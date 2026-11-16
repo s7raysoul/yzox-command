@@ -3,7 +3,17 @@ import { lireChantier } from "@/chantiers/lecture";
 import type { Liste } from "@/chantiers/rail";
 import type { Database } from "@/lib/database.types";
 import { retirerDecisionTri } from "@/triage/gestes";
-import { appliquerReprise, bilanReprise, BROUILLONS_SUPPRIMABLES, MESSAGES_SUPPRIMABLES, repriseDe, type Annonce, type Reprise } from "./reprise";
+import {
+  appliquerReprise,
+  bilanReprise,
+  BROUILLONS_SUPPRIMABLES,
+  MESSAGES_SUPPRIMABLES,
+  repriseDe,
+  suppressionsParEntreprise,
+  type Annonce,
+  type Reprise,
+  type SuppressionDe,
+} from "./reprise";
 import { lireLignesReprise } from "./reprise-lecture";
 
 // Le cœur de « Remettre à trier », côté serveur, avec le client donné. Module ordinaire (pas une action) : seule l'action
@@ -140,13 +150,21 @@ export async function remettreAvec(
  * Ce que « Annuler la décision » de la fiche complète fera, pour tout le groupe : le bilan de « Remettre à trier » (ce qui sera
  * supprimé), ou la raison du refus (une lettre au courrier à poster, imprimée ou partie, un devis…). Sans décision : rien.
  */
-export async function bilanDeLAnnulation(supabase: Client, projectId: string, decide: boolean): Promise<{ reprise: Reprise | null; refus: string | null }> {
+export async function bilanDeLAnnulation(
+  supabase: Client,
+  projectId: string,
+  decide: boolean,
+): Promise<{ reprise: Reprise | null; refus: string | null; suppressions?: SuppressionDe[] }> {
   if (!decide) return { reprise: null, refus: null };
   try {
     const lue = (await lireLignesReprise(supabase, [projectId], null)).get(projectId);
     const bilan = lue ? bilanReprise(lue.lignes, null) : null;
     if (!bilan) return { reprise: null, refus: null };
-    return bilan.ok ? { reprise: repriseDe(bilan), refus: null } : { reprise: null, refus: bilan.message };
+    if (!bilan.ok) return { reprise: null, refus: bilan.message };
+    const reprise = repriseDe(bilan);
+    // Ce qui sera supprimé, entreprise par entreprise (l'action vaut pour tout le groupe).
+    const brouillons = lue!.copies.brouillons.map((b) => ({ id: String(b.id), company_id: String(b.company_id), kind: String(b.kind), status: String(b.status) }));
+    return { reprise, refus: null, suppressions: suppressionsParEntreprise(reprise, brouillons) };
   } catch (error) {
     console.error("Fiche : bilan de l'annulation impossible", { projectId, erreur: (error as Error).message });
     return { reprise: null, refus: "Lecture impossible : rechargez la page pour annuler la décision." };

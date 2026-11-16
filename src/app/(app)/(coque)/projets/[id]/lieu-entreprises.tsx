@@ -6,8 +6,9 @@ import { cn } from "@/components/ui/cn";
 import { Panel, listClass } from "@/components/ui/panel";
 import { Sceau } from "@/components/ui/sceau";
 import { ScoreBadge } from "@/components/ui/score";
-import { longDateTime, relativeDateTime } from "@/lib/format";
+import { longDate, longDateTime, relativeDateTime } from "@/lib/format";
 import { contactStatusBadge } from "@/app/(app)/tri/labels";
+import { etatLettreParLaPoste } from "@/offers/canal";
 import { CompanyActions, DraftJobsProvider, PrepareDraftButton } from "./company-actions";
 import { TriageDecisionRow } from "./triage-decision";
 
@@ -28,7 +29,15 @@ export type LieuCompany = {
   material: Material;
   score: number | null;
   reason: string | null;
-  draft: { status: string; updated_at: string; contact_id: string | null } | null;
+  draft: {
+    status: string;
+    updated_at: string;
+    contact_id: string | null;
+    kind?: string;
+    channel?: string | null;
+    sent_at?: string | null;
+    sent_via?: string | null;
+  } | null;
   /** Le brouillon de l'entreprise, avec l'origine de la fiche. */
   draftHref: string;
   /** Le chantier est gardé pour elle : sa lettre ou son offre peut se préparer (sinon, la garder d'abord). */
@@ -39,11 +48,15 @@ export type LieuCompany = {
 function CompanyRow({ projectId, company, today }: { projectId: string; company: LieuCompany; today: string }) {
   const { draft, score } = company;
   // Un envoi groupé (message commun) est dit comme tel sur chaque entreprise du message.
+  // Une lettre par la poste : « Au courrier à poster » (prête), « Postée le … » (partie), jamais « Prêt à envoyer » ni « Envoyé ».
+  const parLaPoste = draft ? etatLettreParLaPoste(draft, longDate) : null;
   const status = !draft
     ? null
-    : draft.status === "envoye" && draft.contact_id
-      ? { label: "Envoyé (message commun)", tone: "success" as const }
-      : (DRAFT_STATUS[draft.status] ?? { label: draft.status, tone: "neutral" as const });
+    : parLaPoste
+      ? parLaPoste
+      : draft.status === "envoye" && draft.contact_id
+          ? { label: "Envoyé (message commun)", tone: "success" as const }
+          : (DRAFT_STATUS[draft.status] ?? { label: draft.status, tone: "neutral" as const });
   return (
     <li className="flex flex-wrap items-start gap-x-3 gap-y-1.5 px-5 py-4 lg:px-6">
       <Sceau letters={company.letters} material={company.material} size={20} className="mt-0.5" />

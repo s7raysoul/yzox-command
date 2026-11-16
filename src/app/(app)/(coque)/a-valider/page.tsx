@@ -263,7 +263,7 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
     // Lettre par la poste : seuls comptent les trous de la lettre (l'e-mail ne partira pas).
     const trous = canal === "courrier" ? placeholderCount(content.cover_letter) : row.holes;
     // L'enveloppe d'une lettre vivante sans adresse dit déjà « Destinataire à trouver » : la ligne « Il manque » ne le répète pas.
-    const line = missingLine(row, { projectId: d.project_id, companyId: d.company_id, enveloppe: (vivante && !d.recipient_email?.trim()) || horsEmail });
+    const line = missingLine({ ...row, canal }, { projectId: d.project_id, companyId: d.company_id, enveloppe: (vivante && !d.recipient_email?.trim()) || horsEmail });
 
     // Questions de l'offre ou e-mail de la prise de contact, tels qu'ils partiraient : envoi réglé, sinon la messagerie.
     // outgoingEmail ne lit du projet que son titre et sa description.
@@ -348,7 +348,7 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
     // Renseignements vides du Word : ils ne dépendent que de la fiche, la ligne est écrite une fois par entreprise.
     const word = kind === "offre" && vivante && row.fiche_manques > 0 ? phraseWord(row.fiche_manques, mark.short) : null;
     // Une lettre par la poste ou par téléphone qui a son destinataire n'en manque pas (feu vert, « Saisir N destinataires »).
-    const lue = { ...row, ...(lignes ? { missing_recipient: false } : {}), holes: trous };
+    const lue = { ...row, ...(lignes ? { missing_recipient: false } : {}), holes: trous, canal };
     return [{ letter, row: lue, word, heading: displayHeading(project, { max: 60, fallback: "Projet" }), end }];
   });
 

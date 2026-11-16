@@ -66,35 +66,35 @@ const recap = (iso: string) => new Date(iso);
 
 test("récapitulatif : toujours depuis le précédent ; « ce matin » seulement quand ce n'est que la collecte de ce matin", () => {
   // Mardi 6 h 45 : le précédent lundi 6 h 45, la collecte de mardi 5 h faite, rien entre les deux.
-  const d = depuisDuRecap({ since: recap("2026-11-16T05:45:00Z"), collecte: "faite", debutDuMatin: "2026-11-17T04:00:00Z", lotsAvant: 0 });
+  const d = depuisDuRecap({ since: recap("2026-11-16T05:45:00Z"), collecte: "faite", debutDuMatin: "2026-11-17T04:00:00Z", avisAvant: 0 });
   assert.deepEqual(d, { sorte: "instant", instant: "2026-11-16T05:45:00.000Z", libelle: "ce matin" });
   // Collecte de ce matin pas faite : jamais « ce matin ».
   for (const collecte of ["arretee", "en_erreur", "pas_encore", null] as const) {
-    assert.equal(depuisDuRecap({ since: recap("2026-11-16T05:45:00Z"), collecte, debutDuMatin: null, lotsAvant: 0 }).libelle, DEPUIS_LE_DERNIER_RECAP);
+    assert.equal(depuisDuRecap({ since: recap("2026-11-16T05:45:00Z"), collecte, debutDuMatin: null, avisAvant: 0 }).libelle, DEPUIS_LE_DERNIER_RECAP);
   }
   // Premier récapitulatif, ou envoi de test : « depuis 24 heures ».
-  assert.equal(depuisDuRecap({ since: recap("2026-11-16T05:45:00Z"), collecte: "arretee", debutDuMatin: null, lotsAvant: 0, sansPrecedent: true }).libelle, "depuis 24 heures");
+  assert.equal(depuisDuRecap({ since: recap("2026-11-16T05:45:00Z"), collecte: "arretee", debutDuMatin: null, avisAvant: 0, sansPrecedent: true }).libelle, "depuis 24 heures");
 });
 
 test("un avis entré à 16 h la veille (collecte à la main) est dans le récapitulatif du lendemain, une seule fois", () => {
   // Lundi : récapitulatif à 6 h 45 ; collecte à la main à 16 h ; mardi : collecte à 5 h, récapitulatif à 6 h 45.
-  const mardi = depuisDuRecap({ since: recap("2026-11-16T05:45:00Z"), collecte: "faite", debutDuMatin: "2026-11-17T04:00:00Z", lotsAvant: 1 });
+  const mardi = depuisDuRecap({ since: recap("2026-11-16T05:45:00Z"), collecte: "faite", debutDuMatin: "2026-11-17T04:00:00Z", avisAvant: 1 });
   // Il compte depuis lundi 6 h 45 : l'avis de 16 h y est, et le texte ne dit pas « ce matin ».
   assert.ok(new Date(mardi.sorte === "instant" ? mardi.instant : 0) < new Date("2026-11-16T15:00:00Z"));
   assert.equal(mardi.sorte === "instant" && mardi.libelle, DEPUIS_LE_DERNIER_RECAP);
   // Mercredi compte depuis mardi 6 h 45 : l'avis de lundi 16 h n'y est plus (annoncé une seule fois).
-  const mercredi = depuisDuRecap({ since: recap("2026-11-17T05:45:00Z"), collecte: "faite", debutDuMatin: "2026-11-18T04:00:00Z", lotsAvant: 0 });
+  const mercredi = depuisDuRecap({ since: recap("2026-11-17T05:45:00Z"), collecte: "faite", debutDuMatin: "2026-11-18T04:00:00Z", avisAvant: 0 });
   assert.ok(mercredi.sorte === "instant" && new Date(mercredi.instant) > new Date("2026-11-16T15:00:00Z"));
   assert.equal(mercredi.sorte === "instant" && mercredi.libelle, "ce matin");
 });
 
 test("deux jours d'arrêt puis reprise ; lundi après un week-end : depuis le dernier récapitulatif parti, rien d'oublié", () => {
   // Arrêtée samedi et dimanche, rien d'autre à dire : ces récapitulatifs ne partent pas, le dernier reste vendredi 6 h 45.
-  // Lundi, reprise : les lots arrêtés n'ont rien collecté (lotsAvant 0) ; les avis comptent depuis vendredi.
-  const reprise = depuisDuRecap({ since: recap("2026-11-13T05:45:00Z"), collecte: "faite", debutDuMatin: "2026-11-16T04:00:00Z", lotsAvant: 0 });
+  // Lundi, reprise : les lots arrêtés n'ont rien collecté (avisAvant 0) ; les avis comptent depuis vendredi.
+  const reprise = depuisDuRecap({ since: recap("2026-11-13T05:45:00Z"), collecte: "faite", debutDuMatin: "2026-11-16T04:00:00Z", avisAvant: 0 });
   assert.deepEqual(reprise, { sorte: "instant", instant: "2026-11-13T05:45:00.000Z", libelle: "ce matin" });
   // Week-end collecté sans récapitulatif parti : les collectes de samedi et dimanche comptent, lundi le dit.
-  const lundi = depuisDuRecap({ since: recap("2026-11-13T05:45:00Z"), collecte: "faite", debutDuMatin: "2026-11-16T04:00:00Z", lotsAvant: 2 });
+  const lundi = depuisDuRecap({ since: recap("2026-11-13T05:45:00Z"), collecte: "faite", debutDuMatin: "2026-11-16T04:00:00Z", avisAvant: 2 });
   assert.deepEqual(lundi, { sorte: "instant", instant: "2026-11-13T05:45:00.000Z", libelle: DEPUIS_LE_DERNIER_RECAP });
 });
 
@@ -113,9 +113,9 @@ test("l'état de la collecte de ce matin, en tête du récapitulatif et dans l'o
 });
 
 test("plafond de 7 jours : le texte dit « depuis 7 jours », pas « depuis le dernier récapitulatif » (point 14)", () => {
-  const d = depuisDuRecap({ since: recap("2026-11-09T05:45:00Z"), collecte: "faite", debutDuMatin: "2026-11-16T04:00:00Z", lotsAvant: 3, plafonne: true });
+  const d = depuisDuRecap({ since: recap("2026-11-09T05:45:00Z"), collecte: "faite", debutDuMatin: "2026-11-16T04:00:00Z", avisAvant: 3, plafonne: true });
   assert.deepEqual(d, { sorte: "instant", instant: "2026-11-09T05:45:00.000Z", libelle: "depuis 7 jours" });
-  assert.equal(depuisDuRecap({ since: recap("2026-11-09T05:45:00Z"), collecte: "arretee", debutDuMatin: null, lotsAvant: 0, plafonne: true }).libelle, "depuis 7 jours");
+  assert.equal(depuisDuRecap({ since: recap("2026-11-09T05:45:00Z"), collecte: "arretee", debutDuMatin: null, avisAvant: 0, plafonne: true }).libelle, "depuis 7 jours");
 });
 
 test("collecte en cours ou état inconnu : « La collecte de ce matin n'est pas terminée », jamais traité comme « faite »", () => {
@@ -124,4 +124,12 @@ test("collecte en cours ou état inconnu : « La collecte de ce matin n'est pas 
     assert.equal(sectionCollecteManquee(etat, lien)?.title, "La collecte de ce matin n'est pas terminée");
     assert.match(digestSubject({ date: "16.11.2026", projects: 0, collecte: etat }), /: collecte du matin pas terminée$/);
   }
+});
+
+test("panne du matin relancée à la main avec succès : la base rend « faite » et le début du lot à la main ; « ce matin »", () => {
+  // Lot du matin en erreur à 5 h, collecte relancée à la main à 6 h 05 (début rendu par la base), aucun avis d'avant.
+  const d = depuisDuRecap({ since: recap("2026-11-15T05:45:00Z"), collecte: "faite", debutDuMatin: "2026-11-16T05:05:00Z", avisAvant: 0 });
+  assert.equal(d.libelle, "ce matin");
+  // Des avis encore dans Nouveau entrés avant elle (collecte à la main de la veille) : « depuis le dernier récapitulatif ».
+  assert.equal(depuisDuRecap({ since: recap("2026-11-15T05:45:00Z"), collecte: "faite", debutDuMatin: "2026-11-16T05:05:00Z", avisAvant: 4 }).libelle, DEPUIS_LE_DERNIER_RECAP);
 });

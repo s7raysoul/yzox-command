@@ -110,3 +110,16 @@ test("geste d'une lettre hors e-mail : au courrier, déjà dedans, à compléter
   assert.equal(gesteHorsEmail({ channel: "email", recipient_email: "essai@example.invalid" }, href), null);
   assert.equal(gesteHorsEmail({}, href), null);
 });
+
+test("fiche : l'état d'une lettre par la poste dit « Au courrier à poster » ou « Postée le … », jamais « Prêt à envoyer »", async () => {
+  const { etatLettreParLaPoste } = await import("./canal");
+  const date = () => "15 novembre 2026";
+  assert.deepEqual(etatLettreParLaPoste({ kind: "prise_de_contact", channel: "courrier", status: "pret" }, date), { label: "Au courrier à poster", tone: "neutral" });
+  assert.deepEqual(etatLettreParLaPoste({ kind: "prise_de_contact", channel: "courrier", status: "envoye", sent_at: "2026-11-15T08:00:00Z" }, date), {
+    label: "Postée le 15 novembre 2026",
+    tone: "success",
+  });
+  assert.equal(etatLettreParLaPoste({ kind: "prise_de_contact", channel: "courrier", status: "brouillon" }, date), null);
+  assert.equal(etatLettreParLaPoste({ kind: "prise_de_contact", channel: "email", status: "pret" }, date), null);
+  assert.equal(etatLettreParLaPoste({ kind: "offre", channel: "courrier", status: "pret" }, date), null);
+});

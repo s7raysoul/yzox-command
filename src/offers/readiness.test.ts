@@ -318,3 +318,36 @@ test("Feu vert : titres repris, fiches complètes, envoi réglé, tri par lettre
   assert.deepEqual([vide[0].title, vide[0].links[0].href], ["Compléter le texte d'une lettre", `/projets/pv/offre/${MS}?depuis=a-valider#texte`]);
   assert.equal(feuVert([row("x", UNIFORM, "px", { ...blocked, missing_recipient: true })], COMPANIES, new Set()).find((i) => i.key === "destinataires")?.title, "Saisir 1 destinataire");
 });
+
+test("« Il manque » selon le canal (270000) : le texte de la lettre, ce qu'il faut dire, le texte de l'e-mail", async () => {
+  const { emptyWords, missingLine, feuVert } = await import("./readiness");
+  assert.equal(emptyWords("offre", "courrier"), "la lettre d'accompagnement");
+  assert.equal(emptyWords("prise_de_contact", "courrier"), "le texte de la lettre");
+  assert.equal(emptyWords("prise_de_contact", "telephone"), "ce qu'il faut dire");
+  assert.equal(emptyWords("prise_de_contact", "email"), "le texte de l'e-mail");
+  assert.equal(emptyWords("prise_de_contact", null), "le texte de l'e-mail");
+  const ligne = {
+    draft_id: "d1",
+    company_id: "c1",
+    project_id: "p1",
+    kind: "prise_de_contact" as const,
+    missing_recipient: false,
+    placeholders: 0,
+    empty_text: true,
+    window_closed_on: null,
+    common_message: false,
+    holes: 0,
+    fiche_manques: 0,
+    questions_ready: false,
+    letter_ready: false,
+    sendable: false,
+  };
+  assert.match(missingLine({ ...ligne, canal: "courrier" }, { projectId: "p1", companyId: "c1" })?.text ?? "", /le texte de la lettre$/);
+  assert.match(missingLine({ ...ligne, canal: "telephone" }, { projectId: "p1", companyId: "c1" })?.text ?? "", /ce qu'il faut dire$/);
+  assert.match(missingLine(ligne, { projectId: "p1", companyId: "c1" })?.text ?? "", /le texte de l'e-mail$/);
+  // « Envoi direct non réglé » : jamais pour une lettre qui ne part pas par e-mail.
+  const prete = { ...ligne, empty_text: false, letter_ready: true, sendable: true };
+  const entreprise = { id: "c1", name: "[Essai] Entreprise", signatory_name: "x", phone: "x", email: "x", base_locality: "x" };
+  assert.ok(feuVert([{ ...prete, canal: "email" }], [entreprise], new Set()).some((i) => i.key === "envoi-direct"));
+  assert.ok(!feuVert([{ ...prete, canal: "courrier" }], [entreprise], new Set()).some((i) => i.key === "envoi-direct"));
+});

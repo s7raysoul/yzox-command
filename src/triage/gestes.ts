@@ -24,16 +24,41 @@ export type Decide = {
   /** Le même geste redemandé à la suite : rien n'a été réécrit (même identifiant). */
   inchange: boolean;
   lignes: { companyId: string; decision: string; avant: Avant | null; brouillonsEcartes: number }[];
+  /**
+   * Sans écraser (migration 20261115270000, p_sans_ecraser) : les entreprises pour qui le geste s'est écrit, et celles laissées
+   * parce qu'elles avaient déjà une décision en vigueur (rien n'a changé pour elles). Sans le paramètre : ecrites = toutes.
+   */
+  ecrites: string[];
+  laissees: string[];
 };
+
+/**
+ * Sans écraser (migration 20261115270000) dès que le geste vise plusieurs entreprises (« Toutes ») : une décision prise
+ * entre-temps pour l'une d'elles n'est jamais écrasée. Une seule entreprise visée (choisie en haut, ou « Changer ») : le patron
+ * change sciemment sa décision, le geste l'écrit comme avant.
+ */
+export function sansEcraserPour(ids: readonly string[]) {
+  return ids.length > 1;
+}
+
+/** Toutes les entreprises visées avaient déjà décidé : rien n'a changé, aucun « Annuler ». */
+export const TOUTES_AVAIENT_DECIDE = "Toutes avaient déjà décidé : rien n'a changé.";
+
+/** Sans écraser : toutes les entreprises visées avaient déjà décidé ; rien n'est écrit, aucun geste à annuler. */
+export type ToutLaisse = { ok: true; toutLaisse: true; laissees: string[] };
 
 export type Refus = { ok: false; error: string; code: string | null };
 
 const texte = (v: unknown) => (typeof v === "string" ? v : null);
 
 /** Lit la réponse de tri_decider ; null si elle n'a pas la forme attendue. */
-export function lireDecide(data: unknown): Omit<Decide, "ok"> | null {
+export function lireDecide(data: unknown): Omit<Decide, "ok"> | Omit<ToutLaisse, "ok"> | null {
   if (!data || typeof data !== "object" || Array.isArray(data)) return null;
   const r = data as Record<string, unknown>;
+  const ids = (v: unknown) => (Array.isArray(v) ? v.flatMap((x) => (typeof x === "string" ? [x] : [])) : null);
+  const laissees = ids(r.laissees) ?? [];
+  // Toutes laissées : geste nul, lignes vides.
+  if (r.geste === null && laissees.length > 0) return { toutLaisse: true, laissees };
   const geste = texte(r.geste);
   const decidedAt = texte(r.decided_at);
   if (!geste || !decidedAt || !Array.isArray(r.lignes)) return null;
@@ -52,10 +77,15 @@ export function lireDecide(data: unknown): Omit<Decide, "ok"> | null {
       brouillonsEcartes: Number(l.brouillons_ecartes) || 0,
     });
   }
-  return { geste, decidedAt, inchange: r.inchange === true, lignes };
+  // ecrites absent (réponse d'avant la 270000) : toutes les entreprises des lignes.
+  const ecrites = ids(r.ecrites) ?? lignes.map((l) => l.companyId);
+  return { geste, decidedAt, inchange: r.inchange === true, lignes, ecrites, laissees };
 }
 
-/** Garder, écarter (motif, précision) ou reporter (date, ou permis délivré pour Vaud) un chantier pour ces entreprises. */
+/**
+ * Garder, écarter (motif, précision) ou reporter (date, ou permis délivré pour Vaud) un chantier pour ces entreprises. Avec
+ * sansEcraser, seulement pour celles sans décision en vigueur au moment de l'écriture (ToutLaisse si aucune).
+ */
 export async function deciderTri(
   supabase: Client,
   args: {
@@ -66,8 +96,10 @@ export async function deciderTri(
     note?: string | null;
     snoozeUntil?: string | null;
     permit?: boolean;
+    /** Ne pas écraser une décision prise entre-temps (geste pour plusieurs entreprises, « Toutes »). */
+    sansEcraser?: boolean;
   },
-): Promise<Decide | Refus> {
+): Promise<Decide | ToutLaisse | Refus> {
   const { data, error } = await supabase.rpc("tri_decider", {
     p_project_id: args.projectId,
     p_company_ids: [...args.companyIds],
@@ -76,6 +108,7 @@ export async function deciderTri(
     ...(args.note ? { p_note: args.note } : {}),
     ...(args.snoozeUntil ? { p_snooze_until: args.snoozeUntil } : {}),
     ...(args.permit ? { p_snooze_permit: true } : {}),
+    ...(args.sansEcraser ? { p_sans_ecraser: true } : {}),
   });
   if (error) return { ok: false, error: phraseErreurTri(error, "decider"), code: error.code ?? null };
   const lu = lireDecide(data);

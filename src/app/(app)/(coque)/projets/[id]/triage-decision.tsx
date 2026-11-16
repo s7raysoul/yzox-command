@@ -5,7 +5,7 @@ import { createContext, useContext, useState, useTransition } from "react";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { remettreATrier } from "@/app/(app)/_decisions/actions";
-import { texteConfirmation, type Reprise } from "@/app/(app)/_decisions/reprise";
+import type { Reprise } from "@/app/(app)/_decisions/reprise";
 
 // Décision du tri sur la fiche complète d'un projet (/projets/[id]?fiche=…, gardée pour le dossier d'appel d'offres et l'aide au
 // chiffrage). Depuis la décision par entreprise (lot 11), la fiche ne décide plus : elle dit la décision de chaque entreprise et
@@ -23,8 +23,8 @@ type FeedbackState = { text: string; error: boolean } | null;
 type Valeur = {
   projectId: string;
   decisions: DecisionEntreprise[];
-  /** « pour tout le groupe », « pour FS Sanitaire et Chauffage » : ce que « Annuler la décision » défait ; null : rien. */
-  porteeAnnulation: string | null;
+  /** Ce qui sera supprimé, entreprise par entreprise (texteSuppressionsParEntreprise) ; null : rien. */
+  suppression: string | null;
   /** Ce que « Annuler la décision » fera (bilan de « Remettre à trier », pour tout le groupe), lu au serveur ; null : rien. */
   reprise: Reprise | null;
   /** Pourquoi elle est refusée (une lettre au courrier, imprimée ou partie, un devis…) ; null : possible. */
@@ -47,7 +47,9 @@ export function TriageDecisionRow() {
   const [feedback, setFeedback] = useState<FeedbackState>(null);
   const [confirme, setConfirme] = useState(false);
   if (!valeur) return null;
-  const { projectId, decisions, porteeAnnulation, reprise, refus } = valeur;
+  const { projectId, decisions, suppression, reprise, refus } = valeur;
+  // « Annuler la décision » vaut toujours pour tout le groupe (remettreATrier, pour null) : le texte dit cette portée vraie.
+  const porteeAnnulation = "pour tout le groupe";
 
   function annuler() {
     setFeedback(null);
@@ -83,9 +85,14 @@ export function TriageDecisionRow() {
             ))}
           </ul>
         )}
-        {confirme && porteeAnnulation && (
+        {confirme && (
           <p className="mt-2 text-small text-fg">
-            {[`Annuler la décision ${porteeAnnulation} ?`, reprise ? texteConfirmation(reprise) : null, `Le chantier revient à trier ${porteeAnnulation}.`]
+            {[
+              `Annuler la décision ${porteeAnnulation} ?`,
+              suppression ? `${suppression} Définitivement.` : null,
+              reprise?.effaces ?? null,
+              `Le chantier revient à trier ${porteeAnnulation}, sauf si son délai est passé.`,
+            ]
               .filter(Boolean)
               .join(" ")}
           </p>
@@ -101,7 +108,7 @@ export function TriageDecisionRow() {
         <ButtonLink href={`/chantiers/${projectId}`} size="sm" icon={<ArrowRight aria-hidden />}>
           Décider sur la page du chantier
         </ButtonLink>
-        {decisions.length > 0 && porteeAnnulation && reprise && (
+        {decisions.length > 0 && reprise && (
           <Button size="sm" icon={<Undo2 aria-hidden />} loading={pending} onClick={() => (confirme ? annuler() : setConfirme(true))}>
             {confirme ? `Oui, annuler ${porteeAnnulation}` : "Annuler la décision"}
           </Button>

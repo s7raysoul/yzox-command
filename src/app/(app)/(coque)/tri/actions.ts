@@ -9,7 +9,7 @@ import type { Database } from "@/lib/database.types";
 import { clockLabel, todayZurich, zurichNowTime } from "@/lib/format";
 import { UUID_RE, isIsoDay } from "@/lib/validation";
 import { phraseErreurTri } from "@/triage/erreurs";
-import { annulerGesteTri, deciderTri, mettreDeCoteTri, retirerDecisionTri, texteLettresRendues, type Decide } from "@/triage/gestes";
+import { annulerGesteTri, deciderTri, mettreDeCoteTri, retirerDecisionTri, sansEcraserPour, texteLettresRendues, TOUTES_AVAIENT_DECIDE, type Decide } from "@/triage/gestes";
 import { messageAnnulation, messageVisa } from "@/triage/liasses";
 import { decisionPour, type LigneTri } from "@/triage/decisions-lues";
 import { depuisDeLaChaine, lettresDuGarder, planLettres, redactionsEnCours, resumeLettres, type Reprise } from "@/triage/lettres";
@@ -55,8 +55,15 @@ export type TriageResult = {
   undo?: TriageUndo;
   /** Appel d'offres gardé : aucune lettre, l'offre se prépare depuis la page du chantier. */
   tender?: boolean;
-  /** Les entreprises du geste. */
+  /** Les entreprises pour qui le geste s'est écrit (celles de « ecrites »). */
   entreprises?: string[];
+  /**
+   * Geste pour plusieurs entreprises (« Toutes ») : il n'écrase jamais une décision prise entre-temps. ecrites : les entreprises
+   * pour qui il s'est écrit ; laissees : celles qui avaient déjà décidé (rien n'a changé pour elles). Pour une seule entreprise
+   * visée : ecrites = elle, laissees = [].
+   */
+  ecrites?: string[];
+  laissees?: string[];
   /** Ce qui suit un « Garder » (lettres qui se préparent, déjà là…), pour le message. */
   suite?: SuiteGarde;
 };
@@ -158,19 +165,26 @@ export async function keepProject(projectId: string, companyIds: string[]): Prom
   if (typeof projectId !== "string" || !UUID_RE.test(projectId)) return { error: "Projet introuvable." };
   const choix = await entreprisesDuGeste(supabase, Array.isArray(companyIds) ? companyIds : []);
   if ("error" in choix) return { error: choix.error };
-  const ids = choix.ids;
 
   const project = await readProject(supabase, projectId);
   if (!project) return { error: "Projet introuvable." };
 
-  const r = await deciderTri(supabase, { projectId, companyIds: ids, decision: "garder" });
-  if (!r.ok) return { error: r.error };
+  const d = await deciderTri(supabase, { projectId, companyIds: choix.ids, decision: "garder", sansEcraser: sansEcraserPour(choix.ids) });
+  if (!d.ok) return { error: d.error };
+  if ("toutLaisse" in d) {
+    revalidateTriage(projectId);
+    return { entreprises: [], ecrites: [], laissees: d.laissees, message: TOUTES_AVAIENT_DECIDE };
+  }
+  const r = d;
+  // Les lettres ne se rédigent que pour les entreprises écrites.
+  const ids = r.ecrites;
+  const portee = { entreprises: ids, ecrites: ids, laissees: r.laissees };
   const undo = undoDe(projectId, r);
   const notice = await concurrentNotice(supabase, r, user.id);
 
   if (project.kind === "appel_offres") {
     revalidateTriage(projectId);
-    return { tender: true, undo, entreprises: ids, suite: "offre", message: notice ?? "Gardé : l'offre est à préparer." };
+    return { tender: true, undo, ...portee, suite: "offre", message: notice ?? "Gardé : l'offre est à préparer." };
   }
 
   const [{ data: brouillons, error: brouillonsError }, { data: message, error: messageError }, architecte] = await Promise.all([
@@ -181,7 +195,7 @@ export async function keepProject(projectId: string, companyIds: string[]): Prom
   if (brouillonsError || messageError) {
     // Gardé, mais on ne sait pas quelles lettres existent : rien n'est lancé à l'aveugle (pas de seconde lettre).
     revalidateTriage(projectId);
-    return { undo, entreprises: ids, suite: "echec", message: notice ?? `Gardé. ${texteSuiteGarde("echec")}` };
+    return { undo, ...portee, suite: "echec", message: notice ?? `Gardé. ${texteSuiteGarde("echec")}` };
   }
   const plan = planLettres(ids, brouillons ?? [], message ?? null);
 
@@ -229,7 +243,7 @@ export async function keepProject(projectId: string, companyIds: string[]): Prom
   }
   const suite = suiteDesLettres(resumeLettres(plan, lancees, echecs, Boolean(architecte.data?.email)));
   revalidateTriage(projectId);
-  return { undo, entreprises: ids, suite, message: notice ?? `Gardé. ${texteSuiteGarde(suite)}` };
+  return { undo, ...portee, suite, message: notice ?? `Gardé. ${texteSuiteGarde(suite)}` };
 }
 
 /**
@@ -262,14 +276,19 @@ export async function discardProject(projectId: string, reason: TriageReason, no
   const choix = await entreprisesDuGeste(supabase, companyIds);
   if ("error" in choix) return { error: choix.error };
 
-  const r = await deciderTri(supabase, { projectId, companyIds: choix.ids, decision: "ecarter", reason, note: text || null });
+  const r = await deciderTri(supabase, { projectId, companyIds: choix.ids, decision: "ecarter", reason, note: text || null, sansEcraser: sansEcraserPour(choix.ids) });
   if (!r.ok) return { error: r.error };
+  if ("toutLaisse" in r) {
+    revalidateTriage(projectId);
+    return { entreprises: [], ecrites: [], laissees: r.laissees, message: TOUTES_AVAIENT_DECIDE };
+  }
   const undo = undoDe(projectId, r);
   const notice = await concurrentNotice(supabase, r, user.id);
-  if (!r.inchange) undo.shelvedContact = await shelveContact(supabase, projectId, choix.ids);
+  // Le message commun n'est mis de côté que si toutes ses entreprises sont parmi celles écrites.
+  if (!r.inchange) undo.shelvedContact = await shelveContact(supabase, projectId, r.ecrites);
 
   revalidateTriage(projectId);
-  return { undo, entreprises: choix.ids, message: notice ?? (reason === "autre" ? "Écarté." : `Écarté : ${REASON_LABELS[reason]}.`) };
+  return { undo, entreprises: r.ecrites, ecrites: r.ecrites, laissees: r.laissees, message: notice ?? (reason === "autre" ? "Écarté." : `Écarté : ${REASON_LABELS[reason]}.`) };
 }
 
 /** « Plus tard » : à une date (de demain à +180 jours) ou, pour Vaud, quand le permis sera délivré ; pour ces entreprises (ou « tout_le_groupe »). */
@@ -284,15 +303,26 @@ export async function snoozeProject(projectId: string, { until, permit }: { unti
   const choix = await entreprisesDuGeste(supabase, companyIds);
   if ("error" in choix) return { error: choix.error };
 
-  const r = await deciderTri(supabase, { projectId, companyIds: choix.ids, decision: "plus_tard", snoozeUntil: day, permit: permit === true });
+  const r = await deciderTri(supabase, {
+    projectId,
+    companyIds: choix.ids,
+    decision: "plus_tard",
+    snoozeUntil: day,
+    permit: permit === true,
+    sansEcraser: sansEcraserPour(choix.ids),
+  });
   if (!r.ok) return { error: r.error };
+  if ("toutLaisse" in r) {
+    revalidateTriage(projectId);
+    return { entreprises: [], ecrites: [], laissees: r.laissees, message: TOUTES_AVAIENT_DECIDE };
+  }
   const undo = undoDe(projectId, r);
   const notice = await concurrentNotice(supabase, r, user.id);
   // Un message commun encore ouvert est mis de côté, comme en écartant : sinon le chantier ne reviendrait jamais dans le tri.
-  if (!r.inchange) undo.shelvedContact = await shelveContact(supabase, projectId, choix.ids);
+  if (!r.inchange) undo.shelvedContact = await shelveContact(supabase, projectId, r.ecrites);
 
   revalidateTriage(projectId);
-  return { undo, entreprises: choix.ids, message: notice ?? (day ? `Plus tard : le ${longDay(day, today)}.` : "Plus tard : au permis délivré.") };
+  return { undo, entreprises: r.ecrites, ecrites: r.ecrites, laissees: r.laissees, message: notice ?? (day ? `Plus tard : le ${longDay(day, today)}.` : "Plus tard : au permis délivré.") };
 }
 
 /** Une annulation venue du navigateur, relue champ par champ ; null si un champ n'est pas valable. */

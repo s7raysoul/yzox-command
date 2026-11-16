@@ -68,7 +68,7 @@ export async function runDigest(admin: Admin, { test = false }: { test?: boolean
 
 /**
  * Le « depuis » du récapitulatif : le récapitulatif précédent, dit « ce matin » quand il ne compte que la collecte de ce matin
- * (collecte_du_matin de la base, et les lots qui ont collecté entre les deux). Une lecture manquée lève : le récapitulatif
+ * (collecte_du_matin et chantiers_chiffres de la base, sans lire la table des tâches). Une lecture manquée lève : le récapitulatif
  * passe en erreur (les Réglages le disent) plutôt que d'annoncer de faux nombres.
  */
 async function lireDepuisDuRecap(admin: Admin, since: Date, { sansPrecedent, plafonne }: { sansPrecedent: boolean; plafonne: boolean }) {
@@ -78,17 +78,17 @@ async function lireDepuisDuRecap(admin: Admin, since: Date, { sansPrecedent, pla
   // Un état inconnu n'est jamais « faite » (le récapitulatif dira « pas terminée »).
   const collecte: EtatCollecte | null = etatConnu(ligne?.etat) ? ligne!.etat : null;
   const debutDuMatin = ligne?.debut ?? null;
-  let lotsAvant = 0;
+  // Seulement la base : les avis entrés depuis le récapitulatif précédent, moins ceux de la collecte de ce matin (depuis son
+  // début, lot du matin ou collecte relancée à la main). Aucune lecture de la table des tâches.
+  let avisAvant = 0;
   if (collecte === "faite" && debutDuMatin && new Date(debutDuMatin) >= since) {
-    const { data: lots, error: lotsError } = await admin
-      .from("jobs")
-      .select("id, result")
-      .eq("type", "daily")
-      .gte("created_at", since.toISOString())
-      .lt("created_at", debutDuMatin);
-    if (lotsError) throw new Error(`Lecture des collectes impossible : ${lotsError.message}`);
-    // Un lot arrêté (skipped) n'a rien collecté.
-    lotsAvant = (lots ?? []).filter((l) => !(l.result && typeof l.result === "object" && !Array.isArray(l.result) && "skipped" in l.result)).length;
+    const [depuis, duMatin] = await Promise.all([
+      admin.rpc("chantiers_chiffres", { p_depuis: since.toISOString() }),
+      admin.rpc("chantiers_chiffres", {}),
+    ]);
+    if (depuis.error || duMatin.error) throw new Error(`Lecture des nombres impossible : ${(depuis.error ?? duMatin.error)!.message}`);
+    const n = (c: unknown) => Number((c as { nouveaux_du_matin?: unknown } | null)?.nouveaux_du_matin) || 0;
+    avisAvant = Math.max(0, n(depuis.data) - n(duMatin.data));
   }
-  return depuisDuRecap({ since, collecte, debutDuMatin, lotsAvant, sansPrecedent, plafonne });
+  return depuisDuRecap({ since, collecte, debutDuMatin, avisAvant, sansPrecedent, plafonne });
 }

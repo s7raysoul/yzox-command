@@ -141,3 +141,17 @@ export function gesteHorsEmail(d: DestinataireLettre & { status?: string | null;
   if (!d.cover_letter?.trim() || hasPlaceholder(d.cover_letter)) return { type: "link", label: "Compléter le texte", href: `${lettre}#texte` };
   return { type: "link", label: "Ouvrir la lettre", href: lettre };
 }
+
+/**
+ * L'état d'une lettre par la poste dit en clair (liste des entreprises de la fiche) : « Postée le … » une fois partie, « Au
+ * courrier à poster » quand elle y est ; null pour toute autre lettre (son libellé d'avant vaut).
+ */
+export function etatLettreParLaPoste(
+  d: { kind?: string | null; channel?: string | null; status: string; sent_at?: string | null },
+  dateLongue: (iso: string) => string | null,
+): { label: string; tone: "success" | "neutral" } | null {
+  if (d.kind !== "prise_de_contact" || d.channel !== "courrier") return null;
+  if (d.sent_at) return { label: `Postée le ${dateLongue(d.sent_at) ?? ""}`.trim(), tone: "success" };
+  if (d.status === "pret") return { label: "Au courrier à poster", tone: "neutral" };
+  return null;
+}

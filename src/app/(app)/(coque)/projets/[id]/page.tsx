@@ -41,7 +41,8 @@ import { LieuEntreprises, type LieuCompany } from "./lieu-entreprises";
 import { LieuRefresh } from "./lieu-refresh";
 import { ProjectNotes } from "./notes";
 import { decisionPastille } from "@/triage/liasses";
-import { decisionPour, porteeAnnulation, type LigneTri } from "@/triage/decisions-lues";
+import { decisionPour, type LigneTri } from "@/triage/decisions-lues";
+import { texteSuppressionsParEntreprise } from "@/app/(app)/_decisions/reprise";
 import { bilanDeLAnnulation } from "@/app/(app)/_decisions/reprise-serveur";
 import { RAISONS_ECART } from "@/chantiers/chantiers";
 import { TriageDecisionProvider, type DecisionEntreprise } from "./triage-decision";
@@ -182,7 +183,7 @@ export default async function ProjectPage({
     supabase.from("project_matches").select("company_id, score, reason").eq("project_id", id).order("score", { ascending: false }),
     supabase.from("tender_dossiers").select("*").eq("project_id", id).maybeSingle(),
     supabase.from("companies").select("id, name, is_active, mark_letters, cfc_codes").order("name"),
-    supabase.from("offer_drafts").select("company_id, status, updated_at, contact_id").eq("project_id", id),
+    supabase.from("offer_drafts").select("company_id, kind, status, channel, sent_at, sent_via, updated_at, contact_id").eq("project_id", id),
     supabase.from("estimates").select("id, company_id, updated_at").eq("project_id", id).order("updated_at", { ascending: false }),
     supabase
       .from("project_notes")
@@ -477,7 +478,7 @@ export default async function ProjectPage({
           <TriageDecisionProvider
             projectId={project.id}
             decisions={decisionsEntreprises}
-            porteeAnnulation={porteeAnnulation(lignesTri, (companyId) => companyNames.get(companyId) ?? null)}
+            suppression={texteSuppressionsParEntreprise(annulation.suppressions ?? [], (companyId) => companyNames.get(companyId) ?? "une entreprise")}
             reprise={annulation.reprise}
             refus={annulation.refus}
           >
