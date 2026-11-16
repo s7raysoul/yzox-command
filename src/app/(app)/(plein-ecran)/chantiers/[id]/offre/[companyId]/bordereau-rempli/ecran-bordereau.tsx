@@ -23,7 +23,7 @@ import { confirmerFeuille, relancerLeChiffrage } from "@/app/(app)/_bordereau/ac
 // chaque feuille a sa réponse : le compte rendu, puis « Télécharger le fichier ». Rien n'est calculé ici : tout vient des
 // actions du développeur (aperçu, prévision, réponses, compte rendu, route du fichier).
 
-type CompteRendu = Omit<BordereauRempli, "fichier"> & { lu: string; chiffrage: EtatDuBordereau; avertissement: string | null };
+type CompteRendu = Omit<BordereauRempli, "fichier"> & { lu: string; chiffrage: EtatDuBordereau; avertissements: string[] };
 
 /** Une feuille qui demande une réponse, telle que le compte rendu la nomme (la lettre de sa colonne quand l'aperçu est lu). */
 type FeuilleNommee = { rang: number; nom: string; lettre: string | null };
@@ -31,7 +31,7 @@ type FeuilleNommee = { rang: number; nom: string; lettre: string | null };
 type Base = { projectId: string; companyId: string; offreHref: string; lieu: string; deposee: boolean };
 export type DonneesBordereau = Base &
   (
-    | { sorte: "absent"; raison: string; travail?: string }
+    | { sorte: "absent"; raison: string; travail?: string; titre?: string; relancer?: boolean }
     | {
         sorte: "apercu";
         estimateId: string;
@@ -74,8 +74,9 @@ export function EcranBordereau({ d }: { d: DonneesBordereau }) {
 function Absent({ d }: { d: Extract<DonneesBordereau, { sorte: "absent" }> }) {
   return (
     <div className="px-5 pt-2.5 lg:max-w-3xl">
-      <h1 className="text-titre">Le bordereau ne se remplit pas</h1>
+      <h1 className="text-titre">{d.titre ?? "Le bordereau ne se remplit pas"}</h1>
       <p className="mt-2 rounded-tuile bg-presse-fond px-4 py-3 text-courant font-semibold text-presse">{d.raison}</p>
+      {d.relancer && <RelancerIci projectId={d.projectId} companyId={d.companyId} />}
       {d.travail && <FeuilleDeTravail href={d.travail} />}
       <div className="pt-3">
         <Link href={d.offreHref} className="inline-flex min-h-12 items-center text-courant font-bold text-action-texte hover:underline">
@@ -108,7 +109,8 @@ function Apercu({ d }: { d: Extract<DonneesBordereau, { sorte: "apercu" }> }) {
   const sans = feuilles.filter((f) => !reponseDe(f.rang));
   const demandee = d.feuilleDemandee ? feuilles.find((f) => f.rang === d.feuilleDemandee) : undefined;
   // Ce qui vaut pour tout le fichier (lecture coupée, autre série chiffrée…), dit en tête.
-  const avertissements = [lu.avertissement, lu.prevision.raison, ...lu.apercu.douteux].filter((t): t is string => Boolean(t?.trim()));
+  // Les phrases de tête du développeur (l'autre série ou la plus récente, puis le dernier échec), puis ce qui vaut pour le fichier.
+  const avertissements = [...lu.avertissements, lu.prevision.raison, ...lu.apercu.douteux].filter((t): t is string => Boolean(t?.trim()));
   const unique = [...new Set(avertissements)];
   // Rien ne se remplit : la raison de l'action (ou de la feuille), et la feuille de travail sous son vrai nom.
   if (!lu.apercu.remplissable || feuilles.length === 0) {
@@ -478,7 +480,13 @@ function EcranFeuille({
             <div className="mx-3 mb-3 flex items-start gap-3 rounded-tuile bg-action-douce px-3 py-3">
               <span className="flex size-11 shrink-0 items-center justify-center rounded-tuile bg-action text-[22px] font-extrabold text-sur-action">{f.prix.lettre}</span>
               <div className="min-w-0">
-                <p className="text-courant font-bold text-action-texte">{`La colonne ${f.prix.lettre}, « ${f.prix.entete} », recevra les prix`}</p>
+                <p className="text-courant font-bold text-action-texte">
+                  {nonConseille
+                    ? `La colonne ${f.prix.lettre}, « ${f.prix.entete} », était proposée pour les prix : elle contient des unités`
+                    : reponse?.reponse === "non"
+                      ? `La colonne ${f.prix.lettre}, « ${f.prix.entete} », était proposée pour les prix`
+                      : `La colonne ${f.prix.lettre}, « ${f.prix.entete} », recevra les prix`}
+                </p>
                 <p className="text-second text-encre-2">
                   {`${f.postes} postes lus sur cette feuille`}
                   {compte && (
@@ -616,7 +624,9 @@ function EcranCompteRendu({ d }: { d: Extract<DonneesBordereau, { sorte: "apercu
   // Le chiffrage est celui d'une autre série que la retenue (le développeur : chiffrage.autreSerie) : la route refuserait le
   // fichier. Ni « Le bordereau est rempli » ni « Télécharger » : ce qui bloque, et le geste qui débloque.
   if (cr.chiffrage.autreSerie) {
-    const phrases = [cr.chiffrage.autreSerie, cr.chiffrage.dernierEchec].filter((t): t is string => Boolean(t?.trim()));
+    const phrases = cr.avertissements.filter((t) => Boolean(t.trim()));
+    // Une série plus récente est arrivée : le geste est de choisir la série (sur l'offre) ; sinon, relancer le chiffrage.
+    const choisir = /plus récente/i.test(cr.chiffrage.autreSerie);
     return (
       <div className="px-5 pt-2.5 lg:max-w-3xl">
         <h1 className="text-titre">Le fichier ne sera pas rempli</h1>
@@ -630,10 +640,17 @@ function EcranCompteRendu({ d }: { d: Extract<DonneesBordereau, { sorte: "apercu
           ))}
         </div>
         {cr.chiffrage.serieRetenue && <p className="mt-2 px-1 text-second text-encre-2">{`Série retenue : « ${cr.chiffrage.serieRetenue.nom} »${cr.chiffrage.serieChiffree ? ` · chiffrée : « ${cr.chiffrage.serieChiffree.nom} »` : ""}.`}</p>}
-        {!d.deposee && <RelancerIci projectId={d.projectId} companyId={d.companyId} />}
-        <Link href={d.offreHref} className="mt-1 inline-flex min-h-12 items-center text-courant font-bold text-action-texte hover:underline">
-          Revenir à l&apos;offre
-        </Link>
+        {!d.deposee && !choisir && <RelancerIci projectId={d.projectId} companyId={d.companyId} />}
+        {!d.deposee && choisir ? (
+          <Link href={`${d.offreHref}#bordereau`} className={boutonClass({ large: true, className: "mt-3" })}>
+            <FileSpreadsheet aria-hidden />
+            Choisir la série, sur l&apos;offre
+          </Link>
+        ) : (
+          <Link href={d.offreHref} className="mt-1 inline-flex min-h-12 items-center text-courant font-bold text-action-texte hover:underline">
+            Revenir à l&apos;offre
+          </Link>
+        )}
         <div className="mt-3">{reponses}</div>
         {unNon && <FeuilleDeTravail href={d.travail} pour="Pour les feuilles où vous avez répondu non : tous vos prix, poste par poste, à reporter vous-même." />}
       </div>
@@ -642,7 +659,7 @@ function EcranCompteRendu({ d }: { d: Extract<DonneesBordereau, { sorte: "apercu
   const aVerifier = cr.mis.filter((m) => m.aVerifier);
   const rien = cr.mis.length === 0;
   // Ce qui vaut pour tout le fichier : le dernier échec (le tableau montré est l'ancien), dit une seule fois.
-  const avertissements = [cr.avertissement].filter((t): t is string => Boolean(t?.trim()));
+  const avertissements = cr.avertissements.filter((t) => Boolean(t.trim()));
   // Les feuilles dont la colonne du prix contient des unités, si le compte rendu ne les nomme pas déjà.
   const aUnites = (cr.colonnesAUnites ?? []).filter((c) => !cr.feuilles.some((t) => t.includes(`« ${c.feuille} »`)));
   const pos = (x: { position: string | null; designation: string }) => [x.position, x.designation].filter(Boolean).join(" · ");

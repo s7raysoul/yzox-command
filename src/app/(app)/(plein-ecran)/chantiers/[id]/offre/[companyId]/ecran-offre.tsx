@@ -477,7 +477,8 @@ function CarteBordereau({ d, deposer, tableau }: { d: DonneesOffre; deposer: Rea
   const remplir = b?.statut === "done" && (d.bordereauEtat === "chiffre" || dernierEchec);
   return (
     <Carte
-      className={AU_MOINS_14}
+      id="bordereau"
+      className={cn(AU_MOINS_14, "scroll-mt-20")}
       titre={
         <span className="flex flex-wrap items-center gap-2">
           Le bordereau à chiffrer
@@ -494,7 +495,7 @@ function CarteBordereau({ d, deposer, tableau }: { d: DonneesOffre; deposer: Rea
       )}
       {avis}
       {relancer && <RelancerLeChiffrage projectId={d.projectId} companyId={d.companyId} />}
-      {choisirDabord && !fige && d.series.length > 0 && <ChoisirLaSerie projectId={d.projectId} series={d.series} />}
+      {choisirDabord && !fige && d.series.length > 0 && <ChoisirLaSerie projectId={d.projectId} series={d.series} pour={d.entreprise.court} />}
       {remplir && (
         <div className="px-3.5 pb-3">
           <Link href={`/chantiers/${d.projectId}/offre/${d.companyId}/bordereau-rempli`} className={boutonClass({ large: true })}>
@@ -518,7 +519,9 @@ function CarteBordereau({ d, deposer, tableau }: { d: DonneesOffre; deposer: Rea
       ) : (
         <>
           <p className="px-[18px] pb-2 text-second text-encre-2">
-            {`${b.fichier ?? "Série de prix"}. Prix de votre bibliothèque ; un prix changé ici ne vaut que pour cette offre : la bibliothèque ne change pas.`}
+            {`${b.fichier ?? "Série de prix"}. ${
+              b.resume.bibliotheque === 0 ? "Prix saisis par vous" : b.resume.bibliotheque < b.resume.avecPrix ? "Prix de votre bibliothèque et saisis par vous" : "Prix de votre bibliothèque"
+            } ; un prix changé ici ne vaut que pour cette offre : la bibliothèque ne change pas.`}
           </p>
           {b.tronque && <p className="px-[18px] pb-2 text-second font-semibold text-presse">Fichier coupé : une partie des postes n&apos;a pas été rapprochée.</p>}
           {/* Au téléphone, l'avancement en trois nombres ; sur ordinateur, le tableau dit les siens (une seule fois). */}
@@ -598,7 +601,7 @@ function RelancerLeChiffrage({ projectId, companyId }: { projectId: string; comp
 }
 
 /** « Choisir la série » quand le dossier en a plusieurs (choisirSerie du développeur) : la choisie est chiffrée ensuite. */
-function ChoisirLaSerie({ projectId, series }: { projectId: string; series: DonneesOffre["series"] }) {
+function ChoisirLaSerie({ projectId, series, pour }: { projectId: string; series: DonneesOffre["series"]; pour: string }) {
   const router = useRouter();
   const montrer = useMessage();
   const [pending, startTransition] = useTransition();
@@ -636,7 +639,8 @@ function ChoisirLaSerie({ projectId, series }: { projectId: string; series: Donn
                 });
               }}
             >
-              {s.chiffree ? "Garder celle-ci" : "Chiffrer celle-ci"}
+              {/* Le choix vaut aujourd'hui pour tout le chantier ; le bouton dit pour qui il est fait (étape 12). */}
+              {`${s.chiffree ? "Garder celle-ci" : "Chiffrer celle-ci"} pour ${pour}`}
             </Bouton>
           )}
         </div>
