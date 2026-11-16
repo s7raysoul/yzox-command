@@ -79,7 +79,11 @@ test("correction : tout changement de façon de partir repasse la lettre en brou
   // Prête par e-mail, l'adresse e-mail corrigée sans changer de canal : reste prête.
   const m = fauxClient(lettre({ status: "pret", channel: "email", recipient_email: "a@example.invalid" }));
   assert.deepEqual(await corrigerDestinataire(m.client, "d1", { email: "b@example.invalid", canal: "email" }), { message: "Destinataire corrigé.", formule: "Madame, Monsieur," });
-  assert.deepEqual(m.ecrits, [{ recipient_email: "b@example.invalid", channel: "email" }]);
+  assert.deepEqual(m.ecrits, [{ recipient_email: "b@example.invalid", channel: "email", ouverte_messagerie_le: null }], "l'adresse change : la marque « ouverte dans la messagerie » tombe");
+  // Même adresse, même canal : la marque reste.
+  const meme = fauxClient(lettre({ status: "pret", channel: "email", recipient_email: "b@example.invalid" }));
+  await corrigerDestinataire(meme.client, "d1", { email: "b@example.invalid", nom: "[Essai] Autre" });
+  assert.equal("ouverte_messagerie_le" in meme.ecrits[0], false);
 });
 
 test("civilité : « monsieur », « madame » ou vide ; un nom corrigé sans civilité l'efface ; la formule calculée est rendue ; jamais pour une offre", async () => {

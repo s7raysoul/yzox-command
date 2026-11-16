@@ -127,12 +127,14 @@ export async function corrigerDestinataire(
   // Une autre façon de partir : la lettre repasse en brouillon, à relire (jamais au courrier à poster sans « Mettre à la
   // poste », ni « prête » pour un canal qu'on n'a pas relu).
   const changeDeCanal = "channel" in lu.colonnes && lu.colonnes.channel !== d.channel;
+  // L'e-mail ouvert dans la messagerie partait à l'ancienne adresse : la marque tombe aussi quand seule l'adresse change.
+  const changeDAdresse = "recipient_email" in lu.colonnes && (lu.colonnes.recipient_email ?? null) !== (d.recipient_email ?? null);
   const enBrouillon = sortDuCourrier || changeDeCanal;
   const { data: ecrit, error: ecritError } = await supabase
     .from("offer_drafts")
     // Une autre façon de partir : la marque « ouverte dans la messagerie » tombe dans la même écriture (sinon une lettre
     // passée par la poste n'arriverait jamais aux « Lettres à imprimer »).
-    .update({ ...lu.colonnes, ...(enBrouillon ? { status: "brouillon" } : {}), ...(changeDeCanal ? { ouverte_messagerie_le: null } : {}) })
+    .update({ ...lu.colonnes, ...(enBrouillon ? { status: "brouillon" } : {}), ...(changeDeCanal || changeDAdresse ? { ouverte_messagerie_le: null } : {}) })
     .eq("id", draftId)
     .eq("updated_at", d.updated_at)
     .in("status", ["brouillon", "pret"])
