@@ -75,7 +75,10 @@ begin
   exception when check_violation then null;
   end;
   begin
-    update public.dossier_series set choisie = true where project_id = p3;
+    -- 20261116250000 : le choix d'une série est celui d'une entreprise (dossier_series_choix).
+    insert into public.dossier_series_choix (project_id, company_id, serie_id) values
+      (p3, '00000000-0000-4000-8000-0000000097c0', '00000000-0000-4000-8000-00000009a031'),
+      (p3, '00000000-0000-4000-8000-0000000097c0', '00000000-0000-4000-8000-00000009a032');
     assert false, 'deux choisies';
   exception when unique_violation then null;
   end;
@@ -121,7 +124,8 @@ begin
   -- Un membre lit les séries, n'y écrit pas.
   assert (select count(*) from public.dossier_series where project_id::text like '00000000-0000-4000-8000-00000000970%') = 4, 'membre : lit';
   begin
-    update public.dossier_series set choisie = true where id = '00000000-0000-4000-8000-00000009a032';
+    insert into public.dossier_series_choix (project_id, company_id, serie_id)
+    values ('00000000-0000-4000-8000-000000009703', '00000000-0000-4000-8000-0000000097c0', '00000000-0000-4000-8000-00000009a032');
     assert false, 'membre : choisir';
   exception when insufficient_privilege then null;
   end;
@@ -149,7 +153,8 @@ $$;
 
 -- Le serveur choisit une série de P3 : plus rien à choisir ; une autre empreinte pour P5 : à relancer.
 reset role;
-update public.dossier_series set choisie = true where id = '00000000-0000-4000-8000-00000009a032';
+insert into public.dossier_series_choix (project_id, company_id, serie_id)
+values ('00000000-0000-4000-8000-000000009703', '00000000-0000-4000-8000-0000000097c0', '00000000-0000-4000-8000-00000009a032');
 update public.estimates set source_empreinte = repeat('9', 64) where project_id = '00000000-0000-4000-8000-000000009705';
 set local role authenticated;
 do $$

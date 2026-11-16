@@ -21,7 +21,9 @@ test("validation : adresse avec « NPA localité », téléphone, e-mail ; le ca
 });
 
 function fauxClient(lettre: Record<string, unknown>) {
+  // ecrits : ce qui est écrit, sans la marque du destinataire corrigé ; marques : la marque de chaque écriture (point 2).
   const ecrits: Record<string, unknown>[] = [];
+  const marques: unknown[] = [];
   const client = {
     from() {
       const filtres: ((l: Record<string, unknown>) => boolean)[] = [];
@@ -36,7 +38,9 @@ function fauxClient(lettre: Record<string, unknown>) {
         then: (resoudre: (r: unknown) => unknown) => {
           const vise = filtres.every((f) => f(lettre));
           if (valeurs && vise) {
-            ecrits.push(valeurs);
+            const { destinataire_corrige_le: marque, ...sansMarque } = valeurs;
+            ecrits.push(sansMarque);
+            marques.push(marque);
             Object.assign(lettre, valeurs);
           }
           return Promise.resolve({ data: vise ? [{ id: lettre.id }] : [], error: null }).then(resoudre);
@@ -45,7 +49,7 @@ function fauxClient(lettre: Record<string, unknown>) {
       return b;
     },
   } as never;
-  return { client, ecrits };
+  return { client, ecrits, marques };
 }
 
 const lettre = (extra: Record<string, unknown> = {}) => ({ id: "d1", kind: "prise_de_contact", status: "brouillon", sent_at: null, send_error: null, updated_at: "t1", ...ACTUEL, ...extra });
@@ -107,4 +111,19 @@ test("civilité : « monsieur », « madame » ou vide ; un nom corrigé sans ci
   // Une offre : seule l'adresse e-mail se corrige.
   const o = fauxClient(lettre({ kind: "offre", channel: null }));
   assert.deepEqual(await corrigerDestinataire(o.client, "d1", { civilite: "madame" }), { error: "Pour une offre, seule l'adresse e-mail de l'adjudicateur se corrige." });
+});
+
+test("point 2 : la correction pose destinataire_corrige_le dans la même écriture, effacement de l'e-mail compris ; rien de changé : rien n'est posé", async () => {
+  const efface = fauxClient(lettre({ recipient_email: "ancien@example.invalid" }));
+  assert.deepEqual((await corrigerDestinataire(efface.client, "d1", { email: null })).error, undefined);
+  assert.deepEqual(efface.ecrits.map((e) => e.recipient_email), [null], "une seule écriture, l'e-mail effacé");
+  assert.equal(efface.marques.length, 1);
+  assert.equal(typeof efface.marques[0], "string", "la marque, non nulle, dans la même écriture");
+  assert.ok(!Number.isNaN(Date.parse(efface.marques[0] as string)));
+  const nom = fauxClient(lettre());
+  await corrigerDestinataire(nom.client, "d1", { nom: "[Essai] Autre nom" });
+  assert.equal(typeof nom.marques[0], "string");
+  const rien = fauxClient(lettre());
+  assert.deepEqual(await corrigerDestinataire(rien.client, "d1", {}), { message: "Rien n'a changé.", formule: "Madame, Monsieur," });
+  assert.equal(rien.marques.length, 0);
 });

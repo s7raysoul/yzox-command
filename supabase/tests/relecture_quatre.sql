@@ -160,7 +160,8 @@ $$;
 -- s1, point 3 : une série arrivée après le choix de la série chiffrée.
 reset role;
 update public.estimates set status = 'done', reserve_le = null, reserve_empreinte = null where id = '00000000-0000-4000-8000-0000000de101';
-update public.dossier_series set choisie = true where id = '00000000-0000-4000-8000-0000000dd101';
+insert into public.dossier_series_choix (project_id, company_id, serie_id)
+values ('00000000-0000-4000-8000-00000000d101', '00000000-0000-4000-8000-00000000d1a0', '00000000-0000-4000-8000-0000000dd101');
 -- Le choix date de maintenant ; le rectificatif D arrive une minute plus tard.
 insert into public.dossier_series (id, project_id, path, name, empreinte, taille, format, lisible, remplissable, deposee_le) values
   ('00000000-0000-4000-8000-0000000dd104', '00000000-0000-4000-8000-00000000d101', 'dossier-series/00000000-0000-4000-8000-00000000d101/d/[Essai] D.xlsx',
@@ -169,7 +170,7 @@ set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"e5ac0000-0000-4000-8000-00000000fc01","role":"authenticated"}', true) \g /dev/null
 do $$
 begin
-  assert (select choisie_le = now() from public.dossier_series where id = '00000000-0000-4000-8000-0000000dd101'), 'date du choix';
+  assert (select choisie_le = now() from public.dossier_series_choix where serie_id = '00000000-0000-4000-8000-0000000dd101'), 'date du choix';
   assert (select x.bordereau || ' / ' || x.bordereau_raison from public.lettres_et_offres(array['00000000-0000-4000-8000-00000000d1a0'::uuid]) x
           where x.project_id = '00000000-0000-4000-8000-00000000d101')
     = 'a_choisir / Une série de prix plus récente est arrivée : choisissez laquelle chiffrer.', 'série après le choix';
