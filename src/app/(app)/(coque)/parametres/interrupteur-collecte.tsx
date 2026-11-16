@@ -1,8 +1,8 @@
 "use client";
 
 import { useId, useState, useTransition } from "react";
-import { ChevronDown } from "lucide-react";
 import { Avis } from "@/app/(app)/_outils/avis";
+import { PetitRepli } from "@/app/(app)/_outils/petit-repli";
 import { cn } from "@/kit/cn";
 import { REGLAGE_IMPOSSIBLE, REGLAGE_RESERVE } from "@/jobs/collecte-du-matin";
 import { reglerCollecte } from "./collecte-actions";
@@ -107,17 +107,13 @@ export function InterrupteurCollecte({
         )}
       </div>
       {/* Le détail de ce qui s'arrête et de ce qui continue, replié : la phrase du haut tient sur deux lignes au téléphone. */}
-      <details className="group/detail mt-1.5">
-        <summary className="-mx-1 inline-flex min-h-12 cursor-pointer list-none items-center gap-1.5 rounded-full px-1 text-second font-bold text-action-texte hover:underline [&::-webkit-details-marker]:hidden">
-          Ce qui s&apos;arrête, ce qui continue
-          <ChevronDown aria-hidden className="size-4 stroke-2 transition-transform group-open/detail:rotate-180 motion-reduce:transition-none" />
-        </summary>
+      <PetitRepli titre="Ce qui s'arrête, ce qui continue" className="mt-1.5">
         <ul className="mt-1 list-disc space-y-1 pl-5 text-second text-encre-2">
           <li>Arrêtée, la recherche des chantiers et le tri s&apos;arrêtent, comme la recherche des e-mails des architectes : une lettre sans adresse se complète alors à la main.</li>
           <li>Les rappels de délais des chantiers gardés continuent.</li>
-          <li>« Lancer la collecte », dans « Collecte des chantiers », reste possible à tout moment.</li>
+          <li>«&nbsp;Lancer la collecte&nbsp;», dans «&nbsp;Collecte des chantiers&nbsp;», reste possible à tout moment.</li>
         </ul>
-      </details>
+      </PetitRepli>
       {/* Zone d'annonce toujours présente (jamais masquée) : le lecteur d'écran lit le message quand il y arrive. */}
       <div role="status" aria-live="polite">
         {retour?.message && (

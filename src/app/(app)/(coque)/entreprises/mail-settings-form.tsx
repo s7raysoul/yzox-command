@@ -5,6 +5,7 @@ import { startTransition, useActionState } from "react";
 import { Bouton } from "@/kit/bouton";
 import { Champ } from "@/kit/champ";
 import { RetourAction } from "@/app/(app)/_outils/avis";
+import { PetitRepli } from "@/app/(app)/_outils/petit-repli";
 import type { MailSettingsState } from "./mail-actions";
 
 type Summary = { smtp_host: string; smtp_port: number; smtp_user: string; from_name: string | null; verified_at: string | null } | null;
@@ -46,15 +47,12 @@ export function MailSettingsForm({
         autoComplete="new-password"
         aide={`${summary ? "Vide : le mot de passe actuel est gardé. " : ""}Chiffré, jamais réaffiché. Avec la double authentification d'Infomaniak, prenez un mot de passe d'application.`}
       />
-      <details className="group/serveur">
-        <summary className="-mx-1 inline-flex min-h-12 cursor-pointer list-none items-center rounded-full px-1 text-second font-bold text-action-texte hover:underline [&::-webkit-details-marker]:hidden">
-          Serveur et port
-        </summary>
+      <PetitRepli titre="Serveur et port">
         <div className="mt-2 grid grid-cols-[minmax(0,1fr)_7rem] gap-3">
           <Champ label="Serveur" name="smtp_host" autoComplete="off" defaultValue={summary?.smtp_host ?? "mail.infomaniak.com"} />
           <Champ label="Port" name="smtp_port" type="number" inputMode="numeric" defaultValue={summary?.smtp_port ?? 465} />
         </div>
-      </details>
+      </PetitRepli>
       <RetourAction etat={state} enCours={pending} />
       <Bouton type="submit" variante="secondaire" taille="compacte" icone={MailCheck} enCours={pending}>
         {pending ? "Vérification…" : "Enregistrer et vérifier la connexion"}

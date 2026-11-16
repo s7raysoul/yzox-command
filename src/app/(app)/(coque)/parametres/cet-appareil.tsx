@@ -46,11 +46,14 @@ export function CetAppareil() {
     <Carte titre="Cet appareil" compteur="seulement ici">
       <p className="px-[18px] pb-1 text-second text-encre-2">Ces réglages ne changent rien sur les autres téléphones et ordinateurs de l&apos;équipe.</p>
 
-      <fieldset className="pt-2">
+      <fieldset className="pt-3.5">
         <legend className="px-[18px] pb-1 text-second font-bold text-encre-2">Couleurs de l&apos;écran</legend>
-        {AFFICHAGES.map((a) => (
-          <ChoixRadio key={a.valeur} nom={`${id}-affichage`} coche={affichage === a.valeur} onChoisir={() => choisir(a.valeur)} icone={a.icone} label={a.label} />
-        ))}
+        {/* Ordinateur : deux colonnes, comme « Je travaille pour » plus bas. */}
+        <div className="lg:grid lg:grid-cols-2">
+          {AFFICHAGES.map((a) => (
+            <ChoixRadio key={a.valeur} nom={`${id}-affichage`} coche={affichage === a.valeur} onChoisir={() => choisir(a.valeur)} icone={a.icone} label={a.label} />
+          ))}
+        </div>
       </fieldset>
       <div className="px-[18px] pt-1">
         <CaseLigne
@@ -68,17 +71,23 @@ export function CetAppareil() {
       </div>
 
       {entreprise.entreprises.length >= 2 && (
-        <fieldset className="mt-2 border-t border-filet pt-3">
-          <legend className="px-[18px] pb-1 text-second font-bold text-encre-2">Je travaille pour</legend>
-          <ChoixRadio nom={`${id}-entreprise`} coche={!entreprise.choix} onChoisir={() => entreprise.choisir(null)} icone={Building2} label="Toutes les entreprises" />
-          {entreprise.entreprises.map((e) => (
-            <ChoixRadio key={e.id} nom={`${id}-entreprise`} coche={entreprise.choix?.id === e.id} onChoisir={() => entreprise.choisir(e.id)} icone={iconeDuMetier(e.material)} label={nomCourt(e)} detail={nomCourt(e) !== e.name ? e.name : undefined} />
-          ))}
+        // Le filet sur une boîte à part : posé sur le <fieldset>, le navigateur couperait le filet par la légende.
+        <div className="mt-2 border-t border-filet pt-3">
+          <fieldset>
+            <legend className="px-[18px] pb-1 text-second font-bold text-encre-2">Je travaille pour</legend>
+            {/* Ordinateur : deux colonnes, la carte ne tire pas la colonne de gauche vers le bas. */}
+            <div className="lg:grid lg:grid-cols-2">
+              <ChoixRadio nom={`${id}-entreprise`} coche={!entreprise.choix} onChoisir={() => entreprise.choisir(null)} icone={Building2} label="Toutes les entreprises" />
+              {entreprise.entreprises.map((e) => (
+                <ChoixRadio key={e.id} nom={`${id}-entreprise`} coche={entreprise.choix?.id === e.id} onChoisir={() => entreprise.choisir(e.id)} icone={iconeDuMetier(e.material)} label={nomCourt(e)} detail={nomCourt(e) !== e.name ? e.name : undefined} />
+              ))}
+            </div>
+          </fieldset>
           <p className="px-[18px] pt-1 pb-2 text-second text-encre-2">
             Le même choix que les pastilles en haut de l&apos;écran. L&apos;icône de l&apos;application et l&apos;alerte du matin comptent toujours toutes les entreprises.
           </p>
           {entreprise.erreur && <Avis ton="erreur" className="mx-[18px] mb-2">{entreprise.erreur}</Avis>}
-        </fieldset>
+        </div>
       )}
     </Carte>
   );

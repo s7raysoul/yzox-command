@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, MapPin } from "lucide-react";
+import { MapPin } from "lucide-react";
 import Link from "next/link";
 import { startTransition, useActionState, useState } from "react";
 import { Bouton } from "@/kit/bouton";
@@ -11,6 +11,7 @@ import { AIDE_FAUX_PLAFONDS, autresMetiers, avertissementFauxPlafonds } from "@/
 import { CANTONS, CFC_GROUPS, PROJECT_SIZES } from "@/lib/referentiels";
 import { Avis } from "@/app/(app)/_outils/avis";
 import { CaseLigne, CasePastille, Legende } from "@/app/(app)/_outils/champs";
+import { PetitRepli } from "@/app/(app)/_outils/petit-repli";
 import type { CompanyFormState } from "./actions";
 
 type Company = Tables<"companies">;
@@ -121,7 +122,7 @@ export function CompanyForm({
               ))}
             </div>
           </fieldset>
-          <Champ label="Localité de base" name="base_locality" defaultValue={company?.base_locality ?? ""} autoComplete="off" aide="Commune ou numéro postal (« Bulle » ou « 1630 ») : le rayon part d'ici." />
+          <Champ label="Localité de base" name="base_locality" defaultValue={company?.base_locality ?? ""} autoComplete="off" aide="Commune ou numéro postal («&#160;Bulle&#160;» ou «&#160;1630&#160;») : le rayon part d'ici." />
           <Champ
             label="Rayon autour de la localité (km)"
             name="radius_km"
@@ -140,17 +141,13 @@ export function CompanyForm({
             aide="Séparées par des virgules. Leurs chantiers passent en premier."
             className="[&_textarea]:min-h-20"
           />
-          <details className="group/zone">
-            <summary className="-mx-1 inline-flex min-h-12 cursor-pointer list-none items-center gap-1.5 rounded-full px-1 text-second font-bold text-action-texte hover:underline [&::-webkit-details-marker]:hidden">
-              Comment la zone trie les chantiers
-              <ChevronDown aria-hidden className="size-4 stroke-2 transition-transform group-open/zone:rotate-180 motion-reduce:transition-none" />
-            </summary>
+          <PetitRepli titre="Comment la zone trie les chantiers">
             <p className="mt-1 max-w-[68ch] px-1 text-second text-encre-2">
               Un chantier au-delà du rayon n&apos;est pas proposé à l&apos;entreprise : ni dans les chantiers à trier, ni sur la carte, ni dans le
               récapitulatif, ni dans les lettres préparées d&apos;avance. Un appel d&apos;offres sans position reste proposé. Les communes en tête
               passent en premier dans les chantiers et les lettres.
             </p>
-          </details>
+          </PetitRepli>
         </div>
       </Repli>
 
