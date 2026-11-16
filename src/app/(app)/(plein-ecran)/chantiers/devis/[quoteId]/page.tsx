@@ -12,7 +12,10 @@ import type { DevisServeur, EnvoiServeur } from "./types";
 import { mailSettingsSummary } from "@/mail/send";
 import { ENVOI_EN_COURS } from "@/offers/texte-envoi";
 import { quoteEmail } from "@/quotes/email";
-import { quoteTotals } from "@/quotes/positions";
+import { quoteTotals, remiseDuDevis } from "@/quotes/positions";
+import { avertissementCorrection } from "@/quotes/corriger-envoye";
+import { etatDuDevis } from "@/quotes/par-etat";
+import { todayZurich } from "@/lib/format";
 import { signerMatches } from "@/quotes/presign";
 import { quoteSendPending } from "@/quotes/send";
 
@@ -24,7 +27,7 @@ const lire = cache(async (quoteId: string) => {
   const { data: quote } = await supabase
     .from("quotes")
     .select(
-      "id, company_id, number, title, client_name, client_address, client_email, client_phone, status, error, files, positions, total, remarks, version, created_at, sent_at, sent_version, sent_to, sent_channel, accept_until, accepted_at, accepted_name, accepted_version, accepted_net, accepted_gross, outcome, outcome_amount, outcome_note, next_action_on, view_count, last_viewed_at, companies(name, legal_name, signature, signatory_name, signatory_role, phone, website), projects(id, title, description, nature, commune, project_analyses(summary))",
+      "id, company_id, number, title, client_name, client_address, client_email, client_phone, status, error, files, positions, total, remarks, version, created_at, sent_at, sent_version, sent_to, sent_channel, accept_until, accepted_at, accepted_name, accepted_version, accepted_net, accepted_gross, outcome, outcome_amount, outcome_note, next_action_on, view_count, last_viewed_at, discount_kind, discount_value, cash_discount_percent, cash_discount_days, companies(name, legal_name, signature, signatory_name, signatory_role, phone, website), projects(id, title, description, nature, commune, project_analyses(summary))",
     )
     .eq("id", quoteId)
     .maybeSingle();
@@ -119,9 +122,13 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
     viewCount: q.view_count ?? 0,
     lastViewedAt: q.last_viewed_at,
     signe: montants ? { net: montants.net, gross: montants.gross } : null,
+    etat: etatDuDevis(q, todayZurich(), { reserve: enSuspens !== null, relanceAValider: (relances ?? []).some((r) => r.status === "a_valider") }),
+    modifie: q.sent_at !== null && q.sent_version !== q.version,
+    avertissement: avertissementCorrection(q),
+    remise: remiseDuDevis(q),
   };
 
-  const totauxEnregistres = quoteTotals(stored);
+  const totauxEnregistres = quoteTotals(stored, new Set(), remiseDuDevis(q));
   const relance = (relances ?? []).find((r) => r.status === "a_valider" || (r.status === "envoye" && r.send_error === ENVOI_EN_COURS));
   const envoi: EnvoiServeur = {
     expediteur: mail ? (mail.smtp_user ?? mail.from_name ?? "l'adresse réglée") : null,

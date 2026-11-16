@@ -2,7 +2,7 @@
 
 import { Archive, Check, ChevronRight, CircleAlert, Copy, Ellipsis, Eye, FileDown, FileSpreadsheet, LoaderCircle, Lock, MapPin, Plus, Repeat, Sparkles, Trash2, UserRound } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { copierLeDevis } from "@/app/(app)/_devis/actions";
 import { deleteQuote } from "@/app/(app)/(coque)/entreprises/[id]/devis/actions";
 import { AutoRefresh } from "@/app/(app)/(coque)/entreprises/[id]/devis/[quoteId]/auto-refresh";
@@ -18,7 +18,8 @@ import { useMessage } from "@/kit/message";
 import { Option, OptionLien, Panneau } from "@/kit/panneau";
 import { Pastille } from "@/kit/pastille";
 import { Repli } from "@/kit/repli";
-import { etatDuDevis, MOTS_ETAT, remarqueLisible, type EtatDevis } from "@/quotes/etat-devis";
+import { MOTS_ETAT, remarqueLisible } from "@/quotes/etat-devis";
+import type { EtatDuDevis as EtatDevis } from "@/quotes/par-etat";
 import { enregistrerLeDevis } from "./actions";
 import { PanneauPoste } from "./panneau-poste";
 import { aEnregistrer, depuisServeur, lu, photoInitiale, posteVide, probleme, quantiteEnClair, totalLigne, totaux, type Client, type Poste } from "./postes";
@@ -62,14 +63,13 @@ function RailDevis({ etat }: { etat: EtatDevis }) {
 export function EcranDevis({ devis, envoi, nouveau }: { devis: DevisServeur; envoi: EnvoiServeur; nouveau: boolean }) {
   const router = useRouter();
   const montrer = useMessage();
-  const jour = useMemo(() => new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Zurich" }), []);
-  const { etat, modifie } = etatDuDevis(
-    { sent_at: devis.sentAt, sent_version: devis.sentVersion, version: devis.version, accepted_at: devis.acceptedAt, outcome: devis.outcome, next_action_on: devis.nextActionOn },
-    jour,
-  );
+  // L'état vient du serveur (la règle unique des devis, par-etat.ts) : la page ne le recalcule pas.
+  const { etat, modifie } = devis;
   // Un e-mail en route ou jamais confirmé : rien ne change tant que « Est-il parti ? » n'a pas sa réponse.
-  const verrouille = etat === "signe" || etat === "perdu" || devis.status !== "done" || envoi.enSuspens !== null;
-  const parti = (etat === "envoye" || etat === "a_relancer") && !modifie;
+  // Une signature du client, quelle que soit la version, verrouille aussi (le serveur refuse : garde-envoi.ts, estSigne).
+  const verrouille = etat === "signe" || etat === "perdu" || devis.acceptedAt !== null || devis.status !== "done" || envoi.enSuspens !== null;
+  // Chez le client, pas signé : la première correction de ce qu'il voit demande d'abord (corriger-envoye.ts).
+  const parti = devis.avertissement !== null && !verrouille;
 
   const [postes, setPostes] = useState<Poste[]>(() => depuisServeur(devis.postes));
   const [client, setClient] = useState<Client>(devis.client);
@@ -80,6 +80,7 @@ export function EcranDevis({ devis, envoi, nouveau }: { devis: DevisServeur; env
   const abandon = useAbandon(devis);
   // Un devis parti : la première correction demande d'abord (choix 2 A du patron) ; la réponse vaut pour la page ouverte.
   const [correctionAcceptee, setCorrectionAcceptee] = useState(false);
+  const correctionRef = useRef(false);
   const [aFaireApres, setAFaireApres] = useState<null | (() => void)>(null);
   const [enCours, demarrer] = useTransition();
 
@@ -114,6 +115,7 @@ export function EcranDevis({ devis, envoi, nouveau }: { devis: DevisServeur; env
     setEnregistrement({ sorte: "en_cours" });
     const fd = new FormData();
     fd.set("version", String(version.current));
+    if (correctionRef.current) fd.set("confirme_correction", "1");
     for (const [k, v] of Object.entries(a.champs)) fd.set(k, v);
     fd.set("positions", JSON.stringify(a.positions));
     const r = await enregistrerLeDevis(devis.id, fd).catch(() => ({ error: "Pas de réseau : rien n'est perdu à l'écran, réessayez." }) as { error: string; version?: number });
@@ -208,7 +210,7 @@ export function EcranDevis({ devis, envoi, nouveau }: { devis: DevisServeur; env
     setPanneau(premierSansPrix(postes) ? "prix" : "envoi");
   }
 
-  const t = devis.signe ? { net: devis.signe.net, gross: devis.signe.gross, missing: 0 } : totaux(postes);
+  const t = devis.signe ? { net: devis.signe.net, gross: devis.signe.gross, rabais: 0, missing: 0 } : totaux(postes, devis.remise);
   const manquants = postes.filter((p) => !p.option && lu(p).prix === null).length;
   const iaPostes = postes.filter((p) => p.ia);
   const remarques = remarqueLisible(devis.remarques);
@@ -224,6 +226,7 @@ export function EcranDevis({ devis, envoi, nouveau }: { devis: DevisServeur; env
     if (devis.status === "error") return `La lecture des plans a échoué : ${devis.echec}.`;
     if (etat === "signe") return devis.acceptedAt ? `Signé le ${longDate(devis.acceptedAt)}${devis.acceptedName ? ` par ${devis.acceptedName}` : ""}.` : "Noté signé.";
     if (etat === "perdu") return devis.sentAt ? "Classé perdu." : "Abandonné : classé perdu.";
+    if (envoi.enSuspens) return envoi.enSuspens.etat === "en_cours" ? "L'e-mail est en route." : "L'e-mail n'a pas été confirmé : est-il parti ?";
     if (modifie) return "Corrigé depuis l'envoi : à renvoyer au client, son ancien lien ne vaut plus.";
     if (etat === "a_relancer") return `Envoyé le ${longDate(devis.sentAt)}, pas de réponse : à relancer.`;
     if (etat === "envoye") return `Envoyé le ${longDate(devis.sentAt)}${devis.viewCount > 0 ? ", ouvert par le client" : ""}.`;
@@ -366,7 +369,7 @@ export function EcranDevis({ devis, envoi, nouveau }: { devis: DevisServeur; env
                 <p className="text-second font-semibold text-presse">{manquants === 1 ? "Il manque 1 prix" : `Il manque ${manquants} prix`}</p>
               ) : (
                 <p className="text-second text-encre-2">
-                  TVA comprise
+                  TVA comprise{t.rabais > 0 ? ", rabais déduit" : ""}
                   <span className="block">{formatAmount(t.net)} hors TVA</span>
                 </p>
               )}
@@ -502,14 +505,15 @@ export function EcranDevis({ devis, envoi, nouveau }: { devis: DevisServeur; env
       <Panneau
         ouvert={aFaireApres !== null}
         onFermer={() => setAFaireApres(null)}
-        titre="Ce devis est chez le client"
-        intro="Si vous le corrigez, le lien qu'il a reçu ne vaudra plus. Il faudra lui renvoyer le devis corrigé, daté du jour du nouvel envoi, avec le même numéro."
+        titre={devis.sentChannel === "main_propre" ? "Ce devis a été remis au client" : "Ce devis est chez le client"}
+        intro={`${(devis.avertissement ?? "").replace(/^Ce devis est chez le client\. |^Ce devis a été remis au client\. /, "")} Il garde son numéro.`}
       >
         <div className="flex flex-col gap-2">
           <Bouton
             large
             onClick={() => {
               setCorrectionAcceptee(true);
+              correctionRef.current = true;
               const geste = aFaireApres;
               setAFaireApres(null);
               geste?.();

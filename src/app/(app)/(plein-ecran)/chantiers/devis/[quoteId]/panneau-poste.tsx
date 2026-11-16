@@ -126,7 +126,7 @@ export function PanneauPoste({
     if (poste?.origin == null) return;
     setErreurBiblio(null);
     demarrer(async () => {
-      const r = await savePriceToLibrary(quoteId, { index: poste.origin!, version: version(), libraryPrice: poste.lie ? poste.prixBibliotheque : null });
+      const r = await savePriceToLibrary(quoteId, { index: poste.origin!, version: version(), libraryPrice: poste.lie ? poste.prixBibliotheque : null, confirme: true });
       if (r.error) return setErreurBiblio(r.error);
       setConfirmer(false);
       montrer(r.message ?? "Bibliothèque mise à jour.");

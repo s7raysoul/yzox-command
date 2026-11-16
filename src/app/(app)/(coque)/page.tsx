@@ -1,3 +1,4 @@
+import { lireLesDevisParEtat } from "@/quotes/par-etat";
 import { NOM_APPLICATION } from "@/brand/nom";
 import { Building2, Plus } from "lucide-react";
 import type { Metadata } from "next";
@@ -99,7 +100,7 @@ export default async function AujourdhuiPage() {
   }
 
   const entreprisesLues = choix ? [choix.id] : null;
-  const [rail, sante, rappels, reglage, nombres, parEntreprise, lettres, attestations] = await Promise.all([
+  const [rail, sante, rappels, reglage, nombres, parEntreprise, lettres, attestations, devisParEtat] = await Promise.all([
     lireAujourdhui(supabase, choix ? [choix.id] : null).catch((error: unknown) => {
       console.error("Aujourd'hui : lecture des chantiers", error);
       return null;
@@ -121,6 +122,11 @@ export default async function AujourdhuiPage() {
     // Lot 4 : « Vos lettres et offres » (une seule lecture : ses nombres et ceux de la phrase) et les attestations à renouveler.
     lireLettresEtOffres(supabase, entreprisesLues),
     lireAttestationsARenouveler(supabase, entreprisesLues),
+    // Lot 5 : « Vos devis », de la même lecture que l'étape Devis de Chantiers (listes et nombres ensemble).
+    lireLesDevisParEtat(supabase, { companyId: choix?.id ?? null }).catch((error: unknown) => {
+      console.error("Aujourd'hui : lecture des devis", error);
+      return null;
+    }),
   ]);
   const collecteArretee = !reglage.active || nombres?.collecte === "arretee";
 
@@ -173,7 +179,7 @@ export default async function AujourdhuiPage() {
   const prets = hors
     ? hors.questions.length + relancesAutres.length
     : Math.max(0, pretsDesChiffres(c) - c.devisAEnvoyer - c.devisACompleter - relancesDevis.length);
-  const vosDevis = <CarteVosDevis aFinir={vue.devis} aRelancer={relancesDevis} questions={vue.clients} enCours={c.etapes.devis} noms={noms} />;
+  const vosDevis = <CarteVosDevis devis={devisParEtat} jour={jour} noms={noms} />;
   const bloquees = lettres ? 0 : c.enAttenteInfos;
   // « Aussi à faire » : l'attestation qui expire le plus tôt, en une ligne (attestations_a_renouveler) ; lecture manquée : les
   // rappels d'avant (documents) restent.

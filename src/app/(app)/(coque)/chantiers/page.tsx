@@ -1,3 +1,4 @@
+import { lireLesDevisParEtat, type DevisParEtat } from "@/quotes/par-etat";
 import { Building2, FilePlus2, Plus } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -194,6 +195,8 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
   if ("echec" in luBrut && luBrut.cleRefusee && !autre) redirect(lienNouveauBrut({ note: noteMin }, lien));
   const lu = "echec" in luBrut ? null : luBrut;
   const parEntreprise = await parEntreprisePromesse;
+  // Lot 5 : l'étape Devis est l'écran des devis, rangés par état, d'une seule lecture (listes et nombres ensemble).
+  const devisParEtat = !autre && etape === "devis" ? await lireLesDevisParEtat(supabase, { companyId: idChoisi }) : null;
   const page: PageChantiers | null = lu?.page ?? null;
   if (!page) {
     return (
@@ -376,7 +379,7 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
             {/* Nouveau : la même liste partout, pleine largeur sur ordinateur large (une rangée par avis). Gardé à Signé : la liste de
                 l'étape jusqu'à l'ordinateur moyen, le tableau de ces quatre étapes sur ordinateur large. */}
             <div className={cn("flex flex-col gap-3.5 lg:max-w-[760px] lg:gap-5", etape === "nouveau" ? "xl:max-w-none" : "xl:hidden")}>
-              <ListeEtape etape={etape} jour={jour} page={page} suite={suiteNouveau} envois={envois} entreprisesDesLettres={entreprisesDesLettres} />
+              <ListeEtape etape={etape} jour={jour} page={page} suite={suiteNouveau} envois={envois} entreprisesDesLettres={entreprisesDesLettres} devis={devisParEtat} />
             </div>
             {etape !== "nouveau" && <Tableau jour={jour} page={page} suite={suiteNouveau} choisie={indexEtape} envois={envois} entreprisesDesLettres={entreprisesDesLettres} />}
           </>
@@ -492,18 +495,33 @@ function titreEtape(etape: Exclude<Etape, "nouveau">, lignes: readonly LigneChan
 }
 
 /** La liste d'une étape, au téléphone et sur ordinateur moyen. */
-function ListeEtape({ etape, jour, page, suite, envois, entreprisesDesLettres }: { etape: Etape; jour: string; page: PageChantiers; suite: SuiteNouveau; envois: EtatsEnvoi; entreprisesDesLettres: Record<string, string> }) {
+function ListeEtape({
+  etape,
+  jour,
+  page,
+  suite,
+  envois,
+  entreprisesDesLettres,
+  devis,
+}: {
+  etape: Etape;
+  jour: string;
+  page: PageChantiers;
+  suite: SuiteNouveau;
+  envois: EtatsEnvoi;
+  entreprisesDesLettres: Record<string, string>;
+  devis: DevisParEtat | null;
+}) {
   const c = page.chiffres;
   const lignes = lignesDe(page, etape);
   if (etape === "nouveau") {
     return <ListeNouveau jour={jour} lignes={lignes} total={c.etapes.nouveau} parNote={c.nouveauParNote} suite={suite} vide={<Vide etape={etape} page={page} />} />;
   }
-  if (c.etapes[etape] === 0) return <Vide etape={etape} page={page} />;
   // Lot 5 : l'étape Devis est l'écran des devis, rangés par état (à finir, à relancer, envoyés), chacun ouvre son devis.
-  if (etape === "devis") {
+  if (etape === "devis" && devis && devis.nombres.a_finir + devis.nombres.a_relancer + devis.nombres.envoye > 0) {
     return (
       <>
-        <ListeDevis jour={jour} lignes={lignes} />
+        <ListeDevis jour={jour} devis={devis} offres={lignes.filter((l) => !l.devis && l.sousEtat === "offre_deposee")} />
         <Coupee page={page} />
         <Carte as="div" className="py-0!">
           <LienCarte href={NOUVEAU_DEVIS.href}>{NOUVEAU_DEVIS.labelLong}</LienCarte>
@@ -511,6 +529,7 @@ function ListeEtape({ etape, jour, page, suite, envois, entreprisesDesLettres }:
       </>
     );
   }
+  if (c.etapes[etape] === 0) return <Vide etape={etape} page={page} />;
   return (
     <Carte titre={titreEtape(etape, lignes)} compteur={c.etapes[etape]} className="[&>[data-ligne]+[data-ligne]]:border-t [&>[data-ligne]+[data-ligne]]:border-filet">
       {/* Une seule étape à l'écran, sans Nouveau : une ligne qu'on vient de décider s'y montre tout de suite. */}

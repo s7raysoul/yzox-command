@@ -1,3 +1,6 @@
+import type { EtatDuDevis } from "@/quotes/par-etat";
+import type { Remise } from "@/quotes/positions";
+
 // Ce que la page serveur du devis passe à l'écran (lot 5) : seulement ce qui s'affiche, jamais un jeton ni un mot de passe.
 
 export type PosteServeur = {
@@ -49,6 +52,13 @@ export type DevisServeur = {
   lastViewedAt: string | null;
   /** Montants figés d'un devis signé (ceux de l'acceptation), sinon null : l'écran calcule. */
   signe: { net: number; gross: number } | null;
+  /** L'état, par la règle unique des devis (par-etat.ts), et s'il a été corrigé depuis l'envoi (à renvoyer). */
+  etat: EtatDuDevis;
+  modifie: boolean;
+  /** L'avertissement à donner avant de corriger un devis chez le client (corriger-envoye.ts), sinon null. */
+  avertissement: string | null;
+  /** Rabais et escompte du devis (la même règle de calcul que le serveur, le PDF et la page du client). */
+  remise: Remise;
 };
 
 /** Ce qu'il faut pour envoyer et suivre (étape 4). */

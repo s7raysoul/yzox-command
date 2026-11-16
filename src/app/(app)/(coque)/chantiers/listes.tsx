@@ -6,7 +6,8 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { actionGarde, aRendre, bannieresGarde, echeanceLigne, etatContacte, besoinFiche, etatDevis, lienChantier, lignesDevis, nomDevis, nomLigne, RAISONS_ECART, type AutreListe } from "@/chantiers/chantiers";
 import { texteEnvoi } from "@/offers/texte-envoi";
-import { adresseDuDevis, MOTS_ETAT, rangerLesDevis } from "@/quotes/etat-devis";
+import { adresseDuDevis, etatLigneDevis, MOTS_ETAT } from "@/quotes/etat-devis";
+import type { DevisParEtat, LigneDevis } from "@/quotes/par-etat";
 import type { EtatsEnvoi } from "@/chantiers/envois-suspens";
 import { majuscule, montantProvisoire, titreAffiche } from "@/chantiers/aujourdhui";
 import { appartient, type Etape, type LigneChantier, type NoteCle } from "@/chantiers/rail";
@@ -79,40 +80,60 @@ export function proprietesSuivi(
 }
 
 
+/** Une ligne de devis : le lieu (ou le client), « Devis n° … » et le client, le total TVA comprise, l'état ; elle ouvre le devis. */
+export function proprietesDevis(l: LigneDevis, jour: string, nom: string): LigneSuiviProps {
+  return {
+    lieu: l.lieu ?? l.client ?? l.titre,
+    canton: null,
+    objetEntier: true,
+    objet: (
+      <>
+        <span className="block">{`Devis n°\u00a0${l.number}`}</span>
+        {l.client && l.lieu && <span className="block">{l.client}</span>}
+      </>
+    ),
+    droite: l.montantTTC !== null ? { texte: formatChf(l.montantTTC) } : null,
+    etat: etatLigneDevis(l, jour),
+    entreprises: nom || null,
+    href: adresseDuDevis(l.id),
+  };
+}
+
 /**
- * L'étape Devis (lot 5) : les mêmes lignes que le rail, rangées par état, chacune dans une carte avec son nombre (la somme fait
- * le nombre de l'étape). À finir d'abord, puis à relancer, puis envoyés ; les offres déposées (appels d'offres) à part. Un
- * état sans devis dit ce qui viendra là, au lieu de disparaître.
+ * L'étape Devis (lot 5) : tous les devis, rangés par état, d'une seule lecture (lireLesDevisParEtat : listes et nombres
+ * ensemble) ; À finir d'abord, puis À relancer, puis Envoyés. Les offres déposées (appels d'offres, sans devis) viennent du
+ * rail, à part. Un état sans devis dit ce qui viendra là, au lieu de disparaître. Chaque ligne ouvre le devis lui-même.
  */
-export function ListeDevis({ jour, lignes, apres }: { jour: string; lignes: LigneChantier[]; apres?: React.ReactNode }) {
+export function ListeDevis({ jour, devis, offres }: { jour: string; devis: DevisParEtat; offres: LigneChantier[] }) {
   const { noms } = useDecisions();
   const lienEntreprise = useEntrepriseDuLien();
-  const g = rangerLesDevis(lignes);
   const VIDES = {
     a_finir: "Rien à finir : chaque devis est parti.",
     a_relancer: "Rien à relancer. Un devis envoyé sans réponse vient ici quand sa relance est due.",
     envoye: "Aucun devis chez un client pour l'instant.",
   } as const;
-  const carte = (cle: "a_finir" | "a_relancer" | "envoye" | "offre", titre: string) => {
-    const liste = g[cle];
-    if (liste.length === 0 && cle === "offre") return null;
-    return (
-      <Carte key={cle} titre={titre} compteur={liste.length} className="[&>[data-ligne]+[data-ligne]]:border-t [&>[data-ligne]+[data-ligne]]:border-filet">
-        {liste.length === 0 ? (
-          <p className="px-[18px] pt-0.5 pb-3 text-courant text-encre-2">{VIDES[cle as keyof typeof VIDES]}</p>
-        ) : (
-          liste.map((l) => <LigneSuivi key={l.cle} {...proprietesSuivi(l, "devis", jour, noms(l.entreprises), "chantiers:devis", null, lienEntreprise)} />)
-        )}
-      </Carte>
-    );
-  };
+  const bordure = "[&>[data-ligne]+[data-ligne]]:border-t [&>[data-ligne]+[data-ligne]]:border-filet";
   return (
     <>
-      {carte("a_finir", MOTS_ETAT.a_finir.plusieurs)}
-      {carte("a_relancer", MOTS_ETAT.a_relancer.plusieurs)}
-      {carte("envoye", MOTS_ETAT.envoye.plusieurs)}
-      {carte("offre", "Offres déposées")}
-      {apres}
+      {(["a_finir", "a_relancer", "envoye"] as const).map((etat) => {
+        const liste = devis.listes[etat];
+        return (
+          <Carte key={etat} titre={MOTS_ETAT[etat].plusieurs} compteur={devis.nombres[etat]} className={bordure}>
+            {liste.length === 0 ? (
+              <p className="px-[18px] pt-0.5 pb-3 text-courant text-encre-2">{VIDES[etat]}</p>
+            ) : (
+              liste.map((l) => <LigneSuivi key={l.id} {...proprietesDevis(l, jour, noms([l.companyId]))} />)
+            )}
+          </Carte>
+        );
+      })}
+      {offres.length > 0 && (
+        <Carte titre="Offres déposées" compteur={offres.length} className={bordure}>
+          {offres.map((l) => (
+            <LigneSuivi key={l.cle} {...proprietesSuivi(l, "devis", jour, noms(l.entreprises), "chantiers:devis", null, lienEntreprise)} />
+          ))}
+        </Carte>
+      )}
     </>
   );
 }

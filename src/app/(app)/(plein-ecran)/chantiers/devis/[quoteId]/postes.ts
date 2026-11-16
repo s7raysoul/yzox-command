@@ -1,5 +1,5 @@
 import { parseSwissNumber } from "@/estimates/numbers";
-import { quoteLineTotal, quoteTotals } from "@/quotes/positions";
+import { quoteLineTotal, quoteTotals, SANS_REMISE, type Remise } from "@/quotes/positions";
 import type { PosteServeur } from "./types";
 
 // Les postes tels que l'écran du devis les édite (module pur, lot 5) : textes tapés, contrôles poste par poste, et la forme
@@ -104,12 +104,14 @@ export function totalLigne(p: Pick<Poste, "quantite" | "prix">): number | null {
 }
 
 /** Totaux du devis de base (options hors total), par la même fonction que le serveur, le PDF et la page du client. */
-export function totaux(postes: Poste[]) {
+export function totaux(postes: Poste[], remise: Remise = SANS_REMISE) {
   return quoteTotals(
     postes.map((p) => {
       const prix = lu(p).prix;
       return { total: totalLigne(p), unit_price: prix === null || Number.isNaN(prix) ? null : prix, option: p.option };
     }),
+    new Set(),
+    remise,
   );
 }
 

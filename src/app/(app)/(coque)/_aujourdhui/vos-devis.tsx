@@ -1,53 +1,54 @@
-import { FileText, Layers2, MessageCircleQuestion, Repeat } from "lucide-react";
-import { lignesDevis, nomDevis } from "@/chantiers/chantiers";
-import { majuscule, nomClient, prixACompleter } from "@/chantiers/aujourdhui";
-import { appartient, type LigneChantier } from "@/chantiers/rail";
+import { FileText, Layers2, MailQuestion, MessageCircleQuestion, Repeat } from "lucide-react";
 import { Carte } from "@/kit/carte";
 import { Ligne } from "@/kit/ligne";
-import { adresseDuDevis, MOTS_ETAT } from "@/quotes/etat-devis";
+import { adresseDuDevis, etatLigneDevis, MOTS_ETAT } from "@/quotes/etat-devis";
+import type { DevisParEtat, LigneDevis } from "@/quotes/par-etat";
 
 // « Vos devis » d'Aujourd'hui (lot 5, maquette écran 1) : seulement ce qui attend un geste, une ligne par sujet avec son nombre
-// (à finir, à relancer, une question du client), puis « Tous vos devis » vers Chantiers › Devis. Tout vient de la même lecture
-// du rail que la phrase du matin et l'étape Devis : jamais deux nombres pour les mêmes devis. Rien à faire : une phrase courte.
+// (à finir, est-il parti ?, à relancer, une question du client), puis « Tous vos devis » vers Chantiers › Devis. Tout vient de
+// la même lecture que l'étape Devis (lireLesDevisParEtat : listes et nombres ensemble) : jamais deux nombres pour les mêmes
+// devis. Rien à faire : une phrase courte. Lecture manquée : on le dit.
 
 const LISTE = "/chantiers?etape=devis";
 
 /** Un seul devis : son adresse ; plusieurs : la liste des devis. */
-function lien(lignes: readonly LigneChantier[], devisId?: (l: LigneChantier) => string | null) {
-  if (lignes.length !== 1) return LISTE;
-  const id = devisId ? devisId(lignes[0]) : lignes[0].quoteId;
-  return id ? adresseDuDevis(id) : lignes[0].projectId ? `/chantiers/${lignes[0].projectId}?depuis=accueil` : LISTE;
+function lien(lignes: readonly LigneDevis[]) {
+  return lignes.length === 1 ? adresseDuDevis(lignes[0].id) : LISTE;
 }
 
-/** Le devis en une ligne grise : « Corcelles-Cormondrèche, devis n° 2026-001, Jean-Pierre Kuntzer » ; plusieurs : leurs lieux. */
-function detail(lignes: readonly LigneChantier[], noms: (ids: string[]) => string) {
+/** Qui : le client, sinon le lieu, sinon le chantier. */
+function qui(l: LigneDevis) {
+  return l.client ?? l.lieu ?? l.titre;
+}
+
+/** Sous le titre : pour un seul devis, son état et d'où il est ; pour plusieurs, leurs clients. */
+function detail(lignes: readonly LigneDevis[], jour: string, noms: (ids: string[]) => string) {
   if (lignes.length === 1) {
     const l = lignes[0];
-    return [nomDevis(l).lieu, ...lignesDevis(l), noms(l.entreprises)].filter(Boolean).join(" · ");
+    return [etatLigneDevis(l, jour).texte, l.lieu && l.client ? l.lieu : null, `n° ${l.number}`, noms([l.companyId])].filter(Boolean).join(" · ");
   }
-  const lieux = [...new Set(lignes.map((l) => nomDevis(l).lieu))];
-  return `${lieux.slice(0, 3).join(", ")}${lieux.length > 3 ? "…" : ""}`;
+  const qui_ = [...new Set(lignes.map(qui))];
+  return `${qui_.slice(0, 3).join(", ")}${qui_.length > 3 ? "…" : ""}`;
 }
 
-export function CarteVosDevis({
-  aFinir,
-  aRelancer,
-  questions,
-  enCours,
-  noms,
-}: {
-  /** Devis prêts à envoyer ou qui attendent un prix (devis_a_envoyer, devis_a_completer). */
-  aFinir: LigneChantier[];
-  /** Devis envoyés dont la relance est due (liste relances, lignes d'un devis). */
-  aRelancer: LigneChantier[];
-  /** Clients qui ont posé une question depuis la page de leur devis (messages_clients). */
-  questions: LigneChantier[];
-  /** Nombre de l'étape Devis du rail (tous les devis en cours). */
-  enCours: number;
-  noms: (ids: string[]) => string;
-}) {
-  const total = aFinir.length + aRelancer.length + questions.length;
-  if (total === 0 && enCours === 0) {
+export function CarteVosDevis({ devis, jour, noms }: { devis: DevisParEtat | null; jour: string; noms: (ids: string[]) => string }) {
+  if (devis === null) {
+    return (
+      <Carte titre="Vos devis">
+        <p className="flex items-start gap-3 px-[18px] pb-3 text-courant text-encre-2">
+          <FileText aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2" />
+          Vos devis n&apos;ont pas pu être lus. Rechargez la page dans un instant.
+        </p>
+      </Carte>
+    );
+  }
+  const { listes, nombres } = devis;
+  const parti = listes.a_finir.filter((l) => l.aFinir === "envoi_non_confirme");
+  const aFinir = listes.a_finir.filter((l) => l.aFinir !== "envoi_non_confirme");
+  const enCours = [...listes.a_finir, ...listes.a_relancer, ...listes.envoye];
+  const questions = enCours.filter((l) => l.questions > 0);
+  const total = aFinir.length + parti.length + listes.a_relancer.length + questions.length;
+  if (enCours.length === 0) {
     return (
       <p className="flex items-start gap-3 px-2 text-courant text-encre-2">
         <FileText aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2" />
@@ -55,54 +56,35 @@ export function CarteVosDevis({
       </p>
     );
   }
-  const prix = aFinir.reduce((n, l) => n + (appartient(l, "devis_a_completer") ? Math.max(1, l.devis?.prixManquants ?? l.prixManquants) : 0), 0);
-  const unSeul = (l: LigneChantier) => nomClient(l.client) ?? nomDevis(l).lieu;
+  const ligne = (cle: string, Icone: typeof FileText, lignes: LigneDevis[], un: (l: LigneDevis) => string, plusieurs: string, document = false) =>
+    lignes.length > 0 && (
+      <Ligne
+        key={cle}
+        pastille={<Icone />}
+        tonPastille={document ? "document" : "neutre"}
+        titre={lignes.length === 1 ? un(lignes[0]) : plusieurs}
+        titreSurDeuxLignes
+        sousTitre={detail(lignes, jour, noms)}
+        sousTitreEntier
+        chiffre={lignes.length}
+        href={lien(lignes)}
+        fleche
+      />
+    );
   return (
     <Carte titre="Vos devis" compteur={total || undefined} className="[&>[data-ligne]+[data-ligne]]:border-t [&>[data-ligne]+[data-ligne]]:border-filet">
-      {aFinir.length > 0 && (
-        <Ligne
-          pastille={<FileText />}
-          tonPastille="document"
-          titre={aFinir.length === 1 ? `${MOTS_ETAT.a_finir.un} : ${unSeul(aFinir[0])}` : `${aFinir.length} devis ${MOTS_ETAT.a_finir.un.toLowerCase()}`}
-          titreSurDeuxLignes
-          sousTitre={
-            <>
-              {prix > 0 && <span className="font-bold text-presse">{majuscule(prixACompleter(prix))}</span>}
-              {prix > 0 && " · "}
-              {detail(aFinir, noms)}
-            </>
-          }
-          sousTitreEntier
-          chiffre={aFinir.length}
-          href={lien(aFinir)}
-          fleche
-        />
-      )}
-      {aRelancer.length > 0 && (
-        <Ligne
-          pastille={<Repeat />}
-          titre={aRelancer.length === 1 ? `${MOTS_ETAT.a_relancer.un} : ${unSeul(aRelancer[0])}` : `${aRelancer.length} devis ${MOTS_ETAT.a_relancer.un.toLowerCase()}`}
-          titreSurDeuxLignes
-          sousTitre={detail(aRelancer, noms)}
-          sousTitreEntier
-          chiffre={aRelancer.length}
-          href={lien(aRelancer)}
-          fleche
-        />
-      )}
-      {questions.length > 0 && (
-        <Ligne
-          pastille={<MessageCircleQuestion />}
-          titre={questions.length === 1 ? `Une question de ${unSeul(questions[0])}` : `${questions.length} clients attendent une réponse`}
-          titreSurDeuxLignes
-          sousTitre={detail(questions, noms)}
-          sousTitreEntier
-          chiffre={questions.length}
-          href={lien(questions, (l) => l.messageClient?.devisId ?? l.quoteId)}
-          fleche
-        />
-      )}
-      <Ligne pastille={<Layers2 />} titre="Tous vos devis" sousTitre={enCours > 0 ? `${enCours} en cours · signés, perdus` : "Signés, perdus"} chiffre={enCours > 0 ? enCours : undefined} href={LISTE} fleche />
+      {ligne("a_finir", FileText, aFinir, (l) => `${MOTS_ETAT.a_finir.un} : ${qui(l)}`, `${aFinir.length} devis à finir`, true)}
+      {ligne("parti", MailQuestion, parti, (l) => `Est-il parti ? ${qui(l)}`, `${parti.length} envois à confirmer`)}
+      {ligne("a_relancer", Repeat, listes.a_relancer, (l) => `${MOTS_ETAT.a_relancer.un} : ${qui(l)}`, `${listes.a_relancer.length} devis à relancer`)}
+      {ligne("questions", MessageCircleQuestion, questions, (l) => `Une question de ${qui(l)}`, `${questions.length} clients attendent une réponse`)}
+      <Ligne
+        pastille={<Layers2 />}
+        titre="Tous vos devis"
+        sousTitre={`${enCours.length} en cours · ${nombres.signe} ${nombres.signe > 1 ? "signés" : "signé"} · ${nombres.perdu} ${nombres.perdu > 1 ? "perdus" : "perdu"}`}
+        chiffre={enCours.length}
+        href={LISTE}
+        fleche
+      />
     </Carte>
   );
 }

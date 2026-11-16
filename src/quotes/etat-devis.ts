@@ -1,14 +1,16 @@
-import type { LigneChantier } from "@/chantiers/rail";
+import { shortDate } from "@/lib/format";
+import type { EtatDuDevis, LigneDevis } from "./par-etat";
 
-// Les états d'un devis pour l'équipe (lot 5, module pur) : un seul mot par état, partout (Chantiers › Devis, Aujourd'hui, la
-// page du devis). « À finir » : pas encore parti ; « Envoyé » : chez le client ; « À relancer » : envoyé, sans réponse, la
-// relance est due ; « Signé » : signé par le client (en ligne ou noté à la main) ; « Perdu » : abandonné ou pas retenu.
+// Les mots et les adresses des devis pour les écrans v4 (lot 5, module pur). La règle des états est celle de
+// src/quotes/par-etat.ts (une seule lecture, un seul mot par état) : ce module ne fait que nommer et adresser.
 // Les anciens mots disparaissent des écrans v4 : « Gagné » et « Accepté » deviennent « Signé », « Pas retenu » et « refusé »
 // deviennent « Perdu », « Lu par le client » devient « Ouvert par le client ».
 
-export type EtatDevis = "a_finir" | "a_relancer" | "envoye" | "signe" | "perdu";
-
-export const MOTS_ETAT: Record<EtatDevis, { un: string; plusieurs: string }> = {
+/**
+ * Le mot d'un état, au singulier (la page d'un devis) et au pluriel (les listes) : le pluriel est celui de MOTS_DES_ETATS
+ * (par-etat.ts, vérifié par le test), écrit ici pour que les écrans du navigateur n'emportent pas la lecture.
+ */
+export const MOTS_ETAT: Record<EtatDuDevis, { un: string; plusieurs: string }> = {
   a_finir: { un: "À finir", plusieurs: "À finir" },
   a_relancer: { un: "À relancer", plusieurs: "À relancer" },
   envoye: { un: "Envoyé", plusieurs: "Envoyés" },
@@ -30,50 +32,6 @@ export function adresseNouveauDevis(depuis?: { projet?: string | null; entrepris
   return `/chantiers/devis/nouveau${q ? `?${q}` : ""}`;
 }
 
-/**
- * Où ranger une ligne de l'étape Devis du rail : à finir (pas parti : lecture des plans, prix à compléter, prêt), à relancer
- * (envoyé, relance due), envoyé (chez le client, ouvert ou non), ou offre déposée (un appel d'offres, pas un devis : il garde
- * sa propre rubrique). Lu sur ce que la base a mis dans la ligne, jamais recalculé.
- */
-export function rangDansDevis(l: Pick<LigneChantier, "devis" | "sousEtat" | "blocage" | "relanceAFaire">): "a_finir" | "a_relancer" | "envoye" | "offre" {
-  const statut = l.devis?.statut ?? l.sousEtat;
-  if (!l.devis && statut === "offre_deposee") return "offre";
-  if (statut === "envoye" || statut === "lu") return l.blocage === "relance_due" || l.relanceAFaire ? "a_relancer" : "envoye";
-  return "a_finir";
-}
-
-/** Les lignes de l'étape Devis, rangées par état, dans l'ordre de l'écran ; chaque ligne une seule fois, l'ordre lu gardé. */
-export function rangerLesDevis<T extends Pick<LigneChantier, "devis" | "sousEtat" | "blocage" | "relanceAFaire">>(lignes: readonly T[]) {
-  const groupes = { a_finir: [] as T[], a_relancer: [] as T[], envoye: [] as T[], offre: [] as T[] };
-  for (const l of lignes) groupes[rangDansDevis(l)].push(l);
-  return groupes;
-}
-
-/** Ce qu'il faut savoir d'un devis pour dire son état (une ligne de quotes). */
-export type DevisPourEtat = {
-  sent_at: string | null;
-  sent_version: number | null;
-  version: number;
-  accepted_at: string | null;
-  outcome: string | null;
-  next_action_on: string | null;
-};
-
-/**
- * L'état d'un devis sur sa propre page : signé (une signature du client, ou « gagné » noté à la main), perdu, à finir (jamais
- * parti), à relancer (parti, la prochaine action est aujourd'hui ou passée), envoyé. `modifie` : parti, puis changé depuis
- * (le lien du client ne vaut plus, il faut le renvoyer).
- */
-export function etatDuDevis(q: DevisPourEtat, aujourdhui: string): { etat: EtatDevis; modifie: boolean } {
-  if (q.accepted_at || q.outcome === "gagne") return { etat: "signe", modifie: false };
-  if (q.outcome === "perdu") return { etat: "perdu", modifie: false };
-  if (!q.sent_at) return { etat: "a_finir", modifie: false };
-  const modifie = q.sent_version !== null && q.sent_version !== q.version;
-  if (modifie) return { etat: "a_finir", modifie };
-  if (q.next_action_on && q.next_action_on <= aujourdhui) return { etat: "a_relancer", modifie };
-  return { etat: "envoye", modifie };
-}
-
 /** Texte lisible d'une remarque de l'IA : sans les restes techniques (« ```Wait``` ») ni les espaces en trop. */
 export function remarqueLisible(texte: string | null | undefined): string {
   return (texte ?? "")
@@ -82,3 +40,32 @@ export function remarqueLisible(texte: string | null | undefined): string {
     .replace(/\s+/g, " ")
     .trim();
 }
+
+/** Ce que dit une ligne de devis, en couleur : ce qui le retient, ou ce que le client en a fait (un mot par état). */
+export function etatLigneDevis(l: LigneDevis, jour: string): { texte: string; ton: "pret" | "presse" | "bloque" | "neutre" } {
+  const le = (iso: string | null) => (iso ? (shortDate(iso, jour) ?? "") : "");
+  if (l.etat === "a_finir") {
+    switch (l.aFinir) {
+      case "lecture":
+        return { texte: "Lecture des plans en cours", ton: "neutre" };
+      case "echec_lecture":
+        return { texte: "La lecture des plans a échoué", ton: "bloque" };
+      case "envoi_en_cours":
+        return { texte: "Envoi en cours…", ton: "neutre" };
+      case "envoi_non_confirme":
+        return { texte: "Est-il parti ? À confirmer", ton: "presse" };
+      case "a_renvoyer":
+        return { texte: "Corrigé : à renvoyer au client", ton: "presse" };
+      case "prix_manquant":
+        return { texte: `${l.prixManquants} prix à compléter`, ton: "presse" };
+      default:
+        return { texte: "Prêt à envoyer", ton: "presse" };
+    }
+  }
+  if (l.questions > 0) return { texte: l.questions > 1 ? `${l.questions} questions à lire` : "Une question à lire", ton: "presse" };
+  if (l.etat === "a_relancer") return { texte: `Envoyé le ${le(l.envoyeLe)}, pas de réponse`, ton: "presse" };
+  if (l.etat === "envoye") return l.consulte ? { texte: "Ouvert par le client", ton: "pret" } : { texte: `Envoyé le ${le(l.envoyeLe)}`, ton: "neutre" };
+  if (l.etat === "signe") return { texte: `Signé le ${le(l.signeLe)}${l.signePar ? ` par ${l.signePar}` : ""}`, ton: "pret" };
+  return { texte: "Perdu", ton: "neutre" };
+}
+
