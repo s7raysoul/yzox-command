@@ -6,7 +6,9 @@ const CHUNK = 200;
 
 /**
  * Reporte l'e-mail d'un architecte sur les prises de contact encore à valider de ses projets, sans destinataire.
- * Un destinataire déjà saisi n'est jamais remplacé. Renvoie le nombre de brouillons complétés.
+ * Un destinataire déjà saisi n'est jamais remplacé. Seulement les lettres qui partent par e-mail (ou d'avant, sans canal) :
+ * une lettre par la poste ou par téléphone, parfois adressée à un requérant, ne reçoit jamais l'e-mail de l'architecte.
+ * Renvoie le nombre de brouillons complétés.
  */
 export async function fillDraftRecipients(client: SupabaseClient<Database>, architectId: string) {
   const { data: architect } = await client.from("architects").select("email").eq("id", architectId).maybeSingle();
@@ -25,6 +27,7 @@ export async function fillDraftRecipients(client: SupabaseClient<Database>, arch
       .eq("kind", "prise_de_contact")
       .in("status", ["brouillon", "pret"])
       .is("recipient_email", null)
+      .or("channel.is.null,channel.eq.email")
       .in("project_id", projectIds.slice(i, i + CHUNK))
       .select("id");
     if (updateError) throw new Error(updateError.message);

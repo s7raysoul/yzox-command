@@ -72,12 +72,15 @@ export function CompanyActions({
   shortName,
   draftHref,
   hasDraft,
+  garde,
 }: {
   projectId: string;
   companyId: string;
   shortName: string;
   draftHref: string;
   hasDraft: boolean;
+  /** Le chantier est gardé pour elle ; sinon, pas de « Préparer avec l'IA » : la garder d'abord, sur la page du chantier. */
+  garde: boolean;
 }) {
   const { start, running, busy, error } = useDraftJob(projectId, companyId, draftHref);
   return (
@@ -92,6 +95,12 @@ export function CompanyActions({
           <Link href={draftHref} role="menuitem" className={menuItemClass}>
             <FolderOpen aria-hidden />
             Ouvrir le brouillon
+          </Link>
+        ) : !garde ? (
+          // Une lettre ne naît que d'un chantier gardé pour l'entreprise : on la garde d'abord, sur la page du chantier.
+          <Link href={`/chantiers/${projectId}`} role="menuitem" className={menuItemClass}>
+            <Sparkles aria-hidden />
+            Gardez d&apos;abord ce chantier pour cette entreprise
           </Link>
         ) : busy ? (
           // Rédaction déjà lancée : l'élément le dit au lieu d'en offrir une seconde.

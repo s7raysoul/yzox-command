@@ -274,7 +274,7 @@ begin
   assert pg_temp.n('39', n6) = '5 lot_metier' and (pg_temp.r('39', n6)).raison = 'Lot 224 Couverture : c''est votre métier.',
     'couverture et étanchéité : 5, raison en clair';
   assert (pg_temp.r('39', n2)).raison
-    = 'Appel d''offres pour d''autres lots : 222 Ferblanterie, 224 Couverture, 225 Etanchéités et…',
+    = 'Appel d''offres pour d''autres lots : 222 Ferblanterie, 224 Couverture, 225 Etanchéités…',
     'plafond : les lots en clair';
 
   -- Tour 4 : les lots commandent toujours ; équivalents 3xx ; exclusions sur des textes réels ; familles resserrées.

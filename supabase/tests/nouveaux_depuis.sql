@@ -66,7 +66,9 @@ begin
     values (v_id, 'daily', case p_aujourdhui when 'erreur' then 'error' when 'en_cours' then 'running' else 'done' end, '{"matin": true}',
       case when p_aujourdhui = 'arretee' then '{"skipped": "Collecte du matin arrêtée dans les Réglages : rien n''a été cherché."}'::jsonb
         else '{"started": []}'::jsonb end,
-      (select m from t_m) + interval '1 second');
+      -- En cours depuis dix minutes au plus (au-delà de deux heures, elle serait en erreur).
+      case when p_aujourdhui = 'en_cours' then greatest((select m from t_m) + interval '1 second', now() - interval '10 minutes')
+        else (select m from t_m) + interval '1 second' end);
     if p_sources is not null then
       insert into public.jobs (type, status, payload, created_at)
       select 'collect', s, jsonb_build_object('sources', jsonb_build_array('simap'), 'daily', v_id), (select m from t_m) + interval '1 second'
@@ -163,11 +165,11 @@ begin
   perform pg_temp.matin('erreur', true);
   perform pg_temp.verifier('en_erreur', 'en_erreur', false, false, false);
 
-  -- 4. Aucune tâche ce matin (celle d'hier seulement), puis une encore en cours : pas encore.
+  -- 4. Aucune tâche ce matin (celle d'hier seulement), puis une encore en cours : en cours.
   perform pg_temp.matin(null, true);
   perform pg_temp.verifier('aucune tâche', 'pas_encore', false, false, false);
   perform pg_temp.matin('en_cours', true);
-  perform pg_temp.verifier('en cours', 'pas_encore', false, false, false);
+  perform pg_temp.verifier('en cours', 'en_cours', false, false, false);
 
   -- 5. Depuis hier à 15 h : M1 et M2 (16 h) comptent, M3 (10 h) non, quel que soit l'état (ici arrêtée, puis faite).
   perform pg_temp.matin('arretee', true);

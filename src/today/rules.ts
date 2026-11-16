@@ -126,6 +126,15 @@ export function orderGestures(list: Geste[]): Geste[] {
  * (messages prêts sans trou, feuille des entreprises, tri, relances, lettres prêtes, questions prêtes, documents).
  */
 export function gestureCount(counts: Record<DayCountKey, number>) {
+  return chosesHorsTri(counts) + (triageAViser(counts).total > 0 ? 1 : 0);
+}
+
+/**
+ * Les choses à faire de gestureCount sans le Tri (l'ancienne file) : les gestes un par un (clients, signés, relus, suivis,
+ * devis prêts…) et les lettres, questions, relances, messages et documents à valider. La pastille de l'icône (lot 13) les
+ * garde telles quelles et remplace le Tri par les nouveaux avis forts du matin (src/today/nombres-du-matin.ts).
+ */
+export function chosesHorsTri(counts: Record<DayCountKey, number>) {
   const individual =
     counts.g_client +
     counts.g_signe +
@@ -138,7 +147,6 @@ export function gestureCount(counts: Record<DayCountKey, number>) {
   const grouped = [
     counts.contacts_ready_clean > 0,
     counts.companies_sheet_incomplete > 0,
-    triageAViser(counts).total > 0,
     counts.followups_to_validate > 0,
     counts.drafts_letters_ready > 0,
     counts.drafts_questions_ready > 0,

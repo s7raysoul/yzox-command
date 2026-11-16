@@ -40,8 +40,10 @@ export async function markDraftSent(draftId: string): Promise<DraftActionState> 
   if (!UUID_RE.test(draftId)) return { error: "Brouillon introuvable." };
   const blocker = await draftSendBlocker(supabase, draftId);
   if (blocker) return { error: blocker };
-  const { data: draft } = await supabase.from("offer_drafts").select("project_id, company_id, status, sent_at, send_error").eq("id", draftId).maybeSingle();
+  const { data: draft } = await supabase.from("offer_drafts").select("project_id, company_id, status, sent_at, send_error, channel").eq("id", draftId).maybeSingle();
   if (!draft) return { error: "Brouillon introuvable." };
+  // Une lettre par la poste se note postée dans « Courrier à poster » (« Oui, postée »), jamais comme un e-mail parti.
+  if (draft.channel === "courrier") return { error: "Cette lettre part par la poste : marquez-la postée dans « Courrier à poster »." };
   // Une offre marquée « Envoi en cours » ne se note partie que par le bandeau (« Oui, il est parti »).
   const marquee = refusMarquee(draft);
   if (marquee) return { error: marquee };

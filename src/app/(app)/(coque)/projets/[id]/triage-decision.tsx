@@ -4,12 +4,14 @@ import { ArrowRight, Undo2 } from "lucide-react";
 import { createContext, useContext, useState, useTransition } from "react";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
-import { undoSavedDecision } from "../../tri/actions";
+import { remettreATrier } from "@/app/(app)/_decisions/actions";
+import { texteConfirmation, type Reprise } from "@/app/(app)/_decisions/reprise";
 
 // Décision du tri sur la fiche complète d'un projet (/projets/[id]?fiche=…, gardée pour le dossier d'appel d'offres et l'aide au
 // chiffrage). Depuis la décision par entreprise (lot 11), la fiche ne décide plus : elle dit la décision de chaque entreprise et
-// renvoie à la page du chantier pour garder, écarter ou reporter. « Annuler la décision » reste : il dit d'abord pour qui il
-// annule, puis remet le chantier à trier pour ces entreprises (undoSavedDecision).
+// renvoie à la page du chantier pour garder, écarter ou reporter. « Annuler la décision » reste : il passe par le même chemin
+// que « Remettre à trier » (bilanReprise, remettreATrier) pour tout le groupe : refusé quand une lettre est au courrier à
+// poster, imprimée ou partie (le refus est dit à l'avance) ; sinon il annonce ce qui sera supprimé, puis remet le chantier à trier.
 
 const NETWORK_ERROR = "Pas de réseau : rien n'a été annulé.";
 
@@ -23,6 +25,10 @@ type Valeur = {
   decisions: DecisionEntreprise[];
   /** « pour tout le groupe », « pour FS Sanitaire et Chauffage » : ce que « Annuler la décision » défait ; null : rien. */
   porteeAnnulation: string | null;
+  /** Ce que « Annuler la décision » fera (bilan de « Remettre à trier », pour tout le groupe), lu au serveur ; null : rien. */
+  reprise: Reprise | null;
+  /** Pourquoi elle est refusée (une lettre au courrier, imprimée ou partie, un devis…) ; null : possible. */
+  refus: string | null;
 };
 
 const Contexte = createContext<Valeur | null>(null);
@@ -41,7 +47,7 @@ export function TriageDecisionRow() {
   const [feedback, setFeedback] = useState<FeedbackState>(null);
   const [confirme, setConfirme] = useState(false);
   if (!valeur) return null;
-  const { projectId, decisions, porteeAnnulation } = valeur;
+  const { projectId, decisions, porteeAnnulation, reprise, refus } = valeur;
 
   function annuler() {
     setFeedback(null);
@@ -49,7 +55,11 @@ export function TriageDecisionRow() {
     startTransition(async () => {
       let r: { error?: string; message?: string };
       try {
-        r = await undoSavedDecision(projectId);
+        if (!reprise) r = { error: refus ?? "Rien à annuler : rechargez la page." };
+        else {
+          const apres = await remettreATrier(projectId, reprise, null);
+          r = "error" in apres ? { error: apres.error } : { message: "Décision annulée : le chantier revient à trier." };
+        }
       } catch {
         r = { error: NETWORK_ERROR };
       }
@@ -74,8 +84,13 @@ export function TriageDecisionRow() {
           </ul>
         )}
         {confirme && porteeAnnulation && (
-          <p className="mt-2 text-small text-fg">{`Annuler la décision ${porteeAnnulation} ? Le chantier revient à trier ${porteeAnnulation}.`}</p>
+          <p className="mt-2 text-small text-fg">
+            {[`Annuler la décision ${porteeAnnulation} ?`, reprise ? texteConfirmation(reprise) : null, `Le chantier revient à trier ${porteeAnnulation}.`]
+              .filter(Boolean)
+              .join(" ")}
+          </p>
         )}
+        {decisions.length > 0 && refus && !reprise && <p className="mt-2 text-small text-fg-2">{refus}</p>}
         {feedback && (
           <p role={feedback.error ? "alert" : "status"} className={cn("mt-1.5 text-small", feedback.error ? "text-danger" : "text-success")}>
             {feedback.text}
@@ -86,7 +101,7 @@ export function TriageDecisionRow() {
         <ButtonLink href={`/chantiers/${projectId}`} size="sm" icon={<ArrowRight aria-hidden />}>
           Décider sur la page du chantier
         </ButtonLink>
-        {decisions.length > 0 && porteeAnnulation && (
+        {decisions.length > 0 && porteeAnnulation && reprise && (
           <Button size="sm" icon={<Undo2 aria-hidden />} loading={pending} onClick={() => (confirme ? annuler() : setConfirme(true))}>
             {confirme ? `Oui, annuler ${porteeAnnulation}` : "Annuler la décision"}
           </Button>

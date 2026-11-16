@@ -1,8 +1,18 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import webpush, { WebPushError } from "web-push";
-import { newRelevantMatches } from "@/digest/build";
 import { NOM_APPLICATION } from "@/brand/nom";
 import type { Database } from "@/lib/database.types";
+import {
+  DEPUIS_LA_COLLECTE_DU_MATIN,
+  depuisLaCollecteDe,
+  lireNombresDeLaPastille,
+  lireNombresDuMatin,
+  pastilleDuJour,
+  phraseCollecteDuMatin,
+  phraseNouveautes,
+  type Depuis,
+  type NombresDuMatin,
+} from "@/today/nombres-du-matin";
 import { computeDayPlan } from "@/today/plan";
 import { alertLabels } from "@/today/rules";
 import type { DayPlan, Geste } from "@/today/types";
@@ -110,7 +120,9 @@ function seulDetail(geste: Pick<Geste, "detail" | "devisRef">) {
 }
 
 /**
- * Alerte du matin : la chose à faire « Maintenant » en titre, les deux suivantes dans la phrase (regroupées par sorte),
+ * N'est plus envoyée depuis le lot 13 (alerteDuMatin l'a remplacée : les nouveautés en titre) ; gardée, avec ses tests, pour la
+ * façon de dire les choses à faire du plan, que le ménage pourra reprendre ou retirer.
+ * Alerte du plan : la chose à faire « Maintenant » en titre, les deux suivantes dans la phrase (regroupées par sorte),
  * ouverte sur l'accueil, avec le nombre de choses à faire sur l'icône de l'application (sans envoi). null : rien à faire.
  */
 export function planAlert(plan: Pick<DayPlan, "gestures" | "counts">): PushMessage | null {
@@ -121,9 +133,63 @@ export function planAlert(plan: Pick<DayPlan, "gestures" | "counts">): PushMessa
   return { title: clip(first.title, ALERT_TITLE_MAX), body, url: "/", tag: "plan", badge: plan.counts.gestures };
 }
 
+const pluriel = (n: number, un: string, plusieurs: string) => `${n} ${n > 1 ? plusieurs : un}`;
+
 /**
- * Après la collecte du matin (une tâche par source) : la dernière collecte terminée du lot vérifie qu'elle a trouvé de
- * nouveaux projets pertinents depuis le lancement, puis annonce à chaque abonné de l'équipe le plan du jour.
+ * Alerte des nouveautés (lot 13) : « 37 nouveaux avis ce matin, dont 12 notés 4 ou 5. » (collecte du matin) ou « 3 nouveaux
+ * avis depuis la collecte de 15 h, dont 1 noté 4 ou 5. » (collecte lancée à la main) en titre ; dans la phrase, les appels
+ * d'offres notés 4 ou 5 qui finissent dans 7 jours sans décision, puis les deux premières choses à faire du plan (hors Tri,
+ * que les nouveautés remplacent) ; ouverte sur l'accueil ; sur l'icône, `badge` : la pastille du jour (pastilleDuJour,
+ * depuis minuit, le même nombre que la mise en page). null : aucun nouvel avis, pas d'alerte de nouveautés.
+ */
+export function alerteDuMatin(
+  n: NombresDuMatin,
+  plan: Pick<DayPlan, "gestures" | "counts">,
+  depuis: Depuis = DEPUIS_LA_COLLECTE_DU_MATIN,
+  badge?: number,
+): PushMessage | null {
+  const title = phraseNouveautes(n, depuis);
+  if (!title) return null;
+  const hors = plan.gestures.filter((g) => g.kind !== "tri");
+  const suite = alertLabels(hors, 0);
+  const body = [
+    n.finProcheADecider > 0
+      ? `${pluriel(n.finProcheADecider, "appel d'offres noté 4 ou 5 finit", "appels d'offres notés 4 ou 5 finissent")} dans 7 jours.`
+      : null,
+    suite.length > 0 ? `Aussi : ${suite.join(" et ")}.` : null,
+  ]
+    .filter(Boolean)
+    .join(" ");
+  return { title: clip(title, ALERT_TITLE_MAX), body, url: "/", tag: "plan", ...(badge !== undefined ? { badge } : {}) };
+}
+
+/**
+ * La collecte de ce matin a échoué : l'alerte le dit (« Pas de collecte ce matin : elle a échoué. »), au lieu de se taire ou
+ * d'annoncer les avis de la veille ; ouverte sur les Réglages, où elle se relance.
+ */
+export function alerteCollecteEnErreur(badge?: number): PushMessage {
+  return {
+    title: clip(phraseCollecteDuMatin("en_erreur")!, ALERT_TITLE_MAX),
+    body: "Aucun nouvel avis n'a été cherché. Vous pouvez la relancer depuis les Réglages.",
+    url: "/parametres#collecte-du-matin",
+    tag: "plan",
+    ...(badge !== undefined ? { badge } : {}),
+  };
+}
+
+const champsDe = (v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+
+/**
+ * Depuis quand l'alerte d'un lot compte : la collecte de ce matin pour le lot planifié (payload.matin), sinon le début du lot
+ * lancé à la main (« depuis la collecte de 15 h ») : elle ne recompte jamais le matin.
+ */
+export function depuisDuLot(lot: { created_at: string; payload: unknown }): Depuis {
+  return champsDe(lot.payload).matin === true ? DEPUIS_LA_COLLECTE_DU_MATIN : depuisLaCollecteDe(lot.created_at);
+}
+
+/**
+ * Après la collecte du matin (une tâche par source) : la dernière collecte terminée du lot lit les nombres du matin (les mêmes
+ * que l'écran et la pastille) ; s'il y a de nouveaux avis, elle les annonce à chaque abonné de l'équipe.
  */
 export async function alertNewProjects(admin: Admin, dailyJobId: string) {
   if (!pushConfigured()) return null;
@@ -138,6 +204,38 @@ export async function alertNewProjects(admin: Admin, dailyJobId: string) {
   if (error) throw new Error(error.message);
   if (count) return null;
 
+  // Les nombres d'abord, la marque « alertée » ensuite : une lecture manquée ne perd pas l'alerte. Le lot reste sans marque, le
+  // rattrapage de 6 h 15 (alertMissedBatches) le reprend s'il a moins de 3 heures, et l'échec est écrit dans le résultat de
+  // la tâche du lot (les Réglages le montrent). Toutes les entreprises, comme la pastille : aucun avis n'est écarté par un seuil
+  // de pertinence. Depuis : la collecte de ce matin (lot planifié, comptée seulement si elle est faite), ou le début de ce lot.
+  const { data: lot, error: lotError } = await admin.from("jobs").select("created_at, payload").eq("id", dailyJobId).maybeSingle();
+  if (lotError) throw new Error(lotError.message);
+  if (!lot) return null;
+  const depuis = depuisDuLot(lot);
+  const matin = depuis.sorte === "collecte_du_matin";
+  let nombres: NombresDuMatin;
+  let plan: DayPlan | null = null;
+  let badge: number | undefined;
+  try {
+    nombres = await lireNombresDuMatin(admin, null, depuis);
+    // Lot du matin : la marque « alertée » seulement pour une collecte faite ou en erreur (l'alerte dit alors quelque chose
+    // de vrai). Pas encore partie ou encore en cours : pas de marque, le rattrapage le reprendra. État inconnu : jamais traité
+    // comme « faite » ; ni alerte ni marque, et c'est écrit dans le résultat du lot (les Réglages le montrent).
+    if (matin && nombres.collecte !== "faite" && nombres.collecte !== "en_erreur") {
+      if (nombres.collecte === null) await noterEchecAlerte(admin, dailyJobId, new Error(ETAT_INCONNU));
+      return null;
+    }
+    const enErreur = matin && nombres.collecte === "en_erreur";
+    if (nombres.nouveauxDuMatin > 0 || enErreur) {
+      const [p, pastille] = await Promise.all([computeDayPlan(admin), lireNombresDeLaPastille(admin)]);
+      plan = p;
+      badge = pastilleDuJour(p.counts, pastille);
+    }
+  } catch (e) {
+    await noterEchecAlerte(admin, dailyJobId, e as Error);
+    throw e;
+  }
+
   // Une seule alerte par lot, même si deux collectes finissent en même temps.
   const { data: claimed, error: claimError } = await admin
     .from("jobs")
@@ -148,18 +246,34 @@ export async function alertNewProjects(admin: Admin, dailyJobId: string) {
     .maybeSingle();
   if (claimError) throw new Error(claimError.message);
   if (!claimed) return null;
+  if (matin && nombres.collecte === "en_erreur") {
+    const targets = await teamTargets(admin);
+    return { count: 0, collecte: "en_erreur", ...(await sendPush(admin, targets, alerteCollecteEnErreur(badge))) };
+  }
+  if (!plan || nombres.nouveauxDuMatin === 0) return { count: 0 };
 
-  const matches = await newRelevantMatches(admin, new Date(claimed.created_at));
-  const n = new Set([...matches.values()].flat().map((m) => m.project_id)).size;
-  if (n === 0) return { count: 0 };
-
-  // Les nouveaux projets entrent dans le tri du jour : l'alerte annonce tout le plan, comme l'accueil et l'icône.
-  const plan = await computeDayPlan(admin);
-  const message = planAlert(plan);
-  if (!message) return { count: n, gestures: 0 };
+  const message = alerteDuMatin(nombres, plan, depuis, badge);
+  if (!message) return { count: 0 };
   const targets = await teamTargets(admin);
   const result = await sendPush(admin, targets, message);
-  return { count: n, gestures: plan.counts.gestures, ...result };
+  return { count: nombres.nouveauxDuMatin, forts: nombres.nouveauxDuMatinForts, badge: message.badge, ...result };
+}
+
+/**
+ * Trace d'une alerte du matin qui n'a pas pu partir (lecture des nombres manquée) : écrite dans le résultat de la tâche du lot
+ * (alerte_en_echec, alerte_en_echec_le), lue par les Réglages ; le rattrapage la reprend tant que le lot n'est pas marqué.
+ */
+async function noterEchecAlerte(admin: Admin, dailyJobId: string, e: Error) {
+  try {
+    const { data } = await admin.from("jobs").select("result").eq("id", dailyJobId).maybeSingle();
+    const avant = data?.result && typeof data.result === "object" && !Array.isArray(data.result) ? data.result : {};
+    await admin
+      .from("jobs")
+      .update({ result: { ...avant, alerte_en_echec: e.message, alerte_en_echec_le: new Date().toISOString() } })
+      .eq("id", dailyJobId);
+  } catch (trace) {
+    console.error("Alerte du matin : échec non noté :", (trace as Error).message);
+  }
 }
 
 /**
@@ -179,5 +293,36 @@ export async function alertMissedBatches(admin: Admin) {
   if (error) throw new Error(error.message);
   const results = [];
   for (const batch of batches ?? []) results.push(await alertNewProjects(admin, batch.id));
+  await noterLotsSansAlerte(admin, now);
   return results;
+}
+
+/** La trace d'une alerte retenue parce que la base a rendu un état de la collecte que ce code ne connaît pas. */
+export const ETAT_INCONNU = "état de la collecte inconnu : l'alerte attend";
+
+/** Ce que les Réglages disent d'un lot plus ancien que le rattrapage, resté sans alerte. */
+export const ALERTE_PERDUE = "la collecte s'est arrêtée en route ou l'alerte n'a pas pu partir, et elle est trop ancienne pour être reprise";
+
+/**
+ * Les lots trop anciens pour le rattrapage (plus de 3 heures, moins de 24) restés sans alerte : souvent une collecte lancée à la
+ * main l'après-midi dont la dernière collecte a été arrêtée en route. Leur alerte ne part plus (elle serait périmée), mais
+ * l'échec ne reste pas invisible : il est écrit dans le résultat du lot (alerte_en_echec), que les Réglages montrent. Un lot
+ * qui a déjà sa trace la garde.
+ */
+async function noterLotsSansAlerte(admin: Admin, now: number) {
+  const { data: anciens, error } = await admin
+    .from("jobs")
+    .select("id, result")
+    .eq("type", "daily")
+    .is("alerted_at", null)
+    .lte("created_at", new Date(now - 3 * 3600_000).toISOString())
+    .gt("created_at", new Date(now - 24 * 3600_000).toISOString());
+  if (error) {
+    console.error("Rattrapage des alertes : lots anciens illisibles :", error.message);
+    return;
+  }
+  for (const lot of anciens ?? []) {
+    if (typeof champsDe(lot.result).alerte_en_echec === "string") continue;
+    await noterEchecAlerte(admin, lot.id, new Error(ALERTE_PERDUE));
+  }
 }

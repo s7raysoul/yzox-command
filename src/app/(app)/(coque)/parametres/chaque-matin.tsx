@@ -1,5 +1,7 @@
 import { Carte } from "@/kit/carte";
 import { texteArretee, type CollecteDuMatin } from "@/jobs/collecte-du-matin";
+import { texteEchecAlerte, type EchecAlerte } from "@/jobs/echecs-du-matin";
+import { relativeDateTime } from "@/lib/format";
 import { InterrupteurCollecte } from "./interrupteur-collecte";
 import { PushAlerts } from "./push-alerts";
 
@@ -12,6 +14,7 @@ export function ChaqueMatin({
   auteur,
   peutChanger,
   alertes,
+  echecAlerte = null,
   className,
 }: {
   reglage: CollecteDuMatin;
@@ -19,6 +22,8 @@ export function ChaqueMatin({
   /** Administrateur : l'interrupteur se touche ; sinon l'état seul. */
   peutChanger: boolean;
   alertes: { publicKey: string; knownEndpoints: string[] } | null;
+  /** L'alerte d'un lot n'a pas pu partir et n'a pas été reprise (celle du matin le sera à 6 h 15). */
+  echecAlerte?: EchecAlerte | null;
   className?: string;
 }) {
   return (
@@ -33,6 +38,11 @@ export function ChaqueMatin({
           Une alerte arrive quand la collecte trouve de nouveaux chantiers pour vos entreprises, et quand un client consulte,
           questionne ou accepte un devis. À activer sur chaque téléphone ou ordinateur.
         </p>
+        {echecAlerte && (
+          <p role="status" className="mb-3 text-second font-semibold text-erreur">
+            {texteEchecAlerte(echecAlerte, (iso) => relativeDateTime(iso))}
+          </p>
+        )}
         {alertes ? (
           <PushAlerts publicKey={alertes.publicKey} knownEndpoints={alertes.knownEndpoints} />
         ) : (

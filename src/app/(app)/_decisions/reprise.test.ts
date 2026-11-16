@@ -242,3 +242,28 @@ test("remise à trier : un envoi seulement réservé n'est pas « déjà parti �
   const vieux = bilanReprise(lignes("2026-11-01T09:00:00.000Z"), null);
   assert.match(vieux.ok ? "" : vieux.message, /^Envoi non confirmé/);
 });
+
+test("une lettre par la poste dans « Courrier à poster » : même refus qu'un message commun à imprimer (point 3)", async () => {
+  const { A_IMPRIMER } = await import("./reprise");
+  const auCourrier = { ...brouillon("l1", "prise_de_contact", "pret"), channel: "courrier" };
+  assert.deepEqual(bilanReprise(base({ brouillons: [auCourrier] }), null), { ok: false, raison: "refus", message: A_IMPRIMER });
+  assert.deepEqual(bilanReprise(base({ messages: [message("m1", "a_imprimer")] }), null), { ok: false, raison: "refus", message: A_IMPRIMER });
+  // Une lettre par la poste encore en brouillon, ou une lettre par e-mail prête : pas ce refus.
+  assert.ok(bilanReprise(base({ brouillons: [{ ...brouillon("l2", "prise_de_contact", "brouillon"), channel: "courrier" }] }), null).ok);
+  assert.ok(bilanReprise(base({ brouillons: [{ ...brouillon("l3", "prise_de_contact", "pret"), channel: "email" }] }), null).ok);
+});
+
+test("un refus 55000 de la base pendant « Remettre à trier » : sa phrase claire, pas « Rien n'a changé » (point 11)", async () => {
+  const fait: string[] = [];
+  const r = await appliquerReprise(
+    {
+      defaireDecision: async () => (fait.push("decision"), { n: 0, erreur: true, message: "Une lettre est déjà partie (ou en cours d'envoi), ou un message commun ou un devis existe : la décision reste." }),
+      supprimerMessages: async () => ({ n: 0, erreur: false }),
+      supprimerBrouillons: async () => (fait.push("brouillons"), { n: 1, erreur: false }),
+      remettre: async () => (fait.push("remettre"), { erreur: false }),
+    },
+    { messages: 0, brouillons: 1 },
+  );
+  assert.deepEqual(r, { ok: false, message: "Une lettre est déjà partie (ou en cours d'envoi), ou un message commun ou un devis existe : la décision reste.", etape: "decision" });
+  assert.deepEqual(fait, ["brouillons", "decision", "remettre"], "les lettres supprimées sont remises");
+});

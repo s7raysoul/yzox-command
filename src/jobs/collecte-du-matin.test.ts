@@ -8,8 +8,6 @@ import {
   REGLAGE_ILLISIBLE,
   REGLAGE_IMPOSSIBLE,
   REGLAGE_RESERVE,
-  collecteArreteePourLeRecap,
-  collecteDuMatinPourLeRecap,
   decisionDuMatin,
   lireCollecteDuMatin,
   obeitALInterrupteur,
@@ -197,51 +195,6 @@ test("décision : relances et récapitulatif n'obéissent jamais à l'interrupte
   }
 });
 
-// ——— Le récapitulatif dit ce qui s'est passé à 5 h ———
-
-test("récapitulatif : la tâche du matin a collecté (même si l'interrupteur est arrêté depuis)", () => {
-  assert.equal(collecteArreteePourLeRecap({ result: { started: ["a", "b"] } }, ARRETEE), false);
-  // Tâche encore en cours ou en échec (pas de résultat) : elle a essayé, ce n'est pas un arrêt.
-  assert.equal(collecteArreteePourLeRecap({ result: null }, ARRETEE), false);
-});
-
-test("récapitulatif : la tâche du matin n'a pas collecté (même si l'interrupteur est remis en route depuis)", () => {
-  assert.equal(collecteArreteePourLeRecap({ result: { skipped: COLLECTE_ARRETEE, started: [] } }, EN_MARCHE), true);
-});
-
-test("récapitulatif : pas de tâche du matin, l'interrupteur décide", () => {
-  assert.equal(collecteArreteePourLeRecap(null, EN_MARCHE), false);
-  assert.equal(collecteArreteePourLeRecap(null, ARRETEE), true);
-});
-
-test("récapitulatif : la tâche est cherchée depuis le récapitulatif précédent, parmi celles du matin", async () => {
-  const since = new Date("2026-11-14T05:45:00Z");
-  const { admin, filtres, lues } = faux({ taches: () => ({ data: { result: { skipped: COLLECTE_ARRETEE } }, error: null }) });
-  assert.deepEqual(await collecteDuMatinPourLeRecap(admin, since), { arretee: true, trace: null });
-  assert.deepEqual(filtres, [
-    ["eq", "type", "daily"],
-    ["eq", "payload->>matin", "true"],
-    ["gte", "created_at", since.toISOString()],
-  ]);
-  // Tâche trouvée : le réglage n'est pas lu.
-  assert.deepEqual(lues, ["jobs"]);
-});
-
-test("récapitulatif : sans tâche, le réglage décide ; illisible, collectée et tracé", async () => {
-  const since = new Date("2026-11-14T05:45:00Z");
-  const arretee = faux({
-    lecture: () => ({ data: { daily_collect_enabled: false, daily_collect_changed_at: null, daily_collect_changed_by: null }, error: null }),
-  });
-  assert.deepEqual(await collecteDuMatinPourLeRecap(arretee.admin, since), { arretee: true, trace: null });
-  const illisible = faux({
-    taches: () => ({ data: null, error: { message: "délai dépassé" } }),
-    lecture: () => ({ data: null, error: { message: "délai dépassé" } }),
-  });
-  const { rendu } = await sansConsole(() => collecteDuMatinPourLeRecap(illisible.admin, since));
-  assert.equal(rendu.arretee, false);
-  assert.ok(rendu.trace);
-});
-
 test("« Arrêtée le … par … »", () => {
   const arretee: Pick<CollecteDuMatin, "active" | "changeeLe"> = { active: false, changeeLe: "2026-11-15T22:30:00Z" };
   // Date suisse : 23 h 30 le 15 à Zurich.
@@ -252,10 +205,10 @@ test("« Arrêtée le … par … »", () => {
 });
 
 test("récapitulatif : collecte arrêtée et aucun nouveau projet, l'objet le dit au lieu de « aucun nouveau projet »", () => {
-  assert.match(digestSubject({ date: "15.11.2026", projects: 0, collecteArretee: true }), /: collecte automatique arrêtée$/);
-  assert.match(digestSubject({ date: "15.11.2026", projects: 0 }), /: aucun nouveau projet pertinent$/);
-  // Une collecte lancée à la main a trouvé des projets : on les annonce.
-  assert.match(digestSubject({ date: "15.11.2026", projects: 3, collecteArretee: true }), /: 3 nouveaux projets pertinents$/);
+  assert.match(digestSubject({ date: "15.11.2026", projects: 0, collecte: "arretee" }), /: collecte automatique arrêtée$/);
+  assert.match(digestSubject({ date: "15.11.2026", projects: 0 }), /: aucun nouvel avis$/);
+  // Une collecte lancée à la main a trouvé des projets : on les annonce, et l'arrêt reste dit.
+  assert.match(digestSubject({ date: "15.11.2026", projects: 3, forts: 1, collecte: "arretee" }), /: 3 nouveaux avis pour le groupe, dont 1 noté 4 ou 5 ; collecte automatique arrêtée$/);
   const section = sectionCollecteArretee((path) => `https://exemple.invalid${path}`);
   assert.equal(section.title, "Collecte automatique arrêtée");
   assert.equal(section.groups[0].lines[0].href, "https://exemple.invalid/parametres#collecte-du-matin");

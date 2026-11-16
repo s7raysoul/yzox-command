@@ -13,14 +13,15 @@ import { Meta, MetaItem } from "@/components/ui/meta";
 import { PageCartouche, type CartoucheCell } from "@/components/ui/page-cartouche";
 import { Panel, listClass, panelLinkClass, rowClass } from "@/components/ui/panel";
 import { Revele } from "@/components/ui/revele";
-import { contactMailto } from "@/contacts/content";
+import { contactMailto, placeholderCount } from "@/contacts/content";
 import { formatCount } from "@/estimates/numbers";
 import { FOLLOWUP_DAYS } from "@/followups/config";
 import { requireUser } from "@/lib/auth";
 import type { Tables } from "@/lib/database.types";
-import { relativeDateTime, shortDate, todayZurich } from "@/lib/format";
+import { longDate, relativeDateTime, shortDate, todayZurich } from "@/lib/format";
 import { displayHeading } from "@/lib/sentence-case";
 import { companiesWithMail } from "@/mail/send";
+import { canalDeLaLettre, departDeLaLettre, enveloppeHorsEmail, gesteHorsEmail } from "@/offers/canal";
 import type { OfferContent, OfferKind } from "@/offers/draft";
 import { outgoingEmail, signatureBlock } from "@/offers/emails";
 import { feuVert, feuilleHref, ficheHref, missingLine, phraseFeuille, phraseWord, trousHref, trousLabel, type ReadinessRow } from "@/offers/readiness";
@@ -40,7 +41,6 @@ import { FeuVert } from "./feu-vert";
 import { FollowUpItem } from "./followup-item";
 import { FollowUpsButton } from "./followups-button";
 import { LetterCard, type Letter, type LetterGesture } from "./letter-card";
-import { PrepareButton } from "./prepare-button";
 import { ENVOI_EN_COURS, etatEnvoi, texteEnvoi } from "@/offers/texte-envoi";
 
 export const metadata: Metadata = { title: "À valider" };
@@ -135,7 +135,7 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
     const pendingQuery = supabase
       .from("offer_drafts")
       .select(
-        "id, kind, recipient_email, content, updated_at, project_id, company_id, assigned_to, projects(title, description, nature, commune, canton, kind, offer_deadline, inquiry_end, published_on, contracting_authority, architect, architect_contact, lots_cfc, architects(address), project_analyses(summary))",
+        "id, kind, status, channel, recipient_kind, recipient_name, recipient_email, recipient_phone, recipient_address, content, updated_at, project_id, company_id, assigned_to, projects(title, description, nature, commune, canton, kind, offer_deadline, inquiry_end, published_on, contracting_authority, architect, architect_contact, lots_cfc, architects(address), project_analyses(summary))",
       )
       .in("status", ["brouillon", "pret"]);
     const scoped = e ? pendingQuery.eq("company_id", e) : pendingQuery;
@@ -154,7 +154,7 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
   const envoisQuery = () =>
     supabase
       .from("offer_drafts")
-      .select("id, kind, status, recipient_email, sent_at, send_error, project_id, company_id, projects(title, description, nature, commune, project_analyses(summary)), project_contacts(company_ids)")
+      .select("id, kind, status, recipient_email, recipient_name, sent_via, sent_at, send_error, project_id, company_id, projects(title, description, nature, commune, project_analyses(summary)), project_contacts(company_ids)")
       .eq("status", "envoye")
       // Message commun : une seule ligne, celle de l'entreprise signataire, qui porte le destinataire.
       .eq("group_member", false);
@@ -254,8 +254,16 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
     // Une lettre qui ne peut plus partir (fenêtre fermée, message commun) : ni trous, ni enveloppe, ni courrier ; les
     // remplir ne la ferait pas partir (ses trous ne comptent nulle part).
     const vivante = !row.window_closed_on && !row.common_message;
+    // Lettre par entreprise par la poste ou par téléphone (accord du 16.11.2026) : son enveloppe porte le nom et l'adresse (ou
+    // le numéro), son geste n'est jamais un envoi par e-mail. draft_readiness la dit « sans destinataire » (elle n'a pas
+    // d'e-mail) : ce manque ne compte pas pour elle.
+    const canal = kind === "prise_de_contact" ? canalDeLaLettre(d) : null;
+    const horsEmail = canal === "courrier" || canal === "telephone";
+    const lignes = horsEmail ? enveloppeHorsEmail(d) : null;
+    // Lettre par la poste : seuls comptent les trous de la lettre (l'e-mail ne partira pas).
+    const trous = canal === "courrier" ? placeholderCount(content.cover_letter) : row.holes;
     // L'enveloppe d'une lettre vivante sans adresse dit déjà « Destinataire à trouver » : la ligne « Il manque » ne le répète pas.
-    const line = missingLine(row, { projectId: d.project_id, companyId: d.company_id, enveloppe: vivante && !d.recipient_email?.trim() });
+    const line = missingLine(row, { projectId: d.project_id, companyId: d.company_id, enveloppe: (vivante && !d.recipient_email?.trim()) || horsEmail });
 
     // Questions de l'offre ou e-mail de la prise de contact, tels qu'ils partiraient : envoi réglé, sinon la messagerie.
     // outgoingEmail ne lit du projet que son titre et sa description.
@@ -276,9 +284,11 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
     let secondary: LetterGesture | null = null;
     if (row.window_closed_on) principal = { type: "link", label: "Ouvrir le brouillon", href };
     else if (row.common_message) principal = { type: "link", label: "Voir le message", href: `/projets/${d.project_id}/contact?depuis=a-valider` };
-    else if (row.holes > 0) {
+    else if (trous > 0) {
       principal = { type: "link", label: "Remplir les trous", href: trousHref(row), icon: "trous" };
       if (row.questions_ready) secondary = sendGesture({ send: "Envoyer les questions", mailto: "Envoyer les questions" });
+    } else if (horsEmail) {
+      principal = gesteHorsEmail({ ...d, cover_letter: content.cover_letter ?? null }, href) ?? { type: "link", label: "Ouvrir le brouillon", href };
     } else if (row.sendable) {
       principal = sendGesture(
         kind === "offre"
@@ -312,12 +322,15 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
       deadline: open && end ? { date: end, label: endLabel } : null,
       windowEnd: end,
       recipient: {
-        name: (offer ? project.contracting_authority : project.architect)?.trim() || null,
-        email: d.recipient_email?.trim() || null,
+        name: (horsEmail ? d.recipient_name : offer ? project.contracting_authority : project.architect)?.trim() || null,
+        email: horsEmail ? null : d.recipient_email?.trim() || null,
+        lignes,
       },
-      holes: vivante ? row.holes : 0,
+      depart: kind === "prise_de_contact" ? departDeLaLettre(d) : null,
+      holes: vivante ? trous : 0,
       questions,
-      ready: row.letter_ready,
+      // Lettre par la poste : prête quand sa lettre est écrite et sans trou (l'e-mail ne compte pas).
+      ready: canal === "courrier" ? trous === 0 && Boolean(content.cover_letter?.trim()) : row.letter_ready,
       verifier,
       missing: line
         ? {
@@ -326,7 +339,7 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
             kind: row.window_closed_on ? "fenetre" : row.common_message ? "message_commun" : "lien",
           }
         : null,
-      byPost: vivante && kind === "prise_de_contact" && row.missing_recipient && postal ? `/chantiers/${d.project_id}?depuis=a-valider` : null,
+      byPost: vivante && kind === "prise_de_contact" && !horsEmail && row.missing_recipient && postal ? `/chantiers/${d.project_id}?depuis=a-valider` : null,
       principal,
       secondary,
       vivante,
@@ -334,7 +347,9 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
     };
     // Renseignements vides du Word : ils ne dépendent que de la fiche, la ligne est écrite une fois par entreprise.
     const word = kind === "offre" && vivante && row.fiche_manques > 0 ? phraseWord(row.fiche_manques, mark.short) : null;
-    return [{ letter, row, word, heading: displayHeading(project, { max: 60, fallback: "Projet" }), end }];
+    // Une lettre par la poste ou par téléphone qui a son destinataire n'en manque pas (feu vert, « Saisir N destinataires »).
+    const lue = { ...row, ...(lignes ? { missing_recipient: false } : {}), holes: trous };
+    return [{ letter, row: lue, word, heading: displayHeading(project, { max: 60, fallback: "Projet" }), end }];
   });
 
   const canLeave = (row: ReadinessRow) => !row.window_closed_on && !row.common_message;
@@ -438,7 +453,7 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
                 title={choix ? `Rien à valider pour ${choix.short}` : "Rien à valider pour l'instant"}
                 action={choix ? <LienToutes /> : undefined}
               >
-                « Préparer les brouillons » rédige ceux de la semaine pour les projets très pertinents.
+                Une lettre se prépare quand vous gardez un chantier, sur sa page ou dans Nouveau.
               </EmptyState>
             )}
           </Panel>
@@ -583,7 +598,8 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
         {view === null &&
           [
             { titre: "Envois en cours ou non confirmés", lignes: enSuspens, suivre: false },
-            { titre: "Envoyés récemment", lignes: sent, suivre: true },
+            // Les lettres par la poste postées y sont aussi, et le disent (« Postée le … »).
+            { titre: sent.some((d) => d.sent_via === "courrier") ? "Envoyés ou postés récemment" : "Envoyés récemment", lignes: sent, suivre: true },
           ].map(
             (liste) =>
               liste.lignes.length > 0 && (
@@ -612,11 +628,21 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
                               <MetaItem kind="company" marks={markOf(d.company_id)}>
                                 {companyById.get(d.company_id)?.name}
                               </MetaItem>
-                              <MetaItem kind="email" title="Destinataire">
-                                {d.recipient_email}
+                              {d.sent_via === "courrier" ? (
+                                <MetaItem kind="person" title="Destinataire">
+                                  {d.recipient_name}
+                                </MetaItem>
+                              ) : (
+                                <MetaItem kind="email" title="Destinataire">
+                                  {d.recipient_email}
+                                </MetaItem>
+                              )}
+                              {/* Les mots de texte-envoi.ts pour un envoi en suspens ; « Envoyé » seulement pour un envoi confirmé ; une
+                                  lettre par la poste : « Postée le … ». */}
+                              <MetaItem kind="date">
+                                {texteEnvoi(etatEnvoi(d)) ??
+                                  (d.sent_at && (d.sent_via === "courrier" ? `Postée le ${longDate(d.sent_at)}` : `Envoyé ${relativeDateTime(d.sent_at, today)}`))}
                               </MetaItem>
-                              {/* Les mots de texte-envoi.ts pour un envoi en suspens ; « Envoyé » seulement pour un envoi confirmé. */}
-                              <MetaItem kind="date">{texteEnvoi(etatEnvoi(d)) ?? (d.sent_at && `Envoyé ${relativeDateTime(d.sent_at, today)}`)}</MetaItem>
                             </Meta>
                           </span>
                         </Link>
@@ -718,13 +744,6 @@ async function EnTeteAValider({
       <PageCartouche
         title="À valider"
         label="À valider en chiffres"
-        actionsInline
-        // Au téléphone, le message de la tâche passe à la ligne sous le bouton au lieu d'élargir la rangée du titre.
-        actions={
-          <div className="max-sm:w-min">
-            <PrepareButton />
-          </div>
-        }
         meta={
           <>
             <Link

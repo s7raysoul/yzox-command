@@ -1,6 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { lireGestesDuJour } from "@/triage/gestes-du-jour";
-import { zurichToUtc } from "@/agenda/time";
 import { companyMarksFrom, type CompanyMark } from "@/brand/company-marks-from";
 import { collectionHealth } from "@/collectors/health";
 import { manquesFiche, type ManqueFiche } from "@/companies/fiche";
@@ -410,7 +409,8 @@ async function loadDecisionsToday(
   today: string,
   entreprise: string | null,
 ): Promise<{ decisions: TriageDecisions; dernierMotif: DernierMotif | null }> {
-  const gestes = await lireGestesDuJour(supabase, zurichToUtc(today, "00:00"), entreprise).catch(() => []);
+  // Une lecture manquée lève (la page le dit) : jamais un « 0 » à la place.
+  const { gestes } = await lireGestesDuJour(supabase, today, entreprise);
   const segments = gestes.slice(0, PAGE).map((g) => g.decision as TriDecision);
   const count = (decision: TriDecision) => segments.filter((d) => d === decision).length;
   const last = gestes.findLast((g) => g.decision === "ecarter")?.reason;
