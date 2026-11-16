@@ -138,6 +138,9 @@ export async function reserverChiffrage(
   return { estimateId: e.id, reserveLe: e.reserve_le, avant: avant ? { status: avant.status, error: avant.error } : null };
 }
 
+/** Le dépôt refusé : l'entreprise n'a pas encore d'offre sur ce chantier (rien n'est gardé). */
+export const DEPOT_SANS_OFFRE = "Cette entreprise n'a pas encore d'offre sur ce chantier : attendez qu'elle soit écrite, puis déposez la série. Rien n'a été changé.";
+
 /** M1 : le dépôt refusé avant d'être gardé et choisi (rien n'a changé). */
 export const DEPOT_CHIFFRAGE_EN_COURS = "Un chiffrage est déjà en cours pour cette entreprise : attendez sa fin, puis déposez de nouveau la série. Rien n'a été changé.";
 
@@ -147,12 +150,15 @@ export const DEPOT_CHIFFRAGE_EN_COURS = "Un chiffrage est déjà en cours pour c
  * s'y oppose (la base le revérifie sous verrou à la réservation).
  */
 export async function refusAvantLeDepot(client: Client, projectId: string, companyId: string, maintenant = Date.now()): Promise<string | null> {
-  const [{ data: e, error }, { data: projet }, delaiMs] = await Promise.all([
+  const [{ data: e, error }, { data: projet }, { data: offres, error: erreurOffre }, delaiMs] = await Promise.all([
     client.from("estimates").select("status, reserve_le, updated_at").eq("project_id", projectId).eq("company_id", companyId).maybeSingle(),
     client.from("projects").select("offer_deadline").eq("id", projectId).maybeSingle(),
+    client.from("offer_drafts").select("id").eq("project_id", projectId).eq("company_id", companyId).eq("kind", "offre").limit(1),
     lireDelaiDuChiffrage(client),
   ]);
-  if (error) return "Lecture du chiffrage impossible : réessayez. Rien n'a été changé.";
+  if (error || erreurOffre) return "Lecture du chiffrage impossible : réessayez. Rien n'a été changé.";
+  // Pas encore d'offre (juste après « Garder », pendant que la tâche l'écrit) : la base refuserait le choix ; rien n'est gardé.
+  if (!offres?.length) return DEPOT_SANS_OFFRE;
   if (projet?.offer_deadline && Date.parse(projet.offer_deadline) <= maintenant) return `${DELAI_PASSE} Rien n'a été changé.`;
   // Le délai inconnu : un chiffrage « en cours » est tenu pour en cours (rien n'est changé dans le doute).
   if (e?.status === "processing" && (delaiMs === null || maintenant - Date.parse(e.reserve_le ?? e.updated_at) < delaiMs)) return DEPOT_CHIFFRAGE_EN_COURS;

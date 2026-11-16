@@ -213,6 +213,7 @@ test("S-e : chiffrage tout seul réservé avant de partir ; une fois par entrepr
 test("choisir la série : un choix par chantier et par entreprise (serie_choisir) ; une série d'un autre chantier est refusée ; retirer", async () => {
   const { admin, tables } = await monde();
   tables.dossier_series.push({ id: "s2", project_id: P, empreinte: "f".repeat(64), path: "y", name: "t.xlsx", lisible: true, deposee_le: "2026-11-16T09:00:00.000Z" });
+  tables.offer_drafts.push({ project_id: P, company_id: "c2", kind: "offre", status: "brouillon", depose_le: null });
   assert.deepEqual(await choisirLaSerie(admin, P, "s2", C), {});
   assert.deepEqual(await choisirLaSerie(admin, P, "s1", "c2"), {});
   assert.deepEqual(
@@ -405,4 +406,30 @@ test("M1 : un chiffrage en cours (ou un délai passé) refuse le dépôt à part
   assert.match((await refusAvantLeDepot(passe.admin, P, C)) ?? "", /^Le délai d'offre est passé : le chiffrage ne se relance plus\. Rien n'a été changé\.$/);
   // Refusé après coup (deux gestes en même temps) : la série gardée et choisie, c'est dit.
   assert.match(apresLeDepot(CHIFFRAGE_EN_COURS), /La série déposée est gardée et choisie pour cette entreprise/);
+});
+
+test("point 1 : un dépôt pour une entreprise sans offre est refusé avant d'être gardé ; refusé après coup, la série gardée par ce geste est retirée ; les refus de la base dits en clair", async () => {
+  const { refusAvantLeDepot, DEPOT_SANS_OFFRE } = await import("./reservation");
+  const { garderEtChoisirLeDepot, OFFRE_ABSENTE_POUR_LA_SERIE } = await import("./series");
+  // Avant le dépôt : pas d'offre pour c9 (la tâche de « Garder » ne l'a pas encore écrite) : refus, rien de gardé.
+  const { client, admin, tables } = await monde({ estimates: [] });
+  assert.equal(await refusAvantLeDepot(admin, P, "c9"), DEPOT_SANS_OFFRE);
+  assert.equal(tables.dossier_series.length, 1);
+  // Une course (refusAvantLeDepot passé, l'offre disparue entre-temps) : le choix refusé, la série gardée par CE geste retirée.
+  const depot = `${P}/chiffrage/00000000-0000-4000-8000-000000000003/depot.xlsx`;
+  client.fichiers[depot] = await bordereauDEssai();
+  const r = await garderEtChoisirLeDepot(admin, P, "c9", depot, "u1");
+  assert.deepEqual(r, { error: OFFRE_ABSENTE_POUR_LA_SERIE });
+  assert.deepEqual(tables.dossier_series.map((x) => x.id), ["s1"], "la série gardée par ce geste est retirée (ligne)");
+  assert.deepEqual(Object.keys(client.fichiers).filter((f) => f.startsWith("dossier-series/")), ["dossier-series/p1/u/serie.xlsx"], "et son fichier");
+  assert.equal((tables.dossier_series_choix ?? []).length, 0);
+  // Les refus de la base : « offre introuvable » et 22023 (illisible) dits en clair ; le retrait d'un choix passe toujours.
+  const { choisirLaSerie } = await import("./series");
+  assert.deepEqual(await choisirLaSerie(admin, P, "s1", "c9"), { error: OFFRE_ABSENTE_POUR_LA_SERIE });
+  // La série devenue illisible entre la lecture et le choix : le 22023 de la base, en clair.
+  const rpc = client.rpc;
+  Object.assign(client, { rpc: async (nom: string, args: Ligne) => (nom === "serie_choisir" ? { data: null, error: { code: "22023", message: "cette série ne se lit pas : elle ne peut pas être chiffrée" } } : rpc(nom, args)) });
+  assert.deepEqual(await choisirLaSerie(admin, P, "s1", C), { error: "Cette série ne se lit pas : elle ne peut pas être chiffrée." });
+  Object.assign(client, { rpc });
+  assert.deepEqual(await choisirLaSerie(admin, P, null, "c9"), {}, "retirer passe toujours, même sans offre");
 });

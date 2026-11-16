@@ -49,8 +49,9 @@ export function clientEssai(tables: Record<string, Ligne[]>, fichiers: Record<st
         return { data: true, error: null };
       }
       if (nom === "chiffrage_delai") return { data: "00:15:00", error: null };
-      // serie_choisir (20261116250000) : un choix par chantier et par entreprise ; p_serie nul : retiré ; refus pour une offre
-      // déposée (55000) ou une série d'un autre chantier (P0002).
+      // serie_choisir (20261116250000, 260000) : un choix par chantier et par entreprise ; p_serie nul : retiré (toujours
+      // permis) ; refus pour une offre déposée (55000), une série d'un autre chantier (P0002), illisible (22023), une entreprise
+      // sans offre sur ce chantier (P0002 « offre introuvable »).
       if (nom === "serie_choisir") {
         const { p_project: p, p_company: c, p_serie: serie } = args;
         if ((tables.offer_drafts ?? []).some((d) => d.project_id === p && d.company_id === c && d.kind === "offre" && d.depose_le)) {
@@ -59,7 +60,19 @@ export function clientEssai(tables: Record<string, Ligne[]>, fichiers: Record<st
         const choix = (tables.dossier_series_choix ??= []);
         tables.dossier_series_choix = choix.filter((x) => !(x.project_id === p && x.company_id === c));
         if (serie === null || serie === undefined) return { data: { project: p, company: c, serie: null, retire: choix.length !== tables.dossier_series_choix.length }, error: null };
-        if (!(tables.dossier_series ?? []).some((s) => s.id === serie && s.project_id === p)) return { data: null, error: { code: "P0002", message: "série introuvable pour ce chantier" } };
+        if (!(tables.dossier_series ?? []).some((s) => s.id === serie && s.project_id === p)) {
+          tables.dossier_series_choix = choix;
+          return { data: null, error: { code: "P0002", message: "série introuvable pour ce chantier" } };
+        }
+        // 20261116260000 : une série lisible, et une offre de cette entreprise sur ce chantier (le retrait, plus haut, passe toujours).
+        if (!(tables.dossier_series ?? []).some((s) => s.id === serie && s.lisible)) {
+          tables.dossier_series_choix = choix;
+          return { data: null, error: { code: "22023", message: "cette série ne se lit pas : elle ne peut pas être chiffrée" } };
+        }
+        if (!(tables.offer_drafts ?? []).some((d) => d.project_id === p && d.company_id === c && d.kind === "offre")) {
+          tables.dossier_series_choix = choix;
+          return { data: null, error: { code: "P0002", message: "offre introuvable pour cette entreprise sur ce chantier" } };
+        }
         const le = new Date(client.maintenantEssai).toISOString();
         tables.dossier_series_choix.push({ project_id: p, company_id: c, serie_id: serie, choisie_le: le });
         return { data: { project: p, company: c, serie, choisie_le: le }, error: null };

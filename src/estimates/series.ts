@@ -145,18 +145,34 @@ export async function garderEtChoisirLeDepot(
   const { data: blob, error } = await admin.storage.from(PRICE_BUCKET).download(path);
   if (error || !blob) return { error: "Fichier introuvable : déposez-le à nouveau." };
   if (blob.size > MAX_DEPOT_BYTES) return { error: "Le fichier dépasse 20 Mo." };
-  let gardee: { id: string };
+  let gardee: { id: string; nouvelle: boolean };
   try {
     gardee = await garderLeDepot(admin, projectId, { name: path.split("/").pop() ?? "serie-de-prix", data: new Uint8Array(await blob.arrayBuffer()) }, par);
   } catch (e) {
     return { error: (e as Error).message };
   }
   const choix = await choisirLaSerie(admin, projectId, gardee.id, companyId);
-  if (choix.error) return { error: choix.error };
+  if (choix.error) {
+    // Le choix refusé (une course : l'offre pas encore écrite, la série illisible…) : la série gardée par CE geste est retirée
+    // (ligne et fichier), pour qu'elle ne devienne pas une série de plus du chantier ; une série qui y était déjà reste.
+    if (gardee.nouvelle) await retirerLaSerie(admin, gardee.id);
+    return { error: choix.error };
+  }
   const { data: serie } = await admin.from("dossier_series").select("empreinte").eq("id", gardee.id).maybeSingle();
   if (!serie) return { error: "Série de prix introuvable : déposez-la à nouveau." };
   await admin.storage.from(PRICE_BUCKET).remove([path]);
   return { serieId: gardee.id, empreinte: serie.empreinte };
+}
+
+/** Retire une série gardée (sa ligne, puis son fichier) ; une lecture ou une suppression manquée est notée au journal. */
+async function retirerLaSerie(admin: Admin, serieId: string) {
+  const { data: retiree, error } = await admin.from("dossier_series").delete().eq("id", serieId).select("path");
+  if (error) {
+    console.error("Série de prix refusée non retirée", { serieId, code: error.code ?? null });
+    return;
+  }
+  const chemins = (retiree ?? []).map((r) => r.path).filter((x): x is string => typeof x === "string");
+  if (chemins.length > 0) await admin.storage.from(SERIES_BUCKET).remove(chemins);
 }
 
 /** Comme MAX_ESTIMATE_FILE_BYTES (run.ts) : un dépôt au-delà ne se lit pas. */
@@ -167,11 +183,11 @@ const MAX_DEPOT_BYTES = 20 * 1024 * 1024;
  * dans dossier_series. L'erreur de lecture est levée telle quelle (« Fichier Excel illisible… », « Ligne d'en-tête
  * introuvable… »).
  */
-export async function garderLeDepot(admin: Admin, projectId: string, f: { name: string; data: Uint8Array }, par: string | null): Promise<{ id: string }> {
+export async function garderLeDepot(admin: Admin, projectId: string, f: { name: string; data: Uint8Array }, par: string | null): Promise<{ id: string; nouvelle: boolean }> {
   const serie = await lireSerie(f.name, f.data, { depot: true });
   if (!serie) throw new Error("Ce fichier ne se lit pas comme une série de prix.");
   const { data: deja } = await admin.from("dossier_series").select("id").eq("project_id", projectId).eq("empreinte", serie.empreinte).maybeSingle();
-  if (deja) return { id: deja.id };
+  if (deja) return { id: deja.id, nouvelle: false };
   const path = `${ROOT}/${projectId}/${crypto.randomUUID()}/${nomStockage(f.name)}`;
   const { error: envoi } = await admin.storage.from(SERIES_BUCKET).upload(path, f.data, { upsert: false });
   if (envoi) throw new Error("La série de prix n'a pas pu être gardée : réessayez.");
@@ -180,7 +196,7 @@ export async function garderLeDepot(admin: Admin, projectId: string, f: { name: 
     await admin.storage.from(SERIES_BUCKET).remove([path]);
     throw new Error("La série de prix n'a pas pu être gardée : réessayez.");
   }
-  return { id: ligne.id };
+  return { id: ligne.id, nouvelle: true };
 }
 
 /**
@@ -338,6 +354,9 @@ export async function chiffrerLesOffres(
   return { lances, aLaMain, echecs, ...(refus ? { refus } : {}) };
 }
 
+/** Le choix refusé par la base (20261116260000) : l'entreprise n'a pas (encore) d'offre sur ce chantier. */
+export const OFFRE_ABSENTE_POUR_LA_SERIE = "Cette entreprise n'a pas encore d'offre sur ce chantier : attendez qu'elle soit écrite, puis choisissez la série.";
+
 /**
  * Choisir la série à chiffrer pour une entreprise (serie_choisir, 20261116250000 : un choix par chantier et par entreprise ;
  * serieId nul : retirer son choix). Rend une erreur en clair, ou rien.
@@ -352,7 +371,11 @@ export async function choisirLaSerie(admin: Admin, projectId: string, serieId: s
   const { error } = await admin.rpc("serie_choisir", { p_project: projectId, p_company: companyId, p_serie: serieId as string });
   if (!error) return {};
   if (error.code === "55000") return { error: "L'offre est déposée : son chiffrage ne se relance plus." };
-  if (error.code === "P0002") return { error: /série/.test(error.message ?? "") ? "Série introuvable : rechargez la page." : "Entreprise introuvable : rechargez la page." };
+  if (error.code === "P0002") {
+    const m = error.message ?? "";
+    return { error: /offre/.test(m) ? OFFRE_ABSENTE_POUR_LA_SERIE : /série/.test(m) ? "Série introuvable : rechargez la page." : "Entreprise introuvable : rechargez la page." };
+  }
+  if (error.code === "22023") return { error: "Cette série ne se lit pas : elle ne peut pas être chiffrée." };
   if (error.code === "42501") return { error: "Ce geste est réservé à l'équipe : reconnectez-vous, puis réessayez." };
   return { error: "Enregistrement impossible : réessayez." };
 }
