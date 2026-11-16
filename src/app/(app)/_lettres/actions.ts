@@ -10,7 +10,7 @@ import { noterAppel, type ResultatAppel } from "@/offers/appel";
 import { noterPostee } from "@/offers/courrier";
 import { noterOuverteMessagerie } from "@/offers/messagerie";
 import { corrigerDestinataire, type SaisieDestinataire } from "@/offers/destinataire";
-import { bornesRelance, relanceProposee } from "@/offers/relance";
+import { bornesRelance, dateEncorePrevue, relanceDetaillee } from "@/offers/relance";
 
 // Les actions serveur du lot 4 (la lettre et l'offre), appelées par les écrans du designer. Chacune vérifie la session et ses
 // paramètres, appelle un module sans Next (testé avec un faux client), puis revalide. Rien n'est envoyé à un tiers ici.
@@ -95,15 +95,20 @@ export async function noterAppelLettre(draftId: string, resultat: ResultatAppel,
  * l'application ou la messagerie, poste, téléphone), et les bornes d'une date choisie (de demain à six mois). La date choisie
  * se passe ensuite à l'envoi (sendDraftFromList, markDraftSent, noterPosteeLettre).
  */
-export async function relanceProposeePour(draftId: string): Promise<{ date: string; min: string; max: string; dejaPrevue?: boolean } | { error: string }> {
+export async function relanceProposeePour(
+  draftId: string,
+): Promise<{ date: string; min: string; max: string; dejaPrevue?: boolean; /** « L'enquête se termine le … » : la fin qui décide la date. */ finLe?: string | null } | { error: string }> {
   if (typeof draftId !== "string" || !UUID_RE.test(draftId)) return { error: "Lettre introuvable." };
   const { supabase } = await requireUser();
   const { data, error } = await supabase.from("offer_drafts").select("channel, next_action_on, projects(kind, offer_deadline, inquiry_end)").eq("id", draftId).maybeSingle();
   if (error || !data) return { error: "Lettre introuvable." };
-  // Une date déjà prévue reste à l'envoi si aucune autre n'est choisie (recordSent, noterPostee) : c'est elle qui est proposée.
-  if (data.next_action_on) return { date: data.next_action_on, ...bornesRelance(), dejaPrevue: true };
+  // Une date déjà prévue, à partir de demain, reste à l'envoi si aucune autre n'est choisie (recordSent, noterPostee) : c'est
+  // elle qui est proposée. Passée, elle ne compte plus.
+  const prevue = dateEncorePrevue(data.next_action_on);
+  if (prevue) return { date: prevue, ...bornesRelance(), dejaPrevue: true };
   const via = data.channel === "courrier" ? "courrier" : data.channel === "telephone" ? "telephone" : "app";
-  return { date: relanceProposee(via, data.projects), ...bornesRelance() };
+  const { date, finLe } = relanceDetaillee(via, data.projects);
+  return { date, ...bornesRelance(), finLe };
 }
 
 /** « Oui, postée » d'une lettre par la poste, avec la date de relance choisie (absente : la date proposée). */

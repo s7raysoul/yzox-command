@@ -7,7 +7,7 @@ import { outgoingEmail } from "./emails";
 import { draftBlockers, type DraftBlocker, type ReadinessRow } from "./readiness";
 import { ENVOI_EN_COURS, envoiEnSuspens, etatEnvoi } from "./texte-envoi";
 import { PAS_PAR_EMAIL } from "./canal";
-import { relanceChoisie, relanceProposee } from "./relance";
+import { dateEncorePrevue, relanceChoisie, relanceProposee } from "./relance";
 
 export { ENVOI_EN_COURS, envoiNonConfirme, etatEnvoi, TEXTE_NON_CONFIRME } from "./texte-envoi";
 
@@ -97,7 +97,9 @@ async function recordSent(
   const now = new Date().toISOString();
   const envoyeLe = typeof mode === "object" && "reserveLe" in mode ? mode.reserveLe : now;
   // La date choisie par le patron au moment de l'envoi, sinon celle déjà posée, sinon la date proposée (src/offers/relance.ts).
-  const nextActionOn = relance.choisie ?? draft.next_action_on ?? relance.proposee;
+  // Une date déjà prévue mais passée ne compte plus (dateEncorePrevue).
+  const prevue = dateEncorePrevue(draft.next_action_on);
+  const nextActionOn = relance.choisie ?? prevue ?? relance.proposee;
   const update = supabase
     .from("offer_drafts")
     .update({
@@ -105,7 +107,7 @@ async function recordSent(
       sent_at: envoyeLe,
       send_error: null,
       ...(draft.outcome ? {} : { outcome: "en_attente", outcome_updated_at: now }),
-      ...(draft.next_action_on && !relance.choisie ? {} : { next_action_on: nextActionOn }),
+      ...(prevue && !relance.choisie ? {} : { next_action_on: nextActionOn }),
     })
     .eq("id", draftId);
   const filtre =

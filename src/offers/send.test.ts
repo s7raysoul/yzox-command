@@ -515,3 +515,15 @@ test("relance choisie, envoi « incertain » puis « Oui, il est parti » : la d
   assert.deepEqual(await confirmerEnvoi(fauxClient(lignes), "d1"), { message: "Envoi noté." });
   assert.deepEqual([lignes[0].status, lignes[0].send_error, lignes[0].next_action_on], ["envoye", null, choisie]);
 });
+
+test("relance : une date déjà prévue mais passée ne reste pas à l'envoi, la date proposée la remplace ; une date à venir reste", async () => {
+  const { relanceProposee } = await import("./relance");
+  const { todayZurich } = await import("@/lib/format");
+  const passee: Ligne[] = [{ ...brouillon(), next_action_on: "2026-01-05" }];
+  await sendSavedDraft(fauxClient(passee), "d1", { envoyer: async () => undefined });
+  assert.equal(passee[0].next_action_on, relanceProposee("app", PROJET as never));
+  const avenir = addDays(todayZurich(), 40);
+  const prevue: Ligne[] = [{ ...brouillon(), next_action_on: avenir }];
+  await sendSavedDraft(fauxClient(prevue), "d1", { envoyer: async () => undefined });
+  assert.equal(prevue[0].next_action_on, avenir);
+});

@@ -6,7 +6,7 @@ import type { OfferContent } from "./draft";
 import { commonMessageBlocker, confirmerEnvoi, sendSavedDraft, type Transport } from "./send";
 import { ENVOI_EN_COURS, envoiNonConfirme, etatEnvoi } from "./texte-envoi";
 import { memeInstant, type EtatLu } from "./etat-lu";
-import { relanceProposee } from "./relance";
+import { dateEncorePrevue, relanceProposee } from "./relance";
 import { empreinteLettre } from "./empreinte";
 
 // Le cœur des actions de l'éditeur d'une offre (enregistrer, envoyer, écarter) et des deux gestes du bandeau (« Renvoyer »,
@@ -135,7 +135,7 @@ export async function enregistrerBrouillon(
   // La même règle de relance que tous les envois (src/offers/relance.ts) : dix jours, la veille de la fin de l'enquête ou du
   // délai d'offre quand elle tombe avant, jamais avant demain ; une date déjà prévue reste.
   const via = draft.channel === "telephone" ? "telephone" : "messagerie";
-  const nextAction = draft.next_action_on ? {} : { next_action_on: relanceProposee(via, draft.projects) };
+  const nextAction = dateEncorePrevue(draft.next_action_on) ? {} : { next_action_on: relanceProposee(via, draft.projects) };
   const garderEmail = courrier && !formData.has("recipient_email");
 
   const { data: ecrit, error } = await memeDate(
