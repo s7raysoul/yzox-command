@@ -204,7 +204,7 @@ export function reporterCarte(content: OfferContent, trous: readonly Trou[], fic
   let courant = content;
   const repris: Repris[] = [];
   for (const trou of parTexte) {
-    const champ = champCarteDuTrou(trou, texteAvantLeTrou(courant, trou), [fiche.name, fiche.legal_name ?? ""]);
+    const champ = champCarteDuTrou(trou, texteAvantLeTrou(courant, trou), [fiche.name, fiche.short_name ?? "", fiche.legal_name ?? ""]);
     if (!champ || !CHAMPS_REPRIS.includes(champ)) continue;
     const valeur = valeurPourLettre(champ, fiche);
     if (!valeur) continue;
@@ -286,7 +286,7 @@ export function ajouterTrace(trace: readonly TraceReprise[], repris: readonly Re
 // le report se fait sans garder la trace plutôt que d'échouer.
 const colonneAbsente = (e: { code?: string; message?: string } | null) => !!e && (e.code === "42703" || e.code === "PGRST204" || /repris_de_la_carte/.test(e.message ?? ""));
 
-const COLONNES_FICHE = "name, legal_name, address, base_locality, phone, email, signatory_name, signatory_role, signature, activity_description, cfc_codes, website";
+const COLONNES_FICHE = "name, short_name, legal_name, address, base_locality, phone, email, signatory_name, signatory_role, signature, activity_description, cfc_codes, website";
 
 export type ReportDansLettres = { lettres: { draftId: string; companyId: string; repris: Repris[]; trace: TraceReprise[] }[]; total: number; error?: string };
 

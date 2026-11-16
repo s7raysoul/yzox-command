@@ -24,6 +24,8 @@ export const LIBELLES_CARTE: Record<ChampCarte, string> = {
 /** Ce que la fiche porte (colonnes de companies) et que la carte lit. */
 export type FicheCarte = {
   name: string;
+  /** Le nom court (« <nom court>, basée à » en début de phrase, comme draft_holes). */
+  short_name?: string | null;
   legal_name: string | null;
   address: string | null;
   base_locality: string | null;
