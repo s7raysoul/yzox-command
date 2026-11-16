@@ -5,12 +5,16 @@ import { requireUser } from "@/lib/auth";
 import { encryptSecret } from "@/lib/crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isEmail } from "@/lib/validation";
+import { accesReglagesEnvoi } from "@/mail/reglages-acces";
 import { DEFAULT_SMTP, verifyCompanyMail } from "@/mail/send";
 
 export type MailSettingsState = { error?: string; message?: string } | null;
 
 export async function saveMailSettings(companyId: string, _prev: MailSettingsState, formData: FormData): Promise<MailSettingsState> {
-  await requireUser();
+  const { supabase, user } = await requireUser();
+  // La clé de service passe outre les règles d'accès : l'entreprise est d'abord relue avec la session (accesReglagesEnvoi).
+  const acces = await accesReglagesEnvoi(supabase, user.id, companyId);
+  if (!acces.ok) return { error: acces.error };
   const admin = createAdminClient();
 
   const smtpUser = String(formData.get("smtp_user") ?? "").trim();
@@ -51,7 +55,8 @@ export async function saveMailSettings(companyId: string, _prev: MailSettingsSta
 }
 
 export async function deleteMailSettings(companyId: string) {
-  await requireUser();
+  const { supabase, user } = await requireUser();
+  if (!(await accesReglagesEnvoi(supabase, user.id, companyId)).ok) return;
   await createAdminClient().from("company_mail_settings").delete().eq("company_id", companyId);
   revalidatePath(`/entreprises/${companyId}`);
 }
