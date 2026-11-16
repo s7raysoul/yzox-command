@@ -1,0 +1,572 @@
+"use client";
+
+import { Check, ChevronDown, Ellipsis, FileDown, FileSpreadsheet, Mail, PenLine, Send } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState, useTransition } from "react";
+import { BarreActions } from "@/kit/barre-actions";
+import { Bouton, boutonClass, BoutonRond } from "@/kit/bouton";
+import { Carte } from "@/kit/carte";
+import { cn } from "@/kit/cn";
+import { EnTeteSousPage } from "@/kit/en-tete-sous-page";
+import { useMessage } from "@/kit/message";
+import { OptionLien, Panneau } from "@/kit/panneau";
+import { Pastille } from "@/kit/pastille";
+import { deNom } from "@/lettres/mots";
+import { formatChf } from "@/offers/outcomes";
+import { formatQuantity } from "@/estimates/numbers";
+import { FACONS_DEPOT, texteFacon, texteReste, type PosteVu } from "@/offres/bordereau";
+import { markDraftSent, sendDraftFromList } from "@/app/(app)/(coque)/projets/[id]/offre/actions";
+import { updateEstimatePrices } from "@/app/(app)/(coque)/projets/[id]/estimate-actions";
+import { deposerOffre, retirerDepot } from "@/app/(app)/_offre/actions";
+import { Attestations, type AttestationVue } from "@/app/(app)/_offre/attestations";
+
+// L'écran « L'offre » côté navigateur (lot 4) : le délai et ce qui reste, le dossier, le bordereau à chiffrer (au téléphone :
+// l'avancement, les postes sans prix à chiffrer sur place ; sur ordinateur : le tableau), les pièces, la lettre et les
+// questions repliées, et « Offre déposée » en bas. Chaque geste appelle une action existante ou une action mince de _offre/.
+
+export type DonneesOffre = {
+  projectId: string;
+  companyId: string;
+  lieu: string;
+  objet: string;
+  entreprise: { nom: string; court: string };
+  retour: { href: string; label: string };
+  ancienHref: string;
+  draftId: string | null;
+  statut: string | null;
+  remise: string | null;
+  reste: { prix: number; pieces: number; piecesCodes: string[] } | null;
+  depot: { le: string; par: string | null } | null;
+  dossier: { statut: string; maj: string; erreur: string | null } | null;
+  bordereau: {
+    id: string;
+    statut: string;
+    fichier: string | null;
+    erreur: string | null;
+    tronque: boolean;
+    resume: { postes: number; avecPrix: number; sansPrix: number; aVerifier: number; total: number };
+    sansPrix: PosteVu[];
+  } | null;
+  attestations: AttestationVue[];
+  references: { id: string; objet: string; detail: string }[];
+  lettre: string;
+  questions: string[];
+  questionsParties: string | null;
+  questionsEnvoi: { direct: boolean; de: string | null; mailto: string | null; a: string } | null;
+  wordHref: string | null;
+  prixBibliotheque: number;
+  today: string;
+};
+
+// Montants et quantités écrits par les fonctions de l'application (jamais toLocaleString : le serveur et le navigateur ne
+// groupent pas les milliers pareil, et la page se redessinerait).
+const chf = (n: number) => formatChf(n);
+
+/** « 16 novembre » pour un instant. */
+function jourDit(iso: string) {
+  return new Intl.DateTimeFormat("fr-CH", { day: "numeric", month: "long", timeZone: "Europe/Zurich" }).format(new Date(iso)).replace(/^1 /, "1er ");
+}
+
+export function EcranOffre({
+  donnees: d,
+  dossierLu,
+  deposerDossier,
+  deposerBordereau,
+  tableau,
+}: {
+  donnees: DonneesOffre;
+  /** La fiche du dossier lue par l'IA (DossierFiche), rendue par le serveur. */
+  dossierLu: React.ReactNode;
+  /** Le dépôt du dossier (DossierUpload, l'action existante). */
+  deposerDossier: React.ReactNode;
+  /** Le dépôt de la série de prix (EstimateUpload, l'action existante). */
+  deposerBordereau: React.ReactNode;
+  /** Le tableau du chiffrage (EstimateTable), sur ordinateur. */
+  tableau: React.ReactNode;
+}) {
+  const router = useRouter();
+  const montrer = useMessage();
+  const [plus, setPlus] = useState(false);
+  const [deposer, setDeposer] = useState(false);
+  const [facon, setFacon] = useState<string>("simap");
+  const [envoyerQuestions, setEnvoyerQuestions] = useState(false);
+  const [questionsParties, setQuestionsParties] = useState(false);
+  const [pending, startTransition] = useTransition();
+  const reste = d.reste ? texteReste(d.reste.prix, d.reste.pieces) : null;
+
+  function confirmerDepot() {
+    if (!d.draftId) return;
+    startTransition(async () => {
+      let r;
+      try {
+        r = await deposerOffre(d.draftId!, facon, d.reste ? { prix: d.reste.prix, pieces: d.reste.piecesCodes } : null);
+      } catch {
+        r = { error: "Pas de réseau : rien n'a été noté. Réessayez." };
+      }
+      if (r.error) {
+        montrer(r.error, { duree: 8000 });
+        return;
+      }
+      setDeposer(false);
+      montrer(r.message ?? "Offre déposée.", { suivre: true });
+      router.push(d.retour.href);
+    });
+  }
+
+  function retirer() {
+    if (!d.draftId) return;
+    startTransition(async () => {
+      let r;
+      try {
+        r = await retirerDepot(d.draftId!);
+      } catch {
+        r = { error: "Pas de réseau : rien n'a changé. Réessayez." };
+      }
+      montrer(r.error ?? r.message ?? "Dépôt retiré.", r.error ? { duree: 8000 } : undefined);
+      router.refresh();
+    });
+  }
+
+  function questionsDirect() {
+    if (!d.draftId) return;
+    startTransition(async () => {
+      let r;
+      try {
+        r = await sendDraftFromList(d.draftId!);
+      } catch {
+        r = { error: "La réponse n'est pas arrivée : regardez dans « Envoyés » de votre messagerie avant de renvoyer." };
+      }
+      setEnvoyerQuestions(false);
+      montrer(r?.error ?? r?.message ?? "Questions envoyées.", r?.error ? { duree: 8000 } : undefined);
+      router.refresh();
+    });
+  }
+
+  function noterQuestionsParties() {
+    if (!d.draftId) return;
+    startTransition(async () => {
+      let r;
+      try {
+        r = await markDraftSent(d.draftId!);
+      } catch {
+        r = { error: "Pas de réseau : rien n'a été noté. Réessayez." };
+      }
+      setQuestionsParties(false);
+      montrer(r?.error ?? "Questions notées parties.", r?.error ? { duree: 8000 } : undefined);
+      router.refresh();
+    });
+  }
+
+  const deposable = Boolean(d.draftId) && d.statut !== "ignore";
+
+  return (
+    <>
+      <div className="lg:relative lg:left-1/2 lg:w-[min(1180px,calc(100vw-var(--menu-largeur,0px)-56px))] lg:-translate-x-1/2">
+        <EnTeteSousPage retour={d.retour} titre="L'offre" action={<BoutonRond icone={Ellipsis} label="Plus : modifier le texte, Word" variante="flottant" onClick={() => setPlus(true)} />} />
+        <div className="px-5 pt-2.5">
+          <h1 className="text-titre [overflow-wrap:anywhere]">{d.lieu}</h1>
+          <p className="mt-1 text-second text-encre-2">
+            {"Offre "}
+            <b className="font-bold text-encre">{deNom(d.entreprise.nom)}</b>
+            {` · ${d.objet}`}
+          </p>
+          {d.depot ? (
+            <p className="mt-1.5 text-[17px] leading-[1.4] font-medium">
+              <b className="font-bold">{`Offre déposée le ${jourDit(d.depot.le)}`}</b>
+              {d.depot.par ? ` ${texteFacon(d.depot.par)}.` : "."}
+            </p>
+          ) : (
+            <p className="mt-1.5 text-[17px] leading-[1.4] font-medium">
+              {d.remise ? (
+                <>
+                  {"Remise le "}
+                  <b className="font-bold">{d.remise}</b>.
+                </>
+              ) : (
+                "Délai de remise inconnu."
+              )}
+              {reste ? ` Encore à faire : ${reste}.` : d.reste ? " Rien ne manque dans l'application." : ""}
+            </p>
+          )}
+        </div>
+
+        <div className="lg:mt-2 lg:grid lg:grid-cols-[minmax(0,1fr)_380px] lg:items-start lg:gap-7 lg:px-3">
+          <div className="flex min-w-0 flex-col gap-3 px-3 pt-3 lg:px-0">
+            {d.depot && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-tuile bg-action-douce px-4 py-2 text-courant text-action-texte">
+                <span className="flex items-center gap-2 py-2 font-semibold">
+                  <Check aria-hidden className="size-5 stroke-[2.6]" />
+                  {`Le chantier est rangé en « Devis » pour ${d.entreprise.court}.`}
+                </span>
+                <button type="button" onClick={retirer} disabled={pending} className="inline-flex min-h-12 items-center font-bold underline underline-offset-4 disabled:opacity-45">
+                  Retirer le dépôt
+                </button>
+              </div>
+            )}
+            <CarteDossier d={d} lu={dossierLu} deposer={deposerDossier} />
+            <CarteBordereau d={d} deposer={deposerBordereau} tableau={tableau} />
+            <div className="lg:hidden">
+              <CartePieces d={d} />
+            </div>
+            <CarteLettreEtQuestions
+              d={d}
+              onEnvoyer={() => setEnvoyerQuestions(true)}
+              onMessagerie={() => window.setTimeout(() => setQuestionsParties(true), 1500)}
+            />
+          </div>
+          <aside className="hidden min-w-0 lg:sticky lg:top-4 lg:flex lg:flex-col lg:gap-3.5">
+            {deposable && (
+              <Carte as="div" className="px-3.5 py-3.5">
+                <BoutonDepot d={d} onClick={() => setDeposer(true)} />
+              </Carte>
+            )}
+            <CartePieces d={d} />
+          </aside>
+        </div>
+        <div className="h-6" />
+      </div>
+
+      {deposable && (
+        <BarreActions className="min-[760px]:right-[calc(50%-380px)] min-[760px]:left-[calc(50%-380px)] lg:hidden" principal={<BoutonDepot d={d} onClick={() => setDeposer(true)} />} />
+      )}
+
+      <Panneau ouvert={deposer} onFermer={() => setDeposer(false)} verrouille={pending} titre={d.depot ? "Corriger le dépôt" : "Offre déposée ?"} intro={`L'offre ${deNom(d.entreprise.court)} pour ${d.lieu}.`}>
+        <div className="flex flex-col gap-3">
+          {reste && (
+            <p className="rounded-tuile bg-presse-fond px-4 py-3 text-courant text-presse">
+              {`Il manquait encore ${reste} dans l'application. Si vous les avez complétés ailleurs, c'est en ordre : rien ne bloque.`}
+            </p>
+          )}
+          <fieldset>
+            <legend className="px-1 pb-1.5 text-second font-semibold text-encre-2">Remise</legend>
+            <div className="flex flex-wrap gap-2">
+              {FACONS_DEPOT.map((f) => (
+                <button
+                  key={f.code}
+                  type="button"
+                  aria-pressed={facon === f.code}
+                  onClick={() => setFacon(f.code)}
+                  className={cn("min-h-12 rounded-full px-4 text-[16px] font-semibold", facon === f.code ? "bg-encre text-fond" : "shadow-[inset_0_0_0_1.5px_var(--filet-fort)]")}
+                >
+                  {f.texte}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+          <p className="rounded-tuile bg-action-douce px-4 py-3 text-courant text-action-texte">Le chantier passe en « Devis » (offre remise). Le résultat se demande après l&apos;ouverture des offres.</p>
+          <Bouton large icone={Check} onClick={confirmerDepot} enCours={pending}>
+            {d.depot ? "Corriger le dépôt" : "Oui, elle est déposée"}
+          </Bouton>
+          <Bouton large variante="secondaire" disabled={pending} onClick={() => setDeposer(false)}>
+            Pas encore
+          </Bouton>
+        </div>
+      </Panneau>
+
+      <Panneau ouvert={envoyerQuestions} onFermer={() => setEnvoyerQuestions(false)} verrouille={pending} titre="Envoyer les questions ?" intro={d.questionsEnvoi ? `À ${d.questionsEnvoi.a}${d.questionsEnvoi.de ? `, de ${d.questionsEnvoi.de}` : ""}. L'e-mail partira tout de suite.` : undefined}>
+        <div className="flex flex-col gap-2">
+          <Bouton large icone={Send} onClick={questionsDirect} enCours={pending}>
+            Envoyer
+          </Bouton>
+          <Bouton large variante="secondaire" disabled={pending} onClick={() => setEnvoyerQuestions(false)}>
+            Pas maintenant
+          </Bouton>
+        </div>
+      </Panneau>
+
+      <Panneau ouvert={questionsParties} onFermer={() => setQuestionsParties(false)} verrouille={pending} titre="Les questions sont parties ?" intro="Ouvertes dans votre messagerie : dites-le une fois envoyées.">
+        <div className="flex flex-col gap-2">
+          <Bouton large icone={Check} onClick={noterQuestionsParties} enCours={pending}>
+            Oui, elles sont parties
+          </Bouton>
+          <Bouton large variante="secondaire" disabled={pending} onClick={() => setQuestionsParties(false)}>
+            Pas encore
+          </Bouton>
+        </div>
+      </Panneau>
+
+      <Panneau ouvert={plus} onFermer={() => setPlus(false)} titre="L'offre">
+        <div className="flex flex-col">
+          {d.draftId && <OptionLien icone={PenLine} href={d.ancienHref} titre="Modifier le texte" detail="Dans l'éditeur complet : lettre, organisation, références, questions" />}
+          {d.wordHref && <OptionLien icone={FileDown} href={d.wordHref} prefetch={false} titre="Télécharger l'offre (Word)" detail="La lettre et le dossier de l'offre, à déposer vous-même" />}
+        </div>
+      </Panneau>
+    </>
+  );
+}
+
+function BoutonDepot({ d, onClick }: { d: DonneesOffre; onClick: () => void }) {
+  const reste = d.reste ? texteReste(d.reste.prix, d.reste.pieces) : null;
+  return (
+    <div className="flex w-full flex-col items-stretch gap-1">
+      <Bouton large variante={d.depot ? "secondaire" : reste ? "secondaire" : "principal"} icone={Check} onClick={onClick}>
+        {d.depot ? "Corriger le dépôt" : "Offre déposée"}
+      </Bouton>
+      {!d.depot && <p className="text-center text-second text-encre-2">{reste ? `Encore ${reste}. Quand vous l'avez remise, dites-le ici.` : "Quand vous l'avez remise, dites-le ici."}</p>}
+    </div>
+  );
+}
+
+/** Le dossier de l'appel d'offres : le déposer, la lecture par l'IA, ce qu'elle en a tiré (l'existant de l'ancienne fiche). */
+function CarteDossier({ d, lu, deposer }: { d: DonneesOffre; lu: React.ReactNode; deposer: React.ReactNode }) {
+  const statut = d.dossier?.statut ?? null;
+  return (
+    <Carte titre={<span className="flex items-center gap-2">Le dossier{statut === "done" && <Pastille ton="action" icone={Check}>Lu</Pastille>}</span>}>
+      {statut === "done" ? (
+        <details className="group/repli">
+          <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between px-[18px] text-courant font-bold [&::-webkit-details-marker]:hidden">
+            Ce que l&apos;analyse en a tiré
+            <ChevronDown aria-hidden className="size-5 transition-transform group-open/repli:rotate-180" />
+          </summary>
+          <div className="px-[18px] pb-3">{lu}</div>
+          <div className="border-t border-filet px-[18px] py-3">{deposer}</div>
+        </details>
+      ) : (
+        <div className="px-[18px] pb-3">
+          {statut === "processing" && <p className="pb-2 text-courant font-semibold">Lecture du dossier en cours : la page se met à jour quand elle est finie.</p>}
+          {statut === "error" && <p className="pb-2 text-courant font-semibold text-erreur">{`La lecture du dossier n'a pas abouti${d.dossier?.erreur ? ` : ${d.dossier.erreur}` : ""}.`}</p>}
+          {statut === null && (
+            <ol className="list-decimal pb-2 pl-5 text-courant leading-normal">
+              <li>Téléchargez le dossier sur simap.ch, connecté à votre compte.</li>
+              <li>Déposez-le ici (le ZIP tel quel, ou les PDF) : l&apos;analyse en tire le délai, les critères et les pièces demandées.</li>
+            </ol>
+          )}
+          {deposer}
+        </div>
+      )}
+    </Carte>
+  );
+}
+
+/** Le bordereau à chiffrer (l'aide au chiffrage existante). Un prix changé ici ne vaut que pour cette offre. */
+function CarteBordereau({ d, deposer, tableau }: { d: DonneesOffre; deposer: React.ReactNode; tableau: React.ReactNode }) {
+  const b = d.bordereau;
+  return (
+    <Carte
+      titre={
+        <span className="flex flex-wrap items-center gap-2">
+          Le bordereau à chiffrer
+          {b?.statut === "done" && b.resume.sansPrix > 0 && <Pastille ton="presse">{`${b.resume.sansPrix} sans prix`}</Pastille>}
+        </span>
+      }
+    >
+      {!b || b.statut !== "done" ? (
+        <div className="px-[18px] pb-3">
+          {b?.statut === "processing" && <p className="pb-2 text-courant font-semibold">Rapprochement avec votre bibliothèque de prix en cours.</p>}
+          {b?.statut === "error" && <p className="pb-2 text-courant font-semibold text-erreur">{`Le chiffrage n'a pas abouti${b.erreur ? ` : ${b.erreur}` : ""}.`}</p>}
+          <p className="pb-2 text-courant text-encre-2">
+            Déposez la série de prix de l&apos;appel d&apos;offres (Excel ou CSV) : chaque poste est cherché dans votre bibliothèque de prix ({d.prixBibliotheque} prix). Aucun prix n&apos;est inventé : un poste sans équivalent reste à chiffrer.
+          </p>
+          {deposer}
+        </div>
+      ) : (
+        <>
+          <p className="px-[18px] pb-2 text-second text-encre-2">
+            {`${b.fichier ?? "Série de prix"}. Prix de votre bibliothèque ; un prix changé ici ne vaut que pour cette offre : la bibliothèque ne change pas.`}
+          </p>
+          {b.tronque && <p className="px-[18px] pb-2 text-second font-semibold text-presse">Fichier coupé : une partie des postes n&apos;a pas été rapprochée.</p>}
+          {/* Au téléphone, l'avancement en trois nombres ; sur ordinateur, le tableau dit les siens (une seule fois). */}
+          <div className="grid grid-cols-3 gap-2 px-3.5 pb-2 lg:hidden">
+            <Chiffre grand={`${b.resume.avecPrix}`} petit={`sur ${b.resume.postes} avec un prix`} />
+            <Chiffre grand={`${b.resume.sansPrix}`} petit="sans prix" presse={b.resume.sansPrix > 0} />
+            <Chiffre grand={`${b.resume.aVerifier}`} petit="à vérifier" />
+          </div>
+          <div className="flex items-baseline justify-between gap-3 px-[18px] pb-1 lg:hidden">
+            <span className="text-courant font-semibold">Total des postes chiffrés</span>
+            <b className="text-[19px] whitespace-nowrap">{chf(b.resume.total)}</b>
+          </div>
+          <p className="px-[18px] pb-2 text-second text-encre-2 lg:hidden">Sans les postes sans prix.</p>
+          {/* Au téléphone : les postes sans prix à chiffrer sur place ; le tableau entier est sur ordinateur. */}
+          <div className="lg:hidden">
+            {b.sansPrix.length > 0 && <PostesSansPrix estimateId={b.id} postes={b.sansPrix} />}
+            <div className="px-[18px] pb-1">
+              <Link href={`/chantiers/${d.projectId}/offre/${d.companyId}/bordereau`} className="inline-flex min-h-12 items-center text-courant font-bold text-action-texte hover:underline">
+                {`Voir les ${b.resume.postes} postes`}
+              </Link>
+            </div>
+            <p className="mx-3.5 mb-2 rounded-tuile bg-carte-2 px-4 py-3 text-second text-encre">{`Relire ${b.resume.postes} postes se fait mieux sur l'ordinateur. Le téléphone suffit pour les postes sans prix et pour le total.`}</p>
+          </div>
+          <div className="hidden px-3.5 pb-3 lg:block">
+            {tableau}
+            <p className="pt-2 text-second text-encre-2">La feuille de travail porte vos notes internes : elle sert à vérifier, pas à remettre à l&apos;adjudicateur.</p>
+          </div>
+          <div className="flex flex-col gap-1 px-3.5 pb-3 lg:hidden">
+            <a href={`/api/estimations/${b.id}/xlsx`} className={boutonClass({ variante: "secondaire", large: true })}>
+              <FileSpreadsheet aria-hidden />
+              Télécharger la feuille de travail
+            </a>
+            <p className="px-1 text-center text-second text-encre-2">Avec vos notes internes : pour vérifier, pas pour l&apos;adjudicateur.</p>
+          </div>
+        </>
+      )}
+    </Carte>
+  );
+}
+
+function Chiffre({ grand, petit, presse = false }: { grand: string; petit: string; presse?: boolean }) {
+  return (
+    <div className={cn("rounded-tuile px-3 py-2.5", presse ? "bg-presse-fond text-presse" : "bg-carte-2")}>
+      <p className="text-[22px] leading-tight font-extrabold">{grand}</p>
+      <p className={cn("text-second leading-tight", presse ? "" : "text-encre-2")}>{petit}</p>
+    </div>
+  );
+}
+
+/** Les postes sans prix, chiffrés sur place (updateEstimatePrices : seuls ces prix-là sont envoyés ; le chiffrage seul change). */
+function PostesSansPrix({ estimateId, postes }: { estimateId: string; postes: PosteVu[] }) {
+  const router = useRouter();
+  const montrer = useMessage();
+  const [valeurs, setValeurs] = useState<Record<number, string>>({});
+  const [erreur, setErreur] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  const remplis = Object.entries(valeurs).filter(([, v]) => v.trim() !== "");
+
+  function enregistrer() {
+    const form = new FormData();
+    for (const [i, v] of remplis) form.set(`price_${i}`, v.trim());
+    startTransition(async () => {
+      let r;
+      try {
+        r = await updateEstimatePrices(estimateId, null, form);
+      } catch {
+        r = { error: "Pas de réseau : les prix ne sont pas enregistrés. Réessayez." };
+      }
+      if (r?.error) {
+        setErreur(r.error);
+        return;
+      }
+      setErreur(null);
+      setValeurs({});
+      montrer(`${remplis.length} prix enregistré${remplis.length > 1 ? "s" : ""} pour cette offre.`);
+      router.refresh();
+    });
+  }
+
+  return (
+    <div className="border-t border-filet pt-1">
+      <p className="px-[18px] pt-2 text-courant font-bold">Les postes sans prix</p>
+      <ul>
+        {postes.map((p) => (
+          <li key={p.index} className="border-b border-filet px-[18px] py-2.5 last:border-b-0">
+            <p className="text-courant font-semibold">{[p.position, p.designation].filter(Boolean).join(" · ")}</p>
+            <div className="mt-1 flex items-center justify-between gap-3">
+              <span className="text-second text-encre-2">{`${formatQuantity(p.quantity)} ${p.unit ?? ""}`.trim()}</span>
+              <label className="flex items-center gap-2">
+                <span className="sr-only">{`Prix unitaire de ${p.position ?? `la ligne ${p.row}`}`}</span>
+                <input
+                  inputMode="decimal"
+                  placeholder="Prix CHF"
+                  value={valeurs[p.index] ?? ""}
+                  onChange={(e) => setValeurs({ ...valeurs, [p.index]: e.target.value })}
+                  className="min-h-12 w-32 rounded-[12px] border-[1.5px] border-presse-point bg-carte px-3 text-right text-[16px] text-encre"
+                />
+              </label>
+            </div>
+            <p className="mt-0.5 text-second text-presse">Rien d&apos;équivalent dans votre bibliothèque : à chiffrer.</p>
+          </li>
+        ))}
+      </ul>
+      {erreur && (
+        <p role="alert" className="px-[18px] text-second font-semibold text-erreur">
+          {erreur}
+        </p>
+      )}
+      {remplis.length > 0 && (
+        <div className="px-3.5 py-2">
+          <Bouton large onClick={enregistrer} enCours={pending}>
+            {`Enregistrer ${remplis.length} prix`}
+          </Bouton>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Les pièces : les attestations de l'entreprise à la date de remise, et ses références. */
+function CartePieces({ d }: { d: DonneesOffre }) {
+  const pretes = d.attestations.filter((a) => a.etat === "prete").length;
+  const demandees = d.attestations.length;
+  return (
+    <Carte titre="Les pièces" compteur={`${pretes} sur ${demandees}`} className="lg:mt-0">
+      <p className="px-[18px] pb-1 text-second text-encre-2">{`Déposées une fois pour ${d.entreprise.court}, proposées d'office dans chaque offre.`}</p>
+      <Attestations companyId={d.companyId} lignes={d.attestations} quand="avant la remise de l'offre" />
+      <div className="border-t border-filet px-[18px] pt-2.5 pb-1">
+        <p className="text-courant font-bold">Références</p>
+        {d.references.length === 0 ? (
+          <p className="text-second text-encre-2">Aucune référence rangée pour l&apos;instant.</p>
+        ) : (
+          <ul className="pt-1">
+            {d.references.map((r) => (
+              <li key={r.id} className="py-1 text-courant">
+                <span className="font-semibold">{r.objet}</span>
+                {r.detail && <span className="block text-second text-encre-2">{r.detail}</span>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <Link href={`/carte-entreprise/${d.companyId}`} className="flex min-h-12 items-center px-[18px] text-courant font-bold text-action-texte hover:underline">
+        {`La carte ${deNom(d.entreprise.court)}`}
+      </Link>
+    </Carte>
+  );
+}
+
+/** La lettre d'accompagnement et les questions à l'adjudicateur, repliées ; les questions ne partent que sur un geste confirmé. */
+function CarteLettreEtQuestions({ d, onEnvoyer, onMessagerie }: { d: DonneesOffre; onEnvoyer: () => void; onMessagerie: () => void }) {
+  return (
+    <>
+      <details className="group/repli rounded-carte bg-carte shadow-carte">
+        <summary className="flex min-h-14 cursor-pointer list-none items-center gap-3 px-[18px] py-3 text-titre-carte font-bold [&::-webkit-details-marker]:hidden">
+          <span className="min-w-0 flex-1">La lettre d&apos;accompagnement</span>
+          <ChevronDown aria-hidden className="size-5 shrink-0 text-encre-2 transition-transform group-open/repli:rotate-180" />
+        </summary>
+        <div className="px-[18px] pb-3">
+          {d.lettre.trim() ? <p className="text-courant leading-[1.7] whitespace-pre-line">{d.lettre}</p> : <p className="text-courant text-encre-2">Pas encore écrite.</p>}
+          {d.draftId && (
+            <Link href={d.ancienHref} className="inline-flex min-h-12 items-center text-courant font-bold text-action-texte hover:underline">
+              Modifier le texte
+            </Link>
+          )}
+        </div>
+      </details>
+      <details className="group/repli rounded-carte bg-carte shadow-carte">
+        <summary className="flex min-h-14 cursor-pointer list-none items-center gap-3 px-[18px] py-3 text-titre-carte font-bold [&::-webkit-details-marker]:hidden">
+          <span className="min-w-0 flex-1">{`Questions à l'adjudicateur${d.questions.length ? ` (${d.questions.length})` : ""}`}</span>
+          <ChevronDown aria-hidden className="size-5 shrink-0 text-encre-2 transition-transform group-open/repli:rotate-180" />
+        </summary>
+        <div className="px-[18px] pb-3">
+          {d.questions.length === 0 ? (
+            <p className="text-courant text-encre-2">Aucune question préparée.</p>
+          ) : (
+            <ol className="list-decimal pb-2 pl-5 text-courant leading-normal">
+              {d.questions.map((q, i) => (
+                <li key={i} className="mb-1">
+                  {q}
+                </li>
+              ))}
+            </ol>
+          )}
+          {d.questionsParties ? (
+            <p className="flex items-center gap-2 text-courant font-semibold text-action-texte">
+              <Check aria-hidden className="size-5" />
+              {`Questions envoyées le ${jourDit(d.questionsParties)}`}
+            </p>
+          ) : d.questions.length > 0 && d.questionsEnvoi ? (
+            d.questionsEnvoi.direct ? (
+              <Bouton large variante="secondaire" icone={Send} onClick={onEnvoyer}>
+                {`Envoyer les ${d.questions.length > 1 ? `${d.questions.length} questions` : "questions"}`}
+              </Bouton>
+            ) : (
+              <a href={d.questionsEnvoi.mailto ?? "#"} onClick={onMessagerie} className={boutonClass({ variante: "secondaire", large: true })}>
+                <Mail aria-hidden />
+                Ouvrir dans ma messagerie
+              </a>
+            )
+          ) : null}
+        </div>
+      </details>
+    </>
+  );
+}

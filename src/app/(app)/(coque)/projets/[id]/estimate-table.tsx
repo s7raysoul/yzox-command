@@ -95,7 +95,7 @@ export function EstimateTable({
         </label>
         <a href={`/api/estimations/${estimateId}/xlsx`} className={buttonClass({ variant: "secondary", size: "sm" })}>
           <Download aria-hidden />
-          Télécharger en Excel
+          Télécharger la feuille de travail
         </a>
       </div>
 

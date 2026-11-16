@@ -68,7 +68,7 @@ export async function lireFiche(id: string, entreprise?: string | null) {
     getLectureEntreprises(),
     supabase
       .from("offer_drafts")
-      .select("id, company_id, kind, status, created_at, updated_at, sent_at, send_error, contact_id, recipient_email, channel, recipient_kind, recipient_name, recipient_address, recipient_phone, sent_via, next_action_on, outcome, outcome_note, outcome_amount, group_member")
+      .select("id, company_id, kind, status, created_at, updated_at, sent_at, send_error, contact_id, recipient_email, channel, recipient_kind, recipient_name, recipient_address, recipient_phone, sent_via, next_action_on, outcome, outcome_note, outcome_amount, group_member, depose_le, depose_par")
       .eq("project_id", id),
     supabase
       .from("quotes")

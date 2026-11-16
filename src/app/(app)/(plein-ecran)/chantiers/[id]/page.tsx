@@ -27,7 +27,7 @@ import { entrepriseAffichee, entrepriseDuLien } from "@/companies/choix";
 import { getChoix, getLectureEntreprises } from "@/companies/choix-serveur";
 import { nomCourt } from "@/companies/nom-court";
 import { formatCount } from "@/estimates/numbers";
-import { longDateTime, relativeDateTime, shortDate } from "@/lib/format";
+import { longDate, longDateTime, relativeDateTime, shortDate } from "@/lib/format";
 import { originHref } from "@/lib/origins";
 import { officialReference, vaudFaoNumber } from "@/lib/references";
 import { CFC_LABELS, SOURCE_LABELS } from "@/lib/referentiels";
@@ -49,6 +49,7 @@ import { LieuEntete } from "@/app/(app)/(coque)/projets/[id]/lieu-entete";
 import { LieuRefresh } from "@/app/(app)/(coque)/projets/[id]/lieu-refresh";
 import { BarreChantier, PreparerPour, RemettreATrier } from "./barre";
 import { LaLettre } from "./la-lettre";
+import { texteFacon } from "@/offres/bordereau";
 import { lireFiche, lireProjet, type Fiche } from "./lectures";
 import { Notes } from "./notes";
 import { envoiEnSuspens, etatEnvoi, texteEnvoi } from "@/offers/texte-envoi";
@@ -218,10 +219,10 @@ export default async function ChantierPage({ params, searchParams }: Params) {
   const suite = new URLSearchParams({ retour: "chantier", ...(depuis ? { depuis } : {}) }).toString();
   const message = fiche.message && fiche.message.status !== "ignore" ? fiche.message : null;
   const brouillonDe = new Map(fiche.brouillons.map((d) => [d.company_id, d]));
-  // Une lettre de prise de contact s'ouvre sur l'écran « La lettre » (lot 4), sous le chantier ; une offre d'appel d'offres
-  // garde l'ancien éditeur pour l'instant (étape suivante du lot 4). L'ancien écran de la lettre reste joignable depuis « Plus ».
+  // Lot 4 : une lettre de prise de contact s'ouvre sur l'écran « La lettre », une offre d'appel d'offres sur « L'offre », sous
+  // le chantier. L'ancien éditeur reste joignable depuis « ⋯ » (« Modifier le texte »).
   const lienOffre = (companyId: string) =>
-    offre ? `/projets/${id}/offre/${companyId}?${suite}` : `/chantiers/${id}/lettre/${companyId}${depuis ? `?depuis=${encodeURIComponent(depuis)}` : ""}`;
+    `/chantiers/${id}/${offre ? "offre" : "lettre"}/${companyId}${depuis ? `?depuis=${encodeURIComponent(depuis)}` : ""}`;
   const lienMessage = `/projets/${id}/contact?${suite}`;
   const lettreHref = ligne
     ? ligne.lettre?.sorte === "message_commun" || (!ligne.lettre && message)
@@ -308,6 +309,9 @@ export default async function ChantierPage({ params, searchParams }: Params) {
     }),
   );
   const sansDecision = ligne?.etape === "garde" && !envoiEnCours && !decisionVue && !envoye && !fiche.message;
+  // Lot 4 : une offre déposée (offre_deposer) range le chantier en « Devis » (sous-état offre_deposee) : la phrase le dit.
+  const deposee = ligne?.sousEtat === "offre_deposee" ? fiche.brouillons.find((d) => d.kind === "offre" && d.depose_le && (!choix || d.company_id === choix.id)) : undefined;
+  const phraseDepot = deposee?.depose_le ? `Offre déposée le ${longDate(deposee.depose_le)}${deposee.depose_par ? ` ${texteFacon(deposee.depose_par)}` : ""}` : null;
   const pourquoiLa = sansDecision ? `${ligne?.sorte === "appel_offres" ? "Offre préparée" : "Lettre préparée"} automatiquement${nomsLigne ? ` pour ${nomsLigne}` : ""}, pas encore décidé` : null;
   const delai = ligne ? delaiEnClair(ligne, jour) : null;
   const choisie = choix ? (court.get(choix.id) ?? null) : null;
@@ -328,7 +332,7 @@ export default async function ChantierPage({ params, searchParams }: Params) {
       <div className="px-5 pt-2.5">
         <h1 className="text-titre [overflow-wrap:anywhere]">{titre}</h1>
         {ligne ? (
-          <p className="mt-1.5 text-[18px] leading-[1.4] font-medium text-encre text-pretty">{insecable(enSuspens ? enSuspens.replace(/…$/, "") : pourquoiLa ?? phraseEtat(ligne, jour, nomsLigne, decision, (r) => RAISONS_ECART[r] ?? null, Boolean(delai?.presse)))}.</p>
+          <p className="mt-1.5 text-[18px] leading-[1.4] font-medium text-encre text-pretty">{insecable(enSuspens ? enSuspens.replace(/…$/, "") : phraseDepot ?? pourquoiLa ?? phraseEtat(ligne, jour, nomsLigne, decision, (r) => RAISONS_ECART[r] ?? null, Boolean(delai?.presse)))}.</p>
         ) : (
           <p className="mt-1.5 text-courant text-encre-2">
             {lu === undefined ? "L'état de ce chantier n'a pas pu être lu : rechargez la page dans un instant." : "Ce chantier n'est sur aucune liste pour l'instant."}
