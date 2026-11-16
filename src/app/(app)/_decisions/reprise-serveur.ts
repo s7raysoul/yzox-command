@@ -133,7 +133,10 @@ export async function remettreAvec(
           const remisesIds = new Set((remises ?? []).map((r) => String(r.id)));
           for (const b of copies.brouillons) {
             if (!b.exportee_le || !remisesIds.has(String(b.id))) continue;
-            erreurs.push((await supabase.rpc("lettre_exportee", { p_draft: String(b.id) })).error);
+            const { error: erreurMarque } = await supabase.rpc("lettre_exportee", { p_draft: String(b.id) });
+            // La marque d'export n'a pas pu être remise : la lettre nommée par son identifiant (ni nom ni contenu), pour la retrouver.
+            if (erreurMarque) console.error("Remettre à trier : marque d'export en Word non remise", { draftId: String(b.id), code: erreurMarque.code ?? null });
+            erreurs.push(erreurMarque);
           }
           for (const b of copies.brouillons) {
             if (typeof b.contact_id !== "string") continue;

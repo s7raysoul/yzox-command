@@ -390,3 +390,25 @@ test("S2 : une lettre exportée en Word est remise sans sa date d'export (gardé
   assert.ok(gestes.includes("export:d1"));
   assert.equal(gestes.includes("export:d2"), false, "d2 n'avait pas été exportée");
 });
+
+test("M-4 : la marque d'export qui n'a pas pu être remise : la lettre est nommée au journal par son identifiant (ni nom ni contenu)", async () => {
+  const tables = base();
+  Object.assign(tables.offer_drafts[0], { exportee_le: "2026-11-14T08:00:00.000Z", depose_le: null, depose_par: null, depose_manques: null, depose_by: null });
+  const { client } = fauxClient(tables, (_t, t) => {
+    t.offer_drafts[1].updated_at = "2026-11-15T09:40:00.000Z";
+  });
+  const rpc = (client as unknown as { rpc: (n: string, a: Record<string, unknown>) => Promise<unknown> }).rpc.bind(client);
+  Object.assign(client as object, {
+    rpc: (nom: string, args: Record<string, unknown>) => (nom === "lettre_exportee" ? Promise.resolve({ data: null, error: { code: "42501", message: "réservé à l'équipe" } }) : rpc(nom, args)),
+  });
+  const journal: unknown[][] = [];
+  const avant = console.error;
+  console.error = (...a: unknown[]) => void journal.push(a);
+  try {
+    await remettreAvec(client, P, ANNONCE, null, sansRevalider);
+  } finally {
+    console.error = avant;
+  }
+  assert.deepEqual(journal.find((l) => l[0] === "Remettre à trier : marque d'export en Word non remise"), ["Remettre à trier : marque d'export en Word non remise", { draftId: "d1", code: "42501" }]);
+  assert.ok(!JSON.stringify(journal).includes("[Essai]"), "ni nom ni contenu de lettre au journal");
+});
