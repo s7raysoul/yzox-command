@@ -61,44 +61,6 @@ export function decisionDuMatin(tache: TacheLue, reglage: CollecteDuMatin | null
 }
 
 /**
- * Le récapitulatif dit ce qui s'est passé à 5 h, pas la position de l'interrupteur à 6 h 45. `tache` : la dernière tâche
- * « daily » du matin lancée depuis le récapitulatif précédent ; arrêtée si son résultat dit qu'elle n'a pas collecté
- * (skipped). Sans tâche (fonction planifiée pas partie), la position actuelle de l'interrupteur décide.
- */
-export function collecteArreteePourLeRecap(tache: { result: unknown } | null, reglage: Pick<CollecteDuMatin, "active">) {
-  if (tache) return typeof champs(tache.result).skipped === "string";
-  return !reglage.active;
-}
-
-/**
- * État de la collecte du matin pour le récapitulatif préparé maintenant (depuis `since`), et la trace à écrire dans son
- * résultat si quelque chose n'a pas pu être lu. Dans le doute, « collectée » : le récapitulatif reste celui d'avant.
- */
-export async function collecteDuMatinPourLeRecap(admin: Admin, since: Date): Promise<{ arretee: boolean; trace: string | null }> {
-  let tache: { result: unknown } | null = null;
-  let trace: string | null = null;
-  try {
-    const { data, error } = await admin
-      .from("jobs")
-      .select("result")
-      .eq("type", "daily")
-      .eq("payload->>matin", "true")
-      .gte("created_at", since.toISOString())
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    if (error) throw new Error(error.message);
-    tache = data;
-  } catch (e) {
-    console.error("Récapitulatif : tâche du matin illisible :", (e as Error).message);
-    trace = "Tâche de la collecte du matin illisible : le réglage actuel a décidé.";
-  }
-  if (tache) return { arretee: collecteArreteePourLeRecap(tache, PAR_DEFAUT), trace };
-  const reglage = await lireCollecteDuMatin(admin);
-  return { arretee: collecteArreteePourLeRecap(null, reglage), trace: trace ?? (reglage.lu ? null : REGLAGE_ILLISIBLE) };
-}
-
-/**
  * Réglage actuel. Ligne unique absente : activée (comme la valeur par défaut de la colonne). Lecture impossible : dans le
  * doute, la collecte part, et l'erreur est écrite dans le journal du serveur — un réglage illisible n'arrête jamais en silence
  * la collecte du matin.

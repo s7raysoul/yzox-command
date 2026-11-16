@@ -30,11 +30,26 @@ function lines(values: (string | null | undefined)[], options: { bold?: boolean 
 
 const noBorder = { style: BorderStyle.NONE, size: 0, color: "FFFFFF" };
 
+/**
+ * Le bloc du destinataire du Word : l'adjudicateur d'une offre ; pour une prise de contact, le destinataire de la lettre quand
+ * il est connu (destinataireDuWord : nom et adresse, lettre par entreprise depuis la v4.0), sinon exactement le bloc d'avant :
+ * l'architecte de l'avis, ou « À l'attention de l'architecte du projet » à l'adresse du chantier.
+ */
+export function blocDestinataire(kind: OfferKind, project: Pick<Tables<"projects">, "contracting_authority" | "commune" | "architect" | "architect_contact" | "address">, destinataire?: string[] | null) {
+  if (kind === "offre") return [project.contracting_authority, project.commune];
+  if (destinataire && destinataire.length > 0) return destinataire;
+  return project.architect
+    ? [project.architect, ...(project.architect_contact?.split(", ") ?? [])]
+    : ["À l'attention de l'architecte du projet", project.address, project.commune];
+}
+
 export async function buildOfferDocx(args: {
   kind: OfferKind;
   content: OfferContent;
   company: Tables<"companies">;
   project: Tables<"projects">;
+  /** Nom et adresse du destinataire de la lettre (destinataireDuWord) ; absent : le bloc d'avant. */
+  destinataire?: string[] | null;
 }) {
   const { kind, content, company, project } = args;
   const companyName = company.legal_name ?? company.name;
@@ -44,13 +59,7 @@ export async function buildOfferDocx(args: {
     ...lines([companyName, company.address, [company.phone, company.email, company.website].filter(Boolean).join(" · "), company.uid_number && `IDE ${company.uid_number}`], { bold: true }),
     new Paragraph({ text: "", spacing: { after: 360 } }),
     // Destinataire
-    ...lines(
-      kind === "offre"
-        ? [project.contracting_authority, project.commune]
-        : project.architect
-          ? [project.architect, ...(project.architect_contact?.split(", ") ?? [])]
-          : ["À l'attention de l'architecte du projet", project.address, project.commune],
-    ),
+    ...lines(blocDestinataire(kind, project, args.destinataire)),
     new Paragraph({
       alignment: AlignmentType.RIGHT,
       spacing: { before: 360, after: 360 },

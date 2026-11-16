@@ -1,15 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CHANGE, decisionSignature, RETRIE, signature, type Annonce } from "./reprise";
-import { decisionsDeLaPortee, REFUS_GESTE_PARTAGE, REFUS_MESSAGE_COMMUN, REFUS_TOUT_LE_CHANTIER, REFUS_VISA, type LigneDecision } from "./reprise-lecture";
+import { decisionsDeLaPortee, REFUS_MESSAGE_COMMUN, type LigneDecision } from "./reprise-lecture";
 import { remettreAvec } from "./reprise-serveur";
 
 // remettreATrier (son cœur, remettreAvec) avec un faux client : une petite base en mémoire qui comprend les filtres utilisés
 // (in, eq, is), la suppression qui rend les lignes supprimées (select), l'insertion sans écraser (upsert ignoreDuplicates), la
 // clé étrangère des brouillons vers leur message (ON DELETE SET NULL), et un crochet « avant » pour simuler ce qui se passe
-// entre la lecture et les suppressions (une lettre qui part, passe « à imprimer », est retouchée, apparaît). tri_annuler_geste
-// retire les lignes d'entreprise d'un geste (P0002 s'il n'y en a plus) ; l'effacement de project_triage (ancien chemin) retire
-// les lignes du chantier, comme le déclencheur de la base.
+// entre la lecture et les suppressions (une lettre qui part, passe « à imprimer », est retouchée, apparaît). tri_retirer_decision
+// retire la ligne de l'entreprise (ou, pour tout le chantier, toutes les lignes) ; P0002 s'il n'y a rien à retirer.
 
 type Ligne = Record<string, unknown>;
 type Tables = Record<string, Ligne[]>;
@@ -20,13 +19,14 @@ function fauxClient(tables: Tables, avant?: (table: string, tables: Tables) => v
   let crochetFait = false;
   const client = {
     rpc(nom: string, args: Record<string, unknown>) {
-      if (nom === "tri_annuler_geste") {
+      if (nom === "tri_retirer_decision") {
         const lignes = (tables.project_company_triage ??= []);
-        const vises = lignes.filter((l) => l.geste === args.p_geste && l.origine === "entreprise");
-        if (vises.length === 0) return Promise.resolve({ data: null, error: { code: "P0002", message: "rien à annuler : ce geste est déjà défait ou remplacé" } });
-        gestes.push(String(args.p_geste));
+        const pour = (args.p_entreprise as string | undefined) ?? null;
+        const vises = lignes.filter((l) => l.project_id === args.p_projet && (pour === null || l.company_id === pour || l.company_id === null));
+        if (vises.length === 0) return Promise.resolve({ data: null, error: { code: "P0002", message: "rien à retirer : aucune décision sur ce chantier" } });
+        gestes.push(`retrait:${pour ?? "chantier"}`);
         tables.project_company_triage = lignes.filter((l) => !vises.includes(l));
-        return Promise.resolve({ data: { n: vises.length, deja: 0, brouillons_rendus: 0, chantiers: [P] }, error: null });
+        return Promise.resolve({ data: { retirees: vises.map((l) => ({ entreprise: l.company_id })), recopiees: 0, brouillons_rendus: 0 }, error: null });
       }
       // Relecture du chantier (lireChantier) : il n'est sur aucune liste dans cette base en mémoire.
       const r = { eq: () => r, limit: () => Promise.resolve({ data: [], error: null }) };
@@ -261,7 +261,7 @@ test("remettreATrier : un brouillon rattaché à un autre chantier n'est pas sup
   assert.equal(tables.project_company_triage.length, 1, "la décision n'est pas touchée");
 });
 
-test("remettreATrier pour une entreprise : seul son geste est défait, seules ses lettres sont supprimées", async () => {
+test("remettreATrier pour une entreprise : seule sa décision est retirée, seules ses lettres sont supprimées", async () => {
   const tables = base();
   tables.project_contacts = [];
   tables.project_company_triage.push(ligneTri(C2, "g2"));
@@ -278,12 +278,12 @@ test("remettreATrier pour une entreprise : seul son geste est défait, seules se
     messages: [],
   };
   assert.deepEqual(await remettreAvec(client, P, annonce, C1, sansRevalider), { liste: null, relu: true });
-  assert.deepEqual(gestes, ["g1"]);
+  assert.deepEqual(gestes, [`retrait:${C1}`]);
   assert.deepEqual(tables.project_company_triage.map((l) => l.company_id), [C2], "la décision de C2 reste");
   assert.deepEqual(tables.offer_drafts.map((d) => d.id), ["d2"], "la lettre de C2 reste");
 });
 
-test("remettreATrier pour tout le groupe : chaque geste est défait, puis la décision de l'ancien chemin par lui", async () => {
+test("remettreATrier pour tout le groupe : toutes les décisions du chantier retirées d'un coup, ancien chemin compris", async () => {
   const tables = base();
   tables.project_contacts = [];
   tables.offer_drafts = [];
@@ -298,8 +298,8 @@ test("remettreATrier pour tout le groupe : chaque geste est défait, puis la dé
     messages: [],
   };
   assert.deepEqual(await remettreAvec(client, P, annonce, null, sansRevalider), { liste: null, relu: true });
-  assert.deepEqual(gestes, ["g2"]);
-  assert.deepEqual([tables.project_company_triage.length, tables.project_triage.length], [0, 0]);
+  assert.deepEqual(gestes, ["retrait:chantier"]);
+  assert.equal(tables.project_company_triage.length, 0);
 });
 
 test("remettreATrier : une décision prise ou défaite après l'affichage fait refuser, sans rien toucher", async () => {
@@ -310,20 +310,57 @@ test("remettreATrier : une décision prise ou défaite après l'affichage fait r
   assert.deepEqual(supprimes, {});
 });
 
-test("portée d'une remise à trier : ce qui vaut aussi pour d'autres se refuse pour une seule entreprise", () => {
+test("portée d'une remise à trier : la base retire aussi ce qui vaut pour d'autres (geste partagé, tout le chantier, en bloc)", () => {
   const d = (company_id: string | null, geste: string, extra: Partial<LigneDecision> = {}) => ligneTri(company_id, geste, extra) as unknown as LigneDecision;
-  // Sa ligne, seule à son geste : défaite pour elle.
   assert.deepEqual(decisionsDeLaPortee([d(C1, "g1"), d(C2, "g2")], C1), { vues: [d(C1, "g1")], refus: null });
-  // Un geste pris pour deux entreprises ensemble.
-  assert.equal(decisionsDeLaPortee([d(C1, "g"), d(C2, "g")], C1).refus, REFUS_GESTE_PARTAGE);
-  assert.equal(decisionsDeLaPortee([d(C1, "g"), d(C2, "g")], null).refus, null, "pour tout le groupe : possible");
-  // Une décision pour tout le chantier (ancien Tri), sous la sienne ou seule.
-  assert.equal(decisionsDeLaPortee([d(null, "ancien", { origine: "ancien_tri" })], C1).refus, REFUS_TOUT_LE_CHANTIER);
-  assert.equal(decisionsDeLaPortee([d(null, "ancien", { origine: "ancien_tri", decision: "ecarter" }), d(C1, "g1")], C1).refus, REFUS_TOUT_LE_CHANTIER);
+  // Un geste pris pour deux entreprises ensemble, une mise de côté en bloc : plus de refus (tri_retirer_decision).
+  assert.deepEqual(decisionsDeLaPortee([d(C1, "g"), d(C2, "g")], C1).refus, null);
+  assert.deepEqual(decisionsDeLaPortee([d(C1, "v", { liasse: "v", decision: "plus_tard" })], C1), { vues: [d(C1, "v", { liasse: "v", decision: "plus_tard" })], refus: null });
+  // Une décision pour tout le chantier qui la concerne : c'est celle-là (les autres entreprises en reçoivent une copie).
+  assert.deepEqual(decisionsDeLaPortee([d(null, "ancien", { origine: "ancien_tri" })], C1).vues.length, 1);
   // Gardé pour tout le chantier, pour d'autres cochées : rien de décidé pour elle.
   assert.deepEqual(decisionsDeLaPortee([d(null, "ancien", { origine: "ancien_tri", cochees: [C2] })], C1), { vues: [], refus: null });
-  // Une mise de côté en bloc de la v4.0 : jamais seule (son visa vaut pour d'autres chantiers).
-  assert.equal(decisionsDeLaPortee([d(C1, "v", { liasse: "v", decision: "plus_tard" })], C1).refus, REFUS_VISA);
-  assert.equal(decisionsDeLaPortee([d(C1, "v", { liasse: "v", decision: "plus_tard" })], null).refus, REFUS_VISA);
   assert.equal(REFUS_MESSAGE_COMMUN.includes("« Toutes »"), true);
+});
+
+test("defaireDecisions : un 55000 de tri_retirer_decision remonte avec sa phrase claire ; P0002 : retrié", async () => {
+  const { defaireDecisions } = await import("./reprise-serveur");
+  const sansMessage = () => {
+    const b = { select: () => b, eq: () => b, in: () => b, contains: () => b, limit: async () => ({ data: [], error: null }) };
+    return b;
+  };
+  const avec = (error: { code: string; message: string }) => ({ rpc: async () => ({ data: null, error }), from: sansMessage }) as never;
+  const erreurs: unknown[] = [];
+  const avant = console.error;
+  console.error = (...a: unknown[]) => void erreurs.push(a);
+  try {
+    assert.deepEqual(await defaireDecisions(avec({ code: "55000", message: "Ce chantier a déjà une lettre envoyée, un message commun ou un devis : ses décisions restent." }), "p1", null), {
+      n: 0,
+      erreur: true,
+      message: "Une lettre est déjà partie (ou en cours d'envoi), ou un message commun ou un devis existe : la décision reste.",
+    });
+    assert.deepEqual(await defaireDecisions(avec({ code: "P0002", message: "rien à retirer" }), "p1", null), { n: 0, erreur: false, retrie: true });
+    assert.deepEqual(await defaireDecisions(avec({ code: "40001", message: "x" }), "p1", null), { n: 0, erreur: true });
+  } finally {
+    console.error = avant;
+  }
+});
+
+test("« Annuler la décision » de la fiche : le bilan de « Remettre à trier » ; une lettre au courrier à poster le fait refuser", async () => {
+  const { bilanDeLAnnulation } = await import("./reprise-serveur");
+  const { A_IMPRIMER, texteConfirmation } = await import("./reprise");
+  // Lettres du « Garder » (deux brouillons et leur message commun) : annoncées, elles seront supprimées ; le chantier revient à trier.
+  const ok = await bilanDeLAnnulation(fauxClient(base()).client, P, true);
+  assert.equal(ok.refus, null);
+  assert.match(texteConfirmation(ok.reprise!) ?? "", /^3 lettres en préparation seront supprimées/);
+  // Une lettre par la poste au courrier : refus dit à l'avance, rien n'est proposé.
+  const auCourrier = base();
+  auCourrier.offer_drafts[1] = { ...auCourrier.offer_drafts[1], channel: "courrier" };
+  assert.deepEqual(await bilanDeLAnnulation(fauxClient(auCourrier).client, P, true), { reprise: null, refus: A_IMPRIMER });
+  // Sans décision : rien.
+  assert.deepEqual(await bilanDeLAnnulation(fauxClient(base()).client, P, false), { reprise: null, refus: null });
+  // Le geste lui-même passe par remettreAvec, qui relit le même bilan et refuse de même.
+  const r = await remettreAvec(fauxClient(auCourrier).client, P, ANNONCE, null, sansRevalider);
+  assert.deepEqual(r, { error: A_IMPRIMER });
+  assert.equal(auCourrier.offer_drafts.length, 2, "rien n'est supprimé");
 });

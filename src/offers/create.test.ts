@@ -189,3 +189,91 @@ test("lettre de « Garder » : toujours gardé, la lettre reste, à son nom", as
   assert.deepEqual(await createDraft(fauxClient(tables), P, C, null, { onlyNew: true, siGarde: true, rediger: r.rediger }), { id: "nouveau" });
   assert.deepEqual(tables.offer_drafts.map((d) => [d.company_id, d.kind, d.status]), [[C, "prise_de_contact", "brouillon"]]);
 });
+
+// Une nouvelle lettre (prise de contact) porte son destinataire, trouvé comme le faisait le message commun (accord du
+// 16.11.2026 : lettres par la poste). Une lettre régénérée garde le sien.
+test("nouvelle lettre : son destinataire est écrit (e-mail du bureau, sinon requérant par la poste)", async () => {
+  const parEmail = enquete(false);
+  await createDraft(fauxClient(parEmail), P, C, null, { rediger: redaction().rediger });
+  const d = parEmail.offer_drafts[0];
+  assert.deepEqual([d.channel, d.recipient_kind, d.recipient_email, d.recipient_address], ["email", "architecte", "essai@example.invalid", null]);
+
+  const parPoste = enquete(false);
+  parPoste.projects[0] = {
+    ...parPoste.projects[0],
+    source: "fr_fo",
+    architect: null,
+    architect_contact: null,
+    applicant: "[Essai] Requérant, [Essai] Route 1, 1700 Fribourg",
+    owner: null,
+    architects: null,
+  };
+  await createDraft(fauxClient(parPoste), P, C, null, { rediger: redaction().rediger });
+  const l = parPoste.offer_drafts[0];
+  assert.deepEqual(
+    [l.channel, l.recipient_kind, l.recipient_name, l.recipient_email, l.recipient_phone, l.recipient_address],
+    ["courrier", "requerant", "[Essai] Requérant", null, null, "[Essai] Route 1\n1700 Fribourg"],
+  );
+});
+
+test("lettre régénérée : canal et destinataire recalculés tant qu'elle n'est ni au courrier ni partie ; sent_via repart à zéro", async () => {
+  const lettre = (autre: Record<string, unknown>) => ({
+    id: "d1",
+    project_id: P,
+    company_id: C,
+    kind: "prise_de_contact",
+    status: "brouillon",
+    sent_at: null,
+    send_error: null,
+    channel: "courrier",
+    recipient_name: "[Essai] Requérant",
+    recipient_address: "[Essai] Route 1\n1700 Fribourg",
+    sent_via: "courrier",
+    ...autre,
+  });
+  // Brouillon : l'architecte a maintenant un e-mail, la lettre part par e-mail.
+  const brouillon = enquete(false);
+  brouillon.offer_drafts.push(lettre({}));
+  assert.deepEqual(await createDraft(fauxClient(brouillon), P, C, null, { rediger: redaction().rediger }), {});
+  const d = brouillon.offer_drafts[0];
+  assert.deepEqual([d.channel, d.recipient_email, d.recipient_name, d.sent_via], ["email", "essai@example.invalid", null, null]);
+  // Au courrier à poster : il garde le sien.
+  const auCourrier = enquete(false);
+  auCourrier.offer_drafts.push(lettre({ status: "pret" }));
+  assert.deepEqual(await createDraft(fauxClient(auCourrier), P, C, null, { rediger: redaction().rediger }), {});
+  const c = auCourrier.offer_drafts[0];
+  assert.deepEqual([c.channel, c.recipient_name, c.recipient_address], ["courrier", "[Essai] Requérant", "[Essai] Route 1\n1700 Fribourg"]);
+  // Partie par e-mail (régénération confirmée) : elle garde son destinataire, et sent_via repart à zéro.
+  const partie = enquete(false);
+  partie.offer_drafts.push(lettre({ status: "envoye", sent_at: "2026-11-10T09:00:00.000Z", channel: "email", recipient_email: "ancien@example.invalid", sent_via: "email" }));
+  partie.follow_ups = [];
+  assert.deepEqual(await createDraft(fauxClient(partie), P, C, null, { replaceSent: true, rediger: redaction().rediger }), {});
+  const e = partie.offer_drafts[0];
+  assert.deepEqual([e.channel, e.recipient_name, e.sent_via], ["email", "[Essai] Requérant", null]);
+});
+
+test("lettre par la poste : postée, elle ne se régénère pas ; au courrier, elle ne reçoit pas l'e-mail brut de l'architecte", async () => {
+  const lettre = (autre: Record<string, unknown>) => ({
+    id: "d1",
+    project_id: P,
+    company_id: C,
+    kind: "prise_de_contact",
+    sent_at: null,
+    send_error: null,
+    channel: "courrier",
+    recipient_email: null,
+    recipient_name: "[Essai] Requérant",
+    recipient_address: "[Essai] Route 1\\n1700 Fribourg",
+    ...autre,
+  });
+  const postee = enquete(false);
+  postee.offer_drafts.push(lettre({ status: "envoye", sent_at: "2026-11-12T08:00:00.000Z", sent_via: "courrier" }));
+  const r = redaction();
+  assert.deepEqual(await createDraft(fauxClient(postee), P, C, null, { replaceSent: true, rediger: r.rediger }), { error: "Cette lettre est postée : elle ne se régénère pas." });
+  assert.equal(r.appels, 0);
+  // Au courrier : régénérée, elle garde son destinataire et son e-mail vide (l'architecte a un e-mail dans enquete()).
+  const auCourrier = enquete(false);
+  auCourrier.offer_drafts.push(lettre({ status: "pret" }));
+  assert.deepEqual(await createDraft(fauxClient(auCourrier), P, C, null, { rediger: redaction().rediger }), {});
+  assert.deepEqual([auCourrier.offer_drafts[0].channel, auCourrier.offer_drafts[0].recipient_email], ["courrier", null]);
+});

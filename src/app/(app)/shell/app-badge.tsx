@@ -9,10 +9,12 @@ type BadgeNavigator = Navigator & { setAppBadge?: (count?: number) => Promise<vo
  * Nombre de choses à faire sur l'icône de l'application (navigateurs qui le permettent), remis à jour à chaque changement ;
  * et ouverture de la page d'une alerte touchée quand le service worker ne peut pas naviguer lui-même (fenêtre non contrôlée).
  */
-export function AppBadge({ count }: { count: number }) {
+export function AppBadge({ count }: { count: number | null }) {
   const router = useRouter();
 
   useEffect(() => {
+    // null : le nombre n'est pas encore lu (la pastille d'avant reste).
+    if (count === null) return;
     const nav = navigator as BadgeNavigator;
     try {
       void (count > 0 ? nav.setAppBadge?.(count) : nav.clearAppBadge?.())?.catch(() => {});

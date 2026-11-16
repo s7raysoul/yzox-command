@@ -1,8 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { collecteDuMatinPourLeRecap } from "@/jobs/collecte-du-matin";
 import type { Database } from "@/lib/database.types";
 import { companiesWithMail, sendCompanyEmail } from "@/mail/send";
-import { buildDigest } from "./build";
+import { buildDigest, depuisDuRecap } from "./build";
+import { etatConnu, type EtatCollecte } from "@/today/nombres-du-matin";
 import { getAppSettings } from "./settings";
 
 // Envoi du récapitulatif du matin : e-mail interne à l'équipe, seul envoi automatique de l'application.
@@ -21,9 +21,11 @@ function appUrl() {
 }
 
 /**
- * Tâche « digest ». Chaque matin : rien si le récapitulatif est désactivé ou s'il n'y a rien à signaler. Collecte du matin
- * arrêtée (la tâche de 5 h n'a rien cherché) : il le dit au lieu d'annoncer « aucun nouveau projet », et ne part pas s'il
- * n'a aucun rappel à donner.
+ * Tâche « digest ». Chaque matin : rien si le récapitulatif est désactivé ou s'il n'y a rien à signaler. Les nouveaux avis
+ * comptent depuis le récapitulatif précédent (depuisDuRecap) : aucun oublié (collecte à la main de la veille comprise), aucun
+ * annoncé deux fois, même après plusieurs jours sans récapitulatif (au plus une semaine). L'état de la collecte de ce matin
+ * vient de la base (collecte_du_matin) : arrêtée, il le dit et ne part pas s'il n'a rien d'autre ; en erreur ou pas encore
+ * faite, il le dit et part.
  * Envoi de test (`test`) : toujours envoyé, sur les dernières 24 heures, sans changer la date du dernier envoi.
  */
 export async function runDigest(admin: Admin, { test = false }: { test?: boolean } = {}) {
@@ -40,14 +42,13 @@ export async function runDigest(admin: Admin, { test = false }: { test?: boolean
   }
 
   const last = settings.digest_last_sent_at ? new Date(settings.digest_last_sent_at).getTime() : null;
-  const since = new Date(
-    test || last === null ? startedAt.getTime() - DAY_MS : Math.max(last, startedAt.getTime() - MAX_LOOKBACK_MS),
-  );
-  // Ce que la tâche du matin a fait depuis le récapitulatif précédent (pas la position actuelle de l'interrupteur) ; dans
-  // le doute, collectée : le récapitulatif reste celui d'avant, et son résultat garde la trace de ce qui n'a pas été lu.
-  const { arretee: collecteArretee, trace } = await collecteDuMatinPourLeRecap(admin, since);
-  const suivi = { ...(collecteArretee ? { collecteArretee } : {}), ...(trace ? { reglage: trace } : {}) };
-  const digest = await buildDigest(admin, { since, appUrl: appUrl(), now: startedAt, collecteArretee });
+  const plafond = startedAt.getTime() - MAX_LOOKBACK_MS;
+  const since = new Date(test || last === null ? startedAt.getTime() - DAY_MS : Math.max(last, plafond));
+  // Le plafond s'applique (récapitulatif précédent plus vieux qu'une semaine) : le texte dit « depuis 7 jours ».
+  const plafonne = !test && last !== null && last < plafond;
+  const depuis = await lireDepuisDuRecap(admin, since, { sansPrecedent: test || last === null, plafonne });
+  const digest = await buildDigest(admin, { appUrl: appUrl(), now: startedAt, depuis });
+  const suivi = { depuis: depuis.instant, libelle: depuis.libelle, collecte: digest.collecte };
   if (digest.isEmpty && !test) return { skipped: "rien à signaler", counts: digest.counts, ...suivi };
 
   await sendCompanyEmail(sender, {
@@ -63,4 +64,31 @@ export async function runDigest(admin: Admin, { test = false }: { test?: boolean
     if (error) throw new Error(`Récapitulatif envoyé, mais la date d'envoi n'a pas été enregistrée : ${error.message}`);
   }
   return { sent: recipients.length, test, counts: digest.counts, ...suivi };
+}
+
+/**
+ * Le « depuis » du récapitulatif : le récapitulatif précédent, dit « ce matin » quand il ne compte que la collecte de ce matin
+ * (collecte_du_matin de la base, et les lots qui ont collecté entre les deux). Une lecture manquée lève : le récapitulatif
+ * passe en erreur (les Réglages le disent) plutôt que d'annoncer de faux nombres.
+ */
+async function lireDepuisDuRecap(admin: Admin, since: Date, { sansPrecedent, plafonne }: { sansPrecedent: boolean; plafonne: boolean }) {
+  const { data: etat, error } = await admin.rpc("collecte_du_matin");
+  if (error) throw new Error(`Lecture de la collecte du matin impossible : ${error.message}`);
+  const ligne = (Array.isArray(etat) ? etat[0] : etat) as { etat?: string; debut?: string | null } | undefined;
+  // Un état inconnu n'est jamais « faite » (le récapitulatif dira « pas terminée »).
+  const collecte: EtatCollecte | null = etatConnu(ligne?.etat) ? ligne!.etat : null;
+  const debutDuMatin = ligne?.debut ?? null;
+  let lotsAvant = 0;
+  if (collecte === "faite" && debutDuMatin && new Date(debutDuMatin) >= since) {
+    const { data: lots, error: lotsError } = await admin
+      .from("jobs")
+      .select("id, result")
+      .eq("type", "daily")
+      .gte("created_at", since.toISOString())
+      .lt("created_at", debutDuMatin);
+    if (lotsError) throw new Error(`Lecture des collectes impossible : ${lotsError.message}`);
+    // Un lot arrêté (skipped) n'a rien collecté.
+    lotsAvant = (lots ?? []).filter((l) => !(l.result && typeof l.result === "object" && !Array.isArray(l.result) && "skipped" in l.result)).length;
+  }
+  return depuisDuRecap({ since, collecte, debutDuMatin, lotsAvant, sansPrecedent, plafonne });
 }

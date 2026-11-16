@@ -355,3 +355,57 @@ test("marque posée entre la lecture et l'écriture, statut et date intacts : ri
   assert.ok(resultat?.error);
   assert.deepEqual([lignes[0].status, (lignes[0].content as { email_subject: string }).email_subject], ["pret", "[Essai] Objet"], "ni statut ni texte écrits");
 });
+
+// ——— Lettres par la poste (accord du 16.11.2026) : jamais d'e-mail, jamais « Prête » par l'éditeur ———
+
+const parCourrier = (extra: Ligne = {}) =>
+  offre({
+    status: "brouillon",
+    channel: "courrier",
+    recipient_email: null,
+    recipient_name: "[Essai] Requérant",
+    recipient_address: "[Essai] Route 1\n1700 Fribourg",
+    content: { email_subject: "[Essai] Objet", email_body: "[Essai] Texte", cover_letter: "[Essai] Lettre", questions: [] },
+    ...extra,
+  });
+
+test("lettre par courrier : « Valider et envoyer » refusé côté serveur, rien d'écrit, aucun e-mail (point 5)", async () => {
+  const { sendSavedDraft } = await import("./send");
+  const { PAS_PAR_EMAIL } = await import("./canal");
+  for (const channel of ["courrier", "telephone"]) {
+    const lignes = [parCourrier({ channel, status: "pret" })];
+    const avant = { ...lignes[0] };
+    const t = transport();
+    const { resultat } = await enregistrerBrouillon(fauxClient(lignes), ID, ouvert(lignes[0], { intent: "send", status: "pret", recipient_email: "essai@example.invalid" }), { envoyer: t.envoyer });
+    assert.equal(resultat?.error, PAS_PAR_EMAIL);
+    assert.deepEqual(lignes[0], avant, "rien n'est écrit");
+    // L'envoi depuis À valider (sendDraftFromList → sendSavedDraft) : la garde en tête refuse aussi.
+    assert.deepEqual(await sendSavedDraft(fauxClient(lignes), ID, { envoyer: t.envoyer }), { error: PAS_PAR_EMAIL });
+    assert.deepEqual(t.envois, [], "aucun e-mail");
+  }
+  // Une lettre par e-mail (ou d'avant, sans canal) n'est pas touchée par la garde : elle part comme avant.
+  const parEmail = [offre({ channel: "email" })];
+  const t = transport();
+  assert.ok(!(await sendSavedDraft(fauxClient(parEmail), ID, { envoyer: t.envoyer })).error);
+  assert.deepEqual(t.envois, ["essai@example.invalid"]);
+});
+
+test("lettre par courrier : l'éditeur l'enregistre en brouillon ; retouchée au courrier, elle en sort ; son e-mail ne change pas (point 1)", async () => {
+  const lignes = [parCourrier({ status: "pret" })];
+  const { resultat } = await enregistrerBrouillon(fauxClient(lignes), ID, ouvert(lignes[0], { intent: "save", status: "pret", cover_letter: "[Essai] Retouchée" }));
+  assert.match(resultat?.message ?? "", /a quitté le courrier à poster/);
+  assert.deepEqual([lignes[0].status, (lignes[0].content as Ligne).cover_letter, lignes[0].recipient_email], ["brouillon", "[Essai] Retouchée", null]);
+  // « Envoyé » demandé à la main : jamais pour une lettre par la poste (elle se note postée dans Courrier à poster).
+  const autre = [parCourrier()];
+  await enregistrerBrouillon(fauxClient(autre), ID, ouvert(autre[0], { intent: "save", status: "envoye" }));
+  assert.deepEqual([autre[0].status, autre[0].sent_at], ["brouillon", null]);
+});
+
+test("lettre par la poste déjà postée : enregistrer ne change ni son statut ni son texte (point 1)", async () => {
+  const { POSTEE } = await import("./brouillon");
+  const lignes = [parCourrier({ status: "envoye", sent_at: "2026-11-12T08:00:00.000Z", sent_via: "courrier", next_action_on: "2026-11-22" })];
+  const avant = structuredClone(lignes[0]);
+  const { resultat } = await enregistrerBrouillon(fauxClient(lignes), ID, ouvert(lignes[0], { intent: "save", status: "brouillon", cover_letter: "[Essai] Retouchée" }));
+  assert.equal(resultat?.error, POSTEE);
+  assert.deepEqual(lignes[0], avant, "ni statut, ni texte, ni suivi");
+});

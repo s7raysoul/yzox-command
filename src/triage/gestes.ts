@@ -117,3 +117,46 @@ export async function mettreDeCoteTri(
   const r = (data ?? {}) as Record<string, unknown>;
   return { ok: true, liasse: texte(r.liasse), n: Number(r.n) || 0, lignes: Number(r.lignes) || 0, ignores: Number(r.ignores) || 0 };
 }
+
+export const ECARTEZ_LE_MESSAGE_COMMUN = "Écartez d'abord le message commun de ce chantier.";
+
+/** Un message commun du chantier (de cette entreprise, ou de n'importe laquelle) encore ouvert : ni écarté, ni parti. */
+async function messageCommunOuvert(supabase: Client, projectId: string, entreprise: string | null) {
+  let q = supabase.from("project_contacts").select("id").eq("project_id", projectId).in("status", ["preparation", "pret", "a_imprimer", "erreur"]);
+  if (entreprise) q = q.contains("company_ids", [entreprise]);
+  const { data, error } = await q.limit(1);
+  return !error && (data ?? []).length > 0;
+}
+
+export type Retrait = { ok: true; retirees: number; recopiees: number; brouillonsRendus: number };
+
+/**
+ * Retire la décision d'une entreprise sur un seul chantier (null : de toutes ses entreprises), même mis de côté en bloc avec
+ * d'autres (tri_retirer_decision, migration 20261115220000) : le chantier redevient à trier pour elle ; les lettres que cette
+ * décision avait mises de côté reviennent (brouillonsRendus). Refus 55000 (une lettre partie, un message commun, un devis)
+ * dit en clair.
+ */
+export async function retirerDecisionTri(supabase: Client, projectId: string, entreprise: string | null): Promise<Retrait | Refus> {
+  const { data, error } = await supabase.rpc("tri_retirer_decision", { p_projet: projectId, ...(entreprise ? { p_entreprise: entreprise } : {}) });
+  if (error) {
+    // 55000 : la base ne dit pas laquelle des causes ; un message commun encore ouvert (ni écarté, ni parti) se dit avec ce
+    // qu'il faut faire.
+    if (error.code === "55000" && (await messageCommunOuvert(supabase, projectId, entreprise))) {
+      return { ok: false, error: ECARTEZ_LE_MESSAGE_COMMUN, code: error.code };
+    }
+    return { ok: false, error: phraseErreurTri(error, "decider"), code: error.code ?? null };
+  }
+  const r = (data ?? {}) as Record<string, unknown>;
+  return {
+    ok: true,
+    retirees: Array.isArray(r.retirees) ? r.retirees.length : 0,
+    recopiees: Number(r.recopiees) || 0,
+    brouillonsRendus: Number(r.brouillons_rendus) || 0,
+  };
+}
+
+/** « 1 lettre remise en préparation. » ; rien sans lettre rendue. */
+export function texteLettresRendues(n: number): string | null {
+  if (n <= 0) return null;
+  return n === 1 ? "1 lettre remise en préparation." : `${n} lettres remises en préparation.`;
+}

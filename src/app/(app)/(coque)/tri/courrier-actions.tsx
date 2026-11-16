@@ -6,23 +6,26 @@ import { Button, buttonClass } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { FormMessage } from "@/components/ui/field";
 import { markLettersPosted, removeFromMail } from "../projets/[id]/contact/actions";
+import { retirerLettreDuCourrier } from "./courrier-lettres";
 
 /**
  * Actions du courrier à poster : imprimer toutes les lettres (PDF dans un nouvel onglet), puis les marquer comme postées
- * après confirmation. Le message de résultat reste affiché quand la liste se vide.
+ * après confirmation. Le message de résultat reste affiché quand la liste se vide. ids : les messages communs ; lettres : les
+ * lettres par entreprise par la poste (même PDF, même suivi).
  */
-export function CourrierActions({ ids }: { ids: string[] }) {
+export function CourrierActions({ ids, lettres = [] }: { ids: string[]; lettres?: string[] }) {
   const [confirming, setConfirming] = useState(false);
   const [result, setResult] = useState<{ text: string; error: boolean }[]>([]);
   const [pending, startTransition] = useTransition();
-  const n = ids.length;
+  const n = ids.length + lettres.length;
+  const pdf = `/api/courrier?ids=${ids.join(",")}${lettres.length > 0 ? `&lettres=${lettres.join(",")}` : ""}`;
   const letters = n > 1 ? `les ${n} lettres` : "la lettre";
 
   function post() {
     setConfirming(false);
     startTransition(async () => {
       try {
-        const response = await markLettersPosted(ids);
+        const response = await markLettersPosted(ids, lettres);
         setResult([
           ...(response?.message ? [{ text: response.message, error: false }] : []),
           ...(response?.error ? [{ text: response.error, error: true }] : []),
@@ -37,7 +40,7 @@ export function CourrierActions({ ids }: { ids: string[] }) {
     <>
       {n > 0 && (
         <>
-          <a href={`/api/courrier?ids=${ids.join(",")}`} target="_blank" rel="noreferrer" className={buttonClass({ variant: "primary" })}>
+          <a href={pdf} target="_blank" rel="noreferrer" className={buttonClass({ variant: "primary" })}>
             <Printer aria-hidden />
             {n > 1 ? "Imprimer les lettres (PDF)" : "Imprimer la lettre (PDF)"}
           </a>
@@ -68,8 +71,11 @@ export function CourrierActions({ ids }: { ids: string[] }) {
   );
 }
 
-/** « Retirer du courrier » : la lettre redevient un message prêt, dans le plateau du tri. */
-export function RemoveFromMailButton({ contactId }: { contactId: string }) {
+/**
+ * « Retirer du courrier » : la lettre redevient un message prêt (message commun), ou un brouillon (lettre par entreprise :
+ * draftId).
+ */
+export function RemoveFromMailButton({ contactId, draftId }: { contactId?: string; draftId?: string }) {
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   return (
@@ -81,7 +87,7 @@ export function RemoveFromMailButton({ contactId }: { contactId: string }) {
         onClick={() =>
           startTransition(async () => {
             try {
-              const response = await removeFromMail(contactId);
+              const response = draftId ? await retirerLettreDuCourrier(draftId) : await removeFromMail(contactId ?? "");
               setError(response?.error ?? null);
             } catch {
               setError("Pas de réseau : réessayez.");

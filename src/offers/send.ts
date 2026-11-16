@@ -8,6 +8,7 @@ import type { OfferContent, OfferKind } from "./draft";
 import { outgoingEmail } from "./emails";
 import { draftBlockers, type DraftBlocker, type ReadinessRow } from "./readiness";
 import { ENVOI_EN_COURS, envoiEnSuspens, etatEnvoi } from "./texte-envoi";
+import { PAS_PAR_EMAIL } from "./canal";
 
 export { ENVOI_EN_COURS, envoiNonConfirme, etatEnvoi, TEXTE_NON_CONFIRME } from "./texte-envoi";
 
@@ -136,10 +137,12 @@ export async function sendSavedDraft(
 ): Promise<{ error?: string; message?: string }> {
   const { data: draft } = await supabase
     .from("offer_drafts")
-    .select("kind, status, sent_at, send_error, content, recipient_email, project_id, company_id, outcome, next_action_on, projects(*), companies(*)")
+    .select("kind, status, channel, sent_at, send_error, content, recipient_email, project_id, company_id, outcome, next_action_on, projects(*), companies(*)")
     .eq("id", draftId)
     .maybeSingle();
   if (!draft?.projects || !draft.companies) return { error: "Brouillon introuvable." };
+  // Une lettre par la poste ou par téléphone ne part jamais par e-mail (accord du patron du 16.11.2026).
+  if (draft.channel && draft.channel !== "email") return { error: PAS_PAR_EMAIL };
   const renvoi = resend && draft.status === "envoye";
   // Un premier envoi ne part jamais d'une offre qui porte la marque, quel que soit son statut (remise en « Prêt » par
   // l'éditeur, par exemple) : un envoi est peut-être en route ; seuls les gestes du bandeau la tranchent.

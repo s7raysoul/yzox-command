@@ -8,6 +8,7 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { EmptyState } from "@/components/ui/empty-state";
 import { inputClass } from "@/components/ui/field";
+import { Notice } from "@/components/ui/notice";
 import { FilterTabs } from "@/components/ui/filter-tabs";
 import { PageCartouche, type CartoucheCell } from "@/components/ui/page-cartouche";
 import { Panel, listClass } from "@/components/ui/panel";
@@ -23,6 +24,7 @@ import { EntrepriseLien } from "@/app/(app)/shell/entreprise-choix";
 import { ofName } from "@/app/(app)/tri/labels";
 import { MoreRowsFocus, ProjectFilters } from "./project-filters";
 import { ProjectRows, type ConcernedCompany, type Etat, type ProjectRowItem } from "./project-rows";
+import { lireVisas, panneauxDuRegistre, visaDuChantier } from "@/triage/registre";
 import { Registre, type VisaDuJour } from "./registre";
 
 export const metadata: Metadata = { title: "Chantiers" };
@@ -235,26 +237,22 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   // ne couvre plus aucun chantier (tous retriés ou annulés un par un) n'a plus rien à annuler : pas de panneau. Il reste en
   // base, et reparaît si « Annuler » d'un retri lui rend un chantier.
   const visaRegle = etat ? VISA_REGLE[etat] : undefined;
-  // Avec une entreprise, un visa dont aucun chantier restant ne la concerne n'a pas de panneau non plus : « Annuler la liasse »
-  // sous « 0 de ses N chantiers » annulerait ceux des autres sans qu'on les voie.
-  const visasDuJour = visaRegle
-    ? (overview.visas_du_jour ?? []).filter((v) => v.regle === visaRegle && v.restants > 0 && v.concernes !== 0)
-    : [];
+  // Les visas du jour, lus par tri_visas_du_jour : restants, exactement ce que « Annuler la liasse » défait (même après un
+  // retrait) ; leurs chantiers ; avec une entreprise, ceux qui la concernent. Avec une entreprise, un visa dont aucun chantier
+  // restant ne la concerne n'a pas de panneau (« Annuler la liasse » annulerait ceux des autres sans qu'on les voie).
+  const { data: visasBruts, error: visasError } = visaRegle
+    ? await supabase.rpc("tri_visas_du_jour", { p_jour: today, ...(company ? { p_company: company.id } : {}) })
+    : { data: [], error: null };
+  // Une lecture manquée est dite : le registre ne paraît jamais vide à tort (« Annuler la liasse » existe peut-être).
+  if (visasError) console.error("Registre : visas du jour illisibles :", visasError.message);
+  const visasDuJour = visaRegle ? panneauxDuRegistre(lireVisas(visasBruts), visaRegle, Boolean(company)) : [];
   const deciders = [...new Set(visasDuJour.flatMap((v) => (v.decided_by ? [v.decided_by] : [])))];
   const { data: profiles } = deciders.length ? await supabase.from("profiles").select("id, full_name").in("id", deciders) : { data: [] };
   const nameById = new Map((profiles ?? []).map((pr) => [pr.id, pr.full_name?.trim() || null]));
-  const visaIds = new Set(visasDuJour.map((v) => v.liasse));
-  // Visas de la v4.0 (mise de côté en bloc, entreprise par entreprise) : ils ne se défont qu'en entier (« Annuler la liasse ») ;
-  // ceux de l'ancien Tri se défont aussi chantier par chantier.
-  const { data: lignesV40 } = visaIds.size
-    ? await supabase.from("project_company_triage").select("liasse").in("liasse", [...visaIds]).eq("origine", "entreprise")
-    : { data: [] };
-  const visasV40 = new Set((lignesV40 ?? []).flatMap((l) => (l.liasse ? [l.liasse] : [])));
   // Avec une entreprise, le panneau d'un visa ne prend que ses chantiers à score de 2 ou plus pour elle, ceux que compte sa
   // phrase (concernes) : ses « possibles » de la vue « Tous » restent dans la liste ordinaire, sous leur pastille de décision.
   const pertinents = new Set(overview.items.flatMap((item) => ((item.best_score ?? 0) >= 2 ? [item.id] : [])));
-  const visaDe = (r: ProjectRowItem) =>
-    r.decision?.liasse && visaIds.has(r.decision.liasse) && (!company || pertinents.has(r.id)) ? r.decision.liasse : null;
+  const visaDe = (r: ProjectRowItem) => (!company || pertinents.has(r.id) ? visaDuChantier(visasDuJour, r.id) : null);
   const visas: VisaDuJour[] = visasDuJour.map((v) => ({
     liasse: v.liasse,
     regle: visaRegle!,
@@ -264,7 +262,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
     heure: clockLabel(zurichNowTime(new Date(v.decided_at))),
     par: v.decided_by ? (nameById.get(v.decided_by) ?? null) : null,
     lignes: rows.filter((r) => visaDe(r) === v.liasse),
-    enBloc: visasV40.has(v.liasse),
+    enBloc: v.nouveau_chemin,
   }));
   const listRows = rows.filter((r) => visaDe(r) === null);
   const countsEtat = overview.counts_etat;
@@ -418,7 +416,10 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
         </div>
       </div>
 
-      {visaRegle && <Registre key={etat} visas={visas} today={today} entreprise={company?.short ?? null} />}
+      {visaRegle && visasError && (
+        <Notice tone="warning">Les mises de côté en bloc du jour n&apos;ont pas pu être lues : rechargez la page pour les voir et les annuler.</Notice>
+      )}
+      {visaRegle && !visasError && <Registre key={etat} visas={visas} today={today} entreprise={company?.short ?? null} entrepriseId={company?.id ?? null} />}
       <MoreRowsFocus n={n} />
 
       {/* overflow-hidden : la bande des lignes extrêmes suit l'arrondi du panneau. */}

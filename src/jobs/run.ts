@@ -13,7 +13,7 @@ import { runFollowUps } from "@/followups/run";
 import type { Json } from "@/lib/database.types";
 import { geocodeMissingCompanies } from "@/lib/geocode";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { AUTO_DRAFTS, createDraft, prepareTopDrafts } from "@/offers/create";
+import { createDraft } from "@/offers/create";
 import { alertMissedBatches, alertNewProjects } from "@/push/send";
 import { cleanupQuotes } from "@/quotes/cleanup";
 import { runQuote } from "@/quotes/run";
@@ -127,24 +127,12 @@ export async function executeJob(
         result = { projectId: payload.projectId, companyId: payload.companyId };
         break;
       }
-      case "drafts": {
-        // Règles automatiques (AUTO_DRAFTS) : une tâche par entreprise, en parallèle, pour rester sous les 15 minutes.
-        // Plus jamais d'office (décision du patron du 15.11.2026 : « seulement quand je garde un chantier ») : seul le bouton
-        // « Préparer les brouillons » de « À valider » lance encore cette tâche.
-        if (!payload.companyId) {
-          const { data: companies } = await supabase.from("companies").select("id").eq("is_active", true);
-          result = { started: await Promise.all((companies ?? []).map((c) => lancer("drafts", { companyId: c.id }, job.created_by))) };
-          break;
-        }
-        result = await prepareTopDrafts(supabase, job.created_by, {
-          ...AUTO_DRAFTS,
-          companyId: payload.companyId,
-          perCompany: 80,
-          maxTotal: 80,
-          concurrency: 4,
-        });
+      case "drafts":
+        // Plus jamais de brouillons d'office (décision du patron, 15.11.2026 : les lettres ne se préparent que lorsqu'il garde
+        // un chantier) : le bouton « Préparer les brouillons » d'« À valider » est retiré ; une tâche restée en file ne prépare
+        // rien.
+        result = { skipped: "Plus de brouillons d'office : une lettre se prépare quand on garde un chantier." };
         break;
-      }
       case "daily": {
         // Le matin (fonction planifiée), l'interrupteur des Réglages décide ; « Lancer la collecte » collecte toujours. Un
         // réglage illisible ne l'arrête pas : la collecte part, et le résultat le dit.

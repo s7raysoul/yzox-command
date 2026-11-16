@@ -2,7 +2,9 @@ import Anthropic from "@anthropic-ai/sdk";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { validDocuments } from "@/documents/expiring";
 import type { Database, Json } from "@/lib/database.types";
-import { decisionPour, parChantier, type LigneTri } from "@/triage/decisions-lues";
+import { resolveRecipient } from "@/contacts/resolve";
+import { decisionPour, type LigneTri } from "@/triage/decisions-lues";
+import { colonnesDestinataire } from "./canal";
 import { draftOffer, type OfferKind } from "./draft";
 import { ENVOI_EN_COURS, etatEnvoi } from "./texte-envoi";
 
@@ -53,7 +55,7 @@ export async function createDraft(
 ): Promise<{ error?: string; skipped?: boolean; id?: string }> {
   const { data: existing, error: existingError } = await supabase
     .from("offer_drafts")
-    .select("id, status, sent_at, send_error")
+    .select("id, status, channel, recipient_email, sent_at, send_error")
     .eq("project_id", projectId)
     .eq("company_id", companyId)
     .maybeSingle();
@@ -64,9 +66,11 @@ export async function createDraft(
     return { error: etatEnvoi({ ...existing, status: "envoye" }) === "en_cours" ? REFUS_EN_COURS : REFUS_NON_CONFIRME };
   }
   if (existing?.status === "envoye" && !replaceSent) return { error: "Ce message a déjà été envoyé : il n'est pas remplacé." };
+  // Une lettre par la poste déjà postée ne se régénère pas (son texte est celui qui est parti).
+  if (existing?.channel === "courrier" && existing.sent_at) return { error: "Cette lettre est postée : elle ne se régénère pas." };
 
   const [{ data: project }, { data: company }, { data: analysis }, { data: match }, { data: dossier }, documents] = await Promise.all([
-    supabase.from("projects").select("*, architects(email)").eq("id", projectId).maybeSingle(),
+    supabase.from("projects").select("*, architects(email, phone, address)").eq("id", projectId).maybeSingle(),
     supabase.from("companies").select("*").eq("id", companyId).maybeSingle(),
     supabase.from("project_analyses").select("summary").eq("project_id", projectId).maybeSingle(),
     supabase.from("project_matches").select("reason").eq("project_id", projectId).eq("company_id", companyId).maybeSingle(),
@@ -111,11 +115,34 @@ export async function createDraft(
       // Un brouillon régénéré redevient un envoi individuel, détaché d'un message commun.
       contact_id: null,
       group_member: false,
+      // Un brouillon régénéré n'est parti par aucun canal.
+      sent_via: null,
     };
+    // Une lettre (prise de contact) porte son destinataire, trouvé comme le faisait le message commun : e-mail de l'architecte,
+    // sinon son téléphone, sinon courrier à l'architecte, sinon au requérant ou au propriétaire. Une lettre régénérée le
+    // recalcule, tant qu'elle n'est ni au courrier à poster ni partie (celle-là garde le sien).
+    const destinataire =
+      kind === "prise_de_contact"
+        ? colonnesDestinataire(
+            resolveRecipient({
+              source: project.source,
+              architect: project.architect,
+              architectContact: project.architect_contact,
+              applicant: project.applicant,
+              owner: project.owner,
+              architectRecord: project.architects ?? null,
+            }),
+          )
+        : {};
     if (existing) {
+      const garde = existing.sent_at !== null || existing.status === "envoye" || (existing.status === "pret" && existing.channel === "courrier");
+      // Gardée (au courrier, partie) : elle garde son destinataire ; une lettre par la poste ou par téléphone ne reçoit jamais
+      // l'e-mail brut de l'architecte (recipientFor), qui la ferait partir par e-mail ou relancer par e-mail.
+      const horsEmail = Boolean(existing.channel) && existing.channel !== "email";
+      const ecrite = garde ? (horsEmail ? { ...ligne, recipient_email: existing.recipient_email } : ligne) : { ...ligne, ...destinataire };
       // Remplacement : seulement si l'offre est encore celle lue avant la rédaction (même statut, même date d'envoi, même
       // erreur). Un envoi parti pendant la minute de rédaction (marque posée, ou envoi noté) n'est jamais écrasé.
-      let remplace = supabase.from("offer_drafts").update(ligne).eq("id", existing.id).eq("status", existing.status);
+      let remplace = supabase.from("offer_drafts").update(ecrite).eq("id", existing.id).eq("status", existing.status);
       remplace = existing.sent_at === null ? remplace.is("sent_at", null) : remplace.eq("sent_at", existing.sent_at);
       remplace = existing.send_error === null ? remplace.is("send_error", null) : remplace.eq("send_error", existing.send_error);
       const { data: remplacee, error } = await remplace.select("id");
@@ -131,7 +158,7 @@ export async function createDraft(
     // écran, voire un envoi déjà parti de ce brouillon).
     const { data: cree, error } = await supabase
       .from("offer_drafts")
-      .upsert(ligne, { onConflict: "project_id,company_id", ignoreDuplicates: true })
+      .upsert({ ...ligne, ...destinataire }, { onConflict: "project_id,company_id", ignoreDuplicates: true })
       .select("id");
     if (error) return { error: "Enregistrement du brouillon impossible." };
     if (!cree?.length) return onlyNew ? { skipped: true } : { error: "Un brouillon a été créé entre-temps pour cette entreprise : rien n'est remplacé. Rechargez la page." };
@@ -148,95 +175,4 @@ export async function createDraft(
       error: e instanceof Anthropic.APIError ? `Erreur du service d'IA (${e.status ?? "réseau"}) : réessayez.` : (e as Error).message,
     };
   }
-}
-
-/**
- * Brouillons préparés automatiquement chaque matin : chaque opportunité vaudoise pertinente ou très pertinente
- * (choix de l'utilisateur du 28.10.2026). Les autres cantons restent disponibles à la demande.
- */
-export const AUTO_DRAFTS = { cantons: ["VD"], minScore: 2, sinceDays: 3 };
-
-const CHUNK = 200;
-
-type PrepareOptions = {
-  perCompany?: number;
-  maxTotal?: number;
-  sinceDays?: number;
-  concurrency?: number;
-  minScore?: number;
-  cantons?: string[];
-  companyId?: string;
-};
-
-/**
- * Prépare les brouillons des projets pertinents récents qui n'en ont pas encore, pour remplir la page « À valider » ;
- * jamais pour un projet écarté ou reporté au tri, ni pour un projet déjà confié à un message commun.
- */
-export async function prepareTopDrafts(
-  supabase: SupabaseClient<Database>,
-  userId: string | null,
-  { perCompany = 2, maxTotal = 6, sinceDays = 7, concurrency = 3, minScore = 3, cantons, companyId }: PrepareOptions = {},
-) {
-  const since = new Date(Date.now() - sinceDays * 86_400_000).toISOString().slice(0, 10);
-  let companiesQuery = supabase.from("companies").select("id").eq("is_active", true);
-  if (companyId) companiesQuery = companiesQuery.eq("id", companyId);
-  const { data: companies } = await companiesQuery;
-  const todo: { projectId: string; companyId: string }[] = [];
-
-  for (const company of companies ?? []) {
-    let matchesQuery = supabase
-      .from("project_matches")
-      .select("project_id")
-      .eq("company_id", company.id)
-      .gte("score", minScore)
-      .gte("published_on", since)
-      // Communes prioritaires de l'entreprise d'abord, puis les plus pertinents et les plus récents.
-      .order("priority", { ascending: false })
-      .order("score", { ascending: false })
-      .order("published_on", { ascending: false })
-      .limit(500);
-    if (cantons) matchesQuery = matchesQuery.in("canton", cantons);
-    const { data: matches } = await matchesQuery;
-    const ids = [...new Set((matches ?? []).flatMap((m) => (m.project_id ? [m.project_id] : [])))];
-
-    // Brouillons existants des seuls projets candidats : une lecture de tous les brouillons de l'entreprise
-    // serait tronquée à 1000 lignes et ferait régénérer des brouillons déjà envoyés. Même lecture pour le tri (décisions par
-    // entreprise : écartés ou reportés pour elle) et les messages communs actifs (tout statut sauf « ignore »).
-    const done = new Set<string>();
-    for (let i = 0; i < ids.length; i += CHUNK) {
-      const chunk = ids.slice(i, i + CHUNK);
-      const [drafts, triage, contacts] = await Promise.all([
-        supabase.from("offer_drafts").select("project_id").eq("company_id", company.id).in("project_id", chunk),
-        supabase.from("project_company_triage").select("project_id, company_id, decision, cochees").in("project_id", chunk),
-        supabase.from("project_contacts").select("project_id").neq("status", "ignore").in("project_id", chunk),
-      ]);
-      if (drafts.error) throw new Error(`Lecture des brouillons impossible : ${drafts.error.message}`);
-      if (triage.error) throw new Error(`Lecture du tri impossible : ${triage.error.message}`);
-      if (contacts.error) throw new Error(`Lecture des messages communs impossible : ${contacts.error.message}`);
-      for (const d of [...(drafts.data ?? []), ...(contacts.data ?? [])]) done.add(d.project_id);
-      // Écarté ou reporté pour cette entreprise (sa décision, sinon celle de tout le chantier) : pas de brouillon pour elle.
-      for (const [projectId, lignes] of parChantier((triage.data ?? []) as LigneTri[])) {
-        const pour = decisionPour(lignes, company.id)?.decision;
-        if (pour === "ecarter" || pour === "plus_tard") done.add(projectId);
-      }
-    }
-    for (const projectId of ids.filter((id) => !done.has(id)).slice(0, perCompany)) {
-      todo.push({ projectId, companyId: company.id });
-    }
-  }
-
-  // Quelques rédactions en parallèle pour que le passage ne dure pas trop longtemps.
-  let created = 0;
-  const errors: string[] = [];
-  const queue = todo.slice(0, maxTotal);
-  await Promise.all(
-    Array.from({ length: concurrency }, async () => {
-      for (let item = queue.shift(); item; item = queue.shift()) {
-        const result = await createDraft(supabase, item.projectId, item.companyId, userId, { onlyNew: true });
-        if (result.error) errors.push(result.error);
-        else if (!result.skipped) created++;
-      }
-    }),
-  );
-  return { created, errors, remaining: Math.max(0, todo.length - maxTotal) };
 }

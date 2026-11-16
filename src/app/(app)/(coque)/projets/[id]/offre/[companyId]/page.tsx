@@ -14,9 +14,9 @@ import { Tag } from "@/components/ui/tag";
 import { latestDocumentsByType, type LatestDocument } from "@/documents/expiring";
 import { isUsable } from "@/documents/status";
 import { docTypeShort, matchDocTypes } from "@/documents/types";
-import { contactMailto } from "@/contacts/content";
+import { contactMailto, placeholderCount } from "@/contacts/content";
 import { requireUser } from "@/lib/auth";
-import { relativeDateTime, shortDate, todayZurich } from "@/lib/format";
+import { longDate, relativeDateTime, shortDate, todayZurich } from "@/lib/format";
 import { originHref, originParam } from "@/lib/origins";
 import { displayHeading } from "@/lib/sentence-case";
 import { UUID_RE } from "@/lib/validation";
@@ -24,6 +24,7 @@ import { mailSettingsSummary } from "@/mail/send";
 import { bidderInfo } from "@/offers/bidder";
 import type { OfferContent, OfferKind } from "@/offers/draft";
 import { outgoingEmail, signatureBlock } from "@/offers/emails";
+import { canalDeLaLettre, departDeLaLettre, partParEmail } from "@/offers/canal";
 import { lireTrou, type Trou } from "@/offers/holes";
 import { ficheHref, phraseWord } from "@/offers/readiness";
 import { memberOptions } from "@/team/members";
@@ -34,6 +35,7 @@ import { ofName, shortCompanyName } from "@/app/(app)/tri/labels";
 import { PageHeader } from "../../../../page-header";
 import { saveDraft } from "../actions";
 import { GenerateButton } from "../generate-button";
+import { MettreAuCourrierBouton } from "./courrier-bouton";
 import { DraftEditor } from "./draft-editor";
 import { TrousEditeur, type TrousFinal } from "./trous";
 
@@ -148,6 +150,16 @@ export default async function OfferPage({
   const mailSettings = await mailSettingsSummary(company.id);
   const email = content ? outgoingEmail(kind, content, project, company) : null;
   const recipient = draft?.recipient_email ?? (kind === "offre" ? project.contact_email : null);
+  // Une lettre par entreprise dit comment elle part (« Par courrier à … », « Par téléphone : … ») ; une lettre à poster ou à
+  // téléphoner n'a ni envoi par e-mail ni lien vers la messagerie (src/offers/canal.ts).
+  const depart = kind === "prise_de_contact" && draft ? departDeLaLettre(draft) : null;
+  const parEmail = kind !== "prise_de_contact" || !draft || partParEmail(draft) || canalDeLaLettre(draft) === null;
+  // Lettre par la poste : seulement le bloc « Courrier postal » ; ses trous sont ceux de la lettre (l'e-mail ne partira pas).
+  const parCourrier = kind === "prise_de_contact" && Boolean(draft) && canalDeLaLettre(draft!) === "courrier";
+  // Postée (« Oui, postée » dans Courrier à poster) : elle le dit, pas « Envoyé … à ».
+  const postee = parCourrier && draft?.sent_via === "courrier";
+  // Lettre par la poste déjà partie (datée) : en lecture seule, comme une lettre partie (ni éditeur, ni régénération).
+  const figee = parCourrier && Boolean(draft?.sent_at);
   const checklist = content?.documents_checklist ?? [];
   const companyDocuments = checklist.length > 0 ? await latestDocumentsByType(supabase, company.id) : new Map<string, LatestDocument>();
   const coverage = checklist.map((d) => documentCoverage(d.item, companyDocuments));
@@ -165,11 +177,11 @@ export default async function OfferPage({
   ]);
   const trous = (holesRead?.data ?? []).flatMap((row): Trou[] => {
     const trou = lireTrou(row);
-    return trou ? [trou] : [];
+    return trou && (!parCourrier || trou.champ === "cover_letter") ? [trou] : [];
   });
   const readiness = readinessRead?.data?.[0];
   const vivante = Boolean(readiness && !readiness.window_closed_on && !readiness.common_message);
-  const holeCount = vivante && readiness ? readiness.holes : 0;
+  const holeCount = vivante && readiness ? (parCourrier ? placeholderCount(content?.cover_letter) : readiness.holes) : 0;
   // Adresse de cette page, avec ou sans le mode « trou par trou » ; depuis et liste gardés pour le retour.
   const pageHref = (withHoles: boolean) => {
     const query = new URLSearchParams();
@@ -192,7 +204,7 @@ export default async function OfferPage({
   // Geste final du mode « trou par trou », à 0 trou : rien ne part sans lui.
   const final: TrousFinal | null = !draft
     ? null
-    : kind === "prise_de_contact" && recipient && email
+    : kind === "prise_de_contact" && recipient && email && parEmail
       ? { kind: "mailto", label: "Ouvrir dans la messagerie", href: contactMailto(recipient, email.subject, email.text).href }
       : kind === "offre"
         ? { kind: "word", label: "Télécharger l'offre (Word)", href: `/api/offres/${draft.id}/docx` }
@@ -220,6 +232,7 @@ export default async function OfferPage({
               {company.name}
             </MetaItem>
             <Deadline date={project.offer_deadline} label="Délai d'offre" passe="Délai d'offre passé" today={today} showDate />
+            {depart && <span className="text-fg-2">{depart}</span>}
           </span>
         }
         actions={
@@ -229,8 +242,14 @@ export default async function OfferPage({
                 <FileDown aria-hidden />
                 Télécharger en Word
               </a>
+              {parCourrier && draft.status === "brouillon" && !draft.sent_at && <MettreAuCourrierBouton draftId={draft.id} />}
+              {parCourrier && draft.status === "pret" && !draft.sent_at && (
+                <ButtonLink href="/tri/courrier" variant="primary">
+                  Voir le courrier à poster
+                </ButtonLink>
+              )}
               {/* Pas de « messagerie » pendant un envoi en cours ou non confirmé : ce serait un second envoi. */}
-              {email && draft.send_error !== ENVOI_EN_COURS && (
+              {email && parEmail && draft.send_error !== ENVOI_EN_COURS && (
                 <a href={contactMailto(recipient, email.subject, email.text).href} className={buttonClass({ variant: "secondary" })}>
                   <Mail aria-hidden />
                   {kind === "offre" ? "Questions dans ma messagerie" : "Ouvrir l'e-mail dans ma messagerie"}
@@ -263,12 +282,24 @@ export default async function OfferPage({
         <div className="grid items-start gap-6 xl:grid-cols-12 xl:gap-8">
           <Panel
             // Les mots de texte-envoi.ts : « Envoi en cours… », « Envoi non confirmé ».
-            title={draft.send_error === ENVOI_EN_COURS ? (etatEnvoi({ ...draft, status: "envoye" }) === "en_cours" ? TEXTE_EN_COURS : "Envoi non confirmé") : "Brouillon"}
+            title={
+              figee
+                ? "Lettre postée"
+                : draft.send_error === ENVOI_EN_COURS
+                  ? etatEnvoi({ ...draft, status: "envoye" }) === "en_cours"
+                    ? TEXTE_EN_COURS
+                    : "Envoi non confirmé"
+                  : "Brouillon"
+            }
             description={
               // Pendant un envoi en suspens, des mots vrais pour cet état : le texte est figé, seuls les gestes du haut tranchent.
-              draft.send_error === ENVOI_EN_COURS
+              figee
+                ? "C'est le texte de la lettre postée : il ne se modifie plus."
+                : draft.send_error === ENVOI_EN_COURS
                 ? "C'est le texte qui est en train de partir, ou qui est peut-être parti : il ne se modifie pas tant que l'envoi n'est pas confirmé."
-                : mailSettings
+                : parCourrier
+                  ? "Lettre par la poste. Enregistrez vos modifications, puis mettez-la au courrier à poster : rien ne part sans votre geste."
+                  : mailSettings
                   ? "Enregistrez vos modifications avant d'exporter. Rien ne part sans votre clic sur « Valider et envoyer »."
                   : "Rien ne part sans votre geste : depuis l'application quand l'envoi est réglé, sinon depuis votre messagerie (À valider)."
             }
@@ -282,7 +313,19 @@ export default async function OfferPage({
             }
           >
             {/* « Envoyé … » seulement pour un envoi confirmé : pendant un envoi en cours ou non confirmé, le bandeau le dit. */}
-            {draft.sent_at && !etatEnvoi(draft) && (
+            {postee && draft.sent_at && (
+              <p className="mb-6 flex items-start gap-2.5 rounded-control bg-success-soft px-3 py-2.5 text-small text-success">
+                <CircleCheck className="mt-px size-4" aria-hidden />
+                <span className="min-w-0">
+                  Postée le {longDate(draft.sent_at)}.
+                  {draft.next_action_on && ` Relance prévue le ${longDate(draft.next_action_on)}, par courrier ou par téléphone.`}{" "}
+                  <Link href="/suivi" className="font-medium underline underline-offset-2">
+                    Suivre la réponse
+                  </Link>
+                </span>
+              </p>
+            )}
+            {!postee && draft.sent_at && !etatEnvoi(draft) && (
               <p className="mb-6 flex items-start gap-2.5 rounded-control bg-success-soft px-3 py-2.5 text-small text-success">
                 <CircleCheck className="mt-px size-4" aria-hidden />
                 <span className="min-w-0">
@@ -295,7 +338,12 @@ export default async function OfferPage({
               </p>
             )}
             {/* Trou par trou : un brouillon ouvert qui peut encore partir ; sinon l'éditeur complet, qui dit son état. */}
-            {modeTrous && final && open && vivante && draft.send_error !== ENVOI_EN_COURS ? (
+            {figee ? (
+              <div className="space-y-2">
+                <p className="text-small font-medium text-fg-2">Courrier postal</p>
+                <p className="rounded-control border border-line bg-surface-2 p-4 text-small whitespace-pre-wrap text-fg">{content.cover_letter}</p>
+              </div>
+            ) : modeTrous && final && open && vivante && draft.send_error !== ENVOI_EN_COURS ? (
               <TrousEditeur
                 key={draft.id}
                 draftId={draft.id}
@@ -320,9 +368,11 @@ export default async function OfferPage({
                 content={content}
                 status={draft.status}
                 recipient={recipient}
-                sendFrom={mailSettings?.smtp_user ?? null}
+                sendFrom={parEmail ? (mailSettings?.smtp_user ?? null) : null}
                 sentAt={draft.sent_at}
                 marquee={draft.send_error === ENVOI_EN_COURS}
+                parCourrier={parCourrier}
+                draftId={draft.id}
                 action={saveDraft.bind(null, draft.id)}
               />
             )}
@@ -438,9 +488,9 @@ export default async function OfferPage({
             )}
 
             <div className="space-y-3 px-1">
-              <p className="text-small text-muted">Brouillon rédigé {relativeDateTime(draft.created_at, today)}.</p>
+              <p className="text-small text-muted">{figee ? "Lettre rédigée" : "Brouillon rédigé"} {relativeDateTime(draft.created_at, today)}.</p>
               {/* Pas de régénération pendant un envoi en cours ou non confirmé : le texte doit rester celui qui est (peut-être) parti. */}
-              {draft.send_error === ENVOI_EN_COURS ? null : (
+              {draft.send_error === ENVOI_EN_COURS || figee ? null : (
                 <GenerateButton
                   projectId={project.id}
                   companyId={company.id}

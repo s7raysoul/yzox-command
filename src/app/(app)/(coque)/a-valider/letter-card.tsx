@@ -1,6 +1,6 @@
 "use client";
 
-import { Copy, FileDown, FileText, Mail, PenLine, Send } from "lucide-react";
+import { Copy, FileDown, FileText, Mail, Mailbox, PenLine, Phone, Send } from "lucide-react";
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import type { Material } from "@/brand/material";
@@ -18,16 +18,20 @@ import { echeance } from "@/lib/temps";
 import { trousLabel } from "@/offers/readiness";
 import { AssignSelect, type Member } from "../assign-select";
 import { ignoreDraft, sendDraftFromList } from "../projets/[id]/offre/actions";
+import { mettreLettreAuCourrier } from "../tri/courrier-lettres";
 import { rememberDraftOutbound } from "./draft-return-check";
 import { ConfirmSendDialog } from "./send-controls";
 
 /**
  * Geste d'une lettre : envoi depuis l'application (envoi réglé, avec confirmation), ouverture dans la messagerie (lien
  * mailto: prérempli ; copyText quand le lien ne garde que l'objet), ou un lien (« Remplir les trous », « Compléter la fiche »,
- * « Ouvrir le brouillon », « Voir le message »). none : rien.
+ * « Ouvrir le brouillon », « Voir le message »). courrier : « Mettre au courrier à poster » d'une lettre par la poste ; tel :
+ * « Appeler le … » d'une lettre par téléphone. none : rien.
  */
 export type LetterGesture =
   | { type: "send"; label: string }
+  | { type: "courrier"; label: string }
+  | { type: "tel"; label: string; href: string }
   | { type: "mailto"; label: string; href: string; copyText: string | null }
   | { type: "link"; label: string; href: string; icon?: "trous" | "fiche"; download?: boolean }
   | { type: "none" };
@@ -47,7 +51,9 @@ export type Letter = {
   /** Fin de la fenêtre (jour ou instant), même close : la bande de l'échelle du temps. */
   windowEnd: string | null;
   /** Destinataire tel qu'il partira : adjudicateur ou architecte (s'il est connu), puis l'adresse e-mail. */
-  recipient: { name: string | null; email: string | null };
+  recipient: { name: string | null; email: string | null; lignes?: string[] | null };
+  /** « Par e-mail à … », « Par courrier à … », « Par téléphone : … » (src/offers/canal.ts) ; null si l'on ne sait pas. */
+  depart?: string | null;
   /** Trous des textes qui sortent (draft_readiness.holes) ; 0 pour une lettre qui ne peut plus partir. */
   holes: number;
   /** Questions à l'adjudicateur prêtes à partir : leur nombre ; null sinon. */
@@ -91,13 +97,13 @@ const ICONS = { trous: PenLine, fiche: FileText };
  */
 export function LetterCard({ letter, members, today }: { letter: Letter; members: Member[]; today: string }) {
   const [pending, startTransition] = useTransition();
-  const [running, setRunning] = useState<"ignore" | "send" | null>(null);
+  const [running, setRunning] = useState<"ignore" | "send" | "courrier" | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [result, setResult] = useState<{ text: string; error: boolean } | null>(null);
   const { recipient } = letter;
   const draftHref = letter.href;
 
-  function run(kind: "ignore" | "send", action: () => Promise<{ error?: string; message?: string } | null>) {
+  function run(kind: "ignore" | "send" | "courrier", action: () => Promise<{ error?: string; message?: string } | null>) {
     if (pending) return;
     setRunning(kind);
     setResult(null);
@@ -109,6 +115,7 @@ export function LetterCard({ letter, members, today }: { letter: Letter; members
         response = { error: "Pas de réseau : réessayez." };
       }
       if (response?.error) setResult({ text: response.error, error: true });
+      else if (kind === "courrier" && response?.message) setResult({ text: response.message, error: false });
     });
   }
 
@@ -119,6 +126,27 @@ export function LetterCard({ letter, members, today }: { letter: Letter; members
         <Button variant={variant} size="sm" icon={<Send aria-hidden />} loading={pending && running === "send"} onClick={() => setConfirming(true)}>
           {pending && running === "send" ? "Envoi…" : gesture.label}
         </Button>
+      );
+    }
+    if (gesture.type === "courrier") {
+      return (
+        <Button
+          variant={variant}
+          size="sm"
+          icon={<Mailbox aria-hidden />}
+          loading={pending && running === "courrier"}
+          onClick={() => run("courrier", () => mettreLettreAuCourrier(letter.id))}
+        >
+          {gesture.label}
+        </Button>
+      );
+    }
+    if (gesture.type === "tel") {
+      return (
+        <a href={gesture.href} className={buttonClass({ variant, size: "sm" })}>
+          <Phone aria-hidden />
+          {gesture.label}
+        </a>
       );
     }
     if (gesture.type === "mailto") {
@@ -237,6 +265,7 @@ export function LetterCard({ letter, members, today }: { letter: Letter; members
               />
             )}
           </Meta>
+          {letter.depart && <p className="text-small text-fg-2">{letter.depart}</p>}
         </div>
 
         {/* Fenêtre d'enveloppe : aux proportions C5/6 dès 768 px ; au téléphone, deux lignes n'ont pas à occuper 131 px. Une
@@ -245,10 +274,17 @@ export function LetterCard({ letter, members, today }: { letter: Letter; members
           <div
             className={cn(
               "flex min-h-16 min-w-0 flex-col justify-center gap-0.5 rounded-[4px] border border-line-strong p-3 md:aspect-[85/35] md:w-[17rem] md:shrink-0",
-              !recipient.email && "items-start gap-2 border-dashed",
+              !recipient.email && !recipient.lignes && "items-start gap-2 border-dashed",
             )}
           >
-            {recipient.email ? (
+            {!recipient.email && recipient.lignes ? (
+              // Lettre par la poste ou par téléphone : le nom et l'adresse (ou le numéro) tels qu'ils partiront.
+              recipient.lignes.map((l, i) => (
+                <span key={i} className={cn("line-clamp-2", i === 0 ? "font-medium text-fg" : "text-small text-fg-2")}>
+                  {l}
+                </span>
+              ))
+            ) : recipient.email ? (
               <>
                 {recipient.name && (
                   <span className="line-clamp-2 font-medium text-fg" title={recipient.name}>

@@ -31,6 +31,8 @@ export type LieuCompany = {
   draft: { status: string; updated_at: string; contact_id: string | null } | null;
   /** Le brouillon de l'entreprise, avec l'origine de la fiche. */
   draftHref: string;
+  /** Le chantier est gardé pour elle : sa lettre ou son offre peut se préparer (sinon, la garder d'abord). */
+  garde: boolean;
 };
 
 /** Ligne d'une entreprise : sceau, nom court, pertinence et raison de l'IA, état du brouillon ; ses actions dans un menu. */
@@ -64,7 +66,14 @@ function CompanyRow({ projectId, company, today }: { projectId: string; company:
           </p>
         )}
       </div>
-      <CompanyActions projectId={projectId} companyId={company.id} shortName={company.short} draftHref={company.draftHref} hasDraft={draft !== null} />
+      <CompanyActions
+        projectId={projectId}
+        companyId={company.id}
+        shortName={company.short}
+        draftHref={company.draftHref}
+        hasDraft={draft !== null}
+        garde={company.garde}
+      />
     </li>
   );
 }
@@ -118,6 +127,11 @@ export function LieuEntreprises({
     </ButtonLink>
   ) : primary ? (
     <PrepareDraftButton projectId={projectId} companyId={primary.id} draftHref={primary.draftHref} label={tender ? "Préparer l'offre" : "Préparer avec l'IA"} />
+  ) : listed.some((c) => !c.draft && !c.garde) ? (
+    // Une lettre ou une offre ne naît que d'un chantier gardé pour l'entreprise (décision du patron, 15.11.2026).
+    <ButtonLink href={`/chantiers/${projectId}`} variant="secondary" size="sm">
+      Gardez d&apos;abord ce chantier pour cette entreprise
+    </ButtonLink>
   ) : null;
 
   const intro = tender ? (

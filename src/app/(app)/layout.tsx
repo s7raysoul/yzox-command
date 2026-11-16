@@ -4,7 +4,8 @@ import { getChoix, getCookiePerime, getEntreprisesActives } from "@/companies/ch
 import { MessagesProvider } from "@/kit/message";
 import { figtree } from "@/kit/police";
 import { requireUser } from "@/lib/auth";
-import { getDayCounts } from "@/today/request";
+import { Suspense } from "react";
+import { getPastille } from "@/today/request";
 import { COOKIE_AFFICHAGE, COOKIE_SOLEIL, lireAffichage, lireSoleil, themeColorDe } from "./shell/affichage";
 import { AppBadge } from "./shell/app-badge";
 import { PaletteProvider } from "./shell/command-palette";
@@ -31,24 +32,22 @@ export async function generateViewport(): Promise<Viewport> {
 }
 
 /**
- * Décomptes du jour (day_counts, un aller-retour) pour le nombre posé sur l'icône de l'application ; en cas d'échec, zéro,
- * sans bloquer la page. L'icône compte toutes les entreprises, comme l'alerte du matin qui la pose aussi.
+ * Le nombre posé sur l'icône de l'application (pastilleDuJour : nouveaux avis forts du matin, appels d'offres forts qui
+ * finissent dans 7 jours sans décision, lettres à valider et rappels), pour toutes les entreprises, comme l'alerte du matin
+ * qui la pose aussi. Lu à part (Suspense) : la page n'attend pas ce nombre. En cas d'échec, la pastille d'avant reste.
  */
-async function dayCounts() {
-  try {
-    const counts = await getDayCounts();
-    return { badge: counts.toutes?.gestures ?? counts.gestures };
-  } catch (e) {
-    console.error("Décomptes du jour impossibles :", e);
-    return { badge: 0 };
-  }
+async function Pastille() {
+  const count = await getPastille().catch((e: unknown) => {
+    console.error("Pastille de l'icône impossible :", e);
+    return null;
+  });
+  return <AppBadge count={count} />;
 }
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const [, affichage] = await Promise.all([requireUser(), reglage()]);
-  // Les décomptes sont faits ici, à chaque page, pour que l'icône suive les décisions ; les entreprises du choix se lisent
-  // pendant day_counts, qui part sur le cookie brut : aucune lecture de plus en série.
-  const [counts, entreprises, choix, perime] = await Promise.all([dayCounts(), getEntreprisesActives(), getChoix(), getCookiePerime()]);
+  // La pastille de l'icône suit chaque page (Pastille, à part, sans retenir la page).
+  const [entreprises, choix, perime] = await Promise.all([getEntreprisesActives(), getChoix(), getCookiePerime()]);
 
   // La coque porte le thème (data-theme, data-soleil) rendu dès le serveur, aucun éclair au chargement, et la police v4.
   // Les fournisseurs sont ici, communs à toutes les pages de l'équipe ; l'en-tête, le menu et les onglets sont dans le groupe
@@ -66,7 +65,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             </a>
             {children}
             <MemoirePages />
-            <AppBadge count={counts.badge} />
+            <Suspense fallback={<AppBadge count={null} />}>
+              <Pastille />
+            </Suspense>
           </MessagesProvider>
         </PaletteProvider>
       </EntrepriseProvider>

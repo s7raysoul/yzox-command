@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
 import { formatCount } from "@/estimates/numbers";
 import { texteLiasse } from "@/triage/liasses";
-import { undoLiasse, undoSavedDecision } from "../tri/actions";
+import { retirerDecision, undoLiasse } from "../tri/actions";
 import { echeanceTexte, type ProjectRowItem } from "./project-rows";
 
 // Visas du jour du registre (onglets « Écartés » et « Plus tard ») : un panneau par visa, en tête de liste, avec ses
@@ -49,10 +49,21 @@ function porteeVisa(visa: VisaDuJour, entreprise: string) {
     visa.restants === 1
       ? `son seul chantier concerne ${entreprise}`
       : `${formatCount(concernes)} de ses ${formatCount(visa.restants)} chantiers ${concernes > 1 ? "concernent" : "concerne"} ${entreprise}`;
-  return `Visa pour toutes les entreprises\u00a0: ${part}. « Annuler la liasse » ${visa.restants === 1 ? "le rend" : "les rend tous"} au Tri.`;
+  return `Visa pour toutes les entreprises\u00a0: ${part}. « Annuler la liasse » ${visa.restants === 1 ? "le remet" : "les remet tous"} dans Nouveau.`;
 }
 
-export function Registre({ visas, today, entreprise = null }: { visas: VisaDuJour[]; today: string; entreprise?: string | null }) {
+export function Registre({
+  visas,
+  today,
+  entreprise = null,
+  entrepriseId = null,
+}: {
+  visas: VisaDuJour[];
+  today: string;
+  /** Nom court de l'entreprise montrée (null : toutes) ; entrepriseId, son identifiant : « Annuler pour ce chantier » vaut pour elle. */
+  entreprise?: string | null;
+  entrepriseId?: string | null;
+}) {
   const router = useRouter();
   const [retour, setRetour] = useState<Retour>(null);
   const [pending, startTransition] = useTransition();
@@ -109,7 +120,8 @@ export function Registre({ visas, today, entreprise = null }: { visas: VisaDuJou
                   onClick={() => lancer(visa.liasse, () => undoLiasse(visa.liasse))}
                   className="max-sm:w-full"
                 >
-                  {visa.enBloc ? `Annuler la liasse (${formatCount(visa.restants)} chantier${visa.restants > 1 ? "s" : ""})` : "Annuler la liasse"}
+                  {/* Le nombre annoncé est celui que « Annuler la liasse » défait (tri_visas_du_jour.restants). */}
+                  {`Annuler la liasse (${formatCount(visa.restants)} chantier${visa.restants > 1 ? "s" : ""})`}
                 </Button>
               </div>
               {visa.lignes.length > 0 && (
@@ -133,18 +145,17 @@ export function Registre({ visas, today, entreprise = null }: { visas: VisaDuJou
                             {echeance && <span className="tabular-nums">, {echeance.charAt(0).toLowerCase() + echeance.slice(1)}</span>}
                           </p>
                         </div>
-                        {/* Visa de l'ancien Tri : sa décision vaut pour tout le chantier, son annulation aussi (dit sur le bouton). */}
-                        {!visa.enBloc && (
-                          <Button
-                            variant="ghost"
-                            loading={pending && enCours === p.id}
-                            disabled={pending}
-                            onClick={() => lancer(p.id, () => undoSavedDecision(p.id))}
-                            className="relative z-10 shrink-0 max-sm:-ml-4"
-                          >
-                            Annuler pour ce chantier, pour tout le groupe
-                          </Button>
-                        )}
+                        {/* Ce chantier seul sort du visa (tri_retirer_decision), pour l'entreprise montrée ou pour tout le groupe ; le
+                            visa garde les autres, et son nombre baisse d'un. */}
+                        <Button
+                          variant="ghost"
+                          loading={pending && enCours === p.id}
+                          disabled={pending}
+                          onClick={() => lancer(p.id, () => retirerDecision(p.id, entrepriseId))}
+                          className="relative z-10 shrink-0 max-sm:-ml-4"
+                        >
+                          {`Annuler pour ce chantier, ${entreprise ? `pour ${entreprise}` : "pour tout le groupe"}`}
+                        </Button>
                       </li>
                     );
                   })}

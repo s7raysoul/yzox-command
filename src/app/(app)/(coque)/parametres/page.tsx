@@ -6,6 +6,7 @@ import { Panel } from "@/components/ui/panel";
 import { getEntreprisesActives } from "@/companies/choix-serveur";
 import { getAppSettings } from "@/digest/settings";
 import { lireCollecteDuMatin } from "@/jobs/collecte-du-matin";
+import { lireEchecsDuMatin, texteEchecRecap } from "@/jobs/echecs-du-matin";
 import { getProfile, isAdmin, requireUser } from "@/lib/auth";
 import { relativeDateTime } from "@/lib/format";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -37,7 +38,7 @@ export default async function SettingsPage() {
   // Alertes masquées tant que les clés VAPID ne sont pas configurées.
   const alerts = pushConfigured();
   const admin = createAdminClient();
-  const [settings, withMail, { data: companies }, canEdit, { data: subscriptions }, actives, profile, collecte] = await Promise.all([
+  const [settings, withMail, { data: companies }, canEdit, { data: subscriptions }, actives, profile, collecte, echecs] = await Promise.all([
     // Réglages lus avec le client admin (table réservée au serveur).
     getAppSettings(admin),
     companiesWithMail(),
@@ -48,6 +49,8 @@ export default async function SettingsPage() {
     getEntreprisesActives(),
     getProfile(supabase, user.id),
     lireCollecteDuMatin(admin),
+    // Le récapitulatif en erreur, l'alerte du matin pas partie (dernières 24 heures).
+    lireEchecsDuMatin(supabase),
   ]);
   // « Arrêtée le … par … » : le nom de la personne qui l'a arrêtée (compte supprimé : la date seule).
   const { data: auteur } =
@@ -72,6 +75,7 @@ export default async function SettingsPage() {
               ? { publicKey: process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? "", knownEndpoints: (subscriptions ?? []).map((s) => s.endpoint) }
               : null
           }
+          echecAlerte={echecs.alerte}
           className="scroll-mt-24 xl:col-span-12 xl:max-w-[760px]"
         />
         <div className="xl:col-span-12">
@@ -123,6 +127,9 @@ export default async function SettingsPage() {
                 </span>
               </p>
             </div>
+            {echecs.recap && (
+              <FormMessage>{texteEchecRecap(echecs.recap, (iso) => relativeDateTime(iso))}</FormMessage>
+            )}
             {senderMissing && (
               <FormMessage>La boîte d&apos;envoi choisie n&apos;est plus configurée : choisissez-en une autre, sinon le récapitulatif ne part pas.</FormMessage>
             )}

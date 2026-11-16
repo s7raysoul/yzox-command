@@ -9,6 +9,9 @@ import type { OfferContent, OfferKind } from "@/offers/draft";
 import { suivreEtatLu, type EtatLu } from "@/offers/etat-lu";
 import type { DraftActionState } from "../actions";
 
+/** Événement de la page quand la lettre entre dans « Courrier à poster » (courrier-bouton.tsx). */
+export const LETTRE_AU_COURRIER = "lettre-au-courrier";
+
 const STATUS_OPTIONS = [
   { value: "brouillon", label: "Brouillon" },
   { value: "pret", label: "Prêt à envoyer" },
@@ -23,6 +26,8 @@ export function DraftEditor({
   sendFrom,
   sentAt,
   marquee = false,
+  parCourrier = false,
+  draftId,
   action,
 }: {
   kind: OfferKind;
@@ -34,6 +39,14 @@ export function DraftEditor({
   sentAt: string | null;
   /** L'offre porte la marque d'envoi (en cours ou non confirmé) : le texte reste lisible, sans statut ni bouton. */
   marquee?: boolean;
+  /**
+   * Lettre par entreprise qui part par la poste (accord du 16.11.2026) : seulement le bloc « Courrier postal », sans destinataire
+   * e-mail, sans texte d'e-mail, sans statut (elle entre dans « Courrier à poster » par son bouton, et le serveur l'enregistre
+   * toujours en brouillon : retouchée alors qu'elle y était, elle en sort), sans envoi.
+   */
+  parCourrier?: boolean;
+  /** La lettre de cet éditeur : « Mettre au courrier à poster » sur la même page fait suivre son état figé (événement). */
+  draftId?: string;
   action: (state: DraftActionState, formData: FormData) => Promise<DraftActionState>;
 }) {
   // L'état lu à l'ouverture (statut, date d'envoi), figé : un rafraîchissement de la page (une autre action, « Responsable »,
@@ -49,7 +62,19 @@ export function DraftEditor({
   const [intent, setIntent] = useState<"save" | "send">("save");
   const isOffer = kind === "offre";
   const sendLabel = isOffer ? "Valider et envoyer les questions" : "Valider et envoyer l'e-mail";
-  const canSend = Boolean(sendFrom) && (isOffer ? content.questions.length > 0 : true);
+  const canSend = !parCourrier && Boolean(sendFrom) && (isOffer ? content.questions.length > 0 : true);
+
+  // « Mettre au courrier à poster » sur cette page (MettreAuCourrierBouton) : la lettre est maintenant « prête » ; l'état figé
+  // suit ce geste de la page (sinon la retouche suivante serait refusée : « a changé depuis l'ouverture »).
+  useEffect(() => {
+    if (!parCourrier || !draftId) return;
+    const suivre = (e: Event) => {
+      if ((e as CustomEvent<{ draftId?: string }>).detail?.draftId !== draftId) return;
+      setLu((courant) => (courant.statut === "brouillon" && courant.envoyeLe === null ? { ...courant, statut: "pret" } : courant));
+    };
+    window.addEventListener(LETTRE_AU_COURRIER, suivre);
+    return () => window.removeEventListener(LETTRE_AU_COURRIER, suivre);
+  }, [parCourrier, draftId]);
 
   // Arrivée par un lien « Il manque » d'À valider (#destinataire, #texte) : le focus va au champ à compléter.
   useEffect(() => {
@@ -86,6 +111,7 @@ export function DraftEditor({
       {/* L'état lu à l'ouverture : un ancien onglet ne remet jamais « Prêt » une offre partie depuis (src/offers/brouillon.ts). */}
       <input type="hidden" name="statut_lu" value={lu.statut} />
       <input type="hidden" name="envoye_le" value={lu.envoyeLe ?? ""} />
+      {!parCourrier && (
       <Field
         label={isOffer ? "Destinataire des questions (adjudicateur)" : "Destinataire (architecte ou maître d'ouvrage)"}
         hint={sendFrom ? `Envoi depuis ${sendFrom}.` : undefined}
@@ -99,8 +125,10 @@ export function DraftEditor({
           className={cn(inputClass, "scroll-mt-24")}
         />
       </Field>
+      )}
 
       {/* Texte qui partirait (prise de contact : objet et e-mail ; offre : les questions, plus bas). */}
+      {!parCourrier && (
       <div id={isOffer ? undefined : "texte"} className="scroll-mt-24 space-y-5">
         <Field label="Objet">
           <input readOnly={marquee} name="email_subject" defaultValue={content.email_subject} className={inputClass} />
@@ -112,9 +140,17 @@ export function DraftEditor({
           </Field>
         )}
       </div>
+      )}
 
       <Field label={isOffer ? "Lettre d'accompagnement de l'offre" : "Courrier postal"}>
-        <textarea readOnly={marquee} name="cover_letter" rows={16} defaultValue={content.cover_letter} className={textareaClass} />
+        <textarea
+          readOnly={marquee}
+          id={parCourrier ? "texte" : undefined}
+          name="cover_letter"
+          rows={16}
+          defaultValue={content.cover_letter}
+          className={cn(textareaClass, parCourrier && "scroll-mt-24")}
+        />
       </Field>
 
       {isOffer && (
@@ -133,7 +169,7 @@ export function DraftEditor({
         </>
       )}
 
-      {!isOffer && (
+      {!isOffer && !parCourrier && (
         <Field label="Relance prévue">
           <textarea readOnly={marquee} name="follow_up" rows={2} defaultValue={content.follow_up} className={textareaClass} />
         </Field>
@@ -147,6 +183,10 @@ export function DraftEditor({
         </p>
       ) : (
       <div className="flex flex-col gap-3 border-t border-line pt-5 sm:flex-row sm:flex-wrap sm:items-center">
+        {parCourrier ? (
+          // Jamais « Prêt à envoyer » ni « Envoyé » : la mise au courrier et « Oui, postée » ont leurs boutons.
+          <input type="hidden" name="status" value="brouillon" />
+        ) : (
         <label className="flex items-center gap-2.5">
           <span className={labelClass}>Statut</span>
           <span className="block min-w-0 flex-1 sm:w-44 sm:flex-none">
@@ -159,6 +199,7 @@ export function DraftEditor({
             </select>
           </span>
         </label>
+        )}
         <Button type="submit" name="intent" value="save" variant={canSend ? "secondary" : "primary"} loading={pending && intent === "save"} disabled={pending}>
           {pending && intent === "save" ? "Enregistrement…" : "Enregistrer"}
         </Button>
@@ -184,7 +225,7 @@ export function DraftEditor({
       </div>
       )}
       {state?.error && <FormMessage>{state.error}</FormMessage>}
-      {!sendFrom && (
+      {!sendFrom && !parCourrier && (
         <p className="text-small text-muted">
           Pour envoyer directement depuis l&apos;application, configurez l&apos;envoi des e-mails dans la fiche de l&apos;entreprise.
         </p>

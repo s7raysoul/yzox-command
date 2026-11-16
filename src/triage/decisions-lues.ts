@@ -85,7 +85,7 @@ export function parChantier(lignes: readonly LigneTri[]): Map<string, LigneTri[]
 }
 
 /**
- * Pour qui « Annuler la décision » (fiche, registre : undoSavedDecision) défait les décisions de ce chantier : « pour tout le
+ * Pour qui « Annuler la décision » (fiche complète : le chemin de « Remettre à trier ») défait les décisions de ce chantier : « pour tout le
  * groupe » dès qu'une décision vaut pour tout le chantier (ancien Tri), sinon « pour » les entreprises qui ont décidé (noms) ;
  * null sans décision.
  */
