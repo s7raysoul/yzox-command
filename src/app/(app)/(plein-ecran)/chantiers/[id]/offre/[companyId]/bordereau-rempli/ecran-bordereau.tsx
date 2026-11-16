@@ -15,7 +15,7 @@ import { cn } from "@/kit/cn";
 import { EnTeteSousPage } from "@/kit/en-tete-sous-page";
 import { useMessage } from "@/kit/message";
 import { confirmerFeuille, relancerLeChiffrage } from "@/app/(app)/_bordereau/actions";
-import { apresTelechargement, compteFeuille, separerVides, texteOui } from "@/offres/bordereau-ecran";
+import { apresTelechargement, separerVides, texteAutresLignes, texteOui } from "@/offres/bordereau-ecran";
 import { noterBordereauTelecharge, useBordereauTelecharge } from "@/offres/telechargement-local";
 import { shortDate } from "@/lib/format";
 
@@ -484,19 +484,17 @@ function EcranFeuille({
       {apres ? "Garder ma réponse et passer à la feuille suivante" : "Garder ma réponse et voir le compte rendu"}
     </Link>
   );
-  // Un seul nombre par sujet (étape 14, point 8) : les postes d'un côté, les lignes non lues (masquées…) à part.
-  const c = prevision ? compteFeuille({ postes: f.postes, recevront: prevision.recevront, resterontVides: prevision.resterontVides, dejaRemplies: prevision.dejaRemplies }) : null;
-  const compte =
-    prevision && c
-      ? [
-          prevision.recevront === 0 ? "aucune case ne recevra de prix" : `${prevision.recevront} ${prevision.recevront > 1 ? "cases recevront" : "case recevra"} un prix`,
-          c.videsPostes === 0 ? "aucune ne restera vide" : `${c.videsPostes} ${c.videsPostes > 1 ? "resteront vides" : "restera vide"}`,
-          prevision.dejaRemplies > 0 ? `${prevision.dejaRemplies} déjà ${prevision.dejaRemplies > 1 ? "remplies restent telles quelles" : "remplie reste telle quelle"}` : null,
-        ]
-          .filter(Boolean)
-          .join(", ")
-      : null;
-  const autresLignes = c && c.autresLignes > 0 ? `${c.autresLignes} autre${c.autresLignes > 1 ? "s lignes" : " ligne"} (masquée ou sans quantité) ${c.autresLignes > 1 ? "resteront vides" : "restera vide"}` : null;
+  // Un seul nombre par sujet (étape 14, point 8) : la prévision compte les postes lus ; les lignes non lues (nonLues) à part.
+  const compte = prevision
+    ? [
+        prevision.recevront === 0 ? "aucune case ne recevra de prix" : `${prevision.recevront} ${prevision.recevront > 1 ? "cases recevront" : "case recevra"} un prix`,
+        prevision.resterontVides === 0 ? "aucune ne restera vide" : `${prevision.resterontVides} ${prevision.resterontVides > 1 ? "resteront vides" : "restera vide"}`,
+        prevision.dejaRemplies > 0 ? `${prevision.dejaRemplies} déjà ${prevision.dejaRemplies > 1 ? "remplies restent telles quelles" : "remplie reste telle quelle"}` : null,
+      ]
+        .filter(Boolean)
+        .join(", ")
+    : null;
+  const autresLignes = prevision ? texteAutresLignes(prevision.nonLues) : null;
   const montants = f.montants === "formules" ? "les montants se recalculent dans Excel" : f.montants === "sans_formule" ? "le fichier ne calcule pas les montants" : f.montants === "sans_colonne" ? "pas de colonne de montant" : null;
   return (
     <div className="bordereau-large pb-4">

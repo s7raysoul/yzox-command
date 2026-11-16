@@ -73,23 +73,18 @@ export function boutonDepot(o: { depose: boolean; bordereauARemplir: boolean; te
 }
 
 /**
- * Un seul nombre par sujet (étape 14, point 8). La prévision d'une feuille compte aussi, dans « resteront vides », les lignes
- * que la lecture n'a pas prises pour des postes (une ligne masquée, sans quantité…) : elles sont dites à part, pour que
- * « 31 postes · 2 recevront un prix, 29 resteront vides » fasse le compte, et « 1 autre ligne restera vide » à côté.
+ * Un seul nombre par sujet (étape 14, point 8) : depuis le tour du développeur (70e07ed), la prévision et le compte rendu
+ * mettent à part les lignes non lues comme des postes (CaseVide.nonLue, PrevisionFeuille.nonLues). L'écran les dit à part :
+ * « 2 cases recevront un prix, 29 resteront vides · 1 autre ligne (masquée ou sans quantité) restera vide ».
  */
-export function compteFeuille(p: { postes: number; recevront: number; resterontVides: number; dejaRemplies: number }): { videsPostes: number; autresLignes: number } {
-  const autresLignes = Math.max(0, p.recevront + p.resterontVides + p.dejaRemplies - p.postes);
-  return { videsPostes: Math.max(0, p.resterontVides - autresLignes), autresLignes };
+export function texteAutresLignes(n: number): string | null {
+  if (n <= 0) return null;
+  return `${n} autre${n > 1 ? "s lignes" : " ligne"} (masquée ou sans quantité) ${n > 1 ? "resteront vides" : "restera vide"}`;
 }
 
-/**
- * Les cases laissées vides du compte rendu : celles des postes (le même nombre que « sans prix » sur l'offre) et celles des
- * lignes que la lecture n'a pas prises pour des postes (masquées, sans quantité, en pourcentage, sans désignation : les
- * raisons de la lecture, src/estimates/positions.ts), dites à part.
- */
-const HORS_POSTES = /^(Ligne masquée|Sans quantité|Poste en pourcentage|Ligne sans désignation)/;
-export function separerVides<T extends { raison: string }>(vides: readonly T[]): { postes: T[]; horsPostes: T[] } {
-  return { postes: vides.filter((v) => !HORS_POSTES.test(v.raison)), horsPostes: vides.filter((v) => HORS_POSTES.test(v.raison)) };
+/** Les cases laissées vides du compte rendu : celles des postes, et les lignes non lues (nonLue) à part. */
+export function separerVides<T extends { nonLue?: true }>(vides: readonly T[]): { postes: T[]; horsPostes: T[] } {
+  return { postes: vides.filter((v) => !v.nonLue), horsPostes: vides.filter((v) => v.nonLue) };
 }
 
 /** D'où viennent les prix du chiffrage affiché (étape 14, point 9) : jamais « saisis par vous » quand aucun prix n'est là. */
