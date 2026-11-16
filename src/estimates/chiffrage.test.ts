@@ -255,3 +255,72 @@ test("nettoyage du matin : les fichiers de séries qu'aucune ligne ne nomme sont
   assert.deepEqual(r, { supprimees: 0, orphelins: 1 });
   assert.deepEqual(Object.keys(client.fichiers), ["dossier-series/p1/u/serie.xlsx"]);
 });
+
+test("S-1 : un échec après un chiffrage réussi se dit en tête, avec le fichier et la date du tableau montré (celle du chiffrage réussi)", async () => {
+  const { texteDuDernierEchec, texteDuChiffrage, dateDuChiffrageReussi } = await import("./reservation");
+  const { longDateTime } = await import("@/lib/format");
+  const { admin, tables } = await monde({ estimates: [] });
+  await runEstimate(admin, { projectId: P, companyId: C, serieId: "s1" }, null, { rapprocher: rapprochementEssai });
+  const e = tables.estimates[0] as Record<string, unknown> & { status: string; error: string | null; updated_at: string; file_name: string; lecture: { lue_le: string } };
+  assert.deepEqual([e.status, texteDuDernierEchec(e)], ["done", null]);
+  const lueLe = e.lecture.lue_le;
+  const avant = e.updated_at;
+  // Le nouveau chiffrage échoue : le tableau reste celui du chiffrage réussi, et la page le dit.
+  await assert.rejects(runEstimate(admin, { projectId: P, companyId: C, serieId: "s1" }, null, { rapprocher: enPanne }), /529/);
+  assert.notEqual(e.updated_at, avant, "la date d'enregistrement a bougé avec l'échec : ce n'est pas celle du tableau");
+  assert.equal(dateDuChiffrageReussi(e), lueLe);
+  const attendu = `Le dernier chiffrage a échoué : Erreur du service d'IA (529) : réessayez. Ce tableau est celui de « Série (Essai).xlsx », chiffré le ${longDateTime(lueLe)}.`;
+  assert.equal(texteDuDernierEchec(e), attendu);
+  assert.equal(texteDuChiffrage(e), attendu, "la même phrase pour les nouveaux écrans");
+  // La lecture de la page (lue_le seul, sans la lecture entière) donne la même date.
+  assert.equal(texteDuDernierEchec({ status: "done", error: e.error, file_name: e.file_name, lue_le: lueLe }), attendu);
+  // Sans lecture gardée (chiffrage d'avant) : la phrase sans la date.
+  assert.equal(
+    texteDuDernierEchec({ status: "done", error: "Le dernier chiffrage a échoué : Bibliothèque de prix vide.", file_name: "a.xlsx" }),
+    "Le dernier chiffrage a échoué : Bibliothèque de prix vide. Ce tableau est celui de « a.xlsx ».",
+  );
+});
+
+test("M-3 : deux séries sans choix se disent ; une lecture ratée n'est jamais déguisée ; une exception du lancement est notée au journal", async () => {
+  const { LECTURE_IMPOSSIBLE } = await import("./series");
+  const deux = await monde();
+  deux.tables.dossier_series.push({ id: "s2", project_id: P, path: "x", name: "b.xlsx", empreinte: "f".repeat(64), lisible: true, choisie: false });
+  const lancer = async () => undefined;
+  assert.deepEqual(await relancerUnChiffrage(deux.admin, deux.admin, { projectId: P, companyId: C, lancer }), {
+    error: "Deux séries de prix dans le dossier : choisissez d'abord laquelle chiffrer.",
+  });
+  // La bibliothèque de prix ne se lit pas : « lecture impossible », pas « bibliothèque vide ».
+  const rate = await monde();
+  const de = rate.client.from.bind(rate.client);
+  const enPanneDe = (table: string) =>
+    Object.assign(rate.client, {
+      from: (t: string) => {
+        const b = de(t);
+        if (t !== table) return b;
+        const erreur = { data: null, count: null, error: { code: "57014", message: "délai" } };
+        return { ...b, select: () => ({ eq: () => Promise.resolve(erreur), then: (r: (x: unknown) => unknown) => Promise.resolve(erreur).then(r) }) };
+      },
+    });
+  enPanneDe("price_items");
+  assert.deepEqual(await relancerUnChiffrage(rate.admin, rate.admin, { projectId: P, companyId: C, lancer }), { error: LECTURE_IMPOSSIBLE });
+  // Les offres du chantier ne se lisent pas : « lecture impossible », pas « plus en préparation ».
+  const offres = await monde();
+  const de2 = offres.client.from.bind(offres.client);
+  Object.assign(offres.client, {
+    from: (t: string) => (t === "offer_drafts" ? { select: () => ({ eq: () => ({ eq: () => Promise.resolve({ data: null, error: { code: "57014" } }) }) }) } : de2(t)),
+  });
+  const r = await chiffrerLesOffres(offres.admin, P, lancer);
+  assert.deepEqual([r.lances, r.refus], [0, LECTURE_IMPOSSIBLE]);
+  // Une exception : notée au journal (classe et code), jamais avalée en silence.
+  const journal: unknown[] = [];
+  const avant = console.error;
+  console.error = (...a: unknown[]) => void journal.push(a);
+  try {
+    const casse = await monde();
+    Object.assign(casse.client, { rpc: async () => Promise.reject(Object.assign(new TypeError("réseau"), { code: "ECONNRESET" })) });
+    assert.deepEqual(await relancerUnChiffrage(casse.admin, casse.admin, { projectId: P, companyId: C, lancer }), { error: "Le chiffrage n'a pas pu partir : réessayez." });
+  } finally {
+    console.error = avant;
+  }
+  assert.deepEqual(journal, [["Chiffrage non lancé", { geste: "Relancer le chiffrage", classe: "TypeError", code: "ECONNRESET" }]]);
+});

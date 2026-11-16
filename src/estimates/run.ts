@@ -6,7 +6,7 @@ import { lireBordereau } from "./lecture";
 import { estimateTotal, lineTotal, type EstimatePosition } from "./positions";
 import { clePoste } from "./saisie";
 import { normalizeUnit } from "./numbers";
-import { reserverChiffrage, type Reservation } from "./reservation";
+import { DERNIER_ECHEC, reserverChiffrage, type Reservation } from "./reservation";
 import { SERIES_BUCKET, garderLeDepot } from "./series";
 
 type Admin = SupabaseClient<Database>;
@@ -98,7 +98,7 @@ export async function runEstimate(
     const precedent = Array.isArray(e?.positions) && e.positions.length > 0;
     await admin
       .from("estimates")
-      .update({ status: precedent ? "done" : "error", error: precedent ? `Le dernier chiffrage a échoué : ${message}` : message })
+      .update({ status: precedent ? "done" : "error", error: precedent ? `${DERNIER_ECHEC}${message}` : message })
       .eq("id", estimateId)
       .eq("updated_at", reservation.reserveLe);
   };

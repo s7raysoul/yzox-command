@@ -249,6 +249,13 @@ export async function reponseDuBordereau({
   });
 }
 
+/** Une exception du lancement : notée au journal (le geste, la classe et le code seulement, jamais le message), puis null. */
+function journalDuChiffrage(geste: string, e: unknown): null {
+  const code = e && typeof e === "object" && "code" in e ? String((e as { code: unknown }).code) : null;
+  console.error("Chiffrage non lancé", { geste, classe: e instanceof Error ? e.constructor.name : typeof e, code });
+  return null;
+}
+
 /**
  * « Relancer le chiffrage » d'une entreprise sur la série retenue du chantier (relancerLeChiffrage) : un geste du patron, qui
  * relance pour de bon, même après un échec ou une série déjà tentée (S4). L'offre est relue avec la session (l'équipe).
@@ -260,7 +267,7 @@ export async function relancerUnChiffrage(
 ): Promise<{ error?: string; message?: string }> {
   const { data: offre } = await supabase.from("offer_drafts").select("id").eq("project_id", projectId).eq("company_id", companyId).eq("kind", "offre").maybeSingle();
   if (!offre) return { error: "Offre introuvable : rechargez la page." };
-  const r = await chiffrerLesOffres(admin, projectId, lancer, Date.now(), { entreprise: companyId }).catch(() => null);
+  const r = await chiffrerLesOffres(admin, projectId, lancer, Date.now(), { entreprise: companyId }).catch((e) => journalDuChiffrage("Relancer le chiffrage", e));
   if (!r || r.echecs > 0) return { error: "Le chiffrage n'a pas pu partir : réessayez." };
   if (r.lances > 0) return { message: "Le chiffrage est relancé." };
   return { error: r.refus ?? "Cette offre n'est plus en préparation : son chiffrage ne se relance pas." };
@@ -280,7 +287,7 @@ export async function choisirEtChiffrer(
   const choix = await choisirLaSerie(admin, projectId, serieId);
   if (choix.error) return { error: choix.error };
   // Un geste du patron : il relance pour de bon, même une série déjà tentée (S4).
-  const lancement = await chiffrerLesOffres(admin, projectId, lancer, Date.now(), { geste: true }).catch(() => null);
+  const lancement = await chiffrerLesOffres(admin, projectId, lancer, Date.now(), { geste: true }).catch((e) => journalDuChiffrage("Choisir la série", e));
   if (!lancement || lancement.echecs > 0) return { error: "Série choisie, mais le chiffrage n'a pas pu partir : relancez-le depuis la page de l'offre." };
   const { lances, aLaMain } = lancement;
   if (lances === 0 && aLaMain.length === 0) return { message: `Série choisie. ${lancement.refus ?? "Aucune offre en préparation n'est à chiffrer pour l'instant."}` };

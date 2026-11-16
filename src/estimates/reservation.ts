@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
+import { longDateTime } from "@/lib/format";
 
 // Un seul chiffrage à la fois par chantier et par entreprise (relecture du 16.11.2026). La réservation est faite par la base
 // (chiffrage_reserver, migration 20261116210000) : sous verrou, elle refuse une offre déposée, un délai d'offre passé et un
@@ -38,6 +39,42 @@ export const TEXTE_ETAT: Partial<Record<EtatDuChiffrage, string>> = {
   en_cours: "Chiffrage en cours…",
   bloque: "Chiffrage bloqué : relancez-le.",
 };
+
+/** Le début du message gardé dans error quand un chiffrage échoue après un chiffrage réussi (run.ts, setError). */
+export const DERNIER_ECHEC = "Le dernier chiffrage a échoué : ";
+
+/**
+ * La date du chiffrage réussi que le tableau montre : celle de sa lecture (lecture.lue_le, posée par le chiffrage qui a abouti,
+ * jamais par une tentative ratée), et non updated_at, que l'échec a reposée. null : chiffrage d'avant la lecture gardée.
+ */
+export function dateDuChiffrageReussi(e: { lue_le?: string | null; lecture?: unknown }): string | null {
+  const lue = e.lue_le ?? ((e.lecture as { lue_le?: unknown } | null)?.lue_le as string | undefined);
+  return typeof lue === "string" && !Number.isNaN(Date.parse(lue)) ? lue : null;
+}
+
+/**
+ * S-1 : un chiffrage resté « terminé » après un échec le dit en tête : « Le dernier chiffrage a échoué : <raison>. Ce tableau
+ * est celui de <fichier>, chiffré le <date>. » (la date du chiffrage réussi : dateDuChiffrageReussi). null : pas d'échec gardé.
+ */
+export function texteDuDernierEchec(e: { status: string; error?: string | null; file_name?: string | null; lue_le?: string | null; lecture?: unknown }): string | null {
+  if (e.status !== "done" || !e.error?.trim()) return null;
+  const brut = e.error.trim();
+  const raison = (brut.startsWith(DERNIER_ECHEC.trim()) ? brut.slice(DERNIER_ECHEC.trim().length) : brut).trim().replace(/[.\s]+$/, "");
+  const fichier = e.file_name?.trim() ? `« ${e.file_name.trim()} »` : "l'ancien fichier";
+  const le = longDateTime(dateDuChiffrageReussi(e));
+  return `${DERNIER_ECHEC}${raison}. Ce tableau est celui de ${fichier}${le ? `, chiffré le ${le}` : ""}.`;
+}
+
+/** Le texte de l'écran pour un chiffrage : en cours, bloqué, ou terminé après un échec (texteDuDernierEchec) ; null sinon. */
+export function texteDuChiffrage(
+  e: { status: string; error?: string | null; updated_at: string; file_name?: string | null; lue_le?: string | null; lecture?: unknown },
+  maintenant = Date.now(),
+): string | null {
+  const etat = etatDuChiffrage(e, maintenant);
+  if (etat === "termine_dernier_echec") return texteDuDernierEchec(e);
+  if (etat === "erreur") return e.error?.trim() ? `Échec du chiffrage : ${e.error.trim()}` : "Échec du chiffrage : relancez-le.";
+  return TEXTE_ETAT[etat] ?? null;
+}
 
 /**
  * Réserve le chiffrage de cette entreprise sur ce chantier par la base (chiffrage_reserver). Rend la réservation (la date

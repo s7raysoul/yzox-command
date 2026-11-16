@@ -152,9 +152,28 @@ export async function garderLeDepot(admin: Admin, projectId: string, f: { name: 
 
 /** La série à chiffrer d'un projet : la choisie, sinon la seule lisible ; null s'il y en a plusieurs sans choix, ou aucune. */
 export async function serieRetenue(admin: Admin, projectId: string) {
-  const { data } = await admin.from("dossier_series").select("id, empreinte, path, name, lisible, choisie").eq("project_id", projectId);
+  const r = await lireSerieRetenue(admin, projectId);
+  return "serie" in r ? r.serie : null;
+}
+
+/** Une lecture manquée : jamais déguisée en autre chose (« bibliothèque vide », « plus en préparation »…). */
+export const LECTURE_IMPOSSIBLE = "Lecture du dossier impossible : réessayez.";
+
+const enLettres = ["zéro", "une", "deux", "trois", "quatre", "cinq", "six", "sept", "huit", "neuf", "dix"];
+
+/** La série retenue, ou ce qui manque, dit en clair : aucune série lisible, ou plusieurs sans choix du patron. */
+type SerieRetenue = { id: string; empreinte: string; path: string; name: string; lisible: boolean; choisie: boolean };
+async function lireSerieRetenue(admin: Admin, projectId: string): Promise<{ serie: SerieRetenue } | { refus: string }> {
+  const { data, error } = await admin.from("dossier_series").select("id, empreinte, path, name, lisible, choisie").eq("project_id", projectId);
+  if (error) return { refus: LECTURE_IMPOSSIBLE };
   const lisibles = (data ?? []).filter((s) => s.lisible);
-  return lisibles.find((s) => s.choisie) ?? (lisibles.length === 1 ? lisibles[0] : null);
+  const serie = lisibles.find((s) => s.choisie) ?? (lisibles.length === 1 ? lisibles[0] : null);
+  if (serie) return { serie };
+  if (lisibles.length > 1) {
+    const n = enLettres[lisibles.length] ?? String(lisibles.length);
+    return { refus: `${n.charAt(0).toUpperCase()}${n.slice(1)} séries de prix dans le dossier : choisissez d'abord laquelle chiffrer.` };
+  }
+  return { refus: "Aucune série de prix à chiffrer dans le dossier : déposez-la sur la page de l'offre." };
 }
 
 /** Au plus, pour une lecture de dossier ou un choix de série : au-delà, l'écran propose « Chiffrer pour <entreprise> ». */
@@ -183,15 +202,18 @@ export async function chiffrerLesOffres(
   { geste = false, entreprise }: { geste?: boolean; entreprise?: string } = {},
 ): Promise<{ lances: number; aLaMain: string[]; echecs: number; refus?: string }> {
   const vide = { lances: 0, aLaMain: [] as string[], echecs: 0 };
-  const serie = await serieRetenue(admin, projectId);
-  if (!serie) return { ...vide, refus: "Aucune série de prix à chiffrer dans le dossier : déposez-la sur la page de l'offre." };
-  const { data: projet } = await admin.from("projects").select("offer_deadline").eq("id", projectId).maybeSingle();
+  const retenue = await lireSerieRetenue(admin, projectId);
+  if (!("serie" in retenue)) return { ...vide, refus: retenue.refus };
+  const { serie } = retenue;
+  const { data: projet, error: erreurProjet } = await admin.from("projects").select("offer_deadline").eq("id", projectId).maybeSingle();
+  if (erreurProjet) return { ...vide, refus: LECTURE_IMPOSSIBLE };
   if (projet?.offer_deadline && Date.parse(projet.offer_deadline) < maintenant) return { ...vide, refus: "Le délai d'offre est passé : le chiffrage ne se relance plus." };
-  const [{ data: offres }, { data: chiffrages }, { data: taches }] = await Promise.all([
+  const [{ data: offres, error: e1 }, { data: chiffrages, error: e2 }, { data: taches, error: e3 }] = await Promise.all([
     admin.from("offer_drafts").select("company_id, status, depose_le").eq("project_id", projectId).eq("kind", "offre"),
     admin.from("estimates").select("company_id, source_empreinte, status, error, updated_at").eq("project_id", projectId),
     admin.from("jobs").select("payload").eq("type", "estimate").eq("payload->>projectId", projectId).eq("payload->>serieId", serie.id),
   ]);
+  if (e1 || e2 || e3) return { ...vide, refus: LECTURE_IMPOSSIBLE };
   const dejaTenteTout = new Set(
     (taches ?? []).flatMap((t) => {
       const p = t.payload as { companyId?: unknown; auto?: unknown } | null;
@@ -212,7 +234,11 @@ export async function chiffrerLesOffres(
     // échec ; « Relancer le chiffrage » : toujours. Un chiffrage en cours : la base refuse la réservation.
     if (!entreprise && deja && deja.source_empreinte === serie.empreinte && (!geste || (deja.status === "done" && !deja.error))) continue;
     // Une bibliothèque de prix vide : rien à rapprocher (la page de l'offre le dit).
-    const { count } = await admin.from("price_items").select("id", { count: "exact", head: true }).eq("company_id", o.company_id);
+    const { count, error: erreurPrix } = await admin.from("price_items").select("id", { count: "exact", head: true }).eq("company_id", o.company_id);
+    if (erreurPrix) {
+      refus = LECTURE_IMPOSSIBLE;
+      continue;
+    }
     if (!count) {
       refus = "Bibliothèque de prix vide : ajoutez d'abord les prix de l'entreprise (fiche de l'entreprise).";
       continue;
