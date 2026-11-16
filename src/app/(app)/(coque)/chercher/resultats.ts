@@ -129,3 +129,11 @@ export function objetLettre(titre: string): string {
   const objet = titre.replace(/^\s*(offre|lettre|message)\s*[–—:-]\s*/i, "").trim();
   return objet ? objet.charAt(0).toUpperCase() + objet.slice(1) : titre;
 }
+
+/**
+ * Le texte que le champ doit reprendre quand l'adresse change : celui de l'adresse s'il n'est pas le dernier que le champ y a
+ * mis (recherche rapide, retour arrière) ; null sinon (l'adresse suit le champ : une frappe plus récente n'est pas écrasée).
+ */
+export function texteAReprendre(depart: string, envoye: string): string | null {
+  return texteCherche(depart) === texteCherche(envoye) ? null : depart;
+}

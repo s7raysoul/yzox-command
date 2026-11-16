@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ResultatRecherche } from "@/chantiers/lecture";
-import { adresseChercher, detailEnClair, famillePleine, garderPour, lienResultat, objetLettre, nomsEntreprises, proposerPlus, rienTrouve, sorteLettre, texteCherche } from "./resultats";
+import { adresseChercher, detailEnClair, famillePleine, garderPour, lienResultat, objetLettre, nomsEntreprises, proposerPlus, texteAReprendre, rienTrouve, sorteLettre, texteCherche } from "./resultats";
 
 // Chercher (lot 7a) : textes, adresses et liens des résultats. Aucun total n'est inventé : une famille pleine dit seulement
 // qu'il y en a peut-être d'autres.
@@ -103,4 +103,14 @@ test("l'objet d'une lettre sans « Offre – » devant", () => {
   assert.equal(objetLettre("Offre – Rénovation du CID de Malley"), "Rénovation du CID de Malley");
   assert.equal(objetLettre("Lettre : agrandissement"), "Agrandissement");
   assert.equal(objetLettre("Offre"), "Offre");
+});
+
+test("le champ reprend le texte de l'adresse quand elle change d'ailleurs, jamais quand elle suit sa propre frappe", () => {
+  // Sur « Renens », la recherche rapide mène à « Meyrin » : le champ reprend « Meyrin ».
+  assert.equal(texteAReprendre("Meyrin", "Renens"), "Meyrin");
+  // L'adresse arrive avec ce que le champ a envoyé : rien à reprendre (la frappe qui a suivi reste).
+  assert.equal(texteAReprendre("Renens", "Renens"), null);
+  assert.equal(texteAReprendre("Renens", "  Renens "), null);
+  // Retour aux outils (adresse vide) depuis une recherche.
+  assert.equal(texteAReprendre("", "Renens"), "");
 });
