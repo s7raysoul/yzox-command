@@ -3,6 +3,7 @@ import type { Database } from "@/lib/database.types";
 import { shortDate, todayZurich } from "@/lib/format";
 import { sendCompanyEmail } from "@/mail/send";
 import type { OfferContent, OfferKind } from "./draft";
+import { emailSelonLaCivilite } from "./civilite";
 import { outgoingEmail, signatureBlock } from "./emails";
 import { draftBlockers, phraseCarte, trousQuiRetiennent, type DraftBlocker, type ReadinessRow } from "./readiness";
 import { ENVOI_EN_COURS, envoiEnSuspens, etatEnvoi } from "./texte-envoi";
@@ -160,7 +161,7 @@ export async function sendSavedDraft(
   if ("error" in choisie) return { error: choisie.error };
   const { data: draft } = await supabase
     .from("offer_drafts")
-    .select("kind, status, channel, sent_at, send_error, content, recipient_email, project_id, company_id, outcome, next_action_on, updated_at, projects(*), companies(*)")
+    .select("kind, status, channel, sent_at, send_error, content, recipient_email, recipient_name, recipient_civilite, project_id, company_id, outcome, next_action_on, updated_at, projects(*), companies(*)")
     .eq("id", draftId)
     .maybeSingle();
   if (!draft?.projects || !draft.companies) return { error: "Brouillon introuvable." };
@@ -178,7 +179,8 @@ export async function sendSavedDraft(
   if (blocker) return { error: blocker };
   if (!draft.recipient_email) return { error: "Indiquez l'adresse du destinataire." };
 
-  const email = outgoingEmail(draft.kind as OfferKind, draft.content as unknown as OfferContent, draft.projects, draft.companies);
+  // La formule d'appel et la politesse suivent la civilité choisie du destinataire (à la mise en page : le texte gardé ne change pas).
+  const email = outgoingEmail(draft.kind as OfferKind, emailSelonLaCivilite(draft), draft.projects, draft.companies);
   if (!email) return { error: "Aucune question à envoyer." };
   // Refus de dernier recours : un crochet resté dans ce qui part (ce que l'application ou le patron a écrit, et la signature de
   // la fiche), quoi qu'en dise la base ; jamais sur le titre officiel repris dans l'objet des questions.
