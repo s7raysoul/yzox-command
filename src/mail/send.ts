@@ -37,6 +37,8 @@ async function transportFor(companyId: string) {
  * la connexion est bornée (15 s). Ni délai d'accueil ni délai de silence (socketTimeout) : ce dernier se déclencherait aussi
  * pendant que le serveur d'envoi analyse le message reçu, avant son « 250 OK » (la norme conseille dix minutes à cet
  * endroit) ; un serveur lent donnerait « Envoi impossible » pour un e-mail parti, et un second envoi au premier essai suivant.
+ * Depuis nodemailer 10.1, ces 15 s couvrent toute la mise en route : trouver le serveur, se connecter, chiffrer, recevoir son
+ * accueil (avant, l'accueil avait en plus jusqu'à 30 s). Un serveur plus lent que cela donne une erreur « avant » : rien n'est parti.
  * Ce fichier sert à tous les envois (lettres, offres, devis, relances, récapitulatif).
  */
 export function reglagesTransport(
