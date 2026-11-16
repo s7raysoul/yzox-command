@@ -253,9 +253,9 @@ test("« Arrêtée le … par … »", () => {
 
 test("récapitulatif : collecte arrêtée et aucun nouveau projet, l'objet le dit au lieu de « aucun nouveau projet »", () => {
   assert.match(digestSubject({ date: "15.11.2026", projects: 0, collecteArretee: true }), /: collecte automatique arrêtée$/);
-  assert.match(digestSubject({ date: "15.11.2026", projects: 0 }), /: aucun nouveau projet pertinent$/);
+  assert.match(digestSubject({ date: "15.11.2026", projects: 0 }), /: aucun nouvel avis$/);
   // Une collecte lancée à la main a trouvé des projets : on les annonce.
-  assert.match(digestSubject({ date: "15.11.2026", projects: 3, collecteArretee: true }), /: 3 nouveaux projets pertinents$/);
+  assert.match(digestSubject({ date: "15.11.2026", projects: 3, forts: 1, collecteArretee: true }), /: 3 nouveaux avis, dont 1 noté 4 ou 5$/);
   const section = sectionCollecteArretee((path) => `https://exemple.invalid${path}`);
   assert.equal(section.title, "Collecte automatique arrêtée");
   assert.equal(section.groups[0].lines[0].href, "https://exemple.invalid/parametres#collecte-du-matin");

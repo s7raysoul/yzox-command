@@ -1,6 +1,7 @@
 import { cache } from "react";
 import { getChoix, getEntrepriseAppareil } from "@/companies/choix-serveur";
 import { requireUser } from "@/lib/auth";
+import { lireNombresDuMatin, pastilleDuJour } from "./nombres-du-matin";
 import { computeDayCounts, computeRappels, readPlanCompanies } from "./plan";
 import type { DayCounts } from "./types";
 
@@ -18,6 +19,21 @@ export const getDayCounts = cache(async (): Promise<DayCounts> => {
   const [counts, choix] = await Promise.all([computeDayCounts(supabase, new Date(), brut), getChoix()]);
   if ((choix?.id ?? null) === counts.entreprise) return counts;
   return { ...(counts.toutes ?? counts), entreprise: null, toutes: null };
+});
+
+/**
+ * Les nombres du matin de la requête en cours (src/today/nombres-du-matin.ts), pour ces entreprises (null : toutes ; la
+ * pastille et l'alerte comptent toutes les entreprises). L'écran Aujourd'hui peut les lire avec le choix de l'appareil.
+ */
+export const getNombresDuMatin = cache(async (entreprise: string | null = null) => {
+  const { supabase } = await requireUser();
+  return lireNombresDuMatin(supabase, entreprise ? [entreprise] : null);
+});
+
+/** La pastille de l'icône : toutes les entreprises, comme l'alerte du matin (pastilleDuJour). */
+export const getPastille = cache(async () => {
+  const [counts, nombres] = await Promise.all([getDayCounts(), getNombresDuMatin(null)]);
+  return pastilleDuJour(counts.toutes ?? counts, nombres);
 });
 
 /** Entreprises du plan du jour, lues une fois par requête. */

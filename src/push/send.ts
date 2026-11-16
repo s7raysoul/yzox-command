@@ -1,8 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import webpush, { WebPushError } from "web-push";
-import { newRelevantMatches } from "@/digest/build";
 import { NOM_APPLICATION } from "@/brand/nom";
 import type { Database } from "@/lib/database.types";
+import { lireNombresDuMatin, pastilleDuJour, phraseNouveautes, type NombresDuMatin } from "@/today/nombres-du-matin";
 import { computeDayPlan } from "@/today/plan";
 import { alertLabels } from "@/today/rules";
 import type { DayPlan, Geste } from "@/today/types";
@@ -110,7 +110,9 @@ function seulDetail(geste: Pick<Geste, "detail" | "devisRef">) {
 }
 
 /**
- * Alerte du matin : la chose à faire « Maintenant » en titre, les deux suivantes dans la phrase (regroupées par sorte),
+ * N'est plus envoyée depuis le lot 13 (alerteDuMatin l'a remplacée : les nouveautés en titre) ; gardée, avec ses tests, pour la
+ * façon de dire les choses à faire du plan, que le ménage pourra reprendre ou retirer.
+ * Alerte du plan : la chose à faire « Maintenant » en titre, les deux suivantes dans la phrase (regroupées par sorte),
  * ouverte sur l'accueil, avec le nombre de choses à faire sur l'icône de l'application (sans envoi). null : rien à faire.
  */
 export function planAlert(plan: Pick<DayPlan, "gestures" | "counts">): PushMessage | null {
@@ -121,9 +123,33 @@ export function planAlert(plan: Pick<DayPlan, "gestures" | "counts">): PushMessa
   return { title: clip(first.title, ALERT_TITLE_MAX), body, url: "/", tag: "plan", badge: plan.counts.gestures };
 }
 
+const pluriel = (n: number, un: string, plusieurs: string) => `${n} ${n > 1 ? plusieurs : un}`;
+
 /**
- * Après la collecte du matin (une tâche par source) : la dernière collecte terminée du lot vérifie qu'elle a trouvé de
- * nouveaux projets pertinents depuis le lancement, puis annonce à chaque abonné de l'équipe le plan du jour.
+ * Alerte des nouveautés du matin (lot 13) : « 37 nouveaux avis ce matin, dont 12 notés 4 ou 5. » en titre ; dans la phrase,
+ * les appels d'offres notés 4 ou 5 qui finissent dans 7 jours sans décision, puis les deux premières choses à faire du plan
+ * (hors Tri, que les nouveautés remplacent) ; ouverte sur l'accueil ; sur l'icône, la pastille du jour (pastilleDuJour, le même
+ * nombre que la mise en page). null : aucun nouvel avis, pas d'alerte de nouveautés.
+ */
+export function alerteDuMatin(n: NombresDuMatin, plan: Pick<DayPlan, "gestures" | "counts">): PushMessage | null {
+  const title = phraseNouveautes(n);
+  if (!title) return null;
+  const hors = plan.gestures.filter((g) => g.kind !== "tri");
+  const suite = alertLabels(hors, 0);
+  const body = [
+    n.finProcheADecider > 0
+      ? `${pluriel(n.finProcheADecider, "appel d'offres noté 4 ou 5 finit", "appels d'offres notés 4 ou 5 finissent")} dans 7 jours.`
+      : null,
+    suite.length > 0 ? `Aussi : ${suite.join(" et ")}.` : null,
+  ]
+    .filter(Boolean)
+    .join(" ");
+  return { title: clip(title, ALERT_TITLE_MAX), body, url: "/", tag: "plan", badge: pastilleDuJour(plan.counts, n) };
+}
+
+/**
+ * Après la collecte du matin (une tâche par source) : la dernière collecte terminée du lot lit les nombres du matin (les mêmes
+ * que l'écran et la pastille) ; s'il y a de nouveaux avis, elle les annonce à chaque abonné de l'équipe.
  */
 export async function alertNewProjects(admin: Admin, dailyJobId: string) {
   if (!pushConfigured()) return null;
@@ -149,17 +175,16 @@ export async function alertNewProjects(admin: Admin, dailyJobId: string) {
   if (claimError) throw new Error(claimError.message);
   if (!claimed) return null;
 
-  const matches = await newRelevantMatches(admin, new Date(claimed.created_at));
-  const n = new Set([...matches.values()].flat().map((m) => m.project_id)).size;
-  if (n === 0) return { count: 0 };
+  // Toutes les entreprises, comme la pastille : aucun avis n'est écarté par un seuil de pertinence.
+  const nombres = await lireNombresDuMatin(admin, null);
+  if (nombres.nouveauxDuMatin === 0) return { count: 0 };
 
-  // Les nouveaux projets entrent dans le tri du jour : l'alerte annonce tout le plan, comme l'accueil et l'icône.
   const plan = await computeDayPlan(admin);
-  const message = planAlert(plan);
-  if (!message) return { count: n, gestures: 0 };
+  const message = alerteDuMatin(nombres, plan);
+  if (!message) return { count: 0 };
   const targets = await teamTargets(admin);
   const result = await sendPush(admin, targets, message);
-  return { count: n, gestures: plan.counts.gestures, ...result };
+  return { count: nombres.nouveauxDuMatin, forts: nombres.nouveauxDuMatinForts, badge: message.badge, ...result };
 }
 
 /**

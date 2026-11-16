@@ -219,24 +219,17 @@ test("v3.5 n° 4 : les fonctions du plan du jour sont appelées avec p_company",
 });
 
 test("v3.5 n° 5 : l'icône de l'application compte toutes les entreprises", { skip }, () => {
+  // L'alerte du matin part pour l'équipe, sans cookie : la pastille que la coque repose doit dire le même nombre qu'elle (lot 13 :
+  // pastilleDuJour, sur les décomptes de toutes et les nombres du matin de toutes).
   const layout = read("src/app/(app)/layout.tsx");
-  const toutes = "toutes?.gestures ?? ";
-  // L'alerte du matin part pour l'équipe, sans cookie : le badge que la coque repose doit dire le même nombre qu'elle.
-  assert.ok(layout.includes(toutes), `layout.tsx doit passer à AppBadge ${toutes}…`);
+  const request = read("src/today/request.ts");
   const badges = layout.match(/<AppBadge\b[^>]*\/>/g) ?? [];
-  assert.equal(badges.length, 1);
-  if (!badges[0].includes(toutes)) {
-    // Le badge lit un champ des décomptes de la mise en page : ce champ n'est rempli que par l'expression de toutes (ou 0).
-    const champ = /count=\{\w+\.(\w+)\}/.exec(badges[0])?.[1] ?? "";
-    const remplit = layout.split("\n").filter((line) => champ && new RegExp(`\\b${champ}:\\s`).test(line));
-    assert.ok(remplit.some((line) => line.includes(toutes)), `${badges[0]} doit lire un champ rempli par ${toutes}…`);
-    assert.deepEqual(remplit.filter((line) => !line.includes(toutes) && !new RegExp(`\\b${champ}:\\s*0\\b`).test(line)), []);
-  }
-  // Aucun autre emploi : seuls restent le zéro d'un échec des décomptes et le badge lui-même.
-  assert.deepEqual(
-    layout.split("\n").filter((line) => /\bgesture[s]\b/.test(line) && !line.includes(toutes) && !/\bgestures: 0\b/.test(line) && !/<AppBadge\b/.test(line)),
-    [],
-  );
+  assert.ok(badges.every((b) => /count=\{(count|null)\}/.test(b)), `${badges.join(" ")} : seulement la pastille lue, ou null`);
+  assert.ok(layout.includes("await getPastille()") || layout.includes("getPastille().catch"), "layout.tsx lit la pastille par getPastille");
+  assert.ok(request.includes("pastilleDuJour(counts.toutes ?? counts, nombres)"), "getPastille : les décomptes de toutes");
+  assert.ok(request.includes("getNombresDuMatin(null)"), "getPastille : les nombres du matin de toutes");
+  const alerte = read("src/push/send.ts");
+  assert.ok(alerte.includes("lireNombresDuMatin(admin, null)") && alerte.includes("pastilleDuJour(plan.counts, n)"), "l'alerte : la même pastille");
 });
 
 test("v3.5 n° 6 : aucune couleur d'entreprise", { skip }, () => {

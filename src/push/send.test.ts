@@ -154,3 +154,26 @@ test("alerte du matin : titre coupé à 60 caractères avec « … »", () => {
   // Un titre court reste entier.
   assert.equal(alert([relances])!.title, "Validez 3 relances");
 });
+
+// Lot 13 : l'alerte des nouveautés du matin (alerteDuMatin), avec la pastille du jour (pastilleDuJour).
+test("alerte des nouveautés : « 37 nouveaux avis ce matin, dont 12 notés 4 ou 5. », la pastille du jour sur l'icône", async () => {
+  const { alerteDuMatin } = await import("./send");
+  const nombres = {
+    jour: TODAY,
+    derniereCollecte: "2026-11-16T04:00:00Z",
+    nouveau: 1317,
+    nouveauxDuMatin: 37,
+    nouveauxDuMatinParNote: { "0": 5, "1": 6, "2": 4, "3": 10, "4": 7, "5": 5 },
+    nouveauxDuMatinSansNote: 0,
+    nouveauxDuMatinForts: 12,
+    finProcheADecider: 3,
+  };
+  const message = alerteDuMatin(nombres, { gestures: [tri, lettres, relances], counts: counts(3) })!;
+  assert.equal(message.title, "37 nouveaux avis ce matin, dont 12 notés 4 ou 5.");
+  assert.equal(message.body, "3 appels d'offres notés 4 ou 5 finissent dans 7 jours. Aussi : 2 lettres prêtes et 3 relances à valider.");
+  assert.equal(message.url, "/");
+  // Jamais le total de Nouveau (1317) : 12 forts du matin + 3 fins proches + les choses à faire hors Tri (ici aucune).
+  assert.equal(message.badge, 15);
+  // Aucun nouvel avis : pas d'alerte de nouveautés.
+  assert.equal(alerteDuMatin({ ...nombres, nouveauxDuMatin: 0, nouveauxDuMatinForts: 0 }, { gestures: [lettres], counts: counts(1) }), null);
+});
