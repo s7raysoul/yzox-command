@@ -1,8 +1,18 @@
 // Petits mots de l'écran (module pur).
 
+/** Le nom commence-t-il par une voyelle ou un h muet (l'élision : « d'Uniform », « qu'Essai ») ? Le seul endroit qui en juge. */
+export function elide(nom: string): boolean {
+  return /^[aeiouyhàâäéèêëîïôöùûüÿæœ]/i.test(nom.trim());
+}
+
 /** « de Carrelage », « d'Uniform », « d'Essai » : l'élision devant une voyelle ou un h muet (le nom d'une entreprise). */
 export function deNom(nom: string): string {
-  return /^[aeiouyhàâäéèêëîïôöùûüÿæœ]/i.test(nom.trim()) ? `d'${nom.trim()}` : `de ${nom.trim()}`;
+  return elide(nom) ? `d'${nom.trim()}` : `de ${nom.trim()}`;
+}
+
+/** « que Carrelage », « qu'Essai Ergonome » (étape 9, N18). */
+export function queNom(nom: string): string {
+  return elide(nom) ? `qu'${nom.trim()}` : `que ${nom.trim()}`;
 }
 
 /** « de » ou « d' » devant un nom (pour un nom mis en gras à part : « Lettre d'<b>Uniform</b> »). */

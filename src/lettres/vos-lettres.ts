@@ -96,8 +96,9 @@ export function lienLigne(l: Pick<LigneLettres, "famille" | "kind" | "project_id
     case "lettres_a_imprimer":
       return "/lettres-a-imprimer";
     case "a_relancer":
-      // Le chemin existant des relances (À valider) : la relance d'une lettre n'a pas encore d'écran à elle.
-      return "/a-valider";
+      // Étape 9 (N6) : la relance d'une lettre se lit, se corrige et part sur l'écran de la lettre ; celle d'une offre reste sur
+      // le chemin existant des relances (À valider).
+      return offre ? "/a-valider" : ecran;
     default:
       return ecran;
   }
@@ -106,7 +107,7 @@ export function lienLigne(l: Pick<LigneLettres, "famille" | "kind" | "project_id
 /** L'adresse d'une famille : sa seule ligne, sinon la liste courte de ses lignes. */
 export function lienFamille(famille: Famille, lignes: readonly LigneLettres[]): string {
   if (famille === "lettres_a_imprimer") return "/lettres-a-imprimer";
-  if (famille === "a_relancer") return "/a-valider";
+  if (famille === "a_relancer" && lignes.some((l) => l.kind === "offre")) return lignes.length === 1 ? "/a-valider" : `/lettres-et-offres?famille=a_relancer`;
   if (lignes.length === 1) return lienLigne(lignes[0]);
   return `/lettres-et-offres?famille=${famille}`;
 }

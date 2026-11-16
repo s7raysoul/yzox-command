@@ -11,6 +11,7 @@ import { Ligne } from "@/kit/ligne";
 import { lireLettresEtOffres } from "@/lettres/lecture";
 import { commentPart, detailFamille, detailLigne, estFamille, lienLigne, parFamille, TITRES_FAMILLE, titreLigne } from "@/lettres/vos-lettres";
 import { Pastille } from "@/kit/pastille";
+import { avecRetour } from "@/lettres/retour";
 
 const ICONES_CANAL = { email: Mail, courrier: MapPin, telephone: Phone } as const;
 
@@ -68,7 +69,8 @@ export default async function LettresEtOffresPage({ searchParams }: { searchPara
                   sousTitre={detailLigne(famille, l, jour) || undefined}
                   sousTitreEntier
                   etat={part ? <Pastille ton={part.sorte === "telephone" ? "action" : "neutre"}>{part.mot}</Pastille> : undefined}
-                  href={lienLigne(l)}
+                  // La lettre ou l'offre ramène à cette liste (N19).
+                  href={lienLigne(l).startsWith("/chantiers/") ? avecRetour(lienLigne(l), `/lettres-et-offres?famille=${famille}`) : lienLigne(l)}
                   fleche
                 />
               );

@@ -51,6 +51,7 @@ import { CollecteArretee } from "./_aujourdhui/collecte-arretee";
 import { Nouveautes } from "./_aujourdhui/nouveautes";
 import { NouveauParEntreprise } from "./chantiers/par-entreprise";
 import { CarteVosLettres } from "./_aujourdhui/vos-lettres";
+import { LettresQuiSePreparent } from "./_aujourdhui/lettres-qui-se-preparent";
 import { lireAttestationsARenouveler, lireLettresEtOffres } from "@/lettres/lecture";
 import { nombresParFamille, texteAttestation } from "@/lettres/vos-lettres";
 import { Decisions, type EntrepriseCourte } from "../_decisions/decisions";
@@ -178,7 +179,8 @@ export default async function AujourdhuiPage() {
       : null;
   const detail = detailNouveau(c);
   // Lot 13 : Nouveau dit en notes (« 456 notés 5, 443 notés 4… ») ; sans nombres par note, l'ancien détail.
-  const enNotes = c.nouveauParNote ? parNoteEnClair(c.nouveauParNote, c.nouveauSansNote) || null : null;
+  // « 1311 en dessous » seul ne dit rien (N15) : sans aucun noté 3 ou plus, « 1311 notés 2 ou moins ».
+  const enNotes = c.nouveauParNote ? (parNoteEnClair(c.nouveauParNote, c.nouveauSansNote) || "").replace(/^(\d[\d'’ ]*) en dessous$/, "$1 notés 2 ou moins") || null : null;
   // Huit lignes à trier : trois montrées (téléphone et ordinateur), et de quoi combler quand une ligne décidée part.
   const aTrier = vue.aTrier.slice(0, 8);
   const aRendre = c.offresGardeesARendre;
@@ -217,6 +219,7 @@ export default async function AujourdhuiPage() {
             </div>
           </div>
           <div className="hidden flex-col gap-3.5 xl:flex">
+            <LettresQuiSePreparent dejaLa={(lettres ?? []).map((l) => l.project_id)} />
             <CarteVosLettres lignes={lettres} jour={jour} />
             <CarteADecider jour={jour} nombre={c.offresADecider} lignes={vue.aDecider} />
             <CarteARendre jour={jour} nombre={aRendre} lignes={vue.aRendre} noms={noms} />
@@ -227,6 +230,7 @@ export default async function AujourdhuiPage() {
         <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-3.5 lg:grid-cols-2 lg:gap-5 xl:hidden">
           <div className="flex min-w-0 flex-col gap-3.5 lg:gap-5">
             {/* Lot 4 : juste sous la phrase, au-dessus du pli (variante 1 choisie par le patron). */}
+            <LettresQuiSePreparent dejaLa={(lettres ?? []).map((l) => l.project_id)} />
             <CarteVosLettres lignes={lettres} jour={jour} />
             <CarteADecider jour={jour} nombre={c.offresADecider} lignes={vue.aDecider} />
             <CarteARendre jour={jour} nombre={aRendre} lignes={vue.aRendre} noms={noms} />

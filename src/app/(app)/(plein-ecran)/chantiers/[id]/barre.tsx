@@ -1,5 +1,6 @@
 "use client";
 
+import { deNom } from "@/lettres/mots";
 import { ArrowLeftRight, Check, FileText, History, Mail, Mailbox, Phone, Repeat, RotateCcw, Sparkles, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -286,7 +287,7 @@ export function PreparerPour({ projectId, companyId, nom, href, offre }: { proje
   const { run, running, error } = useJob(() => router.push(href));
   return (
     <div className="flex flex-col gap-1">
-      <Bouton variante="secondaire" taille="compacte" icone={Sparkles} enCours={running} aria-label={`Préparer ${offre ? "l'offre" : "la lettre"} de ${nom}`} onClick={() => run(() => startDraft(projectId, companyId))} className="self-start">
+      <Bouton variante="secondaire" taille="compacte" icone={Sparkles} enCours={running} aria-label={`Préparer ${offre ? "l'offre" : "la lettre"} ${deNom(nom)}`} onClick={() => run(() => startDraft(projectId, companyId))} className="self-start">
         {running ? "Rédaction… environ une minute" : offre ? "Préparer l'offre" : "Préparer la lettre"}
       </Bouton>
       {error && (

@@ -14,3 +14,9 @@ test("« Lettre d'Uniform », « Lettre de Carrelage » avec le nom à part", as
   assert.equal(prepositionDe("Uniform SA"), "d'");
   assert.equal(prepositionDe("Carrelage Sàrl"), "de ");
 });
+
+test("étape 9 : « qu'Essai Ergonome », « que Carrelage » (N18)", async () => {
+  const { queNom } = await import("./mots");
+  assert.equal(queNom("Essai Ergonome"), "qu'Essai Ergonome");
+  assert.equal(queNom("Carrelage"), "que Carrelage");
+});
