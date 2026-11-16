@@ -23,9 +23,20 @@ export async function choisirSerie(projectId: string, serieId: string): Promise<
   const admin = createAdminClient();
   const choix = await choisirLaSerie(admin, projectId, serieId);
   if (choix.error) return { error: choix.error };
-  const lancees = await chiffrerLesOffres(admin, projectId, (p) => startJob("estimate", p, user.id)).catch(() => 0);
+  const lancement = await chiffrerLesOffres(admin, projectId, (p) => startJob("estimate", p, user.id)).catch(() => null);
   revalidatePath(`/projets/${projectId}`);
-  return { message: lancees > 0 ? `Série choisie : ${lancees > 1 ? `${lancees} chiffrages lancés` : "le chiffrage est lancé"}.` : "Série choisie." };
+  // « Série choisie. » seulement si ce qui devait partir est parti.
+  if (!lancement) return { error: "Série choisie, mais le chiffrage n'a pas pu partir : relancez-le depuis la page de l'offre." };
+  const { lances, aLaMain } = lancement;
+  if (lances === 0 && aLaMain.length === 0) return { message: "Série choisie. Aucune offre en préparation n'est à chiffrer pour l'instant." };
+  return {
+    message: [
+      lances > 0 ? `Série choisie : ${lances > 1 ? `${lances} chiffrages lancés` : "le chiffrage est lancé"}.` : "Série choisie.",
+      aLaMain.length > 0 ? `${aLaMain.length} ${aLaMain.length > 1 ? "autres entreprises sont" : "autre entreprise est"} à chiffrer depuis la page de l'offre.` : null,
+    ]
+      .filter(Boolean)
+      .join(" "),
+  };
 }
 
 /** L'aperçu du bordereau d'un chiffrage, feuille par feuille, avec ce qui est déjà confirmé. */

@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { PRICE_BUCKET } from "@/estimates/library";
 import { OFFRE_DEPOSEE_CHIFFRAGE, offreDeposee } from "@/estimates/run";
+import { rendreLaReservation, reserverChiffrage } from "@/estimates/reservation";
 import { ADMIN_ONLY, isAdmin, requireUser } from "@/lib/auth";
 import { copyDossierPlans } from "@/dossiers/plans";
 import { MAX_DOSSIER_FILES, isDossierUpload } from "@/dossiers/process";
@@ -95,7 +96,7 @@ export async function startDossier(projectId: string, paths: string[]) {
 
 // Série de prix déjà déposée dans le stockage par le navigateur : <projet>/chiffrage/<uuid>/<nom du fichier>.
 export async function startEstimate(projectId: string, companyId: string, path: string) {
-  await requireUser();
+  const { user } = await requireUser();
   const [folder, kind, unique, name, ...rest] = String(path ?? "").split("/");
   const validPath =
     UUID_RE.test(projectId) &&
@@ -107,13 +108,20 @@ export async function startEstimate(projectId: string, companyId: string, path: 
     name !== ".." &&
     rest.length === 0;
   if (!validPath) return { error: "Fichier invalide : déposez-le à nouveau." };
-  // Une offre déposée : son chiffrage ne se relance plus.
-  const deposee = UUID_RE.test(companyId) && (await offreDeposee(createAdminClient(), projectId, companyId));
-  const result = deposee
-    ? { error: OFFRE_DEPOSEE_CHIFFRAGE }
-    : UUID_RE.test(companyId)
-      ? await start("estimate", { projectId, companyId, path })
-      : { error: "Entreprise introuvable." };
+  // Une offre déposée : son chiffrage ne se relance plus ; un chiffrage déjà en cours : refusé (un seul à la fois), réservé
+  // avant le départ de la tâche.
+  const admin = createAdminClient();
+  let result: JobStart;
+  if (!UUID_RE.test(companyId)) result = { error: "Entreprise introuvable." };
+  else if (await offreDeposee(admin, projectId, companyId)) result = { error: OFFRE_DEPOSEE_CHIFFRAGE };
+  else {
+    const r = await reserverChiffrage(admin, projectId, companyId, user.id);
+    if ("error" in r) result = { error: r.error };
+    else {
+      result = await start("estimate", { projectId, companyId, path, reserveLe: r.reserveLe });
+      if (result.error) await rendreLaReservation(admin, r, "Le chiffrage n'a pas pu démarrer : réessayez.");
+    }
+  }
   // Tâche refusée : le fichier déposé ne sera jamais lu, on le retire tout de suite.
   if (result.error) await createAdminClient().storage.from(PRICE_BUCKET).remove([path]);
   return result;

@@ -63,7 +63,7 @@ export async function processDossier(
     // Copiés avant la suppression des fichiers déposés, même si le dossier se révèle illisible pour l'IA.
     await keepDossierPlans(supabase, projectId, plans).catch((e) => console.error("Plans du dossier non gardés :", e));
     // Les séries de prix du dossier, gardées pour le chiffrage et le bordereau (une fois par empreinte).
-    await garderSeries(supabase, projectId, series, userId).catch((e) => console.error("Séries de prix non gardées :", (e as Error).message));
+    const gardees = await garderSeries(supabase, projectId, series, userId).catch((e) => (console.error("Séries de prix non gardées :", (e as Error).message), []));
     const base = { project_id: projectId, files: reports as unknown as NonNullable<Json>, model: DOSSIER_MODEL, uploaded_by: userId };
 
     if (documents.length === 0) {
@@ -96,8 +96,18 @@ export async function processDossier(
         })
         .eq("project_id", projectId);
       // Le chiffrage tout seul : une fois par série et par entreprise dont l'offre est en préparation (jamais déposée).
-      const chiffrages = chiffrer ? await chiffrerLesOffres(supabase, projectId, chiffrer).catch((e) => (console.error("Chiffrage non lancé :", (e as Error).message), 0)) : 0;
-      return { files: reports.length, read: documents.length, chiffrages };
+      const chiffrages = chiffrer
+        ? await chiffrerLesOffres(supabase, projectId, chiffrer).catch((e) => (console.error("Chiffrage non lancé :", (e as Error).message), { lances: 0, aLaMain: [] as string[] }))
+        : { lances: 0, aLaMain: [] as string[] };
+      return {
+        files: reports.length,
+        read: documents.length,
+        series: gardees.length,
+        ...(gardees.length === 0 ? { sansSerie: "Le dossier ne contient pas de série de prix." } : {}),
+        chiffrages: chiffrages.lances,
+        // Au-delà de cinq chiffrages lancés tout seuls : l'écran propose « Chiffrer pour <entreprise> ».
+        aChiffrerALaMain: chiffrages.aLaMain,
+      };
     } catch (e) {
       const message =
         e instanceof Anthropic.APIError ? `Erreur du service d'IA (${e.status ?? "réseau"}) : réessayez.` : (e as Error).message;

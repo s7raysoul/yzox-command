@@ -87,6 +87,7 @@ const CASE = {
   feuilleNonRemplie: "Feuille non remplie (la raison est dite avec la feuille) : à remplir par vous.",
   feuilleRefusee: "Vous avez répondu « Non, ce n'est pas ça » pour cette feuille : à remplir par vous.",
   saisiSansUnite: "Prix saisi à la main : unité non contrôlée.",
+  repris: "Repris d'un chiffrage précédent.",
   validation: "L'adjudicateur limite les valeurs de cette case : ce prix n'y est pas permis, à vérifier et à remplir par vous.",
   validationIllisible: "L'adjudicateur limite les valeurs de cette case d'une façon que l'application ne lit pas : à remplir par vous.",
 } as const;
@@ -739,7 +740,16 @@ export function remplirBordereau({
       prix,
       // L'article de la bibliothèque d'où vient le prix ; un prix modifié à la main n'en vient plus.
       article: p.edited ? null : (p.item_label ?? null),
-      aVerifier: prix === 0 ? CASE.zeroSaisi : p.edited && !uniteSure ? CASE.saisiSansUnite : p.confidence === "moyenne" && !p.edited ? MOYENNE : null,
+      aVerifier:
+        prix === 0
+          ? CASE.zeroSaisi
+          : p.edited && !uniteSure
+            ? CASE.saisiSansUnite
+            : p.prix_repris
+              ? CASE.repris
+              : p.confidence === "moyenne" && !p.edited
+                ? MOYENNE
+                : null,
     });
   }
   // Les lignes de poste que la lecture n'a pas chiffrées : laissées vides, ou déjà remplies par l'adjudicateur (formule, valeur) ;

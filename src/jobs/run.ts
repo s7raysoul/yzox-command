@@ -28,6 +28,10 @@ type Payload = {
   path?: string;
   /** « estimate » d'une série gardée (dossier_series) : lue sans être supprimée. */
   serieId?: string;
+  /** « estimate » : la réservation posée avant le départ (la date d'enregistrement du chiffrage « en cours »). */
+  reserveLe?: string;
+  /** « estimate » lancé tout seul après la lecture du dossier (une fois par entreprise et par série). */
+  auto?: boolean;
   sources?: SourceCode[];
   architectId?: string;
   quoteId?: string;
@@ -222,7 +226,7 @@ export async function executeJob(
         // Aide au chiffrage : série de prix rapprochée de la bibliothèque de prix de l'entreprise.
         result = await runEstimate(
           supabase,
-          { projectId: payload.projectId!, companyId: payload.companyId!, path: payload.path, serieId: payload.serieId },
+          { projectId: payload.projectId!, companyId: payload.companyId!, path: payload.path, serieId: payload.serieId, reserveLe: payload.reserveLe },
           job.created_by,
         );
         break;

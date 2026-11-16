@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/lib/database.types";
 import { lireBordereau, empreinteFichier, nomDuFichier } from "./lecture";
 import { RAISONS } from "./remplir";
+import { chiffrageEnCours, rendreLaReservation, reserverChiffrage } from "./reservation";
 
 // Les séries de prix gardées (lot 4, base 20261116170000, formes § 10) : une série trouvée dans le dossier d'un appel d'offres,
 // ou déposée à part sur la page de l'offre, est gardée dans dossier_series (espace « dossiers », que seul le serveur lit), avec
@@ -12,8 +13,10 @@ type Admin = SupabaseClient<Database>;
 export const SERIES_BUCKET = "dossiers";
 const ROOT = "dossier-series";
 
-/** Un fichier qui ressemble à une série de prix par son nom (pour les formats qui ne se lisent pas : PDF, .xls, CSV). */
-const NOM_DE_SERIE = /s[ée]rie|bordereau|soumission|descriptif|devis|cfc|bkp|leistungsverzeichnis|\blv\b|m[ée]tr[ée]|avant[- ]?m[ée]tr[ée]/i;
+// Un PDF ou un .xls n'est une série que si son nom le dit sans équivoque (« Série de prix », « Bordereau », « Soumission » en tête
+// ou « formulaire de soumission ») ; « Liste des soumissionnaires », « Conditions de soumission » n'en sont jamais.
+const NOM_DE_SERIE = /s[ée]ries? de prix|bordereau|^\W*(\d+\W*)?soumission\b|\b(formulaire|document|offre) de soumission\b/i;
+const PAS_UNE_SERIE = /soumissionnaire|condition|r[èe]glement|liste|instruction|plan\b|cahier/i;
 const FORMATS = ["xlsx", "xlsm", "xls", "csv", "pdf"] as const;
 type Format = (typeof FORMATS)[number];
 
@@ -22,47 +25,53 @@ const extension = (nom: string) => nom.toLowerCase().split(".").pop() ?? "";
 /** Ce que la série dit d'elle-même : lisible (des postes), remplissable, la raison sinon, ses feuilles. */
 export type SerieLue = { name: string; format: Format; empreinte: string; taille: number; postes: number; feuilles: NonNullable<Json>; lisible: boolean; remplissable: boolean; raison: string | null };
 
+/** Un fichier d'un dossier qui pourrait être une série de prix par son seul nom (PDF, .xls : ils ne se lisent pas). */
+export const nomDeSerie = (nom: string) => {
+  const n = nomDuFichier(nom);
+  return NOM_DE_SERIE.test(n) && !PAS_UNE_SERIE.test(n);
+};
+
 /**
- * Le fichier est-il une série de prix, et laquelle ? Un .xlsx ou .xlsm qui se lit comme un bordereau (des postes avec une
- * quantité) ; un PDF, un .xls ou un CSV seulement si son nom le dit (« Série de prix », « Bordereau », « Soumission »…), gardé
- * comme non remplissable. null : ce n'est pas une série.
+ * Le fichier est-il une série de prix, et laquelle ? Un tableur (.xlsx, .xlsm, CSV) qui se lit comme un bordereau (en-têtes
+ * reconnus, des postes avec une quantité) ; un PDF ou un .xls seulement par son nom (nomDeSerie), gardé comme non lisible.
+ * depot : déposé à part par le patron, son geste suffit (aucune exigence sur le nom) et l'erreur de lecture est levée telle
+ * quelle. null : ce n'est pas une série (dossier seulement).
  */
-export async function lireSerie(nom: string, data: Uint8Array): Promise<SerieLue | null> {
+export async function lireSerie(nom: string, data: Uint8Array, { depot = false }: { depot?: boolean } = {}): Promise<SerieLue | null> {
   const ext = extension(nom) as Format;
-  if (!FORMATS.includes(ext)) return null;
+  if (!FORMATS.includes(ext)) {
+    if (depot) throw new Error("Format non pris en charge : fichier Excel (.xlsx, .xlsm) ou CSV uniquement.");
+    return null;
+  }
   const base = { name: nom.slice(0, 300), format: ext, empreinte: empreinteFichier(data), taille: data.length };
-  if (ext === "xlsx" || ext === "xlsm") {
+  if (ext === "xlsx" || ext === "xlsm" || ext === "csv") {
+    let lu: Awaited<ReturnType<typeof lireBordereau>>;
     try {
-      const lu = await lireBordereau(data, nom);
-      if (lu.positions.length === 0) return null;
-      const feuilles = lu.lecture.feuilles.map((f) => ({ nom: f.nom, rang: f.rang, lue: f.lue, remplissable: f.remplissable === true, raison: f.raison }));
-      const coupe = lu.lecture.tronque || lu.lecture.coupe || lu.lecture.nonLusTronque;
-      const remplissable = !coupe && feuilles.some((f) => f.remplissable);
-      const raison = remplissable
-        ? null
-        : lu.lecture.tronque
-          ? RAISONS.tronque
-          : lu.lecture.coupe
-            ? RAISONS.coupe
-            : lu.lecture.nonLusTronque
-              ? RAISONS.nonLusTronque
-              : (feuilles.find((f) => f.lue && f.raison)?.raison ?? RAISONS.colonne);
-      return { ...base, postes: lu.positions.length, feuilles: feuilles as unknown as NonNullable<Json>, lisible: true, remplissable, raison };
-    } catch {
+      lu = await lireBordereau(data, nom);
+    } catch (e) {
+      if (depot) throw e;
       return null;
     }
-  }
-  if (!NOM_DE_SERIE.test(nomDuFichier(nom))) return null;
-  // Un CSV se lit pour le chiffrage, il ne se remplit pas ; un PDF ou un .xls ne se lit pas.
-  if (ext === "csv") {
-    try {
-      const lu = await lireBordereau(data, nom);
-      if (lu.positions.length === 0) return null;
-      return { ...base, postes: lu.positions.length, feuilles: [] as unknown as NonNullable<Json>, lisible: true, remplissable: false, raison: RAISONS.csv };
-    } catch {
+    if (lu.positions.length === 0) {
+      if (depot) throw new Error("Aucune position avec une quantité dans ce fichier : vérifiez les colonnes « Désignation » et « Quantité ».");
       return null;
     }
+    if (ext === "csv") return { ...base, postes: lu.positions.length, feuilles: [] as unknown as NonNullable<Json>, lisible: true, remplissable: false, raison: RAISONS.csv };
+    const feuilles = lu.lecture.feuilles.map((f) => ({ nom: f.nom, rang: f.rang, lue: f.lue, remplissable: f.remplissable === true, raison: f.raison }));
+    const coupe = lu.lecture.tronque || lu.lecture.coupe || lu.lecture.nonLusTronque;
+    const remplissable = !coupe && feuilles.some((f) => f.remplissable);
+    const raison = remplissable
+      ? null
+      : lu.lecture.tronque
+        ? RAISONS.tronque
+        : lu.lecture.coupe
+          ? RAISONS.coupe
+          : lu.lecture.nonLusTronque
+            ? RAISONS.nonLusTronque
+            : (feuilles.find((f) => f.lue && f.raison)?.raison ?? RAISONS.colonne);
+    return { ...base, postes: lu.positions.length, feuilles: feuilles as unknown as NonNullable<Json>, lisible: true, remplissable, raison };
   }
+  if (!depot && !nomDeSerie(nom)) return null;
   return { ...base, postes: 0, feuilles: [] as unknown as NonNullable<Json>, lisible: false, remplissable: false, raison: ext === "pdf" ? RAISONS.pdf : RAISONS.xls };
 }
 
@@ -82,9 +91,18 @@ const nomStockage = (nom: string) =>
  */
 export async function garderSeries(admin: Admin, projectId: string, fichiers: { name: string; data: Uint8Array }[], par: string | null) {
   const gardees: { id: string; empreinte: string; nouvelle: boolean }[] = [];
+  // D'abord les tableurs qui se lisent ; un PDF ou un .xls (par son nom) seulement si aucun tableur lisible n'existe, ni dans
+  // ce dossier, ni déjà gardé pour ce projet.
+  const lues: SerieLue[] = [];
   for (const f of fichiers) {
     const serie = await lireSerie(f.name, f.data);
-    if (!serie) continue;
+    if (serie) lues.push(serie);
+  }
+  const { data: dejaLisibles } = await admin.from("dossier_series").select("id").eq("project_id", projectId).eq("lisible", true);
+  const unTableur = lues.some((s) => s.lisible) || (dejaLisibles ?? []).length > 0;
+  for (const f of fichiers) {
+    const serie = lues.find((s) => s.name === f.name.slice(0, 300) && s.taille === f.data.length);
+    if (!serie || (!serie.lisible && unTableur)) continue;
     const { data: deja } = await admin.from("dossier_series").select("id, empreinte").eq("project_id", projectId).eq("empreinte", serie.empreinte).maybeSingle();
     if (deja) {
       gardees.push({ id: deja.id, empreinte: deja.empreinte, nouvelle: false });
@@ -111,6 +129,27 @@ export async function garderSeries(admin: Admin, projectId: string, fichiers: { 
   return gardees;
 }
 
+/**
+ * Une série déposée à part sur la page de l'offre : le geste du patron suffit (aucune exigence sur le nom), gardée elle aussi
+ * dans dossier_series. L'erreur de lecture est levée telle quelle (« Fichier Excel illisible… », « Ligne d'en-tête
+ * introuvable… »).
+ */
+export async function garderLeDepot(admin: Admin, projectId: string, f: { name: string; data: Uint8Array }, par: string | null): Promise<{ id: string }> {
+  const serie = await lireSerie(f.name, f.data, { depot: true });
+  if (!serie) throw new Error("Ce fichier ne se lit pas comme une série de prix.");
+  const { data: deja } = await admin.from("dossier_series").select("id").eq("project_id", projectId).eq("empreinte", serie.empreinte).maybeSingle();
+  if (deja) return { id: deja.id };
+  const path = `${ROOT}/${projectId}/${crypto.randomUUID()}/${nomStockage(f.name)}`;
+  const { error: envoi } = await admin.storage.from(SERIES_BUCKET).upload(path, f.data, { upsert: false });
+  if (envoi) throw new Error("La série de prix n'a pas pu être gardée : réessayez.");
+  const { data: ligne, error } = await admin.from("dossier_series").insert({ project_id: projectId, path, ...serie, deposee_par: par }).select("id").single();
+  if (error || !ligne) {
+    await admin.storage.from(SERIES_BUCKET).remove([path]);
+    throw new Error("La série de prix n'a pas pu être gardée : réessayez.");
+  }
+  return { id: ligne.id };
+}
+
 /** La série à chiffrer d'un projet : la choisie, sinon la seule lisible ; null s'il y en a plusieurs sans choix, ou aucune. */
 export async function serieRetenue(admin: Admin, projectId: string) {
   const { data } = await admin.from("dossier_series").select("id, empreinte, path, name, lisible, choisie").eq("project_id", projectId);
@@ -118,34 +157,66 @@ export async function serieRetenue(admin: Admin, projectId: string) {
   return lisibles.find((s) => s.choisie) ?? (lisibles.length === 1 ? lisibles[0] : null);
 }
 
+/** Au plus, pour une lecture de dossier ou un choix de série : au-delà, l'écran propose « Chiffrer pour <entreprise> ». */
+export const MAX_CHIFFRAGES_TOUT_SEULS = 5;
+
+export type Lancement = { projectId: string; companyId: string; serieId: string; reserveLe: string; auto: true };
+
 /**
  * Le chiffrage tout seul, après la lecture du dossier ou le choix d'une série : pour chaque entreprise dont l'offre de ce
- * chantier est en préparation (jamais une offre déposée), une fois par série et par entreprise (un chiffrage de la même
- * empreinte existe déjà : rien). lancer : startJob (les tests passent un faux, aucun appel à l'IA). Rend le nombre lancé.
+ * chantier est en préparation. Jamais : une offre déposée, écartée ou partie ; un délai d'offre passé ; une entreprise sans
+ * bibliothèque de prix ; une série déjà chiffrée pour elle ; un chiffrage en cours ; une deuxième fois pour la même entreprise et
+ * la même série (une tâche lancée toute seule l'a déjà été, réussie ou non). Le chiffrage est réservé AVANT le départ de la tâche
+ * (deux lectures de dossier en même temps : une seule réservation passe). Au plus MAX_CHIFFRAGES_TOUT_SEULS d'un coup ; les
+ * autres entreprises sont rendues (« à chiffrer à la main »). lancer : startJob (les tests passent un faux, aucun appel à l'IA).
  */
 export async function chiffrerLesOffres(
   admin: Admin,
   projectId: string,
-  lancer: (payload: { projectId: string; companyId: string; serieId: string }) => Promise<unknown>,
-): Promise<number> {
+  lancer: (payload: Lancement) => Promise<unknown>,
+  maintenant = Date.now(),
+): Promise<{ lances: number; aLaMain: string[] }> {
+  const vide = { lances: 0, aLaMain: [] as string[] };
   const serie = await serieRetenue(admin, projectId);
-  if (!serie) return 0;
-  const [{ data: offres }, { data: chiffrages }] = await Promise.all([
+  if (!serie) return vide;
+  const { data: projet } = await admin.from("projects").select("offer_deadline").eq("id", projectId).maybeSingle();
+  if (projet?.offer_deadline && Date.parse(projet.offer_deadline) < maintenant) return vide;
+  const [{ data: offres }, { data: chiffrages }, { data: taches }] = await Promise.all([
     admin.from("offer_drafts").select("company_id, status, depose_le").eq("project_id", projectId).eq("kind", "offre"),
-    admin.from("estimates").select("company_id, source_empreinte, status").eq("project_id", projectId),
+    admin.from("estimates").select("company_id, source_empreinte, status, updated_at").eq("project_id", projectId),
+    admin.from("jobs").select("payload").eq("type", "estimate").eq("payload->>projectId", projectId).eq("payload->>serieId", serie.id),
   ]);
-  let n = 0;
+  const dejaTenteTout = new Set(
+    (taches ?? []).flatMap((t) => {
+      const p = t.payload as { companyId?: unknown; auto?: unknown } | null;
+      return p?.auto === true && typeof p.companyId === "string" ? [p.companyId] : [];
+    }),
+  );
+  let lances = 0;
+  const aLaMain: string[] = [];
   for (const o of offres ?? []) {
     if (o.depose_le || o.status === "ignore" || o.status === "envoye") continue;
+    if (dejaTenteTout.has(o.company_id)) continue;
     const deja = (chiffrages ?? []).find((e) => e.company_id === o.company_id);
-    if (deja && (deja.source_empreinte === serie.empreinte || deja.status === "processing")) continue;
+    if (deja && (deja.source_empreinte === serie.empreinte || chiffrageEnCours(deja, maintenant))) continue;
     // Une bibliothèque de prix vide : rien à rapprocher (la page de l'offre le dit).
     const { count } = await admin.from("price_items").select("id", { count: "exact", head: true }).eq("company_id", o.company_id);
     if (!count) continue;
-    await lancer({ projectId, companyId: o.company_id, serieId: serie.id });
-    n++;
+    if (lances >= MAX_CHIFFRAGES_TOUT_SEULS) {
+      aLaMain.push(o.company_id);
+      continue;
+    }
+    const r = await reserverChiffrage(admin, projectId, o.company_id, null, maintenant);
+    if ("error" in r) continue;
+    try {
+      await lancer({ projectId, companyId: o.company_id, serieId: serie.id, reserveLe: r.reserveLe, auto: true });
+      lances++;
+    } catch (e) {
+      await rendreLaReservation(admin, r, "Le chiffrage n'a pas pu démarrer : relancez-le depuis la page de l'offre.");
+      console.error("Chiffrage tout seul non lancé", { projectId, companyId: o.company_id, erreur: (e as Error).message });
+    }
   }
-  return n;
+  return { lances, aLaMain };
 }
 
 /** Choisir la série à chiffrer (serveur seulement : une seule « choisie » par projet). Rend une erreur en clair, ou rien. */
