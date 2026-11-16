@@ -16,8 +16,9 @@ const e = (plus: Partial<AgendaEvent>): AgendaEvent => ({
   ...plus,
 });
 
-// Lundi 16 novembre 2026.
+// Lundi 16 novembre 2026, 8 h à Zurich.
 const LUNDI = "2026-11-16";
+const MAINTENANT = "2026-11-16T07:00:00.000Z";
 
 test("titre d'un jour : Aujourd'hui, Demain avec la date, puis la date seule ; « 1er » ; l'année si elle change", () => {
   assert.equal(titreJour(LUNDI, LUNDI), "Aujourd'hui");
@@ -70,7 +71,7 @@ test("le lieu se lit dans le détail ; sans canton, rien n'est deviné", () => {
 });
 
 test("une offre à rendre : le lieu en titre, la sorte et l'objet dessous, l'heure à droite, retour vers Délais", () => {
-  const v = vueLigne(e({ detail: "FS Chauffage · Bex, VD", start: "2026-11-16T16:00:00.000Z" }));
+  const v = vueLigne(e({ detail: "FS Chauffage · Bex, VD", start: "2026-11-16T16:00:00.000Z" }), MAINTENANT);
   assert.equal(v.titre, "Bex");
   assert.equal(v.canton, "VD");
   assert.equal(v.sousTitre, "Offre à rendre, deux villas mitoyennes");
@@ -79,19 +80,19 @@ test("une offre à rendre : le lieu en titre, la sorte et l'objet dessous, l'heu
 });
 
 test("une date de dossier dit son nom ; une attestation dit l'entreprise et mène à sa fiche sans retour", () => {
-  const visite = vueLigne(e({ type: "date_cle", title: "Visite obligatoire — Collège de Bex", mandatory: true, href: "/projets/p1?fiche=complete#dossier" }));
+  const visite = vueLigne(e({ type: "date_cle", title: "Visite obligatoire — Collège de Bex", mandatory: true, href: "/projets/p1?fiche=complete#dossier" }), MAINTENANT);
   assert.equal(visite.titre, "Collège de Bex");
   assert.equal(visite.sousTitre, "Visite obligatoire");
   assert.equal(visite.obligatoire, true);
   assert.equal(visite.href, "/projets/p1?fiche=complete&depuis=agenda#dossier");
-  const doc = vueLigne(e({ type: "document", title: "Échéance : Attestation AVS — FS Chauffage", detail: "Attestation à renouveler", href: "/entreprises/e1#documents" }));
+  const doc = vueLigne(e({ type: "document", title: "Échéance : Attestation AVS — FS Chauffage", detail: "Attestation à renouveler", href: "/entreprises/e1#documents" }), MAINTENANT);
   assert.equal(doc.titre, "Attestation AVS");
   assert.equal(doc.sousTitre, "À renouveler, FS Chauffage");
   assert.equal(doc.href, "/entreprises/e1#documents");
 });
 
 test("une chose à faire du suivi : l'objet en titre, la note dessous", () => {
-  const v = vueLigne(e({ type: "action", title: "Action : MS Charpente — Villa à Bex", detail: "Rappeler l'architecte", href: "/projets/p1/offre/e1" }));
+  const v = vueLigne(e({ type: "action", title: "Action : MS Charpente — Villa à Bex", detail: "Rappeler l'architecte", href: "/projets/p1/offre/e1" }), MAINTENANT);
   assert.equal(v.titre, "Villa à Bex");
   assert.equal(v.sousTitre, "À faire, rappeler l'architecte");
 });
@@ -102,4 +103,10 @@ test("textes des replis et d'ailleurs", () => {
   assert.equal(phraseAilleurs(0, 0), null);
   assert.equal(phraseAilleurs(12, 2), "Pour d'autres entreprises : 12 délais dans ces 60 jours, dont 2 aujourd'hui.");
   assert.equal(phraseAilleurs(1, 0), "Pour d'autres entreprises : 1 délai dans ces 60 jours.");
+});
+
+test("une heure passée aujourd'hui se dit « passé »", () => {
+  assert.equal(vueLigne(e({ start: "2026-11-16T06:00:00.000Z" }), MAINTENANT).passe, true);
+  assert.equal(vueLigne(e({ start: "2026-11-16T16:00:00.000Z" }), MAINTENANT).passe, false);
+  assert.equal(vueLigne(e({}), MAINTENANT).passe, false);
 });

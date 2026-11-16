@@ -170,8 +170,8 @@ export default async function StatistiquesPage({ searchParams }: { searchParams:
               <dl className="grid grid-cols-2 gap-2.5 px-[18px] pt-3">
                 <Tuile nom="Préparés" valeur={t.prepares} />
                 <Tuile nom="Envoyés" valeur={t.envoyes} />
-                <Tuile nom="Réponses" valeur={t.reponses} note={`${taux(t.reponses, t.envoyes)} des envois`} />
-                <Tuile nom="Gagnés" valeur={t.gagnes} note={`${taux(t.gagnes, t.gagnes + t.perdus)} des affaires conclues`} />
+                <Tuile nom="Réponses" valeur={t.reponses} note={t.envoyes > 0 ? `${taux(t.reponses, t.envoyes)} des envois` : "Rien n'est encore parti"} />
+                <Tuile nom="Gagnés" valeur={t.gagnes} note={t.gagnes + t.perdus > 0 ? `${taux(t.gagnes, t.gagnes + t.perdus)} des affaires conclues` : "Aucune affaire conclue"} />
               </dl>
               <p className="px-[18px] pt-2.5 text-second text-encre-2">Lettres, offres et devis sur plans préparés sur {nomPeriode(jours, true)}, et leur suite notée dans le suivi.</p>
             </>
@@ -222,10 +222,17 @@ export default async function StatistiquesPage({ searchParams }: { searchParams:
               note={cantonReduit ? "Les devis sur plans n'ont pas de canton : ils ne comptent pas dans ce tableau." : undefined}
             />
             <Tableau titre="Par source" colonne="Source" lignes={parDimension(lignesEnvoi, "source", (c) => NOMS_SOURCES[c] ?? c)} />
-            <div className="grid gap-5 lg:grid-cols-2">
-              <Classement titre="Communes qui répondent le plus" lignes={communes.data ?? []} />
-              <Classement titre="Architectes qui répondent le plus" lignes={architectes.data ?? []} />
-            </div>
+            {(communes.data ?? []).length + (architectes.data ?? []).length === 0 ? (
+              // Personne n'a encore répondu : une seule phrase, pas deux cartes vides.
+              <EtatVide icone={MessageSquareText} titre="Qui répond le plus ? Pas encore de réponse notée" className="pt-3">
+                Notez les réponses reçues dans le suivi des devis : les communes et les architectes qui répondent le plus viendront ici.
+              </EtatVide>
+            ) : (
+              <div className="grid gap-5 lg:grid-cols-2">
+                <Classement titre="Communes qui répondent le plus" lignes={communes.data ?? []} />
+                <Classement titre="Architectes qui répondent le plus" lignes={architectes.data ?? []} />
+              </div>
+            )}
           </div>
         </Repli>
       )}

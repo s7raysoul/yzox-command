@@ -30,7 +30,7 @@ export function CarteEtCommunes({
 }) {
   const [vers, setVers] = useState<{ lat: number; lon: number; cle: number } | null>(null);
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-3.5 lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-5">
+    <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-3.5 lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-5">
       <div className="min-w-0">
         <MapLoader data={data} base={base} focus={focus} today={today} days={days} vers={vers} />
       </div>
@@ -44,8 +44,11 @@ export function CarteEtCommunes({
                 key={c.key}
                 pastille={<MapPin />}
                 tonPastille={c.closingToday ? "presse" : "neutre"}
-                titre={<LieuEtCanton lieu={c.label} canton={canton} />}
-                sousTitre={c.closingToday ? "Un chantier ferme aujourd'hui" : c.closingSoon ? "Un chantier ferme d'ici 7 jours" : undefined}
+                // « Carouge (GE) » s'écrit « Carouge, GE » : le canton n'est pas dit deux fois.
+                titre={<LieuEtCanton lieu={c.label.replace(/\s*\([A-Z]{2}\)\s*$/, "") || c.label} canton={canton} />}
+                titreSurDeuxLignes
+                sousTitre={c.closingToday ? "Au moins un ferme aujourd'hui" : c.closingSoon ? "Au moins un ferme d'ici 7 jours" : undefined}
+                sousTitreLong
                 chiffre={c.relevant}
                 sousChiffre={c.relevant > 1 ? "chantiers" : "chantier"}
                 onClick={() => setVers((v) => ({ lat: c.lat, lon: c.lon, cle: (v?.cle ?? 0) + 1 }))}

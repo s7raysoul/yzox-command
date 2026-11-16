@@ -4,7 +4,8 @@ import { formatCount } from "@/estimates/numbers";
 
 /** « 48 chantiers sur la carte, publiés ces 30 derniers jours. » ; avec les « peut-être », il le dit. */
 export function phraseCarte(n: number, jours: number, avecPeutEtre: boolean): string {
-  const chantiers = n === 0 ? "Aucun chantier" : `${formatCount(n)} ${n > 1 ? "chantiers" : "chantier"}`;
+  if (n === 0) return `Aucun chantier publié ces ${jours} derniers jours n'a de position sur la carte.`;
+  const chantiers = `${formatCount(n)} ${n > 1 ? "chantiers" : "chantier"}`;
   const quoi = avecPeutEtre ? " (ceux « peut-être pour vous » compris)" : "";
   return `${chantiers} sur la carte${quoi}, publiés ces ${jours} derniers jours.`;
 }

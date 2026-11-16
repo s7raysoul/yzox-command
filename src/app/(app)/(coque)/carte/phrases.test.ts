@@ -5,7 +5,7 @@ import { phraseCarte, phraseFiltres } from "./phrases";
 // Carte (lot 7a) : la phrase du haut compte les points posés sur la carte, rien d'autre.
 
 test("la phrase du haut", () => {
-  assert.equal(phraseCarte(0, 30, false), "Aucun chantier sur la carte, publiés ces 30 derniers jours.");
+  assert.equal(phraseCarte(0, 30, false), "Aucun chantier publié ces 30 derniers jours n'a de position sur la carte.");
   assert.equal(phraseCarte(1, 7, false), "1 chantier sur la carte, publiés ces 7 derniers jours.");
   assert.equal(phraseCarte(48, 90, true), "48 chantiers sur la carte (ceux « peut-être pour vous » compris), publiés ces 90 derniers jours.");
 });

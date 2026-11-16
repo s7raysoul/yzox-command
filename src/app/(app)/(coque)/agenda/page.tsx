@@ -17,7 +17,7 @@ import { LieuEtCanton, Ligne } from "@/kit/ligne";
 import { Pastille } from "@/kit/pastille";
 import { nomsEntreprises } from "../chercher/resultats";
 import { Abonnement } from "./abonnement";
-import { LIGNES_PAR_JOUR, phraseAilleurs, phraseDelais, ranger, texteAutres, vueLigne, type Jour } from "./delais";
+import { estPassee, LIGNES_PAR_JOUR, phraseAilleurs, phraseDelais, ranger, texteAutres, vueLigne, type Jour } from "./delais";
 
 export const metadata: Metadata = { title: "Délais" };
 
@@ -36,6 +36,11 @@ const ICONES: Record<AgendaEventType, LucideIcon> = {
 // les choses à faire du suivi, les attestations à renouveler et les débuts de travaux, jour après jour, cette semaine d'abord.
 // Aujourd'hui et demain sont sur l'orangé. La source est celle du calendrier abonné (src/agenda/events.ts) : ce que la page
 // montre est ce que le téléphone reçoit. Chaque nombre est la longueur d'une liste montrée ici.
+
+/** L'instant de la lecture (ISO), pour dire « passé » d'une heure d'aujourd'hui déjà dépassée. */
+function instantPresent() {
+  return new Date().toISOString();
+}
 
 export default async function DelaisPage() {
   const { supabase, user } = await requireUser();
@@ -56,7 +61,9 @@ export default async function DelaisPage() {
   const noms = new Map(lecture.actives.map((e) => [e.id, nomCourt({ name: e.name, short_name: e.short_name })]));
   const court = choix ? (noms.get(choix.id) ?? choix.short) : null;
   const sections = ranger(events, aujourdhui);
-  const phrase = phraseDelais(events);
+  const maintenant = instantPresent();
+  // La phrase compte ce qui reste à faire : une heure déjà passée aujourd'hui n'y est plus.
+  const phrase = phraseDelais(events.filter((e) => !estPassee(e, maintenant)));
   const ailleursTexte = phraseAilleurs(ailleurs.length, ailleurs.filter((e) => e.date === aujourdhui).length);
 
   return (
@@ -93,7 +100,7 @@ export default async function DelaisPage() {
                 {section.titre}
               </h2>
               {section.jours.map((jour) => (
-                <CarteJour key={jour.jour} jour={jour} noms={noms} court={court} />
+                <CarteJour key={jour.jour} jour={jour} noms={noms} court={court} maintenant={maintenant} />
               ))}
             </section>
           ))
@@ -107,7 +114,7 @@ export default async function DelaisPage() {
   );
 }
 
-function CarteJour({ jour, noms, court }: { jour: Jour; noms: Map<string, string>; court: string | null }) {
+function CarteJour({ jour, noms, court, maintenant }: { jour: Jour; noms: Map<string, string>; court: string | null; maintenant: string }) {
   if (jour.lignes.length === 0 && jour.autres.length === 0) {
     return (
       <Carte titre={jour.titre} niveauTitre={3}>
@@ -118,21 +125,22 @@ function CarteJour({ jour, noms, court }: { jour: Jour; noms: Map<string, string
   const montrees = jour.lignes.slice(0, LIGNES_PAR_JOUR);
   const suite = jour.lignes.slice(LIGNES_PAR_JOUR);
   return (
-    <Carte titre={jour.titre} niveauTitre={3} ton={jour.presse ? "presse" : "normal"}>
+    // Orangé tant qu'il reste quelque chose à faire ce jour-là : une journée dont toutes les heures sont passées ne presse plus.
+    <Carte titre={jour.titre} niveauTitre={3} ton={jour.presse && [...jour.lignes, ...jour.autres].some((e) => !estPassee(e, maintenant)) ? "presse" : "normal"}>
       {montrees.map((e) => (
-        <LigneDelai key={e.uid} e={e} noms={noms} court={court} />
+        <LigneDelai key={e.uid} e={e} noms={noms} court={court} maintenant={maintenant} />
       ))}
       {suite.length > 0 && (
         <Repliable resume={suite.length > 1 ? `Voir les ${suite.length} autres` : "Voir l'autre"}>
           {suite.map((e) => (
-            <LigneDelai key={e.uid} e={e} noms={noms} court={court} />
+            <LigneDelai key={e.uid} e={e} noms={noms} court={court} maintenant={maintenant} />
           ))}
         </Repliable>
       )}
       {jour.autres.length > 0 && (
         <Repliable resume={texteAutres(jour.autres.length)}>
           {jour.autres.map((e) => (
-            <LigneDelai key={e.uid} e={e} noms={noms} court={court} />
+            <LigneDelai key={e.uid} e={e} noms={noms} court={court} maintenant={maintenant} />
           ))}
         </Repliable>
       )}
@@ -152,8 +160,8 @@ function Repliable({ resume, children }: { resume: string; children: React.React
   );
 }
 
-function LigneDelai({ e, noms, court }: { e: AgendaEvent; noms: Map<string, string>; court: string | null }) {
-  const v = vueLigne(e);
+function LigneDelai({ e, noms, court, maintenant }: { e: AgendaEvent; noms: Map<string, string>; court: string | null; maintenant: string }) {
+  const v = vueLigne(e, maintenant);
   const Icone = ICONES[e.type];
   // Les entreprises du délai, sauf quand une seule est choisie : elle est déjà dite en haut.
   const entreprises = court ? null : nomsEntreprises(e.companyIds ?? [], noms);
@@ -165,6 +173,7 @@ function LigneDelai({ e, noms, court }: { e: AgendaEvent; noms: Map<string, stri
       sousTitreLong
       detail={entreprises}
       chiffre={v.heure ?? undefined}
+      sousChiffre={v.passe ? "passé" : undefined}
       etat={v.obligatoire ? <Pastille ton="presse">Obligatoire</Pastille> : undefined}
       href={v.href}
     />

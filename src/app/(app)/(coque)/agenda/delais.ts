@@ -164,11 +164,18 @@ export type VueLigne = {
   /** « 17 h » quand l'heure est connue. */
   heure: string | null;
   obligatoire: boolean;
+  /** L'heure est passée (une offre d'aujourd'hui à 12 h, vue à 19 h) : la ligne le dit, la phrase du haut ne la compte plus. */
+  passe: boolean;
   href: string;
 };
 
+/** L'échéance a une heure, et elle est passée à cet instant. */
+export function estPassee(e: Pick<AgendaEvent, "start">, maintenant: string): boolean {
+  return Boolean(e.start) && e.start! < maintenant;
+}
+
 /** Ce que dit la ligne d'une échéance. */
-export function vueLigne(e: AgendaEvent): VueLigne {
+export function vueLigne(e: AgendaEvent, maintenant: string): VueLigne {
   const lieu = e.type === "delai_offre" || e.type === "fin_enquete" ? lieuDuDetail(e.detail) : null;
   const objet = objetDuTitre(e.title);
   const debut = debutDuTitre(e.title);
@@ -190,6 +197,7 @@ export function vueLigne(e: AgendaEvent): VueLigne {
     sousTitre: suite ? `${sorte}, ${minusculeDouce(suite)}` : sorte,
     heure: e.start ? clockLabel(zurichTime(e.start)) : null,
     obligatoire: e.mandatory,
+    passe: estPassee(e, maintenant),
     // Une attestation mène à la fiche de l'entreprise, qui ne lit pas d'où l'on vient : un lien nu.
     href: e.type === "document" ? e.href : withOrigin(e.href, "agenda"),
   };
