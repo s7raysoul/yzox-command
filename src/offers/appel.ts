@@ -36,6 +36,9 @@ const REPONSE: Record<ResultatAppel, CallResponse> = { repondu: "interesse", mes
  * attente, rappel dans deux jours), sans rien perdre.
  */
 const REFUS_DE_LA_CONTRAINTE = "23514";
+/** Le refus qui dit « la base n'a pas encore pas_joint » : la contrainte des résultats, nommée (jamais un autre refus). */
+const refusPasJoint = (e: { code?: string; message?: string; details?: string } | null) =>
+  !!e && e.code === REFUS_DE_LA_CONTRAINTE && /offer_drafts_outcome_check/.test(`${e.message ?? ""} ${e.details ?? ""}`);
 
 /**
  * Note l'appel d'une lettre par téléphone : seulement une lettre par téléphone encore à faire (brouillon ou prête, jamais
@@ -83,7 +86,7 @@ export async function noterAppel(
       .in("status", ["brouillon", "pret"])
       .is("sent_at", null)
       .select("id");
-    if (noteError?.code !== REFUS_DE_LA_CONTRAINTE) {
+    if (!refusPasJoint(noteError)) {
       if (noteError) return { error: "Enregistrement impossible : l'appel n'est pas noté. Réessayez." };
       if (!note?.length) return { error: "La lettre a changé entre-temps : rechargez la page." };
       const jour = prochaine ? shortDate(prochaine, aujourdhui) : null;

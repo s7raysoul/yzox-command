@@ -120,7 +120,7 @@ test("pas joint (migration 20261116140000) : « Messagerie » et « Personne n'a
     const update = b.update;
     b.update = (v: unknown) => {
       if ((v as { outcome?: string }).outcome === "pas_joint") {
-        const rate = { eq: () => rate, in: () => rate, is: () => rate, select: async () => ({ data: null, error: { code: "23514", message: "offer_drafts_outcome_check" } }) };
+        const rate = { eq: () => rate, in: () => rate, is: () => rate, select: async () => ({ data: null, error: { code: "23514", message: 'new row for relation "offer_drafts" violates check constraint "offer_drafts_outcome_check"' } }) };
         return rate;
       }
       return update(v);
@@ -131,6 +131,20 @@ test("pas joint (migration 20261116140000) : « Messagerie » et « Personne n'a
   assert.equal(r.error, undefined);
   assert.deepEqual([avant.status, avant.outcome, avant.next_action_on], ["envoye", "en_attente", "2026-11-18"]);
   assert.equal(ecrits.length, 1, "une seule écriture, celle de l'ancienne règle");
+  // Un refus 23514 d'une autre contrainte : rien n'est noté, pas de repli.
+  const autre = lettre();
+  const q = fauxClient(autre).client as unknown as { from: (t: string) => Record<string, (...a: unknown[]) => unknown> };
+  const fromQ = q.from.bind(q);
+  q.from = (t: string) => {
+    const b = fromQ(t);
+    b.update = () => {
+      const rate = { eq: () => rate, in: () => rate, is: () => rate, select: async () => ({ data: null, error: { code: "23514", message: 'new row violates check constraint "offer_drafts_status_check"' } }) };
+      return rate;
+    };
+    return b;
+  };
+  assert.match((await noterAppel(q as never, "d1", { resultat: "messagerie" }, AUJOURDHUI)).error ?? "", /^Enregistrement impossible/);
+  assert.deepEqual([autre.status, autre.sent_at], ["brouillon", null]);
   // Une autre erreur de la base : rien n'est noté, pas de repli.
   const panne = lettre();
   const p = fauxClient(panne).client as unknown as { from: (t: string) => Record<string, (...a: unknown[]) => unknown> };
