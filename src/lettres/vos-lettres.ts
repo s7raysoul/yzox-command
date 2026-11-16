@@ -50,12 +50,20 @@ export type LigneLettres = {
   partie_sorte: string | null;
   /** Le devis d'une relance de devis (sinon vide). */
   quote_id?: string | null;
-  /** Son numéro (« 2026-001 »), relu à part (lireLettresEtOffres) ; absent : on ne le dit pas. */
-  numero_devis?: string | null;
+  /** Son numéro (« 2026-001 »), rendu par la base (migration 20261116220000) ; absent : on ne le dit pas. */
+  devis_numero?: string | null;
+  /** Ce qui manque à la carte de l'entreprise pour que la lettre parte (draft_readiness.carte_manques). */
+  carte_manques?: string[] | null;
 };
 
 /** Une ligne « Est-elle partie ? » qui parle d'une relance, pas de la lettre. */
 const estRelance = (l: { partie_sorte?: string | null }) => l.partie_sorte === "relance";
+
+/**
+ * Le dernier chiffrage d'une offre a échoué, l'ancien reste affiché (lettres_et_offres.bordereau = 'dernier_echec', migration
+ * 20261116230000) : lu comme facultatif, la base d'avant ne le rend pas.
+ */
+export const estDernierEchec = (l: { bordereau?: string | null; bordereau_raison?: string | null }) => l.bordereau === "dernier_echec" && Boolean(l.bordereau_raison?.trim());
 
 /** Une ligne « Est-elle partie ? » qui parle de la relance d'un devis : pas une lettre, pas d'écran de lettre. */
 export const estRelanceDevis = (l: { partie_sorte?: string | null }) => l.partie_sorte === "relance_devis";
@@ -146,8 +154,8 @@ export function titreFamille(famille: Famille, lignes: readonly LigneLettres[]):
 }
 
 /** « Relance du devis n° 2026-001 : est-elle partie ? » (sans numéro lu : « Relance du devis : est-elle partie ? »). */
-export function titreRelanceDevis(l: Pick<LigneLettres, "numero_devis">): string {
-  return `Relance du devis${l.numero_devis ? ` n° ${l.numero_devis}` : ""} : est-elle partie ?`;
+export function titreRelanceDevis(l: Pick<LigneLettres, "devis_numero">): string {
+  return `Relance du devis${l.devis_numero ? ` n° ${l.devis_numero}` : ""} : est-elle partie ?`;
 }
 
 /** La ligne sous le titre d'une famille, avec les colonnes de la lecture (jamais un nombre d'ailleurs). */
@@ -157,6 +165,8 @@ export function detailFamille(famille: Famille, lignes: readonly LigneLettres[],
   switch (famille) {
     case "lettres_a_relire": {
       const aCompleter = lignes.filter((l) => (l.manque ?? []).length > 0).length;
+      // Une seule lettre retenue par la carte de l'entreprise (étape 11, la base : manque « carte ») : le dire tel quel.
+      if (lignes.length === 1 && (lignes[0].manque ?? []).includes("carte")) return [lieux, "carte de l'entreprise à compléter"].filter(Boolean).join(" · ");
       // Un appel ne « part » pas : il est à préparer (« Appel à préparer », migration 20261116180000).
       const fin = lignes.every(estAppel) ? (lignes.length > 1 ? "appels à préparer" : "appel à préparer") : lignes.length > 1 ? "prêtes à partir" : "prête à partir";
       return [lieux, aCompleter > 0 ? `${aCompleter} à compléter` : fin].filter(Boolean).join(" · ");
@@ -183,6 +193,8 @@ export function detailFamille(famille: Famille, lignes: readonly LigneLettres[],
         prix > 0 ? `${prix} prix à compléter` : null,
         pieces > 0 ? `${pieces} ${pluriel(pieces, "pièce", "pièces")} à fournir` : null,
         (l.passages_lettre ?? 0) > 0 ? `${l.passages_lettre} ${pluriel(l.passages_lettre ?? 0, "passage", "passages")} dans la lettre` : null,
+        // Le dernier chiffrage a échoué (migration 20261116230000, état facultatif) : la raison de la base, telle quelle.
+        estDernierEchec(l) ? l.bordereau_raison : null,
       ]
         .filter(Boolean)
         .join(" · ");

@@ -114,9 +114,9 @@ test("étape 10 : un seul appel et une offre se disent « 1 appel et 1 offre à 
 
 test("étape 10 : la relance d'un devis dans « Est-elle partie ? » n'est pas une lettre", async () => {
   const { titreFamille, detailFamille, lienLigne, lienFamille, phraseLettres, cleLigne } = await import("./vos-lettres");
-  const l = ligne("est_elle_partie", 1, { partie_sorte: "relance_devis", draft_id: null, project_id: null, kind: "devis", quote_id: "q1", numero_devis: "2026-001", nom_court: "Essai", commune: null });
+  const l = ligne("est_elle_partie", 1, { partie_sorte: "relance_devis", draft_id: null, project_id: null, kind: "devis", quote_id: "q1", devis_numero: "2026-001", nom_court: "Essai", commune: null });
   assert.equal(titreFamille("est_elle_partie", [l]), "Relance du devis n° 2026-001 : est-elle partie ?");
-  assert.equal(titreFamille("est_elle_partie", [{ ...l, numero_devis: null }]), "Relance du devis : est-elle partie ?");
+  assert.equal(titreFamille("est_elle_partie", [{ ...l, devis_numero: null }]), "Relance du devis : est-elle partie ?");
   assert.equal(detailFamille("est_elle_partie", [l], "2026-11-16"), "Essai · relance du devis, envoi non confirmé");
   // Jamais vers une lettre qui n'existe pas : là où la relance se confirme.
   assert.equal(lienLigne(l), "/a-valider?vue=relances#relances");
@@ -126,4 +126,19 @@ test("étape 10 : la relance d'un devis dans « Est-elle partie ? » n'est pas u
   const n = { lettres_a_relire: 0, est_elle_partie: 2, offres_a_preparer: 0, lettres_a_imprimer: 0, a_relancer: 0 };
   assert.deepEqual(phraseLettres(n, 0, 1), { fort: "1 lettre peut-être partie", suite: " et 1 relance de devis peut-être partie." });
   assert.deepEqual(phraseLettres({ ...n, est_elle_partie: 1 }, 0, 1), { fort: "1 relance de devis peut-être partie", suite: "." });
+});
+
+test("étape 11 : une lettre retenue par la carte de l'entreprise le dit", async () => {
+  const { detailFamille } = await import("./vos-lettres");
+  const l = ligne("lettres_a_relire", 1, { manque: ["carte"], carte_manques: ["l'adresse"] });
+  assert.equal(detailFamille("lettres_a_relire", [l], "2026-11-16"), "Commune 1 · carte de l'entreprise à compléter");
+});
+
+test("étape 11 : le dernier chiffrage a échoué, la raison de la base telle quelle", async () => {
+  const { detailFamille, estDernierEchec } = await import("./vos-lettres");
+  const raison = "Le dernier chiffrage a échoué : délai dépassé. Le chiffrage affiché est celui de « série.xlsx ».";
+  const l = ligne("offres_a_preparer", 1, { bordereau: "dernier_echec", bordereau_raison: raison, nom_court: "Essai" });
+  assert.ok(estDernierEchec(l));
+  assert.equal(detailFamille("offres_a_preparer", [l], "2026-11-16"), `Essai · ${raison}`);
+  assert.ok(!estDernierEchec(ligne("offres_a_preparer", 1, { bordereau: "chiffre" })));
 });

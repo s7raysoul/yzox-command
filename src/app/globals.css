@@ -919,3 +919,11 @@ fieldset.lecture-seule:disabled input:not([type="checkbox"]) {
 fieldset.lecture-seule:disabled button[type="submit"] {
   display: none;
 }
+
+/* « Voici où iront vos prix » (étape 11) : sur ordinateur, l'extrait du bordereau sort de la colonne de lecture de 760 px
+   (pages en plein écran) pour tenir sans défiler de côté ; au plus 1 200 px, jamais sous le menu. */
+@media (min-width: 64rem) {
+  .bordereau-large {
+    margin-inline: calc((760px - min(1200px, 100vw - var(--menu-largeur) - 48px)) / 2);
+  }
+}

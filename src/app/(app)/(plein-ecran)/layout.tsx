@@ -10,7 +10,10 @@ import { EntrepriseErreur } from "../shell/entreprise-choix";
 export default function PleinEcranLayout({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex min-h-dvh">
-      <MenuLateral />
+      {/* Le fond du menu descend jusqu'en bas d'une page longue (le menu, lui, reste collé en haut pendant le défilement). */}
+      <div className="hidden shrink-0 bg-barre shadow-[inset_-1px_0_0_var(--color-filet)] lg:block">
+        <MenuLateral />
+      </div>
       <div className="relative isolate flex min-w-0 flex-1 flex-col">
         <main
           id="contenu"

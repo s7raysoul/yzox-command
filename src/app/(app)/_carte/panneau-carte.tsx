@@ -77,7 +77,15 @@ export function PanneauCarte({
   /** Une lettre par la poste (ou qui demande l'adresse) : « Pour les lettres par la poste » s'ouvre d'office. */
   poste?: boolean;
   onFermer: (raison: "plus_tard" | "arreter") => void;
-  onEnregistree: (r: { message?: string; repris: number; manquesRestants: ChampCarte[]; reprisDansLaLettre?: Repris[]; valeurs: Record<ChampCarte, string> }) => void;
+  onEnregistree: (r: {
+    message?: string;
+    repris: number;
+    manquesRestants: ChampCarte[];
+    reprisDansLaLettre?: Repris[];
+    valeurs: Record<ChampCarte, string>;
+    /** Les lettres que la carte ne touche pas (enregistrerCarteEntreprise) : leur phrase, et la raison pour la lettre ouverte. */
+    enAttente?: { phrase: string | null; lettreOuverteEnAttente?: "a_reecrire_au_garder" | "reecriture_en_cours" };
+  }) => void;
 }) {
   const [valeurs, setValeurs] = useState<Record<ChampCarte, string> | null>(null);
   const [pour, setPour] = useState<string | null>(null);
@@ -122,7 +130,7 @@ export function PanneauCarte({
         return;
       }
       const reste = r.manques.find((m) => m.companyId === carte.companyId)?.manques ?? [];
-      onEnregistree({ message: r.message, repris: r.repris, manquesRestants: reste, reprisDansLaLettre: r.reprisDansLaLettre, valeurs: { ...v } });
+      onEnregistree({ message: r.message, repris: r.repris, manquesRestants: reste, reprisDansLaLettre: r.reprisDansLaLettre, valeurs: { ...v }, enAttente: r.enAttente });
     });
   }
 
