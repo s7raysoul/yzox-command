@@ -77,3 +77,9 @@ test("étape 14 (9) : jamais « Relancer le chiffrage » quand la relance échou
   assert.equal(proposerRelance(true, { relancable: false }), false);
   assert.equal(proposerRelance(false, { relancable: true }), false);
 });
+
+test("étape 14 : une entreprise sans liste de prix peut ajouter sa série ; la phrase le dit", async () => {
+  const { texteDepotSerie } = await import("./bordereau-ecran");
+  assert.match(texteDepotSerie(0), /sans liste de prix, tous les postes sortent sans prix/);
+  assert.match(texteDepotSerie(120), /bibliothèque de prix \(120 prix\)/);
+});

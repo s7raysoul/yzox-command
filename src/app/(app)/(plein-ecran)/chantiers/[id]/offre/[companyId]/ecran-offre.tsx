@@ -15,7 +15,7 @@ import { Pastille } from "@/kit/pastille";
 import { deNom } from "@/lettres/mots";
 import { formatChf } from "@/offers/outcomes";
 import { FACONS_DEPOT, gesteBordereau, texteFacon, texteReste } from "@/offres/bordereau";
-import { apresTelechargement, avecPoint, boutonDepot, origineDesPrix, proposerRelance, texteAChiffrer, texteSerie } from "@/offres/bordereau-ecran";
+import { apresTelechargement, avecPoint, boutonDepot, origineDesPrix, proposerRelance, texteAChiffrer, texteDepotSerie, texteSerie } from "@/offres/bordereau-ecran";
 import { useBordereauTelecharge } from "@/offres/telechargement-local";
 import { formulaireCorrection } from "@/lettres/correction";
 import { shortDate } from "@/lib/format";
@@ -530,7 +530,7 @@ function CarteBordereau({ d, deposer, tableau }: { d: DonneesOffre; deposer: Rea
           {/* L'échec n'est dit qu'une fois (étape 14, point 9) : la phrase de l'état du chiffrage, en tête, quand elle est là. */}
           {b?.statut === "error" && !b.texte && <p className="pb-2 text-courant font-semibold text-erreur">{avecPoint(`Le chiffrage n'a pas abouti${b.erreur ? ` : ${b.erreur}` : ""}`)}</p>}
           <p className="pb-2 text-courant text-encre-2">
-            Ajoutez la série de prix de l&apos;appel d&apos;offres (Excel ou CSV) : chaque poste est cherché dans votre bibliothèque de prix ({d.prixBibliotheque} prix). Aucun prix n&apos;est inventé : un poste sans équivalent reste à chiffrer.
+            {texteDepotSerie(d.prixBibliotheque)}
           </p>
           {deposer}
         </div>

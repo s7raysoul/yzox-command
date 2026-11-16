@@ -114,3 +114,10 @@ export function apresTelechargement(le: string | null, dateCourte: (iso: string)
 export function proposerRelance(demande: boolean, echec: { relancable: boolean } | null): boolean {
   return demande && (!echec || echec.relancable);
 }
+
+/** Ce que dit l'offre au-dessus du dépôt de la série (étape 14) : avec ou sans liste de prix (jamais « cherché dans 0 prix »). */
+export function texteDepotSerie(prixBibliotheque: number): string {
+  return prixBibliotheque === 0
+    ? "Ajoutez la série de prix de l'appel d'offres (Excel ou CSV) : elle se lit sans liste de prix, tous les postes sortent sans prix, à taper vous-même."
+    : `Ajoutez la série de prix de l'appel d'offres (Excel ou CSV) : chaque poste est cherché dans votre bibliothèque de prix (${prixBibliotheque} prix). Aucun prix n'est inventé : un poste sans équivalent reste à chiffrer.`;
+}
