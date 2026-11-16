@@ -87,3 +87,24 @@ test("une date déjà prévue ne compte que si elle est à partir de demain", ()
   assert.equal(dateEncorePrevue("2026-11-01", AUJ), null);
   assert.equal(dateEncorePrevue(null, AUJ), null);
 });
+
+test("balayage du relecteur : jamais avant demain, jamais après la fin, jamais le jour de la fin quand il reste un jour avant", () => {
+  // Le cas signalé : envoi le mercredi 11 novembre, fin le lundi 23 : les dix jours tombent le samedi 21 → vendredi 20.
+  assert.deepEqual(relanceDetaillee("app", enquete("2026-11-23"), "2026-11-11"), { date: "2026-11-20", finLe: "2026-11-23" });
+  const problemes: string[] = [];
+  for (let a = 0; a < 60; a++) {
+    const auj = addDays("2026-11-01", a);
+    const demain = addDays(auj, 1);
+    for (let f = -3; f < 20; f++) {
+      const fin = addDays(auj, f);
+      for (const via of ["app", "courrier", "telephone"] as const) {
+        const { date, finLe } = relanceDetaillee(via, enquete(fin), auj);
+        if (date < demain) problemes.push(`${via} ${auj} ${fin} → ${date} avant demain`);
+        if (fin >= demain && date > fin) problemes.push(`${via} ${auj} ${fin} → ${date} après la fin`);
+        if (fin > demain && date === fin) problemes.push(`${via} ${auj} ${fin} → ${date} le jour de la fin`);
+        if (finLe && finLe !== fin) problemes.push(`${via} ${auj} ${fin} → finLe ${finLe}`);
+      }
+    }
+  }
+  assert.deepEqual(problemes, []);
+});

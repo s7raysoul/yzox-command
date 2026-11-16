@@ -57,10 +57,15 @@ export function relanceDetaillee(via: SendVia, p: Fenetre | null | undefined, au
     if (!ouvrable) return { date: demain, finLe: fin };
   }
   let jour = nextActionAfterSend({ via, sentDay: envoyeLe, windowEnd: fin, today: aujourdhui });
-  const borneeParLaFin = fin !== null && jour === addDays(fin, -1);
+  let borneeParLaFin = fin !== null && jour === addDays(fin, -1);
+  const vendrediDAvant = (j: string) => addDays(j, jourDeLaSemaine(j) === 6 ? -1 : -2);
   if (weekEnd(jour)) {
-    const j = jourDeLaSemaine(jour);
-    jour = borneeParLaFin ? addDays(jour, j === 6 ? -1 : -2) : addDays(jour, j === 6 ? 2 : 1);
+    const lundi = auJourOuvrable(jour);
+    // Le lundi atteindrait la veille de la fin, ou la fin : on recule au vendredi d'avant (la fin borne la date).
+    if (borneeParLaFin || (fin !== null && fin >= demain && lundi >= addDays(fin, -1))) {
+      jour = vendrediDAvant(jour);
+      borneeParLaFin = fin !== null;
+    } else jour = lundi;
   }
   if (jour < demain) jour = demain;
   jour = auJourOuvrable(jour);
