@@ -34,6 +34,10 @@ export function clientEssai(tables: Record<string, Ligne[]>, fichiers: Record<st
         const projet = (tables.projects ?? []).find((x) => x.id === p);
         if (!projet) return { data: null, error: { code: "P0002", message: "introuvable" } };
         if (projet.offer_deadline && Date.parse(projet.offer_deadline as string) <= client.maintenantEssai) return { data: false, error: null };
+        // 20261116250000 : l'entreprise a choisi une série : on ne chiffre que celle-là.
+        const choix = (tables.dossier_series_choix ?? []).find((x) => x.project_id === p && x.company_id === c);
+        const choisie = choix ? (tables.dossier_series ?? []).find((x) => x.id === choix.serie_id) : undefined;
+        if (emp !== null && choisie && choisie.empreinte !== emp) return { data: false, error: null };
         const e = (tables.estimates ??= []).find((x) => x.project_id === p && x.company_id === c);
         // 20261116220000 : jugé sur la marque de la réservation (reserve_le), sinon la date d'enregistrement ; source_empreinte
         // n'est plus touchée, la marque porte l'empreinte demandée.

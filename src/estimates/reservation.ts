@@ -12,6 +12,8 @@ type Client = SupabaseClient<Database>;
 export const CHIFFRAGE_EN_COURS = "Un chiffrage est déjà en cours pour cette entreprise : attendez sa fin.";
 const OFFRE_DEPOSEE = "L'offre est déposée : son chiffrage ne se modifie plus.";
 const DELAI_PASSE = "Le délai d'offre est passé : le chiffrage ne se relance plus.";
+/** La base a refusé : l'entreprise a choisi une autre série que celle à chiffrer. */
+export const AUTRE_SERIE_CHOISIE = "Cette entreprise a choisi une autre série de prix : choisissez d'abord celle-ci, ou relancez le chiffrage sur la série choisie.";
 
 /** La réservation : le chiffrage, la marque posée par la réservation (reserve_le), et son état d'avant (null : il n'existait pas). */
 export type Reservation = { estimateId: string; reserveLe: string; avant: { status: string; error: string | null } | null };
@@ -101,20 +103,33 @@ export function texteDuChiffrage(
  * Réserve le chiffrage de cette entreprise sur ce chantier par la base (chiffrage_reserver). Rend la réservation (la date
  * qu'elle a posée), ou un refus en clair : offre déposée, délai d'offre passé, chiffrage déjà en cours.
  */
-export async function reserverChiffrage(client: Client, projectId: string, companyId: string): Promise<Reservation | { error: string }> {
+export async function reserverChiffrage(
+  client: Client,
+  projectId: string,
+  companyId: string,
+  /**
+   * L'empreinte (sha256) de la série qui va être chiffrée : la base refuse si l'entreprise a choisi une autre série
+   * (20261116250000) ; deux protections valent mieux qu'une. null : une tâche d'avant, sans série connue.
+   */
+  serieEmpreinte: string | null = null,
+): Promise<Reservation | { error: string }> {
   const { data: avant, error: lecture } = await client.from("estimates").select("id, status, error").eq("project_id", projectId).eq("company_id", companyId).maybeSingle();
   if (lecture) return { error: "Lecture du chiffrage impossible : réessayez." };
-  // Sans empreinte de série : celle du chiffrage d'avant reste, jusqu'à la fin réussie du nouveau.
-  const { data: ok, error } = await client.rpc("chiffrage_reserver", { p_project: projectId, p_company: companyId });
+  const { data: ok, error } = await client.rpc("chiffrage_reserver", { p_project: projectId, p_company: companyId, ...(serieEmpreinte ? { p_serie_empreinte: serieEmpreinte } : {}) });
   if (error) return { error: error.code === "P0002" ? "Projet ou entreprise introuvable." : "Enregistrement impossible : réessayez." };
   if (!ok) {
     // Ce que la base a refusé, dit en clair (elle a vérifié sous verrou ; relu ici pour le mot juste).
-    const [{ data: offre }, { data: projet }] = await Promise.all([
+    const [{ data: offre }, { data: projet }, { data: choix }] = await Promise.all([
       client.from("offer_drafts").select("depose_le").eq("project_id", projectId).eq("company_id", companyId).eq("kind", "offre").maybeSingle(),
       client.from("projects").select("offer_deadline").eq("id", projectId).maybeSingle(),
+      client.from("dossier_series_choix").select("serie_id").eq("project_id", projectId).eq("company_id", companyId).maybeSingle(),
     ]);
     if (offre?.depose_le) return { error: OFFRE_DEPOSEE };
     if (projet?.offer_deadline && Date.parse(projet.offer_deadline) <= Date.now()) return { error: DELAI_PASSE };
+    if (serieEmpreinte && choix?.serie_id) {
+      const { data: choisie } = await client.from("dossier_series").select("empreinte").eq("id", choix.serie_id).maybeSingle();
+      if (choisie && choisie.empreinte !== serieEmpreinte) return { error: AUTRE_SERIE_CHOISIE };
+    }
     return { error: CHIFFRAGE_EN_COURS };
   }
   // La marque de la réservation : reserve_le, posée par la base (20261116220000) ; les écritures de la tâche ne valent que sur elle.

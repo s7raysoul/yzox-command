@@ -343,3 +343,48 @@ test("M-3 : deux séries sans choix se disent ; une lecture ratée n'est jamais 
   }
   assert.deepEqual(journal, [["Chiffrage non lancé", { geste: "Relancer le chiffrage", classe: "TypeError", code: "ECONNRESET" }]]);
 });
+
+test("tour 12, point 1 : chaque réservation porte l'empreinte de la série ; la base refuse une autre série que la choisie, et c'est dit en clair", async () => {
+  const { AUTRE_SERIE_CHOISIE } = await import("./reservation");
+  const { client, admin, tables } = await monde({ estimates: [] });
+  tables.dossier_series.push({ id: "s2", project_id: P, path: "y", name: "Autre (Essai).xlsx", empreinte: "f".repeat(64), lisible: true, deposee_le: "2026-11-16T09:00:00.000Z" });
+  (tables as Record<string, Ligne[]>).dossier_series_choix = [{ project_id: P, company_id: C, serie_id: "s1", choisie_le: "2026-11-16T09:30:00.000Z" }];
+  // Le chiffrage tout seul : sur la série choisie, avec son empreinte.
+  const lances: Ligne[] = [];
+  assert.equal((await chiffrerLesOffres(admin, P, async (p) => void lances.push(p))).lances, 1);
+  assert.deepEqual(client.rpcs.filter((x) => x.nom === "chiffrage_reserver").map((x) => x.args), [{ p_project: P, p_company: C, p_serie_empreinte: "e".repeat(64) }]);
+  // Une réservation pour une autre série que la choisie : refusée par la base, dite en clair, rien de réservé.
+  tables.estimates = [];
+  assert.deepEqual(await reserverChiffrage(admin, P, C, "f".repeat(64)), { error: AUTRE_SERIE_CHOISIE });
+  assert.equal(tables.estimates.length, 0);
+  assert.ok("reserveLe" in (await reserverChiffrage(admin, P, C, "e".repeat(64))));
+});
+
+test("tour 12, point 1 : le dépôt à part est lu, gardé et devient le choix de l'entreprise ; sa réservation porte son empreinte", async () => {
+  const { garderEtChoisirLeDepot } = await import("./series");
+  const { client, admin, tables } = await monde({ estimates: [] });
+  const depot = `${P}/chiffrage/00000000-0000-4000-8000-000000000001/depot.xlsx`;
+  client.fichiers[depot] = await bordereauDEssai();
+  // Une autre entreprise du chantier a choisi la série du dossier : son choix ne bouge pas.
+  (tables as Record<string, Ligne[]>).dossier_series_choix = [{ project_id: P, company_id: "c2", serie_id: "s1", choisie_le: "2026-11-16T09:00:00.000Z" }];
+  const r = await garderEtChoisirLeDepot(admin, P, C, depot, "u1");
+  assert.ok("serieId" in r, JSON.stringify(r));
+  // Gardé dans dossier_series, avec l'empreinte du fichier déposé.
+  const gardee = tables.dossier_series.find((s) => s.id === r.serieId);
+  assert.ok(gardee && gardee.lisible === true && gardee.empreinte === r.empreinte && /^[0-9a-f]{64}$/.test(r.empreinte));
+  assert.deepEqual(
+    (tables.dossier_series_choix ?? []).map((x) => [x.company_id, x.serie_id]).sort(),
+    [
+      [C, r.serieId],
+      ["c2", "s1"],
+    ].sort(),
+  );
+  assert.equal(depot in client.fichiers, false, "le dépôt est retiré");
+  assert.ok("reserveLe" in (await reserverChiffrage(admin, P, C, r.empreinte)));
+  // Un fichier qui ne se lit pas : le vrai message, rien de choisi.
+  const illisible = `${P}/chiffrage/00000000-0000-4000-8000-000000000002/x.xlsx`;
+  client.fichiers[illisible] = new Uint8Array([1, 2, 3]);
+  const refus = await garderEtChoisirLeDepot(admin, P, "c3", illisible, "u1");
+  assert.ok("error" in refus && /illisible/i.test(refus.error), JSON.stringify(refus));
+  assert.ok(!(tables.dossier_series_choix ?? []).some((x) => x.company_id === "c3"));
+});

@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/lib/database.types";
+import { PRICE_BUCKET } from "./library";
 import { lireBordereau, empreinteFichier, nomDuFichier } from "./lecture";
 import { RAISONS } from "./remplir";
 import { rendreLaReservation, reserverChiffrage } from "./reservation";
@@ -128,6 +129,38 @@ export async function garderSeries(admin: Admin, projectId: string, fichiers: { 
   }
   return gardees;
 }
+
+/**
+ * Le dépôt à part sur la page de l'offre (« Aide au chiffrage ») : le fichier déposé est lu et gardé (garderLeDepot), devient
+ * le choix de l'entreprise (serie_choisir : déposer une série est la choisir), puis le dépôt est retiré. Rend la série gardée
+ * (son identifiant et son empreinte, pour réserver le chiffrage avec elle), ou un refus en clair.
+ */
+export async function garderEtChoisirLeDepot(
+  admin: Admin,
+  projectId: string,
+  companyId: string,
+  path: string,
+  par: string | null,
+): Promise<{ serieId: string; empreinte: string } | { error: string }> {
+  const { data: blob, error } = await admin.storage.from(PRICE_BUCKET).download(path);
+  if (error || !blob) return { error: "Fichier introuvable : déposez-le à nouveau." };
+  if (blob.size > MAX_DEPOT_BYTES) return { error: "Le fichier dépasse 20 Mo." };
+  let gardee: { id: string };
+  try {
+    gardee = await garderLeDepot(admin, projectId, { name: path.split("/").pop() ?? "serie-de-prix", data: new Uint8Array(await blob.arrayBuffer()) }, par);
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+  const choix = await choisirLaSerie(admin, projectId, gardee.id, companyId);
+  if (choix.error) return { error: choix.error };
+  const { data: serie } = await admin.from("dossier_series").select("empreinte").eq("id", gardee.id).maybeSingle();
+  if (!serie) return { error: "Série de prix introuvable : déposez-la à nouveau." };
+  await admin.storage.from(PRICE_BUCKET).remove([path]);
+  return { serieId: gardee.id, empreinte: serie.empreinte };
+}
+
+/** Comme MAX_ESTIMATE_FILE_BYTES (run.ts) : un dépôt au-delà ne se lit pas. */
+const MAX_DEPOT_BYTES = 20 * 1024 * 1024;
 
 /**
  * Une série déposée à part sur la page de l'offre : le geste du patron suffit (aucune exigence sur le nom), gardée elle aussi
@@ -287,7 +320,8 @@ export async function chiffrerLesOffres(
       aLaMain.push(o.company_id);
       continue;
     }
-    const r = await reserverChiffrage(admin, projectId, o.company_id);
+    // Avec l'empreinte de la série : la base refuse aussi une autre série que celle choisie par l'entreprise.
+    const r = await reserverChiffrage(admin, projectId, o.company_id, serie.empreinte);
     if ("error" in r) {
       refus = r.error;
       continue;
