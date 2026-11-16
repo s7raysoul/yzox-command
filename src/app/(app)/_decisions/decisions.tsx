@@ -39,6 +39,7 @@ import { avisPortee, entreprisesDuGeste, optionsDuGeste, pourMessage, pourQui, r
 import { texteSuiteGarde, type SuiteGarde } from "./suite-garde";
 import { texteApresReprise, texteConfirmation, texteSuppression, type Reprise } from "./reprise";
 import { entreprisesParNote, proposeesPourGarder, raisonDe } from "./raison";
+import { CartesAuGarder } from "../_carte/cartes-au-garder";
 
 // Module commun des décisions (lot 3) : les gestes d'Aujourd'hui (cartes du téléphone et colonnes de l'ordinateur, rendues
 // toutes deux, une seule visible), de la liste des chantiers par étape (/chantiers) et de la page d'un chantier
@@ -101,6 +102,8 @@ type ArgsDecider = {
   geste: string;
   /** Le message juste une fois la réponse arrivée (ce qui s'est vraiment passé) ; null : le texte par défaut. */
   texteApres?: (r: Resultat) => string | null;
+  /** Après un geste réussi (écrit) : « Garder » ouvre ensuite la carte des entreprises gardées qui en ont besoin. */
+  apres?: (r: Resultat) => void;
 };
 
 type Resultat = TriageResult & { entreprises?: string[]; reseau?: boolean; suite?: SuiteGarde | null; ecrites?: string[]; laissees?: string[] };
@@ -208,6 +211,8 @@ export function Decisions({
   const [erreurs, setErreurs] = useState<Map<string, string>>(new Map());
   // coches : en « Toutes », les entreprises encore à décider pour qui l'écart ou le report vaudra (toutes cochées d'avance,
   // décochables) ; avec une entreprise choisie, elle seule.
+  // Les entreprises que « Garder » vient de garder : leur carte est demandée ensuite, si elle est incomplète (_carte/).
+  const [demandeCartes, setDemandeCartes] = useState<{ ids: string[]; numero: number } | null>(null);
   const [aEcarter, setAEcarter] = useState<{ ligne: LigneChantier; index: number; liste: ListeDecidable; vue: "raisons" | "plus_tard"; coches: string[] } | null>(null);
   /**
    * Panneau « Changer », figé à son ouverture : la décision en place (sa pile d'annulations et ses entreprises), jamais relue au
@@ -378,6 +383,7 @@ export function Decisions({
           const laissees = r.laissees?.length ? texteLaissees(MOT_GESTE[decision], noms(r.ecrites ?? []), noms(r.laissees), r.laissees.length > 1) : null;
           const juste = avis ?? (laissees ? `${nomDe(ligne)} : ${laissees}` : null) ?? args.texteApres?.(r) ?? texte;
           montrer(juste, { annuler, onFin: () => retirerSi(cle, jeton), voir: args.voir });
+          args.apres?.(r);
         });
     },
     [annulerLigne, direErreur, majSi, montrer, noms, poser, prendre, rendre, retirerSi, router],
@@ -403,6 +409,8 @@ export function Decisions({
         texteApres: (r) => texteGarde(ligne, noms(r.entreprises ?? ids), r.suite),
         motsAttendus: ["Gardé"],
         geste: `Garder ${nomDe(ligne)}`,
+        // La carte de l'entreprise après le geste, jamais avant (lot 4) : « Garder » reste un seul appui.
+        apres: (r) => setDemandeCartes((d) => ({ ids: r.ecrites?.length ? r.ecrites : (r.entreprises ?? ids), numero: (d?.numero ?? 0) + 1 })),
       });
     },
     [decider, lienEntreprise, noms, optionsGeste],
@@ -759,6 +767,7 @@ export function Decisions({
   return (
     <Contexte value={valeur}>
       {children}
+      <CartesAuGarder demande={demandeCartes} />
       <p role="status" aria-live="polite" className="sr-only">
         {annonce ? <span key={annonce.n}>{annonce.texte}</span> : null}
       </p>
