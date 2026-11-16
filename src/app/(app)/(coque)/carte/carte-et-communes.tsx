@@ -6,6 +6,7 @@ import { Carte } from "@/kit/carte";
 import { LieuEtCanton, Ligne } from "@/kit/ligne";
 import type { AreaMark } from "@/map/territory";
 import { MapLoader } from "./map-loader";
+import { nomCommune } from "./phrases";
 import type { MapBase, MapData, MapFocus } from "./types";
 
 /**
@@ -45,7 +46,7 @@ export function CarteEtCommunes({
                 pastille={<MapPin />}
                 tonPastille={c.closingToday ? "presse" : "neutre"}
                 // « Carouge (GE) » s'écrit « Carouge, GE » : le canton n'est pas dit deux fois.
-                titre={<LieuEtCanton lieu={c.label.replace(/\s*\([A-Z]{2}\)\s*$/, "") || c.label} canton={canton} />}
+                titre={<LieuEtCanton lieu={nomCommune(c.label)} canton={canton} />}
                 titreSurDeuxLignes
                 sousTitre={c.closingToday ? "Au moins un ferme aujourd'hui" : c.closingSoon ? "Au moins un ferme d'ici 7 jours" : undefined}
                 sousTitreLong

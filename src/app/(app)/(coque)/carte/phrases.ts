@@ -15,3 +15,8 @@ export function phraseFiltres(sorte: string | undefined, canton: string | undefi
   const parties = [sorte, canton].filter(Boolean);
   return `${parties.length > 0 ? parties.join(", ") : "Tous les chantiers"}, ${jours} jours`;
 }
+
+/** Le nom d'une commune sans le canton recopié entre parenthèses (« Carouge (GE) » : « Carouge ») : le canton est dit à côté. */
+export function nomCommune(label: string): string {
+  return label.replace(/\s*\([A-Z]{2}\)\s*$/, "").trim() || label;
+}
