@@ -178,3 +178,31 @@ test("découpage : jamais après une abréviation, une initiale ou un nombre ; s
     assert.match(p, /^[A-ZÀ-Ý«"]|^Madame/, p.slice(0, 30));
   }
 });
+
+test("seul tenant sans « Madame, Monsieur, » : l'objet s'arrête à la première fin de phrase, il ne reste pas tout en gras", () => {
+  const t = "Objet : rénovation de la villa. Nous vous écrivons au sujet du chantier à Lausanne. Nous restons à votre disposition.";
+  const r = decouperLettre(t);
+  assert.equal(r.subject, "Objet : rénovation de la villa.");
+  assert.deepEqual(r.paragraphs, ["Nous vous écrivons au sujet du chantier à Lausanne.", "Nous restons à votre disposition."]);
+  // Jamais après une abréviation : « M. Dupont » reste dans l'objet.
+  assert.equal(decouperLettre("Objet : villa de M. Dupont à Pully. Nous vous écrivons.").subject, "Objet : villa de M. Dupont à Pully.");
+  // Sans aucune fin de phrase : l'objet reste la ligne (rien n'est inventé).
+  assert.equal(decouperLettre("Objet : offre pour la villa").subject, "Objet : offre pour la villa");
+});
+
+test("découpage : après « nombre + point » quand ce n'est ni une date ni un numéro ; aucun caractère perdu", () => {
+  const phrase = (i: number) => `Nous avons parlé avec M. Dupont du chantier ${i}, à Lausanne, ch. des Vignes 3.`;
+  const t = `Madame, Monsieur, ${Array.from({ length: 12 }, (_, i) => phrase(i)).join(" ")}`;
+  const { paragraphs } = decouperLettre(t);
+  assert.ok(paragraphs.length >= 3, `${paragraphs.length} paragraphes`);
+  assert.ok(paragraphs.every((p) => p.length <= 500));
+  assert.ok(paragraphs.slice(1, -1).every((p) => p.endsWith("Vignes 3.")), "coupé après « Vignes 3. »");
+  assert.equal(sansBlancs(paragraphs.join("")), sansBlancs(t.replace("Madame, Monsieur,", "Madame, Monsieur,")));
+  // Une année en fin de phrase se coupe ; une date, un article, un numéro jamais.
+  const annees = `Madame, Monsieur, ${Array.from({ length: 12 }, (_, i) => `Le chantier ${i} commencera au printemps de l'année 2026.`).join(" ")}`;
+  assert.ok(decouperLettre(annees).paragraphs.every((p) => p.length <= 500));
+  for (const avant of ["le 12.", "art. 12.", "n° 4.", "p. 3.", "al. 2."]) {
+    const x = `Madame, Monsieur, ${Array.from({ length: 30 }, () => `Voir ${avant} Ensuite`).join(" ")}`;
+    assert.ok(decouperLettre(x).paragraphs.every((p) => !p.startsWith("Ensuite")), avant);
+  }
+});

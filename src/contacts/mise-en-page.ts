@@ -20,13 +20,24 @@ const FIN_DE_PHRASE_RE = /[.!?]["»”)\]]*(\s+)(?=[«"“(]?[A-ZÀ-ÖØ-Ý])/gu
 // Ce qui précède un point sans finir une phrase : abréviations courantes, initiales, nombres (« le 12. », « 5 m. »).
 const ABREVIATIONS = new Set(["m", "mm", "mme", "mmes", "mlle", "dr", "pr", "me", "ch", "rte", "av", "bd", "ex", "etc", "n", "no", "n°", "art", "al", "cf", "env", "tél", "tel", "réf", "ref", "st", "ste", "vol", "chap", "p", "pp", "fig", "min", "max", "sàrl", "sa"]);
 
-/** La coupure après ce point est-elle une vraie fin de phrase ? (pas après une abréviation, une initiale ni un nombre). */
+// Ce qui précède un nombre suivi d'un point quand ce n'est pas une fin de phrase : une date (« le 12. »), un numéro d'article,
+// d'alinéa, de chiffre ou de page (« art. 12. », « n° 4. », « p. 3. »).
+const AVANT_UN_NUMERO = new Set(["le", "du", "au", "des", "dès", "des", "jusqu'au", "art", "al", "n", "no", "n°", "nr", "p", "pp", "page", "pages", "ch", "chiffre", "let", "lettre", "cf", "vol", "fig", "chap", "chapitre", "point", "section", "ss", "§"]);
+
+/**
+ * La coupure après ce point est-elle une vraie fin de phrase ? Pas après une abréviation ni une initiale ; après un nombre,
+ * seulement quand ce n'est ni une date ni un numéro (« ch. des Vignes 3. Nous », « … en 2026. Nous » se coupent ; « le 12. »,
+ * « art. 12. », « n° 4. » non).
+ */
 function finDePhrase(texte: string, point: number): boolean {
   if (texte[point] !== ".") return true;
   const avant = texte.slice(0, point);
   const mot = /([\p{L}\p{N}°]+)$/u.exec(avant)?.[1] ?? "";
   if (mot === "") return true;
-  if (/^\p{N}+$/u.test(mot)) return false;
+  if (/^\p{N}+$/u.test(mot)) {
+    const precedent = /([\p{L}\p{N}°§']+)\.?\s*$/u.exec(avant.slice(0, avant.length - mot.length))?.[1] ?? "";
+    return precedent !== "" && !AVANT_UN_NUMERO.has(precedent.toLowerCase()) && !/^\p{N}+$/u.test(precedent);
+  }
   if (/^\p{L}$/u.test(mot)) return false;
   // « p. ex. » : le « ex » d'une abréviation en deux mots.
   return !ABREVIATIONS.has(mot.toLowerCase());
@@ -65,12 +76,19 @@ function couperLongs(paragraphe: string): string[] {
 /**
  * Où l'objet d'une lettre d'un seul tenant s'arrête : à la première formule d'appel après une fin de phrase (ou « : »), qui ne
  * suit pas directement « Objet : » (« Objet : Monsieur Dupont, villa. Madame, Monsieur, … » coupe avant « Madame ») ; sinon à
- * la première formule générique (« Madame, Monsieur, »), même sans point avant ; null : l'objet est toute la ligne.
+ * la première formule générique (« Madame, Monsieur, »), même sans point avant ; sinon à la première fin de phrase ; null :
+ * l'objet est toute la ligne.
  */
 function coupureDeLObjet(subject: string): number | null {
   const apresObjet = (/^objet\s*:\s*/i.exec(subject)?.[0].length ?? 0);
   for (const m of subject.matchAll(new RegExp(FORMULE_RE.source, "gu"))) if (m.index > apresObjet) return m.index;
   for (const m of subject.matchAll(FORMULE_SANS_POINT_RE)) if (m.index > apresObjet) return m.index;
+  // Sans formule d'appel : l'objet s'arrête à la première vraie fin de phrase (il ne reste pas tout en gras).
+  for (const m of subject.matchAll(FIN_DE_PHRASE_RE)) {
+    const point = m.index + m[0].search(/[.!?]/);
+    const suite = m.index + m[0].length;
+    if (point > apresObjet && suite < subject.length && finDePhrase(subject, point)) return suite;
+  }
   return null;
 }
 
