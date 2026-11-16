@@ -7,8 +7,7 @@
 begin isolation level repeatable read;
 set local client_min_messages = warning;
 
--- Les colonnes : mêmes noms, types et valeurs permises que project_contacts ; facultatives, sans valeur par défaut ; nulles
--- pour toutes les lignes existantes.
+-- Les colonnes : mêmes noms, types et valeurs permises que project_contacts ; facultatives, sans valeur par défaut.
 do $$
 begin
   assert (select string_agg(column_name || ':' || data_type || ':' || is_nullable || ':' || coalesce(column_default, '-'), ' ' order by column_name)
@@ -28,9 +27,8 @@ begin
     = (select pg_get_constraintdef(oid) from pg_constraint where conname = 'project_contacts_channel_check'), 'canal : mêmes valeurs';
   assert (select pg_get_constraintdef(oid) from pg_constraint where conname = 'offer_drafts_recipient_kind_check')
     = (select pg_get_constraintdef(oid) from pg_constraint where conname = 'project_contacts_recipient_kind_check'), 'destinataire : mêmes valeurs';
-  assert not exists (select 1 from public.offer_drafts
-                     where channel is not null or recipient_kind is not null or recipient_name is not null
-                       or recipient_address is not null or recipient_phone is not null), 'lignes existantes : rien de rempli';
+  -- (« Rien de rempli pour les lignes existantes » n'était vrai que juste après la migration : retiré le 16.11.2026, des
+  -- lettres ont depuis un canal et un destinataire.)
   -- Aucune vue ne les montre ; pas de droit par colonne ; pas de diffusion en temps réel.
   assert not exists (select 1 from information_schema.view_column_usage
                      where table_schema = 'public' and table_name = 'offer_drafts'
