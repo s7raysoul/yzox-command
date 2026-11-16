@@ -54,7 +54,14 @@ test("la relance proposée : son texte, sa date ; par e-mail seulement pour une 
 
 test("envoyer la relance : seulement celle de cette lettre, sans crochet ; une lettre par la poste est refusée par le chemin existant", async () => {
   assert.deepEqual(await envoyerRelanceDeLaLettre(fauxClient({ follow_ups: [relance({ draft_id: "autre" })] }), "d1", "f1"), { error: "Relance introuvable." });
-  assert.deepEqual(await envoyerRelanceDeLaLettre(fauxClient({ follow_ups: [relance({ body: "Texte [Téléphone]" })] }), "d1", "f1"), { error: crochetRestant("[Téléphone]") });
+  // Le refus des crochets est fait par sendFollowUp, sur le texte qu'il lit (avec la lettre partie par e-mail).
+  const parEmail = { offer_drafts: { status: "envoye", channel: "email", sent_via: "app", companies: ENTREPRISE }, quotes: null, quote_id: null };
+  assert.deepEqual(await envoyerRelanceDeLaLettre(fauxClient({ follow_ups: [relance({ ...parEmail, body: "Texte [Téléphone]" })] }), "d1", "f1"), { error: crochetRestant("[Téléphone]") });
+  // C1 : dans une relance de lettre, « [lien d'acceptation] » partirait tel quel : refusé.
+  assert.deepEqual(
+    await envoyerRelanceDeLaLettre(fauxClient({ follow_ups: [relance({ ...parEmail, body: "Voici le lien : [lien d'acceptation]" })] }), "d1", "f1"),
+    { error: crochetRestant("[lien d'acceptation]") },
+  );
   // sendFollowUp lit la relance avec sa lettre : partie par la poste, il refuse (aucun e-mail).
   const tables = { follow_ups: [relance({ offer_drafts: { status: "envoye", channel: "courrier", sent_via: "courrier", companies: ENTREPRISE }, quotes: null, quote_id: null })] };
   assert.deepEqual(await envoyerRelanceDeLaLettre(fauxClient(tables), "d1", "f1"), { error: "Cette lettre est partie par la poste : relancez par courrier ou par téléphone, pas par e-mail." });

@@ -389,7 +389,7 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
         const companyId = f.offer_drafts?.company_id ?? f.quotes?.company_id;
         const company = companyId ? companyById.get(companyId) : undefined;
         // Un crochet resté dans la relance ou la signature : pas de lien de messagerie (l'envoi est refusé aussi).
-        if (!f.recipient_email || !company || withMail.has(company.id) || refusDesCrochets(ecritsDeLaRelance(f.subject, f.body, ACCEPT_LINK_MARKER), signatureBlock(company))) return [];
+        if (!f.recipient_email || !company || withMail.has(company.id) || refusDesCrochets(ecritsDeLaRelance(f.subject, f.body, f.quote_id ? ACCEPT_LINK_MARKER : null), signatureBlock(company))) return [];
         return [
           (async () => {
             const body = f.quote_id ? fillAcceptLink(f.body, await followUpAcceptUrl(f.quote_id)) : f.body;
