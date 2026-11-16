@@ -16,6 +16,7 @@ import {
   type ClientSaisi,
   type FicheDuCarnet,
 } from "@/quotes/carnet";
+import { abandonnerDevis, annulerAbandon, type AvantAbandon } from "@/quotes/abandon";
 import { copierDevis } from "@/quotes/copie";
 import { lireLesDevisParEtat, type DevisParEtat } from "@/quotes/par-etat";
 import { avecPrix, corrigerLesPostes, enOption, reglerLeDevis, sansLePoste } from "@/quotes/postes";
@@ -223,4 +224,27 @@ export async function rattacherLeDevis(quoteId: string, clientId: string): Promi
 export async function lireLesDevis(companyId: string | null = null): Promise<DevisParEtat> {
   const { supabase } = await requireUser();
   return lireLesDevisParEtat(supabase, { companyId: companyId && UUID_RE.test(companyId) ? companyId : null });
+}
+
+/**
+ * « Abandonner ce devis » sur un devis envoyé (ou pas encore) : classé perdu, avec la raison facultative (interne) ; ni la
+ * note ni le montant du suivi ne changent ; plus de relance. Rend `avant`, à passer à annulerLAbandonDuDevis.
+ */
+export async function abandonnerUnDevisEnvoye(quoteId: string, raison?: string | null): Promise<ResultatDevis & { avant?: AvantAbandon }> {
+  const { supabase } = await requireUser();
+  const r = await abandonnerDevis(supabase, String(quoteId), raison);
+  if ("error" in r) return { error: r.error };
+  rafraichir(r.companyId, String(quoteId));
+  revalidatePath("/suivi");
+  return { message: "Devis abandonné : il est classé perdu.", avant: r.avant };
+}
+
+/** « Annuler » l'abandon : le devis reprend exactement son état d'avant (résultat, date, raison, prochaine action). */
+export async function annulerLAbandonDuDevis(quoteId: string, avant: AvantAbandon): Promise<ResultatDevis> {
+  const { supabase } = await requireUser();
+  const r = await annulerAbandon(supabase, String(quoteId), avant);
+  if ("error" in r) return { error: r.error };
+  rafraichir(r.companyId, String(quoteId));
+  revalidatePath("/suivi");
+  return { message: "Le devis revient parmi les devis en cours." };
 }
