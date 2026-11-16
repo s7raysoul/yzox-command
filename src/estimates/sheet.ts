@@ -14,25 +14,91 @@ function extension(name: string) {
   return name.toLowerCase().split(".").pop() ?? "";
 }
 
-/** Première feuille qui contient des données ; une cellule fusionnée garde son texte seulement dans sa première case. */
-async function readXlsx(data: Uint8Array): Promise<Table> {
+/** Le tableau d'une feuille ; une cellule fusionnée garde son texte seulement dans sa première case. */
+function tableDe(sheet: ExcelJS.Worksheet): Table {
+  const rows: Table = [];
+  sheet.eachRow({ includeEmpty: false }, (row, rowNumber) => {
+    if (rowNumber > MAX_ROWS) return;
+    const cells: string[] = [];
+    row.eachCell({ includeEmpty: false }, (cell, column) => {
+      if (column > MAX_COLUMNS) return;
+      cells[column - 1] = cell.type === ExcelJS.ValueType.Merge ? "" : cellText(cell.value).trim();
+    });
+    rows[rowNumber - 1] = Array.from(cells, (c) => c ?? "");
+  });
+  return Array.from(rows, (r) => r ?? []);
+}
+
+async function chargerClasseur(data: Uint8Array) {
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.load(Buffer.from(data) as unknown as ArrayBuffer);
+  return workbook;
+}
+
+/** Première feuille qui contient des données (bibliothèque de prix). */
+async function readXlsx(data: Uint8Array): Promise<Table> {
+  const workbook = await chargerClasseur(data);
   for (const sheet of workbook.worksheets) {
-    const rows: Table = [];
-    sheet.eachRow({ includeEmpty: false }, (row, rowNumber) => {
-      if (rowNumber > MAX_ROWS) return;
-      const cells: string[] = [];
-      row.eachCell({ includeEmpty: false }, (cell, column) => {
-        if (column > MAX_COLUMNS) return;
-        cells[column - 1] = cell.type === ExcelJS.ValueType.Merge ? "" : cellText(cell.value).trim();
-      });
-      rows[rowNumber - 1] = Array.from(cells, (c) => c ?? "");
-    });
-    const table = Array.from(rows, (r) => r ?? []);
+    const table = tableDe(sheet);
     if (table.some((r) => r.some(Boolean))) return table;
   }
   return [];
+}
+
+/** L'état d'une case lue dans le classeur (pour la remplir ensuite sans rien écraser). */
+export type EtatCase = "vide" | "formule" | "nombre" | "texte" | "fusionnee";
+export type InfoCase = { etat: EtatCase; verrouillee: boolean };
+
+/** Une feuille du classeur : son nom, son rang (1 pour la première), son tableau, et l'état de chacune de ses cases. */
+export type Feuille = { nom: string; rang: number; rows: Table; infoCase: (ligne: number, colonne: number) => InfoCase };
+
+/** « E12 » pour la ligne 12, colonne 5 (1 pour A). */
+export function referenceCase(ligne: number, colonne: number) {
+  let lettres = "";
+  for (let c = colonne; c > 0; c = Math.floor((c - 1) / 26)) lettres = String.fromCharCode(65 + ((c - 1) % 26)) + lettres;
+  return `${lettres}${ligne}`;
+}
+
+function infoDe(sheet: ExcelJS.Worksheet, ligne: number, colonne: number): InfoCase {
+  const cell = sheet.getCell(ligne, colonne);
+  // Feuille protégée : une case est verrouillée sauf si son style la déverrouille (la règle d'Excel).
+  const protegee = (sheet as unknown as { sheetProtection?: { sheet?: boolean } }).sheetProtection?.sheet;
+  const verrouillee = Boolean(protegee) && cell.protection?.locked !== false;
+  if (cell.type === ExcelJS.ValueType.Merge) return { etat: "fusionnee", verrouillee };
+  if (cell.formula || (cell.value && typeof cell.value === "object" && ("formula" in cell.value || "sharedFormula" in cell.value))) {
+    return { etat: "formule", verrouillee };
+  }
+  if (typeof cell.value === "number") return { etat: "nombre", verrouillee };
+  return { etat: cellText(cell.value).trim() === "" ? "vide" : "texte", verrouillee };
+}
+
+/**
+ * Toutes les feuilles d'un classeur .xlsx ou .xlsm (série de prix d'un appel d'offres), ou l'unique feuille d'un CSV. Les
+ * autres formats sont refusés avec un message en français (readTable).
+ */
+export async function readWorkbook(data: Uint8Array, fileName: string): Promise<Feuille[]> {
+  const ext = extension(fileName);
+  if (ext === "xlsx" || ext === "xlsm") {
+    let workbook: ExcelJS.Workbook;
+    try {
+      workbook = await chargerClasseur(data);
+    } catch {
+      throw new Error("Fichier Excel illisible : enregistrez-le à nouveau au format .xlsx.");
+    }
+    return workbook.worksheets.map((sheet, i) => ({ nom: sheet.name, rang: i + 1, rows: tableDe(sheet), infoCase: (l, c) => infoDe(sheet, l, c) }));
+  }
+  const rows = await readTable(data, fileName);
+  return [
+    {
+      nom: "CSV",
+      rang: 1,
+      rows,
+      infoCase: (l, c) => {
+        const texte = rows[l - 1]?.[c - 1] ?? "";
+        return { etat: texte === "" ? "vide" : "texte", verrouillee: false };
+      },
+    },
+  ];
 }
 
 /** UTF-8, ou Windows-1252 (export Excel suisse) si le texte contient des caractères invalides. */
@@ -103,7 +169,7 @@ export function parseCsv(text: string, delimiter = detectDelimiter(text)): Table
 /** Lit un fichier .xlsx ou .csv (les autres formats sont refusés avec un message en français). */
 export async function readTable(data: Uint8Array, fileName: string): Promise<Table> {
   const ext = extension(fileName);
-  if (ext === "xlsx") {
+  if (ext === "xlsx" || ext === "xlsm") {
     try {
       return await readXlsx(data);
     } catch {
@@ -112,7 +178,7 @@ export async function readTable(data: Uint8Array, fileName: string): Promise<Tab
   }
   if (ext === "csv" || ext === "txt") return parseCsv(decodeCsv(data));
   if (ext === "xls") throw new Error("Ancien format Excel (.xls) : enregistrez le fichier au format .xlsx.");
-  throw new Error("Format non pris en charge : fichier Excel (.xlsx) ou CSV uniquement.");
+  throw new Error("Format non pris en charge : fichier Excel (.xlsx, .xlsm) ou CSV uniquement.");
 }
 
 /** En-tête comparable : minuscules, sans accents ni ponctuation. */

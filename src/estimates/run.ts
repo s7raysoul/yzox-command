@@ -2,8 +2,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/lib/database.types";
 import { PRICE_BUCKET, loadPriceItems } from "./library";
 import { ESTIMATE_MODEL, matchPositions } from "./match";
-import { estimateTotal, parsePositions } from "./positions";
-import { readTable } from "./sheet";
+import { estimateTotal, parsePositionsDuClasseur } from "./positions";
+import { readWorkbook } from "./sheet";
 
 type Admin = SupabaseClient<Database>;
 
@@ -58,7 +58,8 @@ export async function runEstimate(
     if (downloadError || !blob) throw new Error("Fichier introuvable : déposez-le à nouveau.");
     if (blob.size > MAX_ESTIMATE_FILE_BYTES) throw new Error("Le fichier dépasse 20 Mo.");
 
-    const parsed = parsePositions(await readTable(new Uint8Array(await blob.arrayBuffer()), fileName));
+    // Toutes les feuilles, avec la case du prix de chaque poste (pour remplir ensuite le bordereau de l'adjudicateur).
+    const parsed = parsePositionsDuClasseur(await readWorkbook(new Uint8Array(await blob.arrayBuffer()), fileName));
     if (parsed.positions.length === 0) {
       throw new Error("Aucune position avec une quantité dans ce fichier : vérifiez les colonnes « Désignation » et « Quantité ».");
     }
@@ -92,6 +93,8 @@ export async function runEstimate(
       positions: result.positions.length,
       matched: result.positions.filter((p) => p.unit_price !== null).length,
       skippedRows: parsed.skipped,
+      // Postes qui demandent un prix sans quantité (« p.m. ») : jamais rapprochés, à chiffrer à la main.
+      sansQuantite: parsed.sansQuantite.length,
       truncated,
       failedChunks: result.failed,
       libraryTruncated: result.libraryTruncated,

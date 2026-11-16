@@ -1,0 +1,47 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import ExcelJS from "exceljs";
+import { bordereauDEssai } from "./bordereau-essai";
+import { parsePositions, parsePositionsDuClasseur } from "./positions";
+import { readWorkbook, referenceCase } from "./sheet";
+
+// Lecture fidèle d'une série de prix (lot 4, bordereau) : toutes les feuilles, la case du prix de chaque poste et son état,
+// les postes sans quantité. Classeur fabriqué ici, textes marqués « [Essai] » : aucun fichier réel d'un adjudicateur.
+
+test("lecture fidèle : toutes les feuilles, la case du prix et du montant, l'état de la case, la page de garde ignorée", async () => {
+  const lu = parsePositionsDuClasseur(await readWorkbook(await bordereauDEssai(), "serie.xlsx"));
+  assert.deepEqual(
+    lu.positions.map((p) => [p.feuille, p.feuille_rang, p.position, p.row, p.case_prix, p.case_total, p.etat_case_prix, p.case_verrouillee]),
+    [
+      ["CFC 281", 2, "281.100", 5, "E5", "F5", "vide", false],
+      ["CFC 281", 2, "281.200", 6, "E6", "F6", "vide", false],
+      ["CFC 281", 2, "281.300", 7, "E7", "F7", "formule", true],
+      ["CFC 281", 2, "281.400", 8, "E8", "F8", "vide", false],
+      ["CFC 281", 2, "281.500", 9, "E9", "F9", "nombre", false],
+      ["CFC 282", 3, "282.100", 2, "E2", "F2", "vide", false],
+    ],
+  );
+  assert.equal(lu.positions[4].quantity, 1, "« fft » : une unité");
+  assert.equal(lu.positions[0].context, "281 [Essai] Chapes et carrelages");
+  // Le poste sans quantité : signalé à part, jamais rapproché.
+  assert.deepEqual(lu.sansQuantite, [{ feuille: "CFC 281", feuille_rang: 2, row: 10, position: "281.600", designation: "[Essai] Joints de dilatation (p.m.)", unit: "m", case_prix: "E10" }]);
+});
+
+test("lecture fidèle : .xlsm lu comme .xlsx ; .xls et PDF refusés en clair ; aucune feuille lisible : l'erreur de l'en-tête", async () => {
+  const data = await bordereauDEssai();
+  assert.equal(parsePositionsDuClasseur(await readWorkbook(data, "serie.xlsm")).positions.length, 6);
+  await assert.rejects(readWorkbook(data, "serie.xls"), /Ancien format Excel \(\.xls\)/);
+  await assert.rejects(readWorkbook(data, "serie.pdf"), /Format non pris en charge/);
+  const vide = new ExcelJS.Workbook();
+  vide.addWorksheet("Garde").addRow(["[Essai] Rien que du texte"]);
+  const feuilles = await readWorkbook(new Uint8Array(await vide.xlsx.writeBuffer()), "x.xlsx");
+  assert.throws(() => parsePositionsDuClasseur(feuilles), /Ligne d'en-tête introuvable/);
+});
+
+test("lecture d'un tableau (CSV, bibliothèque) : comme avant, sans renseignement de case", async () => {
+  const rows = [["Pos.", "Désignation", "Quantité", "Unité"], ["1", "[Essai] Poste", "3", "m2"], ["2", "[Essai] Titre"], ["3", "[Essai] Autre", "2", "pce"]];
+  const { positions } = parsePositions(rows);
+  assert.deepEqual(Object.keys(positions[0]).sort(), ["confidence", "context", "designation", "item_label", "matched_item_id", "note", "position", "quantity", "row", "total", "unit", "unit_price"]);
+  assert.deepEqual(positions.map((p) => [p.row, p.position, p.quantity, p.context]), [[2, "1", 3, null], [4, "3", 2, "2 [Essai] Titre"]]);
+  assert.deepEqual([referenceCase(12, 5), referenceCase(1, 26), referenceCase(3, 27), referenceCase(7, 53)], ["E12", "Z1", "AA3", "BA7"]);
+});
