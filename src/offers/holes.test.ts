@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { OfferContent } from "./draft";
@@ -83,8 +83,16 @@ test("motif : les jetons de l'exemple, dans l'ordre de content_holes (prise de c
 
 test("motif et champs : les mêmes que la migration (content_holes, content_texts)", () => {
   const sql = readFileSync(join(process.cwd(), "supabase/migrations/20261105100000_mise_en_couleur.sql"), "utf8");
-  // Le motif écrit dans regexp_count de content_holes.
-  assert.ok(sql.includes(`regexp_count(t.texte, '${PLACEHOLDER_RE.source}', 1, 'i')`), "motif de content_holes");
+  // Le motif de content_holes : celui de la dernière migration qui la définit ; tant que 20261116160000 (« tout crochet
+  // compte ») n'est pas dans cette branche, son motif recopié ici, tel qu'écrit dans la migration de l'agent de la base.
+  const MOTIF_20261116160000 = String.raw`\[\s*[àaÀA]\s+compl[éeÉE]ter[^\]\n]*\]?|\[(?!\s*(?:essai|sic|\d+(?:\s*[,;–-]\s*\d+)*)\s*\])[^\[\]\n]{0,200}\]`;
+  const dossier = join(process.cwd(), "supabase/migrations");
+  const derniere = readdirSync(dossier)
+    .filter((f) => f.endsWith(".sql") && /create function public\.content_holes/i.test(readFileSync(join(dossier, f), "utf8")))
+    .sort()
+    .pop()!;
+  if (derniere >= "20261116160000") assert.ok(readFileSync(join(dossier, derniere), "utf8").includes(`regexp_count(t.texte, '${PLACEHOLDER_RE.source}', 1, 'i')`), `motif de ${derniere}`);
+  else assert.equal(PLACEHOLDER_RE.source, MOTIF_20261116160000, "motif de 20261116160000");
   assert.equal(PLACEHOLDER_RE.flags, "gi");
   const corps = sql.slice(sql.indexOf("create function public.content_texts"), sql.indexOf("create function public.content_holes"));
   const tableau = (re: RegExp) => [...(corps.match(re)?.[1].matchAll(/'([a-z_]+)'/g) ?? [])].map((m) => m[1]);
@@ -206,4 +214,15 @@ test("valeur de la fiche : le champ du trou, jamais la signature", () => {
   assert.equal(valeurDeFiche({ champ_fiche: "localite" }, fiche), null);
   assert.equal(valeurDeFiche({ champ_fiche: "signature" }, fiche), null);
   assert.equal(valeurDeFiche({ champ_fiche: null }, fiche), null);
+});
+
+test("tout crochet compte (20261116160000) : « [Nom du signataire] » se remplit par son rang et son texte exact, comme la base le rend", () => {
+  const texte = "Madame, Monsieur,\n\nNous sommes [à compléter : raison sociale], voir [1] et [2, 3] ; [sic] ; [Essai] ; joignez-nous au [Téléphone].\n\nMeilleures salutations\n[Nom, fonction, téléphone – à compléter]\n[Nom du signataire]\n[]";
+  const jetons = [...texte.matchAll(new RegExp(PLACEHOLDER_RE.source, PLACEHOLDER_RE.flags))].map((m) => m[0]);
+  assert.deepEqual(jetons, ["[à compléter : raison sociale]", "[Téléphone]", "[Nom, fonction, téléphone – à compléter]", "[Nom du signataire]", "[]"], "ni [1], ni [2, 3], ni [sic], ni [Essai]");
+  const content = { ...EXEMPLE, email_body: texte };
+  const rempli = remplirTrou(content, { champ: "email_body", indice: null, rang: 4, jeton: "[Nom du signataire]" }, "Jean Essai");
+  assert.ok(rempli?.email_body.endsWith("[Nom, fonction, téléphone – à compléter]\nJean Essai\n[]"));
+  // Le jeton attendu à ce rang n'y est plus (texte changé) : rien.
+  assert.equal(remplirTrou(content, { champ: "email_body", indice: null, rang: 4, jeton: "[Fonction]" }, "x"), null);
 });

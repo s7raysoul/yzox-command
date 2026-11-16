@@ -559,6 +559,18 @@ test("adresse refusée par le serveur : la lettre n'est pas notée partie, l'éc
   const refuse: Transport = async () => {
     throw Object.assign(new Error(ADRESSE_REFUSEE), { code: "EENVELOPE", moment: "avant", adresseRefusee: true });
   };
-  assert.deepEqual(await sendSavedDraft(fauxClient(lignes), "d1", { envoyer: refuse }), { error: ADRESSE_REFUSEE });
+  assert.deepEqual(await sendSavedDraft(fauxClient(lignes), "d1", { envoyer: refuse }), { error: `${ADRESSE_REFUSEE} Corrigez l'adresse ou passez par la poste.` });
   assert.deepEqual([lignes[0].status, lignes[0].sent_at, lignes[0].send_error], ["pret", null, ADRESSE_REFUSEE]);
+});
+
+test("crochets : dans la signature de la fiche, le message dit de corriger la carte ; le titre officiel repris dans l'objet des questions ne bloque pas", async () => {
+  const { CROCHET_SIGNATURE } = await import("./crochets");
+  const signe: Ligne[] = [{ ...brouillon(), companies: { ...ENTREPRISE, signatory_name: "Jean Essai", signature: "[Fonction du signataire]" } }];
+  assert.deepEqual(await sendSavedDraft(fauxClient(signe), "d1", { envoyer: async () => undefined }), { error: CROCHET_SIGNATURE });
+  // Une offre : l'objet « Questions — <titre simap> » reprend « [Lot 3] » tel quel de l'avis ; seules les questions comptent.
+  const envois: string[] = [];
+  const offre: Ligne[] = [{ ...brouillon(), kind: "offre", content: { questions: ["Le délai est-il ferme ?"] }, projects: { ...PROJET, title: "École de l'Essai [Lot 3] Carrelage" } }];
+  const r = await sendSavedDraft(fauxClient(offre), "d1", { envoyer: async (_c, e) => void envois.push(e.subject) });
+  assert.equal(r.error, undefined);
+  assert.deepEqual(envois, ["Questions — École de l'Essai [Lot 3] Carrelage"]);
 });

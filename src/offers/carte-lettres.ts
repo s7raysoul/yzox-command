@@ -3,7 +3,7 @@ import { decouperAdresse, metiersEnMots, type FicheCarte } from "@/companies/car
 import { ficheVide } from "@/companies/fiche";
 import type { Database, Json } from "@/lib/database.types";
 import type { OfferContent } from "./draft";
-import { lireTrou, remplirTrou, texteAvantLeTrou, type Trou } from "./holes";
+import { PLACEHOLDER_RE, lireTrou, remplirTrou, texteAvantLeTrou, type Trou } from "./holes";
 import { ENVOI_EN_COURS } from "./texte-envoi";
 
 // Les coordonnées de l'entreprise ne sont plus des trous (lot 4) : pour chaque « [à compléter] » relié à la carte de
@@ -60,8 +60,12 @@ const SIGNES_POSITIFS: Partial<Record<ChampLettre, RegExp[]>> = {
   // Qui est basé : « nous », « notre entreprise », « notre société », ou l'entreprise (« [raison sociale], entreprise de … »),
   // collé au verbe, sans autre nom entre eux (« Notre client, basé à » reste vide). Le nom de l'entreprise : SIGNES_DU_NOM.
   localite: [
-    /(?:^|[,;:]\s*)(?:nous(?: sommes| etions)?|notre (?:entreprise|societe|maison)(?:\s*,)?(?: est| etant)?)\s+(?:basee?s?|etablie?s?|installee?s?)\s+a\s*$/,
+    // Au présent seulement (« nous étions basés à » dit une ancienne adresse).
+    /(?:^|[,;:]\s*)(?:nous(?: sommes)?|notre (?:entreprise|societe|maison)(?:\s*,)?(?: est)?)\s+(?:basee?s?|etablie?s?|installee?s?)\s+a\s*$/,
     /^(?:nous sommes\s+)?\[…\]\s*,\s*(?:une |l')?entreprise\b[^,.[\]]{0,40}\s(?:basee?s?|etablie?s?|installee?s?)\s+a\s*$/,
+    // « Entreprise de carrelage basée à » en tout début de phrase, sans article ni autre nom avant (« L'entreprise générale
+    // basée à », « Votre entreprise basée à », « Une entreprise concurrente basée à » : non).
+    /^(?:entreprise|societe|pme)\b[^,.[\]]{0,40}?\s(?:basee?s?|etablie?s?|installee?s?)\s+a\s*$/,
     /(?:^|[,;:]\s*)notre (?:siege|atelier|depot)(?: est| se trouve)? a\s*$/,
     /(?:^|[,;:]\s*)nos (?:bureaux|ateliers)(?: sont| se trouvent)? a\s*$/,
   ],
@@ -98,7 +102,8 @@ const TIERS = /\b(architectes?|ingenieurs?|maitre d'ouvrage|maitre de l'ouvrage|
 export function phraseAvant(avant: string): string {
   const ligne = avant.split("\n").pop() ?? "";
   const morceaux = ligne.split(/[.!?…]["»”)]*\s+/);
-  return sansAccents(morceaux[morceaux.length - 1] ?? "").replace(/\[\s*a\s+completer[^\]]*\]/g, "[…]");
+  // Les autres passages à compléter, quelle que soit leur forme (« [Téléphone] »), s'écrivent « […] ».
+  return sansAccents(morceaux[morceaux.length - 1] ?? "").replace(new RegExp(PLACEHOLDER_RE.source, PLACEHOLDER_RE.flags), "[…]");
 }
 
 /**

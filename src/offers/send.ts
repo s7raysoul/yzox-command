@@ -3,11 +3,11 @@ import type { Database } from "@/lib/database.types";
 import { shortDate, todayZurich } from "@/lib/format";
 import { sendCompanyEmail } from "@/mail/send";
 import type { OfferContent, OfferKind } from "./draft";
-import { outgoingEmail } from "./emails";
+import { outgoingEmail, signatureBlock } from "./emails";
 import { draftBlockers, type DraftBlocker, type ReadinessRow } from "./readiness";
 import { ENVOI_EN_COURS, envoiEnSuspens, etatEnvoi } from "./texte-envoi";
 import { PAS_PAR_EMAIL } from "./canal";
-import { CROCHET_RESTANT, crochetsRestants } from "./crochets";
+import { refusDesCrochets, textesQuiPartent } from "./crochets";
 import { dateEncorePrevue, relanceChoisie, relanceProposee } from "./relance";
 
 export { ENVOI_EN_COURS, envoiNonConfirme, etatEnvoi, TEXTE_NON_CONFIRME } from "./texte-envoi";
@@ -176,8 +176,10 @@ export async function sendSavedDraft(
 
   const email = outgoingEmail(draft.kind as OfferKind, draft.content as unknown as OfferContent, draft.projects, draft.companies);
   if (!email) return { error: "Aucune question à envoyer." };
-  // Refus de dernier recours : un crochet resté dans ce qui part exactement (objet, texte, signature), quoi qu'en dise la base.
-  if (crochetsRestants(email.subject, email.text).length > 0) return { error: CROCHET_RESTANT };
+  // Refus de dernier recours : un crochet resté dans ce qui part (ce que l'application ou le patron a écrit, et la signature de
+  // la fiche), quoi qu'en dise la base ; jamais sur le titre officiel repris dans l'objet des questions.
+  const crochets = refusDesCrochets(textesQuiPartent(draft.kind, "email", draft.content as unknown as OfferContent), signatureBlock(draft.companies));
+  if (crochets) return { error: crochets };
 
   const reserveLe = new Date().toISOString();
   // L'état lu au départ, gardé à part : la réservation ne prend que si l'offre l'a encore (statut ET date d'envoi, nulle ou
@@ -256,8 +258,8 @@ export async function sendSavedDraft(
       console.error("Envoi d'une offre : renvoi impossible, le premier envoi reste non confirmé", { draftId });
       return { error: `Envoi impossible : ${message}. L'offre reste « Envoi non confirmé » : vérifiez la copie dans votre boîte avant de réessayer.` };
     }
-    // L'adresse refusée par le serveur (src/mail/send.ts) : la phrase telle quelle, la lettre n'est pas partie.
-    if ((e as { adresseRefusee?: unknown }).adresseRefusee === true) return { error: message };
+    // L'adresse refusée par le serveur (src/mail/send.ts) : la lettre n'est pas partie, et la suite pour une lettre.
+    if ((e as { adresseRefusee?: unknown }).adresseRefusee === true) return { error: `${message} Corrigez l'adresse ou passez par la poste.` };
     return { error: `Envoi impossible : ${message}` };
   }
   const noteLe = await recordSent(supabase, draftId, draft, { apresEnvoi: reserveLe }, { proposee: relanceProposee("app", draft.projects), choisie: choisie.date });

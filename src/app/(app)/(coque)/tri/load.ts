@@ -8,6 +8,8 @@ import { contactEmail, contactMailto, placeholderCount, readContactContent, sent
 import { resolveRecipient } from "@/contacts/resolve";
 import type { SendVia } from "@/contacts/next-action";
 import { MESSAGE_COMMUN_DEPUIS_L_APPLICATION } from "@/contacts/send";
+import { crochetsRestants, refusDesCrochets } from "@/offers/crochets";
+import { signatureBlock } from "@/offers/emails";
 import type { Database, Tables } from "@/lib/database.types";
 import { analysisSummary, projectHeading, todayZurich } from "@/lib/format";
 import { officialReference, vaudFaoNumber } from "@/lib/references";
@@ -328,7 +330,9 @@ export async function loadReadyContacts(supabase: Client, mail?: Set<string>, en
 
     let mailto: string | null = null;
     let copyText: string | null = null;
-    if (channel === "email" && lead) {
+    // Refus de dernier recours : tout crochet resté dans ce qui partirait (texte, signature de la fiche) : pas de lien.
+    const crochets = refusDesCrochets(sentTexts(via, content), channel === "email" && lead ? signatureBlock(lead) : null);
+    if (channel === "email" && lead && !crochets) {
       const email = contactEmail(content, lead);
       const link = contactMailto(c.recipient_email, email.subject, email.text);
       mailto = link.href;
@@ -370,7 +374,8 @@ export async function loadReadyContacts(supabase: Client, mail?: Set<string>, en
       mailto,
       copyText,
       callScript: content.call_script,
-      placeholders: placeholderCount(...sentTexts(via, content)),
+      // Les « [à compléter] », et tout autre crochet resté (« [Nom du signataire] ») : à compléter avant l'envoi.
+      placeholders: Math.max(placeholderCount(...sentTexts(via, content)), crochetsRestants(...sentTexts(via, content)).length, crochets ? 1 : 0),
       error: c.error,
       reference,
       officialUrl: p?.official_url ?? null,

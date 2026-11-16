@@ -96,8 +96,10 @@ test("« Mettre au courrier à poster » refusé : lettre par e-mail, adresse in
     [{ recipient_address: "(Essai) Route 1" }, "Adresse incomplète : complétez-la."],
     [{ status: "envoye", sent_at: "2026-11-16T08:00:00.000Z" }, "Cette lettre est déjà partie."],
     [{ content: { cover_letter: "[à compléter]" } }, "Remplacez d'abord les « [à compléter] » de la lettre."],
-    // Un crochet que la base ne reconnaît pas comme passage à compléter : refusé quand même.
-    [{ content: { cover_letter: "Madame, Monsieur,\n\nNous vous proposons nos services.\n\n[Nom du signataire], [Fonction]" } }, "Il reste un passage entre crochets dans le texte : complétez-le ou retirez-le avant d'envoyer."],
+    // Tout crochet est un passage à compléter (comme la base, 20261116160000) : refusé avec le même message.
+    [{ content: { cover_letter: "Madame, Monsieur,\n\nNous vous proposons nos services.\n\n[Nom du signataire], [Fonction]" } }, "Remplacez d'abord les « [à compléter] » de la lettre."],
+    // « [Essai] » n'est pas un passage pour la base, mais rien ne part avec un crochet : le refus de dernier recours.
+    [{ content: { cover_letter: "Madame, Monsieur,\n\n[Essai] Nous vous proposons nos services." } }, "Ce texte porte la marque [Essai] : une lettre d'essai ne part pas."],
   ] as [Ligne, string][]) {
     const tables = lettre(autre);
     const avant = structuredClone(tables);

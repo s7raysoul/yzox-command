@@ -2,10 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/auth";
-import type { Json } from "@/lib/database.types";
 import { UUID_RE } from "@/lib/validation";
-import type { OfferContent } from "@/offers/draft";
-import { CHAMP_LABELS, PLACEHOLDER_RE, remplirTrou, type TrouChamp } from "@/offers/holes";
+import { remplirUnTrou } from "@/offers/trou";
 import { commonMessageBlocker, draftSendBlocker, recordDraftSent, sendSavedDraft } from "@/offers/send";
 import { confirmerNonConfirmee, ecarterBrouillon, enregistrerBrouillon, refusMarquee, renvoyerNonConfirmee } from "@/offers/brouillon";
 import type { EtatLu } from "@/offers/etat-lu";
@@ -65,17 +63,10 @@ export async function ignoreDraft(draftId: string): Promise<DraftActionState> {
 }
 
 export type FillHoleState = { error?: string; message?: string; restants?: number };
-
-// Un libellé de trou va jusqu'à 435 caractères dans la base : le jeton et la réponse sont bornés bien au-delà.
-const MAX_TEXTE = 2000;
-const JETON_SEUL_RE = new RegExp(`^(?:${PLACEHOLDER_RE.source})$`, "i");
-const JETON_DEDANS_RE = new RegExp(PLACEHOLDER_RE.source, "i");
-
 /**
- * « Trou par trou » : remplit un trou « [à compléter] » d'un brouillon ouvert avec la réponse, ou retire un trou de signature
- * (retirer : l'e-mail et la lettre ajoutent déjà la signature de la fiche). Le trou est désigné comme dans draft_holes
- * (champ, indice, rang, jeton) ; le contenu n'est écrit que s'il n'a pas changé depuis sa lecture (updated_at).
- * restants : trous du brouillon après l'écriture, relus dans draft_holes.
+ * « Trou par trou » : remplit un passage à compléter d'un brouillon ouvert (tout crochet que la base rend, « [à compléter : …] »
+ * comme « [Nom du signataire] »), ou retire un trou de signature (src/offers/trou.ts). restants : trous du brouillon après
+ * l'écriture, relus dans draft_holes.
  */
 export async function fillHole(
   draftId: string,
@@ -84,65 +75,12 @@ export async function fillHole(
   retirer?: boolean,
 ): Promise<FillHoleState> {
   const { supabase } = await requireUser();
-  if (!UUID_RE.test(draftId)) return { error: "Brouillon introuvable." };
-  if (!trou || typeof trou !== "object") return { error: "Trou introuvable : rechargez la page." };
-  const champ = trou.champ as TrouChamp;
-  const indice = trou.indice ?? null;
-  if (
-    typeof champ !== "string" ||
-    !Object.hasOwn(CHAMP_LABELS, champ) ||
-    (indice !== null && !(Number.isInteger(indice) && indice >= 0)) ||
-    !(Number.isInteger(trou.rang) && trou.rang >= 1) ||
-    typeof trou.jeton !== "string" ||
-    trou.jeton.length > MAX_TEXTE ||
-    !trou.jeton.startsWith("[") ||
-    !JETON_SEUL_RE.test(trou.jeton)
-  ) {
-    return { error: "Trou introuvable : rechargez la page." };
-  }
-  if (typeof valeur !== "string") return { error: "Écrivez la réponse." };
-  const reponse = valeur.trim();
-  if (!retirer) {
-    if (!reponse) return { error: "Écrivez la réponse." };
-    if (reponse.length > MAX_TEXTE) return { error: "La réponse est trop longue (2'000 caractères au plus)." };
-  }
-  if (JETON_DEDANS_RE.test(reponse)) return { error: "Écrivez la réponse, pas un nouveau trou." };
-  const cible = { champ, indice, rang: trou.rang, jeton: trou.jeton };
-
-  if (retirer) {
-    // Seule une formule de signature se retire (draft_holes la reconnaît) : un autre trou demande sa réponse.
-    const { data: holes, error } = await supabase.rpc("draft_holes", { p_draft: draftId });
-    if (error) return { error: "Vérification du trou impossible : réessayez." };
-    const signature = (holes ?? []).some(
-      (h) => h.champ === champ && (h.indice ?? null) === indice && h.rang === trou.rang && h.jeton === trou.jeton && h.champ_fiche === "signature",
-    );
-    if (!signature) return { error: "Ce trou ne se retire pas : écrivez la réponse." };
-  }
-
-  const { data: draft } = await supabase
-    .from("offer_drafts")
-    .select("project_id, company_id, status, content, updated_at")
-    .eq("id", draftId)
-    .maybeSingle();
-  if (!draft) return { error: "Brouillon introuvable." };
-  if (draft.status !== "brouillon" && draft.status !== "pret") return { error: "Ce brouillon n'est plus ouvert." };
-  const content = remplirTrou(draft.content as unknown as OfferContent, cible, reponse, { retirer: Boolean(retirer) });
-  if (!content) return { error: "Ce trou a changé entre-temps : rechargez la page." };
-
-  const { data: written, error } = await supabase
-    .from("offer_drafts")
-    .update({ content: content as unknown as NonNullable<Json> })
-    .eq("id", draftId)
-    .eq("updated_at", draft.updated_at)
-    .select("id");
-  if (error) return { error: "Enregistrement impossible : réessayez." };
-  if (!written?.length) return { error: "Le brouillon a changé entre-temps : rechargez la page." };
-
-  revalidatePath(`/projets/${draft.project_id}/offre/${draft.company_id}`);
+  const r = await remplirUnTrou(supabase, draftId, trou, valeur, retirer);
+  if (r.error || !r.ecrit) return { error: r.error };
+  revalidatePath(`/projets/${r.ecrit.projectId}/offre/${r.ecrit.companyId}`);
   revalidatePath("/a-valider");
   revalidatePath("/");
-  const { data: left } = await supabase.rpc("draft_holes", { p_draft: draftId });
-  return { message: retirer ? "Trou retiré." : "Trou rempli.", restants: left?.length ?? undefined };
+  return { message: r.message, restants: r.restants };
 }
 
 /** Pages qui listent ou comptent les brouillons ; « / » en mise en page : la pastille « À valider » de toutes les pages. */

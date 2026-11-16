@@ -23,11 +23,11 @@ import { displayHeading } from "@/lib/sentence-case";
 import { companiesWithMail } from "@/mail/send";
 import { canalDeLaLettre, departDeLaLettre, enveloppeHorsEmail, gesteHorsEmail } from "@/offers/canal";
 import type { OfferContent, OfferKind } from "@/offers/draft";
-import { crochetsRestants } from "@/offers/crochets";
+import { ecritsDeLaRelance, refusDesCrochets, textesQuiPartent } from "@/offers/crochets";
 import { outgoingEmail, signatureBlock } from "@/offers/emails";
 import { feuVert, feuilleHref, ficheHref, missingLine, phraseFeuille, phraseWord, trousHref, trousLabel, type ReadinessRow } from "@/offers/readiness";
 import { sentLabel } from "@/quotes/channel";
-import { fillAcceptLink } from "@/quotes/email";
+import { ACCEPT_LINK_MARKER, fillAcceptLink } from "@/quotes/email";
 import { followUpAcceptUrl } from "@/quotes/signals";
 import { memberOptions } from "@/team/members";
 import { displayName } from "@/team/rules";
@@ -274,7 +274,7 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
           ? null
           : outgoingEmail(kind as OfferKind, content, { title: project.title, description: project.description } as Tables<"projects">, company);
       // Un crochet resté dans ce qui partirait (« [Téléphone] ») : ni envoi, ni lien de messagerie, le texte d'abord.
-      if (!email || crochetsRestants(email.subject, email.text).length > 0) return { type: "link", label: "Compléter le texte", href: `${href}#texte` };
+      if (!email || refusDesCrochets(textesQuiPartent(kind, "email", content), signatureBlock(company))) return { type: "link", label: "Compléter le texte", href: `${href}#texte` };
       if (withMail.has(d.company_id)) return { type: "send", label: labels.send };
       const link = contactMailto(d.recipient_email, email.subject, email.text);
       return { type: "mailto", label: labels.mailto, href: link.href, copyText: link.full ? null : email.text };
@@ -388,7 +388,8 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
       relances.flatMap((f) => {
         const companyId = f.offer_drafts?.company_id ?? f.quotes?.company_id;
         const company = companyId ? companyById.get(companyId) : undefined;
-        if (!f.recipient_email || !company || withMail.has(company.id)) return [];
+        // Un crochet resté dans la relance ou la signature : pas de lien de messagerie (l'envoi est refusé aussi).
+        if (!f.recipient_email || !company || withMail.has(company.id) || refusDesCrochets(ecritsDeLaRelance(f.subject, f.body, ACCEPT_LINK_MARKER), signatureBlock(company))) return [];
         return [
           (async () => {
             const body = f.quote_id ? fillAcceptLink(f.body, await followUpAcceptUrl(f.quote_id)) : f.body;

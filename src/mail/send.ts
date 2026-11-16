@@ -1,3 +1,4 @@
+import { domainToASCII } from "node:url";
 import nodemailer from "nodemailer";
 import { decryptSecret } from "@/lib/crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -92,15 +93,30 @@ export async function sendCompanyEmail(
   return info.messageId;
 }
 
-/** Le serveur d'envoi a refusé l'adresse du destinataire : rien n'est parti chez lui. */
-export const ADRESSE_REFUSEE = "La lettre n'est pas partie : l'adresse a été refusée. Corrigez l'adresse ou passez par la poste.";
+/** Le serveur d'envoi a refusé l'adresse du destinataire : rien n'est parti chez lui (chaque appelant dit la suite). */
+export const ADRESSE_REFUSEE = "L'e-mail n'est pas parti : l'adresse a été refusée.";
 
 const adresseRefuseeErreur = () => Object.assign(new Error(ADRESSE_REFUSEE), { code: "EENVELOPE", moment: "avant" as const, adresseRefusee: true });
 
+/**
+ * Une adresse comme la bibliothèque d'envoi l'écrit dans l'enveloppe : sans caractères de contrôle ni chevrons, le domaine en
+ * minuscules et en punycode (« bureau@müller.ch » → « bureau@xn--mller-kva.ch ») ; comparée sans la casse.
+ */
+export function adresseNormalisee(adresse: string): string {
+  const a = adresse.replace(/[\x00-\x1F<>]+/g, " ").trim();
+  const at = a.lastIndexOf("@");
+  if (at < 0) return a.toLowerCase();
+  const domaine = a.slice(at + 1).toLowerCase();
+  return `${a.slice(0, at)}@${domainToASCII(domaine) || domaine}`.toLowerCase();
+}
+
 /** Le destinataire est-il dans les adresses refusées par le serveur (nodemailer : rejected) ? */
 export function adresseRefusee(rejected: unknown, to: string): boolean {
-  const cible = to.trim().toLowerCase();
-  return Array.isArray(rejected) && rejected.some((a) => (typeof a === "string" ? a : (a as { address?: unknown })?.address)?.toString().trim().toLowerCase() === cible);
+  const cible = adresseNormalisee(to);
+  return Array.isArray(rejected) && rejected.some((a) => {
+    const adresse = typeof a === "string" ? a : (a as { address?: unknown })?.address;
+    return typeof adresse === "string" && adresseNormalisee(adresse) === cible;
+  });
 }
 
 /** Toute adresse e-mail d'un texte d'erreur du serveur remplacée par « [adresse] » (jamais gardée ni affichée). */

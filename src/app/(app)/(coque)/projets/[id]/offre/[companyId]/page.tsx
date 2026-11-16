@@ -36,6 +36,7 @@ import { PageHeader } from "../../../../page-header";
 import { saveDraft } from "../actions";
 import { GenerateButton } from "../generate-button";
 import { MettreAuCourrierBouton } from "./courrier-bouton";
+import { refusDesCrochets, textesQuiPartent } from "@/offers/crochets";
 import { DraftEditor } from "./draft-editor";
 import { empreinteLettre } from "@/offers/empreinte";
 import { TrousEditeur, type TrousFinal } from "./trous";
@@ -150,6 +151,9 @@ export default async function OfferPage({
   const info = bidderInfo(company);
   const mailSettings = await mailSettingsSummary(company.id);
   const email = content ? outgoingEmail(kind, content, project, company) : null;
+  // Refus de dernier recours : un crochet dans ce qui partirait (texte ou signature de la fiche) : ni lien de messagerie ni geste
+  // final, la raison à la place.
+  const crochets = content ? refusDesCrochets(textesQuiPartent(kind, "email", content), signatureBlock(company)) : null;
   const recipient = draft?.recipient_email ?? (kind === "offre" ? project.contact_email : null);
   // Une lettre par entreprise dit comment elle part (« Par courrier à … », « Par téléphone : … ») ; une lettre à poster ou à
   // téléphoner n'a ni envoi par e-mail ni lien vers la messagerie (src/offers/canal.ts).
@@ -205,7 +209,7 @@ export default async function OfferPage({
   // Geste final du mode « trou par trou », à 0 trou : rien ne part sans lui.
   const final: TrousFinal | null = !draft
     ? null
-    : kind === "prise_de_contact" && recipient && email && parEmail
+    : kind === "prise_de_contact" && recipient && email && parEmail && !crochets
       ? { kind: "mailto", label: "Ouvrir dans la messagerie", href: contactMailto(recipient, email.subject, email.text).href }
       : kind === "offre"
         ? { kind: "word", label: "Télécharger l'offre (Word)", href: `/api/offres/${draft.id}/docx` }
@@ -250,12 +254,13 @@ export default async function OfferPage({
                 </ButtonLink>
               )}
               {/* Pas de « messagerie » pendant un envoi en cours ou non confirmé : ce serait un second envoi. */}
-              {email && parEmail && draft.send_error !== ENVOI_EN_COURS && (
+              {email && parEmail && draft.send_error !== ENVOI_EN_COURS && !crochets && (
                 <a href={contactMailto(recipient, email.subject, email.text).href} className={buttonClass({ variant: "secondary" })}>
                   <Mail aria-hidden />
                   {kind === "offre" ? "Questions dans ma messagerie" : "Ouvrir l'e-mail dans ma messagerie"}
                 </a>
               )}
+              {email && parEmail && crochets && <span className="max-w-sm text-small text-danger">{crochets}</span>}
             </>
           ) : undefined
         }

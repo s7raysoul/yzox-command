@@ -42,8 +42,9 @@ export async function enregistrerCarteEntreprise(
 }
 
 /**
- * La carte d'une entreprise est-elle complète (au premier « Garder », et dans la lettre) ? complete : signataire, téléphone,
- * e-mail et localité remplis (manquesFiche, la règle des compteurs) ; manques : tout ce qui manque encore à la carte.
+ * La carte d'une entreprise est-elle complète (au premier « Garder », et dans la lettre) ? complete : téléphone, e-mail,
+ * signataire, fonction et localité remplis (essentiels : ce qui en manque) ; pourLaPoste : ce qui ne manque que pour les lettres
+ * par la poste (raison sociale, adresse) ; manquesFiche : la règle des compteurs, inchangée ; manques : tout.
  */
 export async function lireEtatCarte(companyId: string): Promise<EtatCarte | { error: string }> {
   const { supabase } = await requireUser();
@@ -167,14 +168,20 @@ export async function lienDeMessagerieLettre(draftId: string): Promise<{ href: s
  * La relance d'une lettre partie, pour l'écran de la lettre. Sans geste : la relance proposée (son objet, son texte, son
  * destinataire, la date de relance de la lettre), si elle peut partir par e-mail (jamais pour une lettre par la poste ou par
  * téléphone), et, quand l'envoi n'est pas réglé, le lien pour l'ouvrir dans la messagerie (puis markFollowUpSent). Avec le
- * geste confirmé { envoyer: followUpId } : elle part par le chemin existant des relances (src/followups/send.ts).
+ * geste confirmé { envoyer: followUpId } : elle part par le chemin existant des relances (src/followups/send.ts), réservée
+ * avant l'e-mail. Un envoi non confirmé (envoiEnSuspens « non_confirme ») : { confirmer: id } (« Oui, elle est partie ») ou
+ * { renvoyer: id } (« Renvoyer »).
  */
-export async function relancerLettre(draftId: string, geste?: { envoyer: string }): Promise<EtatRelance | { error?: string; message?: string }> {
+export async function relancerLettre(
+  draftId: string,
+  geste?: { envoyer: string } | { renvoyer: string } | { confirmer: string },
+): Promise<EtatRelance | { error?: string; message?: string }> {
   if (typeof draftId !== "string" || !UUID_RE.test(draftId)) return { error: "Lettre introuvable." };
   const { supabase } = await requireUser();
   if (geste) {
-    if (typeof geste.envoyer !== "string" || !UUID_RE.test(geste.envoyer)) return { error: "Relance introuvable." };
-    const r = await envoyerRelanceDeLaLettre(supabase, draftId, geste.envoyer);
+    const [nom, id] = (Object.entries(geste)[0] ?? []) as [string, unknown];
+    if (!["envoyer", "renvoyer", "confirmer"].includes(nom) || typeof id !== "string" || !UUID_RE.test(id)) return { error: "Relance introuvable." };
+    const r = await envoyerRelanceDeLaLettre(supabase, draftId, id, nom as "envoyer" | "renvoyer" | "confirmer");
     if (!r.error) revaliderLettres();
     return r;
   }

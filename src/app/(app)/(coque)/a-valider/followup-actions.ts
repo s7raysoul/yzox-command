@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { recordFollowUpSent, sendFollowUp } from "@/followups/send";
 import { requireUser } from "@/lib/auth";
+import { refusCrochetsDeLaRelance } from "@/offers/relancer";
 import { UUID_RE, isEmail } from "@/lib/validation";
 
 export type FollowUpState = { error?: string; message?: string } | null;
@@ -37,7 +38,9 @@ export async function saveFollowUp(followUpId: string, _prev: FollowUpState, for
   revalidateFollowUps();
   if (formData.get("intent") !== "send") return { message: "Enregistré." };
 
-  // Envoi, uniquement sur action explicite de l'utilisateur (bouton « Valider et envoyer »).
+  // Envoi, uniquement sur action explicite de l'utilisateur (bouton « Valider et envoyer ») ; jamais avec un crochet resté.
+  const crochets = await refusCrochetsDeLaRelance(supabase, followUpId);
+  if (crochets) return { error: crochets };
   const result = await sendFollowUp(supabase, followUpId);
   revalidateFollowUps();
   return result;
@@ -60,6 +63,8 @@ export async function ignoreFollowUp(followUpId: string): Promise<FollowUpState>
 export async function sendFollowUpAction(followUpId: string): Promise<FollowUpState> {
   const { supabase } = await requireUser();
   if (!UUID_RE.test(followUpId)) return { error: "Relance introuvable." };
+  const crochets = await refusCrochetsDeLaRelance(supabase, followUpId);
+  if (crochets) return { error: crochets };
   const result = await sendFollowUp(supabase, followUpId);
   revalidateFollowUps();
   return result;

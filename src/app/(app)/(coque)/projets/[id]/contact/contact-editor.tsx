@@ -1,5 +1,6 @@
 "use client";
 
+import { refusDesCrochets } from "@/offers/crochets";
 import { CircleAlert, CircleCheck, Copy, Ellipsis, LoaderCircle, Mail, Mailbox, Phone, RefreshCw, Send, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { unstable_rethrow } from "next/navigation";
@@ -149,10 +150,13 @@ export function ContactEditor({
 
   // Textes qui partiraient par le moyen choisi : un « [à compléter] » y bloque l'envoi.
   const via = channel === "courrier" ? "courrier" : channel === "telephone" ? "telephone" : "messagerie";
-  const blocking = placeholderCount(...sentTexts(via, texts));
+  // Refus de dernier recours : tout crochet resté dans ce qui partirait (texte, ou signature de la fiche pour l'e-mail).
+  const trous = placeholderCount(...sentTexts(via, texts));
+  const crochets = refusDesCrochets(sentTexts(via, texts), channel === "email" ? (leadCompany?.signature ?? null) : null);
+  const blocking = trous > 0 ? trous : crochets ? 1 : 0;
   const remaining = placeholderCount(texts.email_subject, texts.email_body, texts.cover_letter, texts.call_script);
   const emailText = leadCompany ? `${texts.email_body}\n\n${leadCompany.signature}` : "";
-  const mailto = channel === "email" && leadCompany ? contactMailto(email || null, texts.email_subject, emailText) : null;
+  const mailto = channel === "email" && leadCompany && !crochets ? contactMailto(email || null, texts.email_subject, emailText) : null;
   const addressComplete = NPA_LINE_RE.test(address.trim().split(/\r?\n/).filter(Boolean).pop() ?? "");
   const requester = contact.recipientKind === "requerant" || contact.recipientKind === "proprietaire";
   const recipientLabel = name || email || phone || "le destinataire";
@@ -505,7 +509,7 @@ export function ContactEditor({
               {blocking > 0 && (
                 // « À vérifier » : cadre tireté et triangle de la Notice ; l'identifiant décrit les boutons d'envoi bloqués.
                 <div id={blockedId}>
-                  <Notice tone="warning">{PLACEHOLDER_ERROR}</Notice>
+                  <Notice tone="warning">{trous > 0 ? PLACEHOLDER_ERROR : crochets}</Notice>
                 </div>
               )}
               {blocking === 0 && mailto && !mailto.full && !leadCompany?.canSend && (
