@@ -22,7 +22,7 @@ function fauxClient(tables: Record<string, Ligne[]>, fermees: string[] = []) {
         in: (c: string, v: unknown[]) => (filtres.push((l) => v.includes(l[c])), b),
         is: (c: string, v: unknown) => (filtres.push((l) => (l[c] ?? null) === v), b),
         contains: (c: string, v: unknown[]) => (filtres.push((l) => v.every((x) => (l[c] as unknown[] | undefined)?.includes(x))), b),
-        maybeSingle: async () => ({ data: (tables[table] ?? []).find((l) => filtres.every((f) => f(l))) ?? null, error: null }),
+        maybeSingle: async () => ({ data: (table === "companies" ? (tables.companies ?? CARTES) : (tables[table] ?? [])).find((l) => filtres.every((f) => f(l))) ?? null, error: null }),
         then: (resoudre: (r: unknown) => unknown) => Promise.resolve({ data: (tables[table] ?? []).filter((l) => filtres.every((f) => f(l))), error: null }).then(resoudre),
       };
       return b;
@@ -31,6 +31,8 @@ function fauxClient(tables: Record<string, Ligne[]>, fermees: string[] = []) {
 }
 
 const societe = (nom: string) => ({ name: nom, legal_name: null, address: null, phone: null, email: null, base_locality: null, signatory_name: null, signatory_role: null, logo_path: null });
+/** Les cartes des entreprises d'essai, complètes (l'en-tête et la signature de la lettre viennent d'elles, S3). */
+const CARTES = ["cA", "cB", "cC"].map((id) => ({ id, name: `(Essai) ${id}`, address: "(Essai) Rue de l'Essai 1\n1700 Fribourg", phone: "026 000 00 00", email: "essai@example.invalid", signatory_name: "(Essai) Jean", signatory_role: "Directeur (Essai)" }));
 const lettre = (id: string, extra: Ligne = {}): Ligne => ({
   id,
   kind: "prise_de_contact",
@@ -123,4 +125,15 @@ test("la civilité enregistrée du destinataire va jusqu'au PDF ; sans la colonn
   };
   const sans = await lettresDuPdf(client as never, [], ["d1"]);
   assert.deepEqual(sans.lettres.map((l) => [l.name, l.civilite]), [["(Essai) Destinataire d1", null]]);
+});
+
+test("S3 : à l'impression, une lettre dont la carte n'a pas d'adresse est laissée de côté, avec la raison", async () => {
+  const tables = {
+    project_contacts: [],
+    offer_drafts: [lettre("d1")],
+    companies: [{ ...CARTES[0], address: null }],
+  };
+  const r = await lettresDuPdf(fauxClient(tables), [], ["d1"]);
+  assert.deepEqual(r.lettres, []);
+  assert.match(r.refusees[0]?.raison ?? "", /^Il manque l'adresse de .* pour l'en-tête de la lettre : remplissez la carte de l'entreprise\.$/);
 });
