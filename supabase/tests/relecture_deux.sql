@@ -14,6 +14,12 @@ update public.profiles set role = 'membre' where id = 'e5a90000-0000-4000-8000-0
 insert into public.companies (id, name, short_name, cfc_codes, cantons, is_active) values
   ('00000000-0000-4000-8000-00000000a1a0', '[Essai] Relecture deux A', '[Essai] A', '{9994}', '{VD}', true),
   ('00000000-0000-4000-8000-00000000a1b0', '[Essai] Relecture deux B', '[Essai] B', '{9994}', '{VD}', true);
+
+-- 20261116220000 : une lettre ne part qu'avec la carte de l'entreprise complète pour son canal (signataire, fonction,
+-- téléphone, e-mail ; adresse pour la poste) : les entreprises d'essai l'ont (champs vides seulement).
+update public.companies set signatory_name = coalesce(signatory_name, '[Essai] Signataire'), signatory_role = coalesce(signatory_role, '[Essai] Fonction'),
+  phone = coalesce(phone, '000 000 00 00'), email = coalesce(email, 'essai@example.invalid'), address = coalesce(address, '[Essai] Rue 1, 1000 Lausanne')
+where created_at = now() and name like '[Essai]%';
 -- e1 : P1, P2 (offres) ; e5 : P11 à P16 ; e7 : P31 (séries) ; P32 sans délai ; P33 série choisie sans chiffrage.
 insert into public.projects (id, source, source_ref, kind, canton, commune, title, inquiry_end, offer_deadline)
 select x.id::uuid, case when x.kind = 'enquete' then 'vd_camac' else 'simap' end, '[Essai] relecture deux ' || x.n, x.kind, 'VD', 'Nyon',
@@ -96,7 +102,8 @@ begin
     perform public.tri_annuler_geste((g2 ->> 'geste')::uuid);
     assert false, 'annuler un Garder plus ancien que le dépôt';
   exception when object_not_in_prerequisite_state then
-    assert sqlerrm = 'L''offre de cette entreprise est déposée : retirez d''abord le dépôt.', sqlerrm;
+    -- 20261116200000 : le refus nomme l'entreprise et le chantier.
+    assert sqlerrm = 'L''offre de [Essai] A est déposée sur le chantier de Nyon : retirez d''abord le dépôt.', sqlerrm;
   end;
   assert (select decision from public.tri_decision_de(p1, a)) = 'garder', 'P1 : toujours Garder';
   -- Garder, dépôt : « Remettre à trier » refusé tant que l'offre est déposée ; permis une fois le dépôt retiré.
@@ -190,7 +197,9 @@ begin
     (31, 'Objet du chantier à [à compléter : localité], votre villa.')
   ) x(n, t)
   cross join lateral public.content_holes(jsonb_build_object('email_subject', 'Notre entreprise basée à [à compléter : localité]',
-    'email_body', E'Madame, Monsieur,\n\n' || x.t), 'prise_de_contact', 'email', array['MS Exemple et Fils']) h
+    'email_body', E'Madame, Monsieur,\n\n' || x.t), 'prise_de_contact', 'email', array['MS Exemple et Fils'],
+    -- 20261116200000 : le métier de l'entreprise de la lettre (« Entreprise de carrelage basée à »).
+    'Pose de carrelage sols et murs') h
   where h.champ = 'email_body';
   assert v = '[[1, null], [2, null], [3, null], [4, null], [5, null], [6, null], [7, null], [8, null], [9, null], [10, null], [11, null],
     [12, null], [13, null], [14, "localite"], [15, null], [16, null], [21, "localite"], [22, null], [23, null], [24, null],

@@ -10,6 +10,12 @@ set local client_min_messages = warning;
 
 insert into public.companies (id, name, cfc_codes, cantons, is_active) values
   ('00000000-0000-4000-8000-0000000098a0', '[Essai] Canal A', '{9993}', '{VD}', true);
+
+-- 20261116220000 : une lettre ne part qu'avec la carte de l'entreprise complète pour son canal (signataire, fonction,
+-- téléphone, e-mail ; adresse pour la poste) : les entreprises d'essai l'ont (champs vides seulement).
+update public.companies set signatory_name = coalesce(signatory_name, '[Essai] Signataire'), signatory_role = coalesce(signatory_role, '[Essai] Fonction'),
+  phone = coalesce(phone, '000 000 00 00'), email = coalesce(email, 'essai@example.invalid'), address = coalesce(address, '[Essai] Rue 1, 1000 Lausanne')
+where created_at = now() and name like '[Essai]%';
 insert into public.projects (id, source, source_ref, kind, canton, commune, title, inquiry_end)
 select ('00000000-0000-4000-8000-0000000099' || x.n)::uuid, 'vd_camac', '[Essai] canal ' || x.n, 'enquete', 'VD', 'Vevey',
   '[Essai] canal ' || x.n, (now() at time zone 'Europe/Zurich')::date + 20

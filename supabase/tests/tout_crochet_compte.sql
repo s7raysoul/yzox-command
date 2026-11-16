@@ -16,6 +16,12 @@ insert into public.companies (id, name, short_name, cfc_codes, cantons, is_activ
   signatory_name, employees_count, founded_year, insurance_rc, certifications) values
   ('00000000-0000-4000-8000-0000000096a0', '[Essai] Crochets', '[Essai] C', '{9990}', '{VD}', true, 'CHE-000.000.000', '[Essai] Rue 1, 1000 Lausanne',
    '000 000 00 00', 'essai@example.invalid', 'example.invalid', '[Essai] Contact', '[Essai] Signataire', 5, 2000, '[Essai] RC', '[Essai] aucune');
+
+-- 20261116220000 : une lettre ne part qu'avec la carte de l'entreprise complète pour son canal (signataire, fonction,
+-- téléphone, e-mail ; adresse pour la poste) : les entreprises d'essai l'ont (champs vides seulement).
+update public.companies set signatory_name = coalesce(signatory_name, '[Essai] Signataire'), signatory_role = coalesce(signatory_role, '[Essai] Fonction'),
+  phone = coalesce(phone, '000 000 00 00'), email = coalesce(email, 'essai@example.invalid'), address = coalesce(address, '[Essai] Rue 1, 1000 Lausanne')
+where created_at = now() and name like '[Essai]%';
 -- E1, E2, E3 : trois enquêtes ; O : un appel d'offres.
 insert into public.projects (id, source, source_ref, kind, canton, commune, title, inquiry_end, offer_deadline)
 select x.id::uuid, 'vd_camac', '[Essai] crochets ' || x.n, x.kind, 'VD', 'Morges', '[Essai] crochets ' || x.n,

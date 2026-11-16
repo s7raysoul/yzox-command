@@ -22,6 +22,12 @@ delete from public.profiles where id = 'e5a40000-0000-4000-8000-00000000f202';
 insert into public.companies (id, name, short_name, cfc_codes, cantons, is_active) values
   ('00000000-0000-4000-8000-0000000091a0', '[Essai] Carte A', '[Essai] A', '{9986}', '{VD}', true),
   ('00000000-0000-4000-8000-0000000091b0', '[Essai] Carte B', '[Essai] B', '{9986}', '{VD}', true);
+
+-- 20261116220000 : une lettre ne part qu'avec la carte de l'entreprise complète pour son canal (signataire, fonction,
+-- téléphone, e-mail ; adresse pour la poste) : les entreprises d'essai l'ont (champs vides seulement).
+update public.companies set signatory_name = coalesce(signatory_name, '[Essai] Signataire'), signatory_role = coalesce(signatory_role, '[Essai] Fonction'),
+  phone = coalesce(phone, '000 000 00 00'), email = coalesce(email, 'essai@example.invalid'), address = coalesce(address, '[Essai] Rue 1, 1000 Lausanne')
+where created_at = now() and name like '[Essai]%';
 -- Chantiers : n, sorte, fin (jours), commune.
 insert into public.projects (id, source, source_ref, kind, canton, commune, title, inquiry_end, offer_deadline)
 select ('00000000-0000-4000-8000-0000000091' || x.n)::uuid, 'vd_camac', '[Essai] carte ' || x.n, x.sorte, 'VD', '[Essai] ' || x.commune, '[Essai] carte ' || x.n,

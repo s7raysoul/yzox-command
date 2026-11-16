@@ -27,6 +27,12 @@ values
   ('e5a20000-0000-4000-8000-000000000002', '[Essai] Seconde Sàrl', '{999.8}', '{}', true, 'Essai Signataire', '021 000 00 00', 'essai@exemple.local'),
   ('e5a20000-0000-4000-8000-000000000003', '[Essai] Projets SA', '{999.7}', '{Essaiville}', true, 'Essai Signataire', '021 000 00 00', 'essai@exemple.local');
 
+-- 20261116220000 : une lettre ne part qu'avec la carte de l'entreprise complète pour son canal (signataire, fonction,
+-- téléphone, e-mail ; adresse pour la poste) : les entreprises d'essai l'ont (champs vides seulement).
+update public.companies set signatory_name = coalesce(signatory_name, '[Essai] Signataire'), signatory_role = coalesce(signatory_role, '[Essai] Fonction'),
+  phone = coalesce(phone, '000 000 00 00'), email = coalesce(email, 'essai@example.invalid'), address = coalesce(address, '[Essai] Rue 1, 1000 Lausanne')
+where created_at = now() and name like '[Essai]%';
+
 -- =====================================================================================================================
 -- 1. Rattrapage du canal et du HT accepté
 

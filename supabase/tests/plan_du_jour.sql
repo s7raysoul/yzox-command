@@ -41,6 +41,12 @@ values
   ('e5a10000-0000-4000-8000-000000000002', '[Essai] Fiche incomplète', '{}', '{VD}', true, '  ', null, 'incomplete@exemple.local'),
   ('e5a10000-0000-4000-8000-000000000003', '[Essai] Entreprise inactive', '{}', '{VD}', false, null, null, null);
 
+-- 20261116220000 : une lettre ne part qu'avec la carte de l'entreprise complète pour son canal (signataire, fonction,
+-- téléphone, e-mail ; adresse pour la poste) : les entreprises d'essai l'ont (champs vides seulement).
+update public.companies set signatory_name = coalesce(signatory_name, '[Essai] Signataire'), signatory_role = coalesce(signatory_role, '[Essai] Fonction'),
+  phone = coalesce(phone, '000 000 00 00'), email = coalesce(email, 'essai@example.invalid'), address = coalesce(address, '[Essai] Rue 1, 1000 Lausanne')
+where created_at = now() and name like '[Essai]%';
+
 insert into public.projects (id, source, source_ref, kind, canton, title, published_on, inquiry_end, applicant, created_at)
 select v.id::uuid, v.source, v.ref, 'enquete', v.canton, '[Essai] ' || v.ref, c.today + v.published, c.today + v.window_end, v.applicant, now() - v.age
 from t_ctx c,
