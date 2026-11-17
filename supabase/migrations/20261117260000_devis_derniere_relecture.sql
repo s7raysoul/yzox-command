@@ -12,7 +12,8 @@
 --   3a. accept_quote_signed exige que le dernier envoi soit un e-mail ou un lien : après une remise en main propre, le lien
 --       d'avant (jeton d'une version précédente) ne signe plus.
 --
--- Données écrites : la reprise (relances des devis signés ; origine « avant » des montants existants) — 0 en local.
+-- Données écrites : la reprise (relances des devis signés ; origine « avant » des montants existants) — 0 en local ;
+-- elle ne change pas quotes.updated_at (quotes_updated_at coupé le temps de chaque reprise).
 -- Défaire : docs/defaire/20261117260000_devis_derniere_relecture.sql.
 
 -- u. D'où vient le montant final.
@@ -23,8 +24,12 @@ alter table public.quotes
   add constraint quotes_montant_saisi_le check ((outcome_amount_saisi_le is not null) = (outcome_amount_origine is not distinct from 'saisi'));
 grant insert (outcome_amount_origine, outcome_amount_saisi_le), update (outcome_amount_origine, outcome_amount_saisi_le)
   on public.quotes to authenticated;
--- Reprise : un montant d'avant reste tel quel, origine inconnue.
+-- Reprise : un montant d'avant reste tel quel, origine inconnue. Sans toucher updated_at (quotes_updated_at coupé le temps
+-- de la reprise, comme 20261104100000_jeu_de_plans) : à l'accueil, un devis envoyé puis corrigé redevient « devis prêt »
+-- s'il a été modifié depuis moins de 60 jours ; la reprise ne doit en faire remonter aucun.
+alter table public.quotes disable trigger quotes_updated_at;
 update public.quotes set outcome_amount_origine = 'avant' where outcome_amount is not null;
+alter table public.quotes enable trigger quotes_updated_at;
 
 -- Un montant effacé efface son origine (la contrainte le demande ; le code d'avant ne l'écrit pas).
 create function public.quotes_montant_origine()
@@ -293,6 +298,9 @@ create trigger follow_ups_devis_signe
 delete from public.follow_ups f using public.quotes q
 where f.quote_id = q.id and f.status = 'a_valider'
   and ((q.accepted_at is not null and q.accepted_version is not distinct from q.sent_version) or q.signed_on_paper_on is not null);
+-- Sans toucher updated_at non plus (même coupure) : la date de la dernière vraie modification reste.
+alter table public.quotes disable trigger quotes_updated_at;
 update public.quotes set next_action_on = null
 where next_action_on is not null
   and ((accepted_at is not null and accepted_version is not distinct from sent_version) or signed_on_paper_on is not null);
+alter table public.quotes enable trigger quotes_updated_at;
