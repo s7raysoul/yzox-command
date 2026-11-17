@@ -26,6 +26,23 @@ from (values ('01', 'vd_camac', 'enquete', 1), ('02', 'vd_camac', 'enquete', 2),
 insert into public.project_analyses (project_id, summary, size, work_type, is_relevant_work, trades, model)
 select p.id, '[Essai]', 'petit', 'transformation', true, '[]', '[Essai]'
 from public.projects p where p.source_ref like '[Essai] tour %';
+-- 20261117420000 : B : appel d'offres noté 5 (un lot du métier) à rendre demain à 12 h, son adjudicateur ; G : enquête
+-- fribourgeoise (maître d'ouvrage et requérant) ; N : enquête neuchâteloise (requérant seul) ; dans 3 jours.
+insert into public.projects (id, source, source_ref, kind, canton, commune, title, offer_deadline, published_on, created_at, raw, contracting_authority)
+values ('00000000-0000-4000-8000-0000000f8007', 'simap', '[Essai] tour 07', 'appel_offres', 'VD', 'Nyon', '[Essai] tour 07',
+  ((now() at time zone 'Europe/Zurich')::date + 1 + time '12:00') at time zone 'Europe/Zurich', (now() at time zone 'Europe/Zurich')::date - 3,
+  now() - interval '3 days',
+  jsonb_build_object('detail', jsonb_build_object('procurement', jsonb_build_object('bkpCodes', jsonb_build_array(jsonb_build_object('code', '271'))))),
+  '[Essai] Commune de Nyon');
+insert into public.project_analyses (project_id, summary, size, work_type, is_relevant_work, trades, model) values
+  ('00000000-0000-4000-8000-0000000f8007', '[Essai]', 'petit', 'transformation', true, '[{"cfc": "271", "confidence": "haute", "reason": "[Essai]"}]', '[Essai]');
+insert into public.projects (id, source, source_ref, kind, canton, commune, title, inquiry_end, published_on, created_at, owner, applicant) values
+  ('00000000-0000-4000-8000-0000000f8008', 'fr_fo', '[Essai] tour 08', 'enquete', 'FR', 'Bulle', '[Essai] tour 08',
+   (now() at time zone 'Europe/Zurich')::date + 3, (now() at time zone 'Europe/Zurich')::date - 3, now() - interval '3 days',
+   '[Essai] Maître d''ouvrage', '[Essai] Requérant'),
+  ('00000000-0000-4000-8000-0000000f8009', 'ne_sitn', '[Essai] tour 09', 'enquete', 'NE', 'Neuchâtel', '[Essai] tour 09',
+   (now() at time zone 'Europe/Zurich')::date + 3, (now() at time zone 'Europe/Zurich')::date - 3, now() - interval '3 days',
+   null, '[Essai] Requérant seul');
 insert into public.project_company_triage (project_id, company_id, decision, reason, geste, origine)
 values ('00000000-0000-4000-8000-0000000f8002', '00000000-0000-4000-8000-00000000f8a0', 'ecarter', 'autre', gen_random_uuid(), 'entreprise');
 
@@ -87,22 +104,42 @@ begin
   assert not ('p:00000000-0000-4000-8000-0000000f8002' = any (cles_t)), 'D : déjà écarté par T';
   assert 'p:00000000-0000-4000-8000-0000000f8002' = any (cles_tout), 'D : à décider pour les autres';
 
-  -- 2. L'ordre : l'échéance en secondes, puis la note (la plus haute, sans note en dernier), puis la clé.
+  -- 2. L'ordre (20261117420000) : le jour de l'échéance, puis la note (la plus haute, sans note en dernier), puis l'heure
+  -- de l'échéance, puis la clé.
   n := 0;
   for r in
     select l ->> 'cle' as cle, coalesce((l ->> 'note_tri')::int, -1) as note,
+      case l ->> 'sorte' when 'appel_offres' then (l ->> 'delai_offre_jour')::date when 'enquete' then (l ->> 'inquiry_end')::date end as jour,
       coalesce(extract(epoch from case l ->> 'sorte' when 'appel_offres' then (l ->> 'offer_deadline')::timestamptz
         when 'enquete' then ((l ->> 'inquiry_end')::date + 1)::timestamp at time zone 'Europe/Zurich' end), 'Infinity'::numeric) as k
     from jsonb_array_elements(tout -> 'lignes') with ordinality as x(l, o) order by o
   loop
     if not premier then
-      assert prec.k < r.k or (prec.k = r.k and (prec.note > r.note or (prec.note = r.note and prec.cle < r.cle))),
+      assert prec.jour < r.jour or (prec.jour = r.jour and (prec.note > r.note or (prec.note = r.note
+        and (prec.k < r.k or (prec.k = r.k and prec.cle < r.cle))))),
         format('ordre : %s puis %s', prec.cle, r.cle);
     end if;
     prec := r; premier := false; n := n + 1;
   end loop;
-  -- L'appel d'offres de demain 10 h passe avant l'enquête qui ferme demain (minuit le lendemain).
-  assert array_position(cles_tout, 'p:00000000-0000-4000-8000-0000000f8005') < array_position(cles_tout, m), 'A avant M';
+  -- Le même jour (demain) : B, noté 5 à 12 h, passe avant A, noté 1 à 10 h ; A (noté 1, 10 h) avant M (noté 1, minuit).
+  assert array_position(cles_t, 'p:00000000-0000-4000-8000-0000000f8007') < array_position(cles_t, 'p:00000000-0000-4000-8000-0000000f8005'),
+    'B (5, 12 h) avant A (1, 10 h)';
+  assert array_position(cles_t, 'p:00000000-0000-4000-8000-0000000f8005') < array_position(cles_t, m), 'A avant M';
+  -- Qui a déposé : l'adjudicateur ; le maître d'ouvrage, sinon le requérant ; rien d'inventé.
+  assert (select l ->> 'deposant' = '[Essai] Commune de Nyon' and l ->> 'deposant_qualite' = 'adjudicateur'
+          from jsonb_array_elements(pour_t -> 'lignes') l where l ->> 'cle' = 'p:00000000-0000-4000-8000-0000000f8007'), 'B : adjudicateur';
+  -- (G et N ferment dans 3 jours : au-delà des cent premières du tour local ; lus dans chantiers_page, la même ligne.)
+  assert (select l ->> 'deposant' = '[Essai] Maître d''ouvrage' and l ->> 'deposant_qualite' = 'maitre_ouvrage'
+          from jsonb_array_elements((public.chantiers_page(p_companies => array[t], p_cle => 'p:00000000-0000-4000-8000-0000000f8008', p_chiffres => false)) -> 'lignes') l),
+    'G : maître d''ouvrage';
+  assert (select l ->> 'deposant' = '[Essai] Requérant seul' and l ->> 'deposant_qualite' = 'requerant'
+          from jsonb_array_elements((public.chantiers_page(p_companies => array[t], p_cle => 'p:00000000-0000-4000-8000-0000000f8009', p_chiffres => false)) -> 'lignes') l),
+    'N : requérant';
+  assert (select l ? 'deposant' and l -> 'deposant' = 'null'::jsonb and l -> 'deposant_qualite' = 'null'::jsonb
+          from jsonb_array_elements(pour_t -> 'lignes') l where l ->> 'cle' = m), 'M : rien dans l''avis, nul';
+  -- Le même champ dans chantiers_page.
+  assert (select l ->> 'deposant' from jsonb_array_elements((public.chantiers_page(p_companies => array[t], p_cle => 'p:00000000-0000-4000-8000-0000000f8007', p_chiffres => false)) -> 'lignes') l)
+    = '[Essai] Commune de Nyon', 'chantiers_page : deposant';
 
   -- 3. Le plafond et le total ; p_limite = 0 : le total seul.
   assert jsonb_array_length(public.tour_du_jour(null) -> 'lignes') = least(12, (tout ->> 'total')::int), 'douze au plus';

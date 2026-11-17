@@ -55,6 +55,8 @@ const LIGNE = {
   relance_a_faire: false,
   listes: ["a_trier", "nouveau"],
   note_tri: 1,
+  deposant: "[Essai] Commune de Nyon",
+  deposant_qualite: "maitre_ouvrage",
 };
 
 test("lireTourDuJour : appelle tour_du_jour avec le choix, la fenêtre et le plafond, et lit les lignes", async () => {
@@ -65,6 +67,24 @@ test("lireTourDuJour : appelle tour_du_jour avec le choix, la fenêtre et le pla
   assert.equal(tour.total, 3);
   assert.equal(tour.lignes.length, 1);
   assert.equal(tour.lignes[0].cle, LIGNE.cle);
+  assert.equal(tour.lignes[0].deposant, "[Essai] Commune de Nyon");
+  assert.equal(tour.lignes[0].deposantQualite, "maitre_ouvrage");
+});
+
+test("lireTourDuJour : qui a déposé, null quand l'avis ne le dit pas ; une qualité inconnue ne passe pas", async () => {
+  const lignes = [
+    { ...LIGNE, cle: "p:1", deposant: null, deposant_qualite: null },
+    { ...LIGNE, cle: "p:2", deposant: "[Essai] Ville", deposant_qualite: "autre" },
+    { ...LIGNE, cle: "p:3", deposant: "  ", deposant_qualite: "requerant" },
+    { ...LIGNE, cle: "p:4", deposant: undefined, deposant_qualite: undefined },
+  ];
+  const tour = await lireTourDuJour(fauxClient({ data: { jour: "2026-11-17", total: 4, lignes }, error: null }).client);
+  assert.deepEqual(tour.lignes.map((l) => [l.deposant, l.deposantQualite]), [
+    [null, null],
+    ["[Essai] Ville", null],
+    [null, null],
+    [null, null],
+  ]);
 });
 
 test("lireTourDuJour : « Toutes » (choix vide) n'envoie pas d'entreprises ; douze par défaut ; bornes de la base", async () => {
