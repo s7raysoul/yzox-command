@@ -140,3 +140,15 @@ test("lot 4 : ce qui se dit sous la case", async () => {
   assert.equal(texteDuPrix({ sorte: "echec", raison: "Pas de réseau : réessayez." }), "Pas enregistré. Pas de réseau : réessayez.");
   assert.equal(PRIX_CHANGES_APRES_OUI, "Vos prix ont changé après votre oui : relisez le compte rendu.");
 });
+
+// Relecture finale du lot 4 (point 1) : le tableau de l'offre sur ordinateur part des prix déjà là.
+test("lot 4 : la case part du prix déjà gardé, et ne le renvoie que s'il change", async () => {
+  const { prixEnTexte, doitGarderLePrix } = await import("./bordereau-ecran");
+  assert.equal(prixEnTexte(null), "");
+  assert.equal(prixEnTexte(41), "41.00");
+  assert.equal(prixEnTexte(2.8), "2.80");
+  assert.equal(prixEnTexte(1.255), "1.255");
+  // 41 déjà là : rien ne part tant que la case n'est pas changée ; 42 tapé part.
+  assert.equal(doitGarderLePrix(prixEnTexte(41), prixEnTexte(41)), false);
+  assert.equal(doitGarderLePrix("42", prixEnTexte(41)), true);
+});

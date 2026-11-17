@@ -245,7 +245,7 @@ export default async function OffrePage({ params, searchParams }: Params) {
       }
       deposerDossier={<DossierUpload projectId={id} replace={Boolean(dossier)} />}
       deposerBordereau={<EstimateUpload projectId={id} companies={[{ id: company.id, name: company.name, priceCount: prixBibliotheque ?? 0 }]} selectedId={company.id} />}
-      tableau={estimation?.status === "done" ? <EstimateTable estimateId={estimation.id} updatedAt={estimation.updated_at} total={estimation.total} rows={lignesTableau} /> : null}
+      tableau={estimation?.status === "done" ? <EstimateTable estimateId={estimation.id} updatedAt={estimation.updated_at} total={estimation.total} rows={lignesTableau} gardeEnQuittant={{ compteRenduHref: `/chantiers/${id}/offre/${companyId}/bordereau-rempli` }} /> : null}
     />
   );
 }

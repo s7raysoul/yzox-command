@@ -171,7 +171,11 @@ export function doitGarderLePrix(valeur: string, dernierGarde: string | undefine
 }
 
 /** L'état d'une case de prix, dit sous le champ. */
-export type EtatDuPrix = { sorte: "envoi" } | { sorte: "garde"; totalLigne: string | null } | { sorte: "echec"; raison: string };
+export type EtatDuPrix =
+  | { sorte: "envoi" }
+  | { sorte: "garde"; totalLigne: string | null }
+  /** `ancien` : le dernier prix accepté de ce poste (celui que le total compte encore) ; null : sans prix. */
+  | { sorte: "echec"; raison: string; ancien?: number | null };
 
 /** « Enregistré · CHF 1 250 pour la ligne », « Pas enregistré. <la raison de l'action> », « Enregistrement… ». */
 export function texteDuPrix(e: EtatDuPrix): string {
@@ -183,3 +187,12 @@ export function texteDuPrix(e: EtatDuPrix): string {
 
 /** Après un oui sur une feuille du bordereau, un prix changé : le compte rendu est à relire avant de télécharger. */
 export const PRIX_CHANGES_APRES_OUI = "Vos prix ont changé après votre oui : relisez le compte rendu.";
+
+/**
+ * Le prix tel que la case le montre à l'arrivée (« 2.80 », deux décimales ; un prix plus fin tel quel, jamais arrondi) ; vide
+ * sans prix. Le texte de départ de chaque case : le prix ne repart que s'il est changé (doitGarderLePrix).
+ */
+export function prixEnTexte(prix: number | null): string {
+  if (prix === null) return "";
+  return Number.isInteger(Math.round(prix * 100 * 1e6) / 1e6) ? prix.toFixed(2) : String(prix);
+}

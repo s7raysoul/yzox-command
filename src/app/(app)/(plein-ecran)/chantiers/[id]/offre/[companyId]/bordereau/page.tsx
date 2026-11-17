@@ -46,6 +46,8 @@ export default async function BordereauPage({ params }: { params: Promise<{ id: 
           estimateId={e.id}
           updatedAt={e.updated_at}
           total={e.total}
+          // Comme sur l'offre : chaque prix gardé en quittant sa case (relecture finale du lot 4).
+          gardeEnQuittant={fige ? undefined : { compteRenduHref: `/chantiers/${id}/offre/${companyId}/bordereau-rempli` }}
           rows={postes.map((p) => ({ cle: p.cle, row: p.row, position: p.position, designation: p.designation, context: null, quantity: p.quantity, unit: p.unit, itemLabel: p.itemLabel, unitPrice: p.unitPrice, total: p.total, confidence: p.confidence, note: null, edited: p.edited }))}
         />
       </fieldset>
