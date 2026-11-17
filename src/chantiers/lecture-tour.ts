@@ -36,7 +36,18 @@ export const TOUR_DECALAGE_MAX = 10_000;
  * l'enquête, sinon son requérant. null quand l'avis ne le dit pas (les mises à l'enquête de Genève et de Vaud).
  */
 export type QualiteDeposant = "adjudicateur" | "maitre_ouvrage" | "requerant";
-export type LigneDuTour = LigneChantier & { deposant: string | null; deposantQualite: QualiteDeposant | null };
+/**
+ * Une ligne du tour : celle de chantiers_page, plus qui a déposé, et (20261117510000) si une lettre a pu partir —
+ * lettreAPuPartir : une entreprise du choix qui a encore le chantier à trier a une lettre peut-être partie par la messagerie,
+ * imprimée ou exportée en Word (la raison pour laquelle un chantier mal noté a sa propre carte ; toujours faux dans la carte
+ * groupée) ; lettresAPuPartirPour : les entreprises (de notes) dont la lettre a pu partir.
+ */
+export type LigneDuTour = LigneChantier & {
+  deposant: string | null;
+  deposantQualite: QualiteDeposant | null;
+  lettreAPuPartir: boolean;
+  lettresAPuPartirPour: string[];
+};
 
 /** La carte groupée : le nombre vrai, les premières lignes, et ce que « Oui, les écarter » renvoie à la base. */
 export type MalNotesLus = { total: number; lignes: LigneDuTour[]; empreinte: string };
@@ -61,12 +72,14 @@ export type TourLu = {
 
 const QUALITES: readonly string[] = ["adjudicateur", "maitre_ouvrage", "requerant"];
 
-function lireLigneDuTour(brute: LigneBrute & { deposant?: unknown; deposant_qualite?: unknown }): LigneDuTour {
+function lireLigneDuTour(brute: LigneBrute & { deposant?: unknown; deposant_qualite?: unknown; lettre_a_pu_partir?: unknown }): LigneDuTour {
   const deposant = typeof brute.deposant === "string" && brute.deposant.trim() !== "" ? brute.deposant : null;
   const qualite = typeof brute.deposant_qualite === "string" && QUALITES.includes(brute.deposant_qualite)
     ? (brute.deposant_qualite as QualiteDeposant)
     : null;
-  return { ...lireLigne(brute), deposant, deposantQualite: deposant ? qualite : null };
+  const notes = Array.isArray(brute.notes) ? (brute.notes as { entreprise?: unknown; lettre_a_pu_partir?: unknown }[]) : [];
+  const lettresAPuPartirPour = notes.filter((n) => n?.lettre_a_pu_partir === true && typeof n.entreprise === "string").map((n) => n.entreprise as string);
+  return { ...lireLigne(brute), deposant, deposantQualite: deposant ? qualite : null, lettreAPuPartir: brute.lettre_a_pu_partir === true, lettresAPuPartirPour };
 }
 
 const borne = (n: number, max: number) => Math.min(Math.max(0, Math.floor(Number.isFinite(n) ? n : 0)), max);
