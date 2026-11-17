@@ -5,12 +5,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import type { Material } from "@/brand/material";
-import { chercherDesClients, creerUnClient, creerUnDevisSurPlans, creerUnDevisVide, reprendreUnArchitecte, retirerLesPlansRates } from "@/app/(app)/_devis/actions";
+import { chercherDesClients, creerUnClient, creerUnDevisSurPlans, creerUnDevisVide, lireLeDevisDuDossier, reprendreUnArchitecte, retirerLesPlansRates } from "@/app/(app)/_devis/actions";
 import { auReseau } from "@/lib/au-reseau";
 import { createClient } from "@/lib/supabase/client";
 import { MAX_PLAN_BYTES, MAX_PLANS } from "@/quotes/limits";
-import { apresVerification, CREATION_INCERTAINE, issueDeLaCreation, type Verification, ajouterDesPlans, cheminDuPlan, dossierDuDepot, refusDuDepot, typeDuPlan, UnSeulDepart, estRefusDesTravaux } from "./plans";
-import { AnnonceDuDepot, DepotDesPlans, SansPrix, type PlanDuDossier } from "./plans-vue";
+import { CREATION_INCERTAINE, estDepotDejaServi, issueDeLaCreation, RIEN_N_A_ETE_CREE, VERIFICATION_EN_COURS, VERIFICATION_IMPOSSIBLE, verifierLaCreation, ajouterDesPlans, cheminDuPlan, dossierDuDepot, refusDuDepot, typeDuPlan, UnSeulDepart, estRefusDesTravaux } from "./plans";
+import { AnnonceDuDepot, DepotDesPlans, DevisDuDepotListe, SansPrix, type PlanDuDossier } from "./plans-vue";
+import type { DevisDuDepot } from "@/quotes/depot-plans";
 import type { ArchitecteConnu, FicheDuCarnet } from "@/quotes/carnet";
 import { Bouton } from "@/kit/bouton";
 import { Champ } from "@/kit/champ";
@@ -26,11 +27,6 @@ import { lienDuDevis } from "@/quotes/lien-du-devis";
 type Entreprise = { id: string; nom: string; court: string; material: Material };
 
 /** Un refus qui porte sur les travaux à chiffrer (dit sous leur champ), pas sur les plans. */
-/**
- * Place réservée : la lecture du serveur qui dira s'il existe un devis pour un dossier de plans (demandée au développeur, nom à
- * venir). Tant qu'elle manque (null), une création incertaine reste verrouillée et mène à Chantiers › Devis, sans rien deviner.
- */
-const LIRE_LE_DEVIS_DU_DOSSIER: ((premiereEntreprise: string, dossier: string) => Promise<Verification>) | null = null;
 
 export type FicheChoisie = { id: string; nom: string; email: string; adresse: string };
 
@@ -84,6 +80,9 @@ export function FormulaireNouveauDevis({
   const [depart] = useState(() => new UnSeulDepart());
   // Une création dont la réponse s'est perdue : on ne sait pas si le devis existe ; rien ne repart avant de le savoir.
   const [incertain, setIncertain] = useState<{ premiere: string; dossier: string } | null>(null);
+  // La vérification qui suit (lireLeDevisDuDossier, revérifiée avant de dire « rien ») et les devis trouvés pour ce dépôt.
+  const [verif, setVerif] = useState<"en_cours" | "on_ne_sait_pas" | null>(null);
+  const [nesDuDepot, setNesDuDepot] = useState<DevisDuDepot[]>([]);
   const fournis = {
     nombre: (plans?.publie && publie ? 1 : 0) + dossier.filter((p) => p.coche).length,
     octets: (plans?.publie && publie ? MAX_PLAN_BYTES : 0) + dossier.filter((p) => p.coche).reduce((s, p) => s + p.octets, 0),
@@ -162,6 +161,7 @@ export function FormulaireNouveauDevis({
     if (refus && Object.keys(e).length === 0) montrerSurPlace(estRefusDesTravaux(refus) ? "depot-des-plans" : "refus-plans");
     if (Object.keys(e).length > 0 || refus) return;
     const ordre = entreprises.map((x) => x.id).filter((id) => choisies.includes(id));
+    setNesDuDepot([]);
     void depart.lancer(async () => {
       const dossierDepot = dossierDuDepot(ordre[0], crypto.randomUUID());
       const stockage = createClient().storage.from("dossiers");
@@ -199,8 +199,17 @@ export function FormulaireNouveauDevis({
         // UnSeulDepart), les plans restent, et l'écran vérifie avant de rendre la main.
         setEtape(null);
         setIncertain({ premiere: ordre[0], dossier: dossierDepot });
-        void verifierLaCreation(ordre[0], dossierDepot);
+        void verifier(ordre[0], dossierDepot);
         return "cree";
+      }
+      if (issueDeLaCreation(r) === "refuse" && estDepotDejaServi(r.error)) {
+        // Ces plans ont déjà servi : un devis en est né. La phrase du serveur dit où il est ; on y ajoute le lien. Les plans
+        // appartiennent à ce devis : rien n'est retiré.
+        setEtape(null);
+        setErreurs({ general: r.error });
+        const v = await lireLeDevisDuDossier(ordre[0], dossierDepot).catch(() => null);
+        if (v && "quoteId" in v) setNesDuDepot(v.devis);
+        return "rien_cree";
       }
       if (issueDeLaCreation(r) === "refuse") {
         // Rien de créé : les plans déposés ne seront jamais lus, ils sont retirés ; le refus est dit, la main est rendue.
@@ -220,27 +229,27 @@ export function FormulaireNouveauDevis({
   }
 
   /**
-   * Après une coupure pendant la création : relire s'il existe un devis pour ce dossier de plans, l'ouvrir s'il existe, rendre
-   * la main (et retirer les plans) seulement si l'on est sûr que rien n'est créé. La lecture du serveur qui le dira est
-   * demandée au développeur (LIRE_LE_DEVIS_DU_DOSSIER) : tant qu'elle manque, on ne devine pas, l'écran reste verrouillé et
-   * mène à Chantiers › Devis.
+   * Après une coupure pendant la création : relire s'il existe un devis pour ce dépôt (lireLeDevisDuDossier). Un devis trouvé
+   * s'ouvre (plusieurs : leur liste) ; « aucun » est revérifié avant de rendre la main, car la création peut encore être en
+   * route sur le serveur ; sans réponse, on ne sait pas : rien n'est rendu, « Réessayer la vérification ».
    */
-  async function verifierLaCreation(premiere: string, dossierDepot: string) {
-    if (!LIRE_LE_DEVIS_DU_DOSSIER) return;
-    let v: Verification = null;
-    try {
-      v = await LIRE_LE_DEVIS_DU_DOSSIER(premiere, dossierDepot);
-    } catch {
-      v = null;
+  async function verifier(premiere: string, dossierDepot: string) {
+    setVerif("en_cours");
+    setNesDuDepot([]);
+    const issue = await verifierLaCreation(() => lireLeDevisDuDossier(premiere, dossierDepot));
+    if (issue.sorte === "ouvrir") return router.replace(issue.lien);
+    if (issue.sorte === "plusieurs") {
+      setVerif(null);
+      setNesDuDepot(issue.devis);
+      return;
     }
-    const suite = apresVerification(v);
-    if (suite === "ouvrir" && v && "quoteId" in v) return router.replace(lienDuDevis(v.quoteId));
-    if (suite === "rendre_la_main") {
-      await auReseau(() => retirerLesPlansRates(premiere, dossierDepot));
-      setIncertain(null);
-      depart.rendre();
-      setErreurs({ general: "Rien n'a été créé : vous pouvez lancer la lecture à nouveau." });
-    }
+    if (issue.sorte === "on_ne_sait_pas") return setVerif("on_ne_sait_pas");
+    // Sûr que rien n'est créé : les plans déposés ne serviront pas, la main est rendue.
+    await auReseau(() => retirerLesPlansRates(premiere, dossierDepot));
+    setVerif(null);
+    setIncertain(null);
+    depart.rendre();
+    setErreurs({ general: RIEN_N_A_ETE_CREE });
   }
 
   function creer() {
@@ -484,20 +493,35 @@ export function FormulaireNouveauDevis({
         {/* Une création dont la réponse s'est perdue : on le dit, le bouton reste verrouillé, on vérifie avant de rendre la main. */}
         {incertain && (
           <div role="status" className="flex flex-col gap-2 rounded-tuile bg-presse-fond px-4 py-3 text-courant text-presse">
-            <p className="font-semibold">{CREATION_INCERTAINE}</p>
-            <p className="text-second">Rien ne repart tant qu&apos;on ne le sait pas : un second appui lancerait une seconde lecture des plans.</p>
-            <div className="flex flex-wrap gap-2">
-              <Link href="/chantiers?etape=devis" className="inline-flex min-h-11 items-center font-bold text-action-texte underline">
-                Voir dans Chantiers › Devis
-              </Link>
-              {LIRE_LE_DEVIS_DU_DOSSIER && (
-                <Bouton taille="compacte" variante="secondaire" onClick={() => void verifierLaCreation(incertain.premiere, incertain.dossier)}>
-                  Réessayer la vérification
-                </Bouton>
-              )}
-            </div>
+            {nesDuDepot.length > 0 ? (
+              <p className="font-semibold">Les devis sont créés : l&apos;IA lit les plans. Ouvrez celui que vous voulez.</p>
+            ) : (
+              <>
+                <p className="font-semibold">{CREATION_INCERTAINE}</p>
+                <p className="text-second">
+                  {verif === "en_cours" ? VERIFICATION_EN_COURS : verif === "on_ne_sait_pas" ? `${VERIFICATION_IMPOSSIBLE} ` : ""}
+                  {verif !== "en_cours" && <>Rien ne repart tant qu&apos;on ne le sait pas : un second appui lancerait une seconde lecture des plans.</>}
+                </p>
+              </>
+            )}
+            {nesDuDepot.length > 0 ? (
+              <DevisDuDepotListe devis={nesDuDepot} />
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                <Link href="/chantiers?etape=devis" className="inline-flex min-h-11 items-center font-bold text-action-texte underline">
+                  Voir dans Chantiers › Devis
+                </Link>
+                {verif === "on_ne_sait_pas" && (
+                  <Bouton taille="compacte" variante="secondaire" onClick={() => void verifier(incertain.premiere, incertain.dossier)}>
+                    Réessayer la vérification
+                  </Bouton>
+                )}
+              </div>
+            )}
           </div>
         )}
+        {/* Un dépôt qui a déjà servi : la phrase du serveur (plus haut), puis le lien vers le devis qui en est né. */}
+        {!incertain && nesDuDepot.length > 0 && <DevisDuDepotListe devis={nesDuDepot} />}
         <Bouton large enCours={enCours || etape !== null} disabled={depart.enRoute || etape !== null || incertain !== null} onClick={creer}>
           {etape ??
             (avecPlans

@@ -1,10 +1,12 @@
 "use client";
 
 import { FileText, FileUp, Map as MapIcon, X } from "lucide-react";
+import Link from "next/link";
 import { useRef, useState } from "react";
 import { DictationButton } from "@/components/ui/dictation-button";
 import { ZoneTexte } from "@/kit/champ";
 import { cn } from "@/kit/cn";
+import type { DevisDuDepot } from "@/quotes/depot-plans";
 import { PLANS_ACCEPTES } from "./plans";
 
 // « Partir des plans » dans la feuille du nouveau devis (lot 5) : choisir les plans (ou les glisser), dire les travaux à
@@ -211,5 +213,25 @@ export function AnnonceDuDepot({ etape }: { etape: string | null }) {
     <p role="status" aria-live="polite" className="sr-only">
       {etape ?? ""}
     </p>
+  );
+}
+
+const ETAT_DU_DEVIS: Record<string, string> = { processing: "l'IA lit les plans", done: "prêt", error: "la lecture a échoué" };
+
+/** Les devis nés d'un dépôt de plans (lireLeDevisDuDossier) : chacun s'ouvre d'un appui, avec son entreprise et son état. */
+export function DevisDuDepotListe({ devis }: { devis: DevisDuDepot[] }) {
+  if (devis.length === 0) return null;
+  return (
+    <ul className="flex flex-col">
+      {devis.map((d) => (
+        <li key={d.id}>
+          <Link href={d.lien} className="flex min-h-11 items-center gap-2 font-bold text-action-texte underline">
+            Devis n° {d.number}
+            {d.entreprise ? ` · ${d.entreprise}` : ""}
+            <span className="font-normal text-encre-2 no-underline">{ETAT_DU_DEVIS[d.status] ? ` · ${ETAT_DU_DEVIS[d.status]}` : ""}</span>
+          </Link>
+        </li>
+      ))}
+    </ul>
   );
 }

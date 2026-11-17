@@ -1,5 +1,7 @@
 import { MAX_PLAN_BYTES, MAX_PLANS, MAX_PLANS_BYTES, PLAN_EXTENSIONS, planFolder } from "@/quotes/limits";
 import { storageName } from "@/lib/storage-name";
+import type { DevisDuDepot } from "@/quotes/depot-plans";
+import { lienDuDevis } from "@/quotes/lien-du-devis";
 
 // « Partir des plans » dans le nouveau devis (lot 5) : les règles du dépôt, sans React (testées). Les mêmes limites que
 // l'ancien écran (formats, 50 Mo par plan, 100 Mo en tout, 20 plans), dites simplement ; et le verrou qui fait qu'un seul
@@ -118,13 +120,59 @@ export function issueDeLaCreation(r: { coupure: true } | { coupure?: false; quot
   return r.quoteIds?.length ? "cree" : "refuse";
 }
 
-/** Après une création incertaine, ce que dit la vérification : le devis existe (l'ouvrir), rien n'est créé, ou on ne sait pas. */
-export type Verification = { quoteId: string } | { aucun: true } | null;
+/**
+ * Ce que rend lireLeDevisDuDossier : le devis existe (`quoteId` : le premier à ouvrir ; `devis` : tous), rien n'est créé, ou on
+ * ne sait pas (null).
+ */
+export type Verification = { quoteId: string; devis: DevisDuDepot[] } | { aucun: true } | null;
 
-/** La suite d'une vérification : ouvrir le devis trouvé ; rendre la main (et retirer les plans) seulement si rien n'est créé. */
-export function apresVerification(v: Verification): "ouvrir" | "rendre_la_main" | "attendre" {
-  if (v === null) return "attendre";
-  return "quoteId" in v ? "ouvrir" : "rendre_la_main";
+/**
+ * Les revérifications après un « aucun » : une création peut encore être en route sur le serveur (copie des plans, création des
+ * devis). « Rien n'a été créé » ne se dit qu'après ces attentes, toutes « aucun » (environ 30 s en tout).
+ */
+export const REVERIFICATIONS = [5_000, 10_000, 15_000];
+
+export type IssueDeLaVerification =
+  | { sorte: "ouvrir"; lien: string }
+  | { sorte: "plusieurs"; devis: DevisDuDepot[] }
+  | { sorte: "rien_cree" }
+  | { sorte: "on_ne_sait_pas" };
+
+/** Un devis trouvé : l'ouvrir s'il est seul, sinon proposer la liste (un devis par entreprise). */
+export function devisTrouves(v: { quoteId: string; devis: DevisDuDepot[] }): IssueDeLaVerification {
+  if (v.devis.length > 1) return { sorte: "plusieurs", devis: v.devis };
+  return { sorte: "ouvrir", lien: v.devis.find((d) => d.id === v.quoteId)?.lien ?? lienDuDevis(v.quoteId) };
 }
+
+/**
+ * Après une création incertaine : relit (`lire` : lireLeDevisDuDossier) jusqu'à savoir. Un devis trouvé l'emporte aussitôt ;
+ * « aucun » ne suffit qu'après les revérifications ; une réponse qui manque (null, réseau) arrête tout : on ne sait pas, rien
+ * n'est rendu.
+ */
+export async function verifierLaCreation(
+  lire: () => Promise<Verification>,
+  attendre: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
+  delais: number[] = REVERIFICATIONS,
+): Promise<IssueDeLaVerification> {
+  for (let i = 0; ; i++) {
+    let v: Verification = null;
+    try {
+      v = await lire();
+    } catch {
+      v = null;
+    }
+    if (v === null) return { sorte: "on_ne_sait_pas" };
+    if ("quoteId" in v) return devisTrouves(v);
+    if (i >= delais.length) return { sorte: "rien_cree" };
+    await attendre(delais[i]);
+  }
+}
+
+/** Le refus du serveur pour un dépôt qui a déjà servi (phraseDuDepotPris) : dit tel quel, avec le lien vers le devis. */
+export const estDepotDejaServi = (refus: string | undefined) => Boolean(refus?.startsWith("Ces plans ont déjà servi"));
+
+export const VERIFICATION_EN_COURS = "Vérification en cours : on regarde si le devis existe…";
+export const VERIFICATION_IMPOSSIBLE = "Vérification impossible pour le moment (pas de réponse du serveur).";
+export const RIEN_N_A_ETE_CREE = "Rien n'a été créé : vous pouvez lancer la lecture à nouveau.";
 
 export const CREATION_INCERTAINE = "On ne sait pas si le devis est créé : la connexion a coupé pendant la création.";

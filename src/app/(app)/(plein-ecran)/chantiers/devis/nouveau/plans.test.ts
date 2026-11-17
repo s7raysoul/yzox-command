@@ -55,17 +55,13 @@ test("le bouton ne part qu'une fois : un second appui pendant le départ ne fait
 });
 
 test("coupure après la création : ni « rien n'est créé », ni seconde lecture ; le bouton reste verrouillé et l'écran vérifie", async () => {
-  const { apresVerification, CREATION_INCERTAINE, issueDeLaCreation } = await import("./plans");
+  const { CREATION_INCERTAINE, issueDeLaCreation } = await import("./plans");
   const { readFileSync } = await import("node:fs");
   const { fileURLToPath } = await import("node:url");
   // Les trois issues, jamais confondues : une coupure n'est pas un refus du serveur.
   assert.equal(issueDeLaCreation({ quoteIds: ["q1"], lien: "/chantiers/devis/q1" } as never), "cree");
   assert.equal(issueDeLaCreation({ error: "Bibliothèque de prix vide." }), "refuse");
   assert.equal(issueDeLaCreation({ coupure: true }), "incertain");
-  // La vérification : ouvrir le devis trouvé ; rendre la main seulement si rien n'est créé ; sans réponse, attendre.
-  assert.equal(apresVerification({ quoteId: "q1" }), "ouvrir");
-  assert.equal(apresVerification({ aucun: true }), "rendre_la_main");
-  assert.equal(apresVerification(null), "attendre");
   assert.match(CREATION_INCERTAINE, /^On ne sait pas si le devis est créé/);
 
   // Le verrou : une coupure rend « cree » à UnSeulDepart (le bouton reste verrouillé) ; rendre() seulement après la vérification.
@@ -84,5 +80,80 @@ test("coupure après la création : ni « rien n'est créé », ni seconde lectu
   assert.match(formulaire, /Voir dans Chantiers › Devis/);
   assert.doesNotMatch(formulaire, /Réessayer la création/);
   // Les plans ne sont retirés qu'une fois sûr que rien n'est créé.
-  assert.match(formulaire, /if \(suite === "rendre_la_main"\) \{\n\s*await auReseau\(\(\) => retirerLesPlansRates\(premiere, dossierDepot\)\);/);
+  const verifier = formulaire.slice(formulaire.indexOf("async function verifier("), formulaire.indexOf("function creer()"));
+  assert.match(verifier, /verifierLaCreation\(\(\) => lireLeDevisDuDossier\(premiere, dossierDepot\)\)/);
+  assert.ok(verifier.indexOf('issue.sorte === "on_ne_sait_pas"') < verifier.indexOf("retirerLesPlansRates"), "rien n'est retiré sans savoir");
+  assert.match(verifier, /depart\.rendre\(\);/);
+});
+
+const devisNe = (id: string, number: string, entreprise: string, status = "processing") => ({ id, number, companyId: `c-${id}`, entreprise, status, lien: `/chantiers/devis/${id}` });
+
+test("la vérification après une coupure : un devis s'ouvre, plusieurs se listent, « aucun » revérifié avant de rendre la main, sans réponse on ne sait pas", async () => {
+  const { verifierLaCreation, REVERIFICATIONS } = await import("./plans");
+  const sans = async () => {};
+  const suite = (reponses: unknown[]) => {
+    let n = 0;
+    const attentes: number[] = [];
+    return {
+      lire: async () => {
+        const r = reponses[Math.min(n++, reponses.length - 1)];
+        if (r instanceof Error) throw r;
+        return r as never;
+      },
+      attendre: async (ms: number) => void attentes.push(ms),
+      appels: () => n,
+      attentes,
+    };
+  };
+  // Un devis : on l'ouvre, par son lien.
+  const un = suite([{ quoteId: "q1", devis: [devisNe("q1", "2026-004", "Alpha")] }]);
+  assert.deepEqual(await verifierLaCreation(un.lire, un.attendre), { sorte: "ouvrir", lien: "/chantiers/devis/q1" });
+  // Plusieurs (un par entreprise) : la liste, pas un choix à sa place.
+  const deux = [devisNe("q1", "2026-004", "Alpha"), devisNe("q2", "2026-005", "Beta")];
+  assert.deepEqual(await verifierLaCreation(suite([{ quoteId: "q1", devis: deux }]).lire, sans), { sorte: "plusieurs", devis: deux });
+  // « Aucun », puis le devis arrive (la création était encore en route) : il s'ouvre, la main n'est jamais rendue.
+  const tard = suite([{ aucun: true }, { aucun: true }, { quoteId: "q3", devis: [devisNe("q3", "2026-006", "Alpha")] }]);
+  assert.deepEqual(await verifierLaCreation(tard.lire, tard.attendre), { sorte: "ouvrir", lien: "/chantiers/devis/q3" });
+  // « Aucun » à chaque fois : « rien n'a été créé » seulement après toutes les revérifications, espacées.
+  const rien = suite([{ aucun: true }]);
+  assert.deepEqual(await verifierLaCreation(rien.lire, rien.attendre), { sorte: "rien_cree" });
+  assert.equal(rien.appels(), REVERIFICATIONS.length + 1);
+  assert.deepEqual(rien.attentes, REVERIFICATIONS);
+  assert.ok(REVERIFICATIONS.length >= 3 && REVERIFICATIONS.reduce((a, b) => a + b, 0) >= 20_000);
+  // On ne sait pas (null, ou pas de réseau), même après un « aucun » : on s'arrête, rien n'est rendu.
+  assert.deepEqual(await verifierLaCreation(suite([null]).lire, sans), { sorte: "on_ne_sait_pas" });
+  assert.deepEqual(await verifierLaCreation(suite([new Error("réseau")]).lire, sans), { sorte: "on_ne_sait_pas" });
+  assert.deepEqual(await verifierLaCreation(suite([{ aucun: true }, null]).lire, sans), { sorte: "on_ne_sait_pas" });
+
+  // À l'écran : la liste des devis trouvés, « Réessayer la vérification » seulement quand on ne sait pas.
+  const { readFileSync } = await import("node:fs");
+  const { fileURLToPath } = await import("node:url");
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { DevisDuDepotListe } = await import("./plans-vue");
+  const liste = renderToStaticMarkup(createElement(DevisDuDepotListe, { devis: deux }));
+  assert.match(liste, /href="\/chantiers\/devis\/q1"[^>]*>Devis n° 2026-004 · Alpha/);
+  assert.match(liste, /href="\/chantiers\/devis\/q2"/);
+  assert.match(liste, /l&#x27;IA lit les plans/);
+  const formulaire = readFileSync(fileURLToPath(new URL("./formulaire.tsx", import.meta.url)), "utf8");
+  assert.match(formulaire, /\{verif === "on_ne_sait_pas" && \(\n\s*<Bouton.*verifier\(incertain\.premiere, incertain\.dossier\)/);
+  assert.doesNotMatch(formulaire, /LIRE_LE_DEVIS_DU_DOSSIER/);
+});
+
+test("un dépôt qui a déjà servi : la phrase du serveur telle quelle, le lien vers son devis, et ses plans ne sont pas retirés", async () => {
+  const { estDepotDejaServi } = await import("./plans");
+  const { phraseDuDepotPris } = await import("@/quotes/depot-plans");
+  assert.equal(estDepotDejaServi(phraseDuDepotPris([devisNe("q1", "2026-004", "Alpha")])), true);
+  assert.equal(estDepotDejaServi(phraseDuDepotPris([])), true);
+  assert.equal(estDepotDejaServi("Bibliothèque de prix vide."), false);
+  assert.equal(estDepotDejaServi(undefined), false);
+  const { readFileSync } = await import("node:fs");
+  const { fileURLToPath } = await import("node:url");
+  const formulaire = readFileSync(fileURLToPath(new URL("./formulaire.tsx", import.meta.url)), "utf8");
+  const bloc = formulaire.slice(formulaire.indexOf('if (issueDeLaCreation(r) === "refuse" && estDepotDejaServi(r.error))'), formulaire.indexOf('if (issueDeLaCreation(r) === "refuse") {'));
+  assert.match(bloc, /setErreurs\(\{ general: r\.error \}\);/, "la phrase telle quelle");
+  assert.match(bloc, /lireLeDevisDuDossier\(ordre\[0\], dossierDepot\)/);
+  assert.match(bloc, /setNesDuDepot\(v\.devis\)/);
+  assert.doesNotMatch(bloc, /retirerLesPlansRates/);
+  assert.match(formulaire, /\{!incertain && nesDuDepot\.length > 0 && <DevisDuDepotListe devis=\{nesDuDepot\} \/>\}/);
 });
