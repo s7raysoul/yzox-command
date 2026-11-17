@@ -1,8 +1,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
+import { todayZurich } from "@/lib/format";
 import { isIsoDay, UUID_RE } from "@/lib/validation";
 import { DEVIS_SIGNE, estSigne } from "./garde-envoi";
 import { ENVOI_A_CONFIRMER } from "./postes";
+import { prochaineRelanceDuDevis } from "./prochaine-relance";
 import { phraseDuRefus } from "./refus-de-la-base";
 
 // « Abandonner ce devis » sur un devis envoyé (troisième vague) : il est classé perdu, avec une raison facultative
@@ -64,16 +66,30 @@ export async function annulerAbandon(supabase: Client, quoteId: string, avant: A
  * devis parti revient « Devis envoyé » (sans date de relance : à dater), un devis jamais parti revient « À finir ». La
  * raison de l'abandon est effacée. Jamais un devis signé (en ligne ou sur papier).
  */
-export async function remettreDevisEnCours(supabase: Client, quoteId: string): Promise<{ error: string } | { companyId: string; envoye: boolean }> {
+export async function remettreDevisEnCours(
+  supabase: Client,
+  quoteId: string,
+  aujourdhui = todayZurich(),
+): Promise<{ error: string } | { companyId: string; envoye: boolean }> {
   if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
-  const { data: q } = await supabase.from("quotes").select("company_id, outcome, sent_at, accepted_at, signed_on_paper_on").eq("id", quoteId).maybeSingle();
+  const { data: q } = await supabase
+    .from("quotes")
+    .select("company_id, outcome, sent_at, sent_channel, accept_until, accepted_at, signed_on_paper_on")
+    .eq("id", quoteId)
+    .maybeSingle();
   if (!q) return { error: "Devis introuvable." };
   if (estSigne(q)) return { error: DEVIS_SIGNE };
   if (q.outcome !== "perdu") return { error: "Ce devis n'est pas classé perdu." };
   const envoye = q.sent_at !== null;
   const { data, error } = await supabase
     .from("quotes")
-    .update({ outcome: envoye ? "devis" : null, outcome_updated_at: new Date().toISOString(), lost_reason: null, next_action_on: null })
+    // Déjà parti : sa prochaine relance est reprévue comme à l'envoi (prochaineRelanceDuDevis) ; pas parti : aucune.
+    .update({
+      outcome: envoye ? "devis" : null,
+      outcome_updated_at: new Date().toISOString(),
+      lost_reason: null,
+      next_action_on: envoye ? prochaineRelanceDuDevis(aujourdhui, q) : null,
+    })
     .eq("id", quoteId)
     .eq("outcome", "perdu")
     .is("accepted_at", null)

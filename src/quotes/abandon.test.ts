@@ -59,10 +59,28 @@ test("abandonner un devis pas encore envoyé, puis « Le remettre en cours » : 
   assert.deepEqual(await remettreDevisEnCours(fausseBase(pasEnvoye), Q), { companyId: "c1", envoye: false });
   assert.deepEqual([pasEnvoye.outcome, pasEnvoye.lost_reason], [null, null]);
 
-  const parti: Ligne = { ...envoye(), outcome: "perdu", lost_reason: "Trop cher (Essai)", sent_at: "2026-11-10T10:00:00Z" };
-  assert.deepEqual(await remettreDevisEnCours(fausseBase(parti), Q), { companyId: "c1", envoye: true });
-  assert.deepEqual([parti.outcome, parti.lost_reason, parti.next_action_on], ["devis", null, null]);
+  // Déjà parti par un lien valable jusqu'au 17 décembre : la relance est reprévue comme à l'envoi (deux jours avant).
+  const parti: Ligne = { ...envoye(), outcome: "perdu", lost_reason: "Trop cher (Essai)", sent_at: "2026-11-10T10:00:00Z", sent_channel: "lien", accept_until: "2026-12-17", next_action_on: null };
+  assert.deepEqual(await remettreDevisEnCours(fausseBase(parti), Q, "2026-11-17"), { companyId: "c1", envoye: true });
+  assert.deepEqual([parti.outcome, parti.lost_reason, parti.next_action_on], ["devis", null, "2026-12-15"]);
 
   assert.deepEqual(await remettreDevisEnCours(fausseBase({ ...envoye(), outcome: "devis" }), Q), { error: "Ce devis n'est pas classé perdu." });
   assert.deepEqual(await remettreDevisEnCours(fausseBase({ ...envoye(), outcome: "perdu", accepted_at: "2026-11-12T10:00:00Z" }), Q), { error: DEVIS_SIGNE });
+});
+
+test("remis en cours, la relance d'un devis parti suit la règle de l'envoi : fin de validité du lien, sinon cinq jours", async () => {
+  const { remettreDevisEnCours } = await import("./abandon");
+  const { prochaineRelanceDuDevis, quoteNextAction } = await import("./prochaine-relance");
+  const mainPropre: Ligne = { ...envoye(), outcome: "perdu", sent_at: "2026-11-10T10:00:00Z", sent_channel: "main_propre", accept_until: "2026-12-17", next_action_on: null };
+  await remettreDevisEnCours(fausseBase(mainPropre), Q, "2026-11-17");
+  assert.equal(mainPropre.next_action_on, "2026-11-22");
+  // Validité passée : demain, jamais avant.
+  assert.equal(prochaineRelanceDuDevis("2026-11-17", { sent_at: "x", sent_channel: "email", accept_until: "2026-11-10" }), "2026-11-18");
+  assert.equal(quoteNextAction("2026-11-17", null), "2026-11-22");
+  // L'envoi prend la même règle (une seule fonction).
+  const { readFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const send = readFileSync(join(process.cwd(), "src/quotes/send.ts"), "utf8");
+  assert.match(send, /import \{ quoteNextAction \} from "\.\/prochaine-relance";/);
+  assert.doesNotMatch(send, /function quoteNextAction\(/);
 });
