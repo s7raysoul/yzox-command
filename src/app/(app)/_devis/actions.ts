@@ -23,6 +23,7 @@ import { avecPrix, avecReponse, corrigerLesPostes, ecarterQuestion, enOption, re
 import type { PourCeDevis } from "@/quotes/pour-ce-devis";
 import { lirePrixDeLEntreprise, meilleursPrix, type PrixPropose } from "@/quotes/propositions-prix";
 import { abandonQuoteSend, confirmQuoteSent, resendQuote } from "@/quotes/send";
+import { proposerEnvoi, type PropositionEnvoi } from "@/quotes/proposition-envoi";
 import { preparerRelance } from "@/quotes/relance";
 import { redonnerLien } from "@/quotes/redonner-lien";
 import { confirmerReponse, envoyerReponse, marquerTraitee, preparerReponse } from "@/quotes/reponses";
@@ -345,4 +346,14 @@ export async function redonnerLeLien(quoteId: string): Promise<ResultatDevis & {
   const r = await redonnerLien(supabase, String(quoteId));
   if ("error" in r) return { error: r.error };
   return { url: r.url, message: r.signe ? "Le lien du devis signé : le client y retrouve son acceptation." : "Le lien du devis, le même que celui déjà reçu par le client." };
+}
+
+/**
+ * La proposition d'envoi du moment (à appeler à chaque ouverture du panneau « Envoyer ») : destinataire, objet, message,
+ * montant TTC, date que portera le devis, et la version lue (à renvoyer à sendQuoteAction). Rien n'est écrit.
+ */
+export async function proposerLEnvoi(quoteId: string): Promise<{ error?: string; proposition?: PropositionEnvoi }> {
+  const { supabase } = await requireUser();
+  const r = await proposerEnvoi(supabase, String(quoteId));
+  return "error" in r ? { error: r.error } : { proposition: r };
 }

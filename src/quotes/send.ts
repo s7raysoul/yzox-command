@@ -21,6 +21,7 @@ import {
   type Transport,
 } from "./envoi-reserve";
 import { ACCEPT_LINK_MARKER } from "./email";
+import { refusMontantPerime } from "./proposition-envoi";
 import { quoteEmailHtml } from "./email-html";
 import { buildQuotePdf } from "./pdf";
 import { storeSentPresign } from "./presign";
@@ -264,6 +265,9 @@ export async function sendQuote(
   // Devis signé, classé « Perdu », ou poste sans prix (décisions du patron du 17.11.2026) : rien ne part.
   const refus = refusAuDepart(quote);
   if (refus) return refus;
+  // Jamais un montant faux chez le client : la phrase proposée doit annoncer le TTC du devis tel qu'il part (B2).
+  const perime = refusMontantPerime(body, doc.totals.gross);
+  if (perime) return { error: perime };
 
   // Lien d'acceptation propre à cet envoi, à la place du repère du message proposé (l'utilisateur a pu le retirer).
   const accept = newAcceptToken();
