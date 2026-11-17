@@ -346,3 +346,17 @@ test("« Remettre à trier » refusé pour une offre déposée : la phrase se li
     assert.ok(!`Le chantier n'a pas été remis à trier : ${phrase}`.includes(": L'"));
   }
 });
+
+test("relecture : la phrase de refus montrée seule (l'ancienne fiche) reprend sa majuscule ; derrière un préfixe, elle reste en minuscule", async () => {
+  const { enPhrase, offreDeposeeDe } = await import("./reprise");
+  assert.equal(enPhrase(offreDeposeeDe("MS Charpente")), "L'offre de MS Charpente est déposée : retirez d'abord le dépôt.");
+  assert.equal(enPhrase(offreDeposeeDe(null, true)), "L'offre de cette entreprise est déposée et son résultat est noté : effacez d'abord le résultat, puis retirez le dépôt.");
+  assert.equal(enPhrase("Une lettre est déjà partie."), "Une lettre est déjà partie.");
+  assert.equal(enPhrase(""), "");
+  // L'ancienne fiche (projets/[id]/triage-decision.tsx) passe chaque refus montré seul par enPhrase.
+  const { readFileSync } = await import("node:fs");
+  const fiche = readFileSync("src/app/(app)/(coque)/projets/[id]/triage-decision.tsx", "utf8");
+  assert.ok(fiche.includes("refus ? enPhrase(refus)"));
+  assert.ok(fiche.includes("{ error: enPhrase(apres.error) }"));
+  assert.ok(fiche.includes("{enPhrase(refus)}</p>"));
+});

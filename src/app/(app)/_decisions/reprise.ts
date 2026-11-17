@@ -103,6 +103,8 @@ export const offreDeposeeDe = (entreprise: string | null | undefined, resultatNo
   resultatNote
     ? `l'offre ${entreprise?.trim() ? `de ${entreprise.trim()}` : "de cette entreprise"} est déposée et son résultat est noté : effacez d'abord le résultat, puis retirez le dépôt.`
     : entreprise?.trim() ? `l'offre de ${entreprise.trim()} est déposée : retirez d'abord le dépôt.` : OFFRE_DEPOSEE;
+/** Une phrase de refus montrée seule (sans préfixe) : sa première lettre en majuscule (« l'offre de … » → « L'offre de … »). */
+export const enPhrase = (texte: string) => (texte ? `${texte.charAt(0).toUpperCase()}${texte.slice(1)}` : texte);
 export const RETRIE = "Ce chantier a été retrié entre-temps : rien n'a été annulé.";
 export const CHANGE = "Ce chantier a changé : rechargez la page.";
 
