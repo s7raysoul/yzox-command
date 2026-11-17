@@ -2,10 +2,10 @@
 
 import { revalidatePath } from "next/cache";
 import { getEntreprisesActives } from "@/companies/choix-serveur";
-import { annulerLesEcarts, ecarterLesMalNotes, lireTourDuJour, TOUR_DECALAGE_MAX, TOUR_JOURS_DEFAUT, type EcartsAnnules, type LigneDuTour } from "@/chantiers/lecture-tour";
+import { ecarterLesMalNotes, lireTourDuJour, TOUR_DECALAGE_MAX, TOUR_JOURS_DEFAUT, type LigneDuTour } from "@/chantiers/lecture-tour";
 import { requireUser } from "@/lib/auth";
 import { UUID_RE } from "@/lib/validation";
-import { LIGNES_DU_TOUR } from "./tour-du-jour";
+import { annulerLeGroupe, LIGNES_DU_TOUR, type AnnulationGroupee } from "./tour-du-jour";
 
 // « Faire le tour » (lot 6) : l'écart en bloc de la carte groupée (les chantiers pressés notés 2 ou moins) et son « Annuler »,
 // par les fonctions de la base (tri_ecarter_mal_notes, tri_annuler_gestes ; lecture-tour.ts). La base écarte exactement la
@@ -39,12 +39,12 @@ export async function ecarterMalNotesAction(
   return r;
 }
 
-/** « Annuler » de l'écart groupé : tous les gestes en une écriture. */
-export async function annulerEcartsAction(gestes: string[]): Promise<EcartsAnnules | { error: string }> {
+/** « Annuler » de l'écart groupé : tous les gestes en une écriture ; avec les chantiers rendus à trier (la fin les compte). */
+export async function annulerEcartsAction(gestes: string[]): Promise<AnnulationGroupee | { error: string }> {
   const { supabase } = await requireUser();
   const propres = Array.isArray(gestes) ? gestes.filter((g) => typeof g === "string" && UUID_RE.test(g)) : [];
   if (propres.length === 0 || propres.length !== (gestes?.length ?? 0)) return { error: "Annulation impossible : rechargez la page." };
-  const r = await annulerLesEcarts(supabase, propres);
+  const r = await annulerLeGroupe(supabase, propres);
   if (!("error" in r)) revalider();
   return r;
 }

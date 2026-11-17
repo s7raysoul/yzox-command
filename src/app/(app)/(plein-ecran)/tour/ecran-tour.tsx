@@ -198,7 +198,9 @@ export function EcranTour({
   }
 
   // Le focus suit la décision montrée (lecteurs d'écran, clavier) : la question est lue à chaque changement, et ramenée à
-  // l'écran au-dessus de la barre des réponses et du message (scroll-margin), un instant après (le message se pose d'abord).
+  // l'écran au-dessus de la barre des réponses et du message, un instant après (le message se pose d'abord). La place de la
+  // barre et du message est déjà réservée par la page (scroll-padding de la coque, globals.css) : la question ne la compte pas
+  // une seconde fois, sinon l'écran défile trop et le haut de la carte passe sous la barre du haut.
   // L'heure du changement de carte : les appuis sur les réponses sont ignorés un instant (appuiPermisDansLeTour).
   const question = useRef<HTMLHeadingElement>(null);
   const carteDepuis = useRef(0);
@@ -312,7 +314,7 @@ export function EcranTour({
       <h2
         ref={question}
         tabIndex={-1}
-        className="scroll-mt-28 scroll-mb-[calc(var(--barre-actions-reserve,0px)+var(--message-reserve,0px)+0.75rem)] px-5 pt-6 text-[24px] leading-tight font-bold tracking-[-0.01em] text-balance text-encre outline-none lg:px-1 lg:pt-8 lg:text-[28px] serre:pt-4 serre:text-[21px]"
+        className="scroll-mt-28 scroll-mb-3 px-5 pt-6 text-[24px] leading-tight font-bold tracking-[-0.01em] text-balance text-encre outline-none lg:px-1 lg:pt-8 lg:text-[28px] serre:pt-4 serre:text-[21px]"
       >
         {texteQuestion}
       </h2>
@@ -504,17 +506,19 @@ function CarteDecision({ ligne, jour, entreprises, idChoisie }: { ligne: LigneCh
           <span className={cn("rounded-full px-3 py-1 font-bold", echeance.presse ? "bg-presse-fond text-presse" : "bg-carte-2 text-encre")}>{echeance.texte}</span>
         )}
       </div>
-      {/* Le lieu ouvre la page du chantier (l'avis, les lots, les pièces) ; son retour ramène au tour, à la même carte. */}
-      <h1 className={cn("mt-2.5 text-[30px] leading-[1.1] font-extrabold tracking-[-0.02em] text-encre [overflow-wrap:anywhere] lg:text-[36px]", "serre:mt-1.5 serre:text-[26px]")}>
+      {/* Le lieu ouvre la page du chantier (l'avis, les lots, les pièces) ; son retour ramène au tour, à la même carte. Le lien
+          fait 44 px de haut au moins (ergonome 2, N8) : sa marge intérieure est reprise sur l'espace autour, la carte ne grandit
+          pas. */}
+      <h1 className={cn("mt-1 text-[30px] leading-[1.1] font-extrabold tracking-[-0.02em] text-encre [overflow-wrap:anywhere] lg:text-[36px]", "serre:mt-0 serre:text-[26px]")}>
         {ligne.projectId ? (
-          <Link href={`/chantiers/${ligne.projectId}?depuis=tour`} className="relative underline decoration-filet-fort decoration-2 underline-offset-4 after:absolute after:inset-x-0 after:-inset-y-2 hover:decoration-encre">
+          <Link href={`/chantiers/${ligne.projectId}?depuis=tour`} className="inline-block py-1.5 underline decoration-filet-fort decoration-2 underline-offset-4 hover:decoration-encre serre:py-2">
             {lieu}
           </Link>
         ) : (
           lieu
         )}
       </h1>
-      {objet && objet !== lieu && <p className={cn("mt-2 text-[17px] leading-[1.45] text-encre", "serre:line-clamp-2 serre:mt-1")}>{objet.replace(/\.?$/, ".")}</p>}
+      {objet && objet !== lieu && <p className={cn("mt-0.5 text-[17px] leading-[1.45] text-encre", "serre:line-clamp-2 serre:mt-0")}>{objet.replace(/\.?$/, ".")}</p>}
       {notes.length > 0 && (
         // Des étiquettes à lire, pas à toucher. Petit téléphone : la première seule, puis « +4 ».
         <ul className={cn("flex flex-wrap gap-1.5 pt-3.5", "serre:pt-2")} aria-label="Entreprises concernées et leur note">
@@ -622,8 +626,9 @@ function CarteGroupee({
         // Un refus arrête tout (rien n'est défait) : la phrase de la base, telle quelle.
         if ("error" in a) return { error: refusAnnulation(a.error) };
         // Défait : la fin ne les compte plus comme décidés ; ils sont de nouveau dans la liste, et le message le dit (ergonome
-        // 2, point 9 ; en partie quand la base le dit : « 4 écarts annulés, 1 l'était déjà »).
-        fini({ ecartes: 0, laisses: suite.ecartes });
+        // 2, point 9 ; en partie quand la base le dit : « 4 écarts annulés, 1 l'était déjà »). La fin compte les chantiers que
+        // la base a rendus à trier (relecteur) : ni ceux repris depuis, ni rien quand rien n'a été annulé.
+        fini({ ecartes: 0, laisses: a.chantiers });
         montrer(messageAnnulationGroupe(suite.ecartes, a));
         return undefined;
       },
@@ -704,7 +709,7 @@ function CarteGroupee({
       </article>
       <h2
         ref={questionGroupee}
-        className="scroll-mt-28 scroll-mb-[calc(var(--barre-actions-reserve,0px)+var(--message-reserve,0px)+0.75rem)] px-5 pt-6 text-[24px] leading-tight font-bold tracking-[-0.01em] text-balance text-encre lg:px-1 lg:pt-8 lg:text-[28px]"
+        className="scroll-mt-28 scroll-mb-3 px-5 pt-6 text-[24px] leading-tight font-bold tracking-[-0.01em] text-balance text-encre lg:px-1 lg:pt-8 lg:text-[28px]"
       >
         {t.question}
       </h2>

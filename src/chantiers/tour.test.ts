@@ -417,6 +417,9 @@ test("« Annuler » l'écart groupé le dit, avec les nombres de la base (ergono
   assert.equal(messageAnnulationGroupe(124, r(3, 2)), "3 écarts annulés, 2 l'étaient déjà.");
   assert.equal(messageAnnulationGroupe(124, r(5, 0, 2)), "Écart annulé, sauf 2 décisions reprises depuis : elles restent telles quelles.");
   assert.equal(messageAnnulationGroupe(124, r(5, 0, 1)), "Écart annulé, sauf 1 décision reprise depuis : elle reste telle quelle.");
+  // Un écart déjà défait ailleurs et des décisions reprises depuis : les deux se disent (relecteur).
+  assert.equal(messageAnnulationGroupe(124, r(4, 1, 2)), "4 écarts annulés, 1 l'était déjà. Sauf 2 décisions reprises depuis : elles restent telles quelles.");
+  assert.equal(messageAnnulationGroupe(124, r(1, 1, 1)), "1 écart annulé, 1 l'était déjà. Sauf 1 décision reprise depuis : elle reste telle quelle.");
   assert.equal(messageAnnulationGroupe(124, r(0, 2, 0, 0)), "Rien à annuler : ces écarts l'étaient déjà.");
   // Un autre refus : la phrase de la base telle quelle (le message dit déjà « Annulation impossible : »).
   assert.equal(refusAnnulation("Annulation impossible : une offre a été déposée depuis."), "une offre a été déposée depuis.");

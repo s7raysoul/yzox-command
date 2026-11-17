@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { TOUR_LIMITE_DEFAUT } from "@/chantiers/lecture-tour";
-import { lireLeTour, nombreDuTour } from "./tour-du-jour";
+import { annulerLeGroupe, lireLeTour, nombreDuTour } from "./tour-du-jour";
 
 // Lot 6 : un seul nombre, celui de la base (tour_du_jour). Le bouton de l'accueil lit le total, l'écran les lignes.
 // Client simulé : aucune base n'est lue ni écrite ici.
@@ -148,6 +148,9 @@ test("écran du tour : les corrections du relecteur et de l'ergonome sont branch
   assert.match(ecran, /passeesSansRetour: sansRetour/);
   // 9. « Annuler » de l'écart groupé dit ce qui est de nouveau à trier.
   assert.match(ecran, /montrer\(messageAnnulationGroupe\(suite\.ecartes, a\)\)/);
+  // La fin compte les chantiers rendus à trier par la base, jamais tous ceux de l'écart (relecteur).
+  assert.match(ecran, /fini\(\{ ecartes: 0, laisses: a\.chantiers \}\)/);
+  assert.doesNotMatch(ecran, /laisses: suite\.ecartes/);
   // La carte groupée n'est pas « 12 sur 12 ».
   assert.match(ecran, /libelle="Pour finir"/);
 });
@@ -164,4 +167,26 @@ test("l'accueil dit « Reprendre le tour » ; les raisons du tour sur deux colon
   assert.match(accueil, /jour=\{todayZurich\(\)\} choix=\{choix\?\.id \?\? null\} \/>/);
   const decisions = readFileSync("src/app/(app)/_decisions/decisions.tsx", "utf8");
   assert.match(decisions, /className=\{modeTour \? "grid grid-cols-2 gap-2" : "flex flex-col gap-2"\}/);
+});
+
+// « Annuler » de l'écart groupé (relecteur) : la fin compte les chantiers que la base a rendus à trier (`chantiers`), pas ceux
+// de l'écart entier ; une réponse sans `chantiers` en compte 0 ; un refus passe tel quel.
+test("« Annuler » de l'écart groupé rend les chantiers que la base a remis à trier", async () => {
+  const appels: Rpc[] = [];
+  const enPartie = await annulerLeGroupe(
+    client(() => ({ n: 9, deja: 2, gestes_annules: 4, gestes_deja: 1, brouillons_rendus: 0, chantiers: ["p1", "p2", "p3"] }), appels),
+    ["g1", "g2"],
+  );
+  assert.equal(appels[0].nom, "tri_annuler_gestes");
+  assert.deepEqual(appels[0].args.p_gestes, ["g1", "g2"]);
+  assert.deepEqual(enPartie, { n: 9, gestesAnnules: 4, gestesDeja: 1, deja: 2, chantiers: 3 });
+  const rien = await annulerLeGroupe(client(() => ({ n: 0, deja: 0, gestes_annules: 0, gestes_deja: 5, brouillons_rendus: 0, chantiers: [] })), ["g1"]);
+  assert.equal("error" in rien ? -1 : rien.chantiers, 0);
+  const sans = await annulerLeGroupe(client(() => ({ n: 2, deja: 0, gestes_annules: 1, gestes_deja: 0 })), ["g1"]);
+  assert.equal("error" in sans ? -1 : sans.chantiers, 0);
+  const refus = await annulerLeGroupe(
+    { rpc: async () => ({ data: null, error: { message: "réservé à l'équipe" } }) } as unknown as Parameters<typeof annulerLeGroupe>[0],
+    ["g1"],
+  );
+  assert.deepEqual(refus, { error: "Annulation impossible : réservé à l'équipe" });
 });

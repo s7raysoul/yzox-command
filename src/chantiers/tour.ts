@@ -418,12 +418,17 @@ export function noteDansLaGroupee<T extends { entreprise: string; note: number |
  * depuis), deja décisions laissées telles quelles. Les nombres de la base, sans déduction.
  * Tout défait : « Écart annulé : les 124 chantiers sont de nouveau à trier. » ; en partie : « 4 écarts annulés, 1 l'était
  * déjà. » ; quelques décisions reprises depuis : « Écart annulé, sauf 2 décisions reprises depuis : elles restent telles
- * quelles. » ; rien : « Rien à annuler : … ».
+ * quelles. » ; les deux (relecteur, 17.11.2026) : « 4 écarts annulés, 1 l'était déjà. Sauf 2 décisions reprises depuis : elles
+ * restent telles quelles. » ; rien : « Rien à annuler : … ».
  */
 export function messageAnnulationGroupe(ecartes: number, r: { n: number; gestesAnnules: number; gestesDeja: number; deja: number }): string {
   if (r.gestesAnnules === 0 || r.n === 0) return r.gestesDeja > 1 ? "Rien à annuler : ces écarts l'étaient déjà." : "Rien à annuler : cet écart l'était déjà.";
-  if (r.gestesDeja > 0) return `${r.gestesAnnules} ${r.gestesAnnules > 1 ? "écarts annulés" : "écart annulé"}, ${r.gestesDeja} ${r.gestesDeja > 1 ? "l'étaient" : "l'était"} déjà.`;
-  if (r.deja > 0) return `Écart annulé, sauf ${r.deja > 1 ? `${r.deja} décisions reprises depuis : elles restent telles quelles` : "1 décision reprise depuis : elle reste telle quelle"}.`;
+  const reprises = r.deja > 1 ? `${r.deja} décisions reprises depuis : elles restent telles quelles` : "1 décision reprise depuis : elle reste telle quelle";
+  if (r.gestesDeja > 0) {
+    const enPartie = `${r.gestesAnnules} ${r.gestesAnnules > 1 ? "écarts annulés" : "écart annulé"}, ${r.gestesDeja} ${r.gestesDeja > 1 ? "l'étaient" : "l'était"} déjà.`;
+    return r.deja > 0 ? `${enPartie} Sauf ${reprises}.` : enPartie;
+  }
+  if (r.deja > 0) return `Écart annulé, sauf ${reprises}.`;
   return `Écart annulé : ${ecartes > 1 ? `les ${ecartes} chantiers sont` : "le chantier est"} de nouveau à trier.`;
 }
 

@@ -1,7 +1,17 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
 import type { ChoixEntreprises } from "@/chantiers/lecture";
-import { lireNombresDuTour, lireTourDuJour, TOUR_JOURS_DEFAUT, TOUR_LIMITE_DEFAUT, TOUR_LIMITE_MAX, type LigneDuTour, type MalNotesLus } from "@/chantiers/lecture-tour";
+import {
+  annulerLesEcarts,
+  lireNombresDuTour,
+  lireTourDuJour,
+  TOUR_JOURS_DEFAUT,
+  TOUR_LIMITE_DEFAUT,
+  TOUR_LIMITE_MAX,
+  type EcartsAnnules,
+  type LigneDuTour,
+  type MalNotesLus,
+} from "@/chantiers/lecture-tour";
 
 // Le tour du jour (lot 6) : une seule source, la base (tour_du_jour, migration 20261117350000) : la règle (encore à décider,
 // celle de Nouveau), la fenêtre (d'ici après-demain : TOUR_JOURS_DEFAUT, la seule constante, celle de la base) et l'ordre (le jour d'échéance, puis la note) sont les siens. Le bouton de l'accueil lit son
@@ -59,4 +69,27 @@ export async function nombreDuTour(client: Client, entreprises: ChoixEntreprises
     console.error("Aujourd'hui : nombre du tour", error);
     return null;
   }
+}
+
+/** « Annuler » de l'écart groupé, avec les chantiers rendus à trier. */
+export type AnnulationGroupee = EcartsAnnules & { chantiers: number };
+
+/**
+ * « Annuler » de l'écart groupé (relecteur, 17.11.2026) : annulerLesEcarts (lecture-tour.ts) rend les décisions et les gestes ;
+ * la fin du tour compte des chantiers. La base les rend dans la même réponse (`chantiers` de tri_annuler_gestes : les chantiers
+ * dont une décision a vraiment été défaite, sans ceux repris depuis ni ceux d'un écart déjà défait ailleurs) : on les relève au
+ * passage, sans seconde lecture ni seconde écriture. Absents : 0 (la fin ne dit alors aucun chantier laissé dans la liste).
+ */
+export async function annulerLeGroupe(client: Client, gestes: readonly string[]): Promise<AnnulationGroupee | { error: string }> {
+  let chantiers = 0;
+  const releve = {
+    rpc: async (...args: Parameters<Client["rpc"]>) => {
+      const reponse = await client.rpc(...args);
+      const c = (reponse.data as { chantiers?: unknown } | null)?.chantiers;
+      chantiers = Array.isArray(c) ? c.length : 0;
+      return reponse;
+    },
+  } as unknown as Client;
+  const r = await annulerLesEcarts(releve, gestes);
+  return "error" in r ? r : { ...r, chantiers };
 }
