@@ -13,6 +13,10 @@
 -- les cinq familles (toutes, même à zéro), chacune avec son nombre de lignes de lettres_et_offres (le même que l'écran) et,
 -- parmi elles, les relances de devis (« Relance du devis : est-elle partie ? », partie_sorte = 'relance_devis').
 --
+-- Et une lecture plus solide : le nombre des postes d'un chiffrage (prix_postes, prix_sans_valeur) ne se lit que si
+-- estimates.positions est un tableau ; sinon il manque (nul), au lieu de faire échouer toute la liste (et day_counts, qui la lit
+-- depuis 20261117530000). Aucune contrainte nouvelle sur estimates.
+--
 -- Aucune donnée écrite. Défaire : docs/defaire/20261117520000_lettres_et_offres_pour_le_matin.sql.
 
 create function public.equipe_ou_service()
@@ -172,8 +176,10 @@ AS $function$
     case when d.kind = 'offre' then case td.status when 'done' then 'lu' when 'processing' then 'en_lecture' when 'error' then 'erreur'
       else 'a_deposer' end end,
     bo.etat,
-    case when es.status = 'done' then jsonb_array_length(es.positions) end,
-    case when es.status = 'done' then (select count(*)::integer from jsonb_array_elements(es.positions) x
+    -- 20261117520000 : seulement un tableau (rien n'empêche dans la table un positions d'une autre forme : la liste ne casse pas,
+    -- le nombre manque).
+    case when es.status = 'done' and jsonb_typeof(es.positions) = 'array' then jsonb_array_length(es.positions) end,
+    case when es.status = 'done' and jsonb_typeof(es.positions) = 'array' then (select count(*)::integer from jsonb_array_elements(es.positions) x
                                        where coalesce(x ->> 'unit_price', '') = '') end,
     pc.n, pc.sortes,
     case when d.kind = 'offre' then d.status = 'envoye' end,

@@ -4,13 +4,43 @@
 --    nombre pour l'écran, l'e-mail et l'alerte. Un compte hors de l'équipe y lit des zéros (lettres_et_offres ne lui rend
 --    rien) ; anon n'y a pas droit.
 -- 2. day_counts : une clé de plus, lettres_a_relancer, pour chaque portée (toutes les entreprises, et l'entreprise choisie
---    avec « toutes ») : le nombre de lignes de la famille « à relancer » de lettres_et_offres, lu par
---    lettres_et_offres_comptes. Un seul nombre par sujet ; followups_to_validate (les relances préparées) reste, c'est un
---    autre sujet. lettres_et_offres prend le jour de Zurich d'aujourd'hui, comme l'accueil qui appelle day_counts.
+--    avec « toutes ») : le nombre de lignes de la famille « à relancer » de lettres_et_offres. Un seul nombre par sujet ;
+--    followups_to_validate (les relances préparées) reste, c'est un autre sujet. lettres_et_offres prend le jour de Zurich
+--    d'aujourd'hui, comme l'accueil qui appelle day_counts.
+--    lettres_a_relancer_du_jour(p_company) le calcule : une seule lecture de lettres_et_offres (toutes les entreprises),
+--    puis le tri par entreprise (company_id de la ligne ; une entreprise inactive ou inconnue : 0), le même nombre que
+--    lettres_et_offres_comptes. Une panne de cette lecture n'éteint pas day_counts : la fonction rend null (rattrapée,
+--    signalée par un avertissement), et day_counts rend ses autres clés avec "lettres_a_relancer": null — jamais un zéro
+--    affirmé. Une annulation (délai de la requête) n'est pas rattrapée.
 --
 -- Aucune donnée écrite. Défaire : docs/defaire/20261117530000_lettres_a_relancer.sql.
 
 grant execute on function public.lettres_et_offres_comptes(uuid[]) to authenticated;
+
+create function public.lettres_a_relancer_du_jour(p_company uuid default null)
+returns jsonb
+language plpgsql
+stable
+set search_path = ''
+as $$
+declare
+  v_toutes integer;
+  v_entreprise integer;
+begin
+  -- Une seule lecture de « Vos lettres et offres » pour toutes les entreprises, puis le tri par entreprise.
+  select count(*)::integer, (count(*) filter (where l.company_id = p_company))::integer
+  into v_toutes, v_entreprise
+  from public.lettres_et_offres(null) l
+  where l.famille = 'a_relancer';
+  return jsonb_build_object('toutes', v_toutes, 'entreprise', case when p_company is not null then v_entreprise end);
+exception when others then
+  -- La liste a cassé (une donnée mal formée…) : pas de nombre, plutôt qu'un zéro ou l'accueil entier en panne.
+  raise warning 'lettres_a_relancer_du_jour : % (%)', sqlerrm, sqlstate;
+  return null;
+end;
+$$;
+revoke execute on function public.lettres_a_relancer_du_jour(uuid) from public, anon;
+grant execute on function public.lettres_a_relancer_du_jour(uuid) to authenticated, service_role;
 
 CREATE OR REPLACE FUNCTION public.day_counts(p_today date, p_company uuid DEFAULT NULL::uuid)
  RETURNS jsonb
@@ -236,12 +266,14 @@ AS $function$
     left join public.quotes q on q.sent_at >= m.at and (po.x is null or q.company_id = po.x)
     group by po.x
   ),
-  -- 20261117530000 : la famille « à relancer » de « Vos lettres et offres » (lettres_et_offres, par lettres_et_offres_comptes) :
-  -- le même nombre que ses lignes, pour la portée.
+  -- 20261117530000 : la famille « à relancer » de « Vos lettres et offres » : une seule lecture (lettres_a_relancer_du_jour),
+  -- null si elle a échoué.
+  lar as materialized (
+    select public.lettres_a_relancer_du_jour(p_company) as j
+  ),
   a_relancer as (
-    select po.x, (select k.nombre from public.lettres_et_offres_comptes(case when po.x is null then null else array[po.x] end) k
-                  where k.famille = 'a_relancer') as n
-    from portees po
+    select po.x, case when po.x is null then (lar.j ->> 'toutes')::integer else (lar.j ->> 'entreprise')::integer end as n
+    from portees po cross join lar
   ),
   objets as (
     select po.x, jsonb_build_object(

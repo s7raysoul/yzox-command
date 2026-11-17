@@ -2,7 +2,8 @@
 -- attestations_de reprennent leur définition d'avant (l'équipe seule) ; lettres_et_offres_comptes et equipe_ou_service
 -- disparaissent ; puis la migration quitte supabase_migrations.schema_migrations.
 --
--- Rien n'est perdu (des lectures). Ordre : d'abord (la plus récente), puis 20261117510000. Quand : après avoir remis le code
+-- Rien n'est perdu (des lectures). Ordre : après 20261117530000 (défaite d'abord : sa garde l'exige, day_counts lit ces
+-- comptes), puis 20261117510000. Quand : après avoir remis le code
 -- d'avant (celui qui compte les relances préparées), ou avec lui : le code qui appelle lettres_et_offres_comptes recevrait
 -- une erreur.
 --

@@ -1,5 +1,6 @@
 -- Défaire la migration 20261117530000_lettres_a_relancer, en une seule transaction : day_counts reprend sa définition
--- d'avant (sans lettres_a_relancer) ; lettres_et_offres_comptes redevient réservée à la clé de service ; puis la migration
+-- d'avant (sans lettres_a_relancer) ; lettres_a_relancer_du_jour disparaît ; lettres_et_offres_comptes redevient réservée à
+-- la clé de service ; puis la migration
 -- quitte supabase_migrations.schema_migrations.
 --
 -- Rien n'est perdu (des lectures). Ordre : d'abord (la plus récente), puis 20261117520000. Quand : avec le code d'avant
@@ -310,6 +311,8 @@ AS $function$
   end;
 $function$;
 
+
+drop function public.lettres_a_relancer_du_jour(uuid);
 
 revoke execute on function public.lettres_et_offres_comptes(uuid[]) from authenticated;
 
