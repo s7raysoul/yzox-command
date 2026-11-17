@@ -64,3 +64,13 @@ test("résultat d'une offre, action : une offre déposée (ou partie) seulement,
   const laLettre = readFileSync("src/app/(app)/(plein-ecran)/chantiers/[id]/la-lettre.tsx", "utf8");
   assert.ok(!laLettre.includes("gardent l'ancienne carte"));
 });
+
+test("résultat d'une offre : un résultat de l'ancien suivi (« Il a répondu ») se dit et s'efface, pour pouvoir annuler le dépôt", () => {
+  const page = rendre(createElement(CarteResultat, { draftId: ID, entreprise: "Charpente", resultat: { outcome: "reponse", montant: null, note: null } }));
+  assert.ok(page.includes("Noté dans l'ancien suivi"));
+  assert.ok(page.includes("Effacer le résultat"));
+  assert.ok(page.includes(">Gagnée<"));
+  // En attente : rien à effacer.
+  const attente = rendre(createElement(CarteResultat, { draftId: ID, entreprise: "Charpente", resultat: { outcome: "en_attente", montant: null, note: null } }));
+  assert.ok(!attente.includes("Effacer le résultat"));
+});

@@ -9,9 +9,10 @@ import { Champ, ZoneTexte } from "@/kit/champ";
 import { useMessage } from "@/kit/message";
 import { Panneau } from "@/kit/panneau";
 import { formatAmount } from "@/estimates/numbers";
+import { OUTCOMES } from "@/offers/outcomes";
 import { deNom } from "@/lettres/mots";
 import { marquer, retourDe, type Marque } from "@/app/(app)/_outils/ouverture";
-import { phraseResultat, type IssueOffre } from "@/app/(app)/_offre/resultat";
+import { phraseResultat, resultatAEffacer, type IssueOffre } from "@/app/(app)/_offre/resultat";
 import { noterResultatOffre, type EtatResultat } from "@/app/(app)/_offre/resultat-actions";
 
 // « Le résultat » de l'offre (lot 8, point 1) : après « Offre déposée », « Gagnée » (avec le montant) ou « Perdue » (avec la
@@ -47,7 +48,13 @@ export function CarteResultat({ draftId, entreprise, resultat }: { draftId: stri
 
   return (
     <Carte titre="Le résultat" data-resultat-offre>
-      {phrase ? (
+      {!phrase && resultatAEffacer(resultat.outcome) ? (
+        // Un résultat de l'ancien suivi (« Il a répondu », « Visite », « Devis envoyé ») : dit tel quel, il s'efface ici.
+        <div className="px-[18px] pb-1" data-resultat-ancien>
+          <p className="text-[17px] font-bold">{`Noté dans l'ancien suivi : « ${OUTCOMES.find((o) => o.code === resultat.outcome)?.label ?? resultat.outcome} »`}</p>
+          <p className="mt-0.5 text-second text-encre-2">Notez « Gagnée » ou « Perdue », ou effacez-le pour annuler le dépôt.</p>
+        </div>
+      ) : phrase ? (
         <div className="px-[18px] pb-1">
           <p className={resultat.outcome === "gagne" ? "flex items-center gap-2 text-[17px] font-bold text-action-texte" : "text-[17px] font-bold"}>
             {resultat.outcome === "gagne" && <Trophy aria-hidden className="size-5 shrink-0" />}
@@ -82,7 +89,7 @@ export function CarteResultat({ draftId, entreprise, resultat }: { draftId: stri
             {phrase ? "Finalement perdue" : "Perdue"}
           </Bouton>
         )}
-        {phrase && (
+        {resultatAEffacer(resultat.outcome) && (
           <Bouton taille="compacte" variante="discret" onClick={() => ouvrir("en_attente")}>
             Effacer le résultat
           </Bouton>

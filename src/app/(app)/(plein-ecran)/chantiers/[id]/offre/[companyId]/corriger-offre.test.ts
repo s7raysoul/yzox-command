@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToString } from "react-dom/server";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { MessagesProvider } from "@/kit/message";
 import { CorrigerOffre, type DonneesOffre } from "./ecran-offre";
+import { basculerPiece, changementsDeLOffre } from "./changements";
+import type { Piece } from "@/offers/pieces";
 
 // « Corriger le texte » de l'offre (lot 8, point 3) : les pièces à joindre se retirent, se remettent et s'ajoutent, l'adresse de
 // l'adjudicateur se corrige ; plus aucun renvoi vers l'ancien éditeur. Dessiné sans navigateur, rien n'est enregistré.
@@ -35,10 +36,27 @@ test("corriger l'offre : chaque pièce a « Retirer », on peut en ajouter une, 
   assert.ok(!page.includes("éditeur complet"));
 });
 
-test("l'écran de l'offre ne mène plus à l'ancien éditeur ; « Corriger le texte » envoie les pièces gardées et l'adresse", () => {
-  const ecran = readFileSync("src/app/(app)/(plein-ecran)/chantiers/[id]/offre/[companyId]/ecran-offre.tsx", "utf8");
-  assert.ok(!ecran.includes("ancienHref"));
-  assert.ok(!/éditeur complet/.test(ecran));
-  assert.match(ecran, /changes\.documents_checklist = JSON\.stringify\(gardees\)/);
-  assert.match(ecran, /changes\.recipient_email = adresse\.trim\(\)/);
+test("corriger l'offre : rien de changé, rien n'est envoyé ; une pièce retirée envoie la liste des pièces gardées", () => {
+  const piecesAvant = (d as unknown as { piecesDetail: Piece[] }).piecesDetail;
+  const base = { avant: { cover_letter: "Lettre" }, valeurs: { cover_letter: "Lettre" }, piecesAvant, adresseAvant: "a@exemple.invalid", adresse: "a@exemple.invalid" };
+  const telles = piecesAvant.map((p) => ({ p, retiree: false }));
+  assert.deepEqual(changementsDeLOffre({ ...base, pieces: telles }), {});
+  // « Retirer » la première pièce : seule la seconde part.
+  const retiree = basculerPiece(telles, 0);
+  assert.deepEqual(changementsDeLOffre({ ...base, pieces: retiree }), { documents_checklist: JSON.stringify([piecesAvant[1]]) });
+  // « Remettre » avant d'enregistrer : de nouveau rien à envoyer.
+  assert.deepEqual(changementsDeLOffre({ ...base, pieces: basculerPiece(retiree, 0) }), {});
+});
+
+test("corriger l'offre : un texte ou l'adresse de l'adjudicateur changés partent seuls, l'adresse nettoyée", () => {
+  const piecesAvant = (d as unknown as { piecesDetail: Piece[] }).piecesDetail;
+  const telles = piecesAvant.map((p) => ({ p, retiree: false }));
+  assert.deepEqual(
+    changementsDeLOffre({ avant: { cover_letter: "A", approach: "B" }, valeurs: { cover_letter: "A corrigée", approach: "B " }, piecesAvant, pieces: telles, adresseAvant: "a@exemple.invalid", adresse: "  b@exemple.invalid " }),
+    { cover_letter: "A corrigée", recipient_email: "b@exemple.invalid" },
+  );
+  // Une pièce ajoutée à la main part avec les autres, à préparer.
+  const ajout = [...telles, { p: { item: "Plan de situation", status: "a_preparer" as const, note: "" }, retiree: false }];
+  const envoye = changementsDeLOffre({ avant: {}, valeurs: {}, piecesAvant, pieces: ajout, adresseAvant: "", adresse: "" });
+  assert.equal(JSON.parse(envoye.documents_checklist).length, 3);
 });

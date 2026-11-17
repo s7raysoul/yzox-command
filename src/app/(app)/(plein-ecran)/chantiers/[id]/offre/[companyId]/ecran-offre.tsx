@@ -25,13 +25,15 @@ import { choisirSerie, relancerLeChiffrage } from "@/app/(app)/_bordereau/action
 import { lireEtatDeLaLettre, noterOuverteDansLaMessagerie } from "@/app/(app)/_lettres/actions";
 import { Attestations, type AttestationVue } from "@/app/(app)/_offre/attestations";
 import type { Trou } from "@/offers/holes";
-import { nouvellePiece, piecesChangees, type Piece } from "@/offers/pieces";
+import { nouvellePiece, type Piece } from "@/offers/pieces";
+import { basculerPiece, changementsDeLOffre } from "./changements";
 import type { Connu } from "@/lettres/passages";
 import { avecRetour } from "@/lettres/retour";
 import { AjouterReference } from "@/app/(app)/_offre/ajouter-reference";
 import { AjouterUneSerie } from "@/app/(app)/_offre/ajouter-serie";
 import { CarteCtx, PanneauTrou, Paragraphes } from "../../lettre/[companyId]/ecran-lettre";
 import { CarteResultat, type ResultatVu } from "./resultat-offre";
+import { resultatAEffacer } from "@/app/(app)/_offre/resultat";
 import { PanneauRefaire } from "../../refaire-ia";
 import { RelanceEnSuspens, RelanceProposee, type RelanceVue, type SuspensVu } from "../../relance-proposee";
 
@@ -270,7 +272,7 @@ export function EcranOffre({
           {/* La relance proposée, comme pour la lettre : se relit, se corrige, part sur un geste confirmé, ou « Ne pas relancer ». */}
           {d.draftId && (d.relanceSuspens ? <RelanceEnSuspens draftId={d.draftId} suspens={d.relanceSuspens} className="" /> : d.relance && <RelanceProposee draftId={d.draftId} relance={d.relance} className="" />)}
           {/* « Annuler le dépôt » tant que rien n'est décidé : avec un résultat, on l'efface d'abord. */}
-          {d.depot && !(d.resultat?.outcome === "gagne" || d.resultat?.outcome === "perdu") && (
+          {d.depot && !resultatAEffacer(d.resultat?.outcome) && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-tuile bg-action-douce px-4 py-2 text-courant text-action-texte">
               <span className="flex items-center gap-2 py-2 font-semibold">
                 <Check aria-hidden className="size-5 stroke-[2.6]" />
@@ -556,8 +558,8 @@ function CarteBordereau({ d, deposer, tableau }: { d: DonneesOffre; deposer: Rea
       {fige && (
         <p className="mx-3.5 mb-3 rounded-tuile bg-carte-2 px-4 py-3 text-courant">
           {/* Avec un résultat noté, « Annuler le dépôt » est caché : le dire autrement (vu au navigateur, lot 8). */}
-          {d.resultat?.outcome === "gagne" || d.resultat?.outcome === "perdu"
-            ? "Offre déposée : le chiffrage ne se modifie plus."
+          {resultatAEffacer(d.resultat?.outcome)
+            ? "Offre déposée et résultat noté : le chiffrage ne se modifie plus. Pour le changer, effacez d'abord le résultat, puis annulez le dépôt."
             : "Offre déposée : le chiffrage ne se modifie plus. Annulez le dépôt pour le changer."}
         </p>
       )}
@@ -899,11 +901,8 @@ export function CorrigerOffre({ d, draftId, onFermer }: { d: DonneesOffre; draft
   }, [draftId, empreinteOuverture, router]);
   const p = d.passages.parChamp;
   function enregistrer() {
-    const changes: Record<string, string> = Object.fromEntries(Object.entries(valeurs).filter(([cle, v]) => v.trim() !== avant[cle as keyof typeof avant].trim()));
-    // Les pièces gardées, seulement si la liste a changé ; l'adresse, seulement si elle a changé (elle devient « corrigée à la main »).
-    const gardees = pieces.filter((x) => !x.retiree).map((x) => x.p);
-    if (piecesChangees(piecesAvant, gardees)) changes.documents_checklist = JSON.stringify(gardees);
-    if (adresse.trim() !== adresseAvant.trim()) changes.recipient_email = adresse.trim();
+    // Seulement ce qui a changé (changementsDeLOffre) : textes, pièces gardées, adresse de l'adjudicateur.
+    const changes = changementsDeLOffre({ avant, valeurs, piecesAvant, pieces, adresseAvant, adresse });
     if (Object.keys(changes).length === 0) {
       onFermer();
       return;
@@ -968,7 +967,7 @@ export function CorrigerOffre({ d, draftId, onFermer }: { d: DonneesOffre; draft
               <span className={cn("min-w-0 flex-1 text-courant [overflow-wrap:anywhere]", x.retiree && "text-encre-2 line-through")}>{x.p.item}</span>
               <button
                 type="button"
-                onClick={() => setPieces(pieces.map((y, j) => (j === i ? { ...y, retiree: !y.retiree } : y)))}
+                onClick={() => setPieces(basculerPiece(pieces, i))}
                 aria-label={`${x.retiree ? "Remettre" : "Retirer"} « ${x.p.item} »`}
                 className="inline-flex min-h-12 shrink-0 items-center rounded-full px-3 text-courant font-bold text-action-texte hover:bg-carte"
               >

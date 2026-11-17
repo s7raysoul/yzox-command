@@ -30,6 +30,7 @@ import type { AttestationVue } from "@/app/(app)/_offre/attestations";
 import { etatAttestation } from "@/offres/bordereau";
 import { lireTrou, passagesDeLOffre, type Trou } from "@/offers/holes";
 import { EcranOffre, type DonneesOffre } from "./ecran-offre";
+import { resultatAEffacer } from "@/app/(app)/_offre/resultat";
 import { lireRelanceProposee } from "../../relance-lecture";
 
 // « L'offre » (lot 4, captures 22 à 27 de la maquette validée ; décisions du patron du 16.11.2026) : au même endroit et avec la
@@ -198,10 +199,11 @@ export default async function OffrePage({ params, searchParams }: Params) {
       draft &&
       !draft.group_member &&
       (draft.depose_le ||
-        draft.outcome === "gagne" ||
-        draft.outcome === "perdu" ||
+        resultatAEffacer(draft.outcome) ||
         (draft.status === "envoye" && (!remiseJour || remiseJour < today)))
-        ? { outcome: draft.outcome === "gagne" || draft.outcome === "perdu" ? draft.outcome : null, montant: draft.outcome_amount, note: draft.outcome_note }
+        ? // Le résultat tel qu'il est noté (« réponse », « visite », « devis » de l'ancien suivi compris) : il s'efface avant
+          // d'« Annuler le dépôt » (la base refuse le retrait tant qu'un résultat est noté).
+          { outcome: draft.outcome, montant: draft.outcome_amount, note: draft.outcome_note }
         : null,
     dossier: dossier ? { statut: dossier.status, maj: dossier.updated_at, erreur: dossier.error } : null,
     bordereau: estimation
