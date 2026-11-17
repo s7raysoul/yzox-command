@@ -809,10 +809,10 @@ function EcranCompteRendu({ d }: { d: Extract<DonneesBordereau, { sorte: "apercu
           <Liste titre="À vérifier" ton="presse" lignes={aVerifier.map((m) => ({ cle: `${m.feuille}${m.case}`, t: pos(m), s: `${m.feuille} ${m.case} · ${formatAmount(m.prix)} · ${m.aVerifier ?? ""}` }))} />
           {/* Un mot chacun (étape 14) : « sans prix » (aucun prix connu) et « laissés vides » (un prix existe, il ne va pas dans la case). */}
           <Liste titre="Sans prix" lignes={vides.postes.filter((v) => motCaseVide(v.raison) === "sans prix").map((v, i) => ({ cle: `s${i}`, t: pos(v), s: `${ou(v)} · ${detailCaseVide(v.raison)}` }))} />
-          <Liste titre="Laissés vides" lignes={vides.postes.filter((v) => motCaseVide(v.raison) === "laissée vide").map((v, i) => ({ cle: `v${i}`, t: pos(v), s: `${ou(v)} ·${v.raison}` }))} />
-          <Liste titre="Lignes non lues comme des postes" lignes={vides.horsPostes.map((v, i) => ({ cle: `h${i}`, t: pos(v), s: `${ou(v)} ·${v.raison}` }))} />
-          <Liste titre="Déjà remplies par l'adjudicateur" lignes={cr.dejaRemplies.map((v, i) => ({ cle: `d${i}`, t: pos(v), s: `${ou(v)} ·${v.raison} Jamais touchées.` }))} />
-          <Liste titre="Lignes de total" lignes={cr.lignesDeTotal.map((v, i) => ({ cle: `t${i}`, t: pos(v), s: `${ou(v)} ·${v.raison}` }))} />
+          <Liste titre="Laissés vides" lignes={vides.postes.filter((v) => motCaseVide(v.raison) === "laissée vide").map((v, i) => ({ cle: `v${i}`, t: pos(v), s: `${ou(v)} · ${v.raison.trim()}` }))} />
+          <Liste titre="Lignes non lues comme des postes" lignes={vides.horsPostes.map((v, i) => ({ cle: `h${i}`, t: pos(v), s: `${ou(v)} · ${v.raison.trim()}` }))} />
+          <Liste titre="Déjà remplies par l'adjudicateur" lignes={cr.dejaRemplies.map((v, i) => ({ cle: `d${i}`, t: pos(v), s: `${ou(v)} · ${v.raison.trim()} Jamais touchées.` }))} />
+          <Liste titre="Lignes de total" lignes={cr.lignesDeTotal.map((v, i) => ({ cle: `t${i}`, t: pos(v), s: `${ou(v)} · ${v.raison.trim()}` }))} />
           <Liste
             titre="Feuilles non remplies"
             lignes={[

@@ -76,7 +76,7 @@ export function AjouterUneSerie({ projectId, companyId }: { projectId: string; c
   return (
     <div className="mx-3.5 mb-3 flex flex-col gap-2 rounded-tuile bg-carte-2 px-4 py-3">
       <p className="text-courant font-semibold">Une autre série de prix (un rectificatif, un autre lot)</p>
-      <p className="text-second text-encre-2">Elle est gardée pour le chantier, sans rien chiffrer : vous choisissez ensuite de la chiffrer ou de garder celle d&apos;avant.</p>
+      <p className="text-second text-encre-2">Elle est gardée pour le chantier, sans rien chiffrer&nbsp;: vous choisissez ensuite de la chiffrer ou de garder celle d&apos;avant.</p>
       <label className="flex flex-col gap-1.5">
         <span className="text-second font-semibold text-encre-2">Excel (.xlsx, .xlsm) ou CSV, 20 Mo au plus</span>
         <input
@@ -97,8 +97,9 @@ export function AjouterUneSerie({ projectId, companyId }: { projectId: string; c
         <Bouton taille="compacte" icone={FilePlus2} disabled={!fichier} enCours={enCours !== null} onClick={garder}>
           {enCours === "envoi" ? "Envoi du fichier…" : enCours === "garde" ? "Lecture de la série…" : "Garder cette série"}
         </Bouton>
+        {/* Discret : un bouton secondaire gris disparaissait sur ce fond gris (vu au navigateur, étape 15). */}
         <Bouton
-          variante="secondaire"
+          variante="discret"
           taille="compacte"
           disabled={enCours !== null}
           onClick={() => {

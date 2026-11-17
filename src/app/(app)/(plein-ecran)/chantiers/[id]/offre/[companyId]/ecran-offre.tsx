@@ -527,7 +527,8 @@ function CarteBordereau({ d, deposer, tableau }: { d: DonneesOffre; deposer: Rea
       {remplir && (
         <div className="px-3.5 pb-3">
           {/* Déjà téléchargé (étape 14, point 10) : la trace, et le bouton n'est plus le principal (le dépôt de l'offre l'est). */}
-          {telecharge && <p className="pb-1.5 text-courant font-semibold text-action-texte">{telecharge.trace}</p>}
+          {/* Périmé, la trace n'est plus une bonne nouvelle : en gris, l'alerte orangée dessous dit la suite. */}
+          {telecharge && <p className={cn("pb-1.5 text-courant font-semibold", telecharge.perime && !fige ? "text-encre-2" : "text-action-texte")}>{telecharge.trace}</p>}
           {/* Un prix changé depuis (dernier tour du lot 4) : le fichier téléchargé n'a plus les bons prix. */}
           {telecharge?.perime && !fige && <p className="mb-2 rounded-tuile bg-presse-fond px-4 py-3 text-courant font-semibold text-presse">{telecharge.suite}</p>}
           {/* Pleine largeur au téléphone ; à sa taille sur ordinateur (vu au navigateur : 1 100 px de large à 1440). */}
@@ -538,7 +539,12 @@ function CarteBordereau({ d, deposer, tableau }: { d: DonneesOffre; deposer: Rea
             <TableProperties aria-hidden />
             {fige || aJour ? "Voir le bordereau rempli" : telecharge?.perime ? "Télécharger le bordereau à jour" : "Remplir le bordereau de l'adjudicateur"}
           </Link>
-          <p className="pt-1.5 text-center text-second text-encre-2 lg:text-left">{fige ? "Offre déposée : il se lit seulement." : "Vous confirmez d'abord, feuille par feuille, où iront vos prix."}</p>
+          {/* Téléchargé et à jour : plus rien à confirmer (vu au navigateur, étape 15 : la phrase d'avant restait sous « Voir »). */}
+          {(fige || !aJour) && (
+            <p className="pt-1.5 text-center text-second text-encre-2 lg:text-left">
+              {fige ? "Offre déposée : il se lit seulement." : telecharge?.perime ? "Le fichier se refait avec vos nouveaux prix." : "Vous confirmez d'abord, feuille par feuille, où iront vos prix."}
+            </p>
+          )}
         </div>
       )}
       {/* Chiffrage à refaire sur un bordereau déjà chiffré : la zone de dépôt revient sous la raison. */}
@@ -676,7 +682,9 @@ function ChoisirLaSerie({ projectId, companyId, series, pour }: { projectId: str
             <p className="text-second text-encre-2">{t.quoi}</p>
           </div>
           </div>
-          {s.lisible && !s.choisie && (
+          {/* La série déjà chiffrée a aussi son bouton, même choisie : « Garder celle-ci » répond à « choisissez laquelle »
+              (vu au navigateur, étape 15 : après « Ajouter une autre série », seule la nouvelle avait un bouton). */}
+          {s.lisible && (!s.choisie || s.chiffree) && (
             <Bouton
               large
               variante={s.chiffree ? "secondaire" : "principal"}
