@@ -2,6 +2,7 @@ import { Check, Copy, Mail, PenLine, Send, X } from "lucide-react";
 import { Bouton, boutonClass } from "@/kit/bouton";
 import { Champ, ZoneTexte } from "@/kit/champ";
 import { ACCEPT_LINK_MARKER } from "@/quotes/email";
+import { isEmail } from "@/lib/validation";
 import type { EnvoiServeur } from "./types";
 
 // La relance d'un devis sur sa page (ménage : « À valider » n'est plus nécessaire pour elle) : la lire avec la signature qui
@@ -43,6 +44,17 @@ export function titreDeLaRelance(etape: EtapeRelance, enSuspens: boolean): strin
     default:
       return "Relancer le client";
   }
+}
+
+/**
+ * Le destinataire saisi dans la correction : vide ou mal écrit, refusé à l'écran avant d'enregistrer ou de confirmer (sinon
+ * l'adresse serait effacée en silence, ou la confirmation annoncerait l'ancienne). null : l'adresse est bonne.
+ */
+export function refusDuDestinataire(destinataire: string): string | null {
+  const a = destinataire.trim();
+  if (!a) return "Indiquez l'adresse e-mail du client : sans elle, la relance ne peut pas partir.";
+  if (!isEmail(a)) return "Cette adresse e-mail n'est pas valable : vérifiez-la.";
+  return null;
 }
 
 /** « Envoyer la relance ? » : à qui, de quelle adresse ; elle part tout de suite. */
@@ -158,6 +170,7 @@ export function VueRelance({
   }
 
   if (etape === "corriger") {
+    const refusAdresse = refusDuDestinataire(valeurs.destinataire);
     return (
       <div className="flex flex-col gap-3.5">
         <Champ
@@ -167,6 +180,7 @@ export function VueRelance({
           autoComplete="off"
           value={valeurs.destinataire}
           placeholder="adresse@exemple.ch"
+          erreur={refusAdresse}
           onChange={(e) => onValeurs({ ...valeurs, destinataire: e.target.value })}
         />
         <Champ label="Objet" maxLength={300} value={valeurs.objet} onChange={(e) => onValeurs({ ...valeurs, objet: e.target.value })} />
@@ -179,13 +193,15 @@ export function VueRelance({
         />
         <Signature signature={r.signature} />
         {alerte}
+        {/* Une adresse vide ou mal écrite : rien ne s'enregistre ni ne se confirme ; la raison est sous le champ, et redite ici. */}
+        {refusAdresse && <p className="text-second text-encre-2">Corrigez d&apos;abord l&apos;adresse du destinataire pour enregistrer la relance.</p>}
         <div className="flex flex-col gap-2">
           {r.direct && (
-            <Bouton large icone={Send} disabled={enCours} onClick={() => onEtape("confirmer_envoi")}>
+            <Bouton large icone={Send} disabled={enCours || refusAdresse !== null} onClick={() => onEtape("confirmer_envoi")}>
               Enregistrer et envoyer
             </Bouton>
           )}
-          <Bouton large variante={r.direct ? "secondaire" : "principal"} icone={Check} enCours={enCours} onClick={() => onEnregistrer(false)}>
+          <Bouton large variante={r.direct ? "secondaire" : "principal"} icone={Check} enCours={enCours} disabled={refusAdresse !== null} onClick={() => onEnregistrer(false)}>
             Enregistrer la relance
           </Bouton>
           <Bouton large variante="discret" disabled={enCours} onClick={() => onEtape("lire")}>
@@ -199,7 +215,8 @@ export function VueRelance({
   if (etape === "confirmer_envoi") {
     return (
       <div className="flex flex-col gap-3">
-        <p className="text-courant font-semibold">{phraseDeLEnvoi(valeurs.destinataire || r.destinataire || "?", r.direct?.de ?? null)}</p>
+        {/* Toujours l'adresse qui partira : celle saisie (correction) ou celle gardée, jamais une autre. */}
+        <p className="text-courant font-semibold">{phraseDeLEnvoi(valeurs.destinataire.trim(), r.direct?.de ?? null)}</p>
         {lu}
         {alerte}
         <Bouton large icone={Send} enCours={enCours} onClick={onEnvoyer}>

@@ -6,7 +6,7 @@ import { useEffect, useId, useState, useTransition } from "react";
 import { remettreLeDevisEnCours, abandonnerLEnvoi, abandonnerUnDevisEnvoye, redonnerLeLien, confirmerLaReponse, renvoyerLaReponse, abandonnerLaReponse, lireLAdresseDeLaReponse, marquerQuestionTraitee, rouvrirLaQuestion, preparerLaReponse, repondreAuClient, annulerLAbandonDuDevis, confirmerLEnvoi, donnerLePrix, faireUneOption, renvoyerLeDevis, retirerLePoste } from "@/app/(app)/_devis/actions";
 import { markQuoteSentAction, sendQuoteAction, shareQuoteAction } from "@/app/(app)/_devis/devis-actions";
 import { confirmFollowUpAction, ignoreFollowUp, markFollowUpSent, resendFollowUpAction, saveFollowUp, sendFollowUpAction } from "@/app/(app)/_lettres/relance-actions";
-import { titreDeLaRelance, VueRelance, type EtapeRelance, type ValeursRelance } from "./relance-vue";
+import { refusDuDestinataire, titreDeLaRelance, VueRelance, type EtapeRelance, type ValeursRelance } from "./relance-vue";
 import { longDate, longDateTime } from "@/lib/format";
 import { Bouton, BoutonLien } from "@/kit/bouton";
 import { Carte } from "@/kit/carte";
@@ -699,7 +699,11 @@ export function PanneauRelance({ ouvert, onFermer, relance, apres }: { ouvert: b
 
   function setEtape(e: EtapeRelance) {
     setErreur(null);
-    if (e === "confirmer_envoi") setDepuisCorrection(etape === "corriger");
+    if (e === "confirmer_envoi") {
+      // Depuis la correction, la confirmation n'existe qu'avec une adresse bonne (celle qui est affichée).
+      if (etape === "corriger" && refusDuDestinataire(valeurs.destinataire)) return setErreur(refusDuDestinataire(valeurs.destinataire));
+      setDepuisCorrection(etape === "corriger");
+    }
     // « Pas maintenant » après « Enregistrer et envoyer » : retour à la correction, rien de perdu.
     if (e === "lire" && etape === "confirmer_envoi" && depuisCorrection) return setEtapeBrute("corriger");
     if (e === "corriger") setValeurs(enregistre ?? depart);
@@ -713,6 +717,12 @@ export function PanneauRelance({ ouvert, onFermer, relance, apres }: { ouvert: b
   }
 
   function enregistrer(envoyer: boolean) {
+    // Jamais une adresse vide ou mal écrite enregistrée (l'écran grise déjà les boutons ; revérifié ici).
+    const refus = refusDuDestinataire(valeurs.destinataire);
+    if (refus) {
+      setEtapeBrute("corriger");
+      return setErreur(refus);
+    }
     const form = new FormData();
     form.set("recipient_email", valeurs.destinataire.trim());
     form.set("subject", valeurs.objet);

@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ECARTER_RIEN_NE_PART, gesteDeLaRelanceDuDevis, phraseDeLEnvoi, RENVOI_DOUBLE, REPERE_DU_LIEN, titreDeLaRelance, VueRelance, type EtapeRelance, type RelanceDuDevis } from "./relance-vue";
+import { ECARTER_RIEN_NE_PART, gesteDeLaRelanceDuDevis, refusDuDestinataire, phraseDeLEnvoi, RENVOI_DOUBLE, REPERE_DU_LIEN, titreDeLaRelance, VueRelance, type EtapeRelance, type RelanceDuDevis } from "./relance-vue";
 
 // La relance d'un devis se relit, se corrige et se valide sur sa page (plus besoin d'« À valider ») : chaque étape se rend
 // sans navigateur, et rien ne part sans un geste confirmé.
@@ -192,4 +192,37 @@ test("la page lit pour la relance ce que lisait « À valider » : signature, en
   assert.match(page, /fillAcceptLink\(relance\.body \?\? "", await followUpAcceptUrl\(q\.id\)\)/);
   assert.match(page, /contactMailto\(relance\.recipient_email, relance\.subject \?\? "", texte\)/);
   assert.match(page, /relance\.status === "a_valider" && !mail && relance\.recipient_email && !crochetsRelance/);
+});
+
+test("un destinataire vidé ou mal écrit : refusé à l'écran avant d'enregistrer ou de confirmer ; la confirmation dit l'adresse saisie, jamais l'ancienne", () => {
+  assert.match(refusDuDestinataire("") ?? "", /^Indiquez l'adresse e-mail du client/);
+  assert.match(refusDuDestinataire("   ") ?? "", /^Indiquez l'adresse e-mail du client/);
+  assert.match(refusDuDestinataire("client@exemple") ?? "", /n'est pas valable/);
+  assert.equal(refusDuDestinataire(" nouveau@client.ch "), null);
+
+  const corriger = (destinataire: string) =>
+    sansEntites(vue(relance({ destinataire: "ancien@client.ch" }), "corriger", { valeurs: { destinataire, objet: "Votre devis", texte: "Bonjour [lien d'acceptation]" } }));
+  const vide = corriger("");
+  assert.match(vide, /Indiquez l'adresse e-mail du client : sans elle, la relance ne peut pas partir\./);
+  assert.match(vide, /aria-invalid="true"/);
+  assert.match(vide, /Corrigez d'abord l'adresse du destinataire pour enregistrer la relance\./);
+  // Les deux boutons grisés : rien ne s'enregistre, rien ne se confirme.
+  assert.match(vide, /<button[^>]*disabled=""[^>]*>(?:(?!<\/button>)[\s\S])*Enregistrer et envoyer/);
+  assert.match(vide, /<button[^>]*disabled=""[^>]*>(?:(?!<\/button>)[\s\S])*Enregistrer la relance/);
+  const fausse = corriger("ancien@client");
+  assert.match(fausse, /Cette adresse e-mail n'est pas valable : vérifiez-la\./);
+  const bonne = corriger("nouveau@client.ch");
+  assert.doesNotMatch(bonne, /Corrigez d'abord l'adresse/);
+  assert.doesNotMatch(bonne, /<button[^>]*disabled=""[^>]*>(?:(?!<\/button>)[\s\S])*Enregistrer la relance/);
+
+  // La confirmation : l'adresse saisie, même si le serveur en garde une autre.
+  const confirmer = sansEntites(vue(relance({ destinataire: "ancien@client.ch" }), "confirmer_envoi", { valeurs: { destinataire: "nouveau@client.ch", objet: "o", texte: "t" } }));
+  assert.match(confirmer, /À nouveau@client\.ch, de devis@alpha\.ch\./);
+  assert.doesNotMatch(confirmer, /ancien@client\.ch/);
+
+  // Le panneau revérifie avant d'enregistrer, et avant d'ouvrir la confirmation depuis la correction.
+  const envoi = readFileSync(fileURLToPath(new URL("./envoi.tsx", import.meta.url)), "utf8");
+  const enregistrer = envoi.slice(envoi.indexOf("function enregistrer(envoyer: boolean)"), envoi.indexOf("const form = new FormData();", envoi.indexOf("function enregistrer(envoyer: boolean)")));
+  assert.match(enregistrer, /const refus = refusDuDestinataire\(valeurs\.destinataire\);\n\s*if \(refus\) \{/);
+  assert.match(envoi, /if \(etape === "corriger" && refusDuDestinataire\(valeurs\.destinataire\)\) return setErreur/);
 });
