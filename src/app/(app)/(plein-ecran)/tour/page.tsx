@@ -38,12 +38,16 @@ export default async function TourPage() {
   const jour = tour?.jour ?? "";
 
   return (
-    <Decisions key={choix?.id ?? "toutes"} jour={jour} entreprises={entreprises} entrepriseChoisie={choisie} idEntrepriseChoisie={choix?.id ?? null} messageJusquAuGesteSuivant>
+    <Decisions key={choix?.id ?? "toutes"} jour={jour} entreprises={entreprises} entrepriseChoisie={choisie} idEntrepriseChoisie={choix?.id ?? null} modeTour>
       <EcranTour
+        // Remonté pour chaque jour et chaque choix d'entreprises : le tour se recompose (et les passées du jour aussi).
+        key={`${jour}:${choix?.id ?? "toutes"}`}
         jour={jour}
-        tour={tour?.decisions ?? []}
+        choix={choix?.id ?? null}
+        lignes={tour?.lignes ?? []}
         encore={tour?.encore ?? []}
-        fraiches={tour?.fraiches ?? []}
+        total={tour?.total ?? 0}
+        malNotes={tour?.malNotes ?? null}
         // Les nombres de la phrase du matin : les chantiers à trier, les appels d'offres à décider (relus après chaque geste).
         reste={chiffres ? { aTrier: chiffres.aTrier, offres: chiffres.offresADecider } : null}
         entreprises={entreprises}

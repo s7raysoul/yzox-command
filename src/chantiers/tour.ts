@@ -20,6 +20,26 @@ export function decisionsDuTour(lignes: readonly LigneChantier[]): DecisionDuTou
   return lignes.map((ligne) => ({ ligne, sorte: sorteDuTour(ligne) }));
 }
 
+/** Douze cartes au plus par tour. */
+export const CARTES_PAR_TOUR = 12;
+
+/**
+ * Le tour à montrer : les lignes de la base, dans son ordre, sans celles passées aujourd'hui sur cet appareil (elles reviennent
+ * au tour du lendemain, ou par « Revoir les chantiers passés ») ; douze au plus. « Quitter » puis revenir reprend donc où l'on
+ * s'était arrêté (les décidées ont quitté la lecture, les passées sont écartées ici).
+ */
+export function composerTour(lignes: readonly LigneChantier[], passesDuJour: ReadonlySet<string>, max = CARTES_PAR_TOUR): DecisionDuTour[] {
+  return decisionsDuTour(lignes.filter((l) => !passesDuJour.has(l.cle)).slice(0, max));
+}
+
+/**
+ * Ce qui presse encore et que l'on peut montrer au tour suivant : le total de la base (encore à décider), moins ce qui a été
+ * passé aujourd'hui et que la base compte encore (encore : les clés qu'elle rend).
+ */
+export function pressesAMontrer(o: { total: number; encore: readonly string[]; passesDuJour: ReadonlySet<string> }): number {
+  return Math.max(0, o.total - o.encore.filter((c) => o.passesDuJour.has(c)).length);
+}
+
 // ——— L'avancement ———
 
 /** Le tour en cours : l'ordre figé au départ, la place, ce qui a été décidé ou passé. */
@@ -50,6 +70,16 @@ export function passer(e: EtatTour, cle: string): EtatTour {
   return { ...e, position: e.position + 1, passees: [...e.passees, cle] };
 }
 
+/**
+ * Ce que le tour a vraiment fait, au moment de la fin : une décision annulée depuis (« Annuler » du message) ne compte plus
+ * comme prise ; elle compte comme passée (elle revient). annulees : les clés dont la décision a été entièrement défaite.
+ */
+export function bilanDuTour(e: EtatTour, annulees: ReadonlySet<string>): { decidees: number; passees: number; clesPassees: string[] } {
+  const decidees = e.decidees.filter((c) => !annulees.has(c));
+  const clesPassees = [...e.passees, ...e.decidees.filter((c) => annulees.has(c))];
+  return { decidees: decidees.length, passees: clesPassees.length, clesPassees };
+}
+
 /** « 1 sur 12 » ; à la fin, « 12 sur 12 ». */
 export function texteAvancement(e: EtatTour): string {
   const n = e.cles.length;
@@ -63,10 +93,10 @@ export function traits(e: EtatTour): ("fait" | "courant" | "a_venir")[] {
 
 // ——— Les mots ———
 
-/** Sous le bouton de l'accueil : « 12 décisions, la plus pressée d'abord » ; null : rien de pressé (pas de bouton). */
+/** Sous le bouton de l'accueil : « 12 chantiers à décider, le plus pressé d'abord » ; null : rien de pressé (pas de bouton). */
 export function texteBoutonTour(n: number): string | null {
   if (n <= 0) return null;
-  return n === 1 ? "1 décision pressée" : `${n} décisions, la plus pressée d'abord`;
+  return n === 1 ? "1 chantier à décider" : `${n} chantiers à décider, le plus pressé d'abord`;
 }
 
 /** En tête de la carte : « Appel d'offres, GE », « Mise à l'enquête, NE ». */
@@ -75,15 +105,20 @@ export function sorteEnClair(l: Pick<LigneChantier, "sorte" | "canton">): string
   return l.canton ? `${mot}, ${l.canton}` : mot;
 }
 
-/** L'échéance de la carte : « Demain 12 h », « Fin demain », « Fin ven. 20 nov. » ; presse : orangé (3 jours ou moins). */
+const minusculeDevant = (t: string) => `${t.charAt(0).toLowerCase()}${t.slice(1)}`;
+
+/**
+ * L'échéance de la carte, qui dit de quoi c'est la fin : « Offre à rendre demain 12 h », « L'enquête finit après-demain » ;
+ * presse : orangé (3 jours ou moins). null sans date (un appel d'offres sans délai connu ne dit rien de faux).
+ */
 export function echeanceCarte(l: Pick<LigneChantier, "sorte" | "delaiOffreJour" | "delaiOffreHeure" | "finEnquete">, jour: string): { texte: string; presse: boolean } | null {
   if (l.sorte === "appel_offres") {
     const texte = delaiCourt(l, jour);
     const ecart = ecartJours(jour, jourDelaiOffre(l));
-    return texte ? { texte, presse: ecart !== null && ecart <= 3 } : null;
+    return texte ? { texte: `Offre à rendre ${minusculeDevant(texte)}`, presse: ecart !== null && ecart <= 3 } : null;
   }
   const fin = finEnqueteCourte(l, jour);
-  return fin ? { texte: fin.texte.replace(/^Fin d'enquête /, "Fin "), presse: fin.presse } : null;
+  return fin ? { texte: fin.texte.replace(/^Fin d'enquête /, "L'enquête finit "), presse: fin.presse } : null;
 }
 
 /**
@@ -98,10 +133,14 @@ export function questionDuTour(sorte: SorteTour, o: { choisie: string | null; co
   return pour ? `On le garde pour ${pour} ?` : "On le garde ?";
 }
 
-/** Les trois boutons : le oui, le non, puis « Plus tard » (un report possible) ou « Passer » (rien n'est écrit). */
-export function boutonsDuTour(sorte: SorteTour, plusTardPossible: boolean): { oui: string; non: string; troisieme: { texte: string; geste: "plus_tard" | "passer" } } {
-  if (sorte === "offre") return { oui: "Oui, préparer l'offre", non: "Pas pour nous", troisieme: { texte: "Passer", geste: "passer" } };
-  return { oui: "Oui, le garder", non: "Non, écarter", troisieme: plusTardPossible ? { texte: "Plus tard", geste: "plus_tard" } : { texte: "Passer", geste: "passer" } };
+/**
+ * Les trois boutons de chaque carte (décision du patron, 17.11.2026) : Oui, Non, Passer (qui n'écrit rien) ; « Revoir à une
+ * date » (l'ancien « Plus tard ») en lien discret sous les boutons, seulement quand une date de report existe.
+ */
+export function boutonsDuTour(sorte: SorteTour, plusTardPossible: boolean): { oui: string; non: string; passer: string; revoir: string | null } {
+  const revoir = plusTardPossible ? "Revoir à une date" : null;
+  if (sorte === "offre") return { oui: "Oui, préparer l'offre", non: "Pas pour nous", passer: "Passer", revoir };
+  return { oui: "Oui, le garder", non: "Non, écarter", passer: "Passer", revoir };
 }
 
 const chantiers = (n: number) => `${n} chantier${n > 1 ? "s" : ""}`;
@@ -109,20 +148,25 @@ const chantiers = (n: number) => `${n} chantier${n > 1 ? "s" : ""}`;
 const appelsDOffres = (n: number) => `${n} appel${n > 1 ? "s" : ""} d'offres`;
 
 /**
- * La fin du tour, avec les nombres de la phrase du matin (relus après les gestes) : reste = les chantiers à trier (« 1248
- * nouveaux chantiers sont à trier ») ; offres = les appels d'offres à décider, que la phrase dit à part (ils ferment d'ici
- * après-demain : jamais « sans urgence ») ; decidees, passees = ce que le tour a fait ; vide : le tour n'avait rien (rien de
- * pressé). reussi : le rond vert coché (seulement quand au moins une décision a été prise, ou que rien ne pressait).
+ * La fin du tour. decidees, passees : le bilan juste (bilanDuTour : une décision annulée compte comme passée). presses : ce qui
+ * presse encore selon la base (relu) ; aMontrer : ce qui peut faire le tour suivant (sans les passées du jour). reste, offres :
+ * les nombres de la phrase du matin, dits quand plus rien ne presse. vide : le tour n'avait rien. « Le plus pressé est fait »
+ * seulement quand il ne reste rien de pressé ; sinon « Il en reste 14 qui pressent », et « Continuer : les 12 suivantes ».
  */
-export function texteFin(o: { reste: number; offres?: number; decidees?: number; passees: number; vide?: boolean }): {
-  titre: string;
-  texte: string;
-  passees: string | null;
-  reussi: boolean;
-} {
+export function texteFin(o: {
+  reste: number;
+  offres?: number;
+  decidees?: number;
+  passees: number;
+  presses?: number;
+  aMontrer?: number;
+  vide?: boolean;
+}): { titre: string; texte: string; passees: string | null; reussi: boolean; continuer: string | null } {
   const offres = o.offres ?? 0;
+  const presses = o.presses ?? 0;
+  const aMontrer = o.aMontrer ?? 0;
   const attendent = (n: number) => `${n > 1 ? "Ils attendent" : "Il attend"} dans la liste.`;
-  const texte =
+  const dansLaListe =
     offres > 0
       ? o.reste > 0
         ? `Il reste ${chantiers(o.reste)} à trier et ${appelsDOffres(offres)} à décider. ${attendent(2)}`
@@ -130,24 +174,43 @@ export function texteFin(o: { reste: number; offres?: number; decidees?: number;
       : o.reste > 0
         ? `Il reste ${chantiers(o.reste)} à trier, sans urgence. ${attendent(o.reste)}`
         : "Tout est trié pour ce matin.";
-  const passees =
-    o.passees > 0 ? (o.passees > 1 ? `Vous en avez passé ${o.passees} : elles reviendront au prochain tour.` : "Vous en avez passé 1 : elle reviendra au prochain tour.") : null;
-  if (o.vide) return { titre: "Rien de pressé aujourd'hui.", texte, passees, reussi: true };
-  // Tout passé, rien décidé : pas de rond coché, et ce qui reviendra.
-  if (o.decidees === 0 && o.passees > 0) {
-    return {
-      titre: "Rien n'a été décidé.",
-      texte: o.passees > 1 ? `Les ${o.passees} décisions reviendront au prochain tour.` : "La décision reviendra au prochain tour.",
-      passees: null,
-      reussi: false,
-    };
-  }
-  // Une partie décidée, une partie passée : le compte juste.
-  if (o.decidees !== undefined && o.decidees > 0 && o.passees > 0) {
-    const total = o.decidees + o.passees;
-    return { titre: `${o.decidees} décision${o.decidees > 1 ? "s" : ""} prise${o.decidees > 1 ? "s" : ""} sur ${total}.`, texte, passees, reussi: true };
-  }
-  return { titre: "Le plus pressé est fait.", texte, passees, reussi: true };
+  const passees = o.passees > 0 ? `${chantiers(o.passees)} ${o.passees > 1 ? "passés : ils reviendront" : "passé : il reviendra"} au tour de demain.` : null;
+  const continuer = aMontrer > 0 ? (aMontrer > 1 ? `Continuer : les ${Math.min(aMontrer, CARTES_PAR_TOUR)} suivantes` : "Continuer : la suivante") : null;
+  const texte = presses > 0 ? `Il en reste ${presses} qui ${presses > 1 ? "pressent" : "presse"}.${aMontrer === 0 ? " Vous les avez passés aujourd'hui." : ""}` : dansLaListe;
+  if (o.vide) return { titre: "Rien de pressé aujourd'hui.", texte: dansLaListe, passees: null, reussi: true, continuer: null };
+  const decidees = o.decidees ?? 0;
+  if (decidees === 0 && o.passees > 0) return { titre: "Rien n'a été décidé.", texte, passees, reussi: false, continuer };
+  if (presses === 0) return { titre: "Le plus pressé est fait.", texte, passees, reussi: true, continuer: null };
+  const titre = o.passees > 0 ? `${decidees} ${decidees > 1 ? "décisions prises" : "décision prise"} sur ${decidees + o.passees}.` : `${decidees} ${decidees > 1 ? "décisions prises" : "décision prise"}.`;
+  return { titre, texte, passees, reussi: true, continuer };
+}
+
+// ——— La carte groupée des mal notés (décision du patron, 17.11.2026) ———
+
+/** Les chantiers pressés notés 2 ou moins pour toutes les entreprises du choix : une seule carte, en fin de tour. */
+export type MalNotes = { total: number; lignes: readonly LigneChantier[] };
+
+/** La note sous laquelle un chantier pressé passe dans la carte groupée (rendu par la base : 2 ou moins). */
+export const NOTE_MAL_NOTES = 2;
+
+/** Après les cartes : la carte groupée (s'il y en a, que l'on peut écarter, et pas encore vue), sinon la fin. */
+export function etapeApresCartes(o: { malNotes: MalNotes | null; ecartPossible: boolean; groupeVu: boolean }): "groupe" | "fin" {
+  return o.malNotes && o.malNotes.total > 0 && o.ecartPossible && !o.groupeVu ? "groupe" : "fin";
+}
+
+/** La question et les boutons de la carte groupée. */
+export function texteGroupe(n: number): { question: string; oui: string; non: string; liste: string } {
+  return {
+    question: n > 1 ? `${n} chantiers pressés notés ${NOTE_MAL_NOTES} ou moins : les écarter tous ?` : `1 chantier pressé noté ${NOTE_MAL_NOTES} ou moins : l'écarter ?`,
+    oui: n > 1 ? "Oui, les écarter" : "Oui, l'écarter",
+    non: n > 1 ? "Les laisser dans la liste" : "Le laisser dans la liste",
+    liste: n > 1 ? `Voir les ${n}` : "Le voir",
+  };
+}
+
+/** Le message après l'écart de la carte groupée (avec « Annuler »). */
+export function messageGroupe(n: number): string {
+  return n > 1 ? `${n} chantiers écartés : pas pour vos entreprises.` : "1 chantier écarté : pas pour vos entreprises.";
 }
 
 const QUALITE_EN_MOTS: Record<QualiteDeposant, string> = { adjudicateur: "Adjudicateur", maitre_ouvrage: "Maître d'ouvrage", requerant: "Requérant" };
@@ -186,7 +249,7 @@ export function appuiPermisDansLeTour(carteDepuis: number, maintenant: number): 
   return maintenant - carteDepuis >= PAUSE_ENTRE_CARTES_MS;
 }
 
-/** Le bouton du geste qui s'enregistre dit « Enregistrement… » (garde : le oui ; ecarte : le non ; plus_tard : le troisième). */
-export function boutonEnCours(decision: "garde" | "ecarte" | "plus_tard" | null | undefined): "oui" | "non" | "troisieme" | null {
-  return decision === "garde" ? "oui" : decision === "ecarte" ? "non" : decision === "plus_tard" ? "troisieme" : null;
+/** Le geste qui s'enregistre dit « Enregistrement… » (garde : le oui ; ecarte : le non ; plus_tard : « Revoir à une date »). */
+export function boutonEnCours(decision: "garde" | "ecarte" | "plus_tard" | null | undefined): "oui" | "non" | "revoir" | null {
+  return decision === "garde" ? "oui" : decision === "ecarte" ? "non" : decision === "plus_tard" ? "revoir" : null;
 }

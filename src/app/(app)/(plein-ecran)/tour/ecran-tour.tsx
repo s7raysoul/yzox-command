@@ -1,6 +1,6 @@
 "use client";
 
-import { Building2, Check, X } from "lucide-react";
+import { Building2, Check, ChevronDown, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -9,79 +9,115 @@ import type { LigneDuTour } from "@/chantiers/lecture-tour";
 import type { LigneChantier } from "@/chantiers/rail";
 import {
   apresGeste,
+  appuiPermisDansLeTour,
+  bilanDuTour,
+  boutonEnCours,
   boutonsDuTour,
+  carteFaite,
+  composerTour,
   courante,
   debutTour,
+  deposantEnClair,
   echeanceCarte,
   estFini,
+  etapeApresCartes,
+  messageGroupe,
   passer,
+  pressesAMontrer,
   questionDuTour,
-  deposantEnClair,
-  appuiPermisDansLeTour,
-  carteFaite,
-  boutonEnCours,
   sorteEnClair,
   texteAvancement,
   texteFin,
+  texteGroupe,
   traits,
   type DecisionDuTour,
+  type EtatTour,
+  type MalNotes,
 } from "@/chantiers/tour";
 import { Bouton, BoutonLien } from "@/kit/bouton";
 import { cn } from "@/kit/cn";
 import { iconeDuMetier } from "@/kit/icone-entreprise";
+import { useMessage } from "@/kit/message";
 import { couperAuMot, NoteChiffre } from "@/kit/notes";
 import { hauteurAReserver } from "../../_outils/reserve-barre";
 import { useDecisions, type EntrepriseCourte, type ListeDecidable } from "../../_decisions/decisions";
 import { textePasse } from "../../_decisions/message-geste";
-import { useMessage } from "@/kit/message";
 import { notesADecider } from "../../_decisions/raison";
+import { clePasses } from "../../_tour/passes";
+import { usePasses } from "../../_tour/use-passes";
 
 // L'écran du tour (maquette D, captures d-tel-4, 4b, 4c, 4d, 4e) : en haut « Quitter » (toujours là) et « 4 sur 12 », la barre
 // d'avancement ; la carte de la décision (ce que c'est et où, l'échéance, ce qui se fait, les entreprises avec leur note, qui
-// l'a déposé) ; la question ; deux ou trois gros boutons en bas. Les gestes passent par le module des décisions : « Garder »
-// (avec « Toutes », le panneau demande pour qui), « Écarter » (le panneau des raisons), « Plus tard » (le panneau des dates) ;
-// le message de chaque geste porte « Annuler ». Le tour avance quand la décision est écrite ; « Passer » n'écrit rien.
+// l'a déposé ; le lieu ouvre la page du chantier) ; la question ; trois boutons en bas : Oui, Non, Passer (décision du patron,
+// 17.11.2026), et « Revoir à une date » en lien discret quand une date existe. Les gestes passent par le module des décisions
+// en mode tour (« Oui » d'un appui pour les entreprises nommées, « Non » : les raisons seules) ; le message de chaque geste
+// porte « Annuler ». Les cartes passées sont gardées sur l'appareil pour la journée : « Quitter » puis revenir reprend où l'on
+// s'était arrêté. Après les cartes : la carte groupée des mal notés (quand la base la rend), puis la fin.
+
+/** Une action d'écart en bloc des mal notés, rendue par la base (à venir) : son « Annuler », ou le refus. */
+export type EcarterMalNotes = () => Promise<{ error: string } | { annuler: () => Promise<{ error?: string } | void> }>;
 
 export function EcranTour({
   jour,
-  tour,
+  choix,
+  lignes,
   encore,
-  fraiches,
+  total,
+  malNotes,
+  ecarterMalNotes,
   reste,
   entreprises,
   lu,
 }: {
   jour: string;
-  tour: DecisionDuTour[];
+  /** L'entreprise de l'appareil (null : toutes) : les passées du jour se gardent par choix. */
+  choix: string | null;
+  /** Les lignes de la base, dans son ordre, relues après chaque geste. */
+  lignes: LigneDuTour[];
   /** Ce qui reste à décider dans la lecture (relue après chaque geste) : une décision prise ailleurs se saute. */
   encore: string[];
-  /** Les lignes relues après chaque geste (décisions à jour) : la carte affichée prend la sienne. */
-  fraiches: LigneDuTour[];
+  /** Ce qui presse encore selon la base (relu). */
+  total: number;
+  /** La carte groupée des mal notés (base, à venir) ; null : pas de carte groupée. */
+  malNotes: MalNotes | null;
+  /** L'écart en bloc des mal notés (base, à venir) ; absent : la carte groupée ne se montre pas. */
+  ecarterMalNotes?: EcarterMalNotes;
   /** Les nombres de la phrase du matin (chantiers à trier, appels d'offres à décider), relus après chaque geste ; null : lecture
    * manquée (la fin ne dit alors aucun nombre, jamais « Tout est trié »). */
   reste: { aTrier: number; offres: number } | null;
   entreprises: EntrepriseCourte[];
   lu: boolean;
 }) {
-  const { garder, ecarter, plusTard, plusTardPossible, etatDe, cochees, noms, idChoisie, erreurDe, decidable } = useDecisions();
-  const router = useRouter();
+  const { garder, ecarter, plusTard, plusTardPossible, etatDe, cochees, noms, idChoisie, erreurDe, decidable, annulees } = useDecisions();
   const montrer = useMessage();
-  // Le tour est figé à l'ouverture : la page relue après un geste ne change ni l'ordre ni le nombre.
-  const [decisions] = useState(tour);
+  const router = useRouter();
+  const { passes, ajouter, oublier } = usePasses(clePasses(jour, choix), jour);
+  const passesDuJour = new Set(passes ?? []);
+  // Le tour, composé une fois les passées du jour lues sur l'appareil, puis figé : la page relue après un geste ne change ni
+  // l'ordre ni le nombre. « Continuer » et « Revoir les chantiers passés » le recomposent.
+  const [tour, setTour] = useState<{ decisions: DecisionDuTour[]; etat: EtatTour } | null>(null);
+  const [groupeVu, setGroupeVu] = useState(false);
   // Le tour a été lu à l'ouverture : une relecture manquée ensuite (après un geste) ne le défait pas.
   const [luALOuverture] = useState(lu);
-  const [etat, setEtat] = useState(() => debutTour(tour.map((d) => d.ligne.cle)));
+  if (tour === null && passes !== null && lu) {
+    const decisions = composerTour(lignes, passesDuJour);
+    setTour({ decisions, etat: debutTour(decisions.map((d) => d.ligne.cle)) });
+  }
+  const etat = tour?.etat ?? debutTour([]);
+  const decisions = tour?.decisions ?? [];
+  const majEtat = (f: (e: EtatTour) => EtatTour) => setTour((t) => (t ? { ...t, etat: f(t.etat) } : t));
   const cle = courante(etat);
   const enCours = decisions.find((d) => d.ligne.cle === cle) ?? null;
   const place = cle ? etatDe(cle) : null;
 
-  // La décision montrée est écrite (garder, écarter, plus tard, réponse du serveur reçue) : la suivante. Elle a été prise
-  // ailleurs entre-temps (plus rien à décider dans la lecture relue, et seulement si la relecture a réussi : une relecture
-  // manquée ne fait jamais sauter de cartes) : elle se saute. Mise à jour pendant le rendu, jamais une écriture.
-  if (cle && carteFaite({ ecrite: Boolean(place), enCours: Boolean(place?.enCours), relue: lu, encoreADecider: encore.includes(cle) })) setEtat(apresGeste(etat, cle));
+  // La carte montrée est faite (sa décision écrite, ou prise ailleurs selon une relecture réussie) : la suivante. Mise à jour
+  // pendant le rendu, jamais une écriture.
+  if (tour && cle && carteFaite({ ecrite: Boolean(place), enCours: Boolean(place?.enCours), relue: lu, encoreADecider: encore.includes(cle) })) {
+    setTour({ ...tour, etat: apresGeste(tour.etat, cle) });
+  }
 
   // Le focus suit la décision montrée (lecteurs d'écran, clavier) : la question est lue à chaque changement, et ramenée à
-  // l'écran au-dessus de la barre des réponses (scroll-margin : la carte peut la pousser dessous sur un petit téléphone).
+  // l'écran au-dessus de la barre des réponses et du message (scroll-margin), un instant après (le message se pose d'abord).
   // L'heure du changement de carte : les appuis sur les réponses sont ignorés un instant (appuiPermisDansLeTour).
   const question = useRef<HTMLHeadingElement>(null);
   const carteDepuis = useRef(0);
@@ -90,7 +126,8 @@ export function EcranTour({
     const q = question.current;
     if (!q) return;
     q.focus({ preventScroll: true });
-    q.scrollIntoView({ block: "nearest" });
+    const t = setTimeout(() => q.scrollIntoView({ block: "nearest" }), 80);
+    return () => clearTimeout(t);
   }, [cle]);
   /** Un appui sur les réponses compte-t-il ? Seulement passé l'instant qui suit un changement de carte (lu au moment de l'appui). */
   const permis = () => appuiPermisDansLeTour(carteDepuis.current, Date.now());
@@ -102,51 +139,79 @@ export function EcranTour({
       </Cadre>
     );
   }
+  // Les passées du jour pas encore lues sur l'appareil (le premier rendu) : rien encore, la carte arrive tout de suite.
+  if (!tour) return <Cadre etat={null}>{null}</Cadre>;
+
   if (decisions.length === 0 || estFini(etat) || !enCours) {
-    const fin = texteFin({ reste: reste?.aTrier ?? 0, offres: reste?.offres ?? 0, decidees: etat.decidees.length, passees: etat.passees.length, vide: decisions.length === 0 });
+    // Après les cartes : la carte groupée des mal notés (quand la base la rend et que l'écart en bloc existe), puis la fin.
+    if (malNotes && ecarterMalNotes && etapeApresCartes({ malNotes, ecartPossible: true, groupeVu }) === "groupe") {
+      return (
+        <Cadre etat={decisions.length > 0 ? etat : null}>
+          <CarteGroupee malNotes={malNotes} jour={jour} ecarter={ecarterMalNotes} fini={() => setGroupeVu(true)} />
+        </Cadre>
+      );
+    }
+    const bilan = bilanDuTour(etat, annulees);
+    const aMontrer = pressesAMontrer({ total, encore, passesDuJour });
+    const fin = texteFin({
+      reste: reste?.aTrier ?? 0,
+      offres: reste?.offres ?? 0,
+      decidees: bilan.decidees,
+      passees: bilan.passees,
+      presses: lu ? total : 0,
+      aMontrer: lu ? aMontrer : 0,
+      vide: decisions.length === 0,
+    });
     return (
       <Cadre etat={decisions.length === 0 ? null : etat}>
         <Fin
           titre={fin.titre}
-          // Sans les nombres du jour (lecture manquée), aucun nombre ; « Rien n'a été décidé » dit toujours ce qui reviendra.
-          texte={reste || !fin.reussi ? fin.texte : "Ce qui reste attend dans la liste."}
+          // Sans les nombres du jour (lecture manquée), aucun nombre ; ce qui presse encore se dit toujours.
+          texte={reste || fin.texte.startsWith("Il en reste") || !fin.reussi ? fin.texte : "Ce qui reste attend dans la liste."}
           passees={fin.passees}
           liste={!reste || reste.aTrier + reste.offres > 0}
           reussi={fin.reussi}
+          continuer={fin.continuer ? { texte: fin.continuer, faire: () => setTour(null) } : null}
+          revoirPassees={passesDuJour.size > 0 ? () => (oublier(), setTour(null)) : null}
         />
       </Cadre>
     );
   }
 
   // La ligne relue après le dernier geste quand la base la rend encore (décisions à jour), sinon celle de l'ouverture.
-  const ligne: LigneChantier = fraiches.find((l) => l.cle === enCours.ligne.cle) ?? enCours.ligne;
+  const ligne: LigneChantier = lignes.find((l) => l.cle === enCours.ligne.cle) ?? enCours.ligne;
   const liste: ListeDecidable = ligne.listes.includes("offres_a_decider") ? "decider" : "trier";
   const index = etat.position;
   const boutons = boutonsDuTour(enCours.sorte, plusTardPossible(ligne));
   const choisie = idChoisie ? (entreprises.find((e) => e.id === idChoisie)?.court ?? null) : null;
-  // Les entreprises que le geste coche d'avance, dans l'ordre de la carte (la meilleure note d'abord).
+  // Les entreprises que « Oui » garde d'un appui (les cochées d'avance), dans l'ordre de la carte (la meilleure note d'abord).
   const noteDe = new Map(ligne.notes.map((n) => [n.entreprise, n.note ?? -1]));
   const ids = [...cochees(ligne)].sort((a, b) => (noteDe.get(b) ?? -1) - (noteDe.get(a) ?? -1));
   const toutLeGroupe = entreprises.length > 2 && entreprises.every((e) => ids.includes(e.id));
   const texteQuestion = questionDuTour(enCours.sorte, { choisie, cochees: noms(ids), toutLeGroupe });
   const ecrit = Boolean(place);
-  // « Passer » n'écrit rien ; son message remplace celui du geste d'avant (tenu jusqu'au geste suivant, message-geste.ts).
+  // « Passer » n'écrit rien en base : la carte est gardée sur l'appareil pour la journée ; son message remplace celui du
+  // geste d'avant.
   const passerIci = () => {
-    setEtat(passer(etat, ligne.cle));
+    majEtat((e) => passer(e, ligne.cle));
+    ajouter(ligne.cle);
     montrer(textePasse(ligne.commune ?? titreAffiche(ligne) ?? "Le chantier"));
   };
   const erreur = erreurDe(ligne.cle);
-  // Le bouton du geste qui s'enregistre dit « Enregistrement… » (les trois sont grisés pendant l'écriture).
+  // Le geste qui s'enregistre dit « Enregistrement… » (les trois boutons sont grisés pendant l'écriture).
   const enregistre = place?.enCours ? boutonEnCours(place.decision) : null;
   // La base dit « encore à décider » (la règle de Nouveau) ; le module des décisions refuse un geste quand aucune entreprise de
-  // l'écran n'est sans décision (resteADecider). Les deux s'accordent sur les données connues ; s'ils divergent un jour, la
-  // carte ne montre pas de boutons sans effet : elle le dit, et « Suivante » passe sans rien écrire.
+  // l'écran n'est sans décision (resteADecider). S'ils divergent un jour, la carte ne montre pas de boutons sans effet.
   const sansGeste = !ecrit && !decidable(ligne);
 
   return (
     <Cadre etat={etat}>
       <CarteDecision ligne={ligne} jour={jour} entreprises={entreprises} idChoisie={idChoisie} />
-      <h2 ref={question} tabIndex={-1} className="scroll-mt-28 scroll-mb-[calc(var(--barre-actions-reserve,0px)+0.75rem)] px-5 pt-6 text-[24px] leading-tight font-bold tracking-[-0.01em] text-balance text-encre outline-none lg:px-1 lg:pt-8 lg:text-[28px]">
+      <h2
+        ref={question}
+        tabIndex={-1}
+        className="scroll-mt-28 scroll-mb-[calc(var(--barre-actions-reserve,0px)+var(--message-reserve,0px)+0.75rem)] px-5 pt-6 text-[24px] leading-tight font-bold tracking-[-0.01em] text-balance text-encre outline-none lg:px-1 lg:pt-8 lg:text-[28px] [@media(max-height:44rem)]:pt-4 [@media(max-height:44rem)]:text-[21px]"
+      >
         {texteQuestion}
       </h2>
       {erreur && (
@@ -168,7 +233,7 @@ export function EcranTour({
       {sansGeste ? (
         <Reponses>
           {ligne.projectId && (
-            <BoutonLien href={`/chantiers/${ligne.projectId}?depuis=accueil`} large variante="secondaire" className={cn(GRAND, "lg:flex-1")}>
+            <BoutonLien href={`/chantiers/${ligne.projectId}?depuis=tour`} large variante="secondaire" className={cn(GRAND, "lg:flex-1")}>
               Ouvrir le chantier
             </BoutonLien>
           )}
@@ -185,17 +250,21 @@ export function EcranTour({
             <Bouton large variante="secondaire" className={cn(GRAND, "flex-1")} disabled={ecrit} enCours={enregistre === "non"} onClick={() => permis() && ecarter(ligne, index, liste)}>
               {enregistre === "non" ? ENREGISTREMENT : boutons.non}
             </Bouton>
-            <Bouton
-              large
-              variante="secondaire"
-              className={cn(GRAND, "flex-1")}
-              disabled={ecrit}
-              enCours={enregistre === "troisieme"}
-              onClick={() => permis() && (boutons.troisieme.geste === "plus_tard" ? plusTard(ligne, index, liste) : passerIci())}
-            >
-              {enregistre === "troisieme" ? ENREGISTREMENT : boutons.troisieme.texte}
+            <Bouton large variante="secondaire" className={cn(GRAND, "flex-1")} disabled={ecrit} onClick={() => permis() && passerIci()}>
+              {boutons.passer}
             </Bouton>
           </div>
+          {/* « Revoir à une date » : discret, seulement quand une date de report existe (l'ancien « Plus tard »). */}
+          {boutons.revoir && (
+            <button
+              type="button"
+              disabled={ecrit}
+              onClick={() => permis() && plusTard(ligne, index, liste)}
+              className="-mt-1 inline-flex min-h-11 items-center justify-center self-center px-3 text-second font-bold text-action-texte underline underline-offset-4 disabled:opacity-45 lg:mt-0 lg:self-auto"
+            >
+              {enregistre === "revoir" ? ENREGISTREMENT : boutons.revoir}
+            </button>
+          )}
         </Reponses>
       )}
     </Cadre>
@@ -282,40 +351,54 @@ function Cadre({ etat, children }: { etat: ReturnType<typeof debutTour> | null; 
   );
 }
 
-/** La carte de la décision : « Appel d'offres, GE » et l'échéance, le lieu, ce qui se fait, les entreprises et leur note, qui. */
+/** La carte de la décision : la sorte et l'échéance, le lieu (lien vers le chantier), ce qui se fait, les entreprises, qui. */
 function CarteDecision({ ligne, jour, entreprises, idChoisie }: { ligne: LigneChantier; jour: string; entreprises: EntrepriseCourte[]; idChoisie: string | null }) {
   const echeance = echeanceCarte(ligne, jour);
   const lieu = ligne.commune ?? titreAffiche(ligne) ?? "Chantier";
   const objet = ligne.titreCourt?.trim() || titreAffiche(ligne);
   const parId = new Map(entreprises.map((e) => [e.id, e]));
   // Avec une entreprise choisie : sa note et sa raison ; avec « Toutes » : les entreprises encore à décider, les mieux notées
-  // d'abord (tout est montré, avec une note sur 5 : le patron décide).
+  // d'abord (tout est montré, avec une note sur 5 : le patron décide), et la raison de la meilleure note.
   const notes = idChoisie ? ligne.notes.filter((n) => n.entreprise === idChoisie) : [...notesADecider(ligne)].sort((a, b) => (b.note ?? -1) - (a.note ?? -1));
-  const raison = idChoisie ? notes[0]?.raison : null;
-  // L'adjudicateur d'un appel d'offres dès que la base le rend dans la ligne (champ à venir), sinon l'architecte ou le client.
+  const raison = notes[0]?.raison ?? null;
   // Qui a déposé, avec sa qualité (la base : deposant, deposant_qualite) ; sans, l'architecte ; sinon rien.
   const qui = deposantEnClair(ligne as LigneChantier & Partial<Pick<LigneDuTour, "deposant" | "deposantQualite">>);
+  // Petit téléphone (moins de 704 px de haut) : la carte se resserre, les notes tiennent sur une ligne (« +4 »), pour que la
+  // question et les boutons restent à l'écran.
+  const SERRE = "[@media(max-height:44rem)]";
   return (
-    <article className="mx-4 mt-[18px] rounded-[28px] bg-carte px-5 pt-5 pb-[18px] shadow-carte lg:mx-0 lg:mt-6 lg:px-8 lg:pt-7 lg:pb-6">
-      <div className="flex items-center justify-between gap-2.5 text-[15px] font-semibold text-encre-2">
+    <article className={cn("mx-4 mt-[18px] rounded-[28px] bg-carte px-5 pt-5 pb-[18px] shadow-carte lg:mx-0 lg:mt-6 lg:px-8 lg:pt-7 lg:pb-6", `${SERRE}:mt-2 ${SERRE}:pt-3.5 ${SERRE}:pb-3.5`)}>
+      <div className="flex flex-wrap items-center justify-between gap-x-2.5 gap-y-1 text-[15px] font-semibold text-encre-2">
         <span className="min-w-0">{sorteEnClair(ligne)}</span>
         {echeance && (
-          <span className={cn("shrink-0 rounded-full px-3 py-1 font-bold whitespace-nowrap", echeance.presse ? "bg-presse-fond text-presse" : "bg-carte-2 text-encre")}>{echeance.texte}</span>
+          <span className={cn("rounded-full px-3 py-1 font-bold", echeance.presse ? "bg-presse-fond text-presse" : "bg-carte-2 text-encre")}>{echeance.texte}</span>
         )}
       </div>
-      <h1 className="mt-2.5 text-[30px] leading-[1.1] font-extrabold tracking-[-0.02em] text-encre [overflow-wrap:anywhere] lg:text-[36px]">{lieu}</h1>
-      {objet && objet !== lieu && <p className="mt-2 text-[17px] leading-[1.45] text-encre">{objet.replace(/\.?$/, ".")}</p>}
+      {/* Le lieu ouvre la page du chantier (l'avis, les lots, les pièces) ; son retour ramène au tour, à la même carte. */}
+      <h1 className={cn("mt-2.5 text-[30px] leading-[1.1] font-extrabold tracking-[-0.02em] text-encre [overflow-wrap:anywhere] lg:text-[36px]", `${SERRE}:mt-1.5 ${SERRE}:text-[26px]`)}>
+        {ligne.projectId ? (
+          <Link href={`/chantiers/${ligne.projectId}?depuis=tour`} className="underline decoration-filet-fort decoration-2 underline-offset-4 hover:decoration-encre">
+            {lieu}
+          </Link>
+        ) : (
+          lieu
+        )}
+      </h1>
+      {objet && objet !== lieu && <p className={cn("mt-2 text-[17px] leading-[1.45] text-encre", `${SERRE}:line-clamp-2 ${SERRE}:mt-1`)}>{objet.replace(/\.?$/, ".")}</p>}
       {notes.length > 0 && (
-        // Des étiquettes à lire, pas à toucher : 36 px suffisent, et deux tiennent côte à côte à 390 px (avec « Toutes », les cinq
-        // entreprises restent sur trois lignes au lieu de cinq, et la question reste à l'écran).
-        <ul className="flex flex-wrap gap-1.5 pt-3.5" aria-label="Entreprises concernées et leur note">
-          {notes.map((n) => {
+        // Des étiquettes à lire, pas à toucher. Petit téléphone : la première seule, puis « +4 ».
+        <ul className={cn("flex flex-wrap gap-1.5 pt-3.5", `${SERRE}:pt-2`)} aria-label="Entreprises concernées et leur note">
+          {notes.map((n, i) => {
             const e = parId.get(n.entreprise);
             const Icone = e ? iconeDuMetier(e.material) : null;
             return (
               <li
                 key={n.entreprise}
-                className={cn("inline-flex min-h-9 items-center gap-1.5 rounded-full py-1 pr-1.5 pl-2.5 text-[15px] font-semibold", (n.note ?? 0) >= 4 ? "bg-action-douce text-action-texte" : "bg-carte-2 text-encre")}
+                className={cn(
+                  "inline-flex min-h-9 items-center gap-1.5 rounded-full py-1 pr-1.5 pl-2.5 text-[15px] font-semibold",
+                  (n.note ?? 0) >= 4 ? "bg-action-douce text-action-texte" : "bg-carte-2 text-encre",
+                  i > 0 && `${SERRE}:hidden`,
+                )}
               >
                 {Icone && <Icone aria-hidden className="size-[18px] shrink-0 stroke-2" />}
                 {e?.court ?? n.nomCourt}
@@ -323,21 +406,112 @@ function CarteDecision({ ligne, jour, entreprises, idChoisie }: { ligne: LigneCh
               </li>
             );
           })}
+          {notes.length > 1 && (
+            <li aria-hidden className={cn("hidden min-h-9 items-center px-1 text-[15px] font-semibold text-encre-2", `${SERRE}:inline-flex`)}>{`+${notes.length - 1}`}</li>
+          )}
         </ul>
       )}
-      {raison && <p className="pt-2 text-second text-encre-2">{couperAuMot(raison)}</p>}
+      {raison && <p className={cn("pt-2 text-second text-encre-2", `${SERRE}:line-clamp-1`)}>{couperAuMot(raison)}</p>}
       {qui && (
-        <p className="mt-4 flex items-center gap-2.5 border-t border-filet pt-3.5 text-[15px] text-encre-2">
+        <p className={cn("mt-4 flex items-center gap-2.5 border-t border-filet pt-3.5 text-[15px] text-encre-2", `${SERRE}:mt-2.5 ${SERRE}:pt-2`)}>
           <Building2 aria-hidden className="size-5 shrink-0 stroke-2" />
-          <span className="min-w-0 [overflow-wrap:anywhere]">{qui}</span>
+          <span className={cn("min-w-0 [overflow-wrap:anywhere]", `${SERRE}:truncate`)}>{qui}</span>
         </p>
       )}
     </article>
   );
 }
 
-/** La fin (capture d-tel-4d) : « Le plus pressé est fait. », ce qui reste, puis « Revenir à l'accueil » et « Voir la liste ». */
-function Fin({ titre, texte, passees, liste, reussi }: { titre: string; texte: string; passees: string | null; liste: boolean; reussi: boolean }) {
+/**
+ * La carte groupée (décision du patron, 17.11.2026) : les chantiers pressés notés 2 ou moins, en une seule carte en fin de tour,
+ * la liste repliée et dépliable ; « Oui, les écarter » (l'écart en bloc de la base, restreint à cet ensemble, avec « Annuler »),
+ * « Les laisser dans la liste ».
+ */
+function CarteGroupee({ malNotes, jour, ecarter, fini }: { malNotes: MalNotes; jour: string; ecarter: EcarterMalNotes; fini: () => void }) {
+  const montrer = useMessage();
+  const [enCours, setEnCours] = useState(false);
+  const [erreur, setErreur] = useState<string | null>(null);
+  const t = texteGroupe(malNotes.total);
+  async function oui() {
+    setEnCours(true);
+    setErreur(null);
+    let r: Awaited<ReturnType<EcarterMalNotes>>;
+    try {
+      r = await ecarter();
+    } catch {
+      r = { error: "Pas de réseau : rien n'a été écarté. Réessayez." };
+    }
+    setEnCours(false);
+    if ("error" in r) return setErreur(r.error);
+    const annuler = r.annuler;
+    montrer(messageGroupe(malNotes.total), { annuler: async () => (await annuler()) ?? undefined });
+    fini();
+  }
+  return (
+    <>
+      <article className="mx-4 mt-[18px] rounded-[28px] bg-carte px-5 pt-5 pb-[18px] shadow-carte lg:mx-0 lg:mt-6 lg:px-8 lg:pt-7 lg:pb-6">
+        <p className="text-[15px] font-semibold text-encre-2">Notés 2 ou moins pour vos entreprises</p>
+        <h2 className="mt-2 text-[24px] leading-tight font-bold tracking-[-0.01em] text-balance text-encre lg:text-[28px]">{t.question}</h2>
+        <details className="group/liste mt-3">
+          <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-courant font-bold text-action-texte [&::-webkit-details-marker]:hidden">
+            {t.liste}
+            <ChevronDown aria-hidden className="size-5 transition-transform group-open/liste:rotate-180 motion-reduce:transition-none" />
+          </summary>
+          <ul className="mt-1 divide-y divide-filet">
+            {malNotes.lignes.map((l) => {
+              const ech = echeanceCarte(l, jour);
+              const meilleure = [...l.notes].sort((a, b) => (b.note ?? -1) - (a.note ?? -1))[0];
+              return (
+                <li key={l.cle} className="flex items-start justify-between gap-3 py-2.5">
+                  <span className="min-w-0">
+                    <span className="block text-courant font-semibold [overflow-wrap:anywhere]">{l.commune ?? titreAffiche(l) ?? "Chantier"}</span>
+                    <span className="block text-second text-encre-2">{[sorteEnClair(l), ech?.texte].filter(Boolean).join(" · ")}</span>
+                  </span>
+                  {meilleure && <NoteChiffre note={meilleure.note} />}
+                </li>
+              );
+            })}
+          </ul>
+        </details>
+      </article>
+      {erreur && (
+        <p role="alert" className="mx-5 mt-2 text-courant font-semibold text-erreur lg:mx-1">
+          {erreur}
+        </p>
+      )}
+      <Reponses>
+        <Bouton large className={cn(GRAND, "lg:flex-1")} enCours={enCours} onClick={() => void oui()}>
+          {enCours ? ENREGISTREMENT : t.oui}
+        </Bouton>
+        <Bouton large variante="secondaire" className={cn(GRAND, "lg:flex-1")} disabled={enCours} onClick={fini}>
+          {t.non}
+        </Bouton>
+      </Reponses>
+    </>
+  );
+}
+
+/**
+ * La fin : le bilan juste, ce qui presse encore (« Il en reste 14 qui pressent », « Continuer : les 12 suivantes » en premier),
+ * sinon « Le plus pressé est fait. » ; « Revoir les chantiers passés » quand il y en a.
+ */
+function Fin({
+  titre,
+  texte,
+  passees,
+  liste,
+  reussi,
+  continuer = null,
+  revoirPassees = null,
+}: {
+  titre: string;
+  texte: string;
+  passees: string | null;
+  liste: boolean;
+  reussi: boolean;
+  continuer?: { texte: string; faire: () => void } | null;
+  revoirPassees?: (() => void) | null;
+}) {
   const titreRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     titreRef.current?.focus();
@@ -345,7 +519,7 @@ function Fin({ titre, texte, passees, liste, reussi }: { titre: string; texte: s
   return (
     <>
       <div className="px-6 pt-10 lg:px-1">
-        {/* Le rond coché seulement quand le tour est vraiment fait : jamais sur une lecture manquée. */}
+        {/* Le rond coché seulement quand quelque chose a été fait : jamais sur un tour tout passé ni une lecture manquée. */}
         {reussi && (
           <span className="mb-[22px] flex size-[72px] items-center justify-center rounded-full bg-action text-sur-action">
             <Check aria-hidden className="size-[34px] stroke-[2.6]" />
@@ -356,12 +530,22 @@ function Fin({ titre, texte, passees, liste, reussi }: { titre: string; texte: s
         </h1>
         <p className="mt-3 text-[18px] leading-[1.45] text-encre-2">{texte}</p>
         {passees && <p className="mt-2 text-courant text-encre-2">{passees}</p>}
+        {revoirPassees && (
+          <button type="button" onClick={revoirPassees} className="mt-2 inline-flex min-h-12 items-center text-courant font-bold text-action-texte underline underline-offset-4">
+            Revoir les chantiers passés
+          </button>
+        )}
       </div>
       <Reponses>
-        <BoutonLien href="/" large className={cn(GRAND, "lg:flex-1")}>
+        {continuer && (
+          <Bouton large className={cn(GRAND, "lg:flex-1")} onClick={continuer.faire}>
+            {continuer.texte}
+          </Bouton>
+        )}
+        <BoutonLien href="/" large variante={continuer ? "secondaire" : "principal"} className={cn(GRAND, "lg:flex-1")}>
           Revenir à l&apos;accueil
         </BoutonLien>
-        {liste && (
+        {liste && !continuer && (
           <BoutonLien href="/chantiers?etape=nouveau" large variante="secondaire" className={cn(GRAND, "lg:flex-1")}>
             Voir la liste
           </BoutonLien>

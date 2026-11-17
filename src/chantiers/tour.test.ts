@@ -109,15 +109,16 @@ test("tour : un geste ou « Passer » mène à la suivante ; « Passer » n'est 
 });
 
 test("tour : la fin dit ce qui reste, avec le nombre de Nouveau, et les décisions passées", () => {
-  assert.deepEqual(texteFin({ reste: 17, passees: 0 }), {
+  assert.deepEqual(texteFin({ reste: 17, decidees: 12, passees: 0 }), {
     titre: "Le plus pressé est fait.",
     texte: "Il reste 17 chantiers à trier, sans urgence. Ils attendent dans la liste.",
     passees: null,
     reussi: true,
+    continuer: null,
   });
-  assert.equal(texteFin({ reste: 1, passees: 1 }).texte, "Il reste 1 chantier à trier, sans urgence. Il attend dans la liste.");
-  assert.equal(texteFin({ reste: 1, passees: 1 }).passees, "Vous en avez passé 1 : elle reviendra au prochain tour.");
-  assert.equal(texteFin({ reste: 0, passees: 2 }).passees, "Vous en avez passé 2 : elles reviendront au prochain tour.");
+  assert.equal(texteFin({ reste: 1, decidees: 1, passees: 1 }).texte, "Il reste 1 chantier à trier, sans urgence. Il attend dans la liste.");
+  assert.equal(texteFin({ reste: 1, decidees: 1, passees: 1 }).passees, "1 chantier passé : il reviendra au tour de demain.");
+  assert.equal(texteFin({ reste: 0, decidees: 1, passees: 2 }).passees, "2 chantiers passés : ils reviendront au tour de demain.");
   assert.equal(texteFin({ reste: 0, passees: 0 }).texte, "Tout est trié pour ce matin.");
   // Les appels d'offres à décider, dits à part comme dans la phrase du matin (jamais « sans urgence ») ; même nombre de chantiers.
   assert.equal(texteFin({ reste: 1248, offres: 7, passees: 0 }).texte, "Il reste 1248 chantiers à trier et 7 appels d'offres à décider. Ils attendent dans la liste.");
@@ -126,8 +127,8 @@ test("tour : la fin dit ce qui reste, avec le nombre de Nouveau, et les décisio
 
 test("tour : rien de pressé, pas de bouton ; un tour vide le dit", () => {
   assert.equal(texteBoutonTour(0), null);
-  assert.equal(texteBoutonTour(1), "1 décision pressée");
-  assert.equal(texteBoutonTour(12), "12 décisions, la plus pressée d'abord");
+  assert.equal(texteBoutonTour(1), "1 chantier à décider");
+  assert.equal(texteBoutonTour(12), "12 chantiers à décider, le plus pressé d'abord");
   assert.equal(texteFin({ reste: 5, passees: 0, vide: true }).titre, "Rien de pressé aujourd'hui.");
 });
 
@@ -136,8 +137,9 @@ test("tour : la carte, la question et les boutons, comme la maquette", () => {
   const e = enquete("ne", "2026-11-18", 4);
   assert.equal(sorteEnClair(ao), "Appel d'offres, GE");
   assert.equal(sorteEnClair(e), "Mise à l'enquête, NE");
-  assert.deepEqual(echeanceCarte(ao, JOUR), { texte: "Demain 12 h", presse: true });
-  assert.deepEqual(echeanceCarte(e, JOUR), { texte: "Fin demain", presse: true });
+  // L'échéance dit de quoi c'est la fin (ergonome, lot 6).
+  assert.deepEqual(echeanceCarte(ao, JOUR), { texte: "Offre à rendre demain 12\u00a0h", presse: true });
+  assert.deepEqual(echeanceCarte(e, JOUR), { texte: "L'enquête finit demain", presse: true });
   assert.equal(questionDuTour("offre", { choisie: null, cochees: "Chauffage" }), "On prépare l'offre pour Chauffage ?");
   assert.equal(questionDuTour("offre", { choisie: null, cochees: "" }), "On prépare l'offre ?");
   // Toutes les entreprises du groupe cochées d'avance : les mots du message après le geste.
@@ -146,10 +148,10 @@ test("tour : la carte, la question et les boutons, comme la maquette", () => {
   assert.equal(questionDuTour("offre", { choisie: "Chauffage", cochees: "" }), "On prépare l'offre pour Chauffage ?");
   assert.equal(questionDuTour("chantier", { choisie: null, cochees: "Chauffage et Charpente" }), "On le garde pour Chauffage et Charpente ?");
   assert.equal(questionDuTour("chantier", { choisie: null, cochees: "" }), "On le garde ?");
-  assert.deepEqual(boutonsDuTour("offre", true), { oui: "Oui, préparer l'offre", non: "Pas pour nous", troisieme: { texte: "Passer", geste: "passer" } });
-  assert.deepEqual(boutonsDuTour("chantier", true).troisieme, { texte: "Plus tard", geste: "plus_tard" });
-  // Aucune date de report possible : « Passer », qui n'écrit rien.
-  assert.deepEqual(boutonsDuTour("chantier", false).troisieme, { texte: "Passer", geste: "passer" });
+  // « Passer » partout (décision du patron) ; « Revoir à une date » seulement quand une date existe.
+  assert.deepEqual(boutonsDuTour("offre", true), { oui: "Oui, préparer l'offre", non: "Pas pour nous", passer: "Passer", revoir: "Revoir à une date" });
+  assert.deepEqual(boutonsDuTour("chantier", true), { oui: "Oui, le garder", non: "Non, écarter", passer: "Passer", revoir: "Revoir à une date" });
+  assert.deepEqual(boutonsDuTour("chantier", false), { oui: "Oui, le garder", non: "Non, écarter", passer: "Passer", revoir: null });
 });
 
 // Le raccord à la base (tour_du_jour) : l'ordre et le choix sont les siens ; l'écran garde son ordre et donne la question.
@@ -165,7 +167,7 @@ test("tour : les lignes de la base gardent leur ordre, chacune avec sa sorte de 
 // (delai_offre_jour, « 24:00 ») ; la carte dit la même chose.
 test("tour : un délai d'offre à minuit se dit « avant minuit » le jour que la base retient", () => {
   const minuit = { ...offre("minuit", "2026-11-18", "2026-11-18T23:00:00Z", 4), delaiOffreHeure: "24:00" };
-  assert.deepEqual(echeanceCarte(minuit, JOUR), { texte: "Demain avant minuit", presse: true });
+  assert.deepEqual(echeanceCarte(minuit, JOUR), { texte: "Offre à rendre demain avant minuit", presse: true });
   // Le jour d'après n'apparaît jamais : c'est delaiOffreJour (la veille de minuit) qui fait foi, pas l'instant.
   assert.doesNotMatch(echeanceCarte(minuit, JOUR)!.texte, /19/);
 });
@@ -193,7 +195,7 @@ test("tour : les appuis sont ignorés un instant après chaque changement de car
   assert.equal(appuiPermisDansLeTour(10_000, 10_600), true);
   assert.equal(boutonEnCours("garde"), "oui");
   assert.equal(boutonEnCours("ecarte"), "non");
-  assert.equal(boutonEnCours("plus_tard"), "troisieme");
+  assert.equal(boutonEnCours("plus_tard"), "revoir");
   assert.equal(boutonEnCours(null), null);
 });
 
@@ -210,21 +212,74 @@ test("tour : une carte ne se saute que si la relecture a réussi", async () => {
   assert.equal(carteFaite({ ecrite: false, enCours: false, relue: true, encoreADecider: true }), false);
 });
 
-test("tour : la fin dit ce qui a vraiment été fait", async () => {
+test("tour : la fin dit ce qui a vraiment été fait, et ce qui presse encore", async () => {
   const { texteFin } = await import("./tour");
-  const rien = texteFin({ reste: 5, decidees: 0, passees: 12 });
-  assert.deepEqual([rien.titre, rien.texte, rien.passees, rien.reussi], ["Rien n'a été décidé.", "Les 12 décisions reviendront au prochain tour.", null, false]);
-  assert.equal(texteFin({ reste: 5, decidees: 0, passees: 1 }).texte, "La décision reviendra au prochain tour.");
-  const partie = texteFin({ reste: 5, decidees: 3, passees: 2 });
+  const rien = texteFin({ reste: 5, decidees: 0, passees: 12, presses: 195, aMontrer: 183 });
+  assert.deepEqual([rien.titre, rien.reussi, rien.passees], ["Rien n'a été décidé.", false, "12 chantiers passés : ils reviendront au tour de demain."]);
+  const partie = texteFin({ reste: 5, decidees: 3, passees: 2, presses: 14, aMontrer: 12 });
   assert.equal(partie.titre, "3 décisions prises sur 5.");
+  assert.equal(partie.texte, "Il en reste 14 qui pressent.");
+  assert.equal(partie.continuer, "Continuer : les 12 suivantes");
   assert.equal(partie.reussi, true);
-  assert.equal(partie.passees, "Vous en avez passé 2 : elles reviendront au prochain tour.");
-  assert.equal(texteFin({ reste: 5, decidees: 1, passees: 1 }).titre, "1 décision prise sur 2.");
-  assert.equal(texteFin({ reste: 5, decidees: 4, passees: 0 }).titre, "Le plus pressé est fait.");
+  // Tout décidé mais il en reste : jamais « Le plus pressé est fait ».
+  const reste = texteFin({ reste: 5, decidees: 12, passees: 0, presses: 183, aMontrer: 183 });
+  assert.deepEqual([reste.titre, reste.texte, reste.continuer], ["12 décisions prises.", "Il en reste 183 qui pressent.", "Continuer : les 12 suivantes"]);
+  assert.equal(texteFin({ reste: 5, decidees: 4, passees: 0, presses: 1, aMontrer: 1 }).continuer, "Continuer : la suivante");
+  // Il en reste, mais seulement des passées du jour : pas de « Continuer ».
+  const passees = texteFin({ reste: 5, decidees: 2, passees: 3, presses: 3, aMontrer: 0 });
+  assert.deepEqual([passees.texte, passees.continuer], ["Il en reste 3 qui pressent. Vous les avez passés aujourd'hui.", null]);
+  // Plus rien de pressé : alors seulement.
+  assert.equal(texteFin({ reste: 5, decidees: 4, passees: 0, presses: 0, aMontrer: 0 }).titre, "Le plus pressé est fait.");
 });
 
 // La base range un appel d'offres à décider sans date en dernier : sa carte ne dit aucune échéance.
 test("tour : un appel d'offres sans date ne dit pas d'échéance", () => {
   const sansDate = { ...offre("sans-date", "2026-11-18", "2026-11-18T11:00:00Z", 3), delaiOffreJour: null, delaiOffre: null, delaiOffreHeure: null };
   assert.equal(echeanceCarte(sansDate, JOUR), null);
+});
+
+// Ergonome (lot 6), point 1 : une décision annulée ne compte plus comme prise.
+test("tour : le bilan suit ce qui est vraiment décidé (deux écarts annulés : rien n'a été décidé)", async () => {
+  const { bilanDuTour, texteFin } = await import("./tour");
+  let e = debutTour(["a", "b", "c"]);
+  e = apresGeste(e, "a");
+  e = apresGeste(e, "b");
+  e = passer(e, "c");
+  assert.deepEqual(bilanDuTour(e, new Set()), { decidees: 2, passees: 1, clesPassees: ["c"] });
+  const bilan = bilanDuTour(e, new Set(["a", "b"]));
+  assert.deepEqual(bilan, { decidees: 0, passees: 3, clesPassees: ["c", "a", "b"] });
+  assert.equal(texteFin({ reste: 0, decidees: bilan.decidees, passees: bilan.passees }).titre, "Rien n'a été décidé.");
+});
+
+// Ergonome (lot 6), point 3 : « Quitter » puis revenir reprend où l'on s'était arrêté.
+test("tour : composé sans les passées du jour, douze au plus, et ce qui reste à montrer", async () => {
+  const { composerTour, pressesAMontrer } = await import("./tour");
+  const lignes = Array.from({ length: 15 }, (_, i) => enquete(`c${String(i).padStart(2, "0")}`, "2026-11-18", 4));
+  const passees = new Set(["c00", "c01", "c02"]);
+  const t = composerTour(lignes, passees);
+  assert.equal(t.length, 12);
+  assert.equal(t[0].ligne.cle, "c03");
+  assert.equal(composerTour(lignes, new Set())[0].ligne.cle, "c00");
+  assert.equal(pressesAMontrer({ total: 195, encore: lignes.map((l) => l.cle), passesDuJour: passees }), 192);
+  assert.equal(pressesAMontrer({ total: 2, encore: ["c00", "c01"], passesDuJour: passees }), 0);
+});
+
+// La carte groupée des mal notés (décision du patron) : données simulées, la base la rendra (migration 20261117470000).
+test("tour : la carte groupée des chantiers pressés notés 2 ou moins, en fin de tour", async () => {
+  const { etapeApresCartes, texteGroupe, messageGroupe } = await import("./tour");
+  const malNotes = { total: 9, lignes: [enquete("m1", "2026-11-18", 1), enquete("m2", "2026-11-19", 0)] };
+  assert.equal(etapeApresCartes({ malNotes, ecartPossible: true, groupeVu: false }), "groupe");
+  assert.equal(etapeApresCartes({ malNotes, ecartPossible: true, groupeVu: true }), "fin");
+  // Sans l'écart en bloc de la base, pas de carte (rien de branché à faux) ; sans mal notés non plus.
+  assert.equal(etapeApresCartes({ malNotes, ecartPossible: false, groupeVu: false }), "fin");
+  assert.equal(etapeApresCartes({ malNotes: null, ecartPossible: true, groupeVu: false }), "fin");
+  assert.equal(etapeApresCartes({ malNotes: { total: 0, lignes: [] }, ecartPossible: true, groupeVu: false }), "fin");
+  assert.deepEqual(texteGroupe(9), {
+    question: "9 chantiers pressés notés 2 ou moins : les écarter tous ?",
+    oui: "Oui, les écarter",
+    non: "Les laisser dans la liste",
+    liste: "Voir les 9",
+  });
+  assert.equal(texteGroupe(1).question, "1 chantier pressé noté 2 ou moins : l'écarter ?");
+  assert.equal(messageGroupe(9), "9 chantiers écartés : pas pour vos entreprises.");
 });

@@ -1723,30 +1723,37 @@ L'aperçu d'une lettre déjà partie suit la civilité et la date de son départ
 
 ## 16. « Faire le tour » (lot 6, écran v4)
 
-Un bouton facultatif sous la phrase du matin (`_tour/bouton-tour.tsx`, variante `encre`, 48 px) : « Faire le tour » et « 4
-décisions, la plus pressée d'abord » ; absent quand rien ne presse. L'écran (`/tour`, plein écran) passe en revue, une à la
-fois, douze décisions au plus : les appels d'offres à décider et les chantiers à trier qui ferment dans les 7 jours, encore à
-décider pour l'entreprise affichée (la règle de Nouveau), le jour d'échéance le plus proche d'abord, puis la meilleure note, puis l'heure. La base
-choisit et range (`tour_du_jour`, `lireTourDuJour`) ; le bouton lit son total, l'écran ses lignes (`_tour/tour-du-jour.ts`) :
-le même nombre. Une ligne sur laquelle le module des décisions n'aurait plus de geste le dit (« Ouvrir le chantier »,
-« Suivante ») au lieu de montrer des boutons sans effet.
+Un bouton facultatif sous la phrase du matin (`_tour/bouton-tour.tsx`, variante `encre`, 48 px) : « Faire le tour » et « 12
+chantiers à décider, le plus pressé d'abord » ; absent quand rien ne presse. L'écran (`/tour`, plein écran) passe en revue, une
+à la fois, douze cartes au plus : les appels d'offres à décider et les chantiers à trier qui ferment dans les 7 jours, encore à
+décider pour l'entreprise affichée (la règle de Nouveau), le jour d'échéance le plus proche d'abord, puis la meilleure note,
+puis l'heure. La base choisit et range (`tour_du_jour`, `lireTourDuJour`) ; le bouton lit son total, l'écran ses lignes
+(`_tour/tour-du-jour.ts`) : le même nombre.
 
-- En haut : « Quitter » (pastille blanche, toujours visible : le haut reste collé quand une longue carte fait défiler l'écran)
-  et « 4 sur 12 » ; la barre d'avancement (traits de 5 px : faits en `action`, celui en cours à l'encre, à venir en `carte-2`).
-- La carte (rayon 28 px) : « Appel d'offres, GE » et l'échéance (orangée à 3 jours ou moins), le lieu en 30 px (36 px sur
-  ordinateur), ce qui se fait, les entreprises avec leur note sur 5 (vertes à 4 et 5 ; étiquettes de 36 px, à lire et non à
-  toucher : deux tiennent côte à côte à 390 px), qui a déposé. La question en 24 px (28 px sur ordinateur) nomme pour qui :
-  l'entreprise choisie, sinon celles que le geste coche d'avance, dans l'ordre de la carte (« On prépare l'offre pour
-  Charpente ? ») ; toutes cochées : « pour tout le groupe », les mots du message qui suit le geste.
-- Les réponses : le oui en principal (« Oui, préparer l'offre », « Oui, le garder »), puis « Pas pour nous » ou « Non,
-  écarter » et « Plus tard » (ou « Passer », qui n'écrit rien) côte à côte, 56 px. Téléphone : une barre fixée en bas, qui ne
-  bouge jamais d'une décision à l'autre et réserve sa hauteur (`--barre-actions-reserve`) : le message « … Annuler » se pose
-  au-dessus, sans cacher les boutons de la décision suivante. Ordinateur : une rangée juste sous la question, dans une colonne
-  de 640 px (pas un téléphone étiré). Les gestes sont ceux du module des décisions : panneau « pour qui » avec « Toutes »
-  (pour un appel d'offres : « Préparer l'offre pour … : pour qui ? », bouton « Préparer l'offre pour Charpente »), raisons de
-  l'écart, dates de report (jamais après l'échéance du chantier ; aucune date : « Passer »), message avec « Annuler », qui reste
-  jusqu'au geste suivant (« Passer » le remplace par « Borex passé : il reviendra au prochain tour. »).
-- La fin : le rond vert coché, « Le plus pressé est fait. », ce qui reste, avec les nombres de la phrase du matin (« Il reste
-  1248 chantiers à trier et 7 appels d'offres à décider » ; sans appel d'offres : « …, sans urgence ») ; nombres non lus : aucun
-  nombre, jamais « Tout est trié » ; les décisions passées qui reviendront ; « Revenir à l'accueil », « Voir la liste ». Le
-  rond coché n'apparaît pas quand le tour n'a pas pu être lu.
+Décisions du patron (17.11.2026) : **les bons d'abord, les mal notés en une carte** (une carte chacun pour les chantiers notés
+3 ou plus pour au moins une entreprise du choix ; à la fin, une seule carte « 9 chantiers pressés notés 2 ou moins : les
+écarter tous ? », liste repliée, « Oui, les écarter », « Les laisser dans la liste », « Annuler » après le geste : elle paraît
+dès que la base la rend, migration `20261117470000`) ; **« Passer » partout**.
+
+- En haut : « Quitter » (pastille blanche, toujours visible, collée en haut) et « 4 sur 12 » ; la barre d'avancement (traits
+  de 5 px : faits en `action`, celui en cours à l'encre, à venir en `carte-2`).
+- La carte (rayon 28 px) : « Appel d'offres, GE » et l'échéance qui dit de quoi c'est la fin (« Offre à rendre demain 12 h »,
+  « L'enquête finit après-demain », orangée à 3 jours ou moins) ; le lieu en 30 px (36 sur ordinateur), **lien vers la page du
+  chantier** (son retour ramène au tour, à la même carte) ; ce qui se fait ; les entreprises avec leur note sur 5 (vertes à 4
+  et 5) et la raison de la meilleure ; qui a déposé (« Adjudicateur : … », « Maître d'ouvrage : … », « Requérant : … », sinon
+  l'architecte). Sous 704 px de haut, la carte se resserre (une étiquette puis « +4 », objet sur deux lignes) : la question et
+  les boutons restent à l'écran, et la question remonte au-dessus de la barre et du message.
+- La question en 24 px nomme pour qui : l'entreprise choisie, sinon celles que « Oui » garde d'un appui (cochées d'avance,
+  notées 4 ou 5) ; toutes : « pour tout le groupe ».
+- Les réponses, 56 px : **Oui** (principal), **Non**, **Passer** ; dessous, en lien discret, « Revoir à une date » quand une
+  date de report existe. Téléphone : une barre fixée en bas ; ordinateur : une rangée sous la question. Après chaque changement
+  de carte, les appuis sont ignorés 600 ms ; pendant l'écriture, le bouton du geste dit « Enregistrement… ». Avec « Toutes »,
+  « Oui » garde d'un appui pour les entreprises nommées (message « … gardé pour Charpente », « Changer », « Annuler ») ; le
+  panneau « pour qui » ne s'ouvre d'office que si personne n'est nommé. « Non » ouvre les raisons seules (« Pas pour nous :
+  pourquoi ? »), « pour qui » replié derrière « Modifier pour qui ». Le message reste jusqu'au geste suivant, dix minutes au
+  plus ; « Annuler » dit « Ecublens est de nouveau à trier. ».
+- Les cartes passées sont gardées sur l'appareil pour la journée (stockage local, lecture protégée) : « Quitter » puis revenir
+  reprend où l'on s'était arrêté ; elles reviennent au tour du lendemain, ou par « Revoir les chantiers passés ».
+- La fin compte juste (une décision annulée compte comme passée) : « Rien n'a été décidé. » (sans rond coché) ; « 3 décisions
+  prises sur 5. » ; s'il reste des décisions pressées, « Il en reste 14 qui pressent. » et **« Continuer : les 12 suivantes »**
+  en premier bouton ; « Le plus pressé est fait. » seulement quand plus rien ne presse, avec les nombres de la phrase du matin.

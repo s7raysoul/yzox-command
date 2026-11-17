@@ -63,11 +63,11 @@ test("lot 6 : l'écran garde l'ordre de la base, douze au plus, et sait ce qui r
   assert.equal(appels[0].nom, "tour_du_jour");
   assert.deepEqual(appels[0].args.p_companies, ["A"]);
   assert.equal(tour.total, 15);
-  assert.equal(tour.decisions.length, TOUR_LIMITE_DEFAUT);
-  assert.deepEqual(tour.decisions.slice(0, 2).map((d) => [d.ligne.cle, d.sorte]), [
-    ["p:[Essai] 00", "offre"],
-    ["p:[Essai] 01", "chantier"],
-  ]);
+  // Les lignes de la base, dans son ordre (le tour s'y compose sur l'appareil, sans les passées du jour).
+  assert.deepEqual(tour.lignes.slice(0, 2).map((l) => l.cle), ["p:[Essai] 00", "p:[Essai] 01"]);
+  assert.equal(tour.lignes.length, 15);
+  // La carte groupée attend la base (migration 20261117470000) : rien d'inventé.
+  assert.equal(tour.malNotes, null);
   assert.equal(tour.encore.length, 15);
 });
 
