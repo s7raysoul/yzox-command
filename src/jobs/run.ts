@@ -17,6 +17,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createDraft } from "@/offers/create";
 import { alertMissedBatches, alertNewProjects } from "@/push/send";
 import { cleanupQuotes } from "@/quotes/cleanup";
+import { nettoyerFichiersOrphelins } from "@/companies/fichiers-orphelins";
 import { runQuote } from "@/quotes/run";
 
 export type JobType = "collect" | "dossier" | "draft" | "drafts" | "daily" | "followups" | "architects" | "digest" | "estimate" | "quote" | "contact";
@@ -186,6 +187,8 @@ export async function executeJob(
         const dossierPlans = await cleanupDossierPlans(supabase).catch(() => null);
         // Séries de prix gardées depuis plus de 120 jours (sauf celle d'une offre encore en préparation) : lignes puis fichiers.
         const series = await nettoyerSeries(supabase).catch(() => null);
+        // Fichiers (documents, logos) d'une entreprise supprimée, restés quand sa fiche est partie.
+        const fichiersOrphelins = await nettoyerFichiersOrphelins(supabase).catch((e) => (console.error("Rattrapage : fichiers orphelins", (e as Error).message), null));
         result = {
           ...traceDuMatin(decision),
           ...(alerte ? { alerte } : {}),
@@ -194,6 +197,7 @@ export async function executeJob(
           quotes,
           dossierPlans,
           series,
+          fichiersOrphelins,
         };
         break;
       }

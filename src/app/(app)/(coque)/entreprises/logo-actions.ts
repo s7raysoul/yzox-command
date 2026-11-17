@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { supprimerDuStockage } from "@/lib/stockage";
 import { requireUser } from "@/lib/auth";
 import { UUID_RE } from "@/lib/validation";
 import { LOGO_BUCKET } from "@/quotes/limits";
@@ -26,15 +27,15 @@ export async function saveLogo(companyId: string, path: string): Promise<ActionR
 
   const { data: company } = await supabase.from("companies").select("logo_path").eq("id", companyId).maybeSingle();
   if (!company) {
-    await storage.remove([logoPath]);
+    await supprimerDuStockage(storage, [logoPath], "logo déposé : entreprise introuvable");
     return { error: "Entreprise introuvable." };
   }
   const { data: saved, error } = await supabase.from("companies").update({ logo_path: logoPath }).eq("id", companyId).select("id");
   if (error || !saved?.length) {
-    await storage.remove([logoPath]);
+    await supprimerDuStockage(storage, [logoPath], "logo déposé : non enregistré");
     return { error: "Enregistrement du logo impossible. Réessayez." };
   }
-  if (company.logo_path && company.logo_path !== logoPath) await storage.remove([company.logo_path]);
+  if (company.logo_path && company.logo_path !== logoPath) await supprimerDuStockage(storage, [company.logo_path], "ancien logo remplacé");
 
   revalidatePath(`/entreprises/${companyId}`);
   return { message: "Logo enregistré." };
@@ -50,7 +51,7 @@ export async function removeLogo(companyId: string): Promise<ActionResult> {
   if (company.logo_path) {
     const { error } = await supabase.from("companies").update({ logo_path: null }).eq("id", companyId);
     if (error) return { error: "Retrait du logo impossible. Réessayez." };
-    await supabase.storage.from(LOGO_BUCKET).remove([company.logo_path]);
+    await supprimerDuStockage(supabase.storage.from(LOGO_BUCKET), [company.logo_path], "retirer le logo");
   }
 
   revalidatePath(`/entreprises/${companyId}`);

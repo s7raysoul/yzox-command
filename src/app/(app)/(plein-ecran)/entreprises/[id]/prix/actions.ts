@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { supprimerDuStockage } from "@/lib/stockage";
 import { PRICE_BUCKET, checkPriceItem, importPriceFile } from "@/estimates/library";
 import { formatPercent, formatQuantity, parsePercent } from "@/estimates/numbers";
 import { requireUser } from "@/lib/auth";
@@ -75,7 +76,7 @@ export async function importPriceItems(companyId: string, path: string, replace:
   const admin = createAdminClient();
   const { data: company } = await supabase.from("companies").select("id").eq("id", companyId).maybeSingle();
   if (!company) {
-    await admin.storage.from(PRICE_BUCKET).remove([path]);
+    await supprimerDuStockage(admin.storage.from(PRICE_BUCKET), [path], "liste de prix déposée");
     return { error: "Entreprise introuvable." };
   }
 

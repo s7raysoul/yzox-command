@@ -394,9 +394,12 @@ export type PrevisionCase = { case: string; prix: number; aVerifier: string | nu
 export type PrevisionFeuille = {
   rang: number;
   nom: string;
+  /** Les postes lus de la feuille : recevront + resterontVides + dejaRemplies = postes (tour 13, 4 : un seul compte). */
   recevront: number;
   resterontVides: number;
   dejaRemplies: number;
+  /** À part : les lignes qui ne se lisent pas comme des postes chiffrés (masquées, sans quantité…), et les lignes de total. */
+  nonLues: number;
   lignesDeTotal: number;
   /** Les cases des postes montrés (premiers, chapitres, derniers), par case (« E12 »). */
   cases: Record<string, PrevisionCase>;
@@ -445,7 +448,18 @@ export function previsionDe(apercu: ApercuBordereau, aBlanc: BordereauRempli, re
             : !f.remplissable
               ? `Rien n'y sera écrit${f.raison ? ` : ${f.raison.replace(/[.\s]+$/, "")}` : ""}.`
               : null;
-      return { rang: f.rang, nom: f.nom, recevront: mis.length, resterontVides: vides.length, dejaRemplies: deja.length, lignesDeTotal: de(aBlanc.lignesDeTotal).length, cases, reponse, phrase };
+      return {
+        rang: f.rang,
+        nom: f.nom,
+        recevront: mis.length,
+        resterontVides: vides.filter((v) => !v.nonLue).length,
+        dejaRemplies: deja.filter((d) => !d.nonLue).length,
+        nonLues: vides.filter((v) => v.nonLue).length + deja.filter((d) => d.nonLue).length,
+        lignesDeTotal: de(aBlanc.lignesDeTotal).length,
+        cases,
+        reponse,
+        phrase,
+      };
     }),
   };
 }

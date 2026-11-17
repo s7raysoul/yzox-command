@@ -1,7 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { supprimerDuStockage } from "@/lib/stockage";
 import { after } from "next/server";
+import { depotValide } from "@/estimates/ajout-serie";
 import { PRICE_BUCKET } from "@/estimates/library";
 import { OFFRE_DEPOSEE_CHIFFRAGE, offreDeposee } from "@/estimates/run";
 import { apresLeDepot, refusAvantLeDepot, rendreLaReservation, reserverChiffrage } from "@/estimates/reservation";
@@ -109,17 +111,7 @@ export async function startEstimate(projectId: string, companyId: string, path: 
   // Tout ce qui suit passe par la clé de service (et retire le fichier en cas de refus) : un compte hors de l'équipe s'arrête ici.
   const refus = await refusHorsEquipe(supabase, user.id);
   if (refus) return { error: refus };
-  const [folder, kind, unique, name, ...rest] = String(path ?? "").split("/");
-  const validPath =
-    UUID_RE.test(projectId) &&
-    folder === projectId &&
-    kind === "chiffrage" &&
-    UUID_RE.test(unique ?? "") &&
-    /^[\w.-]+$/.test(name ?? "") &&
-    name !== "." &&
-    name !== ".." &&
-    rest.length === 0;
-  if (!validPath) return { error: "Fichier invalide : déposez-le à nouveau." };
+  if (!depotValide(projectId, path)) return { error: "Fichier invalide : déposez-le à nouveau." };
   // Une offre déposée : son chiffrage ne se relance plus ; un chiffrage déjà en cours : refusé (un seul à la fois), réservé
   // avant le départ de la tâche.
   const admin = createAdminClient();
@@ -144,7 +136,7 @@ export async function startEstimate(projectId: string, companyId: string, path: 
     }
   }
   // Tâche refusée : le fichier déposé ne sera jamais lu, on le retire tout de suite.
-  if (result.error) await createAdminClient().storage.from(PRICE_BUCKET).remove([path]);
+  if (result.error) await supprimerDuStockage(createAdminClient().storage.from(PRICE_BUCKET), [path], "dépôt de chiffrage refusé");
   return result;
 }
 

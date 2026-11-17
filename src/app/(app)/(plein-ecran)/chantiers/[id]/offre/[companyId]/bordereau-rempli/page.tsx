@@ -3,7 +3,8 @@ import { notFound } from "next/navigation";
 import { communePropre } from "@/chantiers/chantiers";
 import { confirmationLue } from "@/estimates/apercu";
 import type { ApercuLu } from "@/estimates/bordereau-serveur";
-import { lireDelaiDuChiffrage, texteDuChiffrage } from "@/estimates/reservation";
+import { echecDuChiffrage, lireDelaiDuChiffrage, texteDuChiffrage } from "@/estimates/reservation";
+import { proposerRelance } from "@/offres/bordereau-ecran";
 import { RAISONS } from "@/estimates/remplir";
 import { requireUser } from "@/lib/auth";
 import { UUID_RE } from "@/lib/validation";
@@ -48,7 +49,10 @@ export default async function BordereauRempliPage({
   if (estimation.status !== "done") {
     // L'état vrai (en cours, bloqué, échec), jamais « pas encore chiffré » ; le délai de la base, jamais nul (15 minutes sinon).
     const texte = texteDuChiffrage(estimation, delaiLu ?? 15 * 60_000) ?? "Le chiffrage n'est pas terminé.";
-    return <EcranBordereau d={{ ...base, sorte: "absent", titre: "Le chiffrage n'est pas prêt", raison: texte, relancer: !base.deposee && !/en cours/i.test(texte) }} />;
+    // Un échec qu'une relance ne guérit pas : ce qu'il faut faire à la place, jamais « Relancer » (echecDuChiffrage).
+    const echec = echecDuChiffrage(estimation);
+    const raison = echec && !echec.relancable && echec.aFaire ? `${echec.phrase} ${echec.aFaire}` : texte;
+    return <EcranBordereau d={{ ...base, sorte: "absent", titre: "Le chiffrage n'est pas prêt", raison, relancer: proposerRelance(!base.deposee && !/en cours/i.test(texte), echec) }} />;
   }
   const demandee = Number(Array.isArray(recherche.feuille) ? recherche.feuille[0] : recherche.feuille);
   const feuilleDemandee = Number.isInteger(demandee) && demandee > 0 ? demandee : null;

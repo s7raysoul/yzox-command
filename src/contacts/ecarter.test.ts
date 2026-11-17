@@ -93,3 +93,27 @@ test("une lecture de la décision manquée : rien n'est retiré, et l'écran le 
   assert.equal(r.retire, false);
   assert.deepEqual(appels, []);
 });
+
+test("relecture finale, point 10 : un refus arrivé sans code — la décision relue dit si le geste a réussi ; jamais « reste gardé » à tort", async () => {
+  const { RAISON_NON_LUE } = await import("./ecarter");
+  const brouille = { error: { code: undefined as unknown as string, message: "Something went wrong" } };
+  // La base a retiré la décision (P0002 avalé, ou geste fait entre-temps) : réussi.
+  const tables = base([{ id: "r1", project_id: P, company_id: "cB", origine: "recopie" }]);
+  const fait = fauxClient(tables, brouille);
+  const c = fait.c as unknown as { rpc: (n: string, a: unknown) => Promise<unknown> };
+  const rpc = c.rpc;
+  c.rpc = async (n, a) => ((tables.project_triage = []), rpc(n, a));
+  const r = await ecarterLeMessage(fait.c, "m1");
+  assert.deepEqual([r.message, r.retire], ["Message écarté : le chantier revient dans le tri.", true]);
+  // Vraiment retenu (la décision est toujours « garder ») : dit, sans inventer la raison.
+  const retenu = fauxClient(base([{ id: "r1", project_id: P, company_id: "cB", origine: "recopie" }]), brouille);
+  const r2 = await ecarterLeMessage(retenu.c, "m1");
+  assert.deepEqual([r2.message, r2.retire], [RAISON_NON_LUE, false]);
+  // Un P0002 lisible avec la décision partie : réussi, comme avant.
+  const p2 = base([{ id: "r1", project_id: P, company_id: "cB", origine: "recopie" }]);
+  const lisible = fauxClient(p2, { error: { code: "P0002", message: "rien à retirer : aucune décision sur ce chantier" } });
+  const c2 = lisible.c as unknown as { rpc: (n: string, a: unknown) => Promise<unknown> };
+  const rpc2 = c2.rpc;
+  c2.rpc = async (n, a) => ((p2.project_triage = []), rpc2(n, a));
+  assert.equal((await ecarterLeMessage(lisible.c, "m1")).retire, true);
+});

@@ -1,4 +1,5 @@
 import { shortDate, todayZurich } from "@/lib/format";
+import { lienDeuxiemeLettre, nomDeLaRelance, nomDeLaRelanceEnPhrase } from "./deuxieme-lettre";
 import { deNom } from "./mots";
 
 // La carte « Vos lettres et offres » de l'accueil (lot 4, variante 1 choisie par le patron) : module pur. Une seule lecture,
@@ -54,7 +55,21 @@ export type LigneLettres = {
   devis_numero?: string | null;
   /** Ce qui manque à la carte de l'entreprise pour que la lettre parte (draft_readiness.carte_manques). */
   carte_manques?: string[] | null;
+  /**
+   * La deuxième lettre par la poste de la ligne (migration 20261117330000 : relance_sorte et partie_sorte valent alors
+   * 'relance_postale') ; absente avec la base d'avant.
+   */
+  relance_postale_id?: string | null;
+  relance_sorte?: string | null;
+  /** Son numéro (2 : la deuxième lettre, 3 : la troisième…), rendu par la base (20261117340000) ; absent : 2. */
+  relance_postale_numero?: number | null;
 };
+
+/** Le numéro de la lettre de relance d'une ligne (la base ; 2 avant sa migration). */
+const numeroDe = (l: { relance_postale_numero?: number | null }) => l.relance_postale_numero ?? 2;
+
+/** Une ligne qui parle d'une deuxième lettre par la poste (à compléter, à imprimer, ou imprimée : est-elle postée ?). */
+export const estDeuxiemeLettre = (l: { relance_postale_id?: string | null }): l is { relance_postale_id: string } => Boolean(l.relance_postale_id);
 
 /** Une ligne « Est-elle partie ? » qui parle d'une relance, pas de la lettre. */
 const estRelance = (l: { partie_sorte?: string | null }) => l.partie_sorte === "relance";
@@ -69,7 +84,8 @@ export const estDernierEchec = (l: { bordereau?: string | null; bordereau_raison
 export const estRelanceDevis = (l: { partie_sorte?: string | null }) => l.partie_sorte === "relance_devis";
 
 /** La clé d'une ligne (une relance de devis n'a pas de lettre). */
-export const cleLigne = (l: Pick<LigneLettres, "famille" | "draft_id"> & { quote_id?: string | null }) => `${l.famille}:${l.draft_id ?? `devis-${l.quote_id ?? ""}`}`;
+export const cleLigne = (l: Pick<LigneLettres, "famille" | "draft_id"> & { quote_id?: string | null; relance_postale_id?: string | null }) =>
+  l.relance_postale_id ? `${l.famille}:relance-${l.relance_postale_id}` : `${l.famille}:${l.draft_id ?? `devis-${l.quote_id ?? ""}`}`;
 
 /** Un appel (lettre par téléphone), d'après la base (relire_sorte). */
 const estAppel = (l: Pick<LigneLettres, "relire_sorte">) => l.relire_sorte === "appel";
@@ -109,8 +125,10 @@ export function nombresParFamille(lignes: readonly LigneLettres[]): Record<Famil
 }
 
 /** L'adresse d'une ligne : la lettre, l'offre (ou « Elle est partie ? » sur la lettre), les lettres à imprimer, les relances. */
-export function lienLigne(l: Pick<LigneLettres, "famille" | "kind" | "project_id" | "company_id"> & Partial<Pick<LigneLettres, "partie_sorte">>): string {
+export function lienLigne(l: Pick<LigneLettres, "famille" | "kind" | "project_id" | "company_id"> & Partial<Pick<LigneLettres, "partie_sorte" | "relance_postale_id">>): string {
   const offre = l.kind === "offre";
+  // La deuxième lettre par la poste : son écran (à compléter, ou « est-elle postée ? ») ; à imprimer : avec les autres.
+  if (estDeuxiemeLettre(l) && l.project_id && l.famille !== "lettres_a_imprimer") return lienDeuxiemeLettre(l.project_id, l.company_id, l.relance_postale_id);
   const ecran = `/chantiers/${l.project_id}/${offre ? "offre" : "lettre"}/${l.company_id}?depuis=accueil`;
   switch (l.famille) {
     case "est_elle_partie":
@@ -146,8 +164,10 @@ export function titreFamille(famille: Famille, lignes: readonly LigneLettres[]):
   // Un appel n'est pas une lettre (G15).
   if (famille === "lettres_a_relire" && lignes.length === 1) return estAppel(lignes[0]) ? "Appel à préparer" : "Lettre à relire";
   if (famille === "lettres_a_relire" && lignes.every(estAppel)) return "Appels à préparer";
+  if (famille === "lettres_a_imprimer" && lignes.length === 1 && estDeuxiemeLettre(lignes[0])) return `${nomDeLaRelance(numeroDe(lignes[0]))} à imprimer`;
   if (famille === "lettres_a_imprimer" && lignes.length === 1) return "Lettre à imprimer";
   if (famille === "est_elle_partie" && lignes.length === 1 && estRelance(lignes[0])) return "Relance : est-elle partie ?";
+  if (famille === "est_elle_partie" && lignes.length === 1 && estDeuxiemeLettre(lignes[0])) return `${nomDeLaRelance(numeroDe(lignes[0]))} : est-elle postée ?`;
   if (famille === "est_elle_partie" && lignes.length === 1 && estRelanceDevis(lignes[0])) return titreRelanceDevis(lignes[0]);
   if (famille === "est_elle_partie" && lignes.every(estRelanceDevis)) return "Relances de devis : sont-elles parties ?";
   return TITRES_FAMILLE[famille];
@@ -175,6 +195,7 @@ export function detailFamille(famille: Famille, lignes: readonly LigneLettres[],
       const l = lignes[0];
       if (lignes.length > 1) return lieux;
       if (estRelance(l)) return [l.commune, "relance, envoi non confirmé"].filter(Boolean).join(" · ");
+      if (estDeuxiemeLettre(l)) return [l.commune, `${nomDeLaRelanceEnPhrase(numeroDe(l))} imprimée, pas encore dite postée`].filter(Boolean).join(" · ");
       if (estRelanceDevis(l)) return [l.nom_court, l.commune, "relance du devis, envoi non confirmé"].filter(Boolean).join(" · ");
       if (l.envoi_non_confirme) return [l.commune, "envoi non confirmé"].filter(Boolean).join(" · ");
       return [l.commune, l.ouverte_le ? `ouverte dans la messagerie le ${shortDate(l.ouverte_le, aujourdhui)}` : null].filter(Boolean).join(" · ");
@@ -205,6 +226,8 @@ export function detailFamille(famille: Famille, lignes: readonly LigneLettres[],
       const l = lignes[0];
       const depuis = l.depose_le ?? l.envoye_le;
       if (lignes.length > 1) return lieux;
+      // La deuxième lettre dans « À relancer » : un passage ou le destinataire retient son impression (la base).
+      if (estDeuxiemeLettre(l)) return [l.commune, `${nomDeLaRelanceEnPhrase(numeroDe(l))} à compléter`].filter(Boolean).join(" · ");
       return [l.commune, l.relance_proposee ? "relance proposée à relire" : depuis ? `sans réponse depuis le ${shortDate(depuis, aujourdhui)}` : null].filter(Boolean).join(" · ");
     }
   }

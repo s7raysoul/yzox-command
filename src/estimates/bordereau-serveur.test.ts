@@ -15,6 +15,8 @@ function fauxClient(tables: Record<string, Ligne[]>, fichiers: Record<string, Ui
   const ecritures: Ligne[] = [];
   const client = {
     ecritures,
+    /** Un refus forcé de bordereau_telecharge (son code), pour l'essai d'une note qui échoue. */
+    pannes: { telecharge: null as string | null },
     storage: { from: () => ({ download: async (p: string) => (fichiers[p] ? { data: new Blob([fichiers[p] as BlobPart]), error: null } : { data: null, error: { message: "absent" } }) }) },
     // bordereau_confirmer (migration 20261116200000), tel qu'il est écrit : refus pour une offre déposée, un chiffrage relu
     // (YZ003) ou pas prêt ; une réponse par feuille, la dernière remplace ; une autre empreinte ou une autre lecture repart de
@@ -22,6 +24,21 @@ function fauxClient(tables: Record<string, Ligne[]>, fichiers: Record<string, Ui
     rpc: async (nom: string, a: { p_estimate: string; p_feuille: number; p_reponse: string; p_empreinte: string; p_lu: string }) => {
       // Le délai de la base (chiffrage_delai, 20261116220000).
       if (nom === "chiffrage_delai") return { data: "00:15:00", error: null };
+      // bordereau_telecharge (20261117310000), tel qu'il est écrit : 22023 pour un nombre de prix nul ou négatif, P0002, 55000 ;
+      // pose les deux colonnes (l'heure de la base), sans toucher updated_at ni la confirmation.
+      if (nom === "bordereau_telecharge") {
+        const t = a as unknown as { p_estimate: string; p_prix: number | null };
+        if (client.pannes.telecharge) return { data: null, error: { code: client.pannes.telecharge, message: "refus" } };
+        if (t.p_prix === null || t.p_prix < 0) return { data: null, error: { code: "22023", message: "bordereau_telecharge : un nombre de prix, 0 ou plus" } };
+        const e = (tables.estimates ?? []).find((x) => x.id === t.p_estimate);
+        if (!e) return { data: null, error: { code: "P0002", message: "chiffrage introuvable" } };
+        if ((tables.offer_drafts ?? []).some((d) => d.project_id === e.project_id && d.company_id === e.company_id && d.kind === "offre" && d.depose_le)) {
+          return { data: null, error: { code: "55000", message: "L'offre est déposée : son chiffrage ne se relance plus." } };
+        }
+        Object.assign(e, { bordereau_telecharge_le: "2026-11-17T09:30:00.000000+00:00", bordereau_telecharge_prix: t.p_prix });
+        ecritures.push({ table: "estimates", bordereau_telecharge_prix: t.p_prix });
+        return { data: { estimate: e.id, telecharge_le: e.bordereau_telecharge_le, prix: t.p_prix }, error: null };
+      }
       assert.equal(nom, "bordereau_confirmer");
       const e = (tables.estimates ?? []).find((x) => x.id === a.p_estimate);
       if (!e) return { data: null, error: { code: "P0002", message: "chiffrage introuvable" } };
@@ -270,6 +287,10 @@ test("S-3 : après un échec sur une autre série choisie, l'aperçu et le compt
     serieChiffree: { id: "s1", nom: "Série (Essai).xlsx", deposeeLe: "2026-11-16T08:00:00.000Z", chiffreeLe: (estimate.lecture as { lue_le: string }).lue_le },
     serieRetenue: { id: "s1", nom: "Série (Essai).xlsx" },
     autreSerie: null,
+    echec: null,
+    sansListeDePrix: null,
+    telecharge: null,
+    bordereauPerime: false,
   });
   assert.equal((await reponseDuBordereau({ connecte: true, supabase: client, admin: client, estimateId: ID, lu: jetonLu(estimate) })).status, 200);
   // Le patron choisit une nouvelle série ; son chiffrage échoue : l'ancien reste « terminé », avec le message de l'échec.
@@ -398,4 +419,137 @@ test("point 2 : un bordereau chiffré avant la détection élargie est prévenu 
   // Le oui donné en voyant la ligne : le fichier part.
   assert.deepEqual(await confirmerUneFeuille(client, ID, { rang: 1, reponse: "oui", empreinteVue: a.apercu.empreinte, par: "u1", admin: client }), { reste: [] });
   assert.equal((await reponseDuBordereau({ connecte: true, supabase: client, admin: client, estimateId: ID, lu: jetonLu(estimate) })).status, 200);
+});
+
+test("tour 13, 1 : l'aperçu dit qu'une entreprise n'a aucune liste de prix (la phrase pour l'écran)", async () => {
+  const { SANS_LISTE_DE_PRIX } = await import("./reservation");
+  const { clientEssai } = await import("./client-essai");
+  const { estimate, fichier } = await monde();
+  const tables: Record<string, Ligne[]> = {
+    estimates: [{ ...estimate, id: ID }],
+    offer_drafts: [{ project_id: "p1", company_id: "c1", kind: "offre", depose_le: null }],
+    dossier_series: [{ id: "s1", project_id: "p1", path: "dossier-series/p1/u/serie.xlsx", name: "Série (Essai).xlsx", lisible: true, deposee_le: "2026-11-16T08:00:00.000Z" }],
+    price_items: [],
+  };
+  const c = clientEssai(tables, { "dossier-series/p1/u/serie.xlsx": fichier }) as never;
+  const a = await apercuDuChiffrage(c, c, ID);
+  assert.ok(!("error" in a));
+  assert.equal(a.chiffrage.sansListeDePrix, SANS_LISTE_DE_PRIX);
+  tables.price_items = [{ id: "i1", company_id: "c1" }];
+  const b = await apercuDuChiffrage(c, c, ID);
+  assert.ok(!("error" in b));
+  assert.equal(b.chiffrage.sansListeDePrix, null);
+});
+
+test("tour 14, point 1 : quand le fichier part, la route note la date et le nombre de prix mis ; un échec de la note se journalise, le fichier part quand même", async () => {
+  const { reponseDuBordereau, compteRenduDuChiffrage, noterLeTelechargement } = await import("./bordereau-serveur");
+  const { client, apercu, estimate } = await mondeRoute();
+  const c = client as unknown as { pannes: { telecharge: string | null } };
+  await confirmerUneFeuille(client, ID, { rang: 1, reponse: "oui", empreinteVue: apercu.empreinte, par: "u1" });
+  await confirmerUneFeuille(client, ID, { rang: 2, reponse: "oui", empreinteVue: apercu.empreinte, par: "u1" });
+  const cr = await compteRenduDuChiffrage(client, client, ID);
+  assert.ok(!("error" in cr));
+  // Un refus (rien n'est noté tant que le fichier n'est pas fabriqué) : pas de note.
+  assert.equal((await reponseDuBordereau({ connecte: true, supabase: client, admin: client, estimateId: ID, lu: null })).status, 400);
+  assert.equal((estimate as Ligne).bordereau_telecharge_le, undefined);
+  // Le fichier part : la date de la base et le nombre de prix mis (un par feuille ici) ; ni la date du chiffrage ni les réponses.
+  const avant = JSON.stringify(estimate.confirmation);
+  const ok = await reponseDuBordereau({ connecte: true, supabase: client, admin: client, estimateId: ID, lu: cr.lu });
+  assert.equal(ok.status, 200);
+  assert.deepEqual([(estimate as Ligne).bordereau_telecharge_le, (estimate as Ligne).bordereau_telecharge_prix], ["2026-11-17T09:30:00.000000+00:00", 2]);
+  assert.equal(estimate.updated_at, "t1");
+  assert.equal(JSON.stringify(estimate.confirmation), avant);
+  // La note refusée (ici 55000, une offre déposée entre-temps) : le fichier part, le journal garde le code, jamais le message.
+  const journal: unknown[][] = [];
+  const origine = console.error;
+  console.error = (...x: unknown[]) => void journal.push(x);
+  try {
+    c.pannes.telecharge = "55000";
+    const encore = await reponseDuBordereau({ connecte: true, supabase: client, admin: client, estimateId: ID, lu: cr.lu });
+    assert.equal(encore.status, 200);
+    assert.ok((await encore.arrayBuffer()).byteLength > 0);
+    assert.deepEqual(journal, [["Téléchargement du bordereau non noté", { code: "55000" }]]);
+    // Une panne du client (une exception) : pareil, false et une ligne au journal.
+    const panne = { rpc: async () => { throw new TypeError("réseau"); } } as never;
+    assert.equal(await noterLeTelechargement(panne, ID, 2), false);
+    assert.deepEqual(journal[1], ["Téléchargement du bordereau non noté", { classe: "TypeError", code: null }]);
+  } finally {
+    console.error = origine;
+    c.pannes.telecharge = null;
+  }
+  // Les refus de la base que la note traduit en false : un nombre négatif (22023), un chiffrage introuvable (P0002).
+  console.error = () => undefined;
+  try {
+    assert.equal(await noterLeTelechargement(client, ID, -1), false);
+    assert.equal(await noterLeTelechargement(client, "e1a2b3c4-0000-4000-8000-000000000999", 1), false);
+    assert.equal(await noterLeTelechargement(client, ID, 0), true, "0 prix : noté");
+  } finally {
+    console.error = origine;
+  }
+});
+
+test("tour 14, point 1 : 20261117310000 — bordereau_telecharge(p_estimate, p_prix), ses refus et sa réponse (ce que noterLeTelechargement appelle)", async () => {
+  const { readdirSync, readFileSync } = await import("node:fs");
+  const nom = readdirSync("supabase/migrations").find((f) => f.startsWith("20261117310000"));
+  assert.ok(nom, "migration 20261117310000 introuvable dans supabase/migrations");
+  const sql = readFileSync(`supabase/migrations/${nom}`, "utf8");
+  const f = sql.slice(sql.indexOf("create function public.bordereau_telecharge("), sql.indexOf("$$;", sql.indexOf("create function public.bordereau_telecharge(")));
+  assert.ok(f.startsWith("create function public.bordereau_telecharge(p_estimate uuid, p_prix integer)\nreturns jsonb"));
+  for (const code of ["42501", "22023", "P0002", "55000"]) assert.ok(f.includes(`errcode = '${code}'`), code);
+  assert.ok(f.includes("update public.estimates e set bordereau_telecharge_le = v_le, bordereau_telecharge_prix = p_prix where e.id = p_estimate;"));
+  assert.ok(sql.includes("grant execute on function public.bordereau_telecharge(uuid, integer) to authenticated, service_role;"));
+});
+
+test("tour 14 (relecture) : bordereauPerime — un prix changé après le téléchargement le dit ; un téléchargement ou un oui seuls, non", async () => {
+  const { reponseDuBordereau, compteRenduDuChiffrage } = await import("./bordereau-serveur");
+  const { bordereauPerime } = await import("./saisie");
+  const { client, apercu, estimate } = await mondeRoute();
+  Object.assign(estimate, { updated_at: "2026-11-17T09:00:00.000000+00:00" });
+  await confirmerUneFeuille(client, ID, { rang: 1, reponse: "oui", empreinteVue: apercu.empreinte, par: "u1" });
+  await confirmerUneFeuille(client, ID, { rang: 2, reponse: "oui", empreinteVue: apercu.empreinte, par: "u1" });
+  const avant = await apercuDuChiffrage(client, client, ID);
+  assert.ok(!("error" in avant));
+  assert.deepEqual([avant.chiffrage.telecharge, avant.chiffrage.bordereauPerime], [null, false], "jamais téléchargé");
+  const cr = await compteRenduDuChiffrage(client, client, ID);
+  assert.ok(!("error" in cr));
+  assert.equal((await reponseDuBordereau({ connecte: true, supabase: client, admin: client, estimateId: ID, lu: cr.lu })).status, 200);
+  // Téléchargé à 09:30 (la base ne change pas updated_at pour la note) : à jour.
+  const apres = await apercuDuChiffrage(client, client, ID);
+  assert.ok(!("error" in apres));
+  assert.deepEqual([apres.chiffrage.telecharge, apres.chiffrage.bordereauPerime], [{ le: "2026-11-17T09:30:00.000000+00:00", prix: 2 }, false]);
+  // Un prix gardé à 10:00 : la date d'enregistrement passe après le téléchargement, le fichier n'a plus les bons prix.
+  Object.assign(estimate, { updated_at: "2026-11-17T10:00:00.000000+00:00" });
+  const perime = await apercuDuChiffrage(client, client, ID);
+  assert.ok(!("error" in perime));
+  assert.equal(perime.chiffrage.bordereauPerime, true);
+  const cr2 = await compteRenduDuChiffrage(client, client, ID);
+  assert.ok(!("error" in cr2) && cr2.chiffrage.bordereauPerime === true, "le compte rendu le dit aussi");
+  // Retéléchargé : de nouveau à jour (la note prend l'heure de la base, après le changement).
+  assert.equal(bordereauPerime({ updated_at: "2026-11-17T10:00:00Z", bordereau_telecharge_le: "2026-11-17T10:05:00Z" }), false);
+  assert.equal(bordereauPerime({ updated_at: "2026-11-17T10:00:00Z", bordereau_telecharge_le: null }), false);
+  assert.equal(bordereauPerime({ updated_at: "pas une date", bordereau_telecharge_le: "2026-11-17T10:05:00Z" }), false);
+});
+
+test("relecture finale, point 6 : la version lue pour fabriquer le fichier va à bordereau_telecharge ; périmé quand la version a avancé", async () => {
+  const { reponseDuBordereau, compteRenduDuChiffrage, noterLeTelechargement } = await import("./bordereau-serveur");
+  const { bordereauPerime } = await import("./saisie");
+  const { client, apercu, estimate } = await mondeRoute();
+  Object.assign(estimate, { version: 3 });
+  const appels: unknown[] = [];
+  const c = client as unknown as { rpc: (n: string, a: Record<string, unknown>) => Promise<unknown> };
+  const rpc = c.rpc;
+  c.rpc = async (n, a) => (n === "bordereau_telecharge" && appels.push(a), rpc(n, a));
+  await confirmerUneFeuille(client, ID, { rang: 1, reponse: "oui", empreinteVue: apercu.empreinte, par: "u1" });
+  await confirmerUneFeuille(client, ID, { rang: 2, reponse: "oui", empreinteVue: apercu.empreinte, par: "u1" });
+  const cr = await compteRenduDuChiffrage(client, client, ID);
+  assert.ok(!("error" in cr));
+  assert.equal((await reponseDuBordereau({ connecte: true, supabase: client, admin: client, estimateId: ID, lu: cr.lu })).status, 200);
+  assert.deepEqual(appels, [{ p_estimate: ID, p_prix: 2, p_version: 3 }]);
+  // La règle : la version du fichier contre celle du chiffrage (un prix gardé pendant la fabrication : 3 < 4, périmé).
+  assert.equal(bordereauPerime({ updated_at: "2026-11-17T09:00:00Z", bordereau_telecharge_le: "2026-11-17T10:00:00Z", version: 4, bordereau_telecharge_version: 3 }), true);
+  assert.equal(bordereauPerime({ updated_at: "2026-11-17T11:00:00Z", bordereau_telecharge_le: "2026-11-17T10:00:00Z", version: 3, bordereau_telecharge_version: 3 }), false, "la version tranche, pas la date");
+  // Une note sans version (un fichier fabriqué sans elle) : sans p_version.
+  const vus: unknown[] = [];
+  assert.equal(await noterLeTelechargement({ rpc: async (_n: string, a: Record<string, unknown>) => (vus.push(a), { error: null }) } as never, ID, 2), true);
+  assert.deepEqual(vus, [{ p_estimate: ID, p_prix: 2 }]);
 });

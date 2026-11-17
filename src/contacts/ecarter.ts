@@ -36,8 +36,18 @@ export async function ecarterLeMessage(supabase: Client, contactId: string): Pro
     };
   }
   const r = await retirerDecisionTri(supabase, projectId, null);
-  // P0002 : plus rien à retirer (quelqu'un l'a fait entre-temps) ; tout autre refus (55000 : une lettre partie, un autre
-  // message commun, un devis, des copies encore là) se dit en clair.
-  if (!r.ok && r.code !== "P0002") return { message: `Message écarté. Le chantier reste gardé : ${r.error}`, projectId, retire: false };
-  return { message: "Message écarté : le chantier revient dans le tri.", projectId, retire: true };
+  if (r.ok) return { message: REVIENT, projectId, retire: true };
+  // Un refus : jamais dit « reste gardé » sans relire l'état. Un refus accentué de la base peut arriver sans code (« Something
+  // went wrong », refus-de-la-base.md) : P0002 (plus rien à retirer, donc réussi) et 55000 (vraiment retenu) se ressemblent
+  // alors. La décision relue tranche : plus « garder », le chantier est revenu dans le tri.
+  const { data: apres, error: relue } = await supabase.from("project_triage").select("decision").eq("project_id", projectId).maybeSingle();
+  if (!relue && apres?.decision !== "garder") return { message: REVIENT, projectId, retire: true };
+  if (relue) return { message: "Message écarté. La décision du tri n'a pas pu être relue : rechargez la page, puis remettez le chantier à trier si besoin.", projectId, retire: false };
+  // Toujours gardé : la raison de la base quand elle est arrivée (55000 : une lettre partie, un autre message commun, un devis,
+  // des copies encore là), sinon ce qu'il faut faire.
+  if (r.code) return { message: `Message écarté. Le chantier reste gardé : ${r.error}`, projectId, retire: false };
+  return { message: RAISON_NON_LUE, projectId, retire: false };
 }
+
+const REVIENT = "Message écarté : le chantier revient dans le tri.";
+export const RAISON_NON_LUE = "Message écarté. Le chantier reste gardé, sans que la raison ait pu être lue : ouvrez sa page pour voir ce qui le retient, puis remettez-le à trier si besoin.";

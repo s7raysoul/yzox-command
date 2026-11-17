@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { supprimerDuStockage } from "@/lib/stockage";
 import { isDocType } from "@/documents/types";
 import { requireUser } from "@/lib/auth";
 import { UUID_RE, isIsoDay } from "@/lib/validation";
@@ -99,8 +100,9 @@ export async function deleteCompanyDocument(documentId: string): Promise<ActionR
     .maybeSingle();
   if (!doc) return { error: "Document introuvable." };
 
-  const { error: storageError } = await supabase.storage.from("documents").remove([doc.storage_path]);
-  if (storageError) return { error: "Suppression du fichier impossible. Réessayez." };
+  // Le fichier d'abord, en lisant ce qui est vraiment parti : resté, la fiche reste aussi (rien d'orphelin), et c'est dit.
+  const { restes } = await supprimerDuStockage(supabase.storage.from("documents"), [doc.storage_path], "supprimer un document");
+  if (restes.length > 0) return { error: "Suppression du fichier impossible. Réessayez." };
   const { error } = await supabase.from("company_documents").delete().eq("id", documentId);
   if (error) return { error: "Suppression impossible. Réessayez." };
 
@@ -115,5 +117,5 @@ async function discardUpload(supabase: Supabase, path: string) {
     .from("company_documents")
     .select("id", { count: "exact", head: true })
     .eq("storage_path", path);
-  if (count === 0) await supabase.storage.from("documents").remove([path]);
+  if (count === 0) await supprimerDuStockage(supabase.storage.from("documents"), [path], "dépôt de document non enregistré");
 }

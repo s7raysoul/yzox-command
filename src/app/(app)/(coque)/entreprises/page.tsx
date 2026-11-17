@@ -10,6 +10,8 @@ import { Ligne } from "@/kit/ligne";
 import { Pastille } from "@/kit/pastille";
 import { requireUser } from "@/lib/auth";
 import { CFC_LABELS } from "@/lib/referentiels";
+import { Avis } from "@/app/(app)/_outils/avis";
+import { messageSuppression } from "./suppression";
 
 export const metadata: Metadata = { title: "Entreprises" };
 
@@ -29,7 +31,10 @@ function resumeMetiers(codes: readonly string[]): string {
  * sa page.
  * L'enregistrement d'une fiche ramène sur la page de l'entreprise, qui le dit.
  */
-export default async function CompaniesPage() {
+export default async function CompaniesPage({ searchParams }: { searchParams: Promise<{ supprimee?: string | string[] }> }) {
+  const { supprimee } = await searchParams;
+  // Après « Supprimer l'entreprise » : ce qui s'est passé, vrai (« Entreprise supprimée. », ou des fichiers retirés plus tard).
+  const restes = typeof supprimee === "string" && /^\d{1,4}$/.test(supprimee) ? Number(supprimee) : null;
   const { supabase } = await requireUser();
   const { data: companies, error } = await supabase.from("companies").select("id, name, short_name, cfc_codes, cantons, is_active").order("name");
   if (error) throw new Error(`Entreprises : lecture impossible : ${error.message}`);
@@ -54,6 +59,7 @@ export default async function CompaniesPage() {
         )}
       </div>
 
+      {restes !== null && <Avis ton="fait">{messageSuppression(restes)}</Avis>}
       <Carte>
         {liste.length === 0 ? (
           <EtatVide icone={Building2} titre="Pas encore d'entreprise" action={<BoutonLien href="/entreprises/nouvelle" icone={Plus}>Ajouter une entreprise</BoutonLien>}>

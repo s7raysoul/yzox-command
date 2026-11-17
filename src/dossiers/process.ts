@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { Json } from "@/lib/database.types";
+import { supprimerDuStockage } from "@/lib/stockage";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { UUID_RE } from "@/lib/validation";
 import { DOSSIER_MODEL, extractDossier } from "./extract";
@@ -115,6 +116,6 @@ export async function processDossier(
       throw new Error(message);
     }
   } finally {
-    if (removable.length > 0) await storage.remove(removable);
+    if (removable.length > 0) await supprimerDuStockage(storage, removable, "dossier : fichiers déposés retirés");
   }
 }

@@ -172,3 +172,46 @@ test("j'ai appelé : une date proposée qui tombe un samedi ou un dimanche avanc
   await noterAppel(fauxClient(l).client, "d1", { resultat: "rappeler", date: "2026-11-21" }, "2026-11-19");
   assert.equal(l.next_action_on, "2026-11-21", "le samedi choisi à la main");
 });
+
+test("tour 13, 6 : l'appel de relance d'une lettre postée — l'aide-mémoire et le numéro pour appeler ; le résultat noté, la lettre ne change pas", async () => {
+  const { lireAppelDeRelance, noterAppelDeRelance } = await import("./appel");
+  const postee = () =>
+    lettre({
+      channel: "courrier",
+      status: "envoye",
+      sent_at: "2026-11-05T09:00:00.000Z",
+      sent_via: "courrier",
+      group_member: false,
+      outcome: "en_attente",
+      outcome_note: null,
+      updated_at: "t1",
+      recipient_name: "[Essai] Bureau Martin",
+      recipient_phone: null,
+      content: { cover_letter: "[Essai] Lettre", aide_memoire: { points: ["Nous sommes [Essai].", "Votre villa à Bulle.", "Une visite."], question: "Pouvons-nous passer ?" } },
+      projects: { architects: { phone: "026 000 11 22" } },
+    });
+  // Pour appeler : l'aide-mémoire de la lettre et le numéro de l'architecte (le destinataire n'en a pas).
+  const l = postee();
+  assert.deepEqual(await lireAppelDeRelance(fauxClient(l).client, "d1"), {
+    aideMemoire: { points: ["Nous sommes [Essai].", "Votre villa à Bulle.", "Une visite."], question: "Pouvons-nous passer ?" },
+    telephone: "026 000 11 22",
+    nom: "[Essai] Bureau Martin",
+  });
+  // Le résultat de l'appel : le suivi seulement, la lettre (statut, date d'envoi, texte) ne change pas.
+  for (const [resultat, date, attendu] of [
+    ["repondu", null, { outcome: "reponse", next_action_on: "2026-11-19" }],
+    ["pas_joint", null, { outcome: "en_attente", next_action_on: "2026-11-18", outcome_note: "Pas joignable le 16 nov." }],
+    ["rappeler", "2026-11-25", { outcome: "en_attente", next_action_on: "2026-11-25" }],
+    ["pas_interesse", null, { outcome: "perdu", next_action_on: null }],
+  ] as const) {
+    const x = postee();
+    const { client, ecrits } = fauxClient(x);
+    const r = await noterAppelDeRelance(client, "d1", { resultat, date }, AUJOURDHUI);
+    assert.equal(r.error, undefined, resultat);
+    assert.equal(ecrits.length, 1);
+    assert.deepEqual([x.status, x.sent_at, x.sent_via], ["envoye", "2026-11-05T09:00:00.000Z", "courrier"], "la lettre ne change pas");
+    for (const [k, v] of Object.entries(attendu)) assert.equal(x[k], v, `${resultat} : ${k}`);
+  }
+  // Une lettre pas encore partie : refusée (c'est « J'ai appelé » ou l'envoi qu'il faut d'abord).
+  assert.match((await noterAppelDeRelance(fauxClient(lettre()).client, "d1", { resultat: "repondu" }, AUJOURDHUI)).error ?? "", /pas encore partie/);
+});

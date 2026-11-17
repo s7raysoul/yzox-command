@@ -5,21 +5,28 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { BarreActions } from "@/kit/barre-actions";
-import { Bouton, boutonClass } from "@/kit/bouton";
+import { Bouton, BoutonLien, boutonClass } from "@/kit/bouton";
+import { boutonsListeVide } from "@/lettres/retour";
 import { Carte } from "@/kit/carte";
 import { EnTeteSousPage } from "@/kit/en-tete-sous-page";
 import { EtatVide } from "@/kit/etat-vide";
 import { useMessage } from "@/kit/message";
 import { Panneau } from "@/kit/panneau";
 import { markLettersPosted, removeFromMail } from "@/app/(app)/(coque)/projets/[id]/contact/actions";
-import { noterPosteeLettre } from "@/app/(app)/_lettres/actions";
+import { deuxiemeLettrePostee, noterPosteeLettre } from "@/app/(app)/_lettres/actions";
+import { introPostees, messagePostees } from "@/lettres/deuxieme-lettre";
 import { ChoixRelance } from "../chantiers/[id]/lettre/[companyId]/panneaux-lettre";
 import { retirerLettreDuCourrier } from "@/app/(app)/(coque)/tri/courrier-lettres";
 
 export type LettreAImprimer = {
   id: string;
-  /** commune : un message commun à plusieurs entreprises ; lettre : la lettre d'une entreprise. */
-  sorte: "commune" | "lettre";
+  /**
+   * commune : un message commun à plusieurs entreprises ; lettre : la lettre d'une entreprise ; relance : une deuxième lettre
+   * par la poste (relances_postales).
+   */
+  sorte: "commune" | "lettre" | "relance";
+  /** « Deuxième lettre » pour une relance ; absent pour une première lettre. */
+  etiquette?: string;
   destinataire: string;
   chantier: string;
   entreprise: string | null;
@@ -41,9 +48,10 @@ export function LettresAImprimer({ lettres, pour, retour }: { lettres: LettreAIm
   const pretes = visibles.filter((l) => !l.refus);
   const communes = pretes.filter((l) => l.sorte === "commune").map((l) => l.id);
   const parEntreprise = pretes.filter((l) => l.sorte === "lettre").map((l) => l.id);
+  const relances = pretes.filter((l) => l.sorte === "relance").map((l) => l.id);
   const n = pretes.length;
-  const pdf = `/api/courrier?ids=${communes.join(",")}${parEntreprise.length > 0 ? `&lettres=${parEntreprise.join(",")}` : ""}`;
-  const les = n > 1 ? `les ${n} lettres` : "la lettre";
+  const pdf = `/api/courrier?ids=${communes.join(",")}${parEntreprise.length > 0 ? `&lettres=${parEntreprise.join(",")}` : ""}${relances.length > 0 ? `&relances=${relances.join(",")}` : ""}`;
+  const compte = { premieres: communes.length + parEntreprise.length, deuxiemes: relances.length };
 
   function retirer(l: LettreAImprimer) {
     startTransition(async () => {
@@ -66,31 +74,33 @@ export function LettresAImprimer({ lettres, pour, retour }: { lettres: LettreAIm
   // Une seule lettre d'une entreprise : sa date de relance se montre et se change (relanceProposeePour) ; plusieurs : chacune
   // prend la sienne (la veille de la fin de son enquête quand elle tombe avant), dite dans le panneau.
   const [relance, setRelance] = useState<string | null>(null);
-  const seule = parEntreprise.length === 1 && communes.length === 0 ? parEntreprise[0] : null;
+  const seule = parEntreprise.length === 1 && communes.length === 0 && relances.length === 0 ? parEntreprise[0] : null;
 
   function noterPostees() {
     startTransition(async () => {
       const erreurs: string[] = [];
-      let postees = 0;
       try {
         // Les lettres d'une entreprise : « Oui, postée » avec la relance (choisie pour une seule, proposée pour chacune sinon).
         for (const id of parEntreprise) {
           const r = await noterPosteeLettre(id, id === seule ? relance : null);
           if (r.error) erreurs.push(r.error);
-          else postees++;
+        }
+        // Les deuxièmes lettres : « Oui, postée » avec la relance proposée par la base (deuxiemeLettrePostee).
+        for (const id of relances) {
+          const r = await deuxiemeLettrePostee(id, null);
+          if ("error" in r) erreurs.push(r.error);
         }
         // Les anciens messages communs : le chemin existant.
         if (communes.length > 0) {
           const r = await markLettersPosted(communes, []);
           if (r?.error) erreurs.push(r.error);
-          else postees += communes.length;
         }
       } catch {
         erreurs.push("Pas de réseau : une partie n'a peut-être pas été notée. Rechargez la page pour voir ce qui reste.");
       }
       setConfirmer(false);
       if (erreurs.length > 0) montrer(erreurs[0], { duree: 8000 });
-      else montrer(postees > 1 ? `${postees} lettres postées : chaque chantier passe à « Contacté ».` : "Lettre postée : le chantier passe à « Contacté ».");
+      else montrer(messagePostees(compte));
       setImprime(false);
       router.refresh();
     });
@@ -115,7 +125,20 @@ export function LettresAImprimer({ lettres, pour, retour }: { lettres: LettreAIm
       <div className="px-3 pt-4">
         {visibles.length === 0 ? (
           <Carte>
-            <EtatVide icone={Printer} titre={pour ? `Aucune lettre à poster pour ${pour}` : "Aucune lettre à poster"}>
+            <EtatVide
+              icone={Printer}
+              titre={pour ? `Aucune lettre à poster pour ${pour}` : "Aucune lettre à poster"}
+              action={
+                // Après « Oui, postée », la suite (étape 14) : revenir au chantier, à la lettre, ou à l'accueil.
+                <div className="mx-auto flex max-w-sm flex-col gap-2">
+                  {boutonsListeVide(retour).map((b) => (
+                    <BoutonLien key={b.href} href={b.href} large variante={b.principal ? "principal" : "secondaire"}>
+                      {b.texte}
+                    </BoutonLien>
+                  ))}
+                </div>
+              }
+            >
               Une lettre par la poste arrive ici quand vous touchez « Mettre à la poste » sur son écran.
             </EtatVide>
           </Carte>
@@ -128,12 +151,19 @@ export function LettresAImprimer({ lettres, pour, retour }: { lettres: LettreAIm
                   <Link href={l.href} className="font-semibold [overflow-wrap:anywhere] hover:underline">
                     {l.destinataire}
                   </Link>
-                  <p className="text-second text-encre-2 [overflow-wrap:anywhere]">{[l.chantier, l.entreprise].filter(Boolean).join(" · ")}</p>
+                  <p className="text-second text-encre-2 [overflow-wrap:anywhere]">{[l.etiquette, l.chantier, l.entreprise].filter(Boolean).join(" · ")}</p>
                   {l.refus && <p className="text-second font-semibold text-erreur">{`Pas imprimée : ${l.refus}`}</p>}
                 </div>
-                <button type="button" disabled={pending} onClick={() => retirer(l)} className="inline-flex min-h-12 shrink-0 items-center px-1 text-[15px] font-bold text-action-texte hover:underline disabled:opacity-45">
-                  Pas celle-ci
-                </button>
+                {/* Une deuxième lettre ne se met pas de côté : elle s'ouvre, et s'annule sur son écran. */}
+                {l.sorte === "relance" ? (
+                  <Link href={l.href} className="inline-flex min-h-12 shrink-0 items-center px-1 text-[15px] font-bold text-action-texte hover:underline">
+                    Ouvrir
+                  </Link>
+                ) : (
+                  <button type="button" disabled={pending} onClick={() => retirer(l)} className="inline-flex min-h-12 shrink-0 items-center px-1 text-[15px] font-bold text-action-texte hover:underline disabled:opacity-45">
+                    Pas celle-ci
+                  </button>
+                )}
               </div>
             ))}
           </Carte>
@@ -172,7 +202,7 @@ export function LettresAImprimer({ lettres, pour, retour }: { lettres: LettreAIm
         />
       )}
 
-      <Panneau ouvert={confirmer} onFermer={() => setConfirmer(false)} verrouille={pending} titre={n > 1 ? `Les ${n} lettres sont postées ?` : "La lettre est postée ?"} intro={`Chaque chantier passe à « Contacté » ; le suivi de ${les} démarre aujourd'hui.`}>
+      <Panneau ouvert={confirmer} onFermer={() => setConfirmer(false)} verrouille={pending} titre={n > 1 ? `Les ${n} lettres sont postées ?` : "La lettre est postée ?"} intro={introPostees(compte)}>
         <div className="flex flex-col gap-2">
           {confirmer && seule && <ChoixRelance draftId={seule} finEnquete={pretes.find((l) => l.id === seule)?.finEnquete ?? null} onChoix={setRelance} />}
           {confirmer && !seule && n > 1 && (
