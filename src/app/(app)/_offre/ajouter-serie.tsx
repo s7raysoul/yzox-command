@@ -7,6 +7,7 @@ import { Bouton } from "@/kit/bouton";
 import { useMessage } from "@/kit/message";
 import { createClient } from "@/lib/supabase/client";
 import { cheminDeLaSerie, refusDuFichierSerie, TYPES_SERIE } from "@/offres/ajout-serie-ecran";
+import { phraseDuStockage } from "@/estimates/envoi-fichier";
 import { ajouterSerie } from "@/app/(app)/_bordereau/actions";
 
 // « Ajouter une autre série de prix » sur l'offre (dernier tour du lot 4), même après le chiffrage : une série arrivée plus tard
@@ -44,7 +45,8 @@ export function AjouterUneSerie({ projectId, companyId }: { projectId: string; c
     try {
       const { error } = await createClient().storage.from("dossiers").upload(chemin, fichier, { contentType: fichier.type || TYPES_SERIE[extension] });
       if (error) {
-        setErreur(`Envoi du fichier impossible : ${error.message}`);
+        // Jamais le message brut du stockage (souvent en anglais) : sa phrase en clair.
+        setErreur(phraseDuStockage(error));
         return;
       }
       setEnCours("garde");
@@ -76,7 +78,7 @@ export function AjouterUneSerie({ projectId, companyId }: { projectId: string; c
   return (
     <div className="mx-3.5 mb-3 flex flex-col gap-2 rounded-tuile bg-carte-2 px-4 py-3">
       <p className="text-courant font-semibold">Une autre série de prix (un rectificatif, un autre lot)</p>
-      <p className="text-second text-encre-2">Elle est gardée pour le chantier, sans rien chiffrer : vous choisissez ensuite de la chiffrer ou de garder celle d&apos;avant.</p>
+      <p className="text-second text-encre-2">Elle est gardée pour le chantier, sans rien chiffrer&nbsp;: vous choisissez ensuite de la chiffrer ou de garder celle d&apos;avant.</p>
       <label className="flex flex-col gap-1.5">
         <span className="text-second font-semibold text-encre-2">Excel (.xlsx, .xlsm) ou CSV, 20 Mo au plus</span>
         <input
@@ -97,8 +99,9 @@ export function AjouterUneSerie({ projectId, companyId }: { projectId: string; c
         <Bouton taille="compacte" icone={FilePlus2} disabled={!fichier} enCours={enCours !== null} onClick={garder}>
           {enCours === "envoi" ? "Envoi du fichier…" : enCours === "garde" ? "Lecture de la série…" : "Garder cette série"}
         </Bouton>
+        {/* Discret : un bouton secondaire gris disparaissait sur ce fond gris (vu au navigateur, étape 15). */}
         <Bouton
-          variante="secondaire"
+          variante="discret"
           taille="compacte"
           disabled={enCours !== null}
           onClick={() => {

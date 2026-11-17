@@ -163,3 +163,13 @@ test("lot 4 : une deuxième lettre mène à son écran ; à imprimer, avec les a
   // Sans la colonne (la base d'avant) : la ligne reste celle de la lettre.
   assert.equal(lienLigne(ligne("a_relancer", 1)), "/chantiers/p1/lettre/c1?depuis=accueil");
 });
+
+// Relecture finale du lot 4 (point 7) : une troisième lettre ne s'appelle pas « Deuxième lettre » (numéro rendu par la base).
+test("lot 4 : la lettre de relance porte son numéro sur l'accueil", () => {
+  const rp = (n: number | null, famille: string) => ligne(famille, 1, { relance_postale_id: "r3", relance_postale_numero: n, canal: "courrier" });
+  assert.equal(titreFamille("lettres_a_imprimer", [rp(3, "lettres_a_imprimer")]), "Troisième lettre à imprimer");
+  assert.equal(titreFamille("est_elle_partie", [rp(4, "est_elle_partie")]), "Lettre de relance n° 4 : est-elle postée ?");
+  assert.equal(detailFamille("a_relancer", [rp(3, "a_relancer")], "2026-11-17"), "Commune 1 · troisième lettre à compléter");
+  // Sans le numéro (la base d'avant) : la deuxième lettre.
+  assert.equal(titreFamille("lettres_a_imprimer", [rp(null, "lettres_a_imprimer")]), "Deuxième lettre à imprimer");
+});

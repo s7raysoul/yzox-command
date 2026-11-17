@@ -3,7 +3,7 @@
 import { Check, ChevronDown, Ellipsis, FileDown, FileSpreadsheet, FolderOpen, Mail, PenLine, RotateCw, Send, TableProperties, Undo2, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { BarreActions } from "@/kit/barre-actions";
 import { Bouton, boutonClass, BoutonRond } from "@/kit/bouton";
 import { Carte } from "@/kit/carte";
@@ -15,8 +15,9 @@ import { Pastille } from "@/kit/pastille";
 import { deNom } from "@/lettres/mots";
 import { formatChf } from "@/offers/outcomes";
 import { FACONS_DEPOT, gesteBordereau, texteFacon, texteReste } from "@/offres/bordereau";
-import { apresTelechargement, avecPoint, boutonDepot, origineDesPrix, proposerRelance, texteAChiffrer, texteDepotSerie, texteSerie } from "@/offres/bordereau-ecran";
-import { formulaireCorrection } from "@/lettres/correction";
+import { apresTelechargement, avecPoint, messageDuChoixDeSerie, boutonDepot, origineDesPrix, proposerRelance, texteAChiffrer, texteDepotSerie, texteSerie } from "@/offres/bordereau-ecran";
+import { formulaireCorrection, textesChangesAilleurs, texteOffreChangee } from "@/lettres/correction";
+import type { EtatLu } from "@/offers/etat-lu";
 import { shortDate } from "@/lib/format";
 import { markDraftSent, saveDraft, sendDraftFromList } from "@/app/(app)/(coque)/projets/[id]/offre/actions";
 import { deposerOffre, retirerDepot } from "@/app/(app)/_offre/actions";
@@ -46,6 +47,8 @@ export type DonneesOffre = {
   retour: { href: string; label: string };
   ancienHref: string;
   draftId: string | null;
+  /** L'empreinte des textes affichés (empreinteLettre) ; null sans offre. */
+  empreinte: string | null;
   statut: string | null;
   remise: string | null;
   reste: { prix: number; pieces: number; piecesCodes: string[] } | null;
@@ -527,7 +530,8 @@ function CarteBordereau({ d, deposer, tableau }: { d: DonneesOffre; deposer: Rea
       {remplir && (
         <div className="px-3.5 pb-3">
           {/* Déjà téléchargé (étape 14, point 10) : la trace, et le bouton n'est plus le principal (le dépôt de l'offre l'est). */}
-          {telecharge && <p className="pb-1.5 text-courant font-semibold text-action-texte">{telecharge.trace}</p>}
+          {/* Périmé, la trace n'est plus une bonne nouvelle : en gris, l'alerte orangée dessous dit la suite. */}
+          {telecharge && <p className={cn("pb-1.5 text-courant font-semibold", telecharge.perime && !fige ? "text-encre-2" : "text-action-texte")}>{telecharge.trace}</p>}
           {/* Un prix changé depuis (dernier tour du lot 4) : le fichier téléchargé n'a plus les bons prix. */}
           {telecharge?.perime && !fige && <p className="mb-2 rounded-tuile bg-presse-fond px-4 py-3 text-courant font-semibold text-presse">{telecharge.suite}</p>}
           {/* Pleine largeur au téléphone ; à sa taille sur ordinateur (vu au navigateur : 1 100 px de large à 1440). */}
@@ -538,7 +542,12 @@ function CarteBordereau({ d, deposer, tableau }: { d: DonneesOffre; deposer: Rea
             <TableProperties aria-hidden />
             {fige || aJour ? "Voir le bordereau rempli" : telecharge?.perime ? "Télécharger le bordereau à jour" : "Remplir le bordereau de l'adjudicateur"}
           </Link>
-          <p className="pt-1.5 text-center text-second text-encre-2 lg:text-left">{fige ? "Offre déposée : il se lit seulement." : "Vous confirmez d'abord, feuille par feuille, où iront vos prix."}</p>
+          {/* Téléchargé et à jour : plus rien à confirmer (vu au navigateur, étape 15 : la phrase d'avant restait sous « Voir »). */}
+          {(fige || !aJour) && (
+            <p className="pt-1.5 text-center text-second text-encre-2 lg:text-left">
+              {fige ? "Offre déposée : il se lit seulement." : telecharge?.perime ? "Le fichier se refait avec vos nouveaux prix." : "Vous confirmez d'abord, feuille par feuille, où iront vos prix."}
+            </p>
+          )}
         </div>
       )}
       {/* Chiffrage à refaire sur un bordereau déjà chiffré : la zone de dépôt revient sous la raison. */}
@@ -676,7 +685,9 @@ function ChoisirLaSerie({ projectId, companyId, series, pour }: { projectId: str
             <p className="text-second text-encre-2">{t.quoi}</p>
           </div>
           </div>
-          {s.lisible && !s.choisie && (
+          {/* La série déjà chiffrée a aussi son bouton, même choisie : « Garder celle-ci » répond à « choisissez laquelle »
+              (vu au navigateur, étape 15 : après « Ajouter une autre série », seule la nouvelle avait un bouton). */}
+          {s.lisible && (!s.choisie || s.chiffree) && (
             <Bouton
               large
               variante={s.chiffree ? "secondaire" : "principal"}
@@ -695,7 +706,9 @@ function ChoisirLaSerie({ projectId, companyId, series, pour }: { projectId: str
                   } catch {
                     r = { error: "Pas de réseau : rien n'a été choisi. Réessayez." };
                   }
-                  montrer(r.error ?? r.message ?? "Série choisie : le chiffrage part.", r.error ? { duree: 8000 } : undefined);
+                  // « Garder celle-ci » (la série déjà chiffrée) : « Série gardée : vos prix restent. ».
+                  const m = messageDuChoixDeSerie(s.chiffree, r);
+                  montrer(m.texte, m.erreur ? { duree: 8000 } : undefined);
                   router.refresh();
                 });
               }}
@@ -793,16 +806,42 @@ function CompteDuChamp({ n }: { n: number | undefined }) {
 /**
  * « Corriger le texte » de l'offre, sur place (étape 14, G2) : tous ses textes, avec le compte de leurs passages à compléter
  * (passagesDeLOffre, le même que la base) : la lettre, la méthodologie, les références, les questions (une par ligne). Les
- * pièces à joindre se lisent ici et se corrigent dans l'éditeur complet (saveDraft ne les écrit pas). L'état de l'offre relu à
- * l'enregistrement (lireEtatDeLaLettre), seuls les textes changés envoyés (saveDraft, intent « save » : ni statut ni destinataire).
+ * pièces à joindre se lisent ici et se corrigent dans l'éditeur complet (saveDraft ne les écrit pas). L'état de l'offre est relu
+ * à l'ouverture (lireEtatDeLaLettre), comme pour la lettre : changée ailleurs depuis l'affichage, ou pendant la correction, rien
+ * n'est écrasé et l'écran dit quel texte a changé. Seuls les textes changés sont envoyés (saveDraft, intent « save »).
  */
 function CorrigerOffre({ d, draftId, onFermer }: { d: DonneesOffre; draftId: string; onFermer: () => void }) {
   const router = useRouter();
   const montrer = useMessage();
-  const avant = { cover_letter: d.lettre, approach: d.textes.approach, references_intro: d.textes.references_intro, questions: d.questions.join("\n") };
+  const maintenant = { cover_letter: d.lettre, approach: d.textes.approach, references_intro: d.textes.references_intro, questions: d.questions.join("\n") };
+  // Les textes et l'empreinte de l'ouverture, figés : une page relue entre-temps ne change ni ce qui est comparé ni ce qui part.
+  const [avant] = useState(maintenant);
+  const [empreinteOuverture] = useState(d.empreinte);
   const [valeurs, setValeurs] = useState(avant);
   const [erreur, setErreur] = useState<string | null>(null);
+  const [lu, setLu] = useState<EtatLu | null>(null);
+  const [changee, setChangee] = useState(false);
   const [pending, startTransition] = useTransition();
+  const changeeEntreTemps = changee || d.empreinte !== empreinteOuverture;
+  useEffect(() => {
+    let actif = true;
+    lireEtatDeLaLettre(draftId)
+      .then((r) => {
+        if (!actif) return;
+        if ("error" in r) setErreur(r.error);
+        else if (r.empreinte !== empreinteOuverture) {
+          // Changée depuis l'affichage : la page est relue pour dire lequel de ses textes.
+          setChangee(true);
+          router.refresh();
+        } else setLu(r);
+      })
+      .catch(() => {
+        if (actif) setErreur("Pas de réseau : l'offre n'a pas pu être relue. Réessayez.");
+      });
+    return () => {
+      actif = false;
+    };
+  }, [draftId, empreinteOuverture, router]);
   const p = d.passages.parChamp;
   function enregistrer() {
     const changes = Object.fromEntries(Object.entries(valeurs).filter(([cle, v]) => v.trim() !== avant[cle as keyof typeof avant].trim()));
@@ -810,21 +849,20 @@ function CorrigerOffre({ d, draftId, onFermer }: { d: DonneesOffre; draftId: str
       onFermer();
       return;
     }
+    if (!lu || changeeEntreTemps) return;
     setErreur(null);
     startTransition(async () => {
       let r;
       try {
-        const lu = await lireEtatDeLaLettre(draftId);
-        if ("error" in lu) {
-          setErreur(lu.error);
-          return;
-        }
+        // L'état lu à l'ouverture : saveDraft refuse si l'offre a changé depuis (jamais d'écrasement).
         r = await saveDraft(draftId, null, formulaireCorrection(lu, changes));
       } catch {
         r = { error: "Pas de réseau : rien n'a été enregistré. Réessayez." };
       }
       if (r?.error) {
         setErreur(r.error);
+        // Refusée parce qu'elle a changé ? La page relue le dit (l'empreinte affichée change).
+        router.refresh();
         return;
       }
       montrer("Texte corrigé.");
@@ -877,14 +915,14 @@ function CorrigerOffre({ d, draftId, onFermer }: { d: DonneesOffre; draftId: str
           ) : null}
         </div>
       )}
-      {erreur && (
+      {(erreur || changeeEntreTemps) && (
         <p role="alert" className="rounded-tuile bg-presse-fond px-4 py-2.5 text-courant font-semibold text-presse">
-          {erreur}
+          {changeeEntreTemps ? texteOffreChangee(textesChangesAilleurs(avant, maintenant)) : erreur}
         </p>
       )}
       {/* Sur ordinateur, sous les champs ; au téléphone, collés en bas, à portée du pouce où que l'on soit dans la lettre. */}
       <div className="hidden gap-2 lg:flex">
-        <Bouton icone={Check} onClick={enregistrer} enCours={pending}>
+        <Bouton icone={Check} onClick={enregistrer} enCours={pending} disabled={!lu || changeeEntreTemps}>
           Enregistrer les textes
         </Bouton>
         <Bouton variante="secondaire" onClick={onFermer} disabled={pending}>
@@ -895,7 +933,7 @@ function CorrigerOffre({ d, draftId, onFermer }: { d: DonneesOffre; draftId: str
         className="lg:hidden"
         secondaires={[{ icone: X, label: "Annuler", onClick: () => !pending && onFermer() }]}
         principal={
-          <Bouton large icone={Check} onClick={enregistrer} enCours={pending}>
+          <Bouton large icone={Check} onClick={enregistrer} enCours={pending} disabled={!lu || changeeEntreTemps}>
             Enregistrer les textes
           </Bouton>
         }

@@ -14,6 +14,8 @@ import { mailSettingsSummary } from "@/mail/send";
 import type { OfferContent } from "@/offers/draft";
 import { outgoingEmail } from "@/offers/emails";
 import { etatEnvoi } from "@/offers/texte-envoi";
+import { empreinteLettre } from "@/offers/empreinte";
+import { seriesDeLOffre, type SerieLue } from "@/offres/series-offre";
 import { lienDeMessagerieLettre } from "@/app/(app)/_lettres/actions";
 import { lireLettresEtOffres } from "@/lettres/lecture";
 import { deNom } from "@/lettres/mots";
@@ -105,7 +107,8 @@ export default async function OffrePage({ params, searchParams }: Params) {
     supabase.from("company_references").select("id, objet, maitre_ouvrage, lieu, annee, volume").eq("company_id", companyId).order("ordre").order("annee", { ascending: false }).limit(20),
     draft ? mailSettingsSummary(company.id) : null,
     // Les séries de prix gardées (dossier_series), pour « Choisir la série » : lecture de l'équipe (RLS).
-    supabase.from("dossier_series").select("id, name, lisible, remplissable, raison, deposee_le").eq("project_id", id).order("deposee_le", { ascending: false }),
+    // « * » : la colonne company_id (20261117340000) n'est pas encore dans toutes les bases ; sans elle, toutes les séries.
+    supabase.from("dossier_series").select("*").eq("project_id", id).order("deposee_le", { ascending: false }),
     // La série choisie par CETTE entreprise (migration 20261116250000 : un choix par chantier et par entreprise).
     supabase.from("dossier_series_choix").select("serie_id, choisie_le").eq("project_id", id).eq("company_id", companyId).maybeSingle(),
     // Le délai après lequel un chiffrage « en cours » est tenu pour bloqué : celui de la base (chiffrage_delai).
@@ -170,6 +173,8 @@ export default async function OffrePage({ params, searchParams }: Params) {
       : { href: `/chantiers/${id}${depuis ? `?depuis=${encodeURIComponent(depuis)}` : ""}`, label: "le chantier" },
     ancienHref,
     draftId: draft?.id ?? null,
+    // L'empreinte des textes affichés : « Corriger le texte » la compare à l'état relu à l'ouverture (jamais d'écrasement).
+    empreinte: draft ? empreinteLettre(draft) : null,
     statut: draft?.status ?? null,
     remise: remiseEnClair(project.offer_deadline),
     // Les nombres de la ligne « offres à préparer » (lettres_et_offres) : jamais recalculés ici.
@@ -197,7 +202,8 @@ export default async function OffrePage({ params, searchParams }: Params) {
           telechargeLe: estimation.bordereau_telecharge_le ?? null,
         }
       : null,
-    series: (series ?? []).map((x) => ({ id: x.id, nom: x.name, lisible: x.lisible, remplissable: x.remplissable, raison: x.raison, choisie: x.id === choix?.serie_id, deposeeLe: x.deposee_le, chiffree: x.id === estimation?.serie_id })),
+    // Les séries du dossier et celles ajoutées depuis l'offre de cette entreprise seulement (seriesPour, la règle de la base).
+    series: seriesDeLOffre((series ?? []) as unknown as SerieLue[], companyId, choix?.serie_id, estimation?.serie_id),
     // N sur M de la base : M les attestations demandées, N celles qui ne manquent pas (pieces_manquantes de lettres_et_offres ;
     // une offre déposée n'a plus de ligne : on compte alors les mêmes états, sur les mêmes lignes).
     piecesDemandees: demandees.size,
@@ -235,17 +241,19 @@ export default async function OffrePage({ params, searchParams }: Params) {
     today,
   };
 
+  // Les morceaux rendus par l'écran (dépôts, tableau, dossier lu) portent une clé : React signalait en développement une clé
+  // manquante dans CarteBordereau (« passed a child from OffrePage », relecture finale du lot 4).
   return (
     <EcranOffre
       donnees={donnees}
       dossierLu={
         dossier?.status === "done" && dossier.extraction ? (
-          <DossierFiche fiche={dossier.extraction as unknown as DossierExtraction} files={(dossier.files ?? []) as unknown as FileReport[]} today={today} />
+          <DossierFiche key="dossier-lu" fiche={dossier.extraction as unknown as DossierExtraction} files={(dossier.files ?? []) as unknown as FileReport[]} today={today} />
         ) : null
       }
-      deposerDossier={<DossierUpload projectId={id} replace={Boolean(dossier)} />}
-      deposerBordereau={<EstimateUpload projectId={id} companies={[{ id: company.id, name: company.name, priceCount: prixBibliotheque ?? 0 }]} selectedId={company.id} />}
-      tableau={estimation?.status === "done" ? <EstimateTable estimateId={estimation.id} updatedAt={estimation.updated_at} total={estimation.total} rows={lignesTableau} /> : null}
+      deposerDossier={<DossierUpload key="depot-dossier" projectId={id} replace={Boolean(dossier)} />}
+      deposerBordereau={<EstimateUpload key="depot-bordereau" projectId={id} companies={[{ id: company.id, name: company.name, priceCount: prixBibliotheque ?? 0 }]} selectedId={company.id} />}
+      tableau={estimation?.status === "done" ? <EstimateTable key="tableau" estimateId={estimation.id} updatedAt={estimation.updated_at} total={estimation.total} rows={lignesTableau} gardeEnQuittant={{ compteRenduHref: `/chantiers/${id}/offre/${companyId}/bordereau-rempli` }} /> : null}
     />
   );
 }

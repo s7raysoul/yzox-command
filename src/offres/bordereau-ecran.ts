@@ -171,15 +171,45 @@ export function doitGarderLePrix(valeur: string, dernierGarde: string | undefine
 }
 
 /** L'état d'une case de prix, dit sous le champ. */
-export type EtatDuPrix = { sorte: "envoi" } | { sorte: "garde"; totalLigne: string | null } | { sorte: "echec"; raison: string };
+export type EtatDuPrix =
+  | { sorte: "envoi" }
+  | { sorte: "garde"; totalLigne: string | null }
+  /** `ancien` : le dernier prix accepté de ce poste (celui que le total compte encore) ; null : sans prix. */
+  | { sorte: "echec"; raison: string; ancien?: number | null };
 
 /** « Enregistré · CHF 1 250 pour la ligne », « Pas enregistré. <la raison de l'action> », « Enregistrement… ». */
 export function texteDuPrix(e: EtatDuPrix): string {
   if (e.sorte === "envoi") return "Enregistrement…";
   if (e.sorte === "garde") return e.totalLigne ? `Enregistré · ${e.totalLigne} pour la ligne` : "Enregistré";
   // La raison de l'action a souvent ses deux-points (« Pas de réseau : réessayez. ») : une phrase à part, jamais deux « : ».
-  return `Pas enregistré. ${e.raison}`;
+  // Ce que compte le total (relecture finale du lot 4) : l'ancien prix accepté, ou rien pour un poste sans prix.
+  const total =
+    e.ancien === undefined ? "" : e.ancien === null ? " Le total ne compte pas ce poste." : ` Le total garde l'ancien prix : ${Number.isInteger(e.ancien) ? e.ancien : prixEnTexte(e.ancien)}.`;
+  return `Pas enregistré. ${e.raison}${total}`;
 }
 
 /** Après un oui sur une feuille du bordereau, un prix changé : le compte rendu est à relire avant de télécharger. */
 export const PRIX_CHANGES_APRES_OUI = "Vos prix ont changé après votre oui : relisez le compte rendu.";
+
+/**
+ * Le prix tel que la case le montre à l'arrivée (« 2.80 », deux décimales ; un prix plus fin tel quel, jamais arrondi) ; vide
+ * sans prix. Le texte de départ de chaque case : le prix ne repart que s'il est changé (doitGarderLePrix).
+ */
+export function prixEnTexte(prix: number | null): string {
+  if (prix === null) return "";
+  return Number.isInteger(Math.round(prix * 100 * 1e6) / 1e6) ? prix.toFixed(2) : String(prix);
+}
+
+/** « Garder celle-ci » : la série déjà chiffrée reste, ses prix aussi (relecture finale du lot 4). */
+export const SERIE_GARDEE = "Série gardée : vos prix restent.";
+
+/**
+ * Le message après « Chiffrer celle-ci » ou « Garder celle-ci » (choisirSerie) : le refus tel quel ; pour la série déjà chiffrée,
+ * toujours « Série gardée : vos prix restent. » (l'ancienne phrase de l'action, « Série choisie : son chiffrage est déjà fait. »,
+ * ne se montre plus) ; sinon le message de l'action.
+ */
+export function messageDuChoixDeSerie(dejaChiffree: boolean, r: { error?: string; message?: string }): { texte: string; erreur: boolean } {
+  if (r.error) return { texte: r.error, erreur: true };
+  if (dejaChiffree) return { texte: SERIE_GARDEE, erreur: false };
+  return { texte: r.message ?? "Série choisie : le chiffrage part.", erreur: false };
+}

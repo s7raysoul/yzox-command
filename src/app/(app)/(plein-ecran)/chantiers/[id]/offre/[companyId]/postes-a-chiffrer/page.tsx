@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 import type { EstimatePosition } from "@/estimates/positions";
 import { requireUser } from "@/lib/auth";
 import { UUID_RE } from "@/lib/validation";
+import { TableProperties } from "lucide-react";
+import { BoutonLien } from "@/kit/bouton";
 import { EnTeteSousPage } from "@/kit/en-tete-sous-page";
 import { postesVus } from "@/offres/bordereau";
 import { texteAChiffrer } from "@/offres/bordereau-ecran";
@@ -36,6 +38,8 @@ export default async function PostesAChiffrerPage({ params }: { params: Promise<
         <p className="mt-1.5 text-second text-encre-2">
           {fige
             ? "Offre déposée : le chiffrage ne se modifie plus. Annulez le dépôt pour le changer."
+            : estimation?.status === "done" && sansPrix.length === 0
+              ? "Chaque prix se garde dès que vous quittez sa case. Pour en changer un, ouvrez tous les postes."
             : (prixBibliotheque ?? 0) === 0
               ? "Aucune liste de prix pour cette entreprise : tapez le prix unitaire de chaque poste. Il ne vaut que pour cette offre, et se garde dès que vous quittez la case."
               : "Rien d'équivalent dans votre bibliothèque : tapez le prix unitaire. Il ne vaut que pour cette offre (votre bibliothèque ne change pas), et se garde dès que vous quittez la case."}
@@ -44,6 +48,18 @@ export default async function PostesAChiffrerPage({ params }: { params: Promise<
       <div className="px-3 pt-3">
         {/* Toujours là pour un chiffrage terminé : un prix gardé relit la page, et la liste de l'arrivée reste à l'écran. */}
         {estimation?.status === "done" && !fige && <PostesSansPrix estimateId={estimation.id} lu={estimation.updated_at} postes={sansPrix} compteRenduHref={`/chantiers/${id}/offre/${companyId}/bordereau-rempli`} />}
+        {/* Plus rien à chiffrer : la page ne s'arrête pas sur un titre seul (vu au navigateur, étape 15), elle mène à tous les
+            postes, où un prix se change, et à l'offre. */}
+        {estimation?.status === "done" && sansPrix.length === 0 && (
+          <div className="flex flex-col gap-2 pt-3 lg:flex-row">
+            <BoutonLien href={`/chantiers/${id}/offre/${companyId}/bordereau`} variante="secondaire" large icone={TableProperties} className="lg:w-auto lg:px-8">
+              Voir tous les postes
+            </BoutonLien>
+            <BoutonLien href={retour.href} variante="discret" large className="lg:w-auto lg:px-8">
+              Revenir à l&apos;offre
+            </BoutonLien>
+          </div>
+        )}
       </div>
     </>
   );

@@ -140,8 +140,9 @@ export function SaReponse({
         </div>
       ) : (
         <>
-          <div className="flex items-start gap-3.5 border-t border-filet px-[18px] py-2.5">
-            <CalendarClock aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2 text-encre-2" />
+          {/* Centré : « Changer » (48 px de haut) sur la ligne de la date, pas en dessous (vu au navigateur, étape 15, à 1440). */}
+          <div className="flex items-center gap-3.5 border-t border-filet px-[18px] py-2.5">
+            <CalendarClock aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2" />
             <div className="min-w-0 flex-1 text-courant">
               {/* Une date passée se dit comme un retard (vu au navigateur, étape 14 : « Relancer le dimanche 15 novembre » le 17). */}
               <p className={cn("font-semibold", relance && relance < jour && "text-presse")}>

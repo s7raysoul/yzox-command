@@ -231,12 +231,13 @@ function SuiteLettrePartie({ d }: { d: Lettre }) {
           {lettre && dl && (
             <div className={cn("flex flex-col gap-2 px-[18px] pb-3", appeler && "border-t border-filet pt-3")}>
               {dl.dernierePostee && (
-                <p className="text-second text-encre-2">
-                  {`${dl.dernierePostee.nom} postée${dl.dernierePostee.le ? ` le ${dl.dernierePostee.le}` : ""}. `}
-                  <Link href={dl.dernierePostee.href} className="font-semibold text-action-texte underline underline-offset-4">
+                // La phrase et « La revoir » sur une ligne, le lien à droite avec sa zone de 44 px (vu au navigateur, étape 15).
+                <div className="flex items-center gap-2">
+                  <p className="min-w-0 flex-1 text-second text-encre-2">{`${dl.dernierePostee.nom} postée${dl.dernierePostee.le ? ` le ${dl.dernierePostee.le}` : ""}.`}</p>
+                  <Link href={dl.dernierePostee.href} className="-mr-2 inline-flex min-h-11 shrink-0 items-center px-2 text-second font-bold text-action-texte underline underline-offset-4">
                     La revoir
                   </Link>
-                </p>
+                </div>
               )}
               {dl.enPreparation ? (
                 <>
@@ -247,8 +248,10 @@ function SuiteLettrePartie({ d }: { d: Lettre }) {
                 </>
               ) : (
                 <>
-                  {!dl.dernierePostee && <p className="text-second text-encre-2">Une lettre courte, écrite d&apos;après la première : vous la relisez avant de l&apos;imprimer.</p>}
-                  <Bouton large variante={appeler ? "secondaire" : "principal"} icone={FileText} onClick={ecrire} enCours={prepare}>
+                  {!dl.dernierePostee && <p className="text-second text-encre-2">Une lettre courte qui rappelle la première : vous la relisez avant de l&apos;imprimer.</p>}
+                  {/* Une lettre de relance déjà postée : la suivante n'est pas l'urgence (vu au navigateur, étape 15 : « troisième
+                      lettre » en vert le jour même où la deuxième part), elle reste à portée en secondaire. */}
+                  <Bouton large variante={appeler || dl.dernierePostee ? "secondaire" : "principal"} icone={FileText} onClick={ecrire} enCours={prepare}>
                     {dl.geste}
                   </Bouton>
                 </>
@@ -1026,6 +1029,11 @@ function EcranOuvert({ d }: { d: Lettre }) {
       <Panneau ouvert={plus} onFermer={() => setPlus(false)} titre="La lettre">
         <div className="flex flex-col">
           {ouverte && !d.marquee && <OptionLien icone={PenLine} href={d.ancienHref} titre="L'éditeur complet" detail="Tous les textes, le destinataire, la réécriture" />}
+          {/* Une lettre postée se réimprime comme elle est partie (le PDF du courrier la date du jour de la poste). Vu au
+              navigateur, étape 15 : seul le Word était proposé. */}
+          {d.envoi?.poste && (
+            <OptionLien icone={Printer} href={`/api/courrier?lettres=${d.draftId}`} prefetch={false} target="_blank" rel="noreferrer" titre="Réimprimer la lettre (PDF)" detail={`Datée du ${d.envoi.le}, comme elle est partie`} />
+          )}
           <OptionLien icone={FileDown} href={d.wordHref} prefetch={false} titre="Télécharger en Word" detail="La lettre telle qu'elle est enregistrée" />
         </div>
       </Panneau>

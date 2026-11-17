@@ -19,3 +19,8 @@ export function queNom(nom: string): string {
 export function prepositionDe(nom: string): string {
   return deNom(nom).startsWith("d'") ? "d'" : "de ";
 }
+
+/** « L'offre de MS Charpente est en cours de rédaction. », « La lettre d'Uniform est en cours de rédaction. » (lot 4). */
+export function phraseEnRedaction(offre: boolean, nom: string): string {
+  return `${offre ? "L'offre" : "La lettre"} ${deNom(nom)} est en cours de rédaction.`;
+}
