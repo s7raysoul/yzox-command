@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { EntrepriseConcernee, LigneChantier, Liste } from "./rail";
+import type { LigneDuTour } from "./lecture-tour";
+import type { EntrepriseConcernee, Liste } from "./rail";
 import {
   apresGeste,
   boutonsDuTour,
@@ -27,8 +28,13 @@ const JOUR = "2026-11-17";
 const entreprise = (id: string, extra: Partial<EntrepriseConcernee> = {}): EntrepriseConcernee =>
   ({ id, score: 3, pertinence: null, active: true, cochee: true, objet: false, nonCochee: null, ...extra }) as EntrepriseConcernee;
 
-function ligne(cle: string, listes: Liste[], extra: Partial<LigneChantier> = {}): LigneChantier {
+// Une ligne du tour telle que lireLigneDuTour la rend (20261117510000 : la lettre qui a pu partir, par entreprise).
+function ligne(cle: string, listes: Liste[], extra: Partial<LigneDuTour> = {}): LigneDuTour {
   return {
+    deposant: null,
+    deposantQualite: null,
+    lettreAPuPartir: false,
+    lettresAPuPartirPour: [],
     cle,
     projectId: cle,
     quoteId: null,
@@ -87,7 +93,7 @@ function ligne(cle: string, listes: Liste[], extra: Partial<LigneChantier> = {})
   };
 }
 
-const enquete = (cle: string, fin: string, note: number | null, extra: Partial<LigneChantier> = {}) => ligne(cle, ["nouveau", "a_trier"], { finEnquete: fin, noteTri: note, ...extra });
+const enquete = (cle: string, fin: string, note: number | null, extra: Partial<LigneDuTour> = {}) => ligne(cle, ["nouveau", "a_trier"], { finEnquete: fin, noteTri: note, ...extra });
 const offre = (cle: string, jour: string, instant: string, note: number | null) =>
   ligne(cle, ["nouveau", "offres_a_decider"], { sorte: "appel_offres", delaiOffreJour: jour, delaiOffre: instant, delaiOffreHeure: "12:00", noteTri: note, canton: "GE" });
 
@@ -432,15 +438,25 @@ test("tour : les petites choses de l'ergonome (reprise, commune, barre, raison)"
   assert.equal(raisonAMontrer("Chauffage par pompe à chaleur prévu", "Construction d'une villa individuelle"), "Chauffage par pompe à chaleur prévu");
 });
 
-test("une carte notée 2 ou moins hors de la carte groupée dit pourquoi elle est là, si la base le dit", async () => {
+test("une carte notée 2 ou moins hors de la carte groupée dit pourquoi elle est là, pour l'entreprise de la lettre", async () => {
   const { pourquoiIciMalNote } = await import("./tour");
-  const charpente = { nomCourt: "Charpente", note: 1 };
-  assert.equal(pourquoiIciMalNote([charpente], true), "Noté 1 sur 5 pour Charpente : il est là parce que sa lettre a peut-être déjà été envoyée.");
-  assert.equal(pourquoiIciMalNote([charpente, { nomCourt: "Chauffage", note: 2 }], true), "Noté 2 sur 5 pour vos entreprises, au mieux : il est là parce que sa lettre a peut-être déjà été envoyée.");
-  // Sans le champ de la base, la carte ne devine pas ; bien notée ou pas encore notée : pas de phrase.
-  assert.equal(pourquoiIciMalNote([charpente], undefined), null);
-  assert.equal(pourquoiIciMalNote([{ nomCourt: "Charpente", note: 4 }], true), null);
-  assert.equal(pourquoiIciMalNote([charpente, { nomCourt: "Carrelage", note: null }], true), null);
+  const charpente = { entreprise: "charpente", nomCourt: "Charpente", note: 1 };
+  const chauffage = { entreprise: "chauffage", nomCourt: "Chauffage", note: 2 };
+  const partie = (...pour: string[]) => ({ lettreAPuPartir: true, lettresAPuPartirPour: pour });
+  assert.equal(pourquoiIciMalNote([charpente], partie("charpente")), "Noté 1 sur 5 pour Charpente : il est là parce que sa lettre a peut-être déjà été envoyée.");
+  // « Toutes » : l'entreprise nommée est celle de la lettre, pas la mieux notée.
+  assert.equal(pourquoiIciMalNote([chauffage, charpente], partie("charpente")), "Noté 1 sur 5 pour Charpente : il est là parce que sa lettre a peut-être déjà été envoyée.");
+  assert.equal(
+    pourquoiIciMalNote([charpente, chauffage], partie("charpente", "chauffage")),
+    "Noté 2 sur 5 pour Chauffage et 1 pour Charpente : il est là parce que leurs lettres ont peut-être déjà été envoyées.",
+  );
+  // La lettre d'une entreprise qui n'est pas sur la carte : personne n'est nommé à tort.
+  assert.equal(pourquoiIciMalNote([charpente], partie("autre")), "Noté 1 sur 5 pour Charpente : il est là parce qu'une lettre a peut-être déjà été envoyée.");
+  // Sans lettre partie, bien notée ou pas encore notée : pas de phrase.
+  assert.equal(pourquoiIciMalNote([charpente], { lettreAPuPartir: false, lettresAPuPartirPour: [] }), null);
+  assert.equal(pourquoiIciMalNote([charpente], {}), null);
+  assert.equal(pourquoiIciMalNote([{ ...charpente, note: 4 }], partie("charpente")), null);
+  assert.equal(pourquoiIciMalNote([charpente, { entreprise: "carrelage", nomCourt: "Carrelage", note: null }], partie("charpente")), null);
 });
 
 test("l'accueil : « Reprendre le tour (4 sur 12) » quand un tour est commencé (ergonome 2, N6)", async () => {

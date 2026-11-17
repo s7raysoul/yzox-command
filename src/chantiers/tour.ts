@@ -507,19 +507,28 @@ export function raisonAMontrer(raison: string | null | undefined, objet: string 
 }
 
 /**
- * Une carte du tour notée 2 ou moins pour toutes ses entreprises (20261117500000) : elle n'est pas dans la carte groupée parce
- * qu'une lettre a pu partir (ouverte dans la messagerie, imprimée, exportée en Word). La carte dit pourquoi elle est là, au lieu
- * de se contredire : « Noté 1 sur 5 pour Charpente : il est là parce que sa lettre a peut-être déjà été envoyée. » La base doit
- * le rendre sur la ligne (lettreAPuPartir) ; sans ce champ, rien (la carte ne devine pas). Une entreprise pas encore notée :
- * rien non plus (elle montre « pas notée », c'est la raison).
+ * Une carte du tour notée 2 ou moins pour les entreprises du choix (20261117500000, 20261117510000) : elle n'est pas dans la
+ * carte groupée parce qu'une lettre a pu partir (ouverte dans la messagerie, imprimée, exportée en Word). La carte dit pourquoi
+ * elle est là, au lieu de se contredire : « Noté 1 sur 5 pour Charpente : il est là parce que sa lettre a peut-être déjà été
+ * envoyée. » L'entreprise nommée est celle de la lettre (lettresAPuPartirPour, rendu par la base) ; plusieurs : « leurs
+ * lettres ». notes : celles que la carte montre (l'entreprise choisie, ou les choisies encore à décider). Une entreprise pas
+ * encore notée, ou une bien notée : rien (la note se lit d'elle-même).
  */
 export function pourquoiIciMalNote(
-  notes: readonly { nomCourt: string; note: number | null }[],
-  lettreAPuPartir: boolean | undefined,
+  notes: readonly { entreprise: string; nomCourt: string; note: number | null }[],
+  lettre: { lettreAPuPartir?: boolean; lettresAPuPartirPour?: readonly string[] },
 ): string | null {
-  if (lettreAPuPartir !== true || notes.length === 0) return null;
+  if (lettre.lettreAPuPartir !== true || notes.length === 0) return null;
   if (notes.some((n) => n.note === null || n.note > NOTE_MAL_NOTES)) return null;
-  const meilleure = [...notes].sort((a, b) => (b.note ?? -1) - (a.note ?? -1))[0];
-  const pour = notes.length === 1 ? `pour ${meilleure.nomCourt}` : "pour vos entreprises, au mieux";
-  return `Noté ${meilleure.note} sur 5 ${pour} : il est là parce que sa lettre a peut-être déjà été envoyée.`;
+  const pour = new Set(lettre.lettresAPuPartirPour ?? []);
+  const avecLettre = notes.filter((n) => pour.has(n.entreprise)).sort((a, b) => (b.note ?? -1) - (a.note ?? -1));
+  if (avecLettre.length === 0) {
+    // La base dit qu'une lettre a pu partir sans que son entreprise soit sur la carte : on ne nomme personne.
+    const meilleure = [...notes].sort((a, b) => (b.note ?? -1) - (a.note ?? -1))[0];
+    return `Noté ${meilleure.note} sur 5 pour ${meilleure.nomCourt} : il est là parce qu'une lettre a peut-être déjà été envoyée.`;
+  }
+  const notesEnMots = avecLettre.map((n, k) => (k === 0 ? `${n.note} sur 5 pour ${n.nomCourt}` : `${n.note} pour ${n.nomCourt}`));
+  const liste = notesEnMots.length > 1 ? `${notesEnMots.slice(0, -1).join(", ")} et ${notesEnMots.at(-1)}` : notesEnMots[0];
+  const lettres = avecLettre.length > 1 ? "leurs lettres ont" : "sa lettre a";
+  return `Noté ${liste} : il est là parce que ${lettres} peut-être déjà été envoyée${avecLettre.length > 1 ? "s" : ""}.`;
 }

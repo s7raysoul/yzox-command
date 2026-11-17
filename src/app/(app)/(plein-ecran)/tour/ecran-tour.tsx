@@ -488,9 +488,9 @@ function CarteDecision({ ligne, jour, entreprises, idChoisie }: { ligne: LigneCh
     ? ligne.notes.filter((n) => n.entreprise === idChoisie)
     : [...notesADecider(ligne)].filter((n) => n.choisie).sort((a, b) => (b.note ?? -1) - (a.note ?? -1));
   // La raison de la meilleure note, sauf quand elle répète l'objet (ergonome 2, N11).
-  // Noté 2 ou moins mais pas dans la carte groupée (une lettre a pu partir) : la carte dit pourquoi elle est là. Le champ vient
-  // de la base (lettreAPuPartir sur la ligne du tour) ; absent, rien.
-  const pourquoiIci = pourquoiIciMalNote(notes, (ligne as LigneChantier & { lettreAPuPartir?: boolean }).lettreAPuPartir);
+  // Noté 2 ou moins mais pas dans la carte groupée (une lettre a pu partir) : la carte dit pourquoi elle est là, et pour quelle
+  // entreprise (la base : lettreAPuPartir, lettresAPuPartirPour sur la ligne du tour) ; une ligne d'ailleurs, rien.
+  const pourquoiIci = pourquoiIciMalNote(notes, ligne as LigneChantier & Partial<Pick<LigneDuTour, "lettreAPuPartir" | "lettresAPuPartirPour">>);
   const raison = pourquoiIci ?? raisonAMontrer(notes[0]?.raison, objet);
   // Qui a déposé, avec sa qualité (la base : deposant, deposant_qualite) ; sans, l'architecte ; sinon rien.
   const qui = deposantEnClair(ligne as LigneChantier & Partial<Pick<LigneDuTour, "deposant" | "deposantQualite">>);

@@ -1880,8 +1880,9 @@ Dernier tour de corrections (relecteur et ergonome, 17.11.2026, sans navigateur 
   l'ancien Tri, une offre déposée) : rien n'est défait, la phrase de la base telle quelle. La note d'une ligne ne compte que les
   entreprises choisies qui l'ont encore à trier (`choisie`, comme `note_tri`).
 - **Une lettre qui a pu partir** (ouverte dans la messagerie, imprimée, exportée en Word) garde son chantier hors de la carte
-  groupée : une carte ordinaire, même notée 2 ou moins. Elle dira « Noté 1 sur 5 pour Charpente : il est là parce que sa lettre
-  a peut-être déjà été envoyée. » dès que la ligne du tour portera `lettreAPuPartir` (la base le calcule, ne le rend pas encore).
+  groupée : une carte ordinaire, même notée 2 ou moins. Elle dit pourquoi elle est là, en nommant l'entreprise de la lettre
+  (`lettreAPuPartir`, `lettresAPuPartirPour`, migration `20261117510000`) : « Noté 1 sur 5 pour Charpente : il est là parce que
+  sa lettre a peut-être déjà été envoyée. » ; plusieurs : « … leurs lettres ont peut-être déjà été envoyées. »
 - **Le panneau « Non »** en « Toutes » nomme les bien notées : « Pour vos 5 entreprises, Charpente (5/5) comprise » (plus
   « dont 1 notée 4 ou 5 »).
 - **La reprise** le dit : « Vous reprenez à la carte 4 sur 12. » (message sans action) ; le bouton de l'accueil dit « Reprendre

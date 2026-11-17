@@ -54,6 +54,9 @@ const brute = (cle: string, sorte = "enquete") => ({
   relance_a_faire: false,
   listes: [sorte === "enquete" ? "a_trier" : "offres_a_decider", "nouveau"],
   note_tri: 3,
+  // 20261117510000 : la lettre qui a pu partir, sur la ligne et sur chaque note.
+  lettre_a_pu_partir: false,
+  notes: [],
 });
 
 test("lot 6 : l'écran garde l'ordre de la base, douze au plus, et sait ce qui reste à décider", async () => {
@@ -68,6 +71,7 @@ test("lot 6 : l'écran garde l'ordre de la base, douze au plus, et sait ce qui r
   // Les lignes de la base, dans son ordre (le tour s'y compose sur l'appareil, sans les passées du jour).
   assert.deepEqual(tour.lignes.slice(0, 2).map((l) => l.cle), ["p:[Essai] 00", "p:[Essai] 01"]);
   assert.equal(tour.lignes.length, 15);
+  assert.deepEqual([tour.lignes[0].lettreAPuPartir, tour.lignes[0].lettresAPuPartirPour], [false, []]);
   // La carte groupée de la base : son nombre vrai, ses premières lignes, son empreinte (renvoyée au geste).
   assert.deepEqual([tour.malNotes.total, tour.malNotes.lignes.length, tour.malNotes.empreinte], [2, 2, "e2"]);
   // Les nombres de la fin, ceux de la phrase du matin.
