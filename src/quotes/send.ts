@@ -59,7 +59,9 @@ type SentQuote = {
  * s'ouvrirait pas). Lu par la page du devis ; les envois appellent refusAuDepart, qui y ajoute les prix manquants.
  */
 export function linkSendLock(quote: { sent_at: string | null; outcome: string | null; accepted_at: string | null }): string | null {
-  return refusAuDepart({ ...quote, positions: [] })?.error ?? null;
+  // Seulement l'état du devis (signé, perdu) : les postes (aucun, prix manquant) sont refusés à l'envoi, avec leurs issues.
+  const unPosteChiffre = [{ designation: "-", quantity: 1, unit: null, unit_price: 1 }];
+  return refusAuDepart({ ...quote, positions: unPosteChiffre })?.error ?? null;
 }
 
 /** Refus d'un lien ou d'une remise en main propre pendant qu'un e-mail de ce devis est en route ou attend sa confirmation. */

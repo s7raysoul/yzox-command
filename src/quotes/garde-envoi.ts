@@ -55,7 +55,7 @@ export function refusDeLaBase(error: { code?: string } | null | undefined, signe
 
 /**
  * Refus d'un départ (e-mail, lien à partager, remis en main propre), dans cet ordre : devis signé, devis envoyé puis classé
- * « Perdu », poste sans prix ; null si rien ne s'y oppose. Les mêmes trois façons de partir l'appellent.
+ * « Perdu », aucun poste (ou seulement des options), poste sans prix ; null si rien ne s'y oppose. Les mêmes trois façons de partir l'appellent.
  */
 export function refusAuDepart(quote: {
   accepted_at: string | null;
@@ -67,7 +67,16 @@ export function refusAuDepart(quote: {
   if (quote.sent_at && quote.outcome === "perdu") {
     return { error: "Ce devis est classé « Perdu » dans le suivi : remettez-le à l'étape « Devis envoyé » avant de le renvoyer." };
   }
+  if (sansPoste(quote.positions)) return { error: AUCUN_POSTE };
   return refusPrixManquant(quote.positions);
+}
+
+/** Refus d'un devis qui n'a aucun poste du devis de base (rien, ou seulement des options) : il partirait à CHF 0.00. */
+export const AUCUN_POSTE = "Ce devis n'a encore aucun poste : ajoutez au moins un poste avant de l'envoyer. Rien n'est parti.";
+
+/** Le devis de base n'a aucun poste (vide, ou seulement des options). */
+export function sansPoste(positions: unknown): boolean {
+  return readPositions(positions).every((p) => p.option === true);
 }
 
 /** Refus d'un e-mail de devis qui porte encore un passage à compléter « […] » ; seul le repère du lien est permis. */

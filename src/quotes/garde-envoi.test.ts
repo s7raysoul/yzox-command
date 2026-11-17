@@ -50,3 +50,19 @@ test("e-mail du devis : un crochet « […] » resté dans l'objet ou le message
   assert.equal(refusDuMessage("Devis n° 2026-001", "Bonjour [à compléter],"), "Il reste « [à compléter] » dans le texte : complétez-le ou retirez les crochets. Rien n'est parti.");
   assert.match(refusDuMessage("Devis [numéro]", "Bonjour") ?? "", /\[numéro\]/);
 });
+
+test("un devis sans poste, ou qui n'a que des options, ne part pas (il partirait à CHF 0.00)", async () => {
+  const { AUCUN_POSTE, refusAuDepart } = await import("./garde-envoi");
+  const base = { accepted_at: null, sent_at: null, outcome: null };
+  assert.deepEqual(refusAuDepart({ ...base, positions: [] }), { error: AUCUN_POSTE });
+  assert.deepEqual(refusAuDepart({ ...base, positions: [{ designation: "Option (Essai)", quantity: 1, unit: null, unit_price: 50, option: true }] }), { error: AUCUN_POSTE });
+  assert.equal(refusAuDepart({ ...base, positions: [{ designation: "Poste (Essai)", quantity: 1, unit: null, unit_price: 50 }] }), null);
+});
+
+test("le verrou d'envoi montré par la page ne dit que l'état du devis (signé, perdu), jamais « aucun poste »", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const send = readFileSync(join(process.cwd(), "src/quotes/send.ts"), "utf8");
+  const lock = send.slice(send.indexOf("export function linkSendLock"), send.indexOf("export function linkSendLock") + 600);
+  assert.doesNotMatch(lock, /positions: \[\] \}/);
+});
