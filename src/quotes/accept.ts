@@ -502,7 +502,9 @@ export async function acceptQuote(token: string, input: AcceptInput, espace?: Es
     return { error: "L'acceptation n'a pas pu être enregistrée : réessayez dans un instant." };
   }
 
-  // Signé : plus de relance à valider ni de prochaine relance (permis sur un devis signé ; la base le fera aussi, 240000).
+  // Signé : plus de relance à valider ni de prochaine relance (permis sur un devis signé). La base ne l'efface pas encore :
+  // elle le fera dans la même écriture que la signature avec 20261117260000 (formes-base.md, r et v) ; tant que cette
+  // migration n'est pas dans la branche, le code l'efface ici, juste après.
   await Promise.all([
     admin.from("follow_ups").delete().eq("quote_id", quote.id).eq("status", "a_valider"),
     admin

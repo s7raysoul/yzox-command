@@ -100,3 +100,12 @@ test("signé sur papier : la prochaine relance est effacée avec la signature, e
   const apres = accept.slice(accept.indexOf('admin.rpc("accept_quote_signed"'));
   assert.match(apres, /\.update\(\{ next_action_on: null \}\)\s*\.eq\("id", quote\.id\)/);
 });
+
+test("accept.ts ne prétend pas que la base efface déjà la prochaine relance : le code l'efface, en attendant 20261117260000", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const accept = readFileSync(join(process.cwd(), "src/quotes/accept.ts"), "utf8");
+  assert.doesNotMatch(accept, /la base le fera aussi, 240000/);
+  assert.match(accept, /La base ne l'efface pas encore/);
+  assert.match(accept, /\.update\(\{ next_action_on: null \}\)/);
+});
