@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { ecarterRelancesAValider } from "@/followups/ecarter";
 import { requireUser } from "@/lib/auth";
 import { UUID_RE, isIsoDay } from "@/lib/validation";
 import { OUTCOME_CODES, nextMilestones, nextQuoteMilestones, parseChf, type OutcomeState } from "@/offers/outcomes";
@@ -56,6 +57,8 @@ export async function updateOutcome(draftId: string, _prev: OutcomeState, formDa
     .update({ ...form.fields, ...stamp, ...milestones })
     .eq("id", draftId);
   if (error) return { error: "Enregistrement impossible." };
+  // Gagné ou perdu : plus aucune relance proposée ne reste à envoyer (relecture du lot « ce qui manque », bloquant 1).
+  if (form.fields.outcome === "gagne" || form.fields.outcome === "perdu") await ecarterRelancesAValider(supabase, draftId);
   const members = draft.contact_id
     ? await supabase
         .from("offer_drafts")

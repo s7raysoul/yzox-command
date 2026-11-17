@@ -52,8 +52,8 @@ test("résultat d'une offre, carte : sans résultat « Gagnée » et « Perdue �
 
 test("résultat d'une offre, action : une offre déposée (ou partie) seulement, jamais vers l'ancien écran « Affaire gagnée »", () => {
   const action = readFileSync("src/app/(app)/_offre/resultat-actions.ts", "utf8");
-  assert.match(action, /d\.kind !== "offre"/);
-  assert.match(action, /!d\.depose_le && d\.status !== "envoye"/);
+  // Le comportement (offre déposée ou partie seulement, la course avec « Annuler le dépôt ») : resultat-serveur.test.ts.
+  assert.match(action, /noterResultatSur\(supabase, draftId, lu\.fields\)/);
   assert.ok(!/redirect\(/.test(action));
   assert.ok(!action.includes("/gagne/"));
   const page = readFileSync("src/app/(app)/(plein-ecran)/chantiers/[id]/offre/[companyId]/page.tsx", "utf8");

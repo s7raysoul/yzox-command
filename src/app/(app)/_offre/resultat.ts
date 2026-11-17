@@ -1,4 +1,4 @@
-import { formatChf, parseChf } from "@/offers/outcomes";
+import { formatChf, lireMontantChf } from "@/offers/outcomes";
 
 // Le résultat d'une offre d'appel d'offres (lot 8, point 1), module pur : ce que dit le formulaire « Gagnée » / « Perdue » de la
 // page de l'offre, et la phrase qui le redit. Mêmes colonnes et mêmes règles de montant que le suivi d'un envoi (outcome,
@@ -14,8 +14,10 @@ const ISSUES: readonly IssueOffre[] = ["gagne", "perdu", "en_attente"];
 export function lireResultat(formData: FormData): { error: string } | { fields: ResultatLu } {
   const outcome = String(formData.get("outcome") ?? "") as IssueOffre;
   if (!ISSUES.includes(outcome)) return { error: "Choisissez : gagnée ou perdue." };
-  const montant = parseChf(String(formData.get("outcome_amount") ?? ""));
-  if (montant !== null && (Number.isNaN(montant) || montant < 0)) return { error: "Montant illisible : indiquez un nombre en CHF, par exemple 85'000." };
+  // La borne du devis (10 000 000), entier ou deux décimales : chaque refus dit en clair.
+  const lu = lireMontantChf(String(formData.get("outcome_amount") ?? ""), "85'000");
+  if ("error" in lu) return { error: lu.error };
+  const montant = lu.montant;
   const note = String(formData.get("outcome_note") ?? "").trim();
   if (note.length > 2000) return { error: "La raison est trop longue (2000 caractères au plus)." };
   // « En attente » efface le résultat : ni montant ni raison ne restent.
@@ -36,3 +38,9 @@ export function messageResultat(outcome: IssueOffre, entreprise: string): string
   if (outcome === "perdu") return `Offre perdue : le chantier sort des étapes pour ${entreprise}.`;
   return "Résultat effacé : l'offre attend de nouveau la décision.";
 }
+
+/**
+ * « Effacer le résultat » se propose pour tout résultat noté, pas seulement gagnée ou perdue : une offre déposée avec
+ * « réponse », « visite » ou « devis » (noté dans l'ancien suivi) ne peut pas annuler son dépôt sans l'effacer d'abord.
+ */
+export const resultatAEffacer = (outcome: string | null | undefined) => Boolean(outcome) && outcome !== "en_attente";
