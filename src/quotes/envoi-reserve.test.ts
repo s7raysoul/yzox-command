@@ -211,3 +211,15 @@ test("le lien à partager et « main propre » prennent le verrou de l'e-mail av
     assert.match(corps, /rendreLeVerrou\(/);
   }
 });
+
+test("renvoyer : un message gardé dont le lien du client n'a pas pu être remis ne part jamais", async () => {
+  const { LIEN_A_REFAIRE } = await import("./lien-reserve");
+  const { ACCEPT_LINK_MARKER } = await import("./email");
+  const { depot, etat } = fausseBase();
+  etat.reservation = { ...preparation, text: `Voici le devis : ${ACCEPT_LINK_MARKER}`, reservedAt: new Date().toISOString() };
+  vieillir(etat, 6);
+  let envois = 0;
+  assert.deepEqual(await renvoyerEnvoi(depot, async () => (envois++, "id"), "q1", "c1"), { error: LIEN_A_REFAIRE });
+  assert.equal(envois, 0);
+  assert.notEqual(etat.reservation, null);
+});

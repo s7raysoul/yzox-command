@@ -28,7 +28,8 @@ import { quoteEmailHtml } from "./email-html";
 import { buildQuotePdf } from "./pdf";
 import { storeSentPresign } from "./presign";
 import { storeAcceptToken } from "./signals";
-import { encryptSecret } from "@/lib/crypto";
+import { decryptSecret, encryptSecret } from "@/lib/crypto";
+import { avecLeLien, sansLeLien } from "./lien-reserve";
 import { resolveQuoteSite } from "./site";
 
 // Envoi d'un devis sur plans au client, par e-mail, par un lien de signature que le patron partage lui-même, ou remis en
@@ -156,6 +157,15 @@ async function lireReservation(admin: SupabaseClient<Database>, quoteId: string)
     // Verrou d'un lien à partager ou d'une remise en main propre (formes-base.md q) : rien d'un e-mail à relire.
     return { reservedAt: data.reserved_at, datedAt: data.dated_at ?? data.reserved_at, version: data.version, canal, recipient: "", subject: "", text: "", html: "", acceptTokenHash: "", tokenEncrypted: "", acceptUntil: "", pdf: Buffer.alloc(0), fileName: "", presign: null };
   }
+  // Le message est gardé sans le lien du client (formes-base.md o) : le lien est refait depuis le jeton chiffré. Impossible à
+  // refaire (clé changée) : le repère reste, et « Renvoyer » refuse de partir (envoi-reserve.ts, lienManquant).
+  let lien: string | null = null;
+  try {
+    const { data: q } = await admin.from("quotes").select("company_id").eq("id", quoteId).maybeSingle();
+    if (q) lien = await adresseDuDevis(q.company_id, decryptSecret(data.token_encrypted));
+  } catch (e) {
+    console.error(`Devis ${quoteId} : lien du client impossible à refaire pour l'envoi réservé`, (e as Error).message);
+  }
   return {
     canal,
     reservedAt: data.reserved_at,
@@ -163,8 +173,8 @@ async function lireReservation(admin: SupabaseClient<Database>, quoteId: string)
     version: data.version,
     recipient: data.recipient,
     subject: data.subject,
-    text: data.text_body,
-    html: data.html_body,
+    text: lien ? avecLeLien(data.text_body, lien) : data.text_body,
+    html: lien ? avecLeLien(data.html_body, lien) : data.html_body,
     acceptTokenHash: data.accept_token_hash,
     tokenEncrypted: data.token_encrypted,
     acceptUntil: data.accept_until,
@@ -188,8 +198,9 @@ export function depotDuDevis(admin: SupabaseClient<Database> = createAdminClient
         p_dated_at: p.datedAt,
         p_recipient: p.recipient,
         p_subject: p.subject,
-        p_text_body: p.text,
-        p_html_body: p.html,
+        // Sans le lien du client : il n'est pas gardé en clair (formes-base.md o), lire le remet.
+        p_text_body: sansLeLien(p.text, p.lien),
+        p_html_body: sansLeLien(p.html, p.lien),
         p_accept_token_hash: p.acceptTokenHash,
         p_token_encrypted: p.tokenEncrypted,
         p_accept_until: p.acceptUntil,
@@ -321,6 +332,7 @@ export async function sendQuote(
       subject,
       text,
       html,
+      lien: url,
       acceptTokenHash: accept.hash,
       tokenEncrypted: encryptSecret(accept.token),
       acceptUntil: doc.validUntilDay,
