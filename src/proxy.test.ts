@@ -203,6 +203,26 @@ test("hôte client : accueil, connexion, /auth, /api, manifeste, service worker,
   );
 });
 
+test("hôte client : les anciennes adresses de l'outil (/tri, /projets, /projets/{id}, fiche complète…) → page neutre, sans renvoi", async () => {
+  // Les renvois de ces adresses sont des pages, servies après le proxy : rien dans next.config.ts, qui passerait avant lui.
+  const config = (await import("../next.config")).default;
+  assert.equal(config.redirects, undefined);
+  assert.equal(config.rewrites, undefined);
+  const ID = "11111111-1111-4111-8111-111111111111";
+  for (const variables of [APP, { APP_URL: "https://app.exemple.ch", APP_HOSTS: "app.exemple.ch, outil.exemple.ch", SITE_NAME: "yzox-command" }]) {
+    await avecVariables(variables, () =>
+      sansReseau(async () => {
+        for (const chemin of ["/tri", "/tri?reserve=1", "/tri/courrier", "/projets", "/projets?commune=", "/projets?q=pompe", "/projets?commune=Lancy&canton=GE", `/projets/${ID}`, `/projets/${ID}?fiche=complete`, `/projets/${ID}/contact`, `/projets/${ID}/offre/${ID}`, "/suivi?devis=x", "/gagne/devis/x", "/entreprises/feuille"]) {
+          const reponse = await proxy(requeteClient(chemin));
+          assert.equal(new URL(reponse.headers.get("x-middleware-rewrite")!).pathname, LIEN_INTROUVABLE, chemin);
+          assert.equal(reponse.headers.get("location"), null, chemin);
+          assert.equal(reponse.status, 200, chemin);
+        }
+      }),
+    );
+  }
+});
+
 test("hôte client : le lien d'un devis, ses fichiers et la vérification de l'adresse passent, sans session ni réseau", async () => {
   await avecVariables(APP, () =>
     sansReseau(async () => {

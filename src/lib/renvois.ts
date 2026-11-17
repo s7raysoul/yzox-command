@@ -4,6 +4,7 @@ import { UUID_RE } from "@/lib/validation";
 
 // Les anciennes adresses de l'outil (anciens écrans retirés au lot 8, ménage) et l'écran qui les remplace. Module pur : chaque
 // page ancienne ne fait plus que renvoyer ici (redirect), après le proxy, donc jamais sur l'adresse des devis d'un client.
+// Aucun renvoi dans next.config.ts : ceux-là passent avant le proxy, donc aussi chez le client.
 // Des liens anciens vivent dans les e-mails du matin déjà envoyés, les alertes reçues et le calendrier abonné : une ancienne
 // adresse mène toujours quelque part, même avec un identifiant inconnu ou abîmé (jamais une erreur).
 
@@ -31,6 +32,45 @@ function avec(chemin: string, params: Record<string, string | null>): string {
   for (const [cle, valeur] of Object.entries(params)) if (valeur) q.set(cle, valeur);
   const s = q.toString();
   return s ? `${chemin}${chemin.includes("?") ? "&" : "?"}${s}` : chemin;
+}
+
+/** Toute la requête reçue, clés répétées comprises, sauf les clés données. */
+function requete(r: Recherche, sauf: readonly string[] = []): string {
+  const q = new URLSearchParams();
+  for (const [cle, valeur] of Object.entries(r)) {
+    if (sauf.includes(cle) || valeur === undefined) continue;
+    for (const v of Array.isArray(valeur) ? valeur : [valeur]) q.append(cle, v);
+  }
+  return q.toString();
+}
+
+/** /tri (l'ancien Tri) : Nouveau, avec l'entreprise du lien. */
+export function renvoiTri(r: Recherche): string {
+  return avec("/chantiers?etape=nouveau", { entreprise: entrepriseDuLien(r) });
+}
+
+/**
+ * /projets (l'ancienne liste) : une recherche (?q=) ou une commune sans canton mènent à Chercher ; une commune avec son canton,
+ * à sa liste dans Chantiers ; tout le reste (rien, une commune vide, d'anciens filtres), à Chantiers. Chantiers relit lui-même
+ * la commune, le canton et les anciens filtres : la requête suit.
+ */
+export function renvoiAncienneListe(r: Recherche): string {
+  if (r.q !== undefined) {
+    const q = un(r.q);
+    return q ? `/chercher?${new URLSearchParams({ q })}` : "/chercher";
+  }
+  const commune = un(r.commune);
+  if (commune && r.canton === undefined) return `/chercher?${new URLSearchParams({ q: commune })}`;
+  const suite = requete(r, commune ? [] : ["commune"]);
+  return suite ? `/chantiers?${suite}` : "/chantiers";
+}
+
+/** /projets/{id} (l'ancienne fiche, ?fiche=complete compris) : la page du chantier, requête gardée ; abîmé : Chantiers. */
+export function renvoiAncienneFiche(id: string, r: Recherche): string {
+  const p = identifiant(id);
+  if (!p) return "/chantiers";
+  const suite = requete(r);
+  return suite ? `/chantiers/${p}?${suite}` : `/chantiers/${p}`;
 }
 
 /** /tri/courrier : les lettres à imprimer. */

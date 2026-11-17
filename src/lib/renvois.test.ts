@@ -4,6 +4,8 @@ import {
   renvoiAValider,
   renvoiAncienDevis,
   renvoiAncienEditeur,
+  renvoiAncienneFiche,
+  renvoiAncienneListe,
   renvoiCourrier,
   renvoiDevisDeLEntreprise,
   renvoiFeuille,
@@ -11,6 +13,7 @@ import {
   renvoiGagneEnvoi,
   renvoiNouveauDevis,
   renvoiSuivi,
+  renvoiTri,
 } from "./renvois";
 
 const P = "11111111-1111-4111-8111-111111111111";
@@ -76,16 +79,36 @@ test("ancien éditeur : la page de la lettre ou de l'offre selon le chantier ; c
   assert.equal(renvoiAncienEditeur("x", C, null, {}), "/chantiers");
 });
 
-test("next.config.ts : /projets et /projets/{id} (fiche complète comprise) mènent aux nouveaux écrans, requête gardée", async () => {
+test("/tri : Nouveau, avec l'entreprise du lien ; le reste de la requête de l'ancien Tri ne sert plus", () => {
+  assert.equal(renvoiTri({}), "/chantiers?etape=nouveau");
+  assert.equal(renvoiTri({ reserve: "1", carte: "x" }), "/chantiers?etape=nouveau");
+  assert.equal(renvoiTri({ entreprise: C }), `/chantiers?etape=nouveau&entreprise=${C}`);
+});
+
+test("/projets : recherche et commune sans canton vers Chercher, commune et canton vers sa liste, tout le reste vers Chantiers", () => {
+  assert.equal(renvoiAncienneListe({ q: "pompe", vue: "tous" }), "/chercher?q=pompe");
+  assert.equal(renvoiAncienneListe({ q: "" }), "/chercher");
+  assert.equal(renvoiAncienneListe({ commune: "Lancy" }), "/chercher?q=Lancy");
+  assert.equal(renvoiAncienneListe({ commune: "Lancy", canton: "GE", entreprise: C }), `/chantiers?commune=Lancy&canton=GE&entreprise=${C}`);
+  // Le cas qu'aucune règle de next.config.ts ne prenait : une commune vide (page introuvable avant).
+  assert.equal(renvoiAncienneListe({ commune: "" }), "/chantiers");
+  assert.equal(renvoiAncienneListe({ commune: " ", etat: "ecartes" }), "/chantiers?etat=ecartes");
+  assert.equal(renvoiAncienneListe({}), "/chantiers");
+  // Les anciens filtres suivent : Chantiers les relit (adresseDepuisAncienFiltre).
+  assert.equal(renvoiAncienneListe({ vue: "tous", entreprise: "toutes" }), "/chantiers?vue=tous&entreprise=toutes");
+  assert.equal(renvoiAncienneListe({ canton: ["VD", "GE"] }), "/chantiers?canton=VD&canton=GE");
+});
+
+test("/projets/{id} : la page du chantier, ?fiche=complete et la requête compris ; identifiant abîmé : Chantiers", () => {
+  assert.equal(renvoiAncienneFiche(P, {}), `/chantiers/${P}`);
+  assert.equal(renvoiAncienneFiche(P.toUpperCase(), { fiche: "complete", depuis: "agenda" }), `/chantiers/${P}?fiche=complete&depuis=agenda`);
+  assert.equal(renvoiAncienneFiche("pas-un-id", { fiche: "complete" }), "/chantiers");
+});
+
+test("next.config.ts ne renvoie rien : ses renvois passeraient avant le proxy, donc aussi chez le client", async () => {
   const config = (await import("../../next.config")).default;
-  const regles = (await config.redirects?.()) ?? [];
-  const fiche = regles.filter((r) => r.source === "/projets/:id");
-  assert.equal(fiche.length, 1);
-  assert.equal(fiche[0].destination, "/chantiers/:id");
-  // Plus d'exception pour ?fiche=complete : l'ancienne fiche n'existe plus.
-  assert.ok(!("missing" in fiche[0]) && !("has" in fiche[0]));
-  const liste = regles.filter((r) => r.source === "/projets");
-  assert.deepEqual(liste.map((r) => r.destination).sort(), ["/chantiers", "/chantiers", "/chercher", "/chercher?q=:commune"]);
+  assert.equal(config.redirects, undefined);
+  assert.equal(config.rewrites, undefined);
 });
 
 test("chaque ancienne page ne fait plus que son renvoi (après le proxy : jamais sur l'adresse des devis d'un client)", async () => {
@@ -101,6 +124,8 @@ test("chaque ancienne page ne fait plus que son renvoi (après le proxy : jamais
     [`${C}/entreprises/feuille/page.tsx`, "renvoiFeuille("],
     [`${C}/a-valider/page.tsx`, "renvoiAValider("],
     [`${C}/projets/[id]/offre/[companyId]/page.tsx`, "renvoiAncienEditeur("],
+    [`${C}/projets/page.tsx`, "renvoiAncienneListe("],
+    [`${C}/projets/[id]/page.tsx`, "renvoiAncienneFiche("],
   ];
   for (const [page, renvoi] of pages) {
     const texte = readFileSync(page, "utf8");
@@ -110,6 +135,9 @@ test("chaque ancienne page ne fait plus que son renvoi (après le proxy : jamais
     assert.deepEqual(readdirSync(dossier, { withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name), ["page.tsx"], dossier);
   }
   assert.ok(readFileSync(`${C}/gagne/[kind]/[id]/page.tsx`, "utf8").includes("renvoiGagneDevis("));
+  // /tri : son dossier garde des pièces de la lettre commune (return-check, reason-sheet…), la page ne fait que renvoyer.
+  const tri = readFileSync(`${C}/tri/page.tsx`, "utf8");
+  assert.ok(tri.includes("renvoiTri(") && tri.includes("redirect("));
   // /devis/nouveau reste une page de l'équipe pour le proxy (sinon elle passerait pour une page du client).
   assert.match(readFileSync("src/lib/chemins-client.ts", "utf8"), /const PAGES_EQUIPE = new Set\(\["\/devis\/nouveau"\]\);/);
 });

@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { renvoiAncienneListe } from "@/lib/renvois";
 import { sansCommentaires } from "@/outils-de-test/sans-commentaires";
 
 // Lot 7a : Chercher, Délais, Carte et Statistiques sont construits avec les pièces v4 (src/kit), mêmes règles que la coque et
@@ -69,11 +70,9 @@ test("les liens d'une commune mènent à sa liste dans Chantiers, avec son canto
   assert.match(palette, /return adresseCommune\(c\.commune, c\.canton\);/);
   assert.match(sansCommentaires("p.tsx", lire("chercher/page.tsx")), /adresseCommune\(c\.commune, c\.canton\)/);
   assert.match(sansCommentaires("p.tsx", lire("carte/carte-et-communes.tsx")), /adresseCommune\(nomCommune\(choisie\.label\), choisie\.key\.split\(":"\)\[0\], entreprise\)/);
-  // /projets?commune=…&canton=… mène à la liste de la commune, avant la règle sans canton (Chercher).
-  const config = readFileSync(join(racine, "next.config.ts"), "utf8");
-  const avecCanton = config.indexOf('{ type: "query", key: "canton" }');
-  const sansCanton = config.indexOf('destination: "/chercher?q=:commune"');
-  assert.ok(avecCanton > 0 && sansCanton > avecCanton);
+  // /projets?commune=…&canton=… mène à la liste de la commune ; sans canton, à Chercher (src/lib/renvois.ts).
+  assert.equal(renvoiAncienneListe({ commune: "Lancy", canton: "GE" }), "/chantiers?commune=Lancy&canton=GE");
+  assert.equal(renvoiAncienneListe({ commune: "Lancy" }), "/chercher?q=Lancy");
   // La page Chantiers ne fait que passer la main à la liste de la commune (ajout le plus petit, fichier commune.tsx à part).
   const chantiers = lire("chantiers/page.tsx");
   assert.equal(chantiers.match(/communeDemandee\(/g)?.length, 1);

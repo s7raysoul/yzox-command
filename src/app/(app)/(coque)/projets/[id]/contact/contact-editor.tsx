@@ -242,7 +242,7 @@ export function ContactEditor({
       );
   } else if (contact.status === "a_imprimer" && channel === "courrier" && !dirty) {
     primary = (
-      <ButtonLink href="/tri/courrier" variant="primary" icon={<Mailbox aria-hidden />} className="max-sm:order-first max-sm:w-full">
+      <ButtonLink href="/lettres-a-imprimer" variant="primary" icon={<Mailbox aria-hidden />} className="max-sm:order-first max-sm:w-full">
         Voir le courrier à poster
       </ButtonLink>
     );
@@ -297,7 +297,7 @@ export function ContactEditor({
         <Notice tone="success" icon={<CircleCheck aria-hidden />}>
           {sentence(`Envoyé${contact.sentAt ? ` le ${shortDate(contact.sentAt, today)}` : ""}${contact.sentVia ? ` ${VIA_LABELS[contact.sentVia] ?? ""}` : ""}`)}
           {contact.nextActionOn && ` ${sentence(`Prochaine action le ${shortDate(contact.nextActionOn, today)}`)}`}{" "}
-          <Link href="/suivi" className="font-medium underline">
+          <Link href="/chantiers?etape=contacte" className="font-medium underline">
             Voir le suivi
           </Link>
         </Notice>

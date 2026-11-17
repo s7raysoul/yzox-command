@@ -243,13 +243,10 @@ test("v3.5 n° 7 : « Ailleurs » se calcule clé par clé", { skip }, () => {
 });
 
 test("v3.5 n° 8 : l'ancienne page du Tri est retirée, son adresse mène toujours à Nouveau", { skip }, async () => {
-  // Lot 8 (ménage) : la page /tri n'est plus dans le code ; les liens anciens (raccourci de l'icône, e-mails du matin) passent
-  // par la redirection de next.config.ts, quelle que soit la requête (?reserve=1, ?carte=…).
-  assert.throws(() => read("src/app/(app)/(coque)/tri/page.tsx"));
-  const config = (await import("../next.config")).default;
-  const regles = (await config.redirects?.()) ?? [];
-  const tri = regles.filter((r) => r.source === "/tri");
-  assert.equal(tri.length, 1);
-  assert.equal(tri[0].destination, "/chantiers?etape=nouveau");
-  assert.ok(!("has" in tri[0]) && !("missing" in tri[0]), "la redirection vaut pour toute requête");
+  // Lot 8 (ménage) : la page /tri ne fait plus que renvoyer, après le proxy (jamais chez le client), quelle que soit la
+  // requête (?reserve=1, ?carte=…) ; les liens anciens (raccourci de l'icône, e-mails du matin) y mènent encore.
+  const page = read("src/app/(app)/(coque)/tri/page.tsx");
+  assert.match(page, /redirect\(renvoiTri\(await searchParams\)\)/);
+  const { renvoiTri } = await import("./lib/renvois");
+  assert.equal(renvoiTri({ reserve: "1", carte: "x" }), "/chantiers?etape=nouveau");
 });
