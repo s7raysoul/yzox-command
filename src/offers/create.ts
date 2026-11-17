@@ -1,4 +1,4 @@
-import { refusDeRefaire } from "./refaire";
+import { AU_COURRIER, refusDeRefaire } from "./refaire";
 import Anthropic from "@anthropic-ai/sdk";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { validDocuments } from "@/documents/expiring";
@@ -92,6 +92,8 @@ export async function createDraft(
   if (existing?.status === "envoye" && !replaceSent) return { error: "Ce message a déjà été envoyé : il n'est pas remplacé." };
   // Une lettre par la poste déjà postée ne se régénère pas (son texte est celui qui est parti).
   if (existing?.channel === "courrier" && existing.sent_at) return { error: "Cette lettre est postée : elle ne se régénère pas." };
+  // Au courrier à poster (prête, peut-être imprimée) : « Régénérer » de l'ancien éditeur suit la règle de « Refaire avec l'IA ».
+  if (existing?.kind === "prise_de_contact" && existing.channel === "courrier" && existing.status === "pret" && !existing.sent_at) return { error: AU_COURRIER };
 
   const [{ data: project }, { data: company }, { data: analysis }, { data: match }, { data: dossier }, documents] = await Promise.all([
     supabase.from("projects").select("*, architects(email, phone, address)").eq("id", projectId).maybeSingle(),

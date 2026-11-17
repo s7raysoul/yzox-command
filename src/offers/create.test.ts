@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createDraft, REFUS_EN_COURS, REFUS_NON_CONFIRME } from "./create";
+import { AU_COURRIER } from "./refaire";
 import { ENVOI_EN_COURS } from "./texte-envoi";
 
 // createDraft (« Régénérer avec l'IA ») avec un faux client et une fausse rédaction : aucun appel au service d'IA. Une offre
@@ -237,12 +238,12 @@ test("lettre régénérée : canal et destinataire recalculés tant qu'elle n'es
   assert.deepEqual(await createDraft(fauxClient(brouillon), P, C, null, { rediger: redaction().rediger }), {});
   const d = brouillon.offer_drafts[0];
   assert.deepEqual([d.channel, d.recipient_email, d.recipient_name, d.sent_via], ["email", "essai@example.invalid", null, null]);
-  // Au courrier à poster : il garde le sien.
+  // Au courrier à poster : elle ne se régénère plus (la règle de « Refaire avec l'IA ») ; tout reste, son destinataire compris.
   const auCourrier = enquete(false);
   auCourrier.offer_drafts.push(lettre({ status: "pret" }));
-  assert.deepEqual(await createDraft(fauxClient(auCourrier), P, C, null, { rediger: redaction().rediger }), {});
+  assert.deepEqual(await createDraft(fauxClient(auCourrier), P, C, null, { rediger: redaction().rediger }), { error: AU_COURRIER });
   const c = auCourrier.offer_drafts[0];
-  assert.deepEqual([c.channel, c.recipient_name, c.recipient_address], ["courrier", "[Essai] Requérant", "[Essai] Route 1\n1700 Fribourg"]);
+  assert.deepEqual([c.status, c.channel, c.recipient_name, c.recipient_address], ["pret", "courrier", "[Essai] Requérant", "[Essai] Route 1\n1700 Fribourg"]);
   // Partie par e-mail (régénération confirmée) : elle garde son destinataire, et sent_via repart à zéro.
   const partie = enquete(false);
   partie.offer_drafts.push(lettre({ status: "envoye", sent_at: "2026-11-10T09:00:00.000Z", channel: "email", recipient_email: "ancien@example.invalid", sent_via: "email" }));
@@ -271,11 +272,14 @@ test("lettre par la poste : postée, elle ne se régénère pas ; au courrier, e
   const r = redaction();
   assert.deepEqual(await createDraft(fauxClient(postee), P, C, null, { replaceSent: true, rediger: r.rediger }), { error: "Cette lettre est postée : elle ne se régénère pas." });
   assert.equal(r.appels, 0);
-  // Au courrier : régénérée, elle garde son destinataire et son e-mail vide (l'architecte a un e-mail dans enquete()).
+  // Au courrier à poster (« Régénérer » de l'ancien éditeur) : refusé avant toute rédaction, comme « Refaire avec l'IA » ;
+  // elle garde son destinataire et son e-mail vide (l'architecte a un e-mail dans enquete()).
   const auCourrier = enquete(false);
   auCourrier.offer_drafts.push(lettre({ status: "pret" }));
-  assert.deepEqual(await createDraft(fauxClient(auCourrier), P, C, null, { rediger: redaction().rediger }), {});
-  assert.deepEqual([auCourrier.offer_drafts[0].channel, auCourrier.offer_drafts[0].recipient_email], ["courrier", null]);
+  const r2 = redaction();
+  assert.deepEqual(await createDraft(fauxClient(auCourrier), P, C, null, { replaceSent: true, rediger: r2.rediger }), { error: AU_COURRIER });
+  assert.equal(r2.appels, 0);
+  assert.deepEqual([auCourrier.offer_drafts[0].status, auCourrier.offer_drafts[0].channel, auCourrier.offer_drafts[0].recipient_email], ["pret", "courrier", null]);
 });
 
 test("régénérer : le nouveau texte n'est ni « ouvert dans la messagerie », ni complété par la carte (trace vidée)", async () => {
