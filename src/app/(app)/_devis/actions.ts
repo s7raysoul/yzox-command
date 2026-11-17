@@ -39,6 +39,8 @@ import { refusHorsEquipe } from "@/lib/equipe";
 import { arreterLecture, lireLaLecture, phraseDeLaLecture, reprendreApresEchec, type EtatLecture } from "@/quotes/lecture-plans";
 import { MAX_QUOTE_COMPANIES } from "@/quotes/limits";
 import { copierLesPlans } from "@/quotes/plans-copie";
+import { copyDossierPlans } from "@/dossiers/plans";
+import { hasPublishedPlan, SITN_PLAN_UNAVAILABLE, storePublishedPlan } from "@/quotes/sitn-plan";
 import { isPlanFolder, listPlans } from "@/quotes/storage";
 
 // Actions serveur du devis pour les écrans v4 (lot 5). Chacune relit le devis avec la session de l'équipe et rend
@@ -217,6 +219,10 @@ export type DevisSurPlans = DevisVide & {
   folder: string;
   /** Les travaux à chiffrer sur ces plans : l'IA ne chiffre que ce qui est décrit (obligatoire). */
   description: string;
+  /** Neuchâtel : joindre le plan publié par le SITN pour le chantier (`projectId`), comme l'ancien « Nouveau devis ». */
+  publishedPlan?: boolean;
+  /** Appel d'offres : les plans gardés du dossier du chantier (identifiants de project_plan_files) à joindre. */
+  dossierPlans?: string[];
 };
 
 /**
@@ -240,14 +246,30 @@ export async function creerUnDevisSurPlans(input: DevisSurPlans): Promise<Result
   if (description.length > 10_000) return { error: "La description est trop longue (10 000 caractères au maximum)." };
   // Sans clé, aucune lecture ne partirait : refusé avant de créer un devis.
   if (!process.env.ANTHROPIC_API_KEY) return { error: "Clé API Anthropic manquante." };
-  const admin = createAdminClient();
-  const plans = await listPlans(admin, folder);
-  if ("error" in plans) return { error: plans.error };
   // Une bibliothèque vide ne chiffrerait rien (lecture seule de price_items, comme l'ancien « Nouveau devis »).
   for (const id of ids) {
     const { count } = await supabase.from("price_items").select("id", { count: "exact", head: true }).eq("company_id", id);
     if (!count) return { error: "Bibliothèque de prix vide : ajoutez d'abord les prix de l'entreprise." };
   }
+  const admin = createAdminClient();
+  // Plans venus du chantier (plan publié du SITN, plans gardés du dossier d'appel d'offres), copiés dans le même dossier
+  // que ceux déposés, avant toute création : les mêmes fonctions que l'ancien « Nouveau devis » (startQuotes).
+  const projectId = input.projectId && UUID_RE.test(String(input.projectId)) ? String(input.projectId) : null;
+  const dossierPlans = Array.isArray(input.dossierPlans) ? input.dossierPlans.map(String) : [];
+  if ((input.publishedPlan === true || dossierPlans.length > 0) && !projectId) return { error: "Chantier introuvable : rouvrez le devis depuis le chantier." };
+  if (projectId && input.publishedPlan === true) {
+    const { data: project } = await supabase.from("projects").select("id, source, source_ref, raw, inquiry_end").eq("id", projectId).maybeSingle();
+    if (!project) return { error: "Chantier introuvable : rouvrez le devis depuis le chantier." };
+    if (!hasPublishedPlan(project) || !project.source_ref) return { error: SITN_PLAN_UNAVAILABLE };
+    const sitn = await storePublishedPlan(admin, folder, project.source_ref);
+    if (sitn.error) return { error: sitn.error };
+  }
+  if (projectId && dossierPlans.length > 0) {
+    const copie = await copyDossierPlans(supabase, admin, projectId, dossierPlans, folder);
+    if (copie.error) return { error: copie.error };
+  }
+  const plans = await listPlans(admin, folder);
+  if ("error" in plans) return { error: plans.error };
 
   const quoteIds: string[] = [];
   const erreurs: string[] = [];

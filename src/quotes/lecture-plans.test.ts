@@ -83,9 +83,11 @@ test("« Partir des plans » en un geste : tout est contrôlé avant de créer u
   const actions = readFileSync(join(process.cwd(), "src/app/(app)/_devis/actions.ts"), "utf8");
   const a = actions.slice(actions.indexOf("export async function creerUnDevisSurPlans("), actions.indexOf("export async function suivreLaLecture("));
   const premiereCreation = a.indexOf("creerDevisVide(");
-  for (const garde of ["refusHorsEquipe(", "isPlanFolder(ids[0], folder)", "Décrivez les travaux", "ANTHROPIC_API_KEY", "listPlans(admin, folder)", 'from("price_items")']) {
+  for (const garde of ["refusHorsEquipe(", "isPlanFolder(ids[0], folder)", "Décrivez les travaux", "ANTHROPIC_API_KEY", 'from("price_items")', "storePublishedPlan(", "copyDossierPlans(", "listPlans(admin, folder)"]) {
     assert.ok(a.indexOf(garde) > 0 && a.indexOf(garde) < premiereCreation, garde);
   }
+  // La bibliothèque est vérifiée avant d'aller chercher le plan du SITN (rien à effacer après un refus).
+  assert.ok(a.indexOf('from("price_items")') < a.indexOf("storePublishedPlan("));
   // La lecture : joindreDesPlans (verrou du statut, jamais deux fois les mêmes plans), une copie des plans par entreprise.
   assert.match(a, /joindreDesPlans\(cree\.quoteId, \{ version: lu\?\.version \?\? 0, folder: copie\.folder, description \}\)/);
   assert.match(a, /i === 0 \? \{ folder \} : await copierLesPlans\(admin, folder, companyId\)/);
