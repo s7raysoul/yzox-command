@@ -23,3 +23,26 @@ export async function remettreRelancesAValider(supabase: Client, ids: readonly s
   const { error } = await supabase.from("follow_ups").update({ status: "a_valider" }).in("id", [...ids]).eq("status", "ignore");
   if (error) console.error("Relances proposées non remises", { code: error.code ?? null });
 }
+
+/**
+ * « Ne pas relancer » (la relance proposée écartée) : la relance quitte la liste sans partir, et la date de relance de sa lettre
+ * ou de son offre, quand elle est arrivée (aujourd'hui ou passée), est effacée — sinon la lettre resterait « à relancer » sans
+ * plus rien à faire (la tâche du matin ne repropose pas une relance déjà écartée). Une date à venir, posée par le patron, reste.
+ */
+export async function ecarterUneRelance(supabase: Client, followUpId: string, aujourdhui: string): Promise<{ error?: string; message?: string }> {
+  const { data, error } = await supabase.from("follow_ups").update({ status: "ignore" }).eq("id", followUpId).eq("status", "a_valider").select("draft_id");
+  if (error) return { error: "Impossible d'écarter cette relance." };
+  if (!data?.length) return { error: "Cette relance n'est plus proposée : rechargez la page." };
+  const draftId = data[0].draft_id;
+  if (draftId) await supabase.from("offer_drafts").update({ next_action_on: null }).eq("id", draftId).lte("next_action_on", aujourdhui);
+  return { message: "Écartée." };
+}
+
+/**
+ * Après « Offre déposée » : plus de date de relance sur l'offre (la tâche du matin ne propose jamais de relance pour une offre :
+ * elle resterait « à relancer » sans rien à faire). Seulement une offre bien déposée.
+ */
+export async function sansRelanceApresDepot(supabase: Client, draftId: string): Promise<void> {
+  const { error } = await supabase.from("offer_drafts").update({ next_action_on: null }).eq("id", draftId).eq("kind", "offre").not("depose_le", "is", null).not("next_action_on", "is", null);
+  if (error) console.error("Date de relance de l'offre déposée non effacée", { code: error.code ?? null });
+}

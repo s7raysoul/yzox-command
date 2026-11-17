@@ -2,7 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { confirmFollowUpSent, recordFollowUpSent, sendFollowUp } from "@/followups/send";
+import { ecarterUneRelance } from "@/followups/ecarter";
 import { requireUser } from "@/lib/auth";
+import { todayZurich } from "@/lib/format";
 import { UUID_RE, isEmail } from "@/lib/validation";
 
 export type FollowUpState = { error?: string; message?: string } | null;
@@ -48,13 +50,10 @@ export async function saveFollowUp(followUpId: string, _prev: FollowUpState, for
 export async function ignoreFollowUp(followUpId: string): Promise<FollowUpState> {
   const { supabase } = await requireUser();
   if (!UUID_RE.test(followUpId)) return { error: "Relance introuvable." };
-  const { error } = await supabase
-    .from("follow_ups")
-    .update({ status: "ignore" })
-    .eq("id", followUpId)
-    .eq("status", "a_valider");
+  // La date de relance arrivée de sa lettre est effacée avec (sinon « à relancer » pour rien) : ecarterUneRelance.
+  const r = await ecarterUneRelance(supabase, followUpId, todayZurich());
   revalidateFollowUps();
-  return error ? { error: "Impossible d'écarter cette relance." } : { message: "Écartée." };
+  return r;
 }
 
 /** « Valider et envoyer » directement depuis la liste, sans ouvrir la relance. */
