@@ -131,7 +131,7 @@ export function LignesADecider({
     // « Toutes » : seulement les entreprises encore à décider (celles que compte la note de la ligne) ; les autres se lisent
     // sur la page du chantier.
     const noteChoisie = idChoisie ? (ligne.notes.find((n) => n.entreprise === idChoisie) ?? null) : null;
-    const notes = ligne.notes.length === 0 ? null : idChoisie ? <NoteChoisie note={noteChoisie} /> : <ResumeNotes notes={notesADecider(ligne)} />;
+    const notes = ligne.notes.length === 0 ? null : idChoisie ? <NoteChoisie note={noteChoisie} /> : <ResumeNotes notes={notesADecider(ligne)} max={surTuile ? 1 : undefined} />;
     // La raison de la note de l'entreprise choisie : sur toute la largeur, coupée entre deux mots (deux lignes au téléphone).
     // « Toutes » : les entreprises qui ont déjà décidé, en gris (« Chauffage : écarté »), pour reconnaître un avis redescendu.
     const decisees = !idChoisie && !enPlace ? deciseesEnClair(ligne) : null;

@@ -286,7 +286,7 @@ test("carte groupée : le nombre, pour qui, deux temps au-delà de vingt, la lis
   assert.equal(t.detail, "chantiers qui ferment d'ici après-demain, notés 2 sur 5 ou moins pour chacune de vos entreprises");
   assert.equal(texteGroupe(124, { pour: "Charpente", montrees: 50 }).detail, "chantiers qui ferment d'ici après-demain, notés 2 sur 5 ou moins pour Charpente");
   assert.equal(t.confirmer, "Confirmer : écarter les 53");
-  assert.equal(t.non, "Les laisser dans la liste");
+  assert.equal(t.non, "Non, les laisser");
   assert.equal(t.liste, "Voir la liste");
   assert.equal(t.masquer, "Masquer la liste");
   assert.equal(t.autres, "et 3 autres");

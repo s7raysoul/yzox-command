@@ -858,7 +858,7 @@ export function Decisions({
   // chantier suit, sur deux lignes au plus.
   const titreEcarte = l ? titreAffiche(l) : null;
   /** Ce que dit le panneau « Remettre à trier » de sa portée : celle que le serveur a lue pour l'écran (reprise.pour). */
-  const porteeReprise = (r: Reprise) => (r.pour ? ` Pour ${nomComplet(r.pour) ?? "cette entreprise"} seulement : le chantier reste tel quel pour les autres.` : " Pour tout le groupe.");
+  const porteeReprise = (r: Reprise) => (r.pour ? ` Pour ${nomComplet(r.pour) ?? "cette entreprise"} seulement : le chantier reste tel quel pour les autres.` : entreprises.length > 1 ? ` Pour vos ${entreprises.length} entreprises.` : "");
 
   return (
     <Contexte value={valeur}>

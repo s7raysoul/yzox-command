@@ -389,7 +389,7 @@ export function texteGroupe(n: number, o: { pour: string; montrees: number }): {
     question: un ? "L'écarter ?" : "Les écarter tous ?",
     oui: un ? "Oui, l'écarter" : "Oui, les écarter",
     confirmer: n > ECART_GROUPE_EN_DEUX_TEMPS ? `Confirmer : écarter les ${n}` : null,
-    non: un ? "Le laisser dans la liste" : "Les laisser dans la liste",
+    non: un ? "Non, le laisser" : "Non, les laisser",
     liste: un ? "Le voir" : "Voir la liste",
     masquer: un ? "Le masquer" : "Masquer la liste",
     autres: n > o.montrees ? `et ${n - o.montrees} ${n - o.montrees > 1 ? "autres" : "autre"}` : null,
