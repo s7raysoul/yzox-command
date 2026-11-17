@@ -127,4 +127,4 @@ function connexion({ session, vers }: { session?: SessionRefusee; vers: string }
  * L'adresse demandée, posée par le proxy sur chaque requête de l'outil (jamais reçue du dehors : effacée avant), pour que
  * requireUser, qui ne connaît pas l'adresse, y ramène après la connexion.
  */
-export const ENTETE_ADRESSE = "x-erigo-adresse";
+export const ENTETE_ADRESSE = "x-adresse-demandee";
