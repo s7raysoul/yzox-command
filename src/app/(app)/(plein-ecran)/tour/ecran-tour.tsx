@@ -156,9 +156,13 @@ export function EcranTour({
       setReprise(texte ? { texte, cle: repris.cles[repris.position] } : null);
     } else if (aLaGroupee) {
       setTour({ decisions: [], etat: aLaGroupee });
+      setReprise(null);
     } else {
       const decisions = composerTour(lignesDuTour, passesDuJour);
       setTour({ decisions, etat: debutTour(decisions.map((d) => d.ligne.cle)) });
+      // Un tour recomposé (« Continuer », « Revoir les chantiers passés ») ne reprend rien : l'annonce d'une reprise d'avant
+      // ne revient pas sur la même carte (petites gênes, 7a : « Vous reprenez à la carte 2 sur 12 » après « Revoir »).
+      setReprise(null);
     }
   }
   const etat = tour?.etat ?? debutTour([]);
@@ -201,13 +205,16 @@ export function EcranTour({
   // une seconde fois, sinon l'écran défile trop et le haut de la carte passe sous la barre du haut.
   // L'heure du changement de carte : les appuis sur les réponses sont ignorés un instant (appuiPermisDansLeTour).
   const question = useRef<HTMLHeadingElement>(null);
+  // La question et sa ligne dessous (« Une lettre se prépare… Rien n'est envoyé. ») : ramenées ensemble au-dessus du message
+  // (petites gênes, 7b : le message du geste précédent cachait la ligne).
+  const blocQuestion = useRef<HTMLDivElement>(null);
   const carteDepuis = useRef(0);
   useEffect(() => {
     carteDepuis.current = Date.now();
     const q = question.current;
     if (!q) return;
     q.focus({ preventScroll: true });
-    const t = setTimeout(() => q.scrollIntoView({ block: "nearest" }), 80);
+    const t = setTimeout(() => (blocQuestion.current ?? q).scrollIntoView({ block: "nearest" }), 80);
     return () => clearTimeout(t);
   }, [cle]);
   /** Un appui sur les réponses compte-t-il ? Seulement passé l'instant qui suit un changement de carte (lu au moment de l'appui). */
@@ -309,14 +316,16 @@ export function EcranTour({
   return (
     <Cadre etat={etat} annonce={annonceDeReprise(reprise, cle)}>
       <CarteDecision ligne={ligne} jour={jour} entreprises={entreprises} idChoisie={idChoisie} />
-      <h2
-        ref={question}
-        tabIndex={-1}
-        className="scroll-mt-28 px-5 pt-6 text-[24px] leading-tight font-bold tracking-[-0.01em] text-balance text-encre outline-none lg:px-1 lg:pt-8 lg:text-[28px] serre:pt-4 serre:text-[21px]"
-      >
-        {texteQuestion}
-      </h2>
-      {lettres && !ecrit && <p className="mx-5 mt-1.5 text-courant text-encre-2 lg:mx-1 serre:mt-1">{lettres}</p>}
+      <div ref={blocQuestion} className="scroll-mt-28">
+        <h2
+          ref={question}
+          tabIndex={-1}
+          className="scroll-mt-28 px-5 pt-6 text-[24px] leading-tight font-bold tracking-[-0.01em] text-balance text-encre outline-none lg:px-1 lg:pt-8 lg:text-[28px] serre:pt-4 serre:text-[21px]"
+        >
+          {texteQuestion}
+        </h2>
+        {lettres && !ecrit && <p className="mx-5 mt-1.5 text-courant text-encre-2 lg:mx-1 serre:mt-1">{lettres}</p>}
+      </div>
       {erreur && (
         <p role="alert" className="mx-5 mt-2 text-courant font-semibold text-erreur lg:mx-1">
           {erreur}

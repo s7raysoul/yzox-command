@@ -32,6 +32,7 @@ import type { Connu } from "@/lettres/passages";
 import { avecRetour } from "@/lettres/retour";
 import { AVerifier } from "@/app/(app)/_lettres/a-verifier";
 import { texteSoumissionnaire } from "@/offers/bidder";
+import { ficheHref } from "@/offers/readiness";
 import { AjouterReference } from "@/app/(app)/_offre/ajouter-reference";
 import { AjouterUneSerie } from "@/app/(app)/_offre/ajouter-serie";
 import { CarteCtx, PanneauTrou, Paragraphes } from "../../lettre/[companyId]/ecran-lettre";
@@ -831,9 +832,13 @@ function CartePieces({ d }: { d: DonneesOffre }) {
       </div>
       <AjouterReference companyId={d.companyId} nom={d.entreprise.court} />
       <RenseignementsDuSoumissionnaire d={d} />
-      <Link href={avecRetour(`/carte-entreprise/${d.companyId}`, `/chantiers/${d.projectId}/offre/${d.companyId}`)} className="flex min-h-12 items-center px-[18px] text-courant font-bold text-action-texte hover:underline">
-        {`La carte ${deNom(d.entreprise.court)}`}
-      </Link>
+      {/* Petites gênes (6) : « La carte de … » sous « Compléter la fiche de … » faisait deux mots proches côte à côte ; elle
+          ne reste que quand rien ne manque au soumissionnaire. */}
+      {!texteSoumissionnaire(d.soumissionnaire, deNom(d.entreprise.court)) && (
+        <Link href={avecRetour(`/carte-entreprise/${d.companyId}`, `/chantiers/${d.projectId}/offre/${d.companyId}`)} className="flex min-h-12 items-center px-[18px] text-courant font-bold text-action-texte hover:underline">
+          {`La carte ${deNom(d.entreprise.court)}`}
+        </Link>
+      )}
     </Carte>
   );
 }
@@ -850,11 +855,11 @@ function RenseignementsDuSoumissionnaire({ d }: { d: DonneesOffre }) {
     <div className="border-t border-filet px-[18px] pt-2.5 pb-1">
       <p className="text-courant font-bold">Renseignements du soumissionnaire</p>
       <p className="text-second text-encre-2">{texte}</p>
-      {d.soumissionnaire.fiche.length > 0 && (
-        <Link href={avecRetour(`/entreprises/${d.companyId}`, retour)} className="inline-flex min-h-12 items-center text-courant font-bold text-action-texte hover:underline">
-          {`Compléter la fiche ${deNom(d.entreprise.court)}`}
-        </Link>
-      )}
+      {/* Un seul geste, le mot du reste de l'application (« Compléter la fiche », ficheHref) : /completer mène là où le premier
+          manque se saisit (la carte, sinon le bloc administratif), et le retour ramène à cette offre. */}
+      <Link href={avecRetour(ficheHref(d.companyId), retour)} className="inline-flex min-h-12 items-center text-courant font-bold text-action-texte hover:underline">
+        {`Compléter la fiche ${deNom(d.entreprise.court)}`}
+      </Link>
     </div>
   );
 }

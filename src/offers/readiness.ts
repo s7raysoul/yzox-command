@@ -96,3 +96,12 @@ export function phraseFeuille(trous: number, lettres: number): string {
   return `Vos réponses compléteront ${trous} ${plural(trous, "passage", "passages")} dans ${lettres} ${plural(lettres, "lettre", "lettres")}.`;
 }
 
+
+/**
+ * « Compléter la fiche » d'une entreprise : /entreprises/<id>/completer regarde, au moment du clic, ce qui manque et mène à
+ * la carte de l'entreprise (raison sociale, adresse, téléphone, e-mail, qui signe), sinon au bloc « Renseignements
+ * administratifs » de sa page (les autres renseignements que le Word reprend).
+ */
+export function ficheHref(companyId: string) {
+  return `/entreprises/${companyId}/completer`;
+}

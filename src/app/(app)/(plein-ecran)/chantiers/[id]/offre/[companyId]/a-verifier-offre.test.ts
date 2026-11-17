@@ -17,5 +17,7 @@ test("offre : « À vérifier » avec les notes encore vraies, là où l'on reli
 test("offre : les renseignements du soumissionnaire qui manquent, et la fiche pour ce que la carte n'a pas", () => {
   assert.match(page, /soumissionnaire: manquesDuSoumissionnaire\(company\)/);
   assert.match(ecran, /<RenseignementsDuSoumissionnaire d=\{d\} \/>/);
-  assert.match(ecran, /avecRetour\(`\/entreprises\/\$\{d\.companyId\}`, retour\)/);
+  // Petites gênes (6) : un seul geste, « Compléter la fiche de … », par /entreprises/<id>/completer (la carte s'il lui manque
+  // quelque chose, sinon le bloc administratif), avec le retour vers l'offre.
+  assert.match(ecran, /avecRetour\(ficheHref\(d\.companyId\), retour\)/);
 });
