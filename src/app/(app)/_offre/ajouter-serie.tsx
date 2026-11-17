@@ -11,8 +11,8 @@ import { phraseDuStockage } from "@/estimates/envoi-fichier";
 import { ajouterSerie } from "@/app/(app)/_bordereau/actions";
 
 // « Ajouter une autre série de prix » sur l'offre (dernier tour du lot 4), même après le chiffrage : une série arrivée plus tard
-// (un rectificatif) se dépose au même endroit que pour un chiffrage, puis ajouterSerie la garde pour le chantier sans rien
-// chiffrer. Elle devient « la plus récente » : l'offre propose alors « Chiffrer celle-ci » ou « Garder celle-ci ». Un refus
+// (un rectificatif) se dépose au même endroit que pour un chiffrage, puis ajouterSerie la garde pour cette entreprise seule, sans
+// rien chiffrer. Elle devient « la plus récente » : l'offre propose alors « Chiffrer celle-ci » ou « Garder celle-ci ». Un refus
 // (offre déposée, pas d'offre, délai passé) se dit avec la phrase de l'action, et reste à l'écran.
 
 export function AjouterUneSerie({ projectId, companyId }: { projectId: string; companyId: string }) {
@@ -78,7 +78,9 @@ export function AjouterUneSerie({ projectId, companyId }: { projectId: string; c
   return (
     <div className="mx-3.5 mb-3 flex flex-col gap-2 rounded-tuile bg-carte-2 px-4 py-3">
       <p className="text-courant font-semibold">Une autre série de prix (un rectificatif, un autre lot)</p>
-      <p className="text-second text-encre-2">Elle est gardée pour le chantier, sans rien chiffrer&nbsp;: vous choisissez ensuite de la chiffrer ou de garder celle d&apos;avant.</p>
+      {/* Pour cette entreprise seulement (20261117340000 : dossier_series.company_id) ; « pour le chantier » laissait croire que
+          les autres entreprises la verraient (vu au navigateur, étape 16). */}
+      <p className="text-second text-encre-2">Elle ne vaut que pour cette offre, sans rien chiffrer&nbsp;: vous choisissez ensuite de la chiffrer ou de garder celle d&apos;avant.</p>
       <label className="flex flex-col gap-1.5">
         <span className="text-second font-semibold text-encre-2">Excel (.xlsx, .xlsm) ou CSV, 20 Mo au plus</span>
         <input
