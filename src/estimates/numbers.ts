@@ -103,3 +103,11 @@ export function indexPrice(price: number, percent: number) {
   const factor = 10 ** decimals;
   return Math.max(0, Math.round(Number((price * (1 + percent / 100) * factor).toPrecision(12))) / factor);
 }
+
+/**
+ * La limite d'un prix unitaire, la même partout (la saisie dans l'offre, la bibliothèque de prix, le remplissage du bordereau) :
+ * au-delà, c'est une erreur de saisie ou de lecture. Dix millions de CHF par unité couvre un forfait d'un grand chantier.
+ */
+export const PRIX_UNITAIRE_MAX = 10_000_000;
+/** « 10 000 000 CHF » : la limite dite au patron. */
+export const PRIX_UNITAIRE_MAX_TEXTE = "10 000 000 CHF";

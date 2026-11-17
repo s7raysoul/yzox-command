@@ -1,4 +1,4 @@
-import { parseSwissNumber, prixExact } from "./numbers";
+import { PRIX_UNITAIRE_MAX, PRIX_UNITAIRE_MAX_TEXTE, parseSwissNumber, prixExact } from "./numbers";
 import type { EstimatePosition } from "./positions";
 
 // Les prix saisis dans le tableau du chiffrage (module pur). Chaque champ se rattache à son poste par sa feuille et sa ligne,
@@ -9,7 +9,6 @@ import type { EstimatePosition } from "./positions";
 export const clePoste = (p: Pick<EstimatePosition, "row" | "feuille_rang">) => `${p.feuille_rang ?? 1}-${p.row}`;
 
 export const CHIFFRAGE_REFAIT = "Le chiffrage a été refait entre-temps : rechargez.";
-const PRIX_MAX = 1_000_000_000;
 
 /**
  * Les prix saisis (index du poste → prix, null = vide), d'après les champs « price_<clé> » du formulaire et la date « lu » du
@@ -46,8 +45,12 @@ export function lirePrixSaisis(
 export function lirePrix(p: Pick<EstimatePosition, "position" | "row">, valeur: string): { prix: number | null } | { error: string } {
   const label = p.position ?? `ligne ${p.row}`;
   const price = parseSwissNumber(valeur);
-  if (price !== null && (Number.isNaN(price) || price < 0 || price > PRIX_MAX)) {
+  if (price !== null && (Number.isNaN(price) || price < 0)) {
     return { error: `Prix invalide pour la position ${label} : indiquez un montant en CHF, par exemple 45.50.` };
+  }
+  // La même limite que le remplissage du bordereau (PRIX_UNITAIRE_MAX) : jamais un prix accepté ici puis refusé au fichier.
+  if (price !== null && price > PRIX_UNITAIRE_MAX) {
+    return { error: `Prix trop élevé pour la position ${label} : ${PRIX_UNITAIRE_MAX_TEXTE} au plus par unité. Vérifiez le montant.` };
   }
   if (price !== null && prixExact(price) !== price) {
     return { error: `Prix de la position ${label} : 4 décimales au plus (par exemple 0.0245).` };

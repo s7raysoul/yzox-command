@@ -2,7 +2,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { NOM_APPLICATION } from "@/brand/nom";
 import { apercuBordereau, confirmationValable, type ConfirmationApercu } from "./apercu";
 import { empreinteFichier, nomDuFichier } from "./lecture";
-import { formatQuantity, normalizeUnit, prixExact } from "./numbers";
+import { formatQuantity, normalizeUnit, prixExact, PRIX_UNITAIRE_MAX, PRIX_UNITAIRE_MAX_TEXTE } from "./numbers";
 import { texteComparable, type EstimatePosition, type LectureBordereau } from "./positions";
 
 // Remplir le bordereau de l'adjudicateur avec les prix de l'entreprise (lot 4, accord du patron du 16.11.2026), module pur.
@@ -88,7 +88,7 @@ const CASE = {
   zeroSaisi: "Prix à 0 saisi par vous.",
   faible: "À vérifier : le rapprochement avec votre bibliothèque est peu sûr. Mettez le prix à la main si c'est le bon.",
   regie: "En régie : à remplir par vous.",
-  horsLimites: "Prix hors limites : à vérifier et à remplir par vous.",
+  horsLimites: `Prix au-dessus de ${PRIX_UNITAIRE_MAX_TEXTE} par unité : à vérifier et à remplir par vous.`,
   deuxLignes: "Poste écrit sur deux lignes : à remplir par vous.",
   verrouillee: "Case verrouillée par l'adjudicateur.",
   fusion: "Case cachée par une fusion de cellules.",
@@ -120,8 +120,6 @@ const CONSEIL_SANS_RECALCUL =
 // Garde-fous du dépliage (bombe ZIP) : un vrai bordereau a quelques dizaines de parties et quelques mégaoctets.
 const MAX_PARTIES = 5000;
 const MAX_DEPLIE = 300 * 1024 * 1024;
-// Un prix unitaire plus grand est une erreur de saisie ou de lecture.
-const PRIX_MAX = 100_000_000;
 
 const REGIE = /\bregie\b/;
 const sansAccents = (s: string) =>
@@ -722,7 +720,7 @@ export function remplirBordereau({
       vide(CASE.tropPetit);
       continue;
     }
-    if (prix > PRIX_MAX) {
+    if (prix > PRIX_UNITAIRE_MAX) {
       vide(CASE.horsLimites);
       continue;
     }

@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Tables, TablesInsert } from "@/lib/database.types";
-import { parseSwissNumber } from "./numbers";
+import { parseSwissNumber, PRIX_UNITAIRE_MAX, PRIX_UNITAIRE_MAX_TEXTE } from "./numbers";
 import { PRICE_LIST_COLUMNS, findHeader, readTable, type Table } from "./sheet";
 
 type Client = SupabaseClient<Database>;
@@ -8,7 +8,6 @@ type Client = SupabaseClient<Database>;
 export const PRICE_BUCKET = "dossiers";
 export const MAX_PRICE_FILE_BYTES = 5 * 1024 * 1024;
 const MAX_IMPORT_ROWS = 5000;
-const MAX_PRICE = 1_000_000_000;
 
 export type PriceItem = Pick<Tables<"price_items">, "id" | "cfc" | "designation" | "unit" | "unit_price">;
 type PriceInput = { cfc: string | null; designation: string; unit: string | null; unit_price: number; notes: string | null };
@@ -32,9 +31,10 @@ export function checkPriceItem(input: {
   if (unit.length > 20) return { error: "L'unité est trop longue (20 caractères au maximum)." };
   if (notes.length > 1000) return { error: "Les notes sont trop longues (1000 caractères au maximum)." };
   if (price === null) return { error: "Le prix unitaire est obligatoire." };
-  if (Number.isNaN(price) || price < 0 || price > MAX_PRICE) {
+  if (Number.isNaN(price) || price < 0) {
     return { error: "Prix unitaire invalide : indiquez un nombre en CHF, par exemple 45.50." };
   }
+  if (price > PRIX_UNITAIRE_MAX) return { error: `Prix unitaire trop élevé : ${PRIX_UNITAIRE_MAX_TEXTE} au plus. Vérifiez le montant.` };
   return { value: { cfc: cfc || null, designation, unit: unit || null, unit_price: price, notes: notes || null } };
 }
 
