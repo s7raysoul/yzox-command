@@ -1,0 +1,79 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  datesDeRelance,
+  etatDeuxiemeLettre,
+  lienDeuxiemeLettre,
+  manqueDuDestinataire,
+  messagePostee,
+  nomDeLaLettre,
+  phraseDeLEtat,
+  refusDeLaDeuxieme,
+  suiteDesRelances,
+  type RelanceVue,
+} from "./deuxieme-lettre";
+
+// Données simulées seulement (la table relances_postales n'est pas encore dans la base locale).
+const R = (o: Partial<RelanceVue>): RelanceVue => ({ id: "r1", rang: 1, statut: "preparation", imprimee_le: null, postee_le: null, prochaine_relance_le: null, ...o });
+
+test("deuxième lettre : où elle en est", () => {
+  assert.equal(etatDeuxiemeLettre(R({}), false), "a_completer");
+  assert.equal(etatDeuxiemeLettre(R({}), true), "a_imprimer");
+  assert.equal(etatDeuxiemeLettre(R({ imprimee_le: "2026-11-17T10:00:00Z" }), true), "imprimee");
+  assert.equal(etatDeuxiemeLettre(R({ statut: "postee" }), true), "postee");
+});
+
+test("deuxième lettre : son nom selon le rang", () => {
+  assert.equal(nomDeLaLettre(1), "Deuxième lettre");
+  assert.equal(nomDeLaLettre(2), "Troisième lettre");
+  assert.equal(nomDeLaLettre(9), "10e lettre");
+});
+
+test("deuxième lettre : le destinataire, comme la base (un nom, une adresse avec un NPA)", () => {
+  assert.equal(manqueDuDestinataire({ recipient_name: "Bureau Martin", recipient_address: "Rue du Lac 4\n1096 Cully" }), null);
+  assert.equal(manqueDuDestinataire({ recipient_name: "Bureau Martin", recipient_address: "Rue du Lac 4" }), "l'adresse du destinataire, avec son numéro postal");
+  assert.equal(manqueDuDestinataire({ recipient_name: " ", recipient_address: "1096 Cully" }), "le nom du destinataire");
+  assert.equal(manqueDuDestinataire({ recipient_name: null, recipient_address: null }), "le nom et l'adresse du destinataire");
+});
+
+test("deuxième lettre : ce qui la retient dans « Lettres à imprimer »", () => {
+  const dest = { recipient_name: "Bureau Martin", recipient_address: "1096 Cully" };
+  assert.equal(refusDeLaDeuxieme({ objet: "Votre projet", texte: "Madame, Monsieur,\n\nNous vous avons écrit le 5 novembre.", ...dest }), null);
+  assert.equal(refusDeLaDeuxieme({ objet: null, texte: "Nous vous avons écrit le [à compléter : date de la première lettre].", ...dest }), "un passage reste à compléter : ouvrez-la pour le faire.");
+  assert.equal(refusDeLaDeuxieme({ objet: "[Lot]", texte: "[à compléter : commune du projet]", ...dest }), "2 passages restent à compléter : ouvrez-la pour le faire.");
+  assert.equal(refusDeLaDeuxieme({ objet: null, texte: "Bonjour.", recipient_name: "Bureau Martin", recipient_address: "" }), "il manque l'adresse du destinataire, avec son numéro postal : ouvrez-la pour le compléter.");
+});
+
+test("deuxième lettre : la phrase sous le titre", () => {
+  assert.equal(phraseDeLEtat("a_completer", { passages: 1, manque: null, imprimeeLe: null, posteeLe: null, prochaine: null }), "Avant de l'imprimer, complétez 1 passage.");
+  assert.equal(phraseDeLEtat("a_completer", { passages: 2, manque: "le nom du destinataire", imprimeeLe: null, posteeLe: null, prochaine: null }), "Avant de l'imprimer, complétez 2 passages et le nom du destinataire.");
+  assert.equal(phraseDeLEtat("a_completer", { passages: 0, manque: null, imprimeeLe: null, posteeLe: null, prochaine: null }), "Pas encore prête à imprimer : rechargez la page.");
+  assert.equal(phraseDeLEtat("imprimee", { passages: 0, manque: null, imprimeeLe: "17 novembre 2026", posteeLe: null, prochaine: null }), "Imprimée le 17 novembre 2026. Une fois à la poste, dites-le ici.");
+  assert.equal(phraseDeLEtat("postee", { passages: 0, manque: null, imprimeeLe: null, posteeLe: "17 novembre 2026", prochaine: "vendredi 27 novembre" }), "Postée le 17 novembre 2026. Prochaine relance le vendredi 27 novembre.");
+  assert.equal(messagePostee(nomDeLaLettre(1), "vendredi 27 novembre"), "Deuxième lettre notée postée. Prochaine relance le vendredi 27 novembre.");
+});
+
+test("deuxième lettre : les dates proposées à « Oui, postée », entre demain et 180 jours", () => {
+  assert.deepEqual(datesDeRelance("2026-11-27", "2026-11-17"), { min: "2026-11-18", max: "2027-05-16", choix: ["2026-11-27", "2026-12-04", "2026-12-11"] });
+  // Une date proposée hors des bornes n'est pas proposée.
+  assert.deepEqual(datesDeRelance("2027-05-10", "2026-11-17").choix, ["2027-05-10"]);
+});
+
+test("deuxième lettre : sur la lettre partie, celle en préparation s'ouvre ; la suivante prend son rang", () => {
+  assert.deepEqual(suiteDesRelances([]), { enPreparation: null, dernierePostee: null, prochaine: "Lui écrire une deuxième lettre" });
+  const postee = R({ id: "a", rang: 1, statut: "postee", postee_le: "2026-11-10T09:00:00Z" });
+  const enCours = R({ id: "b", rang: 2 });
+  assert.deepEqual(suiteDesRelances([enCours, postee]), { enPreparation: enCours, dernierePostee: postee, prochaine: "Lui écrire une quatrième lettre" });
+  assert.equal(suiteDesRelances([postee]).prochaine, "Lui écrire une troisième lettre");
+  assert.equal(lienDeuxiemeLettre("p", "c", "r"), "/chantiers/p/lettre/c/relance/r");
+});
+
+test("deuxième lettre : « Lettres à imprimer » dit ce que fait « Oui, postées »", async () => {
+  const { introPostees, messagePostees } = await import("./deuxieme-lettre");
+  assert.equal(introPostees({ premieres: 1, deuxiemes: 0 }), "Chaque chantier passe à « Contacté » ; le suivi de la lettre démarre aujourd'hui.");
+  assert.equal(introPostees({ premieres: 0, deuxiemes: 1 }), "La deuxième lettre pose sa prochaine relance.");
+  assert.equal(introPostees({ premieres: 2, deuxiemes: 2 }), "Chaque chantier passe à « Contacté » ; le suivi des 2 lettres démarre aujourd'hui. Les 2 deuxièmes lettres posent chacune leur prochaine relance.");
+  assert.equal(messagePostees({ premieres: 0, deuxiemes: 1 }), "Deuxième lettre notée postée : sa prochaine relance est posée.");
+  assert.equal(messagePostees({ premieres: 2, deuxiemes: 0 }), "2 lettres postées : chaque chantier passe à « Contacté ».");
+  assert.equal(messagePostees({ premieres: 1, deuxiemes: 1 }), "2 lettres postées : les premières font passer leur chantier à « Contacté », les deuxièmes posent leur prochaine relance.");
+});

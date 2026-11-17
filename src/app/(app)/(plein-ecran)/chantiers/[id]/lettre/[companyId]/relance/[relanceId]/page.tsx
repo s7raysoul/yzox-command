@@ -1,0 +1,77 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { communePropre } from "@/chantiers/chantiers";
+import { nomCourt } from "@/companies/nom-court";
+import { letterDocument } from "@/contacts/letters";
+import { requireUser } from "@/lib/auth";
+import { longDate, todayZurich } from "@/lib/format";
+import { displayHeading } from "@/lib/sentence-case";
+import { UUID_RE } from "@/lib/validation";
+import { texteAImprimer } from "@/offers/relance-postale";
+import { etatDeuxiemeLettre, manqueDuDestinataire, nomDeLaLettre } from "@/lettres/deuxieme-lettre";
+import { lienDImpressionRelance, lireDeuxiemeLettre } from "@/app/(app)/_lettres/actions";
+import { jourLong } from "@/chantiers/aujourdhui";
+import { EcranDeuxieme, type DonneesDeuxieme } from "./ecran-deuxieme";
+
+// La deuxième lettre par la poste (décision du patron, 17.11.2026) : un modèle court et fixe, sans IA, relu avant d'imprimer.
+// Dans la manière de la lettre : à qui, la lettre telle qu'elle partira (la civilité appliquée comme le PDF, letterDocument),
+// ses passages à compléter qui retiennent l'impression, le texte à retoucher, « Imprimer », puis « Oui, postée » avec la date
+// de la prochaine relance. Tout passe par les actions du développeur (_lettres/actions.ts) ; rien ne part seul.
+
+type Params = { params: Promise<{ id: string; companyId: string; relanceId: string }> };
+
+export const metadata: Metadata = { title: "Deuxième lettre" };
+
+export default async function DeuxiemeLettrePage({ params }: Params) {
+  const { id, companyId, relanceId } = await params;
+  if (!UUID_RE.test(id) || !UUID_RE.test(companyId) || !UUID_RE.test(relanceId)) notFound();
+  const { supabase } = await requireUser();
+  const [{ data: project }, { data: company }, lue] = await Promise.all([
+    supabase.from("projects").select("id, title, description, nature, commune").eq("id", id).maybeSingle(),
+    supabase.from("companies").select("name, short_name, legal_name, address, phone, email, base_locality, signatory_name, signatory_role").eq("id", companyId).maybeSingle(),
+    lireDeuxiemeLettre(relanceId),
+  ]);
+  if (!project || !company) notFound();
+  const court = nomCourt({ name: company.name, short_name: company.short_name });
+  const base = {
+    lieu: communePropre(project.commune) || displayHeading(project, { fallback: "Chantier" }),
+    entreprise: { nom: company.legal_name ?? company.name, court },
+    retour: { href: `/chantiers/${id}/lettre/${companyId}`, label: "la lettre" },
+  };
+  // La base n'a pas encore la table, ou la relance n'existe plus : la phrase de l'action, telle quelle.
+  if ("error" in lue) return <EcranDeuxieme donnees={{ ...base, sorte: "refus", raison: lue.error }} />;
+
+  const r = lue.relance;
+  // La relance appartient à la lettre de ce chantier et de cette entreprise ; sinon, la page n'existe pas.
+  const { data: draft } = await supabase.from("offer_drafts").select("id, project_id, company_id, sent_at").eq("id", r.draft_id).maybeSingle();
+  if (!draft || draft.project_id !== id || draft.company_id !== companyId) notFound();
+
+  const postee = r.statut === "postee";
+  // Comme le PDF (relancesDuPdf) : le texte gardé avec son objet, la civilité choisie appliquée à la mise en page, datée du jour
+  // de l'impression (figée une fois postée).
+  const date = r.date_lettre ? new Date(`${r.date_lettre}T12:00:00Z`) : new Date();
+  const doc = letterDocument(company, { name: r.recipient_name, address: r.recipient_address, civilite: r.recipient_civilite, communes: project.commune ? [project.commune] : [], partie: false }, texteAImprimer(r), null, date);
+  const impression = postee ? null : await lienDImpressionRelance(r.id);
+  const etat = etatDeuxiemeLettre(r, lue.pret);
+
+  const donnees: DonneesDeuxieme = {
+    ...base,
+    sorte: "relance",
+    relanceId: r.id,
+    nom: nomDeLaLettre(r.rang),
+    etat,
+    premiereLe: draft.sent_at ? longDate(draft.sent_at) : null,
+    destinataire: { nom: r.recipient_name, adresse: r.recipient_address, civilite: r.recipient_civilite },
+    manque: manqueDuDestinataire(r),
+    texte: { objet: r.objet ?? "", corps: r.texte },
+    papier: { entete: { nom: doc.companyName, lignes: doc.companyLines }, destinataire: doc.recipientLines, lieuDate: doc.place, objet: doc.subject, paragraphes: doc.paragraphs, signature: doc.signature },
+    passages: lue.trous.map((t) => ({ jeton: t.jeton, libelle: t.libelle })),
+    imprimerHref: impression && "href" in impression ? impression.href : null,
+    imprimeeLe: r.imprimee_le ? longDate(r.imprimee_le) : null,
+    posteeLe: r.postee_le ? longDate(r.postee_le) : null,
+    prochaine: r.prochaine_relance_le ? jourLong(r.prochaine_relance_le) : null,
+    prochaineProposee: lue.prochaineProposee,
+    aujourdhui: todayZurich(),
+  };
+  return <EcranDeuxieme donnees={donnees} />;
+}

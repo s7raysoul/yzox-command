@@ -8,6 +8,8 @@ import { gardePourEntreprise } from "@/offers/create";
 import { jamaisTouchee, type LettreLue } from "@/offers/reecriture";
 import { letterDocument } from "@/contacts/letters";
 import { apercuAvecCivilite } from "@/lettres/apercu-civilite";
+import { lienDeuxiemeLettre, nomDeLaLettre, suiteDesRelances } from "@/lettres/deuxieme-lettre";
+import { lireRelancesDeLaLettre } from "@/lettres/deuxieme-lettre-lecture";
 import { requireUser } from "@/lib/auth";
 import { longDate, todayZurich } from "@/lib/format";
 import { displayHeading } from "@/lib/sentence-case";
@@ -187,6 +189,11 @@ export default async function LettrePage({ params, searchParams }: Params) {
   const attenteAuGarder = ouverte && jamaisTouchee(draft as unknown as LettreLue) ? !(await gardePourEntreprise(supabase, project.id, company.id)) : false;
   // L'appel de relance d'une lettre partie (postée, envoyée, ou un premier appel) : lireAppelDeRelanceLettre du développeur.
   const appelDeRelance = draft.sent_at ? await lireAppelDeRelanceLettre(draft.id).catch(() => null) : null;
+  // La deuxième lettre par la poste (décision du patron, 17.11.2026) : pour une lettre partie par la poste, ses relances (celle
+  // en préparation s'ouvre ; la dernière postée se dit) ; null tant que la base n'a pas la table (le geste dit alors le refus).
+  const partiePoste = Boolean(draft.sent_at) && (draft.sent_via === "courrier" || canal === "courrier");
+  const relancesPostales = partiePoste && !enSuspens ? await lireRelancesDeLaLettre(supabase, draft.id) : null;
+  const suiteRelances = partiePoste ? suiteDesRelances(relancesPostales ?? []) : null;
   const partieParEmail = draft.sent_at && !enSuspens && draft.sent_via !== "courrier" && draft.sent_via !== "telephone" && canal !== "courrier" && canal !== "telephone";
   const relanceLue = partieParEmail ? await relancerLettre(draft.id).catch(() => null) : null;
   // La réécriture au « Garder » (décision du 16.11.2026) : en cours (dernière tâche « draft » de l'entreprise, reecrire), ou
@@ -306,6 +313,25 @@ export default async function LettrePage({ params, searchParams }: Params) {
               telephone: appelDeRelance && !("error" in appelDeRelance) ? appelDeRelance.telephone : null,
               aideMemoire: appelDeRelance && !("error" in appelDeRelance) ? appelDeRelance.aideMemoire : null,
             },
+            deuxieme: suiteRelances
+              ? {
+                  enPreparation: suiteRelances.enPreparation
+                    ? {
+                        href: lienDeuxiemeLettre(id, companyId, suiteRelances.enPreparation.id),
+                        nom: nomDeLaLettre(suiteRelances.enPreparation.rang),
+                        imprimee: Boolean(suiteRelances.enPreparation.imprimee_le),
+                      }
+                    : null,
+                  dernierePostee: suiteRelances.dernierePostee
+                    ? {
+                        nom: nomDeLaLettre(suiteRelances.dernierePostee.rang),
+                        le: longDate(suiteRelances.dernierePostee.postee_le),
+                        href: lienDeuxiemeLettre(id, companyId, suiteRelances.dernierePostee.id),
+                      }
+                    : null,
+                  geste: suiteRelances.prochaine,
+                }
+              : null,
           }
         : null,
     enSuspens: enSuspens ? { etat: enSuspens, destinataire: draft.recipient_email, reserveLe: draft.sent_at } : null,
