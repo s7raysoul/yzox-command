@@ -41,6 +41,8 @@ test("aucune de ces phrases n'est recopiée ailleurs : le serveur et l'écran li
     "../app/(app)/(plein-ecran)/chantiers/devis/[quoteId]/envoi.tsx",
     "../app/(app)/(plein-ecran)/chantiers/devis/[quoteId]/relance-vue.tsx",
     "../app/(app)/(plein-ecran)/chantiers/devis/[quoteId]/ecran-devis.tsx",
+    "../app/(app)/(plein-ecran)/chantiers/[id]/relance-proposee.tsx",
+    "../app/(app)/(plein-ecran)/chantiers/[id]/relance-gestes.ts",
   ];
   for (const f of fichiers) {
     const texte = lire(f);
@@ -50,6 +52,8 @@ test("aucune de ces phrases n'est recopiée ailleurs : le serveur et l'écran li
   assert.match(lire("./send.ts"), /import \{ APRES_COUP \} from "\.\/apres-coup";/);
   assert.match(lire("./ecarter.ts"), /APRES_COUP\.ecarterDejaParti/);
   assert.match(lire("../app/(app)/(plein-ecran)/chantiers/devis/[quoteId]/envoi.tsx"), /import \{ relancePlusAValider \} from "@\/followups\/apres-coup";/);
+  // La relance d'une lettre ou d'une offre aussi.
+  assert.match(lire("../app/(app)/(plein-ecran)/chantiers/[id]/relance-gestes.ts"), /import \{ relancePlusAValider, sansRechargez \} from "@\/followups\/apres-coup";/);
   // Un module pur : rien du serveur (un écran client l'importe).
   assert.doesNotMatch(lire("./apres-coup.ts"), /^import /m);
 });

@@ -107,5 +107,32 @@ test("« Corriger la relance » repart de la relance lue à chaque ouverture, et
   const code = readFileSync("src/app/(app)/(plein-ecran)/chantiers/[id]/relance-proposee.tsx", "utf8");
   assert.match(code, /function ouvrir\(\) \{\s*const lue = champsDeLaRelance\(r\);\s*remplir\(lue\);\s*setBase\(lue\);[\s\S]*?router\.refresh\(\);/);
   assert.match(code, /onClick=\{ouvrir\}[\s\S]*?Corriger la relance/);
-  assert.match(code, /if \(res\?\.error\) return setErreur\(res\.error\);/);
+  assert.match(code, /if \(res\?\.error && !relancePlusAValider\(res\.error\)\) return setErreur\(res\.error\);/);
+});
+
+// Vu au navigateur : un refus « après coup » (la relance écartée, partie ou changée ailleurs) s'affichait tel quel, « Cette
+// relance a été écartée : rechargez la page. », alors que la page se relit déjà ; et « Enregistrer » ne la relisait pas.
+test("relance retirée après coup : chaque geste relit la page et dit pourquoi, sans « rechargez la page »", async () => {
+  const { APRES_COUP } = await import("@/followups/apres-coup");
+  for (const refus of Object.values(APRES_COUP)) {
+    const m = messageApres({ error: refus }, "Relance notée partie.");
+    assert.equal(m.erreur, true, refus);
+    assert.doesNotMatch(m.texte, /rechargez/i, refus);
+  }
+  assert.deepEqual(messageApres({ error: APRES_COUP.ecartee }, "x"), { texte: "Cette relance a été écartée.", erreur: true });
+  assert.deepEqual(messageApres({ error: APRES_COUP.plusEnDoute }, "x"), { texte: "Cette relance n'attend plus de confirmation.", erreur: true });
+
+  const { readFileSync } = await import("node:fs");
+  const code = readFileSync("src/app/(app)/(plein-ecran)/chantiers/[id]/relance-proposee.tsx", "utf8");
+  // Aucun refus montré sans passer par messageApres (ou, pour « Enregistrer », gardé sous le texte s'il n'est pas après coup).
+  assert.doesNotMatch(code, /montrer\(r\.error|montrer\(res\.error/);
+  // Chaque geste : le message trié, puis la page relue.
+  for (const geste of ["function geste(", "function enregistrer(", "function envoyer(", "function neRelancerPas(", "function noterPartie("]) {
+    const debut = code.indexOf(geste);
+    const corps = code.slice(debut, code.indexOf("\n  }\n", debut));
+    assert.match(corps, /const m = messageApres\([\s\S]*?montrer\(m\.texte, m\.erreur \? \{ duree: 8000 \} : undefined\);\s*router\.refresh\(\);/, geste);
+  }
+  // « Enregistrer » : un refus après coup ferme la correction et relit la page ; enregistrée, « Relance corrigée. ».
+  const enregistrer = code.slice(code.indexOf("function enregistrer("), code.indexOf("function envoyer("));
+  assert.match(enregistrer, /setCorriger\(false\);[\s\S]*messageApres\(res\?\.error \? res : null, "Relance corrigée\."\)/);
 });

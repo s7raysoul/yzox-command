@@ -5,11 +5,13 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Bouton, boutonClass } from "@/kit/bouton";
 import { Carte } from "@/kit/carte";
+import { lignesPourLire } from "@/kit/champ";
 import { cn } from "@/kit/cn";
 import { useMessage } from "@/kit/message";
 import { Panneau } from "@/kit/panneau";
 import { ignoreFollowUp, markFollowUpSent, saveFollowUp } from "@/app/(app)/_lettres/relance-actions";
 import { relancerLettre } from "@/app/(app)/_lettres/actions";
+import { relancePlusAValider } from "@/followups/apres-coup";
 import { champsDeLaRelance, gesteDeLaRelance, messageApres, suivreLaRelance, type ChampsRelance } from "./relance-gestes";
 
 // La relance proposée d'une lettre ou d'une offre partie par e-mail (lot 8, point 2), partagée par les deux écrans : elle se lit,
@@ -33,9 +35,6 @@ export type SuspensVu = { id: string; etat: "en_cours" | "non_confirme" };
 const CHAMP_TEXTE =
   "w-full rounded-[14px] border-[1.5px] border-filet-fort bg-carte px-3.5 py-3 text-[17px] leading-relaxed text-encre placeholder:text-encre-3 focus:border-action focus:outline-none";
 
-/** Assez de lignes pour lire le texte entier sans défiler dans le champ. */
-const lignesPour = (t: string) => Math.min(28, Math.max(5, t.split("\n").length + Math.ceil(t.length / 46)));
-
 /**
  * Une relance réservée dont l'envoi n'est pas confirmé (relancerLettre) : dans les cinq premières minutes, « Envoi en cours… »
  * sans geste ; ensuite, « La relance : est-elle partie ? » avec « Oui, elle est partie » ({ confirmer } : rien ne part) et
@@ -56,12 +55,8 @@ export function RelanceEnSuspens({ draftId, suspens: s, className = "mx-3 mt-3 l
         r = { error: "La réponse n'est pas arrivée : regardez dans « Envoyés » de votre messagerie avant de renvoyer." };
       }
       setRenvoi(false);
-      if (r && "error" in r && r.error) {
-        montrer(r.error, { duree: 8000 });
-        router.refresh();
-        return;
-      }
-      montrer((r && "message" in r && r.message) || apres);
+      const m = messageApres(r as { error?: string; message?: string } | null, apres);
+      montrer(m.texte, m.erreur ? { duree: 8000 } : undefined);
       router.refresh();
     });
   }
@@ -156,9 +151,13 @@ export function RelanceProposee({ draftId, relance: r, className = "mx-3 mt-3 lg
       } catch {
         res = { error: "Pas de réseau : rien n'a été enregistré. Réessayez." };
       }
-      if (res?.error) return setErreur(res.error);
+      // La relance n'est plus à valider (écartée, partie, changée ailleurs) : la page se relit et dit pourquoi, sans
+      // « rechargez la page » ; les autres refus restent sous le texte, la saisie gardée.
+      if (res?.error && !relancePlusAValider(res.error)) return setErreur(res.error);
       setCorriger(false);
-      montrer("Relance corrigée.");
+      // Enregistrée : « Relance corrigée. » (pas le « Enregistré. » du serveur) ; retirée : la phrase du refus.
+      const m = messageApres(res?.error ? res : null, "Relance corrigée.");
+      montrer(m.texte, m.erreur ? { duree: 8000 } : undefined);
       router.refresh();
     });
   }
@@ -240,7 +239,7 @@ export function RelanceProposee({ draftId, relance: r, className = "mx-3 mt-3 lg
             <label htmlFor="relance-texte" className="px-1 text-second font-semibold text-encre-2">
               Texte
             </label>
-            <textarea id="relance-texte" value={texte} rows={lignesPour(texte)} onChange={(e) => setTexte(e.target.value)} className={cn(CHAMP_TEXTE, "[field-sizing:content]")} />
+            <textarea id="relance-texte" value={texte} rows={lignesPourLire(texte)} onChange={(e) => setTexte(e.target.value)} className={cn(CHAMP_TEXTE, "[field-sizing:content]")} />
           </div>
           {erreur && (
             <p role="alert" className="text-second font-semibold text-erreur">
