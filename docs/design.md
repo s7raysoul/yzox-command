@@ -1738,3 +1738,12 @@ Dans une feuille qui règle quelque chose (« Pour ce devis » : rabais, escompt
 - **La manière proposée d'office** (`vueDEnvoi`) : un renvoi après correction reprend celle du dernier envoi ; un premier envoi ouvre l'e-mail quand il est réglé et que le client a une adresse valable ; sinon le choix. « Autre manière » ramène toujours au choix.
 - **Une question du client qui attend passe avant la relance** : l'en-tête dit « Le client a posé une question le … : répondez-lui. » et le bouton principal est « Répondre » (`questionQuiAttend`, `phraseQuestionQuiAttend` : `src/quotes/question-attente.ts`, la règle des listes). La liste et la fiche du client disent « Question du … : répondez-lui » ; l'accueil n'a qu'une ligne pour ce devis. « Question traitée » ne se défait pas ; « Répondre » reste là tant que la réponse n'est pas partie.
 - **Chercher un numéro de devis** (« 2026-001 », son début, avec le sigle) : la carte des devis passe en premier (`ordreDesFamilles`) ; seul l'ordre d'affichage change.
+
+### Le devis sur plans (dans la nouvelle interface)
+
+- **Partir des plans se fait sur place**, dans la feuille du nouveau devis : « Partir des plans » ouvre le dépôt (choisir ou glisser ; PDF, JPEG, PNG ou WebP, 50 Mo par plan, 100 Mo en tout, 20 plans au plus), les travaux à chiffrer (dictée possible) et, depuis un chantier, le plan publié et les plans gardés du dossier. Jamais l'ancien écran.
+- **Un seul geste lance la lecture** : « Créer le devis et lancer la lecture » dit ce qu'il fait, se verrouille au premier appui (`UnSeulDepart`, `nouveau/plans.ts`) et ne part jamais deux fois. Un dépôt raté ou un refus avant toute création rend la main et retire les plans déposés.
+- **La lecture se suit sur la page du devis** (`CarteLecture`, `lecture-vue.tsx`) avec la phrase du serveur ; la page se met à jour seule (`SuiviDeLecture` : 4 s, puis plus lent jusqu'à 20 s, rien onglet caché, une seule relecture à la fin). « Arrêter la lecture » demande d'abord (les plans sont effacés, les postes restent).
+- **Échec ou interruption : deux issues**, « Joindre les plans à nouveau » (devis repris, feuille des plans ouverte) et « Taper mes postes » (devis repris, premier poste ouvert). Plans joints illisibles sur un devis commencé : « Garder mes postes ».
+- **Joindre des plans** à un devis commencé à la main : sous les postes (« Des plans ? … Joindre des plans »), dans « ⋯ » et dans « Ce que l'IA a compris » ; leurs postes s'ajoutent aux postes tapés.
+- **Début des travaux** sur un devis signé : une carte, la date dans les Délais (`setWorksStart`).
