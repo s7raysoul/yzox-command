@@ -115,7 +115,8 @@ function QuotePdf({ doc }: { doc: QuoteDocument }) {
 
         <Text style={styles.place}>{pdfText(doc.place)}</Text>
         <Text style={styles.title}>Devis n° {doc.number}</Text>
-        <Text style={styles.subtitle}>Chantier : {pdfText(doc.title)}</Text>
+        {/* Sans chantier indiqué (le titre ne redit que le client), pas de ligne « Chantier » (décision du patron, 17.11.2026). */}
+        {doc.chantier && <Text style={styles.subtitle}>Chantier : {pdfText(doc.chantier)}</Text>}
         <Text style={styles.validity}>{pdfText(doc.validUntil)}</Text>
         {doc.intro && <Text style={styles.intro}>{pdfText(doc.intro)}</Text>}
 

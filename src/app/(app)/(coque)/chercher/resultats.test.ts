@@ -126,3 +126,14 @@ test("le champ reprend le texte d'une adresse venue d'ailleurs, jamais la répon
   // Retour aux outils (adresse vide) depuis une recherche, sans frappe en cours.
   assert.equal(suivreAdresse(depart, "")?.reprendre, "");
 });
+
+test("un numéro de devis (entier, début, avec le sigle) : la famille des devis passe en premier ; sinon l'ordre de la lecture", async () => {
+  const { ordreDesFamilles, ressembleAUnNumeroDeDevis } = await import("./resultats");
+  const familles = ["chantier", "architecte", "client", "lettre", "devis"] as const;
+  for (const t of ["2026-001", "2026-0", "2026-", " FSC 2026-001 ", "fsc2026-002"]) assert.equal(ressembleAUnNumeroDeDevis(t), true, t);
+  for (const t of ["2026", "Kuntzer", "1000 Lausanne", "2026-00001", "Bex 2026", "26-001"]) assert.equal(ressembleAUnNumeroDeDevis(t), false, t);
+  assert.deepEqual(ordreDesFamilles("2026-001", familles), ["devis", "chantier", "architecte", "client", "lettre"]);
+  assert.deepEqual(ordreDesFamilles("Kuntzer", familles), [...familles]);
+  // Seulement l'ordre : la même liste, rien d'ajouté ni d'enlevé.
+  assert.deepEqual(ordreDesFamilles("2026-001", ["chantier", "client"]), ["chantier", "client"]);
+});

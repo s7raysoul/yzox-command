@@ -1,5 +1,6 @@
 import { TriangleAlert } from "lucide-react";
-import { nomDuClient, titreDuDevis } from "@/quotes/ecriture";
+import { chantierEcrit } from "@/quotes/chantier-ecrit";
+import { nomDuClient } from "@/quotes/ecriture";
 import { cn } from "@/components/ui/cn";
 import { Notice } from "./vitrine-kit";
 import { Panel } from "@/components/ui/panel";
@@ -64,7 +65,13 @@ export function ClientSpace({ view, token, mode, pdfHref }: { view: OpenAcceptVi
         <EnTete company={company} number={view.number} />
         <div className={cn(containerClass, "grid pt-4 lg:grid-cols-12 lg:gap-x-10 lg:pt-10")}>
           <div className="min-w-0 lg:col-span-8 lg:col-start-1 lg:row-start-1">
-            <TitleBlock title={titreDuDevis(view.title)} subtitle={subtitleOf(view)} />
+            {/* Sans chantier indiqué (le titre ne redit que le client), le titre est « Devis n° … pour … », sans redire le client
+                comme chantier (décision du patron du 17.11.2026). */}
+            {chantierEcrit(view.title, view.clientName) ? (
+              <TitleBlock title={chantierEcrit(view.title, view.clientName)!} subtitle={subtitleOf(view)} />
+            ) : (
+              <TitleBlock title={subtitleOf(view)} />
+            )}
             <Couverture company={company} site={view.site} />
           </div>
           {/* Au téléphone, le cartouche suit la couverture ; sur ordinateur, il est collé à droite sur toute la hauteur. */}

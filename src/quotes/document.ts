@@ -1,4 +1,5 @@
 import type { Tables } from "@/lib/database.types";
+import { chantierEcrit } from "./chantier-ecrit";
 import { nomDuClient, titreDuDevis } from "./ecriture";
 import type { Logo } from "./logo";
 import { optionsNet, quoteTotals, readPositions, remiseDuDevis } from "./positions";
@@ -43,6 +44,14 @@ function addDays(date: Date, days: number) {
   return new Date(Date.UTC(year, month - 1, day + days, 12));
 }
 
+/**
+ * Le dernier jour de validité imprimé sur le devis (AAAA-MM-JJ) : la date imprimée plus la validité du devis, sinon celle de
+ * la fiche de l'entreprise. Le même calcul que le PDF (validUntilDay) : la remise en main propre l'utilise pour sa relance.
+ */
+export function finDeValidite(printed: string | Date, validityDays: number | null | undefined, companyValidityDays: number): string {
+  return zurichDay.format(addDays(new Date(printed), validityDays ?? companyValidityDays));
+}
+
 export type QuoteDocument = ReturnType<typeof quoteDocument>;
 
 /**
@@ -69,6 +78,8 @@ export function quoteDocument(company: CompanyFields, quote: QuoteFields, logo: 
     ].filter(Boolean),
     clientLines: [nomDuClient(quote.client_name), ...(quote.client_address ?? "").split(/\r?\n/)].map((l) => l.trim()).filter(Boolean),
     title: titreDuDevis(quote.title),
+    /** Le chantier à écrire (« Chantier : … »), ou null quand le titre ne redit que le client (chantierEcrit). */
+    chantier: chantierEcrit(quote.title, quote.client_name),
     place: `${company.base_locality ? `${company.base_locality}, le ` : "Le "}${longDate.format(printed)}`,
     validUntil: `Valable jusqu'au ${longDate.format(validUntil)}`,
     /** Même date en AAAA-MM-JJ : dernier jour où le lien d'acceptation d'un devis envoyé est valable. */

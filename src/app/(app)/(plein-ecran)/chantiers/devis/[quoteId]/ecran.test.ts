@@ -274,12 +274,13 @@ test("moins d'appuis : Entrée passe au champ suivant puis au poste suivant, l'u
   // Le prix demandé avant l'envoi se donne par « OK » du clavier.
   assert.match(envoi, /enterKeyHint="done"\n[\s\S]{0,200}if \(prix\.trim\(\) && !enCours\) donner\(\);/);
   // Un poste neuf reprend l'unité du précédent.
-  assert.match(ecran, /const p = \{ \.\.\.posteVide\(\), unite: dernier\?\.unite \?\? "" \};/);
+  assert.match(ecran, /const p = \{ \.\.\.posteVide\(\), unite: dernier\?\.unite \?\? "", uniteReprise: Boolean\(dernier\?\.unite\) \};/);
   // L'envoi s'ouvre droit sur l'e-mail quand le client a un e-mail valable et que l'envoi est réglé ; « Autre manière » ramène
   // au choix ; « Envoyer l'e-mail » reste la confirmation, le prix manquant reste demandé avant.
-  assert.match(ecran, /const direct = Boolean\(envoi\.expediteur\) && ESTCOURRIEL\.test\(rempli\.saisi\.a\.trim\(\)\);/);
-  assert.match(ecran, /vueInitiale=\{email\.direct \? "email" : "maniere"\}/);
-  assert.match(envoi, /onAutreManiere=\{vueInitiale === "email" \? \(\) => setVue\("maniere"\) : undefined\}/);
+  assert.match(ecran, /vueDEnvoi\(\{ renvoi: modifie, dernierEnvoi: devis\.sentChannel, expediteur: Boolean\(envoi\.expediteur\), emailValable: ESTCOURRIEL\.test\(rempli\.saisi\.a\.trim\(\)\) \}\)/);
+  assert.match(ecran, /vueInitiale=\{email\.vue\}/);
+  // Toujours un chemin vers le choix (vu au navigateur) : l'e-mail proposé d'office ou choisi.
+  assert.match(envoi, /onAutreManiere=\{\(\) => setVue\("maniere"\)\}/);
   assert.match(ecran, /if \(premierSansPrix\(postes\)\) return setPanneau\("prix"\);/);
   const html = renderToStaticMarkup(
     createElement(FormulaireEmail, { valeurs: { a: "essai@exemple.ch", objet: "o", message: "m", avance: false }, onChanger: () => {}, signatureAvance: null, jour: "17 novembre 2026", onAutreManiere: () => {} }),
@@ -349,7 +350,7 @@ test("après la fusion du lot 4 (refonte-v4) : les écrans du devis dans les pag
   // Chantiers : la liste d'une commune répond avant tout (lot 7a), puis l'étape Devis et ses nombres.
   assert.ok(chantiers.indexOf("if (communeVue)") < chantiers.indexOf("lireLesDevisParEtat("));
   assert.match(chantiers, /phraseDesNombresDevis\(c\.etapes\.devis, tousLesDevis\(/);
-  assert.match(listes, /\$\{formatChf\(l\.montantTTC\)\} TTC/);
+  assert.match(listes, /\$\{formatChf\(l\.montantTTC\)\} TVA comprise/);
 });
 
 test("le montant final dit d'où il vient (« saisi le … », « repris du total envoyé », « d'avant : vérifiez-le ») ; sans la trace en base, rien", async () => {
@@ -371,6 +372,127 @@ test("le refus d'un prix trop élevé s'affiche sous le champ du prix", () => {
   assert.match(poste, /\{refusDuPrix\(poste\) && \(\n\s*<p id="poste-prix-refus" role="alert"[^>]*>\n\s*\{refusDuPrix\(poste\)\}/);
 });
 
-test("un chantier nommé comme le client : « Chantier au nom du client », jamais « Chantier à indiquer » (le titre existe, le PDF l'imprime)", () => {
-  assert.match(ecran, /\{!titre\.trim\(\) \? "Chantier à indiquer" : titreReditLeClient\(titre, client\.nom\) \|\| titreReditLeClient\(titre, nomLu\) \? "Chantier au nom du client" : titre\.trim\(\)\}/);
+test("le chantier : la règle de ce que lit le client (chantierEcrit) ; sans chantier indiqué, la carte dit qu'il n'en lira pas", async () => {
+  const { chantierEcrit } = await import("@/quotes/chantier-ecrit");
+  const { LE_CLIENT_NE_LIRA_PAS } = await import("./cle");
+  assert.equal(chantierEcrit("[Essai] Marie Exemple", "[Essai] Marie Exemple"), null);
+  assert.equal(chantierEcrit("Villa Dupont, Pully", "[Essai] Marie Exemple"), "Villa Dupont, Pully");
+  assert.match(ecran, /const ecrit = chantierEcrit\(titre, client\.nom\);/);
+  assert.match(ecran, /Pas de chantier indiqué<\/span>\n\s*<span className="block text-second text-encre-2">\{LE_CLIENT_NE_LIRA_PAS\}/);
+  assert.match(LE_CLIENT_NE_LIRA_PAS, /^Le client ne lira pas de ligne « Chantier »\./);
+  assert.doesNotMatch(ecran, /Chantier au nom du client|"Chantier à indiquer"/);
+  assert.match(ecran, /const lieu = devis\.projet\?\.commune \?\? devis\.projet\?\.titre \?\? \(nomLu \? chantierEcrit\(titre, client\.nom\) : null\);/);
+});
+
+test("retouches de l'ergonome : phrases du patron, 44 px, unité reprise dite, option en gris, plus de « Facture d'acompte »", () => {
+  const lire = (c: string) => readFileSync(fileURLToPath(new URL(c, import.meta.url)), "utf8");
+  const poste = lire("./panneau-poste.tsx");
+  const envoi = lire("./envoi.tsx");
+  const vues = lire("./envoi-vues.tsx");
+  const suivi = lire("./suivi.tsx");
+  const formulaire = lire("../nouveau/formulaire.tsx");
+  assert.match(poste, /placeholder="ex\. 20"/);
+  assert.match(poste, /aide="Parlez, le texte s'écrit\."\n\s*classeBouton="h-11"/);
+  assert.match(poste, /min-h-12 min-w-12 rounded-full/);
+  assert.match(poste, /Reprise du poste précédent : \{uniteEnClair\(poste\.unite\)\}\./);
+  assert.match(poste, /Pas comptée dans le total : le client la choisit s&apos;il la veut\. Elle doit avoir un prix\./);
+  assert.match(poste, /Prix CHF\{poste\.unite \? ` \$\{parUnite\(poste\.unite\)\}` : ""\}/);
+  assert.match(poste, /pce: "la pièce"/);
+  assert.match(envoi, /Remettez-le, puis touchez « Je l&apos;ai remis » : l&apos;application vous rappellera de le relancer\./);
+  assert.match(envoi, /<Bouton large onClick=\{fermer\}>\n\s*Fermer/);
+  assert.doesNotMatch(envoi, /C&apos;est envoyé/);
+  assert.match(vues, /Laissez « \[lien d'acceptation\] » : il sera remplacé par le lien du client\./);
+  assert.match(vues, /Rien n'est envoyé, et votre visite ne compte pas comme une ouverture\./);
+  assert.match(suivi, /apercu=\{devis\.outcomeNote \? "1 note" : undefined\}/);
+  assert.match(formulaire, /Client de votre carnet : ce devis ira sur sa fiche\./);
+  assert.doesNotMatch(ecran, /<Carte titre="Facture d'acompte">/);
+  assert.match(ecran, /\{poste\.option && <span className="mb-0\.5 block text-second font-semibold text-encre-2">option<\/span>\}/);
+});
+
+test("prix manquant réglé : l'envoi reprend de lui-même une fois le devis relu ; rien ne part sans le dernier bouton", async () => {
+  const { repriseDeLEnvoi } = await import("./cle");
+  // Avant le geste : version 4. La page relit la 5 et l'écran repart d'elle : l'envoi reprend.
+  assert.equal(repriseDeLEnvoi({ avantLeGeste: 4, versionLue: 5, versionEcran: 5 }), true);
+  // Pas encore relu, ou l'écran pas encore reparti de la nouvelle version : on attend.
+  assert.equal(repriseDeLEnvoi({ avantLeGeste: 4, versionLue: 4, versionEcran: 4 }), false);
+  assert.equal(repriseDeLEnvoi({ avantLeGeste: 4, versionLue: 5, versionEcran: 4 }), false);
+  // Aucun geste en attente : rien.
+  assert.equal(repriseDeLEnvoi({ avantLeGeste: null, versionLue: 9, versionEcran: 9 }), false);
+  // Le geste vient de la feuille du prix manquant ; l'envoi repasse par envoyer() (prix, puis la manière, puis la confirmation).
+  assert.match(ecran, /apres=\{\(message\) => \{\n[^\n]*\n\s*repriseApres\.current = enr\.version;\n\s*apres\(message\);/);
+  // En deux temps (vu au navigateur) : parti dans le rendu de la relecture, l'envoi lisait encore les postes d'avant le geste
+  // (le poste sans prix) et ouvrait une feuille vide ; il part au rendu suivant, une seule fois.
+  assert.match(ecran, /repriseApres\.current = null;\n\s*setAReprendre\(true\);/);
+  assert.match(ecran, /if \(!aReprendre\) return;\n(?:\s*\/\/[^\n]*\n)?\s*setAReprendre\(false\);\n\s*envoyer\(\);/);
+});
+
+test("renvoyer après une correction : la manière du dernier envoi est proposée d'office, « Autre manière » ramène au choix", async () => {
+  const { vueDEnvoi } = await import("./cle");
+  const base = { renvoi: true, expediteur: true, emailValable: true };
+  assert.equal(vueDEnvoi({ ...base, dernierEnvoi: "lien" }), "lien");
+  assert.equal(vueDEnvoi({ ...base, dernierEnvoi: "main_propre" }), "main_propre");
+  assert.equal(vueDEnvoi({ ...base, dernierEnvoi: "email" }), "email");
+  assert.equal(vueDEnvoi({ ...base, dernierEnvoi: "email", expediteur: false }), "maniere");
+  // Un premier envoi : l'e-mail quand il est possible, sinon le choix.
+  assert.equal(vueDEnvoi({ renvoi: false, dernierEnvoi: null, expediteur: true, emailValable: true }), "email");
+  assert.equal(vueDEnvoi({ renvoi: false, dernierEnvoi: null, expediteur: true, emailValable: false }), "maniere");
+  const envoi = readFileSync(fileURLToPath(new URL("./envoi.tsx", import.meta.url)), "utf8");
+  assert.match(envoi, /<AutreManiere texte=\{vueInitiale === "lien" \? "Comme la dernière fois : par un lien\. Autre manière" : "Autre manière"\}/);
+  assert.match(envoi, /<AutreManiere texte=\{vueInitiale === "main_propre" \? "Comme la dernière fois : en main propre\. Autre manière" : "Autre manière"\}/);
+});
+
+test("mineurs : une copie dit d'où elle vient, « Poste retiré » se défait, l'abandon garde son « Annuler » 20 s", () => {
+  const page = readFileSync(fileURLToPath(new URL("./page.tsx", import.meta.url)), "utf8");
+  const envoi = readFileSync(fileURLToPath(new URL("./envoi.tsx", import.meta.url)), "utf8");
+  assert.match(page, /q\.copied_from \? supabase\.from\("quotes"\)\.select\("id, number"\)\.eq\("id", q\.copied_from\)\.maybeSingle\(\)/);
+  assert.match(ecran, /Copie du devis\{" "\}\n\s*<a href=\{lienDuDevis\(devis\.copieDe\.id\)\}/);
+  assert.match(envoi, /duree: 20000,\n\s*annuler: async \(\) => \{\n\s*const u = await auReseau\(\(\) => annulerLAbandonDuDevis/);
+});
+
+test("une question du client attend : la règle et la phrase du développeur (question-attente.ts), le bouton « Répondre »", () => {
+  const page = readFileSync(fileURLToPath(new URL("./page.tsx", import.meta.url)), "utf8");
+  const cle = readFileSync(fileURLToPath(new URL("./cle.ts", import.meta.url)), "utf8");
+  // Une seule règle : celle des listes ; l'état du devis la prend en compte (plus « à relancer »).
+  assert.match(page, /const questionAttente = questionQuiAttend\(messages\);/);
+  assert.match(page, /questionEnAttente: questionAttente !== null/);
+  assert.match(page, /phrase: phraseQuestionQuiAttend\(questionAttente, todayZurich\(\)\)/);
+  assert.doesNotMatch(cle, /export function questionQuiAttend/);
+  // Une seule phrase : celle du développeur, dans l'en-tête ; « Répondre » remplace « Relancer ».
+  assert.match(ecran, /return question\.phrase;/);
+  assert.match(ecran, /repondre=\{question \? allerALaQuestion : null\}/);
+  assert.match(ecran, /if \(repondre && \(etat === "envoye" \|\| etat === "a_relancer"\)\) \{\n\s*return \(\n\s*<Bouton icone=\{MessageCircle\} onClick=\{repondre\}[^>]*>\n\s*Répondre/);
+});
+
+test("listes, fiche du client et accueil : le chantier tapé (l.chantier), et une seule ligne d'accueil par devis à question", () => {
+  const listes = readFileSync(fileURLToPath(new URL("../../../../(coque)/chantiers/listes.tsx", import.meta.url)), "utf8");
+  const vosDevis = readFileSync(fileURLToPath(new URL("../../../../(coque)/_aujourdhui/vos-devis.tsx", import.meta.url)), "utf8");
+  assert.match(listes, /const titre = parClient \? \(l\.client \?\? l\.chantier \?\? l\.titre\) : \(l\.chantier \?\? l\.titre\);/);
+  assert.doesNotMatch(listes, /l\.lieu \?\? l\.titre/);
+  assert.match(vosDevis, /const questions = enCours\.filter\(\(l\) => l\.questionLe !== null\);/);
+  assert.match(vosDevis, /const aRelancer = listes\.a_relancer\.filter\(sansQuestion\);/);
+  assert.match(vosDevis, /const total = aFinir\.length \+ parti\.length \+ aRelancer\.length \+ questions\.length;/);
+});
+
+test("« Annuler » d'un poste retiré le remet tel qu'il était (remettreLePoste), pour tous les postes", () => {
+  // Un poste écrit : retirerLePoste rend le jeton d'annulation ; « Annuler » appelle remettreLePoste avec lui.
+  assert.match(ecran, /retirerLePoste\(devis\.id, \{ version: enr\.version, poste, confirmeCorrection: confirme \}\)/);
+  assert.match(ecran, /const annulation = \(r as \{ annulation\?: string \}\)\.annulation;/);
+  assert.match(ecran, /remettreLePoste\(devis\.id, \{ annulation, confirmeCorrection: correctionRef\.current \}\)/);
+  // Plus de recréation en poste neuf, plus de cas sans « Annuler ».
+  assert.doesNotMatch(ecran, /retraitSeDefait|origin: null, modifie: true \}/);
+  // Un poste neuf jamais écrit : retiré de l'écran seul, et « Annuler » le remet tel quel.
+  assert.match(ecran, /if \(retire\.origin === null\) \{[\s\S]{0,400}annuler: \(\) => setPostes\(\(liste\) => \[\.\.\.liste\.slice\(0, place\), retire, \.\.\.liste\.slice\(place\)\]\)/);
+});
+
+test("« Pas de chantier indiqué » ouvre la fiche sur le champ du chantier, le nom du client sélectionné", () => {
+  // Vu au navigateur : la fiche s'ouvrait en haut, le focus sur « Fermer », le chantier caché en bas et prérempli du nom.
+  assert.match(ecran, /setVersLeChantier\(true\);\n\s*setPanneau\("client"\);/);
+  assert.match(ecran, /setVersLeChantier\(false\);\n\s*setPanneau\("client"\);/);
+  assert.match(ecran, /data-autofocus=\{versLeChantier \|\| undefined\}/);
+  assert.match(ecran, /if \(versLeChantier && !chantierEcrit\(titre, client\.nom\)\) e\.currentTarget\.select\(\);/);
+});
+
+test("le client a déjà écrit (question traitée), puis la relance arrive : « à relancer », jamais « pas de réponse »", () => {
+  // Vu au navigateur (passage du 17.11.2026) : après « Question traitée », l'en-tête disait « pas de réponse ».
+  assert.match(ecran, /if \(etat === "a_relancer"\) return envoi\.messages\.length > 0 \? `Envoyé le \$\{longDate\(devis\.sentAt\)\} : à relancer\.` : `Envoyé le \$\{longDate\(devis\.sentAt\)\}, pas de réponse : à relancer\.`;/);
 });

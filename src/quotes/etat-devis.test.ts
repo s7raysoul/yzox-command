@@ -55,7 +55,7 @@ test("« Corrigé, à renvoyer » et « Envoi à confirmer » : les mêmes mots 
 
 test("le message d'un lien de devis partagé (envoi par un lien, lien redonné)", async () => {
   const { texteDuLien } = await import("./etat-devis");
-  assert.equal(texteDuLien("2026-001", 147.9, "https://x/devis/accepter/a"), "Bonjour, voici notre devis n° 2026-001 (CHF 147.90 TVA comprise). Vous pouvez le lire et le signer ici : https://x/devis/accepter/a");
+  assert.equal(texteDuLien("2026-001", 147.9, "https://x/devis/accepter/a"), "Bonjour, voici notre devis n° 2026-001 (CHF 147.90 TTC). Vous pouvez le lire et le signer ici : https://x/devis/accepter/a");
 });
 
 test("la raison d'un abandon : sur la page du devis perdu et dans la liste", async () => {
@@ -84,5 +84,14 @@ test("un seul mot : « Il manque 1 prix » dans la liste des devis, comme sur la
 test("l'onglet Devis compte des chantiers, la liste des devis : la demi-phrase seulement quand les nombres diffèrent", async () => {
   const { phraseDesNombresDevis } = await import("./etat-devis");
   assert.equal(phraseDesNombresDevis(3, 3), null);
-  assert.equal(phraseDesNombresDevis(2, 5), "L'onglet compte les chantiers (2), la liste compte chaque devis (5).");
+  assert.equal(phraseDesNombresDevis(1, 2), "2 devis pour 1 chantier.");
+  assert.equal(phraseDesNombresDevis(2, 5), "5 devis pour 2 chantiers.");
+});
+
+test("une question du client qui attend se dit dans la liste au lieu de « pas de réponse »", async () => {
+  const { etatLigneDevis } = await import("./etat-devis");
+  const ligne = (plus: Record<string, unknown>) => ({ etat: "envoye", aFinir: null, questions: 1, prixManquants: 0, envoyeLe: "2026-11-01", questionLe: null, ...plus }) as never;
+  assert.equal(etatLigneDevis(ligne({ questionLe: "2026-11-16T09:00:00Z" }), "2026-11-17").texte.startsWith("Question du "), true);
+  assert.match(etatLigneDevis(ligne({ questionLe: "2026-11-16T09:00:00Z" }), "2026-11-17").texte, /: répondez-lui$/);
+  assert.doesNotMatch(etatLigneDevis(ligne({ questionLe: "2026-11-16T09:00:00Z" }), "2026-11-17").texte, /pas de réponse/);
 });

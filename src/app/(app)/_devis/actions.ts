@@ -19,7 +19,9 @@ import {
 import { abandonnerDevis, annulerAbandon, remettreDevisEnCours, type AvantAbandon } from "@/quotes/abandon";
 import { copierDevis } from "@/quotes/copie";
 import { lireLesDevisParEtat, type DevisParEtat } from "@/quotes/par-etat";
-import { articleDeLaReponse, avecPrix, avecReponse, corrigerLesPostes, ecarterQuestion, enOption, reglerLeDevis, sansLePoste } from "@/quotes/postes";
+import { articleDeLaReponse, avecPrix, avecReponse, corrigerLesPostes, DEVIS_CHANGE, ecarterQuestion, enOption, reglerLeDevis, sansLePoste } from "@/quotes/postes";
+import { avecLePosteRemis, jetonDuPosteRetire, lireJetonDuPosteRetire } from "@/quotes/poste-retire";
+import type { QuotePosition } from "@/quotes/positions";
 import type { PourCeDevis } from "@/quotes/pour-ce-devis";
 import { lirePrixDeLEntreprise, meilleursPrix, type PrixPropose } from "@/quotes/propositions-prix";
 import { abandonQuoteSend, confirmQuoteSent, resendQuote } from "@/quotes/send";
@@ -27,7 +29,7 @@ import { proposerEnvoi, type PropositionEnvoi } from "@/quotes/proposition-envoi
 import { lireSuivi, noterSigneSurPapier as noterSignePapier, noterSuivi } from "@/quotes/papier";
 import { preparerRelance } from "@/quotes/relance";
 import { redonnerLien } from "@/quotes/redonner-lien";
-import { abandonnerReponse, adresseDeLaReponse, confirmerReponse, envoyerReponse, marquerTraitee, preparerReponse, renvoyerReponse } from "@/quotes/reponses";
+import { abandonnerReponse, adresseDeLaReponse, confirmerReponse, envoyerReponse, marquerTraitee, preparerReponse, renvoyerReponse, rouvrirQuestion } from "@/quotes/reponses";
 import { lienDuDevis } from "@/quotes/lien-du-devis";
 import { retirerPlansRates } from "@/quotes/plans-rates";
 import { resolveQuoteSite } from "@/quotes/site";
@@ -76,12 +78,52 @@ export async function donnerLePrix(quoteId: string, input: { version: number; po
 }
 
 /** Poste sans prix, deuxième issue : le retirer du devis. */
-export async function retirerLePoste(quoteId: string, input: { version: number; poste: number; confirmeCorrection?: boolean }): Promise<ResultatDevis> {
+export async function retirerLePoste(
+  quoteId: string,
+  input: { version: number; poste: number; confirmeCorrection?: boolean },
+): Promise<ResultatDevis & { annulation?: string }> {
   const { supabase } = await requireUser();
   if (!UUID_RE.test(String(quoteId))) return { error: "Devis introuvable." };
-  const r = await corrigerLesPostes(supabase, quoteId, input?.version, (positions) => sansLePoste(positions, input?.poste), { confirme: input?.confirmeCorrection === true });
-  if (!r.error) rafraichir(r.companyId, quoteId);
-  return { error: r.error, message: r.message, aConfirmer: r.aConfirmer };
+  // Le poste tel qu'il était, gardé pour « Annuler » (remettreLePoste) : même place, mêmes liens, rien de recréé.
+  let retire: { rang: number; poste: QuotePosition } | null = null;
+  const r = await corrigerLesPostes(
+    supabase,
+    quoteId,
+    input?.version,
+    (positions) => {
+      const issue = sansLePoste(positions, input?.poste);
+      if (!("error" in issue)) retire = { rang: input.poste, poste: positions[input.poste] };
+      return issue;
+    },
+    { confirme: input?.confirmeCorrection === true },
+  );
+  if (r.error) return { error: r.error, aConfirmer: r.aConfirmer };
+  rafraichir(r.companyId, quoteId);
+  const garde = retire as { rang: number; poste: QuotePosition } | null;
+  // La version écrite par le retrait : « Annuler » ne vaut que tant que le devis n'a pas changé depuis.
+  return { message: r.message, ...(garde ? { annulation: jetonDuPosteRetire({ quoteId, version: input.version + 1, rang: garde.rang, poste: garde.poste }) } : {}) };
+}
+
+/**
+ * « Annuler » après « Poste retiré du devis » : le poste revient tel qu'il était (même place, même article de la
+ * bibliothèque, même marque « lu par l'IA »), seulement si le devis n'a pas changé depuis le retrait. `annulation` : le jeton
+ * rendu par retirerLePoste, tel quel. La bibliothèque de prix n'est jamais écrite.
+ */
+export async function remettreLePoste(quoteId: string, input: { annulation: string; confirmeCorrection?: boolean }): Promise<ResultatDevis> {
+  const { supabase } = await requireUser();
+  if (!UUID_RE.test(String(quoteId))) return { error: "Devis introuvable." };
+  const retrait = lireJetonDuPosteRetire(input?.annulation, String(quoteId));
+  if (!retrait) return { error: "Le poste ne peut plus être remis : ajoutez-le à nouveau." };
+  const r = await corrigerLesPostes(
+    supabase,
+    quoteId,
+    retrait.version,
+    (positions) => ({ positions: avecLePosteRemis(positions, retrait.rang, retrait.poste), message: "Poste remis à sa place." }),
+    { confirme: input?.confirmeCorrection === true },
+  );
+  if (r.error) return { error: r.error === DEVIS_CHANGE ? "Le devis a changé depuis : le poste ne peut plus être remis ; ajoutez-le à nouveau." : r.error, aConfirmer: r.aConfirmer };
+  rafraichir(r.companyId, quoteId);
+  return { message: r.message };
 }
 
 /** Poste sans prix, troisième issue : en faire une option, au choix du client ; une option est toujours chiffrée (`prix`). */
@@ -361,6 +403,20 @@ export async function marquerQuestionTraitee(messageId: string): Promise<Resulta
   revalidatePath("/");
   if (r.quoteId) revalidatePath(lienDuDevis(r.quoteId));
   return { message: "Question notée comme traitée." };
+}
+
+/**
+ * « Annuler » après « Question traitée » : la question redevient en attente (« Répondre » revient), seulement si aucune
+ * réponse par e-mail n'est partie entre-temps ; sinon le refus le dit (« Une réponse à cette question est déjà partie… »).
+ */
+export async function rouvrirLaQuestion(messageId: string): Promise<ResultatDevis> {
+  const { supabase } = await requireUser();
+  const r = await rouvrirQuestion(supabase, String(messageId));
+  if (r.error) return { error: r.error };
+  revalidatePath("/");
+  revalidatePath("/chantiers", "layout");
+  if (r.quoteId) revalidatePath(lienDuDevis(r.quoteId));
+  return { message: "La question attend de nouveau votre réponse." };
 }
 
 /**

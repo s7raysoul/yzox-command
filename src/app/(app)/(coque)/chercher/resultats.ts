@@ -155,3 +155,20 @@ export function resteAVoir(groupes: Record<Famille, { lignes: readonly unknown[]
 export function rienTrouve(groupes: Record<Famille, { lignes: readonly unknown[] }>): boolean {
   return Object.values(groupes).every((g) => g.lignes.length === 0);
 }
+
+/**
+ * La recherche ressemble-t-elle à un numéro de devis (« 2026-001 », son début « 2026-0 », avec ou sans le sigle de
+ * l'entreprise : « FSC 2026-001 ») ? Le tiret est exigé : « 2026 » seul peut être un NPA.
+ */
+export function ressembleAUnNumeroDeDevis(texte: string): boolean {
+  return /^(?:[a-z]{1,6}\s*)?20\d{2}-\d{0,4}$/i.test(texte.trim());
+}
+
+/**
+ * L'ordre d'affichage des familles trouvées : celui de la lecture, sauf pour un numéro de devis, où les devis passent en
+ * premier (ils arrivaient sous des chantiers sans rapport). La lecture ne change pas, seulement l'ordre des cartes.
+ */
+export function ordreDesFamilles<F extends string>(texte: string, familles: readonly F[]): F[] {
+  if (!ressembleAUnNumeroDeDevis(texte)) return [...familles];
+  return [...familles.filter((f) => f === "devis"), ...familles.filter((f) => f !== "devis")];
+}

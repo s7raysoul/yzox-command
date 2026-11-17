@@ -59,10 +59,50 @@ test("abandonner un devis pas encore envoyé, puis « Le remettre en cours » : 
   assert.deepEqual(await remettreDevisEnCours(fausseBase(pasEnvoye), Q), { companyId: "c1", envoye: false });
   assert.deepEqual([pasEnvoye.outcome, pasEnvoye.lost_reason], [null, null]);
 
-  const parti: Ligne = { ...envoye(), outcome: "perdu", lost_reason: "Trop cher (Essai)", sent_at: "2026-11-10T10:00:00Z" };
-  assert.deepEqual(await remettreDevisEnCours(fausseBase(parti), Q), { companyId: "c1", envoye: true });
-  assert.deepEqual([parti.outcome, parti.lost_reason, parti.next_action_on], ["devis", null, null]);
+  // Déjà parti par un lien valable jusqu'au 17 décembre : la relance est reprévue comme à l'envoi (deux jours avant).
+  const parti: Ligne = { ...envoye(), outcome: "perdu", lost_reason: "Trop cher (Essai)", sent_at: "2026-11-10T10:00:00Z", sent_channel: "lien", accept_until: "2026-12-17", next_action_on: null };
+  assert.deepEqual(await remettreDevisEnCours(fausseBase(parti), Q, "2026-11-17"), { companyId: "c1", envoye: true });
+  assert.deepEqual([parti.outcome, parti.lost_reason, parti.next_action_on], ["devis", null, "2026-12-15"]);
 
   assert.deepEqual(await remettreDevisEnCours(fausseBase({ ...envoye(), outcome: "devis" }), Q), { error: "Ce devis n'est pas classé perdu." });
   assert.deepEqual(await remettreDevisEnCours(fausseBase({ ...envoye(), outcome: "perdu", accepted_at: "2026-11-12T10:00:00Z" }), Q), { error: DEVIS_SIGNE });
+});
+
+test("remis en cours, la relance d'un devis parti suit la règle de l'envoi : fin de validité du lien, sinon cinq jours", async () => {
+  const { remettreDevisEnCours } = await import("./abandon");
+  const { prochaineRelanceDuDevis, quoteNextAction } = await import("./prochaine-relance");
+  // Remis en main propre le 10 novembre, validité de la fiche 30 jours : le PDF remis imprime le 10 décembre ; relance le 8.
+  const mainPropre: Ligne = { ...envoye(), outcome: "perdu", sent_at: "2026-11-10T10:00:00Z", sent_channel: "main_propre", accept_until: null, validity_days: null, companies: { quote_validity_days: 30 }, next_action_on: null };
+  await remettreDevisEnCours(fausseBase(mainPropre), Q, "2026-11-17");
+  assert.equal(mainPropre.next_action_on, "2026-12-08");
+  // Validité propre au devis (20 jours) : elle compte, comme sur le PDF.
+  const propre: Ligne = { ...mainPropre, outcome: "perdu", validity_days: 20, next_action_on: null };
+  await remettreDevisEnCours(fausseBase(propre), Q, "2026-11-17");
+  assert.equal(propre.next_action_on, "2026-11-28");
+  // Validité passée : demain, jamais avant.
+  assert.equal(prochaineRelanceDuDevis("2026-11-17", { sent_at: "x", sent_channel: "email", accept_until: "2026-11-10" }), "2026-11-18");
+  assert.equal(quoteNextAction("2026-11-17", null), "2026-11-22");
+  // L'envoi prend la même règle (une seule fonction).
+  const { readFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const send = readFileSync(join(process.cwd(), "src/quotes/send.ts"), "utf8");
+  assert.match(send, /import \{ quoteNextAction \} from "\.\/prochaine-relance";/);
+  assert.doesNotMatch(send, /function quoteNextAction\(/);
+});
+
+test("E : une seule règle de relance pour les trois manières d'envoyer — la remise en main propre prend la validité imprimée", async () => {
+  const { prochaineRelanceDuDevis } = await import("./prochaine-relance");
+  const { finDeValidite } = await import("./document");
+  // Le même calcul que le PDF : date imprimée + validité du devis, sinon de la fiche.
+  assert.equal(finDeValidite("2026-11-17T10:00:00Z", null, 30), "2026-12-17");
+  assert.equal(finDeValidite("2026-11-17T10:00:00Z", 20, 30), "2026-12-07");
+  // Remis le 17 novembre, valable 30 jours : relance le 15 décembre, comme un e-mail ou un lien (plus le 22 novembre).
+  assert.equal(prochaineRelanceDuDevis("2026-11-17", { sent_at: "2026-11-17T10:00:00Z", sent_channel: "main_propre", accept_until: null, validity_days: null }, 30), "2026-12-15");
+  assert.equal(prochaineRelanceDuDevis("2026-11-17", { sent_at: "2026-11-17T10:00:00Z", sent_channel: "lien", accept_until: "2026-12-17" }, 30), "2026-12-15");
+  // L'envoi : la remise en main propre passe la validité imprimée à la même fonction (quoteNextAction).
+  const { readFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const send = readFileSync(join(process.cwd(), "src/quotes/send.ts"), "utf8");
+  assert.match(send, /quoteNextAction\(todayZurich\(new Date\(now\)\), sent\.accept\?\.until \?\? sent\.validite \?\? null\)/);
+  assert.match(send, /channel: "main_propre", to: quote\.client_email, subject: null, messageId: null, validite \}/);
 });

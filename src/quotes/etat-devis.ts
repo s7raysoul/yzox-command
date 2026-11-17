@@ -99,7 +99,9 @@ export function etatLigneDevis(l: LigneDevis, jour: string): { texte: string; to
         return { texte: "Prêt à envoyer", ton: "presse" };
     }
   }
-  if (l.questions > 0) return { texte: l.questions > 1 ? `${l.questions} questions à lire` : "Une question à lire", ton: "presse" };
+  // Une question du client qui attend : la dire, avec son jour, au lieu de « pas de réponse » (questionLe, question-attente.ts).
+  if (l.questionLe) return { texte: `Question du ${le(l.questionLe)} : répondez-lui`, ton: "presse" };
+  if (l.questions > 0) return { texte: l.questions > 1 ? `${l.questions} messages à lire` : "Un message à lire", ton: "presse" };
   if (l.etat === "a_relancer") return { texte: `Envoyé le ${le(l.envoyeLe)}, pas de réponse`, ton: "presse" };
   if (l.etat === "envoye") return l.consulte ? { texte: "Ouvert par le client", ton: "pret" } : { texte: `Envoyé le ${le(l.envoyeLe)}`, ton: "neutre" };
   if (l.etat === "signe") return { texte: `Signé le ${le(l.signeLe)}${l.signePar ? ` par ${l.signePar}` : ""}`, ton: "pret" };
@@ -128,8 +130,10 @@ export function devisDuMatin(p: DevisParEtat): DevisDuMatin {
 }
 
 /** Le message qui accompagne un lien de devis partagé (envoi par un lien, lien redonné : WhatsApp, SMS, copier). */
-export function texteDuLien(numero: string, totalTTC: number, lien: string) {
-  return `Bonjour, voici notre devis n° ${numero}${totalTTC ? ` (CHF ${formatAmount(totalTTC)} TVA comprise)` : ""}. Vous pouvez le lire et le signer ici : ${lien}`;
+export function texteDuLien(numero: string, totalTTC: number, lien: string, { corrige = false }: { corrige?: boolean } = {}) {
+  // Renvoi d'un devis déjà parti et changé depuis (estUnRenvoiCorrige) : « voici notre devis corrigé » (patron, 17.11.2026).
+  // Ce texte part chez le client : « TTC », comme l'e-mail, le PDF et sa page (décision du patron : TTC / HT chez le client).
+  return `Bonjour, voici notre devis${corrige ? " corrigé" : ""} n° ${numero}${totalTTC ? ` (CHF ${formatAmount(totalTTC)} TTC)` : ""}. Vous pouvez le lire et le signer ici : ${lien}`;
 }
 
 /** Le lien « tel: » d'un numéro tapé (« 032 000 11 22 », « +41 79… ») ; null sans chiffres utilisables. */
@@ -144,5 +148,5 @@ export function lienTelephone(numero: string | null | undefined): string | null 
  */
 export function phraseDesNombresDevis(chantiers: number, devis: number) {
   if (chantiers === devis) return null;
-  return `L'onglet compte les chantiers (${chantiers}), la liste compte chaque devis (${devis}).`;
+  return `${devis} devis pour ${chantiers} chantier${chantiers > 1 ? "s" : ""}.`;
 }

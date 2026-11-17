@@ -1,6 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { readQuoteDocument } from "@/app/api/devis/[quoteId]/load";
-import { addDays } from "@/documents/status";
 import type { Database, TablesUpdate } from "@/lib/database.types";
 import { longDate, todayZurich } from "@/lib/format";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -34,6 +33,8 @@ import { decryptSecret, encryptSecret } from "@/lib/crypto";
 import { sansLeLien } from "./lien-reserve";
 import { reservationDeLaLigne } from "./reservation-lue";
 import { colonneAbsente, montantApresEnvoi, origineLue } from "./montant-final";
+import { quoteNextAction } from "./prochaine-relance";
+import { finDeValidite } from "./document";
 import { resolveQuoteSite } from "./site";
 
 // Envoi d'un devis sur plans au client, par e-mail, par un lien de signature que le patron partage lui-même, ou remis en
@@ -75,19 +76,6 @@ export function linkSendLock(quote: { sent_at: string | null; outcome: string | 
 /** Refus d'un lien ou d'une remise en main propre pendant qu'un e-mail de ce devis est en route ou attend sa confirmation. */
 export const ENVOI_EN_SUSPENS = "Un envoi de ce devis par e-mail est en cours ou attend votre confirmation : répondez-y d'abord. Rien n'est parti.";
 
-/** Jours avant la prochaine action d'un devis envoyé sans fin de validité connue. */
-const QUOTE_NEXT_ACTION_DAYS = 5;
-
-/**
- * Prochaine action après l'envoi d'un devis : deux jours avant la fin de validité, pour relancer pendant qu'il peut encore
- * être accepté (jamais avant demain) ; sans validité connue, dans QUOTE_NEXT_ACTION_DAYS jours.
- */
-function quoteNextAction(today: string, acceptUntil: string | null) {
-  if (!acceptUntil) return addDays(today, QUOTE_NEXT_ACTION_DAYS);
-  const tomorrow = addDays(today, 1);
-  const before = addDays(acceptUntil, -2);
-  return before > tomorrow ? before : tomorrow;
-}
 
 /**
  * Enregistre un envoi réussi : colonnes d'envoi et canal, puis le suivi passe à « Devis envoyé » avec le total HT envoyé
@@ -105,6 +93,8 @@ async function recordSent(
     subject: string | null;
     messageId: string | null;
     accept?: { tokenHash: string; until: string };
+    /** Remis en main propre : la fin de validité imprimée sur le PDF remis (pas de lien), pour la même règle de relance. */
+    validite?: string;
   },
   now: string,
 ) {
@@ -144,7 +134,7 @@ async function recordSent(
   if (error) return refusDeLaBase(error, "ce devis est signé.") ?? error.message;
   // Sans écraser une date déjà prévue : la condition est dans la requête, le devis lu pour l'envoi ne porte pas cette colonne.
   if (ongoing) {
-    const nextAction = quoteNextAction(todayZurich(new Date(now)), sent.accept?.until ?? null);
+    const nextAction = quoteNextAction(todayZurich(new Date(now)), sent.accept?.until ?? sent.validite ?? null);
     await admin.from("quotes").update({ next_action_on: nextAction }).eq("id", quote.id).is("next_action_on", null);
   }
   // Adresse saisie au premier envoi : elle devient l'e-mail du client, sans écraser une adresse enregistrée entre-temps.
@@ -470,19 +460,22 @@ export async function shareQuote(
 export async function markQuoteSent(supabase: SupabaseClient<Database>, quoteId: string, version: number): Promise<Result> {
   const { data: quote } = await supabase
     .from("quotes")
-    .select("id, company_id, status, version, total, outcome_amount, positions, client_email, sent_at, sent_version, sent_channel, outcome, quoted_at, accepted_at, signed_on_paper_on")
+    .select("id, company_id, status, version, total, outcome_amount, positions, client_email, sent_at, sent_version, sent_channel, outcome, quoted_at, accepted_at, signed_on_paper_on, validity_days, companies(quote_validity_days)")
     .eq("id", quoteId)
     .maybeSingle();
   if (!quote || quote.status !== "done") return { error: "Devis introuvable." };
   if (quote.version !== version) return { error: "Le devis a été modifié entre-temps : rechargez la page." };
   if (quote.sent_at && quote.sent_version === quote.version) return { error: "Ce devis est déjà enregistré comme envoyé." };
+  // La fin de validité que le PDF remis imprime (daté du jour de la remise) : la relance suit la même règle qu'un e-mail.
+  const remiseLe = new Date().toISOString();
+  const validite = quote.companies ? finDeValidite(remiseLe, quote.validity_days, quote.companies.quote_validity_days) : undefined;
   const refus = refusAuDepart(quote);
   if (refus) return refus;
   if (await lireReservation(createAdminClient(), quote.id)) return { error: ENVOI_EN_SUSPENS };
 
   const verrou = await prendreLeVerrou(createAdminClient(), quote.id, quote.version, "main_propre");
   if ("error" in verrou) return { error: verrou.error };
-  const failed = await recordSent(quote, { channel: "main_propre", to: quote.client_email, subject: null, messageId: null }, new Date().toISOString());
+  const failed = await recordSent(quote, { channel: "main_propre", to: quote.client_email, subject: null, messageId: null, validite }, remiseLe);
   await rendreLeVerrou(createAdminClient(), quote.id, verrou.reservedAt);
   if (failed) return { error: `Enregistrement impossible : ${failed}` };
   // Lieu des travaux pour la fiche et le chantier signé ; sans effet s'il est déjà connu, sans jamais faire échouer.

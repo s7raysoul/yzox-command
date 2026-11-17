@@ -15,7 +15,6 @@ import { nextQuoteMilestones } from "@/offers/outcomes";
 import { alertTeam } from "@/push/send";
 import { adresseDeLApplication, debutDesLiensClient, devisPermisIci } from "./adresse-des-devis";
 import { ambianceFor, type Ambiance } from "./ambiance";
-import { titreDuDevis } from "./ecriture";
 import { displayPositions, quoteAmounts } from "./amounts";
 import { hasClientLink } from "./channel";
 import { hashAcceptToken, TOKEN_RE } from "./jeton";
@@ -27,6 +26,7 @@ import { parseSignature, proofHash, sha256Hex } from "./signature";
 import { pickQuoteSite, type QuoteSite } from "./site";
 import { lienDuDevis } from "./lien-du-devis";
 import { lirePdfEnvoye } from "./pdf-envoye";
+import { chantierEcrit } from "./chantier-ecrit";
 
 // Acceptation d'un devis en ligne par le client, depuis le lien personnel de l'e-mail d'envoi ou du lien de signature partagé
 // par le patron (WhatsApp, SMS). Le lien porte un jeton
@@ -531,12 +531,19 @@ type AcceptedQuote = {
   company_id: string;
   number: string;
   title: string;
+  client_name: string | null;
   sent_to: string | null;
   gross: number;
   name: string;
   acceptedAt: string;
   options: ChosenOption[];
 };
+
+/** « pour Villa Dupont, Pully » ; rien quand aucun chantier n'a été indiqué (chantierEcrit). */
+function chantierPhrase(quote: { title: string; client_name: string | null }) {
+  const chantier = chantierEcrit(quote.title, quote.client_name);
+  return chantier ? ` pour ${chantier}` : "";
+}
 
 /** Phrase des options pour un e-mail : « , avec l'option … » ; rien sans option. */
 function optionsClause(options: ChosenOption[]) {
@@ -579,7 +586,8 @@ async function confirmToClient(quote: AcceptedQuote, company: TokenQuote["compan
       to: quote.sent_to,
       subject: `Confirmation : devis n° ${quote.number} accepté`.slice(0, 200),
       text:
-        `Bonjour,\n\nNous avons bien reçu votre acceptation du devis n° ${quote.number} pour ${titreDuDevis(quote.title)} ` +
+        // Sans chantier indiqué (le titre ne redit que le client), pas de « pour {nom du client} » (point A).
+        `Bonjour,\n\nNous avons bien reçu votre acceptation du devis n° ${quote.number}${chantierPhrase(quote)} ` +
         `(CHF ${formatAmount(quote.gross)} TTC${optionsClause(quote.options)}), signée en ligne par ${quote.name} le ${formatDateTime(quote.acceptedAt)}.\n\n` +
         `Prochaine étape : ${companyName} vous contactera pour planifier les travaux.\n\n` +
         (pdf ? "Vous trouverez ci-joint le devis accepté.\n\n" : "") +

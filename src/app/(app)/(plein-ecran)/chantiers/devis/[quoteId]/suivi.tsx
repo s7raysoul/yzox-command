@@ -100,8 +100,8 @@ export function RepliSuivi({ devis }: { devis: DevisServeur }) {
   return (
     <Repli
       titre="Notes internes"
-      // Refermé, il dit ce qu'il contient : la note, et le montant final d'un devis signé (avant, la base y garde le total envoyé).
-      apercu={[devis.outcomeNote ? "1 note" : null, devis.etat === "signe" && devis.outcomeAmount != null ? `CHF ${formatAmount(devis.outcomeAmount)} HT` : null].filter(Boolean).join(" · ") || undefined}
+      // Refermé, il dit seulement s'il y a une note : le montant final est déjà en tête du devis signé.
+      apercu={devis.outcomeNote ? "1 note" : undefined}
     >
       <div className="flex flex-col gap-3 px-[18px] pb-3">
         <p className="text-second text-encre-2">Pour vous seulement : le client ne les voit jamais.</p>
