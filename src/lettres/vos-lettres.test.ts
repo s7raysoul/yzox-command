@@ -183,3 +183,27 @@ test("lot 8 : la relance d'une offre s'ouvre sur l'écran de l'offre, plus par �
   // Une relance d'offre pas encore confirmée : son écran pose « La relance : est-elle partie ? ».
   assert.equal(lienLigne(ligne("est_elle_partie", 1, { kind: "offre", partie_sorte: "relance" })), "/chantiers/p1/offre/c1?depuis=accueil");
 });
+
+test("20261117460000 : une offre à préparer dont la relance est due, dans les deux familles, compte une fois dans le total", async () => {
+  const { nombreDeLettresEtOffres, lienLigne, lienFamille } = await import("./vos-lettres");
+  // La même offre (même draft_id) : « Offres à préparer » et « À relancer ».
+  const aPreparer = ligne("offres_a_preparer", 1, { relance_le: "2026-11-17", relance_proposee: true });
+  const aRelancer = ligne("a_relancer", 1, { kind: "offre", relance_le: "2026-11-17", relance_proposee: true });
+  const lignes = [aPreparer, aRelancer, ligne("lettres_a_relire", 2)];
+  // Chaque famille garde sa ligne (son nombre reste ses lignes) ; les deux mènent à l'écran de l'offre.
+  assert.deepEqual(parFamille(lignes).map((f) => [f.famille, f.lignes.length]), [["lettres_a_relire", 1], ["offres_a_preparer", 1], ["a_relancer", 1]]);
+  const n = nombresParFamille(lignes);
+  assert.equal(n.offres_a_preparer, 1);
+  assert.equal(n.a_relancer, 1);
+  assert.equal(lienLigne(aPreparer), "/chantiers/p1/offre/c1?depuis=accueil");
+  assert.equal(lienFamille("a_relancer", [aRelancer]), "/chantiers/p1/offre/c1?depuis=accueil");
+  // La phrase dit deux choses à faire, pas deux offres : « 1 lettre à relire, 1 offre à préparer et 1 relance. »
+  assert.deepEqual(phraseLettres(n), { fort: "1 lettre à relire", suite: ", 1 offre à préparer et 1 relance." });
+  // Le total : deux lettres et offres (l'offre une fois), pas trois.
+  assert.equal(lignes.length, 3);
+  assert.equal(nombreDeLettresEtOffres(lignes), 2);
+  // Une deuxième lettre par la poste et la relance d'un devis gardent leur place dans le total.
+  const deuxieme = ligne("lettres_a_imprimer", 3, { draft_id: "d2", relance_postale_id: "r1" } as Partial<LigneLettres>);
+  const devis = ligne("est_elle_partie", 4, { draft_id: null, quote_id: "q1", partie_sorte: "relance_devis" } as Partial<LigneLettres>);
+  assert.equal(nombreDeLettresEtOffres([...lignes, deuxieme, devis]), 4);
+});

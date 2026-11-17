@@ -124,6 +124,15 @@ export function nombresParFamille(lignes: readonly LigneLettres[]): Record<Famil
   return n;
 }
 
+/**
+ * Le total de la carte : chaque lettre ou offre une fois. Une offre à préparer dont la relance est due est dans deux familles
+ * (« Offres à préparer » et « À relancer », 20261117460000) : deux lignes, une offre. Une deuxième lettre par la poste et la
+ * relance d'un devis gardent leur ligne à elles (comme avant).
+ */
+export function nombreDeLettresEtOffres(lignes: readonly (Pick<LigneLettres, "famille" | "draft_id"> & { quote_id?: string | null; relance_postale_id?: string | null })[]): number {
+  return new Set(lignes.filter((l) => estFamille(l.famille)).map((l) => cleLigne(l).slice(l.famille.length + 1))).size;
+}
+
 /** L'adresse d'une ligne : la lettre, l'offre (ou « Elle est partie ? » sur la lettre), les lettres à imprimer, les relances. */
 export function lienLigne(l: Pick<LigneLettres, "famille" | "kind" | "project_id" | "company_id"> & Partial<Pick<LigneLettres, "partie_sorte" | "relance_postale_id" | "quote_id">>): string {
   const offre = l.kind === "offre";

@@ -32,6 +32,7 @@ import { lireTrou, passagesDeLOffre, type Trou } from "@/offers/holes";
 import { EcranOffre, type DonneesOffre } from "./ecran-offre";
 import { resultatAEffacer } from "@/app/(app)/_offre/resultat";
 import { lireRelanceProposee } from "../../relance-lecture";
+import { ecartePourLEntreprise } from "@/lettres/relance-ecartee";
 
 // « L'offre » (lot 4, captures 22 à 27 de la maquette validée ; décisions du patron du 16.11.2026) : au même endroit et avec la
 // même allure que « La lettre », pour une offre d'appel d'offres. D'abord le délai et ce qui reste (la ligne « offres à
@@ -147,6 +148,9 @@ export default async function OffrePage({ params, searchParams }: Params) {
     draft && draft.status === "envoye" && draft.outcome !== "gagne" && draft.outcome !== "perdu" && !suspensQuestions && draft.channel !== "courrier" && draft.sent_via !== "courrier" && draft.sent_via !== "telephone"
       ? await lireRelanceProposee(draft.id, reglage ? { de: reglage.smtp_user ?? null } : null)
       : { relance: null, suspens: null };
+  // Un chantier écarté pour l'entreprise ne se relance plus (la base le refuse, 20261117460000) : une relance proposée avant
+  // cette règle n'est pas proposée ; un envoi pas confirmé reste dit (« Oui, elle est partie » ne relance rien).
+  if (relanceLue.relance && (await ecartePourLEntreprise(supabase, id, companyId))) relanceLue.relance = null;
   const lignesTableau: EstimateRow[] = postes.map((p) => ({
     cle: p.cle,
     row: p.row,

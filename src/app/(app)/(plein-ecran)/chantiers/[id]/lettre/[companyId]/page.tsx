@@ -14,6 +14,7 @@ import { CHANTIER_ECARTE } from "@/offers/brouillon";
 import { decisionPour, type LigneTri } from "@/triage/decisions-lues";
 import { lienDeuxiemeLettre, nomDeLaLettre, suiteDesRelances } from "@/lettres/deuxieme-lettre";
 import { lireRelancesDeLaLettre } from "@/lettres/deuxieme-lettre-lecture";
+import { ecartePourLEntreprise } from "@/lettres/relance-ecartee";
 import { requireUser } from "@/lib/auth";
 import { longDate, todayZurich } from "@/lib/format";
 import { displayHeading } from "@/lib/sentence-case";
@@ -209,7 +210,8 @@ export default async function LettrePage({ params, searchParams }: Params) {
   // l'entreprise (relancerLettre, réservée contre le double envoi), sinon par la messagerie (lienMessagerie, puis « Oui »).
   // Vu au navigateur (lot 8) : après « C'est signé » ou « Pas intéressé », la relance proposée reste « à valider » dans la base ;
   // l'écran ne la propose plus (on ne relance pas un client qui a signé).
-  const suiviTermine = draft.outcome === "gagne" || draft.outcome === "perdu";
+  // Un chantier écarté pour l'entreprise non plus (la base refuse sa relance, 20261117460000).
+  const suiviTermine = draft.outcome === "gagne" || draft.outcome === "perdu" || (Boolean(relanceLue && "relance" in relanceLue && relanceLue.relance) && (await ecartePourLEntreprise(supabase, id, companyId)));
   const relance =
     !suiviTermine && relanceLue && "relance" in relanceLue && relanceLue.relance
       ? {
