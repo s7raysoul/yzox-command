@@ -12,6 +12,7 @@ import { avecRetour } from "@/lettres/retour";
 import type { Fiche } from "./lectures";
 import { SaReponse } from "./sa-reponse";
 import { lienDuDevisVivant } from "./devis-vivant";
+import { ecarteParLeTri } from "@/lettres/relance-ecartee";
 import { ReecriteUneFois, ReecritureEnCours } from "./reecriture";
 
 // « La lettre » sur la page d'un chantier gardé ou contacté (lot 4, captures 03, 04, 08, 09) : pour chaque entreprise, sa lettre
@@ -65,6 +66,11 @@ export function LaLettre({
           // Lot 8 : l'entreprise a un devis encore vivant sur ce chantier : le gain se note sur ce devis, pas sur la lettre (un
           // devis perdu ou abandonné ne compte pas : « C'est signé » se propose).
           devisHref={lienDuDevisVivant(fiche.devis, cid)}
+          // Écarté pour l'entreprise (la même règle que la base) : plus de date de relance à prévoir.
+          ecarte={ecarteParLeTri(
+            ligne.decisions.map((x) => ({ project_id: ligne.projectId ?? "", company_id: x.entreprise, decision: x.decision, cochees: x.cochees })),
+            cid,
+          )}
         />
       ))}
     </>
@@ -81,8 +87,10 @@ function UneLettre({
   ligne,
   jour,
   devisHref,
+  ecarte,
 }: {
   devisHref: string | null;
+  ecarte: boolean;
   nom: string;
   d: Brouillon | null;
   redigee: boolean;
@@ -134,7 +142,7 @@ function UneLettre({
               </div>
             </div>
           )}
-          <SaReponse draftId={d.id} nom={nom} jour={jour} relance={d.next_action_on} outcome={d.outcome} note={d.outcome_note} montant={d.outcome_amount} appel={jourAppel} devisHref={devisHref} />
+          <SaReponse draftId={d.id} nom={nom} jour={jour} relance={d.next_action_on} outcome={d.outcome} note={d.outcome_note} montant={d.outcome_amount} appel={jourAppel} devisHref={devisHref} ecarte={ecarte} />
         </Carte>
       );
     }
@@ -156,6 +164,7 @@ function UneLettre({
           note={d.outcome_note}
           montant={d.outcome_amount}
           devisHref={devisHref}
+          ecarte={ecarte}
         />
         <Link href={href} className="flex min-h-12 items-center px-[18px] text-courant font-bold text-action-texte hover:underline">
           {poste ? "Voir la lettre postée" : "Voir la lettre envoyée"}

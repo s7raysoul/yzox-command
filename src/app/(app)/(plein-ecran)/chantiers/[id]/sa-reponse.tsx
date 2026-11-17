@@ -16,6 +16,7 @@ import { Champ } from "@/kit/champ";
 import { formatAmount } from "@/estimates/numbers";
 import { phraseSigne } from "@/offers/signe";
 import { annulerSigne, noterSigne } from "@/app/(app)/_lettres/signe-actions";
+import { messageSigne, PLUS_DE_RELANCE_ECARTE } from "./signe-message";
 
 // « Sa réponse ? » et la relance d'une lettre partie (lot 4, captures 08, 09, 09b) : la réponse se note en deux appuis (le
 // choix, puis « Noter »), avec le suivi existant (updateOutcome : résultat, note, prochaine action) ; la date de relance se
@@ -54,7 +55,10 @@ export function SaReponse({
   montant,
   appel,
   devisHref = null,
+  ecarte = false,
 }: {
+  /** Le chantier est écarté pour l'entreprise (ecarteParLeTri) : plus de date de relance à prévoir. */
+  ecarte?: boolean;
   /** Un appel (lettre par téléphone) : la date de l'appel en clair (« 16 novembre »), ou null si elle manque. */
   appel?: string | null;
   /** L'entreprise a un devis sur ce chantier (aUnDevisSurCeChantier) : son adresse ; « C'est signé » se note alors sur le devis. */
@@ -157,7 +161,8 @@ export function SaReponse({
       setSigne(false);
       const avant = r.avant;
       montrer(
-        r.message ?? "C'est signé.",
+        // La relance proposée, retirée par la base avec la signature, est dite au moment du geste.
+        messageSigne(r.message, avant),
         avant
           ? {
               annuler: async () => {
@@ -219,6 +224,14 @@ export function SaReponse({
       ) : (
         <>
           {/* Centré : « Changer » (48 px de haut) sur la ligne de la date, pas en dessous (vu au navigateur, étape 15, à 1440). */}
+          {ecarte ? (
+            // Écarté pour l'entreprise (finitions du lot 8, vu au navigateur) : la base refuse toute relance ; l'écran ne propose
+            // plus d'en prévoir une (une date ici ne ferait jamais paraître la lettre dans « À relancer »).
+            <div className="flex items-center gap-3.5 border-t border-filet px-[18px] py-2.5">
+              <CalendarClock aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2" />
+              <p className="min-w-0 flex-1 text-courant font-semibold">{PLUS_DE_RELANCE_ECARTE}</p>
+            </div>
+          ) : (
           <div className="flex items-center gap-3.5 border-t border-filet px-[18px] py-2.5">
             <CalendarClock aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2" />
             <div className="min-w-0 flex-1 text-courant">
@@ -246,6 +259,7 @@ export function SaReponse({
               {relance ? "Changer" : "Prévoir"}
             </button>
           </div>
+          )}
           <div id="sa-reponse" className="scroll-mt-20 border-t border-filet px-[18px] pt-2.5 pb-3">
             <p className="text-courant font-bold">Sa réponse ?</p>
             <p className="text-second text-encre-2">Un appui, puis « Noter ».</p>

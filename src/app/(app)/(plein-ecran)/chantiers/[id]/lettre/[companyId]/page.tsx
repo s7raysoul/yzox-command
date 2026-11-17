@@ -223,7 +223,9 @@ export default async function LettrePage({ params, searchParams }: Params) {
         .order("created_at", { ascending: false })
         .then(({ data }) => lienDuDevisVivant(data ?? [], companyId))
     : null;
-  const suiviTermine = draft.outcome === "gagne" || draft.outcome === "perdu" || (Boolean(relanceLue && "relance" in relanceLue && relanceLue.relance) && (await ecartePourLEntreprise(supabase, id, companyId)));
+  // Écarté pour l'entreprise : lu pour une lettre partie seulement (plus de relance proposée, plus de date de relance à prévoir).
+  const ecarte = draft.sent_at && !enSuspens ? await ecartePourLEntreprise(supabase, id, companyId) : false;
+  const suiviTermine = draft.outcome === "gagne" || draft.outcome === "perdu" || (Boolean(relanceLue && "relance" in relanceLue && relanceLue.relance) && ecarte);
   const relance =
     !suiviTermine && relanceLue && "relance" in relanceLue && relanceLue.relance
       ? {
@@ -348,6 +350,7 @@ export default async function LettrePage({ params, searchParams }: Params) {
               note: draft.outcome_note,
               montant: draft.outcome_amount,
               devisHref,
+              ecarte,
               // « L'appeler » (étape 14) : le numéro (du destinataire, sinon de l'architecte) et l'aide-mémoire, lus par le développeur.
               telephone: appelDeRelance && !("error" in appelDeRelance) ? appelDeRelance.telephone : null,
               aideMemoire: appelDeRelance && !("error" in appelDeRelance) ? appelDeRelance.aideMemoire : null,
