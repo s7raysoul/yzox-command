@@ -141,3 +141,27 @@ test("chaque ancienne page ne fait plus que son renvoi (après le proxy : jamais
   // /devis/nouveau reste une page de l'équipe pour le proxy (sinon elle passerait pour une page du client).
   assert.match(readFileSync("src/lib/chemins-client.ts", "utf8"), /const PAGES_EQUIPE = new Set\(\["\/devis\/nouveau"\]\);/);
 });
+
+test("garde-fou : aucun fichier vivant de src/ ne cite une ancienne adresse (hors les renvois, leurs pages et le message commun)", async () => {
+  const { readFileSync, readdirSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { sansCommentaires } = await import("@/outils-de-test/sans-commentaires");
+  const fichiers = (dir: string): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? fichiers(join(dir, e.name)) : /\.(ts|tsx|js|mjs)$/.test(e.name) && !/\.test\.tsx?$/.test(e.name) ? [join(dir, e.name)] : []));
+  // Une adresse écrite en entier dans une chaîne : "/suivi", `/projets/${id}`, "/entreprises/feuille", `/entreprises/${id}/devis`…
+  const ANCIENNE = /["'`](\/(suivi|a-valider|tri|gagne|projets)(?=[/?"'`])|\/entreprises\/feuille|\/devis\/nouveau|\/entreprises\/\$\{[^}]+\}\/devis)/;
+  const trouves: string[] = [];
+  for (const f of fichiers("src")) {
+    if (f === join("src", "lib", "renvois.ts")) continue;
+    let code = sansCommentaires(f, readFileSync(f, "utf8"));
+    // Les pages-renvois : elles ne font que redirect(renvoi…()).
+    if (/\/page\.tsx$/.test(f) && /redirect\(renvoi[A-Za-z]+\(/.test(code)) continue;
+    // Le message commun vit encore sous /projets/{id}/contact (en attente du patron) ; l'onglet Chantiers s'y allume.
+    code = code.replace(/`\/projets\/\$\{[^}]+\}\/contact/g, "");
+    if (f.endsWith(join("_coque", "navigation.ts"))) code = code.replace('aussi: ["/projets"]', "");
+    // Le proxy doit savoir que /devis/nouveau (une page-renvoi) est une page de l'équipe, pas une page du client.
+    if (f.endsWith(join("lib", "chemins-client.ts"))) code = code.replace('new Set(["/devis/nouveau"])', "");
+    for (const [i, ligne] of code.split("\n").entries()) if (ANCIENNE.test(ligne)) trouves.push(`${f}:${i + 1} ${ligne.trim().slice(0, 120)}`);
+  }
+  assert.deepEqual(trouves, []);
+});

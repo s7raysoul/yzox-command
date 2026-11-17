@@ -69,7 +69,6 @@ const JOUR = block(":root:not(:has(.vitrine))");
 const SOIR = block(':root:not(:has(.coque[data-theme="clair"], .vitrine))', [DARK]);
 const SOIR_CHOISI = block(':root:has(.coque[data-theme="sombre"])');
 const SOLEIL = block(":root:has(.coque[data-soleil])");
-const SOLEIL_DOIGT = block(":root:has(.coque[data-soleil])", [COARSE]);
 const PLUS_CLAIR = block(':root:has(.coque[data-theme="clair"])', [MORE]);
 const PLUS_APPAREIL = block(':root:has(.coque[data-theme="appareil"])', [MORE_LIGHT]);
 const ANCIENS = block(":root");
@@ -149,7 +148,7 @@ test("v4 : valeurs de la maquette D, le jour et le soir", () => {
 });
 
 test("v4 : aucun bloc v4 n'atteint l'espace client (chacun exclut .vitrine ou exige la coque)", () => {
-  for (const b of [JOUR, SOIR, SOIR_CHOISI, SOLEIL, SOLEIL_DOIGT, PLUS_CLAIR, PLUS_APPAREIL]) {
+  for (const b of [JOUR, SOIR, SOIR_CHOISI, SOLEIL, PLUS_CLAIR, PLUS_APPAREIL]) {
     assert.ok(/:not\(:has\([^)]*\.vitrine/.test(b.prelude) || b.prelude.includes(".coque"), b.prelude);
   }
   // Les jetons v4 ne sont posés nulle part ailleurs que dans ces blocs.
@@ -173,22 +172,15 @@ test("anciens écrans : :root garde les 28 anciens noms de couleur, branchés su
 });
 
 test("Soleil et contraste accru : le jour renforcé, sans aucune taille ; tailles au doigt seulement", () => {
-  const TAILLE = /^--(barre-pouce-|tab-bar-height|taille-petite|interligne-petite|control-h)/;
+  const TAILLE = /^--(tab-bar-height|taille-petite|interligne-petite|control-h)/;
   for (const b of [SOLEIL, PLUS_CLAIR, PLUS_APPAREIL]) assert.deepEqual(b.declarations.filter(([name]) => TAILLE.test(name)), [], b.prelude);
   assert.deepEqual(PLUS_APPAREIL.declarations, PLUS_CLAIR.declarations);
   for (const [name, v] of PLUS_CLAIR.declarations) if (name !== "--trait-champ") assert.equal(v, valeur(SOLEIL, name), name);
-  assert.deepEqual(SOLEIL_DOIGT.declarations, [
-    ["--barre-pouce-h", "4rem"],
-    ["--barre-pouce-principal-h", "5.5rem"],
-  ]);
+  // Soleil n'a plus de taille au doigt : la barre du pouce des anciens écrans est partie (lot 8, ménage).
+  assert.equal(blocks.filter((b) => b.prelude === ":root:has(.coque[data-soleil])" && b.parents.includes(COARSE)).length, 0);
   assert.deepEqual(block(":root:has(.coque)", [COARSE]).declarations, [
     ["--taille-petite", "14px"],
     ["--interligne-petite", "20px"],
-    ["--barre-pouce-h", "4rem"],
-    ["--barre-pouce-principal-h", "4rem"],
-  ]);
-  assert.deepEqual(block(':root:has([data-barre-pouce="page"])', ["@media (width < 64rem)"]).declarations, [
-    ["--barre-pouce-reserve", "calc(var(--barre-pouce-principal-h) + 1rem + 1px)"],
   ]);
   // Barre d'onglets : 3,5rem comme avant pour l'espace client, 4rem (6 + 52 + 6 px) dans la coque v4.
   assert.equal(valeur(ANCIENS, "--tab-bar-height"), "3.5rem");
@@ -199,7 +191,7 @@ test("Soleil et contraste accru : le jour renforcé, sans aucune taille ; taille
 });
 
 test("ordre : jour, soir de l'appareil, soir choisi, Soleil, contraste accru, anciens noms, puis le bloc figé du client", () => {
-  const order = [JOUR, SOIR, SOIR_CHOISI, SOLEIL, PLUS_CLAIR, PLUS_APPAREIL, ANCIENS, SOLEIL_DOIGT, FIGE].map((b) => b.start);
+  const order = [JOUR, SOIR, SOIR_CHOISI, SOLEIL, PLUS_CLAIR, PLUS_APPAREIL, ANCIENS, FIGE].map((b) => b.start);
   assert.deepEqual([...order].sort((a, b) => a - b), order);
 });
 

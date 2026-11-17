@@ -32,7 +32,7 @@ import { APRES_COUP } from "@/followups/apres-coup";
 // paramètres, appelle un module sans Next (testé avec un faux client), puis revalide. Rien n'est envoyé à un tiers ici.
 
 function revaliderLettres() {
-  for (const path of ["/", "/a-valider", "/chantiers", "/entreprises", "/tri/courrier", "/suivi"]) revalidatePath(path);
+  for (const path of ["/", "/lettres-et-offres", "/chantiers", "/entreprises", "/lettres-a-imprimer"]) revalidatePath(path);
 }
 
 /**

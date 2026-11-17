@@ -198,7 +198,7 @@
 
 /* Anciens écrans (kit v3) : les anciens noms, branchés sur les jetons v4 ci-dessus, en clair comme le soir (un var() suit le
    thème tout seul). L'espace client les redéfinit tous plus bas (bloc figé et .vitrine) : rien de ceci ne l'atteint. Les tailles
-   (hauteurs des commandes, petit texte, barre du pouce) sont celles de la v3.4, pour que les anciens écrans ne bougent pas. */
+   (hauteurs des commandes, petit texte) sont celles de la v3.4, pour que les anciens écrans ne bougent pas. */
 :root {
   --bg: var(--fond);
   --surface: var(--carte);
@@ -241,9 +241,8 @@
   /* Hachure du sceau sous 48 px (petits sceaux de l'application). */
   --sceau-hachure: 0.55;
 
-  /* Mouvement : un seul easing, deux durées. */
+  /* Mouvement : un seul easing, une durée. */
   --ease-outil: cubic-bezier(0.2, 0, 0, 1);
-  --duree-cran: 120ms;
   --duree-zoom: 240ms;
 
   /* Hauteur de la barre d'onglets du téléphone, sans la zone de sécurité ni le filet : 3,5rem comme avant pour l'espace
@@ -254,10 +253,6 @@
   --interligne-petite: 18px;
   /* Bord des champs, du bouton secondaire et du bouton danger : 2 px en Soleil. */
   --trait-champ: 1px;
-  /* Barre du pouce : boutons secondaires et principal ; place réservée sous elle quand elle est fixe. */
-  --barre-pouce-h: 3rem;
-  --barre-pouce-principal-h: 3rem;
-  --barre-pouce-reserve: 0px;
   color-scheme: light;
 }
 
@@ -265,14 +260,14 @@
    padding de main, la barre d'actions et le message de retour. Jamais dans l'espace client.
    --onglets-reserve : la barre d'onglets du téléphone, zone de sécurité comprise (0 sans onglets, ou sur ordinateur) ;
    --zone-bas : la zone de sécurité du bas quand rien d'autre ne la prend (0 sous des onglets) ;
-   --bas-reserve : la barre du pouce d'un ancien écran et la barre d'actions v4 ;
+   --bas-reserve : la barre d'actions v4 ;
    --menu-largeur : le menu de gauche de l'ordinateur. */
 :root:has(.coque) {
   --tab-bar-height: 4rem;
   --onglets-reserve: 0px;
   --zone-bas: env(safe-area-inset-bottom);
   --barre-actions-reserve: 0px;
-  --bas-reserve: calc(var(--barre-pouce-reserve) + var(--barre-actions-reserve));
+  --bas-reserve: var(--barre-actions-reserve);
   --menu-largeur: 0px;
   /* Un élément atteint au clavier ou par un lien interne (#ancre) ne se pose jamais sous les onglets, sous une barre fixée en
      bas ni au ras du haut de l'écran. */
@@ -302,27 +297,10 @@
     --control-h: 2.75rem;
     --control-h-primary: 3rem;
   }
-  /* Petit texte à 14 px et barre du pouce à 64 px : dans la coque seulement (jamais dans l'espace client). */
+  /* Petit texte à 14 px : dans la coque seulement (jamais dans l'espace client). */
   :root:has(.coque) {
     --taille-petite: 14px;
     --interligne-petite: 20px;
-    --barre-pouce-h: 4rem;
-    --barre-pouce-principal-h: 4rem;
-  }
-}
-
-/* Soleil au doigt : la barre du pouce des anciens écrans plus haute. */
-@media (pointer: coarse) {
-  :root:has(.coque[data-soleil]) {
-    --barre-pouce-h: 4rem;
-    --barre-pouce-principal-h: 5.5rem;
-  }
-}
-
-/* 8. Place de la barre du pouce fixe, sous 1024 px : lue par le padding bas de main. */
-@media (width < 64rem) {
-  :root:has([data-barre-pouce="page"]) {
-    --barre-pouce-reserve: calc(var(--barre-pouce-principal-h) + 1rem + 1px);
   }
 }
 
@@ -526,51 +504,6 @@
   letter-spacing: -0.015em;
 }
 
-/* Chiffres de cote : valeurs de 20 px et plus seulement (cartouches, coupe, mur, grands montants). L'axe de largeur 75 à 100
-   d'Instrument Sans est déjà chargé : aucune police de plus. */
-@utility font-cote {
-  /* Provisoire jusqu'au ménage, comme font-display : sans Instrument Sans, les grands montants qui ne passent pas à la ligne
-     s'élargiraient d'un tiers. */
-  font-family: var(--font-instrument), ui-sans-serif, system-ui, sans-serif;
-  font-stretch: 75%;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.01em;
-}
-
-/* Fondu des bords d'une rangée qui défile (onglets) : n'apparaît que du côté où il reste du contenu caché.
-   Animation liée au défilement ; sans prise en charge, pas de fondu. */
-@property --fade-start {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 0px;
-}
-@property --fade-end {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 0px;
-}
-@keyframes scroll-fade {
-  0% {
-    --fade-start: 0px;
-    --fade-end: 28px;
-  }
-  6%,
-  94% {
-    --fade-start: 28px;
-    --fade-end: 28px;
-  }
-  100% {
-    --fade-start: 28px;
-    --fade-end: 0px;
-  }
-}
-@utility scroll-fade-x {
-  mask-image: linear-gradient(to right, transparent, #000 var(--fade-start), #000 calc(100% - var(--fade-end)), transparent);
-  animation: scroll-fade linear both;
-  animation-timeline: scroll(self inline);
-}
-
 /* Flèche des listes déroulantes (selectClass). Une image ne lit pas les variables (et Turbopack écarte une url() posée dans une
    variable) : son trait reprend la valeur de --encre-2 du jour, #45534f ; la nuit et Soleil ont leurs règles plus bas. */
 @utility select-chevron {
@@ -770,14 +703,6 @@
   }
 }
 
-/* Révélation d'une page qui a un squelette propre (guide Next « Suspense reveals ») : le squelette sort et le contenu entre
-   en même temps, en opacité seule, 120 ms chacun, sans délai : rien n'attend un ornement (outil ouvert vingt fois par matin). */
-::view-transition-old(.squelette) {
-  animation: var(--duree-cran) var(--ease-outil) both fondu-sortie;
-}
-::view-transition-new(.revele) {
-  animation: var(--duree-cran) var(--ease-outil) both fondu-entree;
-}
 /* Les clics pendant une transition passent à la page. */
 ::view-transition {
   pointer-events: none;
@@ -795,47 +720,6 @@
 }
 ::view-transition-group(barre-onglets) {
   z-index: 100;
-}
-@keyframes fondu-sortie {
-  to {
-    opacity: 0;
-  }
-}
-@keyframes fondu-entree {
-  from {
-    opacity: 0;
-  }
-}
-
-/* Case du Mètre qui se remplit d'un cran (Tri). */
-@keyframes cran {
-  from {
-    transform: scaleX(0);
-  }
-}
-@utility animate-cran {
-  animation: cran var(--duree-cran) steps(3, end) both;
-  transform-origin: left;
-  @media (prefers-reduced-motion: reduce) {
-    animation: none;
-  }
-}
-
-/* Point qui glisse sur le trait de cote pendant l'attente d'un lien du menu ; immobile au milieu sans animation. */
-@keyframes point-cote {
-  from {
-    left: 0;
-  }
-  to {
-    left: calc(100% - 6px);
-  }
-}
-@utility animate-point-cote {
-  animation: point-cote calc(var(--duree-zoom) * 4) var(--ease-outil) infinite alternate;
-  @media (prefers-reduced-motion: reduce) {
-    animation: none;
-    left: calc(50% - 3px);
-  }
 }
 
 /* Réduction des animations : toute transition de vue est instantanée. */

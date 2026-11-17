@@ -59,5 +59,5 @@ export async function remettreATrier(projectId: string, annonce: Annonce, entrep
 }
 
 function revaliderChantier(projectId: string) {
-  for (const path of ["/", "/chantiers", `/chantiers/${projectId}`, "/tri", "/projets", `/projets/${projectId}`, "/a-valider", "/agenda"]) revalidatePath(path);
+  for (const path of ["/", "/chantiers", `/chantiers/${projectId}`, "/lettres-et-offres", "/agenda"]) revalidatePath(path);
 }

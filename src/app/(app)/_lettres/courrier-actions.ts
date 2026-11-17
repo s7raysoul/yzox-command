@@ -9,8 +9,8 @@ import { mettreAuCourrier, retirerDuCourrier } from "@/offers/courrier";
 // « Oui, postées » est dans markLettersPosted (projets/[id]/contact/actions.ts), commun aux deux sortes de lettres.
 
 function revalider(projectId?: string) {
-  for (const path of ["/tri/courrier", "/a-valider", "/", "/chantiers"]) revalidatePath(path);
-  if (projectId) for (const path of [`/chantiers/${projectId}`, `/projets/${projectId}`]) revalidatePath(path);
+  for (const path of ["/lettres-a-imprimer", "/lettres-et-offres", "/", "/chantiers"]) revalidatePath(path);
+  if (projectId) revalidatePath(`/chantiers/${projectId}`);
 }
 
 /** « Mettre au courrier à poster » (À valider, page de la lettre). */
