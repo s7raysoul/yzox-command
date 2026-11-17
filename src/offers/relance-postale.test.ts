@@ -266,9 +266,7 @@ test("relecture finale, points 1 et 4 : la deuxième lettre garde ses formules �
   const n = fauxClient({ rpc: () => ({ data: { id: "r1" }, error: null }) });
   await noterRelancesImprimees(n as never, [{ id: "r1", ...pdf.lettres[0].formulesAGarder! }]);
   assert.deepEqual(n.appels[0].args, { p_relance: "r1", p_appel: "Madame Dupont,", p_politesse: pdf.lettres[0].formulesAGarder!.politesse });
-  // Une base sans ces paramètres (PGRST202) : la note repart sans eux.
-  const ancienne = fauxClient({ rpc: (_n, a) => ("p_appel" in a ? { data: null, error: { code: "PGRST202" } } : { data: { id: "r1" }, error: null }) });
-  assert.deepEqual(await noterRelancesImprimees(ancienne as never, [{ id: "r1", appel: "Madame Dupont,", politesse: "x" }]), ["r1"]);
+  // Le tableau de la relance porte les formules gardées : un postée se réimprime avec elles (ci-dessous).
   // Postée : la formule gardée vaut (partie, formule), même si la civilité de la relance a changé depuis.
   const postee = fauxClient({ relances: [{ ...RELANCE, statut: "postee", date_lettre: "2026-11-20", recipient_civilite: "monsieur", formule_appel: "Madame Dupont,", formule_politesse: "x" }] });
   const re = await relancesDuPdf(postee as never, ["r1"], LE_17);

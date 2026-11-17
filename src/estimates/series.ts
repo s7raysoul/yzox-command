@@ -1,6 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/lib/database.types";
-import { avecRepli, colonneAbsente } from "@/lib/repli";
 import { supprimerDuStockage } from "@/lib/stockage";
 import { PRICE_BUCKET } from "./library";
 import { lireBordereau, empreinteFichier, nomDuFichier } from "./lecture";
@@ -195,10 +194,7 @@ export async function garderLeDepot(
 ): Promise<{ id: string; nouvelle: boolean }> {
   const serie = await lireSerie(f.name, f.data, { depot: true });
   if (!serie) throw new Error("Ce fichier ne se lit pas comme une série de prix.");
-  const lireDeja = (colonnes: string) =>
-    admin.from("dossier_series").select(colonnes).eq("project_id", projectId).eq("empreinte", serie.empreinte).maybeSingle() as unknown as PromiseLike<{ data: { id: string; company_id?: string | null } | null; error: { code?: string } | null }>;
-  const lu = await lireDeja("id, company_id");
-  const { data: deja } = colonneAbsente(lu.error) ? await lireDeja("id") : lu;
+  const { data: deja } = await admin.from("dossier_series").select("id, company_id").eq("project_id", projectId).eq("empreinte", serie.empreinte).maybeSingle();
   if (deja) {
     // Le même fichier déjà ajouté depuis l'offre d'une AUTRE entreprise : il n'est pas à elle (une série par empreinte et par
     // chantier) ; dit en clair plutôt que rendu invisible.
@@ -208,13 +204,11 @@ export async function garderLeDepot(
   const path = `${ROOT}/${projectId}/${crypto.randomUUID()}/${nomStockage(f.name)}`;
   const { error: envoi } = await admin.storage.from(SERIES_BUCKET).upload(path, f.data, { upsert: false });
   if (envoi) throw new Error("La série de prix n'a pas pu être gardée : réessayez.");
-  const { data: ligne, error } = await avecRepli(pourEntreprise ? { company_id: pourEntreprise } : {}, (plus) =>
-    admin
-      .from("dossier_series")
-      .insert({ project_id: projectId, path, ...serie, deposee_par: par, ...(plus as object) })
-      .select("id")
-      .single(),
-  );
+  const { data: ligne, error } = await admin
+    .from("dossier_series")
+    .insert({ project_id: projectId, path, ...serie, deposee_par: par, company_id: pourEntreprise })
+    .select("id")
+    .single();
   if (error || !ligne) {
     await supprimerDuStockage(admin.storage.from(SERIES_BUCKET), [path], "série déposée non gardée");
     throw new Error("La série de prix n'a pas pu être gardée : réessayez.");
@@ -249,13 +243,10 @@ export type ChoixDeSerie = { serie_id: string; choisie_le: string };
 
 /** Les séries gardées d'un chantier et les choix de ses entreprises (par entreprise). */
 export async function lireSeriesEtChoix(admin: Admin, projectId: string): Promise<{ series: SerieDuChantier[]; choix: Map<string, ChoixDeSerie> } | null> {
-  const lireSeries = (colonnes: string) => admin.from("dossier_series").select(colonnes).eq("project_id", projectId) as unknown as PromiseLike<{ data: SerieDuChantier[] | null; error: { code?: string } | null }>;
-  const [premiere, { data: choix, error: e2 }] = await Promise.all([
-    lireSeries("id, empreinte, path, name, lisible, deposee_le, company_id"),
+  const [{ data: series, error: e1 }, { data: choix, error: e2 }] = await Promise.all([
+    admin.from("dossier_series").select("id, empreinte, path, name, lisible, deposee_le, company_id").eq("project_id", projectId),
     admin.from("dossier_series_choix").select("company_id, serie_id, choisie_le").eq("project_id", projectId),
   ]);
-  // Une base sans company_id (avant 20261117340000) : toutes les séries sont celles du dossier.
-  const { data: series, error: e1 } = colonneAbsente(premiere.error) ? await lireSeries("id, empreinte, path, name, lisible, deposee_le") : premiere;
   if (e1 || e2) return null;
   return { series: series ?? [], choix: new Map((choix ?? []).map((c) => [c.company_id, { serie_id: c.serie_id, choisie_le: c.choisie_le }])) };
 }

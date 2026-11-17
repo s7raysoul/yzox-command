@@ -548,9 +548,8 @@ test("relecture finale, point 6 : la version lue pour fabriquer le fichier va à
   // La règle : la version du fichier contre celle du chiffrage (un prix gardé pendant la fabrication : 3 < 4, périmé).
   assert.equal(bordereauPerime({ updated_at: "2026-11-17T09:00:00Z", bordereau_telecharge_le: "2026-11-17T10:00:00Z", version: 4, bordereau_telecharge_version: 3 }), true);
   assert.equal(bordereauPerime({ updated_at: "2026-11-17T11:00:00Z", bordereau_telecharge_le: "2026-11-17T10:00:00Z", version: 3, bordereau_telecharge_version: 3 }), false, "la version tranche, pas la date");
-  // Une base sans le paramètre (PGRST202) : la note repart sans la version.
+  // Une note sans version (un fichier fabriqué sans elle) : sans p_version.
   const vus: unknown[] = [];
-  const ancienne = { rpc: async (_n: string, a: Record<string, unknown>) => (vus.push(a), "p_version" in a ? { error: { code: "PGRST202" } } : { error: null }) } as never;
-  assert.equal(await noterLeTelechargement(ancienne, ID, 2, 3), true);
-  assert.deepEqual(vus, [{ p_estimate: ID, p_prix: 2, p_version: 3 }, { p_estimate: ID, p_prix: 2 }]);
+  assert.equal(await noterLeTelechargement({ rpc: async (_n: string, a: Record<string, unknown>) => (vus.push(a), { error: null }) } as never, ID, 2), true);
+  assert.deepEqual(vus, [{ p_estimate: ID, p_prix: 2 }]);
 });

@@ -15,17 +15,20 @@ import { contracterLaCommune, deuxiemeLettre, libelleDeLaRelance, prochaineRelan
 type Client = SupabaseClient<Database>;
 
 /** Une relance par la poste, telle que la table la garde (20261117330000, types générés). */
-export type RelancePostale = Omit<Tables<"relances_postales">, "postee_par" | "prepare_par" | "statut"> & { statut: "preparation" | "postee" };
+export type RelancePostale = Omit<Tables<"relances_postales">, "postee_par" | "prepare_par" | "statut"> & { statut: "preparation" | "postee" | "annulee" };
 
 /** Un passage à compléter (relance_postale_trous : les colonnes de draft_holes). */
 export type TrouDeRelance = Database["public"]["Functions"]["relance_postale_trous"]["Returns"][number];
 
 type Erreur = { code?: string; message?: string } | null;
 
-const COLONNES = "id, draft_id, rang, statut, objet, texte, recipient_civilite, recipient_name, recipient_address, date_lettre, imprimee_le, postee_le, prochaine_relance_le, prepare_le, updated_at";
+const COLONNES =
+  "id, draft_id, rang, statut, objet, texte, recipient_civilite, recipient_name, recipient_address, date_lettre, imprimee_le, postee_le, prochaine_relance_le, prepare_le, updated_at, formule_appel, formule_politesse, annulee_le, annulee_raison";
 const SOCIETE = "companies(name, legal_name, address, phone, email, base_locality, signatory_name, signatory_role, logo_path)";
 
 export const RELANCE_INTROUVABLE = "Relance introuvable : rechargez la page.";
+/** 20261117340000 : la relance en préparation est annulée d'office quand le suivi de la lettre se termine (gagné, perdu). */
+export const RELANCE_ANNULEE = "Cette relance est annulée : le suivi de la lettre est terminé.";
 export const PAS_PARTIE_PAR_LA_POSTE = "Cette lettre n'est pas partie par la poste : pas de relance par la poste.";
 export const DEJA_EN_PREPARATION = "Une relance par la poste est déjà en préparation pour cette lettre.";
 export const BASE_PAS_A_JOUR = "La deuxième lettre par la poste n'est pas encore installée dans la base : rien n'a été changé.";
@@ -70,6 +73,7 @@ async function raisonRelue(supabase: Client, relanceId: string, siPostee: string
   ]);
   if (!r) return RELANCE_INTROUVABLE;
   if (r.statut === "postee") return siPostee;
+  if (r.statut === "annulee") return RELANCE_ANNULEE;
   const n = trous?.length ?? 0;
   if (n > 0) return `Il reste ${n} passage${n > 1 ? "s" : ""} à compléter : la relance ne s'imprime pas encore.`;
   if (!adresseComplete(r)) return "Le destinataire est incomplet (un nom et une adresse avec un NPA) : la relance ne s'imprime pas encore.";
@@ -247,13 +251,16 @@ export async function relancesDuPdf(
   type Ligne = RelancePostale & { offer_drafts?: { projects?: { commune?: string | null } | null; companies?: SocieteDeLaLettre | null } | null };
   const lignes = (data ?? []) as Ligne[];
   const lettres: LettreDeRelance[] = [];
-  const formules = await lireFormulesGardees(supabase, ids);
   const refusees: { id: string; raison: string }[] = [];
   for (const id of ids) {
     const r = lignes.find((l) => l.id === id);
     const company = r?.offer_drafts?.companies;
     if (!r || !company) {
       refusees.push({ id, raison: RELANCE_INTROUVABLE });
+      continue;
+    }
+    if (r.statut === "annulee") {
+      refusees.push({ id, raison: RELANCE_ANNULEE });
       continue;
     }
     // Le dernier recours du code, avant la base : un crochet resté dans l'objet ou le texte ; la marque [Essai] aussi dans le
@@ -282,7 +289,7 @@ export async function relancesDuPdf(
     // Postée : la formule imprimée gardée (relances_postales.formule_appel) vaut telle quelle. En préparation (ou postée avant
     // ce code, rien de gardé) : la civilité choisie (un document écrit après cette règle), et ses formules à garder à
     // l'impression.
-    const gardee = r.statut === "postee" ? (formules.get(id)?.formule_appel ?? null) : null;
+    const gardee = r.statut === "postee" ? r.formule_appel : null;
     lettres.push({
       company,
       name: r.recipient_name,
@@ -305,18 +312,6 @@ export async function relancesDuPdf(
 /** Une deuxième lettre du PDF : où elle en est, et les formules à garder quand elle est notée imprimée. */
 export type LettreDeRelance = LettreAImprimer & { date: Date; relanceId: string; aNoter: boolean; formulesAGarder?: { appel: string; politesse: string } | null };
 
-/** Les formules gardées des relances (formule_appel, formule_politesse ; lecture tolérante : base sans la migration, rien). */
-async function lireFormulesGardees(supabase: Client, ids: readonly string[]): Promise<Map<string, { formule_appel: string | null; formule_politesse: string | null }>> {
-  const lues = new Map<string, { formule_appel: string | null; formule_politesse: string | null }>();
-  const { data, error } = await (supabase as unknown as { from: (t: string) => { select: (c: string) => { in: (c: string, v: string[]) => PromiseLike<{ data: unknown[] | null; error: Erreur }> } } })
-    .from("relances_postales")
-    .select("id, formule_appel, formule_politesse")
-    .in("id", [...ids]);
-  if (error) return lues;
-  for (const l of (data ?? []) as { id: string; formule_appel: string | null; formule_politesse: string | null }[]) lues.set(l.id, l);
-  return lues;
-}
-
 /**
  * Après la fabrication du PDF : note imprimées les relances en préparation qu'il contient (relance_postale_imprimee : la date
  * du jour, le retour « est-elle partie ? »). Un PDF qui échoue n'appelle jamais ceci. Une note refusée (un passage ajouté
@@ -324,12 +319,10 @@ async function lireFormulesGardees(supabase: Client, ids: readonly string[]): Pr
  */
 export async function noterRelancesImprimees(supabase: Client, items: readonly { id: string; appel?: string | null; politesse?: string | null }[]): Promise<string[]> {
   const notees: string[] = [];
-  const rpc = (supabase as unknown as { rpc: (n: string, a: object) => PromiseLike<{ error: Erreur }> }).rpc.bind(supabase);
   for (const { id, appel, politesse } of items) {
     try {
-      // Avec les formules imprimées (20261117340000 : p_appel, p_politesse) ; une base sans ces paramètres : sans elles.
-      let { error } = await rpc("relance_postale_imprimee", { p_relance: id, p_appel: appel ?? null, p_politesse: politesse ?? null });
-      if (error?.code === "PGRST202") ({ error } = await rpc("relance_postale_imprimee", { p_relance: id }));
+      // Avec les formules imprimées (20261117340000 : p_appel, p_politesse), figées avec la relance postée.
+      const { error } = await supabase.rpc("relance_postale_imprimee", { p_relance: id, p_appel: appel ?? undefined, p_politesse: politesse ?? undefined });
       if (!error) notees.push(id);
       else console.error("Relance non notée imprimée", { code: error.code ?? null });
     } catch (e) {

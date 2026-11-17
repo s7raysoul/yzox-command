@@ -4,7 +4,7 @@ import { shortDate, todayZurich } from "@/lib/format";
 import { sendCompanyEmail } from "@/mail/send";
 import type { OfferContent, OfferKind } from "./draft";
 import { emailSelonLaCivilite } from "./civilite";
-import { avecLeDepart, departAEcrire } from "./depart";
+import { departAEcrire } from "./depart";
 import { outgoingEmail, signatureBlock } from "./emails";
 import { draftBlockers, phraseCarte, trousQuiRetiennent, type DraftBlocker, type ReadinessRow } from "./readiness";
 import { ENVOI_EN_COURS, envoiEnSuspens, etatEnvoi } from "./texte-envoi";
@@ -103,7 +103,7 @@ async function recordSent(
   mode: { apresEnvoi: string } | "ouvert" | { reserveLe: string },
   relance: { proposee: string; choisie?: string | null },
   /** « Oui, il est parti » (mode ouvert) : les formules du départ, gardées dans la même écriture (depart.ts). */
-  depart: Record<string, unknown> = {},
+  depart: { depart_appel?: string; depart_politesse?: string } = {},
 ) {
   const now = new Date().toISOString();
   const envoyeLe = typeof mode === "object" && "reserveLe" in mode ? mode.reserveLe : now;
@@ -111,7 +111,7 @@ async function recordSent(
   // Une date déjà prévue mais passée ne compte plus (dateEncorePrevue).
   const prevue = dateEncorePrevue(draft.next_action_on);
   const nextActionOn = relance.choisie ?? prevue ?? relance.proposee;
-  const ecrire = (plus: Record<string, unknown>) => {
+  const ecrire = (plus: { depart_appel?: string; depart_politesse?: string }) => {
     const update = supabase
       .from("offer_drafts")
       .update({
@@ -120,7 +120,7 @@ async function recordSent(
         send_error: null,
         ...(draft.outcome ? {} : { outcome: "en_attente", outcome_updated_at: now }),
         ...(prevue && !relance.choisie ? {} : { next_action_on: nextActionOn }),
-        ...(plus as object),
+        ...plus,
       })
       .eq("id", draftId);
     const filtre =
@@ -132,7 +132,7 @@ async function recordSent(
     return filtre.select("id");
   };
   // Seulement au passage à « envoyé » (mode ouvert) : une lettre déjà réservée a gardé ses formules à la réservation.
-  const { data, error } = await avecLeDepart(mode === "ouvert" ? depart : {}, ecrire);
+  const { data, error } = await ecrire(mode === "ouvert" ? depart : {});
   return error || !data?.length ? null : nextActionOn;
 }
 
@@ -222,18 +222,18 @@ export async function sendSavedDraft(
       : null;
     // Un premier envoi : la formule d'appel et la politesse de l'e-mail qui part, gardées dans l'écriture qui le dit parti
     // (depart.ts ; une base sans les colonnes : la même écriture sans elles).
-    const premier = (plus: Record<string, unknown>) =>
+    const premier = (plus: { depart_appel?: string; depart_politesse?: string }) =>
       memeErreur(
         memeDate(
           supabase
             .from("offer_drafts")
-            .update({ status: "envoye", sent_at: reserveLe, send_error: ENVOI_EN_COURS, ...(plus as object) })
+            .update({ status: "envoye", sent_at: reserveLe, send_error: ENVOI_EN_COURS, ...plus })
             .eq("id", draftId)
             .in("status", ["brouillon", "pret"])
             .eq("updated_at", draft.updated_at),
         ),
       ).select("id");
-    const { data: reserve, error: reserveError } = reservation ? await reservation.select("id") : await avecLeDepart(departAEcrire(draft, "email"), premier);
+    const { data: reserve, error: reserveError } = reservation ? await reservation.select("id") : await premier(departAEcrire(draft, "email"));
     if (reserveError) return { error: "Enregistrement impossible : réessayez. Rien n'est parti." };
     if (!reserve?.length) {
       const { data: actuel } = await supabase.from("offer_drafts").select("status, send_error, sent_at").eq("id", draftId).maybeSingle();

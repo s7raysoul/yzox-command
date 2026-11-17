@@ -10,7 +10,8 @@ import { crochetsRestants } from "@/offers/crochets";
 export type RelanceVue = {
   id: string;
   rang: number;
-  statut: "preparation" | "postee";
+  /** annulee (20261117340000) : annulée d'office quand le suivi de la lettre s'est terminé ; elle ne change plus. */
+  statut: "preparation" | "postee" | "annulee";
   imprimee_le: string | null;
   postee_le: string | null;
   prochaine_relance_le: string | null;
@@ -20,10 +21,11 @@ export type RelanceVue = {
  * Où elle en est : à compléter (un passage ou le destinataire retient l'impression), à imprimer, imprimée (pas encore dite
  * postée), postée.
  */
-export type EtatDeuxieme = "a_completer" | "a_imprimer" | "imprimee" | "postee";
+export type EtatDeuxieme = "a_completer" | "a_imprimer" | "imprimee" | "postee" | "annulee";
 
 export function etatDeuxiemeLettre(r: Pick<RelanceVue, "statut" | "imprimee_le">, pret: boolean): EtatDeuxieme {
   if (r.statut === "postee") return "postee";
+  if (r.statut === "annulee") return "annulee";
   if (!pret) return "a_completer";
   return r.imprimee_le ? "imprimee" : "a_imprimer";
 }
@@ -64,7 +66,7 @@ export function refusDeLaDeuxieme(r: { objet: string | null; texte: string; reci
 /** La phrase sous le titre de l'écran, selon où elle en est. `jour` : une date déjà dite (« 17 novembre 2026 »). */
 export function phraseDeLEtat(
   etat: EtatDeuxieme,
-  o: { passages: number; manque: string | null; imprimeeLe: string | null; posteeLe: string | null; prochaine: string | null },
+  o: { passages: number; manque: string | null; imprimeeLe: string | null; posteeLe: string | null; prochaine: string | null; annuleeLe?: string | null },
 ): string {
   switch (etat) {
     case "a_completer": {
@@ -79,6 +81,8 @@ export function phraseDeLEtat(
       return `Imprimée${o.imprimeeLe ? ` le ${o.imprimeeLe}` : ""}. Une fois à la poste, dites-le ici.`;
     case "postee":
       return `Postée${o.posteeLe ? ` le ${o.posteeLe}` : ""}.${o.prochaine ? ` Prochaine relance le ${o.prochaine}.` : ""}`;
+    case "annulee":
+      return `Annulée${o.annuleeLe ? ` le ${o.annuleeLe}` : ""} : le suivi de la lettre est terminé.`;
   }
 }
 

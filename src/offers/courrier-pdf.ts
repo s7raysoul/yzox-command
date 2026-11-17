@@ -175,7 +175,7 @@ export function dateDeLaLettre(lettre: Pick<LettreAImprimer, "posteeLe">, mainte
 export async function noterLettresImprimees(supabase: Client, ids: readonly string[]): Promise<void> {
   for (const id of ids) {
     try {
-      const { error } = await (supabase as unknown as { rpc: (n: string, a: object) => PromiseLike<{ error: { code?: string } | null }> }).rpc("lettre_imprimee", { p_draft: id });
+      const { error } = await supabase.rpc("lettre_imprimee", { p_draft: id });
       if (error) console.error("Lettre non notée imprimée", { code: error.code ?? null });
     } catch (e) {
       console.error("Lettre non notée imprimée", { classe: e instanceof Error ? e.constructor.name : typeof e });

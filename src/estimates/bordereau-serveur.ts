@@ -427,10 +427,8 @@ export async function reponseDuBordereau({
 export async function noterLeTelechargement(supabase: Client, estimateId: string, prix: number, version: number | null = null): Promise<boolean> {
   try {
     // Avec la version lue pour fabriquer le fichier (20261117340000, p_version) : un prix gardé pendant la fabrication rend la
-    // trace périmée, jamais à jour à tort. Une base sans ce paramètre : sans elle.
-    const rpc = (supabase as unknown as { rpc: (n: string, a: object) => PromiseLike<{ error: { code?: string | null } | null }> }).rpc.bind(supabase);
-    let { error } = await rpc("bordereau_telecharge", { p_estimate: estimateId, p_prix: prix, ...(version !== null ? { p_version: version } : {}) });
-    if (error?.code === "PGRST202" && version !== null) ({ error } = await rpc("bordereau_telecharge", { p_estimate: estimateId, p_prix: prix }));
+    // trace périmée, jamais à jour à tort.
+    const { error } = await supabase.rpc("bordereau_telecharge", { p_estimate: estimateId, p_prix: prix, ...(version !== null ? { p_version: version } : {}) });
     if (!error) return true;
     console.error("Téléchargement du bordereau non noté", { code: error.code ?? null });
   } catch (e) {

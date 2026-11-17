@@ -155,7 +155,7 @@ export default async function LettrePage({ params, searchParams }: Params) {
   const communesDuChantier = project.commune ? [project.commune] : [];
   // Une lettre partie se montre à sa date d'envoi (vu au navigateur, étape 14 : « Postée le 5 novembre », datée du jour).
   // La date que porte la lettre partie : celle gardée au départ (depart_date_lettre, le jour de l'impression), sinon sent_at.
-  const postale = letterDocument(company, { name: draft.recipient_name, address: draft.recipient_address }, contenu.cover_letter, null, draft.sent_at ? dateDeLaLettre({ posteeLe: dateDeDepart({ ...(draft as { depart_date_lettre?: string | null }), sent_at: draft.sent_at }) }, new Date()) : new Date());
+  const postale = letterDocument(company, { name: draft.recipient_name, address: draft.recipient_address }, contenu.cover_letter, null, draft.sent_at ? dateDeLaLettre({ posteeLe: dateDeDepart(draft) }, new Date()) : new Date());
   const enSuspens = etatEnvoi(draft);
   const destinataireEmail = draft.recipient_email?.trim() || null;
   const tel = canal === "telephone" ? gesteHorsEmail(draft, ancien) : null;

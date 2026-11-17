@@ -7,11 +7,9 @@ import { avecLaCivilite, regleDeLaLettre } from "@/contacts/mise-en-page";
 
 export function apercuAvecCivilite(
   texte: string,
-  lettre: { recipient_name: string | null; recipient_civilite: string | null; sent_at: string | null; status?: string | null },
+  lettre: { recipient_name: string | null; recipient_civilite: string | null; sent_at: string | null; status?: string | null; depart_appel?: string | null },
   communes: readonly string[],
 ): string {
   const partie = Boolean(lettre.sent_at) || lettre.status === "envoye";
-  // La colonne du départ (20261117340000) : lue sur la ligne entière de la lettre (select *), absente avant la migration.
-  const departAppel = (lettre as { depart_appel?: string | null }).depart_appel ?? null;
-  return avecLaCivilite(texte, lettre.recipient_name, lettre.recipient_civilite, communes, regleDeLaLettre({ partie, departAppel }));
+  return avecLaCivilite(texte, lettre.recipient_name, lettre.recipient_civilite, communes, regleDeLaLettre({ partie, departAppel: lettre.depart_appel ?? null }));
 }
