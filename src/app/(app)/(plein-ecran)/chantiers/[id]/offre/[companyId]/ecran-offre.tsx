@@ -15,7 +15,7 @@ import { Pastille } from "@/kit/pastille";
 import { deNom } from "@/lettres/mots";
 import { formatChf } from "@/offers/outcomes";
 import { FACONS_DEPOT, gesteBordereau, texteFacon, texteReste } from "@/offres/bordereau";
-import { apresTelechargement, avecPoint, messageDuChoixDeSerie, boutonDepot, origineDesPrix, proposerRelance, texteAChiffrer, texteDepotSerie, texteSerie } from "@/offres/bordereau-ecran";
+import { apresTelechargement, avecPoint, messageDuChoixDeSerie, boutonDepot, depotPropose, origineDesPrix, proposerRelance, texteAChiffrer, texteDepotSerie, texteSerie } from "@/offres/bordereau-ecran";
 import { formulaireCorrection, textesChangesAilleurs, texteOffreChangee } from "@/lettres/correction";
 import type { EtatLu } from "@/offers/etat-lu";
 import { shortDate } from "@/lib/format";
@@ -226,7 +226,8 @@ export function EcranOffre({
     });
   }
 
-  const deposable = Boolean(d.draftId) && d.statut !== "ignore";
+  // Le résultat noté (gagnée, perdue) sans dépôt : plus de « J'ai déposé l'offre » (depotPropose).
+  const deposable = depotPropose({ draft: Boolean(d.draftId), statut: d.statut, depose: Boolean(d.depot), outcome: d.resultat?.outcome });
 
   return (
     <>

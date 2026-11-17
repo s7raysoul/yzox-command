@@ -172,3 +172,18 @@ test("lot 4 : « Garder celle-ci » : « Série gardée : vos prix restent. »",
   assert.deepEqual(messageDuChoixDeSerie(false, { message: "Série choisie : le chiffrage est lancé." }), { texte: "Série choisie : le chiffrage est lancé.", erreur: false });
   assert.deepEqual(messageDuChoixDeSerie(true, { error: "Offre déposée : le chiffrage ne se modifie plus." }), { texte: "Offre déposée : le chiffrage ne se modifie plus.", erreur: true });
 });
+
+// Début des travaux, vu au navigateur : une offre partie et gagnée gardait « J'ai déposé l'offre » en bouton principal.
+test("début des travaux : une offre partie dont le résultat est noté ne propose plus « J'ai déposé l'offre »", async () => {
+  const { depotPropose } = await import("./bordereau-ecran");
+  const o = { draft: true, statut: "envoye", depose: false, outcome: null };
+  assert.equal(depotPropose(o), true);
+  assert.equal(depotPropose({ ...o, outcome: "en_attente" }), true);
+  assert.equal(depotPropose({ ...o, outcome: "gagne" }), false);
+  assert.equal(depotPropose({ ...o, outcome: "perdu" }), false);
+  // Déposée : « Corriger le dépôt » reste, avec ou sans résultat.
+  assert.equal(depotPropose({ ...o, statut: "pret", depose: true, outcome: "gagne" }), true);
+  // Écartée, ou sans offre : rien.
+  assert.equal(depotPropose({ ...o, statut: "ignore" }), false);
+  assert.equal(depotPropose({ ...o, draft: false }), false);
+});
