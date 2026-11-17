@@ -19,7 +19,7 @@ import { EntrepriseLien } from "@/app/(app)/shell/entreprise-choix";
 import { CarteEtCommunes } from "./carte-et-communes";
 import { FiltresCarte } from "./filtres";
 import { phraseCarte, phraseFiltres } from "./phrases";
-import { lirePoint, marquesCantons, marquesCommunes, versTuple } from "./points";
+import { entreprisesCarte, lirePoint, marquesCantons, marquesCommunes, NOTES_CARTE, versTuple } from "./points";
 import type { MapBase, MapFocus } from "./types";
 
 export const metadata: Metadata = { title: "Carte" };
@@ -51,11 +51,6 @@ type PointArgs = { p_since: string; p_companies: string[]; p_canton?: string; p_
 /** lien : l'entreprise de l'adresse (« toutes » ou une active), gardée dans les liens ; sans lien, le choix de l'appareil. */
 type Filters = { lien?: string; type?: string; canton?: string; periode?: string; note?: string; etape?: string };
 
-/** Notes proposées en filtre : toutes (par défaut, rien n'est caché), 4 et 5, 5 seulement. */
-const NOTES = [
-  { code: "4", texte: "4 et 5" },
-  { code: "5", texte: "5 seulement" },
-] as const;
 
 function first(value: string | string[] | undefined) {
   return (Array.isArray(value) ? value[0] : value)?.trim() || undefined;
@@ -102,7 +97,7 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
   const rawKind = first(params.type);
   const kind = KINDS.some((k) => k.code === rawKind) ? rawKind : undefined;
   const rawNote = first(params.note);
-  const note = NOTES.find((n) => n.code === rawNote)?.code;
+  const note = NOTES_CARTE.find((n) => n.code === rawNote)?.code;
   const rawEtape = first(params.etape);
   const etape = ETAPES.find((e) => e.code === rawEtape)?.code;
   // Entreprise montrée : celle du lien (?entreprise=), sinon celle de l'appareil, validées par la lecture des entreprises (une
@@ -130,7 +125,7 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
   const pointArgs: PointArgs = {
     p_since: since,
     // Toutes : null envoyé de force (formes-recherche.md) ; jamais omis.
-    p_companies: (company ? [company.id] : null) as unknown as string[],
+    p_companies: entreprisesCarte(company?.id) as unknown as string[],
     p_canton: canton,
     p_kind: kind,
     p_note_min: note ? Number(note) : undefined,
@@ -183,10 +178,10 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
       ],
     },
     {
-      label: "Note",
+      label: "Nouveaux mal notés",
       choix: [
-        { href: filterHref(filters, { note: undefined }), texte: "Toutes", pris: !note },
-        ...NOTES.map((n) => ({ href: filterHref(filters, { note: n.code }), texte: n.texte, pris: note === n.code })),
+        { href: filterHref(filters, { note: undefined }), texte: "Tout montrer", pris: !note },
+        ...NOTES_CARTE.map((n) => ({ href: filterHref(filters, { note: n.code }), texte: n.texte, pris: note === n.code })),
       ],
     },
     {

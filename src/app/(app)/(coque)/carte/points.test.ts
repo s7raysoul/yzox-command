@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { depuisTuple, etatPoint, lirePoint, marquesCommunes, notePoint, tonPoint, versTuple } from "./points";
+import { depuisTuple, entreprisesCarte, etatPoint, lirePoint, marquesCommunes, NOTES_CARTE, notePoint, tonPoint, versTuple } from "./points";
 
 // La Carte parle comme le reste : note de 0 à 5, étape, sortie des listes (map_points de la migration 20261117300000).
 
@@ -57,4 +57,15 @@ test("les communes comptent tous les points de la carte ; « Carouge » et « Ca
   assert.equal(marques[0].relevant, 3);
   // Le seul qui ferme aujourd'hui est écarté : la commune ne presse pas.
   assert.equal(marques[0].closingToday, false);
+});
+
+test("« Toutes » envoie null à map_points, une entreprise [son id], jamais un tableau vide (zéro point)", () => {
+  assert.equal(entreprisesCarte(null), null);
+  assert.equal(entreprisesCarte(undefined), null);
+  assert.equal(entreprisesCarte(""), null);
+  assert.deepEqual(entreprisesCarte("e1"), ["e1"]);
+});
+
+test("le filtre de note dit qu'il ne cache que les nouveaux mal notés", () => {
+  assert.deepEqual(NOTES_CARTE.map((n) => n.texte), ["Cacher les nouveaux notés moins de 4", "Cacher les nouveaux notés moins de 5"]);
 });

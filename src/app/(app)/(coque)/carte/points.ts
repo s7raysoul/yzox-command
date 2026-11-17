@@ -100,6 +100,20 @@ export function notePoint(note: number | null): string {
   return note == null ? "Pas encore noté" : `Noté ${note}/5`;
 }
 
+/**
+ * Le filtre de note de la carte (p_note_min, 20261117310000) : il ne cache que les chantiers à l'étape Nouveau ou sans étape
+ * notés en dessous ; un chantier gardé, contacté, en devis ou signé reste, même mal noté. Le libellé le dit.
+ */
+export const NOTES_CARTE = [
+  { code: "4", texte: "Cacher les nouveaux notés moins de 4" },
+  { code: "5", texte: "Cacher les nouveaux notés moins de 5" },
+] as const;
+
+/** Les entreprises envoyées à map_points : [id] pour une entreprise, null pour toutes (un tableau vide rendrait zéro point). */
+export function entreprisesCarte(id: string | null | undefined): string[] | null {
+  return id ? [id] : null;
+}
+
 /** Graphie la plus fréquente d'un groupe (« Veyrier » plutôt que « veyrier »), puis la première dans l'ordre alphabétique. */
 function plusFrequente(noms: string[]) {
   const n = new Map<string, number>();
