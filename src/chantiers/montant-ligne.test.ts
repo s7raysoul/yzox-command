@@ -8,7 +8,7 @@ test("Signé par une lettre avec un devis perdu sur la ligne : montrée sans ce 
   assert.equal(signee.devis, null);
   assert.equal(signee.quoteId, null);
   // Le montant reste celui de la lettre (signe_ht), jamais le devis perdu.
-  assert.equal(montantDeLaLigne({ ...signee, signeHt: 5000, listes: [] }), "CHF 5'000 HT");
+  assert.equal(montantDeLaLigne({ ...signee, signeHt: 5000, listes: [] }), "CHF 5'000.00 HT");
   const enDevis = { etape: "devis" as const, devis: perdu, quoteId: "q-perdu" };
   assert.equal(sansDevisPerduEnSigne(enDevis), enDevis);
   const signeParLeDevis = { etape: "signe" as const, devis: { ...perdu, statut: "signe" as const }, quoteId: "q1" };
