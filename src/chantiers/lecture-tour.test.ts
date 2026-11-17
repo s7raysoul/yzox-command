@@ -77,7 +77,7 @@ test("lireTourDuJour : appelle tour_du_jour avec le choix, la fenêtre, les plaf
   const lu = await lireTourDuJour(client, { entreprises: ["00000000-0000-4000-8000-00000000f8a0"], limite: 1, decalage: 12, limiteMalNotes: 1 });
   assert.deepEqual(appels, [{
     fn: "tour_du_jour",
-    args: { p_companies: ["00000000-0000-4000-8000-00000000f8a0"], p_jours: 7, p_limite: 1, p_decalage: 12, p_limite_mal_notes: 1 },
+    args: { p_companies: ["00000000-0000-4000-8000-00000000f8a0"], p_jours: 2, p_limite: 1, p_decalage: 12, p_limite_mal_notes: 1 },
   }]);
   assert.deepEqual([lu.jour, lu.total, lu.decalage, lu.suite, lu.sansNote, lu.presses, lu.aTrier, lu.offresADecider], ["2026-11-17", 30, 12, 17, 2, 39, 120, 4]);
   assert.equal(lu.lignes[0].cle, LIGNE.cle);
@@ -108,7 +108,7 @@ test("lireTourDuJour : « Toutes » (choix vide) n'envoie pas d'entreprises ; do
   await lireTourDuJour(client, { jours: 90, limite: 500, decalage: 20_000, limiteMalNotes: 500 });
   await lireTourDuJour(client, { jours: -3, limite: -1, decalage: -5, limiteMalNotes: -1 });
   assert.deepEqual(appels.map((a) => a.args), [
-    { p_companies: undefined, p_jours: 7, p_limite: TOUR_LIMITE_DEFAUT, p_decalage: 0, p_limite_mal_notes: TOUR_MAL_NOTES_DEFAUT },
+    { p_companies: undefined, p_jours: 2, p_limite: TOUR_LIMITE_DEFAUT, p_decalage: 0, p_limite_mal_notes: TOUR_MAL_NOTES_DEFAUT },
     { p_companies: undefined, p_jours: 60, p_limite: 100, p_decalage: 10_000, p_limite_mal_notes: 100 },
     { p_companies: undefined, p_jours: 0, p_limite: 0, p_decalage: 0, p_limite_mal_notes: 0 },
   ]);
@@ -136,7 +136,7 @@ test("ecarterLesMalNotes, annulerLesEcarts : le nombre et l'empreinte de la cart
   assert.deepEqual(await ecarterLesMalNotes(client, { entreprises: ["00000000-0000-4000-8000-00000000f8a0"], malNotes }), { n: 9, gestes: ["g1"] });
   assert.deepEqual(appels[0], {
     fn: "tri_ecarter_mal_notes",
-    args: { p_companies: ["00000000-0000-4000-8000-00000000f8a0"], p_jours: 7, p_nombre: 9, p_empreinte: malNotes.empreinte },
+    args: { p_companies: ["00000000-0000-4000-8000-00000000f8a0"], p_jours: 2, p_nombre: 9, p_empreinte: malNotes.empreinte },
   });
   // « Toutes » : null (toutes les entreprises actives).
   const toutes = fauxClient({ data: { n: 1, gestes: ["g1", "g2"] }, error: null });
@@ -144,8 +144,11 @@ test("ecarterLesMalNotes, annulerLesEcarts : le nombre et l'empreinte de la cart
   assert.equal(toutes.appels[0].args.p_companies, null);
   assert.deepEqual(await ecarterLesMalNotes(fauxClient({ data: null, error: { message: LISTE_CHANGEE, code: "YZ001" } }).client, { malNotes }),
     { error: LISTE_CHANGEE, perimee: true });
-  const annule = fauxClient({ data: { n: 9, brouillons_rendus: 0, chantiers: [] }, error: null });
-  assert.deepEqual(await annulerLesEcarts(annule.client, ["g1", "g2"]), { n: 9 });
+  // 20261117500000 : un geste déjà défait est compté à part (« 1 écart annulé, 1 l'était déjà »).
+  const annule = fauxClient({ data: { n: 9, deja: 1, gestes_annules: 1, gestes_deja: 1, brouillons_rendus: 0, chantiers: [] }, error: null });
+  assert.deepEqual(await annulerLesEcarts(annule.client, ["g1", "g2"]), { n: 9, gestesAnnules: 1, gestesDeja: 1, deja: 1 });
   assert.deepEqual(annule.appels[0], { fn: "tri_annuler_gestes", args: { p_gestes: ["g1", "g2"] } });
-  assert.deepEqual(await annulerLesEcarts(annule.client, []), { n: 0 });
+  assert.deepEqual(await annulerLesEcarts(annule.client, []), { n: 0, gestesAnnules: 0, gestesDeja: 0, deja: 0 });
+  // Une réponse d'avant la migration (sans les gestes déjà défaits) : incomplète, rien n'est inventé.
+  assert.deepEqual(await annulerLesEcarts(fauxClient({ data: { n: 9 }, error: null }).client, ["g1"]), { error: "Annulation impossible : réponse incomplète." });
 });

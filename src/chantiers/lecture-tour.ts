@@ -11,12 +11,17 @@ import type { ChoixEntreprises } from "./lecture";
 //   - les mal notés (2 ou moins pour toutes les entreprises du choix qui les ont à trier) : malNotes, la carte groupée, avec
 //     son empreinte pour « Oui, les écarter » (ecarterLesMalNotes) et « Annuler » (annulerLesEcarts).
 // Dans la même lecture : presses (bons + mal notés), aTrier et offresADecider (les nombres des listes, la fin du tour).
-// Chaque ligne dit aussi qui a déposé (deposant, deposant_qualite). Lue avec le client de l'utilisateur.
+// Chaque ligne du tour (bons et carte groupée) dit aussi qui a déposé (deposant, deposant_qualite) : le tour seul le rend
+// (20261117500000 : plus dans les listes de chantiers_page). Lue avec le client de l'utilisateur.
 
 type Client = SupabaseClient<Database>;
 
-/** La fenêtre (jours) : celle de « Se termine bientôt » ; la base accepte de 0 à 60. */
-export const TOUR_JOURS_DEFAUT = 7;
+/**
+ * La fenêtre (jours) : ce qui ferme d'ici après-demain (décision du patron du 17.11.2026 ; 20261117500000, le défaut de la
+ * base). La même pour la lecture et pour « Oui, les écarter » (sinon l'empreinte ne correspond plus). « Se termine bientôt »
+ * (7 jours) est un autre sujet. La base accepte de 0 à 60.
+ */
+export const TOUR_JOURS_DEFAUT = 2;
 export const TOUR_JOURS_MAX = 60;
 /** Les lignes rendues : douze par défaut (maquette D) ; la base accepte de 0 à 100. */
 export const TOUR_LIMITE_DEFAUT = 12;
@@ -158,11 +163,22 @@ export async function ecarterLesMalNotes(
   return { n: r.n, gestes: r.gestes as string[] };
 }
 
-/** « Annuler » de l'écart groupé (tri_annuler_gestes) : tout revient, dans la même écriture. */
-export async function annulerLesEcarts(client: Client, gestes: readonly string[]): Promise<{ n: number } | { error: string }> {
-  if (gestes.length === 0) return { n: 0 };
+/**
+ * Ce que l'annulation de l'écart groupé a fait (20261117500000) : n décisions défaites, gestesAnnules écarts annulés,
+ * gestesDeja écarts qui l'étaient déjà (annulés ailleurs, ou toutes leurs décisions reprises depuis), deja décisions laissées
+ * telles quelles (reprises depuis) : « 4 écarts annulés, 1 l'était déjà ».
+ */
+export type EcartsAnnules = { n: number; gestesAnnules: number; gestesDeja: number; deja: number };
+
+/**
+ * « Annuler » de l'écart groupé (tri_annuler_gestes), dans la même écriture : chaque geste encore là est défait, un geste déjà
+ * défait est compté à part. Tout autre refus (droits, décision qui ne s'annule pas) n'annule rien : son message.
+ */
+export async function annulerLesEcarts(client: Client, gestes: readonly string[]): Promise<EcartsAnnules | { error: string }> {
+  if (gestes.length === 0) return { n: 0, gestesAnnules: 0, gestesDeja: 0, deja: 0 };
   const { data, error } = await client.rpc("tri_annuler_gestes", { p_gestes: [...gestes] });
   if (error) return { error: `Annulation impossible : ${error.message}` };
-  const r = (data ?? {}) as { n?: unknown };
-  return entier(r.n) ? { n: r.n } : { error: "Annulation impossible : réponse incomplète." };
+  const r = (data ?? {}) as { n?: unknown; gestes_annules?: unknown; gestes_deja?: unknown; deja?: unknown };
+  if (!entier(r.n) || !entier(r.gestes_annules) || !entier(r.gestes_deja) || !entier(r.deja)) return { error: "Annulation impossible : réponse incomplète." };
+  return { n: r.n, gestesAnnules: r.gestes_annules, gestesDeja: r.gestes_deja, deja: r.deja };
 }

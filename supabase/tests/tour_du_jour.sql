@@ -140,22 +140,25 @@ begin
   -- Qui a déposé : l'adjudicateur ; le maître d'ouvrage, sinon le requérant ; rien d'inventé.
   assert (select l ->> 'deposant' = '[Essai] Commune de Nyon' and l ->> 'deposant_qualite' = 'adjudicateur'
           from jsonb_array_elements(lignes_t) l where l ->> 'cle' = 'p:00000000-0000-4000-8000-0000000f8007'), 'B : adjudicateur';
-  -- (G et N ferment dans 3 jours : au-delà des cent premières du tour local ; lus dans chantiers_page, la même ligne.)
-  assert (select l ->> 'deposant' = '[Essai] Maître d''ouvrage' and l ->> 'deposant_qualite' = 'maitre_ouvrage'
-          from jsonb_array_elements((public.chantiers_page(p_companies => array[t], p_cle => 'p:00000000-0000-4000-8000-0000000f8008', p_chiffres => false)) -> 'lignes') l),
+  -- (G et N ferment dans 3 jours : au-delà des cent premières du tour local ; lus par deposant_du_projet, la règle des lignes
+  -- du tour, 20261117500000.)
+  assert public.deposant_du_projet('00000000-0000-4000-8000-0000000f8008') = '{"deposant": "[Essai] Maître d''ouvrage", "deposant_qualite": "maitre_ouvrage"}'::jsonb,
     'G : maître d''ouvrage';
-  assert (select l ->> 'deposant' = '[Essai] Requérant seul' and l ->> 'deposant_qualite' = 'requerant'
-          from jsonb_array_elements((public.chantiers_page(p_companies => array[t], p_cle => 'p:00000000-0000-4000-8000-0000000f8009', p_chiffres => false)) -> 'lignes') l),
+  assert public.deposant_du_projet('00000000-0000-4000-8000-0000000f8009') = '{"deposant": "[Essai] Requérant seul", "deposant_qualite": "requerant"}'::jsonb,
     'N : requérant';
   assert (select l ? 'deposant' and l -> 'deposant' = 'null'::jsonb and l -> 'deposant_qualite' = 'null'::jsonb
           from jsonb_array_elements(lignes_t) l where l ->> 'cle' = m), 'M : rien dans l''avis, nul';
-  -- Le même champ dans chantiers_page.
-  assert (select l ->> 'deposant' from jsonb_array_elements((public.chantiers_page(p_companies => array[t], p_cle => 'p:00000000-0000-4000-8000-0000000f8007', p_chiffres => false)) -> 'lignes') l)
-    = '[Essai] Commune de Nyon', 'chantiers_page : deposant';
+  -- 20261117500000 : plus dans les listes de chantiers_page (seul le tour l'affiche), ni pour un appel d'offres ni pour une
+  -- mise à l'enquête.
+  assert (select bool_and(not (l ? 'deposant') and not (l ? 'deposant_qualite'))
+          from jsonb_array_elements((public.chantiers_page(p_companies => array[t], p_cles => array['p:00000000-0000-4000-8000-0000000f8007',
+            'p:00000000-0000-4000-8000-0000000f8008', 'p:00000000-0000-4000-8000-0000000f8009'], p_chiffres => false)) -> 'lignes') l), 'chantiers_page : sans deposant';
+  -- Dans la carte groupée aussi (M, notée 1 pour T : rien dans l'avis, nul ; la clé est là).
+  assert (select l ? 'deposant' from jsonb_array_elements(pour_t -> 'mal_notes' -> 'lignes') l where l ->> 'cle' = m), 'carte groupée : deposant';
 
   -- 3. Le plafond et le total ; p_limite = 0 : le total seul.
-  assert jsonb_array_length(public.tour_du_jour(null) -> 'lignes') = least(12, (tout ->> 'total')::int), 'douze au plus';
-  assert (public.tour_du_jour(null) ->> 'total') = (tout ->> 'total'), 'même total sous le plafond';
+  assert jsonb_array_length(public.tour_du_jour(null, 7) -> 'lignes') = least(12, (tout ->> 'total')::int), 'douze au plus';
+  assert (public.tour_du_jour(null, 7) ->> 'total') = (tout ->> 'total'), 'même total sous le plafond';
   assert (public.tour_du_jour(null, 7, 0) - 'mal_notes' - 'suite') = (tout - 'lignes' - 'mal_notes' - 'suite') || jsonb_build_object('lignes', '[]'::jsonb),
     'p_limite 0 : les nombres seuls';
   assert (pour_t ->> 'total')::int <= 100 and jsonb_array_length(pour_t -> 'lignes') = (pour_t ->> 'total')::int

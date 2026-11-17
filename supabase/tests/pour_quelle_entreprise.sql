@@ -9,9 +9,11 @@
 --
 -- Le relevé d'état des tables (cahier v3.5, § 1.8) se prend avant et après ce fichier et se compare par diff. now() est
 -- figé pour toute la transaction : les fenêtres de 48 heures et les décisions du jour ne bougent pas pendant les essais.
+-- Une seule photo de la base pour toute la transaction (repeatable read, 17.11.2026) : les écarts comparés ne voient que les
+-- données de ce fichier, jamais ce qu'une autre session valide pendant qu'il tourne (passage au navigateur, autre agent).
 
 \set ON_ERROR_STOP on
-begin;
+begin isolation level repeatable read;
 
 create temp table t_ctx on commit drop as
 select
