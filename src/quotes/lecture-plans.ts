@@ -14,16 +14,25 @@ type Client = SupabaseClient<Database>;
 export type EtatLecture =
   /** Aucune lecture : devis tapé à la main, ou lecture finie sans erreur. */
   | { etat: "aucune" }
-  /** La tâche lit les plans : « Comptez quelques minutes », l'écran se relit de lui-même. */
-  | { etat: "en_cours"; depuis: string }
+  /**
+   * La tâche lit les plans : « Comptez quelques minutes », l'écran se relit de lui-même. `preparation` : « Partir des plans »,
+   * les plans se préparent encore (plan publié, plans du dossier) ; la lecture partira d'elle-même, rien ne se tape.
+   */
+  | { etat: "en_cours"; depuis: string; preparation: boolean }
   /** En cours depuis plus que le délai de la tâche (20 minutes) : interrompue, à reprendre. */
-  | { etat: "interrompue"; depuis: string }
-  /** La lecture a échoué sur un devis neuf (aucun poste) : à reprendre. */
-  | { etat: "echouee"; erreur: string }
+  | { etat: "interrompue"; depuis: string; preparation: boolean }
+  /** La lecture a échoué sur un devis neuf (aucun poste) : à reprendre. `preparation` : aucune lecture n'a eu lieu. */
+  | { etat: "echouee"; erreur: string; preparation: boolean }
   /** Le devis est prêt, mais la dernière lecture de plans joints a échoué : ses postes sont intacts, l'erreur le dit. */
   | { etat: "echec_plans_joints"; erreur: string };
 
-type Lu = { status: string; updated_at: string; error: string | null };
+/**
+ * `description` : les travaux à chiffrer ; vide sur un devis né pour « Partir des plans » tant qu'aucune lecture n'est
+ * lancée (plans-joints.ts, enPreparation). Absente (undefined) : on ne sait pas, ce n'est pas une préparation.
+ */
+type Lu = { status: string; updated_at: string; error: string | null; description?: string | null };
+
+const enPrep = (q: Lu) => typeof q.description === "string" && q.description.trim() === "";
 
 /** Le refus au lancement d'une entreprise sans prix (et la phrase à dire à côté d'une entreprise grisée). */
 export const BIBLIOTHEQUE_VIDE = "Bibliothèque de prix vide : ajoutez d'abord les prix de l'entreprise.";
@@ -55,10 +64,13 @@ export async function refusBibliothequeVide(supabase: Client, companyIds: readon
 
 /** Où en est la lecture des plans d'un devis (module pur ; `maintenant` pour les tests). */
 export function etatDeLaLecture(q: Lu, maintenant = Date.now()): EtatLecture {
+  const preparation = enPrep(q);
   if (q.status === "processing") {
-    return maintenant - Date.parse(q.updated_at) > QUOTE_STALE_MS ? { etat: "interrompue", depuis: q.updated_at } : { etat: "en_cours", depuis: q.updated_at };
+    return maintenant - Date.parse(q.updated_at) > QUOTE_STALE_MS
+      ? { etat: "interrompue", depuis: q.updated_at, preparation }
+      : { etat: "en_cours", depuis: q.updated_at, preparation };
   }
-  if (q.status === "error") return { etat: "echouee", erreur: q.error ?? "erreur inconnue" };
+  if (q.status === "error") return { etat: "echouee", erreur: q.error ?? "erreur inconnue", preparation };
   if (q.status === "done" && q.error) return { etat: "echec_plans_joints", erreur: q.error };
   return { etat: "aucune" };
 }
@@ -67,10 +79,13 @@ export function etatDeLaLecture(q: Lu, maintenant = Date.now()): EtatLecture {
 export function phraseDeLaLecture(e: EtatLecture): string | null {
   switch (e.etat) {
     case "en_cours":
+      if (e.preparation) return "Les plans se préparent pour la lecture par l'IA, puis elle commence d'elle-même : ses postes s'ajouteront ici, avec vos prix. Vous pouvez quitter la page.";
       return "L'IA lit les plans. Comptez quelques minutes : ses postes s'ajouteront ici d'eux-mêmes, avec vos prix. Vous pouvez continuer à taper, ou quitter la page.";
     case "interrompue":
+      if (e.preparation) return "La préparation des plans a été interrompue avant la lecture : reprenez le devis, puis joignez les plans à nouveau.";
       return "La lecture des plans a été interrompue (délai dépassé) : reprenez le devis, puis joignez les plans à nouveau, si possible moins nombreux.";
     case "echouee":
+      if (e.preparation) return `La préparation des plans a échoué : ${e.erreur.replace(/[.\s]+$/, "")}. Aucune lecture n'a eu lieu : reprenez le devis pour joindre les plans à nouveau ou taper vos postes.`;
       return `La lecture des plans a échoué : ${e.erreur.replace(/[.\s]+$/, "")}. Reprenez le devis pour joindre les plans à nouveau ou taper vos postes.`;
     case "echec_plans_joints":
       return `La lecture des plans joints a échoué : ${e.erreur.replace(/[.\s]+$/, "")}. Les postes du devis sont intacts.`;
@@ -79,10 +94,35 @@ export function phraseDeLaLecture(e: EtatLecture): string | null {
   }
 }
 
+/**
+ * La seule règle de la lecture d'un devis pour la page, les listes et « le devis de ce dossier » : se prépare-t-il encore (ou
+ * sa préparation a-t-elle échoué : aucune lecture n'a eu lieu), et le titre à dire (titreDeLaLecture).
+ */
+export function lectureDuDevis(q: Lu, maintenant = Date.now()): { preparation: boolean; titre: string | null } {
+  const e = etatDeLaLecture(q, maintenant);
+  return { preparation: "preparation" in e && e.preparation, titre: titreDeLaLecture(e) };
+}
+
+/** Le titre de la carte de la lecture (l'écran) : « préparation » quand aucune lecture n'a eu lieu ; null sans carte. */
+export function titreDeLaLecture(e: EtatLecture): string | null {
+  switch (e.etat) {
+    case "en_cours":
+      return e.preparation ? "Les plans se préparent" : "L'IA lit les plans";
+    case "interrompue":
+      return e.preparation ? "La préparation des plans a été interrompue" : "La lecture des plans a été interrompue";
+    case "echouee":
+      return e.preparation ? "La préparation des plans a échoué" : "La lecture des plans a échoué";
+    case "echec_plans_joints":
+      return "La lecture des plans joints a échoué";
+    default:
+      return null;
+  }
+}
+
 /** Suivre la lecture (l'écran la relit pendant qu'elle tourne) : l'état, et la version à garder quand elle est finie. */
 export async function lireLaLecture(supabase: Client, quoteId: string): Promise<{ error: string } | (EtatLecture & { version: number })> {
   if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
-  const { data: q } = await supabase.from("quotes").select("status, updated_at, error, version").eq("id", quoteId).maybeSingle();
+  const { data: q } = await supabase.from("quotes").select("status, updated_at, error, version, description").eq("id", quoteId).maybeSingle();
   if (!q) return { error: "Devis introuvable." };
   return { ...etatDeLaLecture(q), version: q.version };
 }

@@ -3,6 +3,7 @@ import { PRICE_BUCKET } from "@/estimates/library";
 import type { Database } from "@/lib/database.types";
 import { estSigne } from "./garde-envoi";
 import { QUOTE_STALE_MS } from "./limits";
+import { enPreparation } from "./plans-joints";
 import { isPlanFolder, removePlanFolder } from "./storage";
 
 type Admin = SupabaseClient<Database>;
@@ -41,7 +42,7 @@ export async function cleanupQuotes(admin: Admin) {
   // rattrapage des autres ; chaque erreur est lue et journalisée. Les devis signés ne sont pas touchés.
   const { data: candidats, error: lecture } = await admin
     .from("quotes")
-    .select("id, company_id, plans_folder, version, positions, accepted_at, signed_on_paper_on")
+    .select("id, company_id, plans_folder, version, positions, accepted_at, signed_on_paper_on, description")
     .eq("status", "processing")
     .lt("updated_at", limite);
   if (lecture) console.error("Rattrapage des devis : lecture des lectures interrompues impossible", lecture.message);
@@ -56,12 +57,17 @@ export async function cleanupQuotes(admin: Admin) {
     // ce lot, resté en version 0) : il redevient prêt, avec l'erreur, ses postes intacts ; jamais un devis perdu pour une
     // lecture interrompue. Sinon (devis neuf, rien de lu) : la lecture a échoué.
     const ajout = devisDejaLa(q);
+    // Né pour « Partir des plans » et jamais lancé (serveur arrêté pendant la préparation) : la préparation a échoué, aucune
+    // lecture n'a eu lieu (la page le dit : « La préparation des plans a été interrompue »). Rien n'est relancé.
+    const preparation = !ajout && enPreparation({ status: "processing", description: q.description });
     const { data, error } = await admin
       .from("quotes")
       .update(
-        ajout
-          ? { status: "done", error: "Lecture des plans joints interrompue (délai dépassé) : réessayez avec moins de plans." }
-          : { status: "error", error: "Lecture interrompue (délai dépassé) : réessayez avec moins de plans." },
+        preparation
+          ? { status: "error", error: PREPARATION_INTERROMPUE }
+          : ajout
+            ? { status: "done", error: "Lecture des plans joints interrompue (délai dépassé) : réessayez avec moins de plans." }
+            : { status: "error", error: "Lecture interrompue (délai dépassé) : réessayez avec moins de plans." },
       )
       .eq("id", q.id)
       .eq("status", "processing")

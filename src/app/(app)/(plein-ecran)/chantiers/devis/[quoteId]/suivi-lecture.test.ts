@@ -97,8 +97,8 @@ test("la page : l'état et la phrase lus par le serveur, le suivi sans AutoRefre
   const lire = (c: string) => readFileSync(fileURLToPath(new URL(c, import.meta.url)), "utf8");
   const page = lire("./page.tsx");
   const ecran = lire("./ecran-devis.tsx");
-  assert.match(page, /const l = etatDeLaLecture\(\{ status: q\.status, updated_at: q\.updated_at, error: q\.error \}\);/);
-  assert.match(ecran, /\{devis\.lecture\.etat === "en_cours" && <SuiviLecture quoteId=\{devis\.id\} \/>\}/);
+  assert.match(page, /const l = etatDeLaLecture\(\{ status: q\.status, updated_at: q\.updated_at, error: q\.error, description: q\.description \}\);/);
+  assert.match(ecran, /\{devis\.lecture\.etat === "en_cours" && <SuiviLecture quoteId=\{devis\.id\} preparation=\{devis\.lecture\.preparation\} \/>\}/);
   assert.doesNotMatch(ecran, /<AutoRefresh/);
   assert.match(ecran, /reprendreLeDevisApresEchec\(devis\.id\)/);
   assert.match(ecran, /\?\$\{suite === "plans" \? "plans=1" : "nouveau=1"\}/);
@@ -178,4 +178,89 @@ test("le devis disparu : le suivi s'arrête et le dit, avec le retour à la list
   // Il couvre la page : la carte de la lecture et « Arrêter la lecture », restés dessous, ne se touchent plus.
   assert.match(html, /^<div role="alert" class="fixed inset-0 z-50/);
   assert.doesNotMatch(renderToStaticMarkup(createElement(DevisDisparu, { visible: false })), /existe plus/);
+});
+
+test("une préparation interrompue (rattrapage du matin) : la carte d'échec, sa raison, et les deux issues", async () => {
+  const { PREPARATION_INTERROMPUE } = await import("@/quotes/cleanup");
+  const e = etatDeLaLecture({ status: "error", error: PREPARATION_INTERROMPUE, updated_at: new Date().toISOString() });
+  assert.equal(e.etat, "echouee");
+  assert.match(sansRedite(phraseDeLaLecture(e)) ?? "", /^Préparation des plans interrompue avant la lecture \(aucun plan n'a été lu\)\. Reprenez le devis/);
+  const html = carte(e.etat, phraseDeLaLecture(e));
+  assert.match(html, /Préparation des plans interrompue/);
+  assert.match(html, /Joindre les plans à nouveau/);
+  assert.match(html, /Taper mes postes/);
+});
+
+test("pendant la préparation : « Les plans se préparent », rien ne dit « continuer à taper », « Arrêter la préparation » dit ce qui est sûr", async () => {
+  const { ARRETER_PREPARATION, PREPARATION_ARRETEE } = await import("./lecture-vue");
+  const { titreDeLaLecture } = await import("@/quotes/lecture-plans");
+  const maintenant = Date.parse("2026-11-17T10:00:00Z");
+  const prep = etatDeLaLecture({ status: "processing", updated_at: "2026-11-17T09:59:30Z", error: null, description: "" }, maintenant);
+  assert.equal(prep.etat, "en_cours");
+  const html = carte("en_cours", phraseDeLaLecture(prep), { titre: titreDeLaLecture(prep), preparation: true });
+  assert.match(html, /Les plans se préparent/);
+  assert.doesNotMatch(html, /IA lit le/, "pas le titre de la lecture");
+  assert.doesNotMatch(html, /continuer à taper/);
+  assert.equal((html.match(/Les plans se préparent/g) ?? []).length, 1, "le titre ne se redit pas");
+  assert.match(html, /La lecture par l&#x27;IA commence ensuite d&#x27;elle-même/);
+  assert.match(html, /Arrêter la préparation/);
+  // La confirmation : plans effacés, devis vide, aucun poste lu ; jamais « rien n'est payé » (la lecture peut partir à l'instant).
+  const confirmer = carte("en_cours", phraseDeLaLecture(prep), { titre: titreDeLaLecture(prep), preparation: true, confirmerArret: true });
+  assert.match(confirmer, /Arrêter la préparation \? Les plans sont effacés/);
+  assert.match(confirmer, /Continuer/);
+  assert.doesNotMatch(ARRETER_PREPARATION + PREPARATION_ARRETEE, /pay|factur|coût|gratuit/i);
+  assert.doesNotMatch(ARRETER_PREPARATION + PREPARATION_ARRETEE, /vos postes restent/);
+  assert.match(PREPARATION_ARRETEE, /^Préparation arrêtée : les plans sont effacés\./);
+
+  // La préparation ratée ou interrompue : le titre du serveur, sa raison, les deux issues.
+  const rate = etatDeLaLecture({ status: "error", updated_at: "2026-11-17T09:59:30Z", error: "Plan illisible.", description: "" }, maintenant);
+  const echec = carte("echouee", phraseDeLaLecture(rate), { titre: titreDeLaLecture(rate), preparation: true });
+  assert.match(echec, /La préparation des plans a échoué/);
+  assert.equal((echec.match(/La préparation des plans a échoué/g) ?? []).length, 1);
+  assert.match(echec, /Plan illisible\. Aucune lecture n&#x27;a eu lieu/);
+  assert.match(echec, /Joindre les plans à nouveau/);
+  const stoppe = etatDeLaLecture({ status: "processing", updated_at: "2026-11-17T09:00:00Z", error: null, description: "" }, maintenant);
+  assert.match(carte("interrompue", phraseDeLaLecture(stoppe), { titre: titreDeLaLecture(stoppe), preparation: true }), /La préparation des plans a été interrompue/);
+  // Vu au navigateur : les deux issues sont nommées comme les deux boutons, sans « reprenez le devis » (on est sur le devis).
+  assert.equal(sansRedite(phraseDeLaLecture(rate)), "Plan illisible. Aucune lecture n'a eu lieu : joignez les plans à nouveau, ou tapez vos postes.");
+  assert.equal(sansRedite(phraseDeLaLecture(stoppe)), "Aucun plan n'a été lu : joignez les plans à nouveau, ou tapez vos postes.");
+  // Le rattrapage du matin (la préparation passée en échec) : ni « Préparation des plans » redit, ni « aucun plan lu » deux fois.
+  const { PREPARATION_INTERROMPUE } = await import("@/quotes/cleanup");
+  const rattrape = etatDeLaLecture({ status: "error", updated_at: "2026-11-17T09:00:00Z", error: PREPARATION_INTERROMPUE, description: "" }, maintenant);
+  assert.equal(
+    sansRedite(phraseDeLaLecture(rattrape)),
+    "Elle a été interrompue avant la lecture : aucun plan n'a été lu. Joignez les plans à nouveau, ou tapez vos postes.",
+  );
+  const { raisonDeLaPreparation } = await import("./lecture-vue");
+  assert.equal(raisonDeLaPreparation(PREPARATION_INTERROMPUE), "elle a été interrompue avant la lecture");
+  assert.equal(raisonDeLaPreparation("Plan illisible."), "Plan illisible");
+  assert.equal(raisonDeLaPreparation(null), "erreur inconnue");
+
+  // La page : le titre et la marque du serveur, l'en-tête sans « vos postes arrivent », le message d'arrêt.
+  const ecran = readFileSync(fileURLToPath(new URL("./ecran-devis.tsx", import.meta.url)), "utf8");
+  assert.match(ecran, /titre=\{devis\.lecture\.titre\}\n\s*preparation=\{devis\.lecture\.preparation\}/);
+  assert.match(ecran, /apres\(devis\.lecture\.preparation \? PREPARATION_ARRETEE : \(r\.message \?\? "Lecture arrêtée\."\)\);/);
+  const { PREPARATION_EN_COURS } = await import("./cle");
+  assert.doesNotMatch(PREPARATION_EN_COURS, /taper|arrivent/);
+});
+
+test("le suivi pendant la préparation : le passage à la lecture relit la page une fois", async () => {
+  const { etatSuivi, tourDuServeur, SuiviDeLecture: Suivi } = await import("./suivi-lecture");
+  assert.equal(etatSuivi("en_cours", true), "preparation");
+  assert.equal(etatSuivi("en_cours", false), "en_cours");
+  assert.equal(tourDuServeur({ lecture: { etat: "en_cours", preparation: true } }), "preparation");
+  assert.equal(tourDuServeur({ lecture: { etat: "en_cours", preparation: false } }), "en_cours");
+  const minuteurs: { f: () => void; ms: number }[] = [];
+  const horloge = { setTimeout: (f: () => void, ms: number) => minuteurs.push({ f, ms }) - 1, clearTimeout: () => {} };
+  const reponses: ("preparation" | "en_cours")[] = ["preparation", "en_cours"];
+  let relus = 0;
+  const suivi = new Suivi({ montre: "preparation", lire: async () => reponses.shift() ?? "en_cours", cache: () => false, surChangement: () => (relus += 1), horloge });
+  suivi.demarrer();
+  assert.equal(minuteurs.length, 1, "la préparation se suit");
+  minuteurs[0].f();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(relus, 0, "toujours en préparation : rien ne se relit");
+  minuteurs[1].f();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(relus, 1, "la lecture commence : la page se relit");
 });

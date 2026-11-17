@@ -32,12 +32,13 @@ import { abandonnerReponse, adresseDeLaReponse, confirmerReponse, envoyerReponse
 import { lienDuDevis } from "@/quotes/lien-du-devis";
 import { retirerPlansRates } from "@/quotes/plans-rates";
 import { resolveQuoteSite } from "@/quotes/site";
-import { creerDevisVide, supprimerDevisNe, type DevisVide } from "@/quotes/vide";
+import { creerDevisVide, type DevisVide } from "@/quotes/vide";
+import { arreterLaPreparation, echouerLaPreparation, encoreEnPreparation, lancerLaLectureDuDevisNe } from "@/quotes/plans-joints";
+import { startJob } from "@/jobs/run";
 import { creerLesDevisSurPlans } from "@/quotes/sur-plans";
 import { depotDuDossier, devisDuDepot, phraseDuDepotPris, type DevisDuDepot } from "@/quotes/depot-plans";
-import { joindreDesPlans } from "@/app/(app)/(coque)/jobs-actions";
 import { refusHorsEquipe } from "@/lib/equipe";
-import { arreterLecture, BIBLIOTHEQUE_VIDE, entreprisesSansPrix, lireLaLecture, phraseDeLaLecture, refusBibliothequeVide, reprendreApresEchec, type EtatLecture } from "@/quotes/lecture-plans";
+import { arreterLecture, BIBLIOTHEQUE_VIDE, entreprisesSansPrix, lireLaLecture, phraseDeLaLecture, titreDeLaLecture, refusBibliothequeVide, reprendreApresEchec, type EtatLecture } from "@/quotes/lecture-plans";
 import { MAX_QUOTE_COMPANIES } from "@/quotes/limits";
 import { copierLesPlans } from "@/quotes/plans-copie";
 import { copyDossierPlans } from "@/dossiers/plans";
@@ -260,24 +261,37 @@ export async function creerUnDevisSurPlans(input: DevisSurPlans): Promise<Result
         if (copie.error) return { error: copie.error };
       }
       const plans = await listPlans(admin, folder);
-      // Des plans illisibles : le premier devis est supprimé, puis les plans retirés (sur-plans.ts, étape 1b).
+      // Des plans illisibles : le premier devis passe en échec, puis les plans sont retirés (sur-plans.ts, étape 1b).
       return "error" in plans ? { error: plans.error } : {};
     },
     copier: (companyId) => copierLesPlans(admin, folder, companyId),
     creer: async (companyId, clientId, dossier) => {
       const r = await creerDevisVide(supabase, user.id, { ...input, companyId, clientId, auCarnet: clientId ? false : input.auCarnet }, { plansFolder: dossier, groupId: depot });
-      return "error" in r ? { error: r.error, dejaPris: r.dejaPris } : { quoteId: r.quoteId, companyId: r.companyId, ficheCreee: r.ficheCreee };
+      return "error" in r ? { error: r.error, dejaPris: r.dejaPris } : { quoteId: r.quoteId, companyId: r.companyId };
     },
-    annuler: (quoteId, ficheCreee) => supprimerDevisNe(supabase, quoteId, ficheCreee),
+    echouer: async (quoteId, dossier, raison) => void (await echouerLaPreparation(admin, quoteId, dossier, raison)),
+    encorePrepare: (quoteId, dossier) => encoreEnPreparation(admin, quoteId, dossier),
+    arreter: (quoteId, dossier) => arreterLaPreparation(admin, quoteId, dossier),
     relire: async (quoteId) => {
       const { data: lu } = await supabase.from("quotes").select("version, client_id").eq("id", quoteId).maybeSingle();
       return { version: lu?.version ?? 0, clientId: lu?.client_id ?? null };
     },
-    joindre: (quoteId, version, dossier) => joindreDesPlans(quoteId, { version, folder: dossier, description }),
+    // La lecture d'un devis né en préparation : une seule fois, jamais après « Arrêter la lecture » (l'équipe et la clé de
+    // l'IA déjà vérifiées plus haut ; la tâche est créée par la clé de service, comme startQuotes).
+    joindre: (quoteId, dossier) =>
+      lancerLaLectureDuDevisNe(admin, quoteId, dossier, description, async (id) => {
+        try {
+          await startJob("quote", { quoteId: id }, user.id);
+          return {};
+        } catch (e) {
+          return { error: (e as Error).message };
+        }
+      }),
     retirer: async (companyId, dossier) => void (await retirerPlansRates(supabase, admin, companyId, dossier)),
     rafraichir,
   });
-  if ("error" in cree) return { error: cree.error };
+  // La préparation a échoué : le devis est en échec (« La préparation des plans a échoué »), on dit où il est.
+  if ("error" in cree) return cree.enEchec ? { error: cree.error, quoteIds: [cree.enEchec], lien: lienDuDevis(cree.enEchec) } : { error: cree.error };
   const { quoteIds, erreurs } = cree;
   if (quoteIds.length === 0) return { error: erreurs[0] ?? "Création du devis impossible. Réessayez." };
   const lien = lienDuDevis(quoteIds[0]);
@@ -317,12 +331,17 @@ export async function lireLesEntreprisesSansPrix(companyIds: string[]): Promise<
   return { ...r, phrase: BIBLIOTHEQUE_VIDE };
 }
 
-/** Où en est la lecture des plans d'un devis (l'écran la relit pendant qu'elle tourne) : l'état, sa phrase, la version. */
-export async function suivreLaLecture(quoteId: string): Promise<{ error?: string; lecture?: EtatLecture & { version: number }; phrase?: string | null }> {
+/**
+ * Où en est la lecture des plans d'un devis (l'écran la relit pendant qu'elle tourne) : l'état (`lecture.preparation` : les
+ * plans se préparent encore, aucune lecture lancée), sa phrase, le titre de sa carte, la version.
+ */
+export async function suivreLaLecture(
+  quoteId: string,
+): Promise<{ error?: string; lecture?: EtatLecture & { version: number }; phrase?: string | null; titre?: string | null }> {
   const { supabase } = await requireUser();
   const r = await lireLaLecture(supabase, String(quoteId));
   if ("error" in r) return { error: r.error };
-  return { lecture: r, phrase: phraseDeLaLecture(r) };
+  return { lecture: r, phrase: phraseDeLaLecture(r), titre: titreDeLaLecture(r) };
 }
 
 /** « Arrêter la lecture » : le devis redevient prêt tel qu'il était, les plans sont effacés, rien de la lecture ne s'écrit. */

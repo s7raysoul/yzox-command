@@ -5,6 +5,7 @@ import { UUID_RE } from "@/lib/validation";
 import { quoteAmounts } from "./amounts";
 import { nomDuClient, titreDuDevis } from "./ecriture";
 import { etatReservation } from "./envoi-reserve";
+import { lectureDuDevis } from "./lecture-plans";
 import { QUOTE_STALE_MS } from "./limits";
 import { postesSansPrix } from "./garde-envoi";
 
@@ -83,6 +84,11 @@ export type LigneDevis = {
   etat: EtatDuDevis;
   /** Ce qui retient un devis À finir, le premier qui s'applique ; null ailleurs. */
   aFinir: "lecture" | "echec_lecture" | "envoi_en_cours" | "envoi_non_confirme" | "a_renvoyer" | "prix_manquant" | "pret" | null;
+  /**
+   * La lecture des plans d'un devis « lecture » ou « echec_lecture » (lectureDuDevis, la même règle que la page) : se
+   * prépare-t-il (aucune lecture lancée, ou sa préparation a échoué), et le titre à dire ; absente ailleurs.
+   */
+  lecture?: { preparation: boolean; titre: string | null };
   prixManquants: number;
   /** La voie d'un envoi en cours ou à confirmer (« envoi_en_cours », « envoi_non_confirme ») ; null ailleurs. */
   envoiPar: "email" | "lien" | "main_propre" | null;
@@ -116,7 +122,7 @@ export type DevisParEtat = {
 };
 
 const COLONNES =
-  "id, company_id, number, title, client_name, client_address, status, created_at, updated_at, version, positions, total, sent_at, sent_version, sent_channel, outcome, outcome_updated_at, outcome_amount, accepted_at, accepted_version, accepted_name, accepted_net, accepted_gross, next_action_on, first_viewed_at, lost_reason, discount_kind, discount_value, cash_discount_percent, cash_discount_days, projects(commune)" as const;
+  "id, company_id, number, title, client_name, client_address, status, error, description, created_at, updated_at, version, positions, total, sent_at, sent_version, sent_channel, outcome, outcome_updated_at, outcome_amount, accepted_at, accepted_version, accepted_name, accepted_net, accepted_gross, next_action_on, first_viewed_at, lost_reason, discount_kind, discount_value, cash_discount_percent, cash_discount_days, projects(commune)" as const;
 
 // Localité d'une adresse « Chemin des Vignes 4, 2022 Bevaix » (comme la page du client).
 const LOCALITE = /(?:^|[\s,])(?:CH-)?[1-9]\d{3}\s+([^,\n]+)$/;
@@ -219,6 +225,9 @@ export async function lireLesDevisParEtat(
       montantTTC: q.status === "done" ? quoteAmounts(q).gross : null,
       etat,
       aFinir,
+      ...(aFinir === "lecture" || aFinir === "echec_lecture"
+        ? { lecture: lectureDuDevis({ status: q.status, updated_at: q.updated_at ?? q.created_at, error: q.error, description: q.description }, maintenant.getTime()) }
+        : {}),
       prixManquants: manquants,
       envoiPar: aFinir === "envoi_en_cours" || aFinir === "envoi_non_confirme" ? (voies.get(q.id) ?? "email") : null,
       creeLe: q.created_at,

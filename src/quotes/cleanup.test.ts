@@ -122,3 +122,13 @@ test("une préparation interrompue (« Partir des plans », serveur arrêté) : 
     "La lecture des plans a échoué : Préparation des plans interrompue avant la lecture (aucun plan n'a été lu). Reprenez le devis pour joindre les plans à nouveau ou taper vos postes.",
   );
 });
+
+test("rattrapage : un devis né en préparation et jamais lancé (serveur arrêté), resté « en cours » : préparation interrompue, jamais relancé", async () => {
+  const { PREPARATION_INTERROMPUE } = await import("./cleanup");
+  const devis: Ligne[] = [{ id: "ne", company_id: "c1", status: "processing", version: 0, positions: [], description: "", plans_folder: null, accepted_at: null }];
+  const r = await cleanupQuotes(fausseBase(devis) as never);
+  assert.equal(r.staleQuotes, 1);
+  assert.deepEqual([devis[0].status, devis[0].error], ["error", PREPARATION_INTERROMPUE]);
+  const { etatDeLaLecture, titreDeLaLecture } = await import("./lecture-plans");
+  assert.equal(titreDeLaLecture(etatDeLaLecture({ status: "error", updated_at: "2026-11-17T09:00:00Z", error: PREPARATION_INTERROMPUE, description: "" })), "La préparation des plans a échoué");
+});

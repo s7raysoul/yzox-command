@@ -164,3 +164,45 @@ test("la colonne « Chantier » : le chantier tapé, la ville du client seulemen
   const r = await lireLesDevisParEtat(fausseBase(tables).client, { maintenant: new Date("2026-11-17T09:00:00Z") });
   assert.deepEqual(r.listes.a_finir.map((l) => [l.chantier, l.lieu]).sort(), [["Garage, Pully", "Lausanne"], ["Villa Dupont, Pully", "Lausanne"]]);
 });
+
+test("un devis né pour « Partir des plans », en préparation : dans la liste « lecture en cours », jamais « prêt »", async () => {
+  const C1 = "11111111-1111-4111-8111-111111111111";
+  const tables = {
+    quotes: [devis("q1", C1, { status: "processing", version: 0, positions: [], total: 0, updated_at: "2026-11-17T08:59:50Z", created_at: "2026-11-17T08:59:50Z" })],
+  };
+  const r = await lireLesDevisParEtat(fausseBase(tables).client, { maintenant: new Date("2026-11-17T09:00:00Z") });
+  assert.deepEqual(r.listes.a_finir.map((l) => [l.id, l.aFinir]), [["q1", "lecture"]]);
+});
+
+test("les listes disent la préparation comme la page : « Les plans se préparent », « La préparation des plans a échoué », « … a été interrompue »", async () => {
+  const { etatLigneDevis } = await import("./etat-devis");
+  const C1 = "11111111-1111-4111-8111-111111111111";
+  const maintenant = new Date("2026-11-17T09:00:00Z");
+  const ne = { version: 0, positions: [], total: 0, created_at: "2026-11-17T08:00:00Z" };
+  const tables = {
+    quotes: [
+      devis("q1", C1, { ...ne, status: "processing", description: "", updated_at: "2026-11-17T08:59:50Z" }),
+      devis("q2", C1, { ...ne, status: "error", description: "", error: "Plan publié introuvable (Essai)", updated_at: "2026-11-17T08:30:00Z" }),
+      devis("q3", C1, { ...ne, status: "processing", description: "", updated_at: "2026-11-17T08:00:00Z" }),
+      devis("q4", C1, { ...ne, status: "processing", description: "Faïence (Essai)", updated_at: "2026-11-17T08:59:50Z" }),
+      devis("q5", C1, { ...ne, status: "error", description: "Faïence (Essai)", error: "Plan illisible (Essai)", updated_at: "2026-11-17T08:30:00Z" }),
+      devis("q6", C1, { ...ne, status: "processing", description: "Faïence (Essai)", updated_at: "2026-11-17T08:00:00Z" }),
+    ],
+  };
+  const r = await lireLesDevisParEtat(fausseBase(tables).client, { maintenant });
+  const texte = (id: string) => etatLigneDevis(r.listes.a_finir.find((l) => l.id === id)!, "2026-11-17").texte;
+  assert.deepEqual(
+    ["q1", "q2", "q3", "q4", "q5", "q6"].map(texte),
+    [
+      "Les plans se préparent",
+      "La préparation des plans a échoué",
+      "La préparation des plans a été interrompue",
+      "Lecture des plans en cours",
+      "La lecture des plans a échoué",
+      "La lecture des plans a été interrompue",
+    ],
+  );
+  // Une seule règle avec la page du devis.
+  const { lectureDuDevis } = await import("./lecture-plans");
+  assert.deepEqual(r.listes.a_finir.find((l) => l.id === "q2")!.lecture, lectureDuDevis({ status: "error", updated_at: "2026-11-17T08:30:00Z", error: "x", description: "" }, maintenant.getTime()));
+});

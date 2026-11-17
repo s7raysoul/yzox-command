@@ -84,10 +84,11 @@ export function etatLigneDevis(l: LigneDevis, jour: string): { texte: string; to
   const le = (iso: string | null) => (iso ? (shortDate(iso, jour) ?? "") : "");
   if (l.etat === "a_finir") {
     switch (l.aFinir) {
+      // La même règle que la page du devis (lectureDuDevis) : « préparation » quand aucune lecture n'a eu lieu.
       case "lecture":
-        return { texte: "Lecture des plans en cours", ton: "neutre" };
+        return { texte: l.lecture?.preparation ? "Les plans se préparent" : "Lecture des plans en cours", ton: "neutre" };
       case "echec_lecture":
-        return { texte: "La lecture des plans a échoué", ton: "bloque" };
+        return { texte: l.lecture?.titre ?? "La lecture des plans a échoué", ton: "bloque" };
       case "envoi_en_cours":
       case "envoi_non_confirme":
         return { texte: motEnvoiAConfirmer(l.envoiPar), ton: "presse" };

@@ -121,6 +121,17 @@ export function issueDeLaCreation(r: { coupure: true } | { coupure?: false; quot
 }
 
 /**
+ * Le message après une création qui a rendu un devis (creerUnDevisSurPlans) : son message ; le refus d'une autre entreprise
+ * tel que le serveur le dit (« Le devis est créé, mais : … ») ; ou, si la préparation des plans a échoué (le devis existe,
+ * en échec, `{ error, quoteIds: [id], lien }`), qu'il est créé et pourquoi la lecture ne part pas. Jamais « rien n'est créé ».
+ */
+export function messageApresCreation(r: { error?: string; message?: string }): string {
+  if (!r.error) return r.message ?? "Devis créé : l'IA lit les plans.";
+  if (/^(Le devis est créé|Les devis sont créés)/.test(r.error)) return r.error;
+  return `Le devis est créé, mais la préparation des plans a échoué : ${r.error.replace(/[.\s]+$/, "")}. Sa page vous propose de joindre les plans à nouveau ou de taper vos postes.`;
+}
+
+/**
  * Ce que rend lireLeDevisDuDossier : le devis existe (`quoteId` : le premier à ouvrir ; `devis` : tous), rien n'est créé, ou on
  * ne sait pas (null).
  */

@@ -9,7 +9,7 @@ import { chercherDesClients, creerUnClient, creerUnDevisSurPlans, creerUnDevisVi
 import { auReseau } from "@/lib/au-reseau";
 import { createClient } from "@/lib/supabase/client";
 import { MAX_PLAN_BYTES, MAX_PLANS } from "@/quotes/limits";
-import { BOUTON_BLOQUE, CREATION_INCERTAINE, DEVIS_TROUVES, estDepotDejaServi, phraseDeReverification, issueDeLaCreation, RIEN_N_A_ETE_CREE, VERIFICATION_EN_COURS, VERIFICATION_IMPOSSIBLE, verifierLaCreation, ajouterDesPlans, cheminDuPlan, dossierDuDepot, refusDuDepot, typeDuPlan, UnSeulDepart, estRefusDesTravaux } from "./plans";
+import { BOUTON_BLOQUE, CREATION_INCERTAINE, messageApresCreation, DEVIS_TROUVES, estDepotDejaServi, phraseDeReverification, issueDeLaCreation, RIEN_N_A_ETE_CREE, VERIFICATION_EN_COURS, VERIFICATION_IMPOSSIBLE, verifierLaCreation, ajouterDesPlans, cheminDuPlan, dossierDuDepot, refusDuDepot, typeDuPlan, UnSeulDepart, estRefusDesTravaux } from "./plans";
 import { AnnonceDuDepot, DepotDesPlans, DevisDuDepotListe, SansPrix, type PlanDuDossier } from "./plans-vue";
 import type { DevisDuDepot } from "@/quotes/depot-plans";
 import type { ArchitecteConnu, FicheDuCarnet } from "@/quotes/carnet";
@@ -220,8 +220,9 @@ export function FormulaireNouveauDevis({
         setErreurs({ general: `${(r.error ?? "Création du devis impossible.").replace(/\s*$/, "")} Rien n'est créé, les plans déposés sont retirés.` });
         return "rien_cree";
       }
-      // Créé (même si une entreprise a été refusée : le message le dit) : la page du devis suit la lecture.
-      montrer(r.error ?? r.message ?? "Devis créé : l'IA lit les plans.", { suivre: true });
+      // Créé (même si une entreprise a été refusée, ou si la préparation des plans a échoué : le message le dit, la page du
+      // devis en échec propose ses deux issues) : la page du devis suit la lecture.
+      montrer(messageApresCreation(r), { suivre: true });
       router.replace(r.lien ?? lienDuDevis(r.quoteIds?.[0] ?? ""));
       return "cree";
     }).catch(() => {

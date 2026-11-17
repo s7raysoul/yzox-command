@@ -9,20 +9,31 @@ export function prochainDelai(n: number): number {
   return Math.min(20_000, Math.round(4_000 * 1.5 ** Math.max(0, n)));
 }
 
+/**
+ * Ce que suit l'écran : l'état de la lecture, et « preparation » pour une lecture en cours dont les plans se préparent encore
+ * (« Partir des plans ») : le passage de la préparation à la lecture relit la page (son titre change).
+ */
+export type EtatSuivi = EtatDeLecture | "preparation";
+
 /** Ce que rend un tour : l'état lu, null si la réponse manque (réseau), « disparu » si le devis n'existe plus. */
-export type TourLu = EtatDeLecture | null | "disparu";
+export type TourLu = EtatSuivi | null | "disparu";
+
+/** Ce que l'écran montre au départ du suivi. */
+export const etatSuivi = (etat: EtatDeLecture, preparation: boolean): EtatSuivi => (etat === "en_cours" && preparation ? "preparation" : etat);
+
+const suivie = (e: EtatSuivi) => e === "en_cours" || e === "preparation";
 
 /** Le devis a été supprimé (ailleurs, ou dans un autre onglet) : le suivi s'arrête et le dit, avec le retour à la liste. */
 export const DEVIS_DISPARU = "Ce devis n'existe plus.";
 
 /** La réponse de suivreLaLecture lue en un tour : « Devis introuvable. » veut dire supprimé, pas une panne. */
-export function tourDuServeur(r: { error?: string; lecture?: { etat: EtatDeLecture } }): TourLu {
+export function tourDuServeur(r: { error?: string; lecture?: { etat: EtatDeLecture; preparation?: boolean } }): TourLu {
   if (r.error === "Devis introuvable.") return "disparu";
-  return r.lecture?.etat ?? null;
+  return r.lecture ? etatSuivi(r.lecture.etat, Boolean(r.lecture.preparation)) : null;
 }
 
 /** La lecture a-t-elle changé d'état depuis ce que montre la page (fin, échec, arrêt ailleurs) ? Alors la page se relit. */
-export function lectureChangee(montre: EtatDeLecture, lu: EtatDeLecture | null): boolean {
+export function lectureChangee(montre: EtatSuivi, lu: EtatSuivi | null): boolean {
   return lu !== null && lu !== montre;
 }
 
@@ -41,7 +52,7 @@ export class SuiviDeLecture {
 
   constructor(
     private readonly o: {
-      montre: EtatDeLecture;
+      montre: EtatSuivi;
       lire: () => Promise<TourLu>;
       cache: () => boolean;
       surChangement: () => void;
@@ -56,7 +67,7 @@ export class SuiviDeLecture {
   }
 
   demarrer() {
-    if (this.o.montre !== "en_cours" || this.arrete) return;
+    if (!suivie(this.o.montre) || this.arrete) return;
     this.programmer();
   }
 
@@ -98,7 +109,7 @@ export class SuiviDeLecture {
   /** L'onglet revient : un tour tout de suite, puis le rythme reprend. */
   reprendre() {
     // Une interrogation en cours : sa fin programmera le tour suivant ; rien à lancer de plus.
-    if (this.arrete || this.interrogation || this.o.montre !== "en_cours") return;
+    if (this.arrete || this.interrogation || !suivie(this.o.montre)) return;
     if (this.minuteur !== null) this.horloge.clearTimeout(this.minuteur);
     this.minuteur = null;
     void this.unTour();
