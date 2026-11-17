@@ -113,7 +113,7 @@ export const ENVOI_DEVIS_INCERTAIN =
 /** Rendu par Depot.enregistrer quand le devis a été signé pendant l'envoi : rien n'est noté, la réservation est libérée. */
 export const SIGNE_PENDANT_L_ENVOI = "signe_pendant_l_envoi";
 export const MESSAGE_SIGNE_PENDANT_L_ENVOI =
-  "Le client a signé ce devis pendant l'envoi : le devis est signé, l'envoi n'est pas noté et la réservation est libérée. Rien d'autre à faire.";
+  "Ce devis a été signé pendant l'envoi (en ligne par le client, ou noté signé sur papier) : il est signé, l'envoi n'est pas noté et la réservation est libérée. Rien d'autre à faire.";
 
 export const DEVIS_CHANGE_ENVOI = "Le devis a été modifié entre-temps : rechargez la page avant de l'envoyer. Rien n'est parti.";
 

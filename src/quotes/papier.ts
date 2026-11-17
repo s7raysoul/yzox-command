@@ -4,7 +4,6 @@ import type { Database } from "@/lib/database.types";
 import { todayZurich } from "@/lib/format";
 import { isIsoDay, UUID_RE } from "@/lib/validation";
 import { AUCUN_POSTE, DEVIS_SIGNE, estSigne, refusPrixManquant, sansPoste } from "./garde-envoi";
-import { ENVOI_A_CONFIRMER } from "./postes";
 import { phraseDuRefus } from "./refus-de-la-base";
 
 // « Il l'a déjà signé sur le papier » (maquette validée, écran 23) et le suivi d'un devis : sa note interne et son montant
@@ -25,6 +24,9 @@ function lireMontant(montant: unknown): { valeur: number | null } | { error: str
  * montant final HT s'il diffère (sinon le total du devis). Refusé : devis signé (en ligne, sur papier) ou déjà gagné, pas
  * prêt, sans poste, prix manquant, envoi en suspens.
  */
+/** Signé sur papier pendant un envoi réservé : refusé (la base aussi, 20261117240000), la même phrase. */
+export const ENVOI_EN_COURS_PAPIER = "Un envoi de ce devis est en cours : répondez d'abord s'il est parti.";
+
 export async function noterSigneSurPapier(
   supabase: Client,
   userId: string,
@@ -48,7 +50,7 @@ export async function noterSigneSurPapier(
   const sansPrix = refusPrixManquant(q.positions);
   if (sansPrix) return { error: sansPrix.error.replace(" avant d'envoyer le devis. Rien n'est parti.", ".") };
   const { data: reservation } = await supabase.from("quote_send_reservations").select("quote_id").eq("quote_id", quoteId).maybeSingle();
-  if (reservation) return { error: ENVOI_A_CONFIRMER };
+  if (reservation) return { error: ENVOI_EN_COURS_PAPIER };
   const { data, error } = await supabase
     .from("quotes")
     .update({

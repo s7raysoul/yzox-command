@@ -9,7 +9,7 @@ import { mailSettingsSummary, sendCompanyEmail } from "@/mail/send";
 import { CLOSED_OUTCOMES } from "@/offers/outcomes";
 import { adresseDuDevis, newAcceptToken, storeSentPdf } from "./accept";
 import { hasLiveLink, type SentChannel } from "./channel";
-import { DEVIS_SIGNE_ENVOI, refusAuDepart, refusDeLaBase, refusDuMessage, type PosteSansPrix } from "./garde-envoi";
+import { DEVIS_SIGNE_ENVOI, estSigne, refusAuDepart, refusDeLaBase, refusDuMessage, type PosteSansPrix } from "./garde-envoi";
 import {
   abandonnerEnvoi,
   confirmerEnvoi,
@@ -202,11 +202,15 @@ export function depotDuDevis(admin: SupabaseClient<Database> = createAdminClient
       await admin.from("quotes").update({ send_error: message }).eq("id", quoteId);
     },
     async enregistrer(quoteId, r, messageId) {
-      const { data: quote } = await admin.from("quotes").select("id, version, total, client_email, sent_at, outcome, quoted_at, accepted_at").eq("id", quoteId).maybeSingle();
+      const { data: quote } = await admin
+        .from("quotes")
+        .select("id, version, total, client_email, sent_at, outcome, quoted_at, accepted_at, signed_on_paper_on")
+        .eq("id", quoteId)
+        .maybeSingle();
       if (!quote) return "devis introuvable";
-      // Signé pendant l'envoi : la base refuserait de noter l'envoi (devis verrouillé) à chaque essai. Rien n'est noté, la
-      // réservation est libérée ; le devis signé fait foi.
-      if (quote.accepted_at) {
+      // Signé pendant l'envoi (en ligne, ou sur papier) : la base refuserait de noter l'envoi (devis verrouillé) à chaque
+      // essai. Rien n'est noté, la réservation est libérée ; le devis signé fait foi.
+      if (estSigne(quote)) {
         await admin.from("quote_send_reservations").delete().eq("quote_id", quoteId).eq("reserved_at", r.reservedAt);
         return SIGNE_PENDANT_L_ENVOI;
       }
