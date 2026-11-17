@@ -321,6 +321,11 @@ test("fin : l'écart groupé se dit à part, jamais mêlé aux cartes (« 53 dé
   const annule = texteFin({ reste: 5, decidees: 0, passees: 12, presses: 142, aMontrer: 130, malNotesEcartes: 0, malNotesLaisses: 53 });
   assert.equal(annule.titre, "Rien n'a été décidé.");
   assert.equal(annule.texte, "142 chantiers ferment encore d'ici après-demain (les 12 passés compris). 53 chantiers notés 2 sur 5 ou moins restent dans la liste.");
+  // Le tour n'avait que la carte groupée (tout passé plus tôt), laissée dans la liste : rien de décidé, pas de rond coché.
+  const seuleGroupee = texteFin({ reste: 5, decidees: 0, passees: 0, presses: 14, aMontrer: 0, malNotesEcartes: 0, malNotesLaisses: 7 });
+  assert.equal(seuleGroupee.titre, "Rien n'a été décidé.");
+  assert.equal(seuleGroupee.reussi, false);
+  assert.equal(seuleGroupee.texte, "14 chantiers ferment encore d'ici après-demain. Vous les avez passés aujourd'hui. 7 chantiers notés 2 sur 5 ou moins restent dans la liste.");
 });
 
 // Relecteur (lot 6), point 1 : une relecture manquée après un geste ne remonte pas l'écran.

@@ -259,7 +259,9 @@ export function texteFin(o: {
     return { titre: "Rien de pressé aujourd'hui.", texte: dansLaListe, passees: null, reussi: true, continuer: null, pressent: false };
   }
   const decidees = o.decidees ?? 0;
-  if (decidees === 0 && ecartes === 0 && o.passees > 0) return { titre: "Rien n'a été décidé.", texte, passees, reussi: false, continuer, pressent };
+  // Rien de décidé, même sans carte passée (le tour n'avait que la carte groupée, laissée dans la liste) : jamais « 0 décision
+  // prise. » avec le rond coché (vu au navigateur).
+  if (decidees === 0 && ecartes === 0) return { titre: "Rien n'a été décidé.", texte, passees, reussi: false, continuer, pressent };
   if (presses === 0) return { titre: "Le plus pressé est fait.", texte: ecartes > 0 ? `${ecartesEnMots}. ${texte}` : texte, passees, reussi: true, continuer: null, pressent };
   if (decidees === 0 && ecartes > 0) return { titre: `${ecartesEnMots.charAt(0).toUpperCase()}${ecartesEnMots.slice(1)}.`, texte, passees, reussi: true, continuer, pressent };
   const titre = o.passees > 0 ? `${decidees} ${decidees > 1 ? "décisions prises" : "décision prise"} sur ${decidees + o.passees}.` : `${decidees} ${decidees > 1 ? "décisions prises" : "décision prise"}.`;
