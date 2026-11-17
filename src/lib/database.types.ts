@@ -1900,6 +1900,9 @@ isOneToOne: true
 "devis_prix_manquants":
 { Args: { "p_positions": Json }; Returns: number
                            },
+"devis_question_en_attente":
+{ Args: { "p_quote": string }; Returns: boolean
+                           },
 "dossier_series_a_nettoyer":
 { Args: { "p_jours"?: number }; Returns: {
               "id": string,"path": string,"project_id": string
@@ -2084,6 +2087,9 @@ isOneToOne: true
               "alert": boolean,"views": number
             }[]
                            },
+"refuser":
+{ Args: { "p_code": string,"p_message": string,"p_statut": number }; Returns: undefined
+                           },
 "regler_collecte_du_matin":
 { Args: { "p_active": boolean,"p_auteur": string }; Returns: Json
                            },
@@ -2126,6 +2132,9 @@ isOneToOne: true
                            },
 "titre_court":
 { Args: { "p_commune": string,"p_resume": string }; Returns: string
+                           },
+"tour_du_jour":
+{ Args: { "p_companies"?: (string)[],"p_jours"?: number,"p_limite"?: number }; Returns: Json
                            },
 "tri_a_trier":
 { Args: { "p_company_id": string,"p_project_id": string }; Returns: boolean
