@@ -40,6 +40,19 @@ export const DEVIS_SIGNE = "Ce devis est signé : il ne peut plus être modifié
 export const DEVIS_SIGNE_ENVOI = "Ce devis est signé : il ne repart plus. Faites-en une copie pour le corriger ; le client signera la copie.";
 export const DEVIS_SIGNE_SUPPRESSION = "Ce devis est signé : il ne peut pas être supprimé.";
 
+export const DEVIS_GAGNE_SUPPRESSION = "Ce devis est noté gagné : il ne peut pas être supprimé.";
+export const SIGNE_OU_GAGNE_SUPPRESSION = "Ce devis vient d'être signé ou noté gagné : il ne peut pas être supprimé. Rechargez la page.";
+
+/**
+ * Refus de « Supprimer ce devis » : signé en ligne ou sur papier, puis noté gagné à la main ; null sinon. La même phrase
+ * sert pour le refus de la base (YZ010), le geste n'étant pas le même pour un devis signé et un devis noté gagné.
+ */
+export function refusSuppression(quote: { accepted_at: string | null; signed_on_paper_on?: string | null; outcome?: string | null }): string | null {
+  if (estSigne(quote) || quote.signed_on_paper_on) return DEVIS_SIGNE_SUPPRESSION;
+  if (quote.outcome === "gagne") return DEVIS_GAGNE_SUPPRESSION;
+  return null;
+}
+
 /** Le devis porte-t-il une signature du client (en ligne, quelle que soit la version) ? */
 export function estSigne(quote: { accepted_at: string | null }): boolean {
   return quote.accepted_at !== null;

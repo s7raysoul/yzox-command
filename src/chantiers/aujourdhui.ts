@@ -445,13 +445,19 @@ export function phraseDuMatin(d: DonneesPhrase): Phrase[] {
   if (devisAEnvoyer > 0) {
     const n = devisAEnvoyer;
     const client = n === 1 ? nomClient(dv ? dv.clientAEnvoyer : d.clientDevisAEnvoyer) : null;
+    // Avec la lecture des devis par état, des devis (les nombres de « Vos devis ») ; sans elle, le rail compte des chantiers
+    // (lignes) : la phrase dit alors « chantiers », jamais « 3 devis » pour un compte de chantiers.
     phrases.push(
       secondaire(
         n > 1
-          ? [{ texte: `${nombreDebut(n)} devis`, fort: true }, { texte: " attendent d'être envoyés." }]
+          ? dv
+            ? [{ texte: `${nombreDebut(n)} devis`, fort: true }, { texte: " attendent d'être envoyés." }]
+            : [{ texte: `${nombreDebut(n)} chantiers`, fort: true }, { texte: " ont un devis à envoyer." }]
           : client
             ? [{ texte: "Le devis de " }, { texte: client, fort: true, nom: true }, { texte: " attend d'être envoyé." }]
-            : [{ texte: "1 devis", fort: true }, { texte: " attend d'être envoyé." }],
+            : dv
+              ? [{ texte: "1 devis", fort: true }, { texte: " attend d'être envoyé." }]
+              : [{ texte: "1 chantier", fort: true }, { texte: " a un devis à envoyer." }],
       ),
     );
   }
@@ -466,10 +472,14 @@ export function phraseDuMatin(d: DonneesPhrase): Phrase[] {
     phrases.push(
       secondaire(
         n > 1
-          ? [{ texte: "Il manque des prix à " }, { texte: `${n} devis`, fort: true }, { texte: "." }]
+          ? dv
+            ? [{ texte: "Il manque des prix à " }, { texte: `${n} devis`, fort: true }, { texte: "." }]
+            : [{ texte: `${nombreDebut(n)} chantiers`, fort: true }, { texte: " ont un devis où il manque des prix." }]
           : client
             ? [{ texte: `Il manque ${prix} prix au devis de ` }, { texte: client, fort: true, nom: true }, { texte: "." }]
-            : [{ texte: `Il manque ${prix} prix à ` }, { texte: "1 devis", fort: true }, { texte: "." }],
+            : dv
+              ? [{ texte: `Il manque ${prix} prix à ` }, { texte: "1 devis", fort: true }, { texte: "." }]
+              : [{ texte: "1 chantier", fort: true }, { texte: ` a un devis où il manque ${prix} prix.` }],
       ),
     );
   }

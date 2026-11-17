@@ -20,3 +20,10 @@ test("l'ancien lien d'un devis renvoyé : une page sobre qui dit qu'une nouvelle
     suite: "Vous ne le trouvez pas ? Demandez-le à FS Carrelage (Essai) : votre demande lui parvient aussitôt.",
   });
 });
+
+test("l'ancien lien d'un devis seulement renvoyé (même version, autre lien) : « Un nouveau lien vous a été envoyé », sans « corrigé »", () => {
+  const texte = texteNouvelleVersion("2026-001", "FS Carrelage (Essai)", false);
+  assert.equal(texte.titre, "Un nouveau lien vous a été envoyé");
+  assert.equal(texte.phrase, "Le devis n° 2026-001 vous a été renvoyé avec un nouveau lien : ouvrez le lien du dernier message reçu de FS Carrelage (Essai).");
+  assert.doesNotMatch(texte.phrase, /corrigé/);
+});

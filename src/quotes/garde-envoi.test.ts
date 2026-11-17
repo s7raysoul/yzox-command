@@ -66,3 +66,22 @@ test("le verrou d'envoi montré par la page ne dit que l'état du devis (signé,
   const lock = send.slice(send.indexOf("export function linkSendLock"), send.indexOf("export function linkSendLock") + 600);
   assert.doesNotMatch(lock, /positions: \[\] \}/);
 });
+
+test("« Supprimer ce devis » : refusé pour un devis signé (en ligne, sur papier) et pour un devis noté gagné à la main", async () => {
+  const { DEVIS_GAGNE_SUPPRESSION, DEVIS_SIGNE_SUPPRESSION, refusSuppression } = await import("./garde-envoi");
+  const devis = { accepted_at: null, signed_on_paper_on: null, outcome: null };
+  assert.equal(refusSuppression(devis), null);
+  assert.equal(refusSuppression({ ...devis, outcome: "devis" }), null);
+  assert.equal(refusSuppression({ ...devis, outcome: "perdu" }), null);
+  assert.equal(refusSuppression({ ...devis, outcome: "gagne" }), DEVIS_GAGNE_SUPPRESSION);
+  assert.equal(refusSuppression({ ...devis, signed_on_paper_on: "2026-11-10", outcome: "gagne" }), DEVIS_SIGNE_SUPPRESSION);
+  assert.equal(refusSuppression({ ...devis, accepted_at: "2026-11-17T10:00:00Z" }), DEVIS_SIGNE_SUPPRESSION);
+  // L'action la lit avant de supprimer. Un devis signé sur papier est aussi noté gagné : outcome suffit, et la suppression
+  // marche encore sur une base qui n'a pas la colonne signed_on_paper_on.
+  const { readFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const source = readFileSync(join(process.cwd(), "src/app/(app)/(coque)/entreprises/[id]/devis/actions.ts"), "utf8");
+  const action = source.slice(source.indexOf("export async function deleteQuote("));
+  assert.match(action, /accepted_at, outcome"/);
+  assert.ok(action.indexOf("refusSuppression(quote)") < action.indexOf('.delete().eq("id", quoteId)'));
+});

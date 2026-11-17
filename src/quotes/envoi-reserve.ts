@@ -1,4 +1,5 @@
 import { DELAI_CONFIRMATION_MS, texteRenvoi } from "@/offers/texte-envoi";
+import { LIEN_A_REFAIRE, lienManquant } from "./lien-reserve";
 import { phraseDuRefus } from "./refus-de-la-base";
 
 // Envoi d'un devis par e-mail, réservé avant de partir (accord du patron du 17.11.2026), comme les lettres
@@ -24,6 +25,8 @@ export type Preparation = {
   subject: string;
   text: string;
   html: string;
+  /** Le lien du client mis dans text et html : la réservation garde le message sans lui (formes-base.md o). */
+  lien?: string;
   acceptTokenHash: string;
   tokenEncrypted: string;
   acceptUntil: string;
@@ -182,6 +185,8 @@ export async function renvoyerEnvoi(depot: Depot, envoyer: Transport, quoteId: s
   if (!r || !etat) return { error: "Aucun envoi de ce devis n'attend de confirmation : rechargez la page." };
   if (etat === "en_cours") return { error: "Un envoi de ce devis est en cours : attendez quelques minutes avant de renvoyer. Rien n'est reparti." };
   if (r.canal && r.canal !== "email") return { error: PAS_UN_EMAIL };
+  // Le lien du client n'a pas pu être remis dans le message gardé : jamais un e-mail sans lien, ou avec le repère.
+  if (lienManquant(r.text, r.html)) return { error: LIEN_A_REFAIRE };
   const nouvelle = new Date(maintenant).toISOString();
   if (!(await depot.renouveler(quoteId, r.reservedAt, nouvelle))) return { error: "L'envoi a changé entre-temps (un renvoi est peut-être parti) : rechargez la page. Rien n'est reparti." };
   const renvoi: Reservation = { ...r, reservedAt: nouvelle };

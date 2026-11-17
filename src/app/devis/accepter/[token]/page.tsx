@@ -43,15 +43,27 @@ export default async function QuoteClientPage({ params }: { params: Promise<{ to
     // titre « Votre devis » posé par generateMetadata), en 200 comme avant le lot 9 ; jamais indexée ni mise en cache. Pas
     // de notFound() : Next servirait un document d'erreur vide (sans langue ni titre) rempli plus tard par le JavaScript.
     if (!view.company) return <LienInvalide />;
-    return <InvalidLink company={view.company} number={view.number} token={token} nouvelleVersion={view.nouvelleVersion === true} />;
+    return <InvalidLink company={view.company} number={view.number} token={token} nouvelleVersion={view.nouvelleVersion === true} corrige={view.corrige === true} />;
   }
   return <ClientSpace view={view} token={token} mode="client" pdfHref={view.pdf ? `/devis/accepter/${token}/pdf` : null} />;
 }
 
 /** Lien d'un devis modifié depuis l'envoi, classé « Perdu » ou renvoyé depuis : pas d'impasse, l'entreprise reste joignable. */
-function InvalidLink({ company, number, token, nouvelleVersion }: { company: AcceptCompany; number: string | null; token: string; nouvelleVersion: boolean }) {
+function InvalidLink({
+  company,
+  number,
+  token,
+  nouvelleVersion,
+  corrige,
+}: {
+  company: AcceptCompany;
+  number: string | null;
+  token: string;
+  nouvelleVersion: boolean;
+  corrige: boolean;
+}) {
   // Devis corrigé puis renvoyé (décision du patron du 17.11.2026) : la même page, avec des mots qui le disent.
-  const renvoye = nouvelleVersion ? texteNouvelleVersion(number, company.name) : null;
+  const renvoye = nouvelleVersion ? texteNouvelleVersion(number, company.name, corrige) : null;
   return (
     <main className="vitrine flex-1 pb-16" style={vitrineStyle(company)}>
       <EnTete company={company} number={number} />
