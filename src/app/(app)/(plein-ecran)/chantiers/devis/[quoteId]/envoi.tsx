@@ -17,6 +17,7 @@ import type { Executer } from "./pour-ce-devis";
 import { ApercuReponse, avisAdresse, emailTelQuIlPartira, etatDesReponses, VueQuestion, type EtatDesReponses } from "./reponse-vue";
 import { ChoixDeLaManiere, DateDuDepart, FormulaireEmail, PiedEmail, VueEnSuspens } from "./envoi-vues";
 import { texteDuLien } from "@/quotes/etat-devis";
+import { estUnRenvoiCorrige } from "@/quotes/email";
 import { refusDesCrochets } from "@/offers/crochets";
 import type { DevisServeur, EnvoiServeur } from "./types";
 import { auReseau, SANS_RESEAU_ENVOI } from "@/lib/au-reseau";
@@ -210,7 +211,8 @@ export function PanneauEnvoi({
   }
 
   if (vue === "lien") {
-    const texte = texteDuLien(devis.numero, total, lien ?? "");
+    // Renvoi d'un devis corrigé (décision du patron) : « voici notre devis corrigé », comme l'e-mail proposé par le serveur.
+    const texte = texteDuLien(devis.numero, total, lien ?? "", { corrige: estUnRenvoiCorrige({ sent_at: devis.sentAt, sent_version: devis.sentVersion, version: version() }) });
     return (
       <Panneau ouvert={ouvert} onFermer={fermer} verrouille={enCours} titre={lien ? "Le lien est prêt" : "Par un lien à partager"} intro={lien ? `Envoyez-le à ${qui} comme vous voulez. Il y lira le devis, pourra poser une question et le signer au doigt.` : undefined}>
         {lien ? (

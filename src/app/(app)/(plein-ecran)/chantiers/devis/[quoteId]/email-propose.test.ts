@@ -80,3 +80,21 @@ test("retouché, même montant, mais le titre ou le nombre d'options a changé :
   assert.equal(remplirLEmail({ propose: avant, saisi: retouche }, autreTitre).avis, DEVIS_CHANGE);
   assert.match(remplirLEmail({ propose: avant, saisi: retouche }, autreTitre).saisi.objet, /Terrasse/);
 });
+
+test("renvoi d'un devis corrigé : le formulaire de l'e-mail montre « notre devis corrigé », le texte du lien aussi", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { fileURLToPath } = await import("node:url");
+  const corrige = await proposerEnvoi(
+    base(devis({ version: 2, sent_at: "2026-11-15T09:00:00Z", sent_version: 1, sent_channel: "email", positions: [poste("Plinthe", 10, 100)], total: 1000, client_email: "essai@exemple.ch" })),
+    Q,
+  );
+  assert.ok("message" in corrige);
+  const html = rendre(remplirLEmail(null, depuisLaProposition(corrige)).saisi);
+  assert.match(html, /devis corrigé/);
+  // Le premier envoi ne le dit pas.
+  const premier = await proposerEnvoi(base(devis({ positions: [poste("Plinthe", 10, 100)], total: 1000, client_email: "essai@exemple.ch" })), Q);
+  assert.ok("message" in premier);
+  assert.doesNotMatch(premier.message, /corrigé/);
+  const envoi = readFileSync(fileURLToPath(new URL("./envoi.tsx", import.meta.url)), "utf8");
+  assert.match(envoi, /texteDuLien\(devis\.numero, total, lien \?\? "", \{ corrige: estUnRenvoiCorrige\(\{ sent_at: devis\.sentAt, sent_version: devis\.sentVersion, version: version\(\) \}\) \}\)/);
+});
