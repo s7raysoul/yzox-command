@@ -235,11 +235,15 @@ export default async function AujourdhuiPage() {
             <div className="hidden xl:block">
               <Raccourcis items={items} prets={prets} enAttente={bloquees} manques={manques} />
             </div>
+            {/* Ordinateur large (contrôle d'ensemble, G9) : sous la phrase, ce qui est à vous (devis, lettres) ; à droite, ce qui
+                ferme (appels d'offres, offres à rendre). La moitié gauche ne reste plus vide sous « Faire le tour ». */}
+            <div className="mt-6 hidden flex-col gap-3.5 xl:flex">
+              <LettresQuiSePreparent dejaLa={(lettres ?? []).flatMap((l) => (l.project_id ? [l.project_id] : []))} />
+              {vosDevis}
+              <CarteVosLettres lignes={lettres} jour={jour} />
+            </div>
           </div>
           <div className="hidden flex-col gap-3.5 xl:flex">
-            <LettresQuiSePreparent dejaLa={(lettres ?? []).flatMap((l) => (l.project_id ? [l.project_id] : []))} />
-            {vosDevis}
-            <CarteVosLettres lignes={lettres} jour={jour} />
             <CarteADecider jour={jour} nombre={c.offresADecider} lignes={vue.aDecider} />
             <CarteARendre jour={jour} nombre={aRendre} lignes={vue.aRendre} noms={noms} />
           </div>
