@@ -166,7 +166,8 @@ test("l'accueil dit « Reprendre le tour » ; les raisons du tour sur deux colon
   assert.match(libelle, /texteBoutonReprise\(lireEnCours\(brut\)\) \?\? "Faire le tour"/);
   assert.match(accueil, /jour=\{todayZurich\(\)\} choix=\{choix\?\.id \?\? null\} \/>/);
   const decisions = readFileSync("src/app/(app)/_decisions/decisions.tsx", "utf8");
-  assert.match(decisions, /className=\{modeTour \? "grid grid-cols-2 gap-2" : "flex flex-col gap-2"\}/);
+  // Contrôle d'ensemble (G1) : les deux colonnes partout, plus seulement dans le tour.
+  assert.match(decisions, /<div className="grid grid-cols-2 gap-2">\s*\{RAISONS/);
 });
 
 // « Annuler » de l'écart groupé (relecteur) : la fin compte les chantiers que la base a rendus à trier (`chantiers`), pas ceux

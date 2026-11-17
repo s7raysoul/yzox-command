@@ -104,7 +104,7 @@ export function prochainGesteOffre(o: {
 }
 
 /**
- * Le délai de remise passé, dit avec l'échelle du temps (jamais « Dépassé » seul) : « Le délai de remise est passé depuis
+ * Le délai de remise passé, dit avec l'échelle du temps (jamais le mot seul, sans durée) : « Le délai de remise est passé depuis
  * hier », « … depuis 5 jours », « … depuis 3 semaines », « … depuis 2 mois » ; le jour même : « … est passé aujourd'hui ».
  */
 export function texteDelaiPasse(jours: number): string {
