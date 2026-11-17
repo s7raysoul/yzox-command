@@ -266,3 +266,13 @@ test("moins d'appuis : Entrée passe au champ suivant puis au poste suivant, l'u
   assert.match(html, /Autre manière : un lien, en main propre/);
   assert.doesNotMatch(rendreEmail(null), /Autre manière/);
 });
+
+test("signé sur papier : « Le PDF remis au client » s'il est parti par l'application, sinon « Le PDF du devis », jamais « PDF signé »", async () => {
+  const { lignePdf } = await import("./cle");
+  assert.equal(lignePdf({ signePapierLe: "2026-11-17", sentAt: "2026-11-16T09:00:00Z" }).titre, "Le PDF remis au client");
+  assert.equal(lignePdf({ signePapierLe: "2026-11-17", sentAt: null }).titre, "Le PDF du devis");
+  assert.equal(lignePdf({ signePapierLe: null, sentAt: null }).titre, "Télécharger le PDF");
+  assert.match(ecran, /<Option icone=\{FileDown\} \{\.\.\.lignePdf\(devis\)\}/);
+  // Le PDF signé en ligne reste réservé au devis signé en ligne.
+  assert.match(ecran, /\{devis\.signe && devis\.acceptedAt && \(\n\s*<Option icone=\{FileSignature\} titre="Télécharger le PDF signé"/);
+});

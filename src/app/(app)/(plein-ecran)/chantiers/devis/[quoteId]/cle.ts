@@ -30,3 +30,12 @@ export function retourDuDevis(depuis: string | null | undefined, projet: { id: s
   if (projet) return { href: `/chantiers/${projet.id}`, label: projet.titre, arriere: true };
   return { href: "/chantiers?etape=devis", label: "Devis", arriere: true };
 }
+
+/**
+ * La ligne du PDF dans « ⋯ ». Signé sur papier, il n'y a pas de PDF signé en ligne : « Le PDF remis au client » s'il est parti
+ * par l'application (daté du jour de son envoi), sinon « Le PDF du devis ».
+ */
+export function lignePdf(d: { signePapierLe: string | null; sentAt: string | null }): { titre: string; detail: string } {
+  if (d.signePapierLe) return d.sentAt ? { titre: "Le PDF remis au client", detail: "Daté du jour de son envoi" } : { titre: "Le PDF du devis", detail: "Il n'est pas parti par l'application : daté d'aujourd'hui" };
+  return { titre: "Télécharger le PDF", detail: d.sentAt ? "Daté du jour de son envoi" : "Daté d'aujourd'hui tant qu'il n'est pas parti" };
+}

@@ -26,7 +26,7 @@ import { nomDuClient } from "@/quotes/ecriture";
 import { lienTelephone, MOT_CORRIGE, motEnvoiAConfirmer, MOTS_ETAT, phrasePerdu, remarqueLisible } from "@/quotes/etat-devis";
 import type { EtatDuDevis as EtatDevis } from "@/quotes/par-etat";
 import { enregistrerLeDevis } from "./actions";
-import { LECTURE_EN_COURS, retourDuDevis } from "./cle";
+import { LECTURE_EN_COURS, lignePdf, retourDuDevis } from "./cle";
 import { doitRelire, Enregistreur, type EtatEnregistrement } from "./enregistreur";
 import { depuisLaProposition, remplirLEmail, type Proposition, type SaisieEmail } from "./email-propose";
 import { PanneauPoste } from "./panneau-poste";
@@ -838,7 +838,7 @@ export function EcranDevis({
         <div className="flex flex-col gap-1">
           {devis.status === "done" && <OptionLien icone={Eye} titre="Voir comme le client" detail="Rien n'est compté ni envoyé" href={`/apercu/devis/${devis.id}`} />}
           {devis.status === "done" && (
-            <Option icone={FileDown} titre="Télécharger le PDF" detail={devis.sentAt ? "Daté du jour de son envoi" : "Daté d'aujourd'hui tant qu'il n'est pas parti"} onClick={() => ouvrirApresEnregistrement(`/api/devis/${devis.id}/pdf`)} />
+            <Option icone={FileDown} {...lignePdf(devis)} onClick={() => ouvrirApresEnregistrement(`/api/devis/${devis.id}/pdf`)} />
           )}
           {devis.status === "done" && <Option icone={FileSpreadsheet} titre="Télécharger en Excel" onClick={() => ouvrirApresEnregistrement(`/api/devis/${devis.id}/xlsx`)} />}
           {devis.signe && devis.acceptedAt && (
