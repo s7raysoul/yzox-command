@@ -404,8 +404,10 @@ function BoutonDepot({ d, onClick }: { d: DonneesOffre; onClick: () => void }) {
   const reste = d.reste ? texteReste(d.reste.prix, d.reste.pieces, d.passages.total, "à compléter") : null;
   // Un seul bouton principal à la fois (étape 14, point 7) : « J'ai déposé l'offre » ne l'est qu'une fois le bordereau
   // téléchargé (ou quand il n'y a rien à remplir) ; avant, c'est « Remplir le bordereau ».
-  const telecharge = d.bordereau?.telechargeLe ?? null;
-  const b = boutonDepot({ depose: Boolean(d.depot), bordereauARemplir: bordereauARemplir(d), telecharge: Boolean(telecharge), resteAFaire: Boolean(reste) });
+  // Un téléchargement ne compte que s'il a les prix d'aujourd'hui (dernier tour du lot 4) : un prix changé depuis, et le dépôt
+  // redevient secondaire jusqu'au nouveau téléchargement.
+  const telecharge = apresTelechargement(d.bordereau?.telechargeLe ?? null, () => null, d.bordereau?.lu ?? null);
+  const b = boutonDepot({ depose: Boolean(d.depot), bordereauARemplir: bordereauARemplir(d), telecharge: Boolean(telecharge && !telecharge.perime), resteAFaire: Boolean(reste) });
   return (
     <div className="flex w-full flex-col items-stretch gap-1">
       <Bouton large variante={b.principal ? "principal" : "secondaire"} icone={Check} onClick={onClick}>
@@ -498,7 +500,8 @@ function CarteBordereau({ d, deposer, tableau }: { d: DonneesOffre; deposer: Rea
   const nonRelancable = Boolean(b?.echec && !b.echec.relancable);
   const relancer = proposerRelance(relanceSeule || (!fige && (dernierEchec || b?.etat === "bloque" || b?.etat === "erreur")), b?.echec ?? null);
   const remplir = bordereauARemplir(d);
-  const telecharge = apresTelechargement(b?.telechargeLe ?? null, (iso) => shortDate(iso));
+  const telecharge = apresTelechargement(b?.telechargeLe ?? null, (iso) => shortDate(iso), b?.lu ?? null);
+  const aJour = Boolean(telecharge && !telecharge.perime);
   return (
     <Carte
       id="bordereau"
@@ -525,13 +528,15 @@ function CarteBordereau({ d, deposer, tableau }: { d: DonneesOffre; deposer: Rea
         <div className="px-3.5 pb-3">
           {/* Déjà téléchargé (étape 14, point 10) : la trace, et le bouton n'est plus le principal (le dépôt de l'offre l'est). */}
           {telecharge && <p className="pb-1.5 text-courant font-semibold text-action-texte">{telecharge.trace}</p>}
+          {/* Un prix changé depuis (dernier tour du lot 4) : le fichier téléchargé n'a plus les bons prix. */}
+          {telecharge?.perime && !fige && <p className="mb-2 rounded-tuile bg-presse-fond px-4 py-3 text-courant font-semibold text-presse">{telecharge.suite}</p>}
           {/* Pleine largeur au téléphone ; à sa taille sur ordinateur (vu au navigateur : 1 100 px de large à 1440). */}
           <Link
             href={`/chantiers/${d.projectId}/offre/${d.companyId}/bordereau-rempli`}
-            className={boutonClass({ large: true, variante: telecharge || fige ? "secondaire" : "principal", className: "lg:w-auto lg:px-8" })}
+            className={boutonClass({ large: true, variante: aJour || fige ? "secondaire" : "principal", className: "lg:w-auto lg:px-8" })}
           >
             <TableProperties aria-hidden />
-            {fige || telecharge ? "Voir le bordereau rempli" : "Remplir le bordereau de l'adjudicateur"}
+            {fige || aJour ? "Voir le bordereau rempli" : telecharge?.perime ? "Télécharger le bordereau à jour" : "Remplir le bordereau de l'adjudicateur"}
           </Link>
           <p className="pt-1.5 text-center text-second text-encre-2 lg:text-left">{fige ? "Offre déposée : il se lit seulement." : "Vous confirmez d'abord, feuille par feuille, où iront vos prix."}</p>
         </div>

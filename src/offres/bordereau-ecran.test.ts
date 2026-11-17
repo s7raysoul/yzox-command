@@ -70,7 +70,21 @@ test("étape 14 (10) : après le téléchargement, la trace et l'étape suivante
   assert.deepEqual(apresTelechargement("2026-11-16T10:00:00Z", () => "16 nov."), {
     trace: "Bordereau téléchargé le 16 nov.",
     suite: "Déposez-le chez l'adjudicateur, puis revenez noter : « J'ai déposé l'offre ».",
+    perime: false,
   });
+});
+
+// Dernier tour du lot 4 (point 5) : un prix changé après le téléchargement, le fichier n'a plus les bons prix.
+test("lot 4 : prix changés depuis le téléchargement : le retélécharger, et « J'ai déposé l'offre » redevient secondaire", async () => {
+  const { apresTelechargement, boutonDepot, PRIX_CHANGES_DEPUIS } = await import("./bordereau-ecran");
+  const a = apresTelechargement("2026-11-16T10:00:00.000+00:00", () => "16 nov.", "2026-11-16T10:05:00.000+00:00");
+  assert.deepEqual(a, { trace: "Bordereau téléchargé le 16 nov.", suite: PRIX_CHANGES_DEPUIS, perime: true });
+  assert.equal(PRIX_CHANGES_DEPUIS, "Vos prix ont changé depuis ce téléchargement : téléchargez-le de nouveau.");
+  // Le chiffrage écrit avant le téléchargement (ou à la même heure) : le fichier est à jour.
+  assert.equal(apresTelechargement("2026-11-16T10:00:00Z", () => null, "2026-11-16T09:59:00Z")?.perime, false);
+  assert.equal(apresTelechargement("2026-11-16T10:00:00Z", () => null, "2026-11-16T10:00:00Z")?.perime, false);
+  // L'offre ne compte un téléchargement que s'il est à jour.
+  assert.deepEqual(boutonDepot({ depose: false, bordereauARemplir: true, telecharge: !a!.perime, resteAFaire: false }), { texte: "J'ai déposé l'offre", principal: false });
 });
 
 test("étape 14 (9) : jamais « Relancer le chiffrage » quand la relance échouerait encore", async () => {

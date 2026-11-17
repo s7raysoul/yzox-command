@@ -128,15 +128,27 @@ export function avecPoint(t: string): string {
   return /[…?!]$/.test(net) ? net : `${net}.`;
 }
 
-/** Après le téléchargement du bordereau rempli (étape 14, point 10) : la trace sur l'offre et l'étape suivante. */
-export function apresTelechargement(le: string | null, dateCourte: (iso: string) => string | null): { trace: string; suite: string } | null {
+/**
+ * Après le téléchargement du bordereau rempli (étape 14, point 10) : la trace sur l'offre et l'étape suivante. Dernier tour du
+ * lot 4 : `changeLe`, la dernière écriture du chiffrage (estimates.updated_at, que la note du téléchargement ne change pas) ;
+ * plus récente que le téléchargement, le fichier n'a plus les bons prix (perime) : il faut le télécharger de nouveau.
+ */
+export function apresTelechargement(
+  le: string | null,
+  dateCourte: (iso: string) => string | null,
+  changeLe: string | null = null,
+): { trace: string; suite: string; perime: boolean } | null {
   if (!le) return null;
   const quand = dateCourte(le);
+  const perime = Boolean(changeLe) && Date.parse(changeLe!) > Date.parse(le);
   return {
     trace: `Bordereau téléchargé${quand ? ` le ${quand}` : ""}`,
-    suite: "Déposez-le chez l'adjudicateur, puis revenez noter : « J'ai déposé l'offre ».",
+    suite: perime ? PRIX_CHANGES_DEPUIS : "Déposez-le chez l'adjudicateur, puis revenez noter : « J'ai déposé l'offre ».",
+    perime,
   };
 }
+
+export const PRIX_CHANGES_DEPUIS = "Vos prix ont changé depuis ce téléchargement : téléchargez-le de nouveau.";
 
 /** « Relancer le chiffrage » n'est proposé que si une relance peut réussir (echecDuChiffrage du développeur). */
 export function proposerRelance(demande: boolean, echec: { relancable: boolean } | null): boolean {
