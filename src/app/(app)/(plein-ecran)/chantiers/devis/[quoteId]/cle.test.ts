@@ -86,3 +86,24 @@ test("début des travaux : du mois dernier à dans deux ans, comme setWorksStart
   };
   assert.deepEqual([jour("2026-11-17", -30), jour("2026-11-17", 730)], ["2026-10-18", "2028-11-16"]);
 });
+
+test("un dimanche, « Semaine prochaine » ne désigne jamais demain : startChoices passe au lundi de la semaine d'après", async () => {
+  const { startChoices } = await import("@/today/rules");
+  const dimanche = startChoices("2026-11-22");
+  assert.equal(dimanche[0].date, "2026-11-30");
+  assert.equal(dimanche[0].label, "Semaine prochaine (lundi 30 novembre)");
+  assert.ok(dimanche.every((c) => c.date !== "2026-11-23"), "aucun choix n'est demain");
+  assert.equal(startChoices("2026-11-21")[0].date, "2026-11-23", "un samedi : le lundi qui vient");
+});
+
+test("« Effacer » le début des travaux : un message avec « Annuler », qui remet la date d'avant", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { fileURLToPath } = await import("node:url");
+  const suivi = readFileSync(fileURLToPath(new URL("./suivi.tsx", import.meta.url)), "utf8");
+  const effacer = suivi.slice(suivi.indexOf("const effacer = () =>"), suivi.indexOf("return (", suivi.indexOf("const effacer = () =>")));
+  assert.match(effacer, /const avant = devis\.debutTravaux;/);
+  assert.match(effacer, /montrer\(DEBUT_EFFACE, \{ annuler: avant \? \(\) => remettreLeDebut\(devis\.id, avant, \(\) => router\.refresh\(\)\) : undefined \}\);/);
+  const remettre = suivi.slice(suivi.indexOf("export async function remettreLeDebut("), suivi.indexOf("/** « Prévenir le client »"));
+  assert.match(remettre, /setWorksStart\("devis", id, date\)/);
+  assert.match(remettre, /if \(r\.error\) return \{ error: r\.error \};/, "un refus se dit « Annulation impossible : … »");
+});

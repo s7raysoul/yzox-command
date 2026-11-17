@@ -325,6 +325,16 @@ export function bornesDuDebut(aujourdhui: string): { min: string; max: string } 
   return { min: jour(-30), max: jour(730) };
 }
 
+export const DEBUT_EFFACE = "Début des travaux effacé : il ne figure plus dans les Délais.";
+
+/** « Annuler » après « Effacer » : la date d'avant revient ; un refus du serveur est rendu au message (« Annulation impossible »). */
+export async function remettreLeDebut(id: string, date: string, apres: () => void): Promise<{ error?: string }> {
+  const r = await auReseau(() => setWorksStart("devis", id, date));
+  if (r.error) return { error: r.error };
+  apres();
+  return {};
+}
+
 /** « Prévenir le client » : c'est le patron qui envoie, depuis sa propre messagerie ; l'application n'envoie rien. */
 export const PREVENIR_LE_CLIENT = "Votre messagerie s'ouvre avec le message prêt : vous l'envoyez vous-même.";
 
@@ -351,13 +361,15 @@ export function DebutDesTravaux({ devis }: { devis: DevisServeur }) {
       montrer(r.message ?? "Début des travaux enregistré : il figure dans les Délais.");
       router.refresh();
     });
+  // « Effacer » part d'un appui : le message propose « Annuler », qui remet la date d'avant (setWorksStart).
   const effacer = () =>
     demarrer(async () => {
       setErreur(null);
+      const avant = devis.debutTravaux;
       const r = await auReseau(() => effacerWorksStart("devis", devis.id));
       if (r.error) return setErreur(r.error);
       setOuvert(false);
-      montrer(r.message ?? "Début des travaux effacé : il ne figure plus dans les Délais.");
+      montrer(DEBUT_EFFACE, { annuler: avant ? () => remettreLeDebut(devis.id, avant, () => router.refresh()) : undefined });
       router.refresh();
     });
   return (
