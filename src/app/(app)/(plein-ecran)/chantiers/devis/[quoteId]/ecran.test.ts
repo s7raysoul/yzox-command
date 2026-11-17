@@ -276,3 +276,16 @@ test("signé sur papier : « Le PDF remis au client » s'il est parti par l'appl
   // Le PDF signé en ligne reste réservé au devis signé en ligne.
   assert.match(ecran, /\{devis\.signe && devis\.acceptedAt && \(\n\s*<Option icone=\{FileSignature\} titre="Télécharger le PDF signé"/);
 });
+
+test("« Remis en main propre » reste proposé quand l'e-mail de l'entreprise est réglé ; l'écran n'ajoute aucun refus à lui", () => {
+  const envoi = readFileSync(fileURLToPath(new URL("./envoi.tsx", import.meta.url)), "utf8");
+  const html = renderToStaticMarkup(
+    createElement(ChoixDeLaManiere, { expediteur: "devis@exemple.ch", emailClient: "essai@exemple.ch", entreprise: "FS Carrelage", companyId: "c1", quoteId: "q1", jour: "17 novembre 2026", onChoisir: () => {} }),
+  );
+  assert.match(html, /Remis en main propre/);
+  assert.match(html, /Par e-mail, avec un lien pour signer/);
+  // Seul le refus rendu par le serveur s'affiche (aucune règle locale), et le panneau, remonté à chaque ouverture, n'en garde
+  // aucun d'avant.
+  assert.match(envoi, /const r = await auReseau\(\(\) => markQuoteSentAction\(devis\.id, version\(\)\), SANS_RESEAU_ENVOI\);\n\s*gerer\(r,/);
+  assert.match(ecran, /key=\{email\.ouverture\}/);
+});
