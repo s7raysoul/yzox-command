@@ -24,8 +24,18 @@ export function emailDebutDesTravaux(d: DebutDesTravaux): { objet: string; messa
   };
 }
 
+/**
+ * L'adresse à mettre dans le lien : une seule adresse simple (lettres, chiffres, « . _ % + - », un « @ », un domaine), sinon
+ * rien (le patron la tape). Rien qui puisse ajouter un destinataire ou un champ au lien (« & », « ? », « , », espaces).
+ */
+export function adresseDuLien(email: string | null | undefined): string {
+  const a = (email ?? "").trim();
+  return /^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/.test(a) && a.length <= 254 ? a : "";
+}
+
 /** Le lien « Prévenir le client » : la messagerie du patron s'ouvre avec l'e-mail prêt (adresse vide si on ne la connaît pas). */
 export function lienPrevenirLeClient(email: string | null, d: DebutDesTravaux): string {
   const { objet, message } = emailDebutDesTravaux(d);
-  return `mailto:${email ?? ""}?subject=${encodeURIComponent(objet)}&body=${encodeURIComponent(message)}`;
+  // Encodée selon le lien mailto: (RFC 6068) : l'adresse retenue n'a que des caractères permis, sauf « % », encodé.
+  return `mailto:${adresseDuLien(email).replace(/%/g, "%25")}?subject=${encodeURIComponent(objet)}&body=${encodeURIComponent(message)}`;
 }

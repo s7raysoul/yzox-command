@@ -39,3 +39,18 @@ test("l'ancienne page et la page du devis prennent le même e-mail", () => {
   assert.match(page, /debutTravaux: q\.works_start_on,/);
   assert.match(page, /titre: q\.accepted_title \?\? q\.title \?\? projectHeading\(projet, "Chantier"\)/);
 });
+
+test("l'adresse du lien : encodée, et une seule adresse simple ; « a@b.ch&cc=x » ou deux adresses ne passent pas", async () => {
+  const { adresseDuLien } = await import("./prevenir-client");
+  assert.equal(adresseDuLien(" client@example.invalid "), "client@example.invalid");
+  assert.equal(adresseDuLien("prenom.nom+devis@exemple-sa.ch"), "prenom.nom+devis@exemple-sa.ch");
+  for (const mauvaise of ["a@b.ch&cc=x@y.ch", "a@b.ch?bcc=x@y.ch", "a@b.ch,c@d.ch", "a b@c.ch", "a@b", "<a@b.ch>", "a@b.ch%0Abcc:x@y.ch"]) {
+    assert.equal(adresseDuLien(mauvaise), "", mauvaise);
+  }
+  const lien = lienPrevenirLeClient("a@b.ch&cc=x@y.ch", d);
+  assert.ok(lien.startsWith("mailto:?subject="));
+  assert.equal(new URL(lien).searchParams.get("cc"), null);
+  // Le « + » est permis tel quel dans un lien mailto: ; « % » est encodé.
+  assert.ok(lienPrevenirLeClient("nom+devis@exemple.ch", d).startsWith("mailto:nom+devis@exemple.ch?subject="));
+  assert.ok(lienPrevenirLeClient("nom%devis@exemple.ch", d).startsWith("mailto:nom%25devis@exemple.ch?subject="));
+});
