@@ -20,11 +20,12 @@ export function BoutonTour({
   const detail = texteBoutonTour(nombre);
   if (!detail) return null;
   return (
-    <div className="flex items-center gap-2.5 px-1 pt-4 pb-1 lg:px-0">
+    // « Reprendre le tour (6 sur 12) » est plus long : le détail passe alors sous le bouton au lieu de se serrer à côté.
+    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 px-1 pt-4 pb-1 lg:px-0">
       <BoutonLien href="/tour" variante="encre" taille="compacte" icone={Play}>
         <LibelleTour jour={jour} choix={choix} />
       </BoutonLien>
-      <small className="text-second leading-snug font-semibold text-encre-2">{detail}</small>
+      <small className="min-w-40 flex-1 text-second leading-snug font-semibold text-encre-2">{detail}</small>
     </div>
   );
 }

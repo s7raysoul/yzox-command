@@ -314,7 +314,7 @@ export function EcranTour({
       <h2
         ref={question}
         tabIndex={-1}
-        className="scroll-mt-28 scroll-mb-3 px-5 pt-6 text-[24px] leading-tight font-bold tracking-[-0.01em] text-balance text-encre outline-none lg:px-1 lg:pt-8 lg:text-[28px] serre:pt-4 serre:text-[21px]"
+        className="scroll-mt-28 px-5 pt-6 text-[24px] leading-tight font-bold tracking-[-0.01em] text-balance text-encre outline-none lg:px-1 lg:pt-8 lg:text-[28px] serre:pt-4 serre:text-[21px]"
       >
         {texteQuestion}
       </h2>
@@ -709,7 +709,7 @@ function CarteGroupee({
       </article>
       <h2
         ref={questionGroupee}
-        className="scroll-mt-28 scroll-mb-3 px-5 pt-6 text-[24px] leading-tight font-bold tracking-[-0.01em] text-balance text-encre lg:px-1 lg:pt-8 lg:text-[28px]"
+        className="scroll-mt-28 px-5 pt-6 text-[24px] leading-tight font-bold tracking-[-0.01em] text-balance text-encre lg:px-1 lg:pt-8 lg:text-[28px]"
       >
         {t.question}
       </h2>
