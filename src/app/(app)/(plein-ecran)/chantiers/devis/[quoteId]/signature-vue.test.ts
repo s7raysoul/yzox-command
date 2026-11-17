@@ -69,7 +69,7 @@ test("début des travaux : trois lundis d'un appui, « Effacer », « Prévenir 
   const carte = lire("../../../../_outils/debut-travaux.tsx");
   assert.match(carte, /vu\.choix\.map\(\(c\) =>/);
   assert.match(carte, /effacerWorksStart\(kind, id\)/);
-  assert.match(carte, /<BoutonLien href=\{vu\.prevenir\}[^>]*>\s*Prévenir le client/);
+  assert.match(carte, /<BoutonLien href=\{vu\.prevenir\}[^>]*>\s*\{boutonPrevenir\(vu\.qui\)\}/);
   assert.match(carte, /export const PREVENIR_LE_CLIENT = "Votre messagerie s'ouvre avec le message prêt : vous l'envoyez vous-même\.";/);
   assert.match(carte, /\{vu\.debut && vu\.prevenir && \(\n\s*<p[^>]*>\n\s*\{PREVENIR_LE_CLIENT\}/);
   assert.match(suivi, /<BoutonLien href=\{itineraire\(lieu\.lat, lieu\.lon\)\} target="_blank"/);

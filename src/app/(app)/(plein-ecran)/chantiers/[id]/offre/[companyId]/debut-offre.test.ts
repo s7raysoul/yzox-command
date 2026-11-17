@@ -30,11 +30,13 @@ test("offre gagnée : « Début des travaux » sur « Le résultat », sous « G
   assert.ok(page.includes(">Le fixer<"));
 });
 
-test("offre gagnée, date fixée : « Prévenir le client » à l'adjudicateur (le destinataire de l'offre), « Effacer »", () => {
+test("offre gagnée, date fixée : « Prévenir l'adjudicateur » (le destinataire de l'offre), « Effacer »", () => {
   const prevenir = lienPrevenirLeClient("marches@commune.ch", { titre: "Collège", debut: "2026-11-30", aujourdhui: "2026-11-17", entreprise: { name: "MS Charpente SA", signatory_name: null } });
-  const page = rendre({ debut: { debut: "2026-11-30", prevenir, choix } });
+  const page = rendre({ debut: { debut: "2026-11-30", prevenir, choix, qui: "adjudicateur" } });
   assert.ok(page.includes("30 novembre 2026"));
   assert.ok(page.includes('href="mailto:marches@commune.ch?'));
+  assert.match(page, /Prévenir l'adjudicateur<\/a>/);
+  assert.ok(!page.includes("Prévenir le client"));
   assert.ok(page.includes(">Effacer<"));
 });
 

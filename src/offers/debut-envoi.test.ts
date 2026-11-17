@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { emailDebutDesTravaux } from "@/quotes/prevenir-client";
-import { debutVuDeLEnvoi, type EnvoiPourLeDebut } from "./debut-envoi";
+import { debutVuDeLEnvoi, prevenuDeLEnvoi, type EnvoiPourLeDebut } from "./debut-envoi";
 
 const AUJ = "2026-11-17";
 const envoi = (extra: Partial<EnvoiPourLeDebut> = {}): EnvoiPourLeDebut => ({
+  kind: "prise_de_contact",
   status: "envoye",
   group_member: false,
   outcome: "gagne",
@@ -48,4 +49,21 @@ test("pas encore fixé : la carte sans lien ; pas gagné, pas parti, membre d'un
   assert.equal(debutVuDeLEnvoi(envoi({ group_member: true }), AUJ), null);
   assert.equal(debutVuDeLEnvoi(envoi({ companies: null }), AUJ), null);
   assert.equal(debutVuDeLEnvoi(null, AUJ), null);
+});
+
+test("celui qu'on prévient : l'adjudicateur d'une offre ; l'architecte d'une lettre (ou son bureau), sinon le destinataire", () => {
+  assert.equal(debutVuDeLEnvoi(envoi({ kind: "offre" }), AUJ)!.qui, "adjudicateur");
+  assert.equal(prevenuDeLEnvoi(envoi({ kind: "offre", recipient_kind: "architecte" })), "adjudicateur");
+  assert.equal(debutVuDeLEnvoi(envoi({ recipient_kind: "architecte" }), AUJ)!.qui, "architecte");
+  // Rien de dit sur le destinataire, un architecte (un bureau) sur le chantier : comme la page de la lettre.
+  assert.equal(prevenuDeLEnvoi(envoi({ recipient_kind: null, projects: { architect: "Bureau Atelier 3 SA" } })), "architecte");
+  assert.equal(prevenuDeLEnvoi(envoi({ recipient_kind: null, projects: { title: "Villa" } })), "destinataire");
+  assert.equal(prevenuDeLEnvoi(envoi({ recipient_kind: "requerant", projects: { architect: "Bureau Atelier 3 SA" } })), "destinataire");
+  assert.equal(prevenuDeLEnvoi(envoi({ recipient_kind: "proprietaire" })), "destinataire");
+  // Le message commun donne l'adresse : c'est son destinataire qui compte.
+  assert.equal(prevenuDeLEnvoi(envoi({ recipient_kind: "requerant", project_contacts: { recipient_email: "a@exemple.ch", recipient_kind: "architecte" } })), "architecte");
+  assert.equal(prevenuDeLEnvoi(envoi({ recipient_kind: "architecte", project_contacts: { recipient_email: "r@exemple.ch", recipient_kind: "requerant" } })), "destinataire");
+  // Le texte du message ne change pas : il ne dit ni « client » ni « architecte ».
+  const corps = new URL(debutVuDeLEnvoi(envoi({ recipient_kind: "architecte" }), AUJ)!.prevenir!).searchParams.get("body")!;
+  assert.doesNotMatch(corps, /client|architecte/i);
 });

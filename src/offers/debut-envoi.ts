@@ -3,7 +3,7 @@ import type { Database } from "@/lib/database.types";
 import { projectHeading } from "@/lib/format";
 import { lienPrevenirLeClient } from "@/quotes/prevenir-client";
 import { startChoices } from "@/today/rules";
-import type { DebutVu } from "@/app/(app)/_outils/debut-travaux";
+import type { DebutVu, Prevenu } from "@/app/(app)/_outils/debut-travaux";
 
 // Le début des travaux d'une lettre signée ou d'une offre gagnée, sans devis (le dernier manque de la nouvelle interface :
 // l'ancienne page /gagne/envoi/… le posait seule). Mêmes règles que l'ancienne page (gagne/[kind]/[id]/page.tsx, envoiWin) et
@@ -15,15 +15,29 @@ import type { DebutVu } from "@/app/(app)/_outils/debut-travaux";
 type Client = SupabaseClient<Database>;
 
 export type EnvoiPourLeDebut = {
+  /** « offre » ou « prise_de_contact ». */
+  kind: string;
   status: string;
   group_member: boolean;
   outcome: string | null;
   works_start_on: string | null;
   recipient_email: string | null;
-  projects: { title?: string | null; description?: string | null; nature?: string | null; project_analyses?: { summary: string | null } | { summary: string | null }[] | null } | null;
+  recipient_kind?: string | null;
+  projects: { architect?: string | null; title?: string | null; description?: string | null; nature?: string | null; project_analyses?: { summary: string | null } | { summary: string | null }[] | null } | null;
   companies: { name: string; signatory_name: string | null } | null;
-  project_contacts: { recipient_email: string | null } | null;
+  project_contacts: { recipient_email: string | null; recipient_kind?: string | null } | null;
 };
+
+/**
+ * Celui qu'on prévient : l'adjudicateur d'une offre ; pour une lettre, l'architecte (ou son bureau) quand le destinataire en
+ * est un (la règle de la page de la lettre : « architecte », ou rien de dit et un architecte sur le chantier), sinon « le
+ * destinataire ». Le destinataire est celui dont l'adresse est prise (le message commun d'abord, sinon la lettre).
+ */
+export function prevenuDeLEnvoi(d: Pick<EnvoiPourLeDebut, "kind" | "recipient_kind" | "projects" | "project_contacts">): Prevenu {
+  if (d.kind === "offre") return "adjudicateur";
+  const sorte = d.project_contacts?.recipient_email?.trim() ? d.project_contacts.recipient_kind : d.recipient_kind;
+  return sorte === "architecte" || (!sorte && d.projects?.architect?.trim()) ? "architecte" : "destinataire";
+}
 
 /** La carte « Début des travaux » d'un envoi gagné, ou null quand il ne porte pas la date (pas gagné, pas parti, membre d'une lettre commune). */
 export function debutVuDeLEnvoi(d: EnvoiPourLeDebut | null, aujourdhui: string): DebutVu | null {
@@ -32,14 +46,14 @@ export function debutVuDeLEnvoi(d: EnvoiPourLeDebut | null, aujourdhui: string):
   const prevenir = d.works_start_on
     ? lienPrevenirLeClient(email, { titre: projectHeading(d.projects, "Projet"), debut: d.works_start_on, aujourdhui, entreprise: d.companies })
     : null;
-  return { debut: d.works_start_on, prevenir, choix: startChoices(aujourdhui) };
+  return { debut: d.works_start_on, prevenir, choix: startChoices(aujourdhui), qui: prevenuDeLEnvoi(d) };
 }
 
 /** La même chose, lue pour un envoi ; null si la lecture manque (l'écran ne propose alors rien). */
 export async function lireDebutDeLEnvoi(supabase: Client, draftId: string, aujourdhui: string): Promise<DebutVu | null> {
   const { data, error } = await supabase
     .from("offer_drafts")
-    .select("status, group_member, outcome, works_start_on, recipient_email, projects(title, description, nature, project_analyses(summary)), companies(name, signatory_name), project_contacts(recipient_email)")
+    .select("kind, status, group_member, outcome, works_start_on, recipient_email, recipient_kind, projects(architect, title, description, nature, project_analyses(summary)), companies(name, signatory_name), project_contacts(recipient_email, recipient_kind)")
     .eq("id", draftId)
     .maybeSingle();
   if (error) return null;

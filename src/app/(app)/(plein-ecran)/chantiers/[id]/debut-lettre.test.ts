@@ -36,11 +36,12 @@ test("lettre signée : « Début des travaux » sous « Signé, CHF … HT », p
   assert.ok(page.includes(">Le fixer<"));
 });
 
-test("lettre signée, date fixée : la date, « Prévenir le client » au destinataire de la lettre, « Effacer »", () => {
+test("lettre signée, date fixée : la date, « Prévenir l'architecte » à l'adresse de la lettre, « Effacer »", () => {
   const prevenir = lienPrevenirLeClient("architecte@exemple.ch", { titre: "Villa", debut: "2026-11-30", aujourdhui: "2026-11-17", entreprise: { name: "MS Charpente SA", signatory_name: null } });
-  const page = rendre({ debut: { debut: "2026-11-30", prevenir, choix } });
+  const page = rendre({ debut: { debut: "2026-11-30", prevenir, choix, qui: "architecte" } });
   assert.ok(page.includes("30 novembre 2026"));
   assert.ok(page.includes('href="mailto:architecte@exemple.ch?'));
+  assert.match(page, /Prévenir l'architecte<\/a>/);
   assert.ok(page.includes(">Effacer<"));
 });
 

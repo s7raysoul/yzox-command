@@ -127,5 +127,11 @@ test("« Prévenir le client » sans adresse sûre : on le dit, l'adresse se cho
   const suivi = readFileSync(fileURLToPath(new URL("../../../../_outils/debut-travaux.tsx", import.meta.url)), "utf8");
   assert.match(suivi, /export const lienSansAdresse = \(lien: string\) => lien\.startsWith\("mailto:\?"\);/);
   assert.match(suivi, /SANS_ADRESSE_SURE = "Pas d'adresse e-mail sûre pour ce client : vous la choisirez dans votre messagerie\."/);
-  assert.match(suivi, /\{lienSansAdresse\(vu\.prevenir\) && <> \{SANS_ADRESSE_SURE\}<\/>\}/);
+  assert.match(suivi, /\{lienSansAdresse\(vu\.prevenir\) && <> \{sansAdresseSure\(vu\.qui\)\}<\/>\}/);
+  // Le devis ne dit pas qui il prévient : le client, et la phrase de toujours.
+  const devis = readFileSync(fileURLToPath(new URL("./suivi.tsx", import.meta.url)), "utf8");
+  assert.doesNotMatch(devis, /qui:/);
+  const { sansAdresseSure, boutonPrevenir, SANS_ADRESSE_SURE } = await import("@/app/(app)/_outils/debut-travaux");
+  assert.equal(sansAdresseSure(), SANS_ADRESSE_SURE);
+  assert.equal(boutonPrevenir(), "Prévenir le client");
 });

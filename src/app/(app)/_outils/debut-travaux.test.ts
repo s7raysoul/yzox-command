@@ -54,3 +54,21 @@ test("dans une carte qui existe déjà : l'intitulé « Début des travaux » so
   assert.match(rendre(createElement(DebutDesTravauxBloc, { kind: "envoi", id: "d1", vu, titre: true })), /border-t border-filet[^"]*"[^>]*><p[^>]*>Début des travaux<\/p>/);
   assert.doesNotMatch(rendre(createElement(DebutDesTravauxBloc, { kind: "envoi", id: "d1", vu })), /<p[^>]*>Début des travaux<\/p>/);
 });
+
+test("celui qu'on prévient : le bouton et la phrase le nomment ; le devis garde « le client » et « pour ce client »", async () => {
+  const { boutonPrevenir, sansAdresseSure } = await import("./debut-travaux");
+  assert.equal(boutonPrevenir(), "Prévenir le client");
+  assert.equal(boutonPrevenir("client"), "Prévenir le client");
+  assert.equal(boutonPrevenir("architecte"), "Prévenir l'architecte");
+  assert.equal(boutonPrevenir("destinataire"), "Prévenir le destinataire");
+  assert.equal(boutonPrevenir("adjudicateur"), "Prévenir l'adjudicateur");
+  assert.equal(sansAdresseSure(), SANS_ADRESSE_SURE);
+  assert.equal(sansAdresseSure("architecte"), "Pas d'adresse e-mail sûre pour l'architecte : vous la choisirez dans votre messagerie.");
+  assert.equal(sansAdresseSure("adjudicateur"), "Pas d'adresse e-mail sûre pour l'adjudicateur : vous la choisirez dans votre messagerie.");
+  // À l'écran : sans adresse sûre, une lettre à un architecte.
+  const page = rendre(createElement(DebutDesTravauxBloc, { kind: "envoi", id: "d1", vu: { debut: "2026-11-30", prevenir: lienPrevenirLeClient(null, d), choix, qui: "architecte" } }));
+  assert.ok(page.includes(">Prévenir l'architecte<") || /Prévenir l'architecte<\/a>/.test(page));
+  assert.ok(page.includes("Pas d'adresse e-mail sûre pour l'architecte : vous la choisirez dans votre messagerie."));
+  assert.ok(!page.includes("Prévenir le client"));
+  assert.ok(!page.includes(SANS_ADRESSE_SURE));
+});

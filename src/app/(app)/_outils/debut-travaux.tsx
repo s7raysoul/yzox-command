@@ -15,13 +15,27 @@ import { useMessage } from "@/kit/message";
 // (« Sa réponse ») et une offre gagnée (« Le résultat »). Une date, que les Délais affichent (agenda/events.ts) : trois lundis
 // proposés d'un appui (startChoices) ou une date libre, « Changer », « Effacer » avec « Annuler » (setWorksStart,
 // effacerWorksStart, remettreWorksStart : les actions de toujours, qui prennent la sorte d'affaire), et « Prévenir le client »
-// (un lien mailto: : la messagerie du patron ; l'application n'envoie rien).
+// (un lien mailto: : la messagerie du patron ; l'application n'envoie rien), nommé d'après celui qu'on prévient.
 
 /** La sorte d'affaire, comme les actions : « devis » (quotes), « envoi » (offer_drafts : lettre ou offre gagnée). */
 export type SorteDAffaire = "devis" | "envoi";
 
-/** Ce que la carte montre : la date posée, le lien « Prévenir le client » (null sans date), les trois lundis proposés. */
-export type DebutVu = { debut: string | null; prevenir: string | null; choix: { date: string; label: string }[] };
+/**
+ * Celui qu'on prévient, que l'appelant passe à la carte : le client d'un devis, l'architecte (ou son bureau) ou un autre
+ * destinataire d'une lettre, l'adjudicateur d'une offre. Le bouton et la phrase le nomment ; le texte du message ne change pas.
+ */
+export type Prevenu = "client" | "architecte" | "destinataire" | "adjudicateur";
+
+const NOM_DU_PREVENU: Record<Prevenu, string> = { client: "le client", architecte: "l'architecte", destinataire: "le destinataire", adjudicateur: "l'adjudicateur" };
+
+/** « Prévenir le client », « Prévenir l'architecte », « Prévenir le destinataire », « Prévenir l'adjudicateur ». */
+export const boutonPrevenir = (qui: Prevenu = "client") => `Prévenir ${NOM_DU_PREVENU[qui]}`;
+
+/**
+ * Ce que la carte montre : la date posée, le lien « Prévenir … » (null sans date), les trois lundis proposés, et celui qu'on
+ * prévient (le client si rien n'est dit).
+ */
+export type DebutVu = { debut: string | null; prevenir: string | null; choix: { date: string; label: string }[]; qui?: Prevenu };
 
 /** Les bornes que le serveur accepte pour le début des travaux (setWorksStart) : du mois dernier à dans deux ans. */
 export function bornesDuDebut(aujourdhui: string): { min: string; max: string } {
@@ -49,6 +63,10 @@ export async function remettreLeDebut(kind: SorteDAffaire, id: string, annulatio
 /** Le lien « Prévenir le client » part sans adresse quand celle du client n'est pas une adresse simple (adresseDuLien). */
 export const lienSansAdresse = (lien: string) => lien.startsWith("mailto:?");
 export const SANS_ADRESSE_SURE = "Pas d'adresse e-mail sûre pour ce client : vous la choisirez dans votre messagerie.";
+
+/** La même phrase pour celui qu'on prévient : « … pour ce client » (devis, inchangé), « … pour l'architecte », etc. */
+export const sansAdresseSure = (qui: Prevenu = "client") =>
+  qui === "client" ? SANS_ADRESSE_SURE : `Pas d'adresse e-mail sûre pour ${NOM_DU_PREVENU[qui]} : vous la choisirez dans votre messagerie.`;
 
 /** « Prévenir le client » : c'est le patron qui envoie, depuis sa propre messagerie ; l'application n'envoie rien. */
 export const PREVENIR_LE_CLIENT = "Votre messagerie s'ouvre avec le message prêt : vous l'envoyez vous-même.";
@@ -120,7 +138,7 @@ export function DebutDesTravauxBloc({ kind, id, vu, titre = false }: { kind: Sor
             <div className="flex flex-wrap items-center gap-2">
               {vu.prevenir && (
                 <BoutonLien href={vu.prevenir} taille="compacte" icone={Mail}>
-                  Prévenir le client
+                  {boutonPrevenir(vu.qui)}
                 </BoutonLien>
               )}
               <Bouton taille="compacte" variante="discret" enCours={enCours} onClick={effacer}>
@@ -131,7 +149,7 @@ export function DebutDesTravauxBloc({ kind, id, vu, titre = false }: { kind: Sor
           {vu.debut && vu.prevenir && (
             <p className="text-second text-encre-2">
               {PREVENIR_LE_CLIENT}
-              {lienSansAdresse(vu.prevenir) && <> {SANS_ADRESSE_SURE}</>}
+              {lienSansAdresse(vu.prevenir) && <> {sansAdresseSure(vu.qui)}</>}
             </p>
           )}
           {erreur && (
