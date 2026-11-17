@@ -39,7 +39,7 @@ test("B1 : ouvert pendant la lecture des plans, l'écran repart des postes lus q
   assert.match(page, /statut: devis\.status/);
   // Pendant la lecture : verrouillé (aucun poste ajouté ni enregistré), et l'écran le dit.
   assert.match(ecran, /const verrouille = [^\n]*devis\.status !== "done"/);
-  assert.match(ecran, /if \(devis\.status === "processing"\) return LECTURE_EN_COURS;/);
+  assert.match(ecran, /if \(devis\.status === "processing" && devis\.lecture\.etat === "en_cours"\) return LECTURE_EN_COURS;/);
   assert.equal(LECTURE_EN_COURS, "La lecture des plans est en cours : vos postes arrivent.");
 });
 
@@ -125,8 +125,9 @@ test("signé sur le papier, remis en cours, fonctions revenues de l'ancienne pag
   assert.match(ecran, /remettre=\{!devis\.acceptedAt \? abandon\.remettre : null\}/);
   assert.match(envoi, /remettreLeDevisEnCours\(devis\.id\)/);
   assert.doesNotMatch(envoi, /updateQuoteOutcome/);
-  // Joindre des plans (menu et « Ce que l'IA a compris »), tout enregistré d'abord ; PDF signé ; notes internes ; lieu ; autres entreprises.
-  assert.equal((ecran.match(/apresEnregistrement\(\(\) => setPanneau\("plans"\)\)/g) ?? []).length, 2);
+  // Joindre des plans (menu, « Ce que l'IA a compris » et sous les postes), tout enregistré d'abord ; PDF signé ; notes internes ;
+  // lieu ; autres entreprises.
+  assert.equal((ecran.match(/apresEnregistrement\(\(\) => setPanneau\("plans"\)\)/g) ?? []).length, 3);
   assert.match(suivi, /joindreDesPlans\(devis\.id, \{ version: version\(\), folder: dossier/);
   assert.match(ecran, /\/api\/devis\/\$\{devis\.id\}\/pdf-signe/);
   assert.match(ecran, /<RepliSuivi devis=\{devis\} \/>/);

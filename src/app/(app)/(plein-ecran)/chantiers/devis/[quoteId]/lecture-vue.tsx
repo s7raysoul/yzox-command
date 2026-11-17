@@ -1,0 +1,89 @@
+import { FileUp, LoaderCircle, PenLine, TriangleAlert } from "lucide-react";
+import { Bouton } from "@/kit/bouton";
+import { Carte } from "@/kit/carte";
+import type { EtatDeLecture } from "./suivi-lecture";
+
+// La carte de la lecture des plans sur la page d'un devis (maquette, écran 13) : ce qui se passe en mots simples, « Arrêter
+// la lecture » (en deux temps : les plans sont effacés), l'échec et la lecture interrompue avec leurs deux issues. Vue sans
+// action du serveur, rendue aussi sans navigateur (tests).
+
+export const ARRETER_CONFIRMATION = "Arrêter la lecture ? Les plans sont effacés ; vos postes, s'il y en a, restent.";
+
+export function CarteLecture({
+  etat,
+  phrase,
+  fichiers,
+  enCours,
+  confirmerArret,
+  onArreter,
+  onConfirmerArret,
+  onJoindre,
+  onTaper,
+}: {
+  etat: EtatDeLecture;
+  /** La phrase du serveur (phraseDeLaLecture) ; null sans lecture. */
+  phrase: string | null;
+  fichiers: string[];
+  enCours: boolean;
+  /** « Arrêter la lecture » touché : on demande d'abord. */
+  confirmerArret: boolean;
+  onArreter: (oui: boolean) => void;
+  onConfirmerArret: () => void;
+  /** « Joindre les plans à nouveau » : le devis repris, la feuille des plans ouverte. */
+  onJoindre: () => void;
+  /** « Taper mes postes » : le devis repris, le premier poste ouvert. */
+  onTaper: () => void;
+}) {
+  if (etat === "aucune") return null;
+  if (etat === "en_cours") {
+    return (
+      <Carte titre={fichiers.length === 1 ? "L'IA lit le plan" : "L'IA lit les plans"}>
+        <div className="flex flex-col gap-3 px-[18px] pb-3">
+          <div className="flex items-start gap-3">
+            <LoaderCircle aria-hidden className="mt-0.5 size-5 shrink-0 animate-spin stroke-2 text-action-texte motion-reduce:animate-none" />
+            <div className="min-w-0 text-courant" role="status">
+              {fichiers.length > 0 && <p className="font-semibold [overflow-wrap:anywhere]">{fichiers.join(", ")}</p>}
+              <p className="text-encre-2">{phrase}</p>
+            </div>
+          </div>
+          {confirmerArret ? (
+            <div className="flex flex-col gap-2 rounded-tuile bg-carte-2 px-3.5 py-3">
+              <p className="text-courant font-semibold">{ARRETER_CONFIRMATION}</p>
+              <div className="grid grid-cols-2 gap-2">
+                <Bouton taille="compacte" enCours={enCours} onClick={onConfirmerArret}>
+                  Oui, arrêter
+                </Bouton>
+                <Bouton taille="compacte" variante="secondaire" disabled={enCours} onClick={() => onArreter(false)}>
+                  Laisser lire
+                </Bouton>
+              </div>
+            </div>
+          ) : (
+            <Bouton taille="compacte" variante="secondaire" className="self-start" onClick={() => onArreter(true)}>
+              Arrêter la lecture
+            </Bouton>
+          )}
+        </div>
+      </Carte>
+    );
+  }
+  const titre = etat === "interrompue" ? "La lecture a été interrompue" : etat === "echec_plans_joints" ? "Les plans joints n'ont pas pu être lus" : "La lecture des plans a échoué";
+  return (
+    <Carte titre={titre} ton="presse">
+      <div className="flex flex-col gap-3 px-[18px] pb-3">
+        <p className="flex items-start gap-3 text-courant" role="alert">
+          <TriangleAlert aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2 text-presse" />
+          <span className="min-w-0 [overflow-wrap:anywhere]">{phrase}</span>
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <Bouton taille="compacte" icone={FileUp} enCours={enCours} onClick={onJoindre}>
+            Joindre les plans à nouveau
+          </Bouton>
+          <Bouton taille="compacte" variante="secondaire" icone={PenLine} disabled={enCours} onClick={onTaper}>
+            {etat === "echec_plans_joints" ? "Garder mes postes" : "Taper mes postes"}
+          </Bouton>
+        </div>
+      </div>
+    </Carte>
+  );
+}

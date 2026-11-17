@@ -14,6 +14,7 @@ import { ICI_LA_REPONSE } from "./reponse-vue";
 import { refusSuppression } from "@/quotes/garde-envoi";
 import { lireSuivi } from "@/quotes/papier";
 import { phraseQuestionQuiAttend, questionQuiAttend } from "@/quotes/question-attente";
+import { etatDeLaLecture, phraseDeLaLecture } from "@/quotes/lecture-plans";
 import { cleDeLEcran } from "./cle";
 import { EcranDevis } from "./ecran-devis";
 import type { DevisServeur, EnvoiServeur } from "./types";
@@ -66,7 +67,7 @@ async function prixDesArticles(companyId: string, ids: string[]) {
   return prix;
 }
 
-export default async function DevisPage({ params, searchParams }: { params: Promise<{ quoteId: string }>; searchParams: Promise<{ nouveau?: string; relance?: string; depuis?: string }> }) {
+export default async function DevisPage({ params, searchParams }: { params: Promise<{ quoteId: string }>; searchParams: Promise<{ nouveau?: string; relance?: string; depuis?: string; plans?: string }> }) {
   const [{ quoteId }, recherche] = await Promise.all([params, searchParams]);
   const q = await lire(quoteId);
   if (!q) notFound();
@@ -112,6 +113,10 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
     client: { nom: q.client_name ?? "", adresse: q.client_address ?? "", email: q.client_email ?? "", telephone: q.client_phone ?? "" },
     version: q.version,
     status: perime ? "error" : (q.status as DevisServeur["status"]),
+    lecture: (() => {
+      const l = etatDeLaLecture({ status: q.status, updated_at: q.updated_at, error: q.error });
+      return { etat: l.etat, phrase: phraseDeLaLecture(l) };
+    })(),
     echec: perime ? "la lecture a pris trop de temps et s'est arrêtée" : q.status === "error" ? (q.error ?? "erreur inconnue") : null,
     fichiers: (Array.isArray(q.files) ? q.files : []).flatMap((f) => (f && typeof f === "object" && "name" in f && typeof f.name === "string" ? [f.name] : [])),
     remarques: q.remarks ?? "",
@@ -225,5 +230,5 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
   // copier) s'ouvre juste après la création du lien, et la page relue l'aurait refermé avant que le patron ait pu le partager.
   // Une version écrite par un autre geste, ou la bibliothèque mise à jour, est reprise par l'écran lui-même (EcranDevis, relire).
   const cle = cleDeLEcran({ client_id: q.client_id, outcome: q.outcome, accepted_at: q.accepted_at, statut: devis.status, enSuspens: enSuspens?.etat ?? null, relance: relance?.id ?? null });
-  return <EcranDevis key={cle} devis={devis} envoi={envoi} nouveau={recherche.nouveau === "1"} ouvrirRelance={recherche.relance === "1"} depuis={typeof recherche.depuis === "string" ? recherche.depuis : null} />;
+  return <EcranDevis key={cle} devis={devis} envoi={envoi} nouveau={recherche.nouveau === "1"} ouvrirRelance={recherche.relance === "1"} ouvrirPlans={recherche.plans === "1"} depuis={typeof recherche.depuis === "string" ? recherche.depuis : null} />;
 }

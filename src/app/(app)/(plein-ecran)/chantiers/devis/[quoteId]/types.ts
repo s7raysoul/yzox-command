@@ -34,6 +34,8 @@ export type DevisServeur = {
   client: { nom: string; adresse: string; email: string; telephone: string };
   version: number;
   status: "processing" | "done" | "error";
+  /** Où en est la lecture des plans (etatDeLaLecture) et sa phrase (phraseDeLaLecture), la même partout. */
+  lecture: { etat: "aucune" | "en_cours" | "interrompue" | "echouee" | "echec_plans_joints"; phrase: string | null };
   /** Lecture des plans interrompue depuis trop longtemps, ou échouée : son message. */
   echec: string | null;
   fichiers: string[];

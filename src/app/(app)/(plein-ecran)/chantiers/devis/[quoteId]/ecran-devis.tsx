@@ -3,13 +3,14 @@
 import { Archive, Check, MessageCircle, FileSignature, FileUp, PenLine, ChevronRight, CircleAlert, Contact, Copy, Ellipsis, Eye, FileDown, FileSpreadsheet, LoaderCircle, Lock, MapPin, Phone, Plus, Repeat, Share2, Sparkles, Trash2, UserRound } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
-import { copierLeDevis, ignorerLaQuestion, preparerLaRelance, proposerLEnvoi, remettreLePoste, repondreALaQuestion, retirerLePoste } from "@/app/(app)/_devis/actions";
+import { arreterLaLecture, copierLeDevis, ignorerLaQuestion, reprendreLeDevisApresEchec, preparerLaRelance, proposerLEnvoi, remettreLePoste, repondreALaQuestion, retirerLePoste } from "@/app/(app)/_devis/actions";
 import { ESTCOURRIEL } from "./envoi-vues";
 import { CarteQuestions, titreQuestions, VueQuestions } from "./questions-vue";
 import { auReseau } from "@/lib/au-reseau";
 import { noterLaPerte } from "@/app/(app)/_devis/perte";
 import { deleteQuote } from "@/app/(app)/(coque)/entreprises/[id]/devis/actions";
-import { AutoRefresh } from "@/app/(app)/(coque)/entreprises/[id]/devis/[quoteId]/auto-refresh";
+import { CarteLecture } from "./lecture-vue";
+import { SuiviLecture } from "./suivi-lecture-client";
 import { formatAmount } from "@/estimates/numbers";
 import { longDate } from "@/lib/format";
 import { BarreActions } from "@/kit/barre-actions";
@@ -77,12 +78,15 @@ export function EcranDevis({
   envoi,
   nouveau,
   ouvrirRelance = false,
+  ouvrirPlans = false,
   depuis = null,
 }: {
   devis: DevisServeur;
   envoi: EnvoiServeur;
   nouveau: boolean;
   ouvrirRelance?: boolean;
+  /** « Joindre les plans à nouveau » après un échec : la feuille des plans s'ouvre (?plans=1). */
+  ouvrirPlans?: boolean;
   /** D'où l'on vient (lienDuDevis(id, depuis)) : le rond retour y ramène. */
   depuis?: string | null;
 }) {
@@ -102,7 +106,7 @@ export function EcranDevis({
   const [enregistrement, setEnregistrement] = useState<EtatEnregistrement>({ sorte: "enregistre" });
   const [ouvert, setOuvert] = useState<{ cle: string; prix: boolean } | null>(null);
   const [panneau, setPanneau] = useState<null | "client" | "menu" | "supprimer" | "envoi" | "prix" | "relance" | "abandon" | "pour_ce_devis" | "rattacher" | "lien" | "papier" | "plans" | "questions">(
-    ouvrirRelance && envoi.relance ? "relance" : null,
+    ouvrirRelance && envoi.relance ? "relance" : ouvrirPlans && devis.status === "done" ? "plans" : null,
   );
   const abandon = useAbandon(devis);
   // L'e-mail proposé à la dernière ouverture du panneau d'envoi, et ce que le patron y a tapé (relecture B2).
@@ -130,6 +134,8 @@ export function EcranDevis({
   // L'avertissement rendu par le serveur (aConfirmer) ; sans lui, celui lu au chargement (devis.avertissement).
   const [texteAvertissement, setTexteAvertissement] = useState<string | null>(null);
   const [enCours, demarrer] = useTransition();
+  // « Arrêter la lecture » touché : la carte demande d'abord (les plans sont effacés).
+  const [arretDemande, setArretDemande] = useState(false);
 
   // L'enregistrement tout seul (enregistreur.ts, testé) : un court instant après un changement, ou tout de suite en quittant
   // la page, en fermant un panneau, avant le menu « ⋯ », l'envoi, le PDF, l'Excel ou une copie.
@@ -405,6 +411,29 @@ export function EcranDevis({
       });
     });
 
+  /** « Arrêter la lecture » (confirmé) : le devis redevient prêt, ses postes restent, les plans sont effacés. */
+  const arreterLaLectureEnCours = () =>
+    demarrer(async () => {
+      const r = await auReseau(() => arreterLaLecture(devis.id));
+      setArretDemande(false);
+      if (r.error) return montrer(r.error);
+      apres(r.message ?? "Lecture arrêtée.");
+    });
+
+  /**
+   * Après un échec ou une interruption : le devis repris (reprendreLeDevisApresEchec), puis la feuille des plans ouverte
+   * (?plans=1) ou le premier poste à taper (?nouveau=1). « Garder mes postes » (plans joints illisibles) le reprend seulement.
+   */
+  const reprendreLaLecture = (suite: "plans" | "taper") =>
+    demarrer(async () => {
+      const r = await auReseau(() => reprendreLeDevisApresEchec(devis.id));
+      if (r.error) return montrer(r.error);
+      montrer(r.message ?? "Le devis est de nouveau prêt.", { suivre: true });
+      const garder = suite === "taper" && devis.lecture.etat === "echec_plans_joints";
+      router.replace(garder ? lienDuDevis(devis.id) : `${lienDuDevis(devis.id)}?${suite === "plans" ? "plans=1" : "nouveau=1"}`);
+      router.refresh();
+    });
+
   /** Après un geste qui change le devis sur le serveur (envoi, prix, relance) : le message, puis la page relue. */
   const apres = (message: string) => {
     setPanneau(null);
@@ -525,7 +554,8 @@ export function EcranDevis({
   const retour = retourDuDevis(depuis, devis.projet);
 
   const phrase = (() => {
-    if (devis.status === "processing") return LECTURE_EN_COURS;
+    if (devis.status === "processing" && devis.lecture.etat === "en_cours") return LECTURE_EN_COURS;
+    if (devis.lecture.etat === "interrompue") return "La lecture des plans a été interrompue.";
     if (devis.status === "error") return `La lecture des plans a échoué : ${devis.echec}.`;
     if (etat === "signe")
       return devis.acceptedAt
@@ -600,7 +630,8 @@ export function EcranDevis({
 
   return (
     <div className="flex flex-col pb-4 xl:w-[min(1200px,calc(100vw-var(--menu-largeur)-56px))] xl:self-center">
-      {devis.status === "processing" && <AutoRefresh />}
+      {/* La lecture des plans suivie sans recharger : la page se relit une fois, quand elle finit, échoue ou s'arrête. */}
+      {devis.lecture.etat === "en_cours" && <SuiviLecture quoteId={devis.id} />}
       <EnTeteSousPage
         retour={retour}
         titre={`Devis ${devis.numero}`}
@@ -667,20 +698,18 @@ export function EcranDevis({
           )}
         </div>
         <div className="empty:hidden max-xl:order-5 xl:contents">
-          {devis.status === "processing" && (
-            // Écran 13 : ce qui se passe, ce qui arrivera, et qu'on peut partir (le nom des plans n'est connu qu'à la fin).
-            <Carte titre={devis.fichiers.length === 1 ? "L'IA lit le plan" : "L'IA lit les plans"}>
-              <div className="flex items-start gap-3 px-[18px] pb-3">
-                <LoaderCircle aria-hidden className="mt-0.5 size-5 shrink-0 animate-spin stroke-2 text-action-texte motion-reduce:animate-none" />
-                <div className="min-w-0 text-courant">
-                  {devis.fichiers.length > 0 && <p className="font-semibold [overflow-wrap:anywhere]">{devis.fichiers.join(", ")}</p>}
-                  <p className="text-encre-2">
-                    Ses postes s&apos;afficheront ici d&apos;eux-mêmes, avec vos prix. D&apos;ici là, rien ne s&apos;ajoute ni ne s&apos;enregistre : vous pouvez quitter la page.
-                  </p>
-                </div>
-              </div>
-            </Carte>
-          )}
+          {/* Écran 13 : la lecture en cours (« Arrêter la lecture »), l'échec ou l'interruption avec leurs deux issues. */}
+          <CarteLecture
+            etat={devis.lecture.etat}
+            phrase={devis.lecture.phrase}
+            fichiers={devis.fichiers}
+            enCours={enCours}
+            confirmerArret={arretDemande}
+            onArreter={setArretDemande}
+            onConfirmerArret={arreterLaLectureEnCours}
+            onJoindre={() => reprendreLaLecture("plans")}
+            onTaper={() => reprendreLaLecture("taper")}
+          />
         </div>
         <div className="empty:hidden max-xl:order-6 xl:contents">
           <Carte titre="Postes" compteur={postes.length || undefined} className="[&>[data-poste]+[data-poste]]:border-t [&>[data-poste]+[data-poste]]:border-filet">
@@ -696,6 +725,19 @@ export function EcranDevis({
                   Ajouter un poste
                 </Bouton>
               </div>
+            )}
+            {/* Maquette, écran 8 : les plans sont une aide, jamais un passage obligé ; leurs postes s'ajoutent à ceux tapés. */}
+            {!verrouille && devis.status === "done" && (
+              <p className="px-[18px] pt-1 pb-2 text-second text-encre-2">
+                Des plans ? L&apos;IA peut les lire et proposer les postes, avec vos prix.{" "}
+                <button
+                  type="button"
+                  onClick={() => apresEnregistrement(() => setPanneau("plans"))}
+                  className="inline-flex min-h-11 items-center font-bold text-action-texte underline-offset-2 hover:underline"
+                >
+                  Joindre des plans
+                </button>
+              </p>
             )}
           </Carte>
         </div>
