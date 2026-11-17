@@ -159,3 +159,13 @@ test("abandonner un devis pas encore envoyé : proposé dans « ⋯ », dit « A
   // Le bouton de la barre d'un devis perdu jamais parti (sentAt nul) : il n'attend plus l'envoi.
   assert.doesNotMatch(ecran, /remettre=\{devis\.sentAt \?/);
 });
+
+test("un devis vide ou qui n'a que des options : la barre propose « Ajouter un poste », jamais « Envoyer au client » (YZ018)", async () => {
+  const { sansPoste } = await import("@/quotes/garde-envoi");
+  // La même règle que le serveur : vide, ou seulement des options.
+  assert.match(ecran, /const sansPosteDeBase = postes\.every\(\(p\) => p\.option\);/);
+  assert.equal(sansPoste([]), true);
+  assert.equal(sansPoste([{ designation: "Option", quantity: 1, unit: null, unit_price: 10, total: 10, option: true }]), true);
+  assert.match(ecran, /if \(sansPoste\)\n\s*return \(\n\s*<Bouton icone=\{Plus\} onClick=\{ajouter\}[^>]*>\n\s*Ajouter un poste/);
+  assert.match(ecran, /Seulement des options : ajoutez un poste au devis de base pour pouvoir l'envoyer\./);
+});

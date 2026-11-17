@@ -356,7 +356,7 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
       setOuvert({ cle: incomplet.cle, prix: false });
       return;
     }
-    if (postes.length === 0) return montrer("Ajoutez au moins un poste avant d'envoyer le devis.");
+    if (sansPosteDeBase) return montrer(postes.length === 0 ? "Ce devis n'a encore aucun poste : ajoutez-en un avant de l'envoyer." : "Ce devis n'a que des options : ajoutez au moins un poste au devis de base avant de l'envoyer.");
     apresEnregistrement(() => {
       if (premierSansPrix(postes)) return setPanneau("prix");
       demarrer(async () => {
@@ -374,6 +374,8 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
 
   const t = devis.signe ? { net: devis.signe.net, gross: devis.signe.gross, rabais: 0, missing: 0 } : totaux(postes, devis.remise);
   const manquants = postes.filter((p) => !p.option && lu(p).prix === null).length;
+  // Vide, ou seulement des options : le serveur refuse l'envoi (YZ018, il partirait à CHF 0.00) ; la barre dit quoi faire.
+  const sansPosteDeBase = postes.every((p) => p.option);
   const iaPostes = postes.filter((p) => p.ia);
   const remarques = remarqueLisible(devis.remarques);
   // Le nom tel qu'il se lit (sans le tiret ou la virgule restés de l'avis), comme dans les listes.
@@ -397,6 +399,7 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
     if (etat === "a_relancer") return `Envoyé le ${longDate(devis.sentAt)}, pas de réponse : à relancer.`;
     if (etat === "envoye") return `Envoyé le ${longDate(devis.sentAt)}${devis.viewCount > 0 ? ", ouvert par le client" : ""}.`;
     if (postes.length === 0) return "Pas encore de poste : ajoutez le premier.";
+    if (sansPosteDeBase) return "Seulement des options : ajoutez un poste au devis de base pour pouvoir l'envoyer.";
     if (manquants > 0) return `Il manque ${manquants} prix.`;
     return "Prêt à envoyer.";
   })();
@@ -427,6 +430,8 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
         enCours={enCours || abandon.enCours}
         enregistrement={enregistrement.sorte === "en_cours"}
         relance={envoi.relance !== null}
+        sansPoste={sansPosteDeBase}
+        ajouter={ajouter}
         envoyer={envoyer}
         relancer={() => {
           if (envoi.relance) return setPanneau("relance");
@@ -1000,6 +1005,8 @@ function ActionPrincipale({
   enCours,
   enregistrement,
   relance,
+  sansPoste,
+  ajouter,
   envoyer,
   relancer,
   remettre,
@@ -1012,6 +1019,9 @@ function ActionPrincipale({
   enCours: boolean;
   enregistrement: boolean;
   relance: boolean;
+  /** Aucun poste du devis de base (vide, ou seulement des options) : l'envoi serait refusé, on propose d'ajouter un poste. */
+  sansPoste: boolean;
+  ajouter: () => void;
   envoyer: () => void;
   relancer: () => void;
   remettre: (() => void) | null;
@@ -1033,6 +1043,12 @@ function ActionPrincipale({
   }
   if (etat === "a_finir") {
     if (verrouille) return null;
+    if (sansPoste)
+      return (
+        <Bouton icone={Plus} onClick={ajouter} className="px-[18px]">
+          Ajouter un poste
+        </Bouton>
+      );
     return (
       <Bouton enCours={enCours || enregistrement} onClick={envoyer} className="px-[18px]">
         {renvoyer ? "Renvoyer au client" : "Envoyer au client"}
