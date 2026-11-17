@@ -22,6 +22,8 @@ import { nomDuClient } from "@/quotes/ecriture";
 import { lienTelephone, MOT_CORRIGE, MOT_ENVOI_A_CONFIRMER, MOTS_ETAT, phrasePerdu, remarqueLisible } from "@/quotes/etat-devis";
 import type { EtatDuDevis as EtatDevis } from "@/quotes/par-etat";
 import { enregistrerLeDevis } from "./actions";
+import { LECTURE_EN_COURS } from "./cle";
+import { doitRelire, Enregistreur, type EtatEnregistrement } from "./enregistreur";
 import { PanneauPoste } from "./panneau-poste";
 import { aEnregistrer, depuisServeur, lu, photoInitiale, posteVide, probleme, quantiteEnClair, totalLigne, totaux, type Client, type Poste } from "./postes";
 import { BandeauEnSuspens, CarteChezLeClient, PanneauRedonnerLien, PanneauEnvoi, PanneauPrixManquant, PanneauRelance, premierSansPrix, RAISONS_ABANDON, useAbandon } from "./envoi";
@@ -37,9 +39,6 @@ import type { DevisServeur, EnvoiServeur } from "./types";
 const COLONNE =
   "min-[760px]:right-[calc(50%-380px)] min-[760px]:left-[calc(50%-380px)] min-[760px]:px-4! lg:right-[calc((100%-var(--menu-largeur)-760px)/2)] lg:left-[calc(var(--menu-largeur)+(100%-var(--menu-largeur)-760px)/2)]";
 
-const DELAI_ENREGISTREMENT = 900;
-
-type EtatEnregistrement = { sorte: "enregistre" } | { sorte: "en_cours" } | { sorte: "a_corriger"; texte: string } | { sorte: "erreur"; texte: string };
 
 /** Le rail du devis : à finir, envoyé, signé (ou perdu à sa place). */
 function RailDevis({ etat }: { etat: EtatDevis }) {
@@ -100,109 +99,103 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
   }, [correctionAcceptee]);
   // L'avertissement rendu par le serveur (aConfirmer) ; sans lui, celui lu au chargement (devis.avertissement).
   const [texteAvertissement, setTexteAvertissement] = useState<string | null>(null);
-  const [tour, setTour] = useState(0);
   const [enCours, demarrer] = useTransition();
 
-  const version = useRef(devis.version);
-  // La photo de ce qui est enregistré : en état (pour l'écran) et en référence (pour les gestes).
-  const [photo, setPhoto] = useState(() => photoInitiale(postes, client, titre));
-  const derniere = useRef(photo);
-  const enVol = useRef(false);
+  // L'enregistrement tout seul (enregistreur.ts, testé) : un court instant après un changement, ou tout de suite en quittant
+  // la page, en fermant un panneau, avant le menu « ⋯ », l'envoi, le PDF, l'Excel ou une copie.
   const etatRef = useRef({ postes, client, titre });
   useEffect(() => {
     etatRef.current = { postes, client, titre };
   }, [postes, client, titre]);
+  const [photo, setPhoto] = useState(() => photoInitiale(postes, client, titre));
+  const [enr] = useState(() => {
+    const e: Enregistreur = new Enregistreur({
+        version: devis.version,
+        photo: photoInitiale(depuisServeur(devis.postes), devis.client, devis.titre),
+        envoyer: (version, charge, confirme) => {
+          const fd = new FormData();
+          fd.set("version", String(version));
+          if (confirme) fd.set("confirme_correction", "1");
+          for (const [k, v] of Object.entries(charge.champs)) fd.set(k, v);
+          fd.set("positions", JSON.stringify(charge.positions));
+          return enregistrerLeDevis(devis.id, fd);
+        },
+        surEtat: (x) => {
+          setEnregistrement(x);
+          // « Devis chez le client » (aConfirmer) : la feuille demande, puis l'enregistrement repart confirmé.
+          if (x.sorte === "a_confirmer") {
+            setTexteAvertissement(x.texte);
+            setAFaireApres(() => () => {
+              setCorrectionAcceptee(true);
+              e.confirmer();
+            });
+          }
+        },
+        surEcrit: ({ photo: p, cles }) => {
+          setPhoto(p);
+          // Les postes envoyés prennent leur rang dans la version écrite ; un poste neuf incomplet attend toujours.
+          setPostes((liste) => liste.map((x) => (cles.includes(x.cle) ? { ...x, origin: cles.indexOf(x.cle) } : x)));
+        },
+      });
+    return e;
+  });
+  useEffect(() => {
+    enr.brancher(() => etatRef.current);
+  }, [enr]);
+  /** Enregistre tout de suite ; true quand tout est enregistré (sinon l'indicateur dit pourquoi). */
+  const enregistrerMaintenant = useCallback(() => enr.maintenant(), [enr]);
 
-  const sauver = useCallback(async () => {
-    // Un enregistrement en route : le suivant part de lui-même à son retour (les postes changent de rang, l'effet relit tout).
-    if (enVol.current) return;
-    const { postes: ps, client: c, titre: t } = etatRef.current;
-    const a = aEnregistrer(ps, c, t);
-    if (a.bloquant) {
-      setEnregistrement({ sorte: "a_corriger", texte: `Pas enregistré : poste ${ps.indexOf(a.bloquant) + 1}, ${probleme(a.bloquant)!.charAt(0).toLowerCase()}${probleme(a.bloquant)!.slice(1)}` });
-      return;
-    }
-    if (!a.champs.title) {
-      setEnregistrement({ sorte: "a_corriger", texte: "Pas enregistré : le devis a besoin d'un nom de chantier (touchez « Client »)." });
-      return;
-    }
-    if (a.photo === derniere.current) {
-      setEnregistrement({ sorte: "enregistre" });
-      return;
-    }
-    enVol.current = true;
-    setEnregistrement({ sorte: "en_cours" });
-    const fd = new FormData();
-    fd.set("version", String(version.current));
-    if (correctionRef.current) fd.set("confirme_correction", "1");
-    for (const [k, v] of Object.entries(a.champs)) fd.set(k, v);
-    fd.set("positions", JSON.stringify(a.positions));
-    const r = await enregistrerLeDevis(devis.id, fd).catch(() => ({ error: "Pas de réseau : rien n'est perdu à l'écran, réessayez." }) as { error: string; version?: number; aConfirmer?: boolean });
-    enVol.current = false;
-    // Le serveur demande d'abord (devis chez le client, corriger-envoye.ts) : la même feuille, puis le même enregistrement,
-    // confirmé.
-    if (r.error && (r.aConfirmer || /^Ce devis (est chez le client|a été remis au client)\./.test(r.error))) {
-      setEnregistrement({ sorte: "a_corriger", texte: "Pas encore enregistré : répondez d'abord à la question sur le devis envoyé." });
-      setTexteAvertissement(r.error);
-      // La réponse « Corriger » relance l'enregistrement par l'effet ci-dessous (un tour de plus), confirmé.
-      setAFaireApres(() => () => setTour((n) => n + 1));
-      return;
-    }
-    if (r.error || r.version === undefined) {
-      setEnregistrement({ sorte: "erreur", texte: r.error ?? "Enregistrement impossible. Réessayez." });
-      return;
-    }
-    version.current = r.version;
-    derniere.current = a.photo;
-    setPhoto(a.photo);
-    // Les postes envoyés prennent leur rang dans la version enregistrée ; un poste neuf incomplet attend toujours.
-    setPostes((liste) => liste.map((p) => (a.cles.includes(p.cle) ? { ...p, origin: a.cles.indexOf(p.cle) } : p)));
-    setEnregistrement({ sorte: "enregistre" });
-  }, [devis.id]);
+  useEffect(() => {
+    enr.accepterLesCorrections(correctionAcceptee);
+  }, [correctionAcceptee, enr]);
 
-  // La page relue après un geste du serveur (prix donné, poste retiré ou mis en option, « Pour ce devis ») apporte une version
-  // plus récente que la dernière écrite ici : l'écran repart des postes relus. Celle de nos propres enregistrements est déjà
-  // connue (version.current) : rien ne bouge, le panneau ouvert reste ouvert et la frappe en cours n'est pas perdue.
-  const versionLue = devis.version;
-  // « L'ajouter à ma bibliothèque » ne change pas la version (rien de ce que voit le client) : la relecture suivante est reprise.
+  // La page relue repart des données lues (relecture B1) : après un geste du serveur (nouvelle version), quand la lecture des
+  // plans finit ou commence (statut), ou sur demande (bibliothèque). Jamais pendant un enregistrement en route.
+  const [statutVu, setStatutVu] = useState(devis.status);
   const forcer = useRef(false);
   const relire = useCallback(() => {
-    if (enVol.current || (versionLue <= version.current && !forcer.current)) return;
+    if (!doitRelire({ versionLue: devis.version, versionEcran: enr.version, statutLu: devis.status, statutEcran: statutVu, forcer: forcer.current, enVol: enregistrement.sorte === "en_cours" })) return;
     forcer.current = false;
     const ps = depuisServeur(devis.postes);
-    const c = devis.client;
-    const t = devis.titre;
-    version.current = Math.max(version.current, versionLue);
-    const p = photoInitiale(ps, c, t);
-    derniere.current = p;
+    const p = photoInitiale(ps, devis.client, devis.titre);
+    enr.reprendre(devis.version, p);
+    setStatutVu(devis.status);
     setPostes(ps);
-    setClient(c);
-    setTitre(t);
+    setClient(devis.client);
+    setTitre(devis.titre);
     setPhoto(p);
     setOuvert(null);
-    setEnregistrement({ sorte: "enregistre" });
-  }, [versionLue, devis.postes, devis.client, devis.titre]);
+  }, [devis.version, devis.status, devis.postes, devis.client, devis.titre, statutVu, enr, enregistrement.sorte]);
   useEffect(() => {
     relire();
-  }, [relire, enregistrement]);
+  }, [relire]);
 
-  // Enregistrement tout seul, un court instant après le dernier changement.
+  // Un changement à l'écran : l'enregistrement part un court instant plus tard.
   useEffect(() => {
     if (verrouille) return;
-    const a = aEnregistrer(postes, client, titre);
-    if (a.photo === photo && !a.bloquant) return;
-    const t = setTimeout(() => void sauver(), DELAI_ENREGISTREMENT);
-    return () => clearTimeout(t);
-  }, [postes, client, titre, verrouille, sauver, photo, tour]);
+    if (enr.aEnregistrer()) enr.changer();
+  }, [postes, client, titre, verrouille, enr]);
 
-  // Ne pas quitter la page avec un changement pas encore parti.
+  // En quittant la page (« ← », menu, autre onglet) : enregistrer tout de suite. Un rechargement avec un changement pas
+  // encore parti, ou un poste neuf commencé mais incomplet, demande d'abord.
   useEffect(() => {
-    const avant = (e: BeforeUnloadEvent) => {
-      if (aEnregistrer(etatRef.current.postes, etatRef.current.client, etatRef.current.titre).photo !== derniere.current || enVol.current) e.preventDefault();
+    const cache = () => {
+      if (document.visibilityState === "hidden") void enr.maintenant();
     };
+    const avant = (e: BeforeUnloadEvent) => {
+      void enr.maintenant();
+      const commence = etatRef.current.postes.some((p) => p.origin === null && (p.designation.trim() || p.quantite.trim() || p.prix.trim()) && probleme(p) !== null);
+      if (!enr.toutEnregistre() || commence) e.preventDefault();
+    };
+    document.addEventListener("visibilitychange", cache);
     window.addEventListener("beforeunload", avant);
-    return () => window.removeEventListener("beforeunload", avant);
-  }, []);
+    return () => {
+      document.removeEventListener("visibilitychange", cache);
+      window.removeEventListener("beforeunload", avant);
+      // La page quittée dans l'application : ce qui n'est pas encore parti part maintenant.
+      void enr.maintenant();
+    };
+  }, [enr]);
 
   /** Toute modification passe ici : un devis parti demande d'abord (le lien du client ne vaudra plus). */
   function modifier(geste: () => void) {
@@ -229,10 +222,24 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
     );
   const ajouter = () =>
     modifier(() => {
+      // Un poste neuf encore vide n'en appelle pas un autre : on y retourne (jamais une pile de postes vides).
+      const vide = etatRef.current.postes.find((p) => p.origin === null && !p.designation.trim() && !p.quantite.trim() && !p.prix.trim());
+      if (vide) return setOuvert({ cle: vide.cle, prix: false });
       const p = posteVide();
       setPostes((liste) => [...liste, p]);
       setOuvert({ cle: p.cle, prix: false });
     });
+
+  /** Fermer le panneau d'un poste : un poste neuf resté vide s'en va, un poste commencé mais incomplet le dit ; tout part. */
+  const fermerLePoste = () => {
+    const p = ouvert ? etatRef.current.postes.find((x) => x.cle === ouvert.cle) : null;
+    setOuvert(null);
+    if (p && p.origin === null) {
+      if (!p.designation.trim() && !p.quantite.trim() && !p.prix.trim()) setPostes((liste) => liste.filter((x) => x.cle !== p.cle));
+      else if (probleme(p)) montrer(`Ce poste n'est pas encore enregistré : ${probleme(p)!.charAt(0).toLowerCase()}${probleme(p)!.slice(1)}`);
+    }
+    void enregistrerMaintenant();
+  };
 
   // Devis vide tout juste créé : le premier poste s'ouvre, curseur dans la désignation.
   const premier = useRef(false);
@@ -270,7 +277,34 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
     router.refresh();
   };
 
-  /** « Envoyer au client » : tout enregistré, chaque poste complet, puis le prix manquant d'abord, sinon la manière. */
+  /** Ce qui empêche d'avancer tant que le devis n'est pas enregistré, dit avec les mots de l'indicateur. */
+  const pasEnregistre = () =>
+    montrer(enregistrement.sorte === "a_corriger" || enregistrement.sorte === "erreur" || enregistrement.sorte === "conflit" ? enregistrement.texte : "Un instant : le devis s'enregistre.");
+
+  /**
+   * PDF et Excel : la fenêtre s'ouvre tout de suite (sinon le navigateur la bloque), et reçoit le fichier une fois tout
+   * enregistré ; sinon elle se referme et l'écran dit pourquoi.
+   */
+  const ouvrirApresEnregistrement = (adresse: string) => {
+    const fenetre = window.open("", "_blank");
+    void enregistrerMaintenant().then((ok) => {
+      if (ok && fenetre) fenetre.location.href = adresse;
+      else if (ok) window.location.href = adresse;
+      else {
+        fenetre?.close();
+        pasEnregistre();
+      }
+    });
+  };
+
+  /** Attend que tout soit enregistré, puis fait le geste ; sinon dit pourquoi (une écriture à part partirait d'une vieille version). */
+  const apresEnregistrement = (geste: () => void) =>
+    void enregistrerMaintenant().then((ok) => (ok ? geste() : pasEnregistre()));
+
+  /**
+   * « Envoyer au client » : chaque poste complet, tout enregistré (l'enregistrement part tout de suite), puis le prix manquant
+   * d'abord, sinon la manière.
+   */
   function envoyer() {
     const incomplet = postes.find((p) => probleme(p) !== null);
     if (incomplet) {
@@ -278,9 +312,11 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
       setOuvert({ cle: incomplet.cle, prix: false });
       return;
     }
-    if (!enregistreTout) return montrer(enregistrement.sorte === "a_corriger" || enregistrement.sorte === "erreur" ? enregistrement.texte : "Un instant : le devis s'enregistre.");
     if (postes.length === 0) return montrer("Ajoutez au moins un poste avant d'envoyer le devis.");
-    setPanneau(premierSansPrix(postes) ? "prix" : "envoi");
+    apresEnregistrement(() => {
+      if (premierSansPrix(postes)) return setPanneau("prix");
+      setPanneau("envoi");
+    });
   }
 
   const t = devis.signe ? { net: devis.signe.net, gross: devis.signe.gross, rabais: 0, missing: 0 } : totaux(postes, devis.remise);
@@ -298,7 +334,7 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
   const retour = devis.projet ? { href: `/chantiers/${devis.projet.id}`, label: devis.projet.titre, arriere: true } : { href: "/chantiers?etape=devis", label: "Devis", arriere: true };
 
   const phrase = (() => {
-    if (devis.status === "processing") return "L'IA lit les plans : les postes arrivent ici d'eux-mêmes.";
+    if (devis.status === "processing") return LECTURE_EN_COURS;
     if (devis.status === "error") return `La lecture des plans a échoué : ${devis.echec}.`;
     if (etat === "signe") return devis.acceptedAt ? `Signé le ${longDate(devis.acceptedAt)}${devis.acceptedName ? ` par ${devis.acceptedName}` : ""}.` : "Noté signé.";
     if (etat === "perdu") return phrasePerdu(Boolean(devis.sentAt), devis.raisonPerte);
@@ -347,7 +383,7 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
           });
         }}
         remettre={devis.sentAt ? abandon.remettre : null}
-        copier={() => demarrer(() => copier())}
+        copier={() => apresEnregistrement(() => demarrer(() => copier()))}
       />
     </div>
   );
@@ -358,7 +394,16 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
       <EnTeteSousPage
         retour={retour}
         titre={`Devis ${devis.numero}`}
-        action={<BoutonRond icone={Ellipsis} label="Autres gestes du devis" onClick={() => setPanneau("menu")} />}
+        action={
+          <BoutonRond
+            icone={Ellipsis}
+            label="Autres gestes du devis"
+            onClick={() => {
+              void enregistrerMaintenant();
+              setPanneau("menu");
+            }}
+          />
+        }
       />
       <div className="px-5 pt-2.5">
         <h1 className="text-titre [overflow-wrap:anywhere]">{nomClient}</h1>
@@ -372,7 +417,16 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
             {MOTS_ETAT[etat].un}
           </Pastille>
           <span className="text-courant">{phrase}</span>
-          {!verrouille && <IndicateurEnregistrement etat={enregistrement} onReessayer={() => void sauver()} />}
+          {!verrouille && (
+            <IndicateurEnregistrement
+              etat={enregistrement}
+              onReessayer={() => void enr.maintenant()}
+              onRecharger={() => {
+                forcer.current = true;
+                router.refresh();
+              }}
+            />
+          )}
         </div>
       </div>
       <RailDevis etat={etat} />
@@ -399,7 +453,7 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
             <Carte titre="L'IA lit les plans">
               <p className="flex items-center gap-2 px-[18px] pb-3 text-courant text-encre-2">
                 <LoaderCircle aria-hidden className="size-5 animate-spin stroke-2 motion-reduce:animate-none" />
-                {devis.fichiers.join(", ") || "Les plans"} : vous pouvez quitter la page, les postes vous attendront ici.
+                {devis.fichiers.join(", ") || "Les plans"} : rien ne s&apos;ajoute ni ne s&apos;enregistre d&apos;ici là ; vous pouvez quitter la page.
               </p>
             </Carte>
           )}
@@ -486,8 +540,7 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
                   type="button"
                   onClick={() => {
                     // Une écriture à part : tout doit être enregistré avant, sinon la page relue l'effacerait.
-                    if (!enregistreTout) return montrer(enregistrement.sorte === "a_corriger" || enregistrement.sorte === "erreur" ? enregistrement.texte : "Un instant : le devis s'enregistre.");
-                    setPanneau("rattacher");
+                    apresEnregistrement(() => setPanneau("rattacher"));
                   }}
                   className="flex min-h-14 w-full items-center gap-3.5 border-t border-filet px-[18px] py-2.5 text-left hover:bg-carte-2/60"
                 >
@@ -524,8 +577,7 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
             onOuvrir={() =>
               modifier(() => {
                 // Une écriture à part (nouvelle version) : tout doit être enregistré avant, sinon la page relue l'effacerait.
-                if (!enregistreTout) return montrer(enregistrement.sorte === "a_corriger" || enregistrement.sorte === "erreur" ? enregistrement.texte : "Un instant : le devis s'enregistre.");
-                setPanneau("pour_ce_devis");
+                apresEnregistrement(() => setPanneau("pour_ce_devis"));
               })
             }
           />
@@ -562,7 +614,7 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
         entreprise={devis.entreprise}
         quoteId={devis.id}
         enregistre={enregistreTout}
-        version={() => version.current}
+        version={() => enr.version}
         focaliserPrix={Boolean(ouvert?.prix)}
         onChanger={(patch) => ouvertPoste && changerPoste(ouvertPoste.cle, patch)}
         onMonter={() => ouvertPoste && deplacer(ouvertPoste.cle, -1)}
@@ -574,7 +626,7 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
           modifier(() => setPostes((liste) => liste.filter((p) => p.cle !== cle)));
           montrer("Poste retiré du devis.");
         }}
-        onFermer={() => setOuvert(null)}
+        onFermer={fermerLePoste}
         onSuivant={() => {
           const i = ouvertPoste ? postes.indexOf(ouvertPoste) : -1;
           if (i >= 0 && i < postes.length - 1) setOuvert({ cle: postes[i + 1].cle, prix: lu(postes[i + 1]).prix === null });
@@ -588,7 +640,24 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
       />
 
       {/* Le client et le chantier. */}
-      <Panneau ouvert={panneau === "client"} onFermer={() => setPanneau(null)} titre="Client" intro="Ce que le client lira en tête du devis. Tout s'enregistre seul." pied={<Bouton large onClick={() => setPanneau(null)}>C&apos;est bon</Bouton>}>
+      <Panneau
+        ouvert={panneau === "client"}
+        onFermer={() => {
+          setPanneau(null);
+          void enregistrerMaintenant();
+        }}
+        titre="Client" intro="Ce que le client lira en tête du devis. Tout s'enregistre seul." pied={
+          <Bouton
+            large
+            onClick={() => {
+              setPanneau(null);
+              void enregistrerMaintenant();
+            }}
+          >
+            C&apos;est bon
+          </Bouton>
+        }
+      >
         <div className="flex flex-col gap-3.5">
           <Champ label="Nom du client" value={client.nom} maxLength={200} onChange={(e) => setClient((c) => ({ ...c, nom: e.target.value }))} placeholder="Nom, régie, architecte…" />
           <ZoneTexte label="Adresse" value={client.adresse} maxLength={500} onChange={(e) => setClient((c) => ({ ...c, adresse: e.target.value }))} placeholder={"Rue et numéro\nNPA et localité"} className="[&_textarea]:min-h-24" />
@@ -603,13 +672,13 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
         <div className="flex flex-col gap-1">
           {devis.status === "done" && <OptionLien icone={Eye} titre="Voir comme le client" detail="Rien n'est compté ni envoyé" href={`/apercu/devis/${devis.id}`} />}
           {devis.status === "done" && (
-            <Option icone={FileDown} titre="Télécharger le PDF" detail={devis.sentAt ? "Daté du jour de son envoi" : "Daté d'aujourd'hui tant qu'il n'est pas parti"} onClick={() => window.open(`/api/devis/${devis.id}/pdf`, "_blank")} />
+            <Option icone={FileDown} titre="Télécharger le PDF" detail={devis.sentAt ? "Daté du jour de son envoi" : "Daté d'aujourd'hui tant qu'il n'est pas parti"} onClick={() => ouvrirApresEnregistrement(`/api/devis/${devis.id}/pdf`)} />
           )}
-          {devis.status === "done" && <Option icone={FileSpreadsheet} titre="Télécharger en Excel" onClick={() => window.open(`/api/devis/${devis.id}/xlsx`, "_blank")} />}
+          {devis.status === "done" && <Option icone={FileSpreadsheet} titre="Télécharger en Excel" onClick={() => ouvrirApresEnregistrement(`/api/devis/${devis.id}/xlsx`)} />}
           {devis.sentAt && devis.sentChannel !== "main_propre" && (
             <Option icone={Share2} titre="Redonner le lien au client" detail="Le même lien que celui qu'il a reçu : copier, WhatsApp, SMS" onClick={() => setPanneau("lien")} />
           )}
-          {devis.status === "done" && <Option icone={Copy} titre="En faire une copie" detail="Un nouveau devis, nouveau numéro : pour corriger un devis signé, ou repartir de celui-ci" disabled={enCours} onClick={() => demarrer(() => copier())} />}
+          {devis.status === "done" && <Option icone={Copy} titre="En faire une copie" detail="Un nouveau devis, nouveau numéro : pour corriger un devis signé, ou repartir de celui-ci" disabled={enCours} onClick={() => apresEnregistrement(() => demarrer(() => copier()))} />}
           {(etat === "a_finir" || etat === "envoye" || etat === "a_relancer") && !envoi.enSuspens && (
             <Option icone={Archive} titre="Abandonner ce devis" detail="Il sera classé perdu ; « Annuler » le remet" onClick={() => setPanneau("abandon")} />
           )}
@@ -641,10 +710,10 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
       </Panneau>
 
       {/* L'envoi : le prix manquant d'abord, puis la manière. */}
-      <PanneauPrixManquant ouvert={panneau === "prix"} onFermer={() => setPanneau(null)} quoteId={devis.id} poste={premierSansPrix(postes)} version={() => version.current} executer={executer} apres={apres} />
+      <PanneauPrixManquant ouvert={panneau === "prix"} onFermer={() => setPanneau(null)} quoteId={devis.id} poste={premierSansPrix(postes)} version={() => enr.version} executer={executer} apres={apres} />
       <PanneauRedonnerLien ouvert={panneau === "lien"} onFermer={() => setPanneau(null)} devis={devis} total={t.gross} />
       <PanneauRattacher ouvert={panneau === "rattacher"} onFermer={() => setPanneau(null)} quoteId={devis.id} client={client} apres={apres} />
-      <PanneauPourCeDevis ouvert={panneau === "pour_ce_devis"} onFermer={() => setPanneau(null)} devis={devis} postes={postes} version={() => version.current} executer={executer} apres={apres} />
+      <PanneauPourCeDevis ouvert={panneau === "pour_ce_devis"} onFermer={() => setPanneau(null)} devis={devis} postes={postes} version={() => enr.version} executer={executer} apres={apres} />
       <PanneauEnvoi
         ouvert={panneau === "envoi"}
         onFermer={() => setPanneau(null)}
@@ -652,7 +721,7 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
         envoi={envoi}
         client={{ nom: client.nom, email: client.email }}
         total={t.gross}
-        version={() => version.current}
+        version={() => enr.version}
         apres={apres}
       />
       {envoi.relance && <PanneauRelance ouvert={panneau === "relance"} onFermer={() => setPanneau(null)} relance={envoi.relance} apres={apres} />}
@@ -739,7 +808,7 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
 }
 
 /** « Enregistré », « Enregistrement… », ou ce qui empêche d'enregistrer, à côté de l'état. */
-function IndicateurEnregistrement({ etat, onReessayer }: { etat: EtatEnregistrement; onReessayer: () => void }) {
+function IndicateurEnregistrement({ etat, onReessayer, onRecharger }: { etat: EtatEnregistrement; onReessayer: () => void; onRecharger: () => void }) {
   if (etat.sorte === "enregistre")
     return (
       <span className="inline-flex items-center gap-1 text-second text-encre-2">
@@ -759,9 +828,15 @@ function IndicateurEnregistrement({ etat, onReessayer }: { etat: EtatEnregistrem
       <CircleAlert aria-hidden className="mt-px size-4 shrink-0 stroke-2" />
       <span>
         {etat.texte}
+        {/* Un conflit ne se « réessaie » pas (la même version échouerait toujours) : seul « Recharger » en sort. */}
         {etat.sorte === "erreur" && (
-          <button type="button" onClick={onReessayer} className="ml-1.5 min-h-8 font-extrabold text-action-texte underline">
+          <button type="button" onClick={onReessayer} className="ml-1 inline-flex min-h-11 min-w-11 items-center px-1.5 font-extrabold text-action-texte underline">
             Réessayer
+          </button>
+        )}
+        {etat.sorte === "conflit" && (
+          <button type="button" onClick={onRecharger} className="ml-1 inline-flex min-h-11 min-w-11 items-center px-1.5 font-extrabold text-action-texte underline">
+            Recharger
           </button>
         )}
       </span>

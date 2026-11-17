@@ -7,6 +7,7 @@ import { UUID_RE } from "@/lib/validation";
 import { quoteAmounts, isAcceptedVersion } from "@/quotes/amounts";
 import { QUOTE_STALE_MS } from "@/quotes/limits";
 import { readPositions } from "@/quotes/positions";
+import { cleDeLEcran } from "./cle";
 import { EcranDevis } from "./ecran-devis";
 import type { DevisServeur, EnvoiServeur } from "./types";
 import { mailSettingsSummary } from "@/mail/send";
@@ -166,12 +167,12 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
   };
 
   // Rechargée (après un geste qui change le devis sur le serveur : bibliothèque, envoi, copie), la page repart des données
-  // lues : la clé change avec le client du carnet, l'issue et la signature. Ni avec la version ni avec les articles rattachés :
+  // lues : la clé change avec le client du carnet, l'issue, la signature et le statut (la lecture des plans qui finit fait
+  // repartir l'écran des postes lus : relecture B1). Ni avec la version ni avec les articles rattachés :
   // chaque enregistrement tout seul les change, et l'écran se remonterait à chaque fois (panneau du poste fermé, frappe en cours
   // perdue). Ni avec l'envoi (numéro de version envoyée, issue « devis » posée au départ) : « Le lien est prêt » (WhatsApp, SMS,
   // copier) s'ouvre juste après la création du lien, et la page relue l'aurait refermé avant que le patron ait pu le partager.
   // Une version écrite par un autre geste, ou la bibliothèque mise à jour, est reprise par l'écran lui-même (EcranDevis, relire).
-  const issue = q.outcome === "gagne" || q.outcome === "perdu" ? q.outcome : "";
-  const cle = `${q.client_id ?? ""}:${issue}:${q.accepted_at ?? ""}`;
-  return <EcranDevis key={`${cle}:${enSuspens?.etat ?? ""}:${relance?.id ?? ""}`} devis={devis} envoi={envoi} nouveau={recherche.nouveau === "1"} ouvrirRelance={recherche.relance === "1"} />;
+  const cle = cleDeLEcran({ client_id: q.client_id, outcome: q.outcome, accepted_at: q.accepted_at, statut: devis.status, enSuspens: enSuspens?.etat ?? null, relance: relance?.id ?? null });
+  return <EcranDevis key={cle} devis={devis} envoi={envoi} nouveau={recherche.nouveau === "1"} ouvrirRelance={recherche.relance === "1"} />;
 }

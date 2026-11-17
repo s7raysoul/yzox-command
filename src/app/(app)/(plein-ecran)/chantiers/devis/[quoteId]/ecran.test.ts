@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { cleDeLEcran, LECTURE_EN_COURS } from "./cle";
 import { ChoixDeLaManiere, FormulaireEmail, PiedEmail } from "./envoi-vues";
 
 // La page d'un devis (lot 5) : règles lues dans le fichier, et le formulaire de l'e-mail rendu sans navigateur (en local,
@@ -21,10 +22,25 @@ test("ordinateur large : deux colonnes (écran 37), la barre du bas devient une 
   assert.ok(ordre("<CarteChezLeClient") < ordre('titre="Postes"'));
 });
 
-test("ne casse pas le passage au navigateur : la page ne se remonte qu'au client, à l'issue, à la signature", () => {
+test("B1 : ouvert pendant la lecture des plans, l'écran repart des postes lus quand elle finit ; pas à chaque enregistrement", () => {
+  const base = { client_id: null, outcome: null, accepted_at: null, enSuspens: null, relance: null };
+  const pendant = cleDeLEcran({ ...base, statut: "processing" });
+  const apres = cleDeLEcran({ ...base, statut: "done" });
+  // L'ancienne clé (client, issue, signature) restait la même : l'écran gardait ses postes vides, et le premier poste ajouté
+  // effaçait ceux de l'IA.
+  assert.notEqual(pendant, apres, "la fin de la lecture fait repartir l'écran");
+  assert.notEqual(apres, cleDeLEcran({ ...base, statut: "error" }));
+  // Un enregistrement tout seul (nouvelle version) ou un envoi ne la changent pas : le panneau ouvert reste ouvert.
+  assert.equal(apres, cleDeLEcran({ ...base, statut: "done" }));
+  assert.notEqual(apres, cleDeLEcran({ ...base, statut: "done", outcome: "perdu" }));
+  assert.equal(apres, cleDeLEcran({ ...base, statut: "done", outcome: "devis" }), "l'envoi pose « devis » : rien ne se remonte (« Le lien est prêt » reste)");
   const page = readFileSync(fileURLToPath(new URL("./page.tsx", import.meta.url)), "utf8");
-  assert.match(page, /const cle = `\$\{q\.client_id \?\? ""\}:\$\{issue\}:\$\{q\.accepted_at \?\? ""\}`/);
-  assert.doesNotMatch(page, /const cle = `\$\{q\.version\}/);
+  assert.match(page, /<EcranDevis key=\{cle\}/);
+  assert.match(page, /statut: devis\.status/);
+  // Pendant la lecture : verrouillé (aucun poste ajouté ni enregistré), et l'écran le dit.
+  assert.match(ecran, /const verrouille = [^\n]*devis\.status !== "done"/);
+  assert.match(ecran, /if \(devis\.status === "processing"\) return LECTURE_EN_COURS;/);
+  assert.equal(LECTURE_EN_COURS, "La lecture des plans est en cours : vos postes arrivent.");
 });
 
 function rendreEmail(signatureAvance: string | null) {
