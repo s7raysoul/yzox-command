@@ -22,7 +22,8 @@ async function ToutesLesFamilles() {
   const lues = await lireLettresEtOffres(supabase, choix ? [choix.id] : null);
   return (
     <>
-      <EnTeteSousPage retour={{ href: "/", label: "Aujourd'hui" }} titre="Vos lettres et offres" />
+      {/* Le titre une seule fois : le grand, dans la page (ni petit titre en tête, ni titre de carte). */}
+      <EnTeteSousPage retour={{ href: "/", label: "Aujourd'hui" }} />
       <div className="px-5 pt-2.5">
         <h1 className="text-titre">Vos lettres et offres</h1>
         <p className="mt-1.5 text-second text-encre-2">{choix ? `Pour ${choix.short}` : "Pour toutes vos entreprises"}</p>
@@ -35,7 +36,7 @@ async function ToutesLesFamilles() {
             </EtatVide>
           </Carte>
         ) : (
-          <CarteVosLettres lignes={lues} jour={todayZurich()} />
+          <CarteVosLettres lignes={lues} jour={todayZurich()} dansLaListe />
         )}
       </div>
     </>

@@ -18,10 +18,15 @@ const ICONES: Record<Famille, LucideIcon> = {
   a_relancer: Repeat,
 };
 
-export function CarteVosLettres({ lignes, jour }: { lignes: LigneLettres[] | null; jour: string }) {
+/**
+ * dansLaListe : la carte posée sur la page « Vos lettres et offres » elle-même. Son titre est celui de la page (écrit une seule
+ * fois).
+ */
+export function CarteVosLettres({ lignes, jour, dansLaListe = false }: { lignes: LigneLettres[] | null; jour: string; dansLaListe?: boolean }) {
+  const titre = dansLaListe ? undefined : "Vos lettres et offres";
   if (lignes === null) {
     return (
-      <Carte titre="Vos lettres et offres">
+      <Carte titre={titre}>
         <p className="flex items-start gap-3 px-[18px] pb-3 text-courant text-encre-2">
           <Mail aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2" />
           Vos lettres et offres n&apos;ont pas pu être lues. Rechargez la page dans un instant.
@@ -40,7 +45,7 @@ export function CarteVosLettres({ lignes, jour }: { lignes: LigneLettres[] | nul
     );
   }
   return (
-    <Carte titre="Vos lettres et offres" compteur={nombreDeLettresEtOffres(lignes)} className="[&>[data-ligne]+[data-ligne]]:border-t [&>[data-ligne]+[data-ligne]]:border-filet">
+    <Carte titre={titre} compteur={titre ? nombreDeLettresEtOffres(lignes) : undefined} className="[&>[data-ligne]+[data-ligne]]:border-t [&>[data-ligne]+[data-ligne]]:border-filet">
       {familles.map(({ famille, lignes: l }) => {
         const Icone = ICONES[famille];
         // Une seule offre dont le dernier chiffrage a échoué : le geste sous sa ligne (la raison est dans la ligne).
