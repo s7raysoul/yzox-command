@@ -19,6 +19,19 @@
 
 begin;
 
+-- Garde (17.11.2026, comme les scripts des migrations suivantes) : seulement si 20261115120000 est en place et la plus récente ;
+-- passé une seconde fois, ce script s'arrête sans rien changer.
+do $$
+begin
+  if exists (select 1 from supabase_migrations.schema_migrations where version > '20261115120000') then
+    raise exception 'une migration plus récente que 20261115120000 est en place : défaites-la d''abord';
+  end if;
+  if not exists (select 1 from supabase_migrations.schema_migrations where version = '20261115120000') then
+    raise exception '20261115120000 n''est pas en place : rien à défaire';
+  end if;
+end;
+$$;
+
 -- project_matches de la migration 20261029170000_rayon_carte, à l'identique.
 create or replace view public.project_matches with (security_invoker = true) as
 with trade_matches as (

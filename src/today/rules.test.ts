@@ -1,41 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  ailleursDe,
-  ailleursEcheances,
-  ailleursTextes,
-  alertLabels,
-  brouillonsGeste,
-  buildGestures,
-  clientGeste,
-  consultationLabel,
-  devisPretGeste,
-  documentsGeste,
-  feuilleGeste,
-  gestureCount,
-  journeeBoucleeTitre,
-  natureDe,
-  offreGardeeGeste,
-  orderGestures,
-  questionsGeste,
-  messageSansTrou,
-  readyGeste,
-  relancesGeste,
-  reluGeste,
-  sansSuiteGeste,
-  signeGeste,
-  startChoices,
-  suiviGeste,
-  tonBande,
-  triDetail,
-  triGeste,
-  triProgress,
-  triProgressSentence,
-  type GestureRow,
-  type PlanCompany,
-  type PlanKept,
-  type PlanQuote,
-} from "./rules";
+import { ailleursDe, alertLabels, brouillonsGeste, buildGestures, clientGeste, consultationLabel, devisPretGeste, documentsGeste, feuilleGeste, gestureCount, offreGardeeGeste, orderGestures, questionsGeste, messageSansTrou, readyGeste, relancesGeste, reluGeste, sansSuiteGeste, signeGeste, startChoices, suiviGeste, triDetail, triGeste, triProgress, type GestureRow, type PlanCompany, type PlanKept, type PlanQuote } from "./rules";
 import { DAY_COUNT_KEYS, type DayCountKey, type Geste } from "./types";
 
 // Dimanche 1er novembre 2026 : le jour des données locales.
@@ -139,15 +104,15 @@ test("tri : progression du lot de 20", () => {
   assert.equal(tri(0, 0).closingDay, "mardi");
 });
 
-/** Décomptes du Tri du 2 nov. : 176 chantiers du jour, dont 78 dans les 2 liasses à viser ; 21 ferment aujourd'hui. */
+/** Décomptes du Tri du 2 nov. : 176 chantiers du jour, dont 78 dans les 2 groupes à mettre de côté ; 21 ferment aujourd'hui. */
 function triCounts(values: Partial<Record<DayCountKey, number>> = {}) {
   return counts({ triage_due: 176, triage_en_liasse: 78, triage_liasses: 2, triage_decided_cards_today: 0, triage_closing_today: 21, ...values });
 }
 
-test("tri : « 22 décisions, dont 2 liasses » (triageAViser), une ligne de détail, un bouton", () => {
+test("tri : « 22 décisions, dont 2 groupes à mettre de côté » (triageAViser), une ligne de détail, un bouton", () => {
   const c = triCounts();
   const geste = triGeste({ ...tri(0, 98, { missed: 39 }), liasses: 2 }, c)!;
-  assert.equal(geste.title, "Tri : 22 décisions, dont 2 liasses");
+  assert.equal(geste.title, "Tri : 22 décisions, dont 2 groupes à mettre de côté");
   assert.equal(geste.shortLabel, "22 décisions de tri");
   assert.equal(geste.detail, "39 ont fermé hier sans décision.");
   assert.deepEqual(geste.primary, { label: "Trier les chantiers", href: "/chantiers?etape=nouveau" });
@@ -155,17 +120,17 @@ test("tri : « 22 décisions, dont 2 liasses » (triageAViser), une ligne de dé
   assert.equal(geste.tone, "jour");
   assert.equal(triGeste(tri(0, 98), triCounts({ triage_closing_today: 0 }))?.tone, "bientot");
   // 7 cartes décidées : 13 restent, plus les 2 liasses.
-  assert.equal(triGeste(tri(7, 98), triCounts({ triage_decided_cards_today: 7 }))?.title, "Tri : 15 décisions, dont 2 liasses");
+  assert.equal(triGeste(tri(7, 98), triCounts({ triage_decided_cards_today: 7 }))?.title, "Tri : 15 décisions, dont 2 groupes à mettre de côté");
   // Une seule liasse, puis plus aucune : le titre suit.
-  assert.equal(triGeste(tri(0, 98), triCounts({ triage_liasses: 1, triage_en_liasse: 2 }))?.title, "Tri : 21 décisions, dont 1 liasse");
+  assert.equal(triGeste(tri(0, 98), triCounts({ triage_liasses: 1, triage_en_liasse: 2 }))?.title, "Tri : 21 décisions, dont 1 groupe à mettre de côté");
   // Les 20 cartes décidées, les liasses pas encore visées : le titre dit le tout, sans « dont ».
-  assert.equal(triGeste(tri(20, 78), triCounts({ triage_due: 156, triage_decided_cards_today: 20 }))?.title, "Tri : 2 liasses à viser");
+  assert.equal(triGeste(tri(20, 78), triCounts({ triage_due: 156, triage_decided_cards_today: 20 }))?.title, "Tri : 2 groupes à mettre de côté");
   assert.equal(
     triGeste(tri(20, 39), triCounts({ triage_due: 117, triage_en_liasse: 39, triage_liasses: 1, triage_decided_cards_today: 20 }))?.title,
-    "Tri : 1 liasse à viser",
+    "Tri : 1 groupe à mettre de côté",
   );
   // Pile vide (tous les chantiers du jour en liasse) : même titre.
-  assert.equal(triGeste(tri(0, 0), triCounts({ triage_due: 78 }))?.title, "Tri : 2 liasses à viser");
+  assert.equal(triGeste(tri(0, 0), triCounts({ triage_due: 78 }))?.title, "Tri : 2 groupes à mettre de côté");
   assert.equal(triGeste(tri(0, 98), triCounts({ triage_due: 98, triage_en_liasse: 0, triage_liasses: 0 }))?.title, "Tri : 20 décisions");
   assert.equal(triGeste(tri(0, 1), counts({ triage_due: 1 }))?.title, "Tri : 1 décision");
   assert.equal(triGeste(tri(0, 1), counts({ triage_due: 1 }))?.shortLabel, "1 décision de tri");
@@ -176,16 +141,6 @@ test("tri : « 22 décisions, dont 2 liasses » (triageAViser), une ligne de dé
   assert.equal(triDetail({ missedYesterday: 1 }), "1 a fermé hier sans décision.");
   assert.equal(triDetail({ missedYesterday: 39 }), "39 ont fermé hier sans décision.");
   assert.equal(triDetail({ missedYesterday: 0 }), null);
-});
-
-test("tri : ligne sous le mètre, la même sur l'accueil et dans le Tri, au singulier et au pluriel", () => {
-  assert.equal(triProgressSentence(tri(0, 1)), "0 sur 1. Encore 1 pour finir le chantier du jour.");
-  assert.equal(triProgressSentence(tri(0, 2)), "0 sur 2. Encore 2 pour finir les 2 du jour.");
-  assert.equal(triProgressSentence(tri(7, 176)), "7 sur 20. Encore 13 pour finir les 20 du jour.");
-  assert.equal(triProgressSentence(tri(1, 0)), "Le chantier du jour est trié.");
-  assert.equal(triProgressSentence(tri(2, 0)), "Les 2 du jour sont triés.");
-  assert.equal(triProgressSentence(tri(26, 150)), "Les 20 du jour sont triés. Et 6 de plus.");
-  assert.equal(triProgressSentence(tri(0, 0)), null);
 });
 
 test("classement : question, devis signé, devis relu, fiche à compléter, puis Tri", () => {
@@ -329,7 +284,6 @@ test("textes : question du client, une ou plusieurs, avec Appeler, Écrire ou Ou
   assert.deepEqual(one.amount, { value: 18980.25, tax: "HT" });
   // Une question n'est ni un jour ni un trou : pas de rouge.
   assert.equal(one.tone, "neutre");
-  assert.equal(natureDe(one), "Question d'un client");
 
   const two = clientGeste(r, { ...q, client_name: "Mme Favre" }, [message, { ...message, phone: "079 123 45 67", created_at: "2026-10-31T15:10:00Z" }], ctx());
   assert.equal(two.title, "Répondez à Mme Favre");
@@ -344,7 +298,6 @@ test("textes : question du client, une ou plusieurs, avec Appeler, Écrire ou Ou
   assert.equal(renew.title, "Préparez une nouvelle version pour votre client");
   assert.equal(renew.detail, `Le lien du devis MS${NB}2026-002 n'était plus valable, aujourd'hui à${NB}1${NB}h${NB}14.`);
   assert.equal(renew.primary.label, "Ouvrir le devis");
-  assert.equal(natureDe(renew), "Demande de nouvelle version");
 
   // Sans sceau connu pour l'entreprise : le « n° » seul.
   const sansSceau = clientGeste(r, q, [message], { ...ctx(), letters: new Map() });
@@ -365,7 +318,7 @@ test("textes : devis signé en ligne, noté gagné, envoi gagné", () => {
   // HT partout dans l'application interne (décision 7g), même signé en ligne.
   assert.deepEqual(online.amount, { value: 15910.84, tax: "HT" });
   assert.equal(online.sortAmount, 15910.84);
-  assert.deepEqual(online.primary, { label: "Fixer le début", href: "/gagne/devis/q3?depuis=accueil" });
+  assert.deepEqual(online.primary, { label: "Fixer le début", href: "/chantiers/devis/q3?depuis=accueil" });
   assert.equal(online.tone, "gagne");
   assert.equal(online.devisRef, `MS${NB}2026-003`);
   assert.equal(online.devisHref, "/chantiers/devis/q3?depuis=accueil");
@@ -383,12 +336,12 @@ test("textes : devis signé en ligne, noté gagné, envoi gagné", () => {
 
   const envoi = signeGeste(
     { ...row("signe", "e1", MS, { amount_ht: 42000, event_at: "2026-10-20T08:00:00Z" }), ref: "envoi", project_id: "p1" },
-    { envoi: { id: "e1", project_id: "p1", company_id: MS, title: "Villa à Thierrens" } },
+    { envoi: { id: "e1", kind: "prise_de_contact", project_id: "p1", company_id: MS, title: "Villa à Thierrens" } },
     ctx(),
   );
   assert.equal(envoi.title, "Fixez le début des travaux : Villa à Thierrens");
   assert.equal(envoi.detail, `Affaire notée gagnée le 20 octobre à${NB}10${NB}h.`);
-  assert.equal(envoi.primary.href, "/gagne/envoi/e1?depuis=accueil");
+  assert.equal(envoi.primary.href, `/chantiers/p1/lettre/${MS}?depuis=accueil`);
   assert.equal(envoi.devisRef, null);
   assert.equal(envoi.devisHref, null);
   assert.equal(envoi.tone, "gagne");
@@ -425,12 +378,12 @@ test("textes : suivi d'un devis en retard et d'un envoi", () => {
   assert.equal(tone("2026-11-12"), "neutre");
   const envoi = suiviGeste(
     { ...row("suivi", "e2", MS, { due_on: TODAY }), ref: "envoi", project_id: "p2" },
-    { envoi: { id: "e2", project_id: "p2", company_id: MS, title: "Transformation d'un rural en deux logements à Moudon" } },
+    { envoi: { id: "e2", kind: "prise_de_contact", project_id: "p2", company_id: MS, title: "Transformation d'un rural en deux logements à Moudon" } },
     ctx(),
   );
   assert.equal(envoi.title, "Faites le point : Transformation d'un rural en deux logements à Moudon");
   assert.equal(envoi.detail, "Action prévue pour MS Charpente et Couverture.");
-  assert.deepEqual(envoi.primary, { label: "Ouvrir le suivi", href: `/projets/p2/offre/${MS}?depuis=accueil` });
+  assert.deepEqual(envoi.primary, { label: "Ouvrir le suivi", href: `/chantiers/p2/lettre/${MS}?depuis=accueil` });
   assert.equal(envoi.late, false);
   assert.equal(envoi.tone, "jour");
   assert.equal(envoi.devisRef, null);
@@ -440,8 +393,8 @@ test("textes : sans suite, avec ou sans e-mail du client, la feuille du Suivi d'
   const r = row("sans_suite", "q6", FS_PLATRE, { amount_ht: 17915.5, event_at: "2026-10-31T18:00:02Z" });
   const geste = sansSuiteGeste(r, quote("q6", FS_PLATRE, "2026-001"), ctx());
   assert.equal(geste.detail, "Envoyé hier à\u00a019\u00a0h, sans prochaine action ni e-mail du client.");
-  assert.deepEqual(geste.primary, { label: "Ouvrir le suivi", href: "/suivi?devis=q6" });
-  assert.deepEqual(geste.secondary, { label: "Ouvrir le devis", href: "/chantiers/devis/q6?depuis=accueil" });
+  assert.deepEqual(geste.primary, { label: "Ouvrir le devis", href: "/chantiers/devis/q6?depuis=accueil" });
+  assert.equal(geste.secondary, null);
   assert.equal(geste.tone, "verifier");
   assert.equal(geste.devisRef, `FSP${NB}2026-001`);
   assert.equal(
@@ -455,21 +408,20 @@ test("textes : feuille des entreprises, une ou plusieurs, avec ou sans trous de 
   // 2 nov. : les 5 fiches sont vides ; 11 trous de fiche dans 4 lettres.
   const many = feuilleGeste(COMPANIES, holes(11, 4), ctx())!;
   assert.equal(many.kind, "mise_en_route");
-  assert.equal(many.title, "Remplissez la feuille des 5 entreprises");
-  assert.equal(many.detail, "Vos réponses rempliront 11 trous dans 4 lettres.");
-  assert.deepEqual(many.primary, { label: "Remplir la feuille", href: "/entreprises/feuille?depuis=accueil" });
-  assert.equal(many.shortLabel, "la feuille des entreprises à remplir");
+  assert.equal(many.title, "Complétez les cartes des 5 entreprises");
+  assert.equal(many.detail, "Vos réponses compléteront 11 passages dans 4 lettres.");
+  assert.deepEqual(many.primary, { label: "Compléter la carte", href: "/entreprises" });
+  assert.equal(many.shortLabel, "les cartes des entreprises à compléter");
   assert.equal(many.tone, "trous");
-  assert.equal(natureDe(many), "Feuille des entreprises");
 
   // Une seule entreprise : sa fiche, la feuille ouverte sur elle ; sans trou dans les lettres, les manques et pas de rouge.
   const ms = company(MS, "MS Charpente et Couverture", ["214"], { signatory_name: "Marc", email: "ms@exemple.ch" });
   const one = feuilleGeste([ms], holes(0, 0), ctx())!;
-  assert.equal(one.title, "Remplissez la fiche de MS Charpente et Couverture");
+  assert.equal(one.title, "Complétez la carte de MS Charpente et Couverture");
   assert.equal(one.detail, "Il manque le téléphone et la localité de base : vos lettres auraient des passages à compléter.");
-  assert.deepEqual(one.primary, { label: "Remplir la feuille", href: `/entreprises/feuille?entreprise=${MS}&depuis=accueil` });
+  assert.deepEqual(one.primary, { label: "Compléter la carte", href: `/carte-entreprise/${MS}` });
   assert.equal(one.tone, "neutre");
-  assert.equal(feuilleGeste([company("x", "APS Concept Carrelage", ["281"])], holes(0, 0), ctx())?.title, "Remplissez la fiche d'APS Concept Carrelage");
+  assert.equal(feuilleGeste([company("x", "APS Concept Carrelage", ["281"])], holes(0, 0), ctx())?.title, "Complétez la carte d'APS Concept Carrelage");
   // Manques de plusieurs entreprises : dans l'ordre de la feuille, chacun une fois.
   const deux = [
     company("a", "A", [], { signatory_name: "X", phone: "1", email: "e", base_locality: null }),
@@ -480,7 +432,7 @@ test("textes : feuille des entreprises, une ou plusieurs, avec ou sans trous de 
   const complete = { signatory_name: "A", phone: "1", email: "e", base_locality: "Lausanne" };
   assert.equal(feuilleGeste([company(MS, "MS", [], complete)], holes(0, 0), ctx()), null);
   assert.equal(feuilleGeste([company(MS, "MS", [], { is_active: false })], holes(0, 0), ctx()), null);
-  assert.equal(feuilleGeste([company(MS, "MS", [], { ...complete, base_locality: "  " })], holes(0, 0), ctx())?.title, "Remplissez la fiche de MS");
+  assert.equal(feuilleGeste([company(MS, "MS", [], { ...complete, base_locality: "  " })], holes(0, 0), ctx())?.title, "Complétez la carte de MS");
 });
 
 test("textes : messages communs prêts sans trou, courrier, relances et documents au singulier et au pluriel", () => {
@@ -490,13 +442,13 @@ test("textes : messages communs prêts sans trou, courrier, relances et document
   assert.equal(prets.title, "Faites partir 3 messages communs");
   assert.equal(prets.detail, "Le premier : fin d'enquête dans 4 jours.");
   assert.equal(prets.shortLabel, "3 messages communs à envoyer");
-  assert.deepEqual(prets.primary, { label: "Ouvrir les messages", href: "/a-valider" });
+  assert.deepEqual(prets.primary, { label: "Ouvrir vos lettres et offres", href: "/lettres-et-offres" });
   assert.equal(prets.tone, "bientot");
   // Toutes les lettres attendent au courrier : le bouton mène au courrier à poster (décision 7d).
   const letter = readyGeste([{ status: "a_imprimer", window: thursday }], ready(1, 1), ctx())!;
   assert.equal(letter.title, "Postez 1 lettre");
   assert.equal(letter.shortLabel, "1 lettre à poster");
-  assert.deepEqual(letter.primary, { label: "Ouvrir le courrier", href: "/tri/courrier" });
+  assert.deepEqual(letter.primary, { label: "Ouvrir les lettres à imprimer", href: "/lettres-a-imprimer" });
   const today = readyGeste([{ status: "pret", window: { date: TODAY, label: "Délai d'offre" } }], ready(1, 0), ctx())!;
   assert.equal(today.kind, "urgent");
   assert.equal(today.title, "Faites partir 1 message commun");
@@ -537,9 +489,9 @@ test("textes : messages communs prêts sans trou, courrier, relances et document
   assert.equal(sansUrgence.detail, "Le premier : fin d'enquête le 11 nov. 1 à compléter avant l'envoi.");
   assert.equal(sansUrgence.due?.date, "2026-11-11");
 
-  assert.equal(relancesGeste(3)?.title, "Validez 3 relances");
-  assert.equal(relancesGeste(1)?.title, "Validez 1 relance");
-  assert.equal(relancesGeste(1)?.shortLabel, "1 relance à valider");
+  assert.equal(relancesGeste(3)?.title, "Relisez 3 relances");
+  assert.equal(relancesGeste(1)?.title, "Relisez 1 relance");
+  assert.equal(relancesGeste(1)?.shortLabel, "1 relance à relire");
   assert.equal(relancesGeste(1)?.tone, "neutre");
   assert.equal(relancesGeste(0), null);
 
@@ -559,7 +511,7 @@ test("textes : lettres prêtes et questions prêtes (pièces d'abord)", () => {
   const two = brouillonsGeste(2)!;
   assert.equal(two.title, "Relisez 2 lettres prêtes à partir");
   assert.equal(two.detail, "Rien à compléter.");
-  assert.deepEqual(two.primary, { label: "Relire", href: "/a-valider?vue=lettres" });
+  assert.deepEqual(two.primary, { label: "Relire", href: "/lettres-et-offres?famille=lettres_a_relire" });
   assert.equal(two.shortLabel, "2 lettres prêtes");
   assert.equal(brouillonsGeste(1)?.title, "Relisez 1 lettre prête à partir");
   assert.equal(brouillonsGeste(1)?.shortLabel, "1 lettre prête");
@@ -569,10 +521,9 @@ test("textes : lettres prêtes et questions prêtes (pièces d'abord)", () => {
   assert.equal(four.kind, "questions");
   assert.equal(four.title, "Envoyez les questions de 4 offres");
   assert.equal(four.detail, "Les questions ont leur propre délai sur simap.");
-  assert.deepEqual(four.primary, { label: "Voir les questions", href: "/a-valider?vue=questions" });
+  assert.deepEqual(four.primary, { label: "Voir les questions", href: "/lettres-et-offres?famille=offres_a_preparer" });
   assert.equal(four.shortLabel, "4 offres aux questions prêtes");
   assert.equal(questionsGeste(1)?.title, "Envoyez les questions de 1 offre");
-  assert.equal(natureDe(four), "Questions prêtes");
   // Les questions passent juste après les lettres prêtes.
   assert.deepEqual(
     orderGestures([four, two]).map((g) => g.kind),
@@ -580,20 +531,11 @@ test("textes : lettres prêtes et questions prêtes (pièces d'abord)", () => {
   );
 });
 
-test("tons : la bande de chaque ton ; le rouge seulement pour aujourd'hui et les trous", () => {
-  assert.equal(tonBande("jour"), "plein");
-  assert.equal(tonBande("trous"), "plein");
-  assert.equal(tonBande("bientot"), "fin");
-  assert.equal(tonBande("verifier"), "verifier");
-  assert.equal(tonBande("gagne"), "gagne");
-  assert.equal(tonBande("sorti"), "sorti");
-  assert.equal(tonBande("neutre"), "aucune");
-});
-
 /** Poste de devis : prix et total, ou sans prix (« À chiffrer »). */
 function poste(designation: string, unitPrice: number | null, total: number | null) {
   return { cfc: "281.6", designation, quantity: 1, unit: "m2", unit_price: unitPrice, total };
 }
+
 
 test("textes : devis prêt, avec ou sans postes sans prix, « Ne pas l'envoyer »", () => {
   const r = row("devis_pret", "q7", APS, { amount_ht: 136.8, event_at: "2026-10-31T22:57:15Z" });
@@ -657,7 +599,7 @@ test("textes : offre gardée, titre en casse de phrase, délai, brouillon commen
   assert.ok(sixty.length <= 70);
   assert.equal(geste.detail, "Gardé au tri hier à\u00a010\u00a0h\u00a015.");
   assert.deepEqual(geste.due, { date: "2026-11-04T10:00:00Z", label: "Délai d'offre", kind: "fenetre", passe: "Délai d'offre passé" });
-  assert.deepEqual(geste.primary, { label: "Préparer l'offre", href: "/projets/p9?depuis=accueil#offres" });
+  assert.deepEqual(geste.primary, { label: "Préparer l'offre", href: "/chantiers/p9?depuis=accueil#offres" });
   assert.deepEqual(geste.companies.map((c) => c.id), [MS, FS_PLATRE]);
   assert.equal(geste.amount, null);
   assert.equal(geste.dismissQuoteId, null);
@@ -668,7 +610,7 @@ test("textes : offre gardée, titre en casse de phrase, délai, brouillon commen
   // Brouillon commencé par l'entreprise de la ligne : on l'ouvre.
   const started = offreGardeeGeste({ ...r, company_id: FS_PLATRE }, kept({ drafts: [{ id: "d1", company_id: FS_PLATRE, status: "brouillon" }] }), ctx());
   assert.equal(started.detail, "Gardé au tri hier à\u00a010\u00a0h\u00a015. Offre commencée, à compléter.");
-  assert.deepEqual(started.primary, { label: "Ouvrir l'offre", href: `/projets/p9/offre/${FS_PLATRE}?depuis=accueil` });
+  assert.deepEqual(started.primary, { label: "Ouvrir l'offre", href: `/chantiers/p9/offre/${FS_PLATRE}?depuis=accueil` });
 
   // Décision sans entreprise : company_id nul, pas de sceau.
   const none = offreGardeeGeste({ ...r, company_id: null }, kept({ company_ids: [] }), ctx());
@@ -767,8 +709,8 @@ test("base locale : les choses à faire avec les nombres du 2 novembre, dans l'o
       "Répondez à votre client",
       "Fixez le début des travaux avec Client Exemple",
       "Fixez le début des travaux avec votre client",
-      "Remplissez la feuille des 5 entreprises",
-      "Tri : 22 décisions, dont 2 liasses",
+      "Complétez les cartes des 5 entreprises",
+      "Tri : 22 décisions, dont 2 groupes à mettre de côté",
       "Envoyez les questions de 4 offres",
       "Envoyez le devis de Jean-Pierre Kuntzer",
       "Donnez une suite au devis de votre client",
@@ -790,19 +732,14 @@ test("base locale : les choses à faire avec les nombres du 2 novembre, dans l'o
   assert.deepEqual(gestures[6].amount, { value: 136.8, tax: "HT" });
   assert.equal(gestures[6].dismissQuoteId, "d309f335-5334-4ee7-9348-c0f2efebfdc7");
   assert.deepEqual(gestures[7].amount, { value: 17915.5, tax: "HT" });
-  assert.equal(gestures[7].primary.href, "/suivi?devis=dc4b07c1-0267-4574-ac8b-9ce8dff88ddb");
+  assert.equal(gestures[7].primary.href, "/chantiers/devis/dc4b07c1-0267-4574-ac8b-9ce8dff88ddb?depuis=accueil");
   assert.deepEqual(gestures[8].amount, { value: 2800.2, tax: "HT" });
-  assert.equal(gestures[3].detail, "Vos réponses rempliront 11 trous dans 4 lettres.");
+  assert.equal(gestures[3].detail, "Vos réponses compléteront 11 passages dans 4 lettres.");
   assert.equal(gestures[4].detail, "39 ont fermé hier sans décision.");
   // Sigles des devis.
   assert.deepEqual(
     gestures.map((g) => g.devisRef),
     [`MS${NB}2026-002`, `MS${NB}2026-001`, `MS${NB}2026-003`, null, null, null, `APS${NB}2026-001`, `FSP${NB}2026-001`, `FSP${NB}2026-002`],
-  );
-  // Rouge plein : le Tri (21 chantiers ferment aujourd'hui) et la feuille (11 trous), rien d'autre.
-  assert.deepEqual(
-    gestures.filter((g) => tonBande(g.tone) === "plein").map((g) => g.kind),
-    ["mise_en_route", "tri"],
   );
   assert.deepEqual(
     gestures.map((g) => g.tone),
@@ -813,7 +750,7 @@ test("base locale : les choses à faire avec les nombres du 2 novembre, dans l'o
   // Alerte du matin : les deux devis signés qui suivent la question n'en font qu'un.
   assert.equal(
     `Puis : ${alertLabels(gestures).join(" et ")}.`,
-    "Puis : 2 devis signés à planifier et la feuille des entreprises à remplir.",
+    "Puis : 2 devis signés à planifier et les cartes des entreprises à compléter.",
   );
 });
 
@@ -994,63 +931,6 @@ test("ailleurs : questions prêtes, relances et clients des autres entreprises ;
   assert.deepEqual(ailleursDe(TOUTES_6_NOV, TOUTES_6_NOV), { choses: 0, clients: 0 });
 });
 
-test("ailleurs : textes de la rangée de l'accueil (court, long, lus avant et après), espaces insécables avant « : »", () => {
-  const X = "MS Charpente";
-  // Le lecteur d'écran lit le texte affiché, court ou long, entre ces deux phrases : le nom lu contient toujours le texte vu.
-  const LU = { luAvant: "Vous travaillez pour MS Charpente.", luApres: "Afficher toutes les entreprises" };
-  assert.deepEqual(ailleursTextes(X, { choses: 0, clients: 0 }), {
-    court: "Ailleurs, rien à faire pour l'instant",
-    long: "Pour MS Charpente. Ailleurs, rien à faire pour l'instant.",
-    ...LU,
-  });
-  assert.deepEqual(ailleursTextes(X, { choses: 1, clients: 0 }), {
-    court: `Ailleurs${NB}: 1 chose à faire`,
-    long: `Pour MS Charpente. Ailleurs${NB}: 1 chose à faire pour d'autres entreprises.`,
-    ...LU,
-  });
-  // Le 6 nov., pour MS.
-  assert.deepEqual(ailleursTextes(X, { choses: 4, clients: 0 }), {
-    court: `Ailleurs${NB}: 4 choses à faire`,
-    long: `Pour MS Charpente. Ailleurs${NB}: 4 choses à faire pour d'autres entreprises.`,
-    ...LU,
-  });
-  assert.deepEqual(ailleursTextes(X, { choses: 3, clients: 1 }), {
-    court: `Ailleurs${NB}: 3 choses, dont 1 client`,
-    long: `Pour MS Charpente. Ailleurs${NB}: 3 choses à faire pour d'autres entreprises, dont 1 client qui attend une réponse.`,
-    ...LU,
-  });
-  assert.equal(ailleursTextes(X, { choses: 1, clients: 1 }).court, `Ailleurs${NB}: 1 chose, dont 1 client`);
-  assert.deepEqual(ailleursTextes(X, { choses: 5, clients: 2 }), {
-    court: `Ailleurs${NB}: 5 choses, dont 2 clients`,
-    long: `Pour MS Charpente. Ailleurs${NB}: 5 choses à faire pour d'autres entreprises, dont 2 clients qui attendent une réponse.`,
-    ...LU,
-  });
-  // Jamais « rien ne vous attend » à propos d'ailleurs.
-  for (const n of [0, 1, 4]) assert.equal(Object.values(ailleursTextes(X, { choses: n, clients: 0 })).some((t) => t.includes("rien ne vous attend")), false);
-});
-
-test("ailleurs : ligne des échéances de « Cette semaine » et de l'Agenda, « aujourd'hui » à part", () => {
-  assert.equal(ailleursEcheances(0, 0, "semaine"), null);
-  assert.deepEqual(ailleursEcheances(1, 0, "semaine"), { avant: `Ailleurs${NB}: 1 échéance cette semaine pour d'autres entreprises.`, rouge: null, apres: "" });
-  assert.deepEqual(ailleursEcheances(5, 2, "semaine"), {
-    avant: `Ailleurs${NB}: 5 échéances cette semaine pour d'autres entreprises, dont 2 `,
-    rouge: "aujourd'hui",
-    apres: ".",
-  });
-  // Agenda (cahier v3.5, § 10.3) : la phrase suit « Les 60 prochains jours pour MS Charpente : … ».
-  assert.deepEqual(ailleursEcheances(5, 2, "jours60"), {
-    avant: `Ailleurs${NB}: 5 échéances pour d'autres entreprises dans ces 60 jours, dont 2 `,
-    rouge: "aujourd'hui",
-    apres: ".",
-  });
-  assert.deepEqual(ailleursEcheances(1, 0, "jours60"), { avant: `Ailleurs${NB}: 1 échéance pour d'autres entreprises dans ces 60 jours.`, rouge: null, apres: "" });
-});
-
-test("journée bouclée : le titre nomme l'entreprise choisie", () => {
-  assert.equal(journeeBoucleeTitre(null), "Journée bouclée");
-  assert.equal(journeeBoucleeTitre("MS Charpente"), "Journée bouclée pour MS Charpente");
-});
-
 test("feuille des entreprises : avec une entreprise choisie, la ligne ne nomme qu'elle ; sans, les 5", () => {
   const input = (entreprise: string | null) => ({
     today: TODAY,
@@ -1068,14 +948,70 @@ test("feuille des entreprises : avec une entreprise choisie, la ligne ne nomme q
   });
   const feuille = (entreprise: string | null) => buildGestures(input(entreprise)).find((g) => g.kind === "mise_en_route")!;
   const ms = feuille(MS);
-  assert.equal(ms.title, "Remplissez la fiche de MS Charpente et Couverture");
-  assert.deepEqual(ms.primary, { label: "Remplir la feuille", href: `/entreprises/feuille?entreprise=${MS}&depuis=accueil` });
+  assert.equal(ms.title, "Complétez la carte de MS Charpente et Couverture");
+  assert.deepEqual(ms.primary, { label: "Compléter la carte", href: `/carte-entreprise/${MS}` });
   assert.deepEqual(
     ms.companies.map((c) => c.id),
     [MS],
   );
-  assert.equal(ms.detail, "Vos réponses rempliront 6 trous dans 2 lettres.");
+  assert.equal(ms.detail, "Vos réponses compléteront 6 passages dans 2 lettres.");
   const toutes = feuille(null);
-  assert.equal(toutes.title, "Remplissez la feuille des 5 entreprises");
+  assert.equal(toutes.title, "Complétez les cartes des 5 entreprises");
   assert.equal(toutes.companies.length, 5);
+});
+
+test("relances : « Relisez N relances » ne compte que les lettres et les offres ; une relance de devis va avec son devis", () => {
+  const input = (aValider: number, relancesDeDevis?: number) => ({
+    today: TODAY,
+    counts: counts({ followups_to_validate: aValider }),
+    tri: tri(0, 0),
+    companies: COMPANIES,
+    letters: LETTERS,
+    rows: [],
+    quotes: [],
+    envois: [],
+    messages: [],
+    ready: [],
+    documents: [],
+    entreprise: null,
+    relancesDeDevis,
+  });
+  const relances = (aValider: number, devis?: number) => buildGestures(input(aValider, devis)).find((g) => g.kind === "relances");
+  // La tâche du matin a proposé la relance d'un devis, et rien d'autre : pas de « Relisez 1 relance » vers une liste vide.
+  assert.equal(relances(1, 1), undefined);
+  // Trois relances à valider, dont une d'un devis : deux de lettres ou d'offres, vers leur famille « à relancer ».
+  const deux = relances(3, 1)!;
+  assert.equal(deux.title, "Relisez 2 relances");
+  assert.equal(deux.primary.href, "/lettres-et-offres?famille=a_relancer");
+  assert.equal(relances(2)?.title, "Relisez 2 relances");
+});
+
+test("lettres à relancer : une fois lu, le nombre de la liste ouverte remplace les relances préparées (un seul nombre par sujet)", () => {
+  const input = (aValider: number, aRelancer?: number | null) => ({
+    today: TODAY,
+    counts: counts({ followups_to_validate: aValider }),
+    tri: tri(0, 0),
+    companies: COMPANIES,
+    letters: LETTERS,
+    rows: [],
+    quotes: [],
+    envois: [],
+    messages: [],
+    ready: [],
+    documents: [],
+    entreprise: null,
+    aRelancer,
+  });
+  const relances = (aValider: number, aRelancer?: number | null) => buildGestures(input(aValider, aRelancer)).filter((g) => g.kind === "relances");
+  const quatre = relances(2, 4);
+  assert.equal(quatre.length, 1);
+  assert.equal(quatre[0].title, "Relancez 4 lettres et offres");
+  assert.equal(quatre[0].shortLabel, "4 lettres et offres à relancer");
+  assert.equal(quatre[0].primary.href, "/lettres-et-offres?famille=a_relancer");
+  assert.equal(relances(0, 1)[0].title, "Relancez 1 lettre ou offre");
+  // La liste est vide : pas de geste, même avec une relance préparée.
+  assert.deepEqual(relances(3, 0), []);
+  // Pas encore lu : « Relisez N relances », comme aujourd'hui.
+  assert.equal(relances(2, null)[0].title, "Relisez 2 relances");
+  assert.equal(relances(2)[0].title, "Relisez 2 relances");
 });

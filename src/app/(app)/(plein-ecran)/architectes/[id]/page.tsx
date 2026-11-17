@@ -12,6 +12,7 @@ import { Pastille, type TonPastille } from "@/kit/pastille";
 import { requireUser } from "@/lib/auth";
 import { relativeDateTime, shortDate } from "@/lib/format";
 import { withOrigin } from "@/lib/origins";
+import { lienDeLaLettre } from "@/lettres/lien-de-la-lettre";
 import { displayHeading } from "@/lib/sentence-case";
 import { UUID_RE } from "@/lib/validation";
 import { OUTCOMES, type OutcomeCode } from "@/offers/outcomes";
@@ -198,7 +199,7 @@ export default async function ArchitectPage({ params }: { params: Promise<{ id: 
               return (
                 <Ligne
                   key={d.id}
-                  href={withOrigin(`/projets/${d.project_id}/offre/${d.company_id}`, "architecte", id)}
+                  href={withOrigin(lienDeLaLettre(d), "architecte", id)}
                   pastille={d.kind === "offre" ? <FileText /> : <Send />}
                   titre={displayHeading(d.projects, { fallback: "Chantier" })}
                   // L'adresse à laquelle elle est partie : l'e-mail du bureau a pu changer depuis.

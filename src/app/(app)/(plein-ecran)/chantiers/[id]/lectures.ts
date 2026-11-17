@@ -8,7 +8,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
 import { decisionPour, type LigneTri } from "@/triage/decisions-lues";
 import { placeIsStale, readPlace, schedulePlaceRefresh } from "@/places/store";
-import { readNearby } from "@/app/(app)/(coque)/projets/[id]/lieu-autour";
+import { readNearby } from "@/app/(app)/_lieu/lieu-autour";
 
 // Ce que la page d'un chantier lit en plus de sa ligne du rail : les mêmes lectures que l'ancienne fiche
 // (projets/[id]/page.tsx), avec les mêmes colonnes, faites avec le client de l'utilisateur. Le rail ne rend pas encore

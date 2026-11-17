@@ -207,3 +207,31 @@ test("20261117460000 : une offre à préparer dont la relance est due, dans les 
   const devis = ligne("est_elle_partie", 4, { draft_id: null, quote_id: "q1", partie_sorte: "relance_devis" } as Partial<LigneLettres>);
   assert.equal(nombreDeLettresEtOffres([...lignes, deuxieme, devis]), 4);
 });
+
+test("petites gênes (2) : ouvert depuis « Vos lettres et offres », le retour ramène à la liste, à la famille d'où l'on vient", async () => {
+  const { lienFamilleDepuisLaListe, lienLigneDansLaFamille } = await import("./vos-lettres");
+  const { retourDeLaFamille } = await import("./retour");
+  const { retourDuDevis } = await import("../app/(app)/(plein-ecran)/chantiers/devis/[quoteId]/cle");
+  const a = ligne("a_relancer", 1);
+  const b = ligne("a_relancer", 2);
+  // Une famille de plusieurs lignes : sa liste, qui sait d'où l'on vient ; son retour mène à la liste entière.
+  assert.equal(lienFamilleDepuisLaListe("a_relancer", [a, b]), "/lettres-et-offres?famille=a_relancer&depuis=liste");
+  assert.deepEqual(retourDeLaFamille("liste"), { href: "/lettres-et-offres", label: "Vos lettres et offres" });
+  assert.deepEqual(retourDeLaFamille(undefined), { href: "/", label: "Aujourd'hui" });
+  // Une famille d'une seule ligne : la lettre, avec le retour vers la liste entière (plus vers le chantier).
+  assert.equal(lienFamilleDepuisLaListe("a_relancer", [a]), "/chantiers/p1/lettre/c1?depuis=accueil&retour=%2Flettres-et-offres");
+  assert.equal(lienFamilleDepuisLaListe("lettres_a_imprimer", [ligne("lettres_a_imprimer", 1)]), "/lettres-a-imprimer");
+  // Dans une famille : la lettre ramène à cette famille, qui garde son propre retour.
+  assert.equal(lienLigneDansLaFamille(a, "a_relancer", "liste"), "/chantiers/p1/lettre/c1?depuis=accueil&retour=%2Flettres-et-offres%3Ffamille%3Da_relancer%26depuis%3Dliste");
+  assert.equal(lienLigneDansLaFamille(a, "a_relancer", null), "/chantiers/p1/lettre/c1?depuis=accueil&retour=%2Flettres-et-offres%3Ffamille%3Da_relancer");
+  // La relance d'un devis : sa page lit « depuis » ; elle ramène à la famille, plus à Aujourd'hui.
+  const devis = ligne("est_elle_partie", 3, { partie_sorte: "relance_devis", draft_id: null, project_id: null, kind: "devis", quote_id: "q1" } as Partial<LigneLettres>);
+  const lien = lienLigneDansLaFamille(devis, "est_elle_partie", null);
+  assert.equal(lien, "/chantiers/devis/q1?relance=1&depuis=%2Flettres-et-offres%3Ffamille%3Dest_elle_partie");
+  const depuis = new URLSearchParams(lien.split("?")[1]).get("depuis");
+  assert.deepEqual(retourDuDevis(depuis, null), { href: "/lettres-et-offres?famille=est_elle_partie", label: "la liste", arriere: true });
+  assert.equal(new URLSearchParams(lienFamilleDepuisLaListe("est_elle_partie", [devis]).split("?")[1]).get("depuis"), "/lettres-et-offres");
+  // Jamais une autre adresse, ni un autre écran de l'application, par « depuis ».
+  assert.equal(retourDuDevis("https://exemple.ch", null).href, "/chantiers?etape=devis");
+  assert.equal(retourDuDevis("/chantiers/p1", null).href, "/chantiers?etape=devis");
+});

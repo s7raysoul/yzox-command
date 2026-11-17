@@ -9,6 +9,7 @@ import { decisionPour, parChantier, type LigneTri } from "@/triage/decisions-lue
 import { lotOwnership, procurementLots } from "./lots";
 import { parseTime, zurichDate, zurichToUtc } from "./time";
 import { lienDuDevis } from "@/quotes/lien-du-devis";
+import { lienDeLaLettre } from "@/lettres/lien-de-la-lettre";
 
 // Échéances de l'agenda : délais d'offre, dates clés des dossiers, fins d'enquête, actions du suivi, documents à renouveler,
 // débuts des travaux des affaires gagnées. Chaque échéance porte ses entreprises (sceaux) et, pour un délai d'offre, ses
@@ -145,7 +146,7 @@ export async function buildAgendaEvents(
     client
       .from("offer_drafts")
       .select(
-        "id, project_id, company_id, next_action_on, outcome_note, projects(title, description, nature, project_analyses(summary)), companies(name), project_contacts(company_ids)",
+        "id, kind, project_id, company_id, next_action_on, outcome_note, projects(title, description, nature, project_analyses(summary)), companies(name), project_contacts(company_ids)",
       )
       .eq("status", "envoye")
       // Message commun : la prochaine action est sur la ligne de l'entreprise signataire.
@@ -326,8 +327,8 @@ export async function buildAgendaEvents(
         detail: note || undefined,
         mandatory: k.mandatory === true,
         projectId: d.project_id,
-        // La fiche du dossier et le chiffrage ne sont encore que sur la fiche complète (ancien écran), pas sur la page du chantier.
-        href: `/projets/${d.project_id}?fiche=complete#dossier`,
+        // Le dossier d'appel d'offres sur la page du chantier (son repli « Le dossier d'appel d'offres », #dossier).
+        href: `/chantiers/${d.project_id}#dossier`,
         // Ni sceau ni nom sur la ligne (inchangée) : les entreprises du chantier ne servent qu'au filtre.
         pourEntreprises: concernees(d.project_id),
       });
@@ -383,7 +384,7 @@ export async function buildAgendaEvents(
       detail: a.outcome_note ? clip(a.outcome_note, 300) : undefined,
       mandatory: false,
       projectId: a.project_id,
-      href: `/projets/${a.project_id}/offre/${a.company_id}`,
+      href: lienDeLaLettre(a),
       companyIds: [a.company_id],
       // Message commun : l'action vaut pour toutes ses entreprises (règle « envoi »), la ligne garde le sceau du signataire.
       ...(a.project_contacts && { pourEntreprises: a.project_contacts.company_ids }),
@@ -400,7 +401,7 @@ export async function buildAgendaEvents(
       title: `Action : ${q.companies?.name ?? "Entreprise"} — ${clip(q.title, 140)}`,
       detail: q.outcome_note ? `${label} : ${clip(q.outcome_note, 300)}` : label,
       mandatory: false,
-      href: lienDuDevis(q.id, "agenda"),
+      href: lienDuDevis(q.id),
       companyIds: [q.company_id],
       quoteNumber: q.number,
     });
@@ -441,7 +442,7 @@ export async function buildAgendaEvents(
       title: `Début des travaux — ${clip(q.client_name?.trim() || q.accepted_title || q.title, 140)}`,
       detail: q.companies?.name ?? undefined,
       mandatory: false,
-      href: `/gagne/devis/${q.id}`,
+      href: lienDuDevis(q.id),
       companyIds: [q.company_id],
       quoteNumber: q.number,
     });
@@ -456,8 +457,8 @@ export async function buildAgendaEvents(
       detail: d.companies?.name ?? undefined,
       mandatory: false,
       projectId: d.project_id,
-      // Une offre : sa page dans la nouvelle interface (l'ancienne page refuse une offre déposée jamais partie).
-      href: d.kind === "offre" ? `/chantiers/${d.project_id}/offre/${d.company_id}` : `/gagne/envoi/${d.id}`,
+      // La page de la lettre ou de l'offre dans la nouvelle interface (la carte « Début des travaux » y est).
+      href: lienDeLaLettre(d),
       companyIds: [d.company_id],
       // Envoi d'un message commun : gagné pour toutes ses entreprises, comme au Suivi (règle « envoi »).
       ...(d.project_contacts && { pourEntreprises: d.project_contacts.company_ids }),

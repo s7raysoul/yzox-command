@@ -17,11 +17,11 @@ import { ScoreBars } from "@/components/ui/score";
 import { PLACEHOLDER_ERROR, contactMailto, placeholderCount, sentTexts, type ContactContent } from "@/contacts/content";
 import { shortDate } from "@/lib/format";
 import { isEmail } from "@/lib/validation";
-import { ConfirmSendDialog } from "../../../a-valider/send-controls";
-import { lowerFirst } from "@/app/(app)/tri/labels";
+import { ConfirmSendDialog } from "./send-controls";
+import { lowerFirst } from "@/lib/libelles";
 import { ReturnCheck, rememberOutbound } from "../../../tri/return-check";
 import { useRefreshWhile } from "../../../tri/use-refresh-while";
-import { ignoreContact, regenerateContact, saveContact, type ContactActionState } from "./actions";
+import { ignoreContact, regenerateContact, saveContact, type ContactActionState } from "@/app/(app)/_lettres/lettre-commune-actions";
 
 type Channel = "email" | "courrier" | "telephone";
 
@@ -242,7 +242,7 @@ export function ContactEditor({
       );
   } else if (contact.status === "a_imprimer" && channel === "courrier" && !dirty) {
     primary = (
-      <ButtonLink href="/tri/courrier" variant="primary" icon={<Mailbox aria-hidden />} className="max-sm:order-first max-sm:w-full">
+      <ButtonLink href="/lettres-a-imprimer" variant="primary" icon={<Mailbox aria-hidden />} className="max-sm:order-first max-sm:w-full">
         Voir le courrier à poster
       </ButtonLink>
     );
@@ -297,7 +297,7 @@ export function ContactEditor({
         <Notice tone="success" icon={<CircleCheck aria-hidden />}>
           {sentence(`Envoyé${contact.sentAt ? ` le ${shortDate(contact.sentAt, today)}` : ""}${contact.sentVia ? ` ${VIA_LABELS[contact.sentVia] ?? ""}` : ""}`)}
           {contact.nextActionOn && ` ${sentence(`Prochaine action le ${shortDate(contact.nextActionOn, today)}`)}`}{" "}
-          <Link href="/suivi" className="font-medium underline">
+          <Link href="/chantiers?etape=contacte" className="font-medium underline">
             Voir le suivi
           </Link>
         </Notice>

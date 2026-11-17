@@ -5,61 +5,9 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   // Indicateur « N » de développement masqué : il recouvrait le menu du compte (les erreurs restent affichées).
   devIndicators: false,
-  // Lot 3 de la v4 : la liste des chantiers par étape et la page d'un chantier remplacent l'ancienne liste et l'ancienne fiche.
-  // Les anciennes adresses (e-mails, notifications, calendrier, anciens écrans) mènent aux nouvelles, requête comprise ; le
-  // fragment (#dossier) suit dans le navigateur. Reste sur l'ancien écran, tant qu'elle n'existe que là : la fiche complète (?fiche=complete : dossier d'appel d'offres et aide
-  // au chiffrage, ouverts depuis la nouvelle page). Les sous-pages (/contact, /offre/…) ne bougent pas.
-  // Lot 11 (une décision par entreprise) : l'ancien Tri ne décide plus ; /tri mène à Nouveau. /tri/courrier reste.
-  async redirects() {
-    return [
-      {
-        source: "/tri",
-        destination: "/chantiers?etape=nouveau",
-        permanent: false,
-      },
-      {
-        source: "/projets",
-        destination: "/chantiers",
-        permanent: false,
-        missing: [
-          { type: "query", key: "q" },
-          { type: "query", key: "commune" },
-        ],
-      },
-      // Lot 7a : la recherche dans l'ancienne liste (?q=, ?commune=) mène à l'écran Chercher, qui cherche sur la page même. Les
-      // autres valeurs de l'adresse suivent (Next les recopie) ; Chercher ne lit que q.
-      {
-        source: "/projets",
-        destination: "/chercher",
-        permanent: false,
-        has: [{ type: "query", key: "q" }],
-      },
-      // Une commune avec son canton : sa liste dans Chantiers (chantiers_page p_commune p_canton) ; sans canton, Chercher.
-      {
-        source: "/projets",
-        destination: "/chantiers",
-        permanent: false,
-        has: [
-          { type: "query", key: "commune" },
-          { type: "query", key: "canton" },
-        ],
-        missing: [{ type: "query", key: "q" }],
-      },
-      {
-        source: "/projets",
-        destination: "/chercher?q=:commune",
-        permanent: false,
-        has: [{ type: "query", key: "commune", value: "(?<commune>.+)" }],
-        missing: [{ type: "query", key: "q" }],
-      },
-      {
-        source: "/projets/:id",
-        destination: "/chantiers/:id",
-        permanent: false,
-        missing: [{ type: "query", key: "fiche" }],
-      },
-    ];
-  },
+  // Aucun renvoi ici : ceux de next.config.ts passent avant le proxy, donc aussi sur l'adresse des devis d'un client, où ils
+  // montreraient l'outil. Les anciennes adresses (/tri, /projets, /projets/{id}…) sont des pages qui renvoient, après le proxy
+  // (src/lib/renvois.ts).
   // Hôtes de l'application figés au build (src/lib/hotes.ts) : le proxy les connaît même s'il tourne là où les variables
   // du site ne sont pas lues ; la valeur lue à l'exécution passe d'abord. SITE_NAME : nom Netlify du site, fourni au build.
   env: {

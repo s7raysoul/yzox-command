@@ -1,5 +1,5 @@
 import type { ChampCarte } from "@/companies/carte";
-import { joinFr } from "@/app/(app)/tri/labels";
+import { joinFr } from "@/lib/libelles";
 
 // Ce que dit le message après « Enregistrer la carte » (lot 4, G3 ; étape 9, N5), module pur : avec l'élision (« Carte
 // d'Uniform »), et ce que le bloc de signature contient vraiment. Le bloc (signatureBlock, src/offers/emails.ts) est la

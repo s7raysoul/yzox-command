@@ -75,9 +75,8 @@ const OUTILS: Outil[] = [
 // Écrans qui servent moins souvent, gardés à portée (ils étaient sur l'ancienne page Chercher).
 const AUSSI: Outil[] = [
   { href: "/lettres-a-imprimer", titre: "Lettres à imprimer", detail: "Les lettres qui partent par la poste", icone: Printer },
-  { href: "/a-valider", titre: "Lettres et relances à relire", detail: "Avant qu'elles partent", icone: Mail },
-  // Lot 5 (choix du patron) : les devis vivent dans Chantiers › Devis, rangés par état ; l'ancien « Suivi des devis » reste
-  // dans la palette de recherche.
+  { href: "/lettres-et-offres", titre: "Vos lettres et offres", detail: "À relire, à relancer, avant qu'elles partent", icone: Mail },
+  // Lot 5 (choix du patron) : les devis vivent dans Chantiers › Devis, rangés par état.
   { href: "/chantiers?etape=devis", titre: "Vos devis", detail: "À finir, envoyés, signés, perdus", icone: FileText },
   { href: "/equipe", titre: "Équipe", detail: "Membres et invitations", icone: Users },
 ];

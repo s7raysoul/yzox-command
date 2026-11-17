@@ -6,7 +6,7 @@ import { test } from "node:test";
 // La bibliothèque de prix depuis un devis (décision du patron du 17.11.2026) : seul le geste « L'ajouter à ma bibliothèque »
 // / « Mettre à jour le prix », confirmé, l'écrit ; jamais un enregistrement du devis. Contrôle sur le code (aucune base).
 
-const ACTIONS = "src/app/(app)/(coque)/entreprises/[id]/devis/actions.ts";
+const ACTIONS = "src/app/(app)/_devis/devis-actions.ts";
 const source = readFileSync(join(process.cwd(), ACTIONS), "utf8");
 
 /** Corps d'une fonction exportée du fichier, jusqu'à la suivante. */
@@ -24,7 +24,7 @@ test("bibliothèque : seule savePriceToLibrary écrit price_items, et seulement 
   const garde = corps("savePriceToLibrary");
   const confirmation = garde.indexOf("if (input?.confirme !== true)");
   assert.ok(confirmation > 0 && confirmation < garde.indexOf('from("price_items")'), "la confirmation vient avant toute lecture ou écriture");
-  for (const nom of ["saveQuote", "duplicateQuote", "deleteQuote", "sendQuoteAction"]) assert.equal(corps(nom).includes("price_items"), false, nom);
+  for (const nom of ["saveQuote", "deleteQuote", "sendQuoteAction"]) assert.equal(corps(nom).includes("price_items"), false, nom);
 });
 
 test("bibliothèque : les actions v4 du devis ne l'écrivent jamais (proposerDesPrix la lit seulement)", () => {

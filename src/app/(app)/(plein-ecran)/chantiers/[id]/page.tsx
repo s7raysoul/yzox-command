@@ -54,8 +54,8 @@ import { Pastille } from "@/kit/pastille";
 import { lireReecritureDeLaLettre } from "@/app/(app)/_lettres/actions";
 import { Repli } from "@/kit/repli";
 import { Decisions, type EntrepriseCourte } from "@/app/(app)/_decisions/decisions";
-import { LieuEntete } from "@/app/(app)/(coque)/projets/[id]/lieu-entete";
-import { LieuRefresh } from "@/app/(app)/(coque)/projets/[id]/lieu-refresh";
+import { LieuEntete } from "@/app/(app)/_lieu/lieu-entete";
+import { LieuRefresh } from "@/app/(app)/_lieu/lieu-refresh";
 import { BarreChantier, PreparerPour, RemettreATrier } from "./barre";
 import { LaLettre } from "./la-lettre";
 import { montantDeLaLigne, sansDevisPerduEnSigne } from "@/chantiers/montant-ligne";
@@ -67,7 +67,7 @@ import { texteFacon } from "@/offres/bordereau";
 import { lireFiche, lireProjet, type Fiche } from "./lectures";
 import { Notes } from "./notes";
 import { envoiEnSuspens, etatEnvoi, texteEnvoi } from "@/offers/texte-envoi";
-import { EnvoiNonConfirme } from "@/app/(app)/(coque)/projets/[id]/offre/envoi-non-confirme";
+import { EnvoiNonConfirme } from "@/app/(app)/_lettres/envoi-non-confirme";
 import { OuvrirAncre } from "./ancre";
 import { lireReprises } from "@/app/(app)/_decisions/reprise-lecture";
 import { etatRedactions, type EtatRedactions } from "./redactions";
@@ -118,7 +118,7 @@ function retourDe(
     return { href: etape ? lienListe({ etape }, lien) : autre ? lienListe({ liste: autre }, lien) : lienListe({ etape: "nouveau" }, lien), label: "Chantiers", arriere: true };
   }
   const origine = originHref(depuis);
-  if (origine && origine.origin !== "projets") return { href: origine.href, label: origine.label };
+  if (origine) return { href: origine.href, label: origine.label };
   if (ligne?.etape) return { href: lienListe({ etape: ligne.etape }, lien), label: "Chantiers" };
   const autre = lireAutreListe(ligne?.horsRail);
   return { href: autre ? lienListe({ liste: autre }, lien) : lienListe({ etape: "nouveau" }, lien), label: "Chantiers" };
@@ -1033,11 +1033,7 @@ function LeLieu({ fiche, projectId }: { fiche: Fiche; projectId: string }) {
   return (
     <Repli titre="Le lieu" apercu={faits?.parcel ? `Parcelle ${faits.parcel.number}` : undefined}>
       <div className="flex flex-col gap-3 px-[18px] pb-2">
-        {/* Images de l'ancienne fiche, reprises telles quelles ; leurs légendes, cotes et mentions passent à 14 px. */}
-        <div className="[&_figcaption]:text-second [&_span.absolute]:text-second">
-          <LieuEntete geo={geo} point={point} commune={commune} parcel={faits?.parcel ?? null} pending={enLecture} layout="phone" />
-          <LieuEntete geo={geo} point={point} commune={commune} parcel={faits?.parcel ?? null} pending={enLecture} layout="desktop" />
-        </div>
+        <LieuEntete geo={geo} point={point} commune={commune} parcel={faits?.parcel ?? null} pending={enLecture} />
         {batiment && <p className="text-courant text-encre">{`Sur la parcelle aujourd'hui : ${batiment.charAt(0).toLowerCase()}${batiment.slice(1)}`}</p>}
         {voisins && (
           <p className="text-courant text-encre">

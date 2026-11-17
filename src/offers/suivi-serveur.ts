@@ -14,16 +14,17 @@ export type ChampsDuSuivi = { outcome: string; outcome_amount: number | null; ou
 /**
  * Enregistre la suite donnée à un envoi. « Gagné » ou « Perdu » effacent la date de relance ; une date nouvelle sur un chantier
  * écarté pour l'entreprise (ou sur une lettre déjà signée ou perdue) est refusée avec la phrase de la base, avant toute écriture. Pour un message commun, les
- * lignes des autres entreprises suivent le résultat. Rend l'issue d'avant (la page « Affaire gagnée » s'ouvre au premier gain).
+ * lignes des autres entreprises suivent le résultat. Rend l'issue d'avant (la page de la lettre s'ouvre au premier gain) et la
+ * lettre (sorte, chantier, entreprise : sa page et celle du chantier à rafraîchir).
  */
 export async function noterLeSuivi(
   supabase: Client,
   draftId: string,
   champs: ChampsDuSuivi,
-): Promise<{ error: string } | { avant: string | null; membresEnErreur: boolean }> {
+): Promise<{ error: string } | { avant: string | null; membresEnErreur: boolean; lettre: { kind: string | null; project_id: string; company_id: string } }> {
   const { data: draft } = await supabase
     .from("offer_drafts")
-    .select("status, outcome, next_action_on, replied_at, quoted_at, contact_id, group_member, project_id, company_id")
+    .select("status, outcome, next_action_on, replied_at, quoted_at, contact_id, group_member, project_id, company_id, kind")
     .eq("id", draftId)
     .maybeSingle();
   if (!draft) return { error: "Envoi introuvable." };
@@ -53,5 +54,5 @@ export async function noterLeSuivi(
         .eq("group_member", true)
         .eq("status", "envoye")
     : null;
-  return { avant: draft.outcome, membresEnErreur: Boolean(members?.error) };
+  return { avant: draft.outcome, membresEnErreur: Boolean(members?.error), lettre: { kind: draft.kind, project_id: draft.project_id, company_id: draft.company_id } };
 }

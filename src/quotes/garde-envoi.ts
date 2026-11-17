@@ -35,21 +35,6 @@ export function refusPrixManquant(positions: unknown): { error: string; postesSa
   return { error: `${qui} : donnez le prix, retirez le poste ou faites-en une option avant d'envoyer le devis. Rien n'est parti.`, postesSansPrix: postes };
 }
 
-/** Le Suivi d'un devis signé (en ligne dans la version envoyée, ou sur papier) : il reste « Gagné ». */
-export const SIGNE_RESTE_GAGNE = "Ce devis est signé par le client : il reste « Gagné ». Faites-en une copie si l'affaire change.";
-
-/**
- * Refus du Suivi qui ferait quitter « Gagné » à un devis signé en ligne (dans la version envoyée) ou sur papier ; null sinon.
- * La note, le montant final d'un devis signé sur papier et les dates restent modifiables.
- */
-export function refusDuSuivi(
-  quote: { accepted_at: string | null; accepted_version: number | null; sent_version: number | null; signed_on_paper_on: string | null },
-  outcome: string,
-): string | null {
-  const signe = (quote.accepted_at != null && quote.accepted_version === quote.sent_version) || quote.signed_on_paper_on != null;
-  return signe && outcome !== "gagne" ? SIGNE_RESTE_GAGNE : null;
-}
-
 /**
  * Signé pour la relance, la règle de la base (follow_ups_devis_signe, 20261117260000) : signé en ligne dans la version
  * envoyée, ou sur papier. Un devis signé en v1 puis renvoyé en v2 avant le lot 5 attend la signature de la v2 : il peut

@@ -3,7 +3,7 @@
 import { ArrowDown, ArrowUp, BookPlus, CircleAlert, Library, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { proposerDesPrix } from "@/app/(app)/_devis/actions";
-import { savePriceToLibrary } from "@/app/(app)/(coque)/entreprises/[id]/devis/actions";
+import { savePriceToLibrary } from "@/app/(app)/_devis/devis-actions";
 import { formatAmount, normalizeUnit } from "@/estimates/numbers";
 import { DictationButton } from "@/components/ui/dictation-button";
 import { Bouton } from "@/kit/bouton";

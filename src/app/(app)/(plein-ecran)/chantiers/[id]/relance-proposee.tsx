@@ -1,16 +1,18 @@
 "use client";
 
-import { Check, Mail, PenLine, Send, X } from "lucide-react";
+import { Check, Copy, Mail, PenLine, Send, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Bouton, boutonClass } from "@/kit/bouton";
 import { Carte } from "@/kit/carte";
+import { Champ, lignesPourLire, ZoneTexte } from "@/kit/champ";
 import { cn } from "@/kit/cn";
 import { useMessage } from "@/kit/message";
 import { Panneau } from "@/kit/panneau";
-import { ignoreFollowUp, markFollowUpSent, saveFollowUp } from "@/app/(app)/(coque)/a-valider/followup-actions";
+import { ignoreFollowUp, markFollowUpSent, saveFollowUp } from "@/app/(app)/_lettres/relance-actions";
 import { relancerLettre } from "@/app/(app)/_lettres/actions";
-import { gesteDeLaRelance, messageApres } from "./relance-gestes";
+import { suiteDuRefus } from "@/followups/apres-coup";
+import { adresseAReprendre, champsDeLaRelance, gesteDeLaRelance, messageApres, SAISIE_GARDEE, saisieACopier, suivreLaRelance, type ChampsRelance } from "./relance-gestes";
 
 // La relance proposée d'une lettre ou d'une offre partie par e-mail (lot 8, point 2), partagée par les deux écrans : elle se lit,
 // se corrige, part d'ici sur un geste confirmé (relancerLettre, réservée avant l'e-mail : jamais deux fois) ou par la
@@ -27,14 +29,10 @@ export type RelanceVue = {
   raison: string | null;
   direct: { de: string | null } | null;
   lienMessagerie: { href: string; copyText: string | null } | null;
+  /** L'adresse e-mail de la lettre (« À qui ») : « Reprendre l'adresse de la lettre » la met dans le champ Destinataire. */
+  adresseDeLaLettre?: string | null;
 };
 export type SuspensVu = { id: string; etat: "en_cours" | "non_confirme" };
-
-const CHAMP_TEXTE =
-  "w-full rounded-[14px] border-[1.5px] border-filet-fort bg-carte px-3.5 py-3 text-[17px] leading-relaxed text-encre placeholder:text-encre-3 focus:border-action focus:outline-none";
-
-/** Assez de lignes pour lire le texte entier sans défiler dans le champ. */
-const lignesPour = (t: string) => Math.min(28, Math.max(5, t.split("\n").length + Math.ceil(t.length / 46)));
 
 /**
  * Une relance réservée dont l'envoi n'est pas confirmé (relancerLettre) : dans les cinq premières minutes, « Envoi en cours… »
@@ -56,12 +54,8 @@ export function RelanceEnSuspens({ draftId, suspens: s, className = "mx-3 mt-3 l
         r = { error: "La réponse n'est pas arrivée : regardez dans « Envoyés » de votre messagerie avant de renvoyer." };
       }
       setRenvoi(false);
-      if (r && "error" in r && r.error) {
-        montrer(r.error, { duree: 8000 });
-        router.refresh();
-        return;
-      }
-      montrer((r && "message" in r && r.message) || apres);
+      const m = messageApres(r as { error?: string; message?: string } | null, apres);
+      montrer(m.texte, m.erreur ? { duree: 8000 } : undefined);
       router.refresh();
     });
   }
@@ -111,19 +105,49 @@ export function RelanceProposee({ draftId, relance: r, className = "mx-3 mt-3 lg
   const [corriger, setCorriger] = useState(false);
   const [objet, setObjet] = useState(r.objet);
   const [texte, setTexte] = useState(r.texte);
+  const [destinataire, setDestinataire] = useState(r.destinataire ?? "");
+  // La relance lue quand le panneau s'est ouvert (ou relue depuis, sans saisie en cours) : ce que la saisie compare.
+  const [base, setBase] = useState<ChampsRelance>(() => champsDeLaRelance(r));
+  const remplir = (c: ChampsRelance) => {
+    setObjet(c.objet);
+    setTexte(c.texte);
+    setDestinataire(c.destinataire);
+  };
+  // À chaque ouverture, le panneau repart de la relance lue (corrigée ailleurs entre-temps : sa nouvelle version, jamais
+  // l'ancienne saisie), et la page se relit.
+  function ouvrir() {
+    const lue = champsDeLaRelance(r);
+    remplir(lue);
+    setBase(lue);
+    setErreur(null);
+    setGardee(false);
+    setCorriger(true);
+    router.refresh();
+  }
+  // Ouvert, la relance relue : sans saisie en cours, les champs la suivent (mis à jour pendant le rendu, jamais une écriture).
+  const suite = corriger ? suivreLaRelance(champsDeLaRelance(r), base, { objet, texte, destinataire }) : null;
+  if (suite) {
+    remplir(suite.champs);
+    setBase(suite.base);
+  }
   const [confirmer, setConfirmer] = useState(false);
   const [partie, setPartie] = useState(false);
   const [ecarter, setEcarter] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
+  // « La relance a changé entre-temps » sur « Enregistrer » : la saisie reste ouverte, un second appui la garde, on peut la copier.
+  const [gardee, setGardee] = useState(false);
   const [pending, startTransition] = useTransition();
   const geste = gesteDeLaRelance(r);
+  const reprendre = adresseAReprendre(r.adresseDeLaLettre, destinataire);
 
   function enregistrer() {
     const form = new FormData();
     form.set("subject", objet);
     form.set("body", texte);
-    form.set("recipient_email", r.destinataire ?? "");
+    // L'adresse se corrige avec le texte (une relance par e-mail) ; partie par la poste, celle qui était là.
+    form.set("recipient_email", r.parEmail ? destinataire : (r.destinataire ?? ""));
     setErreur(null);
+    setGardee(false);
     startTransition(async () => {
       let res;
       try {
@@ -131,9 +155,21 @@ export function RelanceProposee({ draftId, relance: r, className = "mx-3 mt-3 lg
       } catch {
         res = { error: "Pas de réseau : rien n'a été enregistré. Réessayez." };
       }
-      if (res?.error) return setErreur(res.error);
+      // Selon ce que le refus dit de la relance (suiteDuRefus) : un refus ordinaire reste sous le texte ; la relance peut
+      // encore être là (changée entre-temps) : la correction reste ouverte avec la saisie, la page se relit, un second
+      // « Enregistrer » la garde (rien n'est écrasé sans lui) ; retirée (écartée, partie) : la correction se ferme et le dit.
+      const suite = suiteDuRefus(res?.error);
+      if (res?.error && suite === "dire") return setErreur(res.error);
+      if (res?.error && suite === "relire") {
+        setErreur(`${messageApres(res, "").texte} ${SAISIE_GARDEE}`);
+        setGardee(true);
+        router.refresh();
+        return;
+      }
       setCorriger(false);
-      montrer("Relance corrigée.");
+      // Enregistrée : « Relance corrigée. » (pas le « Enregistré. » du serveur) ; retirée : la phrase du refus.
+      const m = messageApres(res?.error ? res : null, "Relance corrigée.");
+      montrer(m.texte, m.erreur ? { duree: 8000 } : undefined);
       router.refresh();
     });
   }
@@ -189,28 +225,55 @@ export function RelanceProposee({ draftId, relance: r, className = "mx-3 mt-3 lg
       <p className="px-[18px] text-second text-encre-2">{[r.le ? `Prévue le ${r.le}` : null, r.destinataire ? `À ${r.destinataire}` : null].filter(Boolean).join(" · ")}</p>
       {corriger ? (
         <div className="flex flex-col gap-3 px-3.5 pt-2.5 pb-3.5">
-          <div className="flex flex-col gap-1">
-            <label htmlFor="relance-objet" className="px-1 text-second font-semibold text-encre-2">
-              Objet
-            </label>
-            <input id="relance-objet" value={objet} onChange={(e) => setObjet(e.target.value)} className={cn(CHAMP_TEXTE, "min-h-13 py-2")} />
-          </div>
-          <div className="flex flex-col gap-1">
-            <label htmlFor="relance-texte" className="px-1 text-second font-semibold text-encre-2">
-              Texte
-            </label>
-            <textarea id="relance-texte" value={texte} rows={lignesPour(texte)} onChange={(e) => setTexte(e.target.value)} className={cn(CHAMP_TEXTE, "[field-sizing:content]")} />
-          </div>
+          {/* Les champs du kit, avec les mots de la relance d'un devis (relance-vue.tsx) : Destinataire, Objet, Texte de la relance. */}
+          {r.parEmail && (
+            <Champ
+              id="relance-destinataire"
+              label="Destinataire"
+              type="email"
+              inputMode="email"
+              autoComplete="off"
+              placeholder="adresse@exemple.ch"
+              value={destinataire}
+              onChange={(e) => setDestinataire(e.target.value)}
+            />
+          )}
+          {/* L'adresse de la lettre, d'un appui : elle remplit le champ, rien ne s'enregistre sans « Enregistrer la relance ». */}
+          {r.parEmail && reprendre && (
+            <div className="-mt-1 flex flex-wrap items-center gap-x-3 gap-y-1.5 px-1">
+              <p className="min-w-0 text-second text-encre-2 [overflow-wrap:anywhere]">{`Adresse de la lettre : ${reprendre}`}</p>
+              <Bouton taille="compacte" variante="secondaire" disabled={pending} onClick={() => setDestinataire(reprendre)}>
+                Reprendre l&apos;adresse de la lettre
+              </Bouton>
+            </div>
+          )}
+          <Champ id="relance-objet" label="Objet" maxLength={300} value={objet} onChange={(e) => setObjet(e.target.value)} />
+          <ZoneTexte id="relance-texte" label="Texte de la relance" maxLength={10_000} rows={lignesPourLire(texte)} value={texte} onChange={(e) => setTexte(e.target.value)} />
           {erreur && (
             <p role="alert" className="text-second font-semibold text-erreur">
               {erreur}
             </p>
           )}
-          <div className="flex flex-wrap gap-2">
-            <Bouton icone={Check} onClick={enregistrer} enCours={pending}>
+          <div className="flex flex-col gap-2">
+            <Bouton large icone={Check} onClick={enregistrer} enCours={pending}>
               Enregistrer la relance
             </Bouton>
-            <Bouton variante="discret" disabled={pending} onClick={() => setCorriger(false)}>
+            {gardee && (
+              <Bouton
+                large
+                variante="secondaire"
+                icone={Copy}
+                disabled={pending}
+                onClick={() =>
+                  void (navigator.clipboard?.writeText(saisieACopier({ objet, texte, destinataire })) ?? Promise.reject(new Error("presse-papiers")))
+                    .then(() => montrer("Votre saisie est copiée."))
+                    .catch(() => setErreur("Copie impossible : sélectionnez le texte ci-dessus pour le copier."))
+                }
+              >
+                Copier ma saisie
+              </Bouton>
+            )}
+            <Bouton large variante="discret" disabled={pending} onClick={() => setCorriger(false)}>
               Annuler
             </Bouton>
           </div>
@@ -227,15 +290,19 @@ export function RelanceProposee({ draftId, relance: r, className = "mx-3 mt-3 lg
             <p className="mt-2 text-second text-encre-2">La signature de l&apos;entreprise s&apos;ajoute dessous.</p>
           </div>
           <div className="px-[18px]">
-            <button type="button" onClick={() => setCorriger(true)} className="inline-flex min-h-12 items-center gap-2 text-courant font-bold text-action-texte hover:underline">
+            <button type="button" onClick={ouvrir} className="inline-flex min-h-12 items-center gap-2 text-courant font-bold text-action-texte hover:underline">
               <PenLine aria-hidden className="size-[18px]" />
-              Corriger le texte
+              Corriger la relance
             </button>
           </div>
           {/* Sur ordinateur, les gestes côte à côte et à leur taille : pas un bouton étiré sur toute la page de l'offre. */}
           <div className="flex flex-col gap-1 px-3.5 pb-3.5 lg:flex-row lg:flex-wrap lg:items-center lg:gap-x-3">
             {geste === "pas_par_email" ? (
               <p className="rounded-tuile bg-carte-2 px-4 py-3 text-courant">{r.raison}</p>
+            ) : geste === "sans_destinataire" ? (
+              <p className="rounded-tuile bg-presse-fond px-4 py-3 text-courant font-semibold text-presse">
+                Il manque l&apos;adresse du destinataire : indiquez-la avec « Corriger la relance ».
+              </p>
             ) : geste === "crochets" ? (
               <p className="rounded-tuile bg-presse-fond px-4 py-3 text-courant font-semibold text-presse">
                 Il reste un passage entre crochets dans la relance : corrigez son texte avant de l&apos;envoyer.

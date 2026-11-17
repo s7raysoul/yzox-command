@@ -15,6 +15,9 @@ import { ProgressionChantier, RailEtapes } from "./etapes";
 import { Ligne } from "./ligne";
 import { LigneADecider } from "./ligne-a-decider";
 import { OptionCase } from "./panneau";
+import { LieuEntete } from "@/app/(app)/_lieu/lieu-entete";
+import { nordSuisse } from "@/places/tuiles";
+import { VueAerienne } from "./vue-aerienne";
 
 // Pièces v4 (lot 1a, maquette D) : rendues sans navigateur, et quelques règles lues dans les fichiers du kit et de la coque.
 
@@ -26,9 +29,11 @@ const sources = (dir: string) => walk(dir).filter((p) => /\.tsx?$/.test(p) && !p
 const KIT = sources("kit");
 // Écran Aujourd'hui (lot 2) : construit avec les pièces v4, mêmes règles que la coque (sa page garde son titre d'onglet).
 const AUJOURDHUI = [...sources("app/(app)/(coque)/_aujourdhui"), "app/(app)/(coque)/page.tsx"];
-// Lot 3 : le module commun des décisions, la liste des chantiers par étape et la page d'un chantier, mêmes règles.
+// Lot 3 : le module commun des décisions, la liste des chantiers par étape et la page d'un chantier, mêmes règles ; lot 8 :
+// l'en-tête du lieu de la page d'un chantier (vue aérienne et parcelle).
 const CHANTIERS = [
   ...sources("app/(app)/_decisions"),
+  ...sources("app/(app)/_lieu"),
   ...sources("app/(app)/(coque)/chantiers"),
   ...sources("app/(app)/(plein-ecran)/chantiers"),
 ];
@@ -162,8 +167,6 @@ const YZOX_PERMIS: { nom: string; fichier: string; textes: string[] }[] = [
   // Le nom du cookie du choix n'est écrit que dans choix.ts (garde-fous v3.5 n° 1) : ici, il est assemblé.
   { nom: "cookie et clé du choix d'entreprise", fichier: "src/companies/choix.ts", textes: [JSON.stringify(["yzox", "entreprise"].join("-")), '"yzox:entreprise"'] },
   { nom: "clé du retour au Tri", fichier: "src/app/(app)/(coque)/tri/return-check.tsx", textes: ['"yzox:tri-retour"'] },
-  { nom: "clé du retour à À valider", fichier: "src/app/(app)/(coque)/a-valider/draft-return-check.tsx", textes: ['"yzox:brouillon-retour"'] },
-  { nom: "clé du brouillon de la feuille d'entreprise", fichier: "src/app/(app)/(coque)/entreprises/feuille/feuille-form.tsx", textes: ['"yzox:feuille-brouillon"'] },
   { nom: "domaine des identifiants d'événements du calendrier", fichier: "src/agenda/events.ts", textes: ['"yzox-command"'] },
 ];
 
@@ -253,6 +256,50 @@ test("panneau : le focus d'ouverture va sur « Fermer », jamais sur un choix qu
   assert.match(code, /querySelector<HTMLElement>\("\[data-autofocus\]"\) \?\? dialog\.querySelector<HTMLElement>\("\[data-fermer\]"\)/);
   assert.match(code, /data-fermer/);
   assert.doesNotMatch(readFileSync(join(SRC, "app/(app)/_decisions/decisions.tsx"), "utf8"), /data-autofocus/);
+});
+
+test("panneau : le clavier se décide sur sa présence (un champ actif et 150 px de perdus), jamais sur la hauteur de l'écran", async () => {
+  const { clavierOuvert, ECART_CLAVIER } = await import("./panneau");
+  assert.equal(ECART_CLAVIER, 150);
+  // Relecture : iPhone SE ou petit Android clavier fermé, 548 à 553 px visibles. Le pied reste fixé en bas.
+  assert.equal(clavierOuvert({ hauteurFenetre: 553, hauteurVisible: 553, champActif: true, zoome: false }), false);
+  assert.equal(clavierOuvert({ hauteurFenetre: 548, hauteurVisible: 548, champActif: false, zoome: false }), false);
+  // Les barres du navigateur qui se replient (moins de 100 px) ne sont pas un clavier.
+  assert.equal(clavierOuvert({ hauteurFenetre: 667, hauteurVisible: 580, champActif: true, zoome: false }), false);
+  // Clavier ouvert sur un champ du panneau : oui ; sans champ actif (un bouton), non ; pendant un zoom au doigt, non.
+  assert.equal(clavierOuvert({ hauteurFenetre: 667, hauteurVisible: 407, champActif: true, zoome: false }), true);
+  assert.equal(clavierOuvert({ hauteurFenetre: 844, hauteurVisible: 480, champActif: true, zoome: false }), true);
+  assert.equal(clavierOuvert({ hauteurFenetre: 844, hauteurVisible: 480, champActif: false, zoome: false }), false);
+  assert.equal(clavierOuvert({ hauteurFenetre: 844, hauteurVisible: 400, champActif: true, zoome: true }), false);
+  const code = read("kit/panneau.tsx");
+  assert.doesNotMatch(code, /HAUTEUR_COURTE|visible\.height < /);
+  // Ce qui ouvre un clavier : un texte, pas une case ni un bouton.
+  assert.match(code, /el\.isContentEditable \|\| el\.tagName === "TEXTAREA"/);
+  assert.match(code, /"button", "checkbox", "color", "file", "hidden", "image", "radio", "range", "reset", "submit"/);
+  // Le focus qui entre ou sort d'un champ relit l'état.
+  assert.match(code, /dialog\.addEventListener\("focusin", suivre\)/);
+  assert.match(code, /dialog\.addEventListener\("focusout", apres\)/);
+  // Le pied qui défile est rappelé par une pastille qui y mène, sans ôter le focus du champ.
+  assert.match(code, /piedQuiDefile && !piedEnVue && \(/);
+  assert.match(code, /Les boutons sont plus bas/);
+  assert.match(code, /onMouseDown=\{\(event\) => event\.preventDefault\(\)\}/);
+  assert.match(code, /min-h-11 items-center/);
+});
+
+test("panneau : clavier ouvert, il se pose au-dessus, tient dans la partie visible, et le pied suit le contenu", () => {
+  const code = read("kit/panneau.tsx");
+  // La partie visible (visualViewport) est suivie tant que le panneau est ouvert ; dvh seul ne rapetisse pas sur iPhone.
+  assert.match(code, /visible\.addEventListener\("resize", suivre\)/);
+  assert.match(code, /visible\.addEventListener\("scroll", suivre\)/);
+  assert.match(code, /window\.innerHeight - visible\.height - visible\.offsetTop/);
+  // Au téléphone : posé au-dessus du clavier, jamais plus haut que la partie visible ; l'ordinateur reste au milieu.
+  assert.match(code, /mb-\(--panneau-bas,0px\) max-h-\[min\(88dvh,calc\(var\(--panneau-visible,100dvh\)-0\.75rem\)\)\]/);
+  assert.match(code, /lg:my-auto lg:max-h-\[80dvh\]/);
+  // Court : tout le panneau défile d'un bloc (le pied après le contenu) ; le champ actif reste en vue.
+  assert.match(code, /const piedQuiDefile = court && Boolean\(pied\);/);
+  assert.match(code, /piedQuiDefile && "overflow-y-auto overscroll-contain"/);
+  assert.match(code, /piedQuiDefile \? "shrink-0" : "min-h-0 overflow-y-auto"/);
+  assert.match(code, /actif\.scrollIntoView\(\{ block: "nearest" \}\)/);
 });
 
 test("panneau : une option à cocher est lue comme une case, cochée ou non", () => {
@@ -392,4 +439,73 @@ test("message de retour : un message tenu (partAuToucher: false) ignore le survo
   assert.match(code, /pause\(false, "clavier"\)/);
   assert.match(code, /onPointerEnter=\{\(\) => pause\(true\)\}/);
   assert.match(code, /every\(\(c\) => effetDeLaPause\(c, tenu\) === "plafonnee"\)/);
+});
+
+test("lieu d'un chantier : une photo par mise en page, le contour posé dessus, la parcelle dite en mots, rien d'inventé", () => {
+  const geo = { lat: 46.5355, lon: 6.5735 };
+  const point = { east: 2_534_100, north: 1_156_440 };
+  const carre = (cote: number): [number, number][][] => [
+    [
+      [point.east - cote / 2, point.north - cote / 2],
+      [point.east + cote / 2, point.north - cote / 2],
+      [point.east + cote / 2, point.north + cote / 2],
+      [point.east - cote / 2, point.north + cote / 2],
+    ],
+  ];
+  const parcel = { number: "952", egrid: null, canton: "VD", rings: carre(30), point: "publie" as const };
+  const avec = renderToStaticMarkup(createElement(LieuEntete, { geo, point, commune: "Crissier", parcel, pending: false }));
+  // Téléphone et dès 640 px : deux photos, l'une sous display:none, chacune avec son contour au vert de l'action.
+  assert.equal((avec.match(/role="img"/g) ?? []).length, 2);
+  assert.match(avec, /sm:hidden/);
+  assert.match(avec, /max-sm:hidden/);
+  assert.equal((avec.match(/stroke-action/g) ?? []).length, 2);
+  assert.match(avec, /aria-label="Vue aérienne autour du chantier à Crissier, avec le contour de la parcelle 952"/);
+  assert.match(avec, /Parcelle 952, Crissier/);
+  assert.match(avec, /900 m², environ 30 m sur 30 m/);
+  assert.match(avec, /Photo © swisstopo, parcelle © cantons/);
+  assert.doesNotMatch(avec, /bâtiment le plus proche/);
+  // La parcelle lue au bâtiment le plus proche le dit.
+  const batiment = renderToStaticMarkup(createElement(LieuEntete, { geo, point, commune: null, parcel: { ...parcel, point: "batiment" as const }, pending: false }));
+  assert.match(batiment, /Parcelle du bâtiment le plus proche du point publié/);
+  assert.match(batiment, /Parcelle 952</);
+  // Lecture à venir : la photo et la phrase, sans contour ni numéro.
+  const lecture = renderToStaticMarkup(createElement(LieuEntete, { geo, point, commune: "Crissier", parcel: null, pending: true }));
+  assert.match(lecture, /Recherche de la parcelle…/);
+  assert.doesNotMatch(lecture, /stroke-action|Parcelle \d/);
+  // Rien au point : la photo seule et sa mention.
+  const seule = renderToStaticMarkup(createElement(LieuEntete, { geo, point, commune: "Crissier", parcel: null, pending: false }));
+  assert.equal((seule.match(/role="img"/g) ?? []).length, 2);
+  assert.doesNotMatch(seule, /stroke-action|Recherche|Parcelle/);
+  assert.match(seule, /Photo © swisstopo</);
+  // Le contour tourne de l'écart du nord suisse, dans le sens de rotate() (le sens est vérifié dans tuiles.test.ts).
+  assert.ok(avec.includes(`rotate(${nordSuisse(point).toFixed(3)} 640 384)`));
+  assert.ok(nordSuisse(point) < -0.3);
+  // Aucun anneau utilisable (moins de trois points) ou une surface nulle : « rien de lu », la photo seule, jamais 0 m².
+  const deuxPoints = { ...parcel, rings: [[[point.east, point.north], [point.east + 10, point.north]]] as [number, number][][] };
+  const aligne = { ...parcel, rings: [[[point.east, point.north], [point.east + 10, point.north], [point.east + 20, point.north]]] as [number, number][][] };
+  for (const faux of [deuxPoints, aligne, { ...parcel, rings: [] }]) {
+    const html = renderToStaticMarkup(createElement(LieuEntete, { geo, point, commune: "Crissier", parcel: faux, pending: false }));
+    assert.doesNotMatch(html, /m²|environ|stroke-action|Parcelle 952/);
+    assert.match(html, /Photo © swisstopo</);
+  }
+  // L'ancienne pièce du kit v3 n'y sert plus ; la page du client garde SiteThumb, qu'on ne touche pas.
+  assert.doesNotMatch(read("app/(app)/_lieu/lieu-entete.tsx"), /@\/components\/ui/);
+});
+
+test("vue aérienne : coordonnées absentes ou hors du monde, elle le dit sans demander de tuile ; l'échec de la photo se lit sur l'erreur", () => {
+  const bonne = renderToStaticMarkup(createElement(VueAerienne, { lat: 46.5355, lon: 6.5735, zoom: 18, description: "Vue" }));
+  assert.equal((bonne.match(/<img /g) ?? []).length, 15);
+  assert.doesNotMatch(bonne, /NaN|Infinity/);
+  for (const [lat, lon] of [[null, 6.6], [46.5, undefined], [Number.NaN, 6.6], [46.5, Number.POSITIVE_INFINITY], [90, 6.6], [46.5, 200]] as const) {
+    const html = renderToStaticMarkup(createElement(VueAerienne, { lat, lon, zoom: 18, description: "Vue" }));
+    assert.doesNotMatch(html, /<img |NaN|Infinity/, `${lat}, ${lon}`);
+    assert.match(html, /Pas de vue aérienne pour ce lieu/);
+  }
+  const code = read("kit/vue-aerienne.tsx");
+  // Jamais l'état d'une image différée (« complete » sans largeur selon le navigateur) : l'événement d'erreur seul.
+  assert.doesNotMatch(code, /\.complete/);
+  assert.match(code, /onError=\{milieu \? \(\) => setManque\(true\) : undefined\}/);
+  // La sonde : seulement pour une tuile affichée et pas encore chargée, et seule son erreur compte.
+  assert.match(code, /img\.naturalWidth > 0 \|\| img\.getClientRects\(\)\.length === 0\) return;/);
+  assert.match(code, /sonde\.onerror = \(\) => setManque\(true\);/);
 });

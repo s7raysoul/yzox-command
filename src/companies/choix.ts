@@ -23,7 +23,7 @@ export function lireEntreprise(value: string | undefined, actives: readonly { id
 }
 
 /**
- * Paramètre `?entreprise=` d'une liste (Projets, Carte, Suivi) : "toutes", l'identifiant d'une entreprise active (en
+ * Paramètre `?entreprise=` d'une liste (Chantiers, Carte) : "toutes", l'identifiant d'une entreprise active (en
  * minuscules), ou null (absent, abîmé, inconnu, inactive : la liste suit l'appareil). Un tableau : sa première valeur.
  */
 export function entrepriseDuLien(value: string | string[] | undefined, actives: readonly { id: string }[]): "toutes" | string | null {
@@ -39,7 +39,7 @@ export function entrepriseAffichee(lien: "toutes" | string | null, appareil: str
 }
 
 /** Pages où ?entreprise= est un lien de liste (§ 2.9) : seul endroit où choisir() le retire de l'adresse. */
-export const LISTES_A_LIEN: readonly string[] = ["/chantiers", "/projets", "/carte", "/suivi"];
+export const LISTES_A_LIEN: readonly string[] = ["/chantiers", "/carte"];
 
 /**
  * Adresse de la page après un choix, ou null quand elle ne change pas. Sur une liste à lien, ?entreprise= s'en va, même sans

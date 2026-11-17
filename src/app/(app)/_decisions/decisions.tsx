@@ -26,7 +26,7 @@ import {
   type TriageReason,
   type TriageResult,
   type TriageUndo,
-} from "../(coque)/tri/actions";
+} from "@/app/(app)/_decisions/gestes-actions";
 import { garderChantier, remettreATrier } from "./actions";
 import { DECIDE_ENTRE_TEMPS, TOUTES_AVAIENT_DECIDE } from "@/triage/gestes";
 import { avecEntreprise } from "@/chantiers/chantiers";
@@ -727,7 +727,7 @@ export function Decisions({
       index,
       decision: "ecarte",
       entreprises: ids,
-      texte: `${nomDe(ligne)} écarté ${pourMessage(entrepriseChoisie ?? (ids.length < connues.size ? noms(ids) : null))}${court ? ` : ${court}` : ""}`,
+      texte: `${nomDe(ligne)} écarté ${pourMessage(entrepriseChoisie ?? (ids.length < connues.size ? noms(ids) : null), connues.size)}${court ? ` : ${court}` : ""}`,
       ecrire: () => discardProject(projectId, raison, null, ids, optionsGeste(ligne, ids)),
       motsAttendus: ["Écarté"],
       geste: `Écarter ${nomDe(ligne)}`,
@@ -748,7 +748,7 @@ export function Decisions({
       index,
       decision: "plus_tard",
       entreprises: ids,
-      texte: `${nomDe(ligne)} : à revoir ${quand}, ${pourMessage(entrepriseChoisie ?? (ids.length < connues.size ? noms(ids) : null))}`,
+      texte: `${nomDe(ligne)} : à revoir ${quand}, ${pourMessage(entrepriseChoisie ?? (ids.length < connues.size ? noms(ids) : null), connues.size)}`,
       ecrire: () => snoozeProject(projectId, choix, ids, optionsGeste(ligne, ids)),
       motsAttendus: ["Plus tard"],
       geste: `Reporter ${nomDe(ligne)}`,

@@ -807,7 +807,7 @@ export function actionSuivante(
     // Lettre par la poste : « Mettre au courrier à poster » se fait sur la page de la lettre ; une fois au courrier, la liste
     // du courrier à poster (le geste « Oui, postée » est là). Jamais « Envoyer » ni « Relire ».
     const poste = lettreParLaPoste(l);
-    if (poste === "a_poster") return { sorte: "ouvrir", libelle: "Voir le courrier à poster", href: "/tri/courrier", icone: "lettre" };
+    if (poste === "a_poster") return { sorte: "ouvrir", libelle: "Voir les lettres à imprimer", href: "/lettres-a-imprimer", icone: "lettre" };
     if (poste === "a_mettre" && o.lettre) return { sorte: "ouvrir", libelle: MOTS_POSTE.a_mettre, href: o.lettre, icone: "lettre" };
     if (pretARelire(l) && o.lettre) return { sorte: "ouvrir", libelle: offre ? "Relire l'offre" : "Relire la lettre", href: o.lettre, icone };
     if (l.lettre && o.lettre) {

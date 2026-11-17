@@ -1,5 +1,6 @@
 import { MOT_CORRIGE } from "@/quotes/etat-devis";
 import { longDate } from "@/lib/format";
+import { nomRetour, retourSur } from "@/lettres/retour";
 // La clé de l'écran d'un devis (lot 5) : quand elle change, l'écran repart des données lues (panneaux fermés, frappe
 // reprise du serveur). Elle change avec le client du carnet, l'issue (signé, perdu), la signature, le statut du devis
 // (lecture des plans en cours, prêt, échec : relecture B1), l'envoi en suspens et la relance préparée. Jamais avec la version
@@ -23,14 +24,17 @@ export const PREPARATION_EN_COURS = "Les plans se préparent : la lecture par l'
 
 /**
  * Le rond retour de la page d'un devis, selon d'où l'on vient (lienDuDevis(id, depuis)) : Aujourd'hui, la recherche (la
- * palette rouvre ses résultats : marque « recherche:retour »), À valider, le Suivi ; sinon le chantier du devis, sinon
+ * palette rouvre ses résultats : marque « recherche:retour »), Vos lettres et offres, Devis (venu des anciens écrans) ; sinon le chantier du devis, sinon
  * Chantiers › Devis. Toujours un vrai retour en arrière quand l'historique le permet.
  */
 export function retourDuDevis(depuis: string | null | undefined, projet: { id: string; titre: string } | null): { href: string; label: string; arriere: true; marque?: string } {
   if (depuis === "accueil") return { href: "/", label: "Aujourd'hui", arriere: true };
   if (depuis === "recherche") return { href: "/chercher", label: "la recherche", arriere: true, marque: "recherche:retour" };
-  if (depuis === "a-valider") return { href: "/a-valider", label: "À valider", arriere: true };
-  if (depuis === "suivi") return { href: "/suivi", label: "Suivi des devis", arriere: true };
+  if (depuis === "a-valider") return { href: "/lettres-et-offres", label: "Vos lettres et offres", arriere: true };
+  // Ouvert depuis une liste de « Vos lettres et offres » (lienDepuisLaListe) : ce chemin, s'il est sûr.
+  const liste = retourSur(depuis);
+  if (liste?.startsWith("/lettres-et-offres")) return { href: liste, label: nomRetour(liste), arriere: true };
+  if (depuis === "suivi") return { href: "/chantiers?etape=devis", label: "Devis", arriere: true };
   if (projet) return { href: `/chantiers/${projet.id}`, label: projet.titre, arriere: true };
   return { href: "/chantiers?etape=devis", label: "Devis", arriere: true };
 }

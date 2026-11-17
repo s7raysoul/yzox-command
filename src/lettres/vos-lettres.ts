@@ -1,6 +1,7 @@
 import { shortDate, todayZurich } from "@/lib/format";
 import { lienDeuxiemeLettre, nomDeLaRelance, nomDeLaRelanceEnPhrase } from "./deuxieme-lettre";
 import { deNom } from "./mots";
+import { lienDepuisLaListe } from "./retour";
 
 // La carte « Vos lettres et offres » de l'accueil (lot 4, variante 1 choisie par le patron) : module pur. Une seule lecture,
 // lettres_et_offres (migration 20261116120000) : le nombre d'une famille est le nombre de ses lignes, et la phrase du haut
@@ -161,6 +162,18 @@ export function lienFamille(famille: Famille, lignes: readonly LigneLettres[]): 
   if (famille === "lettres_a_imprimer") return "/lettres-a-imprimer";
   if (lignes.length === 1) return lienLigne(lignes[0]);
   return `/lettres-et-offres?famille=${famille}`;
+}
+
+/** La même adresse, appuyée sur la page « Vos lettres et offres » : le rond retour de ce qui s'ouvre y ramène. */
+export function lienFamilleDepuisLaListe(famille: Famille, lignes: readonly LigneLettres[]): string {
+  if (famille === "lettres_a_imprimer") return "/lettres-a-imprimer";
+  if (lignes.length === 1) return lienDepuisLaListe(lienLigne(lignes[0]), "/lettres-et-offres");
+  return `/lettres-et-offres?famille=${famille}&depuis=liste`;
+}
+
+/** L'adresse d'une ligne dans la liste d'une famille : sa lettre, son offre ou son devis ramène à cette liste (N19). */
+export function lienLigneDansLaFamille(l: LigneLettres, famille: Famille, depuis: string | null): string {
+  return lienDepuisLaListe(lienLigne(l), `/lettres-et-offres?famille=${famille}${depuis === "liste" ? "&depuis=liste" : ""}`);
 }
 
 const pluriel = (n: number, un: string, plusieurs: string) => (n > 1 ? plusieurs : un);

@@ -14,6 +14,12 @@ import { DEVIS_SIGNE, refusDeRelance, signePourLaRelance } from "./garde-envoi";
 
 type Client = SupabaseClient<Database>;
 
+/** Refus de « Relancer » pendant l'envoi de la relance de ce devis (sa réservation porte la marque « Envoi en cours »). */
+export const RELANCE_EN_COURS_D_ENVOI = "Une relance de ce devis est en cours d'envoi : attendez quelques minutes.";
+
+/** Filtre PostgREST (.or) : la relance ne porte pas la marque d'un envoi en cours (une erreur nulle compte : « neq » seul l'exclurait). */
+export const PAS_EN_COURS_D_ENVOI = `send_error.is.null,send_error.neq."${ENVOI_EN_COURS}"`;
+
 /** Le texte proposé (le patron le relit et le change avant l'envoi) ; la signature de l'entreprise s'ajoute à l'envoi. */
 export function texteDeRelance(q: { number: string; title: string; client_name?: string | null; sent_at: string; sent_channel: string | null; sent_subject: string | null }) {
   // Sans chantier indiqué (le titre ne redit que le client), ni l'objet ni le message ne redisent le client (point A).
@@ -60,14 +66,23 @@ export async function preparerRelance(
   const texte = texteDeRelance({ ...q, sent_at: q.sent_at });
   const aLaDemande = (existantes ?? []).find((f) => f.reason === "a_la_demande");
   if (aLaDemande) {
-    if (aLaDemande.send_error === ENVOI_EN_COURS) return { error: "Une relance de ce devis est en cours d'envoi : attendez quelques minutes." };
-    // La relance à la demande déjà partie (ou écartée) est réutilisée : de nouveau à valider, avec le nouveau texte.
+    if (aLaDemande.send_error === ENVOI_EN_COURS) return { error: RELANCE_EN_COURS_D_ENVOI };
+    // La relance à la demande déjà partie (ou écartée) est réutilisée : de nouveau à valider, avec le nouveau texte. Jamais une
+    // relance en train de partir (réservée par sendFollowUp entre la lecture et cette écriture) : la condition est dans
+    // l'écriture même, sinon son texte et sa date d'envoi seraient effacés pendant l'envoi.
     const { data, error } = await supabase
       .from("follow_ups")
       .update({ status: "a_valider", sent_at: null, send_error: null, recipient_email: destinataire, ...texte })
       .eq("id", aLaDemande.id)
       .neq("status", "a_valider")
+      .or(PAS_EN_COURS_D_ENVOI)
       .select("id");
+    if (!error && !data?.length) {
+      // Rien n'est écrit : relue, la relance dit pourquoi (en train de partir, ou déjà remise à valider par un autre geste).
+      const { data: relue } = await supabase.from("follow_ups").select("status, send_error").eq("id", aLaDemande.id).maybeSingle();
+      if (relue?.send_error === ENVOI_EN_COURS) return { error: RELANCE_EN_COURS_D_ENVOI };
+      if (relue?.status === "a_valider") return { followUpId: aLaDemande.id, companyId: q.company_id };
+    }
     if (error || !data?.length) return { error: refusDeRelance(error, "Préparation de la relance impossible : rechargez la page.") };
     return { followUpId: aLaDemande.id, companyId: q.company_id };
   }

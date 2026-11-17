@@ -9,7 +9,7 @@ import { Panneau } from "@/kit/panneau";
 import type { ResultatAppel } from "@/offers/appel";
 import { jourOuvrable, LIBELLES_APPEL_ECRAN as LIBELLES_RESULTAT } from "@/lettres/appel-ecran";
 import { corrigerDestinataireLettre, noterAppelDeRelanceLettre, noterAppelLettre, relanceProposeePour } from "@/app/(app)/_lettres/actions";
-import { updateOutcome } from "@/app/(app)/(coque)/suivi/actions";
+import { updateOutcome } from "@/app/(app)/_lettres/suivi-actions";
 
 // Les panneaux de l'écran « La lettre » branchés à l'étape 2 du lot 4 : la date de relance proposée et modifiable (avant
 // « Oui, elle est partie », l'envoi direct, « C'est posté »), « Modifier » le destinataire et la façon de partir, « Comment

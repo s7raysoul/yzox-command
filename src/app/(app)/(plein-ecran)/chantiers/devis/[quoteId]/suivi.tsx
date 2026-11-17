@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
 import { noterLeSuivi, noterSigneSurPapier, retirerLesPlansRates } from "@/app/(app)/_devis/actions";
 import { joindreDesPlans } from "@/app/(app)/(coque)/jobs-actions";
-import { locateQuoteSite, setShowSite } from "@/app/(app)/(coque)/entreprises/[id]/devis/actions";
+import { locateQuoteSite, setShowSite } from "@/app/(app)/_devis/devis-actions";
 import { SiteThumb } from "@/components/ui/site-thumb";
 import { formatAmount } from "@/estimates/numbers";
 import { auReseau } from "@/lib/au-reseau";

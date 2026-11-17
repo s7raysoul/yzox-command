@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DEPUIS_LE_DERNIER_RECAP, depuisDuRecap, digestSubject, sectionCollecteManquee, sectionFinProche, sectionNouveauxAvis } from "./build";
+import { readFileSync } from "node:fs";
+import { DEPUIS_LE_DERNIER_RECAP, depuisDuRecap, digestSubject, sectionCollecteManquee, sectionFinProche, sectionLettresEtOffres, sectionNouveauxAvis } from "./build";
 
 // Le récapitulatif du matin (lot 13) : les nouveaux avis pour le groupe puis par entreprise, notés 4 ou 5 d'abord, les autres
 // comptés (jamais écartés), chaque nombre pris dans les comptes de la base.
@@ -132,4 +133,46 @@ test("panne du matin relancée à la main avec succès : la base rend « faite �
   assert.equal(d.libelle, "ce matin");
   // Des avis encore dans Nouveau entrés avant elle (collecte à la main de la veille) : « depuis le dernier récapitulatif ».
   assert.equal(depuisDuRecap({ since: recap("2026-11-15T05:45:00Z"), collecte: "faite", debutDuMatin: "2026-11-16T05:05:00Z", avisAvant: 4 }).libelle, DEPUIS_LE_DERNIER_RECAP);
+});
+
+test("« Vos lettres et offres » : un nombre par sujet, chacun vers sa liste ; une relance de devis n'est jamais comptée avec les lettres", () => {
+  // La tâche du matin a proposé la relance d'un devis, et rien pour les lettres : une seule ligne, vers la liste des devis.
+  const devisSeul = sectionLettresEtOffres({ drafts: 0, courrier: 0, followUps: 0, devisARelancer: 1 }, link);
+  assert.deepEqual(devisSeul?.groups[0].lines, [{ text: "1 devis à relancer", href: "https://exemple.invalid/chantiers?etape=devis" }]);
+  const lesDeux = sectionLettresEtOffres({ drafts: 2, courrier: 1, followUps: 3, devisARelancer: 2 }, link);
+  assert.equal(lesDeux?.title, "Vos lettres et offres");
+  assert.deepEqual(lesDeux?.groups[0].lines, [
+    { text: "2 lettres et offres à relire", href: "https://exemple.invalid/lettres-et-offres" },
+    { text: "1 lettre à imprimer, pour la poste", href: "https://exemple.invalid/lettres-a-imprimer" },
+    { text: "3 relances de lettres et d'offres à relire", href: "https://exemple.invalid/lettres-et-offres?famille=a_relancer" },
+    { text: "2 devis à relancer", href: "https://exemple.invalid/chantiers?etape=devis" },
+  ]);
+  assert.equal(sectionLettresEtOffres({ drafts: 0, courrier: 0, followUps: 0, devisARelancer: 0 }, link), null);
+});
+
+test("e-mail du matin : les devis à relancer sont les lignes de la liste « À relancer » de Chantiers › Devis, lues de la même façon", () => {
+  const source = readFileSync("src/digest/build.ts", "utf8");
+  // La même lecture que la page Chantiers › Devis (lireLesDevisParEtat), dont nombres.a_relancer est listes.a_relancer.length.
+  assert.match(source, /lireLesDevisParEtat\(admin\)/);
+  assert.match(source, /devisARelancer: devis\.nombres\.a_relancer/);
+  // Les relances des lettres et des offres seules : jamais celles d'un devis.
+  assert.match(source, /\.eq\("status", "a_valider"\)\.is\("quote_id", null\)/);
+  const parEtat = readFileSync("src/quotes/par-etat.ts", "utf8");
+  assert.match(parEtat, /a_relancer: listes\.a_relancer\.length,/);
+});
+
+test("« Vos lettres et offres » : le nombre des lettres à relancer, une fois lu, est celui de la liste ouverte, et remplace les relances préparées", () => {
+  // Quatre lignes dans la famille « à relancer » (dont des dates de relance arrivées sans relance préparée), deux relances préparées :
+  // une seule ligne, avec le nombre de la liste.
+  const lu = sectionLettresEtOffres({ drafts: 0, courrier: 0, followUps: 2, devisARelancer: 0, aRelancer: 4 }, link);
+  assert.deepEqual(lu?.groups[0].lines, [{ text: "4 lettres et offres à relancer", href: "https://exemple.invalid/lettres-et-offres?famille=a_relancer" }]);
+  assert.deepEqual(sectionLettresEtOffres({ drafts: 0, courrier: 0, followUps: 0, devisARelancer: 0, aRelancer: 1 }, link)?.groups[0].lines, [
+    { text: "1 lettre ou offre à relancer", href: "https://exemple.invalid/lettres-et-offres?famille=a_relancer" },
+  ]);
+  // La liste est vide : rien n'est annoncé, même avec une relance préparée (elle ne serait pas dans la liste ouverte).
+  assert.equal(sectionLettresEtOffres({ drafts: 0, courrier: 0, followUps: 1, devisARelancer: 0, aRelancer: 0 }, link), null);
+  // Pas encore lu (null) : l'ancienne ligne, comme aujourd'hui.
+  assert.deepEqual(sectionLettresEtOffres({ drafts: 0, courrier: 0, followUps: 3, devisARelancer: 0, aRelancer: null }, link)?.groups[0].lines, [
+    { text: "3 relances de lettres et d'offres à relire", href: "https://exemple.invalid/lettres-et-offres?famille=a_relancer" },
+  ]);
 });

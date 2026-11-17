@@ -80,29 +80,18 @@ test("« Supprimer ce devis » : refusé pour un devis signé (en ligne, sur pap
   // marche encore sur une base qui n'a pas la colonne signed_on_paper_on.
   const { readFileSync } = await import("node:fs");
   const { join } = await import("node:path");
-  const source = readFileSync(join(process.cwd(), "src/app/(app)/(coque)/entreprises/[id]/devis/actions.ts"), "utf8");
+  const source = readFileSync(join(process.cwd(), "src/app/(app)/_devis/devis-actions.ts"), "utf8");
   const action = source.slice(source.indexOf("export async function deleteQuote("));
   assert.match(action, /accepted_at, outcome, sent_at"/);
   assert.ok(action.indexOf("refusSuppression(quote, ") < action.indexOf('.delete().eq("id", quoteId)'));
 });
 
-test("N3 : estSigne voit la signature sur papier ; le Suivi garde « Gagné » pour un devis signé en ligne ou sur papier", async () => {
-  const { refusDuSuivi, SIGNE_RESTE_GAGNE } = await import("./garde-envoi");
+test("N3 : estSigne voit la signature sur papier ; une relance préparée ne part plus pour un devis signé", async () => {
   assert.equal(estSigne({ accepted_at: null, signed_on_paper_on: "2026-11-15" }), true);
   assert.equal(estSigne({ accepted_at: null, signed_on_paper_on: null }), false);
-  const papier = { accepted_at: null, accepted_version: null, sent_version: 2, signed_on_paper_on: "2026-11-15" };
-  assert.equal(refusDuSuivi(papier, "devis"), SIGNE_RESTE_GAGNE);
-  assert.equal(refusDuSuivi(papier, "perdu"), SIGNE_RESTE_GAGNE);
-  assert.equal(refusDuSuivi(papier, "gagne"), null);
-  assert.equal(refusDuSuivi({ ...papier, signed_on_paper_on: null, accepted_at: "2026-11-12T10:00:00Z", accepted_version: 2 }, "devis"), SIGNE_RESTE_GAGNE);
-  assert.equal(refusDuSuivi({ ...papier, signed_on_paper_on: null }, "devis"), null);
-  // Le Suivi le lit avant d'écrire ; une relance préparée ne part plus pour un devis signé.
+  // Une relance préparée ne part plus pour un devis signé.
   const { readFileSync } = await import("node:fs");
   const { join } = await import("node:path");
-  const suivi = readFileSync(join(process.cwd(), "src/app/(app)/(coque)/suivi/actions.ts"), "utf8");
-  const action = suivi.slice(suivi.indexOf("export async function updateQuoteOutcome("));
-  assert.ok(action.indexOf("refusDuSuivi(quote, form.fields.outcome)") < action.indexOf(".update("));
-  assert.match(action, /accepted_version, signed_on_paper_on"/);
   const envoi = readFileSync(join(process.cwd(), "src/followups/send.ts"), "utf8");
   assert.match(envoi, /if \(quote && signePourLaRelance\(quote\)\) return RELANCE_CADUQUE;/);
 });
@@ -116,7 +105,7 @@ test("« Supprimer ce devis » : un devis déjà parti chez un client (sent_at, 
   assert.equal(DEVIS_ENVOYE_SUPPRESSION, "Ce devis est parti chez le client : abandonnez-le (il reste dans Perdus avec sa raison).");
   const { readFileSync } = await import("node:fs");
   const { join } = await import("node:path");
-  const source = readFileSync(join(process.cwd(), "src/app/(app)/(coque)/entreprises/[id]/devis/actions.ts"), "utf8");
+  const source = readFileSync(join(process.cwd(), "src/app/(app)/_devis/devis-actions.ts"), "utf8");
   const action = source.slice(source.indexOf("export async function deleteQuote("));
   assert.ok(action.indexOf('from("quote_envois")') < action.indexOf('.delete().eq("id", quoteId)'));
   assert.match(action, /refusSuppression\(quote, \(envois \?\? 0\) > 0\)/);

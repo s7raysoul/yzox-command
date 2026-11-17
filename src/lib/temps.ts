@@ -1,6 +1,5 @@
 import { zurichDate } from "@/agenda/time";
 import { daysBetween } from "@/documents/status";
-import { shortDate } from "@/lib/format";
 
 // Échelle unique du temps (v3.4) : la même lecture d'une échéance pour Deadline, Bande, les lignes de liasse et « Suivante ».
 
@@ -22,17 +21,4 @@ export function echeance(date: string | null | undefined, today: string): Echean
   if (days < 0) return "passe";
   if (days === 0) return "jour";
   return days <= 7 ? "semaine" : "loin";
-}
-
-/** Mot court de la ligne « Suivante » et des lignes de liasse : « aujourd'hui », « demain », « J-3 », « 12 nov. » ;
- *  passé : « close » pour une enquête, « passé » pour un appel d'offres (défaut). */
-export function echeanceCourte(date: string | null | undefined, today: string, kind: "enquete" | "appel_offres" = "appel_offres"): string | null {
-  if (!date) return null;
-  const day = jourDe(date);
-  const days = daysBetween(today, day);
-  if (days < 0) return kind === "enquete" ? "close" : "passé";
-  if (days === 0) return "aujourd'hui";
-  if (days === 1) return "demain";
-  if (days <= 7) return `J-${days}`;
-  return shortDate(day, today);
 }

@@ -1,4 +1,3 @@
-import { lienDuDevis } from "./lien-du-devis";
 // Limites des devis sur plans, communes au navigateur (contrôle avant l'envoi) et au serveur.
 
 export const MAX_PLANS = 20;
@@ -20,9 +19,4 @@ export const QUOTE_STALE_MS = 20 * 60_000;
 /** Dossier des plans d'un devis dans le stockage : plans/<entreprise>/<uuid>. */
 export function planFolder(companyId: string, unique: string) {
   return `plans/${companyId}/${unique}`;
-}
-
-/** Après « Partir des plans » : la nouvelle page du devis (le premier s'il y en a plusieurs), jamais l'ancien écran. */
-export function pageApresCreation(quoteIds: readonly string[]): string {
-  return lienDuDevis(quoteIds[0]);
 }

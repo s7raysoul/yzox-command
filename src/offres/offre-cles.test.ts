@@ -14,7 +14,7 @@ test("lot 4 : les morceaux passés par la page de l'offre ont chacun une clé", 
 // Vu au navigateur (étape 16) : la case d'un prix refusé gardait son bord gris (cn n'enlève pas border-line-strong) ; le bord
 // rouge doit l'emporter.
 test("lot 4 : la case d'un prix refusé a le bord rouge sur le tableau de l'offre", () => {
-  const source = readFileSync("src/app/(app)/(coque)/projets/[id]/estimate-table.tsx", "utf8");
+  const source = readFileSync("src/app/(app)/_bordereau/estimate-table.tsx", "utf8");
   assert.ok(source.includes('etat?.sorte === "echec" && "border-danger!"'));
 });
 

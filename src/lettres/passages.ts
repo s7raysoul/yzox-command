@@ -114,6 +114,19 @@ export type DejaSu = {
 const plein = (v: string | null | undefined) => Boolean(v && v.trim());
 
 /**
+ * Les mots qui désignent le destinataire d'une lettre ou d'une offre (l'architecte, le maître d'ouvrage, le requérant,
+ * l'adjudicateur, le mandant…), une seule liste pour notesEncoreVraies et vientDeLaCarte : une note qui en parle concerne le
+ * destinataire, jamais une coordonnée de l'entreprise (relecteur : « l'adresse e-mail de l'adjudicateur » se cachait dès que
+ * l'entreprise avait un e-mail).
+ */
+const MOTS_DU_DESTINATAIRE = /destinataire|architecte|bureau|ma[iî]tre d'ouvrage|ma[iî]tre de l'ouvrage|requ[ée]rant|adjudicat(eur|rice)|pouvoir adjudicateur|\bmandant/;
+
+/** La note parle-t-elle du destinataire (MOTS_DU_DESTINATAIRE) ? */
+export function parleDuDestinataire(note: string): boolean {
+  return MOTS_DU_DESTINATAIRE.test(note.toLowerCase());
+}
+
+/**
  * Les notes « À vérifier » encore vraies (étape 9, N2) : une note qui cite un « [à compléter : …] » absent du texte est
  * close ; celle qui demande une coordonnée de l'entreprise que la carte porte, ou une coordonnée du destinataire qu'il a, aussi.
  * Dans le doute (rien de reconnu), la note reste.
@@ -128,7 +141,7 @@ export function notesEncoreVraies(notes: readonly string[], su: DejaSu): string[
     // (La marque « [Essai] » d'une lettre d'essai n'est pas un passage.)
     const cites = [...note.matchAll(/\[[^\]\n]{1,200}\]/g)].map((m) => m[0]).filter((c) => c.toLowerCase() !== "[essai]");
     if (cites.length > 0 && cites.every((c) => !tout.includes(c))) return false;
-    const duDestinataire = /destinataire|architecte|bureau|ma[iî]tre d'ouvrage|requ[ée]rant/.test(n);
+    const duDestinataire = parleDuDestinataire(n);
     if (duDestinataire) {
       if (/e-?mail|courriel/.test(n) && plein(su.destinataire.email)) return false;
       if (/t[ée]l[ée]phone|num[ée]ro/.test(n) && plein(su.destinataire.telephone)) return false;

@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ENVOI_EN_COURS } from "@/offers/texte-envoi";
-import { PARTIE_NON_ENREGISTREE, RELANCE_INCERTAINE, confirmFollowUpSent, sendFollowUp } from "./send";
+import { PARTIE_NON_ENREGISTREE, RELANCE_INCERTAINE, TEXTE_DEJA_PARTI, confirmFollowUpSent, corrigerUneRelance, recordFollowUpSent, sendFollowUp } from "./send";
+import { ecarterUneRelance } from "./ecarter";
 
 // Relances : réservées avant l'e-mail (lot 4), comme les lettres. Faux client et faux transport : aucun e-mail réel.
 
 type Ligne = Record<string, unknown>;
+let horloge = 0;
 const ENTREPRISE = { id: "c1", name: "(Essai) Entreprise", legal_name: null, signature: null, signatory_name: null, signatory_role: null, phone: null, website: null };
 
 function fauxClient(
@@ -15,11 +17,19 @@ function fauxClient(
     lettres = [{ id: "d1", outcome: "en_attente", next_action_on: null }] as Ligne[],
     ecarte = false,
     refusBase = null as null | ((valeurs: Ligne) => { code: string; message: string } | null),
+    /** Un geste qui arrive entre la lecture de la relance et son écriture (appelé à la lecture du Tri, juste après). */
+    entreDeux = null as null | (() => void | Promise<void>),
   } = {},
 ) {
   return {
     // La décision du Tri pour l'entreprise (tri_decision_de) : « ecarter » si demandé.
-    rpc: async (nom: string) => (assert.equal(nom, "tri_decision_de"), { data: ecarte ? [{ decision: "ecarter" }] : [], error: null }),
+    rpc: async (nom: string) => {
+      assert.equal(nom, "tri_decision_de");
+      const geste = entreDeux;
+      entreDeux = null;
+      await geste?.();
+      return { data: ecarte ? [{ decision: "ecarter" }] : [], error: null };
+    },
     from(table: string) {
       const filtres: ((l: Ligne) => boolean)[] = [];
       let valeurs: Ligne | null = null;
@@ -38,7 +48,8 @@ function fauxClient(
           const refus = table === "follow_ups" && valeurs ? refusBase?.(valeurs) : null;
           if (refus) return Promise.resolve({ data: null, error: refus }).then(r);
           const v = vises();
-          if (valeurs) for (const l of v) Object.assign(l, valeurs);
+          // updated_at posé par la base à chaque écriture d'une relance (follow_ups_updated_at).
+          if (valeurs) for (const l of v) Object.assign(l, valeurs, table === "follow_ups" ? { updated_at: `2026-11-17T10:00:00.${String(++horloge).padStart(6, "0")}+00:00` } : {});
           return Promise.resolve({ data: v.map((l) => ({ id: l.id })), error: null }).then(r);
         },
       };
@@ -52,6 +63,7 @@ const relance = (plus: Ligne = {}): Ligne => ({
   status: "a_valider",
   sent_at: null,
   send_error: null,
+  updated_at: "2026-11-17T09:00:00.000000+00:00",
   subject: "Relance (Essai)",
   body: "Madame, Monsieur,\n\nNous revenons vers vous.",
   recipient_email: "bureau@example.invalid",
@@ -212,4 +224,100 @@ test("460000 : chantier écarté pour l'entreprise — le geste est arrêté ava
   // Un autre refus que 55000 : la phrase d'avant.
   const panne = (v: Ligne) => (v.status === "envoye" ? { code: "XX000", message: "panne" } : null);
   assert.deepEqual(await sendFollowUp(fauxClient([relance()], { refusBase: panne }), "f1", { envoyer: (async () => undefined) as never }), { error: "Enregistrement impossible : réessayez. Rien n'est parti." });
+});
+
+// Chaque écriture d'une relance ne se fait que sur l'état qu'elle attend, vérifié dans l'écriture même.
+
+const correction = { subject: "Relance corrigée (Essai)", body: "Texte corrigé (Essai).", recipient_email: "autre@example.invalid" };
+
+test("« Enregistrer » : une relance à valider se corrige ; partie, en train de partir ou écartée, son texte gardé ne change pas", async () => {
+  const lignes = [relance()];
+  assert.deepEqual(await corrigerUneRelance(fauxClient(lignes), "f1", correction), { ok: true });
+  assert.deepEqual([lignes[0].subject, lignes[0].body, lignes[0].recipient_email], [correction.subject, correction.body, correction.recipient_email]);
+  for (const [etat, refus] of [
+    [{ status: "envoye", sent_at: "2026-11-17T09:00:00.000Z" }, TEXTE_DEJA_PARTI],
+    [{ status: "envoye", sent_at: new Date().toISOString(), send_error: ENVOI_EN_COURS }, TEXTE_DEJA_PARTI],
+    [{ status: "ignore" }, "Cette relance a été écartée : rechargez la page."],
+  ] as const) {
+    const l = [relance(etat)];
+    assert.deepEqual(await corrigerUneRelance(fauxClient(l), "f1", correction), { error: refus }, JSON.stringify(etat));
+    assert.deepEqual([l[0].subject, l[0].body, l[0].recipient_email], ["Relance (Essai)", "Madame, Monsieur,\n\nNous revenons vers vous.", "bureau@example.invalid"]);
+  }
+  assert.deepEqual(await corrigerUneRelance(fauxClient([]), "f1", correction), { error: "Relance introuvable." });
+  // Le refus de la base (suivi terminé, 55000) : sa phrase.
+  const refusBase = () => ({ code: "55000", message: "Ce chantier est signé : il n'y a plus de relance à prévoir." });
+  assert.deepEqual(await corrigerUneRelance(fauxClient([relance()], { refusBase }), "f1", correction), { error: "Ce chantier est signé : il n'y a plus de relance à prévoir." });
+  assert.equal(TEXTE_DEJA_PARTI, "Cette relance vient de partir : son texte ne se corrige plus.");
+});
+
+test("une correction arrivée pendant l'envoi est refusée : le texte gardé est celui que le destinataire a reçu", async () => {
+  const lignes = [relance()];
+  let recu = "";
+  const transport = (async (_c: string, m: { subject: string; text: string }) => {
+    recu = m.subject;
+    // Juste après la réservation, pendant l'e-mail : « Enregistrer » depuis un autre écran.
+    assert.deepEqual(await corrigerUneRelance(fauxClient(lignes), "f1", correction), { error: TEXTE_DEJA_PARTI });
+    return "id";
+  }) as never;
+  assert.deepEqual(await sendFollowUp(fauxClient(lignes), "f1", { envoyer: transport }), { message: "Relance envoyée à bureau@example.invalid." });
+  assert.equal(recu, "Relance (Essai)");
+  assert.deepEqual([lignes[0].status, lignes[0].subject], ["envoye", recu]);
+  // Après l'envoi aussi.
+  assert.deepEqual(await corrigerUneRelance(fauxClient(lignes), "f1", correction), { error: TEXTE_DEJA_PARTI });
+  assert.equal(lignes[0].subject, recu);
+});
+
+test("une correction arrivée entre la lecture et la réservation : rien ne part sous l'ancien texte", async () => {
+  const lignes = [relance()];
+  let envois = 0;
+  const entreDeux = async () => assert.deepEqual(await corrigerUneRelance(fauxClient(lignes), "f1", correction), { ok: true });
+  const r = await sendFollowUp(fauxClient(lignes, { entreDeux }), "f1", { envoyer: (async () => void envois++) as never });
+  assert.match(r.error ?? "", /a changé entre-temps.*Rien n'est parti/);
+  assert.equal(envois, 0);
+  assert.deepEqual([lignes[0].status, lignes[0].subject], ["a_valider", correction.subject]);
+  // Relancé, il part avec le texte corrigé.
+  let recu = "";
+  assert.ok((await sendFollowUp(fauxClient(lignes), "f1", { envoyer: (async (_c: string, m: { subject: string }) => void (recu = m.subject)) as never })).message);
+  assert.equal(recu, correction.subject);
+});
+
+test("« Ne pas relancer » sur une relance partie entre-temps : refusé, elle reste envoyée", async () => {
+  const lignes = [relance({ status: "envoye", sent_at: "2026-11-17T09:00:00.000Z" })];
+  assert.deepEqual(await ecarterUneRelance(fauxClient(lignes), "f1", "2026-11-17"), { error: "Cette relance vient de partir : elle ne s'écarte plus." });
+  assert.equal(lignes[0].status, "envoye");
+});
+
+test("« Oui, il est parti » : seulement une relance encore à valider ; partie ou écartée entre-temps, rien n'est noté deux fois", async () => {
+  const lettres = [{ id: "d1", outcome: "en_attente", next_action_on: null }] as Ligne[];
+  const partie = [relance()];
+  const entreDeux = () => void Object.assign(partie[0], { status: "envoye", sent_at: "2026-11-17T09:30:00.000Z" });
+  assert.deepEqual(await recordFollowUpSent(fauxClient(partie, { lettres, entreDeux }), "f1"), { error: "Cette relance est déjà notée comme partie." });
+  assert.equal(partie[0].sent_at, "2026-11-17T09:30:00.000Z", "la date d'envoi reste celle de l'envoi");
+  assert.equal(lettres[0].next_action_on, null, "aucune prochaine action posée");
+  const ecartee = [relance()];
+  assert.deepEqual(await recordFollowUpSent(fauxClient(ecartee, { lettres, entreDeux: () => void (ecartee[0].status = "ignore") }), "f1"), { error: "Cette relance a été écartée : rechargez la page." });
+  assert.equal(ecartee[0].status, "ignore");
+  // Encore à valider : noté.
+  const ok = [relance()];
+  assert.match((await recordFollowUpSent(fauxClient(ok, { lettres }), "f1")).message ?? "", /^Envoi noté\. Prochaine action le /);
+  assert.equal(ok[0].status, "envoye");
+});
+
+test("« Oui, elle est partie » et « Renvoyer » : seulement la réservation lue, jamais une relance déjà confirmée ou renvoyée entre-temps", async () => {
+  const vieille = { status: "envoye", send_error: ENVOI_EN_COURS, sent_at: "2026-11-01T09:00:00.000Z" };
+  // Confirmée par un autre écran entre la lecture et l'écriture : rien n'est réécrit.
+  const confirmee = [relance(vieille)];
+  const confirme = () => void Object.assign(confirmee[0], { send_error: null });
+  assert.deepEqual(await confirmFollowUpSent(fauxClient(confirmee, { entreDeux: confirme }), "f1"), { error: "Cette relance n'attend plus de confirmation : rechargez la page." });
+  // Renvoyée entre-temps (nouvelle réservation, nouvelle date) : la confirmation ne la note pas partie à l'ancienne date.
+  const renvoyee = [relance(vieille)];
+  const renvoi = () => void Object.assign(renvoyee[0], { sent_at: "2026-11-17T09:59:00.000Z" });
+  assert.deepEqual(await confirmFollowUpSent(fauxClient(renvoyee, { entreDeux: renvoi }), "f1"), { error: "Cette relance n'attend plus de confirmation : rechargez la page." });
+  assert.deepEqual([renvoyee[0].send_error, renvoyee[0].sent_at], [ENVOI_EN_COURS, "2026-11-17T09:59:00.000Z"]);
+  // « Renvoyer » sur une relance confirmée entre-temps : rien ne repart.
+  let envois = 0;
+  const lignes = [relance(vieille)];
+  const r = await sendFollowUp(fauxClient(lignes, { entreDeux: () => void Object.assign(lignes[0], { send_error: null }) }), "f1", { renvoi: true, envoyer: (async () => void envois++) as never });
+  assert.match(r.error ?? "", /Rien n'est parti/);
+  assert.equal(envois, 0);
 });

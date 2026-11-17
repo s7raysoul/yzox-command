@@ -12,11 +12,11 @@ import { EnTeteSousPage } from "@/kit/en-tete-sous-page";
 import { EtatVide } from "@/kit/etat-vide";
 import { useMessage } from "@/kit/message";
 import { Panneau } from "@/kit/panneau";
-import { markLettersPosted, removeFromMail } from "@/app/(app)/(coque)/projets/[id]/contact/actions";
+import { markLettersPosted, removeFromMail } from "@/app/(app)/_lettres/lettre-commune-actions";
 import { deuxiemeLettrePostee, noterPosteeLettre } from "@/app/(app)/_lettres/actions";
 import { introPostees, messagePostees } from "@/lettres/deuxieme-lettre";
 import { ChoixRelance } from "../chantiers/[id]/lettre/[companyId]/panneaux-lettre";
-import { retirerLettreDuCourrier } from "@/app/(app)/(coque)/tri/courrier-lettres";
+import { retirerLettreDuCourrier } from "@/app/(app)/_lettres/courrier-actions";
 
 export type LettreAImprimer = {
   id: string;

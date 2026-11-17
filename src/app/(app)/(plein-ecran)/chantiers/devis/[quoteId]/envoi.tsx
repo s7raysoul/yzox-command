@@ -4,8 +4,12 @@ import { CircleAlert, Copy, Eye, FileDown, PenLine, MessageCircle, Printer, Repe
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useState, useTransition } from "react";
 import { remettreLeDevisEnCours, abandonnerLEnvoi, abandonnerUnDevisEnvoye, redonnerLeLien, confirmerLaReponse, renvoyerLaReponse, abandonnerLaReponse, lireLAdresseDeLaReponse, marquerQuestionTraitee, rouvrirLaQuestion, preparerLaReponse, repondreAuClient, annulerLAbandonDuDevis, confirmerLEnvoi, donnerLePrix, faireUneOption, renvoyerLeDevis, retirerLePoste } from "@/app/(app)/_devis/actions";
-import { markQuoteSentAction, sendQuoteAction, shareQuoteAction } from "@/app/(app)/(coque)/entreprises/[id]/devis/actions";
-import { confirmFollowUpAction, ignoreFollowUp, resendFollowUpAction, sendFollowUpAction } from "@/app/(app)/(coque)/a-valider/followup-actions";
+import { markQuoteSentAction, sendQuoteAction, shareQuoteAction } from "@/app/(app)/_devis/devis-actions";
+import { confirmFollowUpAction, ignoreFollowUp, markFollowUpSent, resendFollowUpAction, saveFollowUp, sendFollowUpAction } from "@/app/(app)/_lettres/relance-actions";
+import { noterOuverture, oublierOuverture } from "./relance-retour";
+import { phraseRelanceRetiree } from "./relance-vue";
+import { suiteDuRefus } from "@/followups/apres-coup";
+import { BoutonsDeLaCorrection, cleDeLaRelance, RELANCE_CHANGEE, refusDuDestinataire, relanceChangee, titreDeLaRelance, valeursDuServeur, VueRelance, type EtapeRelance, type ValeursRelance } from "./relance-vue";
 import { longDate, longDateTime } from "@/lib/format";
 import { Bouton, BoutonLien } from "@/kit/bouton";
 import { Carte } from "@/kit/carte";
@@ -676,48 +680,200 @@ export function CarteChezLeClient({
   );
 }
 
-/** La relance préparée le matin : la relire, l'envoyer (un seul e-mail), ou l'écarter ; en doute, « Est-elle partie ? ». */
-export function PanneauRelance({ ouvert, onFermer, relance, apres }: { ouvert: boolean; onFermer: () => void; relance: NonNullable<EnvoiServeur["relance"]>; apres: (message: string) => void }) {
+/**
+ * La relance préparée le matin, sur la page du devis (plus besoin d'« À valider ») : la relire, la corriger (objet, texte,
+ * destinataire : saveFollowUp, gardée si elle est reproposée), l'envoyer d'ici sur confirmation (envoi réglé : la relance est
+ * réservée avant l'e-mail, jamais deux fois) ou par la messagerie puis « Oui, elle est partie », ne pas relancer ; en doute,
+ * « Est-elle partie ? » et « Renvoyer » confirmé. Les refus du serveur (devis signé ou perdu, relance plus à valider) se
+ * disent tels quels.
+ */
+export function PanneauRelance({
+  ouvert,
+  onFermer,
+  relance,
+  apres,
+  retour = false,
+  onRetourVu = () => {},
+  etatDevis = "",
+  onRetiree = () => {},
+  onReussi = () => {},
+}: {
+  ouvert: boolean;
+  onFermer: () => void;
+  relance: NonNullable<EnvoiServeur["relance"]>;
+  apres: (message: string) => void;
+  /** La messagerie avait été ouverte pour cette relance (relance-retour.ts) : « est-elle partie ? » d'abord. */
+  retour?: boolean;
+  /** La question du retour a eu sa réponse (ou on est passé à autre chose) : elle n'est plus reposée d'office. */
+  onRetourVu?: () => void;
+  /** L'état du devis relu (signé, perdu…) : pour dire pourquoi une relance n'est plus à valider. */
+  etatDevis?: string;
+  /** Un refus après coup (la phrase du serveur) : la page le garde pour le dire si la relance disparaît de la page relue. */
+  onRetiree?: (refus: string) => void;
+  /** Un geste a réussi : un refus gardé pour la relecture (relance-retrait.ts) ne vaut plus rien. */
+  onReussi?: () => void;
+}) {
+  const router = useRouter();
+  const montrer = useMessage();
+  const depart = valeursDuServeur(relance);
+  const cleServeur = cleDeLaRelance(depart);
+  const [etapeLue, setEtapeBrute] = useState<EtapeRelance>("lire");
+  // Au retour de la messagerie, la question passe d'abord ; elle seule, jusqu'à sa réponse.
+  const etape: EtapeRelance = retour && etapeLue === "lire" && !relance.enSuspens ? "partie" : etapeLue;
+  // « Envoyer » confirmé depuis la correction : la version corrigée s'enregistre puis part (saveFollowUp, intent=send).
+  const [depuisCorrection, setDepuisCorrection] = useState(false);
+  const [valeurs, setValeurs] = useState<ValeursRelance>(depart);
+  // La correction enregistrée, lue en attendant la page relue : tant que la relance du serveur est celle d'avant
+  // l'enregistrement (avant) ; dès que la page relue apporte la nouvelle, c'est elle qui se lit.
+  const [enregistre, setEnregistre] = useState<{ valeurs: ValeursRelance; avant: string } | null>(null);
+  const enAttente = enregistre !== null && enregistre.avant === cleServeur;
+  const lues = enAttente ? enregistre.valeurs : depart;
+  // La relance lue au début de la correction : si le serveur en apporte une autre pendant la saisie, on le dit avant d'écrire.
+  const [base, setBase] = useState<string | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
+  // La relance retirée par un refus après coup (la phrase du serveur) : remise à zéro à chaque nouveau geste.
+  const [retiree, setRetiree] = useState<string | null>(null);
   const [enCours, demarrer] = useTransition();
-  function faire(action: (id: string) => Promise<Resultat | null>) {
+  // La vue montre la correction (pas une relance en doute) : ses boutons vont au pied du panneau.
+  const corrigeAuPied = etape === "corriger" && !relance.enSuspens;
+
+  function setEtape(e: EtapeRelance) {
     setErreur(null);
+    setRetiree(null);
+    if (retour) onRetourVu();
+    if (e === "confirmer_envoi") {
+      // Depuis la correction, la confirmation n'existe qu'avec une adresse bonne (celle qui est affichée).
+      if (etape === "corriger" && refusDuDestinataire(valeurs.destinataire)) return setErreur(refusDuDestinataire(valeurs.destinataire));
+      setDepuisCorrection(etape === "corriger");
+    }
+    // « Pas maintenant » après « Enregistrer et envoyer » : retour à la correction, rien de perdu.
+    if (e === "lire" && etape === "confirmer_envoi" && depuisCorrection) return setEtapeBrute("corriger");
+    if (e === "corriger") {
+      setValeurs(lues);
+      setBase(cleServeur);
+    }
+    if (e === "lire" && etape === "corriger") setBase(null);
+    setEtapeBrute(e);
+  }
+
+  // Un refus, quel que soit le geste (enregistrer, écarter, envoyer, « Oui, elle est partie », renvoyer), selon ce qu'il dit
+  // de la relance (suiteDuRefus) :
+  //   - retirée (écartée, partie, introuvable) : la page se relit et dit pourquoi (d'après le devis relu, sinon la phrase du
+  //     serveur sans « rechargez la page ») ; le refus est gardé pour l'écran que la relecture remonte (onRetiree) ;
+  //   - elle peut rester (changée entre-temps, réservation refusée, plus en doute) : la page se relit et la phrase se dit
+  //     comme un refus ordinaire, jamais tenue pour un retrait ni gardée ; une saisie en cours reste à l'écran ;
+  //   - un autre refus : tel quel.
+  function refuser(message: string) {
+    const suite = suiteDuRefus(message);
+    if (suite === "dire") return setErreur(message);
+    if (suite === "relire") {
+      setRetiree(null);
+      setErreur(phraseRelanceRetiree(etatDevis, message));
+      // Un second « Enregistrer » garde la saisie (la phrase l'a dit) : pas de seconde mise en garde « a changé entre-temps ».
+      setBase(null);
+      router.refresh();
+      return;
+    }
+    setRetiree(message);
+    setErreur(null);
+    onRetiree(message);
+    router.refresh();
+  }
+
+  function fin(r: Resultat | null, reussite: string) {
+    if (r?.error) return refuser(r.error);
+    // Réussi : aucun refus gardé ne doit plus rouvrir « La relance n'a plus lieu d'être » après la relecture.
+    setRetiree(null);
+    onReussi();
+    // Partie, écartée ou envoyée d'ici : plus de question à reposer au retour.
+    oublierOuverture();
+    if (retour) onRetourVu();
+    onFermer();
+    apres(r?.message || reussite);
+  }
+
+  function enregistrer(envoyer: boolean) {
+    // Jamais une adresse vide ou mal écrite enregistrée (l'écran grise déjà les boutons ; revérifié ici).
+    const refus = refusDuDestinataire(valeurs.destinataire);
+    if (refus) {
+      setEtapeBrute("corriger");
+      return setErreur(refus);
+    }
+    // Changée sur le serveur pendant la saisie : rien n'est écrasé sans le dire ; la saisie reste, un second appui la garde.
+    if (relanceChangee(base, depart)) {
+      setBase(cleServeur);
+      setEtapeBrute("corriger");
+      return setErreur(RELANCE_CHANGEE);
+    }
+    const form = new FormData();
+    form.set("recipient_email", valeurs.destinataire.trim());
+    form.set("subject", valeurs.objet);
+    form.set("body", valeurs.texte);
+    if (envoyer) form.set("intent", "send");
+    setErreur(null);
+    setRetiree(null);
     demarrer(async () => {
-      const r = await auReseau(() => action(relance.id));
-      if (r?.error) return setErreur(r.error);
-      onFermer();
-      apres(r?.message ?? "C'est fait.");
+      const r = await auReseau(() => saveFollowUp(relance.id, null, form), envoyer ? SANS_RESEAU_ENVOI : "Pas de réseau : rien n'a été enregistré. Réessayez.");
+      if (envoyer) return fin(r, "La relance est partie.");
+      if (r?.error) return refuser(r.error);
+      const gardees = { ...valeurs, destinataire: valeurs.destinataire.trim() };
+      // Rien de changé : la page relue ne changera rien non plus (pas d'attente).
+      setEnregistre(cleDeLaRelance(gardees) === cleServeur ? null : { valeurs: gardees, avant: cleServeur });
+      setBase(null);
+      setEtapeBrute("lire");
+      onReussi();
+      montrer("Relance corrigée : elle est gardée telle quelle.");
+      router.refresh();
     });
   }
+
+  const geste = (action: () => Promise<Resultat | null>, reussite: string, coupure?: string) => {
+    setErreur(null);
+    setRetiree(null);
+    demarrer(async () => fin(await auReseau(action, coupure), reussite));
+  };
+
   return (
-    <Panneau ouvert={ouvert} onFermer={onFermer} verrouille={enCours} titre={relance.enSuspens ? "La relance est-elle partie ?" : "Relancer le client"} intro={relance.destinataire ? `À ${relance.destinataire}` : undefined}>
-      <div className="flex flex-col gap-3">
-        <div className="rounded-tuile bg-carte-2 px-4 py-3 text-courant">
-          <p className="font-bold">{relance.objet}</p>
-          <p className="mt-1.5 whitespace-pre-line text-encre-2">{relance.message}</p>
-        </div>
-        {erreur && <p role="alert" className="text-second font-semibold text-erreur">{erreur}</p>}
-        {relance.enSuspens ? (
-          <>
-            <Bouton large enCours={enCours} onClick={() => faire(confirmFollowUpAction)}>
-              Oui, elle est partie
-            </Bouton>
-            <Bouton large variante="secondaire" disabled={enCours} onClick={() => faire(resendFollowUpAction)}>
-              La renvoyer
-            </Bouton>
-          </>
-        ) : (
-          <>
-            <Bouton large icone={Send} enCours={enCours} onClick={() => faire(sendFollowUpAction)}>
-              Envoyer la relance
-            </Bouton>
-            <Bouton large variante="secondaire" disabled={enCours} onClick={() => faire(ignoreFollowUp)}>
-              Ne pas relancer
-            </Bouton>
-            <p className="text-second text-encre-2">Pour changer son texte : « À valider », comme aujourd&apos;hui.</p>
-          </>
-        )}
-      </div>
+    <Panneau
+      ouvert={ouvert}
+      onFermer={onFermer}
+      verrouille={enCours}
+      titre={titreDeLaRelance(etape, relance.enSuspens)}
+      intro={lues.destinataire ? `À ${lues.destinataire}` : undefined}
+      // « Corriger » : le texte devenu haut défile, les boutons restent au pied du panneau (vus sans défiler, 1280 × 800).
+      pied={corrigeAuPied ? <BoutonsDeLaCorrection relance={relance} valeurs={valeurs} enCours={enCours} onEtape={setEtape} onEnregistrer={enregistrer} /> : undefined}
+    >
+      <VueRelance
+        relance={enAttente ? { ...relance, destinataire: lues.destinataire || null } : relance}
+        etape={etape}
+        boutonsAuPied={corrigeAuPied}
+        valeurs={etape === "corriger" || (etape === "confirmer_envoi" && depuisCorrection) ? valeurs : lues}
+        erreur={retiree ? phraseRelanceRetiree(etatDevis, retiree) : erreur}
+        enCours={enCours}
+        enAttente={enAttente}
+        onValeurs={setValeurs}
+        onEtape={setEtape}
+        onEnregistrer={enregistrer}
+        onEnvoyer={() => (depuisCorrection ? enregistrer(true) : geste(() => sendFollowUpAction(relance.id), "La relance est partie.", SANS_RESEAU_ENVOI))}
+        retour={retour && etape === "partie"}
+        onMessagerie={() => {
+          // Gardé sur l'appareil : au retour (même après un rechargement), « est-elle partie ? » est reposée.
+          noterOuverture(relance.id);
+          if (relance.messagerie?.copyText) void navigator.clipboard?.writeText(relance.messagerie.copyText).catch(() => undefined);
+          window.setTimeout(() => setEtapeBrute("partie"), 1500);
+        }}
+        onCopier={() => {
+          const texte = relance.messagerie?.copyText;
+          if (!texte) return;
+          void (navigator.clipboard?.writeText(texte) ?? Promise.reject(new Error("presse-papiers")))
+            .then(() => montrer("Texte copié : collez-le dans le message."))
+            .catch(() => setErreur("Copie impossible : sélectionnez le texte de la relance pour le copier."));
+        }}
+        onPartie={() => geste(() => markFollowUpSent(relance.id), "Relance notée partie.")}
+        onEcarter={() => geste(() => ignoreFollowUp(relance.id), "Pas de relance : elle est écartée.", "Pas de réseau : rien n'a changé. Réessayez.")}
+        onConfirmerPartie={() => geste(() => confirmFollowUpAction(relance.id), "Relance notée partie.")}
+        onRenvoyer={() => geste(() => resendFollowUpAction(relance.id), "Relance renvoyée.", SANS_RESEAU_ENVOI)}
+      />
     </Panneau>
   );
 }

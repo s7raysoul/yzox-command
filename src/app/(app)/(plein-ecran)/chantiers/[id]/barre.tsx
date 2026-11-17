@@ -12,7 +12,7 @@ import { Bouton, BoutonLien } from "@/kit/bouton";
 import { useMessage } from "@/kit/message";
 import { Panneau } from "@/kit/panneau";
 import { useDecisions } from "@/app/(app)/_decisions/decisions";
-import { markLettersPosted } from "@/app/(app)/(coque)/projets/[id]/contact/actions";
+import { markLettersPosted } from "@/app/(app)/_lettres/lettre-commune-actions";
 import { startDraft } from "@/app/(app)/(coque)/jobs-actions";
 import { useJob } from "@/app/(app)/(coque)/use-job";
 import { planRelectures } from "./redactions";

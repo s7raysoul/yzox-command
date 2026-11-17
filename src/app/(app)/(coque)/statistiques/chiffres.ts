@@ -41,7 +41,8 @@ export function taux(n: number, sur: number): string {
 }
 
 /** Une affaire gagnée (won_wall). */
-export type Gain = { kind: "devis" | "envoi"; id: string; companyId: string; amount: number; signed: boolean; wonAt: string; title: string };
+/** href : la page de l'affaire dans la nouvelle interface (le devis, ou la lettre ou l'offre sous son chantier). */
+export type Gain = { kind: "devis" | "envoi"; id: string; companyId: string; amount: number; signed: boolean; wonAt: string; title: string; href?: string };
 
 /** Les gains de l'entreprise choisie (toutes : tous), les plus récents d'abord. */
 export function gainsDe(gains: readonly Gain[], entreprise: string | null): Gain[] {

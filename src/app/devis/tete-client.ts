@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { shortCompanyName } from "@/app/(app)/tri/labels";
+import { shortCompanyName } from "@/lib/libelles";
 
 // En-tête technique des pages du client (src/app/devis, src/app/apercu) : rien de l'outil. Ni icône ni manifeste d'Erigo,
 // ni son nom : l'icône de l'onglet et de l'écran d'accueil est le logo de l'entreprise du devis quand elle en a un, servi

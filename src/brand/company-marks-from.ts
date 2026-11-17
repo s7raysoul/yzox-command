@@ -1,4 +1,4 @@
-import { shortCompanyName } from "@/app/(app)/tri/labels";
+import { shortCompanyName } from "@/lib/libelles";
 import { markLettersFor } from "./mark";
 import { materialFor, type Material } from "./material";
 

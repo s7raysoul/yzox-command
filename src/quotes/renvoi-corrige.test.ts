@@ -70,7 +70,6 @@ test("la page du devis rend les deux champs ; l'e-mail proposé et l'ancienne pa
   assert.match(page, /renvoiCorrige: renvoiCorrige\(q, envois\),/);
   assert.match(page, /dernierEnvoiCorrige: dernierEnvoiCorrige\(envois\),/);
   assert.match(lire("src/quotes/proposition-envoi.ts"), /const corrige = renvoiCorrige\(q, envois\);/);
-  assert.match(lire("src/app/(app)/(coque)/entreprises/[id]/devis/[quoteId]/page.tsx"), /corrige: renvoiCorrige\(quote,/);
 });
 
 test("« corrigé » rendu par la proposition d'envoi, lu à l'ouverture : une correction puis l'envoi aussitôt le dit, une correction annulée non", async () => {

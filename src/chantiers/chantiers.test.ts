@@ -434,7 +434,7 @@ test("lettre par la poste : « Mettre au courrier à poster », puis « À poste
   assert.equal(actionGarde(garde("brouillon"), "2026-11-16").texte, "Mettre au courrier à poster");
   assert.deepEqual(actionSuivante(garde("brouillon"), o), { sorte: "ouvrir", libelle: "Mettre au courrier à poster", href: "/l", icone: "lettre" });
   assert.equal(etatGarde(garde("pret"), "2026-11-16").texte, "À poster");
-  assert.deepEqual(actionSuivante(garde("pret"), o), { sorte: "ouvrir", libelle: "Voir le courrier à poster", href: "/tri/courrier", icone: "lettre" });
+  assert.deepEqual(actionSuivante(garde("pret"), o), { sorte: "ouvrir", libelle: "Voir les lettres à imprimer", href: "/lettres-a-imprimer", icone: "lettre" });
   // Il lui manque l'adresse : les mots d'avant (« Trouver à qui écrire »), pas « Mettre au courrier ».
   assert.equal(lettreParLaPoste(garde("brouillon", { lettre: { id: "d1", sorte: "prise_de_contact", manques: { ...MANQUES, destinataire: true } } })), null);
   // Par e-mail : comme avant.

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { DEUX_GESTES } from "./erreurs";
-import { annulerGesteTri, deciderTri, lireDecide, mettreDeCoteTri } from "./gestes";
+import { annulerGesteTri, deciderTri, lireDecide } from "./gestes";
 
 // Les gestes passent par les fonctions de la base : ce qui part (nom, paramètres), ce qui revient, et les refus traduits.
 
@@ -63,15 +63,6 @@ test("« Annuler » : exactement le geste rendu, par son identifiant (jamais une
   assert.equal(!r.ok && r.error, "Rien à annuler : ce geste est déjà défait ou remplacé.");
 });
 
-test("mettre de côté : pour l'entreprise choisie, ou pour toutes (sans liste)", async () => {
-  const une = client({ data: { liasse: G, n: 2, lignes: 2, ignores: 0 } });
-  assert.deepEqual(await mettreDeCoteTri(une.c, "sans_contact", [P], [A]), { ok: true, liasse: G, n: 2, lignes: 2, ignores: 0 });
-  assert.deepEqual(une.appels[0].args, { p_regle: "sans_contact", p_project_ids: [P], p_company_ids: [A] });
-  const toutes = client({ data: { liasse: null, n: 0, lignes: 0, ignores: 1 } });
-  await mettreDeCoteTri(toutes.c, "autre_metier", [P], null);
-  assert.deepEqual(toutes.appels[0].args, { p_regle: "autre_metier", p_project_ids: [P] });
-});
-
 test("une réponse abîmée n'est jamais prise pour un geste écrit", () => {
   assert.equal(lireDecide(null), null);
   assert.equal(lireDecide({ geste: G, decided_at: "x", lignes: [{ decision: "garder" }] }), null);
@@ -86,7 +77,7 @@ test("une réponse abîmée n'est jamais prise pour un geste écrit", () => {
 });
 
 test("retirer la décision d'un chantier (registre, « Remettre à trier ») : tri_retirer_decision ; le refus 55000 en clair", async () => {
-  const { retirerDecisionTri, texteLettresRendues } = await import("./gestes");
+  const { retirerDecisionTri } = await import("./gestes");
   const { RESTE } = await import("./erreurs");
   const ok = client({ data: { retirees: [{ entreprise: A }], recopiees: 2, brouillons_rendus: 1 } });
   assert.deepEqual(await retirerDecisionTri(ok.c, P, A), { ok: true, retirees: 1, recopiees: 2, brouillonsRendus: 1 });
@@ -99,9 +90,6 @@ test("retirer la décision d'un chantier (registre, « Remettre à trier ») : t
   const rien = client({ error: { code: "P0002", message: "rien à retirer : aucune décision pour cette entreprise sur ce chantier" } });
   const r = await retirerDecisionTri(rien.c, P, A);
   assert.equal(!r.ok && r.error, "Rien à remettre à trier : ce chantier n'a plus de décision.");
-  assert.equal(texteLettresRendues(1), "1 lettre remise en préparation.");
-  assert.equal(texteLettresRendues(2), "2 lettres remises en préparation.");
-  assert.equal(texteLettresRendues(0), null);
 });
 
 test("retrait refusé (55000) avec un message commun encore ouvert : « Écartez d'abord le message commun de ce chantier. »", async () => {
@@ -194,7 +182,7 @@ test("entreprise choisie sur une vue lue : p_attendu pour la seule entreprise du
 test("chaque fonction de la base appelée par les gestes du Tri existe (le nom d'un appel ne change jamais en silence)", async () => {
   const { readFileSync } = await import("node:fs");
   const types = readFileSync("src/lib/database.types.ts", "utf8");
-  for (const fichier of ["src/triage/gestes.ts", "src/app/(app)/(coque)/tri/actions.ts", "src/app/(app)/_decisions/actions.ts"]) {
+  for (const fichier of ["src/triage/gestes.ts", "src/app/(app)/_decisions/gestes-actions.ts", "src/app/(app)/_decisions/actions.ts"]) {
     const noms = [...readFileSync(fichier, "utf8").matchAll(/\.rpc\("([a-z_]+)"/g)].map((m) => m[1]);
     for (const nom of noms) assert.ok(types.includes(`"${nom}":`), `${fichier} appelle ${nom}, absente de la base`);
   }
@@ -207,7 +195,7 @@ test("chaque fonction de la base appelée par les gestes du Tri existe (le nom d
 
 test("les trois actions de geste prennent la protection de l'écran (sansEcraserDe), jamais le nombre d'entreprises", async () => {
   const { readFileSync } = await import("node:fs");
-  const actions = readFileSync("src/app/(app)/(coque)/tri/actions.ts", "utf8");
+  const actions = readFileSync("src/app/(app)/_decisions/gestes-actions.ts", "utf8");
   assert.equal(actions.match(/sansEcraser: sansEcraserDe\(options\)/g)?.length, 3);
   assert.equal(actions.match(/const vue = attenduDe\(options, choix\.ids\)/g)?.length, 3);
   assert.equal(actions.match(/attendu: vue\.attendu/g)?.length, 3);
