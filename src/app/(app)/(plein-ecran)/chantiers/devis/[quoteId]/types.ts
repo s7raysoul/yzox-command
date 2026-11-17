@@ -58,6 +58,13 @@ export type DevisServeur = {
   viewCount: number;
   /** Signé sur papier (« Il l'a déjà signé sur le papier ») : le jour, AAAA-MM-JJ ; sinon null. */
   signePapierLe: string | null;
+  /** Début des travaux (AAAA-MM-JJ), sinon null : setWorksStart pour le poser, effacerWorksStart pour l'effacer. */
+  debutTravaux: string | null;
+  /**
+   * « Prévenir le client » : le lien mailto: de l'e-mail prêt dans la messagerie du patron (texte de l'ancienne page, mot pour
+   * mot), seulement pour un devis gagné qui a sa date ; sinon null.
+   */
+  prevenirLeClient: string | null;
   /** Le jour de création du devis (AAAA-MM-JJ, heure suisse) : une signature sur papier ne peut pas être avant. */
   creeLe: string;
   /** « Supprimer ce devis » est permis : jamais envoyé (ni sent_at ni journal des envois), ni signé, ni noté gagné. */
