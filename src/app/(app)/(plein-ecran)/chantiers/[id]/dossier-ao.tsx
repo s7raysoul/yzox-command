@@ -1,4 +1,4 @@
-import { FileText } from "lucide-react";
+import { ChevronDown, FileText } from "lucide-react";
 import type { FileReport } from "@/dossiers/files";
 import type { DossierExtraction } from "@/dossiers/schema";
 import { Ligne } from "@/kit/ligne";
@@ -16,7 +16,8 @@ export type DossierLu = { status: string; updated_at: string; error: string | nu
 
 /** L'état du dossier en une phrase. */
 export function phraseDossier(d: DossierLu, jour: string): string {
-  if (!d) return "Pas encore déposé. Déposez le dossier de l'adjudicateur (PDF, ZIP) : l'IA le lit, puis l'aide au chiffrage se fait entreprise par entreprise.";
+  // La zone de dépôt, juste dessous, dit déjà quoi déposer : ici, ce qui se passe ensuite (vu au navigateur, lot 8).
+  if (!d) return "Pas encore déposé. Une fois déposé, l'IA le lit, puis l'aide au chiffrage se fait entreprise par entreprise.";
   if (d.status === "done") return `Lu ${relativeDateTime(d.updated_at, jour)}.`;
   if (d.status === "error") return d.error ? `La lecture a échoué : ${d.error}` : "La lecture a échoué : déposez-le à nouveau.";
   return "Lecture du dossier par l'IA en cours…";
@@ -46,7 +47,11 @@ export function DossierAppelOffres({
       </p>
       {lu && (
         <details className="group/fiche mx-[18px] mb-2 rounded-tuile bg-carte-2 px-3.5 py-1">
-          <summary className="flex min-h-12 cursor-pointer list-none items-center text-courant font-bold [&::-webkit-details-marker]:hidden">Ce que dit le dossier</summary>
+          {/* Le chevron dit qu'elle se replie (vu au navigateur, lot 8 : sans lui, rien n'indiquait qu'on pouvait la fermer). */}
+          <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 text-courant font-bold [&::-webkit-details-marker]:hidden">
+            Ce que dit le dossier
+            <ChevronDown aria-hidden className="size-5 shrink-0 text-encre-2 transition-transform group-open/fiche:rotate-180 motion-reduce:transition-none" />
+          </summary>
           <div className="pb-3">
             <DossierFiche fiche={lu.extraction as DossierExtraction} files={(lu.files ?? []) as FileReport[]} today={jour} />
           </div>

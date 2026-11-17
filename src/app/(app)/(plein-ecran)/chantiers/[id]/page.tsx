@@ -58,6 +58,7 @@ import { LaLettre } from "./la-lettre";
 import { DossierAppelOffres } from "./dossier-ao";
 import { entreprisesPourLeChiffrage } from "./chiffrage-pour";
 import { phraseResultat } from "@/app/(app)/_offre/resultat";
+import { phraseSigne } from "@/offers/signe";
 import { texteFacon } from "@/offres/bordereau";
 import { lireFiche, lireProjet, type Fiche } from "./lectures";
 import { Notes } from "./notes";
@@ -458,7 +459,8 @@ export default async function ChantierPage({ params, searchParams }: Params) {
       <div className="flex flex-col gap-3.5 px-3 pt-5">
         {/* Lot 4 : la lettre de chaque entreprise en tête d'un chantier gardé ou contacté (elle s'écrit, elle est là, elle est
             partie, sa réponse). Les offres gardent leur carte « Les offres » plus bas. */}
-        {!offre && ligne && (ligne.etape === "garde" || ligne.etape === "contacte") && (
+        {/* Lot 8 : signée sans devis (« C'est signé »), la lettre reste en tête, avec « Sa réponse » (montant, « Changer »). */}
+        {!offre && ligne && (ligne.etape === "garde" || ligne.etape === "contacte" || (ligne.etape === "signe" && ligne.sousEtat === "gagne")) && (
           <LaLettre ligne={ligne} fiche={fiche} noms={court} redigees={redigees} lienLettre={lienOffre} jour={jour} reecritures={reecritures} reecrites={reecrites} />
         )}
         <LeChantier ligne={ligne} fiche={fiche} noms={court} offre={offre} garde={decisionVue?.decision === "garder"} />
@@ -500,7 +502,19 @@ export default async function ChantierPage({ params, searchParams }: Params) {
             projectId={id}
             dossier={fiche.dossier}
             jour={jour}
-            entreprises={entreprisesPourLeChiffrage(ligne?.entreprises ?? [], ligne?.entreprisesChantier ?? [], fiche.entreprises)}
+            // D'abord les entreprises qui ont une offre ou qui ont gardé le chantier (decisions[]), puis celles de la ligne. Avec
+            // « Toutes », la ligne ne porte que les entreprises de son étape (vu au navigateur : une entreprise gardée, ou qui
+            // avait déjà son offre, passait après les autres).
+            entreprises={entreprisesPourLeChiffrage(
+              [
+                // Celles qui ont déjà une offre pour ce chantier, puis celles qui l'ont gardé.
+                ...fiche.brouillons.filter((b) => b.kind === "offre" && b.status !== "ignore").map((b) => b.company_id),
+                ...(ligne?.decisions ?? []).flatMap((x) => (x.decision === "garder" && !x.revenu ? (x.entreprise ? [x.entreprise] : x.cochees) : [])),
+                ...(ligne?.entreprises ?? []),
+              ],
+              ligne?.entreprisesChantier ?? [],
+              fiche.entreprises,
+            )}
             noms={court}
             lienOffre={lienOffre}
           />
@@ -839,10 +853,14 @@ function PourVosEntreprises({
         const appelOuvert = Boolean(d && d.channel === "telephone" && (d.status === "brouillon" || d.status === "pret"));
         const seReecrit = Boolean(d && !offre && reecritures.has(cid) && (d.status === "brouillon" || d.status === "pret"));
         const quoi = appel || appelOuvert ? "Appel" : offre ? "Offre" : "Lettre";
+        // Le résultat d'une offre déposée se dit tel quel (« Offre gagnée, CHF 128'500 HT ») : jamais mis en minuscules.
+        const resultat = d?.depose_le ? phraseResultat({ outcome: d.outcome, outcome_amount: d.outcome_amount, outcome_note: null }) : null;
+        // Une lettre partie puis notée « C'est signé » (lot 8) : « Signé, CHF 36'800 HT », pas seulement « partie ».
+        const signee = d && !offre && !appel && d.status === "envoye" && d.outcome === "gagne" ? phraseSigne(d.outcome_amount) : null;
         const statut = d
           ? d.depose_le
             ? // Le résultat d'une offre déposée (lot 8) : gagnée, perdue, sinon la date du dépôt.
-              (phraseResultat({ outcome: d.outcome, outcome_amount: d.outcome_amount, outcome_note: null }) ?? `Déposée le ${shortDate(d.depose_le, jour)}`)
+              (resultat ?? `Déposée le ${shortDate(d.depose_le, jour)}`)
             : seReecrit
               ? "Se réécrit avec la nouvelle mise en forme…"
             : appelOuvert
@@ -880,7 +898,13 @@ function PourVosEntreprises({
               <>
                 {/* « Offre à compléter : il manque … » ; « Offre : en rédaction » ; la date de mise à jour à part, en gris. */}
                 <p className="mt-1 text-second font-bold text-action-texte">
-                  {statut.startsWith("À compléter") ? `${quoi} à${statut.slice(1)}` : `${quoi} : ${statut.toLowerCase()}`}
+                  {signee
+                    ? signee
+                    : resultat
+                    ? `${quoi} ${resultat.charAt(0).toLowerCase()}${resultat.slice(1)}`
+                    : statut.startsWith("À compléter")
+                      ? `${quoi} à${statut.slice(1)}`
+                      : `${quoi} : ${statut.toLowerCase()}`}
                 </p>
                 <p className="text-second text-encre-2">{`Mise à jour ${relativeDateTime(d!.updated_at, jour)}`}</p>
               </>
