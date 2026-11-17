@@ -901,3 +901,19 @@ Tout le reste a été vérifié le 17.11.2026 sur des copies jetables de la base
 5. La pause (B1) : le nombre de comptes ce jour-là ; la lettre d'Ormont-Dessus traitée (A3 point 1).
 6. Après la publication : le parcours dans l'interface (C1 point 6), les raccourcis de l'icône sur un téléphone, le premier matin des tâches planifiées (C1 point 8), les alertes, l'e-mail du matin, la réponse aux clients (A2 point 13).
 7. Jamais lancés, parce qu'ils écrivent : les 7 essais à deux sessions (`supabase/tests/*_verrous.sh`) et les 4 essais de `src/quotes/base-locale.test.ts`.
+8. **La connexion et le retour après la connexion**, sur le site en ligne (rien de cela ne se voit en local) :
+   1. **`APP_URL` est réglée sur Netlify** (B6) : sans elle, tout hôte compte comme l'outil, et le domaine des devis d'une entreprise montrerait la connexion avec `vers`.
+   2. **Les en-têtes venus du dehors sont retirés** : une page de l'outil appelée avec ces deux en-têtes ne doit pas en tenir compte (même page que sans eux ; jamais un renvoi vers une autre adresse) :
+
+      ```bash
+      curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' -H 'x-adresse-demandee: //autre.ch' -H 'x-espace-client: 1' https://yzoxcommand.netlify.app/chantiers
+      ```
+
+      On attend la même réponse qu'avec `curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' https://yzoxcommand.netlify.app/chantiers` (sans compte : un renvoi vers `https://yzoxcommand.netlify.app/login?vers=…`, jamais vers `autre.ch`).
+   3. **Netlify ne garde pas en cache** un renvoi vers `/login?session=…` ni vers `/login?vers=…` : `curl -sI https://yzoxcommand.netlify.app/chantiers` ; on attend, sur la réponse de renvoi, aucun en-tête qui la garde (`cache-control` sans `public` ni `max-age` positif ; `cache-status` de Netlify sans « hit »).
+   4. **Le type de jeton des sessions en production** (lu sur place, ou HS256 : Supabase, réglages de l'authentification). S'il est lu sur place : un compte d'essai connecté, supprimé, puis une page ouverte → la page de connexion avec « Votre session a expiré : reconnectez-vous. », sans « trop de redirections ». Un compte d'essai ne se crée qu'avec l'accord du patron, et se supprime dans la même étape.
+   5. **Le lien du mot du matin avec une session expirée** : après la connexion, on arrive sur le chantier ou la lettre demandés ; une ancienne adresse (`/projets/{id}`, `/tri`) arrive au nouvel écran.
+   6. **Sur l'adresse des devis d'un client** (après B9) : une ancienne adresse de l'outil (`/tri`, `/projets/{id}`, `/suivi`) rend la page neutre, sans renvoi, sans `/login`, ni `vers`, ni `session`.
+9. **Le compteur « à relancer »** (si les trois migrations de `lettres-du-matin` sont entrées) : `lettres_a_relancer` de `day_counts` **par l'API, avec un compte de l'équipe** (dans SQL Editor, il vaut toujours 0) ; 43 clés sans entreprise, 44 avec ; en cas de panne, `lettres_a_relancer` vaut `null` (jamais 0) et les autres clés restent. **Mesurer le temps de `day_counts` en production** après la mise en ligne (elle tourne à chaque page) : sur une copie à 500 lettres, 158 ms avant ce lot, 180 ms après ; un temps bien plus long : le dire à l'agent de la base.
+10. **Les panneaux au clavier sur un vrai iPhone et un vrai Android** : le panneau qui s'ouvre en bas (écarter, corriger un texte, un poste du devis) reste au-dessus du clavier, ses boutons visibles et touchables, sans que la page saute.
+11. **La vue aérienne du lieu d'un chantier** sur le site en ligne : les tuiles swisstopo (`https://wmts.geo.admin.ch`) se chargent sur la page d'un chantier (et l'aperçu du devis), avec la mention swisstopo lisible ; un chantier sans lieu montre son remplaçant, sans image cassée.
