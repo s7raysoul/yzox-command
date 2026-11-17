@@ -24,6 +24,8 @@ export type Poste = {
   prixBibliotheque: number | null;
   /** Article de la bibliothèque choisi pendant la frappe (le prix vient d'elle : rien à y remettre). */
   depuisBibliotheque: string | null;
+  /** L'unité vient du poste précédent (poste neuf) : la feuille le dit, jusqu'au premier choix d'unité. */
+  uniteReprise?: boolean;
   /**
    * La question de l'IA sur ce poste, avec la quantité lue : le serveur la retire si le patron change la quantité lui-même,
    * l'écran aussi (questionOuverte).

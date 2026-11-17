@@ -217,8 +217,9 @@ export function PanneauEnvoi({
           <div className="flex flex-col gap-2.5">
             <PartagerLeLien lien={lien} texte={texte} />
             <p className="text-second text-encre-2">Le devis est noté « Envoyé » aujourd&apos;hui.</p>
+            {/* Le devis est déjà noté « Envoyé » : le bouton ferme, il ne fait rien d'autre. */}
             <Bouton large onClick={fermer}>
-              C&apos;est envoyé
+              Fermer
             </Bouton>
           </div>
         ) : (
@@ -264,7 +265,7 @@ export function PanneauEnvoi({
             Imprimer le PDF
           </BoutonLien>
           <p className="text-courant">
-            <b>2.</b> Remettez-le, puis dites-le ici : la relance se prévoit de la même façon.
+            <b>2.</b> Remettez-le, puis touchez « Je l&apos;ai remis » : l&apos;application vous rappellera de le relancer.
           </p>
           {erreur && <p role="alert" className="text-second font-semibold text-erreur">{erreur}</p>}
           <Bouton

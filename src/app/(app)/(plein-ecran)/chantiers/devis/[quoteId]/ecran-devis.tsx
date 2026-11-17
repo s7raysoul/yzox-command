@@ -1,6 +1,6 @@
 "use client";
 
-import { Archive, Check, FileSignature, FileUp, PenLine, ChevronRight, CircleAlert, Contact, Copy, Ellipsis, Eye, FileDown, FileSpreadsheet, LoaderCircle, Lock, MapPin, Phone, Plus, ReceiptText, Repeat, Share2, Sparkles, Trash2, UserRound } from "lucide-react";
+import { Archive, Check, FileSignature, FileUp, PenLine, ChevronRight, CircleAlert, Contact, Copy, Ellipsis, Eye, FileDown, FileSpreadsheet, LoaderCircle, Lock, MapPin, Phone, Plus, Repeat, Share2, Sparkles, Trash2, UserRound } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { copierLeDevis, ignorerLaQuestion, preparerLaRelance, proposerLEnvoi, repondreALaQuestion } from "@/app/(app)/_devis/actions";
@@ -276,7 +276,7 @@ export function EcranDevis({
       if (vide) return setOuvert({ cle: vide.cle, prix: false });
       // Le poste neuf reprend l'unité du dernier poste (souvent la même d'un poste à l'autre) : un appui de moins.
       const dernier = etatRef.current.postes.at(-1);
-      const p = { ...posteVide(), unite: dernier?.unite ?? "" };
+      const p = { ...posteVide(), unite: dernier?.unite ?? "", uniteReprise: Boolean(dernier?.unite) };
       setPostes((liste) => [...liste, p]);
       setOuvert({ cle: p.cle, prix: false });
     });
@@ -736,23 +736,7 @@ export function EcranDevis({
             }
           />
         </div>
-        <div className="empty:hidden max-xl:order-10 xl:contents">
-          {etat === "signe" && (
-            // Lot 5, maquette écran 29 : seulement sa place, après le devis (ce qui a été signé et chez le client d'abord).
-            // Rien ne se fait encore d'ici (aucun faux bouton).
-            <Carte titre="Facture d'acompte">
-              <div className="flex items-start gap-3.5 px-[18px] pb-3">
-                <span aria-hidden className="grid size-11 shrink-0 place-items-center rounded-full bg-carte-2 text-encre-2">
-                  <ReceiptText className="size-[22px] stroke-2" />
-                </span>
-                <p className="text-courant text-encre-2">
-                  <b className="text-encre">Bientôt ici :</b> elle partira de ce devis signé, et vous la validerez avant l&apos;envoi. Pour l&apos;instant, faites-la comme
-                  d&apos;habitude.
-                </p>
-              </div>
-            </Carte>
-          )}
-        </div>
+        {/* La carte « Facture d'acompte » est retirée (relecture de l'ergonome) : un écran ne promet pas ce qui n'existe pas. */}
         </div>
       </div>
 
@@ -839,7 +823,7 @@ export function EcranDevis({
       {/* « ⋯ » : ce qui sert moins souvent. */}
       <Panneau ouvert={panneau === "menu"} onFermer={() => setPanneau(null)} titre={`Devis ${devis.numero}`}>
         <div className="flex flex-col gap-1">
-          {devis.status === "done" && <OptionLien icone={Eye} titre="Voir comme le client" detail="Rien n'est compté ni envoyé" href={`/apercu/devis/${devis.id}`} />}
+          {devis.status === "done" && <OptionLien icone={Eye} titre="Voir comme le client" detail="Rien n'est envoyé, et votre visite ne compte pas comme une ouverture." href={`/apercu/devis/${devis.id}`} />}
           {devis.status === "done" && (
             <Option icone={FileDown} {...lignePdf(devis)} onClick={() => ouvrirApresEnregistrement(`/api/devis/${devis.id}/pdf`)} />
           )}
@@ -1071,7 +1055,11 @@ function LignePoste({ poste, rang, verrouille, onOuvrir }: { poste: Poste; rang:
         {manque && !verrouille ? (
           <span aria-hidden className="block w-28" />
         ) : (
-          <span className="text-right text-courant font-bold whitespace-nowrap">{total !== null ? formatAmount(total) : manque ? "" : "—"}</span>
+          // Une option n'est pas comptée : son montant en gris, entre parenthèses, sous une pastille « option ».
+          <span className={cn("text-right text-courant whitespace-nowrap", poste.option ? "font-semibold text-encre-2" : "font-bold")}>
+            {poste.option && <span className="mb-0.5 block text-second font-semibold text-encre-2">option</span>}
+            {total !== null ? (poste.option ? `(${formatAmount(total)})` : formatAmount(total)) : manque ? "" : "—"}
+          </span>
         )}
       </Racine>
       {manque && !verrouille && (

@@ -144,5 +144,5 @@ export function lienTelephone(numero: string | null | undefined): string | null 
  */
 export function phraseDesNombresDevis(chantiers: number, devis: number) {
   if (chantiers === devis) return null;
-  return `L'onglet compte les chantiers (${chantiers}), la liste compte chaque devis (${devis}).`;
+  return `${devis} devis pour ${chantiers} chantier${chantiers > 1 ? "s" : ""}.`;
 }

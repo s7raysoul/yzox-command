@@ -96,7 +96,7 @@ export function proprietesDevis(l: LigneDevis, jour: string, nom: string, parCli
     objetEntier: true,
     objet: [lieu, nom || null, parClient ? null : `n° ${l.number}`].filter(Boolean).join(" · ") || null,
     // Chaque montant dit ce qu'il est (TTC : TVA comprise), aussi quand un prix manque encore.
-    droite: l.montantTTC !== null ? { texte: `${formatChf(l.montantTTC)} TTC` } : null,
+    droite: l.montantTTC !== null ? { texte: `${formatChf(l.montantTTC)} TVA comprise` } : null,
     etat: etatLigneDevis(l, jour),
     href: lienDuDevis(l.id),
   };

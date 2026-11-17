@@ -274,7 +274,7 @@ test("moins d'appuis : Entrée passe au champ suivant puis au poste suivant, l'u
   // Le prix demandé avant l'envoi se donne par « OK » du clavier.
   assert.match(envoi, /enterKeyHint="done"\n[\s\S]{0,200}if \(prix\.trim\(\) && !enCours\) donner\(\);/);
   // Un poste neuf reprend l'unité du précédent.
-  assert.match(ecran, /const p = \{ \.\.\.posteVide\(\), unite: dernier\?\.unite \?\? "" \};/);
+  assert.match(ecran, /const p = \{ \.\.\.posteVide\(\), unite: dernier\?\.unite \?\? "", uniteReprise: Boolean\(dernier\?\.unite\) \};/);
   // L'envoi s'ouvre droit sur l'e-mail quand le client a un e-mail valable et que l'envoi est réglé ; « Autre manière » ramène
   // au choix ; « Envoyer l'e-mail » reste la confirmation, le prix manquant reste demandé avant.
   assert.match(ecran, /const direct = Boolean\(envoi\.expediteur\) && ESTCOURRIEL\.test\(rempli\.saisi\.a\.trim\(\)\);/);
@@ -349,7 +349,7 @@ test("après la fusion du lot 4 (refonte-v4) : les écrans du devis dans les pag
   // Chantiers : la liste d'une commune répond avant tout (lot 7a), puis l'étape Devis et ses nombres.
   assert.ok(chantiers.indexOf("if (communeVue)") < chantiers.indexOf("lireLesDevisParEtat("));
   assert.match(chantiers, /phraseDesNombresDevis\(c\.etapes\.devis, tousLesDevis\(/);
-  assert.match(listes, /\$\{formatChf\(l\.montantTTC\)\} TTC/);
+  assert.match(listes, /\$\{formatChf\(l\.montantTTC\)\} TVA comprise/);
 });
 
 test("le montant final dit d'où il vient (« saisi le … », « repris du total envoyé », « d'avant : vérifiez-le ») ; sans la trace en base, rien", async () => {
@@ -373,4 +373,29 @@ test("le refus d'un prix trop élevé s'affiche sous le champ du prix", () => {
 
 test("un chantier nommé comme le client : « Chantier au nom du client », jamais « Chantier à indiquer » (le titre existe, le PDF l'imprime)", () => {
   assert.match(ecran, /\{!titre\.trim\(\) \? "Chantier à indiquer" : titreReditLeClient\(titre, client\.nom\) \|\| titreReditLeClient\(titre, nomLu\) \? "Chantier au nom du client" : titre\.trim\(\)\}/);
+});
+
+test("retouches de l'ergonome : phrases du patron, 44 px, unité reprise dite, option en gris, plus de « Facture d'acompte »", () => {
+  const lire = (c: string) => readFileSync(fileURLToPath(new URL(c, import.meta.url)), "utf8");
+  const poste = lire("./panneau-poste.tsx");
+  const envoi = lire("./envoi.tsx");
+  const vues = lire("./envoi-vues.tsx");
+  const suivi = lire("./suivi.tsx");
+  const formulaire = lire("../nouveau/formulaire.tsx");
+  assert.match(poste, /placeholder="ex\. 20"/);
+  assert.match(poste, /aide="Parlez, le texte s'écrit\."\n\s*classeBouton="h-11"/);
+  assert.match(poste, /min-h-12 min-w-12 rounded-full/);
+  assert.match(poste, /Reprise du poste précédent : \{uniteEnClair\(poste\.unite\)\}\./);
+  assert.match(poste, /Pas comptée dans le total : le client la choisit s&apos;il la veut\. Elle doit avoir un prix\./);
+  assert.match(poste, /Prix CHF\{poste\.unite \? ` \$\{parUnite\(poste\.unite\)\}` : ""\}/);
+  assert.match(poste, /pce: "la pièce"/);
+  assert.match(envoi, /Remettez-le, puis touchez « Je l&apos;ai remis » : l&apos;application vous rappellera de le relancer\./);
+  assert.match(envoi, /<Bouton large onClick=\{fermer\}>\n\s*Fermer/);
+  assert.doesNotMatch(envoi, /C&apos;est envoyé/);
+  assert.match(vues, /Laissez « \[lien d'acceptation\] » : il sera remplacé par le lien du client\./);
+  assert.match(vues, /Rien n'est envoyé, et votre visite ne compte pas comme une ouverture\./);
+  assert.match(suivi, /apercu=\{devis\.outcomeNote \? "1 note" : undefined\}/);
+  assert.match(formulaire, /Client de votre carnet : ce devis ira sur sa fiche\./);
+  assert.doesNotMatch(ecran, /<Carte titre="Facture d'acompte">/);
+  assert.match(ecran, /\{poste\.option && <span className="mb-0\.5 block text-second font-semibold text-encre-2">option<\/span>\}/);
 });

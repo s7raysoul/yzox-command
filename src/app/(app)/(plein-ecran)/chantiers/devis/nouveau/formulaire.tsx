@@ -182,7 +182,7 @@ export function FormulaireNouveauDevis({
               <Contact aria-hidden className="size-5 shrink-0 stroke-2" />
               <span className="min-w-0 flex-1">
                 <b className="block text-encre">{ficheChoisie.nom}</b>
-                <span className="text-second">De votre carnet : le devis lui sera rattaché.</span>
+                <span className="text-second">Client de votre carnet : ce devis ira sur sa fiche.</span>
               </span>
               <button
                 type="button"
