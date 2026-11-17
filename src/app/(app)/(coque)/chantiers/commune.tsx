@@ -2,7 +2,7 @@ import { MapPinOff } from "lucide-react";
 import { listeNoms, titreAffiche } from "@/chantiers/aujourdhui";
 import { lienChantier, nomLigne, titreEtat } from "@/chantiers/chantiers";
 import Link from "next/link";
-import { adresseCommune, adresseSuiteCommune, aLaCommune, motTermine, phraseCommune, plageCommune, regleToutes, TERMINES_DEPLIES, titreCommune } from "@/chantiers/commune";
+import { adresseCommune, adresseSuiteCommune, aLaCommune, DEPUIS_COMMUNE, motTermine, phraseCommune, plageCommune, regleToutes, TERMINES_DEPLIES, titreCommune } from "@/chantiers/commune";
 import { lireCommune } from "@/chantiers/lecture-recherche";
 import type { LigneChantier } from "@/chantiers/rail";
 import { nomCourt } from "@/companies/nom-court";
@@ -66,7 +66,7 @@ export async function ListeCommune({
       objet={titreAffiche(l)}
       etat={{ texte: titreEtat(l, noms(l.entreprises)), ton: l.etape === "signe" ? "pret" : "neutre" }}
       // Le retour du chantier revient ici (arrière dans l'historique) ; sans historique, à la liste de son étape.
-      href={lienChantier(l, "chantiers:commune", lien)}
+      href={lienChantier(l, DEPUIS_COMMUNE, lien)}
     />
   );
 
@@ -146,7 +146,7 @@ export async function ListeCommune({
                   canton={l.canton}
                   objet={titreAffiche(l)}
                   etat={{ texte: motTermine(l.sorte), ton: "neutre" }}
-                  href={lienChantier(l, "chantiers:commune", lien)}
+                  href={lienChantier(l, DEPUIS_COMMUNE, lien)}
                 />
               ))}
             </Repli>

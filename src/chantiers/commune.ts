@@ -114,3 +114,21 @@ export function adresseSuiteCommune(commune: string, canton: string, entreprise:
 export function plageCommune(position: number, montres: number, total: number): string {
   return `Avis ${position + 1} à ${position + montres} sur ${total}`;
 }
+
+/** Ce que vaut `depuis` sur un chantier ouvert depuis la liste d'une commune (lienChantier dans chantiers/commune.tsx). */
+export const DEPUIS_COMMUNE = "chantiers:commune";
+
+/**
+ * Le retour d'un chantier ouvert depuis la liste d'une commune : la liste de sa commune (avec son canton), arrière dans
+ * l'historique quand on en vient, sinon par son adresse (nouvel onglet, lien partagé). null : pas venu d'une commune, ou le
+ * chantier n'a ni commune ni canton (le retour habituel s'applique).
+ */
+export function retourCommune(
+  depuis: string | null,
+  lieu: { commune: string | null; canton: string | null } | null | undefined,
+  entreprise?: string | null,
+): { href: string; label: string; arriere: true } | null {
+  if (depuis !== DEPUIS_COMMUNE || !lieu?.commune?.trim() || !lieu.canton) return null;
+  const voulue = communeDemandee(lieu.commune, lieu.canton);
+  return voulue ? { href: adresseCommune(voulue.commune, voulue.canton, entreprise), label: "la commune", arriere: true } : null;
+}

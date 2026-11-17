@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { adresseCommune, aLaCommune, cleCommune, communeDemandee, communesCherchees, motTermine, phraseCommune, regleToutes, titreCommune } from "./commune";
+import { adresseCommune, retourCommune, aLaCommune, cleCommune, communeDemandee, communesCherchees, motTermine, phraseCommune, regleToutes, titreCommune } from "./commune";
 
 // La liste d'une commune : toujours avec son canton (Cressier NE n'est pas Cressier FR).
 
@@ -65,4 +65,17 @@ test("l'article du début ne compte pas : « landeron » propose Le Landeron, «
 test("la règle de « Toutes » se dit sous ses nombres, jamais avec une entreprise choisie", () => {
   assert.match(regleToutes(null) ?? "", /étape la plus avancée : ce n'est pas la somme/);
   assert.equal(regleToutes("e1"), null);
+});
+
+test("un chantier ouvert depuis une commune y ramène, même sans historique ; ailleurs, le retour habituel", () => {
+  assert.deepEqual(retourCommune("chantiers:commune", { commune: "Cressier", canton: "NE" }), {
+    href: "/chantiers?commune=Cressier&canton=NE",
+    label: "la commune",
+    arriere: true,
+  });
+  assert.equal(retourCommune("chantiers:commune", { commune: "Carouge (GE)", canton: "GE" }, "e1")?.href, "/chantiers?commune=Carouge&canton=GE&entreprise=e1");
+  assert.equal(retourCommune("chantiers:nouveau", { commune: "Cressier", canton: "NE" }), null);
+  assert.equal(retourCommune("chantiers:commune", { commune: null, canton: "NE" }), null);
+  assert.equal(retourCommune("chantiers:commune", { commune: "Zurich", canton: "ZH" }), null);
+  assert.equal(retourCommune(null, null), null);
 });
