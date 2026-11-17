@@ -24,7 +24,16 @@ export default async function TourPage() {
   // Deux lectures en même temps : le tour (la base) et les nombres du jour (le Nouveau qui reste, dit à la fin).
   const [tour, chiffres] =
     actives.length > 0
-      ? await Promise.all([lireLeTour(supabase, pour).catch(() => null), lireChiffresDuJour(supabase, { entreprises: pour }).catch(() => null)])
+      ? await Promise.all([
+          lireLeTour(supabase, pour).catch((error: unknown) => {
+            console.error("Faire le tour : lecture du tour", error);
+            return null;
+          }),
+          lireChiffresDuJour(supabase, { entreprises: pour }).catch((error: unknown) => {
+            console.error("Faire le tour : nombres du jour", error);
+            return null;
+          }),
+        ])
       : [null, null];
   const jour = tour?.jour ?? "";
 
@@ -34,6 +43,7 @@ export default async function TourPage() {
         jour={jour}
         tour={tour?.decisions ?? []}
         encore={tour?.encore ?? []}
+        fraiches={tour?.fraiches ?? []}
         // Les nombres de la phrase du matin : les chantiers à trier, les appels d'offres à décider (relus après chaque geste).
         reste={chiffres ? { aTrier: chiffres.aTrier, offres: chiffres.offresADecider } : null}
         entreprises={entreprises}

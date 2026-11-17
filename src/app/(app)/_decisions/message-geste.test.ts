@@ -6,8 +6,8 @@ import { JUSQU_AU_GESTE_SUIVANT, optionsDuMessage, textePasse } from "./message-
 test("message : dans le tour, un message avec « Annuler » reste jusqu'au geste suivant", () => {
   const annuler = () => undefined;
   assert.deepEqual(optionsDuMessage({ annuler }, true), { annuler, duree: JUSQU_AU_GESTE_SUIVANT, partAuToucher: false });
-  // Le plus long minuteur possible : au-delà, le navigateur le ramènerait à zéro et le message partirait tout de suite.
-  assert.equal(JUSQU_AU_GESTE_SUIVANT, 2147483647);
+  // Dix minutes au plus : bien en deçà des deux heures du nettoyage des lettres rédigées après un « Garder » annulé.
+  assert.equal(JUSQU_AU_GESTE_SUIVANT, 600_000);
 });
 
 test("message : ailleurs, la règle du kit ; un message sans « Annuler » garde la sienne", () => {

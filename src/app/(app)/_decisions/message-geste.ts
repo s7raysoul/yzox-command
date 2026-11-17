@@ -4,8 +4,11 @@
 // remplace, « Passer » le remplace par le sien, « Quitter » change de page) ; vu au navigateur le 17.11.2026, 8 s ne suffisaient
 // pas pendant qu'on lit la carte suivante.
 
-/** Le plus long minuteur du navigateur (2^31 − 1 ms) : le message ne part pas seul. */
-export const JUSQU_AU_GESTE_SUIVANT = 2 ** 31 - 1;
+/**
+ * Jusqu'au geste suivant, mais dix minutes au plus : « Annuler » d'un « Garder » défait aussi les lettres rédigées depuis, et
+ * ce nettoyage (defaireLettresGardees) ne remonte que deux heures en arrière ; bien en deçà, la décision est tenue pour prise.
+ */
+export const JUSQU_AU_GESTE_SUIVANT = 10 * 60_000;
 
 type OptionsMessage = { annuler?: unknown; duree?: number; partAuToucher?: boolean };
 

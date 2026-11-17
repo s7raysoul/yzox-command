@@ -113,6 +113,7 @@ test("tour : la fin dit ce qui reste, avec le nombre de Nouveau, et les décisio
     titre: "Le plus pressé est fait.",
     texte: "Il reste 17 chantiers à trier, sans urgence. Ils attendent dans la liste.",
     passees: null,
+    reussi: true,
   });
   assert.equal(texteFin({ reste: 1, passees: 1 }).texte, "Il reste 1 chantier à trier, sans urgence. Il attend dans la liste.");
   assert.equal(texteFin({ reste: 1, passees: 1 }).passees, "Vous en avez passé 1 : elle reviendra au prochain tour.");
@@ -169,11 +170,61 @@ test("tour : un délai d'offre à minuit se dit « avant minuit » le jour que l
   assert.doesNotMatch(echeanceCarte(minuit, JOUR)!.texte, /19/);
 });
 
-// « Qui a déposé » : l'adjudicateur d'un appel d'offres dès que la base le rend ; rien tant que le champ est nul.
-test("tour : l'adjudicateur d'un appel d'offres, sinon l'architecte ; rien sans nom", async () => {
-  const { quiADepose } = await import("./tour");
-  assert.equal(quiADepose({ sorte: "appel_offres", architecte: null, client: null, adjudicateur: "[Essai] Ville" }), "[Essai] Ville");
-  assert.equal(quiADepose({ sorte: "appel_offres", architecte: null, client: null, adjudicateur: null }), null);
-  assert.equal(quiADepose({ sorte: "appel_offres", architecte: null, client: null }), null);
-  assert.equal(quiADepose({ sorte: "enquete", architecte: " [Essai] Atelier ", client: null, adjudicateur: "x" }), "[Essai] Atelier");
+// « Qui a déposé » : ce que la base rend (deposant, deposant_qualite, migration 20261117420000), avec sa qualité en mots
+// simples ; sans déposant (base sans la migration, ou Genève et Vaud pour une enquête), l'architecte, sinon rien.
+test("tour : qui a déposé, avec sa qualité ; rien quand la base ne le dit pas", async () => {
+  const { deposantEnClair } = await import("./tour");
+  assert.equal(deposantEnClair({ deposant: "[Essai] Commune", deposantQualite: "adjudicateur" }), "Adjudicateur : [Essai] Commune");
+  assert.equal(deposantEnClair({ deposant: "[Essai] SA", deposantQualite: "maitre_ouvrage" }), "Maître d'ouvrage : [Essai] SA");
+  assert.equal(deposantEnClair({ deposant: "[Essai] Dupont", deposantQualite: "requerant" }), "Requérant : [Essai] Dupont");
+  assert.equal(deposantEnClair({ deposant: "[Essai] Dupont", deposantQualite: null }), "[Essai] Dupont");
+  assert.equal(deposantEnClair({ deposant: null, deposantQualite: null, architecte: " [Essai] Atelier " }), "Architecte : [Essai] Atelier");
+  assert.equal(deposantEnClair({ deposant: null, architecte: null }), null);
+  // Champ absent (base sans la migration) : rien d'inventé.
+  assert.equal(deposantEnClair({}), null);
+});
+
+// Relecture du lot 6 : un second appui pendant l'enregistrement ne décide jamais la carte suivante.
+test("tour : les appuis sont ignorés un instant après chaque changement de carte ; le bouton du geste dit « Enregistrement… »", async () => {
+  const { appuiPermisDansLeTour, PAUSE_ENTRE_CARTES_MS, boutonEnCours } = await import("./tour");
+  assert.equal(PAUSE_ENTRE_CARTES_MS, 600);
+  assert.equal(appuiPermisDansLeTour(10_000, 10_000), false);
+  assert.equal(appuiPermisDansLeTour(10_000, 10_599), false);
+  assert.equal(appuiPermisDansLeTour(10_000, 10_600), true);
+  assert.equal(boutonEnCours("garde"), "oui");
+  assert.equal(boutonEnCours("ecarte"), "non");
+  assert.equal(boutonEnCours("plus_tard"), "troisieme");
+  assert.equal(boutonEnCours(null), null);
+});
+
+// Relecture du lot 6 : une relecture manquée au milieu du tour ne fait sauter aucune carte.
+test("tour : une carte ne se saute que si la relecture a réussi", async () => {
+  const { carteFaite } = await import("./tour");
+  // Écrite, réponse arrivée : faite ; écriture en cours : pas encore.
+  assert.equal(carteFaite({ ecrite: true, enCours: false, relue: false, encoreADecider: false }), true);
+  assert.equal(carteFaite({ ecrite: true, enCours: true, relue: true, encoreADecider: true }), false);
+  // Décidée ailleurs, relecture réussie : sautée.
+  assert.equal(carteFaite({ ecrite: false, enCours: false, relue: true, encoreADecider: false }), true);
+  // Relecture manquée (liste vide) : la carte reste.
+  assert.equal(carteFaite({ ecrite: false, enCours: false, relue: false, encoreADecider: false }), false);
+  assert.equal(carteFaite({ ecrite: false, enCours: false, relue: true, encoreADecider: true }), false);
+});
+
+test("tour : la fin dit ce qui a vraiment été fait", async () => {
+  const { texteFin } = await import("./tour");
+  const rien = texteFin({ reste: 5, decidees: 0, passees: 12 });
+  assert.deepEqual([rien.titre, rien.texte, rien.passees, rien.reussi], ["Rien n'a été décidé.", "Les 12 décisions reviendront au prochain tour.", null, false]);
+  assert.equal(texteFin({ reste: 5, decidees: 0, passees: 1 }).texte, "La décision reviendra au prochain tour.");
+  const partie = texteFin({ reste: 5, decidees: 3, passees: 2 });
+  assert.equal(partie.titre, "3 décisions prises sur 5.");
+  assert.equal(partie.reussi, true);
+  assert.equal(partie.passees, "Vous en avez passé 2 : elles reviendront au prochain tour.");
+  assert.equal(texteFin({ reste: 5, decidees: 1, passees: 1 }).titre, "1 décision prise sur 2.");
+  assert.equal(texteFin({ reste: 5, decidees: 4, passees: 0 }).titre, "Le plus pressé est fait.");
+});
+
+// La base range un appel d'offres à décider sans date en dernier : sa carte ne dit aucune échéance.
+test("tour : un appel d'offres sans date ne dit pas d'échéance", () => {
+  const sansDate = { ...offre("sans-date", "2026-11-18", "2026-11-18T11:00:00Z", 3), delaiOffreJour: null, delaiOffre: null, delaiOffreHeure: null };
+  assert.equal(echeanceCarte(sansDate, JOUR), null);
 });

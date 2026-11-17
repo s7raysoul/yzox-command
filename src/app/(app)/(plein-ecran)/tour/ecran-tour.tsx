@@ -2,8 +2,10 @@
 
 import { Building2, Check, X } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { titreAffiche } from "@/chantiers/aujourdhui";
+import type { LigneDuTour } from "@/chantiers/lecture-tour";
 import type { LigneChantier } from "@/chantiers/rail";
 import {
   apresGeste,
@@ -14,7 +16,10 @@ import {
   estFini,
   passer,
   questionDuTour,
-  quiADepose,
+  deposantEnClair,
+  appuiPermisDansLeTour,
+  carteFaite,
+  boutonEnCours,
   sorteEnClair,
   texteAvancement,
   texteFin,
@@ -41,6 +46,7 @@ export function EcranTour({
   jour,
   tour,
   encore,
+  fraiches,
   reste,
   entreprises,
   lu,
@@ -49,6 +55,8 @@ export function EcranTour({
   tour: DecisionDuTour[];
   /** Ce qui reste à décider dans la lecture (relue après chaque geste) : une décision prise ailleurs se saute. */
   encore: string[];
+  /** Les lignes relues après chaque geste (décisions à jour) : la carte affichée prend la sienne. */
+  fraiches: LigneDuTour[];
   /** Les nombres de la phrase du matin (chantiers à trier, appels d'offres à décider), relus après chaque geste ; null : lecture
    * manquée (la fin ne dit alors aucun nombre, jamais « Tout est trié »). */
   reste: { aTrier: number; offres: number } | null;
@@ -56,26 +64,38 @@ export function EcranTour({
   lu: boolean;
 }) {
   const { garder, ecarter, plusTard, plusTardPossible, etatDe, cochees, noms, idChoisie, erreurDe, decidable } = useDecisions();
+  const router = useRouter();
   const montrer = useMessage();
   // Le tour est figé à l'ouverture : la page relue après un geste ne change ni l'ordre ni le nombre.
   const [decisions] = useState(tour);
+  // Le tour a été lu à l'ouverture : une relecture manquée ensuite (après un geste) ne le défait pas.
+  const [luALOuverture] = useState(lu);
   const [etat, setEtat] = useState(() => debutTour(tour.map((d) => d.ligne.cle)));
   const cle = courante(etat);
   const enCours = decisions.find((d) => d.ligne.cle === cle) ?? null;
   const place = cle ? etatDe(cle) : null;
 
   // La décision montrée est écrite (garder, écarter, plus tard, réponse du serveur reçue) : la suivante. Elle a été prise
-  // ailleurs entre-temps (plus rien à décider dans la lecture relue) : elle se saute. Mise à jour pendant le rendu (l'état
-  // suit ce que le module des décisions dit), jamais une écriture.
-  if (cle && ((place && !place.enCours) || (!place && !encore.includes(cle)))) setEtat(apresGeste(etat, cle));
+  // ailleurs entre-temps (plus rien à décider dans la lecture relue, et seulement si la relecture a réussi : une relecture
+  // manquée ne fait jamais sauter de cartes) : elle se saute. Mise à jour pendant le rendu, jamais une écriture.
+  if (cle && carteFaite({ ecrite: Boolean(place), enCours: Boolean(place?.enCours), relue: lu, encoreADecider: encore.includes(cle) })) setEtat(apresGeste(etat, cle));
 
-  // Le focus suit la décision montrée (lecteurs d'écran, clavier) : la question est lue à chaque changement.
+  // Le focus suit la décision montrée (lecteurs d'écran, clavier) : la question est lue à chaque changement, et ramenée à
+  // l'écran au-dessus de la barre des réponses (scroll-margin : la carte peut la pousser dessous sur un petit téléphone).
+  // L'heure du changement de carte : les appuis sur les réponses sont ignorés un instant (appuiPermisDansLeTour).
   const question = useRef<HTMLHeadingElement>(null);
+  const carteDepuis = useRef(0);
   useEffect(() => {
-    question.current?.focus();
+    carteDepuis.current = Date.now();
+    const q = question.current;
+    if (!q) return;
+    q.focus({ preventScroll: true });
+    q.scrollIntoView({ block: "nearest" });
   }, [cle]);
+  /** Un appui sur les réponses compte-t-il ? Seulement passé l'instant qui suit un changement de carte (lu au moment de l'appui). */
+  const permis = () => appuiPermisDansLeTour(carteDepuis.current, Date.now());
 
-  if (!lu) {
+  if (!lu && !luALOuverture) {
     return (
       <Cadre etat={null}>
         <Fin titre="Le tour n'a pas pu être préparé." texte="Les chantiers n'ont pas pu être lus. Rien n'est perdu : revenez à l'accueil et réessayez." passees={null} liste={false} reussi={false} />
@@ -83,21 +103,23 @@ export function EcranTour({
     );
   }
   if (decisions.length === 0 || estFini(etat) || !enCours) {
-    const fin = texteFin({ reste: reste?.aTrier ?? 0, offres: reste?.offres ?? 0, passees: etat.passees.length, vide: decisions.length === 0 });
+    const fin = texteFin({ reste: reste?.aTrier ?? 0, offres: reste?.offres ?? 0, decidees: etat.decidees.length, passees: etat.passees.length, vide: decisions.length === 0 });
     return (
       <Cadre etat={decisions.length === 0 ? null : etat}>
         <Fin
           titre={fin.titre}
-          texte={reste ? fin.texte : "Ce qui reste attend dans la liste."}
+          // Sans les nombres du jour (lecture manquée), aucun nombre ; « Rien n'a été décidé » dit toujours ce qui reviendra.
+          texte={reste || !fin.reussi ? fin.texte : "Ce qui reste attend dans la liste."}
           passees={fin.passees}
           liste={!reste || reste.aTrier + reste.offres > 0}
-          reussi
+          reussi={fin.reussi}
         />
       </Cadre>
     );
   }
 
-  const ligne = enCours.ligne;
+  // La ligne relue après le dernier geste quand la base la rend encore (décisions à jour), sinon celle de l'ouverture.
+  const ligne: LigneChantier = fraiches.find((l) => l.cle === enCours.ligne.cle) ?? enCours.ligne;
   const liste: ListeDecidable = ligne.listes.includes("offres_a_decider") ? "decider" : "trier";
   const index = etat.position;
   const boutons = boutonsDuTour(enCours.sorte, plusTardPossible(ligne));
@@ -114,6 +136,8 @@ export function EcranTour({
     montrer(textePasse(ligne.commune ?? titreAffiche(ligne) ?? "Le chantier"));
   };
   const erreur = erreurDe(ligne.cle);
+  // Le bouton du geste qui s'enregistre dit « Enregistrement… » (les trois sont grisés pendant l'écriture).
+  const enregistre = place?.enCours ? boutonEnCours(place.decision) : null;
   // La base dit « encore à décider » (la règle de Nouveau) ; le module des décisions refuse un geste quand aucune entreprise de
   // l'écran n'est sans décision (resteADecider). Les deux s'accordent sur les données connues ; s'ils divergent un jour, la
   // carte ne montre pas de boutons sans effet : elle le dit, et « Suivante » passe sans rien écrire.
@@ -122,7 +146,7 @@ export function EcranTour({
   return (
     <Cadre etat={etat}>
       <CarteDecision ligne={ligne} jour={jour} entreprises={entreprises} idChoisie={idChoisie} />
-      <h2 ref={question} tabIndex={-1} className="px-5 pt-6 text-[24px] leading-tight font-bold tracking-[-0.01em] text-balance text-encre outline-none lg:px-1 lg:pt-8 lg:text-[28px]">
+      <h2 ref={question} tabIndex={-1} className="scroll-mt-28 scroll-mb-[calc(var(--barre-actions-reserve,0px)+0.75rem)] px-5 pt-6 text-[24px] leading-tight font-bold tracking-[-0.01em] text-balance text-encre outline-none lg:px-1 lg:pt-8 lg:text-[28px]">
         {texteQuestion}
       </h2>
       {erreur && (
@@ -131,6 +155,15 @@ export function EcranTour({
         </p>
       )}
       {sansGeste && <p className="mx-5 mt-2 text-courant text-encre-2 lg:mx-1">{TEXTE_SANS_GESTE}</p>}
+      {/* La relecture après un geste a manqué : la carte reste, rien ne se saute ; les décisions déjà prises sont écrites. */}
+      {!lu && (
+        <div role="alert" className="mx-5 mt-3 rounded-tuile bg-presse-fond px-4 py-3 text-courant text-presse lg:mx-1">
+          <p className="font-semibold">{TEXTE_RELECTURE_MANQUEE}</p>
+          <button type="button" onClick={() => router.refresh()} className="mt-1 inline-flex min-h-12 items-center font-bold underline underline-offset-4">
+            Relire
+          </button>
+        </div>
+      )}
       {/* Les réponses sous le pouce (voir Reponses) ; sur ordinateur, juste sous la question. */}
       {sansGeste ? (
         <Reponses>
@@ -139,27 +172,28 @@ export function EcranTour({
               Ouvrir le chantier
             </BoutonLien>
           )}
-          <Bouton large className={cn(GRAND, "lg:flex-1")} onClick={passerIci}>
+          <Bouton large className={cn(GRAND, "lg:flex-1")} onClick={() => permis() && passerIci()}>
             Suivante
           </Bouton>
         </Reponses>
       ) : (
         <Reponses>
-          <Bouton large className={cn(GRAND, "lg:flex-[1.3]")} disabled={ecrit} onClick={() => garder(ligne, index, liste)}>
-            {boutons.oui}
+          <Bouton large className={cn(GRAND, "lg:flex-[1.3]")} disabled={ecrit} enCours={enregistre === "oui"} onClick={() => permis() && garder(ligne, index, liste)}>
+            {enregistre === "oui" ? ENREGISTREMENT : boutons.oui}
           </Bouton>
           <div className="flex gap-2.5 lg:flex-[2]">
-            <Bouton large variante="secondaire" className={cn(GRAND, "flex-1")} disabled={ecrit} onClick={() => ecarter(ligne, index, liste)}>
-              {boutons.non}
+            <Bouton large variante="secondaire" className={cn(GRAND, "flex-1")} disabled={ecrit} enCours={enregistre === "non"} onClick={() => permis() && ecarter(ligne, index, liste)}>
+              {enregistre === "non" ? ENREGISTREMENT : boutons.non}
             </Bouton>
             <Bouton
               large
               variante="secondaire"
               className={cn(GRAND, "flex-1")}
               disabled={ecrit}
-              onClick={() => (boutons.troisieme.geste === "plus_tard" ? plusTard(ligne, index, liste) : passerIci())}
+              enCours={enregistre === "troisieme"}
+              onClick={() => permis() && (boutons.troisieme.geste === "plus_tard" ? plusTard(ligne, index, liste) : passerIci())}
             >
-              {boutons.troisieme.texte}
+              {enregistre === "troisieme" ? ENREGISTREMENT : boutons.troisieme.texte}
             </Bouton>
           </div>
         </Reponses>
@@ -167,6 +201,11 @@ export function EcranTour({
     </Cadre>
   );
 }
+
+const ENREGISTREMENT = "Enregistrement…";
+
+/** La relecture après un geste a manqué (le tour continue sur la carte en cours). */
+export const TEXTE_RELECTURE_MANQUEE = "La page n'a pas pu se relire. Ce que vous avez décidé est enregistré ; la carte reste là.";
 
 /** Une ligne du tour sur laquelle le module des décisions n'a plus de geste (toutes les entreprises de l'écran ont décidé). */
 export const TEXTE_SANS_GESTE = "Vos entreprises ont déjà décidé pour ce chantier : rien à décider d'ici. Ouvrez-le pour voir où il en est.";
@@ -254,7 +293,8 @@ function CarteDecision({ ligne, jour, entreprises, idChoisie }: { ligne: LigneCh
   const notes = idChoisie ? ligne.notes.filter((n) => n.entreprise === idChoisie) : [...notesADecider(ligne)].sort((a, b) => (b.note ?? -1) - (a.note ?? -1));
   const raison = idChoisie ? notes[0]?.raison : null;
   // L'adjudicateur d'un appel d'offres dès que la base le rend dans la ligne (champ à venir), sinon l'architecte ou le client.
-  const qui = quiADepose(ligne as LigneChantier & { adjudicateur?: string | null });
+  // Qui a déposé, avec sa qualité (la base : deposant, deposant_qualite) ; sans, l'architecte ; sinon rien.
+  const qui = deposantEnClair(ligne as LigneChantier & Partial<Pick<LigneDuTour, "deposant" | "deposantQualite">>);
   return (
     <article className="mx-4 mt-[18px] rounded-[28px] bg-carte px-5 pt-5 pb-[18px] shadow-carte lg:mx-0 lg:mt-6 lg:px-8 lg:pt-7 lg:pb-6">
       <div className="flex items-center justify-between gap-2.5 text-[15px] font-semibold text-encre-2">

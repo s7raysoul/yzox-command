@@ -1,4 +1,5 @@
 import { delaiCourt, ecartJours, finEnqueteCourte, jourDelaiOffre } from "./aujourdhui";
+import type { QualiteDeposant } from "./lecture-tour";
 import type { LigneChantier } from "./rail";
 
 // « Faire le tour » (lot 6, maquette D) : module pur. Le choix et l'ordre des décisions sont ceux de la base (tour_du_jour,
@@ -110,9 +111,15 @@ const appelsDOffres = (n: number) => `${n} appel${n > 1 ? "s" : ""} d'offres`;
 /**
  * La fin du tour, avec les nombres de la phrase du matin (relus après les gestes) : reste = les chantiers à trier (« 1248
  * nouveaux chantiers sont à trier ») ; offres = les appels d'offres à décider, que la phrase dit à part (ils ferment d'ici
- * après-demain : jamais « sans urgence ») ; passees = les décisions passées. vide : le tour n'avait rien (rien de pressé).
+ * après-demain : jamais « sans urgence ») ; decidees, passees = ce que le tour a fait ; vide : le tour n'avait rien (rien de
+ * pressé). reussi : le rond vert coché (seulement quand au moins une décision a été prise, ou que rien ne pressait).
  */
-export function texteFin(o: { reste: number; offres?: number; passees: number; vide?: boolean }): { titre: string; texte: string; passees: string | null } {
+export function texteFin(o: { reste: number; offres?: number; decidees?: number; passees: number; vide?: boolean }): {
+  titre: string;
+  texte: string;
+  passees: string | null;
+  reussi: boolean;
+} {
   const offres = o.offres ?? 0;
   const attendent = (n: number) => `${n > 1 ? "Ils attendent" : "Il attend"} dans la liste.`;
   const texte =
@@ -123,18 +130,63 @@ export function texteFin(o: { reste: number; offres?: number; passees: number; v
       : o.reste > 0
         ? `Il reste ${chantiers(o.reste)} à trier, sans urgence. ${attendent(o.reste)}`
         : "Tout est trié pour ce matin.";
-  return {
-    titre: o.vide ? "Rien de pressé aujourd'hui." : "Le plus pressé est fait.",
-    texte,
-    passees: o.passees > 0 ? (o.passees > 1 ? `Vous en avez passé ${o.passees} : elles reviendront au prochain tour.` : "Vous en avez passé 1 : elle reviendra au prochain tour.") : null,
-  };
+  const passees =
+    o.passees > 0 ? (o.passees > 1 ? `Vous en avez passé ${o.passees} : elles reviendront au prochain tour.` : "Vous en avez passé 1 : elle reviendra au prochain tour.") : null;
+  if (o.vide) return { titre: "Rien de pressé aujourd'hui.", texte, passees, reussi: true };
+  // Tout passé, rien décidé : pas de rond coché, et ce qui reviendra.
+  if (o.decidees === 0 && o.passees > 0) {
+    return {
+      titre: "Rien n'a été décidé.",
+      texte: o.passees > 1 ? `Les ${o.passees} décisions reviendront au prochain tour.` : "La décision reviendra au prochain tour.",
+      passees: null,
+      reussi: false,
+    };
+  }
+  // Une partie décidée, une partie passée : le compte juste.
+  if (o.decidees !== undefined && o.decidees > 0 && o.passees > 0) {
+    const total = o.decidees + o.passees;
+    return { titre: `${o.decidees} décision${o.decidees > 1 ? "s" : ""} prise${o.decidees > 1 ? "s" : ""} sur ${total}.`, texte, passees, reussi: true };
+  }
+  return { titre: "Le plus pressé est fait.", texte, passees, reussi: true };
+}
+
+const QUALITE_EN_MOTS: Record<QualiteDeposant, string> = { adjudicateur: "Adjudicateur", maitre_ouvrage: "Maître d'ouvrage", requerant: "Requérant" };
+
+/**
+ * « Qui a déposé » sur la carte, tel que l'avis le dit (deposant, deposant_qualite, rendus par la base ; absents d'une base sans
+ * la migration 20261117420000) : « Adjudicateur : Commune de … », « Maître d'ouvrage : … », « Requérant : … ». Sans déposant,
+ * l'architecte (« Architecte : … ») ; sinon rien (Genève et Vaud ne donnent pas le déposant d'une mise à l'enquête).
+ */
+export function deposantEnClair(l: { deposant?: string | null; deposantQualite?: QualiteDeposant | null; architecte?: string | null }): string | null {
+  const deposant = l.deposant?.trim();
+  if (deposant) return l.deposantQualite ? `${QUALITE_EN_MOTS[l.deposantQualite]} : ${deposant}` : deposant;
+  const architecte = l.architecte?.trim();
+  return architecte ? `Architecte : ${architecte}` : null;
 }
 
 /**
- * « Qui a déposé » sur la carte : l'adjudicateur d'un appel d'offres (la base le rendra dans les lignes du tour ; nom du champ à
- * confirmer : `adjudicateur` ici), sinon l'architecte, sinon le client ; null : rien n'est affiché.
+ * La carte montrée est-elle faite ? Sa décision est écrite (la réponse du serveur est arrivée), ou elle a été prise ailleurs
+ * entre-temps (plus à décider dans la lecture relue) — seulement si cette relecture a réussi : une relecture manquée ne fait
+ * jamais sauter de carte (relecture du lot 6).
  */
-export function quiADepose(l: Pick<LigneChantier, "sorte" | "architecte" | "client"> & { adjudicateur?: string | null }): string | null {
-  const adjudicateur = l.sorte === "appel_offres" ? l.adjudicateur?.trim() : null;
-  return adjudicateur || l.architecte?.trim() || l.client?.trim() || null;
+export function carteFaite(o: { ecrite: boolean; enCours: boolean; relue: boolean; encoreADecider: boolean }): boolean {
+  if (o.ecrite) return !o.enCours;
+  return o.relue && !o.encoreADecider;
+}
+
+// ——— Les appuis ———
+
+/**
+ * Après un changement de carte, les appuis sur les réponses sont ignorés un instant (relecture du lot 6) : un second appui
+ * sur « Oui » pendant l'enregistrement tombait sur la carte suivante, au même endroit, et la décidait sans qu'elle ait été lue.
+ */
+export const PAUSE_ENTRE_CARTES_MS = 600;
+
+export function appuiPermisDansLeTour(carteDepuis: number, maintenant: number): boolean {
+  return maintenant - carteDepuis >= PAUSE_ENTRE_CARTES_MS;
+}
+
+/** Le bouton du geste qui s'enregistre dit « Enregistrement… » (garde : le oui ; ecarte : le non ; plus_tard : le troisième). */
+export function boutonEnCours(decision: "garde" | "ecarte" | "plus_tard" | null | undefined): "oui" | "non" | "troisieme" | null {
+  return decision === "garde" ? "oui" : decision === "ecarte" ? "non" : decision === "plus_tard" ? "troisieme" : null;
 }
