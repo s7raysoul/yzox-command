@@ -15,7 +15,7 @@ import { DEVIS_SIGNE_SUPPRESSION, estSigne, refusDeLaBase, type PosteSansPrix } 
 import { markQuoteSent, sendQuote, shareQuote } from "@/quotes/send";
 import { followUpAcceptUrl } from "@/quotes/signals";
 import { copierDevis } from "@/quotes/copie";
-import { enregistrerDevis, unitKey, type ResultatEnregistrement } from "@/quotes/enregistrer";
+import { enregistrerDevis, messageEnregistre, unitKey, type ResultatEnregistrement } from "@/quotes/enregistrer";
 import { lienDuDevis } from "@/quotes/lien-du-devis";
 import { versionApresEcriturePostes } from "@/quotes/postes";
 import { retourApresSuppression } from "@/quotes/retour";
@@ -49,7 +49,7 @@ export async function saveQuote(quoteId: string, _prev: ActionResult, formData: 
   revalidatePath(`/entreprises/${r.companyId}/devis/${quoteId}`);
   revalidatePath(`/entreprises/${r.companyId}/devis`);
   revalidatePath(lienDuDevis(quoteId));
-  return { message: "Devis enregistré.", version: r.version };
+  return r.champs ? { message: messageEnregistre(r.champs), version: r.version, champs: r.champs } : { message: messageEnregistre(), version: r.version };
 }
 
 /** Localise à nouveau l'adresse enregistrée du client (bouton de la ligne « Lieu des travaux »). */

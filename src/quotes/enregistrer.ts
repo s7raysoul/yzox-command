@@ -141,8 +141,24 @@ export function lirePostesSaisis(
  * `aConfirmer: true` quand le devis est chez le client (renvoyer avec confirme_correction=1 après l'avertissement).
  */
 export type ResultatEnregistrement =
-  | { message: string; version: number; error?: undefined; conflit?: undefined; aConfirmer?: undefined }
+  | { message: string; version: number; champs?: ChampsRefuses; error?: undefined; conflit?: undefined; aConfirmer?: undefined }
   | { error: string; conflit?: boolean; aConfirmer?: boolean; message?: undefined; version?: undefined };
+
+/**
+ * Un e-mail ou un téléphone du client mal écrit ne refuse plus tout l'enregistrement : le reste est enregistré, l'ancienne
+ * valeur du champ est gardée, et la phrase à montrer sous le champ revient ici (nom du champ du formulaire → phrase).
+ */
+export type ChampsRefuses = { client_email?: string; client_phone?: string };
+
+export const PAS_ENREGISTRE = "Enregistrement impossible pour le moment : rien n'est perdu à l'écran, réessayez.";
+export const EMAIL_NON_VALABLE = "L'e-mail du client n'est pas valide : l'ancien est gardé, corrigez-le.";
+export const TELEPHONE_NON_VALABLE = "Numéro de téléphone non valable : l'ancien est gardé, corrigez-le.";
+
+/** Le message d'un enregistrement réussi : « Devis enregistré. », ou ce qui n'a pas été pris. */
+export function messageEnregistre(champs?: ChampsRefuses) {
+  const refuses = [champs?.client_email && "l'e-mail du client", champs?.client_phone && "le téléphone du client"].filter(Boolean);
+  return refuses.length ? `Devis enregistré, sauf ${refuses.join(" et ")} : corrigez le champ en rouge.` : "Devis enregistré.";
+}
 
 type Saisie = { get(name: string): FormDataEntryValue | null };
 
@@ -156,15 +172,19 @@ export async function enregistrerDevis(
   supabase: SupabaseClient<Database>,
   quoteId: string,
   formData: Saisie,
-): Promise<{ error: string; conflit?: boolean; aConfirmer?: boolean } | { version: number; companyId: string; adresseChangee: boolean }> {
+): Promise<
+  { error: string; conflit?: boolean; aConfirmer?: boolean } | { version: number; companyId: string; adresseChangee: boolean; champs?: ChampsRefuses }
+> {
   if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
-  const { data: quote } = await supabase
+  const { data: quote, error: lecture } = await supabase
     .from("quotes")
     .select(
-      "company_id, status, version, positions, title, client_name, client_email, client_address, accepted_at, sent_at, sent_version, sent_channel, discount_kind, discount_value, cash_discount_percent, cash_discount_days",
+      "company_id, status, version, positions, title, client_name, client_email, client_phone, client_address, accepted_at, sent_at, sent_version, sent_channel, discount_kind, discount_value, cash_discount_percent, cash_discount_days",
     )
     .eq("id", quoteId)
     .maybeSingle();
+  // Base injoignable (connexion coupée) : rien n'est écrit, l'écran garde ce qui est tapé et réessaie.
+  if (lecture) return { error: PAS_ENREGISTRE };
   if (!quote) return { error: "Devis introuvable." };
   // Lecture des plans en cours : la liste de postes de l'écran ne vaut pas celle que la lecture va écrire. Refusé comme un
   // conflit (l'écran repart des données lues à la fin de la lecture, qui change la version).
@@ -181,15 +201,18 @@ export async function enregistrerDevis(
   const title = champ("title");
   const clientName = champ("client_name");
   const clientAddress = champ("client_address");
-  const clientEmail = champ("client_email");
-  const clientPhone = champ("client_phone").replace(/\s+/g, " ");
+  const emailSaisi = champ("client_email");
+  const telephoneSaisi = champ("client_phone").replace(/\s+/g, " ");
   if (!title) return { error: "Indiquez le chantier." };
   if (title.length > 200) return { error: "Le nom du chantier est trop long (200 caractères au maximum)." };
   if (clientName.length > 200) return { error: "Le nom du client est trop long (200 caractères au maximum)." };
   if (clientAddress.length > 500) return { error: "L'adresse du client est trop longue (500 caractères au maximum)." };
-  if (clientEmail.length > 320) return { error: "L'e-mail du client est trop long (320 caractères au maximum)." };
-  if (clientEmail && !isEmail(clientEmail)) return { error: "L'e-mail du client n'est pas valide." };
-  if (clientPhone && (clientPhone.length < 3 || clientPhone.length > 40 || !/\d/.test(clientPhone))) return { error: "Numéro de téléphone non valable." };
+  // E-mail ou téléphone mal écrit (en cours de frappe, enregistrement tout seul) : l'ancien est gardé, le reste enregistré.
+  const champs: ChampsRefuses = {};
+  if (emailSaisi && (emailSaisi.length > 320 || !isEmail(emailSaisi))) champs.client_email = EMAIL_NON_VALABLE;
+  if (telephoneSaisi && (telephoneSaisi.length < 3 || telephoneSaisi.length > 40 || !/\d/.test(telephoneSaisi))) champs.client_phone = TELEPHONE_NON_VALABLE;
+  const clientEmail = champs.client_email ? (quote.client_email ?? "") : emailSaisi;
+  const clientPhone = champs.client_phone ? (quote.client_phone ?? "") : telephoneSaisi;
 
   let lines: unknown;
   try {
@@ -246,5 +269,10 @@ export async function enregistrerDevis(
   if (error) return { error: refusDeLaBase(error) ?? "Enregistrement impossible. Réessayez." };
   // Rien d'écrit : un autre enregistrement a pris la version entre la lecture et l'écriture.
   if (!saved?.length) return { error: CONFLIT_DE_VERSION, conflit: true };
-  return { version: saved[0].version, companyId: quote.company_id, adresseChangee: !sameAddress(clientAddress, quote.client_address) };
+  return {
+    version: saved[0].version,
+    companyId: quote.company_id,
+    adresseChangee: !sameAddress(clientAddress, quote.client_address),
+    ...(Object.keys(champs).length ? { champs } : {}),
+  };
 }

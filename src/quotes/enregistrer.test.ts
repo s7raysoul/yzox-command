@@ -134,11 +134,71 @@ test("saveQuote transmet tel quel le refus (conflit, aConfirmer) et rend la vers
   const action = source.slice(source.indexOf("export async function saveQuote("), source.indexOf("export async function locateQuoteSite"));
   assert.match(action, /Promise<ResultatEnregistrement>/);
   assert.match(action, /if \("error" in r\) return r;/);
-  assert.match(action, /return \{ message: "Devis enregistré\.", version: r\.version \};/);
+  assert.match(action, /\{ message: messageEnregistre\(\), version: r\.version \}/);
+  assert.match(action, /\{ message: messageEnregistre\(r\.champs\), version: r\.version, champs: r\.champs \}/);
   // Deux onglets : le second enregistrement, parti avec l'ancienne version, rend conflit: true jusqu'à l'écran.
   const d = devis();
   const base = fausseBase(d, BIBLIO);
   await enregistrerDevis(base, Q, saisie(5, [{ origin: 0, designation: "Carrelage (Essai)", quantity: "21", unit: "m2", unit_price: "100" }]));
   const r = await enregistrerDevis(base, Q, saisie(5, [{ origin: 0, designation: "Carrelage (Essai)", quantity: "30", unit: "m2", unit_price: "100" }]));
   assert.equal("conflit" in r && r.conflit, true);
+});
+
+const POSTE = (quantite: string) => [{ origin: 0, designation: "Carrelage (Essai)", quantity: quantite, unit: "m2", unit_price: "100" }];
+
+test("e-mail ou téléphone du client mal écrit : le reste est enregistré, l'ancienne valeur gardée, la phrase revient pour le champ", async () => {
+  const { EMAIL_NON_VALABLE, TELEPHONE_NON_VALABLE, messageEnregistre } = await import("./enregistrer");
+  const d: Ligne = { ...devis(), client_email: "ancien@exemple.ch", client_phone: "021 000 00 00" };
+  const f = saisie(5, POSTE("24"));
+  f.set("client_email", "nouveau@exemple");
+  f.set("client_phone", "abc");
+  const r = await enregistrerDevis(fausseBase(d, BIBLIO), Q, f);
+  assert.deepEqual(r, { version: 6, companyId: C, adresseChangee: false, champs: { client_email: EMAIL_NON_VALABLE, client_phone: TELEPHONE_NON_VALABLE } });
+  assert.equal((d.positions as QuotePosition[])[0].quantity, 24);
+  assert.equal(d.client_email, "ancien@exemple.ch");
+  assert.equal(d.client_phone, "021 000 00 00");
+  assert.equal(messageEnregistre("champs" in r ? r.champs : undefined), "Devis enregistré, sauf l'e-mail du client et le téléphone du client : corrigez le champ en rouge.");
+  assert.equal(messageEnregistre(), "Devis enregistré.");
+  // Bien écrits : pris, sans phrase.
+  const g = saisie(6, POSTE("24"));
+  g.set("client_email", "nouveau@exemple.ch");
+  g.set("client_phone", "079 123 45 67");
+  assert.deepEqual(await enregistrerDevis(fausseBase(d, BIBLIO), Q, g), { version: 7, companyId: C, adresseChangee: false });
+  assert.deepEqual([d.client_email, d.client_phone], ["nouveau@exemple.ch", "079 123 45 67"]);
+});
+
+test("enregistrement tout seul : on tape pendant qu'un enregistrement part ; le suivant repart de la version rendue, rien ne se perd", async () => {
+  const d = devis();
+  const base = fausseBase(d, BIBLIO);
+  // L'écran envoie la quantité 21 à la version 5, l'utilisateur tape 22 pendant ce temps.
+  const premier = await enregistrerDevis(base, Q, saisie(5, POSTE("21")));
+  assert.ok("version" in premier);
+  // L'enregistrement suivant part avec la version rendue (6) et ce qui est à l'écran (22) : pris.
+  const suivant = await enregistrerDevis(base, Q, saisie(premier.version, POSTE("22")));
+  assert.deepEqual(suivant, { version: 7, companyId: C, adresseChangee: false });
+  assert.equal((d.positions as QuotePosition[])[0].quantity, 22);
+  // Un écran qui n'attend pas la réponse et renvoie avec la version 5 : refusé en conflit, rien n'est écrasé.
+  assert.deepEqual(await enregistrerDevis(base, Q, saisie(5, POSTE("99"))), { error: CONFLIT_DE_VERSION, conflit: true });
+  assert.equal((d.positions as QuotePosition[])[0].quantity, 22);
+});
+
+test("enregistrement tout seul, coupure : la réponse s'est perdue ; le même envoi rejoué est refusé en conflit, ce qui est écrit reste", async () => {
+  const d = devis();
+  const base = fausseBase(d, BIBLIO);
+  // Écrit en base (version 6), mais la réponse n'arrive pas à l'écran (réseau coupé) : l'écran tient toujours la version 5.
+  await enregistrerDevis(base, Q, saisie(5, POSTE("21")));
+  const rejoue = await enregistrerDevis(base, Q, saisie(5, POSTE("21")));
+  assert.deepEqual(rejoue, { error: CONFLIT_DE_VERSION, conflit: true });
+  assert.deepEqual([d.version, (d.positions as QuotePosition[])[0].quantity], [6, 21]);
+  // Rien n'est écrit quand la base ne répond pas : la lecture du devis échoue, le refus est clair, aucune écriture.
+  const ecritures: string[] = [];
+  const coupee = {
+    from: (table: string) => {
+      const b = { select: () => b, eq: () => b, update: () => (ecritures.push(table), b), maybeSingle: async () => ({ data: null, error: { message: "fetch failed" } }) };
+      return b;
+    },
+  } as never;
+  const { PAS_ENREGISTRE } = await import("./enregistrer");
+  assert.deepEqual(await enregistrerDevis(coupee, Q, saisie(6, POSTE("30"))), { error: PAS_ENREGISTRE });
+  assert.deepEqual(ecritures, []);
 });
