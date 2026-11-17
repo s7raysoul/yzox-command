@@ -3,9 +3,18 @@ import type { QualiteDeposant } from "./lecture-tour";
 import type { LigneChantier } from "./rail";
 
 // « Faire le tour » (lot 6, maquette D) : module pur. Le choix et l'ordre des décisions sont ceux de la base (tour_du_jour,
-// migration 20261117350000 : encore à décider selon la règle de Nouveau, l'échéance dans les 7 jours, l'échéance puis la note ;
+// migration 20261117350000 : encore à décider selon la règle de Nouveau, l'échéance d'ici après-demain (FENETRE_DU_TOUR), le jour
+// d'échéance, puis la note ;
 // lu par lireTourDuJour) ; ici, l'avancement (« 1 sur 12 », « Passer ») et ce que disent le bouton de l'accueil, la carte, la
 // question et la fin. Aucune décision ici : les gestes sont ceux du module des décisions (useDecisions).
+
+/**
+ * La fenêtre du tour (décision du patron, 17.11.2026) : ce qui ferme **d'ici après-demain** (2 jours). Avec 7 jours, 142 bons
+ * chantiers pressaient et le tour ne finissait jamais. La même valeur pour la lecture (tour_du_jour), la suite, le nombre de
+ * l'accueil et le geste d'écart groupé (tri_ecarter_mal_notes) : sinon l'empreinte de la carte groupée ne correspond plus.
+ * « Se termine bientôt » dans les listes garde ses 7 jours (un autre sujet).
+ */
+export const FENETRE_DU_TOUR = 2;
 
 export type SorteTour = "offre" | "chantier";
 export type DecisionDuTour = { ligne: LigneChantier; sorte: SorteTour };

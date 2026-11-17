@@ -5,6 +5,7 @@ import { getEntreprisesActives } from "@/companies/choix-serveur";
 import { annulerLesEcarts, ecarterLesMalNotes, lireTourDuJour, TOUR_DECALAGE_MAX, type LigneDuTour } from "@/chantiers/lecture-tour";
 import { requireUser } from "@/lib/auth";
 import { UUID_RE } from "@/lib/validation";
+import { FENETRE_DU_TOUR } from "@/chantiers/tour";
 import { LIGNES_DU_TOUR } from "./tour-du-jour";
 
 // « Faire le tour » (lot 6) : l'écart en bloc de la carte groupée (les chantiers pressés notés 2 ou moins) et son « Annuler »,
@@ -33,7 +34,8 @@ export async function ecarterMalNotesAction(
   const choix = await choixVerifie(entreprise);
   if (choix === false) return { error: "Entreprise inconnue : rechargez la page.", perimee: false };
   if (!Number.isInteger(total) || total <= 0 || typeof empreinte !== "string" || !empreinte) return { error: "Carte illisible : rechargez la page.", perimee: true };
-  const r = await ecarterLesMalNotes(supabase, { entreprises: choix, malNotes: { total, empreinte } });
+  // La même fenêtre que la lecture de la carte (FENETRE_DU_TOUR) : sinon l'empreinte ne correspond plus.
+  const r = await ecarterLesMalNotes(supabase, { entreprises: choix, jours: FENETRE_DU_TOUR, malNotes: { total, empreinte } });
   if (!("error" in r)) revalider();
   return r;
 }
@@ -59,7 +61,7 @@ export async function lireSuiteDuTourAction(entreprise: string | null, decalage:
   if (choix === false) return { error: "Entreprise inconnue : rechargez la page." };
   if (!Number.isInteger(decalage) || decalage < 0 || decalage > TOUR_DECALAGE_MAX) return { error: "Lecture impossible : rechargez la page." };
   try {
-    const lu = await lireTourDuJour(supabase, { entreprises: choix, limite: LIGNES_DU_TOUR, decalage, limiteMalNotes: 0 });
+    const lu = await lireTourDuJour(supabase, { entreprises: choix, jours: FENETRE_DU_TOUR, limite: LIGNES_DU_TOUR, decalage, limiteMalNotes: 0 });
     return { lignes: lu.lignes };
   } catch (error) {
     console.error("Faire le tour : la suite", error);

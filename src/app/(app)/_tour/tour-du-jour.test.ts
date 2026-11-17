@@ -104,3 +104,24 @@ test("lot 6 : l'accueil revient à ses huit lignes et lit le nombre du tour en m
   const tour = readFileSync("src/app/(app)/(plein-ecran)/tour/page.tsx", "utf8");
   assert.match(tour, /lireLeTour\(supabase, pour\)/);
 });
+
+// Décision du patron (17.11.2026) : le tour ne prend que ce qui ferme d'ici après-demain ; la même fenêtre partout où il lit et
+// où il écrit (l'empreinte de la carte groupée en dépend).
+test("lot 6 : la fenêtre d'ici après-demain, la même pour la lecture, la suite, le nombre de l'accueil et l'écart groupé", async () => {
+  const { FENETRE_DU_TOUR } = await import("@/chantiers/tour");
+  assert.equal(FENETRE_DU_TOUR, 2);
+  const tour = readFileSync("src/app/(app)/_tour/tour-du-jour.ts", "utf8");
+  const actions = readFileSync("src/app/(app)/_tour/actions.ts", "utf8");
+  assert.match(tour, /lireTourDuJour\(client, \{ entreprises, jours: FENETRE_DU_TOUR,/);
+  assert.match(tour, /lireNombresDuTour\(client, entreprises, FENETRE_DU_TOUR\)/);
+  assert.match(actions, /ecarterLesMalNotes\(supabase, \{ entreprises: choix, jours: FENETRE_DU_TOUR,/);
+  assert.match(actions, /lireTourDuJour\(supabase, \{ entreprises: choix, jours: FENETRE_DU_TOUR,/);
+  // Aucun appel du tour sans sa fenêtre (le défaut des fonctions vaut 7 jours).
+  for (const source of [tour, actions]) {
+    for (const appel of source.match(/(lireTourDuJour|ecarterLesMalNotes)\([^)]*\)/g) ?? []) assert.match(appel, /FENETRE_DU_TOUR/, appel);
+  }
+  // Une lecture simulée reçoit bien p_jours = 2.
+  const appels: Rpc[] = [];
+  await nombreDuTour(client(() => ({ jour: "2026-11-17", total: 0, lignes: [], suite: 0, sans_note: 0, presses: 0, a_trier: 0, offres_a_decider: 0, mal_notes: { total: 0, lignes: [], empreinte: "e" } }), appels), null);
+  assert.equal(appels[0].args.p_jours, 2);
+});
