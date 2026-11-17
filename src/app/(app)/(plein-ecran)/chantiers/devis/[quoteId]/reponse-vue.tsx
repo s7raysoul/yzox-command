@@ -24,6 +24,9 @@ export function emailTelQuIlPartira(apercu: { objet: string; modele: string }, r
   return { objet: apercu.objet, corps: apercu.modele.replace(ICI_LA_REPONSE, reponse.trim() || "…") };
 }
 
+/** La réponse part de la boîte d'envoi de l'entreprise, avec une copie cachée à cette boîte, sans lien du devis. */
+export const COPIE_CACHEE = "Une copie arrive dans la boîte de l'entreprise. Aucun lien du devis n'est joint.";
+
 /** De quelle adresse, à qui, l'objet, et le texte entier : rien d'autre ne part. */
 export function ApercuReponse({ de, a, objet, corps }: { de: string; a: string; objet: string; corps: string }) {
   return (
@@ -38,6 +41,7 @@ export function ApercuReponse({ de, a, objet, corps }: { de: string; a: string; 
         <dd className="font-semibold [overflow-wrap:anywhere]">{objet}</dd>
       </dl>
       <p className="mt-2 border-t border-filet pt-2 text-courant whitespace-pre-line [overflow-wrap:anywhere]">{corps}</p>
+      <p className="mt-2 border-t border-filet pt-2 text-encre-2">{COPIE_CACHEE}</p>
     </div>
   );
 }
@@ -47,7 +51,7 @@ export type QuestionAffichee = {
   texte: string;
   le: string;
   traitee: boolean;
-  reponse: { texte: string; partie: boolean; enSuspens: boolean } | null;
+  reponse: { texte: string; partie: boolean; enSuspens: boolean; avertissementRenvoi?: string } | null;
   /** Objet et modèle de l'e-mail de réponse (serveur) ; null pour une demande qui ne se répond pas ici. */
   apercu: { objet: string; modele: string } | null;
 };
@@ -59,18 +63,33 @@ export function VueQuestion({
   email,
   telephone,
   enCours,
+  erreur = null,
+  renvoi = false,
   onRepondre,
   onTraitee,
   onConfirmer,
+  onRenvoi = () => {},
+  onRenvoyer = () => {},
+  onAbandonner = () => {},
 }: {
   m: QuestionAffichee;
   etat: EtatDesReponses;
   email: string;
   telephone: string;
   enCours: boolean;
+  /** Le refus du serveur pour « Est-elle partie ? », dit tel quel. */
+  erreur?: string | null;
+  /** « Renvoyer » touché : l'avertissement d'abord (il pourrait la recevoir deux fois). */
+  renvoi?: boolean;
   onRepondre: () => void;
   onTraitee: () => void;
+  /** « Oui, elle est partie » (confirmerLaReponse). */
   onConfirmer: () => void;
+  onRenvoi?: (oui: boolean) => void;
+  /** « Oui, renvoyer » (renvoyerLaReponse, confirmé, une seule fois). */
+  onRenvoyer?: () => void;
+  /** « Non, elle n'est pas partie » (abandonnerLaReponse) : la réponse redevient à envoyer. */
+  onAbandonner?: () => void;
 }) {
   const tel = telephone.replace(/[^\d+]/g, "");
   const question = m.sorte === "question";
@@ -93,9 +112,38 @@ export function VueQuestion({
         <div className="mt-2 rounded-tuile bg-presse-fond px-3 py-2 text-presse">
           <p className="font-bold">Est-elle partie ?</p>
           <p className="text-second">L&apos;envoi de votre réponse n&apos;a pas été confirmé : regardez dans les messages envoyés de l&apos;entreprise.</p>
-          <Bouton taille="compacte" className="mt-2" enCours={enCours} onClick={onConfirmer}>
-            Oui, elle est partie
-          </Bouton>
+          {renvoi ? (
+            <div className="mt-2 flex flex-col gap-2">
+              <p className="text-second">Renvoyer ? {m.reponse.avertissementRenvoi}</p>
+              <div className="grid grid-cols-2 gap-2">
+                <Bouton taille="compacte" enCours={enCours} onClick={onRenvoyer}>
+                  Oui, renvoyer
+                </Bouton>
+                <Bouton taille="compacte" variante="secondaire" disabled={enCours} onClick={() => onRenvoi(false)}>
+                  Non
+                </Bouton>
+              </div>
+            </div>
+          ) : (
+            <div className="mt-2 flex flex-col gap-2">
+              <Bouton taille="compacte" enCours={enCours} onClick={onConfirmer}>
+                Oui, elle est partie
+              </Bouton>
+              <div className="grid grid-cols-2 gap-2">
+                <Bouton taille="compacte" variante="secondaire" disabled={enCours} onClick={() => onRenvoi(true)}>
+                  Renvoyer
+                </Bouton>
+                <Bouton taille="compacte" variante="secondaire" disabled={enCours} onClick={onAbandonner}>
+                  Non, elle n&apos;est pas partie
+                </Bouton>
+              </div>
+            </div>
+          )}
+          {erreur && (
+            <p role="alert" className="mt-2 text-second font-semibold text-erreur">
+              {erreur}
+            </p>
+          )}
         </div>
       )}
       {m.reponse && !m.reponse.partie && !m.reponse.enSuspens && (

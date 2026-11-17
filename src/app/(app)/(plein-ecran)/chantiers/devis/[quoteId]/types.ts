@@ -109,7 +109,7 @@ export type EnvoiServeur = {
     /** Traitée (répondue autrement, ou la réponse est partie) : elle n'est plus à faire. */
     traitee: boolean;
     /** La réponse préparée, gardée ou partie (quote_message_replies), sinon null. */
-    reponse: { id: string; texte: string; partie: boolean; enSuspens: boolean } | null;
+    reponse: { id: string; texte: string; partie: boolean; enSuspens: boolean; /** Avant « Renvoyer » (avertissementRenvoiReponse). */ avertissementRenvoi: string } | null;
     /** L'objet et le modèle de l'e-mail de réponse (emailDeReponse, la réponse remplacée par ICI_LA_REPONSE) ; null sinon. */
     apercu: { objet: string; modele: string } | null;
   }[];

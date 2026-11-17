@@ -3,7 +3,7 @@
 import { CircleAlert, Copy, Eye, FileDown, PenLine, MessageCircle, Printer, Repeat, Send, Share2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
-import { remettreLeDevisEnCours, abandonnerLEnvoi, abandonnerUnDevisEnvoye, redonnerLeLien, confirmerLaReponse, marquerQuestionTraitee, preparerLaReponse, repondreAuClient, annulerLAbandonDuDevis, confirmerLEnvoi, donnerLePrix, faireUneOption, renvoyerLeDevis, retirerLePoste } from "@/app/(app)/_devis/actions";
+import { remettreLeDevisEnCours, abandonnerLEnvoi, abandonnerUnDevisEnvoye, redonnerLeLien, confirmerLaReponse, renvoyerLaReponse, abandonnerLaReponse, marquerQuestionTraitee, preparerLaReponse, repondreAuClient, annulerLAbandonDuDevis, confirmerLEnvoi, donnerLePrix, faireUneOption, renvoyerLeDevis, retirerLePoste } from "@/app/(app)/_devis/actions";
 import { markQuoteSentAction, sendQuoteAction, shareQuoteAction } from "@/app/(app)/(coque)/entreprises/[id]/devis/actions";
 import { confirmFollowUpAction, ignoreFollowUp, resendFollowUpAction, sendFollowUpAction } from "@/app/(app)/(coque)/a-valider/followup-actions";
 import { longDate, longDateTime } from "@/lib/format";
@@ -411,7 +411,8 @@ function Question({ m, etat, email, telephone }: { m: EnvoiServeur["messages"][n
       if (r.error || !r.replyId) return setErreur(r.error ?? "Enregistrement impossible. Réessayez.");
       if (!envoyer) return fini(r.message ?? "Réponse gardée.");
       const id = r.replyId;
-      const e = await auReseau(() => repondreAuClient(id), SANS_RESEAU_ENVOI);
+      // La confirmation de l'écran (« Oui, envoyer la réponse ») est exigée par le serveur.
+      const e = await auReseau(() => repondreAuClient(id, { confirme: true }), SANS_RESEAU_ENVOI);
       if (e.error) {
         setConfirmation(false);
         return setErreur(e.error);
@@ -426,19 +427,44 @@ function Question({ m, etat, email, telephone }: { m: EnvoiServeur["messages"][n
       fini(r.message ?? "Question notée comme traitée.");
     });
   }
-  function confirmer() {
+  // « Est-elle partie ? » : oui (confirmerLaReponse), renvoyer une fois après l'avertissement (renvoyerLaReponse confirmé),
+  // non (abandonnerLaReponse : elle redevient à envoyer). Les refus du serveur s'affichent tels quels.
+  const [renvoi, setRenvoi] = useState(false);
+  const [erreurDoute, setErreurDoute] = useState<string | null>(null);
+  function doute(action: (id: string) => Promise<{ error?: string; message?: string }>, parDefaut: string, envoi = false) {
     if (!m.reponse) return;
     const id = m.reponse.id;
+    setErreurDoute(null);
     demarrer(async () => {
-      const r = await auReseau(() => confirmerLaReponse(id));
-      if (r.error) return montrer(r.error);
-      fini(r.message ?? "C'est noté.");
+      const r = await auReseau(() => action(id), envoi ? SANS_RESEAU_ENVOI : undefined);
+      if (r.error) {
+        setRenvoi(false);
+        return setErreurDoute(r.error);
+      }
+      fini(r.message ?? parDefaut);
     });
   }
+  const confirmer = () => doute(confirmerLaReponse, "C'est noté : la réponse est partie.");
+  const renvoyer = () => doute((id) => renvoyerLaReponse(id, { confirme: true }), "La réponse est repartie.", true);
+  const abandonnerDoute = () => doute(abandonnerLaReponse, "C'est noté : la réponse n'est pas partie. Elle est gardée, à renvoyer.");
   const apercu = etat.sorte === "allume" && m.apercu ? { de: etat.de, a: etat.a, ...emailTelQuIlPartira(m.apercu, texte) } : null;
   return (
     <>
-      <VueQuestion m={m} etat={etat} email={email} telephone={m.telephone || telephone} enCours={enCours} onRepondre={() => setOuvert(true)} onTraitee={traitee} onConfirmer={confirmer} />
+      <VueQuestion
+        m={m}
+        etat={etat}
+        email={email}
+        telephone={m.telephone || telephone}
+        enCours={enCours}
+        erreur={erreurDoute}
+        renvoi={renvoi}
+        onRepondre={() => setOuvert(true)}
+        onTraitee={traitee}
+        onConfirmer={confirmer}
+        onRenvoi={setRenvoi}
+        onRenvoyer={renvoyer}
+        onAbandonner={abandonnerDoute}
+      />
       {apercu && (
         <Panneau
           ouvert={ouvert}

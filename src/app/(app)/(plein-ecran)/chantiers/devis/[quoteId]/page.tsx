@@ -22,7 +22,7 @@ import { etatDuDevis } from "@/quotes/par-etat";
 import { todayZurich } from "@/lib/format";
 import { signerMatches } from "@/quotes/presign";
 import { quoteSendPending } from "@/quotes/send";
-import { reponsesOuvertes, emailDeReponse } from "@/quotes/reponses";
+import { reponsesOuvertes, avertissementRenvoiReponse, emailDeReponse } from "@/quotes/reponses";
 
 // La page d'un devis (lot 5, maquette écrans 11, 14 à 16) : plein écran, sous Chantiers. Lue avec la session de l'équipe (RLS).
 
@@ -82,7 +82,7 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
       ? supabase.from("follow_ups").select("id, status, subject, body, recipient_email, send_error, created_at").eq("quote_id", q.id).in("status", ["a_valider", "envoye"]).order("created_at", { ascending: false }).limit(3)
       : { data: null },
     q.status === "done" ? supabase.from("company_signatures").select("signer_name, presign_quotes").eq("company_id", q.company_id).maybeSingle() : { data: null },
-    q.sent_at ? supabase.from("quote_message_replies").select("id, message_id, body, status, send_error").eq("quote_id", q.id) : { data: null },
+    q.sent_at ? supabase.from("quote_message_replies").select("id, message_id, body, status, send_error, recipient_email").eq("quote_id", q.id) : { data: null },
     // Devis créés en même temps pour d'autres entreprises (mêmes plans, mêmes travaux), comme l'ancienne page.
     q.group_id ? supabase.from("quotes").select("id, number, status, companies(name)").eq("group_id", q.group_id).neq("id", q.id).order("created_at") : { data: null },
   ]);
@@ -173,7 +173,15 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
         le: m.created_at,
         telephone: m.phone,
         traitee: m.handled_at !== null,
-        reponse: r ? { id: r.id, texte: r.body, partie: r.status === "envoye" && r.send_error === null, enSuspens: r.status === "envoye" && r.send_error === ENVOI_EN_COURS } : null,
+        reponse: r
+          ? {
+              id: r.id,
+              texte: r.body,
+              partie: r.status === "envoye" && r.send_error === null,
+              enSuspens: r.status === "envoye" && r.send_error === ENVOI_EN_COURS,
+              avertissementRenvoi: avertissementRenvoiReponse(r.recipient_email ?? null),
+            }
+          : null,
         // L'e-mail tel qu'il partira, par la même fonction que l'envoi (emailDeReponse) : l'écran met la réponse tapée à sa place.
         apercu:
           m.kind === "question" && m.body && entreprise
