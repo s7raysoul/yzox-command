@@ -127,7 +127,7 @@ export function EntrepriseProvider({
 
   function choisir(id: string | null) {
     // Sur une liste ouverte par un lien d'entreprise (et, sur la Carte, « possibles »), l'adresse change aussi : voir
-    // adresseApresChoix. Ailleurs (/entreprises/feuille?entreprise=…), ?entreprise= est l'objet de la page et reste.
+    // adresseApresChoix. Ailleurs, ?entreprise= reste dans l'adresse.
     const adresse = adresseApresChoix(window.location, id !== affiche);
     if (id === affiche && !adresse) return;
     setErreur(null);

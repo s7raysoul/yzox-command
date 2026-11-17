@@ -1,5 +1,3 @@
-import { LIEN_TOUTES } from "@/companies/choix";
-import { CANTON_CODES } from "./referentiels";
 import { UUID_RE } from "./validation";
 
 // Page d'où l'on vient (`?depuis=`) : le retour d'une fiche y mène, et la coque y allume l'onglet. Un seul modèle de libellé,
@@ -10,7 +8,6 @@ export const ORIGINS = {
   tri: { href: "/chantiers?etape=nouveau", label: "Chantiers" },
   accueil: { href: "/", label: "Aujourd'hui" },
   carte: { href: "/carte", label: "Carte" },
-  projets: { href: "/projets", label: "Chantiers" },
   // Venu des anciens écrans « À valider » et « Suivi » : le retour mène à ce qui les remplace.
   "a-valider": { href: "/lettres-et-offres", label: "Vos lettres et offres" },
   suivi: { href: "/chantiers?etape=devis", label: "Devis" },
@@ -29,45 +26,11 @@ function isOrigin(value: string | null | undefined): value is Origin {
 // Seule l'origine « architecte » porte un identifiant : sa fiche est l'adresse du retour.
 const WITH_ID: ReadonlySet<Origin> = new Set(["architecte"]);
 
-const VIEWS = new Set(["pertinents", "ferment", "nouveaux", "tous"]);
-const KINDS = new Set(["enquete", "appel_offres"]);
-const ETATS = new Set(["a_trier", "gardes", "plus_tard", "ecartes", "fermes_sans_decision"]);
-const MAX_TEXT = 80;
-const PAGE = 30;
-const MAX_ROWS = 300;
-
 /**
- * Requête de la liste de Projets réduite aux clés connues, valeurs bornées comme la page : vue, type et état du registre
- * connus, entreprise en UUID ou « toutes » (le lien de la liste : le retour rend la même portée), canton de la liste,
- * commune et recherche coupées à 80 caractères, n multiple de 30 jusqu'à 300 (sinon 30).
+ * Retour vers l'origine (`?depuis=<origine>[:<id>]`) ; pour « architecte », un identifiant en UUID mène à sa fiche, sinon à
+ * la liste. null si l'origine est inconnue (dont « projets », l'ancienne liste), ou si elle porte un identifiant qu'elle n'a pas.
  */
-function cleanListQuery(query: URLSearchParams) {
-  const clean = new URLSearchParams();
-  for (const [key, raw] of query) {
-    if (clean.has(key)) continue;
-    const value = raw.trim();
-    if (!value) continue;
-    if (key === "vue" && VIEWS.has(value)) clean.set(key, value);
-    else if (key === "etat" && ETATS.has(value)) clean.set(key, value);
-    else if (key === "entreprise" && (UUID_RE.test(value) || value === LIEN_TOUTES)) clean.set(key, value);
-    else if (key === "canton" && CANTON_CODES.includes(value)) clean.set(key, value);
-    else if (key === "type" && KINDS.has(value)) clean.set(key, value);
-    else if (key === "commune" || key === "q") clean.set(key, value.slice(0, MAX_TEXT));
-    else if (key === "n") {
-      const n = /^\d{1,3}$/.test(value) ? Number(value) : NaN;
-      clean.set(key, String(n >= PAGE && n <= MAX_ROWS && n % PAGE === 0 ? n : PAGE));
-    }
-  }
-  return clean;
-}
-
-/**
- * Retour vers l'origine (`?depuis=<origine>[:<id>]`) ; pour « projets », `liste` (la requête de la liste, encodée) est relue
- * et restituée, seulement avec les clés connues (vue, etat, entreprise, canton, type, commune, q, n), valeurs bornées comme
- * la page ; pour « architecte », un identifiant en UUID mène à sa fiche, sinon à la liste. null si l'origine est inconnue,
- * ou si elle porte un identifiant qu'elle n'a pas.
- */
-export function originHref(depuis: string | null, liste?: string | null): { href: string; label: string; origin: Origin } | null {
+export function originHref(depuis: string | null): { href: string; label: string; origin: Origin } | null {
   if (typeof depuis !== "string") return null;
   const colon = depuis.indexOf(":");
   const name = colon === -1 ? depuis : depuis.slice(0, colon);
@@ -78,9 +41,7 @@ export function originHref(depuis: string | null, liste?: string | null): { href
     const id = depuis.slice(colon + 1);
     return { href: UUID_RE.test(id) ? `${href}/${id}` : href, label, origin: name };
   }
-  if (name !== "projets" || !liste) return { href, label, origin: name };
-  const query = cleanListQuery(new URLSearchParams(liste)).toString();
-  return { href: query ? `${href}?${query}` : href, label, origin: name };
+  return { href, label, origin: name };
 }
 
 /**
