@@ -136,3 +136,19 @@ export function messagePostees(n: { premieres: number; deuxiemes: number }): str
   if (n.deuxiemes === 0) return total > 1 ? `${total} lettres postées : chaque chantier passe à « Contacté ».` : "Lettre postée : le chantier passe à « Contacté ».";
   return `${total} lettres postées : les premières font passer leur chantier à « Contacté », les deuxièmes posent leur prochaine relance.`;
 }
+
+/**
+ * « C'est posté » ne se propose qu'une fois la lettre imprimée dans son texte actuel (relecture finale du lot 4 ; la base le
+ * refuse aussi, 20261117340000 : « Imprimez-la d'abord : le texte a changé depuis l'impression. »). `imprimeeIci` : imprimée
+ * dans cette visite, depuis le dernier texte enregistré (la base n'a pas encore été relue).
+ */
+export function peutDirePostee(etat: EtatDeuxieme, imprimeeIci: boolean): boolean {
+  return etat === "imprimee" || (etat === "a_imprimer" && imprimeeIci);
+}
+
+/** La phrase du panneau « postée ? » : la date que la lettre garde, seulement quand elle a été imprimée. */
+export function introPostee(imprimeeLe: string | null, imprimeeIci: boolean): string {
+  if (imprimeeLe) return `Elle reste datée du ${imprimeeLe}, le jour de son impression, et ne se modifie plus ensuite.`;
+  if (imprimeeIci) return "Elle reste datée d'aujourd'hui, le jour de son impression, et ne se modifie plus ensuite.";
+  return "Imprimez-la d'abord : le texte a changé depuis l'impression.";
+}

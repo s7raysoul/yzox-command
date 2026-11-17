@@ -77,3 +77,16 @@ test("deuxième lettre : « Lettres à imprimer » dit ce que fait « Oui, post�
   assert.equal(messagePostees({ premieres: 2, deuxiemes: 0 }), "2 lettres postées : chaque chantier passe à « Contacté ».");
   assert.equal(messagePostees({ premieres: 1, deuxiemes: 1 }), "2 lettres postées : les premières font passer leur chantier à « Contacté », les deuxièmes posent leur prochaine relance.");
 });
+
+// Relecture finale du lot 4 (point 2) : « C'est posté » seulement pour une lettre imprimée dans son texte actuel.
+test("deuxième lettre : « C'est posté » ne se propose qu'imprimée, et le panneau ne parle d'impression que si elle a eu lieu", async () => {
+  const { peutDirePostee, introPostee } = await import("./deuxieme-lettre");
+  assert.equal(peutDirePostee("a_imprimer", false), false);
+  assert.equal(peutDirePostee("a_imprimer", true), true);
+  assert.equal(peutDirePostee("imprimee", false), true);
+  assert.equal(peutDirePostee("a_completer", true), false);
+  assert.equal(peutDirePostee("postee", true), false);
+  assert.equal(introPostee("17 novembre 2026", false), "Elle reste datée du 17 novembre 2026, le jour de son impression, et ne se modifie plus ensuite.");
+  assert.equal(introPostee(null, true), "Elle reste datée d'aujourd'hui, le jour de son impression, et ne se modifie plus ensuite.");
+  assert.equal(introPostee(null, false), "Imprimez-la d'abord : le texte a changé depuis l'impression.");
+});

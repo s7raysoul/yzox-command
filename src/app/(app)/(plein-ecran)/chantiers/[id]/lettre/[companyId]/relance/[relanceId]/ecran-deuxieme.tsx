@@ -2,7 +2,7 @@
 
 import { CalendarClock, Check, PenLine, Printer, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { BarreActions } from "@/kit/barre-actions";
 import { Bouton, BoutonLien, boutonClass } from "@/kit/bouton";
 import { Carte } from "@/kit/carte";
@@ -12,7 +12,7 @@ import { useMessage } from "@/kit/message";
 import { Panneau } from "@/kit/panneau";
 import { decouper } from "@/lettres/morceaux";
 import { prepositionDe } from "@/lettres/mots";
-import { datesDeRelance, messagePostee, phraseDeLEtat, type EtatDeuxieme } from "@/lettres/deuxieme-lettre";
+import { datesDeRelance, introPostee, messagePostee, peutDirePostee, phraseDeLEtat, type EtatDeuxieme } from "@/lettres/deuxieme-lettre";
 import { annulerDeuxiemeLettre, deuxiemeLettrePostee, enregistrerDeuxiemeLettre } from "@/app/(app)/_lettres/actions";
 import { jourLong } from "../../panneaux-lettre";
 
@@ -106,12 +106,23 @@ function EcranRelance({ d }: { d: Relance }) {
   const [destinataire, setDestinataire] = useState(false);
   const [postee, setPostee] = useState(false);
   const [annuler, setAnnuler] = useState(false);
-  // Imprimée dans cette visite (le PDF s'ouvre à côté) : « C'est posté » devient le geste principal.
-  const [imprimeIci, setImprimeIci] = useState(false);
+  // Imprimée dans cette visite (le PDF s'ouvre à côté) : « C'est posté » devient le geste principal, mais seulement pour le texte
+  // et le destinataire imprimés (relecture finale du lot 4) : corrigée ensuite, elle est de nouveau « à imprimer ».
+  const cleTexte = JSON.stringify([d.texte.objet, d.texte.corps, d.destinataire]);
+  const [imprimeSur, setImprimeSur] = useState<string | null>(null);
+  const imprimeeIci = imprimeSur === cleTexte;
   const [erreur, setErreur] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const ouverte = d.etat !== "postee";
-  const etat: EtatDeuxieme = imprimeIci && d.etat === "a_imprimer" ? "imprimee" : d.etat;
+  const etat: EtatDeuxieme = imprimeeIci && d.etat === "a_imprimer" ? "imprimee" : d.etat;
+  const postable = peutDirePostee(d.etat, imprimeeIci);
+  // De retour du PDF (l'onglet reprend la main) : la base est relue, elle dit si l'impression a bien été notée.
+  useEffect(() => {
+    if (imprimeSur === null) return;
+    const relire = () => router.refresh();
+    window.addEventListener("focus", relire);
+    return () => window.removeEventListener("focus", relire);
+  }, [imprimeSur, router]);
 
   function geste(appel: () => Promise<{ error: string } | object>, suite: (r: object) => void) {
     setErreur(null);
@@ -185,6 +196,7 @@ function EcranRelance({ d }: { d: Relance }) {
         <p className="px-5 text-second font-semibold text-encre-2">{ouverte ? "Telle qu'elle partira" : "Telle qu'elle est partie"}</p>
         {corriger ? (
           <CorrigerTexte d={d} onFermer={() => setCorriger(false)} onFait={(m) => {
+            setImprimeSur(null);
             setCorriger(false);
             montrer(m);
             router.refresh();
@@ -233,7 +245,7 @@ function EcranRelance({ d }: { d: Relance }) {
                 <PenLine aria-hidden className="size-[22px]" />
                 {passages > 0 ? (passages > 1 ? `Compléter les ${passages} passages` : "Compléter le passage") : "Compléter le destinataire"}
               </button>
-            ) : etat === "imprimee" ? (
+            ) : etat === "imprimee" && postable ? (
               <div className="flex flex-col gap-1">
                 <Bouton large icone={Check} onClick={() => setPostee(true)} enCours={pending}>
                   C&apos;est posté
@@ -248,7 +260,7 @@ function EcranRelance({ d }: { d: Relance }) {
             ) : (
               <div className="flex flex-col gap-1">
                 {d.imprimerHref ? (
-                  <a href={d.imprimerHref} target="_blank" rel="noreferrer" onClick={() => setImprimeIci(true)} className={boutonClass({ large: true })}>
+                  <a href={d.imprimerHref} target="_blank" rel="noreferrer" onClick={() => setImprimeSur(cleTexte)} className={boutonClass({ large: true })}>
                     <Printer aria-hidden />
                     Imprimer la lettre (PDF)
                   </a>
@@ -257,10 +269,7 @@ function EcranRelance({ d }: { d: Relance }) {
                     Imprimer la lettre (PDF)
                   </Bouton>
                 )}
-                <button type="button" onClick={() => setPostee(true)} disabled={pending} className="inline-flex min-h-12 items-center justify-center gap-2 text-[15px] font-bold text-action-texte hover:underline disabled:opacity-45">
-                  <Check aria-hidden className="size-[18px]" />
-                  Déjà imprimée : c&apos;est posté
-                </button>
+                {/* Pas de « c'est posté » ici : le texte actuel n'a jamais été imprimé (la base le refuserait). */}
               </div>
             )
           }
@@ -269,7 +278,8 @@ function EcranRelance({ d }: { d: Relance }) {
 
       <PanneauPostee
         d={d}
-        ouvert={postee}
+        imprimeeIci={imprimeeIci}
+        ouvert={postee && postable}
         pending={pending}
         erreur={erreur}
         onFermer={() => setPostee(false)}
@@ -296,6 +306,7 @@ function EcranRelance({ d }: { d: Relance }) {
           geste(
             () => enregistrerDeuxiemeLettre(d.relanceId, modifs),
             () => {
+              setImprimeSur(null);
               setDestinataire(false);
               montrer(d.etat === "imprimee" ? "Destinataire enregistré : la lettre est à réimprimer." : "Destinataire enregistré.");
               router.refresh();
@@ -562,6 +573,7 @@ function PanneauDestinataire({
 /** « C'est posté » : la date de la prochaine relance proposée (la règle de la base), à changer d'un appui, puis « Oui, postée ». */
 function PanneauPostee({
   d,
+  imprimeeIci,
   ouvert,
   pending,
   erreur,
@@ -569,6 +581,7 @@ function PanneauPostee({
   onOui,
 }: {
   d: Relance;
+  imprimeeIci: boolean;
   ouvert: boolean;
   pending: boolean;
   erreur: string | null;
@@ -579,7 +592,7 @@ function PanneauPostee({
   const [date, setDate] = useState(d.prochaineProposee);
   const [changer, setChanger] = useState(false);
   return (
-    <Panneau ouvert={ouvert} onFermer={onFermer} verrouille={pending} titre={`${d.nom} postée ?`} intro="Elle reste datée du jour de son impression et ne se modifie plus ensuite.">
+    <Panneau ouvert={ouvert} onFermer={onFermer} verrouille={pending} titre={`${d.nom} postée ?`} intro={introPostee(d.imprimeeLe, imprimeeIci)}>
       <div className="flex flex-col gap-2">
         <div className="rounded-tuile bg-action-douce px-4 py-2 text-courant text-action-texte">
           {/* La date et « Changer » sur une ligne, comme « Le suivi » de la lettre (vu au navigateur, étape 15 : le lien dans la
