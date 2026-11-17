@@ -10,6 +10,7 @@ import { ACCEPT_LINK_MARKER, fillAcceptLink } from "@/quotes/email";
 import { followUpAcceptUrl } from "@/quotes/signals";
 import { ENVOI_EN_COURS, etatEnvoi } from "@/offers/texte-envoi";
 import { RELANCE_CADUQUE, signePourLaRelance } from "@/quotes/garde-envoi";
+import { APRES_COUP } from "./apres-coup";
 
 /** Jours entre une relance envoyée et la prochaine action de son envoi ou de son devis. */
 const AFTER_FOLLOWUP_DAYS = 7;
@@ -97,19 +98,23 @@ export function refusLisible(e: { code?: string | null; message?: string | null 
 }
 
 /** Refus de « Enregistrer » une relance qui n'est plus à valider : partie (ou en train de partir), son texte gardé est celui reçu. */
-export const TEXTE_DEJA_PARTI = "Cette relance vient de partir : son texte ne se corrige plus.";
+export const TEXTE_DEJA_PARTI = APRES_COUP.texteDejaParti;
 
 /**
  * Pourquoi une écriture conditionnée (« à valider ») n'a rien écrit, relu après coup : la relance a disparu, elle est partie
  * (ou réservée pour partir : statut « envoyée »), écartée, ou elle a changé entre-temps. `partie` : la phrase du geste quand
  * elle est partie.
  */
-export async function refusApresCoup(supabase: SupabaseClient<Database>, followUpId: string, partie: string): Promise<string> {
+export async function refusApresCoup(
+  supabase: SupabaseClient<Database>,
+  followUpId: string,
+  partie: (typeof APRES_COUP)["texteDejaParti" | "ecarterDejaParti" | "dejaNoteePartie"],
+): Promise<string> {
   const { data } = await supabase.from("follow_ups").select("status").eq("id", followUpId).maybeSingle();
-  if (!data) return "Relance introuvable.";
+  if (!data) return APRES_COUP.introuvable;
   if (data.status === "envoye") return partie;
-  if (data.status === "ignore") return "Cette relance a été écartée : rechargez la page.";
-  return "La relance a changé entre-temps : rechargez la page.";
+  if (data.status === "ignore") return APRES_COUP.ecartee;
+  return APRES_COUP.changee;
 }
 
 /**
@@ -138,9 +143,9 @@ function followUpBlocker(followUp: Awaited<ReturnType<typeof readFollowUp>>) {
   // Une relance porte soit sur un envoi d'offre, soit sur un devis sur plans : elle part de la boîte de son entreprise.
   const draft = followUp?.offer_drafts;
   const quote = followUp?.quotes;
-  if (!followUp || !(draft?.companies ?? quote?.companies)) return "Relance introuvable.";
-  if (followUp.status === "envoye") return "Cette relance a déjà été envoyée.";
-  if (followUp.status !== "a_valider") return "Cette relance a été écartée.";
+  if (!followUp || !(draft?.companies ?? quote?.companies)) return APRES_COUP.introuvable;
+  if (followUp.status === "envoye") return APRES_COUP.dejaEnvoyee;
+  if (followUp.status !== "a_valider") return APRES_COUP.dejaEcartee;
   // Signé, gagnée ou perdue depuis la préparation : relance caduque, sur tous les chemins (envoi, renvoi, « Oui, il est parti »).
   const terminee = relanceTerminee(draft, followUp.ecarte);
   if (terminee) return terminee;
@@ -228,12 +233,12 @@ export async function sendFollowUp(
   const followUp = await readFollowUp(supabase, followUpId);
   const lu = followUp;
   const etat = lu ? etatEnvoi(lu) : null;
-  if (renvoi && etat !== "non_confirme") return { error: etat === "en_cours" ? "Un envoi de cette relance est en cours : attendez quelques minutes. Rien n'est reparti." : "Cette relance n'attend plus de confirmation : rechargez la page." };
+  if (renvoi && etat !== "non_confirme") return { error: etat === "en_cours" ? "Un envoi de cette relance est en cours : attendez quelques minutes. Rien n'est reparti." : APRES_COUP.plusEnDoute };
   if (!renvoi && etat) return { error: etat === "en_cours" ? "Un envoi de cette relance est déjà en cours : rien n'est reparti." : "Envoi non confirmé : vérifiez la copie dans votre boîte, puis répondez « Oui, elle est partie » ou « Renvoyer ». Rien n'est reparti." };
   const blocker = renvoi && followUp ? followUpBlocker({ ...followUp, status: "a_valider" }) : followUpBlocker(followUp);
   const company = followUp?.offer_drafts?.companies ?? followUp?.quotes?.companies;
   const to = followUp?.recipient_email;
-  if (blocker || !followUp || !company || !to) return { error: blocker ?? "Relance introuvable." };
+  if (blocker || !followUp || !company || !to) return { error: blocker ?? APRES_COUP.introuvable };
   // Aucun crochet dans ce qui partirait, sur le texte qui vient d'être lu (« [lien d'acceptation] » seulement pour un devis).
   const crochets = refusCrochetsDeRelance(followUp, signatureBlock(company));
   if (crochets) return { error: crochets };
@@ -249,7 +254,7 @@ export async function sendFollowUp(
   ).select("id");
   // Refusée par la base (suivi terminé, chantier écarté entre la lecture et la réservation) : sa phrase, rien n'est parti.
   if (reserveError) return { error: refusLisible(reserveError) ?? "Enregistrement impossible : réessayez. Rien n'est parti." };
-  if (!reserve?.length) return { error: "La relance a changé entre-temps (un envoi est peut-être parti) : rechargez la page. Rien n'est parti." };
+  if (!reserve?.length) return { error: APRES_COUP.reservationRefusee };
 
   // Relance d'un devis : le repère devient le lien de l'espace client, ou disparaît si ce lien ne permet plus d'accepter.
   const body = followUp.quote_id ? fillAcceptLink(followUp.body, await followUpAcceptUrl(followUp.quote_id)) : followUp.body;
@@ -299,10 +304,10 @@ export async function confirmFollowUpSent(supabase: SupabaseClient<Database>, fo
   const lu = followUp;
   const etat = lu ? etatEnvoi(lu) : null;
   if (etat === "en_cours") return { error: "L'envoi est encore en cours : attendez quelques minutes avant de confirmer." };
-  if (etat !== "non_confirme" || !lu?.sent_at) return { error: "Cette relance n'attend plus de confirmation : rechargez la page." };
+  if (etat !== "non_confirme" || !lu?.sent_at) return { error: APRES_COUP.plusEnDoute };
   const nextActionOn = await recordSent(supabase, followUpId, followUp!, lu.sent_at);
   if (nextActionOn && typeof nextActionOn === "object") return { error: nextActionOn.refus };
-  if (!nextActionOn) return { error: "Cette relance n'attend plus de confirmation : rechargez la page." };
+  if (!nextActionOn) return { error: APRES_COUP.plusEnDoute };
   return { message: "Envoi noté." };
 }
 
@@ -316,10 +321,10 @@ export async function recordFollowUpSent(
 ): Promise<{ error?: string; message?: string }> {
   const followUp = await readFollowUp(supabase, followUpId);
   const blocker = followUpBlocker(followUp);
-  if (blocker || !followUp) return { error: blocker ?? "Relance introuvable." };
+  if (blocker || !followUp) return { error: blocker ?? APRES_COUP.introuvable };
   const nextActionOn = await recordSent(supabase, followUpId, followUp);
   if (nextActionOn && typeof nextActionOn === "object") return { error: nextActionOn.refus };
-  if (!nextActionOn) return { error: await refusApresCoup(supabase, followUpId, "Cette relance est déjà notée comme partie.") };
+  if (!nextActionOn) return { error: await refusApresCoup(supabase, followUpId, APRES_COUP.dejaNoteePartie) };
   if (nextActionOn === RELANCE_NOTEE_SANS_SUITE) return { message: "Envoi noté." };
   const day = shortDate(nextActionOn) ?? nextActionOn;
   return { message: `Envoi noté. Prochaine action le ${day}${day.endsWith(".") ? "" : "."}` };

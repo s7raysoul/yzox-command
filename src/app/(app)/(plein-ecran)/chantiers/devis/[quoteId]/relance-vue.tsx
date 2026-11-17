@@ -4,6 +4,7 @@ import { Bouton, boutonClass } from "@/kit/bouton";
 import { Champ, ZoneTexte } from "@/kit/champ";
 import { ACCEPT_LINK_MARKER } from "@/quotes/email";
 import { isEmail } from "@/lib/validation";
+import { sansRechargez } from "@/followups/apres-coup";
 import { QUESTION_AU_RETOUR } from "./relance-retour";
 import type { EnvoiServeur } from "./types";
 
@@ -94,9 +95,6 @@ export function avisDuLien(texte: string, avaitLeLien: boolean): "repere" | "ret
 /** « Remettre le lien » : le repère revient à la fin du texte, sur sa propre ligne. */
 export const remettreLeLien = (texte: string) => `${texte.replace(/\s+$/, "")}\n\n${ACCEPT_LINK_MARKER}`;
 
-/** Le refus du serveur quand la relance n'est plus « à valider » (saveFollowUp). */
-export const PLUS_A_VALIDER = "Cette relance n'est plus à valider.";
-
 /**
  * Pourquoi une relance n'a plus lieu d'être, d'après l'état du devis relu : signé, ou classé perdu. null : l'état ne
  * l'explique pas (elle a été envoyée ou écartée ailleurs).
@@ -107,8 +105,14 @@ export function raisonRelanceRetiree(etat: string): string | null {
   return null;
 }
 
-/** La relance retirée : la raison d'après le devis, sinon ce que l'on sait. */
-export const phraseRelanceRetiree = (etat: string) => raisonRelanceRetiree(etat) ?? "Cette relance n'est plus à valider : elle a été envoyée ou écartée ailleurs.";
+/**
+ * La relance retirée (un refus après coup du serveur, relancePlusAValider) : la raison d'après le devis relu s'il est signé ou
+ * perdu ; sinon la phrase précise du serveur, sans son « rechargez la page » (la page se relit d'elle-même) ; sans phrase, ce
+ * que l'on sait.
+ */
+export function phraseRelanceRetiree(etat: string, refus?: string | null): string {
+  return raisonRelanceRetiree(etat) ?? (refus ? sansRechargez(refus) : "Cette relance n'est plus à valider : elle a été envoyée ou écartée ailleurs.");
+}
 
 export const RENVOI_DOUBLE = "Elle repartira tout de suite. Si elle est déjà dans « Envoyés », elle arriverait deux fois.";
 export const ECARTER_RIEN_NE_PART = "La relance proposée est écartée : rien ne part. Vous pourrez toujours écrire vous-même.";

@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { phraseRelanceRetiree, PLUS_A_VALIDER, raisonRelanceRetiree, avisDuLien, cleDeLaRelance, ECARTER_RIEN_NE_PART, RELANCE_CHANGEE, relanceChangee, valeursDuServeur, gesteDeLaRelanceDuDevis, LIEN_RETIRE, refusDuDestinataire, remettreLeLien, phraseDeLEnvoi, RENVOI_DOUBLE, REPERE_DU_LIEN, titreDeLaRelance, VueRelance, type EtapeRelance, type RelanceDuDevis } from "./relance-vue";
+import { phraseRelanceRetiree, raisonRelanceRetiree, avisDuLien, cleDeLaRelance, ECARTER_RIEN_NE_PART, RELANCE_CHANGEE, relanceChangee, valeursDuServeur, gesteDeLaRelanceDuDevis, LIEN_RETIRE, refusDuDestinataire, remettreLeLien, phraseDeLEnvoi, RENVOI_DOUBLE, REPERE_DU_LIEN, titreDeLaRelance, VueRelance, type EtapeRelance, type RelanceDuDevis } from "./relance-vue";
 
 // La relance d'un devis se relit, se corrige et se valide sur sa page (plus besoin d'« À valider ») : chaque étape se rend
 // sans navigateur, et rien ne part sans un geste confirmé.
@@ -181,7 +181,7 @@ test("le panneau du devis : les actions des relances (nouvel endroit), la correc
   assert.match(panneau, /resendFollowUpAction\(relance\.id\), "Relance renvoyée\.", SANS_RESEAU_ENVOI\)/);
   // Un refus du serveur reste dans le panneau, tel quel.
   assert.match(panneau, /if \(r\?\.error\) return refuser\(r\.error\);/);
-  assert.match(panneau, /if \(message !== PLUS_A_VALIDER\) return setErreur\(message\);/);
+  assert.match(panneau, /if \(!relancePlusAValider\(message\)\) return setErreur\(message\);/);
   // Un panneau par relance : la page relue ne le remonte pas (une correction en cours reste à l'écran).
   const ecran = readFileSync(fileURLToPath(new URL("./ecran-devis.tsx", import.meta.url)), "utf8");
   assert.match(ecran, /<PanneauRelance\n\s*key=\{envoi\.relance\.id\}/);
@@ -299,20 +299,42 @@ test("la relance change sur le serveur pendant une correction : la saisie reste,
   assert.match(panneau, /const enAttente = enregistre !== null && enregistre\.avant === cleServeur;/);
 });
 
-test("une relance retirée parce que le devis vient d'être signé ou perdu : on dit pourquoi, d'après le devis relu", () => {
+test("une relance retirée (refus après coup) : la page se relit et dit pourquoi, d'après le devis, sinon la phrase du serveur sans « rechargez la page »", async () => {
+  const { APRES_COUP, relancePlusAValider, sansRechargez } = await import("@/followups/apres-coup");
   assert.equal(raisonRelanceRetiree("signe"), "Le client a signé ce devis : la relance n'a plus lieu d'être.");
   assert.equal(raisonRelanceRetiree("perdu"), "Ce devis est classé perdu : la relance n'a plus lieu d'être.");
   assert.equal(raisonRelanceRetiree("a_relancer"), null);
-  assert.equal(phraseRelanceRetiree("envoye"), "Cette relance n'est plus à valider : elle a été envoyée ou écartée ailleurs.");
-  assert.equal(PLUS_A_VALIDER, "Cette relance n'est plus à valider.");
-  const actions = readFileSync(fileURLToPath(new URL("../../../../_lettres/relance-actions.ts", import.meta.url)), "utf8");
-  assert.ok(actions.includes(`return { error: "${PLUS_A_VALIDER}" }`), "la phrase du serveur reconnue telle quelle");
+  // Signé ou perdu : la raison du devis l'emporte, quel que soit le refus.
+  assert.equal(phraseRelanceRetiree("signe", APRES_COUP.ecartee), "Le client a signé ce devis : la relance n'a plus lieu d'être.");
+  // Sinon, la phrase précise du serveur, sans « rechargez la page » : la page se relit d'elle-même.
+  assert.equal(phraseRelanceRetiree("a_relancer", APRES_COUP.ecartee), "Cette relance a été écartée.");
+  assert.equal(phraseRelanceRetiree("a_relancer", APRES_COUP.changee), "La relance a changé entre-temps.");
+  assert.equal(phraseRelanceRetiree("a_relancer", APRES_COUP.texteDejaParti), APRES_COUP.texteDejaParti);
+  assert.equal(phraseRelanceRetiree("a_relancer", APRES_COUP.reservationRefusee), "La relance a changé entre-temps (un envoi est peut-être parti). Rien n'est parti.");
+  assert.equal(phraseRelanceRetiree("a_relancer", APRES_COUP.plusEnDoute), "Cette relance n'attend plus de confirmation.");
+  for (const refus of Object.values(APRES_COUP)) {
+    assert.equal(relancePlusAValider(refus), true, refus);
+    assert.doesNotMatch(sansRechargez(refus), /rechargez/i, refus);
+  }
+  // Un refus qui n'est pas « après coup » se dit tel quel (crochet resté, devis signé avant la lecture, réseau).
+  for (const autre of ["Le client a signé ce devis : relance caduque.", "Il reste « [prénom] » dans le texte : complétez-le.", "Pas de réseau : réessayez."]) {
+    assert.equal(relancePlusAValider(autre), false, autre);
+  }
+
+  // Le panneau : chaque geste finit par refuser() (fin, ou l'enregistrement) ; jamais un refus affiché sans être trié.
   const envoi = readFileSync(fileURLToPath(new URL("./envoi.tsx", import.meta.url)), "utf8");
-  assert.match(envoi, /setRetiree\(true\);\n\s*setErreur\(null\);\n\s*router\.refresh\(\);/);
-  assert.match(envoi, /erreur=\{retiree \? phraseRelanceRetiree\(etatDevis\) : erreur\}/);
-  // Disparue de la page relue pendant qu'elle était ouverte : la raison, pas une fermeture muette.
+  const panneau = envoi.slice(envoi.indexOf("export function PanneauRelance("), envoi.indexOf("/** Ouvert d'office sur la manière du dernier envoi"));
+  assert.match(panneau, /function fin\(r: Resultat \| null, reussite: string\) \{\n\s*if \(r\?\.error\) return refuser\(r\.error\);/);
+  assert.doesNotMatch(panneau, /setErreur\(r\.error\)/);
+  assert.match(panneau, /setRetiree\(message\);\n\s*setErreur\(null\);\n\s*onRetiree\(message\);\n\s*router\.refresh\(\);/);
+  assert.match(panneau, /erreur=\{retiree \? phraseRelanceRetiree\(etatDevis, retiree\) : erreur\}/);
+  for (const g of ["sendFollowUpAction", "ignoreFollowUp", "markFollowUpSent", "confirmFollowUpAction", "resendFollowUpAction"]) {
+    assert.match(panneau, new RegExp(`geste\\(\\(\\) => ${g}\\(relance\\.id\\)`), g);
+  }
+  // Disparue de la page relue pendant qu'elle était ouverte : la raison (devis, sinon la phrase gardée du serveur).
   const ecran = readFileSync(fileURLToPath(new URL("./ecran-devis.tsx", import.meta.url)), "utf8");
-  assert.match(ecran, /\{!envoi\.relance && \(\n\s*<Panneau ouvert=\{panneau === "relance"\}[^\n]*titre="La relance n'a plus lieu d'être">\n\s*<div[^>]*>\n\s*<p[^>]*>\{phraseRelanceRetiree\(etat\)\}<\/p>/);
+  assert.match(ecran, /<p className="text-courant">\{phraseRelanceRetiree\(etat, retraitRelance\)\}<\/p>/);
+  assert.match(ecran, /onRetiree=\{setRetraitRelance\}/);
   assert.match(ecran, /etatDevis=\{etat\}/);
 });
 

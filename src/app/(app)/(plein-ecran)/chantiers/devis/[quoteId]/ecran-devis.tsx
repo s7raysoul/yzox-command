@@ -114,6 +114,8 @@ export function EcranDevis({
   // La relance ouverte dans la messagerie, puis l'appli rouverte ou la page rechargée : « est-elle partie ? » est reposée
   // (relance-retour.ts, stockage de l'onglet), pour qu'elle ne parte pas deux fois sans le savoir.
   const [retourRelance, setRetourRelance] = useState(false);
+  // Le refus après coup d'un geste sur la relance (la phrase du serveur) : dit si elle disparaît de la page relue.
+  const [retraitRelance, setRetraitRelance] = useState<string | null>(null);
   const verifierLeRetour = useEffectEvent(() => {
     const r = envoi.relance;
     if (document.visibilityState !== "visible" || !r || r.enSuspens || retourRelance) return;
@@ -1164,7 +1166,7 @@ export function EcranDevis({
       {!envoi.relance && (
         <Panneau ouvert={panneau === "relance"} onFermer={() => setPanneau(null)} titre="La relance n'a plus lieu d'être">
           <div className="flex flex-col gap-3">
-            <p className="text-courant">{phraseRelanceRetiree(etat)}</p>
+            <p className="text-courant">{phraseRelanceRetiree(etat, retraitRelance)}</p>
             <Bouton large variante="secondaire" onClick={() => setPanneau(null)}>
               Fermer
             </Bouton>
@@ -1177,6 +1179,7 @@ export function EcranDevis({
           retour={retourRelance}
           onRetourVu={() => setRetourRelance(false)}
           etatDevis={etat}
+          onRetiree={setRetraitRelance}
           ouvert={panneau === "relance"}
           onFermer={() => setPanneau(null)}
           relance={envoi.relance}

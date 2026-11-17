@@ -5,6 +5,7 @@ import type { Database } from "@/lib/database.types";
 import { ecritsDeLaRelance, refusDesCrochets } from "./crochets";
 import { ENVOI_EN_COURS, etatEnvoi } from "./texte-envoi";
 import { signatureBlock } from "./emails";
+import { APRES_COUP } from "@/followups/apres-coup";
 
 // Relancer depuis l'écran de la lettre (lot 4) : la relance proposée (follow_ups à valider, écrite par la tâche du matin), puis,
 // sur un geste confirmé, son envoi par le chemin existant des relances (src/followups/send.ts, inchangé : rien de nouveau dans
@@ -91,7 +92,7 @@ export async function envoyerRelanceDeLaLettre(
   geste: "envoyer" | "renvoyer" | "confirmer" = "envoyer",
 ): Promise<{ error?: string; message?: string }> {
   const { data: f } = await supabase.from("follow_ups").select("id, draft_id").eq("id", followUpId).maybeSingle();
-  if (!f || f.draft_id !== draftId) return { error: "Relance introuvable." };
+  if (!f || f.draft_id !== draftId) return { error: APRES_COUP.introuvable };
   // « Oui, elle est partie » : rien ne part.
   if (geste === "confirmer") return confirmFollowUpSent(supabase, followUpId);
   // Le refus des crochets est fait par sendFollowUp, sur le texte qu'il vient de lire.

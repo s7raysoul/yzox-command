@@ -26,6 +26,7 @@ import {
   type ModifsRelance,
   type RelanceLue,
 } from "@/offers/relance-postale-serveur";
+import { APRES_COUP } from "@/followups/apres-coup";
 
 // Les actions serveur du lot 4 (la lettre et l'offre), appelées par les écrans du designer. Chacune vérifie la session et ses
 // paramètres, appelle un module sans Next (testé avec un faux client), puis revalide. Rien n'est envoyé à un tiers ici.
@@ -210,7 +211,7 @@ export async function relancerLettre(
   const { supabase } = await requireUser();
   if (geste) {
     const [nom, id] = (Object.entries(geste)[0] ?? []) as [string, unknown];
-    if (!["envoyer", "renvoyer", "confirmer"].includes(nom) || typeof id !== "string" || !UUID_RE.test(id)) return { error: "Relance introuvable." };
+    if (!["envoyer", "renvoyer", "confirmer"].includes(nom) || typeof id !== "string" || !UUID_RE.test(id)) return { error: APRES_COUP.introuvable };
     const r = await envoyerRelanceDeLaLettre(supabase, draftId, id, nom as "envoyer" | "renvoyer" | "confirmer");
     if (!r.error) revaliderLettres();
     return r;
