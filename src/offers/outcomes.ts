@@ -83,3 +83,20 @@ export function parseChf(value: string | null | undefined): number | null {
 export function formatChf(value: number, { round = false }: { round?: boolean } = {}) {
   return `CHF ${formatAmount(round ? Math.round(value) : value).replace(/\.00$/, "")}`;
 }
+
+/** La même borne que le devis (MAX_AMOUNT : 10 000 000 CHF) pour un montant noté (signé, gagnée, perdue). */
+export const MONTANT_MAX = 10_000_000;
+
+/**
+ * Un montant saisi (CHF HT, facultatif) : vide, null ; sinon un nombre entier ou à deux décimales, de 0 à 10 000 000. Chaque
+ * refus est dit en clair (jamais un montant perdu sans un mot : « 1e23 » ou 400 chiffres ne passent plus).
+ */
+export function lireMontantChf(texte: string | null | undefined, exemple = "24'500"): { montant: number | null } | { error: string } {
+  const brut = (texte ?? "").trim();
+  const m = parseChf(brut);
+  if (m === null) return { montant: null };
+  if (Number.isNaN(m) || m < 0) return { error: `Montant illisible : indiquez un nombre en CHF, par exemple ${exemple}.` };
+  if (!Number.isFinite(m) || m > MONTANT_MAX) return { error: "Montant trop élevé : 10'000'000 CHF au plus." };
+  if (Math.round(m * 100) / 100 !== m) return { error: `Montant : deux décimales au plus (par exemple ${exemple}.50).` };
+  return { montant: m };
+}

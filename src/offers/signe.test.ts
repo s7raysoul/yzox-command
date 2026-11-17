@@ -35,8 +35,12 @@ test("c'est signé : le montant est facultatif, lu à la suisse ; illisible, ref
 
 test("c'est signé : « Annuler » ne remet qu'un état d'avant lisible, jamais « gagné »", () => {
   const avant = { outcome: "reponse", outcome_amount: null, next_action_on: "2026-11-20", outcome_updated_at: "2026-11-16T08:00:00.000Z" };
-  assert.deepEqual(lireAvantSigne(avant), avant);
-  assert.deepEqual(lireAvantSigne({ ...avant, outcome: null, next_action_on: null, outcome_updated_at: null }), { outcome: null, outcome_amount: null, next_action_on: null, outcome_updated_at: null });
+  assert.deepEqual(lireAvantSigne(avant), { ...avant, relancesEcartees: [], deuxiemeAnnulee: false });
+  assert.deepEqual(lireAvantSigne({ ...avant, outcome: null, next_action_on: null, outcome_updated_at: null }), { outcome: null, outcome_amount: null, next_action_on: null, outcome_updated_at: null, relancesEcartees: [], deuxiemeAnnulee: false });
+  // Les jalons d'avant (relecture du lot) : lus quand ils sont là, illisibles, rien n'est remis.
+  assert.deepEqual(lireAvantSigne({ ...avant, replied_at: null, quoted_at: "2026-11-10T08:00:00.000Z" }), { ...avant, replied_at: null, quoted_at: "2026-11-10T08:00:00.000Z", relancesEcartees: [], deuxiemeAnnulee: false });
+  assert.equal(lireAvantSigne({ ...avant, replied_at: "hier" }), null);
+  assert.equal(lireAvantSigne({ ...avant, relancesEcartees: ["pas-un-id"] }), null);
   assert.equal(lireAvantSigne({ ...avant, outcome: "gagne" }), null);
   assert.equal(lireAvantSigne({ ...avant, next_action_on: "demain" }), null);
   assert.equal(lireAvantSigne("x"), null);
@@ -52,11 +56,10 @@ test("sa réponse : « C'est signé » proposé sans réponse, et après « Il a
   assert.ok(!signee.includes("data-cest-signe"));
 });
 
-test("c'est signé : l'action ne mène jamais à l'ancien écran, seulement une lettre partie ; « Annuler » seulement si elle est encore signée", () => {
+test("c'est signé : l'action ne mène jamais à l'ancien écran ; son comportement est testé sur un faux client (signe-serveur.test.ts)", () => {
   const action = readFileSync("src/app/(app)/_lettres/signe-actions.ts", "utf8");
   assert.ok(!/redirect\(/.test(action));
   assert.ok(!action.includes("/gagne/"));
-  assert.match(action, /d\.kind !== "prise_de_contact"/);
-  assert.match(action, /d\.status !== "envoye"/);
-  assert.match(action, /\.eq\("outcome", "gagne"\)\s*\.select\("project_id"\)/);
+  assert.match(action, /noterSigneSur\(supabase, draftId,/);
+  assert.match(action, /annulerSigneSur\(supabase, draftId, avantBrut\)/);
 });
