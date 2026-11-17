@@ -11,7 +11,7 @@ import { formatDate } from "@/lib/format";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { UUID_RE } from "@/lib/validation";
 import type { QuotePosition } from "@/quotes/positions";
-import { DEVIS_SIGNE_SUPPRESSION, estSigne, refusDeLaBase, type PosteSansPrix } from "@/quotes/garde-envoi";
+import { estSigne, refusDeLaBase, refusSuppression, SIGNE_OU_GAGNE_SUPPRESSION, type PosteSansPrix } from "@/quotes/garde-envoi";
 import { markQuoteSent, sendQuote, shareQuote } from "@/quotes/send";
 import { followUpAcceptUrl } from "@/quotes/signals";
 import { copierDevis } from "@/quotes/copie";
@@ -308,13 +308,19 @@ export async function duplicateQuote(quoteId: string): Promise<{ error?: string 
 export async function deleteQuote(quoteId: string, retour?: string | null): Promise<{ error?: string; message?: string }> {
   const { supabase } = await requireUser();
   if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
-  const { data: quote } = await supabase.from("quotes").select("company_id, plans_folder, project_id, accepted_at").eq("id", quoteId).maybeSingle();
+  const { data: quote } = await supabase
+    .from("quotes")
+    .select("company_id, plans_folder, project_id, accepted_at, outcome")
+    .eq("id", quoteId)
+    .maybeSingle();
   if (!quote) return { error: "Devis introuvable." };
-  // Devis signé : la preuve de la signature ne disparaît jamais (la base refuse aussi, YZ010).
-  if (estSigne(quote)) return { error: DEVIS_SIGNE_SUPPRESSION };
+  // Devis signé (en ligne, sur papier) ou noté gagné à la main : la preuve ne disparaît jamais (la base refuse aussi, YZ010).
+  const refus = refusSuppression(quote);
+  if (refus) return { error: refus };
 
   const { error } = await supabase.from("quotes").delete().eq("id", quoteId);
-  if (error) return { error: refusDeLaBase(error, DEVIS_SIGNE_SUPPRESSION) ?? "Suppression impossible. Réessayez." };
+  // Refusé par la base : signé ou noté gagné entre la lecture et la suppression.
+  if (error) return { error: refusDeLaBase(error, SIGNE_OU_GAGNE_SUPPRESSION) ?? "Suppression impossible. Réessayez." };
   // Clé de service : l'équipe ne peut pas supprimer dans ce dépôt. Le chemin est revérifié avant (la colonne est modifiable).
   if (quote.plans_folder && isPlanFolder(quote.company_id, quote.plans_folder)) {
     await removePlanFolder(createAdminClient(), quote.plans_folder);
