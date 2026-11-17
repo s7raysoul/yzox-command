@@ -110,6 +110,8 @@ export function EcranDevis({
   const [email, setEmail] = useState<{ saisi: SaisieEmail; avis: string | null; ouverture: number; vue: "maniere" | "email" | "lien" | "main_propre" } | null>(null);
   // La version d'avant un geste sur le prix manquant lancé par l'envoi : l'envoi reprend quand la page a relu la suivante.
   const repriseApres = useRef<number | null>(null);
+  // La fiche du client ouverte par « Pas de chantier indiqué » : elle s'ouvre sur le champ du chantier.
+  const [versLeChantier, setVersLeChantier] = useState(false);
   const [refusRelance, setRefusRelance] = useState<{ texte: string; telephone: string | null } | null>(null);
   const [raison, setRaison] = useState<string | null>(null);
   // Un devis parti : la première correction demande d'abord (choix 2 A du patron) ; la réponse vaut pour la page ouverte.
@@ -749,7 +751,12 @@ export function EcranDevis({
             <button
               type="button"
               disabled={verrouille}
-              onClick={() => modifier(() => setPanneau("client"))}
+              onClick={() =>
+                modifier(() => {
+                  setVersLeChantier(false);
+                  setPanneau("client");
+                })
+              }
               className="flex min-h-16 w-full items-start gap-3.5 px-[18px] py-2.5 text-left enabled:hover:bg-carte-2/60"
             >
               <UserRound aria-hidden className="mt-0.5 size-[22px] shrink-0 stroke-2 text-encre-2" />
@@ -812,7 +819,12 @@ export function EcranDevis({
                   <button
                     type="button"
                     disabled={verrouille}
-                    onClick={() => modifier(() => setPanneau("client"))}
+                    onClick={() =>
+                      modifier(() => {
+                        setVersLeChantier(true);
+                        setPanneau("client");
+                      })
+                    }
                     className="flex min-h-14 w-full items-start gap-3.5 border-t border-filet px-[18px] py-2.5 text-left enabled:hover:bg-carte-2/60"
                   >
                     <MapPin aria-hidden className="mt-0.5 size-[22px] shrink-0 stroke-2 text-encre-2" />
@@ -927,7 +939,20 @@ export function EcranDevis({
           <ZoneTexte label="Adresse" value={client.adresse} maxLength={500} onChange={(e) => setClient((c) => ({ ...c, adresse: e.target.value }))} placeholder={"Rue et numéro\nNPA et localité"} className="[&_textarea]:min-h-24" />
           <Champ label="E-mail" type="email" inputMode="email" value={client.email} maxLength={320} onChange={(e) => setClient((c) => ({ ...c, email: e.target.value }))} placeholder="Pour lui envoyer le devis" aide={client.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(client.email.trim()) ? "Cet e-mail ne semble pas valable : il ne sera pas enregistré tel quel." : undefined} />
           <Champ label="Téléphone (pour vous, il n'est pas sur le devis)" type="tel" inputMode="tel" value={client.telephone} maxLength={40} onChange={(e) => setClient((c) => ({ ...c, telephone: e.target.value }))} />
-          <Champ label="Chantier (titre du devis)" value={titre} maxLength={200} onChange={(e) => setTitre(e.target.value)} placeholder="Lieu ou nature des travaux" />
+          <Champ
+            label="Chantier (titre du devis)"
+            value={titre}
+            maxLength={200}
+            onChange={(e) => setTitre(e.target.value)}
+            placeholder="Lieu ou nature des travaux"
+            // Ouverte par « Pas de chantier indiqué » (vu au navigateur) : le curseur va droit au chantier, et le nom du client
+            // qui le remplace en attendant est tout sélectionné : on tape, il s'en va.
+            data-autofocus={versLeChantier || undefined}
+            onFocus={(e) => {
+              if (versLeChantier && !chantierEcrit(titre, client.nom)) e.currentTarget.select();
+            }}
+            aide={chantierEcrit(titre, client.nom) ? undefined : "Pour l'instant, le nom du client : le client ne lira pas de ligne « Chantier »."}
+          />
         </div>
       </Panneau>
 

@@ -379,7 +379,7 @@ test("le chantier : la règle de ce que lit le client (chantierEcrit) ; sans cha
   assert.equal(chantierEcrit("Villa Dupont, Pully", "[Essai] Marie Exemple"), "Villa Dupont, Pully");
   assert.match(ecran, /const ecrit = chantierEcrit\(titre, client\.nom\);/);
   assert.match(ecran, /Pas de chantier indiqué<\/span>\n\s*<span className="block text-second text-encre-2">\{LE_CLIENT_NE_LIRA_PAS\}/);
-  assert.match(LE_CLIENT_NE_LIRA_PAS, /^Le client ne lira pas de ligne « Chantier »\./);
+  assert.match(LE_CLIENT_NE_LIRA_PAS, /^Le client ne lira pas de ligne « Chantier »\./);
   assert.doesNotMatch(ecran, /Chantier au nom du client|"Chantier à indiquer"/);
   assert.match(ecran, /const lieu = devis\.projet\?\.commune \?\? devis\.projet\?\.titre \?\? \(nomLu \? chantierEcrit\(titre, client\.nom\) : null\);/);
 });
@@ -482,6 +482,14 @@ test("« Annuler » d'un poste retiré le remet tel qu'il était (remettreLePost
   assert.doesNotMatch(ecran, /retraitSeDefait|origin: null, modifie: true \}/);
   // Un poste neuf jamais écrit : retiré de l'écran seul, et « Annuler » le remet tel quel.
   assert.match(ecran, /if \(retire\.origin === null\) \{[\s\S]{0,400}annuler: \(\) => setPostes\(\(liste\) => \[\.\.\.liste\.slice\(0, place\), retire, \.\.\.liste\.slice\(place\)\]\)/);
+});
+
+test("« Pas de chantier indiqué » ouvre la fiche sur le champ du chantier, le nom du client sélectionné", () => {
+  // Vu au navigateur : la fiche s'ouvrait en haut, le focus sur « Fermer », le chantier caché en bas et prérempli du nom.
+  assert.match(ecran, /setVersLeChantier\(true\);\n\s*setPanneau\("client"\);/);
+  assert.match(ecran, /setVersLeChantier\(false\);\n\s*setPanneau\("client"\);/);
+  assert.match(ecran, /data-autofocus=\{versLeChantier \|\| undefined\}/);
+  assert.match(ecran, /if \(versLeChantier && !chantierEcrit\(titre, client\.nom\)\) e\.currentTarget\.select\(\);/);
 });
 
 test("le client a déjà écrit (question traitée), puis la relance arrive : « à relancer », jamais « pas de réponse »", () => {

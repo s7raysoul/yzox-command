@@ -74,4 +74,5 @@ export function vueDEnvoi(o: { renvoi: boolean; dernierEnvoi: string | null; exp
 }
 
 /** Sans chantier indiqué (chantierEcrit nul), la carte du client le dit au patron : rien ne s'écrira chez le client. */
-export const LE_CLIENT_NE_LIRA_PAS = "Le client ne lira pas de ligne « Chantier ». Touchez pour en indiquer un.";
+// Espaces insécables dans les guillemets (vu au navigateur, 390 px : « s'en allait seul au bout de la ligne).
+export const LE_CLIENT_NE_LIRA_PAS = "Le client ne lira pas de ligne « Chantier ». Touchez pour en indiquer un.";
