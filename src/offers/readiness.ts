@@ -139,7 +139,7 @@ export function phraseWord(manques: number, short: string): string {
  *  phrase se lit seule, en description de la feuille comme sous « Signataire, téléphone, e-mail, localité. »). */
 export function phraseFeuille(trous: number, lettres: number): string {
   if (trous <= 0) return "Ces renseignements servent à chaque nouvelle lettre.";
-  return `Vos réponses rempliront ${trousLabel(trous)} dans ${lettres} ${plural(lettres, "lettre", "lettres")}.`;
+  return `Vos réponses compléteront ${trous} ${plural(trous, "passage", "passages")} dans ${lettres} ${plural(lettres, "lettre", "lettres")}.`;
 }
 
 function draftHref(row: Pick<ReadinessRow, "project_id" | "company_id">, anchor?: "destinataire" | "texte") {

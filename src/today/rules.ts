@@ -16,6 +16,7 @@ import { TRI_BATCH } from "@/triage/config";
 import { triageAViser } from "@/triage/liasses";
 import { DAY_COUNT_KEYS, GESTE_ORDER, type DayCountKey, type Geste, type GesteAction, type GesteKind, type TriDecision, type TriProgress } from "./types";
 import { lienDuDevis } from "@/quotes/lien-du-devis";
+import { lienDeLaLettre } from "@/lettres/lien-de-la-lettre";
 
 // Règles du plan du jour, sans accès à la base : progression du tri, textes de chaque chose à faire, classement, décompte.
 // Lues par l'accueil, la mise en page (pastilles), l'alerte du matin et les tests.
@@ -307,7 +308,8 @@ export type PlanQuote = {
 };
 
 /** Envoi d'offre : title est le titre du projet (projectHeading). */
-export type PlanEnvoi = { id: string; project_id: string; company_id: string; title: string };
+/** kind : « offre » ou « prise_de_contact » (offer_drafts.kind), pour mener à la page de l'offre ou de la lettre. */
+export type PlanEnvoi = { id: string; kind: string; project_id: string; company_id: string; title: string };
 
 /**
  * Appel d'offres gardé au Tri dont l'offre n'est pas partie : la décision (entreprises, date), le projet (titre et délai) et
@@ -509,7 +511,7 @@ export function signeGeste(row: GestureRow, target: { quote?: PlanQuote; envoi?:
       title: clip(`Fixez le début des travaux : ${target.envoi.title}`, TITLE_MAX),
       shortLabel: UNIT_LABELS.signeEnvoi[0],
       detail: `Affaire notée gagnée ${when}.`,
-      primary: { label: "Fixer le début", href: `/gagne/envoi/${row.id}?depuis=accueil` },
+      primary: { label: "Fixer le début", href: lienDeLaLettre(target.envoi, "accueil") },
     };
   }
   const quote = target.quote!;
@@ -522,7 +524,7 @@ export function signeGeste(row: GestureRow, target: { quote?: PlanQuote; envoi?:
     // qui distingue la ligne (signé en ligne ou noté gagné), seul à tenir à côté d'un montant à six chiffres à 375 px.
     // « le 30 oct. » finit déjà la phrase.
     detail: `${quote.accepted_at ? "Signé" : "Gagné"} ${jourDe(at, ctx.today)}`.replace(/([^.])$/, "$1."),
-    primary: { label: "Fixer le début", href: `/gagne/devis/${row.id}?depuis=accueil` },
+    primary: { label: "Fixer le début", href: quoteHref(quote) },
     devisRef: ref,
     devisHref: quoteHref(quote),
   };
@@ -575,7 +577,7 @@ export function suiviGeste(row: GestureRow, target: { quote?: PlanQuote; envoi?:
       title: clip(`Faites le point : ${clip(target.envoi.title, 60)}`, TITLE_MAX),
       shortLabel: UNIT_LABELS.suiviEnvoi[0],
       detail: `Action prévue pour ${company}.`,
-      primary: { label: "Ouvrir le suivi", href: `/projets/${target.envoi.project_id}/offre/${target.envoi.company_id}?depuis=accueil` },
+      primary: { label: "Ouvrir le suivi", href: lienDeLaLettre(target.envoi, "accueil") },
     };
   }
   const quote = target.quote!;
@@ -604,8 +606,9 @@ export function sansSuiteGeste(row: GestureRow, quote: PlanQuote, ctx: Context):
     sortAmount: row.amount_ht ?? 0,
     eventAt: row.event_at,
     companies: companyRefs([quote.company_id], ctx),
-    primary: { label: "Ouvrir le suivi", href: `/suivi?devis=${quote.id}` },
-    secondary: { label: "Ouvrir le devis", href: quoteHref(quote) },
+    // Le suivi d'un devis est sur sa page (l'ancien Suivi n'est plus la porte d'entrée).
+    primary: { label: "Ouvrir le devis", href: quoteHref(quote) },
+    secondary: null,
     tone: "verifier",
     devisRef: devisRef(quote, ctx),
     devisHref: quoteHref(quote),
@@ -654,7 +657,7 @@ export function offreGardeeGeste(row: GestureRow, kept: PlanKept, ctx: Context):
   const deadline = kept.project.offer_deadline;
   const started = row.company_id ? kept.drafts.find((d) => d.company_id === row.company_id) : undefined;
   const decided = relativeDateTime(kept.decided_at, ctx.today);
-  const href = `/projets/${kept.project_id}`;
+  const href = `/chantiers/${kept.project_id}`;
   return {
     ...base(`offre_gardee:projet:${kept.project_id}`, "offre_gardee"),
     // Titre du chantier à 60 caractères au plus (§ 6.1.2), et le tout à TITLE_MAX comme les autres choses à faire : la
@@ -666,7 +669,7 @@ export function offreGardeeGeste(row: GestureRow, kept: PlanKept, ctx: Context):
     eventAt: row.event_at,
     companies: companyRefs(kept.company_ids, ctx),
     primary: started
-      ? { label: "Ouvrir l'offre", href: `${href}/offre/${started.company_id}?depuis=accueil` }
+      ? { label: "Ouvrir l'offre", href: lienDeLaLettre({ kind: "offre", project_id: kept.project_id, company_id: started.company_id }, "accueil") }
       : { label: "Préparer l'offre", href: `${href}?depuis=accueil#offres` },
     tone: toneOf(deadline ?? row.due_on, ctx.today),
   };
@@ -715,16 +718,17 @@ export function feuilleGeste(
   const holes = counts.profile_holes;
   return {
     ...base("mise_en_route", "mise_en_route"),
-    title: clip(one ? `Remplissez la fiche ${ofName(one.name)}` : `Remplissez la feuille des ${incomplete.length} entreprises`, TITLE_MAX),
-    shortLabel: "la feuille des entreprises à remplir",
+    title: clip(one ? `Complétez la carte ${ofName(one.name)}` : `Complétez les cartes des ${incomplete.length} entreprises`, TITLE_MAX),
+    shortLabel: "les cartes des entreprises à compléter",
     detail: holes > 0 ? phraseFeuille(holes, counts.profile_holes_drafts) : `Il manque ${manquesTexte(manques)} : vos lettres auraient des passages à compléter.`,
     companies: companyRefs(
       incomplete.map((i) => i.company.id),
       ctx,
     ),
     primary: {
-      label: "Remplir la feuille",
-      href: one ? `/entreprises/feuille?entreprise=${one.id}&depuis=accueil` : "/entreprises/feuille?depuis=accueil",
+      // La carte de l'entreprise (nouvelle interface) ; plusieurs entreprises : leur liste, chacune y mène.
+      label: "Compléter la carte",
+      href: one ? `/carte-entreprise/${one.id}` : "/entreprises",
     },
     tone: holes > 0 ? "trous" : "neutre",
   };
@@ -764,8 +768,8 @@ export function triGeste(tri: TriProgress, counts: TriCounts): Geste | null {
   // Plus aucune carte : les liasses sont tout le Tri, « dont » annoncerait une partie.
   const title =
     cartes === 0
-      ? `Tri : ${liasses} ${plural(liasses, "liasse à viser", "liasses à viser")}`
-      : `Tri : ${total} ${plural(total, "décision", "décisions")}${liasses > 0 ? `, dont ${liasses} ${plural(liasses, "liasse", "liasses")}` : ""}`;
+      ? `Tri : ${liasses} ${plural(liasses, "groupe à mettre de côté", "groupes à mettre de côté")}`
+      : `Tri : ${total} ${plural(total, "décision", "décisions")}${liasses > 0 ? `, dont ${liasses} ${plural(liasses, "groupe à mettre de côté", "groupes à mettre de côté")}` : ""}`;
   return {
     ...base("tri", "tri"),
     title,
@@ -827,7 +831,7 @@ export function readyGeste(
     shortLabel: letters ? `${what} à poster` : `${what} à envoyer`,
     detail: detail || null,
     due: nearest ? fenetre(nearest.date, nearest.label) : null,
-    primary: letters ? { label: "Ouvrir le courrier", href: "/tri/courrier" } : { label: "Ouvrir les messages", href: "/a-valider" },
+    primary: letters ? { label: "Ouvrir les lettres à imprimer", href: "/lettres-a-imprimer" } : { label: "Ouvrir vos lettres et offres", href: "/lettres-et-offres" },
     tone: toneOf(nearest?.date, ctx.today),
   };
 }
@@ -837,10 +841,10 @@ export function relancesGeste(count: number): Geste | null {
   if (count <= 0) return null;
   return {
     ...base("relances", "relances"),
-    title: `Validez ${count} ${plural(count, "relance", "relances")}`,
-    shortLabel: `${count} ${plural(count, "relance à valider", "relances à valider")}`,
+    title: `Relisez ${count} ${plural(count, "relance", "relances")}`,
+    shortLabel: `${count} ${plural(count, "relance à relire", "relances à relire")}`,
     detail: "Envois restés sans réponse et permis délivrés. Rien ne part sans votre accord.",
-    primary: { label: "Relire les relances", href: "/a-valider#relances" },
+    primary: { label: "Relire les relances", href: "/lettres-et-offres?famille=a_relancer" },
   };
 }
 
@@ -856,7 +860,7 @@ export function brouillonsGeste(count: number): Geste | null {
     title: `Relisez ${lettres} à partir`,
     shortLabel: lettres,
     detail: "Rien à compléter.",
-    primary: { label: "Relire", href: "/a-valider?vue=lettres" },
+    primary: { label: "Relire", href: "/lettres-et-offres?famille=lettres_a_relire" },
   };
 }
 
@@ -869,7 +873,7 @@ export function questionsGeste(count: number): Geste | null {
     title: `Envoyez les questions de ${offres}`,
     shortLabel: `${offres} aux questions prêtes`,
     detail: "Les questions ont leur propre délai sur simap.",
-    primary: { label: "Voir les questions", href: "/a-valider?vue=questions" },
+    primary: { label: "Voir les questions", href: "/lettres-et-offres?famille=offres_a_preparer" },
   };
 }
 
@@ -916,8 +920,8 @@ const NATURES: Record<GesteKind, string> = {
   urgent: "Messages à faire partir",
   signe: "Chantier signé",
   relu: "Devis relu",
-  // La page qu'ouvre « Remplir la feuille » : la feuille demande des renseignements, pas des pièces (sorte documents).
-  mise_en_route: "Feuille des entreprises",
+  // La page qu'ouvre « Compléter la carte » : la carte demande des renseignements, pas des pièces (sorte documents).
+  mise_en_route: "Carte des entreprises",
   tri: "Tri du jour",
   prets: "Messages à faire partir",
   offre_gardee: "Offre à préparer",
@@ -1003,7 +1007,7 @@ export function buildGestures(input: PlanInput): Geste[] {
 
   list.push(
     readyGeste(input.ready, input.counts, ctx),
-    // Avec une entreprise, la feuille ne regarde qu'elle (« Remplissez la fiche de MS Charpente et Couverture »).
+    // Avec une entreprise, la carte ne regarde qu'elle (« Complétez la carte de MS Charpente et Couverture »).
     feuilleGeste(input.entreprise ? input.companies.filter((c) => c.id === input.entreprise) : input.companies, input.counts, ctx),
     triGeste(input.tri, input.counts),
     relancesGeste(input.counts.followups_to_validate),

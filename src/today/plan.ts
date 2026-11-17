@@ -183,10 +183,10 @@ async function envoisById(client: Client, ids: string[]) {
   if (ids.length === 0) return [];
   const { data, error } = await client
     .from("offer_drafts")
-    .select("id, project_id, company_id, projects(title, description, nature, project_analyses(summary))")
+    .select("id, kind, project_id, company_id, projects(title, description, nature, project_analyses(summary))")
     .in("id", ids);
   fail("des envois", error);
-  return (data ?? []).map((d) => ({ id: d.id, project_id: d.project_id, company_id: d.company_id, title: projectHeading(d.projects, "Projet") }));
+  return (data ?? []).map((d) => ({ id: d.id, kind: d.kind, project_id: d.project_id, company_id: d.company_id, title: projectHeading(d.projects, "Projet") }));
 }
 
 /**

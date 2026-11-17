@@ -69,7 +69,7 @@ const quote = (id: string, number: string, client: string | null): PlanQuote => 
   view_count: 0,
 });
 
-// Base locale, 2 nov. : 176 chantiers du jour, dont 78 dans les 2 liasses à viser (triageAViser : 2 + 20 = 22).
+// Base locale, 2 nov. : 176 chantiers du jour, dont 78 dans les 2 groupes à mettre de côté (triageAViser : 2 + 20 = 22).
 const triCounts = { ...zero, triage_due: 176, triage_en_liasse: 78, triage_liasses: 2, triage_closing_today: 21 };
 const tri = triGeste(
   { ...triProgress({ decided: 0, due: 98, segments: [], closingSoon: 0, missed: 39, reserve: 0, today: TODAY }), liasses: 2 },
@@ -101,12 +101,12 @@ test("alerte du matin : une seule chose à faire, son détail en phrase, ouverte
 test("alerte du matin : deux et trois choses à faire, puis jamais plus de deux après le titre", () => {
   assert.equal(alert([lettres, questions])?.title, "Relisez 2 lettres prêtes à partir");
   assert.equal(alert([lettres, questions])?.body, "Puis : 4 offres aux questions prêtes.");
-  assert.equal(alert([lettres, questions, relances])?.body, "Puis : 4 offres aux questions prêtes et 3 relances à valider.");
-  assert.equal(alert([lettres, questions, relances, feuille])?.body, "Puis : 4 offres aux questions prêtes et 3 relances à valider.");
+  assert.equal(alert([lettres, questions, relances])?.body, "Puis : 4 offres aux questions prêtes et 3 relances à relire.");
+  assert.equal(alert([lettres, questions, relances, feuille])?.body, "Puis : 4 offres aux questions prêtes et 3 relances à relire.");
 });
 
 test("alerte du matin : le Tri avec ses liasses, le même nombre que la pastille (triageAViser)", () => {
-  assert.equal(alert([tri, lettres])?.title, "Tri : 22 décisions, dont 2 liasses");
+  assert.equal(alert([tri, lettres])?.title, "Tri : 22 décisions, dont 2 groupes à mettre de côté");
   assert.equal(alert([tri, lettres])?.body, "Puis : 2 lettres prêtes.");
   assert.equal(alert([tri])?.body, "39 ont fermé hier sans décision.");
   assert.equal(alert([relances, tri, questions])?.body, "Puis : 22 décisions de tri et 4 offres aux questions prêtes.");
@@ -115,7 +115,7 @@ test("alerte du matin : le Tri avec ses liasses, le même nombre que la pastille
     { ...triProgress({ decided: 20, due: 78, segments: [], closingSoon: 0, missed: 0, reserve: 0, today: TODAY }), liasses: 2 },
     { ...triCounts, triage_due: 156, triage_decided_cards_today: 20 },
   )!;
-  assert.equal(alert([triVisas, lettres])?.title, "Tri : 2 liasses à viser");
+  assert.equal(alert([triVisas, lettres])?.title, "Tri : 2 groupes à mettre de côté");
 });
 
 test("alerte du matin : comme la base locale, les deux devis signés n'en font qu'un ; pastille = choses à faire", () => {
@@ -131,7 +131,7 @@ test("alerte du matin : comme la base locale, les deux devis signés n'en font q
   const message = alert([question, signeA, signeB, feuille, tri, questions, devisPret], 9);
   assert.deepEqual(message, {
     title: "Répondez à votre client",
-    body: "Puis : 2 devis signés à planifier et la feuille des entreprises à remplir.",
+    body: "Puis : 2 devis signés à planifier et les cartes des entreprises à compléter.",
     url: "/",
     tag: "plan",
     badge: 9,
@@ -153,7 +153,7 @@ test("alerte du matin : titre coupé à 60 caractères avec « … »", () => {
   assert.equal(title, "Fixez le début des travaux avec Société coopérative d'habit…");
   assert.equal(title.length, 60);
   // Un titre court reste entier.
-  assert.equal(alert([relances])!.title, "Validez 3 relances");
+  assert.equal(alert([relances])!.title, "Relisez 3 relances");
 });
 
 // Lot 13 : l'alerte des nouveautés du matin (alerteDuMatin), avec la pastille du jour (pastilleDuJour).
@@ -176,7 +176,7 @@ test("alerte des nouveautés : « 37 nouveaux avis ce matin, dont 12 notés 4 ou
   const badge = pastilleDuJour(counts(3), { nouveauxForts: 12, finProcheForts: 3, finProcheFortsDuJour: 1 });
   const message = alerteDuMatin(nombres, { gestures: [tri, lettres, relances], counts: counts(3) }, undefined, badge)!;
   assert.equal(message.title, "37 nouveaux avis ce matin, dont 12 notés 4 ou 5.");
-  assert.equal(message.body, "3 appels d'offres notés 4 ou 5 finissent dans 7 jours. Aussi : 2 lettres prêtes et 3 relances à valider.");
+  assert.equal(message.body, "3 appels d'offres notés 4 ou 5 finissent dans 7 jours. Aussi : 2 lettres prêtes et 3 relances à relire.");
   assert.equal(message.url, "/");
   // Jamais le total de Nouveau (1317) : 12 forts du matin + 2 fins proches d'avant (la troisième est déjà parmi les nouveaux)
   // + les choses à faire hors Tri (ici aucune).

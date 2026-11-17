@@ -167,8 +167,8 @@ test("trous et feuille : les phrases", () => {
   assert.equal(trousLabel(1), "1 trou");
   assert.equal(trousLabel(8), "8 trous");
   assert.equal(trousLabel(0), "0 trou");
-  assert.equal(phraseFeuille(11, 4), "Vos réponses rempliront 11 trous dans 4 lettres.");
-  assert.equal(phraseFeuille(1, 1), "Vos réponses rempliront 1 trou dans 1 lettre.");
+  assert.equal(phraseFeuille(11, 4), "Vos réponses compléteront 11 passages dans 4 lettres.");
+  assert.equal(phraseFeuille(1, 1), "Vos réponses compléteront 1 passage dans 1 lettre.");
   assert.equal(phraseFeuille(0, 0), "Ces renseignements servent à chaque nouvelle lettre.");
   assert.equal(phraseWord(11, "Uniform"), "Le Word laisse 11 renseignements vides\u00a0: fiche d'Uniform.");
   assert.equal(phraseWord(1, "FS Chauffage"), "Le Word laisse 1 renseignement vide\u00a0: fiche de FS Chauffage.");
@@ -238,7 +238,7 @@ test("Feu vert : les 10 brouillons de la base, le plus utile d'abord, l'envoi di
   });
   assert.equal(word.detail, "5 auront encore des trous.");
   assert.deepEqual(word.links[0], { label: "Compléter la fiche de MS Charpente", href: `/entreprises/${MS}/completer` });
-  assert.equal(feuille.detail, "Vos réponses rempliront 11 trous dans 4 lettres.");
+  assert.equal(feuille.detail, "Vos réponses compléteront 11 passages dans 4 lettres.");
   assert.deepEqual(feuille.links, [{ label: "Remplir la feuille", href: "/entreprises/feuille?depuis=a-valider" }]);
   assert.equal(recipients.detail, "4 auront encore des trous.");
   assert.deepEqual(recipients.links[0], {
@@ -264,7 +264,7 @@ test("Feu vert d'une entreprise choisie : sa feuille, ses trous (6 dans 2 lettre
   const msCompanies = COMPANIES.filter((c) => c.id === MS);
   const feuille = feuVert(ms, msCompanies, new Set(), { trous: 6, lettres: 2, entreprise: { id: MS, short: "MS Charpente" } }).find((i) => i.key === "feuille");
   assert.equal(feuille?.title, "Remplir la feuille de MS Charpente");
-  assert.equal(feuille?.detail, "Vos réponses rempliront 6 trous dans 2 lettres.");
+  assert.equal(feuille?.detail, "Vos réponses compléteront 6 passages dans 2 lettres.");
   assert.equal(feuille?.touched, 2);
   assert.deepEqual(feuille?.links, [{ label: "Remplir la feuille", href: `/entreprises/feuille?entreprise=${MS}&depuis=a-valider` }]);
   assert.equal(feuilleHref(MS), `/entreprises/feuille?entreprise=${MS}&depuis=a-valider`);
