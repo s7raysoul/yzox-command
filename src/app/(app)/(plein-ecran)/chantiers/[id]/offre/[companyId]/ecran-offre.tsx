@@ -29,6 +29,7 @@ import { nouvellePiece, type Piece } from "@/offers/pieces";
 import { basculerPiece, changementsDeLOffre } from "./changements";
 import type { Connu } from "@/lettres/passages";
 import { avecRetour } from "@/lettres/retour";
+import { AVerifier } from "@/app/(app)/_lettres/a-verifier";
 import { AjouterReference } from "@/app/(app)/_offre/ajouter-reference";
 import { AjouterUneSerie } from "@/app/(app)/_offre/ajouter-serie";
 import { CarteCtx, PanneauTrou, Paragraphes } from "../../lettre/[companyId]/ecran-lettre";
@@ -98,6 +99,8 @@ export type DonneesOffre = {
   lettre: string;
   /** Les passages à compléter de la lettre d'accompagnement (draft_holes, champ cover_letter). */
   trous: Trou[];
+  /** Les notes de l'analyse encore vraies (notesEncoreVraies) : « À vérifier », pour le patron ; elles ne partent jamais. */
+  aVerifier: string[];
   valeursFiche: { signatory_name: string | null; phone: string | null; email: string | null; base_locality: string | null };
   connu: Connu;
   questions: string[];
@@ -304,6 +307,12 @@ export function EcranOffre({
                   if (d.draftId) void noterOuverteDansLaMessagerie(d.draftId).catch(() => undefined);
                   window.setTimeout(() => setQuestionsParties(true), 1500);
                 }}
+              />
+              {/* Les notes de l'analyse, là où l'on relit l'offre avant de la déposer : elles ne partent pas. */}
+              <AVerifier
+                notes={d.aVerifier}
+                carte={{ href: avecRetour(`/carte-entreprise/${d.companyId}`, `/chantiers/${d.projectId}/offre/${d.companyId}`), deNom: deNom(d.entreprise.court) }}
+                className=""
               />
             </div>
           </div>

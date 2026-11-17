@@ -24,6 +24,7 @@ import { nomRetour, retourSur } from "@/lettres/retour";
 import { postesVus, resumeBordereau } from "@/offres/bordereau";
 import { echecDuChiffrage, etatDuChiffrage, lireDelaiDuChiffrage, texteDuChiffrage } from "@/estimates/reservation";
 import { DossierFiche } from "@/app/(app)/_offre/dossier-fiche";
+import { notesEncoreVraies } from "@/lettres/passages";
 import { DossierUpload } from "@/app/(app)/_offre/dossier-upload";
 import { EstimateTable, type EstimateRow } from "@/app/(app)/_bordereau/estimate-table";
 import { EstimateUpload } from "@/app/(app)/_bordereau/estimate-upload";
@@ -254,6 +255,23 @@ export default async function OffrePage({ params, searchParams }: Params) {
     destinataire,
     passages: draft ? passagesDeLOffre(draft.content) : { total: 0, parChamp: {} },
     trous,
+    // Les notes de l'analyse encore vraies (« À vérifier », comme la lettre) : jamais dans le Word ni dans l'e-mail.
+    aVerifier: contenu
+      ? notesEncoreVraies([...contenu.internal_notes, ...contenu.missing_info].filter((n) => n.trim()), {
+          textes: [contenu.cover_letter, contenu.approach, contenu.references_intro, ...contenu.questions, ...(contenu.documents_checklist ?? []).map((x) => x.item ?? "")],
+          carte: {
+            telephone: company.phone,
+            email: company.email,
+            signataire: company.signatory_name,
+            fonction: company.signatory_role,
+            localite: company.base_locality,
+            adresse: company.address,
+            raisonSociale: company.legal_name,
+          },
+          partie: Boolean(draft?.depose_le),
+          destinataire: { email: destinataire },
+        })
+      : [],
     valeursFiche: { signatory_name: company.signatory_name, phone: company.phone, email: company.email, base_locality: company.base_locality },
     connu: { localite: company.base_locality, telephone: company.phone, email: company.email, signataire: company.signatory_name, fonction: company.signatory_role },
     questions: contenu?.questions ?? [],
