@@ -208,15 +208,12 @@ export function CarteATrier({
   nouveau,
   aDecider,
   lignes,
-  notes = null,
 }: {
   jour: string;
   aTrier: number;
   nouveau: number;
   aDecider: number;
   lignes: LigneChantier[];
-  /** Nouveau en notes (« 458 notés 5, 443 notés 4… ») : la phrase du haut ne les dit plus (G14), le bloc Nouveau les dit. */
-  notes?: string | null;
 }) {
   const { affichees } = useDecisions();
   const vues = affichees(lignes, LIGNES_MONTREES, "trier");
@@ -227,10 +224,11 @@ export function CarteATrier({
     // Un seul nombre pour Nouveau partout (celui du rail et de Chantiers) ; la différence avec la carte du dessus dite en une
     // phrase (« dont 16 appels d'offres à décider », listés plus haut).
     <Carte titre="Nouveau" compteur={nouveau}>
-      {/* Lot 13 : les mieux notés d'abord. Le délai est sur chaque ligne (des titres par échéance se répéteraient). */}
-      {notes && <p className="px-[18px] pb-0.5 text-courant font-semibold">{`${notes.charAt(0).toUpperCase()}${notes.slice(1)}.`}</p>}
+      {/* Lot 13 : les mieux notés d'abord. Le délai est sur chaque ligne (des titres par échéance se répéteraient). Un seul
+          nombre dans cette carte, son compteur (contrôle d'ensemble, G2) : les notes de chaque ligne disent le reste, et les
+          appels d'offres qui ferment bientôt sont dans la carte orange, dits en mots. */}
       <p className="px-[18px] pb-1 text-second text-encre-2">
-        {aDecider > 0 ? `Les mieux notés d'abord · dont ${aDecider} appel${aDecider > 1 ? "s" : ""} d'offres à décider, plus haut` : "Les mieux notés d'abord"}
+        {aDecider > 0 ? "Les mieux notés d'abord. Les appels d'offres qui ferment bientôt sont plus haut." : "Les mieux notés d'abord."}
       </p>
       <LignesADecider jour={jour} lignes={lignes} max={LIGNES_MONTREES} liste="trier" avecDelai />
       {reste > 0 && <LienCarte href="/chantiers?etape=nouveau">{VOIR_NOUVEAU}</LienCarte>}

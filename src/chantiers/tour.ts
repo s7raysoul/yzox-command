@@ -136,7 +136,8 @@ export function traits(e: EtatTour, annulees: ReadonlySet<string> = new Set()): 
  */
 export function texteBoutonTour(n: number | { bons: number; malNotes: number }): string | null {
   const { bons, malNotes } = typeof n === "number" ? { bons: n, malNotes: 0 } : n;
-  if (bons > 0) return bons === 1 ? "1 chantier à décider" : `${Math.min(bons, CARTES_PAR_TOUR)} chantiers à décider, le plus pressé d'abord`;
+  // Le nombre dit ce qu'il compte (contrôle d'ensemble, G2) : ce qui ferme d'ici après-demain, la règle du tour.
+  if (bons > 0) return bons === 1 ? "1 chantier à décider d'ici après-demain" : `${Math.min(bons, CARTES_PAR_TOUR)} chantiers à décider d'ici après-demain, le plus pressé d'abord`;
   if (malNotes > 0) return malNotes === 1 ? "1 chantier mal noté à écarter" : `${malNotes} chantiers mal notés à écarter`;
   return null;
 }
@@ -243,22 +244,24 @@ export function texteFin(o: {
         ? `Il reste ${chantiers(o.reste)} à trier, sans urgence. ${attendent(o.reste)}`
         : "Tout est trié pour ce matin.";
   const passees = textePassees(o.passees, o.passeesSansRetour ?? 0);
-  const continuer = aMontrer > 0 ? `Continuer : ${chantiers(Math.min(aMontrer, CARTES_PAR_TOUR))} de plus` : null;
+  // Un nombre par geste (contrôle d'ensemble, G2) : la phrase dit combien il en reste ; le bouton ne le répète pas quand il
+  // les montre tous (« Continuer le tour »), et dit « les 12 suivants » quand il en reste plus qu'un tour.
+  const continuer = aMontrer > 0 ? (aMontrer > CARTES_PAR_TOUR ? `Continuer : les ${CARTES_PAR_TOUR} suivants` : "Continuer le tour") : null;
   const laisses = o.malNotesLaisses ?? 0;
   const ecartes = o.malNotesEcartes ?? 0;
-  const malNotes = laisses > 0 ? ` ${laisses > 1 ? `${laisses} chantiers notés 2 sur 5 ou moins restent` : "1 chantier noté 2 sur 5 ou moins reste"} dans la liste.` : "";
+  // Les mal notés laissés : dits en mots (leur nombre était sur la carte groupée, juste avant).
+  const malNotes = laisses > 0 ? ` ${laisses > 1 ? "Les chantiers notés 2 sur 5 ou moins restent" : "Le chantier noté 2 sur 5 ou moins reste"} dans la liste.` : "";
   // L'écart groupé se dit à part : « 53 décisions prises sur 65 » mêlait les cartes du tour et la carte groupée.
   const ecartesEnMots = ecartes > 1 ? `${ecartes} chantiers notés 2 sur 5 ou moins écartés` : "1 chantier noté 2 sur 5 ou moins écarté";
-  // Ce qui ferme encore d'ici après-demain, passés du jour compris (ergonome 2, section 4) : « 142 chantiers ferment encore
-  // d'ici après-demain (les 12 passés compris). » ; tous passés : « Vous les avez passés aujourd'hui. »
-  const passesCompris = Math.max(presses - aMontrer, 0);
+  // Ce qui ferme encore d'ici après-demain : seulement ce que « Continuer » peut montrer (« Il en reste 2 qui ferment d'ici
+  // après-demain. ») ; « 14 ferment encore (les 12 passés compris) » obligeait à relire. Tous passés : en mots.
   const ferment = `${chantiers(presses)} ${presses > 1 ? "ferment" : "ferme"} encore d'ici après-demain`;
   const phrasePresses =
     aMontrer === 0
-      ? `${ferment}. ${presses > 1 ? "Vous les avez passés" : "Vous l'avez passé"} aujourd'hui.`
-      : passesCompris > 0
-        ? `${ferment} (${passesCompris > 1 ? `les ${passesCompris} passés compris` : "le passé compris"}).`
-        : `${ferment}.`;
+      ? presses > 1
+        ? "Ceux qui ferment d'ici après-demain, vous les avez passés aujourd'hui."
+        : "Celui qui ferme d'ici après-demain, vous l'avez passé aujourd'hui."
+      : `Il en reste ${aMontrer} qui ${aMontrer > 1 ? "ferment" : "ferme"} d'ici après-demain.`;
   const pressent = presses > 0;
   const texte = (pressent ? phrasePresses : dansLaListe) + malNotes;
   if (o.vide) {

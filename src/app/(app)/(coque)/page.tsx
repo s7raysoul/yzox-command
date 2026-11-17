@@ -4,8 +4,6 @@ import { Building2, Plus } from "lucide-react";
 import type { Metadata } from "next";
 import {
   ajouterJours,
-  detailNouveau,
-  parNoteEnClair,
   donneesPhrase,
   vueHorsLettres,
   listeNoms,
@@ -199,10 +197,6 @@ export default async function AujourdhuiPage() {
           href: `/entreprises/${attestations[0].entreprise}#documents`,
         }
       : null;
-  const detail = detailNouveau(c);
-  // Lot 13 : Nouveau dit en notes (« 456 notés 5, 443 notés 4… ») ; sans nombres par note, l'ancien détail.
-  // « 1311 en dessous » seul ne dit rien (N15) : sans aucun noté 3 ou plus, « 1311 notés 2 ou moins ».
-  const enNotes = c.nouveauParNote ? (parNoteEnClair(c.nouveauParNote, c.nouveauSansNote) || "").replace(/^(\d[\d'’ ]*) en dessous$/, "$1 notés 2 ou moins") || null : null;
   // Huit lignes à trier : trois montrées (téléphone et ordinateur), et de quoi combler quand une ligne décidée part.
   const aTrier = vue.aTrier.slice(0, 8);
   const aRendre = c.offresGardeesARendre;
@@ -269,8 +263,9 @@ export default async function AujourdhuiPage() {
               href={(id) => `/chantiers?etape=nouveau&entreprise=${id}`}
               className="px-1"
             />
-            <CarteATrier jour={jour} aTrier={c.aTrier} nouveau={c.etapes.nouveau} aDecider={c.offresADecider} lignes={aTrier} notes={enNotes} />
-            <VosChantiers chiffres={c} detail={detail} />
+            <CarteATrier jour={jour} aTrier={c.aTrier} nouveau={c.etapes.nouveau} aDecider={c.offresADecider} lignes={aTrier} />
+            {/* Les étapes et leurs nombres, sans phrase de plus (« Nouveau 1251 : 16 appels d'offres… » redisait la carte du dessus). */}
+            <VosChantiers chiffres={c} detail={null} />
             <AussiAFaire gestes={gestes} erreur={rappels === null} sansCoordonnees={sansCoordonnees} attestation={attestations === null ? undefined : attestation} />
           </div>
         </div>
@@ -283,7 +278,7 @@ export default async function AujourdhuiPage() {
               nombre: c.etapes.nouveau,
               contenu:
                 c.etapes.nouveau > 0 ? (
-                  <ColonneNouveaux jour={jour} aTrier={c.aTrier} detail={enNotes ?? detailNouveau(c, false)} lignes={aTrier} />
+                  <ColonneNouveaux jour={jour} aTrier={c.aTrier} detail="Les mieux notés d'abord." lignes={aTrier} />
                 ) : undefined,
               vide: VIDE_COLONNE.nouveau,
             },
