@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ChevronDown, Ellipsis, Sparkles, FileDown, FileSpreadsheet, FolderOpen, Mail, PenLine, RotateCw, Send, TableProperties, Undo2, X } from "lucide-react";
+import { Check, ChevronDown, Copy, Ellipsis, Sparkles, FileDown, FileSpreadsheet, FolderOpen, Mail, PenLine, RotateCw, Send, TableProperties, Undo2, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
@@ -16,7 +16,7 @@ import { deNom } from "@/lettres/mots";
 import { formatChf } from "@/offers/outcomes";
 import { FACONS_DEPOT, gesteBordereau, texteFacon, texteReste } from "@/offres/bordereau";
 import { apresTelechargement, avecPoint, messageDuChoixDeSerie, boutonDepot, depotPropose, origineDesPrix, proposerRelance, texteAChiffrer, texteDepotSerie, texteSerie } from "@/offres/bordereau-ecran";
-import { formulaireCorrection, textesChangesAilleurs, texteOffreChangee } from "@/lettres/correction";
+import { formulaireCorrection, texteACopier, textesChangesAilleurs, texteOffreChangee } from "@/lettres/correction";
 import type { EtatLu } from "@/offers/etat-lu";
 import { shortDate } from "@/lib/format";
 import { markDraftSent, saveDraft, sendDraftFromList } from "@/app/(app)/_lettres/lettre-actions";
@@ -938,6 +938,17 @@ export function CorrigerOffre({ d, draftId, onFermer }: { d: DonneesOffre; draft
     };
   }, [draftId, empreinteOuverture, router]);
   const p = d.passages.parChamp;
+  // Ce que « Copier mon texte » copie : les seuls textes corrigés, chacun sous son nom.
+  const aCopier = texteACopier(avant, valeurs);
+  const [copie, setCopie] = useState<"non" | "oui" | "rate">("non");
+  async function copier() {
+    try {
+      await navigator.clipboard.writeText(aCopier);
+      setCopie("oui");
+    } catch {
+      setCopie("rate");
+    }
+  }
   function enregistrer() {
     // Seulement ce qui a changé (changementsDeLOffre) : textes, pièces gardées, adresse de l'adjudicateur.
     const changes = changementsDeLOffre({ avant, valeurs, piecesAvant, pieces, adresseAvant, adresse });
@@ -1070,9 +1081,23 @@ export function CorrigerOffre({ d, draftId, onFermer }: { d: DonneesOffre; draft
         <p className="px-1 text-second text-encre-2">Les questions partent à cette adresse, sur votre geste seulement.</p>
       </div>
       {(erreur || changeeEntreTemps) && (
-        <p ref={alerte} role="alert" className="scroll-mb-32 rounded-tuile bg-presse-fond px-4 py-2.5 text-courant font-semibold text-presse">
-          {changeeEntreTemps ? texteOffreChangee(textesChangesAilleurs(avant, maintenant)) : erreur}
-        </p>
+        <div className="scroll-mb-32 rounded-tuile bg-presse-fond px-4 py-2.5 text-courant text-presse">
+          <p ref={alerte} role="alert" className="font-semibold">
+            {changeeEntreTemps ? texteOffreChangee(textesChangesAilleurs(avant, maintenant)) : erreur}
+          </p>
+          {/* Rien n'est enregistré : le texte tapé reste dans les champs, et se copie d'un appui (comme sur la lettre). */}
+          {changeeEntreTemps && (
+            <GestesOffreChangee
+              aCopier={aCopier}
+              copie={copie}
+              onCopier={copier}
+              onRecharger={() => {
+                onFermer();
+                router.refresh();
+              }}
+            />
+          )}
+        </div>
       )}
       {/* Sur ordinateur, sous les champs ; au téléphone, collés en bas, à portée du pouce où que l'on soit dans la lettre. */}
       <div className="hidden gap-2 lg:flex">
@@ -1092,6 +1117,37 @@ export function CorrigerOffre({ d, draftId, onFermer }: { d: DonneesOffre; draft
           </Bouton>
         }
       />
+    </div>
+  );
+}
+
+/**
+ * L'offre a changé ailleurs pendant la correction : rien n'est enregistré, le texte tapé reste dans les champs. « Copier mon
+ * texte » (seulement si quelque chose a été corrigé) copie les textes corrigés ; « Recharger l'offre » ferme la correction et
+ * relit la page.
+ */
+export function GestesOffreChangee({
+  aCopier,
+  copie,
+  onCopier,
+  onRecharger,
+}: {
+  aCopier: string;
+  copie: "non" | "oui" | "rate";
+  onCopier: () => void;
+  onRecharger: () => void;
+}) {
+  return (
+    <div className="mt-2 flex flex-wrap gap-2">
+      {aCopier && (
+        <Bouton taille="compacte" variante="secondaire" icone={copie === "oui" ? Check : Copy} onClick={onCopier}>
+          {copie === "oui" ? "Texte copié" : "Copier mon texte"}
+        </Bouton>
+      )}
+      <Bouton taille="compacte" icone={RotateCw} onClick={onRecharger}>
+        Recharger l&apos;offre
+      </Bouton>
+      {copie === "rate" && <p className="basis-full text-second">La copie n&apos;a pas marché : sélectionnez le texte dans le champ, puis copiez-le.</p>}
     </div>
   );
 }

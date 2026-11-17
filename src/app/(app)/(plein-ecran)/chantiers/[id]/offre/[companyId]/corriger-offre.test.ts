@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToString } from "react-dom/server";
+import { readFileSync } from "node:fs";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { MessagesProvider } from "@/kit/message";
 import { CorrigerOffre, type DonneesOffre } from "./ecran-offre";
@@ -59,4 +60,34 @@ test("corriger l'offre : un texte ou l'adresse de l'adjudicateur changés parten
   const ajout = [...telles, { p: { item: "Plan de situation", status: "a_preparer" as const, note: "" }, retiree: false }];
   const envoye = changementsDeLOffre({ avant: {}, valeurs: {}, piecesAvant, pieces: ajout, adresseAvant: "", adresse: "" });
   assert.equal(JSON.parse(envoye.documents_checklist).length, 3);
+});
+
+// Ménage des anciens écrans : l'ancien éditeur proposait « Copier mon texte » quand la lettre avait changé ailleurs. L'offre
+// aussi, désormais : rien n'est enregistré, le texte tapé reste dans les champs et se copie d'un appui.
+test("offre changée ailleurs : « Copier mon texte » copie les seuls textes corrigés, et « Recharger l'offre »", async () => {
+  const { texteACopier } = await import("@/lettres/correction");
+  const { GestesOffreChangee } = await import("./ecran-offre");
+  const avant = { cover_letter: "Madame, Monsieur,", approach: "[Essai] Méthode", references_intro: "", questions: "" };
+  const valeurs = { ...avant, approach: "[Essai] Méthode corrigée", questions: "[Essai] Une question ?" };
+  assert.equal(texteACopier(avant, valeurs), "L'organisation et la méthodologie :\n[Essai] Méthode corrigée\n\nLes questions à l'adjudicateur :\n[Essai] Une question ?");
+  assert.equal(texteACopier(avant, { ...avant, cover_letter: "Madame, Monsieur, " }), "", "un espace n'est pas une correction");
+  const rendre = (aCopier: string, copie: "non" | "oui" | "rate") =>
+    renderToString(createElement(GestesOffreChangee, { aCopier, copie, onCopier: () => {}, onRecharger: () => {} })).replace(/&#x27;/g, "'");
+  const avecTexte = rendre(texteACopier(avant, valeurs), "non");
+  assert.ok(avecTexte.includes("Copier mon texte") && avecTexte.includes("Recharger l'offre"));
+  assert.ok(rendre(texteACopier(avant, valeurs), "oui").includes("Texte copié"));
+  assert.ok(rendre(texteACopier(avant, valeurs), "rate").includes("La copie n'a pas marché : sélectionnez le texte dans le champ, puis copiez-le."));
+  // Rien de corrigé : rien à copier, seulement « Recharger l'offre ».
+  const sans = rendre("", "non");
+  assert.ok(!sans.includes("Copier mon texte") && sans.includes("Recharger l'offre"));
+});
+
+test("offre et lettre changées ailleurs : le texte tapé reste dans les champs (jamais remplacé par la page relue)", () => {
+  const offre = readFileSync("src/app/(app)/(plein-ecran)/chantiers/[id]/offre/[companyId]/ecran-offre.tsx", "utf8");
+  const lettre = readFileSync("src/app/(app)/(plein-ecran)/chantiers/[id]/lettre/[companyId]/ecran-lettre.tsx", "utf8");
+  // Les champs partent des textes figés à l'ouverture : une page relue (router.refresh) ne les écrase pas.
+  assert.match(offre, /const \[avant\] = useState\(maintenant\);[\s\S]*?const \[valeurs, setValeurs\] = useState\(avant\);/);
+  assert.match(offre, /changeeEntreTemps && \(\s*<GestesOffreChangee/);
+  assert.match(lettre, /const \[objet, setObjet\] = useState\(c\.objet\);[\s\S]*?const \[corps, setCorps\] = useState\(c\.corps\);/);
+  assert.match(lettre, /\{copie \? "Texte copié" : "Copier mon texte"\}/);
 });

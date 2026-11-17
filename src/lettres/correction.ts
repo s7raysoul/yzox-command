@@ -38,3 +38,14 @@ export function texteOffreChangee(changes: readonly TexteDeLOffre[]): string {
     noms.length === 0 ? "L'offre a changé" : noms.length === 1 ? `${noms[0].replace(/^./, (x) => x.toUpperCase())} a changé` : `${[noms.slice(0, -1).join(", "), noms[noms.length - 1]].join(" et ").replace(/^./, (x) => x.toUpperCase())} ont changé`;
   return `${sujet} entre-temps, sur un autre écran : vos corrections n'ont pas été enregistrées, pour ne pas l'écraser. Copiez-les, puis rouvrez la correction.`;
 }
+
+/**
+ * « Copier mon texte » quand l'offre a changé ailleurs (rien n'est enregistré) : les seuls textes que le patron a corrigés,
+ * chacun sous son nom, pour les recoller dans l'offre à jour. Rien de corrigé : vide (pas de bouton).
+ */
+export function texteACopier(avant: Readonly<Record<TexteDeLOffre, string>>, valeurs: Readonly<Record<TexteDeLOffre, string>>): string {
+  return (Object.keys(TEXTES_DE_L_OFFRE) as TexteDeLOffre[])
+    .filter((cle) => (valeurs[cle] ?? "").trim() !== (avant[cle] ?? "").trim())
+    .map((cle) => `${TEXTES_DE_L_OFFRE[cle].replace(/^./, (x) => x.toUpperCase())} :\n${valeurs[cle].trim()}`)
+    .join("\n\n");
+}
