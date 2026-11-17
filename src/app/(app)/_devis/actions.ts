@@ -34,6 +34,7 @@ import { retirerPlansRates } from "@/quotes/plans-rates";
 import { resolveQuoteSite } from "@/quotes/site";
 import { creerDevisVide, type DevisVide } from "@/quotes/vide";
 import { creerLesDevisSurPlans } from "@/quotes/sur-plans";
+import { depotDuDossier, devisDuDepot, phraseDuDepotPris, type DevisDuDepot } from "@/quotes/depot-plans";
 import { joindreDesPlans } from "@/app/(app)/(coque)/jobs-actions";
 import { refusHorsEquipe } from "@/lib/equipe";
 import { arreterLecture, BIBLIOTHEQUE_VIDE, entreprisesSansPrix, lireLaLecture, phraseDeLaLecture, refusBibliothequeVide, reprendreApresEchec, type EtatLecture } from "@/quotes/lecture-plans";
@@ -229,31 +230,48 @@ export async function creerUnDevisSurPlans(input: DevisSurPlans): Promise<Result
   const vide = await refusBibliothequeVide(supabase, ids);
   if (vide) return { error: vide };
   const admin = createAdminClient();
-  // Plans venus du chantier (plan publié du SITN, plans gardés du dossier d'appel d'offres), copiés dans le même dossier
-  // que ceux déposés, avant toute création : les mêmes fonctions que l'ancien « Nouveau devis » (startQuotes).
+  // Plans venus du chantier (plan publié du SITN, plans gardés du dossier d'appel d'offres) : contrôlés ici (lecture seule),
+  // versés dans le dépôt seulement après la vérification du dépôt (preparer), avant toute création : les mêmes fonctions que
+  // l'ancien « Nouveau devis » (startQuotes).
   const projectId = input.projectId && UUID_RE.test(String(input.projectId)) ? String(input.projectId) : null;
   const dossierPlans = Array.isArray(input.dossierPlans) ? input.dossierPlans.map(String) : [];
   if ((input.publishedPlan === true || dossierPlans.length > 0) && !projectId) return { error: "Chantier introuvable : rouvrez le devis depuis le chantier." };
+  let sitnRef: string | null = null;
   if (projectId && input.publishedPlan === true) {
     const { data: project } = await supabase.from("projects").select("id, source, source_ref, raw, inquiry_end").eq("id", projectId).maybeSingle();
     if (!project) return { error: "Chantier introuvable : rouvrez le devis depuis le chantier." };
     if (!hasPublishedPlan(project) || !project.source_ref) return { error: SITN_PLAN_UNAVAILABLE };
-    const sitn = await storePublishedPlan(admin, folder, project.source_ref);
-    if (sitn.error) return { error: sitn.error };
+    sitnRef = project.source_ref;
   }
-  if (projectId && dossierPlans.length > 0) {
-    const copie = await copyDossierPlans(supabase, admin, projectId, dossierPlans, folder);
-    if (copie.error) return { error: copie.error };
-  }
-  const plans = await listPlans(admin, folder);
-  if ("error" in plans) return { error: plans.error };
+  const depot = depotDuDossier(folder)!;
 
-  // Toutes les copies des plans d'abord, puis les devis et leurs lectures (sur-plans.ts) : une lecture efface son dossier.
+  // Le dépôt d'abord (déjà servi ? réservé par le premier devis), puis toutes les copies, puis les devis et leurs lectures
+  // (sur-plans.ts) : une lecture par l'IA ne part jamais deux fois pour un même dépôt.
   const cree = await creerLesDevisSurPlans(ids, folder, input.clientId, {
+    dejaServi: () => devisDuDepot(admin, folder),
+    phrase: phraseDuDepotPris,
+    preparer: async () => {
+      if (sitnRef) {
+        const sitn = await storePublishedPlan(admin, folder, sitnRef);
+        if (sitn.error) return { error: sitn.error };
+      }
+      if (projectId && dossierPlans.length > 0) {
+        const copie = await copyDossierPlans(supabase, admin, projectId, dossierPlans, folder);
+        if (copie.error) return { error: copie.error };
+      }
+      const plans = await listPlans(admin, folder);
+      if ("error" in plans) {
+        // Des plans illisibles ne serviront à aucun devis (un autre essai sur ce dépôt échouerait de même) : retirés tout de
+        // suite, sauf si un devis tient ce dossier (retirerPlansRates le vérifie).
+        await retirerPlansRates(supabase, admin, ids[0], folder);
+        return { error: plans.error };
+      }
+      return {};
+    },
     copier: (companyId) => copierLesPlans(admin, folder, companyId),
-    creer: async (companyId, clientId) => {
-      const r = await creerDevisVide(supabase, user.id, { ...input, companyId, clientId, auCarnet: clientId ? false : input.auCarnet });
-      return "error" in r ? { error: r.error } : { quoteId: r.quoteId, companyId: r.companyId };
+    creer: async (companyId, clientId, dossier) => {
+      const r = await creerDevisVide(supabase, user.id, { ...input, companyId, clientId, auCarnet: clientId ? false : input.auCarnet }, { plansFolder: dossier, groupId: depot });
+      return "error" in r ? { error: r.error, dejaPris: r.dejaPris } : { quoteId: r.quoteId, companyId: r.companyId };
     },
     relire: async (quoteId) => {
       const { data: lu } = await supabase.from("quotes").select("version, client_id").eq("id", quoteId).maybeSingle();
@@ -273,6 +291,24 @@ export async function creerUnDevisSurPlans(input: DevisSurPlans): Promise<Result
     lien,
     message: quoteIds.length > 1 ? `${quoteIds.length} devis créés : l'IA lit les plans pour chacun.` : "Devis créé : l'IA lit les plans. Comptez quelques minutes.",
   };
+}
+
+/**
+ * Après une coupure pendant « Partir des plans » : existe-t-il un devis pour ce dépôt de plans ? `{ quoteId, devis }` : le
+ * premier devis né de ce dépôt (à ouvrir) et tous ceux des autres entreprises, avec leur état, même quand la lecture a fini
+ * et libéré le dossier (la trace du dépôt, group_id) ; `{ aucun: true }` : aucun devis, rien n'a été créé ; null : on ne sait
+ * pas (lecture impossible), ne rien deviner. Réservée à l'équipe ; lecture seule.
+ */
+export async function lireLeDevisDuDossier(
+  premiereEntreprise: string,
+  dossier: string,
+): Promise<{ quoteId: string; devis: DevisDuDepot[] } | { aucun: true } | null> {
+  const { supabase, user } = await requireUser();
+  if (await refusHorsEquipe(supabase, user.id)) return null;
+  if (!isPlanFolder(String(premiereEntreprise ?? ""), String(dossier ?? ""))) return null;
+  const devis = await devisDuDepot(supabase, String(dossier));
+  if (devis === null) return null;
+  return devis.length > 0 ? { quoteId: devis[0].id, devis } : { aucun: true };
 }
 
 /**

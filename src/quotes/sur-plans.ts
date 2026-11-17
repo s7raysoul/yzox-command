@@ -1,67 +1,100 @@
 // « Nouveau devis » à partir de plans, pour une ou plusieurs entreprises (creerUnDevisSurPlans), sans Next ni Supabase :
-// l'action lui donne ses accès, les tests de faux. L'ordre est celui de l'ancien « Nouveau devis » (startQuotes) :
-//   1. TOUTES les copies des plans d'abord (une par entreprise après la première, qui lit le dossier déposé) ;
-//   2. puis seulement, pour chaque entreprise : le devis, puis sa lecture.
-// Une lecture efface son dossier quand elle finit ou échoue : lancée avant les copies, la première pouvait effacer les
-// plans avant que la suivante les copie.
+// l'action lui donne ses accès, les tests de faux. Une lecture par l'IA ne doit jamais partir deux fois pour un même dépôt
+// (double appui, réponse perdue puis nouvel essai, dossier d'un autre devis encore en lecture). Dans cet ordre :
+//   0. le dépôt déjà servi (un devis en est né, ou un devis lit ce dossier) : refusé, avec où est le devis, avant tout ;
+//   1. le premier devis naît AVEC le dossier déposé (la réservation, sous l'index unique quotes_plans_folder_key) : un second
+//      appui échoue là, avant d'avoir rien copié ni créé ;
+//   2. TOUTES les copies des plans pour les entreprises suivantes (une lecture efface son dossier en finissant : lancée avant
+//      les copies, la première pourrait effacer les plans avant qu'on les copie) ;
+//   3. les autres devis, chacun né avec sa copie ;
+//   4. puis seulement les lectures.
+// Chaque devis porte l'identifiant du dépôt (depot-plans.ts) : il se retrouve même quand la lecture a libéré le dossier.
+
+import type { DevisDuDepot } from "./depot-plans";
 
 export type AccesSurPlans = {
+  /** Les devis déjà nés de ce dépôt, ou qui lisent ce dossier ; null : illisible. */
+  dejaServi(): Promise<DevisDuDepot[] | null>;
+  /**
+   * Après la vérification, avant toute création : les plans venus du chantier versés dans le dépôt, puis le dépôt relu.
+   * Un refus arrête tout ; rien n'est encore créé.
+   */
+  preparer?(): Promise<{ error?: string }>;
   /** Copie les plans déposés dans un dossier neuf de cette entreprise. */
   copier(companyId: string): Promise<{ folder: string } | { error: string }>;
-  /** Crée le devis vide (le client du carnet repris s'il y en a un). */
-  creer(companyId: string, clientId: string | undefined): Promise<{ quoteId: string; companyId: string } | { error: string }>;
+  /** Crée le devis vide, né avec son dossier de plans (réservé dans la base) et l'identifiant du dépôt. */
+  creer(companyId: string, clientId: string | undefined, folder: string): Promise<{ quoteId: string; companyId: string } | { error: string; dejaPris?: boolean }>;
   /** La version du devis créé et sa fiche du carnet. */
   relire(quoteId: string): Promise<{ version: number; clientId: string | null }>;
   /** Lance la lecture des plans de ce dossier pour ce devis. */
   joindre(quoteId: string, version: number, folder: string): Promise<{ error?: string }>;
-  /** Retire des plans qui ne seront lus par aucun devis. */
+  /** Retire des plans qui ne seront lus par aucun devis (jamais un dossier qu'un devis tient : retirerPlansRates le vérifie). */
   retirer(companyId: string, folder: string): Promise<void>;
   rafraichir?(companyId: string, quoteId: string): void;
+  /** La phrase d'un dépôt qui a déjà servi (où est le devis). */
+  phrase(devis: DevisDuDepot[]): string;
 };
+
+export const DEPOT_ILLISIBLE = "Impossible de vérifier si ces plans ont déjà servi : rien n'est créé, réessayez dans un instant.";
 
 export async function creerLesDevisSurPlans(
   ids: readonly string[],
   folder: string,
   clientIdDepart: string | undefined,
   acces: AccesSurPlans,
-): Promise<{ error: string } | { quoteIds: string[]; erreurs: string[] }> {
+): Promise<{ error: string; devis?: DevisDuDepot[] } | { quoteIds: string[]; erreurs: string[] }> {
+  if (ids.length === 0) return { error: "Choisissez l'entreprise qui fait le devis." };
+  // 0. Déjà servi : où est le devis ; rien n'est touché (ni copie, ni création, ni retrait des plans).
+  const servi = await acces.dejaServi();
+  if (servi === null) return { error: DEPOT_ILLISIBLE };
+  if (servi.length > 0) return { error: acces.phrase(servi), devis: servi };
+
+  const prepare = await acces.preparer?.();
+  if (prepare?.error) return { error: prepare.error };
+
+  // 1. Le premier devis réserve le dossier déposé.
+  const [premiere, ...suivantes] = ids;
+  const premier = await acces.creer(premiere, clientIdDepart, folder);
+  if ("error" in premier) {
+    if (premier.dejaPris) {
+      // Un autre appui l'a pris entre la vérification et l'écriture : on dit lequel, on ne retire rien.
+      const pris = await acces.dejaServi();
+      return pris?.length ? { error: acces.phrase(pris), devis: pris } : { error: premier.error };
+    }
+    // Aucun devis : les plans déposés ne seront lus par personne.
+    await acces.retirer(premiere, folder);
+    return { error: premier.error };
+  }
+  const lu = await acces.relire(premier.quoteId);
+  // Une seule fiche du carnet pour tous les devis créés ici : la première, reprise ensuite.
+  const clientId = clientIdDepart ?? lu.clientId ?? undefined;
+
+  // 2. Les copies, toutes, avant la moindre lecture.
   const erreurs: string[] = [];
-  // 1. Les copies, toutes, avant la moindre lecture.
-  const dossiers: ({ companyId: string; folder: string } | null)[] = [];
-  for (const [i, companyId] of ids.entries()) {
-    if (i === 0) {
-      dossiers.push({ companyId, folder });
-      continue;
-    }
+  const copies: { companyId: string; folder: string }[] = [];
+  for (const companyId of suivantes) {
     const copie = await acces.copier(companyId);
-    if ("error" in copie) {
-      erreurs.push(copie.error);
-      dossiers.push(null);
-    } else dossiers.push({ companyId, folder: copie.folder });
+    if ("error" in copie) erreurs.push(copie.error);
+    else copies.push({ companyId, folder: copie.folder });
   }
-  // 2. Les devis, puis leur lecture.
-  const quoteIds: string[] = [];
-  let clientId = clientIdDepart;
-  for (const [i, d] of dossiers.entries()) {
-    if (!d) continue;
-    const cree = await acces.creer(d.companyId, clientId);
+
+  // 3. Les autres devis, chacun né avec sa copie.
+  const lectures = [{ quoteId: premier.quoteId, companyId: premier.companyId, version: lu.version, folder }];
+  for (const c of copies) {
+    const cree = await acces.creer(c.companyId, clientId, c.folder);
     if ("error" in cree) {
-      if (i === 0) {
-        // Aucun devis n'est créé : aucun dossier ne sera lu, ni le déposé ni ses copies.
-        for (const x of dossiers) if (x) await acces.retirer(x.companyId, x.folder);
-        return { error: cree.error };
-      }
       erreurs.push(cree.error);
-      await acces.retirer(d.companyId, d.folder);
+      await acces.retirer(c.companyId, c.folder);
       continue;
     }
-    quoteIds.push(cree.quoteId);
-    const lu = await acces.relire(cree.quoteId);
-    // Une seule fiche du carnet pour tous les devis créés ici : la première, reprise ensuite.
-    clientId = clientId ?? lu.clientId ?? undefined;
-    const lance = await acces.joindre(cree.quoteId, lu.version, d.folder);
-    if (lance.error) erreurs.push(lance.error);
-    acces.rafraichir?.(cree.companyId, cree.quoteId);
+    lectures.push({ quoteId: cree.quoteId, companyId: cree.companyId, version: (await acces.relire(cree.quoteId)).version, folder: c.folder });
   }
-  return { quoteIds, erreurs };
+
+  // 4. Les lectures.
+  for (const l of lectures) {
+    const lance = await acces.joindre(l.quoteId, l.version, l.folder);
+    if (lance.error) erreurs.push(lance.error);
+    acces.rafraichir?.(l.companyId, l.quoteId);
+  }
+  return { quoteIds: lectures.map((l) => l.quoteId), erreurs };
 }

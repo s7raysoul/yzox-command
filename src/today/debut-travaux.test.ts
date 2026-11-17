@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { BORNES_DEBUT, ecrireDebut, lireDebut } from "./debut-travaux";
+import { BORNES_DEBUT, DATE_PLUS_REMISE, ecrireDebut, jetonDuDebutEfface, lireDebut, lireJetonDuDebutEfface, lireLeDebut } from "./debut-travaux";
 import { buildAgendaEvents } from "@/agenda/events";
 import { buildIcs } from "@/agenda/ics";
 
@@ -20,7 +20,12 @@ function fausseBase(tables: Record<string, Ligne[]>) {
       const b: Record<string, unknown> = {
         update: (v: Ligne) => ((valeurs = v), b),
         eq: (k: string, v: unknown) => (filtres.push((l) => l[k] === v), b),
+        is: (k: string, v: unknown) => (filtres.push((l) => l[k] === v), b),
         select: () => b,
+        maybeSingle: async () => {
+          const v = (tables[table] ?? []).filter((l) => filtres.every((f) => f(l)));
+          return { data: v[0] ? { ...v[0] } : null, error: null };
+        },
         then: (r: (x: unknown) => unknown) => {
           const v = (tables[table] ?? []).filter((l) => filtres.every((f) => f(l)));
           if (valeurs) for (const l of v) Object.assign(l, valeurs);
@@ -88,4 +93,42 @@ test("l'ancienne feuille « Chantier signé » garde son action, qui refuse touj
   assert.match(actions, /ecrireDebut\(supabase, kind, id, String\(day \?\? ""\), todayZurich\(\)\)/);
   assert.match(actions, /export async function effacerWorksStart\(kind: "devis" \| "envoi", id: string\)/);
   assert.match(actions, /ecrireDebut\(supabase, kind, id, null, todayZurich\(\)\)/);
+});
+
+test("« Annuler » après « Effacer » remet la date effacée, même passée de plus d'un mois ; la saisie ordinaire garde ses bornes", async () => {
+  process.env.ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64");
+  const ancienne = "2026-09-01";
+  const t = { quotes: [{ id: Q, works_start_on: ancienne }], offer_drafts: [] as Ligne[] };
+  // Effacer : la date d'avant est lue, le jeton la garde.
+  assert.equal(await lireLeDebut(fausseBase(t), "devis", Q), ancienne);
+  assert.deepEqual(await ecrireDebut(fausseBase(t), "devis", Q, null, AUJOURDHUI), { ok: true });
+  const jeton = jetonDuDebutEfface({ kind: "devis", id: Q, day: ancienne });
+  // La saisie ordinaire refuse cette date (plus d'un mois en arrière) ; la remise, par le jeton, la reprend telle quelle.
+  assert.deepEqual(await ecrireDebut(fausseBase(t), "devis", Q, ancienne, AUJOURDHUI), { error: BORNES_DEBUT });
+  const day = lireJetonDuDebutEfface(jeton, "devis", Q);
+  assert.equal(day, ancienne);
+  assert.deepEqual(await ecrireDebut(fausseBase(t), "devis", Q, day, AUJOURDHUI, { remise: true }), { ok: true });
+  assert.equal(t.quotes[0].works_start_on, ancienne);
+  // Une autre date posée depuis : rien n'est écrasé.
+  t.quotes[0].works_start_on = "2026-12-14";
+  assert.deepEqual(await ecrireDebut(fausseBase(t), "devis", Q, ancienne, AUJOURDHUI, { remise: true }), { error: "une autre date a été posée depuis. Rien n'a été annulé." });
+  assert.equal(t.quotes[0].works_start_on, "2026-12-14");
+  // Le jeton ne vaut que pour cette affaire ; changé, il ne se lit pas.
+  assert.equal(lireJetonDuDebutEfface(jeton, "envoi", Q), null);
+  assert.equal(lireJetonDuDebutEfface(jeton, "devis", "55555555-5555-4555-8555-555555555555"), null);
+  assert.equal(lireJetonDuDebutEfface(`${jeton.slice(0, -4)}AAAA`, "devis", Q), null);
+  assert.match(DATE_PLUS_REMISE, /^[a-zà-ü][^:]*$/);
+});
+
+test("les actions : effacerWorksStart rend le jeton, remettreWorksStart ne prend la date que du jeton", () => {
+  const actions = readFileSync(join(process.cwd(), "src/today/actions.ts"), "utf8");
+  const effacer = actions.slice(actions.indexOf("export async function effacerWorksStart("), actions.indexOf("export async function remettreWorksStart("));
+  assert.match(effacer, /annulation: jetonDuDebutEfface\(\{ kind, id, day: avant \}\)/);
+  const remettre = actions.slice(actions.indexOf("export async function remettreWorksStart("), actions.indexOf("function revalider("));
+  assert.match(remettre, /export async function remettreWorksStart\(kind: "devis" \| "envoi", id: string, annulation: string\)/);
+  assert.match(remettre, /lireJetonDuDebutEfface\(annulation, kind, id\)/);
+  assert.match(remettre, /\{ remise: true \}/);
+  // setWorksStart n'a pas d'option de remise : sa saisie reste bornée.
+  const saisie = actions.slice(actions.indexOf("export async function setWorksStart("), actions.indexOf("export async function effacerWorksStart("));
+  assert.doesNotMatch(saisie, /remise/);
 });

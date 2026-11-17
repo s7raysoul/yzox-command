@@ -27,16 +27,24 @@ export type DevisVide = {
   auCarnet?: boolean;
 };
 
+/** Le dossier de plans est déjà tenu par un autre devis. */
+export const DOSSIER_DEJA_PRIS = "Ces plans sont déjà pris par un autre devis : rien de nouveau n'est créé.";
+
 function texte(value: unknown) {
   return typeof value === "string" ? value.replace(/\r\n?/g, "\n").trim() : "";
 }
 
-/** Crée le devis vide ; rend son identifiant et son entreprise, ou le refus. */
+/**
+ * Crée le devis vide ; rend son identifiant et son entreprise, ou le refus. `depot` (« Partir des plans » seulement, jamais
+ * repris de ce que l'écran envoie) : le devis naît avec son dossier de plans (réservé sous l'index unique
+ * quotes_plans_folder_key) et l'identifiant du dépôt (group_id) ; `dejaPris` : un autre devis tient déjà ce dossier.
+ */
 export async function creerDevisVide(
   supabase: SupabaseClient<Database>,
   userId: string,
   input: DevisVide,
-): Promise<{ error: string } | { quoteId: string; companyId: string; projectId: string | null }> {
+  depot?: { plansFolder: string; groupId: string },
+): Promise<{ error: string; dejaPris?: boolean } | { quoteId: string; companyId: string; projectId: string | null }> {
   const companyId = texte(input?.companyId);
   if (!UUID_RE.test(companyId)) return { error: "Choisissez l'entreprise qui fait le devis." };
   // Client du carnet, choisi ou à poser : préparé ici sans rien écrire ; la fiche à poser ne l'est qu'après les contrôles,
@@ -91,11 +99,15 @@ export async function creerDevisVide(
       project_id: project ? project.id : null,
       client_id: clientId,
       created_by: userId,
+      ...(depot ? { plans_folder: depot.plansFolder, group_id: depot.groupId } : {}),
     })
     .select("id")
     .single();
   if (error || !quote) {
     if (pose?.cree) await retirerFicheCreee(supabase, pose.clientId);
+    // Le dossier est déjà tenu par un autre devis (second appui, autre onglet) : rien n'est créé, aucun numéro n'est pris
+    // (le compteur des numéros est écrit dans la même instruction, annulée avec elle).
+    if (depot && error?.code === "23505" && (error.message ?? "").includes("quotes_plans_folder_key")) return { error: DOSSIER_DEJA_PRIS, dejaPris: true };
     return { error: "Création du devis impossible. Réessayez." };
   }
   return { quoteId: quote.id, companyId, projectId: project ? project.id : null };
