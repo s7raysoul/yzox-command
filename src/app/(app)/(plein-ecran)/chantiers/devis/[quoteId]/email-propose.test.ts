@@ -4,7 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { proposerEnvoi } from "@/quotes/proposition-envoi";
 import { FormulaireEmail } from "./envoi-vues";
-import { depuisLaProposition, MONTANT_CHANGE, remplirLEmail } from "./email-propose";
+import { depuisLaProposition, DEVIS_CHANGE, MONTANT_CHANGE, remplirLEmail } from "./email-propose";
 
 // Relecture B2 : l'e-mail proposé suit le devis du moment (montant, adresse), pas celui de l'ouverture de la page. Fausse
 // base en mémoire (comme proposition-envoi.test.ts), aucun envoi.
@@ -58,4 +58,25 @@ test("rouvert après une correction : un message non retouché suit le nouveau m
   assert.equal(remplirLEmail({ propose: p2, saisi: { a: p2.a, objet: p2.objet, message: "Mon texte" } }, p2).saisi.message, "Mon texte");
   // Une adresse tapée à la main est gardée.
   assert.equal(remplirLEmail({ propose: p2, saisi: { a: "autre@exemple.ch", objet: p2.objet, message: p2.message } }, p2).saisi.a, "autre@exemple.ch");
+});
+
+test("retouché, même montant, mais le titre ou le nombre d'options a changé : le message est refait, et on le dit", async () => {
+  const lire = async (plus: Record<string, unknown>) => {
+    const r = await proposerEnvoi(base(devis({ positions: [poste("Plinthe", 10, 100)], total: 1000, client_email: "essai@exemple.ch", ...plus })), Q);
+    assert.ok("message" in r);
+    return depuisLaProposition(r);
+  };
+  const avant = await lire({});
+  const retouche = { a: avant.a, objet: avant.objet, message: `${avant.message}\nÀ bientôt.` };
+  // Une option ajoutée (hors total) : même montant, la ligne des options change.
+  const avecOption = await lire({ positions: [poste("Plinthe", 10, 100), { ...poste("Option : seuil", 1, 50), option: true }] });
+  assert.equal(avecOption.montant, avant.montant);
+  assert.notEqual(avecOption.message, avant.message);
+  const r = remplirLEmail({ propose: avant, saisi: retouche }, avecOption);
+  assert.equal(r.avis, DEVIS_CHANGE);
+  assert.equal(r.saisi.message, avecOption.message);
+  // Le titre seul change : l'objet change, refait aussi.
+  const autreTitre = await lire({ title: "Terrasse" });
+  assert.equal(remplirLEmail({ propose: avant, saisi: retouche }, autreTitre).avis, DEVIS_CHANGE);
+  assert.match(remplirLEmail({ propose: avant, saisi: retouche }, autreTitre).saisi.objet, /Terrasse/);
 });
