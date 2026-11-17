@@ -460,8 +460,11 @@ test("relance : la date proposée suit la fin de l'enquête ; une date choisie �
   const lignes: Ligne[] = [{ ...brouillon(), projects: { ...PROJET, inquiry_end: fin, offer_deadline: null } }];
   const t: Transport = async () => undefined;
   await sendSavedDraft(fauxClient(lignes), "d1", { envoyer: t });
-  assert.equal(lignes[0].next_action_on, addDays(fin, -1), "la veille de la fin de l'enquête");
-  assert.equal(lignes[0].next_action_on, relanceProposee("app", { kind: "enquete", offer_deadline: null, inquiry_end: fin }));
+  // La règle du jour où le test tourne (relanceProposee) : la veille de la fin, ou le vendredi d'avant quand la veille tombe un
+  // week-end (une relance ne tombe jamais un samedi ni un dimanche). Chaque jour de la semaine, à dates fixes : relance.test.ts.
+  assert.equal(lignes[0].next_action_on, relanceProposee("app", { kind: "enquete", offer_deadline: null, inquiry_end: fin }, auj));
+  assert.ok(String(lignes[0].next_action_on) < fin, "avant la fin de l'enquête");
+  assert.ok(![0, 6].includes(new Date(`${lignes[0].next_action_on}T12:00:00Z`).getUTCDay()), "jamais un week-end");
   const choisie = [brouillon()];
   await sendSavedDraft(fauxClient(choisie), "d1", { envoyer: t, relance: addDays(auj, 20) });
   assert.equal(choisie[0].next_action_on, addDays(auj, 20));

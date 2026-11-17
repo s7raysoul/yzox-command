@@ -179,11 +179,13 @@ test("renvoyer un autre jour : l'envoi est noté au jour que portent le PDF et l
   const coupe = async () => {
     throw Object.assign(new Error("Timeout"), { code: "ETIMEDOUT", moment: "incertain" });
   };
-  await envoyerReserve(depot, coupe, "q1", "c1", preparation, REFUS);
+  // Le PDF et l'e-mail datés de trois jours avant le renvoi (quel que soit le jour où le test tourne).
+  const datee = { ...preparation, datedAt: new Date(Date.now() - 3 * 86_400_000).toISOString() };
+  await envoyerReserve(depot, coupe, "q1", "c1", datee, REFUS);
   vieillir(etat, 60 * 24 * 2);
   assert.deepEqual(await renvoyerEnvoi(depot, async () => "id-2", "q1", "c1"), { message: "Devis renvoyé à client@example.invalid.", written: true });
-  assert.equal(etat.enregistres[0].datedAt, preparation.datedAt);
-  assert.notEqual(etat.enregistres[0].reservedAt.slice(0, 10), preparation.datedAt.slice(0, 10));
+  assert.equal(etat.enregistres[0].datedAt, datee.datedAt);
+  assert.notEqual(etat.enregistres[0].reservedAt.slice(0, 10), datee.datedAt.slice(0, 10));
 });
 
 test("verrou d'un lien à partager ou d'une remise en main propre : il bloque l'e-mail ; il ne se confirme ni ne se renvoie comme un e-mail", async () => {
