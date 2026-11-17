@@ -10,7 +10,7 @@ import { PREFILL_MIN_SCORE, quotePrefill } from "@/quotes/prefill";
 import { looksLikePlan } from "@/dossiers/plans";
 import { MAX_PLAN_BYTES, MAX_PLANS, MAX_PLANS_BYTES } from "@/quotes/limits";
 import { hasPublishedPlan } from "@/quotes/sitn-plan";
-import { quoteCompanies } from "@/quotes/companies";
+import { entreprisesSansPrix } from "@/quotes/lecture-plans";
 import { FormulaireNouveauDevis } from "./formulaire";
 
 export const metadata: Metadata = { title: "Nouveau devis" };
@@ -61,8 +61,9 @@ export default async function NouveauDevisPage({
     clientId ? supabase.from("clients").select("id, name, email, address").eq("id", clientId).maybeSingle() : { data: null },
     // « Partir des plans » depuis un chantier : les plans gardés de son dossier d'appel d'offres, à joindre d'un appui.
     projetId ? supabase.from("project_plan_files").select("id, name, size").eq("project_id", projetId).order("path") : { data: null },
-    // Qui a des prix (un compte par entreprise, lecture seule) : la lecture des plans a besoin de la bibliothèque.
-    quoteCompanies(supabase),
+    // Qui n'a pas de prix (entreprisesSansPrix, la lecture du serveur, lecture seule) : seules les « vides » sont grisées ;
+    // une entreprise dont le compte n'a pas pu être lu (« illisibles ») ne l'est pas, on ne sait pas.
+    getLectureEntreprises().then((l) => entreprisesSansPrix(supabase, l.actives.map((e) => e.id))),
   ]);
   const actives = lecture.actives;
   const demandee = un(q.entreprise);
@@ -113,7 +114,7 @@ export default async function NouveauDevisPage({
             publie: planPublie,
             dossier: plansDuDossier,
             description: prefill?.description ?? "",
-            sansPrix: avecPrix.filter((c) => !c.priced).map((c) => c.id),
+            sansPrix: avecPrix.vides,
           }}
         />
       </section>

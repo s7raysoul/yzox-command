@@ -41,7 +41,10 @@ test("la fiche de l'entreprise mène à Chantiers › Devis pour cette entrepris
 
 test("partir des plans : une entreprise sans prix est grisée d'avance, avec sa raison et le lien vers ses prix", () => {
   const page = readFileSync(fileURLToPath(new URL("./page.tsx", import.meta.url)), "utf8");
-  assert.match(page, /sansPrix: avecPrix\.filter\(\(c\) => !c\.priced\)\.map\(\(c\) => c\.id\)/);
+  // La lecture du serveur (entreprisesSansPrix) : seules les « vides » sont grisées, jamais les « illisibles ».
+  assert.match(page, /entreprisesSansPrix\(supabase, l\.actives\.map\(\(e\) => e\.id\)\)/);
+  assert.match(page, /sansPrix: avecPrix\.vides,/);
+  assert.doesNotMatch(page, /quoteCompanies|avecPrix\.illisibles/);
   assert.match(formulaire, /const griseePourLesPlans = \(id: string\) => avecPlans && sansPrix\.has\(id\);/);
   assert.match(formulaire, /if \(griseePourLesPlans\(id\)\) return;/);
   assert.match(formulaire, /aria-disabled=\{griseePourLesPlans\(e\.id\) \|\| undefined\}/);
