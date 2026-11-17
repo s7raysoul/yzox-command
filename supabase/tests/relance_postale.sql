@@ -6,6 +6,14 @@
 \set ON_ERROR_STOP on
 begin;
 set local client_min_messages = warning;
+-- 20261117400000 : un refus 55000 / P0002 lève SQLSTATE PGRST, son code et son message dans un JSON ; ces aides les lisent
+-- (pour toute autre erreur, elles rendent le SQLSTATE et le message d'origine).
+create function pg_temp.code_de(p_etat text, p_message text) returns text language sql immutable as $aide$
+  select case when p_etat = 'PGRST' then p_message::jsonb ->> 'code' else p_etat end
+$aide$;
+create function pg_temp.message_de(p_etat text, p_message text) returns text language sql immutable as $aide$
+  select case when p_etat = 'PGRST' then p_message::jsonb ->> 'message' else p_message end
+$aide$;
 
 create temp table t_ctx on commit drop as select (now() at time zone 'Europe/Zurich')::date as jz;
 grant select on t_ctx to authenticated, service_role;
@@ -41,7 +49,7 @@ begin
   execute q;
   return '';
 exception when others then
-  return sqlstate || ' ' || sqlerrm;
+  return pg_temp.code_de(sqlstate, sqlerrm) || ' ' || pg_temp.message_de(sqlstate, sqlerrm);
 end;
 $f$;
 create function pg_temp.familles() returns text language sql as $f$

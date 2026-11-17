@@ -7,6 +7,14 @@
 \set ON_ERROR_STOP on
 begin;
 set local client_min_messages = warning;
+-- 20261117400000 : un refus 55000 / P0002 lève SQLSTATE PGRST, son code et son message dans un JSON ; ces aides les lisent
+-- (pour toute autre erreur, elles rendent le SQLSTATE et le message d'origine).
+create function pg_temp.code_de(p_etat text, p_message text) returns text language sql immutable as $aide$
+  select case when p_etat = 'PGRST' then p_message::jsonb ->> 'code' else p_etat end
+$aide$;
+create function pg_temp.message_de(p_etat text, p_message text) returns text language sql immutable as $aide$
+  select case when p_etat = 'PGRST' then p_message::jsonb ->> 'message' else p_message end
+$aide$;
 
 insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data) values
   ('e5ae0000-0000-4000-8000-00000000fe01', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'essai-serie-entreprise@exemple.local', '{"full_name":"[Essai] Membre"}');
@@ -128,7 +136,7 @@ begin
   assert public.chiffrage_reserver(p2, b, repeat('c', 64)), 'B sur la sienne';
   -- Une série d'un autre chantier : refusée ; retirer son choix ; une entreprise une seule série par chantier.
   begin perform public.serie_choisir(p2, a, '00000000-0000-4000-8000-0000000fd3a1'); assert false, 'série d''un autre chantier';
-  exception when no_data_found then null; end;
+  exception when no_data_found or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> 'P0002' then raise; end if; null; end;
   j := public.serie_choisir(p2, a, null);
   assert (j ->> 'retire')::boolean and not exists (select 1 from public.dossier_series_choix where project_id = p2 and company_id = a), 'choix retiré';
   -- Un membre n'écrit pas le choix directement.
@@ -183,7 +191,7 @@ begin
   begin
     perform public.serie_choisir('00000000-0000-4000-8000-00000000f102', '00000000-0000-4000-8000-00000000f1b0', '00000000-0000-4000-8000-0000000fd2a1');
     assert false, 'offre déposée';
-  exception when object_not_in_prerequisite_state then null;
+  exception when object_not_in_prerequisite_state or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> '55000' then raise; end if; null;
   end;
 end;
 $$;

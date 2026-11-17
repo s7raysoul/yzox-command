@@ -1900,6 +1900,9 @@ isOneToOne: true
 "devis_prix_manquants":
 { Args: { "p_positions": Json }; Returns: number
                            },
+"devis_question_en_attente":
+{ Args: { "p_quote": string }; Returns: boolean
+                           },
 "dossier_series_a_nettoyer":
 { Args: { "p_jours"?: number }; Returns: {
               "id": string,"path": string,"project_id": string
@@ -2084,6 +2087,9 @@ isOneToOne: true
               "alert": boolean,"views": number
             }[]
                            },
+"refuser":
+{ Args: { "p_code": string,"p_message": string,"p_statut": number }; Returns: undefined
+                           },
 "regler_collecte_du_matin":
 { Args: { "p_active": boolean,"p_auteur": string }; Returns: Json
                            },
@@ -2116,6 +2122,9 @@ isOneToOne: true
 "reserver_envoi_devis":
 { Args: { "p_accept_token_hash"?: string,"p_accept_until"?: string,"p_channel"?: string,"p_dated_at"?: string,"p_file_name"?: string,"p_html_body"?: string,"p_pdf"?: string,"p_presign_at"?: string,"p_presign_name"?: string,"p_presign_png"?: string,"p_presign_role"?: string,"p_quote_id": string,"p_recipient"?: string,"p_subject"?: string,"p_text_body"?: string,"p_token_encrypted"?: string,"p_version": number }; Returns: string
                            },
+"rouvrir_question":
+{ Args: { "p_marque": string,"p_message": string }; Returns: string
+                           },
 "search_communes":
 { Args: { "p_limit"?: number,"p_term": string }; Returns: {
               "canton": string,"commune": string,"projects": number,"relevant": number
@@ -2126,6 +2135,9 @@ isOneToOne: true
                            },
 "titre_court":
 { Args: { "p_commune": string,"p_resume": string }; Returns: string
+                           },
+"tour_du_jour":
+{ Args: { "p_companies"?: (string)[],"p_jours"?: number,"p_limite"?: number }; Returns: Json
                            },
 "tri_a_trier":
 { Args: { "p_company_id": string,"p_project_id": string }; Returns: boolean
