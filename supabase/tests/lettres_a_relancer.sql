@@ -73,6 +73,62 @@ do $$ begin
 end; $$;
 reset role;
 
+-- Une seule lecture : le tri par entreprise donne le même nombre que la liste lue pour l'entreprise seule, pour chaque
+-- entreprise active, une entreprise désactivée et un identifiant inconnu (0).
+reset role;
+insert into public.companies (id, name, short_name, cfc_codes, cantons, is_active) values
+  ('00000000-0000-4000-8000-00000000dcb0', '[Essai] Relancer inactive', '[Essai] RI', '{9969}', '{VD}', false);
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"e5c50000-0000-4000-8000-00000000dc01","role":"authenticated"}', true) \g /dev/null
+do $$
+declare c record;
+begin
+  for c in select x.id from public.companies x where x.is_active
+           union all select '00000000-0000-4000-8000-00000000dcb0' union all select '00000000-0000-4000-8000-0000000dcfff' loop
+    assert (public.lettres_a_relancer_du_jour(c.id) ->> 'entreprise')::integer
+         = (select k.nombre from public.lettres_et_offres_comptes(array[c.id]) k where k.famille = 'a_relancer'),
+      format('%s : tri = liste de l''entreprise', c.id);
+  end loop;
+  assert (public.lettres_a_relancer_du_jour('00000000-0000-4000-8000-00000000dcb0') ->> 'entreprise')::integer = 0, 'désactivée : 0';
+  assert (public.lettres_a_relancer_du_jour('00000000-0000-4000-8000-0000000dcfff') ->> 'entreprise')::integer = 0, 'inconnue : 0';
+  assert public.lettres_a_relancer_du_jour(null) -> 'entreprise' = 'null'::jsonb, 'sans entreprise : pas de nombre d''entreprise';
+end;
+$$;
+reset role;
+
+-- Une panne de la liste n'éteint pas day_counts : « lettres_a_relancer » vaut null (jamais un zéro affirmé), dans la portée
+-- et dans « toutes » ; les autres clés restent. La panne est provoquée en remplaçant, dans cette transaction annulée, une
+-- fonction que la liste lit sur chaque lettre.
+create or replace function public.lettre_peut_etre_partie(
+  p_kind text, p_outcome text, p_status text, p_channel text, p_ouverte_le timestamptz, p_send_error text
+) returns boolean language plpgsql immutable set search_path = '' as $f$
+begin
+  raise exception '[Essai] panne provoquée';
+end;
+$f$;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"e5c50000-0000-4000-8000-00000000dc01","role":"authenticated"}', true) \g /dev/null
+set local client_min_messages = error;
+do $$
+declare
+  e constant uuid := '00000000-0000-4000-8000-00000000dca0';
+  t constant date := (now() at time zone 'Europe/Zurich')::date;
+  c jsonb;
+begin
+  begin perform * from public.lettres_et_offres(array[e]); assert false, 'la liste devait casser';
+  exception when raise_exception then null; end;
+  assert public.lettres_a_relancer_du_jour(e) is null, 'la lecture rattrapée : null';
+  c := public.day_counts(t, e);
+  assert c ? 'lettres_a_relancer' and c -> 'lettres_a_relancer' = 'null'::jsonb, format('portée : %s', c -> 'lettres_a_relancer');
+  assert c -> 'toutes' ? 'lettres_a_relancer' and c -> 'toutes' -> 'lettres_a_relancer' = 'null'::jsonb, 'toutes : null';
+  assert (select count(*) from jsonb_object_keys(c)) = 44 and jsonb_typeof(c -> 'followups_to_validate') = 'number'
+     and jsonb_typeof(c -> 'companies_active') = 'number', 'les autres clés restent';
+  assert public.day_counts(t) -> 'lettres_a_relancer' = 'null'::jsonb and (select count(*) from jsonb_object_keys(public.day_counts(t))) = 43,
+    'sans entreprise : null, 43 clés';
+end;
+$$;
+reset role;
+
 rollback;
 
 \echo 'lettres_a_relancer : tous les essais passent'
