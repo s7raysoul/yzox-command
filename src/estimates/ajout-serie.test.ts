@@ -75,7 +75,7 @@ test("tour 14, point 3 : refusée pour une offre déposée, sans offre, un chemi
   assert.ok("serieId" in r && r.nouvelle, JSON.stringify(r));
 });
 
-test("tour 14, point 3 : puis, par entreprise, « Garder celle-ci » (la série déjà chiffrée, rien ne part) ou « Chiffrer celle-ci » (seulement cette entreprise ; sans liste de prix aussi)", async () => {
+test("tour 14, point 3 : puis « Garder celle-ci » (la série déjà chiffrée, rien ne part) ou « Chiffrer celle-ci » (seulement cette entreprise)", async () => {
   const { ajouterUneSerie } = await import("./ajout-serie");
   const { choisirEtChiffrer, DEJA_CHIFFREE } = await import("./bordereau-serveur");
   const { tables, admin } = await monde();
@@ -86,10 +86,30 @@ test("tour 14, point 3 : puis, par entreprise, « Garder celle-ci » (la série 
   // « Garder celle-ci » : choisir la série déjà chiffrée ; son chiffrage est fait, rien ne part.
   assert.deepEqual(await choisirEtChiffrer(admin, admin, { projectId: P, serieId: "s1", companyId: C, lancer }), { message: DEJA_CHIFFREE });
   assert.equal(lances.length, 0);
-  // « Chiffrer celle-ci » pour l'entreprise sans liste de prix : son chiffrage part seul (la tâche ne demande rien à l'IA :
-  // run.ts, tour 13) ; le choix de l'autre entreprise ne bouge pas.
-  const m = await choisirEtChiffrer(admin, admin, { projectId: P, serieId: r.serieId, companyId: SANS_PRIX, lancer });
+  // « Chiffrer celle-ci » : son chiffrage part, pour elle seule (relecture finale, point 7 : la série ajoutée depuis son offre
+  // n'est qu'à elle) ; le choix de l'autre entreprise ne bouge pas.
+  const m = await choisirEtChiffrer(admin, admin, { projectId: P, serieId: r.serieId, companyId: C, lancer });
   assert.deepEqual(m, { message: "Série choisie : le chiffrage est lancé." });
-  assert.deepEqual(lances.map((x) => [x.companyId, x.serieId]), [[SANS_PRIX, r.serieId]]);
-  assert.deepEqual(tables.dossier_series_choix.map((x) => [x.company_id, x.serie_id]).sort(), [[C, "s1"], [SANS_PRIX, r.serieId]].sort());
+  assert.deepEqual(lances.map((x) => [x.companyId, x.serieId]), [[C, r.serieId]]);
+  assert.deepEqual(tables.dossier_series_choix.map((x) => [x.company_id, x.serie_id]).sort(), [[C, r.serieId], [SANS_PRIX, "s1"]].sort());
+});
+
+test("relecture finale, point 7 : la série ajoutée depuis l'offre d'une entreprise ne vaut que pour elle", async () => {
+  const { ajouterUneSerie } = await import("./ajout-serie");
+  const { lireSerieRetenue, seriesPour, SERIE_D_UNE_AUTRE_ENTREPRISE } = await import("./series");
+  const { client, tables, admin, fichier } = await monde();
+  // Une troisième entreprise sans choix : avant l'ajout, la seule série lisible du dossier est la sienne.
+  const AUTRE = "c1a2b3c4-0000-4000-8000-000000000003";
+  const r = await ajouterUneSerie(admin, { projectId: P, companyId: C, path: depot(1), par: "u1" });
+  assert.ok("serieId" in r && r.nouvelle);
+  assert.equal(tables.dossier_series.find((s) => s.id === r.serieId)?.company_id, C, "gardée pour cette entreprise");
+  // L'autre entreprise ne la voit pas : sa série retenue reste la seule du dossier (sans le filtre : « Deux séries… »).
+  const retenue = await lireSerieRetenue(admin, P, AUTRE);
+  assert.ok("serie" in retenue && retenue.serie.id === "s1", JSON.stringify(retenue));
+  assert.deepEqual(seriesPour(tables.dossier_series as never[], AUTRE).map((s: { id: string }) => s.id), ["s1"]);
+  assert.deepEqual(seriesPour(tables.dossier_series as never[], C).map((s: { id: string }) => s.id).sort(), ["s1", r.serieId].sort());
+  // Le même fichier depuis l'offre d'une autre entreprise : dit en clair, rien de gardé de plus.
+  client.fichiers[depot(3)] = fichier;
+  assert.deepEqual(await ajouterUneSerie(admin, { projectId: P, companyId: SANS_PRIX, path: depot(3), par: "u1" }), { error: SERIE_D_UNE_AUTRE_ENTREPRISE });
+  assert.equal(tables.dossier_series.length, 2);
 });

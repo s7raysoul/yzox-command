@@ -23,7 +23,7 @@ import { lireBordereau } from "./lecture";
 import { remplirBordereau, type BordereauRempli } from "./remplir";
 import { OFFRE_DEPOSEE_CHIFFRAGE, offreDeposee } from "./run";
 import { SANS_LISTE_DE_PRIX, dateDuChiffrageReussi, echecDuChiffrage, type EchecDuChiffrage, etatDuChiffrage, lireDelaiDuChiffrage, texteDuDernierEchec, type EtatDuChiffrage } from "./reservation";
-import { LECTURE_IMPOSSIBLE, SERIES_BUCKET, chiffrerLesOffres, choisirLaSerie, lireSeriesEtChoix, serieRetenuePour, type Lancement } from "./series";
+import { LECTURE_IMPOSSIBLE, SERIES_BUCKET, chiffrerLesOffres, choisirLaSerie, lireSeriesEtChoix, serieRetenuePour, seriesPour, type Lancement } from "./series";
 
 // Le bordereau côté serveur (lot 4) : l'aperçu d'un chiffrage, la réponse du patron feuille par feuille, gardée avec le
 // chiffrage (estimates.confirmation), et le fichier rempli à la demande. La confirmation est TOUJOURS lue dans la base, jamais
@@ -163,9 +163,10 @@ async function etatDuBordereau(admin: Client, c: ChiffrageLu): Promise<EtatDuBor
     lireDelaiDuChiffrage(admin),
     admin.from("price_items").select("id", { count: "exact", head: true }).eq("company_id", c.company_id),
   ]);
-  const series = lu?.series ?? [];
+  // Seulement les séries de cette entreprise (du dossier, ou ajoutées depuis son offre : 20261117340000), comme la base.
+  const series = seriesPour(lu?.series ?? [], c.company_id);
   const choix = lu?.choix.get(c.company_id);
-  const retenue = lu ? serieRetenuePour(series, choix) : { refus: LECTURE_IMPOSSIBLE };
+  const retenue = lu ? serieRetenuePour(series, choix, c.company_id) : { refus: LECTURE_IMPOSSIBLE };
   const chiffree = series.find((x) => x.id === c.serie_id) ?? null;
   const serieChiffree = chiffree
     ? { id: chiffree.id, nom: chiffree.name, deposeeLe: chiffree.deposee_le ?? null, chiffreeLe: dateDuChiffrageReussi({ lecture: c.lecture }) }

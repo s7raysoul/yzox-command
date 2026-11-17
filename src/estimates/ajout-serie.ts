@@ -7,9 +7,9 @@ import { OFFRE_DEPOSEE_CHIFFRAGE, offreDeposee } from "./run";
 import { garderLeDepot } from "./series";
 
 // « Ajouter une autre série » depuis la page de l'offre (tour 14, point 3) : une série arrivée plus tard (un rectificatif, une
-// série d'un autre lot) est gardée pour le chantier, SANS devenir le choix de l'entreprise ni lancer de chiffrage. Elle est
-// alors « la plus récente » (etatDuBordereau : SERIE_PLUS_RECENTE) pour chaque entreprise du chantier, et chacune décide :
-// « Chiffrer celle-ci » ou « Garder celle-ci » (choisirSerie). Sans Next : l'action serveur passe la clé de service.
+// série d'un autre lot) est gardée pour CETTE entreprise seule (dossier_series.company_id, 20261117340000), SANS devenir son
+// choix ni lancer de chiffrage. Elle est alors « la plus récente » pour elle seule (etatDuBordereau : SERIE_PLUS_RECENTE), qui
+// décide : « Chiffrer celle-ci » ou « Garder celle-ci » (choisirSerie). Les autres entreprises ne la voient pas. Sans Next : l'action serveur passe la clé de service.
 
 type Admin = SupabaseClient<Database>;
 
@@ -61,7 +61,8 @@ export async function ajouterUneSerie(
   let gardee: { id: string; nouvelle: boolean };
   try {
     if (blob.size > MAX_DEPOT_BYTES) throw new Error("Le fichier dépasse 20 Mo.");
-    gardee = await garderLeDepot(admin, projectId, { name: path.split("/").pop() ?? "serie-de-prix", data: new Uint8Array(await blob.arrayBuffer()) }, par);
+    // Ajoutée depuis l'offre de CETTE entreprise : elle ne vaut que pour elle (les autres entreprises du chantier ne la voient pas).
+    gardee = await garderLeDepot(admin, projectId, { name: path.split("/").pop() ?? "serie-de-prix", data: new Uint8Array(await blob.arrayBuffer()) }, par, companyId);
   } catch (e) {
     await retirer();
     return { error: (e as Error).message };
