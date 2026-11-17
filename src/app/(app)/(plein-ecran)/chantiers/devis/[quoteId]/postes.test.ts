@@ -4,8 +4,8 @@ import { aEnregistrer, depuisServeur, photoInitiale, posteVide, probleme, quanti
 
 // Le devis 2026-001 de la base locale (lecture seule) : 2 postes, le premier sans prix, la plinthe à 17.10 × 8 m.
 const SERVEUR = [
-  { cfc: "281.6", designation: "Carrelage extérieur de balcon", quantity: 20, unit: "m2", unitPrice: null, option: false, ia: true, confiance: "faible", source: "plan", note: null, modifie: false, lie: false, prixBibliotheque: null },
-  { cfc: "281.6", designation: "Plinthe carrelée h env. 8 cm", quantity: 8, unit: "m", unitPrice: 17.1, option: false, ia: true, confiance: "faible", source: "plan", note: null, modifie: false, lie: true, prixBibliotheque: 17.1 },
+  { cfc: "281.6", designation: "Carrelage extérieur de balcon", quantity: 20, unit: "m2", unitPrice: null, option: false, ia: true, confiance: "faible", source: "plan", note: null, modifie: false, lie: false, prixBibliotheque: null, question: null },
+  { cfc: "281.6", designation: "Plinthe carrelée h env. 8 cm", quantity: 8, unit: "m", unitPrice: 17.1, option: false, ia: true, confiance: "faible", source: "plan", note: null, modifie: false, lie: true, prixBibliotheque: 17.1, question: null },
 ];
 const CLIENT = { nom: "Jean-Pierre Kuntzer", adresse: "2525 Le Landeron", email: "", telephone: "" };
 

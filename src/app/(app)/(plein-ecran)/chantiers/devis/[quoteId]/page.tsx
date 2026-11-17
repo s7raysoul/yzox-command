@@ -111,6 +111,7 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
       modifie: p.edited === true,
       lie: Boolean(p.matched_item_id),
       prixBibliotheque: p.matched_item_id ? (prix.get(p.matched_item_id) ?? null) : null,
+      question: p.question && p.question.choix.length > 0 ? { texte: p.question.texte, choix: p.question.choix.map((c) => c.libelle) } : null,
     })),
     projet: projet ? { id: projet.id, titre: displayHeading(projet), commune: projet.commune?.trim() || null } : null,
     sentAt: q.sent_at,

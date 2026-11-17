@@ -20,6 +20,8 @@ export type PosteServeur = {
   /** Rattaché à un article de la bibliothèque ; son prix actuel (null : plus dans la bibliothèque). */
   lie: boolean;
   prixBibliotheque: number | null;
+  /** La question simple de l'IA sur ce poste (écran 15) et ses réponses (2 à 4) ; null : rien à demander. */
+  question: { texte: string; choix: string[] } | null;
 };
 
 export type DevisServeur = {

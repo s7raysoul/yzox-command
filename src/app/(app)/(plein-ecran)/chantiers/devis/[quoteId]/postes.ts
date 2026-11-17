@@ -24,7 +24,17 @@ export type Poste = {
   prixBibliotheque: number | null;
   /** Article de la bibliothèque choisi pendant la frappe (le prix vient d'elle : rien à y remettre). */
   depuisBibliotheque: string | null;
+  /**
+   * La question de l'IA sur ce poste, avec la quantité lue : le serveur la retire si le patron change la quantité lui-même,
+   * l'écran aussi (questionOuverte).
+   */
+  question?: { texte: string; choix: string[]; quantite: string } | null;
 };
+
+/** La question de l'IA reste ouverte tant que la quantité est celle qu'elle a lue (sinon le patron a déjà répondu). */
+export function questionOuverte(p: Poste) {
+  return p.question && p.origin !== null && p.quantite === p.question.quantite ? p.question : null;
+}
 
 let suivant = 0;
 export function nouvelleCle() {
@@ -56,6 +66,7 @@ export function depuisServeur(postes: PosteServeur[]): Poste[] {
     lie: p.lie,
     prixBibliotheque: p.prixBibliotheque,
     depuisBibliotheque: null,
+    question: p.question ? { ...p.question, quantite: ecrit(p.quantity) } : null,
   }));
 }
 

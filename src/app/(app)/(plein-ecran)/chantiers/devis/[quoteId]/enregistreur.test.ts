@@ -6,7 +6,7 @@ import { depuisServeur, photoInitiale, posteVide, type Poste } from "./postes";
 // L'enregistrement tout seul de la page d'un devis, rejoué sans navigateur : une horloge et un serveur simulés.
 
 const CLIENT = { nom: "[Essai] Marie Exemple", adresse: "", email: "", telephone: "" };
-const SERVEUR = [{ cfc: null, designation: "Plinthe", quantity: 8, unit: "m", unitPrice: 17.1, option: false, ia: false, confiance: null, source: null, note: null, modifie: false, lie: false, prixBibliotheque: null }];
+const SERVEUR = [{ cfc: null, designation: "Plinthe", quantity: 8, unit: "m", unitPrice: 17.1, option: false, ia: false, confiance: null, source: null, note: null, modifie: false, lie: false, prixBibliotheque: null, question: null }];
 
 function banc() {
   const ecran: Contenu = { postes: depuisServeur(SERVEUR), client: CLIENT, titre: "Balcons" };

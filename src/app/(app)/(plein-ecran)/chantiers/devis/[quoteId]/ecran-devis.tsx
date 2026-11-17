@@ -3,7 +3,8 @@
 import { Archive, Check, FileSignature, FileUp, PenLine, ChevronRight, CircleAlert, Contact, Copy, Ellipsis, Eye, FileDown, FileSpreadsheet, LoaderCircle, Lock, MapPin, Phone, Plus, ReceiptText, Repeat, Share2, Sparkles, Trash2, UserRound } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
-import { copierLeDevis, preparerLaRelance, proposerLEnvoi } from "@/app/(app)/_devis/actions";
+import { copierLeDevis, ignorerLaQuestion, preparerLaRelance, proposerLEnvoi, repondreALaQuestion } from "@/app/(app)/_devis/actions";
+import { VueQuestions } from "./questions-vue";
 import { auReseau } from "@/lib/au-reseau";
 import { deleteQuote } from "@/app/(app)/(coque)/entreprises/[id]/devis/actions";
 import { AutoRefresh } from "@/app/(app)/(coque)/entreprises/[id]/devis/[quoteId]/auto-refresh";
@@ -27,7 +28,7 @@ import { LECTURE_EN_COURS } from "./cle";
 import { doitRelire, Enregistreur, type EtatEnregistrement } from "./enregistreur";
 import { depuisLaProposition, remplirLEmail, type Proposition, type SaisieEmail } from "./email-propose";
 import { PanneauPoste } from "./panneau-poste";
-import { aEnregistrer, depuisServeur, lu, photoInitiale, posteVide, probleme, quantiteEnClair, totalLigne, totaux, type Client, type Poste } from "./postes";
+import { aEnregistrer, depuisServeur, lu, photoInitiale, posteVide, probleme, questionOuverte, quantiteEnClair, totalLigne, totaux, type Client, type Poste } from "./postes";
 import { BandeauEnSuspens, CarteChezLeClient, PanneauRedonnerLien, PanneauEnvoi, PanneauPrixManquant, PanneauRelance, premierSansPrix, RAISONS_ABANDON, useAbandon } from "./envoi";
 import { PanneauRattacher } from "@/app/(app)/_carnet/rattacher";
 import { AutresEntreprises, LieuDesTravaux, PanneauJoindrePlans, PanneauSignePapier, RepliSuivi } from "./suivi";
@@ -276,6 +277,29 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
     return null;
   };
 
+  /**
+   * Répondre à une question de l'IA (choix : la réponse touchée ; null : « Je ne sais pas ») : tout enregistré d'abord, puis le
+   * rang du poste dans la version écrite ; chez le client, l'avertissement d'abord (executer).
+   */
+  const repondre = (cle: string, choix: number | null) =>
+    modifier(() =>
+      apresEnregistrement(() => {
+        const p = etatRef.current.postes.find((x) => x.cle === cle);
+        if (!p || p.origin === null) return;
+        const poste = p.origin;
+        demarrer(async () => {
+          const e = await executer(
+            (confirme) =>
+              auReseau(() =>
+                choix === null ? ignorerLaQuestion(devis.id, { version: enr.version, poste }) : repondreALaQuestion(devis.id, { version: enr.version, poste, choix, confirmeCorrection: confirme }),
+              ),
+            (r) => apres(r.message ?? (choix === null ? "Question écartée." : "Réponse enregistrée.")),
+          );
+          if (e) montrer(e);
+        });
+      }),
+    );
+
   /** Après un geste qui change le devis sur le serveur (envoi, prix, relance) : le message, puis la page relue. */
   const apres = (message: string) => {
     setPanneau(null);
@@ -471,6 +495,20 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
                 {devis.fichiers.join(", ") || "Les plans"} : rien ne s&apos;ajoute ni ne s&apos;enregistre d&apos;ici là ; vous pouvez quitter la page.
               </p>
             </Carte>
+          )}
+        </div>
+        <div className="max-xl:order-5 xl:contents">
+          {/* Écran 15 : une question simple par poste ; sans question, les remarques de l'IA restent dans « Ce que l'IA a compris ». */}
+          {!verrouille && (
+            <VueQuestions
+              questions={postes.flatMap((p, i) => {
+                const q = questionOuverte(p);
+                return q ? [{ cle: p.cle, rang: i + 1, designation: p.designation, texte: q.texte, choix: q.choix }] : [];
+              })}
+              enCours={enCours}
+              onChoisir={(cle, choix) => repondre(cle, choix)}
+              onIgnorer={(cle) => repondre(cle, null)}
+            />
           )}
         </div>
         <div className="max-xl:order-6 xl:contents">
