@@ -115,8 +115,11 @@ begin
   begin delete from public.companies where id = '00000000-0000-4000-8000-00000000ffa0'; assert false, 'administrateur : entreprise au devis signé supprimée';
   exception when sqlstate 'YZ016' then
     assert sqlerrm = 'Cette entreprise a un devis signé : elle ne peut pas être supprimée.', sqlerrm; end;
-  delete from public.companies where id = '00000000-0000-4000-8000-00000000ffb0';
-  assert not exists (select 1 from public.quotes where id = '00000000-0000-4000-8000-0000000ff0b1'), 'l''autre supprimée, ses devis en cascade';
+  -- (20261117250000 : B a un devis envoyé : elle ne se supprime pas non plus.)
+  begin delete from public.companies where id = '00000000-0000-4000-8000-00000000ffb0'; assert false, 'entreprise au devis envoyé supprimée';
+  exception when sqlstate 'YZ016' then
+    assert sqlerrm = 'Cette entreprise a des devis envoyés : elle ne peut pas être supprimée.', sqlerrm; end;
+  assert exists (select 1 from public.quotes where id = '00000000-0000-4000-8000-0000000ff0b1'), 'B gardée, son devis aussi';
 end;
 $$;
 reset role;

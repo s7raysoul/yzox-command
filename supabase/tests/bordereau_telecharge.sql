@@ -55,7 +55,9 @@ declare
   l record;
 begin
   j := public.bordereau_telecharge(e, 2);
-  assert j = jsonb_build_object('estimate', e, 'telecharge_le', now(), 'prix', 2), format('réponse : %s', j);
+  -- 20261117340000 : la réponse dit aussi la version du fichier et s'il est périmé.
+  assert j - 'version' - 'perime' = jsonb_build_object('estimate', e, 'telecharge_le', now(), 'prix', 2)
+    and (j ->> 'version')::int = (select version from public.estimates where id = e) and not (j ->> 'perime')::boolean, format('réponse : %s', j);
   assert pg_temp.etat() = to_char(now(), 'YYYY-MM-DD') || ' | 2 | 2026-11-16 09:00 | aaaa', format('posée, updated_at et confirmation intacts : %s', pg_temp.etat());
   -- Un second téléchargement : le dernier compte.
   j := public.bordereau_telecharge(e, 0);
@@ -93,8 +95,8 @@ $$;
 reset role;
 do $$
 begin
-  assert not has_function_privilege('anon', 'public.bordereau_telecharge(uuid, integer)', 'execute'), 'anon';
-  assert has_function_privilege('service_role', 'public.bordereau_telecharge(uuid, integer)', 'execute'), 'serveur';
+  assert not has_function_privilege('anon', 'public.bordereau_telecharge(uuid, integer, integer)', 'execute'), 'anon';
+  assert has_function_privilege('service_role', 'public.bordereau_telecharge(uuid, integer, integer)', 'execute'), 'serveur';
   assert not has_function_privilege('authenticated', 'public.estimates_bordereau_garde()', 'execute'), 'garde';
   assert pg_temp.etat() like '% | 2 | %', 'rien d''écrit hors équipe';
 end;
