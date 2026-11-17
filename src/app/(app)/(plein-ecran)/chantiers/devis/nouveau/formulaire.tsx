@@ -10,7 +10,7 @@ import { auReseau } from "@/lib/au-reseau";
 import { createClient } from "@/lib/supabase/client";
 import { MAX_PLAN_BYTES, MAX_PLANS } from "@/quotes/limits";
 import { apresVerification, CREATION_INCERTAINE, issueDeLaCreation, type Verification, ajouterDesPlans, cheminDuPlan, dossierDuDepot, refusDuDepot, typeDuPlan, UnSeulDepart, estRefusDesTravaux } from "./plans";
-import { DepotDesPlans, SansPrix, type PlanDuDossier } from "./plans-vue";
+import { AnnonceDuDepot, DepotDesPlans, SansPrix, type PlanDuDossier } from "./plans-vue";
 import type { ArchitecteConnu, FicheDuCarnet } from "@/quotes/carnet";
 import { Bouton } from "@/kit/bouton";
 import { Champ } from "@/kit/champ";
@@ -508,6 +508,7 @@ export function FormulaireNouveauDevis({
                 ? `Créer les ${choisies.length} devis`
                 : "Créer le devis")}
         </Bouton>
+        <AnnonceDuDepot etape={etape} />
         {avecPlans && <p className="text-center text-second text-encre-2">L&apos;IA lit les plans : comptez quelques minutes. Vous pourrez arrêter la lecture.</p>}
         {avecPlans && etape === null && !depart.enRoute && (
           <p className="text-center text-second text-encre-2">

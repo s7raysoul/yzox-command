@@ -20,7 +20,7 @@ import { Panneau } from "@/kit/panneau";
 import { Repli } from "@/kit/repli";
 import { MAX_PLANS } from "@/quotes/limits";
 import { ajouterDesPlans, cheminDuPlan, dossierDuDepot, estRefusDesTravaux, refusDuDepot, typeDuPlan } from "../nouveau/plans";
-import { DepotDesPlans, SansPrix } from "../nouveau/plans-vue";
+import { AnnonceDuDepot, DepotDesPlans, SansPrix } from "../nouveau/plans-vue";
 import { lienDuDevis } from "@/quotes/lien-du-devis";
 import { origineDuMontant } from "./cle";
 import type { Executer } from "./pour-ce-devis";
@@ -282,6 +282,7 @@ export function PanneauJoindrePlans({
           <Bouton large icone={FileUp} enCours={enCours} disabled={bloque || etape !== null} onClick={joindre}>
             {etape ?? (fichiers.length > 1 ? `Joindre ces ${fichiers.length} plans et lancer la lecture` : "Joindre et lancer la lecture")}
           </Bouton>
+          <AnnonceDuDepot etape={etape} />
         </div>
       }
     >

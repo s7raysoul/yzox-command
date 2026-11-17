@@ -84,3 +84,16 @@ test("« Joindre des plans » sur un devis commencé : la même pièce de dépô
   assert.match(suivi, /disabled=\{bloque \|\| etape !== null\}/);
   assert.match(page, /sansPrix: sansPrix\.vides\.includes\(q\.company_id\)/);
 });
+
+test("« Envoi du plan 2 sur 3… » est dit aux lecteurs d'écran : une zone role=status, toujours là, dans les deux feuilles", async () => {
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { AnnonceDuDepot } = await import("./plans-vue");
+  const html = renderToStaticMarkup(createElement(AnnonceDuDepot, { etape: "Envoi du plan 2 sur 3…" }));
+  assert.match(html, /role="status"/);
+  assert.match(html, /Envoi du plan 2 sur 3…/);
+  // Au repos, la zone existe déjà (vide) : la première étape est lue elle aussi.
+  assert.match(renderToStaticMarkup(createElement(AnnonceDuDepot, { etape: null })), /^<p role="status"[^>]*><\/p>$/);
+  const suivi = readFileSync(fileURLToPath(new URL("../[quoteId]/suivi.tsx", import.meta.url)), "utf8");
+  for (const source of [formulaire, suivi]) assert.match(source, /<AnnonceDuDepot etape=\{etape\} \/>/);
+});

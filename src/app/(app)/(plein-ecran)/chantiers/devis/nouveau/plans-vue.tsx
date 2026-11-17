@@ -201,3 +201,15 @@ export function SansPrix({ id, entreprises, className }: { id?: string; entrepri
     </p>
   );
 }
+
+/**
+ * L'étape du dépôt (« Envoi du plan 2 sur 3… ») dite aux lecteurs d'écran : le bouton change de mots, mais un bouton désactivé
+ * ne s'annonce pas. La zone est toujours là (vide au repos) pour que chaque nouvelle étape soit lue.
+ */
+export function AnnonceDuDepot({ etape }: { etape: string | null }) {
+  return (
+    <p role="status" aria-live="polite" className="sr-only">
+      {etape ?? ""}
+    </p>
+  );
+}
