@@ -17,6 +17,7 @@ import { followUpAcceptUrl } from "@/quotes/signals";
 import { copierDevis } from "@/quotes/copie";
 import { enregistrerDevis, unitKey, type ResultatEnregistrement } from "@/quotes/enregistrer";
 import { lienDuDevis } from "@/quotes/lien-du-devis";
+import { versionApresEcriturePostes } from "@/quotes/postes";
 import { retourApresSuppression } from "@/quotes/retour";
 import { resolveQuoteSite } from "@/quotes/site";
 import { isPlanFolder, removePlanFolder } from "@/quotes/storage";
@@ -109,7 +110,7 @@ export async function savePriceToLibrary(
 
   const { data: quote } = await supabase
     .from("quotes")
-    .select("company_id, number, status, version, positions, accepted_at")
+    .select("company_id, number, status, version, positions, accepted_at, sent_at, sent_version")
     .eq("id", quoteId)
     .maybeSingle();
   if (!quote) return { error: "Devis introuvable." };
@@ -174,12 +175,13 @@ export async function savePriceToLibrary(
     .single();
   if (addError || !added) return { error: "Enregistrement impossible. Réessayez." };
 
-  // Le poste est rattaché au nouvel article, si le devis n'a pas changé depuis la lecture. La version reste la même : rien de
-  // ce que voit le client ne change (un devis envoyé ne passe pas « modifié depuis l'envoi », ses fichiers gardent leur date).
+  // Le poste est rattaché au nouvel article, si le devis n'a pas changé depuis la lecture. La version change (un
+  // enregistrement automatique lu juste avant est refusé au lieu d'effacer le rattachement), sauf pour la version qui est
+  // chez le client : son lien ne cesse pas de valoir pour un changement qu'il ne voit pas (versionApresEcriturePostes).
   const positions = stored.map((p, i) => (i === index ? { ...p, matched_item_id: added.id, item_label: added.designation.slice(0, 200) } : p));
   const { data: saved, error } = await supabase
     .from("quotes")
-    .update({ positions: positions as unknown as NonNullable<Json> })
+    .update({ positions: positions as unknown as NonNullable<Json>, version: versionApresEcriturePostes(quote) })
     .eq("id", quoteId)
     .eq("status", "done")
     .eq("version", version)

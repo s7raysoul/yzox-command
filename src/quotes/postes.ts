@@ -15,6 +15,16 @@ export const ENVOI_A_CONFIRMER = "Un envoi de ce devis est en cours ou attend vo
 
 type Issue = { positions: QuotePosition[]; message: string } | { error: string };
 
+/**
+ * Version après une écriture des postes que le client ne voit pas (article rattaché, question ignorée) : elle change, pour
+ * qu'un enregistrement automatique lu juste avant soit refusé (conflit) au lieu d'écraser l'écriture ; sauf quand la version
+ * est celle qui est chez le client (son lien ne vaut que pour elle : il ne doit pas cesser de valoir pour un changement
+ * invisible ; l'enregistrement d'un devis chez le client passe de toute façon par l'avertissement « Corriger »).
+ */
+export function versionApresEcriturePostes(quote: { version: number; sent_version: number | null; sent_at: string | null }): number {
+  return quote.sent_at && quote.sent_version === quote.version ? quote.version : quote.version + 1;
+}
+
 /** Prix saisi (« 45.50 », « 45,50 », « CHF 45.- ») : un montant de 0 à un milliard ; sinon le refus. */
 export function lirePrix(prix: unknown): { prix: number } | { error: string } {
   const valeur = parseSwissNumber(typeof prix === "number" ? prix : String(prix ?? ""));
@@ -179,7 +189,7 @@ export function reglerLeDevis(
  */
 export async function ecarterQuestion(supabase: SupabaseClient<Database>, quoteId: string, version: unknown, poste: unknown) {
   if (!Number.isInteger(version)) return { error: "Devis illisible : rechargez la page." };
-  const { data: quote } = await supabase.from("quotes").select("company_id, status, version, positions, accepted_at").eq("id", quoteId).maybeSingle();
+  const { data: quote } = await supabase.from("quotes").select("company_id, status, version, positions, accepted_at, sent_at, sent_version").eq("id", quoteId).maybeSingle();
   if (!quote || quote.status !== "done") return { error: "Devis introuvable." };
   if (estSigne(quote)) return { error: DEVIS_SIGNE };
   if (quote.version !== version) return { error: DEVIS_CHANGE };
@@ -194,7 +204,7 @@ export async function ecarterQuestion(supabase: SupabaseClient<Database>, quoteI
   });
   const { data: saved, error } = await supabase
     .from("quotes")
-    .update({ positions: sans as unknown as NonNullable<Json> })
+    .update({ positions: sans as unknown as NonNullable<Json>, version: versionApresEcriturePostes(quote) })
     .eq("id", quoteId)
     .eq("status", "done")
     .eq("version", quote.version)
