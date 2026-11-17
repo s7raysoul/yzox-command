@@ -471,7 +471,9 @@ test("lieu d'un chantier : une photo par mise en page, le contour posé dessus, 
   assert.equal((avec.match(/stroke-action/g) ?? []).length, 2);
   assert.match(avec, /aria-label="Vue aérienne autour du chantier à Crissier, avec le contour de la parcelle 952"/);
   assert.match(avec, /Parcelle 952, Crissier/);
-  assert.match(avec, /900 m², environ 30 m sur 30 m/);
+  // La surface seule : les côtés du rectangle qui entoure la parcelle trompaient (contrôle d'ensemble, G11).
+  assert.doesNotMatch(avec, /environ \d+ m sur/);
+  assert.match(avec, /900 m²\s?de terrain/);
   assert.match(avec, /Photo © swisstopo, parcelle © cantons/);
   assert.doesNotMatch(avec, /bâtiment le plus proche/);
   // La parcelle lue au bâtiment le plus proche le dit.

@@ -141,7 +141,8 @@ Pages d'erreur et d'attente en plein écran : en français, dans le style v4 (te
 
 Les pièces lues par la page du client ne changent pas sans l'accord du patron. Le lieu d'un chantier
 (`src/app/(app)/_lieu/lieu-entete.tsx`) est fait avec le kit v4 : une seule vue aérienne (`src/kit/vue-aerienne.tsx`), le
-contour de la parcelle tracé dessus, et ses mesures en mots ; `_lieu` est dans `CHANTIERS` (`src/kit/kit.test.ts`).
+contour de la parcelle tracé dessus, et sa surface en mots (« 437 m² de terrain » : jamais les côtés du rectangle qui
+l'entoure, qui trompaient sur une parcelle en biais) ; `_lieu` est dans `CHANTIERS` (`src/kit/kit.test.ts`).
 
 ## 7. L'espace du client : figé
 

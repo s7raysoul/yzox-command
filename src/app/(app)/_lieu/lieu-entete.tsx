@@ -77,7 +77,9 @@ export function LieuEntete({
   if (parcel && mesure && mesure.area_m2 > 0) {
     const rotation = nordSuisse(point);
     const surface = `${formatCount(mesure.area_m2)} m²`;
-    const lignes = [`${surface}, environ ${mesure.cotes.bottom.label} sur ${mesure.cotes.right.label}`];
+    // La surface seule (contrôle d'ensemble, G11) : « 39 m sur 34 m » étaient les côtés du rectangle qui entoure la parcelle,
+    // pas les siens (39 × 34 ne fait pas 437 m²) ; le contour sur la photo montre la forme.
+    const lignes = [`${surface} de terrain`];
     if (parcel.point === "batiment") lignes.push("Parcelle du bâtiment le plus proche du point publié");
     const description = `Vue aérienne autour du chantier${ou}, avec le contour de la parcelle ${parcel.number}`;
     return (
