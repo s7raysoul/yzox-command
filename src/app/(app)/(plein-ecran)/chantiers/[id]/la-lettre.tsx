@@ -11,12 +11,15 @@ import { deNom } from "@/lettres/mots";
 import { avecRetour } from "@/lettres/retour";
 import type { Fiche } from "./lectures";
 import { SaReponse } from "./sa-reponse";
+import { lienDuDevisVivant } from "./devis-vivant";
+import { ecarteParLeTri } from "@/lettres/relance-ecartee";
 import { ReecriteUneFois, ReecritureEnCours } from "./reecriture";
 
 // « La lettre » sur la page d'un chantier gardé ou contacté (lot 4, captures 03, 04, 08, 09) : pour chaque entreprise, sa lettre
 // qui s'écrit (elle apparaît d'elle-même : la barre du bas relit la page pendant la rédaction), puis sa lettre prête (à qui,
 // comment elle part, « Lire la lettre »), puis, une fois partie, quand et à qui, la relance et sa date, et « Sa réponse ? » en
-// deux appuis (le suivi existant : updateOutcome). Les offres d'appel d'offres gardent l'ancienne carte (étape suivante).
+// deux appuis (le suivi existant : updateOutcome). Une offre d'appel d'offres a sa propre page (« L'offre » : dépôt, résultat
+// gagnée ou perdue, relances) ; ici, seules les lettres de prise de contact.
 
 type Brouillon = Fiche["brouillons"][number];
 
@@ -60,6 +63,14 @@ export function LaLettre({
           href={lienLettre(cid)}
           ligne={ligne}
           jour={jour}
+          // Lot 8 : l'entreprise a un devis encore vivant sur ce chantier : le gain se note sur ce devis, pas sur la lettre (un
+          // devis perdu ou abandonné ne compte pas : « C'est signé » se propose).
+          devisHref={lienDuDevisVivant(fiche.devis, cid)}
+          // Écarté pour l'entreprise (la même règle que la base) : plus de date de relance à prévoir.
+          ecarte={ecarteParLeTri(
+            ligne.decisions.map((x) => ({ project_id: ligne.projectId ?? "", company_id: x.entreprise, decision: x.decision, cochees: x.cochees })),
+            cid,
+          )}
         />
       ))}
     </>
@@ -75,7 +86,11 @@ function UneLettre({
   href,
   ligne,
   jour,
+  devisHref,
+  ecarte,
 }: {
+  devisHref: string | null;
+  ecarte: boolean;
   nom: string;
   d: Brouillon | null;
   redigee: boolean;
@@ -127,7 +142,7 @@ function UneLettre({
               </div>
             </div>
           )}
-          <SaReponse draftId={d.id} nom={nom} jour={jour} relance={d.next_action_on} outcome={d.outcome} note={d.outcome_note} montant={d.outcome_amount} appel={jourAppel} />
+          <SaReponse draftId={d.id} nom={nom} jour={jour} relance={d.next_action_on} outcome={d.outcome} note={d.outcome_note} montant={d.outcome_amount} appel={jourAppel} devisHref={devisHref} ecarte={ecarte} />
         </Carte>
       );
     }
@@ -148,6 +163,8 @@ function UneLettre({
           outcome={d.outcome}
           note={d.outcome_note}
           montant={d.outcome_amount}
+          devisHref={devisHref}
+          ecarte={ecarte}
         />
         <Link href={href} className="flex min-h-12 items-center px-[18px] text-courant font-bold text-action-texte hover:underline">
           {poste ? "Voir la lettre postée" : "Voir la lettre envoyée"}

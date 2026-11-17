@@ -10,7 +10,7 @@ const POLL_MS = 3000;
  * Lance une tâche de fond puis suit son avancement jusqu'à la fin.
  * La page est rafraîchie automatiquement quand la tâche se termine.
  */
-export function useJob(onDone?: () => void) {
+export function useJob(onDone?: (fin: { message?: string; sautee?: boolean }) => void) {
   const router = useRouter();
   const [running, setRunning] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -44,7 +44,8 @@ export function useJob(onDone?: () => void) {
           setMessage(status.message ?? null);
           setError(status.error ?? null);
           router.refresh();
-          if (status.status === "done") onDone?.();
+          // sautee : finie sans rien faire (le message dit pourquoi) ; l'écran ne dit alors jamais « prête ».
+          if (status.status === "done") onDone?.({ message: status.message, sautee: status.sautee === true });
           return;
         }
       }

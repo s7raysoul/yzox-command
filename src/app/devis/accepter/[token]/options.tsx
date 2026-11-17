@@ -6,8 +6,9 @@ import { buttonClass } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { Panel } from "@/components/ui/panel";
 import { formatAmount, formatQuantity, round2 } from "@/estimates/numbers";
+import { uniteDuClient } from "@/quotes/ecriture";
 import type { AcceptPosition } from "@/quotes/accept";
-import { quoteOptions, quoteTotals } from "@/quotes/positions";
+import { quoteOptions, quoteTotals, SANS_REMISE, type Remise } from "@/quotes/positions";
 
 // Devis à la carte : le client coche les options proposées par l'entreprise, le total TTC se met à jour partout sur la page
 // (cartouche, barre du téléphone, récapitulatif avant la signature) et le formulaire de signature envoie les rangs cochés.
@@ -70,11 +71,14 @@ function writeChoice(key: string, value: string) {
 
 export function OptionsProvider({
   positions,
+  remise = SANS_REMISE,
   token,
   editable,
   children,
 }: {
   positions: AcceptPosition[];
+  /** Rabais et escompte du devis : le total avec les options choisies les applique, comme le serveur à la signature. */
+  remise?: Remise;
   token: string;
   editable: boolean;
   children: React.ReactNode;
@@ -103,10 +107,10 @@ export function OptionsProvider({
         else next.add(index);
         writeChoice(key, JSON.stringify([...next].sort((a, b) => a - b)));
       },
-      base: quoteTotals(positions),
-      total: quoteTotals(positions, chosen),
+      base: quoteTotals(positions, new Set(), remise),
+      total: quoteTotals(positions, chosen, remise),
     }),
-    [options, chosen, editable, positions, key],
+    [options, chosen, editable, positions, remise, key],
   );
   return <OptionsContext.Provider value={value}>{children}</OptionsContext.Provider>;
 }
@@ -172,7 +176,7 @@ function OptionLine({ option, checked, editable, onToggle }: { option: AcceptPos
   const detail = (
     <>
       {formatQuantity(option.quantity)}
-      {option.unit ? ` ${option.unit}` : ""}
+      {option.unit ? ` ${uniteDuClient(option.unit)}` : ""}
       {option.unit_price !== null && ` × CHF ${formatAmount(option.unit_price)}`}
     </>
   );

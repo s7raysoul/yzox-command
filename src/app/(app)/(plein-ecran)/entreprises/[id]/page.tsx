@@ -153,11 +153,12 @@ export default async function EditCompanyPage({
             chiffre={priceCount ? formatCount(priceCount) : undefined}
             fleche
           />
+          {/* Lot 5 : les devis de l'entreprise vivent dans Chantiers › Devis (filtrés sur elle), jamais l'ancienne liste. */}
           <Ligne
-            href={`/entreprises/${company.id}/devis`}
+            href={`/chantiers?etape=devis&entreprise=${company.id}`}
             pastille={<FileText />}
-            titre="Devis sur plans"
-            sousTitre={quoteCount ? "D'après des plans d'architecte" : "Déposez des plans : le devis se calcule avec vos prix"}
+            titre="Devis"
+            sousTitre={quoteCount ? "Ses devis, rangés par état" : "Tapez un devis ou partez des plans : il se calcule avec vos prix"}
             sousTitreLong
             chiffre={quoteCount ? formatCount(quoteCount) : undefined}
             fleche

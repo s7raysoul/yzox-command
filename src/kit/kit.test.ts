@@ -162,8 +162,6 @@ const YZOX_PERMIS: { nom: string; fichier: string; textes: string[] }[] = [
   // Le nom du cookie du choix n'est écrit que dans choix.ts (garde-fous v3.5 n° 1) : ici, il est assemblé.
   { nom: "cookie et clé du choix d'entreprise", fichier: "src/companies/choix.ts", textes: [JSON.stringify(["yzox", "entreprise"].join("-")), '"yzox:entreprise"'] },
   { nom: "clé du retour au Tri", fichier: "src/app/(app)/(coque)/tri/return-check.tsx", textes: ['"yzox:tri-retour"'] },
-  { nom: "clé du guide du Tri", fichier: "src/app/(app)/(coque)/tri/storage.ts", textes: ['"yzox:tri-guide"'] },
-  { nom: "clé de l'avis d'envoi du Tri", fichier: "src/app/(app)/(coque)/tri/deck.tsx", textes: ['"yzox:tri-envoi"'] },
   { nom: "clé du retour à À valider", fichier: "src/app/(app)/(coque)/a-valider/draft-return-check.tsx", textes: ['"yzox:brouillon-retour"'] },
   { nom: "clé du brouillon de la feuille d'entreprise", fichier: "src/app/(app)/(coque)/entreprises/feuille/feuille-form.tsx", textes: ['"yzox:feuille-brouillon"'] },
   { nom: "domaine des identifiants d'événements du calendrier", fichier: "src/agenda/events.ts", textes: ['"yzox-command"'] },
@@ -335,4 +333,63 @@ test("ligne à décider : le délai entier à droite du lieu, l'objet sur deux l
   const enErreur = renderToStaticMarkup(createElement(LigneADecider, { ...props, erreur: "Garder Bex n'a pas pu s'enregistrer" }));
   assert.match(enErreur, /Garder Bex n&#x27;a pas pu s&#x27;enregistrer/);
   assert.doesNotMatch(enErreur, /role="alert"/);
+});
+
+// Règle 5 du message (17.11.2026) : avec une action, au moins 10 s, puis le premier appui ailleurs, 30 s au plus.
+test("message de retour : avec « Annuler », au moins 10 s, puis le premier appui ailleurs, 30 s au plus", async () => {
+  const { regleDuMessage, ACTION_MIN, ACTION_MAX, DUREE_SANS_ACTION } = await import("./message");
+  const annuler = () => undefined;
+  assert.equal(ACTION_MIN, 10_000);
+  assert.equal(ACTION_MAX, 30_000);
+  // Par défaut, pour tout message avec une action : aucune option à passer.
+  assert.deepEqual(regleDuMessage({ annuler }), { min: 10_000, max: 30_000, auToucher: true });
+  assert.deepEqual(regleDuMessage({ reessayer: annuler }), { min: 10_000, max: 30_000, auToucher: true });
+  // Une durée plus courte donnée par l'écran ne descend jamais sous le minimum ; une plus longue est gardée.
+  assert.deepEqual(regleDuMessage({ annuler, duree: 8000 }), { min: 10_000, max: 10_000, auToucher: true });
+  assert.deepEqual(regleDuMessage({ annuler, duree: 20_000 }), { min: 10_000, max: 20_000, auToucher: true });
+  // Le tour guidé : jusqu'au geste suivant (un appui ailleurs ne le fait pas partir).
+  assert.equal(regleDuMessage({ annuler, partAuToucher: false }).auToucher, false);
+  // Sans action : 3,6 s, comme avant ; jamais retiré par un appui.
+  assert.deepEqual(regleDuMessage(undefined), { min: DUREE_SANS_ACTION, max: DUREE_SANS_ACTION, auToucher: false });
+  assert.deepEqual(regleDuMessage({ duree: 6000 }), { min: 6000, max: 6000, auToucher: false });
+});
+
+test("message de retour : l'appui ailleurs compte à la fin du clic, jamais sur la bande ni pendant une pause", () => {
+  const code = read("kit/message.tsx");
+  // Un clic fini (capture), lu après le geste qu'il déclenche : rien ne bouge sous le doigt.
+  assert.match(code, /document\.addEventListener\("click", appui, true\)/);
+  assert.doesNotMatch(code, /addEventListener\("pointerdown", appui/);
+  assert.match(code, /setTimeout\(\(\) => \{\s*if \(courant\.current !== vise \|\| enPause\.current\) return;/);
+  // Un appui sur la bande (« Annuler », « Voir ») ne la fait pas partir ; la bande est marquée pour cela.
+  assert.match(code, /closest\?\.\("\[data-message-retour\]"\)/);
+  assert.match(code, /data-message-retour=""/);
+  // L'accessibilité ne recule pas : zone polie, pause au survol et au clavier, entrée sans mouvement si demandé.
+  assert.match(code, /role="status"\s+aria-live="polite"/);
+  assert.match(code, /onPointerEnter=\{\(\) => pause\(true\)\}/);
+  assert.match(code, /onFocus=\{\(\) => pause\(true, "clavier"\)\}/);
+  assert.match(code, /motion-reduce:animate-none/);
+});
+
+test("message de retour : les messages qui promettent 20 secondes les tiennent (écart en bloc, devis abandonné)", () => {
+  for (const f of ["app/(app)/(coque)/chantiers/ecarter-sous-note.tsx", "app/(app)/(plein-ecran)/chantiers/devis/[quoteId]/envoi.tsx"]) {
+    assert.match(read(f), /duree: 20_?000,\s*partAuToucher: false,/, f);
+  }
+});
+
+test("message de retour : un message tenu (partAuToucher: false) ignore le survol, garde la pause au clavier sans plafond", async () => {
+  const { effetDeLaPause } = await import("./message");
+  // Un message ordinaire : pause au survol et au clavier, plafonnée (10 s).
+  assert.equal(effetDeLaPause("survol", false), "plafonnee");
+  assert.equal(effetDeLaPause("clavier", false), "plafonnee");
+  // Tenu : le survol ne fait rien (ni pause, ni plafond qui le retirerait) ; le clavier le tient, sans plafond (relecture, point 3).
+  assert.equal(effetDeLaPause("survol", true), "aucun");
+  assert.equal(effetDeLaPause("clavier", true), "sans_plafond");
+  assert.equal(effetDeLaPause("panneau", true), "sans_plafond");
+  assert.equal(effetDeLaPause("panneau", false), "sans_plafond");
+  const code = read("kit/message.tsx");
+  // Le focus et le pointeur sont deux causes distinctes ; le plafond ne vaut que si toutes les causes sont plafonnées.
+  assert.match(code, /onFocus=\{\(\) => pause\(true, "clavier"\)\}/);
+  assert.match(code, /pause\(false, "clavier"\)/);
+  assert.match(code, /onPointerEnter=\{\(\) => pause\(true\)\}/);
+  assert.match(code, /every\(\(c\) => effetDeLaPause\(c, tenu\) === "plafonnee"\)/);
 });

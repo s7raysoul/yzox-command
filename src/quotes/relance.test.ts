@@ -1,0 +1,166 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { refusCrochetsDeRelance } from "@/followups/send";
+import { preparerRelance, texteDeRelance } from "./relance";
+
+// Relance à la demande : préparée, jamais envoyée (aucun transport ici) ; fausse base en mémoire.
+
+const Q = "44444444-4444-4444-8444-444444444444";
+type Ligne = Record<string, unknown>;
+function fausseBase(tables: Record<string, Ligne[]>) {
+  return {
+    from(table: string) {
+      const filtres: ((l: Ligne) => boolean)[] = [];
+      let valeurs: Ligne | null = null;
+      let insere: Ligne | null = null;
+      const vises = () => (tables[table] ?? []).filter((l) => filtres.every((f) => f(l)));
+      const b = {
+        select: () => b,
+        eq: (k: string, v: unknown) => (filtres.push((l) => l[k] === v), b),
+        neq: (k: string, v: unknown) => (filtres.push((l) => l[k] !== v), b),
+        update: (v: Ligne) => ((valeurs = v), b),
+        insert: (v: Ligne) => ((insere = { id: "nouvelle", ...v }), (tables[table] ??= []).push(insere), b),
+        maybeSingle: async () => ({ data: vises()[0] ? { ...vises()[0] } : null, error: null }),
+        single: async () => ({ data: insere, error: null }),
+        then: (r: (x: unknown) => unknown) => {
+          const v = vises();
+          if (valeurs) for (const l of v) Object.assign(l, valeurs);
+          return Promise.resolve({ data: v.map((l) => ({ ...l })), error: null }).then(r);
+        },
+      };
+      return b;
+    },
+  } as never;
+}
+
+const devis = (plus: Ligne = {}): Ligne => ({
+  id: Q, company_id: "c1", number: "2026-001", title: "Balcons (Essai).", status: "done", version: 2, sent_at: "2026-11-02T10:00:00Z", sent_version: 2,
+  sent_channel: "email", sent_subject: "Devis n° 2026-001 – Balcons (Essai)", sent_to: "client@example.invalid", client_email: null, client_phone: null, outcome: "devis", replied_at: null, accepted_at: null, ...plus,
+});
+
+test("relance à la demande : le texte proposé, mot pour mot ; la ligne du lien devient le lien à l'envoi ; aucun crochet refusé", () => {
+  const t = texteDeRelance({ number: "2026-001", title: "Balcons (Essai).", sent_at: "2026-11-02T10:00:00Z", sent_channel: "email", sent_subject: null });
+  assert.equal(t.subject, "Relance — devis n° 2026-001 – Balcons (Essai)");
+  assert.equal(
+    t.body,
+    "Bonjour,\n\nNous revenons vers vous au sujet de notre devis n° 2026-001 pour Balcons (Essai), envoyé le 2 novembre 2026.\n\n" +
+      "Avez-vous pu en prendre connaissance ? Nous restons volontiers à votre disposition pour répondre à vos questions ou pour l'adapter.\n\n" +
+      "Pour consulter et accepter le devis en ligne : [lien d'acceptation]\n\nMeilleures salutations",
+  );
+  assert.equal(refusCrochetsDeRelance({ ...t, quote_id: Q }, null), null);
+});
+
+test("relance à la demande : préparée « à valider », rien n'est envoyé ; celle qui attend déjà est rendue ; celle déjà partie est réutilisée", async () => {
+  const tables: Record<string, Ligne[]> = { quotes: [devis()], follow_ups: [] };
+  const r = await preparerRelance(fausseBase(tables), Q);
+  assert.deepEqual(r, { followUpId: "nouvelle", companyId: "c1" });
+  assert.deepEqual([tables.follow_ups[0].status, tables.follow_ups[0].reason, tables.follow_ups[0].recipient_email, tables.follow_ups[0].sent_at], ["a_valider", "a_la_demande", "client@example.invalid", undefined]);
+  assert.deepEqual(await preparerRelance(fausseBase(tables), Q), { followUpId: "nouvelle", companyId: "c1" });
+  assert.equal(tables.follow_ups.length, 1);
+  tables.follow_ups[0].status = "envoye";
+  tables.follow_ups[0].sent_at = "2026-11-10T10:00:00Z";
+  assert.deepEqual(await preparerRelance(fausseBase(tables), Q), { followUpId: "nouvelle", companyId: "c1" });
+  assert.deepEqual([tables.follow_ups.length, tables.follow_ups[0].status, tables.follow_ups[0].sent_at], [1, "a_valider", null]);
+});
+
+test("relance à la demande : refus en clair (pas parti, corrigé depuis, perdu, sans e-mail)", async () => {
+  const refus = async (plus: Ligne) => {
+    const r = await preparerRelance(fausseBase({ quotes: [devis(plus)], follow_ups: [] }), Q);
+    return "error" in r ? r.error : "";
+  };
+  assert.match(await refus({ sent_at: null, sent_version: null }), /n'est pas encore parti/);
+  assert.match(await refus({ version: 3 }), /corrigé depuis l'envoi/);
+  assert.match(await refus({ outcome: "perdu" }), /classé perdu/);
+  assert.match(await refus({ sent_to: null, sent_channel: "lien" }), /par téléphone/);
+});
+
+test("relance sans e-mail connu : le refus rend le téléphone du client quand il existe (« L'appeler »)", async () => {
+  const sansEmail = { sent_to: null, sent_channel: "lien" };
+  assert.deepEqual(await preparerRelance(fausseBase({ quotes: [devis({ ...sansEmail, client_phone: " 079  555 22 33 " })], follow_ups: [] }), Q), {
+    error: "Aucune adresse e-mail pour ce client : relancez-le par téléphone.",
+    telephone: "079 555 22 33",
+  });
+  assert.deepEqual(await preparerRelance(fausseBase({ quotes: [devis(sansEmail)], follow_ups: [] }), Q), {
+    error: "Aucune adresse e-mail pour ce client : relancez-le par téléphone.",
+  });
+});
+
+test("N3 : un devis signé sur papier (même remis à « Devis envoyé ») ne se relance pas, ni à la demande ni le matin", async () => {
+  const { DEVIS_SIGNE } = await import("./garde-envoi");
+  const papier = devis({ signed_on_paper_on: "2026-11-15", outcome: "devis" });
+  assert.deepEqual(await preparerRelance(fausseBase({ quotes: [papier], follow_ups: [] }), Q), { error: DEVIS_SIGNE });
+  // La tâche du matin : le devis signé sur papier n'est pas candidat, l'autre l'est.
+  const { quoteCandidates } = await import("@/followups/run");
+  const vieux = { sent_at: "2026-10-01T10:00:00Z", last_viewed_at: null, replied_at: null };
+  const tables = {
+    quotes: [
+      { ...devis(vieux), id: "q-papier", signed_on_paper_on: "2026-11-15" },
+      { ...devis(vieux), id: "q-ligne", accepted_at: "2026-11-10T10:00:00Z", accepted_version: 2 },
+      { ...devis(vieux), id: "q-ouvert", signed_on_paper_on: null },
+    ],
+    follow_ups: [],
+  };
+  const base = fausseBase(tables) as unknown as { from: (t: string) => Record<string, unknown> };
+  const admin = {
+    from(t: string) {
+      const b = base.from(t) as Record<string, (...a: unknown[]) => unknown>;
+      for (const k of ["lt", "is", "not", "order", "or", "in"]) b[k] ??= () => b;
+      b.range ??= () => b;
+      return b;
+    },
+  } as never;
+  assert.deepEqual(await quoteCandidates(admin), [{ reason: "sans_reponse", quoteId: "q-ouvert" }]);
+});
+
+test("signé entre-temps : les deux refus de la base autour des relances arrivent en clair, mot pour mot", async () => {
+  const { PLUS_DE_RELANCE, RELANCE_CADUQUE, refusDeRelance } = await import("./garde-envoi");
+  assert.equal(refusDeRelance({ code: "YZ010", message: "Le client a signé ce devis : relance caduque." }, "autre"), RELANCE_CADUQUE);
+  assert.equal(refusDeRelance({ code: "YZ010", message: "Ce devis est signé : il n'y a plus de relance à prévoir." }, "autre"), PLUS_DE_RELANCE);
+  assert.equal(refusDeRelance({ code: "YZ010", message: "Ce devis est signé : il ne peut plus être modifié." }, "autre"), "autre");
+  assert.equal(refusDeRelance({ code: "23505", message: "relance caduque" }, "autre"), "autre");
+  // « Relancer » : la base refuse la relance d'un devis signé entre la lecture et l'écriture.
+  const base = fausseBase({ quotes: [devis()], follow_ups: [] }) as unknown as { from: (t: string) => Record<string, (...a: unknown[]) => unknown> };
+  const refusant = {
+    from(t: string) {
+      const b = base.from(t);
+      if (t === "follow_ups") b.single = async () => ({ data: null, error: { code: "YZ010", message: "Le client a signé ce devis : relance caduque." } });
+      return b;
+    },
+  } as never;
+  assert.deepEqual(await preparerRelance(refusant, Q), { error: RELANCE_CADUQUE });
+  // Le Suivi refuse une date de relance sur un devis signé, avant d'écrire, avec la même phrase que la base.
+  const { readFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const suivi = readFileSync(join(process.cwd(), "src/app/(app)/(coque)/suivi/actions.ts"), "utf8");
+  assert.match(suivi, /if \(signeDansLaVersion && form\.fields\.next_action_on\) return \{ error: PLUS_DE_RELANCE \};/);
+  assert.match(suivi, /return \{ error: refusDeRelance\(error, "Enregistrement impossible\."\) \}/);
+  const run = readFileSync(join(process.cwd(), "src/followups/run.ts"), "utf8");
+  assert.match(run, /if \(insertError\?\.code === "YZ010"\) continue;/);
+});
+
+test("signé en v1 puis renvoyé en v2 (avant le lot 5) : la v2 attend sa signature et se relance, comme la base le permet", async () => {
+  const { signePourLaRelance } = await import("./garde-envoi");
+  const v2 = devis({ accepted_at: "2026-10-20T10:00:00Z", accepted_version: 1, version: 2, sent_version: 2, outcome: "devis" });
+  assert.equal(signePourLaRelance(v2 as never), false);
+  const r = await preparerRelance(fausseBase({ quotes: [v2], follow_ups: [] }), Q);
+  assert.ok("followUpId" in r, JSON.stringify(r));
+  // Signé dans la version envoyée, ou sur papier : jamais de relance.
+  assert.equal(signePourLaRelance({ accepted_at: "2026-11-10T10:00:00Z", accepted_version: 2, sent_version: 2, signed_on_paper_on: null }), true);
+  assert.equal(signePourLaRelance({ accepted_at: null, accepted_version: null, sent_version: 2, signed_on_paper_on: "2026-11-15" }), true);
+  // La tâche du matin la propose aussi.
+  const { quoteCandidates } = await import("@/followups/run");
+  const vieux = { sent_at: "2026-10-01T10:00:00Z", last_viewed_at: null, replied_at: null };
+  const base = fausseBase({ quotes: [{ ...v2, ...vieux, id: "q-v2" }], follow_ups: [] }) as unknown as { from: (t: string) => Record<string, unknown> };
+  const admin = {
+    from(t: string) {
+      const b = base.from(t) as Record<string, (...a: unknown[]) => unknown>;
+      for (const k of ["lt", "is", "not", "order", "or", "in"]) b[k] ??= () => b;
+      b.range ??= () => b;
+      return b;
+    },
+  } as never;
+  assert.deepEqual(await quoteCandidates(admin), [{ reason: "sans_reponse", quoteId: "q-v2" }]);
+  // Les verrous ne changent pas : la v2 reste verrouillée par estSigne (la base aussi).
+  const { estSigne } = await import("./garde-envoi");
+  assert.equal(estSigne({ accepted_at: "2026-10-20T10:00:00Z", signed_on_paper_on: null }), true);
+});

@@ -4,6 +4,7 @@ import { cache } from "react";
 import { Panel } from "@/components/ui/panel";
 import { cn } from "@/components/ui/cn";
 import { acceptView, type AcceptCompany } from "@/quotes/accept";
+import { texteNouvelleVersion } from "@/quotes/corriger-envoye";
 import { iconePossible } from "@/quotes/icone";
 import { LienInvalide } from "../../lien-invalide";
 import { teteClient, VIEWPORT_CLIENT } from "../../tete-client";
@@ -42,28 +43,44 @@ export default async function QuoteClientPage({ params }: { params: Promise<{ to
     // titre « Votre devis » posé par generateMetadata), en 200 comme avant le lot 9 ; jamais indexée ni mise en cache. Pas
     // de notFound() : Next servirait un document d'erreur vide (sans langue ni titre) rempli plus tard par le JavaScript.
     if (!view.company) return <LienInvalide />;
-    return <InvalidLink company={view.company} number={view.number} token={token} />;
+    return <InvalidLink company={view.company} number={view.number} token={token} nouvelleVersion={view.nouvelleVersion === true} corrige={view.corrige === true} />;
   }
   return <ClientSpace view={view} token={token} mode="client" pdfHref={view.pdf ? `/devis/accepter/${token}/pdf` : null} />;
 }
 
 /** Lien d'un devis modifié depuis l'envoi, classé « Perdu » ou renvoyé depuis : pas d'impasse, l'entreprise reste joignable. */
-function InvalidLink({ company, number, token }: { company: AcceptCompany; number: string | null; token: string }) {
+function InvalidLink({
+  company,
+  number,
+  token,
+  nouvelleVersion,
+  corrige,
+}: {
+  company: AcceptCompany;
+  number: string | null;
+  token: string;
+  nouvelleVersion: boolean;
+  corrige: boolean;
+}) {
+  // Devis corrigé puis renvoyé (décision du patron du 17.11.2026) : la même page, avec des mots qui le disent.
+  const renvoye = nouvelleVersion ? texteNouvelleVersion(number, company.name, corrige) : null;
   return (
     <main className="vitrine flex-1 pb-16" style={vitrineStyle(company)}>
       <EnTete company={company} number={number} />
       {/* Colonne étroite alignée sur l'en-tête : le message se lit d'un trait. */}
       <div className={cn(containerClass, "pt-6 lg:pt-10")}>
         <div className="max-w-[720px] space-y-6">
-          <TitleBlock title="Ce lien n'est plus valable" subtitle={number ? `Devis n° ${number}` : null} />
+          <TitleBlock title={renvoye?.titre ?? "Ce lien n'est plus valable"} subtitle={number ? `Devis n° ${number}` : null} />
           <Panel>
             <div className="flex items-start gap-3">
               <Link2Off aria-hidden className="mt-0.5 size-5 text-muted" />
               <div className="min-w-0">
                 <p className="text-body text-fg">
-                  {number ? `Le devis n° ${number}` : "Ce devis"} a pu être modifié ou renvoyé depuis : ce lien ne permet plus de le consulter.
+                  {renvoye?.phrase ?? `${number ? `Le devis n° ${number}` : "Ce devis"} a pu être modifié ou renvoyé depuis : ce lien ne permet plus de le consulter.`}
                 </p>
-                <p className="mt-1 text-body text-muted">Demandez-en une nouvelle version à {company.name} : votre demande lui parvient aussitôt.</p>
+                <p className="mt-1 text-body text-muted">
+                  {renvoye?.suite ?? `Demandez-en une nouvelle version à ${company.name} : votre demande lui parvient aussitôt.`}
+                </p>
               </div>
             </div>
             <NewVersionRequest token={token} className="mt-4" />

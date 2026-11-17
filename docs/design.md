@@ -1339,6 +1339,7 @@ Description de la page : « Réglages de l'équipe, de la collecte et de cet app
 - **Réduction des animations** (`prefers-reduced-motion`) : tout est instantané, règles déjà posées dans `globals.css` (transitions de vue à 0 s, point du chargement immobile au milieu, pas de cran). Toujours `motion-reduce:animate-none` sur une autre animation.
 - Ce qui attend reste immobile : squelettes statiques, sans pulsation ; mètre de l'accueil sans mouvement.
 - Quand une action fait disparaître ce qu'on regardait (« Répondu », date de début enregistrée, décision du Tri, visa d'une liasse), le focus va au titre ou à l'avis suivant (`tabIndex={-1}`) et une zone `aria-live="polite"` dit ce qui s'est passé (« Noté. Prochaine chose à faire : … », « Date enregistrée. », le message de la barre du pouce).
+- **Le message de retour** (`src/kit/message.tsx`, règle 5, depuis le 17.11.2026 : le patron travaille au téléphone, souvent d'une main) : un message qui porte une action (« Annuler », « Réessayer ») reste **au moins 10 s**, puis part au **premier appui ailleurs**, **30 s au plus** (ou la durée plus longue que l'écran donne) ; un appui ailleurs pendant les 10 premières secondes le fait partir à 10 s. L'appui compte à la fin du clic, hors de la bande : rien ne bouge sous le doigt. Un message sans action reste 3,6 s. Il attend toujours sous le pointeur ou le focus (10 s au plus) et sous un panneau qui en dépend ; zone `aria-live="polite"`, entrée sans mouvement avec `prefers-reduced-motion`. Le tour guidé garde sa règle : jusqu'au geste suivant (§ 17).
 - Focus visible partout : anneau `accent` de 2 px, décalage 2 px (déjà global via `:focus-visible`). Ne jamais mettre `outline-none` sans remplacement.
 - Cibles tactiles : 44 px au doigt (`pointer: coarse` : boutons, champs, onglets de filtre, pastilles d'état du registre, éléments de menu, liens de retour et d'en-tête de panneau du kit), 48 px pour le bouton principal moyen, 64 px dans la barre du pouce (88 px pour le principal en Soleil), 52 px pour un interrupteur d'entreprise du Tri ; 40 px à la souris (§ 10). Liens prescrits à 44 px : « Plan publié », « Remplir », « Compléter la fiche », « Remplir la feuille », « Voir les sources » et le lien de la marque. Seuls les liens en ligne dans un paragraphe y échappent (relevé du 3 nov. sur le Tri, l'accueil, À valider et la fiche de Crissier : le seul est « l'Agenda » de « Cette semaine »). Une case à cocher garde ses 16 px : c'est son libellé qui fait la cible de 44 px (« Même signataire pour les 5 », « Soleil »).
 - `aria-current="page"` sur la navigation active (fait par le shell, `FilterTabs` et les pastilles d'état du registre) ; l'onglet d'origine allumé ne l'a pas (§ 6) ; `aria-current="true"` sur la case active d'un cartouche ; `aria-pressed` sur un interrupteur d'entreprise du Tri et le bouton Soleil (« Retirer » et « Remettre » d'une liasse changent de libellé : pas d'`aria-pressed`, qui se lirait à l'envers). Un libellé pour chaque champ (`Field`). Groupes de choix (feuilles du Suivi, de l'envoi du devis, du début des travaux) : vrais `<input type="radio">` visuellement masqués dans un `<fieldset>` avec sa `<legend>`, l'anneau de focus sur la carte ; « Affichage » et la feuille « Je travaille pour » sont des `radiogroup` ; le menu du sélecteur d'entreprise, des `menuitemradio` avec `aria-checked`. Après un choix d'entreprise, une zone `aria-live="polite"` dit « Vous travaillez pour MS Charpente. » (§ 6).
@@ -1611,7 +1612,7 @@ Sur la fiche du devis, la ligne « Lieu des travaux » (`site-row.tsx`) : vignet
 
 Bouton secondaire « Voir comme le client » (`Eye`) dans l'en-tête de la fiche d'un devis prêt. La page `/apercu/devis/[quoteId]`, hors du cadre de l'application (session exigée), montre l'espace client tel qu'il partirait maintenant : version courante, validité comptée depuis aujourd'hui, signature d'avance active, lieu des travaux, PDF de `/api/devis/{id}/pdf?apercu=1` (daté d'aujourd'hui, comme la page).
 
-- En haut, un bandeau `border-b border-line bg-surface-2 text-small` : « Aperçu : votre client verra cette page. Rien n'est compté ni envoyé. » et le bouton `sm` « Revenir au devis ».
+- En haut, un bandeau `border-b border-line bg-surface-2 text-small` : « Aperçu : votre client verra cette page. Rien n'est envoyé, et votre visite ne compte pas comme une ouverture. » (la phrase du panneau d'envoi) et le bouton `sm` « Revenir au devis ».
 - Les formulaires sont remplacés par des blocs inertes (`preview-blocks.tsx`) : cadre de signature en pointillé sur plaque blanche (filets fixes du vrai cadre), case d'accord et « Accepter le devis » désactivés, « Dans l'aperçu, rien ne peut être signé. », question désactivée.
 - Aucun formulaire, aucune consultation comptée ; seule écriture, la localisation de l'adresse du client que l'envoi ferait ; `noindex`, `no-referrer`.
 
@@ -1719,3 +1720,177 @@ Sur une lettre postée restée sans réponse, la carte « La relancer » porte �
 ### La lettre partie garde sa civilité
 
 L'aperçu d'une lettre déjà partie suit la civilité et la date de son départ (`apercuAvecCivilite`, `src/lettres/apercu-civilite.ts`), comme le PDF qui la réimprime ; la civilité choisie aujourd'hui ne vaut que pour une lettre pas encore partie. Une lettre postée se réimprime depuis « Plus » (« Réimprimer la lettre (PDF) », datée du jour de la poste).
+
+## 16. Le devis (lot 5, écrans v4)
+
+### Une feuille qui enregistre se referme en enregistrant
+
+Dans une feuille qui règle quelque chose (« Pour ce devis » : rabais, escompte, introduction, conditions, validité), **refermer enregistre**, comme le reste de la page du devis : ✕, Échap ou un toucher sur le voile valent « C'est noté » dès qu'un champ a changé ; rien de tapé, la feuille se ferme simplement. Rien ne se perd en silence.
+
+- **Refusé à la fermeture** (rabais de 150 %, coupure du réseau, validité illisible, devis changé ailleurs) : la fenêtre native est déjà fermée quand la feuille l'apprend ; elle se cache le temps de l'enregistrement et **se rouvre**, la saisie intacte et le refus affiché au-dessus de « C'est noté ». Jamais une feuille « ouverte » pour la page et invisible à l'écran (`pour-ce-devis.tsx` : `ouvert && !cachee`).
+- **Le refus ne vaut que pour la saisie refusée** : dès qu'un champ change, il s'efface et ✕ redevient « enregistrer » (`refusAffiche`, `pour-ce-devis-regles.ts`).
+- **Le seul cas où ✕ ne garde pas** : la saisie est encore exactement celle qui vient d'être refusée. La feuille se ferme et le message de la page le dit : « Changements non gardés : le devis reste comme avant. » ; « Ne pas garder ces changements » (sous « C'est noté », seulement après un refus) dit la même chose (`aLaFermeture`).
+- Un devis chez le client : la feuille « Ce devis est chez le client » prend la main (sa propre réponse) ; la feuille réglée la rend à la page.
+- Le kit ne change pas : `Panneau` ferme toujours sa fenêtre puis appelle `onFermer` ; c'est la feuille qui décide d'enregistrer, de se rouvrir ou de le dire.
+
+### L'envoi et ce qui l'interrompt
+
+- **Un prix manquant réglé reprend l'envoi** : après « Donner le prix », « Retirer le poste » ou « En faire une option » lancés par « Envoyer au client », l'envoi repart de lui-même une fois le devis relu (`repriseDeLEnvoi`, `cle.ts`). Le dernier bouton (« Envoyer l'e-mail », « Créer le lien », « Je l'ai remis ») reste la seule confirmation.
+- **La manière proposée d'office** (`vueDEnvoi`) : un renvoi après correction reprend celle du dernier envoi ; un premier envoi ouvre l'e-mail quand il est réglé et que le client a une adresse valable ; sinon le choix. « Autre manière » ramène toujours au choix.
+- **Une question du client qui attend passe avant la relance** : l'en-tête dit « Le client a posé une question le … : répondez-lui. » et le bouton principal est « Répondre » (`questionQuiAttend`, `phraseQuestionQuiAttend` : `src/quotes/question-attente.ts`, la règle des listes). La liste et la fiche du client disent « Question du … : répondez-lui » ; l'accueil n'a qu'une ligne pour ce devis. « Question traitée » ne se défait pas ; « Répondre » reste là tant que la réponse n'est pas partie.
+- **Chercher un numéro de devis** (« 2026-001 », son début, avec le sigle) : la carte des devis passe en premier (`ordreDesFamilles`) ; seul l'ordre d'affichage change.
+
+### Le devis sur plans (dans la nouvelle interface)
+
+- **Partir des plans se fait sur place**, dans la feuille du nouveau devis : « Partir des plans » ouvre le dépôt (choisir ou glisser ; PDF, JPEG, PNG ou WebP, 50 Mo par plan, 100 Mo en tout, 20 plans au plus), les travaux à chiffrer (dictée possible) et, depuis un chantier, le plan publié et les plans gardés du dossier. Jamais l'ancien écran.
+- **Un seul geste lance la lecture** : « Créer le devis et lancer la lecture » dit ce qu'il fait, se verrouille au premier appui (`UnSeulDepart`, `nouveau/plans.ts`) et ne part jamais deux fois. Un dépôt raté ou un refus avant toute création rend la main et retire les plans déposés.
+- **La lecture se suit sur la page du devis** (`CarteLecture`, `lecture-vue.tsx`) avec la phrase du serveur ; la page se met à jour seule (`SuiviDeLecture` : 4 s, puis plus lent jusqu'à 20 s, rien onglet caché, une seule relecture à la fin). « Arrêter la lecture » demande d'abord (les plans sont effacés, les postes restent).
+- **Échec ou interruption : deux issues**, « Joindre les plans à nouveau » (devis repris, feuille des plans ouverte) et « Taper mes postes » (devis repris, premier poste ouvert). Plans joints illisibles sur un devis commencé : « Garder mes postes ».
+- **Joindre des plans** à un devis commencé à la main : sous les postes (« Des plans ? … Joindre des plans »), dans « ⋯ » et dans « Ce que l'IA a compris » ; leurs postes s'ajoutent aux postes tapés.
+- **Un devis signé reprend ce que montrait « Chantier signé »** :
+  - **« La signature »** (`signature-vue.tsx`) : signé en ligne, le jour et l'heure, la signature du client (« Signature non conservée » si l'image manque), celle du patron signée d'avance quand elle est figée avec l'envoi signé, les options choisies par leur nom ; signé sur papier, on le dit à la place. C'est la seule preuve visible d'une signature en ligne.
+  - **« Début des travaux »** : trois lundis proposés d'un appui (`startChoices`), la date libre, « Changer », « Effacer » (`setWorksStart`, `effacerWorksStart`) ; « Prévenir le client » ouvre la messagerie du patron avec le message prêt (`mailto:`) : il l'envoie lui-même, l'application n'envoie rien.
+  - **« Itinéraire »** quand le lieu des travaux est connu.
+  - Abandonnés, décoratifs : la coupe, le rang dans le mois, l'assise.
+  - **Leur place** : « La signature » et « Début des travaux » viennent juste sous « Signé, donc verrouillé », avant « Chez le client » et les postes (au téléphone comme en tête de la colonne de gauche à l'ordinateur) : c'est ce qu'on vient chercher sur un devis signé.
+  - **Les options signées** se lisent dans la preuve telles que le client les a vues (`optionsSignees`, `[quoteId]/options-signees.ts`), pas comme des rangs.
+
+#### Ce que le premier passage au navigateur a réglé (17.11.2026)
+
+- **La feuille vient à l'écran** : toucher « Partir des plans » amène le dépôt à l'écran (il s'ouvrait sous le pli au téléphone) ; un refus au lancement est amené à l'écran lui aussi. Mouvement réduit respecté.
+- **Chaque refus là où l'on regarde** : un plan refusé sous la liste des plans (le fichier nommé ; « 20 plans au plus : 2 plans ne sont pas ajoutés. ») ; des travaux non décrits sous leur champ ; un refus du serveur avant création finit par « Rien n'est créé, les plans déposés sont retirés. ».
+- **Ce qui est déjà là d'abord** : le plan publié et les plans du dossier passent avant le choix des fichiers ; le choix dit alors « Ajouter d'autres plans ». À l'ordinateur, « ou les glisser ici », et « Lâchez les plans ici » pendant le survol.
+- **Un chemin de retour** : « Pas de plans, finalement ? Créer le devis sans plans ».
+- **Une carte ne redit pas son titre** (`sansRedite`, `lecture-vue.tsx`) : « L'IA lit les plans » puis « Comptez quelques minutes… », « La lecture des plans a échoué » puis « Plan illisible. … ». Pendant la lecture d'un devis neuf, « Postes » dit « Les postes lus sur les plans viendront ici, avec vos prix. ».
+- **Typographie** : une espace fine insécable avant « ? » et « ; » dans les phrases qui peuvent se couper ; un lien dans une phrase garde sa zone de toucher par son remplissage (`inline py-3`) sans gonfler l'interligne.
+
+#### Ce que la relecture du 17.11.2026 a réglé
+
+- **Une coupure pendant la création n'est pas un refus** (`issueDeLaCreation`, `apresVerification`, `nouveau/plans.ts`) : la réponse perdue laisse le bouton verrouillé ; l'écran dit « On ne sait pas si le devis est créé » et mène à Chantiers › Devis, jamais « Réessayer la création ». Les plans ne sont retirés qu'une fois sûr que rien n'est créé. L'écran vérifie seul (`verifierLaCreation`, `lireLeDevisDuDossier`) : un devis trouvé s'ouvre, plusieurs se listent (`DevisDuDepotListe`) ; « aucun » est revérifié trois fois, espacées (la création peut encore être en route), avant « Rien n'a été créé » et le bouton rendu ; sans réponse, « Réessayer la vérification » et « Voir dans Chantiers › Devis ».
+- **Des plans qui ont déjà servi** : la phrase du serveur telle quelle (« Ces plans ont déjà servi : c'est le devis n° … »), le lien vers ce devis dessous, et ses plans ne sont pas retirés.
+- **Joindre des plans prend la même pièce que Partir des plans** (`DepotDesPlans`), avec la même mise en garde sans prix et son lien vers les prix (`SansPrix`, `plans-vue.tsx`).
+- **L'étape du dépôt est dite aux lecteurs d'écran** (`AnnonceDuDepot`, une zone `role="status"` toujours là), dans les deux feuilles.
+- **Le suivi de la lecture ne tourne jamais en double** (une interrogation à la fois) et s'arrête si le devis a été supprimé : « Ce devis n'existe plus. », avec « Retour aux devis » (`DevisDisparu`, `lecture-vue.tsx`).
+- **« Effacer » le début des travaux propose « Annuler »**, qui remet la date telle qu'elle était, même vieille de plus d'un mois (le jeton du serveur, `remettreWorksStart`).
+- **« Prévenir le client » sans adresse sûre** (plusieurs adresses, caractères douteux) : le lien part sans destinataire, et on le dit (« Pas d'adresse e-mail sûre pour ce client : vous la choisirez dans votre messagerie. »).
+- **L'en-tête après une correction annulée** dit « Le devis est comme le client l'a reçu, mais son lien ne vaut plus : renvoyez-le. » (`phraseRenvoi`, `cle.ts`) ; dans l'envoi, seul « Autre manière » est un lien, « Comme la dernière fois : … » se lit.
+
+
+#### Pendant la préparation des plans (« Partir des plans »)
+
+- **Le devis naît « lecture en cours »**, verrouillé, et se suit seul. Tant que les plans se préparent (plan publié, plans du dossier), la carte dit **« Les plans se préparent »** (le titre du serveur, `devis.lecture.titre`) et l'en-tête « Les plans se préparent : la lecture par l'IA commence ensuite d'elle-même. » Rien ne dit « continuer à taper ». Quand la lecture part, le suivi relit la page une fois (`etatSuivi` : « preparation » puis « en_cours »).
+- **« Arrêter la préparation »** demande d'abord : « Les plans sont effacés ; le devis reste, vide, et aucun poste ne sera lu. » On ne dit pas que rien n'est payé : la lecture peut partir à l'instant où l'on touche. Après : « Préparation arrêtée : les plans sont effacés. Le devis est vide : tapez vos postes, ou joignez des plans. »
+- **Une préparation ratée ou interrompue** : le devis reste, en échec, avec « La préparation des plans a échoué » (ou « … a été interrompue ») et ses deux issues. Juste après « Créer le devis et lancer la lecture », l'écran ouvre ce devis et le message dit « Le devis est créé, mais la préparation des plans a échoué : … » (`messageApresCreation`). « Rien n'est créé, les plans déposés sont retirés. » ne se dit que pour un refus avant toute création.
+- **Les deux issues se nomment comme leurs boutons** (« Joindre les plans à nouveau », « Taper mes postes ») : « Plan illisible. Aucune lecture n'a eu lieu : joignez les plans à nouveau, ou tapez vos postes. » ; interrompue : « Aucun plan n'a été lu : joignez les plans à nouveau, ou tapez vos postes. » Jamais « reprenez le devis » : on y est. Le rattrapage du matin (la préparation interrompue passée en échec) ne redit ni « Préparation des plans » ni « aucun plan lu » : en-tête « La préparation des plans a échoué : elle a été interrompue avant la lecture. », carte « Elle a été interrompue avant la lecture : aucun plan n'a été lu. Joignez les plans à nouveau, ou tapez vos postes. » (`sansRedite`, `raisonDeLaPreparation`).
+- **Les devis trouvés après une coupure** disent chacun « les plans se préparent » ou « l'IA lit les plans ». Les listes (Chantiers › Devis, « Vos devis ») disent la même chose que la page, avec la même règle (`lectureDuDevis`) : « Les plans se préparent », « La préparation des plans a échoué », « La préparation des plans a été interrompue ».
+
+#### Ce que le second passage au navigateur a retouché (17.11.2026)
+
+- **Les revérifications se comptent à l'écran** (`phraseDeReverification`, `nouveau/plans.ts`) : après le premier « aucun », « Pas de devis pour l'instant : il est peut-être encore en train de se créer. On revérifie (1 sur 3)… », puis 2, puis 3. Une même phrase pendant une trentaine de secondes faisait croire l'écran figé. Le bouton bloqué se justifie en mots simples (`BOUTON_BLOQUE`).
+- **Les devis trouvés ne disent pas tous « l'IA lit les plans »** : le cadre passe du ton d'alerte au ton neutre (« Les devis sont bien créés. Ouvrez celui que vous voulez : »), et chaque devis de la liste porte son numéro en lien, puis son entreprise et son état dessous, dans une seule cible d'au moins 44 px (`DevisDuDepotListe`).
+- **« Ce devis n'existe plus. » couvre la page** (`DevisDisparu`, voile et carte en bas au téléphone, au centre sur ordinateur) : en bandeau, la carte « L'IA lit les plans » et « Arrêter la lecture » restaient touchables dessous. Le seul geste proposé est « Retour aux devis », en bouton principal.
+
+## 17. « Faire le tour » (lot 6, écran v4)
+
+Un bouton facultatif sous la phrase du matin (`_tour/bouton-tour.tsx`, variante `encre`, 48 px) : « Faire le tour » et « 12
+chantiers à décider, le plus pressé d'abord » ; absent quand rien ne presse. L'écran (`/tour`, plein écran) passe en revue, une
+à la fois, douze cartes au plus : les appels d'offres à décider et les chantiers à trier qui ferment **d'ici après-demain**
+(décision du patron, 17.11.2026 : `TOUR_JOURS_DEFAUT = 2`, la constante de `lecture-tour.ts` et le défaut de la base, la même valeur pour la lecture, la suite, le bouton de l'accueil et
+l'écart groupé ; « Se termine bientôt » garde ses 7 jours), encore à
+décider pour l'entreprise affichée (la règle de Nouveau), le jour d'échéance le plus proche d'abord, puis la meilleure note,
+puis l'heure. La base choisit et range (`tour_du_jour`, `lireTourDuJour`) ; le bouton lit son total, l'écran ses lignes
+(`_tour/tour-du-jour.ts`) : le même nombre.
+
+Décisions du patron (17.11.2026) : **les bons d'abord, les mal notés en une carte** ; **« Passer » partout**. La base rend les
+bons (notés 3 ou plus pour au moins une entreprise du choix, ou pas encore notés) et, à part, la carte groupée des chantiers
+pressés notés 2 ou moins (`tour_du_jour`, migration `20261117470000`). Le bouton de l'accueil compte les bons, douze au plus ;
+sans aucun bon mais avec des mal notés, il dit « 53 chantiers mal notés à écarter » ; ni l'un ni l'autre, pas de bouton.
+
+- **La carte groupée**, après les cartes (ou seule) : le nombre en gros (56 px), « chantiers qui ferment d'ici après-demain,
+  notés 2 sur 5 ou moins pour Chauffage » (ou « pour chacune de vos entreprises »), la liste dépliable (les cinquante premiers, « et 97 autres »), « Les
+  écarter tous ? ». « Les laisser dans la liste » est le bouton principal ; « Oui, les écarter » est secondaire et, au-delà de
+  vingt, en deux temps (« Confirmer : écarter les 147 »). La base écarte exactement la carte lue (son nombre, son empreinte) ;
+  carte périmée : « La liste a changé : rechargez. La carte se met à jour. », rien n'est écrit, la carte se relit. Après
+  l'écart, le message avec « Annuler » reste jusqu'à ce que l'on quitte la fin du tour (dix minutes au plus), souris dessus ou
+  non ; « Annuler » défait tout en une écriture.
+
+- En haut : « Quitter » (pastille blanche, toujours visible, collée en haut) et « 4 sur 12 » ; la barre d'avancement (traits
+  de 5 px : faits en `action`, celui en cours à l'encre, à venir en `carte-2`).
+- La carte (rayon 28 px) : « Appel d'offres, GE » et l'échéance qui dit de quoi c'est la fin (« Offre à rendre demain 12 h »,
+  « L'enquête finit après-demain », orangée à 3 jours ou moins) ; le lieu en 30 px (36 sur ordinateur), **lien vers la page du
+  chantier** (son retour ramène au tour, à la même carte) ; ce qui se fait ; les entreprises avec leur note sur 5 (vertes à 4
+  et 5) et la raison de la meilleure ; qui a déposé (« Adjudicateur : … », « Maître d'ouvrage : … », « Requérant : … », sinon
+  l'architecte). Sous 704 px de haut, la carte se resserre (une étiquette puis « +4 », objet sur deux lignes) : la question et
+  les boutons restent à l'écran, et la question remonte au-dessus de la barre et du message.
+- La question en 24 px nomme pour qui : l'entreprise choisie, sinon celles que « Oui » garde d'un appui (cochées d'avance,
+  notées 4 ou 5) ; toutes : « pour tout le groupe ».
+- Les réponses, 56 px : **Oui** (principal), **Non**, **Passer** ; dessous, en lien discret, « Revoir à une date » quand une
+  date de report existe. Téléphone : une barre fixée en bas ; ordinateur : une rangée sous la question. Après chaque changement
+  de carte, les appuis sont ignorés 600 ms ; pendant l'écriture, le bouton du geste dit « Enregistrement… ». Avec « Toutes »,
+  « Oui » garde d'un appui pour les entreprises nommées (message « … gardé pour Charpente », « Changer », « Annuler ») ; le
+  panneau « pour qui » ne s'ouvre d'office que si personne n'est nommé. « Non » ouvre les raisons seules (« Pas pour nous :
+  pourquoi ? »), « pour qui » replié derrière « Modifier pour qui ». Le message reste jusqu'au geste suivant, dix minutes au
+  plus ; « Annuler » dit « Ecublens est de nouveau à trier. ».
+- Les cartes passées sont gardées sur l'appareil pour la journée (stockage local, lecture protégée) : « Quitter » puis revenir
+  reprend où l'on s'était arrêté ; elles reviennent au tour du lendemain, ou par « Revoir les chantiers passés ».
+- La fin compte juste (une décision annulée compte comme passée) : « Rien n'a été décidé. » (sans rond coché) ; « 3 décisions
+  prises sur 5. » ; s'il reste des décisions pressées, « Il en reste 14 qui pressent. » et **« Continuer : les 12 suivantes »**
+  en premier bouton ; « Le plus pressé est fait. » seulement quand plus rien ne presse, avec les nombres de la phrase du matin.
+
+Second passage au navigateur (17.11.2026) :
+
+- **Le tour en cours se garde dans l'onglet** (`_tour/en-cours.ts`, stockage de session, lecture protégée) : le nom du chantier
+  puis son retour, ou « Quitter » puis revenir, reprennent le même tour à la même carte, avec son avancement (« 4 sur 12 ») et
+  son bilan. Une décision annulée y compte comme passée et rejoint les passées du jour. Un tour fini ne se reprend pas.
+- **La suite du tour** : quand toutes les cartes lues sont passées aujourd'hui et que la base en a d'autres, l'écran lit la
+  suite (`lireSuiteDuTourAction`, lecture seule) ; jamais « Rien de pressé aujourd'hui » tant que la base compte des bons.
+- **Petit téléphone** : la carte resserrée passe par la variante nommée `serre:` (`@custom-variant serre`, `globals.css`,
+  moins de 704 px de haut). Règle : jamais de classe Tailwind composée dans le code (`${X}:hidden`) ; Tailwind ne produit que
+  les classes écrites en entier.
+- **Carte groupée** : la liste dépliée défile dans la carte (34 % de la hauteur au plus), « et 3 autres » au bout ;
+  « Masquer la liste » une fois ouverte ; une carte périmée garde son message (« La liste a changé entre-temps : rien n'a été
+  écarté. La carte est à jour, vérifiez le nombre. ») au-dessus de la carte relue ; la confirmation vaut pour l'empreinte lue ;
+  « Annuler » de l'écart groupé le retire du bilan de la fin.
+- **La fin** ne mêle plus les cartes et l'écart groupé : « 53 chantiers notés 2 sur 5 ou moins écartés. » en titre quand aucune
+  carte n'a été décidée, sinon en tête du texte. « Passer » dit « il reviendra au tour de demain », comme la fin.
+- **Les raisons** d'un panneau (une `Option` sans icône) ont un cadre de bouton (bord `filet`, fond `carte`, 56 px). Sur
+  ordinateur, « Revoir à une date » passe sous la rangée des trois réponses.
+
+Dernier tour de corrections (relecteur et ergonome, 17.11.2026, sans navigateur — à revoir à l'écran) :
+
+- **La clé de l'écran** ne dépend pas d'une lecture réussie (`cleEcranTour` : le jour de la base, sinon celui de Zurich, et
+  l'entreprise) : une relecture manquée après un geste garde la carte et dit « Relire ».
+- **Tout passé aujourd'hui** : le tour vide dit « Vous les avez passés aujourd'hui. », « 5 chantiers ferment encore d'ici
+  après-demain. » et « Revoir les chantiers passés » (jamais « Rien de pressé aujourd'hui »).
+- **La fin** : « 142 chantiers ferment encore d'ici après-demain (les 12 passés compris). », « Continuer : 12 chantiers de
+  plus ». Les passées qui ferment aujourd'hui sont dites à part : « 3 chantiers passés : 2 reviendront au tour de demain, 1 ferme
+  aujourd'hui et ne reviendra pas. »
+- **« Passer »** d'un chantier qui ferme aujourd'hui : « Chêne-Bougeries passé. Il ferme aujourd'hui à 16 h : il ne reviendra
+  pas. » (« L'enquête finit aujourd'hui » pour une mise à l'enquête).
+- **La question** dit « On le garde pour vos 5 entreprises ? » ; dessous, pour une mise à l'enquête, une ligne discrète
+  (`encre-2`) annonce les lettres avant l'appui : « Une lettre par entreprise se prépare, pour Chauffage et Charpente. Rien
+  n'est envoyé. » Rien pour un appel d'offres. Le geste ne change pas.
+- **La carte groupée** : en haut « Pour finir » (pas « 12 sur 12 ») ; chaque ligne dit la commune, l'objet court, la sorte et
+  l'échéance, et la note de l'entreprise choisie avec son nom (« Charpente 1/5 », jamais la 5/5 d'une autre) ; avec « Toutes »,
+  la meilleure, « au mieux ». La ligne ouvre la page du chantier ; son retour ramène à la carte groupée (le tour fini est gardé
+  dans l'onglet, `cleGroupee`). Ouverte, la liste remet la question à l'écran (24 % de la hauteur sur petit téléphone).
+  « Annuler » de l'écart dit « Écart annulé : les 124 chantiers sont de nouveau à trier. » ; en partie, avec les nombres de la
+  base (`tri_annuler_gestes`, migration `20261117500000` : un geste par entreprise) : « 4 écarts annulés, 1 l'était déjà. »,
+  « Écart annulé, sauf 2 décisions reprises depuis : elles restent telles quelles. » ; un autre refus (un droit, une décision de
+  l'ancien Tri, une offre déposée) : rien n'est défait, la phrase de la base telle quelle. La note d'une ligne ne compte que les
+  entreprises choisies qui l'ont encore à trier (`choisie`, comme `note_tri`).
+- **Une lettre qui a pu partir** (ouverte dans la messagerie, imprimée, exportée en Word) garde son chantier hors de la carte
+  groupée : une carte ordinaire, même notée 2 ou moins. Elle dit pourquoi elle est là, en nommant l'entreprise de la lettre
+  (`lettreAPuPartir`, `lettresAPuPartirPour`, migration `20261117510000`) : « Noté 1 sur 5 pour Charpente : il est là parce que
+  sa lettre a peut-être déjà été envoyée. » ; plusieurs : « … leurs lettres ont peut-être déjà été envoyées. »
+- **Le panneau « Non »** en « Toutes » nomme les bien notées : « Pour vos 5 entreprises, Charpente (5/5) comprise » (plus
+  « dont 1 notée 4 ou 5 »).
+- **La reprise** le dit : « Vous reprenez à la carte 4 sur 12. » (message sans action) ; le bouton de l'accueil dit « Reprendre
+  le tour (4 sur 12) » quand un tour est commencé dans l'onglet (`_tour/libelle-tour.tsx`, lu après l'arrivée de la page).
+- **Les raisons** du panneau « Non », dans le tour, sur deux colonnes : tout tient à 360 × 640 sans défiler.
+- **La barre d'avancement** : une passée est en `filet-fort`, pas dans la couleur d'une décision.
+- **Petites choses** : la commune s'affiche avec ses majuscules (« Le Vaud », « Chêne-Bougeries » ; la donnée ne change pas) ;
+  le lien du lieu a une surface d'appui de 49 px ; la raison qui répète l'objet ne se montre pas.
+- **Kit, règle 5** : la pause a trois causes, `survol`, `clavier`, `panneau` (`effetDeLaPause`). Un message tenu
+  (`partAuToucher: false`) ignore le survol, mais le focus clavier le tient, sans plafond ; un message ordinaire se met en pause
+  au survol et au clavier, 10 s au plus.

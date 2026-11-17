@@ -15,6 +15,7 @@ import { sigleDevis } from "@/quotes/sigle";
 import { TRI_BATCH } from "@/triage/config";
 import { triageAViser } from "@/triage/liasses";
 import { DAY_COUNT_KEYS, GESTE_ORDER, type DayCountKey, type Geste, type GesteAction, type GesteKind, type TriDecision, type TriProgress } from "./types";
+import { lienDuDevis } from "@/quotes/lien-du-devis";
 
 // Règles du plan du jour, sans accès à la base : progression du tri, textes de chaque chose à faire, classement, décompte.
 // Lues par l'accueil, la mise en page (pastilles), l'alerte du matin et les tests.
@@ -346,7 +347,7 @@ function companyRefs(ids: (string | null)[], ctx: Context): Geste["companies"] {
 
 // Liens de l'accueil vers une fiche qui sait revenir (décision 7b) : le retour mène à l'accueil.
 function quoteHref(quote: { id: string; company_id: string }) {
-  return `/entreprises/${quote.company_id}/devis/${quote.id}?depuis=accueil`;
+  return lienDuDevis(quote.id, "accueil");
 }
 
 /** « MS 2026-002 » (sigle du sceau de l'entreprise) ; sans sceau connu, « n° 2026-002 ». */
@@ -660,12 +661,12 @@ export function offreGardeeGeste(row: GestureRow, kept: PlanKept, ctx: Context):
     // coupe se fait une seule fois, entre deux mots.
     title: `${OFFRE_PREFIX}${displayHeading(kept.project, { max: Math.min(60, TITLE_MAX - OFFRE_PREFIX.length) })}`,
     shortLabel: UNIT_LABELS.offreGardee[0],
-    detail: started ? `Gardé au tri ${decided}. Brouillon commencé, à compléter.` : `Gardé au tri ${decided}.`,
+    detail: started ? `Gardé au tri ${decided}. Offre commencée, à compléter.` : `Gardé au tri ${decided}.`,
     due: deadline ? fenetre(deadline, "Délai d'offre") : row.due_on ? fenetre(row.due_on, "Délai d'offre") : null,
     eventAt: row.event_at,
     companies: companyRefs(kept.company_ids, ctx),
     primary: started
-      ? { label: "Ouvrir le brouillon", href: `${href}/offre/${started.company_id}?depuis=accueil` }
+      ? { label: "Ouvrir l'offre", href: `${href}/offre/${started.company_id}?depuis=accueil` }
       : { label: "Préparer l'offre", href: `${href}?depuis=accueil#offres` },
     tone: toneOf(deadline ?? row.due_on, ctx.today),
   };
@@ -716,7 +717,7 @@ export function feuilleGeste(
     ...base("mise_en_route", "mise_en_route"),
     title: clip(one ? `Remplissez la fiche ${ofName(one.name)}` : `Remplissez la feuille des ${incomplete.length} entreprises`, TITLE_MAX),
     shortLabel: "la feuille des entreprises à remplir",
-    detail: holes > 0 ? phraseFeuille(holes, counts.profile_holes_drafts) : `Il manque ${manquesTexte(manques)} : vos lettres auraient des trous.`,
+    detail: holes > 0 ? phraseFeuille(holes, counts.profile_holes_drafts) : `Il manque ${manquesTexte(manques)} : vos lettres auraient des passages à compléter.`,
     companies: companyRefs(
       incomplete.map((i) => i.company.id),
       ctx,
@@ -854,7 +855,7 @@ export function brouillonsGeste(count: number): Geste | null {
     ...base("brouillons", "brouillons"),
     title: `Relisez ${lettres} à partir`,
     shortLabel: lettres,
-    detail: "Aucun trou.",
+    detail: "Rien à compléter.",
     primary: { label: "Relire", href: "/a-valider?vue=lettres" },
   };
 }

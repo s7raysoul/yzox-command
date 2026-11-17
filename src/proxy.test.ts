@@ -96,7 +96,7 @@ test("le proxy voit toute adresse sous /devis, images comprises, quelle que soit
   }
   // Les images de l'outil (public/) aussi : sur un hôte client, elles ne doivent jamais être servies. Seules les photos
   // d'ambiance (montrées au client) et les fichiers de Next et de Netlify restent hors du proxy.
-  for (const chemin of ["/icon.png", "/apple-icon.png", "/icon-512.png", "/icon-maskable-512.png", "/plan/sans-vue.svg", "/tri/vide.svg", "/apple-touch-icon.png"]) {
+  for (const chemin of ["/icon.png", "/apple-icon.png", "/icon-512.png", "/icon-maskable-512.png", "/icon-192.png", "/apple-touch-icon.png"]) {
     assert.ok(filtre.test(chemin), chemin);
   }
   for (const chemin of ["/ambiance/carrelage.jpg", "/_next/static/x.js", "/_next/image", "/.netlify/functions/daily"]) assert.equal(filtre.test(chemin), false, chemin);
@@ -189,7 +189,7 @@ async function sansReseau<T>(faire: () => Promise<T>) {
 test("hôte client : accueil, connexion, /auth, /api, manifeste, service worker, images de l'outil et pages de l'équipe → page neutre", async () => {
   await avecVariables(APP, () =>
     sansReseau(async () => {
-      for (const chemin of ["/", "/login", "/auth/confirm", "/api/agenda.ics", "/manifest.webmanifest", "/sw.js", "/icon.png", "/apple-icon.png", "/icon-512.png", "/plan/sans-vue.svg", "/devis/nouveau", "/chantiers", "/kit", "/a-valider", "/_lien-introuvable", "/Devis/accepter/abc"]) {
+      for (const chemin of ["/", "/login", "/auth/confirm", "/api/agenda.ics", "/manifest.webmanifest", "/sw.js", "/icon.png", "/apple-icon.png", "/icon-512.png", "/icon-192.png", "/devis/nouveau", "/chantiers", "/kit", "/a-valider", "/_lien-introuvable", "/Devis/accepter/abc"]) {
         for (const method of ["GET", "POST"]) {
           const reponse = await proxy(requeteClient(chemin, { method }));
           assert.equal(new URL(reponse.headers.get("x-middleware-rewrite")!).pathname, LIEN_INTROUVABLE, chemin);

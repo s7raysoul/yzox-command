@@ -1,4 +1,4 @@
-import { Building2, CalendarDays, ChartColumn, Layers2, Map as MapIcon, Search, Settings, Sun, type LucideIcon } from "lucide-react";
+import { Building2, CalendarDays, ChartColumn, Contact, Layers2, Map as MapIcon, Search, Settings, Sun, type LucideIcon } from "lucide-react";
 
 // Navigation de la coque v4 (maquette D) : trois onglets au téléphone (Aujourd'hui, Chantiers, Chercher) ; sur ordinateur, les
 // mêmes trois puis les outils (Délais, Architectes, Carte, Statistiques, Réglages). Tant que les écrans v4 ne sont pas
@@ -15,7 +15,7 @@ export type EntreeNav = {
 };
 
 /** Adresses des outils rangés sous « Chercher » au téléphone. */
-const OUTILS = ["/agenda", "/architectes", "/carte", "/statistiques", "/entreprises", "/equipe", "/parametres", "/mot-de-passe"];
+const OUTILS = ["/agenda", "/architectes", "/clients", "/carte", "/statistiques", "/entreprises", "/equipe", "/parametres", "/mot-de-passe"];
 
 export const ONGLETS: readonly EntreeNav[] = [
   { href: "/", label: "Aujourd'hui", icone: Sun },
@@ -32,6 +32,8 @@ export const ONGLETS: readonly EntreeNav[] = [
 export const OUTILS_MENU: readonly EntreeNav[] = [
   { href: "/agenda", label: "Délais", icone: CalendarDays },
   { href: "/architectes", label: "Architectes", icone: Building2 },
+  // Lot 5 : le carnet de clients (régies, architectes, particuliers), sous les architectes.
+  { href: "/clients", label: "Clients", icone: Contact },
   { href: "/carte", label: "Carte", icone: MapIcon },
   { href: "/statistiques", label: "Statistiques", icone: ChartColumn },
   { href: "/parametres", label: "Réglages", icone: Settings, aussi: ["/mot-de-passe"] },
@@ -40,7 +42,8 @@ export const OUTILS_MENU: readonly EntreeNav[] = [
 /** Sur ordinateur, Chercher ne garde que les outils absents du menu. */
 export const ONGLETS_MENU: readonly EntreeNav[] = ONGLETS.map((o) => (o.href === "/chercher" ? { ...o, aussi: ["/entreprises", "/equipe"] } : o));
 
-export const NOUVEAU_DEVIS = { href: "/devis/nouveau", label: "Nouveau devis", labelLong: "Nouveau devis sur plans" } as const;
+// Lot 5 : le nouveau devis v4 (feuille courte, sans plans obligatoires) ; les plans restent une aide depuis cette page.
+export const NOUVEAU_DEVIS = { href: "/chantiers/devis/nouveau", label: "Nouveau devis", labelLong: "Nouveau devis" } as const;
 
 function sous(pathname: string, href: string) {
   return href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);

@@ -1,7 +1,9 @@
 "use client";
 
-import { CalendarClock, CalendarDays, FileText, MessageCircle, Phone, X } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { CalendarClock, CalendarDays, FileText, Handshake, MessageCircle, Phone, X } from "lucide-react";
+import Link from "next/link";
+import { useParams, useRouter } from "next/navigation";
+import { adresseNouveauDevis } from "@/quotes/etat-devis";
 import { useState, useTransition } from "react";
 import { addDays } from "@/documents/status";
 import { Bouton } from "@/kit/bouton";
@@ -10,6 +12,11 @@ import { useMessage } from "@/kit/message";
 import { Panneau } from "@/kit/panneau";
 import { updateOutcome } from "@/app/(app)/(coque)/suivi/actions";
 import { deNom } from "@/lettres/mots";
+import { Champ } from "@/kit/champ";
+import { formatAmount } from "@/estimates/numbers";
+import { phraseSigne } from "@/offers/signe";
+import { annulerSigne, noterSigne } from "@/app/(app)/_lettres/signe-actions";
+import { messageSigne, PLUS_DE_RELANCE_ECARTE } from "./signe-message";
 
 // « Sa réponse ? » et la relance d'une lettre partie (lot 4, captures 08, 09, 09b) : la réponse se note en deux appuis (le
 // choix, puis « Noter »), avec le suivi existant (updateOutcome : résultat, note, prochaine action) ; la date de relance se
@@ -47,9 +54,15 @@ export function SaReponse({
   note,
   montant,
   appel,
+  devisHref = null,
+  ecarte = false,
 }: {
+  /** Le chantier est écarté pour l'entreprise (ecarteParLeTri) : plus de date de relance à prévoir. */
+  ecarte?: boolean;
   /** Un appel (lettre par téléphone) : la date de l'appel en clair (« 16 novembre »), ou null si elle manque. */
   appel?: string | null;
+  /** L'entreprise a un devis sur ce chantier (aUnDevisSurCeChantier) : son adresse ; « C'est signé » se note alors sur le devis. */
+  devisHref?: string | null;
   draftId: string;
   nom: string;
   jour: string;
@@ -60,20 +73,28 @@ export function SaReponse({
 }) {
   const router = useRouter();
   const montrer = useMessage();
+  // Le chantier de la page (/chantiers/<id>) : le nouveau devis lui sera relié.
+  const projetId = useParams<{ id: string }>().id;
   const [choix, setChoix] = useState<Choix | null>(null);
   const [dateRelance, setDateRelance] = useState<string | null>(null);
   const [date, setDate] = useState<string>("");
   const [texte, setTexte] = useState("");
   const [erreur, setErreur] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  // Lot 8 : « C'est signé » (le montant, facultatif), puis « Corriger le montant ».
+  const [signe, setSigne] = useState(false);
+  const [montantSaisi, setMontantSaisi] = useState("");
+  const signee = outcome === "gagne";
   const repondu = outcome !== null && outcome !== "en_attente";
   const jours = [1, 2, 3, 7].map((n) => addDays(jour, n));
   const parAppel = appel !== undefined;
   const choix_ = parAppel ? CHOIX.map((c) => (c.titre === "Il a répondu" ? { ...c, titre: "Il a répondu, à suivre" } : c)) : CHOIX;
   const libelle = (LIBELLES[outcome ?? ""] ?? outcome ?? "").toLowerCase();
   const visite = outcome === "visite";
-  const IconeReponse = visite ? CalendarDays : parAppel ? Phone : MessageCircle;
-  const titreReponse = visite
+  const IconeReponse = signee ? Handshake : visite ? CalendarDays : parAppel ? Phone : MessageCircle;
+  const titreReponse = signee
+    ? phraseSigne(montant)
+    : visite
     ? relance
       ? `Visite ${jourLong(relance)}`
       : "Visite, date à fixer"
@@ -112,10 +133,51 @@ export function SaReponse({
     if (choix.code === "visite") {
       enregistrer({ outcome: "visite", next_action_on: date || null, outcome_note: n }, date ? `Visite notée pour le ${jourLong(date)}.` : "Visite notée.");
     } else if (choix.devis) {
-      enregistrer({ outcome: "reponse", next_action_on: null, outcome_note: n }, "Demande de devis notée : le devis sur plans se fait depuis « Nouveau devis ».", "/devis/nouveau");
+      enregistrer({ outcome: "reponse", next_action_on: null, outcome_note: n }, "Demande de devis notée : faites le devis depuis « Voir ».", adresseNouveauDevis({ projet: projetId }));
     } else {
       enregistrer({ outcome: choix.code, next_action_on: null, outcome_note: n }, choix.code === "perdu" ? `Noté : pas intéressé. ${parAppel ? "Le rappel est retiré." : "La relance est retirée."}` : `Réponse notée. ${parAppel ? "Le rappel est retiré." : "La relance est retirée."}`);
     }
+  }
+
+  function ouvrirSigne() {
+    setMontantSaisi(montant != null ? formatAmount(Number(montant)).replace(/\.00$/, "") : "");
+    setErreur(null);
+    setSigne(true);
+  }
+
+  function noterLaSignature() {
+    setErreur(null);
+    startTransition(async () => {
+      let r: Awaited<ReturnType<typeof noterSigne>>;
+      try {
+        r = await noterSigne(draftId, montantSaisi);
+      } catch {
+        r = { error: "Pas de réseau : rien n'a été noté. Réessayez." };
+      }
+      if (r.error) {
+        setErreur(r.error);
+        return;
+      }
+      setSigne(false);
+      const avant = r.avant;
+      montrer(
+        // La relance proposée, retirée par la base avec la signature, est dite au moment du geste.
+        messageSigne(r.message, avant),
+        avant
+          ? {
+              annuler: async () => {
+                const a = await annulerSigne(draftId, avant);
+                router.refresh();
+                if (a.error) return { error: a.error };
+                // La phrase du serveur, telle quelle (par exemple : une deuxième lettre annulée avec la signature ne revient pas).
+                if (a.message) montrer(a.message, { duree: 8000 });
+                return undefined;
+              },
+            }
+          : undefined,
+      );
+      router.refresh();
+    });
   }
 
   function ouvrir(c: Choix) {
@@ -128,19 +190,48 @@ export function SaReponse({
   return (
     <>
       {repondu ? (
+        <>
         <div className="flex items-start gap-3.5 border-t border-filet px-[18px] py-2.5">
           <IconeReponse aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2 text-encre-2" />
           <div className="min-w-0 flex-1 text-courant">
             <p className="font-semibold">{titreReponse}</p>
             {note && note.toLowerCase() !== libelle && <p className="text-second text-encre-2">{note}</p>}
+            {/* Signée : deux gestes, sous la phrase (vu au navigateur à 390 : à droite, ils écrasaient « Signé, CHF … HT »). */}
+            {signee && (
+              <div className="-mb-1 flex flex-wrap gap-x-5">
+                <button type="button" onClick={ouvrirSigne} className="inline-flex min-h-12 items-center text-[15px] font-bold text-action-texte hover:underline">
+                  Corriger le montant
+                </button>
+                <button type="button" onClick={() => ouvrir(choix_[0])} className="inline-flex min-h-12 items-center text-[15px] font-bold text-action-texte hover:underline">
+                  Changer
+                </button>
+              </div>
+            )}
           </div>
-          <button type="button" onClick={() => ouvrir(choix_[0])} className="inline-flex min-h-12 shrink-0 items-center text-[15px] font-bold text-action-texte hover:underline">
-            Changer
-          </button>
+          {!signee && (
+            <button type="button" onClick={() => ouvrir(choix_[0])} className="inline-flex min-h-12 shrink-0 items-center text-[15px] font-bold text-action-texte hover:underline">
+              Changer
+            </button>
+          )}
         </div>
+        {/* Il a répondu, une visite : les travaux peuvent ensuite lui être confiés, sans devis. */}
+        {!signee && outcome !== "perdu" && (
+          <div className="px-[18px] pb-3">
+            <BoutonSigne onClick={ouvrirSigne} devisHref={devisHref} />
+          </div>
+        )}
+        </>
       ) : (
         <>
           {/* Centré : « Changer » (48 px de haut) sur la ligne de la date, pas en dessous (vu au navigateur, étape 15, à 1440). */}
+          {ecarte ? (
+            // Écarté pour l'entreprise (finitions du lot 8, vu au navigateur) : la base refuse toute relance ; l'écran ne propose
+            // plus d'en prévoir une (une date ici ne ferait jamais paraître la lettre dans « À relancer »).
+            <div className="flex items-center gap-3.5 border-t border-filet px-[18px] py-2.5">
+              <CalendarClock aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2" />
+              <p className="min-w-0 flex-1 text-courant font-semibold">{PLUS_DE_RELANCE_ECARTE}</p>
+            </div>
+          ) : (
           <div className="flex items-center gap-3.5 border-t border-filet px-[18px] py-2.5">
             <CalendarClock aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2" />
             <div className="min-w-0 flex-1 text-courant">
@@ -168,6 +259,7 @@ export function SaReponse({
               {relance ? "Changer" : "Prévoir"}
             </button>
           </div>
+          )}
           <div id="sa-reponse" className="scroll-mt-20 border-t border-filet px-[18px] pt-2.5 pb-3">
             <p className="text-courant font-bold">Sa réponse ?</p>
             <p className="text-second text-encre-2">Un appui, puis « Noter ».</p>
@@ -184,9 +276,46 @@ export function SaReponse({
                 </button>
               ))}
             </div>
+            {/* Lot 8 : les travaux lui sont confiés sans devis dans l'application. */}
+            <BoutonSigne onClick={ouvrirSigne} devisHref={devisHref} className="mt-2" />
           </div>
         </>
       )}
+
+      <Panneau ouvert={signe} onFermer={() => setSigne(false)} verrouille={pending} titre={signee ? "Corriger le montant" : "C'est signé ?"} intro={signee ? "La lettre reste signée : seul le montant change." : `Les travaux confiés à ${nom}, sans devis dans l'application. Le chantier passe à « Signé » pour ${nom}.`}>
+        {signe && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              noterLaSignature();
+            }}
+            className="flex flex-col gap-3"
+          >
+            <Champ
+              label="Montant (CHF, hors taxes, facultatif)"
+              name="montant"
+              inputMode="decimal"
+              autoComplete="off"
+              placeholder="24'500"
+              value={montantSaisi}
+              onChange={(e) => setMontantSaisi(e.target.value)}
+              aide="Il compte dans les statistiques. Vous pourrez le corriger."
+              data-autofocus
+            />
+            {erreur && (
+              <p role="alert" className="text-second font-semibold text-erreur">
+                {erreur}
+              </p>
+            )}
+            <Bouton type="submit" large icone={Handshake} enCours={pending}>
+              {signee ? "Enregistrer le montant" : "Oui, c'est signé"}
+            </Bouton>
+            <Bouton large variante="secondaire" disabled={pending} onClick={() => setSigne(false)}>
+              {signee ? "Ne rien changer" : "Pas encore"}
+            </Bouton>
+          </form>
+        )}
+      </Panneau>
 
       <Panneau
         ouvert={choix !== null}
@@ -278,5 +407,30 @@ export function SaReponse({
         )}
       </Panneau>
     </>
+  );
+}
+
+/** « C'est signé » : les travaux confiés sans devis dans l'application (lot 8). */
+function BoutonSigne({ onClick, devisHref, className }: { onClick: () => void; devisHref: string | null; className?: string }) {
+  // Un devis existe pour l'entreprise sur ce chantier : le gain se note sur le devis (compté une fois) ; le serveur le refuse aussi.
+  if (devisHref)
+    return (
+      <p data-signe-sur-le-devis className={cn("text-second text-encre-2", className)}>
+        Un devis existe pour ce chantier : c&apos;est sur le devis qu&apos;on note « Signé ».{" "}
+        <Link href={devisHref} className="inline-flex min-h-12 items-center font-bold text-action-texte underline underline-offset-4">
+          Ouvrir le devis
+        </Link>
+      </p>
+    );
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      data-cest-signe
+      className={cn("flex min-h-12 w-full items-center justify-center gap-2 rounded-full px-3 py-1.5 text-center text-[15px] leading-tight font-bold text-action-texte shadow-[inset_0_0_0_1.5px_var(--filet-fort)] hover:bg-carte-2", className)}
+    >
+      <Handshake aria-hidden className="size-[18px] shrink-0" />
+      C&apos;est signé
+    </button>
   );
 }

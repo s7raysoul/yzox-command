@@ -11,8 +11,9 @@ import { storageName } from "@/lib/storage-name";
 import { createClient } from "@/lib/supabase/client";
 import { isEmail } from "@/lib/validation";
 import type { QuoteCompanyChoice } from "@/quotes/companies";
-import { MAX_PLAN_BYTES, MAX_PLANS, MAX_PLANS_BYTES, MAX_QUOTE_COMPANIES, PLAN_EXTENSIONS, planFolder } from "@/quotes/limits";
+import { MAX_PLAN_BYTES, MAX_PLANS, MAX_PLANS_BYTES, MAX_QUOTE_COMPANIES, PLAN_EXTENSIONS, pageApresCreation, planFolder } from "@/quotes/limits";
 import type { QuotePrefill } from "@/quotes/prefill";
+import { retirerLesPlansRates } from "@/app/(app)/_devis/actions";
 import { startQuotes } from "../../../jobs-actions";
 
 /** Plan gardé du dossier d'appel d'offres du projet, proposé avec les plans déposés ; checked : coché d'avance. */
@@ -99,6 +100,8 @@ export function QuoteForm({
   const [dragging, setDragging] = useState(false);
   const [stage, setStage] = useState<Stage>(null);
   const [error, setError] = useState<string | null>(null);
+  // Un nom tapé entre au carnet de clients (décision du patron du 17.11.2026) : cochée d'avance, décochable.
+  const [auCarnet, setAuCarnet] = useState(true);
   const plansLabelId = useId();
   const companiesLabelId = useId();
 
@@ -186,13 +189,15 @@ export function QuoteForm({
       });
       if (uploadError) {
         setStage(null);
+        // Les plans déjà partis de cet essai ne seront jamais lus : le serveur les retire (sans attendre la réponse).
+        void retirerLesPlansRates(selected[0], folder).catch(() => undefined);
         return setError(`Envoi de « ${file.name} » impossible : ${uploadError.message}`);
       }
     }
 
     setStage({ kind: "create" });
     // Panne réseau ou du serveur : message affiché au lieu d'un formulaire bloqué sur « Création… ».
-    const result = await startQuotes(selected, { title, clientName, clientAddress, clientEmail, description, folder, projectId: prefill?.projectId, publishedPlan: attaching, dossierPlans: fromDossier.map((p) => p.id) }).catch(() => ({
+    const result = await startQuotes(selected, { title, clientName, clientAddress, clientEmail, description, folder, projectId: prefill?.projectId, publishedPlan: attaching, dossierPlans: fromDossier.map((p) => p.id), auCarnet }).catch(() => ({
       quoteIds: undefined,
       error: "Création du devis impossible : vérifiez votre connexion, puis réessayez.",
       publishedPlanUnavailable: false,
@@ -203,8 +208,9 @@ export function QuoteForm({
       if (result.publishedPlanUnavailable) setAttach(false);
       return setError(result.error ?? "Création du devis impossible. Réessayez.");
     }
-    // Plusieurs devis : la page du premier liste les autres (« Devis liés »).
-    router.push(`/entreprises/${selected[0]}/devis/${result.quoteIds[0]}`);
+    // La nouvelle page du devis (pageApresCreation), qui suit la lecture des plans jusqu'à la fin ; plusieurs devis : la page
+    // du premier dit les autres. Le formulaire est remplacé dans l'historique : le retour ne ramène pas à un formulaire envoyé.
+    router.replace(pageApresCreation(result.quoteIds));
   }
 
   return (
@@ -251,6 +257,10 @@ export function QuoteForm({
           <Field label="E-mail du client" optional>
             <input name="client_email" type="email" maxLength={320} autoComplete="off" disabled={busy} className={inputClass} />
           </Field>
+          <label className="flex items-center gap-2 text-body">
+            <input type="checkbox" checked={auCarnet} disabled={busy} onChange={(e) => setAuCarnet(e.target.checked)} className={checkClass} />
+            Le mettre dans mon carnet de clients
+          </label>
         </div>
         <Field label="Adresse du client" optional>
           <textarea

@@ -289,7 +289,7 @@ test("« Remettre à trier » refusé quand une offre de la portée est déposé
   const { OFFRE_DEPOSEE } = await import("./reprise");
   const deposee = { ...brouillon("o1", "offre", "pret"), depose_le: "2026-11-16T08:00:00.000Z" };
   assert.deepEqual(bilanReprise(base({ brouillons: [deposee, brouillon("l1", "prise_de_contact")] }), null), { ok: false, raison: "refus", message: OFFRE_DEPOSEE });
-  assert.equal(OFFRE_DEPOSEE, "L'offre de cette entreprise est déposée : retirez d'abord le dépôt.");
+  assert.equal(OFFRE_DEPOSEE, "l'offre de cette entreprise est déposée : retirez d'abord le dépôt.");
   // Sans dépôt, la même offre prête se supprime comme avant.
   assert.equal(bilanReprise(base({ brouillons: [brouillon("o1", "offre", "pret")] }), null).ok, true);
 });
@@ -298,6 +298,65 @@ test("« Remettre à trier » pour tout le chantier : le refus nomme l'entrepris
   const { offreDeposeeDe, OFFRE_DEPOSEE } = await import("./reprise");
   const deposee = { ...brouillon("o2", "offre", "pret"), depose_le: "2026-11-16T08:00:00.000Z", entreprise: "MS Charpente" };
   const r = bilanReprise(base({ brouillons: [brouillon("o1", "offre", "pret"), deposee] }), null);
-  assert.deepEqual(r, { ok: false, raison: "refus", message: "L'offre de MS Charpente est déposée : retirez d'abord le dépôt." });
+  assert.deepEqual(r, { ok: false, raison: "refus", message: "l'offre de MS Charpente est déposée : retirez d'abord le dépôt." });
   assert.equal(offreDeposeeDe(null), OFFRE_DEPOSEE);
+});
+
+test("offre déposée au résultat noté : la phrase dit d'effacer d'abord le résultat, puis de retirer le dépôt", async () => {
+  const { offreDeposeeDe, OFFRE_DEPOSEE } = await import("./reprise");
+  assert.equal(offreDeposeeDe("MS Charpente", true), "l'offre de MS Charpente est déposée et son résultat est noté : effacez d'abord le résultat, puis retirez le dépôt.");
+  assert.equal(offreDeposeeDe(null, true), "l'offre de cette entreprise est déposée et son résultat est noté : effacez d'abord le résultat, puis retirez le dépôt.");
+  // Sans résultat : la phrase d'avant ; le lien de la page du chantier vers l'offre se pose sur les deux (« retirez le dépôt »).
+  assert.equal(offreDeposeeDe("MS Charpente"), "l'offre de MS Charpente est déposée : retirez d'abord le dépôt.");
+  assert.equal(offreDeposeeDe(null, false), OFFRE_DEPOSEE);
+  assert.match(offreDeposeeDe("MS Charpente", true), /retirez (d'abord )?le dépôt/);
+});
+
+test("« Remettre à trier » d'une offre déposée : la phrase suit son résultat (noté : effacer d'abord ; en attente ou aucun : retirer le dépôt)", () => {
+  const deposee = (outcome: string | null) => ({ ...brouillon("o1", "offre", "envoye"), depose_le: "2026-11-16T08:00:00.000Z", entreprise: "MS Charpente", outcome });
+  const avecResultat = "l'offre de MS Charpente est déposée et son résultat est noté : effacez d'abord le résultat, puis retirez le dépôt.";
+  const sansResultat = "l'offre de MS Charpente est déposée : retirez d'abord le dépôt.";
+  for (const outcome of ["gagne", "perdu", "reponse"]) {
+    assert.deepEqual(bilanReprise(base({ brouillons: [deposee(outcome)] }), null), { ok: false, raison: "refus", message: avecResultat }, outcome);
+  }
+  for (const outcome of [null, "en_attente"]) {
+    assert.deepEqual(bilanReprise(base({ brouillons: [deposee(outcome)] }), null), { ok: false, raison: "refus", message: sansResultat }, String(outcome));
+  }
+  // Une lettre gagnée à côté (pas déposée) ne change pas la phrase de l'offre déposée en attente.
+  const lettreGagnee = { ...brouillon("l1", "prise_de_contact", "envoye"), outcome: "gagne" };
+  assert.equal((bilanReprise(base({ brouillons: [lettreGagnee, deposee(null)] }), null) as { message: string }).message, sansResultat);
+});
+
+test("le « Voir » vers l'offre déposée reste avec les deux phrases du refus (refusDuDepot, accueil, liste, barre du chantier)", async () => {
+  const { refusDuDepot } = await import("./decisions");
+  const { offreDeposeeDe, OFFRE_DEPOSEE } = await import("./reprise");
+  assert.equal(refusDuDepot(offreDeposeeDe("MS Charpente")), true);
+  assert.equal(refusDuDepot(offreDeposeeDe("MS Charpente", true)), true);
+  assert.equal(refusDuDepot(offreDeposeeDe(null, true)), true);
+  assert.equal(refusDuDepot(OFFRE_DEPOSEE), true);
+  // Un autre refus n'a pas ce lien.
+  assert.equal(refusDuDepot("Une lettre est imprimée pour la poste : marquez-la postée ou retirez-la du courrier avant de remettre ce chantier à trier."), false);
+  assert.equal(refusDuDepot(null), false);
+});
+
+test("« Remettre à trier » refusé pour une offre déposée : la phrase se lit derrière son préfixe (« … n'a pas été remis à trier : l'offre de … »)", async () => {
+  const { offreDeposeeDe } = await import("./reprise");
+  for (const phrase of [offreDeposeeDe("MS Charpente"), offreDeposeeDe(null), offreDeposeeDe("MS Charpente", true), offreDeposeeDe(null, true)]) {
+    assert.match(phrase, /^l'offre de /, phrase);
+    assert.ok(!`Le chantier n'a pas été remis à trier : ${phrase}`.includes(": L'"));
+  }
+});
+
+test("relecture : la phrase de refus montrée seule (l'ancienne fiche) reprend sa majuscule ; derrière un préfixe, elle reste en minuscule", async () => {
+  const { enPhrase, offreDeposeeDe } = await import("./reprise");
+  assert.equal(enPhrase(offreDeposeeDe("MS Charpente")), "L'offre de MS Charpente est déposée : retirez d'abord le dépôt.");
+  assert.equal(enPhrase(offreDeposeeDe(null, true)), "L'offre de cette entreprise est déposée et son résultat est noté : effacez d'abord le résultat, puis retirez le dépôt.");
+  assert.equal(enPhrase("Une lettre est déjà partie."), "Une lettre est déjà partie.");
+  assert.equal(enPhrase(""), "");
+  // L'ancienne fiche (projets/[id]/triage-decision.tsx) passe chaque refus montré seul par enPhrase.
+  const { readFileSync } = await import("node:fs");
+  const fiche = readFileSync("src/app/(app)/(coque)/projets/[id]/triage-decision.tsx", "utf8");
+  assert.ok(fiche.includes("refus ? enPhrase(refus)"));
+  assert.ok(fiche.includes("{ error: enPhrase(apres.error) }"));
+  assert.ok(fiche.includes("{enPhrase(refus)}</p>"));
 });

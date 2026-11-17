@@ -48,6 +48,7 @@ import { texteSuppressionsParEntreprise } from "@/app/(app)/_decisions/reprise";
 import { bilanDeLAnnulation } from "@/app/(app)/_decisions/reprise-serveur";
 import { RAISONS_ECART } from "@/chantiers/chantiers";
 import { TriageDecisionProvider, type DecisionEntreprise } from "./triage-decision";
+import { lienDuDevis } from "@/quotes/lien-du-devis";
 
 // Une confiance est une lecture de l'IA, pas un fait passé : jamais le vert et la coche d'« Envoyé ».
 const CONFIDENCE_LABELS: Record<string, { label: string; tone: BadgeTone }> = {
@@ -71,8 +72,8 @@ const MAX_MESSAGE_COMPANIES = 5;
 const LONG_HEADING = 80;
 
 /** Statut d'un devis sur plans dans la liste de la fiche : une lecture « en cours » depuis trop longtemps a été interrompue. */
-function quoteStatus(q: { status: string; created_at: string; sent_at: string | null; accepted_at: string | null }) {
-  const stale = q.status === "processing" && Date.now() - Date.parse(q.created_at) > QUOTE_STALE_MS;
+function quoteStatus(q: { status: string; updated_at: string; sent_at: string | null; accepted_at: string | null }) {
+  const stale = q.status === "processing" && Date.now() - Date.parse(q.updated_at) > QUOTE_STALE_MS;
   if (q.status === "error" || stale) return { label: "Échec", tone: "danger" as const };
   if (q.status === "processing") return { label: "Lecture en cours", tone: "neutral" as const, dot: true };
   if (q.accepted_at) return { label: "Accepté", tone: "success" as const };
@@ -197,7 +198,7 @@ export default async function ProjectPage({
     // Devis sur plans ouverts depuis cette fiche (bouton « Devis sur plans »), copies comprises.
     supabase
       .from("quotes")
-      .select("id, company_id, number, title, status, created_at, sent_at, accepted_at, companies(name)")
+      .select("id, company_id, number, title, status, created_at, updated_at, sent_at, accepted_at, companies(name)")
       .eq("project_id", id)
       .order("created_at", { ascending: false })
       .limit(50),
@@ -518,7 +519,7 @@ export default async function ProjectPage({
                     const status = quoteStatus(q);
                     return (
                       <li key={q.id}>
-                        <Link href={`/entreprises/${q.company_id}/devis/${q.id}`} className={rowClass}>
+                        <Link href={lienDuDevis(q.id)} className={rowClass}>
                           <div className="min-w-0 flex-1">
                             <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
                               <p className="min-w-0 font-medium break-words text-fg">{q.companies?.name ?? companyNames.get(q.company_id)}</p>

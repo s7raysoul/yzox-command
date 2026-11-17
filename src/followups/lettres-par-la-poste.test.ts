@@ -11,6 +11,8 @@ type Ligne = Record<string, unknown>;
 /** Un interprète des filtres de candidateIds (eq, lt, not … is null, or « a.op.v,b.op.v »). */
 function fauxAdmin(envois: Ligne[]) {
   return {
+    // La décision du Tri (tri_decision_de, suiviTermine) : pas écarté.
+    rpc: async () => ({ data: [], error: null }),
     from(table: string) {
       const filtres: ((l: Ligne) => boolean)[] = [];
       const b = {
@@ -67,6 +69,8 @@ test("relance « sans réponse » : jamais pour une lettre par la poste, par té
 
 test("sendFollowUp : une relance d'une lettre postée est refusée avant tout envoi", async () => {
   const client = {
+    // La décision du Tri (tri_decision_de) : pas écarté.
+    rpc: async () => ({ data: [], error: null }),
     from: () => {
       const b = {
         select: () => b,

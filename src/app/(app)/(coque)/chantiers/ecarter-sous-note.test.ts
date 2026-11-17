@@ -24,3 +24,15 @@ test("le panneau dit comment annuler avant le geste", async () => {
   assert.match(TEXTE_ANNULER_ECART, /20 secondes/);
   assert.match(TEXTE_ANNULER_ECART, /Autres listes › Écartés/);
 });
+
+// La promesse écrite (« Vous pourrez annuler pendant 20 secondes ») se tient : 20 s pleines, malgré la règle 5 du kit (un
+// message avec « Annuler » part d'habitude au premier appui ailleurs, passé 10 s).
+test("écart sous la note : « Annuler » reste 20 secondes pleines, comme le panneau le promet", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { regleDuMessage } = await import("@/kit/message");
+  const { TEXTE_ANNULER_ECART } = await import("./ecarter-sous-note");
+  assert.match(TEXTE_ANNULER_ECART, /pendant 20 secondes/);
+  const source = readFileSync("src/app/(app)/(coque)/chantiers/ecarter-sous-note.tsx", "utf8");
+  assert.match(source, /duree: 20_000,\s*partAuToucher: false,\s*annuler:/);
+  assert.deepEqual(regleDuMessage({ annuler: () => undefined, duree: 20_000, partAuToucher: false }), { min: 10_000, max: 20_000, auToucher: false });
+});

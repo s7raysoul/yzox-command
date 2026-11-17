@@ -34,6 +34,8 @@ import { buildWall, isWallGap, type WallRow, type WallWin } from "@/stats/wall";
 import { longWeekday, startChoices } from "@/today/rules";
 import { Signatures, type SignatureBlock } from "./signatures";
 import { ClientQuestion, WorksStart } from "./start-sheet";
+import { lienDuDevis } from "@/quotes/lien-du-devis";
+import { lienPrevenirLeClient } from "@/quotes/prevenir-client";
 
 type Client = SupabaseClient<Database>;
 
@@ -101,13 +103,6 @@ function telHref(phone: string) {
   return `tel:${phone.replace(/[^\d+]/g, "")}`;
 }
 
-/** « Prévenir le client » : e-mail prêt dans la messagerie du patron, qui l'envoie lui-même (ou pas). */
-function notifyHref(win: Win, startLabel: string) {
-  const signer = win.company.signatory_name?.trim() || win.company.name;
-  const subject = `Début des travaux : ${win.title}`;
-  const body = `Bonjour,\n\nNous prévoyons de commencer les travaux (${win.title}) le ${startLabel}. Nous vous recontactons quelques jours avant pour l'organisation.\n\nMeilleures salutations\n${signer}`;
-  return `mailto:${win.email ?? ""}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-}
 
 /** null : rien de lisible ; une adresse : l'affaire existe mais n'est pas (ou plus) gagnée. */
 async function quoteWin(supabase: Client, id: string): Promise<Win | string | null> {
@@ -123,7 +118,7 @@ async function quoteWin(supabase: Client, id: string): Promise<Win | string | nu
       .limit(2),
   ]);
   if (!quote?.companies) return null;
-  const href = `/entreprises/${quote.company_id}/devis/${quote.id}`;
+  const href = lienDuDevis(quote.id);
   if (quote.outcome !== "gagne") return href;
 
   const online = quote.accepted_at !== null;
@@ -432,7 +427,7 @@ export default async function WonPage({ params, searchParams }: PageProps) {
             id={win.id}
             startOn={win.startOn}
             startLabel={startLabel}
-            notifyHref={startLabel ? notifyHref(win, startLabel) : null}
+            notifyHref={win.startOn ? lienPrevenirLeClient(win.email, { titre: win.title, debut: win.startOn, aujourdhui: today, entreprise: win.company }) : null}
             choices={startChoices(today)}
             min={addDays(today, -30)}
             max={addDays(today, 730)}

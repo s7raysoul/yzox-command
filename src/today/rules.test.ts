@@ -324,7 +324,7 @@ test("textes : question du client, une ou plusieurs, avec Appeler, Écrire ou Ou
   // L'objet de l'e-mail au client ne change pas.
   assert.deepEqual(one.primary, { label: "Écrire", href: "mailto:client@exemple.ch?subject=Votre%20devis%20n%C2%B0%202026-002", kind: "mailto" });
   assert.equal(one.secondary?.label, "Ouvrir le devis");
-  assert.equal(one.secondary?.href, `/entreprises/${MS}/devis/q1?depuis=accueil`);
+  assert.equal(one.secondary?.href, "/chantiers/devis/q1?depuis=accueil");
   assert.equal(one.handleQuoteId, "q1");
   assert.deepEqual(one.amount, { value: 18980.25, tax: "HT" });
   // Une question n'est ni un jour ni un trou : pas de rouge.
@@ -337,7 +337,7 @@ test("textes : question du client, une ou plusieurs, avec Appeler, Écrire ou Ou
   assert.deepEqual(two.primary, { label: "Appeler", href: "tel:0791234567", kind: "tel" });
 
   const silent = clientGeste(r, quote("q1", MS, "2026-002"), [message], ctx());
-  assert.deepEqual(silent.primary, { label: "Ouvrir le devis", href: `/entreprises/${MS}/devis/q1?depuis=accueil` });
+  assert.deepEqual(silent.primary, { label: "Ouvrir le devis", href: "/chantiers/devis/q1?depuis=accueil" });
   assert.equal(silent.secondary, null);
 
   const renew = clientGeste(r, q, [{ ...message, kind: "nouvelle_version", body: null }], ctx());
@@ -368,7 +368,7 @@ test("textes : devis signé en ligne, noté gagné, envoi gagné", () => {
   assert.deepEqual(online.primary, { label: "Fixer le début", href: "/gagne/devis/q3?depuis=accueil" });
   assert.equal(online.tone, "gagne");
   assert.equal(online.devisRef, `MS${NB}2026-003`);
-  assert.equal(online.devisHref, `/entreprises/${MS}/devis/q3?depuis=accueil`);
+  assert.equal(online.devisHref, "/chantiers/devis/q3?depuis=accueil");
 
   const noted = signeGeste(
     row("signe", "q1", MS, { amount_ht: 210232.98, event_at: "2026-10-31T18:01:33Z" }),
@@ -399,7 +399,7 @@ test("textes : devis relu, 1re et 3e consultation, Rappelez ou Relancez", () => 
   const first = reluGeste(r, quote("q4", MS, "2026-004", { view_count: 1, client_phone: "021 555 00 00" }), ctx());
   assert.equal(first.title, "Rappelez votre client");
   assert.equal(first.detail, `Relu aujourd'hui à${NB}9${NB}h${NB}30 (1re consultation).`);
-  assert.equal(first.devisHref, `/entreprises/${MS}/devis/q4?depuis=accueil`);
+  assert.equal(first.devisHref, "/chantiers/devis/q4?depuis=accueil");
   assert.equal(first.primary.kind, "tel");
   assert.deepEqual(first.due, { date: "2026-11-05", label: "Prochaine action", kind: "action" });
   assert.equal(first.late, false);
@@ -441,7 +441,7 @@ test("textes : sans suite, avec ou sans e-mail du client, la feuille du Suivi d'
   const geste = sansSuiteGeste(r, quote("q6", FS_PLATRE, "2026-001"), ctx());
   assert.equal(geste.detail, "Envoyé hier à\u00a019\u00a0h, sans prochaine action ni e-mail du client.");
   assert.deepEqual(geste.primary, { label: "Ouvrir le suivi", href: "/suivi?devis=q6" });
-  assert.deepEqual(geste.secondary, { label: "Ouvrir le devis", href: `/entreprises/${FS_PLATRE}/devis/q6?depuis=accueil` });
+  assert.deepEqual(geste.secondary, { label: "Ouvrir le devis", href: "/chantiers/devis/q6?depuis=accueil" });
   assert.equal(geste.tone, "verifier");
   assert.equal(geste.devisRef, `FSP${NB}2026-001`);
   assert.equal(
@@ -466,7 +466,7 @@ test("textes : feuille des entreprises, une ou plusieurs, avec ou sans trous de 
   const ms = company(MS, "MS Charpente et Couverture", ["214"], { signatory_name: "Marc", email: "ms@exemple.ch" });
   const one = feuilleGeste([ms], holes(0, 0), ctx())!;
   assert.equal(one.title, "Remplissez la fiche de MS Charpente et Couverture");
-  assert.equal(one.detail, "Il manque le téléphone et la localité de base : vos lettres auraient des trous.");
+  assert.equal(one.detail, "Il manque le téléphone et la localité de base : vos lettres auraient des passages à compléter.");
   assert.deepEqual(one.primary, { label: "Remplir la feuille", href: `/entreprises/feuille?entreprise=${MS}&depuis=accueil` });
   assert.equal(one.tone, "neutre");
   assert.equal(feuilleGeste([company("x", "APS Concept Carrelage", ["281"])], holes(0, 0), ctx())?.title, "Remplissez la fiche d'APS Concept Carrelage");
@@ -475,7 +475,7 @@ test("textes : feuille des entreprises, une ou plusieurs, avec ou sans trous de 
     company("a", "A", [], { signatory_name: "X", phone: "1", email: "e", base_locality: null }),
     company("b", "B", [], { signatory_name: null, phone: "1", email: "e", base_locality: "Yverdon" }),
   ];
-  assert.equal(feuilleGeste(deux, holes(0, 0), ctx())?.detail, "Il manque le signataire et la localité de base : vos lettres auraient des trous.");
+  assert.equal(feuilleGeste(deux, holes(0, 0), ctx())?.detail, "Il manque le signataire et la localité de base : vos lettres auraient des passages à compléter.");
   // Fiche complète, ou entreprise inactive : rien. Des espaces seuls sont un manque.
   const complete = { signatory_name: "A", phone: "1", email: "e", base_locality: "Lausanne" };
   assert.equal(feuilleGeste([company(MS, "MS", [], complete)], holes(0, 0), ctx()), null);
@@ -558,7 +558,7 @@ test("textes : lettres prêtes et questions prêtes (pièces d'abord)", () => {
   assert.equal(brouillonsGeste(0), null);
   const two = brouillonsGeste(2)!;
   assert.equal(two.title, "Relisez 2 lettres prêtes à partir");
-  assert.equal(two.detail, "Aucun trou.");
+  assert.equal(two.detail, "Rien à compléter.");
   assert.deepEqual(two.primary, { label: "Relire", href: "/a-valider?vue=lettres" });
   assert.equal(two.shortLabel, "2 lettres prêtes");
   assert.equal(brouillonsGeste(1)?.title, "Relisez 1 lettre prête à partir");
@@ -608,7 +608,7 @@ test("textes : devis prêt, avec ou sans postes sans prix, « Ne pas l'envoyer �
   assert.equal(one.detail, "À chiffrer : 1 poste. Prêt, pas encore envoyé.");
   assert.equal(one.devisRef, `APS${NB}2026-001`);
   assert.deepEqual(one.amount, { value: 136.8, tax: "HT" });
-  assert.deepEqual(one.primary, { label: "Ouvrir le devis", href: `/entreprises/${APS}/devis/q7?depuis=accueil` });
+  assert.deepEqual(one.primary, { label: "Ouvrir le devis", href: "/chantiers/devis/q7?depuis=accueil" });
   assert.equal(one.dismissQuoteId, "q7");
   assert.equal(one.handleQuoteId, null);
   assert.equal(one.tone, "verifier");
@@ -667,8 +667,8 @@ test("textes : offre gardée, titre en casse de phrase, délai, brouillon commen
 
   // Brouillon commencé par l'entreprise de la ligne : on l'ouvre.
   const started = offreGardeeGeste({ ...r, company_id: FS_PLATRE }, kept({ drafts: [{ id: "d1", company_id: FS_PLATRE, status: "brouillon" }] }), ctx());
-  assert.equal(started.detail, "Gardé au tri hier à\u00a010\u00a0h\u00a015. Brouillon commencé, à compléter.");
-  assert.deepEqual(started.primary, { label: "Ouvrir le brouillon", href: `/projets/p9/offre/${FS_PLATRE}?depuis=accueil` });
+  assert.equal(started.detail, "Gardé au tri hier à\u00a010\u00a0h\u00a015. Offre commencée, à compléter.");
+  assert.deepEqual(started.primary, { label: "Ouvrir l'offre", href: `/projets/p9/offre/${FS_PLATRE}?depuis=accueil` });
 
   // Décision sans entreprise : company_id nul, pas de sceau.
   const none = offreGardeeGeste({ ...r, company_id: null }, kept({ company_ids: [] }), ctx());

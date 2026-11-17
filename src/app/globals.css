@@ -3,6 +3,10 @@
 /* Souris ou trackpad (pas un écran tactile) : seules ces configurations ont des contrôles de 32 px. */
 @custom-variant pointer-fine (@media (pointer: fine));
 
+/* Petit téléphone (moins de 704 px de haut, 360 × 640) : la carte du tour se resserre pour que la question et les boutons restent
+ * à l'écran. Une variante nommée, et non une classe composée dans le code : Tailwind ne voit que les classes écrites en entier. */
+@custom-variant serre (@media (max-height: 44rem));
+
 /*
  * v4 « Chantiers du jour » (maquette D) : béton clair et vert sapin le jour, nuit bleutée et menthe le soir. Police Figtree,
  * posée par la coque ((app)/layout.tsx). Les jetons de la v4 ont des noms français (--fond, --carte, --encre, --action…) et

@@ -11,9 +11,10 @@ import {
   manquesEnClair,
   motBlocage,
   nomClient,
-  prixACompleter,
+  ilManquePrix,
 } from "./aujourdhui";
 import { ETAPES, HORS_RAIL, type Etape, type HorsRail, type LigneChantier } from "./rail";
+import { lienDuDevis } from "@/quotes/lien-du-devis";
 
 // Liste des chantiers par étape et page d'un chantier (module pur, lot 3) : ce que chaque ligne et chaque page disent, en
 // clair, à partir de ce que la base a mis dans la ligne (étape, état hors du rail, sous-état, blocage, lettre, devis). Rien
@@ -557,28 +558,42 @@ export function etatContacte(l: LigneChantier, aujourdhui: string): { parti: str
   return { parti, relance: l.blocage === "relance_a_dater" ? { texte: "Pas de date de relance", ton: "bloque" } : null };
 }
 
-/** Un devis : son état en clair (« Pas envoyé », « 1 prix à compléter », « Envoyé le 12 novembre », « Lu par le client »). */
+/** Un devis : son état en clair (« Prêt à envoyer », « Il manque 1 prix », « Envoyé le 12 novembre », « Ouvert par le client »). */
 export function etatDevis(l: LigneChantier, aujourdhui: string): { texte: string; ton: Ton } {
   const d = l.devis;
   const statut = d?.statut ?? (l.sousEtat as string | null);
   const quand = quandCourt(jourZurich(l.entreLe), aujourdhui);
   switch (statut) {
+    // Migration 20261117510000 : les plans se préparent avant la lecture (neutre), ou leur préparation a échoué (bloquant) ;
+    // les mots de la page du devis (lectureDuDevis).
+    case "preparation":
+      return { texte: "Les plans se préparent", ton: "neutre" };
+    case "erreur_preparation":
+      return { texte: "La préparation des plans a échoué", ton: "bloque" };
     case "lecture":
       return { texte: "Lecture des plans en cours", ton: "neutre" };
     case "erreur_lecture":
       return { texte: "La lecture des plans a échoué", ton: "bloque" };
     case "a_completer":
-      return { texte: prixACompleter(Math.max(1, d?.prixManquants ?? l.prixManquants)), ton: "presse" };
+      return { texte: ilManquePrix(Math.max(1, d?.prixManquants ?? l.prixManquants)), ton: "presse" };
     case "pret":
-      return { texte: "Prêt, pas envoyé", ton: "presse" };
+      return { texte: "Prêt à envoyer", ton: "presse" };
+    // Migration 20261117210000 : corrigé depuis l'envoi (le lien du client ne vaut plus), ou e-mail pas encore confirmé.
+    case "a_renvoyer":
+      return { texte: "Corrigé, à renvoyer", ton: "presse" };
+    case "envoi_en_suspens":
+      return { texte: "Envoi à confirmer", ton: "presse" };
     case "envoye":
       return { texte: quand ? `Envoyé ${quand}` : "Envoyé", ton: "neutre" };
     case "lu":
-      return { texte: "Lu par le client", ton: "pret" };
+      return { texte: "Ouvert par le client", ton: "pret" };
     case "signe":
       return { texte: quand ? `Signé ${quand}` : "Signé", ton: "pret" };
+    // Lot 8 : une offre gagnée ou une lettre notée « C'est signé » (sans devis) : sous_etat « gagne » de la base.
+    case "gagne":
+      return { texte: `${l.sorte === "appel_offres" ? "Offre gagnée" : "Signé"}${quand ? ` ${quand}` : ""}`, ton: "pret" };
     case "perdu":
-      return { texte: "Pas retenu", ton: "neutre" };
+      return { texte: "Perdu", ton: "neutre" };
     // Lot 4 : une offre d'appel d'offres déposée (offre_deposer) range le chantier en Devis : on attend la décision.
     case "offre_deposee":
       return { texte: `Offre déposée${quand ? ` ${quand}` : ""}, en attente de la décision`, ton: "neutre" };
@@ -593,10 +608,10 @@ export function nomLigne(l: Pick<LigneChantier, "commune" | "client" | "titre" |
   return l.commune ?? nomClient(l.client) ?? l.titre ?? (l.sorte === "devis_plans" ? "Devis" : "Chantier");
 }
 
-/** Adresse de la page d'un chantier ; une ligne de devis sans chantier ouvre son devis. */
+/** Adresse de la page d'un chantier ; une ligne de devis sans chantier ouvre son devis (page v4, lot 5). */
 export function lienChantier(l: Pick<LigneChantier, "projectId" | "quoteId" | "entreprises">, depuis?: string | null, entreprise?: string | null) {
   if (l.projectId) return avecEntreprise(`/chantiers/${l.projectId}${depuis ? `?depuis=${depuis}` : ""}`, entreprise);
-  if (l.quoteId && l.entreprises[0]) return `/entreprises/${l.entreprises[0]}/devis/${l.quoteId}`;
+  if (l.quoteId) return lienDuDevis(l.quoteId, depuis);
   return null;
 }
 

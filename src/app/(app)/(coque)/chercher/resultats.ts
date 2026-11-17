@@ -1,4 +1,5 @@
 import type { Famille, ResultatRecherche } from "@/chantiers/lecture";
+import { lienDuDevis } from "@/quotes/lien-du-devis";
 
 // Chercher (lot 7a) : ce que l'écran fait des résultats de la recherche générale (recherche_generale avec p_companies,
 // src/chantiers/lecture-recherche.ts). Module pur : les textes, les liens, et les nombres que la base rend (le total de chaque
@@ -77,7 +78,7 @@ export function lienResultat(r: Pick<ResultatRecherche, "famille" | "id" | "proj
     case "architecte":
       return `/architectes/${r.id}`;
     case "client":
-      return entrepriseDuDevis ? `/entreprises/${entrepriseDuDevis}/devis/${r.id}` : null;
+      return entrepriseDuDevis ? lienDuDevis(r.id, "recherche") : null;
     case "lettre": {
       if (!r.projectId) return null;
       const entreprise = r.entreprises.length === 1 ? r.entreprises[0] : null;
@@ -86,7 +87,8 @@ export function lienResultat(r: Pick<ResultatRecherche, "famille" | "id" | "proj
       return `/chantiers/${r.projectId}?depuis=recherche`;
     }
     case "devis":
-      return r.entreprises[0] ? `/entreprises/${r.entreprises[0]}/devis/${r.id}` : null;
+      // La page v4 du devis (lot 5), jamais l'ancienne ; son rond retour ramène à la recherche.
+      return r.entreprises[0] ? lienDuDevis(r.id, "recherche") : null;
   }
 }
 
@@ -152,4 +154,21 @@ export function resteAVoir(groupes: Record<Famille, { lignes: readonly unknown[]
 /** Aucune ligne dans aucune famille. */
 export function rienTrouve(groupes: Record<Famille, { lignes: readonly unknown[] }>): boolean {
   return Object.values(groupes).every((g) => g.lignes.length === 0);
+}
+
+/**
+ * La recherche ressemble-t-elle à un numéro de devis (« 2026-001 », son début « 2026-0 », avec ou sans le sigle de
+ * l'entreprise : « FSC 2026-001 ») ? Le tiret est exigé : « 2026 » seul peut être un NPA.
+ */
+export function ressembleAUnNumeroDeDevis(texte: string): boolean {
+  return /^(?:[a-z]{1,6}\s*)?20\d{2}-\d{0,4}$/i.test(texte.trim());
+}
+
+/**
+ * L'ordre d'affichage des familles trouvées : celui de la lecture, sauf pour un numéro de devis, où les devis passent en
+ * premier (ils arrivaient sous des chantiers sans rapport). La lecture ne change pas, seulement l'ordre des cartes.
+ */
+export function ordreDesFamilles<F extends string>(texte: string, familles: readonly F[]): F[] {
+  if (!ressembleAUnNumeroDeDevis(texte)) return [...familles];
+  return [...familles.filter((f) => f === "devis"), ...familles.filter((f) => f !== "devis")];
 }

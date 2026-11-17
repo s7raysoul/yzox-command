@@ -6,6 +6,14 @@
 \set ON_ERROR_STOP on
 begin;
 set local client_min_messages = warning;
+-- 20261117400000 : un refus 55000 / P0002 lève SQLSTATE PGRST, son code et son message dans un JSON ; ces aides les lisent
+-- (pour toute autre erreur, elles rendent le SQLSTATE et le message d'origine).
+create function pg_temp.code_de(p_etat text, p_message text) returns text language sql immutable as $aide$
+  select case when p_etat = 'PGRST' then p_message::jsonb ->> 'code' else p_etat end
+$aide$;
+create function pg_temp.message_de(p_etat text, p_message text) returns text language sql immutable as $aide$
+  select case when p_etat = 'PGRST' then p_message::jsonb ->> 'message' else p_message end
+$aide$;
 
 insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data) values
   ('e5a40000-0000-4000-8000-00000000f301', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'essai-suivi@exemple.local', '{"full_name":"[Essai] Membre"}');
@@ -105,7 +113,7 @@ begin
   begin
     insert into public.follow_ups (draft_id, reason, status, subject, body) values ('00000000-0000-4000-8000-00000009eb01', 'sans_reponse', 'a_valider', '[Essai]', '[Essai]');
     assert false, 'relance écrite d''un rappel';
-  exception when object_not_in_prerequisite_state then null;
+  exception when object_not_in_prerequisite_state or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> '55000' then raise; end if; null;
   end;
   insert into public.follow_ups (draft_id, reason, status, subject, body) values ('00000000-0000-4000-8000-00000009ea01', 'sans_reponse', 'a_valider', '[Essai]', '[Essai]');
   -- La lettre de B part enfin : elle n'attend plus un rappel, elle attend une réponse.

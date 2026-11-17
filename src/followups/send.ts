@@ -9,19 +9,91 @@ import { signatureBlock } from "@/offers/emails";
 import { ACCEPT_LINK_MARKER, fillAcceptLink } from "@/quotes/email";
 import { followUpAcceptUrl } from "@/quotes/signals";
 import { ENVOI_EN_COURS, etatEnvoi } from "@/offers/texte-envoi";
+import { RELANCE_CADUQUE, signePourLaRelance } from "@/quotes/garde-envoi";
 
 /** Jours entre une relance envoyée et la prochaine action de son envoi ou de son devis. */
 const AFTER_FOLLOWUP_DAYS = 7;
 
 async function readFollowUp(supabase: SupabaseClient<Database>, followUpId: string) {
+  const lu = await lireLaRelance(supabase, followUpId);
+  // Le chantier écarté pour l'entreprise (la décision du Tri, tri_decision_de : la même règle que la base) : plus de relance.
+  const d = lu?.offer_drafts;
+  if (!lu || !d) return lu ? { ...lu, ecarte: false } : null;
+  return { ...lu, ecarte: await chantierEcartePour(supabase, d.project_id, d.company_id) };
+}
+
+/**
+ * Le chantier est-il écarté pour cette entreprise ? La décision du Tri lue par la base elle-même (tri_decision_de), la règle de
+ * follow_ups_suivi_termine (20261117460000). Une lecture manquée : non (la base refusera ou jettera la relance de toute façon).
+ */
+export async function chantierEcartePour(supabase: SupabaseClient<Database>, projectId: string, companyId: string): Promise<boolean> {
+  const { data: tri } = await supabase.rpc("tri_decision_de", { p_project_id: projectId, p_company_id: companyId });
+  return Array.isArray(tri) && tri.some((t) => t.decision === "ecarter");
+}
+
+/**
+ * Plus de relance à prévoir pour cet envoi (résultat gagné ou perdu, chantier écarté pour l'entreprise) : la phrase de la base,
+ * sinon null. La seule règle, pour le blocage d'une relance (followUpBlocker) comme pour la tâche du matin (candidateIds).
+ */
+export async function suiviTermine(supabase: SupabaseClient<Database>, d: { outcome?: string | null; project_id: string; company_id: string }): Promise<string | null> {
+  return relanceTerminee(d) ?? (await chantierEcartePour(supabase, d.project_id, d.company_id) ? RELANCE_ECARTEE : null);
+}
+
+/**
+ * La date de relance ou de rappel à écrire avec une issue (relecture du lot 8) :
+ * - l'issue écrite est gagnée ou perdue : il n'y a plus de relance, la date est effacée (jamais un refus : « Gagné » et
+ *   « Perdu » passent, même quand l'écran renvoie la date déjà prévue) — sauf une date NOUVELLE posée sur une lettre déjà
+ *   signée ou perdue sans changer son résultat : refusée ;
+ * - l'issue reste ouverte sur un chantier écarté pour l'entreprise : une date nouvelle est refusée (la phrase de la base), la
+ *   date déjà là (renvoyée telle quelle par l'écran) est effacée ;
+ * - sinon, la date telle quelle.
+ */
+export async function dateDeRelanceAEcrire(
+  supabase: SupabaseClient<Database>,
+  d: { project_id: string; company_id: string; outcome?: string | null; next_action_on?: string | null },
+  issue: string | null | undefined,
+  date: string | null | undefined,
+): Promise<{ date: string | null } | { error: string }> {
+  if (!date) return { date: null };
+  const nouvelle = date !== (d.next_action_on ?? null);
+  const close = issue === "gagne" || issue === "perdu";
+  if (close) {
+    // Le même résultat déjà noté, et une date qu'il n'avait pas : le geste ne vise que la date, refusé.
+    const terminee = issue === d.outcome && nouvelle ? relanceTerminee({ outcome: issue }) : null;
+    return terminee ? { error: terminee } : { date: null };
+  }
+  if (await chantierEcartePour(supabase, d.project_id, d.company_id)) return nouvelle ? { error: RELANCE_ECARTEE } : { date: null };
+  return { date };
+}
+
+async function lireLaRelance(supabase: SupabaseClient<Database>, followUpId: string) {
   const { data } = await supabase
     .from("follow_ups")
     .select(
-      "status, sent_at, send_error, subject, body, recipient_email, draft_id, quote_id, offer_drafts(status, channel, sent_via, companies(*)), quotes(sent_at, outcome, replied_at, companies(*))",
+      "status, sent_at, send_error, subject, body, recipient_email, draft_id, quote_id, offer_drafts(kind, status, channel, sent_via, outcome, project_id, company_id, companies(*)), quotes(sent_at, outcome, replied_at, version, sent_version, accepted_at, accepted_version, signed_on_paper_on, companies(*))",
     )
     .eq("id", followUpId)
     .maybeSingle();
   return data;
+}
+
+/**
+ * Plus de relance à prévoir : la lettre ou l'offre est gagnée (signée) ou perdue, ou le chantier est écarté pour l'entreprise.
+ * Les phrases de la base (follow_ups_suivi_termine, 20261117460000), mot pour mot : une seule façon de le dire, que le code
+ * arrête le geste avant la base ou que la base le refuse (55000). null : rien ne s'y oppose.
+ */
+export function relanceTerminee(d: { outcome?: string | null } | null | undefined, ecarte = false): string | null {
+  if (d?.outcome === "gagne") return RELANCE_SIGNEE;
+  if (d?.outcome === "perdu") return RELANCE_PERDUE;
+  return ecarte ? RELANCE_ECARTEE : null;
+}
+export const RELANCE_SIGNEE = "Ce chantier est signé : il n'y a plus de relance à prévoir.";
+export const RELANCE_PERDUE = "Ce chantier est perdu : il n'y a plus de relance à prévoir.";
+export const RELANCE_ECARTEE = "Ce chantier est écarté : il n'y a plus de relance à prévoir.";
+
+/** Un refus de la base qui a sa phrase (55000 : suivi terminé, chantier écarté) : la phrase, telle quelle ; sinon null. */
+export function refusLisible(e: { code?: string | null; message?: string | null } | null | undefined): string | null {
+  return e?.code === "55000" && e.message ? e.message : null;
 }
 
 /** Refus d'une relance qui ne peut plus partir (déjà partie, écartée, caduque, sans destinataire) ; null sinon. */
@@ -32,13 +104,22 @@ function followUpBlocker(followUp: Awaited<ReturnType<typeof readFollowUp>>) {
   if (!followUp || !(draft?.companies ?? quote?.companies)) return "Relance introuvable.";
   if (followUp.status === "envoye") return "Cette relance a déjà été envoyée.";
   if (followUp.status !== "a_valider") return "Cette relance a été écartée.";
-  if (draft && draft.status !== "envoye") return "Le brouillon d'origine a été régénéré : relance caduque.";
+  // Signé, gagnée ou perdue depuis la préparation : relance caduque, sur tous les chemins (envoi, renvoi, « Oui, il est parti »).
+  const terminee = relanceTerminee(draft, followUp.ecarte);
+  if (terminee) return terminee;
+  if (draft && draft.status !== "envoye") return "La lettre d'origine a été refaite : cette relance n'a plus lieu d'être.";
   // Une lettre par la poste ou par téléphone, ou postée : aucun e-mail n'est parti, aucune relance par e-mail.
   if (draft && ((draft.channel && draft.channel !== "email") || draft.sent_via === "courrier")) {
     return "Cette lettre est partie par la poste : relancez par courrier ou par téléphone, pas par e-mail.";
   }
+  // Signé depuis la préparation (en ligne ou sur papier) : la relance ne part plus.
+  if (quote && signePourLaRelance(quote)) return RELANCE_CADUQUE;
   if (quote && (!quote.sent_at || quote.outcome !== "devis" || quote.replied_at)) {
     return "Le devis n'attend plus de réponse du client : relance caduque.";
+  }
+  // Corrigé depuis l'envoi : le lien du client ne vaut plus, il faut renvoyer le devis avant de le relancer.
+  if (quote && quote.version !== undefined && quote.sent_version !== quote.version) {
+    return "Le devis a été corrigé depuis l'envoi : renvoyez-le au client avant de le relancer.";
   }
   if (!isEmail(followUp.recipient_email)) return "Indiquez une adresse de destinataire valide.";
   return null;
@@ -63,12 +144,22 @@ async function recordSent(
     .eq("id", followUpId);
   const filtre = reserveLe ? update.eq("sent_at", reserveLe).eq("send_error", ENVOI_EN_COURS) : onlyPending ? update.eq("status", "a_valider") : update;
   const { data, error } = await filtre.select("id");
+  // Refusé par la base (le suivi s'est terminé, le chantier a été écarté) : sa phrase remonte telle quelle.
+  const refus = refusLisible(error);
+  if (refus) return { refus };
   if (error || !data?.length) return null;
   const next_action_on = addDays(todayZurich(), AFTER_FOLLOWUP_DAYS);
-  if (followUp.draft_id) await supabase.from("offer_drafts").update({ next_action_on }).eq("id", followUp.draft_id);
-  else if (followUp.quote_id) await supabase.from("quotes").update({ next_action_on }).eq("id", followUp.quote_id);
+  // Une lettre signée, gagnée ou perdue depuis (la relance confirmée après coup) : aucune nouvelle date de relance.
+  if (followUp.draft_id) {
+    const { data: posee } = await supabase.from("offer_drafts").update({ next_action_on }).eq("id", followUp.draft_id).or("outcome.is.null,outcome.not.in.(gagne,perdu)").select("id");
+    return posee?.length ? next_action_on : RELANCE_NOTEE_SANS_SUITE;
+  }
+  if (followUp.quote_id) await supabase.from("quotes").update({ next_action_on }).eq("id", followUp.quote_id);
   return next_action_on;
 }
+
+/** recordSent : la relance est notée partie, mais le résultat est noté (signé, perdu) : aucune prochaine action. */
+const RELANCE_NOTEE_SANS_SUITE = "sans_suite";
 
 /** Erreur du serveur d'envoi après qu'il a peut-être reçu la relance : la marque reste, le patron vérifie avant de renvoyer. */
 export const RELANCE_INCERTAINE =
@@ -118,7 +209,8 @@ export async function sendFollowUp(
     ? reservation.eq("status", "envoye").eq("send_error", ENVOI_EN_COURS).eq("sent_at", lu!.sent_at!)
     : reservation.eq("status", "a_valider")
   ).select("id");
-  if (reserveError) return { error: "Enregistrement impossible : réessayez. Rien n'est parti." };
+  // Refusée par la base (suivi terminé, chantier écarté entre la lecture et la réservation) : sa phrase, rien n'est parti.
+  if (reserveError) return { error: refusLisible(reserveError) ?? "Enregistrement impossible : réessayez. Rien n'est parti." };
   if (!reserve?.length) return { error: "La relance a changé entre-temps (un envoi est peut-être parti) : rechargez la page. Rien n'est parti." };
 
   // Relance d'un devis : le repère devient le lien de l'espace client, ou disparaît si ce lien ne permet plus d'accepter.
@@ -155,7 +247,8 @@ export async function sendFollowUp(
     return { error: `Envoi impossible : ${message}` };
   }
   // L'e-mail est parti : si l'enregistrement échoue, la marque reste et le patron confirme (« Oui, elle est partie »).
-  if (!(await recordSent(supabase, followUpId, followUp, false, reserveLe))) return { error: PARTIE_NON_ENREGISTREE };
+  const note = await recordSent(supabase, followUpId, followUp, false, reserveLe);
+  if (!note || typeof note === "object") return { error: PARTIE_NON_ENREGISTREE };
   return { message: `Relance envoyée à ${to}.` };
 }
 
@@ -170,6 +263,7 @@ export async function confirmFollowUpSent(supabase: SupabaseClient<Database>, fo
   if (etat === "en_cours") return { error: "L'envoi est encore en cours : attendez quelques minutes avant de confirmer." };
   if (etat !== "non_confirme" || !lu?.sent_at) return { error: "Cette relance n'attend plus de confirmation : rechargez la page." };
   const nextActionOn = await recordSent(supabase, followUpId, followUp!, false, lu.sent_at);
+  if (nextActionOn && typeof nextActionOn === "object") return { error: nextActionOn.refus };
   if (!nextActionOn) return { error: "Cette relance n'attend plus de confirmation : rechargez la page." };
   return { message: "Envoi noté." };
 }
@@ -186,7 +280,9 @@ export async function recordFollowUpSent(
   const blocker = followUpBlocker(followUp);
   if (blocker || !followUp) return { error: blocker ?? "Relance introuvable." };
   const nextActionOn = await recordSent(supabase, followUpId, followUp, true);
+  if (nextActionOn && typeof nextActionOn === "object") return { error: nextActionOn.refus };
   if (!nextActionOn) return { error: "Enregistrement impossible : cette relance est peut-être déjà notée comme partie." };
+  if (nextActionOn === RELANCE_NOTEE_SANS_SUITE) return { message: "Envoi noté." };
   const day = shortDate(nextActionOn) ?? nextActionOn;
   return { message: `Envoi noté. Prochaine action le ${day}${day.endsWith(".") ? "" : "."}` };
 }

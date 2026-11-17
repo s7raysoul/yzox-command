@@ -41,7 +41,21 @@ const ERRORS: Record<string, string> = {
  * sous le bouton. La dictée continue jusqu'au clic sur « Arrêter » (le navigateur la coupe parfois après un silence :
  * elle reprend toute seule).
  */
-export function DictationButton({ onText, disabled = false, className }: { onText: (text: string) => void; disabled?: boolean; className?: string }) {
+export function DictationButton({
+  onText,
+  disabled = false,
+  className,
+  aide = "Reconnaissance vocale de votre navigateur (Apple ou Google).",
+  classeBouton,
+}: {
+  onText: (text: string) => void;
+  disabled?: boolean;
+  className?: string;
+  /** La phrase à côté de « Dicter » (par défaut : celle d'aujourd'hui, partout ailleurs inchangée). */
+  aide?: string;
+  /** Classe ajoutée au bouton (une hauteur au doigt, « h-11 ») ; sans elle, le bouton d'aujourd'hui. */
+  classeBouton?: string;
+}) {
   // Détection dans le navigateur seulement (null au rendu serveur, qui ne connaît pas le navigateur).
   const supported = useSyncExternalStore(noop, () => recognitionClass() !== null, () => null);
   const [listening, setListening] = useState(false);
@@ -144,11 +158,11 @@ export function DictationButton({ onText, disabled = false, className }: { onTex
     <div className={cn("space-y-2", className)}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         {listening ? (
-          <Button size="sm" icon={<MicOff aria-hidden />} onClick={stop} aria-pressed="true">
+          <Button size="sm" icon={<MicOff aria-hidden />} onClick={stop} aria-pressed="true" className={classeBouton}>
             Arrêter la dictée
           </Button>
         ) : (
-          <Button size="sm" icon={<Mic aria-hidden />} onClick={() => start()} disabled={disabled} aria-pressed="false">
+          <Button size="sm" icon={<Mic aria-hidden />} onClick={() => start()} disabled={disabled} aria-pressed="false" className={classeBouton}>
             Dicter
           </Button>
         )}
@@ -158,7 +172,7 @@ export function DictationButton({ onText, disabled = false, className }: { onTex
             À l&apos;écoute : parlez, le texte s&apos;ajoute au champ.
           </span>
         ) : (
-          <span className="text-small text-muted">Reconnaissance vocale de votre navigateur (Apple ou Google).</span>
+          <span className="text-small text-muted">{aide}</span>
         )}
       </div>
       {interim && (

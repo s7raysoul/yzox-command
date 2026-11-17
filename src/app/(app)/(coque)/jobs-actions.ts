@@ -16,13 +16,21 @@ import { startJob, type JobType } from "@/jobs/run";
 import { gardePourEntreprise } from "@/offers/create";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { MAX_QUOTE_COMPANIES, planFolder } from "@/quotes/limits";
+import { clientACreer, poserClientDuDevis, preparerClientDuDevis, retirerFicheCreee, type ClientSaisi } from "@/quotes/carnet";
+import { joindrePlans } from "@/quotes/plans-joints";
+import { lienDuDevis } from "@/quotes/lien-du-devis";
 import { resolveQuoteSite } from "@/quotes/site";
 import { SITN_PLAN_UNAVAILABLE, hasPublishedPlan, storePublishedPlan } from "@/quotes/sitn-plan";
 import { isPlanFolder, listPlans, removePlanFolder } from "@/quotes/storage";
+import { retirerPlansRates } from "@/quotes/plans-rates";
 import { UUID_RE, isEmail } from "@/lib/validation";
 
 export type JobStart = { jobId?: string; error?: string };
-export type JobStatus = { status: "queued" | "running" | "done" | "error"; message?: string; error?: string };
+/**
+ * L'état d'une tâche. sautee : finie sans rien faire (une rédaction déjà en cours pour cette lettre, un chantier plus gardé…) ;
+ * message dit alors pourquoi, et l'écran ne dit jamais « prête ».
+ */
+export type JobStatus = { status: "queued" | "running" | "done" | "error"; message?: string; error?: string; sautee?: boolean };
 
 // Tâches qui appellent l'IA : refusées sans clé API. La collecte et le récapitulatif s'en passent.
 const NEEDS_AI: JobType[] = ["dossier", "draft", "drafts", "followups", "architects", "estimate", "quote", "contact"];
@@ -149,6 +157,12 @@ export type QuoteInput = {
   publishedPlan?: boolean;
   // Plans gardés du dossier d'appel d'offres de ce projet (project_plan_files) : le serveur les copie avec les plans déposés.
   dossierPlans?: string[];
+  // Client du carnet (troisième vague) : sa fiche est copiée sur chaque devis créé, qui lui est rattaché ; ou un nouveau
+  // client tapé ici, créé dans le carnet.
+  clientId?: string;
+  nouveauClient?: ClientSaisi;
+  // « Le mettre dans mon carnet de clients » (cochée d'avance) : le nom tapé entre au carnet, une fiche pour tous les devis.
+  auCarnet?: boolean;
 };
 
 function checkQuoteInput(input: QuoteInput) {
@@ -193,10 +207,17 @@ export async function startQuotes(
   const created: { quoteId: string; folder: string }[] = [];
   // Devis gardés : lecture lancée, ou passés en échec quand une autre lecture du groupe était déjà partie.
   const kept = new Set<string>();
+  // Fiche du carnet créée pour ces devis : retirée si aucun devis n'est gardé (jamais une fiche orpheline).
+  let ficheCreee: string | null = null;
 
   try {
     if (ids.some((id) => !UUID_RE.test(id)) || new Set(ids).size !== ids.length) return { error: "Entreprise introuvable." };
     if (ids.length > MAX_QUOTE_COMPANIES) return { error: `${MAX_QUOTE_COMPANIES} entreprises au maximum.` };
+    // Client du carnet, préparé sans rien écrire : une fiche choisie remplace ce qui a été tapé (nom, e-mail, adresse) avant
+    // les contrôles ; une fiche à poser ne l'est qu'après eux (saisie, clé de l'IA, plans), juste avant les devis.
+    const prepare = await preparerClientDuDevis(supabase, { clientId: input?.clientId, nouveauClient: clientACreer(input ?? {}) });
+    if (prepare && "error" in prepare) return { error: prepare.error };
+    if (prepare && "clientId" in prepare) input = { ...input, clientName: prepare.fiche.name, clientEmail: prepare.fiche.email ?? "", clientAddress: prepare.fiche.address ?? "" };
     const invalid = checkQuoteInput(input);
     if (invalid) return { error: invalid };
     // Vérifiée avant les copies : sans clé, aucune lecture ne partirait.
@@ -245,6 +266,13 @@ export async function startQuotes(
     const listed = await listPlans(admin, folder);
     if ("error" in listed) return { error: listed.error };
 
+    // Tous les contrôles sont passés : la fiche est posée (réutilisée si elle concorde, sinon créée), une pour tous les devis.
+    const pose = prepare ? await poserClientDuDevis(supabase, user.id, prepare) : null;
+    if (pose && "error" in pose) return { error: pose.error };
+    if (pose?.cree) ficheCreee = pose.clientId;
+    const carnet = pose;
+    if (carnet) input = { ...input, clientName: carnet.fiche.name, clientEmail: carnet.fiche.email ?? "", clientAddress: carnet.fiche.address ?? "" };
+
     const storage = admin.storage.from(PRICE_BUCKET);
     const groupId = single ? null : crypto.randomUUID();
     for (const companyId of ids) {
@@ -269,6 +297,8 @@ export async function startQuotes(
           files: listed.plans.map((p) => ({ name: p.name, size: p.size })),
           group_id: groupId,
           project_id: projectId,
+          client_id: carnet?.clientId ?? null,
+          ...(carnet?.fiche.phone ? { client_phone: carnet.fiche.phone } : {}),
           created_by: user.id,
         })
         .select("id")
@@ -304,6 +334,8 @@ export async function startQuotes(
     for (const f of new Set([folder, ...copies])) {
       if (!live.has(f)) await removePlanFolder(admin, f);
     }
+    // Aucun devis gardé : la fiche créée pour eux part aussi (une fiche réutilisée, elle, reste).
+    if (ficheCreee && kept.size === 0) await retirerFicheCreee(supabase, ficheCreee);
   }
 }
 
@@ -330,7 +362,9 @@ function describe(type: string, result: Record<string, unknown> | null) {
     return `Collecte lancée pour ${started} sources en parallèle : les résultats apparaissent dans quelques minutes.`;
   }
   // Brouillons d'office : plus jamais (une tâche restée en file le dit).
-  if (type === "drafts") return typeof result.skipped === "string" ? result.skipped : "Plus de brouillons d'office.";
+  if (type === "drafts") return typeof result.skipped === "string" ? result.skipped : "Plus de lettres préparées d'office : une lettre se prépare quand on garde un chantier.";
+  // Une rédaction sautée (« Refaire » : une autre rédaction en cours pour cette lettre) : sa phrase, jamais « Terminé ».
+  if (type === "draft" && typeof result.skipped === "string") return result.skipped;
   if (type === "followups") {
     const { created = 0, createdGranted = 0, remaining = 0, errors = [], skipped } = result as {
       created?: number;
@@ -360,7 +394,7 @@ function describe(type: string, result: Record<string, unknown> | null) {
     };
     if (skipped) return skipped;
     if (!found) return `Aucun e-mail officiel trouvé.${note ? ` ${note}` : ""}`;
-    return `E-mail trouvé : ${email}.${filled > 0 ? ` ${filled} brouillon${filled > 1 ? "s" : ""} complété${filled > 1 ? "s" : ""}.` : ""}`;
+    return `E-mail trouvé : ${email}.${filled > 0 ? ` ${filled} lettre${filled > 1 ? "s" : ""} complétée${filled > 1 ? "s" : ""}.` : ""}`;
   }
   if (type === "architects") {
     const { searched = 0, found = 0, filled = 0, remaining = 0, linked = 0, errors = [], skipped } = result as {
@@ -378,7 +412,7 @@ function describe(type: string, result: Record<string, unknown> | null) {
       return linked > 0 ? `${linked} projets reliés à leur architecte ; aucun e-mail à chercher.` : "Aucun e-mail à chercher.";
     }
     return [
-      `${found} e-mail${found > 1 ? "s" : ""} trouvé${found > 1 ? "s" : ""} sur ${searched} bureau${searched > 1 ? "x" : ""} ; ${filled} brouillon${filled > 1 ? "s" : ""} complété${filled > 1 ? "s" : ""}.`,
+      `${found} e-mail${found > 1 ? "s" : ""} trouvé${found > 1 ? "s" : ""} sur ${searched} bureau${searched > 1 ? "x" : ""} ; ${filled} lettre${filled > 1 ? "s" : ""} complétée${filled > 1 ? "s" : ""}.`,
       remaining > 0 ? `${remaining} autres au prochain clic.` : "",
     ]
       .filter(Boolean)
@@ -428,9 +462,36 @@ export async function getJobStatus(jobId: string): Promise<JobStatus> {
   if (!job) return { status: "error", error: "Tâche introuvable." };
   if (job.status === "done") {
     revalidatePath("/", "layout");
-    return { status: "done", message: describe(job.type, job.result as Record<string, unknown> | null) };
+    const resultat = job.result as Record<string, unknown> | null;
+    return { status: "done", message: describe(job.type, resultat), ...(job.type === "draft" && resultat?.skipped ? { sautee: true } : {}) };
   }
   if (job.status === "error") return { status: "error", error: job.error ?? "Échec de la tâche." };
   return { status: job.status as JobStatus["status"] };
 }
 
+
+/**
+ * Joindre des plans à un devis existant et lancer leur lecture (troisième vague) : les plans sont d'abord déposés par le
+ * navigateur dans planFolder(entreprise du devis, uuid), comme pour un nouveau devis ; les postes déjà là restent, ceux des
+ * nouveaux plans s'ajoutent. `confirmeCorrection` : devis déjà chez le client (avertissement rendu avec aConfirmer).
+ */
+export async function joindreDesPlans(
+  quoteId: string,
+  input: { version: number; folder: string; description?: string; confirmeCorrection?: boolean },
+): Promise<{ error?: string; aConfirmer?: boolean; message?: string }> {
+  const { supabase } = await requireUser();
+  const admin = createAdminClient();
+  const r = await joindrePlans(supabase, admin, String(quoteId), input ?? { version: NaN, folder: "" }, (id) =>
+    start("quote", { quoteId: id, ajout: true }),
+  );
+  if ("error" in r) {
+    // Refusé (pas l'avertissement « chez le client », qui reprend le même dossier) : les plans de cet essai ne seront jamais
+    // lus, ils sont retirés tout de suite (seulement un dossier de plans valide, dont aucun devis ne se sert).
+    const folder = String(input?.folder ?? "");
+    if (!r.aConfirmer) await retirerPlansRates(supabase, admin, folder.split("/")[1] ?? "", folder);
+    return r;
+  }
+  revalidatePath(`/entreprises/${r.companyId}/devis/${quoteId}`);
+  revalidatePath(lienDuDevis(String(quoteId)));
+  return { message: "Plans joints : leur lecture a commencé. Les nouveaux postes s'ajouteront à ceux du devis." };
+}

@@ -49,7 +49,7 @@ export type LignesReprise = {
   refusPortee?: string | null;
   /** send_error : la marque d'un envoi en suspens (« Envoi en cours ») se dit à part, jamais « déjà partie ». */
   /** depose_le : une offre déposée (lot 4) ne se supprime jamais. */
-  brouillons: { id: string; kind: string; status: string; sent_at: string | null; updated_at: string; send_error?: string | null; channel?: string | null; depose_le?: string | null; /** Le nom de l'entreprise (une offre déposée le dit). */ entreprise?: string | null }[];
+  brouillons: { id: string; kind: string; status: string; sent_at: string | null; updated_at: string; send_error?: string | null; channel?: string | null; depose_le?: string | null; outcome?: string | null; /** Le nom de l'entreprise (une offre déposée le dit). */ entreprise?: string | null }[];
   messages: { id: string; status: string; sent_at: string | null; updated_at: string }[];
   devis: number;
   relances: number;
@@ -93,10 +93,18 @@ export type Bilan =
   | { ok: false; raison: "rien" | "retrie" | "change" | "refus"; message: string };
 
 export const A_IMPRIMER = "Une lettre est imprimée pour la poste : marquez-la postée ou retirez-la du courrier avant de remettre ce chantier à trier.";
-export const OFFRE_DEPOSEE = "L'offre de cette entreprise est déposée : retirez d'abord le dépôt.";
-/** « L'offre de MS Charpente est déposée : retirez d'abord le dépôt. » ; sans nom connu, OFFRE_DEPOSEE. */
-export const offreDeposeeDe = (entreprise: string | null | undefined) =>
-  entreprise?.trim() ? `L'offre de ${entreprise.trim()} est déposée : retirez d'abord le dépôt.` : OFFRE_DEPOSEE;
+export const OFFRE_DEPOSEE = "l'offre de cette entreprise est déposée : retirez d'abord le dépôt.";
+/**
+ * « l'offre de MS Charpente est déposée : retirez d'abord le dépôt. » ; sans nom connu, OFFRE_DEPOSEE. resultatNote (gagnée,
+ * perdue, ou un résultat de l'ancien suivi) : le dépôt ne se retire qu'après avoir effacé le résultat, la phrase le dit. En
+ * minuscule : elle se lit derrière son préfixe (« Le chantier X n'a pas été remis à trier : l'offre de … »).
+ */
+export const offreDeposeeDe = (entreprise: string | null | undefined, resultatNote = false) =>
+  resultatNote
+    ? `l'offre ${entreprise?.trim() ? `de ${entreprise.trim()}` : "de cette entreprise"} est déposée et son résultat est noté : effacez d'abord le résultat, puis retirez le dépôt.`
+    : entreprise?.trim() ? `l'offre de ${entreprise.trim()} est déposée : retirez d'abord le dépôt.` : OFFRE_DEPOSEE;
+/** Une phrase de refus montrée seule (sans préfixe) : sa première lettre en majuscule (« l'offre de … » → « L'offre de … »). */
+export const enPhrase = (texte: string) => (texte ? `${texte.charAt(0).toUpperCase()}${texte.slice(1)}` : texte);
 export const RETRIE = "Ce chantier a été retrié entre-temps : rien n'a été annulé.";
 export const CHANGE = "Ce chantier a changé : rechargez la page.";
 
@@ -113,7 +121,7 @@ export function bilanReprise(l: LignesReprise, annonce: Annonce | null): Bilan {
   if (l.refusPortee) return { ok: false, raison: "refus", message: l.refusPortee };
   // Une offre déposée de la portée : rien n'est supprimé, rien n'est défait.
   const deposee = l.brouillons.find((b) => b.depose_le);
-  if (deposee) return { ok: false, raison: "refus", message: offreDeposeeDe(deposee.entreprise) };
+  if (deposee) return { ok: false, raison: "refus", message: offreDeposeeDe(deposee.entreprise, Boolean(deposee.outcome && deposee.outcome !== "en_attente")) };
   // Un envoi seulement réservé (marque « Envoi en cours ») n'est pas « parti » : on dit ce qu'il en est.
   const suspendu = l.brouillons.find((b) => b.status === "envoye" && b.send_error === ENVOI_EN_COURS);
   if (suspendu) {

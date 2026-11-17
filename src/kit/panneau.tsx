@@ -161,10 +161,16 @@ function OptionContenu({ icone: Icone, titre, detail }: OptionCommun) {
   );
 }
 
+/**
+ * Un choix sans icône (une liste de raisons) a son cadre : sans lui, les raisons se lisaient comme du texte, pas comme des
+ * boutons (ergonome, lot 6).
+ */
+const OPTION_SANS_ICONE = "min-h-14 border border-filet bg-carte px-4";
+
 /** Un choix d'un panneau : rond gris à icône, choix en gras, conséquence dessous. */
 export function Option({ icone, titre, detail, className, type = "button", ...props }: OptionCommun & Omit<React.ComponentProps<"button">, "children">) {
   return (
-    <button type={type} className={cn(OPTION, className)} {...props}>
+    <button type={type} className={cn(OPTION, !icone && OPTION_SANS_ICONE, className)} {...props}>
       <OptionContenu icone={icone} titre={titre} detail={detail} />
     </button>
   );

@@ -75,7 +75,7 @@ test("correction : tout changement de façon de partir repasse la lettre en brou
   const e = fauxClient(lettre({ status: "pret", channel: "email", recipient_email: "a@example.invalid" }));
   const r = await corrigerDestinataire(e.client, "d1", { canal: "courrier" });
   assert.deepEqual(e.ecrits, [{ channel: "courrier", status: "brouillon", ouverte_messagerie_le: null }], "la marque « ouverte dans la messagerie » tombe");
-  assert.match(r.message ?? "", /de nouveau un brouillon/);
+  assert.match(r.message ?? "", /de nouveau à relire/);
   // Brouillon par la poste, passé au téléphone : brouillon.
   const t = fauxClient(lettre({ recipient_phone: "026 000 00 00" }));
   await corrigerDestinataire(t.client, "d1", { canal: "telephone" });

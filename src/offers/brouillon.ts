@@ -8,6 +8,8 @@ import { ENVOI_EN_COURS, envoiNonConfirme, etatEnvoi } from "./texte-envoi";
 import { LETTRE_CHANGEE_EDITEUR, memeInstant, type EtatLu } from "./etat-lu";
 import { dateEncorePrevue, relanceProposee } from "./relance";
 import { empreinteLettre } from "./empreinte";
+import { lirePieces } from "./pieces";
+import { decisionPour, type LigneTri } from "@/triage/decisions-lues";
 
 // Le cœur des actions de l'éditeur d'une offre (enregistrer, envoyer, écarter) et des deux gestes du bandeau (« Renvoyer »,
 // « Oui, il est parti »), sans Next : les actions serveur (projets/[id]/offre/actions.ts) les appellent puis revalident les
@@ -32,6 +34,8 @@ export function refusMarquee(d: { status: string; send_error: string | null; sen
 }
 
 export const POSTEE = "Cette lettre est postée : elle ne se modifie plus.";
+/** Une lettre par la poste au courrier à poster : l'ancien éditeur ne la corrige plus (comme « Corriger le texte »). */
+export const AU_COURRIER_CORRIGER = "Cette lettre est au courrier à poster : retirez-la du courrier pour la corriger.";
 const CHANGEE = "Cette offre a changé depuis l'ouverture de cette page : rechargez.";
 export { LETTRE_CHANGEE_EDITEUR };
 const PARTIE = "Cette offre vient de partir : rechargez la page.";
@@ -65,7 +69,7 @@ export async function enregistrerBrouillon(
   formData: FormData,
   { envoyer }: { envoyer?: Transport } = {},
 ): Promise<{ resultat: Etat; projectId: string | null }> {
-  if (!UUID_RE.test(draftId)) return { resultat: { error: "Brouillon introuvable." }, projectId: null };
+  if (!UUID_RE.test(draftId)) return { resultat: { error: "Lettre ou offre introuvable : rechargez la page." }, projectId: null };
   const { data: draft } = await supabase
     .from("offer_drafts")
     .select("project_id, company_id, kind, channel, content, status, sent_at, send_error, outcome, next_action_on, recipient_email, updated_at, projects(kind, offer_deadline, inquiry_end)")
@@ -93,7 +97,7 @@ export async function enregistrerBrouillon(
   // « Renvoyer » n'est demandé que par un éditeur ouvert sur un brouillon déjà parti. Un ancien onglet ouvert avant l'envoi
   // demande « send » : rien n'est écrit (son statut rouvrirait le brouillon) et rien ne repart.
   const resend = intent === "resend" && Boolean(draft.sent_at);
-  if (intent === "send" && draft.sent_at) return { resultat: { error: "Ce brouillon est déjà parti : rechargez la page pour le voir." }, projectId: null };
+  if (intent === "send" && draft.sent_at) return { resultat: { error: `${draft.kind === "offre" ? "Cette offre" : "Cette lettre"} est déjà partie : rechargez la page pour la voir.` }, projectId: null };
   // Lettre par la poste ou par téléphone (accord du 16.11.2026) : jamais d'e-mail, rien n'est écrit avant de le dire.
   const horsEmail = Boolean(draft.channel) && draft.channel !== "email";
   if (sending && horsEmail) return { resultat: { error: PAS_PAR_EMAIL }, projectId: null };
@@ -101,6 +105,9 @@ export async function enregistrerBrouillon(
   // Une lettre par la poste déjà postée ne se modifie plus : ni son statut ni son texte (elle resterait datée, mais sortirait
   // du suivi et reviendrait à poster une seconde fois).
   if (courrier && draft.sent_at) return { resultat: { error: POSTEE }, projectId: null };
+  // Au courrier à poster (prête, peut-être déjà imprimée) : elle ne se corrige pas (la même règle que « Corriger le texte » et
+  // « Refaire avec l'IA ») ; on la retire d'abord du courrier. Sinon le papier imprimé et la lettre gardée ne diraient plus pareil.
+  if (courrier && draft.status === "pret") return { resultat: { error: AU_COURRIER_CORRIGER }, projectId: null };
   const recipient = String(formData.get("recipient_email") ?? "").trim() || null;
   if (recipient && !isEmail(recipient)) return { resultat: { error: "L'adresse du destinataire n'est pas valide." }, projectId: null };
 
@@ -109,6 +116,11 @@ export async function enregistrerBrouillon(
     const value = formData.get(field);
     if (typeof value === "string") content[field] = value.trim();
   }
+  // Lot 8 : les pièces à joindre, quand le formulaire les envoie (« Corriger le texte » de la page de l'offre) ; absentes, elles
+  // ne changent pas. Seulement pour une offre.
+  const pieces = draft.kind === "offre" ? lirePieces(formData.get("documents_checklist"), Array.isArray(content.documents_checklist) ? content.documents_checklist : []) : undefined;
+  if (pieces && "error" in pieces) return { resultat: { error: pieces.error }, projectId: null };
+  if (pieces) content.documents_checklist = pieces.pieces;
   const questions = formData.get("questions");
   if (typeof questions === "string") {
     content.questions = questions
@@ -206,7 +218,7 @@ function refusEcarter(d: { status: string; sent_at: string | null; send_error: s
 
 /** Écarte un brouillon (il quitte « À valider » sans être envoyé) ; jamais une offre marquée. */
 export async function ecarterBrouillon(supabase: Client, draftId: string): Promise<Etat> {
-  if (!UUID_RE.test(draftId)) return { error: "Brouillon introuvable." };
+  if (!UUID_RE.test(draftId)) return { error: "Lettre ou offre introuvable : rechargez la page." };
   const { data: draft } = await supabase.from("offer_drafts").select("status, sent_at, send_error, depose_le").eq("id", draftId).maybeSingle();
   const avant = refusEcarter(draft);
   if (avant || !draft) return { error: avant ?? DISPARUE };
@@ -215,11 +227,34 @@ export async function ecarterBrouillon(supabase: Client, draftId: string): Promi
     supabase.from("offer_drafts").update({ status: "ignore" }).eq("id", draftId).in("status", ["brouillon", "pret"]).is("depose_le", null),
     draft.send_error,
   ).select("id");
-  if (error) return { error: "Impossible d'écarter ce brouillon." };
+  if (error) return { error: "Impossible de la mettre de côté : réessayez." };
   if (data?.length) return { message: "Écarté." };
   // Rien d'écrit : on relit l'offre pour dire ce qui s'est vraiment passé entre-temps.
   const { data: apres } = await supabase.from("offer_drafts").select("status, sent_at, send_error, depose_le").eq("id", draftId).maybeSingle();
   return { error: refusEcarter(apres) ?? CHANGEE };
+}
+
+export const CHANTIER_ECARTE = "Ce chantier est écarté pour cette entreprise : gardez-le d'abord.";
+
+/**
+ * Reprendre une lettre mise de côté (lot 8, point 6 : « Annuler » après « Ne pas l'envoyer ») : elle retrouve le statut qu'elle
+ * avait (brouillon ou prête), seulement si elle est toujours mise de côté et n'est jamais partie. Rien ne part.
+ */
+export async function reprendreBrouillon(supabase: Client, draftId: string, statutAvant: string): Promise<Etat> {
+  if (!UUID_RE.test(draftId)) return { error: "Lettre ou offre introuvable : rechargez la page." };
+  const statut = statutAvant === "pret" ? "pret" : "brouillon";
+  // Le Tri a écarté ce chantier pour cette entreprise (ou ne l'a gardé que pour d'autres) : la lettre ne revient pas, sinon le
+  // rail la dirait « Gardé » contre la décision. Une lecture manquée : rien n'est repris.
+  const { data: lettre } = await supabase.from("offer_drafts").select("project_id, company_id").eq("id", draftId).maybeSingle();
+  if (!lettre) return { error: "Lettre ou offre introuvable : rechargez la page." };
+  const { data: tri, error: erreurTri } = await supabase.from("project_company_triage").select("project_id, company_id, decision, cochees").eq("project_id", lettre.project_id);
+  if (erreurTri) return { error: "Lecture de la décision impossible. Réessayez." };
+  const decision = decisionPour((tri ?? []) as LigneTri[], lettre.company_id)?.decision;
+  if (decision === "ecarter" || decision === "non_retenue") return { error: CHANTIER_ECARTE };
+  const { data, error } = await supabase.from("offer_drafts").update({ status: statut }).eq("id", draftId).eq("status", "ignore").is("sent_at", null).select("id");
+  if (error) return { error: "Impossible de reprendre cette lettre. Réessayez." };
+  if (!data?.length) return { error: "Cette lettre n'est plus mise de côté : rechargez la page." };
+  return { message: "Lettre reprise." };
 }
 
 /** Une offre dont l'envoi n'a jamais été confirmé (marque restée plus de cinq minutes) : son chantier, ou null sinon. */

@@ -7,6 +7,7 @@ import { cn } from "@/components/ui/cn";
 import { requireUser } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { UUID_RE } from "@/lib/validation";
+import { lienDuDevis } from "@/quotes/lien-du-devis";
 import { debutDesLiensClient } from "@/quotes/adresse-des-devis";
 import { iconePossible } from "@/quotes/icone";
 import { previewView } from "@/quotes/preview";
@@ -58,13 +59,13 @@ export default async function QuotePreviewPage({ params }: { params: Promise<{ q
           <p className="flex min-w-0 items-start gap-2 text-fg-2">
             <Eye aria-hidden className="mt-px size-4 shrink-0 text-muted" />
             <span>
-              Aperçu : votre client verra cette page. Rien n&apos;est compté ni envoyé.{" "}
+              Aperçu : votre client verra cette page. Rien n&apos;est envoyé, et votre visite ne compte pas comme une ouverture.{" "}
               <span data-adresse-du-lien>
                 Son lien commencera par <span className="font-medium break-all text-fg">{debutDuLien}</span>.
               </span>
             </span>
           </p>
-          <ButtonLink href={`/entreprises/${companyId}/devis/${quoteId}`} size="sm" icon={<ChevronLeft aria-hidden />}>
+          <ButtonLink href={lienDuDevis(quoteId)} size="sm" icon={<ChevronLeft aria-hidden />}>
             Revenir au devis
           </ButtonLink>
         </div>

@@ -1,6 +1,8 @@
 import type { Tables } from "@/lib/database.types";
+import { chantierEcrit } from "./chantier-ecrit";
+import { nomDuClient, titreDuDevis } from "./ecriture";
 import type { Logo } from "./logo";
-import { optionsNet, quoteTotals, readPositions } from "./positions";
+import { optionsNet, quoteTotals, readPositions, remiseDuDevis } from "./positions";
 import type { Presign } from "./presign";
 
 // Données communes aux deux exports du devis (PDF et Excel). Les renseignements de l'entreprise viennent toujours de
@@ -22,7 +24,11 @@ type CompanyFields = Pick<
   | "quote_validity_days"
   | "quote_payment_terms"
 >;
-type QuoteFields = Pick<Tables<"quotes">, "number" | "title" | "client_name" | "client_address" | "positions" | "created_at">;
+type QuoteFields = Pick<Tables<"quotes">, "number" | "title" | "client_name" | "client_address" | "positions" | "created_at"> &
+  Partial<Pick<Tables<"quotes">, "discount_kind" | "discount_value" | "cash_discount_percent" | "cash_discount_days" | "intro_text" | "terms_text" | "validity_days">>;
+
+/** Colonnes propres à chaque devis lues pour l'export (rabais, escompte, introduction, conditions, validité). */
+export const QUOTE_OWN_COLUMNS = "discount_kind, discount_value, cash_discount_percent, cash_discount_days, intro_text, terms_text, validity_days";
 
 export const QUOTE_COMPANY_COLUMNS =
   "name, legal_name, address, phone, email, website, uid_number, base_locality, signatory_name, signatory_role, quote_validity_days, quote_payment_terms, logo_path";
@@ -38,11 +44,19 @@ function addDays(date: Date, days: number) {
   return new Date(Date.UTC(year, month - 1, day + days, 12));
 }
 
+/**
+ * Le dernier jour de validité imprimé sur le devis (AAAA-MM-JJ) : la date imprimée plus la validité du devis, sinon celle de
+ * la fiche de l'entreprise. Le même calcul que le PDF (validUntilDay) : la remise en main propre l'utilise pour sa relance.
+ */
+export function finDeValidite(printed: string | Date, validityDays: number | null | undefined, companyValidityDays: number): string {
+  return zurichDay.format(addDays(new Date(printed), validityDays ?? companyValidityDays));
+}
+
 export type QuoteDocument = ReturnType<typeof quoteDocument>;
 
 /**
  * Contenu du devis exporté. Date imprimée : `date` si elle est donnée (envoi au client), sinon la création du devis ;
- * la même dans le PDF et dans l'Excel. La validité court à partir de cette date. `presign` : signature d'avance du
+ * la même dans le PDF et dans l'Excel. La validité (celle du devis, sinon de la fiche) court à partir de cette date. `presign` : signature d'avance du
  * signataire, imprimée dans le PDF seulement.
  */
 export function quoteDocument(company: CompanyFields, quote: QuoteFields, logo: Logo | null, date?: string | Date, presign: Presign | null = null) {
@@ -51,7 +65,7 @@ export function quoteDocument(company: CompanyFields, quote: QuoteFields, logo: 
   const options = all.filter((p) => p.option);
   const companyName = company.legal_name ?? company.name;
   const printed = new Date(date ?? quote.created_at);
-  const validUntil = addDays(printed, company.quote_validity_days);
+  const validUntil = addDays(printed, quote.validity_days ?? company.quote_validity_days);
   return {
     logo,
     companyName,
@@ -62,18 +76,26 @@ export function quoteDocument(company: CompanyFields, quote: QuoteFields, logo: 
       company.website ?? "",
       company.uid_number ? `IDE ${company.uid_number}` : "",
     ].filter(Boolean),
-    clientLines: [quote.client_name ?? "", ...(quote.client_address ?? "").split(/\r?\n/)].map((l) => l.trim()).filter(Boolean),
-    title: quote.title,
+    clientLines: [nomDuClient(quote.client_name), ...(quote.client_address ?? "").split(/\r?\n/)].map((l) => l.trim()).filter(Boolean),
+    title: titreDuDevis(quote.title),
+    /** Le chantier à écrire (« Chantier : … »), ou null quand le titre ne redit que le client (chantierEcrit). */
+    chantier: chantierEcrit(quote.title, quote.client_name),
     place: `${company.base_locality ? `${company.base_locality}, le ` : "Le "}${longDate.format(printed)}`,
     validUntil: `Valable jusqu'au ${longDate.format(validUntil)}`,
     /** Même date en AAAA-MM-JJ : dernier jour où le lien d'acceptation d'un devis envoyé est valable. */
     validUntilDay: zurichDay.format(validUntil),
     paymentTerms: company.quote_payment_terms?.trim() ? `Conditions de paiement : ${company.quote_payment_terms.trim()}` : null,
+    /** Texte d'introduction propre à ce devis, au-dessus des postes ; null : aucun (rien n'est écrit). */
+    intro: quote.intro_text?.trim() || null,
+    /** Conditions propres à ce devis, après celles de la fiche ; null : aucune. */
+    terms: quote.terms_text?.trim() || null,
     signatory: [company.signatory_name, company.signatory_role].filter(Boolean) as string[],
     /** Signature d'avance (image), entre « Pour {entreprise} » et le nom du signataire ; null : le blanc pour signer à la main. */
     presign,
     positions,
-    totals: quoteTotals(all),
+    /** Rabais et escompte du devis (aucun : SANS_REMISE) ; leurs montants sont dans totals. */
+    remise: remiseDuDevis(quote),
+    totals: quoteTotals(all, new Set(), remiseDuDevis(quote)),
     /** Postes proposés en option, chiffrés, hors du total ; le client les choisit en acceptant le devis en ligne. */
     options,
     optionsNet: optionsNet(all),

@@ -49,8 +49,8 @@ export const ALL_PAGES: NavItem[] = [
 
 export const PASSWORD_ITEM: NavItem = { href: "/mot-de-passe", label: "Changer mon mot de passe", icon: KeyRound, keywords: "compte sécurité" };
 
-/** Devis sur plans : raccourci de la palette (le « + » de l'en-tête, « Nouveau devis » du menu). */
-export const NEW_QUOTE_ITEM: NavItem = { href: "/devis/nouveau", label: "Nouveau devis", icon: FilePlus2, keywords: "devis plans chiffrage" };
+/** Nouveau devis (lot 5) : raccourci de la palette vers la feuille courte du devis, avec ou sans plans (comme le « + »). */
+export const NEW_QUOTE_ITEM: NavItem = { href: "/chantiers/devis/nouveau", label: "Nouveau devis", icon: FilePlus2, keywords: "devis plans chiffrage" };
 
 /** Raccourcis proposés par la palette avant toute saisie (tâches du quotidien). */
 export const QUICK_ACTIONS: NavItem[] = [

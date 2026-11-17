@@ -1,3 +1,4 @@
+import { lienDuDevis } from "@/quotes/lien-du-devis";
 import { CalendarCheck, ChevronRight, Clock, CloudOff, FileText, FileWarning, Hourglass, Mail, MessageCircleQuestion, PenLine, Repeat, ShieldAlert, Split, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { cn } from "@/kit/cn";
@@ -17,7 +18,7 @@ import {
   montantProvisoire,
   motBlocage,
   nomClient,
-  prixACompleter,
+  ilManquePrix,
   rappelEnClair,
   texteCollecte,
   titreAffiche,
@@ -202,9 +203,10 @@ export type AFaire = {
   devis?: LigneChantier;
 };
 
+/** Le devis de la ligne (lienDuDevis), sinon son chantier, sinon l'étape Devis de Chantiers (plus l'ancien suivi). */
 function lienDevis(l: LigneChantier) {
-  if (l.quoteId && l.entreprises[0]) return `/entreprises/${l.entreprises[0]}/devis/${l.quoteId}`;
-  return l.projectId ? `/chantiers/${l.projectId}?depuis=accueil` : "/suivi";
+  if (l.quoteId) return lienDuDevis(l.quoteId, "accueil");
+  return l.projectId ? `/chantiers/${l.projectId}?depuis=accueil` : "/chantiers?etape=devis";
 }
 
 /** Lien d'une chose à faire du plan du jour : sa fiche quand elle en a une, sinon son geste (appel, e-mail, page). */
@@ -223,7 +225,6 @@ export function clientsAFaire(lignes: readonly LigneChantier[], jour: string, no
     const client = nomClient(l.client);
     const jourDepuis = jourZurich(m.depuis);
     const depuis = jourMois(jourDepuis);
-    const entreprise = l.entreprises[0];
     return [
       {
         cle: `client:${l.cle}`,
@@ -232,7 +233,7 @@ export function clientsAFaire(lignes: readonly LigneChantier[], jour: string, no
         etat: m.nombre > 1 ? `${m.nombre} messages sans réponse` : "Vous a écrit",
         sousTitre: [depuis && ecartJours(jour, jourDepuis) !== 0 ? `depuis le ${depuis}` : null, titreAffiche(l), noms(l.entreprises)].filter(Boolean).join(", "),
         presse: true,
-        href: entreprise ? `/entreprises/${entreprise}/devis/${m.devisId}` : l.projectId ? `/chantiers/${l.projectId}?depuis=accueil` : "/suivi",
+        href: m.devisId ? lienDuDevis(m.devisId, "accueil") : l.projectId ? `/chantiers/${l.projectId}?depuis=accueil` : "/chantiers?etape=devis",
       },
     ];
   });
@@ -252,9 +253,9 @@ export function aFaire(vue: { devis: LigneChantier[]; questions: LigneChantier[]
       icone: "devis",
       // Le lieu, puis « devis n° … », puis le client (nomDevis : une seule forme partout).
       titre: nomDevis(l).lieu,
-      etat: aCompleter ? prixACompleter(Math.max(1, l.devis?.prixManquants ?? l.prixManquants)) : "Pas envoyé",
+      etat: aCompleter ? ilManquePrix(Math.max(1, l.devis?.prixManquants ?? l.prixManquants)) : "Pas envoyé",
       sousTitre: [majuscule(nomDevis(l).suite), detail(l)].filter(Boolean).join(", "),
-      // « 1 prix à compléter · CHF 136.80 HT pour l'instant » : le hors taxe (décision 7g), dit provisoire tant qu'un prix manque.
+      // « Il manque 1 prix · CHF 136.80 HT pour l'instant » : le hors taxe (décision 7g), dit provisoire tant qu'un prix manque.
       montant: l.devis?.ht != null ? montantProvisoire(formatChf(l.devis.ht), aCompleter) : undefined,
       presse: true,
       href: lienDevis(l),
@@ -293,7 +294,7 @@ export function aFaire(vue: { devis: LigneChantier[]; questions: LigneChantier[]
       etat: "Relance à faire",
       sousTitre: detail(l),
       presse: false,
-      href: l.quoteId ? lienDevis(l) : l.projectId ? `/chantiers/${l.projectId}?depuis=accueil` : "/suivi",
+      href: lienDevis(l),
     });
   }
   return liste;

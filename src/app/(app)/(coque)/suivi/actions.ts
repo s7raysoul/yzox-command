@@ -2,10 +2,13 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { noterLeSuivi } from "@/offers/suivi-serveur";
 import { requireUser } from "@/lib/auth";
 import { UUID_RE, isIsoDay } from "@/lib/validation";
-import { OUTCOME_CODES, nextMilestones, nextQuoteMilestones, parseChf, type OutcomeState } from "@/offers/outcomes";
+import { OUTCOME_CODES, nextQuoteMilestones, parseChf, type OutcomeState } from "@/offers/outcomes";
 import { isSignedOnline } from "@/quotes/amounts";
+import { PLUS_DE_RELANCE, refusDeRelance, refusDuSuivi } from "@/quotes/garde-envoi";
+import { avecTrace, traceSiChange } from "@/quotes/montant-final";
 
 type OutcomeFields = { outcome: string; outcome_amount: number | null; outcome_note: string | null; next_action_on: string | null };
 
@@ -36,38 +39,14 @@ export async function updateOutcome(draftId: string, _prev: OutcomeState, formDa
   const form = readOutcomeForm(formData);
   if ("error" in form) return { error: form.error };
 
-  const { data: draft } = await supabase
-    .from("offer_drafts")
-    .select("status, outcome, replied_at, quoted_at, contact_id, group_member")
-    .eq("id", draftId)
-    .maybeSingle();
-  if (!draft) return { error: "Envoi introuvable." };
-  if (draft.status !== "envoye") return { error: "Seuls les envois peuvent être suivis." };
-  if (draft.group_member) return { error: "Suivez ce message commun sur la carte de l'entreprise qui l'a signé." };
-
-  const now = new Date().toISOString();
-  const milestones = nextMilestones(draft, form.fields.outcome, now);
-  // outcome_updated_at sert de date du gain (mois gagné, « Noté gagné le ») : une note réenregistrée sur un gain ne la déplace pas.
-  const stamp = draft.outcome === "gagne" && form.fields.outcome === "gagne" ? {} : { outcome_updated_at: now };
-  const { error } = await supabase
-    .from("offer_drafts")
-    .update({ ...form.fields, ...stamp, ...milestones })
-    .eq("id", draftId);
-  if (error) return { error: "Enregistrement impossible." };
-  const members = draft.contact_id
-    ? await supabase
-        .from("offer_drafts")
-        .update({ outcome: form.fields.outcome, outcome_note: form.fields.outcome_note, ...stamp, ...milestones })
-        .eq("contact_id", draft.contact_id)
-        .eq("group_member", true)
-        .eq("status", "envoye")
-    : null;
+  const r = await noterLeSuivi(supabase, draftId, form.fields);
+  if ("error" in r) return { error: r.error };
   revalidatePath("/suivi");
   revalidatePath("/statistiques");
   revalidatePath("/");
-  if (members?.error) return { error: "Enregistré pour l'entreprise signataire, mais pas pour les autres entreprises du message commun." };
+  if (r.membresEnErreur) return { error: "Enregistré pour l'entreprise signataire, mais pas pour les autres entreprises du message commun." };
   // Hors de tout try : redirect lève une exception que Next transforme en navigation.
-  if (form.fields.outcome === "gagne" && draft.outcome !== "gagne") redirect(`/gagne/envoi/${draftId}`);
+  if (form.fields.outcome === "gagne" && r.avant !== "gagne") redirect(`/gagne/envoi/${draftId}`);
   return { message: "Enregistré." };
 }
 
@@ -86,22 +65,33 @@ export async function updateQuoteOutcome(quoteId: string, _prev: OutcomeState, f
 
   const { data: quote } = await supabase
     .from("quotes")
-    .select("company_id, outcome, sent_at, sent_version, replied_at, quoted_at, accepted_at, accepted_version")
+    .select("company_id, outcome, outcome_amount, sent_at, sent_version, replied_at, quoted_at, accepted_at, accepted_version, signed_on_paper_on")
     .eq("id", quoteId)
     .maybeSingle();
   if (!quote) return { error: "Devis introuvable." };
   if (!quote.sent_at) return { error: "Seuls les devis envoyés au client peuvent être suivis." };
+  // Signé (en ligne ou sur papier) : il reste « Gagné », jamais remis à « Devis envoyé » (la base le refuse aussi, 240000).
+  const signe = refusDuSuivi(quote, form.fields.outcome);
+  if (signe) return { error: signe };
+  // Signé (en ligne dans la version envoyée, ou sur papier) : plus de date de relance (la base la refuse aussi, YZ010).
+  const signeDansLaVersion = (quote.accepted_at !== null && quote.accepted_version === quote.sent_version) || quote.signed_on_paper_on !== null;
+  if (signeDansLaVersion && form.fields.next_action_on) return { error: PLUS_DE_RELANCE };
 
   const fields: Partial<OutcomeFields> = { ...form.fields };
   if (isSignedOnline(quote)) delete fields.outcome_amount;
   const now = new Date().toISOString();
   // Même règle que pour les envois : la date du gain noté à la main reste celle du passage à « Gagné ».
   const stamp = quote.outcome === "gagne" && form.fields.outcome === "gagne" ? {} : { outcome_updated_at: now };
-  const { error } = await supabase
-    .from("quotes")
-    .update({ ...fields, ...stamp, ...nextQuoteMilestones(quote, form.fields.outcome, now) })
-    .eq("id", quoteId);
-  if (error) return { error: "Enregistrement impossible." };
+  // Un montant changé ici est une saisie à la main (gardée aux envois suivants, datée) ; le même montant réenregistré tel
+  // quel par la feuille ne change pas son origine (formes-base.md, u).
+  const trace = "outcome_amount" in fields ? traceSiChange(quote.outcome_amount, fields.outcome_amount ?? null) : {};
+  const { error } = await avecTrace((garder) =>
+    supabase
+      .from("quotes")
+      .update({ ...fields, ...stamp, ...nextQuoteMilestones(quote, form.fields.outcome, now), ...(garder ? trace : {}) })
+      .eq("id", quoteId),
+  );
+  if (error) return { error: refusDeRelance(error, "Enregistrement impossible.") };
   revalidatePath("/suivi");
   revalidatePath("/statistiques");
   revalidatePath("/");

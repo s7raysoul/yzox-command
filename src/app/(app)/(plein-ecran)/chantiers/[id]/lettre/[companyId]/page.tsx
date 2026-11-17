@@ -10,8 +10,11 @@ import { letterDocument } from "@/contacts/letters";
 import { apercuAvecCivilite } from "@/lettres/apercu-civilite";
 import { dateDeLaLettre } from "@/offers/courrier-pdf";
 import { dateDeDepart } from "@/offers/depart";
+import { CHANTIER_ECARTE } from "@/offers/brouillon";
+import { decisionPour, type LigneTri } from "@/triage/decisions-lues";
 import { lienDeuxiemeLettre, nomDeLaLettre, suiteDesRelances } from "@/lettres/deuxieme-lettre";
 import { lireRelancesDeLaLettre } from "@/lettres/deuxieme-lettre-lecture";
+import { ecartePourLEntreprise } from "@/lettres/relance-ecartee";
 import { requireUser } from "@/lib/auth";
 import { longDate, todayZurich } from "@/lib/format";
 import { displayHeading } from "@/lib/sentence-case";
@@ -32,6 +35,7 @@ import { lireCarte } from "@/app/(app)/_carte/lecture";
 import { deNom } from "@/lettres/mots";
 import { nomRetour, retourSur } from "@/lettres/retour";
 import { EcranLettre, type DonneesLettre } from "./ecran-lettre";
+import { lienDuDevisVivant } from "../../devis-vivant";
 
 // « La lettre » (lot 4, maquette validée par le patron le 16.11.2026, captures 05 à 07, 10, 11, 12, 20) : un seul écran,
 // en plein écran sous le chantier, pour une lettre de prise de contact d'une entreprise. En haut, à qui et comment elle part ;
@@ -164,8 +168,8 @@ export default async function LettrePage({ params, searchParams }: Params) {
   // Le lien de messagerie, fabriqué par le serveur (lienDeMessagerieLettre) seulement quand la base dit que la lettre peut
   // partir ; il refuse tant qu'un crochet reste dans ce qui part : sa phrase est dite à l'écran.
   const lien = ouverte && parEmail && !envoiDirect && destinataireEmail && readiness?.sendable ? await lienDeMessagerieLettre(draft.id) : null;
-  // La relance proposée d'une lettre partie par e-mail (relancerLettre, sans geste) : son texte et sa date. Le geste d'envoi
-  // reste sur l'ancien chemin (À valider) pour l'instant.
+  // La relance proposée d'une lettre partie par e-mail (relancerLettre, sans geste) : son texte et sa date ; elle se relit,
+  // part ou s'écarte sur cet écran (relance-proposee.tsx).
   // Une lettre de l'ancien format dont la carte a rempli la signature en fin de texte : elle apparaît deux fois (étapes 7 et
   // 9) ; ce que « Retirer la signature en double » retirerait, et le texte qui resterait.
   const signatureDouble = (canal === "email" || canal === null) && ouverte ? retirerSignatureDouble(contenu.email_body, signatureBlock(company)) : null;
@@ -205,8 +209,25 @@ export default async function LettrePage({ params, searchParams }: Params) {
   const reecriture = { enCours, faite: reecrite && "le" in reecrite ? { le: reecrite.le, texte: reecrite.texte } : null };
   // La relance proposée, à lire, corriger et envoyer ici (étape 9, N6) : par l'application quand l'envoi est réglé pour
   // l'entreprise (relancerLettre, réservée contre le double envoi), sinon par la messagerie (lienMessagerie, puis « Oui »).
+  // Vu au navigateur (lot 8) : après « C'est signé » ou « Pas intéressé », la relance proposée reste « à valider » dans la base ;
+  // l'écran ne la propose plus (on ne relance pas un client qui a signé).
+  // Un chantier écarté pour l'entreprise non plus (la base refuse sa relance, 20261117460000).
+  // « C'est signé » devant un devis encore vivant de l'entreprise : le gain se note sur le devis (la règle du serveur) ; la
+  // même lecture que la page du chantier. Seulement pour une lettre partie (« Sa réponse ? »).
+  const devisHref = draft.sent_at && !enSuspens
+    ? await supabase
+        .from("quotes")
+        .select("id, company_id, outcome")
+        .eq("project_id", id)
+        .eq("company_id", companyId)
+        .order("created_at", { ascending: false })
+        .then(({ data }) => lienDuDevisVivant(data ?? [], companyId))
+    : null;
+  // Écarté pour l'entreprise : lu pour une lettre partie seulement (plus de relance proposée, plus de date de relance à prévoir).
+  const ecarte = draft.sent_at && !enSuspens ? await ecartePourLEntreprise(supabase, id, companyId) : false;
+  const suiviTermine = draft.outcome === "gagne" || draft.outcome === "perdu" || (Boolean(relanceLue && "relance" in relanceLue && relanceLue.relance) && ecarte);
   const relance =
-    relanceLue && "relance" in relanceLue && relanceLue.relance
+    !suiviTermine && relanceLue && "relance" in relanceLue && relanceLue.relance
       ? {
           id: relanceLue.relance.id,
           objet: relanceLue.relance.objet,
@@ -220,9 +241,25 @@ export default async function LettrePage({ params, searchParams }: Params) {
         }
       : null;
 
+  // Lot 8 : une lettre mise de côté sur un chantier que le Tri a écarté pour cette entreprise ne se reprend pas (reprendreBrouillon
+  // le refuse : CHANTIER_ECARTE) ; l'écran ne propose donc pas « La reprendre » et dit pourquoi. Même lecture que le serveur.
+  const repriseRefusee =
+    draft.status === "ignore"
+      ? await supabase
+          .from("project_company_triage")
+          .select("project_id, company_id, decision, cochees")
+          .eq("project_id", id)
+          .then(({ data, error }) => {
+            if (error) return null;
+            const decision = decisionPour((data ?? []) as LigneTri[], companyId)?.decision;
+            return decision === "ecarter" || decision === "non_retenue" ? CHANTIER_ECARTE : null;
+          })
+      : null;
+
   const donnees: DonneesLettre = {
     ...base,
     sorte: "lettre",
+    repriseRefusee,
     draftId: draft.id,
     statut: draft.status,
     canal,
@@ -312,6 +349,8 @@ export default async function LettrePage({ params, searchParams }: Params) {
               outcome: draft.outcome,
               note: draft.outcome_note,
               montant: draft.outcome_amount,
+              devisHref,
+              ecarte,
               // « L'appeler » (étape 14) : le numéro (du destinataire, sinon de l'architecte) et l'aide-mémoire, lus par le développeur.
               telephone: appelDeRelance && !("error" in appelDeRelance) ? appelDeRelance.telephone : null,
               aideMemoire: appelDeRelance && !("error" in appelDeRelance) ? appelDeRelance.aideMemoire : null,

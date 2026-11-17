@@ -7,24 +7,26 @@ import { formatAmount, round2 } from "@/estimates/numbers";
 import type { Database } from "@/lib/database.types";
 import type { EspaceDeLHote } from "@/lib/hotes";
 import { formatDate, formatDateTime, todayZurich } from "@/lib/format";
-import { siteUrl } from "@/lib/site-url";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isEmail } from "@/lib/validation";
 import { mailSettingsSummary, sendCompanyEmail } from "@/mail/send";
 import { signatureBlock } from "@/offers/emails";
 import { nextQuoteMilestones } from "@/offers/outcomes";
 import { alertTeam } from "@/push/send";
-import { debutDesLiensClient, devisPermisIci } from "./adresse-des-devis";
+import { adresseDeLApplication, debutDesLiensClient, devisPermisIci } from "./adresse-des-devis";
 import { ambianceFor, type Ambiance } from "./ambiance";
 import { displayPositions, quoteAmounts } from "./amounts";
 import { hasClientLink } from "./channel";
 import { hashAcceptToken, TOKEN_RE } from "./jeton";
 import { ACCEPTED_NAME_MAX, ACCEPTED_NAME_MIN, acceptConsent } from "./client-space-rules";
 import { loadLogo, type Logo } from "./logo";
-import { parseChosenOptions, quoteOptions, quoteTotals, readPositions, type QuotePosition } from "./positions";
+import { parseChosenOptions, quoteOptions, quoteTotals, readPositions, remiseDuDevis, SANS_REMISE, type QuotePosition, type Remise } from "./positions";
 import { pngDataUrl, readSentPresign } from "./presign";
 import { parseSignature, proofHash, sha256Hex } from "./signature";
 import { pickQuoteSite, type QuoteSite } from "./site";
+import { lienDuDevis } from "./lien-du-devis";
+import { lirePdfEnvoye } from "./pdf-envoye";
+import { chantierEcrit } from "./chantier-ecrit";
 
 // Acceptation d'un devis en ligne par le client, depuis le lien personnel de l'e-mail d'envoi ou du lien de signature partagé
 // par le patron (WhatsApp, SMS). Le lien porte un jeton
@@ -80,7 +82,7 @@ export const ACCEPT_COMPANY_COLUMNS =
 
 // Lieu des travaux : le projet lié (jamais recopié sur le devis), sinon l'adresse du client localisée.
 const QUOTE_COLUMNS =
-  `id, company_id, status, number, title, version, sent_at, sent_version, sent_channel, positions, total, outcome, outcome_amount, replied_at, quoted_at, accept_until, accepted_at, accepted_name, accepted_version, accepted_title, accepted_net, accepted_gross, client_name, client_address, sent_to, project_id, site_lat, site_lon, site_label, show_site, projects(lat, lon, address, commune, canton), companies(${ACCEPT_COMPANY_COLUMNS})` as const;
+  `id, company_id, status, number, title, version, sent_at, sent_version, sent_channel, signed_on_paper_on, positions, total, outcome, outcome_amount, replied_at, quoted_at, accept_until, accepted_at, accepted_name, accepted_version, accepted_title, accepted_net, accepted_gross, client_name, client_address, sent_to, project_id, site_lat, site_lon, site_label, show_site, discount_kind, discount_value, cash_discount_percent, cash_discount_days, intro_text, terms_text, validity_days, projects(lat, lon, address, commune, canton), companies(${ACCEPT_COMPANY_COLUMNS})` as const;
 
 /** Lendemain du dernier jour de validité (AAAA-MM-JJ), pour « n'est plus valable depuis le … ». */
 function dayAfter(day: string) {
@@ -129,6 +131,9 @@ export type TokenQuote = NonNullable<Awaited<ReturnType<typeof quoteByToken>>>;
 export function usableQuote(quote: TokenQuote) {
   // Remis en main propre depuis (nouvelle version notée sans lien) : l'ancien lien n'ouvre plus le devis.
   if (!quote.companies || quote.status !== "done" || !hasClientLink(quote) || quote.sent_version === null) return null;
+  // Signé sur papier (20261117230000) : la base refuse la signature en ligne ; le lien ne l'offre plus (« Ce lien n'est plus
+  // valable : contactez l'entreprise… »), au lieu d'un formulaire qui ne pourrait qu'échouer.
+  if (quote.signed_on_paper_on) return null;
   // Devis accepté dans la version envoyée, même s'il a été modifié depuis : le client retrouve son acceptation.
   const accepted = quote.accepted_at !== null && quote.accepted_version === quote.sent_version;
   if (!accepted && (quote.version !== quote.sent_version || quote.outcome === "perdu" || !quote.accept_until)) return null;
@@ -201,6 +206,10 @@ export type AcceptView =
       /** Entreprise du devis quand le jeton est connu (devis modifié ou renvoyé depuis l'envoi, ou classé « Perdu ») ; null sinon. */
       company: AcceptCompany | null;
       number: string | null;
+      /** Le lien d'un envoi remplacé depuis par un nouvel envoi par e-mail ou par un lien (« corriger puis renvoyer »). */
+      nouvelleVersion?: boolean;
+      /** Ce lien portait une version plus ancienne (le devis a été corrigé), sinon la même version a seulement été renvoyée. */
+      corrige?: boolean;
     }
   | {
       state: "open" | "accepted" | "expired";
@@ -226,6 +235,11 @@ export type AcceptView =
       pdf: boolean;
       /** Postes et totaux de la version envoyée ; null si le devis accepté a été modifié depuis (le PDF fait foi). */
       detail: AcceptDetail | null;
+      /** Rabais et escompte du devis (SANS_REMISE : aucun), pour le total qui se met à jour avec les options. */
+      remise: Remise;
+      /** Introduction et conditions propres à ce devis ; null : rien n'est écrit. */
+      intro: string | null;
+      terms: string | null;
       paymentTerms: string | null;
       /** Lieu des travaux pour la vue aérienne ; null : photo d'ambiance du métier. */
       site: QuoteSite | null;
@@ -294,8 +308,22 @@ export async function acceptView(token: string, espace?: EspaceDeLHote): Promise
   const admin = createAdminClient();
   if (!quote) {
     const replaced = await replacedQuoteByToken(token);
+    // Sur l'adresse d'une autre entreprise (ou un jeton inconnu) : la page neutre, sans nom, même pour un lien remplacé.
     if (!replaced || !(await devisPermisIci(replaced.company_id, espace))) return { state: "invalid", company: null, number: null };
-    return { state: "invalid", company: await companyCard(admin, replaced.companies), number: replaced.number };
+    const nouvelleVersion = hasClientLink(replaced) && replaced.sent_version === replaced.version;
+    // La version que portait ce lien (journal des envois) : plus ancienne, le devis a été corrigé ; la même, seulement
+    // renvoyé (autre adresse, lien remplacé). Inconnue : on ne dit pas « corrigé ».
+    const { data: envoi } = nouvelleVersion
+      ? await admin.from("quote_envois").select("version").eq("accept_token_hash", hashAcceptToken(token)).limit(1).maybeSingle()
+      : { data: null };
+    return {
+      state: "invalid",
+      company: await companyCard(admin, replaced.companies),
+      number: replaced.number,
+      // Un envoi plus récent, par e-mail ou par un lien, porte le devis : une nouvelle version, ou un nouveau lien, a été envoyé.
+      nouvelleVersion,
+      corrige: nouvelleVersion && envoi?.version != null && replaced.sent_version !== null && envoi.version < replaced.sent_version,
+    };
   }
   if (!(await devisPermisIci(quote.company_id, espace))) return { state: "invalid", company: null, number: null };
   const found = usableQuote(quote);
@@ -326,7 +354,7 @@ export async function acceptView(token: string, espace?: EspaceDeLHote): Promise
     clientName: filled(quote.client_name),
     clientAddress: filled(quote.client_address),
     sentAt: quote.sent_at,
-    gross: accepted && quote.accepted_gross !== null ? Number(quote.accepted_gross) : quoteTotals(positions).gross,
+    gross: accepted && quote.accepted_gross !== null ? Number(quote.accepted_gross) : quoteTotals(positions, new Set(), remiseDuDevis(quote)).gross,
     validUntil: accepted ? null : quote.accept_until,
     daysLeft: accepted || !quote.accept_until ? null : daysUntil(quote.accept_until),
     acceptedAt: accepted ? quote.accepted_at : null,
@@ -335,6 +363,9 @@ export async function acceptView(token: string, espace?: EspaceDeLHote): Promise
     confirmationSent: Boolean(proof?.confirmation_sent_at),
     pdf: Boolean(count),
     detail: showDetail ? quoteDetail(quote, new Set(chosenOptions.map((o) => o.index))) : null,
+    remise: remiseDuDevis(quote),
+    intro: filled(quote.intro_text),
+    terms: filled(quote.terms_text),
     paymentTerms: filled(quote.companies.quote_payment_terms),
     site: pickQuoteSite({ project: quote.projects, quote }),
     presign: presign ? { src: pngDataUrl(presign.png), name: presign.name, role: presign.role, at: presign.at } : null,
@@ -347,7 +378,7 @@ export async function acceptView(token: string, espace?: EspaceDeLHote): Promise
  * ceux du devis de base (les options choisies ont leur bloc) : sans option choisie, exactement le HT et le TTC acceptés.
  */
 export function quoteDetail(quote: Parameters<typeof displayPositions>[0], chosen: ReadonlySet<number> = new Set()): AcceptDetail {
-  const detail = acceptDetail(displayPositions(quote, chosen));
+  const detail = acceptDetail(displayPositions(quote, chosen), remiseDuDevis(quote));
   const amounts = quoteAmounts(quote, chosen);
   if (amounts.source === "accepte" && chosen.size === 0) {
     detail.totals = { ...detail.totals, net: amounts.net, vat: round2(amounts.gross - amounts.net), gross: amounts.gross };
@@ -356,7 +387,7 @@ export function quoteDetail(quote: Parameters<typeof displayPositions>[0], chose
 }
 
 /** Postes montrés au client et totaux de la version donnée. */
-export function acceptDetail(positions: QuotePosition[]): AcceptDetail {
+export function acceptDetail(positions: QuotePosition[], remise: Remise = SANS_REMISE): AcceptDetail {
   return {
     positions: positions.map((p) => ({
       cfc: p.cfc,
@@ -367,7 +398,7 @@ export function acceptDetail(positions: QuotePosition[]): AcceptDetail {
       total: p.total,
       option: p.option === true,
     })),
-    totals: quoteTotals(positions),
+    totals: quoteTotals(positions, new Set(), remise),
   };
 }
 
@@ -377,10 +408,9 @@ export async function sentPdf(token: string, espace?: EspaceDeLHote) {
   return found ? storedPdf(found.quote.id, hashAcceptToken(token)) : null;
 }
 
-async function storedPdf(quoteId: string, tokenHash: string) {
-  const { data } = await createAdminClient().from("quote_sent_pdfs").select("file_name, pdf").eq("quote_id", quoteId).eq("accept_token_hash", tokenHash).maybeSingle();
-  // bytea renvoyé en hexadécimal : « \x2550… ».
-  return data ? { fileName: data.file_name, pdf: Buffer.from(data.pdf.slice(2), "hex") } : null;
+/** Le PDF parti avec ce lien (journal des envois, sinon le dernier gardé s'il porte ce jeton). */
+function storedPdf(quoteId: string, tokenHash: string) {
+  return lirePdfEnvoye(createAdminClient(), quoteId, tokenHash);
 }
 
 /** Devis échu : le client est renvoyé vers l'entreprise. */
@@ -439,7 +469,7 @@ export async function acceptQuote(token: string, input: AcceptInput, espace?: Es
   const admin = createAdminClient();
   const now = new Date().toISOString();
   const tokenHash = hashAcceptToken(token);
-  const { net, gross } = quoteTotals(positions, chosen);
+  const { net, gross } = quoteTotals(positions, chosen, remiseDuDevis(quote));
   const options: ChosenOption[] = quoteOptions(positions)
     .filter((o) => chosen.has(o.index))
     .map((o) => ({ index: o.index, designation: o.designation, quantity: o.quantity, unit: o.unit, unit_price: o.unit_price, total: o.total }));
@@ -472,7 +502,8 @@ export async function acceptQuote(token: string, input: AcceptInput, espace?: Es
     return { error: "L'acceptation n'a pas pu être enregistrée : réessayez dans un instant." };
   }
 
-  await admin.from("follow_ups").delete().eq("quote_id", quote.id).eq("status", "a_valider");
+  // Signé : la base a effacé la prochaine relance et retiré les relances à valider dans la même écriture que la signature
+  // (accept_quote_signed et quotes_signe_relances, 20261117260000) ; plus rien à faire ici.
   const accepted = { ...quote, gross, name, acceptedAt: now, options };
   const [confirmed] = await Promise.all([
     confirmToClient(accepted, company, pdf),
@@ -500,12 +531,19 @@ type AcceptedQuote = {
   company_id: string;
   number: string;
   title: string;
+  client_name: string | null;
   sent_to: string | null;
   gross: number;
   name: string;
   acceptedAt: string;
   options: ChosenOption[];
 };
+
+/** « pour Villa Dupont, Pully » ; rien quand aucun chantier n'a été indiqué (chantierEcrit). */
+function chantierPhrase(quote: { title: string; client_name: string | null }) {
+  const chantier = chantierEcrit(quote.title, quote.client_name);
+  return chantier ? ` pour ${chantier}` : "";
+}
 
 /** Phrase des options pour un e-mail : « , avec l'option … » ; rien sans option. */
 function optionsClause(options: ChosenOption[]) {
@@ -514,7 +552,7 @@ function optionsClause(options: ChosenOption[]) {
 
 /** Lien vers la page du devis dans l'application, pour les e-mails et alertes de l'équipe. */
 async function quoteAppLink(quote: { id: string; company_id: string }) {
-  return `${(await siteUrl()) || "http://localhost:3000"}/entreprises/${quote.company_id}/devis/${quote.id}`;
+  return `${await adresseDeLApplication()}${lienDuDevis(quote.id)}`;
 }
 
 /** E-mail à la boîte d'envoi de l'entreprise ; sans réglages d'envoi, l'acceptation se voit seulement dans l'application. */
@@ -548,7 +586,8 @@ async function confirmToClient(quote: AcceptedQuote, company: TokenQuote["compan
       to: quote.sent_to,
       subject: `Confirmation : devis n° ${quote.number} accepté`.slice(0, 200),
       text:
-        `Bonjour,\n\nNous avons bien reçu votre acceptation du devis n° ${quote.number} pour ${quote.title} ` +
+        // Sans chantier indiqué (le titre ne redit que le client), pas de « pour {nom du client} » (point A).
+        `Bonjour,\n\nNous avons bien reçu votre acceptation du devis n° ${quote.number}${chantierPhrase(quote)} ` +
         `(CHF ${formatAmount(quote.gross)} TTC${optionsClause(quote.options)}), signée en ligne par ${quote.name} le ${formatDateTime(quote.acceptedAt)}.\n\n` +
         `Prochaine étape : ${companyName} vous contactera pour planifier les travaux.\n\n` +
         (pdf ? "Vous trouverez ci-joint le devis accepté.\n\n" : "") +

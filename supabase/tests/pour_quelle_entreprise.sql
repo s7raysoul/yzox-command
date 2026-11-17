@@ -9,9 +9,11 @@
 --
 -- Le relevé d'état des tables (cahier v3.5, § 1.8) se prend avant et après ce fichier et se compare par diff. now() est
 -- figé pour toute la transaction : les fenêtres de 48 heures et les décisions du jour ne bougent pas pendant les essais.
+-- Une seule photo de la base pour toute la transaction (repeatable read, 17.11.2026) : les écarts comparés ne voient que les
+-- données de ce fichier, jamais ce qu'une autre session valide pendant qu'il tourne (passage au navigateur, autre agent).
 
 \set ON_ERROR_STOP on
-begin;
+begin isolation level repeatable read;
 
 create temp table t_ctx on commit drop as
 select
@@ -574,16 +576,18 @@ declare
 begin
   perform pg_temp.releve('13b');
   got := pg_temp.ecarts('13a', '13b');
-  assert got = '{"toutes": {"g_signe": 1}, "E": {}, "F": {"g_signe": 1}, "MS": {}}'::jsonb, format('n° 13, devis de F : écarts %s', got);
-  assert not exists (select 1 from public.day_gestures(t) g where g.id = 'e5a35000-0000-4000-8000-000000000323'),
-    'n° 13 : l''envoi de E est masqué par le devis gagné de F (toute l''équipe)';
+  -- 20261117440000 : un gain par chantier et par entreprise : le devis gagné de F ne masque plus l'envoi gagné de E
+  -- (avant : masqué pour « toutes », compté pour E seule ; deux nombres pour un même sujet).
+  assert got = '{"toutes": {"g_signe": 2}, "E": {"g_signe": 1}, "F": {"g_signe": 1}, "MS": {}}'::jsonb, format('n° 13, devis de F : écarts %s', got);
+  assert exists (select 1 from public.day_gestures(t) g where g.id = 'e5a35000-0000-4000-8000-000000000323'),
+    'n° 13 : l''envoi de E reste, malgré le devis gagné de F';
   assert pg_temp.enjeux('13b', 'E') -> 'won_month' = '{"amount": 1700, "count": 2}'::jsonb,
     format('n° 13 : E compte son envoi gagné : %s', pg_temp.enjeux('13b', 'E') -> 'won_month');
   assert pg_temp.enjeux('13b', 'F') -> 'won_month' = '{"amount": 2000, "count": 1}'::jsonb,
     format('n° 13 : F compte son devis : %s', pg_temp.enjeux('13b', 'F') -> 'won_month');
-  assert (pg_temp.enjeux('13b', 'toutes') -> 'won_month' ->> 'count')::int = (pg_temp.enjeux('13a', 'toutes') -> 'won_month' ->> 'count')::int + 1
-     and (pg_temp.enjeux('13b', 'toutes') -> 'won_month' ->> 'amount')::numeric = (pg_temp.enjeux('13a', 'toutes') -> 'won_month' ->> 'amount')::numeric + 2000,
-    'n° 13 : toutes, le devis de F seulement';
+  assert (pg_temp.enjeux('13b', 'toutes') -> 'won_month' ->> 'count')::int = (pg_temp.enjeux('13a', 'toutes') -> 'won_month' ->> 'count')::int + 2
+     and (pg_temp.enjeux('13b', 'toutes') -> 'won_month' ->> 'amount')::numeric = (pg_temp.enjeux('13a', 'toutes') -> 'won_month' ->> 'amount')::numeric + 2700,
+    'n° 13 : toutes, le devis de F et l''envoi de E';
   assert (select count(*) from public.quote_counters where company_id in ('e5a35000-0000-4000-8000-000000000001', 'e5a35000-0000-4000-8000-000000000002')) = 2,
     'n° 13 : numéros de E et de F dans leurs propres lignes';
 end;
@@ -711,7 +715,9 @@ begin
     end if;
   end loop;
   assert (inactif ->> 'drafts_blocked')::int = 1 and (inactif ->> 'documents_expiring')::int = 1 and (inactif ->> 'followups_to_validate')::int = 2
-     and (inactif ->> 'g_signe')::int = 1 and (inactif ->> 'g_suivi')::int = 1 and (inactif ->> 'contacts_ready_clean')::int = 1,
+     -- 20261117440000 : « Signé » de E = 2 (son devis et son envoi gagné du n° 13, que le devis de F ne masque plus) : le nombre
+     -- de ses gains du mois (won_month, 2).
+     and (inactif ->> 'g_signe')::int = 2 and (inactif ->> 'g_suivi')::int = 1 and (inactif ->> 'contacts_ready_clean')::int = 1,
     format('n° 18 : inactive, brouillons, devis, documents, relances et messages communs gardés : %s', inactif - 'toutes');
   assert public.day_stakes(t, 'e5a35000-0000-4000-8000-000000000001') = enjeux, 'n° 18 : inactive, enjeux gardés';
   update public.companies set is_active = true where id = 'e5a35000-0000-4000-8000-000000000001';

@@ -7,6 +7,14 @@
 \set ON_ERROR_STOP on
 begin;
 set local client_min_messages = warning;
+-- 20261117400000 : un refus 55000 / P0002 lève SQLSTATE PGRST, son code et son message dans un JSON ; ces aides les lisent
+-- (pour toute autre erreur, elles rendent le SQLSTATE et le message d'origine).
+create function pg_temp.code_de(p_etat text, p_message text) returns text language sql immutable as $aide$
+  select case when p_etat = 'PGRST' then p_message::jsonb ->> 'code' else p_etat end
+$aide$;
+create function pg_temp.message_de(p_etat text, p_message text) returns text language sql immutable as $aide$
+  select case when p_etat = 'PGRST' then p_message::jsonb ->> 'message' else p_message end
+$aide$;
 
 insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data) values
   ('e5aa0000-0000-4000-8000-00000000fa01', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'essai-relecture-trois@exemple.local', '{"full_name":"[Essai] Membre"}'),
@@ -146,15 +154,15 @@ declare
 begin
   perform public.offre_deposer(o, 'simap');
   begin update public.offer_drafts set company_id = '00000000-0000-4000-8000-00000000b1c0' where id = o; assert false, 'changer d''entreprise';
-  exception when object_not_in_prerequisite_state then null; end;
+  exception when object_not_in_prerequisite_state or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> '55000' then raise; end if; null; end;
   begin update public.offer_drafts set project_id = '00000000-0000-4000-8000-00000000b102' where id = o; assert false, 'changer de chantier';
-  exception when object_not_in_prerequisite_state then null; end;
+  exception when object_not_in_prerequisite_state or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> '55000' then raise; end if; null; end;
   begin update public.offer_drafts set kind = 'prise_de_contact' where id = o; assert false, 'changer de sorte';
-  exception when object_not_in_prerequisite_state then null; end;
+  exception when object_not_in_prerequisite_state or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> '55000' then raise; end if; null; end;
   begin update public.offer_drafts set depose_le = ((now() at time zone 'Europe/Zurich') - interval '2 days') at time zone 'Europe/Zurich', next_action_on = (now() at time zone 'Europe/Zurich')::date where id = o; assert false, 'dépôt direct';
   exception when insufficient_privilege then null; end;
   begin delete from public.offer_drafts where id = o; assert false, 'supprimer';
-  exception when object_not_in_prerequisite_state then null; end;
+  exception when object_not_in_prerequisite_state or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> '55000' then raise; end if; null; end;
   -- Les écritures ordinaires passent.
   update public.offer_drafts set next_action_on = (now() at time zone 'Europe/Zurich')::date + 5, outcome = 'reponse', content = '{"cover_letter": "[Essai] corrigé"}' where id = o;
   -- L'offre de B, pas déposée, se supprime.
@@ -162,7 +170,7 @@ begin
   begin
     perform public.tri_decider('00000000-0000-4000-8000-00000000b101', array[a], 'ecarter', 'trop_loin');
     assert false, 'écarter';
-  exception when object_not_in_prerequisite_state then null;
+  exception when object_not_in_prerequisite_state or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> '55000' then raise; end if; null;
   end;
   -- truncate : refusé aux membres sur les tables du lot.
   begin truncate public.offer_drafts cascade; assert false, 'truncate';
@@ -270,7 +278,7 @@ begin
   begin perform public.bordereau_confirmer(e, 1, 'oui', repeat('d', 64), avant - interval '1 hour'); assert false, 'chiffrage changé';
   exception when sqlstate 'YZ003' then null; end;
   begin perform public.bordereau_confirmer(e, 3, 'oui', repeat('e', 64)); assert false, 'feuille inconnue';
-  exception when no_data_found then null; end;
+  exception when no_data_found or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> 'P0002' then raise; end if; null; end;
   begin perform public.bordereau_confirmer(e, 1, 'peut-être', repeat('e', 64)); assert false, 'réponse';
   exception when invalid_parameter_value then null; end;
   -- Aucune écriture directe par un membre (vider reste permis).
@@ -290,7 +298,7 @@ begin
   -- Offre déposée : refusé.
   perform public.offre_deposer('00000000-0000-4000-8000-0000000bf107', 'simap');
   begin perform public.bordereau_confirmer(e, 1, 'oui', repeat('c', 64)); assert false, 'offre déposée';
-  exception when object_not_in_prerequisite_state then null; end;
+  exception when object_not_in_prerequisite_state or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> '55000' then raise; end if; null; end;
 end;
 $$;
 

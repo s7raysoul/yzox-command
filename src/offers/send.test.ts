@@ -120,7 +120,7 @@ test("envoi d'une offre : retirée avant la réservation (remise à trier ailleu
   // La lecture a eu lieu ; la ligne disparaît juste avant la réservation.
   const client = avantLaReservation(fauxClient(lignes), () => lignes.splice(0, 1));
   const r = await sendSavedDraft(client, "d1", { envoyer: t.envoyer });
-  assert.deepEqual(r, { error: "Ce brouillon a été retiré entre-temps : rien n'est parti." });
+  assert.deepEqual(r, { error: "Cette lettre a été retirée entre-temps : rien n'est parti." });
   assert.deepEqual(t.envois, [], "aucun e-mail");
 });
 
@@ -157,7 +157,7 @@ test("envoi d'une offre : déjà réservée ailleurs (deux appareils), le second
   const lignes = [brouillon()];
   const client = avantLaReservation(fauxClient(lignes), () => Object.assign(lignes[0], { status: "envoye", sent_at: "2026-11-15T09:00:00.000Z" }));
   const t = transport();
-  assert.deepEqual(await sendSavedDraft(client, "d1", { envoyer: t.envoyer }), { error: "Ce brouillon est déjà parti." });
+  assert.deepEqual(await sendSavedDraft(client, "d1", { envoyer: t.envoyer }), { error: "Cette lettre est déjà partie." });
   assert.deepEqual(t.envois, []);
 });
 
@@ -540,13 +540,14 @@ test("draftSendBlocker : une offre déposée n'est pas « écartée »", async (
       },
     }) as never;
   assert.equal(await draftSendBlocker(sans({ status: "pret", depose_le: "2026-11-15T10:00:00.000Z" }), "d1"), "Cette offre est déposée.");
-  assert.equal(await draftSendBlocker(sans({ status: "ignore", depose_le: null }), "d1"), "Ce brouillon a été écarté.");
-  assert.equal(await draftSendBlocker(sans({ status: "envoye", depose_le: null }), "d1"), "Ce brouillon est déjà parti.");
+  assert.equal(await draftSendBlocker(sans({ status: "ignore", depose_le: null }), "d1"), "Cette lettre a été mise de côté.");
+  assert.equal(await draftSendBlocker(sans({ kind: "offre", status: "ignore", depose_le: null }), "d1"), "Cette offre a été mise de côté.");
+  assert.equal(await draftSendBlocker(sans({ status: "envoye", depose_le: null }), "d1"), "Cette lettre est déjà partie.");
   // Point 9 : la carte incomplète selon la base (carte_manques) retient l'envoi, dite dans ses mots.
   const carte = {
     rpc: async () => ({ data: [{ draft_id: "d1", company_id: "c1", project_id: "p1", kind: "prise_de_contact", missing_recipient: false, placeholders: 0, empty_text: false, window_closed_on: null, common_message: false, holes: 0, fiche_manques: 0, questions_ready: false, letter_ready: false, sendable: false, carte_manques: ["la fonction du signataire"] }], error: null }),
   } as never;
-  assert.equal(await draftSendBlocker(carte, "d1"), "Ce brouillon ne peut plus partir : il manque la fonction du signataire sur la carte de l'entreprise.");
+  assert.equal(await draftSendBlocker(carte, "d1"), "Cette lettre ne peut plus partir : il manque la fonction du signataire sur la carte de l'entreprise.");
 });
 
 test("crochet resté dans ce qui part (« [Nom du signataire] ») : rien ne part, rien n'est réservé", async () => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { Building2, CalendarDays, Check, ChevronDown, Copy, Ellipsis, FileDown, FileText, Mail, MapPin, PenLine, Phone, Printer, RotateCw, Send, X } from "lucide-react";
+import { Archive, Building2, CalendarDays, Check, ChevronDown, Copy, Ellipsis, FileDown, FileText, Mail, MapPin, PenLine, Phone, Printer, RotateCw, Send, Sparkles, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, useTransition } from "react";
@@ -10,11 +10,11 @@ import { Carte } from "@/kit/carte";
 import { cn } from "@/kit/cn";
 import { EnTeteSousPage } from "@/kit/en-tete-sous-page";
 import { useMessage } from "@/kit/message";
-import { OptionLien, Panneau } from "@/kit/panneau";
+import { Option, OptionLien, Panneau } from "@/kit/panneau";
 import { decouper, decouperBloc, paragraphesEnMorceaux, texteACompleter, type Morceau } from "@/lettres/morceaux";
 import { nomDuTrou, valeurDeFiche, type Trou, type TrouChamp } from "@/offers/holes";
 import { fillHole, markDraftSent, saveDraft, sendDraftFromList } from "@/app/(app)/(coque)/projets/[id]/offre/actions";
-import { lireEtatDeLaLettre, noterOuverteDansLaMessagerie, preparerDeuxiemeLettreAction, relancerLettre, reporterCarteDansLaLettre } from "@/app/(app)/_lettres/actions";
+import { lireEtatDeLaLettre, noterOuverteDansLaMessagerie, preparerDeuxiemeLettreAction, reporterCarteDansLaLettre } from "@/app/(app)/_lettres/actions";
 import { lienDeuxiemeLettre } from "@/lettres/deuxieme-lettre";
 import type { CarteLue } from "@/app/(app)/_carte/lecture";
 import { PanneauCarte } from "@/app/(app)/_carte/panneau-carte";
@@ -29,7 +29,9 @@ import type { EtatLu } from "@/offers/etat-lu";
 
 const LETTRE_CHANGEE = "La lettre a changé entre-temps : rechargez.";
 import { ChoixRelance, PanneauAppel, PanneauDestinataire } from "./panneaux-lettre";
-import { markFollowUpSent, saveFollowUp } from "@/app/(app)/(coque)/a-valider/followup-actions";
+import { RelanceEnSuspens, RelanceProposee } from "../../relance-proposee";
+import { PanneauRefaire } from "../../refaire-ia";
+import { nePasEnvoyer, reprendreLettre } from "@/app/(app)/_lettres/mettre-de-cote-actions";
 import { ReecriteUneFois, ReecritureEnCours } from "../../reecriture";
 import { SaReponse } from "../../sa-reponse";
 import { suitesDeRelance } from "@/offres/bordereau-ecran";
@@ -59,6 +61,8 @@ export type DonneesLettre =
   | (Base & { sorte: "absente" })
   | (Base & {
       sorte: "lettre";
+      /** Mise de côté sur un chantier écarté pour l'entreprise : « La reprendre » serait refusé ; la phrase du refus. */
+      repriseRefusee?: string | null;
       draftId: string;
       statut: string;
       canal: "email" | "courrier" | "telephone" | null;
@@ -124,6 +128,10 @@ export type DonneesLettre =
           outcome: string | null;
           note: string | null;
           montant: number | null;
+          /** Un devis encore vivant de l'entreprise sur ce chantier (lienDuDevisVivant) : « C'est signé » se note sur lui. */
+          devisHref: string | null;
+          /** Le chantier est écarté pour l'entreprise : plus de date de relance à prévoir. */
+          ecarte: boolean;
           telephone: string | null;
           aideMemoire: { points: string[]; question: string } | null;
         };
@@ -182,7 +190,8 @@ function SuiteLettrePartie({ d }: { d: Lettre }) {
   if (!e) return null;
   const dl = e.deuxieme;
   // La deuxième lettre par la poste : seulement pour une lettre partie par la poste (décision du patron, 17.11.2026).
-  const suites = suitesDeRelance({ parEmail: !e.poste && !e.appel, reponse: e.reponse, telephone: e.suivi.telephone, deuxiemeLettrePossible: e.poste && Boolean(dl) });
+  // Un chantier écarté pour l'entreprise ne se relance plus, ni par un appel ni par une deuxième lettre (la règle de la base).
+  const suites: ReturnType<typeof suitesDeRelance> = e.suivi.ecarte ? [] : suitesDeRelance({ parEmail: !e.poste && !e.appel, reponse: e.reponse, telephone: e.suivi.telephone, deuxiemeLettrePossible: e.poste && Boolean(dl) });
   const appeler = suites.includes("appeler") && Boolean(e.suivi.telephone);
   // Celle en préparation reste à portée même après une réponse notée (pour l'imprimer ou l'annuler).
   const lettre = Boolean(dl) && (suites.includes("deuxiemeLettre") || Boolean(dl?.enPreparation));
@@ -293,7 +302,7 @@ function SuiteLettrePartie({ d }: { d: Lettre }) {
           </div>
         )}
         {/* Postée ou appelée, pas de réponse, et aucun numéro : on le dit, plutôt qu'une relance sans geste. */}
-        {(e.poste || e.appel) && !e.suivi.telephone && !suites.includes("appeler") && !lettre && (!e.reponse || e.reponse === "pas_joint" || e.reponse === "en_attente") && (
+        {(e.poste || e.appel) && !e.suivi.ecarte && !e.suivi.telephone && !suites.includes("appeler") && !lettre && (!e.reponse || e.reponse === "pas_joint" || e.reponse === "en_attente") && (
           <p className="px-[18px] pb-2.5 text-second text-encre-2">
             Aucun numéro de téléphone connu pour la relancer par un appel : notez sa réponse dès qu&apos;elle arrive.
           </p>
@@ -308,6 +317,8 @@ function SuiteLettrePartie({ d }: { d: Lettre }) {
             note={e.suivi.note}
             montant={e.suivi.montant}
             appel={e.appel ? (e.le?.replace(/ \d{4}$/, "") ?? null) : undefined}
+            devisHref={e.suivi.devisHref}
+            ecarte={e.suivi.ecarte}
           />
         </div>
       </Carte>
@@ -370,6 +381,9 @@ function EcranOuvert({ d }: { d: Lettre }) {
   const [confirmer, setConfirmer] = useState(false);
   const [partie, setPartie] = useState(false);
   const [plus, setPlus] = useState(false);
+  // Lot 8 : « Refaire avec l'IA » (confirmation) et « Ne pas l'envoyer » (avec « Annuler »), depuis le menu ⋯.
+  const [refaire, setRefaire] = useState(false);
+  const [deCote, startDeCote] = useTransition();
   const [appel, setAppel] = useState(false);
   // « Modifier » le destinataire : false, ou le canal proposé à l'ouverture (« Par la poste » après une adresse refusée).
   const [modifier, setModifier] = useState<false | "actuel" | "email" | "courrier">(false);
@@ -829,8 +843,32 @@ function EcranOuvert({ d }: { d: Lettre }) {
           </div>
         </div>
       )}
-      {d.relanceSuspens ? <RelanceEnSuspens d={d} /> : d.relance && <Relance d={d} />}
-      {d.statut === "ignore" && <p className="mx-3 mt-3 rounded-tuile bg-carte-2 px-4 py-3 text-courant text-encre-2">Cette lettre a été mise de côté : elle ne part pas.</p>}
+      {d.relanceSuspens ? <RelanceEnSuspens draftId={d.draftId} suspens={d.relanceSuspens} /> : d.relance && <RelanceProposee draftId={d.draftId} relance={d.relance} />}
+      {d.statut === "ignore" && (
+        <div className="mx-3 mt-3 flex flex-wrap items-center justify-between gap-2 rounded-tuile bg-carte-2 px-4 py-2 text-courant text-encre-2" data-mise-de-cote>
+          <p className="py-2">
+            Cette lettre a été mise de côté : elle ne part pas.
+            {/* Le serveur refuserait « La reprendre » : l'écran ne le propose pas, il dit pourquoi. */}
+            {d.repriseRefusee ? ` ${d.repriseRefusee}` : ""}
+          </p>
+          {!d.repriseRefusee && (
+          <button
+            type="button"
+            disabled={deCote}
+            onClick={() =>
+              startDeCote(async () => {
+                const r = await reprendreLettre(d.draftId, "brouillon").catch(() => ({ error: "Pas de réseau : rien n'a changé. Réessayez." }) as { error?: string; message?: string });
+                montrer(r.error ?? "Lettre reprise : relisez-la avant de l'envoyer.", r.error ? { duree: 8000 } : undefined);
+                router.refresh();
+              })
+            }
+            className="inline-flex min-h-12 items-center font-bold text-action-texte underline underline-offset-4 disabled:opacity-45"
+          >
+            La reprendre
+          </button>
+          )}
+        </div>
+      )}
       {d.statut === "preparation" && <p className="mx-3 mt-3 rounded-tuile bg-carte-2 px-4 py-3 text-courant text-encre-2">Elle s&apos;écrit : elle apparaîtra ici d&apos;elle-même.</p>}
       {ouverte && d.bloquee && (d.aCompleter === 0 || d.canal === "telephone") && (
         <p role="status" className="mx-3 mt-3 rounded-tuile bg-presse-fond px-4 py-3 text-courant font-semibold text-presse">
@@ -857,7 +895,7 @@ function EcranOuvert({ d }: { d: Lettre }) {
               <AQui d={d} onModifier={peutModifier ? () => setModifier("actuel") : null} />
             </div>
             <h2 className="flex min-h-12 items-end px-6 pb-1 text-second font-bold text-encre-2 lg:hidden">
-              {d.canal === "telephone" ? (d.envoi ? "L'appel" : "Pour l'appel") : d.envoi ? (d.envoi.poste ? "La lettre postée" : "La lettre envoyée") : "La lettre, telle qu'elle partira"}
+              {d.canal === "telephone" ? (d.envoi ? "L'appel" : "Pour l'appel") : d.envoi ? (d.envoi.poste ? "La lettre postée" : "La lettre envoyée") : d.statut === "ignore" ? "La lettre mise de côté" : "La lettre, telle qu'elle partira"}
             </h2>
             {/* Sur ordinateur, « À qui » est à droite : la lettre garde un écart sous ce qui la précède. */}
             <div className="lg:mt-3.5">
@@ -1041,6 +1079,51 @@ function EcranOuvert({ d }: { d: Lettre }) {
       <Panneau ouvert={plus} onFermer={() => setPlus(false)} titre="La lettre">
         <div className="flex flex-col">
           {ouverte && !d.marquee && <OptionLien icone={PenLine} href={d.ancienHref} titre="L'éditeur complet" detail="Tous les textes, le destinataire, la réécriture" />}
+          {/* Jamais proposé sur une lettre au courrier à poster : le serveur le refuserait (AU_COURRIER). */}
+          {ouverte && !d.marquee && !(d.canal === "courrier" && d.statut === "pret") && (
+            <Option
+              icone={Sparkles}
+              titre="Refaire avec l'IA"
+              detail="Une nouvelle version, à la place de celle-ci"
+              onClick={() => {
+                setPlus(false);
+                setRefaire(true);
+              }}
+            />
+          )}
+          {ouverte && !d.marquee && (
+            <Option
+              icone={Archive}
+              titre="Ne pas l'envoyer"
+              detail="Elle est mise de côté ; le chantier reste gardé"
+              disabled={deCote}
+              onClick={() => {
+                setPlus(false);
+                startDeCote(async () => {
+                  let r;
+                  try {
+                    r = await nePasEnvoyer(d.draftId);
+                  } catch {
+                    r = { error: "Pas de réseau : rien n'a changé. Réessayez." };
+                  }
+                  if (r.error) {
+                    montrer(r.error, { duree: 8000 });
+                    router.refresh();
+                    return;
+                  }
+                  const avant = r.statutAvant ?? "brouillon";
+                  montrer(r.message ?? "Lettre mise de côté.", {
+                    annuler: async () => {
+                      const repris = await reprendreLettre(d.draftId, avant);
+                      router.refresh();
+                      return repris.error ? { error: repris.error } : undefined;
+                    },
+                  });
+                  router.refresh();
+                });
+              }}
+            />
+          )}
           {/* Une lettre postée se réimprime comme elle est partie (le PDF du courrier la date du jour de la poste). Vu au
               navigateur, étape 15 : seul le Word était proposé. */}
           {d.envoi?.poste && (
@@ -1049,6 +1132,7 @@ function EcranOuvert({ d }: { d: Lettre }) {
           <OptionLien icone={FileDown} href={d.wordHref} prefetch={false} titre="Télécharger en Word" detail="La lettre telle qu'elle est enregistrée" />
         </div>
       </Panneau>
+      <PanneauRefaire ouvert={refaire} onFermer={() => setRefaire(false)} projectId={d.projectId} companyId={d.companyId} kind="prise_de_contact" />
     </>
   );
 }
@@ -1342,70 +1426,6 @@ function PourLAppel({ d, onTrou, onChanger }: { d: Lettre; onTrou: (t: Trou) => 
 }
 
 /**
- * Une relance réservée dont l'envoi n'est pas confirmé (relancerLettre) : dans les cinq premières minutes, « Envoi en cours… »
- * sans geste ; ensuite, « La relance : est-elle partie ? » avec « Oui, elle est partie » ({ confirmer } : rien ne part) et
- * « Renvoyer » ({ renvoyer } : elle repart, sur ce geste confirmé seulement).
- */
-function RelanceEnSuspens({ d }: { d: Lettre }) {
-  const router = useRouter();
-  const montrer = useMessage();
-  const s = d.relanceSuspens!;
-  const [renvoi, setRenvoi] = useState(false);
-  const [pending, startTransition] = useTransition();
-
-  function geste(g: { confirmer: string } | { renvoyer: string }, apres: string) {
-    startTransition(async () => {
-      let r;
-      try {
-        r = await relancerLettre(d.draftId, g);
-      } catch {
-        r = { error: "La réponse n'est pas arrivée : regardez dans « Envoyés » de votre messagerie avant de renvoyer." };
-      }
-      setRenvoi(false);
-      if (r && "error" in r && r.error) {
-        montrer(r.error, { duree: 8000 });
-        router.refresh();
-        return;
-      }
-      montrer((r && "message" in r && r.message) || apres);
-      router.refresh();
-    });
-  }
-
-  if (s.etat === "en_cours") {
-    return (
-      <p role="status" className="mx-3 mt-3 flex items-center gap-2.5 rounded-tuile bg-carte-2 px-4 py-3 text-courant font-semibold lg:mx-0">
-        <Send aria-hidden className="size-5 shrink-0" />
-        La relance : envoi en cours…
-      </p>
-    );
-  }
-  return (
-    <Carte titre="La relance : est-elle partie ?" className="mx-3 mt-3 lg:mx-0">
-      <p className="px-[18px] text-second text-encre-2">Son envoi n&apos;a pas été confirmé. Regardez dans « Envoyés » de votre messagerie avant de la renvoyer.</p>
-      <div className="flex flex-col gap-2 px-3.5 pt-2.5 pb-3.5">
-        <Bouton icone={Check} onClick={() => geste({ confirmer: s.id }, "Relance notée partie.")} enCours={pending && !renvoi}>
-          Oui, elle est partie
-        </Bouton>
-        <Bouton variante="secondaire" icone={Send} disabled={pending} onClick={() => setRenvoi(true)}>
-          Renvoyer
-        </Bouton>
-      </div>
-      <Panneau ouvert={renvoi} onFermer={() => setRenvoi(false)} verrouille={pending} titre="Renvoyer la relance ?" intro="Elle repartira tout de suite. Si elle est déjà dans « Envoyés », elle arriverait deux fois.">
-        <div className="flex flex-col gap-2">
-          <Bouton large icone={Send} onClick={() => geste({ renvoyer: s.id }, "Relance renvoyée.")} enCours={pending}>
-            Renvoyer
-          </Bouton>
-          <Bouton large variante="secondaire" disabled={pending} onClick={() => setRenvoi(false)}>
-            Pas maintenant
-          </Bouton>
-        </div>
-      </Panneau>
-    </Carte>
-  );
-}
-
-/**
  * « Retirer la signature en double » (étape 9, N1) : ce qui sera retiré du texte de l'e-mail (les lignes qui reprennent le
  * début du bloc de signature), le bloc qui reste dessous, puis, sur confirmation, l'enregistrement du texte corrigé comme
  * « Corriger le texte » (saveDraft, l'état relu, seul le texte de l'e-mail). Rien ne part.
@@ -1499,175 +1519,6 @@ function PanneauSignatureDouble({
         </Bouton>
       </div>
     </Panneau>
-  );
-}
-
-/**
- * La relance proposée d'une lettre partie (étape 9, N6) : elle se lit, se corrige (saveFollowUp : objet, texte, destinataire)
- * et part d'ici. Envoi réglé pour l'entreprise : « Envoyer la relance », confirmé (à qui, de quelle adresse), par
- * relancerLettre (réservée avant l'e-mail : jamais deux fois). Sinon : la messagerie, puis « Oui, elle est partie »
- * (markFollowUpSent). Une lettre partie par la poste ou par téléphone ne se relance pas par e-mail : la raison est dite.
- */
-function Relance({ d }: { d: Lettre }) {
-  const r = d.relance!;
-  const router = useRouter();
-  const montrer = useMessage();
-  const [corriger, setCorriger] = useState(false);
-  const [objet, setObjet] = useState(r.objet);
-  const [texte, setTexte] = useState(r.texte);
-  const [confirmer, setConfirmer] = useState(false);
-  const [partie, setPartie] = useState(false);
-  const [erreur, setErreur] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
-  const refusee = r.parEmail && !r.direct && !r.lienMessagerie;
-
-  function enregistrer() {
-    const form = new FormData();
-    form.set("subject", objet);
-    form.set("body", texte);
-    form.set("recipient_email", r.destinataire ?? "");
-    setErreur(null);
-    startTransition(async () => {
-      let res;
-      try {
-        res = await saveFollowUp(r.id, null, form);
-      } catch {
-        res = { error: "Pas de réseau : rien n'a été enregistré. Réessayez." };
-      }
-      if (res?.error) return setErreur(res.error);
-      setCorriger(false);
-      montrer("Relance corrigée.");
-      router.refresh();
-    });
-  }
-
-  function envoyer() {
-    startTransition(async () => {
-      let res;
-      try {
-        res = await relancerLettre(d.draftId, { envoyer: r.id });
-      } catch {
-        res = { error: "La réponse n'est pas arrivée : regardez dans « Envoyés » de votre messagerie avant de renvoyer." };
-      }
-      setConfirmer(false);
-      const e = res && "error" in res ? res.error : undefined;
-      montrer(e ?? ((res && "message" in res && res.message) || "La relance est partie."), e ? { duree: 8000 } : undefined);
-      router.refresh();
-    });
-  }
-
-  function noterPartie() {
-    startTransition(async () => {
-      let res;
-      try {
-        res = await markFollowUpSent(r.id);
-      } catch {
-        res = { error: "Pas de réseau : rien n'a été noté. Réessayez." };
-      }
-      setPartie(false);
-      montrer(res?.error ?? "Relance notée partie.", res?.error ? { duree: 8000 } : undefined);
-      router.refresh();
-    });
-  }
-
-  return (
-    <Carte titre="La relance proposée" className="mx-3 mt-3 lg:mx-0">
-      <p className="px-[18px] text-second text-encre-2">{[r.le ? `Prévue le ${r.le}` : null, r.destinataire ? `À ${r.destinataire}` : null].filter(Boolean).join(" · ")}</p>
-      {corriger ? (
-        <div className="flex flex-col gap-3 px-3.5 pt-2.5 pb-3.5">
-          <div className="flex flex-col gap-1">
-            <label htmlFor="relance-objet" className="px-1 text-second font-semibold text-encre-2">
-              Objet
-            </label>
-            <input id="relance-objet" value={objet} onChange={(e) => setObjet(e.target.value)} className={cn(CHAMP_TEXTE, "min-h-13 py-2")} />
-          </div>
-          <div className="flex flex-col gap-1">
-            <label htmlFor="relance-texte" className="px-1 text-second font-semibold text-encre-2">
-              Texte
-            </label>
-            <textarea id="relance-texte" value={texte} rows={lignesPour(texte)} onChange={(e) => setTexte(e.target.value)} className={cn(CHAMP_TEXTE, "[field-sizing:content]")} />
-          </div>
-          {erreur && (
-            <p role="alert" className="text-second font-semibold text-erreur">
-              {erreur}
-            </p>
-          )}
-          <div className="flex flex-wrap gap-2">
-            <Bouton icone={Check} onClick={enregistrer} enCours={pending}>
-              Enregistrer la relance
-            </Bouton>
-            <Bouton variante="discret" disabled={pending} onClick={() => setCorriger(false)}>
-              Annuler
-            </Bouton>
-          </div>
-        </div>
-      ) : (
-        <>
-          <div className="mx-3.5 mt-2 mb-1 rounded-[10px] border border-filet px-4 py-3 text-courant leading-relaxed">
-            <p className="text-second text-encre-2">
-              {"Objet : "}
-              <b className="font-semibold text-encre">{r.objet}</b>
-            </p>
-            <p className="mt-2 whitespace-pre-line">{r.texte}</p>
-            <p className="mt-2 text-second text-encre-2">La signature de l&apos;entreprise s&apos;ajoute dessous.</p>
-          </div>
-          <div className="px-[18px]">
-            <button type="button" onClick={() => setCorriger(true)} className="inline-flex min-h-12 items-center gap-2 text-courant font-bold text-action-texte hover:underline">
-              <PenLine aria-hidden className="size-[18px]" />
-              Corriger le texte
-            </button>
-          </div>
-          <div className="flex flex-col gap-1 px-3.5 pb-3.5">
-            {!r.parEmail ? (
-              <p className="rounded-tuile bg-carte-2 px-4 py-3 text-courant">{r.raison}</p>
-            ) : refusee ? (
-              <p className="rounded-tuile bg-presse-fond px-4 py-3 text-courant font-semibold text-presse">
-                Il reste un passage entre crochets dans la relance : corrigez son texte avant de l&apos;envoyer.
-              </p>
-            ) : r.direct ? (
-              <Bouton large icone={Send} onClick={() => setConfirmer(true)}>
-                Envoyer la relance
-              </Bouton>
-            ) : r.lienMessagerie ? (
-              <>
-                <a
-                  href={r.lienMessagerie.href}
-                  onClick={() => {
-                    if (r.lienMessagerie?.copyText) void navigator.clipboard?.writeText(r.lienMessagerie.copyText).catch(() => undefined);
-                    window.setTimeout(() => setPartie(true), 1500);
-                  }}
-                  className={boutonClass({ large: true })}
-                >
-                  <Mail aria-hidden />
-                  Envoyer la relance
-                </a>
-                <p className="text-center text-second text-encre-2">S&apos;ouvre dans votre messagerie : vous l&apos;envoyez de là.</p>
-              </>
-            ) : null}
-          </div>
-        </>
-      )}
-      <Panneau ouvert={confirmer} onFermer={() => setConfirmer(false)} verrouille={pending} titre="Envoyer la relance ?" intro={`À ${r.destinataire ?? "?"}${r.direct?.de ? `, de ${r.direct.de}` : ""}. Elle partira tout de suite.`}>
-        <div className="flex flex-col gap-2">
-          <Bouton large icone={Send} onClick={envoyer} enCours={pending}>
-            Envoyer
-          </Bouton>
-          <Bouton large variante="secondaire" onClick={() => setConfirmer(false)} disabled={pending}>
-            Pas maintenant
-          </Bouton>
-        </div>
-      </Panneau>
-      <Panneau ouvert={partie} onFermer={() => setPartie(false)} verrouille={pending} titre="La relance est partie ?" intro="Ouverte dans votre messagerie : dites-le une fois envoyée.">
-        <div className="flex flex-col gap-2">
-          <Bouton large icone={Check} onClick={noterPartie} enCours={pending}>
-            Oui, elle est partie
-          </Bouton>
-          <Bouton large variante="secondaire" disabled={pending} onClick={() => setPartie(false)}>
-            Pas encore
-          </Bouton>
-        </div>
-      </Panneau>
-    </Carte>
   );
 }
 

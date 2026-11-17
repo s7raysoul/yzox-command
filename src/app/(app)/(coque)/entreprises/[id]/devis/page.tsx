@@ -16,10 +16,12 @@ import { shortDate } from "@/lib/format";
 import { UUID_RE } from "@/lib/validation";
 import { displayPositions, quoteAmounts } from "@/quotes/amounts";
 import { quoteCompanies } from "@/quotes/companies";
+import { nomDuClient } from "@/quotes/ecriture";
 import { QUOTE_STALE_MS } from "@/quotes/limits";
 import { quoteTotals } from "@/quotes/positions";
 import { PageHeader } from "../../../page-header";
 import { QuoteForm } from "./quote-form";
+import { lienDuDevis } from "@/quotes/lien-du-devis";
 
 const MAX_LISTED = 100;
 
@@ -54,7 +56,7 @@ export default async function QuotesPage({ params }: { params: Promise<{ id: str
     supabase
       .from("quotes")
       .select(
-        "id, number, title, client_name, status, positions, total, version, created_at, sent_at, accepted_at, accepted_version, accepted_net, accepted_gross, outcome_amount",
+        "id, number, title, client_name, status, positions, total, version, created_at, updated_at, sent_at, accepted_at, accepted_version, accepted_net, accepted_gross, outcome_amount, discount_kind, discount_value, cash_discount_percent, cash_discount_days",
         { count: "exact" },
       )
       .eq("company_id", id)
@@ -67,7 +69,7 @@ export default async function QuotesPage({ params }: { params: Promise<{ id: str
 
   const rows = (quotes ?? []).map((q) => {
     const done = q.status === "done";
-    const failed = q.status === "error" || (q.status === "processing" && isStale(q.created_at));
+    const failed = q.status === "error" || (q.status === "processing" && isStale(q.updated_at));
     return {
       ...q,
       failed,
@@ -115,7 +117,7 @@ export default async function QuotesPage({ params }: { params: Promise<{ id: str
           <ul className={cn(listClass, "border-t border-line")}>
             {rows.map((q) => (
               <li key={q.id}>
-                <Link href={`/entreprises/${company.id}/devis/${q.id}`} className={rowClass}>
+                <Link href={lienDuDevis(q.id)} className={rowClass}>
                   <div className="min-w-0 flex-1">
                     <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
                       <p className="line-clamp-2 min-w-0 font-medium text-fg">{q.title}</p>
@@ -130,7 +132,7 @@ export default async function QuotesPage({ params }: { params: Promise<{ id: str
                     </div>
                     <Meta className="mt-1">
                       <MetaItem kind="reference">N° {q.number}</MetaItem>
-                      <MetaItem kind="person">{q.client_name}</MetaItem>
+                      <MetaItem kind="person">{nomDuClient(q.client_name) || null}</MetaItem>
                       <MetaItem kind="date">Créé le {shortDate(q.created_at)}</MetaItem>
                     </Meta>
                   </div>

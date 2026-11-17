@@ -1,6 +1,6 @@
 "use client";
 
-import { FileX, Hourglass, RotateCw } from "lucide-react";
+import { Hourglass, RotateCw } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Fragment, useState, useTransition } from "react";
 import { delaiCourt, ecartJours, finEnqueteCourte, jourDelaiOffre, jourMois, jourRelatif, lotsEnClair, motBlocage, titreAffiche } from "@/chantiers/aujourdhui";
@@ -281,7 +281,6 @@ export function CarteARelire({
   /** Ce qui manque aux lettres bloquées, en clair (le même texte qu'à l'ordinateur). */
   manques: string;
 }) {
-  const { nePasEnvoyer } = useDecisions();
   if (clients.length === 0 && prets === 0 && enAttente === 0) return null;
   const montres = items.slice(0, 3);
   const autres = Math.max(0, prets - montres.length);
@@ -289,7 +288,6 @@ export function CarteARelire({
     <Carte titre="À relire et envoyer">
       {[...clients, ...montres].map((a) => {
         const Icone = ICONES_A_FAIRE[a.icone];
-        const devis = a.devis;
         return (
           <Fragment key={a.cle}>
             <Ligne
@@ -313,13 +311,6 @@ export function CarteARelire({
               }
               href={a.href}
             />
-            {devis?.quoteId && (
-              <div className="-mt-2 flex justify-end px-[18px] pb-1">
-                <Bouton variante="discret" taille="compacte" icone={FileX} onClick={() => nePasEnvoyer(devis)}>
-                  Ne pas l&apos;envoyer
-                </Bouton>
-              </div>
-            )}
           </Fragment>
         );
       })}
@@ -340,18 +331,21 @@ export function CarteARelire({
   );
 }
 
-/** Tuile d'un devis dans la colonne Devis de l'ordinateur, avec « Ne pas l'envoyer » quand il est prêt et jamais envoyé. */
+/** Tuile d'un devis dans la colonne Devis de l'ordinateur ; elle ouvre le devis (abandonner un devis se fait sur sa page). */
 export function TuileDevis({ l, href, qui, montant }: { l: LigneChantier; href: string; qui: string; montant: string | null }) {
-  const { nePasEnvoyer } = useDecisions();
   const blocage = motBlocage({ blocage: l.blocage, prixManquants: l.devis?.prixManquants ?? l.prixManquants, sorte: l.sorte });
-  const pret = l.listes.includes("devis_a_envoyer") || l.listes.includes("devis_a_completer");
+  // Un devis sans chantier a pour objet de repli « Devis n° … », déjà écrit juste au-dessus : pas deux fois la même ligne.
+  const lignes = lignesDevis(l);
+  const plat = (t: string) => t.replace(/[ ⁠]/g, (c) => (c === " " ? " " : "")).toLowerCase();
+  const objet = titreAffiche(l);
+  const objetMontre = objet && !lignes.some((t) => plat(t) === plat(objet)) ? objet : null;
   return (
     <div className="rounded-tuile bg-carte-2">
       <Tuile
         titre={nomDevis(l).lieu}
         sousTitre={
           <>
-            {/* Le même texte que la carte du téléphone : « 1 prix à compléter · CHF 136.80 HT pour l'instant ». */}
+            {/* Le même texte que la carte du téléphone : « Il manque 1 prix · CHF 136.80 HT pour l'instant ». */}
             {(blocage || montant) && (
               <span className="block">
                 {blocage && <span className="font-bold text-presse">{blocage}</span>}
@@ -359,24 +353,17 @@ export function TuileDevis({ l, href, qui, montant }: { l: LigneChantier; href: 
                 {montant && <Montant texte={montant} />}
               </span>
             )}
-            {lignesDevis(l).map((t) => (
+            {lignes.map((t) => (
               <span key={t} className="block font-semibold text-encre">
                 {t}
               </span>
             ))}
-            {titreAffiche(l) && <span className="line-clamp-2">{titreAffiche(l)}</span>}
+            {objetMontre && <span className="line-clamp-2">{objetMontre}</span>}
             {qui && <span className="mt-0.5 block font-semibold text-encre">{qui}</span>}
           </>
         }
         href={href}
       />
-      {pret && l.quoteId && (
-        <div className="px-1 pb-1.5">
-          <Bouton variante="discret" taille="compacte" icone={FileX} onClick={() => nePasEnvoyer(l)}>
-            Ne pas l&apos;envoyer
-          </Bouton>
-        </div>
-      )}
     </div>
   );
 }

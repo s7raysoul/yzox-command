@@ -6,6 +6,14 @@
 \set ON_ERROR_STOP on
 begin isolation level repeatable read;
 set local client_min_messages = warning;
+-- 20261117400000 : un refus 55000 / P0002 lève SQLSTATE PGRST, son code et son message dans un JSON ; ces aides les lisent
+-- (pour toute autre erreur, elles rendent le SQLSTATE et le message d'origine).
+create function pg_temp.code_de(p_etat text, p_message text) returns text language sql immutable as $aide$
+  select case when p_etat = 'PGRST' then p_message::jsonb ->> 'code' else p_etat end
+$aide$;
+create function pg_temp.message_de(p_etat text, p_message text) returns text language sql immutable as $aide$
+  select case when p_etat = 'PGRST' then p_message::jsonb ->> 'message' else p_message end
+$aide$;
 
 -- Les colonnes, leurs valeurs par défaut, les règles d'accès inchangées.
 do $$
@@ -64,7 +72,7 @@ begin
   begin
     perform public.regler_collecte_du_matin(false, '00000000-0000-4000-8000-0000000000ff');
     assert false, 'auteur inconnu';
-  exception when no_data_found then null;
+  exception when no_data_found or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> 'P0002' then raise; end if; null;
   end;
 
   -- Arrêtée : date de la base, auteur donné ; les autres réglages ne bougent pas.

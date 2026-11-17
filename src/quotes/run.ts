@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { getDocumentProxy } from "unpdf";
 import { PRICE_BUCKET, loadPriceItems } from "@/estimates/library";
 import type { Database, Json } from "@/lib/database.types";
-import { quoteTotals } from "./positions";
+import { MAX_QUOTE_POSITIONS, quoteTotals, readPositions, remiseDuDevis } from "./positions";
 import { QUOTE_MODEL, readPlans, type PlanFile } from "./read";
 import { isPlanFolder, listPlans, removePlanFolder } from "./storage";
 
@@ -43,7 +43,12 @@ async function pageCount(data: Uint8Array, name: string) {
  * Tâche « quote » : lit les plans déposés et la description des travaux, établit les postes du devis avec l'IA et les
  * chiffre avec la bibliothèque de prix de l'entreprise. Les plans sont toujours supprimés du stockage.
  */
-export async function runQuote(admin: Admin, { quoteId }: { quoteId: string }) {
+export async function runQuote(
+  admin: Admin,
+  { quoteId, ajout = false }: { quoteId: string; ajout?: boolean },
+  /** La lecture des plans (l'IA) ; les tests en passent une réponse enregistrée, jamais un appel réel. */
+  { lire = readPlans }: { lire?: typeof readPlans } = {},
+) {
   const deadline = Date.now() + DEADLINE_MS;
   const storage = admin.storage.from(PRICE_BUCKET);
   let folder: string | null = null;
@@ -51,7 +56,9 @@ export async function runQuote(admin: Admin, { quoteId }: { quoteId: string }) {
   try {
     const { data: quote } = await admin
       .from("quotes")
-      .select("status, description, company_id, plans_folder, companies(name, cfc_codes, activity_description)")
+      .select(
+        "status, description, company_id, plans_folder, version, positions, files, remarks, discount_kind, discount_value, cash_discount_percent, cash_discount_days, companies(name, cfc_codes, activity_description)",
+      )
       .eq("id", quoteId)
       .maybeSingle();
     if (!quote?.companies) return { skipped: "Devis introuvable (supprimé entre-temps)." };
@@ -94,17 +101,26 @@ export async function runQuote(admin: Admin, { quoteId }: { quoteId: string }) {
       }
     }
 
-    const result = await readPlans({ plans: plans(), library, company: quote.companies, description: quote.description, deadline });
-    const totals = quoteTotals(result.positions);
+    const result = await lire({ plans: plans(), library, company: quote.companies, description: quote.description, deadline });
+    // Plans joints à un devis existant : ses postes restent, ceux des nouveaux plans s'ajoutent après eux ; nouvelle version
+    // (ce que voit le client change), plans lus et hypothèses ajoutés aux précédents.
+    const avant = ajout ? readPositions(quote.positions) : [];
+    const positions = [...avant, ...result.positions].slice(0, MAX_QUOTE_POSITIONS);
+    const totals = quoteTotals(positions, new Set(), remiseDuDevis(quote));
+    const fichiers = [...(ajout && Array.isArray(quote.files) ? (quote.files as unknown as FileReport[]) : []), ...reports];
+    const remarques = ajout ? [quote.remarks, result.remarks].filter(Boolean).join("\n\n") || null : result.remarks;
     // Mise à jour conditionnelle : rien n'est écrit si le devis a été supprimé ou modifié entre-temps.
     const { data: saved, error: saveError } = await admin
       .from("quotes")
       .update({
         status: "done",
-        positions: result.positions as unknown as NonNullable<Json>,
-        remarks: result.remarks,
+        positions: positions as unknown as NonNullable<Json>,
+        remarks: remarques,
         total: totals.net,
-        files: reports as unknown as NonNullable<Json>,
+        // Toute fin de lecture change la version (première lecture comprise) : un écran ouvert pendant la lecture tient
+        // l'ancienne version, son enregistrement est refusé (conflit) au lieu d'écraser les postes trouvés par l'IA.
+        version: quote.version + 1,
+        files: fichiers as unknown as NonNullable<Json>,
         model: result.model ?? QUOTE_MODEL,
         input_tokens: result.usage.input,
         output_tokens: result.usage.output,
@@ -112,18 +128,28 @@ export async function runQuote(admin: Admin, { quoteId }: { quoteId: string }) {
       })
       .eq("id", quoteId)
       .eq("status", "processing")
+      // Seulement pour les plans que cette tâche a lus : une lecture arrêtée puis relancée sur d'autres plans n'est jamais
+      // remplie par l'ancienne tâche (« Arrêter la lecture », lecture-plans.ts).
+      .eq("plans_folder", folder)
       .select("id");
     if (saveError) throw new Error("Enregistrement du devis impossible.");
     if (!saved?.length) return { skipped: "Devis supprimé pendant la lecture." };
 
     return { positions: result.positions.length, missing: totals.missing, plans: result.plans, libraryTruncated: result.libraryTruncated };
   } catch (e) {
-    await admin.from("quotes").update({ status: "error", error: (e as Error).message }).eq("id", quoteId).eq("status", "processing");
+    // Plans joints à un devis existant : le devis reste comme il était (prêt), avec l'erreur de la lecture ; jamais perdu.
+    const echec = admin
+      .from("quotes")
+      .update(ajout ? { status: "done", error: (e as Error).message } : { status: "error", error: (e as Error).message })
+      .eq("id", quoteId)
+      .eq("status", "processing");
+    // Même garde : l'échec d'une ancienne tâche ne touche pas une lecture relancée sur d'autres plans.
+    await (folder ? echec.eq("plans_folder", folder) : echec);
     throw e;
   } finally {
     if (folder) {
       await removePlanFolder(admin, folder);
-      await admin.from("quotes").update({ plans_folder: null }).eq("id", quoteId);
+      await admin.from("quotes").update({ plans_folder: null }).eq("id", quoteId).eq("plans_folder", folder);
     }
   }
 }

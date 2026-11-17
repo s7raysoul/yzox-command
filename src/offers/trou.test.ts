@@ -50,8 +50,8 @@ test("trou par trou : « [Nom du signataire] », « [Fonction] », « [Télépho
 
 test("trou par trou : ce qui n'est pas un passage, ou une réponse qui en est un, est refusé", async () => {
   const l = lettre();
-  assert.deepEqual(await remplirUnTrou(fauxClient(l), D, { champ: "email_body", indice: null, rang: 1, jeton: "Nom du signataire" }, "x"), { error: "Trou introuvable : rechargez la page." });
-  assert.deepEqual(await remplirUnTrou(fauxClient(l), D, { champ: "email_body", indice: null, rang: 1, jeton: "[1]" }, "x"), { error: "Trou introuvable : rechargez la page." }, "une référence chiffrée n'est pas un passage");
-  assert.deepEqual(await remplirUnTrou(fauxClient(l), D, { champ: "email_body", indice: null, rang: 1, jeton: "[Nom du signataire]" }, "[Signataire]"), { error: "Écrivez la réponse, pas un nouveau trou." });
-  assert.deepEqual(await remplirUnTrou(fauxClient(l), D, { champ: "email_body", indice: null, rang: 2, jeton: "[Nom du signataire]" }, "Jean"), { error: "Ce trou a changé entre-temps : rechargez la page." });
+  assert.deepEqual(await remplirUnTrou(fauxClient(l), D, { champ: "email_body", indice: null, rang: 1, jeton: "Nom du signataire" }, "x"), { error: "Passage introuvable : rechargez la page." });
+  assert.deepEqual(await remplirUnTrou(fauxClient(l), D, { champ: "email_body", indice: null, rang: 1, jeton: "[1]" }, "x"), { error: "Passage introuvable : rechargez la page." }, "une référence chiffrée n'est pas un passage");
+  assert.deepEqual(await remplirUnTrou(fauxClient(l), D, { champ: "email_body", indice: null, rang: 1, jeton: "[Nom du signataire]" }, "[Signataire]"), { error: "Écrivez la réponse, pas un nouveau passage entre crochets." });
+  assert.deepEqual(await remplirUnTrou(fauxClient(l), D, { champ: "email_body", indice: null, rang: 2, jeton: "[Nom du signataire]" }, "Jean"), { error: "Ce passage a changé entre-temps : rechargez la page." });
 });

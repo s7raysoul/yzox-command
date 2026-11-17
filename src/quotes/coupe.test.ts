@@ -95,7 +95,7 @@ test("MS 2026-002 : un seul groupe CFC, une couche par poste, dans l'ordre du de
   assert.equal(g.total, 18980.25);
   assert.equal(
     g.sentence,
-    "Coupe du devis n° 2026-002 : 4 couches, CHF 18'980.25 HT. Couverture en tuiles plates à emboîtement terre cuite, CHF 11'328 ; " +
+    "Coupe du devis n° 2026-002 : 4 couches, CHF 18'980.25 HT. Couverture en tuiles plates à emboîtement terre cuite, CHF 11'328.00 ; " +
       "Lattage et contre-lattage épicéa/sapin pour tuiles à emboîtement, CHF 5'439.80 ; " +
       "Faîtage en tuiles faîtières demi-rondes terre cuite, CHF 929.11 ; Façon de rives avec tuiles virevents terre cuite, CHF 1'283.34.",
   );
