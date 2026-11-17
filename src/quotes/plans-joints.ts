@@ -24,7 +24,7 @@ export async function joindrePlans(
   if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
   const { data: q } = await supabase
     .from("quotes")
-    .select("company_id, status, version, description, accepted_at, sent_at, sent_version, sent_channel")
+    .select("company_id, status, version, description, accepted_at, signed_on_paper_on, sent_at, sent_version, sent_channel")
     .eq("id", quoteId)
     .maybeSingle();
   if (!q) return { error: "Devis introuvable." };

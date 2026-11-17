@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { normalizeUnit, parseSwissNumber } from "@/estimates/numbers";
 import type { Database, Json } from "@/lib/database.types";
 import { isEmail, UUID_RE } from "@/lib/validation";
+import { empreinteDesPostes } from "./empreinte";
 import { avertissementCorrection } from "./corriger-envoye";
 import { DEVIS_SIGNE, estSigne, refusDeLaBase } from "./garde-envoi";
 import { MAX_QUOTE_OPTIONS, MAX_QUOTE_POSITIONS, quoteLineTotal, quoteTotals, remiseDuDevis, type QuotePosition } from "./positions";
@@ -141,7 +142,7 @@ export function lirePostesSaisis(
  * `aConfirmer: true` quand le devis est chez le client (renvoyer avec confirme_correction=1 après l'avertissement).
  */
 export type ResultatEnregistrement =
-  | { message: string; version: number; champs?: ChampsRefuses; error?: undefined; conflit?: undefined; aConfirmer?: undefined }
+  | { message: string; version: number; empreinte: string; champs?: ChampsRefuses; error?: undefined; conflit?: undefined; aConfirmer?: undefined }
   | { error: string; conflit?: boolean; aConfirmer?: boolean; message?: undefined; version?: undefined };
 
 /**
@@ -173,13 +174,14 @@ export async function enregistrerDevis(
   quoteId: string,
   formData: Saisie,
 ): Promise<
-  { error: string; conflit?: boolean; aConfirmer?: boolean } | { version: number; companyId: string; adresseChangee: boolean; champs?: ChampsRefuses }
+  | { error: string; conflit?: boolean; aConfirmer?: boolean }
+  | { version: number; empreinte: string; companyId: string; adresseChangee: boolean; champs?: ChampsRefuses }
 > {
   if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
   const { data: quote, error: lecture } = await supabase
     .from("quotes")
     .select(
-      "company_id, status, version, positions, title, client_name, client_email, client_phone, client_address, accepted_at, sent_at, sent_version, sent_channel, discount_kind, discount_value, cash_discount_percent, cash_discount_days",
+      "company_id, status, version, positions, title, client_name, client_email, client_phone, client_address, accepted_at, signed_on_paper_on, sent_at, sent_version, sent_channel, discount_kind, discount_value, cash_discount_percent, cash_discount_days",
     )
     .eq("id", quoteId)
     .maybeSingle();
@@ -196,6 +198,12 @@ export async function enregistrerDevis(
   // Les lignes renvoient aux postes de la version ouverte à l'écran : une autre version les aurait décalés.
   const version = Number(formData.get("version"));
   if (!Number.isInteger(version) || version !== quote.version) return { error: CONFLIT_DE_VERSION, conflit: true };
+  // Même version, mais postes écrits depuis la lecture de l'écran (article rattaché, question écartée sur la version qui est
+  // chez le client) : refusé en conflit. Sans empreinte (ancien écran), seule la version est comparée.
+  const empreinteLue = formData.get("empreinte");
+  if (typeof empreinteLue === "string" && empreinteLue !== "" && empreinteLue !== empreinteDesPostes(quote.positions)) {
+    return { error: CONFLIT_DE_VERSION, conflit: true };
+  }
 
   const champ = (nom: string) => String(formData.get(nom) ?? "").trim();
   const title = champ("title");
@@ -265,12 +273,13 @@ export async function enregistrerDevis(
     .eq("id", quoteId)
     .eq("status", "done")
     .eq("version", version)
-    .select("id, version");
+    .select("id, version, positions");
   if (error) return { error: refusDeLaBase(error) ?? "Enregistrement impossible. Réessayez." };
   // Rien d'écrit : un autre enregistrement a pris la version entre la lecture et l'écriture.
   if (!saved?.length) return { error: CONFLIT_DE_VERSION, conflit: true };
   return {
     version: saved[0].version,
+    empreinte: empreinteDesPostes(saved[0].positions),
     companyId: quote.company_id,
     adresseChangee: !sameAddress(clientAddress, quote.client_address),
     ...(Object.keys(champs).length ? { champs } : {}),

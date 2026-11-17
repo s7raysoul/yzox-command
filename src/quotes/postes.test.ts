@@ -48,7 +48,7 @@ function fauxClient(devis: Ligne, reservation: Ligne | null = null) {
         then: (r: (x: unknown) => unknown) => {
           const l = vise();
           if (l && valeurs) Object.assign(l, valeurs);
-          return Promise.resolve({ data: l ? [{ id: "q1" }] : [], error: null }).then(r);
+          return Promise.resolve({ data: l ? [{ ...l, id: "q1" }] : [], error: null }).then(r);
         },
       };
       return b;
@@ -99,6 +99,24 @@ test("écriture des postes invisible pour le client : la version change, sauf ce
   assert.equal(versionApresEcriturePostes({ version: 3, sent_version: 2, sent_at: "2026-11-10T10:00:00Z" }), 4);
   assert.equal(versionApresEcriturePostes({ version: 3, sent_version: 3, sent_at: "2026-11-10T10:00:00Z" }), 3);
   const d = devis({ sent_at: null, sent_version: null, positions: [{ ...poste("A", 10), question: { texte: "Q ?", choix: [{ libelle: "a", quantite: 1 }, { libelle: "b", quantite: 2 }] } }] });
-  assert.deepEqual(await ecarterQuestion(fauxClient(d), "q1", 3, 0), { message: "Question ignorée.", companyId: "c1" });
+  const { empreinteDesPostes } = await import("./empreinte");
+  const ecarte = await ecarterQuestion(fauxClient(d), "q1", 3, 0);
+  // La version et l'empreinte des postes écrits reviennent, pour le prochain enregistrement de l'écran.
+  assert.deepEqual(ecarte, { message: "Question ignorée.", companyId: "c1", version: 4, empreinte: empreinteDesPostes(d.positions), poste: 0 });
   assert.equal(d.version, 4);
+});
+
+test("« Je ne sais pas » sur un devis déjà envoyé : sans avertissement, la version reste, la réponse dit quoi retirer ; un second appui répond pareil", async () => {
+  const { ecarterQuestion } = await import("./postes");
+  const { empreinteDesPostes } = await import("./empreinte");
+  const question = { texte: "Q ?", choix: [{ libelle: "a", quantite: 1 }, { libelle: "b", quantite: 2 }] };
+  const d = devis({ sent_at: "2026-11-10T10:00:00Z", sent_version: 3, sent_channel: "email", positions: [poste("A", 10), { ...poste("B", 20), question }] });
+  const premier = await ecarterQuestion(fauxClient(d), "q1", 3, 1);
+  assert.deepEqual(premier, { message: "Question ignorée.", companyId: "c1", version: 3, empreinte: empreinteDesPostes(d.positions), poste: 1 });
+  assert.equal("aConfirmer" in premier, false);
+  assert.equal((d.positions as { question?: unknown }[])[1].question, undefined);
+  // Second appui, l'écran pas encore relu : la même réponse, rien d'écrit en plus.
+  const second = await ecarterQuestion(fauxClient(d), "q1", 3, 1);
+  assert.deepEqual(second, premier);
+  assert.equal(d.version, 3);
 });

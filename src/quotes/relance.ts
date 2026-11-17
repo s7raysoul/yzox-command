@@ -36,7 +36,7 @@ export async function preparerRelance(
   if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
   const { data: q } = await supabase
     .from("quotes")
-    .select("company_id, number, title, status, version, sent_at, sent_version, sent_channel, sent_subject, sent_to, client_email, client_phone, outcome, replied_at, accepted_at")
+    .select("company_id, number, title, status, version, sent_at, sent_version, sent_channel, sent_subject, sent_to, client_email, client_phone, outcome, replied_at, accepted_at, signed_on_paper_on")
     .eq("id", quoteId)
     .maybeSingle();
   if (!q) return { error: "Devis introuvable." };

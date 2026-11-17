@@ -19,7 +19,7 @@ import {
 import { abandonnerDevis, annulerAbandon, remettreDevisEnCours, type AvantAbandon } from "@/quotes/abandon";
 import { copierDevis } from "@/quotes/copie";
 import { lireLesDevisParEtat, type DevisParEtat } from "@/quotes/par-etat";
-import { avecPrix, avecReponse, corrigerLesPostes, ecarterQuestion, enOption, reglerLeDevis, sansLePoste } from "@/quotes/postes";
+import { articleDeLaReponse, avecPrix, avecReponse, corrigerLesPostes, ecarterQuestion, enOption, reglerLeDevis, sansLePoste } from "@/quotes/postes";
 import type { PourCeDevis } from "@/quotes/pour-ce-devis";
 import { lirePrixDeLEntreprise, meilleursPrix, type PrixPropose } from "@/quotes/propositions-prix";
 import { abandonQuoteSend, confirmQuoteSent, resendQuote } from "@/quotes/send";
@@ -29,6 +29,7 @@ import { preparerRelance } from "@/quotes/relance";
 import { redonnerLien } from "@/quotes/redonner-lien";
 import { confirmerReponse, envoyerReponse, marquerTraitee, preparerReponse } from "@/quotes/reponses";
 import { lienDuDevis } from "@/quotes/lien-du-devis";
+import { retirerPlansRates } from "@/quotes/plans-rates";
 import { resolveQuoteSite } from "@/quotes/site";
 import { creerDevisVide, type DevisVide } from "@/quotes/vide";
 
@@ -41,6 +42,19 @@ import { creerDevisVide, type DevisVide } from "@/quotes/vide";
  */
 export type ResultatDevis = { error?: string; message?: string; aConfirmer?: boolean };
 
+/**
+ * Un envoi de plans raté (un fichier n'est pas parti, ou la lecture n'a pas été lancée) : le dossier de cet essai est retiré
+ * du dépôt par le serveur. Rend { supprimes } (0 : rien à retirer, ou un devis s'en sert), ou { error } quand rien n'a pu
+ * être retiré (le rattrapage du matin le fera). À appeler par l'écran, sans attendre, après l'échec.
+ */
+export async function retirerLesPlansRates(companyId: string, folder: string): Promise<{ supprimes?: number; error?: string }> {
+  const { supabase } = await requireUser();
+  return retirerPlansRates(supabase, createAdminClient(), String(companyId), String(folder));
+}
+
+/** Ce que rend une écriture des postes qui peut garder la version (question écartée) : la version et l'empreinte à garder. */
+export type ResultatPostes = ResultatDevis & { version?: number; empreinte?: string; poste?: number };
+
 function rafraichir(companyId: string | undefined, quoteId: string) {
   if (companyId) {
     revalidatePath(`/entreprises/${companyId}/devis/${quoteId}`);
@@ -48,6 +62,8 @@ function rafraichir(companyId: string | undefined, quoteId: string) {
   }
   revalidatePath("/");
   revalidatePath("/chantiers");
+  // La page du devis elle-même (/chantiers/devis/<id>) : relue au prochain rafraîchissement de l'écran.
+  revalidatePath(lienDuDevis(quoteId));
 }
 
 /** Poste sans prix, première issue : donner son prix. `poste` : rang du poste dans le devis ; `version` : celle de l'écran. */
@@ -321,20 +337,28 @@ export async function repondreALaQuestion(
 ): Promise<ResultatDevis> {
   const { supabase } = await requireUser();
   if (!UUID_RE.test(String(quoteId))) return { error: "Devis introuvable." };
-  const r = await corrigerLesPostes(supabase, quoteId, input?.version, (positions) => avecReponse(positions, input?.poste, input?.choix), {
+  // Le prix d'aujourd'hui de l'article du choix (lecture seule de la bibliothèque), pas celui de la lecture des plans.
+  const actuel = await articleDeLaReponse(supabase, quoteId, input?.poste, input?.choix);
+  if (actuel === "illisible") return { error: "La bibliothèque de prix n'a pas pu être lue : réessayez. Rien n'a été changé." };
+  const r = await corrigerLesPostes(supabase, quoteId, input?.version, (positions) => avecReponse(positions, input?.poste, input?.choix, actuel), {
     confirme: input?.confirmeCorrection === true,
   });
   if (!r.error) rafraichir(r.companyId, quoteId);
   return { error: r.error, message: r.message, aConfirmer: r.aConfirmer };
 }
 
-/** « Ignorer la question » : elle disparaît, rien d'autre ne change (ni version, ni avertissement). */
-export async function ignorerLaQuestion(quoteId: string, input: { version: number; poste: number }): Promise<ResultatDevis> {
+/**
+ * « Ignorer la question » (« Je ne sais pas ») : elle disparaît, rien d'autre ne change ; jamais d'avertissement « Ce devis
+ * est chez le client », jamais aConfirmer. Rend { message, version, empreinte, poste } : l'écran retire la question du poste
+ * `poste` et garde version et empreinte pour son prochain enregistrement. Un second appui rend la même réponse.
+ */
+export async function ignorerLaQuestion(quoteId: string, input: { version: number; poste: number }): Promise<ResultatPostes> {
   const { supabase } = await requireUser();
   if (!UUID_RE.test(String(quoteId))) return { error: "Devis introuvable." };
   const r = await ecarterQuestion(supabase, quoteId, input?.version, input?.poste);
-  if (!r.error) rafraichir(r.companyId, quoteId);
-  return { error: r.error, message: r.message };
+  if ("error" in r && r.error) return { error: r.error };
+  rafraichir(r.companyId, quoteId);
+  return { message: r.message, version: r.version, empreinte: r.empreinte, poste: r.poste };
 }
 
 /**

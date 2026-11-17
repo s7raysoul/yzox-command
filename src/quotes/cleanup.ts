@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { PRICE_BUCKET } from "@/estimates/library";
 import type { Database } from "@/lib/database.types";
+import { estSigne } from "./garde-envoi";
 import { QUOTE_STALE_MS } from "./limits";
 import { isPlanFolder, removePlanFolder } from "./storage";
 
@@ -13,6 +14,11 @@ const ORPHAN_MS = 2 * 60 * 60_000;
  * Rattrapage quotidien des devis sur plans : une lecture interrompue (tâche de fond arrêtée par l'hébergeur) passe en
  * échec, et les plans restés dans le stockage sont supprimés. L'équipe n'a pas le droit de supprimer elle-même.
  */
+/** Le devis existait avant cette lecture (plans joints) : enregistré (version au-delà de 0) ou déjà des postes. */
+export function devisDejaLa(q: { version: number; positions: unknown }) {
+  return q.version > 0 || (Array.isArray(q.positions) && q.positions.length > 0);
+}
+
 export async function cleanupQuotes(admin: Admin) {
   const now = Date.now();
   const limite = new Date(now - QUOTE_STALE_MS).toISOString();
@@ -20,20 +26,21 @@ export async function cleanupQuotes(admin: Admin) {
   // rattrapage des autres ; chaque erreur est lue et journalisée. Les devis signés ne sont pas touchés.
   const { data: candidats, error: lecture } = await admin
     .from("quotes")
-    .select("id, company_id, plans_folder, version, accepted_at")
+    .select("id, company_id, plans_folder, version, positions, accepted_at, signed_on_paper_on")
     .eq("status", "processing")
     .lt("updated_at", limite);
   if (lecture) console.error("Rattrapage des devis : lecture des lectures interrompues impossible", lecture.message);
   const stale: { id: string; company_id: string; plans_folder: string | null }[] = [];
   const erreurs: string[] = [];
   for (const q of candidats ?? []) {
-    if (q.accepted_at) {
+    if (estSigne(q)) {
       console.error(`Rattrapage des devis : devis ${q.id} signé pendant une lecture des plans, laissé tel quel`);
       continue;
     }
-    // Plans joints à un devis déjà là (version au-delà de 0 : il a été enregistré) : il redevient prêt, avec l'erreur, ses
-    // postes intacts ; jamais un devis perdu pour une lecture interrompue. Sinon : la lecture a échoué.
-    const ajout = q.version > 0;
+    // Plans joints à un devis déjà là (version au-delà de 0 : il a été enregistré ; ou des postes déjà là : un devis lu avant
+    // ce lot, resté en version 0) : il redevient prêt, avec l'erreur, ses postes intacts ; jamais un devis perdu pour une
+    // lecture interrompue. Sinon (devis neuf, rien de lu) : la lecture a échoué.
+    const ajout = devisDejaLa(q);
     const { data, error } = await admin
       .from("quotes")
       .update(

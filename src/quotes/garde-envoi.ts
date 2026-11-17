@@ -35,6 +35,21 @@ export function refusPrixManquant(positions: unknown): { error: string; postesSa
   return { error: `${qui} : donnez le prix, retirez le poste ou faites-en une option avant d'envoyer le devis. Rien n'est parti.`, postesSansPrix: postes };
 }
 
+/** Le Suivi d'un devis signé (en ligne dans la version envoyée, ou sur papier) : il reste « Gagné ». */
+export const SIGNE_RESTE_GAGNE = "Ce devis est signé par le client : il reste « Gagné ». Faites-en une copie si l'affaire change.";
+
+/**
+ * Refus du Suivi qui ferait quitter « Gagné » à un devis signé en ligne (dans la version envoyée) ou sur papier ; null sinon.
+ * La note, le montant final d'un devis signé sur papier et les dates restent modifiables.
+ */
+export function refusDuSuivi(
+  quote: { accepted_at: string | null; accepted_version: number | null; sent_version: number | null; signed_on_paper_on: string | null },
+  outcome: string,
+): string | null {
+  const signe = (quote.accepted_at != null && quote.accepted_version === quote.sent_version) || quote.signed_on_paper_on != null;
+  return signe && outcome !== "gagne" ? SIGNE_RESTE_GAGNE : null;
+}
+
 /** Le refus pour un devis signé (accepted_at posé) : il ne part plus, ne change plus, ne se supprime pas. */
 export const DEVIS_SIGNE = "Ce devis est signé : il ne peut plus être modifié. Faites-en une copie pour le corriger ; le client signera la copie.";
 export const DEVIS_SIGNE_ENVOI = "Ce devis est signé : il ne repart plus. Faites-en une copie pour le corriger ; le client signera la copie.";
@@ -48,14 +63,17 @@ export const SIGNE_OU_GAGNE_SUPPRESSION = "Ce devis vient d'être signé ou not�
  * sert pour le refus de la base (YZ010), le geste n'étant pas le même pour un devis signé et un devis noté gagné.
  */
 export function refusSuppression(quote: { accepted_at: string | null; signed_on_paper_on?: string | null; outcome?: string | null }): string | null {
-  if (estSigne(quote) || quote.signed_on_paper_on) return DEVIS_SIGNE_SUPPRESSION;
+  if (quote.accepted_at !== null || quote.signed_on_paper_on) return DEVIS_SIGNE_SUPPRESSION;
   if (quote.outcome === "gagne") return DEVIS_GAGNE_SUPPRESSION;
   return null;
 }
 
-/** Le devis porte-t-il une signature du client (en ligne, quelle que soit la version) ? */
-export function estSigne(quote: { accepted_at: string | null }): boolean {
-  return quote.accepted_at !== null;
+/**
+ * Le devis est-il signé par le client : en ligne (quelle que soit la version) ou sur papier (noté par l'équipe) ? La
+ * colonne de la signature sur papier est exigée : une lecture qui l'oublie ne compile pas.
+ */
+export function estSigne(quote: { accepted_at: string | null; signed_on_paper_on: string | null }): boolean {
+  return quote.accepted_at != null || quote.signed_on_paper_on != null;
 }
 
 /**
@@ -72,6 +90,7 @@ export function refusDeLaBase(error: { code?: string } | null | undefined, signe
  */
 export function refusAuDepart(quote: {
   accepted_at: string | null;
+  signed_on_paper_on: string | null;
   sent_at: string | null;
   outcome: string | null;
   positions: unknown;

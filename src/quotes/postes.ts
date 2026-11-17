@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { parseSwissNumber } from "@/estimates/numbers";
 import type { Database, Json } from "@/lib/database.types";
 import { avertissementCorrection } from "./corriger-envoye";
+import { empreinteDesPostes } from "./empreinte";
 import { DEVIS_SIGNE, estSigne, refusDeLaBase } from "./garde-envoi";
 import { quoteLineTotal, quoteTotals, readPositions, remiseDuDevis, type QuotePosition } from "./positions";
 import { lirePourCeDevis, type ColonnesPropres, type PourCeDevis } from "./pour-ce-devis";
@@ -81,23 +82,64 @@ export function enOption(positions: QuotePosition[], poste: unknown, prix?: unkn
  * Répondre à la question de l'IA sur un poste : le choix donne la quantité, ou l'article de la bibliothèque (son prix et sa
  * désignation d'article), ou les deux ; la question disparaît, le poste est marqué corrigé.
  */
-export function avecReponse(positions: QuotePosition[], poste: unknown, choix: unknown): Issue {
+/** L'article d'une réponse tel qu'il est aujourd'hui dans la bibliothèque ; null : il n'y est plus. */
+export type ArticleActuel = { id: string; designation: string; unit_price: number } | null;
+
+/**
+ * La réponse à une question de l'IA : la quantité du choix, et l'article du choix au prix qu'il a **aujourd'hui** dans la
+ * bibliothèque (`actuel`, relu au moment d'appliquer), jamais à celui de la lecture des plans. L'article n'existe plus : la
+ * quantité est gardée, le prix reste à donner (rien n'est rattaché). `actuel` absent (undefined) : le prix de la lecture.
+ */
+export function avecReponse(positions: QuotePosition[], poste: unknown, choix: unknown, actuel?: ArticleActuel): Issue {
   const i = lePoste(positions, poste);
   if (i === null) return { error: "Poste introuvable : rechargez la page." };
   const p = positions[i];
   const c = typeof choix === "number" && Number.isInteger(choix) ? p.question?.choix[choix] : undefined;
   if (!p.question || !c) return { error: "Cette question n'existe plus : rechargez la page." };
   const quantite = c.quantite ?? p.quantity;
-  const prix = c.article ? c.article.unit_price : p.unit_price;
+  const article = c.article ? (actuel === undefined ? c.article : actuel && actuel.id === c.article.id ? actuel : null) : undefined;
+  const prix = c.article ? (article ? article.unit_price : null) : p.unit_price;
   const suivant: QuotePosition = {
     ...p,
     quantity: quantite,
-    ...(c.article ? { matched_item_id: c.article.id, item_label: c.article.designation, unit_price: prix } : {}),
+    ...(c.article
+      ? article
+        ? { matched_item_id: article.id, item_label: article.designation.slice(0, 200), unit_price: prix }
+        : { matched_item_id: null, item_label: null, unit_price: null }
+      : {}),
     total: quoteLineTotal(quantite, prix),
     edited: true,
   };
   delete suivant.question;
-  return { positions: positions.map((x, j) => (j === i ? suivant : x)), message: "Réponse enregistrée." };
+  const message = c.article && !article ? "Réponse enregistrée. L'article n'est plus dans la bibliothèque : donnez le prix de ce poste." : "Réponse enregistrée.";
+  return { positions: positions.map((x, j) => (j === i ? suivant : x)), message };
+}
+
+/**
+ * L'article du choix d'une question, relu dans la bibliothèque de l'entreprise du devis (lecture seule) : undefined quand le
+ * choix n'a pas d'article (ou que la question n'existe plus : avecReponse le dira), null quand l'article n'y est plus.
+ */
+export async function articleDeLaReponse(
+  supabase: SupabaseClient<Database>,
+  quoteId: string,
+  poste: unknown,
+  choix: unknown,
+): Promise<ArticleActuel | undefined | "illisible"> {
+  const { data: quote } = await supabase.from("quotes").select("company_id, positions").eq("id", quoteId).maybeSingle();
+  if (!quote) return undefined;
+  const positions = readPositions(quote.positions);
+  const i = lePoste(positions, poste);
+  const c = i !== null && typeof choix === "number" && Number.isInteger(choix) ? positions[i].question?.choix[choix] : undefined;
+  if (!c?.article) return undefined;
+  const { data: item, error } = await supabase
+    .from("price_items")
+    .select("id, designation, unit_price")
+    .eq("id", c.article.id)
+    .eq("company_id", quote.company_id)
+    .maybeSingle();
+  // Lecture manquée (base injoignable) : on ne devine pas de prix, la réponse n'est pas appliquée.
+  if (error) return "illisible";
+  return item && item.unit_price !== null ? { id: item.id, designation: item.designation, unit_price: Number(item.unit_price) } : null;
 }
 
 type Ecriture = { positions?: QuotePosition[]; colonnes?: ColonnesPropres; message: string } | { error: string };
@@ -118,7 +160,7 @@ async function ecrireLeDevis(
   if (!Number.isInteger(version)) return { error: "Devis illisible : rechargez la page." };
   const { data: quote } = await supabase
     .from("quotes")
-    .select("company_id, status, version, positions, accepted_at, sent_at, sent_version, sent_channel, discount_kind, discount_value, cash_discount_percent, cash_discount_days")
+    .select("company_id, status, version, positions, accepted_at, signed_on_paper_on, sent_at, sent_version, sent_channel, discount_kind, discount_value, cash_discount_percent, cash_discount_days")
     .eq("id", quoteId)
     .maybeSingle();
   if (!quote) return { error: "Devis introuvable." };
@@ -184,18 +226,24 @@ export function reglerLeDevis(
 }
 
 /**
- * « Ignorer la question » : elle disparaît, rien d'autre ne change ; ni nouvelle version ni avertissement (le client ne
- * voit jamais les questions). Seulement la version que l'écran a lue, jamais un devis signé.
+ * « Ignorer la question » (« Je ne sais pas ») : elle disparaît, rien d'autre ne change ; jamais l'avertissement « Ce devis
+ * est chez le client » (le client ne voit jamais les questions), et la version reste celle qui est chez le client. Seulement
+ * la version que l'écran a lue, jamais un devis signé. Rend la version, l'empreinte des postes et le rang du poste, pour que
+ * l'écran retire la question sans attendre ; un second appui sur une question déjà écartée rend la même réponse.
  */
 export async function ecarterQuestion(supabase: SupabaseClient<Database>, quoteId: string, version: unknown, poste: unknown) {
   if (!Number.isInteger(version)) return { error: "Devis illisible : rechargez la page." };
-  const { data: quote } = await supabase.from("quotes").select("company_id, status, version, positions, accepted_at, sent_at, sent_version").eq("id", quoteId).maybeSingle();
+  const { data: quote } = await supabase.from("quotes").select("company_id, status, version, positions, accepted_at, signed_on_paper_on, sent_at, sent_version").eq("id", quoteId).maybeSingle();
   if (!quote || quote.status !== "done") return { error: "Devis introuvable." };
   if (estSigne(quote)) return { error: DEVIS_SIGNE };
   if (quote.version !== version) return { error: DEVIS_CHANGE };
   const positions = readPositions(quote.positions);
   const i = lePoste(positions, poste);
-  if (i === null || !positions[i].question) return { error: "Cette question n'existe plus : rechargez la page." };
+  if (i === null) return { error: "Cette question n'existe plus : rechargez la page." };
+  // Déjà écartée (second appui, écran pas encore relu) : rien à écrire, la même réponse, de quoi mettre l'écran à jour.
+  if (!positions[i].question) {
+    return { message: "Question ignorée.", companyId: quote.company_id, version: quote.version, empreinte: empreinteDesPostes(quote.positions), poste: i };
+  }
   const sans = positions.map((p, j) => {
     if (j !== i) return p;
     const { question: _question, ...reste } = p;
@@ -208,8 +256,9 @@ export async function ecarterQuestion(supabase: SupabaseClient<Database>, quoteI
     .eq("id", quoteId)
     .eq("status", "done")
     .eq("version", quote.version)
-    .select("id");
+    .select("id, version, positions");
   if (error) return { error: refusDeLaBase(error) ?? "Enregistrement impossible. Réessayez." };
   if (!saved?.length) return { error: DEVIS_CHANGE };
-  return { message: "Question ignorée.", companyId: quote.company_id };
+  // La version et l'empreinte des postes après l'écriture : l'écran les garde pour son prochain enregistrement.
+  return { message: "Question ignorée.", companyId: quote.company_id, version: saved[0].version, empreinte: empreinteDesPostes(saved[0].positions), poste: i };
 }

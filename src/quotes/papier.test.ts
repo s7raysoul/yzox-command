@@ -5,12 +5,12 @@ import { lireSuivi, noterSigneSurPapier, noterSuivi } from "./papier";
 
 const Q = "44444444-4444-4444-8444-444444444444";
 type Ligne = Record<string, unknown>;
-function fausseBase(devis: Ligne) {
+function fausseBase(devis: Ligne, reservations: Ligne[] = []) {
   return {
     from(table: string) {
       const filtres: ((l: Ligne) => boolean)[] = [];
       let valeurs: Ligne | null = null;
-      const vises = () => (table === "quotes" ? [devis] : []).filter((l) => filtres.every((f) => f(l)));
+      const vises = () => (table === "quotes" ? [devis] : table === "quote_send_reservations" ? reservations : []).filter((l) => filtres.every((f) => f(l)));
       const b = {
         select: () => b,
         eq: (k: string, v: unknown) => (filtres.push((l) => l[k] === v), b),
@@ -62,4 +62,24 @@ test("le suivi : note interne et montant final, lus et écrits (une clé absente
   await noterSuivi(fausseBase(d), Q, { montantFinal: "2'000" });
   assert.deepEqual(await lireSuivi(fausseBase(d), Q), { note: "Rappeler en janvier (Essai)", montantFinal: 2000, signeSurPapierLe: null });
   assert.deepEqual(await noterSuivi(fausseBase(d), Q, { montantFinal: "beaucoup" }), { error: "Montant invalide : indiquez un montant en CHF, par exemple 2'098.35." });
+});
+
+test("N2 : signé sur papier pendant un e-mail réservé : refusé, rien n'est écrit", async () => {
+  const { ENVOI_EN_COURS_PAPIER } = await import("./papier");
+  const d = devis();
+  const r = await noterSigneSurPapier(fausseBase(d, [{ quote_id: Q, channel: "email" }]), "u1", Q, { date: "2026-11-15" }, "2026-11-17");
+  assert.deepEqual(r, { error: ENVOI_EN_COURS_PAPIER });
+  assert.equal(ENVOI_EN_COURS_PAPIER, "Un envoi de ce devis est en cours : répondez d'abord s'il est parti.");
+  assert.deepEqual([d.signed_on_paper_on, d.outcome], [null, "devis"]);
+});
+
+test("N2 : « Oui, il est parti » sur un devis signé sur papier entre-temps libère la réservation au lieu d'échouer à chaque essai", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const send = readFileSync(join(process.cwd(), "src/quotes/send.ts"), "utf8");
+  const enregistrer = send.slice(send.indexOf("async enregistrer(quoteId, r, messageId)"));
+  assert.match(enregistrer.slice(0, 600), /accepted_at, signed_on_paper_on"/);
+  assert.match(enregistrer, /if \(estSigne\(quote\)\) \{\n\s+await admin\.from\("quote_send_reservations"\)\.delete\(\)/);
+  const { MESSAGE_SIGNE_PENDANT_L_ENVOI } = await import("./envoi-reserve");
+  assert.match(MESSAGE_SIGNE_PENDANT_L_ENVOI, /sur papier/);
 });

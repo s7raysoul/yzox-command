@@ -9,7 +9,7 @@ import { mailSettingsSummary, sendCompanyEmail } from "@/mail/send";
 import { CLOSED_OUTCOMES } from "@/offers/outcomes";
 import { adresseDuDevis, newAcceptToken, storeSentPdf } from "./accept";
 import { hasLiveLink, type SentChannel } from "./channel";
-import { DEVIS_SIGNE_ENVOI, refusAuDepart, refusDeLaBase, refusDuMessage, type PosteSansPrix } from "./garde-envoi";
+import { DEVIS_SIGNE_ENVOI, estSigne, refusAuDepart, refusDeLaBase, refusDuMessage, type PosteSansPrix } from "./garde-envoi";
 import {
   abandonnerEnvoi,
   confirmerEnvoi,
@@ -63,7 +63,7 @@ type SentQuote = {
  * repart plus ; une copie se signe à nouveau), devis envoyé puis classé « Perdu » (le suivi resterait clos et le lien ne
  * s'ouvrirait pas). Lu par la page du devis ; les envois appellent refusAuDepart, qui y ajoute les prix manquants.
  */
-export function linkSendLock(quote: { sent_at: string | null; outcome: string | null; accepted_at: string | null }): string | null {
+export function linkSendLock(quote: { sent_at: string | null; outcome: string | null; accepted_at: string | null; signed_on_paper_on: string | null }): string | null {
   // Seulement l'état du devis (signé, perdu) : les postes (aucun, prix manquant) sont refusés à l'envoi, avec leurs issues.
   const unPosteChiffre = [{ designation: "-", quantity: 1, unit: null, unit_price: 1 }];
   return refusAuDepart({ ...quote, positions: unPosteChiffre })?.error ?? null;
@@ -202,11 +202,15 @@ export function depotDuDevis(admin: SupabaseClient<Database> = createAdminClient
       await admin.from("quotes").update({ send_error: message }).eq("id", quoteId);
     },
     async enregistrer(quoteId, r, messageId) {
-      const { data: quote } = await admin.from("quotes").select("id, version, total, client_email, sent_at, outcome, quoted_at, accepted_at").eq("id", quoteId).maybeSingle();
+      const { data: quote } = await admin
+        .from("quotes")
+        .select("id, version, total, client_email, sent_at, outcome, quoted_at, accepted_at, signed_on_paper_on")
+        .eq("id", quoteId)
+        .maybeSingle();
       if (!quote) return "devis introuvable";
-      // Signé pendant l'envoi : la base refuserait de noter l'envoi (devis verrouillé) à chaque essai. Rien n'est noté, la
-      // réservation est libérée ; le devis signé fait foi.
-      if (quote.accepted_at) {
+      // Signé pendant l'envoi (en ligne, ou sur papier) : la base refuserait de noter l'envoi (devis verrouillé) à chaque
+      // essai. Rien n'est noté, la réservation est libérée ; le devis signé fait foi.
+      if (estSigne(quote)) {
         await admin.from("quote_send_reservations").delete().eq("quote_id", quoteId).eq("reserved_at", r.reservedAt);
         return SIGNE_PENDANT_L_ENVOI;
       }
@@ -448,7 +452,7 @@ export async function shareQuote(
 export async function markQuoteSent(supabase: SupabaseClient<Database>, quoteId: string, version: number): Promise<Result> {
   const { data: quote } = await supabase
     .from("quotes")
-    .select("id, company_id, status, version, total, positions, client_email, sent_at, sent_version, sent_channel, outcome, quoted_at, accepted_at")
+    .select("id, company_id, status, version, total, positions, client_email, sent_at, sent_version, sent_channel, outcome, quoted_at, accepted_at, signed_on_paper_on")
     .eq("id", quoteId)
     .maybeSingle();
   if (!quote || quote.status !== "done") return { error: "Devis introuvable." };

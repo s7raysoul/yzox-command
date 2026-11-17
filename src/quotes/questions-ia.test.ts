@@ -62,3 +62,43 @@ test("répondre à une question : la quantité ou l'article du choix s'applique,
   assert.deepEqual(avecReponse(avec, 1, 5), { error: "Cette question n'existe plus : rechargez la page." });
   assert.deepEqual(avecReponse(postes, 0, 0), { error: "Cette question n'existe plus : rechargez la page." });
 });
+
+test("répondre à une question : l'article s'applique au prix d'aujourd'hui de la bibliothèque ; disparu, la quantité reste et le prix est à donner", async () => {
+  const { avecReponse, articleDeLaReponse } = await import("./postes");
+  const avec = lireQuestions(
+    [{ poste: 3, question: "Fournie ou pose seule ?", choix: [{ libelle: "Fournie et posée", quantite: 12.4, item: "P2" }, { libelle: "Pose seule", quantite: 0, item: "P1" }] }],
+    postes,
+    rangs,
+    items,
+  );
+  // Prix changé dans la bibliothèque depuis la lecture des plans (17.10 → 19.50).
+  const aujourdhui = avecReponse(avec, 1, 0, { id: "a20", designation: "Article (Essai), nouveau nom", unit_price: 19.5 });
+  assert.ok("positions" in aujourdhui);
+  assert.deepEqual([aujourdhui.positions[1].unit_price, aujourdhui.positions[1].total, aujourdhui.positions[1].item_label], [19.5, 241.8, "Article (Essai), nouveau nom"]);
+  // Article retiré de la bibliothèque : quantité gardée, prix à donner, rien de rattaché, et le message le dit.
+  const disparu = avecReponse(avec, 1, 0, null);
+  assert.ok("positions" in disparu);
+  assert.deepEqual([disparu.positions[1].quantity, disparu.positions[1].unit_price, disparu.positions[1].total, disparu.positions[1].matched_item_id], [12.4, null, null, null]);
+  assert.match(disparu.message, /n'est plus dans la bibliothèque : donnez le prix/);
+  // La relecture : la bibliothèque de l'entreprise du devis, lue seulement.
+  const lus: string[] = [];
+  const base = (article: Record<string, unknown> | null, erreur = false) =>
+    ({
+      from(table: string) {
+        lus.push(table);
+        const b = {
+          select: () => b,
+          eq: () => b,
+          insert: () => assert.fail("aucune écriture"),
+          update: () => assert.fail("aucune écriture"),
+          maybeSingle: async () =>
+            table === "quotes" ? { data: { company_id: "c1", positions: avec }, error: null } : erreur ? { data: null, error: { message: "coupé" } } : { data: article, error: null },
+        };
+        return b;
+      },
+    }) as never;
+  assert.deepEqual(await articleDeLaReponse(base({ id: "a20", designation: "Article (Essai)", unit_price: "19.50" }), "q1", 1, 0), { id: "a20", designation: "Article (Essai)", unit_price: 19.5 });
+  assert.equal(await articleDeLaReponse(base(null), "q1", 1, 0), null);
+  assert.equal(await articleDeLaReponse(base(null, true), "q1", 1, 0), "illisible");
+  assert.deepEqual([...new Set(lus)], ["quotes", "price_items"]);
+});

@@ -69,3 +69,27 @@ test("rattrapage : une écriture refusée pour un devis est journalisée, les su
   }
   assert.equal(devis[1].status, "error");
 });
+
+test("N6 : un devis lu avant ce lot (version 0, des postes) dont la lecture de plans joints est interrompue redevient prêt, pas en échec", async () => {
+  const { devisDejaLa } = await import("./cleanup");
+  const poste = { designation: "Carrelage (Essai)", quantity: 10, unit: "m2", unit_price: 100, total: 1000 };
+  assert.equal(devisDejaLa({ version: 0, positions: [] }), false);
+  assert.equal(devisDejaLa({ version: 0, positions: null }), false);
+  assert.equal(devisDejaLa({ version: 0, positions: [poste] }), true);
+  assert.equal(devisDejaLa({ version: 2, positions: [] }), true);
+  const devis: Ligne[] = [
+    { id: "ancien", company_id: "c1", status: "processing", version: 0, positions: [poste], plans_folder: null, accepted_at: null, signed_on_paper_on: null },
+    { id: "neuf", company_id: "c1", status: "processing", version: 0, positions: [], plans_folder: null, accepted_at: null, signed_on_paper_on: null },
+    { id: "papier", company_id: "c1", status: "processing", version: 2, positions: [poste], plans_folder: null, accepted_at: null, signed_on_paper_on: "2026-11-15" },
+  ];
+  const avant = console.error;
+  console.error = () => {};
+  try {
+    await cleanupQuotes(fausseBase(devis) as never);
+  } finally {
+    console.error = avant;
+  }
+  assert.deepEqual(devis.map((d) => [d.id, d.status]), [["ancien", "done"], ["neuf", "error"], ["papier", "processing"]]);
+  assert.match(String(devis[0].error), /Lecture des plans joints interrompue/);
+  assert.deepEqual(devis[0].positions, [poste]);
+});

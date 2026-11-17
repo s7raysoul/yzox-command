@@ -6,6 +6,7 @@ import { requireUser } from "@/lib/auth";
 import { UUID_RE, isIsoDay } from "@/lib/validation";
 import { OUTCOME_CODES, nextMilestones, nextQuoteMilestones, parseChf, type OutcomeState } from "@/offers/outcomes";
 import { isSignedOnline } from "@/quotes/amounts";
+import { refusDuSuivi } from "@/quotes/garde-envoi";
 
 type OutcomeFields = { outcome: string; outcome_amount: number | null; outcome_note: string | null; next_action_on: string | null };
 
@@ -86,11 +87,14 @@ export async function updateQuoteOutcome(quoteId: string, _prev: OutcomeState, f
 
   const { data: quote } = await supabase
     .from("quotes")
-    .select("company_id, outcome, sent_at, sent_version, replied_at, quoted_at, accepted_at, accepted_version")
+    .select("company_id, outcome, sent_at, sent_version, replied_at, quoted_at, accepted_at, accepted_version, signed_on_paper_on")
     .eq("id", quoteId)
     .maybeSingle();
   if (!quote) return { error: "Devis introuvable." };
   if (!quote.sent_at) return { error: "Seuls les devis envoyés au client peuvent être suivis." };
+  // Signé (en ligne ou sur papier) : il reste « Gagné », jamais remis à « Devis envoyé » (la base le refuse aussi, 240000).
+  const signe = refusDuSuivi(quote, form.fields.outcome);
+  if (signe) return { error: signe };
 
   const fields: Partial<OutcomeFields> = { ...form.fields };
   if (isSignedOnline(quote)) delete fields.outcome_amount;

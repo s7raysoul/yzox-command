@@ -44,6 +44,12 @@ test("poste neuf : l'article choisi est retenu pour vérification ; une question
 });
 
 type Ligne = Record<string, unknown>;
+/** Le résultat sans l'empreinte (vérifiée à part). */
+const sansEmpreinte = (r: unknown) => {
+  const { empreinte, ...reste } = r as Record<string, unknown>;
+  assert.ok(typeof empreinte === "string" || empreinte === undefined);
+  return reste;
+};
 /** Fausse base : le devis (mis à jour seulement à la bonne version), la bibliothèque (lue), aucune réservation. */
 function fausseBase(devis: Ligne, bibliotheque: Ligne[], ecritures: string[] = []) {
   return {
@@ -92,7 +98,7 @@ test("enregistrement : la version écrite est rendue ; l'article d'un poste neuf
     { origin: null, designation: "Faïence (Essai)", quantity: "3", unit: "m²", unit_price: "45", item_id: ARTICLE },
   ];
   const r = await enregistrerDevis(fausseBase(d, BIBLIO, ecritures), Q, saisie(5, lignes));
-  assert.deepEqual(r, { version: 6, companyId: C, adresseChangee: false });
+  assert.deepEqual(sansEmpreinte(r), { version: 6, companyId: C, adresseChangee: false });
   const postes = d.positions as QuotePosition[];
   assert.deepEqual([postes[1].matched_item_id, postes[1].item_label], [ARTICLE, "Faïence murale (Essai)"]);
   // La bibliothèque n'est que lue : seule la ligne du devis est écrite.
@@ -106,7 +112,7 @@ test("enregistrements qui se croisent : le second, parti avec l'ancienne version
   const d = devis();
   const base = fausseBase(d, BIBLIO);
   const premier = await enregistrerDevis(base, Q, saisie(5, [{ origin: 0, designation: "Carrelage (Essai)", quantity: "21", unit: "m2", unit_price: "100" }]));
-  assert.deepEqual(premier, { version: 6, companyId: C, adresseChangee: false });
+  assert.deepEqual(sansEmpreinte(premier), { version: 6, companyId: C, adresseChangee: false });
   const second = await enregistrerDevis(base, Q, saisie(5, [{ origin: 0, designation: "Carrelage (Essai)", quantity: "22", unit: "m2", unit_price: "100" }]));
   assert.deepEqual(second, { error: CONFLIT_DE_VERSION, conflit: true });
   assert.equal((d.positions as QuotePosition[])[0].quantity, 21);
@@ -134,8 +140,8 @@ test("saveQuote transmet tel quel le refus (conflit, aConfirmer) et rend la vers
   const action = source.slice(source.indexOf("export async function saveQuote("), source.indexOf("export async function locateQuoteSite"));
   assert.match(action, /Promise<ResultatEnregistrement>/);
   assert.match(action, /if \("error" in r\) return r;/);
-  assert.match(action, /\{ message: messageEnregistre\(\), version: r\.version \}/);
-  assert.match(action, /\{ message: messageEnregistre\(r\.champs\), version: r\.version, champs: r\.champs \}/);
+  assert.match(action, /\{ message: messageEnregistre\(\), version: r\.version, empreinte: r\.empreinte \}/);
+  assert.match(action, /\{ message: messageEnregistre\(r\.champs\), version: r\.version, empreinte: r\.empreinte, champs: r\.champs \}/);
   // Deux onglets : le second enregistrement, parti avec l'ancienne version, rend conflit: true jusqu'à l'écran.
   const d = devis();
   const base = fausseBase(d, BIBLIO);
@@ -153,7 +159,7 @@ test("e-mail ou téléphone du client mal écrit : le reste est enregistré, l'a
   f.set("client_email", "nouveau@exemple");
   f.set("client_phone", "abc");
   const r = await enregistrerDevis(fausseBase(d, BIBLIO), Q, f);
-  assert.deepEqual(r, { version: 6, companyId: C, adresseChangee: false, champs: { client_email: EMAIL_NON_VALABLE, client_phone: TELEPHONE_NON_VALABLE } });
+  assert.deepEqual(sansEmpreinte(r), { version: 6, companyId: C, adresseChangee: false, champs: { client_email: EMAIL_NON_VALABLE, client_phone: TELEPHONE_NON_VALABLE } });
   assert.equal((d.positions as QuotePosition[])[0].quantity, 24);
   assert.equal(d.client_email, "ancien@exemple.ch");
   assert.equal(d.client_phone, "021 000 00 00");
@@ -163,7 +169,7 @@ test("e-mail ou téléphone du client mal écrit : le reste est enregistré, l'a
   const g = saisie(6, POSTE("24"));
   g.set("client_email", "nouveau@exemple.ch");
   g.set("client_phone", "079 123 45 67");
-  assert.deepEqual(await enregistrerDevis(fausseBase(d, BIBLIO), Q, g), { version: 7, companyId: C, adresseChangee: false });
+  assert.deepEqual(sansEmpreinte(await enregistrerDevis(fausseBase(d, BIBLIO), Q, g)), { version: 7, companyId: C, adresseChangee: false });
   assert.deepEqual([d.client_email, d.client_phone], ["nouveau@exemple.ch", "079 123 45 67"]);
 });
 
@@ -175,7 +181,7 @@ test("enregistrement tout seul : on tape pendant qu'un enregistrement part ; le 
   assert.ok("version" in premier);
   // L'enregistrement suivant part avec la version rendue (6) et ce qui est à l'écran (22) : pris.
   const suivant = await enregistrerDevis(base, Q, saisie(premier.version, POSTE("22")));
-  assert.deepEqual(suivant, { version: 7, companyId: C, adresseChangee: false });
+  assert.deepEqual(sansEmpreinte(suivant), { version: 7, companyId: C, adresseChangee: false });
   assert.equal((d.positions as QuotePosition[])[0].quantity, 22);
   // Un écran qui n'attend pas la réponse et renvoie avec la version 5 : refusé en conflit, rien n'est écrasé.
   assert.deepEqual(await enregistrerDevis(base, Q, saisie(5, POSTE("99"))), { error: CONFLIT_DE_VERSION, conflit: true });
@@ -201,4 +207,38 @@ test("enregistrement tout seul, coupure : la réponse s'est perdue ; le même en
   const { PAS_ENREGISTRE } = await import("./enregistrer");
   assert.deepEqual(await enregistrerDevis(coupee, Q, saisie(6, POSTE("30"))), { error: PAS_ENREGISTRE });
   assert.deepEqual(ecritures, []);
+});
+
+test("même version, postes écrits entre-temps (article rattaché, question écartée chez le client) : l'enregistrement automatique est refusé en conflit", async () => {
+  const { empreinteDesPostes } = await import("./empreinte");
+  // Devis chez le client : la version 5 est celle qui est partie.
+  const d: Ligne = { ...devis(), sent_at: "2026-11-10T10:00:00Z", sent_version: 5, sent_channel: "email" };
+  const base = fausseBase(d, BIBLIO);
+  const lue = empreinteDesPostes(d.positions);
+  // Une écriture qui garde la version (question écartée) change les postes.
+  d.positions = [{ ...(d.positions as QuotePosition[])[0], matched_item_id: ARTICLE, item_label: "Faïence murale (Essai)" }];
+  const f = saisie(5, POSTE("20"));
+  f.set("empreinte", lue);
+  assert.deepEqual(await enregistrerDevis(base, Q, f), { error: CONFLIT_DE_VERSION, conflit: true });
+  assert.equal((d.positions as QuotePosition[])[0].matched_item_id, ARTICLE);
+  // Avec l'empreinte à jour, l'enregistrement passe et rend l'empreinte des postes écrits, la même qu'à la relecture.
+  const g = saisie(5, POSTE("22"));
+  g.set("empreinte", empreinteDesPostes(d.positions));
+  g.set("confirme_correction", "1");
+  const r = await enregistrerDevis(base, Q, g);
+  assert.ok("version" in r);
+  assert.equal(r.empreinte, empreinteDesPostes(d.positions));
+  // Sans empreinte (ancien écran) : seule la version compte.
+  const sans = await enregistrerDevis(base, Q, saisie(r.version, POSTE("21")));
+  assert.ok("version" in sans, JSON.stringify(sans));
+});
+
+test("empreinte des postes : la même liste lue deux fois, clés dans un autre ordre, donne la même empreinte", async () => {
+  const { empreinteDesPostes } = await import("./empreinte");
+  const a = [{ designation: "A (Essai)", quantity: 8, unit_price: 17.1, question: { texte: "Q ?", choix: [{ libelle: "a" }] } }];
+  const b = [{ unit_price: 17.1, question: { choix: [{ libelle: "a" }], texte: "Q ?" }, quantity: 8, designation: "A (Essai)" }];
+  assert.equal(empreinteDesPostes(a), empreinteDesPostes(b));
+  assert.equal(empreinteDesPostes(JSON.parse(JSON.stringify(a))), empreinteDesPostes(a));
+  assert.notEqual(empreinteDesPostes(a), empreinteDesPostes([{ ...a[0], quantity: 9 }]));
+  assert.equal(empreinteDesPostes(null), empreinteDesPostes([]));
 });

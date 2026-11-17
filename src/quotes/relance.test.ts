@@ -84,3 +84,30 @@ test("relance sans e-mail connu : le refus rend le téléphone du client quand i
     error: "Aucune adresse e-mail pour ce client : relancez-le par téléphone.",
   });
 });
+
+test("N3 : un devis signé sur papier (même remis à « Devis envoyé ») ne se relance pas, ni à la demande ni le matin", async () => {
+  const { DEVIS_SIGNE } = await import("./garde-envoi");
+  const papier = devis({ signed_on_paper_on: "2026-11-15", outcome: "devis" });
+  assert.deepEqual(await preparerRelance(fausseBase({ quotes: [papier], follow_ups: [] }), Q), { error: DEVIS_SIGNE });
+  // La tâche du matin : le devis signé sur papier n'est pas candidat, l'autre l'est.
+  const { quoteCandidates } = await import("@/followups/run");
+  const vieux = { sent_at: "2026-10-01T10:00:00Z", last_viewed_at: null, replied_at: null };
+  const tables = {
+    quotes: [
+      { ...devis(vieux), id: "q-papier", signed_on_paper_on: "2026-11-15" },
+      { ...devis(vieux), id: "q-ligne", accepted_at: "2026-11-10T10:00:00Z" },
+      { ...devis(vieux), id: "q-ouvert", signed_on_paper_on: null },
+    ],
+    follow_ups: [],
+  };
+  const base = fausseBase(tables) as unknown as { from: (t: string) => Record<string, unknown> };
+  const admin = {
+    from(t: string) {
+      const b = base.from(t) as Record<string, (...a: unknown[]) => unknown>;
+      for (const k of ["lt", "is", "not", "order", "or", "in"]) b[k] ??= () => b;
+      b.range ??= () => b;
+      return b;
+    },
+  } as never;
+  assert.deepEqual(await quoteCandidates(admin), [{ reason: "sans_reponse", quoteId: "q-ouvert" }]);
+});

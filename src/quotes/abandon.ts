@@ -22,7 +22,7 @@ export async function abandonnerDevis(supabase: Client, quoteId: string, raison?
   if (texte.length > 500) return { error: "La raison est trop longue (500 caractères au maximum)." };
   const { data: q } = await supabase
     .from("quotes")
-    .select("company_id, status, outcome, outcome_updated_at, lost_reason, next_action_on, accepted_at")
+    .select("company_id, status, outcome, outcome_updated_at, lost_reason, next_action_on, accepted_at, signed_on_paper_on")
     .eq("id", quoteId)
     .maybeSingle();
   if (!q) return { error: "Devis introuvable." };
@@ -66,7 +66,7 @@ export async function annulerAbandon(supabase: Client, quoteId: string, avant: A
  */
 export async function remettreDevisEnCours(supabase: Client, quoteId: string): Promise<{ error: string } | { companyId: string; envoye: boolean }> {
   if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
-  const { data: q } = await supabase.from("quotes").select("company_id, outcome, sent_at, accepted_at").eq("id", quoteId).maybeSingle();
+  const { data: q } = await supabase.from("quotes").select("company_id, outcome, sent_at, accepted_at, signed_on_paper_on").eq("id", quoteId).maybeSingle();
   if (!q) return { error: "Devis introuvable." };
   if (estSigne(q)) return { error: DEVIS_SIGNE };
   if (q.outcome !== "perdu") return { error: "Ce devis n'est pas classé perdu." };
