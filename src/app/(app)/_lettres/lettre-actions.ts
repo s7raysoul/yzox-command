@@ -5,7 +5,7 @@ import { requireUser } from "@/lib/auth";
 import { UUID_RE } from "@/lib/validation";
 import { remplirUnTrou } from "@/offers/trou";
 import { commonMessageBlocker, draftSendBlocker, recordDraftSent, sendSavedDraft } from "@/offers/send";
-import { confirmerNonConfirmee, ecarterBrouillon, enregistrerBrouillon, refusMarquee, renvoyerNonConfirmee } from "@/offers/brouillon";
+import { confirmerNonConfirmee, enregistrerBrouillon, refusMarquee, renvoyerNonConfirmee } from "@/offers/brouillon";
 import type { EtatLu } from "@/offers/etat-lu";
 
 /** lu : après un enregistrement réussi, le nouvel état de l'offre (statut, date de modification) que l'éditeur renverra. */
@@ -52,14 +52,6 @@ export async function markDraftSent(draftId: string, relance?: string | null): P
   revalidatePath("/suivi");
   revalidatePath("/", "layout");
   return result;
-}
-
-/** Écarte un brouillon : il quitte la liste « À valider » sans être envoyé (jamais une offre marquée « Envoi en cours »). */
-export async function ignoreDraft(draftId: string): Promise<DraftActionState> {
-  const { supabase } = await requireUser();
-  const resultat = await ecarterBrouillon(supabase, draftId);
-  revalidateDraft();
-  return resultat;
 }
 
 export type FillHoleState = { error?: string; message?: string; restants?: number };

@@ -39,11 +39,5 @@ export function Panel({
   );
 }
 
-/** Liste de lignes séparées par un filet, à placer dans un Panel flush. */
-export const listClass = "divide-y divide-line";
-
-/** Ligne cliquable d'une liste (lien ou bouton) : pleine largeur, survol discret. */
-export const rowClass = "flex min-w-0 items-center gap-4 px-5 py-3.5 transition-colors hover:bg-surface-2 lg:px-6";
-
 /** Lien d'action d'en-tête de panneau (« Voir tout ») : hauteur des commandes (44 px au doigt), 32 px sur ordinateur. */
 export const panelLinkClass = "inline-flex h-(--control-h) items-center gap-1 rounded-control px-2 text-small font-medium text-accent hover:bg-accent-soft pointer-fine:lg:h-8";

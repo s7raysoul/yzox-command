@@ -104,9 +104,6 @@ test("un nom tapé en créant un devis entre au carnet quand la case est cochée
   const { join } = await import("node:path");
   const jobs = readFileSync(join(process.cwd(), "src/app/(app)/(coque)/jobs-actions.ts"), "utf8");
   assert.match(jobs, /preparerClientDuDevis\(supabase, \{ clientId: input\?\.clientId, nouveauClient: clientACreer\(input \?\? \{\}\) \}\)/);
-  const formulaire = readFileSync(join(process.cwd(), "src/app/(app)/(coque)/entreprises/[id]/devis/quote-form.tsx"), "utf8");
-  assert.match(formulaire, /const \[auCarnet, setAuCarnet\] = useState\(true\);/);
-  assert.match(formulaire, /dossierPlans: fromDossier\.map\(\(p\) => p\.id\), auCarnet \}/);
 });
 
 test("devis vide : la fiche du carnet n'est posée qu'après les contrôles ; un devis refusé ne laisse aucune fiche", async () => {

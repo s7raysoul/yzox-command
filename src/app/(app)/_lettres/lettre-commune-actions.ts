@@ -252,13 +252,6 @@ export async function markContactSent(
   return result;
 }
 
-/** « Ajouter au courrier » : la lettre rejoint le courrier à poster (adresse complète et texte sans « [à compléter] »). */
-export async function addToMail(contactId: string): Promise<ContactActionState> {
-  const { supabase } = await requireUser();
-  if (!UUID_RE.test(contactId)) return { error: "Message introuvable." };
-  return moveToMail(supabase, contactId);
-}
-
 /** « Retirer du courrier » : la lettre redevient un message prêt. */
 export async function removeFromMail(contactId: string): Promise<ContactActionState> {
   const { supabase } = await requireUser();

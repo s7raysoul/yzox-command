@@ -24,7 +24,7 @@ test("bibliothèque : seule savePriceToLibrary écrit price_items, et seulement 
   const garde = corps("savePriceToLibrary");
   const confirmation = garde.indexOf("if (input?.confirme !== true)");
   assert.ok(confirmation > 0 && confirmation < garde.indexOf('from("price_items")'), "la confirmation vient avant toute lecture ou écriture");
-  for (const nom of ["saveQuote", "duplicateQuote", "deleteQuote", "sendQuoteAction"]) assert.equal(corps(nom).includes("price_items"), false, nom);
+  for (const nom of ["saveQuote", "deleteQuote", "sendQuoteAction"]) assert.equal(corps(nom).includes("price_items"), false, nom);
 });
 
 test("bibliothèque : les actions v4 du devis ne l'écrivent jamais (proposerDesPrix la lit seulement)", () => {

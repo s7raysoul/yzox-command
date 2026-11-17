@@ -113,8 +113,8 @@ test("choix : le lot d'un délai d'offre se juge pour l'entreprise seule, sans t
   assert.deepEqual(sansCode.lot, lot242);
 });
 
-test("choix : seules Chantiers (et l'ancienne liste), la Carte et le Suivi lisent ?entreprise= comme un lien de liste", () => {
-  assert.deepEqual(LISTES_A_LIEN, ["/chantiers", "/projets", "/carte", "/suivi"]);
+test("choix : seules Chantiers et la Carte lisent ?entreprise= comme un lien de liste", () => {
+  assert.deepEqual(LISTES_A_LIEN, ["/chantiers", "/carte"]);
 });
 
 /** Adresse de la page avec un choix d'avant, comme URL la découpe. */
@@ -124,11 +124,13 @@ function adresse(texte: string) {
 }
 
 test("choix : après un choix, une liste quitte son lien ; ailleurs l'adresse reste", () => {
-  assert.equal(adresseApresChoix(adresse(`/projets?entreprise=${MS}&vue=tous`), true), "/projets?vue=tous");
-  assert.equal(adresseApresChoix(adresse(`/suivi?entreprise=toutes`), true), "/suivi");
+  assert.equal(adresseApresChoix(adresse(`/chantiers?entreprise=${MS}&etape=devis`), true), "/chantiers?etape=devis");
+  assert.equal(adresseApresChoix(adresse(`/carte?entreprise=toutes`), false), "/carte");
   // Même choix sur un lien d'une autre portée : la liste montrait le lien, elle suit maintenant l'appareil.
-  assert.equal(adresseApresChoix(adresse(`/projets?q=ems&entreprise=${FSC}#liste`), false), "/projets?q=ems#liste");
-  assert.equal(adresseApresChoix(adresse("/projets?vue=tous"), true), null, "sans lien : rien à retirer");
+  assert.equal(adresseApresChoix(adresse(`/chantiers?liste=clos&entreprise=${FSC}#liste`), false), "/chantiers?liste=clos#liste");
+  assert.equal(adresseApresChoix(adresse("/chantiers?etape=nouveau"), true), null, "sans lien : rien à retirer");
+  // Une ancienne adresse ne fait plus que renvoyer : elle n'est plus une liste à lien.
+  assert.equal(adresseApresChoix(adresse(`/suivi?entreprise=toutes`), true), null);
   // La feuille d'une entreprise : ?entreprise= est l'objet de la page, jamais retiré.
   assert.equal(adresseApresChoix(adresse(`/entreprises/feuille?entreprise=${MS}`), true), null);
   assert.equal(adresseApresChoix(adresse("/tri?reserve=1"), true), null);

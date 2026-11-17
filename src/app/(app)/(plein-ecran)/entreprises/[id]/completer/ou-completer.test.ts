@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { ficheHref } from "@/offers/readiness";
 import { ouCompleter } from "./ou-completer";
 
 const ID = "5b1c7d2e-0a4f-4c3b-9e8d-1f2a3b4c5d6e";
@@ -27,8 +26,7 @@ test("compléter la fiche : la carte complète, le reste (IDE, assurance…) se 
   assert.equal(ouCompleter(ID, null), `/entreprises/${ID}`);
 });
 
-test("les liens « Compléter la fiche » des lettres et offres et des chantiers passent par /completer", () => {
-  assert.equal(ficheHref(ID), `/entreprises/${ID}/completer`);
+test("les liens « Compléter la fiche » des chantiers passent par /completer", () => {
   const listes = readFileSync("src/app/(app)/(coque)/chantiers/listes.tsx", "utf8");
   assert.match(listes, /fiches\[id\] \?\? `\/entreprises\/\$\{id\}\/completer`/);
   const page = readFileSync("src/app/(app)/(plein-ecran)/entreprises/[id]/completer/page.tsx", "utf8");

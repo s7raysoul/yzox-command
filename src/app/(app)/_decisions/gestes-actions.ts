@@ -8,21 +8,17 @@ import { requireUser } from "@/lib/auth";
 import type { Database } from "@/lib/database.types";
 import { clockLabel, todayZurich, zurichNowTime } from "@/lib/format";
 import { UUID_RE, isIsoDay } from "@/lib/validation";
-import { phraseErreurTri } from "@/triage/erreurs";
 import {
   annulerGesteTri,
   gesteDejaDefait,
   deciderTri,
   attenduDe,
-  retirerDecisionTri,
   sansEcraserDe,
-  texteLettresRendues,
   texteToutLaisse,
   type Decide,
   type OptionsGeste,
 } from "@/triage/gestes";
 import { shortCompanyName } from "@/lib/libelles";
-import { messageAnnulation } from "@/triage/liasses";
 import { decisionPour, type LigneTri } from "@/triage/decisions-lues";
 import { depuisDeLaChaine, lettresDuGarder, planLettres, redactionsEnCours, resumeLettres, type Reprise } from "@/triage/lettres";
 import { suiteDesLettres, texteSuiteGarde, type SuiteGarde } from "@/app/(app)/_decisions/suite-garde";
@@ -542,46 +538,4 @@ export async function defaireLettresGardees(projectId: string, pile: TriageUndo[
   revalidateTriage(projectId);
   return {};
 }
-/**
- * « Annuler pour ce chantier » (registre) : retire la décision de ce chantier pour l'entreprise montrée (null : pour tout le
- * groupe), même s'il a été mis de côté en bloc avec d'autres (tri_retirer_decision) : il redevient à trier pour elle, le visa
- * garde ses autres chantiers. Le message dit les lettres remises en préparation ; un refus (lettre partie, message commun,
- * devis) se dit en clair.
- */
-export async function retirerDecision(projectId: string, entreprise: string | null): Promise<{ error?: string; message?: string }> {
-  const { supabase } = await requireUser();
-  if (typeof projectId !== "string" || !UUID_RE.test(projectId)) return { error: "Chantier introuvable." };
-  if (entreprise !== null && (typeof entreprise !== "string" || !UUID_RE.test(entreprise))) return { error: "Entreprise introuvable." };
-  const r = await retirerDecisionTri(supabase, projectId, entreprise);
-  revalidateTriage(projectId);
-  if (!r.ok) return { error: r.error };
-  let pour = "pour tout le groupe";
-  if (entreprise) {
-    const { data } = await supabase.from("companies").select("name").eq("id", entreprise).maybeSingle();
-    pour = data?.name ? `pour ${data.name}` : "pour cette entreprise";
-  }
-  return { message: [`Remis à trier ${pour}.`, texteLettresRendues(r.brouillonsRendus)].filter(Boolean).join(" ") };
-}
 
-// Pages qui comptent les chantiers du Tri : la pile et ses liasses, la pastille, le registre de Projets, les choses à faire.
-function revalidateLiasses() {
-  for (const path of ["/tri", "/", "/projets", "/a-valider", "/agenda", "/chantiers"]) revalidatePath(path);
-}
-
-/**
- * « Annuler » d'un visa (barre du Tri, registre de Projets, message de la nouvelle interface) : undo_liasse défait le visa
- * (par tri_annuler_geste pour un visa de la v4.0, à l'ancienne pour un visa d'avant) ; ce qui a été retrié depuis reste, et le
- * message le compte. Le visa reste, marqué annulé.
- */
-export async function undoLiasse(liasse: string): Promise<{ error?: string; message?: string; n?: number }> {
-  const { supabase } = await requireUser();
-  if (typeof liasse !== "string" || !UUID_RE.test(liasse)) return { error: "Liasse introuvable." };
-
-  const { data, error } = await supabase.rpc("undo_liasse", { p_liasse: liasse });
-  if (error) return { error: error.code === "P0002" ? "Liasse introuvable." : phraseErreurTri(error, "annuler") };
-  const result = (data ?? {}) as { n?: unknown; deja?: unknown };
-  const n = Number(result.n) || 0;
-
-  revalidateLiasses();
-  return { message: messageAnnulation(n, Number(result.deja) || 0), n };
-}

@@ -12,7 +12,6 @@ import { choisirEntreprise } from "./entreprise-actions";
 // « Je travaille pour » : le choix d'entreprise de cet appareil, partagé par les pastilles de la coque (_coque/choix-entreprise),
 // Réglages, la palette et les pages filtrées. Même mécanique que la Coque : état optimiste, puis la page redessinée.
 
-const TOUTES = "Toutes les entreprises";
 const ERREUR_RESEAU = "Choix non enregistré. Réessayez.";
 
 type EntrepriseContexte = {
@@ -128,7 +127,7 @@ export function EntrepriseProvider({
 
   function choisir(id: string | null) {
     // Sur une liste ouverte par un lien d'entreprise (et, sur la Carte, « possibles »), l'adresse change aussi : voir
-    // adresseApresChoix. Ailleurs (/entreprises/feuille?entreprise=…), ?entreprise= est l'objet de la page et reste.
+    // adresseApresChoix. Ailleurs, ?entreprise= reste dans l'adresse.
     const adresse = adresseApresChoix(window.location, id !== affiche);
     if (id === affiche && !adresse) return;
     setErreur(null);
@@ -190,16 +189,6 @@ export function EntrepriseErreur() {
     <div role="alert" className="mb-4 lg:mb-6">
       <Notice tone="danger">{erreur}</Notice>
     </div>
-  );
-}
-
-/** Bouton d'un appui vers « Toutes les entreprises » (variante ghost, petite) ; children par défaut « Toutes les entreprises ». */
-export function LienToutes({ className, children }: { className?: string; children?: React.ReactNode }) {
-  const { choisir } = useEntreprise();
-  return (
-    <Button size="sm" variant="ghost" onClick={() => choisir(null)} className={className}>
-      {children ?? TOUTES}
-    </Button>
   );
 }
 

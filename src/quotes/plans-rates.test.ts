@@ -51,9 +51,7 @@ test("envoi de plans raté : jamais un dossier dont un devis se sert, ni un chem
     assert.deepEqual(await retirerPlansRates(b.supabase, b.admin, C, chemin), { error: "Dossier de plans illisible." }, chemin);
   }
   assert.deepEqual(b.demandes, []);
-  // L'écran ancien l'appelle après un fichier raté ; « Joindre des plans » refusé retire aussi son dossier, sauf l'avertissement.
-  const formulaire = readFileSync(join(process.cwd(), "src/app/(app)/(coque)/entreprises/[id]/devis/quote-form.tsx"), "utf8");
-  assert.match(formulaire, /if \(uploadError\) \{[\s\S]{0,200}retirerLesPlansRates\(selected\[0\], folder\)/);
+  // « Joindre des plans » refusé retire aussi son dossier, sauf l'avertissement.
   const jobs = readFileSync(join(process.cwd(), "src/app/(app)/(coque)/jobs-actions.ts"), "utf8");
   assert.match(jobs, /if \(!r\.aConfirmer\) await retirerPlansRates\(supabase, admin, folder\.split\("\/"\)\[1\] \?\? "", folder\);/);
 });

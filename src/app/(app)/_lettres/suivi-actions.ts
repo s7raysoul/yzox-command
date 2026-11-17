@@ -5,10 +5,7 @@ import { redirect } from "next/navigation";
 import { noterLeSuivi } from "@/offers/suivi-serveur";
 import { requireUser } from "@/lib/auth";
 import { UUID_RE, isIsoDay } from "@/lib/validation";
-import { OUTCOME_CODES, nextQuoteMilestones, parseChf, type OutcomeState } from "@/offers/outcomes";
-import { isSignedOnline } from "@/quotes/amounts";
-import { PLUS_DE_RELANCE, refusDeRelance, refusDuSuivi } from "@/quotes/garde-envoi";
-import { avecTrace, traceSiChange } from "@/quotes/montant-final";
+import { OUTCOME_CODES, parseChf, type OutcomeState } from "@/offers/outcomes";
 
 type OutcomeFields = { outcome: string; outcome_amount: number | null; outcome_note: string | null; next_action_on: string | null };
 
@@ -50,52 +47,3 @@ export async function updateOutcome(draftId: string, _prev: OutcomeState, formDa
   return { message: "Enregistré." };
 }
 
-/**
- * Même suivi pour un devis sur plans envoyé au client (colonnes de suivi modifiables par l'équipe) ; « Gagné » ouvre « Affaire
- * gagnée ». Devis signé en ligne (signature de la dernière version envoyée) : le montant reçu est ignoré, outcome_amount reste
- * le HT signé (Suivi, mur, accueil et outcome_stats donnent ainsi le même montant). Rouvert puis renvoyé dans une nouvelle
- * version, il attend une nouvelle signature : son montant se change de nouveau.
- */
-export async function updateQuoteOutcome(quoteId: string, _prev: OutcomeState, formData: FormData): Promise<OutcomeState> {
-  const { supabase } = await requireUser();
-  if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
-
-  const form = readOutcomeForm(formData);
-  if ("error" in form) return { error: form.error };
-
-  const { data: quote } = await supabase
-    .from("quotes")
-    .select("company_id, outcome, outcome_amount, sent_at, sent_version, replied_at, quoted_at, accepted_at, accepted_version, signed_on_paper_on")
-    .eq("id", quoteId)
-    .maybeSingle();
-  if (!quote) return { error: "Devis introuvable." };
-  if (!quote.sent_at) return { error: "Seuls les devis envoyés au client peuvent être suivis." };
-  // Signé (en ligne ou sur papier) : il reste « Gagné », jamais remis à « Devis envoyé » (la base le refuse aussi, 240000).
-  const signe = refusDuSuivi(quote, form.fields.outcome);
-  if (signe) return { error: signe };
-  // Signé (en ligne dans la version envoyée, ou sur papier) : plus de date de relance (la base la refuse aussi, YZ010).
-  const signeDansLaVersion = (quote.accepted_at !== null && quote.accepted_version === quote.sent_version) || quote.signed_on_paper_on !== null;
-  if (signeDansLaVersion && form.fields.next_action_on) return { error: PLUS_DE_RELANCE };
-
-  const fields: Partial<OutcomeFields> = { ...form.fields };
-  if (isSignedOnline(quote)) delete fields.outcome_amount;
-  const now = new Date().toISOString();
-  // Même règle que pour les envois : la date du gain noté à la main reste celle du passage à « Gagné ».
-  const stamp = quote.outcome === "gagne" && form.fields.outcome === "gagne" ? {} : { outcome_updated_at: now };
-  // Un montant changé ici est une saisie à la main (gardée aux envois suivants, datée) ; le même montant réenregistré tel
-  // quel par la feuille ne change pas son origine (formes-base.md, u).
-  const trace = "outcome_amount" in fields ? traceSiChange(quote.outcome_amount, fields.outcome_amount ?? null) : {};
-  const { error } = await avecTrace((garder) =>
-    supabase
-      .from("quotes")
-      .update({ ...fields, ...stamp, ...nextQuoteMilestones(quote, form.fields.outcome, now), ...(garder ? trace : {}) })
-      .eq("id", quoteId),
-  );
-  if (error) return { error: refusDeRelance(error, "Enregistrement impossible.") };
-  revalidatePath("/suivi");
-  revalidatePath("/statistiques");
-  revalidatePath("/");
-  revalidatePath(`/entreprises/${quote.company_id}/devis/${quoteId}`);
-  if (form.fields.outcome === "gagne" && quote.outcome !== "gagne") redirect(`/gagne/devis/${quoteId}`);
-  return { message: "Enregistré." };
-}

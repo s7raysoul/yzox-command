@@ -4,15 +4,6 @@ import { ambianceFor, type Ambiance } from "@/quotes/ambiance";
 
 export type Material = "bois" | "conduite" | "panneau" | "carreau" | "enduit" | "generique";
 
-export const MATERIAL_LABELS: Record<Material, string> = {
-  bois: "Bois",
-  conduite: "Conduites",
-  panneau: "Panneau",
-  carreau: "Carreau",
-  enduit: "Enduit",
-  generique: "Générique",
-};
-
 const MATERIAL_OF: Record<Ambiance, Material> = {
   charpente: "bois",
   sanitaire: "conduite",
