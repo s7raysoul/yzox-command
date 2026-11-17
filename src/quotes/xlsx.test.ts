@@ -97,3 +97,28 @@ test("Excel : « m2 » s'écrit « m² » et « m3 » « m³ », comme sur la pa
   });
   assert.deepEqual(unites, ["m²", "m³", "pce"]);
 });
+
+test("Excel : rabais en pour cent et options, la phrase du rabais sous les totaux, comme sur le PDF ; sinon le fichier reste le même", async () => {
+  const option = { ...position("Plinthes (Essai)", 10, 20, 200), option: true };
+  const lignes = async (q: Record<string, unknown>) => {
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load((await buildQuoteXlsx(quoteDocument(COMPANY, { ...QUOTE, ...q }, null))) as unknown as ExcelJS.Buffer);
+    const textes: string[] = [];
+    workbook.getWorksheet("Devis")!.eachRow((row) => {
+      const v = row.getCell(2).value;
+      if (typeof v === "string") textes.push(v);
+    });
+    return textes;
+  };
+  const avec = await lignes({ positions: [...POSITIONS, option], discount_kind: "pourcent", discount_value: 5 });
+  const phrase = "Le rabais de 5 % s'applique aussi aux options choisies.";
+  // Juste sous le total TVA comprise (pas d'escompte ici), avant le bloc des options.
+  assert.equal(avec[avec.indexOf("Total sans option, TVA comprise") + 1], phrase);
+  assert.ok(avec.indexOf(phrase) < avec.indexOf("Options proposées"));
+  // Sans rabais en pour cent, ou sans option : aucune ligne de plus, les mêmes lignes qu'un devis sans rabais.
+  const sansRabais = await lignes({ positions: [...POSITIONS, option] });
+  const montant = await lignes({ positions: [...POSITIONS, option], discount_kind: "montant", discount_value: 100 });
+  const sansOption = await lignes({ discount_kind: "pourcent", discount_value: 5 });
+  for (const t of [sansRabais, montant, sansOption]) assert.equal(t.some((x) => x.includes("s'applique aussi aux options")), false);
+  assert.deepEqual(avec.filter((x) => x !== phrase && !x.startsWith("Rabais") && x !== "Total des travaux"), sansRabais);
+});
