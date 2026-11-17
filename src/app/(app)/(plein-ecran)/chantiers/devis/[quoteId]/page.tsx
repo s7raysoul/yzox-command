@@ -12,8 +12,7 @@ import { EcranDevis } from "./ecran-devis";
 import type { DevisServeur, EnvoiServeur } from "./types";
 import { mailSettingsSummary } from "@/mail/send";
 import { ENVOI_EN_COURS } from "@/offers/texte-envoi";
-import { quoteEmail } from "@/quotes/email";
-import { quoteTotals, remiseDuDevis } from "@/quotes/positions";
+import { remiseDuDevis } from "@/quotes/positions";
 import { avertissementCorrection } from "@/quotes/corriger-envoye";
 import { etatDuDevis } from "@/quotes/par-etat";
 import { todayZurich } from "@/lib/format";
@@ -137,14 +136,12 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
     raisonPerte: q.outcome === "perdu" ? q.lost_reason?.trim() || null : null,
   };
 
-  const totauxEnregistres = quoteTotals(stored, new Set(), remiseDuDevis(q));
   const relance = (relances ?? []).find((r) => r.status === "a_valider" || (r.status === "envoye" && r.send_error === ENVOI_EN_COURS));
   const envoi: EnvoiServeur = {
     expediteur: mail ? (mail.smtp_user ?? mail.from_name ?? "l'adresse réglée") : null,
-    propose: (() => {
-      const e = entreprise ? quoteEmail(q, entreprise, { gross: totauxEnregistres.gross, options: stored.filter((p) => p.option).length }) : { subject: `Devis n° ${q.number}`, body: "" };
-      return { objet: e.subject, message: e.body };
-    })(),
+    signature: entreprise
+      ? { signature: entreprise.signature, signatory_name: entreprise.signatory_name, signatory_role: entreprise.signatory_role, legal_name: entreprise.legal_name, name: entreprise.name, phone: entreprise.phone, website: entreprise.website }
+      : null,
     signatureAvance:
       signature?.presign_quotes && entreprise?.signatory_name && signerMatches(signature.signer_name, entreprise.signatory_name) ? entreprise.signatory_name.replace(/\s+/g, " ").trim() : null,
     enSuspens: enSuspens ? { etat: enSuspens.etat, destinataire: enSuspens.recipient } : null,

@@ -103,9 +103,21 @@ export function PanneauEnvoi({
   version,
   apres,
   vueInitiale = "maniere",
+  email,
+  avisEmail = null,
+  onSaisie,
 }: {
   ouvert: boolean;
   onFermer: () => void;
+  /**
+   * L'e-mail du moment, refait par la page à chaque ouverture (destinataire, objet, message avec le montant d'aujourd'hui) :
+   * le panneau est remonté à chaque ouverture (clé) et part de lui, jamais de la page telle qu'elle était au chargement.
+   */
+  email: { a: string; objet: string; message: string };
+  /** « Le montant a changé : le message proposé a été refait. » quand un message retouché a dû être refait. */
+  avisEmail?: string | null;
+  /** Ce que le patron tape, rendu à la page (gardé d'une ouverture à l'autre si rien n'a changé). */
+  onSaisie: (saisi: { a: string; objet: string; message: string }) => void;
   /** La vue à l'ouverture (« maniere » par défaut) ; les tests de rendu ouvrent directement le formulaire de l'e-mail. */
   vueInitiale?: "maniere" | "email" | "lien" | "main_propre";
   devis: DevisServeur;
@@ -116,9 +128,9 @@ export function PanneauEnvoi({
   apres: (message: string) => void;
 }) {
   const [vue, setVue] = useState<"maniere" | "email" | "lien" | "main_propre">(vueInitiale);
-  const [a, setA] = useState(client.email);
-  const [objet, setObjet] = useState(envoi.propose.objet);
-  const [message, setMessage] = useState(envoi.propose.message);
+  const [a, setA] = useState(email.a);
+  const [objet, setObjet] = useState(email.objet);
+  const [message, setMessage] = useState(email.message);
   const [avance, setAvance] = useState(Boolean(envoi.signatureAvance));
   const [lien, setLien] = useState<string | null>(null);
   const [remplacer, setRemplacer] = useState(false);
@@ -174,7 +186,9 @@ export function PanneauEnvoi({
             if (patch.objet !== undefined) setObjet(patch.objet);
             if (patch.message !== undefined) setMessage(patch.message);
             if (patch.avance !== undefined) setAvance(patch.avance);
+            onSaisie({ a: patch.a ?? a, objet: patch.objet ?? objet, message: patch.message ?? message });
           }}
+          avis={avisEmail}
           signatureAvance={envoi.signatureAvance}
           jour={aujourdhui}
         />

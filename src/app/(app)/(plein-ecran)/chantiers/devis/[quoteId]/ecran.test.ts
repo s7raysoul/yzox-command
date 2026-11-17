@@ -43,6 +43,20 @@ test("B1 : ouvert pendant la lecture des plans, l'écran repart des postes lus q
   assert.equal(LECTURE_EN_COURS, "La lecture des plans est en cours : vos postes arrivent.");
 });
 
+test("B2 : le panneau d'envoi part de l'e-mail refait à son ouverture, jamais de celui du chargement de la page", () => {
+  const envoi = readFileSync(fileURLToPath(new URL("./envoi.tsx", import.meta.url)), "utf8");
+  const page = readFileSync(fileURLToPath(new URL("./page.tsx", import.meta.url)), "utf8");
+  // L'ancien code remplissait le formulaire avec envoi.propose, calculé au chargement (CHF 0.00 pour un devis neuf).
+  assert.doesNotMatch(envoi, /envoi\.propose/);
+  assert.doesNotMatch(page, /propose:/);
+  assert.match(envoi, /useState\(email\.a\)/);
+  // Refait à chaque ouverture, après l'enregistrement, et le panneau remonté à chaque ouverture.
+  assert.match(ecran, /apresEnregistrement\(\(\) => \{\n\s*if \(premierSansPrix\(postes\)\) return setPanneau\("prix"\);\n\s*const nouveau = propositionDEmail\(/);
+  assert.match(ecran, /key=\{email\.ouverture\}/);
+  assert.match(ecran, /email=\{email\.saisi\}/);
+  assert.match(ecran, /avisEmail=\{email\.avis\}/);
+});
+
 function rendreEmail(signatureAvance: string | null) {
   return renderToStaticMarkup(
     createElement(FormulaireEmail, {

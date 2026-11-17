@@ -24,6 +24,7 @@ import type { EtatDuDevis as EtatDevis } from "@/quotes/par-etat";
 import { enregistrerLeDevis } from "./actions";
 import { LECTURE_EN_COURS } from "./cle";
 import { doitRelire, Enregistreur, type EtatEnregistrement } from "./enregistreur";
+import { propositionDEmail, remplirLEmail, type Proposition, type SaisieEmail } from "./email-propose";
 import { PanneauPoste } from "./panneau-poste";
 import { aEnregistrer, depuisServeur, lu, photoInitiale, posteVide, probleme, quantiteEnClair, totalLigne, totaux, type Client, type Poste } from "./postes";
 import { BandeauEnSuspens, CarteChezLeClient, PanneauRedonnerLien, PanneauEnvoi, PanneauPrixManquant, PanneauRelance, premierSansPrix, RAISONS_ABANDON, useAbandon } from "./envoi";
@@ -82,6 +83,9 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
     ouvrirRelance && envoi.relance ? "relance" : null,
   );
   const abandon = useAbandon(devis);
+  // L'e-mail proposé à la dernière ouverture du panneau d'envoi, et ce que le patron y a tapé (relecture B2).
+  const memoireEmail = useRef<{ propose: Proposition; saisi: SaisieEmail } | null>(null);
+  const [email, setEmail] = useState<{ saisi: SaisieEmail; avis: string | null; ouverture: number } | null>(null);
   const [refusRelance, setRefusRelance] = useState<{ texte: string; telephone: string | null } | null>(null);
   const [raison, setRaison] = useState<string | null>(null);
   // Un devis parti : la première correction demande d'abord (choix 2 A du patron) ; la réponse vaut pour la page ouverte.
@@ -303,7 +307,7 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
 
   /**
    * « Envoyer au client » : chaque poste complet, tout enregistré (l'enregistrement part tout de suite), puis le prix manquant
-   * d'abord, sinon la manière.
+   * d'abord, sinon la manière, avec l'e-mail refait du devis tel qu'il est maintenant (relecture B2).
    */
   function envoyer() {
     const incomplet = postes.find((p) => probleme(p) !== null);
@@ -315,6 +319,17 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
     if (postes.length === 0) return montrer("Ajoutez au moins un poste avant d'envoyer le devis.");
     apresEnregistrement(() => {
       if (premierSansPrix(postes)) return setPanneau("prix");
+      const nouveau = propositionDEmail({
+        numero: devis.numero,
+        titre: titre.trim() || devis.titre,
+        totalTTC: totaux(postes, devis.remise).gross,
+        options: postes.filter((p) => p.option).length,
+        emailClient: client.email,
+        entreprise: envoi.signature ?? { signature: null, signatory_name: null, signatory_role: null, legal_name: null, name: devis.entreprise, phone: null, website: null },
+      });
+      const rempli = remplirLEmail(memoireEmail.current, nouveau);
+      memoireEmail.current = { propose: nouveau, saisi: rempli.saisi };
+      setEmail({ ...rempli, ouverture: (email?.ouverture ?? 0) + 1 });
       setPanneau("envoi");
     });
   }
@@ -714,16 +729,25 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
       <PanneauRedonnerLien ouvert={panneau === "lien"} onFermer={() => setPanneau(null)} devis={devis} total={t.gross} />
       <PanneauRattacher ouvert={panneau === "rattacher"} onFermer={() => setPanneau(null)} quoteId={devis.id} client={client} apres={apres} />
       <PanneauPourCeDevis ouvert={panneau === "pour_ce_devis"} onFermer={() => setPanneau(null)} devis={devis} postes={postes} version={() => enr.version} executer={executer} apres={apres} />
-      <PanneauEnvoi
-        ouvert={panneau === "envoi"}
-        onFermer={() => setPanneau(null)}
-        devis={devis}
-        envoi={envoi}
-        client={{ nom: client.nom, email: client.email }}
-        total={t.gross}
-        version={() => enr.version}
-        apres={apres}
-      />
+      {email && (
+        <PanneauEnvoi
+          // Remonté à chaque ouverture : il part de l'e-mail du moment, jamais de celui du chargement de la page.
+          key={email.ouverture}
+          ouvert={panneau === "envoi"}
+          onFermer={() => setPanneau(null)}
+          devis={devis}
+          envoi={envoi}
+          client={{ nom: client.nom, email: client.email }}
+          total={t.gross}
+          version={() => enr.version}
+          apres={apres}
+          email={email.saisi}
+          avisEmail={email.avis}
+          onSaisie={(saisi) => {
+            if (memoireEmail.current) memoireEmail.current = { ...memoireEmail.current, saisi };
+          }}
+        />
+      )}
       {envoi.relance && <PanneauRelance ouvert={panneau === "relance"} onFermer={() => setPanneau(null)} relance={envoi.relance} apres={apres} />}
       <Panneau
         ouvert={panneau === "abandon"}
