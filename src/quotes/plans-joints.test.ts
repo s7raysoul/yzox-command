@@ -78,3 +78,32 @@ test("jamais deux lectures pour les mêmes plans : un dossier déjà pris par un
   assert.deepEqual(r, { error: PLANS_DEJA_LUS });
   assert.equal(d.status, "done");
 });
+
+test("le dossier pris par un autre devis entre la vérification et l'écriture : la base refuse (23505), « déjà en cours de lecture », rien n'est lancé", async () => {
+  const { dossierDejaPris, PLANS_DEJA_LUS } = await import("./plans-joints");
+  const d = devis();
+  const base = fausseBase(d) as unknown as { from: (t: string) => Record<string, unknown>; storage: unknown };
+  // L'écriture qui pose plans_folder rencontre l'index unique (comme deux appuis sur deux serveurs) : rien n'est écrit.
+  const refus = { code: "23505", message: 'duplicate key value violates unique constraint "quotes_plans_folder_key"' };
+  const avecIndex = {
+    storage: base.storage,
+    from(table: string) {
+      const b = base.from(table);
+      const update = b.update as (v: Record<string, unknown>) => Record<string, unknown>;
+      b.update = (v: Record<string, unknown>) => {
+        if (!("plans_folder" in v) || v.plans_folder === null) return update(v);
+        const c = { eq: () => c, is: () => c, select: () => c, then: (r: (x: unknown) => unknown) => Promise.resolve({ data: null, error: refus }).then(r) };
+        return c;
+      };
+      return b;
+    },
+  } as never;
+  const r = await joindrePlans(avecIndex, avecIndex, Q, { version: 3, folder: DOSSIER, description: "Travaux (Essai)" }, async () => assert.fail("rien ne doit être lancé"));
+  assert.deepEqual(r, { error: PLANS_DEJA_LUS });
+  assert.deepEqual([d.status, d.plans_folder], ["done", undefined]);
+  // Seulement cet index : une autre violation d'unicité garde la phrase générale.
+  assert.equal(dossierDejaPris(refus), true);
+  assert.equal(dossierDejaPris({ code: "23505", message: 'duplicate key value violates unique constraint "quotes_number_key"' }), false);
+  assert.equal(dossierDejaPris({ code: "23514", message: "quotes_plans_folder_key" }), false);
+  assert.equal(dossierDejaPris(null), false);
+});

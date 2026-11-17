@@ -6,6 +6,14 @@
 \set ON_ERROR_STOP on
 begin;
 set local client_min_messages = warning;
+-- 20261117400000 : un refus 55000 / P0002 lève SQLSTATE PGRST, son code et son message dans un JSON ; ces aides les lisent
+-- (pour toute autre erreur, elles rendent le SQLSTATE et le message d'origine).
+create function pg_temp.code_de(p_etat text, p_message text) returns text language sql immutable as $aide$
+  select case when p_etat = 'PGRST' then p_message::jsonb ->> 'code' else p_etat end
+$aide$;
+create function pg_temp.message_de(p_etat text, p_message text) returns text language sql immutable as $aide$
+  select case when p_etat = 'PGRST' then p_message::jsonb ->> 'message' else p_message end
+$aide$;
 
 do $$
 begin
@@ -136,7 +144,7 @@ begin
   begin
     perform public.offre_retirer_depot(o);
     assert false, 'retirer deux fois';
-  exception when no_data_found then null;
+  exception when no_data_found or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> 'P0002' then raise; end if; null;
   end;
 
   -- Refus : une lettre, une façon inconnue, une date à venir, ce qui manquait pas un objet, une offre écartée, introuvable.
@@ -149,9 +157,9 @@ begin
   begin perform public.offre_deposer(o, 'simap', null, '[5]'); assert false, 'manques';
   exception when invalid_parameter_value then null; end;
   begin perform public.offre_deposer('00000000-0000-4000-8000-00000009d303', 'simap'); assert false, 'écartée';
-  exception when object_not_in_prerequisite_state then null; end;
+  exception when object_not_in_prerequisite_state or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> '55000' then raise; end if; null; end;
   begin perform public.offre_deposer(gen_random_uuid(), 'simap'); assert false, 'introuvable';
-  exception when no_data_found then null; end;
+  exception when no_data_found or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> 'P0002' then raise; end if; null; end;
 end;
 $$;
 
@@ -170,10 +178,10 @@ begin
   j := public.lettre_ouverte_messagerie(l, false);
   assert j ->> 'ouverte_messagerie_le' is null and (select ouverte_messagerie_le from public.offer_drafts where id = l) is null, 'retirée';
   begin perform public.lettre_ouverte_messagerie('00000000-0000-4000-8000-00000009d303'); assert false, 'écartée';
-  exception when object_not_in_prerequisite_state then null; end;
+  exception when object_not_in_prerequisite_state or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> '55000' then raise; end if; null; end;
   update public.offer_drafts set status = 'envoye', sent_at = now() where id = l;
   begin perform public.lettre_ouverte_messagerie(l); assert false, 'partie';
-  exception when object_not_in_prerequisite_state then null; end;
+  exception when object_not_in_prerequisite_state or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> '55000' then raise; end if; null; end;
   begin perform public.lettre_ouverte_messagerie(l, null); assert false, 'ni vrai ni faux';
   exception when invalid_parameter_value then null; end;
 end;

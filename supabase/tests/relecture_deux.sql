@@ -7,6 +7,14 @@
 \set ON_ERROR_STOP on
 begin;
 set local client_min_messages = warning;
+-- 20261117400000 : un refus 55000 / P0002 lève SQLSTATE PGRST, son code et son message dans un JSON ; ces aides les lisent
+-- (pour toute autre erreur, elles rendent le SQLSTATE et le message d'origine).
+create function pg_temp.code_de(p_etat text, p_message text) returns text language sql immutable as $aide$
+  select case when p_etat = 'PGRST' then p_message::jsonb ->> 'code' else p_etat end
+$aide$;
+create function pg_temp.message_de(p_etat text, p_message text) returns text language sql immutable as $aide$
+  select case when p_etat = 'PGRST' then p_message::jsonb ->> 'message' else p_message end
+$aide$;
 
 insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data) values
   ('e5a90000-0000-4000-8000-00000000f901', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'essai-relecture-deux@exemple.local', '{"full_name":"[Essai] Membre"}');
@@ -104,9 +112,9 @@ begin
   begin
     perform public.tri_annuler_geste((g2 ->> 'geste')::uuid);
     assert false, 'annuler un Garder plus ancien que le dépôt';
-  exception when object_not_in_prerequisite_state then
+  exception when object_not_in_prerequisite_state or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> '55000' then raise; end if;
     -- 20261116200000 : le refus nomme l'entreprise et le chantier.
-    assert sqlerrm = 'L''offre de [Essai] A est déposée sur le chantier de Nyon : retirez d''abord le dépôt.', sqlerrm;
+    assert pg_temp.message_de(sqlstate, sqlerrm) = 'L''offre de [Essai] A est déposée sur le chantier de Nyon : retirez d''abord le dépôt.', pg_temp.message_de(sqlstate, sqlerrm);
   end;
   assert (select decision from public.tri_decision_de(p1, a)) = 'garder', 'P1 : toujours Garder';
   -- Garder, dépôt : « Remettre à trier » refusé tant que l'offre est déposée ; permis une fois le dépôt retiré.
@@ -115,18 +123,18 @@ begin
   begin
     perform public.tri_retirer_decision(p2, a);
     assert false, 'remettre à trier une offre déposée';
-  exception when object_not_in_prerequisite_state then
-    assert sqlerrm = 'L''offre de cette entreprise est déposée : retirez d''abord le dépôt.', sqlerrm;
+  exception when object_not_in_prerequisite_state or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> '55000' then raise; end if;
+    assert pg_temp.message_de(sqlstate, sqlerrm) = 'L''offre de cette entreprise est déposée : retirez d''abord le dépôt.', pg_temp.message_de(sqlstate, sqlerrm);
   end;
   begin
     perform public.tri_retirer_decision(p2);
     assert false, 'remettre tout le chantier à trier';
-  exception when object_not_in_prerequisite_state then null;
+  exception when object_not_in_prerequisite_state or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> '55000' then raise; end if; null;
   end;
   begin
     perform public.tri_annuler_geste((g2 ->> 'geste')::uuid);
     assert false, 'annuler le Garder d''une offre déposée';
-  exception when object_not_in_prerequisite_state then null;
+  exception when object_not_in_prerequisite_state or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> '55000' then raise; end if; null;
   end;
   perform public.offre_retirer_depot('00000000-0000-4000-8000-0000000af102');
   perform public.tri_retirer_decision(p2, a);
@@ -147,7 +155,7 @@ begin
   begin
     delete from public.offer_drafts where id = '00000000-0000-4000-8000-0000000af101';
     assert false, 'supprimer une offre déposée';
-  exception when object_not_in_prerequisite_state then null;
+  exception when object_not_in_prerequisite_state or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> '55000' then raise; end if; null;
   end;
   begin
     update public.offer_drafts set status = 'ignore' where id = '00000000-0000-4000-8000-0000000af101';
@@ -271,17 +279,17 @@ begin
   begin
     update public.estimates set serie_id = '00000000-0000-4000-8000-0000000ad132' where id = '00000000-0000-4000-8000-0000000ae131';
     assert false, 'repointer la série d''une offre déposée';
-  exception when object_not_in_prerequisite_state then null;
+  exception when object_not_in_prerequisite_state or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> '55000' then raise; end if; null;
   end;
   begin
     delete from public.estimates where id = '00000000-0000-4000-8000-0000000ae131';
     assert false, 'supprimer le chiffrage d''une offre déposée';
-  exception when object_not_in_prerequisite_state then null;
+  exception when object_not_in_prerequisite_state or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> '55000' then raise; end if; null;
   end;
   begin
     delete from public.offer_drafts where id = '00000000-0000-4000-8000-0000000af131';
     assert false, 'supprimer l''offre déposée';
-  exception when object_not_in_prerequisite_state then null;
+  exception when object_not_in_prerequisite_state or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> '55000' then raise; end if; null;
   end;
   begin
     insert into public.dossier_series (project_id, path, name, empreinte, taille, format, lisible, raison)

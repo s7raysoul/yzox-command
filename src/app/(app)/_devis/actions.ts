@@ -34,6 +34,7 @@ import { lienDuDevis } from "@/quotes/lien-du-devis";
 import { retirerPlansRates } from "@/quotes/plans-rates";
 import { resolveQuoteSite } from "@/quotes/site";
 import { creerDevisVide, type DevisVide } from "@/quotes/vide";
+import { creerLesDevisSurPlans } from "@/quotes/sur-plans";
 import { joindreDesPlans } from "@/app/(app)/(coque)/jobs-actions";
 import { refusHorsEquipe } from "@/lib/equipe";
 import { arreterLecture, lireLaLecture, phraseDeLaLecture, refusBibliothequeVide, reprendreApresEchec, type EtatLecture } from "@/quotes/lecture-plans";
@@ -269,34 +270,23 @@ export async function creerUnDevisSurPlans(input: DevisSurPlans): Promise<Result
   const plans = await listPlans(admin, folder);
   if ("error" in plans) return { error: plans.error };
 
-  const quoteIds: string[] = [];
-  const erreurs: string[] = [];
-  let clientId = input.clientId;
-  for (const [i, companyId] of ids.entries()) {
-    // Chaque devis lit sa propre copie des plans : la tâche efface son dossier une fois lu.
-    const copie = i === 0 ? { folder } : await copierLesPlans(admin, folder, companyId);
-    if ("error" in copie) {
-      erreurs.push(copie.error);
-      continue;
-    }
-    // Une seule fiche du carnet pour tous les devis créés ici : la première, reprise ensuite.
-    const cree = await creerDevisVide(supabase, user.id, { ...input, companyId, clientId, auCarnet: clientId ? false : input.auCarnet });
-    if ("error" in cree) {
-      if (i === 0) {
-        await retirerPlansRates(supabase, admin, companyId, folder);
-        return { error: cree.error };
-      }
-      erreurs.push(cree.error);
-      await retirerPlansRates(supabase, admin, companyId, copie.folder);
-      continue;
-    }
-    quoteIds.push(cree.quoteId);
-    const { data: lu } = await supabase.from("quotes").select("version, client_id").eq("id", cree.quoteId).maybeSingle();
-    clientId = clientId ?? lu?.client_id ?? undefined;
-    const lance = await joindreDesPlans(cree.quoteId, { version: lu?.version ?? 0, folder: copie.folder, description });
-    if (lance.error) erreurs.push(lance.error);
-    rafraichir(cree.companyId, cree.quoteId);
-  }
+  // Toutes les copies des plans d'abord, puis les devis et leurs lectures (sur-plans.ts) : une lecture efface son dossier.
+  const cree = await creerLesDevisSurPlans(ids, folder, input.clientId, {
+    copier: (companyId) => copierLesPlans(admin, folder, companyId),
+    creer: async (companyId, clientId) => {
+      const r = await creerDevisVide(supabase, user.id, { ...input, companyId, clientId, auCarnet: clientId ? false : input.auCarnet });
+      return "error" in r ? { error: r.error } : { quoteId: r.quoteId, companyId: r.companyId };
+    },
+    relire: async (quoteId) => {
+      const { data: lu } = await supabase.from("quotes").select("version, client_id").eq("id", quoteId).maybeSingle();
+      return { version: lu?.version ?? 0, clientId: lu?.client_id ?? null };
+    },
+    joindre: (quoteId, version, dossier) => joindreDesPlans(quoteId, { version, folder: dossier, description }),
+    retirer: async (companyId, dossier) => void (await retirerPlansRates(supabase, admin, companyId, dossier)),
+    rafraichir,
+  });
+  if ("error" in cree) return { error: cree.error };
+  const { quoteIds, erreurs } = cree;
   if (quoteIds.length === 0) return { error: erreurs[0] ?? "Création du devis impossible. Réessayez." };
   const lien = lienDuDevis(quoteIds[0]);
   if (erreurs.length > 0) return { quoteIds, lien, error: `${quoteIds.length > 1 ? "Les devis sont créés" : "Le devis est créé"}, mais : ${erreurs[0]}` };

@@ -8,6 +8,14 @@
 \set ON_ERROR_STOP on
 begin;
 set local client_min_messages = warning;
+-- 20261117400000 : un refus 55000 / P0002 lève SQLSTATE PGRST, son code et son message dans un JSON ; ces aides les lisent
+-- (pour toute autre erreur, elles rendent le SQLSTATE et le message d'origine).
+create function pg_temp.code_de(p_etat text, p_message text) returns text language sql immutable as $aide$
+  select case when p_etat = 'PGRST' then p_message::jsonb ->> 'code' else p_etat end
+$aide$;
+create function pg_temp.message_de(p_etat text, p_message text) returns text language sql immutable as $aide$
+  select case when p_etat = 'PGRST' then p_message::jsonb ->> 'message' else p_message end
+$aide$;
 
 insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data) values
   ('e5b00000-0000-4000-8000-00000000fa01', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'essai-choix-serie-garde@exemple.local', '{"full_name":"[Essai] Membre"}');
@@ -42,15 +50,15 @@ begin
   -- Une série illisible : refusée (22023), même pour l'entreprise qui a une offre.
   begin perform public.serie_choisir(p, a, '00000000-0000-4000-8000-0000000fb0b1'); assert false, qui || ' : illisible';
   exception when invalid_parameter_value then
-    assert sqlerrm = 'cette série ne se lit pas : elle ne peut pas être chiffrée', sqlerrm;
+    assert pg_temp.message_de(sqlstate, sqlerrm) = 'cette série ne se lit pas : elle ne peut pas être chiffrée', pg_temp.message_de(sqlstate, sqlerrm);
   end;
   -- Une entreprise sans offre sur ce chantier (une lettre de prise de contact seule, ou rien) : refusée (P0002).
   begin perform public.serie_choisir(p, '00000000-0000-4000-8000-00000000fbb0', '00000000-0000-4000-8000-0000000fb0a1'); assert false, qui || ' : lettre seule';
-  exception when no_data_found then
-    assert sqlerrm = 'offre introuvable pour cette entreprise sur ce chantier', sqlerrm;
+  exception when no_data_found or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> 'P0002' then raise; end if;
+    assert pg_temp.message_de(sqlstate, sqlerrm) = 'offre introuvable pour cette entreprise sur ce chantier', pg_temp.message_de(sqlstate, sqlerrm);
   end;
   begin perform public.serie_choisir(p, '00000000-0000-4000-8000-00000000fbc0', '00000000-0000-4000-8000-0000000fb0a1'); assert false, qui || ' : sans offre';
-  exception when no_data_found then null;
+  exception when no_data_found or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> 'P0002' then raise; end if; null;
   end;
   assert not exists (select 1 from public.dossier_series_choix c where c.project_id = p), qui || ' : rien retenu';
   -- Retirer un choix reste permis, même sans offre.
@@ -95,7 +103,8 @@ begin
   begin
     perform public.serie_choisir('00000000-0000-4000-8000-00000000fb01', '00000000-0000-4000-8000-00000000fba0', '00000000-0000-4000-8000-0000000fb0a1');
     assert false, 'reposé sans offre';
-  exception when invalid_parameter_value or no_data_found then null;
+  -- La série illisible est refusée la première (22023) : l'offre absente ne peut pas être le refus attendu ici.
+  exception when invalid_parameter_value then null;
   end;
   j := public.serie_choisir('00000000-0000-4000-8000-00000000fb01', '00000000-0000-4000-8000-00000000fba0', null);
   assert (j ->> 'retire')::boolean, format('retrait après « Remettre à trier » : %s', j);

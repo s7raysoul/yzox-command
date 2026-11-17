@@ -17,6 +17,11 @@ export type Lancer = (quoteId: string) => Promise<{ error?: string }>;
 /** Les mêmes plans déjà pris par la lecture d'un autre devis : rien n'est relu. */
 export const PLANS_DEJA_LUS = "Ces plans sont déjà en cours de lecture pour un autre devis : rien n'est relu.";
 
+/** Le refus de l'index unique des plans (23505 sur quotes_plans_folder_key) : un autre devis a pris ce dossier entre-temps. */
+export function dossierDejaPris(error: { code?: string; message?: string } | null | undefined): boolean {
+  return error?.code === "23505" && (error.message ?? "").includes("quotes_plans_folder_key");
+}
+
 export async function joindrePlans(
   supabase: Client,
   admin: Client,
@@ -49,7 +54,8 @@ export async function joindrePlans(
   if ("error" in plans) return { error: plans.error };
   if (plans.plans.length === 0) return { error: "Ajoutez au moins un plan." };
   // Jamais deux lectures pour les mêmes plans (double appui, deux devis créés à la fois) : un dossier déjà pris par un autre
-  // devis est refusé. La base le garantira tout à fait avec un index unique sur quotes.plans_folder (demandé).
+  // devis est refusé. La base le garantit tout à fait (index unique quotes_plans_folder_key, 20261117430000) : la lecture
+  // ci-dessous dit le refus tôt, l'index ferme la fenêtre entre elle et l'écriture.
   const { data: pris } = await admin.from("quotes").select("id").eq("plans_folder", folder).neq("id", quoteId).limit(1);
   if (pris?.length) return { error: PLANS_DEJA_LUS };
 
@@ -62,6 +68,7 @@ export async function joindrePlans(
     .eq("version", q.version)
     .is("accepted_at", null)
     .select("id");
+  if (dossierDejaPris(error)) return { error: PLANS_DEJA_LUS };
   if (error || !pose?.length) return { error: "Le devis a été modifié entre-temps : rechargez la page." };
   const lance = await lancer(quoteId);
   if (lance.error) {

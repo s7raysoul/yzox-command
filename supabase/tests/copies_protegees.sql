@@ -11,6 +11,14 @@
 \set debut_du_jour '((now() at time zone ''Europe/Zurich'')::date::timestamp at time zone ''Europe/Zurich'')'
 begin isolation level repeatable read;
 set local client_min_messages = warning;
+-- 20261117400000 : un refus 55000 / P0002 lève SQLSTATE PGRST, son code et son message dans un JSON ; ces aides les lisent
+-- (pour toute autre erreur, elles rendent le SQLSTATE et le message d'origine).
+create function pg_temp.code_de(p_etat text, p_message text) returns text language sql immutable as $aide$
+  select case when p_etat = 'PGRST' then p_message::jsonb ->> 'code' else p_etat end
+$aide$;
+create function pg_temp.message_de(p_etat text, p_message text) returns text language sql immutable as $aide$
+  select case when p_etat = 'PGRST' then p_message::jsonb ->> 'message' else p_message end
+$aide$;
 
 do $$
 begin
@@ -115,7 +123,7 @@ begin
     delete from public.project_triage where project_id = '00000000-0000-4000-8000-000000008205';
     -- Le résumé d'un chantier où A est à trier n'existe pas : rien à effacer ; on efface alors la ligne pour tout le
     -- chantier comme l'ancien chemin le ferait par son déclencheur, en recopiant : refusé de même plus bas (E3 ter).
-  exception when object_not_in_prerequisite_state then null;
+  exception when object_not_in_prerequisite_state or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> '55000' then raise; end if; null;
   end;
   assert (select count(*) from public.project_company_triage where project_id = '00000000-0000-4000-8000-000000008205') = actives - 1,
     'E3 : les copies restent';
@@ -165,7 +173,7 @@ begin
   begin
     delete from public.project_triage where project_id = '00000000-0000-4000-8000-000000008205';
     assert false, 'E3 : effacement du résumé refusé';
-  exception when object_not_in_prerequisite_state then null;
+  exception when object_not_in_prerequisite_state or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> '55000' then raise; end if; null;
   end;
   assert (select count(*) from public.project_company_triage where project_id = '00000000-0000-4000-8000-000000008205') = actives - 1,
     'E3 : aucune copie effacée';
