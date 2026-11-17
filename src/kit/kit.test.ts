@@ -343,6 +343,16 @@ test("plein écran : page d'erreur et attente en français, dans le style v4", (
   assert.match(read("app/(app)/(plein-ecran)/loading.tsx"), /Chargement…/);
 });
 
+// Contrôle d'ensemble (G7) : le retour depuis un chantier retrouve la ligne quittée, même quand la page a été relue entre-temps
+// (écran d'attente, position perdue) ; la position se lit à l'adresse du moment (chaque filtre a la sienne).
+test("liste Chantiers : la position de la page retenue et rendue au retour par l'historique", () => {
+  const code = read("kit/memoire-liste.tsx");
+  assert.match(code, /export function RetenirDefilement\(\{ nom, fenetre = false \}/);
+  assert.match(code, /const cle = \(\) => cleDe\(`defilement:\$\{nom\}`\);/);
+  assert.match(code, /if \(parHistorique\) \{/);
+  assert.match(read("app/(app)/(coque)/chantiers/page.tsx"), /<RetenirDefilement nom="page" fenetre \/>/);
+});
+
 test("barre d'actions : réserve mesurée (--barre-actions-h), 6rem seulement avant la mesure", () => {
   assert.match(read("kit/barre-actions.tsx"), /new ResizeObserver/);
   assert.match(read("app/globals.css"), /--barre-actions-reserve: var\(--barre-actions-h, 6rem\);/);

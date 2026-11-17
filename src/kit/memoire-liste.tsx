@@ -67,39 +67,51 @@ export function useDepliee(nom: string, paquet: number): [number, () => void] {
 
 /**
  * Dans une colonne qui défile seule (tableau de l'ordinateur) : retient où elle était descendue, et l'y remet au retour par
- * l'historique (la fenêtre, elle, retrouve sa position d'elle-même). Posé dans la colonne ; ne dessine rien.
+ * l'historique. Posé dans la colonne ; ne dessine rien.
+ *
+ * fenetre : la même chose pour la page entière (la liste Chantiers au téléphone). Le navigateur ne retrouve la position de lui-
+ * même que si la page revient de la mémoire du routeur ; après un geste (la page relue côté serveur), le retour passe par
+ * l'écran d'attente, trop court, et la page remontait tout en haut (contrôle d'ensemble, G7). La position retenue la remet.
  */
-export function RetenirDefilement({ nom }: { nom: string }) {
+export function RetenirDefilement({ nom, fenetre = false }: { nom: string; fenetre?: boolean }) {
   const repere = useRef<HTMLSpanElement>(null);
   // Avant l'affichage (et avant que les listes ne remettent le drapeau à zéro, dans leurs effets) : la colonne est déjà pleine.
   useLayoutEffect(() => {
-    const colonne = repere.current?.parentElement;
-    if (!colonne) return;
-    const cle = cleDe(`defilement:${nom}`);
+    const colonne = fenetre ? null : repere.current?.parentElement;
+    if (!fenetre && !colonne) return;
+    const lire = () => (fenetre ? window.scrollY : (colonne?.scrollTop ?? 0));
+    const poser = (y: number) => (fenetre ? window.scrollTo(0, y) : colonne && (colonne.scrollTop = y));
+    // L'adresse lue à chaque fois : un filtre change l'adresse sans remonter la page (« 4 et 5 » a sa propre position).
+    const cle = () => cleDe(`defilement:${nom}`);
+    let image = 0;
     if (parHistorique) {
       try {
-        const y = Number(sessionStorage.getItem(cle));
-        if (Number.isFinite(y) && y > 0) colonne.scrollTop = y;
+        const y = Number(sessionStorage.getItem(cle()));
+        if (Number.isFinite(y) && y > 0) {
+          poser(y);
+          // La fenêtre : encore une fois à l'image suivante, après la remise en place du routeur.
+          if (fenetre) image = requestAnimationFrame(() => poser(y));
+        }
       } catch {
         // rien
       }
     }
-    let image = 0;
     const retenir = () => {
       cancelAnimationFrame(image);
       image = requestAnimationFrame(() => {
         try {
-          sessionStorage.setItem(cle, String(Math.round(colonne.scrollTop)));
+          sessionStorage.setItem(cle(), String(Math.round(lire())));
         } catch {
           // rien
         }
       });
     };
-    colonne.addEventListener("scroll", retenir, { passive: true });
+    const cible: Window | HTMLElement = fenetre ? window : colonne!;
+    cible.addEventListener("scroll", retenir, { passive: true });
     return () => {
       cancelAnimationFrame(image);
-      colonne.removeEventListener("scroll", retenir);
+      cible.removeEventListener("scroll", retenir);
     };
-  }, [nom]);
+  }, [nom, fenetre]);
   return <span ref={repere} hidden />;
 }

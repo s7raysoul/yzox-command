@@ -120,7 +120,7 @@ v4 et ne charge pas Figtree.
 | `Trou` | mot à compléter dans un texte, surligné tant qu'il manque | le nom lu dit l'état, pas seulement la couleur |
 | `IconeEntreprise` | l'icône du métier, tirée des codes CFC | jamais une couleur d'entreprise (garde-fou v3.5 n° 6) |
 | `Notes` | voir § 3 | — |
-| `Lueur`, `BarreTour`, `MemoireListe` | décor du haut de page ; barre du tour guidé ; liste retrouvée au retour | — |
+| `Lueur`, `BarreTour`, `MemoireListe` | décor du haut de page ; barre du tour guidé ; liste retrouvée au retour | `RetenirDefilement fenetre` : la liste Chantiers retrouve la ligne quittée au retour, même relue entre-temps (test « liste Chantiers : la position… ») |
 
 Pages d'erreur et d'attente en plein écran : en français, dans le style v4 (test « plein écran… »). La page des pièces
 (`/kit`) est introuvable en production.
