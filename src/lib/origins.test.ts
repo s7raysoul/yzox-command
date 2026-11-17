@@ -10,8 +10,8 @@ test("chaque origine connue : lien et nom de la page", () => {
   assert.deepEqual(originHref("accueil"), { href: "/", label: "Aujourd'hui", origin: "accueil" });
   assert.deepEqual(originHref("carte"), { href: "/carte", label: "Carte", origin: "carte" });
   assert.deepEqual(originHref("projets"), { href: "/projets", label: "Chantiers", origin: "projets" });
-  assert.deepEqual(originHref("a-valider"), { href: "/a-valider", label: "À valider", origin: "a-valider" });
-  assert.deepEqual(originHref("suivi"), { href: "/suivi", label: "Suivi des devis", origin: "suivi" });
+  assert.deepEqual(originHref("a-valider"), { href: "/lettres-et-offres", label: "Vos lettres et offres", origin: "a-valider" });
+  assert.deepEqual(originHref("suivi"), { href: "/chantiers?etape=devis", label: "Devis", origin: "suivi" });
   assert.deepEqual(originHref("agenda"), { href: "/agenda", label: "Délais", origin: "agenda" });
   assert.deepEqual(originHref("statistiques"), { href: "/statistiques", label: "Statistiques", origin: "statistiques" });
   assert.deepEqual(originHref("architecte"), { href: "/architectes", label: "Architecte", origin: "architecte" });

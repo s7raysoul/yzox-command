@@ -193,8 +193,8 @@ test("le rond retour d'un devis ramène d'où l'on vient (recherche rapide, Aujo
   const projet = { id: "p1", titre: "Bex, VD" };
   assert.deepEqual(retourDuDevis("recherche", projet), { href: "/chercher", label: "la recherche", arriere: true, marque: "recherche:retour" });
   assert.equal(retourDuDevis("accueil", projet).href, "/");
-  assert.equal(retourDuDevis("a-valider", null).href, "/a-valider");
-  assert.equal(retourDuDevis("suivi", null).href, "/suivi");
+  assert.equal(retourDuDevis("a-valider", null).href, "/lettres-et-offres");
+  assert.equal(retourDuDevis("suivi", null).href, "/chantiers?etape=devis");
   assert.equal(retourDuDevis(null, projet).href, "/chantiers/p1");
   assert.equal(retourDuDevis("inconnu", null).href, "/chantiers?etape=devis");
   assert.match(ecran, /const retour = retourDuDevis\(depuis, devis\.projet\);/);

@@ -11,8 +11,9 @@ export const ORIGINS = {
   accueil: { href: "/", label: "Aujourd'hui" },
   carte: { href: "/carte", label: "Carte" },
   projets: { href: "/projets", label: "Chantiers" },
-  "a-valider": { href: "/a-valider", label: "À valider" },
-  suivi: { href: "/suivi", label: "Suivi des devis" },
+  // Venu des anciens écrans « À valider » et « Suivi » : le retour mène à ce qui les remplace.
+  "a-valider": { href: "/lettres-et-offres", label: "Vos lettres et offres" },
+  suivi: { href: "/chantiers?etape=devis", label: "Devis" },
   agenda: { href: "/agenda", label: "Délais" },
   statistiques: { href: "/statistiques", label: "Statistiques" },
   // Avec identifiant (`depuis=architecte:<uuid>`), le retour mène à la fiche de l'architecte quitté, pas à la liste.
