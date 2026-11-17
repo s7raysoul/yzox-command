@@ -109,12 +109,29 @@ test("« Personne n'a répondu » et sa date de rappel, l'appel de relance : ref
   assert.equal(partie.tables.offer_drafts[0].next_action_on, null);
 });
 
-test("la deuxième lettre par la poste (elle pose une date de relance) : ni préparée ni dite postée sur un chantier écarté", async () => {
+test("la deuxième lettre par la poste : pas préparée sur un chantier écarté ; postée après l'écart, notée postée sans prochaine relance", async () => {
   const postee = lettre({ channel: "courrier", sent_via: "courrier" });
   const c = monde(postee, true);
   assert.deepEqual(await preparerDeuxiemeLettre(c as never, "d1", new Date("2026-11-17T10:00:00Z")), { error: RELANCE_ECARTEE });
   assert.equal(c.rpcs.filter((r) => r.nom === "relance_postale_preparer").length, 0);
-  c.tables.relances_postales.push({ id: "r1", draft_id: "d1", statut: "preparation", objet: null, texte: "(Essai)", recipient_name: null, recipient_address: null, offer_drafts: { outcome: "en_attente", project_id: "p1", company_id: "c1", companies: {} } });
-  assert.deepEqual(await relancePostee(c as never, "r1", null), { error: RELANCE_ECARTEE });
-  assert.equal(c.rpcs.filter((r) => r.nom === "relance_postale_postee").length, 0);
+  // Imprimée et postée, puis le chantier écarté avant « Oui, postée » : elle se note postée (elle est partie), sans prochaine
+  // relance (la base en pose une, elle est effacée sur la lettre).
+  const c2 = clientLot(
+    { offer_drafts: [{ ...postee, next_action_on: null }], relances_postales: [{ id: "r1", draft_id: "d1", statut: "preparation", objet: null, texte: "(Essai)", recipient_name: null, recipient_address: null, offer_drafts: { id: "d1", outcome: "en_attente", project_id: "p1", company_id: "c1", companies: {} } }] },
+    {
+      rpc: (nom) => {
+        if (nom === "tri_decision_de") return { data: [{ decision: "ecarter" }], error: null };
+        if (nom === "relance_postale_postee") {
+          c2.tables.offer_drafts[0].next_action_on = "2026-11-27";
+          return { data: { postee_le: "2026-11-17T10:00:00.000Z", prochaine_relance_le: "2026-11-27" }, error: null };
+        }
+        return { data: null, error: null };
+      },
+    },
+  );
+  assert.deepEqual(await relancePostee(c2 as never, "r1", null), { posteeLe: "2026-11-17T10:00:00.000Z", prochaineRelanceLe: null });
+  assert.equal(c2.tables.offer_drafts[0].next_action_on, null);
+  // Signée entre-temps : refusée (la base l'a annulée).
+  const signee = clientLot({ relances_postales: [{ id: "r1", offer_drafts: { id: "d1", outcome: "gagne", project_id: "p1", company_id: "c1" } }] }, { rpc: () => ({ data: [], error: null }) });
+  assert.deepEqual(await relancePostee(signee as never, "r1", null), { error: RELANCE_SIGNEE });
 });
