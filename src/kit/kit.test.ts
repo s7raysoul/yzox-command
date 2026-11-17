@@ -15,6 +15,7 @@ import { ProgressionChantier, RailEtapes } from "./etapes";
 import { Ligne } from "./ligne";
 import { LigneADecider } from "./ligne-a-decider";
 import { OptionCase } from "./panneau";
+import { LieuEntete } from "@/app/(app)/_lieu/lieu-entete";
 
 // Pièces v4 (lot 1a, maquette D) : rendues sans navigateur, et quelques règles lues dans les fichiers du kit et de la coque.
 
@@ -26,9 +27,11 @@ const sources = (dir: string) => walk(dir).filter((p) => /\.tsx?$/.test(p) && !p
 const KIT = sources("kit");
 // Écran Aujourd'hui (lot 2) : construit avec les pièces v4, mêmes règles que la coque (sa page garde son titre d'onglet).
 const AUJOURDHUI = [...sources("app/(app)/(coque)/_aujourdhui"), "app/(app)/(coque)/page.tsx"];
-// Lot 3 : le module commun des décisions, la liste des chantiers par étape et la page d'un chantier, mêmes règles.
+// Lot 3 : le module commun des décisions, la liste des chantiers par étape et la page d'un chantier, mêmes règles ; lot 8 :
+// l'en-tête du lieu de la page d'un chantier (vue aérienne et parcelle).
 const CHANTIERS = [
   ...sources("app/(app)/_decisions"),
+  ...sources("app/(app)/_lieu"),
   ...sources("app/(app)/(coque)/chantiers"),
   ...sources("app/(app)/(plein-ecran)/chantiers"),
 ];
@@ -390,4 +393,44 @@ test("message de retour : un message tenu (partAuToucher: false) ignore le survo
   assert.match(code, /pause\(false, "clavier"\)/);
   assert.match(code, /onPointerEnter=\{\(\) => pause\(true\)\}/);
   assert.match(code, /every\(\(c\) => effetDeLaPause\(c, tenu\) === "plafonnee"\)/);
+});
+
+test("lieu d'un chantier : une photo par mise en page, le contour posé dessus, la parcelle dite en mots, rien d'inventé", () => {
+  const geo = { lat: 46.5355, lon: 6.5735 };
+  const point = { east: 2_534_100, north: 1_156_440 };
+  const carre = (cote: number): [number, number][][] => [
+    [
+      [point.east - cote / 2, point.north - cote / 2],
+      [point.east + cote / 2, point.north - cote / 2],
+      [point.east + cote / 2, point.north + cote / 2],
+      [point.east - cote / 2, point.north + cote / 2],
+    ],
+  ];
+  const parcel = { number: "952", egrid: null, canton: "VD", rings: carre(30), point: "publie" as const };
+  const avec = renderToStaticMarkup(createElement(LieuEntete, { geo, point, commune: "Crissier", parcel, pending: false }));
+  // Téléphone et dès 640 px : deux photos, l'une sous display:none, chacune avec son contour au vert de l'action.
+  assert.equal((avec.match(/role="img"/g) ?? []).length, 2);
+  assert.match(avec, /sm:hidden/);
+  assert.match(avec, /max-sm:hidden/);
+  assert.equal((avec.match(/stroke-action/g) ?? []).length, 2);
+  assert.match(avec, /aria-label="Vue aérienne autour du chantier à Crissier, avec le contour de la parcelle 952"/);
+  assert.match(avec, /Parcelle 952, Crissier/);
+  assert.match(avec, /900 m², environ 30 m sur 30 m/);
+  assert.match(avec, /Photo © swisstopo, parcelle © cantons/);
+  assert.doesNotMatch(avec, /bâtiment le plus proche/);
+  // La parcelle lue au bâtiment le plus proche le dit.
+  const batiment = renderToStaticMarkup(createElement(LieuEntete, { geo, point, commune: null, parcel: { ...parcel, point: "batiment" as const }, pending: false }));
+  assert.match(batiment, /Parcelle du bâtiment le plus proche du point publié/);
+  assert.match(batiment, /Parcelle 952</);
+  // Lecture à venir : la photo et la phrase, sans contour ni numéro.
+  const lecture = renderToStaticMarkup(createElement(LieuEntete, { geo, point, commune: "Crissier", parcel: null, pending: true }));
+  assert.match(lecture, /Recherche de la parcelle…/);
+  assert.doesNotMatch(lecture, /stroke-action|Parcelle \d/);
+  // Rien au point : la photo seule et sa mention.
+  const seule = renderToStaticMarkup(createElement(LieuEntete, { geo, point, commune: "Crissier", parcel: null, pending: false }));
+  assert.equal((seule.match(/role="img"/g) ?? []).length, 2);
+  assert.doesNotMatch(seule, /stroke-action|Recherche|Parcelle/);
+  assert.match(seule, /Photo © swisstopo</);
+  // L'ancienne pièce du kit v3 n'y sert plus ; la page du client garde SiteThumb, qu'on ne touche pas.
+  assert.doesNotMatch(read("app/(app)/_lieu/lieu-entete.tsx"), /@\/components\/ui/);
 });

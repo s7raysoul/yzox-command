@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { metersPerPixel, parcelCotes, parcelDrawing, parcelZoom } from "./parcel";
+import { metersPerPixel, parcelDrawing, parcelZoom } from "./parcel";
 
 // Parcelle 952 de Crissier, réponse de geo.admin.ch (cadastralwebmap-farbe, 1er novembre 2026), au point publié du projet.
 const CRISSIER: [number, number][][] = [
@@ -128,14 +128,14 @@ test("zoom : 18 pour Crissier, 17 ou 16 pour une parcelle de 400 m de côté", (
   assert.equal(parcelZoom([], { width: 320, height: 320 }, POINT), 18);
 });
 
-test("cotes : tracées quand la parcelle tient dans le cadre, omises quand elle déborde même au zoom 16", () => {
-  const phone = { width: 163, height: 163 };
-  const desktop = { width: 340, height: 320 };
-  assert.equal(parcelCotes(CRISSIER, { width: 320, height: 320 }, POINT, 18), true);
-  // Zoom 17 ou 18 choisi par parcelZoom : la parcelle tient, les cotes sont tracées.
-  assert.equal(parcelCotes(CRISSIER, phone, POINT, parcelZoom(CRISSIER, phone, POINT)), true);
+test("zoom : une très grande parcelle reste au zoom 16 et déborde du cadre (Bretigny), aux cadres du téléphone et de l'ordinateur", () => {
+  // Cadres de l'en-tête du lieu au kit v4 (lieu-entete.tsx) : 300 × 225 au téléphone, 580 × 360 dès 640 px.
+  const phone = { width: 300, height: 225 };
+  const desktop = { width: 580, height: 360 };
+  assert.equal(parcelZoom(CRISSIER, phone, POINT), 18);
   // Encombrement de la parcelle 126 de Bretigny-sur-Morrens (48'506 m²), le point publié à son bord est : 294 m à l'ouest,
-  // 5 m à l'est, 154 m au sud et 113 m au nord. Elle déborde des deux cadres même au zoom 16 : pas de cotes.
+  // 5 m à l'est, 154 m au sud et 113 m au nord. Elle déborde des deux cadres même au zoom 16 : son contour sort de la photo,
+  // la légende garde la surface et l'encombrement en mots.
   const center = { east: 2539280, north: 1161200 };
   const bretigny: [number, number][][] = [
     [
@@ -145,19 +145,5 @@ test("cotes : tracées quand la parcelle tient dans le cadre, omises quand elle 
       [center.east - 294.1, center.north + 113.2],
     ],
   ];
-  for (const frame of [phone, desktop]) {
-    assert.equal(parcelZoom(bretigny, frame, center), 16);
-    assert.equal(parcelCotes(bretigny, frame, center, 16), false);
-  }
-  // 300 m de côté autour du point : déborde au téléphone (268 m au zoom 16), tient sur ordinateur (558 m sur 525 m).
-  const square: [number, number][][] = [
-    [
-      [POINT.east - 150, POINT.north - 150],
-      [POINT.east + 150, POINT.north - 150],
-      [POINT.east + 150, POINT.north + 150],
-      [POINT.east - 150, POINT.north + 150],
-    ],
-  ];
-  assert.equal(parcelCotes(square, phone, POINT, parcelZoom(square, phone, POINT)), false);
-  assert.equal(parcelCotes(square, desktop, POINT, parcelZoom(square, desktop, POINT)), true);
+  for (const frame of [phone, desktop]) assert.equal(parcelZoom(bretigny, frame, center), 16);
 });
