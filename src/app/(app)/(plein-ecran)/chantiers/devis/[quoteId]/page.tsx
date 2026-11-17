@@ -6,7 +6,7 @@ import { displayHeading } from "@/lib/sentence-case";
 import { UUID_RE } from "@/lib/validation";
 import { quoteAmounts, isAcceptedVersion } from "@/quotes/amounts";
 import { QUOTE_STALE_MS } from "@/quotes/limits";
-import { readPositions } from "@/quotes/positions";
+import { parseChosenOptions, readPositions } from "@/quotes/positions";
 import { pickQuoteSite } from "@/quotes/site";
 import { empreinteDesPostes } from "@/quotes/empreinte";
 import { signatureBlock } from "@/offers/emails";
@@ -26,7 +26,9 @@ import { remiseDuDevis } from "@/quotes/positions";
 import { avertissementCorrection } from "@/quotes/corriger-envoye";
 import { etatDuDevis } from "@/quotes/par-etat";
 import { projectHeading, todayZurich } from "@/lib/format";
-import { signerMatches } from "@/quotes/presign";
+import { pngDataUrl, readSentPresign, signerMatches } from "@/quotes/presign";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { startChoices } from "@/today/rules";
 import { quoteSendPending } from "@/quotes/send";
 import { reponsesOuvertes, avertissementRenvoiReponse, emailDeReponse } from "@/quotes/reponses";
 
@@ -77,7 +79,7 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
   const ids = [...new Set(stored.flatMap((p) => (p.matched_item_id && UUID_RE.test(p.matched_item_id) ? [p.matched_item_id] : [])))];
   const { supabase } = await requireUser();
   // Lus après le contrôle d'accès (le devis a été lu par la session) : réglage d'envoi sans mot de passe, envoi en suspens.
-  const [prix, mail, enSuspens, { data: messages }, { data: relances }, { data: signature }, { data: reponses }, { data: autres }, journal, suivi, { data: original }] = await Promise.all([
+  const [prix, mail, enSuspens, { data: messages }, { data: relances }, { data: signature }, { data: reponses }, { data: autres }, journal, suivi, { data: original }, { data: preuves }] = await Promise.all([
     prixDesArticles(q.company_id, ids),
     q.status === "done" ? mailSettingsSummary(q.company_id) : null,
     q.status === "done" ? quoteSendPending(q.id).catch(() => null) : null,
@@ -97,7 +99,16 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
     lireSuivi(supabase, q.id).catch(() => null),
     // Une copie dit d'où elle vient (« Copie du devis 2026-002 ») : le numéro de l'original, s'il existe encore.
     q.copied_from ? supabase.from("quotes").select("id, number").eq("id", q.copied_from).maybeSingle() : { data: null },
+    // Signé en ligne : la preuve de la version acceptée (signature du client, options choisies), la même lecture que l'ancienne
+    // page « Chantier signé » (gagne/[kind]/[id]/page.tsx).
+    q.accepted_at
+      ? supabase.from("quote_acceptances").select("quote_version, signature_png, chosen_options, accept_token_hash").eq("quote_id", q.id).order("quote_version", { ascending: false }).limit(2)
+      : { data: null },
   ]);
+  // La signature d'avance du patron figée avec l'envoi que le client a signé (clé de service, après le contrôle d'accès : le
+  // devis a été lu par la session), comme l'ancienne page ; un renvoi après l'acceptation n'en montre aucune.
+  const preuve = q.accepted_at ? (preuves ?? []).find((p) => p.quote_version === q.accepted_version) : undefined;
+  const signatureDAvance = preuve?.accept_token_hash ? await readSentPresign(createAdminClient(), q.id, preuve.accept_token_hash) : null;
   // Les deux derniers envois du journal : « corrigé » se dit d'après le contenu parti, pas d'après le numéro (renvoi-corrige.ts).
   const envois = q.sent_at ? await derniersEnvois(supabase, q.id) : null;
   const perime = q.status === "processing" && estPerime(q.updated_at);
@@ -177,6 +188,23 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
     // « Supprimer ce devis » par la règle du serveur (refusSuppression) ; journal illisible : pas proposé, à l'aveugle non plus.
     supprimable: !journal.error && refusSuppression(q, (journal.count ?? 0) > 0) === null,
     signePapierLe: q.signed_on_paper_on,
+    // « La signature » d'un devis signé : en ligne (les deux signatures, le jour et l'heure, les options choisies), ou sur papier.
+    signature: q.accepted_at
+      ? {
+          sorte: "en_ligne" as const,
+          le: q.accepted_at,
+          client: {
+            nom: q.accepted_name?.trim() || "Le client",
+            image: preuve?.signature_png ? pngDataUrl(Buffer.from(preuve.signature_png.replace(/^\\x/, ""), "hex")) : null,
+          },
+          patron: signatureDAvance ? { image: pngDataUrl(signatureDAvance.png), legende: [signatureDAvance.name, signatureDAvance.role].filter(Boolean).join(", ") } : null,
+          options: [...(parseChosenOptions(preuve?.chosen_options, stored) ?? new Set<number>())].sort((a, b) => a - b).map((i) => stored[i]?.designation ?? `Option ${i + 1}`),
+        }
+      : q.signed_on_paper_on
+        ? { sorte: "papier" as const, le: q.signed_on_paper_on }
+        : null,
+    // Début des travaux : trois lundis proposés d'un appui (startChoices, comme l'ancienne page), la date libre reste.
+    choixDuDebut: startChoices(todayZurich()),
     debutTravaux: q.works_start_on,
     // « Prévenir le client » du début des travaux (prevenir-client.ts) : un devis gagné avec sa date ; la messagerie du patron.
     prevenirLeClient:

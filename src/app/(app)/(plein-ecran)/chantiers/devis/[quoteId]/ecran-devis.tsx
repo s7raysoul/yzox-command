@@ -10,6 +10,7 @@ import { auReseau } from "@/lib/au-reseau";
 import { noterLaPerte } from "@/app/(app)/_devis/perte";
 import { deleteQuote } from "@/app/(app)/(coque)/entreprises/[id]/devis/actions";
 import { CarteLecture } from "./lecture-vue";
+import { CarteSignature } from "./signature-vue";
 import { SuiviLecture } from "./suivi-lecture-client";
 import { formatAmount } from "@/estimates/numbers";
 import { longDate } from "@/lib/format";
@@ -795,9 +796,10 @@ export function EcranDevis({
           )}
         </div>
         <div className="empty:hidden max-xl:order-11 xl:contents">
-          {/* Un devis signé : le début des travaux, que les Délais affichent. */}
+          {/* Un devis signé : la signature (la seule preuve visible d'une signature en ligne), puis le début des travaux. */}
           {etat === "signe" && (
-            <div className="mb-3.5 xl:mb-0">
+            <div className="mb-3.5 flex flex-col gap-3.5 xl:mb-0">
+              <CarteSignature signature={devis.signature} entreprise={devis.entreprise} />
               <DebutDesTravaux devis={devis} />
             </div>
           )}

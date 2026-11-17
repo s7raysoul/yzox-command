@@ -1,8 +1,8 @@
 "use client";
 
-import { Building2, CalendarDays, ChevronRight, FileUp, LocateFixed, PenLine, X } from "lucide-react";
+import { Building2, CalendarDays, ChevronRight, FileUp, LocateFixed, Mail, PenLine, Route, X } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { setWorksStart } from "@/today/actions";
+import { effacerWorksStart, setWorksStart } from "@/today/actions";
 import { useRef, useState, useTransition } from "react";
 import { noterLeSuivi, noterSigneSurPapier, retirerLesPlansRates } from "@/app/(app)/_devis/actions";
 import { joindreDesPlans } from "@/app/(app)/(coque)/jobs-actions";
@@ -13,7 +13,7 @@ import { auReseau } from "@/lib/au-reseau";
 import { storageName } from "@/lib/storage-name";
 import { createClient } from "@/lib/supabase/client";
 import { longDate, todayZurich } from "@/lib/format";
-import { Bouton } from "@/kit/bouton";
+import { Bouton, BoutonLien } from "@/kit/bouton";
 import { Carte } from "@/kit/carte";
 import { Champ, ZoneTexte } from "@/kit/champ";
 import { useMessage } from "@/kit/message";
@@ -126,6 +126,11 @@ export function RepliSuivi({ devis }: { devis: DevisServeur }) {
   );
 }
 
+/** L'itinéraire jusqu'au point du lieu des travaux (Google Maps), le même lien que l'ancienne page « Chantier signé ». */
+export function itineraire(lat: number, lon: number) {
+  return `https://www.google.com/maps/dir/?api=1&destination=${lat.toFixed(6)},${lon.toFixed(6)}`;
+}
+
 /** Le lieu des travaux : la vue aérienne que verra le client ; l'adresse du client à localiser, montrée ou non. */
 export function LieuDesTravaux({ devis, verrouille }: { devis: DevisServeur; verrouille: boolean }) {
   const router = useRouter();
@@ -151,6 +156,12 @@ export function LieuDesTravaux({ devis, verrouille }: { devis: DevisServeur; ver
             ? `D'après l'adresse du client : ${lieu.texte}.`
             : "L'adresse du client n'est pas encore localisée."}
       </p>
+      {/* Le lieu connu : l'itinéraire jusqu'au point (Google Maps, comme l'ancienne page « Chantier signé »). */}
+      {lieu.sorte !== "aucun" && (
+        <BoutonLien href={itineraire(lieu.lat, lieu.lon)} target="_blank" rel="noopener" taille="compacte" variante="secondaire" icone={Route} className="self-start">
+          Itinéraire
+        </BoutonLien>
+      )}
       {lieu.sorte === "aucun" && !verrouille && (
         <Bouton variante="secondaire" taille="compacte" icone={LocateFixed} enCours={enCours} onClick={() => geste(() => locateQuoteSite(devis.id))}>
           Localiser l&apos;adresse
@@ -330,9 +341,13 @@ export function bornesDuDebut(aujourdhui: string): { min: string; max: string } 
   return { min: jour(-30), max: jour(730) };
 }
 
+/** « Prévenir le client » : c'est le patron qui envoie, depuis sa propre messagerie ; l'application n'envoie rien. */
+export const PREVENIR_LE_CLIENT = "Votre messagerie s'ouvre avec le message prêt : vous l'envoyez vous-même.";
+
 /**
- * Le début des travaux d'un devis signé : une date, que les Délais affichent (agenda/events.ts). Fixée et changée par
- * l'action de toujours (setWorksStart, celle de « Chantier signé »). Elle ne s'efface pas : l'action ne le permet pas encore.
+ * Le début des travaux d'un devis signé : une date, que les Délais affichent (agenda/events.ts). Trois lundis proposés d'un
+ * appui (startChoices) ou une date libre, « Changer », « Effacer » (setWorksStart, effacerWorksStart : les actions de
+ * toujours, importées de today/actions), et « Prévenir le client » (un lien mailto: : la messagerie du patron).
  */
 export function DebutDesTravaux({ devis }: { devis: DevisServeur }) {
   const router = useRouter();
@@ -343,42 +358,80 @@ export function DebutDesTravaux({ devis }: { devis: DevisServeur }) {
   const [jour, setJour] = useState(devis.debutTravaux ?? aujourdhui);
   const [erreur, setErreur] = useState<string | null>(null);
   const [enCours, demarrer] = useTransition();
-  const enregistrer = () =>
+  const fixer = (date: string) =>
     demarrer(async () => {
       setErreur(null);
-      const r = await auReseau(() => setWorksStart("devis", devis.id, jour));
+      const r = await auReseau(() => setWorksStart("devis", devis.id, date));
       if (r.error) return setErreur(r.error);
       setOuvert(false);
       montrer(r.message ?? "Début des travaux enregistré : il figure dans les Délais.");
+      router.refresh();
+    });
+  const effacer = () =>
+    demarrer(async () => {
+      setErreur(null);
+      const r = await auReseau(() => effacerWorksStart("devis", devis.id));
+      if (r.error) return setErreur(r.error);
+      setOuvert(false);
+      montrer(r.message ?? "Début des travaux effacé : il ne figure plus dans les Délais.");
       router.refresh();
     });
   return (
     <Carte titre="Début des travaux">
       <div className="flex flex-col gap-2.5 px-[18px] pb-3">
         {!ouvert ? (
-          <div className="flex min-h-12 items-center gap-3">
-            <CalendarDays aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2" />
-            <p className="min-w-0 flex-1 text-courant">
-              {devis.debutTravaux ? (
-                <>
-                  <b>{longDate(devis.debutTravaux)}</b>
-                  <span className="block text-second text-encre-2">Il figure dans les Délais.</span>
-                </>
-              ) : (
-                <span className="text-encre-2">Pas encore fixé : il ira dans les Délais.</span>
-              )}
-            </p>
-            <Bouton taille="compacte" variante="secondaire" onClick={() => setOuvert(true)}>
-              {devis.debutTravaux ? "Changer" : "Le fixer"}
-            </Bouton>
-            {/* Places réservées (actions à venir du développeur, pour que l'ancien écran « Chantier signé » puisse partir) :
-                « Effacer » la date, et « Prévenir le client » (l'e-mail prêt de l'ancienne page). Rien n'est inventé d'ici là. */}
-          </div>
+          <>
+            <div className="flex min-h-12 items-center gap-3">
+              <CalendarDays aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2" />
+              <p className="min-w-0 flex-1 text-courant">
+                {devis.debutTravaux ? (
+                  <>
+                    <b>{longDate(devis.debutTravaux)}</b>
+                    <span className="block text-second text-encre-2">Il figure dans les Délais.</span>
+                  </>
+                ) : (
+                  <span className="text-encre-2">Pas encore fixé : il ira dans les Délais.</span>
+                )}
+              </p>
+              <Bouton taille="compacte" variante="secondaire" onClick={() => setOuvert(true)}>
+                {devis.debutTravaux ? "Changer" : "Le fixer"}
+              </Bouton>
+            </div>
+            {devis.debutTravaux && (
+              <div className="flex flex-wrap items-center gap-2">
+                {devis.prevenirLeClient && (
+                  <BoutonLien href={devis.prevenirLeClient} taille="compacte" icone={Mail}>
+                    Prévenir le client
+                  </BoutonLien>
+                )}
+                <Bouton taille="compacte" variante="discret" enCours={enCours} onClick={effacer}>
+                  Effacer
+                </Bouton>
+              </div>
+            )}
+            {devis.debutTravaux && devis.prevenirLeClient && <p className="text-second text-encre-2">{PREVENIR_LE_CLIENT}</p>}
+            {erreur && (
+              <p role="alert" className="text-second font-semibold text-erreur">
+                {erreur}
+              </p>
+            )}
+          </>
         ) : (
           <>
-            <Champ label="Début des travaux" type="date" value={jour} min={bornes.min} max={bornes.max} onChange={(e) => setJour(e.target.value)} erreur={erreur} />
+            {/* Trois lundis d'un appui (comme l'ancienne page « Chantier signé ») ; la date libre reste dessous. */}
+            <div className="flex flex-col gap-2">
+              {devis.choixDuDebut.map((c) => (
+                <Bouton key={c.date} taille="compacte" variante="secondaire" className="justify-start" enCours={enCours && jour === c.date} disabled={enCours} onClick={() => {
+                  setJour(c.date);
+                  fixer(c.date);
+                }}>
+                  {c.label}
+                </Bouton>
+              ))}
+            </div>
+            <Champ label="Une autre date" type="date" value={jour} min={bornes.min} max={bornes.max} onChange={(e) => setJour(e.target.value)} erreur={erreur} />
             <div className="flex gap-2">
-              <Bouton taille="compacte" enCours={enCours} disabled={!jour} onClick={enregistrer}>
+              <Bouton taille="compacte" enCours={enCours} disabled={!jour} onClick={() => fixer(jour)}>
                 Enregistrer
               </Bouton>
               <Bouton

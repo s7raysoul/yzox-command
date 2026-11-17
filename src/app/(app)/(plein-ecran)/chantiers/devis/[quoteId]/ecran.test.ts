@@ -511,10 +511,10 @@ test("devis signé : « Début des travaux », par l'action de toujours (setWork
   const suivi = readFileSync(fileURLToPath(new URL("./suivi.tsx", import.meta.url)), "utf8");
   const page = readFileSync(fileURLToPath(new URL("./page.tsx", import.meta.url)), "utf8");
   // L'action est importée d'où elle est (today/actions), pas déplacée.
-  assert.match(suivi, /import \{ setWorksStart \} from "@\/today\/actions";/);
-  assert.match(suivi, /setWorksStart\("devis", devis\.id, jour\)/);
+  assert.match(suivi, /import \{ effacerWorksStart, setWorksStart \} from "@\/today\/actions";/);
+  assert.match(suivi, /setWorksStart\("devis", devis\.id, date\)/);
   assert.match(page, /debutTravaux: q\.works_start_on/);
-  assert.match(ecran, /\{etat === "signe" && \(\n\s*<div className="mb-3\.5 xl:mb-0">\n\s*<DebutDesTravaux devis=\{devis\} \/>/);
+  assert.match(ecran, /\{etat === "signe" && \(\n\s*<div className="mb-3\.5 flex flex-col gap-3\.5 xl:mb-0">\n\s*<CarteSignature [^\n]*\n\s*<DebutDesTravaux devis=\{devis\} \/>/);
 });
 
 test("« Pour ce devis » sans changement : ✕ comme « C'est noté » ferment sans rien écrire ni dire « Devis mis à jour »", async () => {

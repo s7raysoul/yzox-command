@@ -67,6 +67,16 @@ export type DevisServeur = {
    * mot), seulement pour un devis gagné qui a sa date ; sinon null.
    */
   prevenirLeClient: string | null;
+  /**
+   * « La signature » d'un devis signé : en ligne (date et heure, la signature du client, celle du patron signée d'avance, les
+   * options que le client a choisies, par leur nom), ou sur papier (le jour) ; null sinon.
+   */
+  signature:
+    | { sorte: "en_ligne"; le: string; client: { nom: string; image: string | null }; patron: { image: string; legende: string } | null; options: string[] }
+    | { sorte: "papier"; le: string }
+    | null;
+  /** Trois lundis proposés pour le début des travaux (startChoices) : date et libellé. */
+  choixDuDebut: { date: string; label: string }[];
   /** Le jour de création du devis (AAAA-MM-JJ, heure suisse) : une signature sur papier ne peut pas être avant. */
   creeLe: string;
   /** « Supprimer ce devis » est permis : jamais envoyé (ni sent_at ni journal des envois), ni signé, ni noté gagné. */
