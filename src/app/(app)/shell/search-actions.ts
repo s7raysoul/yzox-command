@@ -7,10 +7,11 @@ import { requireUser } from "@/lib/auth";
 import { entreprisesDesDevis } from "./devis-pour";
 import { todayZurich } from "@/lib/format";
 import { officialReference } from "@/lib/references";
+import { referenceEnClair } from "./reference-en-clair";
 import { displayHeading } from "@/lib/sentence-case";
 import { sigleDevis } from "@/quotes/sigle";
 
-/** reference : n° officiel affiché (« N° simap 46185 »), null s'il n'y en a pas. */
+/** reference : n° officiel affiché, sigle dit en clair (« N° simap (marchés publics) 46185 »), null s'il n'y en a pas. */
 export type ProjectHit = { id: string; title: string; commune: string | null; canton: string; kind: string; reference: string | null; publishedOn: string | null };
 /** « Lancy, GE : 36 chantiers, dont 27 pertinents ». */
 export type CommuneHit = { commune: string; canton: string; projects: number; relevant: number };
@@ -99,7 +100,7 @@ export async function searchEverything(query: string): Promise<SearchResults> {
           commune: p.commune?.trim() ?? null,
           canton: p.canton,
           kind: p.kind,
-          reference: official ? `${official.label} ${official.value}` : null,
+          reference: referenceEnClair(p.source, official),
           publishedOn: p.published_on,
         },
       ];

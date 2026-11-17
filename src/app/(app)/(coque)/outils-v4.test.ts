@@ -77,3 +77,10 @@ test("les liens d'une commune mènent à sa liste dans Chantiers, avec son canto
   assert.match(chantiers, /if \(communeVue\) \{[\s\S]{0,400}?return <ListeCommune supabase=\{supabase\} \{\.\.\.communeVue\}/);
   assert.equal(chantiers.match(/<ListeCommune /g)?.length, 1);
 });
+
+test("Carte : « Type d'avis » (plus « Sorte ») ; simap dit ce que c'est", () => {
+  const carte = sansCommentaires("p.tsx", lire("carte/page.tsx"));
+  assert.match(carte, /label: "Type d'avis"/);
+  assert.doesNotMatch(carte, /label: "Sorte"/);
+  assert.doesNotMatch(carte, /appels d'offres simap n'ont/);
+});

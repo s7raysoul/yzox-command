@@ -157,7 +157,7 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
   const activeFilters = [kind, canton, etape, note, days !== DEFAULT_PERIOD ? days : null].filter(Boolean).length;
   const groupes = [
     {
-      label: "Sorte",
+      label: "Type d'avis",
       choix: [
         { href: filterHref(filters, { type: undefined }), texte: "Toutes", pris: !kind },
         ...KINDS.map((k) => ({ href: filterHref(filters, { type: k.code }), texte: k.label, pris: kind === k.code })),
@@ -267,7 +267,7 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
             }
           >
             {kind === "appel_offres"
-              ? "Les appels d'offres simap n'ont pas de position : ils sont dans vos chantiers."
+              ? "Les appels d'offres de simap (le site des marchés publics) n'ont pas de position : ils sont dans vos chantiers."
               : "Aucun chantier de cette sélection n'a de position sur la période : élargissez la période ou retirez un filtre."}
           </EtatVide>
         </Carte>
