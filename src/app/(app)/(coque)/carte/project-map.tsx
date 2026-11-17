@@ -9,7 +9,9 @@ import { shortDate } from "@/lib/format";
 import { CANTONS } from "@/lib/referentiels";
 import { communePlace, spreadMarks, type AreaMark } from "@/map/territory";
 import { useAffichage } from "@/app/(app)/shell/coque";
+import { aLaCommune } from "@/chantiers/commune";
 import { titreChantier } from "./actions";
+import { nomCommune } from "./phrases";
 import { depuisTuple, etatPoint, notePoint, tonPoint, type PointCarte } from "./points";
 import type { MapBase, MapData, MapFocus } from "./types";
 
@@ -52,7 +54,8 @@ function popupContent({ id, commune, canton, kind, note, etape, horsRail, fin }:
   const etat = etatPoint({ etape, horsRail });
   root.append(element("p", "map-popup-score", [notePoint(note), etat].filter(Boolean).join(", ")));
 
-  const titre = element("p", "map-popup-title", `${KIND_LABELS[kind] ?? "Chantier"}${commune ? ` à ${commune}` : ""}`);
+  // En attendant le titre : « Chantier à Vernier » (la sorte est déjà dite par l'étiquette dessous).
+  const titre = element("p", "map-popup-title", commune ? `Chantier ${aLaCommune(nomCommune(commune))}` : "Chantier");
   root.append(titre);
   void titreChantier(id)
     .then((t) => {
@@ -187,7 +190,8 @@ export default function ProjectMap({
       const soon = tone === "presse";
       const fill = tones[tone];
       L.circleMarker([p.lat, p.lon], {
-        radius: soon ? 5 : 4,
+        // La taille double la teinte : ce qui presse est plus grand, ce qui est sorti des étapes plus petit.
+        radius: soon ? 5 : tone === "sorti" ? 3 : 4,
         color: tender ? fill : surface,
         weight: tender || soon ? 2 : 1,
         opacity: 1,
@@ -340,7 +344,7 @@ function MapLegend({ level, days, base }: { level: Level; days: number; base: Ma
               Noté 3 ou moins, ou pas encore noté
             </span>
             <span className={item}>
-              <span className="size-2.5 rounded-full bg-filet-fort ring-1 ring-carte" aria-hidden />
+              <span className="size-2 rounded-full bg-filet-fort ring-1 ring-carte" aria-hidden />
               Écarté, perdu ou fermé
             </span>
             <span className={item}>

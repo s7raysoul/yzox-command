@@ -103,6 +103,8 @@
   font-size: 16px;
   font-weight: 600;
   line-height: 22px;
+  /* Deux lignes gardées d'avance : le titre lu à l'ouverture (souvent deux lignes ou plus) ne fait plus sauter la bulle. */
+  min-height: 44px;
 }
 
 .project-map .map-popup-meta {

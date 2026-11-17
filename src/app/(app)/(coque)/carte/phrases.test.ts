@@ -6,14 +6,17 @@ import { nomCommune, phraseCarte, phraseFiltres } from "./phrases";
 // Carte (lot 7a) : la phrase du haut compte les points posés sur la carte, rien d'autre.
 
 test("la phrase du haut", () => {
-  assert.equal(phraseCarte(0, 30), "Aucun chantier publié ces 30 derniers jours n'a de position sur la carte.");
-  assert.equal(phraseCarte(1, 7), "1 chantier sur la carte, publiés ces 7 derniers jours.");
+  assert.equal(phraseCarte(0, 30), "Aucun chantier sur la carte, pour ces 30 derniers jours.");
+  assert.equal(phraseCarte(1, 7), "1 chantier sur la carte, publié ces 7 derniers jours.");
   assert.equal(phraseCarte(48, 90), "48 chantiers sur la carte, publiés ces 90 derniers jours.");
 });
 
 test("la phrase des filtres au téléphone", () => {
   assert.equal(phraseFiltres(undefined, undefined, 30), "Tous les chantiers, 30 jours");
   assert.equal(phraseFiltres("Appels d'offres", "Vaud", 7), "Appels d'offres, Vaud, 7 jours");
+  // Les filtres d'étape et de note se disent aussi : jamais « Tous les chantiers » avec un filtre posé.
+  assert.equal(phraseFiltres(undefined, undefined, 30, undefined, "5"), "Nouveaux notés moins de 5 cachés, 30 jours");
+  assert.equal(phraseFiltres(undefined, "Vaud", 30, "Gardés", "4"), "Vaud, Gardés, nouveaux notés moins de 4 cachés, 30 jours");
 });
 
 test("« Carouge » et « Carouge (GE) » font une seule commune, nombres additionnés, écrite « Carouge » une fois", () => {

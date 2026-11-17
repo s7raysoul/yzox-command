@@ -209,7 +209,7 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
       </header>
       {!aroundId && lien && <EntrepriseLien lien={lien} sansLien={filterHref(filters, { lien: undefined })} />}
 
-      <FiltresCarte groupes={groupes} actifs={activeFilters} phrase={phraseFiltres(kindLabel, cantonLabel, days)} />
+      <FiltresCarte groupes={groupes} actifs={activeFilters} phrase={phraseFiltres(kindLabel, cantonLabel, days, ETAPES.find((e) => e.code === etape)?.pluriel, note)} />
 
       {company && !base && company.radius_km ? (
         <p className="flex items-start gap-2 rounded-tuile bg-presse-fond px-4 py-3 text-courant text-presse">
