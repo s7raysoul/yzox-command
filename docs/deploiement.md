@@ -576,6 +576,7 @@ Ce qui change pour l'équipe dès le déploiement :
 2. Toujours avant la pause, depuis `main` à jour : `git merge --ff-only refonte-v4`, `git tag v4.0`, `git push origin main v4.0`. Netlify construit sans publier. On attend un build vert, « Next.js 16.4.6 » dans le journal, aucun arrêt de sécurité. Si la construction lit la base (B2 point 2), attendre B3 et relancer la construction (**Trigger deploy**). **Tant que ce déploiement n'est pas publié, ne pas rallumer la publication automatique** : elle publierait le code de la v4.0 sur la base d'avant.
 3. Sur l'adresse propre de ce déploiement (`https://<identifiant>--yzoxcommand.netlify.app`, dans **Deploys**), repasser le premier `curl` de B2 point 3 : 200 sans `x-robots-tag` (à vérifier : cette adresse est bien reconnue comme un aperçu du site). Ne pas s'y connecter.
 4. Aussitôt après B3 : **Deploys**, le déploiement du commit `v4.0`, **Publish deploy** ; puis **Start auto publishing**.
+5. **À compléter** : la migration du ménage de la base (F point 4), la seule qui part **après** le code, une fois le code de la v4 publié et vérifié (C1), si elle est prête ; sinon elle part dans une mise à jour suivante.
 
 **B5. L'essai des refus de la base** (`20261117400000`, `refus-de-la-base.md`), aussitôt après la publication, sans rien écrire, avec la session du patron : appeler `tri_annuler_geste` avec un identifiant qui n'existe pas. Depuis le Mac (le mot de passe se tape sans s'afficher, et ne reste ni dans l'historique ni dans un fichier ; le jeton ne se copie dans aucun rapport) :
 
@@ -724,10 +725,10 @@ Comparaison des `process.env` (et des `env.X` lus par une fonction qui reçoit `
 **C2. Ce que le patron fait ensuite, dans l'ordre**
 1. Ouvrir l'application une fois, sur le téléphone et l'ordinateur ; sur iPhone, retirer puis remettre l'icône sur l'écran d'accueil.
 2. **Avant la collecte suivante**, cocher les métiers de trois fiches (Entreprises › fiche › Métiers) : Plâtrerie `271, 285, 227, 283.1, 283.2, 283.3, 283.5, 225.4` (sans « 283 ») ; Charpente `214, 224, 283.4` ; Carrelage `281.6, 282.4, 281.4, 282.2`. Sinon le bois va à la Plâtrerie, la Charpente n'a rien, Uniform perd les faux-plafonds.
-3. Renommer les deux fiches s'il ne l'a pas fait (A3 point 5) ; relire ensuite le nom d'expéditeur, la signature, la présentation et le modèle de lettre, l'aperçu et le PDF du devis.
-4. Saisir la carte de chaque entreprise (coordonnées, A3 point 3) et les cinq raisons sociales : c'est ce qui permet aux lettres de partir.
+3. Renommer les deux fiches s'il ne l'a pas fait (A3 point 6) ; relire ensuite le nom d'expéditeur, la signature, la présentation et le modèle de lettre, l'aperçu et le PDF du devis.
+4. Saisir la carte de chaque entreprise (coordonnées, A3 point 4) et les cinq raisons sociales : c'est ce qui permet aux lettres de partir.
 5. Les réglages d'envoi des e-mails (Infomaniak) de chaque entreprise (un administrateur).
-6. Déposer les cinq logos et saisir les couleurs (A3 point 2) ; vérifier un devis (« Voir comme le client », PDF, Excel) et le Word d'une offre.
+6. Déposer les cinq logos et saisir les couleurs (A3 point 3) ; vérifier un devis (« Voir comme le client », PDF, Excel) et le Word d'une offre.
 7. Les domaines des devis : les acheter s'il ne l'a pas fait, puis les brancher un par un (B9).
 8. Réglages : l'interrupteur de la collecte (allumé), les alertes sur chaque appareil, le récapitulatif du matin.
 9. Le lendemain matin : regarder la collecte (Aujourd'hui, la phrase du matin et « Nouveau ») et l'alerte.
