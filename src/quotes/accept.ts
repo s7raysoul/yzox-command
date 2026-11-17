@@ -502,7 +502,15 @@ export async function acceptQuote(token: string, input: AcceptInput, espace?: Es
     return { error: "L'acceptation n'a pas pu être enregistrée : réessayez dans un instant." };
   }
 
-  await admin.from("follow_ups").delete().eq("quote_id", quote.id).eq("status", "a_valider");
+  // Signé : plus de relance à valider ni de prochaine relance (permis sur un devis signé ; la base le fera aussi, 240000).
+  await Promise.all([
+    admin.from("follow_ups").delete().eq("quote_id", quote.id).eq("status", "a_valider"),
+    admin
+      .from("quotes")
+      .update({ next_action_on: null })
+      .eq("id", quote.id)
+      .then(({ error: relance }) => relance && console.error(`Devis ${quote.id} : prochaine relance non effacée après la signature`, relance.message)),
+  ]);
   const accepted = { ...quote, gross, name, acceptedAt: now, options };
   const [confirmed] = await Promise.all([
     confirmToClient(accepted, company, pdf),
