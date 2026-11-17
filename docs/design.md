@@ -51,7 +51,8 @@ Tenus par des tests (`src/garde-fous.test.ts`, `src/kit/kit.test.ts`) :
 - « **Délai d'offre** », jamais « Remise des offres » ; le passé se dit avec l'échelle du temps, jamais « Dépassé ».
 - « **Plus tard** », « après la fin d'enquête » ; jamais « Offres à rendre », « Reporter les », « après l'enquête ».
 - Le nom de l'application, **Erigo**, n'est écrit qu'une fois (`src/brand/nom.ts`), recopié seulement par `public/sw.js` ;
-  plus aucun « Yzox » dans le code.
+  « Yzox » n'apparaît jamais à l'écran ; il ne reste que dans des clés techniques (cookies, clés du navigateur,
+  identifiants du calendrier), listées dans `YZOX_PERMIS` (`src/kit/kit.test.ts`).
 - « **Vos lettres et offres** » range ses lignes en cinq familles : Lettres à relire, Est-elle partie ?, Offres à préparer,
   Lettres à imprimer, À relancer (`src/lettres/vos-lettres.ts`).
 - Les **notes** (`src/kit/notes.tsx`) : chaque avis porte la note de chaque entreprise, rien n'est caché. Barème : 5 métier sûr
