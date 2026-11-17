@@ -289,6 +289,8 @@ test("S-3 : après un échec sur une autre série choisie, l'aperçu et le compt
     autreSerie: null,
     echec: null,
     sansListeDePrix: null,
+    telecharge: null,
+    bordereauPerime: false,
   });
   assert.equal((await reponseDuBordereau({ connecte: true, supabase: client, admin: client, estimateId: ID, lu: jetonLu(estimate) })).status, 200);
   // Le patron choisit une nouvelle série ; son chiffrage échoue : l'ancien reste « terminé », avec le message de l'échec.
@@ -496,4 +498,34 @@ test("tour 14, point 1 : 20261117310000 — bordereau_telecharge(p_estimate, p_p
   for (const code of ["42501", "22023", "P0002", "55000"]) assert.ok(f.includes(`errcode = '${code}'`), code);
   assert.ok(f.includes("update public.estimates e set bordereau_telecharge_le = v_le, bordereau_telecharge_prix = p_prix where e.id = p_estimate;"));
   assert.ok(sql.includes("grant execute on function public.bordereau_telecharge(uuid, integer) to authenticated, service_role;"));
+});
+
+test("tour 14 (relecture) : bordereauPerime — un prix changé après le téléchargement le dit ; un téléchargement ou un oui seuls, non", async () => {
+  const { reponseDuBordereau, compteRenduDuChiffrage } = await import("./bordereau-serveur");
+  const { bordereauPerime } = await import("./saisie");
+  const { client, apercu, estimate } = await mondeRoute();
+  Object.assign(estimate, { updated_at: "2026-11-17T09:00:00.000000+00:00" });
+  await confirmerUneFeuille(client, ID, { rang: 1, reponse: "oui", empreinteVue: apercu.empreinte, par: "u1" });
+  await confirmerUneFeuille(client, ID, { rang: 2, reponse: "oui", empreinteVue: apercu.empreinte, par: "u1" });
+  const avant = await apercuDuChiffrage(client, client, ID);
+  assert.ok(!("error" in avant));
+  assert.deepEqual([avant.chiffrage.telecharge, avant.chiffrage.bordereauPerime], [null, false], "jamais téléchargé");
+  const cr = await compteRenduDuChiffrage(client, client, ID);
+  assert.ok(!("error" in cr));
+  assert.equal((await reponseDuBordereau({ connecte: true, supabase: client, admin: client, estimateId: ID, lu: cr.lu })).status, 200);
+  // Téléchargé à 09:30 (la base ne change pas updated_at pour la note) : à jour.
+  const apres = await apercuDuChiffrage(client, client, ID);
+  assert.ok(!("error" in apres));
+  assert.deepEqual([apres.chiffrage.telecharge, apres.chiffrage.bordereauPerime], [{ le: "2026-11-17T09:30:00.000000+00:00", prix: 2 }, false]);
+  // Un prix gardé à 10:00 : la date d'enregistrement passe après le téléchargement, le fichier n'a plus les bons prix.
+  Object.assign(estimate, { updated_at: "2026-11-17T10:00:00.000000+00:00" });
+  const perime = await apercuDuChiffrage(client, client, ID);
+  assert.ok(!("error" in perime));
+  assert.equal(perime.chiffrage.bordereauPerime, true);
+  const cr2 = await compteRenduDuChiffrage(client, client, ID);
+  assert.ok(!("error" in cr2) && cr2.chiffrage.bordereauPerime === true, "le compte rendu le dit aussi");
+  // Retéléchargé : de nouveau à jour (la note prend l'heure de la base, après le changement).
+  assert.equal(bordereauPerime({ updated_at: "2026-11-17T10:00:00Z", bordereau_telecharge_le: "2026-11-17T10:05:00Z" }), false);
+  assert.equal(bordereauPerime({ updated_at: "2026-11-17T10:00:00Z", bordereau_telecharge_le: null }), false);
+  assert.equal(bordereauPerime({ updated_at: "pas une date", bordereau_telecharge_le: "2026-11-17T10:05:00Z" }), false);
 });

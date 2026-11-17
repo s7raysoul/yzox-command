@@ -18,6 +18,7 @@ import {
   type ReponseGardee,
 } from "./apercu";
 import { lectureDuChiffrage, type EstimatePosition, type LectureBordereau } from "./positions";
+import { bordereauPerime } from "./saisie";
 import { lireBordereau } from "./lecture";
 import { remplirBordereau, type BordereauRempli } from "./remplir";
 import { OFFRE_DEPOSEE_CHIFFRAGE, offreDeposee } from "./run";
@@ -47,6 +48,8 @@ type ChiffrageLu = {
   reserve_le?: string | null;
   file_name?: string | null;
   updated_at: string;
+  bordereau_telecharge_le?: string | null;
+  bordereau_telecharge_prix?: number | null;
 };
 
 export const CHIFFRAGE_INTROUVABLE = "Chiffrage introuvable : rechargez la page.";
@@ -142,6 +145,10 @@ export type EtatDuBordereau = {
   echec: EchecDuChiffrage | null;
   /** Tour 13, 1 : l'entreprise n'a aucune liste de prix (tous les postes sans prix, à taper dans l'offre) : la phrase ; sinon null. */
   sansListeDePrix: string | null;
+  /** Tour 14 : le dernier téléchargement du bordereau rempli (sa date, le nombre de prix mis) ; null : jamais téléchargé. */
+  telecharge: { le: string; prix: number | null } | null;
+  /** Tour 14 : le chiffrage a changé après ce téléchargement (un prix) : le fichier téléchargé n'a plus les bons prix. */
+  bordereauPerime: boolean;
 };
 
 export const SERIE_PLUS_RECENTE = "Une série de prix plus récente est arrivée : choisissez laquelle chiffrer.";
@@ -184,6 +191,8 @@ async function etatDuBordereau(admin: Client, c: ChiffrageLu): Promise<EtatDuBor
     autreSerie,
     echec: echecDuChiffrage({ status: c.status, error: c.error ?? null, file_name: c.file_name ?? null, serie: chiffree?.name ?? null }),
     sansListeDePrix: prix === 0 ? SANS_LISTE_DE_PRIX : null,
+    telecharge: c.bordereau_telecharge_le ? { le: c.bordereau_telecharge_le, prix: c.bordereau_telecharge_prix ?? null } : null,
+    bordereauPerime: bordereauPerime(c),
   };
 }
 

@@ -54,3 +54,17 @@ export function lirePrix(p: Pick<EstimatePosition, "position" | "row">, valeur: 
   }
   return { prix: price };
 }
+
+/**
+ * Le bordereau téléchargé n'a peut-être plus les bons prix (bordereauPerime) : le chiffrage a changé après le dernier
+ * téléchargement. La base garde la date d'enregistrement (updated_at) quand seuls la confirmation et le téléchargement
+ * changent (20261117310000) ; une date plus récente que le téléchargement dit donc qu'autre chose a changé depuis : un prix
+ * (le cas visé), ou, plus rarement, l'échec d'une relance du chiffrage. Dans le doute, il est dit périmé (le retélécharger
+ * ne coûte rien ; garder un fichier faux coûte une offre). Jamais téléchargé : false.
+ */
+export function bordereauPerime(e: { updated_at: string; bordereau_telecharge_le?: string | null }): boolean {
+  if (!e.bordereau_telecharge_le) return false;
+  const modifie = Date.parse(e.updated_at);
+  const telecharge = Date.parse(e.bordereau_telecharge_le);
+  return Number.isFinite(modifie) && Number.isFinite(telecharge) && modifie > telecharge;
+}
