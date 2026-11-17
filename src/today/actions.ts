@@ -78,7 +78,7 @@ export async function effacerWorksStart(kind: "devis" | "envoi", id: string): Pr
   const ecrit = await ecrireDebut(supabase, kind, id, null, todayZurich());
   if ("error" in ecrit) return { error: ecrit.error };
   revalider(kind, id);
-  return { message: "Date du début des travaux effacée.", ...(avant ? { annulation: jetonDuDebutEfface({ kind, id, day: avant }) } : {}) };
+  return { message: "Date du début des travaux effacée.", ...(avant && ecrit.marque ? { annulation: jetonDuDebutEfface({ kind, id, day: avant, marque: ecrit.marque }) } : {}) };
 }
 
 /**
@@ -88,9 +88,9 @@ export async function effacerWorksStart(kind: "devis" | "envoi", id: string): Pr
  */
 export async function remettreWorksStart(kind: "devis" | "envoi", id: string, annulation: string): Promise<ActionResult> {
   const { supabase } = await requireUser();
-  const day = lireJetonDuDebutEfface(annulation, kind, id);
-  if (!day) return { error: DATE_PLUS_REMISE };
-  const ecrit = await ecrireDebut(supabase, kind, id, day, todayZurich(), { remise: true });
+  const lu = lireJetonDuDebutEfface(annulation, kind, id);
+  if (!lu) return { error: DATE_PLUS_REMISE };
+  const ecrit = await ecrireDebut(supabase, kind, id, lu.day, todayZurich(), { remise: true, marque: lu.marque });
   // Refus lus derrière « Annulation impossible : » (le message de retour du kit).
   if ("error" in ecrit) return { error: refusDAnnulation(ecrit.error) };
   revalider(kind, id);
