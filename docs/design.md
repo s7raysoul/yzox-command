@@ -1762,3 +1762,12 @@ Dans une feuille qui règle quelque chose (« Pour ce devis » : rabais, escompt
 - **Un chemin de retour** : « Pas de plans, finalement ? Créer le devis sans plans ».
 - **Une carte ne redit pas son titre** (`sansRedite`, `lecture-vue.tsx`) : « L'IA lit les plans » puis « Comptez quelques minutes… », « La lecture des plans a échoué » puis « Plan illisible. … ». Pendant la lecture d'un devis neuf, « Postes » dit « Les postes lus sur les plans viendront ici, avec vos prix. ».
 - **Typographie** : une espace fine insécable avant « ? » et « ; » dans les phrases qui peuvent se couper ; un lien dans une phrase garde sa zone de toucher par son remplissage (`inline py-3`) sans gonfler l'interligne.
+
+#### Ce que la relecture du 17.11.2026 a réglé
+
+- **Une coupure pendant la création n'est pas un refus** (`issueDeLaCreation`, `apresVerification`, `nouveau/plans.ts`) : la réponse perdue laisse le bouton verrouillé ; l'écran dit « On ne sait pas si le devis est créé » et mène à Chantiers › Devis, jamais « Réessayer la création ». Les plans ne sont retirés qu'une fois sûr que rien n'est créé. La vérification (ouvrir le devis trouvé, sinon rendre la main) attend une lecture du serveur « devis pour ce dossier de plans » (`LIRE_LE_DEVIS_DU_DOSSIER`, place prête dans `formulaire.tsx`).
+- **Joindre des plans prend la même pièce que Partir des plans** (`DepotDesPlans`), avec la même mise en garde sans prix et son lien vers les prix (`SansPrix`, `plans-vue.tsx`).
+- **L'étape du dépôt est dite aux lecteurs d'écran** (`AnnonceDuDepot`, une zone `role="status"` toujours là), dans les deux feuilles.
+- **Le suivi de la lecture ne tourne jamais en double** (une interrogation à la fois) et s'arrête si le devis a été supprimé : « Ce devis n'existe plus. », avec « Retour aux devis » (`DevisDisparu`, `lecture-vue.tsx`).
+- **« Effacer » le début des travaux propose « Annuler »**, qui remet la date d'avant.
+- **L'en-tête après une correction annulée** dit « Le devis est comme le client l'a reçu, mais son lien ne vaut plus : renvoyez-le. » (`phraseRenvoi`, `cle.ts`) ; dans l'envoi, seul « Autre manière » est un lien, « Comme la dernière fois : … » se lit.
