@@ -113,7 +113,7 @@ export async function enregistrerBrouillon(
   }
   // Lot 8 : les pièces à joindre, quand le formulaire les envoie (« Corriger le texte » de la page de l'offre) ; absentes, elles
   // ne changent pas. Seulement pour une offre.
-  const pieces = draft.kind === "offre" ? lirePieces(formData.get("documents_checklist")) : undefined;
+  const pieces = draft.kind === "offre" ? lirePieces(formData.get("documents_checklist"), Array.isArray(content.documents_checklist) ? content.documents_checklist : []) : undefined;
   if (pieces && "error" in pieces) return { resultat: { error: pieces.error }, projectId: null };
   if (pieces) content.documents_checklist = pieces.pieces;
   const questions = formData.get("questions");
