@@ -1,4 +1,4 @@
-import { FILTRE_PARTI_OU_DEPOSE } from "@/offers/envoi-gagne";
+import { DEBUT_SUR_LE_DEVIS, FILTRE_PARTI_OU_DEPOSE, devisGagneSurLeChantier } from "@/offers/envoi-gagne";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { addDays } from "@/documents/status";
 import type { Database } from "@/lib/database.types";
@@ -37,6 +37,13 @@ export async function ecrireDebut(
   if ((kind !== "devis" && kind !== "envoi") || !UUID_RE.test(id)) return { error: "Affaire introuvable." };
   const lu = remise ? (day !== null && isIsoDay(day) ? { day } : { error: DATE_PLUS_REMISE }) : lireDebut(day, today);
   if ("error" in lu) return lu;
+  // Un gain par chantier et par entreprise : l'entreprise a un devis gagné sur ce chantier, le début des travaux se fixe sur lui.
+  if (kind === "envoi") {
+    const { data: lettre } = await supabase.from("offer_drafts").select("project_id, company_id").eq("id", id).maybeSingle();
+    const devisGagne = lettre ? await devisGagneSurLeChantier(supabase, lettre.project_id, lettre.company_id) : false;
+    if (devisGagne === null) return { error: "Enregistrement impossible." };
+    if (devisGagne) return { error: DEBUT_SUR_LE_DEVIS };
+  }
   const base =
     kind === "devis"
       ? supabase.from("quotes").update({ works_start_on: lu.day }).eq("id", id)
