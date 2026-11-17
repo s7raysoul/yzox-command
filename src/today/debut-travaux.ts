@@ -31,8 +31,8 @@ export async function ecrireDebut(
   id: string,
   day: string | null,
   today: string,
-  { remise = false, marque }: { remise?: boolean; marque?: string } = {},
-): Promise<{ error: string } | { ok: true; marque: string | null }> {
+  { remise = false }: { remise?: boolean } = {},
+): Promise<{ error: string } | { ok: true }> {
   if ((kind !== "devis" && kind !== "envoi") || !UUID_RE.test(id)) return { error: "Affaire introuvable." };
   const lu = remise ? (day !== null && isIsoDay(day) ? { day } : { error: DATE_PLUS_REMISE }) : lireDebut(day, today);
   if ("error" in lu) return lu;
@@ -41,16 +41,15 @@ export async function ecrireDebut(
       ? supabase.from("quotes").update({ works_start_on: lu.day }).eq("id", id)
       : // Envoi : seule la ligne de l'entreprise signataire, gagnée, porte le suivi.
         supabase.from("offer_drafts").update({ works_start_on: lu.day }).eq("id", id).eq("status", "envoye").eq("group_member", false).eq("outcome", "gagne");
-  // La remise ne vaut que pour la ligne telle que l'effacement l'a laissée (sa marque updated_at, dans le jeton) : une date
-  // posée puis effacée de nouveau depuis, ou tout autre changement, et l'ancien jeton ne remet plus rien.
-  if (remise && !marque) return { error: DATE_PLUS_REMISE };
-  const { data, error } = await (remise ? base.is("works_start_on", null).eq("updated_at", marque!) : base).select("id, updated_at");
+  // La remise ne s'écrit que si aucune date n'a été posée depuis l'effacement (dans la même écriture). Les autres écritures
+  // de la ligne (consultations du client, lieu relocalisé) n'y changent rien.
+  const { data, error } = await (remise ? base.is("works_start_on", null) : base).select("id");
   if (error) return { error: "Enregistrement impossible." };
   if (!data?.length) {
-    if (remise) return { error: "la date a changé depuis l'effacement. Rien n'a été annulé." };
+    if (remise) return { error: "une autre date a été posée depuis. Rien n'a été annulé." };
     return { error: kind === "devis" ? "Devis introuvable." : "Envoi gagné introuvable." };
   }
-  return { ok: true, marque: data[0].updated_at ?? null };
+  return { ok: true };
 }
 
 /** La date posée maintenant (pour la rendre par « Annuler »), ou null. */
@@ -64,19 +63,26 @@ export async function lireLeDebut(supabase: SupabaseClient<Database>, kind: "dev
 }
 
 /**
- * Le jeton d'« Annuler » après « Effacer » : l'affaire, la date effacée et la marque de la ligne laissée par CET effacement
- * (updated_at), chiffrés et authentifiés par la clé du serveur.
+ * Combien de temps vaut le jeton d'« Annuler » : le message « Annuler » ne reste que trente secondes ; deux minutes laissent
+ * de la marge au réseau. Passé ce délai, l'ancien jeton ne remet plus rien (« A effacée, B posée, B effacée » : le jeton de A
+ * a expiré, sauf si tout se fait en moins de deux minutes ; la date remise serait alors A au lieu de rien, jamais à la place
+ * d'une date posée).
  */
-export function jetonDuDebutEfface(r: { kind: "devis" | "envoi"; id: string; day: string; marque: string }): string {
-  return encryptSecret(JSON.stringify({ k: r.kind, i: r.id, d: r.day, m: r.marque }));
+export const DUREE_DU_JETON_MS = 2 * 60_000;
+
+/** Le jeton d'« Annuler » après « Effacer » : l'affaire, la date effacée et l'instant de l'effacement, chiffrés et authentifiés. */
+export function jetonDuDebutEfface(r: { kind: "devis" | "envoi"; id: string; day: string }, maintenant = Date.now()): string {
+  return encryptSecret(JSON.stringify({ k: r.kind, i: r.id, d: r.day, t: maintenant }));
 }
 
-/** La date effacée et la marque relues, seulement pour cette affaire et un jeton intact ; null sinon. */
-export function lireJetonDuDebutEfface(jeton: unknown, kind: string, id: string): { day: string; marque: string } | null {
+/** La date effacée relue, seulement pour cette affaire, un jeton intact et encore valable ; null sinon. */
+export function lireJetonDuDebutEfface(jeton: unknown, kind: string, id: string, maintenant = Date.now()): string | null {
   if (typeof jeton !== "string" || jeton.length > 2000) return null;
   try {
-    const lu = JSON.parse(decryptSecret(jeton)) as { k?: unknown; i?: unknown; d?: unknown; m?: unknown };
-    return lu.k === kind && lu.i === id && typeof lu.d === "string" && isIsoDay(lu.d) && typeof lu.m === "string" && lu.m ? { day: lu.d, marque: lu.m } : null;
+    const lu = JSON.parse(decryptSecret(jeton)) as { k?: unknown; i?: unknown; d?: unknown; t?: unknown };
+    if (lu.k !== kind || lu.i !== id || typeof lu.d !== "string" || !isIsoDay(lu.d) || typeof lu.t !== "number") return null;
+    const age = maintenant - lu.t;
+    return age >= 0 && age <= DUREE_DU_JETON_MS ? lu.d : null;
   } catch {
     return null;
   }

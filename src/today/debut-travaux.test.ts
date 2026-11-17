@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { BORNES_DEBUT, DATE_PLUS_REMISE, ecrireDebut, jetonDuDebutEfface, lireDebut, lireJetonDuDebutEfface, lireLeDebut } from "./debut-travaux";
+import { BORNES_DEBUT, DATE_PLUS_REMISE, DUREE_DU_JETON_MS, ecrireDebut, jetonDuDebutEfface, lireDebut, lireJetonDuDebutEfface, lireLeDebut } from "./debut-travaux";
 import { buildAgendaEvents } from "@/agenda/events";
 import { buildIcs } from "@/agenda/ics";
 
@@ -101,57 +101,49 @@ test("« Annuler » après « Effacer » remet la date effacée, même passée d
   process.env.ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64");
   const ancienne = "2026-09-01";
   const t = { quotes: [{ id: Q, works_start_on: ancienne }] as Ligne[], offer_drafts: [] as Ligne[] };
-  // Effacer : la date d'avant est lue ; le jeton la garde, avec la marque de la ligne laissée par cet effacement.
+  const efface = Date.parse("2026-11-17T10:00:00Z");
   assert.equal(await lireLeDebut(fausseBase(t), "devis", Q), ancienne);
-  const efface = await ecrireDebut(fausseBase(t), "devis", Q, null, AUJOURDHUI);
-  assert.ok("ok" in efface && efface.marque);
-  const jeton = jetonDuDebutEfface({ kind: "devis", id: Q, day: ancienne, marque: efface.marque! });
+  assert.ok("ok" in (await ecrireDebut(fausseBase(t), "devis", Q, null, AUJOURDHUI)));
+  const jeton = jetonDuDebutEfface({ kind: "devis", id: Q, day: ancienne }, efface);
+  // Entre-temps, le client ouvre la page de son devis (compteur, updated_at) : sans effet sur « Annuler ».
+  Object.assign(t.quotes[0], { view_count: 3, updated_at: "2026-11-17T10:00:10Z" });
   // La saisie ordinaire refuse cette date (plus d'un mois en arrière) ; la remise, par le jeton, la reprend telle quelle.
   assert.deepEqual(await ecrireDebut(fausseBase(t), "devis", Q, ancienne, AUJOURDHUI), { error: BORNES_DEBUT });
-  const lu = lireJetonDuDebutEfface(jeton, "devis", Q);
-  assert.deepEqual(lu, { day: ancienne, marque: efface.marque });
-  const remis = await ecrireDebut(fausseBase(t), "devis", Q, lu!.day, AUJOURDHUI, { remise: true, marque: lu!.marque });
-  assert.ok("ok" in remis);
+  const day = lireJetonDuDebutEfface(jeton, "devis", Q, efface + 20_000);
+  assert.equal(day, ancienne);
+  assert.deepEqual(await ecrireDebut(fausseBase(t), "devis", Q, day, AUJOURDHUI, { remise: true }), { ok: true });
   assert.equal(t.quotes[0].works_start_on, ancienne);
-  // Le jeton ne vaut que pour cette affaire ; changé, il ne se lit pas ; sans marque, rien n'est remis.
-  assert.equal(lireJetonDuDebutEfface(jeton, "envoi", Q), null);
-  assert.equal(lireJetonDuDebutEfface(jeton, "devis", "55555555-5555-4555-8555-555555555555"), null);
-  assert.equal(lireJetonDuDebutEfface(`${jeton.slice(0, -4)}AAAA`, "devis", Q), null);
-  assert.deepEqual(await ecrireDebut(fausseBase(t), "devis", Q, ancienne, AUJOURDHUI, { remise: true }), { error: DATE_PLUS_REMISE });
+  // Le jeton ne vaut que pour cette affaire ; changé, il ne se lit pas.
+  assert.equal(lireJetonDuDebutEfface(jeton, "envoi", Q, efface), null);
+  assert.equal(lireJetonDuDebutEfface(jeton, "devis", "55555555-5555-4555-8555-555555555555", efface), null);
+  assert.equal(lireJetonDuDebutEfface(`${jeton.slice(0, -4)}AAAA`, "devis", Q, efface), null);
   assert.match(DATE_PLUS_REMISE, /^[a-zà-ü][^:]*$/);
 });
 
-test("un ancien jeton ne remet rien : effacer A, poser B, effacer B, puis le jeton de A est refusé ; celui de B remet B", async () => {
+test("un ancien jeton ne remet rien : passé deux minutes il expire ; une date posée depuis l'effacement n'est jamais écrasée", async () => {
   process.env.ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64");
-  const t = { quotes: [{ id: Q, works_start_on: "2026-12-07" }] as Ligne[], offer_drafts: [] as Ligne[] };
-  const effaceA = await ecrireDebut(fausseBase(t), "devis", Q, null, AUJOURDHUI);
-  assert.ok("ok" in effaceA);
-  const jetonA = lireJetonDuDebutEfface(jetonDuDebutEfface({ kind: "devis", id: Q, day: "2026-12-07", marque: effaceA.marque! }), "devis", Q)!;
-  assert.ok("ok" in (await ecrireDebut(fausseBase(t), "devis", Q, "2026-12-14", AUJOURDHUI)));
-  const effaceB = await ecrireDebut(fausseBase(t), "devis", Q, null, AUJOURDHUI);
-  assert.ok("ok" in effaceB);
-  assert.deepEqual(await ecrireDebut(fausseBase(t), "devis", Q, jetonA.day, AUJOURDHUI, { remise: true, marque: jetonA.marque }), {
-    error: "la date a changé depuis l'effacement. Rien n'a été annulé.",
-  });
-  assert.equal(t.quotes[0].works_start_on, null);
-  assert.ok("ok" in (await ecrireDebut(fausseBase(t), "devis", Q, "2026-12-14", AUJOURDHUI, { remise: true, marque: effaceB.marque! })));
-  assert.equal(t.quotes[0].works_start_on, "2026-12-14");
-  // Une date posée après l'effacement : le jeton de cet effacement ne l'écrase pas.
-  const effaceC = await ecrireDebut(fausseBase(t), "devis", Q, null, AUJOURDHUI);
-  assert.ok("ok" in effaceC);
-  await ecrireDebut(fausseBase(t), "devis", Q, "2027-01-04", AUJOURDHUI);
-  assert.ok("error" in (await ecrireDebut(fausseBase(t), "devis", Q, "2026-12-14", AUJOURDHUI, { remise: true, marque: effaceC.marque! })));
+  const efface = Date.parse("2026-11-17T10:00:00Z");
+  const jetonA = jetonDuDebutEfface({ kind: "devis", id: Q, day: "2026-12-07" }, efface);
+  assert.equal(lireJetonDuDebutEfface(jetonA, "devis", Q, efface + DUREE_DU_JETON_MS), "2026-12-07");
+  // A effacée, B posée, B effacée plus tard : le jeton de A a expiré.
+  assert.equal(lireJetonDuDebutEfface(jetonA, "devis", Q, efface + DUREE_DU_JETON_MS + 1), null);
+  // Un jeton daté du futur (horloge trafiquée) ne vaut pas.
+  assert.equal(lireJetonDuDebutEfface(jetonDuDebutEfface({ kind: "devis", id: Q, day: "2026-12-07" }, efface + 60_000), "devis", Q, efface), null);
+  // Une date posée après l'effacement : la remise ne l'écrase pas, même avec un jeton encore valable.
+  const t = { quotes: [{ id: Q, works_start_on: "2027-01-04" }] as Ligne[], offer_drafts: [] as Ligne[] };
+  assert.deepEqual(await ecrireDebut(fausseBase(t), "devis", Q, "2026-12-07", AUJOURDHUI, { remise: true }), { error: "une autre date a été posée depuis. Rien n'a été annulé." });
   assert.equal(t.quotes[0].works_start_on, "2027-01-04");
+  assert.equal(DUREE_DU_JETON_MS, 120_000);
 });
 
 test("les actions : effacerWorksStart rend le jeton, remettreWorksStart ne prend la date que du jeton", () => {
   const actions = readFileSync(join(process.cwd(), "src/today/actions.ts"), "utf8");
   const effacer = actions.slice(actions.indexOf("export async function effacerWorksStart("), actions.indexOf("export async function remettreWorksStart("));
-  assert.match(effacer, /annulation: jetonDuDebutEfface\(\{ kind, id, day: avant, marque: ecrit\.marque \}\)/);
+  assert.match(effacer, /annulation: jetonDuDebutEfface\(\{ kind, id, day: avant \}\)/);
   const remettre = actions.slice(actions.indexOf("export async function remettreWorksStart("), actions.indexOf("function revalider("));
   assert.match(remettre, /export async function remettreWorksStart\(kind: "devis" \| "envoi", id: string, annulation: string\)/);
   assert.match(remettre, /lireJetonDuDebutEfface\(annulation, kind, id\)/);
-  assert.match(remettre, /\{ remise: true, marque: lu\.marque \}/);
+  assert.match(remettre, /\{ remise: true \}/);
   // setWorksStart n'a pas d'option de remise : sa saisie reste bornée.
   const saisie = actions.slice(actions.indexOf("export async function setWorksStart("), actions.indexOf("export async function effacerWorksStart("));
   assert.doesNotMatch(saisie, /remise/);
