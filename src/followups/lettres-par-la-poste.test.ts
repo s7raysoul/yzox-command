@@ -11,6 +11,8 @@ type Ligne = Record<string, unknown>;
 /** Un interprète des filtres de candidateIds (eq, lt, not … is null, or « a.op.v,b.op.v »). */
 function fauxAdmin(envois: Ligne[]) {
   return {
+    // La décision du Tri (tri_decision_de, suiviTermine) : pas écarté.
+    rpc: async () => ({ data: [], error: null }),
     from(table: string) {
       const filtres: ((l: Ligne) => boolean)[] = [];
       const b = {

@@ -128,6 +128,10 @@ export type DonneesLettre =
           outcome: string | null;
           note: string | null;
           montant: number | null;
+          /** Un devis encore vivant de l'entreprise sur ce chantier (lienDuDevisVivant) : « C'est signé » se note sur lui. */
+          devisHref: string | null;
+          /** Le chantier est écarté pour l'entreprise : plus de date de relance à prévoir. */
+          ecarte: boolean;
           telephone: string | null;
           aideMemoire: { points: string[]; question: string } | null;
         };
@@ -186,7 +190,8 @@ function SuiteLettrePartie({ d }: { d: Lettre }) {
   if (!e) return null;
   const dl = e.deuxieme;
   // La deuxième lettre par la poste : seulement pour une lettre partie par la poste (décision du patron, 17.11.2026).
-  const suites = suitesDeRelance({ parEmail: !e.poste && !e.appel, reponse: e.reponse, telephone: e.suivi.telephone, deuxiemeLettrePossible: e.poste && Boolean(dl) });
+  // Un chantier écarté pour l'entreprise ne se relance plus, ni par un appel ni par une deuxième lettre (la règle de la base).
+  const suites: ReturnType<typeof suitesDeRelance> = e.suivi.ecarte ? [] : suitesDeRelance({ parEmail: !e.poste && !e.appel, reponse: e.reponse, telephone: e.suivi.telephone, deuxiemeLettrePossible: e.poste && Boolean(dl) });
   const appeler = suites.includes("appeler") && Boolean(e.suivi.telephone);
   // Celle en préparation reste à portée même après une réponse notée (pour l'imprimer ou l'annuler).
   const lettre = Boolean(dl) && (suites.includes("deuxiemeLettre") || Boolean(dl?.enPreparation));
@@ -297,7 +302,7 @@ function SuiteLettrePartie({ d }: { d: Lettre }) {
           </div>
         )}
         {/* Postée ou appelée, pas de réponse, et aucun numéro : on le dit, plutôt qu'une relance sans geste. */}
-        {(e.poste || e.appel) && !e.suivi.telephone && !suites.includes("appeler") && !lettre && (!e.reponse || e.reponse === "pas_joint" || e.reponse === "en_attente") && (
+        {(e.poste || e.appel) && !e.suivi.ecarte && !e.suivi.telephone && !suites.includes("appeler") && !lettre && (!e.reponse || e.reponse === "pas_joint" || e.reponse === "en_attente") && (
           <p className="px-[18px] pb-2.5 text-second text-encre-2">
             Aucun numéro de téléphone connu pour la relancer par un appel : notez sa réponse dès qu&apos;elle arrive.
           </p>
@@ -312,6 +317,8 @@ function SuiteLettrePartie({ d }: { d: Lettre }) {
             note={e.suivi.note}
             montant={e.suivi.montant}
             appel={e.appel ? (e.le?.replace(/ \d{4}$/, "") ?? null) : undefined}
+            devisHref={e.suivi.devisHref}
+            ecarte={e.suivi.ecarte}
           />
         </div>
       </Carte>

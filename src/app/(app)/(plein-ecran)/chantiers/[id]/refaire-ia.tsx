@@ -8,6 +8,7 @@ import { Panneau } from "@/kit/panneau";
 import { ceQuiSeraPerdu } from "@/offers/refaire";
 import { refaireAvecLIA } from "@/app/(app)/_lettres/refaire-actions";
 import { useJob } from "@/app/(app)/(coque)/use-job";
+import { messageDeFin } from "./refaire-fin";
 
 // « Refaire avec l'IA » (lot 8, point 4), ouvert depuis le menu ⋯ de la lettre ou de l'offre : une confirmation qui dit ce qui sera
 // perdu (les corrections faites à la main ; un destinataire corrigé à la main est gardé), puis la rédaction en arrière-plan. Le
@@ -30,9 +31,9 @@ export function PanneauRefaire({
   const montrer = useMessage();
   const quoi = kind === "offre" ? "l'offre" : "la lettre";
   const [lancee, setLancee] = useState(false);
-  const { run, running, error } = useJob(() => {
+  const { run, running, error } = useJob((fin) => {
     setLancee(false);
-    montrer(kind === "offre" ? "Nouvelle version de l'offre prête : relisez-la." : "Nouvelle version de la lettre prête : relisez-la.", { duree: 8000 });
+    montrer(messageDeFin(kind, fin), { duree: 8000 });
   });
   const occupe = running || lancee;
   return (

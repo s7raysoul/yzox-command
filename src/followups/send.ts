@@ -19,8 +19,24 @@ async function readFollowUp(supabase: SupabaseClient<Database>, followUpId: stri
   // Le chantier écarté pour l'entreprise (la décision du Tri, tri_decision_de : la même règle que la base) : plus de relance.
   const d = lu?.offer_drafts;
   if (!lu || !d) return lu ? { ...lu, ecarte: false } : null;
-  const { data: tri } = await supabase.rpc("tri_decision_de", { p_project_id: d.project_id, p_company_id: d.company_id });
-  return { ...lu, ecarte: (tri ?? []).some((t) => t.decision === "ecarter") };
+  return { ...lu, ecarte: await chantierEcartePour(supabase, d.project_id, d.company_id) };
+}
+
+/**
+ * Le chantier est-il écarté pour cette entreprise ? La décision du Tri lue par la base elle-même (tri_decision_de), la règle de
+ * follow_ups_suivi_termine (20261117460000). Une lecture manquée : non (la base refusera ou jettera la relance de toute façon).
+ */
+export async function chantierEcartePour(supabase: SupabaseClient<Database>, projectId: string, companyId: string): Promise<boolean> {
+  const { data: tri } = await supabase.rpc("tri_decision_de", { p_project_id: projectId, p_company_id: companyId });
+  return (tri ?? []).some((t) => t.decision === "ecarter");
+}
+
+/**
+ * Plus de relance à prévoir pour cet envoi (résultat gagné ou perdu, chantier écarté pour l'entreprise) : la phrase de la base,
+ * sinon null. La seule règle, pour le blocage d'une relance (followUpBlocker) comme pour la tâche du matin (candidateIds).
+ */
+export async function suiviTermine(supabase: SupabaseClient<Database>, d: { outcome?: string | null; project_id: string; company_id: string }): Promise<string | null> {
+  return relanceTerminee(d) ?? (await chantierEcartePour(supabase, d.project_id, d.company_id) ? RELANCE_ECARTEE : null);
 }
 
 async function lireLaRelance(supabase: SupabaseClient<Database>, followUpId: string) {

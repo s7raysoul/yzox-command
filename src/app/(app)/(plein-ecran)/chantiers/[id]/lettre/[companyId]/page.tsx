@@ -35,6 +35,7 @@ import { lireCarte } from "@/app/(app)/_carte/lecture";
 import { deNom } from "@/lettres/mots";
 import { nomRetour, retourSur } from "@/lettres/retour";
 import { EcranLettre, type DonneesLettre } from "./ecran-lettre";
+import { lienDuDevisVivant } from "../../devis-vivant";
 
 // « La lettre » (lot 4, maquette validée par le patron le 16.11.2026, captures 05 à 07, 10, 11, 12, 20) : un seul écran,
 // en plein écran sous le chantier, pour une lettre de prise de contact d'une entreprise. En haut, à qui et comment elle part ;
@@ -211,7 +212,20 @@ export default async function LettrePage({ params, searchParams }: Params) {
   // Vu au navigateur (lot 8) : après « C'est signé » ou « Pas intéressé », la relance proposée reste « à valider » dans la base ;
   // l'écran ne la propose plus (on ne relance pas un client qui a signé).
   // Un chantier écarté pour l'entreprise non plus (la base refuse sa relance, 20261117460000).
-  const suiviTermine = draft.outcome === "gagne" || draft.outcome === "perdu" || (Boolean(relanceLue && "relance" in relanceLue && relanceLue.relance) && (await ecartePourLEntreprise(supabase, id, companyId)));
+  // « C'est signé » devant un devis encore vivant de l'entreprise : le gain se note sur le devis (la règle du serveur) ; la
+  // même lecture que la page du chantier. Seulement pour une lettre partie (« Sa réponse ? »).
+  const devisHref = draft.sent_at && !enSuspens
+    ? await supabase
+        .from("quotes")
+        .select("id, company_id, outcome")
+        .eq("project_id", id)
+        .eq("company_id", companyId)
+        .order("created_at", { ascending: false })
+        .then(({ data }) => lienDuDevisVivant(data ?? [], companyId))
+    : null;
+  // Écarté pour l'entreprise : lu pour une lettre partie seulement (plus de relance proposée, plus de date de relance à prévoir).
+  const ecarte = draft.sent_at && !enSuspens ? await ecartePourLEntreprise(supabase, id, companyId) : false;
+  const suiviTermine = draft.outcome === "gagne" || draft.outcome === "perdu" || (Boolean(relanceLue && "relance" in relanceLue && relanceLue.relance) && ecarte);
   const relance =
     !suiviTermine && relanceLue && "relance" in relanceLue && relanceLue.relance
       ? {
@@ -335,6 +349,8 @@ export default async function LettrePage({ params, searchParams }: Params) {
               outcome: draft.outcome,
               note: draft.outcome_note,
               montant: draft.outcome_amount,
+              devisHref,
+              ecarte,
               // « L'appeler » (étape 14) : le numéro (du destinataire, sinon de l'architecte) et l'aide-mémoire, lus par le développeur.
               telephone: appelDeRelance && !("error" in appelDeRelance) ? appelDeRelance.telephone : null,
               aideMemoire: appelDeRelance && !("error" in appelDeRelance) ? appelDeRelance.aideMemoire : null,

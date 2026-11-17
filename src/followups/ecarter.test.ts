@@ -29,6 +29,10 @@ test("résultat noté : les relances à valider de cette lettre seulement sont �
   const c = clientLot({ follow_ups: [{ id: "f1", draft_id: "d1", status: "a_valider" }, { id: "f2", draft_id: "d1", status: "envoye" }, { id: "f3", draft_id: "d2", status: "a_valider" }] });
   assert.deepEqual(await ecarterRelancesAValider(c as never, "d1"), ["f1"]);
   assert.deepEqual(c.tables.follow_ups.map((f) => f.status), ["ignore", "envoye", "a_valider"]);
-  await remettreRelancesAValider(c as never, ["f1", "f2"]);
+  await remettreRelancesAValider(c as never, "d1", ["f1", "f2"]);
   assert.deepEqual(c.tables.follow_ups.map((f) => f.status), ["a_valider", "envoye", "a_valider"], "une relance partie ne redevient jamais à valider");
+  // Un identifiant d'une autre lettre (venu du navigateur) : jamais remis.
+  const autre = clientLot({ follow_ups: [{ id: "f9", draft_id: "d2", status: "ignore" }] });
+  assert.equal(await remettreRelancesAValider(autre as never, "d1", ["f9"]), 0);
+  assert.equal(autre.tables.follow_ups[0].status, "ignore");
 });

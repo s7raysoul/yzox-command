@@ -30,8 +30,22 @@ export function lireMontantSigne(texte: string | null | undefined): { montant: n
 /** Le refus de « C'est signé » quand l'entreprise a un devis sur ce chantier : le gain se note sur le devis (compté une fois). */
 export const SIGNE_SUR_LE_DEVIS = "Un devis existe pour cette entreprise sur ce chantier : notez « Signé » sur le devis.";
 
-/** Pour l'écran : l'entreprise a-t-elle un devis sur ce chantier (alors « C'est signé » n'est pas proposé sur la lettre) ? */
-export const aUnDevisSurCeChantier = (devis: readonly { company_id: string | null }[], companyId: string) => devis.some((q) => q.company_id === companyId);
+/**
+ * Un devis encore vivant (à finir, envoyé, signé) : tout devis qui n'est ni perdu ni abandonné (un abandon le note « perdu »).
+ * La même règle pour l'écran et pour le refus du serveur (signe-serveur.ts).
+ */
+export const devisVivant = (q: { outcome?: string | null }) => q.outcome !== "perdu";
+
+/** Le devis encore vivant de l'entreprise sur ce chantier (le premier de la liste), ou undefined : c'est sur lui que se note le gain. */
+export const devisVivantDeLEntreprise = <Q extends { company_id: string | null; outcome?: string | null }>(devis: readonly Q[], companyId: string): Q | undefined =>
+  devis.find((q) => q.company_id === companyId && devisVivant(q));
+
+/**
+ * Pour l'écran : l'entreprise a-t-elle un devis encore vivant sur ce chantier (alors « C'est signé » n'est pas proposé sur la
+ * lettre : le gain se note sur le devis) ? Tous ses devis perdus ou abandonnés : « C'est signé » est permis sur la lettre (les
+ * statistiques ne l'écartent que devant un devis gagné : un seul gain compté).
+ */
+export const aUnDevisSurCeChantier = (devis: readonly { company_id: string | null; outcome?: string | null }[], companyId: string) => devisVivantDeLEntreprise(devis, companyId) !== undefined;
 
 /** « Signé, CHF 24'500.00 HT », ou « Signé » sans montant. */
 export function phraseSigne(montant: number | null): string {

@@ -51,7 +51,8 @@ export function CarteResultat({ draftId, entreprise, resultat }: { draftId: stri
       {!phrase && resultatAEffacer(resultat.outcome) ? (
         // Un résultat de l'ancien suivi (« Il a répondu », « Visite », « Devis envoyé ») : dit tel quel, il s'efface ici.
         <div className="px-[18px] pb-1" data-resultat-ancien>
-          <p className="text-[17px] font-bold">{`Noté dans l'ancien suivi : « ${OUTCOMES.find((o) => o.code === resultat.outcome)?.label ?? resultat.outcome} »`}</p>
+          <p className="text-[17px] font-bold">{/* Espaces insécables dans les guillemets : « » ne part jamais seul à la ligne (vu au navigateur à 390). */}
+          {`Noté dans l'ancien suivi : « ${OUTCOMES.find((o) => o.code === resultat.outcome)?.label ?? resultat.outcome} »`}</p>
           <p className="mt-0.5 text-second text-encre-2">Notez « Gagnée » ou « Perdue », ou effacez-le pour annuler le dépôt.</p>
         </div>
       ) : phrase ? (
