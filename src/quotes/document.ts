@@ -44,6 +44,14 @@ function addDays(date: Date, days: number) {
   return new Date(Date.UTC(year, month - 1, day + days, 12));
 }
 
+/**
+ * Le dernier jour de validité imprimé sur le devis (AAAA-MM-JJ) : la date imprimée plus la validité du devis, sinon celle de
+ * la fiche de l'entreprise. Le même calcul que le PDF (validUntilDay) : la remise en main propre l'utilise pour sa relance.
+ */
+export function finDeValidite(printed: string | Date, validityDays: number | null | undefined, companyValidityDays: number): string {
+  return zurichDay.format(addDays(new Date(printed), validityDays ?? companyValidityDays));
+}
+
 export type QuoteDocument = ReturnType<typeof quoteDocument>;
 
 /**
