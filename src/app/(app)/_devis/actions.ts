@@ -24,6 +24,7 @@ import type { PourCeDevis } from "@/quotes/pour-ce-devis";
 import { lirePrixDeLEntreprise, meilleursPrix, type PrixPropose } from "@/quotes/propositions-prix";
 import { abandonQuoteSend, confirmQuoteSent, resendQuote } from "@/quotes/send";
 import { proposerEnvoi, type PropositionEnvoi } from "@/quotes/proposition-envoi";
+import { lireSuivi, noterSigneSurPapier as noterSignePapier, noterSuivi } from "@/quotes/papier";
 import { preparerRelance } from "@/quotes/relance";
 import { redonnerLien } from "@/quotes/redonner-lien";
 import { confirmerReponse, envoyerReponse, marquerTraitee, preparerReponse } from "@/quotes/reponses";
@@ -369,4 +370,33 @@ export async function remettreLeDevisEnCours(quoteId: string): Promise<ResultatD
   rafraichir(r.companyId, String(quoteId));
   revalidatePath("/suivi");
   return { message: r.envoye ? "Le devis revient parmi les devis envoyés." : "Le devis revient parmi les devis à finir." };
+}
+
+/**
+ * « Il l'a déjà signé sur le papier » : le devis passe en « Signés » et se verrouille comme un devis signé en ligne.
+ * `date` : AAAA-MM-JJ (pas dans le futur) ; `montant` : montant final HT s'il diffère du devis (sinon le total).
+ */
+export async function noterSigneSurPapier(quoteId: string, input: { date: string; montant?: string | number | null }): Promise<ResultatDevis> {
+  const { supabase, user } = await requireUser();
+  const r = await noterSignePapier(supabase, user.id, String(quoteId), input);
+  if ("error" in r) return { error: r.error };
+  rafraichir(r.companyId, String(quoteId));
+  revalidatePath("/suivi");
+  return { message: "Noté : le devis est signé sur papier. Il ne se modifie plus." };
+}
+
+/** Le suivi d'un devis : { note, montantFinal, signeSurPapierLe } ; null si introuvable. */
+export async function lireLeSuivi(quoteId: string) {
+  const { supabase } = await requireUser();
+  return lireSuivi(supabase, String(quoteId));
+}
+
+/** Écrit la note interne et/ou le montant final HT d'un devis (une clé absente ne change rien ; null ou "" efface). */
+export async function noterLeSuivi(quoteId: string, input: { note?: string | null; montantFinal?: string | number | null }): Promise<ResultatDevis> {
+  const { supabase } = await requireUser();
+  const r = await noterSuivi(supabase, String(quoteId), input);
+  if ("error" in r) return { error: r.error };
+  rafraichir(r.companyId, String(quoteId));
+  revalidatePath("/suivi");
+  return { message: "Suivi enregistré." };
 }
