@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
 import { refusApresCoup } from "./send";
+import { APRES_COUP } from "./apres-coup";
 
 // Les relances proposées (à valider) d'une lettre ou d'une offre dont le résultat vient d'être noté (signé, gagnée, perdue) :
 // écartées dans le même geste, pour qu'aucune ne reste à envoyer (relecture du lot « ce qui manque », bloquant 1). La base les
@@ -41,7 +42,7 @@ export async function remettreRelancesAValider(supabase: Client, draftId: string
 export async function ecarterUneRelance(supabase: Client, followUpId: string, aujourdhui: string): Promise<{ error?: string; message?: string }> {
   const { data, error } = await supabase.from("follow_ups").update({ status: "ignore" }).eq("id", followUpId).eq("status", "a_valider").select("draft_id");
   if (error) return { error: "Impossible d'écarter cette relance." };
-  if (!data?.length) return { error: await refusApresCoup(supabase, followUpId, "Cette relance vient de partir : elle ne s'écarte plus.") };
+  if (!data?.length) return { error: await refusApresCoup(supabase, followUpId, APRES_COUP.ecarterDejaParti) };
   const draftId = data[0].draft_id;
   if (draftId) await supabase.from("offer_drafts").update({ next_action_on: null }).eq("id", draftId).lte("next_action_on", aujourdhui);
   return { message: "Écartée." };

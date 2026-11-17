@@ -26,4 +26,10 @@ test("lot 4 : l'offre changée ailleurs : quels textes, dits en clair", async ()
   );
   assert.match(texteOffreChangee(["approach", "references_intro", "questions"]), /^L'organisation et la méthodologie, les références et les questions à l'adjudicateur ont changé entre-temps/);
   assert.match(texteOffreChangee([]), /^L'offre a changé entre-temps/);
+  // Vu au navigateur : « Les références a changé ». Accordé au pluriel, le pronom aussi.
+  assert.match(texteOffreChangee(["references_intro"]), /^Les références ont changé entre-temps, .* pour ne pas les écraser\./);
+  assert.match(texteOffreChangee(["questions"]), /^Les questions à l'adjudicateur ont changé entre-temps/);
+  assert.match(texteOffreChangee(["approach", "questions"]), /pour ne pas les écraser\./);
+  assert.match(texteOffreChangee(["approach"]), /^L'organisation et la méthodologie ont changé entre-temps, .* pour ne pas les écraser\./);
+  assert.match(texteOffreChangee(["cover_letter"]), /^La lettre d'accompagnement a changé entre-temps, .* pour ne pas l'écraser\./);
 });

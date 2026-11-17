@@ -478,3 +478,17 @@ test("l'accueil : « Reprendre le tour (4 sur 12) » quand un tour est commencé
   assert.equal(texteBoutonReprise({ cles, position: 0, decidees: [], passees: [] }), null);
   assert.equal(texteBoutonReprise(null), null);
 });
+
+// Dernier passage à l'écran : le message de reprise cachait quelques secondes la ligne des lettres. Il est dit sous la barre.
+test("la reprise se dit sous la barre, tant que la carte reprise est montrée", async () => {
+  const { annonceDeReprise } = await import("./tour");
+  const reprise = { texte: "Vous reprenez à la carte 4 sur 12.", cle: "c3" };
+  assert.equal(annonceDeReprise(reprise, "c3"), "Vous reprenez à la carte 4 sur 12.");
+  // Le premier geste fait passer à la suivante : la ligne s'en va.
+  assert.equal(annonceDeReprise(reprise, "c4"), null);
+  assert.equal(annonceDeReprise(null, "c3"), null);
+  const { readFileSync } = await import("node:fs");
+  const ecran = readFileSync("src/app/(app)/(plein-ecran)/tour/ecran-tour.tsx", "utf8");
+  assert.ok(!/montrer\(reprise/.test(ecran), "plus de message flottant pour la reprise");
+  assert.match(ecran, /annonce=\{annonceDeReprise\(reprise, cle\)\}/);
+});

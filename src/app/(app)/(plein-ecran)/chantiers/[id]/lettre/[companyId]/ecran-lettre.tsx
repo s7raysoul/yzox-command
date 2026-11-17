@@ -23,7 +23,8 @@ import { todayZurich } from "@/lib/format";
 import { deNom, prepositionDe } from "@/lettres/mots";
 import { avecRetour } from "@/lettres/retour";
 import { estAdresseRefusee } from "@/lettres/refus";
-import { finAuMot, notesUniques, preremplirPassage, type Connu } from "@/lettres/passages";
+import { finAuMot, preremplirPassage, type Connu } from "@/lettres/passages";
+import { AVerifier } from "@/app/(app)/_lettres/a-verifier";
 import { phraseSousLaSignature, texteCarteEnregistree } from "@/app/(app)/_carte/textes";
 import type { EtatLu } from "@/offers/etat-lu";
 
@@ -55,7 +56,6 @@ type Base = {
   finEnquete: string | null;
   entreprise: { nom: string; court: string };
   retour: { href: string; label: string };
-  ancienHref: string;
 };
 
 export type DonneesLettre =
@@ -76,7 +76,8 @@ export type DonneesLettre =
       /** Les passages de la lettre Word selon la base (holes_lettre) ; null : la base ne le dit pas. */
       aCompleterLettre: number | null;
       pret: boolean;
-      bloquee: string | null;
+      /** Ce qui retient la lettre, et le geste de cet écran qui le règle (null : aucun ne la ferait partir). */
+      bloquee: { texte: string; geste: "destinataire" | "texte" | null } | null;
       envoiDirect: { de: string | null } | null;
       mailto: string | null;
       /** Le texte à coller quand le lien de messagerie ne porte que l'objet (lienDeMessagerieLettre). */
@@ -406,6 +407,9 @@ function EcranOuvert({ d }: { d: Lettre }) {
   const attenteRef = useRef<Attente | null>(null);
   // L'adresse de cet écran, pour que « Lettres à imprimer » y ramène (G12).
   const ici = `/chantiers/${d.projectId}/lettre/${d.companyId}`;
+  // « Compléter la carte de … » sous « À vérifier », quand une note demande une information de l'entreprise (l'ancien
+  // encadré « À compléter » menait à sa fiche) ; le retour ramène à cette lettre.
+  const carteDeLEntreprise = { href: avecRetour(`/carte-entreprise/${d.companyId}`, ici), deNom: deNom(d.entreprise.court) };
   const ordresCarte = new Set(d.deCarte.map((c) => c.ordre));
   const carteIncomplete = Boolean(d.carte && !d.carte.complete);
 
@@ -876,10 +880,18 @@ function EcranOuvert({ d }: { d: Lettre }) {
       {d.statut === "preparation" && <p className="mx-3 mt-3 rounded-tuile bg-carte-2 px-4 py-3 text-courant text-encre-2">Elle s&apos;écrit : elle apparaîtra ici d&apos;elle-même.</p>}
       {ouverte && d.bloquee && (d.aCompleter === 0 || d.canal === "telephone") && (
         <p role="status" className="mx-3 mt-3 rounded-tuile bg-presse-fond px-4 py-3 text-courant font-semibold text-presse">
-          {d.bloquee}{" "}
-          <Link href={d.ancienHref} className="inline-flex min-h-12 items-center underline underline-offset-4">
-            Modifier
-          </Link>
+          {d.bloquee.texte}{" "}
+          {/* Le geste de cet écran qui le règle (plus de lien vers l'ancien éditeur). */}
+          {peutModifier && d.bloquee.geste === "destinataire" && (
+            <button type="button" onClick={() => setModifier("actuel")} className="inline-flex min-h-12 items-center underline underline-offset-4">
+              Modifier le destinataire
+            </button>
+          )}
+          {peutModifier && d.bloquee.geste === "texte" && (
+            <button type="button" onClick={() => setCorriger(true)} className="inline-flex min-h-12 items-center underline underline-offset-4">
+              Corriger le texte
+            </button>
+          )}
         </p>
       )}
     </>
@@ -890,7 +902,7 @@ function EcranOuvert({ d }: { d: Lettre }) {
       {/* Sur ordinateur, la page sort de la colonne de lecture (760 px) : la lettre à gauche, comme une page, et à droite ce qui
           la fait partir, avec le bouton en haut. */}
       <div className="lg:relative lg:left-1/2 lg:w-[min(1180px,calc(100vw-var(--menu-largeur,0px)-56px))] lg:-translate-x-1/2">
-        <EnTeteSousPage retour={d.retour} titre={d.canal === "telephone" ? "L'appel" : "La lettre"} action={<BoutonRond icone={Ellipsis} label="Plus : l'éditeur complet, Word" variante="flottant" onClick={() => setPlus(true)} />} />
+        <EnTeteSousPage retour={d.retour} titre={d.canal === "telephone" ? "L'appel" : "La lettre"} action={<BoutonRond icone={Ellipsis} label="Plus : refaire, mettre de côté, Word" variante="flottant" onClick={() => setPlus(true)} />} />
         <Titre d={d} />
         <div className="lg:mt-4 lg:grid lg:grid-cols-[minmax(0,1fr)_400px] lg:items-start lg:gap-7 lg:px-3">
           <div className="min-w-0 lg:order-1">
@@ -913,7 +925,7 @@ function EcranOuvert({ d }: { d: Lettre }) {
               </div>
             )}
             <div className="lg:hidden">
-              <AVerifier notes={d.aVerifier} />
+              <AVerifier notes={d.aVerifier} carte={carteDeLEntreprise} />
             </div>
           </div>
           <aside className="hidden min-w-0 lg:order-2 lg:sticky lg:top-4 lg:flex lg:flex-col lg:gap-3.5">
@@ -925,7 +937,7 @@ function EcranOuvert({ d }: { d: Lettre }) {
               </Carte>
             )}
             <AQui d={d} onModifier={peutModifier ? () => setModifier("actuel") : null} />
-            <AVerifier notes={d.aVerifier} />
+            <AVerifier notes={d.aVerifier} carte={carteDeLEntreprise} />
           </aside>
         </div>
       </div>
@@ -1082,7 +1094,6 @@ function EcranOuvert({ d }: { d: Lettre }) {
 
       <Panneau ouvert={plus} onFermer={() => setPlus(false)} titre="La lettre">
         <div className="flex flex-col">
-          {ouverte && !d.marquee && <OptionLien icone={PenLine} href={d.ancienHref} titre="L'éditeur complet" detail="Tous les textes, le destinataire, la réécriture" />}
           {/* Jamais proposé sur une lettre au courrier à poster : le serveur le refuserait (AU_COURRIER). */}
           {ouverte && !d.marquee && !(d.canal === "courrier" && d.statut === "pret") && (
             <Option
@@ -1190,46 +1201,6 @@ function AQui({ d, onModifier }: { d: Lettre; onModifier: (() => void) | null })
   );
 }
 
-function AVerifier({ notes: brutes }: { notes: string[] }) {
-  // Trois notes au plus, sans répétition ; le reste replié (D3).
-  const notes = notesUniques(brutes);
-  // S'il ne reste rien de vrai, pas de bloc (étape 9, N2).
-  if (notes.length === 0) return null;
-  const premieres = notes.slice(0, 3);
-  const autres = notes.slice(3);
-  const total = notes.length;
-  return (
-    <details className="group/repli mx-3 mt-3 rounded-carte bg-carte shadow-carte lg:mx-0 lg:mt-0">
-      <summary className="flex min-h-14 cursor-pointer list-none items-center gap-3 rounded-carte px-[18px] py-3 text-titre-carte font-bold hover:bg-carte-2/60 [&::-webkit-details-marker]:hidden">
-        <span className="min-w-0 flex-1">{`À vérifier (${total})`}</span>
-        <ChevronDown aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2 transition-transform group-open/repli:rotate-180 motion-reduce:transition-none" />
-      </summary>
-      {notes.length > 0 && <p className="px-[18px] text-second text-encre-2">Notes de l&apos;analyse, pour vous : elles ne partent pas.</p>}
-      <ul className="list-disc px-[18px] pt-1.5 pb-2 pl-9 text-second leading-normal text-encre-2 marker:text-encre-3">
-        {premieres.map((n, i) => (
-          <li key={i} className="mb-1">
-            {n}
-          </li>
-        ))}
-      </ul>
-      {autres.length > 0 && (
-        <details className="px-[18px] pb-3">
-          <summary className="inline-flex min-h-12 cursor-pointer list-none items-center text-[15px] font-bold text-action-texte hover:underline [&::-webkit-details-marker]:hidden">
-            {autres.length > 1 ? `Voir les ${autres.length} autres` : "Voir l'autre"}
-          </summary>
-          <ul className="list-disc pl-[18px] text-second leading-normal text-encre-2 marker:text-encre-3">
-            {autres.map((n, i) => (
-              <li key={i} className="mb-1">
-                {n}
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
-      {autres.length === 0 && <div className="pb-1.5" />}
-    </details>
-  );
-}
 
 // La feuille de la lettre : le fond de carte, un filet ; la lettre se lit comme du texte, jamais dans un champ.
 const PAPIER = "mx-3 rounded-[10px] border border-filet bg-carte px-5 py-5 text-courant leading-[1.75] text-encre shadow-carte lg:mx-0 lg:px-12 lg:py-11";
