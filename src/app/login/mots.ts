@@ -14,11 +14,16 @@ export const IDENTIFIANTS_INCORRECTS = "E-mail ou mot de passe incorrect.";
 /** Le serveur de connexion ne répond pas (réseau coupé, panne 5xx) : rien n'est dit du compte. */
 export const SERVEUR_SANS_REPONSE = "Le serveur de connexion ne répond pas : réessayez.";
 
+/** Trop d'essais de connexion en peu de temps (erreur 429) : rien n'est dit du compte, il suffit d'attendre. */
+export const TROP_DE_TENTATIVES = "Trop de tentatives de connexion : attendez quelques minutes, puis réessayez.";
+
 /**
  * Le message d'une connexion qui échoue : une panne passagère du serveur de connexion (isAuthRetryableFetchError de
- * supabase-js : pas de réponse, ou une erreur 5xx) n'est pas un mauvais mot de passe ; toute autre erreur garde le message
- * d'avant.
+ * supabase-js : pas de réponse, ou une erreur 5xx) n'est pas un mauvais mot de passe, une limite de tentatives atteinte
+ * (429) non plus ; toute autre erreur garde le message d'avant.
  */
 export function messageDeConnexionRefusee(error: unknown): string {
-  return isAuthRetryableFetchError(error) ? SERVEUR_SANS_REPONSE : IDENTIFIANTS_INCORRECTS;
+  if (isAuthRetryableFetchError(error)) return SERVEUR_SANS_REPONSE;
+  if (typeof error === "object" && error !== null && (error as { status?: unknown }).status === 429) return TROP_DE_TENTATIVES;
+  return IDENTIFIANTS_INCORRECTS;
 }
