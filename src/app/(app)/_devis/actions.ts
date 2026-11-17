@@ -42,7 +42,7 @@ import { creerDevisVide, type DevisVide } from "@/quotes/vide";
 export type ResultatDevis = { error?: string; message?: string; aConfirmer?: boolean };
 
 /** Ce que rend une écriture des postes qui peut garder la version (question écartée) : la version et l'empreinte à garder. */
-export type ResultatPostes = ResultatDevis & { version?: number; empreinte?: string };
+export type ResultatPostes = ResultatDevis & { version?: number; empreinte?: string; poste?: number };
 
 function rafraichir(companyId: string | undefined, quoteId: string) {
   if (companyId) {
@@ -51,6 +51,8 @@ function rafraichir(companyId: string | undefined, quoteId: string) {
   }
   revalidatePath("/");
   revalidatePath("/chantiers");
+  // La page du devis elle-même (/chantiers/devis/<id>) : relue au prochain rafraîchissement de l'écran.
+  revalidatePath(lienDuDevis(quoteId));
 }
 
 /** Poste sans prix, première issue : donner son prix. `poste` : rang du poste dans le devis ; `version` : celle de l'écran. */
@@ -331,14 +333,18 @@ export async function repondreALaQuestion(
   return { error: r.error, message: r.message, aConfirmer: r.aConfirmer };
 }
 
-/** « Ignorer la question » : elle disparaît, rien d'autre ne change (ni version, ni avertissement). */
+/**
+ * « Ignorer la question » (« Je ne sais pas ») : elle disparaît, rien d'autre ne change ; jamais d'avertissement « Ce devis
+ * est chez le client », jamais aConfirmer. Rend { message, version, empreinte, poste } : l'écran retire la question du poste
+ * `poste` et garde version et empreinte pour son prochain enregistrement. Un second appui rend la même réponse.
+ */
 export async function ignorerLaQuestion(quoteId: string, input: { version: number; poste: number }): Promise<ResultatPostes> {
   const { supabase } = await requireUser();
   if (!UUID_RE.test(String(quoteId))) return { error: "Devis introuvable." };
   const r = await ecarterQuestion(supabase, quoteId, input?.version, input?.poste);
   if ("error" in r && r.error) return { error: r.error };
   rafraichir(r.companyId, quoteId);
-  return { message: r.message, version: r.version, empreinte: r.empreinte };
+  return { message: r.message, version: r.version, empreinte: r.empreinte, poste: r.poste };
 }
 
 /**

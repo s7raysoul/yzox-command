@@ -185,8 +185,10 @@ export function reglerLeDevis(
 }
 
 /**
- * « Ignorer la question » : elle disparaît, rien d'autre ne change ; ni nouvelle version ni avertissement (le client ne
- * voit jamais les questions). Seulement la version que l'écran a lue, jamais un devis signé.
+ * « Ignorer la question » (« Je ne sais pas ») : elle disparaît, rien d'autre ne change ; jamais l'avertissement « Ce devis
+ * est chez le client » (le client ne voit jamais les questions), et la version reste celle qui est chez le client. Seulement
+ * la version que l'écran a lue, jamais un devis signé. Rend la version, l'empreinte des postes et le rang du poste, pour que
+ * l'écran retire la question sans attendre ; un second appui sur une question déjà écartée rend la même réponse.
  */
 export async function ecarterQuestion(supabase: SupabaseClient<Database>, quoteId: string, version: unknown, poste: unknown) {
   if (!Number.isInteger(version)) return { error: "Devis illisible : rechargez la page." };
@@ -196,7 +198,11 @@ export async function ecarterQuestion(supabase: SupabaseClient<Database>, quoteI
   if (quote.version !== version) return { error: DEVIS_CHANGE };
   const positions = readPositions(quote.positions);
   const i = lePoste(positions, poste);
-  if (i === null || !positions[i].question) return { error: "Cette question n'existe plus : rechargez la page." };
+  if (i === null) return { error: "Cette question n'existe plus : rechargez la page." };
+  // Déjà écartée (second appui, écran pas encore relu) : rien à écrire, la même réponse, de quoi mettre l'écran à jour.
+  if (!positions[i].question) {
+    return { message: "Question ignorée.", companyId: quote.company_id, version: quote.version, empreinte: empreinteDesPostes(quote.positions), poste: i };
+  }
   const sans = positions.map((p, j) => {
     if (j !== i) return p;
     const { question: _question, ...reste } = p;
@@ -213,5 +219,5 @@ export async function ecarterQuestion(supabase: SupabaseClient<Database>, quoteI
   if (error) return { error: refusDeLaBase(error) ?? "Enregistrement impossible. Réessayez." };
   if (!saved?.length) return { error: DEVIS_CHANGE };
   // La version et l'empreinte des postes après l'écriture : l'écran les garde pour son prochain enregistrement.
-  return { message: "Question ignorée.", companyId: quote.company_id, version: saved[0].version, empreinte: empreinteDesPostes(saved[0].positions) };
+  return { message: "Question ignorée.", companyId: quote.company_id, version: saved[0].version, empreinte: empreinteDesPostes(saved[0].positions), poste: i };
 }
