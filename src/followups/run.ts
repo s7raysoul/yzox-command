@@ -5,6 +5,7 @@ import { withAcceptLinkLine } from "@/quotes/email";
 import { signePourLaRelance } from "@/quotes/garde-envoi";
 import { canRemindAcceptLink } from "@/quotes/follow-up-link";
 import { GRANTED_DECISIONS, refreshVaudDecisions } from "./camac";
+import { suiviTermine } from "./send";
 import { FOLLOWUP_DAYS, FOLLOWUP_VIEWED_DAYS, MAX_PER_RUN, type FollowUpReason } from "./config";
 import { writeFollowUp, writeQuoteFollowUp } from "./write";
 
@@ -18,10 +19,11 @@ type Candidate = { reason: FollowUpReason; draftId: string } | { reason: "sans_r
 export async function candidateIds(admin: Admin, reason: FollowUpReason): Promise<Candidate[]> {
   const since = new Date(Date.now() - FOLLOWUP_DAYS * 86_400_000).toISOString();
   const ids: string[] = [];
+  const lus = new Map<string, { outcome: string | null; project_id: string; company_id: string }>();
   for (let from = 0; ; from += 1000) {
     let query = admin
       .from("offer_drafts")
-      .select("id, send_error, projects!inner(source, decision)")
+      .select("id, send_error, outcome, project_id, company_id, projects!inner(source, decision)")
       .eq("status", "envoye")
       // Message commun : seule la ligne de l'entreprise signataire est relancée ; un courrier ou un appel n'a pas d'e-mail.
       .eq("group_member", false)
@@ -43,7 +45,10 @@ export async function candidateIds(admin: Admin, reason: FollowUpReason): Promis
       .range(from, from + 999);
     if (error) throw new Error(error.message);
     // Une offre réservée dont l'envoi n'a jamais été confirmé (src/offers/texte-envoi.ts) n'est pas relancée.
-    ids.push(...sansEnvoiEnSuspens(data ?? []).map((d) => d.id));
+    for (const d of sansEnvoiEnSuspens(data ?? [])) {
+      ids.push(d.id);
+      lus.set(d.id, d);
+    }
     if (!data || data.length < 1000) break;
   }
 
@@ -58,7 +63,16 @@ export async function candidateIds(admin: Admin, reason: FollowUpReason): Promis
     if (error) throw new Error(error.message);
     for (const f of data ?? []) if (f.draft_id) done.add(f.draft_id);
   }
-  return ids.filter((id) => !done.has(id)).map((draftId) => ({ reason, draftId }));
+  // Plus de relance à prévoir (gagné, perdu, chantier écarté pour l'entreprise : la règle de la base, suiviTermine) : aucune
+  // rédaction n'est demandée. Sinon la base jette la relance écrite, et l'IA la rédigerait de nouveau chaque matin.
+  const restants = ids.filter((id) => !done.has(id));
+  const termines = new Set<string>();
+  for (let i = 0; i < restants.length; i += 10) {
+    const paquet = restants.slice(i, i + 10);
+    const verdicts = await Promise.all(paquet.map(async (id) => [id, await suiviTermine(admin, lus.get(id)!)] as const));
+    for (const [id, refus] of verdicts) if (refus) termines.add(id);
+  }
+  return restants.filter((id) => !termines.has(id)).map((draftId) => ({ reason, draftId }));
 }
 
 /**
@@ -112,9 +126,21 @@ export async function quoteCandidates(admin: Admin): Promise<Candidate[]> {
  * (envois et devis sans réponse depuis FOLLOWUP_DAYS jours, devis consultés depuis FOLLOWUP_VIEWED_DAYS jours, permis
  * délivrés). Rien n'est envoyé ici.
  */
-export async function runFollowUps(admin: Admin) {
+export async function runFollowUps(
+  admin: Admin,
+  {
+    relireDecisions = refreshVaudDecisions,
+    rediger = writeFollowUp,
+    redigerDevis = writeQuoteFollowUp,
+  }: {
+    /** Les tests passent des faux : aucune lecture des décisions vaudoises, aucun appel à l'IA. */
+    relireDecisions?: typeof refreshVaudDecisions;
+    rediger?: typeof writeFollowUp;
+    redigerDevis?: typeof writeQuoteFollowUp;
+  } = {},
+) {
   const deadline = Date.now() + 11 * 60_000;
-  const decisions = await refreshVaudDecisions(admin, deadline);
+  const decisions = await relireDecisions(admin, deadline);
   const errors = decisions.error ? [decisions.error] : [];
   const base = { checked: decisions.checked, granted: decisions.granted, unknown: decisions.unknown };
   if (!process.env.ANTHROPIC_API_KEY) return { skipped: "Clé API Anthropic manquante.", ...base, errors };
@@ -159,28 +185,32 @@ export async function runFollowUps(admin: Admin) {
           if ("quoteId" in candidate) {
             const quote = quotesById.get(candidate.quoteId);
             if (!quote?.companies) continue;
-            const text = await writeQuoteFollowUp({ quote, company: quote.companies });
+            const text = await redigerDevis({ quote, company: quote.companies });
             // Lien du devis en ligne remis au client, tant qu'il permet de l'accepter (revérifié à l'envoi).
             const body = (await canRemindAcceptLink(admin, quote.id)) ? withAcceptLinkLine(text.body) : text.body;
-            const { error: insertError } = await admin.from("follow_ups").upsert(
-              { quote_id: quote.id, reason, ...text, body, recipient_email: quote.sent_to },
-              { onConflict: "quote_id,reason", ignoreDuplicates: true },
-            );
+            const { data: ecrite, error: insertError } = await admin
+              .from("follow_ups")
+              .upsert({ quote_id: quote.id, reason, ...text, body, recipient_email: quote.sent_to }, { onConflict: "quote_id,reason", ignoreDuplicates: true })
+              .select("id");
             // Signé entre la lecture et l'écriture : la base refuse la relance (YZ010) ; ce n'est pas une erreur, il n'y a rien à relancer.
             if (insertError?.code === "YZ010") continue;
             if (insertError) throw new Error("Enregistrement de la relance impossible.");
+            // Rien d'écrit (déjà là, ou jetée par la base) : pas comptée.
+            if (!ecrite?.length) continue;
           } else {
             const draft = byId.get(candidate.draftId);
             if (!draft?.projects || !draft.companies) continue;
-            const text = await writeFollowUp({ reason, draft, project: draft.projects, company: draft.companies });
-            const { error: insertError } = await admin.from("follow_ups").upsert(
-              { draft_id: draft.id, reason, ...text, recipient_email: draft.recipient_email },
-              { onConflict: "draft_id,reason", ignoreDuplicates: true },
-            );
+            const text = await rediger({ reason, draft, project: draft.projects, company: draft.companies });
+            const { data: ecrite, error: insertError } = await admin
+              .from("follow_ups")
+              .upsert({ draft_id: draft.id, reason, ...text, recipient_email: draft.recipient_email }, { onConflict: "draft_id,reason", ignoreDuplicates: true })
+              .select("id");
             // Signée, gagnée ou perdue entre la lecture et l'écriture : la base refuse la relance (55000, 20261117460000) ; ce
             // n'est pas une erreur, il n'y a plus rien à relancer.
             if (insertError?.code === "55000") continue;
             if (insertError) throw new Error("Enregistrement de la relance impossible.");
+            // Rien d'écrit (déjà là, ou jetée par la base : chantier écarté entre-temps) : pas comptée.
+            if (!ecrite?.length) continue;
           }
           created++;
           if (reason === "permis_delivre") createdGranted++;

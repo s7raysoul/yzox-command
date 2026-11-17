@@ -31,6 +31,8 @@ export function clientLot(
     rpc?: (nom: string, args: Ligne) => { data: unknown; error: unknown };
     /** Un déclencheur de la base, après une modification (ses lignes touchées) : les tests l'imitent. */
     apresModification?: (table: string, valeurs: Ligne, touchees: Ligne[], tables: Record<string, Ligne[]>) => void;
+    /** Un déclencheur avant insertion : false, la ligne est jetée sans erreur (comme un « return null » de la base). */
+    avantInsertion?: (table: string, ligne: Ligne, tables: Record<string, Ligne[]>) => boolean;
   } = {},
 ) {
   const ecritures: { table: string; quoi: "update" | "insert" | "delete"; valeurs?: Ligne; n: number }[] = [];
@@ -46,6 +48,8 @@ export function clientLot(
     from(table: string) {
       const filtres: Filtre[] = [];
       let mode: "lire" | "update" | "insert" | "delete" = "lire";
+      let conflit: string[] | null = null;
+      let debut = 0;
       let valeurs: Ligne | Ligne[] | null = null;
       let compte = false;
       let tete = false;
@@ -54,12 +58,16 @@ export function clientLot(
       const vises = () => lignes().filter((l) => filtres.every((f) => f(l)));
       const executer = () => {
         if (mode === "insert") {
-          const nouvelles = (Array.isArray(valeurs) ? valeurs : [valeurs!]).map((v) => ({ id: `${table}-${lignes().length + 1}`, ...v }));
+          const nouvelles = (Array.isArray(valeurs) ? valeurs : [valeurs!])
+            // upsert ignoreDuplicates : une ligne déjà là (même clé) n'est pas écrite.
+            .filter((v) => !conflit || !lignes().some((l) => conflit!.every((k) => l[k] === v[k])))
+            .filter((v) => options.avantInsertion?.(table, v, tables) ?? true)
+            .map((v) => ({ id: `${table}-${lignes().length + 1}`, ...v }));
           lignes().push(...nouvelles);
           ecritures.push({ table, quoi: "insert", n: nouvelles.length });
           return { data: nouvelles.map((l) => ({ ...l })), error: null, count: nouvelles.length };
         }
-        const v = vises().slice(0, max);
+        const v = vises().slice(debut, max === Infinity ? undefined : debut + max);
         if (mode === "update") {
           for (const l of v) Object.assign(l, valeurs);
           ecritures.push({ table, quoi: "update", valeurs: valeurs as Ligne, n: v.length });
@@ -75,12 +83,15 @@ export function clientLot(
         select: (_c?: string, o?: { count?: string; head?: boolean }) => ((compte = Boolean(o?.count)), (tete = Boolean(o?.head)), b),
         update: (v: Ligne) => ((mode = "update"), (valeurs = v), b),
         insert: (v: Ligne | Ligne[]) => ((mode = "insert"), (valeurs = v), b),
+        upsert: (v: Ligne | Ligne[], o?: { onConflict?: string; ignoreDuplicates?: boolean }) => ((mode = "insert"), (valeurs = v), (conflit = o?.onConflict ? o.onConflict.split(",") : null), b),
         delete: () => ((mode = "delete"), b),
         eq: (k: string, v: unknown) => (filtres.push((l) => l[k] === v), b),
         neq: (k: string, v: unknown) => (filtres.push((l) => l[k] !== v), b),
         is: (k: string, v: unknown) => (filtres.push((l) => (l[k] ?? null) === v), b),
         in: (k: string, v: unknown[]) => (filtres.push((l) => v.includes(l[k])), b),
         lte: (k: string, v: unknown) => (filtres.push((l) => l[k] != null && String(l[k]) <= String(v)), b),
+        lt: (k: string, v: unknown) => (filtres.push((l) => l[k] != null && String(l[k]) < String(v)), b),
+        range: (a: number, z: number) => ((debut = a), (max = z - a + 1), b),
         gte: (k: string, v: unknown) => (filtres.push((l) => l[k] != null && String(l[k]) >= String(v)), b),
         not: (k: string, op: string, v: unknown) => (filtres.push(condition(`${k}.not.${op}.${String(v)}`)), b),
         or: (expr: string) => {
