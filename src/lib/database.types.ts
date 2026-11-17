@@ -1433,6 +1433,26 @@ isOneToOne: false
       referencedColumns: ["project_id"]
     }
                   ]
+                },"relances_postales": {
+                  Row: {
+                    "date_lettre": string | null,"draft_id": string,"id": string,"imprimee_le": string | null,"objet": string | null,"postee_le": string | null,"postee_par": string | null,"prepare_le": string,"prepare_par": string | null,"prochaine_relance_le": string | null,"rang": number,"recipient_address": string | null,"recipient_civilite": string | null,"recipient_name": string | null,"statut": string,"texte": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "date_lettre"?: string | null,"draft_id": string,"id"?: string,"imprimee_le"?: string | null,"objet"?: string | null,"postee_le"?: string | null,"postee_par"?: string | null,"prepare_le"?: string,"prepare_par"?: string | null,"prochaine_relance_le"?: string | null,"rang": number,"recipient_address"?: string | null,"recipient_civilite"?: string | null,"recipient_name"?: string | null,"statut"?: string,"texte": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "date_lettre"?: string | null,"draft_id"?: string,"id"?: string,"imprimee_le"?: string | null,"objet"?: string | null,"postee_le"?: string | null,"postee_par"?: string | null,"prepare_le"?: string,"prepare_par"?: string | null,"prochaine_relance_le"?: string | null,"rang"?: number,"recipient_address"?: string | null,"recipient_civilite"?: string | null,"recipient_name"?: string | null,"statut"?: string,"texte"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "relances_postales_draft_id_fkey"
+      columns: ["draft_id"]
+isOneToOne: false
+      referencedRelation: "offer_drafts"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"tender_dossiers": {
                   Row: {
                     "created_at": string,"error": string | null,"extraction": Json | null,"files": NonNullable<Json>,"input_tokens": number | null,"model": string | null,"output_tokens": number | null,"project_id": string,"status": string,"updated_at": string,"uploaded_by": string | null
@@ -1792,7 +1812,7 @@ isOneToOne: true
                            },
 "lettres_et_offres":
 { Args: { "p_companies"?: (string)[] }; Returns: {
-              "bordereau": string,"bordereau_raison": string,"bordereau_telecharge_le": string,"bordereau_telecharge_prix": number,"canal": string,"carte_manques": (string)[],"commune": string,"company_id": string,"depose_le": string,"devis_numero": string,"dossier": string,"draft_id": string,"envoi_non_confirme": boolean,"envoye_le": string,"envoye_par": string,"famille": string,"famille_ordre": number,"fiche_manques": number,"kind": string,"manque": (string)[],"nom_court": string,"ouverte_le": string,"partie_sorte": string,"passages_lettre": number,"pieces": (string)[],"pieces_manquantes": number,"prete": boolean,"prix_postes": number,"prix_sans_valeur": number,"project_id": string,"questions_parties": boolean,"quote_id": string,"rang": number,"relance_le": string,"relance_proposee": boolean,"relance_sorte": string,"relire_sorte": string,"remise": string,"resultat": string,"sans_destinataire": boolean,"texte_vide": boolean,"titre_court": string,"trous": number,"urgence": string
+              "bordereau": string,"bordereau_raison": string,"bordereau_telecharge_le": string,"bordereau_telecharge_prix": number,"canal": string,"carte_manques": (string)[],"commune": string,"company_id": string,"depose_le": string,"devis_numero": string,"dossier": string,"draft_id": string,"envoi_non_confirme": boolean,"envoye_le": string,"envoye_par": string,"famille": string,"famille_ordre": number,"fiche_manques": number,"kind": string,"manque": (string)[],"nom_court": string,"ouverte_le": string,"partie_sorte": string,"passages_lettre": number,"pieces": (string)[],"pieces_manquantes": number,"prete": boolean,"prix_postes": number,"prix_sans_valeur": number,"project_id": string,"questions_parties": boolean,"quote_id": string,"rang": number,"relance_le": string,"relance_postale_id": string,"relance_proposee": boolean,"relance_sorte": string,"relire_sorte": string,"remise": string,"resultat": string,"sans_destinataire": boolean,"texte_vide": boolean,"titre_court": string,"trous": number,"urgence": string
             }[]
                            },
 "localite_adresse":
@@ -1929,6 +1949,32 @@ isOneToOne: true
                            },
 "regler_collecte_du_matin":
 { Args: { "p_active": boolean,"p_auteur": string }; Returns: Json
+                           },
+"relance_postale_equipe":
+{ Args: Record<PropertyKey, never>; Returns: undefined
+                           },
+"relance_postale_imprimee":
+{ Args: { "p_relance": string }; Returns: Json
+                           },
+"relance_postale_manque":
+{ Args: { "p_id": string }; Returns: string
+                           },
+"relance_postale_modifier":
+{ Args: { "p_modifs": Json,"p_relance": string }; Returns: Json
+                           },
+"relance_postale_postee":
+{ Args: { "p_prochaine"?: string,"p_relance": string }; Returns: Json
+                           },
+"relance_postale_preparer":
+{ Args: { "p_draft": string,"p_objet"?: string,"p_texte": string }; Returns: Json
+                           },
+"relance_postale_retirer":
+{ Args: { "p_relance": string }; Returns: Json
+                           },
+"relance_postale_trous":
+{ Args: { "p_relance"?: string }; Returns: {
+              "bloque": string,"champ": string,"champ_fiche": string,"company_id": string,"contexte": string,"draft_id": string,"indice": number,"jeton": string,"libelle": string,"ordre": number,"project_id": string,"rang": number,"relance_id": string,"zone": string
+            }[]
                            },
 "search_communes":
 { Args: { "p_limit"?: number,"p_term": string }; Returns: {

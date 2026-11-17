@@ -174,7 +174,8 @@ begin
   assert not exists (select 1 from jsonb_array_elements(j -> 'lignes') x where x ->> 'cle' = 'p:00000000-0000-4000-8000-00000000f312'), 'pas Cressier FR';
   assert (select bool_and(x ->> 'canton' = 'NE' and public.commune_cle(x ->> 'commune') = 'cressier') from jsonb_array_elements(j -> 'lignes') x),
     'toutes de Cressier NE';
-  assert j -> 'commune' = jsonb_build_object('commune', 'Cressier', 'canton', 'NE', 'chantiers',
+  -- 20261117320000 : la réponse dit aussi combien sont « termine » (comptés à part).
+  assert (j -> 'commune') - 'termines' = jsonb_build_object('commune', 'Cressier', 'canton', 'NE', 'chantiers',
     (select count(*) from public.projects p where p.canton = 'NE' and public.commune_cle(p.commune) = 'cressier')), format('commune : %s', j -> 'commune');
   assert (j ->> 'total')::int = jsonb_array_length(j -> 'lignes'), 'total';
   assert j -> 'chiffres' -> 'etapes' is not null, 'les nombres de la commune';
@@ -235,7 +236,8 @@ begin
          is not distinct from (select max(note) from public.notes_par_entreprise where project_id = n1 and company_id = p), 'note de P';
   assert (select note from public.map_points(current_date - 5, null::uuid[]) where id = n1)
          is not distinct from (select max(note) from public.notes_par_entreprise where project_id = n1), 'note de toutes';
-  assert (select bool_and(note is null or note >= 4) from public.map_points(current_date - 30, null::uuid[], null, null, 4)), 'note minimale';
+  -- 20261117320000 : la note minimale ne cache que les chantiers Nouveau (ou sans étape).
+  assert (select bool_and(note is null or note >= 4 or coalesce(etape, 'nouveau') <> 'nouveau') from public.map_points(current_date - 30, null::uuid[], null, null, 4)), 'note minimale';
   -- Les mêmes chantiers que l'ancienne (position connue, depuis, canton, sorte), rangés du plus récent au plus ancien.
   assert (select array_agg(id order by id) from public.map_points(current_date - 30, null::uuid[]))
          = (select array_agg(id order by id) from public.map_points(current_date - 30)), 'mêmes chantiers que l''ancienne';
