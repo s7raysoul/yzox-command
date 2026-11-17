@@ -16,6 +16,7 @@ import type { Json } from "@/lib/database.types";
 import { geocodeMissingCompanies } from "@/lib/geocode";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createDraft, gardePourEntreprise } from "@/offers/create";
+import { ACTION_MAX } from "@/kit/durees";
 import { alertMissedBatches, alertNewProjects } from "@/push/send";
 import { cleanupQuotes } from "@/quotes/cleanup";
 import { nettoyerFichiersOrphelins } from "@/companies/fichiers-orphelins";
@@ -138,12 +139,16 @@ export async function uneAutreRedaction(
 }
 
 /**
- * Combien de temps une lettre née d'un « Garder » attend avant sa rédaction : le temps que le message « Gardé » garde
- * « Annuler » à coup sûr (ACTION_MIN, src/kit/message.tsx : dix secondes), plus une marge. Pendant cette attente, la tâche
- * reste en file : « Annuler » la retire (retirerRedactionsEnFile), et le service d'IA n'est jamais appelé ni payé. Le patron ne
- * voit aucune attente de plus : l'écran dit « La lettre se prépare » dès « Garder ».
+ * Combien de temps une lettre née d'un « Garder » attend avant sa rédaction : la durée la plus longue du message « Gardé »
+ * quand le patron ne touche rien (ACTION_MAX, src/kit/durees.ts : trente secondes, la même constante que le message), plus une
+ * marge. Pendant cette attente, la tâche reste en file : « Annuler » la retire (retirerRedactionsEnFile), et le service d'IA
+ * n'est jamais appelé ni payé. Le patron ne voit aucune attente : l'écran dit « La lettre se rédige… » dès « Garder ».
+ * Au-delà (le message tenu par le survol, au plus PAUSE_MAX, ou par le panneau « Changer » ouvert ; le tour, qui garde
+ * « Annuler » jusqu'au geste suivant), la lettre n'attend pas plus : un « Annuler » tardif la retire encore (createDraft et
+ * retirerSiPlusGarde), mais la rédaction a pu être payée. Rare, et accepté (décision du 18.11.2026).
  */
-export const DELAI_AVANT_REDACTION_MS = 12_000;
+export const MARGE_AVANT_REDACTION_MS = 5_000;
+export const DELAI_AVANT_REDACTION_MS = ACTION_MAX + MARGE_AVANT_REDACTION_MS;
 
 /** Une rédaction lancée par « Garder » (une lettre neuve, ou la réécriture d'une lettre jamais touchée) : elle attend. */
 function neeDUnGarder(job: { type: string; payload: unknown }): boolean {

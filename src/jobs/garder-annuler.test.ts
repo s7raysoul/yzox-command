@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { clientLot } from "@/offers/client-lot-essai";
-import { ACTION_MIN } from "@/kit/message";
-import { DELAI_AVANT_REDACTION_MS, executeJob, retirerRedactionsEnFile } from "./run";
+import { ACTION_MAX } from "@/kit/message";
+import { DELAI_AVANT_REDACTION_MS, MARGE_AVANT_REDACTION_MS, executeJob, retirerRedactionsEnFile } from "./run";
 
 // B3 : « Garder » puis « Annuler » : la lettre n'est ni écrite ni payée après l'annulation. Faux client, fausse rédaction
 // (aucun appel à l'IA), fausse attente : aucune base, aucun service.
@@ -44,8 +44,17 @@ function monde(jobs: Ligne[], triage: Ligne[] = [garde()]) {
   return { c, redactions, rediger, maintenant };
 }
 
-test("le délai avant la rédaction couvre les dix secondes d'« Annuler » du message « Gardé »", () => {
-  assert.ok(DELAI_AVANT_REDACTION_MS >= ACTION_MIN, `${DELAI_AVANT_REDACTION_MS} >= ${ACTION_MIN}`);
+test("le délai avant la rédaction couvre la durée la plus longue du message « Gardé » (la même constante, plus une marge)", async () => {
+  const { regleDuMessage } = await import("@/kit/message");
+  // Le message « Gardé » porte « Annuler », sans durée à lui : il part de lui-même au plus tard à regle.max.
+  const regle = regleDuMessage({ annuler: () => {} });
+  assert.equal(regle.max, ACTION_MAX);
+  assert.ok(DELAI_AVANT_REDACTION_MS > regle.max, `${DELAI_AVANT_REDACTION_MS} > ${regle.max}`);
+  assert.equal(DELAI_AVANT_REDACTION_MS, ACTION_MAX + MARGE_AVANT_REDACTION_MS, "lu à la même source : allonger le message allonge l'attente");
+  // Le serveur lit la constante du module pur, jamais une copie.
+  const { readFileSync } = await import("node:fs");
+  assert.match(readFileSync("src/jobs/run.ts", "utf8"), /export const DELAI_AVANT_REDACTION_MS = ACTION_MAX \+ MARGE_AVANT_REDACTION_MS;/);
+  assert.match(readFileSync("src/kit/message.tsx", "utf8"), /import \{ ACTION_MAX, ACTION_MIN, DUREE_SANS_ACTION, PAUSE_MAX \} from "\.\/durees";/);
 });
 
 test("« Annuler » pendant l'attente : la tâche est retirée, rien n'est rédigé ni payé, aucune lettre", async () => {
