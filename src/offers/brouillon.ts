@@ -69,7 +69,7 @@ export async function enregistrerBrouillon(
   formData: FormData,
   { envoyer }: { envoyer?: Transport } = {},
 ): Promise<{ resultat: Etat; projectId: string | null }> {
-  if (!UUID_RE.test(draftId)) return { resultat: { error: "Brouillon introuvable." }, projectId: null };
+  if (!UUID_RE.test(draftId)) return { resultat: { error: "Lettre ou offre introuvable : rechargez la page." }, projectId: null };
   const { data: draft } = await supabase
     .from("offer_drafts")
     .select("project_id, company_id, kind, channel, content, status, sent_at, send_error, outcome, next_action_on, recipient_email, updated_at, projects(kind, offer_deadline, inquiry_end)")
@@ -97,7 +97,7 @@ export async function enregistrerBrouillon(
   // « Renvoyer » n'est demandé que par un éditeur ouvert sur un brouillon déjà parti. Un ancien onglet ouvert avant l'envoi
   // demande « send » : rien n'est écrit (son statut rouvrirait le brouillon) et rien ne repart.
   const resend = intent === "resend" && Boolean(draft.sent_at);
-  if (intent === "send" && draft.sent_at) return { resultat: { error: "Ce brouillon est déjà parti : rechargez la page pour le voir." }, projectId: null };
+  if (intent === "send" && draft.sent_at) return { resultat: { error: `${draft.kind === "offre" ? "Cette offre" : "Cette lettre"} est déjà partie : rechargez la page pour la voir.` }, projectId: null };
   // Lettre par la poste ou par téléphone (accord du 16.11.2026) : jamais d'e-mail, rien n'est écrit avant de le dire.
   const horsEmail = Boolean(draft.channel) && draft.channel !== "email";
   if (sending && horsEmail) return { resultat: { error: PAS_PAR_EMAIL }, projectId: null };
@@ -218,7 +218,7 @@ function refusEcarter(d: { status: string; sent_at: string | null; send_error: s
 
 /** Écarte un brouillon (il quitte « À valider » sans être envoyé) ; jamais une offre marquée. */
 export async function ecarterBrouillon(supabase: Client, draftId: string): Promise<Etat> {
-  if (!UUID_RE.test(draftId)) return { error: "Brouillon introuvable." };
+  if (!UUID_RE.test(draftId)) return { error: "Lettre ou offre introuvable : rechargez la page." };
   const { data: draft } = await supabase.from("offer_drafts").select("status, sent_at, send_error, depose_le").eq("id", draftId).maybeSingle();
   const avant = refusEcarter(draft);
   if (avant || !draft) return { error: avant ?? DISPARUE };
@@ -227,7 +227,7 @@ export async function ecarterBrouillon(supabase: Client, draftId: string): Promi
     supabase.from("offer_drafts").update({ status: "ignore" }).eq("id", draftId).in("status", ["brouillon", "pret"]).is("depose_le", null),
     draft.send_error,
   ).select("id");
-  if (error) return { error: "Impossible d'écarter ce brouillon." };
+  if (error) return { error: "Impossible de la mettre de côté : réessayez." };
   if (data?.length) return { message: "Écarté." };
   // Rien d'écrit : on relit l'offre pour dire ce qui s'est vraiment passé entre-temps.
   const { data: apres } = await supabase.from("offer_drafts").select("status, sent_at, send_error, depose_le").eq("id", draftId).maybeSingle();
@@ -241,12 +241,12 @@ export const CHANTIER_ECARTE = "Ce chantier est écarté pour cette entreprise :
  * avait (brouillon ou prête), seulement si elle est toujours mise de côté et n'est jamais partie. Rien ne part.
  */
 export async function reprendreBrouillon(supabase: Client, draftId: string, statutAvant: string): Promise<Etat> {
-  if (!UUID_RE.test(draftId)) return { error: "Brouillon introuvable." };
+  if (!UUID_RE.test(draftId)) return { error: "Lettre ou offre introuvable : rechargez la page." };
   const statut = statutAvant === "pret" ? "pret" : "brouillon";
   // Le Tri a écarté ce chantier pour cette entreprise (ou ne l'a gardé que pour d'autres) : la lettre ne revient pas, sinon le
   // rail la dirait « Gardé » contre la décision. Une lecture manquée : rien n'est repris.
   const { data: lettre } = await supabase.from("offer_drafts").select("project_id, company_id").eq("id", draftId).maybeSingle();
-  if (!lettre) return { error: "Brouillon introuvable." };
+  if (!lettre) return { error: "Lettre ou offre introuvable : rechargez la page." };
   const { data: tri, error: erreurTri } = await supabase.from("project_company_triage").select("project_id, company_id, decision, cochees").eq("project_id", lettre.project_id);
   if (erreurTri) return { error: "Lecture de la décision impossible. Réessayez." };
   const decision = decisionPour((tri ?? []) as LigneTri[], lettre.company_id)?.decision;

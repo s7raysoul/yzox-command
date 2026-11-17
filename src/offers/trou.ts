@@ -32,8 +32,8 @@ export async function remplirUnTrou(
   valeur: string,
   retirer?: boolean,
 ): Promise<ResultatTrou> {
-  if (!UUID_RE.test(draftId)) return { error: "Brouillon introuvable." };
-  if (!trou || typeof trou !== "object") return { error: "Trou introuvable : rechargez la page." };
+  if (!UUID_RE.test(draftId)) return { error: "Lettre introuvable : rechargez la page." };
+  if (!trou || typeof trou !== "object") return { error: "Passage introuvable : rechargez la page." };
   const champ = trou.champ as TrouChamp;
   const indice = trou.indice ?? null;
   if (
@@ -46,7 +46,7 @@ export async function remplirUnTrou(
     !trou.jeton.startsWith("[") ||
     !jetonSeul(trou.jeton)
   ) {
-    return { error: "Trou introuvable : rechargez la page." };
+    return { error: "Passage introuvable : rechargez la page." };
   }
   if (typeof valeur !== "string") return { error: "Écrivez la réponse." };
   const reponse = valeur.trim();
@@ -54,17 +54,17 @@ export async function remplirUnTrou(
     if (!reponse) return { error: "Écrivez la réponse." };
     if (reponse.length > MAX_TEXTE) return { error: "La réponse est trop longue (2'000 caractères au plus)." };
   }
-  if (passagesACompleter(reponse).length > 0) return { error: "Écrivez la réponse, pas un nouveau trou." };
+  if (passagesACompleter(reponse).length > 0) return { error: "Écrivez la réponse, pas un nouveau passage entre crochets." };
   const cible = { champ, indice, rang: trou.rang, jeton: trou.jeton };
 
   if (retirer) {
     // Seule une formule de signature se retire (draft_holes la reconnaît) : un autre trou demande sa réponse.
     const { data: holes, error } = await supabase.rpc("draft_holes", { p_draft: draftId });
-    if (error) return { error: "Vérification du trou impossible : réessayez." };
+    if (error) return { error: "Vérification du passage impossible : réessayez." };
     const signature = (holes ?? []).some(
       (h) => h.champ === champ && (h.indice ?? null) === indice && h.rang === trou.rang && h.jeton === trou.jeton && h.champ_fiche === "signature",
     );
-    if (!signature) return { error: "Ce trou ne se retire pas : écrivez la réponse." };
+    if (!signature) return { error: "Ce passage ne se retire pas : écrivez la réponse." };
   }
 
   const { data: draft } = await supabase
@@ -72,10 +72,10 @@ export async function remplirUnTrou(
     .select("project_id, company_id, status, content, updated_at")
     .eq("id", draftId)
     .maybeSingle();
-  if (!draft) return { error: "Brouillon introuvable." };
+  if (!draft) return { error: "Lettre introuvable : rechargez la page." };
   if (draft.status !== "brouillon" && draft.status !== "pret") return { error: "Ce brouillon n'est plus ouvert." };
   const content = remplirTrou(draft.content as unknown as OfferContent, cible, reponse, { retirer: Boolean(retirer) });
-  if (!content) return { error: "Ce trou a changé entre-temps : rechargez la page." };
+  if (!content) return { error: "Ce passage a changé entre-temps : rechargez la page." };
 
   const { data: written, error } = await supabase
     .from("offer_drafts")
@@ -84,11 +84,11 @@ export async function remplirUnTrou(
     .eq("updated_at", draft.updated_at)
     .select("id");
   if (error) return { error: "Enregistrement impossible : réessayez." };
-  if (!written?.length) return { error: "Le brouillon a changé entre-temps : rechargez la page." };
+  if (!written?.length) return { error: "La lettre a changé entre-temps : rechargez la page." };
 
   const { data: left } = await supabase.rpc("draft_holes", { p_draft: draftId });
   return {
-    message: retirer ? "Trou retiré." : "Trou rempli.",
+    message: retirer ? "Passage retiré." : "Passage complété.",
     restants: left?.length ?? undefined,
     ecrit: { projectId: draft.project_id, companyId: draft.company_id },
   };
