@@ -54,7 +54,7 @@ import { LieuEntete } from "@/app/(app)/(coque)/projets/[id]/lieu-entete";
 import { LieuRefresh } from "@/app/(app)/(coque)/projets/[id]/lieu-refresh";
 import { BarreChantier, PreparerPour, RemettreATrier } from "./barre";
 import { LaLettre } from "./la-lettre";
-import { montantDeLaLigne } from "@/chantiers/montant-ligne";
+import { montantDeLaLigne, sansDevisPerduEnSigne } from "@/chantiers/montant-ligne";
 import { DossierAppelOffres } from "./dossier-ao";
 import { entreprisesPourLeChiffrage } from "./chiffrage-pour";
 import { phraseResultat } from "@/app/(app)/_offre/resultat";
@@ -263,7 +263,10 @@ export default async function ChantierPage({ params, searchParams }: Params) {
   const devisLigne = ligne?.quoteId ? fiche.devis.find((q) => q.id === ligne.quoteId) : null;
   // Jamais « /entreprises/undefined/… » : sans entreprise connue pour ce devis, pas de lien.
   const entrepriseDevis = devisLigne?.company_id ?? ligne?.entreprises[0];
-  const devisHref = ligne?.quoteId && entrepriseDevis ? lienDuDevis(ligne.quoteId) : null;
+  // Signé par une lettre ou une offre avec un devis perdu sur la ligne : pas de « Ouvrir le devis » vers ce devis perdu
+  // (sansDevisPerduEnSigne, vu au navigateur, finitions du lot 8).
+  const quoteIdDeLaLigne = ligne ? sansDevisPerduEnSigne(ligne).quoteId : null;
+  const devisHref = quoteIdDeLaLigne && entrepriseDevis ? lienDuDevis(quoteIdDeLaLigne) : null;
   // Une entreprise dont l'IA écrit déjà la lettre n'est pas « à préparer » : le bouton du bas dit que la rédaction est en cours.
   const aPreparer =
     ligne?.etape === "garde" && !ligne.lettre && !message
