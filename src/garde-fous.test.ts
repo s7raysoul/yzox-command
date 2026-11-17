@@ -134,7 +134,6 @@ test("§ 14.2 n° 6 : la coque n'importe jamais le kit figé de la vitrine", { s
 // d'enregistrement de la dictée (inchangé depuis la v3.3, figé avec l'espace client par le § 2.2), à acter par le chef de projet.
 const ROUGE_PERMIS = [
   /^src\/components\/ui\/(badge|deadline|bande|cote|dictation-button)\.tsx$/,
-  /^src\/app\/\(app\)\/\(coque\)\/a-valider\/[^/]+$/,
   /^src\/app\/\(app\)\/\(coque\)\/projets\/\[id\]\/offre\/\[companyId\]\/trous\.tsx$/,
 ];
 

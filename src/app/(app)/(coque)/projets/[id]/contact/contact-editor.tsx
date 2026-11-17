@@ -17,7 +17,7 @@ import { ScoreBars } from "@/components/ui/score";
 import { PLACEHOLDER_ERROR, contactMailto, placeholderCount, sentTexts, type ContactContent } from "@/contacts/content";
 import { shortDate } from "@/lib/format";
 import { isEmail } from "@/lib/validation";
-import { ConfirmSendDialog } from "../../../a-valider/send-controls";
+import { ConfirmSendDialog } from "./send-controls";
 import { lowerFirst } from "@/lib/libelles";
 import { ReturnCheck, rememberOutbound } from "../../../tri/return-check";
 import { useRefreshWhile } from "../../../tri/use-refresh-while";
