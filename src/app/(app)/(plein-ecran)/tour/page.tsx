@@ -34,8 +34,8 @@ export default async function TourPage() {
         jour={jour}
         tour={tour?.decisions ?? []}
         encore={tour?.encore ?? []}
-        // Le nombre de Nouveau, celui de la phrase du matin et de la carte « À trier » (relu après chaque geste).
-        reste={chiffres ? chiffres.offresADecider + chiffres.aTrier : null}
+        // Les nombres de la phrase du matin : les chantiers à trier, les appels d'offres à décider (relus après chaque geste).
+        reste={chiffres ? { aTrier: chiffres.aTrier, offres: chiffres.offresADecider } : null}
         entreprises={entreprises}
         lu={Boolean(tour)}
       />

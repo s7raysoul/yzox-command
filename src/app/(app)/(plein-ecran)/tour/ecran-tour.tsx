@@ -24,6 +24,7 @@ import { Bouton, BoutonLien } from "@/kit/bouton";
 import { cn } from "@/kit/cn";
 import { iconeDuMetier } from "@/kit/icone-entreprise";
 import { couperAuMot, NoteChiffre } from "@/kit/notes";
+import { hauteurAReserver } from "../../_outils/reserve-barre";
 import { useDecisions, type EntrepriseCourte, type ListeDecidable } from "../../_decisions/decisions";
 import { notesADecider } from "../../_decisions/raison";
 
@@ -45,8 +46,9 @@ export function EcranTour({
   tour: DecisionDuTour[];
   /** Ce qui reste à décider dans la lecture (relue après chaque geste) : une décision prise ailleurs se saute. */
   encore: string[];
-  /** Le nombre de Nouveau (phrase du matin, carte « À trier ») ; null : lecture manquée. */
-  reste: number | null;
+  /** Les nombres de la phrase du matin (chantiers à trier, appels d'offres à décider), relus après chaque geste ; null : lecture
+   * manquée (la fin ne dit alors aucun nombre, jamais « Tout est trié »). */
+  reste: { aTrier: number; offres: number } | null;
   entreprises: EntrepriseCourte[];
   lu: boolean;
 }) {
@@ -72,15 +74,21 @@ export function EcranTour({
   if (!lu) {
     return (
       <Cadre etat={null}>
-        <Fin titre="Le tour n'a pas pu être préparé." texte="Les chantiers n'ont pas pu être lus. Rien n'est perdu : revenez à l'accueil et réessayez." passees={null} reste={0} />
+        <Fin titre="Le tour n'a pas pu être préparé." texte="Les chantiers n'ont pas pu être lus. Rien n'est perdu : revenez à l'accueil et réessayez." passees={null} liste={false} reussi={false} />
       </Cadre>
     );
   }
   if (decisions.length === 0 || estFini(etat) || !enCours) {
-    const fin = texteFin({ reste: reste ?? 0, passees: etat.passees.length, vide: decisions.length === 0 });
+    const fin = texteFin({ reste: reste?.aTrier ?? 0, offres: reste?.offres ?? 0, passees: etat.passees.length, vide: decisions.length === 0 });
     return (
       <Cadre etat={decisions.length === 0 ? null : etat}>
-        <Fin titre={fin.titre} texte={fin.texte} passees={fin.passees} reste={reste ?? 0} />
+        <Fin
+          titre={fin.titre}
+          texte={reste ? fin.texte : "Ce qui reste attend dans la liste."}
+          passees={fin.passees}
+          liste={!reste || reste.aTrier + reste.offres > 0}
+          reussi
+        />
       </Cadre>
     );
   }
@@ -90,7 +98,11 @@ export function EcranTour({
   const index = etat.position;
   const boutons = boutonsDuTour(enCours.sorte, plusTardPossible(ligne));
   const choisie = idChoisie ? (entreprises.find((e) => e.id === idChoisie)?.court ?? null) : null;
-  const texteQuestion = questionDuTour(enCours.sorte, { choisie, cochees: noms(cochees(ligne)) });
+  // Les entreprises que le geste coche d'avance, dans l'ordre de la carte (la meilleure note d'abord).
+  const noteDe = new Map(ligne.notes.map((n) => [n.entreprise, n.note ?? -1]));
+  const ids = [...cochees(ligne)].sort((a, b) => (noteDe.get(b) ?? -1) - (noteDe.get(a) ?? -1));
+  const toutLeGroupe = entreprises.length > 2 && entreprises.every((e) => ids.includes(e.id));
+  const texteQuestion = questionDuTour(enCours.sorte, { choisie, cochees: noms(ids), toutLeGroupe });
   const ecrit = Boolean(place);
   const erreur = erreurDe(ligne.cle);
   // La base dit « encore à décider » (la règle de Nouveau) ; le module des décisions refuse un geste quand aucune entreprise de
@@ -101,47 +113,47 @@ export function EcranTour({
   return (
     <Cadre etat={etat}>
       <CarteDecision ligne={ligne} jour={jour} entreprises={entreprises} idChoisie={idChoisie} />
-      <h2 ref={question} tabIndex={-1} className="px-5 pt-6 text-[24px] leading-tight font-bold tracking-[-0.01em] text-encre outline-none">
+      <h2 ref={question} tabIndex={-1} className="px-5 pt-6 text-[24px] leading-tight font-bold tracking-[-0.01em] text-balance text-encre outline-none lg:px-1 lg:pt-8 lg:text-[28px]">
         {texteQuestion}
       </h2>
       {erreur && (
-        <p role="alert" className="mx-5 mt-2 text-courant font-semibold text-erreur">
+        <p role="alert" className="mx-5 mt-2 text-courant font-semibold text-erreur lg:mx-1">
           {erreur}
         </p>
       )}
-      {sansGeste && <p className="mx-5 mt-2 text-courant text-encre-2">{TEXTE_SANS_GESTE}</p>}
-      {/* Les réponses en bas, sous le pouce ; elles restent visibles sur une petite hauteur d'écran. */}
+      {sansGeste && <p className="mx-5 mt-2 text-courant text-encre-2 lg:mx-1">{TEXTE_SANS_GESTE}</p>}
+      {/* Les réponses sous le pouce (voir Reponses) ; sur ordinateur, juste sous la question. */}
       {sansGeste ? (
-        <div className="sticky bottom-0 mt-auto flex flex-col gap-2.5 bg-fond px-4 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+        <Reponses>
           {ligne.projectId && (
-            <BoutonLien href={`/chantiers/${ligne.projectId}?depuis=accueil`} large variante="secondaire" className="min-h-14 text-[18px]">
+            <BoutonLien href={`/chantiers/${ligne.projectId}?depuis=accueil`} large variante="secondaire" className={cn(GRAND, "lg:flex-1")}>
               Ouvrir le chantier
             </BoutonLien>
           )}
-          <Bouton large className="min-h-14 text-[18px]" onClick={() => setEtat(passer(etat, ligne.cle))}>
+          <Bouton large className={cn(GRAND, "lg:flex-1")} onClick={() => setEtat(passer(etat, ligne.cle))}>
             Suivante
           </Bouton>
-        </div>
+        </Reponses>
       ) : (
-      <div className="sticky bottom-0 mt-auto flex flex-col gap-2.5 bg-fond px-4 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
-        <Bouton large className="min-h-14 text-[18px]" disabled={ecrit} onClick={() => garder(ligne, index, liste)}>
-          {boutons.oui}
-        </Bouton>
-        <div className="flex gap-2.5">
-          <Bouton large variante="secondaire" className="min-h-14 flex-1 text-[18px]" disabled={ecrit} onClick={() => ecarter(ligne, index, liste)}>
-            {boutons.non}
+        <Reponses>
+          <Bouton large className={cn(GRAND, "lg:flex-[1.3]")} disabled={ecrit} onClick={() => garder(ligne, index, liste)}>
+            {boutons.oui}
           </Bouton>
-          <Bouton
-            large
-            variante="secondaire"
-            className="min-h-14 flex-1 text-[18px]"
-            disabled={ecrit}
-            onClick={() => (boutons.troisieme.geste === "plus_tard" ? plusTard(ligne, index, liste) : setEtat(passer(etat, ligne.cle)))}
-          >
-            {boutons.troisieme.texte}
-          </Bouton>
-        </div>
-      </div>
+          <div className="flex gap-2.5 lg:flex-[2]">
+            <Bouton large variante="secondaire" className={cn(GRAND, "flex-1")} disabled={ecrit} onClick={() => ecarter(ligne, index, liste)}>
+              {boutons.non}
+            </Bouton>
+            <Bouton
+              large
+              variante="secondaire"
+              className={cn(GRAND, "flex-1")}
+              disabled={ecrit}
+              onClick={() => (boutons.troisieme.geste === "plus_tard" ? plusTard(ligne, index, liste) : setEtat(passer(etat, ligne.cle)))}
+            >
+              {boutons.troisieme.texte}
+            </Bouton>
+          </div>
+        </Reponses>
       )}
     </Cadre>
   );
@@ -150,32 +162,73 @@ export function EcranTour({
 /** Une ligne du tour sur laquelle le module des décisions n'a plus de geste (toutes les entreprises de l'écran ont décidé). */
 export const TEXTE_SANS_GESTE = "Vos entreprises ont déjà décidé pour ce chantier : rien à décider d'ici. Ouvrez-le pour voir où il en est.";
 
+/** Les gros boutons du tour : 56 px, 18 px. */
+const GRAND = "min-h-14 text-[18px]";
+
+/**
+ * Les réponses. Téléphone : une barre fixée en bas, sous le pouce, qui ne bouge jamais d'une décision à l'autre ; elle réserve sa
+ * hauteur (--barre-actions-reserve, comme la barre d'actions du kit) : le message « … Annuler » se pose au-dessus d'elle, sans
+ * cacher « Non, écarter » ni « Plus tard » de la décision suivante, et la carte ne passe jamais dessous. Ordinateur : une rangée
+ * juste sous la question (l'œil ne traverse pas l'écran), rien de réservé.
+ */
+function Reponses({ children }: { children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const barre = ref.current;
+    if (!barre) return;
+    const racine = document.documentElement;
+    const mesurer = () => {
+      const style = getComputedStyle(barre);
+      if (style.position === "fixed") racine.style.setProperty("--barre-actions-reserve", `${hauteurAReserver(barre.offsetHeight, parseFloat(style.paddingBottom) || 0, 16)}px`);
+      else racine.style.removeProperty("--barre-actions-reserve");
+    };
+    mesurer();
+    const observateur = new ResizeObserver(mesurer);
+    observateur.observe(barre);
+    return () => {
+      observateur.disconnect();
+      racine.style.removeProperty("--barre-actions-reserve");
+    };
+  }, []);
+  return (
+    <div
+      ref={ref}
+      className="fixed inset-x-0 bottom-0 z-20 flex flex-col gap-2.5 bg-fond px-[max(1rem,env(safe-area-inset-right))] pt-3 pb-[calc(1rem+env(safe-area-inset-bottom))] lg:static lg:mt-6 lg:flex-row lg:bg-transparent lg:px-0 lg:pt-0 lg:pb-0"
+    >
+      {children}
+    </div>
+  );
+}
+
 /** Le haut du tour (« Quitter », « 4 sur 12 », la barre d'avancement), puis l'écran ; etat null : ni nombre ni barre. */
 function Cadre({ etat, children }: { etat: ReturnType<typeof debutTour> | null; children: React.ReactNode }) {
   return (
-    <div className="flex min-h-[calc(100dvh-env(safe-area-inset-top)-1.5rem)] flex-1 flex-col">
-      <div className="flex items-center gap-3 px-4 pt-2">
-        {/* « Quitter » toujours visible : ce qui est décidé reste décidé, le reste attend dans les listes. */}
-        <Link
-          href="/"
-          className="inline-flex min-h-12 items-center gap-1.5 rounded-full bg-carte pr-4 pl-3 text-courant font-bold text-encre shadow-carte hover:bg-carte-2 focus-visible:outline-3 focus-visible:outline-focus"
-        >
-          <X aria-hidden className="size-5 stroke-2" />
-          Quitter
-        </Link>
+    <div className="flex flex-1 flex-col lg:mx-auto lg:w-full lg:max-w-[640px] lg:pt-8">
+      {/* Le haut reste collé en haut quand une longue carte fait défiler l'écran : « Quitter » toujours à portée. */}
+      <div className="sticky top-0 z-10 -mt-[env(safe-area-inset-top)] bg-fond pt-[env(safe-area-inset-top)] pb-1 lg:static lg:mt-0">
+        <div className="flex items-center gap-3 px-4 pt-2 lg:px-0">
+          {/* « Quitter » toujours visible : ce qui est décidé reste décidé, le reste attend dans les listes. */}
+          <Link
+            href="/"
+            className="inline-flex min-h-12 items-center gap-1.5 rounded-full bg-carte pr-4 pl-3 text-courant font-bold text-encre shadow-carte hover:bg-carte-2 focus-visible:outline-3 focus-visible:outline-focus"
+          >
+            <X aria-hidden className="size-5 stroke-2" />
+            Quitter
+          </Link>
+          {etat && etat.cles.length > 0 && (
+            <span aria-live="polite" className="ml-auto text-courant font-bold text-encre-2 tabular-nums">
+              {texteAvancement(etat)}
+            </span>
+          )}
+        </div>
         {etat && etat.cles.length > 0 && (
-          <span aria-live="polite" className="ml-auto text-courant font-bold text-encre-2 tabular-nums">
-            {texteAvancement(etat)}
-          </span>
+          <div aria-hidden className="flex gap-1 px-4 pt-3.5 lg:px-0">
+            {traits(etat).map((t, k) => (
+              <i key={k} className={cn("h-[5px] flex-1 rounded-full", t === "fait" ? "bg-action" : t === "courant" ? "bg-encre" : "bg-carte-2")} />
+            ))}
+          </div>
         )}
       </div>
-      {etat && etat.cles.length > 0 && (
-        <div aria-hidden className="flex gap-1 px-4 pt-3.5">
-          {traits(etat).map((t, k) => (
-            <i key={k} className={cn("h-[5px] flex-1 rounded-full", t === "fait" ? "bg-action" : t === "courant" ? "bg-encre" : "bg-carte-2")} />
-          ))}
-        </div>
-      )}
       {children}
     </div>
   );
@@ -193,26 +246,28 @@ function CarteDecision({ ligne, jour, entreprises, idChoisie }: { ligne: LigneCh
   const raison = idChoisie ? notes[0]?.raison : null;
   const qui = ligne.architecte?.trim() || ligne.client?.trim() || null;
   return (
-    <article className="mx-4 mt-[18px] rounded-[28px] bg-carte px-5 pt-5 pb-[18px] shadow-carte">
+    <article className="mx-4 mt-[18px] rounded-[28px] bg-carte px-5 pt-5 pb-[18px] shadow-carte lg:mx-0 lg:mt-6 lg:px-8 lg:pt-7 lg:pb-6">
       <div className="flex items-center justify-between gap-2.5 text-[15px] font-semibold text-encre-2">
         <span className="min-w-0">{sorteEnClair(ligne)}</span>
         {echeance && (
           <span className={cn("shrink-0 rounded-full px-3 py-1 font-bold whitespace-nowrap", echeance.presse ? "bg-presse-fond text-presse" : "bg-carte-2 text-encre")}>{echeance.texte}</span>
         )}
       </div>
-      <h1 className="mt-2.5 text-[30px] leading-[1.1] font-extrabold tracking-[-0.02em] text-encre [overflow-wrap:anywhere]">{lieu}</h1>
+      <h1 className="mt-2.5 text-[30px] leading-[1.1] font-extrabold tracking-[-0.02em] text-encre [overflow-wrap:anywhere] lg:text-[36px]">{lieu}</h1>
       {objet && objet !== lieu && <p className="mt-2 text-[17px] leading-[1.45] text-encre">{objet.replace(/\.?$/, ".")}</p>}
       {notes.length > 0 && (
-        <ul className="flex flex-wrap gap-2 pt-3.5" aria-label="Entreprises concernées et leur note">
+        // Des étiquettes à lire, pas à toucher : 36 px suffisent, et deux tiennent côte à côte à 390 px (avec « Toutes », les cinq
+        // entreprises restent sur trois lignes au lieu de cinq, et la question reste à l'écran).
+        <ul className="flex flex-wrap gap-1.5 pt-3.5" aria-label="Entreprises concernées et leur note">
           {notes.map((n) => {
             const e = parId.get(n.entreprise);
             const Icone = e ? iconeDuMetier(e.material) : null;
             return (
               <li
                 key={n.entreprise}
-                className={cn("inline-flex min-h-11 items-center gap-2 rounded-full py-1.5 pr-2 pl-3.5 text-courant font-semibold", (n.note ?? 0) >= 4 ? "bg-action-douce text-action-texte" : "bg-carte-2 text-encre")}
+                className={cn("inline-flex min-h-9 items-center gap-1.5 rounded-full py-1 pr-1.5 pl-2.5 text-[15px] font-semibold", (n.note ?? 0) >= 4 ? "bg-action-douce text-action-texte" : "bg-carte-2 text-encre")}
               >
-                {Icone && <Icone aria-hidden className="size-5 stroke-2" />}
+                {Icone && <Icone aria-hidden className="size-[18px] shrink-0 stroke-2" />}
                 {e?.court ?? n.nomCourt}
                 <NoteChiffre note={n.note} className="bg-carte" />
               </li>
@@ -232,33 +287,36 @@ function CarteDecision({ ligne, jour, entreprises, idChoisie }: { ligne: LigneCh
 }
 
 /** La fin (capture d-tel-4d) : « Le plus pressé est fait. », ce qui reste, puis « Revenir à l'accueil » et « Voir la liste ». */
-function Fin({ titre, texte, passees, reste }: { titre: string; texte: string; passees: string | null; reste: number }) {
+function Fin({ titre, texte, passees, liste, reussi }: { titre: string; texte: string; passees: string | null; liste: boolean; reussi: boolean }) {
   const titreRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     titreRef.current?.focus();
   }, []);
   return (
     <>
-      <div className="px-6 pt-10">
-        <span className="mb-[22px] flex size-[72px] items-center justify-center rounded-full bg-action text-sur-action">
-          <Check aria-hidden className="size-[34px] stroke-[2.6]" />
-        </span>
-        <h1 ref={titreRef} tabIndex={-1} className="text-[30px] leading-[1.1] font-extrabold tracking-[-0.02em] text-encre outline-none">
+      <div className="px-6 pt-10 lg:px-1">
+        {/* Le rond coché seulement quand le tour est vraiment fait : jamais sur une lecture manquée. */}
+        {reussi && (
+          <span className="mb-[22px] flex size-[72px] items-center justify-center rounded-full bg-action text-sur-action">
+            <Check aria-hidden className="size-[34px] stroke-[2.6]" />
+          </span>
+        )}
+        <h1 ref={titreRef} tabIndex={-1} className="text-[30px] leading-[1.1] font-extrabold tracking-[-0.02em] text-encre outline-none lg:text-[36px]">
           {titre}
         </h1>
         <p className="mt-3 text-[18px] leading-[1.45] text-encre-2">{texte}</p>
         {passees && <p className="mt-2 text-courant text-encre-2">{passees}</p>}
       </div>
-      <div className="sticky bottom-0 mt-auto flex flex-col gap-2.5 bg-fond px-4 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
-        <BoutonLien href="/" large className="min-h-14 text-[18px]">
+      <Reponses>
+        <BoutonLien href="/" large className={cn(GRAND, "lg:flex-1")}>
           Revenir à l&apos;accueil
         </BoutonLien>
-        {reste > 0 && (
-          <BoutonLien href="/chantiers?etape=nouveau" large variante="secondaire" className="min-h-14 text-[18px]">
+        {liste && (
+          <BoutonLien href="/chantiers?etape=nouveau" large variante="secondaire" className={cn(GRAND, "lg:flex-1")}>
             Voir la liste
           </BoutonLien>
         )}
-      </div>
+      </Reponses>
     </>
   );
 }

@@ -1730,12 +1730,20 @@ choisit et range (`tour_du_jour`, `lireTourDuJour`) ; le bouton lit son total, l
 le même nombre. Une ligne sur laquelle le module des décisions n'aurait plus de geste le dit (« Ouvrir le chantier »,
 « Suivante ») au lieu de montrer des boutons sans effet.
 
-- En haut : « Quitter » (pastille blanche, toujours visible) et « 4 sur 12 » ; la barre d'avancement (traits de 5 px : faits en
-  `action`, celui en cours à l'encre, à venir en `carte-2`).
-- La carte (rayon 28 px) : « Appel d'offres, GE » et l'échéance (orangée à 3 jours ou moins), le lieu en 30 px, ce qui se fait,
-  les entreprises avec leur note sur 5 (vertes à 4 et 5), qui a déposé. La question en 24 px.
-- Les réponses en bas : le oui en principal (« Oui, préparer l'offre », « Oui, le garder »), puis « Pas pour nous » ou « Non,
-  écarter » et « Plus tard » (ou « Passer », qui n'écrit rien) côte à côte, 56 px. Les gestes sont ceux du module des
-  décisions : panneau « pour qui » avec « Toutes », raisons de l'écart, dates de report, message avec « Annuler ».
-- La fin : le rond vert coché, « Le plus pressé est fait. », ce qui reste à trier (le nombre de Nouveau de la phrase du matin),
-  les décisions passées qui reviendront ; « Revenir à l'accueil », « Voir la liste ».
+- En haut : « Quitter » (pastille blanche, toujours visible : le haut reste collé quand une longue carte fait défiler l'écran)
+  et « 4 sur 12 » ; la barre d'avancement (traits de 5 px : faits en `action`, celui en cours à l'encre, à venir en `carte-2`).
+- La carte (rayon 28 px) : « Appel d'offres, GE » et l'échéance (orangée à 3 jours ou moins), le lieu en 30 px (36 px sur
+  ordinateur), ce qui se fait, les entreprises avec leur note sur 5 (vertes à 4 et 5 ; étiquettes de 36 px, à lire et non à
+  toucher : deux tiennent côte à côte à 390 px), qui a déposé. La question en 24 px (28 px sur ordinateur) nomme pour qui :
+  l'entreprise choisie, sinon celles que le geste coche d'avance, dans l'ordre de la carte (« On prépare l'offre pour
+  Charpente ? ») ; toutes cochées : « pour tout le groupe », les mots du message qui suit le geste.
+- Les réponses : le oui en principal (« Oui, préparer l'offre », « Oui, le garder »), puis « Pas pour nous » ou « Non,
+  écarter » et « Plus tard » (ou « Passer », qui n'écrit rien) côte à côte, 56 px. Téléphone : une barre fixée en bas, qui ne
+  bouge jamais d'une décision à l'autre et réserve sa hauteur (`--barre-actions-reserve`) : le message « … Annuler » se pose
+  au-dessus, sans cacher les boutons de la décision suivante. Ordinateur : une rangée juste sous la question, dans une colonne
+  de 640 px (pas un téléphone étiré). Les gestes sont ceux du module des décisions : panneau « pour qui » avec « Toutes »,
+  raisons de l'écart, dates de report, message avec « Annuler ».
+- La fin : le rond vert coché, « Le plus pressé est fait. », ce qui reste, avec les nombres de la phrase du matin (« Il reste
+  1248 chantiers à trier et 7 appels d'offres à décider » ; sans appel d'offres : « …, sans urgence ») ; nombres non lus : aucun
+  nombre, jamais « Tout est trié » ; les décisions passées qui reviendront ; « Revenir à l'accueil », « Voir la liste ». Le
+  rond coché n'apparaît pas quand le tour n'a pas pu être lu.

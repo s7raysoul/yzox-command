@@ -118,6 +118,9 @@ test("tour : la fin dit ce qui reste, avec le nombre de Nouveau, et les décisio
   assert.equal(texteFin({ reste: 1, passees: 1 }).passees, "Vous en avez passé 1 : elle reviendra au prochain tour.");
   assert.equal(texteFin({ reste: 0, passees: 2 }).passees, "Vous en avez passé 2 : elles reviendront au prochain tour.");
   assert.equal(texteFin({ reste: 0, passees: 0 }).texte, "Tout est trié pour ce matin.");
+  // Les appels d'offres à décider, dits à part comme dans la phrase du matin (jamais « sans urgence ») ; même nombre de chantiers.
+  assert.equal(texteFin({ reste: 1248, offres: 7, passees: 0 }).texte, "Il reste 1248 chantiers à trier et 7 appels d'offres à décider. Ils attendent dans la liste.");
+  assert.equal(texteFin({ reste: 0, offres: 1, passees: 0 }).texte, "Il reste 1 appel d'offres à décider. Il attend dans la liste.");
 });
 
 test("tour : rien de pressé, pas de bouton ; un tour vide le dit", () => {
@@ -134,7 +137,11 @@ test("tour : la carte, la question et les boutons, comme la maquette", () => {
   assert.equal(sorteEnClair(e), "Mise à l'enquête, NE");
   assert.deepEqual(echeanceCarte(ao, JOUR), { texte: "Demain 12 h", presse: true });
   assert.deepEqual(echeanceCarte(e, JOUR), { texte: "Fin demain", presse: true });
-  assert.equal(questionDuTour("offre", { choisie: null, cochees: "Chauffage" }), "On prépare l'offre ?");
+  assert.equal(questionDuTour("offre", { choisie: null, cochees: "Chauffage" }), "On prépare l'offre pour Chauffage ?");
+  assert.equal(questionDuTour("offre", { choisie: null, cochees: "" }), "On prépare l'offre ?");
+  // Toutes les entreprises du groupe cochées d'avance : les mots du message après le geste.
+  assert.equal(questionDuTour("chantier", { choisie: null, cochees: "Carrelage, Plâtrerie et Chauffage", toutLeGroupe: true }), "On le garde pour tout le groupe ?");
+  assert.equal(questionDuTour("offre", { choisie: null, cochees: "", toutLeGroupe: true }), "On prépare l'offre ?");
   assert.equal(questionDuTour("offre", { choisie: "Chauffage", cochees: "" }), "On prépare l'offre pour Chauffage ?");
   assert.equal(questionDuTour("chantier", { choisie: null, cochees: "Chauffage et Charpente" }), "On le garde pour Chauffage et Charpente ?");
   assert.equal(questionDuTour("chantier", { choisie: null, cochees: "" }), "On le garde ?");

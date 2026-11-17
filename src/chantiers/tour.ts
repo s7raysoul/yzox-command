@@ -86,12 +86,14 @@ export function echeanceCarte(l: Pick<LigneChantier, "sorte" | "delaiOffreJour" 
 }
 
 /**
- * La question (maquette D) : « On prépare l'offre ? » (« … pour Chauffage ? » avec une entreprise choisie) ; « On le garde pour
- * Chauffage et Charpente ? » avec les entreprises que « Garder » coche ; aucune : « On le garde ? » (le panneau demande pour qui).
+ * La question (maquette D) : « On prépare l'offre pour Charpente ? », « On le garde pour Chauffage et Charpente ? » : l'entreprise
+ * choisie, sinon celles que le geste coche d'avance (notées 4 ou 5, les mieux notées d'abord, comme sur la carte) ; toutes les
+ * entreprises du groupe cochées : « pour tout le groupe » (les mots du message après le geste). Aucune cochée : « On prépare
+ * l'offre ? », « On le garde ? » (le panneau demande pour qui).
  */
-export function questionDuTour(sorte: SorteTour, o: { choisie: string | null; cochees: string }): string {
-  if (sorte === "offre") return o.choisie ? `On prépare l'offre pour ${o.choisie} ?` : "On prépare l'offre ?";
-  const pour = o.choisie ?? o.cochees;
+export function questionDuTour(sorte: SorteTour, o: { choisie: string | null; cochees: string; toutLeGroupe?: boolean }): string {
+  const pour = o.choisie ?? (o.toutLeGroupe && o.cochees ? "tout le groupe" : o.cochees);
+  if (sorte === "offre") return pour ? `On prépare l'offre pour ${pour} ?` : "On prépare l'offre ?";
   return pour ? `On le garde pour ${pour} ?` : "On le garde ?";
 }
 
@@ -103,15 +105,24 @@ export function boutonsDuTour(sorte: SorteTour, plusTardPossible: boolean): { ou
 
 const chantiers = (n: number) => `${n} chantier${n > 1 ? "s" : ""}`;
 
+const appelsDOffres = (n: number) => `${n} appel${n > 1 ? "s" : ""} d'offres`;
+
 /**
- * La fin du tour : reste = le nombre de Nouveau (relu après les gestes : celui de la phrase du matin) ; passees = les décisions
- * passées. vide : le tour n'avait rien (ouvert sans rien de pressé).
+ * La fin du tour, avec les nombres de la phrase du matin (relus après les gestes) : reste = les chantiers à trier (« 1248
+ * nouveaux chantiers sont à trier ») ; offres = les appels d'offres à décider, que la phrase dit à part (ils ferment d'ici
+ * après-demain : jamais « sans urgence ») ; passees = les décisions passées. vide : le tour n'avait rien (rien de pressé).
  */
-export function texteFin(o: { reste: number; passees: number; vide?: boolean }): { titre: string; texte: string; passees: string | null } {
+export function texteFin(o: { reste: number; offres?: number; passees: number; vide?: boolean }): { titre: string; texte: string; passees: string | null } {
+  const offres = o.offres ?? 0;
+  const attendent = (n: number) => `${n > 1 ? "Ils attendent" : "Il attend"} dans la liste.`;
   const texte =
-    o.reste > 0
-      ? `Il reste ${chantiers(o.reste)} à trier, sans urgence. ${o.reste > 1 ? "Ils attendent" : "Il attend"} dans la liste.`
-      : "Tout est trié pour ce matin.";
+    offres > 0
+      ? o.reste > 0
+        ? `Il reste ${chantiers(o.reste)} à trier et ${appelsDOffres(offres)} à décider. ${attendent(2)}`
+        : `Il reste ${appelsDOffres(offres)} à décider. ${attendent(offres)}`
+      : o.reste > 0
+        ? `Il reste ${chantiers(o.reste)} à trier, sans urgence. ${attendent(o.reste)}`
+        : "Tout est trié pour ce matin.";
   return {
     titre: o.vide ? "Rien de pressé aujourd'hui." : "Le plus pressé est fait.",
     texte,
