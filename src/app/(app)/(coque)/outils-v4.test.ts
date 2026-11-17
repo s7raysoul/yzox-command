@@ -49,9 +49,12 @@ test("l'ancien langage ne revient pas à l'écran (liasses, sigles, trous, « à
 test("Chercher : « Clients » juste après « Architectes » (la même ligne que l'écran du carnet des clients)", () => {
   const page = lire("chercher/page.tsx");
   const architectes = page.indexOf('href: "/architectes"');
-  const clients = page.indexOf('{ href: "/clients", titre: "Clients", detail: "Votre carnet : régies, architectes, particuliers", icone: Contact }');
+  const clients = page.indexOf('{ href: "/clients", titre: "Clients", detail: "Vos clients et leurs devis", icone: Contact }');
   assert.ok(architectes > 0 && clients > architectes);
   assert.equal(page.slice(architectes, clients).split("href:").length, 2);
+  // Une seule ligne « Clients » après la fusion, et un détail qui tient sur une ligne à 390 px (l'ancien était coupé).
+  assert.equal(page.split('href: "/clients"').length, 2);
+  assert.ok("Vos clients et leurs devis".length <= 30);
 });
 
 test("Chercher lit les étapes de tous les chantiers trouvés d'un coup (deux lectures en tout), jamais une par chantier", () => {

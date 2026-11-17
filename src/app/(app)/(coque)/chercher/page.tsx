@@ -64,7 +64,7 @@ type Outil = { href: string; titre: string; detail: string; icone: LucideIcon };
 const OUTILS: Outil[] = [
   { href: "/agenda", titre: "Délais", detail: "Délais d'offre et fins d'enquête", icone: CalendarDays },
   { href: "/architectes", titre: "Architectes", detail: "Bureaux et personnes à contacter", icone: Building2 },
-  { href: "/clients", titre: "Clients", detail: "Votre carnet : régies, architectes, particuliers", icone: Contact },
+  { href: "/clients", titre: "Clients", detail: "Vos clients et leurs devis", icone: Contact },
   { href: "/carte", titre: "Carte des chantiers", detail: "Vaud, Fribourg, Genève, Neuchâtel", icone: MapIcon },
   { href: "/statistiques", titre: "Statistiques", detail: "Gardés, contactés, signés", icone: ChartColumn },
   { href: "/entreprises", titre: "Entreprises et prix", detail: "Coordonnées, métiers, listes de prix", icone: Store },
