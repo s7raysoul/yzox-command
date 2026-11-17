@@ -208,6 +208,35 @@ async function retirerSiPlusGarde(supabase: ReturnType<typeof createAdminClient>
   if (error) console.error("Lettre d'un « Garder » annulé non retirée", { projectId, code: error.code ?? null });
 }
 
+/**
+ * Combien de temps une tâche « followups » (la préparation des relances) en tient une autre : sa durée la plus longue (onze
+ * minutes, runFollowUps) plus une marge. Une tâche restée « en cours » (fonction arrêtée) ne bloque jamais plus longtemps.
+ */
+export const RELANCES_EN_COURS_MS = 15 * 60_000;
+
+/**
+ * Une autre préparation des relances, plus ancienne que celle-ci (même instant : le plus petit identifiant), en file ou en
+ * cours, commencée (sinon créée) il y a moins de RELANCES_EN_COURS_MS : celle-ci s'arrête sans rien rédiger. Deux préparations
+ * en même temps (la tâche du matin et un appui dans les Réglages) choisiraient les mêmes relances et paieraient deux rédactions
+ * pour une seule écrite ; relances neuves et relances reprises, une seule fois. Une lecture manquée : non (la plus ancienne n'est
+ * pas sûre ; l'écriture, elle, ne double jamais une relance).
+ */
+export async function uneAutrePreparationDesRelances(
+  supabase: ReturnType<typeof createAdminClient>,
+  moi: { id: string; created_at: string },
+  maintenant = Date.now(),
+): Promise<boolean> {
+  const { data, error } = await supabase.from("jobs").select("id, created_at, started_at").eq("type", "followups").in("status", ["queued", "running"]).neq("id", moi.id);
+  if (error) return false;
+  const depuis = maintenant - RELANCES_EN_COURS_MS;
+  return (data ?? []).some(
+    (j) => Date.parse(j.started_at ?? j.created_at) >= depuis && (j.created_at < moi.created_at || (j.created_at === moi.created_at && j.id < moi.id)),
+  );
+}
+
+/** Une préparation des relances sautée (une autre tourne déjà) : ce que dit son résultat ; rien n'a été rédigé. */
+export const RELANCES_DEJA_EN_COURS = "Une préparation des relances est déjà en cours : rien de plus n'a été rédigé.";
+
 /** Une tâche « Refaire » sautée (une autre rédaction est en cours pour cette lettre) : ce que l'écran dit, rien n'a été lancé. */
 export const REDACTION_DEJA_EN_COURS = "Une rédaction est déjà en cours pour cette lettre : rien de nouveau n'a été lancé.";
 
@@ -336,6 +365,11 @@ export async function executeJob(
         break;
       }
       case "followups": {
+        // Une seule préparation des relances à la fois : la plus ancienne rédige, celle-ci s'arrête (rien n'est payé deux fois).
+        if (await uneAutrePreparationDesRelances(supabase, { id: jobId, created_at: job.created_at }, (deps.maintenant ?? Date.now)())) {
+          result = { skipped: RELANCES_DEJA_EN_COURS };
+          break;
+        }
         // Relances à valider : envois sans réponse et permis délivrés (Vaud). Rien n'est envoyé. Elles continuent même
         // collecte du matin arrêtée.
         // Le matin, 75 minutes après la collecte : son alerte, si une collecte arrêtée en route l'a retenue (repris de
