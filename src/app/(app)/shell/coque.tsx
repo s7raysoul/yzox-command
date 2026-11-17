@@ -11,7 +11,7 @@ type AffichageContexte = Reglage & {
   choisir(a: Affichage): void;
   basculerSoleil(): void;
   enCours: boolean;
-  /** Erreur rendue par l'action (« Réglage inconnu. »), affichée par AffichageChoix ; null sinon. */
+  /** Erreur rendue par l'action (« Réglage inconnu. »), affichée par Réglages (« Cet appareil ») ; null sinon. */
   erreur: string | null;
 };
 
@@ -68,7 +68,7 @@ export function Coque({ affichage, soleil, className, children }: { affichage: A
   );
 }
 
-/** Réglage affiché (optimiste) et ses deux gestes ; à lire dans AffichageChoix (Réglages) et la Carte. */
+/** Réglage affiché (optimiste) et ses deux gestes ; à lire dans Réglages (« Cet appareil ») et la Carte. */
 export function useAffichage(): AffichageContexte {
   const contexte = useContext(Contexte);
   if (!contexte) throw new Error("useAffichage() doit être appelé dans la coque (<Coque>).");

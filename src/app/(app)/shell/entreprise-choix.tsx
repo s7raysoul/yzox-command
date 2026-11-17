@@ -1,10 +1,9 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { createContext, useContext, useEffect, useId, useOptimistic, useRef, useState, useTransition } from "react";
+import { createContext, useContext, useEffect, useOptimistic, useRef, useState, useTransition } from "react";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
-import { FormMessage, selectClass } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
 import { CLE_ONGLETS, LIEN_TOUTES, adresseApresChoix, choixChangeAilleurs, valeurOnglets } from "@/companies/choix";
 import type { EntrepriseChoix } from "@/companies/choix-serveur";
@@ -14,7 +13,6 @@ import { choisirEntreprise } from "./entreprise-actions";
 // Réglages, la palette et les pages filtrées. Même mécanique que la Coque : état optimiste, puis la page redessinée.
 
 const TOUTES = "Toutes les entreprises";
-const NOTE = "Sur cet appareil seulement. L'icône de l'application et l'alerte du matin comptent toujours toutes les entreprises.";
 const ERREUR_RESEAU = "Choix non enregistré. Réessayez.";
 
 type EntrepriseContexte = {
@@ -191,52 +189,6 @@ export function EntrepriseErreur() {
   return (
     <div role="alert" className="mb-4 lg:mb-6">
       <Notice tone="danger">{erreur}</Notice>
-    </div>
-  );
-}
-
-/**
- * Choix compact (étiquette « Je travaille pour » et select), pour la feuille « Plus » et le panneau de Paramètres. feuille :
- * dans une feuille modale, où la zone aria-live du fournisseur est inerte ; la liste dit alors elle-même le choix fait ici.
- */
-export function EntrepriseChoixListe({ feuille = false }: { feuille?: boolean }) {
-  const { entreprises, choix, choisir, erreur, annonce } = useEntreprise();
-  const id = useId();
-  // Seul un choix fait dans cette liste s'y annonce (la feuille la remonte à chaque ouverture : rien d'ancien n'y est relu).
-  const [ici, setIci] = useState(false);
-  if (entreprises.length < 2) return null;
-
-  return (
-    <div className="max-w-xl">
-      <h3 id={`${id}-titre`} className="px-3 pb-1 font-sans text-small font-medium text-muted">
-        Je travaille pour
-      </h3>
-      <select
-        aria-labelledby={`${id}-titre`}
-        aria-describedby={`${id}-note`}
-        value={choix?.id ?? ""}
-        onChange={(event) => {
-          setIci(true);
-          choisir(event.target.value || null);
-        }}
-        className={selectClass}
-      >
-        <option value="">{TOUTES}</option>
-        {entreprises.map((c) => (
-          <option key={c.id} value={c.id}>
-            {c.name}
-          </option>
-        ))}
-      </select>
-      <p id={`${id}-note`} className="mt-2 px-3 text-small text-muted">
-        {NOTE}
-      </p>
-      {erreur && <FormMessage className="mt-2">{erreur}</FormMessage>}
-      {feuille && (
-        <p role="status" className="sr-only">
-          {ici ? annonce : ""}
-        </p>
-      )}
     </div>
   );
 }

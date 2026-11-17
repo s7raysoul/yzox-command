@@ -89,6 +89,7 @@ export function clientLot(
         neq: (k: string, v: unknown) => (filtres.push((l) => l[k] !== v), b),
         is: (k: string, v: unknown) => (filtres.push((l) => (l[k] ?? null) === v), b),
         in: (k: string, v: unknown[]) => (filtres.push((l) => v.includes(l[k])), b),
+        contains: (k: string, v: unknown[]) => (filtres.push((l) => v.every((x) => (l[k] as unknown[] | undefined)?.includes(x))), b),
         lte: (k: string, v: unknown) => (filtres.push((l) => l[k] != null && String(l[k]) <= String(v)), b),
         lt: (k: string, v: unknown) => (filtres.push((l) => l[k] != null && String(l[k]) < String(v)), b),
         range: (a: number, z: number) => ((debut = a), (max = z - a + 1), b),

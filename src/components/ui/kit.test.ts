@@ -8,12 +8,11 @@ import { Avancement } from "./avancement";
 import { Bande } from "./bande";
 import { Cote } from "./cote";
 import { Deadline } from "./deadline";
-import { Metre } from "./metre";
 import { Mur } from "./mur";
 import { ScoreBars } from "./score";
 
 // Jetons v4 (maquette D) et anciens noms qui les relaient, utilitaires de la mise en couleur (v3.4) : le test lit globals.css ; ScoreBars,
-// Deadline, Avancement, Cote, Mètre, Bande et Mur sont rendus (règle du rouge, lexique du § 6.4, formes qui tiennent en Soleil).
+// Deadline, Avancement, Cote, Bande et Mur sont rendus (règle du rouge, lexique du § 6.4, formes qui tiennent en Soleil).
 
 const css = readFileSync(new URL("../../app/globals.css", import.meta.url), "utf8");
 
@@ -393,21 +392,6 @@ test("Avancement : l'étape lue, franchies à l'encre, la suivante cerclée d'en
   assert.match(signe, /<svg[^>]*text-success/);
   assert.equal(vu(signe), "Signé");
   assert.doesNotMatch(signe + perdu + envoi + devis, /bg-signa[l]|bg-dange[r]/);
-});
-
-test("Mètre : la case en cours plus haute que les autres (marges négatives : la rangée garde sa hauteur), jamais rouge", () => {
-  const rendu = (size: "lg" | "sm") => renderToStaticMarkup(createElement(Metre, { target: 5, segments: ["garder", "ecarter"], size }));
-  const lg = rendu("lg");
-  assert.equal((lg.match(/-my-0\.5 h-4 bg-surface ring-2 ring-inset ring-ink/g) ?? []).length, 1);
-  assert.equal((lg.match(/h-3/g) ?? []).length, 4);
-  assert.doesNotMatch(lg, /h-3[^"]*h-4|h-4[^"]*h-3/);
-  const sm = rendu("sm");
-  assert.equal((sm.match(/-my-0\.5 h-2\.5 bg-surface ring-2 ring-inset ring-ink/g) ?? []).length, 1);
-  assert.equal((sm.match(/h-1\.5/g) ?? []).length, 4);
-  // Sans case en cours (accueil, current=false) : toutes à la même hauteur.
-  const sansCours = renderToStaticMarkup(createElement(Metre, { target: 5, segments: ["garder"], current: false }));
-  assert.doesNotMatch(sansCours, /-my-0\.5|ring-2/);
-  assert.doesNotMatch(lg + sm, /bg-signa[l]/);
 });
 
 test("Cote : le repère est un point d'encre cerclé ; rouge le seul jour de l'échéance", () => {

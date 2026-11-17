@@ -154,7 +154,7 @@ export async function corrigerDestinataire(
     message: sortDuCourrier
       ? "Destinataire corrigé. La lettre a quitté le courrier à poster : remettez-la au courrier une fois relue."
       : changeDeCanal && d.status === "pret"
-        ? "Destinataire corrigé. La façon de partir a changé : la lettre est de nouveau un brouillon, relisez-la."
+        ? "Destinataire corrigé. La façon de partir a changé : la lettre est de nouveau à relire avant de partir."
         : "Destinataire corrigé.",
   };
 }

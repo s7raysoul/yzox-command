@@ -70,15 +70,6 @@ export function count(value: number, one: string, many: string) {
   return `${value} ${value > 1 ? many : one}`;
 }
 
-const dayMonth = new Intl.DateTimeFormat("fr-CH", { day: "numeric", month: "long", timeZone: "UTC" });
-const dayMonthYear = new Intl.DateTimeFormat("fr-CH", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
-
-/** « 9 novembre », « 1er décembre », avec l'année si ce n'est pas celle d'aujourd'hui (jour AAAA-MM-JJ). */
-export function longDay(day: string, today: string) {
-  const date = new Date(`${day.slice(0, 10)}T12:00:00Z`);
-  return (day.slice(0, 4) === today.slice(0, 4) ? dayMonth : dayMonthYear).format(date).replace(/^1 /, "1er ");
-}
-
 /** « a », « a et b », « a, b et c ». */
 export function joinFr(items: string[]) {
   if (items.length <= 1) return items[0] ?? "";

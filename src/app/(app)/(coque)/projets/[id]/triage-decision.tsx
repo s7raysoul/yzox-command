@@ -5,7 +5,7 @@ import { createContext, useContext, useState, useTransition } from "react";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { remettreATrier } from "@/app/(app)/_decisions/actions";
-import type { Reprise } from "@/app/(app)/_decisions/reprise";
+import { enPhrase, type Reprise } from "@/app/(app)/_decisions/reprise";
 
 // Décision du tri sur la fiche complète d'un projet (/projets/[id]?fiche=…, gardée pour le dossier d'appel d'offres et l'aide au
 // chiffrage). Depuis la décision par entreprise (lot 11), la fiche ne décide plus : elle dit la décision de chaque entreprise et
@@ -57,10 +57,11 @@ export function TriageDecisionRow() {
     startTransition(async () => {
       let r: { error?: string; message?: string };
       try {
-        if (!reprise) r = { error: refus ?? "Rien à annuler : rechargez la page." };
+        // Montrée seule : la phrase de refus reprend sa majuscule (enPhrase ; elle est écrite pour se lire derrière un préfixe).
+        if (!reprise) r = { error: refus ? enPhrase(refus) : "Rien à annuler : rechargez la page." };
         else {
           const apres = await remettreATrier(projectId, reprise, null);
-          r = "error" in apres ? { error: apres.error } : { message: "Décision annulée : le chantier revient à trier." };
+          r = "error" in apres ? { error: enPhrase(apres.error) } : { message: "Décision annulée : le chantier revient à trier." };
         }
       } catch {
         r = { error: NETWORK_ERROR };
@@ -97,7 +98,7 @@ export function TriageDecisionRow() {
               .join(" ")}
           </p>
         )}
-        {decisions.length > 0 && refus && !reprise && <p className="mt-2 text-small text-fg-2">{refus}</p>}
+        {decisions.length > 0 && refus && !reprise && <p className="mt-2 text-small text-fg-2">{enPhrase(refus)}</p>}
         {feedback && (
           <p role={feedback.error ? "alert" : "status"} className={cn("mt-1.5 text-small", feedback.error ? "text-danger" : "text-success")}>
             {feedback.text}

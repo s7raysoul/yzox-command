@@ -13,7 +13,6 @@ import {
   annulerGesteTri,
   gesteDejaDefait,
   deciderTri,
-  mettreDeCoteTri,
   attenduDe,
   retirerDecisionTri,
   sansEcraserDe,
@@ -23,7 +22,7 @@ import {
   type OptionsGeste,
 } from "@/triage/gestes";
 import { shortCompanyName } from "@/app/(app)/tri/labels";
-import { messageAnnulation, messageVisa } from "@/triage/liasses";
+import { messageAnnulation } from "@/triage/liasses";
 import { decisionPour, type LigneTri } from "@/triage/decisions-lues";
 import { depuisDeLaChaine, lettresDuGarder, planLettres, redactionsEnCours, resumeLettres, type Reprise } from "@/triage/lettres";
 import { suiteDesLettres, texteSuiteGarde, type SuiteGarde } from "../../_decisions/suite-garde";
@@ -93,11 +92,6 @@ const REASON_LABELS: Record<TriageReason, string> = {
   delai_trop_court: "délai trop court",
   autre: "autre motif",
 };
-// Règles des liasses qui ont une réponse proposée ; installateur n'en a pas. Jamais de « Garder » en liasse.
-const DECISION_DU_VISA: Record<string, string> = { autre_metier: "ecarter", sans_contact: "plus_tard" };
-const LIASSES_A_VISER = Object.keys(DECISION_DU_VISA);
-// Même borne que tri_mettre_de_cote.
-const MAX_LIASSE = 300;
 // Même borne que tri_decider.
 const MAX_COMPANIES = 20;
 const MAX_NOTE = 500;
@@ -572,36 +566,6 @@ export async function retirerDecision(projectId: string, entreprise: string | nu
 // Pages qui comptent les chantiers du Tri : la pile et ses liasses, la pastille, le registre de Projets, les choses à faire.
 function revalidateLiasses() {
   for (const path of ["/tri", "/", "/projets", "/a-valider", "/agenda", "/chantiers"]) revalidatePath(path);
-}
-
-/**
- * Visa d'une liasse (« Écarter les 2 », « Plus tard pour les 76 ») : une écriture atomique (tri_mettre_de_cote) des chantiers
- * donnés encore dans ce groupe, pour ces entreprises (« tout_le_groupe » : toutes celles du chantier encore dans le groupe) ; ceux
- * décidés ou sortis du groupe entre-temps sont laissés tels quels et comptés dans le message. liasse : le visa, à passer à
- * undoLiasse ; absent si rien n'a été visé.
- */
-export async function decideLiasse(
-  regle: "autre_metier" | "sans_contact",
-  projectIds: string[],
-  companyIds: string[] | ToutLeGroupe,
-): Promise<{ error?: string; message?: string; liasse?: string; n?: number }> {
-  const { supabase } = await requireUser();
-  if (typeof regle !== "string" || !LIASSES_A_VISER.includes(regle)) return { error: "Cette liasse n'a pas de réponse proposée." };
-  const ids = Array.isArray(projectIds) ? projectIds.map((id) => String(id).toLowerCase()) : [];
-  if (ids.length === 0 || ids.length > MAX_LIASSE || ids.some((id) => !UUID_RE.test(id)) || new Set(ids).size !== ids.length) {
-    return { error: "Liasse introuvable." };
-  }
-  // « tout_le_groupe », dit explicitement : toutes les entreprises des chantiers encore dans ce groupe (tri_mettre_de_cote, null).
-  if (companyIds !== "tout_le_groupe" && !Array.isArray(companyIds)) return { error: "Choisissez au moins une entreprise." };
-  const entreprises = companyIds === "tout_le_groupe" ? null : [...new Set(companyIds.map((id) => String(id).toLowerCase()))];
-  if (entreprises && (entreprises.length === 0 || entreprises.length > MAX_COMPANIES || entreprises.some((id) => !UUID_RE.test(id)))) {
-    return { error: "Entreprise introuvable." };
-  }
-
-  const r = await mettreDeCoteTri(supabase, regle, ids, entreprises);
-  if (!r.ok) return { error: r.error };
-  revalidateLiasses();
-  return { message: messageVisa(regle, r.n, r.ignores), liasse: r.liasse ?? undefined, n: r.n };
 }
 
 /**
