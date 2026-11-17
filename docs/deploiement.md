@@ -882,10 +882,10 @@ Ensuite : la vidéo de présentation de l'application (plan, point 2.8), seuleme
 
   ```bash
   git grep -n -E "decide_liasse|tri_gestes_du_jour|undo_liasse|tri_visas_du_jour|tri_mettre_de_cote|triage_classee" -- src netlify scripts
-  git grep -n -E "from\(\"(project_triage|triage_visas)\"\)" -A3 -- src netlify scripts | grep -E "\.(insert|upsert|update|delete)\("
+  git grep -n -A3 -E "from\(\"(project_triage|triage_visas)\"\)" -- src netlify scripts | grep -E "\.(insert|upsert|update|delete)\("
   ```
 
-  **Le 18.11.2026, sur `6d5bcce0`** : `tri_gestes_du_jour` est encore appelée par `src/triage/gestes-du-jour.ts`, que lit `src/today/plan.ts` (les décisions du jour de l'accueil) : la migration ne peut pas la retirer tant que ce compte n'a pas un remplaçant. Les autres noms n'apparaissent plus que dans des commentaires et des tests ; aucune écriture directe sur `project_triage` ni `triage_visas` (seulement des lectures).
+  **Le 18.11.2026, sur `6d5bcce0`** : `tri_gestes_du_jour` est encore appelée par `src/triage/gestes-du-jour.ts`, que lit `src/today/plan.ts` (les décisions du jour de l'accueil) : la migration ne peut pas la retirer tant que ce compte n'a pas un remplaçant. Les autres noms n'apparaissent plus que dans des commentaires et des tests ; aucune écriture directe sur `project_triage` ni `triage_visas` (seulement des lectures). La deuxième commande, essayée sur `main`, trouve bien les écritures de la v3.5.1 (`tri/actions.ts`, `projets/[id]/contact/actions.ts`) : elle sait les voir.
 - **À compléter** : son nom (après `20261117540000`), sa note, son script pour défaire (le premier de D, avec le code de la v4 encore en ligne), ses contrôles (les fonctions absentes, `insert`/`update`/`delete` refusés à `authenticated` sur les deux tables, les tests SQL qui les citent adaptés).
 
 #### G. Seulement le jour venu (ce qui ne se vérifie ni en local ni sans Netlify ou la production)
