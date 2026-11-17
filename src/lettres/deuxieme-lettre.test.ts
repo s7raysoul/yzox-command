@@ -69,6 +69,21 @@ test("deuxième lettre : sur la lettre partie, celle en préparation s'ouvre ; l
   assert.equal(lienDeuxiemeLettre("p", "c", "r"), "/chantiers/p/lettre/c/relance/r");
 });
 
+test("le papier d'une lettre de relance postée suit la formule gardée à l'impression, comme le PDF", async () => {
+  const { formuleDuPapier } = await import("./deuxieme-lettre");
+  assert.deepEqual(formuleDuPapier({ statut: "postee", formule_appel: "Madame Dupont," }), { partie: true, formule: "Madame Dupont," });
+  // En préparation, ou annulée (jamais partie) : la civilité choisie aujourd'hui, rien de gardé.
+  assert.deepEqual(formuleDuPapier({ statut: "preparation", formule_appel: "Madame Dupont," }), { partie: false, formule: null });
+  assert.deepEqual(formuleDuPapier({ statut: "annulee", formule_appel: null }), { partie: false, formule: null });
+  // La même règle que relancesDuPdf (partie: Boolean(gardee), formule: gardee), et l'écran la passe au papier.
+  const { readFileSync } = await import("node:fs");
+  const pdf = readFileSync("src/offers/relance-postale-serveur.ts", "utf8");
+  assert.ok(pdf.includes('const gardee = r.statut === "postee" ? r.formule_appel : null;') && pdf.includes("partie: Boolean(gardee),"));
+  const page = readFileSync("src/app/(app)/(plein-ecran)/chantiers/[id]/lettre/[companyId]/relance/[relanceId]/page.tsx", "utf8");
+  assert.ok(page.includes("...formuleDuPapier(r)"), "l'écran de la relance passe la formule gardée au papier");
+  assert.ok(!page.includes("partie: false"), "plus de papier forcé « pas encore parti »");
+});
+
 test("lettre de relance annulée d'office (le suivi terminé) : dite sur les deux écrans, jamais à imprimer", () => {
   const postee = R({ id: "a", rang: 1, statut: "postee", postee_le: "2026-11-10T09:00:00Z" });
   const annulee = R({ id: "b", rang: 2, statut: "annulee", annulee_le: "2026-11-17T10:00:00Z" });

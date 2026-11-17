@@ -136,6 +136,15 @@ export function suiteDesRelances(relances: readonly RelanceVue[]): {
   return { enPreparation, dernierePostee, derniereAnnulee, prochaine: `Lui écrire une ${nomDeLaRelanceEnPhrase(rangSuivant + 1)}` };
 }
 
+/**
+ * La formule d'appel du papier à l'écran, comme le PDF (relancesDuPdf) : une relance postée se montre telle qu'elle est partie,
+ * avec la formule gardée à son impression (formule_appel) ; en préparation (ou annulée, jamais partie), la civilité choisie.
+ */
+export function formuleDuPapier(r: { statut: RelanceVue["statut"]; formule_appel: string | null }): { partie: boolean; formule: string | null } {
+  const gardee = r.statut === "postee" ? r.formule_appel : null;
+  return { partie: Boolean(gardee), formule: gardee };
+}
+
 /** L'adresse de l'écran de la deuxième lettre. */
 export const lienDeuxiemeLettre = (projectId: string, companyId: string, relanceId: string) => `/chantiers/${projectId}/lettre/${companyId}/relance/${relanceId}`;
 

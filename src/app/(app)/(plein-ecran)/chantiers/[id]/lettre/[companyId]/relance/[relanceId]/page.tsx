@@ -9,7 +9,7 @@ import { longDate, todayZurich } from "@/lib/format";
 import { displayHeading } from "@/lib/sentence-case";
 import { UUID_RE } from "@/lib/validation";
 import { texteAImprimer } from "@/offers/relance-postale";
-import { etatDeuxiemeLettre, manqueDuDestinataire, nomDeLaLettre } from "@/lettres/deuxieme-lettre";
+import { etatDeuxiemeLettre, formuleDuPapier, manqueDuDestinataire, nomDeLaLettre } from "@/lettres/deuxieme-lettre";
 import { lienDImpressionRelance, lireDeuxiemeLettre } from "@/app/(app)/_lettres/actions";
 import { jourLong } from "@/chantiers/aujourdhui";
 import { EcranDeuxieme, type DonneesDeuxieme } from "./ecran-deuxieme";
@@ -56,9 +56,16 @@ export default async function DeuxiemeLettrePage({ params }: Params) {
   if (!draft || draft.project_id !== id || draft.company_id !== companyId) notFound();
 
   // Comme le PDF (relancesDuPdf) : le texte gardé avec son objet, la civilité choisie appliquée à la mise en page, datée du jour
-  // de l'impression (figée une fois postée).
+  // de l'impression (figée une fois postée). Postée, elle se montre telle qu'elle est partie : la formule d'appel gardée à son
+  // impression (formuleDuPapier, la règle du PDF), même si la civilité a changé depuis.
   const date = r.date_lettre ? new Date(`${r.date_lettre}T12:00:00Z`) : new Date();
-  const doc = letterDocument(company, { name: r.recipient_name, address: r.recipient_address, civilite: r.recipient_civilite, communes: project.commune ? [project.commune] : [], partie: false }, texteAImprimer(r), null, date);
+  const doc = letterDocument(
+    company,
+    { name: r.recipient_name, address: r.recipient_address, civilite: r.recipient_civilite, communes: project.commune ? [project.commune] : [], ...formuleDuPapier(r) },
+    texteAImprimer(r),
+    null,
+    date,
+  );
   // Postée, elle se réimprime aussi (la base garde sa date et son texte) : « Réimprimer le PDF » sous « Revenir à la lettre ».
   // Annulée, elle ne s'imprime plus (le PDF la refuse) : pas de lien.
   const etat = etatDeuxiemeLettre(r, lue.pret);
