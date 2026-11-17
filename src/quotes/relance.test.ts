@@ -108,7 +108,7 @@ test("N3 : un devis signé sur papier (même remis à « Devis envoyé ») ne se
   const admin = {
     from(t: string) {
       const b = base.from(t) as Record<string, (...a: unknown[]) => unknown>;
-      for (const k of ["lt", "is", "not", "order", "or", "in"]) b[k] ??= () => b;
+      for (const k of ["lt", "lte", "limit", "is", "not", "order", "or", "in"]) b[k] ??= () => b;
       b.range ??= () => b;
       return b;
     },
@@ -158,7 +158,7 @@ test("signé en v1 puis renvoyé en v2 (avant le lot 5) : la v2 attend sa signat
   const admin = {
     from(t: string) {
       const b = base.from(t) as Record<string, (...a: unknown[]) => unknown>;
-      for (const k of ["lt", "is", "not", "order", "or", "in"]) b[k] ??= () => b;
+      for (const k of ["lt", "lte", "limit", "is", "not", "order", "or", "in"]) b[k] ??= () => b;
       b.range ??= () => b;
       return b;
     },
