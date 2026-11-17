@@ -204,6 +204,8 @@ export type AcceptView =
       number: string | null;
       /** Le lien d'un envoi remplacé depuis par un nouvel envoi par e-mail ou par un lien (« corriger puis renvoyer »). */
       nouvelleVersion?: boolean;
+      /** Ce lien portait une version plus ancienne (le devis a été corrigé), sinon la même version a seulement été renvoyée. */
+      corrige?: boolean;
     }
   | {
       state: "open" | "accepted" | "expired";
@@ -304,12 +306,19 @@ export async function acceptView(token: string, espace?: EspaceDeLHote): Promise
     const replaced = await replacedQuoteByToken(token);
     // Sur l'adresse d'une autre entreprise (ou un jeton inconnu) : la page neutre, sans nom, même pour un lien remplacé.
     if (!replaced || !(await devisPermisIci(replaced.company_id, espace))) return { state: "invalid", company: null, number: null };
+    const nouvelleVersion = hasClientLink(replaced) && replaced.sent_version === replaced.version;
+    // La version que portait ce lien (journal des envois) : plus ancienne, le devis a été corrigé ; la même, seulement
+    // renvoyé (autre adresse, lien remplacé). Inconnue : on ne dit pas « corrigé ».
+    const { data: envoi } = nouvelleVersion
+      ? await admin.from("quote_envois").select("version").eq("accept_token_hash", hashAcceptToken(token)).limit(1).maybeSingle()
+      : { data: null };
     return {
       state: "invalid",
       company: await companyCard(admin, replaced.companies),
       number: replaced.number,
-      // Un envoi plus récent, par e-mail ou par un lien, porte le devis : une nouvelle version a été envoyée.
-      nouvelleVersion: hasClientLink(replaced) && replaced.sent_version === replaced.version,
+      // Un envoi plus récent, par e-mail ou par un lien, porte le devis : une nouvelle version, ou un nouveau lien, a été envoyé.
+      nouvelleVersion,
+      corrige: nouvelleVersion && envoi?.version != null && replaced.sent_version !== null && envoi.version < replaced.sent_version,
     };
   }
   if (!(await devisPermisIci(quote.company_id, espace))) return { state: "invalid", company: null, number: null };

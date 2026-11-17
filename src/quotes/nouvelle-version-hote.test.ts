@@ -11,6 +11,7 @@ const A = "00000000-0000-4000-8000-00000000000a";
 const B = "00000000-0000-4000-8000-00000000000b";
 const ANCIEN = "A".repeat(43);
 const NOUVEAU = "C".repeat(43);
+const MEME = "D".repeat(43);
 const env = { APP_URL: "https://app.exemple.ch" };
 
 const entreprise = (nom: string) => ({
@@ -40,6 +41,13 @@ beforeEach(() => {
     quote_sent_tokens: [
       { accept_token_hash: hashAcceptToken(ANCIEN), quote_id: "qa" },
       { accept_token_hash: hashAcceptToken(NOUVEAU), quote_id: "qa" },
+      { accept_token_hash: hashAcceptToken(MEME), quote_id: "qa" },
+    ],
+    // Journal des envois : l'ancien lien portait la version 1, un autre lien la même version 2 (renvoyé à une autre adresse).
+    quote_envois: [
+      { quote_id: "qa", version: 1, accept_token_hash: hashAcceptToken(ANCIEN) },
+      { quote_id: "qa", version: 2, accept_token_hash: hashAcceptToken(MEME) },
+      { quote_id: "qa", version: 2, accept_token_hash: hashAcceptToken(NOUVEAU) },
     ],
     companies: [
       { id: A, quote_domain: "devis.entreprise-a.ch", quote_domain_verified_at: "2026-11-16T10:00:00Z" },
@@ -61,4 +69,12 @@ test("ancien lien d'un devis renvoyé : « nouvelle version » sur l'adresse de 
 test("ancien lien d'un devis renvoyé, sur l'adresse d'une autre entreprise : la page neutre, sans nom ni « nouvelle version »", async () => {
   const vue = await acceptView(ANCIEN, espaceDeLHote("devis.entreprise-b.ch", env));
   assert.deepEqual(vue, { state: "invalid", company: null, number: null });
+});
+
+test("ancien lien : « corrigé » seulement s'il portait une version plus ancienne ; la même version renvoyée, « un nouveau lien »", async () => {
+  const corrige = await acceptView(ANCIEN, espaceDeLHote("app.exemple.ch", env));
+  assert.equal(corrige.state === "invalid" && corrige.corrige, true);
+  const renvoye = await acceptView(MEME, espaceDeLHote("app.exemple.ch", env));
+  assert.equal(renvoye.state === "invalid" && renvoye.nouvelleVersion, true);
+  assert.equal(renvoye.state === "invalid" && renvoye.corrige, false);
 });

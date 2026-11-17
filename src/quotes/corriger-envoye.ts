@@ -19,10 +19,13 @@ export function avertissementCorrection(quote: Envoi): string | null {
 }
 
 /** Page de l'ancien lien quand une nouvelle version a été envoyée depuis : titre et phrase, sobres (la page garde son allure). */
-export function texteNouvelleVersion(number: string | null, entreprise: string) {
+export function texteNouvelleVersion(number: string | null, entreprise: string, corrige = true) {
+  const devis = number ? `Le devis n° ${number}` : "Ce devis";
   return {
-    titre: "Une nouvelle version vous a été envoyée",
-    phrase: `${number ? `Le devis n° ${number}` : "Ce devis"} a été corrigé et vous a été renvoyé : ouvrez le lien du dernier message reçu de ${entreprise}.`,
+    titre: corrige ? "Une nouvelle version vous a été envoyée" : "Un nouveau lien vous a été envoyé",
+    phrase: corrige
+      ? `${devis} a été corrigé et vous a été renvoyé : ouvrez le lien du dernier message reçu de ${entreprise}.`
+      : `${devis} vous a été renvoyé avec un nouveau lien : ouvrez le lien du dernier message reçu de ${entreprise}.`,
     suite: `Vous ne le trouvez pas ? Demandez-le à ${entreprise} : votre demande lui parvient aussitôt.`,
   };
 }
