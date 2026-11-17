@@ -39,10 +39,10 @@ create temporary table vu_equipe as
   select c.choix, (select coalesce(jsonb_agg(to_jsonb(x) order by x.famille_ordre, x.rang), '[]') from public.lettres_et_offres(c.choix) x) as lignes
   from (values (null::uuid[]), (array['00000000-0000-4000-8000-00000000dba0'::uuid])) c(choix);
 grant select on vu_equipe to service_role;
-do $$ begin
-  begin perform * from public.lettres_et_offres_comptes(); assert false, 'équipe : comptes réservés au service';
-  exception when insufficient_privilege then null; end;
-end; $$;
+-- 20261117530000 : l'équipe lit aussi les comptes (les mêmes que la clé de service, vérifiés plus bas).
+create temporary table comptes_equipe as select c.choix, (select jsonb_agg(to_jsonb(k) order by k.famille_ordre) from public.lettres_et_offres_comptes(c.choix) k) as comptes
+  from (values (null::uuid[]), (array['00000000-0000-4000-8000-00000000dba0'::uuid])) c(choix);
+grant select on comptes_equipe to service_role;
 reset role;
 
 -- La clé de service : les mêmes lignes, et des comptes égaux aux lignes de chaque famille.
@@ -64,6 +64,8 @@ begin
       select count(*) into n from jsonb_array_elements(v.lignes) l where l ->> 'famille' = k.famille and l ->> 'partie_sorte' = 'relance_devis';
       assert k.devis = n, format('choix %s, %s : %s devis', v.choix, k.famille, k.devis);
     end loop;
+    assert (select jsonb_agg(to_jsonb(kk) order by kk.famille_ordre) from public.lettres_et_offres_comptes(v.choix) kk)
+         = (select e.comptes from comptes_equipe e where e.choix is not distinct from v.choix), format('choix %s : équipe = service', v.choix);
   end loop;
   -- L'entreprise d'essai : deux à relancer (la date arrivée sans relance préparée, le rappel), une relance de devis peut-être partie.
   assert (select k2.nombre from public.lettres_et_offres_comptes(array['00000000-0000-4000-8000-00000000dba0'::uuid]) k2 where k2.famille = 'a_relancer') = 2,
@@ -86,7 +88,9 @@ select set_config('request.jwt.claims', '{"sub":"e5c40000-0000-4000-8000-0000000
 do $$ begin
   assert not exists (select 1 from public.lettres_et_offres()), 'hors de l''équipe : rien';
   assert not public.equipe_ou_service(), 'hors de l''équipe : ni équipe ni service';
-  begin perform * from public.lettres_et_offres_comptes(); assert false, 'hors équipe : comptes'; exception when insufficient_privilege then null; end;
+  -- 20261117530000 : un compte hors de l'équipe lit les comptes, tous à zéro (lettres_et_offres ne lui rend rien).
+  assert not exists (select 1 from public.lettres_et_offres_comptes() k where k.nombre <> 0 or k.devis <> 0)
+     and (select count(*) from public.lettres_et_offres_comptes()) = 5, 'hors équipe : des zéros';
 end; $$;
 reset role;
 

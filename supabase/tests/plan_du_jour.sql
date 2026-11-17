@@ -239,8 +239,11 @@ declare
     "triage_liasse_sans_contact": 0, "triage_decided_cards_today": 1, "triage_closing_today": 0,
     "drafts_letters_ready": 1, "drafts_questions_ready": 0, "drafts_holes": 0, "drafts_with_holes": 0,
     "profile_holes": 0, "profile_holes_drafts": 0, "companies_sheet_incomplete": 2,
-    "contacts_ready_clean": 2, "contacts_holes": 0, "contacts_with_holes": 0
+    "contacts_ready_clean": 2, "contacts_holes": 0, "contacts_with_holes": 0,
+    "lettres_a_relancer": 0
   }';
+  -- lettres_a_relancer (20261117530000) : lu ici sans session (ni membre de l'équipe ni clé de service), lettres_et_offres ne
+  -- rend rien : 0 de plus, voulu (le nombre est vérifié avec une session dans lettres_a_relancer.sql).
   key text;
 begin
   assert (select array_agg(k order by k) from jsonb_object_keys(after) k) = (select array_agg(k order by k) from jsonb_object_keys(expected) k),
