@@ -134,9 +134,11 @@ export function EcranDevis({
     const e: Enregistreur = new Enregistreur({
         version: devis.version,
         photo: photoInitiale(depuisServeur(devis.postes), devis.client, devis.titre),
-        envoyer: (version, charge, confirme) => {
+        empreinte: devis.empreinte,
+        envoyer: (version, charge, confirme, empreinte) => {
           const fd = new FormData();
           fd.set("version", String(version));
+          if (empreinte) fd.set("empreinte", empreinte);
           if (confirme) fd.set("confirme_correction", "1");
           for (const [k, v] of Object.entries(charge.champs)) fd.set(k, v);
           fd.set("positions", JSON.stringify(charge.positions));
@@ -153,8 +155,10 @@ export function EcranDevis({
             });
           }
         },
-        surEcrit: ({ photo: p, cles }) => {
+        surEcrit: ({ photo: p, cles, avis }) => {
           setPhoto(p);
+          // Un champ refusé par le serveur (le reste est enregistré) : le dire, sans bloquer.
+          if (avis) montrer(avis);
           // Les postes envoyés prennent leur rang dans la version écrite ; un poste neuf incomplet attend toujours.
           setPostes((liste) => liste.map((x) => (cles.includes(x.cle) ? { ...x, origin: cles.indexOf(x.cle) } : x)));
         },
@@ -180,14 +184,14 @@ export function EcranDevis({
     forcer.current = false;
     const ps = depuisServeur(devis.postes);
     const p = photoInitiale(ps, devis.client, devis.titre);
-    enr.reprendre(devis.version, p);
+    enr.reprendre(devis.version, p, devis.empreinte);
     setStatutVu(devis.status);
     setPostes(ps);
     setClient(devis.client);
     setTitre(devis.titre);
     setPhoto(p);
     setOuvert(null);
-  }, [devis.version, devis.status, devis.postes, devis.client, devis.titre, statutVu, enr, enregistrement.sorte]);
+  }, [devis.version, devis.status, devis.postes, devis.client, devis.titre, devis.empreinte, statutVu, enr, enregistrement.sorte]);
   useEffect(() => {
     relire();
   }, [relire]);
@@ -765,7 +769,9 @@ export function EcranDevis({
           if (i >= 0 && i < postes.length - 1) setOuvert({ cle: postes[i + 1].cle, prix: lu(postes[i + 1]).prix === null });
           else ajouter();
         }}
-        apresBibliotheque={() => {
+        apresBibliotheque={(r) => {
+          // Notre propre écriture : sa version et son empreinte, sinon le prochain enregistrement serait refusé en conflit.
+          enr.ecritAilleurs(r);
           forcer.current = true;
           setOuvert(null);
           router.refresh();

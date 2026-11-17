@@ -57,6 +57,8 @@ export type DevisServeur = {
   signePapierLe: string | null;
   /** Le jour de création du devis (AAAA-MM-JJ, heure suisse) : une signature sur papier ne peut pas être avant. */
   creeLe: string;
+  /** L'empreinte des postes lus (empreinteDesPostes, serveur) : l'écran la renvoie avec chaque enregistrement. */
+  empreinte: string;
   /** Combien de fois le client a téléchargé le PDF (lien du client). */
   pdfTelecharge: number;
   /** Le lieu des travaux pour la vue aérienne du client : le projet lié, l'adresse localisée (montrée ou non), ou rien. */

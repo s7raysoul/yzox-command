@@ -11,7 +11,8 @@ import { aEnregistrer, probleme, type Client, type Poste } from "./postes";
 
 export const DELAI = 900;
 
-export type Reponse = { error?: string; version?: number; aConfirmer?: boolean; conflit?: boolean };
+/** Ce que rend l'enregistrement : la version et l'empreinte des postes écrites ; `avis` : un champ refusé, dit au patron. */
+export type Reponse = { error?: string; version?: number; empreinte?: string; avis?: string; aConfirmer?: boolean; conflit?: boolean };
 
 export type EtatEnregistrement =
   | { sorte: "enregistre" }
@@ -31,6 +32,12 @@ type Horloge = { setTimeout: (f: () => void, ms: number) => unknown; clearTimeou
 
 export class Enregistreur {
   version: number;
+  /**
+   * L'empreinte des postes lus ou écrits ici (empreinteDesPostes, calculée par le serveur) : renvoyée avec chaque
+   * enregistrement, elle fait refuser en conflit un écran dont les postes ont changé ailleurs sans changer la version (article
+   * rattaché, question écartée sur un devis chez le client).
+   */
+  empreinte: string;
   photo: string;
   etat: EtatEnregistrement = { sorte: "enregistre" };
   confirme = false;
@@ -43,18 +50,20 @@ export class Enregistreur {
   constructor(
     private readonly o: {
       version: number;
+      empreinte?: string;
       photo: string;
       /** Ce qui est à l'écran, lu au moment d'enregistrer (ou branché ensuite : brancher). */
       lire?: () => Contenu;
-      envoyer: (version: number, charge: Charge, confirme: boolean) => Promise<Reponse>;
+      envoyer: (version: number, charge: Charge, confirme: boolean, empreinte: string) => Promise<Reponse>;
       surEtat: (e: EtatEnregistrement) => void;
       /** Écrit : la version, la photo enregistrée et les clés des postes envoyés, dans l'ordre (leurs nouveaux rangs). */
-      surEcrit: (r: { version: number; photo: string; cles: string[] }) => void;
+      surEcrit: (r: { version: number; photo: string; cles: string[]; avis?: string }) => void;
       horloge?: Horloge;
       delai?: number;
     },
   ) {
     this.version = o.version;
+    this.empreinte = o.empreinte ?? "";
     this.photo = o.photo;
     if (o.lire) this.lire = o.lire;
   }
@@ -111,8 +120,9 @@ export class Enregistreur {
   }
 
   /** La page relue après un geste du serveur : l'écran repart de cette version et de cette photo. */
-  reprendre(version: number, photo: string) {
+  reprendre(version: number, photo: string, empreinte?: string) {
     this.version = Math.max(this.version, version);
+    if (empreinte !== undefined) this.empreinte = empreinte;
     this.photo = photo;
     this.rangs = new Map();
     this.arrete = false;
@@ -159,7 +169,7 @@ export class Enregistreur {
     this.poser({ sorte: "en_cours" });
     let r: Reponse;
     try {
-      r = await this.o.envoyer(this.version, charge, this.confirme);
+      r = await this.o.envoyer(this.version, charge, this.confirme, this.empreinte);
     } catch {
       this.poser({ sorte: "erreur", texte: PAS_DE_RESEAU });
       return false;
@@ -179,13 +189,23 @@ export class Enregistreur {
       return false;
     }
     this.version = r.version;
+    if (r.empreinte) this.empreinte = r.empreinte;
     this.photo = charge.photo;
     this.rangs = new Map(charge.cles.map((cle, i) => [cle, i]));
-    this.o.surEcrit({ version: r.version, photo: charge.photo, cles: charge.cles });
+    this.o.surEcrit({ version: r.version, photo: charge.photo, cles: charge.cles, avis: r.avis });
     // Une frappe arrivée pendant l'envoi : elle part aussitôt, avec la version qui vient d'être écrite.
     if (this.aEnregistrer()) return this.une();
     this.poser({ sorte: "enregistre" });
     return true;
+  }
+
+  /**
+   * Une autre écriture faite depuis cette page (prix dans la bibliothèque, question écartée) : sa version et son empreinte
+   * deviennent celles du prochain enregistrement, sinon il serait refusé en conflit contre notre propre geste.
+   */
+  ecritAilleurs(r: { version?: number; empreinte?: string }) {
+    if (typeof r.version === "number") this.version = Math.max(this.version, r.version);
+    if (r.empreinte) this.empreinte = r.empreinte;
   }
 
   /** « Corriger, puis le renvoyer » : la suite part confirmée. */

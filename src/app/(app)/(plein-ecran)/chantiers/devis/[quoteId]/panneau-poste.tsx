@@ -63,7 +63,7 @@ export function PanneauPoste({
   onRetirer: () => void;
   onFermer: () => void;
   onSuivant: () => void;
-  apresBibliotheque: () => void;
+  apresBibliotheque: (r: { version?: number; empreinte?: string }) => void;
 }) {
   const montrer = useMessage();
   const [propositions, setPropositions] = useState<PrixPropose[]>([]);
@@ -143,7 +143,7 @@ export function PanneauPoste({
       if (r.error) return setErreurBiblio(r.error);
       setConfirmer(false);
       montrer(r.message ?? "Bibliothèque mise à jour.");
-      apresBibliotheque();
+      apresBibliotheque({ version: r.version, empreinte: r.empreinte });
     });
   }
 

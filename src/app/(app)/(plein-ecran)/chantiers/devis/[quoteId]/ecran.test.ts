@@ -198,3 +198,12 @@ test("le rond retour d'un devis ramène d'où l'on vient (recherche rapide, Aujo
   assert.equal(retourDuDevis("inconnu", null).href, "/chantiers?etape=devis");
   assert.match(ecran, /const retour = retourDuDevis\(depuis, devis\.projet\);/);
 });
+
+test("l'empreinte des postes va au serveur avec chaque enregistrement, rendue par saveQuote et la bibliothèque", () => {
+  const page = readFileSync(fileURLToPath(new URL("./page.tsx", import.meta.url)), "utf8");
+  const actions = readFileSync(fileURLToPath(new URL("./actions.ts", import.meta.url)), "utf8");
+  assert.match(page, /empreinte: empreinteDesPostes\(q\.positions\)/);
+  assert.match(ecran, /if \(empreinte\) fd\.set\("empreinte", empreinte\);/);
+  assert.match(actions, /empreinte: r\.empreinte/);
+  assert.match(ecran, /apresBibliotheque=\{\(r\) => \{\n[^\n]*\n\s*enr\.ecritAilleurs\(r\);/);
+});

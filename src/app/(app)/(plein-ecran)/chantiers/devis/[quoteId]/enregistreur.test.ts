@@ -11,15 +11,16 @@ const SERVEUR = [{ cfc: null, designation: "Plinthe", quantity: 8, unit: "m", un
 function banc() {
   const ecran: Contenu = { postes: depuisServeur(SERVEUR), client: CLIENT, titre: "Balcons" };
   const minuteurs: (() => void)[] = [];
-  const envois: { version: number; charge: Charge; confirme: boolean; repondre: (r: Reponse) => void; casser: () => void }[] = [];
+  const envois: { version: number; charge: Charge; confirme: boolean; empreinte: string; repondre: (r: Reponse) => void; casser: () => void }[] = [];
   const etats: EtatEnregistrement[] = [];
   const ecrits: { version: number; cles: string[] }[] = [];
   const e = new Enregistreur({
     version: 3,
+    empreinte: "e3",
     photo: photoInitiale(ecran.postes, ecran.client, ecran.titre),
     lire: () => ecran,
-    envoyer: (version, charge, confirme) =>
-      new Promise<Reponse>((repondre, casser) => envois.push({ version, charge, confirme, repondre, casser: () => casser(new Error("réseau")) })),
+    envoyer: (version, charge, confirme, empreinte) =>
+      new Promise<Reponse>((repondre, casser) => envois.push({ version, charge, confirme, empreinte, repondre, casser: () => casser(new Error("réseau")) })),
     surEtat: (x) => etats.push(x),
     surEcrit: (r) => ecrits.push(r),
     horloge: {
@@ -158,4 +159,25 @@ test("relire : la fin de la lecture des plans fait repartir l'écran même si la
   assert.equal(doitRelire({ ...base, statutEcran: "done" }), false, "notre propre enregistrement ne fait rien repartir");
   assert.equal(doitRelire({ ...base, statutEcran: "done", versionLue: 2, versionEcran: 1 }), true, "un autre geste a écrit");
   assert.equal(doitRelire({ ...base, enVol: true }), false);
+});
+
+test("l'empreinte des postes : envoyée avec chaque enregistrement, gardée de la réponse et des écritures faites ailleurs sur la page", async () => {
+  const b = banc();
+  b.taper({ prix: "18" });
+  const premier = b.e.maintenant();
+  await b.attendre();
+  assert.equal(b.envois[0].empreinte, "e3", "celle lue au chargement");
+  b.envois[0].repondre({ version: 4, empreinte: "e4" });
+  assert.equal(await premier, true);
+  // Une question écartée sur un devis chez le client garde la version, change l'empreinte : la suivante part avec elle.
+  b.e.ecritAilleurs({ version: 4, empreinte: "e4b" });
+  b.taper({ prix: "19" });
+  const second = b.e.maintenant();
+  await b.attendre();
+  assert.deepEqual([b.envois[1].version, b.envois[1].empreinte], [4, "e4b"]);
+  b.envois[1].repondre({ version: 5, empreinte: "e5" });
+  assert.equal(await second, true);
+  // La page relue reprend l'empreinte lue ; une version plus ancienne ne fait jamais reculer.
+  b.e.reprendre(2, b.e.photo, "e6");
+  assert.deepEqual([b.e.version, b.e.empreinte], [5, "e6"]);
 });

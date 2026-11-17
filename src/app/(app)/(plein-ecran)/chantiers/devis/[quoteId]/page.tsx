@@ -8,6 +8,7 @@ import { quoteAmounts, isAcceptedVersion } from "@/quotes/amounts";
 import { QUOTE_STALE_MS } from "@/quotes/limits";
 import { readPositions } from "@/quotes/positions";
 import { pickQuoteSite } from "@/quotes/site";
+import { empreinteDesPostes } from "@/quotes/empreinte";
 import { cleDeLEcran } from "./cle";
 import { EcranDevis } from "./ecran-devis";
 import type { DevisServeur, EnvoiServeur } from "./types";
@@ -142,6 +143,7 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
     clientId: q.client_id,
     raisonPerte: q.outcome === "perdu" ? q.lost_reason?.trim() || null : null,
     pdfTelecharge: q.pdf_download_count ?? 0,
+    empreinte: empreinteDesPostes(q.positions),
     signePapierLe: q.signed_on_paper_on,
     creeLe: todayZurich(new Date(q.created_at)),
     lieu: (() => {
