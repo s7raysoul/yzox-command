@@ -8,6 +8,7 @@ import { getChoix, getLectureEntreprises } from "@/companies/choix-serveur";
 import { nomCourt } from "@/companies/nom-court";
 import { addDays } from "@/documents/status";
 import { isAdmin, requireUser } from "@/lib/auth";
+import { refusHorsEquipe } from "@/lib/equipe";
 import { todayZurich } from "@/lib/format";
 import { siteUrl } from "@/lib/site-url";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -42,13 +43,14 @@ function instantPresent() {
   return new Date().toISOString();
 }
 
-export default async function DelaisPage() {
+export default async function AgendaPage() {
   const { supabase, user } = await requireUser();
   const aujourdhui = todayZurich();
   const [toutes, jeton, base, admin, choix, lecture] = await Promise.all([
     buildAgendaEvents(supabase, { from: aujourdhui, to: addDays(aujourdhui, JOURS) }),
-    // Jeton lu avec le client admin (table réservée au serveur), créé à la première visite.
-    getCalendarToken(createAdminClient()).catch(() => null),
+    // Jeton lu avec le client admin (table réservée au serveur), créé à la première visite. Le lien ouvre tout l'agenda :
+    // jamais montré (ni créé) pour un compte hors de l'équipe.
+    refusHorsEquipe(supabase, user.id).then((refus) => (refus ? null : getCalendarToken(createAdminClient()))).catch(() => null),
     siteUrl(),
     isAdmin(supabase, user.id),
     getChoix(),
