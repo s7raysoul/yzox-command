@@ -130,6 +130,25 @@ do $$ begin
 end; $$;
 reset role;
 
+-- La reprise ne touche pas updated_at (le rejeu du relecteur) : un devis envoyé il y a 200 jours et corrigé il y a 150 jours,
+-- avec un montant final d'avant la migration. La reprise rejouée telle que la migration l'écrit (quotes_updated_at coupé) :
+-- il garde sa date et ne remonte pas à l'accueil.
+insert into public.quotes (id, company_id, title, description, status, positions, total, version, client_name, created_at, updated_at,
+  outcome, outcome_amount, sent_at, sent_version, sent_channel, accept_token_hash, accept_until) values
+  ('00000000-0000-4000-8000-0000000f9101', '00000000-0000-4000-8000-00000000f9a0', '[Essai] vieux devis corrigé', '[Essai]', 'done',
+   '[{"unit_price": 100, "quantity": 1}]', 100, 2, '[Essai] Client', now() - interval '210 days', now() - interval '150 days',
+   'devis', 100, now() - interval '200 days', 1, 'lien', repeat('7', 64), (now() at time zone 'Europe/Zurich')::date - 170);
+alter table public.quotes disable trigger quotes_updated_at;
+update public.quotes set outcome_amount_origine = 'avant' where outcome_amount is not null and id = '00000000-0000-4000-8000-0000000f9101';
+alter table public.quotes enable trigger quotes_updated_at;
+do $$ begin
+  assert (select outcome_amount_origine = 'avant' and updated_at = now() - interval '150 days' from public.quotes
+          where id = '00000000-0000-4000-8000-0000000f9101'), 'reprise : montant « avant », updated_at gardé';
+  assert not exists (select 1 from public.day_gestures((now() at time zone 'Europe/Zurich')::date, '00000000-0000-4000-8000-00000000f9a0') g
+                     where g.id = '00000000-0000-4000-8000-0000000f9101'), 'reprise : aucun geste à l''accueil';
+  assert (select tgenabled = 'O' from pg_trigger where tgname = 'quotes_updated_at'), 'quotes_updated_at remis';
+end; $$;
+
 rollback;
 
 \echo 'devis_derniere_relecture : tous les essais passent'
