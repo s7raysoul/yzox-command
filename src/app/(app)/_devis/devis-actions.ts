@@ -2,7 +2,6 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { after } from "next/server";
 import { checkPriceItem } from "@/estimates/library";
 import { formatAmount } from "@/estimates/numbers";
 import { requireUser } from "@/lib/auth";
@@ -13,8 +12,6 @@ import { UUID_RE } from "@/lib/validation";
 import type { QuotePosition } from "@/quotes/positions";
 import { estSigne, refusDeLaBase, refusSuppression, SIGNE_OU_GAGNE_SUPPRESSION, type PosteSansPrix } from "@/quotes/garde-envoi";
 import { markQuoteSent, sendQuote, shareQuote } from "@/quotes/send";
-import { followUpAcceptUrl } from "@/quotes/signals";
-import { copierDevis } from "@/quotes/copie";
 import { enregistrerDevis, messageEnregistre, unitKey, type ResultatEnregistrement } from "@/quotes/enregistrer";
 import { lienDuDevis } from "@/quotes/lien-du-devis";
 import { versionApresEcriturePostes } from "@/quotes/postes";
@@ -256,24 +253,6 @@ export async function shareQuoteAction(
   return { error: result.error, message: result.message, url: result.url, linkExists: result.linkExists, postesSansPrix: result.postesSansPrix };
 }
 
-/**
- * Lien de signature encore valable pour la version actuelle (celui de l'e-mail ou du partage précédent, relu sans rien
- * écrire) ; null s'il n'y en a pas. Le devis est d'abord lu par la session : seule l'équipe obtient le lien.
- * `accepted` : le client a signé la version envoyée ; son lien montre son acceptation (followUpAcceptUrl ne le rend pas).
- */
-export async function quoteShareLink(quoteId: string): Promise<{ url: string | null; accepted?: boolean }> {
-  const { supabase } = await requireUser();
-  if (!UUID_RE.test(quoteId)) return { url: null };
-  const { data: quote } = await supabase
-    .from("quotes")
-    .select("id, accepted_at, accepted_version, sent_version")
-    .eq("id", quoteId)
-    .maybeSingle();
-  if (!quote) return { url: null };
-  if (quote.accepted_at && quote.accepted_version !== null && quote.accepted_version === quote.sent_version) return { url: null, accepted: true };
-  return { url: await followUpAcceptUrl(quote.id) };
-}
-
 /** Entreprise sans réglages d'envoi : le devis remis en main propre (papier ou PDF) entre dans le suivi, sans lien. */
 export async function markQuoteSentAction(quoteId: string, version: number): Promise<{ error?: string; message?: string; postesSansPrix?: PosteSansPrix[] }> {
   const { supabase } = await requireUser();
@@ -285,23 +264,6 @@ export async function markQuoteSentAction(quoteId: string, version: number): Pro
   const result = await markQuoteSent(supabase, quoteId, version);
   if (!result.error) revalidateSent(quote.company_id, quoteId);
   return result;
-}
-
-/**
- * « Dupliquer » (ancien écran) : copie d'un devis prêt (variante), titre suivi de « (copie) », nouveau numéro, sans envoi ni
- * signature, lien avec l'original gardé (copierDevis), puis on ouvre la copie. Les écrans v4 appellent copierLeDevis.
- */
-export async function duplicateQuote(quoteId: string): Promise<{ error?: string }> {
-  const { supabase, user } = await requireUser();
-  if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
-  const admin = createAdminClient();
-  const copie = await copierDevis(supabase, admin, user.id, quoteId, { suffixe: " (copie)" });
-  if ("error" in copie) return { error: copie.error };
-  if (copie.aLocaliser) after(() => resolveQuoteSite(admin, copie.quoteId));
-
-  revalidatePath(`/entreprises/${copie.companyId}/devis`);
-  if (copie.projectId) revalidatePath(`/projets/${copie.projectId}`);
-  redirect(lienDuDevis(copie.quoteId));
 }
 
 /**
@@ -341,5 +303,5 @@ export async function deleteQuote(quoteId: string, retour?: string | null): Prom
   if (quote.project_id) revalidatePath(`/chantiers/${quote.project_id}`);
   revalidatePath("/chantiers");
   if (retour === null) return { message: "Devis supprimé." };
-  redirect(retourApresSuppression(retour) ?? `/entreprises/${quote.company_id}/devis`);
+  redirect(retourApresSuppression(retour) ?? "/chantiers?etape=devis");
 }

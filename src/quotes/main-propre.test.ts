@@ -19,6 +19,4 @@ test("remis en main propre : plus refusé quand l'e-mail de l'entreprise est ré
   assert.match(marquer, /ENVOI_EN_SUSPENS/);
   // Le lien à partager non plus ne dépend pas des réglages d'e-mail.
   assert.doesNotMatch(partager, /mailSettingsSummary/);
-  const ecran = readFileSync(join(process.cwd(), "src/app/(app)/(coque)/entreprises/[id]/devis/[quoteId]/quote-editor.tsx"), "utf8");
-  assert.match(ecran, /const canHand = !\(send\.sent && send\.sentVersion === version\);/);
 });

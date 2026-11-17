@@ -163,3 +163,42 @@ test("« Enregistrer » sur une relance changée entre-temps : la correction res
   assert.ok(enregistrer.indexOf('suite === "relire"') < enregistrer.indexOf("setCorriger(false)"));
   assert.match(code, /\{gardee && \(\n\s*<Bouton[\s\S]*?saisieACopier\(\{ objet, texte, destinataire \}\)[\s\S]*?Copier ma saisie/);
 });
+
+// Petites gênes (4), vu au navigateur : la relance d'une lettre avait ses propres champs (« À (adresse e-mail) », un bord plus
+// fin) ; ceux de la relance d'un devis viennent du kit. Mêmes pièces, mêmes mots.
+test("« Corriger la relance » d'une lettre : les champs du kit et les mots de la relance d'un devis", async () => {
+  const { readFileSync } = await import("node:fs");
+  const lettre = readFileSync("src/app/(app)/(plein-ecran)/chantiers/[id]/relance-proposee.tsx", "utf8");
+  const devis = readFileSync("src/app/(app)/(plein-ecran)/chantiers/devis/[quoteId]/relance-vue.tsx", "utf8");
+  const correction = lettre.slice(lettre.indexOf("{corriger ? ("), lettre.indexOf(") : (", lettre.indexOf("{corriger ? (")));
+  assert.doesNotMatch(correction, /<input|<textarea/, "aucun champ fait à la main");
+  assert.doesNotMatch(lettre, /À \(adresse e-mail\)/);
+  for (const piece of [/<Champ[\s\S]*?label="Destinataire"/, /<Champ[^>]*?label="Objet"/, /<ZoneTexte[^>]*?label="Texte de la relance"/]) {
+    assert.match(correction, piece);
+    assert.match(devis, piece, "les mêmes mots que la relance d'un devis");
+  }
+  // Les boutons en colonne, pleine largeur, comme sur le devis.
+  assert.match(correction, /<Bouton large icone=\{Check\}[^>]*>\s*Enregistrer la relance/);
+  assert.match(correction, /<Bouton large variante="discret" disabled=\{pending\} onClick=\{\(\) => setCorriger\(false\)\}>\s*Annuler/);
+});
+
+// Petites gênes (5), vu au navigateur : une relance sans adresse alors que la lettre en a une dans « À qui ».
+test("« Reprendre l'adresse de la lettre » : seulement si la lettre a une adresse e-mail, et il ne fait que remplir le champ", async () => {
+  const { adresseAReprendre } = await import("./relance-gestes");
+  assert.equal(adresseAReprendre("essai-architecte@exemple.invalid", ""), "essai-architecte@exemple.invalid");
+  assert.equal(adresseAReprendre(" essai-architecte@exemple.invalid ", "  "), "essai-architecte@exemple.invalid");
+  // Déjà dans le champ : pas de geste.
+  assert.equal(adresseAReprendre("essai-architecte@exemple.invalid", "Essai-Architecte@exemple.invalid "), null);
+  // Une autre adresse tapée : le geste reste, pour revenir à celle de la lettre.
+  assert.equal(adresseAReprendre("essai-architecte@exemple.invalid", "autre@exemple.invalid"), "essai-architecte@exemple.invalid");
+  // Pas d'adresse e-mail sur la lettre (ou pas valable) : pas de geste.
+  for (const rien of [null, undefined, "", "  ", "pas une adresse"]) assert.equal(adresseAReprendre(rien, ""), null);
+
+  const { readFileSync } = await import("node:fs");
+  const code = readFileSync("src/app/(app)/(plein-ecran)/chantiers/[id]/relance-proposee.tsx", "utf8");
+  assert.match(code, /const reprendre = adresseAReprendre\(r\.adresseDeLaLettre, destinataire\);/);
+  // Le geste remplit le champ, sans rien appeler (ni enregistrer, ni envoyer).
+  assert.match(code, /\{r\.parEmail && reprendre && \([\s\S]*?onClick=\{\(\) => setDestinataire\(reprendre\)\}>\s*Reprendre l&apos;adresse de la lettre/);
+  const page = readFileSync("src/app/(app)/(plein-ecran)/chantiers/[id]/lettre/[companyId]/page.tsx", "utf8");
+  assert.match(page, /adresseDeLaLettre: draft\.recipient_email,/);
+});

@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { PARAM_VERS, versSur } from "@/lib/apres-connexion";
 
 export type LoginState = { error?: string; email?: string };
 
@@ -18,7 +19,8 @@ export async function signIn(_prev: LoginState, formData: FormData): Promise<Log
   if (error) {
     return { error: "E-mail ou mot de passe incorrect.", email };
   }
-  redirect("/");
+  // Là où l'on allait (le champ caché de la page de connexion), trié de nouveau ici : jamais une adresse reçue telle quelle.
+  redirect(versSur(formData.get(PARAM_VERS)));
 }
 
 export async function signOut() {

@@ -1,8 +1,7 @@
 // Contenu du message commun d'un chantier (project_contacts.content) et règles partagées par l'envoi, l'éditeur et le plateau
 // « Prêts à partir ». Module sans dépendance serveur : les composants client peuvent l'importer.
 import { passagesACompleter } from "@/offers/holes";
-import type { Json, Tables } from "@/lib/database.types";
-import { signatureBlock } from "@/offers/emails";
+import type { Json } from "@/lib/database.types";
 import type { SendVia } from "./next-action";
 
 export type ContactContent = {
@@ -50,16 +49,6 @@ export function sentTexts(via: SendVia, content: ContactContent) {
   if (via === "courrier") return [content.cover_letter];
   if (via === "telephone") return [content.call_script];
   return [content.email_subject, content.email_body];
-}
-
-type SignatureFields = Pick<
-  Tables<"companies">,
-  "signature" | "signatory_name" | "signatory_role" | "legal_name" | "name" | "phone" | "website"
->;
-
-/** E-mail tel qu'il part : le texte du message suivi de la signature de l'entreprise qui signe. */
-export function contactEmail(content: ContactContent, lead: SignatureFields) {
-  return { subject: content.email_subject, text: `${content.email_body}\n\n${signatureBlock(lead)}` };
 }
 
 /** Longueur au-delà de laquelle certaines messageries tronquent ou refusent un lien mailto. */

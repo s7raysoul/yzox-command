@@ -118,7 +118,7 @@ function retourDe(
     return { href: etape ? lienListe({ etape }, lien) : autre ? lienListe({ liste: autre }, lien) : lienListe({ etape: "nouveau" }, lien), label: "Chantiers", arriere: true };
   }
   const origine = originHref(depuis);
-  if (origine && origine.origin !== "projets") return { href: origine.href, label: origine.label };
+  if (origine) return { href: origine.href, label: origine.label };
   if (ligne?.etape) return { href: lienListe({ etape: ligne.etape }, lien), label: "Chantiers" };
   const autre = lireAutreListe(ligne?.horsRail);
   return { href: autre ? lienListe({ liste: autre }, lien) : lienListe({ etape: "nouveau" }, lien), label: "Chantiers" };

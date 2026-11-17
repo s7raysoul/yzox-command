@@ -32,39 +32,6 @@ export function decisionPour(lignes: readonly LigneTri[], companyId: string): { 
   return { decision: chantier.decision, ligne: chantier };
 }
 
-/**
- * Les entreprises pour qui le chantier est gardé : celles qui ont une ligne « garder », et les cochées d'une ligne « garder »
- * pour tout le chantier qui n'ont pas de ligne à elles. toutes : gardé pour tout le chantier sans entreprise cochée (ancien
- * Tri : toutes les pertinentes, sans ligne à elles).
- */
-export function gardePour(lignes: readonly LigneTri[]): { ids: string[]; toutes: boolean } {
-  const ids = new Set(lignes.filter((l) => l.company_id !== null && l.decision === "garder").map((l) => l.company_id!));
-  const propres = new Set(lignes.filter((l) => l.company_id !== null).map((l) => l.company_id!));
-  const chantier = lignes.find((l) => l.company_id === null && l.decision === "garder");
-  for (const id of chantier?.cochees ?? []) if (!propres.has(id)) ids.add(id);
-  return { ids: [...ids], toutes: Boolean(chantier && chantier.cochees.length === 0) };
-}
-
-/** Le chantier est-il gardé pour au moins une entreprise ? */
-export function estGarde(lignes: readonly LigneTri[]): boolean {
-  const g = gardePour(lignes);
-  return g.toutes || g.ids.length > 0;
-}
-
-/**
- * Écarté (ou reporté) pour tout le monde : aucune entreprise ne le garde et aucune n'a encore à le trier parmi celles qui ont
- * décidé ; la ligne pour tout le chantier, ou toutes les lignes d'entreprise, portent cette décision. Avec seulement des lignes
- * d'entreprise, une entreprise sans ligne n'a rien décidé : on ne peut pas dire « pour tout le monde » sans connaître les
- * entreprises concernées (concernees).
- */
-export function decidePourTous(lignes: readonly LigneTri[], decision: string, concernees: readonly string[] = []): boolean {
-  if (lignes.length === 0) return false;
-  const chantier = lignes.find((l) => l.company_id === null);
-  const ids = new Set([...concernees, ...lignes.filter((l) => l.company_id !== null).map((l) => l.company_id!)]);
-  if (ids.size === 0) return chantier?.decision === decision;
-  return [...ids].every((id) => decisionPour(lignes, id)?.decision === decision);
-}
-
 /** Lignes de décisions de ces chantiers (client de l'utilisateur ou de service), par tranches de 100 identifiants. */
 export async function lireLignesTri(supabase: SupabaseClient<Database>, projectIds: readonly string[], colonnes = "project_id, company_id, decision, cochees"): Promise<LigneTri[]> {
   const ids = [...new Set(projectIds)];

@@ -24,8 +24,6 @@ export const DOC_TYPES: { code: DocType; label: string; short: string; keywords:
   { code: "autre", label: "Autre", short: "Autre", keywords: null },
 ];
 
-export const DOC_TYPE_CODES = DOC_TYPES.map((d) => d.code);
-
 const BY_CODE = new Map(DOC_TYPES.map((d) => [d.code, d]));
 
 export function isDocType(value: string): value is DocType {
@@ -57,9 +55,4 @@ export function matchDocTypes(text: string): DocType[] {
     found.push(code);
   }
   return found;
-}
-
-/** Premier type de document cité dans le texte, ou null. */
-export function matchDocType(text: string): DocType | null {
-  return matchDocTypes(text)[0] ?? null;
 }

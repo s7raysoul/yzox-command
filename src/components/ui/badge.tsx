@@ -60,19 +60,3 @@ export function Badge({
     </span>
   );
 }
-
-/** Compteur rond en rouge, chiffre blanc (éléments à traiter) ; rien si la valeur est 0. */
-export function CountBadge({ value, className, label }: { value: number; className?: string; label?: string }) {
-  if (!value) return null;
-  return (
-    <span
-      className={cn(
-        "inline-grid h-5 min-w-5 place-items-center rounded-full bg-signal px-1.5 text-micro font-semibold leading-none text-on-signal tabular-nums",
-        className,
-      )}
-    >
-      {value > 99 ? "99+" : value}
-      {label && <span className="sr-only"> {label}</span>}
-    </span>
-  );
-}

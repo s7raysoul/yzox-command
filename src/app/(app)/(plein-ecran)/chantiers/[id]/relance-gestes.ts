@@ -1,4 +1,5 @@
 import { relancePlusAValider, sansRechargez } from "@/followups/apres-coup";
+import { isEmail } from "@/lib/validation";
 import type { RelanceVue } from "./relance-proposee";
 
 // La relance proposée (lot 8, point 2), module pur : le geste que l'écran propose, et ce que dit le message après chaque geste.
@@ -45,6 +46,17 @@ export function suivreLaRelance(lue: ChampsRelance, base: ChampsRelance, saisie:
   if (memes(lue, base)) return null;
   if (!memes(saisie, base)) return null;
   return { champs: lue, base: lue };
+}
+
+/**
+ * « Reprendre l'adresse de la lettre » dans « Corriger la relance » : l'adresse e-mail de la lettre (« À qui ») quand elle est
+ * valable et pas déjà dans le champ ; null sinon (pas de geste). Le geste remplit le champ, rien de plus : rien ne s'enregistre
+ * sans « Enregistrer la relance ».
+ */
+export function adresseAReprendre(adresseDeLaLettre: string | null | undefined, saisie: string): string | null {
+  const a = adresseDeLaLettre?.trim() ?? "";
+  if (!isEmail(a) || a.toLowerCase() === saisie.trim().toLowerCase()) return null;
+  return a;
 }
 
 /** « La relance a changé entre-temps » sur « Enregistrer » : la saisie n'est pas perdue. */
