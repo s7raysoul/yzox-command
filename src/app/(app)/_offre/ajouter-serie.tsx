@@ -7,6 +7,7 @@ import { Bouton } from "@/kit/bouton";
 import { useMessage } from "@/kit/message";
 import { createClient } from "@/lib/supabase/client";
 import { cheminDeLaSerie, refusDuFichierSerie, TYPES_SERIE } from "@/offres/ajout-serie-ecran";
+import { phraseDuStockage } from "@/estimates/envoi-fichier";
 import { ajouterSerie } from "@/app/(app)/_bordereau/actions";
 
 // « Ajouter une autre série de prix » sur l'offre (dernier tour du lot 4), même après le chiffrage : une série arrivée plus tard
@@ -44,7 +45,8 @@ export function AjouterUneSerie({ projectId, companyId }: { projectId: string; c
     try {
       const { error } = await createClient().storage.from("dossiers").upload(chemin, fichier, { contentType: fichier.type || TYPES_SERIE[extension] });
       if (error) {
-        setErreur(`Envoi du fichier impossible : ${error.message}`);
+        // Jamais le message brut du stockage (souvent en anglais) : sa phrase en clair.
+        setErreur(phraseDuStockage(error));
         return;
       }
       setEnCours("garde");
