@@ -18,7 +18,7 @@ import { EtatVide } from "@/kit/etat-vide";
 import { EntrepriseLien } from "@/app/(app)/shell/entreprise-choix";
 import { CarteEtCommunes } from "./carte-et-communes";
 import { FiltresCarte } from "./filtres";
-import { phraseCarte, phraseFiltres } from "./phrases";
+import { phraseCarte, phraseFiltres, phraseSansPosition } from "./phrases";
 import { entreprisesCarte, lirePoint, marquesCantons, marquesCommunes, NOTES_CARTE, versTuple } from "./points";
 import type { MapBase, MapFocus } from "./types";
 
@@ -276,12 +276,7 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
       )}
 
       <div className="space-y-1 px-1 text-second text-encre-2">
-        {withoutPosition > 0 && (
-          <p>
-            {formatCount(withoutPosition)} chantier{withoutPosition > 1 ? "s" : ""} sans position (appels d&apos;offres simap) ne {withoutPosition > 1 ? "sont" : "est"} pas
-            sur la carte.
-          </p>
-        )}
+        {phraseSansPosition(withoutPosition, Boolean(etape || note)) && <p>{phraseSansPosition(withoutPosition, Boolean(etape || note))}</p>}
         {truncated && <p>Seuls les {formatCount(MAX_POINTS)} plus récents sont sur la carte : réduisez la période ou ajoutez un filtre.</p>}
         <p>Fond de carte : © swisstopo. Positions des localités : geo.admin.ch (swisstopo).</p>
       </div>
