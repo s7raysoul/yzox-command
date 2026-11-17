@@ -13,3 +13,22 @@ test("nouveau devis : « Le mettre dans mon carnet de clients » cochée d'avanc
   assert.match(formulaire, /<input type="checkbox" checked=\{auCarnet\} onChange=\{\(e\) => setAuCarnet\(e\.target\.checked\)\}/);
   assert.match(formulaire, /if \(!clientId && auCarnet && nom\.trim\(\)\) \{/);
 });
+
+test("« Partir des plans » sur place : le dépôt, puis un seul geste qui crée le devis et lance la lecture, sans l'ancien écran", () => {
+  const page = readFileSync(fileURLToPath(new URL("./page.tsx", import.meta.url)), "utf8");
+  // Plus de renvoi vers l'ancien formulaire.
+  assert.doesNotMatch(formulaire, /\/devis\/nouveau/);
+  assert.match(formulaire, /onClick=\{\(\) => setAvecPlans\(true\)\}[^>]*>\n\s*Partir des plans/);
+  // Le bouton dit ce qu'il fait et se verrouille au premier appui (UnSeulDepart).
+  assert.match(formulaire, /"Créer le devis et lancer la lecture"/);
+  assert.match(formulaire, /disabled=\{depart\.enRoute \|\| etape !== null\}/);
+  assert.match(formulaire, /void depart\.lancer\(async \(\) => \{/);
+  // Les plans déposés dans le dossier de la première entreprise, puis creerUnDevisSurPlans ; rien de créé : plans retirés.
+  assert.match(formulaire, /const dossierDepot = dossierDuDepot\(ordre\[0\], crypto\.randomUUID\(\)\);/);
+  assert.match(formulaire, /creerUnDevisSurPlans\(\{\n\s*companyId: ordre\[0\],\n\s*companyIds: ordre,\n\s*folder: dossierDepot,/);
+  assert.equal((formulaire.match(/await auReseau\(\(\) => retirerLesPlansRates\(ordre\[0\], dossierDepot\)\);/g) ?? []).length, 2);
+  assert.match(formulaire, /router\.replace\(r\.lien \?\? lienDuDevis\(r\.quoteIds\[0\]\)\);\n\s*return "cree";/);
+  // Depuis un chantier : le plan publié et les plans du dossier, comme l'ancien écran ; ?plans=1 ouvre le dépôt.
+  assert.match(page, /const planPublie = projet \? hasPublishedPlan\(projet\) : false;/);
+  assert.match(page, /plans=\{\{ ouvert: un\(q\.plans\) === "1", publie: planPublie, dossier: plansDuDossier/);
+});

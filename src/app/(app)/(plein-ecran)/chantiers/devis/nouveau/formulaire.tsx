@@ -1,11 +1,15 @@
 "use client";
 
 import { Building2, Check, CircleAlert, Contact, Plus, UserRound } from "lucide-react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import type { Material } from "@/brand/material";
-import { chercherDesClients, creerUnClient, creerUnDevisVide, reprendreUnArchitecte } from "@/app/(app)/_devis/actions";
+import { chercherDesClients, creerUnClient, creerUnDevisSurPlans, creerUnDevisVide, reprendreUnArchitecte, retirerLesPlansRates } from "@/app/(app)/_devis/actions";
+import { auReseau } from "@/lib/au-reseau";
+import { createClient } from "@/lib/supabase/client";
+import { MAX_PLAN_BYTES, MAX_PLANS } from "@/quotes/limits";
+import { ajouterDesPlans, cheminDuPlan, dossierDuDepot, refusDuDepot, typeDuPlan, UnSeulDepart } from "./plans";
+import { DepotDesPlans, type PlanDuDossier } from "./plans-vue";
 import type { ArchitecteConnu, FicheDuCarnet } from "@/quotes/carnet";
 import { Bouton } from "@/kit/bouton";
 import { Champ } from "@/kit/champ";
@@ -15,7 +19,8 @@ import { useMessage } from "@/kit/message";
 import { lienDuDevis } from "@/quotes/lien-du-devis";
 
 // La feuille courte du nouveau devis (lot 5) : pour quelle entreprise (plusieurs : un devis chacune), pour quel client, le
-// chantier si on veut. « Créer le devis » ouvre le devis vide, curseur dans le premier poste. Aucune IA, aucun plan.
+// chantier si on veut. « Créer le devis » ouvre le devis vide, curseur dans le premier poste. « Partir des plans » ouvre, sur
+// place, le dépôt des plans et les travaux à chiffrer : un seul geste du patron crée le devis et lance la lecture par l'IA.
 
 type Entreprise = { id: string; nom: string; court: string; material: Material };
 export type FicheChoisie = { id: string; nom: string; email: string; adresse: string };
@@ -27,6 +32,7 @@ export function FormulaireNouveauDevis({
   client,
   architecte,
   fiche,
+  plans,
 }: {
   entreprises: Entreprise[];
   cochee: string | null;
@@ -38,6 +44,8 @@ export function FormulaireNouveauDevis({
   architecte: string | null;
   /** Depuis la fiche d'un client (?client=) : le client du carnet, déjà choisi. */
   fiche: FicheChoisie | null;
+  /** « Partir des plans » : ouvert d'office (?plans=1), le plan publié du chantier, les plans de son dossier, les travaux. */
+  plans?: { ouvert: boolean; publie: boolean; dossier: PlanDuDossier[]; description: string };
 }) {
   const router = useRouter();
   const montrer = useMessage();
@@ -56,6 +64,19 @@ export function FormulaireNouveauDevis({
   const [coordonnees, setCoordonnees] = useState(Boolean(fiche?.adresse || fiche?.email || client?.adresse));
   const [erreurs, setErreurs] = useState<{ pour?: string; client?: string; email?: string; general?: string }>({});
   const [enCours, demarrer] = useTransition();
+  // « Partir des plans », sur place : les plans, les travaux à chiffrer, et un seul départ (UnSeulDepart).
+  const [avecPlans, setAvecPlans] = useState(Boolean(plans?.ouvert));
+  const [fichiers, setFichiers] = useState<File[]>([]);
+  const [description, setDescription] = useState(plans?.description ?? "");
+  const [publie, setPublie] = useState(Boolean(plans?.publie));
+  const [dossier, setDossier] = useState<PlanDuDossier[]>(plans?.dossier ?? []);
+  const [refusPlans, setRefusPlans] = useState<string | null>(null);
+  const [etape, setEtape] = useState<string | null>(null);
+  const [depart] = useState(() => new UnSeulDepart());
+  const fournis = {
+    nombre: (plans?.publie && publie ? 1 : 0) + dossier.filter((p) => p.coche).length,
+    octets: (plans?.publie && publie ? MAX_PLAN_BYTES : 0) + dossier.filter((p) => p.coche).reduce((s, p) => s + p.octets, 0),
+  };
 
   // Le carnet pendant la frappe du nom (au moins 2 lettres) : ses fiches, puis les architectes connus.
   useEffect(() => {
@@ -94,7 +115,73 @@ export function FormulaireNouveauDevis({
     setChoisies((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
   }
 
+  /**
+   * « Créer le devis et lancer la lecture » : tout est vérifié, les plans déposés un à un dans le dossier de la première
+   * entreprise, puis le serveur crée le devis (un par entreprise) et lance la lecture (creerUnDevisSurPlans). Un seul départ :
+   * le bouton se verrouille aussitôt ; un dépôt raté ou un refus avant toute création rend la main (les plans déposés sont
+   * retirés), un devis créé ouvre sa page.
+   */
+  function lancerLaLecture() {
+    const e: typeof erreurs = {};
+    if (choisies.length === 0) e.pour = "Choisissez l'entreprise qui fait le devis.";
+    if (!projet && !nom.trim() && !chantier.trim()) e.client = "Pour qui est ce devis ? Tapez le nom du client, ou le chantier plus bas.";
+    if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) e.email = "Cet e-mail n'est pas valable : vérifiez-le, ou laissez le champ vide.";
+    setErreurs(e);
+    if (e.email) setCoordonnees(true);
+    const refus = refusDuDepot({ fichiers, fournis, description });
+    setRefusPlans(refus);
+    if (Object.keys(e).length > 0 || refus) return;
+    const ordre = entreprises.map((x) => x.id).filter((id) => choisies.includes(id));
+    void depart.lancer(async () => {
+      const dossierDepot = dossierDuDepot(ordre[0], crypto.randomUUID());
+      const stockage = createClient().storage.from("dossiers");
+      for (const [i, f] of fichiers.entries()) {
+        setEtape(`Envoi du plan ${i + 1} sur ${fichiers.length}…`);
+        const r = await stockage.upload(cheminDuPlan(dossierDepot, i, f.name), f, { contentType: typeDuPlan(f) }).catch(() => ({ error: { message: "pas de réseau" } }));
+        if (r.error) {
+          await auReseau(() => retirerLesPlansRates(ordre[0], dossierDepot));
+          setEtape(null);
+          setRefusPlans(`Envoi de « ${f.name} » impossible : ${r.error.message}. Rien n'est créé : réessayez.`);
+          return "rien_cree";
+        }
+      }
+      setEtape("Création du devis et lancement de la lecture…");
+      const r = await auReseau(() =>
+        creerUnDevisSurPlans({
+          companyId: ordre[0],
+          companyIds: ordre,
+          folder: dossierDepot,
+          description: description.trim(),
+          title: chantier.trim() || undefined,
+          clientName: nom.trim() || undefined,
+          clientAddress: adresse.trim() || undefined,
+          clientEmail: email.trim() || undefined,
+          projectId: projet?.id,
+          clientId: ficheChoisie?.id,
+          auCarnet: !ficheChoisie && auCarnet,
+          publishedPlan: Boolean(plans?.publie && publie),
+          dossierPlans: dossier.filter((p) => p.coche).map((p) => p.id),
+        }),
+      );
+      if (!r.quoteIds?.length) {
+        // Rien de créé : les plans déposés ne seront jamais lus, ils sont retirés ; le refus est dit, la main est rendue.
+        await auReseau(() => retirerLesPlansRates(ordre[0], dossierDepot));
+        setEtape(null);
+        setErreurs({ general: r.error ?? "Création du devis impossible. Réessayez." });
+        return "rien_cree";
+      }
+      // Créé (même si une entreprise a été refusée : le message le dit) : la page du devis suit la lecture.
+      montrer(r.error ?? r.message ?? "Devis créé : l'IA lit les plans.", { suivre: true });
+      router.replace(r.lien ?? lienDuDevis(r.quoteIds[0]));
+      return "cree";
+    }).catch(() => {
+      setEtape(null);
+      setErreurs({ general: "Création du devis impossible : vérifiez votre connexion, puis réessayez." });
+    });
+  }
+
   function creer() {
+    if (avecPlans) return lancerLaLecture();
     const e: typeof erreurs = {};
     if (choisies.length === 0) e.pour = "Choisissez l'entreprise qui fait le devis.";
     if (!projet && !nom.trim() && !chantier.trim()) e.client = "Pour qui est ce devis ? Tapez le nom du client, ou le chantier plus bas.";
@@ -288,6 +375,32 @@ export function FormulaireNouveauDevis({
         )}
       </div>
 
+      {avecPlans && (
+        <DepotDesPlans
+          fichiers={fichiers}
+          onAjouter={(liste) => {
+            const r = ajouterDesPlans(fichiers, liste, MAX_PLANS - fournis.nombre);
+            setFichiers(r.fichiers);
+            setRefusPlans(r.refus);
+          }}
+          onRetirer={(rang) => {
+            setFichiers((l) => l.filter((_, j) => j !== rang));
+            setRefusPlans(null);
+          }}
+          description={description}
+          onDescription={(t) => {
+            setDescription(t);
+            setRefusPlans(null);
+          }}
+          publie={plans?.publie ? publie : null}
+          onPublie={setPublie}
+          dossier={dossier}
+          onDossier={(id, oui) => setDossier((l) => l.map((p) => (p.id === id ? { ...p, coche: oui } : p)))}
+          refus={refusPlans}
+          desactive={etape !== null || depart.enRoute}
+        />
+      )}
+
       <div className="flex flex-col gap-2">
         {erreurs.general && (
           <p role="alert" className="flex items-start gap-1.5 text-second font-semibold text-erreur">
@@ -295,18 +408,29 @@ export function FormulaireNouveauDevis({
             {erreurs.general}
           </p>
         )}
-        <Bouton large enCours={enCours} onClick={creer}>
-          {choisies.length > 1 ? `Créer les ${choisies.length} devis` : "Créer le devis"}
+        {/* Le bouton dit ce qu'il fait ; avec des plans, il se verrouille au premier appui (un seul départ de la lecture). */}
+        <Bouton large enCours={enCours || etape !== null} disabled={depart.enRoute || etape !== null} onClick={creer}>
+          {etape ??
+            (avecPlans
+              ? choisies.length > 1
+                ? `Créer les ${choisies.length} devis et lancer la lecture`
+                : "Créer le devis et lancer la lecture"
+              : choisies.length > 1
+                ? `Créer les ${choisies.length} devis`
+                : "Créer le devis")}
         </Bouton>
+        {avecPlans && <p className="text-center text-second text-encre-2">L&apos;IA lit les plans : comptez quelques minutes. Vous pourrez arrêter la lecture.</p>}
       </div>
 
-      {/* Les plans restent une aide (lecture par l'IA, l'écran d'aujourd'hui) : une ligne discrète, jamais un passage obligé. */}
-      <p className="text-center text-second text-encre-2">
-        Des plans ? L&apos;IA peut les lire et proposer les postes.{" "}
-        <Link href={projet ? `/devis/nouveau?projet=${projet.id}` : "/devis/nouveau"} className="inline-flex min-h-11 items-center font-bold text-action-texte underline-offset-2 hover:underline">
-          Partir des plans
-        </Link>
-      </p>
+      {/* Les plans restent une aide : une ligne discrète, jamais un passage obligé ; ils s'ouvrent ici même. */}
+      {!avecPlans && (
+        <p className="text-center text-second text-encre-2">
+          Des plans ? L&apos;IA peut les lire et proposer les postes.{" "}
+          <button type="button" onClick={() => setAvecPlans(true)} className="inline-flex min-h-11 items-center font-bold text-action-texte underline-offset-2 hover:underline">
+            Partir des plans
+          </button>
+        </p>
+      )}
     </div>
   );
 }

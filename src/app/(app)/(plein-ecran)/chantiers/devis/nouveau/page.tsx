@@ -7,6 +7,9 @@ import { UUID_RE } from "@/lib/validation";
 import { X } from "lucide-react";
 import { RondLien } from "@/kit/bouton";
 import { PREFILL_MIN_SCORE, quotePrefill } from "@/quotes/prefill";
+import { looksLikePlan } from "@/dossiers/plans";
+import { MAX_PLAN_BYTES, MAX_PLANS, MAX_PLANS_BYTES } from "@/quotes/limits";
+import { hasPublishedPlan } from "@/quotes/sitn-plan";
 import { FormulaireNouveauDevis } from "./formulaire";
 
 export const metadata: Metadata = { title: "Nouveau devis" };
@@ -19,27 +22,44 @@ const un = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
  * est cochée, le client et le chantier repris de l'avis. Les plans et la lecture par l'IA restent une aide (« Partir des
  * plans », l'écran d'aujourd'hui).
  */
+/** Les plans du dossier cochés d'avance : ceux dont le nom évoque un plan, dans l'ordre, tant qu'ils tiennent dans un devis. */
+function plansCochesDavance(gardes: { id: string; name: string; size: number }[], planPublie: boolean) {
+  const place = { nombre: MAX_PLANS - (planPublie ? 1 : 0), octets: MAX_PLANS_BYTES - (planPublie ? MAX_PLAN_BYTES : 0) };
+  const plans: { id: string; nom: string; octets: number; coche: boolean }[] = [];
+  for (const p of gardes) {
+    const coche = looksLikePlan(p.name) && place.nombre > 0 && p.size <= place.octets;
+    if (coche) {
+      place.nombre -= 1;
+      place.octets -= p.size;
+    }
+    plans.push({ id: p.id, nom: p.name, octets: p.size, coche });
+  }
+  return plans;
+}
+
 export default async function NouveauDevisPage({
   searchParams,
 }: {
-  searchParams: Promise<{ projet?: string | string[]; entreprise?: string | string[]; client?: string | string[] }>;
+  searchParams: Promise<{ projet?: string | string[]; entreprise?: string | string[]; client?: string | string[]; plans?: string | string[] }>;
 }) {
   const q = await searchParams;
   const projetId = UUID_RE.test(un(q.projet) ?? "") ? un(q.projet)! : null;
   const { supabase } = await requireUser();
   const clientId = UUID_RE.test(un(q.client) ?? "") ? un(q.client)! : null;
-  const [choix, lecture, { data: projet }, { data: matches }, { data: fiche }] = await Promise.all([
+  const [choix, lecture, { data: projet }, { data: matches }, { data: fiche }, { data: gardes }] = await Promise.all([
     getChoix(),
     getLectureEntreprises(),
     projetId
       ? supabase
           .from("projects")
-          .select("id, kind, title, description, nature, address, commune, applicant, owner, contracting_authority, architect, raw, project_analyses(summary)")
+          .select("id, kind, source, source_ref, title, description, nature, address, commune, applicant, owner, contracting_authority, architect, raw, inquiry_end, project_analyses(summary)")
           .eq("id", projetId)
           .maybeSingle()
       : { data: null },
     projetId ? supabase.from("project_matches").select("company_id, score").eq("project_id", projetId).gte("score", PREFILL_MIN_SCORE).order("score", { ascending: false }) : { data: null },
     clientId ? supabase.from("clients").select("id, name, email, address").eq("id", clientId).maybeSingle() : { data: null },
+    // « Partir des plans » depuis un chantier : les plans gardés de son dossier d'appel d'offres, à joindre d'un appui.
+    projetId ? supabase.from("project_plan_files").select("id, name, size").eq("project_id", projetId).order("path") : { data: null },
   ]);
   const actives = lecture.actives;
   const demandee = un(q.entreprise);
@@ -50,6 +70,11 @@ export default async function NouveauDevisPage({
   const prefill = projet ? quotePrefill(projet, []) : null;
   const architecte = projet?.architect?.replace(/\s+/g, " ").trim() || null;
   const chantier = projet ? projectHeading(projet, "") : null;
+
+  // Les plans que le serveur joint lui-même (comme l'ancien « Nouveau devis ») : le plan publié du SITN (Neuchâtel), et les
+  // plans du dossier dont le nom évoque un plan, cochés d'avance dans les limites d'un devis (le plan publié compte 50 Mo).
+  const planPublie = projet ? hasPublishedPlan(projet) : false;
+  const plansDuDossier = plansCochesDavance(gardes ?? [], planPublie);
 
   const retour = projet
     ? { href: `/chantiers/${projet.id}`, label: chantier || "le chantier" }
@@ -80,6 +105,7 @@ export default async function NouveauDevisPage({
           client={prefill ? { nom: prefill.clientName, adresse: prefill.clientAddress } : null}
           architecte={architecte}
           fiche={fiche ? { id: fiche.id, nom: fiche.name, email: fiche.email ?? "", adresse: fiche.address ?? "" } : null}
+          plans={{ ouvert: un(q.plans) === "1", publie: planPublie, dossier: plansDuDossier, description: prefill?.description ?? "" }}
         />
       </section>
     </div>

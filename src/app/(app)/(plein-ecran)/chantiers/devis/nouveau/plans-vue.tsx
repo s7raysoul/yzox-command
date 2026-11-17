@@ -1,0 +1,164 @@
+"use client";
+
+import { FileText, FileUp, Map as MapIcon, X } from "lucide-react";
+import { useRef, useState } from "react";
+import { DictationButton } from "@/components/ui/dictation-button";
+import { ZoneTexte } from "@/kit/champ";
+import { cn } from "@/kit/cn";
+import { PLANS_ACCEPTES } from "./plans";
+
+// « Partir des plans » dans la feuille du nouveau devis (lot 5) : choisir les plans (ou les glisser), dire les travaux à
+// chiffrer (dictée possible), et, depuis un chantier, joindre le plan publié ou les plans gardés de son dossier. Vue
+// contrôlée : la feuille garde l'état, dépose les plans et lance la lecture d'un seul geste.
+
+export type PlanDuDossier = { id: string; nom: string; octets: number; coche: boolean };
+
+const taille = (o: number) => (o < 1024 * 1024 ? `${Math.max(1, Math.round(o / 1024))} ko` : `${(o / 1024 / 1024).toFixed(1)} Mo`);
+
+export function DepotDesPlans({
+  fichiers,
+  onAjouter,
+  onRetirer,
+  description,
+  onDescription,
+  publie,
+  onPublie,
+  dossier,
+  onDossier,
+  refus,
+  desactive,
+}: {
+  fichiers: File[];
+  onAjouter: (liste: File[]) => void;
+  onRetirer: (rang: number) => void;
+  description: string;
+  onDescription: (texte: string) => void;
+  /** Le plan publié du SITN : null s'il n'y en a pas pour ce chantier ; sinon coché ou non. */
+  publie: boolean | null;
+  onPublie: (oui: boolean) => void;
+  dossier: PlanDuDossier[];
+  onDossier: (id: string, oui: boolean) => void;
+  refus: string | null;
+  /** Pendant le dépôt et la création : plus rien ne change. */
+  desactive: boolean;
+}) {
+  const champ = useRef<HTMLInputElement>(null);
+  const [survol, setSurvol] = useState(false);
+  return (
+    <div className="flex flex-col gap-3.5 rounded-tuile bg-carte-2/60 px-3.5 py-3.5">
+      <div>
+        <p className="mx-1 mb-1.5 text-second font-semibold text-encre-2">Les plans</p>
+        <input
+          ref={champ}
+          type="file"
+          multiple
+          accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp"
+          className="sr-only"
+          tabIndex={-1}
+          disabled={desactive}
+          onChange={(e) => {
+            onAjouter(Array.from(e.target.files ?? []));
+            e.target.value = "";
+          }}
+        />
+        {/* Toucher ouvre le choix des fichiers ; sur ordinateur, on peut aussi y glisser les plans. */}
+        <button
+          type="button"
+          disabled={desactive}
+          onClick={() => champ.current?.click()}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setSurvol(true);
+          }}
+          onDragLeave={() => setSurvol(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setSurvol(false);
+            if (!desactive) onAjouter(Array.from(e.dataTransfer.files));
+          }}
+          className={cn(
+            "flex min-h-16 w-full items-center gap-3 rounded-champ border-2 border-dashed px-4 py-3 text-left transition-colors disabled:opacity-60",
+            survol ? "border-encre bg-carte" : "border-filet-fort hover:bg-carte",
+          )}
+        >
+          <FileUp aria-hidden className="size-6 shrink-0 stroke-2 text-action-texte" />
+          <span className="min-w-0">
+            <span className="block text-courant font-bold">{fichiers.length ? "Ajouter d'autres plans" : "Choisir les plans"}</span>
+            <span className="block text-second text-encre-2">{PLANS_ACCEPTES}</span>
+          </span>
+        </button>
+        {fichiers.length > 0 && (
+          <ul className="mt-2 flex flex-col">
+            {fichiers.map((f, i) => (
+              <li key={`${f.name}-${f.size}-${f.lastModified}`} className="flex min-h-11 items-center gap-2 text-courant">
+                <FileText aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2" />
+                <span className="min-w-0 flex-1 truncate">{f.name}</span>
+                <span className="shrink-0 text-second text-encre-2">{taille(f.size)}</span>
+                <button
+                  type="button"
+                  disabled={desactive}
+                  aria-label={`Retirer ${f.name}`}
+                  onClick={() => onRetirer(i)}
+                  className="grid size-11 shrink-0 place-items-center rounded-full hover:bg-carte disabled:opacity-50"
+                >
+                  <X aria-hidden className="size-5 stroke-2" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      {publie !== null && (
+        <label className="flex min-h-12 items-start gap-3 px-1 text-courant">
+          <input type="checkbox" checked={publie} disabled={desactive} onChange={(e) => onPublie(e.target.checked)} className="mt-0.5 size-6 shrink-0 accent-(--action)" />
+          <span>
+            <span className="flex items-center gap-1.5 font-semibold">
+              <MapIcon aria-hidden className="size-4 stroke-2" />
+              Joindre le plan publié du chantier
+            </span>
+            <span className="block text-second text-encre-2">Celui de l&apos;avis officiel : rien à déposer pour lui.</span>
+          </span>
+        </label>
+      )}
+
+      {dossier.length > 0 && (
+        <fieldset>
+          <legend className="mx-1 mb-1 text-second font-semibold text-encre-2">Plans gardés du dossier du chantier</legend>
+          {dossier.map((p) => (
+            <label key={p.id} className="flex min-h-11 items-center gap-3 px-1 text-courant">
+              <input type="checkbox" checked={p.coche} disabled={desactive} onChange={(e) => onDossier(p.id, e.target.checked)} className="size-6 shrink-0 accent-(--action)" />
+              <span className="min-w-0 flex-1 truncate">{p.nom}</span>
+              <span className="shrink-0 text-second text-encre-2">{taille(p.octets)}</span>
+            </label>
+          ))}
+        </fieldset>
+      )}
+
+      <div>
+        <ZoneTexte
+          label="Les travaux à chiffrer"
+          value={description}
+          maxLength={10_000}
+          disabled={desactive}
+          onChange={(e) => onDescription(e.target.value)}
+          placeholder="Par exemple : carrelage des salles d'eau et de la cuisine, plinthes comprises."
+          aide="L'IA ne chiffre que ce qui est décrit ici."
+        />
+        <DictationButton
+          className="mt-2"
+          aide="Parlez, le texte s'écrit."
+          classeBouton="h-11"
+          disabled={desactive}
+          onText={(texte) => onDescription(`${description.trim()} ${texte}`.trim())}
+        />
+      </div>
+
+      {refus && (
+        <p role="alert" className="mx-1 text-second font-semibold text-erreur">
+          {refus}
+        </p>
+      )}
+    </div>
+  );
+}
