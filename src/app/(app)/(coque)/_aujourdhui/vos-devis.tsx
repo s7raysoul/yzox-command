@@ -19,7 +19,7 @@ function lien(lignes: readonly LigneDevis[]) {
 
 /** Qui : le client, sinon le lieu, sinon le chantier. */
 function qui(l: LigneDevis) {
-  return l.client ?? l.lieu ?? l.titre;
+  return l.client ?? l.chantier ?? l.titre;
 }
 
 /**
@@ -29,7 +29,7 @@ function qui(l: LigneDevis) {
 function detail(lignes: readonly LigneDevis[], jour: string, noms: (ids: string[]) => string) {
   if (lignes.length === 1) {
     const l = lignes[0];
-    return [l.lieu && l.client ? l.lieu : null, noms([l.companyId]), etatLigneDevis(l, jour).texte].filter(Boolean).join(" · ");
+    return [l.chantier && l.client ? l.chantier : null, noms([l.companyId]), etatLigneDevis(l, jour).texte].filter(Boolean).join(" · ");
   }
   const qui_ = [...new Set(lignes.map(qui))];
   return `${qui_.slice(0, 3).join(", ")}${qui_.length > 3 ? "…" : ""}`;
@@ -49,11 +49,14 @@ export function CarteVosDevis({ devis, jour, noms }: { devis: DevisParEtat | nul
   }
   const { listes, nombres } = devis;
   // « Est-il parti ? » : le même nombre que la phrase du matin (nombres.envoisAConfirmer, devisDuMatin).
-  const parti = listes.a_finir.filter((l) => l.aFinir === "envoi_non_confirme");
-  const aFinir = listes.a_finir.filter((l) => l.aFinir !== "envoi_non_confirme");
+  // Une ligne par devis : celui dont le client a posé une question qui attend (questionLe) n'est que dans « Une question de… ».
   const enCours = [...listes.a_finir, ...listes.a_relancer, ...listes.envoye];
-  const questions = enCours.filter((l) => l.questions > 0);
-  const total = aFinir.length + parti.length + listes.a_relancer.length + questions.length;
+  const questions = enCours.filter((l) => l.questionLe !== null);
+  const sansQuestion = (l: LigneDevis) => l.questionLe === null;
+  const parti = listes.a_finir.filter((l) => l.aFinir === "envoi_non_confirme" && sansQuestion(l));
+  const aFinir = listes.a_finir.filter((l) => l.aFinir !== "envoi_non_confirme" && sansQuestion(l));
+  const aRelancer = listes.a_relancer.filter(sansQuestion);
+  const total = aFinir.length + parti.length + aRelancer.length + questions.length;
   if (enCours.length === 0) {
     return (
       <p className="flex items-start gap-3 px-2 text-courant text-encre-2">
@@ -82,7 +85,7 @@ export function CarteVosDevis({ devis, jour, noms }: { devis: DevisParEtat | nul
       {devis.erreur && <p className="px-[18px] pb-2 text-second font-semibold text-presse">{devis.erreur}</p>}
       {ligne("a_finir", FileText, aFinir, (l) => `${MOTS_ETAT.a_finir.un} : ${qui(l)}`, `${aFinir.length} devis à finir`, true)}
       {ligne("parti", MailQuestion, parti, (l) => `Est-il parti ? ${qui(l)}`, `${parti.length} envois à confirmer`)}
-      {ligne("a_relancer", Repeat, listes.a_relancer, (l) => `${MOTS_ETAT.a_relancer.un} : ${qui(l)}`, `${listes.a_relancer.length} devis à relancer`)}
+      {ligne("a_relancer", Repeat, aRelancer, (l) => `${MOTS_ETAT.a_relancer.un} : ${qui(l)}`, `${aRelancer.length} devis à relancer`)}
       {ligne("questions", MessageCircleQuestion, questions, (l) => `Une question de ${qui(l)}`, `${questions.length} clients attendent une réponse`)}
       <Ligne
         pastille={<Layers2 />}

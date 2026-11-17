@@ -72,13 +72,3 @@ export function vueDEnvoi(o: { renvoi: boolean; dernierEnvoi: string | null; exp
   if (o.renvoi && o.dernierEnvoi === "main_propre") return "main_propre";
   return email ? "email" : "maniere";
 }
-
-/**
- * La question du client qui attend une réponse (la plus ancienne) : une question, pas traitée, dont la réponse n'est ni partie
- * ni en route. Tant qu'elle attend, le devis dit « Le client a posé une question le … : répondez-lui. » et son bouton principal
- * est « Répondre » (relecture de l'ergonome). Calculée ici sur les messages lus ; le serveur donnera le même état aux listes.
- */
-export function questionQuiAttend(messages: { id: string; sorte: string; le: string; traitee: boolean; reponse: { partie: boolean; enSuspens: boolean } | null }[]) {
-  const attendent = messages.filter((m) => m.sorte === "question" && !m.traitee && !m.reponse?.partie && !m.reponse?.enSuspens);
-  return attendent.length ? attendent.reduce((a, b) => (b.le < a.le ? b : a)) : null;
-}

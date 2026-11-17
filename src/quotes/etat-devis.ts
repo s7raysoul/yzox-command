@@ -99,7 +99,9 @@ export function etatLigneDevis(l: LigneDevis, jour: string): { texte: string; to
         return { texte: "Prêt à envoyer", ton: "presse" };
     }
   }
-  if (l.questions > 0) return { texte: l.questions > 1 ? `${l.questions} questions à lire` : "Une question à lire", ton: "presse" };
+  // Une question du client qui attend : la dire, avec son jour, au lieu de « pas de réponse » (questionLe, question-attente.ts).
+  if (l.questionLe) return { texte: `Question du ${le(l.questionLe)} : répondez-lui`, ton: "presse" };
+  if (l.questions > 0) return { texte: l.questions > 1 ? `${l.questions} messages à lire` : "Un message à lire", ton: "presse" };
   if (l.etat === "a_relancer") return { texte: `Envoyé le ${le(l.envoyeLe)}, pas de réponse`, ton: "presse" };
   if (l.etat === "envoye") return l.consulte ? { texte: "Ouvert par le client", ton: "pret" } : { texte: `Envoyé le ${le(l.envoyeLe)}`, ton: "neutre" };
   if (l.etat === "signe") return { texte: `Signé le ${le(l.signeLe)}${l.signePar ? ` par ${l.signePar}` : ""}`, ton: "pret" };

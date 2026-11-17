@@ -28,7 +28,7 @@ import { lienTelephone, MOT_CORRIGE, motEnvoiAConfirmer, MOTS_ETAT, phrasePerdu,
 import type { EtatDuDevis as EtatDevis } from "@/quotes/par-etat";
 import { enregistrerLeDevis } from "./actions";
 import { lienDuDevis } from "@/quotes/lien-du-devis";
-import { LECTURE_EN_COURS, lignePdf, questionQuiAttend, repriseDeLEnvoi, retourDuDevis, vueDEnvoi } from "./cle";
+import { LECTURE_EN_COURS, lignePdf, repriseDeLEnvoi, retourDuDevis, vueDEnvoi } from "./cle";
 import { doitRelire, Enregistreur, type EtatEnregistrement } from "./enregistreur";
 import { depuisLaProposition, remplirLEmail, type Proposition, type SaisieEmail } from "./email-propose";
 import { PanneauPoste } from "./panneau-poste";
@@ -439,12 +439,14 @@ export function EcranDevis({
     envoyer();
   });
 
-  // Une question du client attend : le devis pousse à lui répondre, pas à le relancer.
-  const question = questionQuiAttend(envoi.messages);
+  // Une question du client attend (lue par la page : question-attente.ts) : le devis pousse à lui répondre, pas à le relancer.
+  const question = devis.question;
   /** « Répondre » de la barre : la réponse s'ouvre dans « Chez le client » (ou, éteinte, le bouton y est montré). */
   const allerALaQuestion = () => {
-    if (!question) return;
-    const bloc = document.getElementById(`question-${question.id}`);
+    // La plus ancienne question qui attend : celle du jour rendu par la page, sinon la première pas traitée.
+    const m = envoi.messages.find((x) => x.sorte === "question" && !x.traitee && x.le === question?.le) ?? envoi.messages.find((x) => x.sorte === "question" && !x.traitee);
+    if (!m) return;
+    const bloc = document.getElementById(`question-${m.id}`);
     bloc?.scrollIntoView({ block: "center", behavior: "smooth" });
     const repondre = bloc?.querySelector<HTMLButtonElement>("button[data-repondre]");
     if (repondre) repondre.click();
@@ -486,7 +488,7 @@ export function EcranDevis({
     // La voie de l'envoi en suspens dite avec le mot des listes ; la phrase entière et ses réponses sont dans le bandeau.
     if (envoi.enSuspens) return `${motEnvoiAConfirmer(envoi.enSuspens.canal)} : ${envoi.enSuspens.etat === "en_cours" ? "en route, rien ne change d'ici là." : "répondez ci-dessous."}`;
     if (modifie) return `${MOT_CORRIGE} : l'ancien lien du client ne vaut plus. Renvoyez-le, il garde son numéro.`;
-    if (question && (etat === "envoye" || etat === "a_relancer")) return `Le client a posé une question le ${longDate(question.le)} : répondez-lui.`;
+    if (question && (etat === "envoye" || etat === "a_relancer")) return question.phrase;
     if (etat === "a_relancer") return `Envoyé le ${longDate(devis.sentAt)}, pas de réponse : à relancer.`;
     if (etat === "envoye") return `Envoyé le ${longDate(devis.sentAt)}${devis.viewCount > 0 ? ", ouvert par le client" : ""}.`;
     if (postes.length === 0) return "Pas encore de poste : ajoutez le premier.";

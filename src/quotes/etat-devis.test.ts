@@ -87,3 +87,11 @@ test("l'onglet Devis compte des chantiers, la liste des devis : la demi-phrase s
   assert.equal(phraseDesNombresDevis(1, 2), "2 devis pour 1 chantier.");
   assert.equal(phraseDesNombresDevis(2, 5), "5 devis pour 2 chantiers.");
 });
+
+test("une question du client qui attend se dit dans la liste au lieu de « pas de réponse »", async () => {
+  const { etatLigneDevis } = await import("./etat-devis");
+  const ligne = (plus: Record<string, unknown>) => ({ etat: "envoye", aFinir: null, questions: 1, prixManquants: 0, envoyeLe: "2026-11-01", questionLe: null, ...plus }) as never;
+  assert.equal(etatLigneDevis(ligne({ questionLe: "2026-11-16T09:00:00Z" }), "2026-11-17").texte.startsWith("Question du "), true);
+  assert.match(etatLigneDevis(ligne({ questionLe: "2026-11-16T09:00:00Z" }), "2026-11-17").texte, /: répondez-lui$/);
+  assert.doesNotMatch(etatLigneDevis(ligne({ questionLe: "2026-11-16T09:00:00Z" }), "2026-11-17").texte, /pas de réponse/);
+});

@@ -439,13 +439,26 @@ test("mineurs : une copie dit d'où elle vient, « Poste retiré » se défait, 
   assert.match(envoi, /duree: 20000,\n\s*annuler: async \(\) => \{\n\s*const u = await auReseau\(\(\) => annulerLAbandonDuDevis/);
 });
 
-test("une question du client attend : l'en-tête dit de lui répondre et le bouton principal devient « Répondre »", async () => {
-  const { questionQuiAttend } = await import("./cle");
-  const q = (id: string, le: string, plus = {}) => ({ id, sorte: "question", le, traitee: false, reponse: null, ...plus });
-  assert.equal(questionQuiAttend([]), null);
-  assert.equal(questionQuiAttend([q("a", "2026-11-16", { traitee: true }), q("b", "2026-11-15", { reponse: { partie: true, enSuspens: false } })]), null);
-  assert.equal(questionQuiAttend([q("r", "2026-11-17"), q("v", "2026-11-14"), { ...q("n", "2026-11-10"), sorte: "nouvelle_version" }])?.id, "v");
-  assert.match(ecran, /if \(question && \(etat === "envoye" \|\| etat === "a_relancer"\)\) return `Le client a posé une question le \$\{longDate\(question\.le\)\} : répondez-lui\.`;/);
+test("une question du client attend : la règle et la phrase du développeur (question-attente.ts), le bouton « Répondre »", () => {
+  const page = readFileSync(fileURLToPath(new URL("./page.tsx", import.meta.url)), "utf8");
+  const cle = readFileSync(fileURLToPath(new URL("./cle.ts", import.meta.url)), "utf8");
+  // Une seule règle : celle des listes ; l'état du devis la prend en compte (plus « à relancer »).
+  assert.match(page, /const questionAttente = questionQuiAttend\(messages\);/);
+  assert.match(page, /questionEnAttente: questionAttente !== null/);
+  assert.match(page, /phrase: phraseQuestionQuiAttend\(questionAttente, todayZurich\(\)\)/);
+  assert.doesNotMatch(cle, /export function questionQuiAttend/);
+  // Une seule phrase : celle du développeur, dans l'en-tête ; « Répondre » remplace « Relancer ».
+  assert.match(ecran, /return question\.phrase;/);
   assert.match(ecran, /repondre=\{question \? allerALaQuestion : null\}/);
   assert.match(ecran, /if \(repondre && \(etat === "envoye" \|\| etat === "a_relancer"\)\) \{\n\s*return \(\n\s*<Bouton icone=\{MessageCircle\} onClick=\{repondre\}[^>]*>\n\s*Répondre/);
+});
+
+test("listes, fiche du client et accueil : le chantier tapé (l.chantier), et une seule ligne d'accueil par devis à question", () => {
+  const listes = readFileSync(fileURLToPath(new URL("../../../../(coque)/chantiers/listes.tsx", import.meta.url)), "utf8");
+  const vosDevis = readFileSync(fileURLToPath(new URL("../../../../(coque)/_aujourdhui/vos-devis.tsx", import.meta.url)), "utf8");
+  assert.match(listes, /const titre = parClient \? \(l\.client \?\? l\.chantier \?\? l\.titre\) : \(l\.chantier \?\? l\.titre\);/);
+  assert.doesNotMatch(listes, /l\.lieu \?\? l\.titre/);
+  assert.match(vosDevis, /const questions = enCours\.filter\(\(l\) => l\.questionLe !== null\);/);
+  assert.match(vosDevis, /const aRelancer = listes\.a_relancer\.filter\(sansQuestion\);/);
+  assert.match(vosDevis, /const total = aFinir\.length \+ parti\.length \+ aRelancer\.length \+ questions\.length;/);
 });
