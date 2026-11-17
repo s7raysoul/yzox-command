@@ -7,7 +7,7 @@ import { joinFr } from "@/app/(app)/tri/labels";
 import { gardePourEntreprise } from "@/offers/create";
 import { jamaisTouchee, type LettreLue } from "@/offers/reecriture";
 import { letterDocument } from "@/contacts/letters";
-import { avecLaCivilite } from "@/contacts/mise-en-page";
+import { apercuAvecCivilite } from "@/lettres/apercu-civilite";
 import { requireUser } from "@/lib/auth";
 import { longDate, todayZurich } from "@/lib/format";
 import { displayHeading } from "@/lib/sentence-case";
@@ -224,13 +224,13 @@ export default async function LettrePage({ params, searchParams }: Params) {
       adresse: (draft.recipient_address ?? "").split("\n").map((l) => l.trim()).filter(Boolean),
     },
     // L'aperçu « telle qu'elle partira » applique la civilité choisie (« Madame Dupont, », la politesse suit) : la mise en page
-    // du développeur (avecLaCivilite), le texte gardé ne change pas.
-    mail: { objet: contenu.email_subject, corps: avecLaCivilite(contenu.email_body, draft.recipient_name, draft.recipient_civilite, communesDuChantier), signature: signatureBlock(company) },
+    // du développeur (avecLaCivilite), le texte gardé ne change pas. Une lettre partie garde la civilité du départ (comme le PDF).
+    mail: { objet: contenu.email_subject, corps: apercuAvecCivilite(contenu.email_body, draft, communesDuChantier), signature: signatureBlock(company) },
     postale: {
       entete: { nom: postale.companyName, lignes: postale.companyLines },
       destinataire: postale.recipientLines,
       lieuDate: postale.place,
-      lettre: avecLaCivilite(contenu.cover_letter, draft.recipient_name, draft.recipient_civilite, communesDuChantier),
+      lettre: apercuAvecCivilite(contenu.cover_letter, draft, communesDuChantier),
       signature: postale.signature,
     },
     trous,
