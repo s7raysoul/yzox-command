@@ -310,7 +310,8 @@ test("une relance retirée (refus après coup) : la page se relit et dit pourquo
   assert.equal(phraseRelanceRetiree("a_relancer", APRES_COUP.ecartee), "Cette relance a été écartée.");
   assert.equal(phraseRelanceRetiree("a_relancer", APRES_COUP.changee), "La relance a changé entre-temps.");
   assert.equal(phraseRelanceRetiree("a_relancer", APRES_COUP.texteDejaParti), APRES_COUP.texteDejaParti);
-  assert.equal(phraseRelanceRetiree("a_relancer", APRES_COUP.reservationRefusee), "La relance a changé entre-temps (un envoi est peut-être parti). Rien n'est parti.");
+  // La réservation refusée : une phrase qui se tient (rien n'est parti d'ici ; un autre envoi, peut-être).
+  assert.equal(phraseRelanceRetiree("a_relancer", APRES_COUP.reservationRefusee), "Rien n'est parti d'ici : la relance a changé entre-temps (un autre envoi est peut-être en cours). Relisez-la avant de l'envoyer de nouveau.");
   assert.equal(phraseRelanceRetiree("a_relancer", APRES_COUP.plusEnDoute), "Cette relance n'attend plus de confirmation.");
   for (const refus of Object.values(APRES_COUP)) {
     assert.equal(relancePlusAValider(refus), true, refus);

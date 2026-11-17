@@ -52,9 +52,19 @@ export function suiteDuRefus(refus: string | null | undefined): "retiree" | "rel
 }
 
 /**
+ * La réservation refusée, dite par un écran qui se relit de lui-même : la phrase du serveur sans « rechargez la page » se
+ * contredirait (« un envoi est peut-être parti. Rien n'est parti. ») ; celle-ci dit ce qui est sûr (rien n'est parti d'ici) et ce
+ * qui ne l'est pas (un autre envoi).
+ */
+export const RESERVATION_REFUSEE_A_L_ECRAN =
+  "Rien n'est parti d'ici : la relance a changé entre-temps (un autre envoi est peut-être en cours). Relisez-la avant de l'envoyer de nouveau.";
+
+/**
  * La phrase du serveur, pour un écran qui se relit de lui-même : sans son « rechargez la page » (« Cette relance a été
- * écartée. », « La relance a changé entre-temps (un envoi est peut-être parti). Rien n'est parti. »).
+ * écartée. ») ; la réservation refusée, en une phrase qui se tient (RESERVATION_REFUSEE_A_L_ECRAN). La phrase du serveur ne
+ * change pas : d'autres écrans la lisent telle quelle.
  */
 export function sansRechargez(refus: string): string {
+  if (refus === APRES_COUP.reservationRefusee) return RESERVATION_REFUSEE_A_L_ECRAN;
   return refus.replace(/\s*:\s*rechargez la page\.?/, ".");
 }
