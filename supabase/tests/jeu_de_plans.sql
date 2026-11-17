@@ -526,8 +526,8 @@ begin
     '[Essai] Client', '[Essai] titre', 1081, 'ok', '\x89'::bytea, 1000, '[]'::jsonb) is not null, 'signature de la version 0';
   -- Suivi (« Devis envoyé »), éditeur (version 1), renvoi par un lien (recordSent : suivi ouvert, HT envoyé).
   -- 20261117200000 : un devis signé ne se rouvre plus ; cet état d'avant est posé sans les déclencheurs.
-  update public.quotes set outcome = 'devis', outcome_updated_at = ((now() at time zone 'Europe/Zurich') - interval '1 day') at time zone 'Europe/Zurich' where id = 'e5a20000-0000-4000-8000-000000000931';
   execute 'set local session_replication_role = replica';
+  update public.quotes set outcome = 'devis', outcome_updated_at = ((now() at time zone 'Europe/Zurich') - interval '1 day') at time zone 'Europe/Zurich' where id = 'e5a20000-0000-4000-8000-000000000931';
   update public.quotes set version = 1, total = 1200 where id = 'e5a20000-0000-4000-8000-000000000931';
   update public.quotes set sent_at = now() - interval '1 hour', sent_version = 1, accept_token_hash = encode(sha256('essai-931-v1'::bytea), 'hex'),
     accept_until = today + 30, outcome_amount = 1200, outcome_updated_at = now() - interval '1 hour'
