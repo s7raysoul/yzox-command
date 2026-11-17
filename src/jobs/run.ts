@@ -50,6 +50,11 @@ type Payload = {
    */
   reecrire?: boolean;
   lu?: string;
+  /**
+   * « draft » lancée par « Refaire avec l'IA » (lot 8) : un geste du patron sur une lettre ou une offre encore ouverte ; jamais le
+   * remplacement d'une lettre partie, ni d'une offre déposée (relue au moment de rédiger).
+   */
+  refaire?: boolean;
   /** Collecte lancée par une tâche « daily » : la dernière du lot envoie l'alerte des nouveaux projets. */
   daily?: string;
   /**
@@ -148,8 +153,14 @@ export async function executeJob(
           result = { projectId: payload.projectId, companyId: payload.companyId, ...(skipped ? { skipped: true } : { reecrite: true, lettreReecrite: id }) };
           break;
         }
+        // « Refaire avec l'IA » (lot 8) : jamais une offre déposée entre le geste et la rédaction (la lettre partie, createDraft
+        // la refuse sans replaceSent).
+        if (payload.refaire) {
+          const { data: lue } = await supabase.from("offer_drafts").select("depose_le").eq("project_id", payload.projectId!).eq("company_id", payload.companyId!).maybeSingle();
+          if (lue?.depose_le) throw new Error("Cette offre est déposée : retirez d'abord le dépôt pour la refaire.");
+        }
         // Bouton « Préparer » ou « Régénérer » : demande explicite, confirmée dans la page pour un message déjà envoyé.
-        const { error } = await createDraft(supabase, payload.projectId!, payload.companyId!, job.created_by, { replaceSent: true });
+        const { error } = await createDraft(supabase, payload.projectId!, payload.companyId!, job.created_by, { replaceSent: !payload.refaire });
         if (error) throw new Error(error);
         result = { projectId: payload.projectId, companyId: payload.companyId };
         break;

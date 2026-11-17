@@ -1,6 +1,6 @@
 "use client";
 
-import { Building2, CalendarDays, Check, ChevronDown, Copy, Ellipsis, FileDown, FileText, Mail, MapPin, PenLine, Phone, Printer, RotateCw, Send, X } from "lucide-react";
+import { Archive, Building2, CalendarDays, Check, ChevronDown, Copy, Ellipsis, FileDown, FileText, Mail, MapPin, PenLine, Phone, Printer, RotateCw, Send, Sparkles, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, useTransition } from "react";
@@ -10,7 +10,7 @@ import { Carte } from "@/kit/carte";
 import { cn } from "@/kit/cn";
 import { EnTeteSousPage } from "@/kit/en-tete-sous-page";
 import { useMessage } from "@/kit/message";
-import { OptionLien, Panneau } from "@/kit/panneau";
+import { Option, OptionLien, Panneau } from "@/kit/panneau";
 import { decouper, decouperBloc, paragraphesEnMorceaux, texteACompleter, type Morceau } from "@/lettres/morceaux";
 import { nomDuTrou, valeurDeFiche, type Trou, type TrouChamp } from "@/offers/holes";
 import { fillHole, markDraftSent, saveDraft, sendDraftFromList } from "@/app/(app)/(coque)/projets/[id]/offre/actions";
@@ -30,6 +30,8 @@ import type { EtatLu } from "@/offers/etat-lu";
 const LETTRE_CHANGEE = "La lettre a changé entre-temps : rechargez.";
 import { ChoixRelance, PanneauAppel, PanneauDestinataire } from "./panneaux-lettre";
 import { RelanceEnSuspens, RelanceProposee } from "../../relance-proposee";
+import { PanneauRefaire } from "../../refaire-ia";
+import { nePasEnvoyer, reprendreLettre } from "@/app/(app)/_lettres/mettre-de-cote-actions";
 import { ReecriteUneFois, ReecritureEnCours } from "../../reecriture";
 import { SaReponse } from "../../sa-reponse";
 import { suitesDeRelance } from "@/offres/bordereau-ecran";
@@ -370,6 +372,9 @@ function EcranOuvert({ d }: { d: Lettre }) {
   const [confirmer, setConfirmer] = useState(false);
   const [partie, setPartie] = useState(false);
   const [plus, setPlus] = useState(false);
+  // Lot 8 : « Refaire avec l'IA » (confirmation) et « Ne pas l'envoyer » (avec « Annuler »), depuis le menu ⋯.
+  const [refaire, setRefaire] = useState(false);
+  const [deCote, startDeCote] = useTransition();
   const [appel, setAppel] = useState(false);
   // « Modifier » le destinataire : false, ou le canal proposé à l'ouverture (« Par la poste » après une adresse refusée).
   const [modifier, setModifier] = useState<false | "actuel" | "email" | "courrier">(false);
@@ -830,7 +835,25 @@ function EcranOuvert({ d }: { d: Lettre }) {
         </div>
       )}
       {d.relanceSuspens ? <RelanceEnSuspens draftId={d.draftId} suspens={d.relanceSuspens} /> : d.relance && <RelanceProposee draftId={d.draftId} relance={d.relance} />}
-      {d.statut === "ignore" && <p className="mx-3 mt-3 rounded-tuile bg-carte-2 px-4 py-3 text-courant text-encre-2">Cette lettre a été mise de côté : elle ne part pas.</p>}
+      {d.statut === "ignore" && (
+        <div className="mx-3 mt-3 flex flex-wrap items-center justify-between gap-2 rounded-tuile bg-carte-2 px-4 py-2 text-courant text-encre-2" data-mise-de-cote>
+          <p className="py-2">Cette lettre a été mise de côté : elle ne part pas.</p>
+          <button
+            type="button"
+            disabled={deCote}
+            onClick={() =>
+              startDeCote(async () => {
+                const r = await reprendreLettre(d.draftId, "brouillon").catch(() => ({ error: "Pas de réseau : rien n'a changé. Réessayez." }) as { error?: string; message?: string });
+                montrer(r.error ?? "Lettre reprise : relisez-la avant de l'envoyer.", r.error ? { duree: 8000 } : undefined);
+                router.refresh();
+              })
+            }
+            className="inline-flex min-h-12 items-center font-bold text-action-texte underline underline-offset-4 disabled:opacity-45"
+          >
+            La reprendre
+          </button>
+        </div>
+      )}
       {d.statut === "preparation" && <p className="mx-3 mt-3 rounded-tuile bg-carte-2 px-4 py-3 text-courant text-encre-2">Elle s&apos;écrit : elle apparaîtra ici d&apos;elle-même.</p>}
       {ouverte && d.bloquee && (d.aCompleter === 0 || d.canal === "telephone") && (
         <p role="status" className="mx-3 mt-3 rounded-tuile bg-presse-fond px-4 py-3 text-courant font-semibold text-presse">
@@ -1041,6 +1064,50 @@ function EcranOuvert({ d }: { d: Lettre }) {
       <Panneau ouvert={plus} onFermer={() => setPlus(false)} titre="La lettre">
         <div className="flex flex-col">
           {ouverte && !d.marquee && <OptionLien icone={PenLine} href={d.ancienHref} titre="L'éditeur complet" detail="Tous les textes, le destinataire, la réécriture" />}
+          {ouverte && !d.marquee && (
+            <Option
+              icone={Sparkles}
+              titre="Refaire avec l'IA"
+              detail="Une nouvelle version, à la place de celle-ci"
+              onClick={() => {
+                setPlus(false);
+                setRefaire(true);
+              }}
+            />
+          )}
+          {ouverte && !d.marquee && (
+            <Option
+              icone={Archive}
+              titre="Ne pas l'envoyer"
+              detail="Elle est mise de côté ; le chantier reste gardé"
+              disabled={deCote}
+              onClick={() => {
+                setPlus(false);
+                startDeCote(async () => {
+                  let r;
+                  try {
+                    r = await nePasEnvoyer(d.draftId);
+                  } catch {
+                    r = { error: "Pas de réseau : rien n'a changé. Réessayez." };
+                  }
+                  if (r.error) {
+                    montrer(r.error, { duree: 8000 });
+                    router.refresh();
+                    return;
+                  }
+                  const avant = r.statutAvant ?? "brouillon";
+                  montrer(r.message ?? "Lettre mise de côté.", {
+                    annuler: async () => {
+                      const repris = await reprendreLettre(d.draftId, avant);
+                      router.refresh();
+                      return repris.error ? { error: repris.error } : undefined;
+                    },
+                  });
+                  router.refresh();
+                });
+              }}
+            />
+          )}
           {/* Une lettre postée se réimprime comme elle est partie (le PDF du courrier la date du jour de la poste). Vu au
               navigateur, étape 15 : seul le Word était proposé. */}
           {d.envoi?.poste && (
@@ -1049,6 +1116,7 @@ function EcranOuvert({ d }: { d: Lettre }) {
           <OptionLien icone={FileDown} href={d.wordHref} prefetch={false} titre="Télécharger en Word" detail="La lettre telle qu'elle est enregistrée" />
         </div>
       </Panneau>
+      <PanneauRefaire ouvert={refaire} onFermer={() => setRefaire(false)} projectId={d.projectId} companyId={d.companyId} kind="prise_de_contact" />
     </>
   );
 }

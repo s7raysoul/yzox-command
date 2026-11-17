@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ChevronDown, Ellipsis, FileDown, FileSpreadsheet, FolderOpen, Mail, PenLine, RotateCw, Send, TableProperties, Undo2, X } from "lucide-react";
+import { Check, ChevronDown, Ellipsis, Sparkles, FileDown, FileSpreadsheet, FolderOpen, Mail, PenLine, RotateCw, Send, TableProperties, Undo2, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
@@ -10,7 +10,7 @@ import { Carte } from "@/kit/carte";
 import { cn } from "@/kit/cn";
 import { EnTeteSousPage } from "@/kit/en-tete-sous-page";
 import { useMessage } from "@/kit/message";
-import { OptionLien, Panneau } from "@/kit/panneau";
+import { Option, OptionLien, Panneau } from "@/kit/panneau";
 import { Pastille } from "@/kit/pastille";
 import { deNom } from "@/lettres/mots";
 import { formatChf } from "@/offers/outcomes";
@@ -32,6 +32,7 @@ import { AjouterReference } from "@/app/(app)/_offre/ajouter-reference";
 import { AjouterUneSerie } from "@/app/(app)/_offre/ajouter-serie";
 import { CarteCtx, PanneauTrou, Paragraphes } from "../../lettre/[companyId]/ecran-lettre";
 import { CarteResultat, type ResultatVu } from "./resultat-offre";
+import { PanneauRefaire } from "../../refaire-ia";
 import { RelanceEnSuspens, RelanceProposee, type RelanceVue, type SuspensVu } from "../../relance-proposee";
 
 // L'écran « L'offre » côté navigateur (lot 4) : le délai et ce qui reste, le dossier, le bordereau à chiffrer (au téléphone :
@@ -152,6 +153,7 @@ export function EcranOffre({
   const [retrait, setRetrait] = useState(false);
   const [trou, setTrou] = useState<Trou | null>(null);
   const [corriger, setCorriger] = useState(false);
+  const [refaire, setRefaire] = useState(false);
   const [pending, startTransition] = useTransition();
   const reste = d.reste ? texteReste(d.reste.prix, d.reste.pieces, d.passages.total, "à compléter") : null;
 
@@ -224,7 +226,7 @@ export function EcranOffre({
   return (
     <>
       <div className="lg:relative lg:left-1/2 lg:w-[min(1180px,calc(100vw-var(--menu-largeur,0px)-56px))] lg:-translate-x-1/2">
-        <EnTeteSousPage retour={d.retour} titre="L'offre" action={<BoutonRond icone={Ellipsis} label="Plus : modifier le texte, Word" variante="flottant" onClick={() => setPlus(true)} />} />
+        <EnTeteSousPage retour={d.retour} titre="L'offre" action={<BoutonRond icone={Ellipsis} label="Plus : refaire avec l'IA, Word" variante="flottant" onClick={() => setPlus(true)} />} />
         {/* Sur ordinateur, « Offre déposée » à droite du titre : la page garde toute sa largeur pour le bordereau. */}
         <div className="lg:flex lg:items-start lg:gap-7 lg:px-3">
           <div className="min-w-0 px-5 pt-2.5 lg:flex-1 lg:px-2">
@@ -408,9 +410,22 @@ export function EcranOffre({
 
       <Panneau ouvert={plus} onFermer={() => setPlus(false)} titre="L'offre">
         <div className="flex flex-col">
+          {/* Lot 8 : une nouvelle version par l'IA, jamais pour une offre déposée ou partie (le serveur le refuse aussi). */}
+          {d.draftId && !d.depot && (d.statut === "brouillon" || d.statut === "pret") && (
+            <Option
+              icone={Sparkles}
+              titre="Refaire avec l'IA"
+              detail="Une nouvelle version de l'offre, à la place de celle-ci"
+              onClick={() => {
+                setPlus(false);
+                setRefaire(true);
+              }}
+            />
+          )}
           {d.wordHref && <OptionLien icone={FileDown} href={d.wordHref} prefetch={false} titre="Télécharger l'offre (Word)" detail="La lettre et le dossier de l'offre, à déposer vous-même" />}
         </div>
       </Panneau>
+      <PanneauRefaire ouvert={refaire} onFermer={() => setRefaire(false)} projectId={d.projectId} companyId={d.companyId} kind="offre" />
     </>
   );
 }

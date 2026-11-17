@@ -228,6 +228,19 @@ export async function ecarterBrouillon(supabase: Client, draftId: string): Promi
   return { error: refusEcarter(apres) ?? CHANGEE };
 }
 
+/**
+ * Reprendre une lettre mise de côté (lot 8, point 6 : « Annuler » après « Ne pas l'envoyer ») : elle retrouve le statut qu'elle
+ * avait (brouillon ou prête), seulement si elle est toujours mise de côté et n'est jamais partie. Rien ne part.
+ */
+export async function reprendreBrouillon(supabase: Client, draftId: string, statutAvant: string): Promise<Etat> {
+  if (!UUID_RE.test(draftId)) return { error: "Brouillon introuvable." };
+  const statut = statutAvant === "pret" ? "pret" : "brouillon";
+  const { data, error } = await supabase.from("offer_drafts").update({ status: statut }).eq("id", draftId).eq("status", "ignore").is("sent_at", null).select("id");
+  if (error) return { error: "Impossible de reprendre cette lettre. Réessayez." };
+  if (!data?.length) return { error: "Cette lettre n'est plus mise de côté : rechargez la page." };
+  return { message: "Lettre reprise." };
+}
+
 /** Une offre dont l'envoi n'a jamais été confirmé (marque restée plus de cinq minutes) : son chantier, ou null sinon. */
 async function nonConfirmee(supabase: Client, draftId: string) {
   if (!UUID_RE.test(draftId)) return null;

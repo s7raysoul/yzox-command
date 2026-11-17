@@ -534,3 +534,18 @@ test("lot 8 : les pièces ne s'écrivent que sur une offre, jamais sur une lettr
   await enregistrerBrouillon(fauxClient(lignes), ID, ouvert(lignes[0], { intent: "save", documents_checklist: JSON.stringify([{ item: "(Essai) Pièce", status: "a_preparer", note: "" }]) }));
   assert.deepEqual((lignes[0].content as { documents_checklist: unknown }).documents_checklist, []);
 });
+
+test("lot 8 : « Ne pas l'envoyer » puis « Annuler » : la lettre retrouve son statut ; jamais une lettre partie", async () => {
+  const { reprendreBrouillon } = await import("./brouillon");
+  const lignes = [offre({ status: "pret" })];
+  assert.deepEqual(await ecarterBrouillon(fauxClient(lignes), ID), { message: "Écarté." });
+  assert.equal(lignes[0].status, "ignore");
+  assert.deepEqual(await reprendreBrouillon(fauxClient(lignes), ID, "pret"), { message: "Lettre reprise." });
+  assert.equal(lignes[0].status, "pret");
+  // Plus mise de côté : rien ne change.
+  assert.match((await reprendreBrouillon(fauxClient(lignes), ID, "brouillon"))?.error ?? "", /plus mise de côté/);
+  // Partie entre-temps : jamais reprise.
+  const partie = [offre({ status: "ignore", sent_at: "2026-11-17T08:00:00.000Z" })];
+  assert.ok((await reprendreBrouillon(fauxClient(partie), ID, "brouillon"))?.error);
+  assert.equal(partie[0].status, "ignore");
+});
