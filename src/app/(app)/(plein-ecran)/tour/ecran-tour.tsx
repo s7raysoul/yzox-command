@@ -14,6 +14,7 @@ import {
   estFini,
   passer,
   questionDuTour,
+  quiADepose,
   sorteEnClair,
   texteAvancement,
   texteFin,
@@ -252,7 +253,8 @@ function CarteDecision({ ligne, jour, entreprises, idChoisie }: { ligne: LigneCh
   // d'abord (tout est montré, avec une note sur 5 : le patron décide).
   const notes = idChoisie ? ligne.notes.filter((n) => n.entreprise === idChoisie) : [...notesADecider(ligne)].sort((a, b) => (b.note ?? -1) - (a.note ?? -1));
   const raison = idChoisie ? notes[0]?.raison : null;
-  const qui = ligne.architecte?.trim() || ligne.client?.trim() || null;
+  // L'adjudicateur d'un appel d'offres dès que la base le rend dans la ligne (champ à venir), sinon l'architecte ou le client.
+  const qui = quiADepose(ligne as LigneChantier & { adjudicateur?: string | null });
   return (
     <article className="mx-4 mt-[18px] rounded-[28px] bg-carte px-5 pt-5 pb-[18px] shadow-carte lg:mx-0 lg:mt-6 lg:px-8 lg:pt-7 lg:pb-6">
       <div className="flex items-center justify-between gap-2.5 text-[15px] font-semibold text-encre-2">

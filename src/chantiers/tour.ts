@@ -129,3 +129,12 @@ export function texteFin(o: { reste: number; offres?: number; passees: number; v
     passees: o.passees > 0 ? (o.passees > 1 ? `Vous en avez passé ${o.passees} : elles reviendront au prochain tour.` : "Vous en avez passé 1 : elle reviendra au prochain tour.") : null,
   };
 }
+
+/**
+ * « Qui a déposé » sur la carte : l'adjudicateur d'un appel d'offres (la base le rendra dans les lignes du tour ; nom du champ à
+ * confirmer : `adjudicateur` ici), sinon l'architecte, sinon le client ; null : rien n'est affiché.
+ */
+export function quiADepose(l: Pick<LigneChantier, "sorte" | "architecte" | "client"> & { adjudicateur?: string | null }): string | null {
+  const adjudicateur = l.sorte === "appel_offres" ? l.adjudicateur?.trim() : null;
+  return adjudicateur || l.architecte?.trim() || l.client?.trim() || null;
+}

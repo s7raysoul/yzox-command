@@ -168,3 +168,12 @@ test("tour : un délai d'offre à minuit se dit « avant minuit » le jour que l
   // Le jour d'après n'apparaît jamais : c'est delaiOffreJour (la veille de minuit) qui fait foi, pas l'instant.
   assert.doesNotMatch(echeanceCarte(minuit, JOUR)!.texte, /19/);
 });
+
+// « Qui a déposé » : l'adjudicateur d'un appel d'offres dès que la base le rend ; rien tant que le champ est nul.
+test("tour : l'adjudicateur d'un appel d'offres, sinon l'architecte ; rien sans nom", async () => {
+  const { quiADepose } = await import("./tour");
+  assert.equal(quiADepose({ sorte: "appel_offres", architecte: null, client: null, adjudicateur: "[Essai] Ville" }), "[Essai] Ville");
+  assert.equal(quiADepose({ sorte: "appel_offres", architecte: null, client: null, adjudicateur: null }), null);
+  assert.equal(quiADepose({ sorte: "appel_offres", architecte: null, client: null }), null);
+  assert.equal(quiADepose({ sorte: "enquete", architecte: " [Essai] Atelier ", client: null, adjudicateur: "x" }), "[Essai] Atelier");
+});
