@@ -11,8 +11,7 @@ import { deNom } from "@/lettres/mots";
 import { avecRetour } from "@/lettres/retour";
 import type { Fiche } from "./lectures";
 import { SaReponse } from "./sa-reponse";
-import { aUnDevisSurCeChantier } from "@/offers/signe";
-import { lienDuDevis } from "@/quotes/lien-du-devis";
+import { lienDuDevisVivant } from "./devis-vivant";
 import { ReecriteUneFois, ReecritureEnCours } from "./reecriture";
 
 // « La lettre » sur la page d'un chantier gardé ou contacté (lot 4, captures 03, 04, 08, 09) : pour chaque entreprise, sa lettre
@@ -63,8 +62,9 @@ export function LaLettre({
           href={lienLettre(cid)}
           ligne={ligne}
           jour={jour}
-          // Lot 8 : l'entreprise a un devis sur ce chantier : le gain se note sur le devis, pas sur la lettre.
-          devisHref={aUnDevisSurCeChantier(fiche.devis, cid) ? lienDuDevis(fiche.devis.find((q) => q.company_id === cid)!.id) : null}
+          // Lot 8 : l'entreprise a un devis encore vivant sur ce chantier : le gain se note sur ce devis, pas sur la lettre (un
+          // devis perdu ou abandonné ne compte pas : « C'est signé » se propose).
+          devisHref={lienDuDevisVivant(fiche.devis, cid)}
         />
       ))}
     </>

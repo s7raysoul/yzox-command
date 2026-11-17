@@ -128,6 +128,8 @@ export type DonneesLettre =
           outcome: string | null;
           note: string | null;
           montant: number | null;
+          /** Un devis encore vivant de l'entreprise sur ce chantier (lienDuDevisVivant) : « C'est signé » se note sur lui. */
+          devisHref: string | null;
           telephone: string | null;
           aideMemoire: { points: string[]; question: string } | null;
         };
@@ -312,6 +314,7 @@ function SuiteLettrePartie({ d }: { d: Lettre }) {
             note={e.suivi.note}
             montant={e.suivi.montant}
             appel={e.appel ? (e.le?.replace(/ \d{4}$/, "") ?? null) : undefined}
+            devisHref={e.suivi.devisHref}
           />
         </div>
       </Carte>
