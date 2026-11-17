@@ -32,9 +32,19 @@ export function communeDemandee(commune: unknown, canton: unknown): { commune: s
   return { commune: c, canton: k };
 }
 
-/** Le titre de la liste : « Chantiers à Cressier (NE) ». */
+/** « à Cressier », « au Landeron », « aux Bayards » : la préposition qui va avec l'article de la commune. */
+export function aLaCommune(commune: string): string {
+  const nom = commune.trim();
+  const le = /^Le\s+(.+)$/.exec(nom);
+  if (le) return `au ${le[1]}`;
+  const les = /^Les\s+(.+)$/.exec(nom);
+  if (les) return `aux ${les[1]}`;
+  return `à ${nom}`;
+}
+
+/** Le titre de la liste : « Chantiers à Cressier (NE) », « Chantiers au Landeron (NE) ». */
 export function titreCommune(commune: string, canton: string): string {
-  return `Chantiers à ${commune} (${canton})`;
+  return `Chantiers ${aLaCommune(commune)} (${canton})`;
 }
 
 /**
@@ -57,16 +67,22 @@ export function motTermine(sorte: string): string {
 /** Au-delà de ce nombre, les avis terminés sont repliés sous leur titre (on vient d'abord pour les chantiers ouverts). */
 export const TERMINES_DEPLIES = 5;
 
+/** Une clé de commune sans son article du début (« le landeron » : « landeron » ; « l abbaye » : « abbaye »). */
+function sansArticle(cle: string): string {
+  return cle.replace(/^(le|la|les|l) (?=\S)/, "");
+}
+
 /**
  * Les communes des chantiers trouvés qui sont celle que l'on cherche (même clé), une par canton : Chercher propose d'ouvrir leur
  * liste. texte : ce qui a été tapé.
  */
 export function communesCherchees(texte: string, chantiers: readonly { commune: string | null; canton: string | null }[]): { commune: string; canton: string }[] {
-  const cle = cleCommune(texte);
+  const cle = sansArticle(cleCommune(texte));
   if (!cle) return [];
   const vues = new Map<string, { commune: string; canton: string }>();
   for (const c of chantiers) {
-    if (!c.commune || !c.canton || cleCommune(c.commune) !== cle) continue;
+    // « landeron » trouve Le Landeron, « chaux de fonds » La Chaux-de-Fonds : l'article du début ne compte pas.
+    if (!c.commune || !c.canton || sansArticle(cleCommune(c.commune)) !== cle) continue;
     const k = `${c.canton}:${cle}`;
     if (!vues.has(k)) vues.set(k, { commune: communeLue(c.commune) ?? c.commune, canton: c.canton });
   }

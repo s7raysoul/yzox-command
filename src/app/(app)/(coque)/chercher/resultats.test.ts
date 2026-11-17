@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ResultatRecherche } from "@/chantiers/lecture";
-import { adresseChercher, compteurFamille, detailEnClair, lienResultat, objetLettre, nomsEntreprises, ouverture, resteAVoir, resteFamille, texteAReprendre, rienTrouve, sorteLettre, texteCherche } from "./resultats";
+import { adresseChercher, adresseDuDetail, compteurFamille, detailEnClair, lienResultat, objetLettre, nomsEntreprises, ouverture, resteAVoir, resteFamille, texteAReprendre, rienTrouve, sorteLettre, texteCherche } from "./resultats";
 
 // Chercher (lot 7a) : textes, adresses et liens des résultats. Aucun total n'est inventé : une famille pleine dit seulement
 // qu'il y en a peut-être d'autres.
@@ -35,6 +35,8 @@ test("l'adresse de l'écran garde le texte ; vide, elle ramène aux outils", () 
 test("le détail de la base se lit comme une phrase, sans points médians", () => {
   assert.equal(detailEnClair("Lausanne · Rue du Lac 4 · 2026-0412"), "Lausanne, Rue du Lac 4, 2026-0412");
   assert.equal(detailEnClair(" · "), null);
+  assert.equal(detailEnClair("2026-001 · Jean-Pierre Kuntzer -"), "2026-001, Jean-Pierre Kuntzer");
+  assert.equal(detailEnClair("Gland · 2026-04-12"), "Gland, 2026-04-12");
   assert.equal(detailEnClair(null), null);
 });
 
@@ -103,4 +105,11 @@ test("chaque famille dit son vrai total : « 6 sur 57 », « Et 51 autres », et
   assert.equal(rienTrouve(complet), false);
   assert.equal(resteAVoir(complet), false);
   assert.equal(resteAVoir({ ...vide, chantier: { lignes: [r("chantier")], total: 57 } }), true);
+});
+
+test("L'adresse d'un chantier ne vient que d'un détail complet : jamais un n° de dossier pris pour une adresse", () => {
+  assert.equal(adresseDuDetail("Cressier · Rue des Prélards 5E · 124564"), "Rue des Prélards 5E");
+  assert.equal(adresseDuDetail("Cressier · 98997592-f14f-4607-baa1-9101fbc71298"), null);
+  assert.equal(adresseDuDetail("Cressier"), null);
+  assert.equal(adresseDuDetail(null), null);
 });

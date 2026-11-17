@@ -36,9 +36,20 @@ export const TITRES: Record<Famille, string> = {
 export function detailEnClair(detail: string | null | undefined): string | null {
   const parties = (detail ?? "")
     .split(" · ")
-    .map((p) => p.trim())
+    // Un nom saisi avec un tiret de trop à la fin (« Kuntzer - ») se lit sans lui, comme le titre d'un client.
+    .map((p) => p.trim().replace(/\s*[-–—]$/, ""))
     .filter(Boolean);
   return parties.length > 0 ? parties.join(", ") : null;
+}
+
+/**
+ * L'adresse d'un chantier lue dans son détail (« Cressier · Rue des Prélards 5E · 124564 » : « Rue des Prélards 5E »), seulement
+ * quand le détail a ses trois parties (commune, adresse, n° de dossier) : deux chantiers au même titre se distinguent ainsi.
+ * Avec deux parties, la seconde est le n° de dossier, jamais pris pour une adresse.
+ */
+export function adresseDuDetail(detail: string | null | undefined): string | null {
+  const parties = (detail ?? "").split(" · ").map((p) => p.trim());
+  return parties.length === 3 && parties[1] ? parties[1] : null;
 }
 
 /** Les noms courts d'entreprises connus, dans l'ordre des identifiants ; une entreprise inconnue (inactive) n'est pas devinée. */

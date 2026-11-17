@@ -317,7 +317,7 @@ function PaletteBody({ onDone, depart = "" }: { onDone: () => void; depart?: str
           aria-controls={listId}
           aria-autocomplete="list"
           aria-activedescendant={options[current]?.id}
-          aria-label="Rechercher une page, un projet, une commune ou un devis"
+          aria-label="Rechercher une page, un chantier, une commune ou un devis"
           placeholder="Projet, commune, n° de dossier ou de devis"
           autoComplete="off"
           spellCheck={false}
@@ -395,7 +395,7 @@ function PaletteBody({ onDone, depart = "" }: { onDone: () => void; depart?: str
             })}
             {projectOptions.length === 0 && (
               <p className="px-3 py-3 text-small text-muted" role="status">
-                {searching ? "Recherche en cours…" : failed ? "La recherche n'a pas abouti. Réessayez dans un instant." : `Aucun projet ne correspond à « ${term} ».`}
+                {searching ? "Recherche en cours…" : failed ? "La recherche n'a pas abouti. Réessayez dans un instant." : `Aucun chantier ne correspond à «\u00a0${term}\u00a0».`}
               </p>
             )}
             {allProjectsOption && (

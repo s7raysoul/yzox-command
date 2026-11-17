@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { adresseCommune, cleCommune, communeDemandee, communesCherchees, motTermine, phraseCommune, regleToutes, titreCommune } from "./commune";
+import { adresseCommune, aLaCommune, cleCommune, communeDemandee, communesCherchees, motTermine, phraseCommune, regleToutes, titreCommune } from "./commune";
 
 // La liste d'une commune : toujours avec son canton (Cressier NE n'est pas Cressier FR).
 
@@ -20,6 +20,11 @@ test("la commune et le canton se lisent ensemble, ou pas du tout", () => {
 
 test("titre et phrase de la liste", () => {
   assert.equal(titreCommune("Cressier", "NE"), "Chantiers à Cressier (NE)");
+  assert.equal(titreCommune("Le Landeron", "NE"), "Chantiers au Landeron (NE)");
+  assert.equal(aLaCommune("Les Bayards"), "aux Bayards");
+  assert.equal(aLaCommune("La Chaux-de-Fonds"), "à La Chaux-de-Fonds");
+  assert.equal(aLaCommune("L'Abbaye"), "à L'Abbaye");
+  assert.equal(aLaCommune("Lens"), "à Lens");
   assert.equal(phraseCommune(0, 0), "Aucun chantier publié dans la commune.");
   assert.equal(phraseCommune(3, 0), "3 chantiers.");
   assert.equal(phraseCommune(54, 29), "54 chantiers, dont 29 terminés sans décision.");
@@ -44,6 +49,17 @@ test("Chercher propose la liste de la commune tapée, une par canton", () => {
     { commune: "Cressier", canton: "FR" },
   ]);
   assert.deepEqual(communesCherchees("villa", trouves), []);
+});
+
+test("l'article du début ne compte pas : « landeron » propose Le Landeron, « le landeron » aussi", () => {
+  const trouves = [
+    { commune: "Le Landeron", canton: "NE" },
+    { commune: "La Chaux-de-Fonds", canton: "NE" },
+  ];
+  assert.deepEqual(communesCherchees("landeron", trouves), [{ commune: "Le Landeron", canton: "NE" }]);
+  assert.deepEqual(communesCherchees("Le Landeron", trouves), [{ commune: "Le Landeron", canton: "NE" }]);
+  assert.deepEqual(communesCherchees("chaux de fonds", trouves), [{ commune: "La Chaux-de-Fonds", canton: "NE" }]);
+  assert.deepEqual(communesCherchees("le", trouves), []);
 });
 
 test("la règle de « Toutes » se dit sous ses nombres, jamais avec une entreprise choisie", () => {

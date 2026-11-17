@@ -19,7 +19,8 @@ import type { Metadata } from "next";
 import { titreAffiche } from "@/chantiers/aujourdhui";
 import { lienChantier, nomLigne, titreEtat } from "@/chantiers/chantiers";
 import { FAMILLES, rechercheValable, type Famille } from "@/chantiers/lecture";
-import { adresseCommune, communesCherchees } from "@/chantiers/commune";
+import { adresseCommune, aLaCommune, communesCherchees, motTermine } from "@/chantiers/commune";
+import { communeLue } from "@/chantiers/rail";
 import { chercherPour, lireChantiers, type ChantierParCle, type FamilleLue, type Resultat } from "@/chantiers/lecture-recherche";
 import { getChoix, getLectureEntreprises } from "@/companies/choix-serveur";
 import { nomCourt } from "@/companies/nom-court";
@@ -32,6 +33,7 @@ import { LigneSuivi } from "@/kit/ligne-suivi";
 import { ChampChercher } from "./champ-chercher";
 import {
   adresseChercher,
+  adresseDuDetail,
   compteurFamille,
   detailEnClair,
   LIMITE,
@@ -55,8 +57,8 @@ export const metadata: Metadata = { title: "Chercher" };
 // retour d'un chantier retrouve les mêmes résultats). Sans texte : les outils (Délais, Carte, Statistiques…).
 //
 // Une seule lecture fait les résultats (recherche_generale) ; l'étape de chaque chantier trouvé vient de sa ligne du rail
-// (lireChantier, la même lecture que sa page), pour l'entreprise choisie en haut. L'écran ne montre aucun total : la base ne
-// le donne pas, et une famille pleine dit seulement qu'il y en a peut-être d'autres.
+// (chantiers_page p_cles, deux lectures en tout), pour l'entreprise choisie en haut. Chaque famille dit son total, rendu par
+// la base (« 6 sur 57 »).
 
 type Outil = { href: string; titre: string; detail: string; icone: LucideIcon };
 
@@ -192,9 +194,10 @@ async function Resultats({ texte, plus }: { texte: string; plus: boolean }) {
   if (rienTrouve(groupes)) {
     return (
       <Carte className="lg:max-w-[640px]">
-        <EtatVide icone={SearchX} titre={`Rien pour « ${texte} »`}>
+        {/* Espaces insécables dans les guillemets : « Toutes » ne se coupe jamais en fin de ligne. */}
+        <EtatVide icone={SearchX} titre={`Rien pour « ${texte} »`}>
           {entrepriseChoisie
-            ? `Rien pour ${entrepriseChoisie}. Essayez une commune, un bureau, un client, ou choisissez « Toutes » en haut.`
+            ? `Aucun chantier ni architecte à ce nom, et aucun client, lettre ou devis de ${entrepriseChoisie}. Choisissez « Toutes » en haut pour chercher aussi chez les autres entreprises.`
             : "Essayez une commune, le nom d'un bureau ou d'un client, ou un numéro de devis."}
         </EtatVide>
       </Carte>
@@ -224,7 +227,7 @@ async function Resultats({ texte, plus }: { texte: string; plus: boolean }) {
                   {f === "chantier" &&
                     communesCherchees(texte, groupes.chantier.lignes).map((c) => (
                       <LienCarte key={`${c.canton}:${c.commune}`} href={adresseCommune(c.commune, c.canton)} className="justify-start px-[18px]">
-                        {`Tous les chantiers à ${c.commune} (${c.canton})`}
+                        {`Tous les chantiers ${aLaCommune(c.commune)} (${c.canton})`}
                       </LienCarte>
                     ))}
                   {groupes[f].lignes.map((r) => (
@@ -288,8 +291,34 @@ function LigneResultat({
           />
         );
       }
-      // Pas sur les listes (sorti des listes, ou lecture manquée) : le résultat tel que la recherche le rend.
-      return <LigneSuivi lieu={r.titre || "Chantier"} canton={r.canton} objet={detailEnClair(r.detail)} href={lienResultat(r)} />;
+      // Sur aucune liste : la commune en tête et ce qui se fait dessous, comme les autres lignes (un titre long en tête
+      // repoussait la flèche sur sa propre ligne). Étapes bien lues et chantier absent : il est terminé sans décision (la liste
+      // de sa commune le dit avec les mêmes mots) ; lecture manquée : rien n'est dit de son état. L'adresse sous le titre :
+      // deux chantiers au même titre (Rue des Prélards 5E, 5F) ne se ressemblent plus.
+      const adresse = adresseDuDetail(r.detail);
+      const objet =
+        r.commune && r.titre ? (
+          adresse ? (
+            <>
+              <span className="line-clamp-2">{r.titre}</span>
+              <span className="block truncate">{adresse}</span>
+            </>
+          ) : (
+            r.titre
+          )
+        ) : (
+          detailEnClair(r.detail)
+        );
+      return (
+        <LigneSuivi
+          lieu={(r.commune && communeLue(r.commune)) || r.titre || "Chantier"}
+          canton={r.canton}
+          objet={objet}
+          objetEntier={Boolean(r.commune && r.titre && adresse)}
+          etat={lu.chantiers ? { texte: motTermine(r.sorte ?? ""), ton: "neutre" } : null}
+          href={lienResultat(r)}
+        />
+      );
     }
     case "architecte":
       return <Ligne pastille={<Building2 />} titre={r.titre} titreSurDeuxLignes sousTitre={detailEnClair(r.detail)} sousTitreLong {...ouverture(lienResultat(r))} />;
