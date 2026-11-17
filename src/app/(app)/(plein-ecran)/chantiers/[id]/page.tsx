@@ -382,7 +382,9 @@ export default async function ChantierPage({ params, searchParams }: Params) {
       : null;
   const pourquoiLa = sansDecision ? `${ligne?.sorte === "appel_offres" ? "Offre préparée" : "Lettre préparée"} automatiquement${nomsLigne ? ` pour ${nomsLigne}` : ""}, pas encore décidé` : null;
   const delai = ligne ? delaiEnClair(ligne, jour) : null;
-  const horsListe = phraseHorsListe(projet);
+  // « Préparer la lettre » n'est proposé que pour une entreprise active que l'analyse dit concernée (PourVosEntreprises).
+  const preparable = fiche.matches.some((m) => m.company_id && fiche.entreprises.some((e) => e.id === m.company_id && e.is_active));
+  const horsListe = phraseHorsListe(projet, new Date(), preparable);
   const choisie = choix ? (court.get(choix.id) ?? null) : null;
 
   return (

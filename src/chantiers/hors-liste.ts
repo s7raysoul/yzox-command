@@ -8,6 +8,9 @@ import { jourMois } from "./aujourdhui";
 export function phraseHorsListe(
   p: { kind: string | null; inquiry_end: string | null; offer_deadline: string | null },
   maintenant: Date = new Date(),
+  /** Une de vos entreprises est concernée : la page propose « Préparer la lettre » (vu au navigateur, étape 16 : sans elle, la
+   * phrase promettait un bouton absent). */
+  preparable = true,
 ): { etat: string; suite: string | null } {
   const jour = todayZurich(maintenant);
   if (p.kind === "appel_offres" && p.offer_deadline && Date.parse(p.offer_deadline) <= maintenant.getTime()) {
@@ -21,7 +24,9 @@ export function phraseHorsListe(
     const le = jourMois(p.inquiry_end);
     return {
       etat: `Enquête terminée${le ? ` le ${le}` : ""}, sans décision.`,
-      suite: "Vous pouvez encore le garder pour écrire à l'une de vos entreprises (« Préparer la lettre », plus bas), ou faire un devis sur plans.",
+      suite: preparable
+        ? "Vous pouvez encore le garder pour écrire à l'une de vos entreprises (« Préparer la lettre », plus bas), ou faire un devis sur plans."
+        : "Aucune de vos entreprises n'y est identifiée : vous pouvez encore faire un devis sur plans, plus bas.",
     };
   }
   return { etat: "Ce chantier n'est sur aucune liste pour l'instant : aucune décision n'a encore été prise.", suite: null };

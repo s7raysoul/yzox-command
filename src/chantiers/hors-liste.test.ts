@@ -22,3 +22,10 @@ test("lot 4 : un chantier en cours, simplement sur aucune liste", () => {
   assert.equal(r.suite, null);
   assert.match(r.etat, /aucune liste/);
 });
+
+test("lot 4 : une enquête terminée sans entreprise concernée ne promet pas « Préparer la lettre »", () => {
+  const r = phraseHorsListe({ kind: "enquete", inquiry_end: "2026-10-16", offer_deadline: null }, maintenant, false);
+  assert.equal(r.etat, "Enquête terminée le 16 octobre, sans décision.");
+  assert.equal(r.suite, "Aucune de vos entreprises n'y est identifiée : vous pouvez encore faire un devis sur plans, plus bas.");
+  assert.doesNotMatch(r.suite ?? "", /Préparer la lettre/);
+});
