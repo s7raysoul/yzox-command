@@ -230,6 +230,8 @@ export default async function LettrePage({ params, searchParams }: Params) {
           raison: relanceLue.raison,
           direct: relanceLue.parEmail && !relanceLue.lienMessagerie && Boolean(reglage) ? { de: reglage?.smtp_user ?? null } : null,
           lienMessagerie: relanceLue.lienMessagerie,
+          // « À qui » de la lettre : la relance sans adresse peut la reprendre d'un appui (petites gênes, 5).
+          adresseDeLaLettre: draft.recipient_email,
         }
       : null;
 

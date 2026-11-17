@@ -409,3 +409,22 @@ test("un refus après coup où la relance reste là (réservation refusée) : ni
   const ecran = readFileSync(fileURLToPath(new URL("./ecran-devis.tsx", import.meta.url)), "utf8");
   assert.match(ecran, /onReussi=\{\(\) => \{\n\s*oublierLeRetrait\(devis\.id\);\n\s*setRetraitRelance\(null\);/);
 });
+
+// Petites gênes (ordinateur), vu au navigateur à 1280 × 800 : le texte de la relance, devenu haut, poussait « Enregistrer la
+// relance » hors de la fenêtre. Les boutons de la correction passent au pied du panneau (pied du kit, toujours visible).
+test("corriger : au pied du panneau, les boutons restent visibles quand le texte est long", async () => {
+  const { BoutonsDeLaCorrection } = await import("./relance-vue");
+  const sansBoutons = sansEntites(vue(relance(), "corriger", { boutonsAuPied: true }));
+  assert.match(sansBoutons, /Texte de la relance/);
+  assert.doesNotMatch(sansBoutons, /Enregistrer la relance|Enregistrer et envoyer|>Annuler</);
+  const pied = sansEntites(renderToStaticMarkup(createElement(BoutonsDeLaCorrection, { relance: relance(), valeurs: valeursDuServeur(relance()), enCours: false, onEtape: rien, onEnregistrer: rien })));
+  assert.match(pied, /Enregistrer et envoyer[\s\S]*Enregistrer la relance[\s\S]*Annuler/);
+  // Une adresse refusée : les deux enregistrements restent grisés, au pied comme avant.
+  const refus = renderToStaticMarkup(createElement(BoutonsDeLaCorrection, { relance: relance(), valeurs: { destinataire: "", objet: "o", texte: "t" }, enCours: false, onEtape: rien, onEnregistrer: rien }));
+  assert.equal((refus.match(/disabled=""/g) ?? []).length, 2);
+  // Le panneau les pose dans son pied pendant la correction (pas pour une relance en doute).
+  const panneau = readFileSync(fileURLToPath(new URL("./envoi.tsx", import.meta.url)), "utf8");
+  assert.match(panneau, /const corrigeAuPied = etape === "corriger" && !relance\.enSuspens;/);
+  assert.match(panneau, /pied=\{corrigeAuPied \? <BoutonsDeLaCorrection relance=\{relance\} valeurs=\{valeurs\} enCours=\{enCours\} onEtape=\{setEtape\} onEnregistrer=\{enregistrer\} \/> : undefined\}/);
+  assert.match(panneau, /boutonsAuPied=\{corrigeAuPied\}/);
+});

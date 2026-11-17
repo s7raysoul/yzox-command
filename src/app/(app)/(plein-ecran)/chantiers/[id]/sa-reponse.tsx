@@ -34,6 +34,9 @@ const CHOIX: readonly Choix[] = [
   { code: "perdu", titre: "Pas intéressé", icone: X },
 ];
 
+/** Sans date de relance, mais une relance proposée juste en dessous : jamais « Pas de relance prévue » au-dessus d'elle. */
+export const RELANCE_PRETE = "Une relance est prête, juste en dessous";
+
 const LIBELLES: Record<string, string> = { reponse: "Il a répondu", visite: "Une visite", devis: "Devis envoyé", gagne: "Gagné", perdu: "Pas intéressé", pas_joint: "Personne n'a répondu" };
 
 /** « jeu. 19 nov. » pour un jour AAAA-MM-JJ. */
@@ -58,7 +61,13 @@ export function SaReponse({
   devisHref = null,
   ecarte = false,
   debut = null,
+  relancePrete = false,
 }: {
+  /**
+   * Une relance est déjà proposée (ou en cours d'envoi) juste en dessous, sur l'écran de la lettre : sans date, la ligne le dit
+   * au lieu de « Pas de relance prévue », et ne propose pas d'en prévoir une autre (petites gênes, 3).
+   */
+  relancePrete?: boolean;
   /** Signée : le début des travaux de la lettre (lireDebutDeLEnvoi), posé sous « Signé, CHF … HT » ; null : pas de carte. */
   debut?: DebutVu | null;
   /** Le chantier est écarté pour l'entreprise (ecarteParLeTri) : plus de date de relance à prévoir. */
@@ -247,23 +256,27 @@ export function SaReponse({
                   ? relance < jour
                     ? `${parAppel ? "À rappeler" : "À relancer"} depuis le ${jourLong(relance)}`
                     : `${parAppel ? "Rappeler" : "Relancer"} le ${jourLong(relance)}`
-                  : parAppel
-                    ? "Pas de rappel prévu"
-                    : "Pas de relance prévue"}
+                  : relancePrete
+                    ? RELANCE_PRETE
+                    : parAppel
+                      ? "Pas de rappel prévu"
+                      : "Pas de relance prévue"}
               </p>
               {/* La trace d'un appel de relance sans réponse (« Pas joignable le 17 nov. »), vu au navigateur : elle était cachée. */}
               {note && <p className="text-second text-encre-2">{note}</p>}
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                setDateRelance(relance ?? jours[2]);
-                setErreur(null);
-              }}
-              className="inline-flex min-h-12 shrink-0 items-center text-[15px] font-bold text-action-texte hover:underline"
-            >
-              {relance ? "Changer" : "Prévoir"}
-            </button>
+            {(relance || !relancePrete) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setDateRelance(relance ?? jours[2]);
+                  setErreur(null);
+                }}
+                className="inline-flex min-h-12 shrink-0 items-center text-[15px] font-bold text-action-texte hover:underline"
+              >
+                {relance ? "Changer" : "Prévoir"}
+              </button>
+            )}
           </div>
           )}
           <div id="sa-reponse" className="scroll-mt-20 border-t border-filet px-[18px] pt-2.5 pb-3">
