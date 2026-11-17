@@ -355,6 +355,7 @@ test("connecté sur la connexion, et connexion réussie : la même fonction trie
   assert.match(source("src/proxy.ts"), /if \(isLoggedIn && isLoginPage\) \{\n\s+return redirectKeepingCookies\(request, response, versSur\(request\.nextUrl\.searchParams\.get\(PARAM_VERS\)\)\);/);
   assert.match(source("src/app/login/actions.ts"), /redirect\(versSur\(formData\.get\(PARAM_VERS\)\)\);/);
   assert.doesNotMatch(source("src/app/login/actions.ts"), /redirect\("\/"\)/);
-  assert.match(source("src/app/login/page.tsx"), /<LoginForm vers=\{versSur\(vers\)\} \/>/);
+  assert.match(source("src/app/login/page.tsx"), /const vers = versSur\(versBrut\);/);
+  assert.match(source("src/app/login/page.tsx"), /<LoginForm vers=\{vers\} \/>/);
   assert.match(source("src/app/login/login-form.tsx"), /<input type="hidden" name=\{PARAM_VERS\} value=\{vers\} \/>/);
 });

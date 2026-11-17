@@ -3,14 +3,18 @@ import { AuthCard } from "../auth-card";
 import { POLICE_CONNEXION } from "../police-connexion";
 import { MessageConnexion } from "../message-connexion";
 import { LoginForm } from "./login-form";
+import { SERVEUR_MUET, SESSION_EXPIREE } from "./mots";
 import { NOM_APPLICATION } from "@/brand/marque";
 import { METADONNEES_OUTIL } from "@/brand/metadonnees";
-import { versSur } from "@/lib/apres-connexion";
+import { sessionRefusee, versSur } from "@/lib/apres-connexion";
+import { BoutonLien } from "@/kit/bouton";
 
 export const metadata: Metadata = { ...METADONNEES_OUTIL, title: { absolute: `Connexion — ${NOM_APPLICATION}` } };
 
-export default async function LoginPage({ searchParams }: { searchParams: Promise<{ erreur?: string; vers?: string | string[] }> }) {
-  const { erreur, vers } = await searchParams;
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ erreur?: string; vers?: string | string[]; session?: string | string[] }> }) {
+  const { erreur, vers: versBrut, session: sessionBrute } = await searchParams;
+  const vers = versSur(versBrut);
+  const session = sessionRefusee(sessionBrute);
 
   return (
     <AuthCard
@@ -29,8 +33,21 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           Ce lien n&apos;est plus valable (déjà utilisé ou expiré). Connectez-vous, ou demandez une nouvelle invitation à un administrateur.
         </MessageConnexion>
       )}
+      {session === "refusee" && (
+        <MessageConnexion ton="attention" className="mb-5">
+          {SESSION_EXPIREE}
+        </MessageConnexion>
+      )}
+      {session === "indisponible" && (
+        <div className="mb-5 space-y-3">
+          <MessageConnexion ton="attention">{SERVEUR_MUET}</MessageConnexion>
+          <BoutonLien href={vers} large>
+            Réessayer
+          </BoutonLien>
+        </div>
+      )}
       {/* L'adresse demandée avant la connexion (proxy : « /login?vers=… »), triée ici et de nouveau à la connexion. */}
-      <LoginForm vers={versSur(vers)} />
+      <LoginForm vers={vers} />
     </AuthCard>
   );
 }
