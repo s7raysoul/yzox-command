@@ -34,6 +34,8 @@ export function refusMarquee(d: { status: string; send_error: string | null; sen
 }
 
 export const POSTEE = "Cette lettre est postée : elle ne se modifie plus.";
+/** Une lettre par la poste au courrier à poster : l'ancien éditeur ne la corrige plus (comme « Corriger le texte »). */
+export const AU_COURRIER_CORRIGER = "Cette lettre est au courrier à poster : retirez-la du courrier pour la corriger.";
 const CHANGEE = "Cette offre a changé depuis l'ouverture de cette page : rechargez.";
 export { LETTRE_CHANGEE_EDITEUR };
 const PARTIE = "Cette offre vient de partir : rechargez la page.";
@@ -103,6 +105,9 @@ export async function enregistrerBrouillon(
   // Une lettre par la poste déjà postée ne se modifie plus : ni son statut ni son texte (elle resterait datée, mais sortirait
   // du suivi et reviendrait à poster une seconde fois).
   if (courrier && draft.sent_at) return { resultat: { error: POSTEE }, projectId: null };
+  // Au courrier à poster (prête, peut-être déjà imprimée) : elle ne se corrige pas (la même règle que « Corriger le texte » et
+  // « Refaire avec l'IA ») ; on la retire d'abord du courrier. Sinon le papier imprimé et la lettre gardée ne diraient plus pareil.
+  if (courrier && draft.status === "pret") return { resultat: { error: AU_COURRIER_CORRIGER }, projectId: null };
   const recipient = String(formData.get("recipient_email") ?? "").trim() || null;
   if (recipient && !isEmail(recipient)) return { resultat: { error: "L'adresse du destinataire n'est pas valide." }, projectId: null };
 

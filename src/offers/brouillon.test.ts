@@ -398,11 +398,18 @@ test("lettre par courrier : « Valider et envoyer » refusé côté serveur, rie
   assert.deepEqual(t.envois, ["essai@example.invalid"]);
 });
 
-test("lettre par courrier : l'éditeur l'enregistre en brouillon ; retouchée au courrier, elle en sort ; son e-mail ne change pas (point 1)", async () => {
+test("lettre par courrier : l'éditeur l'enregistre en brouillon ; au courrier à poster, il ne la corrige plus ; son e-mail ne change pas (point 1)", async () => {
+  const { AU_COURRIER_CORRIGER } = await import("./brouillon");
+  // Au courrier à poster (prête, peut-être imprimée) : refusé, rien n'est écrit (la règle de « Corriger le texte »).
   const lignes = [parCourrier({ status: "pret" })];
   const { resultat } = await enregistrerBrouillon(fauxClient(lignes), ID, ouvert(lignes[0], { intent: "save", status: "pret", cover_letter: "(Essai) Retouchée" }));
-  assert.match(resultat?.message ?? "", /a quitté le courrier à poster/);
-  assert.deepEqual([lignes[0].status, (lignes[0].content as Ligne).cover_letter, lignes[0].recipient_email], ["brouillon", "(Essai) Retouchée", null]);
+  assert.deepEqual(resultat, { error: AU_COURRIER_CORRIGER });
+  assert.equal(AU_COURRIER_CORRIGER, "Cette lettre est au courrier à poster : retirez-la du courrier pour la corriger.");
+  assert.deepEqual([lignes[0].status, (lignes[0].content as Ligne).cover_letter], ["pret", parCourrier().content ? (parCourrier().content as Ligne).cover_letter : undefined]);
+  // En brouillon : l'éditeur l'enregistre, en brouillon, sans toucher l'e-mail.
+  const brouillon = [parCourrier({ status: "brouillon" })];
+  await enregistrerBrouillon(fauxClient(brouillon), ID, ouvert(brouillon[0], { intent: "save", status: "pret", cover_letter: "(Essai) Retouchée" }));
+  assert.deepEqual([brouillon[0].status, (brouillon[0].content as Ligne).cover_letter, brouillon[0].recipient_email], ["brouillon", "(Essai) Retouchée", null]);
   // « Envoyé » demandé à la main : jamais pour une lettre par la poste (elle se note postée dans Courrier à poster).
   const autre = [parCourrier()];
   await enregistrerBrouillon(fauxClient(autre), ID, ouvert(autre[0], { intent: "save", status: "envoye" }));
