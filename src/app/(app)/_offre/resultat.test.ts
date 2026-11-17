@@ -38,7 +38,7 @@ test("résultat d'une offre : les phrases redisent le geste", () => {
 
 test("résultat d'une offre, carte : sans résultat « Gagnée » et « Perdue » ; gagnée, la phrase, « Corriger le montant » et « Effacer le résultat »", () => {
   const vide = rendre(createElement(CarteResultat, { draftId: ID, entreprise: "Charpente", resultat: { outcome: null, montant: null, note: null } }));
-  assert.ok(vide.includes("Les offres sont ouvertes ?"));
+  assert.ok(vide.includes("L&#x27;adjudicateur a décidé ? Notez le résultat.") || vide.includes("L'adjudicateur a décidé ? Notez le résultat."));
   assert.ok(vide.includes(">Gagnée<"));
   assert.ok(vide.includes(">Perdue<"));
   assert.ok(!vide.includes("Effacer le résultat"));
@@ -57,7 +57,10 @@ test("résultat d'une offre, action : une offre déposée (ou partie) seulement,
   assert.ok(!/redirect\(/.test(action));
   assert.ok(!action.includes("/gagne/"));
   const page = readFileSync("src/app/(app)/(plein-ecran)/chantiers/[id]/offre/[companyId]/page.tsx", "utf8");
-  assert.match(page, /resultat:\s*\n\s*draft && \(draft\.depose_le \|\| draft\.status === "envoye"\)/);
+  // Vu au navigateur (lot 8) : déposée, ou un résultat déjà noté, ou partie et le délai de remise passé ; des questions parties
+  // avant la remise ne sont pas l'offre remise.
+  assert.match(page, /resultat:\s*\n\s*draft &&\s*\n\s*!draft\.group_member &&\s*\n\s*\(draft\.depose_le \|\|/);
+  assert.match(page, /draft\.status === "envoye" && \(!remiseJour \|\| remiseJour < today\)/);
   const laLettre = readFileSync("src/app/(app)/(plein-ecran)/chantiers/[id]/la-lettre.tsx", "utf8");
   assert.ok(!laLettre.includes("gardent l'ancienne carte"));
 });

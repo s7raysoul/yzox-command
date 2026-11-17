@@ -348,7 +348,12 @@ export function EcranOffre({
               ))}
             </div>
           </fieldset>
-          <p className="rounded-tuile bg-action-douce px-4 py-3 text-courant text-action-texte">Le chantier passe en « Devis » (offre remise) et sort de Nouveau. Le résultat se demande après l&apos;ouverture des offres. Pour l&apos;écarter ensuite, retirez d&apos;abord le dépôt.</p>
+          <p className="rounded-tuile bg-action-douce px-4 py-3 text-courant text-action-texte">
+            {/* Corriger un dépôt ne change que la façon de remettre : le chantier reste où il est (« Signé » après une offre gagnée). */}
+            {d.depot
+              ? "Seule la façon de remettre l'offre change : le chantier reste à son étape."
+              : "Le chantier passe en « Devis » (offre remise) et sort de Nouveau. Le résultat se note ensuite, quand l'adjudicateur a décidé. Pour l'écarter ensuite, annulez d'abord le dépôt."}
+          </p>
           <Bouton large icone={Check} onClick={confirmerDepot} enCours={pending}>
             {d.depot ? "Corriger le dépôt" : "Oui, elle est déposée"}
           </Bouton>
@@ -549,7 +554,12 @@ function CarteBordereau({ d, deposer, tableau }: { d: DonneesOffre; deposer: Rea
       }
     >
       {fige && (
-        <p className="mx-3.5 mb-3 rounded-tuile bg-carte-2 px-4 py-3 text-courant">Offre déposée : le chiffrage ne se modifie plus. Annulez le dépôt pour le changer.</p>
+        <p className="mx-3.5 mb-3 rounded-tuile bg-carte-2 px-4 py-3 text-courant">
+          {/* Avec un résultat noté, « Annuler le dépôt » est caché : le dire autrement (vu au navigateur, lot 8). */}
+          {d.resultat?.outcome === "gagne" || d.resultat?.outcome === "perdu"
+            ? "Offre déposée : le chiffrage ne se modifie plus."
+            : "Offre déposée : le chiffrage ne se modifie plus. Annulez le dépôt pour le changer."}
+        </p>
       )}
       {/* L'état du chiffrage (en cours, bloqué, dernier échec avec l'ancien tableau gardé), dit par le développeur. */}
       {b?.texte && !arrete && !dernierEchec && (
@@ -975,7 +985,18 @@ export function CorrigerOffre({ d, draftId, onFermer }: { d: DonneesOffre; draft
             id="corriger-nouvelle-piece"
             value={nouvelle}
             onChange={(e) => setNouvelle(e.target.value)}
-            placeholder="Ajouter une pièce (ex. attestation d'assurance)"
+            // La touche « Entrée » du clavier ajoute la pièce (sans enregistrer les textes).
+            onKeyDown={(e) => {
+              if (e.key !== "Enter") return;
+              e.preventDefault();
+              const n = nouvellePiece(nouvelle);
+              if (!n) return;
+              setPieces([...pieces, { p: n, retiree: false }]);
+              setNouvelle("");
+            }}
+            enterKeyHint="done"
+            // Court : à 390, l'exemple long était coupé (vu au navigateur, lot 8).
+            placeholder="Une autre pièce"
             maxLength={300}
             className="min-h-12 w-full min-w-0 flex-1 rounded-[14px] border-[1.5px] border-filet-fort bg-carte px-3.5 text-[17px] text-encre placeholder:text-encre-3 focus:border-action focus:outline-none"
           />

@@ -30,12 +30,16 @@ export function CarteResultat({ draftId, entreprise, resultat }: { draftId: stri
     const rendu: EtatResultat = await noterResultatOffre(draftId, prev, formData).catch(() => ({ error: "Pas de réseau : rien n'a été noté. Réessayez." }));
     if (!rendu?.error) {
       setIssue(null);
-      montrer(rendu?.message ?? "Résultat noté.");
+      // Une correction (même résultat) ne fait pas changer d'étape : le message ne le dit pas.
+      const correction = String(formData.get("outcome") ?? "") === resultat.outcome;
+      montrer(correction ? (resultat.outcome === "gagne" ? "Montant corrigé." : "Raison enregistrée.") : (rendu?.message ?? "Résultat noté."));
       router.refresh();
     }
     return marquer(rendu, ouverture);
   }, null);
   const erreur = retourDe(etatMarque, ouverture)?.error;
+  // Le même résultat rouvert : on corrige le montant ou la raison, l'étape du chantier ne change pas.
+  const corrige = issue !== null && issue !== "en_attente" && issue === resultat.outcome;
   const ouvrir = (i: IssueOffre) => {
     setOuverture((n) => n + 1);
     setIssue(i);
@@ -54,7 +58,7 @@ export function CarteResultat({ draftId, entreprise, resultat }: { draftId: stri
           </p>
         </div>
       ) : (
-        <p className="px-[18px] pb-1 text-courant text-encre-2">Les offres sont ouvertes ? Dites ce qu&apos;il en est.</p>
+        <p className="px-[18px] pb-1 text-courant text-encre-2">L&apos;adjudicateur a décidé ? Notez le résultat.</p>
       )}
       <div className="flex flex-wrap gap-2 px-3.5 pt-2 pb-3">
         {resultat.outcome !== "gagne" && (
@@ -65,6 +69,12 @@ export function CarteResultat({ draftId, entreprise, resultat }: { draftId: stri
         {resultat.outcome === "gagne" && (
           <Bouton taille="compacte" variante="secondaire" icone={PenLine} onClick={() => ouvrir("gagne")}>
             Corriger le montant
+          </Bouton>
+        )}
+        {/* Perdue : la raison se corrige comme le montant d'une offre gagnée (vu au navigateur, lot 8). */}
+        {resultat.outcome === "perdu" && (
+          <Bouton taille="compacte" variante="secondaire" icone={PenLine} onClick={() => ouvrir("perdu")}>
+            {resultat.note ? "Corriger la raison" : "Ajouter la raison"}
           </Bouton>
         )}
         {resultat.outcome !== "perdu" && (
@@ -83,14 +93,28 @@ export function CarteResultat({ draftId, entreprise, resultat }: { draftId: stri
         ouvert={issue !== null}
         onFermer={() => setIssue(null)}
         verrouille={enCours}
-        titre={issue === "gagne" ? "Offre gagnée" : issue === "perdu" ? "Offre perdue" : issue === "en_attente" ? "Effacer le résultat ?" : "Le résultat"}
+        titre={
+          corrige
+            ? issue === "gagne"
+              ? "Corriger le montant"
+              : "La raison"
+            : issue === "gagne"
+              ? "Offre gagnée"
+              : issue === "perdu"
+                ? "Offre perdue"
+                : issue === "en_attente"
+                  ? "Effacer le résultat ?"
+                  : "Le résultat"
+        }
         intro={
-          issue === "gagne"
+          corrige
+            ? `L'offre reste ${issue === "gagne" ? "gagnée" : "perdue"} : le chantier ne change pas d'étape.`
+            : issue === "gagne"
             ? `Le chantier passera à « Signé » pour ${entreprise}.`
             : issue === "perdu"
               ? `Le chantier sortira des étapes pour ${entreprise}.`
               : issue === "en_attente"
-                ? `L'offre ${deNom(entreprise)} attendra de nouveau la décision.`
+                ? `L'offre ${deNom(entreprise)} attendra de nouveau la décision, et le chantier revient en « Devis ».`
                 : undefined
         }
       >
@@ -114,7 +138,7 @@ export function CarteResultat({ draftId, entreprise, resultat }: { draftId: stri
                 inputMode="decimal"
                 autoComplete="off"
                 placeholder="85'000"
-                defaultValue={resultat.montant != null ? formatAmount(Number(resultat.montant)) : ""}
+                defaultValue={resultat.montant != null ? formatAmount(Number(resultat.montant)).replace(/\.00$/, "") : ""}
                 aide="Il compte dans les statistiques. Vous pourrez le corriger."
                 data-autofocus
               />
@@ -136,7 +160,7 @@ export function CarteResultat({ draftId, entreprise, resultat }: { draftId: stri
               </p>
             )}
             <Bouton type="submit" large icone={Check} enCours={enCours}>
-              {issue === "gagne" ? "Noter gagnée" : issue === "perdu" ? "Noter perdue" : "Effacer le résultat"}
+              {corrige ? "Enregistrer" : issue === "gagne" ? "Noter gagnée" : issue === "perdu" ? "Noter perdue" : "Effacer le résultat"}
             </Bouton>
             <Bouton large variante="secondaire" disabled={enCours} onClick={() => setIssue(null)}>
               Ne rien changer

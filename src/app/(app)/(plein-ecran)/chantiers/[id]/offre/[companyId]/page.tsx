@@ -142,7 +142,8 @@ export default async function OffrePage({ params, searchParams }: Params) {
   // La relance proposée d'une offre partie par e-mail (lot 8, point 2) : la même lecture que la lettre ; rien pendant un envoi
   // en cours ou non confirmé de l'offre elle-même.
   const relanceLue =
-    draft && draft.status === "envoye" && !suspensQuestions && draft.channel !== "courrier" && draft.sent_via !== "courrier" && draft.sent_via !== "telephone"
+    // Une offre gagnée ou perdue ne se relance plus (la relance reste « à valider » dans la base : l'écran ne la propose pas).
+    draft && draft.status === "envoye" && draft.outcome !== "gagne" && draft.outcome !== "perdu" && !suspensQuestions && draft.channel !== "courrier" && draft.sent_via !== "courrier" && draft.sent_via !== "telephone"
       ? await lireRelanceProposee(draft.id, reglage ? { de: reglage.smtp_user ?? null } : null)
       : { relance: null, suspens: null };
   const lignesTableau: EstimateRow[] = postes.map((p) => ({
@@ -191,8 +192,15 @@ export default async function OffrePage({ params, searchParams }: Params) {
     relance: relanceLue.relance,
     relanceSuspens: relanceLue.suspens,
     // Le résultat se note une fois l'offre déposée (ou partie) ; « en attente » ne compte pas comme un résultat.
+    // Vu au navigateur (lot 8) : des questions parties ne sont pas l'offre remise ; avant le délai de remise, une offre non
+    // déposée n'a pas encore de résultat à noter (sauf s'il est déjà noté).
     resultat:
-      draft && (draft.depose_le || draft.status === "envoye") && !draft.group_member
+      draft &&
+      !draft.group_member &&
+      (draft.depose_le ||
+        draft.outcome === "gagne" ||
+        draft.outcome === "perdu" ||
+        (draft.status === "envoye" && (!remiseJour || remiseJour < today)))
         ? { outcome: draft.outcome === "gagne" || draft.outcome === "perdu" ? draft.outcome : null, montant: draft.outcome_amount, note: draft.outcome_note }
         : null,
     dossier: dossier ? { statut: dossier.status, maj: dossier.updated_at, erreur: dossier.error } : null,
