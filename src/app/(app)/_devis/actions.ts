@@ -31,6 +31,7 @@ import { preparerRelance } from "@/quotes/relance";
 import { redonnerLien } from "@/quotes/redonner-lien";
 import { abandonnerReponse, adresseDeLaReponse, confirmerReponse, envoyerReponse, marquerTraitee, preparerReponse, renvoyerReponse, rouvrirQuestion } from "@/quotes/reponses";
 import { lienDuDevis } from "@/quotes/lien-du-devis";
+import { refusDAnnulation } from "@/quotes/refus-annulation";
 import { retirerPlansRates } from "@/quotes/plans-rates";
 import { resolveQuoteSite } from "@/quotes/site";
 import { creerDevisVide, type DevisVide } from "@/quotes/vide";
@@ -111,9 +112,10 @@ export async function retirerLePoste(
  */
 export async function remettreLePoste(quoteId: string, input: { annulation: string; confirmeCorrection?: boolean }): Promise<ResultatDevis> {
   const { supabase } = await requireUser();
-  if (!UUID_RE.test(String(quoteId))) return { error: "Devis introuvable." };
+  if (!UUID_RE.test(String(quoteId))) return { error: "devis introuvable." };
   const retrait = lireJetonDuPosteRetire(input?.annulation, String(quoteId));
-  if (!retrait) return { error: "Le poste ne peut plus être remis : ajoutez-le à nouveau." };
+  // Ses refus se lisent derrière « Annulation impossible : » (le message de retour du kit) : refus-annulation.ts.
+  if (!retrait) return { error: "le poste ne peut plus être remis. Ajoutez-le à nouveau." };
   const r = await corrigerLesPostes(
     supabase,
     quoteId,
@@ -121,7 +123,10 @@ export async function remettreLePoste(quoteId: string, input: { annulation: stri
     (positions) => ({ positions: avecLePosteRemis(positions, retrait.rang, retrait.poste), message: "Poste remis à sa place." }),
     { confirme: input?.confirmeCorrection === true },
   );
-  if (r.error) return { error: r.error === DEVIS_CHANGE ? "Le devis a changé depuis : le poste ne peut plus être remis ; ajoutez-le à nouveau." : r.error, aConfirmer: r.aConfirmer };
+  if (r.error) {
+    if (r.aConfirmer) return { error: r.error, aConfirmer: true };
+    return { error: r.error === DEVIS_CHANGE ? "le devis a changé depuis. Ajoutez le poste à nouveau." : refusDAnnulation(r.error) };
+  }
   rafraichir(r.companyId, quoteId);
   return { message: r.message };
 }

@@ -303,19 +303,20 @@ export async function abandonnerReponse(supabase: Client, replyId: string, admin
 }
 
 /** Refus de « Annuler » sur une question à laquelle une réponse est partie (ou part) entre-temps. */
-export const REPONSE_DEJA_PARTIE = "Une réponse à cette question est déjà partie : elle reste traitée.";
+export const REPONSE_DEJA_PARTIE = "une réponse à cette question est déjà partie. Elle reste traitée.";
 
 /**
  * « Annuler » après « Question traitée » : la question redevient en attente (elle revient dans les choses à faire), seulement
  * si aucune réponse par e-mail n'est partie (ni ne part) entre-temps. Rend le devis, pour rafraîchir ses pages.
  */
 export async function rouvrirQuestion(supabase: Client, messageId: string): Promise<{ error?: string; quoteId?: string }> {
-  if (!UUID_RE.test(messageId)) return { error: "Question introuvable." };
+  // Refus lus derrière « Annulation impossible : » (message de retour du kit) : minuscule, pas de deux-points dedans.
+  if (!UUID_RE.test(messageId)) return { error: "question introuvable." };
   const { data: reponse } = await supabase.from("quote_message_replies").select("status").eq("message_id", messageId).maybeSingle();
   if (reponse?.status === "envoye") return { error: REPONSE_DEJA_PARTIE };
   const { data: m } = await supabase.from("quote_messages").select("handled_at").eq("id", messageId).maybeSingle();
-  if (!m) return { error: "Question introuvable." };
-  if (m.handled_at === null) return { error: "Cette question attend déjà sa réponse : rechargez la page." };
+  if (!m) return { error: "question introuvable." };
+  if (m.handled_at === null) return { error: "la question attend déjà sa réponse. Rechargez la page." };
   // Seulement la marque lue : traitée de nouveau entre-temps (autre appareil), rien n'est défait.
   const { data, error } = await supabase
     .from("quote_messages")
@@ -323,8 +324,8 @@ export async function rouvrirQuestion(supabase: Client, messageId: string): Prom
     .eq("id", messageId)
     .eq("handled_at", m.handled_at)
     .select("quote_id");
-  if (error) return { error: "Enregistrement impossible. Réessayez." };
-  if (!data?.length) return { error: "La question a changé entre-temps : rechargez la page." };
+  if (error) return { error: "l'enregistrement n'a pas pu se faire. Réessayez." };
+  if (!data?.length) return { error: "la question a changé depuis. Rechargez la page." };
   return { quoteId: data[0].quote_id };
 }
 
