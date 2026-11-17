@@ -318,21 +318,37 @@ export function EcranDevis({
    * rang du poste dans la version écrite ; chez le client, l'avertissement d'abord (executer).
    */
   const repondre = (cle: string, choix: number | null) =>
-    modifier(() =>
+    // Une réponse change le poste (ce que voit le client) : un devis parti demande d'abord. Écarter la question ne change rien
+    // chez le client : pas de confirmation.
+    (choix === null ? (geste: () => void) => !verrouille && geste() : modifier)(() =>
       apresEnregistrement(() => {
         const p = etatRef.current.postes.find((x) => x.cle === cle);
         if (!p || p.origin === null) return;
         const poste = p.origin;
+        const fermerSiDerniere = () => {
+          // Le panneau des questions reste ouvert pour la suivante ; il se referme après la dernière.
+          if (etatRef.current.postes.filter((x) => questionOuverte(x)).length <= 1) setPanneau(null);
+        };
+        if (choix === null) {
+          // « Je ne sais pas » : rien de ce que voit le client ne change, jamais « Ce devis est chez le client ». La question
+          // quitte le poste tout de suite, la page garde la version et l'empreinte rendues (pas de rechargement).
+          demarrer(async () => {
+            const r = await auReseau(() => ignorerLaQuestion(devis.id, { version: enr.version, poste }));
+            if (r.error) return montrer(r.error);
+            enr.ecritAilleurs(r);
+            const rang = typeof r.poste === "number" ? r.poste : poste;
+            fermerSiDerniere();
+            setPostes((liste) => liste.map((x) => (x.origin === rang ? { ...x, question: null } : x)));
+            montrer(r.message ?? "Question écartée.");
+          });
+          return;
+        }
         demarrer(async () => {
           const e = await executer(
-            (confirme) =>
-              auReseau(() =>
-                choix === null ? ignorerLaQuestion(devis.id, { version: enr.version, poste }) : repondreALaQuestion(devis.id, { version: enr.version, poste, choix, confirmeCorrection: confirme }),
-              ),
+            (confirme) => auReseau(() => repondreALaQuestion(devis.id, { version: enr.version, poste, choix, confirmeCorrection: confirme })),
             (r) => {
-              // Le panneau des questions reste ouvert pour la suivante ; il se referme après la dernière.
-              if (etatRef.current.postes.filter((x) => questionOuverte(x)).length <= 1) setPanneau(null);
-              montrer(r.message ?? (choix === null ? "Question écartée." : "Réponse enregistrée."), { suivre: true });
+              fermerSiDerniere();
+              montrer(r.message ?? "Réponse enregistrée.", { suivre: true });
               router.refresh();
             },
           );

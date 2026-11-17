@@ -199,9 +199,14 @@ test("le rond retour d'un devis ramène d'où l'on vient (recherche rapide, Aujo
   assert.match(ecran, /const retour = retourDuDevis\(depuis, devis\.projet\);/);
 });
 
-test("l'empreinte des postes va au serveur avec chaque enregistrement, rendue par saveQuote et la bibliothèque", () => {
+test("« Je ne sais pas » retire la question tout de suite, sans « Ce devis est chez le client » ni rechargement ; l'empreinte va au serveur", () => {
   const page = readFileSync(fileURLToPath(new URL("./page.tsx", import.meta.url)), "utf8");
   const actions = readFileSync(fileURLToPath(new URL("./actions.ts", import.meta.url)), "utf8");
+  assert.match(ecran, /\(choix === null \? \(geste: \(\) => void\) => !verrouille && geste\(\) : modifier\)/);
+  assert.match(ecran, /const r = await auReseau\(\(\) => ignorerLaQuestion\(devis\.id, \{ version: enr\.version, poste \}\)\);\n\s*if \(r\.error\) return montrer\(r\.error\);\n\s*enr\.ecritAilleurs\(r\);/);
+  assert.match(ecran, /setPostes\(\(liste\) => liste\.map\(\(x\) => \(x\.origin === rang \? \{ \.\.\.x, question: null \} : x\)\)\);/);
+  assert.doesNotMatch(ecran, /executer\([^)]*ignorerLaQuestion/);
+  // L'empreinte : lue par la page, envoyée avec chaque enregistrement, rendue par saveQuote et la bibliothèque.
   assert.match(page, /empreinte: empreinteDesPostes\(q\.positions\)/);
   assert.match(ecran, /if \(empreinte\) fd\.set\("empreinte", empreinte\);/);
   assert.match(actions, /empreinte: r\.empreinte/);
