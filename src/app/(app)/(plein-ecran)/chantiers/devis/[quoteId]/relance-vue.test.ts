@@ -120,7 +120,9 @@ test("par la messagerie : le lien prérempli, puis « La relance est partie ? »
   const r = relance({ direct: null, messagerie: { href: "mailto:client@exemple.ch?subject=Votre%20devis", copyText: "le texte entier" } });
   const html = sansEntites(vue(r));
   assert.match(html, /href="mailto:client@exemple\.ch\?subject=Votre%20devis"/);
-  assert.match(html, /S'ouvre dans votre messagerie : vous l'envoyez de là\. Le texte entier est copié : collez-le dans le message\./);
+  assert.match(html, /S'ouvre dans votre messagerie : vous l'envoyez de là\. Le texte est trop long pour le lien : il est copié en touchant, collez-le dans le message\./);
+  assert.match(html, /Copier le texte/, "comme « À valider »");
+  assert.doesNotMatch(sansEntites(vue(relance({ direct: null, messagerie: { href: "mailto:x@y.ch", copyText: null } }))), /Copier le texte/);
   assert.doesNotMatch(sansEntites(vue(r, "lire", { enAttente: true })), /href="mailto:/, "le lien se refait avec le texte corrigé");
   const partie = sansEntites(vue(r, "partie"));
   assert.match(partie, /Ouverte dans votre messagerie : dites-le une fois envoyée\./);

@@ -750,6 +750,13 @@ export function PanneauRelance({ ouvert, onFermer, relance, apres }: { ouvert: b
           if (relance.messagerie?.copyText) void navigator.clipboard?.writeText(relance.messagerie.copyText).catch(() => undefined);
           window.setTimeout(() => setEtapeBrute("partie"), 1500);
         }}
+        onCopier={() => {
+          const texte = relance.messagerie?.copyText;
+          if (!texte) return;
+          void (navigator.clipboard?.writeText(texte) ?? Promise.reject(new Error("presse-papiers")))
+            .then(() => montrer("Texte copié : collez-le dans le message."))
+            .catch(() => setErreur("Copie impossible : sélectionnez le texte de la relance pour le copier."));
+        }}
         onPartie={() => geste(() => markFollowUpSent(relance.id), "Relance notée partie.")}
         onEcarter={() => geste(() => ignoreFollowUp(relance.id), "Pas de relance : elle est écartée.", "Pas de réseau : rien n'a changé. Réessayez.")}
         onConfirmerPartie={() => geste(() => confirmFollowUpAction(relance.id), "Relance notée partie.")}

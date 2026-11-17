@@ -1,4 +1,4 @@
-import { Check, Mail, PenLine, Send, X } from "lucide-react";
+import { Check, Copy, Mail, PenLine, Send, X } from "lucide-react";
 import { Bouton, boutonClass } from "@/kit/bouton";
 import { Champ, ZoneTexte } from "@/kit/champ";
 import { ACCEPT_LINK_MARKER } from "@/quotes/email";
@@ -75,6 +75,7 @@ export function VueRelance({
   onEnregistrer,
   onEnvoyer,
   onMessagerie,
+  onCopier = () => {},
   onPartie,
   onEcarter,
   onConfirmerPartie,
@@ -96,6 +97,8 @@ export function VueRelance({
   onEnvoyer: () => void;
   /** La messagerie s'ouvre (le lien) : le texte est copié s'il le faut, puis « La relance est partie ? ». */
   onMessagerie: () => void;
+  /** « Copier le texte » : quand le lien de la messagerie ne peut pas porter tout le texte (comme « À valider »). */
+  onCopier?: () => void;
   /** « Oui, elle est partie » après la messagerie (markFollowUpSent). */
   onPartie: () => void;
   /** « Ne pas relancer » confirmé (ignoreFollowUp). */
@@ -264,8 +267,13 @@ export function VueRelance({
           </a>
           <p className="text-center text-second text-encre-2">
             S&apos;ouvre dans votre messagerie : vous l&apos;envoyez de là.
-            {r.messagerie.copyText ? " Le texte entier est copié : collez-le dans le message." : ""}
+            {r.messagerie.copyText ? " Le texte est trop long pour le lien : il est copié en touchant, collez-le dans le message." : ""}
           </p>
+          {r.messagerie.copyText && (
+            <Bouton large variante="secondaire" icone={Copy} disabled={enCours} onClick={onCopier}>
+              Copier le texte
+            </Bouton>
+          )}
         </>
       )}
       {geste === "messagerie" && enAttente && (
