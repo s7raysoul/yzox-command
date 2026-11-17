@@ -265,6 +265,9 @@ export async function executeJob(
         }
         // « Garder » d'une lettre jamais modifiée de l'ancienne version : réécrite une fois avec la consigne actuelle. Le résultat la
         // nomme lettreReecrite (jamais draftId : « Annuler » ne retire que les lettres nées d'un « Garder », pas celle-ci).
+        // Limite connue (relecture du 18.11.2026, sans gravité) : une réécriture déjà en train d'écrire quand « Annuler » passe
+        // n'est pas défaite. createDraft revérifie le chantier gardé avant d'écrire, mais un « Annuler » passé juste après laisse
+        // le nouveau texte de l'IA à la place de l'ancien (jamais touché), et la lettre est remise de côté par l'annulation.
         if (payload.reecrire) {
           const lu = typeof payload.lu === "string" ? payload.lu : "";
           const { error, skipped, id } = await createDraft(supabase, payload.projectId!, payload.companyId!, job.created_by, { siGarde: true, reecrire: { updatedAt: lu }, ...(deps.rediger ? { rediger: deps.rediger } : {}) });
