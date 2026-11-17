@@ -856,7 +856,9 @@ export function EcranDevis({
             <Option icone={Archive} titre="Abandonner ce devis" detail="Il sera classé perdu ; « Annuler » le remet" onClick={() => setPanneau("abandon")} />
           )}
           {/* Un devis signé, en ligne, sur papier ou noté gagné, ne se supprime pas (le serveur le refuse) : on en fait une copie. */}
-          {etat !== "signe" && !devis.acceptedAt && <Option icone={Trash2} titre="Supprimer ce devis" detail="Il disparaît, avec son suivi" className="text-erreur" onClick={() => setPanneau("supprimer")} />}
+          {/* Décision du patron (17.11.2026) : un devis parti chez un client ne se supprime plus, il s'abandonne (il reste dans
+              Perdus avec sa raison). « Supprimer » seulement pour un devis jamais envoyé. */}
+          {etat !== "signe" && !devis.acceptedAt && !devis.sentAt && <Option icone={Trash2} titre="Supprimer ce devis" detail="Il disparaît, avec son suivi" className="text-erreur" onClick={() => setPanneau("supprimer")} />}
         </div>
       </Panneau>
 
@@ -869,7 +871,12 @@ export function EcranDevis({
             onClick={() =>
               demarrer(async () => {
                 const r = await auReseau(() => deleteQuote(devis.id, null));
-                if (r?.error) return montrer(r.error);
+                if (r?.error) {
+                  // Le serveur refuse quand même (parti entre-temps) : sa phrase, puis l'abandon, qui garde le devis et sa raison.
+                  montrer(r.error);
+                  if (/abandonnez-le/i.test(r.error)) setPanneau("abandon");
+                  return;
+                }
                 montrer(r?.message ?? "Devis supprimé.", { suivre: true });
                 router.push(devis.projet ? `/chantiers/${devis.projet.id}` : "/chantiers?etape=devis");
               })

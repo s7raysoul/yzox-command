@@ -180,7 +180,7 @@ test("signé sur papier : « Signé sur papier le … », verrouillé, « En fai
   assert.match(ecran, /const verrouille = etat === "signe"/);
   // Sans icône dans la barre : au téléphone, à côté d'un total à quatre chiffres, le bouton débordait de 22 px.
   assert.match(ecran, /if \(etat === "signe"\) \{\n\s*return \(\n\s*<Bouton variante="secondaire" enCours=\{enCours\} onClick=\{copier\}[^>]*>\n\s*En faire une copie/);
-  assert.match(ecran, /\{etat !== "signe" && !devis\.acceptedAt && <Option icone=\{Trash2\} titre="Supprimer ce devis"/);
+  assert.match(ecran, /\{etat !== "signe" && !devis\.acceptedAt && !devis\.sentAt && <Option icone=\{Trash2\} titre="Supprimer ce devis"/);
   // Le refus en clair du serveur (pas prêt, date future ou avant le devis, déjà signé) reste dans la feuille.
   assert.match(suivi, /if \(r\.error\) return setErreur\(r\.error\);\n\s*onFermer\(\);/);
   assert.match(suivi, /min=\{devis\.creeLe\} max=\{aujourdhui\}/);
@@ -295,4 +295,10 @@ test("« Pour ce devis » : un rabais en pour cent vaut aussi pour les options c
   assert.match(pour, /export const RABAIS_ET_OPTIONS = "Un rabais en pour cent s'applique aussi aux options que le client coche ; c'est écrit sur son devis\.";/);
   assert.match(pour, /\{sorte === "pourcent" && options && \(\n\s*<p[^>]*>\n[^\n]*\n\s*\{RABAIS_ET_OPTIONS\}/);
   assert.doesNotMatch(pour, /À vous de dire si cela vous convient/);
+});
+
+test("un devis parti chez le client ne se supprime plus : « Abandonner ce devis » ; un refus du serveur se dit et mène à l'abandon", () => {
+  assert.match(ecran, /\{etat !== "signe" && !devis\.acceptedAt && !devis\.sentAt && <Option icone=\{Trash2\} titre="Supprimer ce devis"/);
+  assert.match(ecran, /\(etat === "a_finir" \|\| etat === "envoye" \|\| etat === "a_relancer"\) && !envoi\.enSuspens && \(\n\s*<Option icone=\{Archive\} titre="Abandonner ce devis"/);
+  assert.match(ecran, /montrer\(r\.error\);\n\s*if \(\/abandonnez-le\/i\.test\(r\.error\)\) setPanneau\("abandon"\);/);
 });
