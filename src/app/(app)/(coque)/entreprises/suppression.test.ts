@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { SUPPRESSION_RESERVEE, supprimerEntreprise, type AccesSuppression } from "./suppression";
+import { FICHIERS_RESTES, SUPPRESSION_RESERVEE, supprimerEntreprise, type AccesSuppression } from "./suppression";
 
 const ID = "5b1c7d2e-0a4f-4c3b-9e8d-1f2a3b4c5d6e";
 
 /** De faux accès qui notent chaque geste : rien ne touche une base. */
-function acces(admin: boolean, refus?: string) {
+function acces(admin: boolean, refus?: string, restes: { documents?: string[]; logo?: string[] } = {}) {
   const gestes: string[] = [];
   const a: AccesSuppression = {
     estAdministrateur: async () => admin,
@@ -17,6 +17,7 @@ function acces(admin: boolean, refus?: string) {
     },
     retirerDocuments: async () => {
       gestes.push("retirer documents");
+      return { restes: restes.documents ?? [] };
     },
     cheminLogo: async () => {
       gestes.push("lire logo");
@@ -24,6 +25,7 @@ function acces(admin: boolean, refus?: string) {
     },
     retirerLogo: async () => {
       gestes.push("retirer logo");
+      return { restes: restes.logo ?? [] };
     },
     supprimerFiche: async () => {
       gestes.push("supprimer fiche");
@@ -57,4 +59,12 @@ test("deleteCompany passe par supprimerEntreprise et vérifie le rôle de la per
   assert.match(action, /estAdministrateur: \(\) => isAdmin\(supabase, user\.id\)/);
   // Plus aucun effacement direct avant le contrôle.
   assert.doesNotMatch(source.slice(0, source.indexOf("export async function deleteCompany")), /\.from\("companies"\)\.delete\(\)/);
+});
+
+test("passage au navigateur, point 4 : un fichier resté dans le stockage (rien supprimé, sans erreur) : la fiche n'est pas supprimée, c'est dit", async () => {
+  for (const restes of [{ documents: ["x/attestation.pdf"] }, { logo: ["x/logo.png"] }]) {
+    const { a, gestes } = acces(true, undefined, restes);
+    assert.deepEqual(await supprimerEntreprise(ID, a), { error: FICHIERS_RESTES });
+    assert.ok(!gestes.includes("supprimer fiche"), JSON.stringify(restes));
+  }
 });

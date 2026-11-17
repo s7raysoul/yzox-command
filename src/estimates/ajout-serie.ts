@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
+import { supprimerDuStockage } from "@/lib/stockage";
 import { UUID_RE } from "@/lib/validation";
 import { PRICE_BUCKET } from "./library";
 import { DEPOT_CHIFFRAGE_EN_COURS, refusAvantLeDepot } from "./reservation";
@@ -46,7 +47,7 @@ export async function ajouterUneSerie(
   { projectId, companyId, path, par }: { projectId: string; companyId: string; path: string; par: string | null },
 ): Promise<{ serieId: string; nouvelle: boolean; message: string } | { error: string }> {
   if (!depotValide(projectId, path)) return { error: "Fichier invalide : déposez-le à nouveau." };
-  const retirer = () => admin.storage.from(PRICE_BUCKET).remove([path]);
+  const retirer = () => supprimerDuStockage(admin.storage.from(PRICE_BUCKET), [path], "série ajoutée : dépôt retiré");
   const refus = !UUID_RE.test(companyId)
     ? "Entreprise introuvable."
     : (await offreDeposee(admin, projectId, companyId))

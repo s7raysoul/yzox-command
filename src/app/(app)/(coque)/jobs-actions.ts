@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { supprimerDuStockage } from "@/lib/stockage";
 import { after } from "next/server";
 import { depotValide } from "@/estimates/ajout-serie";
 import { PRICE_BUCKET } from "@/estimates/library";
@@ -131,7 +132,7 @@ export async function startEstimate(projectId: string, companyId: string, path: 
     }
   }
   // Tâche refusée : le fichier déposé ne sera jamais lu, on le retire tout de suite.
-  if (result.error) await createAdminClient().storage.from(PRICE_BUCKET).remove([path]);
+  if (result.error) await supprimerDuStockage(createAdminClient().storage.from(PRICE_BUCKET), [path], "dépôt de chiffrage refusé");
   return result;
 }
 

@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { PRICE_BUCKET } from "@/estimates/library";
+import { supprimerDuStockage } from "@/lib/stockage";
 import type { Database } from "@/lib/database.types";
 import { UUID_RE } from "@/lib/validation";
 import { MAX_PLAN_BYTES, MAX_PLANS, MAX_PLANS_BYTES } from "./limits";
@@ -38,5 +39,5 @@ export async function removePlanFolder(admin: Admin, folder: string) {
   const storage = admin.storage.from(PRICE_BUCKET);
   const { data } = await storage.list(folder, { limit: 1000 });
   const paths = (data ?? []).filter((o) => o.id).map((o) => `${folder}/${o.name}`);
-  if (paths.length > 0) await storage.remove(paths);
+  if (paths.length > 0) await supprimerDuStockage(storage, paths, "retirer les plans d'un devis");
 }

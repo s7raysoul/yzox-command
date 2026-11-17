@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/lib/database.types";
+import { supprimerDuStockage } from "@/lib/stockage";
 import { PRICE_BUCKET, loadPriceItems } from "./library";
 import { ESTIMATE_MODEL, matchPositions } from "./match";
 import { lireBordereau } from "./lecture";
@@ -70,7 +71,7 @@ export async function runEstimate(
 ) {
   const deadline = Date.now() + 11 * 60_000;
   const retirerLeDepot = async () => {
-    if (path) await admin.storage.from(PRICE_BUCKET).remove([path]);
+    if (path) await supprimerDuStockage(admin.storage.from(PRICE_BUCKET), [path], "chiffrage : dépôt retiré");
   };
 
   // La réservation : celle posée avant le départ de la tâche, ou la nôtre. Un autre chiffrage en cours : rien n'est touché.

@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { supprimerDuStockage } from "@/lib/stockage";
 import { redirect } from "next/navigation";
 import { isAdmin, requireUser } from "@/lib/auth";
 import { geocodeLocality } from "@/lib/geocode";
@@ -74,16 +75,12 @@ export async function deleteCompany(id: string): Promise<{ error?: string }> {
       const { data } = await supabase.from("company_documents").select("storage_path").eq("company_id", companyId).limit(1000);
       return (data ?? []).map((d) => d.storage_path);
     },
-    retirerDocuments: async (chemins) => {
-      await supabase.storage.from("documents").remove(chemins);
-    },
+    retirerDocuments: (chemins) => supprimerDuStockage(supabase.storage.from("documents"), chemins, "supprimer une entreprise : documents"),
     cheminLogo: async (companyId) => {
       const { data } = await supabase.from("companies").select("logo_path").eq("id", companyId).maybeSingle();
       return data?.logo_path ?? null;
     },
-    retirerLogo: async (chemin) => {
-      await supabase.storage.from(LOGO_BUCKET).remove([chemin]);
-    },
+    retirerLogo: (chemin) => supprimerDuStockage(supabase.storage.from(LOGO_BUCKET), [chemin], "supprimer une entreprise : logo"),
     supprimerFiche: async (companyId) => {
       const { error } = await supabase.from("companies").delete().eq("id", companyId);
       return error ? { error: "La suppression a échoué. Réessayez." } : {};

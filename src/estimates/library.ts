@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Tables, TablesInsert } from "@/lib/database.types";
+import { supprimerDuStockage } from "@/lib/stockage";
 import { parseSwissNumber, PRIX_UNITAIRE_MAX, PRIX_UNITAIRE_MAX_TEXTE } from "./numbers";
 import { PRICE_LIST_COLUMNS, findHeader, readTable, type Table } from "./sheet";
 
@@ -158,6 +159,6 @@ export async function importPriceFile(
         .concat("."),
     };
   } finally {
-    await storage.remove([path]);
+    await supprimerDuStockage(storage, [path], "liste de prix lue : dépôt retiré");
   }
 }

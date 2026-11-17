@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/lib/database.types";
 import { avecRepli, colonneAbsente } from "@/lib/repli";
+import { supprimerDuStockage } from "@/lib/stockage";
 import { PRICE_BUCKET } from "./library";
 import { lireBordereau, empreinteFichier, nomDuFichier } from "./lecture";
 import { RAISONS } from "./remplir";
@@ -122,7 +123,7 @@ export async function garderSeries(admin: Admin, projectId: string, fichiers: { 
       .select("id, empreinte")
       .single();
     if (error || !ligne) {
-      await admin.storage.from(SERIES_BUCKET).remove([path]);
+      await supprimerDuStockage(admin.storage.from(SERIES_BUCKET), [path], "série du dossier non gardée");
       console.error("Série de prix non gardée (base)", { projectId, erreur: error?.message });
       continue;
     }
@@ -161,7 +162,7 @@ export async function garderEtChoisirLeDepot(
   }
   const { data: serie } = await admin.from("dossier_series").select("empreinte").eq("id", gardee.id).maybeSingle();
   if (!serie) return { error: "Série de prix introuvable : déposez-la à nouveau." };
-  await admin.storage.from(PRICE_BUCKET).remove([path]);
+  await supprimerDuStockage(admin.storage.from(PRICE_BUCKET), [path], "série déposée : dépôt retiré");
   return { serieId: gardee.id, empreinte: serie.empreinte };
 }
 
@@ -173,7 +174,7 @@ async function retirerLaSerie(admin: Admin, serieId: string) {
     return;
   }
   const chemins = (retiree ?? []).map((r) => r.path).filter((x): x is string => typeof x === "string");
-  if (chemins.length > 0) await admin.storage.from(SERIES_BUCKET).remove(chemins);
+  if (chemins.length > 0) await supprimerDuStockage(admin.storage.from(SERIES_BUCKET), chemins, "retirer une série");
 }
 
 /** Comme MAX_ESTIMATE_FILE_BYTES (run.ts) : un dépôt au-delà ne se lit pas. */
@@ -215,7 +216,7 @@ export async function garderLeDepot(
       .single(),
   );
   if (error || !ligne) {
-    await admin.storage.from(SERIES_BUCKET).remove([path]);
+    await supprimerDuStockage(admin.storage.from(SERIES_BUCKET), [path], "série déposée non gardée");
     throw new Error("La série de prix n'a pas pu être gardée : réessayez.");
   }
   return { id: ligne.id, nouvelle: true };
@@ -414,17 +415,19 @@ export async function nettoyerSeries(admin: Admin, jours = 120) {
   if (error) throw new Error(error.message);
   const lignes = data ?? [];
   let chemins: string[] = [];
+  let restes = 0;
   if (lignes.length > 0) {
     const { data: supprimees } = await admin.from("dossier_series").delete().in("id", lignes.map((l) => l.id)).select("path");
     chemins = (supprimees ?? []).map((s) => s.path);
-    if (chemins.length > 0) await admin.storage.from(SERIES_BUCKET).remove(chemins);
+    // Un fichier resté (ligne partie) devient orphelin : le passage suivant le reprend (dossier_series_orphelins), et c'est compté.
+    if (chemins.length > 0) restes += (await supprimerDuStockage(admin.storage.from(SERIES_BUCKET), chemins, "nettoyage du matin : séries trop anciennes")).restes.length;
   }
   // Les fichiers que plus aucune ligne ne nomme (chantier supprimé : ses lignes partent en cascade, pas ses fichiers ; série
   // supprimée), déposés depuis plus d'une heure (un fichier en cours d'envoi n'a pas encore sa ligne) : retirés du stockage.
   const { data: orphelins, error: erreurOrphelins } = await admin.rpc("dossier_series_orphelins", {});
-  if (erreurOrphelins) return { supprimees: chemins.length, orphelins: null, erreurOrphelins: erreurOrphelins.code ?? erreurOrphelins.message };
+  if (erreurOrphelins) return { supprimees: chemins.length, orphelins: null, erreurOrphelins: erreurOrphelins.code ?? erreurOrphelins.message, fichiersRestes: restes };
   const perdus = (orphelins ?? []).map((o) => o.path).filter((p): p is string => typeof p === "string" && p.startsWith("dossier-series/"));
-  // Par paquets : l'API de stockage retire au plus mille fichiers d'un coup.
-  for (let i = 0; i < perdus.length; i += 1000) await admin.storage.from(SERIES_BUCKET).remove(perdus.slice(i, i + 1000));
-  return { supprimees: chemins.length, orphelins: perdus.length };
+  // Par paquets de mille (supprimerDuStockage), en lisant ce qui est vraiment parti.
+  const orphelinsRestes = perdus.length > 0 ? (await supprimerDuStockage(admin.storage.from(SERIES_BUCKET), perdus, "nettoyage du matin : fichiers orphelins")).restes.length : 0;
+  return { supprimees: chemins.length, orphelins: perdus.length - orphelinsRestes, fichiersRestes: restes + orphelinsRestes };
 }
