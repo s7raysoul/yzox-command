@@ -434,8 +434,6 @@ test("mineurs : une copie dit d'où elle vient, « Poste retiré » se défait, 
   const envoi = readFileSync(fileURLToPath(new URL("./envoi.tsx", import.meta.url)), "utf8");
   assert.match(page, /q\.copied_from \? supabase\.from\("quotes"\)\.select\("id, number"\)\.eq\("id", q\.copied_from\)\.maybeSingle\(\)/);
   assert.match(ecran, /Copie du devis\{" "\}\n\s*<a href=\{lienDuDevis\(devis\.copieDe\.id\)\}/);
-  assert.match(ecran, /retraitSeDefait\(retire\)\n\s*\? \{\n\s*annuler: \(\) =>/);
-  assert.match(ecran, /const remis = \{ \.\.\.retire, cle: nouvelleCle\(\), origin: null, modifie: true \};/);
   assert.match(envoi, /duree: 20000,\n\s*annuler: async \(\) => \{\n\s*const u = await auReseau\(\(\) => annulerLAbandonDuDevis/);
 });
 
@@ -463,10 +461,13 @@ test("listes, fiche du client et accueil : le chantier tapé (l.chantier), et un
   assert.match(vosDevis, /const total = aFinir\.length \+ parti\.length \+ aRelancer\.length \+ questions\.length;/);
 });
 
-test("« Annuler » d'un poste retiré seulement s'il remet tout : pas pour un poste lié à la bibliothèque, lu par l'IA ou avec sa question", async () => {
-  const { retraitSeDefait } = await import("./cle");
-  assert.equal(retraitSeDefait({ lie: false, ia: false, question: null }), true);
-  assert.equal(retraitSeDefait({ lie: true, ia: false, question: null }), false);
-  assert.equal(retraitSeDefait({ lie: false, ia: true, question: null }), false);
-  assert.equal(retraitSeDefait({ lie: false, ia: false, question: { texte: "?", choix: [] } }), false);
+test("« Annuler » d'un poste retiré le remet tel qu'il était (remettreLePoste), pour tous les postes", () => {
+  // Un poste écrit : retirerLePoste rend le jeton d'annulation ; « Annuler » appelle remettreLePoste avec lui.
+  assert.match(ecran, /retirerLePoste\(devis\.id, \{ version: enr\.version, poste, confirmeCorrection: confirme \}\)/);
+  assert.match(ecran, /const annulation = \(r as \{ annulation\?: string \}\)\.annulation;/);
+  assert.match(ecran, /remettreLePoste\(devis\.id, \{ annulation, confirmeCorrection: correctionRef\.current \}\)/);
+  // Plus de recréation en poste neuf, plus de cas sans « Annuler ».
+  assert.doesNotMatch(ecran, /retraitSeDefait|origin: null, modifie: true \}/);
+  // Un poste neuf jamais écrit : retiré de l'écran seul, et « Annuler » le remet tel quel.
+  assert.match(ecran, /if \(retire\.origin === null\) \{[\s\S]{0,400}annuler: \(\) => setPostes\(\(liste\) => \[\.\.\.liste\.slice\(0, place\), retire, \.\.\.liste\.slice\(place\)\]\)/);
 });

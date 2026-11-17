@@ -72,12 +72,3 @@ export function vueDEnvoi(o: { renvoi: boolean; dernierEnvoi: string | null; exp
   if (o.renvoi && o.dernierEnvoi === "main_propre") return "main_propre";
   return email ? "email" : "maniere";
 }
-
-/**
- * « Annuler » après « Poste retiré » remet le poste comme un poste neuf : son texte, sa quantité, son prix, son unité. Il ne
- * remettrait ni son lien à la bibliothèque, ni sa marque « lu par l'IA », ni la question de l'IA : pour ces postes-là, pas
- * d'« Annuler » (un « Annuler » qui ne remet pas tout tromperait), en attendant l'action du serveur qui le remettra tel quel.
- */
-export function retraitSeDefait(p: { lie: boolean; ia: boolean; question?: unknown }): boolean {
-  return !p.lie && !p.ia && !p.question;
-}

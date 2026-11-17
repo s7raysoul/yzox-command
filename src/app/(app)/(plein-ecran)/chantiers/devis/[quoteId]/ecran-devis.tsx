@@ -3,7 +3,7 @@
 import { Archive, Check, MessageCircle, FileSignature, FileUp, PenLine, ChevronRight, CircleAlert, Contact, Copy, Ellipsis, Eye, FileDown, FileSpreadsheet, LoaderCircle, Lock, MapPin, Phone, Plus, Repeat, Share2, Sparkles, Trash2, UserRound } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
-import { copierLeDevis, ignorerLaQuestion, preparerLaRelance, proposerLEnvoi, repondreALaQuestion } from "@/app/(app)/_devis/actions";
+import { copierLeDevis, ignorerLaQuestion, preparerLaRelance, proposerLEnvoi, remettreLePoste, repondreALaQuestion, retirerLePoste } from "@/app/(app)/_devis/actions";
 import { ESTCOURRIEL } from "./envoi-vues";
 import { CarteQuestions, titreQuestions, VueQuestions } from "./questions-vue";
 import { auReseau } from "@/lib/au-reseau";
@@ -28,11 +28,11 @@ import { lienTelephone, MOT_CORRIGE, motEnvoiAConfirmer, MOTS_ETAT, phrasePerdu,
 import type { EtatDuDevis as EtatDevis } from "@/quotes/par-etat";
 import { enregistrerLeDevis } from "./actions";
 import { lienDuDevis } from "@/quotes/lien-du-devis";
-import { LECTURE_EN_COURS, lignePdf, repriseDeLEnvoi, retraitSeDefait, retourDuDevis, vueDEnvoi } from "./cle";
+import { LECTURE_EN_COURS, lignePdf, repriseDeLEnvoi, retourDuDevis, vueDEnvoi } from "./cle";
 import { doitRelire, Enregistreur, type EtatEnregistrement } from "./enregistreur";
 import { depuisLaProposition, remplirLEmail, type Proposition, type SaisieEmail } from "./email-propose";
 import { PanneauPoste } from "./panneau-poste";
-import { aEnregistrer, depuisServeur, lu, nouvelleCle, photoInitiale, posteVide, probleme, questionOuverte, quantiteEnClair, totalLigne, totaux, type Client, type Poste } from "./postes";
+import { aEnregistrer, depuisServeur, lu, photoInitiale, posteVide, probleme, questionOuverte, quantiteEnClair, totalLigne, totaux, type Client, type Poste } from "./postes";
 import { BandeauEnSuspens, CarteChezLeClient, PanneauRedonnerLien, PanneauEnvoi, PanneauPrixManquant, PanneauRelance, premierSansPrix, RAISONS_ABANDON, useAbandon } from "./envoi";
 import { PanneauRattacher } from "@/app/(app)/_carnet/rattacher";
 import { AutresEntreprises, LieuDesTravaux, PanneauJoindrePlans, PanneauSignePapier, RepliSuivi } from "./suivi";
@@ -368,6 +368,40 @@ export function EcranDevis({
         });
       }),
     );
+
+  /**
+   * Retirer un poste écrit : retirerLePoste (tout enregistré avant, le rang dans la version écrite ; chez le client,
+   * l'avertissement d'abord). « Annuler » le remet tel qu'il était (remettreLePoste : même place, son article de la
+   * bibliothèque, sa marque « lu par l'IA », sa question) ; refusé si le devis a changé depuis, et le message le dit.
+   */
+  const retirerUnPoste = (cle: string) =>
+    apresEnregistrement(() => {
+      const p = etatRef.current.postes.find((x) => x.cle === cle);
+      if (!p || p.origin === null) return;
+      const poste = p.origin;
+      demarrer(async () => {
+        const e = await executer(
+          (confirme) => auReseau(() => retirerLePoste(devis.id, { version: enr.version, poste, confirmeCorrection: confirme })),
+          (r) => {
+            const annulation = (r as { annulation?: string }).annulation;
+            router.refresh();
+            montrer(
+              r.message ?? "Poste retiré du devis.",
+              annulation
+                ? {
+                    annuler: async () => {
+                      const u = await auReseau(() => remettreLePoste(devis.id, { annulation, confirmeCorrection: correctionRef.current }));
+                      router.refresh();
+                      return u;
+                    },
+                  }
+                : undefined,
+            );
+          },
+        );
+        if (e) montrer(e);
+      });
+    });
 
   /** Après un geste qui change le devis sur le serveur (envoi, prix, relance) : le message, puis la page relue. */
   const apres = (message: string) => {
@@ -809,24 +843,15 @@ export function EcranDevis({
         onRetirer={() => {
           if (!ouvertPoste) return;
           const retire = ouvertPoste;
-          const place = postes.indexOf(retire);
           setOuvert(null);
-          modifier(() => setPostes((liste) => liste.filter((p) => p.cle !== retire.cle)));
-          // « Annuler » remet le poste à sa place, tel qu'il était écrit ; il repart comme un poste neuf (son ancien rang a pu être
-          // réécrit entre-temps), et s'enregistre comme le reste. Un poste lié à la bibliothèque ou lu par l'IA ne reviendrait
-          // pas tout entier : pas d'« Annuler » pour lui (retraitSeDefait), jusqu'à l'action du serveur qui le remettra tel quel.
-          montrer(
-            "Poste retiré du devis.",
-            retraitSeDefait(retire)
-              ? {
-                  annuler: () =>
-                    setPostes((liste) => {
-                      const remis = { ...retire, cle: nouvelleCle(), origin: null, modifie: true };
-                      return [...liste.slice(0, place), remis, ...liste.slice(place)];
-                    }),
-                }
-              : undefined,
-          );
+          if (retire.origin === null) {
+            // Un poste neuf, jamais écrit : il quitte l'écran, rien à défaire chez le serveur ; « Annuler » le remet tel quel.
+            const place = postes.indexOf(retire);
+            modifier(() => setPostes((liste) => liste.filter((p) => p.cle !== retire.cle)));
+            montrer("Poste retiré du devis.", { annuler: () => setPostes((liste) => [...liste.slice(0, place), retire, ...liste.slice(place)]) });
+            return;
+          }
+          retirerUnPoste(retire.cle);
         }}
         onFermer={fermerLePoste}
         onSuivant={() => {
