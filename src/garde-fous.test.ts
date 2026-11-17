@@ -190,8 +190,6 @@ test("v3.5 n° 3 : Projets, Carte et Suivi n'ont plus d'onglets d'entreprise et 
   assert.deepEqual(grep(files(["src/app"]), /label="Filtrer par entrepris[e]"/), []);
   // Le lien d'origine se garde par la valeur lue de l'adresse (lien) ; « Voir toutes les entreprises » écrit LIEN_TOUTES.
   const listes = [
-    "src/app/(app)/(coque)/projets/page.tsx",
-    "src/app/(app)/(coque)/projets/project-filters.tsx",
     "src/app/(app)/(coque)/carte/page.tsx",
     // Lot 7a : les filtres et la liste des communes de la carte v4.
     "src/app/(app)/(coque)/carte/filtres.tsx",

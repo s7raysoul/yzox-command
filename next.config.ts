@@ -7,8 +7,8 @@ const nextConfig: NextConfig = {
   devIndicators: false,
   // Lot 3 de la v4 : la liste des chantiers par étape et la page d'un chantier remplacent l'ancienne liste et l'ancienne fiche.
   // Les anciennes adresses (e-mails, notifications, calendrier, anciens écrans) mènent aux nouvelles, requête comprise ; le
-  // fragment (#dossier) suit dans le navigateur. Reste sur l'ancien écran, tant qu'elle n'existe que là : la fiche complète (?fiche=complete : dossier d'appel d'offres et aide
-  // au chiffrage, ouverts depuis la nouvelle page). Les sous-pages (/contact, /offre/…) ne bougent pas.
+  // fragment (#dossier) suit dans le navigateur. Lot 8 (ménage) : la fiche complète (?fiche=complete) aussi, le dossier d'appel
+  // d'offres et le chiffrage sont sur la page du chantier et de l'offre. Les sous-pages (/contact, /offre/…) ne bougent pas.
   // Lot 11 (une décision par entreprise) : l'ancien Tri ne décide plus ; /tri mène à Nouveau. /tri/courrier reste.
   async redirects() {
     return [
@@ -56,7 +56,6 @@ const nextConfig: NextConfig = {
         source: "/projets/:id",
         destination: "/chantiers/:id",
         permanent: false,
-        missing: [{ type: "query", key: "fiche" }],
       },
     ];
   },

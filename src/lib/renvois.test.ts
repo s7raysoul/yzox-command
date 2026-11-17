@@ -75,3 +75,15 @@ test("ancien éditeur : la page de la lettre ou de l'offre selon le chantier ; c
   assert.equal(renvoiAncienEditeur(P, "x", { kind: "enquete" }, {}), `/chantiers/${P}`);
   assert.equal(renvoiAncienEditeur("x", C, null, {}), "/chantiers");
 });
+
+test("next.config.ts : /projets et /projets/{id} (fiche complète comprise) mènent aux nouveaux écrans, requête gardée", async () => {
+  const config = (await import("../../next.config")).default;
+  const regles = (await config.redirects?.()) ?? [];
+  const fiche = regles.filter((r) => r.source === "/projets/:id");
+  assert.equal(fiche.length, 1);
+  assert.equal(fiche[0].destination, "/chantiers/:id");
+  // Plus d'exception pour ?fiche=complete : l'ancienne fiche n'existe plus.
+  assert.ok(!("missing" in fiche[0]) && !("has" in fiche[0]));
+  const liste = regles.filter((r) => r.source === "/projets");
+  assert.deepEqual(liste.map((r) => r.destination).sort(), ["/chantiers", "/chantiers", "/chercher", "/chercher?q=:commune"]);
+});

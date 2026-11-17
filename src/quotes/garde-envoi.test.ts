@@ -96,13 +96,9 @@ test("N3 : estSigne voit la signature sur papier ; le Suivi garde « Gagné » p
   assert.equal(refusDuSuivi(papier, "gagne"), null);
   assert.equal(refusDuSuivi({ ...papier, signed_on_paper_on: null, accepted_at: "2026-11-12T10:00:00Z", accepted_version: 2 }, "devis"), SIGNE_RESTE_GAGNE);
   assert.equal(refusDuSuivi({ ...papier, signed_on_paper_on: null }, "devis"), null);
-  // Le Suivi le lit avant d'écrire ; une relance préparée ne part plus pour un devis signé.
+  // Une relance préparée ne part plus pour un devis signé.
   const { readFileSync } = await import("node:fs");
   const { join } = await import("node:path");
-  const suivi = readFileSync(join(process.cwd(), "src/app/(app)/_lettres/suivi-actions.ts"), "utf8");
-  const action = suivi.slice(suivi.indexOf("export async function updateQuoteOutcome("));
-  assert.ok(action.indexOf("refusDuSuivi(quote, form.fields.outcome)") < action.indexOf(".update("));
-  assert.match(action, /accepted_version, signed_on_paper_on"/);
   const envoi = readFileSync(join(process.cwd(), "src/followups/send.ts"), "utf8");
   assert.match(envoi, /if \(quote && signePourLaRelance\(quote\)\) return RELANCE_CADUQUE;/);
 });
