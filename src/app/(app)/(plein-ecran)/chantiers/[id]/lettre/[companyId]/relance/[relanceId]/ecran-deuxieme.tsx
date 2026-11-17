@@ -30,8 +30,8 @@ export type DonneesDeuxieme =
       /** « Deuxième lettre », « Troisième lettre ». */
       nom: string;
       etat: EtatDeuxieme;
-      /** La date de départ de la première lettre (« 5 novembre 2026 »). */
-      premiereLe: string | null;
+      /** Ce qu'elle relance (phraseDeSuite) : la première lettre, ou la dernière lettre de relance postée avant elle. */
+      suite: string | null;
       destinataire: { nom: string | null; adresse: string | null; civilite: string | null };
       /** Ce qui manque au destinataire pour imprimer ; null : rien. */
       manque: string | null;
@@ -157,11 +157,7 @@ function EcranRelance({ d }: { d: Relance }) {
       <p className="mt-1.5 px-5 text-[18px] leading-[1.4] font-medium text-pretty">
         {phraseDeLEtat(etat, { passages, manque: d.manque, imprimeeLe: d.imprimeeLe, posteeLe: d.posteeLe, prochaine: d.prochaine, annuleeLe: d.annuleeLe })}
       </p>
-      {d.premiereLe && (
-        <p className="mt-1 px-5 text-second text-encre-2">
-          {annulee ? `Elle devait relancer la lettre postée le ${d.premiereLe}. Elle ne s'imprime plus.` : `Elle relance la lettre postée le ${d.premiereLe}, restée sans réponse.`}
-        </p>
-      )}
+      {d.suite && <p className="mt-1 px-5 text-second text-encre-2">{d.suite}</p>}
 
       <div className="flex flex-col gap-3 pt-4">
         <Carte titre="À qui" className="mx-3 lg:mx-0">

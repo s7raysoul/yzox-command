@@ -9,7 +9,8 @@ import { longDate, todayZurich } from "@/lib/format";
 import { displayHeading } from "@/lib/sentence-case";
 import { UUID_RE } from "@/lib/validation";
 import { texteAImprimer } from "@/offers/relance-postale";
-import { etatDeuxiemeLettre, formuleDuPapier, manqueDuDestinataire, nomDeLaLettre } from "@/lettres/deuxieme-lettre";
+import { etatDeuxiemeLettre, formuleDuPapier, manqueDuDestinataire, nomDeLaLettre, phraseDeSuite } from "@/lettres/deuxieme-lettre";
+import { lireRelancesDeLaLettre } from "@/lettres/deuxieme-lettre-lecture";
 import { lienDImpressionRelance, lireDeuxiemeLettre } from "@/app/(app)/_lettres/actions";
 import { jourLong } from "@/chantiers/aujourdhui";
 import { EcranDeuxieme, type DonneesDeuxieme } from "./ecran-deuxieme";
@@ -69,7 +70,9 @@ export default async function DeuxiemeLettrePage({ params }: Params) {
   // Postée, elle se réimprime aussi (la base garde sa date et son texte) : « Réimprimer le PDF » sous « Revenir à la lettre ».
   // Annulée, elle ne s'imprime plus (le PDF la refuse) : pas de lien.
   const etat = etatDeuxiemeLettre(r, lue.pret);
-  const impression = etat === "annulee" ? null : await lienDImpressionRelance(r.id);
+  const [impression, suite] = await Promise.all([etat === "annulee" ? null : lienDImpressionRelance(r.id), r.rang > 1 ? lireRelancesDeLaLettre(supabase, draft.id) : null]);
+  // Une troisième lettre relance la dernière lettre de relance postée avant elle (celle que son texte cite), pas la première.
+  const precedente = (suite ?? []).filter((x) => x.statut === "postee" && x.rang < r.rang).sort((a, b) => b.rang - a.rang)[0] ?? null;
 
   const donnees: DonneesDeuxieme = {
     ...base,
@@ -77,7 +80,11 @@ export default async function DeuxiemeLettrePage({ params }: Params) {
     relanceId: r.id,
     nom: nomDeLaLettre(r.rang),
     etat,
-    premiereLe: draft.sent_at ? longDate(draft.sent_at) : null,
+    suite: phraseDeSuite({
+      annulee: etat === "annulee",
+      premiereLe: draft.sent_at ? longDate(draft.sent_at) : null,
+      precedente: precedente ? { nom: nomDeLaLettre(precedente.rang), le: precedente.postee_le ? longDate(precedente.postee_le) : null } : null,
+    }),
     destinataire: { nom: r.recipient_name, adresse: r.recipient_address, civilite: r.recipient_civilite },
     manque: manqueDuDestinataire(r),
     texte: { objet: r.objet ?? "", corps: r.texte },

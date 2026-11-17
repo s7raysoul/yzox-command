@@ -84,6 +84,20 @@ test("le papier d'une lettre de relance postée suit la formule gardée à l'imp
   assert.ok(!page.includes("partie: false"), "plus de papier forcé « pas encore parti »");
 });
 
+test("ce qu'une lettre de relance relance : la première, puis la dernière lettre de relance postée", async () => {
+  const { phraseDeSuite } = await import("./deuxieme-lettre");
+  assert.equal(phraseDeSuite({ annulee: false, premiereLe: "5 novembre 2026", precedente: null }), "Elle relance la lettre postée le 5 novembre 2026, restée sans réponse.");
+  assert.equal(
+    phraseDeSuite({ annulee: false, premiereLe: "5 novembre 2026", precedente: { nom: nomDeLaLettre(1), le: "17 novembre 2026" } }),
+    "Elle relance la deuxième lettre postée le 17 novembre 2026, restée sans réponse.",
+  );
+  assert.equal(
+    phraseDeSuite({ annulee: true, premiereLe: "5 novembre 2026", precedente: { nom: nomDeLaLettre(1), le: "17 novembre 2026" } }),
+    "Elle devait relancer la deuxième lettre postée le 17 novembre 2026. Elle ne s'imprime plus.",
+  );
+  assert.equal(phraseDeSuite({ annulee: false, premiereLe: null, precedente: null }), null);
+});
+
 test("lettre de relance annulée d'office (le suivi terminé) : dite sur les deux écrans, jamais à imprimer", () => {
   const postee = R({ id: "a", rang: 1, statut: "postee", postee_le: "2026-11-10T09:00:00Z" });
   const annulee = R({ id: "b", rang: 2, statut: "annulee", annulee_le: "2026-11-17T10:00:00Z" });

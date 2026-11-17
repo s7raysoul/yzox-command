@@ -137,6 +137,20 @@ export function suiteDesRelances(relances: readonly RelanceVue[]): {
 }
 
 /**
+ * La phrase sous l'état : ce qu'elle relance. La deuxième relance la première lettre ; une troisième relance la dernière lettre
+ * de relance postée avant elle (celle que son texte cite : « Nous vous avons écrit le … »). `le` : une date déjà dite.
+ */
+export function phraseDeSuite(o: { annulee: boolean; premiereLe: string | null; precedente: { nom: string; le: string | null } | null }): string | null {
+  const quoi = o.precedente
+    ? `la ${o.precedente.nom.toLowerCase()}${o.precedente.le ? ` postée le ${o.precedente.le}` : ""}`
+    : o.premiereLe
+      ? `la lettre postée le ${o.premiereLe}`
+      : null;
+  if (!quoi) return null;
+  return o.annulee ? `Elle devait relancer ${quoi}. Elle ne s'imprime plus.` : `Elle relance ${quoi}, restée sans réponse.`;
+}
+
+/**
  * La formule d'appel du papier à l'écran, comme le PDF (relancesDuPdf) : une relance postée se montre telle qu'elle est partie,
  * avec la formule gardée à son impression (formule_appel) ; en préparation (ou annulée, jamais partie), la civilité choisie.
  */
