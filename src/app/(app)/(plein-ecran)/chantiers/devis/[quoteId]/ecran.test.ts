@@ -434,7 +434,7 @@ test("mineurs : une copie dit d'où elle vient, « Poste retiré » se défait, 
   const envoi = readFileSync(fileURLToPath(new URL("./envoi.tsx", import.meta.url)), "utf8");
   assert.match(page, /q\.copied_from \? supabase\.from\("quotes"\)\.select\("id, number"\)\.eq\("id", q\.copied_from\)\.maybeSingle\(\)/);
   assert.match(ecran, /Copie du devis\{" "\}\n\s*<a href=\{lienDuDevis\(devis\.copieDe\.id\)\}/);
-  assert.match(ecran, /montrer\("Poste retiré du devis\.", \{\n\s*annuler: \(\) =>/);
+  assert.match(ecran, /retraitSeDefait\(retire\)\n\s*\? \{\n\s*annuler: \(\) =>/);
   assert.match(ecran, /const remis = \{ \.\.\.retire, cle: nouvelleCle\(\), origin: null, modifie: true \};/);
   assert.match(envoi, /duree: 20000,\n\s*annuler: async \(\) => \{\n\s*const u = await auReseau\(\(\) => annulerLAbandonDuDevis/);
 });
@@ -461,4 +461,12 @@ test("listes, fiche du client et accueil : le chantier tapé (l.chantier), et un
   assert.match(vosDevis, /const questions = enCours\.filter\(\(l\) => l\.questionLe !== null\);/);
   assert.match(vosDevis, /const aRelancer = listes\.a_relancer\.filter\(sansQuestion\);/);
   assert.match(vosDevis, /const total = aFinir\.length \+ parti\.length \+ aRelancer\.length \+ questions\.length;/);
+});
+
+test("« Annuler » d'un poste retiré seulement s'il remet tout : pas pour un poste lié à la bibliothèque, lu par l'IA ou avec sa question", async () => {
+  const { retraitSeDefait } = await import("./cle");
+  assert.equal(retraitSeDefait({ lie: false, ia: false, question: null }), true);
+  assert.equal(retraitSeDefait({ lie: true, ia: false, question: null }), false);
+  assert.equal(retraitSeDefait({ lie: false, ia: true, question: null }), false);
+  assert.equal(retraitSeDefait({ lie: false, ia: false, question: { texte: "?", choix: [] } }), false);
 });

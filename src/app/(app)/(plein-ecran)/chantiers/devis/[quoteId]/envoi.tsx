@@ -439,6 +439,8 @@ function Question({ m, etat, email, telephone }: { m: EnvoiServeur["messages"][n
     demarrer(async () => {
       const r = await auReseau(() => marquerQuestionTraitee(m.id));
       if (r.error) return montrer(r.error);
+      // Place de l'« Annuler » : l'action inverse de « Question traitée » viendra du serveur ; d'ici là, pas d'« Annuler »
+      // inventé, et « Répondre » reste visible (reponse-vue.tsx).
       fini(r.message ?? "Question notée comme traitée.");
     });
   }

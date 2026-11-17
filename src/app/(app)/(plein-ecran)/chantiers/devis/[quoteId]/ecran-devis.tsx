@@ -28,7 +28,7 @@ import { lienTelephone, MOT_CORRIGE, motEnvoiAConfirmer, MOTS_ETAT, phrasePerdu,
 import type { EtatDuDevis as EtatDevis } from "@/quotes/par-etat";
 import { enregistrerLeDevis } from "./actions";
 import { lienDuDevis } from "@/quotes/lien-du-devis";
-import { LECTURE_EN_COURS, lignePdf, repriseDeLEnvoi, retourDuDevis, vueDEnvoi } from "./cle";
+import { LECTURE_EN_COURS, lignePdf, repriseDeLEnvoi, retraitSeDefait, retourDuDevis, vueDEnvoi } from "./cle";
 import { doitRelire, Enregistreur, type EtatEnregistrement } from "./enregistreur";
 import { depuisLaProposition, remplirLEmail, type Proposition, type SaisieEmail } from "./email-propose";
 import { PanneauPoste } from "./panneau-poste";
@@ -813,14 +813,20 @@ export function EcranDevis({
           setOuvert(null);
           modifier(() => setPostes((liste) => liste.filter((p) => p.cle !== retire.cle)));
           // « Annuler » remet le poste à sa place, tel qu'il était écrit ; il repart comme un poste neuf (son ancien rang a pu être
-          // réécrit entre-temps), et s'enregistre comme le reste.
-          montrer("Poste retiré du devis.", {
-            annuler: () =>
-              setPostes((liste) => {
-                const remis = { ...retire, cle: nouvelleCle(), origin: null, modifie: true };
-                return [...liste.slice(0, place), remis, ...liste.slice(place)];
-              }),
-          });
+          // réécrit entre-temps), et s'enregistre comme le reste. Un poste lié à la bibliothèque ou lu par l'IA ne reviendrait
+          // pas tout entier : pas d'« Annuler » pour lui (retraitSeDefait), jusqu'à l'action du serveur qui le remettra tel quel.
+          montrer(
+            "Poste retiré du devis.",
+            retraitSeDefait(retire)
+              ? {
+                  annuler: () =>
+                    setPostes((liste) => {
+                      const remis = { ...retire, cle: nouvelleCle(), origin: null, modifie: true };
+                      return [...liste.slice(0, place), remis, ...liste.slice(place)];
+                    }),
+                }
+              : undefined,
+          );
         }}
         onFermer={fermerLePoste}
         onSuivant={() => {
