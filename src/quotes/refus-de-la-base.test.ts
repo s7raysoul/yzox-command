@@ -36,3 +36,9 @@ test("une erreur reçue de la base : sa phrase, ou la phrase précise du geste ;
   assert.equal(refusDeLaBase({ code: "YZ011" }), PHRASES_DES_REFUS.YZ011);
   assert.equal(refusDeLaBase({ code: "YZ010" }, "Signé (Essai)."), "Signé (Essai).");
 });
+
+test("YZ019 (devis parti chez le client, 20261117250000) : la phrase de « Supprimer ce devis », la même que le refus du code", async () => {
+  const { phraseDuRefus } = await import("./refus-de-la-base");
+  const { DEVIS_ENVOYE_SUPPRESSION } = await import("./garde-envoi");
+  assert.equal(phraseDuRefus({ code: "YZ019" }), DEVIS_ENVOYE_SUPPRESSION);
+});
