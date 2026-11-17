@@ -63,6 +63,8 @@ test("deuxième lettre : le modèle, mot pour mot (la phrase choisie par le patr
 });
 
 test("deuxième lettre : rien d'inventé — un morceau qui manque devient « [à compléter : …] » ; la politesse d'usage sans politesse reconnue", () => {
+  // La politesse de repli, gardée telle que le patron l'a vue (17.11.2026), mot pour mot.
+  assert.equal(POLITESSE_D_USAGE, "Nous vous prions d'agréer, Madame, Monsieur, nos salutations distinguées.");
   const sans = deuxiemeLettre({ texte: "Madame, Monsieur,\n\n(Essai) Une lettre sans politesse.", partieLe: null }, "  ", LE_17);
   assert.equal(sans.objet, null);
   assert.equal(sans.texte, `Madame, Monsieur,\n\nNous vous avons écrit le ${TROU_DATE} au sujet de votre projet ${TROU_COMMUNE}. ${SANS_NOUVELLES}\n\n${POLITESSE_D_USAGE}`);
