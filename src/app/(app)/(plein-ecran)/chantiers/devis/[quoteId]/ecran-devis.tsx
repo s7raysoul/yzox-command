@@ -504,9 +504,16 @@ export function EcranDevis({
   // Sans liste : relu à chaque rendu, que la page relue arrive avant ou après la fin du geste.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (!repriseDeLEnvoi({ avantLeGeste: repriseApres.current, versionLue: devis.version, versionEcran: enr.version })) return;
+    const suite = repriseDeLEnvoi({
+      avantLeGeste: repriseApres.current,
+      versionLue: devis.version,
+      versionEcran: enr.version,
+      // Rien touché d'autre entre-temps : aucun panneau ni poste ouvert, aucune saisie en route.
+      libre: panneau === null && ouvert === null && enr.toutEnregistre(),
+    });
+    if (suite === "attendre") return;
     repriseApres.current = null;
-    setAReprendre(true);
+    if (suite === "reprendre") setAReprendre(true);
   });
   // Une seule reprise par geste, au rendu qui a les postes relus.
   // eslint-disable-next-line react-hooks/exhaustive-deps

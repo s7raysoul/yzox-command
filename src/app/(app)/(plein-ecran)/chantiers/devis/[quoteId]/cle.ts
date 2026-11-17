@@ -55,10 +55,14 @@ export function origineDuMontant(origine: "envoi" | "saisi" | "avant" | null, sa
 /**
  * Après « Donner le prix », « Retirer le poste » ou « En faire une option » lancés par l'envoi : l'envoi reprend tout seul quand
  * la page a relu la version que ce geste a écrite (versionLue au-delà de celle d'avant le geste, et l'écran reparti d'elle).
- * Rien ne part pour autant : « Envoyer l'e-mail » (ou « Créer le lien », « Je l'ai remis ») reste la confirmation.
+ * Rien ne part pour autant : « Envoyer l'e-mail » (ou « Créer le lien », « Je l'ai remis ») reste la confirmation. Seulement
+ * si le patron n'a rien touché d'autre entre-temps (`libre` : aucun panneau ouvert, tout enregistré).
  */
-export function repriseDeLEnvoi(o: { avantLeGeste: number | null; versionLue: number; versionEcran: number }): boolean {
-  return o.avantLeGeste !== null && o.versionLue > o.avantLeGeste && o.versionEcran >= o.versionLue;
+export function repriseDeLEnvoi(o: { avantLeGeste: number | null; versionLue: number; versionEcran: number; libre: boolean }): "attendre" | "reprendre" | "abandonner" {
+  if (o.avantLeGeste === null || !(o.versionLue > o.avantLeGeste && o.versionEcran >= o.versionLue)) return "attendre";
+  // La relecture est arrivée tard et le patron est passé à autre chose (un autre panneau, une saisie pas encore enregistrée) :
+  // l'envoi ne s'ouvre pas par-dessus ; « Envoyer au client » reste là.
+  return o.libre ? "reprendre" : "abandonner";
 }
 
 /**

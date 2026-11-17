@@ -410,21 +410,21 @@ test("retouches de l'ergonome : phrases du patron, 44 px, unité reprise dite, o
   assert.match(ecran, /\{poste\.option && <span className="mb-0\.5 block text-second font-semibold text-encre-2">option<\/span>\}/);
 });
 
-test("prix manquant réglé : l'envoi reprend de lui-même une fois le devis relu ; rien ne part sans le dernier bouton", async () => {
+test("prix manquant réglé : l'envoi reprend de lui-même une fois le devis relu, seulement si le patron n'a rien touché d'autre", async () => {
   const { repriseDeLEnvoi } = await import("./cle");
+  const libre = { libre: true };
   // Avant le geste : version 4. La page relit la 5 et l'écran repart d'elle : l'envoi reprend.
-  assert.equal(repriseDeLEnvoi({ avantLeGeste: 4, versionLue: 5, versionEcran: 5 }), true);
+  assert.equal(repriseDeLEnvoi({ avantLeGeste: 4, versionLue: 5, versionEcran: 5, ...libre }), "reprendre");
   // Pas encore relu, ou l'écran pas encore reparti de la nouvelle version : on attend.
-  assert.equal(repriseDeLEnvoi({ avantLeGeste: 4, versionLue: 4, versionEcran: 4 }), false);
-  assert.equal(repriseDeLEnvoi({ avantLeGeste: 4, versionLue: 5, versionEcran: 4 }), false);
+  assert.equal(repriseDeLEnvoi({ avantLeGeste: 4, versionLue: 4, versionEcran: 4, ...libre }), "attendre");
+  assert.equal(repriseDeLEnvoi({ avantLeGeste: 4, versionLue: 5, versionEcran: 4, ...libre }), "attendre");
   // Aucun geste en attente : rien.
-  assert.equal(repriseDeLEnvoi({ avantLeGeste: null, versionLue: 9, versionEcran: 9 }), false);
-  // Le geste vient de la feuille du prix manquant ; l'envoi repasse par envoyer() (prix, puis la manière, puis la confirmation).
+  assert.equal(repriseDeLEnvoi({ avantLeGeste: null, versionLue: 9, versionEcran: 9, ...libre }), "attendre");
+  // Relu tard, le patron a ouvert autre chose ou tape encore : l'envoi ne s'ouvre pas par-dessus, la reprise est oubliée.
+  assert.equal(repriseDeLEnvoi({ avantLeGeste: 4, versionLue: 5, versionEcran: 5, libre: false }), "abandonner");
+  assert.match(ecran, /libre: panneau === null && ouvert === null && enr\.toutEnregistre\(\),/);
+  assert.match(ecran, /if \(suite === "reprendre"\) setAReprendre\(true\);/);
   assert.match(ecran, /apres=\{\(message\) => \{\n[^\n]*\n\s*repriseApres\.current = enr\.version;\n\s*apres\(message\);/);
-  // En deux temps (vu au navigateur) : parti dans le rendu de la relecture, l'envoi lisait encore les postes d'avant le geste
-  // (le poste sans prix) et ouvrait une feuille vide ; il part au rendu suivant, une seule fois.
-  assert.match(ecran, /repriseApres\.current = null;\n\s*setAReprendre\(true\);/);
-  assert.match(ecran, /if \(!aReprendre\) return;\n(?:\s*\/\/[^\n]*\n)?\s*setAReprendre\(false\);\n\s*envoyer\(\);/);
 });
 
 test("renvoyer après une correction : la manière du dernier envoi est proposée d'office, « Autre manière » ramène au choix", async () => {
