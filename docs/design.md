@@ -1825,3 +1825,22 @@ sans aucun bon mais avec des mal notés, il dit « 53 chantiers mal notés à é
 - La fin compte juste (une décision annulée compte comme passée) : « Rien n'a été décidé. » (sans rond coché) ; « 3 décisions
   prises sur 5. » ; s'il reste des décisions pressées, « Il en reste 14 qui pressent. » et **« Continuer : les 12 suivantes »**
   en premier bouton ; « Le plus pressé est fait. » seulement quand plus rien ne presse, avec les nombres de la phrase du matin.
+
+Second passage au navigateur (17.11.2026) :
+
+- **Le tour en cours se garde dans l'onglet** (`_tour/en-cours.ts`, stockage de session, lecture protégée) : le nom du chantier
+  puis son retour, ou « Quitter » puis revenir, reprennent le même tour à la même carte, avec son avancement (« 4 sur 12 ») et
+  son bilan. Une décision annulée y compte comme passée et rejoint les passées du jour. Un tour fini ne se reprend pas.
+- **La suite du tour** : quand toutes les cartes lues sont passées aujourd'hui et que la base en a d'autres, l'écran lit la
+  suite (`lireSuiteDuTourAction`, lecture seule) ; jamais « Rien de pressé aujourd'hui » tant que la base compte des bons.
+- **Petit téléphone** : la carte resserrée passe par la variante nommée `serre:` (`@custom-variant serre`, `globals.css`,
+  moins de 704 px de haut). Règle : jamais de classe Tailwind composée dans le code (`${X}:hidden`) ; Tailwind ne produit que
+  les classes écrites en entier.
+- **Carte groupée** : la liste dépliée défile dans la carte (34 % de la hauteur au plus), « et 3 autres » au bout ;
+  « Masquer la liste » une fois ouverte ; une carte périmée garde son message (« La liste a changé entre-temps : rien n'a été
+  écarté. La carte est à jour, vérifiez le nombre. ») au-dessus de la carte relue ; la confirmation vaut pour l'empreinte lue ;
+  « Annuler » de l'écart groupé le retire du bilan de la fin.
+- **La fin** ne mêle plus les cartes et l'écart groupé : « 53 chantiers notés 2 sur 5 ou moins écartés. » en titre quand aucune
+  carte n'a été décidée, sinon en tête du texte. « Passer » dit « il reviendra au tour de demain », comme la fin.
+- **Les raisons** d'un panneau (une `Option` sans icône) ont un cadre de bouton (bord `filet`, fond `carte`, 56 px). Sur
+  ordinateur, « Revoir à une date » passe sous la rangée des trois réponses.
