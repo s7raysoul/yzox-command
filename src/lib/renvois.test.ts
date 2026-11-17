@@ -1,0 +1,77 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  renvoiAValider,
+  renvoiAncienDevis,
+  renvoiAncienEditeur,
+  renvoiCourrier,
+  renvoiDevisDeLEntreprise,
+  renvoiFeuille,
+  renvoiGagneDevis,
+  renvoiGagneEnvoi,
+  renvoiNouveauDevis,
+  renvoiSuivi,
+} from "./renvois";
+
+const P = "11111111-1111-4111-8111-111111111111";
+const C = "22222222-2222-4222-8222-222222222222";
+const Q = "33333333-3333-4333-8333-333333333333";
+
+test("/tri/courrier : les lettres à imprimer", () => {
+  assert.equal(renvoiCourrier(), "/lettres-a-imprimer");
+});
+
+test("/suivi : un devis mène à sa page (depuis gardé), sinon Chantiers › Devis avec l'entreprise du lien ; un identifiant abîmé ne casse rien", () => {
+  assert.equal(renvoiSuivi({ devis: Q }), `/chantiers/devis/${Q}`);
+  assert.equal(renvoiSuivi({ devis: Q, depuis: "accueil" }), `/chantiers/devis/${Q}?depuis=accueil`);
+  assert.equal(renvoiSuivi({}), "/chantiers?etape=devis");
+  assert.equal(renvoiSuivi({ vue: "a-signer", entreprise: C }), `/chantiers?etape=devis&entreprise=${C}`);
+  assert.equal(renvoiSuivi({ entreprise: "toutes" }), "/chantiers?etape=devis&entreprise=toutes");
+  assert.equal(renvoiSuivi({ devis: "pas-un-id", entreprise: "<x>" }), "/chantiers?etape=devis");
+});
+
+test("/gagne/devis et /gagne/envoi : la page du devis, ou celle de la lettre ou de l'offre ; inconnu : Chantiers › Signés", () => {
+  assert.equal(renvoiGagneDevis(Q, { depuis: "accueil" }), `/chantiers/devis/${Q}?depuis=accueil`);
+  assert.equal(renvoiGagneDevis("abîmé", {}), "/chantiers?etape=signe");
+  assert.equal(renvoiGagneEnvoi({ kind: "prise_de_contact", project_id: P, company_id: C }, {}), `/chantiers/${P}/lettre/${C}`);
+  assert.equal(renvoiGagneEnvoi({ kind: "offre", project_id: P, company_id: C }, { depuis: "statistiques" }), `/chantiers/${P}/offre/${C}?depuis=statistiques`);
+  assert.equal(renvoiGagneEnvoi(null, {}), "/chantiers?etape=signe");
+});
+
+test("ancien devis d'une entreprise : la page du devis ; la liste : Chantiers › Devis pour l'entreprise", () => {
+  assert.equal(renvoiAncienDevis(Q, {}), `/chantiers/devis/${Q}`);
+  assert.equal(renvoiAncienDevis(Q.toUpperCase(), { depuis: "suivi" }), `/chantiers/devis/${Q}?depuis=suivi`);
+  assert.equal(renvoiAncienDevis("x", {}), "/chantiers?etape=devis");
+  assert.equal(renvoiDevisDeLEntreprise(C), `/chantiers?etape=devis&entreprise=${C}`);
+  assert.equal(renvoiDevisDeLEntreprise("inconnue"), "/chantiers?etape=devis");
+});
+
+test("/devis/nouveau : le nouveau devis, avec le chantier, l'entreprise et le client ; une valeur abîmée est laissée", () => {
+  assert.equal(renvoiNouveauDevis({}), "/chantiers/devis/nouveau");
+  assert.equal(renvoiNouveauDevis({ projet: P, entreprise: C }), `/chantiers/devis/nouveau?projet=${P}&entreprise=${C}`);
+  assert.equal(renvoiNouveauDevis({ projet: "<script>", client: Q }), `/chantiers/devis/nouveau?client=${Q}`);
+});
+
+test("/entreprises/feuille : la carte de l'entreprise demandée, sinon la liste des entreprises", () => {
+  assert.equal(renvoiFeuille({ entreprise: C, depuis: "accueil" }), `/carte-entreprise/${C}`);
+  assert.equal(renvoiFeuille({}), "/entreprises");
+  assert.equal(renvoiFeuille({ entreprise: "x" }), "/entreprises");
+});
+
+test("/a-valider : « Vos lettres et offres », à la famille de l'ancienne vue", () => {
+  assert.equal(renvoiAValider({}), "/lettres-et-offres");
+  assert.equal(renvoiAValider({ vue: "relances" }), "/lettres-et-offres?famille=a_relancer");
+  assert.equal(renvoiAValider({ vue: "lettres", mes: "1" }), "/lettres-et-offres?famille=lettres_a_relire");
+  assert.equal(renvoiAValider({ vue: "questions" }), "/lettres-et-offres?famille=offres_a_preparer");
+  // Les vues de v3.3 encore dans d'anciens e-mails.
+  assert.equal(renvoiAValider({ vue: "partir" }), "/lettres-et-offres?famille=lettres_a_relire");
+  assert.equal(renvoiAValider({ vue: "inconnue" }), "/lettres-et-offres");
+});
+
+test("ancien éditeur : la page de la lettre ou de l'offre selon le chantier ; chantier introuvable : sa page ; abîmé : Chantiers", () => {
+  assert.equal(renvoiAncienEditeur(P, C, { kind: "enquete" }, { retour: "chantier", depuis: "accueil" }), `/chantiers/${P}/lettre/${C}?depuis=accueil`);
+  assert.equal(renvoiAncienEditeur(P, C, { kind: "appel_offres" }, {}), `/chantiers/${P}/offre/${C}`);
+  assert.equal(renvoiAncienEditeur(P, C, null, {}), `/chantiers/${P}`);
+  assert.equal(renvoiAncienEditeur(P, "x", { kind: "enquete" }, {}), `/chantiers/${P}`);
+  assert.equal(renvoiAncienEditeur("x", C, null, {}), "/chantiers");
+});
