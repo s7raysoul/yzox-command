@@ -1,17 +1,10 @@
-import { ajouterJours, delaiCourt, ecartJours, finEnqueteCourte, jourDelaiOffre } from "./aujourdhui";
+import { delaiCourt, ecartJours, finEnqueteCourte, jourDelaiOffre } from "./aujourdhui";
 import type { LigneChantier } from "./rail";
 
-// « Faire le tour » (lot 6, maquette D) : module pur. Les décisions les plus pressées du jour, une à la fois, douze au plus :
-// le choix et l'ordre (l'échéance d'abord, puis la note), l'avancement (« 1 sur 12 », « Passer »), et ce que disent le bouton de
-// l'accueil, la carte, la question et la fin. Aucune décision ici : les gestes sont ceux du module des décisions (useDecisions).
-// Le bouton de l'accueil et l'écran du tour appellent choisirLeTour sur la même lecture (lireAujourdhui) : un seul nombre.
-
-/** Douze décisions au plus (maquette D). */
-export const TOUR_MAX = 12;
-/** « Ferme bientôt » : l'échéance tombe dans les 7 jours (le seuil de « Se termine bientôt », fin_proche). */
-export const TOUR_JOURS = 7;
-/** Les Nouveau lus par l'accueil et par le tour (les mieux notés d'abord, l'ordre de la base) : voir formes.md. */
-export const TOUR_LECTURE = 100;
+// « Faire le tour » (lot 6, maquette D) : module pur. Le choix et l'ordre des décisions sont ceux de la base (tour_du_jour,
+// migration 20261117350000 : encore à décider selon la règle de Nouveau, l'échéance dans les 7 jours, l'échéance puis la note ;
+// lu par lireTourDuJour) ; ici, l'avancement (« 1 sur 12 », « Passer ») et ce que disent le bouton de l'accueil, la carte, la
+// question et la fin. Aucune décision ici : les gestes sont ceux du module des décisions (useDecisions).
 
 export type SorteTour = "offre" | "chantier";
 export type DecisionDuTour = { ligne: LigneChantier; sorte: SorteTour };
@@ -21,54 +14,9 @@ export function sorteDuTour(l: Pick<LigneChantier, "sorte" | "listes">): SorteTo
   return l.sorte === "appel_offres" || l.listes.includes("offres_a_decider") ? "offre" : "chantier";
 }
 
-/** Le jour (Zurich) où la décision ne se prend plus : le jour du délai d'offre, ou le jour de fin d'enquête ; null sans date. */
-function jourDeFermeture(l: Pick<LigneChantier, "sorte" | "delaiOffreJour" | "finEnquete">): string | null {
-  return l.sorte === "appel_offres" ? jourDelaiOffre(l) : l.sorte === "enquete" ? l.finEnquete : null;
-}
-
-/** Ferme dans les 7 jours (aujourd'hui compris) ; un appel d'offres à décider presse toujours (il ferme d'ici après-demain). */
-export function estPresse(l: Pick<LigneChantier, "sorte" | "delaiOffreJour" | "finEnquete" | "listes">, jour: string): boolean {
-  if (l.listes.includes("offres_a_decider")) return true;
-  const ecart = ecartJours(jour, jourDeFermeture(l));
-  return ecart !== null && ecart >= 0 && ecart <= TOUR_JOURS;
-}
-
-/**
- * L'instant de l'échéance, pour ranger (ms) : l'heure limite de l'offre ; la fin de la journée de fin d'enquête (minuit à
- * Zurich, le lendemain : la même règle que la base) ; sans échéance, en dernier.
- */
-export function echeanceDuTour(l: Pick<LigneChantier, "sorte" | "delaiOffre" | "finEnquete">): number {
-  if (l.sorte === "appel_offres" && l.delaiOffre) {
-    const t = Date.parse(l.delaiOffre);
-    if (!Number.isNaN(t)) return t;
-  }
-  if (l.sorte === "enquete" && l.finEnquete) {
-    // Minuit à Zurich le lendemain (heure d'hiver ; une heure d'écart en été ne change pas l'ordre des jours).
-    const t = Date.parse(`${ajouterJours(l.finEnquete, 1)}T00:00:00+01:00`);
-    if (!Number.isNaN(t)) return t;
-  }
-  return Number.POSITIVE_INFINITY;
-}
-
-/**
- * Les décisions du tour : les lignes à trier ou à décider (listes a_trier, offres_a_decider) encore décidables pour l'entreprise
- * affichée (decidable : la règle des ✕ ✓, resteADecider), qui ferment dans les 7 jours ; l'échéance la plus proche d'abord,
- * puis la meilleure note (sans note en dernier), puis la clé ; douze au plus.
- */
-export function choisirLeTour(
-  lignes: readonly LigneChantier[],
-  o: { jour: string; decidable: (l: LigneChantier) => boolean; max?: number },
-): DecisionDuTour[] {
-  const vues = new Set<string>();
-  const candidates = lignes.filter((l) => {
-    if (vues.has(l.cle)) return false;
-    vues.add(l.cle);
-    return (l.listes.includes("a_trier") || l.listes.includes("offres_a_decider")) && Boolean(l.projectId) && estPresse(l, o.jour) && o.decidable(l);
-  });
-  return candidates
-    .sort((a, b) => echeanceDuTour(a) - echeanceDuTour(b) || (b.noteTri ?? -1) - (a.noteTri ?? -1) || a.cle.localeCompare(b.cle))
-    .slice(0, o.max ?? TOUR_MAX)
-    .map((ligne) => ({ ligne, sorte: sorteDuTour(ligne) }));
+/** Les lignes rendues par la base, dans son ordre, avec la sorte de leur question. */
+export function decisionsDuTour(lignes: readonly LigneChantier[]): DecisionDuTour[] {
+  return lignes.map((ligne) => ({ ligne, sorte: sorteDuTour(ligne) }));
 }
 
 // ——— L'avancement ———

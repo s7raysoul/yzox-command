@@ -50,7 +50,7 @@ export function EcranTour({
   entreprises: EntrepriseCourte[];
   lu: boolean;
 }) {
-  const { garder, ecarter, plusTard, plusTardPossible, etatDe, cochees, noms, idChoisie, erreurDe } = useDecisions();
+  const { garder, ecarter, plusTard, plusTardPossible, etatDe, cochees, noms, idChoisie, erreurDe, decidable } = useDecisions();
   // Le tour est figé à l'ouverture : la page relue après un geste ne change ni l'ordre ni le nombre.
   const [decisions] = useState(tour);
   const [etat, setEtat] = useState(() => debutTour(tour.map((d) => d.ligne.cle)));
@@ -93,6 +93,10 @@ export function EcranTour({
   const texteQuestion = questionDuTour(enCours.sorte, { choisie, cochees: noms(cochees(ligne)) });
   const ecrit = Boolean(place);
   const erreur = erreurDe(ligne.cle);
+  // La base dit « encore à décider » (la règle de Nouveau) ; le module des décisions refuse un geste quand aucune entreprise de
+  // l'écran n'est sans décision (resteADecider). Les deux s'accordent sur les données connues ; s'ils divergent un jour, la
+  // carte ne montre pas de boutons sans effet : elle le dit, et « Suivante » passe sans rien écrire.
+  const sansGeste = !ecrit && !decidable(ligne);
 
   return (
     <Cadre etat={etat}>
@@ -105,7 +109,20 @@ export function EcranTour({
           {erreur}
         </p>
       )}
+      {sansGeste && <p className="mx-5 mt-2 text-courant text-encre-2">{TEXTE_SANS_GESTE}</p>}
       {/* Les réponses en bas, sous le pouce ; elles restent visibles sur une petite hauteur d'écran. */}
+      {sansGeste ? (
+        <div className="sticky bottom-0 mt-auto flex flex-col gap-2.5 bg-fond px-4 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+          {ligne.projectId && (
+            <BoutonLien href={`/chantiers/${ligne.projectId}?depuis=accueil`} large variante="secondaire" className="min-h-14 text-[18px]">
+              Ouvrir le chantier
+            </BoutonLien>
+          )}
+          <Bouton large className="min-h-14 text-[18px]" onClick={() => setEtat(passer(etat, ligne.cle))}>
+            Suivante
+          </Bouton>
+        </div>
+      ) : (
       <div className="sticky bottom-0 mt-auto flex flex-col gap-2.5 bg-fond px-4 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
         <Bouton large className="min-h-14 text-[18px]" disabled={ecrit} onClick={() => garder(ligne, index, liste)}>
           {boutons.oui}
@@ -125,9 +142,13 @@ export function EcranTour({
           </Bouton>
         </div>
       </div>
+      )}
     </Cadre>
   );
 }
+
+/** Une ligne du tour sur laquelle le module des décisions n'a plus de geste (toutes les entreprises de l'écran ont décidé). */
+export const TEXTE_SANS_GESTE = "Vos entreprises ont déjà décidé pour ce chantier : rien à décider d'ici. Ouvrez-le pour voir où il en est.";
 
 /** Le haut du tour (« Quitter », « 4 sur 12 », la barre d'avancement), puis l'écran ; etat null : ni nombre ni barre. */
 function Cadre({ etat, children }: { etat: ReturnType<typeof debutTour> | null; children: React.ReactNode }) {

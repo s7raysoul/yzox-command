@@ -1725,8 +1725,10 @@ L'aperçu d'une lettre déjà partie suit la civilité et la date de son départ
 Un bouton facultatif sous la phrase du matin (`_tour/bouton-tour.tsx`, variante `encre`, 48 px) : « Faire le tour » et « 4
 décisions, la plus pressée d'abord » ; absent quand rien ne presse. L'écran (`/tour`, plein écran) passe en revue, une à la
 fois, douze décisions au plus : les appels d'offres à décider et les chantiers à trier qui ferment dans les 7 jours, encore à
-décider pour l'entreprise affichée, l'échéance la plus proche d'abord puis la meilleure note (`src/chantiers/tour.ts`,
-`_tour/tour-du-jour.ts` : le bouton et l'écran font le même calcul sur la même lecture).
+décider pour l'entreprise affichée (la règle de Nouveau), l'échéance la plus proche d'abord puis la meilleure note. La base
+choisit et range (`tour_du_jour`, `lireTourDuJour`) ; le bouton lit son total, l'écran ses lignes (`_tour/tour-du-jour.ts`) :
+le même nombre. Une ligne sur laquelle le module des décisions n'aurait plus de geste le dit (« Ouvrir le chantier »,
+« Suivante ») au lieu de montrer des boutons sans effet.
 
 - En haut : « Quitter » (pastille blanche, toujours visible) et « 4 sur 12 » ; la barre d'avancement (traits de 5 px : faits en
   `action`, celui en cours à l'encre, à venir en `carte-2`).

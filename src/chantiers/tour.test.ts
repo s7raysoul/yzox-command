@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { EntrepriseConcernee, LigneChantier, Liste } from "./rail";
-import { resteADecider } from "@/app/(app)/_decisions/regle";
 import {
   apresGeste,
   boutonsDuTour,
-  choisirLeTour,
+  decisionsDuTour,
   courante,
   debutTour,
   echeanceCarte,
@@ -88,50 +87,6 @@ const enquete = (cle: string, fin: string, note: number | null, extra: Partial<L
 const offre = (cle: string, jour: string, instant: string, note: number | null) =>
   ligne(cle, ["nouveau", "offres_a_decider"], { sorte: "appel_offres", delaiOffreJour: jour, delaiOffre: instant, delaiOffreHeure: "12:00", noteTri: note, canton: "GE" });
 
-const tous = () => true;
-
-test("tour : l'échéance la plus proche d'abord, puis la meilleure note ; rien qui ne presse pas", () => {
-  const lignes = [
-    enquete("vendredi-5", "2026-11-20", 5),
-    enquete("demain-3", "2026-11-18", 3),
-    enquete("demain-5", "2026-11-18", 5),
-    offre("ao-demain-midi", "2026-11-18", "2026-11-18T11:00:00Z", 2),
-    enquete("dans-un-mois", "2026-12-17", 5),
-    enquete("sans-fin", "", 5, { finEnquete: null }),
-    enquete("passee", "2026-11-10", 5),
-  ];
-  const t = choisirLeTour(lignes, { jour: JOUR, decidable: tous });
-  // L'appel d'offres ferme demain à midi, avant la fin de la journée de fin d'enquête ; à échéance égale, la note.
-  assert.deepEqual(t.map((d) => d.ligne.cle), ["ao-demain-midi", "demain-5", "demain-3", "vendredi-5"]);
-  assert.deepEqual(t.map((d) => d.sorte), ["offre", "chantier", "chantier", "chantier"]);
-});
-
-test("tour : douze au plus, sans note en dernier, et seulement les listes à trier ou à décider", () => {
-  const lignes = Array.from({ length: 15 }, (_, i) => enquete(`e${String(i).padStart(2, "0")}`, "2026-11-19", i % 2 ? null : 4));
-  const t = choisirLeTour([...lignes, ligne("garde", ["garde"], { finEnquete: "2026-11-18" })], { jour: JOUR, decidable: tous });
-  assert.equal(t.length, 12);
-  assert.equal(t.some((d) => d.ligne.cle === "garde"), false);
-  // Les notés d'abord (8 notés 4), puis les sans note.
-  assert.deepEqual(t.slice(0, 8).map((d) => d.ligne.noteTri), [4, 4, 4, 4, 4, 4, 4, 4]);
-  assert.equal(t[8].ligne.noteTri, null);
-});
-
-test("tour : la règle des ✕ ✓ (resteADecider) : « Toutes » ne remontre pas ce que toutes ont décidé ; une entreprise choisie", () => {
-  const decision = (entreprise: string) =>
-    ({ entreprise, decision: "ecarter", cochees: [], jusquAu: null, auPermis: false, decideLe: "2026-11-16T08:00:00Z", geste: null, motif: null, precision: null, revenu: false }) as LigneChantier["decisions"][number];
-  const aSeule = enquete("a-decide", "2026-11-18", 5, { decisions: [decision("A")] });
-  const lesDeux = enquete("tout-decide", "2026-11-18", 5, { decisions: [decision("A"), decision("B")] });
-  const libre = enquete("libre", "2026-11-19", 4);
-  const connues = new Set(["A", "B"]);
-  // « Toutes » : un avis reste à décider tant qu'une entreprise n'a pas décidé (lot 13).
-  const toutes = choisirLeTour([aSeule, lesDeux, libre], { jour: JOUR, decidable: (l) => resteADecider(l, connues, null) });
-  assert.deepEqual(toutes.map((d) => d.ligne.cle), ["a-decide", "libre"]);
-  // Une entreprise choisie : la liste lue pour elle (la base ne rend que ses avis à trier) ; une entreprise inconnue de l'écran
-  // (inactive) n'a rien à décider.
-  const pourB = choisirLeTour([aSeule, libre], { jour: JOUR, decidable: (l) => resteADecider(l, connues, "B") });
-  assert.deepEqual(pourB.map((d) => d.ligne.cle), ["a-decide", "libre"]);
-  assert.equal(choisirLeTour([libre], { jour: JOUR, decidable: (l) => resteADecider(l, connues, "C") }).length, 0);
-});
 
 test("tour : un geste ou « Passer » mène à la suivante ; « Passer » n'est pas une décision", () => {
   let e = debutTour(["a", "b", "c"]);
@@ -166,7 +121,6 @@ test("tour : la fin dit ce qui reste, avec le nombre de Nouveau, et les décisio
 });
 
 test("tour : rien de pressé, pas de bouton ; un tour vide le dit", () => {
-  assert.equal(choisirLeTour([enquete("loin", "2026-12-30", 5)], { jour: JOUR, decidable: tous }).length, 0);
   assert.equal(texteBoutonTour(0), null);
   assert.equal(texteBoutonTour(1), "1 décision pressée");
   assert.equal(texteBoutonTour(12), "12 décisions, la plus pressée d'abord");
@@ -188,4 +142,22 @@ test("tour : la carte, la question et les boutons, comme la maquette", () => {
   assert.deepEqual(boutonsDuTour("chantier", true).troisieme, { texte: "Plus tard", geste: "plus_tard" });
   // Aucune date de report possible : « Passer », qui n'écrit rien.
   assert.deepEqual(boutonsDuTour("chantier", false).troisieme, { texte: "Passer", geste: "passer" });
+});
+
+// Le raccord à la base (tour_du_jour) : l'ordre et le choix sont les siens ; l'écran garde son ordre et donne la question.
+test("tour : les lignes de la base gardent leur ordre, chacune avec sa sorte de question", () => {
+  const lignes = [offre("ao", "2026-11-18", "2026-11-18T11:00:00Z", 2), enquete("ne", "2026-11-18", 5)];
+  assert.deepEqual(decisionsDuTour(lignes).map((d) => [d.ligne.cle, d.sorte]), [
+    ["ao", "offre"],
+    ["ne", "chantier"],
+  ]);
+});
+
+// La fenêtre de la base part du jour du délai d'offre qu'elle calcule : un délai fixé à minuit compte pour la veille
+// (delai_offre_jour, « 24:00 ») ; la carte dit la même chose.
+test("tour : un délai d'offre à minuit se dit « avant minuit » le jour que la base retient", () => {
+  const minuit = { ...offre("minuit", "2026-11-18", "2026-11-18T23:00:00Z", 4), delaiOffreHeure: "24:00" };
+  assert.deepEqual(echeanceCarte(minuit, JOUR), { texte: "Demain avant minuit", presse: true });
+  // Le jour d'après n'apparaît jamais : c'est delaiOffreJour (la veille de minuit) qui fait foi, pas l'instant.
+  assert.doesNotMatch(echeanceCarte(minuit, JOUR)!.texte, /19/);
 });

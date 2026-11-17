@@ -1,17 +1,16 @@
 import type { Metadata } from "next";
-import { lireAujourdhui } from "@/chantiers/lecture";
-import { TOUR_LECTURE } from "@/chantiers/tour";
+import { lireChiffresDuJour } from "@/chantiers/lecture";
 import { getChoix, getLectureEntreprises } from "@/companies/choix-serveur";
 import { nomCourt } from "@/companies/nom-court";
 import { requireUser } from "@/lib/auth";
 import { Decisions, type EntrepriseCourte } from "../../_decisions/decisions";
-import { tourDuJour } from "../../_tour/tour-du-jour";
+import { lireLeTour } from "../../_tour/tour-du-jour";
 import { EcranTour } from "./ecran-tour";
 
 // « Faire le tour » (lot 6, maquette D, captures d-tel-4*) : les décisions les plus pressées du jour, une à la fois, douze au
-// plus, pour l'entreprise de l'appareil (ou toutes). La même lecture que l'accueil (lireAujourdhui, TOUR_LECTURE Nouveau) et
-// le même choix (choisirLeTour) : le nombre du bouton de l'accueil est celui du tour. Les gestes sont ceux du module des
-// décisions (<Decisions>, useDecisions) : une décision par entreprise, « Annuler » après chaque geste, rien d'automatique.
+// plus, pour l'entreprise de l'appareil (ou toutes), choisies et rangées par la base (tour_du_jour, lireLeTour) ; le bouton de
+// l'accueil lit son total. Les gestes sont ceux du module des décisions (<Decisions>, useDecisions) : une décision par
+// entreprise, « Annuler » après chaque geste, rien d'automatique.
 
 export const metadata: Metadata = { title: "Faire le tour" };
 
@@ -19,25 +18,26 @@ export default async function TourPage() {
   const { supabase } = await requireUser();
   const [choix, lecture] = await Promise.all([getChoix(), getLectureEntreprises()]);
   const actives = lecture.lu ? lecture.actives : [];
-  const rail = actives.length > 0 ? await lireAujourdhui(supabase, choix ? [choix.id] : null, TOUR_LECTURE).catch(() => null) : null;
   const entreprises: EntrepriseCourte[] = actives.map((e) => ({ id: e.id, court: nomCourt({ name: e.name, short_name: e.short_name }), nom: e.name, material: e.material }));
   const choisie = choix ? (entreprises.find((e) => e.id === choix.id)?.court ?? null) : null;
-  const jour = rail?.jour ?? "";
-  const regle = { jour, actives: entreprises.map((e) => e.id), choisie: choix?.id ?? null };
-  const tour = rail ? tourDuJour(rail.lignes, regle) : [];
-  // Ce qui reste à décider dans la même lecture (sans plafond) : une décision prise ailleurs entre-temps se saute.
-  const encore = rail ? tourDuJour(rail.lignes, { ...regle, max: Number.POSITIVE_INFINITY }).map((d) => d.ligne.cle) : [];
+  const pour = choix ? [choix.id] : null;
+  // Deux lectures en même temps : le tour (la base) et les nombres du jour (le Nouveau qui reste, dit à la fin).
+  const [tour, chiffres] =
+    actives.length > 0
+      ? await Promise.all([lireLeTour(supabase, pour).catch(() => null), lireChiffresDuJour(supabase, { entreprises: pour }).catch(() => null)])
+      : [null, null];
+  const jour = tour?.jour ?? "";
 
   return (
     <Decisions key={choix?.id ?? "toutes"} jour={jour} entreprises={entreprises} entrepriseChoisie={choisie} idEntrepriseChoisie={choix?.id ?? null}>
       <EcranTour
         jour={jour}
-        tour={tour}
-        encore={encore}
+        tour={tour?.decisions ?? []}
+        encore={tour?.encore ?? []}
         // Le nombre de Nouveau, celui de la phrase du matin et de la carte « À trier » (relu après chaque geste).
-        reste={rail ? rail.chiffres.offresADecider + rail.chiffres.aTrier : null}
+        reste={chiffres ? chiffres.offresADecider + chiffres.aTrier : null}
         entreprises={entreprises}
-        lu={Boolean(rail)}
+        lu={Boolean(tour)}
       />
     </Decisions>
   );

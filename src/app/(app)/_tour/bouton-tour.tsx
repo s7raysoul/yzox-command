@@ -2,8 +2,8 @@ import { Play } from "lucide-react";
 import { BoutonLien } from "@/kit/bouton";
 import { texteBoutonTour } from "@/chantiers/tour";
 
-// « Faire le tour » sur l'accueil (lot 6, maquette D) : sous la phrase du matin, facultatif ; le nombre est celui du tour
-// (choisirLeTour sur la même lecture). Rien de pressé : pas de bouton (la phrase du matin dit déjà ce qui attend).
+// « Faire le tour » sur l'accueil (lot 6, maquette D) : sous la phrase du matin, facultatif ; le nombre est celui du tour (le
+// total de tour_du_jour, douze au plus). Rien de pressé, ou lecture manquée : pas de bouton.
 
 export function BoutonTour({ nombre }: { nombre: number }) {
   const detail = texteBoutonTour(nombre);

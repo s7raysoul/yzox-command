@@ -56,9 +56,8 @@ import { lireAttestationsARenouveler, lireLettresEtOffres } from "@/lettres/lect
 import { nombresParFamille, texteAttestation } from "@/lettres/vos-lettres";
 import { Decisions, type EntrepriseCourte } from "../_decisions/decisions";
 import { NOUVEAU_DEVIS } from "../_coque/navigation";
-import { TOUR_LECTURE } from "@/chantiers/tour";
 import { BoutonTour } from "../_tour/bouton-tour";
-import { tourDuJour } from "../_tour/tour-du-jour";
+import { nombreDuTour } from "../_tour/tour-du-jour";
 
 // Le modèle « %s — nom de l'application » de la mise en page ne s'applique pas à la page de son propre segment : titre entier.
 export const metadata: Metadata = { title: { absolute: `Aujourd'hui — ${NOM_APPLICATION}` } };
@@ -101,9 +100,8 @@ export default async function AujourdhuiPage() {
   }
 
   const entreprisesLues = choix ? [choix.id] : null;
-  const [rail, sante, rappels, reglage, nombres, parEntreprise, lettres, attestations] = await Promise.all([
-    // Lot 6 : les Nouveau que « Faire le tour » lit aussi (TOUR_LECTURE) : le bouton et le tour comptent les mêmes lignes.
-    lireAujourdhui(supabase, choix ? [choix.id] : null, TOUR_LECTURE).catch((error: unknown) => {
+  const [rail, sante, rappels, reglage, nombres, parEntreprise, lettres, attestations, nombreTour] = await Promise.all([
+    lireAujourdhui(supabase, choix ? [choix.id] : null).catch((error: unknown) => {
       console.error("Aujourd'hui : lecture des chantiers", error);
       return null;
     }),
@@ -124,6 +122,8 @@ export default async function AujourdhuiPage() {
     // Lot 4 : « Vos lettres et offres » (une seule lecture : ses nombres et ceux de la phrase) et les attestations à renouveler.
     lireLettresEtOffres(supabase, entreprisesLues),
     lireAttestationsARenouveler(supabase, entreprisesLues),
+    // Lot 6 : le nombre de « Faire le tour », lu en même temps que le reste (tour_du_jour, le total seul).
+    nombreDuTour(supabase, entreprisesLues),
   ]);
   const collecteArretee = !reglage.active || nombres?.collecte === "arretee";
 
@@ -217,8 +217,8 @@ export default async function AujourdhuiPage() {
         <div className="xl:grid xl:grid-cols-[minmax(0,1fr)_minmax(380px,460px)] xl:items-start xl:gap-8">
           <div>
             <PhraseDuMatin jour={jour} phrases={phrases} collecte={collecte} nouveautes={nombres ? <Nouveautes nombres={nombres} /> : null} />
-            {/* Lot 6 : « Faire le tour », facultatif, sous la phrase (maquette D) ; le même choix que l'écran du tour. */}
-            <BoutonTour nombre={tourDuJour(rail.lignes, { jour, actives: entreprises.map((e) => e.id), choisie: choix?.id ?? null }).length} />
+            {/* Lot 6 : « Faire le tour », facultatif, sous la phrase (maquette D) ; le nombre de la base, celui de l'écran du tour. */}
+            <BoutonTour nombre={nombreTour ?? 0} />
             {/* Ordinateur large : ce qui est prêt en raccourcis sous la phrase (place de « Faire le tour » en tête, lot 6). */}
             <div className="hidden xl:block">
               <Raccourcis items={[...clients, ...items]} prets={prets} enAttente={bloquees} manques={manques} />
