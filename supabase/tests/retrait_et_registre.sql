@@ -7,6 +7,9 @@
 --   docker exec -i supabase_db_yzox-command psql -U postgres -v ON_ERROR_STOP=1 < supabase/tests/retrait_et_registre.sql
 
 \set ON_ERROR_STOP on
+-- L'heure des lignes d'essai « une heure plus tôt » ne passe jamais la veille (minuit à Zurich) : au plus tôt, la moitié
+-- du temps écoulé depuis le début du jour de Zurich. Les visas du jour cherchent le jour de Zurich.
+\set debut_du_jour '((now() at time zone ''Europe/Zurich'')::date::timestamp at time zone ''Europe/Zurich'')'
 begin isolation level repeatable read;
 set local client_min_messages = warning;
 
@@ -58,11 +61,11 @@ insert into public.offer_drafts (id, project_id, company_id, kind, status, conte
 -- R5 par la v3.5 avec la liste de ses lettres mises de côté. R4 : écarté pour tout le chantier, aujourd'hui (à l'heure de
 -- la transaction). Le déclencheur de l'ancien chemin les recopie chacun en une ligne pour tout le chantier.
 insert into public.triage_visas (id, regle, n, decided_at) values
-  ('00000000-0000-4000-8000-0000000084f1', 'sans_contact', 2, now() - interval '1 hour'),
-  ('00000000-0000-4000-8000-0000000084f2', 'sans_contact', 1, now() - interval '1 hour');
+  ('00000000-0000-4000-8000-0000000084f1', 'sans_contact', 2, now() - least(interval '1 hour', (now() - :debut_du_jour) / 2)),
+  ('00000000-0000-4000-8000-0000000084f2', 'sans_contact', 1, now() - least(interval '1 hour', (now() - :debut_du_jour) / 2));
 insert into public.project_triage (project_id, decision, company_ids, reason, snooze_until, decided_at, liasse, liasse_regle, undo)
 select x.p::uuid, x.decision, '{}', x.reason, case when x.decision = 'plus_tard' then (now() at time zone 'Europe/Zurich')::date + 80 end,
-  now() - x.avant, x.liasse::uuid, case when x.liasse is not null then 'sans_contact' end, x.undo::jsonb
+  now() - least(x.avant, (now() - :debut_du_jour) / 2), x.liasse::uuid, case when x.liasse is not null then 'sans_contact' end, x.undo::jsonb
 from (values
   ('00000000-0000-4000-8000-000000008201', 'plus_tard', null, interval '1 hour', '00000000-0000-4000-8000-0000000084f1', null),
   ('00000000-0000-4000-8000-000000008202', 'plus_tard', null, interval '1 hour', '00000000-0000-4000-8000-0000000084f1', null),

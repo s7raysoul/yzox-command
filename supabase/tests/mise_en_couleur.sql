@@ -81,9 +81,9 @@ values ('e5a30000-0000-4000-8000-000000000201', '[Essai] Atelier couleur', 'essa
 
 -- Projets du classement (§ 3.13), puis projets des brouillons et du message commun (non pertinents : hors de la file).
 insert into public.projects (id, source, source_ref, kind, canton, commune, title, published_on, created_at, inquiry_end, offer_deadline, architect, architect_id, raw)
-select v.id::uuid, v.source, '[Essai] couleur ' || v.n, v.kind, v.canton, 'Essaiville', '[Essai] ' || v.label, c.today - v.age, now() - make_interval(days => v.age),
+select v.id::uuid, v.source, '[Essai] couleur ' || v.n, v.kind, v.canton, 'Essaiville', '[Essai] ' || v.label, c.today - v.age, ((now() at time zone 'Europe/Zurich') - make_interval(days => v.age)) at time zone 'Europe/Zurich',
   case when v.kind = 'enquete' then c.today + v.days end,
-  case when v.kind = 'appel_offres' then now() + make_interval(days => v.days) end,
+  case when v.kind = 'appel_offres' then ((now() at time zone 'Europe/Zurich') + make_interval(days => v.days)) at time zone 'Europe/Zurich' end,
   v.architect, v.architect_id::uuid, v.raw::jsonb
 from t_ctx c,
   (values
@@ -119,7 +119,7 @@ from public.projects
 where id::text like 'e5a30000-0000-4000-8000-0000000001%' and id::text < 'e5a30000-0000-4000-8000-000000000120';
 
 insert into public.project_triage (project_id, decision, reason, decided_at)
-values ('e5a30000-0000-4000-8000-000000000109', 'ecarter', 'trop_petit', now() - interval '1 day');
+values ('e5a30000-0000-4000-8000-000000000109', 'ecarter', 'trop_petit', ((now() at time zone 'Europe/Zurich') - interval '1 day') at time zone 'Europe/Zurich');
 
 insert into public.offer_drafts (id, project_id, company_id, kind, status, recipient_email, content)
 values
@@ -627,7 +627,7 @@ begin
   -- Report carte par carte (sans visa), fenêtre close : il attend le permis.
   update public.projects set inquiry_end = today - 61 where id = 'e5a30000-0000-4000-8000-000000000108';
   insert into public.project_triage (project_id, decision, snooze_until, snooze_until_permit, decided_at)
-  values ('e5a30000-0000-4000-8000-000000000108', 'plus_tard', today - 1, true, now() - interval '61 days');
+  values ('e5a30000-0000-4000-8000-000000000108', 'plus_tard', today - 1, true, ((now() at time zone 'Europe/Zurich') - interval '61 days') at time zone 'Europe/Zurich');
   assert not exists (select 1 from public.triage_candidates where project_id = 'e5a30000-0000-4000-8000-000000000108'), 'report carte, fenêtre close : pas avant le permis';
   delete from public.project_triage where project_id = 'e5a30000-0000-4000-8000-000000000108';
   update public.projects set inquiry_end = today + 30 where id = 'e5a30000-0000-4000-8000-000000000108';
@@ -824,9 +824,9 @@ begin
   foreach call in array array[
     'select 1 from public.triage_classee limit 1',
     'select 1 from public.triage_visas limit 1',
-    'select public.decide_liasse(''autre_metier'', array[''e5a30000-0000-4000-8000-000000000102'']::uuid[], current_date)',
+    'select public.decide_liasse(''autre_metier'', array[''e5a30000-0000-4000-8000-000000000102'']::uuid[], (now() at time zone ''Europe/Zurich'')::date)',
     'select public.draft_holes()',
-    'select public.day_counts(current_date)'
+    'select public.day_counts((now() at time zone ''Europe/Zurich'')::date)'
   ] loop
     begin
       execute call;

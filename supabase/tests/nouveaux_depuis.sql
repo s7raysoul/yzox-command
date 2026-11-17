@@ -40,7 +40,7 @@ update public.projects set created_at = least(now(), (select m from t_m) + inter
 -- M4 : un appel d'offres qui finit dans 5 jours (fin proche, encore Nouveau pour A, noté 5).
 insert into public.projects (id, source, source_ref, kind, canton, commune, title, offer_deadline, created_at)
 values ('00000000-0000-4000-8000-000000009604', 'simap', '[Essai] M4 appel d''offres dans 5 jours', 'appel_offres', 'VD', 'Vevey',
-  '[Essai] M4 appel d''offres dans 5 jours', now() + interval '5 days', (select m from t_m) - interval '14 hours');
+  '[Essai] M4 appel d''offres dans 5 jours', ((now() at time zone 'Europe/Zurich') + interval '5 days') at time zone 'Europe/Zurich', (select m from t_m) - interval '14 hours');
 insert into public.project_analyses (project_id, summary, size, trades, model)
 select p.id, '[Essai]', 'petit', '[{"cfc": "9995", "confidence": "haute"}]'::jsonb, '[Essai]'
 from public.projects p where p.id::text like '00000000-0000-4000-8000-0000000096%';

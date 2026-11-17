@@ -295,7 +295,7 @@ insert into public.jobs (type, status, payload, result, created_at) values
 insert into public.projects (id, source, source_ref, kind, canton, commune, title, architect, inquiry_end, offer_deadline, created_at)
 select x.id::uuid, x.source, '[Essai] ' || x.ref, x.kind, 'VD', 'Vevey', '[Essai] ' || x.ref, 'Bureau Essai SA',
   case when x.kind = 'enquete' then (now() at time zone 'Europe/Zurich')::date + x.jours end,
-  case when x.kind = 'appel_offres' then now() + make_interval(days => x.jours) end,
+  case when x.kind = 'appel_offres' then ((now() at time zone 'Europe/Zurich') + make_interval(days => x.jours)) at time zone 'Europe/Zurich' end,
   case when x.ref like 'P9 %' then (now() at time zone 'Europe/Zurich')::date::timestamp at time zone 'Europe/Zurich' - interval '3 hours' else now() end
 from (values
   ('00000000-0000-4000-8000-000000003201', 'P1 métier de A et B', 'vd_camac', 'enquete', 20),
@@ -341,7 +341,7 @@ insert into public.offer_drafts (id, project_id, company_id, kind, status, conte
    'Envoi en cours', now(), now()),
   ('00000000-0000-4000-8000-0000000033d1', '00000000-0000-4000-8000-000000003201', '00000000-0000-4000-8000-0000000031c0',
    'prise_de_contact', 'pret', '{"email_subject": "[Essai] Objet", "email_body": "[Essai] Texte."}', 'essai@example.invalid', null, null,
-   now() - interval '3 days'),
+   ((now() at time zone 'Europe/Zurich') - interval '3 days') at time zone 'Europe/Zurich'),
   ('00000000-0000-4000-8000-0000000033f5', '00000000-0000-4000-8000-000000003215', '00000000-0000-4000-8000-0000000031b0',
    'prise_de_contact', 'brouillon', '{"email_subject": "[Essai] Objet", "email_body": "[Essai] Texte."}', 'essai@example.invalid', null, null, now()),
   -- P14 : une lettre écartée de C (une pièce écartée ne compte pas pour l'ancien « garder ») ; P19 : un envoi de A pas confirmé.
@@ -349,7 +349,7 @@ insert into public.offer_drafts (id, project_id, company_id, kind, status, conte
    'prise_de_contact', 'ignore', '{"email_subject": "[Essai] Objet", "email_body": "[Essai] Texte."}', 'essai@example.invalid', null, null, now()),
   ('00000000-0000-4000-8000-0000000033a9', '00000000-0000-4000-8000-000000003219', '00000000-0000-4000-8000-0000000031a0',
    'prise_de_contact', 'envoye', '{"email_subject": "[Essai] Objet", "email_body": "[Essai] Texte."}', 'essai@example.invalid',
-   'Envoi en cours', now() - interval '25 days', now() - interval '25 days');
+   'Envoi en cours', ((now() at time zone 'Europe/Zurich') - interval '25 days') at time zone 'Europe/Zurich', ((now() at time zone 'Europe/Zurich') - interval '25 days') at time zone 'Europe/Zurich');
 insert into public.project_company_triage (project_id, company_id, decision, reason, cochees, geste, origine, decided_by) values
   ('00000000-0000-4000-8000-000000003208', null, 'ecarter', 'trop_loin', '{}', gen_random_uuid(), 'reprise', null),
   ('00000000-0000-4000-8000-000000003216', null, 'ecarter', 'trop_loin', '{}', gen_random_uuid(), 'reprise', null),
@@ -617,7 +617,7 @@ begin
   assert v_verrous <= 257, format('verrous consultatifs après l''annulation : %s', v_verrous);
   assert (select decision from public.project_company_triage
           where project_id = '00000000-0000-4000-8000-000000003211' and company_id = c) = 'plus_tard', 'annuler : plus tard rendu';
-  assert (select status = 'pret' and updated_at = now() - interval '3 days' from public.offer_drafts where id = '00000000-0000-4000-8000-0000000033d1'),
+  assert (select status = 'pret' and updated_at = ((now() at time zone 'Europe/Zurich') - interval '3 days') at time zone 'Europe/Zurich' from public.offer_drafts where id = '00000000-0000-4000-8000-0000000033d1'),
     'annuler : brouillon rendu avec sa date d''avant';
   v_apres := public.chantiers_chiffres(array[c]);
   assert v_apres -> 'nouveau_par_note' = v_avant -> 'nouveau_par_note' and v_apres -> 'etapes' = v_avant -> 'etapes',
@@ -729,7 +729,7 @@ begin
   assert (select status from public.offer_drafts where id = '00000000-0000-4000-8000-0000000033d1') = 'ignore', 'P1 : lettre de C mise de côté';
   j := public.tri_retirer_decision('00000000-0000-4000-8000-000000003201', c);
   assert (j ->> 'brouillons_rendus')::int = 1, format('P1 : %s', j);
-  assert (select status = 'pret' and updated_at = now() - interval '3 days' from public.offer_drafts where id = '00000000-0000-4000-8000-0000000033d1'),
+  assert (select status = 'pret' and updated_at = ((now() at time zone 'Europe/Zurich') - interval '3 days') at time zone 'Europe/Zurich' from public.offer_drafts where id = '00000000-0000-4000-8000-0000000033d1'),
     'P1 : lettre rendue avec sa date';
   assert pg_temp.etape('00000000-0000-4000-8000-000000003201', array[c]) = 'nouveau', 'P1 : de nouveau à trier pour C';
 

@@ -937,8 +937,8 @@ insert into public.companies (id, name, cfc_codes, cantons, is_active) values
 insert into public.projects (id, source, source_ref, kind, canton, commune, title, architect, inquiry_end, offer_deadline, created_at, decision, raw)
 select ('00000000-0000-4000-8000-0000000052' || x.n)::uuid, x.src, '[Essai] C' || x.n, x.kind, 'VD', 'Vevey', '[Essai] C' || x.n || ' ' || x.ref,
   x.archi, case when x.kind = 'enquete' then (now() at time zone 'Europe/Zurich')::date + x.fin end,
-  case when x.kind = 'appel_offres' then now() + make_interval(days => x.fin) end,
-  now() - make_interval(days => x.age), x.permis,
+  case when x.kind = 'appel_offres' then ((now() at time zone 'Europe/Zurich') + make_interval(days => x.fin)) at time zone 'Europe/Zurich' end,
+  ((now() at time zone 'Europe/Zurich') - make_interval(days => x.age)) at time zone 'Europe/Zurich', x.permis,
   case when x.lots is not null then jsonb_build_object('detail', jsonb_build_object('procurement', jsonb_build_object('bkpCodes',
     (select jsonb_agg(jsonb_build_object('code', l)) from unnest(x.lots) l)))) end
 from (values
@@ -1026,7 +1026,7 @@ where project_id = '00000000-0000-4000-8000-000000005213';
 insert into public.project_triage (project_id, decision, company_ids, reason)
 values ('00000000-0000-4000-8000-000000005219', 'ecarter', '{00000000-0000-4000-8000-0000000051e2}', 'carnet_plein')
 on conflict (project_id) do update set decision = 'plus_tard', reason = null, company_ids = excluded.company_ids,
-  snooze_until = (now() at time zone 'Europe/Zurich')::date + 30, decided_at = now() - interval '3 days';
+  snooze_until = (now() at time zone 'Europe/Zurich')::date + 30, decided_at = ((now() at time zone 'Europe/Zurich') - interval '3 days') at time zone 'Europe/Zurich';
 delete from public.project_triage where project_id = '00000000-0000-4000-8000-000000005220';
 
 do $$

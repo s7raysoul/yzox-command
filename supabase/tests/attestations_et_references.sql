@@ -29,14 +29,14 @@ insert into public.companies (id, name, short_name, cfc_codes, cantons, is_activ
 -- A : AVS valable 200 jours ; impôts : une ancienne expirée (remplacée) et une qui expire dans 10 jours ; RC sans date ;
 -- pas de registre du commerce ; un « autre » expiré. B : rien.
 insert into public.company_documents (company_id, doc_type, label, storage_path, file_name, expires_on, created_at) values
-  ('00000000-0000-4000-8000-0000000092a0', 'avs', null, '[Essai]/avs.pdf', 'avs.pdf', (now() at time zone 'Europe/Zurich')::date + 200, now() - interval '30 days'),
-  ('00000000-0000-4000-8000-0000000092a0', 'impots', null, '[Essai]/impots-ancien.pdf', 'impots-ancien.pdf', (now() at time zone 'Europe/Zurich')::date - 300, now() - interval '400 days'),
-  ('00000000-0000-4000-8000-0000000092a0', 'impots', null, '[Essai]/impots.pdf', 'impots.pdf', (now() at time zone 'Europe/Zurich')::date + 10, now() - interval '20 days'),
-  ('00000000-0000-4000-8000-0000000092a0', 'rc', null, '[Essai]/rc.pdf', 'rc.pdf', null, now() - interval '10 days'),
-  ('00000000-0000-4000-8000-0000000092a0', 'autre', 'Certificat ISO', '[Essai]/iso.pdf', 'iso.pdf', (now() at time zone 'Europe/Zurich')::date - 5, now() - interval '100 days');
+  ('00000000-0000-4000-8000-0000000092a0', 'avs', null, '[Essai]/avs.pdf', 'avs.pdf', (now() at time zone 'Europe/Zurich')::date + 200, ((now() at time zone 'Europe/Zurich') - interval '30 days') at time zone 'Europe/Zurich'),
+  ('00000000-0000-4000-8000-0000000092a0', 'impots', null, '[Essai]/impots-ancien.pdf', 'impots-ancien.pdf', (now() at time zone 'Europe/Zurich')::date - 300, ((now() at time zone 'Europe/Zurich') - interval '400 days') at time zone 'Europe/Zurich'),
+  ('00000000-0000-4000-8000-0000000092a0', 'impots', null, '[Essai]/impots.pdf', 'impots.pdf', (now() at time zone 'Europe/Zurich')::date + 10, ((now() at time zone 'Europe/Zurich') - interval '20 days') at time zone 'Europe/Zurich'),
+  ('00000000-0000-4000-8000-0000000092a0', 'rc', null, '[Essai]/rc.pdf', 'rc.pdf', null, ((now() at time zone 'Europe/Zurich') - interval '10 days') at time zone 'Europe/Zurich'),
+  ('00000000-0000-4000-8000-0000000092a0', 'autre', 'Certificat ISO', '[Essai]/iso.pdf', 'iso.pdf', (now() at time zone 'Europe/Zurich')::date - 5, ((now() at time zone 'Europe/Zurich') - interval '100 days') at time zone 'Europe/Zurich');
 -- Une offre que A prépare, remise dans 250 jours (après la fin de son AVS) : chantier gardé, pas déposée.
 insert into public.projects (id, source, source_ref, kind, canton, commune, title, offer_deadline) values
-  ('00000000-0000-4000-8000-000000009201', 'simap', '[Essai] attestations 1', 'appel_offres', 'VD', 'Montreux', '[Essai] attestations 1', now() + interval '250 days');
+  ('00000000-0000-4000-8000-000000009201', 'simap', '[Essai] attestations 1', 'appel_offres', 'VD', 'Montreux', '[Essai] attestations 1', ((now() at time zone 'Europe/Zurich') + interval '250 days') at time zone 'Europe/Zurich');
 insert into public.project_company_triage (project_id, company_id, decision, geste, origine) values
   ('00000000-0000-4000-8000-000000009201', '00000000-0000-4000-8000-0000000092a0', 'garder', gen_random_uuid(), 'entreprise');
 insert into public.offer_drafts (project_id, company_id, kind, status, content) values
@@ -82,7 +82,7 @@ begin
     (a, '[Essai] Immeuble', null, null, 2024, null, null, 1);
   assert (select string_agg(objet, ' | ' order by ordre) from public.company_references where company_id = a) = '[Essai] Immeuble | [Essai] École de l''Exemple',
     'références dans l''ordre';
-  update public.company_references set volume = 'Carrelage 950 m²', updated_at = now() - interval '1 day' where objet = '[Essai] École de l''Exemple';
+  update public.company_references set volume = 'Carrelage 950 m²', updated_at = ((now() at time zone 'Europe/Zurich') - interval '1 day') at time zone 'Europe/Zurich' where objet = '[Essai] École de l''Exemple';
   assert (select updated_at > now() - interval '1 minute' from public.company_references where objet = '[Essai] École de l''Exemple'), 'updated_at tenu à jour';
   begin
     insert into public.company_references (company_id, objet) values (a, '   ');

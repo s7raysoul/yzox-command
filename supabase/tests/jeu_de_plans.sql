@@ -119,11 +119,11 @@ $$;
 
 -- HT accepté : figé quand accepted_version change (signature en ligne), jamais par un changement du montant du suivi.
 insert into public.quotes (id, company_id, title, description, status, total, version, sent_version, sent_at, accept_token_hash, accept_until, outcome, outcome_amount)
-select 'e5a20000-0000-4000-8000-000000000121'::uuid, 'e5a20000-0000-4000-8000-000000000001'::uuid, '[Essai] signé à la main', 'Essai', 'done', 800, 0, 0, now() - interval '1 day',
+select 'e5a20000-0000-4000-8000-000000000121'::uuid, 'e5a20000-0000-4000-8000-000000000001'::uuid, '[Essai] signé à la main', 'Essai', 'done', 800, 0, 0, ((now() at time zone 'Europe/Zurich') - interval '1 day') at time zone 'Europe/Zurich',
   encode(sha256('essai-121'::bytea), 'hex'), c.today + 10, 'devis', 800::numeric
 from t_ctx c
 union all
-select 'e5a20000-0000-4000-8000-000000000122'::uuid, 'e5a20000-0000-4000-8000-000000000001'::uuid, '[Essai] signé en ligne', 'Essai', 'done', 1000, 0, 0, now() - interval '1 day',
+select 'e5a20000-0000-4000-8000-000000000122'::uuid, 'e5a20000-0000-4000-8000-000000000001'::uuid, '[Essai] signé en ligne', 'Essai', 'done', 1000, 0, 0, ((now() at time zone 'Europe/Zurich') - interval '1 day') at time zone 'Europe/Zurich',
   encode(sha256('essai-122'::bytea), 'hex'), c.today + 10, 'devis', null
 from t_ctx c;
 
@@ -135,8 +135,13 @@ begin
   assert (select accepted_net from public.quotes where id = 'e5a20000-0000-4000-8000-000000000121') = 777, 'accepted_net figé à la signature';
   update public.quotes set outcome_amount = 555 where id = 'e5a20000-0000-4000-8000-000000000121';
   assert (select accepted_net from public.quotes where id = 'e5a20000-0000-4000-8000-000000000121') = 777, 'montant du suivi changé : accepted_net inchangé';
-  -- Ré-acceptation d'une nouvelle version : le HT accepté est refigé.
-  update public.quotes set version = 1, accepted_version = 1, outcome_amount = 888 where id = 'e5a20000-0000-4000-8000-000000000121';
+  -- Ré-acceptation d'une nouvelle version : le HT accepté est refigé. 20261117200000 : un devis signé ne change plus de
+  -- version ; seul un devis signé puis renvoyé dans une nouvelle version avant elle peut être signé de nouveau : cet état
+  -- d'avant est posé sans les déclencheurs, puis la nouvelle signature passe par le verrou.
+  execute 'set local session_replication_role = replica';
+  update public.quotes set version = 1, sent_version = 1 where id = 'e5a20000-0000-4000-8000-000000000121';
+  execute 'set local session_replication_role = origin';
+  update public.quotes set accepted_version = 1, outcome_amount = 888 where id = 'e5a20000-0000-4000-8000-000000000121';
   assert (select accepted_net from public.quotes where id = 'e5a20000-0000-4000-8000-000000000121') = 888, 'nouvelle version acceptée : refigé';
 
   -- La vraie fonction d'acceptation, inchangée : le déclencheur fige p_net.
@@ -310,7 +315,7 @@ from t_ctx c,
 -- Devis signé en ligne puis montant changé dans le Suivi : la chose « signe » garde le HT accepté.
 insert into public.quotes (id, company_id, title, description, status, total, version, sent_version, sent_at, accept_token_hash, accept_until, outcome)
 select 'e5a20000-0000-4000-8000-00000000060d', 'e5a20000-0000-4000-8000-000000000001', '[Essai] signé puis modifié', 'Essai', 'done', 5000, 0, 0,
-  now() - interval '2 days', encode(sha256('essai-60d'::bytea), 'hex'), c.today + 10, 'devis'
+  ((now() at time zone 'Europe/Zurich') - interval '2 days') at time zone 'Europe/Zurich', encode(sha256('essai-60d'::bytea), 'hex'), c.today + 10, 'devis'
 from t_ctx c;
 update public.quotes set accepted_at = now() - interval '1 hour', accepted_version = 0, accepted_gross = 5405, outcome = 'gagne', outcome_amount = 5000,
   outcome_updated_at = now() - interval '1 hour'
@@ -321,16 +326,20 @@ update public.quotes set outcome_amount = 4000 where id = 'e5a20000-0000-4000-80
 -- par un lien : il attend une nouvelle signature. La chose « suivi » porte le HT du suivi, pas l'ancien HT accepté.
 insert into public.quotes (id, company_id, title, description, status, total, version, sent_version, sent_at, sent_channel, accept_token_hash, accept_until, outcome, outcome_amount)
 select 'e5a20000-0000-4000-8000-00000000060f', 'e5a20000-0000-4000-8000-000000000001', '[Essai] signé, rouvert, renvoyé', 'Essai', 'done', 1000, 0, 0,
-  now() - interval '3 days', 'lien', encode(sha256('essai-60f-v0'::bytea), 'hex'), c.today + 10, 'devis', 1000
+  ((now() at time zone 'Europe/Zurich') - interval '3 days') at time zone 'Europe/Zurich', 'lien', encode(sha256('essai-60f-v0'::bytea), 'hex'), c.today + 10, 'devis', 1000
 from t_ctx c;
-update public.quotes set accepted_at = now() - interval '2 days', accepted_version = 0, accepted_gross = 1081, outcome = 'gagne',
-  outcome_updated_at = now() - interval '2 days'
+update public.quotes set accepted_at = ((now() at time zone 'Europe/Zurich') - interval '2 days') at time zone 'Europe/Zurich', accepted_version = 0, accepted_gross = 1081, outcome = 'gagne',
+  outcome_updated_at = ((now() at time zone 'Europe/Zurich') - interval '2 days') at time zone 'Europe/Zurich'
 where id = 'e5a20000-0000-4000-8000-00000000060f';
-update public.quotes set outcome = 'devis', outcome_updated_at = now() - interval '1 day', version = 1, total = 1200
+-- 20261117200000 : un devis signé ne se rouvre plus ; cet état d'avant (signé, rouvert, renvoyé) est posé sans les
+-- déclencheurs, comme il peut exister dans les devis d'avant la migration.
+set local session_replication_role = replica;
+update public.quotes set outcome = 'devis', outcome_updated_at = ((now() at time zone 'Europe/Zurich') - interval '1 day') at time zone 'Europe/Zurich', version = 1, total = 1200
 where id = 'e5a20000-0000-4000-8000-00000000060f';
 update public.quotes q set sent_at = now() - interval '1 hour', sent_version = 1, accept_token_hash = encode(sha256('essai-60f-v1'::bytea), 'hex'),
   accept_until = c.today + 30, outcome_amount = 1200, next_action_on = c.today
 from t_ctx c where q.id = 'e5a20000-0000-4000-8000-00000000060f';
+set local session_replication_role = origin;
 
 -- Appels d'offres gardés au Tri.
 insert into public.projects (id, source, source_ref, kind, canton, commune, title, published_on, inquiry_end, offer_deadline)
@@ -353,25 +362,25 @@ from t_ctx c,
 
 insert into public.project_triage (project_id, decision, reason, company_ids, decided_at)
 values
-  ('e5a20000-0000-4000-8000-000000000701', 'garder', null, '{e5a20000-0000-4000-8000-000000000001,e5a20000-0000-4000-8000-000000000002}', now() - interval '2 days'),
-  ('e5a20000-0000-4000-8000-000000000702', 'garder', null, '{e5a20000-0000-4000-8000-000000000001}', now() - interval '2 days'),
-  ('e5a20000-0000-4000-8000-000000000703', 'garder', null, '{e5a20000-0000-4000-8000-000000000001}', now() - interval '2 days'),
-  ('e5a20000-0000-4000-8000-000000000704', 'ecarter', 'trop_petit', '{e5a20000-0000-4000-8000-000000000001}', now() - interval '2 days'),
-  ('e5a20000-0000-4000-8000-000000000705', 'garder', null, '{e5a20000-0000-4000-8000-000000000001}', now() - interval '2 days'),
-  ('e5a20000-0000-4000-8000-000000000706', 'garder', null, '{e5a20000-0000-4000-8000-000000000001}', now() - interval '2 days'),
-  ('e5a20000-0000-4000-8000-000000000707', 'garder', null, '{e5a20000-0000-4000-8000-000000000001}', now() - interval '2 days'),
-  ('e5a20000-0000-4000-8000-000000000708', 'garder', null, '{}', now() - interval '2 days'),
-  ('e5a20000-0000-4000-8000-000000000709', 'garder', null, '{e5a20000-0000-4000-8000-000000000001}', now() - interval '3 days'),
-  ('e5a20000-0000-4000-8000-00000000070a', 'garder', null, '{e5a20000-0000-4000-8000-000000000001}', now() - interval '2 days');
+  ('e5a20000-0000-4000-8000-000000000701', 'garder', null, '{e5a20000-0000-4000-8000-000000000001,e5a20000-0000-4000-8000-000000000002}', ((now() at time zone 'Europe/Zurich') - interval '2 days') at time zone 'Europe/Zurich'),
+  ('e5a20000-0000-4000-8000-000000000702', 'garder', null, '{e5a20000-0000-4000-8000-000000000001}', ((now() at time zone 'Europe/Zurich') - interval '2 days') at time zone 'Europe/Zurich'),
+  ('e5a20000-0000-4000-8000-000000000703', 'garder', null, '{e5a20000-0000-4000-8000-000000000001}', ((now() at time zone 'Europe/Zurich') - interval '2 days') at time zone 'Europe/Zurich'),
+  ('e5a20000-0000-4000-8000-000000000704', 'ecarter', 'trop_petit', '{e5a20000-0000-4000-8000-000000000001}', ((now() at time zone 'Europe/Zurich') - interval '2 days') at time zone 'Europe/Zurich'),
+  ('e5a20000-0000-4000-8000-000000000705', 'garder', null, '{e5a20000-0000-4000-8000-000000000001}', ((now() at time zone 'Europe/Zurich') - interval '2 days') at time zone 'Europe/Zurich'),
+  ('e5a20000-0000-4000-8000-000000000706', 'garder', null, '{e5a20000-0000-4000-8000-000000000001}', ((now() at time zone 'Europe/Zurich') - interval '2 days') at time zone 'Europe/Zurich'),
+  ('e5a20000-0000-4000-8000-000000000707', 'garder', null, '{e5a20000-0000-4000-8000-000000000001}', ((now() at time zone 'Europe/Zurich') - interval '2 days') at time zone 'Europe/Zurich'),
+  ('e5a20000-0000-4000-8000-000000000708', 'garder', null, '{}', ((now() at time zone 'Europe/Zurich') - interval '2 days') at time zone 'Europe/Zurich'),
+  ('e5a20000-0000-4000-8000-000000000709', 'garder', null, '{e5a20000-0000-4000-8000-000000000001}', ((now() at time zone 'Europe/Zurich') - interval '3 days') at time zone 'Europe/Zurich'),
+  ('e5a20000-0000-4000-8000-00000000070a', 'garder', null, '{e5a20000-0000-4000-8000-000000000001}', ((now() at time zone 'Europe/Zurich') - interval '2 days') at time zone 'Europe/Zurich');
 
 insert into public.offer_drafts (id, project_id, company_id, kind, status, recipient_email, content, sent_at)
 values
-  ('e5a20000-0000-4000-8000-000000000801', 'e5a20000-0000-4000-8000-000000000702', 'e5a20000-0000-4000-8000-000000000001', 'offre', 'envoye', 'a@exemple.local', '{"questions": ["Q"]}', now() - interval '1 day'),
+  ('e5a20000-0000-4000-8000-000000000801', 'e5a20000-0000-4000-8000-000000000702', 'e5a20000-0000-4000-8000-000000000001', 'offre', 'envoye', 'a@exemple.local', '{"questions": ["Q"]}', ((now() at time zone 'Europe/Zurich') - interval '1 day') at time zone 'Europe/Zurich'),
   ('e5a20000-0000-4000-8000-000000000802', 'e5a20000-0000-4000-8000-000000000706', 'e5a20000-0000-4000-8000-000000000001', 'offre', 'brouillon', 'a@exemple.local', '{"questions": ["Q"]}', null),
   ('e5a20000-0000-4000-8000-000000000803', 'e5a20000-0000-4000-8000-000000000707', 'e5a20000-0000-4000-8000-000000000002', 'offre', 'brouillon', null, '{"questions": ["Q"]}', null);
 
 insert into public.quotes (id, company_id, title, description, status, total, sent_at, outcome, project_id)
-values ('e5a20000-0000-4000-8000-00000000060e', 'e5a20000-0000-4000-8000-000000000001', '[Essai] devis sur plans', 'Essai', 'done', 300, now() - interval '1 day', 'devis',
+values ('e5a20000-0000-4000-8000-00000000060e', 'e5a20000-0000-4000-8000-000000000001', '[Essai] devis sur plans', 'Essai', 'done', 300, ((now() at time zone 'Europe/Zurich') - interval '1 day') at time zone 'Europe/Zurich', 'devis',
   'e5a20000-0000-4000-8000-000000000705');
 
 do $$
@@ -439,7 +448,7 @@ $$;
 create temp table t_stakes on commit drop as select public.day_stakes(c.today) as stakes from t_ctx c;
 
 insert into public.quotes (id, company_id, title, description, status, total, outcome_amount, version, sent_version, sent_at, sent_channel, accept_token_hash, accept_until, outcome, last_viewed_at)
-select v.id::uuid, 'e5a20000-0000-4000-8000-000000000002', '[Essai] ' || v.label, 'Essai', 'done', v.total, v.amount, v.version, 0, now() - interval '3 days', v.channel,
+select v.id::uuid, 'e5a20000-0000-4000-8000-000000000002', '[Essai] ' || v.label, 'Essai', 'done', v.total, v.amount, v.version, 0, ((now() at time zone 'Europe/Zurich') - interval '3 days') at time zone 'Europe/Zurich', v.channel,
   case when v.token then encode(sha256(convert_to(v.id, 'UTF8')), 'hex') end, c.today + v.valid_days, v.outcome, now() + v.viewed
 from t_ctx c,
   (values
@@ -457,12 +466,12 @@ from t_ctx c,
 -- Envoi d'offre noté « Devis » dans le Suivi : plus jamais « à signer ».
 insert into public.offer_drafts (id, project_id, company_id, kind, status, recipient_email, sent_at, outcome, outcome_amount)
 values ('e5a20000-0000-4000-8000-000000000911', 'e5a20000-0000-4000-8000-00000000030b', 'e5a20000-0000-4000-8000-000000000002', 'prise_de_contact', 'envoye',
-  'a@exemple.local', now() - interval '5 days', 'devis', 7000);
+  'a@exemple.local', ((now() at time zone 'Europe/Zurich') - interval '5 days') at time zone 'Europe/Zurich', 'devis', 7000);
 
 -- Gagné ce mois, signé en ligne, montant du Suivi changé après coup : compté avec son HT accepté.
 insert into public.quotes (id, company_id, title, description, status, total, version, sent_version, sent_at, accept_token_hash, accept_until, outcome)
 select 'e5a20000-0000-4000-8000-000000000921', 'e5a20000-0000-4000-8000-000000000002', '[Essai] gagné ce mois', 'Essai', 'done', 3000, 0, 0,
-  greatest(c.m0, now() - interval '1 day'), encode(sha256('essai-921'::bytea), 'hex'), c.today + 10, 'devis'
+  greatest(c.m0, ((now() at time zone 'Europe/Zurich') - interval '1 day') at time zone 'Europe/Zurich'), encode(sha256('essai-921'::bytea), 'hex'), c.today + 10, 'devis'
 from t_ctx c;
 update public.quotes q set accepted_at = greatest(c.m0, now() - interval '1 minute'), accepted_version = 0, outcome = 'gagne', outcome_amount = 3000
 from t_ctx c where q.id = 'e5a20000-0000-4000-8000-000000000921';
@@ -512,15 +521,18 @@ declare
 begin
   insert into public.quotes (id, company_id, title, description, status, total, version, sent_version, sent_at, sent_channel, accept_token_hash, accept_until, outcome, outcome_amount)
   values ('e5a20000-0000-4000-8000-000000000931', 'e5a20000-0000-4000-8000-000000000002', '[Essai] signé, rouvert, renvoyé', 'Essai', 'done', 1000, 0, 0,
-    now() - interval '3 days', 'lien', encode(sha256('essai-931-v0'::bytea), 'hex'), today + 20, 'devis', 1000);
-  assert public.accept_quote_signed('e5a20000-0000-4000-8000-000000000931', 0, encode(sha256('essai-931-v0'::bytea), 'hex'), now() - interval '2 days',
+    ((now() at time zone 'Europe/Zurich') - interval '3 days') at time zone 'Europe/Zurich', 'lien', encode(sha256('essai-931-v0'::bytea), 'hex'), today + 20, 'devis', 1000);
+  assert public.accept_quote_signed('e5a20000-0000-4000-8000-000000000931', 0, encode(sha256('essai-931-v0'::bytea), 'hex'), ((now() at time zone 'Europe/Zurich') - interval '2 days') at time zone 'Europe/Zurich',
     '[Essai] Client', '[Essai] titre', 1081, 'ok', '\x89'::bytea, 1000, '[]'::jsonb) is not null, 'signature de la version 0';
   -- Suivi (« Devis envoyé »), éditeur (version 1), renvoi par un lien (recordSent : suivi ouvert, HT envoyé).
-  update public.quotes set outcome = 'devis', outcome_updated_at = now() - interval '1 day' where id = 'e5a20000-0000-4000-8000-000000000931';
+  -- 20261117200000 : un devis signé ne se rouvre plus ; cet état d'avant est posé sans les déclencheurs.
+  update public.quotes set outcome = 'devis', outcome_updated_at = ((now() at time zone 'Europe/Zurich') - interval '1 day') at time zone 'Europe/Zurich' where id = 'e5a20000-0000-4000-8000-000000000931';
+  execute 'set local session_replication_role = replica';
   update public.quotes set version = 1, total = 1200 where id = 'e5a20000-0000-4000-8000-000000000931';
   update public.quotes set sent_at = now() - interval '1 hour', sent_version = 1, accept_token_hash = encode(sha256('essai-931-v1'::bytea), 'hex'),
     accept_until = today + 30, outcome_amount = 1200, outcome_updated_at = now() - interval '1 hour'
   where id = 'e5a20000-0000-4000-8000-000000000931';
+  execute 'set local session_replication_role = origin';
   after := public.day_stakes(today);
   assert (after -> 'to_sign' ->> 'count')::int - (before -> 'to_sign' ->> 'count')::int = 1, 'renvoyé après une signature : à signer';
   assert (after -> 'to_sign' ->> 'amount')::numeric - (before -> 'to_sign' ->> 'amount')::numeric = 1200, 'à signer : HT de la version renvoyée';
@@ -668,7 +680,7 @@ insert into public.projects (id, source, source_ref, kind, canton, commune, titl
 select v.id::uuid, 'vd_camac', '[Essai] projets ' || v.n, v.kind, 'VD', v.commune, v.title, v.description, c.today - v.age,
   case when v.kind = 'enquete' then c.today + v.window_days end,
   case when v.kind = 'appel_offres' then (c.today + v.window_days)::timestamp at time zone 'Europe/Zurich' + interval '11 hours' end,
-  case when v.fresh then now() else now() - interval '3 days' end, v.raw::jsonb, 2600000 + v.n * 10, 1150000
+  case when v.fresh then now() else ((now() at time zone 'Europe/Zurich') - interval '3 days') at time zone 'Europe/Zurich' end, v.raw::jsonb, 2600000 + v.n * 10, 1150000
 from t_ctx c,
   (values
     (1, 'e5a20000-0000-4000-8000-000000000d01', 'enquete', 'Écublens-Essai', '[Essai] Rabais 50% Zyx', null, 2, 3, true, null),
@@ -819,12 +831,12 @@ begin
   get diagnostics n = row_count;
   assert n = 1, 'un membre classe « perdu » un devis prêt jamais envoyé';
   -- Les lectures de la version sont permises à l'équipe.
-  perform public.draft_readiness(current_date);
+  perform public.draft_readiness((now() at time zone 'Europe/Zurich')::date);
   perform public.won_wall(2026);
-  perform public.place_nearby('e5a20000-0000-4000-8000-000000000b01', current_date);
+  perform public.place_nearby('e5a20000-0000-4000-8000-000000000b01', (now() at time zone 'Europe/Zurich')::date);
   perform public.search_communes('essaion');
-  perform public.project_overview(current_date);
-  perform public.map_points(current_date - 1);
+  perform public.project_overview((now() at time zone 'Europe/Zurich')::date);
+  perform public.map_points((now() at time zone 'Europe/Zurich')::date - 1);
 end;
 $$;
 
@@ -842,15 +854,15 @@ begin
   exception when insufficient_privilege then null;
   end;
   foreach call in array array[
-    'select public.draft_readiness(current_date)',
+    'select public.draft_readiness((now() at time zone ''Europe/Zurich'')::date)',
     'select public.won_wall(2026)',
-    'select public.place_nearby(''e5a20000-0000-4000-8000-000000000b01'', current_date)',
+    'select public.place_nearby(''e5a20000-0000-4000-8000-000000000b01'', (now() at time zone ''Europe/Zurich'')::date)',
     'select public.search_communes(''lancy'')',
-    'select public.project_overview(current_date)',
-    'select public.map_points(current_date)',
-    'select public.day_counts(current_date)',
-    'select public.day_gestures(current_date)',
-    'select public.day_stakes(current_date)'
+    'select public.project_overview((now() at time zone ''Europe/Zurich'')::date)',
+    'select public.map_points((now() at time zone ''Europe/Zurich'')::date)',
+    'select public.day_counts((now() at time zone ''Europe/Zurich'')::date)',
+    'select public.day_gestures((now() at time zone ''Europe/Zurich'')::date)',
+    'select public.day_stakes((now() at time zone ''Europe/Zurich'')::date)'
   ] loop
     begin
       execute call;
