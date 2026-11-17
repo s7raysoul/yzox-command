@@ -14,6 +14,13 @@ import { UUID_RE } from "@/lib/validation";
 // Les gestes du bordereau pour l'écran de l'offre (lot 4). Mêmes droits que l'équipe : le chiffrage et la série sont lus avec la
 // session ; le chantier et l'entreprise sont vérifiés côté serveur ; la confirmation est relue dans la base à chaque fois.
 
+
+/** L'offre de l'entreprise (son chiffrage, ses séries) et la page du chantier. */
+function revaliderLOffre(projectId: string, companyId: string) {
+  revalidatePath(`/chantiers/${projectId}/offre/${companyId}`);
+  revalidatePath(`/chantiers/${projectId}`);
+}
+
 /**
  * Choisir la série de prix à chiffrer pour une entreprise (chaque entreprise choisit la sienne : un appel d'offres à plusieurs
  * lots), puis lancer le chiffrage de cette entreprise seulement.
@@ -23,7 +30,7 @@ export async function choisirSerie(projectId: string, serieId: string, companyId
   if (!UUID_RE.test(projectId) || !UUID_RE.test(serieId)) return { error: "Série introuvable : rechargez la page." };
   if (typeof companyId !== "string" || !UUID_RE.test(companyId)) return { error: "Entreprise introuvable : rechargez la page." };
   const r = await choisirEtChiffrer(supabase, createAdminClient(), { projectId, serieId, companyId, lancer: (p) => startJob("estimate", p, user.id) });
-  revalidatePath(`/projets/${projectId}`);
+  revaliderLOffre(projectId, companyId);
   return r;
 }
 
@@ -36,8 +43,7 @@ export async function garderCelleCi(projectId: string, serieId: string, companyI
   if (!UUID_RE.test(projectId) || !UUID_RE.test(serieId)) return { error: "Série introuvable : rechargez la page." };
   if (typeof companyId !== "string" || !UUID_RE.test(companyId)) return { error: "Entreprise introuvable : rechargez la page." };
   const r = await choisirEtChiffrer(supabase, createAdminClient(), { projectId, serieId, companyId, lancer: (p) => startJob("estimate", p, user.id), garder: true });
-  revalidatePath(`/projets/${projectId}`);
-  revalidatePath(`/chantiers/${projectId}/offre/${companyId}`);
+  revaliderLOffre(projectId, companyId);
   return r;
 }
 
@@ -54,10 +60,7 @@ export async function ajouterSerie(projectId: string, companyId: string, path: s
   if (refus) return { error: refus };
   if (typeof projectId !== "string" || typeof companyId !== "string" || typeof path !== "string") return { error: "Fichier invalide : déposez-le à nouveau." };
   const r = await ajouterUneSerie(createAdminClient(), { projectId, companyId, path, par: user.id });
-  if (!("error" in r)) {
-    revalidatePath(`/projets/${projectId}`);
-    revalidatePath(`/chantiers/${projectId}/offre/${companyId}`);
-  }
+  if (!("error" in r)) revaliderLOffre(projectId, companyId);
   return r;
 }
 
@@ -69,7 +72,7 @@ export async function relancerLeChiffrage(projectId: string, companyId: string):
   const { supabase, user } = await requireUser();
   if (!UUID_RE.test(projectId) || !UUID_RE.test(companyId)) return { error: "Offre introuvable : rechargez la page." };
   const r = await relancerUnChiffrage(supabase, createAdminClient(), { projectId, companyId, lancer: (p) => startJob("estimate", p, user.id) });
-  revalidatePath(`/projets/${projectId}`);
+  revaliderLOffre(projectId, companyId);
   return r;
 }
 

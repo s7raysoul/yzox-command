@@ -318,8 +318,9 @@ export async function startQuotes(
     }
     // Adresse localisée dès la création, après la réponse : l'aperçu et la fiche montrent le lieu que verra le client avant l'envoi.
     if (String(input.clientAddress ?? "").trim()) after(() => Promise.all(created.map((c) => resolveQuoteSite(admin, c.quoteId))));
-    for (const companyId of ids) revalidatePath(`/entreprises/${companyId}/devis`);
-    if (projectId) revalidatePath(`/projets/${projectId}`);
+    // Les nouveaux devis : l'étape Devis de Chantiers, l'accueil (« Vos devis ») et la page du chantier lié.
+    revalidatePath("/chantiers");
+    revalidatePath("/");
     if (projectId) revalidatePath(`/chantiers/${projectId}`);
     return { quoteIds: created.map((c) => c.quoteId) };
   } finally {
@@ -486,7 +487,6 @@ export async function joindreDesPlans(
     if (!r.aConfirmer) await retirerPlansRates(supabase, admin, folder.split("/")[1] ?? "", folder);
     return r;
   }
-  revalidatePath(`/entreprises/${r.companyId}/devis/${quoteId}`);
   revalidatePath(lienDuDevis(String(quoteId)));
   return { message: "Plans joints : leur lecture a commencé. Les nouveaux postes s'ajouteront à ceux du devis." };
 }

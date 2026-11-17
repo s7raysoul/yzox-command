@@ -41,7 +41,8 @@ export async function updateArchitect(architectId: string, _prev: FormState, for
   const { filled, corriges, rate } = email ? await reporterLEmail(supabase, architectId) : { filled: 0, corriges: 0, rate: false };
   revalidatePath(`/architectes/${architectId}`);
   revalidatePath("/architectes");
-  if (filled > 0) revalidatePath("/a-valider");
+  // Les lettres complétées : « Vos lettres et offres » et le compte de l'accueil.
+  if (filled > 0) for (const path of ["/lettres-et-offres", "/"]) revalidatePath(path);
   if (rate) return { message: REPORT_RATE };
   const completes = filled > 0 ? `${filled} lettre${filled > 1 ? "s" : ""} complétée${filled > 1 ? "s" : ""}.` : null;
   // Les lettres dont le patron avait corrigé le destinataire à la main : jamais changées, et c'est dit.

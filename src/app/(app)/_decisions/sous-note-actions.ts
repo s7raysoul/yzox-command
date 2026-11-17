@@ -23,7 +23,7 @@ async function entrepriseActive(entreprise: unknown): Promise<string | null> {
 }
 
 function revaliderListes() {
-  for (const path of ["/", "/chantiers", "/tri", "/projets", "/agenda"]) revalidatePath(path);
+  for (const path of ["/", "/chantiers", "/agenda"]) revalidatePath(path);
 }
 
 /**
