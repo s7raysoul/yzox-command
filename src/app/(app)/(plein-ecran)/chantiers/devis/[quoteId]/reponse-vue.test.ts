@@ -122,3 +122,13 @@ test("« Envoyer la réponse » grisé par un « […] » renvoie à la phrase d
   assert.match(envoi, /aria-describedby=\{refusDuTexte \? `\$\{idReponse\}-erreur` : undefined\}/);
   assert.match(envoi, /id=\{idReponse\}\n\s*label="Votre réponse"/);
 });
+
+test("« Question traitée » touché : « Répondre » reste là tant que la réponse n'est pas partie ; « Question traitée » s'en va", () => {
+  const traitee = rendre(question({ traitee: true }), allume);
+  assert.match(traitee, />Répondre</);
+  assert.doesNotMatch(traitee, /Question traitée/);
+  const eteint = etatDesReponses({ ouvertes: false, expediteur: null, entreprise: "FS Carrelage", email: "essai@exemple.ch" });
+  assert.match(rendre(question({ traitee: true }), eteint), /Répondre par ma messagerie/);
+  // Réponse partie : plus rien à faire, la réponse se lit telle quelle.
+  assert.doesNotMatch(rendre(question({ traitee: true, reponse: { texte: "Oui.", partie: true, enSuspens: false } }), allume), /<button|<a /);
+});

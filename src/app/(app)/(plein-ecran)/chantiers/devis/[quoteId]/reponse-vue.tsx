@@ -164,7 +164,9 @@ export function VueQuestion({
           {m.reponse.texte.length > 120 ? "…" : ""} »
         </p>
       )}
-      {!m.traitee && (
+      {/* « Question traitée » ne se défait pas (aucune action inverse côté serveur) : « Répondre » reste là tant que la
+          réponse n'est pas partie, la question traitée ou non ; seul « Question traitée » disparaît une fois touché. */}
+      {(!m.traitee || repondable) && (
         <>
           {etat.sorte === "eteint" && repondable && <p className="mt-2 text-second text-encre-2">{etat.pourquoi}</p>}
           <div className="mt-2.5 flex flex-wrap gap-2">
@@ -188,9 +190,11 @@ export function VueQuestion({
                 L&apos;appeler
               </BoutonLien>
             )}
-            <Bouton taille="compacte" variante="discret" enCours={enCours} onClick={onTraitee}>
-              Question traitée
-            </Bouton>
+            {!m.traitee && (
+              <Bouton taille="compacte" variante="discret" enCours={enCours} onClick={onTraitee}>
+                Question traitée
+              </Bouton>
+            )}
           </div>
         </>
       )}
