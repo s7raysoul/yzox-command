@@ -1,3 +1,4 @@
+import { MOT_CORRIGE } from "@/quotes/etat-devis";
 import { longDate } from "@/lib/format";
 // La clé de l'écran d'un devis (lot 5) : quand elle change, l'écran repart des données lues (panneaux fermés, frappe
 // reprise du serveur). Elle change avec le client du carnet, l'issue (signé, perdu), la signature, le statut du devis
@@ -100,4 +101,14 @@ export async function annulerApresEnregistrement<R extends { error?: string }>(o
   }
   if (!ok) return { error: `le devis n'a pas pu être enregistré d'abord (${(o.raison() ?? "réessayez dans un instant").replace(/[.\s]+$/, "")}). Le poste n'est pas revenu.` };
   return o.remettre();
+}
+
+/**
+ * L'en-tête d'un devis dont la version a avancé depuis l'envoi (le lien du client ne vaut plus) : « corrigé » seulement si le
+ * contenu diffère de ce que le client a reçu (renvoiCorrige) ; une correction annulée le remet comme reçu, sans « corrigé ».
+ */
+export function phraseRenvoi(contenuChange: boolean): string {
+  return contenuChange
+    ? `${MOT_CORRIGE} : l'ancien lien du client ne vaut plus. Renvoyez-le, il garde son numéro.`
+    : "Le devis est comme le client l'a reçu, mais son lien ne vaut plus : renvoyez-le.";
 }

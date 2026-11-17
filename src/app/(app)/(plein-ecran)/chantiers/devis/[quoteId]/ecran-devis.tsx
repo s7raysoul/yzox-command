@@ -26,11 +26,11 @@ import { Pastille } from "@/kit/pastille";
 import { Repli } from "@/kit/repli";
 import { nomDuClient } from "@/quotes/ecriture";
 import { chantierEcrit } from "@/quotes/chantier-ecrit";
-import { lienTelephone, MOT_CORRIGE, motEnvoiAConfirmer, MOTS_ETAT, phrasePerdu, remarqueLisible } from "@/quotes/etat-devis";
+import { lienTelephone, motEnvoiAConfirmer, MOTS_ETAT, phrasePerdu, remarqueLisible } from "@/quotes/etat-devis";
 import type { EtatDuDevis as EtatDevis } from "@/quotes/par-etat";
 import { enregistrerLeDevis } from "./actions";
 import { lienDuDevis } from "@/quotes/lien-du-devis";
-import { annulerApresEnregistrement, LE_CLIENT_NE_LIRA_PAS, LECTURE_EN_COURS, lignePdf, repriseDeLEnvoi, retourDuDevis, vueDEnvoi } from "./cle";
+import { annulerApresEnregistrement, LE_CLIENT_NE_LIRA_PAS, phraseRenvoi, LECTURE_EN_COURS, lignePdf, repriseDeLEnvoi, retourDuDevis, vueDEnvoi } from "./cle";
 import { doitRelire, Enregistreur, type EtatEnregistrement } from "./enregistreur";
 import { depuisLaProposition, remplirLEmail, type Proposition, type SaisieEmail } from "./email-propose";
 import { PanneauPoste } from "./panneau-poste";
@@ -583,7 +583,9 @@ export function EcranDevis({
     if (etat === "perdu") return phrasePerdu(Boolean(devis.sentAt), devis.raisonPerte);
     // La voie de l'envoi en suspens dite avec le mot des listes ; la phrase entière et ses réponses sont dans le bandeau.
     if (envoi.enSuspens) return `${motEnvoiAConfirmer(envoi.enSuspens.canal)} : ${envoi.enSuspens.etat === "en_cours" ? "en route, rien ne change d'ici là." : "répondez ci-dessous."}`;
-    if (modifie) return `${MOT_CORRIGE} : l'ancien lien du client ne vaut plus. Renvoyez-le, il garde son numéro.`;
+    // La version a avancé depuis l'envoi : le lien du client ne vaut plus. « Corrigé » seulement si le contenu diffère vraiment
+    // de ce qu'il a reçu (devis.renvoiCorrige, le contenu) ; une correction annulée ne l'est pas, mais son lien ne vaut plus.
+    if (modifie) return phraseRenvoi(devis.renvoiCorrige);
     if (question && (etat === "envoye" || etat === "a_relancer")) return question.phrase;
     // Le client a déjà écrit (question traitée, relance arrivée depuis) : jamais « pas de réponse » (vu au navigateur).
     if (etat === "a_relancer") return envoi.messages.length > 0 ? `Envoyé le ${longDate(devis.sentAt)} : à relancer.` : `Envoyé le ${longDate(devis.sentAt)}, pas de réponse : à relancer.`;

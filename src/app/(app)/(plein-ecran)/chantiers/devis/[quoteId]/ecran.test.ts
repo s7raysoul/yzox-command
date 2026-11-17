@@ -438,8 +438,8 @@ test("renvoyer après une correction : la manière du dernier envoi est proposé
   assert.equal(vueDEnvoi({ renvoi: false, dernierEnvoi: null, expediteur: true, emailValable: true }), "email");
   assert.equal(vueDEnvoi({ renvoi: false, dernierEnvoi: null, expediteur: true, emailValable: false }), "maniere");
   const envoi = readFileSync(fileURLToPath(new URL("./envoi.tsx", import.meta.url)), "utf8");
-  assert.match(envoi, /<AutreManiere texte=\{vueInitiale === "lien" \? "Comme la dernière fois : par un lien\. Autre manière" : "Autre manière"\}/);
-  assert.match(envoi, /<AutreManiere texte=\{vueInitiale === "main_propre" \? "Comme la dernière fois : en main propre\. Autre manière" : "Autre manière"\}/);
+  assert.match(envoi, /<AutreManiere avant=\{vueInitiale === "lien" \? "Comme la dernière fois : par un lien\." : null\}/);
+  assert.match(envoi, /<AutreManiere avant=\{vueInitiale === "lien" \? "Comme la dernière fois : par un lien\." : null\}/);
 });
 
 test("mineurs : une copie dit d'où elle vient, « Poste retiré » se défait, l'abandon garde son « Annuler » 20 s", () => {
@@ -529,4 +529,14 @@ test("« Pour ce devis » sans changement : ✕ comme « C'est noté » ferment 
   const { aLaFermeture } = await import("./pour-ce-devis-regles");
   assert.equal(aLaFermeture({ change: false, refusee: false }), "fermer");
   assert.match(pour, /function enregistrer\(depuisFermeture = false\) \{\n[^\n]*\n\s*if \(!change\) return onFermer\(\);/);
+});
+
+test("après une correction annulée : l'en-tête dit le vrai (lien qui ne vaut plus) sans dire « corrigé » ; seul « Autre manière » est un lien", async () => {
+  const { phraseRenvoi } = await import("./cle");
+  assert.match(phraseRenvoi(true), /^Corrigé, à renvoyer : l'ancien lien du client ne vaut plus\./);
+  assert.equal(phraseRenvoi(false), "Le devis est comme le client l'a reçu, mais son lien ne vaut plus : renvoyez-le.");
+  assert.doesNotMatch(phraseRenvoi(false), /orrigé/);
+  assert.match(ecran, /if \(modifie\) return phraseRenvoi\(devis\.renvoiCorrige\);/);
+  const envoi = readFileSync(fileURLToPath(new URL("./envoi.tsx", import.meta.url)), "utf8");
+  assert.match(envoi, /\{avant && <span>\{avant\}<\/span>\}\n\s*<button type="button" onClick=\{onClick\}[^>]*>\n\s*Autre manière\n\s*<\/button>/);
 });

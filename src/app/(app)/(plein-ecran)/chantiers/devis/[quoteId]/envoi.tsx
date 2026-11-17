@@ -244,7 +244,7 @@ export function PanneauEnvoi({
             ) : (
               <p className="text-courant text-encre-2">Vous l&apos;envoyez vous-même (WhatsApp, SMS…). Le devis est noté « Envoyé » dès que le lien est créé.</p>
             )}
-            <AutreManiere texte={vueInitiale === "lien" ? "Comme la dernière fois : par un lien. Autre manière" : "Autre manière"} onClick={() => setVue("maniere")} />
+            <AutreManiere avant={vueInitiale === "lien" ? "Comme la dernière fois : par un lien." : null} onClick={() => setVue("maniere")} />
             {date}
             {erreur && <p role="alert" className="text-second font-semibold text-erreur">{erreur}</p>}
             <Bouton
@@ -276,7 +276,7 @@ export function PanneauEnvoi({
     return (
       <Panneau ouvert={ouvert} onFermer={fermer} verrouille={enCours} titre="Remis en main propre">
         <div className="flex flex-col gap-3">
-          <AutreManiere texte={vueInitiale === "main_propre" ? "Comme la dernière fois : en main propre. Autre manière" : "Autre manière"} onClick={() => setVue("maniere")} />
+          <AutreManiere avant={vueInitiale === "main_propre" ? "Comme la dernière fois : en main propre." : null} onClick={() => setVue("maniere")} />
           <p className="text-courant">
             <b>1.</b> Imprimez le devis : il est daté d&apos;aujourd&apos;hui, {aujourdhui}.
           </p>
@@ -723,11 +723,15 @@ export function PanneauRelance({ ouvert, onFermer, relance, apres }: { ouvert: b
 }
 
 /** Ouvert d'office sur la manière du dernier envoi : revenir au choix (e-mail, lien, main propre). */
-function AutreManiere({ texte, onClick }: { texte: string; onClick: () => void }) {
+function AutreManiere({ avant, onClick }: { avant: string | null; onClick: () => void }) {
+  // Seul « Autre manière » est le lien ; la phrase d'avant (« Comme la dernière fois : … ») est du texte.
   return (
-    <button type="button" onClick={onClick} className="-my-1 inline-flex min-h-11 items-center self-start text-second font-bold text-action-texte underline">
-      {texte}
-    </button>
+    <p className="-my-1 flex flex-wrap items-center gap-x-1.5 text-second text-encre-2">
+      {avant && <span>{avant}</span>}
+      <button type="button" onClick={onClick} className="inline-flex min-h-11 items-center font-bold text-action-texte underline">
+        Autre manière
+      </button>
+    </p>
   );
 }
 
