@@ -4,7 +4,7 @@ import type { Database } from "@/lib/database.types";
 import { todayZurich } from "@/lib/format";
 import { isIsoDay, UUID_RE } from "@/lib/validation";
 import { AUCUN_POSTE, DEVIS_SIGNE, estSigne, refusPrixManquant, sansPoste } from "./garde-envoi";
-import { avecTrace, colonneAbsente, origineLue, traceDeSaisie, type OrigineMontant } from "./montant-final";
+import { avecTrace, colonneAbsente, origineLue, traceDeSaisie, traceSiChange, type OrigineMontant } from "./montant-final";
 import { phraseDuRefus } from "./refus-de-la-base";
 
 // « Il l'a déjà signé sur le papier » (maquette validée, écran 23) et le suivi d'un devis : sa note interne et son montant
@@ -122,14 +122,19 @@ export async function noterSuivi(supabase: Client, quoteId: string, input: { not
     if (note.length > 2000) return { error: "La note est trop longue (2000 caractères au maximum)." };
     colonnes.outcome_note = note || null;
   }
+  let trace = {};
   if (input?.montantFinal !== undefined) {
     const m = lireMontant(input.montantFinal);
     if ("error" in m) return m;
-    colonnes.outcome_amount = m.valeur;
+    // Même règle que le Suivi (traceSiChange) : « saisi » seulement si le montant change au centime ; le même montant
+    // retapé autrement (« 2'098.35 », « 2098.35 ») n'est pas écrit, et continue de suivre les envois.
+    const { data: actuel } = await supabase.from("quotes").select("company_id, outcome_amount").eq("id", quoteId).maybeSingle();
+    if (!actuel) return { error: "Devis introuvable." };
+    trace = traceSiChange(actuel.outcome_amount, m.valeur);
+    if (Object.keys(trace).length > 0) colonnes.outcome_amount = m.valeur;
+    else if (Object.keys(colonnes).length === 0) return { companyId: actuel.company_id };
   }
   if (Object.keys(colonnes).length === 0) return { error: "Rien à enregistrer." };
-  // Un montant tapé est une saisie à la main : gardé à chaque envoi, même avant le premier, et daté (formes-base.md, u).
-  const trace = "outcome_amount" in colonnes ? traceDeSaisie(colonnes.outcome_amount ?? null) : {};
   const { data, error } = await avecTrace((garder) => supabase.from("quotes").update({ ...colonnes, ...(garder ? trace : {}) }).eq("id", quoteId).select("company_id"));
   if (error) return { error: phraseDuRefus(error) ?? "Enregistrement impossible. Réessayez." };
   if (!data?.length) return { error: "Devis introuvable." };

@@ -52,9 +52,9 @@ test("l'envoi lit l'origine à part et n'écrit l'origine que si la base a la co
   assert.ok(ecrit.indexOf('.from("quote_envois")') < ecrit.indexOf('admin.from("quotes").update(update)'));
   assert.match(ecrit, /const origine = colonneAbsente\(traceIllisible\) \? undefined : origineLue\(trace\?\.outcome_amount_origine\);/);
   const papier = readFileSync(join(process.cwd(), "src/quotes/papier.ts"), "utf8");
-  assert.match(papier, /traceDeSaisie\(colonnes\.outcome_amount \?\? null\)/);
+  assert.match(papier, /trace = traceSiChange\(actuel\.outcome_amount, m\.valeur\);/);
   const suivi = readFileSync(join(process.cwd(), "src/app/(app)/(coque)/suivi/actions.ts"), "utf8");
-  assert.match(suivi, /montantChange\(quote\.outcome_amount, fields\.outcome_amount \?\? null\)/);
+  assert.match(suivi, /traceSiChange\(quote\.outcome_amount, fields\.outcome_amount \?\? null\)/);
 });
 
 test("un montant d'avant la migration (« avant ») ou sans origine reste à l'envoi ; seul « saisi » se dit « saisi le … »", () => {
@@ -65,4 +65,13 @@ test("un montant d'avant la migration (« avant ») ou sans origine reste à l'e
   assert.equal(motOrigine("avant", null, String), "repris d'avant la mise à jour : vérifiez-le");
   assert.match(motOrigine("saisi", "2026-11-17T10:00:00Z", () => "17 novembre 2026") ?? "", /^saisi le /);
   assert.doesNotMatch(motOrigine("envoi", null, String) ?? "", /saisi/);
+});
+
+test("une seule règle pour la saisie (Suivi et note de suivi) : « saisi » seulement si le montant change au centime", async () => {
+  const { traceSiChange } = await import("./montant-final");
+  const t = new Date("2026-11-17T10:00:00Z");
+  assert.deepEqual(traceSiChange("2098.35", 2098.35, t), {});
+  assert.deepEqual(traceSiChange(2098.35, 2098.35, t), {});
+  assert.deepEqual(traceSiChange(2098.35, 2100, t), { outcome_amount_origine: "saisi", outcome_amount_saisi_le: "2026-11-17T10:00:00.000Z" });
+  assert.deepEqual(traceSiChange(2098.35, null, t), { outcome_amount_origine: null, outcome_amount_saisi_le: null });
 });

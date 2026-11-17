@@ -7,7 +7,7 @@ import { UUID_RE, isIsoDay } from "@/lib/validation";
 import { OUTCOME_CODES, nextMilestones, nextQuoteMilestones, parseChf, type OutcomeState } from "@/offers/outcomes";
 import { isSignedOnline } from "@/quotes/amounts";
 import { PLUS_DE_RELANCE, refusDeRelance, refusDuSuivi } from "@/quotes/garde-envoi";
-import { avecTrace, montantChange, traceDeSaisie } from "@/quotes/montant-final";
+import { avecTrace, traceSiChange } from "@/quotes/montant-final";
 
 type OutcomeFields = { outcome: string; outcome_amount: number | null; outcome_note: string | null; next_action_on: string | null };
 
@@ -107,8 +107,7 @@ export async function updateQuoteOutcome(quoteId: string, _prev: OutcomeState, f
   const stamp = quote.outcome === "gagne" && form.fields.outcome === "gagne" ? {} : { outcome_updated_at: now };
   // Un montant changé ici est une saisie à la main (gardée aux envois suivants, datée) ; le même montant réenregistré tel
   // quel par la feuille ne change pas son origine (formes-base.md, u).
-  const change = "outcome_amount" in fields && montantChange(quote.outcome_amount, fields.outcome_amount ?? null);
-  const trace = change ? traceDeSaisie(fields.outcome_amount ?? null) : {};
+  const trace = "outcome_amount" in fields ? traceSiChange(quote.outcome_amount, fields.outcome_amount ?? null) : {};
   const { error } = await avecTrace((garder) =>
     supabase
       .from("quotes")

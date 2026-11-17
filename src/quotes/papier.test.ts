@@ -103,3 +103,17 @@ test("la signature (en ligne ou sur papier) efface la prochaine relance dans la 
   const action = actions.slice(actions.indexOf("export async function noterSigneSurPapier("), actions.indexOf("export async function noterSigneSurPapier(") + 900);
   assert.doesNotMatch(action, /follow_ups/);
 });
+
+test("note de suivi : le même montant retapé autrement (« 2'098.35 », « 2098.35 ») n'est pas une saisie, il continue de suivre les envois", async () => {
+  const d = devis({ outcome_amount: 2098.35, outcome_amount_origine: "envoi", outcome_amount_saisi_le: null });
+  for (const tape of ["2098.35", "2'098.35", 2098.35]) {
+    assert.deepEqual(await noterSuivi(fausseBase(d), Q, { montantFinal: tape }), { companyId: "c1" });
+    assert.deepEqual([d.outcome_amount, d.outcome_amount_origine, d.outcome_amount_saisi_le], [2098.35, "envoi", null], String(tape));
+  }
+  // Avec la note : la note est écrite, le montant inchangé garde son origine.
+  assert.ok("companyId" in (await noterSuivi(fausseBase(d), Q, { montantFinal: "2'098.35", note: "Rappeler (Essai)" })));
+  assert.deepEqual([d.outcome_note, d.outcome_amount_origine], ["Rappeler (Essai)", "envoi"]);
+  // Un autre montant : une saisie, datée.
+  assert.ok("companyId" in (await noterSuivi(fausseBase(d), Q, { montantFinal: "2100" })));
+  assert.deepEqual([d.outcome_amount, d.outcome_amount_origine, typeof d.outcome_amount_saisi_le], [2100, "saisi", "string"]);
+});

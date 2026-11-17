@@ -62,6 +62,15 @@ export function traceDeSaisie(montant: number | null, maintenant = new Date()): 
 }
 
 /**
+ * La seule règle d'une saisie à la main (Suivi, note de suivi) : la trace « saisi » n'est posée que si le montant change
+ * au centime (« 2'098.35 » retapé « 2098.35 » n'est pas une saisie : le montant continue de suivre les envois). Rend les
+ * colonnes à ajouter à l'écriture, ou rien.
+ */
+export function traceSiChange(avant: number | string | null, apres: number | null, maintenant = new Date()): ReturnType<typeof traceDeSaisie> | Record<string, never> {
+  return montantChange(avant, apres) ? traceDeSaisie(apres, maintenant) : {};
+}
+
+/**
  * Une écriture qui porte la trace : essayée avec elle, puis, si la base n'a pas encore les colonnes, sans elle (le montant
  * est écrit quand même). `ecrire(avecTrace)` fait l'écriture.
  */
