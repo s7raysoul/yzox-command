@@ -334,7 +334,21 @@ test("une relance retirée (refus après coup) : la page se relit et dit pourquo
   // Disparue de la page relue pendant qu'elle était ouverte : la raison (devis, sinon la phrase gardée du serveur).
   const ecran = readFileSync(fileURLToPath(new URL("./ecran-devis.tsx", import.meta.url)), "utf8");
   assert.match(ecran, /<p className="text-courant">\{phraseRelanceRetiree\(etat, retraitRelance\)\}<\/p>/);
-  assert.match(ecran, /onRetiree=\{setRetraitRelance\}/);
+  assert.match(ecran, /onRetiree=\{relanceRetiree\}/);
+  // Vu au navigateur : la page relue remonte l'écran (sa clé suit la relance et la signature) ; le panneau se refermait
+  // sans rien dire. Le refus gardé le temps de la relecture rouvre « La relance n'a plus lieu d'être ».
+  assert.match(ecran, /function relanceRetiree\(refus: string\) \{\n\s*setRetraitRelance\(refus\);\n\s*garderLeRetrait\(devis\.id, refus\);/);
+  assert.match(ecran, /useState<string \| null>\(\(\) => \(envoi\.relance \? null : retraitGarde\(devis\.id\)\)\)/);
+  assert.match(ecran, /\(ouvrirRelance && envoi\.relance\) \|\| retraitRelance \? "relance"/);
+  assert.match(ecran, /useEffect\(\(\) => oublierLeRetrait\(devis\.id\), \[devis\.id\]\);/);
+  const { DUREE_DU_RETRAIT_MS, garderLeRetrait, oublierLeRetrait, retraitGarde } = await import("./relance-retrait");
+  assert.equal(retraitGarde("q1"), null);
+  garderLeRetrait("q1", APRES_COUP.ecartee, 1_000);
+  assert.equal(retraitGarde("q1", 1_000 + DUREE_DU_RETRAIT_MS), APRES_COUP.ecartee);
+  assert.equal(retraitGarde("q2", 1_000), null, "seulement pour ce devis");
+  assert.equal(retraitGarde("q1", 1_001 + DUREE_DU_RETRAIT_MS), null, "un refus ancien ne rouvre rien");
+  oublierLeRetrait("q1");
+  assert.equal(retraitGarde("q1", 1_000), null);
   assert.match(ecran, /etatDevis=\{etat\}/);
 });
 

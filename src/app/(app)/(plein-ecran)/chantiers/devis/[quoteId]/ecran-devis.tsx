@@ -4,6 +4,7 @@ import { Archive, Check, MessageCircle, FileSignature, FileUp, PenLine, ChevronR
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useEffectEvent, useRef, useState, useTransition } from "react";
 import { questionAuRetour } from "./relance-retour";
+import { garderLeRetrait, oublierLeRetrait, retraitGarde } from "./relance-retrait";
 import { phraseRelanceRetiree } from "./relance-vue";
 import { arreterLaLecture, copierLeDevis, ignorerLaQuestion, reprendreLeDevisApresEchec, preparerLaRelance, proposerLEnvoi, remettreLePoste, repondreALaQuestion, retirerLePoste } from "@/app/(app)/_devis/actions";
 import { ESTCOURRIEL } from "./envoi-vues";
@@ -108,14 +109,20 @@ export function EcranDevis({
   const [titre, setTitre] = useState(devis.titre);
   const [enregistrement, setEnregistrement] = useState<EtatEnregistrement>({ sorte: "enregistre" });
   const [ouvert, setOuvert] = useState<{ cle: string; prix: boolean } | null>(null);
+  // Le refus après coup d'un geste sur la relance (la phrase du serveur) : dit si elle disparaît de la page relue. La page
+  // relue remonte cet écran (sa clé suit la relance) : le refus gardé (relance-retrait.ts) rouvre alors le panneau et le dit.
+  const [retraitRelance, setRetraitRelance] = useState<string | null>(() => (envoi.relance ? null : retraitGarde(devis.id)));
+  useEffect(() => oublierLeRetrait(devis.id), [devis.id]);
+  function relanceRetiree(refus: string) {
+    setRetraitRelance(refus);
+    garderLeRetrait(devis.id, refus);
+  }
   const [panneau, setPanneau] = useState<null | "client" | "menu" | "supprimer" | "envoi" | "prix" | "relance" | "abandon" | "pour_ce_devis" | "rattacher" | "lien" | "papier" | "plans" | "questions">(
-    ouvrirRelance && envoi.relance ? "relance" : ouvrirPlans && devis.status === "done" ? "plans" : null,
+    (ouvrirRelance && envoi.relance) || retraitRelance ? "relance" : ouvrirPlans && devis.status === "done" ? "plans" : null,
   );
   // La relance ouverte dans la messagerie, puis l'appli rouverte ou la page rechargée : « est-elle partie ? » est reposée
   // (relance-retour.ts, stockage de l'onglet), pour qu'elle ne parte pas deux fois sans le savoir.
   const [retourRelance, setRetourRelance] = useState(false);
-  // Le refus après coup d'un geste sur la relance (la phrase du serveur) : dit si elle disparaît de la page relue.
-  const [retraitRelance, setRetraitRelance] = useState<string | null>(null);
   const verifierLeRetour = useEffectEvent(() => {
     const r = envoi.relance;
     if (document.visibilityState !== "visible" || !r || r.enSuspens || retourRelance) return;
@@ -1179,7 +1186,7 @@ export function EcranDevis({
           retour={retourRelance}
           onRetourVu={() => setRetourRelance(false)}
           etatDevis={etat}
-          onRetiree={setRetraitRelance}
+          onRetiree={relanceRetiree}
           ouvert={panneau === "relance"}
           onFermer={() => setPanneau(null)}
           relance={envoi.relance}
