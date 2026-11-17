@@ -8,7 +8,8 @@ import type { Database } from "@/lib/database.types";
 import { todayZurich } from "@/lib/format";
 import { UUID_RE } from "@/lib/validation";
 import { ABANDONNE, PLUS_TARD, refusDevisAEnvoyer } from "./devis-a-envoyer";
-import { ecrireDebut } from "./debut-travaux";
+import { DATE_PLUS_REMISE, ecrireDebut, jetonDuDebutEfface, lireJetonDuDebutEfface, lireLeDebut } from "./debut-travaux";
+import { refusDAnnulation } from "@/quotes/refus-annulation";
 
 type ActionResult = { error?: string; message?: string };
 
@@ -69,16 +70,37 @@ export async function setWorksStart(
 
 /**
  * Efface le début des travaux d'une affaire gagnée : il sort des Délais et du calendrier abonné (les deux ne lisent que les
- * dates posées). Le client n'est pas prévenu.
+ * dates posées). Le client n'est pas prévenu. `annulation` : le jeton à rendre à remettreWorksStart pour « Annuler ».
  */
-export async function effacerWorksStart(kind: "devis" | "envoi", id: string): Promise<ActionResult> {
+export async function effacerWorksStart(kind: "devis" | "envoi", id: string): Promise<ActionResult & { annulation?: string }> {
   const { supabase } = await requireUser();
+  const avant = await lireLeDebut(supabase, kind, id);
   const ecrit = await ecrireDebut(supabase, kind, id, null, todayZurich());
   if ("error" in ecrit) return { error: ecrit.error };
+  revalider(kind, id);
+  return { message: "Date du début des travaux effacée.", ...(avant ? { annulation: jetonDuDebutEfface({ kind, id, day: avant }) } : {}) };
+}
+
+/**
+ * « Annuler » après « Effacer » : la date effacée revient telle qu'elle était, même plus ancienne que ce que la saisie
+ * accepte (un mois en arrière), seulement par le jeton rendu par effacerWorksStart, et si aucune date n'a été posée depuis.
+ * La saisie ordinaire (setWorksStart) garde ses bornes.
+ */
+export async function remettreWorksStart(kind: "devis" | "envoi", id: string, annulation: string): Promise<ActionResult> {
+  const { supabase } = await requireUser();
+  const day = lireJetonDuDebutEfface(annulation, kind, id);
+  if (!day) return { error: DATE_PLUS_REMISE };
+  const ecrit = await ecrireDebut(supabase, kind, id, day, todayZurich(), { remise: true });
+  // Refus lus derrière « Annulation impossible : » (le message de retour du kit).
+  if ("error" in ecrit) return { error: refusDAnnulation(ecrit.error) };
+  revalider(kind, id);
+  return { message: "Date du début des travaux remise." };
+}
+
+function revalider(kind: "devis" | "envoi", id: string) {
   revalidatePath("/", "layout");
   revalidatePath("/agenda");
   revalidatePath(`/gagne/${kind}/${id}`);
-  return { message: "Date du début des travaux effacée." };
 }
 
 /**
