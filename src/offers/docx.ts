@@ -43,6 +43,16 @@ export function blocDestinataire(kind: OfferKind, project: Pick<Tables<"projects
     : ["À l'attention de l'architecte du projet", project.address, project.commune];
 }
 
+/**
+ * La date que porte le Word (« Bulle, le … ») : une lettre déjà partie ressort telle qu'elle est partie (prise de contact : le
+ * jour de l'envoi, sent_at ; offre : le jour du dépôt, depose_le) ; sinon, la date du jour. Une date illisible : la date du jour.
+ */
+export function dateDuWord(d: { kind: string; status?: string | null; sent_at?: string | null; depose_le?: string | null }, maintenant: Date): Date {
+  const partie = d.kind === "offre" ? d.depose_le : d.status === "envoye" ? d.sent_at : null;
+  const le = partie ? new Date(partie) : null;
+  return le && !Number.isNaN(le.getTime()) ? le : maintenant;
+}
+
 export async function buildOfferDocx(args: {
   kind: OfferKind;
   content: OfferContent;
@@ -50,6 +60,8 @@ export async function buildOfferDocx(args: {
   project: Tables<"projects">;
   /** Nom et adresse du destinataire de la lettre (destinataireDuWord) ; absent : le bloc d'avant. */
   destinataire?: string[] | null;
+  /** La date de la lettre (dateDuWord) ; absente : la date du jour, comme avant. */
+  date?: Date;
 }) {
   const { kind, content, company, project } = args;
   const companyName = company.legal_name ?? company.name;
@@ -63,7 +75,7 @@ export async function buildOfferDocx(args: {
     new Paragraph({
       alignment: AlignmentType.RIGHT,
       spacing: { before: 360, after: 360 },
-      children: [new TextRun(`${company.base_locality ? `${company.base_locality}, le ` : "Le "}${longDate.format(new Date())}`)],
+      children: [new TextRun(`${company.base_locality ? `${company.base_locality}, le ` : "Le "}${longDate.format(args.date ?? new Date())}`)],
     }),
     ...paragraphs(content.cover_letter),
     new Paragraph({ text: "", spacing: { after: 600 } }),

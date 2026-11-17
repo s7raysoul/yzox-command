@@ -3,7 +3,7 @@ import { buildLettersPdf, letterDocument, type LetterDocument } from "@/contacts
 import { formatDate, todayZurich } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
 import { UUID_RE } from "@/lib/validation";
-import { lettresDuPdf } from "@/offers/courrier-pdf";
+import { dateDeLaLettre, lettresDuPdf } from "@/offers/courrier-pdf";
 import { loadLogo, type Logo } from "@/quotes/logo";
 
 // Lettres du courrier à poster, en un seul PDF à imprimer : GET /api/courrier?ids=uuid,uuid (messages communs) et
@@ -37,6 +37,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Lecture des lettres impossible." }, { status: 500 });
   }
 
+  // La date du jour pour une lettre à poster ; une lettre déjà postée ressort datée du jour où elle est partie (dateDeLaLettre).
   const now = new Date();
   const logos = new Map<string, Promise<Logo | null>>();
   const letters: LetterDocument[] = [];
@@ -44,7 +45,7 @@ export async function GET(request: NextRequest) {
     const company = lettre.company;
     const path = company.logo_path ?? "";
     if (!logos.has(path)) logos.set(path, loadLogo(supabase, company.logo_path));
-    letters.push(letterDocument(company, { name: lettre.name, address: lettre.address, civilite: lettre.civilite, communes: lettre.communes, partie: lettre.partie }, lettre.texte, await logos.get(path)!, now));
+    letters.push(letterDocument(company, { name: lettre.name, address: lettre.address, civilite: lettre.civilite, communes: lettre.communes, partie: lettre.partie }, lettre.texte, await logos.get(path)!, dateDeLaLettre(lettre, now)));
   }
   if (letters.length === 0 && choisies.refusees.length > 0) {
     return NextResponse.json({ error: `Aucune lettre à imprimer : ${choisies.refusees[0].raison}` }, { status: 409 });

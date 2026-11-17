@@ -44,3 +44,22 @@ test("le Word d'une lettre qui ne part pas par la poste : exactement le bloc d'a
   assert.deepEqual(destinataireDuWordSelonCanal({ kind: "prise_de_contact", channel: "courrier", ...nomEtAdresse }), ["[Essai] Requérant", "[Essai] Route 1", "1700 Fribourg"]);
   assert.equal(destinataireDuWordSelonCanal({ kind: "offre", channel: "courrier", ...nomEtAdresse }), null);
 });
+
+test("tour 14, point 2 : le Word d'une lettre partie porte la date de son départ (l'envoi, ou le dépôt de l'offre) ; sinon la date du jour", async () => {
+  const { buildOfferDocx, dateDuWord } = await import("./docx");
+  const { unzipSync, strFromU8 } = await import("fflate");
+  const le17 = new Date("2026-11-17T10:00:00Z");
+  assert.equal(dateDuWord({ kind: "prise_de_contact", status: "envoye", sent_at: "2026-11-05T09:00:00Z" }, le17).toISOString(), "2026-11-05T09:00:00.000Z");
+  assert.equal(dateDuWord({ kind: "prise_de_contact", status: "pret", sent_at: null }, le17), le17);
+  assert.equal(dateDuWord({ kind: "offre", status: "pret", sent_at: "2026-11-02T09:00:00Z", depose_le: "2026-11-10T15:00:00Z" }, le17).toISOString(), "2026-11-10T15:00:00.000Z");
+  assert.equal(dateDuWord({ kind: "offre", status: "envoye", sent_at: "2026-11-02T09:00:00Z", depose_le: null }, le17), le17, "les questions parties ne datent pas l'offre");
+  assert.equal(dateDuWord({ kind: "prise_de_contact", status: "envoye", sent_at: "pas une date" }, le17), le17);
+  // Le fichier lui-même : avant (sans date), le jour de l'export ; avec la date du départ, « Bulle, le 5 novembre 2026 ».
+  const company = { name: "[Essai] Entreprise", legal_name: null, address: "[Essai] Rue 1", phone: null, email: null, website: null, uid_number: null, base_locality: "Bulle", signatory_name: null, signatory_role: null, signature: null } as never;
+  const project = { ...projet, title: "[Essai] Chantier", description: null } as never;
+  const content = { cover_letter: "[Essai] Lettre", email_subject: "", email_body: "", questions: [] } as never;
+  const texte = async (date?: Date) => strFromU8(unzipSync(new Uint8Array(await buildOfferDocx({ kind: "prise_de_contact", content, company, project, date })))["word/document.xml"]);
+  assert.ok((await texte(dateDuWord({ kind: "prise_de_contact", status: "envoye", sent_at: "2026-11-05T09:00:00Z" }, le17))).includes("Bulle, le 5 novembre 2026"));
+  const aujourdhui = new Intl.DateTimeFormat("fr-CH", { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Zurich" }).format(new Date());
+  assert.ok((await texte()).includes(`Bulle, le ${aujourdhui}`), "sans date : le jour de l'export, comme avant");
+});

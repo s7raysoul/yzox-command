@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { destinataireDuWordSelonCanal } from "@/offers/canal";
-import { buildOfferDocx } from "@/offers/docx";
+import { buildOfferDocx, dateDuWord } from "@/offers/docx";
 import type { OfferContent, OfferKind } from "@/offers/draft";
 import { noterExportWord } from "@/offers/reecriture";
 
@@ -15,7 +15,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
 
   const { data: draft } = await supabase
     .from("offer_drafts")
-    .select("kind, channel, content, recipient_name, recipient_address, projects(*), companies(*)")
+    .select("kind, channel, status, sent_at, depose_le, content, recipient_name, recipient_address, projects(*), companies(*)")
     .eq("id", draftId)
     .maybeSingle();
   if (!draft?.projects || !draft.companies) return NextResponse.json({ error: "Brouillon introuvable." }, { status: 404 });
@@ -28,6 +28,8 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     project: draft.projects,
     // Lettre par la poste : son destinataire (nom, adresse) ; toute autre lettre (e-mail, téléphone, sans canal) : le bloc d'avant.
     destinataire: destinataireDuWordSelonCanal(draft),
+    // Une lettre déjà partie ressort datée du jour où elle est partie (l'envoi, ou le dépôt de l'offre), pas du jour de l'export.
+    date: dateDuWord(draft, new Date()),
   });
 
   // Un export en Word compte comme une retouche : une lettre jamais touchée n'est plus réécrite au « Garder ». Si la note n'a

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { lettresDuPdf } from "./courrier-pdf";
+import { dateDeLaLettre, lettresDuPdf } from "./courrier-pdf";
 
 // Les lettres du PDF de « Courrier à poster » (route /api/courrier), avec un faux client : aucune base, aucun envoi. Noms et
 // adresses inventés, marqués « (Essai) ».
@@ -136,4 +136,38 @@ test("S3 : à l'impression, une lettre dont la carte n'a pas d'adresse est laiss
   const r = await lettresDuPdf(fauxClient(tables), [], ["d1"]);
   assert.deepEqual(r.lettres, []);
   assert.match(r.refusees[0]?.raison ?? "", /^Il manque l'adresse de .* pour l'en-tête de la lettre : remplissez la carte de l'entreprise\.$/);
+});
+
+test("tour 14, point 2 : une lettre déjà postée se réimprime datée du jour où elle est partie ; une lettre à poster, du jour", async () => {
+  const tables = {
+    project_contacts: [commun("m1", { status: "envoye", sent_at: "2026-11-05T09:00:00Z" }), commun("m2", { status: "a_imprimer", project_id: "p-m2", sent_at: null })],
+    offer_drafts: [lettre("d1", { status: "envoye", sent_at: "2026-11-05T09:00:00Z" }), lettre("d2")],
+  };
+  const r = await lettresDuPdf(fauxClient(tables), ["m1", "m2"], ["d1", "d2"]);
+  assert.deepEqual(r.lettres.map((l) => [l.texte, l.posteeLe]), [
+    ["(Essai) Message m1", "2026-11-05T09:00:00Z"],
+    ["(Essai) Message m2", null],
+    ["(Essai) Lettre d1", "2026-11-05T09:00:00Z"],
+    ["(Essai) Lettre d2", null],
+  ]);
+  // Le 17 novembre, la lettre postée le 5 : avant, elle sortait datée du 17 ; maintenant, du 5, comme elle est partie.
+  const le17 = new Date("2026-11-17T10:00:00Z");
+  // La ligne « Bulle, le … » de letterDocument (src/contacts/letters.tsx, qui charge le moteur du PDF : pas importable ici),
+  // avec le même format : jour, mois en toutes lettres, année, à l'heure de Zurich.
+  const longDate = new Intl.DateTimeFormat("fr-CH", { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Zurich" });
+  const lieu = (_l: (typeof r.lettres)[number], date: Date) => `Bulle, le ${longDate.format(date).replace(/^1 /, "1er ")}`;
+  assert.equal(lieu(r.lettres[2], le17), "Bulle, le 17 novembre 2026", "avant : la date de l'impression");
+  assert.equal(lieu(r.lettres[2], dateDeLaLettre(r.lettres[2], le17)), "Bulle, le 5 novembre 2026");
+  assert.equal(lieu(r.lettres[0], dateDeLaLettre(r.lettres[0], le17)), "Bulle, le 5 novembre 2026", "le message commun posté aussi");
+  assert.equal(lieu(r.lettres[3], dateDeLaLettre(r.lettres[3], le17)), "Bulle, le 17 novembre 2026", "à poster : la date du jour");
+  // Le même format que letters.tsx, et la route qui passe bien la date de la lettre (pas celle de l'impression).
+  const { readFileSync } = await import("node:fs");
+  const modele = readFileSync("src/contacts/letters.tsx", "utf8");
+  assert.ok(modele.includes('const longDate = new Intl.DateTimeFormat("fr-CH", { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Zurich" });'));
+  assert.ok(modele.includes('const day = longDate.format(date).replace(/^1 /, "1er ");'));
+  assert.ok(readFileSync("src/app/api/courrier/route.ts", "utf8").includes("lettre.texte, await logos.get(path)!, dateDeLaLettre(lettre, now))"));
+  // Une date de poste illisible : la date du jour (jamais « Invalid Date »).
+  assert.equal(dateDeLaLettre({ posteeLe: "pas une date" }, le17), le17);
+  // Le jour de Zurich : postée le 4 à 23 h 30 en Suisse (22 h 30 UTC), la lettre dit le 4.
+  assert.equal(lieu(r.lettres[2], dateDeLaLettre({ posteeLe: "2026-11-04T22:30:00Z" }, le17)), "Bulle, le 4 novembre 2026");
 });
