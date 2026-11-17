@@ -13,6 +13,7 @@ import { signatureBlock } from "@/offers/emails";
 import { ICI_LA_REPONSE } from "./reponse-vue";
 import { refusSuppression } from "@/quotes/garde-envoi";
 import { lireSuivi } from "@/quotes/papier";
+import { dernierEnvoiCorrige, derniersEnvois, renvoiCorrige } from "@/quotes/renvoi-corrige";
 import { cleDeLEcran } from "./cle";
 import { EcranDevis } from "./ecran-devis";
 import type { DevisServeur, EnvoiServeur } from "./types";
@@ -92,6 +93,8 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
     // L'origine du montant final, lue si la base a ses colonnes (lireSuivi s'en passe sinon, sans casser).
     lireSuivi(supabase, q.id).catch(() => null),
   ]);
+  // Les deux derniers envois du journal : « corrigé » se dit d'après le contenu parti, pas d'après le numéro (renvoi-corrige.ts).
+  const envois = q.sent_at ? await derniersEnvois(supabase, q.id) : null;
   const perime = q.status === "processing" && estPerime(q.updated_at);
   const montants = isAcceptedVersion(q) ? quoteAmounts(q) : null;
   const projet = Array.isArray(q.projects) ? q.projects[0] : q.projects;
@@ -144,6 +147,8 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
     signe: montants ? { net: montants.net, gross: montants.gross } : null,
     etat: etatDuDevis(q, todayZurich(), { reserve: enSuspens !== null, relanceAValider: (relances ?? []).some((r) => r.status === "a_valider") }),
     modifie: q.sent_at !== null && q.sent_version !== q.version,
+    renvoiCorrige: renvoiCorrige(q, envois),
+    dernierEnvoiCorrige: dernierEnvoiCorrige(envois),
     avertissement: avertissementCorrection(q),
     remise: remiseDuDevis(q),
     introduction: q.intro_text ?? "",

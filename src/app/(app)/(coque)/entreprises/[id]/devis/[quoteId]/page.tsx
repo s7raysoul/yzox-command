@@ -25,7 +25,8 @@ import { quoteDetail, readChosenOptions } from "@/quotes/accept";
 import { displayPositions, isAcceptedVersion, isSignedOnline, quoteAmounts } from "@/quotes/amounts";
 import { hasClientLink, isToSign, sentLabel } from "@/quotes/channel";
 import { coupeGeometry, coupeLayers, hasCoupe } from "@/quotes/coupe";
-import { estUnRenvoiCorrige, quoteEmail } from "@/quotes/email";
+import { quoteEmail } from "@/quotes/email";
+import { derniersEnvois, renvoiCorrige } from "@/quotes/renvoi-corrige";
 import { QUOTE_STALE_MS, SITN_PLAN_NAME } from "@/quotes/limits";
 import { readPositions, remiseDuDevis, type QuotePosition } from "@/quotes/positions";
 import { signerMatches } from "@/quotes/presign";
@@ -80,7 +81,7 @@ const readQuote = cache(async (id: string, quoteId: string) => {
     supabase
       .from("quotes")
       .select(
-        "id, company_id, number, title, client_name, client_address, client_email, client_phone, site_lat, site_lon, site_label, show_site, description, files, status, error, positions, total, remarks, version, created_at, updated_at, sent_at, sent_version, sent_to, sent_channel, send_error, group_id, accept_token_hash, accept_until, accepted_at, signed_on_paper_on, accepted_name, accepted_version, accepted_net, accepted_gross, outcome, outcome_amount, outcome_updated_at, discount_kind, discount_value, cash_discount_percent, cash_discount_days, view_count, first_viewed_at, last_viewed_at, pdf_download_count, pdf_downloaded_at, views_tracked_since, projects(id, title, description, nature, lat, lon, address, commune, canton, project_analyses(summary))",
+        "id, company_id, number, title, client_name, client_address, client_email, client_phone, site_lat, site_lon, site_label, show_site, description, files, status, error, positions, total, remarks, version, created_at, updated_at, sent_at, sent_version, sent_to, sent_channel, send_error, group_id, accept_token_hash, accept_until, accepted_at, signed_on_paper_on, accepted_name, accepted_version, accepted_net, accepted_gross, outcome, outcome_amount, outcome_updated_at, discount_kind, discount_value, cash_discount_percent, cash_discount_days, intro_text, terms_text, validity_days, view_count, first_viewed_at, last_viewed_at, pdf_download_count, pdf_downloaded_at, views_tracked_since, projects(id, title, description, nature, lat, lon, address, commune, canton, project_analyses(summary))",
       )
       .eq("id", quoteId)
       .maybeSingle(),
@@ -264,7 +265,7 @@ export default async function QuotePage({
     option: p.option === true,
     library_price: p.matched_item_id ? (libraryPrices.get(p.matched_item_id) ?? null) : null,
   }));
-  const proposed = quoteEmail(quote, company, { ...detail.totals, options: optionCount }, { corrige: estUnRenvoiCorrige(quote) });
+  const proposed = quoteEmail(quote, company, { ...detail.totals, options: optionCount }, { corrige: renvoiCorrige(quote, quote.sent_at !== null && quote.version !== quote.sent_version ? await derniersEnvois(supabase, quote.id) : null) });
   const SentIcon = quote.sent_channel === "lien" ? Link2 : quote.sent_channel === "main_propre" ? HandHelping : MailCheck;
   // « Gagné » noté dans le suivi sans signature en ligne : l'écran « Affaire gagnée » reste joignable depuis la fiche.
   const wonByHand = quote.outcome === "gagne" && quote.accepted_at === null;
