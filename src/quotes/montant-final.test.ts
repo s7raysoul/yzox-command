@@ -56,3 +56,13 @@ test("l'envoi lit l'origine à part et n'écrit l'origine que si la base a la co
   const suivi = readFileSync(join(process.cwd(), "src/app/(app)/(coque)/suivi/actions.ts"), "utf8");
   assert.match(suivi, /montantChange\(quote\.outcome_amount, fields\.outcome_amount \?\? null\)/);
 });
+
+test("un montant d'avant la migration (« avant ») ou sans origine reste à l'envoi ; seul « saisi » se dit « saisi le … »", () => {
+  // La base marque « avant » tout montant d'avant, même égal au total envoyé : il reste, on ne devine pas.
+  assert.deepEqual(montantApresEnvoi(2643.5, "avant", 2643.5, 2652), { montant: 2643.5, origine: "avant" });
+  // Sans origine (code d'avant pendant la bascule) : il reste aussi, rien n'est écrit pour l'origine.
+  assert.deepEqual(montantApresEnvoi(2643.5, null, 2643.5, 2652), { montant: 2643.5 });
+  assert.equal(motOrigine("avant", null, String), "repris d'avant la mise à jour : vérifiez-le");
+  assert.match(motOrigine("saisi", "2026-11-17T10:00:00Z", () => "17 novembre 2026") ?? "", /^saisi le /);
+  assert.doesNotMatch(motOrigine("envoi", null, String) ?? "", /saisi/);
+});
