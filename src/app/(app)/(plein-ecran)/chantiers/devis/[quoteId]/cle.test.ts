@@ -76,9 +76,11 @@ test("vueDEnvoi : la manière ouverte d'office, cas par cas", () => {
 test("début des travaux : du mois dernier à dans deux ans, comme setWorksStart", async () => {
   const { readFileSync } = await import("node:fs");
   const { fileURLToPath } = await import("node:url");
-  const suivi = readFileSync(fileURLToPath(new URL("./suivi.tsx", import.meta.url)), "utf8");
-  // La règle des bornes (suivi.tsx importe des actions serveur : lue ici dans le source, puis rejouée).
-  assert.match(suivi, /return \{ min: jour\(-30\), max: jour\(730\) \};/);
+  // La carte est partagée avec la lettre signée et l'offre gagnée (_outils/debut-travaux.tsx) : la règle des bornes y est jouée.
+  const { bornesDuDebut } = await import("@/app/(app)/_outils/debut-travaux");
+  assert.deepEqual(bornesDuDebut("2026-11-17"), { min: "2026-10-18", max: "2028-11-16" });
+  void readFileSync;
+  void fileURLToPath;
   const jour = (base: string, n: number) => {
     const d = new Date(`${base}T12:00:00Z`);
     d.setUTCDate(d.getUTCDate() + n);
@@ -99,12 +101,15 @@ test("un dimanche, « Semaine prochaine » ne désigne jamais demain : startChoi
 test("« Effacer » le début des travaux : un message avec « Annuler », qui remet la date effacée par le jeton du serveur", async () => {
   const { readFileSync } = await import("node:fs");
   const { fileURLToPath } = await import("node:url");
-  const suivi = readFileSync(fileURLToPath(new URL("./suivi.tsx", import.meta.url)), "utf8");
+  // La pièce partagée (_outils/debut-travaux.tsx) ; le devis lui passe sa sorte (« devis ») et son id.
+  const suivi = readFileSync(fileURLToPath(new URL("../../../../_outils/debut-travaux.tsx", import.meta.url)), "utf8");
+  const devis = readFileSync(fileURLToPath(new URL("./suivi.tsx", import.meta.url)), "utf8");
+  assert.match(devis, /<CarteDebutDesTravaux kind="devis" id=\{devis\.id\}/);
   const effacer = suivi.slice(suivi.indexOf("const effacer = () =>"), suivi.indexOf("return (", suivi.indexOf("const effacer = () =>")));
   assert.match(effacer, /const annulation = r\.annulation;/);
-  assert.match(effacer, /montrer\(DEBUT_EFFACE, \{ annuler: annulation \? \(\) => remettreLeDebut\(devis\.id, annulation, \(\) => router\.refresh\(\)\) : undefined \}\);/);
+  assert.match(effacer, /montrer\(DEBUT_EFFACE, \{ annuler: annulation \? \(\) => remettreLeDebut\(kind, id, annulation, \(\) => router\.refresh\(\)\) : undefined \}\);/);
   const remettre = suivi.slice(suivi.indexOf("export async function remettreLeDebut("), suivi.indexOf("/** Le lien « Prévenir le client » part sans adresse"));
-  assert.match(remettre, /remettreWorksStart\("devis", id, annulation\)/);
+  assert.match(remettre, /remettreWorksStart\(kind, id, annulation\)/);
   assert.doesNotMatch(remettre, /setWorksStart/, "plus de passage par la saisie et ses bornes");
   assert.match(remettre, /if \(r\.error\) return \{ error: r\.error \};/, "un refus se dit « Annulation impossible : … »");
 
@@ -119,8 +124,8 @@ test("« Prévenir le client » sans adresse sûre : on le dit, l'adresse se cho
   const sans = lienPrevenirLeClient("client@exemple.ch, autre@exemple.ch", d);
   assert.ok(avec.startsWith("mailto:client@exemple.ch?"));
   assert.ok(sans.startsWith("mailto:?"));
-  const suivi = readFileSync(fileURLToPath(new URL("./suivi.tsx", import.meta.url)), "utf8");
+  const suivi = readFileSync(fileURLToPath(new URL("../../../../_outils/debut-travaux.tsx", import.meta.url)), "utf8");
   assert.match(suivi, /export const lienSansAdresse = \(lien: string\) => lien\.startsWith\("mailto:\?"\);/);
   assert.match(suivi, /SANS_ADRESSE_SURE = "Pas d'adresse e-mail sûre pour ce client : vous la choisirez dans votre messagerie\."/);
-  assert.match(suivi, /\{lienSansAdresse\(devis\.prevenirLeClient\) && <> \{SANS_ADRESSE_SURE\}<\/>\}/);
+  assert.match(suivi, /\{lienSansAdresse\(vu\.prevenir\) && <> \{SANS_ADRESSE_SURE\}<\/>\}/);
 });
