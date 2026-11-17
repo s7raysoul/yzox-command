@@ -27,7 +27,7 @@ import { titreReditLeClient } from "@/quotes/titre-redit";
 import { lienTelephone, MOT_CORRIGE, motEnvoiAConfirmer, MOTS_ETAT, phrasePerdu, remarqueLisible } from "@/quotes/etat-devis";
 import type { EtatDuDevis as EtatDevis } from "@/quotes/par-etat";
 import { enregistrerLeDevis } from "./actions";
-import { LECTURE_EN_COURS, lignePdf, retourDuDevis } from "./cle";
+import { LECTURE_EN_COURS, lignePdf, repriseDeLEnvoi, retourDuDevis, vueDEnvoi } from "./cle";
 import { doitRelire, Enregistreur, type EtatEnregistrement } from "./enregistreur";
 import { depuisLaProposition, remplirLEmail, type Proposition, type SaisieEmail } from "./email-propose";
 import { PanneauPoste } from "./panneau-poste";
@@ -106,7 +106,9 @@ export function EcranDevis({
   const abandon = useAbandon(devis);
   // L'e-mail proposé à la dernière ouverture du panneau d'envoi, et ce que le patron y a tapé (relecture B2).
   const memoireEmail = useRef<{ propose: Proposition; saisi: SaisieEmail } | null>(null);
-  const [email, setEmail] = useState<{ saisi: SaisieEmail; avis: string | null; ouverture: number; direct: boolean } | null>(null);
+  const [email, setEmail] = useState<{ saisi: SaisieEmail; avis: string | null; ouverture: number; vue: "maniere" | "email" | "lien" | "main_propre" } | null>(null);
+  // La version d'avant un geste sur le prix manquant lancé par l'envoi : l'envoi reprend quand la page a relu la suivante.
+  const repriseApres = useRef<number | null>(null);
   const [refusRelance, setRefusRelance] = useState<{ texte: string; telephone: string | null } | null>(null);
   const [raison, setRaison] = useState<string | null>(null);
   // Un devis parti : la première correction demande d'abord (choix 2 A du patron) ; la réponse vaut pour la page ouverte.
@@ -408,7 +410,7 @@ export function EcranDevis({
       setOuvert({ cle: incomplet.cle, prix: false });
       return;
     }
-    if (sansPosteDeBase) return montrer(postes.length === 0 ? "Ce devis n'a encore aucun poste : ajoutez-en un avant de l'envoyer." : "Ce devis n'a que des options : ajoutez au moins un poste au devis de base avant de l'envoyer.");
+    if (postes.every((p) => p.option)) return montrer(postes.length === 0 ? "Ce devis n'a encore aucun poste : ajoutez-en un avant de l'envoyer." : "Ce devis n'a que des options : ajoutez au moins un poste au devis de base avant de l'envoyer.");
     apresEnregistrement(() => {
       if (premierSansPrix(postes)) return setPanneau("prix");
       demarrer(async () => {
@@ -418,14 +420,23 @@ export function EcranDevis({
         const nouveau = depuisLaProposition(r.proposition);
         const rempli = remplirLEmail(memoireEmail.current, nouveau);
         memoireEmail.current = { propose: nouveau, saisi: rempli.saisi };
-        // Le client a un e-mail valable et l'envoi est réglé : le panneau s'ouvre droit sur l'e-mail (un appui de moins), avec
-        // « Autre manière » pour le lien ou la main propre. « Envoyer l'e-mail » reste la confirmation.
-        const direct = Boolean(envoi.expediteur) && ESTCOURRIEL.test(rempli.saisi.a.trim());
-        setEmail((avant) => ({ ...rempli, ouverture: (avant?.ouverture ?? 0) + 1, direct }));
+        // La manière proposée d'office (vueDEnvoi) : un renvoi reprend celle du dernier envoi ; sinon l'e-mail quand il est réglé
+        // et que le client a une adresse valable (un appui de moins). « Autre manière » ramène au choix ; le dernier bouton
+        // (« Envoyer l'e-mail », « Créer le lien », « Je l'ai remis ») reste la confirmation.
+        const vue = vueDEnvoi({ renvoi: modifie, dernierEnvoi: devis.sentChannel, expediteur: Boolean(envoi.expediteur), emailValable: ESTCOURRIEL.test(rempli.saisi.a.trim()) });
+        setEmail((avant) => ({ ...rempli, ouverture: (avant?.ouverture ?? 0) + 1, vue }));
         setPanneau("envoi");
       });
     });
   }
+
+  // L'envoi reprend après le prix manquant : une fois la version écrite par le geste relue (postes à jour), sans retoucher
+  // « Envoyer au client ». Un autre prix manquant rouvre sa feuille ; sinon la manière d'envoyer.
+  useEffect(() => {
+    if (!repriseDeLEnvoi({ avantLeGeste: repriseApres.current, versionLue: devis.version, versionEcran: enr.version })) return;
+    repriseApres.current = null;
+    envoyer();
+  });
 
   const t = devis.signe ? { net: devis.signe.net, gross: devis.signe.gross, rabais: 0, missing: 0 } : totaux(postes, devis.remise);
   const manquants = postes.filter((p) => !p.option && lu(p).prix === null).length;
@@ -879,7 +890,19 @@ export function EcranDevis({
       </Panneau>
 
       {/* L'envoi : le prix manquant d'abord, puis la manière. */}
-      <PanneauPrixManquant ouvert={panneau === "prix"} onFermer={() => setPanneau(null)} quoteId={devis.id} poste={premierSansPrix(postes)} version={() => enr.version} executer={executer} apres={apres} />
+      <PanneauPrixManquant
+        ouvert={panneau === "prix"}
+        onFermer={() => setPanneau(null)}
+        quoteId={devis.id}
+        poste={premierSansPrix(postes)}
+        version={() => enr.version}
+        executer={executer}
+        apres={(message) => {
+          // Le prix réglé, l'envoi reprend de lui-même quand la page a relu le devis (repriseDeLEnvoi).
+          repriseApres.current = enr.version;
+          apres(message);
+        }}
+      />
       <PanneauRedonnerLien ouvert={panneau === "lien"} onFermer={() => setPanneau(null)} devis={devis} total={t.gross} />
       <PanneauRattacher ouvert={panneau === "rattacher"} onFermer={() => setPanneau(null)} quoteId={devis.id} client={client} apres={apres} />
       {/* Monté à chaque ouverture : il part de ce qui est enregistré ; le refermer après une frappe l'enregistre. */}
@@ -888,7 +911,7 @@ export function EcranDevis({
         <PanneauEnvoi
           // Remonté à chaque ouverture : il part de l'e-mail du moment, jamais de celui du chargement de la page.
           key={email.ouverture}
-          vueInitiale={email.direct ? "email" : "maniere"}
+          vueInitiale={email.vue}
           ouvert={panneau === "envoi"}
           onFermer={() => setPanneau(null)}
           devis={devis}

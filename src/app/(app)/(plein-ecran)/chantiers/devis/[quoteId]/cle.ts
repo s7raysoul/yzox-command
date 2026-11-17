@@ -51,3 +51,24 @@ export function origineDuMontant(origine: "envoi" | "saisi" | "avant" | null, sa
   if (origine === "avant") return "Repris d'avant la mise à jour : vérifiez-le.";
   return null;
 }
+
+/**
+ * Après « Donner le prix », « Retirer le poste » ou « En faire une option » lancés par l'envoi : l'envoi reprend tout seul quand
+ * la page a relu la version que ce geste a écrite (versionLue au-delà de celle d'avant le geste, et l'écran reparti d'elle).
+ * Rien ne part pour autant : « Envoyer l'e-mail » (ou « Créer le lien », « Je l'ai remis ») reste la confirmation.
+ */
+export function repriseDeLEnvoi(o: { avantLeGeste: number | null; versionLue: number; versionEcran: number }): boolean {
+  return o.avantLeGeste !== null && o.versionLue > o.avantLeGeste && o.versionEcran >= o.versionLue;
+}
+
+/**
+ * La manière proposée d'office en ouvrant l'envoi. Un renvoi après correction reprend celle du dernier envoi (un lien, une
+ * remise en main propre, un e-mail s'il est encore possible) ; sinon l'e-mail quand il est réglé et que le client a une
+ * adresse valable ; sinon le choix de la manière.
+ */
+export function vueDEnvoi(o: { renvoi: boolean; dernierEnvoi: string | null; expediteur: boolean; emailValable: boolean }): "maniere" | "email" | "lien" | "main_propre" {
+  const email = o.expediteur && o.emailValable;
+  if (o.renvoi && o.dernierEnvoi === "lien") return "lien";
+  if (o.renvoi && o.dernierEnvoi === "main_propre") return "main_propre";
+  return email ? "email" : "maniere";
+}

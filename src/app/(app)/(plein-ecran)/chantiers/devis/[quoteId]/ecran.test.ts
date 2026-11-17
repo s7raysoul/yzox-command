@@ -277,8 +277,8 @@ test("moins d'appuis : Entrée passe au champ suivant puis au poste suivant, l'u
   assert.match(ecran, /const p = \{ \.\.\.posteVide\(\), unite: dernier\?\.unite \?\? "", uniteReprise: Boolean\(dernier\?\.unite\) \};/);
   // L'envoi s'ouvre droit sur l'e-mail quand le client a un e-mail valable et que l'envoi est réglé ; « Autre manière » ramène
   // au choix ; « Envoyer l'e-mail » reste la confirmation, le prix manquant reste demandé avant.
-  assert.match(ecran, /const direct = Boolean\(envoi\.expediteur\) && ESTCOURRIEL\.test\(rempli\.saisi\.a\.trim\(\)\);/);
-  assert.match(ecran, /vueInitiale=\{email\.direct \? "email" : "maniere"\}/);
+  assert.match(ecran, /vueDEnvoi\(\{ renvoi: modifie, dernierEnvoi: devis\.sentChannel, expediteur: Boolean\(envoi\.expediteur\), emailValable: ESTCOURRIEL\.test\(rempli\.saisi\.a\.trim\(\)\) \}\)/);
+  assert.match(ecran, /vueInitiale=\{email\.vue\}/);
   assert.match(envoi, /onAutreManiere=\{vueInitiale === "email" \? \(\) => setVue\("maniere"\) : undefined\}/);
   assert.match(ecran, /if \(premierSansPrix\(postes\)\) return setPanneau\("prix"\);/);
   const html = renderToStaticMarkup(
@@ -398,4 +398,33 @@ test("retouches de l'ergonome : phrases du patron, 44 px, unité reprise dite, o
   assert.match(formulaire, /Client de votre carnet : ce devis ira sur sa fiche\./);
   assert.doesNotMatch(ecran, /<Carte titre="Facture d'acompte">/);
   assert.match(ecran, /\{poste\.option && <span className="mb-0\.5 block text-second font-semibold text-encre-2">option<\/span>\}/);
+});
+
+test("prix manquant réglé : l'envoi reprend de lui-même une fois le devis relu ; rien ne part sans le dernier bouton", async () => {
+  const { repriseDeLEnvoi } = await import("./cle");
+  // Avant le geste : version 4. La page relit la 5 et l'écran repart d'elle : l'envoi reprend.
+  assert.equal(repriseDeLEnvoi({ avantLeGeste: 4, versionLue: 5, versionEcran: 5 }), true);
+  // Pas encore relu, ou l'écran pas encore reparti de la nouvelle version : on attend.
+  assert.equal(repriseDeLEnvoi({ avantLeGeste: 4, versionLue: 4, versionEcran: 4 }), false);
+  assert.equal(repriseDeLEnvoi({ avantLeGeste: 4, versionLue: 5, versionEcran: 4 }), false);
+  // Aucun geste en attente : rien.
+  assert.equal(repriseDeLEnvoi({ avantLeGeste: null, versionLue: 9, versionEcran: 9 }), false);
+  // Le geste vient de la feuille du prix manquant ; l'envoi repasse par envoyer() (prix, puis la manière, puis la confirmation).
+  assert.match(ecran, /apres=\{\(message\) => \{\n[^\n]*\n\s*repriseApres\.current = enr\.version;\n\s*apres\(message\);/);
+  assert.match(ecran, /repriseApres\.current = null;\n\s*envoyer\(\);/);
+});
+
+test("renvoyer après une correction : la manière du dernier envoi est proposée d'office, « Autre manière » ramène au choix", async () => {
+  const { vueDEnvoi } = await import("./cle");
+  const base = { renvoi: true, expediteur: true, emailValable: true };
+  assert.equal(vueDEnvoi({ ...base, dernierEnvoi: "lien" }), "lien");
+  assert.equal(vueDEnvoi({ ...base, dernierEnvoi: "main_propre" }), "main_propre");
+  assert.equal(vueDEnvoi({ ...base, dernierEnvoi: "email" }), "email");
+  assert.equal(vueDEnvoi({ ...base, dernierEnvoi: "email", expediteur: false }), "maniere");
+  // Un premier envoi : l'e-mail quand il est possible, sinon le choix.
+  assert.equal(vueDEnvoi({ renvoi: false, dernierEnvoi: null, expediteur: true, emailValable: true }), "email");
+  assert.equal(vueDEnvoi({ renvoi: false, dernierEnvoi: null, expediteur: true, emailValable: false }), "maniere");
+  const envoi = readFileSync(fileURLToPath(new URL("./envoi.tsx", import.meta.url)), "utf8");
+  assert.match(envoi, /\{vueInitiale === "lien" && <AutreManiere /);
+  assert.match(envoi, /\{vueInitiale === "main_propre" && <AutreManiere /);
 });

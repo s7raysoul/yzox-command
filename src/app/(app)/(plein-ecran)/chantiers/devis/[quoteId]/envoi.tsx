@@ -231,6 +231,7 @@ export function PanneauEnvoi({
             ) : (
               <p className="text-courant text-encre-2">Vous l&apos;envoyez vous-même (WhatsApp, SMS…). Le devis est noté « Envoyé » dès que le lien est créé.</p>
             )}
+            {vueInitiale === "lien" && <AutreManiere texte="Comme la dernière fois : par un lien. Autre manière" onClick={() => setVue("maniere")} />}
             {date}
             {erreur && <p role="alert" className="text-second font-semibold text-erreur">{erreur}</p>}
             <Bouton
@@ -258,6 +259,7 @@ export function PanneauEnvoi({
     return (
       <Panneau ouvert={ouvert} onFermer={fermer} verrouille={enCours} titre="Remis en main propre">
         <div className="flex flex-col gap-3">
+          {vueInitiale === "main_propre" && <AutreManiere texte="Comme la dernière fois : en main propre. Autre manière" onClick={() => setVue("maniere")} />}
           <p className="text-courant">
             <b>1.</b> Imprimez le devis : il est daté d&apos;aujourd&apos;hui, {aujourdhui}.
           </p>
@@ -688,6 +690,15 @@ export function PanneauRelance({ ouvert, onFermer, relance, apres }: { ouvert: b
         )}
       </div>
     </Panneau>
+  );
+}
+
+/** Ouvert d'office sur la manière du dernier envoi : revenir au choix (e-mail, lien, main propre). */
+function AutreManiere({ texte, onClick }: { texte: string; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="-my-1 inline-flex min-h-11 items-center self-start text-second font-bold text-action-texte underline">
+      {texte}
+    </button>
   );
 }
 
