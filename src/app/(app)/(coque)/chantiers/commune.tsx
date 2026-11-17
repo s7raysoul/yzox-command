@@ -1,7 +1,8 @@
 import { MapPinOff } from "lucide-react";
 import { listeNoms, titreAffiche } from "@/chantiers/aujourdhui";
 import { lienChantier, nomLigne, titreEtat } from "@/chantiers/chantiers";
-import { adresseCommune, aLaCommune, motTermine, phraseCommune, regleToutes, TERMINES_DEPLIES, titreCommune } from "@/chantiers/commune";
+import Link from "next/link";
+import { adresseCommune, adresseSuiteCommune, aLaCommune, motTermine, phraseCommune, plageCommune, regleToutes, TERMINES_DEPLIES, titreCommune } from "@/chantiers/commune";
 import { lireCommune } from "@/chantiers/lecture-recherche";
 import type { LigneChantier } from "@/chantiers/rail";
 import { nomCourt } from "@/companies/nom-court";
@@ -17,7 +18,8 @@ import { Repli } from "@/kit/repli";
 // délai passé…), chacun avec son étape. Une seule lecture (chantiers_page p_commune p_canton) : le total et les lignes.
 // Avec « Toutes », un chantier se range à l'étape la plus avancée parmi les entreprises (ce n'est pas la somme de chacune).
 
-const LIGNES = 500;
+/** Avis lus par page (la base en rend 500 au plus) ; au-delà, « Voir les suivants » reprend après la clé de la dernière ligne. */
+export const LIGNES_COMMUNE = 500;
 
 export async function ListeCommune({
   supabase,
@@ -26,8 +28,15 @@ export async function ListeCommune({
   idChoisi,
   actives,
   lien,
+  apresCle = null,
+  position = 0,
+  limite = LIGNES_COMMUNE,
 }: {
   supabase: Awaited<ReturnType<typeof requireUser>>["supabase"];
+  /** Page suivante : reprendre après cette clé (suite_cle), et la place du premier avis montré (affichage seulement). */
+  apresCle?: string | null;
+  position?: number;
+  limite?: number;
   commune: string;
   canton: string;
   /** L'entreprise montrée (choix de l'appareil ou lien), sinon null pour toutes. */
@@ -40,7 +49,7 @@ export async function ListeCommune({
   const nomEntreprise = idChoisi ? (actives.find((e) => e.id === idChoisi)?.name ?? null) : null;
   const courts = new Map(actives.map((e) => [e.id, nomCourt({ name: e.name, short_name: e.short_name })]));
   const noms = (ids: readonly string[]) => listeNoms(ids.flatMap((id) => (courts.has(id) ? [courts.get(id)!] : [])));
-  const page = await lireCommune(supabase, { entreprises, commune, canton, limite: LIGNES }).catch((error: unknown) => {
+  const page = await lireCommune(supabase, { entreprises, commune, canton, limite, apresCle }).catch((error: unknown) => {
     console.error("Chantiers : liste d'une commune", error);
     return null;
   });
@@ -78,6 +87,15 @@ export async function ListeCommune({
             "Toutes les entreprises."
           )}
         </p>
+        {/* Une page suivante dit où l'on est, et ramène au début. */}
+        {apresCle && page && (
+          <p className="mt-1 text-second text-encre-2">
+            {`${plageCommune(position, page.lignes.length + page.termines.length, page.total)}. `}
+            <Link href={adresseCommune(commune, canton, lien)} className="font-bold text-action-texte underline">
+              Revenir au début
+            </Link>
+          </p>
+        )}
         {/* Revenir aux chantiers de toutes les communes (les cinq étapes) : le lien dit où il mène. */}
         <BoutonLien href={toutVoir} variante="discret" taille="compacte" className="-ml-[18px]">
           Toutes les communes
@@ -133,9 +151,12 @@ export async function ListeCommune({
               ))}
             </Repli>
           )}
-          {page.suite && (
+          {/* Plus d'avis qu'une page n'en lit : la suite de la même commune (jamais les listes par étape, où elle n'est plus filtrée). */}
+          {page.suite && page.suiteCle && (
             <Carte>
-              <LienCarte href={toutVoir}>{`Les ${page.lignes.length + page.termines.length} premiers sur ${page.total} sont montrés : voir les listes par étape`}</LienCarte>
+              <LienCarte href={adresseSuiteCommune(commune, canton, lien, page.suiteCle, position + page.lignes.length + page.termines.length)}>
+                Voir les suivants
+              </LienCarte>
             </Carte>
           )}
           {/* La règle de « Toutes » en note, sous les listes : elle explique l'état d'une ligne, sans passer avant la commune. */}

@@ -98,3 +98,19 @@ export function regleToutes(entrepriseChoisie: string | null): string | null {
   if (entrepriseChoisie) return null;
   return "Avec toutes les entreprises, un chantier compte une fois, à l'étape la plus avancée : ce n'est pas la somme de chaque entreprise.";
 }
+
+/**
+ * La page suivante d'une commune (plus d'avis que n'en lit une page) : la même commune et le même canton, après la clé de la
+ * dernière ligne montrée ; position : la place du premier avis de cette page (affichage seulement, « 501 à 854 »).
+ */
+export function adresseSuiteCommune(commune: string, canton: string, entreprise: string | null | undefined, cle: string, position: number): string {
+  const q = new URLSearchParams(adresseCommune(commune, canton, entreprise).split("?")[1]);
+  q.set("apres", cle);
+  q.set("p", String(position));
+  return `/chantiers?${q.toString()}`;
+}
+
+/** « Avis 501 à 854 sur 854 » : la place des avis montrés quand la page ne commence pas au premier. */
+export function plageCommune(position: number, montres: number, total: number): string {
+  return `Avis ${position + 1} à ${position + montres} sur ${total}`;
+}
