@@ -10,6 +10,9 @@ import { lireAvantSigne, lireMontantSigne, SIGNE_SUR_LE_DEVIS, type AvantSigne }
 type Client = SupabaseClient<Database>;
 
 export const LETTRE_CHANGEE = "La lettre a changé entre-temps : rechargez la page. Rien n'a été noté.";
+/** La relance proposée retirée par la base avec la signature (20261117460000) : « Annuler » ne la remet pas, c'est dit. */
+export const RELANCE_RETIREE = "La relance qui était proposée a été retirée avec la signature : elle sera reproposée si elle est encore due.";
+export const RELANCES_RETIREES = "Les relances qui étaient proposées ont été retirées avec la signature : elles seront reproposées si elles sont encore dues.";
 export const DEUXIEME_RESTE_ANNULEE = "La deuxième lettre qui était en préparation a été annulée avec la signature : elle ne revient pas, préparez-en une nouvelle si besoin.";
 
 /**
@@ -38,10 +41,14 @@ export async function noterSigneSur(
   if (erreurDevis) return { error: "Lecture du chantier impossible. Réessayez." };
   if ((devis ?? 0) > 0) return { error: SIGNE_SUR_LE_DEVIS };
   const dejaSignee = d.outcome === "gagne";
-  // Une deuxième lettre en préparation : la base l'annule avec la signature (20261117340000) ; « Annuler » le dira.
-  const { count: enPreparation } = dejaSignee
-    ? { count: 0 }
-    : await supabase.from("relances_postales").select("id", { count: "exact", head: true }).eq("draft_id", draftId).eq("statut", "preparation");
+  // Ce que la signature retire, compté AVANT de l'écrire (la base le retire dans la même écriture) : la deuxième lettre en
+  // préparation (annulée, 20261117340000) et les relances par e-mail proposées (retirées, 20261117460000). « Annuler » le dira.
+  const [{ count: enPreparation }, { count: proposees }] = dejaSignee
+    ? [{ count: 0 }, { count: 0 }]
+    : await Promise.all([
+        supabase.from("relances_postales").select("id", { count: "exact", head: true }).eq("draft_id", draftId).eq("statut", "preparation"),
+        supabase.from("follow_ups").select("id", { count: "exact", head: true }).eq("draft_id", draftId).eq("status", "a_valider"),
+      ]);
 
   const now = new Date().toISOString();
   const ecriture = supabase
@@ -62,6 +69,7 @@ export async function noterSigneSur(
   const { data: ecrit, error } = await (d.outcome === null ? ecriture.is("outcome", null) : ecriture.eq("outcome", d.outcome)).select("id");
   if (error) return { error: "Enregistrement impossible. Réessayez." };
   if (!ecrit?.length) return { error: LETTRE_CHANGEE };
+  // Sans la base 20261117460000 (qui les retire elle-même) : écartées ici, et remises par « Annuler ».
   const relancesEcartees = dejaSignee ? [] : await ecarterRelancesAValider(supabase, draftId);
 
   const entreprise = d.companies ? d.companies.short_name?.trim() || d.companies.name : "l'entreprise";
@@ -73,6 +81,7 @@ export async function noterSigneSur(
     replied_at: d.replied_at,
     quoted_at: d.quoted_at,
     relancesEcartees,
+    relancesProposees: proposees ?? 0,
     deuxiemeAnnulee: (enPreparation ?? 0) > 0,
   };
   return {
@@ -84,9 +93,10 @@ export async function noterSigneSur(
 }
 
 /**
- * « Annuler » après « C'est signé » : remet ce qu'il y avait (résultat, montant, relance, date, jalons des statistiques), et
- * les relances proposées écartées par la signature ; seulement si elle est toujours signée. Une deuxième lettre annulée par la
- * signature ne revient pas : c'est dit.
+ * « Annuler » après « C'est signé » : remet ce qu'il y avait (résultat, montant, date de relance, date, jalons des
+ * statistiques), seulement si elle est toujours signée. Les relances proposées, la base les a retirées avec la signature
+ * (20261117460000) : elles ne reviennent pas (la tâche du matin les repropose si elles sont encore dues), et c'est dit ; sans
+ * cette base, celles que le code avait écartées sont remises. Une deuxième lettre annulée par la signature ne revient pas : dit.
  */
 export async function annulerSigneSur(supabase: Client, draftId: string, avantBrut: unknown): Promise<{ error?: string; message?: string; projectId?: string }> {
   const avant = lireAvantSigne(avantBrut);
@@ -107,6 +117,9 @@ export async function annulerSigneSur(supabase: Client, draftId: string, avantBr
     .select("project_id");
   if (error) return { error: "Annulation impossible. Réessayez." };
   if (!data?.length) return { error: "Elle n'est plus notée signée : rien n'a changé." };
-  await remettreRelancesAValider(supabase, avant.relancesEcartees ?? []);
-  return { message: avant.deuxiemeAnnulee ? `Signature annulée. ${DEUXIEME_RESTE_ANNULEE}` : "Signature annulée.", projectId: data[0].project_id };
+  const remises = await remettreRelancesAValider(supabase, avant.relancesEcartees ?? []);
+  // Proposées avant la signature, et pas toutes remises : retirées par la base, elles ne reviennent pas.
+  const perdues = Math.max(0, (avant.relancesProposees ?? 0) - remises);
+  const phrases = ["Signature annulée.", perdues > 1 ? RELANCES_RETIREES : perdues === 1 ? RELANCE_RETIREE : null, avant.deuxiemeAnnulee ? DEUXIEME_RESTE_ANNULEE : null];
+  return { message: phrases.filter(Boolean).join(" "), projectId: data[0].project_id };
 }

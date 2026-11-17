@@ -17,11 +17,18 @@ export async function ecarterRelancesAValider(supabase: Client, draftId: string)
   return (data ?? []).map((r) => r.id);
 }
 
-/** « Annuler » : remet à valider les relances écartées par ce geste, seulement si elles le sont encore. */
-export async function remettreRelancesAValider(supabase: Client, ids: readonly string[]): Promise<void> {
-  if (ids.length === 0) return;
-  const { error } = await supabase.from("follow_ups").update({ status: "a_valider" }).in("id", [...ids]).eq("status", "ignore");
-  if (error) console.error("Relances proposées non remises", { code: error.code ?? null });
+/**
+ * « Annuler » : remet à valider les relances écartées par ce geste, seulement si elles le sont encore ; rend le nombre remis
+ * (la base peut refuser, 55000 : le suivi s'est terminé, le chantier a été écarté entre-temps ; alors aucune).
+ */
+export async function remettreRelancesAValider(supabase: Client, ids: readonly string[]): Promise<number> {
+  if (ids.length === 0) return 0;
+  const { data, error } = await supabase.from("follow_ups").update({ status: "a_valider" }).in("id", [...ids]).eq("status", "ignore").select("id");
+  if (error) {
+    console.error("Relances proposées non remises", { code: error.code ?? null });
+    return 0;
+  }
+  return data?.length ?? 0;
 }
 
 /**

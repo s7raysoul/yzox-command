@@ -33,11 +33,17 @@ export function phraseResultat(r: { outcome: string | null; outcome_amount: numb
 }
 
 /** Le message après l'enregistrement, avec les mots du geste. */
-export function messageResultat(outcome: IssueOffre, entreprise: string): string {
-  if (outcome === "gagne") return `Offre gagnée : le chantier passe à « Signé » pour ${entreprise}.`;
-  if (outcome === "perdu") return `Offre perdue : le chantier sort des étapes pour ${entreprise}.`;
+export function messageResultat(outcome: IssueOffre, entreprise: string, relancesRetirees = 0): string {
+  // La relance proposée, retirée avec le résultat (20261117460000) : dit au moment où elle part, car « Effacer le résultat » ou
+  // « Finalement… » ne la remettent pas (la tâche du matin la repropose si elle est encore due).
+  const retiree = relancesRetirees > 1 ? ` ${RELANCES_RETIREES_OFFRE}` : relancesRetirees === 1 ? ` ${RELANCE_RETIREE_OFFRE}` : "";
+  if (outcome === "gagne") return `Offre gagnée : le chantier passe à « Signé » pour ${entreprise}.${retiree}`;
+  if (outcome === "perdu") return `Offre perdue : le chantier sort des étapes pour ${entreprise}.${retiree}`;
   return "Résultat effacé : l'offre attend de nouveau la décision.";
 }
+
+export const RELANCE_RETIREE_OFFRE = "La relance qui était proposée est retirée : elle ne revient pas si vous effacez le résultat, elle sera reproposée si elle est encore due.";
+export const RELANCES_RETIREES_OFFRE = "Les relances qui étaient proposées sont retirées : elles ne reviennent pas si vous effacez le résultat, elles seront reproposées si elles sont encore dues.";
 
 /**
  * « Effacer le résultat » se propose pour tout résultat noté, pas seulement gagnée ou perdue : une offre déposée avec

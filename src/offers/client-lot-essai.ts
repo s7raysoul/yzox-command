@@ -25,7 +25,14 @@ function condition(expr: string): Filtre {
   return negation ? (l) => (op === "is" ? !brut(l) : l[col] != null && !brut(l)) : brut;
 }
 
-export function clientLot(tables: Record<string, Ligne[]>, options: { rpc?: (nom: string, args: Ligne) => { data: unknown; error: unknown } } = {}) {
+export function clientLot(
+  tables: Record<string, Ligne[]>,
+  options: {
+    rpc?: (nom: string, args: Ligne) => { data: unknown; error: unknown };
+    /** Un déclencheur de la base, après une modification (ses lignes touchées) : les tests l'imitent. */
+    apresModification?: (table: string, valeurs: Ligne, touchees: Ligne[], tables: Record<string, Ligne[]>) => void;
+  } = {},
+) {
   const ecritures: { table: string; quoi: "update" | "insert" | "delete"; valeurs?: Ligne; n: number }[] = [];
   const rpcs: { nom: string; args: Ligne }[] = [];
   const client = {
@@ -56,6 +63,7 @@ export function clientLot(tables: Record<string, Ligne[]>, options: { rpc?: (nom
         if (mode === "update") {
           for (const l of v) Object.assign(l, valeurs);
           ecritures.push({ table, quoi: "update", valeurs: valeurs as Ligne, n: v.length });
+          if (v.length) options.apresModification?.(table, valeurs as Ligne, v, tables);
         }
         if (mode === "delete") {
           tables[table] = lignes().filter((l) => !v.includes(l));

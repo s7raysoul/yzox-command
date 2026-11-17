@@ -17,6 +17,8 @@ export type AvantSigne = {
   replied_at?: string | null;
   quoted_at?: string | null;
   relancesEcartees?: string[];
+  /** Les relances par e-mail proposées avant la signature (la base les retire avec elle : « Annuler » le dit). */
+  relancesProposees?: number;
   deuxiemeAnnulee?: boolean;
 };
 
@@ -63,6 +65,7 @@ export function lireAvantSigne(v: unknown): AvantSigne | null {
     ...("replied_at" in o ? { replied_at: repondu } : {}),
     ...("quoted_at" in o ? { quoted_at: devis } : {}),
     relancesEcartees: ecartees,
+    relancesProposees: typeof o.relancesProposees === "number" && Number.isInteger(o.relancesProposees) && o.relancesProposees >= 0 && o.relancesProposees <= 10 ? o.relancesProposees : 0,
     deuxiemeAnnulee: o.deuxiemeAnnulee === true,
   };
 }

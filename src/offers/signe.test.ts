@@ -35,10 +35,10 @@ test("c'est signé : le montant est facultatif, lu à la suisse ; illisible, ref
 
 test("c'est signé : « Annuler » ne remet qu'un état d'avant lisible, jamais « gagné »", () => {
   const avant = { outcome: "reponse", outcome_amount: null, next_action_on: "2026-11-20", outcome_updated_at: "2026-11-16T08:00:00.000Z" };
-  assert.deepEqual(lireAvantSigne(avant), { ...avant, relancesEcartees: [], deuxiemeAnnulee: false });
-  assert.deepEqual(lireAvantSigne({ ...avant, outcome: null, next_action_on: null, outcome_updated_at: null }), { outcome: null, outcome_amount: null, next_action_on: null, outcome_updated_at: null, relancesEcartees: [], deuxiemeAnnulee: false });
+  assert.deepEqual(lireAvantSigne(avant), { ...avant, relancesEcartees: [], relancesProposees: 0, deuxiemeAnnulee: false });
+  assert.deepEqual(lireAvantSigne({ ...avant, outcome: null, next_action_on: null, outcome_updated_at: null }), { outcome: null, outcome_amount: null, next_action_on: null, outcome_updated_at: null, relancesEcartees: [], relancesProposees: 0, deuxiemeAnnulee: false });
   // Les jalons d'avant (relecture du lot) : lus quand ils sont là, illisibles, rien n'est remis.
-  assert.deepEqual(lireAvantSigne({ ...avant, replied_at: null, quoted_at: "2026-11-10T08:00:00.000Z" }), { ...avant, replied_at: null, quoted_at: "2026-11-10T08:00:00.000Z", relancesEcartees: [], deuxiemeAnnulee: false });
+  assert.deepEqual(lireAvantSigne({ ...avant, replied_at: null, quoted_at: "2026-11-10T08:00:00.000Z" }), { ...avant, replied_at: null, quoted_at: "2026-11-10T08:00:00.000Z", relancesEcartees: [], relancesProposees: 0, deuxiemeAnnulee: false });
   assert.equal(lireAvantSigne({ ...avant, replied_at: "hier" }), null);
   assert.equal(lireAvantSigne({ ...avant, relancesEcartees: ["pas-un-id"] }), null);
   assert.equal(lireAvantSigne({ ...avant, outcome: "gagne" }), null);

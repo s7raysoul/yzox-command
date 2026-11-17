@@ -26,5 +26,5 @@ export async function noterResultatOffre(draftId: string, _prev: EtatResultat, f
   revalidatePath("/chantiers");
   revalidatePath("/statistiques");
   revalidatePath("/", "layout");
-  return { message: messageResultat(lu.fields.outcome, r.entreprise ?? "l'entreprise") };
+  return { message: messageResultat(lu.fields.outcome, r.entreprise ?? "l'entreprise", r.relancesRetirees ?? 0) };
 }

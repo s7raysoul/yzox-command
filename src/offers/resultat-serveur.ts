@@ -17,7 +17,7 @@ export const OFFRE_CHANGEE = "L'offre a changé entre-temps (dépôt annulé ?) 
  * écartées) ; « Effacer le résultat » ne remet pas d'ancienne date. L'écriture refiltre l'offre (une offre, déposée ou partie,
  * le résultat lu) : une course avec « Annuler le dépôt » n'écrit rien, et rien n'est annoncé.
  */
-export async function noterResultatSur(supabase: Client, draftId: string, r: ResultatAEcrire): Promise<{ error?: string; projectId?: string; companyId?: string; entreprise?: string }> {
+export async function noterResultatSur(supabase: Client, draftId: string, r: ResultatAEcrire): Promise<{ error?: string; projectId?: string; companyId?: string; entreprise?: string; /** Relances proposées retirées par ce résultat. */ relancesRetirees?: number }> {
   const { data: d } = await supabase
     .from("offer_drafts")
     .select("project_id, company_id, kind, status, depose_le, outcome, replied_at, quoted_at, group_member, companies(name, short_name)")
@@ -31,6 +31,10 @@ export async function noterResultatSur(supabase: Client, draftId: string, r: Res
   // outcome_updated_at est la date du gain (statistiques, rail) : un gain réenregistré (montant corrigé) ne la déplace pas.
   const date = d.outcome === r.outcome ? {} : { outcome_updated_at: now };
   const jalons = clos ? nextMilestones(d, r.outcome, now) : {};
+  // Ce que « Gagnée » / « Perdue » retire, compté AVANT l'écriture : la base retire les relances proposées dans la même
+  // écriture (20261117460000), et « Effacer le résultat » ne les remet pas (la tâche du matin les repropose si elles sont dues).
+  const dejaClos = d.outcome === "gagne" || d.outcome === "perdu";
+  const { count: proposees } = clos && !dejaClos ? await supabase.from("follow_ups").select("id", { count: "exact", head: true }).eq("draft_id", draftId).eq("status", "a_valider") : { count: 0 };
   const ecriture = supabase
     .from("offer_drafts")
     .update({ ...r, ...date, ...jalons, ...(clos ? { next_action_on: null } : {}) })
@@ -42,5 +46,5 @@ export async function noterResultatSur(supabase: Client, draftId: string, r: Res
   if (!ecrit?.length) return { error: OFFRE_CHANGEE };
   if (clos) await ecarterRelancesAValider(supabase, draftId);
   const entreprise = d.companies ? d.companies.short_name?.trim() || d.companies.name : "l'entreprise";
-  return { projectId: d.project_id, companyId: d.company_id, entreprise };
+  return { projectId: d.project_id, companyId: d.company_id, entreprise, relancesRetirees: proposees ?? 0 };
 }

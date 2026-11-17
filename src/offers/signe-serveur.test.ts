@@ -95,3 +95,34 @@ test("« C'est signé », montant : la borne du devis (10 000 000), entier ou de
   assert.match((lireMontantSigne("1e23") as { error: string }).error, /^Montant illisible/);
   assert.deepEqual(lireMontantSigne("24'500.505"), { error: "Montant : deux décimales au plus (par exemple 24'500.50)." });
 });
+
+/** La base 20261117460000 : le passage à « gagne » ou « perdu » retire les relances par e-mail proposées de la lettre. */
+const base460000 = (table: string, valeurs: Record<string, unknown>, touchees: Record<string, unknown>[], tables: Record<string, Record<string, unknown>[]>) => {
+  if (table !== "offer_drafts" || (valeurs.outcome !== "gagne" && valeurs.outcome !== "perdu")) return;
+  const ids = touchees.map((l) => l.id);
+  tables.follow_ups = (tables.follow_ups ?? []).filter((f) => !(ids.includes(f.draft_id) && f.status === "a_valider"));
+};
+
+test("460000 : la base retire la relance proposée avec la signature — « Annuler » le dit (elle ne revient pas)", async () => {
+  const { RELANCE_RETIREE } = await import("./signe-serveur");
+  const c = clientLot(
+    { offer_drafts: [lettre()], quotes: [], relances_postales: [], follow_ups: [{ id: "f1a2b3c4-0000-4000-8000-000000000001", draft_id: "d1", status: "a_valider" }] },
+    { apresModification: base460000 },
+  );
+  const r = await noterSigneSur(c as never, "d1", "");
+  assert.equal(c.tables.follow_ups.length, 0, "retirée par la base");
+  assert.deepEqual([r.avant?.relancesProposees, r.avant?.relancesEcartees], [1, []]);
+  assert.deepEqual(await annulerSigneSur(c as never, "d1", JSON.parse(JSON.stringify(r.avant))), { message: `Signature annulée. ${RELANCE_RETIREE}`, projectId: "p1" });
+  assert.equal(RELANCE_RETIREE, "La relance qui était proposée a été retirée avec la signature : elle sera reproposée si elle est encore due.");
+  // Avec une deuxième lettre aussi : les deux phrases.
+  const c2 = clientLot(
+    { offer_drafts: [lettre()], quotes: [], relances_postales: [{ id: "r1", draft_id: "d1", statut: "preparation" }], follow_ups: [{ id: "f1a2b3c4-0000-4000-8000-000000000001", draft_id: "d1", status: "a_valider" }] },
+    { apresModification: base460000 },
+  );
+  const r2 = await noterSigneSur(c2 as never, "d1", "");
+  assert.equal((await annulerSigneSur(c2 as never, "d1", r2.avant)).message, `Signature annulée. ${RELANCE_RETIREE} ${DEUXIEME_RESTE_ANNULEE}`);
+  // Sans relance proposée : rien à dire.
+  const c3 = clientLot({ offer_drafts: [lettre()], quotes: [], relances_postales: [], follow_ups: [] }, { apresModification: base460000 });
+  const r3 = await noterSigneSur(c3 as never, "d1", "");
+  assert.equal((await annulerSigneSur(c3 as never, "d1", r3.avant)).message, "Signature annulée.");
+});
