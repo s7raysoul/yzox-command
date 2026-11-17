@@ -598,3 +598,22 @@ test("point 2 (M4 rejoué) : montage, livraison, material, lieferung, arbeit, lo
     assert.deepEqual(apercuBordereau(lecture, postes).feuilles[0].lignesDeuxPrix.map((l) => l.ligne), attendu, sous);
   }
 });
+
+test("tour 13, 4 : un seul compte par feuille — recevront + resterontVides + dejaRemplies = postes lus ; la ligne masquée à part (classeur N2)", async () => {
+  const { previsionDe } = await import("./apercu");
+  const data = classeurN2();
+  const { postes, lecture } = await lire(data, (p) => (p.row === 3 || p.row === 4 ? { unit_price: 50, edited: true, item_unit: p.unit } : { unit_price: null, item_unit: p.unit }));
+  const apercu = apercuBordereau(lecture, postes);
+  const blanc = remplirBordereau({ fichier: data, nom: "serie.xlsx", postes, lecture, confirmation: null, aBlanc: true });
+  const [lot1, lot2] = previsionDe(apercu, blanc).feuilles;
+  assert.equal(apercu.feuilles[0].postes, 31, "31 postes lus (la ligne 20, masquée, n'en est pas un)");
+  assert.deepEqual([lot1.recevront, lot1.resterontVides, lot1.dejaRemplies, lot1.nonLues], [2, 29, 0, 1]);
+  assert.equal(lot1.recevront + lot1.resterontVides + lot1.dejaRemplies, apercu.feuilles[0].postes);
+  assert.equal(lot2.recevront + lot2.resterontVides + lot2.dejaRemplies, apercu.feuilles[1].postes);
+  // Le compte rendu dit le même nombre de cases laissées vides que les postes sans prix (32 sur les deux feuilles), la ligne
+  // masquée à part.
+  const vrai = remplirBordereau({ fichier: data, nom: "serie.xlsx", postes, lecture, confirmation: confirmerTout(apercu, lecture) });
+  const sansPrix = postes.filter((p) => p.unit_price === null).length;
+  assert.equal(vrai.vides.filter((v) => !v.nonLue).length, sansPrix);
+  assert.match(vrai.resume, new RegExp(`^${postes.length - sansPrix} prix mis, ${sansPrix} cases laissées vides, 1 ligne non lue comme un poste`));
+});

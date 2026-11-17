@@ -49,7 +49,7 @@ function dateLongue(jour: string) {
 }
 
 function detail(a: AttestationVue, quand: string) {
-  if (a.etat === "manque") return "Pas encore déposée";
+  if (a.etat === "manque") return "Pas encore ajoutée";
   if (a.etat === "a_verifier") return "Sans date de validité sur le document";
   if (!a.valableJusquau) return "Sans date de validité sur le document";
   if (a.etat === "a_renouveler") return `Expire le ${dateLongue(a.valableJusquau)}, ${quand}`;
@@ -117,8 +117,8 @@ export function Attestations({ companyId, lignes, quand }: { companyId: string; 
       setDepot(null);
       montrer(
         ancien && !remplacee
-          ? `${a.libelle} déposée ; l'ancienne n'a pas pu être retirée : supprimez-la sur la page de l'entreprise.`
-          : `${a.libelle} ${ancien ? "remplacée" : "déposée"}${date ? `, valable jusqu'au ${dateLongue(date)}` : ""}.`,
+          ? `${a.libelle} ajoutée ; l'ancienne n'a pas pu être retirée : supprimez-la sur la page de l'entreprise.`
+          : `${a.libelle} ${ancien ? "remplacée" : "ajoutée"}${date ? `, valable jusqu'au ${dateLongue(date)}` : ""}.`,
       );
       router.refresh();
     });
@@ -167,7 +167,7 @@ export function Attestations({ companyId, lignes, quand }: { companyId: string; 
             <div className="-ml-1.5 flex flex-wrap pl-[34px]">
               {(a.etat === "manque" || a.sorte !== "autre") && (
                 <button type="button" onClick={() => ouvrirDepot(a)} className="inline-flex min-h-12 items-center px-1.5 text-[15px] font-bold text-action-texte hover:underline">
-                  {a.etat === "manque" ? "Déposer" : "Remplacer"}
+                  {a.etat === "manque" ? "Ajouter" : "Remplacer"}
                 </button>
               )}
               {a.documentId && (
@@ -192,7 +192,7 @@ export function Attestations({ companyId, lignes, quand }: { companyId: string; 
         ouvert={depot !== null}
         onFermer={() => setDepot(null)}
         verrouille={pending}
-        titre={depot ? `${depot.etat === "manque" ? "Déposer" : "Remplacer"} : ${depot.libelle}` : "Déposer"}
+        titre={depot ? `${depot.etat === "manque" ? "Ajouter" : "Remplacer"} : ${depot.libelle}` : "Ajouter"}
         intro={depot && depot.etat !== "manque" ? "La nouvelle prend la place de l'ancienne, qui est retirée. PDF ou photo, 10 Mo au plus." : "Une seule fois pour l'entreprise : elle sera proposée d'office dans chaque offre. PDF ou photo, 10 Mo au plus."}
       >
         <div className="flex flex-col gap-3">
@@ -213,7 +213,7 @@ export function Attestations({ companyId, lignes, quand }: { companyId: string; 
             </p>
           )}
           <Bouton large onClick={deposer} enCours={pending}>
-            Déposer l&apos;attestation
+            Ajouter l&apos;attestation
           </Bouton>
         </div>
       </Panneau>

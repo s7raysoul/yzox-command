@@ -32,7 +32,7 @@ export default async function BordereauPage({ params }: { params: Promise<{ id: 
       <div className="px-5 pt-2.5">
         <h1 className="text-titre">{`${postes.length} postes`}</h1>
         <p className="mt-1.5 text-second text-encre-2">
-          {fige ? "Offre déposée : le chiffrage ne se modifie plus. Retirez le dépôt pour le changer." : "Un prix changé ici ne vaut que pour cette offre : votre bibliothèque de prix ne change pas."}
+          {fige ? "Offre déposée : le chiffrage ne se modifie plus. Annulez le dépôt pour le changer." : "Un prix changé ici ne vaut que pour cette offre : votre bibliothèque de prix ne change pas."}
         </p>
       </div>
       {/* Le tableau de l'ancienne fiche écrit en 12 et 13 px : ici, rien sous 14 px (étape 7). */}

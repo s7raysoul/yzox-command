@@ -8,7 +8,7 @@ import { cn } from "@/kit/cn";
 import { Panneau } from "@/kit/panneau";
 import type { ResultatAppel } from "@/offers/appel";
 import { jourOuvrable, LIBELLES_APPEL_ECRAN as LIBELLES_RESULTAT } from "@/lettres/appel-ecran";
-import { corrigerDestinataireLettre, noterAppelLettre, relanceProposeePour } from "@/app/(app)/_lettres/actions";
+import { corrigerDestinataireLettre, noterAppelDeRelanceLettre, noterAppelLettre, relanceProposeePour } from "@/app/(app)/_lettres/actions";
 import { updateOutcome } from "@/app/(app)/(coque)/suivi/actions";
 
 // Les panneaux de l'écran « La lettre » branchés à l'étape 2 du lot 4 : la date de relance proposée et modifiable (avant
@@ -20,19 +20,15 @@ export function jourLong(jour: string) {
   return new Intl.DateTimeFormat("fr-CH", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(`${jour}T00:00:00Z`)).replace(/ 1 /, " 1er ");
 }
 
-/** « lundi 23 » pour un jour AAAA-MM-JJ. */
-function jourSemaine(jour: string) {
-  return new Intl.DateTimeFormat("fr-CH", { weekday: "long", day: "numeric", timeZone: "UTC" }).format(new Date(`${jour}T00:00:00Z`));
-}
 
 /** « jeu. 19 nov. ». */
 function jourCourt(jour: string) {
   return new Intl.DateTimeFormat("fr-CH", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${jour}T00:00:00Z`));
 }
 
-/** « Relance prévue le vendredi 20 novembre, avant la fin de l'enquête (lundi 23). » */
+/** « Relance prévue le vendredi 20 novembre, avant la fin de l'enquête (lundi 23 novembre). » (le mois toujours dit, étape 14) */
 export function texteRelance(date: string, finEnquete: string | null) {
-  return `Relance prévue le ${jourLong(date)}${finEnquete && date < finEnquete ? `, avant la fin de l'enquête (${jourSemaine(finEnquete)})` : ""}.`;
+  return `Relance prévue le ${jourLong(date)}${finEnquete && date < finEnquete ? `, avant la fin de l'enquête (${jourLong(finEnquete)})` : ""}.`;
 }
 
 /**
@@ -162,8 +158,11 @@ export function PanneauDestinataire({
     if (v.adresse !== brut.adresse) saisie.adresse = v.adresse;
     if (v.telephone !== brut.telephone) saisie.telephone = v.telephone;
     if (v.email !== brut.email) saisie.email = v.email;
-    // La civilité (étape 9, N10) : seulement pour la poste, « monsieur », « madame », ou vide (on ne sait pas).
-    if (c === "courrier" && v.civilite !== brut.civilite) saisie.civilite = v.civilite;
+    // La civilité (étape 9, N10) : « monsieur », « madame », ou vide (on ne sait pas), pour la poste comme pour l'e-mail (les
+    // deux commencent par « Madame Dupont, »). Vu au navigateur (étape 14) : un nom corrigé sans civilité l'effaçait (règle du
+    // serveur) ; elle est donc renvoyée avec le nom, telle qu'elle est affichée.
+    const avecCivilite = c === "courrier" || c === "email";
+    if (avecCivilite && (v.civilite !== brut.civilite || saisie.nom !== undefined)) saisie.civilite = v.civilite;
     if (c && c !== canal) saisie.canal = c;
     if (Object.keys(saisie).length === 0) {
       onFermer();
@@ -187,7 +186,7 @@ export function PanneauDestinataire({
       const mots = v.nom.trim().split(/\s+/).filter(Boolean);
       const famille = mots.length >= 2 ? mots[mots.length - 1].toLocaleUpperCase("fr-CH") : null;
       const conseil =
-        generique && c === "courrier" && v.civilite && famille
+        generique && avecCivilite && v.civilite && famille
           ? `Pour « ${v.civilite === "madame" ? "Madame" : "Monsieur"} ${famille}, », écrivez le nom de famille en majuscules : « ${[...mots.slice(0, -1), famille].join(" ")} ».`
           : null;
       onFait([r.message ?? "Destinataire corrigé.", r.formule ? `La lettre commencera par : ${r.formule}` : null, conseil].filter(Boolean).join(" "), c);
@@ -241,7 +240,7 @@ export function PanneauDestinataire({
         <Champ id="dest-nom" label="Nom" valeur={v.nom} onChange={(x) => setV({ ...v, nom: x })} exemple="Bureau d'architectes, ou Prénom Nom" auto="name" />
         {(c === "email" || c === null) && <Champ id="dest-email" label="E-mail" type="email" valeur={v.email} onChange={(x) => setV({ ...v, email: x })} exemple="bureau@…" auto="email" />}
         {c === "telephone" && <Champ id="dest-tel" label="Téléphone" type="tel" valeur={v.telephone} onChange={(x) => setV({ ...v, telephone: x })} exemple="032 000 00 00" auto="tel" />}
-        {c === "courrier" && (
+        {(c === "courrier" || c === "email") && (
           <fieldset>
             <legend className="px-1 pb-1.5 text-second font-semibold text-encre-2">Civilité, pour « Madame » ou « Monsieur » en tête de lettre</legend>
             <div className="grid grid-cols-3 gap-2">
@@ -322,7 +321,24 @@ const PAS_JOINT: readonly ChoixAppel[] = [
 /** Les résultats proposés couvrent bien ceux de l'action (test) : aucun n'est oublié. */
 export const RESULTATS_PROPOSES: readonly ResultatAppel[] = [...new Set([...REPONDU, ...PAS_JOINT].map((c) => c.resultat))];
 
-export function PanneauAppel({ ouvert, draftId, qui, jour, onFermer, onFait }: { ouvert: boolean; draftId: string; qui: string; jour: string; onFermer: () => void; onFait: (message: string) => void }) {
+export function PanneauAppel({
+  ouvert,
+  draftId,
+  qui,
+  jour,
+  onFermer,
+  onFait,
+  relance = false,
+}: {
+  ouvert: boolean;
+  draftId: string;
+  qui: string;
+  jour: string;
+  onFermer: () => void;
+  onFait: (message: string) => void;
+  /** L'appel de relance d'une lettre déjà partie (étape 14) : noté par noterAppelDeRelanceLettre, la lettre ne change pas. */
+  relance?: boolean;
+}) {
   const [choix, setChoix] = useState<ChoixAppel | null>(null);
   const [date, setDate] = useState(addDays(jour, 2));
   const [visite, setVisite] = useState("");
@@ -336,7 +352,7 @@ export function PanneauAppel({ ouvert, draftId, qui, jour, onFermer, onFait }: {
     startTransition(async () => {
       let r;
       try {
-        r = await noterAppelLettre(draftId, c.resultat, c.resultat === "rappeler" ? date : null);
+        r = await (relance ? noterAppelDeRelanceLettre : noterAppelLettre)(draftId, c.resultat, c.resultat === "rappeler" ? date : null);
       } catch {
         r = { error: "Pas de réseau : rien n'a été noté. Réessayez." };
       }

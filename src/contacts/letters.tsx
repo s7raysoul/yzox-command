@@ -120,7 +120,7 @@ const MAX_RECIPIENT_LINES = 6;
 /** Contenu d'une lettre : en-tête de l'entreprise qui signe, destinataire, lieu et date du jour, texte et signature. */
 export function letterDocument(
   company: LetterCompany,
-  recipient: { name: string | null; address: string | null; civilite?: string | null; communes?: string[] },
+  recipient: { name: string | null; address: string | null; civilite?: string | null; communes?: string[]; partie?: boolean },
   coverLetter: string,
   logo: Logo | null,
   date: Date,
@@ -143,7 +143,9 @@ export function letterDocument(
   // enregistré ne change pas ; « Madame, Monsieur, » devient « Monsieur Dupont, » quand la civilité (enregistrée, sinon lue dans
   // le nom) et le nom du destinataire sont sûrs.
   const { subject, paragraphs: decoupes } = decouperLettre(coverLetter);
-  const paragraphs = appliquerFormule(decoupes, recipient.name, recipient.civilite, recipient.communes);
+  // La civilité choisie par le patron vaut (formule d'appel et politesse) ; une lettre déjà postée se réimprime telle qu'elle
+  // est partie (la règle d'avant).
+  const paragraphs = appliquerFormule(decoupes, recipient.name, recipient.civilite, recipient.communes, { choixDuPatron: !recipient.partie });
 
   return {
     logo,

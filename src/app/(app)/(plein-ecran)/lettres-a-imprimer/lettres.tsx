@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { BarreActions } from "@/kit/barre-actions";
-import { Bouton, boutonClass } from "@/kit/bouton";
+import { Bouton, BoutonLien, boutonClass } from "@/kit/bouton";
+import { boutonsListeVide } from "@/lettres/retour";
 import { Carte } from "@/kit/carte";
 import { EnTeteSousPage } from "@/kit/en-tete-sous-page";
 import { EtatVide } from "@/kit/etat-vide";
@@ -115,7 +116,20 @@ export function LettresAImprimer({ lettres, pour, retour }: { lettres: LettreAIm
       <div className="px-3 pt-4">
         {visibles.length === 0 ? (
           <Carte>
-            <EtatVide icone={Printer} titre={pour ? `Aucune lettre à poster pour ${pour}` : "Aucune lettre à poster"}>
+            <EtatVide
+              icone={Printer}
+              titre={pour ? `Aucune lettre à poster pour ${pour}` : "Aucune lettre à poster"}
+              action={
+                // Après « Oui, postée », la suite (étape 14) : revenir au chantier, à la lettre, ou à l'accueil.
+                <div className="mx-auto flex max-w-sm flex-col gap-2">
+                  {boutonsListeVide(retour).map((b) => (
+                    <BoutonLien key={b.href} href={b.href} large variante={b.principal ? "principal" : "secondaire"}>
+                      {b.texte}
+                    </BoutonLien>
+                  ))}
+                </div>
+              }
+            >
               Une lettre par la poste arrive ici quand vous touchez « Mettre à la poste » sur son écran.
             </EtatVide>
           </Carte>

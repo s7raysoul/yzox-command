@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { callFollowUp, type CallResponse } from "@/contacts/send";
 import type { Database } from "@/lib/database.types";
 import { shortDate, todayZurich } from "@/lib/format";
+import { aideMemoireDe } from "./draft";
 import { draftBlockers, type ReadinessRow } from "./readiness";
 import { RELANCE_MAX_JOURS, auJourOuvrable, relanceChoisie } from "./relance";
 import { commonMessageBlocker } from "./send";
@@ -117,6 +118,78 @@ export async function noterAppel(
   const jour = prochaine ? shortDate(prochaine, aujourdhui) : null;
   return {
     message: jour ? `Appel noté. Prochaine action le ${jour}${jour.endsWith(".") ? "" : "."}` : "Appel noté : pas intéressé, plus d'action prévue.",
+    projectId: d.project_id,
+  };
+}
+
+/**
+ * Tour 13, 6 : l'appel de relance d'une lettre déjà partie (postée, envoyée par e-mail, ou un premier appel noté) : ce qu'il faut
+ * pour appeler — l'aide-mémoire de la lettre (jamais envoyé), le numéro (celui du destinataire, sinon celui de l'architecte
+ * du chantier) et le nom. Lecture seule.
+ */
+export async function lireAppelDeRelance(
+  supabase: Client,
+  draftId: string,
+): Promise<{ error: string } | { aideMemoire: { points: string[]; question: string } | null; telephone: string | null; nom: string | null }> {
+  const { data: d } = await supabase
+    .from("offer_drafts")
+    .select("id, kind, status, sent_at, content, recipient_name, recipient_phone, projects(architects(phone))")
+    .eq("id", draftId)
+    .maybeSingle();
+  if (!d || d.kind !== "prise_de_contact") return { error: "Lettre introuvable." };
+  if (!d.sent_at && d.status !== "envoye") return { error: "Cette lettre n'est pas encore partie : rien à relancer." };
+  const architecte = (d.projects as { architects?: { phone?: string | null } | null } | null)?.architects?.phone ?? null;
+  return {
+    aideMemoire: aideMemoireDe(d.content as unknown as Record<string, unknown>),
+    telephone: d.recipient_phone?.trim() || architecte?.trim() || null,
+    nom: d.recipient_name?.trim() || null,
+  };
+}
+
+/**
+ * Tour 13, 6 : note l'appel de relance d'une lettre déjà partie (par la poste, par e-mail, ou un premier appel), avec son
+ * résultat : les mêmes règles de suivi qu'un appel (callFollowUp) — répondu → réponse ; messagerie, personne → toujours en
+ * attente, rappel ; « rappeler le … » → la date choisie ; pas intéressé → perdu. La lettre ne change pas (ni statut, ni texte,
+ * ni date d'envoi) : seulement le suivi, et seulement si elle est encore telle qu'elle a été lue.
+ */
+export async function noterAppelDeRelance(
+  supabase: Client,
+  draftId: string,
+  { resultat, date }: { resultat: unknown; date?: unknown },
+  aujourdhui = todayZurich(),
+): Promise<{ error?: string; message?: string; projectId?: string }> {
+  if (typeof resultat !== "string" || !(RESULTATS_APPEL as readonly string[]).includes(resultat)) return { error: "Choisissez comment s'est passé l'appel." };
+  if (resultat === "rappeler") {
+    const choisie = relanceChoisie(date, aujourdhui);
+    if ("error" in choisie || !choisie.date) return { error: `Choisissez la date du rappel, entre demain et dans ${RELANCE_MAX_JOURS} jours.` };
+  }
+  const suivi = callFollowUp(REPONSE[resultat as ResultatAppel], typeof date === "string" ? date : null, aujourdhui);
+  if ("error" in suivi) return { error: suivi.error };
+  const { data: d } = await supabase
+    .from("offer_drafts")
+    .select("id, kind, status, sent_at, send_error, group_member, outcome_note, project_id, updated_at")
+    .eq("id", draftId)
+    .maybeSingle();
+  if (!d || d.kind !== "prise_de_contact") return { error: "Lettre introuvable." };
+  if (d.status !== "envoye" || !d.sent_at) return { error: "Cette lettre n'est pas encore partie : notez d'abord son envoi (ou le premier appel)." };
+  if (d.send_error === ENVOI_EN_COURS) return { error: "L'envoi de cette lettre n'est pas confirmé : répondez d'abord « Oui, elle est partie »." };
+  if (d.group_member) return { error: "Cette lettre fait partie d'un message commun : notez l'appel sur la lettre de l'entreprise signataire." };
+  const now = new Date().toISOString();
+  const prochaine = suivi.nextAction && resultat !== "rappeler" ? auJourOuvrable(suivi.nextAction) : suivi.nextAction;
+  // La note s'ajoute à celle d'avant (« Pas joignable le 18 nov. »), jamais à sa place.
+  const note = suivi.note ? [d.outcome_note?.trim(), suivi.note].filter(Boolean).join(" ") : undefined;
+  const { data: ecrit, error } = await supabase
+    .from("offer_drafts")
+    .update({ outcome: suivi.outcome, outcome_updated_at: now, next_action_on: prochaine, ...(note ? { outcome_note: note } : {}) })
+    .eq("id", draftId)
+    .eq("updated_at", d.updated_at)
+    .eq("status", "envoye")
+    .select("id");
+  if (error) return { error: "Enregistrement impossible : l'appel n'est pas noté. Réessayez." };
+  if (!ecrit?.length) return { error: "La lettre a changé entre-temps : rechargez la page." };
+  const jour = prochaine ? shortDate(prochaine, aujourdhui) : null;
+  return {
+    message: jour ? `Appel de relance noté. Prochaine action le ${jour}${jour.endsWith(".") ? "" : "."}` : "Appel de relance noté : pas intéressé, plus d'action prévue.",
     projectId: d.project_id,
   };
 }

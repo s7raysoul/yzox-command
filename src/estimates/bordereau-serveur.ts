@@ -18,10 +18,11 @@ import {
   type ReponseGardee,
 } from "./apercu";
 import { lectureDuChiffrage, type EstimatePosition, type LectureBordereau } from "./positions";
+import { bordereauPerime } from "./saisie";
 import { lireBordereau } from "./lecture";
 import { remplirBordereau, type BordereauRempli } from "./remplir";
 import { OFFRE_DEPOSEE_CHIFFRAGE, offreDeposee } from "./run";
-import { dateDuChiffrageReussi, etatDuChiffrage, lireDelaiDuChiffrage, texteDuDernierEchec, type EtatDuChiffrage } from "./reservation";
+import { SANS_LISTE_DE_PRIX, dateDuChiffrageReussi, echecDuChiffrage, type EchecDuChiffrage, etatDuChiffrage, lireDelaiDuChiffrage, texteDuDernierEchec, type EtatDuChiffrage } from "./reservation";
 import { LECTURE_IMPOSSIBLE, SERIES_BUCKET, chiffrerLesOffres, choisirLaSerie, lireSeriesEtChoix, serieRetenuePour, type Lancement } from "./series";
 
 // Le bordereau côté serveur (lot 4) : l'aperçu d'un chiffrage, la réponse du patron feuille par feuille, gardée avec le
@@ -47,6 +48,8 @@ type ChiffrageLu = {
   reserve_le?: string | null;
   file_name?: string | null;
   updated_at: string;
+  bordereau_telecharge_le?: string | null;
+  bordereau_telecharge_prix?: number | null;
 };
 
 export const CHIFFRAGE_INTROUVABLE = "Chiffrage introuvable : rechargez la page.";
@@ -138,13 +141,25 @@ export type EtatDuBordereau = {
   serieChiffree: { id: string; nom: string; deposeeLe: string | null; chiffreeLe: string | null } | null;
   serieRetenue: { id: string; nom: string } | null;
   autreSerie: string | null;
+  /** Tour 13, 2 : l'échec du dernier chiffrage, dit une fois, relançable ou non (et ce qu'il faut faire à la place) ; null sinon. */
+  echec: EchecDuChiffrage | null;
+  /** Tour 13, 1 : l'entreprise n'a aucune liste de prix (tous les postes sans prix, à taper dans l'offre) : la phrase ; sinon null. */
+  sansListeDePrix: string | null;
+  /** Tour 14 : le dernier téléchargement du bordereau rempli (sa date, le nombre de prix mis) ; null : jamais téléchargé. */
+  telecharge: { le: string; prix: number | null } | null;
+  /** Tour 14 : le chiffrage a changé après ce téléchargement (un prix) : le fichier téléchargé n'a plus les bons prix. */
+  bordereauPerime: boolean;
 };
 
 export const SERIE_PLUS_RECENTE = "Une série de prix plus récente est arrivée : choisissez laquelle chiffrer.";
 
 async function etatDuBordereau(admin: Client, c: ChiffrageLu): Promise<EtatDuBordereau> {
   // Jugé pour l'entreprise du chiffrage (20261116250000) : SA série choisie, sa date de choix.
-  const [lu, delaiMs] = await Promise.all([lireSeriesEtChoix(admin, c.project_id), lireDelaiDuChiffrage(admin)]);
+  const [lu, delaiMs, { count: prix }] = await Promise.all([
+    lireSeriesEtChoix(admin, c.project_id),
+    lireDelaiDuChiffrage(admin),
+    admin.from("price_items").select("id", { count: "exact", head: true }).eq("company_id", c.company_id),
+  ]);
   const series = lu?.series ?? [];
   const choix = lu?.choix.get(c.company_id);
   const retenue = lu ? serieRetenuePour(series, choix) : { refus: LECTURE_IMPOSSIBLE };
@@ -174,6 +189,10 @@ async function etatDuBordereau(admin: Client, c: ChiffrageLu): Promise<EtatDuBor
     serieChiffree,
     serieRetenue,
     autreSerie,
+    echec: echecDuChiffrage({ status: c.status, error: c.error ?? null, file_name: c.file_name ?? null, serie: chiffree?.name ?? null }),
+    sansListeDePrix: prix === 0 ? SANS_LISTE_DE_PRIX : null,
+    telecharge: c.bordereau_telecharge_le ? { le: c.bordereau_telecharge_le, prix: c.bordereau_telecharge_prix ?? null } : null,
+    bordereauPerime: bordereauPerime(c),
   };
 }
 
@@ -379,6 +398,9 @@ export async function reponseDuBordereau({
   // Jamais un fichier que le patron n'a pas choisi : la série chiffrée doit être la série retenue (S-3).
   if (r.chiffrage.autreSerie) return json({ error: r.chiffrage.autreSerie }, 409);
   if (!r.rempli.fichier) return json({ error: r.rempli.raison ?? "Rien n'est rempli." }, 409);
+  // La trace du téléchargement (bordereau_telecharge, 20261117310000) : la date et le nombre de prix mis. Elle ne retient
+  // jamais le fichier : un échec se note au journal, le fichier part quand même.
+  await noterLeTelechargement(supabase, estimateId, r.rempli.mis.length);
   const nom = r.rempli.nom.replace(/[\\/:*?"<>|\r\n]/g, "-");
   const xlsm = nom.toLowerCase().endsWith(".xlsm");
   return new Response(new Uint8Array(r.rempli.fichier), {
@@ -388,6 +410,22 @@ export async function reponseDuBordereau({
       "Content-Disposition": `attachment; filename="bordereau.${xlsm ? "xlsm" : "xlsx"}"; filename*=UTF-8''${encodeURIComponent(nom)}`,
     },
   });
+}
+
+/**
+ * Note le téléchargement du bordereau rempli dans la base (bordereau_telecharge : la date de la base et le nombre de prix mis ;
+ * ni updated_at ni les réponses par feuille ne changent). Jamais d'exception : un refus ou une panne se note au journal (le code
+ * seulement) et rend false.
+ */
+export async function noterLeTelechargement(supabase: Client, estimateId: string, prix: number): Promise<boolean> {
+  try {
+    const { error } = await supabase.rpc("bordereau_telecharge", { p_estimate: estimateId, p_prix: prix });
+    if (!error) return true;
+    console.error("Téléchargement du bordereau non noté", { code: error.code ?? null });
+  } catch (e) {
+    console.error("Téléchargement du bordereau non noté", { classe: e instanceof Error ? e.constructor.name : typeof e, code: e && typeof e === "object" && "code" in e ? String((e as { code: unknown }).code) : null });
+  }
+  return false;
 }
 
 /** Une exception du lancement : notée au journal (le geste, la classe et le code seulement, jamais le message), puis null. */

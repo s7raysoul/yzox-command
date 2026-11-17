@@ -29,3 +29,8 @@ test("D3 : le message du « Garder » dit qu'une lettre ou une offre jamais modi
   assert.equal(texteSuiteGarde("reecrite"), "La lettre existante n'avait jamais été modifiée : elle est réécrite avec la nouvelle mise en forme.");
   assert.equal(texteSuiteGarde("offre_reecrite"), "L'offre existante n'avait jamais été modifiée : elle est réécrite avec la nouvelle mise en forme.");
 });
+
+test("étape 14 (14) : « déjà préparée » ne dit pas « lettre » (c'est peut-être un appel)", async () => {
+  const { texteSuiteGarde } = await import("./suite-garde");
+  assert.equal(texteSuiteGarde("existe"), "Déjà préparée : rien n'est refait.");
+});
