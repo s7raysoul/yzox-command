@@ -8,6 +8,7 @@ import { actionGarde, aRendre, bannieresGarde, echeanceLigne, etatContacte, beso
 import { texteEnvoi } from "@/offers/texte-envoi";
 import { etatLigneDevis, MOTS_ETAT } from "@/quotes/etat-devis";
 import { lienDuDevis } from "@/quotes/lien-du-devis";
+import { titreReditLeClient } from "@/quotes/titre-redit";
 import { ETATS_DES_DEVIS, type DevisParEtat, type LigneDevis } from "@/quotes/par-etat";
 import type { EtatsEnvoi } from "@/chantiers/envois-suspens";
 import { majuscule, montantProvisoire, titreAffiche } from "@/chantiers/aujourdhui";
@@ -211,7 +212,7 @@ export function TableauDevis({ jour, devis }: { jour: string; devis: DevisParEta
                     </Link>
                     <span className="block text-second text-encre-2">n°&nbsp;{l.number}</span>
                   </td>
-                  <td className="px-3 py-3 [overflow-wrap:anywhere]">{l.client ? (l.lieu ?? l.titre) : ""}</td>
+                  <td className="px-3 py-3 [overflow-wrap:anywhere]">{l.client && !titreReditLeClient(l.lieu ?? l.titre, l.client) ? (l.lieu ?? l.titre) : ""}</td>
                   <td className="px-3 py-3">{noms([l.companyId])}</td>
                   <td className={cn("px-3 py-3", TON_TABLEAU[e.ton])}>{e.texte}</td>
                   <td className="px-[18px] py-3 text-right font-bold whitespace-nowrap">{l.montantTTC !== null ? formatChf(l.montantTTC) : "—"}</td>

@@ -23,6 +23,7 @@ import { Option, OptionLien, Panneau } from "@/kit/panneau";
 import { Pastille } from "@/kit/pastille";
 import { Repli } from "@/kit/repli";
 import { nomDuClient } from "@/quotes/ecriture";
+import { titreReditLeClient } from "@/quotes/titre-redit";
 import { lienTelephone, MOT_CORRIGE, motEnvoiAConfirmer, MOTS_ETAT, phrasePerdu, remarqueLisible } from "@/quotes/etat-devis";
 import type { EtatDuDevis as EtatDevis } from "@/quotes/par-etat";
 import { enregistrerLeDevis } from "./actions";
@@ -714,7 +715,8 @@ export function EcranDevis({
             ) : (
               <p className="flex min-h-14 items-center gap-3.5 border-t border-filet px-[18px] py-2.5 text-courant">
                 <MapPin aria-hidden className="size-[22px] shrink-0 stroke-2 text-encre-2" />
-                {titre.trim() || "Chantier à indiquer"}
+                {/* Un titre qui redit le client (devis créé avec le client seul) n'est pas un chantier : on ne le montre pas deux fois. */}
+                {(titre.trim() && !titreReditLeClient(titre, client.nom) && !titreReditLeClient(titre, nomLu) ? titre.trim() : "") || "Chantier à indiquer"}
               </p>
             )}
             <LieuDesTravaux devis={devis} verrouille={verrouille} />
