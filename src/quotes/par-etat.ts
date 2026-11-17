@@ -40,14 +40,30 @@ type Lu = {
 
 /**
  * L'état d'un devis. `reserve` : un e-mail du devis est en route ou attend sa confirmation ; `relanceAValider` : une relance
- * préparée attend dans À valider. Miroir du rail : signé = « gagné » ou signé en ligne dans la version envoyée.
+ * préparée attend dans À valider ; `questionEnAttente` : le client a posé une question qui attend sa réponse — on ne relance
+ * pas un client qui vient d'écrire : le devis reste « Envoyé » (la question se dit à part : questionLe). Miroir du rail :
+ * signé = « gagné » ou signé en ligne dans la version envoyée.
  */
-export function etatDuDevis(q: Lu, jour: string, { reserve = false, relanceAValider = false } = {}): EtatDuDevis {
+export function etatDuDevis(q: Lu, jour: string, { reserve = false, relanceAValider = false, questionEnAttente = false } = {}): EtatDuDevis {
   if (q.outcome === "gagne" || (q.accepted_at !== null && q.accepted_version === q.sent_version)) return "signe";
   if (q.outcome === "perdu") return "perdu";
   const parti = q.status === "done" && q.sent_at !== null && q.sent_version === q.version && !reserve;
   if (!parti) return "a_finir";
+  if (questionEnAttente) return "envoye";
   return (q.next_action_on !== null && q.next_action_on <= jour) || relanceAValider ? "a_relancer" : "envoye";
+}
+
+const plat = (t: string | null | undefined) => (t ?? "").normalize("NFD").replace(/\p{M}/gu, "").replace(/[\s\-–—,.]+/g, " ").trim().toLowerCase();
+
+/**
+ * Le chantier d'un devis, pour la colonne « Chantier » des listes et la fiche du client : le chantier tapé (« Villa Dupont,
+ * Pully »), sauf s'il ne redit que le nom du client (devis vide créé avec le client seul) ; à défaut, la commune du chantier
+ * de l'application, puis la ville du client.
+ */
+export function chantierDuDevis(titre: string | null, client: string | null, lieu: string | null): string | null {
+  const t = (titre ?? "").trim();
+  if (t && (!client || plat(t) !== plat(client))) return t;
+  return lieu;
 }
 
 /** Une ligne des listes : de quoi l'afficher et l'ouvrir (le devis lui-même). */
@@ -58,6 +74,10 @@ export type LigneDevis = {
   titre: string;
   client: string | null;
   lieu: string | null;
+  /** Le chantier tapé (« Villa Dupont, Pully »), sinon `lieu` : la colonne « Chantier » des listes (chantierDuDevis). */
+  chantier: string | null;
+  /** Le jour de la plus ancienne question du client qui attend sa réponse (quote_messages « question » non traitée), ou null. */
+  questionLe: string | null;
   /** Le total TVA comprise, celui que le client lit (montants signés pour une version signée). */
   montantTTC: number | null;
   etat: EtatDuDevis;
@@ -139,12 +159,13 @@ export async function lireLesDevisParEtat(
   const voies = new Map<string, "email" | "lien" | "main_propre">();
   const relances = new Set<string>();
   const questions = new Map<string, number>();
+  const questionsLe = new Map<string, string>();
   for (let i = 0; i < ids.length; i += 200) {
     const lot = ids.slice(i, i + 200);
     const [r, f, m] = await Promise.all([
       supabase.from("quote_send_reservations").select("quote_id, reserved_at, channel").in("quote_id", lot),
       supabase.from("follow_ups").select("quote_id").eq("status", "a_valider").in("quote_id", lot),
-      supabase.from("quote_messages").select("quote_id").is("handled_at", null).in("quote_id", lot),
+      supabase.from("quote_messages").select("quote_id, kind, created_at").is("handled_at", null).in("quote_id", lot),
     ]);
     if (r.error || f.error || m.error) manque = true;
     for (const x of r.data ?? []) {
@@ -152,13 +173,17 @@ export async function lireLesDevisParEtat(
       voies.set(x.quote_id, x.channel === "lien" || x.channel === "main_propre" ? x.channel : "email");
     }
     for (const x of f.data ?? []) if (x.quote_id) relances.add(x.quote_id);
-    for (const x of m.data ?? []) questions.set(x.quote_id, (questions.get(x.quote_id) ?? 0) + 1);
+    for (const x of m.data ?? []) {
+      questions.set(x.quote_id, (questions.get(x.quote_id) ?? 0) + 1);
+      const avant = questionsLe.get(x.quote_id);
+      if (x.kind === "question" && x.created_at && (!avant || x.created_at < avant)) questionsLe.set(x.quote_id, x.created_at);
+    }
   }
 
   const listes: Record<EtatDuDevis, LigneDevis[]> = { a_finir: [], a_relancer: [], envoye: [], signe: [], perdu: [] };
   for (const q of lus) {
     const reserveLe = reserves.get(q.id) ?? null;
-    const etat = etatDuDevis(q, jour, { reserve: reserveLe !== null, relanceAValider: relances.has(q.id) });
+    const etat = etatDuDevis(q, jour, { reserve: reserveLe !== null, relanceAValider: relances.has(q.id), questionEnAttente: questionsLe.has(q.id) });
     const manquants = q.status === "done" ? postesSansPrix(q.positions).length : 0;
     const echoue = q.status === "error" || (q.status === "processing" && maintenant.getTime() - Date.parse(q.updated_at ?? q.created_at) > QUOTE_STALE_MS);
     const suspens = reserveLe ? etatReservation({ reservedAt: reserveLe }, maintenant.getTime()) : null;
@@ -179,13 +204,18 @@ export async function lireLesDevisParEtat(
                     ? "prix_manquant"
                     : "pret";
     const adresse = (q.client_address ?? "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const lieu = q.projects?.commune?.trim() || adresse.map((l) => LOCALITE.exec(l)?.[1].trim()).findLast(Boolean) || null;
+    const titre = titreDuDevis(q.title);
+    const client = nomDuClient(q.client_name) || null;
     listes[etat].push({
       id: q.id,
       companyId: q.company_id,
       number: q.number,
-      titre: titreDuDevis(q.title),
-      client: nomDuClient(q.client_name) || null,
-      lieu: q.projects?.commune?.trim() || adresse.map((l) => LOCALITE.exec(l)?.[1].trim()).findLast(Boolean) || null,
+      titre,
+      client,
+      lieu,
+      chantier: chantierDuDevis(titre, client, lieu),
+      questionLe: questionsLe.get(q.id) ?? null,
       montantTTC: q.status === "done" ? quoteAmounts(q).gross : null,
       etat,
       aFinir,

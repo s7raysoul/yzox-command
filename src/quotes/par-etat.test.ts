@@ -120,3 +120,47 @@ test("lecture par état : une lecture manquée est dite (erreur), jamais prise p
   const { client } = fausseBase({ quotes: [] });
   assert.equal((await lireLesDevisParEtat(client)).erreur, null);
 });
+
+test("une question du client attend : le devis n'est plus « à relancer », la date de la question revient, une seule ligne", async () => {
+  const C1 = "11111111-1111-4111-8111-111111111111";
+  const sent = { sent_at: "2026-11-10T10:00:00Z", sent_version: 1, sent_channel: "email", outcome: "devis" };
+  // Relance due aujourd'hui, mais le client a posé une question le 16 : on lui répond, on ne le relance pas.
+  const tables = {
+    quotes: [devis("q1", C1, { ...sent, next_action_on: "2026-11-15" })],
+    quote_send_reservations: [],
+    follow_ups: [],
+    quote_messages: [{ quote_id: "q1", kind: "question", handled_at: null, created_at: "2026-11-16T09:00:00Z" }],
+  };
+  const r = await lireLesDevisParEtat(fausseBase(tables).client, { maintenant: new Date("2026-11-17T09:00:00Z") });
+  assert.deepEqual([r.listes.a_relancer.length, r.listes.envoye.length], [0, 1]);
+  assert.deepEqual([r.listes.envoye[0].questionLe, r.listes.envoye[0].questions], ["2026-11-16T09:00:00Z", 1]);
+  // « Vos devis » : un seul nombre pour ce devis (à traiter, par sa question), jamais deux lignes.
+  assert.equal(r.nombres.aTraiter, 1);
+  assert.equal(etatDuDevis({ ...base, ...sent, version: 1, next_action_on: "2026-11-15" }, JOUR, { questionEnAttente: true }), "envoye");
+  // Traitée : le devis redevient « à relancer » si sa relance est due.
+  const traitee = { ...tables, quote_messages: [{ quote_id: "q1", kind: "question", handled_at: "2026-11-16T12:00:00Z", created_at: "2026-11-16T09:00:00Z" }] };
+  const r2 = await lireLesDevisParEtat(fausseBase(traitee).client, { maintenant: new Date("2026-11-17T09:00:00Z") });
+  assert.equal(r2.listes.a_relancer.length, 1);
+  assert.equal(r2.listes.a_relancer[0].questionLe, null);
+});
+
+test("la colonne « Chantier » : le chantier tapé, la ville du client seulement à défaut", async () => {
+  const { chantierDuDevis } = await import("./par-etat");
+  assert.equal(chantierDuDevis("Villa Dupont, Pully", "(Essai) M. Dupont", "Lausanne"), "Villa Dupont, Pully");
+  // Un titre qui ne redit que le client (devis vide créé avec le client seul) : la ville.
+  assert.equal(chantierDuDevis("(Essai) M. Dupont", "(essai) m.  dupont", "Lausanne"), "Lausanne");
+  assert.equal(chantierDuDevis("", "(Essai) M. Dupont", "Lausanne"), "Lausanne");
+  assert.equal(chantierDuDevis(null, null, null), null);
+  const C1 = "11111111-1111-4111-8111-111111111111";
+  const tables = {
+    quotes: [
+      devis("q1", C1, { title: "Villa Dupont, Pully", client_name: "(Essai) M. Dupont", client_address: "Rue de l'Essai 1\n1003 Lausanne" }),
+      devis("q2", C1, { title: "Garage, Pully", client_name: "(Essai) M. Dupont", client_address: "Rue de l'Essai 1\n1003 Lausanne" }),
+    ],
+    quote_send_reservations: [],
+    follow_ups: [],
+    quote_messages: [],
+  };
+  const r = await lireLesDevisParEtat(fausseBase(tables).client, { maintenant: new Date("2026-11-17T09:00:00Z") });
+  assert.deepEqual(r.listes.a_finir.map((l) => [l.chantier, l.lieu]).sort(), [["Garage, Pully", "Lausanne"], ["Villa Dupont, Pully", "Lausanne"]]);
+});
