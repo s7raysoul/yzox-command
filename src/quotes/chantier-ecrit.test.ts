@@ -75,8 +75,8 @@ test("B : renvoi d'un devis déjà envoyé et changé depuis, le message dit « 
   const corrige = quoteEmail(AVEC, SIGNATURE, { gross: 1081 }, { corrige: true });
   assert.match(corrige.body, /^Bonjour,\n\nVeuillez trouver ci-joint notre devis corrigé n° 2026-001 pour Villa Dupont, Pully, d'un montant de CHF 1'081\.00 TTC\./);
   assert.equal(corrige.subject, "Devis n° 2026-001 – Villa Dupont, Pully");
-  assert.equal(texteDuLien("2026-001", 1081, "https://lien.example"), "Bonjour, voici notre devis n° 2026-001 (CHF 1'081.00 TVA comprise). Vous pouvez le lire et le signer ici : https://lien.example");
-  assert.equal(texteDuLien("2026-001", 1081, "https://lien.example", { corrige: true }), "Bonjour, voici notre devis corrigé n° 2026-001 (CHF 1'081.00 TVA comprise). Vous pouvez le lire et le signer ici : https://lien.example");
+  assert.equal(texteDuLien("2026-001", 1081, "https://lien.example"), "Bonjour, voici notre devis n° 2026-001 (CHF 1'081.00 TTC). Vous pouvez le lire et le signer ici : https://lien.example");
+  assert.equal(texteDuLien("2026-001", 1081, "https://lien.example", { corrige: true }), "Bonjour, voici notre devis corrigé n° 2026-001 (CHF 1'081.00 TTC). Vous pouvez le lire et le signer ici : https://lien.example");
 });
 
 test("C : sans lieu des travaux trouvé, la couverture ne montre plus de photo ; la bande et le sceau restent", async () => {

@@ -55,7 +55,7 @@ test("« Corrigé, à renvoyer » et « Envoi à confirmer » : les mêmes mots 
 
 test("le message d'un lien de devis partagé (envoi par un lien, lien redonné)", async () => {
   const { texteDuLien } = await import("./etat-devis");
-  assert.equal(texteDuLien("2026-001", 147.9, "https://x/devis/accepter/a"), "Bonjour, voici notre devis n° 2026-001 (CHF 147.90 TVA comprise). Vous pouvez le lire et le signer ici : https://x/devis/accepter/a");
+  assert.equal(texteDuLien("2026-001", 147.9, "https://x/devis/accepter/a"), "Bonjour, voici notre devis n° 2026-001 (CHF 147.90 TTC). Vous pouvez le lire et le signer ici : https://x/devis/accepter/a");
 });
 
 test("la raison d'un abandon : sur la page du devis perdu et dans la liste", async () => {
