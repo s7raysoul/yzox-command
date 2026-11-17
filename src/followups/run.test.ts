@@ -151,3 +151,37 @@ test("pas de boucle : la relance reprise, écartée de nouveau le jour même, ef
   assert.deepEqual([c.tables.follow_ups[0].status, c.tables.offer_drafts[0].next_action_on], ["ignore", null]);
   assert.deepEqual(await candidateIds(c as never, "sans_reponse"), []);
 });
+
+test("relecture du 18.11 : la date posée par l'application à l'envoi ne fait plus revenir une relance écartée (devis et lettre)", async () => {
+  const { ecarterUneRelance } = await import("./ecarter");
+  // Devis envoyé il y a 7 jours, valable 30 jours : l'application a posé la relance deux jours avant la fin de validité.
+  const devis: Ligne = {
+    id: "q1", outcome: "devis", status: "done", sent_at: ilYa(7), sent_to: "client@example.invalid", replied_at: null, last_viewed_at: null, version: 1, sent_version: 1,
+    accepted_at: null, accepted_version: null, signed_on_paper_on: null, next_action_on: jour(21), title: "(Essai) Balcons", client_name: null, sent_channel: "email", sent_subject: null,
+    companies: { id: "c1", name: "(Essai) Entreprise" },
+  };
+  const c = clientLot({ offer_drafts: [], quotes: [devis], follow_ups: [{ id: "f1", draft_id: null, quote_id: "q1", reason: "sans_reponse", status: "a_valider", send_error: null, updated_at: ilYa(1) }], quote_accept_tokens: [] });
+  // Le patron : « Ne pas relancer ». La date de l'envoi part avec.
+  await ecarterUneRelance(c as never, "f1");
+  assert.deepEqual([c.tables.follow_ups[0].status, c.tables.quotes[0].next_action_on], ["ignore", null]);
+  // Le jour où cette date serait arrivée, la tâche du matin ne reprend rien, ne paie rien.
+  const vu: string[] = [];
+  const deps = {
+    relireDecisions: (async () => ({ checked: 0, granted: 0, unknown: 0 })) as never,
+    rediger: (async () => assert.fail("aucune lettre")) as never,
+    redigerDevis: (async ({ quote }: { quote: { id: string } }) => (vu.push(quote.id), { subject: "x", body: "x", model: "x" })) as never,
+  };
+  await avecCle(() => runFollowUps(c as never, deps));
+  assert.deepEqual([vu, c.tables.follow_ups[0].status], [[], "ignore"]);
+  // Le patron pose lui-même une date, arrivée : alors seulement la relance revient (une seule, la même ligne).
+  c.tables.quotes[0].next_action_on = jour(0);
+  await avecCle(() => runFollowUps(c as never, deps));
+  assert.deepEqual([vu, c.tables.follow_ups.length, c.tables.follow_ups[0].status], [["q1"], 1, "a_valider"]);
+
+  // Une lettre : même règle, la date posée à l'envoi (dans dix jours) part avec l'écart.
+  const l = monde([lettre("d1", { next_action_on: jour(10) })], []);
+  l.tables.follow_ups.push({ ...ecartee(), status: "a_valider" });
+  await ecarterUneRelance(l as never, "f1");
+  assert.deepEqual([l.tables.follow_ups[0].status, l.tables.offer_drafts[0].next_action_on], ["ignore", null]);
+  assert.deepEqual(await candidateIds(l as never, "sans_reponse"), []);
+});

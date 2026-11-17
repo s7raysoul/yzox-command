@@ -7,7 +7,7 @@ import { ecarterRelancesAValider, ecarterUneRelance, remettreRelancesAValider, s
 
 // Les relances écartées (relecture du lot « ce qui manque ») : faux client, aucune base.
 
-test("« Ne pas relancer » : la relance écartée, et la date de relance arrivée de la lettre effacée ; une date à venir reste", async () => {
+test("« Ne pas relancer » : la relance écartée, et la date de relance de la lettre effacée, arrivée ou à venir (18.11.2026)", async () => {
   const c = clientLot({
     follow_ups: [{ id: "f1", draft_id: "d1", status: "a_valider" }, { id: "f2", draft_id: "d2", status: "a_valider" }],
     offer_drafts: [{ id: "d1", next_action_on: "2026-11-15" }, { id: "d2", next_action_on: "2026-11-30" }],
@@ -15,7 +15,7 @@ test("« Ne pas relancer » : la relance écartée, et la date de relance arriv�
   assert.deepEqual(await ecarterUneRelance(c as never, "f1", "2026-11-17"), { message: PAS_DE_RELANCE });
   assert.deepEqual([c.tables.follow_ups[0].status, c.tables.offer_drafts[0].next_action_on], ["ignore", null]);
   assert.deepEqual(await ecarterUneRelance(c as never, "f2", "2026-11-17"), { message: PAS_DE_RELANCE });
-  assert.equal(c.tables.offer_drafts[1].next_action_on, "2026-11-30", "posée par le patron, à venir : gardée");
+  assert.equal(c.tables.offer_drafts[1].next_action_on, null, "à venir (posée à l'envoi, ou avant l'écart) : effacée aussi");
   // Plus proposée : dit, rien ne change.
   assert.deepEqual(await ecarterUneRelance(c as never, "f1", "2026-11-17"), { error: "Cette relance a été écartée : rechargez la page." });
 });
@@ -44,8 +44,8 @@ const devis = (plus: Record<string, unknown> = {}) => ({
   id: DEVIS, outcome: "devis", next_action_on: "2026-11-17", accepted_at: null, accepted_version: null, sent_version: 1, signed_on_paper_on: null, ...plus,
 });
 
-test("« Ne pas relancer » sur la relance d'un devis : la date arrivée est effacée, une date à venir reste ; la phrase est la même que pour une lettre", async () => {
-  for (const [date, attendu] of [["2026-11-17", null], ["2026-11-10", null], ["2026-11-30", "2026-11-30"]] as const) {
+test("« Ne pas relancer » sur la relance d'un devis : la date est effacée, arrivée ou à venir ; la phrase est la même que pour une lettre", async () => {
+  for (const [date, attendu] of [["2026-11-17", null], ["2026-11-10", null], ["2026-11-30", null]] as const) {
     const c = clientLot({ follow_ups: [{ id: "f1", quote_id: DEVIS, draft_id: null, status: "a_valider" }], quotes: [devis({ next_action_on: date })] });
     assert.deepEqual(await ecarterUneRelance(c as never, "f1", "2026-11-17"), { message: PAS_DE_RELANCE });
     assert.equal(c.tables.follow_ups[0].status, "ignore");

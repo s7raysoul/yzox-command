@@ -38,26 +38,34 @@ export async function remettreRelancesAValider(supabase: Client, draftId: string
 
 /**
  * « Ne pas relancer » (la relance proposée écartée) : la relance quitte la liste sans partir, et la date de relance de sa lettre,
- * de son offre ou de son devis, quand elle est arrivée (aujourd'hui ou passée), est effacée — sinon elle resterait « à relancer »
- * sans plus rien à faire (la tâche du matin ne repropose pas une relance déjà écartée). Une date à venir, posée par le patron,
- * reste. Un devis signé ou perdu n'est pas touché (sa date ne compte plus, et la base garde un devis signé).
+ * de son offre ou de son devis est effacée, arrivée ou à venir (décision du 18.11.2026) : la date posée par l'application à
+ * l'envoi ne ramène jamais la relance d'elle-même. Toute date présente ensuite a été posée après l'écart, par le patron : c'est
+ * alors seulement que la tâche du matin reprend la relance (repriseDemandee). Un devis signé ou perdu, une lettre gagnée ou
+ * perdue ne sont pas touchés (leur date ne compte plus, et la base garde un devis signé).
+ * En attendant la fonction de la base (migration 20261117550000 : la relance écartée, la date effacée et l'écart daté, en une
+ * seule écriture, avec ses refus), deux écritures d'ici : un échec de la seconde laisse la date (journal), la relance écartée.
+ * `aujourdhui` ne sert plus (la date s'efface toujours) : gardé pour les appels.
  */
-export async function ecarterUneRelance(supabase: Client, followUpId: string, aujourdhui: string): Promise<{ error?: string; message?: string }> {
+export async function ecarterUneRelance(supabase: Client, followUpId: string, aujourdhui?: string): Promise<{ error?: string; message?: string }> {
+  void aujourdhui;
   const { data, error } = await supabase.from("follow_ups").update({ status: "ignore" }).eq("id", followUpId).eq("status", "a_valider").select("draft_id, quote_id");
   if (error) return { error: "Impossible d'écarter cette relance." };
   if (!data?.length) return { error: await refusApresCoup(supabase, followUpId, APRES_COUP.ecarterDejaParti) };
   const { draft_id: draftId, quote_id: quoteId } = data[0];
-  if (draftId) await supabase.from("offer_drafts").update({ next_action_on: null }).eq("id", draftId).lte("next_action_on", aujourdhui);
-  if (quoteId) await sansRelanceDuDevis(supabase, quoteId, aujourdhui);
+  if (draftId) {
+    const { error: e } = await supabase.from("offer_drafts").update({ next_action_on: null }).eq("id", draftId).or("outcome.is.null,outcome.not.in.(gagne,perdu)");
+    if (e) console.error("Date de relance de la lettre non effacée", { code: e.code ?? null });
+  }
+  if (quoteId) await sansRelanceDuDevis(supabase, quoteId);
   return { message: PAS_DE_RELANCE };
 }
 
 /**
- * La date de relance arrivée d'un devis encore en attente (ni signé, en ligne ou sur papier, ni gagné, ni perdu) : effacée ; une
- * date à venir reste. Les conditions sont dans l'écriture même (un devis signé entre la lecture et l'écriture n'est pas touché).
- * Un échec ne défait pas le geste : la relance est écartée, la date reste (le devis se redit « à relancer »).
+ * La date de relance d'un devis encore en attente (ni signé, en ligne ou sur papier, ni gagné, ni perdu) : effacée, arrivée ou
+ * à venir. Les conditions sont dans l'écriture même (un devis signé entre la lecture et l'écriture n'est pas touché). Un échec ne
+ * défait pas le geste : la relance est écartée, la date reste (journal).
  */
-async function sansRelanceDuDevis(supabase: Client, quoteId: string, aujourdhui: string): Promise<void> {
+async function sansRelanceDuDevis(supabase: Client, quoteId: string): Promise<void> {
   const { data: q, error: lecture } = await supabase.from("quotes").select("outcome, accepted_at, accepted_version, sent_version, signed_on_paper_on").eq("id", quoteId).maybeSingle();
   if (lecture || !q) {
     console.error("Date de relance du devis non effacée : lecture impossible", { code: lecture?.code ?? null });
@@ -68,7 +76,6 @@ async function sansRelanceDuDevis(supabase: Client, quoteId: string, aujourdhui:
     .from("quotes")
     .update({ next_action_on: null })
     .eq("id", quoteId)
-    .lte("next_action_on", aujourdhui)
     .or("outcome.is.null,outcome.not.in.(gagne,perdu)")
     .is("signed_on_paper_on", null);
   // Signé en ligne entre-temps (dans la version envoyée) : la signature lue doit être celle qui est encore là.

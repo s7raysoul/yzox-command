@@ -24,9 +24,10 @@ type RelanceLue = { id: string; reason: string; status: string; send_error: stri
 
 /**
  * Une relance écartée se reprend-elle ce matin ? Oui quand la date de relance de la lettre ou du devis est arrivée : « Ne pas
- * relancer » efface la date arrivée (ecarterUneRelance), une date qui arrive ensuite a donc été posée (ou gardée, à venir) par
- * le patron, qui redemande une relance. Jamais quand une autre relance attend (à valider) ou part (envoi en cours) : une seule
- * à la fois. Rend la relance écartée à reprendre (la plus récente), ou null.
+ * relancer » efface toujours la date, arrivée ou à venir (ecarterUneRelance, décision du 18.11.2026), une date présente ensuite a
+ * donc été posée après l'écart, par le patron, qui redemande une relance ; la date posée par l'application à l'envoi ne fait
+ * jamais rien revenir. Jamais quand une autre relance attend (à valider) ou part (envoi en cours) : une seule à la fois. Rend la
+ * relance écartée à reprendre (la plus récente), ou null.
  */
 export function repriseDemandee(relances: readonly RelanceLue[], relanceLe: string | null | undefined, aujourdhui: string, motifs?: readonly string[]): string | null {
   if (!relanceLe || relanceLe > aujourdhui) return null;
