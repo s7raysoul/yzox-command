@@ -1,6 +1,6 @@
 "use client";
 
-import { Building2, CalendarDays, Check, ChevronDown, Copy, Ellipsis, FileDown, Mail, MapPin, PenLine, Phone, Printer, RotateCw, Send, X } from "lucide-react";
+import { Building2, CalendarDays, Check, ChevronDown, Copy, Ellipsis, FileDown, FileText, Mail, MapPin, PenLine, Phone, Printer, RotateCw, Send, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, useTransition } from "react";
@@ -14,7 +14,8 @@ import { OptionLien, Panneau } from "@/kit/panneau";
 import { decouper, decouperBloc, paragraphesEnMorceaux, texteACompleter, type Morceau } from "@/lettres/morceaux";
 import { nomDuTrou, valeurDeFiche, type Trou, type TrouChamp } from "@/offers/holes";
 import { fillHole, markDraftSent, saveDraft, sendDraftFromList } from "@/app/(app)/(coque)/projets/[id]/offre/actions";
-import { lireEtatDeLaLettre, noterOuverteDansLaMessagerie, relancerLettre, reporterCarteDansLaLettre } from "@/app/(app)/_lettres/actions";
+import { lireEtatDeLaLettre, noterOuverteDansLaMessagerie, preparerDeuxiemeLettreAction, relancerLettre, reporterCarteDansLaLettre } from "@/app/(app)/_lettres/actions";
+import { lienDeuxiemeLettre } from "@/lettres/deuxieme-lettre";
 import type { CarteLue } from "@/app/(app)/_carte/lecture";
 import { PanneauCarte } from "@/app/(app)/_carte/panneau-carte";
 import { texteReprisDe, type Repris } from "@/offers/carte-lettres";
@@ -30,6 +31,8 @@ const LETTRE_CHANGEE = "La lettre a changé entre-temps : rechargez.";
 import { ChoixRelance, PanneauAppel, PanneauDestinataire } from "./panneaux-lettre";
 import { markFollowUpSent, saveFollowUp } from "@/app/(app)/(coque)/a-valider/followup-actions";
 import { ReecriteUneFois, ReecritureEnCours } from "../../reecriture";
+import { SaReponse } from "../../sa-reponse";
+import { suitesDeRelance } from "@/offres/bordereau-ecran";
 import { EnvoiNonConfirme } from "@/app/(app)/(coque)/projets/[id]/offre/envoi-non-confirme";
 import { mettreLettreAuCourrier } from "@/app/(app)/(coque)/tri/courrier-lettres";
 
@@ -107,7 +110,35 @@ export type DonneesLettre =
       /** La signature en double : ce qui serait retiré du texte de l'e-mail, et le texte qui resterait. */
       signatureDouble: { texte: string; retire: string } | null;
       wordHref: string;
-      envoi: { le: string | null; poste: boolean; appel: boolean; relance: string | null; visite: string | null; reponse: string | null } | null;
+      envoi: {
+        le: string | null;
+        poste: boolean;
+        appel: boolean;
+        relance: string | null;
+        visite: string | null;
+        reponse: string | null;
+        /** Le suivi de la lettre partie : « Sa réponse ? » et la relance d'une lettre postée ou d'un appel (étape 14, G3). */
+        suivi: {
+          jour: string;
+          relance: string | null;
+          outcome: string | null;
+          note: string | null;
+          montant: number | null;
+          telephone: string | null;
+          aideMemoire: { points: string[]; question: string } | null;
+        };
+        /**
+         * La deuxième lettre par la poste (lettre partie par la poste) : celle en préparation (à ouvrir), la dernière postée, et
+         * le geste pour en écrire une (« Lui écrire une deuxième lettre ») ; null pour une lettre partie autrement.
+         */
+        deuxieme: {
+          enPreparation: { href: string; nom: string; imprimee: boolean } | null;
+          dernierePostee: { nom: string; le: string | null; href: string } | null;
+          /** La dernière lettre de relance, annulée d'office par la base quand le suivi s'est terminé ; null sinon. */
+          annulee: { nom: string; le: string | null; href: string } | null;
+          geste: string;
+        } | null;
+      } | null;
       enSuspens: { etat: "en_cours" | "non_confirme"; destinataire: string | null; reserveLe: string | null } | null;
       marquee: boolean;
       /** La carte de l'entreprise (null : lecture manquée). */
@@ -135,6 +166,153 @@ const RESTE =
 /** « Repris de la carte d'Uniform : … » (texteReprisDe du développeur, avec l'élision devant une voyelle). */
 function reprisDe(court: string, repris: readonly Repris[]): string | null {
   return texteReprisDe(court, repris)?.replace(`de la carte de ${court}`, `de la carte ${deNom(court)}`) ?? null;
+}
+
+/**
+ * Après l'envoi (étape 14, G3) : la relance d'une lettre postée ou d'un appel (« L'appeler », avec l'aide-mémoire écrit avec la
+ * lettre), et « Sa réponse ? » (le suivi existant, comme sur la page du chantier). Rien ne part chez un tiers d'ici.
+ */
+function SuiteLettrePartie({ d }: { d: Lettre }) {
+  const router = useRouter();
+  const montrer = useMessage();
+  const [appel, setAppel] = useState(false);
+  const [refusDeuxieme, setRefusDeuxieme] = useState<string | null>(null);
+  const [prepare, startPrepare] = useTransition();
+  const e = d.envoi;
+  if (!e) return null;
+  const dl = e.deuxieme;
+  // La deuxième lettre par la poste : seulement pour une lettre partie par la poste (décision du patron, 17.11.2026).
+  const suites = suitesDeRelance({ parEmail: !e.poste && !e.appel, reponse: e.reponse, telephone: e.suivi.telephone, deuxiemeLettrePossible: e.poste && Boolean(dl) });
+  const appeler = suites.includes("appeler") && Boolean(e.suivi.telephone);
+  // Celle en préparation reste à portée même après une réponse notée (pour l'imprimer ou l'annuler).
+  const lettre = Boolean(dl) && (suites.includes("deuxiemeLettre") || Boolean(dl?.enPreparation));
+  const a = e.suivi.aideMemoire;
+
+  function ecrire() {
+    setRefusDeuxieme(null);
+    startPrepare(async () => {
+      let r: { id: string } | { error: string };
+      try {
+        r = await preparerDeuxiemeLettreAction(d.draftId);
+      } catch {
+        r = { error: "Pas de réseau : rien n'a été changé. Réessayez." };
+      }
+      // Le refus de l'action, tel quel (« … pas encore installée dans la base : rien n'a été changé. ») et gardé à l'écran.
+      if ("error" in r) setRefusDeuxieme(r.error);
+      else router.push(lienDeuxiemeLettre(d.projectId, d.companyId, r.id));
+    });
+  }
+
+  return (
+    <div className="mx-3 mt-3 flex flex-col gap-3 lg:mx-0">
+      {(appeler || lettre) && (
+        <Carte titre={appeler && lettre ? "La relancer" : appeler ? (e.appel ? "Le rappeler" : "La relancer : l'appeler") : "La relancer par la poste"}>
+          {appeler && e.suivi.telephone && (
+            <div className="flex flex-col gap-2 px-[18px] pb-3">
+              <a href={`tel:${e.suivi.telephone.replace(/[^\d+]/g, "")}`} className={boutonClass({ large: true })}>
+                <Phone aria-hidden />
+                {`Appeler le ${e.suivi.telephone}`}
+              </a>
+              {a && (
+                <div className="text-courant">
+                  <p className="pb-1 text-second font-semibold text-encre-2">Ce que vous direz, d&apos;après la lettre</p>
+                  <ul className="list-disc pl-5 leading-normal">
+                    {a.points.map((p) => (
+                      <li key={p}>{p}</li>
+                    ))}
+                  </ul>
+                  {a.question && <p className="pt-1 font-semibold">{a.question}</p>}
+                </div>
+              )}
+              {/* L'appel de relance se note (noterAppelDeRelanceLettre) : la lettre ne change pas, le suivi oui. */}
+              <Bouton large variante="secondaire" icone={Phone} onClick={() => setAppel(true)}>
+                J&apos;ai appelé
+              </Bouton>
+            </div>
+          )}
+          {lettre && dl && (
+            <div className={cn("flex flex-col gap-2 px-[18px] pb-3", appeler && "border-t border-filet pt-3")}>
+              {dl.dernierePostee && (
+                // La phrase et « La revoir » sur une ligne, le lien à droite avec sa zone de 44 px (vu au navigateur, étape 15).
+                <div className="flex items-center gap-2">
+                  <p className="min-w-0 flex-1 text-second text-encre-2">{`${dl.dernierePostee.nom} postée${dl.dernierePostee.le ? ` le ${dl.dernierePostee.le}` : ""}.`}</p>
+                  <Link href={dl.dernierePostee.href} className="-mr-2 inline-flex min-h-11 shrink-0 items-center px-2 text-second font-bold text-action-texte underline underline-offset-4">
+                    La revoir
+                  </Link>
+                </div>
+              )}
+              {dl.enPreparation ? (
+                <>
+                  <p className="text-courant">{dl.enPreparation.imprimee ? `${dl.enPreparation.nom} imprimée : est-elle postée ?` : `${dl.enPreparation.nom} en préparation, à relire puis imprimer.`}</p>
+                  <BoutonLien href={dl.enPreparation.href} large variante={appeler ? "secondaire" : "principal"} icone={FileText}>
+                    {`Ouvrir la ${dl.enPreparation.nom.toLowerCase()}`}
+                  </BoutonLien>
+                </>
+              ) : (
+                <>
+                  {!dl.dernierePostee && <p className="text-second text-encre-2">Une lettre courte qui rappelle la première : vous la relisez avant de l&apos;imprimer.</p>}
+                  {/* Une lettre de relance déjà postée : la suivante n'est pas l'urgence (vu au navigateur, étape 15 : « troisième
+                      lettre » en vert le jour même où la deuxième part), elle reste à portée en secondaire. */}
+                  <Bouton large variante={appeler || dl.dernierePostee ? "secondaire" : "principal"} icone={FileText} onClick={ecrire} enCours={prepare}>
+                    {dl.geste}
+                  </Bouton>
+                </>
+              )}
+              {refusDeuxieme && (
+                <p role="alert" className="text-second font-semibold text-erreur">
+                  {refusDeuxieme}
+                </p>
+              )}
+            </div>
+          )}
+          <PanneauAppel
+            ouvert={appel}
+            draftId={d.draftId}
+            qui={d.destinataire.nom ?? "l'architecte"}
+            jour={e.suivi.jour}
+            relance
+            onFermer={() => setAppel(false)}
+            onFait={(m) => {
+              setAppel(false);
+              montrer(m);
+              router.refresh();
+            }}
+          />
+        </Carte>
+      )}
+      {/* « Le suivi » : « Sa réponse ? » est déjà dit dedans (vu au navigateur, étape 14 : deux fois de suite). */}
+      <Carte titre="Le suivi">
+        {/* La lettre de relance en préparation annulée d'office (le suivi terminé : la base, 20261117340000) : dite, avec « La
+            revoir », jamais un geste d'impression. */}
+        {dl?.annulee && !dl.enPreparation && (
+          <div className="flex items-center gap-2 px-[18px] pb-2.5">
+            <p className="min-w-0 flex-1 text-second text-encre-2">{`${dl.annulee.nom} annulée${dl.annulee.le ? ` le ${dl.annulee.le}` : ""} : le suivi de la lettre est terminé.`}</p>
+            <Link href={dl.annulee.href} className="-mr-2 inline-flex min-h-11 shrink-0 items-center px-2 text-second font-bold text-action-texte underline underline-offset-4">
+              La revoir
+            </Link>
+          </div>
+        )}
+        {/* Postée ou appelée, pas de réponse, et aucun numéro : on le dit, plutôt qu'une relance sans geste. */}
+        {(e.poste || e.appel) && !e.suivi.telephone && !suites.includes("appeler") && !lettre && (!e.reponse || e.reponse === "pas_joint" || e.reponse === "en_attente") && (
+          <p className="px-[18px] pb-2.5 text-second text-encre-2">
+            Aucun numéro de téléphone connu pour la relancer par un appel : notez sa réponse dès qu&apos;elle arrive.
+          </p>
+        )}
+        <div className="pb-1">
+          <SaReponse
+            draftId={d.draftId}
+            nom={d.entreprise.court}
+            jour={e.suivi.jour}
+            relance={e.suivi.relance}
+            outcome={e.suivi.outcome}
+            note={e.suivi.note}
+            montant={e.suivi.montant}
+            appel={e.appel ? (e.le?.replace(/ \d{4}$/, "") ?? null) : undefined}
+          />
+        </div>
+      </Carte>
+    </div>
+  );
 }
 
 /** La réponse notée, en mots (les mêmes que « Sa réponse » de la page du chantier). */
@@ -590,6 +768,7 @@ function EcranOuvert({ d }: { d: Lettre }) {
           </span>
         </p>
       )}
+      {d.envoi && <SuiteLettrePartie d={d} />}
       {d.enSuspens && (
         <div className="mx-3 mt-3">
           <EnvoiNonConfirme draftId={d.draftId} nom={d.entreprise.court} etat={d.enSuspens.etat} destinataire={d.enSuspens.destinataire} reserveLe={d.enSuspens.reserveLe} />
@@ -808,7 +987,7 @@ function EcranOuvert({ d }: { d: Lettre }) {
           // Ce que la carte a remis dans la lettre : les passages de l'entreprise qu'elle remplissait (l'enregistrement les reporte).
           const libelles = [...new Set(d.deCarte.map((c) => c.libelle))];
           // Ce que le bloc de signature porte vraiment (étape 9, N5 : jamais « e-mail » quand il ne l'a pas).
-          const sous = phraseSousLaSignature(r.valeurs, d.carte?.signature ?? null) ? ` ${phraseSousLaSignature(r.valeurs, d.carte?.signature ?? null)}` : "";
+          const sous = phraseSousLaSignature(r.valeurs, d.carte?.signature ?? null, d.canal) ? ` ${phraseSousLaSignature(r.valeurs, d.carte?.signature ?? null, d.canal)}` : "";
           // Les lettres jamais modifiées que la carte ne touche pas (étape 10, N1) : celle-ci le dit à sa place ; les autres, en
           // une phrase.
           const attendIci = r.enAttente?.lettreOuverteEnAttente ? d.textesAttente[r.enAttente.lettreOuverteEnAttente] : null;
@@ -817,7 +996,7 @@ function EcranOuvert({ d }: { d: Lettre }) {
           if (!attendIci && r.reprisDansLaLettre && r.reprisDansLaLettre.length > 0) setRepris(`${reprisDe(d.entreprise.court, r.reprisDansLaLettre) ?? ""}${sous}${plus}`.trim());
           else if (!attendIci && r.reprisDansLaLettre === undefined && r.repris > 0 && libelles.length > 0) {
             setRepris(`${reprisDe(d.entreprise.court, libelles.map((l) => ({ libelle: l }) as Repris)) ?? ""}${sous}${plus}`.trim());
-          } else montrer(`${texteCarteEnregistree(deNom(d.entreprise.court), null, r.valeurs, d.carte?.signature ?? null)}${plus}`, ensuite ? { duree: 8000 } : undefined);
+          } else montrer(`${texteCarteEnregistree(deNom(d.entreprise.court), null, r.valeurs, d.carte?.signature ?? null, d.canal)}${plus}`, ensuite ? { duree: 8000 } : undefined);
           router.refresh();
         }}
       />
@@ -862,6 +1041,11 @@ function EcranOuvert({ d }: { d: Lettre }) {
       <Panneau ouvert={plus} onFermer={() => setPlus(false)} titre="La lettre">
         <div className="flex flex-col">
           {ouverte && !d.marquee && <OptionLien icone={PenLine} href={d.ancienHref} titre="L'éditeur complet" detail="Tous les textes, le destinataire, la réécriture" />}
+          {/* Une lettre postée se réimprime comme elle est partie (le PDF du courrier la date du jour de la poste). Vu au
+              navigateur, étape 15 : seul le Word était proposé. */}
+          {d.envoi?.poste && (
+            <OptionLien icone={Printer} href={`/api/courrier?lettres=${d.draftId}`} prefetch={false} target="_blank" rel="noreferrer" titre="Réimprimer la lettre (PDF)" detail={`Datée du ${d.envoi.le}, comme elle est partie`} />
+          )}
           <OptionLien icone={FileDown} href={d.wordHref} prefetch={false} titre="Télécharger en Word" detail="La lettre telle qu'elle est enregistrée" />
         </div>
       </Panneau>

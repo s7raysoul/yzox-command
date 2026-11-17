@@ -1,7 +1,8 @@
 import { lienDuDevis } from "@/quotes/lien-du-devis";
 import { adresseNouveauDevis, motDuDevisDeChantier } from "@/quotes/etat-devis";
 import { Building2, CalendarClock, CalendarDays, ExternalLink, FilePlus2, FileText, Hammer, Mail, MapPin, Phone, Send, UserRound, Users } from "lucide-react";
-import { deNom } from "@/lettres/mots";
+import { deNom, phraseEnRedaction } from "@/lettres/mots";
+import { phraseHorsListe } from "@/chantiers/hors-liste";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Fragment } from "react";
@@ -383,6 +384,9 @@ export default async function ChantierPage({ params, searchParams }: Params) {
       : null;
   const pourquoiLa = sansDecision ? `${ligne?.sorte === "appel_offres" ? "Offre préparée" : "Lettre préparée"} automatiquement${nomsLigne ? ` pour ${nomsLigne}` : ""}, pas encore décidé` : null;
   const delai = ligne ? delaiEnClair(ligne, jour) : null;
+  // « Préparer la lettre » n'est proposé que pour une entreprise active que l'analyse dit concernée (PourVosEntreprises).
+  const preparable = fiche.matches.some((m) => m.company_id && fiche.entreprises.some((e) => e.id === m.company_id && e.is_active));
+  const horsListe = phraseHorsListe(projet, new Date(), preparable);
   const choisie = choix ? (court.get(choix.id) ?? null) : null;
 
   return (
@@ -403,9 +407,16 @@ export default async function ChantierPage({ params, searchParams }: Params) {
         {ligne ? (
           <p className="mt-1.5 text-[18px] leading-[1.4] font-medium text-encre text-pretty">{insecable(enSuspens ? enSuspens.replace(/…$/, "") : phraseDepot ?? pourquoiLa ?? phraseLettre ?? phraseEtat(ligne, jour, nomsLigne, decision, (r) => RAISONS_ECART[r] ?? null, Boolean(delai?.presse)))}.</p>
         ) : (
-          <p className="mt-1.5 text-courant text-encre-2">
-            {lu === undefined ? "L'état de ce chantier n'a pas pu être lu : rechargez la page dans un instant." : "Ce chantier n'est sur aucune liste pour l'instant."}
-          </p>
+          lu === undefined ? (
+            <p className="mt-1.5 text-courant text-encre-2">L&apos;état de ce chantier n&apos;a pas pu être lu : rechargez la page dans un instant.</p>
+          ) : (
+            // Sur aucune liste : terminé sans décision, on le dit avec sa date et ce qu'on peut encore faire (relecture finale du
+            // lot 4 : « sur aucune liste » était flou).
+            <>
+              <p className="mt-1.5 text-[18px] leading-[1.4] font-medium text-encre text-pretty">{horsListe.etat}</p>
+              {horsListe.suite && <p className="mt-1 text-courant text-encre-2">{horsListe.suite}</p>}
+            </>
+          )
         )}
         {/* Page d'un devis : son montant en haut (hors taxe, dit provisoire tant qu'un prix manque), comme sur la liste. */}
         {ligne?.devis?.ht != null && (ligne.etape === "devis" || ligne.etape === "signe") && (
@@ -776,7 +787,9 @@ function PourVosEntreprises({
   const actives = new Set(fiche.entreprises.filter((e) => e.is_active).map((e) => e.id));
   const brouillon = new Map(fiche.brouillons.map((d) => [d.company_id, d]));
   // Concernées : celles de l'analyse, celles qui ont une lettre ou une offre, et celles qui ont fait un devis pour ce chantier.
-  const ids = [...new Set([...fiche.matches.map((m) => m.company_id), ...fiche.brouillons.map((d) => d.company_id), ...fiche.devis.map((q) => q.company_id)])]
+  // Et celles dont l'IA rédige la lettre ou l'offre en ce moment (relecture finale du lot 4 : un appel d'offres gardé dont
+  // l'offre se rédige ne dit plus « Aucune de vos entreprises n'est identifiée comme concernée »).
+  const ids = [...new Set([...fiche.matches.map((m) => m.company_id), ...fiche.brouillons.map((d) => d.company_id), ...fiche.devis.map((q) => q.company_id), ...redigees])]
     .filter((cid): cid is string => Boolean(cid) && actives.has(cid!))
     .sort((a, b) => (noteDe.get(b) ?? -1) - (noteDe.get(a) ?? -1) || (score.get(b)?.score ?? 0) - (score.get(a)?.score ?? 0));
   // Les mieux notées d'abord (la raison de la note est dans « Notes par entreprise »).
@@ -863,7 +876,7 @@ function PourVosEntreprises({
                   {offre ? "Ouvrir l'offre" : appel ? "Voir l'appel" : appelOuvert ? (d.outcome === "pas_joint" ? "Préparer le rappel" : "Préparer l'appel") : "Ouvrir la lettre"}
                 </Link>
               ) : !d && redigees.has(cid) ? (
-                <p className="inline-flex min-h-12 items-center text-courant font-semibold text-encre-2">{offre ? "L'offre se rédige…" : "La lettre se rédige…"}</p>
+                <p className="inline-flex min-h-12 items-center text-courant font-semibold text-encre-2">{phraseEnRedaction(offre, noms.get(cid) ?? "votre entreprise")}</p>
               ) : !ferme && !d && !(message && !offre) && ligne?.etape !== "devis" && ligne?.etape !== "signe" ? (
                 // Au devis (ou signé), plus de lettre à préparer : le chantier a dépassé ce stade.
                 <>

@@ -121,7 +121,8 @@ test("bordereau rempli : seules les cases de prix prévues changent ; le compte 
     ["E9", "La case contient déjà une valeur de l'adjudicateur."],
   ]);
   assert.deepEqual(r.feuilles, ["Feuille « Page de garde » : non lue, en-tête non reconnu (il faut « Désignation » et « Quantité »)."]);
-  assert.equal(r.resume, "2 prix mis, 3 cases laissées vides, 2 cases déjà remplies par l'adjudicateur, 1 à vérifier");
+  // Tour 13, 4 : la ligne non lue comme un poste est comptée à part, jamais avec les cases laissées vides.
+  assert.equal(r.resume, "2 prix mis, 2 cases laissées vides, 2 cases déjà remplies par l'adjudicateur, 1 ligne non lue comme un poste (masquée, sans quantité…), 1 à vérifier");
   assert.equal(r.conseil, CONSEIL);
   assert.equal(r.conseil, "Ouvrez le fichier dans Excel, relisez, enregistrez, puis déposez : les totaux se recalculent à l'ouverture.");
 
@@ -197,7 +198,7 @@ test("S2 (T10), A4 : un prix à 0 laisse la case vide ; le prix exact (jusqu'à 
   ]);
   assert.deepEqual(r.vides.map((v) => [v.case, v.raison]), [
     ["E2", "Sans prix : à chiffrer par vous."],
-    ["E4", "Prix hors limites : à vérifier et à remplir par vous."],
+    ["E4", "Prix au-dessus de 10 000 000 CHF par unité : à vérifier et à remplir par vous."],
     ["E8", "Prix plus petit que 0,0001 : à vérifier et à remplir par vous."],
   ]);
   assert.equal(caseXml(r.fichier!, "E7"), '<c r="E7"><v>0.024</v></c>', "jamais arrondi au centime");

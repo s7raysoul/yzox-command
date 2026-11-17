@@ -142,3 +142,34 @@ test("étape 11 : le dernier chiffrage a échoué, la raison de la base telle qu
   assert.equal(detailFamille("offres_a_preparer", [l], "2026-11-16"), `Essai · ${raison}`);
   assert.ok(!estDernierEchec(ligne("offres_a_preparer", 1, { bordereau: "chiffre" })));
 });
+
+// Dernier tour du lot 4 : la deuxième lettre par la poste dans « Vos lettres et offres » (lignes simulées, comme la base les
+// rendra avec la migration 20261117330000 : relance_postale_id, relance_sorte et partie_sorte « relance_postale »).
+test("lot 4 : une deuxième lettre mène à son écran ; à imprimer, avec les autres lettres", async () => {
+  const { cleLigne } = await import("./vos-lettres");
+  const rp = { relance_postale_id: "r1", canal: "courrier", envoye_le: "2026-11-05T09:00:00Z" };
+  const aCompleter = ligne("a_relancer", 1, { ...rp, relance_sorte: "relance_postale" });
+  const aImprimer = ligne("lettres_a_imprimer", 1, rp);
+  const imprimee = ligne("est_elle_partie", 1, { ...rp, partie_sorte: "relance_postale", envoi_non_confirme: true });
+  assert.equal(lienLigne(aCompleter), "/chantiers/p1/lettre/c1/relance/r1");
+  assert.equal(lienLigne(imprimee), "/chantiers/p1/lettre/c1/relance/r1");
+  assert.equal(lienLigne(aImprimer), "/lettres-a-imprimer");
+  assert.equal(titreFamille("est_elle_partie", [imprimee]), "Deuxième lettre : est-elle postée ?");
+  assert.equal(titreFamille("lettres_a_imprimer", [aImprimer]), "Deuxième lettre à imprimer");
+  assert.equal(detailFamille("a_relancer", [aCompleter], "2026-11-17"), "Commune 1 · deuxième lettre à compléter");
+  assert.equal(detailFamille("est_elle_partie", [imprimee], "2026-11-17"), "Commune 1 · deuxième lettre imprimée, pas encore dite postée");
+  // La lettre et sa deuxième lettre ne se confondent jamais dans une liste.
+  assert.notEqual(cleLigne(aCompleter), cleLigne(ligne("a_relancer", 1)));
+  // Sans la colonne (la base d'avant) : la ligne reste celle de la lettre.
+  assert.equal(lienLigne(ligne("a_relancer", 1)), "/chantiers/p1/lettre/c1?depuis=accueil");
+});
+
+// Relecture finale du lot 4 (point 7) : une troisième lettre ne s'appelle pas « Deuxième lettre » (numéro rendu par la base).
+test("lot 4 : la lettre de relance porte son numéro sur l'accueil", () => {
+  const rp = (n: number | null, famille: string) => ligne(famille, 1, { relance_postale_id: "r3", relance_postale_numero: n, canal: "courrier" });
+  assert.equal(titreFamille("lettres_a_imprimer", [rp(3, "lettres_a_imprimer")]), "Troisième lettre à imprimer");
+  assert.equal(titreFamille("est_elle_partie", [rp(4, "est_elle_partie")]), "Lettre de relance n° 4 : est-elle postée ?");
+  assert.equal(detailFamille("a_relancer", [rp(3, "a_relancer")], "2026-11-17"), "Commune 1 · troisième lettre à compléter");
+  // Sans le numéro (la base d'avant) : la deuxième lettre.
+  assert.equal(titreFamille("lettres_a_imprimer", [rp(null, "lettres_a_imprimer")]), "Deuxième lettre à imprimer");
+});

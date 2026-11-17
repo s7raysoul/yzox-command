@@ -143,10 +143,22 @@ export function SaReponse({
         </div>
       ) : (
         <>
-          <div className="flex items-start gap-3.5 border-t border-filet px-[18px] py-2.5">
-            <CalendarClock aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2 text-encre-2" />
+          {/* Centré : « Changer » (48 px de haut) sur la ligne de la date, pas en dessous (vu au navigateur, étape 15, à 1440). */}
+          <div className="flex items-center gap-3.5 border-t border-filet px-[18px] py-2.5">
+            <CalendarClock aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2" />
             <div className="min-w-0 flex-1 text-courant">
-              <p className="font-semibold">{relance ? `${parAppel ? "Rappeler" : "Relancer"} le ${jourLong(relance)}` : parAppel ? "Pas de rappel prévu" : "Pas de relance prévue"}</p>
+              {/* Une date passée se dit comme un retard (vu au navigateur, étape 14 : « Relancer le dimanche 15 novembre » le 17). */}
+              <p className={cn("font-semibold", relance && relance < jour && "text-presse")}>
+                {relance
+                  ? relance < jour
+                    ? `${parAppel ? "À rappeler" : "À relancer"} depuis le ${jourLong(relance)}`
+                    : `${parAppel ? "Rappeler" : "Relancer"} le ${jourLong(relance)}`
+                  : parAppel
+                    ? "Pas de rappel prévu"
+                    : "Pas de relance prévue"}
+              </p>
+              {/* La trace d'un appel de relance sans réponse (« Pas joignable le 17 nov. »), vu au navigateur : elle était cachée. */}
+              {note && <p className="text-second text-encre-2">{note}</p>}
             </div>
             <button
               type="button"

@@ -1,7 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { supprimerDuStockage } from "@/lib/stockage";
 import { after } from "next/server";
+import { depotValide } from "@/estimates/ajout-serie";
 import { PRICE_BUCKET } from "@/estimates/library";
 import { OFFRE_DEPOSEE_CHIFFRAGE, offreDeposee } from "@/estimates/run";
 import { apresLeDepot, refusAvantLeDepot, rendreLaReservation, reserverChiffrage } from "@/estimates/reservation";
@@ -14,7 +16,7 @@ import { startJob, type JobType } from "@/jobs/run";
 import { gardePourEntreprise } from "@/offers/create";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { MAX_QUOTE_COMPANIES, planFolder } from "@/quotes/limits";
-import { clientACreer, clientPourLeDevis, type ClientSaisi } from "@/quotes/carnet";
+import { clientACreer, poserClientDuDevis, preparerClientDuDevis, retirerFicheCreee, type ClientSaisi } from "@/quotes/carnet";
 import { joindrePlans } from "@/quotes/plans-joints";
 import { lienDuDevis } from "@/quotes/lien-du-devis";
 import { resolveQuoteSite } from "@/quotes/site";
@@ -109,17 +111,7 @@ export async function startEstimate(projectId: string, companyId: string, path: 
   // Tout ce qui suit passe par la clé de service (et retire le fichier en cas de refus) : un compte hors de l'équipe s'arrête ici.
   const refus = await refusHorsEquipe(supabase, user.id);
   if (refus) return { error: refus };
-  const [folder, kind, unique, name, ...rest] = String(path ?? "").split("/");
-  const validPath =
-    UUID_RE.test(projectId) &&
-    folder === projectId &&
-    kind === "chiffrage" &&
-    UUID_RE.test(unique ?? "") &&
-    /^[\w.-]+$/.test(name ?? "") &&
-    name !== "." &&
-    name !== ".." &&
-    rest.length === 0;
-  if (!validPath) return { error: "Fichier invalide : déposez-le à nouveau." };
+  if (!depotValide(projectId, path)) return { error: "Fichier invalide : déposez-le à nouveau." };
   // Une offre déposée : son chiffrage ne se relance plus ; un chiffrage déjà en cours : refusé (un seul à la fois), réservé
   // avant le départ de la tâche.
   const admin = createAdminClient();
@@ -144,7 +136,7 @@ export async function startEstimate(projectId: string, companyId: string, path: 
     }
   }
   // Tâche refusée : le fichier déposé ne sera jamais lu, on le retire tout de suite.
-  if (result.error) await createAdminClient().storage.from(PRICE_BUCKET).remove([path]);
+  if (result.error) await supprimerDuStockage(createAdminClient().storage.from(PRICE_BUCKET), [path], "dépôt de chiffrage refusé");
   return result;
 }
 
@@ -211,14 +203,17 @@ export async function startQuotes(
   const created: { quoteId: string; folder: string }[] = [];
   // Devis gardés : lecture lancée, ou passés en échec quand une autre lecture du groupe était déjà partie.
   const kept = new Set<string>();
+  // Fiche du carnet créée pour ces devis : retirée si aucun devis n'est gardé (jamais une fiche orpheline).
+  let ficheCreee: string | null = null;
 
   try {
     if (ids.some((id) => !UUID_RE.test(id)) || new Set(ids).size !== ids.length) return { error: "Entreprise introuvable." };
     if (ids.length > MAX_QUOTE_COMPANIES) return { error: `${MAX_QUOTE_COMPANIES} entreprises au maximum.` };
-    // Client du carnet : sa fiche remplace ce qui a été tapé pour le client (nom, e-mail, adresse), avant les contrôles.
-    const carnet = await clientPourLeDevis(supabase, user.id, { clientId: input?.clientId, nouveauClient: clientACreer(input ?? {}) });
-    if (carnet && "error" in carnet) return { error: carnet.error };
-    if (carnet) input = { ...input, clientName: carnet.fiche.name, clientEmail: carnet.fiche.email ?? "", clientAddress: carnet.fiche.address ?? "" };
+    // Client du carnet, préparé sans rien écrire : une fiche choisie remplace ce qui a été tapé (nom, e-mail, adresse) avant
+    // les contrôles ; une fiche à poser ne l'est qu'après eux (saisie, clé de l'IA, plans), juste avant les devis.
+    const prepare = await preparerClientDuDevis(supabase, { clientId: input?.clientId, nouveauClient: clientACreer(input ?? {}) });
+    if (prepare && "error" in prepare) return { error: prepare.error };
+    if (prepare && "clientId" in prepare) input = { ...input, clientName: prepare.fiche.name, clientEmail: prepare.fiche.email ?? "", clientAddress: prepare.fiche.address ?? "" };
     const invalid = checkQuoteInput(input);
     if (invalid) return { error: invalid };
     // Vérifiée avant les copies : sans clé, aucune lecture ne partirait.
@@ -266,6 +261,13 @@ export async function startQuotes(
     }
     const listed = await listPlans(admin, folder);
     if ("error" in listed) return { error: listed.error };
+
+    // Tous les contrôles sont passés : la fiche est posée (réutilisée si elle concorde, sinon créée), une pour tous les devis.
+    const pose = prepare ? await poserClientDuDevis(supabase, user.id, prepare) : null;
+    if (pose && "error" in pose) return { error: pose.error };
+    if (pose?.cree) ficheCreee = pose.clientId;
+    const carnet = pose;
+    if (carnet) input = { ...input, clientName: carnet.fiche.name, clientEmail: carnet.fiche.email ?? "", clientAddress: carnet.fiche.address ?? "" };
 
     const storage = admin.storage.from(PRICE_BUCKET);
     const groupId = single ? null : crypto.randomUUID();
@@ -328,6 +330,8 @@ export async function startQuotes(
     for (const f of new Set([folder, ...copies])) {
       if (!live.has(f)) await removePlanFolder(admin, f);
     }
+    // Aucun devis gardé : la fiche créée pour eux part aussi (une fiche réutilisée, elle, reste).
+    if (ficheCreee && kept.size === 0) await retirerFicheCreee(supabase, ficheCreee);
   }
 }
 

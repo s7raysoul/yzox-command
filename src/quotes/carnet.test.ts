@@ -38,6 +38,8 @@ function fauxClient(tables: Record<string, Ligne[]>, inserees: Ligne[] = []) {
         select: () => b,
         eq: (k: string, v: unknown) => (filtres.push([k, v]), b),
         is: (k: string, v: unknown) => (filtres.push([k, v]), b),
+        order: () => b,
+        range: () => b,
         update: (v: Ligne) => ((valeurs = v), b),
         insert: (v: Ligne) => (inserees.push(v), (tables[table] ??= []).push({ id: "nouveau", ...v }), b),
         maybeSingle: async () => ({ data: vises()[0] ?? null, error: null }),
@@ -88,4 +90,37 @@ test("nouveau devis (avec ou sans plans) : le client du carnet, ou un nouveau cl
   const nouveau = await clientPourLeDevis(fauxClient(tables, inserees), "u1", { nouveauClient: { name: "(Essai) Nouveau" } });
   assert.equal(nouveau && "clientId" in nouveau ? nouveau.clientId : null, "nouveau");
   assert.deepEqual(inserees, [{ name: "(Essai) Nouveau", created_by: "u1" }]);
+});
+
+test("carnet, doublons : même nom (sans majuscules, accents ni espaces) ET même e-mail ou même téléphone = la même fiche ; sinon une nouvelle", async () => {
+  const { ficheQuiConcorde, telephoneComparable } = await import("./carnet");
+  const fiches = [
+    { id: "f1", name: "(Essai) Jean  Dupont", email: "jean.dupont@example.invalid", phone: null },
+    { id: "f2", name: "(essai) Jean Dupont", email: null, phone: "+41 79 123 45 67" },
+  ];
+  assert.equal(ficheQuiConcorde(fiches, { name: "(Essai) JEAN DUPONT", email: "Jean.Dupont@example.invalid" })?.id, "f1");
+  assert.equal(ficheQuiConcorde(fiches, { name: "(Essai) Jéan Dupont", phone: "079 123 45 67" })?.id, "f2");
+  // Le nom seul ne suffit pas : deux « Dupont » peuvent exister.
+  assert.equal(ficheQuiConcorde(fiches, { name: "(Essai) Jean Dupont" }), null);
+  assert.equal(ficheQuiConcorde(fiches, { name: "(Essai) Jean Dupont", email: "autre@example.invalid" }), null);
+  assert.equal(ficheQuiConcorde(fiches, { name: "(Essai) Paul Dupont", email: "jean.dupont@example.invalid" }), null);
+  assert.equal(telephoneComparable("+41 79 123 45 67"), "0791234567");
+  assert.equal(telephoneComparable("0041 79 123 45 67"), "0791234567");
+});
+
+test("carnet : la fiche à créer n'est que contrôlée d'abord ; posée ensuite, elle réutilise la fiche qui concorde", async () => {
+  const { poserClientDuDevis, preparerClientDuDevis } = await import("./carnet");
+  const tables: Record<string, Ligne[]> = { clients: [{ id: "f1", name: "(Essai) Marie Exemple", email: "marie@example.invalid", phone: null, address: null }] };
+  const inserees: Ligne[] = [];
+  const base = fauxClient(tables, inserees);
+  const prepare = await preparerClientDuDevis(base, { nouveauClient: { name: "(essai) marie  exemple", email: "MARIE@example.invalid" } });
+  assert.ok(prepare && "aPoser" in prepare);
+  assert.deepEqual(inserees, []);
+  assert.deepEqual(await preparerClientDuDevis(base, { nouveauClient: { name: "(Essai) X", email: "pas-un-email" } }), { error: "L'e-mail n'est pas valide." });
+  const pose = await poserClientDuDevis(base, "u1", prepare);
+  assert.ok("clientId" in pose);
+  assert.deepEqual([pose.clientId, pose.cree, inserees.length], ["f1", false, 0]);
+  const autre = await poserClientDuDevis(base, "u1", { aPoser: { name: "(Essai) Marie Exemple", email: "autre@example.invalid" } });
+  assert.ok("clientId" in autre);
+  assert.deepEqual([autre.cree, inserees.length], [true, 1]);
 });

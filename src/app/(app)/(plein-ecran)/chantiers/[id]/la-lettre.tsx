@@ -150,7 +150,7 @@ function UneLettre({
           montant={d.outcome_amount}
         />
         <Link href={href} className="flex min-h-12 items-center px-[18px] text-courant font-bold text-action-texte hover:underline">
-          Voir la lettre envoyée
+          {poste ? "Voir la lettre postée" : "Voir la lettre envoyée"}
         </Link>
       </Carte>
     );

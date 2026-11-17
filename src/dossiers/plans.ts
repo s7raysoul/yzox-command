@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { PRICE_BUCKET } from "@/estimates/library";
+import { supprimerDuStockage } from "@/lib/stockage";
 import type { Database } from "@/lib/database.types";
 import { storageName } from "@/lib/storage-name";
 import { UUID_RE } from "@/lib/validation";
@@ -96,7 +97,7 @@ export async function keepDossierPlans(admin: Client, projectId: string, files: 
   if (rows.length > 0) {
     const { data: inserted, error } = await admin.from("project_plan_files").insert(rows).select("created_at");
     if (error || !inserted?.length) {
-      await storage.remove(rows.map((r) => r.path));
+      await supprimerDuStockage(storage, rows.map((r) => r.path), "plans du dossier : copie annulée");
       for (const file of kept) skip(file.report, "non gardé pour les devis : enregistrement impossible");
       return { kept: 0 };
     }
@@ -112,7 +113,7 @@ export async function keepDossierPlans(admin: Client, projectId: string, files: 
     ? replaced.lt("created_at", insertedAt).not("path", "like", `${ROOT}/${projectId}/${unique}/%`)
     : replaced.in("id", (before ?? []).map((p) => p.id))
   ).select("path");
-  if (previous?.length) await storage.remove(previous.map((p) => p.path));
+  if (previous?.length) await supprimerDuStockage(storage, previous.map((p) => p.path), "plans du dossier : anciens remplacés");
   return { kept: rows.length };
 }
 
@@ -158,7 +159,7 @@ export async function cleanupDossierPlans(admin: Client) {
     .delete()
     .lt("created_at", new Date(now - PLAN_RETENTION_DAYS * 86_400_000).toISOString())
     .select("path");
-  if (expired?.length) await storage.remove(expired.map((e) => e.path));
+  if (expired?.length) await supprimerDuStockage(storage, expired.map((e) => e.path), "plans du dossier : trop anciens");
 
   let removed = 0;
   const { data: projects } = await storage.list(ROOT, { limit: 1000 });
@@ -175,7 +176,7 @@ export async function cleanupDossierPlans(admin: Client) {
       const newest = Math.max(0, ...(files ?? []).map((f) => Date.parse(f.created_at ?? "") || 0));
       if (now - newest < ORPHAN_MS) continue;
       const paths = (files ?? []).filter((f) => f.id).map((f) => `${folder}/${f.name}`);
-      if (paths.length > 0) await storage.remove(paths);
+      if (paths.length > 0) await supprimerDuStockage(storage, paths, "plans du dossier : retirés");
       removed++;
     }
   }

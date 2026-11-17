@@ -177,3 +177,19 @@ test("répondre à la question d'un client : boîte non réglée refusée, puis 
   const { error: yz } = await admin.from("quote_message_replies").update({ body: "Autre. [Essai]" }).eq("id", p.replyId);
   assert.equal(yz?.code, "YZ017");
 });
+
+test("montant final contre la base : écrit et relu, avec ou sans les colonnes de la trace (migration 20261117260000)", { skip: !ACTIF && "base locale seulement (BASE_LOCALE=1)" }, async () => {
+  const { lireSuivi, noterSigneSurPapier, noterSuivi } = await import("./papier");
+  const { data: colonne } = await admin.from("quotes").select("outcome_amount_origine").limit(1);
+  const traceEnBase = colonne !== null;
+  const d = await nouveau("montant final");
+  const { data: utilisateur } = await equipe.auth.getUser();
+  assert.ok("companyId" in (await noterSuivi(equipe, d.id, { montantFinal: "2500", note: "(Essai)" })));
+  const lu = await lireSuivi(equipe, d.id);
+  assert.equal(lu?.montantFinal, 2500);
+  assert.equal(lu?.origineMontant, traceEnBase ? "saisi" : null);
+  assert.ok("companyId" in (await noterSigneSurPapier(equipe, utilisateur.user!.id, d.id, { date: new Date().toISOString().slice(0, 10) })));
+  const signe = await lireSuivi(equipe, d.id);
+  assert.equal(signe?.montantFinal, 1000);
+  assert.equal(signe?.origineMontant, traceEnBase ? "envoi" : null);
+});

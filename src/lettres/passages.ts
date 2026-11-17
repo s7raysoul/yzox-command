@@ -105,7 +105,9 @@ export function retirerSignatureDouble(corps: string, signature: string): { text
 export type DejaSu = {
   /** Les textes de la lettre tels qu'ils sont (objet, texte de l'e-mail, lettre). */
   textes: string[];
-  carte: { telephone?: string | null; email?: string | null; signataire?: string | null; fonction?: string | null; localite?: string | null; adresse?: string | null };
+  carte: { telephone?: string | null; email?: string | null; signataire?: string | null; fonction?: string | null; localite?: string | null; adresse?: string | null; raisonSociale?: string | null };
+  /** La lettre est partie (ou postée) : une note « avant l'envoi » ne vaut plus (étape 14, N2). */
+  partie?: boolean;
   destinataire: { email?: string | null; nom?: string | null; adresse?: string | null; telephone?: string | null };
 };
 
@@ -120,6 +122,8 @@ export function notesEncoreVraies(notes: readonly string[], su: DejaSu): string[
   const tout = su.textes.join("\n");
   return notes.filter((note) => {
     const n = note.toLowerCase();
+    // Partie : ce qui était à vérifier avant l'envoi ne l'est plus.
+    if (su.partie && /avant (l'envoi|de l'envoyer|d'envoyer|de la poster|l'impression)/.test(n)) return false;
     // Un passage cité qui n'est plus dans le texte.
     // (La marque « [Essai] » d'une lettre d'essai n'est pas un passage.)
     const cites = [...note.matchAll(/\[[^\]\n]{1,200}\]/g)].map((m) => m[0]).filter((c) => c.toLowerCase() !== "[essai]");
@@ -137,6 +141,7 @@ export function notesEncoreVraies(notes: readonly string[], su: DejaSu): string[
     if (/signataire|signature|qui signe/.test(n) && plein(su.carte.signataire)) return false;
     if (/fonction/.test(n) && plein(su.carte.fonction)) return false;
     if (/localit[ée]|lieu de base/.test(n) && plein(su.carte.localite)) return false;
+    if (/raison sociale|nom exact de l'entreprise/.test(n) && plein(su.carte.raisonSociale)) return false;
     return true;
   });
 }

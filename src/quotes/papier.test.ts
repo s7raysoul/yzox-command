@@ -60,7 +60,9 @@ test("le suivi : note interne et montant final, lus et écrits (une clé absente
   assert.deepEqual(await noterSuivi(fausseBase(d), Q, { note: "  Rappeler en janvier (Essai)  " }), { companyId: "c1" });
   assert.deepEqual([d.outcome_note, d.outcome_amount], ["Rappeler en janvier (Essai)", 100]);
   await noterSuivi(fausseBase(d), Q, { montantFinal: "2'000" });
-  assert.deepEqual(await lireSuivi(fausseBase(d), Q), { note: "Rappeler en janvier (Essai)", montantFinal: 2000, signeSurPapierLe: null });
+  // Le montant tapé est une saisie : son origine et son moment reviennent avec lui (formes-base.md, u).
+  const lu = await lireSuivi(fausseBase(d), Q);
+  assert.deepEqual({ ...lu, montantSaisiLe: typeof lu?.montantSaisiLe }, { note: "Rappeler en janvier (Essai)", montantFinal: 2000, origineMontant: "saisi", montantSaisiLe: "string", signeSurPapierLe: null });
   assert.deepEqual(await noterSuivi(fausseBase(d), Q, { montantFinal: "beaucoup" }), { error: "Montant invalide : indiquez un montant en CHF, par exemple 2'098.35." });
 });
 
@@ -97,4 +99,13 @@ test("signé sur papier : la prochaine relance est effacée avec la signature, e
   const accept = readFileSync(join(process.cwd(), "src/quotes/accept.ts"), "utf8");
   const apres = accept.slice(accept.indexOf('admin.rpc("accept_quote_signed"'));
   assert.match(apres, /\.update\(\{ next_action_on: null \}\)\s*\.eq\("id", quote\.id\)/);
+});
+
+test("accept.ts ne prétend pas que la base efface déjà la prochaine relance : le code l'efface, en attendant 20261117260000", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const accept = readFileSync(join(process.cwd(), "src/quotes/accept.ts"), "utf8");
+  assert.doesNotMatch(accept, /la base le fera aussi, 240000/);
+  assert.match(accept, /La base ne l'efface pas encore/);
+  assert.match(accept, /\.update\(\{ next_action_on: null \}\)/);
 });

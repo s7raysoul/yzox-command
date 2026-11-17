@@ -2,6 +2,7 @@ import ExcelJS from "exceljs";
 import { VAT_RATE } from "./positions";
 import type { QuoteDocument } from "./document";
 import { libelleRabais, phraseEscompte } from "./ecriture";
+import { ligneRabaisOptions } from "./lignes-totaux";
 import { uniteDuClient } from "./ecriture";
 
 const HEADERS = ["CFC", "Désignation", "Quantité", "Unité", "Prix unitaire CHF", "Total CHF"];
@@ -116,6 +117,10 @@ export async function buildQuoteXlsx(doc: QuoteDocument) {
   (firstTotal ?? net).eachCell({ includeEmpty: true }, (cell) => (cell.border = { top: { style: "thin" } }));
   // Escompte : écrit sous le total, sans le changer.
   if (doc.totals.escompte) sheet.addRow(["", phraseEscompte(doc.totals.escompte)]).getCell(2).alignment = { wrapText: true, vertical: "top" };
+  // Rabais en pour cent et options : il vaut aussi pour les options choisies (décision du patron du 17.11.2026), dit au même
+  // endroit que sur le PDF et la page du client ; sinon rien ne change dans le fichier.
+  const rabaisOptions = ligneRabaisOptions(doc.remise, doc.options.length);
+  if (rabaisOptions) sheet.addRow(["", rabaisOptions]).getCell(2).alignment = { wrapText: true, vertical: "top" };
 
   // Options : bloc à part, hors du total ; le client les choisit en acceptant le devis en ligne.
   if (doc.options.length > 0) {

@@ -227,3 +227,21 @@ test("tout crochet compte (20261116160000) : « [Nom du signataire] » se rempli
   // Le jeton attendu à ce rang n'y est plus (texte changé) : rien.
   assert.equal(remplirTrou(content, { champ: "email_body", indice: null, rang: 4, jeton: "[Fonction]" }, "x"), null);
 });
+
+test("tour 13, 7 : les passages d'une offre comptés comme la base (content_holes : lettre, méthodologie, références, pièces, questions)", async () => {
+  const { passagesDeLOffre } = await import("./holes");
+  const content = {
+    cover_letter: "Objet : [Essai] Salle\n\nMadame, Monsieur,\n\nNous sommes [à compléter : raison sociale], [à compléter : localité de l'entreprise].\n\n[à compléter : pièces jointes à l'offre]",
+    approach: "Organisation : [à compléter : chef de chantier].",
+    references_intro: "Voir [ici](https://exemple.invalid) et [1].",
+    documents_checklist: [
+      { item: "Attestation [à compléter : caisse AVS]", status: "a_preparer", note: "[note non comptée]" },
+      { item: "Extrait du registre", status: "dans_le_profil", note: "" },
+    ],
+    questions: ["Le délai [à compléter : date] est-il ferme ?", "Sans passage."],
+    email_subject: "[ne compte pas pour une offre]",
+    email_body: "",
+  };
+  // Les verdicts de la base locale (content_holes(…, 'offre'), lu en lecture seule le 17.11.2026) : 6, dont 3 dans la lettre.
+  assert.deepEqual(passagesDeLOffre(content), { total: 6, parChamp: { cover_letter: 3, approach: 1, documents_checklist: 1, questions: 1 } });
+});

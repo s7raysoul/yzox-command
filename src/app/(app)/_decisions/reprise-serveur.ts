@@ -37,8 +37,22 @@ export async function defaireDecisions(supabase: Client, projectId: string, pour
   if (r.ok) return { n: 1, erreur: false };
   console.error("Remettre à trier : retrait refusé par la base", { projectId, code: r.code });
   if (r.code === "P0002") return { n: 0, erreur: false, retrie: true };
+  // Un refus arrivé sans code (un refus accentué de la base, refus-de-la-base.md) : « rien à reprendre » et un vrai refus se
+  // ressemblent ; l'état relu tranche. Plus aucune décision à retirer : le chantier est déjà retrié, rien n'a échoué.
+  if (!r.code && (await plusRienARetirer(supabase, projectId, pour))) return { n: 0, erreur: false, retrie: true };
   // 55000 (une lettre partie, un message commun, un devis…) : la phrase claire de retirerDecisionTri remonte telle quelle.
   return { n: 0, erreur: true, ...(r.code === "55000" ? { message: r.error } : {}) };
+}
+
+/** Plus aucune décision à retirer (pour cette entreprise, ou pour tout le chantier) ; false dans le doute (lecture manquée). */
+async function plusRienARetirer(supabase: Client, projectId: string, pour: string | null): Promise<boolean> {
+  const parEntreprise = supabase.from("project_company_triage").select("id", { count: "exact", head: true }).eq("project_id", projectId);
+  const [{ count, error }, chantier] = await Promise.all([
+    pour ? parEntreprise.eq("company_id", pour) : parEntreprise,
+    pour ? Promise.resolve({ data: null, error: null }) : supabase.from("project_triage").select("decision").eq("project_id", projectId).maybeSingle(),
+  ]);
+  if (error || chantier.error) return false;
+  return (count ?? 0) === 0 && !chantier.data;
 }
 
 /** Supprime les lignes données une par une, à la date de modification relue ; rend le nombre supprimé (une erreur arrête). */

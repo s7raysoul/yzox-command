@@ -168,6 +168,16 @@ export async function annulerGesteTri(supabase: Client, geste: string): Promise<
   };
 }
 
+/**
+ * Plus aucune ligne d'entreprise à ce geste (ni par son geste, ni par sa liasse) : il est déjà défait ou remplacé (ce que
+ * tri_annuler_geste dit par P0002 « rien à annuler »). Pour un refus arrivé sans code ; false dans le doute (lecture manquée).
+ */
+export async function gesteDejaDefait(supabase: Client, geste: string): Promise<boolean> {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(geste)) return false;
+  const { count, error } = await supabase.from("project_company_triage").select("id", { count: "exact", head: true }).or(`geste.eq.${geste},liasse.eq.${geste}`);
+  return !error && (count ?? 0) === 0;
+}
+
 export type MisDeCote = { ok: true; liasse: string | null; n: number; lignes: number; ignores: number };
 
 /** Met de côté en bloc un groupe du Tri, pour ces entreprises (null : toutes celles du chantier encore dans le groupe). */

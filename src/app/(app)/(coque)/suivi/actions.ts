@@ -7,6 +7,7 @@ import { UUID_RE, isIsoDay } from "@/lib/validation";
 import { OUTCOME_CODES, nextMilestones, nextQuoteMilestones, parseChf, type OutcomeState } from "@/offers/outcomes";
 import { isSignedOnline } from "@/quotes/amounts";
 import { refusDuSuivi } from "@/quotes/garde-envoi";
+import { avecTrace, montantChange, traceDeSaisie } from "@/quotes/montant-final";
 
 type OutcomeFields = { outcome: string; outcome_amount: number | null; outcome_note: string | null; next_action_on: string | null };
 
@@ -87,7 +88,7 @@ export async function updateQuoteOutcome(quoteId: string, _prev: OutcomeState, f
 
   const { data: quote } = await supabase
     .from("quotes")
-    .select("company_id, outcome, sent_at, sent_version, replied_at, quoted_at, accepted_at, accepted_version, signed_on_paper_on")
+    .select("company_id, outcome, outcome_amount, sent_at, sent_version, replied_at, quoted_at, accepted_at, accepted_version, signed_on_paper_on")
     .eq("id", quoteId)
     .maybeSingle();
   if (!quote) return { error: "Devis introuvable." };
@@ -101,10 +102,16 @@ export async function updateQuoteOutcome(quoteId: string, _prev: OutcomeState, f
   const now = new Date().toISOString();
   // Même règle que pour les envois : la date du gain noté à la main reste celle du passage à « Gagné ».
   const stamp = quote.outcome === "gagne" && form.fields.outcome === "gagne" ? {} : { outcome_updated_at: now };
-  const { error } = await supabase
-    .from("quotes")
-    .update({ ...fields, ...stamp, ...nextQuoteMilestones(quote, form.fields.outcome, now) })
-    .eq("id", quoteId);
+  // Un montant changé ici est une saisie à la main (gardée aux envois suivants, datée) ; le même montant réenregistré tel
+  // quel par la feuille ne change pas son origine (formes-base.md, u).
+  const change = "outcome_amount" in fields && montantChange(quote.outcome_amount, fields.outcome_amount ?? null);
+  const trace = change ? traceDeSaisie(fields.outcome_amount ?? null) : {};
+  const { error } = await avecTrace((garder) =>
+    supabase
+      .from("quotes")
+      .update({ ...fields, ...stamp, ...nextQuoteMilestones(quote, form.fields.outcome, now), ...(garder ? trace : {}) })
+      .eq("id", quoteId),
+  );
   if (error) return { error: "Enregistrement impossible." };
   revalidatePath("/suivi");
   revalidatePath("/statistiques");

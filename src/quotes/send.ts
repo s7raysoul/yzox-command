@@ -33,7 +33,7 @@ import { storeAcceptToken } from "./signals";
 import { decryptSecret, encryptSecret } from "@/lib/crypto";
 import { sansLeLien } from "./lien-reserve";
 import { reservationDeLaLigne } from "./reservation-lue";
-import { montantApresEnvoi } from "./montant-final";
+import { colonneAbsente, montantApresEnvoi, origineLue } from "./montant-final";
 import { resolveQuoteSite } from "./site";
 
 // Envoi d'un devis sur plans au client, par e-mail, par un lien de signature que le patron partage lui-même, ou remis en
@@ -131,8 +131,13 @@ async function recordSent(
       .order("sent_at", { ascending: false })
       .limit(1)
       .maybeSingle();
-    const outcome_amount = montantApresEnvoi(quote.outcome_amount, dernier ? dernier.total : quote.sent_at ? null : undefined, amount);
-    Object.assign(update, { outcome: "devis", outcome_amount, quoted_at: quote.quoted_at ?? now, outcome_updated_at: now });
+    // L'origine du montant (saisi, envoi, d'avant), lue à part : sans la colonne (migration pas appliquée), l'ancienne règle.
+    const { data: trace, error: traceIllisible } = await admin.from("quotes").select("outcome_amount_origine").eq("id", quote.id).maybeSingle();
+    const origine = colonneAbsente(traceIllisible) ? undefined : origineLue(trace?.outcome_amount_origine);
+    const m = montantApresEnvoi(quote.outcome_amount, origine, dernier ? dernier.total : quote.sent_at ? null : undefined, amount);
+    Object.assign(update, { outcome: "devis", outcome_amount: m.montant, quoted_at: quote.quoted_at ?? now, outcome_updated_at: now });
+    // L'origine n'est écrite que si la base a la colonne, et seulement quand le montant suit l'envoi (une saisie reste).
+    if (m.origine === "envoi" || (m.origine === null && origine !== undefined)) Object.assign(update, { outcome_amount_origine: m.origine, outcome_amount_saisi_le: null });
   }
   const { error } = await admin.from("quotes").update(update).eq("id", quote.id);
   // Refus de la base (devis signé YZ010, poste sans prix YZ012) : sa phrase, sinon le message technique.

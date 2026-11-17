@@ -2,7 +2,7 @@ import { Document, Font, Image, Page, StyleSheet, Text, View, renderToBuffer } f
 import type { Tables } from "@/lib/database.types";
 import { ADDRESS_WINDOW, mm } from "@/lib/envelope";
 import type { Logo } from "@/quotes/logo";
-import { appliquerFormule, decouperLettre } from "./mise-en-page";
+import { appliquerFormule, decouperLettre, regleDeLaLettre } from "./mise-en-page";
 
 export { ADDRESS_WINDOW } from "@/lib/envelope";
 
@@ -120,7 +120,7 @@ const MAX_RECIPIENT_LINES = 6;
 /** Contenu d'une lettre : en-tête de l'entreprise qui signe, destinataire, lieu et date du jour, texte et signature. */
 export function letterDocument(
   company: LetterCompany,
-  recipient: { name: string | null; address: string | null; civilite?: string | null; communes?: string[] },
+  recipient: { name: string | null; address: string | null; civilite?: string | null; communes?: string[]; partie?: boolean; /** La formule gardée au départ (depart_appel). */ formule?: string | null },
   coverLetter: string,
   logo: Logo | null,
   date: Date,
@@ -143,7 +143,9 @@ export function letterDocument(
   // enregistré ne change pas ; « Madame, Monsieur, » devient « Monsieur Dupont, » quand la civilité (enregistrée, sinon lue dans
   // le nom) et le nom du destinataire sont sûrs.
   const { subject, paragraphs: decoupes } = decouperLettre(coverLetter);
-  const paragraphs = appliquerFormule(decoupes, recipient.name, recipient.civilite, recipient.communes);
+  // La civilité choisie par le patron vaut (formule d'appel et politesse) ; une lettre partie se réimprime telle qu'elle est
+  // partie : la formule gardée à son départ, sinon (partie avant ce code) la règle d'avant (regleDeLaLettre).
+  const paragraphs = appliquerFormule(decoupes, recipient.name, recipient.civilite, recipient.communes, regleDeLaLettre({ partie: Boolean(recipient.partie), departAppel: recipient.formule }));
 
   return {
     logo,

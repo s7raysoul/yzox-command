@@ -87,7 +87,9 @@ export function DossierUpload({ projectId, replace = false }: { projectId: strin
         <Button size="sm" className={cn(!replace && "mt-4")}>
           Choisir les fichiers
         </Button>
-        <input ref={input} type="file" multiple accept={ACCEPT} className="hidden" onChange={(e) => setFiles([...(e.target.files ?? [])])} />
+        {/* Le message d'hydratation « caret-color » (vu au navigateur, lot 4) : ce champ caché n'a aucun style ; c'est le navigateur
+            (une extension, l'outil de capture) qui lui en pose un avant React. L'avertissement est retenu pour ce seul champ. */}
+        <input ref={input} type="file" multiple accept={ACCEPT} className="hidden" suppressHydrationWarning onChange={(e) => setFiles([...(e.target.files ?? [])])} />
       </div>
       <p className="text-small text-muted">Les plans du dossier (PDF et images) sont gardés 120 jours pour vos devis sur plans.</p>
 

@@ -191,3 +191,11 @@ test("« Mettre au courrier à poster » refusé aussi pour une enquête close o
   autre.project_contacts.push({ id: "m2", project_id: "p1", status: "a_imprimer", company_ids: ["c2"] });
   assert.equal((await mettreAuCourrier(fauxClient(autre), "d1")).message, "Ajoutée au courrier à poster.");
 });
+
+test("relecture finale, point 1 : « Oui, postée » garde la formule d'appel et la politesse imprimées, dans la même écriture", async () => {
+  const lettreCivile = "Madame, Monsieur,\n\nNous vous proposons nos services.\n\nVeuillez agréer, Madame, Monsieur, nos salutations distinguées.";
+  const tables = lettre({ status: "pret", recipient_name: "Claire Dupont", recipient_civilite: "madame", content: { cover_letter: lettreCivile } });
+  await noterPostee(fauxClient(tables), "d1");
+  assert.equal(ecritures.length, 1, "une seule écriture : le départ et ses formules ensemble");
+  assert.deepEqual([ecritures[0].status, ecritures[0].depart_appel, ecritures[0].depart_politesse], ["envoye", "Madame Dupont,", "Veuillez agréer, Madame, nos salutations distinguées."]);
+});

@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { applyPrices, type EstimatePosition } from "@/estimates/positions";
 import { CHIFFRAGE_REFAIT, lirePrixSaisis } from "@/estimates/saisie";
+import { enregistrerUnPrix, type PrixGarde } from "@/estimates/prix-un-par-un";
 import { OFFRE_DEPOSEE_CHIFFRAGE, offreDeposee } from "@/estimates/run";
 import type { Json } from "@/lib/database.types";
 import { requireUser } from "@/lib/auth";
@@ -43,4 +44,25 @@ export async function updateEstimatePrices(estimateId: string, _prev: ActionResu
 
   revalidatePath(`/projets/${estimate.project_id}`);
   return { message: "Prix enregistrés, totaux recalculés." };
+}
+
+/**
+ * Garde un seul prix, en quittant sa case (sans « Enregistrer ») : `cle` la clé du poste (feuille-ligne), `valeur` le texte
+ * tapé (vide : sans prix), `avant` le prix que l'écran montrait, `version` la date d'enregistrement que l'écran connaît. Rend
+ * la nouvelle version (à repasser pour le prix suivant), les totaux recalculés, et apresUnOui : le compte rendu est à relire.
+ */
+export async function enregistrerPrix(estimateId: string, cle: string, valeur: string, avant: number | null, version: string): Promise<PrixGarde | { error: string }> {
+  const { supabase } = await requireUser();
+  if (!UUID_RE.test(estimateId)) return { error: "Chiffrage introuvable." };
+  if (typeof cle !== "string" || !/^\d+-\d+$/.test(cle) || typeof valeur !== "string" || valeur.length > 40 || typeof version !== "string") return { error: CHIFFRAGE_REFAIT };
+  if (avant !== null && (typeof avant !== "number" || !Number.isFinite(avant))) return { error: CHIFFRAGE_REFAIT };
+  const r = await enregistrerUnPrix(supabase, { estimateId, cle, valeur, avant, version });
+  if (!("error" in r)) {
+    const { data } = await supabase.from("estimates").select("project_id, company_id").eq("id", estimateId).maybeSingle();
+    if (data) {
+      revalidatePath(`/projets/${data.project_id}`);
+      revalidatePath(`/chantiers/${data.project_id}/offre/${data.company_id}`);
+    }
+  }
+  return r;
 }

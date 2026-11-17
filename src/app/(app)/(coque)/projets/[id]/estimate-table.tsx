@@ -9,6 +9,8 @@ import { cn } from "@/components/ui/cn";
 import { FormMessage, checkClass } from "@/components/ui/field";
 import { formatAmount, formatQuantity } from "@/estimates/numbers";
 import type { Confidence } from "@/estimates/positions";
+import { PRIX_CHANGES_APRES_OUI, texteAEnregistrer, texteDuPrix } from "@/offres/bordereau-ecran";
+import { usePrixGardes } from "@/app/(app)/_offre/prix-gardes";
 import { updateEstimatePrices } from "./estimate-actions";
 
 /** Position allégée envoyée au navigateur (textes raccourcis). */
@@ -41,21 +43,39 @@ const priceInputClass =
   "ml-auto block h-10 w-28 rounded-[8px] border border-line-strong bg-surface px-2 text-right text-base text-fg tabular-nums transition-colors " +
   "placeholder:text-muted hover:border-faint focus:border-accent focus:ring-[3px] focus:ring-accent/25 focus:outline-none pointer-fine:lg:h-8 lg:text-small";
 
-/** Tableau du chiffrage : prix unitaires modifiables, totaux recalculés par le serveur à l'enregistrement. */
+/**
+ * Tableau du chiffrage : prix unitaires modifiables, totaux recalculés par le serveur à l'enregistrement. Sur l'offre (lot 4,
+ * `gardeEnQuittant`) : chaque prix se garde en quittant sa case (usePrixGardes), comme au téléphone, sans « Enregistrer les
+ * prix » ; l'ancienne fiche (`/projets`) garde son formulaire, sans rien de changé.
+ */
 export function EstimateTable({
   estimateId,
   updatedAt,
   total,
   rows,
+  gardeEnQuittant,
 }: {
   estimateId: string;
   updatedAt: string;
   total: number | null;
   rows: EstimateRow[];
+  /** Le mode de l'offre : chaque prix gardé en quittant sa case ; le compte rendu à relire après un oui. */
+  gardeEnQuittant?: { compteRenduHref: string };
 }) {
   const [state, formAction, pending] = useActionState(updateEstimatePrices.bind(null, estimateId), null);
   const [onlyMissing, setOnlyMissing] = useState(false);
-  const priced = rows.filter((r) => r.unitPrice !== null).length;
+  const g = usePrixGardes({ estimateId, lu: updatedAt, initiaux: rows.map((r) => ({ cle: r.cle, prix: r.unitPrice })) });
+  const enQuittant = Boolean(gardeEnQuittant);
+  // Le total d'une ligne : celui rendu par le dernier prix gardé ici, sinon celui de la lecture.
+  const totalDe = (r: EstimateRow) => {
+    const t = enQuittant ? g.totalLigne(r.cle) : undefined;
+    return t === undefined ? r.total : t;
+  };
+  // Un poste a un prix : d'après le dernier prix gardé ici (son total de ligne n'est nul que sans prix), sinon la lecture.
+  const priced = rows.filter((r) => {
+    const t = enQuittant ? g.totalLigne(r.cle) : undefined;
+    return t === undefined ? r.unitPrice !== null : t !== null;
+  }).length;
   const matched = rows.filter((r) => r.itemLabel !== null).length;
   const missing = rows.length - priced;
 
@@ -64,6 +84,8 @@ export function EstimateTable({
       action={formAction}
       onSubmit={(e) => {
         e.preventDefault();
+        // Sur l'offre, rien ne s'envoie d'un bloc : chaque case se garde elle-même.
+        if (enQuittant) return;
         const formData = new FormData(e.currentTarget);
         startTransition(() => formAction(formData));
       }}
@@ -91,10 +113,18 @@ export function EstimateTable({
         </div>
         <div className="min-w-0 px-4 py-3">
           <dt className="text-small text-muted">Total des postes chiffrés</dt>
-          <dd className="mt-0.5 font-display text-[22px] leading-8 text-fg tabular-nums">CHF {formatAmount(total ?? 0)}</dd>
+          <dd className="mt-0.5 font-display text-[22px] leading-8 text-fg tabular-nums">CHF {formatAmount((enQuittant ? g.total : null) ?? total ?? 0)}</dd>
         </div>
       </dl>
 
+      {enQuittant && g.apresUnOui && (
+        <p role="status" className="rounded-row bg-surface-2 px-4 py-3 font-medium text-fg">
+          {PRIX_CHANGES_APRES_OUI}{" "}
+          <a href={gardeEnQuittant!.compteRenduHref} className="underline underline-offset-4">
+            Le relire
+          </a>
+        </p>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <label className="flex min-h-10 cursor-pointer items-center gap-2.5 text-fg-2">
           <input type="checkbox" checked={onlyMissing} onChange={(e) => setOnlyMissing(e.target.checked)} className={checkClass} />
@@ -170,17 +200,21 @@ export function EstimateTable({
                   <td className="px-2 py-2.5 text-right whitespace-nowrap text-fg">{formatQuantity(r.quantity)}</td>
                   <td className="px-2 py-2.5 whitespace-nowrap text-fg-2">{r.unit ?? "—"}</td>
                   <td className="px-2 py-1.5 text-right">
-                    <input
-                      name={`price_${r.cle}`}
-                      inputMode="decimal"
-                      aria-label={`Prix unitaire, poste ${r.position ?? `ligne ${r.row}`}`}
-                      defaultValue={prixAffiche(r.unitPrice)}
-                      placeholder="à chiffrer"
-                      className={priceInputClass}
-                    />
+                    {enQuittant ? (
+                      <CasePrix r={r} g={g} />
+                    ) : (
+                      <input
+                        name={`price_${r.cle}`}
+                        inputMode="decimal"
+                        aria-label={`Prix unitaire, poste ${r.position ?? `ligne ${r.row}`}`}
+                        defaultValue={prixAffiche(r.unitPrice)}
+                        placeholder="à chiffrer"
+                        className={priceInputClass}
+                      />
+                    )}
                   </td>
                   <td className="px-2 py-2.5 text-right whitespace-nowrap text-fg">
-                    {r.total === null ? <span className="text-faint">—</span> : formatAmount(r.total)}
+                    {totalDe(r) === null ? <span className="text-faint">—</span> : formatAmount(totalDe(r)!)}
                   </td>
                   <td className="py-2 pr-4 pl-2 whitespace-nowrap">
                     {r.confidence ? <Badge tone={CONFIDENCE[r.confidence].tone}>{CONFIDENCE[r.confidence].label}</Badge> : <span className="text-faint">—</span>}
@@ -192,18 +226,67 @@ export function EstimateTable({
         </table>
       </div>
 
-      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
-        <Button type="submit" variant="primary" loading={pending}>
-          {pending ? "Enregistrement…" : "Enregistrer les prix"}
-        </Button>
-        {state?.message && !pending && (
-          <span role="status" className="text-small text-success">
-            {state.message}
-          </span>
-        )}
-      </div>
-      {state?.error && !pending && <FormMessage>{state.error}</FormMessage>}
+      {enQuittant ? (
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+          {/* Plus de « Enregistrer les prix » : seulement, pour les prix refusés, un appui qui les renvoie. */}
+          {g.echecs.length > 0 ? (
+            <Button type="button" variant="primary" onClick={g.renvoyer}>
+              {texteAEnregistrer(g.echecs.length)}
+            </Button>
+          ) : (
+            <p className="text-small text-muted">Chaque prix se garde dès que vous quittez sa case.</p>
+          )}
+        </div>
+      ) : (
+        <>
+          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+            <Button type="submit" variant="primary" loading={pending}>
+              {pending ? "Enregistrement…" : "Enregistrer les prix"}
+            </Button>
+            {state?.message && !pending && (
+              <span role="status" className="text-small text-success">
+                {state.message}
+              </span>
+            )}
+          </div>
+          {state?.error && !pending && <FormMessage>{state.error}</FormMessage>}
+        </>
+      )}
     </form>
+  );
+}
+
+/** La case d'un prix sur l'offre : gardée en quittant la case, son état dessous (« Enregistré », « Pas enregistré. … »). */
+function CasePrix({ r, g }: { r: EstimateRow; g: ReturnType<typeof usePrixGardes> }) {
+  const etat = g.etat(r.cle);
+  return (
+    <>
+      <input
+        inputMode="decimal"
+        aria-label={`Prix unitaire, poste ${r.position ?? `ligne ${r.row}`}`}
+        aria-invalid={etat?.sorte === "echec" || undefined}
+        value={g.valeur(r.cle)}
+        onChange={(e) => g.changer(r.cle, e.target.value)}
+        onBlur={() => g.quitter(r.cle)}
+        // Entrée garde le prix (sortie de la case), jamais un envoi du tableau entier.
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            e.currentTarget.blur();
+          }
+        }}
+        enterKeyHint="done"
+        placeholder="à chiffrer"
+        // Le bord rouge d'un prix refusé l'emporte sur celui de la case (cn n'enlève pas border-line-strong : vu au navigateur,
+        // étape 16, le bord restait gris).
+        className={cn(priceInputClass, etat?.sorte === "echec" && "border-danger!")}
+      />
+      {etat && (
+        <p role={etat.sorte === "echec" ? "alert" : undefined} className={cn("mt-1 ml-auto max-w-56 text-right text-small font-medium", etat.sorte === "echec" ? "text-danger" : etat.sorte === "garde" ? "text-success" : "text-muted")}>
+          {texteDuPrix(etat)}
+        </p>
+      )}
+    </>
   );
 }
 

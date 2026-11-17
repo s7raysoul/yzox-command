@@ -74,3 +74,11 @@ test("étape 9 : la marque [Essai] n'est pas un passage cité ; un passage compl
   assert.deepEqual(notesEncoreVraies(["[Essai] Indiquer [à compléter : années d'activité]."], su), []);
   assert.deepEqual(notesEncoreVraies(["[Essai] Le chantier démarre au printemps."], su), ["[Essai] Le chantier démarre au printemps."]);
 });
+
+test("étape 14 (13, N2) : la raison sociale de la carte ferme sa note ; une lettre partie ne garde pas les notes « avant l'envoi »", async () => {
+  const { notesEncoreVraies } = await import("./passages");
+  const notes = ["Raison sociale de l'entreprise à indiquer.", "Vérifier le nom de l'architecte avant l'envoi.", "Le chantier démarre au printemps."];
+  const base = { textes: ["Madame, Monsieur,"], carte: { raisonSociale: "Essai Sàrl" }, destinataire: {} };
+  assert.deepEqual(notesEncoreVraies(notes, base), ["Vérifier le nom de l'architecte avant l'envoi.", "Le chantier démarre au printemps."]);
+  assert.deepEqual(notesEncoreVraies(notes, { ...base, partie: true }), ["Le chantier démarre au printemps."]);
+});

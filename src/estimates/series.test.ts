@@ -25,7 +25,7 @@ test("série : un .xlsx qui se lit comme un bordereau est une série remplissabl
   assert.equal(await lireSerie("Notes.docx", new Uint8Array([1])), null);
 });
 
-test("chiffrage tout seul : une fois par série et par entreprise dont l'offre est en préparation ; jamais une offre déposée ni une entreprise sans bibliothèque de prix", async () => {
+test("chiffrage tout seul : une fois par série et par entreprise dont l'offre est en préparation ; jamais une offre déposée ; une entreprise sans liste de prix aussi (lue sans IA)", async () => {
   const tables: Record<string, Ligne[]> = {
     dossier_series: [{ id: "s1", project_id: "p1", empreinte: "a".repeat(64), path: "x", name: "s.xlsx", lisible: true, deposee_le: "2026-11-16T08:00:00.000Z" }],
     offer_drafts: [
@@ -35,20 +35,24 @@ test("chiffrage tout seul : une fois par série et par entreprise dont l'offre e
       { project_id: "p1", kind: "offre", company_id: "c4", status: "brouillon", depose_le: null },
     ],
     estimates: [{ id: "e3", project_id: "p1", company_id: "c3", source_empreinte: "a".repeat(64), status: "done", error: null, updated_at: "t0" }],
-    // c4 n'a aucun prix : aucune entreprise sans bibliothèque de prix n'est chiffrée.
+    // c4 n'a aucun prix : elle est chiffrée quand même (tour 13 : le fichier lu, sans appel à l'IA, tous ses postes sans prix).
     price_items: [{ id: "i1", company_id: "c1" }, { id: "i2", company_id: "c2" }, { id: "i3", company_id: "c3" }],
     projects: [{ id: "p1", offer_deadline: "2099-01-01T00:00:00.000Z" }],
     jobs: [],
   };
   const lances: Ligne[] = [];
   const r = await chiffrerLesOffres(clientEssai(tables) as never, "p1", async (p) => void lances.push(p));
-  assert.equal(r.lances, 1);
+  assert.equal(r.lances, 2);
   assert.deepEqual(
     lances.map((l) => [l.companyId, l.serieId]),
-    [["c1", "s1"]],
-    "c2 déposée, c3 déjà chiffrée sur cette série, c4 sans bibliothèque",
+    [
+      ["c1", "s1"],
+      ["c4", "s1"],
+    ],
+    "c2 déposée, c3 déjà chiffrée sur cette série ; c4 sans liste de prix : lue sans IA",
   );
-  assert.deepEqual(tables.estimates.map((e) => e.company_id).sort(), ["c1", "c3"], "rien n'est réservé pour c4");
+  assert.deepEqual(tables.estimates.map((e) => e.company_id).sort(), ["c1", "c3", "c4"]);
+  tables.estimates = tables.estimates.filter((e) => e.company_id !== "c4");
   // Deux séries lisibles, aucune choisie : rien n'est lancé tant que l'entreprise n'a pas choisi.
   tables.dossier_series.push({ id: "s2", project_id: "p1", empreinte: "b".repeat(64), path: "y", name: "t.xlsx", lisible: true, deposee_le: "2026-11-16T09:00:00.000Z" });
   tables.estimates = tables.estimates.filter((e) => e.company_id !== "c1");

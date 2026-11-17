@@ -6,6 +6,7 @@ import { refusDesCrochets, textesQuiPartent } from "./crochets";
 import { refusCarteAuDepart } from "@/companies/carte-depart";
 import type { FicheCarte } from "@/companies/carte";
 import type { OfferContent, OfferKind } from "./draft";
+import { emailSelonLaCivilite } from "./civilite";
 import { outgoingEmail, signatureBlock } from "./emails";
 import { draftSendBlocker } from "./send";
 
@@ -46,12 +47,13 @@ export async function lienDeMessagerie(
   supabase: Client,
   draftId: string,
 ): Promise<{ href: string; copyText: string | null } | { error: string }> {
-  const { data: d } = await supabase.from("offer_drafts").select("kind, channel, content, recipient_email, projects(*), companies(*)").eq("id", draftId).maybeSingle();
+  const { data: d } = await supabase.from("offer_drafts").select("kind, channel, content, recipient_email, recipient_name, recipient_civilite, projects(*), companies(*)").eq("id", draftId).maybeSingle();
   if (!d?.projects || !d.companies) return { error: "Lettre introuvable." };
   if (d.channel && d.channel !== "email") return { error: PAS_PAR_EMAIL };
   const bloque = await draftSendBlocker(supabase, draftId);
   if (bloque) return { error: bloque };
-  const email = outgoingEmail(d.kind as OfferKind, d.content as unknown as OfferContent, d.projects, d.companies);
+  // La formule d'appel et la politesse suivent la civilité choisie du destinataire (à la mise en page : le texte gardé ne change pas).
+  const email = outgoingEmail(d.kind as OfferKind, emailSelonLaCivilite(d), d.projects, d.companies);
   if (!email) return { error: "Aucune question à envoyer." };
   const carte = d.kind === "prise_de_contact" ? refusCarteAuDepart(d.companies as unknown as FicheCarte, "email") : null;
   if (carte) return { error: carte };

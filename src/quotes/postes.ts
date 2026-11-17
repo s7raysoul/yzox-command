@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { parseSwissNumber } from "@/estimates/numbers";
+import { parseSwissNumber, PRIX_UNITAIRE_MAX, PRIX_UNITAIRE_MAX_TEXTE } from "@/estimates/numbers";
 import type { Database, Json } from "@/lib/database.types";
 import { avertissementCorrection } from "./corriger-envoye";
 import { empreinteDesPostes } from "./empreinte";
@@ -10,7 +10,6 @@ import { lirePourCeDevis, type ColonnesPropres, type PourCeDevis } from "./pour-
 // Les trois issues d'un poste sans prix (décision du patron du 17.11.2026), et l'écriture commune d'une correction des
 // postes : version relue, devis signé refusé, envoi en suspens refusé, totaux recalculés ici (jamais ceux du navigateur).
 
-const MAX_PRIX = 1_000_000_000;
 export const DEVIS_CHANGE = "Le devis a été modifié entre-temps : rechargez la page. Rien n'a été enregistré.";
 export const ENVOI_A_CONFIRMER = "Un envoi de ce devis est en cours ou attend votre confirmation : répondez-y d'abord. Rien n'a été enregistré.";
 
@@ -30,7 +29,9 @@ export function versionApresEcriturePostes(quote: { version: number; sent_versio
 export function lirePrix(prix: unknown): { prix: number } | { error: string } {
   const valeur = parseSwissNumber(typeof prix === "number" ? prix : String(prix ?? ""));
   if (valeur === null) return { error: "Indiquez le prix en CHF, par exemple 45.50." };
-  if (!Number.isFinite(valeur) || valeur < 0 || valeur > MAX_PRIX) return { error: "Prix invalide : indiquez un montant en CHF, par exemple 45.50." };
+  if (!Number.isFinite(valeur) || valeur < 0) return { error: "Prix invalide : indiquez un montant en CHF, par exemple 45.50." };
+  // La même limite que la bibliothèque de prix et l'offre (PRIX_UNITAIRE_MAX, lot 4).
+  if (valeur > PRIX_UNITAIRE_MAX) return { error: `Prix trop élevé : ${PRIX_UNITAIRE_MAX_TEXTE} au plus par unité. Vérifiez le montant.` };
   return { prix: valeur };
 }
 

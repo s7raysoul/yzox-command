@@ -4,6 +4,7 @@ import type { Database } from "@/lib/database.types";
 import { todayZurich } from "@/lib/format";
 import { isIsoDay, UUID_RE } from "@/lib/validation";
 import { AUCUN_POSTE, DEVIS_SIGNE, estSigne, refusPrixManquant, sansPoste } from "./garde-envoi";
+import { avecTrace, colonneAbsente, origineLue, traceDeSaisie, type OrigineMontant } from "./montant-final";
 import { phraseDuRefus } from "./refus-de-la-base";
 
 // « Il l'a déjà signé sur le papier » (maquette validée, écran 23) et le suivi d'un devis : sa note interne et son montant
@@ -19,14 +20,14 @@ function lireMontant(montant: unknown): { valeur: number | null } | { error: str
   return { valeur: Math.round(n * 100) / 100 };
 }
 
-/**
- * Note qu'un devis a été signé sur papier, le jour donné (pas dans le futur, pas avant la création du devis), avec le
- * montant final HT s'il diffère (sinon le total du devis). Refusé : devis signé (en ligne, sur papier) ou déjà gagné, pas
- * prêt, sans poste, prix manquant, envoi en suspens.
- */
 /** Signé sur papier pendant un envoi réservé : refusé (la base aussi, 20261117240000), la même phrase. */
 export const ENVOI_EN_COURS_PAPIER = "Un envoi de ce devis est en cours : répondez d'abord s'il est parti.";
 
+/**
+ * Note qu'un devis a été signé sur papier, le jour donné (pas dans le futur, pas avant la création du devis), avec le
+ * montant final HT s'il diffère (une saisie : gardée et datée) ; sinon le total du devis (il suit l'envoi). Refusé : devis
+ * signé (en ligne, sur papier) ou déjà gagné, pas prêt, sans poste, prix manquant, envoi en suspens.
+ */
 export async function noterSigneSurPapier(
   supabase: Client,
   userId: string,
@@ -51,32 +52,63 @@ export async function noterSigneSurPapier(
   if (sansPrix) return { error: sansPrix.error.replace(" avant d'envoyer le devis. Rien n'est parti.", ".") };
   const { data: reservation } = await supabase.from("quote_send_reservations").select("quote_id").eq("quote_id", quoteId).maybeSingle();
   if (reservation) return { error: ENVOI_EN_COURS_PAPIER };
-  const { data, error } = await supabase
-    .from("quotes")
-    .update({
-      signed_on_paper_on: date,
-      signed_on_paper_by: userId,
-      outcome: "gagne",
-      outcome_amount: montant.valeur ?? (q.total === null ? null : Number(q.total)),
-      outcome_updated_at: new Date().toISOString(),
-      // Signé : plus de prochaine relance (l'écran la cachait, la base la gardait).
-      next_action_on: null,
-    })
-    .eq("id", quoteId)
-    .eq("version", q.version)
-    .is("accepted_at", null)
-    .select("id");
+  const outcome_amount = montant.valeur ?? (q.total === null ? null : Number(q.total));
+  // Le montant tapé est une saisie (gardée, datée) ; sans montant, le total du devis (il suit l'envoi).
+  const trace = montant.valeur !== null ? traceDeSaisie(montant.valeur) : { outcome_amount_origine: outcome_amount === null ? null : ("envoi" as const), outcome_amount_saisi_le: null };
+  const { data, error } = await avecTrace((garder) =>
+    supabase
+      .from("quotes")
+      .update({
+        signed_on_paper_on: date,
+        signed_on_paper_by: userId,
+        outcome: "gagne",
+        outcome_amount,
+        ...(garder ? trace : {}),
+        outcome_updated_at: new Date().toISOString(),
+        // Signé : plus de prochaine relance (l'écran la cachait, la base la gardait).
+        next_action_on: null,
+      })
+      .eq("id", quoteId)
+      .eq("version", q.version)
+      .is("accepted_at", null)
+      .select("id"),
+  );
   // 22023 : les phrases de la base pour ce geste (« Le devis n'est pas prêt. », date dans le futur ou avant le devis).
   if (error) return { error: phraseDuRefus(error) ?? (error.code === "22023" && error.message ? error.message : "Enregistrement impossible. Réessayez.") };
   if (!data?.length) return { error: "Ce devis a changé entre-temps : rechargez la page." };
   return { companyId: q.company_id };
 }
 
-/** Le suivi d'un devis : note interne, montant final HT, jour de la signature sur papier. */
-export async function lireSuivi(supabase: Client, quoteId: string) {
+/** Ce que rend lireSuivi : la note, le montant final et son origine (« saisi le … », « repris du total envoyé », « d'avant »). */
+export type SuiviLu = {
+  note: string | null;
+  montantFinal: number | null;
+  /** null : pas de montant, ou base sans la trace (migration pas appliquée). */
+  origineMontant: OrigineMontant | null;
+  montantSaisiLe: string | null;
+  signeSurPapierLe: string | null;
+};
+
+/** Le suivi d'un devis : note interne, montant final HT et son origine, jour de la signature sur papier. */
+export async function lireSuivi(supabase: Client, quoteId: string): Promise<SuiviLu | null> {
   if (!UUID_RE.test(quoteId)) return null;
-  const { data } = await supabase.from("quotes").select("outcome_note, outcome_amount, signed_on_paper_on").eq("id", quoteId).maybeSingle();
-  return data ? { note: data.outcome_note, montantFinal: data.outcome_amount === null ? null : Number(data.outcome_amount), signeSurPapierLe: data.signed_on_paper_on } : null;
+  const avec = await supabase
+    .from("quotes")
+    .select("outcome_note, outcome_amount, signed_on_paper_on, outcome_amount_origine, outcome_amount_saisi_le")
+    .eq("id", quoteId)
+    .maybeSingle();
+  const lu = colonneAbsente(avec.error)
+    ? (await supabase.from("quotes").select("outcome_note, outcome_amount, signed_on_paper_on").eq("id", quoteId).maybeSingle()).data
+    : avec.data;
+  if (!lu) return null;
+  const trace = lu as { outcome_amount_origine?: unknown; outcome_amount_saisi_le?: string | null };
+  return {
+    note: lu.outcome_note,
+    montantFinal: lu.outcome_amount === null ? null : Number(lu.outcome_amount),
+    origineMontant: origineLue(trace.outcome_amount_origine),
+    montantSaisiLe: trace.outcome_amount_saisi_le ?? null,
+    signeSurPapierLe: lu.signed_on_paper_on,
+  };
 }
 
 /**
@@ -97,7 +129,9 @@ export async function noterSuivi(supabase: Client, quoteId: string, input: { not
     colonnes.outcome_amount = m.valeur;
   }
   if (Object.keys(colonnes).length === 0) return { error: "Rien à enregistrer." };
-  const { data, error } = await supabase.from("quotes").update(colonnes).eq("id", quoteId).select("company_id");
+  // Un montant tapé est une saisie à la main : gardé à chaque envoi, même avant le premier, et daté (formes-base.md, u).
+  const trace = "outcome_amount" in colonnes ? traceDeSaisie(colonnes.outcome_amount ?? null) : {};
+  const { data, error } = await avecTrace((garder) => supabase.from("quotes").update({ ...colonnes, ...(garder ? trace : {}) }).eq("id", quoteId).select("company_id"));
   if (error) return { error: phraseDuRefus(error) ?? "Enregistrement impossible. Réessayez." };
   if (!data?.length) return { error: "Devis introuvable." };
   return { companyId: data[0].company_id };

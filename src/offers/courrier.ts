@@ -3,6 +3,7 @@ import type { Database } from "@/lib/database.types";
 import { shortDate, todayZurich } from "@/lib/format";
 import { refusCourrier } from "./canal";
 import { refusDesCrochets } from "./crochets";
+import { departAEcrire } from "./depart";
 import { refusCarteAuDepart } from "@/companies/carte-depart";
 import type { FicheCarte } from "@/companies/carte";
 import { dateEncorePrevue, relanceChoisie, relanceProposee } from "./relance";
@@ -163,12 +164,19 @@ export async function noterPostee(
   if (bloque) return { error: bloque };
   // L'envoi noté et la marque « par courrier » dans la même écriture (comme recordDraftSent : envoyée, suivi en attente,
   // relance datée), seulement si la lettre est encore au courrier, jamais partie.
-  const { data: suivi } = await supabase.from("offer_drafts").select("outcome, next_action_on, projects(kind, offer_deadline, inquiry_end)").eq("id", draftId).maybeSingle();
+  const { data: suivi } = await supabase
+    .from("offer_drafts")
+    .select("kind, content, recipient_name, recipient_civilite, outcome, next_action_on, projects(kind, offer_deadline, inquiry_end, commune)")
+    .eq("id", draftId)
+    .maybeSingle();
   const now = new Date().toISOString();
   // La relance : la date choisie, sinon celle déjà posée, sinon la règle de la poste (dix jours et trois de plus, ou la veille de
   // la fin de l'enquête : src/offers/relance.ts).
   const prevue = dateEncorePrevue(suivi?.next_action_on);
   const nextActionOn = choisie.date ?? prevue ?? relanceProposee("courrier", suivi?.projects ?? null);
+  // La formule d'appel et la politesse imprimées, gardées dans la même écriture que le départ (la lettre partie se réimprime
+  // telle quelle : depart.ts).
+  const depart = suivi ? departAEcrire(suivi, "lettre") : {};
   const { data: ecrit, error } = await supabase
     .from("offer_drafts")
     .update({
@@ -178,6 +186,7 @@ export async function noterPostee(
       sent_via: "courrier",
       ...(suivi?.outcome ? {} : { outcome: "en_attente", outcome_updated_at: now }),
       ...(prevue && !choisie.date ? {} : { next_action_on: nextActionOn }),
+      ...depart,
     })
     .eq("id", draftId)
     .eq("status", "pret")

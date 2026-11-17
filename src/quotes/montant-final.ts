@@ -1,13 +1,28 @@
-// Le montant final HT du suivi (quotes.outcome_amount) d'un devis pas signé en ligne. Posé à l'envoi avec le total de la
-// version envoyée, il suit ce total à chaque nouvel envoi tant que le patron ne l'a pas saisi lui-même ; une saisie à la main
-// est gardée. Sans colonne de plus, la saisie à la main se reconnaît ainsi : le montant n'est ni vide ni égal au total du
-// dernier envoi gardé dans le journal (quote_envois.total). Le même montant réenregistré tel quel par le Suivi reste « suivi ».
+// Le montant final HT du suivi (quotes.outcome_amount) d'un devis pas signé en ligne, avec la trace de son origine
+// (formes-base.md, u ; migration 20261117260000) :
+//   « envoi » : le total de la version envoyée, posé par l'envoi, qui le suit à chaque renvoi ;
+//   « saisi » : tapé par le patron (avec le moment de la saisie), jamais écrasé par un envoi, même avant le premier envoi ;
+//   « avant » : un montant d'avant la migration qu'on ne sait pas classer : il reste tel quel, l'écran le dit.
+// Tant que la base n'a pas ces colonnes, le code s'en passe (erreur 42703 / PGRST204 : il écrit sans elles) et garde
+// l'ancienne règle : le montant suit tant qu'il vaut le total du dernier envoi du journal.
+
+export type OrigineMontant = "envoi" | "saisi" | "avant";
 
 const arrondi = (v: number) => Math.round(v * 100) / 100;
 
+/** La colonne n'existe pas encore (migration pas appliquée) : PostgreSQL 42703, PostgREST PGRST204. */
+export function colonneAbsente(error: { code?: string } | null | undefined): boolean {
+  return error?.code === "42703" || error?.code === "PGRST204";
+}
+
+/** Une origine lue en base ; undefined quand la colonne n'existe pas encore. */
+export function origineLue(valeur: unknown): OrigineMontant | null {
+  return valeur === "envoi" || valeur === "saisi" || valeur === "avant" ? valeur : null;
+}
+
 /**
- * Le montant a-t-il été saisi à la main ? `dernierEnvoye` : le total du dernier envoi du journal ; undefined : le devis n'est
- * jamais parti (le montant suit) ; null : parti, mais le total de cet envoi n'est pas connu (on garde, on ne devine pas).
+ * Ancienne règle (sans la trace) : le montant a-t-il été saisi à la main ? `dernierEnvoye` : le total du dernier envoi du
+ * journal ; undefined : jamais parti (le montant suit) ; null : parti, total de cet envoi inconnu (on garde).
  */
 export function montantSaisiALaMain(actuel: number | string | null, dernierEnvoye: number | string | null | undefined): boolean {
   if (actuel === null || actuel === "") return false;
@@ -16,7 +31,45 @@ export function montantSaisiALaMain(actuel: number | string | null, dernierEnvoy
   return arrondi(Number(actuel)) !== arrondi(Number(dernierEnvoye));
 }
 
-/** Le montant à poser avec un nouvel envoi : le total de la version qui part, sauf une saisie à la main (gardée). */
-export function montantApresEnvoi(actuel: number | string | null, dernierEnvoye: number | string | null | undefined, totalEnvoye: number | null): number | null {
-  return montantSaisiALaMain(actuel, dernierEnvoye) ? Number(actuel) : totalEnvoye;
+/**
+ * Le montant à poser avec un nouvel envoi, et son origine. `origine` : celle lue en base ; undefined quand la colonne
+ * n'existe pas encore (ancienne règle, rien d'écrit pour l'origine). Saisi ou d'avant : gardé ; sinon le total qui part.
+ */
+export function montantApresEnvoi(
+  actuel: number | string | null,
+  origine: OrigineMontant | null | undefined,
+  dernierEnvoye: number | string | null | undefined,
+  totalEnvoye: number | null,
+): { montant: number | null; origine?: OrigineMontant | null } {
+  if (origine === undefined) return { montant: montantSaisiALaMain(actuel, dernierEnvoye) ? Number(actuel) : totalEnvoye };
+  if ((origine === "saisi" || origine === "avant") && actuel !== null && actuel !== "") return { montant: Number(actuel), origine };
+  return { montant: totalEnvoye, origine: totalEnvoye === null ? null : "envoi" };
+}
+
+/** Le montant a-t-il changé (au centime) ? Le même montant réenregistré tel quel n'est pas une nouvelle saisie. */
+export function montantChange(avant: number | string | null, apres: number | null): boolean {
+  if (avant === null || avant === "") return apres !== null;
+  return apres === null || arrondi(Number(avant)) !== arrondi(apres);
+}
+
+/** Les colonnes d'une saisie à la main (ou de son effacement), à ajouter à l'écriture du montant. */
+export function traceDeSaisie(montant: number | null, maintenant = new Date()): { outcome_amount_origine: OrigineMontant | null; outcome_amount_saisi_le: string | null } {
+  return montant === null ? { outcome_amount_origine: null, outcome_amount_saisi_le: null } : { outcome_amount_origine: "saisi", outcome_amount_saisi_le: maintenant.toISOString() };
+}
+
+/**
+ * Une écriture qui porte la trace : essayée avec elle, puis, si la base n'a pas encore les colonnes, sans elle (le montant
+ * est écrit quand même). `ecrire(avecTrace)` fait l'écriture.
+ */
+export async function avecTrace<R extends { error: { code?: string } | null }>(ecrire: (avecTrace: boolean) => PromiseLike<R>): Promise<R> {
+  const r = await ecrire(true);
+  return colonneAbsente(r.error) ? ecrire(false) : r;
+}
+
+/** Ce que l'écran dit de l'origine du montant final. */
+export function motOrigine(origine: OrigineMontant | null, saisiLe: string | null, jour: (iso: string) => string): string | null {
+  if (origine === "saisi") return saisiLe ? `saisi le ${jour(saisiLe)}` : "saisi à la main";
+  if (origine === "envoi") return "repris du total envoyé";
+  if (origine === "avant") return "repris d'avant la mise à jour : vérifiez-le";
+  return null;
 }
