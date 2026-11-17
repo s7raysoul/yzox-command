@@ -162,3 +162,21 @@ test("« Enregistrer » sur une relance changée entre-temps : la correction res
   assert.ok(enregistrer.indexOf('suite === "relire"') < enregistrer.indexOf("setCorriger(false)"));
   assert.match(code, /\{gardee && \(\n\s*<Bouton[\s\S]*?saisieACopier\(\{ objet, texte, destinataire \}\)[\s\S]*?Copier ma saisie/);
 });
+
+// Petites gênes (4), vu au navigateur : la relance d'une lettre avait ses propres champs (« À (adresse e-mail) », un bord plus
+// fin) ; ceux de la relance d'un devis viennent du kit. Mêmes pièces, mêmes mots.
+test("« Corriger la relance » d'une lettre : les champs du kit et les mots de la relance d'un devis", async () => {
+  const { readFileSync } = await import("node:fs");
+  const lettre = readFileSync("src/app/(app)/(plein-ecran)/chantiers/[id]/relance-proposee.tsx", "utf8");
+  const devis = readFileSync("src/app/(app)/(plein-ecran)/chantiers/devis/[quoteId]/relance-vue.tsx", "utf8");
+  const correction = lettre.slice(lettre.indexOf("{corriger ? ("), lettre.indexOf(") : (", lettre.indexOf("{corriger ? (")));
+  assert.doesNotMatch(correction, /<input|<textarea/, "aucun champ fait à la main");
+  assert.doesNotMatch(lettre, /À \(adresse e-mail\)/);
+  for (const piece of [/<Champ[\s\S]*?label="Destinataire"/, /<Champ[^>]*?label="Objet"/, /<ZoneTexte[^>]*?label="Texte de la relance"/]) {
+    assert.match(correction, piece);
+    assert.match(devis, piece, "les mêmes mots que la relance d'un devis");
+  }
+  // Les boutons en colonne, pleine largeur, comme sur le devis.
+  assert.match(correction, /<Bouton large icone=\{Check\}[^>]*>\s*Enregistrer la relance/);
+  assert.match(correction, /<Bouton large variante="discret" disabled=\{pending\} onClick=\{\(\) => setCorriger\(false\)\}>\s*Annuler/);
+});

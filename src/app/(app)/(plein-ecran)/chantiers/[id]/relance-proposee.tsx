@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Bouton, boutonClass } from "@/kit/bouton";
 import { Carte } from "@/kit/carte";
-import { lignesPourLire } from "@/kit/champ";
+import { Champ, lignesPourLire, ZoneTexte } from "@/kit/champ";
 import { cn } from "@/kit/cn";
 import { useMessage } from "@/kit/message";
 import { Panneau } from "@/kit/panneau";
@@ -31,9 +31,6 @@ export type RelanceVue = {
   lienMessagerie: { href: string; copyText: string | null } | null;
 };
 export type SuspensVu = { id: string; etat: "en_cours" | "non_confirme" };
-
-const CHAMP_TEXTE =
-  "w-full rounded-[14px] border-[1.5px] border-filet-fort bg-carte px-3.5 py-3 text-[17px] leading-relaxed text-encre placeholder:text-encre-3 focus:border-action focus:outline-none";
 
 /**
  * Une relance réservée dont l'envoi n'est pas confirmé (relancerLettre) : dans les cinq premières minutes, « Envoi en cours… »
@@ -225,45 +222,33 @@ export function RelanceProposee({ draftId, relance: r, className = "mx-3 mt-3 lg
       <p className="px-[18px] text-second text-encre-2">{[r.le ? `Prévue le ${r.le}` : null, r.destinataire ? `À ${r.destinataire}` : null].filter(Boolean).join(" · ")}</p>
       {corriger ? (
         <div className="flex flex-col gap-3 px-3.5 pt-2.5 pb-3.5">
+          {/* Les champs du kit, avec les mots de la relance d'un devis (relance-vue.tsx) : Destinataire, Objet, Texte de la relance. */}
           {r.parEmail && (
-            <div className="flex flex-col gap-1">
-              <label htmlFor="relance-destinataire" className="px-1 text-second font-semibold text-encre-2">
-                À (adresse e-mail)
-              </label>
-              <input
-                id="relance-destinataire"
-                type="email"
-                inputMode="email"
-                autoComplete="email"
-                value={destinataire}
-                onChange={(e) => setDestinataire(e.target.value)}
-                className={cn(CHAMP_TEXTE, "min-h-13 py-2")}
-              />
-            </div>
+            <Champ
+              id="relance-destinataire"
+              label="Destinataire"
+              type="email"
+              inputMode="email"
+              autoComplete="off"
+              placeholder="adresse@exemple.ch"
+              value={destinataire}
+              onChange={(e) => setDestinataire(e.target.value)}
+            />
           )}
-          <div className="flex flex-col gap-1">
-            <label htmlFor="relance-objet" className="px-1 text-second font-semibold text-encre-2">
-              Objet
-            </label>
-            <input id="relance-objet" value={objet} onChange={(e) => setObjet(e.target.value)} className={cn(CHAMP_TEXTE, "min-h-13 py-2")} />
-          </div>
-          <div className="flex flex-col gap-1">
-            <label htmlFor="relance-texte" className="px-1 text-second font-semibold text-encre-2">
-              Texte
-            </label>
-            <textarea id="relance-texte" value={texte} rows={lignesPourLire(texte)} onChange={(e) => setTexte(e.target.value)} className={cn(CHAMP_TEXTE, "[field-sizing:content]")} />
-          </div>
+          <Champ id="relance-objet" label="Objet" maxLength={300} value={objet} onChange={(e) => setObjet(e.target.value)} />
+          <ZoneTexte id="relance-texte" label="Texte de la relance" maxLength={10_000} rows={lignesPourLire(texte)} value={texte} onChange={(e) => setTexte(e.target.value)} />
           {erreur && (
             <p role="alert" className="text-second font-semibold text-erreur">
               {erreur}
             </p>
           )}
-          <div className="flex flex-wrap gap-2">
-            <Bouton icone={Check} onClick={enregistrer} enCours={pending}>
+          <div className="flex flex-col gap-2">
+            <Bouton large icone={Check} onClick={enregistrer} enCours={pending}>
               Enregistrer la relance
             </Bouton>
             {gardee && (
               <Bouton
+                large
                 variante="secondaire"
                 icone={Copy}
                 disabled={pending}
@@ -276,7 +261,7 @@ export function RelanceProposee({ draftId, relance: r, className = "mx-3 mt-3 lg
                 Copier ma saisie
               </Bouton>
             )}
-            <Bouton variante="discret" disabled={pending} onClick={() => setCorriger(false)}>
+            <Bouton large variante="discret" disabled={pending} onClick={() => setCorriger(false)}>
               Annuler
             </Bouton>
           </div>
