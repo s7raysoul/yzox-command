@@ -1731,3 +1731,10 @@ Dans une feuille qui règle quelque chose (« Pour ce devis » : rabais, escompt
 - **Le seul cas où ✕ ne garde pas** : la saisie est encore exactement celle qui vient d'être refusée. La feuille se ferme et le message de la page le dit : « Changements non gardés : le devis reste comme avant. » ; « Ne pas garder ces changements » (sous « C'est noté », seulement après un refus) dit la même chose (`aLaFermeture`).
 - Un devis chez le client : la feuille « Ce devis est chez le client » prend la main (sa propre réponse) ; la feuille réglée la rend à la page.
 - Le kit ne change pas : `Panneau` ferme toujours sa fenêtre puis appelle `onFermer` ; c'est la feuille qui décide d'enregistrer, de se rouvrir ou de le dire.
+
+### L'envoi et ce qui l'interrompt
+
+- **Un prix manquant réglé reprend l'envoi** : après « Donner le prix », « Retirer le poste » ou « En faire une option » lancés par « Envoyer au client », l'envoi repart de lui-même une fois le devis relu (`repriseDeLEnvoi`, `cle.ts`). Le dernier bouton (« Envoyer l'e-mail », « Créer le lien », « Je l'ai remis ») reste la seule confirmation.
+- **La manière proposée d'office** (`vueDEnvoi`) : un renvoi après correction reprend celle du dernier envoi ; un premier envoi ouvre l'e-mail quand il est réglé et que le client a une adresse valable ; sinon le choix. « Autre manière » ramène toujours au choix.
+- **Une question du client qui attend passe avant la relance** : l'en-tête dit « Le client a posé une question le … : répondez-lui. » et le bouton principal est « Répondre » (`questionQuiAttend`). « Question traitée » ne se défait pas ; « Répondre » reste là tant que la réponse n'est pas partie.
+- **Chercher un numéro de devis** (« 2026-001 », son début, avec le sigle) : la carte des devis passe en premier (`ordreDesFamilles`) ; seul l'ordre d'affichage change.
