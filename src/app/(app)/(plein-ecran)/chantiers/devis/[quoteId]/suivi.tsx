@@ -371,6 +371,8 @@ export function DebutDesTravaux({ devis }: { devis: DevisServeur }) {
             <Bouton taille="compacte" variante="secondaire" onClick={() => setOuvert(true)}>
               {devis.debutTravaux ? "Changer" : "Le fixer"}
             </Bouton>
+            {/* Places réservées (actions à venir du développeur, pour que l'ancien écran « Chantier signé » puisse partir) :
+                « Effacer » la date, et « Prévenir le client » (l'e-mail prêt de l'ancienne page). Rien n'est inventé d'ici là. */}
           </div>
         ) : (
           <>
