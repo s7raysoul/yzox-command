@@ -1,7 +1,7 @@
 import { FileText, Layers2, MailQuestion, MessageCircleQuestion, Repeat } from "lucide-react";
 import { Carte } from "@/kit/carte";
 import { Ligne } from "@/kit/ligne";
-import { etatLigneDevis, MOTS_ETAT } from "@/quotes/etat-devis";
+import { etatLigneDevis, lignesDeVosDevis, MOTS_ETAT } from "@/quotes/etat-devis";
 import { lienDuDevis } from "@/quotes/lien-du-devis";
 import type { DevisParEtat, LigneDevis } from "@/quotes/par-etat";
 
@@ -47,19 +47,10 @@ export function CarteVosDevis({ devis, jour, noms }: { devis: DevisParEtat | nul
       </Carte>
     );
   }
-  const { listes, nombres } = devis;
-  // « Est-il parti ? » : le même nombre que la phrase du matin (nombres.envoisAConfirmer, devisDuMatin).
-  // Une ligne par devis : celui dont le client a posé une question qui attend (questionLe) n'est que dans « Une question de… »,
-  // sauf « Est-il parti ? », qui presse et reste visible même quand une question attend (relecture des finitions).
-  // Place réservée : le développeur donnera une seule fonction de compte, la même pour cette carte et la phrase du matin
-  // (branche devis-finitions-serveur) ; d'ici là, ce compte-ci.
-  const enCours = [...listes.a_finir, ...listes.a_relancer, ...listes.envoye];
-  const questions = enCours.filter((l) => l.questionLe !== null);
-  const sansQuestion = (l: LigneDevis) => l.questionLe === null;
-  const parti = listes.a_finir.filter((l) => l.aFinir === "envoi_non_confirme");
-  const aFinir = listes.a_finir.filter((l) => l.aFinir !== "envoi_non_confirme" && sansQuestion(l));
-  const aRelancer = listes.a_relancer.filter(sansQuestion);
-  const total = aFinir.length + parti.length + aRelancer.length + questions.length;
+  const { nombres } = devis;
+  // Une seule règle pour cette carte et la phrase du matin (lignesDeVosDevis) : un devis à question n'est que dans « Une
+  // question de… », sauf « Est-il parti ? », qui presse et se dit toujours.
+  const { enCours, questions, parti, aFinir, aRelancer, total } = lignesDeVosDevis(devis);
   if (enCours.length === 0) {
     return (
       <p className="flex items-start gap-3 px-2 text-courant text-encre-2">

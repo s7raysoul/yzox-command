@@ -469,9 +469,9 @@ test("listes, fiche du client et accueil : le chantier tapé (l.chantier), et un
   const vosDevis = readFileSync(fileURLToPath(new URL("../../../../(coque)/_aujourdhui/vos-devis.tsx", import.meta.url)), "utf8");
   assert.match(listes, /const titre = parClient \? \(l\.client \?\? l\.chantier \?\? l\.titre\) : \(l\.chantier \?\? l\.titre\);/);
   assert.doesNotMatch(listes, /l\.lieu \?\? l\.titre/);
-  assert.match(vosDevis, /const questions = enCours\.filter\(\(l\) => l\.questionLe !== null\);/);
-  assert.match(vosDevis, /const aRelancer = listes\.a_relancer\.filter\(sansQuestion\);/);
-  assert.match(vosDevis, /const total = aFinir\.length \+ parti\.length \+ aRelancer\.length \+ questions\.length;/);
+  // Une seule règle avec la phrase du matin (lignesDeVosDevis, développeur).
+  assert.match(vosDevis, /const \{ enCours, questions, parti, aFinir, aRelancer, total \} = lignesDeVosDevis\(devis\);/);
+  assert.doesNotMatch(vosDevis, /sansQuestion/);
 });
 
 test("« Annuler » d'un poste retiré le remet tel qu'il était (remettreLePoste), pour tous les postes", () => {
@@ -504,7 +504,7 @@ test("« Annuler » d'un poste retiré passe par l'attente de l'enregistrement (
 
 test("accueil : « Est-il parti ? » reste visible même quand une question du client attend (c'est urgent)", () => {
   const vosDevis = readFileSync(fileURLToPath(new URL("../../../../(coque)/_aujourdhui/vos-devis.tsx", import.meta.url)), "utf8");
-  assert.match(vosDevis, /const parti = listes\.a_finir\.filter\(\(l\) => l\.aFinir === "envoi_non_confirme"\);/);
+  assert.match(vosDevis, /lignesDeVosDevis\(devis\)/);
 });
 
 test("devis signé : « Début des travaux », par l'action de toujours (setWorksStart), dans les bornes du serveur", async () => {
