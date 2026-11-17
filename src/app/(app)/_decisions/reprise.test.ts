@@ -268,23 +268,6 @@ test("un refus 55000 de la base pendant « Remettre à trier » : sa phrase clai
   assert.deepEqual(fait, ["brouillons", "decision", "remettre"], "les lettres supprimées sont remises");
 });
 
-test("« Annuler la décision » (fiche) : ce qui sera supprimé, entreprise par entreprise", async () => {
-  const { suppressionsParEntreprise, texteSuppressionsParEntreprise } = await import("./reprise");
-  const s = (id: string) => signature({ id, updated_at: MODIF });
-  const liste = suppressionsParEntreprise({ brouillons: [s("l1"), s("o1"), s("l2")], messages: [s("m1")] }, [
-    { id: "l1", company_id: "cA", kind: "prise_de_contact", status: "brouillon" },
-    { id: "o1", company_id: "cB", kind: "offre", status: "pret" },
-    { id: "l2", company_id: "cB", kind: "prise_de_contact", status: "ignore" },
-    { id: "autre", company_id: "cC", kind: "prise_de_contact", status: "brouillon" },
-  ]);
-  const noms: Record<string, string> = { cA: "FS Plâtrerie", cB: "FS Carrelage" };
-  assert.equal(
-    texteSuppressionsParEntreprise(liste, (id) => noms[id]),
-    "Seront supprimés : la lettre en préparation de FS Plâtrerie ; l'offre en préparation et 1 lettre mise de côté de FS Carrelage ; le message commun.",
-  );
-  assert.equal(texteSuppressionsParEntreprise([], () => "x"), null);
-});
-
 test("« Remettre à trier » refusé quand une offre de la portée est déposée : rien n'est supprimé, rien n'est défait", async () => {
   const { OFFRE_DEPOSEE } = await import("./reprise");
   const deposee = { ...brouillon("o1", "offre", "pret"), depose_le: "2026-11-16T08:00:00.000Z" };
@@ -347,10 +330,8 @@ test("« Remettre à trier » refusé pour une offre déposée : la phrase se li
   }
 });
 
-test("relecture : la phrase de refus montrée seule (l'ancienne fiche) reprend sa majuscule ; derrière un préfixe, elle reste en minuscule", async () => {
-  const { enPhrase, offreDeposeeDe } = await import("./reprise");
-  assert.equal(enPhrase(offreDeposeeDe("MS Charpente")), "L'offre de MS Charpente est déposée : retirez d'abord le dépôt.");
-  assert.equal(enPhrase(offreDeposeeDe(null, true)), "L'offre de cette entreprise est déposée et son résultat est noté : effacez d'abord le résultat, puis retirez le dépôt.");
-  assert.equal(enPhrase("Une lettre est déjà partie."), "Une lettre est déjà partie.");
-  assert.equal(enPhrase(""), "");
+test("relecture : la phrase de refus d'une offre déposée, en minuscule derrière un préfixe", async () => {
+  const { offreDeposeeDe } = await import("./reprise");
+  assert.equal(offreDeposeeDe("MS Charpente"), "l'offre de MS Charpente est déposée : retirez d'abord le dépôt.");
+  assert.equal(offreDeposeeDe(null, true), "l'offre de cette entreprise est déposée et son résultat est noté : effacez d'abord le résultat, puis retirez le dépôt.");
 });

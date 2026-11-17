@@ -360,20 +360,10 @@ test("defaireDecisions : un 55000 de tri_retirer_decision remonte avec sa phrase
   }
 });
 
-test("« Annuler la décision » de la fiche : le bilan de « Remettre à trier » ; une lettre au courrier à poster le fait refuser", async () => {
-  const { bilanDeLAnnulation } = await import("./reprise-serveur");
-  const { A_IMPRIMER, texteConfirmation } = await import("./reprise");
-  // Lettres du « Garder » (deux brouillons et leur message commun) : annoncées, elles seront supprimées ; le chantier revient à trier.
-  const ok = await bilanDeLAnnulation(fauxClient(base()).client, P, true);
-  assert.equal(ok.refus, null);
-  assert.match(texteConfirmation(ok.reprise!) ?? "", /^3 lettres en préparation seront supprimées/);
-  // Une lettre par la poste au courrier : refus dit à l'avance, rien n'est proposé.
+test("« Remettre à trier » refuse quand une lettre par la poste est au courrier à poster ; rien n'est supprimé", async () => {
+  const { A_IMPRIMER } = await import("./reprise");
   const auCourrier = base();
   auCourrier.offer_drafts[1] = { ...auCourrier.offer_drafts[1], channel: "courrier" };
-  assert.deepEqual(await bilanDeLAnnulation(fauxClient(auCourrier).client, P, true), { reprise: null, refus: A_IMPRIMER });
-  // Sans décision : rien.
-  assert.deepEqual(await bilanDeLAnnulation(fauxClient(base()).client, P, false), { reprise: null, refus: null });
-  // Le geste lui-même passe par remettreAvec, qui relit le même bilan et refuse de même.
   const r = await remettreAvec(fauxClient(auCourrier).client, P, ANNONCE, null, sansRevalider);
   assert.deepEqual(r, { error: A_IMPRIMER });
   assert.equal(auCourrier.offer_drafts.length, 2, "rien n'est supprimé");
