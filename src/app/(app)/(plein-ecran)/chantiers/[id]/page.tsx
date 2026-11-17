@@ -1033,11 +1033,7 @@ function LeLieu({ fiche, projectId }: { fiche: Fiche; projectId: string }) {
   return (
     <Repli titre="Le lieu" apercu={faits?.parcel ? `Parcelle ${faits.parcel.number}` : undefined}>
       <div className="flex flex-col gap-3 px-[18px] pb-2">
-        {/* Images de l'ancienne fiche, reprises telles quelles ; leurs légendes, cotes et mentions passent à 14 px. */}
-        <div className="[&_figcaption]:text-second [&_span.absolute]:text-second">
-          <LieuEntete geo={geo} point={point} commune={commune} parcel={faits?.parcel ?? null} pending={enLecture} layout="phone" />
-          <LieuEntete geo={geo} point={point} commune={commune} parcel={faits?.parcel ?? null} pending={enLecture} layout="desktop" />
-        </div>
+        <LieuEntete geo={geo} point={point} commune={commune} parcel={faits?.parcel ?? null} pending={enLecture} />
         {batiment && <p className="text-courant text-encre">{`Sur la parcelle aujourd'hui : ${batiment.charAt(0).toLowerCase()}${batiment.slice(1)}`}</p>}
         {voisins && (
           <p className="text-courant text-encre">

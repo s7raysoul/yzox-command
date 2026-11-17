@@ -95,7 +95,7 @@ v4 et ne charge pas Figtree.
 | `Ligne` (`ligne.tsx`) | pastille, titre, ligne grise, chiffre ou état ; en option les ronds ✕ ✓ | le lien porte le titre, les ronds sont des boutons à part ; l'entreprise passe à la ligne, jamais coupée ; sous 360 px les ronds passent sous le texte ; décidée, la ligne reste en place et un second appui ne décide rien |
 | `LigneADecider`, `LigneSuivi` | une ligne à décider (✕ ✓) et sa sœur sans ronds | le délai entier à droite du lieu, l'objet sur deux lignes, les ronds sous le texte |
 | `Champ` (`champ.tsx`) | libellé au-dessus, boîte de 52 px à bord de 2 px, texte à 17 px (pas de zoom sur iPhone) | dans le code de la pièce, sans test à part |
-| `Panneau` (`panneau.tsx`) | monte du bas au téléphone (coins de 28 px), au milieu sur ordinateur ; fenêtre native | le focus d'ouverture va sur « Fermer », jamais sur un choix qui décide ; une option à cocher est lue comme une case |
+| `Panneau` (`panneau.tsx`) | monte du bas au téléphone (coins de 28 px), au milieu sur ordinateur ; fenêtre native | le focus d'ouverture va sur « Fermer », jamais sur un choix qui décide ; une option à cocher est lue comme une case ; clavier ouvert au téléphone (un champ actif et plus de 150 px de hauteur visible perdus, jamais la seule hauteur de l'écran), il se pose au-dessus du clavier, le pied suit le contenu et la pastille « Les boutons sont plus bas » y mène ; clavier fermé, le pied reste fixé en bas |
 | `PanneauQuestion` | panneau non modal en bas (« Question 1 sur 3 ») | — |
 | `BarreActions` | barre fixée en bas : un bouton principal large, jusqu'à deux ronds | sa place est mesurée (`--barre-actions-h`), 6rem seulement avant la mesure |
 | `Message` (`message.tsx`) | bande en bas de l'écran, au-dessus des onglets | avec « Annuler » : au moins 10 s, puis le premier appui ailleurs, 30 s au plus ; un message tenu ignore le survol |
@@ -122,13 +122,14 @@ Pages d'erreur et d'attente en plein écran : en français, dans le style v4 (te
 | `cn` | oui | oui | beaucoup |
 | `button`, `field` | oui | oui | pages d'erreur, `tri/return-check`, dossier et tableau du bordereau, choix d'entreprise |
 | `panel` | oui | oui | — |
-| `avatar`, `sceau`, `site-thumb`, `meta`, `dictation-button` | oui | `meta` | `sceau` : vitrine d'une entreprise ; `site-thumb` : page d'un devis, `_lieu/lieu-entete` ; `dictation-button` : nouveau devis, poste d'un devis |
+| `avatar`, `sceau`, `site-thumb`, `meta`, `dictation-button` | oui | `meta` | `sceau` : vitrine d'une entreprise ; `site-thumb` : suivi d'un devis (« Lieu des travaux », tel que le client le voit) ; `dictation-button` : nouveau devis, poste d'un devis |
 | `dialog`, `badge`, `empty-state`, `notice`, `score` | — | oui | `dialog` : palette, `tri/return-check` ; `badge` : bordereau, `lib/libelles.ts` ; `empty-state` : pages d'erreur ; `notice` : choix d'entreprise ; `score` : dossier |
 | `matiere`, `menu` | — | oui | — |
-| `bande`, `parcelle`, `tag`, `page-cartouche` | — | — | tableau du bordereau ; `_lieu/lieu-entete` ; dossier, palette ; `page-header` |
+| `bande`, `tag`, `page-cartouche` | — | — | tableau du bordereau ; dossier, palette ; `page-header` |
 
-Les pièces lues par la page du client ne changent pas sans l'accord du patron. `src/app/(app)/_lieu/lieu-entete.tsx` (la vue
-aérienne et la parcelle sur la page d'un chantier) attend d'être refait au kit v4 ; il n'est pas encore dans `CHANTIERS`.
+Les pièces lues par la page du client ne changent pas sans l'accord du patron. Le lieu d'un chantier
+(`src/app/(app)/_lieu/lieu-entete.tsx`) est fait avec le kit v4 : une seule vue aérienne (`src/kit/vue-aerienne.tsx`), le
+contour de la parcelle tracé dessus, et ses mesures en mots ; `_lieu` est dans `CHANTIERS` (`src/kit/kit.test.ts`).
 
 ## 7. L'espace du client : figé
 
