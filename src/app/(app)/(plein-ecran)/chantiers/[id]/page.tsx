@@ -860,9 +860,9 @@ function PourVosEntreprises({
         const appelOuvert = Boolean(d && d.channel === "telephone" && (d.status === "brouillon" || d.status === "pret"));
         const seReecrit = Boolean(d && !offre && reecritures.has(cid) && (d.status === "brouillon" || d.status === "pret"));
         const quoi = appel || appelOuvert ? "Appel" : offre ? "Offre" : "Lettre";
-        // Le résultat d'une offre déposée se dit tel quel (« Offre gagnée, CHF 128'500 HT ») : jamais mis en minuscules.
+        // Le résultat d'une offre déposée se dit tel quel (« Offre gagnée, CHF 128'500.00 HT ») : jamais mis en minuscules.
         const resultat = d?.depose_le ? phraseResultat({ outcome: d.outcome, outcome_amount: d.outcome_amount, outcome_note: null }) : null;
-        // Une lettre partie puis notée « C'est signé » (lot 8) : « Signé, CHF 36'800 HT », pas seulement « partie ».
+        // Une lettre partie puis notée « C'est signé » (lot 8) : « Signé, CHF 36'800.00 HT », pas seulement « partie ».
         const signee = d && !offre && !appel && d.status === "envoye" && d.outcome === "gagne" ? phraseSigne(d.outcome_amount) : null;
         const statut = d
           ? d.depose_le

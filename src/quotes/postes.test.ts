@@ -61,7 +61,7 @@ const devis = (plus: Ligne = {}): Ligne => ({ id: "q1", quote_id: "q1", company_
 test("corriger les postes : nouvelle version et total HT recalculé ; version périmée, devis signé, envoi en suspens refusés", async () => {
   const d = devis();
   const r = await corrigerLesPostes(fauxClient(d), "q1", 3, (p) => avecPrix(p, 1, "5"));
-  assert.deepEqual(r, { message: "Prix enregistré.", companyId: "c1" });
+  assert.deepEqual(r, { message: "Prix enregistré.", companyId: "c1", version: 4 });
   assert.deepEqual([d.version, d.total], [4, 30]);
 
   assert.deepEqual(await corrigerLesPostes(fauxClient(devis()), "q1", 2, (p) => sansLePoste(p, 1)), { error: DEVIS_CHANGE });
@@ -74,7 +74,7 @@ test("corriger les postes : nouvelle version et total HT recalculé ; version p�
 test("pour ce devis : rabais écrit, total HT recalculé avec lui, nouvelle version ; devis signé refusé", async () => {
   const { reglerLeDevis } = await import("./postes");
   const d = devis({ positions: [poste("A", 100), poste("B", 50)] });
-  assert.deepEqual(await reglerLeDevis(fauxClient(d), "q1", 3, { rabais: { sorte: "pourcent", valeur: 10 }, introduction: "Bonjour (Essai)" }), { message: "Devis mis à jour.", companyId: "c1" });
+  assert.deepEqual(await reglerLeDevis(fauxClient(d), "q1", 3, { rabais: { sorte: "pourcent", valeur: 10 }, introduction: "Bonjour (Essai)" }), { message: "Devis mis à jour.", companyId: "c1", version: 4 });
   assert.deepEqual([d.discount_kind, d.discount_value, d.intro_text, d.total, d.version], ["pourcent", 10, "Bonjour (Essai)", 270, 4]);
   assert.deepEqual(await reglerLeDevis(fauxClient(devis()), "q1", 3, { rabais: { sorte: "pourcent", valeur: 500 } }), { error: "Un rabais ne dépasse pas 100 %." });
   assert.deepEqual(await reglerLeDevis(fauxClient(devis({ accepted_at: "2026-11-10T10:00:00Z" })), "q1", 3, { introduction: "x" }), { error: DEVIS_SIGNE });
@@ -88,7 +88,7 @@ test("corriger un devis chez le client : refusé sans la confirmation (avertisse
   assert.match(r.error ?? "", /^Ce devis est chez le client/);
   assert.equal(d1.version, 3);
   const d2 = chez();
-  assert.deepEqual(await corrigerLesPostes(fauxClient(d2), "q1", 3, (p) => avecPrix(p, 1, "5"), { confirme: true }), { message: "Prix enregistré.", companyId: "c1" });
+  assert.deepEqual(await corrigerLesPostes(fauxClient(d2), "q1", 3, (p) => avecPrix(p, 1, "5"), { confirme: true }), { message: "Prix enregistré.", companyId: "c1", version: 4 });
   // Même devis, même numéro ; nouvelle version, que l'envoi suivant datera du jour où il part.
   assert.equal(d2.version, 4);
 });
@@ -134,24 +134,26 @@ test("prix d'un poste : la même limite par unité que la bibliothèque et l'off
 
 test("F : « Poste retiré » puis « Annuler » remet le poste tel qu'il était (place, article, marque de l'IA), jamais un poste neuf", async () => {
   process.env.ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64");
-  const { avecLePosteRemis, jetonDuPosteRetire, lireJetonDuPosteRetire } = await import("./poste-retire");
+  const { avecLePosteRemis, lireJetonDuPosteRetire } = await import("./poste-retire");
+  const { remettreUnPoste, retirerUnPoste } = await import("./retrait");
   const lu: QuotePosition = { ...poste("Faïence (Essai)", 45), matched_item_id: "a20", item_label: "Faïence murale (Essai)", confidence: "moyenne", source: "Plan A1" };
   const d = devis({ positions: [poste("A", 10), lu, poste("C", 5)] });
   const avant = structuredClone(d.positions);
-  // Le retrait (comme retirerLePoste) : la version 3 devient 4, le jeton garde la place et le poste.
-  assert.deepEqual(await corrigerLesPostes(fauxClient(d), "q1", 3, (p) => sansLePoste(p, 1)), { message: "Poste retiré du devis.", companyId: "c1" });
-  const jeton = jetonDuPosteRetire({ quoteId: "q1", version: 4, rang: 1, poste: lu });
-  // « Annuler » : le même poste, à la même place, avec son article et sa marque ; version 5.
+  // Le vrai chemin : le retrait (retirerLePoste) écrit la version 4 et rend le jeton, qui porte la version écrite.
+  const retire = await retirerUnPoste(fauxClient(d), "q1", { version: 3, poste: 1 });
+  assert.deepEqual([retire.message, retire.companyId, d.version], ["Poste retiré du devis.", "c1", 4]);
+  const jeton = retire.annulation;
+  assert.ok(jeton);
   const retrait = lireJetonDuPosteRetire(jeton, "q1");
-  assert.ok(retrait);
-  assert.deepEqual(await corrigerLesPostes(fauxClient(d), "q1", retrait.version, (p) => ({ positions: avecLePosteRemis(p, retrait.rang, retrait.poste), message: "Poste remis à sa place." })), {
-    message: "Poste remis à sa place.",
-    companyId: "c1",
-  });
+  assert.deepEqual([retrait?.version, retrait?.rang], [4, 1]);
+  // « Annuler » avec ce jeton, tel quel : le même poste, à la même place, avec son article et sa marque ; version 5.
+  assert.deepEqual(await remettreUnPoste(fauxClient(d), "q1", { annulation: jeton }), { message: "Poste remis à sa place.", companyId: "c1" });
   assert.deepEqual(d.positions, avant);
   assert.equal(d.version, 5);
-  // Le devis a changé depuis le retrait : refusé, rien n'est écrit.
-  assert.deepEqual(await corrigerLesPostes(fauxClient(d), "q1", retrait.version, (p) => ({ positions: avecLePosteRemis(p, 1, lu), message: "x" })), { error: DEVIS_CHANGE });
+  // Une seconde fois avec le même jeton : le devis a changé depuis le retrait, refusé, rien n'est écrit.
+  assert.deepEqual(await remettreUnPoste(fauxClient(d), "q1", { annulation: jeton }), { error: "le devis a changé depuis. Ajoutez le poste à nouveau." });
+  assert.equal(d.version, 5);
+  assert.deepEqual(await remettreUnPoste(fauxClient(d), "q2", { annulation: jeton }), { error: "le poste ne peut plus être remis. Ajoutez-le à nouveau." });
   // Un jeton changé, ou celui d'un autre devis, ne se lit pas.
   assert.equal(lireJetonDuPosteRetire(jeton, "q2"), null);
   assert.equal(lireJetonDuPosteRetire(`${jeton.slice(0, -4)}AAAA`, "q1"), null);
@@ -164,5 +166,22 @@ test("F : « Poste retiré » puis « Annuler » remet le poste tel qu'il était
   const actions = readFileSync(join(process.cwd(), "src/app/(app)/_devis/actions.ts"), "utf8");
   const remettre = actions.slice(actions.indexOf("export async function remettreLePoste("), actions.indexOf("export async function remettreLePoste(") + 1500);
   assert.doesNotMatch(remettre, /price_items/);
-  assert.match(actions, /annulation: jetonDuPosteRetire\(\{ quoteId, version: input\.version \+ 1, rang: garde\.rang, poste: garde\.poste \}\)/);
+  // Les actions passent par ce chemin testé ; le jeton n'est plus fabriqué à côté (« input.version + 1 »).
+  assert.match(actions, /await retirerUnPoste\(supabase, quoteId, input\)/);
+  assert.match(actions, /await remettreUnPoste\(supabase, quoteId, input\)/);
+  assert.doesNotMatch(actions, /input\.version \+ 1/);
+  assert.doesNotMatch(readFileSync(join(process.cwd(), "src/quotes/retrait.ts"), "utf8"), /price_items/);
+});
+
+test("un enregistrement sans changement ne crée pas de version (« Pour ce devis » tel quel, le même prix), même chez le client", async () => {
+  const { reglerLeDevis } = await import("./postes");
+  // Chez le client : rien ne change, donc ni version ni avertissement « Ce devis est chez le client ».
+  const d = devis({ positions: [poste("A", 100)], discount_kind: "pourcent", discount_value: "10", intro_text: "Bonjour (Essai)", sent_at: "2026-11-16T10:00:00Z", sent_version: 3, sent_channel: "email" });
+  const r = await reglerLeDevis(fauxClient(d), "q1", 3, { rabais: { sorte: "pourcent", valeur: 10 }, introduction: "Bonjour (Essai)" });
+  assert.deepEqual(r, { message: "Devis mis à jour.", companyId: "c1", inchange: true, version: 3 });
+  assert.equal(d.version, 3);
+  const prix = await corrigerLesPostes(fauxClient(d), "q1", 3, (p) => ({ positions: p, message: "Prix enregistré." }));
+  assert.deepEqual([prix.inchange, d.version], [true, 3]);
+  // Un vrai changement écrit toujours (et demande d'abord, chez le client).
+  assert.equal((await reglerLeDevis(fauxClient(d), "q1", 3, { rabais: { sorte: "pourcent", valeur: 12 }, introduction: "Bonjour (Essai)" })).aConfirmer, true);
 });

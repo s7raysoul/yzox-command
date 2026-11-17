@@ -25,7 +25,7 @@ export function lireResultat(formData: FormData): { error: string } | { fields: 
   return { fields: { outcome, outcome_amount: montant, outcome_note: note || null } };
 }
 
-/** « Gagnée, CHF 85'000 HT », « Perdue : prix trop haut », « Gagnée » ; null sans résultat. */
+/** « Gagnée, CHF 85'000.00 HT », « Perdue : prix trop haut », « Gagnée » ; null sans résultat. */
 export function phraseResultat(r: { outcome: string | null; outcome_amount: number | null; outcome_note: string | null }): string | null {
   if (r.outcome === "gagne") return r.outcome_amount != null ? `Gagnée, ${formatChf(Number(r.outcome_amount))} HT` : "Gagnée";
   if (r.outcome === "perdu") return r.outcome_note ? `Perdue : ${r.outcome_note}` : "Perdue";

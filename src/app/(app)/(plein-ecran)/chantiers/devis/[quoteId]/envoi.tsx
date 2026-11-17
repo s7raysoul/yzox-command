@@ -17,7 +17,6 @@ import type { Executer } from "./pour-ce-devis";
 import { ApercuReponse, avisAdresse, emailTelQuIlPartira, etatDesReponses, VueQuestion, type EtatDesReponses } from "./reponse-vue";
 import { ChoixDeLaManiere, DateDuDepart, FormulaireEmail, PiedEmail, VueEnSuspens } from "./envoi-vues";
 import { texteDuLien } from "@/quotes/etat-devis";
-import { estUnRenvoiCorrige } from "@/quotes/email";
 import { refusDesCrochets } from "@/offers/crochets";
 import type { DevisServeur, EnvoiServeur } from "./types";
 import { auReseau, SANS_RESEAU_ENVOI } from "@/lib/au-reseau";
@@ -116,6 +115,7 @@ export function PanneauEnvoi({
   version,
   apres,
   vueInitiale = "maniere",
+  corrige: corrigeALOuverture = false,
   email,
   avisEmail = null,
   onSaisie,
@@ -133,6 +133,8 @@ export function PanneauEnvoi({
   onSaisie: (saisi: { a: string; objet: string; message: string }) => void;
   /** La vue à l'ouverture (« maniere » par défaut) ; les tests de rendu ouvrent directement le formulaire de l'e-mail. */
   vueInitiale?: "maniere" | "email" | "lien" | "main_propre";
+  /** Le renvoi d'un devis corrigé, lu par le serveur à l'ouverture de l'envoi (proposerLEnvoi : proposition.corrige). */
+  corrige?: boolean;
   devis: DevisServeur;
   envoi: EnvoiServeur;
   client: { nom: string; email: string };
@@ -217,9 +219,10 @@ export function PanneauEnvoi({
 
   if (vue === "lien") {
     // Renvoi d'un devis corrigé (décision du patron) : « voici notre devis corrigé », comme l'e-mail proposé par le serveur.
-    // Lu au moment de créer le lien (vu au navigateur) : une fois le lien créé, la page relue dit « envoyé » cette version,
-    // et le texte à partager perdait « corrigé » juste quand il sert.
-    const corrige = () => estUnRenvoiCorrige({ sent_at: devis.sentAt, sent_version: devis.sentVersion, version: version() });
+    // Une seule règle, celle du serveur : le contenu comparé au dernier envoi, lu à l'ouverture de l'envoi
+    // (proposition.corrige). Figé au moment de créer le lien (vu au navigateur) : une fois le lien créé, la page relue dit
+    // « envoyé » cette version, et le texte à partager perdait « corrigé » juste quand il sert.
+    const corrige = () => corrigeALOuverture;
     const texte = texteDuLien(devis.numero, total, lien ?? "", { corrige: lienCorrige ?? corrige() });
     return (
       <Panneau ouvert={ouvert} onFermer={fermer} verrouille={enCours} titre={lien ? "Le lien est prêt" : "Par un lien à partager"} intro={lien ? `Envoyez-le à ${qui} comme vous voulez. Il y lira le devis, pourra poser une question et le signer au doigt.` : undefined}>
@@ -241,7 +244,7 @@ export function PanneauEnvoi({
             ) : (
               <p className="text-courant text-encre-2">Vous l&apos;envoyez vous-même (WhatsApp, SMS…). Le devis est noté « Envoyé » dès que le lien est créé.</p>
             )}
-            <AutreManiere texte={vueInitiale === "lien" ? "Comme la dernière fois : par un lien. Autre manière" : "Autre manière"} onClick={() => setVue("maniere")} />
+            <AutreManiere avant={vueInitiale === "lien" ? "Comme la dernière fois : par un lien." : null} onClick={() => setVue("maniere")} />
             {date}
             {erreur && <p role="alert" className="text-second font-semibold text-erreur">{erreur}</p>}
             <Bouton
@@ -273,7 +276,7 @@ export function PanneauEnvoi({
     return (
       <Panneau ouvert={ouvert} onFermer={fermer} verrouille={enCours} titre="Remis en main propre">
         <div className="flex flex-col gap-3">
-          <AutreManiere texte={vueInitiale === "main_propre" ? "Comme la dernière fois : en main propre. Autre manière" : "Autre manière"} onClick={() => setVue("maniere")} />
+          <AutreManiere avant={vueInitiale === "main_propre" ? "Comme la dernière fois : en main propre." : null} onClick={() => setVue("maniere")} />
           <p className="text-courant">
             <b>1.</b> Imprimez le devis : il est daté d&apos;aujourd&apos;hui, {aujourdhui}.
           </p>
@@ -389,7 +392,8 @@ export function PanneauRedonnerLien({ ouvert, onFermer, devis, total }: { ouvert
             {lu.error}
           </p>
         )}
-        {lu?.url && <PartagerLeLien lien={lu.url} texte={texteDuLien(devis.numero, total, lu.url)} />}
+        {/* Le lien redonné redit « corrigé » si le dernier envoi était celui d'une version corrigée (dernierEnvoiCorrige). */}
+        {lu?.url && <PartagerLeLien lien={lu.url} texte={texteDuLien(devis.numero, total, lu.url, { corrige: devis.dernierEnvoiCorrige })} />}
       </div>
     </Panneau>
   );
@@ -719,11 +723,15 @@ export function PanneauRelance({ ouvert, onFermer, relance, apres }: { ouvert: b
 }
 
 /** Ouvert d'office sur la manière du dernier envoi : revenir au choix (e-mail, lien, main propre). */
-function AutreManiere({ texte, onClick }: { texte: string; onClick: () => void }) {
+function AutreManiere({ avant, onClick }: { avant: string | null; onClick: () => void }) {
+  // Seul « Autre manière » est le lien ; la phrase d'avant (« Comme la dernière fois : … ») est du texte.
   return (
-    <button type="button" onClick={onClick} className="-my-1 inline-flex min-h-11 items-center self-start text-second font-bold text-action-texte underline">
-      {texte}
-    </button>
+    <p className="-my-1 flex flex-wrap items-center gap-x-1.5 text-second text-encre-2">
+      {avant && <span>{avant}</span>}
+      <button type="button" onClick={onClick} className="inline-flex min-h-11 items-center font-bold text-action-texte underline">
+        Autre manière
+      </button>
+    </p>
   );
 }
 

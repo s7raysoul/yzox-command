@@ -7,6 +7,7 @@ import { UUID_RE } from "@/lib/validation";
 import { quoteAmounts, isAcceptedVersion } from "@/quotes/amounts";
 import { QUOTE_STALE_MS } from "@/quotes/limits";
 import { readPositions } from "@/quotes/positions";
+import { optionsSignees } from "./options-signees";
 import { pickQuoteSite } from "@/quotes/site";
 import { empreinteDesPostes } from "@/quotes/empreinte";
 import { signatureBlock } from "@/offers/emails";
@@ -14,6 +15,9 @@ import { ICI_LA_REPONSE } from "./reponse-vue";
 import { refusSuppression } from "@/quotes/garde-envoi";
 import { lireSuivi } from "@/quotes/papier";
 import { phraseQuestionQuiAttend, questionQuiAttend } from "@/quotes/question-attente";
+import { entreprisesSansPrix, etatDeLaLecture, phraseDeLaLecture } from "@/quotes/lecture-plans";
+import { lienPrevenirLeClient } from "@/quotes/prevenir-client";
+import { dernierEnvoiCorrige, derniersEnvois, renvoiCorrige } from "@/quotes/renvoi-corrige";
 import { cleDeLEcran } from "./cle";
 import { EcranDevis } from "./ecran-devis";
 import type { DevisServeur, EnvoiServeur } from "./types";
@@ -22,8 +26,10 @@ import { ENVOI_EN_COURS } from "@/offers/texte-envoi";
 import { remiseDuDevis } from "@/quotes/positions";
 import { avertissementCorrection } from "@/quotes/corriger-envoye";
 import { etatDuDevis } from "@/quotes/par-etat";
-import { todayZurich } from "@/lib/format";
-import { signerMatches } from "@/quotes/presign";
+import { projectHeading, todayZurich } from "@/lib/format";
+import { pngDataUrl, readSentPresign, signerMatches } from "@/quotes/presign";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { startChoices } from "@/today/rules";
 import { quoteSendPending } from "@/quotes/send";
 import { reponsesOuvertes, avertissementRenvoiReponse, emailDeReponse } from "@/quotes/reponses";
 
@@ -35,7 +41,7 @@ const lire = cache(async (quoteId: string) => {
   const { data: quote } = await supabase
     .from("quotes")
     .select(
-      "id, company_id, number, title, client_name, client_address, client_email, client_phone, status, error, files, positions, total, remarks, version, created_at, updated_at, sent_at, sent_version, sent_to, sent_channel, accept_until, accepted_at, accepted_name, accepted_version, accepted_net, accepted_gross, outcome, outcome_amount, outcome_note, next_action_on, view_count, last_viewed_at, pdf_download_count, copied_from, signed_on_paper_on, group_id, site_lat, site_lon, site_label, show_site, discount_kind, discount_value, cash_discount_percent, cash_discount_days, intro_text, terms_text, validity_days, client_id, lost_reason, companies(name, legal_name, signature, signatory_name, signatory_role, phone, website, quote_validity_days, quote_payment_terms), projects(id, title, description, nature, commune, canton, address, lat, lon, project_analyses(summary))",
+      "id, company_id, number, title, client_name, client_address, client_email, client_phone, status, error, files, positions, total, remarks, version, created_at, updated_at, sent_at, sent_version, sent_to, sent_channel, accept_until, accepted_at, accepted_name, accepted_version, accepted_net, accepted_gross, outcome, outcome_amount, outcome_note, next_action_on, view_count, last_viewed_at, pdf_download_count, works_start_on, accepted_title, copied_from, signed_on_paper_on, group_id, site_lat, site_lon, site_label, show_site, discount_kind, discount_value, cash_discount_percent, cash_discount_days, intro_text, terms_text, validity_days, client_id, lost_reason, companies(name, legal_name, signature, signatory_name, signatory_role, phone, website, quote_validity_days, quote_payment_terms), projects(id, title, description, nature, commune, canton, address, lat, lon, project_analyses(summary))",
     )
     .eq("id", quoteId)
     .maybeSingle();
@@ -66,7 +72,7 @@ async function prixDesArticles(companyId: string, ids: string[]) {
   return prix;
 }
 
-export default async function DevisPage({ params, searchParams }: { params: Promise<{ quoteId: string }>; searchParams: Promise<{ nouveau?: string; relance?: string; depuis?: string }> }) {
+export default async function DevisPage({ params, searchParams }: { params: Promise<{ quoteId: string }>; searchParams: Promise<{ nouveau?: string; relance?: string; depuis?: string; plans?: string }> }) {
   const [{ quoteId }, recherche] = await Promise.all([params, searchParams]);
   const q = await lire(quoteId);
   if (!q) notFound();
@@ -74,7 +80,7 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
   const ids = [...new Set(stored.flatMap((p) => (p.matched_item_id && UUID_RE.test(p.matched_item_id) ? [p.matched_item_id] : [])))];
   const { supabase } = await requireUser();
   // Lus après le contrôle d'accès (le devis a été lu par la session) : réglage d'envoi sans mot de passe, envoi en suspens.
-  const [prix, mail, enSuspens, { data: messages }, { data: relances }, { data: signature }, { data: reponses }, { data: autres }, journal, suivi, { data: original }] = await Promise.all([
+  const [prix, mail, enSuspens, { data: messages }, { data: relances }, { data: signature }, { data: reponses }, { data: autres }, journal, suivi, { data: original }, { data: preuves }, sansPrix] = await Promise.all([
     prixDesArticles(q.company_id, ids),
     q.status === "done" ? mailSettingsSummary(q.company_id) : null,
     q.status === "done" ? quoteSendPending(q.id).catch(() => null) : null,
@@ -94,7 +100,20 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
     lireSuivi(supabase, q.id).catch(() => null),
     // Une copie dit d'où elle vient (« Copie du devis 2026-002 ») : le numéro de l'original, s'il existe encore.
     q.copied_from ? supabase.from("quotes").select("id, number").eq("id", q.copied_from).maybeSingle() : { data: null },
+    // Signé en ligne : la preuve de la version acceptée (signature du client, options choisies), la même lecture que l'ancienne
+    // page « Chantier signé » (gagne/[kind]/[id]/page.tsx).
+    q.accepted_at
+      ? supabase.from("quote_acceptances").select("quote_version, signature_png, chosen_options, accept_token_hash").eq("quote_id", q.id).order("quote_version", { ascending: false }).limit(2)
+      : { data: null },
+    // « Joindre des plans » : l'entreprise a-t-elle des prix ? (entreprisesSansPrix, la règle de « Partir des plans »)
+    entreprisesSansPrix(supabase, [q.company_id]).catch(() => ({ vides: [] as string[], illisibles: [] as string[] })),
   ]);
+  // La signature d'avance du patron figée avec l'envoi que le client a signé (clé de service, après le contrôle d'accès : le
+  // devis a été lu par la session), comme l'ancienne page ; un renvoi après l'acceptation n'en montre aucune.
+  const preuve = q.accepted_at ? (preuves ?? []).find((p) => p.quote_version === q.accepted_version) : undefined;
+  const signatureDAvance = preuve?.accept_token_hash ? await readSentPresign(createAdminClient(), q.id, preuve.accept_token_hash) : null;
+  // Les deux derniers envois du journal : « corrigé » se dit d'après le contenu parti, pas d'après le numéro (renvoi-corrige.ts).
+  const envois = q.sent_at ? await derniersEnvois(supabase, q.id) : null;
   const perime = q.status === "processing" && estPerime(q.updated_at);
   const montants = isAcceptedVersion(q) ? quoteAmounts(q) : null;
   const projet = Array.isArray(q.projects) ? q.projects[0] : q.projects;
@@ -112,6 +131,10 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
     client: { nom: q.client_name ?? "", adresse: q.client_address ?? "", email: q.client_email ?? "", telephone: q.client_phone ?? "" },
     version: q.version,
     status: perime ? "error" : (q.status as DevisServeur["status"]),
+    lecture: (() => {
+      const l = etatDeLaLecture({ status: q.status, updated_at: q.updated_at, error: q.error });
+      return { etat: l.etat, phrase: phraseDeLaLecture(l) };
+    })(),
     echec: perime ? "la lecture a pris trop de temps et s'est arrêtée" : q.status === "error" ? (q.error ?? "erreur inconnue") : null,
     fichiers: (Array.isArray(q.files) ? q.files : []).flatMap((f) => (f && typeof f === "object" && "name" in f && typeof f.name === "string" ? [f.name] : [])),
     remarques: q.remarks ?? "",
@@ -152,6 +175,8 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
     etat: etatDuDevis(q, todayZurich(), { reserve: enSuspens !== null, relanceAValider: (relances ?? []).some((r) => r.status === "a_valider"), questionEnAttente: questionAttente !== null }),
     question: questionAttente ? { ...questionAttente, phrase: phraseQuestionQuiAttend(questionAttente, todayZurich()) } : null,
     modifie: q.sent_at !== null && q.sent_version !== q.version,
+    renvoiCorrige: renvoiCorrige(q, envois),
+    dernierEnvoiCorrige: dernierEnvoiCorrige(envois),
     avertissement: avertissementCorrection(q),
     remise: remiseDuDevis(q),
     introduction: q.intro_text ?? "",
@@ -161,11 +186,41 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
     clientId: q.client_id,
     raisonPerte: q.outcome === "perdu" ? q.lost_reason?.trim() || null : null,
     pdfTelecharge: q.pdf_download_count ?? 0,
+    // Sans aucun prix (seulement « vides » : une lecture ratée ne bloque rien) : « Joindre des plans » met en garde.
+    sansPrix: sansPrix.vides.includes(q.company_id),
     copieDe: original ? { id: original.id, numero: original.number } : null,
     empreinte: empreinteDesPostes(q.positions),
     // « Supprimer ce devis » par la règle du serveur (refusSuppression) ; journal illisible : pas proposé, à l'aveugle non plus.
     supprimable: !journal.error && refusSuppression(q, (journal.count ?? 0) > 0) === null,
     signePapierLe: q.signed_on_paper_on,
+    // « La signature » d'un devis signé : en ligne (les deux signatures, le jour et l'heure, les options choisies), ou sur papier.
+    signature: q.accepted_at
+      ? {
+          sorte: "en_ligne" as const,
+          le: q.accepted_at,
+          client: {
+            nom: q.accepted_name?.trim() || "Le client",
+            image: preuve?.signature_png ? pngDataUrl(Buffer.from(preuve.signature_png.replace(/^\\x/, ""), "hex")) : null,
+          },
+          patron: signatureDAvance ? { image: pngDataUrl(signatureDAvance.png), legende: [signatureDAvance.name, signatureDAvance.role].filter(Boolean).join(", ") } : null,
+          options: optionsSignees(preuve?.chosen_options, stored),
+        }
+      : q.signed_on_paper_on
+        ? { sorte: "papier" as const, le: q.signed_on_paper_on }
+        : null,
+    // Début des travaux : trois lundis proposés d'un appui (startChoices, comme l'ancienne page), la date libre reste.
+    choixDuDebut: startChoices(todayZurich()),
+    debutTravaux: q.works_start_on,
+    // « Prévenir le client » du début des travaux (prevenir-client.ts) : un devis gagné avec sa date ; la messagerie du patron.
+    prevenirLeClient:
+      q.works_start_on && (q.outcome === "gagne" || q.accepted_at !== null || q.signed_on_paper_on !== null) && entreprise
+        ? lienPrevenirLeClient(q.client_email?.trim() || q.sent_to?.trim() || null, {
+            titre: q.accepted_title ?? q.title ?? projectHeading(projet, "Chantier"),
+            debut: q.works_start_on,
+            aujourdhui: todayZurich(),
+            entreprise,
+          })
+        : null,
     creeLe: todayZurich(new Date(q.created_at)),
     lieu: (() => {
       // Le lieu des travaux que verra le client (vue aérienne) : celui du projet lié, sinon l'adresse localisée (montrée ou non).
@@ -225,5 +280,5 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
   // copier) s'ouvre juste après la création du lien, et la page relue l'aurait refermé avant que le patron ait pu le partager.
   // Une version écrite par un autre geste, ou la bibliothèque mise à jour, est reprise par l'écran lui-même (EcranDevis, relire).
   const cle = cleDeLEcran({ client_id: q.client_id, outcome: q.outcome, accepted_at: q.accepted_at, statut: devis.status, enSuspens: enSuspens?.etat ?? null, relance: relance?.id ?? null });
-  return <EcranDevis key={cle} devis={devis} envoi={envoi} nouveau={recherche.nouveau === "1"} ouvrirRelance={recherche.relance === "1"} depuis={typeof recherche.depuis === "string" ? recherche.depuis : null} />;
+  return <EcranDevis key={cle} devis={devis} envoi={envoi} nouveau={recherche.nouveau === "1"} ouvrirRelance={recherche.relance === "1"} ouvrirPlans={recherche.plans === "1"} depuis={typeof recherche.depuis === "string" ? recherche.depuis : null} />;
 }

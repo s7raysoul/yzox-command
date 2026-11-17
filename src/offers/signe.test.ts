@@ -29,7 +29,7 @@ test("c'est signé : le montant est facultatif, lu à la suisse ; illisible, ref
   assert.deepEqual(lireMontantSigne(""), { montant: null });
   assert.deepEqual(lireMontantSigne("24'500"), { montant: 24500 });
   assert.ok("error" in lireMontantSigne("beaucoup"));
-  assert.equal(phraseSigne(24500), "Signé, CHF 24'500 HT");
+  assert.equal(phraseSigne(24500), "Signé, CHF 24'500.00 HT");
   assert.equal(phraseSigne(null), "Signé");
 });
 
@@ -51,7 +51,7 @@ test("sa réponse : « C'est signé » proposé sans réponse, et après « Il a
   assert.ok(rendre({ outcome: "reponse" }).includes("data-cest-signe"));
   assert.ok(!rendre({ outcome: "perdu" }).includes("data-cest-signe"));
   const signee = rendre({ outcome: "gagne", montant: 24500 });
-  assert.ok(signee.includes("Signé, CHF 24'500 HT"));
+  assert.ok(signee.includes("Signé, CHF 24'500.00 HT"));
   assert.ok(signee.includes("Corriger le montant"));
   assert.ok(!signee.includes("data-cest-signe"));
 });

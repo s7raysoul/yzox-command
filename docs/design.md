@@ -1738,3 +1738,44 @@ Dans une feuille qui règle quelque chose (« Pour ce devis » : rabais, escompt
 - **La manière proposée d'office** (`vueDEnvoi`) : un renvoi après correction reprend celle du dernier envoi ; un premier envoi ouvre l'e-mail quand il est réglé et que le client a une adresse valable ; sinon le choix. « Autre manière » ramène toujours au choix.
 - **Une question du client qui attend passe avant la relance** : l'en-tête dit « Le client a posé une question le … : répondez-lui. » et le bouton principal est « Répondre » (`questionQuiAttend`, `phraseQuestionQuiAttend` : `src/quotes/question-attente.ts`, la règle des listes). La liste et la fiche du client disent « Question du … : répondez-lui » ; l'accueil n'a qu'une ligne pour ce devis. « Question traitée » ne se défait pas ; « Répondre » reste là tant que la réponse n'est pas partie.
 - **Chercher un numéro de devis** (« 2026-001 », son début, avec le sigle) : la carte des devis passe en premier (`ordreDesFamilles`) ; seul l'ordre d'affichage change.
+
+### Le devis sur plans (dans la nouvelle interface)
+
+- **Partir des plans se fait sur place**, dans la feuille du nouveau devis : « Partir des plans » ouvre le dépôt (choisir ou glisser ; PDF, JPEG, PNG ou WebP, 50 Mo par plan, 100 Mo en tout, 20 plans au plus), les travaux à chiffrer (dictée possible) et, depuis un chantier, le plan publié et les plans gardés du dossier. Jamais l'ancien écran.
+- **Un seul geste lance la lecture** : « Créer le devis et lancer la lecture » dit ce qu'il fait, se verrouille au premier appui (`UnSeulDepart`, `nouveau/plans.ts`) et ne part jamais deux fois. Un dépôt raté ou un refus avant toute création rend la main et retire les plans déposés.
+- **La lecture se suit sur la page du devis** (`CarteLecture`, `lecture-vue.tsx`) avec la phrase du serveur ; la page se met à jour seule (`SuiviDeLecture` : 4 s, puis plus lent jusqu'à 20 s, rien onglet caché, une seule relecture à la fin). « Arrêter la lecture » demande d'abord (les plans sont effacés, les postes restent).
+- **Échec ou interruption : deux issues**, « Joindre les plans à nouveau » (devis repris, feuille des plans ouverte) et « Taper mes postes » (devis repris, premier poste ouvert). Plans joints illisibles sur un devis commencé : « Garder mes postes ».
+- **Joindre des plans** à un devis commencé à la main : sous les postes (« Des plans ? … Joindre des plans »), dans « ⋯ » et dans « Ce que l'IA a compris » ; leurs postes s'ajoutent aux postes tapés.
+- **Un devis signé reprend ce que montrait « Chantier signé »** :
+  - **« La signature »** (`signature-vue.tsx`) : signé en ligne, le jour et l'heure, la signature du client (« Signature non conservée » si l'image manque), celle du patron signée d'avance quand elle est figée avec l'envoi signé, les options choisies par leur nom ; signé sur papier, on le dit à la place. C'est la seule preuve visible d'une signature en ligne.
+  - **« Début des travaux »** : trois lundis proposés d'un appui (`startChoices`), la date libre, « Changer », « Effacer » (`setWorksStart`, `effacerWorksStart`) ; « Prévenir le client » ouvre la messagerie du patron avec le message prêt (`mailto:`) : il l'envoie lui-même, l'application n'envoie rien.
+  - **« Itinéraire »** quand le lieu des travaux est connu.
+  - Abandonnés, décoratifs : la coupe, le rang dans le mois, l'assise.
+  - **Leur place** : « La signature » et « Début des travaux » viennent juste sous « Signé, donc verrouillé », avant « Chez le client » et les postes (au téléphone comme en tête de la colonne de gauche à l'ordinateur) : c'est ce qu'on vient chercher sur un devis signé.
+  - **Les options signées** se lisent dans la preuve telles que le client les a vues (`optionsSignees`, `[quoteId]/options-signees.ts`), pas comme des rangs.
+
+#### Ce que le premier passage au navigateur a réglé (17.11.2026)
+
+- **La feuille vient à l'écran** : toucher « Partir des plans » amène le dépôt à l'écran (il s'ouvrait sous le pli au téléphone) ; un refus au lancement est amené à l'écran lui aussi. Mouvement réduit respecté.
+- **Chaque refus là où l'on regarde** : un plan refusé sous la liste des plans (le fichier nommé ; « 20 plans au plus : 2 plans ne sont pas ajoutés. ») ; des travaux non décrits sous leur champ ; un refus du serveur avant création finit par « Rien n'est créé, les plans déposés sont retirés. ».
+- **Ce qui est déjà là d'abord** : le plan publié et les plans du dossier passent avant le choix des fichiers ; le choix dit alors « Ajouter d'autres plans ». À l'ordinateur, « ou les glisser ici », et « Lâchez les plans ici » pendant le survol.
+- **Un chemin de retour** : « Pas de plans, finalement ? Créer le devis sans plans ».
+- **Une carte ne redit pas son titre** (`sansRedite`, `lecture-vue.tsx`) : « L'IA lit les plans » puis « Comptez quelques minutes… », « La lecture des plans a échoué » puis « Plan illisible. … ». Pendant la lecture d'un devis neuf, « Postes » dit « Les postes lus sur les plans viendront ici, avec vos prix. ».
+- **Typographie** : une espace fine insécable avant « ? » et « ; » dans les phrases qui peuvent se couper ; un lien dans une phrase garde sa zone de toucher par son remplissage (`inline py-3`) sans gonfler l'interligne.
+
+#### Ce que la relecture du 17.11.2026 a réglé
+
+- **Une coupure pendant la création n'est pas un refus** (`issueDeLaCreation`, `apresVerification`, `nouveau/plans.ts`) : la réponse perdue laisse le bouton verrouillé ; l'écran dit « On ne sait pas si le devis est créé » et mène à Chantiers › Devis, jamais « Réessayer la création ». Les plans ne sont retirés qu'une fois sûr que rien n'est créé. L'écran vérifie seul (`verifierLaCreation`, `lireLeDevisDuDossier`) : un devis trouvé s'ouvre, plusieurs se listent (`DevisDuDepotListe`) ; « aucun » est revérifié trois fois, espacées (la création peut encore être en route), avant « Rien n'a été créé » et le bouton rendu ; sans réponse, « Réessayer la vérification » et « Voir dans Chantiers › Devis ».
+- **Des plans qui ont déjà servi** : la phrase du serveur telle quelle (« Ces plans ont déjà servi : c'est le devis n° … »), le lien vers ce devis dessous, et ses plans ne sont pas retirés.
+- **Joindre des plans prend la même pièce que Partir des plans** (`DepotDesPlans`), avec la même mise en garde sans prix et son lien vers les prix (`SansPrix`, `plans-vue.tsx`).
+- **L'étape du dépôt est dite aux lecteurs d'écran** (`AnnonceDuDepot`, une zone `role="status"` toujours là), dans les deux feuilles.
+- **Le suivi de la lecture ne tourne jamais en double** (une interrogation à la fois) et s'arrête si le devis a été supprimé : « Ce devis n'existe plus. », avec « Retour aux devis » (`DevisDisparu`, `lecture-vue.tsx`).
+- **« Effacer » le début des travaux propose « Annuler »**, qui remet la date telle qu'elle était, même vieille de plus d'un mois (le jeton du serveur, `remettreWorksStart`).
+- **« Prévenir le client » sans adresse sûre** (plusieurs adresses, caractères douteux) : le lien part sans destinataire, et on le dit (« Pas d'adresse e-mail sûre pour ce client : vous la choisirez dans votre messagerie. »).
+- **L'en-tête après une correction annulée** dit « Le devis est comme le client l'a reçu, mais son lien ne vaut plus : renvoyez-le. » (`phraseRenvoi`, `cle.ts`) ; dans l'envoi, seul « Autre manière » est un lien, « Comme la dernière fois : … » se lit.
+
+#### Ce que le second passage au navigateur a retouché (17.11.2026)
+
+- **Les revérifications se comptent à l'écran** (`phraseDeReverification`, `nouveau/plans.ts`) : après le premier « aucun », « Pas de devis pour l'instant : il est peut-être encore en train de se créer. On revérifie (1 sur 3)… », puis 2, puis 3. Une même phrase pendant une trentaine de secondes faisait croire l'écran figé. Le bouton bloqué se justifie en mots simples (`BOUTON_BLOQUE`).
+- **Les devis trouvés ne disent pas tous « l'IA lit les plans »** : le cadre passe du ton d'alerte au ton neutre (« Les devis sont bien créés. Ouvrez celui que vous voulez : »), et chaque devis de la liste porte son numéro en lien, puis son entreprise et son état dessous, dans une seule cible d'au moins 44 px (`DevisDuDepotListe`).
+- **« Ce devis n'existe plus. » couvre la page** (`DevisDisparu`, voile et carte en bas au téléphone, au centre sur ordinateur) : en bandeau, la carte « L'IA lit les plans » et « Arrêter la lecture » restaient touchables dessous. Le seul geste proposé est « Retour aux devis », en bouton principal.

@@ -39,7 +39,7 @@ test("B1 : ouvert pendant la lecture des plans, l'écran repart des postes lus q
   assert.match(page, /statut: devis\.status/);
   // Pendant la lecture : verrouillé (aucun poste ajouté ni enregistré), et l'écran le dit.
   assert.match(ecran, /const verrouille = [^\n]*devis\.status !== "done"/);
-  assert.match(ecran, /if \(devis\.status === "processing"\) return LECTURE_EN_COURS;/);
+  assert.match(ecran, /if \(devis\.status === "processing" && devis\.lecture\.etat === "en_cours"\) return LECTURE_EN_COURS;/);
   assert.equal(LECTURE_EN_COURS, "La lecture des plans est en cours : vos postes arrivent.");
 });
 
@@ -125,8 +125,9 @@ test("signé sur le papier, remis en cours, fonctions revenues de l'ancienne pag
   assert.match(ecran, /remettre=\{!devis\.acceptedAt \? abandon\.remettre : null\}/);
   assert.match(envoi, /remettreLeDevisEnCours\(devis\.id\)/);
   assert.doesNotMatch(envoi, /updateQuoteOutcome/);
-  // Joindre des plans (menu et « Ce que l'IA a compris »), tout enregistré d'abord ; PDF signé ; notes internes ; lieu ; autres entreprises.
-  assert.equal((ecran.match(/apresEnregistrement\(\(\) => setPanneau\("plans"\)\)/g) ?? []).length, 2);
+  // Joindre des plans (menu, « Ce que l'IA a compris » et sous les postes), tout enregistré d'abord ; PDF signé ; notes internes ;
+  // lieu ; autres entreprises.
+  assert.equal((ecran.match(/apresEnregistrement\(\(\) => setPanneau\("plans"\)\)/g) ?? []).length, 3);
   assert.match(suivi, /joindreDesPlans\(devis\.id, \{ version: version\(\), folder: dossier/);
   assert.match(ecran, /\/api\/devis\/\$\{devis\.id\}\/pdf-signe/);
   assert.match(ecran, /<RepliSuivi devis=\{devis\} \/>/);
@@ -409,21 +410,21 @@ test("retouches de l'ergonome : phrases du patron, 44 px, unité reprise dite, o
   assert.match(ecran, /\{poste\.option && <span className="mb-0\.5 block text-second font-semibold text-encre-2">option<\/span>\}/);
 });
 
-test("prix manquant réglé : l'envoi reprend de lui-même une fois le devis relu ; rien ne part sans le dernier bouton", async () => {
+test("prix manquant réglé : l'envoi reprend de lui-même une fois le devis relu, seulement si le patron n'a rien touché d'autre", async () => {
   const { repriseDeLEnvoi } = await import("./cle");
+  const libre = { libre: true };
   // Avant le geste : version 4. La page relit la 5 et l'écran repart d'elle : l'envoi reprend.
-  assert.equal(repriseDeLEnvoi({ avantLeGeste: 4, versionLue: 5, versionEcran: 5 }), true);
+  assert.equal(repriseDeLEnvoi({ avantLeGeste: 4, versionLue: 5, versionEcran: 5, ...libre }), "reprendre");
   // Pas encore relu, ou l'écran pas encore reparti de la nouvelle version : on attend.
-  assert.equal(repriseDeLEnvoi({ avantLeGeste: 4, versionLue: 4, versionEcran: 4 }), false);
-  assert.equal(repriseDeLEnvoi({ avantLeGeste: 4, versionLue: 5, versionEcran: 4 }), false);
+  assert.equal(repriseDeLEnvoi({ avantLeGeste: 4, versionLue: 4, versionEcran: 4, ...libre }), "attendre");
+  assert.equal(repriseDeLEnvoi({ avantLeGeste: 4, versionLue: 5, versionEcran: 4, ...libre }), "attendre");
   // Aucun geste en attente : rien.
-  assert.equal(repriseDeLEnvoi({ avantLeGeste: null, versionLue: 9, versionEcran: 9 }), false);
-  // Le geste vient de la feuille du prix manquant ; l'envoi repasse par envoyer() (prix, puis la manière, puis la confirmation).
+  assert.equal(repriseDeLEnvoi({ avantLeGeste: null, versionLue: 9, versionEcran: 9, ...libre }), "attendre");
+  // Relu tard, le patron a ouvert autre chose ou tape encore : l'envoi ne s'ouvre pas par-dessus, la reprise est oubliée.
+  assert.equal(repriseDeLEnvoi({ avantLeGeste: 4, versionLue: 5, versionEcran: 5, libre: false }), "abandonner");
+  assert.match(ecran, /libre: panneau === null && ouvert === null && enr\.toutEnregistre\(\),/);
+  assert.match(ecran, /if \(suite === "reprendre"\) setAReprendre\(true\);/);
   assert.match(ecran, /apres=\{\(message\) => \{\n[^\n]*\n\s*repriseApres\.current = enr\.version;\n\s*apres\(message\);/);
-  // En deux temps (vu au navigateur) : parti dans le rendu de la relecture, l'envoi lisait encore les postes d'avant le geste
-  // (le poste sans prix) et ouvrait une feuille vide ; il part au rendu suivant, une seule fois.
-  assert.match(ecran, /repriseApres\.current = null;\n\s*setAReprendre\(true\);/);
-  assert.match(ecran, /if \(!aReprendre\) return;\n(?:\s*\/\/[^\n]*\n)?\s*setAReprendre\(false\);\n\s*envoyer\(\);/);
 });
 
 test("renvoyer après une correction : la manière du dernier envoi est proposée d'office, « Autre manière » ramène au choix", async () => {
@@ -437,8 +438,8 @@ test("renvoyer après une correction : la manière du dernier envoi est proposé
   assert.equal(vueDEnvoi({ renvoi: false, dernierEnvoi: null, expediteur: true, emailValable: true }), "email");
   assert.equal(vueDEnvoi({ renvoi: false, dernierEnvoi: null, expediteur: true, emailValable: false }), "maniere");
   const envoi = readFileSync(fileURLToPath(new URL("./envoi.tsx", import.meta.url)), "utf8");
-  assert.match(envoi, /<AutreManiere texte=\{vueInitiale === "lien" \? "Comme la dernière fois : par un lien\. Autre manière" : "Autre manière"\}/);
-  assert.match(envoi, /<AutreManiere texte=\{vueInitiale === "main_propre" \? "Comme la dernière fois : en main propre\. Autre manière" : "Autre manière"\}/);
+  assert.match(envoi, /<AutreManiere avant=\{vueInitiale === "lien" \? "Comme la dernière fois : par un lien\." : null\}/);
+  assert.match(envoi, /<AutreManiere avant=\{vueInitiale === "lien" \? "Comme la dernière fois : par un lien\." : null\}/);
 });
 
 test("mineurs : une copie dit d'où elle vient, « Poste retiré » se défait, l'abandon garde son « Annuler » 20 s", () => {
@@ -468,9 +469,9 @@ test("listes, fiche du client et accueil : le chantier tapé (l.chantier), et un
   const vosDevis = readFileSync(fileURLToPath(new URL("../../../../(coque)/_aujourdhui/vos-devis.tsx", import.meta.url)), "utf8");
   assert.match(listes, /const titre = parClient \? \(l\.client \?\? l\.chantier \?\? l\.titre\) : \(l\.chantier \?\? l\.titre\);/);
   assert.doesNotMatch(listes, /l\.lieu \?\? l\.titre/);
-  assert.match(vosDevis, /const questions = enCours\.filter\(\(l\) => l\.questionLe !== null\);/);
-  assert.match(vosDevis, /const aRelancer = listes\.a_relancer\.filter\(sansQuestion\);/);
-  assert.match(vosDevis, /const total = aFinir\.length \+ parti\.length \+ aRelancer\.length \+ questions\.length;/);
+  // Une seule règle avec la phrase du matin (lignesDeVosDevis, développeur).
+  assert.match(vosDevis, /const \{ enCours, questions, parti, aFinir, aRelancer, total \} = lignesDeVosDevis\(devis\);/);
+  assert.doesNotMatch(vosDevis, /sansQuestion/);
 });
 
 test("« Annuler » d'un poste retiré le remet tel qu'il était (remettreLePoste), pour tous les postes", () => {
@@ -495,4 +496,47 @@ test("« Pas de chantier indiqué » ouvre la fiche sur le champ du chantier, le
 test("le client a déjà écrit (question traitée), puis la relance arrive : « à relancer », jamais « pas de réponse »", () => {
   // Vu au navigateur (passage du 17.11.2026) : après « Question traitée », l'en-tête disait « pas de réponse ».
   assert.match(ecran, /if \(etat === "a_relancer"\) return envoi\.messages\.length > 0 \? `Envoyé le \$\{longDate\(devis\.sentAt\)\} : à relancer\.` : `Envoyé le \$\{longDate\(devis\.sentAt\)\}, pas de réponse : à relancer\.`;/);
+});
+
+test("« Annuler » d'un poste retiré passe par l'attente de l'enregistrement (annulerApresEnregistrement)", () => {
+  assert.match(ecran, /const u = await annulerApresEnregistrement\(\{\n\s*enregistrer: enregistrerMaintenant,\n\s*remettre: \(\) => auReseau\(\(\) => remettreLePoste\(/);
+});
+
+test("accueil : « Est-il parti ? » reste visible même quand une question du client attend (c'est urgent)", () => {
+  const vosDevis = readFileSync(fileURLToPath(new URL("../../../../(coque)/_aujourdhui/vos-devis.tsx", import.meta.url)), "utf8");
+  assert.match(vosDevis, /lignesDeVosDevis\(devis\)/);
+});
+
+test("devis signé : « Début des travaux », par l'action de toujours (setWorksStart), dans les bornes du serveur", async () => {
+  const suivi = readFileSync(fileURLToPath(new URL("./suivi.tsx", import.meta.url)), "utf8");
+  const page = readFileSync(fileURLToPath(new URL("./page.tsx", import.meta.url)), "utf8");
+  // L'action est importée d'où elle est (today/actions), pas déplacée.
+  assert.match(suivi, /import \{ effacerWorksStart, remettreWorksStart, setWorksStart \} from "@\/today\/actions";/);
+  assert.match(suivi, /setWorksStart\("devis", devis\.id, date\)/);
+  assert.match(page, /debutTravaux: q\.works_start_on/);
+  assert.match(ecran, /\{etat === "signe" && \(\n\s*<div className="flex flex-col gap-3\.5">\n\s*<CarteSignature [^\n]*\n\s*<DebutDesTravaux devis=\{devis\} \/>/);
+  // Vu au téléphone : tout en bas, après le client et « Pour ce devis ». Ils viennent juste sous « Signé, donc verrouillé »,
+  // avant ce qui se passe chez le client et les postes (et en tête de la colonne de gauche à l'ordinateur).
+  // L'ordre au téléphone d'une carte : celui du dernier « max-xl:order-N » écrit avant elle.
+  const ordre = (quoi: string) => Number([...ecran.slice(0, ecran.indexOf(quoi)).matchAll(/max-xl:order-(\d+)/g)].at(-1)?.[1]);
+  assert.equal(ordre("<CarteSignature"), 3);
+  assert.ok(ordre("<CarteSignature") < ordre("<CarteChezLeClient"));
+  assert.ok(ecran.indexOf("<CarteSignature") < ecran.indexOf("<CarteLecture"), "à l'ordinateur, en tête de la colonne de gauche");
+});
+
+test("« Pour ce devis » sans changement : ✕ comme « C'est noté » ferment sans rien écrire ni dire « Devis mis à jour »", async () => {
+  const pour = readFileSync(fileURLToPath(new URL("./pour-ce-devis.tsx", import.meta.url)), "utf8");
+  const { aLaFermeture } = await import("./pour-ce-devis-regles");
+  assert.equal(aLaFermeture({ change: false, refusee: false }), "fermer");
+  assert.match(pour, /function enregistrer\(depuisFermeture = false\) \{\n[^\n]*\n\s*if \(!change\) return onFermer\(\);/);
+});
+
+test("après une correction annulée : l'en-tête dit le vrai (lien qui ne vaut plus) sans dire « corrigé » ; seul « Autre manière » est un lien", async () => {
+  const { phraseRenvoi } = await import("./cle");
+  assert.match(phraseRenvoi(true), /^Corrigé, à renvoyer : l'ancien lien du client ne vaut plus\./);
+  assert.equal(phraseRenvoi(false), "Le devis est comme le client l'a reçu, mais son lien ne vaut plus : renvoyez-le.");
+  assert.doesNotMatch(phraseRenvoi(false), /orrigé/);
+  assert.match(ecran, /if \(modifie\) return phraseRenvoi\(devis\.renvoiCorrige\);/);
+  const envoi = readFileSync(fileURLToPath(new URL("./envoi.tsx", import.meta.url)), "utf8");
+  assert.match(envoi, /\{avant && <span>\{avant\}<\/span>\}\n\s*<button type="button" onClick=\{onClick\}[^>]*>\n\s*Autre manière\n\s*<\/button>/);
 });

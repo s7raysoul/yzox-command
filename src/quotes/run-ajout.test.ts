@@ -102,3 +102,23 @@ test("première lecture des plans : la version change aussi à la fin (un écran
   await runQuote(base as never, { quoteId: "q1" }, { lire });
   assert.deepEqual([devis.status, devis.version, (devis.positions as unknown[]).length], ["done", 1, 1]);
 });
+
+test("lecture arrêtée pendant que l'IA lit : la tâche n'écrit rien, même si une autre lecture a été relancée sur d'autres plans", async () => {
+  const AUTRE = `plans/${C}/33333333-3333-4333-8333-333333333333`;
+  const devis: Ligne = {
+    id: "q1", status: "processing", description: "Faïence (Essai)", company_id: C, plans_folder: DOSSIER, version: 4, positions: [poste("Poste tapé (Essai)")], files: [],
+    remarks: null, discount_kind: null, discount_value: null, cash_discount_percent: null, cash_discount_days: null,
+    companies: { name: "(Essai) SA", cfc_codes: ["282"], activity_description: null },
+  };
+  const base = fausseBase(devis, [{ id: "a1", company_id: C, cfc: "282", designation: "Faïence (Essai)", unit: "m2", unit_price: 50 }]);
+  // Pendant la lecture : « Arrêter la lecture », puis de nouveaux plans joints (autre dossier, de nouveau « en lecture »).
+  const lire = (async ({ plans }: { plans: AsyncIterable<unknown> }) => {
+    for await (const plan of plans) void plan;
+    Object.assign(devis, { status: "processing", plans_folder: AUTRE, version: 5 });
+    return { positions: [{ ...poste("Poste de l'ancienne lecture (Essai)") }], remarks: null, model: "enregistre", usage: { input: 1, output: 1 }, plans: 1, libraryTruncated: false };
+  }) as unknown as typeof readPlans;
+  const r = await runQuote(base as never, { quoteId: "q1", ajout: true }, { lire });
+  assert.deepEqual(r, { skipped: "Devis supprimé pendant la lecture." });
+  // Rien de l'ancienne lecture : les postes, la version et le dossier de la nouvelle lecture restent.
+  assert.deepEqual([(devis.positions as { designation: string }[]).map((p) => p.designation), devis.version, devis.plans_folder, devis.status], [["Poste tapé (Essai)"], 5, AUTRE, "processing"]);
+});

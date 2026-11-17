@@ -7,6 +7,7 @@ import { mailSettingsSummary, masquerAdresses, sendCompanyEmail } from "@/mail/s
 import { refusDesCrochets } from "@/offers/crochets";
 import { signatureBlock } from "@/offers/emails";
 import { ENVOI_EN_COURS, etatEnvoi } from "@/offers/texte-envoi";
+import { refusDAnnulation } from "./refus-annulation";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { phraseDuRefus } from "./refus-de-la-base";
 
@@ -195,7 +196,7 @@ async function partir(
     return { error: `La réponse n'est pas partie : ${masquerAdresses(message)}${fin}` };
   }
   await serveur.from("quote_message_replies").update({ send_error: null }).eq("id", a.r.id).eq("sent_at", reserveLe);
-  await marquerTraitee(supabase, userId, a.r.message_id);
+  await marquerRepondue(supabase, userId, a.r.message_id);
   return { message: `Réponse ${renvoi ? "renvoyée" : "envoyée"} à ${a.r.recipient_email}.` };
 }
 
@@ -278,7 +279,7 @@ export async function confirmerReponse(supabase: Client, userId: string, replyId
   const etat = etatEnvoi(r);
   if (etat !== "non_confirme") return { error: etat === "en_cours" ? "L'envoi est encore en cours : attendez quelques minutes avant de confirmer." : "Cette réponse n'attend pas de confirmation : rechargez la page." };
   await (admin ?? createAdminClient()).from("quote_message_replies").update({ send_error: null }).eq("id", replyId).eq("sent_at", r.sent_at!);
-  await marquerTraitee(supabase, userId, r.message_id);
+  await marquerRepondue(supabase, userId, r.message_id);
   return { message: "Réponse notée comme partie." };
 }
 
@@ -303,29 +304,48 @@ export async function abandonnerReponse(supabase: Client, replyId: string, admin
 }
 
 /** Refus de « Annuler » sur une question à laquelle une réponse est partie (ou part) entre-temps. */
-export const REPONSE_DEJA_PARTIE = "Une réponse à cette question est déjà partie : elle reste traitée.";
+export const REPONSE_DEJA_PARTIE = "une réponse à cette question est déjà partie. Elle reste traitée.";
+
+/** La base n'a pas encore rouvrir_question (entre deux étapes d'une mise en ligne) : rien n'est rouvert. */
+export const REOUVERTURE_PAS_ENCORE = "la réouverture n'est pas encore possible pendant la mise à jour. La question reste traitée, réessayez dans un instant.";
+
+/** La fonction appelée n'existe pas (encore) dans la base : PostgREST PGRST202, PostgreSQL 42883. */
+function fonctionAbsente(error: { code?: string }) {
+  return error.code === "PGRST202" || error.code === "42883";
+}
 
 /**
  * « Annuler » après « Question traitée » : la question redevient en attente (elle revient dans les choses à faire), seulement
- * si aucune réponse par e-mail n'est partie (ni ne part) entre-temps. Rend le devis, pour rafraîchir ses pages.
+ * si aucune réponse par e-mail n'est partie ni réservée, et si elle n'a pas été traitée de nouveau entre-temps. La base le
+ * fait en une seule écriture (rouvrir_question, 20261117450000, session de l'équipe) ; ses refus sont écrits pour l'écran,
+ * lus ici derrière « Annulation impossible : » (refusDAnnulation). Rend le devis, pour rafraîchir ses pages.
  */
 export async function rouvrirQuestion(supabase: Client, messageId: string): Promise<{ error?: string; quoteId?: string }> {
-  if (!UUID_RE.test(messageId)) return { error: "Question introuvable." };
-  const { data: reponse } = await supabase.from("quote_message_replies").select("status").eq("message_id", messageId).maybeSingle();
-  if (reponse?.status === "envoye") return { error: REPONSE_DEJA_PARTIE };
+  // Refus lus derrière « Annulation impossible : » (message de retour du kit) : minuscule, pas de deux-points dedans.
+  if (!UUID_RE.test(messageId)) return { error: "question introuvable." };
+  // La marque lue : la base ne rouvre que si elle n'a pas changé depuis.
   const { data: m } = await supabase.from("quote_messages").select("handled_at").eq("id", messageId).maybeSingle();
-  if (!m) return { error: "Question introuvable." };
-  if (m.handled_at === null) return { error: "Cette question attend déjà sa réponse : rechargez la page." };
-  // Seulement la marque lue : traitée de nouveau entre-temps (autre appareil), rien n'est défait.
-  const { data, error } = await supabase
-    .from("quote_messages")
-    .update({ handled_at: null, handled_by: null })
-    .eq("id", messageId)
-    .eq("handled_at", m.handled_at)
-    .select("quote_id");
-  if (error) return { error: "Enregistrement impossible. Réessayez." };
-  if (!data?.length) return { error: "La question a changé entre-temps : rechargez la page." };
-  return { quoteId: data[0].quote_id };
+  if (!m) return { error: "question introuvable." };
+  if (m.handled_at === null) return { error: "la question attend déjà sa réponse. Rechargez la page." };
+  const { data, error } = await supabase.rpc("rouvrir_question", { p_message: messageId, p_marque: m.handled_at });
+  if (error) {
+    if (fonctionAbsente(error)) return { error: REOUVERTURE_PAS_ENCORE };
+    // 55000 (réponse partie, déjà en attente, marque changée), P0002 (introuvable) : la phrase de la base, telle quelle.
+    if ((error.code === "55000" || error.code === "P0002") && error.message) return { error: refusDAnnulation(error.message) };
+    if (error.code === "42501") return { error: "seule l'équipe peut rouvrir une question." };
+    return { error: "l'enregistrement n'a pas pu se faire. Réessayez." };
+  }
+  if (typeof data !== "string") return { error: "l'enregistrement n'a pas pu se faire. Réessayez." };
+  return { quoteId: data };
+}
+
+/**
+ * Une réponse est partie (envoyée, ou « Oui, elle est partie ») : la question est traitée, la marque TOUJOURS réécrite
+ * (jamais « seulement si elle n'y est pas ») ; ainsi un « Annuler » de « Question traitée » qui se croise avec l'envoi voit
+ * la marque changer et ne rouvre rien.
+ */
+export async function marquerRepondue(supabase: Client, userId: string, messageId: string) {
+  await supabase.from("quote_messages").update({ handled_at: new Date().toISOString(), handled_by: userId }).eq("id", messageId);
 }
 
 /** « Question traitée » : le patron a répondu autrement (téléphone, messagerie) ; la question quitte les choses à faire. */

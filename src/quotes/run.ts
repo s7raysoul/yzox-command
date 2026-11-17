@@ -128,6 +128,9 @@ export async function runQuote(
       })
       .eq("id", quoteId)
       .eq("status", "processing")
+      // Seulement pour les plans que cette tâche a lus : une lecture arrêtée puis relancée sur d'autres plans n'est jamais
+      // remplie par l'ancienne tâche (« Arrêter la lecture », lecture-plans.ts).
+      .eq("plans_folder", folder)
       .select("id");
     if (saveError) throw new Error("Enregistrement du devis impossible.");
     if (!saved?.length) return { skipped: "Devis supprimé pendant la lecture." };
@@ -135,16 +138,18 @@ export async function runQuote(
     return { positions: result.positions.length, missing: totals.missing, plans: result.plans, libraryTruncated: result.libraryTruncated };
   } catch (e) {
     // Plans joints à un devis existant : le devis reste comme il était (prêt), avec l'erreur de la lecture ; jamais perdu.
-    await admin
+    const echec = admin
       .from("quotes")
       .update(ajout ? { status: "done", error: (e as Error).message } : { status: "error", error: (e as Error).message })
       .eq("id", quoteId)
       .eq("status", "processing");
+    // Même garde : l'échec d'une ancienne tâche ne touche pas une lecture relancée sur d'autres plans.
+    await (folder ? echec.eq("plans_folder", folder) : echec);
     throw e;
   } finally {
     if (folder) {
       await removePlanFolder(admin, folder);
-      await admin.from("quotes").update({ plans_folder: null }).eq("id", quoteId);
+      await admin.from("quotes").update({ plans_folder: null }).eq("id", quoteId).eq("plans_folder", folder);
     }
   }
 }

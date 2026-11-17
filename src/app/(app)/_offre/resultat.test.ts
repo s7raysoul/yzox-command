@@ -30,7 +30,7 @@ test("résultat d'une offre : gagnée avec un montant à la suisse, perdue avec 
 });
 
 test("résultat d'une offre : les phrases redisent le geste", () => {
-  assert.equal(phraseResultat({ outcome: "gagne", outcome_amount: 85000, outcome_note: null }), "Gagnée, CHF 85'000 HT");
+  assert.equal(phraseResultat({ outcome: "gagne", outcome_amount: 85000, outcome_note: null }), "Gagnée, CHF 85'000.00 HT");
   assert.equal(phraseResultat({ outcome: "perdu", outcome_amount: null, outcome_note: "Prix trop haut" }), "Perdue : Prix trop haut");
   assert.equal(phraseResultat({ outcome: "en_attente", outcome_amount: null, outcome_note: null }), null);
   assert.equal(messageResultat("gagne", "Charpente"), "Offre gagnée : le chantier passe à « Signé » pour Charpente.");
@@ -43,7 +43,7 @@ test("résultat d'une offre, carte : sans résultat « Gagnée » et « Perdue �
   assert.ok(vide.includes(">Perdue<"));
   assert.ok(!vide.includes("Effacer le résultat"));
   const gagnee = rendre(createElement(CarteResultat, { draftId: ID, entreprise: "Charpente", resultat: { outcome: "gagne", montant: 85000, note: null } }));
-  assert.ok(gagnee.includes("Gagnée, CHF 85'000 HT"));
+  assert.ok(gagnee.includes("Gagnée, CHF 85'000.00 HT"));
   assert.ok(gagnee.includes("à l'étape « Signé » pour Charpente"));
   assert.ok(gagnee.includes("Corriger le montant"));
   assert.ok(gagnee.includes("Finalement perdue"));

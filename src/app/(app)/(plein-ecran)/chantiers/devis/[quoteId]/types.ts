@@ -34,6 +34,8 @@ export type DevisServeur = {
   client: { nom: string; adresse: string; email: string; telephone: string };
   version: number;
   status: "processing" | "done" | "error";
+  /** Où en est la lecture des plans (etatDeLaLecture) et sa phrase (phraseDeLaLecture), la même partout. */
+  lecture: { etat: "aucune" | "en_cours" | "interrompue" | "echouee" | "echec_plans_joints"; phrase: string | null };
   /** Lecture des plans interrompue depuis trop longtemps, ou échouée : son message. */
   echec: string | null;
   fichiers: string[];
@@ -58,6 +60,23 @@ export type DevisServeur = {
   viewCount: number;
   /** Signé sur papier (« Il l'a déjà signé sur le papier ») : le jour, AAAA-MM-JJ ; sinon null. */
   signePapierLe: string | null;
+  /** Début des travaux (AAAA-MM-JJ), sinon null : setWorksStart pour le poser, effacerWorksStart pour l'effacer. */
+  debutTravaux: string | null;
+  /**
+   * « Prévenir le client » : le lien mailto: de l'e-mail prêt dans la messagerie du patron (texte de l'ancienne page, mot pour
+   * mot), seulement pour un devis gagné qui a sa date ; sinon null.
+   */
+  prevenirLeClient: string | null;
+  /**
+   * « La signature » d'un devis signé : en ligne (date et heure, la signature du client, celle du patron signée d'avance, les
+   * options que le client a choisies, par leur nom), ou sur papier (le jour) ; null sinon.
+   */
+  signature:
+    | { sorte: "en_ligne"; le: string; client: { nom: string; image: string | null }; patron: { image: string; legende: string } | null; options: string[] }
+    | { sorte: "papier"; le: string }
+    | null;
+  /** Trois lundis proposés pour le début des travaux (startChoices) : date et libellé. */
+  choixDuDebut: { date: string; label: string }[];
   /** Le jour de création du devis (AAAA-MM-JJ, heure suisse) : une signature sur papier ne peut pas être avant. */
   creeLe: string;
   /** « Supprimer ce devis » est permis : jamais envoyé (ni sent_at ni journal des envois), ni signé, ni noté gagné. */
@@ -68,6 +87,8 @@ export type DevisServeur = {
   question: { le: string; nombre: number; phrase: string } | null;
   /** Une copie : le devis d'origine (son numéro), s'il existe encore ; sinon null. */
   copieDe: { id: string; numero: string } | null;
+  /** L'entreprise n'a aucun prix : la lecture des plans a besoin de sa bibliothèque (« Joindre des plans » met en garde). */
+  sansPrix: boolean;
   /** Combien de fois le client a téléchargé le PDF (lien du client). */
   pdfTelecharge: number;
   /** Le lieu des travaux pour la vue aérienne du client : le projet lié, l'adresse localisée (montrée ou non), ou rien. */
@@ -80,6 +101,13 @@ export type DevisServeur = {
   /** L'état, par la règle unique des devis (par-etat.ts), et s'il a été corrigé depuis l'envoi (à renvoyer). */
   etat: EtatDuDevis;
   modifie: boolean;
+  /**
+   * Le prochain envoi sera le renvoi d'un devis corrigé (renvoiCorrige : contenu différent du dernier envoi du journal) :
+   * « voici notre devis corrigé ». Un poste retiré puis remis n'en est pas un : faux.
+   */
+  renvoiCorrige: boolean;
+  /** Le dernier envoi était le renvoi d'une version corrigée (dernierEnvoiCorrige) : « Redonner le lien » redit « corrigé ». */
+  dernierEnvoiCorrige: boolean;
   /** L'avertissement à donner avant de corriger un devis chez le client (corriger-envoye.ts), sinon null. */
   avertissement: string | null;
   /** Rabais et escompte du devis (la même règle de calcul que le serveur, le PDF et la page du client). */

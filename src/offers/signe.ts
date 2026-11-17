@@ -47,7 +47,7 @@ export const devisVivantDeLEntreprise = <Q extends { company_id: string | null; 
  */
 export const aUnDevisSurCeChantier = (devis: readonly { company_id: string | null; outcome?: string | null }[], companyId: string) => devisVivantDeLEntreprise(devis, companyId) !== undefined;
 
-/** « Signé, CHF 24'500 HT », ou « Signé » sans montant. */
+/** « Signé, CHF 24'500.00 HT », ou « Signé » sans montant. */
 export function phraseSigne(montant: number | null): string {
   return montant != null ? `Signé, ${formatChf(Number(montant))} HT` : "Signé";
 }

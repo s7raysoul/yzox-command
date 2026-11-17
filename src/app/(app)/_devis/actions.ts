@@ -19,9 +19,8 @@ import {
 import { abandonnerDevis, annulerAbandon, remettreDevisEnCours, type AvantAbandon } from "@/quotes/abandon";
 import { copierDevis } from "@/quotes/copie";
 import { lireLesDevisParEtat, type DevisParEtat } from "@/quotes/par-etat";
-import { articleDeLaReponse, avecPrix, avecReponse, corrigerLesPostes, DEVIS_CHANGE, ecarterQuestion, enOption, reglerLeDevis, sansLePoste } from "@/quotes/postes";
-import { avecLePosteRemis, jetonDuPosteRetire, lireJetonDuPosteRetire } from "@/quotes/poste-retire";
-import type { QuotePosition } from "@/quotes/positions";
+import { articleDeLaReponse, avecPrix, avecReponse, corrigerLesPostes, ecarterQuestion, enOption, reglerLeDevis } from "@/quotes/postes";
+import { remettreUnPoste, retirerUnPoste } from "@/quotes/retrait";
 import type { PourCeDevis } from "@/quotes/pour-ce-devis";
 import { lirePrixDeLEntreprise, meilleursPrix, type PrixPropose } from "@/quotes/propositions-prix";
 import { abandonQuoteSend, confirmQuoteSent, resendQuote } from "@/quotes/send";
@@ -33,7 +32,17 @@ import { abandonnerReponse, adresseDeLaReponse, confirmerReponse, envoyerReponse
 import { lienDuDevis } from "@/quotes/lien-du-devis";
 import { retirerPlansRates } from "@/quotes/plans-rates";
 import { resolveQuoteSite } from "@/quotes/site";
-import { creerDevisVide, type DevisVide } from "@/quotes/vide";
+import { creerDevisVide, supprimerDevisNe, type DevisVide } from "@/quotes/vide";
+import { creerLesDevisSurPlans } from "@/quotes/sur-plans";
+import { depotDuDossier, devisDuDepot, phraseDuDepotPris, type DevisDuDepot } from "@/quotes/depot-plans";
+import { joindreDesPlans } from "@/app/(app)/(coque)/jobs-actions";
+import { refusHorsEquipe } from "@/lib/equipe";
+import { arreterLecture, BIBLIOTHEQUE_VIDE, entreprisesSansPrix, lireLaLecture, phraseDeLaLecture, refusBibliothequeVide, reprendreApresEchec, type EtatLecture } from "@/quotes/lecture-plans";
+import { MAX_QUOTE_COMPANIES } from "@/quotes/limits";
+import { copierLesPlans } from "@/quotes/plans-copie";
+import { copyDossierPlans } from "@/dossiers/plans";
+import { hasPublishedPlan, SITN_PLAN_UNAVAILABLE, storePublishedPlan } from "@/quotes/sitn-plan";
+import { isPlanFolder, listPlans } from "@/quotes/storage";
 
 // Actions serveur du devis pour les écrans v4 (lot 5). Chacune relit le devis avec la session de l'équipe et rend
 // { error } ou { message } ; aucune ne redirige. Les anciens écrans gardent leurs actions (entreprises/[id]/devis/actions.ts).
@@ -77,51 +86,30 @@ export async function donnerLePrix(quoteId: string, input: { version: number; po
   return { error: r.error, message: r.message, aConfirmer: r.aConfirmer };
 }
 
-/** Poste sans prix, deuxième issue : le retirer du devis. */
+/** Poste sans prix, deuxième issue : le retirer du devis. Rend le jeton d'« Annuler » (retrait.ts). */
 export async function retirerLePoste(
   quoteId: string,
   input: { version: number; poste: number; confirmeCorrection?: boolean },
 ): Promise<ResultatDevis & { annulation?: string }> {
   const { supabase } = await requireUser();
   if (!UUID_RE.test(String(quoteId))) return { error: "Devis introuvable." };
-  // Le poste tel qu'il était, gardé pour « Annuler » (remettreLePoste) : même place, mêmes liens, rien de recréé.
-  let retire: { rang: number; poste: QuotePosition } | null = null;
-  const r = await corrigerLesPostes(
-    supabase,
-    quoteId,
-    input?.version,
-    (positions) => {
-      const issue = sansLePoste(positions, input?.poste);
-      if (!("error" in issue)) retire = { rang: input.poste, poste: positions[input.poste] };
-      return issue;
-    },
-    { confirme: input?.confirmeCorrection === true },
-  );
+  const r = await retirerUnPoste(supabase, quoteId, input);
   if (r.error) return { error: r.error, aConfirmer: r.aConfirmer };
   rafraichir(r.companyId, quoteId);
-  const garde = retire as { rang: number; poste: QuotePosition } | null;
-  // La version écrite par le retrait : « Annuler » ne vaut que tant que le devis n'a pas changé depuis.
-  return { message: r.message, ...(garde ? { annulation: jetonDuPosteRetire({ quoteId, version: input.version + 1, rang: garde.rang, poste: garde.poste }) } : {}) };
+  return { message: r.message, ...(r.annulation ? { annulation: r.annulation } : {}) };
 }
 
 /**
  * « Annuler » après « Poste retiré du devis » : le poste revient tel qu'il était (même place, même article de la
  * bibliothèque, même marque « lu par l'IA »), seulement si le devis n'a pas changé depuis le retrait. `annulation` : le jeton
- * rendu par retirerLePoste, tel quel. La bibliothèque de prix n'est jamais écrite.
+ * rendu par retirerLePoste, tel quel. La bibliothèque de prix n'est jamais écrite. Ses refus se lisent derrière
+ * « Annulation impossible : » (le message de retour du kit) : refus-annulation.ts.
  */
 export async function remettreLePoste(quoteId: string, input: { annulation: string; confirmeCorrection?: boolean }): Promise<ResultatDevis> {
   const { supabase } = await requireUser();
-  if (!UUID_RE.test(String(quoteId))) return { error: "Devis introuvable." };
-  const retrait = lireJetonDuPosteRetire(input?.annulation, String(quoteId));
-  if (!retrait) return { error: "Le poste ne peut plus être remis : ajoutez-le à nouveau." };
-  const r = await corrigerLesPostes(
-    supabase,
-    quoteId,
-    retrait.version,
-    (positions) => ({ positions: avecLePosteRemis(positions, retrait.rang, retrait.poste), message: "Poste remis à sa place." }),
-    { confirme: input?.confirmeCorrection === true },
-  );
-  if (r.error) return { error: r.error === DEVIS_CHANGE ? "Le devis a changé depuis : le poste ne peut plus être remis ; ajoutez-le à nouveau." : r.error, aConfirmer: r.aConfirmer };
+  if (!UUID_RE.test(String(quoteId))) return { error: "devis introuvable." };
+  const r = await remettreUnPoste(supabase, quoteId, input);
+  if (r.error) return r.aConfirmer ? { error: r.error, aConfirmer: true } : { error: r.error };
   rafraichir(r.companyId, quoteId);
   return { message: r.message };
 }
@@ -201,6 +189,158 @@ export async function creerUnDevisVide(input: DevisVide): Promise<ResultatDevis 
   rafraichir(r.companyId, r.quoteId);
   if (r.projectId) revalidatePath(`/chantiers/${r.projectId}`);
   return { message: "Devis créé : ajoutez ses postes.", quoteId: r.quoteId, companyId: r.companyId };
+}
+
+/** Un devis à partir de plans déposés : ce que prend le devis sans plans, plus les plans et les travaux à chiffrer. */
+export type DevisSurPlans = DevisVide & {
+  /** Plusieurs entreprises à la fois (un devis chacune, comme « Partir des plans » d'avant) ; sinon `companyId`. */
+  companyIds?: string[];
+  /** Le dossier où le navigateur a déposé les plans : plans/<première entreprise>/<uuid> (planFolder). */
+  folder: string;
+  /** Les travaux à chiffrer sur ces plans : l'IA ne chiffre que ce qui est décrit (obligatoire). */
+  description: string;
+  /** Neuchâtel : joindre le plan publié par le SITN pour le chantier (`projectId`), comme l'ancien « Nouveau devis ». */
+  publishedPlan?: boolean;
+  /** Appel d'offres : les plans gardés du dossier du chantier (identifiants de project_plan_files) à joindre. */
+  dossierPlans?: string[];
+};
+
+/**
+ * « Partir des plans » dans le nouveau devis : un devis par entreprise (chantier, client du carnet, entreprise : comme le
+ * devis sans plans, creerDevisVide), puis la lecture des plans lancée sur chacun (joindreDesPlans : une seule lecture par
+ * devis, jamais deux fois les mêmes plans). Tout est contrôlé avant de créer quoi que ce soit (plans, travaux, clé de
+ * l'IA, bibliothèque de prix). La lecture ne part que sur ce geste. Rend les devis créés et l'adresse du premier ; un devis
+ * créé dont la lecture n'a pas pu partir reste, vide et prêt, et l'erreur le dit.
+ */
+export async function creerUnDevisSurPlans(input: DevisSurPlans): Promise<ResultatDevis & { quoteIds?: string[]; lien?: string }> {
+  const { supabase, user } = await requireUser();
+  const refus = await refusHorsEquipe(supabase, user.id);
+  if (refus) return { error: refus };
+  const ids = [...new Set((input?.companyIds?.length ? input.companyIds : [input?.companyId]).map((id) => String(id ?? "")))];
+  if (ids.length === 0 || ids.some((id) => !UUID_RE.test(id))) return { error: "Choisissez l'entreprise qui fait le devis." };
+  if (ids.length > MAX_QUOTE_COMPANIES) return { error: `${MAX_QUOTE_COMPANIES} entreprises au maximum.` };
+  const folder = String(input?.folder ?? "");
+  if (!isPlanFolder(ids[0], folder)) return { error: "Plans invalides : déposez-les à nouveau." };
+  const description = typeof input?.description === "string" ? input.description.trim() : "";
+  if (!description) return { error: "Décrivez les travaux à chiffrer sur ces plans : l'IA ne chiffre que ce qui est décrit." };
+  if (description.length > 10_000) return { error: "La description est trop longue (10 000 caractères au maximum)." };
+  // Sans clé, aucune lecture ne partirait : refusé avant de créer un devis.
+  if (!process.env.ANTHROPIC_API_KEY) return { error: "Clé API Anthropic manquante." };
+  // Une bibliothèque vide ne chiffrerait rien (lecture seule, comme l'ancien « Nouveau devis »).
+  const vide = await refusBibliothequeVide(supabase, ids);
+  if (vide) return { error: vide };
+  const admin = createAdminClient();
+  // Plans venus du chantier (plan publié du SITN, plans gardés du dossier d'appel d'offres) : contrôlés ici (lecture seule),
+  // versés dans le dépôt seulement une fois le dossier réservé par le premier devis (preparer) : les mêmes fonctions que
+  // l'ancien « Nouveau devis » (startQuotes).
+  const projectId = input.projectId && UUID_RE.test(String(input.projectId)) ? String(input.projectId) : null;
+  const dossierPlans = Array.isArray(input.dossierPlans) ? input.dossierPlans.map(String) : [];
+  if ((input.publishedPlan === true || dossierPlans.length > 0) && !projectId) return { error: "Chantier introuvable : rouvrez le devis depuis le chantier." };
+  let sitnRef: string | null = null;
+  if (projectId && input.publishedPlan === true) {
+    const { data: project } = await supabase.from("projects").select("id, source, source_ref, raw, inquiry_end").eq("id", projectId).maybeSingle();
+    if (!project) return { error: "Chantier introuvable : rouvrez le devis depuis le chantier." };
+    if (!hasPublishedPlan(project) || !project.source_ref) return { error: SITN_PLAN_UNAVAILABLE };
+    sitnRef = project.source_ref;
+  }
+  const depot = depotDuDossier(folder)!;
+
+  // Le dépôt d'abord (déjà servi ? réservé par le premier devis), puis toutes les copies, puis les devis et leurs lectures
+  // (sur-plans.ts) : une lecture par l'IA ne part jamais deux fois pour un même dépôt.
+  const cree = await creerLesDevisSurPlans(ids, folder, input.clientId, {
+    dejaServi: () => devisDuDepot(admin, folder),
+    phrase: phraseDuDepotPris,
+    preparer: async () => {
+      if (sitnRef) {
+        const sitn = await storePublishedPlan(admin, folder, sitnRef);
+        if (sitn.error) return { error: sitn.error };
+      }
+      if (projectId && dossierPlans.length > 0) {
+        const copie = await copyDossierPlans(supabase, admin, projectId, dossierPlans, folder);
+        if (copie.error) return { error: copie.error };
+      }
+      const plans = await listPlans(admin, folder);
+      // Des plans illisibles : le premier devis est supprimé, puis les plans retirés (sur-plans.ts, étape 1b).
+      return "error" in plans ? { error: plans.error } : {};
+    },
+    copier: (companyId) => copierLesPlans(admin, folder, companyId),
+    creer: async (companyId, clientId, dossier) => {
+      const r = await creerDevisVide(supabase, user.id, { ...input, companyId, clientId, auCarnet: clientId ? false : input.auCarnet }, { plansFolder: dossier, groupId: depot });
+      return "error" in r ? { error: r.error, dejaPris: r.dejaPris } : { quoteId: r.quoteId, companyId: r.companyId, ficheCreee: r.ficheCreee };
+    },
+    annuler: (quoteId, ficheCreee) => supprimerDevisNe(supabase, quoteId, ficheCreee),
+    relire: async (quoteId) => {
+      const { data: lu } = await supabase.from("quotes").select("version, client_id").eq("id", quoteId).maybeSingle();
+      return { version: lu?.version ?? 0, clientId: lu?.client_id ?? null };
+    },
+    joindre: (quoteId, version, dossier) => joindreDesPlans(quoteId, { version, folder: dossier, description }),
+    retirer: async (companyId, dossier) => void (await retirerPlansRates(supabase, admin, companyId, dossier)),
+    rafraichir,
+  });
+  if ("error" in cree) return { error: cree.error };
+  const { quoteIds, erreurs } = cree;
+  if (quoteIds.length === 0) return { error: erreurs[0] ?? "Création du devis impossible. Réessayez." };
+  const lien = lienDuDevis(quoteIds[0]);
+  if (erreurs.length > 0) return { quoteIds, lien, error: `${quoteIds.length > 1 ? "Les devis sont créés" : "Le devis est créé"}, mais : ${erreurs[0]}` };
+  return {
+    quoteIds,
+    lien,
+    message: quoteIds.length > 1 ? `${quoteIds.length} devis créés : l'IA lit les plans pour chacun.` : "Devis créé : l'IA lit les plans. Comptez quelques minutes.",
+  };
+}
+
+/**
+ * Après une coupure pendant « Partir des plans » : existe-t-il un devis pour ce dépôt de plans ? `{ quoteId, devis }` : le
+ * premier devis né de ce dépôt (à ouvrir) et tous ceux des autres entreprises, avec leur état, même quand la lecture a fini
+ * et libéré le dossier (la trace du dépôt, group_id) ; `{ aucun: true }` : aucun devis, rien n'a été créé ; null : on ne sait
+ * pas (lecture impossible), ne rien deviner. Réservée à l'équipe ; lecture seule.
+ */
+export async function lireLeDevisDuDossier(
+  premiereEntreprise: string,
+  dossier: string,
+): Promise<{ quoteId: string; devis: DevisDuDepot[] } | { aucun: true } | null> {
+  const { supabase, user } = await requireUser();
+  if (await refusHorsEquipe(supabase, user.id)) return null;
+  if (!isPlanFolder(String(premiereEntreprise ?? ""), String(dossier ?? ""))) return null;
+  const devis = await devisDuDepot(supabase, String(dossier));
+  if (devis === null) return null;
+  return devis.length > 0 ? { quoteId: devis[0].id, devis } : { aucun: true };
+}
+
+/**
+ * « Partir des plans » : les entreprises à griser d'avance, dont la bibliothèque de prix est vide (le lancement les
+ * refuserait). Lecture seule (entreprisesSansPrix) ; `illisibles` : on ne sait pas, ne pas griser.
+ */
+export async function lireLesEntreprisesSansPrix(companyIds: string[]): Promise<{ vides: string[]; illisibles: string[]; phrase: string }> {
+  const { supabase } = await requireUser();
+  const r = await entreprisesSansPrix(supabase, Array.isArray(companyIds) ? companyIds.map(String).slice(0, 50) : []);
+  return { ...r, phrase: BIBLIOTHEQUE_VIDE };
+}
+
+/** Où en est la lecture des plans d'un devis (l'écran la relit pendant qu'elle tourne) : l'état, sa phrase, la version. */
+export async function suivreLaLecture(quoteId: string): Promise<{ error?: string; lecture?: EtatLecture & { version: number }; phrase?: string | null }> {
+  const { supabase } = await requireUser();
+  const r = await lireLaLecture(supabase, String(quoteId));
+  if ("error" in r) return { error: r.error };
+  return { lecture: r, phrase: phraseDeLaLecture(r) };
+}
+
+/** « Arrêter la lecture » : le devis redevient prêt tel qu'il était, les plans sont effacés, rien de la lecture ne s'écrit. */
+export async function arreterLaLecture(quoteId: string): Promise<ResultatDevis> {
+  const { supabase } = await requireUser();
+  const r = await arreterLecture(supabase, createAdminClient(), String(quoteId));
+  if ("error" in r) return { error: r.error };
+  rafraichir(r.companyId, String(quoteId));
+  return { message: "Lecture arrêtée : vos postes restent, les plans sont effacés." };
+}
+
+/** Reprendre un devis après une lecture échouée ou interrompue : il redevient prêt, pour joindre les plans ou taper. */
+export async function reprendreLeDevisApresEchec(quoteId: string): Promise<ResultatDevis> {
+  const { supabase } = await requireUser();
+  const r = await reprendreApresEchec(supabase, createAdminClient(), String(quoteId));
+  if ("error" in r) return { error: r.error };
+  rafraichir(r.companyId, String(quoteId));
+  return { message: "Le devis est de nouveau prêt : joignez les plans à nouveau, ou tapez vos postes." };
 }
 
 /**

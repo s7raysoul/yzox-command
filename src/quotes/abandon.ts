@@ -44,20 +44,24 @@ export async function abandonnerDevis(supabase: Client, quoteId: string, raison?
 }
 
 /** « Annuler » : le devis reprend son résultat, sa date, sa raison et sa prochaine action d'avant, s'il est toujours perdu. */
+/** Ce qu'il faut remettre (l'état d'avant l'abandon) est illisible. */
+const ILLISIBLE = "l'état d'avant l'abandon est illisible. Rechargez la page.";
+
 export async function annulerAbandon(supabase: Client, quoteId: string, avant: AvantAbandon): Promise<{ error: string } | { companyId: string }> {
-  if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
-  if (!avant || (avant.outcome !== null && !RESULTATS.includes(avant.outcome))) return { error: "Annulation impossible." };
-  if (avant.date !== null && Number.isNaN(Date.parse(avant.date))) return { error: "Annulation impossible." };
-  if (avant.prochaine !== null && !isIsoDay(avant.prochaine)) return { error: "Annulation impossible." };
-  if (avant.raison !== null && (typeof avant.raison !== "string" || avant.raison.length > 500)) return { error: "Annulation impossible." };
+  // Refus lus derrière « Annulation impossible : » (message de retour du kit) : minuscule, pas de deux-points dedans.
+  if (!UUID_RE.test(quoteId)) return { error: "devis introuvable." };
+  if (!avant || (avant.outcome !== null && !RESULTATS.includes(avant.outcome))) return { error: ILLISIBLE };
+  if (avant.date !== null && Number.isNaN(Date.parse(avant.date))) return { error: ILLISIBLE };
+  if (avant.prochaine !== null && !isIsoDay(avant.prochaine)) return { error: ILLISIBLE };
+  if (avant.raison !== null && (typeof avant.raison !== "string" || avant.raison.length > 500)) return { error: ILLISIBLE };
   const { data, error } = await supabase
     .from("quotes")
     .update({ outcome: avant.outcome, outcome_updated_at: avant.date, lost_reason: avant.raison, next_action_on: avant.prochaine })
     .eq("id", quoteId)
     .eq("outcome", "perdu")
     .select("company_id");
-  if (error) return { error: "Annulation impossible : réessayez." };
-  if (!data?.length) return { error: "Ce devis a changé entre-temps : rien n'a été annulé." };
+  if (error) return { error: "l'enregistrement n'a pas pu se faire. Réessayez." };
+  if (!data?.length) return { error: "le devis a changé depuis. Rien n'a été annulé." };
   return { companyId: data[0].company_id };
 }
 

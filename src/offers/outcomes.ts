@@ -77,11 +77,12 @@ export function parseChf(value: string | null | undefined): number | null {
 }
 
 /**
- * Seul formateur des montants : « CHF 17'915.50 », ou « CHF 17'916 » arrondi au franc (round) ; un montant entier s'écrit
- * sans centimes (« CHF 20'000 »). Même écriture suisse au serveur et au navigateur (formatAmount, sans Intl).
+ * Seul formateur des montants : « CHF 17'915.50 », toujours avec ses deux décimales, entier compris (« CHF 1'970.00 » à côté
+ * de « CHF 648.60 » dans une liste : une seule écriture) ; « CHF 17'916 » seulement arrondi au franc (round : chiffres du
+ * mois, statistiques). Même écriture suisse au serveur et au navigateur (formatAmount, sans Intl).
  */
 export function formatChf(value: number, { round = false }: { round?: boolean } = {}) {
-  return `CHF ${formatAmount(round ? Math.round(value) : value).replace(/\.00$/, "")}`;
+  return round ? `CHF ${formatAmount(Math.round(value)).replace(/\.00$/, "")}` : `CHF ${formatAmount(value)}`;
 }
 
 /** La même borne que le devis (MAX_AMOUNT : 10 000 000 CHF) pour un montant noté (signé, gagnée, perdue). */

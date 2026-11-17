@@ -4,8 +4,9 @@ import type { Database } from "@/lib/database.types";
 import { isEmail, UUID_RE } from "@/lib/validation";
 import { quoteDetail } from "./accept";
 import { dateDuDevis } from "./date-du-devis";
-import { estUnRenvoiCorrige, quoteEmail } from "./email";
+import { quoteEmail } from "./email";
 import { quoteOptions } from "./positions";
+import { derniersEnvois, renvoiCorrige } from "./renvoi-corrige";
 
 // L'envoi proposé au moment où le panneau s'ouvre (B2) : relu dans la base à chaque ouverture, jamais celui du moment où la
 // page a été chargée (« d'un montant de CHF 0.00 TTC », destinataire vide, ancien montant après une correction).
@@ -22,6 +23,11 @@ export type PropositionEnvoi = {
   montantTTC: number;
   /** La date que portera le devis s'il part maintenant (AAAA-MM-JJ, heure suisse) : dateDuDevis. */
   date: string;
+  /**
+   * Ce renvoi est celui d'un devis corrigé (renvoiCorrige : contenu différent du dernier envoi du journal), lu au moment où
+   * l'envoi s'ouvre. L'e-mail proposé le dit déjà ; le texte du lien le prend aussi : texteDuLien(…, { corrige }).
+   */
+  corrige: boolean;
 };
 
 const JOUR = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", timeZone: "Europe/Zurich" });
@@ -31,7 +37,7 @@ export async function proposerEnvoi(supabase: Client, quoteId: string): Promise<
   const { data: q } = await supabase
     .from("quotes")
     .select(
-      "id, number, title, client_name, status, version, positions, total, client_email, sent_to, sent_at, sent_version, sent_channel, accepted_at, accepted_version, accepted_net, accepted_gross, outcome_amount, discount_kind, discount_value, cash_discount_percent, cash_discount_days, companies(name, legal_name, signature, signatory_name, signatory_role, phone, website)",
+      "id, number, title, client_name, client_address, remarks, intro_text, terms_text, validity_days, status, version, positions, total, client_email, sent_to, sent_at, sent_version, sent_channel, accepted_at, accepted_version, accepted_net, accepted_gross, outcome_amount, discount_kind, discount_value, cash_discount_percent, cash_discount_days, companies(name, legal_name, signature, signatory_name, signatory_role, phone, website)",
     )
     .eq("id", quoteId)
     .maybeSingle();
@@ -39,16 +45,19 @@ export async function proposerEnvoi(supabase: Client, quoteId: string): Promise<
   if (q.status !== "done") return { error: "Le devis n'est pas prêt." };
   // Un devis signé ne repart pas (refusé à l'envoi) : le devis de base, sans option choisie.
   const totals = quoteDetail(q).totals;
-  // Renvoi d'un devis déjà parti et changé depuis : le message le dit (« notre devis corrigé »).
+  // Renvoi d'un devis déjà parti et changé depuis : le message le dit (« notre devis corrigé »), d'après le contenu du
+  // dernier envoi du journal (renvoi-corrige.ts) : un poste retiré puis remis n'est pas une correction.
+  const envois = q.sent_at !== null && q.version !== q.sent_version ? await derniersEnvois(supabase, quoteId) : null;
+  const corrige = renvoiCorrige(q, envois);
   const { subject, body } = quoteEmail(
     q,
     q.companies,
     { gross: totals.gross, options: quoteOptions(Array.isArray(q.positions) ? (q.positions as { option?: boolean }[]) : []).length },
-    { corrige: estUnRenvoiCorrige(q) },
+    { corrige },
   );
   // Le destinataire : celui du dernier e-mail parti, sinon l'e-mail du client.
   const destinataire = [q.sent_channel === "email" ? q.sent_to : null, q.client_email].find((e) => isEmail(e)) ?? "";
-  return { version: q.version, destinataire, objet: subject, message: body, montantTTC: totals.gross, date: JOUR.format(dateDuDevis(q)) };
+  return { version: q.version, destinataire, objet: subject, message: body, montantTTC: totals.gross, date: JOUR.format(dateDuDevis(q)), corrige };
 }
 
 /**
