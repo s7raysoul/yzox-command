@@ -49,11 +49,14 @@ export function CarteVosDevis({ devis, jour, noms }: { devis: DevisParEtat | nul
   }
   const { listes, nombres } = devis;
   // « Est-il parti ? » : le même nombre que la phrase du matin (nombres.envoisAConfirmer, devisDuMatin).
-  // Une ligne par devis : celui dont le client a posé une question qui attend (questionLe) n'est que dans « Une question de… ».
+  // Une ligne par devis : celui dont le client a posé une question qui attend (questionLe) n'est que dans « Une question de… »,
+  // sauf « Est-il parti ? », qui presse et reste visible même quand une question attend (relecture des finitions).
+  // Place réservée : le développeur donnera une seule fonction de compte, la même pour cette carte et la phrase du matin
+  // (branche devis-finitions-serveur) ; d'ici là, ce compte-ci.
   const enCours = [...listes.a_finir, ...listes.a_relancer, ...listes.envoye];
   const questions = enCours.filter((l) => l.questionLe !== null);
   const sansQuestion = (l: LigneDevis) => l.questionLe === null;
-  const parti = listes.a_finir.filter((l) => l.aFinir === "envoi_non_confirme" && sansQuestion(l));
+  const parti = listes.a_finir.filter((l) => l.aFinir === "envoi_non_confirme");
   const aFinir = listes.a_finir.filter((l) => l.aFinir !== "envoi_non_confirme" && sansQuestion(l));
   const aRelancer = listes.a_relancer.filter(sansQuestion);
   const total = aFinir.length + parti.length + aRelancer.length + questions.length;

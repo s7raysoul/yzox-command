@@ -389,6 +389,8 @@ export function PanneauRedonnerLien({ ouvert, onFermer, devis, total }: { ouvert
             {lu.error}
           </p>
         )}
+        {/* Place réservée : le serveur dira si le lien redonné est celui d'un devis corrigé (texteDuLien(…, { corrige })) ;
+            d'ici là, le texte ne le devine pas. */}
         {lu?.url && <PartagerLeLien lien={lu.url} texte={texteDuLien(devis.numero, total, lu.url)} />}
       </div>
     </Panneau>

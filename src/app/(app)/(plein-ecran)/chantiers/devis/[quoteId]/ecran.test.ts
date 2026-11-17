@@ -501,3 +501,8 @@ test("le client a déjà écrit (question traitée), puis la relance arrive : «
 test("« Annuler » d'un poste retiré passe par l'attente de l'enregistrement (annulerApresEnregistrement)", () => {
   assert.match(ecran, /const u = await annulerApresEnregistrement\(\{\n\s*enregistrer: enregistrerMaintenant,\n\s*remettre: \(\) => auReseau\(\(\) => remettreLePoste\(/);
 });
+
+test("accueil : « Est-il parti ? » reste visible même quand une question du client attend (c'est urgent)", () => {
+  const vosDevis = readFileSync(fileURLToPath(new URL("../../../../(coque)/_aujourdhui/vos-devis.tsx", import.meta.url)), "utf8");
+  assert.match(vosDevis, /const parti = listes\.a_finir\.filter\(\(l\) => l\.aFinir === "envoi_non_confirme"\);/);
+});
