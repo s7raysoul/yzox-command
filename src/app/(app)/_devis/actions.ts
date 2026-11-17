@@ -34,6 +34,12 @@ import { lienDuDevis } from "@/quotes/lien-du-devis";
 import { retirerPlansRates } from "@/quotes/plans-rates";
 import { resolveQuoteSite } from "@/quotes/site";
 import { creerDevisVide, type DevisVide } from "@/quotes/vide";
+import { joindreDesPlans } from "@/app/(app)/(coque)/jobs-actions";
+import { refusHorsEquipe } from "@/lib/equipe";
+import { arreterLecture, lireLaLecture, phraseDeLaLecture, reprendreApresEchec, type EtatLecture } from "@/quotes/lecture-plans";
+import { MAX_QUOTE_COMPANIES } from "@/quotes/limits";
+import { copierLesPlans } from "@/quotes/plans-copie";
+import { isPlanFolder, listPlans } from "@/quotes/storage";
 
 // Actions serveur du devis pour les écrans v4 (lot 5). Chacune relit le devis avec la session de l'équipe et rend
 // { error } ou { message } ; aucune ne redirige. Les anciens écrans gardent leurs actions (entreprises/[id]/devis/actions.ts).
@@ -201,6 +207,110 @@ export async function creerUnDevisVide(input: DevisVide): Promise<ResultatDevis 
   rafraichir(r.companyId, r.quoteId);
   if (r.projectId) revalidatePath(`/chantiers/${r.projectId}`);
   return { message: "Devis créé : ajoutez ses postes.", quoteId: r.quoteId, companyId: r.companyId };
+}
+
+/** Un devis à partir de plans déposés : ce que prend le devis sans plans, plus les plans et les travaux à chiffrer. */
+export type DevisSurPlans = DevisVide & {
+  /** Plusieurs entreprises à la fois (un devis chacune, comme « Partir des plans » d'avant) ; sinon `companyId`. */
+  companyIds?: string[];
+  /** Le dossier où le navigateur a déposé les plans : plans/<première entreprise>/<uuid> (planFolder). */
+  folder: string;
+  /** Les travaux à chiffrer sur ces plans : l'IA ne chiffre que ce qui est décrit (obligatoire). */
+  description: string;
+};
+
+/**
+ * « Partir des plans » dans le nouveau devis : un devis par entreprise (chantier, client du carnet, entreprise : comme le
+ * devis sans plans, creerDevisVide), puis la lecture des plans lancée sur chacun (joindreDesPlans : une seule lecture par
+ * devis, jamais deux fois les mêmes plans). Tout est contrôlé avant de créer quoi que ce soit (plans, travaux, clé de
+ * l'IA, bibliothèque de prix). La lecture ne part que sur ce geste. Rend les devis créés et l'adresse du premier ; un devis
+ * créé dont la lecture n'a pas pu partir reste, vide et prêt, et l'erreur le dit.
+ */
+export async function creerUnDevisSurPlans(input: DevisSurPlans): Promise<ResultatDevis & { quoteIds?: string[]; lien?: string }> {
+  const { supabase, user } = await requireUser();
+  const refus = await refusHorsEquipe(supabase, user.id);
+  if (refus) return { error: refus };
+  const ids = [...new Set((input?.companyIds?.length ? input.companyIds : [input?.companyId]).map((id) => String(id ?? "")))];
+  if (ids.length === 0 || ids.some((id) => !UUID_RE.test(id))) return { error: "Choisissez l'entreprise qui fait le devis." };
+  if (ids.length > MAX_QUOTE_COMPANIES) return { error: `${MAX_QUOTE_COMPANIES} entreprises au maximum.` };
+  const folder = String(input?.folder ?? "");
+  if (!isPlanFolder(ids[0], folder)) return { error: "Plans invalides : déposez-les à nouveau." };
+  const description = typeof input?.description === "string" ? input.description.trim() : "";
+  if (!description) return { error: "Décrivez les travaux à chiffrer sur ces plans : l'IA ne chiffre que ce qui est décrit." };
+  if (description.length > 10_000) return { error: "La description est trop longue (10 000 caractères au maximum)." };
+  // Sans clé, aucune lecture ne partirait : refusé avant de créer un devis.
+  if (!process.env.ANTHROPIC_API_KEY) return { error: "Clé API Anthropic manquante." };
+  const admin = createAdminClient();
+  const plans = await listPlans(admin, folder);
+  if ("error" in plans) return { error: plans.error };
+  // Une bibliothèque vide ne chiffrerait rien (lecture seule de price_items, comme l'ancien « Nouveau devis »).
+  for (const id of ids) {
+    const { count } = await supabase.from("price_items").select("id", { count: "exact", head: true }).eq("company_id", id);
+    if (!count) return { error: "Bibliothèque de prix vide : ajoutez d'abord les prix de l'entreprise." };
+  }
+
+  const quoteIds: string[] = [];
+  const erreurs: string[] = [];
+  let clientId = input.clientId;
+  for (const [i, companyId] of ids.entries()) {
+    // Chaque devis lit sa propre copie des plans : la tâche efface son dossier une fois lu.
+    const copie = i === 0 ? { folder } : await copierLesPlans(admin, folder, companyId);
+    if ("error" in copie) {
+      erreurs.push(copie.error);
+      continue;
+    }
+    // Une seule fiche du carnet pour tous les devis créés ici : la première, reprise ensuite.
+    const cree = await creerDevisVide(supabase, user.id, { ...input, companyId, clientId, auCarnet: clientId ? false : input.auCarnet });
+    if ("error" in cree) {
+      if (i === 0) {
+        await retirerPlansRates(supabase, admin, companyId, folder);
+        return { error: cree.error };
+      }
+      erreurs.push(cree.error);
+      await retirerPlansRates(supabase, admin, companyId, copie.folder);
+      continue;
+    }
+    quoteIds.push(cree.quoteId);
+    const { data: lu } = await supabase.from("quotes").select("version, client_id").eq("id", cree.quoteId).maybeSingle();
+    clientId = clientId ?? lu?.client_id ?? undefined;
+    const lance = await joindreDesPlans(cree.quoteId, { version: lu?.version ?? 0, folder: copie.folder, description });
+    if (lance.error) erreurs.push(lance.error);
+    rafraichir(cree.companyId, cree.quoteId);
+  }
+  if (quoteIds.length === 0) return { error: erreurs[0] ?? "Création du devis impossible. Réessayez." };
+  const lien = lienDuDevis(quoteIds[0]);
+  if (erreurs.length > 0) return { quoteIds, lien, error: `${quoteIds.length > 1 ? "Les devis sont créés" : "Le devis est créé"}, mais : ${erreurs[0]}` };
+  return {
+    quoteIds,
+    lien,
+    message: quoteIds.length > 1 ? `${quoteIds.length} devis créés : l'IA lit les plans pour chacun.` : "Devis créé : l'IA lit les plans. Comptez quelques minutes.",
+  };
+}
+
+/** Où en est la lecture des plans d'un devis (l'écran la relit pendant qu'elle tourne) : l'état, sa phrase, la version. */
+export async function suivreLaLecture(quoteId: string): Promise<{ error?: string; lecture?: EtatLecture & { version: number }; phrase?: string | null }> {
+  const { supabase } = await requireUser();
+  const r = await lireLaLecture(supabase, String(quoteId));
+  if ("error" in r) return { error: r.error };
+  return { lecture: r, phrase: phraseDeLaLecture(r) };
+}
+
+/** « Arrêter la lecture » : le devis redevient prêt tel qu'il était, les plans sont effacés, rien de la lecture ne s'écrit. */
+export async function arreterLaLecture(quoteId: string): Promise<ResultatDevis> {
+  const { supabase } = await requireUser();
+  const r = await arreterLecture(supabase, createAdminClient(), String(quoteId));
+  if ("error" in r) return { error: r.error };
+  rafraichir(r.companyId, String(quoteId));
+  return { message: "Lecture arrêtée : vos postes restent, les plans sont effacés." };
+}
+
+/** Reprendre un devis après une lecture échouée ou interrompue : il redevient prêt, pour joindre les plans ou taper. */
+export async function reprendreLeDevisApresEchec(quoteId: string): Promise<ResultatDevis> {
+  const { supabase } = await requireUser();
+  const r = await reprendreApresEchec(supabase, createAdminClient(), String(quoteId));
+  if ("error" in r) return { error: r.error };
+  rafraichir(r.companyId, String(quoteId));
+  return { message: "Le devis est de nouveau prêt : joignez les plans à nouveau, ou tapez vos postes." };
 }
 
 /**

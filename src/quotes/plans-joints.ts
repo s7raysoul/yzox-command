@@ -14,6 +14,9 @@ import { isPlanFolder, listPlans } from "./storage";
 type Client = SupabaseClient<Database>;
 export type Lancer = (quoteId: string) => Promise<{ error?: string }>;
 
+/** Les mêmes plans déjà pris par la lecture d'un autre devis : rien n'est relu. */
+export const PLANS_DEJA_LUS = "Ces plans sont déjà en cours de lecture pour un autre devis : rien n'est relu.";
+
 export async function joindrePlans(
   supabase: Client,
   admin: Client,
@@ -45,6 +48,10 @@ export async function joindrePlans(
   const plans = await listPlans(admin, folder);
   if ("error" in plans) return { error: plans.error };
   if (plans.plans.length === 0) return { error: "Ajoutez au moins un plan." };
+  // Jamais deux lectures pour les mêmes plans (double appui, deux devis créés à la fois) : un dossier déjà pris par un autre
+  // devis est refusé. La base le garantira tout à fait avec un index unique sur quotes.plans_folder (demandé).
+  const { data: pris } = await admin.from("quotes").select("id").eq("plans_folder", folder).neq("id", quoteId).limit(1);
+  if (pris?.length) return { error: PLANS_DEJA_LUS };
 
   // Clé de service : l'équipe n'écrit ni le statut ni le dossier des plans. Seulement le devis tel qu'il a été lu.
   const { data: pose, error } = await admin
