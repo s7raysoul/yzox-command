@@ -72,10 +72,10 @@ test("§ 14.1 n° 7 : TRI_BATCH défini une seule fois, dans src/triage/config.t
   );
 });
 
-test("§ 14.1 n° 8 : le lavis rouge (signal-soft) seulement sur les trous de la lettre", { skip }, () => {
+test("§ 14.1 n° 8 : le lavis rouge (signal-soft) n'est plus employé (le mode « trou par trou » de l'ancien éditeur est parti, lot 8)", { skip }, () => {
   assert.deepEqual(
     [...new Set(grep(files(["src"], (path) => tsOrTsx(path) && notTest(path)), /signal-sof[t]/).map((line) => line.split(":")[0]))],
-    ["src/app/(app)/(coque)/projets/[id]/offre/[companyId]/trous.tsx"],
+    [],
   );
 });
 
@@ -134,7 +134,6 @@ test("§ 14.2 n° 6 : la coque n'importe jamais le kit figé de la vitrine", { s
 // d'enregistrement de la dictée (inchangé depuis la v3.3, figé avec l'espace client par le § 2.2), à acter par le chef de projet.
 const ROUGE_PERMIS = [
   /^src\/components\/ui\/(badge|deadline|bande|cote|dictation-button)\.tsx$/,
-  /^src\/app\/\(app\)\/\(coque\)\/projets\/\[id\]\/offre\/\[companyId\]\/trous\.tsx$/,
 ];
 
 test("§ 14.2 n° 7 : le rouge plein seulement dans les fichiers permis (§ 14.1 n° 23)", { skip }, () => {
