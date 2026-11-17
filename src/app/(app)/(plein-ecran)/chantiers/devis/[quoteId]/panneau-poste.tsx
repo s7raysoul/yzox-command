@@ -11,7 +11,7 @@ import { cn } from "@/kit/cn";
 import { useMessage } from "@/kit/message";
 import { Panneau } from "@/kit/panneau";
 import type { PrixPropose } from "@/quotes/propositions-prix";
-import { lu, probleme, quantiteEnClair, totalLigne, UNITES, type Poste } from "./postes";
+import { gesteBibliotheque, lu, probleme, quantiteEnClair, totalLigne, UNITES, type Poste } from "./postes";
 import { auReseau } from "@/lib/au-reseau";
 
 // Un poste du devis, en panneau (lot 5, maquette écrans 9 et 10) : la désignation sur plusieurs lignes, et pendant la frappe les
@@ -118,15 +118,9 @@ export function PanneauPoste({
   const souci = commence ? probleme(poste) : null;
   const total = totalLigne(poste);
   const prix = lu(poste).prix;
-  const prixValable = prix !== null && !Number.isNaN(prix);
   // Le seul endroit du devis qui écrit un prix : un poste enregistré, corrigé à la main, avec un prix, qui n'est pas déjà
   // celui de la bibliothèque (ni un article qu'on vient d'y choisir).
-  const biblio =
-    poste.origin !== null && enregistre && poste.modifie && prixValable && !poste.depuisBibliotheque && !(poste.lie && poste.prixBibliotheque === prix)
-      ? poste.lie && poste.prixBibliotheque !== null
-        ? ("maj" as const)
-        : ("ajout" as const)
-      : null;
+  const biblio = gesteBibliotheque(poste, enregistre);
 
   function choisir(p: PrixPropose) {
     onChanger({

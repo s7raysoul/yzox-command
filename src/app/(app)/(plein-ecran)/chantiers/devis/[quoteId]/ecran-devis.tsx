@@ -189,16 +189,30 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
     const cache = () => {
       if (document.visibilityState === "hidden") void enr.maintenant();
     };
+    const commence = () => etatRef.current.postes.findIndex((p) => p.origin === null && (p.designation.trim() || p.quantite.trim() || p.prix.trim()) && probleme(p) !== null);
     const avant = (e: BeforeUnloadEvent) => {
       void enr.maintenant();
-      const commence = etatRef.current.postes.some((p) => p.origin === null && (p.designation.trim() || p.quantite.trim() || p.prix.trim()) && probleme(p) !== null);
-      if (!enr.toutEnregistre() || commence) e.preventDefault();
+      if (!enr.toutEnregistre() || commence() >= 0) e.preventDefault();
+    };
+    // Un lien de l'application (« ← », menu) avec un poste neuf commencé mais incomplet : il ne peut pas s'enregistrer, on
+    // demande avant de le perdre.
+    const lien = (e: MouseEvent) => {
+      const a = (e.target as Element | null)?.closest?.("a[href]");
+      if (!a || (a as HTMLAnchorElement).target === "_blank" || e.defaultPrevented) return;
+      const i = commence();
+      if (i < 0) return;
+      if (!window.confirm(`Le poste ${i + 1} n'est pas complet : il ne peut pas s'enregistrer et sera perdu si vous quittez. Quitter quand même ?`)) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
     };
     document.addEventListener("visibilitychange", cache);
     window.addEventListener("beforeunload", avant);
+    document.addEventListener("click", lien, true);
     return () => {
       document.removeEventListener("visibilitychange", cache);
       window.removeEventListener("beforeunload", avant);
+      document.removeEventListener("click", lien, true);
       // La page quittée dans l'application : ce qui n'est pas encore parti part maintenant.
       void enr.maintenant();
     };
@@ -393,7 +407,11 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
       <div className="flex-1 leading-tight whitespace-nowrap">
         <p className="text-[20px] font-extrabold">CHF {formatAmount(t.gross)}</p>
         {manquants > 0 && etat === "a_finir" ? (
-          <p className="text-second font-semibold text-presse">{manquants === 1 ? "Il manque 1 prix" : `Il manque ${manquants} prix`}</p>
+          // Chaque montant dit ce qu'il est : TVA comprise, puis ce qui manque (le hors TVA attend les prix).
+          <p className="text-second text-encre-2">
+            TVA comprise
+            <span className="block font-semibold text-presse">{manquants === 1 ? "Il manque 1 prix" : `Il manque ${manquants} prix`}</span>
+          </p>
         ) : (
           <p className="text-second text-encre-2">
             TVA comprise
@@ -786,7 +804,8 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
       <PanneauPrixManquant ouvert={panneau === "prix"} onFermer={() => setPanneau(null)} quoteId={devis.id} poste={premierSansPrix(postes)} version={() => enr.version} executer={executer} apres={apres} />
       <PanneauRedonnerLien ouvert={panneau === "lien"} onFermer={() => setPanneau(null)} devis={devis} total={t.gross} />
       <PanneauRattacher ouvert={panneau === "rattacher"} onFermer={() => setPanneau(null)} quoteId={devis.id} client={client} apres={apres} />
-      <PanneauPourCeDevis ouvert={panneau === "pour_ce_devis"} onFermer={() => setPanneau(null)} devis={devis} postes={postes} version={() => enr.version} executer={executer} apres={apres} />
+      {/* Monté à chaque ouverture : il part de ce qui est enregistré ; le refermer après une frappe l'enregistre. */}
+      {panneau === "pour_ce_devis" && <PanneauPourCeDevis ouvert onFermer={() => setPanneau(null)} devis={devis} postes={postes} version={() => enr.version} executer={executer} apres={apres} />}
       {email && (
         <PanneauEnvoi
           // Remonté à chaque ouverture : il part de l'e-mail du moment, jamais de celui du chargement de la page.

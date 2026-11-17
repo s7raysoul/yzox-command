@@ -178,3 +178,19 @@ export function quantiteEnClair(p: Pick<Poste, "quantite" | "unite">) {
   if (q === null || Number.isNaN(q)) return unite || "";
   return `${String(Number(q.toFixed(3))).replace(/\B(?=(\d{3})+(?!\d))/g, "'")}${unite ? ` ${unite}` : ""}`;
 }
+
+/**
+ * « Mettre ce prix dans la bibliothèque » : seulement quand le serveur l'accepterait (savePriceToLibrary) : un poste
+ * enregistré, corrigé à la main, avec un prix valable et une désignation, unité et CFC aux longueurs permises, qui n'est pas
+ * déjà le prix de son article (ni un article qu'on vient d'y choisir). « maj » : l'article rattaché change de prix ; « ajout » :
+ * un nouvel article. Le geste garde sa confirmation en deux temps.
+ */
+export function gesteBibliotheque(poste: Poste, enregistre: boolean): "maj" | "ajout" | null {
+  const prix = lu(poste).prix;
+  if (poste.origin === null || !enregistre || !poste.modifie || poste.depuisBibliotheque) return null;
+  if (prix === null || Number.isNaN(prix) || prix < 0 || prix > 1_000_000_000) return null;
+  const designation = poste.designation.trim().replace(/\s+/g, " ");
+  if (!designation || designation.length > 500 || poste.unite.trim().length > 20 || poste.cfc.trim().length > 30) return null;
+  if (poste.lie && poste.prixBibliotheque === prix) return null;
+  return poste.lie && poste.prixBibliotheque !== null ? "maj" : "ajout";
+}

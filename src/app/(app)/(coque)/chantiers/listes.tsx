@@ -94,7 +94,8 @@ export function proprietesDevis(l: LigneDevis, jour: string, nom: string, parCli
     canton: null,
     objetEntier: true,
     objet: [lieu, nom || null, parClient ? null : `n° ${l.number}`].filter(Boolean).join(" · ") || null,
-    droite: l.montantTTC !== null ? { texte: formatChf(l.montantTTC) } : null,
+    // Chaque montant dit ce qu'il est (TTC : TVA comprise), aussi quand un prix manque encore.
+    droite: l.montantTTC !== null ? { texte: `${formatChf(l.montantTTC)} TTC` } : null,
     etat: etatLigneDevis(l, jour),
     href: lienDuDevis(l.id),
   };
@@ -110,7 +111,7 @@ export function LignesDevis({ lignes, jour, noms }: { lignes: LigneDevis[]; jour
  * ensemble) ; À finir d'abord, puis À relancer, Envoyés, Signés et Perdus (seulement s'il y en a). Les offres déposées (appels d'offres, sans devis) viennent du
  * rail, à part. Un état sans devis dit ce qui viendra là, au lieu de disparaître. Chaque ligne ouvre le devis lui-même.
  */
-export function ListeDevis({ jour, devis, offres }: { jour: string; devis: DevisParEtat; offres: LigneChantier[] }) {
+export function ListeDevis({ jour, devis, offres, nombres = null }: { jour: string; devis: DevisParEtat; offres: LigneChantier[]; nombres?: string | null }) {
   const { noms } = useDecisions();
   const VIDES = {
     a_finir: "Rien à finir : chaque devis est parti.",
@@ -125,6 +126,7 @@ export function ListeDevis({ jour, devis, offres }: { jour: string; devis: Devis
   return (
     <>
       {devis.erreur && <p className="rounded-carte bg-presse-fond px-4 py-3 text-courant font-semibold text-presse">{devis.erreur}</p>}
+      {nombres && <p className="px-1 text-second text-encre-2">{nombres}</p>}
       {etats.map((etat) => {
         const liste = devis.listes[etat];
         return (

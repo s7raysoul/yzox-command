@@ -134,3 +134,20 @@ test("signé sur le papier, remis en cours, fonctions revenues de l'ancienne pag
   assert.match(ecran, /<AutresEntreprises devis=\{devis\} \/>/);
   assert.match(envoi, /PDF téléchargé/);
 });
+
+test("mineurs : poste neuf commencé protégé en quittant, pas de pile de postes vides, boutons de 44 px, barre qui dit TVA comprise", () => {
+  const pour = readFileSync(fileURLToPath(new URL("./pour-ce-devis.tsx", import.meta.url)), "utf8");
+  // Quitter par un lien de l'application avec un poste neuf incomplet : on demande (le rechargement, lui, par beforeunload).
+  assert.match(ecran, /document\.addEventListener\("click", lien, true\)/);
+  assert.match(ecran, /window\.confirm\(`Le poste \$\{i \+ 1\} n'est pas complet/);
+  // « Ajouter un poste » retourne au poste neuf vide déjà là ; refermé vide, il s'en va.
+  assert.match(ecran, /if \(vide\) return setOuvert\(\{ cle: vide\.cle, prix: false \}\);/);
+  assert.match(ecran, /setPostes\(\(liste\) => liste\.filter\(\(x\) => x\.cle !== p\.cle\)\)/);
+  // « Réessayer » et « Recharger » : 44 px au moins ; « Recharger » seulement pour un conflit.
+  assert.equal((ecran.match(/min-h-11 min-w-11[^"]*">\n\s*(Réessayer|Recharger)/g) ?? []).length, 2);
+  assert.match(ecran, /etat\.sorte === "conflit" && \(\n\s*<button type="button" onClick=\{onRecharger\}/);
+  // Prix manquant : le montant de la barre dit « TVA comprise ».
+  assert.match(ecran, /TVA comprise\n\s*<span className="block font-semibold text-presse">\{manquants === 1 \? "Il manque 1 prix"/);
+  // « Pour ce devis » refermé après une frappe : enregistré, pas perdu en silence.
+  assert.match(pour, /onFermer=\{\(\) => \(change \? enregistrer\(\) : onFermer\(\)\)\}/);
+});

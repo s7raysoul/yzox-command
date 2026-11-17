@@ -11,6 +11,8 @@ import { cn } from "@/kit/cn";
 import { Ligne } from "@/kit/ligne";
 import { Panneau } from "@/kit/panneau";
 import { pourcentEcrit, type Remise } from "@/quotes/positions";
+import { auReseau } from "@/lib/au-reseau";
+import { LeClientLira } from "./client-lira";
 import { totaux, type Poste } from "./postes";
 import type { DevisServeur } from "./types";
 
@@ -97,6 +99,10 @@ export function PanneauPourCeDevis({
   };
   const t = totaux(postes, remise);
   const options = postes.some((p) => p.option);
+  // Ce qui a été tapé depuis l'ouverture : refermer la feuille l'enregistre, comme le reste de la page (rien ne se perd
+  // en silence) ; un refus la garde ouverte, avec sa raison.
+  const [depart] = useState(() => JSON.stringify([sorte, valeur, escompte, pourcent, jours, introduction, conditions, validite]));
+  const change = JSON.stringify([sorte, valeur, escompte, pourcent, jours, introduction, conditions, validite]) !== depart;
 
   function enregistrer() {
     setErreur(null);
@@ -109,7 +115,7 @@ export function PanneauPourCeDevis({
     };
     demarrer(async () => {
       const e = await executer(
-        (confirme) => reglerCeDevis(devis.id, { version: version(), confirmeCorrection: confirme, ...reglages }),
+        (confirme) => auReseau(() => reglerCeDevis(devis.id, { version: version(), confirmeCorrection: confirme, ...reglages })),
         (res) => apres(res.message ?? "Devis mis à jour."),
       );
       if (e) setErreur(e);
@@ -119,7 +125,7 @@ export function PanneauPourCeDevis({
   return (
     <Panneau
       ouvert={ouvert}
-      onFermer={onFermer}
+      onFermer={() => (change ? enregistrer() : onFermer())}
       verrouille={enCours}
       titre="Pour ce devis"
       intro={`Seulement pour le devis ${devis.numero} : la fiche de ${devis.entreprise} ne change pas.`}
@@ -212,29 +218,7 @@ export function PanneauPourCeDevis({
           </div>
         )}
 
-        <div className="rounded-tuile bg-carte-2 px-4 py-3 text-courant">
-          <p className="text-second font-bold text-encre-2">Le client lira</p>
-          <dl className="mt-1.5 grid grid-cols-[1fr_auto] gap-x-4 gap-y-0.5">
-            {t.rabais > 0 && (
-              <>
-                <dt>Total des travaux</dt>
-                <dd className="text-right">{formatAmount(t.travaux)}</dd>
-                <dt>{remise.rabais?.sorte === "pourcent" ? `Rabais ${pourcentEcrit(remise.rabais.valeur)}` : "Rabais"}</dt>
-                <dd className="text-right">−{formatAmount(t.rabais)}</dd>
-              </>
-            )}
-            <dt>Total hors TVA</dt>
-            <dd className="text-right">{formatAmount(t.net)}</dd>
-            <dt className="font-bold">Total TVA comprise</dt>
-            <dd className="text-right font-bold">CHF {formatAmount(t.gross)}</dd>
-          </dl>
-          {t.escompte && (
-            <p className="mt-1.5 text-second">
-              Escompte {pourcentEcrit(t.escompte.pourcent)} si payé dans les {t.escompte.jours} jours : <span className="whitespace-nowrap">CHF {formatAmount(t.escompte.apres)}</span>
-            </p>
-          )}
-          {t.missing > 0 && <p className="mt-1.5 text-second text-presse">Sans les postes qui n&apos;ont pas encore de prix.</p>}
-        </div>
+        <LeClientLira totaux={t} remise={remise} options={options} />
 
         <ZoneTexte
           label="Introduction (facultatif)"

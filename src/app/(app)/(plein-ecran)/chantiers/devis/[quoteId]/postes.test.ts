@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { aEnregistrer, depuisServeur, photoInitiale, posteVide, probleme, quantiteEnClair, totaux } from "./postes";
+import { aEnregistrer, depuisServeur, gesteBibliotheque, photoInitiale, posteVide, probleme, quantiteEnClair, totaux } from "./postes";
 
 // Le devis 2026-001 de la base locale (lecture seule) : 2 postes, le premier sans prix, la plinthe à 17.10 × 8 m.
 const SERVEUR = [
@@ -51,4 +51,17 @@ test("contrôles d'un poste en mots simples", () => {
   assert.match(probleme({ ...p, prix: "abc" }) ?? "", /Prix illisible/);
   assert.match(probleme({ ...p, prix: "", option: true }) ?? "", /option/);
   assert.equal(quantiteEnClair({ quantite: "1250", unite: "m2" }), "1'250 m²");
+});
+
+test("le bouton de la bibliothèque seulement quand le serveur l'accepterait (sa confirmation en deux temps reste)", () => {
+  const [p] = depuisServeur([{ cfc: "281.6", designation: "Plinthe", quantity: 8, unit: "m", unitPrice: 17.1, option: false, ia: false, confiance: null, source: null, note: null, modifie: true, lie: false, prixBibliotheque: null, question: null }]);
+  assert.equal(gesteBibliotheque(p, true), "ajout");
+  assert.equal(gesteBibliotheque(p, false), null, "pas encore enregistré");
+  assert.equal(gesteBibliotheque({ ...p, modifie: false }, true), null, "pas corrigé à la main");
+  assert.equal(gesteBibliotheque({ ...p, origin: null }, true), null, "poste neuf pas encore écrit");
+  assert.equal(gesteBibliotheque({ ...p, designation: "  " }, true), null, "sans désignation");
+  assert.equal(gesteBibliotheque({ ...p, unite: "x".repeat(21) }, true), null, "unité trop longue");
+  assert.equal(gesteBibliotheque({ ...p, prix: "" }, true), null, "sans prix");
+  assert.equal(gesteBibliotheque({ ...p, lie: true, prixBibliotheque: 17.1 }, true), null, "déjà le prix de l'article");
+  assert.equal(gesteBibliotheque({ ...p, lie: true, prixBibliotheque: 16 }, true), "maj");
 });

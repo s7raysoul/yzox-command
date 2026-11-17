@@ -832,7 +832,7 @@ function PourVosEntreprises({
               .filter((q) => q.company_id === cid)
               .map((q) => (
                 // Le devis de la ligne dit ce que dit la base (« Il manque 1 prix ») ; un autre, seulement s'il est parti.
-                <p key={q.id} className="mt-1 text-second font-bold text-action-texte">{`Devis n° ${q.number} : ${(ligne?.quoteId === q.id && ligne ? etatDevis(ligne, jour).texte : STATUT_DEVIS(q)).toLowerCase()}`}</p>
+                <p key={q.id} className="mt-1 text-second font-bold text-action-texte">{`Devis n° ${q.number} : ${(ligne?.quoteId === q.id && ligne ? etatDevis(ligne, jour).texte : STATUT_DEVIS(q, jour)).toLowerCase()}`}</p>
               ))}
             {d && etatEnvoi(d) ? (
               <div className="mt-2">
@@ -881,8 +881,7 @@ function PourVosEntreprises({
 }
 
 // Hors de la ligne, on ne sait pas s'il manque des prix : « À finir », jamais « prêt ». Un mot par état (lot 5).
-const STATUT_DEVIS = (q: { status: string; sent_at: string | null; accepted_at: string | null; outcome: string | null; version?: number | null; sent_version?: number | null }) =>
-  motDuDevisDeChantier(q);
+const STATUT_DEVIS = (q: Parameters<typeof motDuDevisDeChantier>[0], jour: string) => motDuDevisDeChantier(q, jour);
 
 /** Les devis sur plans établis depuis ce chantier, et en faire un nouveau. */
 function Devis({ fiche, noms, jour, projectId }: { fiche: Fiche; noms: Map<string, string>; jour: string; projectId: string }) {
@@ -898,7 +897,7 @@ function Devis({ fiche, noms, jour, projectId }: { fiche: Fiche; noms: Map<strin
           <span className="min-w-0 flex-1">
             {/* Sous le lieu (titre de la page) : « Devis n° 2026-001, Jean-Pierre Kuntzer », la forme de partout (nomDevis). */}
             <span className="block text-courant font-semibold">{[`Devis n° ${q.number}`, nomClient(q.client_name)].filter(Boolean).join(", ")}</span>
-            <span className="block text-second text-encre-2">{[noms.get(q.company_id), `${STATUT_DEVIS(q)}, créé le ${shortDate(q.created_at, jour)}`].filter(Boolean).join(", ")}</span>
+            <span className="block text-second text-encre-2">{[noms.get(q.company_id), `${STATUT_DEVIS(q, jour)}, créé le ${shortDate(q.created_at, jour)}`].filter(Boolean).join(", ")}</span>
           </span>
         </Link>
       ))}

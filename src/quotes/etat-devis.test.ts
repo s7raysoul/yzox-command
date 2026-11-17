@@ -41,8 +41,16 @@ test("« Corrigé, à renvoyer » et « Envoi à confirmer » : les mêmes mots 
   const rail = (statut: string) => etatDevis({ devis: { numero: "2026-001", statut, ht: 1, ttc: null, prixManquants: 0 }, sousEtat: statut, entreLe: null, prixManquants: 0, blocage: null } as never, "2026-11-17").texte;
   assert.equal(rail("a_renvoyer"), MOT_CORRIGE);
   assert.equal(rail("envoi_en_suspens"), MOT_ENVOI_A_CONFIRMER);
-  assert.equal(motDuDevisDeChantier({ status: "done", sent_at: "2026-11-10T09:00:00Z", accepted_at: null, outcome: "devis", version: 2, sent_version: 1 }), MOT_CORRIGE);
-  assert.equal(motDuDevisDeChantier({ status: "done", sent_at: null, accepted_at: null, outcome: null }), "À finir");
+  const jour = "2026-11-17";
+  assert.equal(motDuDevisDeChantier({ status: "done", sent_at: "2026-11-10T09:00:00Z", accepted_at: null, outcome: "devis", version: 2, sent_version: 1 }, jour), MOT_CORRIGE);
+  assert.equal(motDuDevisDeChantier({ status: "done", sent_at: null, accepted_at: null, outcome: null }, jour), "À finir");
+  // Les mots des listes sur la page d'un chantier aussi : « À relancer » (relance due ou prête), « Envoi à confirmer ».
+  const parti = { status: "done", sent_at: "2026-11-10T09:00:00Z", accepted_at: null, outcome: "devis", version: 2, sent_version: 2 };
+  assert.equal(motDuDevisDeChantier({ ...parti, next_action_on: "2026-11-16" }, jour), "À relancer");
+  assert.equal(motDuDevisDeChantier({ ...parti, relanceAValider: true }, jour), "À relancer");
+  assert.equal(motDuDevisDeChantier({ ...parti, next_action_on: "2026-11-20" }, jour), "Envoyé");
+  assert.equal(motDuDevisDeChantier({ ...parti, reserve: true }, jour), MOT_ENVOI_A_CONFIRMER);
+  assert.equal(motDuDevisDeChantier({ status: "done", sent_at: null, accepted_at: null, outcome: null, reserve: true }, jour), MOT_ENVOI_A_CONFIRMER);
 });
 
 test("le message d'un lien de devis partagé (envoi par un lien, lien redonné)", async () => {
@@ -71,4 +79,10 @@ test("un seul mot : « Il manque 1 prix » dans la liste des devis, comme sur la
   const { motBlocage } = await import("@/chantiers/aujourdhui");
   assert.equal(etatLigneDevis({ etat: "a_finir", aFinir: "prix_manquant", questions: 0, prixManquants: 1 } as never, "2026-11-17").texte, "Il manque 1 prix");
   assert.equal(motBlocage({ blocage: "prix_manquant", prixManquants: 2 } as never), "Il manque 2 prix");
+});
+
+test("l'onglet Devis compte des chantiers, la liste des devis : la demi-phrase seulement quand les nombres diffèrent", async () => {
+  const { phraseDesNombresDevis } = await import("./etat-devis");
+  assert.equal(phraseDesNombresDevis(3, 3), null);
+  assert.equal(phraseDesNombresDevis(2, 5), "L'onglet compte les chantiers (2), la liste compte chaque devis (5).");
 });

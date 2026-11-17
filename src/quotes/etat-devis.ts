@@ -1,7 +1,7 @@
 import { formatAmount } from "@/estimates/numbers";
 import { shortDate } from "@/lib/format";
 import type { DevisDuMatin } from "@/chantiers/aujourdhui";
-import type { DevisParEtat, EtatDuDevis, LigneDevis } from "./par-etat";
+import { etatDuDevis, type DevisParEtat, type EtatDuDevis, type LigneDevis } from "./par-etat";
 
 // Les mots et les adresses des devis pour les écrans v4 (lot 5, module pur). La règle des états est celle de
 // src/quotes/par-etat.ts (une seule lecture, un seul mot par état) : ce module ne fait que nommer et adresser.
@@ -46,21 +46,24 @@ export function remarqueLisible(texte: string | null | undefined): string {
 export const MOT_CORRIGE = "Corrigé, à renvoyer";
 export const MOT_ENVOI_A_CONFIRMER = "Envoi à confirmer";
 
-/** Le mot d'un devis sur la page de son chantier (sans la ligne du rail) : statut, corrigé depuis l'envoi, issue. */
-export function motDuDevisDeChantier(q: {
-  status: string;
-  sent_at: string | null;
-  accepted_at: string | null;
-  outcome: string | null;
-  version?: number | null;
-  sent_version?: number | null;
-}) {
+/**
+ * Le mot d'un devis sur la page de son chantier : les mêmes que les listes (etatDuDevis, MOTS_ETAT : « À relancer »), avec ce
+ * qui le retient dit pareil (« Envoi à confirmer », « Corrigé, à renvoyer »), et la lecture des plans.
+ */
+export function motDuDevisDeChantier(
+  q: { status: string; created_at?: string; sent_at: string | null; accepted_at: string | null; accepted_version?: number | null; outcome: string | null; version?: number | null; sent_version?: number | null; next_action_on?: string | null; reserve?: boolean; relanceAValider?: boolean },
+  jour: string,
+) {
   if (q.status === "error") return "Échec de la lecture";
   if (q.status === "processing") return "Lecture des plans en cours";
-  if (q.accepted_at || q.outcome === "gagne") return "Signé";
-  if (q.outcome === "perdu") return "Perdu";
-  if (q.sent_at && q.version != null && q.sent_version != null && q.sent_version !== q.version) return MOT_CORRIGE;
-  return q.sent_at ? "Envoyé" : "À finir";
+  const etat = etatDuDevis(
+    { status: q.status, created_at: q.created_at ?? "", version: q.version ?? 0, sent_at: q.sent_at, sent_version: q.sent_version ?? null, outcome: q.outcome, accepted_at: q.accepted_at, accepted_version: q.accepted_version ?? null, next_action_on: q.next_action_on ?? null },
+    jour,
+    { reserve: q.reserve === true, relanceAValider: q.relanceAValider === true },
+  );
+  if (etat === "a_finir" && q.reserve) return MOT_ENVOI_A_CONFIRMER;
+  if (etat === "a_finir" && q.sent_at) return MOT_CORRIGE;
+  return MOTS_ETAT[etat].un;
 }
 
 /** La phrase d'un devis perdu sur sa page : abandonné ou pas retenu, avec sa raison quand elle est connue (interne). */
@@ -125,4 +128,13 @@ export function texteDuLien(numero: string, totalTTC: number, lien: string) {
 export function lienTelephone(numero: string | null | undefined): string | null {
   const n = (numero ?? "").replace(/[^\d+]/g, "");
   return n.replace(/\D/g, "").length >= 6 ? `tel:${n}` : null;
+}
+
+/**
+ * L'onglet « Devis » compte des chantiers, la liste compte des devis (un chantier peut en avoir plusieurs, un devis sans
+ * chantier n'en a pas) : quand les deux nombres diffèrent, une demi-phrase le dit ; sinon rien.
+ */
+export function phraseDesNombresDevis(chantiers: number, devis: number) {
+  if (chantiers === devis) return null;
+  return `L'onglet compte les chantiers (${chantiers}), la liste compte chaque devis (${devis}).`;
 }

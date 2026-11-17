@@ -58,6 +58,22 @@ async function lireDecision(supabase: SupabaseClient<Database>, id: string, entr
   };
 }
 
+/**
+ * Les devis du chantier, avec ce qui change leur mot (le même que dans les listes : etatDuDevis) : un e-mail en route ou à
+ * confirmer, une relance préparée qui attend.
+ */
+async function avecEnvois<T extends { id: string }>(supabase: Awaited<ReturnType<typeof requireUser>>["supabase"], devis: T[]) {
+  if (devis.length === 0) return [] as (T & { reserve: boolean; relanceAValider: boolean })[];
+  const ids = devis.map((q) => q.id);
+  const [r, f] = await Promise.all([
+    supabase.from("quote_send_reservations").select("quote_id").in("quote_id", ids),
+    supabase.from("follow_ups").select("quote_id").eq("status", "a_valider").in("quote_id", ids),
+  ]);
+  const reserves = new Set((r.data ?? []).map((x) => x.quote_id));
+  const relances = new Set((f.data ?? []).map((x) => x.quote_id));
+  return devis.map((q) => ({ ...q, reserve: reserves.has(q.id), relanceAValider: relances.has(q.id) }));
+}
+
 export async function lireFiche(id: string, entreprise?: string | null) {
   const { supabase, user } = await requireUser();
   const jour = todayZurich();
@@ -72,7 +88,7 @@ export async function lireFiche(id: string, entreprise?: string | null) {
       .eq("project_id", id),
     supabase
       .from("quotes")
-      .select("id, company_id, number, title, client_name, status, created_at, sent_at, accepted_at, outcome, version, sent_version")
+      .select("id, company_id, number, title, client_name, status, created_at, sent_at, accepted_at, accepted_version, outcome, version, sent_version, next_action_on")
       .eq("project_id", id)
       .order("created_at", { ascending: false })
       .limit(50),
@@ -113,7 +129,7 @@ export async function lireFiche(id: string, entreprise?: string | null) {
     matches: matches.data ?? [],
     entreprises: lecture.toutes,
     brouillons: drafts.data ?? [],
-    devis: quotes.data ?? [],
+    devis: await avecEnvois(supabase, quotes.data ?? []),
     notes: notes.data ?? [],
     decision: triage.data,
     message: contact.data,

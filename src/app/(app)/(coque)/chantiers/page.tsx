@@ -44,6 +44,7 @@ import { EcartsEnBloc } from "./ecarter-sous-note";
 import { NouveauParEntreprise } from "./par-entreprise";
 import { BarreCollee } from "./barre-collee";
 import { lireEcartsEnBloc, type EcartEnBloc } from "@/triage/sous-note";
+import { phraseDesNombresDevis } from "@/quotes/etat-devis";
 import { AutresListesTelephone, ColonneNouveau, LignesAutres, LignesSuivies, ListeDevis, ListeNouveau, ListeOffresDeposees, NombreEtape, RailChantiers, TableauDevis, type SuiteNouveau } from "./listes";
 import { cleDemandee, departDepuisNote, EnTeteNouveau, lienNouveau as lienNouveauBrut, noteDeDepart, NOUVEAU_MAX, positionValable, pourDe, suiteNouveau as suiteNouveau_ } from "./en-tete-nouveau";
 
@@ -385,6 +386,9 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
                 mêmes devis, mots et montants TVA comprise que la liste du téléphone) au lieu des colonnes des étapes. */}
             {etape === "devis" && devisParEtat && !devisParEtat.erreur && devisParEtat.nombres.a_finir + devisParEtat.nombres.a_relancer + devisParEtat.nombres.envoye + devisParEtat.nombres.signe + devisParEtat.nombres.perdu > 0 ? (
               <div className="hidden flex-col gap-3.5 xl:flex">
+                {phraseDesNombresDevis(c.etapes.devis, tousLesDevis(devisParEtat)) && (
+                  <p className="text-second text-encre-2">{phraseDesNombresDevis(c.etapes.devis, tousLesDevis(devisParEtat))}</p>
+                )}
                 <TableauDevis jour={jour} devis={devisParEtat} />
                 <ListeOffresDeposees jour={jour} offres={lignesDe(page, "devis").filter((l) => !l.devis && l.sousEtat === "offre_deposee")} />
                 {/* « Nouveau devis » : le bouton du menu de gauche, toujours visible à cette largeur. */}
@@ -450,6 +454,11 @@ function AutresListes({
     </nav>
     </>
   );
+}
+
+/** Tous les devis de la liste, dans ses cinq états (le nombre que la liste montre, carte par carte). */
+function tousLesDevis(d: { nombres: Record<"a_finir" | "a_relancer" | "envoye" | "signe" | "perdu", number> }) {
+  return d.nombres.a_finir + d.nombres.a_relancer + d.nombres.envoye + d.nombres.signe + d.nombres.perdu;
 }
 
 /** Les lignes du rail à une étape, dans l'ordre de la lecture (le même qu'Aujourd'hui) : celles comptées par chiffres.etapes. */
@@ -531,7 +540,12 @@ function ListeEtape({
   if (etape === "devis" && devis && (devis.erreur || devis.nombres.a_finir + devis.nombres.a_relancer + devis.nombres.envoye + devis.nombres.signe + devis.nombres.perdu > 0)) {
     return (
       <>
-        <ListeDevis jour={jour} devis={devis} offres={lignes.filter((l) => !l.devis && l.sousEtat === "offre_deposee")} />
+        <ListeDevis
+          jour={jour}
+          devis={devis}
+          offres={lignes.filter((l) => !l.devis && l.sousEtat === "offre_deposee")}
+          nombres={phraseDesNombresDevis(c.etapes.devis, tousLesDevis(devis))}
+        />
         <Coupee page={page} />
         <Carte as="div" className="py-0!">
           <LienCarte href={NOUVEAU_DEVIS.href}>{NOUVEAU_DEVIS.labelLong}</LienCarte>
