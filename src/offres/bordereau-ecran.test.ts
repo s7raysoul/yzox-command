@@ -70,7 +70,21 @@ test("étape 14 (10) : après le téléchargement, la trace et l'étape suivante
   assert.deepEqual(apresTelechargement("2026-11-16T10:00:00Z", () => "16 nov."), {
     trace: "Bordereau téléchargé le 16 nov.",
     suite: "Déposez-le chez l'adjudicateur, puis revenez noter : « J'ai déposé l'offre ».",
+    perime: false,
   });
+});
+
+// Dernier tour du lot 4 (point 5) : un prix changé après le téléchargement, le fichier n'a plus les bons prix.
+test("lot 4 : prix changés depuis le téléchargement : le retélécharger, et « J'ai déposé l'offre » redevient secondaire", async () => {
+  const { apresTelechargement, boutonDepot, PRIX_CHANGES_DEPUIS } = await import("./bordereau-ecran");
+  const a = apresTelechargement("2026-11-16T10:00:00.000+00:00", () => "16 nov.", "2026-11-16T10:05:00.000+00:00");
+  assert.deepEqual(a, { trace: "Bordereau téléchargé le 16 nov.", suite: PRIX_CHANGES_DEPUIS, perime: true });
+  assert.equal(PRIX_CHANGES_DEPUIS, "Vos prix ont changé depuis ce téléchargement : téléchargez-le de nouveau.");
+  // Le chiffrage écrit avant le téléchargement (ou à la même heure) : le fichier est à jour.
+  assert.equal(apresTelechargement("2026-11-16T10:00:00Z", () => null, "2026-11-16T09:59:00Z")?.perime, false);
+  assert.equal(apresTelechargement("2026-11-16T10:00:00Z", () => null, "2026-11-16T10:00:00Z")?.perime, false);
+  // L'offre ne compte un téléchargement que s'il est à jour.
+  assert.deepEqual(boutonDepot({ depose: false, bordereauARemplir: true, telecharge: !a!.perime, resteAFaire: false }), { texte: "J'ai déposé l'offre", principal: false });
 });
 
 test("étape 14 (9) : jamais « Relancer le chiffrage » quand la relance échouerait encore", async () => {
@@ -105,4 +119,24 @@ test("étape 14 : une case vide dit son mot une fois, puis ce qu'il reste à fai
   const { detailCaseVide } = await import("./bordereau-ecran");
   assert.equal(detailCaseVide("Sans prix : à chiffrer par vous."), "À chiffrer par vous.");
   assert.equal(detailCaseVide("Unité différente : m2 dans le bordereau."), "Unité différente : m2 dans le bordereau.");
+});
+
+// Dernier tour du lot 4 (point 4) : chaque prix se garde en quittant sa case.
+test("lot 4 : un prix se garde seulement s'il a changé depuis le dernier envoi réussi", async () => {
+  const { doitGarderLePrix } = await import("./bordereau-ecran");
+  assert.equal(doitGarderLePrix("", undefined), false);
+  assert.equal(doitGarderLePrix(" 12.50 ", undefined), true);
+  assert.equal(doitGarderLePrix("12.50", "12.50"), false);
+  assert.equal(doitGarderLePrix("13", "12.50"), true);
+  // Vider une case déjà gardée : c'est un changement (le poste repasse sans prix).
+  assert.equal(doitGarderLePrix("", "12.50"), true);
+});
+
+test("lot 4 : ce qui se dit sous la case", async () => {
+  const { texteDuPrix, PRIX_CHANGES_APRES_OUI } = await import("./bordereau-ecran");
+  assert.equal(texteDuPrix({ sorte: "envoi" }), "Enregistrement…");
+  assert.equal(texteDuPrix({ sorte: "garde", totalLigne: "CHF 1 250" }), "Enregistré · CHF 1 250 pour la ligne");
+  assert.equal(texteDuPrix({ sorte: "garde", totalLigne: null }), "Enregistré");
+  assert.equal(texteDuPrix({ sorte: "echec", raison: "Pas de réseau : réessayez." }), "Pas enregistré. Pas de réseau : réessayez.");
+  assert.equal(PRIX_CHANGES_APRES_OUI, "Vos prix ont changé après votre oui : relisez le compte rendu.");
 });

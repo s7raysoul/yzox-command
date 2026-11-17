@@ -6,6 +6,8 @@ import { displayHeading } from "@/lib/sentence-case";
 import { verifierLettresAuCourrier, type LettreLue } from "@/offers/courrier";
 import { localityOf } from "@/app/(app)/tri/labels";
 import { nomRetour, retourSur } from "@/lettres/retour";
+import { lienDeuxiemeLettre, nomDeLaLettre, refusDeLaDeuxieme } from "@/lettres/deuxieme-lettre";
+import { lireDeuxiemesAPoster } from "@/lettres/deuxieme-lettre-lecture";
 import { LettresAImprimer, type LettreAImprimer } from "./lettres";
 
 // « Lettres à imprimer » (lot 4, captures 16 et 16b) : à la place de l'ancien « Courrier à poster » (tri/courrier, qui mène
@@ -51,7 +53,12 @@ export default async function LettresAImprimerPage({ searchParams }: { searchPar
   const { data: parEntreprise } = memeChoix ? { data: lettresLues } : await lireParEntreprise(choix?.id ?? null);
   const listeCommunes = communes ?? [];
   const aVerifier = (parEntreprise ?? []).slice(0, Math.max(0, MAX_LETTRES - listeCommunes.length));
-  const verdicts = await verifierLettresAuCourrier(supabase, aVerifier as unknown as LettreLue[]);
+  // Les deuxièmes lettres par la poste en préparation (décision du patron, 17.11.2026) : dans le même PDF, retenues tant qu'un
+  // passage ou le destinataire manque. Liste vide tant que la base n'a pas la table.
+  const [verdicts, deuxiemes] = await Promise.all([
+    verifierLettresAuCourrier(supabase, aVerifier as unknown as LettreLue[]),
+    lireDeuxiemesAPoster(supabase, choix?.id ?? null, Math.max(0, MAX_LETTRES - listeCommunes.length - aVerifier.length)),
+  ]);
 
   const lettres: LettreAImprimer[] = [
     ...listeCommunes.map((l) => {
@@ -78,6 +85,21 @@ export default async function LettresAImprimerPage({ searchParams }: { searchPar
         href: `/chantiers/${l.project_id}/lettre/${l.company_id}`,
         refus: verdicts.get(l.id) ?? null,
         finEnquete: l.projects?.inquiry_end ?? null,
+      };
+    }),
+    ...deuxiemes.map((r) => {
+      const lignes = (r.recipient_address ?? "").split("\n").filter(Boolean);
+      const draft = r.draft!;
+      return {
+        id: r.id,
+        sorte: "relance" as const,
+        etiquette: nomDeLaLettre(r.rang),
+        destinataire: [r.recipient_name, localityOf(lignes)].filter(Boolean).join(", ") || "Destinataire",
+        chantier: draft.projects ? displayHeading(draft.projects, { fallback: "Chantier", max: 80 }) : "Chantier",
+        entreprise: draft.companies ? nomCourt({ name: draft.companies.name, short_name: draft.companies.short_name }) : null,
+        href: lienDeuxiemeLettre(draft.project_id, draft.company_id, r.id),
+        refus: refusDeLaDeuxieme(r),
+        finEnquete: null,
       };
     }),
   ];
