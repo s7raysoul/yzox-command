@@ -52,6 +52,7 @@ import { CarteVosDevis } from "./_aujourdhui/vos-devis";
 import { devisDuMatin } from "@/quotes/etat-devis";
 import { lienDuDevis } from "@/quotes/lien-du-devis";
 import { Nouveautes } from "./_aujourdhui/nouveautes";
+import { derniereReussie, raisonDeLEchec } from "@/today/collecte-vue";
 import { NouveauParEntreprise } from "./chantiers/par-entreprise";
 import { CarteVosLettres } from "./_aujourdhui/vos-lettres";
 import { LettresQuiSePreparent } from "./_aujourdhui/lettres-qui-se-preparent";
@@ -234,7 +235,14 @@ export default async function AujourdhuiPage() {
         {collecteArretee && <CollecteArretee />}
         <div className="xl:grid xl:grid-cols-[minmax(0,1fr)_minmax(380px,460px)] xl:items-start xl:gap-8">
           <div>
-            <PhraseDuMatin jour={jour} phrases={phrases} collecte={collecte} nouveautes={nombres ? <Nouveautes nombres={nombres} /> : null} />
+            <PhraseDuMatin jour={jour} phrases={phrases} collecte={collecte} nouveautes={nombres ? <Nouveautes
+                    nombres={nombres}
+                    reglage={{
+                      active: reglage.active,
+                      derniereReussie: derniereReussie(nombres.derniereCollecte, sante?.lastSuccessAt),
+                      raisonEchec: sante ? raisonDeLEchec([...sante.lastRuns.values()], Date.now()) : null,
+                    }}
+                  /> : null} />
             {/* Lot 6 : « Faire le tour », facultatif, sous la phrase (maquette D) ; le nombre de la base, celui de l'écran du tour. */}
             <BoutonTour nombre={nombreTour ?? { bons: 0, malNotes: 0 }} jour={todayZurich()} choix={choix?.id ?? null} />
             {/* Ordinateur large : ce qui est prêt en raccourcis sous la phrase (place de « Faire le tour » en tête, lot 6). */}
