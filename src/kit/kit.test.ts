@@ -371,3 +371,9 @@ test("message de retour : l'appui ailleurs compte à la fin du clic, jamais sur 
   assert.match(code, /onFocus=\{\(\) => pause\(true\)\}/);
   assert.match(code, /motion-reduce:animate-none/);
 });
+
+test("message de retour : les messages qui promettent 20 secondes les tiennent (écart en bloc, devis abandonné)", () => {
+  for (const f of ["app/(app)/(coque)/chantiers/ecarter-sous-note.tsx", "app/(app)/(plein-ecran)/chantiers/devis/[quoteId]/envoi.tsx"]) {
+    assert.match(read(f), /duree: 20_?000,\s*partAuToucher: false,/, f);
+  }
+});

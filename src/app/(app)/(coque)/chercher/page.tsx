@@ -9,7 +9,6 @@ import {
   Printer,
   SearchX,
   Settings,
-  SquareKanban,
   Store,
   UserRound,
   Users,
@@ -39,6 +38,7 @@ import {
   LIMITE,
   LIMITE_PLUS,
   lienResultat,
+  ordreDesFamilles,
   nomsEntreprises,
   objetLettre,
   ouverture,
@@ -65,7 +65,7 @@ type Outil = { href: string; titre: string; detail: string; icone: LucideIcon };
 const OUTILS: Outil[] = [
   { href: "/agenda", titre: "Délais", detail: "Délais d'offre et fins d'enquête", icone: CalendarDays },
   { href: "/architectes", titre: "Architectes", detail: "Bureaux et personnes à contacter", icone: Building2 },
-  { href: "/clients", titre: "Clients", detail: "Votre carnet : régies, architectes, particuliers", icone: Contact },
+  { href: "/clients", titre: "Clients", detail: "Vos clients et leurs devis", icone: Contact },
   { href: "/carte", titre: "Carte des chantiers", detail: "Vaud, Fribourg, Genève, Neuchâtel", icone: MapIcon },
   { href: "/statistiques", titre: "Statistiques", detail: "Gardés, contactés, signés", icone: ChartColumn },
   { href: "/entreprises", titre: "Entreprises et prix", detail: "Coordonnées, métiers, listes de prix", icone: Store },
@@ -76,7 +76,9 @@ const OUTILS: Outil[] = [
 const AUSSI: Outil[] = [
   { href: "/lettres-a-imprimer", titre: "Lettres à imprimer", detail: "Les lettres qui partent par la poste", icone: Printer },
   { href: "/a-valider", titre: "Lettres et relances à relire", detail: "Avant qu'elles partent", icone: Mail },
-  { href: "/suivi", titre: "Suivi des devis", detail: "Devis envoyés et réponses", icone: SquareKanban },
+  // Lot 5 (choix du patron) : les devis vivent dans Chantiers › Devis, rangés par état ; l'ancien « Suivi des devis » reste
+  // dans la palette de recherche.
+  { href: "/chantiers?etape=devis", titre: "Vos devis", detail: "À finir, envoyés, signés, perdus", icone: FileText },
   { href: "/equipe", titre: "Équipe", detail: "Membres et invitations", icone: Users },
 ];
 
@@ -204,7 +206,9 @@ async function Resultats({ texte, plus }: { texte: string; plus: boolean }) {
     );
   }
 
-  const familles = FAMILLES.filter((f) => groupes[f].lignes.length > 0);
+  // Un numéro de devis (« 2026-001 ») : les devis d'abord ; sinon l'ordre de la lecture (ordreDesFamilles).
+  const familles = ordreDesFamilles(texte, FAMILLES.filter((f) => groupes[f].lignes.length > 0));
+  const premiere = familles[0] === "devis" ? "devis" : "chantier";
 
   return (
     <div className="space-y-3.5 lg:space-y-5">
@@ -217,7 +221,8 @@ async function Resultats({ texte, plus }: { texte: string; plus: boolean }) {
       )}
       {/* Ordinateur : les chantiers à gauche, les autres familles empilées à droite (jamais de trou entre deux cartes). */}
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-3.5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-5">
-        {[familles.filter((f) => f === "chantier"), familles.filter((f) => f !== "chantier")]
+        {/* Ordinateur : la première famille à gauche (les chantiers, ou les devis pour un numéro de devis), les autres à droite. */}
+        {[familles.filter((f) => f === premiere), familles.filter((f) => f !== premiere)]
           .filter((colonne) => colonne.length > 0)
           .map((colonne) => (
             <div key={colonne[0]} className="flex min-w-0 flex-col gap-3.5 lg:gap-5">

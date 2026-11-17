@@ -6,7 +6,10 @@ import { addDays } from "@/documents/status";
 import { requireUser } from "@/lib/auth";
 import type { Database } from "@/lib/database.types";
 import { todayZurich } from "@/lib/format";
-import { UUID_RE, isIsoDay } from "@/lib/validation";
+import { UUID_RE } from "@/lib/validation";
+import { ABANDONNE, PLUS_TARD, refusDevisAEnvoyer } from "./devis-a-envoyer";
+import { DATE_PLUS_REMISE, ecrireDebut, jetonDuDebutEfface, lireJetonDuDebutEfface, lireLeDebut } from "./debut-travaux";
+import { refusDAnnulation } from "@/quotes/refus-annulation";
 
 type ActionResult = { error?: string; message?: string };
 
@@ -53,26 +56,9 @@ export async function setWorksStart(
   { handleMessages: handle = false }: { handleMessages?: boolean } = {},
 ): Promise<ActionResult> {
   const { supabase, user } = await requireUser();
-  if ((kind !== "devis" && kind !== "envoi") || !UUID_RE.test(id)) return { error: "Affaire introuvable." };
-  const today = todayZurich();
-  if (!isIsoDay(day) || day < addDays(today, -30) || day > addDays(today, 730)) {
-    return { error: "Choisissez une date entre le mois dernier et dans deux ans." };
-  }
-
-  const { data, error } =
-    kind === "devis"
-      ? await supabase.from("quotes").update({ works_start_on: day }).eq("id", id).select("id")
-      : // Envoi : seule la ligne de l'entreprise signataire, gagnée, porte le suivi.
-        await supabase
-          .from("offer_drafts")
-          .update({ works_start_on: day })
-          .eq("id", id)
-          .eq("status", "envoye")
-          .eq("group_member", false)
-          .eq("outcome", "gagne")
-          .select("id");
-  if (error) return { error: "Enregistrement impossible." };
-  if (!data?.length) return { error: kind === "devis" ? "Devis introuvable." : "Envoi gagné introuvable." };
+  // Une date vide reste refusée ici (l'ancienne feuille « Chantier signé » s'en sert) : effacer, c'est effacerWorksStart.
+  const ecrit = await ecrireDebut(supabase, kind, id, String(day ?? ""), todayZurich());
+  if ("error" in ecrit) return { error: ecrit.error };
 
   const handled = handle && kind === "devis" ? await handleMessages(supabase, user.id, id) : true;
   revalidatePath("/", "layout");
@@ -80,6 +66,41 @@ export async function setWorksStart(
   revalidatePath(`/gagne/${kind}/${id}`);
   if (!handled) return { error: "Date enregistrée, mais la question du client n'a pas pu être marquée comme réglée." };
   return { message: "Date enregistrée." };
+}
+
+/**
+ * Efface le début des travaux d'une affaire gagnée : il sort des Délais et du calendrier abonné (les deux ne lisent que les
+ * dates posées). Le client n'est pas prévenu. `annulation` : le jeton à rendre à remettreWorksStart pour « Annuler ».
+ */
+export async function effacerWorksStart(kind: "devis" | "envoi", id: string): Promise<ActionResult & { annulation?: string }> {
+  const { supabase } = await requireUser();
+  const avant = await lireLeDebut(supabase, kind, id);
+  const ecrit = await ecrireDebut(supabase, kind, id, null, todayZurich());
+  if ("error" in ecrit) return { error: ecrit.error };
+  revalider(kind, id);
+  return { message: "Date du début des travaux effacée.", ...(avant ? { annulation: jetonDuDebutEfface({ kind, id, day: avant }) } : {}) };
+}
+
+/**
+ * « Annuler » après « Effacer » : la date effacée revient telle qu'elle était, même plus ancienne que ce que la saisie
+ * accepte (un mois en arrière), seulement par le jeton rendu par effacerWorksStart, et si aucune date n'a été posée depuis.
+ * La saisie ordinaire (setWorksStart) garde ses bornes.
+ */
+export async function remettreWorksStart(kind: "devis" | "envoi", id: string, annulation: string): Promise<ActionResult> {
+  const { supabase } = await requireUser();
+  const day = lireJetonDuDebutEfface(annulation, kind, id);
+  if (!day) return { error: DATE_PLUS_REMISE };
+  const ecrit = await ecrireDebut(supabase, kind, id, day, todayZurich(), { remise: true });
+  // Refus lus derrière « Annulation impossible : » (le message de retour du kit).
+  if ("error" in ecrit) return { error: refusDAnnulation(ecrit.error) };
+  revalider(kind, id);
+  return { message: "Date du début des travaux remise." };
+}
+
+function revalider(kind: "devis" | "envoi", id: string) {
+  revalidatePath("/", "layout");
+  revalidatePath("/agenda");
+  revalidatePath(`/gagne/${kind}/${id}`);
 }
 
 /**
@@ -128,4 +149,26 @@ export async function undoDismissReadyQuote(quoteId: string, avant: string | nul
   if (!data?.length) return { error: "Ce devis a changé entre-temps : rien n'a été annulé." };
   revalidatePath("/", "layout");
   return { message: "Le devis revient parmi les choses à faire." };
+}
+
+/**
+ * « Plus tard » pour un devis prêt jamais envoyé (écrans v4) : rien ne change, le devis reste parmi les choses à faire ;
+ * seulement vérifié (lisible par l'équipe, prêt, pas encore parti ni classé). L'écran le range de lui-même.
+ */
+export async function garderPourPlusTard(quoteId: string): Promise<ActionResult> {
+  const { supabase } = await requireUser();
+  if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
+  const { data } = await supabase.from("quotes").select("status, sent_at, outcome").eq("id", quoteId).maybeSingle();
+  const refus = refusDevisAEnvoyer(data);
+  return refus ? { error: refus } : { message: PLUS_TARD };
+}
+
+/**
+ * « Abandonner ce devis » (écrans v4) : le devis prêt jamais envoyé est classé perdu et ne revient plus parmi les choses à
+ * faire ; même écriture et même « Annuler » (undoDismissReadyQuote, avec `avant`) que « Ne pas l'envoyer ». Envoyé plus tard,
+ * il rouvre son suivi.
+ */
+export async function abandonnerCeDevis(quoteId: string): Promise<ActionResult & { avant?: { outcome: string | null; date: string | null } }> {
+  const r = await dismissReadyQuote(quoteId);
+  return r.error ? r : { ...r, message: ABANDONNE };
 }

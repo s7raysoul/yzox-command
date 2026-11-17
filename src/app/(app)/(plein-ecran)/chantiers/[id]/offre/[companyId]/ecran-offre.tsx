@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ChevronDown, Ellipsis, FileDown, FileSpreadsheet, FolderOpen, Mail, PenLine, RotateCw, Send, TableProperties, Undo2, X } from "lucide-react";
+import { Check, ChevronDown, Ellipsis, Sparkles, FileDown, FileSpreadsheet, FolderOpen, Mail, PenLine, RotateCw, Send, TableProperties, Undo2, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
@@ -10,7 +10,7 @@ import { Carte } from "@/kit/carte";
 import { cn } from "@/kit/cn";
 import { EnTeteSousPage } from "@/kit/en-tete-sous-page";
 import { useMessage } from "@/kit/message";
-import { OptionLien, Panneau } from "@/kit/panneau";
+import { Option, OptionLien, Panneau } from "@/kit/panneau";
 import { Pastille } from "@/kit/pastille";
 import { deNom } from "@/lettres/mots";
 import { formatChf } from "@/offers/outcomes";
@@ -25,11 +25,17 @@ import { choisirSerie, relancerLeChiffrage } from "@/app/(app)/_bordereau/action
 import { lireEtatDeLaLettre, noterOuverteDansLaMessagerie } from "@/app/(app)/_lettres/actions";
 import { Attestations, type AttestationVue } from "@/app/(app)/_offre/attestations";
 import type { Trou } from "@/offers/holes";
+import { nouvellePiece, type Piece } from "@/offers/pieces";
+import { basculerPiece, changementsDeLOffre } from "./changements";
 import type { Connu } from "@/lettres/passages";
 import { avecRetour } from "@/lettres/retour";
 import { AjouterReference } from "@/app/(app)/_offre/ajouter-reference";
 import { AjouterUneSerie } from "@/app/(app)/_offre/ajouter-serie";
 import { CarteCtx, PanneauTrou, Paragraphes } from "../../lettre/[companyId]/ecran-lettre";
+import { CarteResultat, type ResultatVu } from "./resultat-offre";
+import { resultatAEffacer } from "@/app/(app)/_offre/resultat";
+import { PanneauRefaire } from "../../refaire-ia";
+import { RelanceEnSuspens, RelanceProposee, type RelanceVue, type SuspensVu } from "../../relance-proposee";
 
 // L'écran « L'offre » côté navigateur (lot 4) : le délai et ce qui reste, le dossier, le bordereau à chiffrer (au téléphone :
 // l'avancement, les postes sans prix à chiffrer sur place ; sur ordinateur : le tableau), les pièces, la lettre et les
@@ -45,7 +51,6 @@ export type DonneesOffre = {
   objet: string;
   entreprise: { nom: string; court: string };
   retour: { href: string; label: string };
-  ancienHref: string;
   draftId: string | null;
   /** L'empreinte des textes affichés (empreinteLettre) ; null sans offre. */
   empreinte: string | null;
@@ -53,6 +58,11 @@ export type DonneesOffre = {
   remise: string | null;
   reste: { prix: number; pieces: number; piecesCodes: string[] } | null;
   depot: { le: string; par: string | null } | null;
+  /** La relance proposée d'une offre partie par e-mail (lot 8) et une relance dont l'envoi n'est pas confirmé ; null sinon. */
+  relance: RelanceVue | null;
+  relanceSuspens: SuspensVu | null;
+  /** Le résultat de l'offre déposée (ou partie) : gagnée, perdue, ou pas encore ; null avant le dépôt. */
+  resultat: ResultatVu | null;
   /** L'état du bordereau selon la base (a_choisir, non_remplissable, aucun_fichier, a_relancer…) et sa raison en clair. */
   bordereauEtat: string | null;
   bordereauRaison: string | null;
@@ -100,6 +110,10 @@ export type DonneesOffre = {
   wordHref: string | null;
   /** Les autres textes de l'offre (étape 14) et les passages à compléter de tous ses textes (passagesDeLOffre). */
   textes: { approach: string; references_intro: string; pieces: string[] };
+  /** Les pièces à joindre telles qu'enregistrées (nom, état, note), pour les retirer, remettre ou ajouter (lot 8). */
+  piecesDetail: Piece[];
+  /** L'adresse de l'adjudicateur à qui partent les questions (recipient_email) ; null si aucune. */
+  destinataire: string | null;
   passages: { total: number; parChamp: Partial<Record<string, number>> };
   prixBibliotheque: number;
   today: string;
@@ -141,6 +155,7 @@ export function EcranOffre({
   const [retrait, setRetrait] = useState(false);
   const [trou, setTrou] = useState<Trou | null>(null);
   const [corriger, setCorriger] = useState(false);
+  const [refaire, setRefaire] = useState(false);
   const [pending, startTransition] = useTransition();
   const reste = d.reste ? texteReste(d.reste.prix, d.reste.pieces, d.passages.total, "à compléter") : null;
 
@@ -213,7 +228,7 @@ export function EcranOffre({
   return (
     <>
       <div className="lg:relative lg:left-1/2 lg:w-[min(1180px,calc(100vw-var(--menu-largeur,0px)-56px))] lg:-translate-x-1/2">
-        <EnTeteSousPage retour={d.retour} titre="L'offre" action={<BoutonRond icone={Ellipsis} label="Plus : modifier le texte, Word" variante="flottant" onClick={() => setPlus(true)} />} />
+        <EnTeteSousPage retour={d.retour} titre="L'offre" action={<BoutonRond icone={Ellipsis} label="Plus : refaire avec l'IA, Word" variante="flottant" onClick={() => setPlus(true)} />} />
         {/* Sur ordinateur, « Offre déposée » à droite du titre : la page garde toute sa largeur pour le bordereau. */}
         <div className="lg:flex lg:items-start lg:gap-7 lg:px-3">
           <div className="min-w-0 px-5 pt-2.5 lg:flex-1 lg:px-2">
@@ -226,7 +241,9 @@ export function EcranOffre({
             {d.depot ? (
               <p className="mt-1.5 text-[17px] leading-[1.4] font-medium">
                 <b className="font-bold">{`Offre déposée le ${jourDit(d.depot.le)}`}</b>
-                {d.depot.par ? ` ${texteFacon(d.depot.par)}, en attente de la décision.` : ", en attente de la décision."}
+                {d.depot.par ? ` ${texteFacon(d.depot.par)}` : ""}
+                {/* Avec un résultat, la carte « Le résultat » le dit ; sinon, on attend la décision. */}
+                {d.resultat?.outcome === "gagne" || d.resultat?.outcome === "perdu" ? "." : ", en attente de la décision."}
               </p>
             ) : (
               <p className="mt-1.5 text-[17px] leading-[1.4] font-medium">
@@ -250,7 +267,12 @@ export function EcranOffre({
         </div>
 
         <div className="flex min-w-0 flex-col gap-3 px-3 pt-3 lg:mt-2">
-          {d.depot && (
+          {/* Le résultat, après « Offre déposée » (lot 8) : gagnée, perdue, et le changer ensuite. */}
+          {d.resultat && d.draftId && <CarteResultat draftId={d.draftId} entreprise={d.entreprise.court} resultat={d.resultat} />}
+          {/* La relance proposée, comme pour la lettre : se relit, se corrige, part sur un geste confirmé, ou « Ne pas relancer ». */}
+          {d.draftId && (d.relanceSuspens ? <RelanceEnSuspens draftId={d.draftId} suspens={d.relanceSuspens} className="" /> : d.relance && <RelanceProposee draftId={d.draftId} relance={d.relance} className="" />)}
+          {/* « Annuler le dépôt » tant que rien n'est décidé : avec un résultat, on l'efface d'abord. */}
+          {d.depot && !resultatAEffacer(d.resultat?.outcome) && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-tuile bg-action-douce px-4 py-2 text-courant text-action-texte">
               <span className="flex items-center gap-2 py-2 font-semibold">
                 <Check aria-hidden className="size-5 stroke-[2.6]" />
@@ -328,7 +350,12 @@ export function EcranOffre({
               ))}
             </div>
           </fieldset>
-          <p className="rounded-tuile bg-action-douce px-4 py-3 text-courant text-action-texte">Le chantier passe en « Devis » (offre remise) et sort de Nouveau. Le résultat se demande après l&apos;ouverture des offres. Pour l&apos;écarter ensuite, retirez d&apos;abord le dépôt.</p>
+          <p className="rounded-tuile bg-action-douce px-4 py-3 text-courant text-action-texte">
+            {/* Corriger un dépôt ne change que la façon de remettre : le chantier reste où il est (« Signé » après une offre gagnée). */}
+            {d.depot
+              ? "Seule la façon de remettre l'offre change : le chantier reste à son étape."
+              : "Le chantier passe en « Devis » (offre remise) et sort de Nouveau. Le résultat se note ensuite, quand l'adjudicateur a décidé. Pour l'écarter ensuite, annulez d'abord le dépôt."}
+          </p>
           <Bouton large icone={Check} onClick={confirmerDepot} enCours={pending}>
             {d.depot ? "Corriger le dépôt" : "Oui, elle est déposée"}
           </Bouton>
@@ -390,10 +417,22 @@ export function EcranOffre({
 
       <Panneau ouvert={plus} onFermer={() => setPlus(false)} titre="L'offre">
         <div className="flex flex-col">
-          {d.draftId && <OptionLien icone={PenLine} href={d.ancienHref} titre="L'éditeur complet" detail="Tous les textes de l'offre : lettre, organisation, références, questions" />}
+          {/* Lot 8 : une nouvelle version par l'IA, jamais pour une offre déposée ou partie (le serveur le refuse aussi). */}
+          {d.draftId && !d.depot && (d.statut === "brouillon" || d.statut === "pret") && (
+            <Option
+              icone={Sparkles}
+              titre="Refaire avec l'IA"
+              detail="Une nouvelle version de l'offre, à la place de celle-ci"
+              onClick={() => {
+                setPlus(false);
+                setRefaire(true);
+              }}
+            />
+          )}
           {d.wordHref && <OptionLien icone={FileDown} href={d.wordHref} prefetch={false} titre="Télécharger l'offre (Word)" detail="La lettre et le dossier de l'offre, à déposer vous-même" />}
         </div>
       </Panneau>
+      <PanneauRefaire ouvert={refaire} onFermer={() => setRefaire(false)} projectId={d.projectId} companyId={d.companyId} kind="offre" />
     </>
   );
 }
@@ -517,7 +556,12 @@ function CarteBordereau({ d, deposer, tableau }: { d: DonneesOffre; deposer: Rea
       }
     >
       {fige && (
-        <p className="mx-3.5 mb-3 rounded-tuile bg-carte-2 px-4 py-3 text-courant">Offre déposée : le chiffrage ne se modifie plus. Annulez le dépôt pour le changer.</p>
+        <p className="mx-3.5 mb-3 rounded-tuile bg-carte-2 px-4 py-3 text-courant">
+          {/* Avec un résultat noté, « Annuler le dépôt » est caché : le dire autrement (vu au navigateur, lot 8). */}
+          {resultatAEffacer(d.resultat?.outcome)
+            ? "Offre déposée et résultat noté : le chiffrage ne se modifie plus. Pour le changer, effacez d'abord le résultat, puis annulez le dépôt."
+            : "Offre déposée : le chiffrage ne se modifie plus. Annulez le dépôt pour le changer."}
+        </p>
       )}
       {/* L'état du chiffrage (en cours, bloqué, dernier échec avec l'ancien tableau gardé), dit par le développeur. */}
       {b?.texte && !arrete && !dernierEchec && (
@@ -805,12 +849,12 @@ function CompteDuChamp({ n }: { n: number | undefined }) {
 
 /**
  * « Corriger le texte » de l'offre, sur place (étape 14, G2) : tous ses textes, avec le compte de leurs passages à compléter
- * (passagesDeLOffre, le même que la base) : la lettre, la méthodologie, les références, les questions (une par ligne). Les
- * pièces à joindre se lisent ici et se corrigent dans l'éditeur complet (saveDraft ne les écrit pas). L'état de l'offre est relu
+ * (passagesDeLOffre, le même que la base) : la lettre, la méthodologie, les références, les questions (une par ligne), les
+ * pièces à joindre (retirer, remettre, ajouter : lot 8) et l'adresse de l'adjudicateur. L'état de l'offre est relu
  * à l'ouverture (lireEtatDeLaLettre), comme pour la lettre : changée ailleurs depuis l'affichage, ou pendant la correction, rien
  * n'est écrasé et l'écran dit quel texte a changé. Seuls les textes changés sont envoyés (saveDraft, intent « save »).
  */
-function CorrigerOffre({ d, draftId, onFermer }: { d: DonneesOffre; draftId: string; onFermer: () => void }) {
+export function CorrigerOffre({ d, draftId, onFermer }: { d: DonneesOffre; draftId: string; onFermer: () => void }) {
   const router = useRouter();
   const montrer = useMessage();
   const maintenant = { cover_letter: d.lettre, approach: d.textes.approach, references_intro: d.textes.references_intro, questions: d.questions.join("\n") };
@@ -818,6 +862,12 @@ function CorrigerOffre({ d, draftId, onFermer }: { d: DonneesOffre; draftId: str
   const [avant] = useState(maintenant);
   const [empreinteOuverture] = useState(d.empreinte);
   const [valeurs, setValeurs] = useState(avant);
+  // Lot 8 : les pièces à joindre (retirer, remettre avant d'enregistrer, ajouter) et l'adresse de l'adjudicateur.
+  const [piecesAvant] = useState(d.piecesDetail);
+  const [pieces, setPieces] = useState(() => d.piecesDetail.map((p) => ({ p, retiree: false })));
+  const [nouvelle, setNouvelle] = useState("");
+  const [adresseAvant] = useState(d.destinataire ?? "");
+  const [adresse, setAdresse] = useState(d.destinataire ?? "");
   const [erreur, setErreur] = useState<string | null>(null);
   const [lu, setLu] = useState<EtatLu | null>(null);
   const [changee, setChangee] = useState(false);
@@ -851,7 +901,8 @@ function CorrigerOffre({ d, draftId, onFermer }: { d: DonneesOffre; draftId: str
   }, [draftId, empreinteOuverture, router]);
   const p = d.passages.parChamp;
   function enregistrer() {
-    const changes = Object.fromEntries(Object.entries(valeurs).filter(([cle, v]) => v.trim() !== avant[cle as keyof typeof avant].trim()));
+    // Seulement ce qui a changé (changementsDeLOffre) : textes, pièces gardées, adresse de l'adjudicateur.
+    const changes = changementsDeLOffre({ avant, valeurs, piecesAvant, pieces, adresseAvant, adresse });
     if (Object.keys(changes).length === 0) {
       onFermer();
       return;
@@ -904,24 +955,82 @@ function CorrigerOffre({ d, draftId, onFermer }: { d: DonneesOffre; draftId: str
       {zone("approach", "Organisation et méthodologie", p.approach)}
       {zone("references_intro", "Références", p.references_intro)}
       {zone("questions", "Questions à l'adjudicateur", p.questions, "Une question par ligne.")}
-      {d.textes.pieces.length > 0 && (
-        <div className="flex flex-col gap-1">
-          <p className="flex items-center gap-2 px-1 text-second font-semibold text-encre-2">
-            <span className="min-w-0 flex-1">Pièces à joindre</span>
-            <CompteDuChamp n={p.documents_checklist} />
-          </p>
-          <ul className="list-disc pl-6 text-courant">
-            {d.textes.pieces.map((x, i) => (
-              <li key={i}>{x}</li>
-            ))}
-          </ul>
-          {p.documents_checklist ? (
-            <Link href={d.ancienHref} className="inline-flex min-h-12 items-center px-1 text-courant font-bold text-action-texte hover:underline">
-              Corriger les pièces dans l&apos;éditeur complet
-            </Link>
-          ) : null}
+      <fieldset className="flex flex-col gap-1.5">
+        <legend className="flex w-full items-center gap-2 px-1 pb-1 text-second font-semibold text-encre-2">
+          <span className="min-w-0 flex-1">Pièces à joindre</span>
+          <CompteDuChamp n={p.documents_checklist} />
+        </legend>
+        {pieces.length === 0 && <p className="px-1 text-courant text-encre-2">Aucune pièce dans la liste.</p>}
+        <ul className="flex flex-col gap-1">
+          {pieces.map((x, i) => (
+            <li key={i} className="flex items-center gap-2 rounded-tuile bg-carte-2 py-1 pr-1 pl-3.5" data-piece>
+              <span className={cn("min-w-0 flex-1 text-courant [overflow-wrap:anywhere]", x.retiree && "text-encre-2 line-through")}>{x.p.item}</span>
+              <button
+                type="button"
+                onClick={() => setPieces(basculerPiece(pieces, i))}
+                aria-label={`${x.retiree ? "Remettre" : "Retirer"} « ${x.p.item} »`}
+                className="inline-flex min-h-12 shrink-0 items-center rounded-full px-3 text-courant font-bold text-action-texte hover:bg-carte"
+              >
+                {x.retiree ? "Remettre" : "Retirer"}
+              </button>
+            </li>
+          ))}
+        </ul>
+        <div className="flex items-end gap-2 pt-1">
+          <label htmlFor="corriger-nouvelle-piece" className="sr-only">
+            Ajouter une pièce
+          </label>
+          <input
+            id="corriger-nouvelle-piece"
+            value={nouvelle}
+            onChange={(e) => setNouvelle(e.target.value)}
+            // La touche « Entrée » du clavier ajoute la pièce (sans enregistrer les textes).
+            onKeyDown={(e) => {
+              if (e.key !== "Enter") return;
+              e.preventDefault();
+              const n = nouvellePiece(nouvelle);
+              if (!n) return;
+              setPieces([...pieces, { p: n, retiree: false }]);
+              setNouvelle("");
+            }}
+            enterKeyHint="done"
+            // Court : à 390, l'exemple long était coupé (vu au navigateur, lot 8).
+            placeholder="Une autre pièce"
+            maxLength={300}
+            className="min-h-12 w-full min-w-0 flex-1 rounded-[14px] border-[1.5px] border-filet-fort bg-carte px-3.5 text-[17px] text-encre placeholder:text-encre-3 focus:border-action focus:outline-none"
+          />
+          <Bouton
+            taille="compacte"
+            variante="secondaire"
+            disabled={!nouvellePiece(nouvelle)}
+            onClick={() => {
+              const n = nouvellePiece(nouvelle);
+              if (!n) return;
+              setPieces([...pieces, { p: n, retiree: false }]);
+              setNouvelle("");
+            }}
+          >
+            Ajouter
+          </Bouton>
         </div>
-      )}
+        <p className="px-1 text-second text-encre-2">Une pièce retirée ne figure plus dans l&apos;offre ni dans le Word, une fois enregistré.</p>
+      </fieldset>
+      <div className="flex flex-col gap-1">
+        <label htmlFor="corriger-adresse" className="px-1 text-second font-semibold text-encre-2">
+          Adresse de l&apos;adjudicateur (pour les questions)
+        </label>
+        <input
+          id="corriger-adresse"
+          type="email"
+          inputMode="email"
+          autoComplete="off"
+          value={adresse}
+          onChange={(e) => setAdresse(e.target.value)}
+          placeholder="marches@commune.ch"
+          className="min-h-13 w-full rounded-[14px] border-[1.5px] border-filet-fort bg-carte px-3.5 text-[17px] text-encre placeholder:text-encre-3 focus:border-action focus:outline-none"
+        />
+        <p className="px-1 text-second text-encre-2">Les questions partent à cette adresse, sur votre geste seulement.</p>
+      </div>
       {(erreur || changeeEntreTemps) && (
         <p ref={alerte} role="alert" className="scroll-mb-32 rounded-tuile bg-presse-fond px-4 py-2.5 text-courant font-semibold text-presse">
           {changeeEntreTemps ? texteOffreChangee(textesChangesAilleurs(avant, maintenant)) : erreur}
@@ -1028,7 +1137,7 @@ function CarteLettreEtQuestions({
             </p>
           ) : d.questionsSansAdresse ? (
             <p role="status" className="text-courant font-semibold text-presse">
-              Pas d&apos;adresse e-mail de l&apos;adjudicateur pour cette offre : indiquez-la dans l&apos;éditeur complet (« ⋯ »).
+              Pas d&apos;adresse e-mail de l&apos;adjudicateur pour cette offre : indiquez-la dans « Corriger le texte ».
             </p>
           ) : d.questions.length > 0 && d.questionsRefus ? (
             <p role="status" className="text-courant font-semibold text-presse">

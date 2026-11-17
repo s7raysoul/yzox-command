@@ -145,7 +145,7 @@ test("accords pour 0, 1, 21, 71, 80, 81, 100", () => {
   for (const n of [21, 71, 80, 81, 100]) {
     assert.equal(phrase({ aTrier: n }), `${n} nouveaux chantiers sont à trier.`);
     assert.equal(phrase({ enAttenteInfos: n }), `${n} lettres et offres sont bloquées : il manque à qui écrire ou une information.`);
-    assert.equal(phrase({ devisAEnvoyer: n }), `${n} devis attendent d'être envoyés.`);
+    assert.equal(phrase({ devisAEnvoyer: n }), `${n} chantiers ont un devis à envoyer.`);
     assert.equal(phrase({ relances: n }), `${n} relances sont à faire.`);
     assert.equal(phrase({ enBloc: n }), `Rien ne presse aujourd'hui. ${n} chantiers peuvent être mis de côté d'un coup.`);
   }
@@ -218,15 +218,19 @@ test("phrase du matin : ce qui presse et ce qui est prêt est en gras ; sans l'e
   assert.deepEqual(phrases.map((p) => p.filter((m) => m.fort).map((m) => m.texte)), [["1 offre"], ["2 nouveaux chantiers"], ["2 lettres"]]);
   const seules = phraseDuMatin({ jour: JOUR, chiffres: { ...ZERO, devisACompleter: 1, enAttenteInfos: 2 }, aRelire: null, enAttente: null });
   assert.deepEqual(seules.map((p) => Boolean(p.secondaire)), [false, true]);
-  assert.equal(texteDe(seules), "2 lettres et offres sont bloquées : il manque à qui écrire ou une information. 1 devis a 1 prix à compléter.");
+  // Sans la lecture des devis, le rail compte des chantiers : « chantier », et les mots de la page du devis (« Il manque »).
+  assert.equal(texteDe(seules), "2 lettres et offres sont bloquées : il manque à qui écrire ou une information. 1 chantier a un devis où il manque 1 prix.");
 });
 
 test("phrase du matin : pas de phrase pour un zéro, singuliers justes", () => {
   assert.equal(phrase({ aRelire: 1 }, { aRelire: { lettres: 0, offres: 1 } }), "1 offre est prête à relire et envoyer.");
   assert.equal(phrase({ enAttenteInfos: 1 }, { enAttente: { lettres: 1, offres: 0 } }), "1 lettre est bloquée : il manque à qui écrire ou une information.");
   assert.equal(phrase({ devisAEnvoyer: 1 }, { clientDevisAEnvoyer: "[Essai] Marie Exemple" }), "Le devis de [Essai] Marie Exemple attend d'être envoyé.");
-  assert.equal(phrase({ devisAEnvoyer: 3 }), "3 devis attendent d'être envoyés.");
-  assert.equal(phrase({ devisACompleter: 1 }, { devisACompleter: { client: null, prix: 2 } }), "1 devis a 2 prix à compléter.");
+  // Le rail compte des chantiers : la phrase dit « chantiers », pas « devis » (« Vos devis » compte les devis).
+  assert.equal(phrase({ devisAEnvoyer: 3 }), "3 chantiers ont un devis à envoyer.");
+  assert.equal(phrase({ devisAEnvoyer: 1 }), "1 chantier a un devis à envoyer.");
+  assert.equal(phrase({ devisACompleter: 1 }, { devisACompleter: { client: null, prix: 2 } }), "1 chantier a un devis où il manque 2 prix.");
+  assert.equal(phrase({ devisACompleter: 2 }), "2 chantiers ont un devis où il manque des prix.");
   assert.equal(phrase({ relances: 2 }), "2 relances sont à faire.");
   assert.equal(phrase({ questionsAEnvoyer: 2, questionsProchainDelai: "2026-11-16" }), "Les questions de 2 offres sont à poser, les premières d'ici demain.");
   assert.equal(phrase({ questionsAEnvoyer: 1, questionsProchainDelai: null }), "Les questions d'une offre sont prêtes à poser.");
@@ -259,8 +263,8 @@ test("mots des blocages : les mêmes partout", () => {
   assert.equal(motBlocage({ blocage: "sans_destinataire", prixManquants: 0 }), "Il manque à qui écrire");
   assert.equal(motBlocage({ blocage: "infos_manquantes", prixManquants: 0 }), "Il manque des informations");
   assert.equal(motBlocage({ blocage: "fiche_incomplete", prixManquants: 0 }), "Il manque vos coordonnées");
-  assert.equal(motBlocage({ blocage: "prix_manquant", prixManquants: 1 }), "1 prix à compléter");
-  assert.equal(motBlocage({ blocage: "prix_manquant", prixManquants: 3 }), "3 prix à compléter");
+  assert.equal(motBlocage({ blocage: "prix_manquant", prixManquants: 1 }), "Il manque 1 prix");
+  assert.equal(motBlocage({ blocage: "prix_manquant", prixManquants: 3 }), "Il manque 3 prix");
   assert.equal(motBlocage({ blocage: null, prixManquants: 0 }), null);
   assert.equal(montantProvisoire("CHF 136.80", true), "CHF 136.80 HT pour l'instant");
   assert.equal(montantProvisoire("CHF 136.80", false), "CHF 136.80 HT");
@@ -311,6 +315,7 @@ function ligne(cle: string, listes: Liste[], extra: Partial<LigneChantier> = {})
     taille: null,
     logements: null,
     devis: null,
+    signeHt: null,
     lettre: null,
     entreprisesChantier: [],
     pertinenceMax: null,
@@ -559,4 +564,49 @@ test("étape 10 : sur plusieurs jours, « dont … bien notés » porte sur le t
     phrase({ offresARendre: 3, offresADecider: 3, offresADeciderParNote: parNote }, { entreprise: "Carrelage", court: true, joursADecider: ["2026-11-16", "2026-11-17", "2026-11-17"] }),
     "Carrelage : 3 appels d'offres ferment d'ici après-demain, dont 1 bien noté.",
   );
+});
+
+test("phrase du matin : les devis de la lecture par état, « Est-il parti ? » au même nombre que « Vos devis »", async () => {
+  const { devisDuMatin } = await import("@/quotes/etat-devis");
+  const ligne = (aFinir: string, client: string | null, prix = 0) => ({ aFinir, client, prixManquants: prix }) as never;
+  const p = {
+    listes: { a_finir: [ligne("envoi_non_confirme", "Jean-Pierre Kuntzer"), ligne("prix_manquant", null, 2), ligne("pret", "[Essai] Marie"), ligne("lecture", null)], a_relancer: [], envoye: [], signe: [], perdu: [] },
+    nombres: { a_finir: 4, a_relancer: 0, envoye: 0, signe: 0, perdu: 0, questions: 0, envoisAConfirmer: 1 },
+  } as never;
+  const d = devisDuMatin(p);
+  assert.deepEqual(d, { aEnvoyer: 1, clientAEnvoyer: "[Essai] Marie", aCompleter: 1, completer: { client: null, prix: 2 }, aRelancer: 0, aConfirmer: 1, clientAConfirmer: "Jean-Pierre Kuntzer" });
+  const texte = phrase({ devisAEnvoyer: 9, devisACompleter: 9 }, { devis: d });
+  assert.match(texte, /Le devis de Jean-Pierre Kuntzer est-il parti \? Confirmez-le\./);
+  assert.match(texte, /Le devis de \[Essai\] Marie attend d'être envoyé\./);
+  assert.match(texte, /Il manque 2 prix à 1 devis\./);
+  assert.doesNotMatch(texte, /9 devis/);
+});
+
+test("phrase du matin et carte « Vos devis » : une seule règle ; un devis dont la question attend n'est ni à envoyer ni à relancer, sauf « Est-il parti ? »", async () => {
+  const { devisDuMatin, lignesDeVosDevis } = await import("@/quotes/etat-devis");
+  const ligne = (aFinir: string | null, client: string, questionLe: string | null = null, prix = 0) => ({ aFinir, client, questionLe, prixManquants: prix, questions: questionLe ? 1 : 0 }) as never;
+  const p = {
+    listes: {
+      a_finir: [
+        ligne("pret", "[Essai] A", "2026-11-17"),
+        ligne("pret", "[Essai] B"),
+        ligne("prix_manquant", "[Essai] C", "2026-11-17", 1),
+        ligne("envoi_non_confirme", "[Essai] D", "2026-11-17"),
+      ],
+      a_relancer: [ligne(null, "[Essai] E", "2026-11-16"), ligne(null, "[Essai] F")],
+      envoye: [ligne(null, "[Essai] G", "2026-11-15")],
+      signe: [],
+      perdu: [],
+    },
+    nombres: { a_finir: 4, a_relancer: 2, envoye: 1, signe: 0, perdu: 0, aTraiter: 7, questions: 4, envoisAConfirmer: 1 },
+  } as never;
+  const carte = lignesDeVosDevis(p);
+  const d = devisDuMatin(p);
+  // La phrase compte exactement ce que la carte montre.
+  assert.deepEqual([d.aEnvoyer, d.aCompleter, d.aRelancer, d.aConfirmer], [carte.aEnvoyer.length, carte.aCompleter.length, carte.aRelancer.length, carte.parti.length]);
+  assert.deepEqual([d.aEnvoyer, d.clientAEnvoyer, d.aCompleter, d.aRelancer], [1, "[Essai] B", 0, 1]);
+  // « Est-il parti ? » reste, même avec une question qui attend.
+  assert.deepEqual([d.aConfirmer, d.clientAConfirmer], [1, "[Essai] D"]);
+  assert.deepEqual(carte.questions.map((l) => l.client), ["[Essai] A", "[Essai] C", "[Essai] D", "[Essai] E", "[Essai] G"]);
+  assert.equal(carte.total, carte.aFinir.length + carte.parti.length + carte.aRelancer.length + carte.questions.length);
 });

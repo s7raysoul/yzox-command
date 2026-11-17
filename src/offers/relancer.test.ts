@@ -10,6 +10,8 @@ const ENTREPRISE = { id: "c1", name: "(Essai) Entreprise", legal_name: null, sig
 
 function fauxClient(tables: Record<string, Ligne[]>) {
   return {
+    // La décision du Tri (tri_decision_de) : le chantier n'est pas écarté.
+    rpc: async () => ({ data: [], error: null }),
     from(table: string) {
       const filtres: ((l: Ligne) => boolean)[] = [];
       const lignes = () => (tables[table] ?? []).filter((l) => filtres.every((f) => f(l)));

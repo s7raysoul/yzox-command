@@ -115,7 +115,19 @@ export const NON_COCHEES: Record<NonCochee, string> = {
 };
 
 /** Statuts d'un devis sur une ligne (mêmes mots que le sous-état d'une ligne Devis). */
-export const STATUTS_DEVIS = ["lecture", "erreur_lecture", "a_completer", "pret", "envoye", "lu", "signe", "perdu"] as const;
+export const STATUTS_DEVIS = [
+  "lecture",
+  "erreur_lecture",
+  "a_completer",
+  "pret",
+  // Migration 20261117210000 : devis envoyé puis corrigé, à renvoyer ; e-mail du devis réservé, pas encore confirmé.
+  "a_renvoyer",
+  "envoi_en_suspens",
+  "envoye",
+  "lu",
+  "signe",
+  "perdu",
+] as const;
 
 export type StatutDevis = (typeof STATUTS_DEVIS)[number];
 
@@ -221,7 +233,14 @@ export type LigneChantier = {
   taille: "petit" | "moyen" | "grand" | null;
   logements: number | null;
   /** Le devis de la ligne (quoteId) : numéro, statut, hors taxe, TTC enregistré (signé en ligne), prix manquants. */
-  devis: { numero: string; statut: StatutDevis; ht: number | null; ttc: number | null; prixManquants: number } | null;
+  /** statut nul : un statut que ce module ne connaît pas encore (journalisé), montré comme un devis en cours. */
+  devis: { numero: string; statut: StatutDevis | null; ht: number | null; ttc: number | null; prixManquants: number } | null;
+  /**
+   * Le montant gagné hors taxes d'une ligne Signé (chantiers_page.signe_ht, 20261117460000) : les devis gagnés au montant du mur,
+   * les lettres et offres gagnées d'une entreprise sans devis gagné sur le chantier, une fois par entreprise. Nul hors de Signé
+   * ou sans montant noté. Différent de devis.ht (le montant du devis de la ligne) : jamais additionné à lui.
+   */
+  signeHt: number | null;
   /** La lettre ou l'offre à ouvrir (brouillon ou message commun) et ce qui lui manque. */
   lettre: { id: string; sorte: "offre" | "prise_de_contact" | "message_commun"; manques: Manques } | null;
   /** Toutes les entreprises que le chantier concerne, quel que soit le choix (lu par chantiers_page ; vide sinon). */
@@ -339,6 +358,8 @@ export type LigneBrute = {
   devis_statut?: string | null;
   devis_ht?: number | string | null;
   devis_ttc?: number | string | null;
+  /** 20261117460000 : le montant gagné (HT) d'une ligne Signé pour les entreprises de la ligne ; nul ailleurs. */
+  signe_ht?: number | string | null;
   devis_prix_manquants?: number | null;
   lettre_id?: string | null;
   lettre_sorte?: string | null;
@@ -373,14 +394,47 @@ function code<T extends string>(value: string | null, known: ReadonlySet<string>
 }
 
 /**
- * Ligne typée. Un code inconnu (étape, blocage, liste…) lève une erreur : la base et ce module ont changé l'un sans
- * l'autre, mieux vaut le voir que d'afficher une étape fausse.
+ * Un code de détail inconnu (statut de devis, blocage, liste, groupe, tri, échéance, taille…) : la base a appris un mot que
+ * ce module ne connaît pas encore. Jamais toute la page par terre pour lui : il est journalisé (une fois par code) et la
+ * ligne se montre avec un état neutre (null).
+ */
+const dejaSignales = new Set<string>();
+function codeSouple<T extends string>(value: string | null, known: ReadonlySet<string> | Record<string, unknown>, what: string, cle: string): T | null {
+  if (value === null) return null;
+  const ok = known instanceof Set ? known.has(value) : Object.hasOwn(known, value);
+  if (ok) return value as T;
+  if (!dejaSignales.has(`${what}:${value}`)) {
+    dejaSignales.add(`${what}:${value}`);
+    console.error(`chantiers_rail : ${what} inconnu « ${value} » (ligne ${cle}) : montré comme neutre. Apprenez ce mot à src/chantiers/rail.ts.`);
+  }
+  return null;
+}
+
+const sansAccents = (t: string) => t.normalize("NFD").replace(/\p{M}/gu, "").replace(/[\s\-–—,.]+/g, " ").trim().toLowerCase();
+
+/** Le titre redit-il seulement le nom du client (« Marie Exemple », « Marie Exemple - ») ? */
+function memeQueLeClient(titre: string | null, client: string | null): boolean {
+  return Boolean(titre && client && sansAccents(titre) === sansAccents(client));
+}
+
+/**
+ * Le titre d'une ligne. Un devis sans chantier a souvent pour titre le nom du client (devis vide créé avec le client seul) :
+ * la liste le montrerait deux fois (en nom et en objet). Le titre de repli dit alors « Devis n° 2026-001 ».
+ */
+export function titreDeRepli(row: Pick<LigneBrute, "titre" | "client" | "devis_numero">): string | null {
+  if (!memeQueLeClient(row.titre, row.client)) return row.titre;
+  return row.devis_numero ? `Devis n° ${row.devis_numero}` : "Devis";
+}
+
+/**
+ * Ligne typée. L'étape et l'état hors du rail sont la place de la ligne : inconnus, ils lèvent une erreur (lireLignes écarte
+ * alors la ligne seule, journalisée, jamais toute la page). Un code de détail inconnu est neutre (codeSouple).
  */
 export function lireLigne(row: LigneBrute): LigneChantier {
   const etape = code<Etape>(row.etape, CODES_ETAPES, "étape");
   const horsRail = code<HorsRail>(row.hors_rail, HORS_RAIL, "état hors du rail");
   if ((etape === null) === (horsRail === null)) throw new Error(`chantiers_rail : ${row.cle} doit avoir une étape ou un état hors du rail`);
-  const type = code<EcheanceType>(row.echeance_type, ECHEANCES, "échéance");
+  const type = codeSouple<EcheanceType>(row.echeance_type, ECHEANCES, "échéance", row.cle);
   return {
     cle: row.cle,
     projectId: row.project_id,
@@ -389,13 +443,13 @@ export function lireLigne(row: LigneBrute): LigneChantier {
     horsRail,
     rang: row.rang,
     sousEtat: row.sous_etat,
-    blocage: code<Blocage>(row.blocage, BLOCAGES, "blocage"),
+    blocage: codeSouple<Blocage>(row.blocage, BLOCAGES, "blocage", row.cle),
     entreprises: row.company_ids ?? [],
-    sorte: code<Sorte>(row.sorte, SORTES, "sorte") ?? "enquete",
+    sorte: codeSouple<Sorte>(row.sorte, SORTES, "sorte", row.cle) ?? "enquete",
     canton: row.canton,
     // Écrite proprement partout (« Genève », jamais « Genève , GE » ni « Morrens (VD), VD ») : voir communeLue.
     commune: communeLue(row.commune),
-    titre: row.titre,
+    titre: titreDeRepli(row),
     architecte: row.architecte,
     client: row.client,
     echeance: type && row.echeance_on ? { type, jour: row.echeance_on, instant: row.echeance_at } : null,
@@ -407,8 +461,8 @@ export function lireLigne(row: LigneBrute): LigneChantier {
     entreLe: row.entre_le,
     aCompleter: row.trous ?? 0,
     prixManquants: row.prix_manquants ?? 0,
-    groupe: code<Groupe>(row.liasse_regle, GROUPES, "groupe"),
-    tri: code<Tri>(row.tri, TRIS, "tri"),
+    groupe: codeSouple<Groupe>(row.liasse_regle, GROUPES, "groupe", row.cle),
+    tri: codeSouple<Tri>(row.tri, TRIS, "tri", row.cle),
     aRendre: row.a_rendre === true,
     aRelire: row.a_relire === true,
     questionsAEnvoyer: row.questions_a_envoyer === true,
@@ -416,25 +470,26 @@ export function lireLigne(row: LigneBrute): LigneChantier {
     devisAEnvoyer: row.devis_a_envoyer === true,
     devisACompleter: row.devis_a_completer === true,
     relanceAFaire: row.relance_a_faire === true,
-    listes: (row.listes ?? []).map((l) => code<Liste>(l, CODES_LISTES, "liste") as Liste),
+    listes: (row.listes ?? []).flatMap((l) => codeSouple<Liste>(l, CODES_LISTES, "liste", row.cle) ?? []),
     offreGardee: row.offre_gardee === true,
     delaiOffreJour: row.delai_offre_jour ?? null,
     delaiOffreHeure: row.delai_offre_heure ?? null,
-    prochainDelai: code<"questions" | "offre">(row.prochain_delai ?? null, PROCHAINS, "prochain délai"),
-    titreCourt: row.titre_court ?? null,
+    prochainDelai: codeSouple<"questions" | "offre">(row.prochain_delai ?? null, PROCHAINS, "prochain délai", row.cle),
+    titreCourt: memeQueLeClient(row.titre_court ?? null, row.client) ? null : (row.titre_court ?? null),
     lots: lireLots(row.lots),
-    taille: code<"petit" | "moyen" | "grand">(row.taille ?? null, TAILLES, "taille"),
+    taille: codeSouple<"petit" | "moyen" | "grand">(row.taille ?? null, TAILLES, "taille", row.cle),
     logements: lireLogements(row.logements),
     devis:
       row.devis_numero && row.devis_statut
         ? {
             numero: row.devis_numero,
-            statut: code<StatutDevis>(row.devis_statut, STATUTS, "statut de devis") as StatutDevis,
+            statut: codeSouple<StatutDevis>(row.devis_statut, STATUTS, "statut de devis", row.cle),
             ht: montant(row.devis_ht),
             ttc: montant(row.devis_ttc),
             prixManquants: row.devis_prix_manquants ?? 0,
           }
         : null,
+    signeHt: montant(row.signe_ht),
     lettre: row.lettre_id
       ? {
           id: row.lettre_id,
@@ -455,6 +510,21 @@ export function lireLigne(row: LigneBrute): LigneChantier {
     decisions: lireDecisions(row.decisions),
     brouillons: lireBrouillons(row.brouillons),
   };
+}
+
+/**
+ * Les lignes d'une page : une ligne illisible (étape inconnue, contenu abîmé) est écartée seule et journalisée ; les autres
+ * se montrent. Jamais « Les chantiers n'ont pas pu être lus » pour une seule ligne.
+ */
+export function lireLignes(rows: LigneBrute[]): LigneChantier[] {
+  return rows.flatMap((row) => {
+    try {
+      return [lireLigne(row)];
+    } catch (e) {
+      console.error(`chantiers_rail : ligne ${row?.cle ?? "?"} écartée, illisible : ${(e as Error).message}`);
+      return [];
+    }
+  });
 }
 
 /** Les lettres de la ligne ; une entrée sans identifiant ou sans entreprise est ignorée (jamais devinée). */

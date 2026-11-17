@@ -35,6 +35,7 @@ import { ofName } from "@/app/(app)/tri/labels";
 import { updateOutcome, updateQuoteOutcome } from "./actions";
 import { OutcomeSheetProvider, UpdateButton, type SheetItem } from "./outcome-sheet";
 import { avancementDe } from "./stages";
+import { lienDuDevis } from "@/quotes/lien-du-devis";
 
 export const metadata: Metadata = { title: "Suivi des devis" };
 
@@ -476,7 +477,7 @@ export default async function FollowUpPage({ searchParams }: { searchParams: Pro
         key: `devis-${q.id}`,
         kind: "devis",
         title: q.title,
-        href: `/entreprises/${q.company_id}/devis/${q.id}?depuis=suivi`,
+        href: lienDuDevis(q.id, "suivi"),
         marks: mark ? [{ letters: mark.letters, material: mark.material }] : [],
         company: mark?.short ?? null,
         companyTitle: mark?.name,

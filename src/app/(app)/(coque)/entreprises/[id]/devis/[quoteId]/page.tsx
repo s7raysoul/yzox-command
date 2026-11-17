@@ -26,19 +26,24 @@ import { displayPositions, isAcceptedVersion, isSignedOnline, quoteAmounts } fro
 import { hasClientLink, isToSign, sentLabel } from "@/quotes/channel";
 import { coupeGeometry, coupeLayers, hasCoupe } from "@/quotes/coupe";
 import { quoteEmail } from "@/quotes/email";
+import { derniersEnvois, renvoiCorrige } from "@/quotes/renvoi-corrige";
 import { QUOTE_STALE_MS, SITN_PLAN_NAME } from "@/quotes/limits";
-import { readPositions, type QuotePosition } from "@/quotes/positions";
+import { readPositions, remiseDuDevis, type QuotePosition } from "@/quotes/positions";
 import { signerMatches } from "@/quotes/presign";
-import { linkSendLock } from "@/quotes/send";
+import { avertissementCorrection } from "@/quotes/corriger-envoye";
+import { nomDuClient, sansRestesIA } from "@/quotes/ecriture";
+import { linkSendLock, quoteSendPending } from "@/quotes/send";
 import { pickQuoteSite } from "@/quotes/site";
 import { clientLabel } from "@/today/rules";
 import { PageHeader } from "../../../../page-header";
 import { AutoRefresh } from "./auto-refresh";
 import { ClientActivity, type ClientActivityData } from "./client-activity";
 import { DeleteQuoteButton } from "./delete-quote-button";
+import { EnvoiEnSuspens } from "./envoi-en-suspens";
 import { QuoteEditor, type EditorPosition } from "./quote-editor";
 import { CopyShareLink } from "./send-quote-dialog";
 import type { QuoteSiteRowData } from "./site-row";
+import { lienDuDevis } from "@/quotes/lien-du-devis";
 
 type PlanReport = { name: string; size?: number; note?: string };
 
@@ -76,7 +81,7 @@ const readQuote = cache(async (id: string, quoteId: string) => {
     supabase
       .from("quotes")
       .select(
-        "id, company_id, number, title, client_name, client_address, client_email, client_phone, site_lat, site_lon, site_label, show_site, description, files, status, error, positions, total, remarks, version, created_at, sent_at, sent_version, sent_to, sent_channel, send_error, group_id, accept_token_hash, accept_until, accepted_at, accepted_name, accepted_version, accepted_net, accepted_gross, outcome, outcome_amount, outcome_updated_at, view_count, first_viewed_at, last_viewed_at, pdf_download_count, pdf_downloaded_at, views_tracked_since, projects(id, title, description, nature, lat, lon, address, commune, canton, project_analyses(summary))",
+        "id, company_id, number, title, client_name, client_address, client_email, client_phone, site_lat, site_lon, site_label, show_site, description, files, status, error, positions, total, remarks, version, created_at, updated_at, sent_at, sent_version, sent_to, sent_channel, send_error, group_id, accept_token_hash, accept_until, accepted_at, signed_on_paper_on, accepted_name, accepted_version, accepted_net, accepted_gross, outcome, outcome_amount, outcome_updated_at, discount_kind, discount_value, cash_discount_percent, cash_discount_days, intro_text, terms_text, validity_days, view_count, first_viewed_at, last_viewed_at, pdf_download_count, pdf_downloaded_at, views_tracked_since, projects(id, title, description, nature, lat, lon, address, commune, canton, project_analyses(summary))",
       )
       .eq("id", quoteId)
       .maybeSingle(),
@@ -123,13 +128,13 @@ export default async function QuotePage({
   // Devis créés en même temps pour d'autres entreprises (mêmes plans, mêmes travaux).
   // Envoyé par e-mail ou par un lien de l'espace client : consultations, questions et preuve d'acceptation.
   const clientLink = quote.status === "done" && hasClientLink(quote);
-  const [mail, { data: linkedRows }, libraryPrices, { data: messages }, { data: acceptance }, { data: signature }] = await Promise.all([
+  const [mail, { data: linkedRows }, libraryPrices, { data: messages }, { data: acceptance }, { data: signature }, pending] = await Promise.all([
     quote.status === "done" ? mailSettingsSummary(company.id) : null,
     quote.group_id
       ? supabase
           .from("quotes")
           .select(
-            "id, company_id, number, status, positions, total, version, created_at, sent_at, accepted_at, accepted_version, accepted_net, accepted_gross, outcome_amount, companies(name)",
+            "id, company_id, number, status, positions, total, version, created_at, updated_at, sent_at, accepted_at, accepted_version, accepted_net, accepted_gross, outcome_amount, discount_kind, discount_value, cash_discount_percent, cash_discount_days, companies(name)",
           )
           .eq("group_id", quote.group_id)
           .neq("id", quote.id)
@@ -157,6 +162,8 @@ export default async function QuotePage({
     quote.status === "done"
       ? supabase.from("company_signatures").select("signer_name, presign_quotes").eq("company_id", company.id).maybeSingle()
       : { data: null },
+    // E-mail du devis réservé, en route ou jamais confirmé (lu après le contrôle d'accès ci-dessus, clé de service).
+    quote.status === "done" ? quoteSendPending(quote.id) : null,
   ]);
   const presignName =
     signature?.presign_quotes && company.signatory_name && signerMatches(signature.signer_name, company.signatory_name)
@@ -181,7 +188,7 @@ export default async function QuotePage({
     .map((q) => ({
       ...q,
       name: q.companies?.name ?? "",
-      failed: q.status === "error" || (q.status === "processing" && isStale(q.created_at)),
+      failed: q.status === "error" || (q.status === "processing" && isStale(q.updated_at)),
       // Un devis accepté garde ses montants acceptés, comme sur sa fiche.
       total: q.status === "done" ? quoteAmounts(q).net : null,
     }))
@@ -240,7 +247,7 @@ export default async function QuotePage({
   const depuis = typeof query.depuis === "string" ? query.depuis : null;
   const back = originHref(depuis) ?? { href: `/entreprises/${company.id}/devis`, label: "Devis sur plans" };
 
-  const stale = quote.status === "processing" && isStale(quote.created_at);
+  const stale = quote.status === "processing" && isStale(quote.updated_at);
   const failed = quote.status === "error" || stale;
   const files = (Array.isArray(quote.files) ? quote.files : []) as unknown as PlanReport[];
   // Seul ce que l'éditeur affiche part au navigateur.
@@ -252,13 +259,13 @@ export default async function QuotePage({
     item_label: p.item_label,
     unit_price: p.unit_price,
     confidence: p.confidence,
-    source: p.source,
-    note: p.note,
+    source: p.source ? sansRestesIA(p.source) || null : null,
+    note: p.note ? sansRestesIA(p.note) || null : null,
     edited: p.edited === true,
     option: p.option === true,
     library_price: p.matched_item_id ? (libraryPrices.get(p.matched_item_id) ?? null) : null,
   }));
-  const proposed = quoteEmail(quote, company, { ...detail.totals, options: optionCount });
+  const proposed = quoteEmail(quote, company, { ...detail.totals, options: optionCount }, { corrige: renvoiCorrige(quote, quote.sent_at !== null && quote.version !== quote.sent_version ? await derniersEnvois(supabase, quote.id) : null) });
   const SentIcon = quote.sent_channel === "lien" ? Link2 : quote.sent_channel === "main_propre" ? HandHelping : MailCheck;
   // « Gagné » noté dans le suivi sans signature en ligne : l'écran « Affaire gagnée » reste joignable depuis la fiche.
   const wonByHand = quote.outcome === "gagne" && quote.accepted_at === null;
@@ -279,7 +286,7 @@ export default async function QuotePage({
         description={
           <Meta>
             <MetaItem kind="reference">Devis n° {quote.number}</MetaItem>
-            <MetaItem kind="person">{quote.client_name}</MetaItem>
+            <MetaItem kind="person">{nomDuClient(quote.client_name) || null}</MetaItem>
             <MetaItem kind="date">Créé le {shortDate(quote.created_at)}</MetaItem>
             {/* Devis ouvert depuis la fiche d'un projet trouvé : retour vers le projet. */}
             <MetaItem icon={<LayoutList aria-hidden />} wrap>
@@ -348,6 +355,8 @@ export default async function QuotePage({
 
       {quote.status === "done" && (
         <>
+          {pending && <EnvoiEnSuspens quoteId={quote.id} etat={pending.etat} recipient={pending.recipient} phrase={pending.phrase} gestes={pending.gestes} />}
+
           {(quote.sent_at || quote.send_error || wonByHand) && (
             <div className="space-y-3">
               {quote.send_error && (
@@ -420,10 +429,10 @@ export default async function QuotePage({
                 <ChevronDown className="shrink-0 text-muted transition-transform group-open:rotate-180 motion-reduce:transition-none" aria-hidden />
               </summary>
               <div className="space-y-4 border-t border-line px-4 py-4 text-small">
-                {quote.remarks && (
+                {sansRestesIA(quote.remarks) && (
                   <section>
                     <p className="font-medium text-fg">Hypothèses et points à vérifier</p>
-                    <p className="mt-1 whitespace-pre-line text-fg-2">{quote.remarks}</p>
+                    <p className="mt-1 whitespace-pre-line text-fg-2">{sansRestesIA(quote.remarks)}</p>
                   </section>
                 )}
                 <section>
@@ -463,6 +472,7 @@ export default async function QuotePage({
             clientPhone={quote.client_phone}
             site={site}
             positions={positions}
+            remise={remiseDuDevis(quote)}
             send={{
               companyId: company.id,
               from: mail?.smtp_user ?? null,
@@ -476,6 +486,7 @@ export default async function QuotePage({
               number: quote.number,
               pdfCompanyName: company.legal_name ?? company.name,
               lock: linkSendLock(quote),
+              correction: avertissementCorrection(quote),
             }}
           />
         </>
@@ -486,7 +497,7 @@ export default async function QuotePage({
           <ul className={cn(listClass, "border-t border-line")}>
             {linked.map((q) => (
               <li key={q.id}>
-                <Link href={`/entreprises/${q.company_id}/devis/${q.id}`} className={rowClass}>
+                <Link href={lienDuDevis(q.id)} className={rowClass}>
                   <div className="min-w-0 flex-1">
                     <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
                       <p className="min-w-0 font-medium break-words text-fg">{q.name}</p>

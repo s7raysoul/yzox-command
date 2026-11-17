@@ -4,6 +4,7 @@ import { formatDate } from "@/lib/format";
 import { officialReference, vaudFaoNumber } from "@/lib/references";
 import type { OfferContent, OfferKind } from "@/offers/draft";
 import { outgoingEmail } from "@/offers/emails";
+import { chantierEcrit } from "@/quotes/chantier-ecrit";
 import { FOLLOWUP_MODEL, type FollowUpReason } from "./config";
 
 const FOLLOW_UP_SCHEMA = {
@@ -126,15 +127,16 @@ type SentQuote = { title: string; client_name: string | null; sent_at: string | 
 
 /** Rédige une relance courte (sans signature) pour un devis sur plans envoyé au client et resté sans réponse. */
 export async function writeQuoteFollowUp({ quote, company }: { quote: SentQuote; company: Tables<"companies"> }) {
-  const title = quote.title.slice(0, 120);
-  const subject = quote.sent_subject ? `Re : ${quote.sent_subject}` : `Relance — devis ${title}`;
+  // Sans chantier indiqué (le titre ne redit que le client), le client ne le relit pas comme « chantier » (point A).
+  const chantier = chantierEcrit(quote.title, quote.client_name)?.slice(0, 120) ?? null;
+  const subject = quote.sent_subject ? `Re : ${quote.sent_subject}` : chantier ? `Relance — devis ${chantier}` : "Relance — votre devis";
   return askModel(
     QUOTE_SYSTEM_PROMPT,
     [
       ["Objet à utiliser", subject],
       // Devis remis en main propre : la relance ne parle pas d'un envoi.
       [quote.sent_channel === "main_propre" ? "Devis remis en main propre le" : "Devis envoyé le", formatDate(quote.sent_at)],
-      ["Chantier", title],
+      ["Chantier", chantier],
       ["Client", quote.client_name],
       ["Entreprise", company.legal_name ?? company.name],
       ["Activités de l'entreprise", company.activity_description],

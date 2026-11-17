@@ -15,6 +15,7 @@ import { sigleDevis } from "@/quotes/sigle";
 import { TRI_BATCH } from "@/triage/config";
 import { triageAViser } from "@/triage/liasses";
 import { DAY_COUNT_KEYS, GESTE_ORDER, type DayCountKey, type Geste, type GesteAction, type GesteKind, type TriDecision, type TriProgress } from "./types";
+import { lienDuDevis } from "@/quotes/lien-du-devis";
 
 // Règles du plan du jour, sans accès à la base : progression du tri, textes de chaque chose à faire, classement, décompte.
 // Lues par l'accueil, la mise en page (pastilles), l'alerte du matin et les tests.
@@ -346,7 +347,7 @@ function companyRefs(ids: (string | null)[], ctx: Context): Geste["companies"] {
 
 // Liens de l'accueil vers une fiche qui sait revenir (décision 7b) : le retour mène à l'accueil.
 function quoteHref(quote: { id: string; company_id: string }) {
-  return `/entreprises/${quote.company_id}/devis/${quote.id}?depuis=accueil`;
+  return lienDuDevis(quote.id, "accueil");
 }
 
 /** « MS 2026-002 » (sigle du sceau de l'entreprise) ; sans sceau connu, « n° 2026-002 ». */

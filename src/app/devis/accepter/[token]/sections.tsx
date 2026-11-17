@@ -9,18 +9,16 @@ import { Panel, panelLinkClass } from "@/components/ui/panel";
 import { Sceau } from "@/components/ui/sceau";
 import { SiteThumb } from "@/components/ui/site-thumb";
 import { formatAmount, formatQuantity, round2 } from "@/estimates/numbers";
-import { ambianceSrc } from "@/quotes/ambiance";
+import { uniteDuClient } from "@/quotes/ecriture";
+import { ligneEscompte, ligneRabaisOptions, lignesDesTotaux, montantEcrit } from "@/quotes/lignes-totaux";
 import type { AcceptCompany, AcceptPosition, OpenAcceptView } from "@/quotes/accept";
 import { cfcGroup } from "@/quotes/cfc-group";
-import { VAT_RATE } from "@/quotes/positions";
 import type { QuoteSite } from "@/quotes/site";
 import { AutoHideBar } from "./action-bar";
-import { AmbianceImage } from "./ambiance-image";
 import { AcceptLabel, LiveGross, MobileTotal } from "./options";
 import { ScrollIntoViewOnHash } from "./scroll-into-view";
 
-// Blocs de l'espace client du devis (page publique et aperçu de l'équipe). Composants serveur : seule la photo
-// d'ambiance est un composant client.
+// Blocs de l'espace client du devis (page publique et aperçu de l'équipe). Composants serveur.
 
 export type OpenView = OpenAcceptView;
 
@@ -115,8 +113,7 @@ const COVER_FRAME = "relative -mx-5 h-[220px] overflow-hidden bg-surface-2 sm:h-
 
 /**
  * Couverture du devis, sans voile, dégradé ni texte posé sur l'image : la vraie vue aérienne du lieu des travaux s'il est
- * connu ; sinon la photo d'ambiance du métier (mentionnée comme illustration), posée sur une bande hachurée de la matière
- * avec le sceau, qui reste seule pendant le chargement ou si la photo manque.
+ * connu ; sinon la bande hachurée de la matière avec le sceau de l'entreprise, sans photo (décision du patron du 17.11.2026).
  */
 export function Couverture({ company, site }: { company: AcceptCompany; site: QuoteSite | null }) {
   if (site) {
@@ -135,6 +132,8 @@ export function Couverture({ company, site }: { company: AcceptCompany; site: Qu
       </figure>
     );
   }
+  // Sans lieu des travaux trouvé : plus de photo d'illustration (le client pouvait la prendre pour sa maison ; décision du
+  // patron du 17.11.2026). La bande hachurée de la matière et le sceau de l'entreprise restent : pas de trou dans la page.
   const hatch = hatchMask(company.material);
   return (
     <div className={COVER_FRAME}>
@@ -142,7 +141,6 @@ export function Couverture({ company, site }: { company: AcceptCompany; site: Qu
         {hatch && <span aria-hidden className="absolute inset-0 bg-current text-line-strong" style={hatch} />}
         <Sceau letters={company.mark} material={company.material} size={96} className="relative" />
       </div>
-      <AmbianceImage src={ambianceSrc(company.ambiance)} />
     </div>
   );
 }
@@ -452,7 +450,7 @@ function PositionRow({ position }: { position: AcceptPosition }) {
       </p>
       <p className="col-span-2 text-small text-muted tabular-nums">
         {formatQuantity(position.quantity)}
-        {position.unit ? ` ${position.unit}` : ""}
+        {position.unit ? ` ${uniteDuClient(position.unit)}` : ""}
         {position.unit_price !== null && ` × CHF ${formatAmount(position.unit_price)}`}
       </p>
     </li>
@@ -489,6 +487,8 @@ export function DetailSection({ view, pdfHref }: { view: OpenView; pdfHref: stri
       action={pdfLink}
       flush
     >
+      {/* Introduction propre au devis (deuxième vague), au-dessus des postes ; sans elle, rien. */}
+      {view.intro && <p className="border-t border-line px-5 py-3.5 text-body whitespace-pre-line text-fg-2 lg:px-6">{view.intro}</p>}
       <div className="border-t border-line">
         {groups.map((group, i) => (
           <details key={group.cfc ?? `autres-${i}`} open={openAll} className="group border-b border-line last:border-b-0">
@@ -520,19 +520,23 @@ export function DetailSection({ view, pdfHref }: { view: OpenView; pdfHref: stri
         ))}
       </div>
       <dl className="space-y-1.5 border-t border-line px-5 pt-4 pb-3 lg:px-6">
-        <div className="flex items-baseline justify-between gap-4 text-fg-2">
-          <dt>Total hors TVA</dt>
-          <dd className="tabular-nums">{formatAmount(totals.net)}</dd>
-        </div>
-        <div className="flex items-baseline justify-between gap-4 text-fg-2">
-          <dt>TVA {(VAT_RATE * 100).toFixed(1)} %</dt>
-          <dd className="tabular-nums">{formatAmount(totals.vat)}</dd>
-        </div>
+        {/* « Total des travaux » et le rabais seulement s'il y en a un (lignesDesTotaux, les mêmes lignes que le PDF). */}
+        {lignesDesTotaux(totals, view.remise).map((l) => (
+          <div key={l.libelle} className="flex items-baseline justify-between gap-4 text-fg-2">
+            <dt>{l.libelle}</dt>
+            <dd className="tabular-nums">{montantEcrit(l.montant)}</dd>
+          </div>
+        ))}
         <div className="flex items-baseline justify-between gap-4 border-t border-line pt-2.5">
           <dt className="font-display text-section text-fg">{hasOptions ? "Total TTC sans option" : "Total TTC"}</dt>
           <dd className="font-display text-section whitespace-nowrap text-fg tabular-nums">CHF {formatAmount(totals.gross)}</dd>
         </div>
       </dl>
+      {ligneEscompte(totals) && <p className="px-5 pb-2 text-small text-fg-2 tabular-nums lg:px-6">{ligneEscompte(totals)}</p>}
+      {/* Rabais en pour cent et options : il vaut aussi pour les options choisies (accord du patron, 17.11.2026). */}
+      {ligneRabaisOptions(view.remise, view.detail.positions.length - positions.length) && (
+        <p className="px-5 pb-2 text-small text-fg-2 lg:px-6">{ligneRabaisOptions(view.remise, view.detail.positions.length - positions.length)}</p>
+      )}
       {totals.missing > 0 && (
         <p className="px-5 pb-2 text-small text-warning lg:px-6">
           Total sans {totals.missing === 1 ? "le poste" : `les ${totals.missing} postes`} au prix à confirmer.
@@ -544,6 +548,7 @@ export function DetailSection({ view, pdfHref }: { view: OpenView; pdfHref: stri
           {view.paymentTerms}
         </p>
       )}
+      {view.terms && <p className="px-5 pt-1 pb-3 text-small whitespace-pre-line text-fg-2 lg:px-6">{view.terms}</p>}
     </Panel>
   );
 }

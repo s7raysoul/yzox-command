@@ -18,6 +18,7 @@ import {
   type Depuis,
   type EtatCollecte,
 } from "@/today/nombres-du-matin";
+import { lienDuDevis } from "@/quotes/lien-du-devis";
 
 // Récapitulatif du matin : contenu de l'e-mail interne (texte et HTML simple), construit avec le client admin.
 
@@ -382,7 +383,7 @@ async function actionsSection(admin: Admin, today: string, link: Link) {
       day: q.next_action_on ?? today,
       text: `${q.companies?.name ?? "Entreprise"} — ${clip(q.title, 140)} (devis sur plans${q.client_name ? `, ${clip(q.client_name, 80)}` : ""})`,
       note: q.outcome_note,
-      href: `/entreprises/${q.company_id}/devis/${q.id}`,
+      href: lienDuDevis(q.id),
     })),
   ]
     .sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0))

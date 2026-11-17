@@ -30,14 +30,17 @@ import type { AttestationVue } from "@/app/(app)/_offre/attestations";
 import { etatAttestation } from "@/offres/bordereau";
 import { lireTrou, passagesDeLOffre, type Trou } from "@/offers/holes";
 import { EcranOffre, type DonneesOffre } from "./ecran-offre";
+import { resultatAEffacer } from "@/app/(app)/_offre/resultat";
+import { lireRelanceProposee } from "../../relance-lecture";
+import { ecartePourLEntreprise } from "@/lettres/relance-ecartee";
 
 // « L'offre » (lot 4, captures 22 à 27 de la maquette validée ; décisions du patron du 16.11.2026) : au même endroit et avec la
 // même allure que « La lettre », pour une offre d'appel d'offres. D'abord le délai et ce qui reste (la ligne « offres à
 // préparer » de lettres_et_offres : les mêmes nombres que l'accueil) ; puis le dossier (dépôt et lecture tels qu'ils existent),
 // le bordereau à chiffrer (l'aide au chiffrage existante : un prix changé ici ne vaut que pour cette offre, jamais pour la
 // bibliothèque de prix), les pièces (attestations de l'entreprise, références), la lettre d'accompagnement et les questions
-// (repliées) ; en bas, « Offre déposée ». Le fichier de l'adjudicateur rempli viendra du développeur : sa place est gardée, sans
-// bouton. L'ancien éditeur reste dans « ⋯ ».
+// (repliées) ; en bas, « Offre déposée », puis le résultat et la relance (lot 8). Tous les textes de l'offre, ses pièces et
+// l'adresse de l'adjudicateur se corrigent sur place : plus de lien vers l'ancien éditeur.
 
 type Params = { params: Promise<{ id: string; companyId: string }>; searchParams: Promise<{ depuis?: string | string[]; retour?: string | string[] }> };
 
@@ -138,7 +141,16 @@ export default async function OffrePage({ params, searchParams }: Params) {
     draft && questions && destinataire && !suspensQuestions && (contenu?.questions.length ?? 0) > 0 && !(draft.status === "envoye" && !suspensQuestions)
       ? await lienDeMessagerieLettre(draft.id)
       : null;
-  const ancienHref = `/projets/${id}/offre/${companyId}?retour=chantier${depuis ? `&depuis=${encodeURIComponent(depuis)}` : ""}`;
+  // La relance proposée d'une offre partie par e-mail (lot 8, point 2) : la même lecture que la lettre ; rien pendant un envoi
+  // en cours ou non confirmé de l'offre elle-même.
+  const relanceLue =
+    // Une offre gagnée ou perdue ne se relance plus (la relance reste « à valider » dans la base : l'écran ne la propose pas).
+    draft && draft.status === "envoye" && draft.outcome !== "gagne" && draft.outcome !== "perdu" && !suspensQuestions && draft.channel !== "courrier" && draft.sent_via !== "courrier" && draft.sent_via !== "telephone"
+      ? await lireRelanceProposee(draft.id, reglage ? { de: reglage.smtp_user ?? null } : null)
+      : { relance: null, suspens: null };
+  // Un chantier écarté pour l'entreprise ne se relance plus (la base le refuse, 20261117460000) : une relance proposée avant
+  // cette règle n'est pas proposée ; un envoi pas confirmé reste dit (« Oui, elle est partie » ne relance rien).
+  if (relanceLue.relance && (await ecartePourLEntreprise(supabase, id, companyId))) relanceLue.relance = null;
   const lignesTableau: EstimateRow[] = postes.map((p) => ({
     cle: p.cle,
     row: p.row,
@@ -171,7 +183,6 @@ export default async function OffrePage({ params, searchParams }: Params) {
     retour: retourSur(recherche.retour)
       ? { href: retourSur(recherche.retour)!, label: nomRetour(retourSur(recherche.retour)!) }
       : { href: `/chantiers/${id}${depuis ? `?depuis=${encodeURIComponent(depuis)}` : ""}`, label: "le chantier" },
-    ancienHref,
     draftId: draft?.id ?? null,
     // L'empreinte des textes affichés : « Corriger le texte » la compare à l'état relu à l'ouverture (jamais d'écrasement).
     empreinte: draft ? empreinteLettre(draft) : null,
@@ -183,6 +194,21 @@ export default async function OffrePage({ params, searchParams }: Params) {
     bordereauEtat: ligne?.bordereau ?? null,
     bordereauRaison: ligne?.bordereau_raison ?? null,
     depot: draft?.depose_le ? { le: draft.depose_le, par: draft.depose_par } : null,
+    relance: relanceLue.relance,
+    relanceSuspens: relanceLue.suspens,
+    // Le résultat se note une fois l'offre déposée (ou partie) ; « en attente » ne compte pas comme un résultat.
+    // Vu au navigateur (lot 8) : des questions parties ne sont pas l'offre remise ; avant le délai de remise, une offre non
+    // déposée n'a pas encore de résultat à noter (sauf s'il est déjà noté).
+    resultat:
+      draft &&
+      !draft.group_member &&
+      (draft.depose_le ||
+        resultatAEffacer(draft.outcome) ||
+        (draft.status === "envoye" && (!remiseJour || remiseJour < today)))
+        ? // Le résultat tel qu'il est noté (« réponse », « visite », « devis » de l'ancien suivi compris) : il s'efface avant
+          // d'« Annuler le dépôt » (la base refuse le retrait tant qu'un résultat est noté).
+          { outcome: draft.outcome, montant: draft.outcome_amount, note: draft.outcome_note }
+        : null,
     dossier: dossier ? { statut: dossier.status, maj: dossier.updated_at, erreur: dossier.error } : null,
     bordereau: estimation
       ? {
@@ -221,6 +247,8 @@ export default async function OffrePage({ params, searchParams }: Params) {
       references_intro: contenu?.references_intro ?? "",
       pieces: (contenu?.documents_checklist ?? []).map((x) => x.item).filter((x): x is string => typeof x === "string"),
     },
+    piecesDetail: contenu?.documents_checklist ?? [],
+    destinataire,
     passages: draft ? passagesDeLOffre(draft.content) : { total: 0, parChamp: {} },
     trous,
     valeursFiche: { signatory_name: company.signatory_name, phone: company.phone, email: company.email, base_locality: company.base_locality },

@@ -2122,6 +2122,9 @@ isOneToOne: true
 "reserver_envoi_devis":
 { Args: { "p_accept_token_hash"?: string,"p_accept_until"?: string,"p_channel"?: string,"p_dated_at"?: string,"p_file_name"?: string,"p_html_body"?: string,"p_pdf"?: string,"p_presign_at"?: string,"p_presign_name"?: string,"p_presign_png"?: string,"p_presign_role"?: string,"p_quote_id": string,"p_recipient"?: string,"p_subject"?: string,"p_text_body"?: string,"p_token_encrypted"?: string,"p_version": number }; Returns: string
                            },
+"rouvrir_question":
+{ Args: { "p_marque": string,"p_message": string }; Returns: string
+                           },
 "search_communes":
 { Args: { "p_limit"?: number,"p_term": string }; Returns: {
               "canton": string,"commune": string,"projects": number,"relevant": number

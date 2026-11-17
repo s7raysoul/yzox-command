@@ -189,15 +189,15 @@ export function motBlocage(l: Pick<LigneChantier, "blocage" | "prixManquants"> &
     case "fiche_incomplete":
       return "Il manque vos coordonnées";
     case "prix_manquant":
-      return prixACompleter(Math.max(1, l.prixManquants));
+      return ilManquePrix(Math.max(1, l.prixManquants));
     default:
       return BLOCAGES[l.blocage];
   }
 }
 
-/** « 1 prix à compléter », « 3 prix à compléter » : les mêmes mots partout (phrase, lignes, tuiles). */
-export function prixACompleter(n: number) {
-  return `${n} prix à compléter`;
+/** « Il manque 1 prix », « Il manque 3 prix » (lot 5, maquette validée) : les mêmes mots partout (lignes, tuiles, page du devis). */
+export function ilManquePrix(n: number) {
+  return `Il manque ${n} prix`;
 }
 
 /** Le montant d'un devis qui attend encore un prix : « CHF 136.80 HT pour l'instant ». */
@@ -224,6 +224,17 @@ export type Phrase = Morceau[] & { secondaire?: boolean; urgente?: boolean };
 function secondaire(morceaux: Morceau[]): Phrase {
   return Object.assign(morceaux, { secondaire: true as const });
 }
+
+/** Les devis dans la phrase du matin (lot 5) : à envoyer, à compléter, à relancer, et les envois à confirmer. */
+export type DevisDuMatin = {
+  aEnvoyer: number;
+  clientAEnvoyer: string | null;
+  aCompleter: number;
+  completer: { client: string | null; prix: number } | null;
+  aRelancer: number;
+  aConfirmer: number;
+  clientAConfirmer: string | null;
+};
 
 export type DonneesPhrase = {
   /** Jour de la lecture (celui de la base). */
@@ -263,6 +274,11 @@ export type DonneesPhrase = {
    * les questions des offres qui n'y sont pas déjà : les mêmes lignes que la liste « À relire et envoyer » (vueHorsLettres).
    */
   horsLettres?: { relancesDevis: number; relancesAutres: number; questions: number; questionsProchain: string | null; communeQuestions: string | null } | null;
+  /**
+   * Lot 5 : les devis, de la lecture des devis par état (celle de « Vos devis » et de l'étape Devis : les mêmes nombres).
+   * Donnés, ils remplacent les devis du rail dans la phrase, et ajoutent « Est-il parti ? ». Absent : la phrase d'avant.
+   */
+  devis?: DevisDuMatin | null;
   /**
    * La phrase courte de l'accueil (étape 4, G14) : ce qui presse aujourd'hui, en deux phrases au plus (deux lignes au
    * téléphone) ; le premier jour seulement pour les délais, la première famille de lettres, et les notes de Nouveau laissées
@@ -407,32 +423,63 @@ export function phraseDuMatin(d: DonneesPhrase): Phrase[] {
     );
   }
 
-  if (c.devisAEnvoyer > 0) {
-    const n = c.devisAEnvoyer;
-    const client = n === 1 ? nomClient(d.clientDevisAEnvoyer) : null;
+  // Lot 5 : avec la lecture des devis par état, ses nombres (les mêmes que « Vos devis ») ; sinon ceux du rail.
+  const dv = d.devis ?? null;
+  // « Est-il parti ? » : un e-mail de devis que la messagerie n'a pas confirmé. Dit même quand il y a l'essentiel (urgente) :
+  // tant qu'il n'a pas sa réponse, le devis ne bouge plus.
+  if (dv && dv.aConfirmer > 0) {
+    const n = dv.aConfirmer;
+    const client = n === 1 ? nomClient(dv.clientAConfirmer) : null;
+    const phrase = secondaire(
+      n > 1
+        ? [{ texte: `${nombreDebut(n)} devis`, fort: true }, { texte: " : sont-ils partis ? Confirmez-le." }]
+        : client
+          ? [{ texte: "Le devis de " }, { texte: client, fort: true, nom: true }, { texte: " est-il parti ? Confirmez-le." }]
+          : [{ texte: "1 devis", fort: true }, { texte: " : est-il parti ? Confirmez-le." }],
+    );
+    phrase.urgente = true;
+    phrases.push(phrase);
+  }
+
+  const devisAEnvoyer = dv ? dv.aEnvoyer : c.devisAEnvoyer;
+  if (devisAEnvoyer > 0) {
+    const n = devisAEnvoyer;
+    const client = n === 1 ? nomClient(dv ? dv.clientAEnvoyer : d.clientDevisAEnvoyer) : null;
+    // Avec la lecture des devis par état, des devis (les nombres de « Vos devis ») ; sans elle, le rail compte des chantiers
+    // (lignes) : la phrase dit alors « chantiers », jamais « 3 devis » pour un compte de chantiers.
     phrases.push(
       secondaire(
         n > 1
-          ? [{ texte: `${nombreDebut(n)} devis`, fort: true }, { texte: " attendent d'être envoyés." }]
+          ? dv
+            ? [{ texte: `${nombreDebut(n)} devis`, fort: true }, { texte: " attendent d'être envoyés." }]
+            : [{ texte: `${nombreDebut(n)} chantiers`, fort: true }, { texte: " ont un devis à envoyer." }]
           : client
             ? [{ texte: "Le devis de " }, { texte: client, fort: true, nom: true }, { texte: " attend d'être envoyé." }]
-            : [{ texte: "1 devis", fort: true }, { texte: " attend d'être envoyé." }],
+            : dv
+              ? [{ texte: "1 devis", fort: true }, { texte: " attend d'être envoyé." }]
+              : [{ texte: "1 chantier", fort: true }, { texte: " a un devis à envoyer." }],
       ),
     );
   }
 
-  if (c.devisACompleter > 0) {
-    const n = c.devisACompleter;
-    const seul = n === 1 ? d.devisACompleter : null;
+  const devisACompleter = dv ? dv.aCompleter : c.devisACompleter;
+  if (devisACompleter > 0) {
+    const n = devisACompleter;
+    const seul = n === 1 ? (dv ? dv.completer : d.devisACompleter) : null;
     const client = nomClient(seul?.client);
-    const prix = prixACompleter(Math.max(1, seul?.prix ?? 1));
+    const prix = Math.max(1, seul?.prix ?? 1);
+    // « Il manque 1 prix au devis de Kuntzer. » : les mots de la page du devis et de la liste (lot 5).
     phrases.push(
       secondaire(
         n > 1
-          ? [{ texte: `${nombreDebut(n)} devis`, fort: true }, { texte: " ont des prix à compléter." }]
+          ? dv
+            ? [{ texte: "Il manque des prix à " }, { texte: `${n} devis`, fort: true }, { texte: "." }]
+            : [{ texte: `${nombreDebut(n)} chantiers`, fort: true }, { texte: " ont un devis où il manque des prix." }]
           : client
-            ? [{ texte: "Le devis de " }, { texte: client, fort: true, nom: true }, { texte: ` a ${prix}.` }]
-            : [{ texte: "1 devis", fort: true }, { texte: ` a ${prix}.` }],
+            ? [{ texte: `Il manque ${prix} prix au devis de ` }, { texte: client, fort: true, nom: true }, { texte: "." }]
+            : dv
+              ? [{ texte: `Il manque ${prix} prix à ` }, { texte: "1 devis", fort: true }, { texte: "." }]
+              : [{ texte: "1 chantier", fort: true }, { texte: ` a un devis où il manque ${prix} prix.` }],
       ),
     );
   }
@@ -442,8 +489,9 @@ export function phraseDuMatin(d: DonneesPhrase): Phrase[] {
     phrases.push(secondaire([{ texte: `${nombreDebut(n, true)} relance${n > 1 ? "s" : ""} ${n > 1 ? "sont" : "est"} à faire.` }]));
   }
   // Les relances que « Vos lettres et offres » ne compte pas (devis, messages communs) restent dites (étape 7).
-  if (hl && hl.relancesDevis > 0) {
-    const n = hl.relancesDevis;
+  const relancesDevis = dv ? dv.aRelancer : (hl?.relancesDevis ?? 0);
+  if (relancesDevis > 0) {
+    const n = relancesDevis;
     phrases.push(secondaire([{ texte: `${nombreDebut(n)} devis`, fort: true }, { texte: ` ${n > 1 ? "sont" : "est"} à relancer.` }]));
   }
   if (hl && hl.relancesAutres > 0) {

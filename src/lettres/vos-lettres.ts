@@ -124,25 +124,33 @@ export function nombresParFamille(lignes: readonly LigneLettres[]): Record<Famil
   return n;
 }
 
+/**
+ * Le total de la carte : chaque lettre ou offre une fois. Une offre à préparer dont la relance est due est dans deux familles
+ * (« Offres à préparer » et « À relancer », 20261117460000) : deux lignes, une offre. Une deuxième lettre par la poste et la
+ * relance d'un devis gardent leur ligne à elles (comme avant).
+ */
+export function nombreDeLettresEtOffres(lignes: readonly (Pick<LigneLettres, "famille" | "draft_id"> & { quote_id?: string | null; relance_postale_id?: string | null })[]): number {
+  return new Set(lignes.filter((l) => estFamille(l.famille)).map((l) => cleLigne(l).slice(l.famille.length + 1))).size;
+}
+
 /** L'adresse d'une ligne : la lettre, l'offre (ou « Elle est partie ? » sur la lettre), les lettres à imprimer, les relances. */
-export function lienLigne(l: Pick<LigneLettres, "famille" | "kind" | "project_id" | "company_id"> & Partial<Pick<LigneLettres, "partie_sorte" | "relance_postale_id">>): string {
+export function lienLigne(l: Pick<LigneLettres, "famille" | "kind" | "project_id" | "company_id"> & Partial<Pick<LigneLettres, "partie_sorte" | "relance_postale_id" | "quote_id">>): string {
   const offre = l.kind === "offre";
   // La deuxième lettre par la poste : son écran (à compléter, ou « est-elle postée ? ») ; à imprimer : avec les autres.
   if (estDeuxiemeLettre(l) && l.project_id && l.famille !== "lettres_a_imprimer") return lienDeuxiemeLettre(l.project_id, l.company_id, l.relance_postale_id);
   const ecran = `/chantiers/${l.project_id}/${offre ? "offre" : "lettre"}/${l.company_id}?depuis=accueil`;
   switch (l.famille) {
     case "est_elle_partie":
-      // La relance d'un devis (étape 10) : elle se confirme dans les relances « pas encore parties » (« Oui, elle est partie » /
-      // « Renvoyer ») ; aucun écran de lettre.
-      if (estRelanceDevis(l)) return "/a-valider?vue=relances#relances";
+      // La relance d'un devis (étape 10) : elle se confirme sur la page du devis, qui ouvre sa relance (« La relance est-elle
+      // partie ? », « Oui, elle est partie » / « Renvoyer ») ; aucun écran de lettre. Lot 8 : plus par À valider.
+      if (estRelanceDevis(l)) return l.quote_id ? `/chantiers/devis/${encodeURIComponent(l.quote_id)}?relance=1&depuis=accueil` : "/lettres-et-offres?famille=est_elle_partie";
       // Une relance : l'écran de la lettre pose lui-même « La relance : est-elle partie ? » ; jamais la question de la lettre.
       return offre || estRelance(l) ? ecran : `${ecran}&partie=1`;
     case "lettres_a_imprimer":
       return "/lettres-a-imprimer";
     case "a_relancer":
-      // Étape 9 (N6) : la relance d'une lettre se lit, se corrige et part sur l'écran de la lettre ; celle d'une offre reste sur
-      // le chemin existant des relances (À valider).
-      return offre ? "/a-valider" : ecran;
+      // Étape 9 (N6), lot 8 : la relance d'une lettre ou d'une offre se lit, se corrige, part ou s'écarte sur son écran.
+      return ecran;
     default:
       return ecran;
   }
@@ -151,7 +159,6 @@ export function lienLigne(l: Pick<LigneLettres, "famille" | "kind" | "project_id
 /** L'adresse d'une famille : sa seule ligne, sinon la liste courte de ses lignes. */
 export function lienFamille(famille: Famille, lignes: readonly LigneLettres[]): string {
   if (famille === "lettres_a_imprimer") return "/lettres-a-imprimer";
-  if (famille === "a_relancer" && lignes.some((l) => l.kind === "offre")) return lignes.length === 1 ? "/a-valider" : `/lettres-et-offres?famille=a_relancer`;
   if (lignes.length === 1) return lienLigne(lignes[0]);
   return `/lettres-et-offres?famille=${famille}`;
 }

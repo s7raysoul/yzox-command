@@ -17,6 +17,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createDraft } from "@/offers/create";
 import { alertMissedBatches, alertNewProjects } from "@/push/send";
 import { cleanupQuotes } from "@/quotes/cleanup";
+import { nettoyerFichiersOrphelins } from "@/companies/fichiers-orphelins";
 import { runQuote } from "@/quotes/run";
 
 export type JobType = "collect" | "dossier" | "draft" | "drafts" | "daily" | "followups" | "architects" | "digest" | "estimate" | "quote" | "contact";
@@ -35,6 +36,8 @@ type Payload = {
   sources?: SourceCode[];
   architectId?: string;
   quoteId?: string;
+  /** « quote » : plans joints à un devis existant (ses postes restent, les nouveaux s'ajoutent). */
+  ajout?: boolean;
   test?: boolean;
   /**
    * « draft » lancée par « Garder » (une lettre par entreprise) : seulement si l'entreprise n'a encore aucun brouillon sur ce
@@ -47,6 +50,11 @@ type Payload = {
    */
   reecrire?: boolean;
   lu?: string;
+  /**
+   * « draft » lancée par « Refaire avec l'IA » (lot 8) : un geste du patron sur une lettre ou une offre encore ouverte ; jamais le
+   * remplacement d'une lettre partie, ni d'une offre déposée (relue au moment de rédiger).
+   */
+  refaire?: boolean;
   /** Collecte lancée par une tâche « daily » : la dernière du lot envoie l'alerte des nouveaux projets. */
   daily?: string;
   /**
@@ -100,6 +108,29 @@ function traceDuMatin(decision: DecisionDuMatin) {
  * Exécute une tâche et enregistre son résultat (ou son erreur). `deps` : le client et le lanceur des tâches suivantes,
  * remplacés seulement par les tests.
  */
+/**
+ * Le verrou de « Refaire avec l'IA » : une autre tâche de rédaction pour la même lettre, plus ancienne que celle-ci (même
+ * instant : le plus petit identifiant), est en file ou en cours. Une lecture manquée : non (la rédaction relit la lettre avant
+ * d'écrire, rien n'est écrasé).
+ */
+export async function uneAutreRedaction(
+  supabase: ReturnType<typeof createAdminClient>,
+  moi: { id: string; created_at: string },
+  projectId: string,
+  companyId: string,
+): Promise<boolean> {
+  const { data, error } = await supabase
+    .from("jobs")
+    .select("id, created_at")
+    .eq("type", "draft")
+    .in("status", ["queued", "running"])
+    .eq("payload->>projectId", projectId)
+    .eq("payload->>companyId", companyId)
+    .neq("id", moi.id);
+  if (error) return false;
+  return (data ?? []).some((j) => j.created_at < moi.created_at || (j.created_at === moi.created_at && j.id < moi.id));
+}
+
 export async function executeJob(
   jobId: string,
   deps: { supabase?: ReturnType<typeof createAdminClient>; startJob?: typeof startJob } = {},
@@ -145,8 +176,15 @@ export async function executeJob(
           result = { projectId: payload.projectId, companyId: payload.companyId, ...(skipped ? { skipped: true } : { reecrite: true, lettreReecrite: id }) };
           break;
         }
+        // « Refaire avec l'IA » (lot 8) : une seule rédaction à la fois pour cette lettre (deux onglets : la plus ancienne tâche
+        // rédige, l'autre s'arrête sans rien écrire) ; createDraft refuse une offre déposée, une lettre partie, mise de côté ou
+        // au courrier, avant la rédaction et dans l'écriture.
+        if (payload.refaire && (await uneAutreRedaction(supabase, { id: jobId, created_at: job.created_at }, payload.projectId!, payload.companyId!))) {
+          result = { projectId: payload.projectId, companyId: payload.companyId, skipped: "Une rédaction par l'IA est déjà en cours pour cette lettre." };
+          break;
+        }
         // Bouton « Préparer » ou « Régénérer » : demande explicite, confirmée dans la page pour un message déjà envoyé.
-        const { error } = await createDraft(supabase, payload.projectId!, payload.companyId!, job.created_by, { replaceSent: true });
+        const { error } = await createDraft(supabase, payload.projectId!, payload.companyId!, job.created_by, payload.refaire ? { refaire: true } : { replaceSent: true });
         if (error) throw new Error(error);
         result = { projectId: payload.projectId, companyId: payload.companyId };
         break;
@@ -184,6 +222,8 @@ export async function executeJob(
         const dossierPlans = await cleanupDossierPlans(supabase).catch(() => null);
         // Séries de prix gardées depuis plus de 120 jours (sauf celle d'une offre encore en préparation) : lignes puis fichiers.
         const series = await nettoyerSeries(supabase).catch(() => null);
+        // Fichiers (documents, logos) d'une entreprise supprimée, restés quand sa fiche est partie.
+        const fichiersOrphelins = await nettoyerFichiersOrphelins(supabase).catch((e) => (console.error("Rattrapage : fichiers orphelins", (e as Error).message), null));
         result = {
           ...traceDuMatin(decision),
           ...(alerte ? { alerte } : {}),
@@ -192,6 +232,7 @@ export async function executeJob(
           quotes,
           dossierPlans,
           series,
+          fichiersOrphelins,
         };
         break;
       }
@@ -232,7 +273,7 @@ export async function executeJob(
         break;
       case "quote":
         // Devis sur plans : postes et quantités lus sur les plans, prix repris de la bibliothèque de l'entreprise.
-        result = await runQuote(supabase, { quoteId: payload.quoteId! });
+        result = await runQuote(supabase, { quoteId: payload.quoteId!, ajout: payload.ajout === true });
         break;
       case "contact":
         // Tri des chantiers : message commun d'un projet gardé, rédigé (ou repris d'un brouillon). Rien n'est envoyé.

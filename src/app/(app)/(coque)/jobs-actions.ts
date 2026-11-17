@@ -16,9 +16,13 @@ import { startJob, type JobType } from "@/jobs/run";
 import { gardePourEntreprise } from "@/offers/create";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { MAX_QUOTE_COMPANIES, planFolder } from "@/quotes/limits";
+import { clientACreer, poserClientDuDevis, preparerClientDuDevis, retirerFicheCreee, type ClientSaisi } from "@/quotes/carnet";
+import { joindrePlans } from "@/quotes/plans-joints";
+import { lienDuDevis } from "@/quotes/lien-du-devis";
 import { resolveQuoteSite } from "@/quotes/site";
 import { SITN_PLAN_UNAVAILABLE, hasPublishedPlan, storePublishedPlan } from "@/quotes/sitn-plan";
 import { isPlanFolder, listPlans, removePlanFolder } from "@/quotes/storage";
+import { retirerPlansRates } from "@/quotes/plans-rates";
 import { UUID_RE, isEmail } from "@/lib/validation";
 
 export type JobStart = { jobId?: string; error?: string };
@@ -149,6 +153,12 @@ export type QuoteInput = {
   publishedPlan?: boolean;
   // Plans gardés du dossier d'appel d'offres de ce projet (project_plan_files) : le serveur les copie avec les plans déposés.
   dossierPlans?: string[];
+  // Client du carnet (troisième vague) : sa fiche est copiée sur chaque devis créé, qui lui est rattaché ; ou un nouveau
+  // client tapé ici, créé dans le carnet.
+  clientId?: string;
+  nouveauClient?: ClientSaisi;
+  // « Le mettre dans mon carnet de clients » (cochée d'avance) : le nom tapé entre au carnet, une fiche pour tous les devis.
+  auCarnet?: boolean;
 };
 
 function checkQuoteInput(input: QuoteInput) {
@@ -193,10 +203,17 @@ export async function startQuotes(
   const created: { quoteId: string; folder: string }[] = [];
   // Devis gardés : lecture lancée, ou passés en échec quand une autre lecture du groupe était déjà partie.
   const kept = new Set<string>();
+  // Fiche du carnet créée pour ces devis : retirée si aucun devis n'est gardé (jamais une fiche orpheline).
+  let ficheCreee: string | null = null;
 
   try {
     if (ids.some((id) => !UUID_RE.test(id)) || new Set(ids).size !== ids.length) return { error: "Entreprise introuvable." };
     if (ids.length > MAX_QUOTE_COMPANIES) return { error: `${MAX_QUOTE_COMPANIES} entreprises au maximum.` };
+    // Client du carnet, préparé sans rien écrire : une fiche choisie remplace ce qui a été tapé (nom, e-mail, adresse) avant
+    // les contrôles ; une fiche à poser ne l'est qu'après eux (saisie, clé de l'IA, plans), juste avant les devis.
+    const prepare = await preparerClientDuDevis(supabase, { clientId: input?.clientId, nouveauClient: clientACreer(input ?? {}) });
+    if (prepare && "error" in prepare) return { error: prepare.error };
+    if (prepare && "clientId" in prepare) input = { ...input, clientName: prepare.fiche.name, clientEmail: prepare.fiche.email ?? "", clientAddress: prepare.fiche.address ?? "" };
     const invalid = checkQuoteInput(input);
     if (invalid) return { error: invalid };
     // Vérifiée avant les copies : sans clé, aucune lecture ne partirait.
@@ -245,6 +262,13 @@ export async function startQuotes(
     const listed = await listPlans(admin, folder);
     if ("error" in listed) return { error: listed.error };
 
+    // Tous les contrôles sont passés : la fiche est posée (réutilisée si elle concorde, sinon créée), une pour tous les devis.
+    const pose = prepare ? await poserClientDuDevis(supabase, user.id, prepare) : null;
+    if (pose && "error" in pose) return { error: pose.error };
+    if (pose?.cree) ficheCreee = pose.clientId;
+    const carnet = pose;
+    if (carnet) input = { ...input, clientName: carnet.fiche.name, clientEmail: carnet.fiche.email ?? "", clientAddress: carnet.fiche.address ?? "" };
+
     const storage = admin.storage.from(PRICE_BUCKET);
     const groupId = single ? null : crypto.randomUUID();
     for (const companyId of ids) {
@@ -269,6 +293,8 @@ export async function startQuotes(
           files: listed.plans.map((p) => ({ name: p.name, size: p.size })),
           group_id: groupId,
           project_id: projectId,
+          client_id: carnet?.clientId ?? null,
+          ...(carnet?.fiche.phone ? { client_phone: carnet.fiche.phone } : {}),
           created_by: user.id,
         })
         .select("id")
@@ -304,6 +330,8 @@ export async function startQuotes(
     for (const f of new Set([folder, ...copies])) {
       if (!live.has(f)) await removePlanFolder(admin, f);
     }
+    // Aucun devis gardé : la fiche créée pour eux part aussi (une fiche réutilisée, elle, reste).
+    if (ficheCreee && kept.size === 0) await retirerFicheCreee(supabase, ficheCreee);
   }
 }
 
@@ -434,3 +462,29 @@ export async function getJobStatus(jobId: string): Promise<JobStatus> {
   return { status: job.status as JobStatus["status"] };
 }
 
+
+/**
+ * Joindre des plans à un devis existant et lancer leur lecture (troisième vague) : les plans sont d'abord déposés par le
+ * navigateur dans planFolder(entreprise du devis, uuid), comme pour un nouveau devis ; les postes déjà là restent, ceux des
+ * nouveaux plans s'ajoutent. `confirmeCorrection` : devis déjà chez le client (avertissement rendu avec aConfirmer).
+ */
+export async function joindreDesPlans(
+  quoteId: string,
+  input: { version: number; folder: string; description?: string; confirmeCorrection?: boolean },
+): Promise<{ error?: string; aConfirmer?: boolean; message?: string }> {
+  const { supabase } = await requireUser();
+  const admin = createAdminClient();
+  const r = await joindrePlans(supabase, admin, String(quoteId), input ?? { version: NaN, folder: "" }, (id) =>
+    start("quote", { quoteId: id, ajout: true }),
+  );
+  if ("error" in r) {
+    // Refusé (pas l'avertissement « chez le client », qui reprend le même dossier) : les plans de cet essai ne seront jamais
+    // lus, ils sont retirés tout de suite (seulement un dossier de plans valide, dont aucun devis ne se sert).
+    const folder = String(input?.folder ?? "");
+    if (!r.aConfirmer) await retirerPlansRates(supabase, admin, folder.split("/")[1] ?? "", folder);
+    return r;
+  }
+  revalidatePath(`/entreprises/${r.companyId}/devis/${quoteId}`);
+  revalidatePath(lienDuDevis(String(quoteId)));
+  return { message: "Plans joints : leur lecture a commencé. Les nouveaux postes s'ajouteront à ceux du devis." };
+}

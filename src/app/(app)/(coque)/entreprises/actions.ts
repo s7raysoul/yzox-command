@@ -9,7 +9,8 @@ import { LOGO_BUCKET } from "@/quotes/limits";
 import { UUID_RE } from "@/lib/validation";
 import { reporterCarteDansLettres } from "@/offers/carte-lettres";
 import { adresseApresEnregistrement, ficheAEcrire, parseCompany } from "./fiche-formulaire";
-import { supprimerEntreprise } from "./suppression";
+import { phraseDuRefus } from "@/quotes/refus-de-la-base";
+import { ENTREPRISE_A_DEVIS_SIGNE_OU_ENVOYE, supprimerEntreprise } from "./suppression";
 
 export type CompanyFormState = { error?: string };
 
@@ -81,12 +82,32 @@ export async function deleteCompany(id: string): Promise<{ error?: string }> {
       return data?.logo_path ?? null;
     },
     retirerLogo: (chemin) => supprimerDuStockage(supabase.storage.from(LOGO_BUCKET), [chemin], "supprimer une entreprise : logo"),
+    aUnDevisSigne: async (companyId) => {
+      // Signé en ligne, sur papier, ou noté gagné.
+      const { data, error } = await supabase
+        .from("quotes")
+        .select("id")
+        .eq("company_id", companyId)
+        .or("accepted_at.not.is.null,signed_on_paper_on.not.is.null,outcome.eq.gagne")
+        .limit(1);
+      // Lecture manquée : on ne supprime pas à l'aveugle (la base refuserait de toute façon, YZ016).
+      return Boolean(error) || (data?.length ?? 0) > 0;
+    },
+    aUnDevisEnvoye: async (companyId) => {
+      const [{ data: envoyes, error: e1 }, { data: journal, error: e2 }] = await Promise.all([
+        supabase.from("quotes").select("id").eq("company_id", companyId).not("sent_at", "is", null).limit(1),
+        supabase.from("quote_envois").select("id, quotes!inner(company_id)").eq("quotes.company_id", companyId).limit(1),
+      ]);
+      return Boolean(e1 || e2) || (envoyes?.length ?? 0) > 0 || (journal?.length ?? 0) > 0;
+    },
     supprimerFiche: async (companyId) => {
-      const { error } = await supabase.from("companies").delete().eq("id", companyId);
-      return error ? { error: "La suppression a échoué. Réessayez." } : {};
+      const { data, error } = await supabase.from("companies").delete().eq("id", companyId).select("id");
+      if (error) return { error: phraseDuRefus(error, { YZ016: ENTREPRISE_A_DEVIS_SIGNE_OU_ENVOYE }) ?? "La suppression a échoué. Réessayez." };
+      return { supprimees: data?.length ?? 0 };
     },
   });
-  if (rendu.error) return { error: rendu.error };
+  if ("error" in rendu) return { error: rendu.error };
   revalidatePath("/", "layout");
-  redirect("/entreprises");
+  // La liste des entreprises dit ce qui s'est passé : « Entreprise supprimée. », ou les fichiers qui partiront plus tard.
+  redirect(`/entreprises?supprimee=${rendu.restes}`);
 }

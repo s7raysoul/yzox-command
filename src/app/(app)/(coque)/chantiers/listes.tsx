@@ -6,10 +6,14 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { actionGarde, aRendre, bannieresGarde, echeanceLigne, etatContacte, besoinFiche, etatDevis, lienChantier, lignesDevis, nomDevis, nomLigne, RAISONS_ECART, type AutreListe } from "@/chantiers/chantiers";
 import { texteEnvoi } from "@/offers/texte-envoi";
+import { etatLigneDevis, MOTS_ETAT } from "@/quotes/etat-devis";
+import { lienDuDevis } from "@/quotes/lien-du-devis";
+import { ETATS_DES_DEVIS, type DevisParEtat, type LigneDevis } from "@/quotes/par-etat";
 import type { EtatsEnvoi } from "@/chantiers/envois-suspens";
-import { majuscule, montantProvisoire, titreAffiche } from "@/chantiers/aujourdhui";
-import { appartient, type Etape, type LigneChantier, type NoteCle } from "@/chantiers/rail";
+import { majuscule, titreAffiche } from "@/chantiers/aujourdhui";
+import { type Etape, type LigneChantier, type NoteCle } from "@/chantiers/rail";
 import { formatChf } from "@/offers/outcomes";
+import { montantDeLaLigne } from "@/chantiers/montant-ligne";
 import { Bouton } from "@/kit/bouton";
 import { cn } from "@/kit/cn";
 import { BoutonCarte, Carte, LienCarte } from "@/kit/carte";
@@ -66,16 +70,166 @@ export function proprietesSuivi(
     }
     case "devis":
     case "signe": {
-      const montant = l.devis?.ht != null ? montantProvisoire(formatChf(l.devis.ht), appartient(l, "devis_a_completer")) : null;
+      // En Signé, le montant gagné de la ligne (signe_ht) ; sinon celui du devis (montantDeLaLigne : jamais les deux additionnés).
+      const montant = montantDeLaLigne(l);
       const etat = etatDevis(l, jour);
       // Le lieu (sans canton, comme partout), puis « Devis n° … », puis le client sur sa ligne (nomDevis, lignesDevis).
-      return { ...commun, lieu: nomDevis(l).lieu, canton: null, objetEntier: true, objet: <>{lignesDevis(l).map((t) => <span key={t} className="block">{t}</span>)}</>, droite: montant ? { texte: montant.replace(" pour l'instant", "") } : null, etat };
+      // La ligne ouvre le devis lui-même (lot 5) ; une offre déposée (sans devis) ouvre son chantier.
+      // Sans devis (offre déposée ou gagnée, lettre signée) : l'objet du chantier, pas un « Devis » qui n'existe pas (lot 8).
+      const objet = l.devis ? <>{lignesDevis(l).map((t) => <span key={t} className="block">{t}</span>)}</> : commun.objet;
+      return { ...commun, href: l.quoteId ? lienDuDevis(l.quoteId) : commun.href, lieu: nomDevis(l).lieu, canton: null, objetEntier: Boolean(l.devis), objet, droite: montant ? { texte: montant.replace(" pour l'instant", "") } : null, etat };
     }
     default:
       return commun;
   }
 }
 
+
+/**
+ * Une ligne de devis (maquette écran 3) : le client d'abord (à qui on pense pour un devis), puis le lieu et l'entreprise, l'état
+ * en couleur, le total TVA comprise à droite ; elle ouvre le devis. Sur la fiche d'un client (`parClient` faux), le client est
+ * déjà en titre de page : la ligne commence par le lieu et dit le numéro.
+ */
+export function proprietesDevis(l: LigneDevis, jour: string, nom: string, parClient = true): LigneSuiviProps {
+  // Le chantier tapé (« Villa Dupont, Pully »), la commune ou la ville du client seulement à défaut (chantierDuDevis) ; un titre
+  // qui redit le client n'est pas un chantier (titre-redit).
+  const titre = parClient ? (l.client ?? l.chantier ?? l.titre) : (l.chantier ?? l.titre);
+  const lieu = parClient && l.client ? l.chantier : null;
+  return {
+    lieu: titre,
+    canton: null,
+    objetEntier: true,
+    objet: [lieu, nom || null, parClient ? null : `n° ${l.number}`].filter(Boolean).join(" · ") || null,
+    // Chaque montant dit ce qu'il est (TTC : TVA comprise), aussi quand un prix manque encore.
+    droite: l.montantTTC !== null ? { texte: `${formatChf(l.montantTTC)} TVA comprise` } : null,
+    etat: etatLigneDevis(l, jour),
+    href: lienDuDevis(l.id),
+  };
+}
+
+/** Des lignes de devis hors de Chantiers (la fiche d'un client) : mêmes lignes, noms des entreprises donnés par la page. */
+export function LignesDevis({ lignes, jour, noms }: { lignes: LigneDevis[]; jour: string; noms: Record<string, string> }) {
+  return lignes.map((l) => <LigneSuivi key={l.id} {...proprietesDevis(l, jour, noms[l.companyId] ?? "", false)} />);
+}
+
+/**
+ * L'étape Devis (lot 5) : tous les devis, rangés par état, d'une seule lecture (lireLesDevisParEtat : listes et nombres
+ * ensemble) ; À finir d'abord, puis À relancer, Envoyés, Signés et Perdus (seulement s'il y en a). Les offres déposées (appels d'offres, sans devis) viennent du
+ * rail, à part. Un état sans devis dit ce qui viendra là, au lieu de disparaître. Chaque ligne ouvre le devis lui-même.
+ */
+export function ListeDevis({ jour, devis, offres, nombres = null }: { jour: string; devis: DevisParEtat; offres: LigneChantier[]; nombres?: string | null }) {
+  const { noms } = useDecisions();
+  const VIDES = {
+    a_finir: "Rien à finir : chaque devis est parti.",
+    a_relancer: "Rien à relancer. Un devis envoyé sans réponse vient ici quand sa relance est due.",
+    envoye: "Aucun devis chez un client pour l'instant.",
+    signe: "Aucun devis signé pour l'instant. Un devis signé par le client, en ligne ou sur papier, vient ici.",
+    perdu: "",
+  } as const;
+  const bordure = "[&>[data-ligne]+[data-ligne]]:border-t [&>[data-ligne]+[data-ligne]]:border-filet";
+  // Les cinq états, dans l'ordre du travail ; Perdus seulement quand il y en a (rien à y faire).
+  const etats = ETATS_DES_DEVIS.filter((e) => e !== "perdu" || devis.nombres.perdu > 0);
+  return (
+    <>
+      {devis.erreur && <p className="rounded-carte bg-presse-fond px-4 py-3 text-courant font-semibold text-presse">{devis.erreur}</p>}
+      {nombres && <p className="px-1 text-second text-encre-2">{nombres}</p>}
+      {etats.map((etat) => {
+        const liste = devis.listes[etat];
+        return (
+          <Carte key={etat} titre={MOTS_ETAT[etat].plusieurs} compteur={devis.nombres[etat]} className={bordure}>
+            {liste.length === 0 ? (
+              <p className="px-[18px] pt-0.5 pb-3 text-courant text-encre-2">{VIDES[etat]}</p>
+            ) : (
+              liste.map((l) => <LigneSuivi key={l.id} {...proprietesDevis(l, jour, noms([l.companyId]))} />)
+            )}
+          </Carte>
+        );
+      })}
+      <ListeOffresDeposees jour={jour} offres={offres} />
+    </>
+  );
+}
+
+/** Les offres déposées (appels d'offres rendus, sans devis), venues du rail : à part des devis. */
+export function ListeOffresDeposees({ jour, offres }: { jour: string; offres: LigneChantier[] }) {
+  const { noms } = useDecisions();
+  const lienEntreprise = useEntrepriseDuLien();
+  if (offres.length === 0) return null;
+  return (
+    <Carte titre="Offres déposées" compteur={offres.length} className="xl:max-w-[760px] [&>[data-ligne]+[data-ligne]]:border-t [&>[data-ligne]+[data-ligne]]:border-filet">
+      {offres.map((l) => (
+        <LigneSuivi key={l.cle} {...proprietesSuivi(l, "devis", jour, noms(l.entreprises), "chantiers:devis", null, lienEntreprise)} />
+      ))}
+    </Carte>
+  );
+}
+
+const TON_TABLEAU: Record<"pret" | "presse" | "bloque" | "neutre", string> = {
+  pret: "font-semibold text-action-texte",
+  presse: "font-semibold text-presse",
+  bloque: "font-semibold text-presse",
+  neutre: "text-encre-2",
+};
+
+/**
+ * L'étape Devis sur ordinateur large (maquette écran 5) : un seul tableau rangé par état, client, chantier, entreprise, où il en
+ * est, total TVA comprise. Les mêmes lignes, les mêmes mots et les mêmes montants que la liste du téléphone ; toute la rangée
+ * ouvre le devis. Signés et Perdus en dernier, Perdus seulement s'il y en a.
+ */
+export function TableauDevis({ jour, devis }: { jour: string; devis: DevisParEtat }) {
+  const { noms } = useDecisions();
+  const etats = ETATS_DES_DEVIS.filter((e) => devis.listes[e].length > 0);
+  if (etats.length === 0) return null;
+  return (
+    <Carte as="div" className="overflow-hidden py-0!">
+      <table className="w-full border-collapse text-courant">
+        <caption className="sr-only">Vos devis, rangés par état</caption>
+        <thead>
+          <tr className="border-b border-filet text-left text-second font-bold text-encre-2">
+            <th scope="col" className="px-[18px] py-3">Client</th>
+            <th scope="col" className="px-3 py-3">Chantier</th>
+            <th scope="col" className="px-3 py-3">Entreprise</th>
+            <th scope="col" className="px-3 py-3">Où il en est</th>
+            <th scope="col" className="px-[18px] py-3 text-right">Total TVA comprise</th>
+          </tr>
+        </thead>
+        {etats.map((etat) => (
+          <tbody key={etat}>
+            <tr className="bg-carte-2">
+              <th scope="colgroup" colSpan={5} className="px-[18px] py-2 text-left text-[15px] font-bold">
+                {MOTS_ETAT[etat].plusieurs}
+                <span className="ml-2 font-semibold text-encre-2">{devis.nombres[etat]}</span>
+              </th>
+            </tr>
+            {devis.listes[etat].map((l) => {
+              const e = etatLigneDevis(l, jour);
+              return (
+                <tr
+                  key={l.id}
+                  className="relative border-t border-filet align-top first:border-t-0 hover:bg-carte-2/60 has-[a:focus-visible]:outline-3 has-[a:focus-visible]:-outline-offset-3 has-[a:focus-visible]:outline-focus"
+                >
+                  <td className="px-[18px] py-3">
+                    <Link
+                      href={lienDuDevis(l.id)}
+                      className="font-semibold [overflow-wrap:anywhere] after:absolute after:inset-0 after:content-[''] focus-visible:outline-none"
+                    >
+                      {l.client ?? l.chantier ?? l.titre}
+                    </Link>
+                    <span className="block text-second text-encre-2">n°&nbsp;{l.number}</span>
+                  </td>
+                  <td className="px-3 py-3 [overflow-wrap:anywhere]">{l.client ? (l.chantier ?? "") : ""}</td>
+                  <td className="px-3 py-3">{noms([l.companyId])}</td>
+                  <td className={cn("px-3 py-3", TON_TABLEAU[e.ton])}>{e.texte}</td>
+                  <td className="px-[18px] py-3 text-right font-bold whitespace-nowrap">{l.montantTTC !== null ? formatChf(l.montantTTC) : "—"}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        ))}
+      </table>
+    </Carte>
+  );
+}
 
 /** Lignes d'une étape suivie (Gardé à Signé), par paquets de 20. */
 export function LignesSuivies({

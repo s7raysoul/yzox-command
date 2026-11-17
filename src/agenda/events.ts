@@ -7,6 +7,7 @@ import { isIsoDay } from "@/lib/validation";
 import { decisionPour, parChantier, type LigneTri } from "@/triage/decisions-lues";
 import { lotOwnership, procurementLots } from "./lots";
 import { parseTime, zurichDate, zurichToUtc } from "./time";
+import { lienDuDevis } from "@/quotes/lien-du-devis";
 
 // Échéances de l'agenda : délais d'offre, dates clés des dossiers, fins d'enquête, actions du suivi, documents à renouveler,
 // débuts des travaux des affaires gagnées. Chaque échéance porte ses entreprises (sceaux) et, pour un délai d'offre, ses
@@ -382,7 +383,7 @@ export async function buildAgendaEvents(
       title: `Action : ${q.companies?.name ?? "Entreprise"} — ${clip(q.title, 140)}`,
       detail: q.outcome_note ? `${label} : ${clip(q.outcome_note, 300)}` : label,
       mandatory: false,
-      href: `/entreprises/${q.company_id}/devis/${q.id}`,
+      href: lienDuDevis(q.id, "agenda"),
       companyIds: [q.company_id],
       quoteNumber: q.number,
     });

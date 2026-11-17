@@ -168,3 +168,12 @@ test("la liste d'une commune montre tout : les avis terminés sans décision vie
   ]);
   await assert.rejects(lireCommune(faux.client, { commune: "Fribourg", canton: "FR" }), /incohérents/);
 });
+
+test("recherche : un devis sans chantier indiqué ne redit pas le client (« M. Dupont / 2026-001 »)", async () => {
+  const { ligneDeDevis, rangerResultats } = await import("./lecture-recherche");
+  assert.deepEqual(ligneDeDevis("[Essai] M. Dupont", "2026-001 · [Essai] M. Dupont"), { titre: "[Essai] M. Dupont", detail: "2026-001" });
+  assert.deepEqual(ligneDeDevis("Villa Dupont, Pully", "2026-001 · [Essai] M. Dupont"), { titre: "Villa Dupont, Pully", detail: "2026-001 · [Essai] M. Dupont" });
+  assert.deepEqual(ligneDeDevis("Balcons", "2026-002"), { titre: "Balcons", detail: "2026-002" });
+  const g = rangerResultats([{ famille: "devis", id: "q1", project_id: null, titre: "[Essai] M. Dupont", detail: "2026-001 · [Essai] M. Dupont", sorte: "done", canton: null, quand: "2026-11-17", company_ids: ["c1"], commune: null, total: 1 }]);
+  assert.deepEqual([g.devis.lignes[0].titre, g.devis.lignes[0].detail], ["[Essai] M. Dupont", "2026-001"]);
+});

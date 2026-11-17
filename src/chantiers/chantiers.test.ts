@@ -66,6 +66,7 @@ function ligne(extra: Partial<LigneChantier> = {}, listes: Liste[] = ["nouveau"]
     taille: null,
     logements: null,
     devis: null,
+    signeHt: null,
     lettre: null,
     entreprisesChantier: [],
     pertinenceMax: null,
@@ -136,11 +137,16 @@ test("contacté : ce qui est parti et quand, la relance ; devis : son état", ()
   assert.deepEqual(c.relance, { texte: "Relancer le 1er décembre", ton: "neutre" });
   assert.deepEqual(etatContacte(ligne({ etape: "contacte", relanceAFaire: true }), JOUR).relance, { texte: "Relance à faire", ton: "presse" });
   const devis = (statut: "pret" | "a_completer" | "lu") => ligne({ etape: "devis", devis: { numero: "2026-001", statut, ht: 100, ttc: null, prixManquants: 2 } });
-  assert.equal(etatDevis(devis("pret"), JOUR).texte, "Prêt, pas envoyé");
-  assert.equal(etatDevis(devis("a_completer"), JOUR).texte, "2 prix à compléter");
+  assert.equal(etatDevis(devis("pret"), JOUR).texte, "Prêt à envoyer");
+  assert.equal(etatDevis(devis("a_completer"), JOUR).texte, "Il manque 2 prix");
   // Lot 4 : une offre déposée attend la décision (jamais « Devis en cours »).
   assert.match(etatDevis({ ...devis("pret"), devis: null, sousEtat: "offre_deposee", entreLe: "2026-01-02T10:00:00Z" } as Parameters<typeof etatDevis>[0], JOUR).texte, /^Offre déposée le .+, en attente de la décision$/);
-  assert.equal(etatDevis(devis("lu"), JOUR).texte, "Lu par le client");
+  assert.equal(etatDevis(devis("lu"), JOUR).texte, "Ouvert par le client");
+  // Lot 8 : une offre gagnée, une lettre signée sans devis (sous_etat « gagne ») : jamais « Devis en cours » dans Signé.
+  const gagne = (sorte: string) => ({ ...devis("pret"), etape: "signe", devis: null, sousEtat: "gagne", sorte, entreLe: "2026-01-02T10:00:00Z" }) as Parameters<typeof etatDevis>[0];
+  assert.match(etatDevis(gagne("appel_offres"), JOUR).texte, /^Offre gagnée/);
+  assert.match(etatDevis(gagne("enquete"), JOUR).texte, /^Signé/);
+  assert.equal(etatDevis(gagne("enquete"), JOUR).ton, "pret");
 });
 
 test("page d'un chantier : la phrase d'état, son titre court et sa progression", () => {
@@ -186,7 +192,7 @@ test("page d'un chantier : un seul geste principal, celui de l'étape suivante",
 
 test("lien d'un chantier : sa page, avec d'où l'on vient ; un devis sans chantier ouvre son devis", () => {
   assert.equal(lienChantier(ligne(), "chantiers:garde"), "/chantiers/p1?depuis=chantiers:garde");
-  assert.equal(lienChantier(ligne({ projectId: null, quoteId: "q1", entreprises: ["c1"] })), "/entreprises/c1/devis/q1");
+  assert.equal(lienChantier(ligne({ projectId: null, quoteId: "q1", entreprises: ["c1"] })), "/chantiers/devis/q1");
 });
 
 test("la promesse : le nombre d'une étape est le nombre de lignes montrées, pour toutes les entreprises et pour une seule", async () => {

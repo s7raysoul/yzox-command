@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
 import { FAMILLES, LIGNES_MAX, rechercheValable, RECHERCHE_MAX, type ChoixEntreprises, type Famille, type ResultatRecherche } from "./lecture";
+import { chantierEcrit } from "@/quotes/chantier-ecrit";
 import { lireChiffres, lireLigne, type ChiffresDuJour, type LigneBrute, type LigneChantier, type Liste } from "./rail";
 
 // Lectures de la migration 20261117300000 (lot 7a) : la recherche par entreprise (recherche_generale avec p_companies, la
@@ -34,6 +35,18 @@ type Brut = {
   total: number | null;
 };
 
+/**
+ * Un devis trouvé : la base rend son titre et « numéro · client ». Un devis sans chantier indiqué a pour titre le nom du
+ * client (chantierEcrit) : la ligne le dirait deux fois (« M. Dupont / 2026-001, M. Dupont »). Le client devient alors le
+ * titre, le numéro seul le détail (« M. Dupont / 2026-001 »).
+ */
+export function ligneDeDevis(titre: string | null, detail: string | null): { titre: string; detail: string | null } {
+  const [numero, ...reste] = (detail ?? "").split(" · ");
+  const client = reste.join(" · ").trim() || null;
+  if (client && !chantierEcrit(titre, client)) return { titre: client, detail: numero.trim() || null };
+  return { titre: titre ?? "", detail };
+}
+
 /** Les lignes brutes rangées par famille ; le total d'une famille est lu sur ses lignes (le même sur chacune). */
 export function rangerResultats(rows: readonly Brut[]): Record<Famille, FamilleLue> {
   const groupes = Object.fromEntries(FAMILLES.map((f) => [f, { lignes: [] as Resultat[], total: 0 }])) as Record<Famille, FamilleLue>;
@@ -42,12 +55,13 @@ export function rangerResultats(rows: readonly Brut[]): Record<Famille, FamilleL
     const g = groupes[row.famille as Famille];
     if (typeof row.total !== "number" || !Number.isInteger(row.total) || row.total < 0) throw new Error("Recherche : total manquant.");
     g.total = Math.max(g.total, row.total);
+    const { titre, detail } = row.famille === "devis" ? ligneDeDevis(row.titre, row.detail) : { titre: row.titre ?? "", detail: row.detail };
     g.lignes.push({
       famille: row.famille as Famille,
       id: row.id,
       projectId: row.project_id,
-      titre: row.titre ?? "",
-      detail: row.detail,
+      titre,
+      detail,
       sorte: row.sorte,
       canton: row.canton,
       quand: row.quand,

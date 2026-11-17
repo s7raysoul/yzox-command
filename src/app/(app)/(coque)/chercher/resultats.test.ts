@@ -55,13 +55,13 @@ test("où mène chaque ligne", () => {
   assert.equal(lienResultat(r("chantier", { id: "p1", projectId: "p1" })), "/chantiers/p1?depuis=recherche");
   assert.equal(lienResultat(r("architecte", { id: "a1" })), "/architectes/a1");
   // Le dernier devis du client : seulement quand son entreprise est lue.
-  assert.equal(lienResultat(r("client", { id: "q1" }), "e1"), "/entreprises/e1/devis/q1");
+  assert.equal(lienResultat(r("client", { id: "q1" }), "e1"), "/chantiers/devis/q1?depuis=recherche");
   assert.equal(lienResultat(r("client", { id: "q1" })), null);
   assert.equal(lienResultat(r("lettre", { projectId: "p1", sorte: "offre", entreprises: ["e1"] })), "/chantiers/p1/offre/e1?depuis=recherche");
   assert.equal(lienResultat(r("lettre", { projectId: "p1", sorte: "prise_de_contact", entreprises: ["e1"] })), "/chantiers/p1/lettre/e1?depuis=recherche");
   // Un message commun (plusieurs entreprises) ouvre le chantier.
   assert.equal(lienResultat(r("lettre", { projectId: "p1", sorte: "message_commun", entreprises: ["e1", "e2"] })), "/chantiers/p1?depuis=recherche");
-  assert.equal(lienResultat(r("devis", { id: "q2", entreprises: ["e2"] })), "/entreprises/e2/devis/q2");
+  assert.equal(lienResultat(r("devis", { id: "q2", entreprises: ["e2"] })), "/chantiers/devis/q2?depuis=recherche");
   assert.equal(lienResultat(r("devis", { id: "q2" })), null);
 });
 
@@ -125,4 +125,15 @@ test("le champ reprend le texte d'une adresse venue d'ailleurs, jamais la répon
   assert.deepEqual(pendant.suivi.enAttente, ["Bex"]);
   // Retour aux outils (adresse vide) depuis une recherche, sans frappe en cours.
   assert.equal(suivreAdresse(depart, "")?.reprendre, "");
+});
+
+test("un numéro de devis (entier, début, avec le sigle) : la famille des devis passe en premier ; sinon l'ordre de la lecture", async () => {
+  const { ordreDesFamilles, ressembleAUnNumeroDeDevis } = await import("./resultats");
+  const familles = ["chantier", "architecte", "client", "lettre", "devis"] as const;
+  for (const t of ["2026-001", "2026-0", "2026-", " FSC 2026-001 ", "fsc2026-002"]) assert.equal(ressembleAUnNumeroDeDevis(t), true, t);
+  for (const t of ["2026", "Kuntzer", "1000 Lausanne", "2026-00001", "Bex 2026", "26-001"]) assert.equal(ressembleAUnNumeroDeDevis(t), false, t);
+  assert.deepEqual(ordreDesFamilles("2026-001", familles), ["devis", "chantier", "architecte", "client", "lettre"]);
+  assert.deepEqual(ordreDesFamilles("Kuntzer", familles), [...familles]);
+  // Seulement l'ordre : la même liste, rien d'ajouté ni d'enlevé.
+  assert.deepEqual(ordreDesFamilles("2026-001", ["chantier", "client"]), ["chantier", "client"]);
 });

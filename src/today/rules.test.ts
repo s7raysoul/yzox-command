@@ -324,7 +324,7 @@ test("textes : question du client, une ou plusieurs, avec Appeler, Écrire ou Ou
   // L'objet de l'e-mail au client ne change pas.
   assert.deepEqual(one.primary, { label: "Écrire", href: "mailto:client@exemple.ch?subject=Votre%20devis%20n%C2%B0%202026-002", kind: "mailto" });
   assert.equal(one.secondary?.label, "Ouvrir le devis");
-  assert.equal(one.secondary?.href, `/entreprises/${MS}/devis/q1?depuis=accueil`);
+  assert.equal(one.secondary?.href, "/chantiers/devis/q1?depuis=accueil");
   assert.equal(one.handleQuoteId, "q1");
   assert.deepEqual(one.amount, { value: 18980.25, tax: "HT" });
   // Une question n'est ni un jour ni un trou : pas de rouge.
@@ -337,7 +337,7 @@ test("textes : question du client, une ou plusieurs, avec Appeler, Écrire ou Ou
   assert.deepEqual(two.primary, { label: "Appeler", href: "tel:0791234567", kind: "tel" });
 
   const silent = clientGeste(r, quote("q1", MS, "2026-002"), [message], ctx());
-  assert.deepEqual(silent.primary, { label: "Ouvrir le devis", href: `/entreprises/${MS}/devis/q1?depuis=accueil` });
+  assert.deepEqual(silent.primary, { label: "Ouvrir le devis", href: "/chantiers/devis/q1?depuis=accueil" });
   assert.equal(silent.secondary, null);
 
   const renew = clientGeste(r, q, [{ ...message, kind: "nouvelle_version", body: null }], ctx());
@@ -368,7 +368,7 @@ test("textes : devis signé en ligne, noté gagné, envoi gagné", () => {
   assert.deepEqual(online.primary, { label: "Fixer le début", href: "/gagne/devis/q3?depuis=accueil" });
   assert.equal(online.tone, "gagne");
   assert.equal(online.devisRef, `MS${NB}2026-003`);
-  assert.equal(online.devisHref, `/entreprises/${MS}/devis/q3?depuis=accueil`);
+  assert.equal(online.devisHref, "/chantiers/devis/q3?depuis=accueil");
 
   const noted = signeGeste(
     row("signe", "q1", MS, { amount_ht: 210232.98, event_at: "2026-10-31T18:01:33Z" }),
@@ -399,7 +399,7 @@ test("textes : devis relu, 1re et 3e consultation, Rappelez ou Relancez", () => 
   const first = reluGeste(r, quote("q4", MS, "2026-004", { view_count: 1, client_phone: "021 555 00 00" }), ctx());
   assert.equal(first.title, "Rappelez votre client");
   assert.equal(first.detail, `Relu aujourd'hui à${NB}9${NB}h${NB}30 (1re consultation).`);
-  assert.equal(first.devisHref, `/entreprises/${MS}/devis/q4?depuis=accueil`);
+  assert.equal(first.devisHref, "/chantiers/devis/q4?depuis=accueil");
   assert.equal(first.primary.kind, "tel");
   assert.deepEqual(first.due, { date: "2026-11-05", label: "Prochaine action", kind: "action" });
   assert.equal(first.late, false);
@@ -441,7 +441,7 @@ test("textes : sans suite, avec ou sans e-mail du client, la feuille du Suivi d'
   const geste = sansSuiteGeste(r, quote("q6", FS_PLATRE, "2026-001"), ctx());
   assert.equal(geste.detail, "Envoyé hier à\u00a019\u00a0h, sans prochaine action ni e-mail du client.");
   assert.deepEqual(geste.primary, { label: "Ouvrir le suivi", href: "/suivi?devis=q6" });
-  assert.deepEqual(geste.secondary, { label: "Ouvrir le devis", href: `/entreprises/${FS_PLATRE}/devis/q6?depuis=accueil` });
+  assert.deepEqual(geste.secondary, { label: "Ouvrir le devis", href: "/chantiers/devis/q6?depuis=accueil" });
   assert.equal(geste.tone, "verifier");
   assert.equal(geste.devisRef, `FSP${NB}2026-001`);
   assert.equal(
@@ -608,7 +608,7 @@ test("textes : devis prêt, avec ou sans postes sans prix, « Ne pas l'envoyer �
   assert.equal(one.detail, "À chiffrer : 1 poste. Prêt, pas encore envoyé.");
   assert.equal(one.devisRef, `APS${NB}2026-001`);
   assert.deepEqual(one.amount, { value: 136.8, tax: "HT" });
-  assert.deepEqual(one.primary, { label: "Ouvrir le devis", href: `/entreprises/${APS}/devis/q7?depuis=accueil` });
+  assert.deepEqual(one.primary, { label: "Ouvrir le devis", href: "/chantiers/devis/q7?depuis=accueil" });
   assert.equal(one.dismissQuoteId, "q7");
   assert.equal(one.handleQuoteId, null);
   assert.equal(one.tone, "verifier");
