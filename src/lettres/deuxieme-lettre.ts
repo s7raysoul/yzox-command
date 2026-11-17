@@ -15,6 +15,8 @@ export type RelanceVue = {
   imprimee_le: string | null;
   postee_le: string | null;
   prochaine_relance_le: string | null;
+  /** Le jour où la base l'a annulée d'office (le suivi de la lettre terminé) ; absent des lectures qui ne le demandent pas. */
+  annulee_le?: string | null;
 };
 
 /**
@@ -117,13 +119,21 @@ export function datesDeRelance(proposee: string, aujourdhui: string): { min: str
  * Sur l'écran de la lettre partie par la poste : la relance en préparation (on l'ouvre plutôt que d'en préparer une autre),
  * la dernière postée (dite), et le nom de la prochaine (« Lui écrire une deuxième lettre », puis « une troisième »).
  */
-export function suiteDesRelances(relances: readonly RelanceVue[]): { enPreparation: RelanceVue | null; dernierePostee: RelanceVue | null; prochaine: string } {
+export function suiteDesRelances(relances: readonly RelanceVue[]): {
+  enPreparation: RelanceVue | null;
+  dernierePostee: RelanceVue | null;
+  /** La dernière de la suite quand la base l'a annulée d'office (le suivi terminé) : l'écran de la lettre le dit. */
+  derniereAnnulee: RelanceVue | null;
+  prochaine: string;
+} {
   const triees = [...relances].sort((a, b) => a.rang - b.rang);
   const enPreparation = triees.find((r) => r.statut === "preparation") ?? null;
   const postees = triees.filter((r) => r.statut === "postee");
   const dernierePostee = postees[postees.length - 1] ?? null;
-  const rangSuivant = (triees[triees.length - 1]?.rang ?? 0) + 1;
-  return { enPreparation, dernierePostee, prochaine: `Lui écrire une ${nomDeLaRelanceEnPhrase(rangSuivant + 1)}` };
+  const derniere = triees[triees.length - 1] ?? null;
+  const derniereAnnulee = derniere?.statut === "annulee" ? derniere : null;
+  const rangSuivant = (derniere?.rang ?? 0) + 1;
+  return { enPreparation, dernierePostee, derniereAnnulee, prochaine: `Lui écrire une ${nomDeLaRelanceEnPhrase(rangSuivant + 1)}` };
 }
 
 /** L'adresse de l'écran de la deuxième lettre. */

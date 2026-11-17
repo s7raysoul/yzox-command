@@ -44,6 +44,8 @@ export type DonneesDeuxieme =
       imprimerHref: string | null;
       imprimeeLe: string | null;
       posteeLe: string | null;
+      /** Le jour où la base l'a annulée d'office (le suivi de la lettre terminé) ; null sinon. */
+      annuleeLe: string | null;
       /** La prochaine relance posée par « Oui, postée » (« vendredi 27 novembre »). */
       prochaine: string | null;
       /** La date que la base posera sans autre choix (AAAA-MM-JJ). */
@@ -113,7 +115,9 @@ function EcranRelance({ d }: { d: Relance }) {
   const imprimeeIci = imprimeSur === cleTexte;
   const [erreur, setErreur] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  const ouverte = d.etat !== "postee";
+  // Postée ou annulée d'office (le suivi terminé) : elle ne change plus, aucun geste d'impression ni « C'est posté ».
+  const annulee = d.etat === "annulee";
+  const ouverte = d.etat !== "postee" && !annulee;
   const etat: EtatDeuxieme = imprimeeIci && d.etat === "a_imprimer" ? "imprimee" : d.etat;
   const postable = peutDirePostee(d.etat, imprimeeIci);
   // De retour du PDF (l'onglet reprend la main) : la base est relue, elle dit si l'impression a bien été notée.
@@ -151,9 +155,13 @@ function EcranRelance({ d }: { d: Relance }) {
       <EnTeteSousPage retour={d.retour} titre={d.nom} />
       <Titre d={d} nom={d.nom} />
       <p className="mt-1.5 px-5 text-[18px] leading-[1.4] font-medium text-pretty">
-        {phraseDeLEtat(etat, { passages, manque: d.manque, imprimeeLe: d.imprimeeLe, posteeLe: d.posteeLe, prochaine: d.prochaine })}
+        {phraseDeLEtat(etat, { passages, manque: d.manque, imprimeeLe: d.imprimeeLe, posteeLe: d.posteeLe, prochaine: d.prochaine, annuleeLe: d.annuleeLe })}
       </p>
-      {d.premiereLe && <p className="mt-1 px-5 text-second text-encre-2">{`Elle relance la lettre postée le ${d.premiereLe}, restée sans réponse.`}</p>}
+      {d.premiereLe && (
+        <p className="mt-1 px-5 text-second text-encre-2">
+          {annulee ? `Elle devait relancer la lettre postée le ${d.premiereLe}. Elle ne s'imprime plus.` : `Elle relance la lettre postée le ${d.premiereLe}, restée sans réponse.`}
+        </p>
+      )}
 
       <div className="flex flex-col gap-3 pt-4">
         <Carte titre="À qui" className="mx-3 lg:mx-0">
@@ -168,7 +176,7 @@ function EcranRelance({ d }: { d: Relance }) {
                     {l}
                   </p>
                 ))}
-              {d.manque && <p className="mt-1 text-second font-semibold text-presse">{`Il manque ${d.manque}.`}</p>}
+              {ouverte && d.manque && <p className="mt-1 text-second font-semibold text-presse">{`Il manque ${d.manque}.`}</p>}
             </div>
             {ouverte && (
               <Bouton variante="discret" taille="compacte" onClick={() => setDestinataire(true)}>
@@ -193,7 +201,7 @@ function EcranRelance({ d }: { d: Relance }) {
           </Carte>
         )}
 
-        <p className="px-5 text-second font-semibold text-encre-2">{ouverte ? "Telle qu'elle partira" : "Telle qu'elle est partie"}</p>
+        <p className="px-5 text-second font-semibold text-encre-2">{ouverte ? "Telle qu'elle partira" : annulee ? "Telle qu'elle était préparée" : "Telle qu'elle est partie"}</p>
         {corriger ? (
           <CorrigerTexte d={d} onFermer={() => setCorriger(false)} onFait={(m) => {
             setImprimeSur(null);

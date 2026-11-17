@@ -61,12 +61,31 @@ test("deuxième lettre : les dates proposées à « Oui, postée », entre demai
 });
 
 test("deuxième lettre : sur la lettre partie, celle en préparation s'ouvre ; la suivante prend son rang", () => {
-  assert.deepEqual(suiteDesRelances([]), { enPreparation: null, dernierePostee: null, prochaine: "Lui écrire une deuxième lettre" });
+  assert.deepEqual(suiteDesRelances([]), { enPreparation: null, dernierePostee: null, derniereAnnulee: null, prochaine: "Lui écrire une deuxième lettre" });
   const postee = R({ id: "a", rang: 1, statut: "postee", postee_le: "2026-11-10T09:00:00Z" });
   const enCours = R({ id: "b", rang: 2 });
-  assert.deepEqual(suiteDesRelances([enCours, postee]), { enPreparation: enCours, dernierePostee: postee, prochaine: "Lui écrire une lettre de relance n° 4" });
+  assert.deepEqual(suiteDesRelances([enCours, postee]), { enPreparation: enCours, dernierePostee: postee, derniereAnnulee: null, prochaine: "Lui écrire une lettre de relance n° 4" });
   assert.equal(suiteDesRelances([postee]).prochaine, "Lui écrire une troisième lettre");
   assert.equal(lienDeuxiemeLettre("p", "c", "r"), "/chantiers/p/lettre/c/relance/r");
+});
+
+test("lettre de relance annulée d'office (le suivi terminé) : dite sur les deux écrans, jamais à imprimer", () => {
+  const postee = R({ id: "a", rang: 1, statut: "postee", postee_le: "2026-11-10T09:00:00Z" });
+  const annulee = R({ id: "b", rang: 2, statut: "annulee", annulee_le: "2026-11-17T10:00:00Z" });
+  // L'écran de la relance : ni « à compléter », ni « à imprimer », même prête.
+  assert.equal(etatDeuxiemeLettre(annulee, true), "annulee");
+  assert.equal(etatDeuxiemeLettre(annulee, false), "annulee");
+  assert.equal(
+    phraseDeLEtat("annulee", { passages: 0, manque: null, imprimeeLe: null, posteeLe: null, prochaine: null, annuleeLe: "17 novembre 2026" }),
+    "Annulée le 17 novembre 2026 : le suivi de la lettre est terminé.",
+  );
+  // L'écran de la lettre : l'annulée n'est pas « en préparation », elle se dit à part ; la dernière postée reste dite.
+  const s = suiteDesRelances([annulee, postee]);
+  assert.equal(s.enPreparation, null);
+  assert.equal(s.dernierePostee, postee);
+  assert.equal(s.derniereAnnulee, annulee);
+  // Une annulée suivie d'une nouvelle (le suivi rouvert) n'est plus la dernière : elle ne se dit plus.
+  assert.equal(suiteDesRelances([annulee, postee, R({ id: "c", rang: 3 })]).derniereAnnulee, null);
 });
 
 test("deuxième lettre : « Lettres à imprimer » dit ce que fait « Oui, postées »", async () => {

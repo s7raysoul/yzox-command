@@ -332,6 +332,14 @@ export default async function LettrePage({ params, searchParams }: Params) {
                         href: lienDeuxiemeLettre(id, companyId, suiteRelances.dernierePostee.id),
                       }
                     : null,
+                  // Annulée d'office quand le suivi s'est terminé (gagné, perdu) : dite dans « Le suivi », sans geste.
+                  annulee: suiteRelances.derniereAnnulee
+                    ? {
+                        nom: nomDeLaLettre(suiteRelances.derniereAnnulee.rang),
+                        le: suiteRelances.derniereAnnulee.annulee_le ? longDate(suiteRelances.derniereAnnulee.annulee_le) : null,
+                        href: lienDeuxiemeLettre(id, companyId, suiteRelances.derniereAnnulee.id),
+                      }
+                    : null,
                   geste: suiteRelances.prochaine,
                 }
               : null,

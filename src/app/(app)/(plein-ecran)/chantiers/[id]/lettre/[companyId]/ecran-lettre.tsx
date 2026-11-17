@@ -134,6 +134,8 @@ export type DonneesLettre =
         deuxieme: {
           enPreparation: { href: string; nom: string; imprimee: boolean } | null;
           dernierePostee: { nom: string; le: string | null; href: string } | null;
+          /** La dernière lettre de relance, annulée d'office par la base quand le suivi s'est terminé ; null sinon. */
+          annulee: { nom: string; le: string | null; href: string } | null;
           geste: string;
         } | null;
       } | null;
@@ -280,6 +282,16 @@ function SuiteLettrePartie({ d }: { d: Lettre }) {
       )}
       {/* « Le suivi » : « Sa réponse ? » est déjà dit dedans (vu au navigateur, étape 14 : deux fois de suite). */}
       <Carte titre="Le suivi">
+        {/* La lettre de relance en préparation annulée d'office (le suivi terminé : la base, 20261117340000) : dite, avec « La
+            revoir », jamais un geste d'impression. */}
+        {dl?.annulee && !dl.enPreparation && (
+          <div className="flex items-center gap-2 px-[18px] pb-2.5">
+            <p className="min-w-0 flex-1 text-second text-encre-2">{`${dl.annulee.nom} annulée${dl.annulee.le ? ` le ${dl.annulee.le}` : ""} : le suivi de la lettre est terminé.`}</p>
+            <Link href={dl.annulee.href} className="-mr-2 inline-flex min-h-11 shrink-0 items-center px-2 text-second font-bold text-action-texte underline underline-offset-4">
+              La revoir
+            </Link>
+          </div>
+        )}
         {/* Postée ou appelée, pas de réponse, et aucun numéro : on le dit, plutôt qu'une relance sans geste. */}
         {(e.poste || e.appel) && !e.suivi.telephone && !suites.includes("appeler") && !lettre && (!e.reponse || e.reponse === "pas_joint" || e.reponse === "en_attente") && (
           <p className="px-[18px] pb-2.5 text-second text-encre-2">

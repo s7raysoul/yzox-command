@@ -60,8 +60,9 @@ export default async function DeuxiemeLettrePage({ params }: Params) {
   const date = r.date_lettre ? new Date(`${r.date_lettre}T12:00:00Z`) : new Date();
   const doc = letterDocument(company, { name: r.recipient_name, address: r.recipient_address, civilite: r.recipient_civilite, communes: project.commune ? [project.commune] : [], partie: false }, texteAImprimer(r), null, date);
   // Postée, elle se réimprime aussi (la base garde sa date et son texte) : « Réimprimer le PDF » sous « Revenir à la lettre ».
-  const impression = await lienDImpressionRelance(r.id);
+  // Annulée, elle ne s'imprime plus (le PDF la refuse) : pas de lien.
   const etat = etatDeuxiemeLettre(r, lue.pret);
+  const impression = etat === "annulee" ? null : await lienDImpressionRelance(r.id);
 
   const donnees: DonneesDeuxieme = {
     ...base,
@@ -78,6 +79,8 @@ export default async function DeuxiemeLettrePage({ params }: Params) {
     imprimerHref: impression && "href" in impression ? impression.href : null,
     imprimeeLe: r.imprimee_le ? longDate(r.imprimee_le) : null,
     posteeLe: r.postee_le ? longDate(r.postee_le) : null,
+    // Annulée d'office quand le suivi de la lettre s'est terminé (gagné, perdu) : dite, sans geste.
+    annuleeLe: r.annulee_le ? longDate(r.annulee_le) : null,
     prochaine: r.prochaine_relance_le ? jourLong(r.prochaine_relance_le) : null,
     prochaineProposee: lue.prochaineProposee,
     aujourdhui: todayZurich(),
