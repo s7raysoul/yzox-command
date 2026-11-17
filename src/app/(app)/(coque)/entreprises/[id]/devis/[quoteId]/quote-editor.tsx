@@ -305,7 +305,8 @@ function EditorForm({
       : null;
 
   // Remis en main propre : jamais pour un devis parti par e-mail, ni deux fois pour la même version (refus de markQuoteSent).
-  const canHand = !send.emailed && !(send.sent && send.sentVersion === version);
+  // Remis en main propre : toujours possible, sauf pour une version déjà notée envoyée (même e-mail réglé ou déjà parti).
+  const canHand = !(send.sent && send.sentVersion === version);
 
   // Réussite : l'action ouvre la copie ; seul un échec revient ici.
   function duplicate() {
@@ -825,7 +826,7 @@ function EditorForm({
       presignName={send.presignName}
       lock={send.lock}
       share={{ number: send.number, companyName: send.pdfCompanyName, sent: send.sent }}
-      hand={canHand ? null : send.emailed ? "Ce devis est parti par e-mail : il ne peut pas être noté comme remis en main propre." : "Cette version du devis est déjà enregistrée comme envoyée."}
+      hand={canHand ? null : "Cette version du devis est déjà enregistrée comme envoyée."}
     />
     </>
   );

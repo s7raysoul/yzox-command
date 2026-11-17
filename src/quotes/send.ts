@@ -5,7 +5,7 @@ import type { Database, TablesUpdate } from "@/lib/database.types";
 import { longDate, todayZurich } from "@/lib/format";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isEmail } from "@/lib/validation";
-import { mailSettingsSummary, sendCompanyEmail } from "@/mail/send";
+import { sendCompanyEmail } from "@/mail/send";
 import { CLOSED_OUTCOMES } from "@/offers/outcomes";
 import { adresseDuDevis, newAcceptToken, storeSentPdf } from "./accept";
 import { hasLiveLink, type SentChannel } from "./channel";
@@ -445,9 +445,10 @@ export async function shareQuote(
 }
 
 /**
- * Devis remis en main propre (sur papier ou en PDF, entreprise sans réglages d'envoi) : il entre dans le suivi comme s'il
- * avait été envoyé, sans lien pour le signer en ligne. Refusé pour un devis parti par e-mail (la trace de l'envoi serait
- * perdue) ou déjà noté envoyé dans cette version.
+ * Devis remis en main propre (sur papier ou en PDF) : il entre dans le suivi comme s'il avait été envoyé, sans lien pour le
+ * signer en ligne. Les trois manières restent ouvertes à toute entreprise, e-mail réglé ou non (maquette validée par le
+ * patron) ; une version déjà partie par e-mail puis corrigée peut aussi être remise en main propre : chaque envoi reste
+ * dans le journal (quote_envois). Refusé seulement pour une version déjà notée envoyée.
  */
 export async function markQuoteSent(supabase: SupabaseClient<Database>, quoteId: string, version: number): Promise<Result> {
   const { data: quote } = await supabase
@@ -457,14 +458,10 @@ export async function markQuoteSent(supabase: SupabaseClient<Database>, quoteId:
     .maybeSingle();
   if (!quote || quote.status !== "done") return { error: "Devis introuvable." };
   if (quote.version !== version) return { error: "Le devis a été modifié entre-temps : rechargez la page." };
-  if (quote.sent_channel === "email") return { error: "Ce devis a été envoyé par e-mail depuis l'application : il ne peut pas être noté comme remis en main propre." };
   if (quote.sent_at && quote.sent_version === quote.version) return { error: "Ce devis est déjà enregistré comme envoyé." };
   const refus = refusAuDepart(quote);
   if (refus) return refus;
   if (await lireReservation(createAdminClient(), quote.id)) return { error: ENVOI_EN_SUSPENS };
-  if (await mailSettingsSummary(quote.company_id)) {
-    return { error: "L'envoi d'e-mails est configuré pour cette entreprise : envoyez le devis depuis l'application." };
-  }
 
   const verrou = await prendreLeVerrou(createAdminClient(), quote.id, quote.version, "main_propre");
   if ("error" in verrou) return { error: verrou.error };
