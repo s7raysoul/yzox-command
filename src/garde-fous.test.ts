@@ -133,7 +133,7 @@ test("§ 14.2 n° 6 : la coque n'importe jamais le kit figé de la vitrine", { s
 // du chef de projet. Intégration : la carte du Tri (bandeau « Fin d'enquête aujourd'hui », § 8.3 et arbitrage 1) et le point
 // d'enregistrement de la dictée (inchangé depuis la v3.3, figé avec l'espace client par le § 2.2), à acter par le chef de projet.
 const ROUGE_PERMIS = [
-  /^src\/components\/ui\/(badge|deadline|bande|cote|dictation-button)\.tsx$/,
+  /^src\/components\/ui\/(badge|bande|dictation-button)\.tsx$/,
 ];
 
 test("§ 14.2 n° 7 : le rouge plein seulement dans les fichiers permis (§ 14.1 n° 23)", { skip }, () => {

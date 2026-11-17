@@ -3,12 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { avancementDe } from "@/offers/avancement";
-import { Avancement } from "./avancement";
 import { Bande } from "./bande";
-import { Cote } from "./cote";
-import { Deadline } from "./deadline";
-import { Mur } from "./mur";
 import { ScoreBars } from "./score";
 
 // Jetons v4 (maquette D) et anciens noms qui les relaient, utilitaires de la mise en couleur (v3.4) : le test lit globals.css ; ScoreBars,
@@ -292,137 +287,10 @@ test("ScoreBars : vides en bg-line (jamais line-strong) ; sur l'encre, pleines e
   assert.match(renderToStaticMarkup(createElement(ScoreBars, { score: 1, sur: "encre" })), /bg-on-ink\/30/);
 });
 
-// Règle du rouge (arbitrage 1) et lexique du § 6.4, sur le rendu du kit, le lundi 2 novembre 2026. Les expressions du rouge
-// s'écrivent « signa[l] », « dange[r] » pour ne pas se trouver elles-mêmes (garde-fou du rouge permis, § 14.2 n° 7).
-const TODAY = "2026-11-02";
-const deadline = (props: Parameters<typeof Deadline>[0]) => renderToStaticMarkup(createElement(Deadline, { today: TODAY, ...props }));
-/** Texte vu à l'écran : texte lu (sr-only) et balises retirées (l'info-bulle avec), entités rendues, blancs ramenés à une espace. */
-const vu = (html: string) =>
-  html
-    .replace(/<span class="sr-only">[^<]*<\/span>/g, "")
-    .replace(/<[^>]*>/g, " ")
-    .replace(/&#x27;/g, "'")
-    .replace(/&amp;/g, "&")
-    .replace(/\s+/g, " ")
-    .trim();
-
-test("Deadline : une fenêtre passée sort du dossier en jaune biffé, le libellé du passé dans la pastille, rien devant", () => {
-  const html = deadline({ date: "2026-10-30", label: "Fin d'enquête", passe: "Enquête close" });
-  assert.equal(vu(html), "Enquête close le 30 oct.");
-  assert.match(html, /bg-sorti/);
-  assert.match(html, /ring-on-sorti/);
-  assert.match(html, /biffure/);
-  assert.doesNotMatch(html, /bg-signa[l]/);
-  // « Fin d'enquête » reste dans l'info-bulle seulement.
-  assert.match(html, /title="Fin d&#x27;enquête : /);
-  assert.equal(vu(deadline({ date: "2026-10-30", label: "Délai d'offre", passe: "Délai d'offre passé" })), "Délai d'offre passé le 30 oct.");
-  assert.equal(vu(deadline({ date: "2026-10-30" })), "Fermé le 30 oct.");
-});
-
-test("Deadline : une prochaine action passée est « En retard », en rouge, jamais sortie", () => {
-  const html = deadline({ date: "2026-10-30", label: "Prochaine action", kind: "action", showDate: true });
-  assert.equal(vu(html), "Prochaine action En retard prévue le 30 oct.");
-  assert.match(html, /bg-signa[l] text-on-signal/);
-  assert.doesNotMatch(html, /bg-sorti|biffure/);
-  assert.equal(vu(deadline({ date: "2026-10-30", label: "Prochaine action", kind: "action" })), "Prochaine action En retard");
-});
-
-test("Deadline : le rouge le jour même seulement ; de demain à J-7 un contour d'encre ; plus loin la date courte", () => {
-  for (const kind of ["fenetre", "action"] as const) {
-    const jour = deadline({ date: TODAY, label: "Fin d'enquête", kind });
-    assert.equal(vu(jour), "Fin d'enquête Aujourd'hui", kind);
-    assert.match(jour, /bg-signa[l] text-on-signal/, kind);
-    for (let n = 1; n <= 7; n++) {
-      const html = deadline({ date: `2026-11-0${2 + n}`, kind });
-      assert.doesNotMatch(html, /bg-signa[l]|ring-signa[l]|text-signa[l]/, `${kind} J-${n}`);
-      assert.match(html, /ring-1 ring-inset ring-ink/, `${kind} J-${n}`);
-      assert.equal(vu(html), n === 1 ? "Demain" : `J-${n}`, `${kind} J-${n}`);
-    }
-    const loin = deadline({ date: "2026-11-10", kind });
-    assert.equal(vu(loin), "10 nov.", kind);
-    assert.doesNotMatch(loin, /bg-signa[l]|ring-ink|rounded-full/, kind);
-  }
-  assert.equal(vu(deadline({ date: "2026-11-05", showDate: true })), "J-3 5 nov.");
-});
-
-test("Deadline : l'heure le jour même et la veille, jamais un minuit par défaut", () => {
-  // 11 h 30 à Zurich (heure d'hiver, UTC+1).
-  assert.equal(vu(deadline({ date: "2026-11-02T10:30:00Z", label: "Délai d'offre" })), "Délai d'offre Aujourd'hui 11 h 30");
-  assert.equal(vu(deadline({ date: "2026-11-03T11:00:00Z" })), "Demain 12 h");
-  // Minuit à Zurich le 3 novembre : « Demain », sans heure.
-  assert.equal(vu(deadline({ date: "2026-11-02T23:00:00Z" })), "Demain");
-});
-
-test("Avancement : l'étape lue, franchies à l'encre, la suivante cerclée d'encre et plus haute, signé en vert, perdu biffé", () => {
-  const rendu = (a: Parameters<typeof Avancement>[0]) => renderToStaticMarkup(createElement(Avancement, a));
-  const compte = (html: string, re: RegExp) => (html.match(re) ?? []).length;
-  // La case en cours : seule à h-3 (les autres h-2), contour d'encre de 2 px ; la forme tient en Soleil (line-strong = encre).
-  const EN_COURS = /-my-0\.5 h-3 bg-surface ring-2 ring-inset ring-ink/g;
-
-  const envoi = rendu(avancementDe("devis", "envoi"));
-  assert.match(envoi, /aria-label="Étape 4 sur 5 : devis envoyé"/);
-  assert.equal(compte(envoi, /w-6/g), 5);
-  assert.equal(compte(envoi, /h-3/g), 1);
-  assert.equal(compte(envoi, EN_COURS), 1);
-  assert.equal(compte(envoi, /h-2/g), 4);
-  assert.equal(compte(envoi, /bg-ink/g), 4);
-  assert.equal(compte(envoi, /ring-2 ring-inset ring-ink/g), 1);
-  assert.equal(vu(envoi), "Devis envoyé");
-
-  const devis = rendu(avancementDe(null, "devis"));
-  assert.match(devis, /aria-label="Étape 1 sur 3 : devis envoyé"/);
-  assert.equal(compte(devis, /w-6/g), 3);
-  assert.equal(compte(devis, /h-3/g), 1);
-  assert.equal(compte(devis, EN_COURS), 1);
-  assert.equal(compte(devis, /bg-ink/g), 1);
-  assert.equal(compte(devis, /ring-line-strong/g), 1);
-
-  // Une affaire perdue : toutes les cases biffées, aucune « en cours », et aucun numéro d'étape lu (aucune n'est franchie).
-  const perdu = rendu(avancementDe("perdu", "envoi"));
-  assert.match(perdu, /aria-label="Affaire perdue"/);
-  assert.doesNotMatch(perdu, /Étape/);
-  assert.equal(compte(perdu, /biffure/g), 5);
-  assert.doesNotMatch(perdu, /bg-ink|ring-2|h-3/);
-  assert.match(rendu(avancementDe("perdu", "devis")), /aria-label="Affaire perdue"/);
-
-  const signe = rendu(avancementDe("gagne", "devis"));
-  assert.match(signe, /aria-label="Étape 3 sur 3 : signé"/);
-  assert.equal(compte(signe, /bg-success/g), 3);
-  assert.doesNotMatch(signe, /h-3/);
-  assert.match(signe, /<svg[^>]*text-success/);
-  assert.equal(vu(signe), "Signé");
-  assert.doesNotMatch(signe + perdu + envoi + devis, /bg-signa[l]|bg-dange[r]/);
-});
-
-test("Cote : le repère est un point d'encre cerclé ; rouge le seul jour de l'échéance", () => {
-  const cote = (end: string, size: "md" | "sm" = "sm") =>
-    renderToStaticMarkup(createElement(Cote, { start: "2026-10-20", end, endLabel: "Fin d'enquête", today: TODAY, size }));
-  for (const end of ["2026-11-03", "2026-11-09", "2026-11-20"]) {
-    for (const size of ["md", "sm"] as const) {
-      const html = cote(end, size);
-      assert.match(html, /rounded-full ring-2 bg-ink ring-surface/, `${end} ${size}`);
-      assert.doesNotMatch(html.replace(/<div class="mt-1\.5[\s\S]*$/, ""), /bg-signa[l]/, `${end} ${size}`);
-    }
-  }
-  const jour = cote(TODAY);
-  assert.match(jour, /rounded-full ring-2 bg-signa[l] ring-ink/);
-  assert.doesNotMatch(jour, /bg-ink ring-surface/);
-  // Fin dépassée : carré biffé, ni point d'encre ni rouge.
-  const passe = cote("2026-10-30");
-  assert.match(passe, /biffure/);
-  assert.doesNotMatch(passe, /bg-signa[l]|bg-ink ring-surface/);
-});
-
 test("Bande : le gagné en double trait vert, jamais la forme du rouge plein (daltonisme)", () => {
   const bande = (ton: Parameters<typeof Bande>[0]["ton"]) => renderToStaticMarkup(createElement(Bande, { ton }));
   assert.match(bande("gagne"), /w-\[5px\] border-x-2 border-success/);
   assert.doesNotMatch(bande("gagne"), /bg-success/);
   assert.match(bande("plein"), /w-\[5px\] bg-signa[l]/);
   assert.equal(bande("aucune"), "");
-});
-
-test("Mur : les mois sans gain en filets line, jamais line-strong (l'encre en Soleil, plus lourde que les gains)", () => {
-  const html = renderToStaticMarkup(createElement(Mur, { rows: [{ months: [1, 2, 3], label: "janv. à mars" }] }));
-  assert.equal((html.match(/h-0\.5 bg-line"/g) ?? []).length, 3);
-  assert.doesNotMatch(html, /bg-line-strong/);
 });

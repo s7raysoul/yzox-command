@@ -1,4 +1,3 @@
-import type { Echeance } from "@/lib/temps";
 import { cn } from "./cn";
 
 export type BandeTon = "plein" | "fin" | "sorti" | "gagne" | "verifier" | "aucune";
@@ -20,12 +19,4 @@ const TONS: Record<Exclude<BandeTon, "aucune">, string> = {
 export function Bande({ ton, className }: { ton: BandeTon; className?: string }) {
   if (ton === "aucune") return null;
   return <span aria-hidden className={cn("pointer-events-none absolute inset-y-0 left-0", TONS[ton], className)} />;
-}
-
-/** Échelle du temps vers la bande : jour → plein, semaine → fin, passe → sorti, loin et aucune → aucune. */
-export function bandeDe(e: Echeance): BandeTon {
-  if (e === "jour") return "plein";
-  if (e === "semaine") return "fin";
-  if (e === "passe") return "sorti";
-  return "aucune";
 }

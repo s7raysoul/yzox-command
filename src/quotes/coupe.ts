@@ -5,7 +5,7 @@ import { cfcGroup } from "./cfc-group";
 import type { QuotePosition } from "./positions";
 
 // La coupe d'un devis : ses couches dessinées comme une coupe de toiture, l'épaisseur de chacune proportionnelle à son HT.
-// Module pur (géométrie et phrase lue), dessiné par components/ui/coupe.tsx.
+// Module pur (géométrie et phrase lue). Son dessin (components/ui/coupe.tsx) est parti au ménage (lot 8) : plus rien ne le dessine.
 
 export type CoupeLayer = {
   key: string;

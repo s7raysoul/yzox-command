@@ -39,7 +39,7 @@ export function todayZurich(now = new Date()) {
 const zurichTimeFormat = new Intl.DateTimeFormat("fr-CH", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Zurich" });
 
 // Mois écrits à la main (et non avec Intl) : le serveur et les navigateurs n'ont pas les mêmes données de langue pour fr-CH,
-// ce qui ferait différer le rendu serveur et le rendu navigateur. Lus aussi par le mur de l'année (stats/wall.ts).
+// ce qui ferait différer le rendu serveur et le rendu navigateur.
 export const MONTHS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
 export const MONTHS_SHORT = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
 
