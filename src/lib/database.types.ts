@@ -1897,6 +1897,9 @@ isOneToOne: true
 "deposant_du_projet":
 { Args: { "p_project": string }; Returns: Json
                            },
+"devis_en_preparation":
+{ Args: { "p_description": string }; Returns: boolean
+                           },
 "devis_postes_de_base":
 { Args: { "p_positions": Json }; Returns: number
                            },
@@ -1943,6 +1946,9 @@ isOneToOne: true
                            },
 "lettre_a_pu_partir":
 { Args: { "p_channel": string,"p_exportee_le": string,"p_imprimee_le": string,"p_kind": string,"p_outcome": string,"p_ouverte_le": string,"p_send_error": string,"p_status": string }; Returns: boolean
+                           },
+"lettre_a_pu_partir_du_chantier":
+{ Args: { "p_company": string,"p_project": string }; Returns: boolean
                            },
 "lettre_exportee":
 { Args: { "p_draft": string }; Returns: Json
@@ -2155,6 +2161,9 @@ isOneToOne: true
 { Args: { "p_companies"?: (string)[],"p_jours"?: number }; Returns: {
               "cle": string,"empreinte": string,"entreprises": (string)[],"groupe": string,"listes": (string)[],"note_max": number,"note_tri": number,"project_id": string,"rang": number,"sans_note": boolean
             }[]
+                           },
+"tour_lettres_a_pu_partir":
+{ Args: { "p_companies": (string)[],"p_ligne": Json }; Returns: Json
                            },
 "tri_a_trier":
 { Args: { "p_company_id": string,"p_project_id": string }; Returns: boolean

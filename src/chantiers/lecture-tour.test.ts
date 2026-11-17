@@ -86,6 +86,19 @@ test("lireTourDuJour : appelle tour_du_jour avec le choix, la fenêtre, les plaf
   assert.deepEqual([lu.malNotes.total, lu.malNotes.lignes.map((l) => l.cle), lu.malNotes.empreinte], [9, [MAL.cle], "0123456789abcdef0123456789abcdef"]);
 });
 
+test("lireTourDuJour : si une lettre a pu partir, sur la ligne et par entreprise ; absent : faux", async () => {
+  const notes = [
+    { entreprise: "00000000-0000-4000-8000-00000000f8a0", nom_court: "T", note: 1, raison: null, hors_zone: false, hors_choix: false, choisie: true, lettre_a_pu_partir: true },
+    { entreprise: "00000000-0000-4000-8000-00000000f8b0", nom_court: "U", note: 1, raison: null, hors_zone: false, hors_choix: false, choisie: true, lettre_a_pu_partir: false },
+  ];
+  const lignes = [{ ...LIGNE, cle: "p:1", notes, lettre_a_pu_partir: true }, { ...LIGNE, cle: "p:2" }];
+  const lu = await lireTourDuJour(fauxClient({ data: tour({ total: 2, lignes }), error: null }).client);
+  assert.deepEqual(lu.lignes.map((l) => [l.lettreAPuPartir, l.lettresAPuPartirPour]), [
+    [true, ["00000000-0000-4000-8000-00000000f8a0"]],
+    [false, []],
+  ]);
+});
+
 test("lireTourDuJour : qui a déposé, null quand l'avis ne le dit pas ; une qualité inconnue ne passe pas", async () => {
   const lignes = [
     { ...LIGNE, cle: "p:1", deposant: null, deposant_qualite: null },
