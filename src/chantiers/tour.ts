@@ -101,6 +101,14 @@ export function texteReprise(e: EtatTour): string | null {
   return `Vous reprenez à la carte ${e.position + 1} sur ${e.cles.length}.`;
 }
 
+/**
+ * La ligne de reprise, sous la barre du haut (dernier passage à l'écran : en message, elle cachait la ligne des lettres) : dite
+ * tant que la carte reprise est montrée, plus après le premier geste.
+ */
+export function annonceDeReprise(reprise: { texte: string; cle: string } | null, carteMontree: string | null): string | null {
+  return reprise && carteMontree === reprise.cle ? reprise.texte : null;
+}
+
 /** Le bouton de l'accueil quand un tour est commencé (ergonome 2, N6) : « Reprendre le tour (4 sur 12) » ; sinon null. */
 export function texteBoutonReprise(e: EtatTour | null): string | null {
   if (!e || e.position <= 0 || e.position >= e.cles.length) return null;
