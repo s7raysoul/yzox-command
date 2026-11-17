@@ -72,10 +72,10 @@ test("§ 14.1 n° 7 : TRI_BATCH défini une seule fois, dans src/triage/config.t
   );
 });
 
-test("§ 14.1 n° 8 : le lavis rouge (signal-soft) seulement sur les trous de la lettre", { skip }, () => {
+test("§ 14.1 n° 8 : le lavis rouge (signal-soft) n'est plus employé (le mode « trou par trou » de l'ancien éditeur est parti, lot 8)", { skip }, () => {
   assert.deepEqual(
     [...new Set(grep(files(["src"], (path) => tsOrTsx(path) && notTest(path)), /signal-sof[t]/).map((line) => line.split(":")[0]))],
-    ["src/app/(app)/(coque)/projets/[id]/offre/[companyId]/trous.tsx"],
+    [],
   );
 });
 
@@ -133,9 +133,7 @@ test("§ 14.2 n° 6 : la coque n'importe jamais le kit figé de la vitrine", { s
 // du chef de projet. Intégration : la carte du Tri (bandeau « Fin d'enquête aujourd'hui », § 8.3 et arbitrage 1) et le point
 // d'enregistrement de la dictée (inchangé depuis la v3.3, figé avec l'espace client par le § 2.2), à acter par le chef de projet.
 const ROUGE_PERMIS = [
-  /^src\/components\/ui\/(badge|deadline|bande|cote|dictation-button)\.tsx$/,
-  /^src\/app\/\(app\)\/\(coque\)\/a-valider\/[^/]+$/,
-  /^src\/app\/\(app\)\/\(coque\)\/projets\/\[id\]\/offre\/\[companyId\]\/trous\.tsx$/,
+  /^src\/components\/ui\/(badge|bande|dictation-button)\.tsx$/,
 ];
 
 test("§ 14.2 n° 7 : le rouge plein seulement dans les fichiers permis (§ 14.1 n° 23)", { skip }, () => {
@@ -190,13 +188,10 @@ test("v3.5 n° 3 : Projets, Carte et Suivi n'ont plus d'onglets d'entreprise et 
   assert.deepEqual(grep(files(["src/app"]), /label="Filtrer par entrepris[e]"/), []);
   // Le lien d'origine se garde par la valeur lue de l'adresse (lien) ; « Voir toutes les entreprises » écrit LIEN_TOUTES.
   const listes = [
-    "src/app/(app)/(coque)/projets/page.tsx",
-    "src/app/(app)/(coque)/projets/project-filters.tsx",
     "src/app/(app)/(coque)/carte/page.tsx",
     // Lot 7a : les filtres et la liste des communes de la carte v4.
     "src/app/(app)/(coque)/carte/filtres.tsx",
     "src/app/(app)/(coque)/carte/carte-et-communes.tsx",
-    "src/app/(app)/(coque)/suivi/page.tsx",
   ];
   assert.deepEqual(
     grep(listes, /set\("entrepris[e]", entreprise\)|entrepris[e]: company\?\.id|entrepris[e]: c\.id|entrepris[e]=\$\{/),
@@ -248,13 +243,10 @@ test("v3.5 n° 7 : « Ailleurs » se calcule clé par clé", { skip }, () => {
 });
 
 test("v3.5 n° 8 : l'ancienne page du Tri est retirée, son adresse mène toujours à Nouveau", { skip }, async () => {
-  // Lot 8 (ménage) : la page /tri n'est plus dans le code ; les liens anciens (raccourci de l'icône, e-mails du matin) passent
-  // par la redirection de next.config.ts, quelle que soit la requête (?reserve=1, ?carte=…).
-  assert.throws(() => read("src/app/(app)/(coque)/tri/page.tsx"));
-  const config = (await import("../next.config")).default;
-  const regles = (await config.redirects?.()) ?? [];
-  const tri = regles.filter((r) => r.source === "/tri");
-  assert.equal(tri.length, 1);
-  assert.equal(tri[0].destination, "/chantiers?etape=nouveau");
-  assert.ok(!("has" in tri[0]) && !("missing" in tri[0]), "la redirection vaut pour toute requête");
+  // Lot 8 (ménage) : la page /tri ne fait plus que renvoyer, après le proxy (jamais chez le client), quelle que soit la
+  // requête (?reserve=1, ?carte=…) ; les liens anciens (raccourci de l'icône, e-mails du matin) y mènent encore.
+  const page = read("src/app/(app)/(coque)/tri/page.tsx");
+  assert.match(page, /redirect\(renvoiTri\(await searchParams\)\)/);
+  const { renvoiTri } = await import("./lib/renvois");
+  assert.equal(renvoiTri({ reserve: "1", carte: "x" }), "/chantiers?etape=nouveau");
 });

@@ -178,25 +178,6 @@ export async function gesteDejaDefait(supabase: Client, geste: string): Promise<
   return !error && (count ?? 0) === 0;
 }
 
-export type MisDeCote = { ok: true; liasse: string | null; n: number; lignes: number; ignores: number };
-
-/** Met de côté en bloc un groupe du Tri, pour ces entreprises (null : toutes celles du chantier encore dans le groupe). */
-export async function mettreDeCoteTri(
-  supabase: Client,
-  regle: "autre_metier" | "sans_contact",
-  projectIds: readonly string[],
-  companyIds: readonly string[] | null,
-): Promise<MisDeCote | Refus> {
-  const { data, error } = await supabase.rpc("tri_mettre_de_cote", {
-    p_regle: regle,
-    p_project_ids: [...projectIds],
-    ...(companyIds ? { p_company_ids: [...companyIds] } : {}),
-  });
-  if (error) return { ok: false, error: phraseErreurTri(error, "mettre_de_cote"), code: error.code ?? null };
-  const r = (data ?? {}) as Record<string, unknown>;
-  return { ok: true, liasse: texte(r.liasse), n: Number(r.n) || 0, lignes: Number(r.lignes) || 0, ignores: Number(r.ignores) || 0 };
-}
-
 export const ECARTEZ_LE_MESSAGE_COMMUN = "Écartez d'abord le message commun de ce chantier.";
 
 /** Un message commun du chantier (de cette entreprise, ou de n'importe laquelle) encore ouvert : ni écarté, ni parti. */
@@ -232,10 +213,4 @@ export async function retirerDecisionTri(supabase: Client, projectId: string, en
     recopiees: Number(r.recopiees) || 0,
     brouillonsRendus: Number(r.brouillons_rendus) || 0,
   };
-}
-
-/** « 1 lettre remise en préparation. » ; rien sans lettre rendue. */
-export function texteLettresRendues(n: number): string | null {
-  if (n <= 0) return null;
-  return n === 1 ? "1 lettre remise en préparation." : `${n} lettres remises en préparation.`;
 }

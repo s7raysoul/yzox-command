@@ -75,10 +75,6 @@ export async function startContact(projectId: string) {
   return start("contact", { projectId });
 }
 
-export async function startFollowUps() {
-  return start("followups", {});
-}
-
 export async function startArchitects() {
   return start("architects", {});
 }
@@ -322,8 +318,9 @@ export async function startQuotes(
     }
     // Adresse localisée dès la création, après la réponse : l'aperçu et la fiche montrent le lieu que verra le client avant l'envoi.
     if (String(input.clientAddress ?? "").trim()) after(() => Promise.all(created.map((c) => resolveQuoteSite(admin, c.quoteId))));
-    for (const companyId of ids) revalidatePath(`/entreprises/${companyId}/devis`);
-    if (projectId) revalidatePath(`/projets/${projectId}`);
+    // Les nouveaux devis : l'étape Devis de Chantiers, l'accueil (« Vos devis ») et la page du chantier lié.
+    revalidatePath("/chantiers");
+    revalidatePath("/");
     if (projectId) revalidatePath(`/chantiers/${projectId}`);
     return { quoteIds: created.map((c) => c.quoteId) };
   } finally {
@@ -469,7 +466,6 @@ export async function getJobStatus(jobId: string): Promise<JobStatus> {
   return { status: job.status as JobStatus["status"] };
 }
 
-
 /**
  * Joindre des plans à un devis existant et lancer leur lecture (troisième vague) : les plans sont d'abord déposés par le
  * navigateur dans planFolder(entreprise du devis, uuid), comme pour un nouveau devis ; les postes déjà là restent, ceux des
@@ -491,7 +487,6 @@ export async function joindreDesPlans(
     if (!r.aConfirmer) await retirerPlansRates(supabase, admin, folder.split("/")[1] ?? "", folder);
     return r;
   }
-  revalidatePath(`/entreprises/${r.companyId}/devis/${quoteId}`);
   revalidatePath(lienDuDevis(String(quoteId)));
   return { message: "Plans joints : leur lecture a commencé. Les nouveaux postes s'ajouteront à ceux du devis." };
 }

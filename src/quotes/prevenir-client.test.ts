@@ -32,9 +32,8 @@ test("le lien ouvre la messagerie du patron, l'e-mail prêt ; rien ne part de l'
   assert.doesNotMatch(source, /sendCompanyEmail|from\(/);
 });
 
-test("l'ancienne page et la page du devis prennent le même e-mail", () => {
+test("la page du devis prend l'e-mail du début des travaux (l'ancienne page « gagné » n'est plus qu'un renvoi)", () => {
   const lire = (f: string) => readFileSync(join(process.cwd(), f), "utf8");
-  assert.match(lire("src/app/(app)/(coque)/gagne/[kind]/[id]/page.tsx"), /lienPrevenirLeClient\(win\.email, \{ titre: win\.title, debut: win\.startOn, aujourdhui: today, entreprise: win\.company \}\)/);
   const page = lire("src/app/(app)/(plein-ecran)/chantiers/devis/[quoteId]/page.tsx");
   assert.match(page, /debutTravaux: q\.works_start_on,/);
   assert.match(page, /titre: q\.accepted_title \?\? q\.title \?\? projectHeading\(projet, "Chantier"\)/);

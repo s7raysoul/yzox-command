@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { cache } from "react";
-import { requireUser } from "@/lib/auth";
+import { isAdmin, requireUser } from "@/lib/auth";
 import { displayHeading } from "@/lib/sentence-case";
 import { UUID_RE } from "@/lib/validation";
 import { quoteAmounts, isAcceptedVersion } from "@/quotes/amounts";
@@ -23,6 +23,10 @@ import { EcranDevis } from "./ecran-devis";
 import type { DevisServeur, EnvoiServeur } from "./types";
 import { mailSettingsSummary } from "@/mail/send";
 import { ENVOI_EN_COURS } from "@/offers/texte-envoi";
+import { ecritsDeLaRelance, refusDesCrochets } from "@/offers/crochets";
+import { contactMailto } from "@/contacts/content";
+import { ACCEPT_LINK_MARKER, fillAcceptLink } from "@/quotes/email";
+import { followUpAcceptUrl } from "@/quotes/signals";
 import { remiseDuDevis } from "@/quotes/positions";
 import { avertissementCorrection } from "@/quotes/corriger-envoye";
 import { etatDuDevis } from "@/quotes/par-etat";
@@ -78,9 +82,9 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
   if (!q) notFound();
   const stored = readPositions(q.positions);
   const ids = [...new Set(stored.flatMap((p) => (p.matched_item_id && UUID_RE.test(p.matched_item_id) ? [p.matched_item_id] : [])))];
-  const { supabase } = await requireUser();
+  const { supabase, user } = await requireUser();
   // Lus après le contrôle d'accès (le devis a été lu par la session) : réglage d'envoi sans mot de passe, envoi en suspens.
-  const [prix, mail, enSuspens, { data: messages }, { data: relances }, { data: signature }, { data: reponses }, { data: autres }, journal, suivi, { data: original }, { data: preuves }, sansPrix] = await Promise.all([
+  const [prix, mail, enSuspens, { data: messages }, { data: relances }, { data: signature }, { data: reponses }, { data: autres }, journal, suivi, { data: original }, { data: preuves }, sansPrix, admin] = await Promise.all([
     prixDesArticles(q.company_id, ids),
     q.status === "done" ? mailSettingsSummary(q.company_id) : null,
     q.status === "done" ? quoteSendPending(q.id).catch(() => null) : null,
@@ -107,6 +111,8 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
       : { data: null },
     // « Joindre des plans » : l'entreprise a-t-elle des prix ? (entreprisesSansPrix, la règle de « Partir des plans »)
     entreprisesSansPrix(supabase, [q.company_id]).catch(() => ({ vides: [] as string[], illisibles: [] as string[] })),
+    // La boîte d'envoi se règle par un administrateur (fiche de l'entreprise) : le lien « Régler l'envoi » ne va qu'à lui.
+    isAdmin(supabase, user.id).catch(() => false),
   ]);
   // La signature d'avance du patron figée avec l'envoi que le client a signé (clé de service, après le contrôle d'accès : le
   // devis a été lu par la session), comme l'ancienne page ; un renvoi après l'acceptation n'en montre aucune.
@@ -236,6 +242,19 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
   };
 
   const relance = (relances ?? []).find((r) => r.status === "a_valider" || (r.status === "envoye" && r.send_error === ENVOI_EN_COURS));
+  // La relance à relire, corriger et valider ici (comme « À valider ») : la signature ajoutée à l'envoi, l'adresse d'envoi
+  // réglée, ou le lien de la messagerie prérempli de la même façon (le lien du devis s'il permet encore de l'accepter,
+  // la signature) ; un crochet resté, sa raison. Lecture seule : rien ne part ici.
+  const signatureRelance = entreprise ? signatureBlock(entreprise) : "";
+  const crochetsRelance = relance ? refusDesCrochets(ecritsDeLaRelance(relance.subject, relance.body, ACCEPT_LINK_MARKER), signatureRelance) : null;
+  const messagerieRelance =
+    relance && relance.status === "a_valider" && !mail && relance.recipient_email && !crochetsRelance
+      ? await (async () => {
+          const texte = `${fillAcceptLink(relance.body ?? "", await followUpAcceptUrl(q.id))}\n\n${signatureRelance}`;
+          const lien = contactMailto(relance.recipient_email, relance.subject ?? "", texte);
+          return { href: lien.href, copyText: lien.full ? null : texte };
+        })()
+      : null;
   const envoi: EnvoiServeur = {
     expediteur: mail ? (mail.smtp_user ?? mail.from_name ?? "l'adresse réglée") : null,
     signatureAvance:
@@ -271,7 +290,19 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
     }),
     reponsesOuvertes: reponsesOuvertes(),
     relance: relance
-      ? { id: relance.id, objet: relance.subject ?? "", message: relance.body ?? "", destinataire: relance.recipient_email, enSuspens: relance.status === "envoye" }
+      ? {
+          id: relance.id,
+          objet: relance.subject ?? "",
+          message: relance.body ?? "",
+          destinataire: relance.recipient_email,
+          enSuspens: relance.status === "envoye",
+          signature: signatureRelance,
+          direct: mail ? { de: mail.smtp_user ?? mail.from_name ?? "l'adresse réglée" } : null,
+          messagerie: messagerieRelance,
+          crochets: crochetsRelance,
+          avecLienDuDevis: (relance.body ?? "").includes(ACCEPT_LINK_MARKER),
+          reglerLEnvoi: !mail ? (admin ? { href: `/entreprises/${q.company_id}#envoi` } : { href: null }) : null,
+        }
       : null,
   };
 

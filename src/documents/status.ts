@@ -22,11 +22,6 @@ export function documentStatus(expiresOn: string | null, today: string): Documen
   return { kind: days <= SOON_DAYS ? "bientot" : "valide", days };
 }
 
-/** Un document encore utilisable : sans date ou échéance aujourd'hui ou plus tard. */
-export function isUsable(status: DocumentStatus) {
-  return status.kind !== "expire";
-}
-
 export function statusLabel({ kind, days }: DocumentStatus) {
   if (kind === "sans_date") return "Sans date";
   if (kind === "expire") return "Expiré";
@@ -35,11 +30,3 @@ export function statusLabel({ kind, days }: DocumentStatus) {
   if (days === 1) return "Expire demain";
   return `Expire dans ${days} jours`;
 }
-
-// À renouveler bientôt : cadre tireté « à vérifier » ; expiré : sorti du dossier, jaune biffé cerclé d'encre (pas une erreur).
-export const STATUS_BADGE: Record<DocumentStatusKind, string> = {
-  valide: "bg-success-soft text-success",
-  bientot: "a-verifier text-fg-2",
-  expire: "bg-sorti text-on-sorti ring-1 ring-inset ring-on-sorti",
-  sans_date: "bg-surface-2 text-muted",
-};

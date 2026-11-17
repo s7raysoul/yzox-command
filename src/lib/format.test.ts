@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { formatCount } from "@/estimates/numbers";
-import { clockLabel, formatRate, longDate, longDateTime, relativeDateTime, relativeDay, shortDate } from "./format";
+import { clockLabel, longDate, longDateTime, relativeDateTime, shortDate } from "./format";
 
 test("date courte : « 1er » pour le premier du mois, année seulement si elle n'est pas celle d'aujourd'hui", () => {
   assert.equal(shortDate("2026-11-01", "2026-11-01"), "1er nov.");
@@ -43,15 +43,6 @@ test("instant relatif : « le 1er novembre à 9 h 05 », année si elle diffère
   assert.equal(relativeDateTime("2026-11-01T08:05:00Z", "2026-11-01"), "aujourd'hui à\u00a09\u00a0h\u00a005");
   assert.equal(relativeDateTime("2026-10-31T14:10:00Z", "2026-11-01"), "hier à\u00a015\u00a0h\u00a010");
   assert.equal(relativeDateTime("2025-10-26T14:10:00Z", "2026-11-01"), "le 26 octobre 2025 à\u00a015\u00a0h\u00a010");
-  assert.equal(relativeDay("2026-11-01", "2026-11-05"), "Dimanche 1er novembre");
-  assert.equal(relativeDay("2026-10-28", "2026-11-05"), "Mercredi 28 octobre");
-});
-
-test("taux : arrondi à l'unité, espace insécable, tiret sans total", () => {
-  assert.equal(formatRate(3, 4), "75 %");
-  assert.equal(formatRate(1, 3), "33 %");
-  assert.equal(formatRate(4, 4), "100 %");
-  assert.equal(formatRate(0, 0), "—");
 });
 
 test("décompte : écriture suisse, sans Intl", () => {

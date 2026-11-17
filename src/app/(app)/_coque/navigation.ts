@@ -1,8 +1,7 @@
 import { Building2, CalendarDays, ChartColumn, Contact, Layers2, Map as MapIcon, Search, Settings, Sun, type LucideIcon } from "lucide-react";
 
 // Navigation de la coque v4 (maquette D) : trois onglets au téléphone (Aujourd'hui, Chantiers, Chercher) ; sur ordinateur, les
-// mêmes trois puis les outils (Délais, Architectes, Carte, Statistiques, Réglages). Tant que les écrans v4 ne sont pas
-// construits, chaque entrée mène à l'ancien écran qui fait ce travail. Chantiers mène à la liste par étape (lot 3).
+// mêmes trois puis les outils (Délais, Architectes, Carte, Statistiques, Réglages). Chantiers mène à la liste par étape (lot 3).
 
 export type EntreeNav = {
   href: string;
@@ -10,8 +9,6 @@ export type EntreeNav = {
   icone: LucideIcon;
   /** Autres adresses dont cette entrée est la maison (l'entrée s'allume aussi sur elles, et leurs sous-pages). */
   aussi?: readonly string[];
-  /** Adresses reconnues par un motif : elles l'emportent sur les préfixes (un devis d'entreprise est un chantier). */
-  motifs?: readonly RegExp[];
 };
 
 /** Adresses des outils rangés sous « Chercher » au téléphone. */
@@ -23,8 +20,9 @@ export const ONGLETS: readonly EntreeNav[] = [
     href: "/chantiers",
     label: "Chantiers",
     icone: Layers2,
-    aussi: ["/projets", "/tri", "/a-valider", "/suivi", "/gagne", "/devis"],
-    motifs: [/^\/entreprises\/[^/]+\/devis(\/|$)/],
+    // Le message commun d'un chantier vit encore sous l'ancienne adresse (/projets/{id}/contact). Les autres anciennes
+    // adresses (Tri, À valider, Suivi, Gagné, anciens devis) ne font plus que renvoyer : la coque ne s'y affiche jamais.
+    aussi: ["/projets"],
   },
   { href: "/chercher", label: "Chercher", icone: Search, aussi: OUTILS },
 ];
@@ -49,9 +47,8 @@ function sous(pathname: string, href: string) {
   return href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
 }
 
-/** Force de la correspondance : un motif l'emporte, puis le préfixe le plus long ; 0 si l'entrée ne correspond pas. */
+/** Force de la correspondance : le préfixe le plus long ; 0 si l'entrée ne correspond pas. */
 function force(pathname: string, entree: EntreeNav): number {
-  if ((entree.motifs ?? []).some((re) => re.test(pathname))) return 10_000;
   return Math.max(0, ...[entree.href, ...(entree.aussi ?? [])].filter((href) => sous(pathname, href)).map((href) => href.length));
 }
 

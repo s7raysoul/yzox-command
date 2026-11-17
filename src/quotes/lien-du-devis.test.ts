@@ -17,9 +17,8 @@ test("alertes, récapitulatif, agenda, recherche rapide, Suivi, À valider, page
     "src/digest/build.ts",
     "src/agenda/events.ts",
     "src/app/(app)/shell/command-palette.tsx",
-    "src/app/(app)/(coque)/suivi/page.tsx",
-    "src/app/(app)/(coque)/a-valider/page.tsx",
-    "src/app/(app)/(coque)/gagne/[kind]/[id]/page.tsx",
+    // Les anciennes adresses (Suivi, À valider, « gagné »…) : leurs renvois.
+    "src/lib/renvois.ts",
   ];
   for (const f of fichiers) {
     const texte = readFileSync(join(process.cwd(), f), "utf8");

@@ -1,41 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  ailleursDe,
-  ailleursEcheances,
-  ailleursTextes,
-  alertLabels,
-  brouillonsGeste,
-  buildGestures,
-  clientGeste,
-  consultationLabel,
-  devisPretGeste,
-  documentsGeste,
-  feuilleGeste,
-  gestureCount,
-  journeeBoucleeTitre,
-  natureDe,
-  offreGardeeGeste,
-  orderGestures,
-  questionsGeste,
-  messageSansTrou,
-  readyGeste,
-  relancesGeste,
-  reluGeste,
-  sansSuiteGeste,
-  signeGeste,
-  startChoices,
-  suiviGeste,
-  tonBande,
-  triDetail,
-  triGeste,
-  triProgress,
-  triProgressSentence,
-  type GestureRow,
-  type PlanCompany,
-  type PlanKept,
-  type PlanQuote,
-} from "./rules";
+import { ailleursDe, alertLabels, brouillonsGeste, buildGestures, clientGeste, consultationLabel, devisPretGeste, documentsGeste, feuilleGeste, gestureCount, offreGardeeGeste, orderGestures, questionsGeste, messageSansTrou, readyGeste, relancesGeste, reluGeste, sansSuiteGeste, signeGeste, startChoices, suiviGeste, triDetail, triGeste, triProgress, type GestureRow, type PlanCompany, type PlanKept, type PlanQuote } from "./rules";
 import { DAY_COUNT_KEYS, type DayCountKey, type Geste } from "./types";
 
 // Dimanche 1er novembre 2026 : le jour des données locales.
@@ -176,16 +141,6 @@ test("tri : « 22 décisions, dont 2 groupes à mettre de côté » (triageAVise
   assert.equal(triDetail({ missedYesterday: 1 }), "1 a fermé hier sans décision.");
   assert.equal(triDetail({ missedYesterday: 39 }), "39 ont fermé hier sans décision.");
   assert.equal(triDetail({ missedYesterday: 0 }), null);
-});
-
-test("tri : ligne sous le mètre, la même sur l'accueil et dans le Tri, au singulier et au pluriel", () => {
-  assert.equal(triProgressSentence(tri(0, 1)), "0 sur 1. Encore 1 pour finir le chantier du jour.");
-  assert.equal(triProgressSentence(tri(0, 2)), "0 sur 2. Encore 2 pour finir les 2 du jour.");
-  assert.equal(triProgressSentence(tri(7, 176)), "7 sur 20. Encore 13 pour finir les 20 du jour.");
-  assert.equal(triProgressSentence(tri(1, 0)), "Le chantier du jour est trié.");
-  assert.equal(triProgressSentence(tri(2, 0)), "Les 2 du jour sont triés.");
-  assert.equal(triProgressSentence(tri(26, 150)), "Les 20 du jour sont triés. Et 6 de plus.");
-  assert.equal(triProgressSentence(tri(0, 0)), null);
 });
 
 test("classement : question, devis signé, devis relu, fiche à compléter, puis Tri", () => {
@@ -329,7 +284,6 @@ test("textes : question du client, une ou plusieurs, avec Appeler, Écrire ou Ou
   assert.deepEqual(one.amount, { value: 18980.25, tax: "HT" });
   // Une question n'est ni un jour ni un trou : pas de rouge.
   assert.equal(one.tone, "neutre");
-  assert.equal(natureDe(one), "Question d'un client");
 
   const two = clientGeste(r, { ...q, client_name: "Mme Favre" }, [message, { ...message, phone: "079 123 45 67", created_at: "2026-10-31T15:10:00Z" }], ctx());
   assert.equal(two.title, "Répondez à Mme Favre");
@@ -344,7 +298,6 @@ test("textes : question du client, une ou plusieurs, avec Appeler, Écrire ou Ou
   assert.equal(renew.title, "Préparez une nouvelle version pour votre client");
   assert.equal(renew.detail, `Le lien du devis MS${NB}2026-002 n'était plus valable, aujourd'hui à${NB}1${NB}h${NB}14.`);
   assert.equal(renew.primary.label, "Ouvrir le devis");
-  assert.equal(natureDe(renew), "Demande de nouvelle version");
 
   // Sans sceau connu pour l'entreprise : le « n° » seul.
   const sansSceau = clientGeste(r, q, [message], { ...ctx(), letters: new Map() });
@@ -460,7 +413,6 @@ test("textes : feuille des entreprises, une ou plusieurs, avec ou sans trous de 
   assert.deepEqual(many.primary, { label: "Compléter la carte", href: "/entreprises" });
   assert.equal(many.shortLabel, "les cartes des entreprises à compléter");
   assert.equal(many.tone, "trous");
-  assert.equal(natureDe(many), "Carte des entreprises");
 
   // Une seule entreprise : sa fiche, la feuille ouverte sur elle ; sans trou dans les lettres, les manques et pas de rouge.
   const ms = company(MS, "MS Charpente et Couverture", ["214"], { signatory_name: "Marc", email: "ms@exemple.ch" });
@@ -572,7 +524,6 @@ test("textes : lettres prêtes et questions prêtes (pièces d'abord)", () => {
   assert.deepEqual(four.primary, { label: "Voir les questions", href: "/lettres-et-offres?famille=offres_a_preparer" });
   assert.equal(four.shortLabel, "4 offres aux questions prêtes");
   assert.equal(questionsGeste(1)?.title, "Envoyez les questions de 1 offre");
-  assert.equal(natureDe(four), "Questions prêtes");
   // Les questions passent juste après les lettres prêtes.
   assert.deepEqual(
     orderGestures([four, two]).map((g) => g.kind),
@@ -580,20 +531,11 @@ test("textes : lettres prêtes et questions prêtes (pièces d'abord)", () => {
   );
 });
 
-test("tons : la bande de chaque ton ; le rouge seulement pour aujourd'hui et les trous", () => {
-  assert.equal(tonBande("jour"), "plein");
-  assert.equal(tonBande("trous"), "plein");
-  assert.equal(tonBande("bientot"), "fin");
-  assert.equal(tonBande("verifier"), "verifier");
-  assert.equal(tonBande("gagne"), "gagne");
-  assert.equal(tonBande("sorti"), "sorti");
-  assert.equal(tonBande("neutre"), "aucune");
-});
-
 /** Poste de devis : prix et total, ou sans prix (« À chiffrer »). */
 function poste(designation: string, unitPrice: number | null, total: number | null) {
   return { cfc: "281.6", designation, quantity: 1, unit: "m2", unit_price: unitPrice, total };
 }
+
 
 test("textes : devis prêt, avec ou sans postes sans prix, « Ne pas l'envoyer »", () => {
   const r = row("devis_pret", "q7", APS, { amount_ht: 136.8, event_at: "2026-10-31T22:57:15Z" });
@@ -799,11 +741,6 @@ test("base locale : les choses à faire avec les nombres du 2 novembre, dans l'o
     gestures.map((g) => g.devisRef),
     [`MS${NB}2026-002`, `MS${NB}2026-001`, `MS${NB}2026-003`, null, null, null, `APS${NB}2026-001`, `FSP${NB}2026-001`, `FSP${NB}2026-002`],
   );
-  // Rouge plein : le Tri (21 chantiers ferment aujourd'hui) et la feuille (11 trous), rien d'autre.
-  assert.deepEqual(
-    gestures.filter((g) => tonBande(g.tone) === "plein").map((g) => g.kind),
-    ["mise_en_route", "tri"],
-  );
   assert.deepEqual(
     gestures.map((g) => g.tone),
     ["neutre", "gagne", "gagne", "trous", "jour", "neutre", "verifier", "verifier", "verifier"],
@@ -994,63 +931,6 @@ test("ailleurs : questions prêtes, relances et clients des autres entreprises ;
   assert.deepEqual(ailleursDe(TOUTES_6_NOV, TOUTES_6_NOV), { choses: 0, clients: 0 });
 });
 
-test("ailleurs : textes de la rangée de l'accueil (court, long, lus avant et après), espaces insécables avant « : »", () => {
-  const X = "MS Charpente";
-  // Le lecteur d'écran lit le texte affiché, court ou long, entre ces deux phrases : le nom lu contient toujours le texte vu.
-  const LU = { luAvant: "Vous travaillez pour MS Charpente.", luApres: "Afficher toutes les entreprises" };
-  assert.deepEqual(ailleursTextes(X, { choses: 0, clients: 0 }), {
-    court: "Ailleurs, rien à faire pour l'instant",
-    long: "Pour MS Charpente. Ailleurs, rien à faire pour l'instant.",
-    ...LU,
-  });
-  assert.deepEqual(ailleursTextes(X, { choses: 1, clients: 0 }), {
-    court: `Ailleurs${NB}: 1 chose à faire`,
-    long: `Pour MS Charpente. Ailleurs${NB}: 1 chose à faire pour d'autres entreprises.`,
-    ...LU,
-  });
-  // Le 6 nov., pour MS.
-  assert.deepEqual(ailleursTextes(X, { choses: 4, clients: 0 }), {
-    court: `Ailleurs${NB}: 4 choses à faire`,
-    long: `Pour MS Charpente. Ailleurs${NB}: 4 choses à faire pour d'autres entreprises.`,
-    ...LU,
-  });
-  assert.deepEqual(ailleursTextes(X, { choses: 3, clients: 1 }), {
-    court: `Ailleurs${NB}: 3 choses, dont 1 client`,
-    long: `Pour MS Charpente. Ailleurs${NB}: 3 choses à faire pour d'autres entreprises, dont 1 client qui attend une réponse.`,
-    ...LU,
-  });
-  assert.equal(ailleursTextes(X, { choses: 1, clients: 1 }).court, `Ailleurs${NB}: 1 chose, dont 1 client`);
-  assert.deepEqual(ailleursTextes(X, { choses: 5, clients: 2 }), {
-    court: `Ailleurs${NB}: 5 choses, dont 2 clients`,
-    long: `Pour MS Charpente. Ailleurs${NB}: 5 choses à faire pour d'autres entreprises, dont 2 clients qui attendent une réponse.`,
-    ...LU,
-  });
-  // Jamais « rien ne vous attend » à propos d'ailleurs.
-  for (const n of [0, 1, 4]) assert.equal(Object.values(ailleursTextes(X, { choses: n, clients: 0 })).some((t) => t.includes("rien ne vous attend")), false);
-});
-
-test("ailleurs : ligne des échéances de « Cette semaine » et de l'Agenda, « aujourd'hui » à part", () => {
-  assert.equal(ailleursEcheances(0, 0, "semaine"), null);
-  assert.deepEqual(ailleursEcheances(1, 0, "semaine"), { avant: `Ailleurs${NB}: 1 échéance cette semaine pour d'autres entreprises.`, rouge: null, apres: "" });
-  assert.deepEqual(ailleursEcheances(5, 2, "semaine"), {
-    avant: `Ailleurs${NB}: 5 échéances cette semaine pour d'autres entreprises, dont 2 `,
-    rouge: "aujourd'hui",
-    apres: ".",
-  });
-  // Agenda (cahier v3.5, § 10.3) : la phrase suit « Les 60 prochains jours pour MS Charpente : … ».
-  assert.deepEqual(ailleursEcheances(5, 2, "jours60"), {
-    avant: `Ailleurs${NB}: 5 échéances pour d'autres entreprises dans ces 60 jours, dont 2 `,
-    rouge: "aujourd'hui",
-    apres: ".",
-  });
-  assert.deepEqual(ailleursEcheances(1, 0, "jours60"), { avant: `Ailleurs${NB}: 1 échéance pour d'autres entreprises dans ces 60 jours.`, rouge: null, apres: "" });
-});
-
-test("journée bouclée : le titre nomme l'entreprise choisie", () => {
-  assert.equal(journeeBoucleeTitre(null), "Journée bouclée");
-  assert.equal(journeeBoucleeTitre("MS Charpente"), "Journée bouclée pour MS Charpente");
-});
-
 test("feuille des entreprises : avec une entreprise choisie, la ligne ne nomme qu'elle ; sans, les 5", () => {
   const input = (entreprise: string | null) => ({
     today: TODAY,
@@ -1104,4 +984,34 @@ test("relances : « Relisez N relances » ne compte que les lettres et les offre
   assert.equal(deux.title, "Relisez 2 relances");
   assert.equal(deux.primary.href, "/lettres-et-offres?famille=a_relancer");
   assert.equal(relances(2)?.title, "Relisez 2 relances");
+});
+
+test("lettres à relancer : une fois lu, le nombre de la liste ouverte remplace les relances préparées (un seul nombre par sujet)", () => {
+  const input = (aValider: number, aRelancer?: number | null) => ({
+    today: TODAY,
+    counts: counts({ followups_to_validate: aValider }),
+    tri: tri(0, 0),
+    companies: COMPANIES,
+    letters: LETTERS,
+    rows: [],
+    quotes: [],
+    envois: [],
+    messages: [],
+    ready: [],
+    documents: [],
+    entreprise: null,
+    aRelancer,
+  });
+  const relances = (aValider: number, aRelancer?: number | null) => buildGestures(input(aValider, aRelancer)).filter((g) => g.kind === "relances");
+  const quatre = relances(2, 4);
+  assert.equal(quatre.length, 1);
+  assert.equal(quatre[0].title, "Relancez 4 lettres et offres");
+  assert.equal(quatre[0].shortLabel, "4 lettres et offres à relancer");
+  assert.equal(quatre[0].primary.href, "/lettres-et-offres?famille=a_relancer");
+  assert.equal(relances(0, 1)[0].title, "Relancez 1 lettre ou offre");
+  // La liste est vide : pas de geste, même avec une relance préparée.
+  assert.deepEqual(relances(3, 0), []);
+  // Pas encore lu : « Relisez N relances », comme aujourd'hui.
+  assert.equal(relances(2, null)[0].title, "Relisez 2 relances");
+  assert.equal(relances(2)[0].title, "Relisez 2 relances");
 });

@@ -1,14 +1,12 @@
 import { ofName, shortCompanyName } from "@/lib/libelles";
 import { materialFor } from "@/brand/material";
 import { manquesFiche, manquesTexte } from "@/companies/fiche";
-import type { BandeTon } from "@/components/ui/bande";
 import { addDays, daysBetween } from "@/documents/status";
 import { readContactContent, sentTexts } from "@/contacts/content";
 import type { Json } from "@/lib/database.types";
 import { relativeDateTime, shortDate, todayZurich } from "@/lib/format";
 import { displayHeading } from "@/lib/sentence-case";
 import { echeance } from "@/lib/temps";
-import { formatCount } from "@/estimates/numbers";
 import { passagesACompleter } from "@/offers/holes";
 import { phraseFeuille } from "@/offers/readiness";
 import { sigleDevis } from "@/quotes/sigle";
@@ -182,58 +180,6 @@ export function ailleursDe(toutes: Record<DayCountKey, number>, x: Record<DayCou
   return { choses: individuels + groupes, clients: d.g_client };
 }
 
-const NB = " ";
-const AFFICHER_TOUTES = "Afficher toutes les entreprises";
-
-/**
- * Rangée « Ailleurs » de l'accueil : texte court (téléphone et petit ordinateur), texte long (dès 1280 px et info-bulle), et
- * ce que le lecteur d'écran lit avant et après le texte affiché (le nom lu contient ainsi le texte visible, court ou long).
- * nom : nom court de l'entreprise choisie. On n'y écrit jamais « rien ne vous attend » : les échéances d'ailleurs sont dans
- * « Cette semaine ».
- */
-export function ailleursTextes(
-  nom: string,
-  { choses, clients }: { choses: number; clients: number },
-): { court: string; long: string; luAvant: string; luApres: string } {
-  const textes = (court: string, phrase: string) => ({
-    court,
-    long: `Pour ${nom}. ${phrase}`,
-    luAvant: `Vous travaillez pour ${nom}.`,
-    luApres: AFFICHER_TOUTES,
-  });
-  if (choses <= 0) return textes("Ailleurs, rien à faire pour l'instant", "Ailleurs, rien à faire pour l'instant.");
-  const n = `${formatCount(choses)} ${plural(choses, "chose", "choses")}`;
-  if (clients <= 0) return textes(`Ailleurs${NB}: ${n} à faire`, `Ailleurs${NB}: ${n} à faire pour d'autres entreprises.`);
-  const k = formatCount(clients);
-  return textes(
-    `Ailleurs${NB}: ${n}, dont ${k} ${plural(clients, "client", "clients")}`,
-    `Ailleurs${NB}: ${n} à faire pour d'autres entreprises, dont ${k} ${plural(clients, "client qui attend", "clients qui attendent")} une réponse.`,
-  );
-}
-
-/** Titre de « Journée bouclée » : « Journée bouclée », ou « Journée bouclée pour MS Charpente » (nom court du choix). */
-export function journeeBoucleeTitre(nom: string | null): string {
-  return nom ? `Journée bouclée pour ${nom}` : "Journée bouclée";
-}
-
-/**
- * Ligne « Ailleurs » des échéances : « Cette semaine » de l'accueil (semaine) et la description de l'Agenda (jours60) ; null
- * si n = 0. aujourdhui : celles du jour, dites à part (rouge : le mot « aujourd'hui », la seule part rouge de la ligne).
- */
-export function ailleursEcheances(
-  n: number,
-  aujourdhui: number,
-  periode: "semaine" | "jours60",
-): { avant: string; rouge: string | null; apres: string } | null {
-  if (n <= 0) return null;
-  const echeances = `${formatCount(n)} ${plural(n, "échéance", "échéances")}`;
-  const phrase =
-    periode === "semaine"
-      ? `Ailleurs${NB}: ${echeances} cette semaine pour d'autres entreprises`
-      : `Ailleurs${NB}: ${echeances} pour d'autres entreprises dans ces 60 jours`;
-  if (aujourdhui <= 0) return { avant: `${phrase}.`, rouge: null, apres: "" };
-  return { avant: `${phrase}, dont ${formatCount(aujourdhui)} `, rouge: "aujourd'hui", apres: "." };
-}
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Début des travaux
@@ -740,17 +686,6 @@ export function triDetail(tri: Pick<TriProgress, "missedYesterday">) {
   return m > 0 ? `${m} ${plural(m, "a fermé", "ont fermé")} hier sans décision.` : null;
 }
 
-/**
- * Ligne sous le mètre, la même sur l'accueil et dans le Tri : « 7 sur 20. Encore 13 pour finir les 20 du jour. », puis
- * « Les 20 du jour sont triés. Et 6 de plus. » ; rien pour un lot vide.
- */
-export function triProgressSentence({ target, done, remaining, extra }: Pick<TriProgress, "target" | "done" | "remaining" | "extra">) {
-  if (target === 0) return null;
-  if (remaining > 0) return `${done} sur ${target}. Encore ${remaining} pour finir ${target > 1 ? `les ${target}` : "le chantier"} du jour.`;
-  const finished = target > 1 ? `Les ${target} du jour sont triés.` : "Le chantier du jour est trié.";
-  return extra > 0 ? `${finished} Et ${extra} de plus.` : finished;
-}
-
 /** Décomptes du Tri lus par sa ligne : triageAViser (le seul calcul du compteur) et le ton du jour. */
 export type TriCounts = Pick<
   Record<DayCountKey, number>,
@@ -852,6 +787,22 @@ export function relancesGeste(count: number): Geste | null {
 }
 
 /**
+ * Les lettres et offres à relancer : le nombre de lignes de la famille « à relancer » de « Vos lettres et offres », la liste que
+ * le geste ouvre (relances préparées, dates de relance arrivées, rappels, relances par la poste). Remplace relancesGeste dès que
+ * ce nombre est lu (PlanInput.aRelancer) : un seul nombre par sujet.
+ */
+export function aRelancerGeste(count: number): Geste | null {
+  if (count <= 0) return null;
+  return {
+    ...base("relances", "relances"),
+    title: `Relancez ${count} ${plural(count, "lettre ou offre", "lettres et offres")}`,
+    shortLabel: `${count} ${plural(count, "lettre ou offre à relancer", "lettres et offres à relancer")}`,
+    detail: "Relances préparées, dates de relance arrivées et rappels. Rien ne part sans votre accord.",
+    primary: { label: "Voir les lettres à relancer", href: "/lettres-et-offres?famille=a_relancer" },
+  };
+}
+
+/**
  * Lettres prêtes (day_counts.drafts_letters_ready, draft_readiness.letter_ready : zéro trou, Word compris). Une offre
  * n'exige pas de destinataire (le Word n'en a pas) : le détail ne le promet pas.
  */
@@ -901,50 +852,6 @@ export function documentsGeste(documents: PlanDocument[], ctx: Context): Geste |
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Affichage : bande de « Ensuite », nature de « Maintenant »
-
-const BANDES: Record<Geste["tone"], BandeTon> = {
-  jour: "plein",
-  trous: "plein",
-  bientot: "fin",
-  verifier: "verifier",
-  gagne: "gagne",
-  sorti: "sorti",
-  neutre: "aucune",
-};
-
-/** Bande de la ligne : rouge plein (aujourd'hui, trous), encre fine (de 1 à 7 jours), tireté, vert, jaune biffé, ou rien. */
-export function tonBande(tone: Geste["tone"]): BandeTon {
-  return BANDES[tone];
-}
-
-const NATURES: Record<GesteKind, string> = {
-  client: "Question d'un client",
-  urgent: "Messages à faire partir",
-  signe: "Chantier signé",
-  relu: "Devis relu",
-  // La page qu'ouvre « Compléter la carte » : la carte demande des renseignements, pas des pièces (sorte documents).
-  mise_en_route: "Carte des entreprises",
-  tri: "Tri du jour",
-  prets: "Messages à faire partir",
-  offre_gardee: "Offre à préparer",
-  suivi: "Relance prévue",
-  relances: "Relances",
-  brouillons: "Lettres prêtes",
-  questions: "Questions prêtes",
-  devis_pret: "Devis prêt",
-  sans_suite: "Devis sans suite",
-  part_non_envoyee: "Devis groupé",
-  documents: "Documents",
-};
-
-/** Nature de la chose à faire, à côté de « Maintenant » : « Question d'un client », « Tri du jour »… */
-export function natureDe(geste: Pick<Geste, "kind" | "shortLabel">): string {
-  if (geste.kind === "client" && geste.shortLabel === UNIT_LABELS.version[0]) return "Demande de nouvelle version";
-  return NATURES[geste.kind];
-}
-
-// ---------------------------------------------------------------------------------------------------------------------
 // Assemblage
 
 export type PlanInput = {
@@ -969,6 +876,12 @@ export type PlanInput = {
    * suivi de leur devis (Chantiers › Devis › À relancer), pas dans « Relisez N relances » (lettres et offres). Absent : 0.
    */
   relancesDeDevis?: number;
+  /**
+   * Les lignes de la famille « à relancer » de « Vos lettres et offres », de la même portée (la lecture de la base, migration
+   * 20261117520000, pas encore posée). Donné (même 0), le geste des relances dit ce nombre (aRelancerGeste) à la place des
+   * relances préparées. Absent ou null : les relances préparées (relancesGeste), comme aujourd'hui.
+   */
+  aRelancer?: number | null;
 };
 
 /** Toutes les choses à faire du jour, classées (la première est « Maintenant »). */
@@ -1018,7 +931,9 @@ export function buildGestures(input: PlanInput): Geste[] {
     // Avec une entreprise, la carte ne regarde qu'elle (« Complétez la carte de MS Charpente et Couverture »).
     feuilleGeste(input.entreprise ? input.companies.filter((c) => c.id === input.entreprise) : input.companies, input.counts, ctx),
     triGeste(input.tri, input.counts),
-    relancesGeste(Math.max(0, input.counts.followups_to_validate - (input.relancesDeDevis ?? 0))),
+    typeof input.aRelancer === "number"
+      ? aRelancerGeste(input.aRelancer)
+      : relancesGeste(Math.max(0, input.counts.followups_to_validate - (input.relancesDeDevis ?? 0))),
     brouillonsGeste(input.counts.drafts_letters_ready),
     questionsGeste(input.counts.drafts_questions_ready),
     documentsGeste(input.documents, ctx),

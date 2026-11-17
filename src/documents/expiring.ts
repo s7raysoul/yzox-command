@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
 import { todayZurich } from "@/lib/format";
-import { SOON_DAYS, addDays, documentStatus, isUsable, type DocumentStatus } from "./status";
+import { SOON_DAYS, addDays, documentStatus, type DocumentStatus } from "./status";
 
 type Client = SupabaseClient<Database>;
 
@@ -79,27 +79,4 @@ export async function validDocuments(client: Client, companyId: string): Promise
     seen.add(d.doc_type);
     return true;
   });
-}
-
-export type LatestDocument = { id: string; doc_type: string; label: string | null; expires_on: string | null; status: DocumentStatus };
-
-/**
- * Meilleur document de chaque type pour une entreprise : un document valable avant un document expiré,
- * puis l'échéance la plus tardive. Sert à la page de l'offre (pièces couvertes par le dossier administratif).
- */
-export async function latestDocumentsByType(client: Client, companyId: string) {
-  const today = todayZurich();
-  const { data } = await client
-    .from("company_documents")
-    .select("id, doc_type, label, expires_on")
-    .eq("company_id", companyId)
-    .limit(500);
-  const best = new Map<string, LatestDocument>();
-  const rank = (d: LatestDocument) => `${isUsable(d.status) ? 1 : 0}|${d.expires_on ?? ""}`;
-  for (const row of data ?? []) {
-    const doc = { ...row, status: documentStatus(row.expires_on, today) };
-    const current = best.get(row.doc_type);
-    if (!current || rank(doc) > rank(current)) best.set(row.doc_type, doc);
-  }
-  return best;
 }

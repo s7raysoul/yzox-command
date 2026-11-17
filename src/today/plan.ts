@@ -1,16 +1,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { zurichDate } from "@/agenda/time";
 import { companyMarksFrom } from "@/brand/company-marks-from";
-import { materialFor } from "@/brand/material";
 import { collectionHealth } from "@/collectors/health";
 import { expiringDocuments } from "@/documents/expiring";
 import type { Database, Json } from "@/lib/database.types";
-import { round2 } from "@/estimates/numbers";
 import { projectHeading, todayZurich } from "@/lib/format";
-import { displayPositions, isAcceptedVersion, wonNet } from "@/quotes/amounts";
-import { coupeLayers, hasCoupe } from "@/quotes/coupe";
-import { parseChosenOptions } from "@/quotes/positions";
-import { pickQuoteSite } from "@/quotes/site";
 import { TRI_BATCH } from "@/triage/config";
 import { lireGestesDuJour, type GestesDuJour } from "@/triage/gestes-du-jour";
 import { triageAViser } from "@/triage/liasses";
@@ -22,7 +16,6 @@ import {
   type DayCountsBase,
   type DayPlan,
   type Geste,
-  type LastWin,
   type Stakes,
   type TriDecision,
   type TriProgress,
@@ -32,9 +25,6 @@ import {
 // d'entreprise de l'appareil) et l'alerte du matin (client admin, toutes les entreprises). Deux vagues de requêtes au plus.
 
 type Client = SupabaseClient<Database>;
-
-// Dernier chantier gagné : affiché pendant 14 jours.
-const LAST_WIN_DAYS = 14;
 
 const monthFormat = new Intl.DateTimeFormat("fr-CH", { month: "long", timeZone: "UTC" });
 
@@ -235,100 +225,6 @@ async function expiring(client: Client, today: string, entreprise: string | null
 }
 
 
-// Envois gagnés lus avec une entreprise : les plus récents, dont on garde le premier qui la concerne.
-const WON_ENVOIS_READ = 20;
-
-/**
- * Dernière affaire gagnée depuis 14 jours (devis signé ou noté gagné, envoi d'offre gagné), la plus récente des trois.
- * entreprise : ses devis, et les envois qui la concernent (le sien, ou celui d'un message commun écrit en son nom).
- */
-async function lastWin(client: Client, now: Date, entreprise: string | null): Promise<LastWin | null> {
-  const since = new Date(now.getTime() - LAST_WIN_DAYS * 86_400_000).toISOString();
-  // Comme day_stakes : un devis signé compte à sa signature, pas au dernier changement de résultat noté dans le Suivi.
-  const wonQuotes = (signed: boolean) => {
-    const query = client
-      .from("quotes")
-      .select(
-        "id, title, accepted_title, client_name, outcome_amount, total, accepted_gross, accepted_net, accepted_at, accepted_version, version, sent_version, positions, outcome_updated_at, site_lat, site_lon, site_label, show_site, projects(lat, lon, address, commune, canton), companies(name, cfc_codes), quote_acceptances(quote_version, chosen_options)",
-      )
-      .eq("outcome", "gagne");
-    const scoped = entreprise ? query.eq("company_id", entreprise) : query;
-    return (
-      signed
-        ? scoped.gte("accepted_at", since).order("accepted_at", { ascending: false })
-        : scoped.is("accepted_at", null).gte("outcome_updated_at", since).order("outcome_updated_at", { ascending: false })
-    ).limit(1);
-  };
-  const [signed, noted, envois] = await Promise.all([
-    wonQuotes(true),
-    wonQuotes(false),
-    client
-      .from("offer_drafts")
-      .select(
-        "id, company_id, outcome_amount, outcome_updated_at, projects(title, description, nature, lat, lon, commune, canton, project_analyses(summary)), companies(name, cfc_codes), project_contacts(company_ids)",
-      )
-      .eq("status", "envoye")
-      .eq("group_member", false)
-      .eq("outcome", "gagne")
-      .gte("outcome_updated_at", since)
-      .order("outcome_updated_at", { ascending: false })
-      .limit(entreprise ? WON_ENVOIS_READ : 1),
-  ]);
-  fail("des devis gagnés", signed.error ?? noted.error);
-  fail("des envois gagnés", envois.error);
-  // Règle « envoi » de day_stakes : les entreprises du message commun qu'il porte, sinon la sienne.
-  const envoi = (envois.data ?? []).find((d) => !entreprise || (d.project_contacts?.company_ids ?? [d.company_id]).includes(entreprise));
-
-  const wins: LastWin[] = [];
-  for (const q of [...(signed.data ?? []), ...(noted.data ?? [])]) {
-    const site = pickQuoteSite({ project: q.projects, quote: q });
-    const material = materialFor(q.companies?.cfc_codes);
-    // Sans lieu : la coupe du devis, à partir de 2 couches comptées, seulement si elle dessine le HT gagné (même règle que
-    // Chantier signé) : la version signée et ses options choisies, ou des postes dont la somme vaut le HT noté.
-    let coupe: LastWin["coupe"] = null;
-    if (!site && (!q.accepted_at || isAcceptedVersion(q))) {
-      const proof = q.accepted_at ? q.quote_acceptances.find((a) => a.quote_version === q.accepted_version) : undefined;
-      const chosen = (proof && parseChosenOptions(proof.chosen_options, Array.isArray(q.positions) ? (q.positions as { option?: boolean }[]) : [])) || new Set<number>();
-      const layers = coupeLayers({ positions: displayPositions(q, chosen), chosen, fallbackMaterial: material, maxLayers: 4 });
-      const sum = round2(layers.reduce((total, layer) => total + (layer.state === "compte" ? (layer.amount ?? 0) : 0), 0));
-      const net = wonNet(q);
-      coupe = hasCoupe(layers) && (q.accepted_at || (net != null && round2(net) === sum)) ? layers : null;
-    }
-    wins.push({
-      kind: "devis",
-      id: q.id,
-      title: q.accepted_title ?? q.title,
-      client: q.client_name?.trim() || null,
-      // HT partout dans l'application interne (décision 7g) : le HT accepté d'un devis signé, sinon celui du suivi.
-      amount: { value: wonNet(q) ?? q.outcome_amount ?? q.total ?? 0, tax: "HT" },
-      signed: Boolean(q.accepted_at),
-      at: q.accepted_at ?? q.outcome_updated_at!,
-      company: { name: q.companies?.name ?? "Entreprise", material },
-      lat: site?.lat ?? null,
-      lon: site?.lon ?? null,
-      place: site?.label || null,
-      coupe,
-    });
-  }
-  for (const d of envoi ? [envoi] : []) {
-    const p = d.projects;
-    wins.push({
-      kind: "envoi",
-      id: d.id,
-      title: projectHeading(p, "Projet"),
-      client: null,
-      amount: { value: d.outcome_amount ?? 0, tax: "HT" },
-      signed: false,
-      at: d.outcome_updated_at!,
-      company: { name: d.companies?.name ?? "Entreprise", material: materialFor(d.companies?.cfc_codes) },
-      lat: p?.lat ?? null,
-      lon: p?.lon ?? null,
-      place: [p?.commune?.trim(), p?.canton].filter(Boolean).join(", ") || null,
-      coupe: null,
-    });
-  }
-  return wins.sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0] ?? null;
-}
 
 /**
  * Toutes les entreprises (actives ou non), par nom, avec ce que le plan du jour en lit : choses à faire, mise en route, sceaux.
@@ -435,7 +331,7 @@ export async function computeDayPlan(
 
   // Vague 2 : le détail de ce qui est à faire, seulement ce qui sert ; avec une entreprise, les chantiers décidés qui la
   // concernent (le Mètre ne sert qu'après cette vague).
-  const [messages, quotes, readyQuotes, envois, kept, ready, documents, win, relancesDeDevis] = await Promise.all([
+  const [messages, quotes, readyQuotes, envois, kept, ready, documents, relancesDeDevis] = await Promise.all([
     openMessages(client, idsOf("devis", "client")),
     quotesById(
       client,
@@ -446,7 +342,6 @@ export async function computeDayPlan(
     keptById(client, idsOf("projet", "offre_gardee")),
     dayCounts.contacts_ready_clean > 0 ? readyMessages(client, entreprise) : [],
     dayCounts.documents_expiring > 0 ? expiring(client, today, entreprise) : [],
-    lastWin(client, now, entreprise),
     dayCounts.followups_to_validate > 0 ? relancesDeDevisAValider(client, entreprise) : 0,
   ]);
 
@@ -478,7 +373,6 @@ export async function computeDayPlan(
     counts: dayCounts,
     stakes: readStakes(stakes.data, today),
     tri,
-    lastWin: win,
     // Toutes les entreprises, quel que soit le choix : « Ajoutez vos entreprises » ne dépend pas du filtre.
     companiesCount: companyRows.length,
     marks,

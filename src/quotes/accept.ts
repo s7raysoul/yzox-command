@@ -518,11 +518,8 @@ export async function acceptQuote(token: string, input: AcceptInput, espace?: Es
   ]);
   if (confirmed) await admin.from("quote_acceptances").update({ confirmation_sent_at: new Date().toISOString() }).eq("id", proofId);
 
-  revalidatePath("/suivi");
-  revalidatePath("/statistiques");
-  revalidatePath("/a-valider");
-  revalidatePath("/");
-  revalidatePath(`/entreprises/${quote.company_id}/devis/${quote.id}`);
+  // Le devis signé : sa page, l'étape Devis de Chantiers, l'accueil, les Statistiques, sa relance retirée.
+  for (const path of [lienDuDevis(quote.id), "/chantiers", "/", "/statistiques", "/lettres-et-offres"]) revalidatePath(path);
   return { message: `Merci, votre acceptation a été transmise à ${companyName}.` };
 }
 

@@ -45,7 +45,11 @@ export type DigestCounts = {
   drafts: number;
   /** Lettres par la poste au courrier à poster (comptées à part des brouillons à relire). */
   courrier: number;
-  /** Relances de lettres et d'offres à relire (follow_ups « à valider » d'un envoi ; celles des devis sont à part). */
+  /**
+   * Le nombre de la ligne des relances de lettres et d'offres : aujourd'hui les relances préparées (follow_ups « à valider »
+   * d'un envoi ; celles des devis sont à part) ; dès que la base le lit (nombreARelancer), les lignes de la famille « à
+   * relancer » que le lien ouvre.
+   */
   followUps: number;
   /** Devis à relancer : la liste « À relancer » de Chantiers › Devis (lireLesDevisParEtat), le même nombre que ses lignes. */
   devisARelancer: number;
@@ -264,7 +268,7 @@ async function nouveauxAvis(admin: Admin, link: Link, depuis: Depuis) {
  * courrier) sont comptées à part : elles attendent d'être imprimées, pas relues.
  */
 async function toValidateSection(admin: Admin, link: Link) {
-  const [drafts, auCourrier, followUps, devis] = await Promise.all([
+  const [drafts, auCourrier, followUps, devis, aRelancer] = await Promise.all([
     admin.from("offer_drafts").select("id", { count: "exact", head: true }).in("status", ["brouillon", "pret"]),
     admin
       .from("offer_drafts")
@@ -276,14 +280,26 @@ async function toValidateSection(admin: Admin, link: Link) {
     // Les relances d'une lettre ou d'une offre seulement : celles d'un devis se comptent par la liste des devis (ci-dessous).
     admin.from("follow_ups").select("id", { count: "exact", head: true }).eq("status", "a_valider").is("quote_id", null),
     lireLesDevisParEtat(admin),
+    nombreARelancer(admin),
   ]);
   fail("des lettres et offres à relire", drafts.error);
   fail("des lettres à imprimer", auCourrier.error);
   fail("des relances", followUps.error);
   fail("des devis à relancer", devis.erreur ? { message: devis.erreur } : null);
   const courrier = auCourrier.count ?? 0;
-  const counts = { drafts: Math.max(0, (drafts.count ?? 0) - courrier), courrier, followUps: followUps.count ?? 0, devisARelancer: devis.nombres.a_relancer };
-  return { counts, section: sectionLettresEtOffres(counts, link) };
+  // Un seul nombre pour ce sujet : celui de la liste ouverte quand la base le lit, sinon les relances préparées (et l'ancienne phrase).
+  const counts = { drafts: Math.max(0, (drafts.count ?? 0) - courrier), courrier, followUps: aRelancer ?? followUps.count ?? 0, devisARelancer: devis.nombres.a_relancer };
+  return { counts, section: sectionLettresEtOffres({ ...counts, aRelancer }, link) };
+}
+
+/**
+ * Les lettres et offres à relancer, toutes entreprises actives : le nombre de lignes de la famille « à relancer » de « Vos
+ * lettres et offres » (lettres_et_offres), lu avec la clé de service. La lecture de la base (migration 20261117520000) n'est
+ * pas encore posée : null, et le récapitulatif garde les relances préparées. Brancher ici, et seulement ici.
+ */
+async function nombreARelancer(admin: Admin): Promise<number | null> {
+  void admin;
+  return null;
 }
 
 /**
@@ -292,7 +308,14 @@ async function toValidateSection(admin: Admin, link: Link) {
  * « À relancer » de Chantiers › Devis) à Chantiers › Devis. Une ligne à zéro n'est pas écrite ; rien à dire : null.
  */
 export function sectionLettresEtOffres(
-  counts: { drafts: number; courrier: number; followUps: number; devisARelancer: number },
+  counts: {
+    drafts: number;
+    courrier: number;
+    followUps: number;
+    devisARelancer: number;
+    /** Les lignes de la famille « à relancer » (nombreARelancer) ; donné, il remplace les relances préparées (un seul nombre). */
+    aRelancer?: number | null;
+  },
   link: Link,
 ): DigestSection | null {
   const lines: DigestLine[] = [];
@@ -302,7 +325,10 @@ export function sectionLettresEtOffres(
   if (counts.courrier > 0) {
     lines.push({ text: `${plural(counts.courrier, "lettre")} à imprimer, pour la poste`, href: link("/lettres-a-imprimer") });
   }
-  if (counts.followUps > 0) {
+  if (typeof counts.aRelancer === "number") {
+    // Le nombre de lignes de la liste que le lien ouvre : relances préparées, dates de relance arrivées, rappels, relances par la poste.
+    if (counts.aRelancer > 0) lines.push({ text: `${plural(counts.aRelancer, "lettre ou offre", "lettres et offres")} à relancer`, href: link("/lettres-et-offres?famille=a_relancer") });
+  } else if (counts.followUps > 0) {
     lines.push({ text: `${plural(counts.followUps, "relance")} de lettres et d'offres à relire`, href: link("/lettres-et-offres?famille=a_relancer") });
   }
   // La liste « À relancer » de Chantiers › Devis : le même nombre que ses lignes.

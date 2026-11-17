@@ -1,7 +1,7 @@
 import { MATERIAL_PATTERNS, type Material } from "@/brand/material";
 import { cn } from "./cn";
 
-export { MATERIAL_LABELS, materialFor, type Material } from "@/brand/material";
+export { materialFor, type Material } from "@/brand/material";
 
 const MASKS = Object.fromEntries(
   Object.entries(MATERIAL_PATTERNS).map(([material, shape]) => {

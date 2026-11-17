@@ -5,7 +5,7 @@ import { requireUser } from "@/lib/auth";
 import { UUID_RE } from "@/lib/validation";
 import { remplirUnTrou } from "@/offers/trou";
 import { commonMessageBlocker, draftSendBlocker, recordDraftSent, sendSavedDraft } from "@/offers/send";
-import { confirmerNonConfirmee, ecarterBrouillon, enregistrerBrouillon, refusMarquee, renvoyerNonConfirmee } from "@/offers/brouillon";
+import { confirmerNonConfirmee, enregistrerBrouillon, refusMarquee, renvoyerNonConfirmee } from "@/offers/brouillon";
 import type { EtatLu } from "@/offers/etat-lu";
 
 /** lu : après un enregistrement réussi, le nouvel état de l'offre (statut, date de modification) que l'éditeur renverra. */
@@ -48,18 +48,9 @@ export async function markDraftSent(draftId: string, relance?: string | null): P
   const common = await commonMessageBlocker(supabase, draft.project_id, draft.company_id);
   if (common) return { error: common };
   const result = await recordDraftSent(supabase, draftId, relance);
-  revalidatePath("/a-valider");
-  revalidatePath("/suivi");
+  revalidatePath("/lettres-et-offres");
   revalidatePath("/", "layout");
   return result;
-}
-
-/** Écarte un brouillon : il quitte la liste « À valider » sans être envoyé (jamais une offre marquée « Envoi en cours »). */
-export async function ignoreDraft(draftId: string): Promise<DraftActionState> {
-  const { supabase } = await requireUser();
-  const resultat = await ecarterBrouillon(supabase, draftId);
-  revalidateDraft();
-  return resultat;
 }
 
 export type FillHoleState = { error?: string; message?: string; restants?: number };
@@ -77,18 +68,17 @@ export async function fillHole(
   const { supabase } = await requireUser();
   const r = await remplirUnTrou(supabase, draftId, trou, valeur, retirer);
   if (r.error || !r.ecrit) return { error: r.error };
-  revalidatePath(`/projets/${r.ecrit.projectId}/offre/${r.ecrit.companyId}`);
-  revalidatePath("/a-valider");
+  // La page de la lettre ou de l'offre (une des deux existe), « Vos lettres et offres » et l'accueil.
+  for (const sorte of ["lettre", "offre"]) revalidatePath(`/chantiers/${r.ecrit.projectId}/${sorte}/${r.ecrit.companyId}`);
+  revalidatePath("/lettres-et-offres");
   revalidatePath("/");
   return { message: r.message, restants: r.restants };
 }
 
-/** Pages qui listent ou comptent les brouillons ; « / » en mise en page : la pastille « À valider » de toutes les pages. */
+/** Pages qui listent ou comptent les brouillons ; « / » en mise en page : les compteurs de toutes les pages. */
 function revalidateDraft(projectId?: string) {
-  if (projectId) revalidatePath(`/projets/${projectId}`);
   if (projectId) revalidatePath(`/chantiers/${projectId}`);
-  revalidatePath("/a-valider");
-  revalidatePath("/suivi");
+  revalidatePath("/lettres-et-offres");
   revalidatePath("/", "layout");
 }
 

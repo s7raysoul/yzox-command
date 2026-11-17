@@ -15,7 +15,7 @@ test("« Ne pas relancer » : la relance écartée, et la date de relance arriv�
   assert.deepEqual(await ecarterUneRelance(c as never, "f2", "2026-11-17"), { message: "Écartée." });
   assert.equal(c.tables.offer_drafts[1].next_action_on, "2026-11-30", "posée par le patron, à venir : gardée");
   // Plus proposée : dit, rien ne change.
-  assert.deepEqual(await ecarterUneRelance(c as never, "f1", "2026-11-17"), { error: "Cette relance n'est plus proposée : rechargez la page." });
+  assert.deepEqual(await ecarterUneRelance(c as never, "f1", "2026-11-17"), { error: "Cette relance a été écartée : rechargez la page." });
 });
 
 test("une offre déposée n'a plus de date de relance (aucune relance ne se propose pour une offre) ; une offre pas déposée la garde", async () => {
