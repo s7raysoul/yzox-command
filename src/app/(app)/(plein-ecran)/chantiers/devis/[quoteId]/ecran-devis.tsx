@@ -536,7 +536,8 @@ export function EcranDevis({
     if (envoi.enSuspens) return `${motEnvoiAConfirmer(envoi.enSuspens.canal)} : ${envoi.enSuspens.etat === "en_cours" ? "en route, rien ne change d'ici là." : "répondez ci-dessous."}`;
     if (modifie) return `${MOT_CORRIGE} : l'ancien lien du client ne vaut plus. Renvoyez-le, il garde son numéro.`;
     if (question && (etat === "envoye" || etat === "a_relancer")) return question.phrase;
-    if (etat === "a_relancer") return `Envoyé le ${longDate(devis.sentAt)}, pas de réponse : à relancer.`;
+    // Le client a déjà écrit (question traitée, relance arrivée depuis) : jamais « pas de réponse » (vu au navigateur).
+    if (etat === "a_relancer") return envoi.messages.length > 0 ? `Envoyé le ${longDate(devis.sentAt)} : à relancer.` : `Envoyé le ${longDate(devis.sentAt)}, pas de réponse : à relancer.`;
     if (etat === "envoye") return `Envoyé le ${longDate(devis.sentAt)}${devis.viewCount > 0 ? ", ouvert par le client" : ""}.`;
     if (postes.length === 0) return "Pas encore de poste : ajoutez le premier.";
     if (sansPosteDeBase) return "Seulement des options : ajoutez un poste au devis de base pour pouvoir l'envoyer.";

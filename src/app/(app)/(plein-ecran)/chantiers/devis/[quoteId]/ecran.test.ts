@@ -483,3 +483,8 @@ test("« Annuler » d'un poste retiré le remet tel qu'il était (remettreLePost
   // Un poste neuf jamais écrit : retiré de l'écran seul, et « Annuler » le remet tel quel.
   assert.match(ecran, /if \(retire\.origin === null\) \{[\s\S]{0,400}annuler: \(\) => setPostes\(\(liste\) => \[\.\.\.liste\.slice\(0, place\), retire, \.\.\.liste\.slice\(place\)\]\)/);
 });
+
+test("le client a déjà écrit (question traitée), puis la relance arrive : « à relancer », jamais « pas de réponse »", () => {
+  // Vu au navigateur (passage du 17.11.2026) : après « Question traitée », l'en-tête disait « pas de réponse ».
+  assert.match(ecran, /if \(etat === "a_relancer"\) return envoi\.messages\.length > 0 \? `Envoyé le \$\{longDate\(devis\.sentAt\)\} : à relancer\.` : `Envoyé le \$\{longDate\(devis\.sentAt\)\}, pas de réponse : à relancer\.`;/);
+});
