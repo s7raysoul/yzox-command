@@ -18,13 +18,13 @@ insert into public.companies (id, name, short_name, cfc_codes, cantons, is_activ
 -- Positions en coordonnées suisses (lat et lon en sont calculées).
 insert into public.projects (id, source, source_ref, kind, canton, commune, title, lv95_east, lv95_north, published_on, inquiry_end) values
   ('00000000-0000-4000-8000-00000000f311', 'ne_sitn', '[Essai] QZ-998877', 'enquete', 'NE', 'Cressier', '[Essai] Quetzalessai Cressier NE',
-   2568000, 1209000, current_date - 2, current_date + 20),
+   2568000, 1209000, (now() at time zone 'Europe/Zurich')::date - 2, (now() at time zone 'Europe/Zurich')::date + 20),
   ('00000000-0000-4000-8000-00000000f312', 'fr_fo', '[Essai] QZ-998878', 'enquete', 'FR', 'Cressier', '[Essai] Quetzalessai Cressier FR',
-   2577000, 1188000, current_date - 2, current_date + 20),
+   2577000, 1188000, (now() at time zone 'Europe/Zurich')::date - 2, (now() at time zone 'Europe/Zurich')::date + 20),
   ('00000000-0000-4000-8000-00000000f313', 'ge_sitg', '[Essai] QZ-998879', 'enquete', 'GE', 'Carouge (GE)', '[Essai] Quetzalessai Carouge un',
-   2500000, 1115000, current_date - 2, current_date + 20),
+   2500000, 1115000, (now() at time zone 'Europe/Zurich')::date - 2, (now() at time zone 'Europe/Zurich')::date + 20),
   ('00000000-0000-4000-8000-00000000f314', 'ge_sitg', '[Essai] QZ-998880', 'enquete', 'GE', '  Carouge ', '[Essai] Quetzalessai Carouge deux',
-   2500000, 1115000, current_date - 3, current_date + 20);
+   2500000, 1115000, (now() at time zone 'Europe/Zurich')::date - 3, (now() at time zone 'Europe/Zurich')::date + 20);
 -- 25 devis récents de C, un plus ancien de P, au même client (même nom, même e-mail : un seul client).
 insert into public.quotes (company_id, project_id, title, client_name, client_email, description, created_at)
 select '00000000-0000-4000-8000-00000000f3b0', null, '[Essai] Quetzalessai devis C ' || i, '[Essai] Quetzalessai Client',
@@ -32,7 +32,7 @@ select '00000000-0000-4000-8000-00000000f3b0', null, '[Essai] Quetzalessai devis
 from generate_series(1, 25) i;
 insert into public.quotes (id, company_id, project_id, title, client_name, client_email, description, created_at) values
   ('00000000-0000-4000-8000-00000000f3d1', '00000000-0000-4000-8000-00000000f3a0', null,
-   '[Essai] Quetzalessai devis P', '[Essai] Quetzalessai Client', 'quetzal@exemple.invalid', '[Essai]', now() - interval '1 day');
+   '[Essai] Quetzalessai devis P', '[Essai] Quetzalessai Client', 'quetzal@exemple.invalid', '[Essai]', ((now() at time zone 'Europe/Zurich') - interval '1 day') at time zone 'Europe/Zurich');
 insert into public.offer_drafts (id, project_id, company_id, kind, status, content) values
   ('00000000-0000-4000-8000-00000000f3e1', '00000000-0000-4000-8000-00000000f311', '00000000-0000-4000-8000-00000000f3a0', 'prise_de_contact',
    'brouillon', '{"email_subject": "[Essai] Lettre de P"}'),
@@ -73,7 +73,7 @@ begin
          = array['00000000-0000-4000-8000-00000000f3d1'::uuid], 'P : son devis';
   assert (select total from public.recherche_generale('quetzalessai', 20, array[p]) where famille = 'devis') = 1, 'P : total 1';
   select * into r from public.recherche_generale('quetzalessai', 20, array[p]) where famille = 'client';
-  assert r.id = '00000000-0000-4000-8000-00000000f3d1' and r.detail like '%1 devis' and r.company_ids = array[p] and r.quand = current_date - 1,
+  assert r.id = '00000000-0000-4000-8000-00000000f3d1' and r.detail like '%1 devis' and r.company_ids = array[p] and r.quand = (now() at time zone 'Europe/Zurich')::date - 1,
     format('P : le client ouvre le devis de P (%s)', r);
   assert (select array_agg(id) from public.recherche_generale('quetzalessai', 20, array[p]) where famille = 'lettre')
          = array['00000000-0000-4000-8000-00000000f3e1'::uuid], 'P : sa lettre seule (ni celle ni le message de C)';
@@ -220,31 +220,31 @@ declare
   n1 constant uuid := '00000000-0000-4000-8000-00000000f311';
   r record;
 begin
-  select * into r from public.map_points(current_date - 5, array[p], 'NE') where id = n1;
+  select * into r from public.map_points((now() at time zone 'Europe/Zurich')::date - 5, array[p], 'NE') where id = n1;
   assert r.etape = 'garde' and r.hors_rail is null and r.commune = 'Cressier' and r.canton = 'NE' and r.kind = 'enquete'
-    and r.lat = public.lv95_to_lat(2568000, 1209000) and r.lon = public.lv95_to_lon(2568000, 1209000) and r.fin = current_date + 20, format('P : gardé (%s)', r);
-  assert (select etape from public.map_points(current_date - 5, array[c], 'NE') where id = n1) = 'nouveau', 'C : nouveau';
-  assert (select etape from public.map_points(current_date - 5, null::uuid[], 'NE') where id = n1) = 'garde', 'toutes : l''étape la plus avancée';
-  assert exists (select 1 from public.map_points(current_date - 5, array[p], null, null, null, 'garde') where id = n1), 'liste garde (P)';
-  assert not exists (select 1 from public.map_points(current_date - 5, array[c], null, null, null, 'garde') where id = n1), 'pas pour C';
-  assert not exists (select 1 from public.map_points(current_date - 5, array[p], 'FR') where id = n1), 'canton';
-  assert not exists (select 1 from public.map_points(current_date - 5, array[p], null, 'appel_offres') where id = n1), 'sorte';
-  assert not exists (select 1 from public.map_points(current_date - 1, array[p]) where id = n1), 'depuis';
+    and r.lat = public.lv95_to_lat(2568000, 1209000) and r.lon = public.lv95_to_lon(2568000, 1209000) and r.fin = (now() at time zone 'Europe/Zurich')::date + 20, format('P : gardé (%s)', r);
+  assert (select etape from public.map_points((now() at time zone 'Europe/Zurich')::date - 5, array[c], 'NE') where id = n1) = 'nouveau', 'C : nouveau';
+  assert (select etape from public.map_points((now() at time zone 'Europe/Zurich')::date - 5, null::uuid[], 'NE') where id = n1) = 'garde', 'toutes : l''étape la plus avancée';
+  assert exists (select 1 from public.map_points((now() at time zone 'Europe/Zurich')::date - 5, array[p], null, null, null, 'garde') where id = n1), 'liste garde (P)';
+  assert not exists (select 1 from public.map_points((now() at time zone 'Europe/Zurich')::date - 5, array[c], null, null, null, 'garde') where id = n1), 'pas pour C';
+  assert not exists (select 1 from public.map_points((now() at time zone 'Europe/Zurich')::date - 5, array[p], 'FR') where id = n1), 'canton';
+  assert not exists (select 1 from public.map_points((now() at time zone 'Europe/Zurich')::date - 5, array[p], null, 'appel_offres') where id = n1), 'sorte';
+  assert not exists (select 1 from public.map_points((now() at time zone 'Europe/Zurich')::date - 1, array[p]) where id = n1), 'depuis';
   -- La note : la meilleure des entreprises choisies (notes_par_entreprise) ; sans note, le chantier reste sous une note minimale.
-  assert (select note from public.map_points(current_date - 5, array[p]) where id = n1)
+  assert (select note from public.map_points((now() at time zone 'Europe/Zurich')::date - 5, array[p]) where id = n1)
          is not distinct from (select max(note) from public.notes_par_entreprise where project_id = n1 and company_id = p), 'note de P';
-  assert (select note from public.map_points(current_date - 5, null::uuid[]) where id = n1)
+  assert (select note from public.map_points((now() at time zone 'Europe/Zurich')::date - 5, null::uuid[]) where id = n1)
          is not distinct from (select max(note) from public.notes_par_entreprise where project_id = n1), 'note de toutes';
-  assert (select bool_and(note is null or note >= 4) from public.map_points(current_date - 30, null::uuid[], null, null, 4)), 'note minimale';
+  assert (select bool_and(note is null or note >= 4) from public.map_points((now() at time zone 'Europe/Zurich')::date - 30, null::uuid[], null, null, 4)), 'note minimale';
   -- Les mêmes chantiers que l'ancienne (position connue, depuis, canton, sorte), rangés du plus récent au plus ancien.
-  assert (select array_agg(id order by id) from public.map_points(current_date - 30, null::uuid[]))
-         = (select array_agg(id order by id) from public.map_points(current_date - 30)), 'mêmes chantiers que l''ancienne';
+  assert (select array_agg(id order by id) from public.map_points((now() at time zone 'Europe/Zurich')::date - 30, null::uuid[]))
+         = (select array_agg(id order by id) from public.map_points((now() at time zone 'Europe/Zurich')::date - 30)), 'mêmes chantiers que l''ancienne';
   -- L'ancienne, appelée comme le code d'avant (sans p_companies), et la nouvelle (avec), sans hésitation.
-  assert (select count(*) from public.map_points(p_since => current_date - 5, p_min_score => 1, p_canton => 'NE', p_limit => 3000)) >= 0, 'ancienne';
-  assert (select score from public.map_points(p_since => current_date - 5) where id = n1) is null, 'ancienne : score';
-  assert (select etape from public.map_points(p_since => current_date - 5, p_companies => null) where id = n1) = 'garde', 'nouvelle, nommée';
-  assert pg_temp.erreur('select * from public.map_points(current_date, null::uuid[], null, null, 6)') = '22023', 'note 6';
-  assert pg_temp.erreur('select * from public.map_points(current_date, null::uuid[], null, null, null, ''nimporte'')') = '22023', 'liste inconnue';
+  assert (select count(*) from public.map_points(p_since => (now() at time zone 'Europe/Zurich')::date - 5, p_min_score => 1, p_canton => 'NE', p_limit => 3000)) >= 0, 'ancienne';
+  assert (select score from public.map_points(p_since => (now() at time zone 'Europe/Zurich')::date - 5) where id = n1) is null, 'ancienne : score';
+  assert (select etape from public.map_points(p_since => (now() at time zone 'Europe/Zurich')::date - 5, p_companies => null) where id = n1) = 'garde', 'nouvelle, nommée';
+  assert pg_temp.erreur('select * from public.map_points((now() at time zone ''Europe/Zurich'')::date, null::uuid[], null, null, 6)') = '22023', 'note 6';
+  assert pg_temp.erreur('select * from public.map_points((now() at time zone ''Europe/Zurich'')::date, null::uuid[], null, null, null, ''nimporte'')') = '22023', 'liste inconnue';
   assert pg_temp.erreur('select * from public.map_points(null::date, null::uuid[])') = '22023', 'sans date';
 end;
 $$;
@@ -270,7 +270,7 @@ select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000
 do $$
 begin
   assert not exists (select 1 from public.recherche_generale('quetzalessai', 20)), 'hors équipe : rien';
-  assert not exists (select 1 from public.map_points(current_date - 5, null::uuid[])), 'hors équipe : pas de carte';
+  assert not exists (select 1 from public.map_points((now() at time zone 'Europe/Zurich')::date - 5, null::uuid[])), 'hors équipe : pas de carte';
 end;
 $$;
 reset role;

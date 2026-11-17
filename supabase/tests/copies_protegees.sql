@@ -6,6 +6,9 @@
 --   docker exec -i supabase_db_yzox-command psql -U postgres -v ON_ERROR_STOP=1 < supabase/tests/copies_protegees.sql
 
 \set ON_ERROR_STOP on
+-- L'heure des lignes d'essai « une heure plus tôt » ne passe jamais la veille (minuit à Zurich) : au plus tôt, la moitié
+-- du temps écoulé depuis le début du jour de Zurich. Les visas du jour cherchent le jour de Zurich.
+\set debut_du_jour '((now() at time zone ''Europe/Zurich'')::date::timestamp at time zone ''Europe/Zurich'')'
 begin isolation level repeatable read;
 set local client_min_messages = warning;
 
@@ -36,9 +39,9 @@ insert into public.offer_drafts (id, project_id, company_id, kind, status, conte
 -- Visas de l'ancien chemin, une heure plus tôt : V1 (R1, R2), V2 (R3), V3 (R4), V4 (R5, avec la lettre v3.5 de B), V5 (R8),
 -- V6 (R9, pour E3 ter).
 insert into public.triage_visas (id, regle, n, decided_at)
-select ('00000000-0000-4000-8000-0000000084f' || g)::uuid, 'sans_contact', case g when 1 then 2 else 1 end, now() - interval '1 hour' from generate_series(1, 6) g;
+select ('00000000-0000-4000-8000-0000000084f' || g)::uuid, 'sans_contact', case g when 1 then 2 else 1 end, now() - least(interval '1 hour', (now() - :debut_du_jour) / 2) from generate_series(1, 6) g;
 insert into public.project_triage (project_id, decision, company_ids, reason, snooze_until, decided_at, liasse, liasse_regle, undo)
-select x.p::uuid, 'plus_tard', '{}', null, (now() at time zone 'Europe/Zurich')::date + 80, now() - interval '1 hour', x.v::uuid, 'sans_contact', x.u::jsonb
+select x.p::uuid, 'plus_tard', '{}', null, (now() at time zone 'Europe/Zurich')::date + 80, now() - least(interval '1 hour', (now() - :debut_du_jour) / 2), x.v::uuid, 'sans_contact', x.u::jsonb
 from (values
   ('00000000-0000-4000-8000-000000008201', '00000000-0000-4000-8000-0000000084f1', null),
   ('00000000-0000-4000-8000-000000008202', '00000000-0000-4000-8000-0000000084f1', null),
@@ -49,10 +52,10 @@ from (values
   ('00000000-0000-4000-8000-000000008208', '00000000-0000-4000-8000-0000000084f5', null),
   ('00000000-0000-4000-8000-000000008209', '00000000-0000-4000-8000-0000000084f6', null)) x(p, v, u);
 -- Nouveau chemin (comme tri_mettre_de_cote l'écrit) : W sur R6 et R7, pour A et B.
-insert into public.triage_visas (id, regle, n, decided_at) values ('00000000-0000-4000-8000-0000000084e1', 'sans_contact', 2, now() - interval '1 hour');
+insert into public.triage_visas (id, regle, n, decided_at) values ('00000000-0000-4000-8000-0000000084e1', 'sans_contact', 2, now() - least(interval '1 hour', (now() - :debut_du_jour) / 2));
 insert into public.project_company_triage (project_id, company_id, decision, snooze_until, liasse, liasse_regle, geste, geste_n, origine, decided_at)
 select p::uuid, c::uuid, 'plus_tard', (now() at time zone 'Europe/Zurich')::date + 80, '00000000-0000-4000-8000-0000000084e1', 'sans_contact',
-  '00000000-0000-4000-8000-0000000084e1', 4, 'entreprise', now() - interval '1 hour'
+  '00000000-0000-4000-8000-0000000084e1', 4, 'entreprise', now() - least(interval '1 hour', (now() - :debut_du_jour) / 2)
 from unnest(array['00000000-0000-4000-8000-000000008206','00000000-0000-4000-8000-000000008207']) p,
      unnest(array['00000000-0000-4000-8000-0000000081a0','00000000-0000-4000-8000-0000000081b0']) c;
 select public.tri_resumer('00000000-0000-4000-8000-000000008206'), public.tri_resumer('00000000-0000-4000-8000-000000008207') \g /dev/null
@@ -125,7 +128,7 @@ $$;
 -- de l'ancien Tri), puis effacé : refusé (55000), rien n'est perdu.
 reset role;
 insert into public.project_triage (project_id, decision, company_ids, snooze_until, decided_at, liasse, liasse_regle)
-select '00000000-0000-4000-8000-000000008209', 'plus_tard', '{}', (now() at time zone 'Europe/Zurich')::date + 80, now() - interval '1 hour',
+select '00000000-0000-4000-8000-000000008209', 'plus_tard', '{}', (now() at time zone 'Europe/Zurich')::date + 80, now() - least(interval '1 hour', (now() - :debut_du_jour) / 2),
   '00000000-0000-4000-8000-0000000084f6', 'sans_contact'
 on conflict (project_id) do nothing;
 set local role authenticated;
@@ -211,12 +214,19 @@ reset role;
 
 -- La collecte de ce matin : en_cours, en_erreur après deux heures, la première tâche qui a collecté reste celle du jour.
 create temp table t_m on commit drop as select (now() at time zone 'Europe/Zurich')::date::timestamp at time zone 'Europe/Zurich' as m;
+-- « Il y a p_age », sans jamais passer la veille ni changer l'ordre : à plus d'une heure du début du jour de Zurich, l'heure
+-- exacte ; avant, les âges (une heure au plus) sont ramenés en proportion entre minuit et maintenant.
+create function pg_temp.il_y_a(p_age interval) returns timestamptz language sql as $f$
+  select case when now() - x.m >= interval '1 hour' then now() - p_age
+    else x.m + (now() - x.m) * (1 - least(extract(epoch from p_age) / 3600, 1)) end
+  from t_m x
+$f$;
 create function pg_temp.matin(p_etat text, p_age interval, p_sources text) returns uuid language plpgsql as $f$
 declare
   v_id uuid := gen_random_uuid();
 begin
   insert into public.jobs (id, type, status, payload, result, created_at)
-  values (v_id, 'daily', p_etat, '{"matin": true}', '{"started": []}', greatest((select m from t_m) + interval '1 second', now() - p_age));
+  values (v_id, 'daily', p_etat, '{"matin": true}', '{"started": []}', pg_temp.il_y_a(p_age));
   insert into public.jobs (type, status, payload, created_at)
   select 'collect', s, jsonb_build_object('sources', jsonb_build_array('simap'), 'daily', v_id), now()
   from unnest(string_to_array(p_sources, ',')) s where p_sources is not null;
@@ -254,7 +264,7 @@ $$;
 create function pg_temp.a_la_main(p_etat text, p_age interval, p_sources text) returns timestamptz language plpgsql as $f$
 declare
   v_id uuid := gen_random_uuid();
-  v_at timestamptz := greatest((select m from t_m) + interval '2 seconds', now() - p_age);
+  v_at timestamptz := pg_temp.il_y_a(p_age);
 begin
   insert into public.jobs (id, type, status, payload, result, created_at) values (v_id, 'daily', p_etat, '{}', '{"started": []}', v_at);
   insert into public.jobs (type, status, payload, created_at)
@@ -273,7 +283,7 @@ begin
   perform pg_temp.matin('error', interval '20 minutes', null);
   assert (select etat from public.collecte_du_matin()) = 'en_erreur', 'matin en erreur';
   -- Une seule source relancée à la main : pas assez.
-  insert into public.jobs (type, status, payload, created_at) values ('collect', 'done', '{"sources": ["simap"]}', now() - interval '5 minutes');
+  insert into public.jobs (type, status, payload, created_at) values ('collect', 'done', '{"sources": ["simap"]}', pg_temp.il_y_a(interval '5 minutes'));
   assert (select etat from public.collecte_du_matin()) = 'en_erreur', 'une source à la main : toujours en erreur';
   -- Une collecte complète encore en cours, ou finie avec toutes ses sources en erreur : toujours en erreur.
   perform pg_temp.a_la_main('running', interval '5 minutes', null);
@@ -306,7 +316,7 @@ begin
   -- Le matin arrêté, ou fait : une collecte à la main n'y change rien.
   delete from public.jobs where type in ('daily', 'collect') and created_at >= m;
   insert into public.jobs (type, status, payload, result, created_at)
-  values ('daily', 'done', '{"matin": true}', '{"skipped": "Collecte du matin arrêtée"}', greatest(m + interval '1 second', now() - interval '20 minutes'));
+  values ('daily', 'done', '{"matin": true}', '{"skipped": "Collecte du matin arrêtée"}', pg_temp.il_y_a(interval '20 minutes'));
   perform pg_temp.a_la_main('done', interval '5 minutes', 'done');
   assert (select etat from public.collecte_du_matin()) = 'arretee', 'matin arrêté, à la main : arretee';
   -- Aucune tâche du matin, une collecte à la main : pas_encore.

@@ -20,7 +20,7 @@ insert into public.quotes (id, company_id, title, description, status, positions
   sent_at, sent_version, sent_channel, accept_token_hash, accept_until, accepted_at, accepted_name, accepted_version, outcome, outcome_amount) values
   ('00000000-0000-4000-8000-0000000fd0a1', '00000000-0000-4000-8000-00000000fda0', '[Essai] signé', '[Essai]', 'done',
    '[{"unit_price": 100, "quantity": 1}]', 100, 1, '00000000-0000-4000-8000-00000000fd11', '[Essai] Client',
-   now() - interval '2 days', 1, 'lien', repeat('a', 64), current_date + 20, now() - interval '1 day', '[Essai] Client', 1, 'gagne', 100),
+   ((now() at time zone 'Europe/Zurich') - interval '2 days') at time zone 'Europe/Zurich', 1, 'lien', repeat('a', 64), (now() at time zone 'Europe/Zurich')::date + 20, ((now() at time zone 'Europe/Zurich') - interval '1 day') at time zone 'Europe/Zurich', '[Essai] Client', 1, 'gagne', 100),
   ('00000000-0000-4000-8000-0000000fd0b1', '00000000-0000-4000-8000-00000000fda0', '[Essai] prêt', '[Essai]', 'done',
    '[{"unit_price": 50, "quantity": 2}, {"unit_price": null, "option": true}]', 100, 3, null, '[Essai] Client',
    null, null, null, null, null, null, null, null, null, null),
@@ -29,9 +29,9 @@ insert into public.quotes (id, company_id, title, description, status, positions
    null, null, null, null, null, null, null, null, null, null),
   ('00000000-0000-4000-8000-0000000fd0d1', '00000000-0000-4000-8000-00000000fda0', '[Essai] envoyé', '[Essai]', 'done',
    '[{"unit_price": 80, "quantity": 1}]', 80, 1, null, '[Essai] Client',
-   now() - interval '3 days', 1, 'lien', repeat('d', 64), current_date + 20, null, null, null, 'devis', 80);
+   ((now() at time zone 'Europe/Zurich') - interval '3 days') at time zone 'Europe/Zurich', 1, 'lien', repeat('d', 64), (now() at time zone 'Europe/Zurich')::date + 20, null, null, null, 'devis', 80);
 insert into public.quote_acceptances (quote_id, quote_version, accepted_at, accepted_name, consent_text, signature_png, accept_token_hash) values
-  ('00000000-0000-4000-8000-0000000fd0a1', 1, now() - interval '1 day', '[Essai] Client', '[Essai] J''accepte.', '\x89504e47', repeat('a', 64));
+  ('00000000-0000-4000-8000-0000000fd0a1', 1, ((now() at time zone 'Europe/Zurich') - interval '1 day') at time zone 'Europe/Zurich', '[Essai] Client', '[Essai] J''accepte.', '\x89504e47', repeat('a', 64));
 insert into public.quote_sent_pdfs (quote_id, accept_token_hash, file_name, pdf) values
   ('00000000-0000-4000-8000-0000000fd0a1', repeat('a', 64), '[Essai] signé.pdf', '\x25504446'),
   ('00000000-0000-4000-8000-0000000fd0d1', repeat('d', 64), '[Essai] envoyé.pdf', '\x25504446');
@@ -42,7 +42,7 @@ create function pg_temp.serveur() returns void language sql as $f$
   select set_config('request.jwt.claims', '{"role":"service_role"}', true) $f$;
 create function pg_temp.reserver(q uuid, v integer) returns timestamptz language sql as $f$
   select public.reserver_envoi_devis(q, v, 'client@exemple.local', '[Essai] Devis', '[Essai] texte', '<p>[Essai]</p>',
-    repeat('9', 64), '[Essai] jeton', current_date + 30, '\x25504446', '[Essai].pdf') $f$;
+    repeat('9', 64), '[Essai] jeton', (now() at time zone 'Europe/Zurich')::date + 30, '\x25504446', '[Essai].pdf') $f$;
 
 -- =====================================================================================================================
 -- 1. Le devis signé : verrouillé pour l'équipe comme pour le serveur ; le suivi reste permis.
@@ -56,8 +56,8 @@ begin
     assert sqlerrm = 'Ce devis est signé : il ne peut plus être modifié. Faites-en une copie pour le corriger.', sqlerrm; end;
   begin update public.quotes set positions = '[]', version = 2 where id = s; assert false, 'membre : postes';
   exception when sqlstate 'YZ010' then null; end;
-  update public.quotes set outcome_note = '[Essai] note', next_action_on = current_date + 3, outcome = 'gagne',
-    outcome_amount = 120, client_phone = '021 000 00 00', works_start_on = current_date + 30, show_site = false where id = s;
+  update public.quotes set outcome_note = '[Essai] note', next_action_on = (now() at time zone 'Europe/Zurich')::date + 3, outcome = 'gagne',
+    outcome_amount = 120, client_phone = '021 000 00 00', works_start_on = (now() at time zone 'Europe/Zurich')::date + 30, show_site = false where id = s;
   assert (select outcome_note = '[Essai] note' and outcome_amount = 120 from public.quotes where id = s), 'suivi permis';
   begin delete from public.quotes where id = s; assert false, 'membre : suppression';
   exception when sqlstate 'YZ010' then assert sqlerrm = 'Ce devis est signé : il ne peut pas être supprimé.', sqlerrm; end;
@@ -75,7 +75,7 @@ begin
   exception when sqlstate 'YZ010' then null; end;
   begin update public.quotes set accepted_name = '[Essai] Autre' where id = s; assert false, 'serveur : signature réécrite';
   exception when sqlstate 'YZ010' then null; end;
-  begin update public.quotes set accept_until = current_date + 90 where id = s; assert false, 'serveur : lien prolongé';
+  begin update public.quotes set accept_until = (now() at time zone 'Europe/Zurich')::date + 90 where id = s; assert false, 'serveur : lien prolongé';
   exception when sqlstate 'YZ010' then null; end;
   begin delete from public.quotes where id = s; assert false, 'serveur : suppression';
   exception when sqlstate 'YZ010' then null; end;
@@ -131,8 +131,8 @@ $$;
 insert into public.quotes (id, company_id, title, description, status, positions, total, version, client_name,
   sent_at, sent_version, sent_channel, accept_token_hash, accept_until, accepted_at, accepted_name, accepted_version, outcome) values
   ('00000000-0000-4000-8000-0000000fd0e1', '00000000-0000-4000-8000-00000000fda0', '[Essai] signé puis renvoyé', '[Essai]', 'done',
-   '[{"unit_price": 60, "quantity": 1}]', 60, 2, '[Essai] Client', now() - interval '1 day', 2, 'lien', repeat('f', 64),
-   current_date + 20, now() - interval '5 days', '[Essai] Client', 1, 'devis');
+   '[{"unit_price": 60, "quantity": 1}]', 60, 2, '[Essai] Client', ((now() at time zone 'Europe/Zurich') - interval '1 day') at time zone 'Europe/Zurich', 2, 'lien', repeat('f', 64),
+   (now() at time zone 'Europe/Zurich')::date + 20, ((now() at time zone 'Europe/Zurich') - interval '5 days') at time zone 'Europe/Zurich', '[Essai] Client', 1, 'devis');
 do $$
 begin
   assert public.accept_quote_signed('00000000-0000-4000-8000-0000000fd0e1', 2, repeat('f', 64), now(), '[Essai] Client', null, 64.85,
@@ -241,7 +241,7 @@ declare n constant uuid := '00000000-0000-4000-8000-0000000fd0b1';
 begin
   -- Confirmé (comme enregistrer) : l'envoi noté, la réservation retirée ; le journal garde la version partie.
   update public.quotes set sent_at = now(), sent_version = 3, sent_channel = 'email', sent_to = 'client@exemple.local',
-    sent_subject = '[Essai] Devis', accept_token_hash = repeat('9', 64), accept_until = current_date + 30 where id = n;
+    sent_subject = '[Essai] Devis', accept_token_hash = repeat('9', 64), accept_until = (now() at time zone 'Europe/Zurich')::date + 30 where id = n;
   delete from public.quote_send_reservations where quote_id = n;
 end;
 $$;

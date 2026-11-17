@@ -19,23 +19,23 @@ insert into public.architects (id, name, name_key) values ('00000000-0000-4000-8
 insert into public.quotes (id, company_id, title, description, status, positions, total, version, client_name,
   sent_at, sent_version, sent_channel, accept_token_hash, accept_until, accepted_at, accepted_name, accepted_version, outcome, next_action_on) values
   ('00000000-0000-4000-8000-0000000fe0a1', '00000000-0000-4000-8000-00000000fea0', '[Essai] signé', '[Essai]', 'done',
-   '[{"unit_price": 100, "quantity": 1}]', 100, 1, '[Essai] Client', now() - interval '2 days', 1, 'lien', repeat('a', 64),
-   current_date + 20, now() - interval '1 day', '[Essai] Client', 1, 'gagne', null),
+   '[{"unit_price": 100, "quantity": 1}]', 100, 1, '[Essai] Client', ((now() at time zone 'Europe/Zurich') - interval '2 days') at time zone 'Europe/Zurich', 1, 'lien', repeat('a', 64),
+   (now() at time zone 'Europe/Zurich')::date + 20, ((now() at time zone 'Europe/Zurich') - interval '1 day') at time zone 'Europe/Zurich', '[Essai] Client', 1, 'gagne', null),
   ('00000000-0000-4000-8000-0000000fe0b1', '00000000-0000-4000-8000-00000000fea0', '[Essai] à renvoyer', '[Essai]', 'done',
-   '[{"unit_price": 100, "quantity": 1}]', 100, 2, '[Essai] Client', now() - interval '5 days', 1, 'lien', repeat('b', 64),
-   current_date + 20, null, null, null, 'devis', current_date - 1),
+   '[{"unit_price": 100, "quantity": 1}]', 100, 2, '[Essai] Client', ((now() at time zone 'Europe/Zurich') - interval '5 days') at time zone 'Europe/Zurich', 1, 'lien', repeat('b', 64),
+   (now() at time zone 'Europe/Zurich')::date + 20, null, null, null, 'devis', (now() at time zone 'Europe/Zurich')::date - 1),
   ('00000000-0000-4000-8000-0000000fe0c1', '00000000-0000-4000-8000-00000000fea0', '[Essai] à renvoyer, prix manquant', '[Essai]', 'done',
-   '[{"unit_price": null, "quantity": 1}]', 0, 3, '[Essai] Client', now() - interval '5 days', 2, 'email', repeat('c', 64),
-   current_date + 20, null, null, null, 'devis', current_date - 1),
+   '[{"unit_price": null, "quantity": 1}]', 0, 3, '[Essai] Client', ((now() at time zone 'Europe/Zurich') - interval '5 days') at time zone 'Europe/Zurich', 2, 'email', repeat('c', 64),
+   (now() at time zone 'Europe/Zurich')::date + 20, null, null, null, 'devis', (now() at time zone 'Europe/Zurich')::date - 1),
   ('00000000-0000-4000-8000-0000000fe0d1', '00000000-0000-4000-8000-00000000fea0', '[Essai] envoi en suspens', '[Essai]', 'done',
    '[{"unit_price": 100, "quantity": 1}]', 100, 1, '[Essai] Client', null, null, null, null, null, null, null, null, null, null),
   ('00000000-0000-4000-8000-0000000fe0e1', '00000000-0000-4000-8000-00000000fea0', '[Essai] relance due', '[Essai]', 'done',
-   '[{"unit_price": 100, "quantity": 1}]', 100, 1, '[Essai] Client', now() - interval '5 days', 1, 'lien', repeat('e', 64),
-   current_date + 20, null, null, null, 'devis', current_date - 1);
+   '[{"unit_price": 100, "quantity": 1}]', 100, 1, '[Essai] Client', ((now() at time zone 'Europe/Zurich') - interval '5 days') at time zone 'Europe/Zurich', 1, 'lien', repeat('e', 64),
+   (now() at time zone 'Europe/Zurich')::date + 20, null, null, null, 'devis', (now() at time zone 'Europe/Zurich')::date - 1);
 insert into public.quote_send_reservations (quote_id, version, recipient, subject, text_body, html_body, accept_token_hash,
   token_encrypted, accept_until, pdf, file_name)
 values ('00000000-0000-4000-8000-0000000fe0d1', 1, 'client@exemple.local', '[Essai]', '[Essai]', '<p>[Essai]</p>', repeat('d', 64),
-  '[Essai]', current_date + 30, '\x25504446', '[Essai].pdf');
+  '[Essai]', (now() at time zone 'Europe/Zurich')::date + 30, '\x25504446', '[Essai].pdf');
 
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"e5b20000-0000-4000-8000-00000000fe01","role":"authenticated"}', true) \g /dev/null
@@ -140,7 +140,7 @@ begin
   assert (g ->> 'devis_a_envoyer')::int = 1 and (g ->> 'devis_a_completer')::int = 1 and (g ->> 'relances')::int = 1,
     format('chiffres : %s', g);
   -- L'accueil : la même règle.
-  select coalesce(jsonb_object_agg(x.id, x.kind), '{}') into g from public.day_gestures(current_date, e) x
+  select coalesce(jsonb_object_agg(x.id, x.kind), '{}') into g from public.day_gestures((now() at time zone 'Europe/Zurich')::date, e) x
   where x.id in ('00000000-0000-4000-8000-0000000fe0b1', '00000000-0000-4000-8000-0000000fe0c1', '00000000-0000-4000-8000-0000000fe0d1',
                  '00000000-0000-4000-8000-0000000fe0e1');
   assert g = '{"00000000-0000-4000-8000-0000000fe0b1": "devis_pret", "00000000-0000-4000-8000-0000000fe0c1": "devis_pret",

@@ -26,7 +26,7 @@ where created_at = now() and name like '[Essai]%';
 insert into public.projects (id, source, source_ref, kind, canton, commune, title, inquiry_end, offer_deadline)
 select x.id::uuid, 'vd_camac', '[Essai] crochets ' || x.n, x.kind, 'VD', 'Morges', '[Essai] crochets ' || x.n,
   case when x.kind = 'enquete' then (now() at time zone 'Europe/Zurich')::date + 20 end,
-  case when x.kind = 'appel_offres' then now() + interval '20 days' end
+  case when x.kind = 'appel_offres' then ((now() at time zone 'Europe/Zurich') + interval '20 days') at time zone 'Europe/Zurich' end
 from (values ('00000000-0000-4000-8000-000000009601', 'E1', 'enquete'), ('00000000-0000-4000-8000-000000009602', 'E2', 'enquete'),
              ('00000000-0000-4000-8000-000000009603', 'E3', 'enquete'), ('00000000-0000-4000-8000-000000009604', 'O', 'appel_offres')) as x(id, n, kind);
 insert into public.project_company_triage (project_id, company_id, decision, geste, origine)
