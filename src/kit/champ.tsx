@@ -49,6 +49,12 @@ export function Champ({ label, aide, erreur, className, id: idDonne, ...props }:
   );
 }
 
+/**
+ * Assez de lignes pour lire un texte entier sans défiler dans le champ (une lettre, une relance) : sur téléphone, une ligne
+ * remise en fin de texte (« Remettre le lien ») restait cachée sous le bord du champ.
+ */
+export const lignesPourLire = (t: string) => Math.min(28, Math.max(5, t.split("\n").length + Math.ceil(t.length / 46)));
+
 /** Zone de texte sur plusieurs lignes (message, note), même bord que Champ. */
 export function ZoneTexte({
   label,
