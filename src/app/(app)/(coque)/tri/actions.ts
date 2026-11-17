@@ -11,6 +11,7 @@ import { UUID_RE, isIsoDay } from "@/lib/validation";
 import { phraseErreurTri } from "@/triage/erreurs";
 import {
   annulerGesteTri,
+  gesteDejaDefait,
   deciderTri,
   mettreDeCoteTri,
   attenduDe,
@@ -505,7 +506,10 @@ export async function undoDecision(value: TriageUndo, options?: { garderLettresD
   const r = await annulerGesteTri(supabase, undo.geste);
   if (!r.ok) {
     revalidateTriage(undo.projectId);
-    return { error: r.code === "P0002" ? DEJA_ANNULE : r.error };
+    // Un refus arrivé sans code (refus accentué de la base) : plus aucune ligne à ce geste, c'est « déjà annulé » (P0002),
+    // jamais l'échec générique.
+    const deja = r.code === "P0002" || (!r.code && (await gesteDejaDefait(supabase, undo.geste)));
+    return { error: deja ? DEJA_ANNULE : r.error };
   }
   await defaireAutour(supabase, undo, gardees, garder);
   revalidateTriage(undo.projectId);
