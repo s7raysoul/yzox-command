@@ -49,3 +49,20 @@ test("abandonner : refusé pour un devis signé ou déjà perdu ; annulation ref
   assert.deepEqual(await annulerAbandon(fausseBase(envoye()), Q, avant), { error: "Ce devis a changé entre-temps : rien n'a été annulé." });
   assert.deepEqual(await annulerAbandon(fausseBase(envoye()), Q, { ...avant, outcome: "gagne" }), { error: "Annulation impossible." });
 });
+
+test("abandonner un devis pas encore envoyé, puis « Le remettre en cours » : il revient À finir ; un devis parti revient Envoyé", async () => {
+  const { remettreDevisEnCours } = await import("./abandon");
+  const pasEnvoye: Ligne = { ...envoye(), outcome: null, sent_at: null, next_action_on: null };
+  const r = await abandonnerDevis(fausseBase(pasEnvoye), Q, "Le client a renoncé (Essai)");
+  assert.ok("avant" in r);
+  assert.equal(pasEnvoye.outcome, "perdu");
+  assert.deepEqual(await remettreDevisEnCours(fausseBase(pasEnvoye), Q), { companyId: "c1", envoye: false });
+  assert.deepEqual([pasEnvoye.outcome, pasEnvoye.lost_reason], [null, null]);
+
+  const parti: Ligne = { ...envoye(), outcome: "perdu", lost_reason: "Trop cher (Essai)", sent_at: "2026-11-10T10:00:00Z" };
+  assert.deepEqual(await remettreDevisEnCours(fausseBase(parti), Q), { companyId: "c1", envoye: true });
+  assert.deepEqual([parti.outcome, parti.lost_reason, parti.next_action_on], ["devis", null, null]);
+
+  assert.deepEqual(await remettreDevisEnCours(fausseBase({ ...envoye(), outcome: "devis" }), Q), { error: "Ce devis n'est pas classé perdu." });
+  assert.deepEqual(await remettreDevisEnCours(fausseBase({ ...envoye(), outcome: "perdu", accepted_at: "2026-11-12T10:00:00Z" }), Q), { error: DEVIS_SIGNE });
+});

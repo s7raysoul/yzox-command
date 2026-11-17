@@ -16,7 +16,7 @@ import {
   type ClientSaisi,
   type FicheDuCarnet,
 } from "@/quotes/carnet";
-import { abandonnerDevis, annulerAbandon, type AvantAbandon } from "@/quotes/abandon";
+import { abandonnerDevis, annulerAbandon, remettreDevisEnCours, type AvantAbandon } from "@/quotes/abandon";
 import { copierDevis } from "@/quotes/copie";
 import { lireLesDevisParEtat, type DevisParEtat } from "@/quotes/par-etat";
 import { avecPrix, avecReponse, corrigerLesPostes, ecarterQuestion, enOption, reglerLeDevis, sansLePoste } from "@/quotes/postes";
@@ -356,4 +356,17 @@ export async function proposerLEnvoi(quoteId: string): Promise<{ error?: string;
   const { supabase } = await requireUser();
   const r = await proposerEnvoi(supabase, String(quoteId));
   return "error" in r ? { error: r.error } : { proposition: r };
+}
+
+/**
+ * « Le remettre en cours » pour tout devis perdu non signé, envoyé ou pas : un devis parti revient « Envoyé » (relance à
+ * dater), un devis jamais parti revient « À finir ». La raison de l'abandon est effacée.
+ */
+export async function remettreLeDevisEnCours(quoteId: string): Promise<ResultatDevis> {
+  const { supabase } = await requireUser();
+  const r = await remettreDevisEnCours(supabase, String(quoteId));
+  if ("error" in r) return { error: r.error };
+  rafraichir(r.companyId, String(quoteId));
+  revalidatePath("/suivi");
+  return { message: r.envoye ? "Le devis revient parmi les devis envoyés." : "Le devis revient parmi les devis à finir." };
 }

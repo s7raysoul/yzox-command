@@ -58,3 +58,27 @@ export async function annulerAbandon(supabase: Client, quoteId: string, avant: A
   if (!data?.length) return { error: "Ce devis a changé entre-temps : rien n'a été annulé." };
   return { companyId: data[0].company_id };
 }
+
+/**
+ * « Le remettre en cours » pour tout devis perdu, envoyé ou non (pas seulement juste après l'abandon, sans `avant`) : un
+ * devis parti revient « Devis envoyé » (sans date de relance : à dater), un devis jamais parti revient « À finir ». La
+ * raison de l'abandon est effacée. Jamais un devis signé (en ligne ou sur papier).
+ */
+export async function remettreDevisEnCours(supabase: Client, quoteId: string): Promise<{ error: string } | { companyId: string; envoye: boolean }> {
+  if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
+  const { data: q } = await supabase.from("quotes").select("company_id, outcome, sent_at, accepted_at").eq("id", quoteId).maybeSingle();
+  if (!q) return { error: "Devis introuvable." };
+  if (estSigne(q)) return { error: DEVIS_SIGNE };
+  if (q.outcome !== "perdu") return { error: "Ce devis n'est pas classé perdu." };
+  const envoye = q.sent_at !== null;
+  const { data, error } = await supabase
+    .from("quotes")
+    .update({ outcome: envoye ? "devis" : null, outcome_updated_at: new Date().toISOString(), lost_reason: null, next_action_on: null })
+    .eq("id", quoteId)
+    .eq("outcome", "perdu")
+    .is("accepted_at", null)
+    .select("id");
+  if (error) return { error: phraseDuRefus(error) ?? "Enregistrement impossible. Réessayez." };
+  if (!data?.length) return { error: "Ce devis a changé entre-temps : rechargez la page." };
+  return { companyId: q.company_id, envoye };
+}
