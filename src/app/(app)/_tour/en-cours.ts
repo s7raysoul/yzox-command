@@ -55,7 +55,33 @@ export function reprendre(e: EtatTour, disponibles: ReadonlySet<string>): EtatTo
   return { ...e, cles: [...vues, ...aVenir] };
 }
 
+/**
+ * Arrivé à la carte groupée (après la dernière carte) : le tour fini est gardé à part, pour y revenir depuis la page d'un
+ * chantier de la liste (ergonome 2, N5) ; sans cela, le retour recomposait un tour. Effacé quand la carte groupée a eu sa réponse.
+ */
+export const PREFIXE_GROUPEE = "tour:groupee:";
+
+export const cleGroupee = (jour: string, choix: string | null) => `${PREFIXE_GROUPEE}${jour}:${choix ?? "toutes"}`;
+
+/** Lit le tour gardé à la carte groupée : fini (toutes ses cartes vues) ou vide (la seule carte groupée) ; sinon null. */
+export function lireGroupee(brut: string | null | undefined): EtatTour | null {
+  if (!brut) return null;
+  try {
+    const v = JSON.parse(brut) as Record<string, unknown> | null;
+    if (!v || typeof v !== "object") return null;
+    const cles = listeDeCles(v.cles);
+    const decidees = listeDeCles(v.decidees);
+    const passees = listeDeCles(v.passees);
+    if (!cles || !decidees || !passees || v.position !== cles.length) return null;
+    return { cles, position: cles.length, decidees, passees };
+  } catch {
+    return null;
+  }
+}
+
 /** Les clés d'un autre jour, à effacer (le stockage ne grossit jamais). */
 export function clesEnCoursAnciennes(cles: readonly string[], jour: string): string[] {
-  return cles.filter((k) => k.startsWith(PREFIXE_EN_COURS) && !k.startsWith(`${PREFIXE_EN_COURS}${jour}:`));
+  return cles.filter((k) =>
+    [PREFIXE_EN_COURS, PREFIXE_GROUPEE].some((p) => k.startsWith(p) && !k.startsWith(`${p}${jour}:`)),
+  );
 }

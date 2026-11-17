@@ -101,7 +101,8 @@ test("tour : un geste ou « Passer » mène à la suivante ; « Passer » n'est 
   e = passer(e, "b");
   assert.equal(courante(e), "c");
   assert.equal(texteAvancement(e), "3 sur 3");
-  assert.deepEqual(traits(e), ["fait", "fait", "courant"]);
+  // Une passée n'a pas la couleur d'une décision (ergonome 2, N12).
+  assert.deepEqual(traits(e), ["fait", "passe", "courant"]);
   // Un geste arrivé pour une autre décision que celle montrée (un double appui) ne fait rien.
   assert.equal(apresGeste(e, "a"), e);
   e = apresGeste(e, "c");
@@ -119,6 +120,7 @@ test("tour : la fin dit ce qui reste, avec le nombre de Nouveau, et les décisio
     passees: null,
     reussi: true,
     continuer: null,
+    pressent: false,
   });
   assert.equal(texteFin({ reste: 1, decidees: 1, passees: 1 }).texte, "Il reste 1 chantier à trier, sans urgence. Il attend dans la liste.");
   assert.equal(texteFin({ reste: 1, decidees: 1, passees: 1 }).passees, "1 chantier passé : il reviendra au tour de demain.");
@@ -222,16 +224,16 @@ test("tour : la fin dit ce qui a vraiment été fait, et ce qui presse encore", 
   assert.deepEqual([rien.titre, rien.reussi, rien.passees], ["Rien n'a été décidé.", false, "12 chantiers passés : ils reviendront au tour de demain."]);
   const partie = texteFin({ reste: 5, decidees: 3, passees: 2, presses: 14, aMontrer: 12 });
   assert.equal(partie.titre, "3 décisions prises sur 5.");
-  assert.equal(partie.texte, "Il en reste 14 qui pressent.");
-  assert.equal(partie.continuer, "Continuer : les 12 suivantes");
+  assert.equal(partie.texte, "14 chantiers ferment encore d'ici après-demain (les 2 passés compris).");
+  assert.equal(partie.continuer, "Continuer : 12 chantiers de plus");
   assert.equal(partie.reussi, true);
   // Tout décidé mais il en reste : jamais « Le plus pressé est fait ».
   const reste = texteFin({ reste: 5, decidees: 12, passees: 0, presses: 183, aMontrer: 183 });
-  assert.deepEqual([reste.titre, reste.texte, reste.continuer], ["12 décisions prises.", "Il en reste 183 qui pressent.", "Continuer : les 12 suivantes"]);
-  assert.equal(texteFin({ reste: 5, decidees: 4, passees: 0, presses: 1, aMontrer: 1 }).continuer, "Continuer : la suivante");
+  assert.deepEqual([reste.titre, reste.texte, reste.continuer], ["12 décisions prises.", "183 chantiers ferment encore d'ici après-demain.", "Continuer : 12 chantiers de plus"]);
+  assert.equal(texteFin({ reste: 5, decidees: 4, passees: 0, presses: 1, aMontrer: 1 }).continuer, "Continuer : 1 chantier de plus");
   // Il en reste, mais seulement des passées du jour : pas de « Continuer ».
   const passees = texteFin({ reste: 5, decidees: 2, passees: 3, presses: 3, aMontrer: 0 });
-  assert.deepEqual([passees.texte, passees.continuer], ["Il en reste 3 qui pressent. Vous les avez passés aujourd'hui.", null]);
+  assert.deepEqual([passees.texte, passees.continuer], ["3 chantiers ferment encore d'ici après-demain. Vous les avez passés aujourd'hui.", null]);
   // Plus rien de pressé : alors seulement.
   assert.equal(texteFin({ reste: 5, decidees: 4, passees: 0, presses: 0, aMontrer: 0 }).titre, "Le plus pressé est fait.");
 });
@@ -273,7 +275,8 @@ test("tour : composé sans les passées du jour, douze au plus, et ce qui reste 
 test("carte groupée : le nombre, pour qui, deux temps au-delà de vingt, la liste qui se replie", () => {
   const t = texteGroupe(53, { pour: "toutes vos entreprises", montrees: 50 });
   assert.equal(t.nombre, "53");
-  assert.equal(t.detail, "chantiers pressés notés 2 sur 5 ou moins, pour toutes vos entreprises");
+  assert.equal(t.detail, "chantiers qui ferment d'ici après-demain, notés 2 sur 5 ou moins pour chacune de vos entreprises");
+  assert.equal(texteGroupe(124, { pour: "Charpente", montrees: 50 }).detail, "chantiers qui ferment d'ici après-demain, notés 2 sur 5 ou moins pour Charpente");
   assert.equal(t.confirmer, "Confirmer : écarter les 53");
   assert.equal(t.non, "Les laisser dans la liste");
   assert.equal(t.liste, "Voir la liste");
@@ -302,14 +305,14 @@ test("fin : l'écart groupé se dit à part, jamais mêlé aux cartes (« 53 dé
   const seul = texteFin({ reste: 5, decidees: 0, passees: 12, presses: 142, aMontrer: 130, malNotesEcartes: 53 });
   assert.equal(seul.titre, "53 chantiers notés 2 sur 5 ou moins écartés.");
   assert.equal(seul.reussi, true);
-  assert.equal(seul.continuer, "Continuer : les 12 suivantes");
+  assert.equal(seul.continuer, "Continuer : 12 chantiers de plus");
   const avec = texteFin({ reste: 5, decidees: 2, passees: 10, presses: 140, aMontrer: 128, malNotesEcartes: 1 });
   assert.equal(avec.titre, "2 décisions prises sur 12.");
-  assert.equal(avec.texte, "1 chantier noté 2 sur 5 ou moins écarté. Il en reste 140 qui pressent.");
+  assert.equal(avec.texte, "1 chantier noté 2 sur 5 ou moins écarté. 140 chantiers ferment encore d'ici après-demain (les 12 passés compris).");
   // Écart groupé annulé : il ne compte plus ; les chantiers sont de nouveau dans la liste.
   const annule = texteFin({ reste: 5, decidees: 0, passees: 12, presses: 142, aMontrer: 130, malNotesEcartes: 0, malNotesLaisses: 53 });
   assert.equal(annule.titre, "Rien n'a été décidé.");
-  assert.equal(annule.texte, "Il en reste 142 qui pressent. 53 chantiers notés 2 sur 5 ou moins restent dans la liste.");
+  assert.equal(annule.texte, "142 chantiers ferment encore d'ici après-demain (les 12 passés compris). 53 chantiers notés 2 sur 5 ou moins restent dans la liste.");
 });
 
 // Relecteur (lot 6), point 1 : une relecture manquée après un geste ne remonte pas l'écran.
@@ -323,4 +326,101 @@ test("tour : la clé de l'écran ne change pas quand une relecture manque", asyn
   assert.match(page, /const jour = tour\?\.jour \?\? todayZurich\(\);/);
   assert.match(page, /key=\{cleEcranTour\(jour, choix\?\.id \?\? null\)\}/);
   assert.doesNotMatch(page, /tour\?\.jour \?\? ""/);
+});
+
+
+// ——— Dernier tour de corrections (relecteur et ergonome 2) ———
+
+test("tour vide parce que tout a été passé aujourd'hui : pas « Rien de pressé », et de quoi les revoir (relecteur, point 2)", async () => {
+  const { texteFin } = await import("./tour");
+  // 5 bons, tous passés aujourd'hui : le tour se compose vide.
+  const tous = texteFin({ reste: 40, passees: 0, presses: 5, aMontrer: 0, vide: true });
+  assert.equal(tous.titre, "Vous les avez passés aujourd'hui.");
+  assert.equal(tous.texte, "5 chantiers ferment encore d'ici après-demain.");
+  assert.equal(tous.pressent, true);
+  assert.equal(texteFin({ reste: 40, passees: 0, presses: 1, aMontrer: 0, vide: true }).titre, "Vous l'avez passé aujourd'hui.");
+  // Vraiment rien de pressé : la phrase d'avant.
+  assert.equal(texteFin({ reste: 40, passees: 0, presses: 0, aMontrer: 0, vide: true }).titre, "Rien de pressé aujourd'hui.");
+});
+
+test("carte groupée : la note de l'entreprise choisie, jamais celle d'une autre ; « Toutes » : la meilleure, au mieux (ergonome 2, point 5)", async () => {
+  const { noteDansLaGroupee } = await import("./tour");
+  const notes = [
+    { entreprise: "chauffage", nomCourt: "Chauffage", note: 5 },
+    { entreprise: "charpente", nomCourt: "Charpente", note: 1 },
+    { entreprise: "carrelage", nomCourt: "Carrelage", note: null },
+  ];
+  const pourCharpente = noteDansLaGroupee(notes, "charpente");
+  assert.deepEqual([pourCharpente?.note.nomCourt, pourCharpente?.note.note, pourCharpente?.auMieux], ["Charpente", 1, false]);
+  // Choisie mais sans note : rien (jamais la note d'une autre).
+  assert.equal(noteDansLaGroupee(notes, "carrelage"), null);
+  const toutes = noteDansLaGroupee([notes[1], { entreprise: "platrerie", nomCourt: "Plâtrerie", note: 2 }], null);
+  assert.deepEqual([toutes?.note.nomCourt, toutes?.note.note, toutes?.auMieux], ["Plâtrerie", 2, true]);
+  const seule = noteDansLaGroupee([notes[1]], null);
+  assert.deepEqual([seule?.note.note, seule?.auMieux], [1, false]);
+});
+
+test("« Oui, le garder » annonce les lettres avant l'appui ; rien pour un appel d'offres (ergonome 2, point 7)", async () => {
+  const { lettresAnnoncees, questionDuTour } = await import("./tour");
+  assert.equal(lettresAnnoncees("chantier", { choisie: "Charpente", cochees: "" }), "Une lettre se prépare pour Charpente. Rien n'est envoyé.");
+  assert.equal(
+    lettresAnnoncees("chantier", { choisie: null, cochees: "Chauffage et Charpente" }),
+    "Une lettre par entreprise se prépare, pour Chauffage et Charpente. Rien n'est envoyé.",
+  );
+  assert.equal(
+    lettresAnnoncees("chantier", { choisie: null, cochees: "Chauffage, Charpente, Carrelage, Plâtrerie et Uniform", toutLeGroupe: true, nombre: 5 }),
+    "Une lettre par entreprise se prépare, pour vos 5 entreprises. Rien n'est envoyé.",
+  );
+  assert.equal(lettresAnnoncees("chantier", { choisie: null, cochees: "Chauffage" }), "Une lettre se prépare pour Chauffage. Rien n'est envoyé.");
+  // Personne de coché : le panneau demande pour qui ; un appel d'offres : « Oui » prépare l'offre, la question le dit.
+  assert.equal(lettresAnnoncees("chantier", { choisie: null, cochees: "" }), null);
+  assert.equal(lettresAnnoncees("offre", { choisie: "Charpente", cochees: "" }), null);
+  // La question dit « vos 5 entreprises » (ergonome 2, section 4).
+  assert.equal(questionDuTour("chantier", { choisie: null, cochees: "A, B, C, D et E", toutLeGroupe: true, nombre: 5 }), "On le garde pour vos 5 entreprises ?");
+});
+
+test("« Passer » un chantier qui ferme aujourd'hui : il ne reviendra pas, le message et la fin le disent (ergonome 2, point 8)", async () => {
+  const { fermeAujourdhui, textePasseDuTour, textePassees, texteFin } = await import("./tour");
+  const offre = { sorte: "appel_offres" as const, delaiOffreJour: JOUR, delaiOffreHeure: "16:00", finEnquete: null };
+  assert.equal(fermeAujourdhui(offre, JOUR), true);
+  assert.equal(textePasseDuTour(offre, "Chêne-Bougeries", JOUR), "Chêne-Bougeries passé. Il ferme aujourd'hui à 16\u00a0h : il ne reviendra pas.");
+  assert.equal(textePasseDuTour({ ...offre, delaiOffreHeure: null }, "Onex", JOUR), "Onex passé. Il ferme aujourd'hui : il ne reviendra pas.");
+  const enquete = { sorte: "enquete" as const, delaiOffreJour: null, delaiOffreHeure: null, finEnquete: JOUR };
+  assert.equal(textePasseDuTour(enquete, "Borex", JOUR), "Borex passé. L'enquête finit aujourd'hui : il ne reviendra pas.");
+  const demain = { ...offre, delaiOffreJour: "2026-11-18" };
+  assert.equal(fermeAujourdhui(demain, JOUR), false);
+  assert.equal(textePasseDuTour(demain, "Morges", JOUR), "Morges passé : il reviendra au tour de demain.");
+  // À la fin, les passées qui ne reviendront pas sont dites à part.
+  assert.equal(textePassees(3, 0), "3 chantiers passés : ils reviendront au tour de demain.");
+  assert.equal(textePassees(3, 1), "3 chantiers passés : 2 reviendront au tour de demain, 1 ferme aujourd'hui et ne reviendra pas.");
+  assert.equal(textePassees(2, 2), "2 chantiers passés : ils ferment aujourd'hui, ils ne reviendront pas.");
+  assert.equal(textePassees(1, 1), "1 chantier passé : il ferme aujourd'hui, il ne reviendra pas.");
+  assert.equal(textePassees(0, 0), null);
+  assert.equal(texteFin({ reste: 0, decidees: 2, passees: 2, passeesSansRetour: 1, presses: 0 }).passees, "2 chantiers passés : 1 reviendra au tour de demain, 1 ferme aujourd'hui et ne reviendra pas.");
+});
+
+test("« Annuler » l'écart groupé le dit ; en partie, avec ce qui l'était déjà (ergonome 2, point 9 ; base 20261117500000)", async () => {
+  const { messageAnnulationGroupe } = await import("./tour");
+  assert.equal(messageAnnulationGroupe(124, { n: 124 }), "Écart annulé : les 124 chantiers sont de nouveau à trier.");
+  assert.equal(messageAnnulationGroupe(1, { n: 1 }), "Écart annulé : le chantier est de nouveau à trier.");
+  // La base dira ce qui était déjà défait ; sans ce nombre, il se déduit.
+  assert.equal(messageAnnulationGroupe(5, { n: 4, deja: 1 }), "4 écarts annulés, 1 l'était déjà.");
+  assert.equal(messageAnnulationGroupe(5, { n: 3 }), "3 écarts annulés, 2 l'étaient déjà.");
+  assert.equal(messageAnnulationGroupe(2, { n: 0, deja: 2 }), "Rien à annuler : ces écarts l'étaient déjà.");
+});
+
+test("tour : les petites choses de l'ergonome (reprise, commune, barre, raison)", async () => {
+  const { texteReprise, communeEnClair, raisonAMontrer } = await import("./tour");
+  assert.equal(texteReprise({ cles: Array.from({ length: 12 }, (_, i) => `c${i}`), position: 3, decidees: [], passees: [] }), "Vous reprenez à la carte 4 sur 12.");
+  assert.equal(texteReprise({ cles: ["a", "b"], position: 0, decidees: [], passees: [] }), null);
+  // Les majuscules à l'affichage seulement : « Le vaud » → « Le Vaud ».
+  assert.equal(communeEnClair("Le vaud"), "Le Vaud");
+  assert.equal(communeEnClair("Chêne-bougeries"), "Chêne-Bougeries");
+  assert.equal(communeEnClair("Romanel-sur-lausanne"), "Romanel-sur-Lausanne");
+  assert.equal(communeEnClair("La Chaux-de-Fonds"), "La Chaux-de-Fonds");
+  assert.equal(communeEnClair("Val-d'illiez"), "Val-d'Illiez");
+  assert.equal(communeEnClair("  "), null);
+  // La raison qui répète l'objet ne se montre pas ; une vraie raison, si.
+  assert.equal(raisonAMontrer("Construction d'une villa individuelle à Borex", "Construction d'une villa individuelle"), null);
+  assert.equal(raisonAMontrer("Chauffage par pompe à chaleur prévu", "Construction d'une villa individuelle"), "Chauffage par pompe à chaleur prévu");
 });

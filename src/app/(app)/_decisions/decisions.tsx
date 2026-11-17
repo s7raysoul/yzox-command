@@ -34,7 +34,7 @@ import { useEntrepriseDuLien } from "@/kit/entreprise-du-lien";
 import { annulerPile, etatApresEchec, lettresANettoyer, pileApresChangement, planChangement, type Pas } from "./changer";
 import { placerLignes } from "./places";
 import { datesPlusTard, permisVaud, plusTardPossiblePour } from "./plus-tard";
-import { motsDuPanneauGarder } from "./mots-garder";
+import { motsDuPanneauGarder, pourLesCochees } from "./mots-garder";
 import { optionsDuMessage } from "./message-geste";
 import { avisPortee, entreprisesDuGeste, garderSansPanneau, optionsDuGeste, pourMessage, pourQui, resteADecider, texteLaissees } from "./regle";
 import { texteSuiteGarde, type SuiteGarde } from "./suite-garde";
@@ -831,9 +831,15 @@ export function Decisions({
   const nomChoisi = nomComplet(idEntrepriseChoisie) ?? entrepriseChoisie;
   /**
    * Pour qui vaut l'écart ou le report : l'entreprise choisie ; en « Toutes », les entreprises cochées dans le panneau
-   * (« Pour les 5 entreprises, dont 3 notées 4 ou 5 », ou leurs noms quand il y en a peu).
+   * (pourLesCochees : « Pour les 5 entreprises, Charpente (5/5) comprise », « Pour vos 5 entreprises », ou leurs noms).
    */
-  const pourQuiEcart = entrepriseChoisie ? pourQui(nomChoisi) : texteCochees(l, aEcarter?.coches ?? [], noms);
+  const pourQuiEcart = entrepriseChoisie ? pourQui(nomChoisi) : pourLesCochees({
+        notes: l?.notes ?? [],
+        coches: aEcarter?.coches ?? [],
+        total: entreprises.length,
+        nom: (id) => parId.get(id)?.court ?? null,
+        noms,
+      });
   // « Pour FS Sanitaire et Chauffage » ou « Pour tout le groupe » : la portée vraie du geste, en tête du panneau ; le titre du
   // chantier suit, sur deux lignes au plus.
   const titreEcarte = l ? titreAffiche(l) : null;
@@ -1011,14 +1017,6 @@ function introGarder(a: { mode: "changer" | "garder"; ligne: LigneChantier; coch
     : `Aucune entreprise n'est notée 4 ou 5 pour ce chantier : choisissez pour qui le garder. ${lettre}`;
 }
 
-
-/** « Pour les 5 entreprises, dont 3 notées 4 ou 5 », « Pour Chauffage et Plâtrerie », « Cochez au moins une entreprise ». */
-function texteCochees(ligne: LigneChantier | undefined, coches: readonly string[], noms: (ids: readonly string[]) => string): string {
-  if (coches.length === 0) return "Cochez au moins une entreprise.";
-  if (coches.length <= 2) return `Pour ${noms(coches)}`;
-  const fortes = (ligne?.notes ?? []).filter((n) => coches.includes(n.entreprise) && (n.note ?? -1) >= 4).length;
-  return `Pour les ${coches.length} entreprises${fortes > 0 ? `, dont ${fortes} notée${fortes > 1 ? "s" : ""} 4 ou 5` : ""}`;
-}
 
 /** Les entreprises encore à décider d'un écart ou d'un report en « Toutes », avec leur note, à cocher. */
 function CochesEcart({

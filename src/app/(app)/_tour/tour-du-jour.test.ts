@@ -125,3 +125,23 @@ test("lot 6 : la fenêtre d'ici après-demain, la même pour la lecture, la suit
   await nombreDuTour(client(() => ({ jour: "2026-11-17", total: 0, lignes: [], suite: 0, sans_note: 0, presses: 0, a_trier: 0, offres_a_decider: 0, mal_notes: { total: 0, lignes: [], empreinte: "e" } }), appels), null);
   assert.equal(appels[0].args.p_jours, 2);
 });
+
+// Le dernier tour de corrections, branché à l'écran (les phrases sont testées dans src/chantiers/tour.test.ts).
+test("écran du tour : les corrections du relecteur et de l'ergonome sont branchées", () => {
+  const ecran = readFileSync("src/app/(app)/(plein-ecran)/tour/ecran-tour.tsx", "utf8");
+  // 2. Le tour vide après des passées : « Revoir les chantiers passés » reste offert.
+  assert.match(ecran, /revoirPassees=\{passesDuJour\.size > 0 \?/);
+  // 5. La carte groupée montre la note de l'entreprise choisie.
+  assert.match(ecran, /noteDansLaGroupee\(l\.notes, choix\)/);
+  // 6. Ses lignes ouvrent le chantier, avec retour au tour.
+  assert.match(ecran, /href=\{`\/chantiers\/\$\{l\.projectId\}\?depuis=tour`\}/);
+  // 7. Les lettres annoncées sous la question, avant l'appui.
+  assert.match(ecran, /lettresAnnoncees\(enCours\.sorte, pourQui\)/);
+  // 8. « Passer » d'un chantier qui ferme aujourd'hui ; la fin compte ceux qui ne reviendront pas.
+  assert.match(ecran, /montrer\(textePasseDuTour\(ligne, lieuDuTour\(ligne\), jour\)\)/);
+  assert.match(ecran, /passeesSansRetour: sansRetour/);
+  // 9. « Annuler » de l'écart groupé dit ce qui est de nouveau à trier.
+  assert.match(ecran, /montrer\(messageAnnulationGroupe\(suite\.ecartes, a\)\)/);
+  // La carte groupée n'est pas « 12 sur 12 ».
+  assert.match(ecran, /libelle="Pour finir"/);
+});

@@ -24,13 +24,22 @@ import {
   echeanceCarte,
   estFini,
   etapeApresCartes,
+  fermeAujourdhui,
+  lettresAnnoncees,
+  lieuDuTour,
+  messageAnnulationGroupe,
+  noteDansLaGroupee,
+  POUR_TOUTES,
   passer,
   pressesAMontrer,
   questionDuTour,
+  raisonAMontrer,
   sorteEnClair,
   texteAvancement,
+  texteReprise,
   texteFin,
   texteGroupe,
+  textePasseDuTour,
   traits,
   type DecisionDuTour,
   type EtatTour,
@@ -43,10 +52,10 @@ import { useMessage } from "@/kit/message";
 import { couperAuMot, NoteChiffre } from "@/kit/notes";
 import { hauteurAReserver } from "../../_outils/reserve-barre";
 import { useDecisions, type EntrepriseCourte, type ListeDecidable } from "../../_decisions/decisions";
-import { JUSQU_AU_GESTE_SUIVANT, textePasse } from "../../_decisions/message-geste";
+import { JUSQU_AU_GESTE_SUIVANT } from "../../_decisions/message-geste";
 import { annulerEcartsAction, ecarterMalNotesAction, lireSuiteDuTourAction } from "../../_tour/actions";
 import { notesADecider } from "../../_decisions/raison";
-import { aGarder, cleEnCours, clesEnCoursAnciennes, lireEnCours, reprendre } from "../../_tour/en-cours";
+import { aGarder, cleEnCours, cleGroupee, clesEnCoursAnciennes, lireEnCours, lireGroupee, reprendre } from "../../_tour/en-cours";
 import { clePasses } from "../../_tour/passes";
 import { usePasses } from "../../_tour/use-passes";
 
@@ -101,6 +110,14 @@ export function EcranTour({
   const [groupe, setGroupe] = useState<{ vu: boolean; ecartes: number; laisses: number }>({ vu: false, ecartes: 0, laisses: 0 });
   // Le tour a été lu à l'ouverture : une relecture manquée ensuite (après un geste) ne le défait pas.
   const [luALOuverture] = useState(lu);
+  // Ce que dit la reprise d'un tour commencé (montré une fois, sans action).
+  const [reprise, setReprise] = useState<string | null>(null);
+  const repriseDite = useRef(false);
+  useEffect(() => {
+    if (!reprise || repriseDite.current) return;
+    repriseDite.current = true;
+    montrer(reprise);
+  }, [reprise, montrer]);
   // La suite lue en plus (toutes les cartes lues passées aujourd'hui, et la base en a d'autres) : ajoutée aux lignes, dans
   // l'ordre de la base. « echec » : la suite n'a pas pu être lue (rien n'est inventé).
   const [suite, setSuite] = useState<{ lignes: LigneDuTour[]; etat: "repos" | "echec" }>({ lignes: [], etat: "repos" });
@@ -130,9 +147,15 @@ export function EcranTour({
     // Un tour en cours dans cet onglet (la page d'un chantier ouverte depuis la carte, « Quitter » puis revenir) : repris à la
     // même carte, avec son avancement ; sinon le tour se compose (sans les passées du jour).
     const repris = reprendre(lireEnCours(lireOnglet(cleEnCours(jour, choix))) ?? debutTour([]), new Set(lignesDuTour.map((l) => l.cle)));
+    // Revenu de la page d'un chantier ouverte depuis la carte groupée : la même carte groupée, avec le bilan du tour.
+    const aLaGroupee = !repris && malNotes ? lireGroupee(lireOnglet(cleGroupee(jour, choix))) : null;
     if (repris) {
       const aVenir = new Set(repris.cles.slice(repris.position));
       setTour({ decisions: decisionsDuTour(lignesDuTour.filter((l) => aVenir.has(l.cle))), etat: repris });
+      // Le tour reprend en le disant (ergonome 2, N6) : « Vous reprenez à la carte 4 sur 12. »
+      setReprise(texteReprise(repris));
+    } else if (aLaGroupee) {
+      setTour({ decisions: [], etat: aLaGroupee });
     } else {
       const decisions = composerTour(lignesDuTour, passesDuJour);
       setTour({ decisions, etat: debutTour(decisions.map((d) => d.ligne.cle)) });
@@ -147,6 +170,15 @@ export function EcranTour({
     if (!etatGarde || !jour) return;
     garderOnglet(cleEnCours(jour, choix), jour, estFini(etatGarde) ? null : aGarder(etatGarde, annulees));
   }, [etatGarde, annulees, jour, choix]);
+  // À la carte groupée, le tour fini se garde à part (y revenir depuis la page d'un chantier de sa liste) ; répondue : effacé.
+  const aLaCarteGroupee =
+    etatGarde !== null && (etatGarde.cles.length === 0 || estFini(etatGarde)) && malNotes !== null && etapeApresCartes({ malNotes, ecartPossible: lu, groupeVu: groupe.vu }) === "groupe";
+  const groupeeAGarder = aLaCarteGroupee && etatGarde ? aGarder(etatGarde, annulees) : null;
+  const groupeVu = groupe.vu;
+  useEffect(() => {
+    if (groupeeAGarder) garderOnglet(cleGroupee(jour, choix), jour, groupeeAGarder);
+    else if (groupeVu) garderOnglet(cleGroupee(jour, choix), jour, null);
+  }, [groupeeAGarder, groupeVu, jour, choix]);
   // Une décision du tour annulée (« Annuler » du message) compte comme passée : elle rejoint les passées du jour, comme la fin
   // le dit (« ils reviendront au tour de demain »), au lieu de revenir dans « Continuer ».
   const aAjouter = etatGarde ? etatGarde.decidees.filter((c) => annulees.has(c) && !passesDuJour.has(c)).join(" ") : "";
@@ -193,24 +225,32 @@ export function EcranTour({
     // Après les cartes : la carte groupée des mal notés (quand la base la rend et que l'écart en bloc existe), puis la fin.
     if (malNotes && etapeApresCartes({ malNotes, ecartPossible: lu, groupeVu: groupe.vu }) === "groupe") {
       return (
-        <Cadre etat={etat.cles.length > 0 ? etat : null}>
+        // Après la dernière carte, la carte groupée n'est pas « 12 sur 12 » : « Pour finir » (ergonome 2).
+        <Cadre etat={etat.cles.length > 0 ? etat : null} libelle="Pour finir">
           <CarteGroupee
             malNotes={malNotes}
             jour={jour}
             choix={choix}
-            pour={nomChoisi ?? "toutes vos entreprises"}
+            pour={nomChoisi ?? POUR_TOUTES}
             fini={(r) => setGroupe({ vu: true, ecartes: r.ecartes, laisses: r.laisses })}
           />
         </Cadre>
       );
     }
     const bilan = bilanDuTour(etat, annulees);
+    // Les passées qui ferment aujourd'hui : elles ne reviendront pas au tour de demain (la fin les distingue).
+    const parCle = new Map(lignesDuTour.map((l) => [l.cle, l]));
+    const sansRetour = bilan.clesPassees.filter((c) => {
+      const l = parCle.get(c);
+      return l ? fermeAujourdhui(l, jour) : false;
+    }).length;
     const aMontrer = pressesAMontrer({ total, encore: encoreDuTour, passesDuJour });
     const fin = texteFin({
       reste: reste?.aTrier ?? 0,
       offres: reste?.offres ?? 0,
       decidees: bilan.decidees,
       passees: bilan.passees,
+      passeesSansRetour: sansRetour,
       presses: lu ? total : 0,
       aMontrer: lu ? aMontrer : 0,
       // Rien de pressé : ni bon ni mal noté (avec la seule carte groupée, le tour n'était pas vide).
@@ -223,7 +263,7 @@ export function EcranTour({
         <Fin
           titre={fin.titre}
           // Sans les nombres du jour (lecture manquée), aucun nombre ; ce qui presse encore se dit toujours.
-          texte={reste || fin.texte.startsWith("Il en reste") || !fin.reussi ? fin.texte : "Ce qui reste attend dans la liste."}
+          texte={reste || fin.pressent || !fin.reussi ? fin.texte : "Ce qui reste attend dans la liste."}
           passees={fin.passees}
           liste={!reste || reste.aTrier + reste.offres > 0}
           reussi={fin.reussi}
@@ -244,14 +284,18 @@ export function EcranTour({
   const noteDe = new Map(ligne.notes.map((n) => [n.entreprise, n.note ?? -1]));
   const ids = [...cochees(ligne)].sort((a, b) => (noteDe.get(b) ?? -1) - (noteDe.get(a) ?? -1));
   const toutLeGroupe = entreprises.length > 2 && entreprises.every((e) => ids.includes(e.id));
-  const texteQuestion = questionDuTour(enCours.sorte, { choisie, cochees: noms(ids), toutLeGroupe });
+  const pourQui = { choisie, cochees: noms(ids), toutLeGroupe, nombre: entreprises.length };
+  const texteQuestion = questionDuTour(enCours.sorte, pourQui);
+  // Ce que « Oui, le garder » prépare, dit avant l'appui (une ligne discrète) ; le geste ne change pas.
+  const lettres = lettresAnnoncees(enCours.sorte, pourQui);
   const ecrit = Boolean(place);
   // « Passer » n'écrit rien en base : la carte est gardée sur l'appareil pour la journée ; son message remplace celui du
   // geste d'avant.
   const passerIci = () => {
     majEtat((e) => passer(e, ligne.cle));
     ajouter(ligne.cle);
-    montrer(textePasse(ligne.commune ?? titreAffiche(ligne) ?? "Le chantier"));
+    // Il ferme aujourd'hui : il ne reviendra pas au tour de demain, le message le dit (ergonome 2, point 8).
+    montrer(textePasseDuTour(ligne, lieuDuTour(ligne), jour));
   };
   const erreur = erreurDe(ligne.cle);
   // Le geste qui s'enregistre dit « Enregistrement… » (les trois boutons sont grisés pendant l'écriture).
@@ -270,6 +314,7 @@ export function EcranTour({
       >
         {texteQuestion}
       </h2>
+      {lettres && !ecrit && <p className="mx-5 mt-1.5 text-courant text-encre-2 lg:mx-1 serre:mt-1">{lettres}</p>}
       {erreur && (
         <p role="alert" className="mx-5 mt-2 text-courant font-semibold text-erreur lg:mx-1">
           {erreur}
@@ -396,7 +441,7 @@ function Reponses({ children }: { children: React.ReactNode }) {
 }
 
 /** Le haut du tour (« Quitter », « 4 sur 12 », la barre d'avancement), puis l'écran ; etat null : ni nombre ni barre. */
-function Cadre({ etat, children }: { etat: ReturnType<typeof debutTour> | null; children: React.ReactNode }) {
+function Cadre({ etat, libelle, children }: { etat: ReturnType<typeof debutTour> | null; libelle?: string; children: React.ReactNode }) {
   return (
     <div className="flex flex-1 flex-col lg:mx-auto lg:w-full lg:max-w-[640px] lg:pt-8">
       {/* Le haut reste collé en haut quand une longue carte fait défiler l'écran : « Quitter » toujours à portée. */}
@@ -412,14 +457,14 @@ function Cadre({ etat, children }: { etat: ReturnType<typeof debutTour> | null; 
           </Link>
           {etat && etat.cles.length > 0 && (
             <span aria-live="polite" className="ml-auto text-courant font-bold text-encre-2 tabular-nums">
-              {texteAvancement(etat)}
+              {libelle ?? texteAvancement(etat)}
             </span>
           )}
         </div>
         {etat && etat.cles.length > 0 && (
           <div aria-hidden className="flex gap-1 px-4 pt-3.5 lg:px-0">
             {traits(etat).map((t, k) => (
-              <i key={k} className={cn("h-[5px] flex-1 rounded-full", t === "fait" ? "bg-action" : t === "courant" ? "bg-encre" : "bg-carte-2")} />
+              <i key={k} className={cn("h-[5px] flex-1 rounded-full", t === "fait" ? "bg-action" : t === "passe" ? "bg-filet-fort" : t === "courant" ? "bg-encre" : "bg-carte-2")} />
             ))}
           </div>
         )}
@@ -432,13 +477,14 @@ function Cadre({ etat, children }: { etat: ReturnType<typeof debutTour> | null; 
 /** La carte de la décision : la sorte et l'échéance, le lieu (lien vers le chantier), ce qui se fait, les entreprises, qui. */
 function CarteDecision({ ligne, jour, entreprises, idChoisie }: { ligne: LigneChantier; jour: string; entreprises: EntrepriseCourte[]; idChoisie: string | null }) {
   const echeance = echeanceCarte(ligne, jour);
-  const lieu = ligne.commune ?? titreAffiche(ligne) ?? "Chantier";
+  const lieu = lieuDuTour(ligne);
   const objet = ligne.titreCourt?.trim() || titreAffiche(ligne);
   const parId = new Map(entreprises.map((e) => [e.id, e]));
   // Avec une entreprise choisie : sa note et sa raison ; avec « Toutes » : les entreprises encore à décider, les mieux notées
   // d'abord (tout est montré, avec une note sur 5 : le patron décide), et la raison de la meilleure note.
   const notes = idChoisie ? ligne.notes.filter((n) => n.entreprise === idChoisie) : [...notesADecider(ligne)].sort((a, b) => (b.note ?? -1) - (a.note ?? -1));
-  const raison = notes[0]?.raison ?? null;
+  // La raison de la meilleure note, sauf quand elle répète l'objet (ergonome 2, N11).
+  const raison = raisonAMontrer(notes[0]?.raison, objet);
   // Qui a déposé, avec sa qualité (la base : deposant, deposant_qualite) ; sans, l'architecte ; sinon rien.
   const qui = deposantEnClair(ligne as LigneChantier & Partial<Pick<LigneDuTour, "deposant" | "deposantQualite">>);
   // Petit téléphone (moins de 704 px de haut : la variante serre de globals.css) : la carte se resserre, les notes tiennent sur
@@ -454,7 +500,7 @@ function CarteDecision({ ligne, jour, entreprises, idChoisie }: { ligne: LigneCh
       {/* Le lieu ouvre la page du chantier (l'avis, les lots, les pièces) ; son retour ramène au tour, à la même carte. */}
       <h1 className={cn("mt-2.5 text-[30px] leading-[1.1] font-extrabold tracking-[-0.02em] text-encre [overflow-wrap:anywhere] lg:text-[36px]", "serre:mt-1.5 serre:text-[26px]")}>
         {ligne.projectId ? (
-          <Link href={`/chantiers/${ligne.projectId}?depuis=tour`} className="underline decoration-filet-fort decoration-2 underline-offset-4 hover:decoration-encre">
+          <Link href={`/chantiers/${ligne.projectId}?depuis=tour`} className="relative underline decoration-filet-fort decoration-2 underline-offset-4 after:absolute after:inset-x-0 after:-inset-y-2 hover:decoration-encre">
             {lieu}
           </Link>
         ) : (
@@ -534,6 +580,7 @@ function CarteGroupee({
     depuis.current = Date.now();
   }, []);
   const permis = () => appuiPermisDansLeTour(depuis.current, Date.now());
+  const questionGroupee = useRef<HTMLHeadingElement>(null);
 
   async function oui() {
     // Au-delà de vingt, un premier appui demande de confirmer le nombre (jamais un écart en bloc par mégarde).
@@ -566,8 +613,10 @@ function CarteGroupee({
         const a = await annulerEcartsAction(gestes);
         router.refresh();
         if ("error" in a) return { error: a.error };
-        // Défait : la fin ne les compte plus comme décidés ; ils sont de nouveau dans la liste.
+        // Défait : la fin ne les compte plus comme décidés ; ils sont de nouveau dans la liste, et le message le dit (ergonome
+        // 2, point 9 ; en partie quand la base le dit : « 4 écarts annulés, 1 l'était déjà »).
         fini({ ecartes: 0, laisses: suite.ecartes });
+        montrer(messageAnnulationGroupe(suite.ecartes, a));
         return undefined;
       },
       // Il reste jusqu'à ce que l'on quitte la fin du tour (changement de page), dix minutes au plus ; un appui ailleurs ne le
@@ -583,7 +632,16 @@ function CarteGroupee({
       <article className="mx-4 mt-[18px] rounded-[28px] bg-carte px-5 pt-5 pb-[18px] shadow-carte lg:mx-0 lg:mt-6 lg:px-8 lg:pt-7 lg:pb-6">
         <p className="text-[56px] leading-none font-extrabold tracking-[-0.03em] text-encre tabular-nums">{t.nombre}</p>
         <p className="mt-2 text-[18px] leading-snug font-semibold text-encre">{t.detail}</p>
-        <details className="group/liste mt-3">
+        <details
+          className="group/liste mt-3"
+          // Dépliée sur un petit téléphone, la liste poussait la question sous les boutons (ergonome 2, N9) : la question revient
+          // à l'écran, au-dessus de la barre des réponses.
+          onToggle={(e) => {
+            if (!e.currentTarget.open) return;
+            const q = questionGroupee.current;
+            if (q) setTimeout(() => q.scrollIntoView({ block: "nearest" }), 60);
+          }}
+        >
           <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-courant font-bold text-action-texte [&::-webkit-details-marker]:hidden">
             <span className="group-open/liste:hidden">{t.liste}</span>
             <span className="hidden group-open/liste:inline">{t.masquer}</span>
@@ -594,19 +652,39 @@ function CarteGroupee({
           <div
             tabIndex={0}
             aria-label="Les chantiers à écarter"
-            className="mt-1 max-h-[min(34vh,22rem)] overflow-y-auto overscroll-contain rounded-tuile focus-visible:outline-3 focus-visible:outline-focus"
+            className="mt-1 max-h-[min(34vh,22rem)] overflow-y-auto serre:max-h-[24vh] overscroll-contain rounded-tuile focus-visible:outline-3 focus-visible:outline-focus"
           >
             <ul className="divide-y divide-filet">
             {malNotes.lignes.map((l) => {
               const ech = echeanceCarte(l, jour);
-              const meilleure = [...l.notes].sort((a, b) => (b.note ?? -1) - (a.note ?? -1))[0];
-              return (
-                <li key={l.cle} className="flex items-start justify-between gap-3 py-2.5">
+              // La note de l'entreprise choisie (jamais celle d'une autre) ; avec « Toutes », la meilleure, « au mieux ».
+              const n = noteDansLaGroupee(l.notes, choix);
+              const objet = couperAuMot(titreAffiche(l) ?? "", 60);
+              const contenu = (
+                <>
                   <span className="min-w-0">
-                    <span className="block text-courant font-semibold [overflow-wrap:anywhere]">{l.commune ?? titreAffiche(l) ?? "Chantier"}</span>
+                    <span className="block text-courant font-semibold [overflow-wrap:anywhere]">{lieuDuTour(l)}</span>
+                    {objet && objet !== lieuDuTour(l) && <span className="block text-second text-encre [overflow-wrap:anywhere]">{objet}</span>}
                     <span className="block text-second text-encre-2">{[sorteEnClair(l), ech?.texte].filter(Boolean).join(" · ")}</span>
                   </span>
-                  {meilleure && <NoteChiffre note={meilleure.note} />}
+                  {n && (
+                    <span className="flex shrink-0 flex-col items-end gap-0.5 text-second text-encre-2">
+                      <NoteChiffre note={n.note.note} />
+                      <span>{n.auMieux ? "au mieux" : n.note.nomCourt}</span>
+                    </span>
+                  )}
+                </>
+              );
+              return (
+                <li key={l.cle}>
+                  {/* La ligne ouvre la page du chantier ; son retour ramène à cette carte (gardée dans l'onglet). */}
+                  {l.projectId ? (
+                    <Link href={`/chantiers/${l.projectId}?depuis=tour`} className="flex min-h-11 items-start justify-between gap-3 py-2.5 hover:bg-carte-2 focus-visible:outline-3 focus-visible:outline-focus">
+                      {contenu}
+                    </Link>
+                  ) : (
+                    <div className="flex items-start justify-between gap-3 py-2.5">{contenu}</div>
+                  )}
                 </li>
               );
             })}
@@ -615,7 +693,12 @@ function CarteGroupee({
           </div>
         </details>
       </article>
-      <h2 className="px-5 pt-6 text-[24px] leading-tight font-bold tracking-[-0.01em] text-balance text-encre lg:px-1 lg:pt-8 lg:text-[28px]">{t.question}</h2>
+      <h2
+        ref={questionGroupee}
+        className="scroll-mt-28 scroll-mb-[calc(var(--barre-actions-reserve,0px)+var(--message-reserve,0px)+0.75rem)] px-5 pt-6 text-[24px] leading-tight font-bold tracking-[-0.01em] text-balance text-encre lg:px-1 lg:pt-8 lg:text-[28px]"
+      >
+        {t.question}
+      </h2>
       {erreur && (
         <p role="alert" className="mx-5 mt-2 text-courant font-semibold text-erreur lg:mx-1">
           {erreur}

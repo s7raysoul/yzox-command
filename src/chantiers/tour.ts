@@ -1,4 +1,4 @@
-import { delaiCourt, ecartJours, finEnqueteCourte, jourDelaiOffre } from "./aujourdhui";
+import { delaiCourt, ecartJours, finEnqueteCourte, jourDelaiOffre, titreAffiche } from "./aujourdhui";
 import type { QualiteDeposant } from "./lecture-tour";
 import type { LigneChantier } from "./rail";
 
@@ -103,9 +103,19 @@ export function texteAvancement(e: EtatTour): string {
   return `${Math.min(e.position + 1, n)} sur ${n}`;
 }
 
-/** Les traits de la barre d'avancement : faits, celui en cours, à venir. */
-export function traits(e: EtatTour): ("fait" | "courant" | "a_venir")[] {
-  return e.cles.map((_, k) => (k < e.position ? "fait" : k === e.position ? "courant" : "a_venir"));
+/** Un tour commencé, repris (ergonome 2, N6) : « Vous reprenez à la carte 4 sur 12. » ; à la première carte, rien à dire. */
+export function texteReprise(e: EtatTour): string | null {
+  if (e.position <= 0 || e.position >= e.cles.length) return null;
+  return `Vous reprenez à la carte ${e.position + 1} sur ${e.cles.length}.`;
+}
+
+/**
+ * Les traits de la barre d'avancement : décidés, passés (ergonome 2, N12 : une carte passée n'est pas « faite », elle n'a pas la
+ * couleur d'une décision), celui en cours, à venir.
+ */
+export function traits(e: EtatTour): ("fait" | "passe" | "courant" | "a_venir")[] {
+  const passees = new Set(e.passees);
+  return e.cles.map((c, k) => (k < e.position ? (passees.has(c) ? "passe" : "fait") : k === e.position ? "courant" : "a_venir"));
 }
 
 // ——— Les mots ———
@@ -150,10 +160,26 @@ export function echeanceCarte(l: Pick<LigneChantier, "sorte" | "delaiOffreJour" 
  * entreprises du groupe cochées : « pour tout le groupe » (les mots du message après le geste). Aucune cochée : « On prépare
  * l'offre ? », « On le garde ? » (le panneau demande pour qui).
  */
-export function questionDuTour(sorte: SorteTour, o: { choisie: string | null; cochees: string; toutLeGroupe?: boolean }): string {
-  const pour = o.choisie ?? (o.toutLeGroupe && o.cochees ? "tout le groupe" : o.cochees);
+export function questionDuTour(sorte: SorteTour, o: { choisie: string | null; cochees: string; toutLeGroupe?: boolean; nombre?: number }): string {
+  // Tout le groupe : « vos 5 entreprises » quand le nombre est connu (ergonome 2, section 4), sinon « tout le groupe ».
+  const groupe = o.nombre && o.nombre > 1 ? `vos ${o.nombre} entreprises` : "tout le groupe";
+  const pour = o.choisie ?? (o.toutLeGroupe && o.cochees ? groupe : o.cochees);
   if (sorte === "offre") return pour ? `On prépare l'offre pour ${pour} ?` : "On prépare l'offre ?";
   return pour ? `On le garde pour ${pour} ?` : "On le garde ?";
+}
+
+/**
+ * Sous la question d'une mise à l'enquête, ce que « Oui, le garder » prépare (ergonome 2, N3 ; une lettre par entreprise, jamais
+ * de lettre commune) : « Une lettre se prépare pour Chauffage et Charpente. Rien n'est envoyé. », « … pour vos 5 entreprises. ».
+ * Rien pour un appel d'offres (« Oui » prépare l'offre, la question le dit), ni sans entreprise cochée (le panneau demande pour
+ * qui). Le geste ne change pas.
+ */
+export function lettresAnnoncees(sorte: SorteTour, o: { choisie: string | null; cochees: string; toutLeGroupe?: boolean; nombre?: number }): string | null {
+  if (sorte !== "chantier") return null;
+  const pour = o.choisie ?? (o.toutLeGroupe && o.nombre && o.nombre > 1 && o.cochees ? `vos ${o.nombre} entreprises` : o.cochees);
+  if (!pour) return null;
+  const plusieurs = !o.choisie && (o.toutLeGroupe || / et |, /.test(o.cochees));
+  return `${plusieurs ? "Une lettre par entreprise se prépare, pour" : "Une lettre se prépare pour"} ${pour}. Rien n'est envoyé.`;
 }
 
 /**
@@ -181,14 +207,18 @@ export function texteFin(o: {
   offres?: number;
   decidees?: number;
   passees: number;
+  /** Parmi les passées du tour, celles qui ferment aujourd'hui : elles ne reviendront pas au tour de demain. */
+  passeesSansRetour?: number;
+  /** Les bons qui ferment encore d'ici après-demain (la base), passés du jour compris. */
   presses?: number;
+  /** Les mêmes, sans les passés du jour : ce que « Continuer » peut encore montrer. */
   aMontrer?: number;
   vide?: boolean;
   /** Les mal notés laissés dans la liste (« Les laisser dans la liste »), dits à la fin. */
   malNotesLaisses?: number;
   /** Les mal notés écartés d'un coup (la carte groupée) : comptés comme décidés. */
   malNotesEcartes?: number;
-}): { titre: string; texte: string; passees: string | null; reussi: boolean; continuer: string | null } {
+}): { titre: string; texte: string; passees: string | null; reussi: boolean; continuer: string | null; pressent: boolean } {
   const offres = o.offres ?? 0;
   const presses = o.presses ?? 0;
   const aMontrer = o.aMontrer ?? 0;
@@ -201,21 +231,101 @@ export function texteFin(o: {
       : o.reste > 0
         ? `Il reste ${chantiers(o.reste)} à trier, sans urgence. ${attendent(o.reste)}`
         : "Tout est trié pour ce matin.";
-  const passees = o.passees > 0 ? `${chantiers(o.passees)} ${o.passees > 1 ? "passés : ils reviendront" : "passé : il reviendra"} au tour de demain.` : null;
-  const continuer = aMontrer > 0 ? (aMontrer > 1 ? `Continuer : les ${Math.min(aMontrer, CARTES_PAR_TOUR)} suivantes` : "Continuer : la suivante") : null;
+  const passees = textePassees(o.passees, o.passeesSansRetour ?? 0);
+  const continuer = aMontrer > 0 ? `Continuer : ${chantiers(Math.min(aMontrer, CARTES_PAR_TOUR))} de plus` : null;
   const laisses = o.malNotesLaisses ?? 0;
   const ecartes = o.malNotesEcartes ?? 0;
   const malNotes = laisses > 0 ? ` ${laisses > 1 ? `${laisses} chantiers notés 2 sur 5 ou moins restent` : "1 chantier noté 2 sur 5 ou moins reste"} dans la liste.` : "";
   // L'écart groupé se dit à part : « 53 décisions prises sur 65 » mêlait les cartes du tour et la carte groupée.
   const ecartesEnMots = ecartes > 1 ? `${ecartes} chantiers notés 2 sur 5 ou moins écartés` : "1 chantier noté 2 sur 5 ou moins écarté";
-  const texte = (presses > 0 ? `Il en reste ${presses} qui ${presses > 1 ? "pressent" : "presse"}.${aMontrer === 0 ? " Vous les avez passés aujourd'hui." : ""}` : dansLaListe) + malNotes;
-  if (o.vide) return { titre: "Rien de pressé aujourd'hui.", texte: dansLaListe, passees: null, reussi: true, continuer: null };
+  // Ce qui ferme encore d'ici après-demain, passés du jour compris (ergonome 2, section 4) : « 142 chantiers ferment encore
+  // d'ici après-demain (les 12 passés compris). » ; tous passés : « Vous les avez passés aujourd'hui. »
+  const passesCompris = Math.max(presses - aMontrer, 0);
+  const ferment = `${chantiers(presses)} ${presses > 1 ? "ferment" : "ferme"} encore d'ici après-demain`;
+  const phrasePresses =
+    aMontrer === 0
+      ? `${ferment}. ${presses > 1 ? "Vous les avez passés" : "Vous l'avez passé"} aujourd'hui.`
+      : passesCompris > 0
+        ? `${ferment} (${passesCompris > 1 ? `les ${passesCompris} passés compris` : "le passé compris"}).`
+        : `${ferment}.`;
+  const pressent = presses > 0;
+  const texte = (pressent ? phrasePresses : dansLaListe) + malNotes;
+  if (o.vide) {
+    // Le tour se compose vide parce que tout ce qui presse a été passé aujourd'hui (relecteur, point 2) : pas « Rien de pressé ».
+    if (pressent && aMontrer === 0) {
+      return { titre: `${presses > 1 ? "Vous les avez passés" : "Vous l'avez passé"} aujourd'hui.`, texte: `${ferment}.`, passees: null, reussi: true, continuer: null, pressent };
+    }
+    return { titre: "Rien de pressé aujourd'hui.", texte: dansLaListe, passees: null, reussi: true, continuer: null, pressent: false };
+  }
   const decidees = o.decidees ?? 0;
-  if (decidees === 0 && ecartes === 0 && o.passees > 0) return { titre: "Rien n'a été décidé.", texte, passees, reussi: false, continuer };
-  if (presses === 0) return { titre: "Le plus pressé est fait.", texte: ecartes > 0 ? `${ecartesEnMots}. ${texte}` : texte, passees, reussi: true, continuer: null };
-  if (decidees === 0 && ecartes > 0) return { titre: `${ecartesEnMots.charAt(0).toUpperCase()}${ecartesEnMots.slice(1)}.`, texte, passees, reussi: true, continuer };
+  if (decidees === 0 && ecartes === 0 && o.passees > 0) return { titre: "Rien n'a été décidé.", texte, passees, reussi: false, continuer, pressent };
+  if (presses === 0) return { titre: "Le plus pressé est fait.", texte: ecartes > 0 ? `${ecartesEnMots}. ${texte}` : texte, passees, reussi: true, continuer: null, pressent };
+  if (decidees === 0 && ecartes > 0) return { titre: `${ecartesEnMots.charAt(0).toUpperCase()}${ecartesEnMots.slice(1)}.`, texte, passees, reussi: true, continuer, pressent };
   const titre = o.passees > 0 ? `${decidees} ${decidees > 1 ? "décisions prises" : "décision prise"} sur ${decidees + o.passees}.` : `${decidees} ${decidees > 1 ? "décisions prises" : "décision prise"}.`;
-  return { titre, texte: ecartes > 0 ? `${ecartesEnMots}. ${texte}` : texte, passees, reussi: true, continuer };
+  return { titre, texte: ecartes > 0 ? `${ecartesEnMots}. ${texte}` : texte, passees, reussi: true, continuer, pressent };
+}
+
+/**
+ * Les passées du tour, à la fin : celles qui ferment aujourd'hui ne reviendront pas au tour de demain (ergonome 2, point 8).
+ * « 3 chantiers passés : 2 reviendront au tour de demain, 1 ferme aujourd'hui et ne reviendra pas. »
+ */
+export function textePassees(n: number, sansRetour: number): string | null {
+  if (n <= 0) return null;
+  const s = Math.min(Math.max(sansRetour, 0), n);
+  const r = n - s;
+  const tete = `${chantiers(n)} ${n > 1 ? "passés" : "passé"}`;
+  if (s === 0) return `${tete} : ${n > 1 ? "ils reviendront" : "il reviendra"} au tour de demain.`;
+  if (r === 0) return `${tete} : ${n > 1 ? "ils ferment aujourd'hui, ils ne reviendront pas" : "il ferme aujourd'hui, il ne reviendra pas"}.`;
+  return `${tete} : ${r} ${r > 1 ? "reviendront" : "reviendra"} au tour de demain, ${s} ${s > 1 ? "ferment aujourd'hui et ne reviendront pas" : "ferme aujourd'hui et ne reviendra pas"}.`;
+}
+
+/** Le chantier ferme-t-il aujourd'hui (l'offre à rendre, la fin de l'enquête) ? Passé, il ne reviendra pas au tour de demain. */
+export function fermeAujourdhui(l: Pick<LigneChantier, "sorte" | "delaiOffreJour" | "finEnquete">, jour: string): boolean {
+  const echeance = l.sorte === "appel_offres" ? jourDelaiOffre(l) : l.sorte === "enquete" ? (l.finEnquete ?? null) : null;
+  return echeance === jour;
+}
+
+/**
+ * Le message de « Passer » dans le tour : « Morges passé : il reviendra au tour de demain. », sauf quand il ferme aujourd'hui
+ * (ergonome 2, point 8) : « Chêne-Bougeries passé. Il ferme aujourd'hui à 16 h : il ne reviendra pas. »
+ */
+export function textePasseDuTour(l: Pick<LigneChantier, "sorte" | "delaiOffreJour" | "delaiOffreHeure" | "finEnquete">, lieu: string, jour: string): string {
+  if (!fermeAujourdhui(l, jour)) return `${lieu} passé : il reviendra au tour de demain.`;
+  if (l.sorte === "enquete") return `${lieu} passé. L'enquête finit aujourd'hui : il ne reviendra pas.`;
+  const heure = (delaiCourt(l, jour) ?? "").replace(/^Aujourd'hui ?/, "");
+  const quand = heure ? (heure.startsWith("avant") ? ` ${heure}` : ` à ${heure}`) : "";
+  return `${lieu} passé. Il ferme aujourd'hui${quand} : il ne reviendra pas.`;
+}
+
+const PETITS_MOTS = new Set(["de", "du", "des", "la", "le", "les", "sur", "sous", "en", "et", "aux", "au", "à"]);
+
+/**
+ * Le nom de la commune à l'affichage, avec ses majuscules (ergonome 2 : « Le vaud » → « Le Vaud », « Chêne-bougeries » →
+ * « Chêne-Bougeries », « Romanel-sur-lausanne » → « Romanel-sur-Lausanne ») : la donnée n'est pas changée. Les petits mots
+ * (sur, de, la…) restent en minuscules, sauf au début.
+ */
+export function communeEnClair(commune: string | null | undefined): string | null {
+  const c = commune?.trim();
+  if (!c) return null;
+  const morceaux = c.split(/([\s-]+)/);
+  let mot = 0;
+  return morceaux
+    .map((m) => {
+      if (/^[\s-]*$/.test(m)) return m;
+      const premier = mot++ === 0;
+      const apostrophe = /^([ld]['’])(.+)$/i.exec(m);
+      if (apostrophe && !premier) return `${apostrophe[1].toLowerCase()}${majusculeDevant(apostrophe[2])}`;
+      if (!premier && PETITS_MOTS.has(m.toLowerCase())) return m.toLowerCase();
+      return majusculeDevant(m);
+    })
+    .join("");
+}
+
+const majusculeDevant = (t: string) => `${t.charAt(0).toUpperCase()}${t.slice(1)}`;
+
+/** Le lieu d'une carte du tour : la commune (avec ses majuscules), sinon l'objet, sinon « Chantier ». */
+export function lieuDuTour(l: Pick<LigneChantier, "commune"> & Parameters<typeof titreAffiche>[0]): string {
+  return communeEnClair(l.commune) ?? titreAffiche(l) ?? "Chantier";
 }
 
 // ——— La carte groupée des mal notés (décision du patron, 17.11.2026) ———
@@ -257,7 +367,8 @@ export function texteGroupe(n: number, o: { pour: string; montrees: number }): {
   const un = n === 1;
   return {
     nombre: String(n),
-    detail: `${un ? "chantier pressé noté" : "chantiers pressés notés"} ${NOTE_MAL_NOTES} sur 5 ou moins, pour ${o.pour}`,
+    // Ergonome 2, section 4 : ce qui ferme d'ici après-demain (la fenêtre du tour), noté 2 ou moins pour chaque entreprise.
+    detail: `${un ? "chantier qui ferme" : "chantiers qui ferment"} d'ici après-demain, ${un ? "noté" : "notés"} ${NOTE_MAL_NOTES} sur 5 ou moins pour ${o.pour === POUR_TOUTES ? "chacune de vos entreprises" : o.pour}`,
     question: un ? "L'écarter ?" : "Les écarter tous ?",
     oui: un ? "Oui, l'écarter" : "Oui, les écarter",
     confirmer: n > ECART_GROUPE_EN_DEUX_TEMPS ? `Confirmer : écarter les ${n}` : null,
@@ -279,6 +390,40 @@ export function apresEcartGroupe(
   // Périmée : la carte se relit d'elle-même ; on dit que rien n'est écrit, sans demander de recharger.
   if ("error" in r) return { message: null, gestes: [], ecartes: 0, erreur: r.perimee ? TEXTE_GROUPE_PERIME : r.error, relire: r.perimee };
   return { message: messageGroupe(r.n, pour), gestes: r.gestes, ecartes: r.n, erreur: null, relire: false };
+}
+
+/** « Pour qui » de la carte groupée sans entreprise choisie. */
+export const POUR_TOUTES = "toutes vos entreprises";
+
+/**
+ * La note d'une ligne de la carte groupée (ergonome 2, N2) : celle de l'entreprise choisie (« Charpente 1/5 », jamais la 5/5
+ * d'une autre) ; avec « Toutes », la meilleure parmi les entreprises qui l'ont à trier (« au mieux » : toutes sont à 2 ou moins).
+ * null sans note.
+ */
+export function noteDansLaGroupee<T extends { entreprise: string; note: number | null }>(
+  notes: readonly T[],
+  choix: string | null,
+): { note: T & { note: number }; auMieux: boolean } | null {
+  const avecNote = notes.filter((n): n is T & { note: number } => typeof n.note === "number");
+  if (choix) {
+    const n = avecNote.find((x) => x.entreprise === choix);
+    return n ? { note: n, auMieux: false } : null;
+  }
+  const meilleure = [...avecNote].sort((a, b) => b.note - a.note)[0];
+  return meilleure ? { note: meilleure, auMieux: avecNote.length > 1 } : null;
+}
+
+/**
+ * Après « Annuler » de l'écart groupé (ergonome 2, point 9) : « Écart annulé : les 124 chantiers sont de nouveau à trier. »
+ * Une annulation en partie (la base, migration 20261117500000 : une décision changée entre-temps n'est pas défaite) :
+ * « 4 écarts annulés, 1 l'était déjà. » ; deja absent (base d'avant) : déduit du nombre défait.
+ */
+export function messageAnnulationGroupe(ecartes: number, r: { n: number; deja?: number }): string {
+  const n = Math.max(r.n, 0);
+  const deja = typeof r.deja === "number" ? Math.max(r.deja, 0) : Math.max(ecartes - n, 0);
+  if (deja === 0) return `Écart annulé : ${n > 1 ? `les ${n} chantiers sont` : "le chantier est"} de nouveau à trier.`;
+  if (n === 0) return deja > 1 ? "Rien à annuler : ces écarts l'étaient déjà." : "Rien à annuler : cet écart l'était déjà.";
+  return `${n} ${n > 1 ? "écarts annulés" : "écart annulé"}, ${deja} ${deja > 1 ? "l'étaient" : "l'était"} déjà.`;
 }
 
 /** Carte groupée périmée (une décision prise ailleurs entre la lecture et l'appui) : rien n'est écrit, la carte se relit. */
@@ -328,4 +473,26 @@ export function appuiPermisDansLeTour(carteDepuis: number, maintenant: number): 
 /** Le geste qui s'enregistre dit « Enregistrement… » (garde : le oui ; ecarte : le non ; plus_tard : « Revoir à une date »). */
 export function boutonEnCours(decision: "garde" | "ecarte" | "plus_tard" | null | undefined): "oui" | "non" | "revoir" | null {
   return decision === "garde" ? "oui" : decision === "ecarte" ? "non" : decision === "plus_tard" ? "revoir" : null;
+}
+
+const motsDe = (t: string) =>
+  t
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .split(/[^a-z0-9]+/)
+    .filter((m) => m.length > 2);
+
+/**
+ * La raison de la note se montre sous l'objet, sauf quand elle le répète presque mot pour mot (ergonome 2, N11 : Borex) : plus
+ * des trois quarts de ses mots sont déjà dans l'objet.
+ */
+export function raisonAMontrer(raison: string | null | undefined, objet: string | null | undefined): string | null {
+  const r = raison?.trim();
+  if (!r) return null;
+  const dansObjet = new Set(motsDe(objet ?? ""));
+  const mots = motsDe(r);
+  if (mots.length === 0 || dansObjet.size === 0) return r;
+  const repris = mots.filter((m) => dansObjet.has(m)).length;
+  return repris / mots.length > 0.75 ? null : r;
 }

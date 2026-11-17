@@ -37,3 +37,17 @@ test("tour en cours : repris à la même carte ; les cartes à venir décidées 
 test("tour en cours : les jours d'avant s'effacent", () => {
   assert.deepEqual(clesEnCoursAnciennes(["tour:en-cours:2026-11-16:toutes", "tour:en-cours:2026-11-17:A", "tour:passes:2026-11-16:toutes"], "2026-11-17"), ["tour:en-cours:2026-11-16:toutes"]);
 });
+
+// Ergonome 2, N5 : une ligne de la carte groupée ouvre le chantier ; son retour ramène à la carte groupée, pas à un tour recomposé.
+test("carte groupée : le tour fini se garde à part pour y revenir, d'un autre jour il s'efface", async () => {
+  const { cleGroupee, lireGroupee } = await import("./en-cours");
+  assert.equal(cleGroupee("2026-11-17", null), "tour:groupee:2026-11-17:toutes");
+  const fini = { cles: ["a", "b"], position: 2, decidees: ["a"], passees: ["b"] };
+  assert.deepEqual(lireGroupee(aGarder(fini, new Set())), fini);
+  // Le tour vide (la seule carte groupée) se reprend aussi.
+  assert.deepEqual(lireGroupee(aGarder({ cles: [], position: 0, decidees: [], passees: [] }, new Set())), { cles: [], position: 0, decidees: [], passees: [] });
+  // Un tour pas fini n'est pas une carte groupée ; illisible : rien.
+  assert.equal(lireGroupee(JSON.stringify({ cles: ["a", "b"], position: 1, decidees: [], passees: [] })), null);
+  assert.equal(lireGroupee("pas du JSON"), null);
+  assert.deepEqual(clesEnCoursAnciennes(["tour:groupee:2026-11-16:A", "tour:groupee:2026-11-17:A"], "2026-11-17"), ["tour:groupee:2026-11-16:A"]);
+});

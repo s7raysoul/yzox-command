@@ -1785,7 +1785,9 @@ Dans une feuille qui règle quelque chose (« Pour ce devis » : rabais, escompt
 
 Un bouton facultatif sous la phrase du matin (`_tour/bouton-tour.tsx`, variante `encre`, 48 px) : « Faire le tour » et « 12
 chantiers à décider, le plus pressé d'abord » ; absent quand rien ne presse. L'écran (`/tour`, plein écran) passe en revue, une
-à la fois, douze cartes au plus : les appels d'offres à décider et les chantiers à trier qui ferment dans les 7 jours, encore à
+à la fois, douze cartes au plus : les appels d'offres à décider et les chantiers à trier qui ferment **d'ici après-demain**
+(décision du patron, 17.11.2026 : `FENETRE_DU_TOUR = 2`, la même valeur pour la lecture, la suite, le bouton de l'accueil et
+l'écart groupé ; « Se termine bientôt » garde ses 7 jours), encore à
 décider pour l'entreprise affichée (la règle de Nouveau), le jour d'échéance le plus proche d'abord, puis la meilleure note,
 puis l'heure. La base choisit et range (`tour_du_jour`, `lireTourDuJour`) ; le bouton lit son total, l'écran ses lignes
 (`_tour/tour-du-jour.ts`) : le même nombre.
@@ -1795,8 +1797,8 @@ bons (notés 3 ou plus pour au moins une entreprise du choix, ou pas encore not�
 pressés notés 2 ou moins (`tour_du_jour`, migration `20261117470000`). Le bouton de l'accueil compte les bons, douze au plus ;
 sans aucun bon mais avec des mal notés, il dit « 53 chantiers mal notés à écarter » ; ni l'un ni l'autre, pas de bouton.
 
-- **La carte groupée**, après les cartes (ou seule) : le nombre en gros (56 px), « chantiers pressés notés 2 sur 5 ou moins,
-  pour Chauffage » (ou « pour toutes vos entreprises »), la liste dépliable (les cinquante premiers, « et 97 autres »), « Les
+- **La carte groupée**, après les cartes (ou seule) : le nombre en gros (56 px), « chantiers qui ferment d'ici après-demain,
+  notés 2 sur 5 ou moins pour Chauffage » (ou « pour chacune de vos entreprises »), la liste dépliable (les cinquante premiers, « et 97 autres »), « Les
   écarter tous ? ». « Les laisser dans la liste » est le bouton principal ; « Oui, les écarter » est secondaire et, au-delà de
   vingt, en deux temps (« Confirmer : écarter les 147 »). La base écarte exactement la carte lue (son nombre, son empreinte) ;
   carte périmée : « La liste a changé : rechargez. La carte se met à jour. », rien n'est écrit, la carte se relit. Après
@@ -1844,3 +1846,33 @@ Second passage au navigateur (17.11.2026) :
   carte n'a été décidée, sinon en tête du texte. « Passer » dit « il reviendra au tour de demain », comme la fin.
 - **Les raisons** d'un panneau (une `Option` sans icône) ont un cadre de bouton (bord `filet`, fond `carte`, 56 px). Sur
   ordinateur, « Revoir à une date » passe sous la rangée des trois réponses.
+
+Dernier tour de corrections (relecteur et ergonome, 17.11.2026, sans navigateur — à revoir à l'écran) :
+
+- **La clé de l'écran** ne dépend pas d'une lecture réussie (`cleEcranTour` : le jour de la base, sinon celui de Zurich, et
+  l'entreprise) : une relecture manquée après un geste garde la carte et dit « Relire ».
+- **Tout passé aujourd'hui** : le tour vide dit « Vous les avez passés aujourd'hui. », « 5 chantiers ferment encore d'ici
+  après-demain. » et « Revoir les chantiers passés » (jamais « Rien de pressé aujourd'hui »).
+- **La fin** : « 142 chantiers ferment encore d'ici après-demain (les 12 passés compris). », « Continuer : 12 chantiers de
+  plus ». Les passées qui ferment aujourd'hui sont dites à part : « 3 chantiers passés : 2 reviendront au tour de demain, 1 ferme
+  aujourd'hui et ne reviendra pas. »
+- **« Passer »** d'un chantier qui ferme aujourd'hui : « Chêne-Bougeries passé. Il ferme aujourd'hui à 16 h : il ne reviendra
+  pas. » (« L'enquête finit aujourd'hui » pour une mise à l'enquête).
+- **La question** dit « On le garde pour vos 5 entreprises ? » ; dessous, pour une mise à l'enquête, une ligne discrète
+  (`encre-2`) annonce les lettres avant l'appui : « Une lettre par entreprise se prépare, pour Chauffage et Charpente. Rien
+  n'est envoyé. » Rien pour un appel d'offres. Le geste ne change pas.
+- **La carte groupée** : en haut « Pour finir » (pas « 12 sur 12 ») ; chaque ligne dit la commune, l'objet court, la sorte et
+  l'échéance, et la note de l'entreprise choisie avec son nom (« Charpente 1/5 », jamais la 5/5 d'une autre) ; avec « Toutes »,
+  la meilleure, « au mieux ». La ligne ouvre la page du chantier ; son retour ramène à la carte groupée (le tour fini est gardé
+  dans l'onglet, `cleGroupee`). Ouverte, la liste remet la question à l'écran (24 % de la hauteur sur petit téléphone).
+  « Annuler » de l'écart dit « Écart annulé : les 124 chantiers sont de nouveau à trier. » ; en partie (la base, migration
+  `20261117500000`) : « 4 écarts annulés, 1 l'était déjà. »
+- **Le panneau « Non »** en « Toutes » nomme les bien notées : « Pour vos 5 entreprises, Charpente (5/5) comprise » (plus
+  « dont 1 notée 4 ou 5 »).
+- **La reprise** le dit : « Vous reprenez à la carte 4 sur 12. » (message sans action).
+- **La barre d'avancement** : une passée est en `filet-fort`, pas dans la couleur d'une décision.
+- **Petites choses** : la commune s'affiche avec ses majuscules (« Le Vaud », « Chêne-Bougeries » ; la donnée ne change pas) ;
+  le lien du lieu a une surface d'appui de 49 px ; la raison qui répète l'objet ne se montre pas.
+- **Kit, règle 5** : la pause a trois causes, `survol`, `clavier`, `panneau` (`effetDeLaPause`). Un message tenu
+  (`partAuToucher: false`) ignore le survol, mais le focus clavier le tient, sans plafond ; un message ordinaire se met en pause
+  au survol et au clavier, 10 s au plus.
