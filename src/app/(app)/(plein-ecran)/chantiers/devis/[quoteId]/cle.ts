@@ -80,3 +80,24 @@ export function vueDEnvoi(o: { renvoi: boolean; dernierEnvoi: string | null; exp
 /** Sans chantier indiqué (chantierEcrit nul), la carte du client le dit au patron : rien ne s'écrira chez le client. */
 // Espaces insécables dans les guillemets (vu au navigateur, 390 px : « s'en allait seul au bout de la ligne).
 export const LE_CLIENT_NE_LIRA_PAS = "Le client ne lira pas de ligne « Chantier ». Touchez pour en indiquer un.";
+
+/**
+ * « Annuler » après « Poste retiré » : il attend d'abord que tout soit enregistré (comme le retrait), sinon une frappe en
+ * route et la remise du poste se croiseraient (refus « le devis a changé », ou un conflit qui jetterait la frappe). Il rend
+ * toujours un résultat au message : si l'enregistrement en cours échoue, il dit pourquoi le poste n'a pas pu revenir.
+ */
+export async function annulerApresEnregistrement<R extends { error?: string }>(o: {
+  enregistrer: () => Promise<boolean>;
+  remettre: () => Promise<R>;
+  /** La raison donnée par l'indicateur d'enregistrement quand il n'a pas pu enregistrer. */
+  raison: () => string | null;
+}): Promise<R | { error: string }> {
+  let ok = false;
+  try {
+    ok = await o.enregistrer();
+  } catch {
+    ok = false;
+  }
+  if (!ok) return { error: `le devis n'a pas pu être enregistré d'abord (${(o.raison() ?? "réessayez dans un instant").replace(/[.\s]+$/, "")}). Le poste n'est pas revenu.` };
+  return o.remettre();
+}

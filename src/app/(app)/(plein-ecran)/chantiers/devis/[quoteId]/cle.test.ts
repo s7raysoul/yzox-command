@@ -1,0 +1,74 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { annulerApresEnregistrement, vueDEnvoi } from "./cle";
+
+// Les règles de la page d'un devis, jouées sans navigateur (relecture des finitions).
+
+test("« Annuler » après « Poste retiré » attend la fin de l'enregistrement en route, puis remet le poste", async () => {
+  const journal: string[] = [];
+  let finir!: (ok: boolean) => void;
+  const enregistrement = new Promise<boolean>((r) => (finir = r));
+  const annulation = annulerApresEnregistrement({
+    enregistrer: async () => {
+      journal.push("enregistrement demandé");
+      const ok = await enregistrement;
+      journal.push("enregistré");
+      return ok;
+    },
+    remettre: async (): Promise<{ error?: string; message?: string }> => {
+      journal.push("poste remis");
+      return { message: "Poste remis à sa place." };
+    },
+    raison: () => null,
+  });
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(journal, ["enregistrement demandé"], "rien n'est remis tant que la frappe n'est pas enregistrée");
+  finir(true);
+  assert.deepEqual(await annulation, { message: "Poste remis à sa place." });
+  assert.deepEqual(journal, ["enregistrement demandé", "enregistré", "poste remis"]);
+});
+
+test("l'enregistrement en route échoue : « Annuler » ne remet rien et dit pourquoi ; une coupure aussi", async () => {
+  let remis = false;
+  const refus = await annulerApresEnregistrement({
+    enregistrer: async () => false,
+    remettre: async (): Promise<{ error?: string }> => {
+      remis = true;
+      return {};
+    },
+    raison: () => "Pas de réseau : rien n'est perdu à l'écran, réessayez.",
+  });
+  assert.equal(remis, false);
+  assert.equal(refus.error, "le devis n'a pas pu être enregistré d'abord (Pas de réseau : rien n'est perdu à l'écran, réessayez). Le poste n'est pas revenu.");
+  const coupe = await annulerApresEnregistrement({ enregistrer: async () => Promise.reject(new Error("réseau")), remettre: async (): Promise<{ error?: string }> => ({}), raison: () => null });
+  assert.match(coupe.error ?? "", /réessayez dans un instant\)\. Le poste n'est pas revenu\./);
+  // Le refus du serveur (devis changé depuis) passe tel quel.
+  const change = await annulerApresEnregistrement({
+    enregistrer: async () => true,
+    remettre: async (): Promise<{ error?: string }> => ({ error: "Le devis a changé depuis : le poste ne peut plus être remis ; ajoutez-le à nouveau." }),
+    raison: () => null,
+  });
+  assert.match(change.error ?? "", /^Le devis a changé depuis/);
+});
+
+test("vueDEnvoi : la manière ouverte d'office, cas par cas", () => {
+  const cas: [Parameters<typeof vueDEnvoi>[0], ReturnType<typeof vueDEnvoi>][] = [
+    // Premier envoi : l'e-mail seulement s'il est réglé et que le client a une adresse valable.
+    [{ renvoi: false, dernierEnvoi: null, expediteur: true, emailValable: true }, "email"],
+    [{ renvoi: false, dernierEnvoi: null, expediteur: true, emailValable: false }, "maniere"],
+    [{ renvoi: false, dernierEnvoi: null, expediteur: false, emailValable: true }, "maniere"],
+    // Un « dernier envoi » ne compte que pour un renvoi (corrigé) : un premier envoi garde la règle de l'e-mail.
+    [{ renvoi: false, dernierEnvoi: "lien", expediteur: true, emailValable: true }, "email"],
+    // Renvoi : la manière du dernier envoi, même quand l'e-mail serait possible.
+    [{ renvoi: true, dernierEnvoi: "lien", expediteur: true, emailValable: true }, "lien"],
+    [{ renvoi: true, dernierEnvoi: "main_propre", expediteur: true, emailValable: true }, "main_propre"],
+    [{ renvoi: true, dernierEnvoi: "lien", expediteur: false, emailValable: false }, "lien"],
+    // Renvoi d'un e-mail : l'e-mail s'il est encore possible, sinon le choix.
+    [{ renvoi: true, dernierEnvoi: "email", expediteur: true, emailValable: true }, "email"],
+    [{ renvoi: true, dernierEnvoi: "email", expediteur: false, emailValable: true }, "maniere"],
+    [{ renvoi: true, dernierEnvoi: "email", expediteur: true, emailValable: false }, "maniere"],
+    // Une manière inconnue : la règle d'un premier envoi.
+    [{ renvoi: true, dernierEnvoi: null, expediteur: true, emailValable: true }, "email"],
+  ];
+  for (const [entree, attendu] of cas) assert.equal(vueDEnvoi(entree), attendu, JSON.stringify(entree));
+});

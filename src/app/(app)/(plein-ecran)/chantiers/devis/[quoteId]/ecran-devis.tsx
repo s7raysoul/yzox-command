@@ -29,7 +29,7 @@ import { lienTelephone, MOT_CORRIGE, motEnvoiAConfirmer, MOTS_ETAT, phrasePerdu,
 import type { EtatDuDevis as EtatDevis } from "@/quotes/par-etat";
 import { enregistrerLeDevis } from "./actions";
 import { lienDuDevis } from "@/quotes/lien-du-devis";
-import { LE_CLIENT_NE_LIRA_PAS, LECTURE_EN_COURS, lignePdf, repriseDeLEnvoi, retourDuDevis, vueDEnvoi } from "./cle";
+import { annulerApresEnregistrement, LE_CLIENT_NE_LIRA_PAS, LECTURE_EN_COURS, lignePdf, repriseDeLEnvoi, retourDuDevis, vueDEnvoi } from "./cle";
 import { doitRelire, Enregistreur, type EtatEnregistrement } from "./enregistreur";
 import { depuisLaProposition, remplirLEmail, type Proposition, type SaisieEmail } from "./email-propose";
 import { PanneauPoste } from "./panneau-poste";
@@ -397,8 +397,14 @@ export function EcranDevis({
               r.message ?? "Poste retiré du devis.",
               annulation
                 ? {
+                    // Après l'enregistrement en route (annulerApresEnregistrement) : jamais croisé avec une frappe ; s'il échoue,
+                    // le message dit pourquoi le poste n'est pas revenu.
                     annuler: async () => {
-                      const u = await auReseau(() => remettreLePoste(devis.id, { annulation, confirmeCorrection: correctionRef.current }));
+                      const u = await annulerApresEnregistrement({
+                        enregistrer: enregistrerMaintenant,
+                        remettre: () => auReseau(() => remettreLePoste(devis.id, { annulation, confirmeCorrection: correctionRef.current })),
+                        raison: () => ("texte" in enr.etat ? enr.etat.texte : null),
+                      });
                       router.refresh();
                       return u;
                     },
