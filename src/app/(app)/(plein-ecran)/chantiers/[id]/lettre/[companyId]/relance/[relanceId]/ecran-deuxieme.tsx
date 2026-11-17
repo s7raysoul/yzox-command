@@ -66,10 +66,10 @@ export function EcranDeuxieme({ donnees: d }: { donnees: DonneesDeuxieme }) {
   if (d.sorte === "refus") {
     return (
       <>
-        <EnTeteSousPage retour={d.retour} titre="Deuxième lettre" />
-        <Titre d={d} nom="Deuxième lettre" />
+        <EnTeteSousPage retour={d.retour} titre="Lettre de relance" />
+        <Titre d={d} nom="Lettre de relance" />
         <div className="px-3 pt-4">
-          <Carte titre="Pas de deuxième lettre ici">
+          <Carte titre="Pas de lettre de relance ici">
             <p role="alert" className="px-[18px] pb-3 text-courant text-encre-2">
               {d.raison}
             </p>

@@ -28,17 +28,25 @@ export function etatDeuxiemeLettre(r: Pick<RelanceVue, "statut" | "imprimee_le">
   return r.imprimee_le ? "imprimee" : "a_imprimer";
 }
 
-const ORDINAUX = ["deuxième", "troisième", "quatrième", "cinquième"];
-
-/** Le nom de la lettre selon son rang (la première relance est la deuxième lettre) : « deuxième », « troisième »… */
-export function ordinalDeLaLettre(rang: number): string {
-  return ORDINAUX[rang - 1] ?? `${rang + 1}e`;
+/**
+ * Le nom d'une lettre de relance selon son numéro (relecture finale du lot 4 ; la base le rend : relance_postale_numero, rang + 1) :
+ * 2 « Deuxième lettre », 3 « Troisième lettre », puis « Lettre de relance n° 4 ».
+ */
+export function nomDeLaRelance(numero: number): string {
+  if (numero <= 2) return "Deuxième lettre";
+  if (numero === 3) return "Troisième lettre";
+  return `Lettre de relance n° ${numero}`;
 }
 
-/** « Deuxième lettre », « Troisième lettre ». */
+/** Le même nom dans une phrase : « deuxième lettre », « lettre de relance n° 4 ». */
+export function nomDeLaRelanceEnPhrase(numero: number): string {
+  const n = nomDeLaRelance(numero);
+  return `${n.charAt(0).toLowerCase()}${n.slice(1)}`;
+}
+
+/** Le nom d'une relance d'après son rang dans la table (1 : la première relance, la deuxième lettre). */
 export function nomDeLaLettre(rang: number): string {
-  const o = ordinalDeLaLettre(rang);
-  return `${o.charAt(0).toUpperCase()}${o.slice(1)} lettre`;
+  return nomDeLaRelance(rang + 1);
 }
 
 /** Ce qui manque au destinataire pour que la lettre s'imprime (la règle de la base : un nom, une adresse avec un NPA). */
@@ -111,7 +119,7 @@ export function suiteDesRelances(relances: readonly RelanceVue[]): { enPreparati
   const postees = triees.filter((r) => r.statut === "postee");
   const dernierePostee = postees[postees.length - 1] ?? null;
   const rangSuivant = (triees[triees.length - 1]?.rang ?? 0) + 1;
-  return { enPreparation, dernierePostee, prochaine: `Lui écrire une ${ordinalDeLaLettre(rangSuivant)} lettre` };
+  return { enPreparation, dernierePostee, prochaine: `Lui écrire une ${nomDeLaRelanceEnPhrase(rangSuivant + 1)}` };
 }
 
 /** L'adresse de l'écran de la deuxième lettre. */
@@ -125,16 +133,16 @@ export function introPostees(n: { premieres: number; deuxiemes: number }): strin
   const premieres =
     n.premieres > 0 ? `Chaque chantier passe à « Contacté » ; le suivi ${n.premieres > 1 ? `des ${n.premieres} lettres` : "de la lettre"} démarre aujourd'hui.` : null;
   const deuxiemes =
-    n.deuxiemes > 0 ? (n.deuxiemes > 1 ? `Les ${n.deuxiemes} deuxièmes lettres posent chacune leur prochaine relance.` : "La deuxième lettre pose sa prochaine relance.") : null;
+    n.deuxiemes > 0 ? (n.deuxiemes > 1 ? `Les ${n.deuxiemes} lettres de relance posent chacune la date de la relance suivante.` : "La lettre de relance pose la date de la relance suivante.") : null;
   return [premieres, deuxiemes].filter(Boolean).join(" ");
 }
 
 /** Le message après « Oui, postées » dans « Lettres à imprimer ». */
 export function messagePostees(n: { premieres: number; deuxiemes: number }): string {
   const total = n.premieres + n.deuxiemes;
-  if (n.premieres === 0) return n.deuxiemes > 1 ? `${n.deuxiemes} deuxièmes lettres notées postées : leur prochaine relance est posée.` : "Deuxième lettre notée postée : sa prochaine relance est posée.";
+  if (n.premieres === 0) return n.deuxiemes > 1 ? `${n.deuxiemes} lettres de relance notées postées : la relance suivante de chacune est posée.` : "Lettre de relance notée postée : la relance suivante est posée.";
   if (n.deuxiemes === 0) return total > 1 ? `${total} lettres postées : chaque chantier passe à « Contacté ».` : "Lettre postée : le chantier passe à « Contacté ».";
-  return `${total} lettres postées : les premières font passer leur chantier à « Contacté », les deuxièmes posent leur prochaine relance.`;
+  return `${total} lettres postées : les premières font passer leur chantier à « Contacté », les lettres de relance posent la relance suivante.`;
 }
 
 /**

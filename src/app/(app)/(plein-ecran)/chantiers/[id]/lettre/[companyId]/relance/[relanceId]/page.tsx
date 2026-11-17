@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { cache } from "react";
 import { notFound } from "next/navigation";
 import { communePropre } from "@/chantiers/chantiers";
 import { nomCourt } from "@/companies/nom-court";
@@ -20,7 +21,15 @@ import { EcranDeuxieme, type DonneesDeuxieme } from "./ecran-deuxieme";
 
 type Params = { params: Promise<{ id: string; companyId: string; relanceId: string }> };
 
-export const metadata: Metadata = { title: "Deuxième lettre" };
+// La relance lue une fois par rendu (le titre de l'onglet et la page) : son nom suit son rang (« Troisième lettre »).
+const lire = cache((relanceId: string) => lireDeuxiemeLettre(relanceId));
+
+export async function generateMetadata({ params }: Params): Promise<Metadata> {
+  const { relanceId } = await params;
+  if (!UUID_RE.test(relanceId)) return { title: "Lettre de relance" };
+  const lue = await lire(relanceId);
+  return { title: "error" in lue ? "Lettre de relance" : nomDeLaLettre(lue.relance.rang) };
+}
 
 export default async function DeuxiemeLettrePage({ params }: Params) {
   const { id, companyId, relanceId } = await params;
@@ -29,7 +38,7 @@ export default async function DeuxiemeLettrePage({ params }: Params) {
   const [{ data: project }, { data: company }, lue] = await Promise.all([
     supabase.from("projects").select("id, title, description, nature, commune").eq("id", id).maybeSingle(),
     supabase.from("companies").select("name, short_name, legal_name, address, phone, email, base_locality, signatory_name, signatory_role").eq("id", companyId).maybeSingle(),
-    lireDeuxiemeLettre(relanceId),
+    lire(relanceId),
   ]);
   if (!project || !company) notFound();
   const court = nomCourt({ name: company.name, short_name: company.short_name });

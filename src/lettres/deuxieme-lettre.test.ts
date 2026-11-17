@@ -26,7 +26,8 @@ test("deuxième lettre : où elle en est", () => {
 test("deuxième lettre : son nom selon le rang", () => {
   assert.equal(nomDeLaLettre(1), "Deuxième lettre");
   assert.equal(nomDeLaLettre(2), "Troisième lettre");
-  assert.equal(nomDeLaLettre(9), "10e lettre");
+  assert.equal(nomDeLaLettre(3), "Lettre de relance n° 4");
+  assert.equal(nomDeLaLettre(9), "Lettre de relance n° 10");
 });
 
 test("deuxième lettre : le destinataire, comme la base (un nom, une adresse avec un NPA)", () => {
@@ -63,7 +64,7 @@ test("deuxième lettre : sur la lettre partie, celle en préparation s'ouvre ; l
   assert.deepEqual(suiteDesRelances([]), { enPreparation: null, dernierePostee: null, prochaine: "Lui écrire une deuxième lettre" });
   const postee = R({ id: "a", rang: 1, statut: "postee", postee_le: "2026-11-10T09:00:00Z" });
   const enCours = R({ id: "b", rang: 2 });
-  assert.deepEqual(suiteDesRelances([enCours, postee]), { enPreparation: enCours, dernierePostee: postee, prochaine: "Lui écrire une quatrième lettre" });
+  assert.deepEqual(suiteDesRelances([enCours, postee]), { enPreparation: enCours, dernierePostee: postee, prochaine: "Lui écrire une lettre de relance n° 4" });
   assert.equal(suiteDesRelances([postee]).prochaine, "Lui écrire une troisième lettre");
   assert.equal(lienDeuxiemeLettre("p", "c", "r"), "/chantiers/p/lettre/c/relance/r");
 });
@@ -71,11 +72,11 @@ test("deuxième lettre : sur la lettre partie, celle en préparation s'ouvre ; l
 test("deuxième lettre : « Lettres à imprimer » dit ce que fait « Oui, postées »", async () => {
   const { introPostees, messagePostees } = await import("./deuxieme-lettre");
   assert.equal(introPostees({ premieres: 1, deuxiemes: 0 }), "Chaque chantier passe à « Contacté » ; le suivi de la lettre démarre aujourd'hui.");
-  assert.equal(introPostees({ premieres: 0, deuxiemes: 1 }), "La deuxième lettre pose sa prochaine relance.");
-  assert.equal(introPostees({ premieres: 2, deuxiemes: 2 }), "Chaque chantier passe à « Contacté » ; le suivi des 2 lettres démarre aujourd'hui. Les 2 deuxièmes lettres posent chacune leur prochaine relance.");
-  assert.equal(messagePostees({ premieres: 0, deuxiemes: 1 }), "Deuxième lettre notée postée : sa prochaine relance est posée.");
+  assert.equal(introPostees({ premieres: 0, deuxiemes: 1 }), "La lettre de relance pose la date de la relance suivante.");
+  assert.equal(introPostees({ premieres: 2, deuxiemes: 2 }), "Chaque chantier passe à « Contacté » ; le suivi des 2 lettres démarre aujourd'hui. Les 2 lettres de relance posent chacune la date de la relance suivante.");
+  assert.equal(messagePostees({ premieres: 0, deuxiemes: 1 }), "Lettre de relance notée postée : la relance suivante est posée.");
   assert.equal(messagePostees({ premieres: 2, deuxiemes: 0 }), "2 lettres postées : chaque chantier passe à « Contacté ».");
-  assert.equal(messagePostees({ premieres: 1, deuxiemes: 1 }), "2 lettres postées : les premières font passer leur chantier à « Contacté », les deuxièmes posent leur prochaine relance.");
+  assert.equal(messagePostees({ premieres: 1, deuxiemes: 1 }), "2 lettres postées : les premières font passer leur chantier à « Contacté », les lettres de relance posent la relance suivante.");
 });
 
 // Relecture finale du lot 4 (point 2) : « C'est posté » seulement pour une lettre imprimée dans son texte actuel.
@@ -89,4 +90,14 @@ test("deuxième lettre : « C'est posté » ne se propose qu'imprimée, et le pa
   assert.equal(introPostee("17 novembre 2026", false), "Elle reste datée du 17 novembre 2026, le jour de son impression, et ne se modifie plus ensuite.");
   assert.equal(introPostee(null, true), "Elle reste datée d'aujourd'hui, le jour de son impression, et ne se modifie plus ensuite.");
   assert.equal(introPostee(null, false), "Imprimez-la d'abord : le texte a changé depuis l'impression.");
+});
+
+// Relecture finale du lot 4 (point 7) : le nom suit le numéro rendu par la base (relance_postale_numero).
+test("lettre de relance : son nom selon son numéro", async () => {
+  const { nomDeLaRelance, nomDeLaRelanceEnPhrase } = await import("./deuxieme-lettre");
+  assert.equal(nomDeLaRelance(2), "Deuxième lettre");
+  assert.equal(nomDeLaRelance(3), "Troisième lettre");
+  assert.equal(nomDeLaRelance(4), "Lettre de relance n° 4");
+  assert.equal(nomDeLaRelanceEnPhrase(3), "troisième lettre");
+  assert.equal(nomDeLaRelanceEnPhrase(5), "lettre de relance n° 5");
 });
