@@ -9,7 +9,8 @@ import { texteAChiffrer } from "@/offres/bordereau-ecran";
 import { PostesSansPrix } from "@/app/(app)/_offre/postes-sans-prix";
 
 // Les postes à chiffrer d'une offre, à part (étape 14, G6) : au téléphone, la page de l'offre ne les liste plus (6 500 px) ;
-// elle garde une ligne qui mène ici avec leur nombre. Les prix se tapent ici et s'enregistrent par la barre collée en bas.
+// elle garde une ligne qui mène ici avec leur nombre. Les prix se tapent ici ; chacun se garde en quittant sa case (dernier
+// tour du lot 4, enregistrerPrix).
 
 export const metadata: Metadata = { title: "Postes à chiffrer" };
 
@@ -36,12 +37,13 @@ export default async function PostesAChiffrerPage({ params }: { params: Promise<
           {fige
             ? "Offre déposée : le chiffrage ne se modifie plus. Annulez le dépôt pour le changer."
             : (prixBibliotheque ?? 0) === 0
-              ? "Aucune liste de prix pour cette entreprise : tapez le prix unitaire de chaque poste. Il ne vaut que pour cette offre."
-              : "Rien d'équivalent dans votre bibliothèque : tapez le prix unitaire. Il ne vaut que pour cette offre ; votre bibliothèque ne change pas."}
+              ? "Aucune liste de prix pour cette entreprise : tapez le prix unitaire de chaque poste. Il ne vaut que pour cette offre, et se garde dès que vous quittez la case."
+              : "Rien d'équivalent dans votre bibliothèque : tapez le prix unitaire. Il ne vaut que pour cette offre (votre bibliothèque ne change pas), et se garde dès que vous quittez la case."}
         </p>
       </div>
       <div className="px-3 pt-3">
-        {estimation && !fige && sansPrix.length > 0 && <PostesSansPrix estimateId={estimation.id} lu={estimation.updated_at} postes={sansPrix} />}
+        {/* Toujours là pour un chiffrage terminé : un prix gardé relit la page, et la liste de l'arrivée reste à l'écran. */}
+        {estimation?.status === "done" && !fige && <PostesSansPrix estimateId={estimation.id} lu={estimation.updated_at} postes={sansPrix} compteRenduHref={`/chantiers/${id}/offre/${companyId}/bordereau-rempli`} />}
       </div>
     </>
   );

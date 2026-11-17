@@ -149,3 +149,25 @@ export function texteDepotSerie(prixBibliotheque: number): string {
     ? "Ajoutez la série de prix de l'appel d'offres (Excel ou CSV) : ses postes s'affichent ici, vous tapez vos prix."
     : `Ajoutez la série de prix de l'appel d'offres (Excel ou CSV) : chaque poste est cherché dans votre bibliothèque de prix (${prixBibliotheque} prix). Aucun prix n'est inventé : un poste sans équivalent reste à chiffrer.`;
 }
+
+/**
+ * Un prix gardé en quittant sa case (dernier tour du lot 4, enregistrerPrix du développeur) : faut-il l'envoyer ? Seulement si
+ * le texte a changé depuis le dernier envoi réussi (ou, jamais envoyé, s'il n'est pas vide).
+ */
+export function doitGarderLePrix(valeur: string, dernierGarde: string | undefined): boolean {
+  return valeur.trim() !== (dernierGarde ?? "").trim();
+}
+
+/** L'état d'une case de prix, dit sous le champ. */
+export type EtatDuPrix = { sorte: "envoi" } | { sorte: "garde"; totalLigne: string | null } | { sorte: "echec"; raison: string };
+
+/** « Enregistré · CHF 1 250 pour la ligne », « Pas enregistré. <la raison de l'action> », « Enregistrement… ». */
+export function texteDuPrix(e: EtatDuPrix): string {
+  if (e.sorte === "envoi") return "Enregistrement…";
+  if (e.sorte === "garde") return e.totalLigne ? `Enregistré · ${e.totalLigne} pour la ligne` : "Enregistré";
+  // La raison de l'action a souvent ses deux-points (« Pas de réseau : réessayez. ») : une phrase à part, jamais deux « : ».
+  return `Pas enregistré. ${e.raison}`;
+}
+
+/** Après un oui sur une feuille du bordereau, un prix changé : le compte rendu est à relire avant de télécharger. */
+export const PRIX_CHANGES_APRES_OUI = "Vos prix ont changé après votre oui : relisez le compte rendu.";

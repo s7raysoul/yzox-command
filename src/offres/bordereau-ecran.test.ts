@@ -106,3 +106,23 @@ test("étape 14 : une case vide dit son mot une fois, puis ce qu'il reste à fai
   assert.equal(detailCaseVide("Sans prix : à chiffrer par vous."), "À chiffrer par vous.");
   assert.equal(detailCaseVide("Unité différente : m2 dans le bordereau."), "Unité différente : m2 dans le bordereau.");
 });
+
+// Dernier tour du lot 4 (point 4) : chaque prix se garde en quittant sa case.
+test("lot 4 : un prix se garde seulement s'il a changé depuis le dernier envoi réussi", async () => {
+  const { doitGarderLePrix } = await import("./bordereau-ecran");
+  assert.equal(doitGarderLePrix("", undefined), false);
+  assert.equal(doitGarderLePrix(" 12.50 ", undefined), true);
+  assert.equal(doitGarderLePrix("12.50", "12.50"), false);
+  assert.equal(doitGarderLePrix("13", "12.50"), true);
+  // Vider une case déjà gardée : c'est un changement (le poste repasse sans prix).
+  assert.equal(doitGarderLePrix("", "12.50"), true);
+});
+
+test("lot 4 : ce qui se dit sous la case", async () => {
+  const { texteDuPrix, PRIX_CHANGES_APRES_OUI } = await import("./bordereau-ecran");
+  assert.equal(texteDuPrix({ sorte: "envoi" }), "Enregistrement…");
+  assert.equal(texteDuPrix({ sorte: "garde", totalLigne: "CHF 1 250" }), "Enregistré · CHF 1 250 pour la ligne");
+  assert.equal(texteDuPrix({ sorte: "garde", totalLigne: null }), "Enregistré");
+  assert.equal(texteDuPrix({ sorte: "echec", raison: "Pas de réseau : réessayez." }), "Pas enregistré. Pas de réseau : réessayez.");
+  assert.equal(PRIX_CHANGES_APRES_OUI, "Vos prix ont changé après votre oui : relisez le compte rendu.");
+});
