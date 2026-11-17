@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { pixelMercator, TUILE, TUILES } from "@/places/tuiles";
+import { lieuValide, pixelMercator, TUILE, TUILES } from "@/places/tuiles";
 import { cn } from "./cn";
 
 // Vue aérienne v4 (page d'un chantier, « Le lieu ») : la photo de swisstopo autour du point publié, sous une croix de visée, et
@@ -24,8 +24,9 @@ export function VueAerienne({
   contour,
   className,
 }: {
-  lat: number;
-  lon: number;
+  /** Coordonnées du point ; absentes ou hors du monde (lieuValide), la vue le dit au lieu de demander des tuiles fausses. */
+  lat: number | null | undefined;
+  lon: number | null | undefined;
   zoom: 16 | 17 | 18;
   /** Ce que lit le lecteur d'écran (« Vue aérienne autour du chantier à Bex, avec le contour de la parcelle 19 »). */
   description: string;
@@ -36,11 +37,30 @@ export function VueAerienne({
   const centre = useRef<HTMLImageElement>(null);
   const [manque, setManque] = useState(false);
 
-  // Une tuile en échec avant que la page ne soit active n'a pas déclenché onError : on regarde où elle en est.
+  // L'échec se lit sur l'événement d'erreur de la tuile du milieu (onError), jamais sur son état : une image en chargement
+  // différé pas encore demandée (mise en page masquée, carte fermée) peut se dire « complete » sans largeur selon le
+  // navigateur. Seul cas à rattraper : une tuile affichée, échouée avant que la page ne réponde (son onError est passé
+  // avant React) ; une sonde redemande la même adresse et seule son erreur compte.
   useEffect(() => {
     const img = centre.current;
-    if (img?.complete && img.naturalWidth === 0) setManque(true);
+    if (!img || img.naturalWidth > 0 || img.getClientRects().length === 0) return;
+    const sonde = new Image();
+    sonde.onerror = () => setManque(true);
+    sonde.src = img.src;
+    return () => {
+      sonde.onerror = null;
+    };
   }, []);
+
+  if (!lieuValide(lat, lon) || lat == null || lon == null) {
+    return (
+      <div role="img" aria-label="Pas de vue aérienne pour ce lieu" className={cn("grid place-items-center rounded-tuile bg-carte-2 px-4 text-center", className)}>
+        <p aria-hidden className="text-second font-semibold text-encre-2">
+          Pas de vue aérienne pour ce lieu
+        </p>
+      </div>
+    );
+  }
 
   const { x, y } = pixelMercator(lat, lon, zoom);
   const tuileX = Math.floor(x / TUILE);

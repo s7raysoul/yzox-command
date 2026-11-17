@@ -68,10 +68,14 @@ export function LieuEntete({
 }) {
   const ou = commune ? ` à ${commune}` : "";
 
-  if (parcel) {
+  // Les anneaux qu'on peut dessiner (trois points au moins). L'encombrement et la surface ne dépendent pas du zoom : lus une
+  // fois sur un dessin quelconque. Sans anneau utilisable ou sans surface, la parcelle compte pour « rien de lu » : la photo
+  // seule, jamais « 0 m², environ 0 m sur 0 m ».
+  const anneaux = parcel ? parcel.rings.filter((r) => r.length >= 3) : [];
+  const mesure = anneaux.length > 0 ? parcelDrawing(anneaux, { ...DESSIN, center: point, metersPerUnit: metersPerPixel(18, geo.lat) }) : null;
+
+  if (parcel && mesure && mesure.area_m2 > 0) {
     const rotation = nordSuisse(point);
-    // L'encombrement et la surface ne dépendent pas du zoom : lus une fois sur un dessin quelconque.
-    const mesure = parcelDrawing(parcel.rings, { ...DESSIN, center: point, metersPerUnit: metersPerPixel(18, geo.lat) });
     const surface = `${formatCount(mesure.area_m2)} m²`;
     const lignes = [`${surface}, environ ${mesure.cotes.bottom.label} sur ${mesure.cotes.right.label}`];
     if (parcel.point === "batiment") lignes.push("Parcelle du bâtiment le plus proche du point publié");
@@ -79,8 +83,8 @@ export function LieuEntete({
     return (
       <div className={className}>
         {Object.values(MISES_EN_PAGE).map(({ cadre, classe }) => {
-          const zoom = parcelZoom(parcel.rings, cadre, point);
-          const dessin = parcelDrawing(parcel.rings, { ...DESSIN, center: point, metersPerUnit: metersPerPixel(zoom, geo.lat) });
+          const zoom = parcelZoom(anneaux, cadre, point);
+          const dessin = parcelDrawing(anneaux, { ...DESSIN, center: point, metersPerUnit: metersPerPixel(zoom, geo.lat) });
           return (
             <VueAerienne
               key={classe}

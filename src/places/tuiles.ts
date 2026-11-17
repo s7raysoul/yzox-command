@@ -7,6 +7,14 @@ import { lv95ToWgs84 } from "@/lib/swiss-coords";
 export const TUILES = "https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857";
 export const TUILE = 256;
 
+/**
+ * Des coordonnées dont on peut tirer des tuiles : deux nombres finis, latitude d'au plus 85° (la projection web s'arrête à
+ * 85,05°), longitude d'au plus 180°. Sinon, des adresses de tuiles NaN ou Infinity. Même garde que l'ancienne SiteThumb.
+ */
+export function lieuValide(lat: number | null | undefined, lon: number | null | undefined): boolean {
+  return typeof lat === "number" && typeof lon === "number" && Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 85 && Math.abs(lon) <= 180;
+}
+
 /** Position en pixels globaux Web Mercator (EPSG:3857) : le monde mesure 256 × 2^zoom pixels de côté. */
 export function pixelMercator(lat: number, lon: number, zoom: number) {
   const monde = TUILE * 2 ** zoom;

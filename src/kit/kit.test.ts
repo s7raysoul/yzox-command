@@ -16,6 +16,8 @@ import { Ligne } from "./ligne";
 import { LigneADecider } from "./ligne-a-decider";
 import { OptionCase } from "./panneau";
 import { LieuEntete } from "@/app/(app)/_lieu/lieu-entete";
+import { nordSuisse } from "@/places/tuiles";
+import { VueAerienne } from "./vue-aerienne";
 
 // Pièces v4 (lot 1a, maquette D) : rendues sans navigateur, et quelques règles lues dans les fichiers du kit et de la coque.
 
@@ -475,6 +477,35 @@ test("lieu d'un chantier : une photo par mise en page, le contour posé dessus, 
   assert.equal((seule.match(/role="img"/g) ?? []).length, 2);
   assert.doesNotMatch(seule, /stroke-action|Recherche|Parcelle/);
   assert.match(seule, /Photo © swisstopo</);
+  // Le contour tourne de l'écart du nord suisse, dans le sens de rotate() (le sens est vérifié dans tuiles.test.ts).
+  assert.ok(avec.includes(`rotate(${nordSuisse(point).toFixed(3)} 640 384)`));
+  assert.ok(nordSuisse(point) < -0.3);
+  // Aucun anneau utilisable (moins de trois points) ou une surface nulle : « rien de lu », la photo seule, jamais 0 m².
+  const deuxPoints = { ...parcel, rings: [[[point.east, point.north], [point.east + 10, point.north]]] as [number, number][][] };
+  const aligne = { ...parcel, rings: [[[point.east, point.north], [point.east + 10, point.north], [point.east + 20, point.north]]] as [number, number][][] };
+  for (const faux of [deuxPoints, aligne, { ...parcel, rings: [] }]) {
+    const html = renderToStaticMarkup(createElement(LieuEntete, { geo, point, commune: "Crissier", parcel: faux, pending: false }));
+    assert.doesNotMatch(html, /m²|environ|stroke-action|Parcelle 952/);
+    assert.match(html, /Photo © swisstopo</);
+  }
   // L'ancienne pièce du kit v3 n'y sert plus ; la page du client garde SiteThumb, qu'on ne touche pas.
   assert.doesNotMatch(read("app/(app)/_lieu/lieu-entete.tsx"), /@\/components\/ui/);
+});
+
+test("vue aérienne : coordonnées absentes ou hors du monde, elle le dit sans demander de tuile ; l'échec de la photo se lit sur l'erreur", () => {
+  const bonne = renderToStaticMarkup(createElement(VueAerienne, { lat: 46.5355, lon: 6.5735, zoom: 18, description: "Vue" }));
+  assert.equal((bonne.match(/<img /g) ?? []).length, 15);
+  assert.doesNotMatch(bonne, /NaN|Infinity/);
+  for (const [lat, lon] of [[null, 6.6], [46.5, undefined], [Number.NaN, 6.6], [46.5, Number.POSITIVE_INFINITY], [90, 6.6], [46.5, 200]] as const) {
+    const html = renderToStaticMarkup(createElement(VueAerienne, { lat, lon, zoom: 18, description: "Vue" }));
+    assert.doesNotMatch(html, /<img |NaN|Infinity/, `${lat}, ${lon}`);
+    assert.match(html, /Pas de vue aérienne pour ce lieu/);
+  }
+  const code = read("kit/vue-aerienne.tsx");
+  // Jamais l'état d'une image différée (« complete » sans largeur selon le navigateur) : l'événement d'erreur seul.
+  assert.doesNotMatch(code, /\.complete/);
+  assert.match(code, /onError=\{milieu \? \(\) => setManque\(true\) : undefined\}/);
+  // La sonde : seulement pour une tuile affichée et pas encore chargée, et seule son erreur compte.
+  assert.match(code, /img\.naturalWidth > 0 \|\| img\.getClientRects\(\)\.length === 0\) return;/);
+  assert.match(code, /sonde\.onerror = \(\) => setManque\(true\);/);
 });
