@@ -512,7 +512,9 @@ export default async function ChantierPage({ params, searchParams }: Params) {
                 ...(ligne?.decisions ?? []).flatMap((x) => (x.decision === "garder" && !x.revenu ? (x.entreprise ? [x.entreprise] : x.cochees) : [])),
                 ...(ligne?.entreprises ?? []),
               ],
-              ligne?.entreprisesChantier ?? [],
+              // Puis les concernées, jamais cachées : celles de la ligne, et celles de l'analyse (project_matches, par note), lues
+              // même quand le chantier a quitté le rail (délai de remise passé : plus de ligne).
+              [...(ligne?.entreprisesChantier ?? []), ...fiche.matches.filter((m) => m.company_id).map((m) => ({ id: m.company_id as string, active: true }))],
               fiche.entreprises,
             )}
             noms={court}
@@ -529,8 +531,9 @@ export default async function ChantierPage({ params, searchParams }: Params) {
             jour={jour}
             aReprendre={aReprendre}
             refus={refusReprise}
-            // « …retirez d'abord le dépôt » : le lien vers l'offre déposée, pour le faire.
-            lienRefus={refusReprise && /retirez d'abord le dépôt/.test(refusReprise) ? (fiche.brouillons.find((b) => b.kind === "offre" && b.depose_le) ? lienOffre(fiche.brouillons.find((b) => b.kind === "offre" && b.depose_le)!.company_id) : null) : null}
+            // « …retirez d'abord le dépôt » (ou « effacez d'abord le résultat, puis retirez le dépôt ») : le lien vers l'offre
+            // déposée, où se font les deux gestes.
+            lienRefus={refusReprise && /retirez (d'abord )?le dépôt/.test(refusReprise) ? (fiche.brouillons.find((b) => b.kind === "offre" && b.depose_le) ? lienOffre(fiche.brouillons.find((b) => b.kind === "offre" && b.depose_le)!.company_id) : null) : null}
           />
         )}
       </div>

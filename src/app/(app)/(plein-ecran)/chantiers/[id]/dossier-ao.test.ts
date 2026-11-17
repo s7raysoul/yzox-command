@@ -55,3 +55,14 @@ test("dossier d'appel d'offres : le dépôt sur place et le choix de l'entrepris
   assert.ok(!chantier.includes("fiche=complete"));
   assert.match(chantier, /<DossierAppelOffres/);
 });
+
+test("aide au chiffrage, délai passé (plus de ligne du rail) : l'entreprise qui a son offre d'abord, puis les concernées, jamais cachées", () => {
+  const toutes = [
+    { id: "a", is_active: true },
+    { id: "b", is_active: true },
+    { id: "c", is_active: true },
+  ];
+  // Pas de ligne : la page passe l'offre existante en tête, puis les concernées de l'analyse (project_matches).
+  const matches = [{ id: "c", active: true }, { id: "b", active: true }];
+  assert.deepEqual(entreprisesPourLeChiffrage(["a"], matches, toutes), ["a", "c", "b"]);
+});
