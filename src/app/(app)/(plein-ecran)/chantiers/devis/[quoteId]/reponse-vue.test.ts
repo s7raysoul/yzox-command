@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { emailDeReponse } from "@/quotes/reponses";
-import { ApercuReponse, COPIE_CACHEE, emailTelQuIlPartira, etatDesReponses, ICI_LA_REPONSE, VueQuestion, type QuestionAffichee } from "./reponse-vue";
+import { ApercuReponse, avisAdresse, COPIE_CACHEE, emailTelQuIlPartira, etatDesReponses, ICI_LA_REPONSE, VueQuestion, type QuestionAffichee } from "./reponse-vue";
 
 // Répondre à la question d'un client (décision du patron du 17.11.2026) : rendu des deux états, sans navigateur ni envoi.
 
@@ -100,4 +100,16 @@ test("la réponse : confirmée à l'écran puis envoyée confirmée ; « Est-ell
     createElement(VueQuestion, { m: enDoute, etat: allume, email: "essai@exemple.ch", telephone: "", enCours: false, erreur: "La réponse à cette question est déjà partie.", onRepondre: rien, onTraitee: rien, onConfirmer: rien }),
   );
   assert.match(refus, /role="alert"[^>]*>La réponse à cette question est déjà partie\./);
+});
+
+test("l'adresse relue au moment d'envoyer : si elle a changé depuis la préparation, l'aperçu le dit et montre la nouvelle", () => {
+  const envoi = readFileSync(fileURLToPath(new URL("./envoi.tsx", import.meta.url)), "utf8");
+  assert.match(envoi, /lireLAdresseDeLaReponse\(id\)/);
+  assert.equal(avisAdresse(null), null);
+  assert.equal(avisAdresse({ destinataire: "essai@exemple.ch", changee: false }), null);
+  const avis = avisAdresse({ destinataire: "nouvelle@exemple.ch", changee: true });
+  assert.equal(avis, "L'adresse du client a changé depuis que vous avez préparé cette réponse : elle partira à nouvelle@exemple.ch.");
+  const html = renderToStaticMarkup(createElement(ApercuReponse, { de: "devis@exemple.ch", a: "nouvelle@exemple.ch", objet: "o", corps: "c", avis }));
+  assert.match(html, /elle partira à nouvelle@exemple\.ch\./);
+  assert.match(avisAdresse({ destinataire: null, changee: true }) ?? "", /a été retirée/);
 });

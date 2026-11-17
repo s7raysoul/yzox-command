@@ -3,7 +3,7 @@
 import { CircleAlert, Copy, Eye, FileDown, PenLine, MessageCircle, Printer, Repeat, Send, Share2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
-import { remettreLeDevisEnCours, abandonnerLEnvoi, abandonnerUnDevisEnvoye, redonnerLeLien, confirmerLaReponse, renvoyerLaReponse, abandonnerLaReponse, marquerQuestionTraitee, preparerLaReponse, repondreAuClient, annulerLAbandonDuDevis, confirmerLEnvoi, donnerLePrix, faireUneOption, renvoyerLeDevis, retirerLePoste } from "@/app/(app)/_devis/actions";
+import { remettreLeDevisEnCours, abandonnerLEnvoi, abandonnerUnDevisEnvoye, redonnerLeLien, confirmerLaReponse, renvoyerLaReponse, abandonnerLaReponse, lireLAdresseDeLaReponse, marquerQuestionTraitee, preparerLaReponse, repondreAuClient, annulerLAbandonDuDevis, confirmerLEnvoi, donnerLePrix, faireUneOption, renvoyerLeDevis, retirerLePoste } from "@/app/(app)/_devis/actions";
 import { markQuoteSentAction, sendQuoteAction, shareQuoteAction } from "@/app/(app)/(coque)/entreprises/[id]/devis/actions";
 import { confirmFollowUpAction, ignoreFollowUp, resendFollowUpAction, sendFollowUpAction } from "@/app/(app)/(coque)/a-valider/followup-actions";
 import { longDate, longDateTime } from "@/lib/format";
@@ -14,7 +14,7 @@ import { useMessage } from "@/kit/message";
 import { Panneau } from "@/kit/panneau";
 import { lu, quantiteEnClair, type Poste } from "./postes";
 import type { Executer } from "./pour-ce-devis";
-import { ApercuReponse, emailTelQuIlPartira, etatDesReponses, VueQuestion, type EtatDesReponses } from "./reponse-vue";
+import { ApercuReponse, avisAdresse, emailTelQuIlPartira, etatDesReponses, VueQuestion, type EtatDesReponses } from "./reponse-vue";
 import { ChoixDeLaManiere, DateDuDepart, FormulaireEmail, PiedEmail, VueEnSuspens } from "./envoi-vues";
 import { texteDuLien } from "@/quotes/etat-devis";
 import type { DevisServeur, EnvoiServeur } from "./types";
@@ -447,7 +447,23 @@ function Question({ m, etat, email, telephone }: { m: EnvoiServeur["messages"][n
   const confirmer = () => doute(confirmerLaReponse, "C'est noté : la réponse est partie.");
   const renvoyer = () => doute((id) => renvoyerLaReponse(id, { confirme: true }), "La réponse est repartie.", true);
   const abandonnerDoute = () => doute(abandonnerLaReponse, "C'est noté : la réponse n'est pas partie. Elle est gardée, à renvoyer.");
-  const apercu = etat.sorte === "allume" && m.apercu ? { de: etat.de, a: etat.a, ...emailTelQuIlPartira(m.apercu, texte) } : null;
+  // L'adresse relue sur le devis à l'ouverture de la réponse (une réponse déjà préparée) : celle à laquelle elle partira.
+  const [adresseLue, setAdresseLue] = useState<{ destinataire: string | null; changee: boolean } | null>(null);
+  const ouvrir = () => {
+    setOuvert(true);
+    if (!m.reponse || m.reponse.partie) return;
+    const id = m.reponse.id;
+    // Une lecture qui échoue (réseau, réponse introuvable) n'empêche rien : le serveur relit l'adresse au moment d'envoyer.
+    lireLAdresseDeLaReponse(id)
+      .then((r) => {
+        if ("destinataire" in r) setAdresseLue({ destinataire: r.destinataire, changee: r.changee });
+      })
+      .catch(() => {});
+  };
+  const apercu =
+    etat.sorte === "allume" && m.apercu
+      ? { de: etat.de, a: adresseLue?.changee && adresseLue.destinataire ? adresseLue.destinataire : etat.a, avis: avisAdresse(adresseLue), ...emailTelQuIlPartira(m.apercu, texte) }
+      : null;
   return (
     <>
       <VueQuestion
@@ -458,7 +474,7 @@ function Question({ m, etat, email, telephone }: { m: EnvoiServeur["messages"][n
         enCours={enCours}
         erreur={erreurDoute}
         renvoi={renvoi}
-        onRepondre={() => setOuvert(true)}
+        onRepondre={ouvrir}
         onTraitee={traitee}
         onConfirmer={confirmer}
         onRenvoi={setRenvoi}

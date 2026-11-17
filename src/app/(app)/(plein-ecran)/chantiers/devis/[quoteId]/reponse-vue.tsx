@@ -27,10 +27,22 @@ export function emailTelQuIlPartira(apercu: { objet: string; modele: string }, r
 /** La réponse part de la boîte d'envoi de l'entreprise, avec une copie cachée à cette boîte, sans lien du devis. */
 export const COPIE_CACHEE = "Une copie arrive dans la boîte de l'entreprise. Aucun lien du devis n'est joint.";
 
+/**
+ * L'adresse relue sur le devis au moment d'envoyer (lireLAdresseDeLaReponse) : si elle a changé depuis la préparation de la
+ * réponse, on le dit, avec celle à laquelle elle partira ; sinon null.
+ */
+export function avisAdresse(lue: { destinataire: string | null; changee: boolean } | null): string | null {
+  if (!lue?.changee) return null;
+  return lue.destinataire
+    ? `L'adresse du client a changé depuis que vous avez préparé cette réponse : elle partira à ${lue.destinataire}.`
+    : "L'adresse du client a été retirée depuis que vous avez préparé cette réponse : ajoutez son e-mail, ou appelez-le.";
+}
+
 /** De quelle adresse, à qui, l'objet, et le texte entier : rien d'autre ne part. */
-export function ApercuReponse({ de, a, objet, corps }: { de: string; a: string; objet: string; corps: string }) {
+export function ApercuReponse({ de, a, objet, corps, avis = null }: { de: string; a: string; objet: string; corps: string; avis?: string | null }) {
   return (
     <div className="rounded-tuile bg-carte-2 px-4 py-3 text-second">
+      {avis && <p className="mb-2 rounded-tuile bg-presse-fond px-3 py-2 font-semibold text-presse">{avis}</p>}
       <p className="font-bold text-encre-2">L&apos;e-mail tel qu&apos;il partira</p>
       <dl className="mt-1.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5">
         <dt className="text-encre-2">De</dt>
