@@ -282,7 +282,9 @@ select pg_temp.serveur() \g /dev/null
 do $$
 declare n constant uuid := '00000000-0000-4000-8000-0000000fd0b1';
 begin
-  perform pg_temp.reserver(n, 6);
+  -- (20261117230000 : l'envoi noté porte le jeton réservé.)
+  perform public.reserver_envoi_devis(n, 6, 'client@exemple.local', '[Essai] Devis', '[Essai] texte', '<p>[Essai]</p>',
+    repeat('8', 64), '[Essai] jeton', (now() at time zone 'Europe/Zurich')::date + 30, '\x25504446', '[Essai].pdf');
   update public.quotes set sent_at = now() + interval '1 minute', sent_version = 6, sent_channel = 'email', sent_to = 'client@exemple.local',
     accept_token_hash = repeat('8', 64) where id = n;
   delete from public.quote_send_reservations where quote_id = n;

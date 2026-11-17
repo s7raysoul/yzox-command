@@ -14,7 +14,7 @@ insert into public.companies (id, name, short_name, cfc_codes, cantons, is_activ
   ('00000000-0000-4000-8000-00000000f4a0', '[Essai] Bordereau A', '[Essai] A', '{9991}', '{VD}', true);
 insert into public.projects (id, source, source_ref, kind, canton, commune, title, offer_deadline) values
   ('00000000-0000-4000-8000-00000000f411', 'simap', '[Essai] bordereau téléchargé', 'appel_offres', 'VD', 'Nyon', '[Essai] bordereau téléchargé',
-   now() + interval '20 days');
+   ((now() at time zone 'Europe/Zurich') + interval '20 days') at time zone 'Europe/Zurich');
 insert into public.project_company_triage (project_id, company_id, decision, geste, origine)
 values ('00000000-0000-4000-8000-00000000f411', '00000000-0000-4000-8000-00000000f4a0', 'garder', gen_random_uuid(), 'entreprise');
 insert into public.offer_drafts (id, project_id, company_id, kind, status, content) values
@@ -66,7 +66,7 @@ begin
   assert l.draft_id = '00000000-0000-4000-8000-00000000f4d1' and l.bordereau_telecharge_le = now() and l.bordereau_telecharge_prix = 2,
     format('lettres_et_offres : %s %s', l.bordereau_telecharge_le, l.bordereau_telecharge_prix);
   -- Un membre ne les écrit jamais directement.
-  assert pg_temp.erreur($q$update public.estimates set bordereau_telecharge_le = now() - interval '1 day' where id = '00000000-0000-4000-8000-00000000f4e1'$q$) = '42501', 'date directe';
+  assert pg_temp.erreur($q$update public.estimates set bordereau_telecharge_le = ((now() at time zone 'Europe/Zurich') - interval '1 day') at time zone 'Europe/Zurich' where id = '00000000-0000-4000-8000-00000000f4e1'$q$) = '42501', 'date directe';
   assert pg_temp.erreur($q$update public.estimates set bordereau_telecharge_prix = 9 where id = '00000000-0000-4000-8000-00000000f4e1'$q$) = '42501', 'prix direct';
   assert pg_temp.erreur($q$update public.estimates set bordereau_telecharge_le = null, bordereau_telecharge_prix = null where id = '00000000-0000-4000-8000-00000000f4e1'$q$) = '42501', 'effacer';
   -- Réécrire la ligne telle quelle (mêmes valeurs) passe ; changer les prix change updated_at, pas la trace.
