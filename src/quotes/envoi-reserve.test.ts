@@ -185,3 +185,29 @@ test("renvoyer un autre jour : l'envoi est noté au jour que portent le PDF et l
   assert.equal(etat.enregistres[0].datedAt, preparation.datedAt);
   assert.notEqual(etat.enregistres[0].reservedAt.slice(0, 10), preparation.datedAt.slice(0, 10));
 });
+
+test("verrou d'un lien à partager ou d'une remise en main propre : il bloque l'e-mail ; il ne se confirme ni ne se renvoie comme un e-mail", async () => {
+  const { PAS_UN_EMAIL } = await import("./envoi-reserve");
+  const { depot, etat } = fausseBase();
+  etat.reservation = { ...preparation, canal: "lien", reservedAt: new Date().toISOString() };
+  let envois = 0;
+  assert.deepEqual(await envoyerReserve(depot, async () => (envois++, "id"), "q1", "c1", preparation, REFUS), { error: ENVOI_DEVIS_EN_COURS });
+  assert.equal(envois, 0);
+  vieillir(etat, 6);
+  assert.deepEqual(await confirmerEnvoi(depot, "q1"), { error: PAS_UN_EMAIL });
+  assert.deepEqual(await renvoyerEnvoi(depot, async () => (envois++, "id"), "q1", "c1"), { error: PAS_UN_EMAIL });
+  assert.equal(envois, 0);
+  assert.equal((await abandonnerEnvoi(depot, "q1")).written, true);
+});
+
+test("le lien à partager et « main propre » prennent le verrou de l'e-mail avant d'écrire l'envoi, et le rendent", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const send = readFileSync(join(process.cwd(), "src/quotes/send.ts"), "utf8");
+  for (const [debut, canal] of [["export async function shareQuote", "lien"], ["export async function markQuoteSent", "main_propre"]] as const) {
+    const corps = send.slice(send.indexOf(debut), send.indexOf("\n}\n", send.indexOf(debut)));
+    const verrou = corps.indexOf(`prendreLeVerrou(createAdminClient(), quote.id, quote.version, "${canal}")`);
+    assert.ok(verrou > 0 && verrou < corps.indexOf("await recordSent("), canal);
+    assert.match(corps, /rendreLeVerrou\(/);
+  }
+});

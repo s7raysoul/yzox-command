@@ -32,7 +32,14 @@ export type Preparation = {
   presign: { png: Buffer; name: string; role: string | null; at: string } | null;
 };
 
-export type Reservation = Preparation & { reservedAt: string };
+/**
+ * `canal` : « email » pour un e-mail réservé ; « lien » ou « main_propre » pour le verrou que prennent le lien à partager et
+ * « Remis en main propre » le temps d'écrire leur envoi (formes-base.md q) : rien ne part par e-mail pour eux.
+ */
+export type Reservation = Preparation & { reservedAt: string; canal?: "email" | "lien" | "main_propre" };
+
+/** Refus de confirmer ou de renvoyer le verrou d'un lien ou d'une remise en main propre : ce n'est pas un e-mail. */
+export const PAS_UN_EMAIL = "Ce n'était pas un e-mail mais un lien à partager ou une remise en main propre, interrompu : répondez « Non, il n'est pas parti », puis recommencez.";
 
 /** Accès à la base (clé de service), passés par src/quotes/send.ts ; les tests en passent un faux. */
 export type Depot = {
@@ -147,6 +154,7 @@ export async function confirmerEnvoi(depot: Depot, quoteId: string, maintenant =
   const etat = etatReservation(r, maintenant);
   if (!r || !etat) return { error: "Aucun envoi de ce devis n'attend de confirmation : rechargez la page." };
   if (etat === "en_cours") return { error: "L'envoi est encore en cours : attendez quelques minutes avant de confirmer." };
+  if (r.canal && r.canal !== "email") return { error: PAS_UN_EMAIL };
   const echec = await depot.enregistrer(quoteId, r, null);
   if (echec === SIGNE_PENDANT_L_ENVOI) return { message: MESSAGE_SIGNE_PENDANT_L_ENVOI, written: true };
   if (echec) return { error: `Enregistrement impossible (${echec}) : réessayez.` };
@@ -173,6 +181,7 @@ export async function renvoyerEnvoi(depot: Depot, envoyer: Transport, quoteId: s
   const etat = etatReservation(r, maintenant);
   if (!r || !etat) return { error: "Aucun envoi de ce devis n'attend de confirmation : rechargez la page." };
   if (etat === "en_cours") return { error: "Un envoi de ce devis est en cours : attendez quelques minutes avant de renvoyer. Rien n'est reparti." };
+  if (r.canal && r.canal !== "email") return { error: PAS_UN_EMAIL };
   const nouvelle = new Date(maintenant).toISOString();
   if (!(await depot.renouveler(quoteId, r.reservedAt, nouvelle))) return { error: "L'envoi a changé entre-temps (un renvoi est peut-être parti) : rechargez la page. Rien n'est reparti." };
   const renvoi: Reservation = { ...r, reservedAt: nouvelle };

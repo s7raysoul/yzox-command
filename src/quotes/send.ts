@@ -23,6 +23,7 @@ import {
 } from "./envoi-reserve";
 import { ACCEPT_LINK_MARKER } from "./email";
 import { refusMontantPerime } from "./proposition-envoi";
+import { phraseDuRefus } from "./refus-de-la-base";
 import { quoteEmailHtml } from "./email-html";
 import { buildQuotePdf } from "./pdf";
 import { storeSentPresign } from "./presign";
@@ -150,7 +151,13 @@ function octets(hex: string) {
 async function lireReservation(admin: SupabaseClient<Database>, quoteId: string): Promise<Reservation | null> {
   const { data } = await admin.from("quote_send_reservations").select("*").eq("quote_id", quoteId).maybeSingle();
   if (!data) return null;
+  const canal = ((data as { channel?: string }).channel ?? "email") as Reservation["canal"];
+  if (canal !== "email") {
+    // Verrou d'un lien à partager ou d'une remise en main propre (formes-base.md q) : rien d'un e-mail à relire.
+    return { reservedAt: data.reserved_at, datedAt: data.dated_at ?? data.reserved_at, version: data.version, canal, recipient: "", subject: "", text: "", html: "", acceptTokenHash: "", tokenEncrypted: "", acceptUntil: "", pdf: Buffer.alloc(0), fileName: "", presign: null };
+  }
   return {
+    canal,
     reservedAt: data.reserved_at,
     datedAt: data.dated_at ?? data.reserved_at,
     version: data.version,
@@ -352,6 +359,30 @@ export async function quoteSendPending(quoteId: string): Promise<{ etat: "en_cou
 }
 
 /**
+ * Le verrou que prennent le lien à partager et « Remis en main propre » le temps d'écrire leur envoi : la même réservation
+ * que l'e-mail (formes-base.md q), donc les mêmes refus sous le verrou du devis. Tant que la base n'accepte pas encore
+ * `p_channel` (migration pas appliquée), l'envoi s'écrit comme avant, sans verrou, et c'est journalisé.
+ */
+async function prendreLeVerrou(
+  admin: SupabaseClient<Database>,
+  quoteId: string,
+  version: number,
+  canal: "lien" | "main_propre",
+): Promise<{ reservedAt: string | null } | { error: string }> {
+  const { data, error } = await admin.rpc("reserver_envoi_devis", { p_quote_id: quoteId, p_version: version, p_channel: canal } as never);
+  if (!error && data) return { reservedAt: data as unknown as string };
+  if (error && (error.code === "PGRST202" || error.code === "42883")) {
+    console.error(`Devis ${quoteId} : verrou d'envoi (${canal}) pas encore en base, envoi écrit sans verrou`);
+    return { reservedAt: null };
+  }
+  return { error: phraseDuRefus(error, { YZ013: ENVOI_EN_SUSPENS, YZ014: QUOTE_SEND_CONFLICT, YZ010: DEVIS_SIGNE_ENVOI }) ?? "Enregistrement impossible : réessayez. Rien n'est parti." };
+}
+
+async function rendreLeVerrou(admin: SupabaseClient<Database>, quoteId: string, reservedAt: string | null) {
+  if (reservedAt) await admin.from("quote_send_reservations").delete().eq("quote_id", quoteId).eq("reserved_at", reservedAt);
+}
+
+/**
  * Comme sendQuote, sans e-mail : le patron partage lui-même le lien de signature (WhatsApp, SMS, e-mail depuis son téléphone).
  * Jeton, PDF figé, signature d'avance, suivi (« Devis envoyé »), lieu ; renvoie le lien. Le nouveau jeton remplace celui d'un
  * envoi précédent : le lien d'un e-mail ou d'un message déjà parti ne permet plus de signer. D'où le refus pour une version
@@ -385,16 +416,23 @@ export async function shareQuote(
   }
   // Rien n'est encore parti : l'envoi est enregistré d'abord, et un échec laisse le lien précédent intact.
   const to = isEmail(quote.client_email) ? quote.client_email : null;
+  // Le même verrou que l'e-mail, le temps d'écrire : un e-mail réservé entre-temps ne remplace pas ce lien en silence.
+  const verrou = await prendreLeVerrou(createAdminClient(), quote.id, quote.version, "lien");
+  if ("error" in verrou) return { error: verrou.error };
   const failed = await recordSent(
     quote,
     { channel: "lien", to, subject: null, messageId: null, accept: { tokenHash: accept.hash, until: doc.validUntilDay } },
     now.toISOString(),
   );
-  if (failed) return { error: `Lien impossible à créer : ${failed}` };
+  if (failed) {
+    await rendreLeVerrou(createAdminClient(), quote.id, verrou.reservedAt);
+    return { error: `Lien impossible à créer : ${failed}` };
+  }
 
   const admin = createAdminClient();
   await Promise.all([storeSentPdf(quote.id, accept.hash, pdf, fileName("pdf")), storeAcceptToken(quote.id, accept.token, accept.hash)]);
   await Promise.all([storeSentPresign(admin, quote.id, accept.hash, presign), resolveQuoteSite(admin, quote.id)]);
+  await rendreLeVerrou(admin, quote.id, verrou.reservedAt);
   return { url: await adresseDuDevis(quote.company_id, accept.token), message: `Le devis est dans le suivi : à signer jusqu'au ${longDate(doc.validUntilDay)}.` };
 }
 
@@ -420,7 +458,10 @@ export async function markQuoteSent(supabase: SupabaseClient<Database>, quoteId:
     return { error: "L'envoi d'e-mails est configuré pour cette entreprise : envoyez le devis depuis l'application." };
   }
 
+  const verrou = await prendreLeVerrou(createAdminClient(), quote.id, quote.version, "main_propre");
+  if ("error" in verrou) return { error: verrou.error };
   const failed = await recordSent(quote, { channel: "main_propre", to: quote.client_email, subject: null, messageId: null }, new Date().toISOString());
+  await rendreLeVerrou(createAdminClient(), quote.id, verrou.reservedAt);
   if (failed) return { error: `Enregistrement impossible : ${failed}` };
   // Lieu des travaux pour la fiche et le chantier signé ; sans effet s'il est déjà connu, sans jamais faire échouer.
   await resolveQuoteSite(createAdminClient(), quote.id);
