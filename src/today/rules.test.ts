@@ -37,7 +37,7 @@ import {
   type PlanKept,
   type PlanQuote,
 } from "./rules";
-import { DAY_COUNT_KEYS, type DayCountKey, type Geste } from "./types";
+import { DAY_COUNT_KEYS, type ComptesDuJour, type DayCountKey, type Geste } from "./types";
 
 // Dimanche 1er novembre 2026 : le jour des données locales.
 const TODAY = "2026-11-01";
@@ -92,8 +92,8 @@ function row(kind: string, id: string, companyId: string, fields: Partial<Gestur
   return { kind, ref: "devis", id, company_id: companyId, project_id: null, amount_ht: null, amount_ttc: null, due_on: null, event_at: null, ...fields };
 }
 
-function counts(values: Partial<Record<DayCountKey, number>> = {}): Record<DayCountKey, number> {
-  return { ...(Object.fromEntries(DAY_COUNT_KEYS.map((k) => [k, 0])) as Record<DayCountKey, number>), ...values };
+function counts(values: Partial<ComptesDuJour> = {}): ComptesDuJour {
+  return { ...(Object.fromEntries(DAY_COUNT_KEYS.map((k) => [k, 0])) as Record<DayCountKey, number>), lettres_a_relancer: 0, ...values };
 }
 
 function tri(decided: number, due: number, extra: Partial<Parameters<typeof triProgress>[0]> = {}) {
@@ -1113,4 +1113,35 @@ test("lettres à relancer : le geste, l'alerte et la pastille disent le nombre d
   // « Ailleurs » : les lettres à relancer des autres entreprises.
   assert.equal(ailleursDe(counts({ lettres_a_relancer: 5 }), counts({ lettres_a_relancer: 5 })).choses, ailleursDe(zero, zero).choses);
   assert.equal(ailleursDe(counts({ lettres_a_relancer: 5 }), counts({ lettres_a_relancer: 1 })).choses - ailleursDe(zero, zero).choses, 1);
+});
+
+test("lettres à relancer absentes (null : la lecture de la liste a manqué) : ni geste, ni pastille, ni « Ailleurs » ; les autres nombres continuent", () => {
+  const absent = counts({ lettres_a_relancer: null, drafts_letters_ready: 2, g_signe: 1 });
+  const gestes = buildGestures({
+    today: TODAY,
+    counts: absent,
+    tri: tri(0, 0),
+    companies: COMPANIES,
+    letters: LETTERS,
+    rows: [],
+    quotes: [],
+    envois: [],
+    messages: [],
+    ready: [],
+    documents: [],
+    entreprise: null,
+  });
+  // Pas de « Relancez 0 lettres et offres » : aucun geste des relances ; les lettres prêtes restent.
+  assert.deepEqual(gestes.filter((g) => g.kind === "relances"), []);
+  assert.ok(gestes.some((g) => g.kind === "brouillons"));
+  assert.ok(gestes.every((g) => !/\\b0 lettre|NaN|null/.test(`${g.title} ${g.shortLabel}`)));
+  // La pastille : les autres choses (une une par une, les lettres prêtes), rien pour le sujet absent.
+  assert.equal(chosesHorsTri(absent), chosesHorsTri(counts({ lettres_a_relancer: 0, drafts_letters_ready: 2, g_signe: 1 })));
+  assert.equal(chosesHorsTri(absent), 2);
+  // « Ailleurs » : absent d'un côté ou de l'autre, le sujet ne compte pas ; les autres nombres oui.
+  const toutes = counts({ lettres_a_relancer: 4, drafts_letters_ready: 3 });
+  const ici = counts({ lettres_a_relancer: null, drafts_letters_ready: 1 });
+  assert.equal(ailleursDe(toutes, ici).choses, 1);
+  assert.equal(ailleursDe({ ...toutes, lettres_a_relancer: null }, counts({ lettres_a_relancer: 1 })).choses, 1);
+  assert.equal(ailleursDe(toutes, counts({ lettres_a_relancer: 1, drafts_letters_ready: 1 })).choses, 2, "lus des deux côtés : compté");
 });

@@ -17,6 +17,7 @@ import { triageAViser } from "@/triage/liasses";
 import { ailleursDe, buildGestures, gestureCount, messageSansTrou, triProgress, type PlanDocument, type PlanKept, type PlanReady } from "./rules";
 import {
   DAY_COUNT_KEYS,
+  type ComptesDuJour,
   type DayCountKey,
   type DayCounts,
   type DayCountsBase,
@@ -46,9 +47,15 @@ function record(data: Json | null): Record<string, Json | undefined> {
   return data && typeof data === "object" && !Array.isArray(data) ? data : {};
 }
 
-function readCounts(data: Json | null): Record<DayCountKey, number> {
+function readCounts(data: Json | null): ComptesDuJour {
   const row = record(data);
-  return Object.fromEntries(DAY_COUNT_KEYS.map((key) => [key, Number(row[key] ?? 0) || 0])) as Record<DayCountKey, number>;
+  const nombres = Object.fromEntries(DAY_COUNT_KEYS.map((key) => [key, Number(row[key] ?? 0) || 0])) as Record<DayCountKey, number>;
+  return { ...nombres, lettres_a_relancer: nombreOuAbsent(row.lettres_a_relancer) };
+}
+
+/** Un nombre lu par la base, ou null quand il manque ou ne se lit pas (jamais un zéro inventé). */
+export function nombreOuAbsent(v: Json | undefined): number | null {
+  return typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : null;
 }
 
 function readStakes(data: Json | null, today: string): Stakes {
@@ -74,7 +81,7 @@ function readStakes(data: Json | null, today: string): Stakes {
  * Lot de cartes du Tri : les décisions prises carte par carte aujourd'hui et la pile du jour (hors liasses à viser, comme
  * triageAViser) ; les liasses à viser sont comptées à part.
  */
-function triFromCounts(counts: Record<DayCountKey, number>, today: string, segments: TriDecision[]): TriProgress {
+function triFromCounts(counts: ComptesDuJour, today: string, segments: TriDecision[]): TriProgress {
   const progress = triProgress({
     decided: counts.triage_decided_cards_today,
     due: triageAViser(counts).pile,
@@ -88,7 +95,7 @@ function triFromCounts(counts: Record<DayCountKey, number>, today: string, segme
 }
 
 /** Pastilles d'une portée : décisions du Tri, « À valider » et choses à faire, par les mêmes fonctions pour chaque portée. */
-function withBadges(counts: Record<DayCountKey, number>): DayCountsBase {
+function withBadges(counts: ComptesDuJour): DayCountsBase {
   return {
     ...counts,
     toTriage: triageAViser(counts).total,
@@ -114,7 +121,7 @@ export async function computeDayCounts(client: Client, now = new Date(), entrepr
   const toutes = record(data).toutes;
   // Décisions du jour : une par geste (tri_gestes_du_jour, compte exact), à la place du nombre de day_counts (qui compte encore
   // l'ancien résumé, une ligne par chantier) ; la pastille, le Mètre et le compteur lisent ce même nombre.
-  const avecGestes = (c: Record<DayCountKey, number>, g: GestesDuJour) => ({ ...c, triage_decided_cards_today: g.total });
+  const avecGestes = (c: ComptesDuJour, g: GestesDuJour) => ({ ...c, triage_decided_cards_today: g.total });
   return {
     ...withBadges(avecGestes(readCounts(data), gestes)),
     entreprise,

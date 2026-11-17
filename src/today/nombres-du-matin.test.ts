@@ -21,7 +21,8 @@ import {
 
 // Les nombres du matin : une seule lecture pour la pastille, l'alerte, l'écran et le récapitulatif.
 
-const zero = Object.fromEntries(DAY_COUNT_KEYS.map((k) => [k, 0])) as Record<(typeof DAY_COUNT_KEYS)[number], number>;
+const nombresAZero = Object.fromEntries(DAY_COUNT_KEYS.map((k) => [k, 0])) as Record<(typeof DAY_COUNT_KEYS)[number], number>;
+const zero = { ...nombresAZero, lettres_a_relancer: 0 as number | null };
 const ligne = (etape: string, note: number | null, nouveau_du_matin = false, sorte = "appel_offres") => ({ etape, note_tri: note, sorte, fin_proche: true, nouveau_du_matin });
 const CHIFFRES = {
   etapes: { nouveau: 1317 },

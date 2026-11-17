@@ -146,18 +146,23 @@ export const DAY_COUNT_KEYS = [
   "contacts_ready_clean",
   "contacts_holes",
   "contacts_with_holes",
-  // 20261117530000 : les lignes de la famille « à relancer » de « Vos lettres et offres » (lettres_et_offres_comptes), même portée.
-  "lettres_a_relancer",
 ] as const;
 
 export type DayCountKey = (typeof DAY_COUNT_KEYS)[number];
+
+/**
+ * Les comptes du jour d'une portée : les clés entières de day_counts, et lettres_a_relancer (20261117530000) : les lignes de la
+ * famille « à relancer » de « Vos lettres et offres », de la même portée. null : la lecture de la liste a manqué (la base rend
+ * alors null, jamais 0) : nombre absent, rien n'est dit sur ce sujet (ni geste, ni pastille, ni « Ailleurs »).
+ */
+export type ComptesDuJour = Record<DayCountKey, number> & { lettres_a_relancer: number | null };
 
 /**
  * Décomptes d'une portée : les 42 clés de day_counts, plus les pastilles : décisions du Tri (triageAViser : liasses à viser
  * et cartes du lot de 20), « À valider » (lettres prêtes, questions prêtes, relances, messages communs sans trou), choses à
  * faire (icône).
  */
-export type DayCountsBase = Record<DayCountKey, number> & { toTriage: number; toValidate: number; gestures: number };
+export type DayCountsBase = ComptesDuJour & { toTriage: number; toValidate: number; gestures: number };
 
 /**
  * Décomptes du jour : ceux du choix de l'appareil (entreprise, null : toutes) ; toutes : ceux de toutes les entreprises

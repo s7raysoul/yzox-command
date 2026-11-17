@@ -14,7 +14,7 @@ import { phraseFeuille } from "@/offers/readiness";
 import { sigleDevis } from "@/quotes/sigle";
 import { TRI_BATCH } from "@/triage/config";
 import { triageAViser } from "@/triage/liasses";
-import { DAY_COUNT_KEYS, GESTE_ORDER, type DayCountKey, type Geste, type GesteAction, type GesteKind, type TriDecision, type TriProgress } from "./types";
+import { DAY_COUNT_KEYS, GESTE_ORDER, type ComptesDuJour, type DayCountKey, type Geste, type GesteAction, type GesteKind, type TriDecision, type TriProgress } from "./types";
 import { lienDuDevis } from "@/quotes/lien-du-devis";
 import { lienDeLaLettre } from "@/lettres/lien-de-la-lettre";
 
@@ -127,7 +127,7 @@ export function orderGestures(list: Geste[]): Geste[] {
  * Nombre de choses à faire (icône de l'application, alerte) : une par devis ou envoi signalé, plus une par chose groupée
  * (messages prêts sans trou, feuille des entreprises, tri, relances, lettres prêtes, questions prêtes, documents).
  */
-export function gestureCount(counts: Record<DayCountKey, number>) {
+export function gestureCount(counts: ComptesDuJour) {
   return chosesHorsTri(counts) + (triageAViser(counts).total > 0 ? 1 : 0);
 }
 
@@ -136,7 +136,7 @@ export function gestureCount(counts: Record<DayCountKey, number>) {
  * devis prêts…) et les lettres, questions, relances, messages et documents à valider. La pastille de l'icône (lot 13) les
  * garde telles quelles et remplace le Tri par les nouveaux avis forts du matin (src/today/nombres-du-matin.ts).
  */
-export function chosesHorsTri(counts: Record<DayCountKey, number>) {
+export function chosesHorsTri(counts: ComptesDuJour) {
   const individual =
     counts.g_client +
     counts.g_signe +
@@ -149,8 +149,8 @@ export function chosesHorsTri(counts: Record<DayCountKey, number>) {
   const grouped = [
     counts.contacts_ready_clean > 0,
     counts.companies_sheet_incomplete > 0,
-    // Les lettres et offres à relancer (le geste des relances) : le même nombre que la liste qu'il ouvre.
-    counts.lettres_a_relancer > 0,
+    // Les lettres et offres à relancer (le geste des relances) : le même nombre que la liste qu'il ouvre ; absent, rien.
+    (counts.lettres_a_relancer ?? 0) > 0,
     counts.drafts_letters_ready > 0,
     counts.drafts_questions_ready > 0,
     counts.documents_expiring > 0,
@@ -166,14 +166,16 @@ export function chosesHorsTri(counts: Record<DayCountKey, number>) {
  * v3.5 § 2.4), avec les règles de gestureCount. Jamais gestureCount(toutes) − gestureCount(x) : les choses groupées y
  * cacheraient celles des autres, et triageAViser n'étant pas croissant, la différence pourrait devenir négative.
  */
-export function ailleursDe(toutes: Record<DayCountKey, number>, x: Record<DayCountKey, number>): { choses: number; clients: number } {
+export function ailleursDe(toutes: ComptesDuJour, x: ComptesDuJour): { choses: number; clients: number } {
   const d = Object.fromEntries(DAY_COUNT_KEYS.map((k) => [k, Math.max(0, toutes[k] - x[k])])) as Record<DayCountKey, number>;
+  // Les lettres à relancer d'ailleurs : seulement si les deux nombres sont lus (un absent ne fait ni une chose ni un zéro).
+  const lettresAilleurs = toutes.lettres_a_relancer === null || x.lettres_a_relancer === null ? 0 : Math.max(0, toutes.lettres_a_relancer - x.lettres_a_relancer);
   const individuels = d.g_client + d.g_signe + d.g_relu + d.g_suivi + d.g_sans_suite + d.g_part_non_envoyee + d.g_devis_pret + d.g_offre_gardee;
   const groupes =
     [
       d.contacts_ready_clean,
       d.companies_sheet_incomplete,
-      d.lettres_a_relancer,
+      lettresAilleurs,
       d.drafts_letters_ready,
       d.drafts_questions_ready,
       d.documents_expiring,
@@ -952,7 +954,7 @@ export function natureDe(geste: Pick<Geste, "kind" | "shortLabel">): string {
 
 export type PlanInput = {
   today: string;
-  counts: Record<DayCountKey, number>;
+  counts: ComptesDuJour;
   rows: GestureRow[];
   companies: PlanCompany[];
   /** Lettres du sceau de chaque entreprise (companyMarksFrom), pour le sigle des devis. */
@@ -1016,7 +1018,8 @@ export function buildGestures(input: PlanInput): Geste[] {
     // Avec une entreprise, la carte ne regarde qu'elle (« Complétez la carte de MS Charpente et Couverture »).
     feuilleGeste(input.entreprise ? input.companies.filter((c) => c.id === input.entreprise) : input.companies, input.counts, ctx),
     triGeste(input.tri, input.counts),
-    aRelancerGeste(input.counts.lettres_a_relancer),
+    // Nombre absent (lecture de la liste manquée) : pas de geste, plutôt qu'un zéro affirmé.
+    input.counts.lettres_a_relancer === null ? null : aRelancerGeste(input.counts.lettres_a_relancer),
     brouillonsGeste(input.counts.drafts_letters_ready),
     questionsGeste(input.counts.drafts_questions_ready),
     documentsGeste(input.documents, ctx),

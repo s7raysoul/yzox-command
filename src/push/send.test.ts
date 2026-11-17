@@ -22,7 +22,8 @@ import { planAlert } from "./send";
 const TODAY = "2026-11-01";
 const MS = "c51ac66c-0f8a-44ec-8bf7-7813f5e5d631";
 
-const zero = Object.fromEntries(DAY_COUNT_KEYS.map((key) => [key, 0])) as Record<(typeof DAY_COUNT_KEYS)[number], number>;
+const nombresAZero = Object.fromEntries(DAY_COUNT_KEYS.map((key) => [key, 0])) as Record<(typeof DAY_COUNT_KEYS)[number], number>;
+const zero = { ...nombresAZero, lettres_a_relancer: 0 as number | null };
 
 function counts(gestures: number): DayCounts {
   return { ...zero, toTriage: 0, toValidate: 0, gestures, entreprise: null, toutes: null };
