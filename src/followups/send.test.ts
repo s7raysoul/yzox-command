@@ -8,16 +8,18 @@ import { PARTIE_NON_ENREGISTREE, RELANCE_INCERTAINE, confirmFollowUpSent, sendFo
 type Ligne = Record<string, unknown>;
 const ENTREPRISE = { id: "c1", name: "(Essai) Entreprise", legal_name: null, signature: null, signatory_name: null, signatory_role: null, phone: null, website: null };
 
-function fauxClient(lignes: Ligne[], { echecEnregistrement = false } = {}) {
+function fauxClient(lignes: Ligne[], { echecEnregistrement = false, lettres = [{ id: "d1", outcome: "en_attente", next_action_on: null }] as Ligne[] } = {}) {
   return {
     from(table: string) {
       const filtres: ((l: Ligne) => boolean)[] = [];
       let valeurs: Ligne | null = null;
-      const vises = () => (table === "follow_ups" ? lignes : []).filter((l) => filtres.every((f) => f(l)));
+      const vises = () => (table === "follow_ups" ? lignes : table === "offer_drafts" ? lettres : []).filter((l) => filtres.every((f) => f(l)));
       const b = {
         select: () => b,
         update: (v: Ligne) => ((valeurs = v), b),
         eq: (k: string, v: unknown) => (filtres.push((l) => l[k] === v), b),
+        // « outcome.is.null,outcome.not.in.(gagne,perdu) » : pas encore de résultat clos.
+        or: (expr: string) => (filtres.push((l) => (expr === "outcome.is.null,outcome.not.in.(gagne,perdu)" ? l.outcome == null || !["gagne", "perdu"].includes(String(l.outcome)) : true)), b),
         maybeSingle: async () => ({ data: vises()[0] ? { ...vises()[0] } : null, error: null }),
         then: (r: (x: unknown) => unknown) => {
           // L'enregistrement après l'e-mail (send_error effacé) : en panne si demandé.
@@ -136,4 +138,40 @@ test("relance d'un devis corrigé depuis l'envoi (« corriger puis renvoyer ») 
   });
   assert.equal(envois, 0);
   assert.equal(lignes[0].status, "a_valider");
+});
+
+test("relecture, bloquant 1 : une relance proposée ne part plus après « C'est signé », « Gagnée » ou « Perdue », par aucun chemin", async () => {
+  const { RELANCE_SIGNEE, RELANCE_PERDUE, RELANCE_OFFRE_GAGNEE, RELANCE_OFFRE_PERDUE, recordFollowUpSent } = await import("./send");
+  for (const [kind, outcome, phrase] of [
+    ["prise_de_contact", "gagne", RELANCE_SIGNEE],
+    ["prise_de_contact", "perdu", RELANCE_PERDUE],
+    ["offre", "gagne", RELANCE_OFFRE_GAGNEE],
+    ["offre", "perdu", RELANCE_OFFRE_PERDUE],
+  ] as const) {
+    const lignes = [relance({ offer_drafts: { kind, status: "envoye", channel: "email", sent_via: "app", outcome, companies: ENTREPRISE } })];
+    let envois = 0;
+    const transport = (async () => void envois++) as never;
+    // Envoyer (À valider, la lettre, l'offre : tous passent par sendFollowUp).
+    assert.deepEqual(await sendFollowUp(fauxClient(lignes), "f1", { envoyer: transport }), { error: phrase }, `${kind} ${outcome}`);
+    // « Oui, il est parti » depuis la messagerie.
+    assert.deepEqual(await recordFollowUpSent(fauxClient(lignes), "f1"), { error: phrase });
+    assert.equal(envois, 0);
+    assert.equal(lignes[0].status, "a_valider", "rien n'est écrit");
+  }
+  // Renvoyer une relance réservée jamais confirmée, après la signature : refusé aussi.
+  const reservee = [relance({ status: "envoye", send_error: ENVOI_EN_COURS, sent_at: "2026-11-01T09:00:00.000Z", offer_drafts: { kind: "prise_de_contact", status: "envoye", channel: "email", sent_via: "app", outcome: "gagne", companies: ENTREPRISE } })];
+  assert.deepEqual(await sendFollowUp(fauxClient(reservee), "f1", { renvoi: true, envoyer: (async () => assert.fail("rien ne part")) as never }), { error: RELANCE_SIGNEE });
+});
+
+test("relecture, bloquant 1 : « Oui, elle est partie » sur une lettre signée depuis — notée partie, sans nouvelle date de relance", async () => {
+  const reservee = [relance({ status: "envoye", send_error: ENVOI_EN_COURS, sent_at: "2026-11-01T09:00:00.000Z" })];
+  const lettres = [{ id: "d1", outcome: "gagne", next_action_on: null }];
+  assert.deepEqual(await confirmFollowUpSent(fauxClient(reservee, { lettres }), "f1"), { message: "Envoi noté." });
+  assert.deepEqual([reservee[0].status, reservee[0].send_error], ["envoye", null]);
+  assert.equal(lettres[0].next_action_on, null, "noterSigne l'avait effacée : elle ne revient pas");
+  // Sans résultat noté : la prochaine action est posée, comme avant.
+  const autre = [relance({ status: "envoye", send_error: ENVOI_EN_COURS, sent_at: "2026-11-01T09:00:00.000Z" })];
+  const enAttente = [{ id: "d1", outcome: "en_attente", next_action_on: null }];
+  await confirmFollowUpSent(fauxClient(autre, { lettres: enAttente }), "f1");
+  assert.match(String(enAttente[0].next_action_on), /^\d{4}-\d{2}-\d{2}$/);
 });
