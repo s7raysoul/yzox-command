@@ -13,8 +13,17 @@ test("mode tour : « Annuler » dit ce qui s'est passé, et le tour sait qu'elle
 
 test("mode tour : « Changer » dans le message ; « Non » : les raisons d'abord, « pour qui » derrière « Modifier »", () => {
   assert.match(code, /modeTour && decision === "garde" \? \{ texte: "Changer"/);
-  assert.match(code, /Pas pour nous : pourquoi \?/);
   assert.match(code, /Modifier pour qui/);
+});
+
+// Contrôle d'ensemble (G1) : le panneau « Écarter » du tour sert partout (liste, accueil, page d'un chantier) : les raisons
+// d'abord, en deux colonnes, « pour qui » replié ; « Plus tard » après les raisons, jamais au-dessus.
+test("écarter : un seul panneau partout, les raisons en deux colonnes d'abord, « pour qui » replié", () => {
+  assert.match(code, /titre=\{l \? `Écarter \$\{nomDe\(l\)\} : pourquoi \?` : "Écarter : pourquoi \?"\}/);
+  assert.doesNotMatch(code, /modeTour \? "grid grid-cols-2 gap-2"/);
+  assert.match(code, /<div className="grid grid-cols-2 gap-2">\s*\{RAISONS/);
+  assert.match(code, /\{!entrepriseChoisie && l && cochesOuvertes && <CochesEcart/);
+  assert.ok(code.indexOf("{RAISONS.filter") < code.indexOf('vue: "plus_tard" } : a))}'), "« Plus tard » vient après les raisons");
 });
 
 test("un panneau « Changer » laissé ouvert se ferme au bout de dix minutes ; son « Annuler » expire", () => {

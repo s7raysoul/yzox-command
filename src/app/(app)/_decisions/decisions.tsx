@@ -857,10 +857,11 @@ export function Decisions({
       <Panneau
         ouvert={Boolean(aEcarter && aEcarter.vue === "raisons")}
         onFermer={() => setAEcarter(null)}
-        titre={l ? (modeTour ? (l.sorte === "appel_offres" ? "Pas pour nous : pourquoi ?" : `Écarter ${nomDe(l)} : pourquoi ?`) : `Écarter ${nomDe(l)} ?`) : "Écarter ?"}
+        // Le même panneau partout (le tour, la liste, la page d'un chantier) : le geste porte son mot, « Écarter ».
+        titre={l ? `Écarter ${nomDe(l)} : pourquoi ?` : "Écarter : pourquoi ?"}
         intro={
           <>
-            {/* Une seule phrase vraie : pour qui vaut l'écart (l'entreprise choisie seule, sinon tout le groupe). */}
+            {/* Une seule phrase vraie : pour qui vaut l'écart (l'entreprise choisie seule, sinon les cochées). */}
             <span className="block font-semibold text-encre">{pourQuiEcart}</span>
             {/* Le chantier, en texte normal : la portée, en gras, se lit seule d'abord. */}
             {titreEcarte && <span className="mt-0.5 line-clamp-2 block text-encre">{titreEcarte}</span>}
@@ -868,30 +869,29 @@ export function Decisions({
           </>
         }
       >
-        {/* « Toutes » : les entreprises encore à décider, avec leur note, cochées d'avance et décochables (un seul appui sur une
-            raison n'écarte jamais en silence celles notées 4 ou 5). */}
-        {/* Mode tour : les raisons d'abord (un appui) ; « pour qui » replié derrière « Modifier ». */}
-        {!entrepriseChoisie && l && (!modeTour || cochesOuvertes) && <CochesEcart ligne={l} coches={aEcarter?.coches ?? []} libres={entreprisesDuGeste(l, connues, null, "ecarter")} entreprises={entreprises} basculer={(id) => setAEcarter((a) => (a ? { ...a, coches: a.coches.includes(id) ? a.coches.filter((x) => x !== id) : [...a.coches, id] } : a))} />}
-        {!entrepriseChoisie && l && modeTour && !cochesOuvertes && entreprisesDuGeste(l, connues, null, "ecarter").length > 1 && (
+        {/* « Toutes » : « pour qui » replié derrière « Modifier pour qui » (les entreprises encore à décider, avec leur note,
+            cochées d'avance et décochables) ; la phrase en gras dit déjà pour qui, et nomme celle notée 4 ou 5. Partout comme le
+            tour (ergonome, contrôle d'ensemble, G1) : les raisons se voient tout de suite, même à 375 × 667. */}
+        {!entrepriseChoisie && l && cochesOuvertes && <CochesEcart ligne={l} coches={aEcarter?.coches ?? []} libres={entreprisesDuGeste(l, connues, null, "ecarter")} entreprises={entreprises} basculer={(id) => setAEcarter((a) => (a ? { ...a, coches: a.coches.includes(id) ? a.coches.filter((x) => x !== id) : [...a.coches, id] } : a))} />}
+        {!entrepriseChoisie && l && !cochesOuvertes && entreprisesDuGeste(l, connues, null, "ecarter").length > 1 && (
           <button type="button" onClick={() => setCochesOuvertes(true)} className="mb-2 inline-flex min-h-11 items-center px-1.5 text-second font-bold text-action-texte underline underline-offset-4">
             Modifier pour qui
           </button>
         )}
-        {/* Reporter d'abord (la ligne n'a que ✕ et ✓, comme la maquette) : le choix le plus doux est le premier vu. Le tour a son
-            propre lien « Revoir à une date » sous les boutons. */}
-        {plusTardPossibleIci && !modeTour && (
-          <Bouton variante="secondaire" large icone={History} className="mb-3" disabled={(aEcarter?.coches.length ?? 0) === 0} onClick={() => setAEcarter((a) => (a ? { ...a, vue: "plus_tard" } : a))}>
+        <p className="px-1.5 pb-1 text-second font-semibold text-encre-2">Pourquoi l&apos;écarter ?</p>
+        {/* Les raisons sur deux colonnes, partout : à 360 × 640, toutes se voient sans défiler (ergonome 2, N9). */}
+        <div className="grid grid-cols-2 gap-2">
+          {RAISONS.filter((r) => !r.offreSeulement || l?.sorte === "appel_offres").map((r) => (
+            <Option key={r.value} titre={r.label} className="px-3 leading-tight" disabled={(aEcarter?.coches.length ?? 0) === 0} onClick={() => ecarterPour(r.value)} />
+          ))}
+        </div>
+        {/* Le revoir plus tard au lieu de l'écarter : sous les raisons (la ligne d'une liste n'a que ✕ et ✓). Le tour et la page
+            d'un chantier ont leur propre bouton, sous le pouce : il n'est pas répété ici. */}
+        {plusTardPossibleIci && !modeTour && aEcarter?.liste !== "page" && (
+          <Bouton variante="secondaire" large icone={History} className="mt-3" disabled={(aEcarter?.coches.length ?? 0) === 0} onClick={() => setAEcarter((a) => (a ? { ...a, vue: "plus_tard" } : a))}>
             Plutôt le revoir plus tard
           </Bouton>
         )}
-        <p className="px-1.5 pb-1 text-second font-semibold text-encre-2">{plusTardPossibleIci && !modeTour ? "Ou l'écarter, pour cette raison :" : "Pourquoi l'écarter ?"}</p>
-        {/* Dans le tour, les raisons sur deux colonnes : à 360 × 640, « Carnet plein » et « Une autre raison » demandaient de
-            défiler (ergonome 2, N9). Ailleurs, une colonne. */}
-        <div className={modeTour ? "grid grid-cols-2 gap-2" : "flex flex-col gap-2"}>
-          {RAISONS.filter((r) => !r.offreSeulement || l?.sorte === "appel_offres").map((r) => (
-            <Option key={r.value} titre={r.label} className={modeTour ? "px-3 leading-tight" : undefined} disabled={(aEcarter?.coches.length ?? 0) === 0} onClick={() => ecarterPour(r.value)} />
-          ))}
-        </div>
       </Panneau>
 
       <Panneau
