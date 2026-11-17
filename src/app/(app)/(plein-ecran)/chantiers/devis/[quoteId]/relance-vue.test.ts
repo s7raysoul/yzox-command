@@ -1,0 +1,193 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { ECARTER_RIEN_NE_PART, gesteDeLaRelanceDuDevis, phraseDeLEnvoi, RENVOI_DOUBLE, REPERE_DU_LIEN, titreDeLaRelance, VueRelance, type EtapeRelance, type RelanceDuDevis } from "./relance-vue";
+
+// La relance d'un devis se relit, se corrige et se valide sur sa page (plus besoin d'« À valider ») : chaque étape se rend
+// sans navigateur, et rien ne part sans un geste confirmé.
+
+const relance = (plus: Partial<RelanceDuDevis> = {}): RelanceDuDevis => ({
+  id: "f1",
+  objet: "Votre devis 2026-004",
+  message: "Bonjour,\nAvez-vous pu regarder notre devis ?\n[lien d'acceptation]",
+  destinataire: "client@exemple.ch",
+  enSuspens: false,
+  signature: "Alpha SA\nJean Martin",
+  direct: { de: "devis@alpha.ch" },
+  messagerie: null,
+  crochets: null,
+  avecLienDuDevis: true,
+  ...plus,
+});
+const rien = () => {};
+const vue = (r: RelanceDuDevis, etape: EtapeRelance = "lire", plus: Record<string, unknown> = {}) =>
+  renderToStaticMarkup(
+    createElement(VueRelance, {
+      relance: r,
+      etape,
+      valeurs: { destinataire: r.destinataire ?? "", objet: r.objet, texte: r.message },
+      erreur: null,
+      enCours: false,
+      onValeurs: rien,
+      onEtape: rien,
+      onEnregistrer: rien,
+      onEnvoyer: rien,
+      onMessagerie: rien,
+      onPartie: rien,
+      onEcarter: rien,
+      onConfirmerPartie: rien,
+      onRenvoyer: rien,
+      ...plus,
+    }),
+  );
+const sansEntites = (html: string) => html.replace(/&#x27;/g, "'").replace(/&quot;/g, '"');
+
+test("le geste de la relance : l'adresse d'abord, puis les crochets, puis l'envoi d'ici ou la messagerie", () => {
+  assert.equal(gesteDeLaRelanceDuDevis(relance({ destinataire: null })), "destinataire");
+  assert.equal(gesteDeLaRelanceDuDevis(relance({ destinataire: "  " })), "destinataire");
+  assert.equal(gesteDeLaRelanceDuDevis(relance({ crochets: "Il reste « [prénom] » : complétez-le." })), "crochets");
+  assert.equal(gesteDeLaRelanceDuDevis(relance()), "envoyer");
+  assert.equal(gesteDeLaRelanceDuDevis(relance({ direct: null, messagerie: { href: "mailto:client@exemple.ch?subject=x", copyText: null } })), "messagerie");
+  assert.equal(gesteDeLaRelanceDuDevis(relance({ direct: null })), "aucun");
+});
+
+test("lire : l'objet, le texte, le repère du lien, la signature ajoutée ; « Corriger le texte », « Envoyer la relance », « Ne pas relancer » ; plus de renvoi vers « À valider »", () => {
+  const html = sansEntites(vue(relance()));
+  assert.match(html, /Objet : <b[^>]*>Votre devis 2026-004<\/b>/);
+  assert.match(html, /Avez-vous pu regarder notre devis \?/);
+  assert.ok(html.includes(REPERE_DU_LIEN));
+  assert.match(html, /Signature ajoutée à l'envoi/);
+  assert.match(html, /Alpha SA\nJean Martin/);
+  assert.match(html, /Corriger le texte/);
+  assert.match(html, /Envoyer la relance/);
+  assert.match(html, /Ne pas relancer/);
+  assert.doesNotMatch(html, /À valider/);
+  // Sans signature : on le dit.
+  assert.match(sansEntites(vue(relance({ signature: "" }))), /Aucune signature : complétez la fiche de l'entreprise\./);
+});
+
+test("corriger : destinataire, objet et texte modifiables ; « Enregistrer la relance », « Enregistrer et envoyer » (envoi réglé), « Annuler »", () => {
+  const html = sansEntites(vue(relance(), "corriger"));
+  assert.match(html, /<label[^>]*>Destinataire<\/label>/);
+  assert.match(html, /type="email"[^>]*value="client@exemple\.ch"|value="client@exemple\.ch"[^>]*type="email"/);
+  assert.match(html, /<label[^>]*>Objet<\/label>/);
+  assert.match(html, /Texte de la relance/);
+  assert.match(html, /Enregistrer la relance/);
+  assert.match(html, /Enregistrer et envoyer/);
+  assert.match(html, /Annuler/);
+  // Envoi non réglé : seulement enregistrer (la relance partira de la messagerie, avec le texte gardé).
+  const sansEnvoi = sansEntites(vue(relance({ direct: null }), "corriger"));
+  assert.doesNotMatch(sansEnvoi, /Enregistrer et envoyer/);
+  assert.match(sansEnvoi, /Enregistrer la relance/);
+  // Le geste remonte avec ce qui est tapé.
+  let enregistre: boolean | null = null;
+  const el = VueRelance({
+    relance: relance(),
+    etape: "corriger",
+    valeurs: { destinataire: "x@y.ch", objet: "o", texte: "t" },
+    erreur: null,
+    enCours: false,
+    onValeurs: rien,
+    onEtape: rien,
+    onEnregistrer: (e) => (enregistre = e),
+    onEnvoyer: rien,
+    onMessagerie: rien,
+    onPartie: rien,
+    onEcarter: rien,
+    onConfirmerPartie: rien,
+    onRenvoyer: rien,
+  });
+  assert.ok(el);
+  assert.equal(enregistre, null, "rien ne part au rendu");
+});
+
+test("rien ne part sans confirmation : « Envoyer la relance ? » dit à qui et de quelle adresse ; le refus du serveur se lit tel quel", () => {
+  assert.equal(phraseDeLEnvoi("client@exemple.ch", "devis@alpha.ch"), "À client@exemple.ch, de devis@alpha.ch. Elle partira tout de suite.");
+  assert.equal(titreDeLaRelance("confirmer_envoi", false), "Envoyer la relance ?");
+  const html = sansEntites(vue(relance(), "confirmer_envoi"));
+  assert.match(html, /À client@exemple\.ch, de devis@alpha\.ch\. Elle partira tout de suite\./);
+  assert.match(html, />Envoyer</);
+  assert.match(html, /Pas maintenant/);
+  // Devis signé ou perdu : la phrase de la base, telle quelle.
+  const refus = "Ce devis est signé : il n'y a plus de relance à envoyer.";
+  assert.ok(sansEntites(vue(relance(), "confirmer_envoi", { erreur: refus })).includes(refus));
+});
+
+test("par la messagerie : le lien prérempli, puis « La relance est partie ? » ; une correction en attente de la page relue ne rouvre pas l'ancien texte", () => {
+  const r = relance({ direct: null, messagerie: { href: "mailto:client@exemple.ch?subject=Votre%20devis", copyText: "le texte entier" } });
+  const html = sansEntites(vue(r));
+  assert.match(html, /href="mailto:client@exemple\.ch\?subject=Votre%20devis"/);
+  assert.match(html, /S'ouvre dans votre messagerie : vous l'envoyez de là\. Le texte entier est copié : collez-le dans le message\./);
+  assert.doesNotMatch(sansEntites(vue(r, "lire", { enAttente: true })), /href="mailto:/, "le lien se refait avec le texte corrigé");
+  const partie = sansEntites(vue(r, "partie"));
+  assert.match(partie, /Ouverte dans votre messagerie : dites-le une fois envoyée\./);
+  assert.match(partie, /Oui, elle est partie/);
+  assert.match(partie, /Pas encore/);
+});
+
+test("sans adresse ou avec un crochet resté : la raison, et la correction comme seul geste fort", () => {
+  const sans = sansEntites(vue(relance({ destinataire: null })));
+  assert.match(sans, /Pas encore d'adresse e-mail pour cette relance : ajoutez-la en corrigeant la relance\./);
+  assert.match(sans, /Ajouter l'adresse/);
+  assert.doesNotMatch(sans, /Envoyer la relance/);
+  const crochet = sansEntites(vue(relance({ crochets: "Il reste « [prénom] » dans le texte : complétez-le." })));
+  assert.match(crochet, /Il reste « \[prénom\] » dans le texte : complétez-le\./);
+  assert.doesNotMatch(crochet, /Envoyer la relance/);
+});
+
+test("ne pas relancer : demandé d'abord, rien ne part", () => {
+  const html = sansEntites(vue(relance(), "ecarter"));
+  assert.ok(html.includes(ECARTER_RIEN_NE_PART));
+  assert.match(html, /Ne pas relancer/);
+  assert.match(html, /Garder la relance/);
+});
+
+test("en doute : « Oui, elle est partie » ou « Renvoyer », confirmé (elle pourrait arriver deux fois) ; pas de correction", () => {
+  const html = sansEntites(vue(relance({ enSuspens: true })));
+  assert.equal(titreDeLaRelance("lire", true), "La relance est-elle partie ?");
+  assert.match(html, /Son envoi n'a pas été confirmé/);
+  assert.match(html, /Oui, elle est partie/);
+  assert.match(html, /Renvoyer/);
+  assert.doesNotMatch(html, /Corriger le texte/);
+  const renvoi = sansEntites(vue(relance({ enSuspens: true }), "confirmer_renvoi"));
+  assert.equal(titreDeLaRelance("confirmer_renvoi", true), "Renvoyer la relance ?");
+  assert.ok(renvoi.includes(RENVOI_DOUBLE));
+  assert.match(renvoi, /Pas maintenant/);
+});
+
+test("le panneau du devis : les actions des relances (nouvel endroit), la correction gardée, l'envoi corrigé par saveFollowUp, jamais sans confirmation", () => {
+  const envoi = readFileSync(fileURLToPath(new URL("./envoi.tsx", import.meta.url)), "utf8");
+  assert.match(envoi, /import \{ confirmFollowUpAction, ignoreFollowUp, markFollowUpSent, resendFollowUpAction, saveFollowUp, sendFollowUpAction \} from "@\/app\/\(app\)\/_lettres\/relance-actions";/);
+  assert.doesNotMatch(envoi, /a-valider\/followup-actions/);
+  assert.doesNotMatch(envoi, /Pour changer son texte/);
+  const panneau = envoi.slice(envoi.indexOf("export function PanneauRelance("), envoi.indexOf("/** Ouvert d'office sur la manière du dernier envoi"));
+  // Enregistrer : objet, texte, destinataire ; « intent=send » seulement pour « Enregistrer et envoyer » confirmé.
+  assert.match(panneau, /form\.set\("recipient_email", valeurs\.destinataire\.trim\(\)\);/);
+  assert.match(panneau, /form\.set\("subject", valeurs\.objet\);/);
+  assert.match(panneau, /form\.set\("body", valeurs\.texte\);/);
+  assert.match(panneau, /if \(envoyer\) form\.set\("intent", "send"\);/);
+  assert.match(panneau, /saveFollowUp\(relance\.id, null, form\)/);
+  // L'envoi part du geste « Envoyer » de la confirmation, et seulement de là.
+  assert.match(panneau, /onEnvoyer=\{\(\) => \(depuisCorrection \? enregistrer\(true\) : geste\(\(\) => sendFollowUpAction\(relance\.id\)/);
+  assert.equal((panneau.match(/\bsendFollowUpAction\(/g) ?? []).length, 1);
+  assert.equal((panneau.match(/enregistrer\(true\)/g) ?? []).length, 1);
+  // Une coupure pendant l'envoi : on ne sait pas encore si c'est parti (rien ne repart deux fois).
+  assert.match(panneau, /sendFollowUpAction\(relance\.id\), "La relance est partie\.", SANS_RESEAU_ENVOI\)/);
+  assert.match(panneau, /resendFollowUpAction\(relance\.id\), "Relance renvoyée\.", SANS_RESEAU_ENVOI\)/);
+  // Un refus du serveur reste dans le panneau, tel quel.
+  assert.match(panneau, /if \(r\?\.error\) return setErreur\(r\.error\);/);
+  // La page relue après une correction : le panneau repart de ce que garde le serveur.
+  const ecran = readFileSync(fileURLToPath(new URL("./ecran-devis.tsx", import.meta.url)), "utf8");
+  assert.match(ecran, /key=\{`\$\{envoi\.relance\.id\}:\$\{envoi\.relance\.objet\}:\$\{envoi\.relance\.message\}:\$\{envoi\.relance\.destinataire \?\? ""\}`\}/);
+});
+
+test("la page lit pour la relance ce que lisait « À valider » : signature, envoi réglé, lien de la messagerie, crochets", () => {
+  const page = readFileSync(fileURLToPath(new URL("./page.tsx", import.meta.url)), "utf8");
+  assert.match(page, /refusDesCrochets\(ecritsDeLaRelance\(relance\.subject, relance\.body, ACCEPT_LINK_MARKER\), signatureRelance\)/);
+  assert.match(page, /fillAcceptLink\(relance\.body \?\? "", await followUpAcceptUrl\(q\.id\)\)/);
+  assert.match(page, /contactMailto\(relance\.recipient_email, relance\.subject \?\? "", texte\)/);
+  assert.match(page, /relance\.status === "a_valider" && !mail && relance\.recipient_email && !crochetsRelance/);
+});

@@ -23,6 +23,10 @@ import { EcranDevis } from "./ecran-devis";
 import type { DevisServeur, EnvoiServeur } from "./types";
 import { mailSettingsSummary } from "@/mail/send";
 import { ENVOI_EN_COURS } from "@/offers/texte-envoi";
+import { ecritsDeLaRelance, refusDesCrochets } from "@/offers/crochets";
+import { contactMailto } from "@/contacts/content";
+import { ACCEPT_LINK_MARKER, fillAcceptLink } from "@/quotes/email";
+import { followUpAcceptUrl } from "@/quotes/signals";
 import { remiseDuDevis } from "@/quotes/positions";
 import { avertissementCorrection } from "@/quotes/corriger-envoye";
 import { etatDuDevis } from "@/quotes/par-etat";
@@ -236,6 +240,19 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
   };
 
   const relance = (relances ?? []).find((r) => r.status === "a_valider" || (r.status === "envoye" && r.send_error === ENVOI_EN_COURS));
+  // La relance à relire, corriger et valider ici (comme « À valider ») : la signature ajoutée à l'envoi, l'adresse d'envoi
+  // réglée, ou le lien de la messagerie prérempli de la même façon (le lien du devis s'il permet encore de l'accepter,
+  // la signature) ; un crochet resté, sa raison. Lecture seule : rien ne part ici.
+  const signatureRelance = entreprise ? signatureBlock(entreprise) : "";
+  const crochetsRelance = relance ? refusDesCrochets(ecritsDeLaRelance(relance.subject, relance.body, ACCEPT_LINK_MARKER), signatureRelance) : null;
+  const messagerieRelance =
+    relance && relance.status === "a_valider" && !mail && relance.recipient_email && !crochetsRelance
+      ? await (async () => {
+          const texte = `${fillAcceptLink(relance.body ?? "", await followUpAcceptUrl(q.id))}\n\n${signatureRelance}`;
+          const lien = contactMailto(relance.recipient_email, relance.subject ?? "", texte);
+          return { href: lien.href, copyText: lien.full ? null : texte };
+        })()
+      : null;
   const envoi: EnvoiServeur = {
     expediteur: mail ? (mail.smtp_user ?? mail.from_name ?? "l'adresse réglée") : null,
     signatureAvance:
@@ -271,7 +288,18 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
     }),
     reponsesOuvertes: reponsesOuvertes(),
     relance: relance
-      ? { id: relance.id, objet: relance.subject ?? "", message: relance.body ?? "", destinataire: relance.recipient_email, enSuspens: relance.status === "envoye" }
+      ? {
+          id: relance.id,
+          objet: relance.subject ?? "",
+          message: relance.body ?? "",
+          destinataire: relance.recipient_email,
+          enSuspens: relance.status === "envoye",
+          signature: signatureRelance,
+          direct: mail ? { de: mail.smtp_user ?? mail.from_name ?? "l'adresse réglée" } : null,
+          messagerie: messagerieRelance,
+          crochets: crochetsRelance,
+          avecLienDuDevis: (relance.body ?? "").includes(ACCEPT_LINK_MARKER),
+        }
       : null,
   };
 

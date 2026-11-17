@@ -1133,7 +1133,16 @@ export function EcranDevis({
           }}
         />
       )}
-      {envoi.relance && <PanneauRelance ouvert={panneau === "relance"} onFermer={() => setPanneau(null)} relance={envoi.relance} apres={apres} />}
+      {/* Une relance corrigée puis relue par la page repart de ce que garde le serveur (la clé change avec son texte). */}
+      {envoi.relance && (
+        <PanneauRelance
+          key={`${envoi.relance.id}:${envoi.relance.objet}:${envoi.relance.message}:${envoi.relance.destinataire ?? ""}`}
+          ouvert={panneau === "relance"}
+          onFermer={() => setPanneau(null)}
+          relance={envoi.relance}
+          apres={apres}
+        />
+      )}
       <Panneau
         ouvert={panneau === "abandon"}
         onFermer={() => setPanneau(null)}

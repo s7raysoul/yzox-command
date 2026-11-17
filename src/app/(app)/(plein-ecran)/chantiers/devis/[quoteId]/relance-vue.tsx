@@ -1,0 +1,281 @@
+import { Check, Mail, PenLine, Send, X } from "lucide-react";
+import { Bouton, boutonClass } from "@/kit/bouton";
+import { Champ, ZoneTexte } from "@/kit/champ";
+import { ACCEPT_LINK_MARKER } from "@/quotes/email";
+import type { EnvoiServeur } from "./types";
+
+// La relance d'un devis sur sa page (ménage : « À valider » n'est plus nécessaire pour elle) : la lire avec la signature qui
+// s'ajoute, corriger l'objet, le texte et le destinataire (saveFollowUp), l'envoyer sur confirmation (envoi réglé) ou par la
+// messagerie puis « Oui, elle est partie », ne pas relancer ; en doute, « Est-elle partie ? » et « Renvoyer » confirmé. Le
+// même comportement que la relance proposée d'une lettre (chantiers/[id]/relance-proposee.tsx), avec les actions des
+// relances de devis. Vue sans action du serveur, rendue aussi sans navigateur (tests) ; rien ne part sans un geste confirmé.
+
+export type RelanceDuDevis = NonNullable<EnvoiServeur["relance"]>;
+
+/** Où en est le panneau : lire, corriger, ou une confirmation (envoyer, écarter, « partie ? », renvoyer). */
+export type EtapeRelance = "lire" | "corriger" | "confirmer_envoi" | "partie" | "ecarter" | "confirmer_renvoi";
+
+/** Le geste fort de la relance : sans destinataire, l'ajouter ; un crochet resté, le dire ; sinon l'envoi d'ici ou la messagerie. */
+export type GesteRelanceDuDevis = "destinataire" | "crochets" | "envoyer" | "messagerie" | "aucun";
+
+export function gesteDeLaRelanceDuDevis(r: Pick<RelanceDuDevis, "destinataire" | "crochets" | "direct" | "messagerie">): GesteRelanceDuDevis {
+  if (!r.destinataire?.trim()) return "destinataire";
+  if (r.crochets) return "crochets";
+  if (r.direct) return "envoyer";
+  if (r.messagerie) return "messagerie";
+  return "aucun";
+}
+
+export type ValeursRelance = { destinataire: string; objet: string; texte: string };
+
+/** Le titre du panneau pour chaque étape. */
+export function titreDeLaRelance(etape: EtapeRelance, enSuspens: boolean): string {
+  if (enSuspens) return etape === "confirmer_renvoi" ? "Renvoyer la relance ?" : "La relance est-elle partie ?";
+  switch (etape) {
+    case "corriger":
+      return "Corriger la relance";
+    case "confirmer_envoi":
+      return "Envoyer la relance ?";
+    case "partie":
+      return "La relance est partie ?";
+    case "ecarter":
+      return "Ne pas relancer ?";
+    default:
+      return "Relancer le client";
+  }
+}
+
+/** « Envoyer la relance ? » : à qui, de quelle adresse ; elle part tout de suite. */
+export function phraseDeLEnvoi(destinataire: string, de: string | null): string {
+  return `À ${destinataire}${de ? `, de ${de}` : ""}. Elle partira tout de suite.`;
+}
+
+export const REPERE_DU_LIEN = `« ${ACCEPT_LINK_MARKER} » est remplacé à l'envoi par le lien du devis en ligne, s'il permet encore de l'accepter ; sinon la ligne est retirée.`;
+export const RENVOI_DOUBLE = "Elle repartira tout de suite. Si elle est déjà dans « Envoyés », elle arriverait deux fois.";
+export const ECARTER_RIEN_NE_PART = "La relance proposée est écartée : rien ne part. Vous pourrez toujours écrire vous-même.";
+
+function Signature({ signature }: { signature: string }) {
+  return (
+    <div className="mt-2 border-t border-filet pt-2 text-second">
+      <p className="font-semibold text-encre-2">Signature ajoutée à l&apos;envoi</p>
+      <p className="mt-0.5 whitespace-pre-line text-encre-2 [overflow-wrap:anywhere]">{signature || "Aucune signature : complétez la fiche de l'entreprise."}</p>
+    </div>
+  );
+}
+
+export function VueRelance({
+  relance: r,
+  etape,
+  valeurs,
+  erreur,
+  enCours,
+  enAttente = false,
+  onValeurs,
+  onEtape,
+  onEnregistrer,
+  onEnvoyer,
+  onMessagerie,
+  onPartie,
+  onEcarter,
+  onConfirmerPartie,
+  onRenvoyer,
+}: {
+  relance: RelanceDuDevis;
+  etape: EtapeRelance;
+  /** Ce qui se lit et se corrige : la relance du serveur, ou la correction enregistrée en attendant la page relue. */
+  valeurs: ValeursRelance;
+  erreur: string | null;
+  enCours: boolean;
+  /** Une correction vient d'être enregistrée : la page se relit (le lien de la messagerie se refait avec le nouveau texte). */
+  enAttente?: boolean;
+  onValeurs: (v: ValeursRelance) => void;
+  onEtape: (e: EtapeRelance) => void;
+  /** « Enregistrer la relance » (envoyer : « Enregistrer et envoyer », après la confirmation). */
+  onEnregistrer: (envoyer: boolean) => void;
+  /** « Envoyer » confirmé : la relance telle qu'elle est enregistrée. */
+  onEnvoyer: () => void;
+  /** La messagerie s'ouvre (le lien) : le texte est copié s'il le faut, puis « La relance est partie ? ». */
+  onMessagerie: () => void;
+  /** « Oui, elle est partie » après la messagerie (markFollowUpSent). */
+  onPartie: () => void;
+  /** « Ne pas relancer » confirmé (ignoreFollowUp). */
+  onEcarter: () => void;
+  /** En doute : « Oui, elle est partie » (confirmFollowUpAction). */
+  onConfirmerPartie: () => void;
+  /** En doute : « Renvoyer » confirmé (resendFollowUpAction). */
+  onRenvoyer: () => void;
+}) {
+  const alerte = erreur && (
+    <p role="alert" className="text-second font-semibold text-erreur">
+      {erreur}
+    </p>
+  );
+  const lu = (
+    <div className="rounded-tuile bg-carte-2 px-4 py-3 text-courant">
+      <p className="text-second text-encre-2">
+        {"Objet : "}
+        <b className="font-semibold text-encre">{valeurs.objet}</b>
+      </p>
+      <p className="mt-1.5 max-w-[70ch] whitespace-pre-line [overflow-wrap:anywhere]">{valeurs.texte}</p>
+      {r.avecLienDuDevis && <p className="mt-2 text-second text-encre-2">{REPERE_DU_LIEN}</p>}
+      <Signature signature={r.signature} />
+    </div>
+  );
+
+  // La relance réservée dont l'envoi n'est pas confirmé : jamais un second envoi sans le dire.
+  if (r.enSuspens) {
+    return (
+      <div className="flex flex-col gap-3">
+        {lu}
+        {etape === "confirmer_renvoi" ? (
+          <>
+            <p className="text-courant">{RENVOI_DOUBLE}</p>
+            {alerte}
+            <Bouton large icone={Send} enCours={enCours} onClick={onRenvoyer}>
+              Renvoyer
+            </Bouton>
+            <Bouton large variante="secondaire" disabled={enCours} onClick={() => onEtape("lire")}>
+              Pas maintenant
+            </Bouton>
+          </>
+        ) : (
+          <>
+            <p className="text-courant">Son envoi n&apos;a pas été confirmé. Regardez dans « Envoyés » de votre messagerie avant de la renvoyer.</p>
+            {alerte}
+            <Bouton large icone={Check} enCours={enCours} onClick={onConfirmerPartie}>
+              Oui, elle est partie
+            </Bouton>
+            <Bouton large variante="secondaire" icone={Send} disabled={enCours} onClick={() => onEtape("confirmer_renvoi")}>
+              Renvoyer
+            </Bouton>
+          </>
+        )}
+      </div>
+    );
+  }
+
+  if (etape === "corriger") {
+    return (
+      <div className="flex flex-col gap-3.5">
+        <Champ
+          label="Destinataire"
+          type="email"
+          inputMode="email"
+          autoComplete="off"
+          value={valeurs.destinataire}
+          placeholder="adresse@exemple.ch"
+          onChange={(e) => onValeurs({ ...valeurs, destinataire: e.target.value })}
+        />
+        <Champ label="Objet" maxLength={300} value={valeurs.objet} onChange={(e) => onValeurs({ ...valeurs, objet: e.target.value })} />
+        <ZoneTexte
+          label="Texte de la relance"
+          maxLength={10_000}
+          value={valeurs.texte}
+          onChange={(e) => onValeurs({ ...valeurs, texte: e.target.value })}
+          aide={r.avecLienDuDevis || valeurs.texte.includes(ACCEPT_LINK_MARKER) ? REPERE_DU_LIEN : undefined}
+        />
+        <Signature signature={r.signature} />
+        {alerte}
+        <div className="flex flex-col gap-2">
+          {r.direct && (
+            <Bouton large icone={Send} disabled={enCours} onClick={() => onEtape("confirmer_envoi")}>
+              Enregistrer et envoyer
+            </Bouton>
+          )}
+          <Bouton large variante={r.direct ? "secondaire" : "principal"} icone={Check} enCours={enCours} onClick={() => onEnregistrer(false)}>
+            Enregistrer la relance
+          </Bouton>
+          <Bouton large variante="discret" disabled={enCours} onClick={() => onEtape("lire")}>
+            Annuler
+          </Bouton>
+        </div>
+      </div>
+    );
+  }
+
+  if (etape === "confirmer_envoi") {
+    return (
+      <div className="flex flex-col gap-3">
+        <p className="text-courant font-semibold">{phraseDeLEnvoi(valeurs.destinataire || r.destinataire || "?", r.direct?.de ?? null)}</p>
+        {lu}
+        {alerte}
+        <Bouton large icone={Send} enCours={enCours} onClick={onEnvoyer}>
+          Envoyer
+        </Bouton>
+        <Bouton large variante="secondaire" disabled={enCours} onClick={() => onEtape("lire")}>
+          Pas maintenant
+        </Bouton>
+      </div>
+    );
+  }
+
+  if (etape === "partie") {
+    return (
+      <div className="flex flex-col gap-3">
+        <p className="text-courant">Ouverte dans votre messagerie : dites-le une fois envoyée.</p>
+        {alerte}
+        <Bouton large icone={Check} enCours={enCours} onClick={onPartie}>
+          Oui, elle est partie
+        </Bouton>
+        <Bouton large variante="secondaire" disabled={enCours} onClick={() => onEtape("lire")}>
+          Pas encore
+        </Bouton>
+      </div>
+    );
+  }
+
+  if (etape === "ecarter") {
+    return (
+      <div className="flex flex-col gap-3">
+        <p className="text-courant">{ECARTER_RIEN_NE_PART}</p>
+        {alerte}
+        <Bouton large icone={X} enCours={enCours} onClick={onEcarter}>
+          Ne pas relancer
+        </Bouton>
+        <Bouton large variante="secondaire" disabled={enCours} onClick={() => onEtape("lire")}>
+          Garder la relance
+        </Bouton>
+      </div>
+    );
+  }
+
+  const geste = gesteDeLaRelanceDuDevis(r);
+  return (
+    <div className="flex flex-col gap-3">
+      {lu}
+      {alerte}
+      {geste === "destinataire" && (
+        <p className="rounded-tuile bg-presse-fond px-4 py-3 text-courant font-semibold text-presse">Pas encore d&apos;adresse e-mail pour cette relance : ajoutez-la en corrigeant la relance.</p>
+      )}
+      {geste === "crochets" && <p className="rounded-tuile bg-presse-fond px-4 py-3 text-courant font-semibold text-presse">{r.crochets}</p>}
+      <Bouton large variante={geste === "envoyer" || geste === "messagerie" ? "secondaire" : "principal"} icone={PenLine} disabled={enCours} onClick={() => onEtape("corriger")}>
+        {geste === "destinataire" ? "Ajouter l'adresse" : "Corriger le texte"}
+      </Bouton>
+      {geste === "envoyer" && (
+        <Bouton large icone={Send} disabled={enCours} onClick={() => onEtape("confirmer_envoi")}>
+          Envoyer la relance
+        </Bouton>
+      )}
+      {geste === "messagerie" && r.messagerie && !enAttente && (
+        <>
+          <a href={r.messagerie.href} onClick={onMessagerie} className={boutonClass({ large: true })}>
+            <Mail aria-hidden />
+            Envoyer la relance
+          </a>
+          <p className="text-center text-second text-encre-2">
+            S&apos;ouvre dans votre messagerie : vous l&apos;envoyez de là.
+            {r.messagerie.copyText ? " Le texte entier est copié : collez-le dans le message." : ""}
+          </p>
+        </>
+      )}
+      {geste === "messagerie" && enAttente && (
+        <Bouton large enCours>
+          Envoyer la relance
+        </Bouton>
+      )}
+      <Bouton large variante="discret" icone={X} disabled={enCours} onClick={() => onEtape("ecarter")}>
+        Ne pas relancer
+      </Bouton>
+    </div>
+  );
+}

@@ -157,5 +157,21 @@ export type EnvoiServeur = {
   /** L'envoi des réponses par e-mail est ouvert (accord du patron, REPONSES_AUX_CLIENTS) ; sinon la réponse est gardée. */
   reponsesOuvertes: boolean;
   /** La relance préparée le matin (à valider), ou en suspens, s'il y en a une. */
-  relance: { id: string; objet: string; message: string; destinataire: string | null; enSuspens: boolean } | null;
+  relance: {
+    id: string;
+    objet: string;
+    message: string;
+    destinataire: string | null;
+    enSuspens: boolean;
+    /** La signature de l'entreprise, ajoutée dessous à l'envoi (signatureBlock). */
+    signature: string;
+    /** Envoi réglé pour l'entreprise : la relance part d'ici, de cette adresse ; sinon null. */
+    direct: { de: string } | null;
+    /** Envoi non réglé : le lien de la messagerie, prérempli comme dans « À valider » (copyText : quand le lien ne garde que l'objet). */
+    messagerie: { href: string; copyText: string | null } | null;
+    /** Un passage entre crochets resté (texte ou signature) : la raison, l'envoi est refusé tant qu'il reste. */
+    crochets: string | null;
+    /** Le texte porte le repère du lien du devis, remplacé à l'envoi. */
+    avecLienDuDevis: boolean;
+  } | null;
 };
