@@ -7,7 +7,7 @@ import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared
 import { PathParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { MessagesProvider } from "@/kit/message";
 import { SaReponse } from "@/app/(app)/(plein-ecran)/chantiers/[id]/sa-reponse";
-import { lireAvantSigne, lireMontantSigne, phraseSigne } from "./signe";
+import { aUnDevisSurCeChantier, lireAvantSigne, lireMontantSigne, phraseSigne } from "./signe";
 
 // « C'est signé » sans devis (lot 8, point 7). Aucune écriture : les actions ne sont pas appelées.
 
@@ -62,4 +62,14 @@ test("c'est signé : l'action ne mène jamais à l'ancien écran ; son comportem
   assert.ok(!action.includes("/gagne/"));
   assert.match(action, /noterSigneSur\(supabase, draftId,/);
   assert.match(action, /annulerSigneSur\(supabase, draftId, avantBrut\)/);
+});
+
+test("sa réponse : avec un devis de l'entreprise sur ce chantier, pas de « C'est signé » mais la ligne qui mène au devis", () => {
+  const page = rendre({ devisHref: "/chantiers/devis/q1" });
+  assert.ok(!page.includes("data-cest-signe"));
+  assert.ok(page.includes("Un devis existe pour ce chantier : c'est sur le devis qu'on note « Signé »."));
+  assert.match(page, /href="\/chantiers\/devis\/q1"/);
+  // La règle de l'écran est celle du serveur : un devis de cette entreprise, et d'elle seule.
+  assert.equal(aUnDevisSurCeChantier([{ company_id: "c1" }], "c1"), true);
+  assert.equal(aUnDevisSurCeChantier([{ company_id: "c2" }], "c1"), false);
 });

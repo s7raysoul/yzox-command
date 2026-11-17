@@ -11,6 +11,8 @@ import { deNom } from "@/lettres/mots";
 import { avecRetour } from "@/lettres/retour";
 import type { Fiche } from "./lectures";
 import { SaReponse } from "./sa-reponse";
+import { aUnDevisSurCeChantier } from "@/offers/signe";
+import { lienDuDevis } from "@/quotes/lien-du-devis";
 import { ReecriteUneFois, ReecritureEnCours } from "./reecriture";
 
 // « La lettre » sur la page d'un chantier gardé ou contacté (lot 4, captures 03, 04, 08, 09) : pour chaque entreprise, sa lettre
@@ -61,6 +63,8 @@ export function LaLettre({
           href={lienLettre(cid)}
           ligne={ligne}
           jour={jour}
+          // Lot 8 : l'entreprise a un devis sur ce chantier : le gain se note sur le devis, pas sur la lettre.
+          devisHref={aUnDevisSurCeChantier(fiche.devis, cid) ? lienDuDevis(fiche.devis.find((q) => q.company_id === cid)!.id) : null}
         />
       ))}
     </>
@@ -76,7 +80,9 @@ function UneLettre({
   href,
   ligne,
   jour,
+  devisHref,
 }: {
+  devisHref: string | null;
   nom: string;
   d: Brouillon | null;
   redigee: boolean;
@@ -128,7 +134,7 @@ function UneLettre({
               </div>
             </div>
           )}
-          <SaReponse draftId={d.id} nom={nom} jour={jour} relance={d.next_action_on} outcome={d.outcome} note={d.outcome_note} montant={d.outcome_amount} appel={jourAppel} />
+          <SaReponse draftId={d.id} nom={nom} jour={jour} relance={d.next_action_on} outcome={d.outcome} note={d.outcome_note} montant={d.outcome_amount} appel={jourAppel} devisHref={devisHref} />
         </Carte>
       );
     }
@@ -149,6 +155,7 @@ function UneLettre({
           outcome={d.outcome}
           note={d.outcome_note}
           montant={d.outcome_amount}
+          devisHref={devisHref}
         />
         <Link href={href} className="flex min-h-12 items-center px-[18px] text-courant font-bold text-action-texte hover:underline">
           {poste ? "Voir la lettre postée" : "Voir la lettre envoyée"}

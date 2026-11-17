@@ -1,6 +1,7 @@
 "use client";
 
 import { CalendarClock, CalendarDays, FileText, Handshake, MessageCircle, Phone, X } from "lucide-react";
+import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { adresseNouveauDevis } from "@/quotes/etat-devis";
 import { useState, useTransition } from "react";
@@ -52,9 +53,12 @@ export function SaReponse({
   note,
   montant,
   appel,
+  devisHref = null,
 }: {
   /** Un appel (lettre par téléphone) : la date de l'appel en clair (« 16 novembre »), ou null si elle manque. */
   appel?: string | null;
+  /** L'entreprise a un devis sur ce chantier (aUnDevisSurCeChantier) : son adresse ; « C'est signé » se note alors sur le devis. */
+  devisHref?: string | null;
   draftId: string;
   nom: string;
   jour: string;
@@ -159,7 +163,10 @@ export function SaReponse({
               annuler: async () => {
                 const a = await annulerSigne(draftId, avant);
                 router.refresh();
-                return a.error ? { error: a.error } : undefined;
+                if (a.error) return { error: a.error };
+                // La phrase du serveur, telle quelle (par exemple : une deuxième lettre annulée avec la signature ne revient pas).
+                if (a.message) montrer(a.message, { duree: 8000 });
+                return undefined;
               },
             }
           : undefined,
@@ -205,7 +212,7 @@ export function SaReponse({
         {/* Il a répondu, une visite : les travaux peuvent ensuite lui être confiés, sans devis. */}
         {!signee && outcome !== "perdu" && (
           <div className="px-[18px] pb-3">
-            <BoutonSigne onClick={ouvrirSigne} />
+            <BoutonSigne onClick={ouvrirSigne} devisHref={devisHref} />
           </div>
         )}
         </>
@@ -256,7 +263,7 @@ export function SaReponse({
               ))}
             </div>
             {/* Lot 8 : les travaux lui sont confiés sans devis dans l'application. */}
-            <BoutonSigne onClick={ouvrirSigne} className="mt-2" />
+            <BoutonSigne onClick={ouvrirSigne} devisHref={devisHref} className="mt-2" />
           </div>
         </>
       )}
@@ -390,7 +397,17 @@ export function SaReponse({
 }
 
 /** « C'est signé » : les travaux confiés sans devis dans l'application (lot 8). */
-function BoutonSigne({ onClick, className }: { onClick: () => void; className?: string }) {
+function BoutonSigne({ onClick, devisHref, className }: { onClick: () => void; devisHref: string | null; className?: string }) {
+  // Un devis existe pour l'entreprise sur ce chantier : le gain se note sur le devis (compté une fois) ; le serveur le refuse aussi.
+  if (devisHref)
+    return (
+      <p data-signe-sur-le-devis className={cn("text-second text-encre-2", className)}>
+        Un devis existe pour ce chantier : c&apos;est sur le devis qu&apos;on note « Signé ».{" "}
+        <Link href={devisHref} className="inline-flex min-h-12 items-center font-bold text-action-texte underline underline-offset-4">
+          Ouvrir le devis
+        </Link>
+      </p>
+    );
   return (
     <button
       type="button"
