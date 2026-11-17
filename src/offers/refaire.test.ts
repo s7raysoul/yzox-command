@@ -22,7 +22,10 @@ test("refaire avec l'IA : une lettre ou une offre ouverte se refait ; partie, d�
 
 test("refaire avec l'IA : la confirmation dit ce qui sera perdu et ce qui est gardé", () => {
   assert.match(ceQuiSeraPerdu("prise_de_contact"), /corrections faites à la main seront perdues/);
-  assert.match(ceQuiSeraPerdu("offre"), /destinataire corrigé à la main est gardé/);
+  assert.match(ceQuiSeraPerdu("prise_de_contact"), /Un destinataire corrigé à la main est gardé\./);
+  assert.match(ceQuiSeraPerdu("offre"), /L'adresse de l'adjudicateur corrigée à la main est gardée\./);
+  // « Personne n'a répondu » et sa date de rappel ne sont plus effacés par « Refaire » : la confirmation ne dit pas le contraire.
+  for (const k of ["prise_de_contact", "offre"]) assert.doesNotMatch(ceQuiSeraPerdu(k), /rappel|répondu|relance/i);
 });
 
 test("refaire avec l'IA : l'action passe par refaireSur (son comportement : refaire-serveur.test.ts) ; la tâche passe « refaire » à createDraft", () => {

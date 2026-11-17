@@ -33,5 +33,7 @@ export const AU_COURRIER = "Cette lettre est au courrier à poster : retirez-la 
 export function ceQuiSeraPerdu(kind: string): string {
   const quoi = kind === "offre" ? "L'offre actuelle (ses textes, ses pièces, ses questions)" : "La lettre actuelle";
   // « Personne n'a répondu » et sa date de rappel ne sont pas effacés (createDraft, refaire) : rien à en dire.
-  return `${quoi} sera remplacée par une nouvelle version. Les corrections faites à la main seront perdues. Un destinataire corrigé à la main est gardé.`;
+  // Une offre n'a pas de « destinataire » pour le patron : c'est l'adresse de l'adjudicateur (celle des questions).
+  const garde = kind === "offre" ? "L'adresse de l'adjudicateur corrigée à la main est gardée." : "Un destinataire corrigé à la main est gardé.";
+  return `${quoi} sera remplacée par une nouvelle version. Les corrections faites à la main seront perdues. ${garde}`;
 }
