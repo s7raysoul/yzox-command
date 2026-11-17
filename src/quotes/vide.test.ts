@@ -70,3 +70,37 @@ test("devis vide pour un client du carnet : sa fiche est copiée sur le devis, q
   assert.deepEqual([inserees[0].client_id, inserees[0].client_name, inserees[0].client_email, inserees[0].client_address, inserees[0].title], [K, "(Essai) Régie", "regie@example.invalid", "1000 Lausanne", "(Essai) Régie"]);
   assert.deepEqual(await creerDevisVide(fauxClient(), "u1", { companyId: C, clientId: K }), { error: "Client introuvable." });
 });
+
+test("un nom tapé en créant un devis entre au carnet quand la case est cochée ; décochée, non ; pareil pour « Partir des plans »", async () => {
+  const { clientACreer } = await import("./carnet");
+  // La règle commune : la case, et un nom tapé, sans fiche choisie.
+  assert.deepEqual(clientACreer({ auCarnet: true, clientName: "  (Essai)  Marie   Exemple ", clientEmail: "marie@example.invalid", clientAddress: "" }), {
+    name: "(Essai) Marie Exemple",
+    email: "marie@example.invalid",
+    phone: undefined,
+    address: undefined,
+  });
+  assert.equal(clientACreer({ auCarnet: false, clientName: "(Essai) Marie" }), null);
+  assert.equal(clientACreer({ clientName: "(Essai) Marie" }), null);
+  assert.equal(clientACreer({ auCarnet: true, clientName: "  " }), null);
+  assert.equal(clientACreer({ auCarnet: true, clientName: "(Essai) Marie", clientId: "77777777-7777-4777-8777-777777777777" }), null);
+  // Le devis vide : la fiche est créée au carnet, puis le devis y est rattaché.
+  const inserees: Ligne[] = [];
+  const fiche = { name: "(Essai) Marie Exemple", email: "marie@example.invalid", phone: null, address: null };
+  const r = await creerDevisVide(fauxClient({ client: fiche }, inserees), "u1", { companyId: C, clientName: "(Essai) Marie Exemple", clientEmail: "marie@example.invalid", auCarnet: true });
+  assert.ok("quoteId" in r, JSON.stringify(r));
+  assert.deepEqual(inserees[0], { name: "(Essai) Marie Exemple", email: "marie@example.invalid", created_by: "u1" });
+  assert.equal(inserees[1]?.client_id, "nouveau");
+  const sans: Ligne[] = [];
+  await creerDevisVide(fauxClient({}, sans), "u1", { companyId: C, clientName: "(Essai) Marie Exemple", auCarnet: false });
+  assert.equal(sans.length, 1);
+  assert.equal(sans[0].client_id, null);
+  // « Partir des plans » : la même règle, une fiche pour tous les devis créés ; l'ancien formulaire coche la case d'avance.
+  const { readFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const jobs = readFileSync(join(process.cwd(), "src/app/(app)/(coque)/jobs-actions.ts"), "utf8");
+  assert.match(jobs, /clientPourLeDevis\(supabase, user\.id, \{ clientId: input\?\.clientId, nouveauClient: clientACreer\(input \?\? \{\}\) \}\)/);
+  const formulaire = readFileSync(join(process.cwd(), "src/app/(app)/(coque)/entreprises/[id]/devis/quote-form.tsx"), "utf8");
+  assert.match(formulaire, /const \[auCarnet, setAuCarnet\] = useState\(true\);/);
+  assert.match(formulaire, /dossierPlans: fromDossier\.map\(\(p\) => p\.id\), auCarnet \}/);
+});

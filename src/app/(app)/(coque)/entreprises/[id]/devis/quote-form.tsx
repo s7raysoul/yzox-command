@@ -100,6 +100,8 @@ export function QuoteForm({
   const [dragging, setDragging] = useState(false);
   const [stage, setStage] = useState<Stage>(null);
   const [error, setError] = useState<string | null>(null);
+  // Un nom tapé entre au carnet de clients (décision du patron du 17.11.2026) : cochée d'avance, décochable.
+  const [auCarnet, setAuCarnet] = useState(true);
   const plansLabelId = useId();
   const companiesLabelId = useId();
 
@@ -195,7 +197,7 @@ export function QuoteForm({
 
     setStage({ kind: "create" });
     // Panne réseau ou du serveur : message affiché au lieu d'un formulaire bloqué sur « Création… ».
-    const result = await startQuotes(selected, { title, clientName, clientAddress, clientEmail, description, folder, projectId: prefill?.projectId, publishedPlan: attaching, dossierPlans: fromDossier.map((p) => p.id) }).catch(() => ({
+    const result = await startQuotes(selected, { title, clientName, clientAddress, clientEmail, description, folder, projectId: prefill?.projectId, publishedPlan: attaching, dossierPlans: fromDossier.map((p) => p.id), auCarnet }).catch(() => ({
       quoteIds: undefined,
       error: "Création du devis impossible : vérifiez votre connexion, puis réessayez.",
       publishedPlanUnavailable: false,
@@ -254,6 +256,10 @@ export function QuoteForm({
           <Field label="E-mail du client" optional>
             <input name="client_email" type="email" maxLength={320} autoComplete="off" disabled={busy} className={inputClass} />
           </Field>
+          <label className="flex items-center gap-2 text-body">
+            <input type="checkbox" checked={auCarnet} disabled={busy} onChange={(e) => setAuCarnet(e.target.checked)} className={checkClass} />
+            Le mettre dans mon carnet de clients
+          </label>
         </div>
         <Field label="Adresse du client" optional>
           <textarea

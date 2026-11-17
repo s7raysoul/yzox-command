@@ -14,7 +14,7 @@ import { startJob, type JobType } from "@/jobs/run";
 import { gardePourEntreprise } from "@/offers/create";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { MAX_QUOTE_COMPANIES, planFolder } from "@/quotes/limits";
-import { clientPourLeDevis, type ClientSaisi } from "@/quotes/carnet";
+import { clientACreer, clientPourLeDevis, type ClientSaisi } from "@/quotes/carnet";
 import { joindrePlans } from "@/quotes/plans-joints";
 import { lienDuDevis } from "@/quotes/lien-du-devis";
 import { resolveQuoteSite } from "@/quotes/site";
@@ -165,6 +165,8 @@ export type QuoteInput = {
   // client tapé ici, créé dans le carnet.
   clientId?: string;
   nouveauClient?: ClientSaisi;
+  // « Le mettre dans mon carnet de clients » (cochée d'avance) : le nom tapé entre au carnet, une fiche pour tous les devis.
+  auCarnet?: boolean;
 };
 
 function checkQuoteInput(input: QuoteInput) {
@@ -214,7 +216,7 @@ export async function startQuotes(
     if (ids.some((id) => !UUID_RE.test(id)) || new Set(ids).size !== ids.length) return { error: "Entreprise introuvable." };
     if (ids.length > MAX_QUOTE_COMPANIES) return { error: `${MAX_QUOTE_COMPANIES} entreprises au maximum.` };
     // Client du carnet : sa fiche remplace ce qui a été tapé pour le client (nom, e-mail, adresse), avant les contrôles.
-    const carnet = await clientPourLeDevis(supabase, user.id, { clientId: input?.clientId, nouveauClient: input?.nouveauClient });
+    const carnet = await clientPourLeDevis(supabase, user.id, { clientId: input?.clientId, nouveauClient: clientACreer(input ?? {}) });
     if (carnet && "error" in carnet) return { error: carnet.error };
     if (carnet) input = { ...input, clientName: carnet.fiche.name, clientEmail: carnet.fiche.email ?? "", clientAddress: carnet.fiche.address ?? "" };
     const invalid = checkQuoteInput(input);
