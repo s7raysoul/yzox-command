@@ -2,7 +2,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Tables } from "@/lib/database.types";
 import { avecLaCivilite, formulesAuDepart } from "@/contacts/mise-en-page";
 import { todayZurich } from "@/lib/format";
-import { refusDesCrochets } from "./crochets";
+import { CROCHET_ESSAI, refusDesCrochets } from "./crochets";
+import { crochetsDuTexte, estMarqueEssai } from "./holes";
 import { dateDeDepart, lireDeparts } from "./depart";
 import type { LettreAImprimer, SocieteDeLaLettre } from "./courrier-pdf";
 import { contracterLaCommune, deuxiemeLettre, libelleDeLaRelance, prochaineRelanceProposee, texteAImprimer } from "./relance-postale";
@@ -187,10 +188,33 @@ export async function modifierRelancePostale(supabase: Client, relanceId: string
 /** « Oui, postée » (geste du patron) : fige la date de la lettre et pose la prochaine relance (la date choisie, ou la règle). */
 export async function relancePostee(supabase: Client, relanceId: string, prochaine: string | null): Promise<{ posteeLe: string; prochaineRelanceLe: string | null } | { error: string }> {
   if (prochaine !== null && !/^\d{4}-\d{2}-\d{2}$/.test(prochaine)) return { error: "Date de relance invalide." };
+  // La garde d'essai (pas une règle du patron) : une relance qui porte la marque [Essai], dans son texte, son destinataire ou
+  // l'entreprise qui signe, n'est jamais dite postée.
+  const { data: lue } = await supabase
+    .from("relances_postales")
+    .select(`objet, texte, recipient_name, recipient_address, offer_drafts(${SOCIETE})`)
+    .eq("id", relanceId)
+    .maybeSingle();
+  if (lue) {
+    const essai = refusEssai(lue as unknown as LigneEssai);
+    if (essai) return { error: essai };
+  }
   const { data, error } = await supabase.rpc("relance_postale_postee", { p_relance: relanceId, p_prochaine: prochaine ?? undefined });
   const r = data as { postee_le?: string; prochaine_relance_le?: string | null } | null;
   if (error || !r?.postee_le) return { error: error?.code === "22023" ? "Choisissez une date de relance entre demain et dans 180 jours." : await refusDe(supabase, error, relanceId, DEJA_POSTEE) };
   return { posteeLe: r.postee_le, prochaineRelanceLe: r.prochaine_relance_le ?? null };
+}
+
+type LigneEssai = Pick<RelancePostale, "objet" | "texte" | "recipient_name" | "recipient_address"> & { offer_drafts?: { companies?: Partial<SocieteDeLaLettre> | null } | null };
+
+/**
+ * La garde d'essai d'une relance (comme pour la lettre) : la marque [Essai] dans l'objet, le texte, le nom ou l'adresse du
+ * destinataire, ou le nom de l'entreprise et de son signataire ; CROCHET_ESSAI, sinon null.
+ */
+export function refusEssai(r: LigneEssai): string | null {
+  const c = r.offer_drafts?.companies ?? {};
+  const textes = [r.objet, r.texte, r.recipient_name, r.recipient_address, c.name, c.legal_name, c.signatory_name, c.signatory_role, c.address];
+  return textes.some((t) => crochetsDuTexte(t).some(estMarqueEssai)) ? CROCHET_ESSAI : null;
 }
 
 /** Annuler une relance en préparation (elle est retirée) ; une relance postée ne s'annule plus. */
@@ -232,8 +256,9 @@ export async function relancesDuPdf(
       refusees.push({ id, raison: RELANCE_INTROUVABLE });
       continue;
     }
-    // Le dernier recours du code, avant la base : un crochet resté dans l'objet ou le texte.
-    const crochets = refusDesCrochets([r.objet, r.texte]);
+    // Le dernier recours du code, avant la base : un crochet resté dans l'objet ou le texte ; la marque [Essai] aussi dans le
+    // destinataire et l'entreprise (refusEssai).
+    const crochets = refusEssai(r as unknown as LigneEssai) ?? refusDesCrochets([r.objet, r.texte]);
     if (crochets) {
       refusees.push({ id, raison: crochets });
       continue;

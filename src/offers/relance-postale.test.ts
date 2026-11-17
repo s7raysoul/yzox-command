@@ -299,3 +299,27 @@ test("passage au navigateur, point 2 : la troisième lettre cite la date de la d
   assert.match(String(deux.appels[0].args.p_texte), /Nous vous avons écrit le 28 novembre au sujet/);
   assert.deepEqual([1, 2, 3, 9, 10].map(libelleDeLaRelance), ["Deuxième lettre", "Troisième lettre", "Quatrième lettre", "Dixième lettre", "11e lettre"]);
 });
+
+test("passage au navigateur, point 5 : la garde d'essai retient « Oui, postée » et l'impression d'une relance dont le destinataire ou l'entreprise porte [Essai]", async () => {
+  const { refusEssai } = await import("./relance-postale-serveur");
+  const { CROCHET_ESSAI } = await import("./crochets");
+  const societe = RELANCE.offer_drafts.companies;
+  for (const variante of [
+    { recipient_name: "[Essai] Claire Dupont" },
+    { recipient_address: "[Essai] Chemin 1\n1096 Cully" },
+    { offer_drafts: { ...RELANCE.offer_drafts, companies: { ...societe, name: "[Essai] Peinture du Léman" } } },
+    { offer_drafts: { ...RELANCE.offer_drafts, companies: { ...societe, signatory_name: "[Essai] Jean" } } },
+  ]) {
+    const r = { ...RELANCE, ...variante };
+    assert.equal(refusEssai(r as never), CROCHET_ESSAI, JSON.stringify(variante));
+    // « Oui, postée » : refusé avant la base (rien ne lui est demandé).
+    const c = fauxClient({ relances: [r] });
+    assert.deepEqual(await relancePostee(c as never, "r1", null), { error: CROCHET_ESSAI });
+    assert.equal(c.appels.filter((x) => x.nom === "relance_postale_postee").length, 0);
+    // L'impression aussi.
+    const pdf = await relancesDuPdf(fauxClient({ relances: [r], rpc: () => ({ data: [], error: null }) }) as never, ["r1"], LE_17);
+    assert.deepEqual(pdf.refusees, [{ id: "r1", raison: CROCHET_ESSAI }]);
+  }
+  // Sans la marque (« (Essai) » entre parenthèses n'est pas la marque) : rien ne retient.
+  assert.equal(refusEssai(RELANCE as never), null);
+});
