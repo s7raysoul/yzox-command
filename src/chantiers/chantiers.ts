@@ -564,6 +564,12 @@ export function etatDevis(l: LigneChantier, aujourdhui: string): { texte: string
   const statut = d?.statut ?? (l.sousEtat as string | null);
   const quand = quandCourt(jourZurich(l.entreLe), aujourdhui);
   switch (statut) {
+    // Migration 20261117510000 : les plans se préparent avant la lecture (neutre), ou leur préparation a échoué (bloquant) ;
+    // les mots de la page du devis (lectureDuDevis).
+    case "preparation":
+      return { texte: "Les plans se préparent", ton: "neutre" };
+    case "erreur_preparation":
+      return { texte: "La préparation des plans a échoué", ton: "bloque" };
     case "lecture":
       return { texte: "Lecture des plans en cours", ton: "neutre" };
     case "erreur_lecture":

@@ -447,7 +447,7 @@ test("mineurs : une copie dit d'où elle vient, « Poste retiré » se défait, 
   const envoi = readFileSync(fileURLToPath(new URL("./envoi.tsx", import.meta.url)), "utf8");
   assert.match(page, /q\.copied_from \? supabase\.from\("quotes"\)\.select\("id, number"\)\.eq\("id", q\.copied_from\)\.maybeSingle\(\)/);
   assert.match(ecran, /Copie du devis\{" "\}\n\s*<a href=\{lienDuDevis\(devis\.copieDe\.id\)\}/);
-  assert.match(envoi, /duree: 20000,\n\s*annuler: async \(\) => \{\n\s*const u = await auReseau\(\(\) => annulerLAbandonDuDevis/);
+  assert.match(envoi, /duree: 20000,\n\s*partAuToucher: false,\n\s*annuler: async \(\) => \{\n\s*const u = await auReseau\(\(\) => annulerLAbandonDuDevis/);
 });
 
 test("une question du client attend : la règle et la phrase du développeur (question-attente.ts), le bouton « Répondre »", () => {

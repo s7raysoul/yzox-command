@@ -456,3 +456,13 @@ test("étape 8 : « Personne n'a répondu » se dit « À rappeler le <jour date
   assert.deepEqual(texteARappeler({ relance: "2026-11-16" }, "2026-11-16"), { texte: "À rappeler le lundi 16 novembre", ton: "presse" });
   assert.deepEqual(texteARappeler({ relance: null }, "2026-11-16"), { texte: "À rappeler", ton: "neutre" });
 });
+
+// Migration 20261117510000 : les mêmes mots que la page du devis (lectureDuDevis), neutre en cours, bloquant en échec.
+test("état du devis : les plans se préparent (neutre), leur préparation a échoué (bloquant)", () => {
+  const devis = (statut: "preparation" | "erreur_preparation") => ligne({ etape: "devis", devis: { numero: "2026-001", statut, ht: null, ttc: null, prixManquants: 0 } });
+  assert.deepEqual(etatDevis(devis("preparation"), JOUR), { texte: "Les plans se préparent", ton: "neutre" });
+  assert.deepEqual(etatDevis(devis("erreur_preparation"), JOUR), { texte: "La préparation des plans a échoué", ton: "bloque" });
+  // Sans devis lu (le sous-état seul), les mêmes mots.
+  assert.deepEqual(etatDevis(ligne({ etape: "devis", sousEtat: "preparation" }), JOUR), { texte: "Les plans se préparent", ton: "neutre" });
+  assert.deepEqual(etatDevis(ligne({ etape: "devis", sousEtat: "erreur_preparation" }), JOUR), { texte: "La préparation des plans a échoué", ton: "bloque" });
+});

@@ -323,3 +323,16 @@ test("signe_ht (20261117460000) : lu comme devis_ht (nombre ou texte), nul s'il 
   assert.equal(lireLigne(BRUTE).signeHt, null);
   assert.throws(() => lireLigne({ ...BRUTE, signe_ht: "abc" }), /montant abîmé/);
 });
+
+// Migration 20261117510000 : les plans d'un devis se préparent avant la lecture, ou leur préparation a échoué. Sans ces mots,
+// la recherche et le rail montraient les codes bruts.
+test("rail : les plans qui se préparent, et leur préparation qui a échoué", () => {
+  const prepare = lireLigne({ ...BRUTE, blocage: "preparation_en_cours", devis_numero: "2026-001", devis_statut: "preparation" });
+  assert.equal(prepare.blocage, "preparation_en_cours");
+  assert.equal(prepare.devis?.statut, "preparation");
+  assert.equal(libelleBlocage({ blocage: "preparation_en_cours", aCompleter: 0, prixManquants: 0 }), "Les plans se préparent");
+  const echec = lireLigne({ ...BRUTE, blocage: "erreur_preparation", devis_numero: "2026-001", devis_statut: "erreur_preparation" });
+  assert.equal(echec.blocage, "erreur_preparation");
+  assert.equal(echec.devis?.statut, "erreur_preparation");
+  assert.equal(libelleBlocage({ blocage: "erreur_preparation", aCompleter: 0, prixManquants: 0 }), "La préparation des plans a échoué");
+});

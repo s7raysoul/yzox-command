@@ -83,3 +83,17 @@ test("options d'un geste : « Toutes » sans écraser ; une entreprise choisie a
   assert.deepEqual(optionsDuGeste(LIGNE, "a", ["a", "b"]), { sansEcraser: true });
   assert.deepEqual(optionsDuGeste(LIGNE, "a", ["b"]), { sansEcraser: true });
 });
+
+// Ergonome (lot 6), point 5 : dans le tour, avec « Toutes », « Oui » garde d'un appui pour les entreprises que la question nomme.
+test("garder : panneau « pour qui » ou un seul appui", async () => {
+  const { garderSansPanneau } = await import("./regle");
+  // Partout ailleurs, « Toutes » avec des notes : le panneau (la règle du lot 13, inchangée).
+  assert.equal(garderSansPanneau({ modeTour: false, idEntrepriseChoisie: null, aDesNotes: true, cochees: ["A"] }), false);
+  // Dans le tour : un appui pour les cochées d'avance (notées 4 ou 5) ; personne de nommé : le panneau.
+  assert.equal(garderSansPanneau({ modeTour: true, idEntrepriseChoisie: null, aDesNotes: true, cochees: ["A", "B"] }), true);
+  assert.equal(garderSansPanneau({ modeTour: true, idEntrepriseChoisie: null, aDesNotes: true, cochees: [] }), false);
+  // Une entreprise choisie, ou pas de notes : un appui quand la base la coche, comme avant.
+  assert.equal(garderSansPanneau({ modeTour: false, idEntrepriseChoisie: "A", aDesNotes: true, cochees: ["A"] }), true);
+  assert.equal(garderSansPanneau({ modeTour: false, idEntrepriseChoisie: "A", aDesNotes: true, cochees: [] }), false);
+  assert.equal(garderSansPanneau({ modeTour: false, idEntrepriseChoisie: null, aDesNotes: false, cochees: ["A"] }), true);
+});

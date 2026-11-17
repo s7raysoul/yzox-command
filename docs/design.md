@@ -1339,6 +1339,7 @@ Description de la page : « Réglages de l'équipe, de la collecte et de cet app
 - **Réduction des animations** (`prefers-reduced-motion`) : tout est instantané, règles déjà posées dans `globals.css` (transitions de vue à 0 s, point du chargement immobile au milieu, pas de cran). Toujours `motion-reduce:animate-none` sur une autre animation.
 - Ce qui attend reste immobile : squelettes statiques, sans pulsation ; mètre de l'accueil sans mouvement.
 - Quand une action fait disparaître ce qu'on regardait (« Répondu », date de début enregistrée, décision du Tri, visa d'une liasse), le focus va au titre ou à l'avis suivant (`tabIndex={-1}`) et une zone `aria-live="polite"` dit ce qui s'est passé (« Noté. Prochaine chose à faire : … », « Date enregistrée. », le message de la barre du pouce).
+- **Le message de retour** (`src/kit/message.tsx`, règle 5, depuis le 17.11.2026 : le patron travaille au téléphone, souvent d'une main) : un message qui porte une action (« Annuler », « Réessayer ») reste **au moins 10 s**, puis part au **premier appui ailleurs**, **30 s au plus** (ou la durée plus longue que l'écran donne) ; un appui ailleurs pendant les 10 premières secondes le fait partir à 10 s. L'appui compte à la fin du clic, hors de la bande : rien ne bouge sous le doigt. Un message sans action reste 3,6 s. Il attend toujours sous le pointeur ou le focus (10 s au plus) et sous un panneau qui en dépend ; zone `aria-live="polite"`, entrée sans mouvement avec `prefers-reduced-motion`. Le tour guidé garde sa règle : jusqu'au geste suivant (§ 17).
 - Focus visible partout : anneau `accent` de 2 px, décalage 2 px (déjà global via `:focus-visible`). Ne jamais mettre `outline-none` sans remplacement.
 - Cibles tactiles : 44 px au doigt (`pointer: coarse` : boutons, champs, onglets de filtre, pastilles d'état du registre, éléments de menu, liens de retour et d'en-tête de panneau du kit), 48 px pour le bouton principal moyen, 64 px dans la barre du pouce (88 px pour le principal en Soleil), 52 px pour un interrupteur d'entreprise du Tri ; 40 px à la souris (§ 10). Liens prescrits à 44 px : « Plan publié », « Remplir », « Compléter la fiche », « Remplir la feuille », « Voir les sources » et le lien de la marque. Seuls les liens en ligne dans un paragraphe y échappent (relevé du 3 nov. sur le Tri, l'accueil, À valider et la fiche de Crissier : le seul est « l'Agenda » de « Cette semaine »). Une case à cocher garde ses 16 px : c'est son libellé qui fait la cible de 44 px (« Même signataire pour les 5 », « Soleil »).
 - `aria-current="page"` sur la navigation active (fait par le shell, `FilterTabs` et les pastilles d'état du registre) ; l'onglet d'origine allumé ne l'a pas (§ 6) ; `aria-current="true"` sur la case active d'un cartouche ; `aria-pressed` sur un interrupteur d'entreprise du Tri et le bouton Soleil (« Retirer » et « Remettre » d'une liasse changent de libellé : pas d'`aria-pressed`, qui se lirait à l'envers). Un libellé pour chaque champ (`Field`). Groupes de choix (feuilles du Suivi, de l'envoi du devis, du début des travaux) : vrais `<input type="radio">` visuellement masqués dans un `<fieldset>` avec sa `<legend>`, l'anneau de focus sur la carte ; « Affichage » et la feuille « Je travaille pour » sont des `radiogroup` ; le menu du sélecteur d'entreprise, des `menuitemradio` avec `aria-checked`. Après un choix d'entreprise, une zone `aria-live="polite"` dit « Vous travaillez pour MS Charpente. » (§ 6).
@@ -1788,3 +1789,108 @@ Dans une feuille qui règle quelque chose (« Pour ce devis » : rabais, escompt
 - **Les revérifications se comptent à l'écran** (`phraseDeReverification`, `nouveau/plans.ts`) : après le premier « aucun », « Pas de devis pour l'instant : il est peut-être encore en train de se créer. On revérifie (1 sur 3)… », puis 2, puis 3. Une même phrase pendant une trentaine de secondes faisait croire l'écran figé. Le bouton bloqué se justifie en mots simples (`BOUTON_BLOQUE`).
 - **Les devis trouvés ne disent pas tous « l'IA lit les plans »** : le cadre passe du ton d'alerte au ton neutre (« Les devis sont bien créés. Ouvrez celui que vous voulez : »), et chaque devis de la liste porte son numéro en lien, puis son entreprise et son état dessous, dans une seule cible d'au moins 44 px (`DevisDuDepotListe`).
 - **« Ce devis n'existe plus. » couvre la page** (`DevisDisparu`, voile et carte en bas au téléphone, au centre sur ordinateur) : en bandeau, la carte « L'IA lit les plans » et « Arrêter la lecture » restaient touchables dessous. Le seul geste proposé est « Retour aux devis », en bouton principal.
+
+## 17. « Faire le tour » (lot 6, écran v4)
+
+Un bouton facultatif sous la phrase du matin (`_tour/bouton-tour.tsx`, variante `encre`, 48 px) : « Faire le tour » et « 12
+chantiers à décider, le plus pressé d'abord » ; absent quand rien ne presse. L'écran (`/tour`, plein écran) passe en revue, une
+à la fois, douze cartes au plus : les appels d'offres à décider et les chantiers à trier qui ferment **d'ici après-demain**
+(décision du patron, 17.11.2026 : `TOUR_JOURS_DEFAUT = 2`, la constante de `lecture-tour.ts` et le défaut de la base, la même valeur pour la lecture, la suite, le bouton de l'accueil et
+l'écart groupé ; « Se termine bientôt » garde ses 7 jours), encore à
+décider pour l'entreprise affichée (la règle de Nouveau), le jour d'échéance le plus proche d'abord, puis la meilleure note,
+puis l'heure. La base choisit et range (`tour_du_jour`, `lireTourDuJour`) ; le bouton lit son total, l'écran ses lignes
+(`_tour/tour-du-jour.ts`) : le même nombre.
+
+Décisions du patron (17.11.2026) : **les bons d'abord, les mal notés en une carte** ; **« Passer » partout**. La base rend les
+bons (notés 3 ou plus pour au moins une entreprise du choix, ou pas encore notés) et, à part, la carte groupée des chantiers
+pressés notés 2 ou moins (`tour_du_jour`, migration `20261117470000`). Le bouton de l'accueil compte les bons, douze au plus ;
+sans aucun bon mais avec des mal notés, il dit « 53 chantiers mal notés à écarter » ; ni l'un ni l'autre, pas de bouton.
+
+- **La carte groupée**, après les cartes (ou seule) : le nombre en gros (56 px), « chantiers qui ferment d'ici après-demain,
+  notés 2 sur 5 ou moins pour Chauffage » (ou « pour chacune de vos entreprises »), la liste dépliable (les cinquante premiers, « et 97 autres »), « Les
+  écarter tous ? ». « Les laisser dans la liste » est le bouton principal ; « Oui, les écarter » est secondaire et, au-delà de
+  vingt, en deux temps (« Confirmer : écarter les 147 »). La base écarte exactement la carte lue (son nombre, son empreinte) ;
+  carte périmée : « La liste a changé : rechargez. La carte se met à jour. », rien n'est écrit, la carte se relit. Après
+  l'écart, le message avec « Annuler » reste jusqu'à ce que l'on quitte la fin du tour (dix minutes au plus), souris dessus ou
+  non ; « Annuler » défait tout en une écriture.
+
+- En haut : « Quitter » (pastille blanche, toujours visible, collée en haut) et « 4 sur 12 » ; la barre d'avancement (traits
+  de 5 px : faits en `action`, celui en cours à l'encre, à venir en `carte-2`).
+- La carte (rayon 28 px) : « Appel d'offres, GE » et l'échéance qui dit de quoi c'est la fin (« Offre à rendre demain 12 h »,
+  « L'enquête finit après-demain », orangée à 3 jours ou moins) ; le lieu en 30 px (36 sur ordinateur), **lien vers la page du
+  chantier** (son retour ramène au tour, à la même carte) ; ce qui se fait ; les entreprises avec leur note sur 5 (vertes à 4
+  et 5) et la raison de la meilleure ; qui a déposé (« Adjudicateur : … », « Maître d'ouvrage : … », « Requérant : … », sinon
+  l'architecte). Sous 704 px de haut, la carte se resserre (une étiquette puis « +4 », objet sur deux lignes) : la question et
+  les boutons restent à l'écran, et la question remonte au-dessus de la barre et du message.
+- La question en 24 px nomme pour qui : l'entreprise choisie, sinon celles que « Oui » garde d'un appui (cochées d'avance,
+  notées 4 ou 5) ; toutes : « pour tout le groupe ».
+- Les réponses, 56 px : **Oui** (principal), **Non**, **Passer** ; dessous, en lien discret, « Revoir à une date » quand une
+  date de report existe. Téléphone : une barre fixée en bas ; ordinateur : une rangée sous la question. Après chaque changement
+  de carte, les appuis sont ignorés 600 ms ; pendant l'écriture, le bouton du geste dit « Enregistrement… ». Avec « Toutes »,
+  « Oui » garde d'un appui pour les entreprises nommées (message « … gardé pour Charpente », « Changer », « Annuler ») ; le
+  panneau « pour qui » ne s'ouvre d'office que si personne n'est nommé. « Non » ouvre les raisons seules (« Pas pour nous :
+  pourquoi ? »), « pour qui » replié derrière « Modifier pour qui ». Le message reste jusqu'au geste suivant, dix minutes au
+  plus ; « Annuler » dit « Ecublens est de nouveau à trier. ».
+- Les cartes passées sont gardées sur l'appareil pour la journée (stockage local, lecture protégée) : « Quitter » puis revenir
+  reprend où l'on s'était arrêté ; elles reviennent au tour du lendemain, ou par « Revoir les chantiers passés ».
+- La fin compte juste (une décision annulée compte comme passée) : « Rien n'a été décidé. » (sans rond coché) ; « 3 décisions
+  prises sur 5. » ; s'il reste des décisions pressées, « Il en reste 14 qui pressent. » et **« Continuer : les 12 suivantes »**
+  en premier bouton ; « Le plus pressé est fait. » seulement quand plus rien ne presse, avec les nombres de la phrase du matin.
+
+Second passage au navigateur (17.11.2026) :
+
+- **Le tour en cours se garde dans l'onglet** (`_tour/en-cours.ts`, stockage de session, lecture protégée) : le nom du chantier
+  puis son retour, ou « Quitter » puis revenir, reprennent le même tour à la même carte, avec son avancement (« 4 sur 12 ») et
+  son bilan. Une décision annulée y compte comme passée et rejoint les passées du jour. Un tour fini ne se reprend pas.
+- **La suite du tour** : quand toutes les cartes lues sont passées aujourd'hui et que la base en a d'autres, l'écran lit la
+  suite (`lireSuiteDuTourAction`, lecture seule) ; jamais « Rien de pressé aujourd'hui » tant que la base compte des bons.
+- **Petit téléphone** : la carte resserrée passe par la variante nommée `serre:` (`@custom-variant serre`, `globals.css`,
+  moins de 704 px de haut). Règle : jamais de classe Tailwind composée dans le code (`${X}:hidden`) ; Tailwind ne produit que
+  les classes écrites en entier.
+- **Carte groupée** : la liste dépliée défile dans la carte (34 % de la hauteur au plus), « et 3 autres » au bout ;
+  « Masquer la liste » une fois ouverte ; une carte périmée garde son message (« La liste a changé entre-temps : rien n'a été
+  écarté. La carte est à jour, vérifiez le nombre. ») au-dessus de la carte relue ; la confirmation vaut pour l'empreinte lue ;
+  « Annuler » de l'écart groupé le retire du bilan de la fin.
+- **La fin** ne mêle plus les cartes et l'écart groupé : « 53 chantiers notés 2 sur 5 ou moins écartés. » en titre quand aucune
+  carte n'a été décidée, sinon en tête du texte. « Passer » dit « il reviendra au tour de demain », comme la fin.
+- **Les raisons** d'un panneau (une `Option` sans icône) ont un cadre de bouton (bord `filet`, fond `carte`, 56 px). Sur
+  ordinateur, « Revoir à une date » passe sous la rangée des trois réponses.
+
+Dernier tour de corrections (relecteur et ergonome, 17.11.2026, sans navigateur — à revoir à l'écran) :
+
+- **La clé de l'écran** ne dépend pas d'une lecture réussie (`cleEcranTour` : le jour de la base, sinon celui de Zurich, et
+  l'entreprise) : une relecture manquée après un geste garde la carte et dit « Relire ».
+- **Tout passé aujourd'hui** : le tour vide dit « Vous les avez passés aujourd'hui. », « 5 chantiers ferment encore d'ici
+  après-demain. » et « Revoir les chantiers passés » (jamais « Rien de pressé aujourd'hui »).
+- **La fin** : « 142 chantiers ferment encore d'ici après-demain (les 12 passés compris). », « Continuer : 12 chantiers de
+  plus ». Les passées qui ferment aujourd'hui sont dites à part : « 3 chantiers passés : 2 reviendront au tour de demain, 1 ferme
+  aujourd'hui et ne reviendra pas. »
+- **« Passer »** d'un chantier qui ferme aujourd'hui : « Chêne-Bougeries passé. Il ferme aujourd'hui à 16 h : il ne reviendra
+  pas. » (« L'enquête finit aujourd'hui » pour une mise à l'enquête).
+- **La question** dit « On le garde pour vos 5 entreprises ? » ; dessous, pour une mise à l'enquête, une ligne discrète
+  (`encre-2`) annonce les lettres avant l'appui : « Une lettre par entreprise se prépare, pour Chauffage et Charpente. Rien
+  n'est envoyé. » Rien pour un appel d'offres. Le geste ne change pas.
+- **La carte groupée** : en haut « Pour finir » (pas « 12 sur 12 ») ; chaque ligne dit la commune, l'objet court, la sorte et
+  l'échéance, et la note de l'entreprise choisie avec son nom (« Charpente 1/5 », jamais la 5/5 d'une autre) ; avec « Toutes »,
+  la meilleure, « au mieux ». La ligne ouvre la page du chantier ; son retour ramène à la carte groupée (le tour fini est gardé
+  dans l'onglet, `cleGroupee`). Ouverte, la liste remet la question à l'écran (24 % de la hauteur sur petit téléphone).
+  « Annuler » de l'écart dit « Écart annulé : les 124 chantiers sont de nouveau à trier. » ; en partie, avec les nombres de la
+  base (`tri_annuler_gestes`, migration `20261117500000` : un geste par entreprise) : « 4 écarts annulés, 1 l'était déjà. »,
+  « Écart annulé, sauf 2 décisions reprises depuis : elles restent telles quelles. » ; un autre refus (un droit, une décision de
+  l'ancien Tri, une offre déposée) : rien n'est défait, la phrase de la base telle quelle. La note d'une ligne ne compte que les
+  entreprises choisies qui l'ont encore à trier (`choisie`, comme `note_tri`).
+- **Une lettre qui a pu partir** (ouverte dans la messagerie, imprimée, exportée en Word) garde son chantier hors de la carte
+  groupée : une carte ordinaire, même notée 2 ou moins. Elle dit pourquoi elle est là, en nommant l'entreprise de la lettre
+  (`lettreAPuPartir`, `lettresAPuPartirPour`, migration `20261117510000`) : « Noté 1 sur 5 pour Charpente : il est là parce que
+  sa lettre a peut-être déjà été envoyée. » ; plusieurs : « … leurs lettres ont peut-être déjà été envoyées. »
+- **Le panneau « Non »** en « Toutes » nomme les bien notées : « Pour vos 5 entreprises, Charpente (5/5) comprise » (plus
+  « dont 1 notée 4 ou 5 »).
+- **La reprise** le dit : « Vous reprenez à la carte 4 sur 12. » (message sans action) ; le bouton de l'accueil dit « Reprendre
+  le tour (4 sur 12) » quand un tour est commencé dans l'onglet (`_tour/libelle-tour.tsx`, lu après l'arrivée de la page).
+- **Les raisons** du panneau « Non », dans le tour, sur deux colonnes : tout tient à 360 × 640 sans défiler.
+- **La barre d'avancement** : une passée est en `filet-fort`, pas dans la couleur d'une décision.
+- **Petites choses** : la commune s'affiche avec ses majuscules (« Le Vaud », « Chêne-Bougeries » ; la donnée ne change pas) ;
+  le lien du lieu a une surface d'appui de 49 px ; la raison qui répète l'objet ne se montre pas.
+- **Kit, règle 5** : la pause a trois causes, `survol`, `clavier`, `panneau` (`effetDeLaPause`). Un message tenu
+  (`partAuToucher: false`) ignore le survol, mais le focus clavier le tient, sans plafond ; un message ordinaire se met en pause
+  au survol et au clavier, 10 s au plus.

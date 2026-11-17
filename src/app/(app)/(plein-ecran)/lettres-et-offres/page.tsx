@@ -12,8 +12,35 @@ import { lireLettresEtOffres } from "@/lettres/lecture";
 import { cleLigne, commentPart, detailFamille, detailLigne, estFamille, estRelanceDevis, lienLigne, parFamille, TITRES_FAMILLE, titreLigne, titreRelanceDevis } from "@/lettres/vos-lettres";
 import { Pastille } from "@/kit/pastille";
 import { avecRetour } from "@/lettres/retour";
+import { CarteVosLettres } from "../../(coque)/_aujourdhui/vos-lettres";
 
 const ICONES_CANAL = { email: Mail, courrier: MapPin, telephone: Phone } as const;
+
+/** Toutes les familles de « Vos lettres et offres » (la carte de l'accueil), pour l'entreprise choisie en haut. */
+async function ToutesLesFamilles() {
+  const [{ supabase }, choix] = await Promise.all([requireUser(), getChoix()]);
+  const lues = await lireLettresEtOffres(supabase, choix ? [choix.id] : null);
+  return (
+    <>
+      <EnTeteSousPage retour={{ href: "/", label: "Aujourd'hui" }} titre="Vos lettres et offres" />
+      <div className="px-5 pt-2.5">
+        <h1 className="text-titre">Vos lettres et offres</h1>
+        <p className="mt-1.5 text-second text-encre-2">{choix ? `Pour ${choix.short}` : "Pour toutes vos entreprises"}</p>
+      </div>
+      <div className="px-3 pt-4">
+        {lues && lues.length === 0 ? (
+          <Carte>
+            <EtatVide icone={FileText} titre="Rien à faire pour l'instant">
+              Les lettres à relire, les offres à préparer et les relances arrivent ici.
+            </EtatVide>
+          </Carte>
+        ) : (
+          <CarteVosLettres lignes={lues} jour={todayZurich()} />
+        )}
+      </div>
+    </>
+  );
+}
 
 // La liste courte d'une famille de « Vos lettres et offres » (lot 4) : ses lignes, la plus urgente d'abord, chacune menant à sa
 // lettre ou à son offre. La même lecture que la carte de l'accueil (lettres_et_offres), pour l'entreprise choisie en haut.
@@ -23,6 +50,9 @@ export const metadata: Metadata = { title: "Vos lettres et offres" };
 export default async function LettresEtOffresPage({ searchParams }: { searchParams: Promise<{ famille?: string | string[] }> }) {
   const recherche = await searchParams;
   const famille = Array.isArray(recherche.famille) ? recherche.famille[0] : recherche.famille;
+  // Sans famille (le raccourci de l'icône, lot 6) : toutes les familles, comme la carte de l'accueil ; une famille inconnue
+  // ramène à l'accueil.
+  if (famille === undefined) return <ToutesLesFamilles />;
   if (!estFamille(famille)) redirect("/");
   if (famille === "lettres_a_imprimer") redirect("/lettres-a-imprimer");
   const [{ supabase }, choix] = await Promise.all([requireUser(), getChoix()]);

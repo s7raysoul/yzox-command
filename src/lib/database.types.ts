@@ -1894,6 +1894,12 @@ isOneToOne: true
 "decide_liasse":
 { Args: { "p_project_ids": (string)[],"p_regle": string,"p_today": string }; Returns: Json
                            },
+"deposant_du_projet":
+{ Args: { "p_project": string }; Returns: Json
+                           },
+"devis_en_preparation":
+{ Args: { "p_description": string }; Returns: boolean
+                           },
 "devis_postes_de_base":
 { Args: { "p_positions": Json }; Returns: number
                            },
@@ -1938,6 +1944,12 @@ isOneToOne: true
 "jour_ou_nul":
 { Args: { "p_texte": string }; Returns: string
                            },
+"lettre_a_pu_partir":
+{ Args: { "p_channel": string,"p_exportee_le": string,"p_imprimee_le": string,"p_kind": string,"p_outcome": string,"p_ouverte_le": string,"p_send_error": string,"p_status": string }; Returns: boolean
+                           },
+"lettre_a_pu_partir_du_chantier":
+{ Args: { "p_company": string,"p_project": string }; Returns: boolean
+                           },
 "lettre_exportee":
 { Args: { "p_draft": string }; Returns: Json
                            },
@@ -1949,6 +1961,9 @@ isOneToOne: true
                            },
 "lettre_ouverte_messagerie":
 { Args: { "p_draft": string,"p_ouverte"?: boolean }; Returns: Json
+                           },
+"lettre_peut_etre_partie":
+{ Args: { "p_channel": string,"p_kind": string,"p_outcome": string,"p_ouverte_le": string,"p_send_error": string,"p_status": string }; Returns: boolean
                            },
 "lettres_et_offres":
 { Args: { "p_companies"?: (string)[] }; Returns: {
@@ -2137,7 +2152,18 @@ isOneToOne: true
 { Args: { "p_commune": string,"p_resume": string }; Returns: string
                            },
 "tour_du_jour":
-{ Args: { "p_companies"?: (string)[],"p_jours"?: number,"p_limite"?: number }; Returns: Json
+{ Args: { "p_companies"?: (string)[],"p_decalage"?: number,"p_jours"?: number,"p_limite"?: number,"p_limite_mal_notes"?: number }; Returns: Json
+                           },
+"tour_empreinte":
+{ Args: { "p_parts": (string)[] }; Returns: string
+                           },
+"tour_ensembles":
+{ Args: { "p_companies"?: (string)[],"p_jours"?: number }; Returns: {
+              "cle": string,"empreinte": string,"entreprises": (string)[],"groupe": string,"listes": (string)[],"note_max": number,"note_tri": number,"project_id": string,"rang": number,"sans_note": boolean
+            }[]
+                           },
+"tour_lettres_a_pu_partir":
+{ Args: { "p_companies": (string)[],"p_ligne": Json }; Returns: Json
                            },
 "tri_a_trier":
 { Args: { "p_company_id": string,"p_project_id": string }; Returns: boolean
@@ -2147,6 +2173,9 @@ isOneToOne: true
                            },
 "tri_annuler_geste":
 { Args: { "p_geste": string }; Returns: Json
+                           },
+"tri_annuler_gestes":
+{ Args: { "p_gestes": (string)[] }; Returns: Json
                            },
 "tri_cibles_sous_note":
 { Args: { "p_entreprise": string,"p_note": number }; Returns: {
@@ -2163,6 +2192,9 @@ isOneToOne: true
 { Args: { "p_company_id": string,"p_project_id": string }; Returns: {
               "decision": string,"geste": string,"liasse_regle": string,"ligne": string,"pour_tout_le_chantier": boolean,"snooze_until": string,"snooze_until_permit": boolean
             }[]
+                           },
+"tri_ecarter_mal_notes":
+{ Args: { "p_companies": (string)[],"p_empreinte": string,"p_jours": number,"p_nombre": number }; Returns: Json
                            },
 "tri_ecarter_sous_note":
 { Args: { "p_empreinte": string,"p_entreprise": string,"p_note": number }; Returns: Json

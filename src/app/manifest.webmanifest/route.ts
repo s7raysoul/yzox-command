@@ -30,9 +30,9 @@ const MANIFESTE: MetadataRoute.Manifest = {
   ],
   // Appui long sur l'icône de l'application : les gestes du matin et le devis sur plans.
   shortcuts: [
-    { name: "Trier les chantiers", short_name: "Tri", url: "/tri", icons: [{ src: "/icon-192.png", sizes: "192x192" }] },
-    { name: "Nouveau devis", short_name: "Devis", url: "/devis/nouveau", icons: [{ src: "/icon-192.png", sizes: "192x192" }] },
-    { name: "À valider", short_name: "À valider", url: "/a-valider", icons: [{ src: "/icon-192.png", sizes: "192x192" }] },
+    { name: "Faire le tour", short_name: "Tour", url: "/tour", icons: [{ src: "/icon-192.png", sizes: "192x192" }] },
+    { name: "Nouveau devis", short_name: "Devis", url: "/chantiers/devis/nouveau", icons: [{ src: "/icon-192.png", sizes: "192x192" }] },
+    { name: "Vos lettres et offres", short_name: "Lettres", url: "/lettres-et-offres", icons: [{ src: "/icon-192.png", sizes: "192x192" }] },
   ],
 };
 

@@ -104,6 +104,9 @@ function retourDe(
   const commune = retourCommune(depuis, lieu, lien);
   if (commune) return commune;
   if (depuis === "accueil") return { href: "/", label: "Aujourd'hui", arriere: true };
+  // Ouvert depuis une carte du tour (lot 6) : le retour ramène au tour, à la même carte (les passées du jour sont gardées sur
+  // l'appareil, celle-ci n'étant ni décidée ni passée revient en premier).
+  if (depuis === "tour") return { href: "/tour", label: "le tour", arriere: true };
   // Venu d'un résultat de la recherche (ouverte par-dessus n'importe quelle page) : revenir en arrière, aux résultats.
   if (depuis === "recherche") return { href: "/chercher", label: "la recherche", arriere: true, marque: "recherche:retour" /* clé lue par la palette (shell/command-palette.tsx, CLE_RETOUR) */ };
   if (depuis?.startsWith("chantiers")) {

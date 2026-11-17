@@ -59,6 +59,8 @@ import { lireAttestationsARenouveler, lireLettresEtOffres } from "@/lettres/lect
 import { nombresParFamille, texteAttestation } from "@/lettres/vos-lettres";
 import { Decisions, type EntrepriseCourte } from "../_decisions/decisions";
 import { NOUVEAU_DEVIS } from "../_coque/navigation";
+import { BoutonTour } from "../_tour/bouton-tour";
+import { nombreDuTour } from "../_tour/tour-du-jour";
 
 // Le modèle « %s — nom de l'application » de la mise en page ne s'applique pas à la page de son propre segment : titre entier.
 export const metadata: Metadata = { title: { absolute: `Aujourd'hui — ${NOM_APPLICATION}` } };
@@ -101,7 +103,7 @@ export default async function AujourdhuiPage() {
   }
 
   const entreprisesLues = choix ? [choix.id] : null;
-  const [rail, sante, rappels, reglage, nombres, parEntreprise, lettres, attestations, devisParEtat] = await Promise.all([
+  const [rail, sante, rappels, reglage, nombres, parEntreprise, lettres, attestations, devisParEtat, nombreTour] = await Promise.all([
     lireAujourdhui(supabase, choix ? [choix.id] : null).catch((error: unknown) => {
       console.error("Aujourd'hui : lecture des chantiers", error);
       return null;
@@ -128,6 +130,8 @@ export default async function AujourdhuiPage() {
       console.error("Aujourd'hui : lecture des devis", error);
       return null;
     }),
+    // Lot 6 : le nombre de « Faire le tour », lu en même temps que le reste (tour_du_jour, le total seul).
+    nombreDuTour(supabase, entreprisesLues),
   ]);
   const collecteArretee = !reglage.active || nombres?.collecte === "arretee";
 
@@ -231,6 +235,8 @@ export default async function AujourdhuiPage() {
         <div className="xl:grid xl:grid-cols-[minmax(0,1fr)_minmax(380px,460px)] xl:items-start xl:gap-8">
           <div>
             <PhraseDuMatin jour={jour} phrases={phrases} collecte={collecte} nouveautes={nombres ? <Nouveautes nombres={nombres} /> : null} />
+            {/* Lot 6 : « Faire le tour », facultatif, sous la phrase (maquette D) ; le nombre de la base, celui de l'écran du tour. */}
+            <BoutonTour nombre={nombreTour ?? { bons: 0, malNotes: 0 }} jour={todayZurich()} choix={choix?.id ?? null} />
             {/* Ordinateur large : ce qui est prêt en raccourcis sous la phrase (place de « Faire le tour » en tête, lot 6). */}
             <div className="hidden xl:block">
               <Raccourcis items={items} prets={prets} enAttente={bloquees} manques={manques} />

@@ -59,6 +59,10 @@ export const BLOCAGES = {
   relance_a_dater: "Pas de date de relance",
   lecture_en_cours: "Lecture des plans en cours",
   erreur_lecture: "La lecture des plans a échoué",
+  // Migration 20261117510000 : les plans d'un devis se préparent avant la lecture, ou leur préparation a échoué (les mots de la
+  // page du devis, lectureDuDevis).
+  preparation_en_cours: "Les plans se préparent",
+  erreur_preparation: "La préparation des plans a échoué",
   prix_manquant: "Prix manquant",
   devis_non_envoye: "Pas envoyé",
 } as const;
@@ -116,6 +120,9 @@ export const NON_COCHEES: Record<NonCochee, string> = {
 
 /** Statuts d'un devis sur une ligne (mêmes mots que le sous-état d'une ligne Devis). */
 export const STATUTS_DEVIS = [
+  // Migration 20261117510000 : les plans se préparent (avant la lecture), ou leur préparation a échoué.
+  "preparation",
+  "erreur_preparation",
   "lecture",
   "erreur_lecture",
   "a_completer",
