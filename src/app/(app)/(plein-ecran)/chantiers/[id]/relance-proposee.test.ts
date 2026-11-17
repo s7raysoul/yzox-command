@@ -107,7 +107,7 @@ test("« Corriger la relance » repart de la relance lue à chaque ouverture, et
   const code = readFileSync("src/app/(app)/(plein-ecran)/chantiers/[id]/relance-proposee.tsx", "utf8");
   assert.match(code, /function ouvrir\(\) \{\s*const lue = champsDeLaRelance\(r\);\s*remplir\(lue\);\s*setBase\(lue\);[\s\S]*?router\.refresh\(\);/);
   assert.match(code, /onClick=\{ouvrir\}[\s\S]*?Corriger la relance/);
-  assert.match(code, /if \(res\?\.error && !relancePlusAValider\(res\.error\)\) return setErreur\(res\.error\);/);
+  assert.match(code, /const suite = suiteDuRefus\(res\?\.error\);\n\s*if \(res\?\.error && suite === "dire"\) return setErreur\(res\.error\);/);
 });
 
 // Vu au navigateur : un refus « après coup » (la relance écartée, partie ou changée ailleurs) s'affichait tel quel, « Cette
@@ -135,4 +135,30 @@ test("relance retirée après coup : chaque geste relit la page et dit pourquoi,
   // « Enregistrer » : un refus après coup ferme la correction et relit la page ; enregistrée, « Relance corrigée. ».
   const enregistrer = code.slice(code.indexOf("function enregistrer("), code.indexOf("function envoyer("));
   assert.match(enregistrer, /setCorriger\(false\);[\s\S]*messageApres\(res\?\.error \? res : null, "Relance corrigée\."\)/);
+});
+
+// Relecteur : sur « La relance a changé entre-temps », « Enregistrer » fermait la correction et la saisie était perdue.
+test("« Enregistrer » sur une relance changée entre-temps : la correction reste ouverte avec la saisie, un second appui la garde, on peut la copier", async () => {
+  const { APRES_COUP, suiteDuRefus } = await import("@/followups/apres-coup");
+  const { SAISIE_GARDEE, saisieACopier } = await import("./relance-gestes");
+  assert.equal(suiteDuRefus(APRES_COUP.changee), "relire", "elle peut être encore à valider");
+  assert.equal(suiteDuRefus(APRES_COUP.ecartee), "retiree", "écartée : la correction se ferme");
+  assert.equal(
+    `${messageApres({ error: APRES_COUP.changee }, "").texte} ${SAISIE_GARDEE}`,
+    "La relance a changé entre-temps. Votre saisie est gardée ci-dessous : « Enregistrer la relance » la garde, ou copiez-la avant de repartir de la relance relue.",
+  );
+  assert.equal(saisieACopier({ objet: "Votre offre", texte: "Bonjour,\nmerci.", destinataire: " achats@exemple.invalid " }), "À : achats@exemple.invalid\nObjet : Votre offre\n\nBonjour,\nmerci.");
+  assert.equal(saisieACopier({ objet: "O", texte: "T", destinataire: "" }), "Objet : O\n\nT");
+
+  const { readFileSync } = await import("node:fs");
+  const code = readFileSync("src/app/(app)/(plein-ecran)/chantiers/[id]/relance-proposee.tsx", "utf8");
+  const enregistrer = code.slice(code.indexOf("function enregistrer()"), code.indexOf("function envoyer()"));
+  const relire = enregistrer.slice(enregistrer.indexOf('if (res?.error && suite === "relire")'), enregistrer.indexOf("return;", enregistrer.indexOf('if (res?.error && suite === "relire")')));
+  assert.match(relire, /setErreur\(`\$\{messageApres\(res, ""\)\.texte\} \$\{SAISIE_GARDEE\}`\);/);
+  assert.match(relire, /setGardee\(true\);/);
+  assert.match(relire, /router\.refresh\(\);/);
+  assert.doesNotMatch(relire, /setCorriger\(false\)/, "la correction reste ouverte");
+  // Le refus vient avant la fermeture : seule une relance retirée (ou enregistrée) ferme la correction.
+  assert.ok(enregistrer.indexOf('suite === "relire"') < enregistrer.indexOf("setCorriger(false)"));
+  assert.match(code, /\{gardee && \(\n\s*<Bouton[\s\S]*?saisieACopier\(\{ objet, texte, destinataire \}\)[\s\S]*?Copier ma saisie/);
 });

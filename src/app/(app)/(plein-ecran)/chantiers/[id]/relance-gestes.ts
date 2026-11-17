@@ -46,3 +46,11 @@ export function suivreLaRelance(lue: ChampsRelance, base: ChampsRelance, saisie:
   if (!memes(saisie, base)) return null;
   return { champs: lue, base: lue };
 }
+
+/** « La relance a changé entre-temps » sur « Enregistrer » : la saisie n'est pas perdue. */
+export const SAISIE_GARDEE = "Votre saisie est gardée ci-dessous : « Enregistrer la relance » la garde, ou copiez-la avant de repartir de la relance relue.";
+
+/** La saisie à copier : l'objet, puis le texte (et le destinataire s'il y en a un). */
+export function saisieACopier(c: ChampsRelance): string {
+  return [c.destinataire.trim() ? `À : ${c.destinataire.trim()}` : null, `Objet : ${c.objet}`, "", c.texte].filter((l) => l !== null).join("\n");
+}
