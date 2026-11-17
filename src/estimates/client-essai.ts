@@ -19,7 +19,12 @@ export function clientEssai(tables: Record<string, Ligne[]>, fichiers: Record<st
       from: () => ({
         download: async (p: string) => (fichiers[p] ? { data: new Blob([fichiers[p] as BlobPart]), error: null } : { data: null, error: { message: "absent" } }),
         upload: async (p: string, d: Uint8Array) => ((fichiers[p] = d), { error: null }),
-        remove: async (ps: string[]) => (ps.forEach((p) => delete fichiers[p]), { error: null }),
+        // Comme l'API : la liste des fichiers vraiment supprimés (un chemin absent n'y est pas), sans erreur.
+        remove: async (ps: string[]) => {
+          const partis = ps.filter((p) => p in fichiers);
+          partis.forEach((p) => delete fichiers[p]);
+          return { data: partis.map((name) => ({ name })), error: null };
+        },
       }),
     },
     rpcs: [] as { nom: string; args: Ligne }[],

@@ -293,7 +293,7 @@ test("nettoyage du matin : les fichiers de séries qu'aucune ligne ne nomme sont
   const { client, admin } = await monde();
   client.fichiers["dossier-series/p-supprime/u/serie.xlsx"] = new Uint8Array([1]);
   const r = await nettoyerSeries(admin);
-  assert.deepEqual(r, { supprimees: 0, orphelins: 1 });
+  assert.deepEqual(r, { supprimees: 0, orphelins: 1, fichiersRestes: 0 });
   assert.deepEqual(Object.keys(client.fichiers), ["dossier-series/p1/u/serie.xlsx"]);
 });
 
