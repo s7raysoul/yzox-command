@@ -134,3 +134,19 @@ test("balayage du relecteur (rel4, t4) : deux sortes, quatre façons de partir, 
   }
   assert.deepEqual(pb, []);
 });
+
+test("la fin de l'enquête chaque jour de la semaine (envoi le lundi 16 novembre) : la veille, ou le vendredi quand la veille tombe un week-end", () => {
+  const fin = (inquiry_end: string) => relanceProposee("app", { kind: "enquete", offer_deadline: null, inquiry_end }, "2026-11-16");
+  assert.deepEqual(
+    ["2026-11-18", "2026-11-19", "2026-11-20", "2026-11-21", "2026-11-22", "2026-11-23", "2026-11-24"].map((f) => [f, fin(f)]),
+    [
+      ["2026-11-18", "2026-11-17"], // fin un mercredi : mardi
+      ["2026-11-19", "2026-11-18"], // jeudi : mercredi
+      ["2026-11-20", "2026-11-19"], // vendredi : jeudi
+      ["2026-11-21", "2026-11-20"], // samedi : vendredi (la veille)
+      ["2026-11-22", "2026-11-20"], // dimanche : la veille est un samedi → vendredi
+      ["2026-11-23", "2026-11-20"], // lundi : la veille est un dimanche → vendredi
+      ["2026-11-24", "2026-11-23"], // mardi : lundi
+    ],
+  );
+});
