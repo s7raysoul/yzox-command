@@ -115,6 +115,7 @@ export function PanneauEnvoi({
   version,
   apres,
   vueInitiale = "maniere",
+  corrige: corrigeALOuverture = false,
   email,
   avisEmail = null,
   onSaisie,
@@ -132,6 +133,8 @@ export function PanneauEnvoi({
   onSaisie: (saisi: { a: string; objet: string; message: string }) => void;
   /** La vue à l'ouverture (« maniere » par défaut) ; les tests de rendu ouvrent directement le formulaire de l'e-mail. */
   vueInitiale?: "maniere" | "email" | "lien" | "main_propre";
+  /** Le renvoi d'un devis corrigé, lu par le serveur à l'ouverture de l'envoi (proposerLEnvoi : proposition.corrige). */
+  corrige?: boolean;
   devis: DevisServeur;
   envoi: EnvoiServeur;
   client: { nom: string; email: string };
@@ -216,10 +219,10 @@ export function PanneauEnvoi({
 
   if (vue === "lien") {
     // Renvoi d'un devis corrigé (décision du patron) : « voici notre devis corrigé », comme l'e-mail proposé par le serveur.
-    // Une seule règle, celle du serveur : le contenu comparé au dernier envoi (devis.renvoiCorrige, renvoi-corrige.ts), relu
-    // à l'ouverture de l'envoi. Figé au moment de créer le lien (vu au navigateur) : une fois le lien créé, la page relue dit
+    // Une seule règle, celle du serveur : le contenu comparé au dernier envoi, lu à l'ouverture de l'envoi
+    // (proposition.corrige). Figé au moment de créer le lien (vu au navigateur) : une fois le lien créé, la page relue dit
     // « envoyé » cette version, et le texte à partager perdait « corrigé » juste quand il sert.
-    const corrige = () => devis.renvoiCorrige;
+    const corrige = () => corrigeALOuverture;
     const texte = texteDuLien(devis.numero, total, lien ?? "", { corrige: lienCorrige ?? corrige() });
     return (
       <Panneau ouvert={ouvert} onFermer={fermer} verrouille={enCours} titre={lien ? "Le lien est prêt" : "Par un lien à partager"} intro={lien ? `Envoyez-le à ${qui} comme vous voulez. Il y lira le devis, pourra poser une question et le signer au doigt.` : undefined}>

@@ -98,7 +98,10 @@ test("renvoi d'un devis corrigé : le formulaire de l'e-mail montre « notre dev
   const envoi = readFileSync(fileURLToPath(new URL("./envoi.tsx", import.meta.url)), "utf8");
   // Une seule règle, celle du serveur (contenu comparé au dernier envoi) : devis.renvoiCorrige, figé à la création du lien ;
   // le lien redonné : devis.dernierEnvoiCorrige.
-  assert.match(envoi, /const corrige = \(\) => devis\.renvoiCorrige;/);
+  assert.match(envoi, /const corrige = \(\) => corrigeALOuverture;/);
+  const ecran = readFileSync(fileURLToPath(new URL("./ecran-devis.tsx", import.meta.url)), "utf8");
+  assert.match(ecran, /const corrige = r\.proposition\.corrige;/);
+  assert.match(ecran, /corrige=\{email\.corrige\}/);
   assert.match(envoi, /texteDuLien\(devis\.numero, total, lien \?\? "", \{ corrige: lienCorrige \?\? corrige\(\) \}\)/);
   assert.match(envoi, /texteDuLien\(devis\.numero, total, lu\.url, \{ corrige: devis\.dernierEnvoiCorrige \}\)/);
   assert.doesNotMatch(envoi, /estUnRenvoiCorrige/);

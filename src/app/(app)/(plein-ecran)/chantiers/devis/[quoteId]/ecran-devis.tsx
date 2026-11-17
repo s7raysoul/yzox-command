@@ -112,7 +112,7 @@ export function EcranDevis({
   const abandon = useAbandon(devis);
   // L'e-mail proposé à la dernière ouverture du panneau d'envoi, et ce que le patron y a tapé (relecture B2).
   const memoireEmail = useRef<{ propose: Proposition; saisi: SaisieEmail } | null>(null);
-  const [email, setEmail] = useState<{ saisi: SaisieEmail; avis: string | null; ouverture: number; vue: "maniere" | "email" | "lien" | "main_propre" } | null>(null);
+  const [email, setEmail] = useState<{ saisi: SaisieEmail; avis: string | null; ouverture: number; vue: "maniere" | "email" | "lien" | "main_propre"; corrige: boolean } | null>(null);
   // La version d'avant un geste sur le prix manquant lancé par l'envoi : l'envoi reprend quand la page a relu la suivante.
   const repriseApres = useRef<number | null>(null);
   // La fiche du client ouverte par « Pas de chantier indiqué » : elle s'ouvre sur le champ du chantier.
@@ -485,8 +485,6 @@ export function EcranDevis({
     }
     if (postes.every((p) => p.option)) return montrer(postes.length === 0 ? "Ce devis n'a encore aucun poste : ajoutez-en un avant de l'envoyer." : "Ce devis n'a que des options : ajoutez au moins un poste au devis de base avant de l'envoyer.");
     apresEnregistrement(() => {
-      // Tout enregistré : la page relit ce que le serveur décide d'après le contenu (« corrigé » : renvoiCorrige).
-      router.refresh();
       if (premierSansPrix(postes)) return setPanneau("prix");
       demarrer(async () => {
         // La proposition relue dans la base à ce moment-là (proposerLEnvoi) : montant, destinataire et date du moment.
@@ -499,7 +497,9 @@ export function EcranDevis({
         // et que le client a une adresse valable (un appui de moins). « Autre manière » ramène au choix ; le dernier bouton
         // (« Envoyer l'e-mail », « Créer le lien », « Je l'ai remis ») reste la confirmation.
         const vue = vueDEnvoi({ renvoi: modifie, dernierEnvoi: devis.sentChannel, expediteur: Boolean(envoi.expediteur), emailValable: ESTCOURRIEL.test(rempli.saisi.a.trim()) });
-        setEmail((avant) => ({ ...rempli, ouverture: (avant?.ouverture ?? 0) + 1, vue }));
+        // « Corrigé » (texte du lien) : lu par le serveur à l'ouverture de l'envoi, d'après le contenu (proposition.corrige).
+        const corrige = r.proposition.corrige;
+        setEmail((avant) => ({ ...rempli, ouverture: (avant?.ouverture ?? 0) + 1, vue, corrige }));
         setPanneau("envoi");
       });
     });
@@ -1102,6 +1102,7 @@ export function EcranDevis({
           // Remonté à chaque ouverture : il part de l'e-mail du moment, jamais de celui du chargement de la page.
           key={email.ouverture}
           vueInitiale={email.vue}
+          corrige={email.corrige}
           ouvert={panneau === "envoi"}
           onFermer={() => setPanneau(null)}
           devis={devis}
