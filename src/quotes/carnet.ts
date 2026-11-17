@@ -206,27 +206,95 @@ export function clientACreer(input: {
   return { name, email: champ(input.clientEmail), phone: champ(input.clientPhone), address: champ(input.clientAddress) };
 }
 
+/** Le téléphone réduit à ses chiffres, l'indicatif suisse ramené au 0 (« +41 79 123 45 67 » = « 079 123 45 67 »). */
+export function telephoneComparable(texte: string | null | undefined): string {
+  const c = chiffres(texte);
+  if (c.startsWith("0041")) return `0${c.slice(4)}`;
+  if (c.startsWith("41") && c.length === 11) return `0${c.slice(2)}`;
+  return c;
+}
+
 /**
- * Le client d'un nouveau devis (vide ou avec lecture des plans) : une fiche du carnet (`clientId`), ou une fiche créée ici
- * (`nouveauClient`) ; sa fiche est la copie que portera le devis (quotes.client_*), et le devis lui est rattaché. null :
- * aucun client du carnet (le client reste un texte, comme avant).
+ * Règle des doublons du carnet (décision du 17.11.2026) : une fiche du même nom (sans tenir compte des majuscules, des
+ * accents ni des espaces) est la même personne seulement si l'e-mail concorde (sans les majuscules) ou si le téléphone
+ * concorde (mêmes chiffres, +41 = 0) ; un nom seul ne suffit pas (deux « Dupont » peuvent exister) : une nouvelle fiche.
+ * Rend la première fiche qui concorde, ou null.
+ */
+export function ficheQuiConcorde<T extends { id: string; name: string; email: string | null; phone: string | null }>(fiches: T[], saisie: FicheSaisie): T | null {
+  const nom = plat(saisie.name);
+  if (!nom) return null;
+  const email = (saisie.email ?? "").trim().toLowerCase();
+  const tel = telephoneComparable(saisie.phone);
+  return (
+    fiches.find(
+      (f) =>
+        plat(f.name) === nom &&
+        ((email !== "" && (f.email ?? "").trim().toLowerCase() === email) || (tel.length >= 6 && telephoneComparable(f.phone) === tel)),
+    ) ?? null
+  );
+}
+
+/** Le client d'un nouveau devis, préparé sans rien écrire (avant les contrôles) : une fiche choisie, ou une fiche à poser. */
+export type ClientPrepare = { clientId: string; fiche: FicheDuDevis } | { aPoser: FicheSaisie };
+type FicheDuDevis = { name: string; email: string | null; phone: string | null; address: string | null };
+
+/**
+ * Première moitié, sans écriture : la fiche choisie (`clientId`) est lue ; une fiche à créer (`nouveauClient`) est
+ * seulement contrôlée. null : aucun client du carnet (le client reste un texte).
+ */
+export async function preparerClientDuDevis(
+  supabase: Client,
+  input: { clientId?: string | null; nouveauClient?: ClientSaisi | null },
+): Promise<{ error: string } | ClientPrepare | null> {
+  if (input.nouveauClient) {
+    const lu = lireClientSaisi(input.nouveauClient);
+    return "error" in lu ? { error: lu.error } : { aPoser: lu.fiche };
+  }
+  if (!input.clientId) return null;
+  if (!UUID_RE.test(input.clientId)) return { error: "Client introuvable." };
+  const { data: fiche } = await supabase.from("clients").select("name, email, phone, address").eq("id", input.clientId).maybeSingle();
+  if (!fiche) return { error: "Client introuvable." };
+  return { clientId: input.clientId, fiche };
+}
+
+/**
+ * Seconde moitié, après tous les contrôles, juste avant d'écrire le devis : la fiche à poser réutilise une fiche qui
+ * concorde (ficheQuiConcorde) ou est créée. `cree` : créée ici (à retirer si le devis ne s'écrit pas).
+ */
+export async function poserClientDuDevis(
+  supabase: Client,
+  userId: string,
+  prepare: ClientPrepare,
+): Promise<{ error: string } | { clientId: string; fiche: FicheDuDevis; cree: boolean }> {
+  if ("clientId" in prepare) return { ...prepare, cree: false };
+  const fiches = await toutLire<{ id: string; name: string; email: string | null; phone: string | null; address: string | null }>((de, a) =>
+    supabase.from("clients").select("id, name, email, phone, address").order("id").range(de, a),
+  );
+  const meme = ficheQuiConcorde(fiches, prepare.aPoser);
+  if (meme) return { clientId: meme.id, fiche: { name: meme.name, email: meme.email, phone: meme.phone, address: meme.address }, cree: false };
+  const cree = await creerClient(supabase, userId, prepare.aPoser as ClientSaisi);
+  if ("error" in cree) return cree;
+  const f = prepare.aPoser;
+  return { clientId: cree.clientId, fiche: { name: f.name!, email: f.email ?? null, phone: f.phone ?? null, address: f.address ?? null }, cree: true };
+}
+
+/** Une fiche créée pour un devis qui ne s'est pas écrit : retirée, pour ne jamais laisser une fiche orpheline. */
+export async function retirerFicheCreee(supabase: Client, clientId: string) {
+  const { error } = await supabase.from("clients").delete().eq("id", clientId);
+  if (error) console.error(`Carnet : fiche ${clientId} créée pour un devis qui ne s'est pas écrit, non retirée`, error.message);
+}
+
+/**
+ * Le client d'un nouveau devis en un geste (préparé puis posé) ; pour les appels qui n'ont pas de contrôles entre les deux.
  */
 export async function clientPourLeDevis(
   supabase: Client,
   userId: string,
   input: { clientId?: string | null; nouveauClient?: ClientSaisi | null },
-): Promise<{ error: string } | { clientId: string; fiche: { name: string; email: string | null; phone: string | null; address: string | null } } | null> {
-  let clientId: string | null = null;
-  if (input.nouveauClient) {
-    const cree = await creerClient(supabase, userId, input.nouveauClient);
-    if ("error" in cree) return cree;
-    clientId = cree.clientId;
-  } else if (input.clientId) {
-    if (!UUID_RE.test(input.clientId)) return { error: "Client introuvable." };
-    clientId = input.clientId;
-  }
-  if (!clientId) return null;
-  const { data: fiche } = await supabase.from("clients").select("name, email, phone, address").eq("id", clientId).maybeSingle();
-  if (!fiche) return { error: "Client introuvable." };
-  return { clientId, fiche };
+): Promise<{ error: string } | { clientId: string; fiche: FicheDuDevis } | null> {
+  const prepare = await preparerClientDuDevis(supabase, input);
+  if (!prepare || "error" in prepare) return prepare;
+  const pose = await poserClientDuDevis(supabase, userId, prepare);
+  if ("error" in pose) return pose;
+  return { clientId: pose.clientId, fiche: pose.fiche };
 }

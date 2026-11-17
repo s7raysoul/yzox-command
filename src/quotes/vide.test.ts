@@ -14,6 +14,10 @@ function fauxClient({ company = true, project = null as Ligne | null, client = n
       const b = {
         select: () => b,
         eq: () => b,
+        order: () => b,
+        range: () => b,
+        delete: () => (inserees.push({ retire: table }), b),
+        then: (r: (x: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(r),
         insert: (v: Ligne) => (inserees.push(v), b),
         maybeSingle: async () => ({ data: table === "companies" ? (company ? { id: C } : null) : table === "clients" ? client : project, error: null }),
         single: async () => ({ data: { id: "nouveau" }, error: null }),
@@ -99,8 +103,27 @@ test("un nom tapé en créant un devis entre au carnet quand la case est cochée
   const { readFileSync } = await import("node:fs");
   const { join } = await import("node:path");
   const jobs = readFileSync(join(process.cwd(), "src/app/(app)/(coque)/jobs-actions.ts"), "utf8");
-  assert.match(jobs, /clientPourLeDevis\(supabase, user\.id, \{ clientId: input\?\.clientId, nouveauClient: clientACreer\(input \?\? \{\}\) \}\)/);
+  assert.match(jobs, /preparerClientDuDevis\(supabase, \{ clientId: input\?\.clientId, nouveauClient: clientACreer\(input \?\? \{\}\) \}\)/);
   const formulaire = readFileSync(join(process.cwd(), "src/app/(app)/(coque)/entreprises/[id]/devis/quote-form.tsx"), "utf8");
   assert.match(formulaire, /const \[auCarnet, setAuCarnet\] = useState\(true\);/);
   assert.match(formulaire, /dossierPlans: fromDossier\.map\(\(p\) => p\.id\), auCarnet \}/);
+});
+
+test("devis vide : la fiche du carnet n'est posée qu'après les contrôles ; un devis refusé ne laisse aucune fiche", async () => {
+  // Entreprise introuvable : refus, et rien n'a été écrit (ni fiche ni devis).
+  const rien: Ligne[] = [];
+  assert.deepEqual(await creerDevisVide(fauxClient({ company: false }, rien), "u1", { companyId: C, clientName: "(Essai) Marie", auCarnet: true }), { error: "Entreprise introuvable." });
+  assert.deepEqual(rien, []);
+  const pasDeTitre: Ligne[] = [];
+  assert.deepEqual(await creerDevisVide(fauxClient({}, pasDeTitre), "u1", { companyId: C, clientEmail: "pas-un-email", auCarnet: true }), { error: "L'e-mail du client n'est pas valide." });
+  assert.deepEqual(pasDeTitre, []);
+  // L'ordre : la fiche juste avant le devis.
+  const { readFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const vide = readFileSync(join(process.cwd(), "src/quotes/vide.ts"), "utf8");
+  assert.ok(vide.indexOf("poserClientDuDevis(") > vide.indexOf('if (!title) return { error: "Indiquez le client ou le chantier." };'));
+  assert.match(vide, /if \(pose\?\.cree\) await retirerFicheCreee\(supabase, pose\.clientId\);/);
+  const jobs = readFileSync(join(process.cwd(), "src/app/(app)/(coque)/jobs-actions.ts"), "utf8");
+  assert.ok(jobs.indexOf("poserClientDuDevis(") > jobs.indexOf("const listed = await listPlans(admin, folder);"));
+  assert.match(jobs, /if \(ficheCreee && kept\.size === 0\) await retirerFicheCreee\(supabase, ficheCreee\);/);
 });

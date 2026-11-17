@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
 import { projectHeading } from "@/lib/format";
 import { isEmail, UUID_RE } from "@/lib/validation";
-import { clientACreer, clientPourLeDevis, type ClientSaisi } from "./carnet";
+import { clientACreer, poserClientDuDevis, preparerClientDuDevis, retirerFicheCreee, type ClientSaisi } from "./carnet";
 import { titreDuDevis } from "./ecriture";
 
 // Devis sans plans (décision du patron du 17.11.2026) : le patron part d'un devis vide et tape ou dicte ses postes ; les
@@ -39,14 +39,12 @@ export async function creerDevisVide(
 ): Promise<{ error: string } | { quoteId: string; companyId: string; projectId: string | null }> {
   const companyId = texte(input?.companyId);
   if (!UUID_RE.test(companyId)) return { error: "Choisissez l'entreprise qui fait le devis." };
-  // Client du carnet, existant ou créé ici : ce qu'il a dans sa fiche est la copie que portera le devis.
-  const carnet = await clientPourLeDevis(supabase, userId, { clientId: input.clientId, nouveauClient: clientACreer(input) });
-  if (carnet && "error" in carnet) return carnet;
-  const clientId = carnet?.clientId ?? null;
-  if (carnet) {
-    const { fiche } = carnet;
-    input = { ...input, clientName: fiche.name, clientEmail: fiche.email ?? "", clientPhone: fiche.phone ?? "", clientAddress: fiche.address ?? "" };
-  }
+  // Client du carnet, choisi ou à poser : préparé ici sans rien écrire ; la fiche à poser ne l'est qu'après les contrôles,
+  // juste avant le devis (jamais une fiche orpheline pour un devis refusé). Sa fiche est la copie que portera le devis.
+  const prepare = await preparerClientDuDevis(supabase, { clientId: input.clientId, nouveauClient: clientACreer(input) });
+  if (prepare && "error" in prepare) return prepare;
+  const fiche = prepare ? ("clientId" in prepare ? prepare.fiche : { name: prepare.aPoser.name!, email: prepare.aPoser.email ?? null, phone: prepare.aPoser.phone ?? null, address: prepare.aPoser.address ?? null }) : null;
+  if (fiche) input = { ...input, clientName: fiche.name, clientEmail: fiche.email ?? "", clientPhone: fiche.phone ?? "", clientAddress: fiche.address ?? "" };
   const clientName = texte(input.clientName).replace(/\s+/g, " ");
   const clientEmail = texte(input.clientEmail);
   const clientPhone = texte(input.clientPhone).replace(/\s+/g, " ");
@@ -70,6 +68,11 @@ export async function creerDevisVide(
   const title = (texte(input.title) || (project ? projectHeading(project, "") : "") || clientName).replace(/\s+/g, " ").slice(0, 200).trim();
   if (!title) return { error: "Indiquez le client ou le chantier." };
 
+  // Tous les contrôles sont passés : la fiche est posée (réutilisée si elle concorde, sinon créée), dans le même geste.
+  const pose = prepare ? await poserClientDuDevis(supabase, userId, prepare) : null;
+  if (pose && "error" in pose) return pose;
+  const clientId = pose?.clientId ?? null;
+
   const { data: quote, error } = await supabase
     .from("quotes")
     .insert({
@@ -91,6 +94,9 @@ export async function creerDevisVide(
     })
     .select("id")
     .single();
-  if (error || !quote) return { error: "Création du devis impossible. Réessayez." };
+  if (error || !quote) {
+    if (pose?.cree) await retirerFicheCreee(supabase, pose.clientId);
+    return { error: "Création du devis impossible. Réessayez." };
+  }
   return { quoteId: quote.id, companyId, projectId: project ? project.id : null };
 }
