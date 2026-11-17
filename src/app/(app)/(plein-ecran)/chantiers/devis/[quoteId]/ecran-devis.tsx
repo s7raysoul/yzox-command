@@ -1,6 +1,6 @@
 "use client";
 
-import { Archive, Check, FileSignature, FileUp, PenLine, ChevronRight, CircleAlert, Contact, Copy, Ellipsis, Eye, FileDown, FileSpreadsheet, LoaderCircle, Lock, MapPin, Phone, Plus, Repeat, Share2, Sparkles, Trash2, UserRound } from "lucide-react";
+import { Archive, Check, MessageCircle, FileSignature, FileUp, PenLine, ChevronRight, CircleAlert, Contact, Copy, Ellipsis, Eye, FileDown, FileSpreadsheet, LoaderCircle, Lock, MapPin, Phone, Plus, Repeat, Share2, Sparkles, Trash2, UserRound } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { copierLeDevis, ignorerLaQuestion, preparerLaRelance, proposerLEnvoi, repondreALaQuestion } from "@/app/(app)/_devis/actions";
@@ -28,7 +28,7 @@ import { lienTelephone, MOT_CORRIGE, motEnvoiAConfirmer, MOTS_ETAT, phrasePerdu,
 import type { EtatDuDevis as EtatDevis } from "@/quotes/par-etat";
 import { enregistrerLeDevis } from "./actions";
 import { lienDuDevis } from "@/quotes/lien-du-devis";
-import { LECTURE_EN_COURS, lignePdf, repriseDeLEnvoi, retourDuDevis, vueDEnvoi } from "./cle";
+import { LECTURE_EN_COURS, lignePdf, questionQuiAttend, repriseDeLEnvoi, retourDuDevis, vueDEnvoi } from "./cle";
 import { doitRelire, Enregistreur, type EtatEnregistrement } from "./enregistreur";
 import { depuisLaProposition, remplirLEmail, type Proposition, type SaisieEmail } from "./email-propose";
 import { PanneauPoste } from "./panneau-poste";
@@ -439,6 +439,18 @@ export function EcranDevis({
     envoyer();
   });
 
+  // Une question du client attend : le devis pousse à lui répondre, pas à le relancer.
+  const question = questionQuiAttend(envoi.messages);
+  /** « Répondre » de la barre : la réponse s'ouvre dans « Chez le client » (ou, éteinte, le bouton y est montré). */
+  const allerALaQuestion = () => {
+    if (!question) return;
+    const bloc = document.getElementById(`question-${question.id}`);
+    bloc?.scrollIntoView({ block: "center", behavior: "smooth" });
+    const repondre = bloc?.querySelector<HTMLButtonElement>("button[data-repondre]");
+    if (repondre) repondre.click();
+    else bloc?.querySelector<HTMLElement>("a, button")?.focus();
+  };
+
   const t = devis.signe ? { net: devis.signe.net, gross: devis.signe.gross, rabais: 0, missing: 0 } : totaux(postes, devis.remise);
   const manquants = postes.filter((p) => !p.option && lu(p).prix === null).length;
   // Vide, ou seulement des options : le serveur refuse l'envoi (YZ018, il partirait à CHF 0.00) ; la barre dit quoi faire.
@@ -474,6 +486,7 @@ export function EcranDevis({
     // La voie de l'envoi en suspens dite avec le mot des listes ; la phrase entière et ses réponses sont dans le bandeau.
     if (envoi.enSuspens) return `${motEnvoiAConfirmer(envoi.enSuspens.canal)} : ${envoi.enSuspens.etat === "en_cours" ? "en route, rien ne change d'ici là." : "répondez ci-dessous."}`;
     if (modifie) return `${MOT_CORRIGE} : l'ancien lien du client ne vaut plus. Renvoyez-le, il garde son numéro.`;
+    if (question && (etat === "envoye" || etat === "a_relancer")) return `Le client a posé une question le ${longDate(question.le)} : répondez-lui.`;
     if (etat === "a_relancer") return `Envoyé le ${longDate(devis.sentAt)}, pas de réponse : à relancer.`;
     if (etat === "envoye") return `Envoyé le ${longDate(devis.sentAt)}${devis.viewCount > 0 ? ", ouvert par le client" : ""}.`;
     if (postes.length === 0) return "Pas encore de poste : ajoutez le premier.";
@@ -513,6 +526,7 @@ export function EcranDevis({
         relance={envoi.relance !== null}
         sansPoste={sansPosteDeBase}
         ajouter={ajouter}
+        repondre={question ? allerALaQuestion : null}
         envoyer={envoyer}
         relancer={() => {
           if (envoi.relance) return setPanneau("relance");
@@ -1126,6 +1140,7 @@ function ActionPrincipale({
   relance,
   sansPoste,
   ajouter,
+  repondre,
   envoyer,
   relancer,
   remettre,
@@ -1141,6 +1156,8 @@ function ActionPrincipale({
   /** Aucun poste du devis de base (vide, ou seulement des options) : l'envoi serait refusé, on propose d'ajouter un poste. */
   sansPoste: boolean;
   ajouter: () => void;
+  /** Une question du client attend : « Répondre » remplace « Relancer ». */
+  repondre: (() => void) | null;
   envoyer: () => void;
   relancer: () => void;
   remettre: (() => void) | null;
@@ -1173,6 +1190,14 @@ function ActionPrincipale({
     return (
       <Bouton enCours={enCours || enregistrement} onClick={envoyer} className="px-[18px]">
         {renvoyer ? "Renvoyer au client" : "Envoyer au client"}
+      </Bouton>
+    );
+  }
+  // Une question du client attend : « Répondre », pas « Relancer ».
+  if (repondre && (etat === "envoye" || etat === "a_relancer")) {
+    return (
+      <Bouton icone={MessageCircle} onClick={repondre} className="px-[18px]">
+        Répondre
       </Bouton>
     );
   }

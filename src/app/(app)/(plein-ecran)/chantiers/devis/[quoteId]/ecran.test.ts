@@ -438,3 +438,14 @@ test("mineurs : une copie dit d'où elle vient, « Poste retiré » se défait, 
   assert.match(ecran, /const remis = \{ \.\.\.retire, cle: nouvelleCle\(\), origin: null, modifie: true \};/);
   assert.match(envoi, /duree: 20000,\n\s*annuler: async \(\) => \{\n\s*const u = await auReseau\(\(\) => annulerLAbandonDuDevis/);
 });
+
+test("une question du client attend : l'en-tête dit de lui répondre et le bouton principal devient « Répondre »", async () => {
+  const { questionQuiAttend } = await import("./cle");
+  const q = (id: string, le: string, plus = {}) => ({ id, sorte: "question", le, traitee: false, reponse: null, ...plus });
+  assert.equal(questionQuiAttend([]), null);
+  assert.equal(questionQuiAttend([q("a", "2026-11-16", { traitee: true }), q("b", "2026-11-15", { reponse: { partie: true, enSuspens: false } })]), null);
+  assert.equal(questionQuiAttend([q("r", "2026-11-17"), q("v", "2026-11-14"), { ...q("n", "2026-11-10"), sorte: "nouvelle_version" }])?.id, "v");
+  assert.match(ecran, /if \(question && \(etat === "envoye" \|\| etat === "a_relancer"\)\) return `Le client a posé une question le \$\{longDate\(question\.le\)\} : répondez-lui\.`;/);
+  assert.match(ecran, /repondre=\{question \? allerALaQuestion : null\}/);
+  assert.match(ecran, /if \(repondre && \(etat === "envoye" \|\| etat === "a_relancer"\)\) \{\n\s*return \(\n\s*<Bouton icone=\{MessageCircle\} onClick=\{repondre\}[^>]*>\n\s*Répondre/);
+});
