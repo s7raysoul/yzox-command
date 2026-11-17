@@ -1,25 +1,14 @@
-import { quoteEmail } from "@/quotes/email";
+import type { PropositionEnvoi } from "@/quotes/proposition-envoi";
 
-// L'e-mail du devis, proposé à chaque ouverture du panneau d'envoi (lot 5, relecture B2) : le montant, le titre et l'adresse
-// du moment (jamais ceux de l'ouverture de la page). Module pur, testé.
-
-export type SignatureEntreprise = {
-  signature: string | null;
-  signatory_name: string | null;
-  signatory_role: string | null;
-  legal_name: string | null;
-  name: string;
-  phone: string | null;
-  website: string | null;
-};
+// L'e-mail du devis, proposé à chaque ouverture du panneau d'envoi (lot 5, relecture B2) : relu dans la base à ce moment-là
+// (proposerLEnvoi : montant, titre, destinataire du moment, jamais ceux de l'ouverture de la page). Module pur, testé.
 
 export type SaisieEmail = { a: string; objet: string; message: string };
 export type Proposition = SaisieEmail & { montant: number };
 
-/** La proposition du moment : destinataire (e-mail du client tel qu'il est maintenant), objet et message avec le montant TTC. */
-export function propositionDEmail(o: { numero: string; titre: string; totalTTC: number; options: number; emailClient: string; entreprise: SignatureEntreprise }): Proposition {
-  const e = quoteEmail({ number: o.numero, title: o.titre }, o.entreprise, { gross: o.totalTTC, options: o.options });
-  return { a: o.emailClient.trim(), objet: e.subject, message: e.body, montant: o.totalTTC };
+/** La proposition relue par le serveur, dans la forme du formulaire. */
+export function depuisLaProposition(p: PropositionEnvoi): Proposition {
+  return { a: p.destinataire, objet: p.objet, message: p.message, montant: p.montantTTC };
 }
 
 export const MONTANT_CHANGE = "Le montant a changé : le message proposé a été refait.";

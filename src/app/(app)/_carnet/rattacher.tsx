@@ -7,6 +7,7 @@ import { Bouton } from "@/kit/bouton";
 import { ChampRecherche } from "@/kit/champ";
 import { Panneau } from "@/kit/panneau";
 import type { ArchitecteConnu, FicheDuCarnet } from "@/quotes/carnet";
+import { auReseau } from "@/lib/au-reseau";
 
 // Rattacher un ancien devis, dont le client n'est qu'un nom, à une fiche du carnet (lot 5) : proposé, jamais d'office. Ce que le
 // client a reçu ne change pas (les coordonnées du devis restent les siennes) ; la fiche montrera ce devis.
@@ -47,7 +48,7 @@ export function PanneauRattacher({
     demarrer(async () => {
       const id = await clientId;
       if (!id) return;
-      const r = await rattacherLeDevis(quoteId, id);
+      const r = await auReseau(() => rattacherLeDevis(quoteId, id));
       if (r.error) return setErreur(r.error);
       apres(r.message ?? "Devis rattaché au client.");
     });

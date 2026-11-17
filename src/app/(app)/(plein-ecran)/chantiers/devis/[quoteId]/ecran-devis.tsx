@@ -3,7 +3,8 @@
 import { Archive, Check, ChevronRight, CircleAlert, Contact, Copy, Ellipsis, Eye, FileDown, FileSpreadsheet, LoaderCircle, Lock, MapPin, Phone, Plus, ReceiptText, Repeat, Share2, Sparkles, Trash2, UserRound } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
-import { copierLeDevis, preparerLaRelance } from "@/app/(app)/_devis/actions";
+import { copierLeDevis, preparerLaRelance, proposerLEnvoi } from "@/app/(app)/_devis/actions";
+import { auReseau } from "@/lib/au-reseau";
 import { deleteQuote } from "@/app/(app)/(coque)/entreprises/[id]/devis/actions";
 import { AutoRefresh } from "@/app/(app)/(coque)/entreprises/[id]/devis/[quoteId]/auto-refresh";
 import { formatAmount } from "@/estimates/numbers";
@@ -24,7 +25,7 @@ import type { EtatDuDevis as EtatDevis } from "@/quotes/par-etat";
 import { enregistrerLeDevis } from "./actions";
 import { LECTURE_EN_COURS } from "./cle";
 import { doitRelire, Enregistreur, type EtatEnregistrement } from "./enregistreur";
-import { propositionDEmail, remplirLEmail, type Proposition, type SaisieEmail } from "./email-propose";
+import { depuisLaProposition, remplirLEmail, type Proposition, type SaisieEmail } from "./email-propose";
 import { PanneauPoste } from "./panneau-poste";
 import { aEnregistrer, depuisServeur, lu, photoInitiale, posteVide, probleme, quantiteEnClair, totalLigne, totaux, type Client, type Poste } from "./postes";
 import { BandeauEnSuspens, CarteChezLeClient, PanneauRedonnerLien, PanneauEnvoi, PanneauPrixManquant, PanneauRelance, premierSansPrix, RAISONS_ABANDON, useAbandon } from "./envoi";
@@ -261,7 +262,7 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
    * Rend l'erreur à dire sur place, sinon null.
    */
   const executer: Executer = async (action, succes) => {
-    const r = await action(correctionRef.current);
+    const r = await auReseau(() => action(correctionRef.current));
     if (r.aConfirmer) {
       setTexteAvertissement(r.error ?? null);
       setAFaireApres(() => () => {
@@ -319,18 +320,16 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
     if (postes.length === 0) return montrer("Ajoutez au moins un poste avant d'envoyer le devis.");
     apresEnregistrement(() => {
       if (premierSansPrix(postes)) return setPanneau("prix");
-      const nouveau = propositionDEmail({
-        numero: devis.numero,
-        titre: titre.trim() || devis.titre,
-        totalTTC: totaux(postes, devis.remise).gross,
-        options: postes.filter((p) => p.option).length,
-        emailClient: client.email,
-        entreprise: envoi.signature ?? { signature: null, signatory_name: null, signatory_role: null, legal_name: null, name: devis.entreprise, phone: null, website: null },
+      demarrer(async () => {
+        // La proposition relue dans la base à ce moment-là (proposerLEnvoi) : montant, destinataire et date du moment.
+        const r = await auReseau(() => proposerLEnvoi(devis.id));
+        if (!("proposition" in r) || !r.proposition) return montrer(r.error ?? "La proposition d'envoi n'a pas pu être lue. Réessayez.");
+        const nouveau = depuisLaProposition(r.proposition);
+        const rempli = remplirLEmail(memoireEmail.current, nouveau);
+        memoireEmail.current = { propose: nouveau, saisi: rempli.saisi };
+        setEmail((avant) => ({ ...rempli, ouverture: (avant?.ouverture ?? 0) + 1 }));
+        setPanneau("envoi");
       });
-      const rempli = remplirLEmail(memoireEmail.current, nouveau);
-      memoireEmail.current = { propose: nouveau, saisi: rempli.saisi };
-      setEmail({ ...rempli, ouverture: (email?.ouverture ?? 0) + 1 });
-      setPanneau("envoi");
     });
   }
 
@@ -388,7 +387,7 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
         relancer={() => {
           if (envoi.relance) return setPanneau("relance");
           demarrer(async () => {
-            const r = await preparerLaRelance(devis.id);
+            const r = await auReseau(() => preparerLaRelance(devis.id));
             // Sans e-mail (ou autre refus) : le refus en clair, et « L'appeler » quand son numéro est connu.
             if (r.error) return setRefusRelance({ texte: r.error, telephone: r.telephone ?? client.telephone.trim() ?? null });
             montrer(r.message ?? "La relance est prête : relisez-la avant de l'envoyer.", { suivre: true });
@@ -709,7 +708,7 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
             className="bg-erreur text-white hover:bg-erreur"
             onClick={() =>
               demarrer(async () => {
-                const r = await deleteQuote(devis.id, null);
+                const r = await auReseau(() => deleteQuote(devis.id, null));
                 if (r?.error) return montrer(r.error);
                 montrer(r?.message ?? "Devis supprimé.", { suivre: true });
                 router.push(devis.projet ? `/chantiers/${devis.projet.id}` : "/chantiers?etape=devis");
@@ -824,7 +823,7 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
   );
 
   async function copier() {
-    const r = await copierLeDevis(devis.id);
+    const r = await auReseau(() => copierLeDevis(devis.id));
     if (r.error || !r.quoteId) return montrer(r.error ?? "Copie impossible. Réessayez.");
     montrer(r.message ?? "Copie créée.", { suivre: true });
     router.push(`/chantiers/devis/${r.quoteId}`);

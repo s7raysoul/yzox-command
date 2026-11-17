@@ -139,9 +139,6 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
   const relance = (relances ?? []).find((r) => r.status === "a_valider" || (r.status === "envoye" && r.send_error === ENVOI_EN_COURS));
   const envoi: EnvoiServeur = {
     expediteur: mail ? (mail.smtp_user ?? mail.from_name ?? "l'adresse réglée") : null,
-    signature: entreprise
-      ? { signature: entreprise.signature, signatory_name: entreprise.signatory_name, signatory_role: entreprise.signatory_role, legal_name: entreprise.legal_name, name: entreprise.name, phone: entreprise.phone, website: entreprise.website }
-      : null,
     signatureAvance:
       signature?.presign_quotes && entreprise?.signatory_name && signerMatches(signature.signer_name, entreprise.signatory_name) ? entreprise.signatory_name.replace(/\s+/g, " ").trim() : null,
     enSuspens: enSuspens ? { etat: enSuspens.etat, destinataire: enSuspens.recipient } : null,

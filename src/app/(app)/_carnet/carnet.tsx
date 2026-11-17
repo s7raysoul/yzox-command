@@ -13,6 +13,7 @@ import { useMessage } from "@/kit/message";
 import { Panneau } from "@/kit/panneau";
 import { meilleursClients, type ArchitecteConnu } from "@/quotes/carnet";
 import { FormulaireClient, SORTES, type Saisie } from "./formulaire-client";
+import { auReseau } from "@/lib/au-reseau";
 
 // Le carnet de clients (lot 5, maquette écran 31) : la liste, une recherche qui trouve aussi les architectes connus (à
 // reprendre d'un appui), et « Nouveau client ». Chaque ligne ouvre la fiche (ses coordonnées, ses devis).
@@ -51,7 +52,7 @@ export function Carnet({ fiches }: { fiches: FicheListe[] }) {
 
   function reprendre(a: ArchitecteConnu) {
     demarrer(async () => {
-      const r = await reprendreUnArchitecte(a.id);
+      const r = await auReseau(() => reprendreUnArchitecte(a.id));
       if (r.error || !r.clientId) return montrer(r.error ?? "Reprise impossible. Réessayez.");
       montrer(r.message ?? "Architecte repris dans le carnet.", { suivre: true });
       router.push(`/clients/${r.clientId}`);
@@ -61,7 +62,7 @@ export function Carnet({ fiches }: { fiches: FicheListe[] }) {
   function creer(saisie: Saisie) {
     setErreur(null);
     demarrer(async () => {
-      const r = await creerUnClient(saisie);
+      const r = await auReseau(() => creerUnClient(saisie));
       if (r.error || !r.clientId) return setErreur(r.error ?? "Enregistrement impossible. Réessayez.");
       setNouveau(false);
       montrer(r.message ?? "Client ajouté au carnet.", { suivre: true });

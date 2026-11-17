@@ -19,6 +19,7 @@ import type { Executer } from "./pour-ce-devis";
 import { ChoixDeLaManiere, DateDuDepart, FormulaireEmail, PiedEmail } from "./envoi-vues";
 import { texteDuLien } from "@/quotes/etat-devis";
 import type { DevisServeur, EnvoiServeur } from "./types";
+import { auReseau, SANS_RESEAU_ENVOI } from "@/lib/au-reseau";
 
 // L'envoi d'un devis et ce qui suit (lot 5, maquette écrans 17 à 30), branchés sur les actions d'aujourd'hui et celles du
 // développeur (devis-suretes) : jamais un envoi sans le geste du patron, un seul e-mail, « Est-il parti ? » en cas de doute.
@@ -169,7 +170,7 @@ export function PanneauEnvoi({
             onEnvoyer={() =>
               demarrer(async () => {
                 setErreur(null);
-                const r = await sendQuoteAction(devis.id, { to: a.trim(), subject: objet, body: message, version: version(), presign: avance });
+                const r = await auReseau(() => sendQuoteAction(devis.id, { to: a.trim(), subject: objet, body: message, version: version(), presign: avance }), SANS_RESEAU_ENVOI);
                 gerer(r, () => {
                   fermer();
                   apres(r.message ?? `Le devis est parti chez ${qui}.`);
@@ -226,7 +227,7 @@ export function PanneauEnvoi({
               onClick={() =>
                 demarrer(async () => {
                   setErreur(null);
-                  const r = await shareQuoteAction(devis.id, { version: version(), presign: avance, replace: remplacer });
+                  const r = await auReseau(() => shareQuoteAction(devis.id, { version: version(), presign: avance, replace: remplacer }), SANS_RESEAU_ENVOI);
                   if (r.linkExists) return setRemplacer(true);
                   gerer(r, () => setLien(r.url ?? null));
                 })
@@ -260,7 +261,7 @@ export function PanneauEnvoi({
             onClick={() =>
               demarrer(async () => {
                 setErreur(null);
-                const r = await markQuoteSentAction(devis.id, version());
+                const r = await auReseau(() => markQuoteSentAction(devis.id, version()), SANS_RESEAU_ENVOI);
                 gerer(r, () => {
                   fermer();
                   apres(r.message ?? "Noté : remis en main propre.");
@@ -370,7 +371,7 @@ export function BandeauEnSuspens({ quoteId, enSuspens, apres }: { quoteId: strin
   function faire(action: (id: string) => Promise<Resultat>) {
     setErreur(null);
     demarrer(async () => {
-      const r = await action(quoteId);
+      const r = await auReseau(() => action(quoteId));
       if (r.error) return setErreur(r.error);
       apres(r.message ?? "C'est noté.");
     });
@@ -444,17 +445,18 @@ function Question({ m, email, telephone, ouvertes }: { m: EnvoiServeur["messages
   function garder(envoyer: boolean) {
     setErreur(null);
     demarrer(async () => {
-      const r = await preparerLaReponse(m.id, texte);
+      const r = await auReseau(() => preparerLaReponse(m.id, texte));
       if (r.error || !r.replyId) return setErreur(r.error ?? "Enregistrement impossible. Réessayez.");
       if (!envoyer) return fini(r.message ?? "Réponse gardée.");
-      const e = await repondreAuClient(r.replyId);
+      const id = r.replyId;
+      const e = await auReseau(() => repondreAuClient(id), SANS_RESEAU_ENVOI);
       if (e.error) return setErreur(e.error);
       fini(e.message ?? "Réponse envoyée.");
     });
   }
   function traitee() {
     demarrer(async () => {
-      const r = await marquerQuestionTraitee(m.id);
+      const r = await auReseau(() => marquerQuestionTraitee(m.id));
       if (r.error) return montrer(r.error);
       fini(r.message ?? "Question notée comme traitée.");
     });
@@ -463,7 +465,7 @@ function Question({ m, email, telephone, ouvertes }: { m: EnvoiServeur["messages
     if (!m.reponse) return;
     const id = m.reponse.id;
     demarrer(async () => {
-      const r = await confirmerLaReponse(id);
+      const r = await auReseau(() => confirmerLaReponse(id));
       if (r.error) return montrer(r.error);
       fini(r.message ?? "C'est noté.");
     });
@@ -614,7 +616,7 @@ export function PanneauRelance({ ouvert, onFermer, relance, apres }: { ouvert: b
   function faire(action: (id: string) => Promise<Resultat | null>) {
     setErreur(null);
     demarrer(async () => {
-      const r = await action(relance.id);
+      const r = await auReseau(() => action(relance.id));
       if (r?.error) return setErreur(r.error);
       onFermer();
       apres(r?.message ?? "C'est fait.");
@@ -666,14 +668,14 @@ export function useAbandon(devis: DevisServeur) {
   const [enCours, demarrer] = useTransition();
   function abandonner(raison: string | null, fini: () => void) {
     demarrer(async () => {
-      const r = await abandonnerUnDevisEnvoye(devis.id, raison);
+      const r = await auReseau(() => abandonnerUnDevisEnvoye(devis.id, raison));
       if (r.error || !r.avant) return montrer(r.error ?? "Abandon impossible. Réessayez.");
       const avant = r.avant;
       fini();
       router.refresh();
       montrer(r.message ?? "Devis abandonné : classé perdu.", {
         annuler: async () => {
-          const u = await annulerLAbandonDuDevis(devis.id, avant);
+          const u = await auReseau(() => annulerLAbandonDuDevis(devis.id, avant));
           router.refresh();
           return u;
         },
@@ -687,7 +689,7 @@ export function useAbandon(devis: DevisServeur) {
       fd.set("outcome_amount", devis.outcomeAmount != null ? String(devis.outcomeAmount) : "");
       fd.set("outcome_note", devis.outcomeNote ?? "");
       fd.set("next_action_on", "");
-      const r = await updateQuoteOutcome(devis.id, null, fd);
+      const r = await auReseau(() => updateQuoteOutcome(devis.id, null, fd));
       if (r?.error) return montrer(r.error);
       router.refresh();
       montrer("Le devis est de nouveau en cours.");

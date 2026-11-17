@@ -12,6 +12,7 @@ import { useMessage } from "@/kit/message";
 import { Panneau } from "@/kit/panneau";
 import type { PrixPropose } from "@/quotes/propositions-prix";
 import { lu, probleme, quantiteEnClair, totalLigne, UNITES, type Poste } from "./postes";
+import { auReseau } from "@/lib/au-reseau";
 
 // Un poste du devis, en panneau (lot 5, maquette écrans 9 et 10) : la désignation sur plusieurs lignes, et pendant la frappe les
 // articles de la bibliothèque de l'entreprise (désignation, unité, prix) ; un appui remplit le poste. Quantité, prix, unité
@@ -144,7 +145,7 @@ export function PanneauPoste({
     if (poste?.origin == null) return;
     setErreurBiblio(null);
     demarrer(async () => {
-      const r = await savePriceToLibrary(quoteId, { index: poste.origin!, version: version(), libraryPrice: poste.lie ? poste.prixBibliotheque : null, confirme: true });
+      const r = await auReseau(() => savePriceToLibrary(quoteId, { index: poste.origin!, version: version(), libraryPrice: poste.lie ? poste.prixBibliotheque : null, confirme: true }));
       if (r.error) return setErreurBiblio(r.error);
       setConfirmer(false);
       montrer(r.message ?? "Bibliothèque mise à jour.");

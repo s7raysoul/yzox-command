@@ -51,7 +51,7 @@ test("B2 : le panneau d'envoi part de l'e-mail refait à son ouverture, jamais d
   assert.doesNotMatch(page, /propose:/);
   assert.match(envoi, /useState\(email\.a\)/);
   // Refait à chaque ouverture, après l'enregistrement, et le panneau remonté à chaque ouverture.
-  assert.match(ecran, /apresEnregistrement\(\(\) => \{\n\s*if \(premierSansPrix\(postes\)\) return setPanneau\("prix"\);\n\s*const nouveau = propositionDEmail\(/);
+  assert.match(ecran, /apresEnregistrement\(\(\) => \{\n\s*if \(premierSansPrix\(postes\)\) return setPanneau\("prix"\);\n\s*demarrer\(async \(\) => \{\n[^\n]*\n\s*const r = await auReseau\(\(\) => proposerLEnvoi\(devis\.id\)\);/);
   assert.match(ecran, /key=\{email\.ouverture\}/);
   assert.match(ecran, /email=\{email\.saisi\}/);
   assert.match(ecran, /avisEmail=\{email\.avis\}/);

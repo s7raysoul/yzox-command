@@ -1,6 +1,5 @@
 import type { EtatDuDevis } from "@/quotes/par-etat";
 import type { Remise } from "@/quotes/positions";
-import type { SignatureEntreprise } from "./email-propose";
 
 // Ce que la page serveur du devis passe à l'écran (lot 5) : seulement ce qui s'affiche, jamais un jeton ni un mot de passe.
 
@@ -77,8 +76,6 @@ export type DevisServeur = {
 export type EnvoiServeur = {
   /** L'adresse d'envoi réglée pour l'entreprise (null : pas d'envoi par e-mail depuis l'application). */
   expediteur: string | null;
-  /** De quoi refaire l'e-mail proposé à chaque ouverture (la signature de l'entreprise, comme ses autres e-mails). */
-  signature: SignatureEntreprise | null;
   /** Signature d'avance proposée (le signataire de l'entreprise), sinon null. */
   signatureAvance: string | null;
   /** E-mail du devis réservé, en route ou jamais confirmé. */

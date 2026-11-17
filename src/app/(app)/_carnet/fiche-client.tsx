@@ -16,6 +16,7 @@ import { Panneau } from "@/kit/panneau";
 import { adresseNouveauDevis } from "@/quotes/etat-devis";
 import type { LigneDevis } from "@/quotes/par-etat";
 import { FormulaireClient, SORTES, type Saisie } from "./formulaire-client";
+import { auReseau } from "@/lib/au-reseau";
 
 // La fiche d'un client (lot 5) : appeler, écrire, ses coordonnées (modifier), ses notes, ses devis, et « Nouveau devis pour ce
 // client ». Corriger la fiche vaut pour les prochains devis ; un devis déjà fait garde le client tel qu'il l'a reçu.
@@ -37,7 +38,7 @@ export function FicheClient({ client, devis, jour, noms, pour }: { client: Clien
   function enregistrer(s: Saisie) {
     setErreur(null);
     demarrer(async () => {
-      const r = await modifierUnClient(client.id, s);
+      const r = await auReseau(() => modifierUnClient(client.id, s));
       if (r.error) return setErreur(r.error);
       setModifier(false);
       montrer(r.message ?? "Fiche enregistrée.");
