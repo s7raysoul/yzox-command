@@ -49,22 +49,31 @@ export type DeuxiemeAPoster = {
   } | null;
 };
 
+/** Un suivi terminé (la base : relance_postale_preparer refuse, l'impression et « postée » aussi) : rien à poster. */
+const SUIVI_TERMINE = ["gagne", "perdu"];
+
 /**
  * Les deuxièmes lettres en préparation (pas encore postées), pour une entreprise ou toutes ; liste vide si la lecture manque.
- * L'entreprise se filtre ici (la table n'en porte pas : c'est celle de la lettre).
+ * Jamais celle d'une lettre au suivi terminé (gagné ou perdu : quelqu'un qui a dit non). L'entreprise et le suivi se filtrent
+ * dans la requête (par la lettre jointe), AVANT la limite : la limite compte des lettres à poster de cette entreprise.
  */
 export async function lireDeuxiemesAPoster(supabase: Client, entreprise: string | null, max: number): Promise<DeuxiemeAPoster[]> {
+  if (max <= 0) return [];
   try {
-    const { data, error } = await brut(supabase)
+    let q = supabase
       .from("relances_postales")
       .select(
-        "id, rang, objet, texte, recipient_name, recipient_address, imprimee_le, draft:offer_drafts(project_id, company_id, companies(name, short_name), projects(title, description, nature, commune, project_analyses(summary)))",
+        "id, rang, objet, texte, recipient_name, recipient_address, imprimee_le, draft:offer_drafts!inner(project_id, company_id, outcome, companies(name, short_name), projects(title, description, nature, commune, project_analyses(summary)))",
       )
       .eq("statut", "preparation")
-      .order("prepare_le", { ascending: true })
-      .limit(max);
+      .or("outcome.is.null,outcome.not.in.(gagne,perdu)", { referencedTable: "draft" });
+    if (entreprise) q = q.eq("draft.company_id", entreprise);
+    const { data, error } = await q.order("prepare_le", { ascending: true }).limit(max);
     if (error) return [];
-    return ((data ?? []) as DeuxiemeAPoster[]).filter((r) => r.draft && (!entreprise || r.draft.company_id === entreprise));
+    // La même règle relue ici (une base qui n'aurait pas filtré la jointure ne fait jamais passer une lettre terminée).
+    return ((data ?? []) as unknown as (DeuxiemeAPoster & { draft: { outcome?: string | null } | null })[])
+      .filter((r) => r.draft && !SUIVI_TERMINE.includes(r.draft.outcome ?? "") && (!entreprise || r.draft.company_id === entreprise))
+      .map(({ draft, ...r }) => ({ ...r, draft: draft ? { project_id: draft.project_id, company_id: draft.company_id, companies: draft.companies, projects: draft.projects } : null }));
   } catch {
     return [];
   }
