@@ -1,7 +1,7 @@
 import { FileUp, LoaderCircle, PenLine, TriangleAlert } from "lucide-react";
-import { Bouton } from "@/kit/bouton";
+import { Bouton, BoutonLien } from "@/kit/bouton";
 import { Carte } from "@/kit/carte";
-import type { EtatDeLecture } from "./suivi-lecture";
+import { DEVIS_DISPARU, type EtatDeLecture } from "./suivi-lecture";
 
 // La carte de la lecture des plans sur la page d'un devis (maquette, écran 13) : ce qui se passe en mots simples, « Arrêter
 // la lecture » (en deux temps : les plans sont effacés), l'échec et la lecture interrompue avec leurs deux issues. Vue sans
@@ -100,5 +100,22 @@ export function CarteLecture({
         </div>
       </div>
     </Carte>
+  );
+}
+
+/** « Ce devis n'existe plus. » : annoncé aux lecteurs d'écran, avec le retour à la liste des devis. */
+export function DevisDisparu({ visible }: { visible: boolean }) {
+  return (
+    <div role="alert" className={visible ? "mx-4 mt-3 rounded-tuile bg-presse-fond px-4 py-3 text-presse" : "sr-only"}>
+      {visible && (
+        <>
+          <p className="text-courant font-bold">{DEVIS_DISPARU}</p>
+          <p className="text-second">Il a été supprimé : la lecture des plans ne se suit plus.</p>
+          <BoutonLien href="/chantiers?etape=devis" variante="secondaire" taille="compacte" className="mt-2">
+            Retour aux devis
+          </BoutonLien>
+        </>
+      )}
+    </div>
   );
 }

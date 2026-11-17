@@ -120,3 +120,60 @@ test("la carte ne redit pas son titre : la phrase du serveur sans son début qua
   // Jamais « ; » ni « ? » seuls en début de ligne.
   assert.match(ARRETER_CONFIRMATION, /lecture\u202f\? Les plans sont effacés\u202f;/);
 });
+
+test("le suivi ne tourne jamais en double : l'onglet qui revient pendant une interrogation n'en lance pas une seconde", async () => {
+  const { SuiviDeLecture: Suivi } = await import("./suivi-lecture");
+  const minuteurs: { f: () => void; ms: number }[] = [];
+  const horloge = { setTimeout: (f: () => void, ms: number) => minuteurs.push({ f, ms }) - 1, clearTimeout: () => {} };
+  let appels = 0;
+  let repondre: (e: EtatDeLecture) => void = () => {};
+  const suivi = new Suivi({
+    montre: "en_cours",
+    lire: () => {
+      appels += 1;
+      return new Promise<EtatDeLecture>((r) => (repondre = r));
+    },
+    cache: () => false,
+    surChangement: () => {},
+    horloge,
+  });
+  suivi.demarrer();
+  minuteurs[0].f(); // une interrogation part et tarde
+  suivi.reprendre(); // l'onglet revient pendant ce temps
+  suivi.reprendre();
+  assert.equal(appels, 1, "une seule interrogation à la fois");
+  repondre("en_cours");
+  await new Promise((r) => setImmediate(r));
+  assert.equal(minuteurs.length, 2, "un seul tour suivant programmé");
+  suivi.arreter();
+});
+
+test("le devis disparu : le suivi s'arrête et le dit, avec le retour à la liste ; une panne n'est pas une disparition", async () => {
+  const { DEVIS_DISPARU, tourDuServeur, SuiviDeLecture: Suivi } = await import("./suivi-lecture");
+  const { DevisDisparu } = await import("./lecture-vue");
+  assert.equal(tourDuServeur({ error: "Devis introuvable." }), "disparu");
+  assert.equal(tourDuServeur({ error: "Autre chose." }), null);
+  assert.equal(tourDuServeur({ lecture: { etat: "en_cours" } }), "en_cours");
+
+  const minuteurs: { f: () => void; ms: number }[] = [];
+  const horloge = { setTimeout: (f: () => void, ms: number) => minuteurs.push({ f, ms }) - 1, clearTimeout: () => {} };
+  let disparitions = 0;
+  let relus = 0;
+  const suivi = new Suivi({ montre: "en_cours", lire: async () => "disparu", cache: () => false, surChangement: () => (relus += 1), surDisparition: () => (disparitions += 1), horloge });
+  suivi.demarrer();
+  minuteurs[0].f();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(disparitions, 1);
+  assert.equal(relus, 0, "pas de relecture de la page d'un devis supprimé");
+  assert.equal(minuteurs.length, 1, "plus aucun tour");
+  suivi.reprendre();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(minuteurs.length, 1);
+
+  const html = renderToStaticMarkup(createElement(DevisDisparu, { visible: true }));
+  assert.ok(html.includes(DEVIS_DISPARU.replace(/'/g, "&#x27;")));
+  assert.match(html, /role="alert"/);
+  assert.match(html, /href="\/chantiers\?etape=devis"/);
+  assert.match(html, /Retour aux devis/);
+  assert.doesNotMatch(renderToStaticMarkup(createElement(DevisDisparu, { visible: false })), /existe plus/);
+});
