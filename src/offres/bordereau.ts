@@ -55,12 +55,12 @@ export function resumeBordereau(postes: readonly PosteVu[], total: number | null
 }
 
 /** « 5 prix et 2 pièces » ; « rien » s'il ne reste rien (colonnes prix_sans_valeur et pieces_manquantes de la lecture). */
-export function texteReste(prix: number, pieces: number, passages = 0): string | null {
+export function texteReste(prix: number, pieces: number, passages = 0, ou = "dans la lettre"): string | null {
   const parts = [
     prix > 0 ? `${prix} prix` : null,
     pieces > 0 ? `${pieces} ${pieces > 1 ? "pièces" : "pièce"}` : null,
     // Les passages de la lettre d'accompagnement (G9) : « 2 prix, 4 pièces et 1 passage dans la lettre ».
-    passages > 0 ? `${passages} ${passages > 1 ? "passages" : "passage"} dans la lettre` : null,
+    passages > 0 ? `${passages} ${passages > 1 ? "passages" : "passage"} ${ou}` : null,
   ].filter((p): p is string => Boolean(p));
   if (parts.length === 0) return null;
   return parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} et ${parts[parts.length - 1]}`;
@@ -84,11 +84,11 @@ export function gesteBordereau(etat: string | null | undefined, chiffre = false)
     case "non_remplissable":
       return chiffre
         ? "Chiffrez avec la feuille de travail, puis reportez les prix dans le bordereau vous-même."
-        : "Si vous l'avez en Excel, déposez-la ci-dessous ; sinon, les prix se reportent à la main dans le bordereau.";
+        : "Si vous l'avez en Excel, ajoutez-la ci-dessous ; sinon, les prix se reportent à la main dans le bordereau.";
     case "aucun_fichier":
-      return "Déposez la série de prix ci-dessous (Excel ou CSV).";
+      return "Ajoutez la série de prix ci-dessous (Excel ou CSV).";
     case "a_relancer":
-      return "Déposez de nouveau la série de prix ci-dessous : le chiffrage se refait.";
+      return "Ajoutez de nouveau la série de prix ci-dessous : le chiffrage se refait.";
     default:
       return null;
   }

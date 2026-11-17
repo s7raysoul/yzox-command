@@ -23,3 +23,19 @@ export function nomRetour(chemin: string): string {
 export function avecRetour(href: string, retour: string): string {
   return `${href}${href.includes("?") ? "&" : "?"}retour=${encodeURIComponent(retour)}`;
 }
+
+/**
+ * Les boutons d'une liste vide (« Lettres à imprimer » après « Oui, postée », étape 14) : revenir d'où l'on vient (le
+ * chantier, la lettre), et l'accueil quand on ne venait pas de là.
+ */
+export function boutonsListeVide(retour: { href: string; label: string }): { href: string; texte: string; principal: boolean }[] {
+  const accueil = { href: "/", texte: "Revenir à Aujourd'hui", principal: retour.href === "/" };
+  if (retour.href === "/") return [accueil];
+  // Venu d'une lettre : son chantier d'abord (la lettre postée y est suivie), puis la lettre.
+  const chantier = /^\/chantiers\/([^/?]+)\/lettre\//.exec(retour.href)?.[1];
+  return [
+    ...(chantier ? [{ href: `/chantiers/${chantier}`, texte: "Revenir au chantier", principal: true }] : []),
+    { href: retour.href, texte: `Revenir à ${retour.label}`, principal: !chantier },
+    accueil,
+  ];
+}

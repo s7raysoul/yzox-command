@@ -30,7 +30,7 @@ export function texteSuiteGarde(suite: SuiteGarde | null | undefined): string | 
     case "lettres_sans_destinataire":
       return "Une lettre par entreprise se prépare, chacune à son nom, mais on ne sait pas encore à qui l'envoyer : il faudra l'indiquer.";
     case "existe":
-      return "La lettre existe déjà : elle n'est pas refaite.";
+      return "Déjà préparée : rien n'est refait.";
     case "reecrite":
       return "La lettre existante n'avait jamais été modifiée : elle est réécrite avec la nouvelle mise en forme.";
     case "offre_reecrite":

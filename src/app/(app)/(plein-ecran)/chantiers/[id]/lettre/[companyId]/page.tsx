@@ -7,6 +7,7 @@ import { joinFr } from "@/app/(app)/tri/labels";
 import { gardePourEntreprise } from "@/offers/create";
 import { jamaisTouchee, type LettreLue } from "@/offers/reecriture";
 import { letterDocument } from "@/contacts/letters";
+import { avecLaCivilite } from "@/contacts/mise-en-page";
 import { requireUser } from "@/lib/auth";
 import { longDate, todayZurich } from "@/lib/format";
 import { displayHeading } from "@/lib/sentence-case";
@@ -19,7 +20,7 @@ import { lireTrou, type Trou } from "@/offers/holes";
 import { aideMemoireDe } from "@/offers/draft";
 import { empreinteLettre } from "@/offers/empreinte";
 import { coordonneesDansLeTexte, notesEncoreVraies, retirerSignatureDouble } from "@/lettres/passages";
-import { lienDeMessagerieLettre, lireReecritureDeLaLettre, relancerLettre } from "@/app/(app)/_lettres/actions";
+import { lienDeMessagerieLettre, lireAppelDeRelanceLettre, lireReecritureDeLaLettre, relancerLettre } from "@/app/(app)/_lettres/actions";
 import { etatRedactions } from "../../redactions";
 import { ENVOI_EN_COURS, etatEnvoi } from "@/offers/texte-envoi";
 import { CHAMPS_REPRIS, champCarteDuTrou, LIBELLES_CHAMP_LETTRE, lireTrace, TEXTE_EN_ATTENTE } from "@/offers/carte-lettres";
@@ -147,7 +148,9 @@ export default async function LettrePage({ params, searchParams }: Params) {
   const trousLettre = readiness?.holes_lettre ?? null;
   // La lettre postale telle que le PDF la met en page (même découpe : en-tête, destinataire, lieu et date, objet, paragraphes,
   // signature) ; elle est lue, jamais réécrite.
-  const postale = letterDocument(company, { name: draft.recipient_name, address: draft.recipient_address }, contenu.cover_letter, null, new Date());
+  const communesDuChantier = project.commune ? [project.commune] : [];
+  // Une lettre partie se montre à sa date d'envoi (vu au navigateur, étape 14 : « Postée le 5 novembre », datée du jour).
+  const postale = letterDocument(company, { name: draft.recipient_name, address: draft.recipient_address }, contenu.cover_letter, null, draft.sent_at ? new Date(draft.sent_at) : new Date());
   const enSuspens = etatEnvoi(draft);
   const destinataireEmail = draft.recipient_email?.trim() || null;
   const tel = canal === "telephone" ? gesteHorsEmail(draft, ancien) : null;
@@ -182,6 +185,8 @@ export default async function LettrePage({ params, searchParams }: Params) {
   // Une lettre de l'ancienne version, jamais modifiée, d'un chantier pas encore gardé pour l'entreprise : la carte ne la touche
   // pas, elle sera réécrite au « Garder » (règles du développeur : jamaisTouchee, gardePourEntreprise).
   const attenteAuGarder = ouverte && jamaisTouchee(draft as unknown as LettreLue) ? !(await gardePourEntreprise(supabase, project.id, company.id)) : false;
+  // L'appel de relance d'une lettre partie (postée, envoyée, ou un premier appel) : lireAppelDeRelanceLettre du développeur.
+  const appelDeRelance = draft.sent_at ? await lireAppelDeRelanceLettre(draft.id).catch(() => null) : null;
   const partieParEmail = draft.sent_at && !enSuspens && draft.sent_via !== "courrier" && draft.sent_via !== "telephone" && canal !== "courrier" && canal !== "telephone";
   const relanceLue = partieParEmail ? await relancerLettre(draft.id).catch(() => null) : null;
   // La réécriture au « Garder » (décision du 16.11.2026) : en cours (dernière tâche « draft » de l'entreprise, reecrire), ou
@@ -218,12 +223,14 @@ export default async function LettrePage({ params, searchParams }: Params) {
       telephone: draft.recipient_phone?.trim() || null,
       adresse: (draft.recipient_address ?? "").split("\n").map((l) => l.trim()).filter(Boolean),
     },
-    mail: { objet: contenu.email_subject, corps: contenu.email_body, signature: signatureBlock(company) },
+    // L'aperçu « telle qu'elle partira » applique la civilité choisie (« Madame Dupont, », la politesse suit) : la mise en page
+    // du développeur (avecLaCivilite), le texte gardé ne change pas.
+    mail: { objet: contenu.email_subject, corps: avecLaCivilite(contenu.email_body, draft.recipient_name, draft.recipient_civilite, communesDuChantier), signature: signatureBlock(company) },
     postale: {
       entete: { nom: postale.companyName, lignes: postale.companyLines },
       destinataire: postale.recipientLines,
       lieuDate: postale.place,
-      lettre: contenu.cover_letter,
+      lettre: avecLaCivilite(contenu.cover_letter, draft.recipient_name, draft.recipient_civilite, communesDuChantier),
       signature: postale.signature,
     },
     trous,
@@ -255,7 +262,17 @@ export default async function LettrePage({ params, searchParams }: Params) {
         [...contenu.internal_notes, ...contenu.missing_info].filter((n) => n.trim()),
         {
           textes: [contenu.email_subject, contenu.email_body, contenu.cover_letter],
-          carte: { telephone: company.phone, email: company.email, signataire: company.signatory_name, fonction: company.signatory_role, localite: company.base_locality, adresse: company.address },
+          carte: {
+            telephone: company.phone,
+            email: company.email,
+            signataire: company.signatory_name,
+            fonction: company.signatory_role,
+            localite: company.base_locality,
+            adresse: company.address,
+            // La raison sociale remplie sur la carte ferme la note qui la demandait (étape 14, N2).
+            raisonSociale: company.legal_name,
+          },
+          partie: Boolean(draft.sent_at),
           destinataire: { email: draft.recipient_email, nom: draft.recipient_name, adresse: draft.recipient_address, telephone: draft.recipient_phone },
         },
       ),
@@ -278,6 +295,17 @@ export default async function LettrePage({ params, searchParams }: Params) {
             // Une visite notée : sa date, à la place de la relance (G5).
             visite: draft.outcome === "visite" ? (draft.next_action_on ? jourLong(draft.next_action_on) : "") : null,
             reponse: draft.outcome && draft.outcome !== "en_attente" ? draft.outcome : null,
+            // « Sa réponse ? » sur la lettre aussi (étape 14, G3), avec le suivi existant (SaReponse : updateOutcome).
+            suivi: {
+              jour: today,
+              relance: draft.next_action_on,
+              outcome: draft.outcome,
+              note: draft.outcome_note,
+              montant: draft.outcome_amount,
+              // « L'appeler » (étape 14) : le numéro (du destinataire, sinon de l'architecte) et l'aide-mémoire, lus par le développeur.
+              telephone: appelDeRelance && !("error" in appelDeRelance) ? appelDeRelance.telephone : null,
+              aideMemoire: appelDeRelance && !("error" in appelDeRelance) ? appelDeRelance.aideMemoire : null,
+            },
           }
         : null,
     enSuspens: enSuspens ? { etat: enSuspens, destinataire: draft.recipient_email, reserveLe: draft.sent_at } : null,
