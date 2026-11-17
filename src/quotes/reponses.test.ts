@@ -260,3 +260,40 @@ test("« Annuler » après « Question traitée » : la question redevient en at
   assert.deepEqual(await rouvrirQuestion(fausseBase(t), M), { error: REPONSE_DEJA_PARTIE });
   assert.equal(typeof t.quote_messages[0].handled_at, "string");
 });
+
+test("« Annuler » de « Question traitée » qui se croise avec l'envoi d'une réponse : la question reste traitée", async () => {
+  const { REPONSE_DEJA_PARTIE, rouvrirQuestion } = await import("./reponses");
+  // 1. La réponse est réservée entre la lecture et l'écriture de « Annuler » : la marque revient telle qu'elle était.
+  const t = tables();
+  await marquerTraitee(fausseBase(t), "u1", M);
+  const marque = t.quote_messages[0].handled_at;
+  await preparerReponse(fausseBase(t), "u1", M, "Bonjour. (Essai)");
+  const base = fausseBase(t) as unknown as { from: (table: string) => Record<string, unknown> };
+  let lectures = 0;
+  const croisee = {
+    from(table: string) {
+      const b = base.from(table);
+      if (table !== "quote_message_replies") return b;
+      const lire = b.maybeSingle as () => Promise<unknown>;
+      // L'envoi réserve la réponse juste après la première lecture de « Annuler ».
+      b.maybeSingle = async () => {
+        const r = await lire();
+        if (++lectures === 1) Object.assign(t.quote_message_replies[0], { status: "envoye", send_error: "ENVOI_EN_COURS" });
+        return r;
+      };
+      return b;
+    },
+  } as never;
+  assert.deepEqual(await rouvrirQuestion(croisee, M), { error: REPONSE_DEJA_PARTIE });
+  assert.deepEqual([t.quote_messages[0].handled_at, t.quote_messages[0].handled_by], [marque, "u1"]);
+
+  // 2. La réponse part pendant que « Annuler » lit : l'envoi réécrit toujours la marque, la marque lue ne vaut plus.
+  const t2 = tables();
+  await marquerTraitee(fausseBase(t2), "u1", M);
+  const avant = String(t2.quote_messages[0].handled_at);
+  await new Promise((r) => setTimeout(r, 5));
+  await preparerReponse(fausseBase(t2), "u1", M, "Bonjour. (Essai)");
+  await envoyerReponse(fausseBase(t2, { session: true }), "u2", R, { envoyer: async () => undefined, ouvert: true, admin: fausseBase(t2), boite: BOITE });
+  assert.notEqual(t2.quote_messages[0].handled_at, avant);
+  assert.equal(t2.quote_messages[0].handled_by, "u2");
+});
