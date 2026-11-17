@@ -852,6 +852,22 @@ export function relancesGeste(count: number): Geste | null {
 }
 
 /**
+ * Les lettres et offres à relancer : le nombre de lignes de la famille « à relancer » de « Vos lettres et offres », la liste que
+ * le geste ouvre (relances préparées, dates de relance arrivées, rappels, relances par la poste). Remplace relancesGeste dès que
+ * ce nombre est lu (PlanInput.aRelancer) : un seul nombre par sujet.
+ */
+export function aRelancerGeste(count: number): Geste | null {
+  if (count <= 0) return null;
+  return {
+    ...base("relances", "relances"),
+    title: `Relancez ${count} ${plural(count, "lettre ou offre", "lettres et offres")}`,
+    shortLabel: `${count} ${plural(count, "lettre ou offre à relancer", "lettres et offres à relancer")}`,
+    detail: "Relances préparées, dates de relance arrivées et rappels. Rien ne part sans votre accord.",
+    primary: { label: "Voir les lettres à relancer", href: "/lettres-et-offres?famille=a_relancer" },
+  };
+}
+
+/**
  * Lettres prêtes (day_counts.drafts_letters_ready, draft_readiness.letter_ready : zéro trou, Word compris). Une offre
  * n'exige pas de destinataire (le Word n'en a pas) : le détail ne le promet pas.
  */
@@ -969,6 +985,12 @@ export type PlanInput = {
    * suivi de leur devis (Chantiers › Devis › À relancer), pas dans « Relisez N relances » (lettres et offres). Absent : 0.
    */
   relancesDeDevis?: number;
+  /**
+   * Les lignes de la famille « à relancer » de « Vos lettres et offres », de la même portée (la lecture de la base, migration
+   * 20261117520000, pas encore posée). Donné (même 0), le geste des relances dit ce nombre (aRelancerGeste) à la place des
+   * relances préparées. Absent ou null : les relances préparées (relancesGeste), comme aujourd'hui.
+   */
+  aRelancer?: number | null;
 };
 
 /** Toutes les choses à faire du jour, classées (la première est « Maintenant »). */
@@ -1018,7 +1040,9 @@ export function buildGestures(input: PlanInput): Geste[] {
     // Avec une entreprise, la carte ne regarde qu'elle (« Complétez la carte de MS Charpente et Couverture »).
     feuilleGeste(input.entreprise ? input.companies.filter((c) => c.id === input.entreprise) : input.companies, input.counts, ctx),
     triGeste(input.tri, input.counts),
-    relancesGeste(Math.max(0, input.counts.followups_to_validate - (input.relancesDeDevis ?? 0))),
+    typeof input.aRelancer === "number"
+      ? aRelancerGeste(input.aRelancer)
+      : relancesGeste(Math.max(0, input.counts.followups_to_validate - (input.relancesDeDevis ?? 0))),
     brouillonsGeste(input.counts.drafts_letters_ready),
     questionsGeste(input.counts.drafts_questions_ready),
     documentsGeste(input.documents, ctx),

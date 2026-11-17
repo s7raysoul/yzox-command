@@ -1105,3 +1105,33 @@ test("relances : « Relisez N relances » ne compte que les lettres et les offre
   assert.equal(deux.primary.href, "/lettres-et-offres?famille=a_relancer");
   assert.equal(relances(2)?.title, "Relisez 2 relances");
 });
+
+test("lettres à relancer : une fois lu, le nombre de la liste ouverte remplace les relances préparées (un seul nombre par sujet)", () => {
+  const input = (aValider: number, aRelancer?: number | null) => ({
+    today: TODAY,
+    counts: counts({ followups_to_validate: aValider }),
+    tri: tri(0, 0),
+    companies: COMPANIES,
+    letters: LETTERS,
+    rows: [],
+    quotes: [],
+    envois: [],
+    messages: [],
+    ready: [],
+    documents: [],
+    entreprise: null,
+    aRelancer,
+  });
+  const relances = (aValider: number, aRelancer?: number | null) => buildGestures(input(aValider, aRelancer)).filter((g) => g.kind === "relances");
+  const quatre = relances(2, 4);
+  assert.equal(quatre.length, 1);
+  assert.equal(quatre[0].title, "Relancez 4 lettres et offres");
+  assert.equal(quatre[0].shortLabel, "4 lettres et offres à relancer");
+  assert.equal(quatre[0].primary.href, "/lettres-et-offres?famille=a_relancer");
+  assert.equal(relances(0, 1)[0].title, "Relancez 1 lettre ou offre");
+  // La liste est vide : pas de geste, même avec une relance préparée.
+  assert.deepEqual(relances(3, 0), []);
+  // Pas encore lu : « Relisez N relances », comme aujourd'hui.
+  assert.equal(relances(2, null)[0].title, "Relisez 2 relances");
+  assert.equal(relances(2)[0].title, "Relisez 2 relances");
+});
