@@ -151,3 +151,11 @@ test("mineurs : poste neuf commencé protégé en quittant, pas de pile de poste
   // « Pour ce devis » refermé après une frappe : enregistré, pas perdu en silence.
   assert.match(pour, /onFermer=\{\(\) => \(change \? enregistrer\(\) : onFermer\(\)\)\}/);
 });
+
+test("abandonner un devis pas encore envoyé : proposé dans « ⋯ », dit « Abandonné : classé perdu », et « Le remettre en cours » le ramène", async () => {
+  const { phrasePerdu } = await import("@/quotes/etat-devis");
+  assert.match(ecran, /\(etat === "a_finir" \|\| etat === "envoye" \|\| etat === "a_relancer"\) && !envoi\.enSuspens && \(\n\s*<Option icone=\{Archive\} titre="Abandonner ce devis"/);
+  assert.equal(phrasePerdu(false, "Projet arrêté"), "Abandonné : classé perdu. Raison : Projet arrêté.");
+  // Le bouton de la barre d'un devis perdu jamais parti (sentAt nul) : il n'attend plus l'envoi.
+  assert.doesNotMatch(ecran, /remettre=\{devis\.sentAt \?/);
+});
