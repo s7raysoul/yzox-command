@@ -70,28 +70,31 @@ test("lecture par état : listes et nombres d'une seule lecture, par entreprise 
       devis("q5", C2, { outcome: "perdu", outcome_updated_at: "2026-11-13T10:00:00Z", lost_reason: "Le client a choisi un autre carreleur (Essai)" }),
       devis("q6", C2, { ...sent, version: 2 }),
       devis("q7", C2, { ...sent }),
+      // À relancer et avec une question : un seul devis à traiter, pas deux.
+      devis("q8", C2, { ...sent, next_action_on: "2026-11-16" }),
     ],
     quote_send_reservations: [{ quote_id: "q7", reserved_at: "2026-11-17T08:00:00Z" }],
     follow_ups: [],
-    quote_messages: [{ quote_id: "q3", handled_at: null }, { quote_id: "q3", handled_at: null }],
+    quote_messages: [{ quote_id: "q3", handled_at: null }, { quote_id: "q3", handled_at: null }, { quote_id: "q8", handled_at: null }],
   };
   const { client } = fausseBase(tables);
   const r = await lireLesDevisParEtat(client, { maintenant: new Date("2026-11-17T09:00:00Z") });
-  assert.deepEqual(r.nombres, { a_finir: 3, a_relancer: 1, envoye: 1, signe: 1, perdu: 1, questions: 1, envoisAConfirmer: 1 });
+  // aTraiter : q1, q6, q7 (À finir), q2, q8 (À relancer, q8 avec une question, compté une fois), q3 (envoyé avec une question).
+  assert.deepEqual(r.nombres, { a_finir: 3, a_relancer: 2, envoye: 1, signe: 1, perdu: 1, aTraiter: 6, questions: 2, envoisAConfirmer: 1 });
   assert.deepEqual(
     r.listes.a_finir.map((l) => [l.id, l.aFinir]).sort(),
     [["q1", "prix_manquant"], ["q6", "a_renvoyer"], ["q7", "envoi_non_confirme"]],
   );
   const q3 = r.listes.envoye[0];
   assert.deepEqual([q3.id, q3.titre, q3.client, q3.lieu, q3.questions, q3.montantTTC], ["q3", "Balcons (Essai)", "(Essai) Client", "Corcelles (Essai)", 2, 1081]);
-  assert.equal(r.listes.a_relancer[0].lieu, "Le Landeron");
+  assert.deepEqual(r.listes.a_relancer.map((l) => l.lieu), ["Le Landeron", "Le Landeron"]);
   assert.deepEqual([r.listes.signe[0].signePar, r.listes.signe[0].montantTTC], ["(Essai) Client", 1081]);
   // La raison d'un abandon est rendue avec le devis perdu (et seulement lui).
   assert.equal(r.listes.perdu[0].raisonPerte, "Le client a choisi un autre carreleur (Essai)");
   assert.equal(r.listes.envoye[0].raisonPerte, null);
 
   const seule = await lireLesDevisParEtat(fausseBase(tables).client, { companyId: C1, maintenant: new Date("2026-11-17T09:00:00Z") });
-  assert.deepEqual(seule.nombres, { a_finir: 1, a_relancer: 1, envoye: 1, signe: 0, perdu: 0, questions: 1, envoisAConfirmer: 0 });
+  assert.deepEqual(seule.nombres, { a_finir: 1, a_relancer: 1, envoye: 1, signe: 0, perdu: 0, aTraiter: 3, questions: 1, envoisAConfirmer: 0 });
 });
 
 test("lecture par état : une lecture manquée est dite (erreur), jamais prise pour « aucun devis »", async () => {

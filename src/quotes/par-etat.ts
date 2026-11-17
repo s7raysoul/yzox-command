@@ -84,7 +84,13 @@ export type DevisParEtat = {
    */
   erreur: string | null;
   listes: Record<EtatDuDevis, LigneDevis[]>;
-  nombres: Record<EtatDuDevis, number> & { questions: number; envoisAConfirmer: number };
+  /**
+   * Des devis, jamais des chantiers. Un nombre par état (chaque devis dans un seul état : on peut les additionner). Pour la
+   * carte « Vos devis », un seul nombre : `aTraiter`, les devis qui demandent un geste (À finir, À relancer, et les envoyés
+   * qui ont une question), chacun compté une fois. `questions` et `envoisAConfirmer` sont des détails déjà comptés dans
+   * leur état et dans `aTraiter` : ne pas les ajouter à un autre nombre.
+   */
+  nombres: Record<EtatDuDevis, number> & { aTraiter: number; questions: number; envoisAConfirmer: number };
 };
 
 const COLONNES =
@@ -201,6 +207,7 @@ export async function lireLesDevisParEtat(
       envoye: listes.envoye.length,
       signe: listes.signe.length,
       perdu: listes.perdu.length,
+      aTraiter: listes.a_finir.length + listes.a_relancer.length + listes.envoye.filter((l) => l.questions > 0).length,
       questions: enCours.filter((l) => l.questions > 0).length,
       envoisAConfirmer: listes.a_finir.filter((l) => l.aFinir === "envoi_non_confirme").length,
     },

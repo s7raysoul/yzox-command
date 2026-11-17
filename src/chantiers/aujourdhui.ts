@@ -407,16 +407,18 @@ export function phraseDuMatin(d: DonneesPhrase): Phrase[] {
     );
   }
 
+  // Ces deux nombres viennent du rail : ils comptent des chantiers (lignes), pas des devis (« Vos devis » compte les devis).
+  // La phrase le dit : « 3 chantiers ont un devis à envoyer », jamais « 3 devis » pour un compte de chantiers.
   if (c.devisAEnvoyer > 0) {
     const n = c.devisAEnvoyer;
     const client = n === 1 ? nomClient(d.clientDevisAEnvoyer) : null;
     phrases.push(
       secondaire(
         n > 1
-          ? [{ texte: `${nombreDebut(n)} devis`, fort: true }, { texte: " attendent d'être envoyés." }]
+          ? [{ texte: `${nombreDebut(n)} chantiers`, fort: true }, { texte: " ont un devis à envoyer." }]
           : client
             ? [{ texte: "Le devis de " }, { texte: client, fort: true, nom: true }, { texte: " attend d'être envoyé." }]
-            : [{ texte: "1 devis", fort: true }, { texte: " attend d'être envoyé." }],
+            : [{ texte: "1 chantier", fort: true }, { texte: " a un devis à envoyer." }],
       ),
     );
   }
@@ -429,10 +431,10 @@ export function phraseDuMatin(d: DonneesPhrase): Phrase[] {
     phrases.push(
       secondaire(
         n > 1
-          ? [{ texte: `${nombreDebut(n)} devis`, fort: true }, { texte: " ont des prix à compléter." }]
+          ? [{ texte: `${nombreDebut(n)} chantiers`, fort: true }, { texte: " ont un devis avec des prix à compléter." }]
           : client
             ? [{ texte: "Le devis de " }, { texte: client, fort: true, nom: true }, { texte: ` a ${prix}.` }]
-            : [{ texte: "1 devis", fort: true }, { texte: ` a ${prix}.` }],
+            : [{ texte: "1 chantier", fort: true }, { texte: ` a un devis avec ${prix}.` }],
       ),
     );
   }

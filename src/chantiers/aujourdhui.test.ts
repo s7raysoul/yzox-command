@@ -145,7 +145,7 @@ test("accords pour 0, 1, 21, 71, 80, 81, 100", () => {
   for (const n of [21, 71, 80, 81, 100]) {
     assert.equal(phrase({ aTrier: n }), `${n} nouveaux chantiers sont à trier.`);
     assert.equal(phrase({ enAttenteInfos: n }), `${n} lettres et offres sont bloquées : il manque à qui écrire ou une information.`);
-    assert.equal(phrase({ devisAEnvoyer: n }), `${n} devis attendent d'être envoyés.`);
+    assert.equal(phrase({ devisAEnvoyer: n }), `${n} chantiers ont un devis à envoyer.`);
     assert.equal(phrase({ relances: n }), `${n} relances sont à faire.`);
     assert.equal(phrase({ enBloc: n }), `Rien ne presse aujourd'hui. ${n} chantiers peuvent être mis de côté d'un coup.`);
   }
@@ -218,15 +218,18 @@ test("phrase du matin : ce qui presse et ce qui est prêt est en gras ; sans l'e
   assert.deepEqual(phrases.map((p) => p.filter((m) => m.fort).map((m) => m.texte)), [["1 offre"], ["2 nouveaux chantiers"], ["2 lettres"]]);
   const seules = phraseDuMatin({ jour: JOUR, chiffres: { ...ZERO, devisACompleter: 1, enAttenteInfos: 2 }, aRelire: null, enAttente: null });
   assert.deepEqual(seules.map((p) => Boolean(p.secondaire)), [false, true]);
-  assert.equal(texteDe(seules), "2 lettres et offres sont bloquées : il manque à qui écrire ou une information. 1 devis a 1 prix à compléter.");
+  assert.equal(texteDe(seules), "2 lettres et offres sont bloquées : il manque à qui écrire ou une information. 1 chantier a un devis avec 1 prix à compléter.");
 });
 
 test("phrase du matin : pas de phrase pour un zéro, singuliers justes", () => {
   assert.equal(phrase({ aRelire: 1 }, { aRelire: { lettres: 0, offres: 1 } }), "1 offre est prête à relire et envoyer.");
   assert.equal(phrase({ enAttenteInfos: 1 }, { enAttente: { lettres: 1, offres: 0 } }), "1 lettre est bloquée : il manque à qui écrire ou une information.");
   assert.equal(phrase({ devisAEnvoyer: 1 }, { clientDevisAEnvoyer: "[Essai] Marie Exemple" }), "Le devis de [Essai] Marie Exemple attend d'être envoyé.");
-  assert.equal(phrase({ devisAEnvoyer: 3 }), "3 devis attendent d'être envoyés.");
-  assert.equal(phrase({ devisACompleter: 1 }, { devisACompleter: { client: null, prix: 2 } }), "1 devis a 2 prix à compléter.");
+  // Le rail compte des chantiers : la phrase dit « chantiers », pas « devis » (« Vos devis » compte les devis).
+  assert.equal(phrase({ devisAEnvoyer: 3 }), "3 chantiers ont un devis à envoyer.");
+  assert.equal(phrase({ devisAEnvoyer: 1 }), "1 chantier a un devis à envoyer.");
+  assert.equal(phrase({ devisACompleter: 1 }, { devisACompleter: { client: null, prix: 2 } }), "1 chantier a un devis avec 2 prix à compléter.");
+  assert.equal(phrase({ devisACompleter: 2 }), "2 chantiers ont un devis avec des prix à compléter.");
   assert.equal(phrase({ relances: 2 }), "2 relances sont à faire.");
   assert.equal(phrase({ questionsAEnvoyer: 2, questionsProchainDelai: "2026-11-16" }), "Les questions de 2 offres sont à poser, les premières d'ici demain.");
   assert.equal(phrase({ questionsAEnvoyer: 1, questionsProchainDelai: null }), "Les questions d'une offre sont prêtes à poser.");
