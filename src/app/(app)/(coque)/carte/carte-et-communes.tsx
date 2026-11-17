@@ -23,6 +23,7 @@ export function CarteEtCommunes({
   days,
   communes,
   entreprise = null,
+  toutes = false,
 }: {
   data: MapData;
   base: MapBase | null;
@@ -32,6 +33,8 @@ export function CarteEtCommunes({
   communes: AreaMark[];
   /** L'entreprise du lien de la carte (?entreprise=), gardée dans la liste d'une commune. */
   entreprise?: string | null;
+  /** « Toutes » est choisi (aucune entreprise montrée) : la légende le dit. */
+  toutes?: boolean;
 }) {
   const [vers, setVers] = useState<{ lat: number; lon: number; cle: number } | null>(null);
   // La commune touchée : la carte s'y rend, et sa liste complète (tous ses chantiers, Chantiers) se propose dessous.
@@ -44,7 +47,7 @@ export function CarteEtCommunes({
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-3.5 lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-5">
       <div className="flex min-w-0 flex-col gap-3.5">
-        <MapLoader data={data} base={base} focus={focus} today={today} days={days} vers={vers} />
+        <MapLoader data={data} base={base} focus={focus} today={today} days={days} vers={vers} toutes={toutes} />
         {/* La commune touchée, au téléphone : sa liste se propose juste sous la carte, là où l'écran vient de remonter (au bas
             de la liste des communes, elle restait hors de vue). */}
         {lienListe && <Carte className="lg:hidden">{lienListe}</Carte>}

@@ -12,7 +12,7 @@ import { useAffichage } from "@/app/(app)/shell/coque";
 import { aLaCommune } from "@/chantiers/commune";
 import { titreChantier } from "./actions";
 import { nomCommune } from "./phrases";
-import { depuisTuple, etatPoint, notePoint, tonPoint, type PointCarte } from "./points";
+import { depuisTuple, etatPoint, noteAvecToutes, notePoint, tonPoint, type PointCarte } from "./points";
 import type { MapBase, MapData, MapFocus } from "./types";
 
 // Carte nationale grise de swisstopo (WMTS, projection web) : utilisation libre avec la mention « © swisstopo ».
@@ -122,6 +122,7 @@ export default function ProjectMap({
   today,
   days,
   vers = null,
+  toutes = false,
 }: {
   data: MapData;
   base: MapBase | null;
@@ -130,6 +131,8 @@ export default function ProjectMap({
   days: number;
   /** Une commune touchée dans la liste à côté : la carte s'y rend (zoom des points). cle : un nouvel appui sur la même commune. */
   vers?: { lat: number; lon: number; cle: number } | null;
+  /** « Toutes » est choisi : la légende dit que la note est la meilleure des entreprises. */
+  toutes?: boolean;
 }) {
   // Après un changement d'Affichage, refresh() rend les mêmes données dans de nouveaux objets : la carte (fond compris) ne se
   // reconstruit que si leur contenu change, pas une seconde fois après le dessin optimiste.
@@ -317,17 +320,18 @@ export default function ProjectMap({
         aria-label="Carte des chantiers"
         className="project-map isolate h-[60vh] min-h-[360px] w-full scroll-mt-4 overflow-hidden rounded-carte shadow-carte lg:h-[70vh] lg:min-h-[480px]"
       />
-      <MapLegend level={level} days={days} base={base} />
+      <MapLegend level={level} days={days} base={base} toutes={toutes} />
     </div>
   );
 }
 
 /** Légende sous la carte : les points dès le zoom 12, sinon la lecture des marques. */
-function MapLegend({ level, days, base }: { level: Level; days: number; base: MapBase | null }) {
+function MapLegend({ level, days, base, toutes }: { level: Level; days: number; base: MapBase | null; toutes: boolean }) {
   const item = "inline-flex items-center gap-2";
   return (
     <div className="space-y-2 px-1 text-second text-encre-2">
       <p>Chantiers publiés depuis {days} jours, avec leur position.</p>
+      {noteAvecToutes(toutes) && <p>{noteAvecToutes(toutes)}</p>}
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
         {level === "points" ? (
           <>

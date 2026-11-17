@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { depuisTuple, entreprisesCarte, etatPoint, lirePoint, marquesCommunes, NOTES_CARTE, notePoint, tonPoint, versTuple } from "./points";
+import { depuisTuple, entreprisesCarte, noteAvecToutes, etatPoint, lirePoint, marquesCommunes, NOTES_CARTE, notePoint, tonPoint, versTuple } from "./points";
 
 // La Carte parle comme le reste : note de 0 à 5, étape, sortie des listes (map_points de la migration 20261117300000).
 
@@ -68,4 +68,9 @@ test("« Toutes » envoie null à map_points, une entreprise [son id], jamais un
 
 test("le filtre de note dit qu'il ne cache que les nouveaux mal notés", () => {
   assert.deepEqual(NOTES_CARTE.map((n) => n.texte), ["Cacher les nouveaux notés moins de 4", "Cacher les nouveaux notés moins de 5"]);
+});
+
+test("avec « Toutes », la légende dit que la note est la meilleure des entreprises", () => {
+  assert.equal(noteAvecToutes(true), "Avec toutes les entreprises, la note est la meilleure des cinq : choisissez une entreprise pour voir la sienne.");
+  assert.equal(noteAvecToutes(false), null);
 });
