@@ -314,12 +314,15 @@ export async function deleteQuote(quoteId: string, retour?: string | null): Prom
   if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
   const { data: quote } = await supabase
     .from("quotes")
-    .select("company_id, plans_folder, project_id, accepted_at, outcome")
+    .select("company_id, plans_folder, project_id, accepted_at, outcome, sent_at")
     .eq("id", quoteId)
     .maybeSingle();
   if (!quote) return { error: "Devis introuvable." };
-  // Devis signé (en ligne, sur papier) ou noté gagné à la main : la preuve ne disparaît jamais (la base refuse aussi, YZ010).
-  const refus = refusSuppression(quote);
+  // Déjà parti un jour (journal des envois) : il s'abandonne. Lecture manquée : on ne supprime pas à l'aveugle.
+  const { count: envois, error: journal } = await supabase.from("quote_envois").select("id", { count: "exact", head: true }).eq("quote_id", quoteId);
+  if (journal) return { error: "Suppression impossible pour le moment. Réessayez." };
+  // Devis signé (en ligne, sur papier), noté gagné ou déjà envoyé : il ne disparaît pas (la base refuse aussi, YZ010).
+  const refus = refusSuppression(quote, (envois ?? 0) > 0);
   if (refus) return { error: refus };
 
   const { error } = await supabase.from("quotes").delete().eq("id", quoteId);

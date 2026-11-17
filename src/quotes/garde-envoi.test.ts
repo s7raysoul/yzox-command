@@ -82,8 +82,8 @@ test("« Supprimer ce devis » : refusé pour un devis signé (en ligne, sur pap
   const { join } = await import("node:path");
   const source = readFileSync(join(process.cwd(), "src/app/(app)/(coque)/entreprises/[id]/devis/actions.ts"), "utf8");
   const action = source.slice(source.indexOf("export async function deleteQuote("));
-  assert.match(action, /accepted_at, outcome"/);
-  assert.ok(action.indexOf("refusSuppression(quote)") < action.indexOf('.delete().eq("id", quoteId)'));
+  assert.match(action, /accepted_at, outcome, sent_at"/);
+  assert.ok(action.indexOf("refusSuppression(quote, ") < action.indexOf('.delete().eq("id", quoteId)'));
 });
 
 test("N3 : estSigne voit la signature sur papier ; le Suivi garde « Gagné » pour un devis signé en ligne ou sur papier", async () => {
@@ -105,4 +105,19 @@ test("N3 : estSigne voit la signature sur papier ; le Suivi garde « Gagné » p
   assert.match(action, /accepted_version, signed_on_paper_on"/);
   const envoi = readFileSync(join(process.cwd(), "src/followups/send.ts"), "utf8");
   assert.match(envoi, /quote\.signed_on_paper_on != null\)\) return "Le client a signé ce devis : relance caduque\."/);
+});
+
+test("« Supprimer ce devis » : un devis déjà parti chez un client (sent_at, ou une ligne du journal) s'abandonne ; seul un devis jamais envoyé se supprime", async () => {
+  const { DEVIS_ENVOYE_SUPPRESSION, refusSuppression } = await import("./garde-envoi");
+  const jamais = { accepted_at: null, signed_on_paper_on: null, outcome: null, sent_at: null };
+  assert.equal(refusSuppression(jamais), null);
+  assert.equal(refusSuppression({ ...jamais, sent_at: "2026-11-10T10:00:00Z", outcome: "devis" }), DEVIS_ENVOYE_SUPPRESSION);
+  assert.equal(refusSuppression({ ...jamais, outcome: "perdu" }, true), DEVIS_ENVOYE_SUPPRESSION);
+  assert.equal(DEVIS_ENVOYE_SUPPRESSION, "Ce devis est parti chez le client : abandonnez-le (il reste dans Perdus avec sa raison).");
+  const { readFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const source = readFileSync(join(process.cwd(), "src/app/(app)/(coque)/entreprises/[id]/devis/actions.ts"), "utf8");
+  const action = source.slice(source.indexOf("export async function deleteQuote("));
+  assert.ok(action.indexOf('from("quote_envois")') < action.indexOf('.delete().eq("id", quoteId)'));
+  assert.match(action, /refusSuppression\(quote, \(envois \?\? 0\) > 0\)/);
 });
