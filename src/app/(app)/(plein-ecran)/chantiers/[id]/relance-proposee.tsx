@@ -12,7 +12,7 @@ import { Panneau } from "@/kit/panneau";
 import { ignoreFollowUp, markFollowUpSent, saveFollowUp } from "@/app/(app)/_lettres/relance-actions";
 import { relancerLettre } from "@/app/(app)/_lettres/actions";
 import { suiteDuRefus } from "@/followups/apres-coup";
-import { champsDeLaRelance, gesteDeLaRelance, messageApres, SAISIE_GARDEE, saisieACopier, suivreLaRelance, type ChampsRelance } from "./relance-gestes";
+import { adresseAReprendre, champsDeLaRelance, gesteDeLaRelance, messageApres, SAISIE_GARDEE, saisieACopier, suivreLaRelance, type ChampsRelance } from "./relance-gestes";
 
 // La relance proposée d'une lettre ou d'une offre partie par e-mail (lot 8, point 2), partagée par les deux écrans : elle se lit,
 // se corrige, part d'ici sur un geste confirmé (relancerLettre, réservée avant l'e-mail : jamais deux fois) ou par la
@@ -29,6 +29,8 @@ export type RelanceVue = {
   raison: string | null;
   direct: { de: string | null } | null;
   lienMessagerie: { href: string; copyText: string | null } | null;
+  /** L'adresse e-mail de la lettre (« À qui ») : « Reprendre l'adresse de la lettre » la met dans le champ Destinataire. */
+  adresseDeLaLettre?: string | null;
 };
 export type SuspensVu = { id: string; etat: "en_cours" | "non_confirme" };
 
@@ -136,6 +138,7 @@ export function RelanceProposee({ draftId, relance: r, className = "mx-3 mt-3 lg
   const [gardee, setGardee] = useState(false);
   const [pending, startTransition] = useTransition();
   const geste = gesteDeLaRelance(r);
+  const reprendre = adresseAReprendre(r.adresseDeLaLettre, destinataire);
 
   function enregistrer() {
     const form = new FormData();
@@ -234,6 +237,15 @@ export function RelanceProposee({ draftId, relance: r, className = "mx-3 mt-3 lg
               value={destinataire}
               onChange={(e) => setDestinataire(e.target.value)}
             />
+          )}
+          {/* L'adresse de la lettre, d'un appui : elle remplit le champ, rien ne s'enregistre sans « Enregistrer la relance ». */}
+          {r.parEmail && reprendre && (
+            <div className="-mt-1 flex flex-wrap items-center gap-x-3 gap-y-1.5 px-1">
+              <p className="min-w-0 text-second text-encre-2 [overflow-wrap:anywhere]">{`Adresse de la lettre : ${reprendre}`}</p>
+              <Bouton taille="compacte" variante="secondaire" disabled={pending} onClick={() => setDestinataire(reprendre)}>
+                Reprendre l&apos;adresse de la lettre
+              </Bouton>
+            </div>
           )}
           <Champ id="relance-objet" label="Objet" maxLength={300} value={objet} onChange={(e) => setObjet(e.target.value)} />
           <ZoneTexte id="relance-texte" label="Texte de la relance" maxLength={10_000} rows={lignesPourLire(texte)} value={texte} onChange={(e) => setTexte(e.target.value)} />

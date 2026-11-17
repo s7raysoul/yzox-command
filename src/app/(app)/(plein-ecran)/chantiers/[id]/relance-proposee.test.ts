@@ -180,3 +180,24 @@ test("« Corriger la relance » d'une lettre : les champs du kit et les mots de 
   assert.match(correction, /<Bouton large icone=\{Check\}[^>]*>\s*Enregistrer la relance/);
   assert.match(correction, /<Bouton large variante="discret" disabled=\{pending\} onClick=\{\(\) => setCorriger\(false\)\}>\s*Annuler/);
 });
+
+// Petites gênes (5), vu au navigateur : une relance sans adresse alors que la lettre en a une dans « À qui ».
+test("« Reprendre l'adresse de la lettre » : seulement si la lettre a une adresse e-mail, et il ne fait que remplir le champ", async () => {
+  const { adresseAReprendre } = await import("./relance-gestes");
+  assert.equal(adresseAReprendre("essai-architecte@exemple.invalid", ""), "essai-architecte@exemple.invalid");
+  assert.equal(adresseAReprendre(" essai-architecte@exemple.invalid ", "  "), "essai-architecte@exemple.invalid");
+  // Déjà dans le champ : pas de geste.
+  assert.equal(adresseAReprendre("essai-architecte@exemple.invalid", "Essai-Architecte@exemple.invalid "), null);
+  // Une autre adresse tapée : le geste reste, pour revenir à celle de la lettre.
+  assert.equal(adresseAReprendre("essai-architecte@exemple.invalid", "autre@exemple.invalid"), "essai-architecte@exemple.invalid");
+  // Pas d'adresse e-mail sur la lettre (ou pas valable) : pas de geste.
+  for (const rien of [null, undefined, "", "  ", "pas une adresse"]) assert.equal(adresseAReprendre(rien, ""), null);
+
+  const { readFileSync } = await import("node:fs");
+  const code = readFileSync("src/app/(app)/(plein-ecran)/chantiers/[id]/relance-proposee.tsx", "utf8");
+  assert.match(code, /const reprendre = adresseAReprendre\(r\.adresseDeLaLettre, destinataire\);/);
+  // Le geste remplit le champ, sans rien appeler (ni enregistrer, ni envoyer).
+  assert.match(code, /\{r\.parEmail && reprendre && \([\s\S]*?onClick=\{\(\) => setDestinataire\(reprendre\)\}>\s*Reprendre l&apos;adresse de la lettre/);
+  const page = readFileSync("src/app/(app)/(plein-ecran)/chantiers/[id]/lettre/[companyId]/page.tsx", "utf8");
+  assert.match(page, /adresseDeLaLettre: draft\.recipient_email,/);
+});
