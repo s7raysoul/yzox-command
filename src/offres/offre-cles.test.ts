@@ -17,3 +17,10 @@ test("lot 4 : la case d'un prix refusé a le bord rouge sur le tableau de l'offr
   const source = readFileSync("src/app/(app)/(coque)/projets/[id]/estimate-table.tsx", "utf8");
   assert.ok(source.includes('etat?.sorte === "echec" && "border-danger!"'));
 });
+
+// Vu au navigateur (étape 16) : au téléphone, le refus de « Enregistrer les textes » (texte changé sur un autre écran) restait
+// sous la ligne de flottaison ; il se montre.
+test("lot 4 : le refus de « Corriger le texte » de l'offre vient à l'écran", () => {
+  const source = readFileSync("src/app/(app)/(plein-ecran)/chantiers/[id]/offre/[companyId]/ecran-offre.tsx", "utf8");
+  assert.ok(source.includes("alerte.current?.scrollIntoView") && source.includes('<p ref={alerte} role="alert"'));
+});

@@ -3,7 +3,7 @@
 import { Check, ChevronDown, Ellipsis, FileDown, FileSpreadsheet, FolderOpen, Mail, PenLine, RotateCw, Send, TableProperties, Undo2, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { BarreActions } from "@/kit/barre-actions";
 import { Bouton, boutonClass, BoutonRond } from "@/kit/bouton";
 import { Carte } from "@/kit/carte";
@@ -823,6 +823,13 @@ function CorrigerOffre({ d, draftId, onFermer }: { d: DonneesOffre; draftId: str
   const [changee, setChangee] = useState(false);
   const [pending, startTransition] = useTransition();
   const changeeEntreTemps = changee || d.empreinte !== empreinteOuverture;
+  // Le refus (« … a changé entre-temps, sur un autre écran ») se montre : au téléphone, « Enregistrer les textes » est en bas
+  // et la phrase restait sous la ligne de flottaison (vu au navigateur, étape 16).
+  const alerte = useRef<HTMLParagraphElement>(null);
+  const aDire = Boolean(erreur) || changeeEntreTemps;
+  useEffect(() => {
+    if (aDire) alerte.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, [aDire, erreur]);
   useEffect(() => {
     let actif = true;
     lireEtatDeLaLettre(draftId)
@@ -916,7 +923,7 @@ function CorrigerOffre({ d, draftId, onFermer }: { d: DonneesOffre; draftId: str
         </div>
       )}
       {(erreur || changeeEntreTemps) && (
-        <p role="alert" className="rounded-tuile bg-presse-fond px-4 py-2.5 text-courant font-semibold text-presse">
+        <p ref={alerte} role="alert" className="scroll-mb-32 rounded-tuile bg-presse-fond px-4 py-2.5 text-courant font-semibold text-presse">
           {changeeEntreTemps ? texteOffreChangee(textesChangesAilleurs(avant, maintenant)) : erreur}
         </p>
       )}
