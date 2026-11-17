@@ -52,6 +52,34 @@ export function traduire(e: Erreur, defaut = IMPOSSIBLE): string {
   }
 }
 
+// Un refus de la base qui arrive sans code (la passerelle locale remplace par « Something went wrong » une réponse 500 dont le
+// message a un accent, ce que PostgREST rend pour 55000) : la raison est relue dans l'état de la relance, jamais devinée.
+export const POSTEE_NE_CHANGE_PLUS = "Cette relance est postée : elle ne change plus.";
+export const POSTEE_NE_SE_RETIRE_PLUS = "Cette relance est postée : elle ne se retire plus.";
+export const DEJA_POSTEE = "Cette relance est déjà notée postée.";
+export const SUIVI_TERMINE = "Le suivi de cette lettre est terminé : pas de relance.";
+const illisible = (e: Erreur) => Boolean(e) && !e?.code;
+
+/** Ce qui retient l'impression ou « postée », relu (la règle de relance_postale_manque) ; null : rien de connu. */
+async function raisonRelue(supabase: Client, relanceId: string, siPostee: string): Promise<string | null> {
+  const [{ data: r }, { data: trous }] = await Promise.all([
+    supabase.from("relances_postales").select("statut, recipient_name, recipient_address").eq("id", relanceId).maybeSingle(),
+    supabase.rpc("relance_postale_trous", { p_relance: relanceId }),
+  ]);
+  if (!r) return RELANCE_INTROUVABLE;
+  if (r.statut === "postee") return siPostee;
+  const n = trous?.length ?? 0;
+  if (n > 0) return `Il reste ${n} passage${n > 1 ? "s" : ""} à compléter : la relance ne s'imprime pas encore.`;
+  if (!adresseComplete(r)) return "Le destinataire est incomplet (un nom et une adresse avec un NPA) : la relance ne s'imprime pas encore.";
+  return null;
+}
+
+/** Le refus dit en clair : traduit s'il a un code, sinon relu dans l'état de la relance. */
+async function refusDe(supabase: Client, e: Erreur, relanceId: string, siPostee: string, defaut = IMPOSSIBLE): Promise<string> {
+  if (!illisible(e)) return traduire(e, defaut);
+  return (await raisonRelue(supabase, relanceId, siPostee).catch(() => null)) ?? defaut;
+}
+
 /**
  * « Lui écrire une deuxième lettre » : seulement le geste du patron (rien n'est préparé tout seul). Le texte vient du modèle fixe
  * (deuxiemeLettre : la date de départ de la première lettre, la commune du chantier, sa politesse et son objet) ; la base copie
@@ -71,7 +99,17 @@ export async function preparerDeuxiemeLettre(supabase: Client, draftId: string, 
   const { objet, texte } = deuxiemeLettre({ texte: typeof lettre === "string" ? lettre : "", partieLe: d.sent_at }, d.projects?.commune ?? null, maintenant);
   const { data, error: refus } = await supabase.rpc("relance_postale_preparer", { p_draft: draftId, p_texte: texte, p_objet: objet ?? undefined });
   const id = (data as { id?: unknown } | null)?.id;
-  if (refus || typeof id !== "string") return { error: traduire(refus) };
+  if (refus || typeof id !== "string") {
+    if (!illisible(refus)) return { error: traduire(refus) };
+    // Refus sans code : relu (une relance déjà en préparation, un suivi terminé).
+    const [{ data: deja }, { data: lettre }] = await Promise.all([
+      supabase.from("relances_postales").select("id").eq("draft_id", draftId).eq("statut", "preparation").limit(1),
+      supabase.from("offer_drafts").select("outcome").eq("id", draftId).maybeSingle(),
+    ]);
+    if (deja?.length) return { error: DEJA_EN_PREPARATION };
+    if (lettre?.outcome === "gagne" || lettre?.outcome === "perdu") return { error: SUIVI_TERMINE };
+    return { error: IMPOSSIBLE };
+  }
   return { id };
 }
 
@@ -127,7 +165,7 @@ export async function modifierRelancePostale(supabase: Client, relanceId: string
   if (Object.keys(propres).length === 0) return { error: "Rien à enregistrer." };
   if ("texte" in propres && !propres.texte.trim()) return { error: "Le texte de la lettre ne peut pas être vide." };
   const { data, error } = await supabase.rpc("relance_postale_modifier", { p_relance: relanceId, p_modifs: propres });
-  if (error) return { error: traduire(error) };
+  if (error) return { error: await refusDe(supabase, error, relanceId, POSTEE_NE_CHANGE_PLUS) };
   return { imprimeeLe: ((data as { imprimee_le?: string | null } | null)?.imprimee_le ?? null) };
 }
 
@@ -136,14 +174,14 @@ export async function relancePostee(supabase: Client, relanceId: string, prochai
   if (prochaine !== null && !/^\d{4}-\d{2}-\d{2}$/.test(prochaine)) return { error: "Date de relance invalide." };
   const { data, error } = await supabase.rpc("relance_postale_postee", { p_relance: relanceId, p_prochaine: prochaine ?? undefined });
   const r = data as { postee_le?: string; prochaine_relance_le?: string | null } | null;
-  if (error || !r?.postee_le) return { error: error?.code === "22023" ? "Choisissez une date de relance entre demain et dans 180 jours." : traduire(error) };
+  if (error || !r?.postee_le) return { error: error?.code === "22023" ? "Choisissez une date de relance entre demain et dans 180 jours." : await refusDe(supabase, error, relanceId, DEJA_POSTEE) };
   return { posteeLe: r.postee_le, prochaineRelanceLe: r.prochaine_relance_le ?? null };
 }
 
 /** Annuler une relance en préparation (elle est retirée) ; une relance postée ne s'annule plus. */
 export async function retirerRelancePostale(supabase: Client, relanceId: string): Promise<{ retiree: boolean } | { error: string }> {
   const { data, error } = await supabase.rpc("relance_postale_retirer", { p_relance: relanceId });
-  if (error) return { error: traduire(error) };
+  if (error) return { error: await refusDe(supabase, error, relanceId, POSTEE_NE_SE_RETIRE_PLUS) };
   return { retiree: Boolean((data as { retiree?: unknown } | null)?.retiree) };
 }
 
@@ -183,7 +221,7 @@ export async function relancesDuPdf(supabase: Client, ids: readonly string[]): P
     const { data: note, error: refus } = await supabase.rpc("relance_postale_imprimee", { p_relance: id });
     const dateLettre = (note as { date_lettre?: string | null } | null)?.date_lettre;
     if (refus || !dateLettre || !/^\d{4}-\d{2}-\d{2}$/.test(dateLettre)) {
-      refusees.push({ id, raison: traduire(refus, "Cette relance n'a pas pu être notée imprimée : réessayez.") });
+      refusees.push({ id, raison: await refusDe(supabase, refus, id, "Cette relance est postée.", "Cette relance n'a pas pu être notée imprimée : réessayez.") });
       continue;
     }
     const commune = r.offer_drafts?.projects?.commune?.trim();

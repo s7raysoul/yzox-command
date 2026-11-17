@@ -21,6 +21,10 @@ import {
   preparerDeuxiemeLettre,
   relancePostee,
   relancesDuPdf,
+  retirerRelancePostale,
+  DEJA_POSTEE,
+  POSTEE_NE_CHANGE_PLUS,
+  POSTEE_NE_SE_RETIRE_PLUS,
   traduire,
 } from "./relance-postale-serveur";
 
@@ -92,6 +96,7 @@ function fauxClient(o: { lettre?: Ligne | null; relances?: Ligne[]; rpc?: (nom: 
         select: () => b,
         eq: (c: string, v: unknown) => (filtres.push((l) => l[c] === v), b),
         in: (c: string, v: unknown[]) => (filtres.push((l) => v.includes(l[c])), b),
+        limit: () => b,
         maybeSingle: async () => ({ data: lignes()[0] ?? null, error: null }),
         then: (r: (x: unknown) => unknown) => Promise.resolve({ data: lignes(), error: null }).then(r),
       };
@@ -174,4 +179,22 @@ test("le PDF : notée imprimée juste avant, datée du jour que la base rend (fi
   assert.match(r.refusees[0].raison, /à compléter/);
   // Le crochet est vu avant la base : la relance r2 n'est jamais notée imprimée.
   assert.deepEqual(c.appels.map((x) => x.args.p_relance), ["r1"]);
+});
+
+test("un refus arrivé sans code (la passerelle locale : « Something went wrong ») : la raison est relue dans l'état, jamais devinée", async () => {
+  const brouille = { data: null, error: { message: "Something went wrong" } };
+  const rpcPostee = (nom: string) => (nom === "relance_postale_trous" ? { data: [], error: null } : brouille);
+  const postee = fauxClient({ relances: [{ ...RELANCE, statut: "postee" }], rpc: rpcPostee });
+  assert.deepEqual(await modifierRelancePostale(postee as never, "r1", { texte: "autre" }), { error: POSTEE_NE_CHANGE_PLUS });
+  assert.deepEqual(await relancePostee(postee as never, "r1", null), { error: DEJA_POSTEE });
+  assert.deepEqual(await retirerRelancePostale(postee as never, "r1"), { error: POSTEE_NE_SE_RETIRE_PLUS });
+  // En préparation avec un passage : la règle de la base, relue.
+  const trou = fauxClient({ relances: [RELANCE], rpc: (nom) => (nom === "relance_postale_trous" ? { data: [{ jeton: TROU_DATE }], error: null } : brouille) });
+  assert.deepEqual(await relancePostee(trou as never, "r1", null), { error: "Il reste 1 passage à compléter : la relance ne s'imprime pas encore." });
+  // Préparer une deuxième fois : la relance déjà en préparation, relue.
+  const deja = fauxClient({ lettre: LETTRE, relances: [{ ...RELANCE, draft_id: "d1" }], rpc: () => brouille });
+  assert.deepEqual(await preparerDeuxiemeLettre(deja as never, "d1", LE_17), { error: DEJA_EN_PREPARATION });
+  // Rien de connu : la phrase générique, jamais le message brut.
+  const rien = fauxClient({ lettre: LETTRE, relances: [], rpc: () => brouille });
+  assert.deepEqual(await preparerDeuxiemeLettre(rien as never, "d1", LE_17), { error: "Enregistrement impossible : réessayez." });
 });
