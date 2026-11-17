@@ -176,11 +176,13 @@ function EcranRelance({ d }: { d: Relance }) {
                 </li>
               ))}
             </ul>
-            <p className="px-[18px] pb-3 text-second text-encre-2">Ils retiennent l&apos;impression : complétez-les dans le texte.</p>
+            <p className="px-[18px] pb-3 text-second text-encre-2">
+              {passages > 1 ? "Ils retiennent l'impression : complétez-les dans le texte." : "Il retient l'impression : complétez-le dans le texte."}
+            </p>
           </Carte>
         )}
 
-        <p className="px-5 text-second font-semibold text-encre-2">Telle qu&apos;elle partira</p>
+        <p className="px-5 text-second font-semibold text-encre-2">{ouverte ? "Telle qu'elle partira" : "Telle qu'elle est partie"}</p>
         {corriger ? (
           <CorrigerTexte d={d} onFermer={() => setCorriger(false)} onFait={(m) => {
             setCorriger(false);
@@ -197,7 +199,7 @@ function EcranRelance({ d }: { d: Relance }) {
               Corriger le texte
             </Bouton>
             <Bouton variante="discret" taille="compacte" icone={Trash2} onClick={() => setAnnuler(true)}>
-              Annuler cette deuxième lettre
+              {`Annuler cette ${d.nom.toLowerCase()}`}
             </Bouton>
           </div>
         )}
@@ -209,10 +211,16 @@ function EcranRelance({ d }: { d: Relance }) {
         )}
 
         {!ouverte && (
-          <div className="px-3 lg:px-0">
+          <div className="flex flex-col gap-1 px-3 lg:px-0">
             <BoutonLien href={d.retour.href} variante="secondaire" large>
               Revenir à la lettre
             </BoutonLien>
+            {d.imprimerHref && (
+              <a href={d.imprimerHref} target="_blank" rel="noreferrer" className="inline-flex min-h-12 items-center justify-center gap-2 text-[15px] font-bold text-action-texte hover:underline">
+                <Printer aria-hidden className="size-[18px]" />
+                Réimprimer le PDF
+              </a>
+            )}
           </div>
         )}
       </div>
@@ -300,8 +308,8 @@ function EcranRelance({ d }: { d: Relance }) {
         ouvert={annuler}
         onFermer={() => setAnnuler(false)}
         verrouille={pending}
-        titre="Annuler cette deuxième lettre ?"
-        intro="Elle est retirée ; la lettre déjà partie ne change pas. Vous pourrez en écrire une autre depuis la lettre."
+        titre={`Annuler cette ${d.nom.toLowerCase()} ?`}
+        intro="Elle est retirée, et ce qui est déjà parti ne change pas. Vous pourrez en écrire une autre depuis la lettre."
       >
         <div className="flex flex-col gap-2">
           {erreur && annuler && (
@@ -509,7 +517,7 @@ function PanneauDestinataire({
     else onEnregistrer(modifs);
   }
   return (
-    <Panneau ouvert={ouvert} onFermer={onFermer} verrouille={pending} titre="À qui part la deuxième lettre" intro="Pour cette lettre seulement : la lettre déjà partie ne change pas.">
+    <Panneau ouvert={ouvert} onFermer={onFermer} verrouille={pending} titre={`À qui part la ${d.nom.toLowerCase()}`} intro="Pour cette lettre seulement : ce qui est déjà parti ne change pas.">
       <div className="flex flex-col gap-3">
         <label className="flex flex-col gap-1.5">
           <span className="text-second font-semibold text-encre-2">Nom</span>
@@ -571,20 +579,20 @@ function PanneauPostee({
   const [date, setDate] = useState(d.prochaineProposee);
   const [changer, setChanger] = useState(false);
   return (
-    <Panneau ouvert={ouvert} onFermer={onFermer} verrouille={pending} titre={`${d.nom} postée ?`} intro="Elle garde la date du jour où elle a été imprimée ; elle ne se modifie plus ensuite.">
+    <Panneau ouvert={ouvert} onFermer={onFermer} verrouille={pending} titre={`${d.nom} postée ?`} intro="Elle reste datée du jour de son impression et ne se modifie plus ensuite.">
       <div className="flex flex-col gap-2">
-        <div className="rounded-tuile bg-action-douce px-4 py-3 text-courant text-action-texte">
-          <p className="flex items-start gap-2">
-            <CalendarClock aria-hidden className="mt-0.5 size-5 shrink-0" />
-            <span>
-              {`Prochaine relance le ${jourLong(date)}.`}{" "}
-              {!changer && (
-                <button type="button" onClick={() => setChanger(true)} className="inline-flex min-h-12 items-center font-bold underline underline-offset-4 md:min-h-0">
-                  Changer
-                </button>
-              )}
-            </span>
-          </p>
+        <div className="rounded-tuile bg-action-douce px-4 py-2 text-courant text-action-texte">
+          {/* La date et « Changer » sur une ligne, comme « Le suivi » de la lettre (vu au navigateur, étape 15 : le lien dans la
+              phrase écartait les lignes). */}
+          <div className="flex items-center gap-2">
+            <CalendarClock aria-hidden className="size-5 shrink-0" />
+            <p className="min-w-0 flex-1 py-1.5">{`Prochaine relance le ${jourLong(date)}.`}</p>
+            {!changer && (
+              <button type="button" onClick={() => setChanger(true)} className="-mr-2 inline-flex min-h-11 shrink-0 items-center px-2 font-bold underline underline-offset-4">
+                Changer
+              </button>
+            )}
+          </div>
           {changer && (
             <div className="mt-2 flex flex-wrap gap-2">
               {bornes.choix.map((j) => (

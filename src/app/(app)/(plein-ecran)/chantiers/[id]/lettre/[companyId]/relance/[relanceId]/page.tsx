@@ -46,12 +46,12 @@ export default async function DeuxiemeLettrePage({ params }: Params) {
   const { data: draft } = await supabase.from("offer_drafts").select("id, project_id, company_id, sent_at").eq("id", r.draft_id).maybeSingle();
   if (!draft || draft.project_id !== id || draft.company_id !== companyId) notFound();
 
-  const postee = r.statut === "postee";
   // Comme le PDF (relancesDuPdf) : le texte gardé avec son objet, la civilité choisie appliquée à la mise en page, datée du jour
   // de l'impression (figée une fois postée).
   const date = r.date_lettre ? new Date(`${r.date_lettre}T12:00:00Z`) : new Date();
   const doc = letterDocument(company, { name: r.recipient_name, address: r.recipient_address, civilite: r.recipient_civilite, communes: project.commune ? [project.commune] : [], partie: false }, texteAImprimer(r), null, date);
-  const impression = postee ? null : await lienDImpressionRelance(r.id);
+  // Postée, elle se réimprime aussi (la base garde sa date et son texte) : « Réimprimer le PDF » sous « Revenir à la lettre ».
+  const impression = await lienDImpressionRelance(r.id);
   const etat = etatDeuxiemeLettre(r, lue.pret);
 
   const donnees: DonneesDeuxieme = {
