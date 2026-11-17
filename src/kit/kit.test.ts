@@ -256,6 +256,23 @@ test("panneau : le focus d'ouverture va sur « Fermer », jamais sur un choix qu
   assert.doesNotMatch(readFileSync(join(SRC, "app/(app)/_decisions/decisions.tsx"), "utf8"), /data-autofocus/);
 });
 
+test("panneau : clavier ouvert, il se pose au-dessus, tient dans la partie visible, et le pied suit le contenu sous 560 px", async () => {
+  const { HAUTEUR_COURTE } = await import("./panneau");
+  assert.equal(HAUTEUR_COURTE, 560);
+  const code = read("kit/panneau.tsx");
+  // La partie visible (visualViewport) est suivie tant que le panneau est ouvert ; dvh seul ne rapetisse pas sur iPhone.
+  assert.match(code, /visible\.addEventListener\("resize", suivre\)/);
+  assert.match(code, /visible\.addEventListener\("scroll", suivre\)/);
+  assert.match(code, /window\.innerHeight - visible\.height - visible\.offsetTop/);
+  // Au téléphone : posé au-dessus du clavier, jamais plus haut que la partie visible ; l'ordinateur reste au milieu.
+  assert.match(code, /mb-\(--panneau-bas,0px\) max-h-\[min\(88dvh,calc\(var\(--panneau-visible,100dvh\)-0\.75rem\)\)\]/);
+  assert.match(code, /lg:my-auto lg:max-h-\[80dvh\]/);
+  // Court : tout le panneau défile d'un bloc (le pied après le contenu) ; le champ actif reste en vue.
+  assert.match(code, /court && pied && "overflow-y-auto overscroll-contain"/);
+  assert.match(code, /court && pied \? "shrink-0" : "min-h-0 overflow-y-auto"/);
+  assert.match(code, /actif\.scrollIntoView\(\{ block: "nearest" \}\)/);
+});
+
 test("panneau : une option à cocher est lue comme une case, cochée ou non", () => {
   const coche = renderToStaticMarkup(createElement(OptionCase, { icone: Plus, titre: "Chauffage", coche: true, onBasculer: () => {} }));
   assert.match(coche, /role="checkbox"/);

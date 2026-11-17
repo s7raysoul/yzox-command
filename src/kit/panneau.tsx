@@ -2,12 +2,18 @@
 
 import { Check, X, type LucideIcon } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { cn } from "./cn";
 
 // Panneau v4 : au téléphone, il monte du bas (coins de 28 px, poignée) et laisse voir la page dessous ; sur ordinateur, il
 // s'ouvre au milieu de l'écran. Fenêtre native (<dialog> + showModal) : le reste de la page devient inerte, Échap ferme, un
 // appui sur le voile ferme. Un panneau pose une seule question ; ses choix sont des Option ou des Bouton larges.
+// Clavier ouvert au téléphone : le panneau se pose au-dessus et tient dans la partie visible ; sous HAUTEUR_COURTE de hauteur
+// visible, le pied (les boutons) n'est plus fixé en bas : il suit le contenu, qui garde ainsi toute la place pour écrire, et
+// on l'atteint en faisant défiler le panneau.
+
+/** Hauteur visible (px) sous laquelle le pied défile avec le contenu : un téléphone clavier ouvert, un très petit écran. */
+export const HAUTEUR_COURTE = 560;
 
 export function Panneau({
   ouvert,
@@ -40,9 +46,46 @@ export function Panneau({
   // L'appui a-t-il commencé sur le voile ? Une sélection commencée dans un champ et relâchée sur le voile ne ferme pas.
   const appuiSurVoile = useRef(false);
 
+  // Hauteur visible trop courte (clavier ouvert au téléphone, petit écran) : le pied défile avec le contenu.
+  const [court, setCourt] = useState(false);
+
   useEffect(() => {
     onFermerRef.current = onFermer;
   }, [onFermer]);
+
+  // Clavier ouvert : la page garde sa hauteur (dvh ne rapetisse pas toujours, jamais sur iPhone), seule la partie visible
+  // (visualViewport) rapetisse. Le panneau se pose au-dessus du clavier et tient dans ce qui reste. Avec un zoom au doigt,
+  // rien ne bouge.
+  useEffect(() => {
+    const dialog = ref.current;
+    const vv = window.visualViewport;
+    if (!ouvert || !dialog || !vv) return;
+    const visible = vv;
+    function suivre() {
+      const zoome = visible.scale > 1.01;
+      const bas = zoome ? 0 : Math.max(0, Math.round(window.innerHeight - visible.height - visible.offsetTop));
+      dialog!.style.setProperty("--panneau-bas", `${bas}px`);
+      if (zoome) dialog!.style.removeProperty("--panneau-visible");
+      else dialog!.style.setProperty("--panneau-visible", `${Math.round(visible.height)}px`);
+      setCourt(!zoome && visible.height < HAUTEUR_COURTE);
+    }
+    suivre();
+    visible.addEventListener("resize", suivre);
+    visible.addEventListener("scroll", suivre);
+    return () => {
+      visible.removeEventListener("resize", suivre);
+      visible.removeEventListener("scroll", suivre);
+      dialog.style.removeProperty("--panneau-bas");
+      dialog.style.removeProperty("--panneau-visible");
+      setCourt(false);
+    };
+  }, [ouvert]);
+
+  // Le panneau vient de changer de forme sous le doigt (clavier ouvert) : le champ où l'on écrit reste en vue.
+  useEffect(() => {
+    const actif = document.activeElement;
+    if (court && actif instanceof HTMLElement && ref.current?.contains(actif)) actif.scrollIntoView({ block: "nearest" });
+  }, [court]);
 
   useEffect(() => {
     const dialog = ref.current;
@@ -86,14 +129,16 @@ export function Panneau({
       }}
       className={cn(
         "overflow-hidden bg-panneau p-0 text-encre shadow-flottante backdrop:bg-(--voile)",
-        // Téléphone : collé en bas, toute la largeur, 88 % de la hauteur au plus.
-        "mx-auto mt-auto mb-0 max-h-[88dvh] w-full max-w-none rounded-t-panneau",
+        // Téléphone : collé en bas (au-dessus du clavier s'il est ouvert), toute la largeur, 88 % de la hauteur au plus, et
+        // jamais plus haut que la partie visible.
+        "mx-auto mt-auto mb-(--panneau-bas,0px) max-h-[min(88dvh,calc(var(--panneau-visible,100dvh)-0.75rem))] w-full max-w-none rounded-t-panneau",
         // Ordinateur : au milieu.
         "lg:my-auto lg:max-h-[80dvh] lg:w-[calc(100%-48px)] lg:max-w-[520px] lg:rounded-panneau",
         className,
       )}
     >
-      <div className="flex max-h-[inherit] flex-col">
+      {/* Court (clavier) : tout le panneau défile d'un bloc, le pied après le contenu ; sinon seul le contenu défile. */}
+      <div data-court={court && pied ? "" : undefined} className={cn("flex max-h-[inherit] flex-col", court && pied && "overflow-y-auto overscroll-contain")}>
         <div className="relative shrink-0 pt-2.5 pr-[max(1.25rem,env(safe-area-inset-right))] pl-[max(1.25rem,env(safe-area-inset-left))] lg:px-5 lg:pt-6">
           <span aria-hidden className="mx-auto mb-3.5 block h-[5px] w-10 rounded-full bg-filet lg:hidden" />
           <button
@@ -118,7 +163,8 @@ export function Panneau({
         </div>
         <div
           className={cn(
-            "min-h-0 overflow-y-auto pt-4 pr-[max(1rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))] lg:px-5",
+            court && pied ? "shrink-0" : "min-h-0 overflow-y-auto",
+            "pt-4 pr-[max(1rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))] lg:px-5",
             pied ? "pb-3" : "pb-[calc(1.5rem+env(safe-area-inset-bottom))] lg:pb-6",
           )}
         >
