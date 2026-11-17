@@ -87,3 +87,29 @@ test("next.config.ts : /projets et /projets/{id} (fiche complète comprise) mèn
   const liste = regles.filter((r) => r.source === "/projets");
   assert.deepEqual(liste.map((r) => r.destination).sort(), ["/chantiers", "/chantiers", "/chercher", "/chercher?q=:commune"]);
 });
+
+test("chaque ancienne page ne fait plus que son renvoi (après le proxy : jamais sur l'adresse des devis d'un client)", async () => {
+  const { readFileSync, readdirSync } = await import("node:fs");
+  const C = "src/app/(app)/(coque)";
+  const pages: [string, string][] = [
+    [`${C}/tri/courrier/page.tsx`, "renvoiCourrier("],
+    [`${C}/suivi/page.tsx`, "renvoiSuivi("],
+    [`${C}/gagne/[kind]/[id]/page.tsx`, "renvoiGagneEnvoi("],
+    [`${C}/entreprises/[id]/devis/page.tsx`, "renvoiDevisDeLEntreprise("],
+    [`${C}/entreprises/[id]/devis/[quoteId]/page.tsx`, "renvoiAncienDevis("],
+    [`${C}/devis/nouveau/page.tsx`, "renvoiNouveauDevis("],
+    [`${C}/entreprises/feuille/page.tsx`, "renvoiFeuille("],
+    [`${C}/a-valider/page.tsx`, "renvoiAValider("],
+    [`${C}/projets/[id]/offre/[companyId]/page.tsx`, "renvoiAncienEditeur("],
+  ];
+  for (const [page, renvoi] of pages) {
+    const texte = readFileSync(page, "utf8");
+    assert.ok(texte.includes(renvoi) && texte.includes("redirect("), page);
+    // Rien d'autre dans le dossier de l'ancienne page : ses pièces sont parties avec elle.
+    const dossier = page.slice(0, page.lastIndexOf("/"));
+    assert.deepEqual(readdirSync(dossier, { withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name), ["page.tsx"], dossier);
+  }
+  assert.ok(readFileSync(`${C}/gagne/[kind]/[id]/page.tsx`, "utf8").includes("renvoiGagneDevis("));
+  // /devis/nouveau reste une page de l'équipe pour le proxy (sinon elle passerait pour une page du client).
+  assert.match(readFileSync("src/lib/chemins-client.ts", "utf8"), /const PAGES_EQUIPE = new Set\(\["\/devis\/nouveau"\]\);/);
+});
