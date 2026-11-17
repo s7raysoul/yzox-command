@@ -27,7 +27,7 @@ import { proposerEnvoi, type PropositionEnvoi } from "@/quotes/proposition-envoi
 import { lireSuivi, noterSigneSurPapier as noterSignePapier, noterSuivi } from "@/quotes/papier";
 import { preparerRelance } from "@/quotes/relance";
 import { redonnerLien } from "@/quotes/redonner-lien";
-import { abandonnerReponse, adresseDeLaReponse, confirmerReponse, envoyerReponse, marquerTraitee, preparerReponse, renvoyerReponse } from "@/quotes/reponses";
+import { abandonnerReponse, adresseDeLaReponse, confirmerReponse, envoyerReponse, marquerTraitee, preparerReponse, renvoyerReponse, rouvrirQuestion } from "@/quotes/reponses";
 import { lienDuDevis } from "@/quotes/lien-du-devis";
 import { retirerPlansRates } from "@/quotes/plans-rates";
 import { resolveQuoteSite } from "@/quotes/site";
@@ -361,6 +361,20 @@ export async function marquerQuestionTraitee(messageId: string): Promise<Resulta
   revalidatePath("/");
   if (r.quoteId) revalidatePath(lienDuDevis(r.quoteId));
   return { message: "Question notée comme traitée." };
+}
+
+/**
+ * « Annuler » après « Question traitée » : la question redevient en attente (« Répondre » revient), seulement si aucune
+ * réponse par e-mail n'est partie entre-temps ; sinon le refus le dit (« Une réponse à cette question est déjà partie… »).
+ */
+export async function rouvrirLaQuestion(messageId: string): Promise<ResultatDevis> {
+  const { supabase } = await requireUser();
+  const r = await rouvrirQuestion(supabase, String(messageId));
+  if (r.error) return { error: r.error };
+  revalidatePath("/");
+  revalidatePath("/chantiers", "layout");
+  if (r.quoteId) revalidatePath(lienDuDevis(r.quoteId));
+  return { message: "La question attend de nouveau votre réponse." };
 }
 
 /**
