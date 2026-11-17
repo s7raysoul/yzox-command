@@ -7,7 +7,8 @@ import { remettreLeDevisEnCours, abandonnerLEnvoi, abandonnerUnDevisEnvoye, redo
 import { markQuoteSentAction, sendQuoteAction, shareQuoteAction } from "@/app/(app)/_devis/devis-actions";
 import { confirmFollowUpAction, ignoreFollowUp, markFollowUpSent, resendFollowUpAction, saveFollowUp, sendFollowUpAction } from "@/app/(app)/_lettres/relance-actions";
 import { noterOuverture, oublierOuverture } from "./relance-retour";
-import { phraseRelanceRetiree, PLUS_A_VALIDER } from "./relance-vue";
+import { phraseRelanceRetiree } from "./relance-vue";
+import { relancePlusAValider } from "@/followups/apres-coup";
 import { cleDeLaRelance, RELANCE_CHANGEE, refusDuDestinataire, relanceChangee, titreDeLaRelance, valeursDuServeur, VueRelance, type EtapeRelance, type ValeursRelance } from "./relance-vue";
 import { longDate, longDateTime } from "@/lib/format";
 import { Bouton, BoutonLien } from "@/kit/bouton";
@@ -694,6 +695,7 @@ export function PanneauRelance({
   retour = false,
   onRetourVu = () => {},
   etatDevis = "",
+  onRetiree = () => {},
 }: {
   ouvert: boolean;
   onFermer: () => void;
@@ -705,6 +707,8 @@ export function PanneauRelance({
   onRetourVu?: () => void;
   /** L'état du devis relu (signé, perdu…) : pour dire pourquoi une relance n'est plus à valider. */
   etatDevis?: string;
+  /** Un refus après coup (la phrase du serveur) : la page le garde pour le dire si la relance disparaît de la page relue. */
+  onRetiree?: (refus: string) => void;
 }) {
   const router = useRouter();
   const montrer = useMessage();
@@ -744,13 +748,15 @@ export function PanneauRelance({
     setEtapeBrute(e);
   }
 
-  // La relance n'est plus à valider (signée, perdue, envoyée ou écartée ailleurs) : la page se relit et on dit pourquoi,
-  // d'après l'état du devis relu.
-  const [retiree, setRetiree] = useState(false);
+  // Un refus après coup, quel que soit le geste (enregistrer, écarter, envoyer, « Oui, elle est partie », renvoyer) : la
+  // relance n'est plus à valider. La page se relit d'elle-même et dit pourquoi (d'après le devis relu, sinon la phrase du
+  // serveur sans « rechargez la page ») ; les autres refus se disent tels quels.
+  const [retiree, setRetiree] = useState<string | null>(null);
   function refuser(message: string) {
-    if (message !== PLUS_A_VALIDER) return setErreur(message);
-    setRetiree(true);
+    if (!relancePlusAValider(message)) return setErreur(message);
+    setRetiree(message);
     setErreur(null);
+    onRetiree(message);
     router.refresh();
   }
 
@@ -805,7 +811,7 @@ export function PanneauRelance({
         relance={enAttente ? { ...relance, destinataire: lues.destinataire || null } : relance}
         etape={etape}
         valeurs={etape === "corriger" || (etape === "confirmer_envoi" && depuisCorrection) ? valeurs : lues}
-        erreur={retiree ? phraseRelanceRetiree(etatDevis) : erreur}
+        erreur={retiree ? phraseRelanceRetiree(etatDevis, retiree) : erreur}
         enCours={enCours}
         enAttente={enAttente}
         onValeurs={setValeurs}
