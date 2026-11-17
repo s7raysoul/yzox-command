@@ -50,7 +50,10 @@ test("allumé : « Répondre », et l'e-mail tel qu'il partira (de, à, objet, r
 test("allumé : la confirmation avant l'envoi, « Un seul e-mail part », « Est-elle partie ? », la réponse partie telle quelle", () => {
   const envoi = readFileSync(fileURLToPath(new URL("./envoi.tsx", import.meta.url)), "utf8");
   assert.match(envoi, /onClick=\{\(\) => setConfirmation\(true\)\}>\n\s*Envoyer la réponse/);
-  assert.match(envoi, /Envoyer cette réponse à \{apercu\.a\} \?/);
+  assert.match(envoi, /Envoyer cette réponse à \{apercu\.a\}&nbsp;\?/);
+  // Un passage à compléter resté dans la réponse se dit avant la confirmation, et « Envoyer la réponse » reste grisé.
+  assert.match(envoi, /const refusDuTexte = refusDesCrochets\(\[texte\]\);/);
+  assert.match(envoi, /disabled=\{!texte\.trim\(\) \|\| enCours \|\| Boolean\(refusDuTexte\)\}/);
   assert.match(envoi, /Un seul e-mail part, même si vous touchez deux fois\./);
   const doute = rendre(question({ reponse: { texte: "Oui.", partie: false, enSuspens: true } }), allume);
   assert.match(doute, /Est-elle partie \?/);

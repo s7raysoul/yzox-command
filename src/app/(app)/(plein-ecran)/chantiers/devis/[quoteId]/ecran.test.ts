@@ -149,7 +149,7 @@ test("mineurs : poste neuf commencé protégé en quittant, pas de pile de poste
   // Prix manquant : le montant de la barre dit « TVA comprise ».
   assert.match(ecran, /TVA comprise\n\s*<span className="block font-semibold text-presse">\{manquants === 1 \? "Il manque 1 prix"/);
   // « Pour ce devis » refermé après une frappe : enregistré, pas perdu en silence (après un refus : voir plus bas).
-  assert.match(pour, /: erreur \? undefined : enregistrer\(\)\)\}/);
+  assert.match(pour, /\? onFermer\(\) : enregistrer\(\)\)\}/);
 });
 
 test("abandonner un devis pas encore envoyé : proposé dans « ⋯ », dit « Abandonné : classé perdu », et « Le remettre en cours » le ramène", async () => {
@@ -253,6 +253,11 @@ test("moins d'appuis : Entrée passe au champ suivant puis au poste suivant, l'u
   assert.match(poste, /if \(e\.key === "Enter" && !e\.shiftKey && !e\.nativeEvent\.isComposing\) \{\n\s*e\.preventDefault\(\);\n\s*setPropositions\(\[\]\);\n\s*quantiteRef\.current\?\.focus\(\);/);
   assert.match(poste, /if \(poste\.prix\.trim\(\)\) onSuivant\(\);\n\s*else prixRef\.current\?\.focus\(\);/);
   assert.equal((poste.match(/enterKeyHint="next"/g) ?? []).length, 3);
+  // Le panneau reste ouvert d'un poste au suivant : le curseur va à la désignation du poste neuf (ou au prix qui manque).
+  assert.match(poste, /const cible = focaliserPrix \? "prix" : designation \? null : "designation";/);
+  assert.match(poste, /\}, \[ouvert, cle, cible\]\);/);
+  // Le prix demandé avant l'envoi se donne par « OK » du clavier.
+  assert.match(envoi, /enterKeyHint="done"\n[\s\S]{0,200}if \(prix\.trim\(\) && !enCours\) donner\(\);/);
   // Un poste neuf reprend l'unité du précédent.
   assert.match(ecran, /const p = \{ \.\.\.posteVide\(\), unite: dernier\?\.unite \?\? "" \};/);
   // L'envoi s'ouvre droit sur l'e-mail quand le client a un e-mail valable et que l'envoi est réglé ; « Autre manière » ramène
