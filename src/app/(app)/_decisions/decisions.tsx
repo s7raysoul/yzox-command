@@ -34,6 +34,7 @@ import { useEntrepriseDuLien } from "@/kit/entreprise-du-lien";
 import { annulerPile, etatApresEchec, lettresANettoyer, pileApresChangement, planChangement, type Pas } from "./changer";
 import { placerLignes } from "./places";
 import { datesPlusTard, permisVaud, plusTardPossiblePour } from "./plus-tard";
+import { motsDuPanneauGarder } from "./mots-garder";
 import { avisPortee, entreprisesDuGeste, optionsDuGeste, pourMessage, pourQui, resteADecider, texteLaissees } from "./regle";
 import { texteSuiteGarde, type SuiteGarde } from "./suite-garde";
 import { texteApresReprise, texteConfirmation, texteSuppression, type Reprise } from "./reprise";
@@ -760,6 +761,12 @@ export function Decisions({
     [affichees, garder, ecarter, plusTardDirect, plusTardPossible, changer, enPlace, reprendre, reprises, noms, nomsLigne, cochees, decidable, idEntrepriseChoisie, erreurs, preparees],
   );
 
+  // Le panneau « pour qui » d'un « Garder » : pour un appel d'offres, les mots du bouton (« Préparer l'offre pour … »).
+  const motsGarder = motsDuPanneauGarder({
+    appelDOffres: aChanger?.ligne.sorte === "appel_offres",
+    lieu: aChanger ? nomDe(aChanger.ligne) : null,
+    coches: aChanger && aChanger.coches.length > 0 ? noms(aChanger.coches) : null,
+  });
   const l = aEcarter?.ligne;
   const permis = l ? permisVaud(l) : false;
   const dates = l ? datesPlusTard(l, jour) : [];
@@ -844,7 +851,7 @@ export function Decisions({
           if (aChanger) lacherChangement(aChanger, false);
           setAChanger(null);
         }}
-        titre={aChanger ? `Garder ${nomDe(aChanger.ligne)} pour` : "Garder pour"}
+        titre={motsGarder.titre}
         intro={introGarder(aChanger)}
       >
         <div className="flex flex-col gap-1">
@@ -867,7 +874,7 @@ export function Decisions({
           })}
         </div>
         <Bouton large className="mt-4" disabled={!aChanger || aChanger.coches.length === 0} onClick={() => confirmerChangement()}>
-          {aChanger && aChanger.coches.length > 0 ? `Garder pour ${noms(aChanger.coches)}` : "Choisissez au moins une entreprise"}
+          {motsGarder.bouton}
         </Bouton>
       </Panneau>
 
