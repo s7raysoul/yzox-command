@@ -55,6 +55,8 @@ import { LieuEntete } from "@/app/(app)/(coque)/projets/[id]/lieu-entete";
 import { LieuRefresh } from "@/app/(app)/(coque)/projets/[id]/lieu-refresh";
 import { BarreChantier, PreparerPour, RemettreATrier } from "./barre";
 import { LaLettre } from "./la-lettre";
+import { DossierAppelOffres } from "./dossier-ao";
+import { entreprisesPourLeChiffrage } from "./chiffrage-pour";
 import { phraseResultat } from "@/app/(app)/_offre/resultat";
 import { texteFacon } from "@/offres/bordereau";
 import { lireFiche, lireProjet, type Fiche } from "./lectures";
@@ -492,7 +494,18 @@ export default async function ChantierPage({ params, searchParams }: Params) {
             }))}
           />
         </Repli>
-        <DetailsAvis fiche={fiche} offre={offre} jour={jour} projectId={id} />
+        {/* Lot 8 : le dossier d'appel d'offres se dépose ici, avant de choisir l'entreprise ; puis l'aide au chiffrage, pour qui. */}
+        {offre && (
+          <DossierAppelOffres
+            projectId={id}
+            dossier={fiche.dossier}
+            jour={jour}
+            entreprises={entreprisesPourLeChiffrage(ligne?.entreprises ?? [], ligne?.entreprisesChantier ?? [], fiche.entreprises)}
+            noms={court}
+            lienOffre={lienOffre}
+          />
+        )}
+        <DetailsAvis fiche={fiche} offre={offre} jour={jour} />
         {decisionVue && ligne && (
           <Decision
             d={decisionVue}
@@ -993,7 +1006,7 @@ function LeLieu({ fiche, projectId }: { fiche: Fiche; projectId: string }) {
 }
 
 /** Détails de l'avis officiel : son titre, son numéro, la parcelle, les dates, la source, et l'ancienne fiche complète. */
-function DetailsAvis({ fiche, offre, jour, projectId }: { fiche: Fiche; offre: boolean; jour: string; projectId: string }) {
+function DetailsAvis({ fiche, offre, jour }: { fiche: Fiche; offre: boolean; jour: string }) {
   const { projet } = fiche;
   const detail = (projet.raw as Raw | null)?.detail;
   const reference = officialReference(projet);
@@ -1043,13 +1056,6 @@ function DetailsAvis({ fiche, offre, jour, projectId }: { fiche: Fiche; offre: b
               <ExternalLink aria-hidden className="size-5 stroke-2" />
               Avis officiel ({SOURCE_LABELS[projet.source]})<span className="sr-only"> (nouvel onglet)</span>
             </a>
-          )}
-          {/* Ce qui n'existe encore que sur l'ancienne fiche (dossier d'appel d'offres, aide au chiffrage) : un lien clair. */}
-          {offre && (
-            <Link href={`/projets/${projectId}?fiche=complete#dossier`} className="inline-flex min-h-12 items-center gap-2 text-courant font-bold text-action-texte hover:underline">
-              <FileText aria-hidden className="size-5 stroke-2" />
-              {fiche.dossier?.status === "done" ? "Fiche du dossier d'appel d'offres et aide au chiffrage" : "Déposer le dossier d'appel d'offres, aide au chiffrage"}
-            </Link>
           )}
         </div>
       </div>
