@@ -10,6 +10,8 @@ import { formatCount } from "@/estimates/numbers";
 import { requireUser } from "@/lib/auth";
 import { shortDate, todayZurich } from "@/lib/format";
 import { withOrigin } from "@/lib/origins";
+import { lienDeLaLettre } from "@/lettres/lien-de-la-lettre";
+import { lienDuDevis } from "@/quotes/lien-du-devis";
 import { CANTONS, SOURCE_LABELS } from "@/lib/referentiels";
 import { displayHeading } from "@/lib/sentence-case";
 import { formatChf } from "@/offers/outcomes";
@@ -60,11 +62,16 @@ async function lireGains(supabase: Supabase, annee: number): Promise<Gain[] | nu
   const { data, error } = await supabase.rpc("won_wall", { p_year: annee });
   if (error) return null;
   const ids = [...new Set((data ?? []).filter((r) => r.kind === "envoi" && r.project_id).map((r) => r.project_id))];
+  const envois = (data ?? []).filter((r) => r.kind === "envoi").map((r) => r.id);
   const titres = new Map<string, string>();
-  if (ids.length > 0) {
-    const { data: projets } = await supabase.from("projects").select("id, title, description, nature, commune, project_analyses(summary)").in("id", ids);
-    for (const p of projets ?? []) titres.set(p.id, displayHeading(p));
-  }
+  // La sorte de chaque envoi gagné (lettre ou offre) : sa page sous le chantier, dans la nouvelle interface.
+  const pages = new Map<string, string>();
+  const [projets, lettres] = await Promise.all([
+    ids.length > 0 ? supabase.from("projects").select("id, title, description, nature, commune, project_analyses(summary)").in("id", ids) : null,
+    envois.length > 0 ? supabase.from("offer_drafts").select("id, kind, project_id, company_id").in("id", envois) : null,
+  ]);
+  for (const p of projets?.data ?? []) titres.set(p.id, displayHeading(p));
+  for (const d of lettres?.data ?? []) pages.set(d.id, lienDeLaLettre(d));
   return (data ?? []).map((r) => ({
     kind: r.kind === "envoi" ? "envoi" : "devis",
     id: r.id,
@@ -73,6 +80,7 @@ async function lireGains(supabase: Supabase, annee: number): Promise<Gain[] | nu
     signed: r.signed,
     wonAt: r.won_at,
     title: (r.kind === "envoi" && r.project_id ? titres.get(r.project_id) : null) ?? r.title,
+    href: r.kind === "envoi" ? pages.get(r.id) : lienDuDevis(r.id),
   }));
 }
 
@@ -316,7 +324,7 @@ function LigneGain({ g, aujourdhui, entreprise }: { g: Gain; aujourdhui: string;
       sousTitre={entreprise ? `${quand}, ${entreprise}` : quand}
       chiffre={formatChf(g.amount, { round: true })}
       sousChiffre="hors taxes"
-      href={withOrigin(`/gagne/${g.kind}/${g.id}`, "statistiques")}
+      href={withOrigin(g.href ?? `/gagne/${g.kind}/${g.id}`, "statistiques")}
     />
   );
 }
