@@ -1,3 +1,4 @@
+import { DEBUT_SUR_LE_DEVIS, FILTRE_PARTI_OU_DEPOSE, devisGagneSurLeChantier } from "@/offers/envoi-gagne";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { addDays } from "@/documents/status";
 import type { Database } from "@/lib/database.types";
@@ -21,7 +22,7 @@ export function lireDebut(day: string | null, today: string): { day: string | nu
 }
 
 /**
- * Écrit (ou efface) la date ; seulement la ligne gagnée d'un envoi (l'entreprise signataire). `remise` (« Annuler » après
+ * Écrit (ou efface) la date ; seulement la ligne gagnée d'un envoi (l'entreprise signataire), parti ou déposé. `remise` (« Annuler » après
  * « Effacer » seulement, la date venant du jeton du serveur) : la date effacée revient telle qu'elle était, même passée,
  * et seulement si aucune autre n'a été posée depuis.
  */
@@ -36,11 +37,18 @@ export async function ecrireDebut(
   if ((kind !== "devis" && kind !== "envoi") || !UUID_RE.test(id)) return { error: "Affaire introuvable." };
   const lu = remise ? (day !== null && isIsoDay(day) ? { day } : { error: DATE_PLUS_REMISE }) : lireDebut(day, today);
   if ("error" in lu) return lu;
+  // Un gain par chantier et par entreprise : l'entreprise a un devis gagné sur ce chantier, le début des travaux se fixe sur lui.
+  if (kind === "envoi") {
+    const { data: lettre } = await supabase.from("offer_drafts").select("project_id, company_id").eq("id", id).maybeSingle();
+    const devisGagne = lettre ? await devisGagneSurLeChantier(supabase, lettre.project_id, lettre.company_id) : false;
+    if (devisGagne === null) return { error: "Enregistrement impossible." };
+    if (devisGagne) return { error: DEBUT_SUR_LE_DEVIS };
+  }
   const base =
     kind === "devis"
       ? supabase.from("quotes").update({ works_start_on: lu.day }).eq("id", id)
-      : // Envoi : seule la ligne de l'entreprise signataire, gagnée, porte le suivi.
-        supabase.from("offer_drafts").update({ works_start_on: lu.day }).eq("id", id).eq("status", "envoye").eq("group_member", false).eq("outcome", "gagne");
+      : // Envoi : seule la ligne de l'entreprise signataire, gagnée, partie ou déposée, porte le suivi (porteLeDebutDesTravaux).
+        supabase.from("offer_drafts").update({ works_start_on: lu.day }).eq("id", id).or(FILTRE_PARTI_OU_DEPOSE).eq("group_member", false).eq("outcome", "gagne");
   // La remise ne s'écrit que si aucune date n'a été posée depuis l'effacement (dans la même écriture). Les autres écritures
   // de la ligne (consultations du client, lieu relocalisé) n'y changent rien.
   const { data, error } = await (remise ? base.is("works_start_on", null) : base).select("id");

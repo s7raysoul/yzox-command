@@ -11,6 +11,7 @@ import { deNom } from "@/lettres/mots";
 import { avecRetour } from "@/lettres/retour";
 import type { Fiche } from "./lectures";
 import { SaReponse } from "./sa-reponse";
+import type { DebutVu } from "@/app/(app)/_outils/debut-travaux";
 import { lienDuDevisVivant } from "./devis-vivant";
 import { ecarteParLeTri } from "@/lettres/relance-ecartee";
 import { ReecriteUneFois, ReecritureEnCours } from "./reecriture";
@@ -34,7 +35,10 @@ export function LaLettre({
   jour,
   reecritures = new Set(),
   reecrites = new Map(),
+  debuts = new Map(),
 }: {
+  /** Les lettres signées : leur début des travaux (lireDebutDeLEnvoi), par id de lettre. */
+  debuts?: ReadonlyMap<string, DebutVu>;
   ligne: LigneChantier;
   fiche: Fiche;
   noms: Map<string, string>;
@@ -71,6 +75,7 @@ export function LaLettre({
             ligne.decisions.map((x) => ({ project_id: ligne.projectId ?? "", company_id: x.entreprise, decision: x.decision, cochees: x.cochees })),
             cid,
           )}
+          debut={brouillon.get(cid) ? (debuts.get(brouillon.get(cid)!.id) ?? null) : null}
         />
       ))}
     </>
@@ -88,8 +93,10 @@ function UneLettre({
   jour,
   devisHref,
   ecarte,
+  debut,
 }: {
   devisHref: string | null;
+  debut: DebutVu | null;
   ecarte: boolean;
   nom: string;
   d: Brouillon | null;
@@ -142,7 +149,7 @@ function UneLettre({
               </div>
             </div>
           )}
-          <SaReponse draftId={d.id} nom={nom} jour={jour} relance={d.next_action_on} outcome={d.outcome} note={d.outcome_note} montant={d.outcome_amount} appel={jourAppel} devisHref={devisHref} ecarte={ecarte} />
+          <SaReponse draftId={d.id} nom={nom} jour={jour} relance={d.next_action_on} outcome={d.outcome} note={d.outcome_note} montant={d.outcome_amount} appel={jourAppel} devisHref={devisHref} ecarte={ecarte} debut={debut} />
         </Carte>
       );
     }
@@ -165,6 +172,7 @@ function UneLettre({
           montant={d.outcome_amount}
           devisHref={devisHref}
           ecarte={ecarte}
+          debut={debut}
         />
         <Link href={href} className="flex min-h-12 items-center px-[18px] text-courant font-bold text-action-texte hover:underline">
           {poste ? "Voir la lettre postée" : "Voir la lettre envoyée"}

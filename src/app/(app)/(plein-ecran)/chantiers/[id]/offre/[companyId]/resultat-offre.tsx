@@ -14,6 +14,7 @@ import { deNom } from "@/lettres/mots";
 import { marquer, retourDe, type Marque } from "@/app/(app)/_outils/ouverture";
 import { phraseResultat, resultatAEffacer, type IssueOffre } from "@/app/(app)/_offre/resultat";
 import { noterResultatOffre, type EtatResultat } from "@/app/(app)/_offre/resultat-actions";
+import { DebutDesTravauxBloc, type DebutVu } from "@/app/(app)/_outils/debut-travaux";
 
 // « Le résultat » de l'offre (lot 8, point 1) : après « Offre déposée », « Gagnée » (avec le montant) ou « Perdue » (avec la
 // raison, facultative), et ensuite « Changer le résultat ». Gagnée : le chantier passe à « Signé » pour l'entreprise (le rail le
@@ -21,7 +22,18 @@ import { noterResultatOffre, type EtatResultat } from "@/app/(app)/_offre/result
 
 export type ResultatVu = { outcome: string | null; montant: number | null; note: string | null };
 
-export function CarteResultat({ draftId, entreprise, resultat }: { draftId: string; entreprise: string; resultat: ResultatVu }) {
+export function CarteResultat({
+  draftId,
+  entreprise,
+  resultat,
+  debut = null,
+}: {
+  draftId: string;
+  entreprise: string;
+  resultat: ResultatVu;
+  /** Gagnée : le début des travaux de l'offre (lireDebutDeLEnvoi) ; null : pas de carte. */
+  debut?: DebutVu | null;
+}) {
   const router = useRouter();
   const montrer = useMessage();
   const [issue, setIssue] = useState<IssueOffre | null>(null);
@@ -47,7 +59,7 @@ export function CarteResultat({ draftId, entreprise, resultat }: { draftId: stri
   };
 
   return (
-    <Carte titre="Le résultat" data-resultat-offre>
+    <Carte titre="Le résultat" id="le-resultat" className="scroll-mt-20" data-resultat-offre>
       {!phrase && resultatAEffacer(resultat.outcome) ? (
         // Un résultat de l'ancien suivi (« Il a répondu », « Visite », « Devis envoyé ») : dit tel quel, il s'efface ici.
         <div className="px-[18px] pb-1" data-resultat-ancien>
@@ -96,6 +108,8 @@ export function CarteResultat({ draftId, entreprise, resultat }: { draftId: stri
           </Bouton>
         )}
       </div>
+      {/* Gagnée : le début des travaux se pose ici (l'ancienne page « Affaire gagnée » le faisait seule). */}
+      {resultat.outcome === "gagne" && debut && <DebutDesTravauxBloc kind="envoi" id={draftId} vu={debut} titre ancre="debut-des-travaux" />}
 
       <Panneau
         ouvert={issue !== null}

@@ -22,6 +22,8 @@ function fausseBase(tables: Record<string, Ligne[]>) {
         update: (v: Ligne) => ((valeurs = v), b),
         eq: (k: string, v: unknown) => (filtres.push((l) => l[k] === v), b),
         is: (k: string, v: unknown) => (filtres.push((l) => l[k] === v), b),
+        // « status.eq.envoye,depose_le.not.is.null » : parti ou déposé (FILTRE_PARTI_OU_DEPOSE).
+        or: (expr: string) => (assert.equal(expr, "status.eq.envoye,depose_le.not.is.null"), filtres.push((l) => l.status === "envoye" || l.depose_le != null), b),
         select: () => b,
         maybeSingle: async () => {
           const v = (tables[table] ?? []).filter((l) => filtres.every((f) => f(l)));

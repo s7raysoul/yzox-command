@@ -83,6 +83,16 @@ export function boutonDepot(o: { depose: boolean; bordereauARemplir: boolean; te
 }
 
 /**
+ * Le dépôt se propose-t-il encore (la barre du bas au téléphone, la carte à droite sur ordinateur) ? Pas pour une offre
+ * écartée, ni pour une offre partie dont le résultat est déjà noté (gagnée ou perdue) : vu au navigateur, une offre gagnée
+ * gardait « J'ai déposé l'offre » en bouton principal sous « Début des travaux ». Une offre déposée garde « Corriger le dépôt ».
+ */
+export function depotPropose(o: { draft: boolean; statut: string | null; depose: boolean; outcome: string | null | undefined }): boolean {
+  if (!o.draft || o.statut === "ignore") return false;
+  return o.depose || (o.outcome !== "gagne" && o.outcome !== "perdu");
+}
+
+/**
  * Un seul nombre par sujet (étape 14, point 8) : depuis le tour du développeur (70e07ed), la prévision et le compte rendu
  * mettent à part les lignes non lues comme des postes (CaseVide.nonLue, PrevisionFeuille.nonLues). L'écran les dit à part :
  * « 2 cases recevront un prix, 29 resteront vides · 1 autre ligne (masquée ou sans quantité) restera vide ».

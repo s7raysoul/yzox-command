@@ -31,7 +31,11 @@ import { entrepriseAffichee, entrepriseDuLien } from "@/companies/choix";
 import { getChoix, getLectureEntreprises } from "@/companies/choix-serveur";
 import { nomCourt } from "@/companies/nom-court";
 import { formatCount } from "@/estimates/numbers";
-import { longDate, longDateTime, relativeDateTime, shortDate } from "@/lib/format";
+import { longDate, longDateTime, relativeDateTime, shortDate, todayZurich } from "@/lib/format";
+import { lireDebutDeLEnvoi } from "@/offers/debut-envoi";
+import { porteLeDebutDesTravaux } from "@/offers/envoi-gagne";
+import { BoutonItineraire } from "@/app/(app)/_outils/itineraire";
+import type { DebutVu } from "@/app/(app)/_outils/debut-travaux";
 import { originHref } from "@/lib/origins";
 import { officialReference, vaudFaoNumber } from "@/lib/references";
 import { CFC_LABELS, SOURCE_LABELS } from "@/lib/referentiels";
@@ -223,6 +227,17 @@ export default async function ChantierPage({ params, searchParams }: Params) {
       .map(async (b) => {
         const r = await lireReecritureDeLaLettre(b.id).catch(() => null);
         if (r && "le" in r) reecrites.set(b.id, { le: r.le, texte: r.texte });
+      }),
+  );
+
+  // Les lettres signées sans devis : leur début des travaux (lireDebutDeLEnvoi), posé dans « Sa réponse ».
+  const debuts = new Map<string, DebutVu>();
+  await Promise.all(
+    fiche.brouillons
+      .filter((b) => b.kind === "prise_de_contact" && porteLeDebutDesTravaux(b))
+      .map(async (b) => {
+        const vu = await lireDebutDeLEnvoi(supabase, b.id, todayZurich()).catch(() => null);
+        if (vu) debuts.set(b.id, vu);
       }),
   );
 
@@ -468,7 +483,7 @@ export default async function ChantierPage({ params, searchParams }: Params) {
             partie, sa réponse). Les offres gardent leur carte « Les offres » plus bas. */}
         {/* Lot 8 : signée sans devis (« C'est signé »), la lettre reste en tête, avec « Sa réponse » (montant, « Changer »). */}
         {!offre && ligne && (ligne.etape === "garde" || ligne.etape === "contacte" || (ligne.etape === "signe" && ligne.sousEtat === "gagne")) && (
-          <LaLettre ligne={ligne} fiche={fiche} noms={court} redigees={redigees} lienLettre={lienOffre} jour={jour} reecritures={reecritures} reecrites={reecrites} />
+          <LaLettre ligne={ligne} fiche={fiche} noms={court} redigees={redigees} lienLettre={lienOffre} jour={jour} reecritures={reecritures} reecrites={reecrites} debuts={debuts} />
         )}
         <LeChantier ligne={ligne} fiche={fiche} noms={court} offre={offre} garde={decisionVue?.decision === "garder"} />
         <NotesParEntreprise ligne={ligne} />
@@ -1031,9 +1046,13 @@ function LeLieu({ fiche, projectId }: { fiche: Fiche; projectId: string }) {
               : `${formatCount(voisins.within)} dossier${voisins.within > 1 ? "s" : ""} publié${voisins.within > 1 ? "s" : ""} à moins de 1 km ces 30 derniers jours${voisins.relevant > 0 ? `, dont ${formatCount(voisins.relevant)} pour vos entreprises` : ""}.`}
           </p>
         )}
-        <Link href={`/carte?autour=${projectId}`} className="inline-flex min-h-12 items-center self-start text-courant font-bold text-action-texte hover:underline">
-          Voir sur la carte
-        </Link>
+        {/* « Itinéraire » à côté, la position connue (geo) : la même pièce que la page d'un devis signé, dans un nouvel onglet. */}
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2" data-lieu-gestes>
+          <Link href={`/carte?autour=${projectId}`} className="inline-flex min-h-12 items-center text-courant font-bold text-action-texte hover:underline">
+            Voir sur la carte
+          </Link>
+          <BoutonItineraire lat={geo.lat} lon={geo.lon} />
+        </div>
       </div>
     </Repli>
   );

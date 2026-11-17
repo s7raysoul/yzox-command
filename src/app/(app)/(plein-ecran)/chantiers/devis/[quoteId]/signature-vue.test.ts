@@ -64,14 +64,20 @@ test("la page lit la signature comme l'ancienne page, sans dupliquer sa logique 
 
 test("début des travaux : trois lundis d'un appui, « Effacer », « Prévenir le client » (la messagerie du patron) ; l'itinéraire", async () => {
   const suivi = lire("./suivi.tsx");
-  assert.match(suivi, /devis\.choixDuDebut\.map\(\(c\) =>/);
-  assert.match(suivi, /effacerWorksStart\("devis", devis\.id\)/);
-  assert.match(suivi, /<BoutonLien href=\{devis\.prevenirLeClient\}[^>]*>\s*Prévenir le client/);
-  assert.match(suivi, /export const PREVENIR_LE_CLIENT = "Votre messagerie s'ouvre avec le message prêt : vous l'envoyez vous-même\.";/);
-  assert.match(suivi, /\{devis\.debutTravaux && devis\.prevenirLeClient && \(\n\s*<p[^>]*>\n\s*\{PREVENIR_LE_CLIENT\}/);
-  assert.match(suivi, /<BoutonLien href=\{itineraire\(lieu\.lat, lieu\.lon\)\} target="_blank"/);
+  // La carte est la pièce partagée (_outils/debut-travaux.tsx), avec les données du devis ; son comportement y est testé.
+  assert.match(suivi, /vu=\{\{ debut: devis\.debutTravaux, prevenir: devis\.prevenirLeClient, choix: devis\.choixDuDebut \}\}/);
+  const carte = lire("../../../../_outils/debut-travaux.tsx");
+  assert.match(carte, /vu\.choix\.map\(\(c\) =>/);
+  assert.match(carte, /effacerWorksStart\(kind, id\)/);
+  assert.match(carte, /<BoutonLien href=\{vu\.prevenir\}[^>]*>\s*\{boutonPrevenir\(vu\.qui\)\}/);
+  assert.match(carte, /export const PREVENIR_LE_CLIENT = "Votre messagerie s'ouvre avec le message prêt : vous l'envoyez vous-même\.";/);
+  assert.match(carte, /\{vu\.debut && vu\.prevenir && \(\n\s*<p[^>]*>\n\s*\{PREVENIR_LE_CLIENT\}/);
+  // L'itinéraire : la pièce partagée avec la page du chantier (_outils/itineraire.tsx).
+  assert.match(suivi, /<BoutonItineraire lat=\{lieu\.lat\} lon=\{lieu\.lon\} className="self-start" \/>/);
+  const itin = lire("../../../../_outils/itineraire.tsx");
+  assert.match(itin, /<BoutonLien href=\{itineraire\(lat, lon\)\} target="_blank"/);
   // Le lien de l'itinéraire, le même que l'ancienne page.
-  assert.match(suivi, /`https:\/\/www\.google\.com\/maps\/dir\/\?api=1&destination=\$\{lat\.toFixed\(6\)\},\$\{lon\.toFixed\(6\)\}`/);
+  assert.match(itin, /`https:\/\/www\.google\.com\/maps\/dir\/\?api=1&destination=\$\{lat\.toFixed\(6\)\},\$\{lon\.toFixed\(6\)\}`/);
 });
 
 test("les options signées par leur nom : la preuve les garde telles que présentées (accept.ts), ou seulement leurs rangs", () => {

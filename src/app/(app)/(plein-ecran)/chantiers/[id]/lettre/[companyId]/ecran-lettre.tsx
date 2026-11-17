@@ -30,6 +30,7 @@ import type { EtatLu } from "@/offers/etat-lu";
 const LETTRE_CHANGEE = "La lettre a changé entre-temps : rechargez.";
 import { ChoixRelance, PanneauAppel, PanneauDestinataire } from "./panneaux-lettre";
 import { RelanceEnSuspens, RelanceProposee } from "../../relance-proposee";
+import type { DebutVu } from "@/app/(app)/_outils/debut-travaux";
 import { PanneauRefaire } from "../../refaire-ia";
 import { nePasEnvoyer, reprendreLettre } from "@/app/(app)/_lettres/mettre-de-cote-actions";
 import { ReecriteUneFois, ReecritureEnCours } from "../../reecriture";
@@ -132,6 +133,8 @@ export type DonneesLettre =
           devisHref: string | null;
           /** Le chantier est écarté pour l'entreprise : plus de date de relance à prévoir. */
           ecarte: boolean;
+          /** Signée sans devis : le début des travaux (lireDebutDeLEnvoi) ; null sinon. */
+          debut: DebutVu | null;
           telephone: string | null;
           aideMemoire: { points: string[]; question: string } | null;
         };
@@ -319,6 +322,7 @@ function SuiteLettrePartie({ d }: { d: Lettre }) {
             appel={e.appel ? (e.le?.replace(/ \d{4}$/, "") ?? null) : undefined}
             devisHref={e.suivi.devisHref}
             ecarte={e.suivi.ecarte}
+            debut={e.suivi.debut}
           />
         </div>
       </Carte>

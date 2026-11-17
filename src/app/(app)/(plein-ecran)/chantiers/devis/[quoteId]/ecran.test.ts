@@ -510,9 +510,11 @@ test("accueil : « Est-il parti ? » reste visible même quand une question du c
 test("devis signé : « Début des travaux », par l'action de toujours (setWorksStart), dans les bornes du serveur", async () => {
   const suivi = readFileSync(fileURLToPath(new URL("./suivi.tsx", import.meta.url)), "utf8");
   const page = readFileSync(fileURLToPath(new URL("./page.tsx", import.meta.url)), "utf8");
-  // L'action est importée d'où elle est (today/actions), pas déplacée.
-  assert.match(suivi, /import \{ effacerWorksStart, remettreWorksStart, setWorksStart \} from "@\/today\/actions";/);
-  assert.match(suivi, /setWorksStart\("devis", devis\.id, date\)/);
+  // L'action est importée d'où elle est (today/actions), pas déplacée ; la carte est la pièce partagée, appelée avec « devis ».
+  const carte = readFileSync(fileURLToPath(new URL("../../../../_outils/debut-travaux.tsx", import.meta.url)), "utf8");
+  assert.match(carte, /import \{ effacerWorksStart, remettreWorksStart, setWorksStart \} from "@\/today\/actions";/);
+  assert.match(carte, /setWorksStart\(kind, id, date\)/);
+  assert.match(suivi, /<CarteDebutDesTravaux kind="devis" id=\{devis\.id\}/);
   assert.match(page, /debutTravaux: q\.works_start_on/);
   assert.match(ecran, /\{etat === "signe" && \(\n\s*<div className="flex flex-col gap-3\.5">\n\s*<CarteSignature [^\n]*\n\s*<DebutDesTravaux devis=\{devis\} \/>/);
   // Vu au téléphone : tout en bas, après le client et « Pour ce devis ». Ils viennent juste sous « Signé, donc verrouillé »,

@@ -15,7 +15,7 @@ import { Pastille } from "@/kit/pastille";
 import { deNom } from "@/lettres/mots";
 import { formatChf } from "@/offers/outcomes";
 import { FACONS_DEPOT, gesteBordereau, texteFacon, texteReste } from "@/offres/bordereau";
-import { apresTelechargement, avecPoint, messageDuChoixDeSerie, boutonDepot, origineDesPrix, proposerRelance, texteAChiffrer, texteDepotSerie, texteSerie } from "@/offres/bordereau-ecran";
+import { apresTelechargement, avecPoint, messageDuChoixDeSerie, boutonDepot, depotPropose, origineDesPrix, proposerRelance, texteAChiffrer, texteDepotSerie, texteSerie } from "@/offres/bordereau-ecran";
 import { formulaireCorrection, textesChangesAilleurs, texteOffreChangee } from "@/lettres/correction";
 import type { EtatLu } from "@/offers/etat-lu";
 import { shortDate } from "@/lib/format";
@@ -33,6 +33,7 @@ import { AjouterReference } from "@/app/(app)/_offre/ajouter-reference";
 import { AjouterUneSerie } from "@/app/(app)/_offre/ajouter-serie";
 import { CarteCtx, PanneauTrou, Paragraphes } from "../../lettre/[companyId]/ecran-lettre";
 import { CarteResultat, type ResultatVu } from "./resultat-offre";
+import type { DebutVu } from "@/app/(app)/_outils/debut-travaux";
 import { resultatAEffacer } from "@/app/(app)/_offre/resultat";
 import { PanneauRefaire } from "../../refaire-ia";
 import { RelanceEnSuspens, RelanceProposee, type RelanceVue, type SuspensVu } from "../../relance-proposee";
@@ -63,6 +64,8 @@ export type DonneesOffre = {
   relanceSuspens: SuspensVu | null;
   /** Le résultat de l'offre déposée (ou partie) : gagnée, perdue, ou pas encore ; null avant le dépôt. */
   resultat: ResultatVu | null;
+  /** Gagnée : le début des travaux (lireDebutDeLEnvoi), dans « Le résultat » ; null sinon. */
+  debut: DebutVu | null;
   /** L'état du bordereau selon la base (a_choisir, non_remplissable, aucun_fichier, a_relancer…) et sa raison en clair. */
   bordereauEtat: string | null;
   bordereauRaison: string | null;
@@ -223,7 +226,8 @@ export function EcranOffre({
     });
   }
 
-  const deposable = Boolean(d.draftId) && d.statut !== "ignore";
+  // Le résultat noté (gagnée, perdue) sans dépôt : plus de « J'ai déposé l'offre » (depotPropose).
+  const deposable = depotPropose({ draft: Boolean(d.draftId), statut: d.statut, depose: Boolean(d.depot), outcome: d.resultat?.outcome });
 
   return (
     <>
@@ -268,7 +272,7 @@ export function EcranOffre({
 
         <div className="flex min-w-0 flex-col gap-3 px-3 pt-3 lg:mt-2">
           {/* Le résultat, après « Offre déposée » (lot 8) : gagnée, perdue, et le changer ensuite. */}
-          {d.resultat && d.draftId && <CarteResultat draftId={d.draftId} entreprise={d.entreprise.court} resultat={d.resultat} />}
+          {d.resultat && d.draftId && <CarteResultat draftId={d.draftId} entreprise={d.entreprise.court} resultat={d.resultat} debut={d.debut} />}
           {/* La relance proposée, comme pour la lettre : se relit, se corrige, part sur un geste confirmé, ou « Ne pas relancer ». */}
           {d.draftId && (d.relanceSuspens ? <RelanceEnSuspens draftId={d.draftId} suspens={d.relanceSuspens} className="" /> : d.relance && <RelanceProposee draftId={d.draftId} relance={d.relance} className="" />)}
           {/* « Annuler le dépôt » tant que rien n'est décidé : avec un résultat, on l'efface d'abord. */}

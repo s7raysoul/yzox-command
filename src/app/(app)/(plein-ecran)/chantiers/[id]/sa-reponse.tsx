@@ -15,6 +15,7 @@ import { deNom } from "@/lettres/mots";
 import { Champ } from "@/kit/champ";
 import { formatAmount } from "@/estimates/numbers";
 import { phraseSigne } from "@/offers/signe";
+import { DebutDesTravauxBloc, type DebutVu } from "@/app/(app)/_outils/debut-travaux";
 import { annulerSigne, noterSigne } from "@/app/(app)/_lettres/signe-actions";
 import { messageSigne, PLUS_DE_RELANCE_ECARTE } from "./signe-message";
 
@@ -56,7 +57,10 @@ export function SaReponse({
   appel,
   devisHref = null,
   ecarte = false,
+  debut = null,
 }: {
+  /** Signée : le début des travaux de la lettre (lireDebutDeLEnvoi), posé sous « Signé, CHF … HT » ; null : pas de carte. */
+  debut?: DebutVu | null;
   /** Le chantier est écarté pour l'entreprise (ecarteParLeTri) : plus de date de relance à prévoir. */
   ecarte?: boolean;
   /** Un appel (lettre par téléphone) : la date de l'appel en clair (« 16 novembre »), ou null si elle manque. */
@@ -214,6 +218,8 @@ export function SaReponse({
             </button>
           )}
         </div>
+        {/* Signée sans devis : le début des travaux se pose ici (l'ancienne page « Chantier signé » le faisait seule). */}
+        {signee && debut && <DebutDesTravauxBloc kind="envoi" id={draftId} vu={debut} titre />}
         {/* Il a répondu, une visite : les travaux peuvent ensuite lui être confiés, sans devis. */}
         {!signee && outcome !== "perdu" && (
           <div className="px-[18px] pb-3">

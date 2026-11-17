@@ -1,3 +1,4 @@
+import { FILTRE_PARTI_OU_DEPOSE } from "@/offers/envoi-gagne";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { addDays } from "@/documents/status";
 import { docTypeShort } from "@/documents/types";
@@ -183,8 +184,9 @@ export async function buildAgendaEvents(
       .limit(500),
     client
       .from("offer_drafts")
-      .select("id, project_id, company_id, works_start_on, projects(title, description, nature, project_analyses(summary)), companies(name), project_contacts(company_ids)")
-      .eq("status", "envoye")
+      .select("id, kind, project_id, company_id, works_start_on, projects(title, description, nature, project_analyses(summary)), companies(name), project_contacts(company_ids)")
+      // Parti ou déposé (une offre remise sur simap) : la règle « envoi gagné » de l'écriture (porteLeDebutDesTravaux).
+      .or(FILTRE_PARTI_OU_DEPOSE)
       .eq("group_member", false)
       .eq("outcome", "gagne")
       .gte("works_start_on", from)
@@ -200,6 +202,21 @@ export async function buildAgendaEvents(
   fail("du suivi des devis", quoteActions.error);
   fail("des documents", documents.error);
   fail("des débuts de travaux", quoteStarts.error ?? draftStarts.error);
+  // Un gain par chantier et par entreprise : quand l'entreprise a un devis gagné daté sur le chantier, c'est lui qui porte le
+  // début des travaux ; la date de la lettre ou de l'offre sort des Délais. Tant que le devis gagné n'a pas de date, celle de
+  // la lettre reste (elle n'est jamais perdue).
+  const draftProjects = [...new Set((draftStarts.data ?? []).map((d) => d.project_id))];
+  const datesDuDevis = draftProjects.length
+    ? await client
+        .from("quotes")
+        .select("project_id, company_id")
+        .eq("outcome", "gagne")
+        .not("works_start_on", "is", null)
+        .in("project_id", draftProjects)
+        .limit(1000)
+    : null;
+  fail("des débuts de travaux", datesDuDevis?.error ?? null);
+  const surLeDevis = new Set((datesDuDevis?.data ?? []).map((q) => `${q.project_id}|${q.company_id}`));
 
   const events: AgendaEvent[] = [];
   // Entreprises actives seulement, comme la lecture de l'agenda (celles de l'accueil comprennent les inactives).
@@ -430,7 +447,7 @@ export async function buildAgendaEvents(
     });
   }
   for (const d of draftStarts.data ?? []) {
-    if (!d.works_start_on) continue;
+    if (!d.works_start_on || surLeDevis.has(`${d.project_id}|${d.company_id}`)) continue;
     events.push({
       uid: `chantier-envoi-${d.id}@${UID_DOMAIN}`,
       type: "chantier",
@@ -439,7 +456,8 @@ export async function buildAgendaEvents(
       detail: d.companies?.name ?? undefined,
       mandatory: false,
       projectId: d.project_id,
-      href: `/gagne/envoi/${d.id}`,
+      // Une offre : sa page dans la nouvelle interface (l'ancienne page refuse une offre déposée jamais partie).
+      href: d.kind === "offre" ? `/chantiers/${d.project_id}/offre/${d.company_id}` : `/gagne/envoi/${d.id}`,
       companyIds: [d.company_id],
       // Envoi d'un message commun : gagné pour toutes ses entreprises, comme au Suivi (règle « envoi »).
       ...(d.project_contacts && { pourEntreprises: d.project_contacts.company_ids }),
