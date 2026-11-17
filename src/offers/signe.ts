@@ -33,7 +33,7 @@ export const SIGNE_SUR_LE_DEVIS = "Un devis existe pour cette entreprise sur ce 
 /** Pour l'écran : l'entreprise a-t-elle un devis sur ce chantier (alors « C'est signé » n'est pas proposé sur la lettre) ? */
 export const aUnDevisSurCeChantier = (devis: readonly { company_id: string | null }[], companyId: string) => devis.some((q) => q.company_id === companyId);
 
-/** « Signé, CHF 24'500 HT », ou « Signé » sans montant. */
+/** « Signé, CHF 24'500.00 HT », ou « Signé » sans montant. */
 export function phraseSigne(montant: number | null): string {
   return montant != null ? `Signé, ${formatChf(Number(montant))} HT` : "Signé";
 }
