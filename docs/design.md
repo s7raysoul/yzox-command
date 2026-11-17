@@ -1719,3 +1719,15 @@ Sur une lettre postée restée sans réponse, la carte « La relancer » porte �
 ### La lettre partie garde sa civilité
 
 L'aperçu d'une lettre déjà partie suit la civilité et la date de son départ (`apercuAvecCivilite`, `src/lettres/apercu-civilite.ts`), comme le PDF qui la réimprime ; la civilité choisie aujourd'hui ne vaut que pour une lettre pas encore partie. Une lettre postée se réimprime depuis « Plus » (« Réimprimer la lettre (PDF) », datée du jour de la poste).
+
+## 16. Le devis (lot 5, écrans v4)
+
+### Une feuille qui enregistre se referme en enregistrant
+
+Dans une feuille qui règle quelque chose (« Pour ce devis » : rabais, escompte, introduction, conditions, validité), **refermer enregistre**, comme le reste de la page du devis : ✕, Échap ou un toucher sur le voile valent « C'est noté » dès qu'un champ a changé ; rien de tapé, la feuille se ferme simplement. Rien ne se perd en silence.
+
+- **Refusé à la fermeture** (rabais de 150 %, coupure du réseau, validité illisible, devis changé ailleurs) : la fenêtre native est déjà fermée quand la feuille l'apprend ; elle se cache le temps de l'enregistrement et **se rouvre**, la saisie intacte et le refus affiché au-dessus de « C'est noté ». Jamais une feuille « ouverte » pour la page et invisible à l'écran (`pour-ce-devis.tsx` : `ouvert && !cachee`).
+- **Le refus ne vaut que pour la saisie refusée** : dès qu'un champ change, il s'efface et ✕ redevient « enregistrer » (`refusAffiche`, `pour-ce-devis-regles.ts`).
+- **Le seul cas où ✕ ne garde pas** : la saisie est encore exactement celle qui vient d'être refusée. La feuille se ferme et le message de la page le dit : « Changements non gardés : le devis reste comme avant. » ; « Ne pas garder ces changements » (sous « C'est noté », seulement après un refus) dit la même chose (`aLaFermeture`).
+- Un devis chez le client : la feuille « Ce devis est chez le client » prend la main (sa propre réponse) ; la feuille réglée la rend à la page.
+- Le kit ne change pas : `Panneau` ferme toujours sa fenêtre puis appelle `onFermer` ; c'est la feuille qui décide d'enregistrer, de se rouvrir ou de le dire.
