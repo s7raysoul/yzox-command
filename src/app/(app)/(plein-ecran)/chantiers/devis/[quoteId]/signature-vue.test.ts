@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { optionsSignees } from "./options-signees";
 import { CarteSignature } from "./signature-vue";
 
 // Ce que montrait l'ancienne page « Chantier signé » et que la page d'un devis signé reprend (décision de l'orchestrateur) :
@@ -51,12 +52,12 @@ test("signé sur papier : on le dit à la place ; pas signé : rien", () => {
   assert.equal(renderToStaticMarkup(createElement(CarteSignature, { entreprise: "FS Carrelage", signature: null })), "");
 });
 
-test("la page lit la signature comme l'ancienne page, sans dupliquer sa logique (readSentPresign, pngDataUrl, parseChosenOptions)", () => {
+test("la page lit la signature comme l'ancienne page, sans dupliquer sa logique (readSentPresign, pngDataUrl, optionsSignees)", () => {
   const page = lire("./page.tsx");
   const ecran = lire("./ecran-devis.tsx");
   assert.match(page, /\.from\("quote_acceptances"\)\.select\("quote_version, signature_png, chosen_options, accept_token_hash"\)/);
   assert.match(page, /readSentPresign\(createAdminClient\(\), q\.id, preuve\.accept_token_hash\)/);
-  assert.match(page, /parseChosenOptions\(preuve\?\.chosen_options, stored\)/);
+  assert.match(page, /options: optionsSignees\(preuve\?\.chosen_options, stored\),/);
   assert.match(page, /choixDuDebut: startChoices\(todayZurich\(\)\)/);
   assert.match(ecran, /<CarteSignature signature=\{devis\.signature\} entreprise=\{devis\.entreprise\} \/>/);
 });
@@ -71,4 +72,21 @@ test("début des travaux : trois lundis d'un appui, « Effacer », « Prévenir 
   assert.match(suivi, /<BoutonLien href=\{itineraire\(lieu\.lat, lieu\.lon\)\} target="_blank"/);
   // Le lien de l'itinéraire, le même que l'ancienne page.
   assert.match(suivi, /`https:\/\/www\.google\.com\/maps\/dir\/\?api=1&destination=\$\{lat\.toFixed\(6\)\},\$\{lon\.toFixed\(6\)\}`/);
+});
+
+test("les options signées par leur nom : la preuve les garde telles que présentées (accept.ts), ou seulement leurs rangs", () => {
+  const postes = [
+    { designation: "Carrelage", option: false },
+    { designation: "Plinthes", option: false },
+    { designation: "Peinture des portes", option: true },
+  ];
+  // Ce qu'écrit la page du client (accept.ts → accept_quote_signed) : vu au navigateur, rien ne s'affichait.
+  const preuve = [{ index: 2, designation: "Peinture des portes", quantity: 12, unit: "m2", unit_price: 20, total: 240 }];
+  assert.deepEqual(optionsSignees(preuve, postes), ["Peinture des portes"]);
+  assert.deepEqual(optionsSignees(JSON.stringify(preuve), postes), ["Peinture des portes"]);
+  // Une preuve qui ne garde que les rangs : le nom du poste du devis.
+  assert.deepEqual(optionsSignees([2], postes), ["Peinture des portes"]);
+  assert.deepEqual(optionsSignees([], postes), []);
+  assert.deepEqual(optionsSignees(null, postes), []);
+  assert.deepEqual(optionsSignees("illisible", postes), []);
 });

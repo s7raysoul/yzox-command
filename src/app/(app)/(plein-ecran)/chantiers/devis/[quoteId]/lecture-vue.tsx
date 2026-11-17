@@ -7,7 +7,22 @@ import type { EtatDeLecture } from "./suivi-lecture";
 // la lecture » (en deux temps : les plans sont effacés), l'échec et la lecture interrompue avec leurs deux issues. Vue sans
 // action du serveur, rendue aussi sans navigateur (tests).
 
-export const ARRETER_CONFIRMATION = "Arrêter la lecture ? Les plans sont effacés ; vos postes, s'il y en a, restent.";
+// Espace fine insécable avant « ? » et « ; » : jamais un signe seul en début de ligne (vu au téléphone).
+export const ARRETER_CONFIRMATION = "Arrêter la lecture\u202f? Les plans sont effacés\u202f; vos postes, s'il y en a, restent.";
+
+/**
+ * La phrase du serveur sans ce que le titre de la carte dit déjà (vu au navigateur : « L'IA lit le plan » puis « L'IA lit les
+ * plans. Comptez… » ; « La lecture des plans a échoué » trois fois avec l'en-tête). Une phrase qui ne commence pas ainsi
+ * reste entière.
+ */
+export function sansRedite(phrase: string | null): string | null {
+  if (!phrase) return phrase;
+  const reste = phrase
+    .replace(/^L'IA lit les plans\.\s+/, "")
+    .replace(/^La lecture des plans (?:joints )?a échoué\s*:\s*/, "")
+    .replace(/^La lecture des plans a été interrompue\s*\(([^)]+)\)\s*:\s*/, "$1 : ");
+  return reste ? reste.charAt(0).toUpperCase() + reste.slice(1) : phrase;
+}
 
 export function CarteLecture({
   etat,
@@ -43,7 +58,7 @@ export function CarteLecture({
             <LoaderCircle aria-hidden className="mt-0.5 size-5 shrink-0 animate-spin stroke-2 text-action-texte motion-reduce:animate-none" />
             <div className="min-w-0 text-courant" role="status">
               {fichiers.length > 0 && <p className="font-semibold [overflow-wrap:anywhere]">{fichiers.join(", ")}</p>}
-              <p className="text-encre-2">{phrase}</p>
+              <p className="text-encre-2">{sansRedite(phrase)}</p>
             </div>
           </div>
           {confirmerArret ? (
@@ -73,7 +88,7 @@ export function CarteLecture({
       <div className="flex flex-col gap-3 px-[18px] pb-3">
         <p className="flex items-start gap-3 text-courant" role="alert">
           <TriangleAlert aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2 text-presse" />
-          <span className="min-w-0 [overflow-wrap:anywhere]">{phrase}</span>
+          <span className="min-w-0 [overflow-wrap:anywhere]">{sansRedite(phrase)}</span>
         </p>
         <div className="flex flex-wrap gap-2">
           <Bouton taille="compacte" icone={FileUp} enCours={enCours} onClick={onJoindre}>

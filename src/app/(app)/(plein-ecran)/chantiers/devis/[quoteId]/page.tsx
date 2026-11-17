@@ -6,7 +6,8 @@ import { displayHeading } from "@/lib/sentence-case";
 import { UUID_RE } from "@/lib/validation";
 import { quoteAmounts, isAcceptedVersion } from "@/quotes/amounts";
 import { QUOTE_STALE_MS } from "@/quotes/limits";
-import { parseChosenOptions, readPositions } from "@/quotes/positions";
+import { readPositions } from "@/quotes/positions";
+import { optionsSignees } from "./options-signees";
 import { pickQuoteSite } from "@/quotes/site";
 import { empreinteDesPostes } from "@/quotes/empreinte";
 import { signatureBlock } from "@/offers/emails";
@@ -198,7 +199,7 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
             image: preuve?.signature_png ? pngDataUrl(Buffer.from(preuve.signature_png.replace(/^\\x/, ""), "hex")) : null,
           },
           patron: signatureDAvance ? { image: pngDataUrl(signatureDAvance.png), legende: [signatureDAvance.name, signatureDAvance.role].filter(Boolean).join(", ") } : null,
-          options: [...(parseChosenOptions(preuve?.chosen_options, stored) ?? new Set<number>())].sort((a, b) => a - b).map((i) => stored[i]?.designation ?? `Option ${i + 1}`),
+          options: optionsSignees(preuve?.chosen_options, stored),
         }
       : q.signed_on_paper_on
         ? { sorte: "papier" as const, le: q.signed_on_paper_on }

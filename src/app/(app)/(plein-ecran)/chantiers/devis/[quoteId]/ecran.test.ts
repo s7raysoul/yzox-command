@@ -514,7 +514,14 @@ test("devis signé : « Début des travaux », par l'action de toujours (setWork
   assert.match(suivi, /import \{ effacerWorksStart, setWorksStart \} from "@\/today\/actions";/);
   assert.match(suivi, /setWorksStart\("devis", devis\.id, date\)/);
   assert.match(page, /debutTravaux: q\.works_start_on/);
-  assert.match(ecran, /\{etat === "signe" && \(\n\s*<div className="mb-3\.5 flex flex-col gap-3\.5 xl:mb-0">\n\s*<CarteSignature [^\n]*\n\s*<DebutDesTravaux devis=\{devis\} \/>/);
+  assert.match(ecran, /\{etat === "signe" && \(\n\s*<div className="flex flex-col gap-3\.5">\n\s*<CarteSignature [^\n]*\n\s*<DebutDesTravaux devis=\{devis\} \/>/);
+  // Vu au téléphone : tout en bas, après le client et « Pour ce devis ». Ils viennent juste sous « Signé, donc verrouillé »,
+  // avant ce qui se passe chez le client et les postes (et en tête de la colonne de gauche à l'ordinateur).
+  // L'ordre au téléphone d'une carte : celui du dernier « max-xl:order-N » écrit avant elle.
+  const ordre = (quoi: string) => Number([...ecran.slice(0, ecran.indexOf(quoi)).matchAll(/max-xl:order-(\d+)/g)].at(-1)?.[1]);
+  assert.equal(ordre("<CarteSignature"), 3);
+  assert.ok(ordre("<CarteSignature") < ordre("<CarteChezLeClient"));
+  assert.ok(ecran.indexOf("<CarteSignature") < ecran.indexOf("<CarteLecture"), "à l'ordinateur, en tête de la colonne de gauche");
 });
 
 test("« Pour ce devis » sans changement : ✕ comme « C'est noté » ferment sans rien écrire ni dire « Devis mis à jour »", async () => {

@@ -1751,3 +1751,14 @@ Dans une feuille qui règle quelque chose (« Pour ce devis » : rabais, escompt
   - **« Début des travaux »** : trois lundis proposés d'un appui (`startChoices`), la date libre, « Changer », « Effacer » (`setWorksStart`, `effacerWorksStart`) ; « Prévenir le client » ouvre la messagerie du patron avec le message prêt (`mailto:`) : il l'envoie lui-même, l'application n'envoie rien.
   - **« Itinéraire »** quand le lieu des travaux est connu.
   - Abandonnés, décoratifs : la coupe, le rang dans le mois, l'assise.
+  - **Leur place** : « La signature » et « Début des travaux » viennent juste sous « Signé, donc verrouillé », avant « Chez le client » et les postes (au téléphone comme en tête de la colonne de gauche à l'ordinateur) : c'est ce qu'on vient chercher sur un devis signé.
+  - **Les options signées** se lisent dans la preuve telles que le client les a vues (`optionsSignees`, `[quoteId]/options-signees.ts`), pas comme des rangs.
+
+#### Ce que le premier passage au navigateur a réglé (17.11.2026)
+
+- **La feuille vient à l'écran** : toucher « Partir des plans » amène le dépôt à l'écran (il s'ouvrait sous le pli au téléphone) ; un refus au lancement est amené à l'écran lui aussi. Mouvement réduit respecté.
+- **Chaque refus là où l'on regarde** : un plan refusé sous la liste des plans (le fichier nommé ; « 20 plans au plus : 2 plans ne sont pas ajoutés. ») ; des travaux non décrits sous leur champ ; un refus du serveur avant création finit par « Rien n'est créé, les plans déposés sont retirés. ».
+- **Ce qui est déjà là d'abord** : le plan publié et les plans du dossier passent avant le choix des fichiers ; le choix dit alors « Ajouter d'autres plans ». À l'ordinateur, « ou les glisser ici », et « Lâchez les plans ici » pendant le survol.
+- **Un chemin de retour** : « Pas de plans, finalement ? Créer le devis sans plans ».
+- **Une carte ne redit pas son titre** (`sansRedite`, `lecture-vue.tsx`) : « L'IA lit les plans » puis « Comptez quelques minutes… », « La lecture des plans a échoué » puis « Plan illisible. … ». Pendant la lecture d'un devis neuf, « Postes » dit « Les postes lus sur les plans viendront ici, avec vos prix. ».
+- **Typographie** : une espace fine insécable avant « ? » et « ; » dans les phrases qui peuvent se couper ; un lien dans une phrase garde sa zone de toucher par son remplissage (`inline py-3`) sans gonfler l'interligne.

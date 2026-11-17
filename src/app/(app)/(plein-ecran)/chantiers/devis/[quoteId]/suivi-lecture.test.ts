@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { etatDeLaLecture, phraseDeLaLecture } from "@/quotes/lecture-plans";
-import { ARRETER_CONFIRMATION, CarteLecture } from "./lecture-vue";
+import { ARRETER_CONFIRMATION, CarteLecture, sansRedite } from "./lecture-vue";
 import { lectureChangee, prochainDelai, SuiviDeLecture, type EtatDeLecture } from "./suivi-lecture";
 
 // La lecture des plans sur la page d'un devis : chaque état se rend sans navigateur ni IA, et le suivi ne martèle pas le serveur.
@@ -103,4 +103,20 @@ test("la page : l'état et la phrase lus par le serveur, le suivi sans AutoRefre
   assert.match(ecran, /reprendreLeDevisApresEchec\(devis\.id\)/);
   assert.match(ecran, /\?\$\{suite === "plans" \? "plans=1" : "nouveau=1"\}/);
   assert.match(ecran, /ouvrirPlans && devis\.status === "done" \? "plans" : null/);
+});
+
+test("la carte ne redit pas son titre : la phrase du serveur sans son début quand le titre le dit déjà (vu au navigateur)", () => {
+  const e = (status: string, error: string | null, minutes = 0) => etatDeLaLecture({ status, error, updated_at: new Date(Date.now() - minutes * 60_000).toISOString() });
+  assert.equal(sansRedite(phraseDeLaLecture(e("processing", null))), "Comptez quelques minutes : ses postes s'ajouteront ici d'eux-mêmes, avec vos prix. Vous pouvez continuer à taper, ou quitter la page.");
+  assert.match(sansRedite(phraseDeLaLecture(e("error", "Plan illisible."))) ?? "", /^Plan illisible\. Reprenez le devis/);
+  assert.match(sansRedite(phraseDeLaLecture(e("done", "Plan protégé par un mot de passe."))) ?? "", /^Plan protégé par un mot de passe\. Les postes du devis sont intacts\.$/);
+  assert.match(sansRedite(phraseDeLaLecture(e("processing", null, 30))) ?? "", /^Délai dépassé : reprenez le devis/);
+  // Une phrase qui ne commence pas ainsi reste entière ; rien reste rien.
+  assert.equal(sansRedite("Autre chose."), "Autre chose.");
+  assert.equal(sansRedite(null), null);
+  // Le titre « L'IA lit le plan » n'est plus suivi de « L'IA lit les plans ».
+  const html = carte("en_cours", phraseDeLaLecture(e("processing", null)));
+  assert.equal((html.match(/IA lit l/g) ?? []).length, 1);
+  // Jamais « ; » ni « ? » seuls en début de ligne.
+  assert.match(ARRETER_CONFIRMATION, /lecture\u202f\? Les plans sont effacés\u202f;/);
 });

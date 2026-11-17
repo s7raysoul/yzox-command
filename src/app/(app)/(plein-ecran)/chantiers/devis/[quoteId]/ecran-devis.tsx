@@ -572,7 +572,8 @@ export function EcranDevis({
   const phrase = (() => {
     if (devis.status === "processing" && devis.lecture.etat === "en_cours") return LECTURE_EN_COURS;
     if (devis.lecture.etat === "interrompue") return "La lecture des plans a été interrompue.";
-    if (devis.status === "error") return `La lecture des plans a échoué : ${devis.echec}.`;
+    // La raison garde son point (« Plan illisible. ») : un seul point à la fin (vu au navigateur : « illisible.. »).
+    if (devis.status === "error") return `La lecture des plans a échoué : ${(devis.echec ?? "erreur inconnue").replace(/[.\s]+$/, "")}.`;
     if (etat === "signe")
       return devis.acceptedAt
         ? `Signé le ${longDate(devis.acceptedAt)}${devis.acceptedName ? ` par ${devis.acceptedName}` : ""}.`
@@ -713,6 +714,17 @@ export function EcranDevis({
             </div>
           )}
         </div>
+        <div className="empty:hidden max-xl:order-3 xl:contents">
+          {/* Un devis signé : la signature (la seule preuve visible d'une signature en ligne), puis le début des travaux, juste sous
+              « Signé, donc verrouillé » : c'est ce qu'on vient y chercher (vu au téléphone : ils étaient tout en bas, après le
+              client et « Pour ce devis », qui ne se modifient plus). */}
+          {etat === "signe" && (
+            <div className="flex flex-col gap-3.5">
+              <CarteSignature signature={devis.signature} entreprise={devis.entreprise} />
+              <DebutDesTravaux devis={devis} />
+            </div>
+          )}
+        </div>
         <div className="empty:hidden max-xl:order-5 xl:contents">
           {/* Écran 13 : la lecture en cours (« Arrêter la lecture »), l'échec ou l'interruption avec leurs deux issues. */}
           <CarteLecture
@@ -732,6 +744,8 @@ export function EcranDevis({
             {postes.length === 0 && devis.status === "done" && (
               <p className="px-[18px] pb-2 text-courant text-encre-2">Aucun poste. Tapez ou dictez le premier : vos prix de {devis.entreprise} vous sont proposés pendant la frappe.</p>
             )}
+            {/* Vu au navigateur : pendant la lecture d'un devis neuf, la carte n'avait que son titre. */}
+            {postes.length === 0 && devis.lecture.etat === "en_cours" && <p className="px-[18px] pb-2 text-courant text-encre-2">Les postes lus sur les plans viendront ici, avec vos prix.</p>}
             {postes.map((p, i) => (
               <LignePoste key={p.cle} poste={p} rang={i + 1} verrouille={verrouille} onOuvrir={(prix) => (verrouille ? undefined : modifier(() => setOuvert({ cle: p.cle, prix })))} />
             ))}
@@ -749,7 +763,7 @@ export function EcranDevis({
                 <button
                   type="button"
                   onClick={() => apresEnregistrement(() => setPanneau("plans"))}
-                  className="inline-flex min-h-11 items-center font-bold text-action-texte underline-offset-2 hover:underline"
+                  className="inline py-3 font-bold text-action-texte underline-offset-2 hover:underline"
                 >
                   Joindre des plans
                 </button>
@@ -796,13 +810,6 @@ export function EcranDevis({
           )}
         </div>
         <div className="empty:hidden max-xl:order-11 xl:contents">
-          {/* Un devis signé : la signature (la seule preuve visible d'une signature en ligne), puis le début des travaux. */}
-          {etat === "signe" && (
-            <div className="mb-3.5 flex flex-col gap-3.5 xl:mb-0">
-              <CarteSignature signature={devis.signature} entreprise={devis.entreprise} />
-              <DebutDesTravaux devis={devis} />
-            </div>
-          )}
           <RepliSuivi devis={devis} />
         </div>
         </div>
