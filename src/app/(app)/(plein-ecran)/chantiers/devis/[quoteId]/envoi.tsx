@@ -3,7 +3,7 @@
 import { CircleAlert, Copy, Eye, FileDown, PenLine, MessageCircle, Printer, Repeat, Send, Share2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useState, useTransition } from "react";
-import { remettreLeDevisEnCours, abandonnerLEnvoi, abandonnerUnDevisEnvoye, redonnerLeLien, confirmerLaReponse, renvoyerLaReponse, abandonnerLaReponse, lireLAdresseDeLaReponse, marquerQuestionTraitee, preparerLaReponse, repondreAuClient, annulerLAbandonDuDevis, confirmerLEnvoi, donnerLePrix, faireUneOption, renvoyerLeDevis, retirerLePoste } from "@/app/(app)/_devis/actions";
+import { remettreLeDevisEnCours, abandonnerLEnvoi, abandonnerUnDevisEnvoye, redonnerLeLien, confirmerLaReponse, renvoyerLaReponse, abandonnerLaReponse, lireLAdresseDeLaReponse, marquerQuestionTraitee, rouvrirLaQuestion, preparerLaReponse, repondreAuClient, annulerLAbandonDuDevis, confirmerLEnvoi, donnerLePrix, faireUneOption, renvoyerLeDevis, retirerLePoste } from "@/app/(app)/_devis/actions";
 import { markQuoteSentAction, sendQuoteAction, shareQuoteAction } from "@/app/(app)/(coque)/entreprises/[id]/devis/actions";
 import { confirmFollowUpAction, ignoreFollowUp, resendFollowUpAction, sendFollowUpAction } from "@/app/(app)/(coque)/a-valider/followup-actions";
 import { longDate, longDateTime } from "@/lib/format";
@@ -441,9 +441,17 @@ function Question({ m, etat, email, telephone }: { m: EnvoiServeur["messages"][n
     demarrer(async () => {
       const r = await auReseau(() => marquerQuestionTraitee(m.id));
       if (r.error) return montrer(r.error);
-      // Place de l'« Annuler » : l'action inverse de « Question traitée » viendra du serveur ; d'ici là, pas d'« Annuler »
-      // inventé, et « Répondre » reste visible (reponse-vue.tsx).
-      fini(r.message ?? "Question notée comme traitée.");
+      // « Annuler » : la question redevient en attente (rouvrirLaQuestion) ; refusé si une réponse est partie ou part, et ce
+      // refus s'affiche tel quel (le message le dit à la place). « Répondre » reste visible entre-temps (reponse-vue.tsx).
+      setOuvert(false);
+      router.refresh();
+      montrer(r.message ?? "Question notée comme traitée.", {
+        annuler: async () => {
+          const u = await auReseau(() => rouvrirLaQuestion(m.id));
+          router.refresh();
+          return u;
+        },
+      });
     });
   }
   // « Est-elle partie ? » : oui (confirmerLaReponse), renvoyer une fois après l'avertissement (renvoyerLaReponse confirmé),

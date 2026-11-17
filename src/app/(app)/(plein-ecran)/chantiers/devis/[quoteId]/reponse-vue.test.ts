@@ -132,3 +132,12 @@ test("« Question traitée » touché : « Répondre » reste là tant que la r�
   // Réponse partie : plus rien à faire, la réponse se lit telle quelle.
   assert.doesNotMatch(rendre(question({ traitee: true, reponse: { texte: "Oui.", partie: true, enSuspens: false } }), allume), /<button|<a /);
 });
+
+test("« Question traitée » a son « Annuler » : rouvrirLaQuestion, et son refus rendu au message tel quel", () => {
+  const envoi = readFileSync(fileURLToPath(new URL("./envoi.tsx", import.meta.url)), "utf8");
+  const message = readFileSync(fileURLToPath(new URL("../../../../../../kit/message.tsx", import.meta.url)), "utf8");
+  assert.match(envoi, /montrer\(r\.message \?\? "Question notée comme traitée\.", \{\n\s*annuler: async \(\) => \{\n\s*const u = await auReseau\(\(\) => rouvrirLaQuestion\(m\.id\)\);\n\s*router\.refresh\(\);\n\s*return u;/);
+  // Le refus (« Une réponse à cette question est déjà partie : elle reste traitée. ») revient du serveur dans { error } : le
+  // message de la page le dit (« Annulation impossible : … »).
+  assert.match(message, /echec = `Annulation impossible : \$\{resultat\.error\}`;/);
+});
