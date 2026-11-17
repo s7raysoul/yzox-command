@@ -179,3 +179,14 @@ test("le devis disparu : le suivi s'arrête et le dit, avec le retour à la list
   assert.match(html, /^<div role="alert" class="fixed inset-0 z-50/);
   assert.doesNotMatch(renderToStaticMarkup(createElement(DevisDisparu, { visible: false })), /existe plus/);
 });
+
+test("une préparation interrompue (rattrapage du matin) : la carte d'échec, sa raison, et les deux issues", async () => {
+  const { PREPARATION_INTERROMPUE } = await import("@/quotes/cleanup");
+  const e = etatDeLaLecture({ status: "error", error: PREPARATION_INTERROMPUE, updated_at: new Date().toISOString() });
+  assert.equal(e.etat, "echouee");
+  assert.match(sansRedite(phraseDeLaLecture(e)) ?? "", /^Préparation des plans interrompue avant la lecture \(aucun plan n'a été lu\)\. Reprenez le devis/);
+  const html = carte(e.etat, phraseDeLaLecture(e));
+  assert.match(html, /Préparation des plans interrompue/);
+  assert.match(html, /Joindre les plans à nouveau/);
+  assert.match(html, /Taper mes postes/);
+});
