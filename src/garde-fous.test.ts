@@ -134,7 +134,6 @@ test("§ 14.2 n° 6 : la coque n'importe jamais le kit figé de la vitrine", { s
 // d'enregistrement de la dictée (inchangé depuis la v3.3, figé avec l'espace client par le § 2.2), à acter par le chef de projet.
 const ROUGE_PERMIS = [
   /^src\/components\/ui\/(badge|deadline|bande|cote|dictation-button)\.tsx$/,
-  /^src\/app\/\(app\)\/\(coque\)\/agenda\/agenda-days\.tsx$/,
   /^src\/app\/\(app\)\/\(coque\)\/a-valider\/[^/]+$/,
   /^src\/app\/\(app\)\/\(coque\)\/projets\/\[id\]\/offre\/\[companyId\]\/trous\.tsx$/,
   /^src\/app\/\(app\)\/\(coque\)\/tri\/triage-card\.tsx$/,
@@ -195,8 +194,9 @@ test("v3.5 n° 3 : Projets, Carte et Suivi n'ont plus d'onglets d'entreprise et 
     "src/app/(app)/(coque)/projets/page.tsx",
     "src/app/(app)/(coque)/projets/project-filters.tsx",
     "src/app/(app)/(coque)/carte/page.tsx",
-    "src/app/(app)/(coque)/carte/map-filters.tsx",
-    "src/app/(app)/(coque)/carte/top-communes.tsx",
+    // Lot 7a : les filtres et la liste des communes de la carte v4.
+    "src/app/(app)/(coque)/carte/filtres.tsx",
+    "src/app/(app)/(coque)/carte/carte-et-communes.tsx",
     "src/app/(app)/(coque)/suivi/page.tsx",
   ];
   assert.deepEqual(
