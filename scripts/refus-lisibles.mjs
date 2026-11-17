@@ -21,6 +21,17 @@ const CONTENEUR = process.env.CONTENEUR ?? "supabase_db_yzox-command";
 const VERSION = "20261117400000";
 const STATUT = { "55000": 409, P0002: 404 };
 
+// Un refus qui part en 5xx, sous toutes ses écritures : « errcode = '55000' | 'P0002' | 'object_not_in_prerequisite_state' |
+// 'no_data_found' », « raise [exception] sqlstate '55000' | 'P0002' », « raise [exception] object_not_in_prerequisite_state |
+// no_data_found ». La même expression sert à choisir les fonctions, à la garde de la migration et au test (relecture du
+// 17.11.2026 : une seule écriture était vue).
+const CINQ_CENTS =
+  "errcode\\s*=\\s*'(55000|P0002|object_not_in_prerequisite_state|no_data_found)'" +
+  "|raise\\s+(exception\\s+)?sqlstate\\s+'(55000|P0002)'" +
+  "|raise\\s+(exception\\s+)?(object_not_in_prerequisite_state|no_data_found)\\M";
+const CINQ_CENTS_SQL = CINQ_CENTS.replaceAll("'", "''");
+const CINQ_CENTS_JS = new RegExp(CINQ_CENTS.replace("\\M", "\\b"), "i");
+
 const psql = (sql) =>
   execFileSync("docker", ["exec", "-i", CONTENEUR, "psql", "-U", "postgres", "-d", BASE, "-X", "-At", "-v", "ON_ERROR_STOP=1"], {
     input: sql,
@@ -32,7 +43,7 @@ const psql = (sql) =>
 const lignes = JSON.parse(
   psql(`select coalesce(json_agg(json_build_object('fn', p.oid::regprocedure::text, 'def', pg_get_functiondef(p.oid)) order by p.oid::regprocedure::text), '[]')
         from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-        where n.nspname = 'public' and p.prosrc ~* 'errcode\\s*=\\s*''(55000|P0002)''';`).trim(),
+        where n.nspname = 'public' and p.prosrc ~* '${CINQ_CENTS_SQL}';`).trim(),
 );
 if (lignes.some((l) => l.fn.startsWith("refuser("))) throw new Error("refuser lève elle-même un 55000/P0002 : impossible");
 
@@ -59,7 +70,8 @@ const fonctions = lignes.map(({ fn, def }) => {
     n += 1;
     return `perform public.refuser('${code}', ${message}, ${STATUT[code]});`;
   });
-  if (/errcode\s*=\s*'(55000|P0002)'/i.test(nouvelle)) throw new Error(`${fn} : un refus 55000/P0002 n'a pas été reconnu`);
+  // Toute autre écriture d'un refus en 5xx (nom de condition, raise sqlstate…) n'est pas remplacée : l'outil s'arrête.
+  if (CINQ_CENTS_JS.test(nouvelle)) throw new Error(`${fn} : un refus 55000/P0002 n'a pas été reconnu (écriture à traiter à la main)`);
   if (n === 0) throw new Error(`${fn} : aucun refus remplacé`);
   return { fn, def, nouvelle, n, empreinte: md5(def) };
 });
@@ -111,8 +123,10 @@ ${fonctions.map((f) => `    (${sqlTexte(f.fn)}, '${f.empreinte}')`).join(",\n")}
     raise exception 'refus lisibles : % fonction(s) ont changé depuis la production de la migration : % ; régénérez-la', cardinality(v_ecarts), array_to_string(v_ecarts, ', ');
   end if;
   if exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-             where n.nspname = 'public' and p.prosrc ~* 'errcode\\s*=\\s*''(55000|P0002)'''
-               and p.oid::regprocedure::text not in (${fonctions.map((f) => sqlTexte(f.fn)).join(", ")})) then
+             where n.nspname = 'public' and p.prosrc ~* '${CINQ_CENTS_SQL}'
+               -- Par oid (to_regprocedure qualifié), jamais par le texte de regprocedure, qui dépend du search_path.
+               and p.oid not in (select to_regprocedure('public.' || x.fn)
+                                 from unnest(array[${fonctions.map((f) => sqlTexte(f.fn)).join(", ")}]) as x(fn))) then
     raise exception 'refus lisibles : une fonction nouvelle lève un 55000/P0002 : régénérez la migration';
   end if;
 end;
@@ -179,7 +193,11 @@ const gabarit = readFileSync(new URL("./refus-lisibles-test.sql", import.meta.ur
 const liste = refus
   .map((r) => `  (${sqlTexte(r.fn)}, '${r.code}', ${r.statut}, ${r.message === null ? "null" : sqlTexte(r.message)}, ${r.calcule === null ? "null" : sqlTexte(r.calcule)})`)
   .join(",\n");
-const test = gabarit.replaceAll("{{VERSION}}", VERSION).replaceAll("{{TOTAL}}", String(total)).replace("{{LISTE}}", liste);
+const test = gabarit
+  .replaceAll("{{VERSION}}", VERSION)
+  .replaceAll("{{TOTAL}}", String(total))
+  .replace("{{LISTE}}", liste)
+  .replaceAll("{{CINQ_CENTS}}", CINQ_CENTS_SQL);
 
 writeFileSync(`supabase/migrations/${VERSION}_refus_lisibles.sql`, migration);
 writeFileSync(`docs/defaire/${VERSION}_refus_lisibles.sql`, defaire);
