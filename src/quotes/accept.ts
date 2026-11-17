@@ -511,8 +511,8 @@ export async function acceptQuote(token: string, input: AcceptInput, espace?: Es
     alertTeam(admin, {
       title: `Devis n° ${quote.number} accepté par ${name}`.slice(0, 120),
       body: `${quote.title}, CHF ${formatAmount(gross)} TTC${options.length > 0 ? `, ${options.length === 1 ? "1 option" : `${options.length} options`}` : ""}`.slice(0, 200),
-      // L'alerte ouvre « Chantier signé » : la suite (date de début des travaux) s'y fixe.
-      url: `/gagne/devis/${quote.id}`,
+      // L'alerte ouvre la page du devis signé : la suite (date de début des travaux) s'y fixe.
+      url: lienDuDevis(quote.id),
       tag: `devis-${quote.id}`,
     }),
   ]);
