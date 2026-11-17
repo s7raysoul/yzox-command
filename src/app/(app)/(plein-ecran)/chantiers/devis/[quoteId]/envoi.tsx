@@ -9,7 +9,7 @@ import { confirmFollowUpAction, ignoreFollowUp, markFollowUpSent, resendFollowUp
 import { noterOuverture, oublierOuverture } from "./relance-retour";
 import { phraseRelanceRetiree } from "./relance-vue";
 import { suiteDuRefus } from "@/followups/apres-coup";
-import { cleDeLaRelance, RELANCE_CHANGEE, refusDuDestinataire, relanceChangee, titreDeLaRelance, valeursDuServeur, VueRelance, type EtapeRelance, type ValeursRelance } from "./relance-vue";
+import { BoutonsDeLaCorrection, cleDeLaRelance, RELANCE_CHANGEE, refusDuDestinataire, relanceChangee, titreDeLaRelance, valeursDuServeur, VueRelance, type EtapeRelance, type ValeursRelance } from "./relance-vue";
 import { longDate, longDateTime } from "@/lib/format";
 import { Bouton, BoutonLien } from "@/kit/bouton";
 import { Carte } from "@/kit/carte";
@@ -734,6 +734,8 @@ export function PanneauRelance({
   // La relance retirée par un refus après coup (la phrase du serveur) : remise à zéro à chaque nouveau geste.
   const [retiree, setRetiree] = useState<string | null>(null);
   const [enCours, demarrer] = useTransition();
+  // La vue montre la correction (pas une relance en doute) : ses boutons vont au pied du panneau.
+  const corrigeAuPied = etape === "corriger" && !relance.enSuspens;
 
   function setEtape(e: EtapeRelance) {
     setErreur(null);
@@ -832,10 +834,19 @@ export function PanneauRelance({
   };
 
   return (
-    <Panneau ouvert={ouvert} onFermer={onFermer} verrouille={enCours} titre={titreDeLaRelance(etape, relance.enSuspens)} intro={lues.destinataire ? `À ${lues.destinataire}` : undefined}>
+    <Panneau
+      ouvert={ouvert}
+      onFermer={onFermer}
+      verrouille={enCours}
+      titre={titreDeLaRelance(etape, relance.enSuspens)}
+      intro={lues.destinataire ? `À ${lues.destinataire}` : undefined}
+      // « Corriger » : le texte devenu haut défile, les boutons restent au pied du panneau (vus sans défiler, 1280 × 800).
+      pied={corrigeAuPied ? <BoutonsDeLaCorrection relance={relance} valeurs={valeurs} enCours={enCours} onEtape={setEtape} onEnregistrer={enregistrer} /> : undefined}
+    >
       <VueRelance
         relance={enAttente ? { ...relance, destinataire: lues.destinataire || null } : relance}
         etape={etape}
+        boutonsAuPied={corrigeAuPied}
         valeurs={etape === "corriger" || (etape === "confirmer_envoi" && depuisCorrection) ? valeurs : lues}
         erreur={retiree ? phraseRelanceRetiree(etatDevis, retiree) : erreur}
         enCours={enCours}

@@ -126,6 +126,41 @@ function Signature({ signature }: { signature: string }) {
   );
 }
 
+/**
+ * Les boutons de « Corriger la relance » : « Enregistrer et envoyer » (envoi réglé), « Enregistrer la relance », « Annuler ».
+ * Dans la vue, ou au pied du panneau (PanneauRelance, pied du kit) : le texte devenu haut ne les pousse plus hors de l'écran.
+ */
+export function BoutonsDeLaCorrection({
+  relance: r,
+  valeurs,
+  enCours,
+  onEtape,
+  onEnregistrer,
+}: {
+  relance: Pick<RelanceDuDevis, "direct">;
+  valeurs: ValeursRelance;
+  enCours: boolean;
+  onEtape: (e: EtapeRelance) => void;
+  onEnregistrer: (envoyer: boolean) => void;
+}) {
+  const refusAdresse = refusDuDestinataire(valeurs.destinataire);
+  return (
+    <div className="flex flex-col gap-2">
+      {r.direct && (
+        <Bouton large icone={Send} disabled={enCours || refusAdresse !== null} onClick={() => onEtape("confirmer_envoi")}>
+          Enregistrer et envoyer
+        </Bouton>
+      )}
+      <Bouton large variante={r.direct ? "secondaire" : "principal"} icone={Check} enCours={enCours} disabled={refusAdresse !== null} onClick={() => onEnregistrer(false)}>
+        Enregistrer la relance
+      </Bouton>
+      <Bouton large variante="discret" disabled={enCours} onClick={() => onEtape("lire")}>
+        Annuler
+      </Bouton>
+    </div>
+  );
+}
+
 export function VueRelance({
   relance: r,
   etape,
@@ -134,6 +169,7 @@ export function VueRelance({
   enCours,
   enAttente = false,
   retour = false,
+  boutonsAuPied = false,
   onValeurs,
   onEtape,
   onEnregistrer,
@@ -155,6 +191,8 @@ export function VueRelance({
   enAttente?: boolean;
   /** La messagerie avait été ouverte pour cette relance (gardé sur l'appareil) : la question est reposée au retour. */
   retour?: boolean;
+  /** « Corriger » : les boutons sont au pied du panneau (BoutonsDeLaCorrection), pas sous le texte. */
+  boutonsAuPied?: boolean;
   onValeurs: (v: ValeursRelance) => void;
   onEtape: (e: EtapeRelance) => void;
   /** « Enregistrer la relance » (envoyer : « Enregistrer et envoyer », après la confirmation). */
@@ -259,19 +297,7 @@ export function VueRelance({
         {alerte}
         {/* Une adresse vide ou mal écrite : rien ne s'enregistre ni ne se confirme ; la raison est sous le champ, et redite ici. */}
         {refusAdresse && <p className="text-second text-encre-2">Corrigez d&apos;abord l&apos;adresse du destinataire pour enregistrer la relance.</p>}
-        <div className="flex flex-col gap-2">
-          {r.direct && (
-            <Bouton large icone={Send} disabled={enCours || refusAdresse !== null} onClick={() => onEtape("confirmer_envoi")}>
-              Enregistrer et envoyer
-            </Bouton>
-          )}
-          <Bouton large variante={r.direct ? "secondaire" : "principal"} icone={Check} enCours={enCours} disabled={refusAdresse !== null} onClick={() => onEnregistrer(false)}>
-            Enregistrer la relance
-          </Bouton>
-          <Bouton large variante="discret" disabled={enCours} onClick={() => onEtape("lire")}>
-            Annuler
-          </Bouton>
-        </div>
+        {!boutonsAuPied && <BoutonsDeLaCorrection relance={r} valeurs={valeurs} enCours={enCours} onEtape={onEtape} onEnregistrer={onEnregistrer} />}
       </div>
     );
   }
