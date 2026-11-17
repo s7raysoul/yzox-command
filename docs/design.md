@@ -1774,6 +1774,14 @@ Dans une feuille qui règle quelque chose (« Pour ce devis » : rabais, escompt
 - **« Prévenir le client » sans adresse sûre** (plusieurs adresses, caractères douteux) : le lien part sans destinataire, et on le dit (« Pas d'adresse e-mail sûre pour ce client : vous la choisirez dans votre messagerie. »).
 - **L'en-tête après une correction annulée** dit « Le devis est comme le client l'a reçu, mais son lien ne vaut plus : renvoyez-le. » (`phraseRenvoi`, `cle.ts`) ; dans l'envoi, seul « Autre manière » est un lien, « Comme la dernière fois : … » se lit.
 
+
+#### Pendant la préparation des plans (« Partir des plans »)
+
+- **Le devis naît « lecture en cours »**, verrouillé, et se suit seul. Tant que les plans se préparent (plan publié, plans du dossier), la carte dit **« Les plans se préparent »** (le titre du serveur, `devis.lecture.titre`) et l'en-tête « Les plans se préparent : la lecture par l'IA commence ensuite d'elle-même. » Rien ne dit « continuer à taper ». Quand la lecture part, le suivi relit la page une fois (`etatSuivi` : « preparation » puis « en_cours »).
+- **« Arrêter la préparation »** demande d'abord : « Les plans sont effacés ; le devis reste, vide, et aucun poste ne sera lu. » On ne dit pas que rien n'est payé : la lecture peut partir à l'instant où l'on touche. Après : « Préparation arrêtée : les plans sont effacés. Le devis est vide : tapez vos postes, ou joignez des plans. »
+- **Une préparation ratée ou interrompue** : le devis reste, en échec, avec « La préparation des plans a échoué » (ou « … a été interrompue ») et ses deux issues. Juste après « Créer le devis et lancer la lecture », l'écran ouvre ce devis et le message dit « Le devis est créé, mais la préparation des plans a échoué : … » (`messageApresCreation`). « Rien n'est créé, les plans déposés sont retirés. » ne se dit que pour un refus avant toute création.
+- **Les devis trouvés après une coupure** : « lecture des plans en cours » tant que le serveur ne dit pas s'ils se préparent ; « les plans se préparent » ou « l'IA lit les plans » dès qu'il le dira (`etatDuDevisNe`, place prête). Les listes (Chantiers › Devis, « Vos devis ») disent « Lecture des plans en cours ».
+
 #### Ce que le second passage au navigateur a retouché (17.11.2026)
 
 - **Les revérifications se comptent à l'écran** (`phraseDeReverification`, `nouveau/plans.ts`) : après le premier « aucun », « Pas de devis pour l'instant : il est peut-être encore en train de se créer. On revérifie (1 sur 3)… », puis 2, puis 3. Une même phrase pendant une trentaine de secondes faisait croire l'écran figé. Le bouton bloqué se justifie en mots simples (`BOUTON_BLOQUE`).
