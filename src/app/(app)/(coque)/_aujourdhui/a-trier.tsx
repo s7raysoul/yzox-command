@@ -334,6 +334,11 @@ export function CarteARelire({
 /** Tuile d'un devis dans la colonne Devis de l'ordinateur ; elle ouvre le devis (abandonner un devis se fait sur sa page). */
 export function TuileDevis({ l, href, qui, montant }: { l: LigneChantier; href: string; qui: string; montant: string | null }) {
   const blocage = motBlocage({ blocage: l.blocage, prixManquants: l.devis?.prixManquants ?? l.prixManquants, sorte: l.sorte });
+  // Un devis sans chantier a pour objet de repli « Devis n° … », déjà écrit juste au-dessus : pas deux fois la même ligne.
+  const lignes = lignesDevis(l);
+  const plat = (t: string) => t.replace(/[ ⁠]/g, (c) => (c === " " ? " " : "")).toLowerCase();
+  const objet = titreAffiche(l);
+  const objetMontre = objet && !lignes.some((t) => plat(t) === plat(objet)) ? objet : null;
   return (
     <div className="rounded-tuile bg-carte-2">
       <Tuile
@@ -348,12 +353,12 @@ export function TuileDevis({ l, href, qui, montant }: { l: LigneChantier; href: 
                 {montant && <Montant texte={montant} />}
               </span>
             )}
-            {lignesDevis(l).map((t) => (
+            {lignes.map((t) => (
               <span key={t} className="block font-semibold text-encre">
                 {t}
               </span>
             ))}
-            {titreAffiche(l) && <span className="line-clamp-2">{titreAffiche(l)}</span>}
+            {objetMontre && <span className="line-clamp-2">{objetMontre}</span>}
             {qui && <span className="mt-0.5 block font-semibold text-encre">{qui}</span>}
           </>
         }
