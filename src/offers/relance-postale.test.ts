@@ -321,3 +321,17 @@ test("passage au navigateur, point 5 : la garde d'essai retient « Oui, postée 
   // Sans la marque (« (Essai) » entre parenthèses n'est pas la marque) : rien ne retient.
   assert.equal(refusEssai(RELANCE as never), null);
 });
+
+test("20261117340000 : « postée » sans impression, refus arrivé sans code — relu : « Imprimez-la d'abord… » ; suivi terminé ou annulée, dit aussi", async () => {
+  const { IMPRIMEZ_D_ABORD, RELANCE_ANNULEE, SUIVI_TERMINE } = await import("./relance-postale-serveur");
+  const brouille = (nom: string) => (nom === "relance_postale_trous" ? { data: [], error: null } : { data: null, error: { message: "Something went wrong" } });
+  const jamaisImprimee = fauxClient({ lettre: LETTRE, relances: [{ ...RELANCE, imprimee_le: null }], rpc: brouille });
+  assert.deepEqual(await relancePostee(jamaisImprimee as never, "r1", null), { error: IMPRIMEZ_D_ABORD });
+  const terminee = fauxClient({ lettre: { ...LETTRE, outcome: "perdu" }, relances: [{ ...RELANCE, imprimee_le: "2026-11-17T09:00:00Z" }], rpc: brouille });
+  assert.deepEqual(await relancePostee(terminee as never, "r1", null), { error: SUIVI_TERMINE });
+  const annulee = fauxClient({ lettre: LETTRE, relances: [{ ...RELANCE, statut: "annulee", annulee_le: "2026-11-17T10:00:00Z", annulee_raison: "suivi_termine" }], rpc: brouille });
+  assert.deepEqual(await relancePostee(annulee as never, "r1", null), { error: RELANCE_ANNULEE });
+  // Une relance annulée ne s'imprime pas, et c'est dit.
+  const pdf = await relancesDuPdf(annulee as never, ["r1"], LE_17);
+  assert.deepEqual(pdf.refusees, [{ id: "r1", raison: RELANCE_ANNULEE }]);
+});

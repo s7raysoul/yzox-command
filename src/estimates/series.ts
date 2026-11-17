@@ -380,8 +380,9 @@ export const OFFRE_ABSENTE_POUR_LA_SERIE = "Cette entreprise n'a pas encore d'of
  */
 export async function choisirLaSerie(admin: Admin, projectId: string, serieId: string | null, companyId: string): Promise<{ error?: string }> {
   if (serieId !== null) {
-    const { data: serie } = await admin.from("dossier_series").select("id, project_id, lisible").eq("id", serieId).maybeSingle();
-    if (!serie || serie.project_id !== projectId) return { error: "Série introuvable : rechargez la page." };
+    const { data: serie } = await admin.from("dossier_series").select("id, project_id, lisible, company_id").eq("id", serieId).maybeSingle();
+    // Une série ajoutée depuis l'offre d'une autre entreprise n'existe pas pour celle-ci (la règle de serie_choisir).
+    if (!serie || serie.project_id !== projectId || (serie.company_id && serie.company_id !== companyId)) return { error: "Série introuvable : rechargez la page." };
     if (!serie.lisible) return { error: "Cette série ne se lit pas : elle ne peut pas être chiffrée." };
   }
   // Les types générés ne savent pas dire qu'un argument peut être nul ; la fonction, elle, l'accepte (nul : retirer le choix).

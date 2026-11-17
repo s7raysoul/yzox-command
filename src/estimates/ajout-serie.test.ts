@@ -127,3 +127,15 @@ test("passage au navigateur, point 3 : « Garder celle-ci » répond « Série g
   // Choisir la même série sans ce geste : la phrase d'avant.
   assert.deepEqual(await choisirEtChiffrer(admin, admin, { projectId: P, serieId: "s1", companyId: C, lancer }), { message: DEJA_CHIFFREE });
 });
+
+test("20261117340000 : une autre entreprise qui choisit la série ajoutée depuis l'offre de A : « Série introuvable », sans demander à la base", async () => {
+  const { ajouterUneSerie } = await import("./ajout-serie");
+  const { choisirLaSerie } = await import("./series");
+  const { client, admin } = await monde();
+  const r = await ajouterUneSerie(admin, { projectId: P, companyId: C, path: depot(1), par: "u1" });
+  assert.ok("serieId" in r);
+  const avant = client.rpcs.length;
+  assert.deepEqual(await choisirLaSerie(admin, P, r.serieId, SANS_PRIX), { error: "Série introuvable : rechargez la page." });
+  assert.equal(client.rpcs.length, avant, "serie_choisir n'est pas appelée");
+  assert.deepEqual(await choisirLaSerie(admin, P, r.serieId, C), {});
+});

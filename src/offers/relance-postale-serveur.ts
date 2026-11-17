@@ -28,6 +28,8 @@ const SOCIETE = "companies(name, legal_name, address, phone, email, base_localit
 
 export const RELANCE_INTROUVABLE = "Relance introuvable : rechargez la page.";
 /** 20261117340000 : la relance en préparation est annulée d'office quand le suivi de la lettre se termine (gagné, perdu). */
+/** 20261117340000 : « postée » exige l'impression du texte tel qu'il est (un texte changé depuis remet « à imprimer »). */
+export const IMPRIMEZ_D_ABORD = "Imprimez-la d'abord : le texte a changé depuis l'impression.";
 export const RELANCE_ANNULEE = "Cette relance est annulée : le suivi de la lettre est terminé.";
 export const PAS_PARTIE_PAR_LA_POSTE = "Cette lettre n'est pas partie par la poste : pas de relance par la poste.";
 export const DEJA_EN_PREPARATION = "Une relance par la poste est déjà en préparation pour cette lettre.";
@@ -66,9 +68,9 @@ export const SUIVI_TERMINE = "Le suivi de cette lettre est terminé : pas de rel
 const illisible = (e: Erreur) => Boolean(e) && !e?.code;
 
 /** Ce qui retient l'impression ou « postée », relu (la règle de relance_postale_manque) ; null : rien de connu. */
-async function raisonRelue(supabase: Client, relanceId: string, siPostee: string): Promise<string | null> {
+async function raisonRelue(supabase: Client, relanceId: string, siPostee: string, pourPostee = false): Promise<string | null> {
   const [{ data: r }, { data: trous }] = await Promise.all([
-    supabase.from("relances_postales").select("statut, recipient_name, recipient_address").eq("id", relanceId).maybeSingle(),
+    supabase.from("relances_postales").select("statut, recipient_name, recipient_address, imprimee_le, draft_id").eq("id", relanceId).maybeSingle(),
     supabase.rpc("relance_postale_trous", { p_relance: relanceId }),
   ]);
   if (!r) return RELANCE_INTROUVABLE;
@@ -77,13 +79,19 @@ async function raisonRelue(supabase: Client, relanceId: string, siPostee: string
   const n = trous?.length ?? 0;
   if (n > 0) return `Il reste ${n} passage${n > 1 ? "s" : ""} à compléter : la relance ne s'imprime pas encore.`;
   if (!adresseComplete(r)) return "Le destinataire est incomplet (un nom et une adresse avec un NPA) : la relance ne s'imprime pas encore.";
+  // « Oui, postée » (20261117340000) : jamais sans une impression du texte tel qu'il est ; et jamais pour un suivi terminé.
+  if (pourPostee && !r.imprimee_le) return IMPRIMEZ_D_ABORD;
+  if (pourPostee) {
+    const { data: lettre } = await supabase.from("offer_drafts").select("outcome").eq("id", r.draft_id).maybeSingle();
+    if (lettre?.outcome === "gagne" || lettre?.outcome === "perdu") return SUIVI_TERMINE;
+  }
   return null;
 }
 
 /** Le refus dit en clair : traduit s'il a un code, sinon relu dans l'état de la relance. */
-async function refusDe(supabase: Client, e: Erreur, relanceId: string, siPostee: string, defaut = IMPOSSIBLE): Promise<string> {
+async function refusDe(supabase: Client, e: Erreur, relanceId: string, siPostee: string, defaut = IMPOSSIBLE, pourPostee = false): Promise<string> {
   if (!illisible(e)) return traduire(e, defaut);
-  return (await raisonRelue(supabase, relanceId, siPostee).catch(() => null)) ?? defaut;
+  return (await raisonRelue(supabase, relanceId, siPostee, pourPostee).catch(() => null)) ?? defaut;
 }
 
 /**
@@ -205,7 +213,7 @@ export async function relancePostee(supabase: Client, relanceId: string, prochai
   }
   const { data, error } = await supabase.rpc("relance_postale_postee", { p_relance: relanceId, p_prochaine: prochaine ?? undefined });
   const r = data as { postee_le?: string; prochaine_relance_le?: string | null } | null;
-  if (error || !r?.postee_le) return { error: error?.code === "22023" ? "Choisissez une date de relance entre demain et dans 180 jours." : await refusDe(supabase, error, relanceId, DEJA_POSTEE) };
+  if (error || !r?.postee_le) return { error: error?.code === "22023" ? "Choisissez une date de relance entre demain et dans 180 jours." : await refusDe(supabase, error, relanceId, DEJA_POSTEE, IMPOSSIBLE, true) };
   return { posteeLe: r.postee_le, prochaineRelanceLe: r.prochaine_relance_le ?? null };
 }
 
