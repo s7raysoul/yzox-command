@@ -2127,6 +2127,9 @@ isOneToOne: true
 "titre_court":
 { Args: { "p_commune": string,"p_resume": string }; Returns: string
                            },
+"tour_du_jour":
+{ Args: { "p_companies"?: (string)[],"p_jours"?: number,"p_limite"?: number }; Returns: Json
+                           },
 "tri_a_trier":
 { Args: { "p_company_id": string,"p_project_id": string }; Returns: boolean
                            },
