@@ -128,9 +128,10 @@ export function PanneauPourCeDevis({
   return (
     <Panneau
       ouvert={ouvert}
-      // Refermer enregistre ce qui a été tapé ; après un refus, refermer ne relance pas le même refus : la feuille reste
-      // ouverte avec deux issues, corriger puis « C'est noté », ou « Ne pas garder ces changements ».
-      onFermer={() => (!change ? onFermer() : erreur ? undefined : enregistrer())}
+      // Refermer enregistre ce qui a été tapé ; après un refus, refermer (✕, Échap, le voile) ne relance pas le même refus :
+      // c'est « Ne pas garder ces changements ». La fenêtre native est déjà fermée à ce moment-là : la laisser « ouverte »
+      // côté page la rendait impossible à rouvrir.
+      onFermer={() => (!change || erreur ? onFermer() : enregistrer())}
       verrouille={enCours}
       titre="Pour ce devis"
       intro={`Seulement pour le devis ${devis.numero} : la fiche de ${devis.entreprise} ne change pas.`}
@@ -196,6 +197,8 @@ export function PanneauPourCeDevis({
               value={valeur}
               onChange={(e) => setValeur(e.target.value)}
               placeholder={sorte === "pourcent" ? "5" : "200"}
+              // Dit sous le champ dès la frappe, avec la phrase du serveur (qui refuse de toute façon à « C'est noté »).
+              erreur={sorte === "pourcent" && v !== null && v > 100 ? "Un rabais ne dépasse pas 100 %." : null}
               className="mt-2.5"
             />
           )}

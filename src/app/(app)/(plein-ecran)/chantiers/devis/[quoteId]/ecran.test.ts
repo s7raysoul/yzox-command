@@ -220,9 +220,10 @@ test("joindre des plans : un envoi raté (un fichier, ou la lecture refusée) re
   assert.match(suivi, /if \(e\) await nettoyer\(dossier\);/);
 });
 
-test("« Pour ce devis » après un refus du serveur : refermer ne relance pas le refus, « Ne pas garder ces changements » en sort", () => {
+test("« Pour ce devis » après un refus du serveur : refermer ne relance pas le refus, c'est « Ne pas garder ces changements »", () => {
   const pour = readFileSync(fileURLToPath(new URL("./pour-ce-devis.tsx", import.meta.url)), "utf8");
-  assert.match(pour, /onFermer=\{\(\) => \(!change \? onFermer\(\) : erreur \? undefined : enregistrer\(\)\)\}/);
+  // ✕ ferme la fenêtre native avant d'appeler onFermer : la page doit la quitter aussi, sinon elle ne se rouvre plus.
+  assert.match(pour, /onFermer=\{\(\) => \(!change \|\| erreur \? onFermer\(\) : enregistrer\(\)\)\}/);
   assert.match(pour, /\{erreur && change && \(\n\s*<Bouton large variante="secondaire" disabled=\{enCours\} onClick=\{onFermer\}>\n\s*Ne pas garder ces changements/);
   // Monté à chaque ouverture : ce qui n'a pas été gardé ne revient pas à la prochaine.
   assert.match(ecran, /\{panneau === "pour_ce_devis" && <PanneauPourCeDevis ouvert/);
