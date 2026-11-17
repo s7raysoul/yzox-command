@@ -487,7 +487,7 @@ export default async function ChantierPage({ params, searchParams }: Params) {
         )}
         <LeChantier ligne={ligne} fiche={fiche} noms={court} offre={offre} garde={decisionVue?.decision === "garder"} />
         <NotesParEntreprise ligne={ligne} />
-        <QuiContacter fiche={fiche} offre={offre} client={ligne?.devis ? nomClient(ligne.client) : null} entreprise={choix?.id ?? null} noms={court} />
+        <QuiContacter fiche={fiche} offre={offre} client={ligne?.devis ? nomClient(ligne.client) : null} entreprise={choix?.id ?? null} noms={court} garde={decisionVue?.decision === "garder"} />
         <PourVosEntreprises
           ligne={ligne}
           fiche={fiche}
@@ -502,7 +502,7 @@ export default async function ChantierPage({ params, searchParams }: Params) {
           reecritures={reecritures}
         />
         <Devis fiche={fiche} noms={court} jour={jour} projectId={id} />
-        <LeProjet fiche={fiche} ouvert={!ligne || ligne.etape === "nouveau" || ligne.horsRail === "reserve"} />
+        <LeProjet fiche={fiche} ouvert={!ligne || ligne.etape === "nouveau" || ligne.horsRail === "reserve"} deja={(ligne && titreAffiche(ligne)) || displayHeading(fiche.projet, { fallback: "Chantier" })} />
         <LeLieu fiche={fiche} projectId={id} />
         <Repli id="notes" titre="Notes de l'équipe" apercu={fiche.notes.length || undefined}>
           <Notes
@@ -715,6 +715,7 @@ function QuiContacter({
   client,
   entreprise,
   noms,
+  garde = false,
 }: {
   fiche: Fiche;
   offre: boolean;
@@ -722,6 +723,8 @@ function QuiContacter({
   /** L'entreprise affichée (null : toutes) : ses lettres seulement. */
   entreprise: string | null;
   noms: Map<string, string>;
+  /** Le chantier est gardé : avant, on n'a pas encore cherché à qui écrire (la phrase le dit, elle ne dit pas « personne »). */
+  garde?: boolean;
 }) {
   const { projet, architecte, message } = fiche;
   // Chaque lettre de l'entreprise affichée (ou de chacune) dit comment elle part et à qui (lettres par la poste au requérant…).
@@ -765,7 +768,12 @@ function QuiContacter({
       })}
       {lettres.length > 0 && !nom && !email && !adresse ? null : !nom && !email && !adresse ? (
         <p className="px-[18px] pb-3 text-courant text-encre-2">
-          {offre ? "L'annonce ne donne pas le pouvoir adjudicateur." : "Personne à joindre pour l'instant : l'avis ne donne ni architecte ni adresse."}
+          {/* Avant « Garder », on n'a pas encore cherché (contrôle d'ensemble, a) : jamais « personne » à ce moment. */}
+          {offre
+            ? "L'annonce ne donne pas le pouvoir adjudicateur."
+            : garde
+              ? "Personne à joindre pour l'instant : l'avis ne donne ni architecte ni adresse."
+              : "On cherchera à qui écrire quand vous le garderez."}
         </p>
       ) : (
         <>
@@ -997,12 +1005,19 @@ function Devis({ fiche, noms, jour, projectId }: { fiche: Fiche; noms: Map<strin
 }
 
 /** Le projet lu par l'IA : son résumé, puis les métiers qu'elle a reconnus. */
-function LeProjet({ fiche, ouvert }: { fiche: Fiche; ouvert: boolean }) {
+function LeProjet({ fiche, ouvert, deja = null }: { fiche: Fiche; ouvert: boolean; deja?: string | null }) {
   const a = fiche.analyse;
+  // Le résumé qui redit mot pour mot « Le chantier » ne se répète pas (contrôle d'ensemble, D2) : restent les métiers.
+  const plat = (t: string) => t.toLowerCase().replace(/[\s.,;:!?«»"'’-]+/g, " ").trim();
+  const repete = Boolean(a?.resume && deja && plat(a.resume) === plat(deja));
   return (
-    <Repli titre="Le projet" apercu={a?.resume ? undefined : "Pas encore lu"} ouvert={ouvert && Boolean(a?.resume)}>
+    <Repli titre="Le projet" apercu={a?.resume ? undefined : "Pas encore lu"} ouvert={ouvert && Boolean(a?.resume) && !repete}>
       <div className="px-[18px] pb-2">
-        {a?.resume ? <p className="text-[17px] leading-[1.5] text-encre">{a.resume}</p> : <p className="text-courant text-encre-2">L&apos;IA n&apos;a pas encore lu ce chantier.</p>}
+        {a?.resume ? (
+          repete ? null : <p className="text-[17px] leading-[1.5] text-encre">{a.resume}</p>
+        ) : (
+          <p className="text-courant text-encre-2">L&apos;IA n&apos;a pas encore lu ce chantier.</p>
+        )}
         {a && a.metiers.length > 0 && (
           // Repliés : un chantier en compte parfois plus de vingt.
           <details className="group/metiers mt-2">
