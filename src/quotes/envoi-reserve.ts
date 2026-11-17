@@ -42,7 +42,8 @@ export type Depot = {
   noterEchec(quoteId: string, message: string): Promise<void>;
   /**
    * L'envoi est parti : PDF et jeton gardés, colonnes d'envoi et suivi (envoyé le `reservedAt`), puis la réservation
-   * supprimée. null si tout est écrit, sinon la raison (la réservation reste : « Oui, il est parti » réessaie).
+   * supprimée. null si tout est écrit ; SIGNE_PENDANT_L_ENVOI si le client a signé le devis entre-temps (rien n'est noté, la
+   * réservation est libérée) ; sinon la raison (la réservation reste : « Oui, il est parti » réessaie).
    */
   enregistrer(quoteId: string, r: Reservation, messageId: string | null): Promise<string | null>;
 };
@@ -57,6 +58,11 @@ export const ENVOI_DEVIS_NON_CONFIRME =
   "Envoi non confirmé : vérifiez la copie dans votre boîte, puis répondez « Oui, il est parti », « Renvoyer » ou « Non, il n'est pas parti ». Rien n'est reparti.";
 export const ENVOI_DEVIS_INCERTAIN =
   "Le serveur d'envoi a répondu une erreur après avoir peut-être reçu l'e-mail : vérifiez la copie dans votre boîte, puis répondez « Oui, il est parti », « Renvoyer » ou « Non, il n'est pas parti » (quelques minutes après l'envoi). Rien n'est reparti.";
+/** Rendu par Depot.enregistrer quand le devis a été signé pendant l'envoi : rien n'est noté, la réservation est libérée. */
+export const SIGNE_PENDANT_L_ENVOI = "signe_pendant_l_envoi";
+export const MESSAGE_SIGNE_PENDANT_L_ENVOI =
+  "Le client a signé ce devis pendant l'envoi : le devis est signé, l'envoi n'est pas noté et la réservation est libérée. Rien d'autre à faire.";
+
 export const DEVIS_CHANGE_ENVOI = "Le devis a été modifié entre-temps : rechargez la page avant de l'envoyer. Rien n'est parti.";
 
 /** « en_cours » : réservé il y a moins de cinq minutes ; « non_confirme » : plus vieux ; null : rien en suspens. */
@@ -125,6 +131,7 @@ export async function envoyerReserve(
     return apresEchec(depot, quoteId, r.reservedAt, e, false);
   }
   const echec = await depot.enregistrer(quoteId, r, messageId);
+  if (echec === SIGNE_PENDANT_L_ENVOI) return { message: MESSAGE_SIGNE_PENDANT_L_ENVOI, written: true };
   if (echec) return { error: `Le devis est parti à ${r.recipient}, mais l'envoi n'a pas pu être enregistré (${echec}) : répondez « Oui, il est parti ».`, written: true };
   return { message: `Devis envoyé à ${r.recipient}.`, written: true };
 }
@@ -136,6 +143,7 @@ export async function confirmerEnvoi(depot: Depot, quoteId: string, maintenant =
   if (!r || !etat) return { error: "Aucun envoi de ce devis n'attend de confirmation : rechargez la page." };
   if (etat === "en_cours") return { error: "L'envoi est encore en cours : attendez quelques minutes avant de confirmer." };
   const echec = await depot.enregistrer(quoteId, r, null);
+  if (echec === SIGNE_PENDANT_L_ENVOI) return { message: MESSAGE_SIGNE_PENDANT_L_ENVOI, written: true };
   if (echec) return { error: `Enregistrement impossible (${echec}) : réessayez.` };
   return { message: `Devis noté comme envoyé à ${r.recipient}.`, written: true };
 }
@@ -170,6 +178,7 @@ export async function renvoyerEnvoi(depot: Depot, envoyer: Transport, quoteId: s
     return apresEchec(depot, quoteId, nouvelle, e, true);
   }
   const echec = await depot.enregistrer(quoteId, renvoi, messageId);
+  if (echec === SIGNE_PENDANT_L_ENVOI) return { message: MESSAGE_SIGNE_PENDANT_L_ENVOI, written: true };
   if (echec) return { error: `Le devis est reparti à ${r.recipient}, mais l'envoi n'a pas pu être enregistré (${echec}) : répondez « Oui, il est parti ».`, written: true };
   return { message: `Devis renvoyé à ${r.recipient}.`, written: true };
 }

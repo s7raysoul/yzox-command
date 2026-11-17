@@ -16,6 +16,7 @@ import {
   envoyerReserve,
   etatReservation,
   renvoyerEnvoi,
+  SIGNE_PENDANT_L_ENVOI,
   type Depot,
   type Reservation,
   type Transport,
@@ -202,8 +203,14 @@ export function depotDuDevis(admin: SupabaseClient<Database> = createAdminClient
       await admin.from("quotes").update({ send_error: message }).eq("id", quoteId);
     },
     async enregistrer(quoteId, r, messageId) {
-      const { data: quote } = await admin.from("quotes").select("id, version, total, client_email, sent_at, outcome, quoted_at").eq("id", quoteId).maybeSingle();
+      const { data: quote } = await admin.from("quotes").select("id, version, total, client_email, sent_at, outcome, quoted_at, accepted_at").eq("id", quoteId).maybeSingle();
       if (!quote) return "devis introuvable";
+      // Signé pendant l'envoi : la base refuserait de noter l'envoi (devis verrouillé) à chaque essai. Rien n'est noté, la
+      // réservation est libérée ; le devis signé fait foi.
+      if (quote.accepted_at) {
+        await admin.from("quote_send_reservations").delete().eq("quote_id", quoteId).eq("reserved_at", r.reservedAt);
+        return SIGNE_PENDANT_L_ENVOI;
+      }
       // PDF et jeton de cet envoi : la page du client sert ce PDF-là, les relances remettent ce lien. Ils ne font jamais
       // échouer l'enregistrement (journal seulement) : l'e-mail est déjà parti.
       await Promise.all([

@@ -157,3 +157,18 @@ test("devis : parti mais enregistrement en panne : la réservation reste, le pat
   assert.match(r.error ?? "", /est parti à client@example.invalid, mais l'envoi n'a pas pu être enregistré/);
   assert.ok(etat.reservation);
 });
+
+test("signé pendant un envoi réservé : « Oui, il est parti » ne bute plus, la réservation est libérée avec un message clair", async () => {
+  const { MESSAGE_SIGNE_PENDANT_L_ENVOI, SIGNE_PENDANT_L_ENVOI } = await import("./envoi-reserve");
+  const { depot, etat } = fausseBase();
+  const coupe = async () => {
+    throw Object.assign(new Error("Timeout"), { code: "ETIMEDOUT", moment: "incertain" });
+  };
+  await envoyerReserve(depot, coupe, "q1", "c1", preparation, REFUS);
+  vieillir(etat, 6);
+  // Comme depotDuDevis : le devis est signé, la réservation est libérée, rien n'est noté.
+  const signe: Depot = { ...depot, enregistrer: async (q, r) => (await depot.liberer(q, r.reservedAt), SIGNE_PENDANT_L_ENVOI) };
+  assert.deepEqual(await confirmerEnvoi(signe, "q1"), { message: MESSAGE_SIGNE_PENDANT_L_ENVOI, written: true });
+  assert.equal(etat.reservation, null);
+  assert.deepEqual(etat.enregistres, []);
+});
