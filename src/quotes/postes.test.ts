@@ -48,7 +48,7 @@ function fauxClient(devis: Ligne, reservation: Ligne | null = null) {
         then: (r: (x: unknown) => unknown) => {
           const l = vise();
           if (l && valeurs) Object.assign(l, valeurs);
-          return Promise.resolve({ data: l ? [{ id: "q1" }] : [], error: null }).then(r);
+          return Promise.resolve({ data: l ? [{ ...l, id: "q1" }] : [], error: null }).then(r);
         },
       };
       return b;
@@ -99,6 +99,9 @@ test("écriture des postes invisible pour le client : la version change, sauf ce
   assert.equal(versionApresEcriturePostes({ version: 3, sent_version: 2, sent_at: "2026-11-10T10:00:00Z" }), 4);
   assert.equal(versionApresEcriturePostes({ version: 3, sent_version: 3, sent_at: "2026-11-10T10:00:00Z" }), 3);
   const d = devis({ sent_at: null, sent_version: null, positions: [{ ...poste("A", 10), question: { texte: "Q ?", choix: [{ libelle: "a", quantite: 1 }, { libelle: "b", quantite: 2 }] } }] });
-  assert.deepEqual(await ecarterQuestion(fauxClient(d), "q1", 3, 0), { message: "Question ignorée.", companyId: "c1" });
+  const { empreinteDesPostes } = await import("./empreinte");
+  const ecarte = await ecarterQuestion(fauxClient(d), "q1", 3, 0);
+  // La version et l'empreinte des postes écrits reviennent, pour le prochain enregistrement de l'écran.
+  assert.deepEqual(ecarte, { message: "Question ignorée.", companyId: "c1", version: 4, empreinte: empreinteDesPostes(d.positions) });
   assert.equal(d.version, 4);
 });

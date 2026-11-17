@@ -41,6 +41,9 @@ import { creerDevisVide, type DevisVide } from "@/quotes/vide";
  */
 export type ResultatDevis = { error?: string; message?: string; aConfirmer?: boolean };
 
+/** Ce que rend une écriture des postes qui peut garder la version (question écartée) : la version et l'empreinte à garder. */
+export type ResultatPostes = ResultatDevis & { version?: number; empreinte?: string };
+
 function rafraichir(companyId: string | undefined, quoteId: string) {
   if (companyId) {
     revalidatePath(`/entreprises/${companyId}/devis/${quoteId}`);
@@ -329,12 +332,13 @@ export async function repondreALaQuestion(
 }
 
 /** « Ignorer la question » : elle disparaît, rien d'autre ne change (ni version, ni avertissement). */
-export async function ignorerLaQuestion(quoteId: string, input: { version: number; poste: number }): Promise<ResultatDevis> {
+export async function ignorerLaQuestion(quoteId: string, input: { version: number; poste: number }): Promise<ResultatPostes> {
   const { supabase } = await requireUser();
   if (!UUID_RE.test(String(quoteId))) return { error: "Devis introuvable." };
   const r = await ecarterQuestion(supabase, quoteId, input?.version, input?.poste);
-  if (!r.error) rafraichir(r.companyId, quoteId);
-  return { error: r.error, message: r.message };
+  if ("error" in r && r.error) return { error: r.error };
+  rafraichir(r.companyId, quoteId);
+  return { message: r.message, version: r.version, empreinte: r.empreinte };
 }
 
 /**

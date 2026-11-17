@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { parseSwissNumber } from "@/estimates/numbers";
 import type { Database, Json } from "@/lib/database.types";
 import { avertissementCorrection } from "./corriger-envoye";
+import { empreinteDesPostes } from "./empreinte";
 import { DEVIS_SIGNE, estSigne, refusDeLaBase } from "./garde-envoi";
 import { quoteLineTotal, quoteTotals, readPositions, remiseDuDevis, type QuotePosition } from "./positions";
 import { lirePourCeDevis, type ColonnesPropres, type PourCeDevis } from "./pour-ce-devis";
@@ -208,8 +209,9 @@ export async function ecarterQuestion(supabase: SupabaseClient<Database>, quoteI
     .eq("id", quoteId)
     .eq("status", "done")
     .eq("version", quote.version)
-    .select("id");
+    .select("id, version, positions");
   if (error) return { error: refusDeLaBase(error) ?? "Enregistrement impossible. Réessayez." };
   if (!saved?.length) return { error: DEVIS_CHANGE };
-  return { message: "Question ignorée.", companyId: quote.company_id };
+  // La version et l'empreinte des postes après l'écriture : l'écran les garde pour son prochain enregistrement.
+  return { message: "Question ignorée.", companyId: quote.company_id, version: saved[0].version, empreinte: empreinteDesPostes(saved[0].positions) };
 }

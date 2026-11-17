@@ -18,6 +18,7 @@ import { copierDevis } from "@/quotes/copie";
 import { enregistrerDevis, messageEnregistre, unitKey, type ResultatEnregistrement } from "@/quotes/enregistrer";
 import { lienDuDevis } from "@/quotes/lien-du-devis";
 import { versionApresEcriturePostes } from "@/quotes/postes";
+import { empreinteDesPostes } from "@/quotes/empreinte";
 import { retourApresSuppression } from "@/quotes/retour";
 import { resolveQuoteSite } from "@/quotes/site";
 import { isPlanFolder, removePlanFolder } from "@/quotes/storage";
@@ -49,7 +50,9 @@ export async function saveQuote(quoteId: string, _prev: ActionResult, formData: 
   revalidatePath(`/entreprises/${r.companyId}/devis/${quoteId}`);
   revalidatePath(`/entreprises/${r.companyId}/devis`);
   revalidatePath(lienDuDevis(quoteId));
-  return r.champs ? { message: messageEnregistre(r.champs), version: r.version, champs: r.champs } : { message: messageEnregistre(), version: r.version };
+  return r.champs
+    ? { message: messageEnregistre(r.champs), version: r.version, empreinte: r.empreinte, champs: r.champs }
+    : { message: messageEnregistre(), version: r.version, empreinte: r.empreinte };
 }
 
 /** Localise à nouveau l'adresse enregistrée du client (bouton de la ligne « Lieu des travaux »). */
@@ -96,7 +99,7 @@ function priceNotes(notes: string | null, line: string) {
 export async function savePriceToLibrary(
   quoteId: string,
   input: { index: number; version: number; libraryPrice: number | null; confirme: true },
-): Promise<{ error?: string; message?: string }> {
+): Promise<{ error?: string; message?: string; version?: number; empreinte?: string }> {
   const { supabase } = await requireUser();
   if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
   // Le geste du patron, prix par prix : jamais sans la confirmation explicite de l'écran (décision du 17.11.2026).
@@ -185,14 +188,15 @@ export async function savePriceToLibrary(
     .eq("id", quoteId)
     .eq("status", "done")
     .eq("version", version)
-    .select("id");
+    .select("id, version, positions");
   if (error || !saved?.length) {
     // Poste non rattaché : l'article est retiré, pour ne pas le créer en double au prochain essai.
     await supabase.from("price_items").delete().eq("id", added.id);
     return { error: error ? "Enregistrement impossible. Réessayez." : "Le devis a été modifié entre-temps par un autre membre de l'équipe : rechargez la page." };
   }
   for (const path of paths) revalidatePath(path);
-  return { message: "Prix ajouté à la bibliothèque." };
+  // La version et l'empreinte des postes après le rattachement : l'écran les garde pour son prochain enregistrement.
+  return { message: "Prix ajouté à la bibliothèque.", version: saved[0].version, empreinte: empreinteDesPostes(saved[0].positions) };
 }
 
 /** Pages où un envoi apparaît : le devis, la liste des devis, le suivi commercial et l'accueil. */
