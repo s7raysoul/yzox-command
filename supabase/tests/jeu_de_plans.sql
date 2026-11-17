@@ -552,7 +552,8 @@ end;
 $$;
 
 -- =====================================================================================================================
--- 7. won_wall : mois de Zurich, envoi écarté quand un devis gagné du même projet compte, montants
+-- 7. won_wall : mois de Zurich, envoi écarté quand un devis gagné du même projet et de la même entreprise compte (20261117440000 :
+--    l'envoi gagné d'une autre entreprise reste), montants
 
 insert into public.projects (id, source, source_ref, kind, canton, commune, title, description, published_on, inquiry_end)
 values
@@ -586,6 +587,7 @@ begin
   assert got = '[
     [3, "devis", "e5a20000-0000-4000-8000-000000000a12", 1800, false, "[Essai] mur noté"],
     [5, "devis", "e5a20000-0000-4000-8000-000000000a13", 3000, false, "[Essai] mur sur un projet"],
+    [5, "envoi", "e5a20000-0000-4000-8000-000000000a21", 5000, false, "[Essai] mur, devis et envoi"],
     [6, "envoi", "e5a20000-0000-4000-8000-000000000a22", 6000, false, "[Essai] texte de l''avis"],
     [11, "devis", "e5a20000-0000-4000-8000-000000000a11", 1000, true, "[Essai] titre accepté"]
   ]'::jsonb, format('won_wall : %s', got);
