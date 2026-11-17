@@ -227,3 +227,14 @@ test("« Pour ce devis » après un refus du serveur : refermer ne relance pas l
   // Monté à chaque ouverture : ce qui n'a pas été gardé ne revient pas à la prochaine.
   assert.match(ecran, /\{panneau === "pour_ce_devis" && <PanneauPourCeDevis ouvert/);
 });
+
+test("« Corriger, puis le renvoyer » : la seconde tentative (donner le prix, retirer, en faire une option) dit aussi une coupure du réseau", async () => {
+  const { auReseau, SANS_RESEAU } = await import("@/lib/au-reseau");
+  assert.match(ecran, /void auReseau\(\(\) => action\(true\)\)\.then\(\(r2\) => \(r2\.error \? montrer\(r2\.error\) : succes\(r2\)\)\);/);
+  assert.doesNotMatch(ecran, /void action\(true\)/);
+  // Ce qu'elle rend alors : le refus dit sur place, pas une page d'erreur.
+  const coupe = async (): Promise<{ error?: string }> => {
+    throw new TypeError("Failed to fetch");
+  };
+  assert.deepEqual(await auReseau(coupe), { error: SANS_RESEAU });
+});

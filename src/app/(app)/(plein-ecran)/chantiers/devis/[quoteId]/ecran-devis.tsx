@@ -304,7 +304,8 @@ export function EcranDevis({
     if (r.aConfirmer) {
       setTexteAvertissement(r.error ?? null);
       setAFaireApres(() => () => {
-        void action(true).then((r2) => (r2.error ? montrer(r2.error) : succes(r2)));
+        // La seconde tentative (confirmée) passe aussi par auReseau : une coupure à ce moment se dit, comme la première.
+        void auReseau(() => action(true)).then((r2) => (r2.error ? montrer(r2.error) : succes(r2)));
       });
       return null;
     }
