@@ -175,5 +175,7 @@ test("le devis disparu : le suivi s'arrête et le dit, avec le retour à la list
   assert.match(html, /role="alert"/);
   assert.match(html, /href="\/chantiers\?etape=devis"/);
   assert.match(html, /Retour aux devis/);
+  // Il couvre la page : la carte de la lecture et « Arrêter la lecture », restés dessous, ne se touchent plus.
+  assert.match(html, /^<div role="alert" class="fixed inset-0 z-50/);
   assert.doesNotMatch(renderToStaticMarkup(createElement(DevisDisparu, { visible: false })), /existe plus/);
 });

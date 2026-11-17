@@ -103,18 +103,25 @@ export function CarteLecture({
   );
 }
 
-/** « Ce devis n'existe plus. » : annoncé aux lecteurs d'écran, avec le retour à la liste des devis. */
+/**
+ * « Ce devis n'existe plus. » : annoncé aux lecteurs d'écran, avec le retour à la liste des devis. Il couvre la page (vu au
+ * navigateur : en bandeau, la carte « L'IA lit les plans » et « Arrêter la lecture » restaient dessous, comme si de rien
+ * n'était) : le seul geste qui a un sens est le retour.
+ */
 export function DevisDisparu({ visible }: { visible: boolean }) {
   return (
-    <div role="alert" className={visible ? "mx-4 mt-3 rounded-tuile bg-presse-fond px-4 py-3 text-presse" : "sr-only"}>
+    <div
+      role="alert"
+      className={visible ? "fixed inset-0 z-50 flex items-end justify-center bg-(--voile) p-4 pb-[max(1rem,env(safe-area-inset-bottom))] lg:items-center" : "sr-only"}
+    >
       {visible && (
-        <>
-          <p className="text-courant font-bold">{DEVIS_DISPARU}</p>
-          <p className="text-second">Il a été supprimé : la lecture des plans ne se suit plus.</p>
-          <BoutonLien href="/chantiers?etape=devis" variante="secondaire" taille="compacte" className="mt-2">
+        <div className="w-full max-w-md rounded-tuile bg-panneau px-5 py-5 text-encre shadow-flottante">
+          <p className="text-titre-panneau font-bold">{DEVIS_DISPARU}</p>
+          <p className="mt-1 text-courant text-encre-2">Il a été supprimé, ici ou ailleurs : la lecture des plans ne se suit plus.</p>
+          <BoutonLien href="/chantiers?etape=devis" large className="mt-4">
             Retour aux devis
           </BoutonLien>
-        </>
+        </div>
       )}
     </div>
   );
