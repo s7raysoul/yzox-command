@@ -14,6 +14,11 @@ import type { EtatCollecte } from "./nombres-du-matin";
 export const COLLECTE_PREVUE_UTC = "05:00";
 export const MARGE_COLLECTE_MS = 60 * 60_000;
 
+/** L'instant de la requête, lu une fois par la page (un composant serveur, rendu une fois) : la même heure pour toutes ses règles. */
+export function instantDeLaRequete(): number {
+  return Date.now();
+}
+
 /** L'état dit à l'accueil : celui de la base, plus « en_panne » (la collecte du matin n'a pas tourné alors qu'elle aurait dû). */
 export type EtatVu = EtatCollecte | "en_panne";
 

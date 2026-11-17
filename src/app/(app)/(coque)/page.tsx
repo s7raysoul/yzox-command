@@ -52,7 +52,7 @@ import { CarteVosDevis } from "./_aujourdhui/vos-devis";
 import { devisDuMatin } from "@/quotes/etat-devis";
 import { lienDuDevis } from "@/quotes/lien-du-devis";
 import { Nouveautes } from "./_aujourdhui/nouveautes";
-import { derniereReussie, raisonDeLEchec } from "@/today/collecte-vue";
+import { derniereReussie, instantDeLaRequete, raisonDeLEchec } from "@/today/collecte-vue";
 import { NouveauParEntreprise } from "./chantiers/par-entreprise";
 import { CarteVosLettres } from "./_aujourdhui/vos-lettres";
 import { LettresQuiSePreparent } from "./_aujourdhui/lettres-qui-se-preparent";
@@ -208,6 +208,8 @@ export default async function AujourdhuiPage() {
   const aTrier = vue.aTrier.slice(0, 8);
   const aRendre = c.offresGardeesARendre;
 
+  // L'instant de la requête, lu une fois : la collecte du matin le compare à son heure prévue (src/today/collecte-vue.ts).
+  const instant = instantDeLaRequete();
   // Collecte en retard : la dernière réussie date d'avant hier (plus d'un jour) ; lecture manquée : on dit qu'on ne sait pas.
   const derniere = sante?.lastSuccessAt ? todayZurich(new Date(sante.lastSuccessAt)) : null;
   // Collecte du matin arrêtée : son retard est attendu, la ligne « La collecte automatique est arrêtée » le dit déjà.
@@ -240,8 +242,9 @@ export default async function AujourdhuiPage() {
                     reglage={{
                       active: reglage.active,
                       derniereReussie: derniereReussie(nombres.derniereCollecte, sante?.lastSuccessAt),
-                      raisonEchec: sante ? raisonDeLEchec([...sante.lastRuns.values()], Date.now()) : null,
+                      raisonEchec: sante ? raisonDeLEchec([...sante.lastRuns.values()], instant) : null,
                     }}
+                    maintenant={instant}
                   /> : null} />
             {/* Lot 6 : « Faire le tour », facultatif, sous la phrase (maquette D) ; le nombre de la base, celui de l'écran du tour. */}
             <BoutonTour nombre={nombreTour ?? { bons: 0, malNotes: 0 }} jour={todayZurich()} choix={choix?.id ?? null} />

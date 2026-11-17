@@ -22,11 +22,12 @@ export const ETAT_ILLISIBLE = "L'état de la collecte de ce matin n'a pas pu êt
 export function Nouveautes({
   nombres,
   reglage,
-  maintenant = Date.now(),
+  maintenant,
 }: {
   nombres: NombresDuMatin;
   reglage?: { active: boolean; derniereReussie: string | null; raisonEchec: string | null };
-  maintenant?: number;
+  /** L'instant de la requête (instantDeLaRequete), lu par la page. */
+  maintenant: number;
 }) {
   const etat = reglage ? etatVuDeLaCollecte(nombres.collecte, { active: reglage.active, derniereReussie: reglage.derniereReussie, maintenant }) : nombres.collecte;
   if (etat === "arretee") return null;
