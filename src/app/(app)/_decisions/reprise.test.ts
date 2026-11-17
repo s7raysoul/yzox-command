@@ -311,3 +311,18 @@ test("offre déposée au résultat noté : la phrase dit d'effacer d'abord le r�
   assert.equal(offreDeposeeDe(null, false), OFFRE_DEPOSEE);
   assert.match(offreDeposeeDe("MS Charpente", true), /retirez (d'abord )?le dépôt/);
 });
+
+test("« Remettre à trier » d'une offre déposée : la phrase suit son résultat (noté : effacer d'abord ; en attente ou aucun : retirer le dépôt)", () => {
+  const deposee = (outcome: string | null) => ({ ...brouillon("o1", "offre", "envoye"), depose_le: "2026-11-16T08:00:00.000Z", entreprise: "MS Charpente", outcome });
+  const avecResultat = "L'offre de MS Charpente est déposée et son résultat est noté : effacez d'abord le résultat, puis retirez le dépôt.";
+  const sansResultat = "L'offre de MS Charpente est déposée : retirez d'abord le dépôt.";
+  for (const outcome of ["gagne", "perdu", "reponse"]) {
+    assert.deepEqual(bilanReprise(base({ brouillons: [deposee(outcome)] }), null), { ok: false, raison: "refus", message: avecResultat }, outcome);
+  }
+  for (const outcome of [null, "en_attente"]) {
+    assert.deepEqual(bilanReprise(base({ brouillons: [deposee(outcome)] }), null), { ok: false, raison: "refus", message: sansResultat }, String(outcome));
+  }
+  // Une lettre gagnée à côté (pas déposée) ne change pas la phrase de l'offre déposée en attente.
+  const lettreGagnee = { ...brouillon("l1", "prise_de_contact", "envoye"), outcome: "gagne" };
+  assert.equal((bilanReprise(base({ brouillons: [lettreGagnee, deposee(null)] }), null) as { message: string }).message, sansResultat);
+});

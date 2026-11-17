@@ -49,7 +49,7 @@ export type LignesReprise = {
   refusPortee?: string | null;
   /** send_error : la marque d'un envoi en suspens (« Envoi en cours ») se dit à part, jamais « déjà partie ». */
   /** depose_le : une offre déposée (lot 4) ne se supprime jamais. */
-  brouillons: { id: string; kind: string; status: string; sent_at: string | null; updated_at: string; send_error?: string | null; channel?: string | null; depose_le?: string | null; /** Le nom de l'entreprise (une offre déposée le dit). */ entreprise?: string | null }[];
+  brouillons: { id: string; kind: string; status: string; sent_at: string | null; updated_at: string; send_error?: string | null; channel?: string | null; depose_le?: string | null; outcome?: string | null; /** Le nom de l'entreprise (une offre déposée le dit). */ entreprise?: string | null }[];
   messages: { id: string; status: string; sent_at: string | null; updated_at: string }[];
   devis: number;
   relances: number;
@@ -118,7 +118,7 @@ export function bilanReprise(l: LignesReprise, annonce: Annonce | null): Bilan {
   if (l.refusPortee) return { ok: false, raison: "refus", message: l.refusPortee };
   // Une offre déposée de la portée : rien n'est supprimé, rien n'est défait.
   const deposee = l.brouillons.find((b) => b.depose_le);
-  if (deposee) return { ok: false, raison: "refus", message: offreDeposeeDe(deposee.entreprise) };
+  if (deposee) return { ok: false, raison: "refus", message: offreDeposeeDe(deposee.entreprise, Boolean(deposee.outcome && deposee.outcome !== "en_attente")) };
   // Un envoi seulement réservé (marque « Envoi en cours ») n'est pas « parti » : on dit ce qu'il en est.
   const suspendu = l.brouillons.find((b) => b.status === "envoye" && b.send_error === ENVOI_EN_COURS);
   if (suspendu) {
