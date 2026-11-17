@@ -19,6 +19,7 @@ import {
   type EtatCollecte,
 } from "@/today/nombres-du-matin";
 import { lienDuDevis } from "@/quotes/lien-du-devis";
+import { lienDeLaLettre } from "@/lettres/lien-de-la-lettre";
 
 // Récapitulatif du matin : contenu de l'e-mail interne (texte et HTML simple), construit avec le client admin.
 
@@ -270,20 +271,20 @@ async function toValidateSection(admin: Admin, link: Link) {
       .is("sent_at", null),
     admin.from("follow_ups").select("id", { count: "exact", head: true }).eq("status", "a_valider"),
   ]);
-  fail("des brouillons", drafts.error);
-  fail("du courrier à poster", auCourrier.error);
+  fail("des lettres et offres à relire", drafts.error);
+  fail("des lettres à imprimer", auCourrier.error);
   fail("des relances", followUps.error);
   const courrier = auCourrier.count ?? 0;
   const counts = { drafts: Math.max(0, (drafts.count ?? 0) - courrier), courrier, followUps: followUps.count ?? 0 };
   const lines: DigestLine[] = [];
   if (counts.drafts > 0) {
-    lines.push({ text: `${plural(counts.drafts, "brouillon")} à relire (e-mails et offres)`, href: link("/a-valider") });
+    lines.push({ text: `${plural(counts.drafts, "lettre ou offre", "lettres et offres")} à relire`, href: link("/lettres-et-offres") });
   }
   if (counts.courrier > 0) {
-    lines.push({ text: `${plural(counts.courrier, "lettre")} au courrier à poster, à imprimer`, href: link("/tri/courrier") });
+    lines.push({ text: `${plural(counts.courrier, "lettre")} à imprimer, pour la poste`, href: link("/lettres-a-imprimer") });
   }
-  if (counts.followUps > 0) lines.push({ text: `${plural(counts.followUps, "relance")} à valider`, href: link("/a-valider") });
-  return { counts, section: lines.length > 0 ? { title: "À valider", groups: [{ lines }] } : null };
+  if (counts.followUps > 0) lines.push({ text: `${plural(counts.followUps, "relance")} à relire`, href: link("/lettres-et-offres?famille=a_relancer") });
+  return { counts, section: lines.length > 0 ? { title: "Vos lettres et offres", groups: [{ lines }] } : null };
 }
 
 /**
@@ -350,7 +351,7 @@ async function actionsSection(admin: Admin, today: string, link: Link) {
   const [offers, quotes] = await Promise.all([
     admin
       .from("offer_drafts")
-      .select("id, project_id, company_id, next_action_on, outcome_note, sent_via, projects(title, description), companies(name)", { count: "exact" })
+      .select("id, kind, project_id, company_id, next_action_on, outcome_note, sent_via, projects(title, description), companies(name)", { count: "exact" })
       .eq("status", "envoye")
       .lte("next_action_on", today)
       .or("outcome.is.null,outcome.not.in.(gagne,perdu)")
@@ -377,7 +378,7 @@ async function actionsSection(admin: Admin, today: string, link: Link) {
       text: `${a.companies?.name ?? "Entreprise"} — ${clip(a.projects?.title ?? a.projects?.description ?? "Projet", 140)}`,
       // Une lettre postée se relance par courrier ou par téléphone (aucune relance par e-mail n'est préparée pour elle).
       note: [a.sent_via === "courrier" ? "Relancer par courrier ou par téléphone" : null, a.outcome_note].filter(Boolean).join(" · ") || null,
-      href: `/projets/${a.project_id}/offre/${a.company_id}`,
+      href: lienDeLaLettre(a),
     })),
     ...(quotes.data ?? []).map((q) => ({
       day: q.next_action_on ?? today,
@@ -401,7 +402,7 @@ async function actionsSection(admin: Admin, today: string, link: Link) {
     count: total,
     section: {
       title: "Actions du suivi à faire",
-      groups: [{ lines, more: total > MAX_ACTIONS ? { text: `et ${plural(total - MAX_ACTIONS, "autre")} dans le suivi`, href: link("/suivi") } : undefined }],
+      groups: [{ lines, more: total > MAX_ACTIONS ? { text: `et ${plural(total - MAX_ACTIONS, "autre")} dans vos chantiers`, href: link("/chantiers?etape=contacte") } : undefined }],
     },
   };
 }
