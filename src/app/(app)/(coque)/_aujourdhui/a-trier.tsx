@@ -314,7 +314,7 @@ export function CarteARelire({
           </Fragment>
         );
       })}
-      {autres > 0 && <LienCarte href="/a-valider">{autres === 1 ? "Voir l'autre" : `Voir les ${autres} autres`}</LienCarte>}
+      {autres > 0 && <LienCarte href="/lettres-et-offres">{autres === 1 ? "Voir l'autre" : `Voir les ${autres} autres`}</LienCarte>}
       {enAttente > 0 && (
         <Ligne
           pastille={<Hourglass />}
@@ -323,7 +323,7 @@ export function CarteARelire({
           sousTitre={manques}
           sousTitreEntier
           fleche
-          href="/a-valider"
+          href="/lettres-et-offres"
           className={montres.length + clients.length > 0 ? "mt-1 border-t border-filet pt-3" : undefined}
         />
       )}

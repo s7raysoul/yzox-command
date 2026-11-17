@@ -36,8 +36,8 @@ export const ALL_PAGES: NavItem[] = [
   { href: "/chercher", label: "Chercher", icon: Search, keywords: "outils recherche" },
   { href: "/chantiers?etape=nouveau", label: "Nouveaux chantiers à trier", icon: ListChecks, keywords: "tri trier garder écarter chantiers du jour" },
   { href: "/chantiers?liste=plus_tard", label: "Chantiers mis à plus tard", icon: ListChecks, keywords: "plus tard reportés mis de côté écartés retrouver" },
-  { href: "/a-valider", label: "À valider", icon: Inbox, keywords: "brouillons relances e-mails envoyer messages lettres" },
-  { href: "/suivi", label: "Suivi des devis", icon: SquareKanban, keywords: "suivi devis affaires gagnées perdues" },
+  { href: "/lettres-et-offres", label: "Vos lettres et offres", icon: Inbox, keywords: "lettres offres relances e-mails envoyer messages relire à valider brouillons" },
+  { href: "/chantiers?etape=devis", label: "Vos devis", icon: SquareKanban, keywords: "suivi devis affaires gagnées perdues signés" },
   { href: "/agenda", label: "Délais", icon: CalendarDays, keywords: "agenda échéances calendrier fins d'enquête" },
   { href: "/carte", label: "Carte", icon: MapIcon, keywords: "plan communes" },
   { href: "/architectes", label: "Architectes", icon: Building2, keywords: "bureaux contacts" },
@@ -56,9 +56,9 @@ export const NEW_QUOTE_ITEM: NavItem = { href: "/chantiers/devis/nouveau", label
 export const QUICK_ACTIONS: NavItem[] = [
   { href: "/chantiers?etape=nouveau", label: "Trier les chantiers", icon: ListChecks, keywords: "tri garder écarter plus tard chantiers du jour" },
   NEW_QUOTE_ITEM,
-  { href: "/a-valider", label: "Relire les brouillons", icon: Inbox, keywords: "valider envoyer e-mails" },
-  { href: "/a-valider#relances", label: "Voir les relances", icon: BellRing, keywords: "relancer sans réponse permis" },
-  { href: "/tri/courrier", label: "Courrier à poster", icon: Mailbox, keywords: "lettres poster imprimer courrier enveloppes" },
+  { href: "/lettres-et-offres?famille=lettres_a_relire", label: "Relire les lettres", icon: Inbox, keywords: "valider envoyer e-mails brouillons" },
+  { href: "/lettres-et-offres?famille=a_relancer", label: "Voir les relances", icon: BellRing, keywords: "relancer sans réponse permis" },
+  { href: "/lettres-a-imprimer", label: "Lettres à imprimer", icon: Mailbox, keywords: "lettres poster imprimer courrier enveloppes" },
 ];
 
 /** Mots qui trouvent dans la palette les gestes « Travailler pour … » (choix d'entreprise de l'appareil), avec leur nom. */

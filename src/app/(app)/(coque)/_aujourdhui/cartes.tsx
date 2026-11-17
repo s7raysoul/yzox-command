@@ -271,7 +271,7 @@ export function aFaire(vue: { devis: LigneChantier[]; questions: LigneChantier[]
       etat: quand ? `À poser ${quand}` : "Prêtes à poser",
       sousTitre: detail(l),
       presse: (ecartJours(jour, l.questions) ?? 99) <= 2,
-      href: lienLettre(l) ?? "/a-valider",
+      href: lienLettre(l) ?? "/lettres-et-offres",
     });
   }
   for (const l of vue.prets) {
@@ -283,7 +283,7 @@ export function aFaire(vue: { devis: LigneChantier[]; questions: LigneChantier[]
       etat: offre ? "Offre prête" : "Lettre prête",
       sousTitre: detail(l),
       presse: false,
-      href: lienLettre(l) ?? "/a-valider",
+      href: lienLettre(l) ?? "/lettres-et-offres",
     });
   }
   for (const l of vue.relances) {
@@ -324,8 +324,8 @@ export function Raccourcis({ items, prets, enAttente, manques }: { items: AFaire
         {[...clients, ...rail].map((a) => (
           <Raccourci key={a.cle} href={a.href} icone={ICONES_A_FAIRE[a.icone]} titre={a.titre} detail={a.montant ? `${a.etat} · ${a.montant}` : a.etat} className="max-w-[300px]" />
         ))}
-        {autres > 0 && <Raccourci href="/a-valider" icone={Mail} titre={autres === 1 ? "Voir l'autre" : `Voir les ${autres} autres`} />}
-        {enAttente > 0 && <Raccourci href="/a-valider" icone={Hourglass} titre={titreBloquees(enAttente)} detail={manques} className="max-w-[300px]" />}
+        {autres > 0 && <Raccourci href="/lettres-et-offres" icone={Mail} titre={autres === 1 ? "Voir l'autre" : `Voir les ${autres} autres`} />}
+        {enAttente > 0 && <Raccourci href="/lettres-et-offres" icone={Hourglass} titre={titreBloquees(enAttente)} detail={manques} className="max-w-[300px]" />}
       </div>
     </section>
   );
