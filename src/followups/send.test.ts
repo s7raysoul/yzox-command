@@ -8,8 +8,18 @@ import { PARTIE_NON_ENREGISTREE, RELANCE_INCERTAINE, confirmFollowUpSent, sendFo
 type Ligne = Record<string, unknown>;
 const ENTREPRISE = { id: "c1", name: "(Essai) Entreprise", legal_name: null, signature: null, signatory_name: null, signatory_role: null, phone: null, website: null };
 
-function fauxClient(lignes: Ligne[], { echecEnregistrement = false, lettres = [{ id: "d1", outcome: "en_attente", next_action_on: null }] as Ligne[] } = {}) {
+function fauxClient(
+  lignes: Ligne[],
+  {
+    echecEnregistrement = false,
+    lettres = [{ id: "d1", outcome: "en_attente", next_action_on: null }] as Ligne[],
+    ecarte = false,
+    refusBase = null as null | ((valeurs: Ligne) => { code: string; message: string } | null),
+  } = {},
+) {
   return {
+    // La décision du Tri pour l'entreprise (tri_decision_de) : « ecarter » si demandé.
+    rpc: async (nom: string) => (assert.equal(nom, "tri_decision_de"), { data: ecarte ? [{ decision: "ecarter" }] : [], error: null }),
     from(table: string) {
       const filtres: ((l: Ligne) => boolean)[] = [];
       let valeurs: Ligne | null = null;
@@ -24,6 +34,9 @@ function fauxClient(lignes: Ligne[], { echecEnregistrement = false, lettres = [{
         then: (r: (x: unknown) => unknown) => {
           // L'enregistrement après l'e-mail (send_error effacé) : en panne si demandé.
           if (echecEnregistrement && valeurs && valeurs.send_error === null && valeurs.status === "envoye") return Promise.resolve({ data: null, error: { message: "panne" } }).then(r);
+          // Le refus de la base (follow_ups_suivi_termine, 55000) sur une écriture de relance.
+          const refus = table === "follow_ups" && valeurs ? refusBase?.(valeurs) : null;
+          if (refus) return Promise.resolve({ data: null, error: refus }).then(r);
           const v = vises();
           if (valeurs) for (const l of v) Object.assign(l, valeurs);
           return Promise.resolve({ data: v.map((l) => ({ id: l.id })), error: null }).then(r);
@@ -141,12 +154,13 @@ test("relance d'un devis corrigé depuis l'envoi (« corriger puis renvoyer ») 
 });
 
 test("relecture, bloquant 1 : une relance proposée ne part plus après « C'est signé », « Gagnée » ou « Perdue », par aucun chemin", async () => {
-  const { RELANCE_SIGNEE, RELANCE_PERDUE, RELANCE_OFFRE_GAGNEE, RELANCE_OFFRE_PERDUE, recordFollowUpSent } = await import("./send");
+  const { RELANCE_SIGNEE, RELANCE_PERDUE, recordFollowUpSent } = await import("./send");
+  // Les phrases de la base, mot pour mot (follow_ups_suivi_termine, 20261117460000), pour une lettre comme pour une offre.
   for (const [kind, outcome, phrase] of [
     ["prise_de_contact", "gagne", RELANCE_SIGNEE],
     ["prise_de_contact", "perdu", RELANCE_PERDUE],
-    ["offre", "gagne", RELANCE_OFFRE_GAGNEE],
-    ["offre", "perdu", RELANCE_OFFRE_PERDUE],
+    ["offre", "gagne", RELANCE_SIGNEE],
+    ["offre", "perdu", RELANCE_PERDUE],
   ] as const) {
     const lignes = [relance({ offer_drafts: { kind, status: "envoye", channel: "email", sent_via: "app", outcome, companies: ENTREPRISE } })];
     let envois = 0;
@@ -174,4 +188,28 @@ test("relecture, bloquant 1 : « Oui, elle est partie » sur une lettre signée 
   const enAttente = [{ id: "d1", outcome: "en_attente", next_action_on: null }];
   await confirmFollowUpSent(fauxClient(autre, { lettres: enAttente }), "f1");
   assert.match(String(enAttente[0].next_action_on), /^\d{4}-\d{2}-\d{2}$/);
+});
+
+test("460000 : chantier écarté pour l'entreprise — le geste est arrêté avant la base, avec la phrase de la base ; un refus 55000 de la base remonte tel quel", async () => {
+  const { RELANCE_ECARTEE, recordFollowUpSent } = await import("./send");
+  const { readFileSync } = await import("node:fs");
+  const migration = readFileSync("supabase/migrations/20261117460000_resultat_et_relances.sql", "utf8");
+  for (const p of ["Ce chantier est signé : il n''y a plus de relance à prévoir.", "Ce chantier est perdu : il n''y a plus de relance à prévoir.", "Ce chantier est écarté : il n''y a plus de relance à prévoir."]) assert.ok(migration.includes(p), p);
+  assert.equal(RELANCE_ECARTEE, "Ce chantier est écarté : il n'y a plus de relance à prévoir.");
+  // Écarté : envoyer et « Oui, il est parti » arrêtés avant toute écriture.
+  const lignes = [relance()];
+  assert.deepEqual(await sendFollowUp(fauxClient(lignes, { ecarte: true }), "f1", { envoyer: (async () => assert.fail("rien ne part")) as never }), { error: RELANCE_ECARTEE });
+  assert.deepEqual(await recordFollowUpSent(fauxClient(lignes, { ecarte: true }), "f1"), { error: RELANCE_ECARTEE });
+  assert.equal(lignes[0].status, "a_valider");
+  // Écarté entre la lecture et la réservation : la base refuse (55000), sa phrase remonte, rien ne part.
+  const refusBase = (v: Ligne) => (v.status === "envoye" ? { code: "55000", message: RELANCE_ECARTEE } : null);
+  const course = [relance()];
+  let envois = 0;
+  assert.deepEqual(await sendFollowUp(fauxClient(course, { refusBase }), "f1", { envoyer: (async () => void envois++) as never }), { error: RELANCE_ECARTEE });
+  assert.equal(envois, 0);
+  // « Oui, il est parti » refusé par la base : sa phrase, jamais « Enregistrement impossible ».
+  assert.deepEqual(await recordFollowUpSent(fauxClient([relance()], { refusBase }), "f1"), { error: RELANCE_ECARTEE });
+  // Un autre refus que 55000 : la phrase d'avant.
+  const panne = (v: Ligne) => (v.status === "envoye" ? { code: "XX000", message: "panne" } : null);
+  assert.deepEqual(await sendFollowUp(fauxClient([relance()], { refusBase: panne }), "f1", { envoyer: (async () => undefined) as never }), { error: "Enregistrement impossible : réessayez. Rien n'est parti." });
 });
