@@ -16,11 +16,14 @@ import {
   envoyerReserve,
   etatReservation,
   renvoyerEnvoi,
+  SIGNE_PENDANT_L_ENVOI,
   type Depot,
   type Reservation,
   type Transport,
 } from "./envoi-reserve";
 import { ACCEPT_LINK_MARKER } from "./email";
+import { refusMontantPerime } from "./proposition-envoi";
+import { phraseDuRefus } from "./refus-de-la-base";
 import { quoteEmailHtml } from "./email-html";
 import { buildQuotePdf } from "./pdf";
 import { storeSentPresign } from "./presign";
@@ -57,7 +60,9 @@ type SentQuote = {
  * s'ouvrirait pas). Lu par la page du devis ; les envois appellent refusAuDepart, qui y ajoute les prix manquants.
  */
 export function linkSendLock(quote: { sent_at: string | null; outcome: string | null; accepted_at: string | null }): string | null {
-  return refusAuDepart({ ...quote, positions: [] })?.error ?? null;
+  // Seulement l'état du devis (signé, perdu) : les postes (aucun, prix manquant) sont refusés à l'envoi, avec leurs issues.
+  const unPosteChiffre = [{ designation: "-", quantity: 1, unit: null, unit_price: 1 }];
+  return refusAuDepart({ ...quote, positions: unPosteChiffre })?.error ?? null;
 }
 
 /** Refus d'un lien ou d'une remise en main propre pendant qu'un e-mail de ce devis est en route ou attend sa confirmation. */
@@ -146,8 +151,15 @@ function octets(hex: string) {
 async function lireReservation(admin: SupabaseClient<Database>, quoteId: string): Promise<Reservation | null> {
   const { data } = await admin.from("quote_send_reservations").select("*").eq("quote_id", quoteId).maybeSingle();
   if (!data) return null;
+  const canal = ((data as { channel?: string }).channel ?? "email") as Reservation["canal"];
+  if (canal !== "email") {
+    // Verrou d'un lien à partager ou d'une remise en main propre (formes-base.md q) : rien d'un e-mail à relire.
+    return { reservedAt: data.reserved_at, datedAt: data.dated_at ?? data.reserved_at, version: data.version, canal, recipient: "", subject: "", text: "", html: "", acceptTokenHash: "", tokenEncrypted: "", acceptUntil: "", pdf: Buffer.alloc(0), fileName: "", presign: null };
+  }
   return {
+    canal,
     reservedAt: data.reserved_at,
+    datedAt: data.dated_at ?? data.reserved_at,
     version: data.version,
     recipient: data.recipient,
     subject: data.subject,
@@ -173,6 +185,7 @@ export function depotDuDevis(admin: SupabaseClient<Database> = createAdminClient
       const { data, error } = await admin.rpc("reserver_envoi_devis", {
         p_quote_id: quoteId,
         p_version: p.version,
+        p_dated_at: p.datedAt,
         p_recipient: p.recipient,
         p_subject: p.subject,
         p_text_body: p.text,
@@ -201,15 +214,21 @@ export function depotDuDevis(admin: SupabaseClient<Database> = createAdminClient
       await admin.from("quotes").update({ send_error: message }).eq("id", quoteId);
     },
     async enregistrer(quoteId, r, messageId) {
-      const { data: quote } = await admin.from("quotes").select("id, version, total, client_email, sent_at, outcome, quoted_at").eq("id", quoteId).maybeSingle();
+      const { data: quote } = await admin.from("quotes").select("id, version, total, client_email, sent_at, outcome, quoted_at, accepted_at").eq("id", quoteId).maybeSingle();
       if (!quote) return "devis introuvable";
+      // Signé pendant l'envoi : la base refuserait de noter l'envoi (devis verrouillé) à chaque essai. Rien n'est noté, la
+      // réservation est libérée ; le devis signé fait foi.
+      if (quote.accepted_at) {
+        await admin.from("quote_send_reservations").delete().eq("quote_id", quoteId).eq("reserved_at", r.reservedAt);
+        return SIGNE_PENDANT_L_ENVOI;
+      }
       // PDF et jeton de cet envoi : la page du client sert ce PDF-là, les relances remettent ce lien. Ils ne font jamais
       // échouer l'enregistrement (journal seulement) : l'e-mail est déjà parti.
       await Promise.all([
         storeSentPdf(quoteId, r.acceptTokenHash, r.pdf, r.fileName),
         admin
           .from("quote_accept_tokens")
-          .upsert({ quote_id: quoteId, accept_token_hash: r.acceptTokenHash, token_encrypted: r.tokenEncrypted, created_at: r.reservedAt })
+          .upsert({ quote_id: quoteId, accept_token_hash: r.acceptTokenHash, token_encrypted: r.tokenEncrypted, created_at: r.datedAt })
           .then(({ error }) => error && console.error(`Devis ${quoteId} : jeton du lien non gardé pour les relances`, error.message)),
       ]);
       await storeSentPresign(admin, quoteId, r.acceptTokenHash, r.presign);
@@ -217,7 +236,7 @@ export function depotDuDevis(admin: SupabaseClient<Database> = createAdminClient
       const failed = await recordSent(
         { ...quote, version: r.version },
         { channel: "email", to: r.recipient, subject: r.subject, messageId, accept: { tokenHash: r.acceptTokenHash, until: r.acceptUntil } },
-        r.reservedAt,
+        r.datedAt,
       );
       if (failed) return failed;
       await Promise.all([
@@ -264,6 +283,9 @@ export async function sendQuote(
   // Devis signé, classé « Perdu », ou poste sans prix (décisions du patron du 17.11.2026) : rien ne part.
   const refus = refusAuDepart(quote);
   if (refus) return refus;
+  // Jamais un montant faux chez le client : la phrase proposée doit annoncer le TTC du devis tel qu'il part (B2).
+  const perime = refusMontantPerime(body, doc.totals.gross);
+  if (perime) return { error: perime };
 
   // Lien d'acceptation propre à cet envoi, à la place du repère du message proposé (l'utilisateur a pu le retirer).
   const accept = newAcceptToken();
@@ -293,6 +315,8 @@ export async function sendQuote(
     quote.company_id,
     {
       version: quote.version,
+      // Le jour imprimé sur le PDF et dans l'e-mail (readQuoteDocument avec `now`) : la date de l'envoi, une seule.
+      datedAt: now.toISOString(),
       recipient: to,
       subject,
       text,
@@ -335,6 +359,30 @@ export async function quoteSendPending(quoteId: string): Promise<{ etat: "en_cou
 }
 
 /**
+ * Le verrou que prennent le lien à partager et « Remis en main propre » le temps d'écrire leur envoi : la même réservation
+ * que l'e-mail (formes-base.md q), donc les mêmes refus sous le verrou du devis. Tant que la base n'accepte pas encore
+ * `p_channel` (migration pas appliquée), l'envoi s'écrit comme avant, sans verrou, et c'est journalisé.
+ */
+async function prendreLeVerrou(
+  admin: SupabaseClient<Database>,
+  quoteId: string,
+  version: number,
+  canal: "lien" | "main_propre",
+): Promise<{ reservedAt: string | null } | { error: string }> {
+  const { data, error } = await admin.rpc("reserver_envoi_devis", { p_quote_id: quoteId, p_version: version, p_channel: canal } as never);
+  if (!error && data) return { reservedAt: data as unknown as string };
+  if (error && (error.code === "PGRST202" || error.code === "42883")) {
+    console.error(`Devis ${quoteId} : verrou d'envoi (${canal}) pas encore en base, envoi écrit sans verrou`);
+    return { reservedAt: null };
+  }
+  return { error: phraseDuRefus(error, { YZ013: ENVOI_EN_SUSPENS, YZ014: QUOTE_SEND_CONFLICT, YZ010: DEVIS_SIGNE_ENVOI }) ?? "Enregistrement impossible : réessayez. Rien n'est parti." };
+}
+
+async function rendreLeVerrou(admin: SupabaseClient<Database>, quoteId: string, reservedAt: string | null) {
+  if (reservedAt) await admin.from("quote_send_reservations").delete().eq("quote_id", quoteId).eq("reserved_at", reservedAt);
+}
+
+/**
  * Comme sendQuote, sans e-mail : le patron partage lui-même le lien de signature (WhatsApp, SMS, e-mail depuis son téléphone).
  * Jeton, PDF figé, signature d'avance, suivi (« Devis envoyé »), lieu ; renvoie le lien. Le nouveau jeton remplace celui d'un
  * envoi précédent : le lien d'un e-mail ou d'un message déjà parti ne permet plus de signer. D'où le refus pour une version
@@ -368,16 +416,23 @@ export async function shareQuote(
   }
   // Rien n'est encore parti : l'envoi est enregistré d'abord, et un échec laisse le lien précédent intact.
   const to = isEmail(quote.client_email) ? quote.client_email : null;
+  // Le même verrou que l'e-mail, le temps d'écrire : un e-mail réservé entre-temps ne remplace pas ce lien en silence.
+  const verrou = await prendreLeVerrou(createAdminClient(), quote.id, quote.version, "lien");
+  if ("error" in verrou) return { error: verrou.error };
   const failed = await recordSent(
     quote,
     { channel: "lien", to, subject: null, messageId: null, accept: { tokenHash: accept.hash, until: doc.validUntilDay } },
     now.toISOString(),
   );
-  if (failed) return { error: `Lien impossible à créer : ${failed}` };
+  if (failed) {
+    await rendreLeVerrou(createAdminClient(), quote.id, verrou.reservedAt);
+    return { error: `Lien impossible à créer : ${failed}` };
+  }
 
   const admin = createAdminClient();
   await Promise.all([storeSentPdf(quote.id, accept.hash, pdf, fileName("pdf")), storeAcceptToken(quote.id, accept.token, accept.hash)]);
   await Promise.all([storeSentPresign(admin, quote.id, accept.hash, presign), resolveQuoteSite(admin, quote.id)]);
+  await rendreLeVerrou(admin, quote.id, verrou.reservedAt);
   return { url: await adresseDuDevis(quote.company_id, accept.token), message: `Le devis est dans le suivi : à signer jusqu'au ${longDate(doc.validUntilDay)}.` };
 }
 
@@ -403,7 +458,10 @@ export async function markQuoteSent(supabase: SupabaseClient<Database>, quoteId:
     return { error: "L'envoi d'e-mails est configuré pour cette entreprise : envoyez le devis depuis l'application." };
   }
 
+  const verrou = await prendreLeVerrou(createAdminClient(), quote.id, quote.version, "main_propre");
+  if ("error" in verrou) return { error: verrou.error };
   const failed = await recordSent(quote, { channel: "main_propre", to: quote.client_email, subject: null, messageId: null }, new Date().toISOString());
+  await rendreLeVerrou(createAdminClient(), quote.id, verrou.reservedAt);
   if (failed) return { error: `Enregistrement impossible : ${failed}` };
   // Lieu des travaux pour la fiche et le chantier signé ; sans effet s'il est déjà connu, sans jamais faire échouer.
   await resolveQuoteSite(createAdminClient(), quote.id);

@@ -92,3 +92,13 @@ test("corriger un devis chez le client : refusé sans la confirmation (avertisse
   // Même devis, même numéro ; nouvelle version, que l'envoi suivant datera du jour où il part.
   assert.equal(d2.version, 4);
 });
+
+test("écriture des postes invisible pour le client : la version change, sauf celle qui est chez le client ; une question ignorée aussi", async () => {
+  const { ecarterQuestion, versionApresEcriturePostes } = await import("./postes");
+  assert.equal(versionApresEcriturePostes({ version: 3, sent_version: null, sent_at: null }), 4);
+  assert.equal(versionApresEcriturePostes({ version: 3, sent_version: 2, sent_at: "2026-11-10T10:00:00Z" }), 4);
+  assert.equal(versionApresEcriturePostes({ version: 3, sent_version: 3, sent_at: "2026-11-10T10:00:00Z" }), 3);
+  const d = devis({ sent_at: null, sent_version: null, positions: [{ ...poste("A", 10), question: { texte: "Q ?", choix: [{ libelle: "a", quantite: 1 }, { libelle: "b", quantite: 2 }] } }] });
+  assert.deepEqual(await ecarterQuestion(fauxClient(d), "q1", 3, 0), { message: "Question ignorée.", companyId: "c1" });
+  assert.equal(d.version, 4);
+});

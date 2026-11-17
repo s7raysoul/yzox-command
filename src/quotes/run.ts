@@ -117,7 +117,9 @@ export async function runQuote(
         positions: positions as unknown as NonNullable<Json>,
         remarks: remarques,
         total: totals.net,
-        ...(ajout ? { version: quote.version + 1 } : {}),
+        // Toute fin de lecture change la version (première lecture comprise) : un écran ouvert pendant la lecture tient
+        // l'ancienne version, son enregistrement est refusé (conflit) au lieu d'écraser les postes trouvés par l'IA.
+        version: quote.version + 1,
         files: fichiers as unknown as NonNullable<Json>,
         model: result.model ?? QUOTE_MODEL,
         input_tokens: result.usage.input,

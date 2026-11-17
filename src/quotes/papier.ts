@@ -1,0 +1,99 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { parseSwissNumber } from "@/estimates/numbers";
+import type { Database } from "@/lib/database.types";
+import { todayZurich } from "@/lib/format";
+import { isIsoDay, UUID_RE } from "@/lib/validation";
+import { AUCUN_POSTE, DEVIS_SIGNE, estSigne, refusPrixManquant, sansPoste } from "./garde-envoi";
+import { ENVOI_A_CONFIRMER } from "./postes";
+import { phraseDuRefus } from "./refus-de-la-base";
+
+// « Il l'a déjà signé sur le papier » (maquette validée, écran 23) et le suivi d'un devis : sa note interne et son montant
+// final. Un devis signé sur papier passe en « Signés » (outcome « gagne ») et se verrouille comme un devis signé en ligne
+// (quotes.signed_on_paper_on, formes-base.md, k) ; aucune preuve en ligne n'est fabriquée.
+
+type Client = SupabaseClient<Database>;
+
+function lireMontant(montant: unknown): { valeur: number | null } | { error: string } {
+  if (montant === undefined || montant === null || String(montant).trim() === "") return { valeur: null };
+  const n = parseSwissNumber(typeof montant === "number" ? montant : String(montant));
+  if (n === null || !Number.isFinite(n) || n < 0 || n > 1_000_000_000) return { error: "Montant invalide : indiquez un montant en CHF, par exemple 2'098.35." };
+  return { valeur: Math.round(n * 100) / 100 };
+}
+
+/**
+ * Note qu'un devis a été signé sur papier, le jour donné (pas dans le futur, pas avant la création du devis), avec le
+ * montant final HT s'il diffère (sinon le total du devis). Refusé : devis signé (en ligne, sur papier) ou déjà gagné, pas
+ * prêt, sans poste, prix manquant, envoi en suspens.
+ */
+export async function noterSigneSurPapier(
+  supabase: Client,
+  userId: string,
+  quoteId: string,
+  input: { date: string; montant?: string | number | null },
+  aujourdhui = todayZurich(),
+): Promise<{ error: string } | { companyId: string }> {
+  if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
+  const date = typeof input?.date === "string" ? input.date.trim() : "";
+  if (!isIsoDay(date)) return { error: "Indiquez le jour de la signature." };
+  if (date > aujourdhui) return { error: "La signature ne peut pas être dans le futur." };
+  const montant = lireMontant(input?.montant);
+  if ("error" in montant) return montant;
+  const { data: q } = await supabase.from("quotes").select("company_id, status, version, positions, total, created_at, accepted_at, outcome").eq("id", quoteId).maybeSingle();
+  if (!q) return { error: "Devis introuvable." };
+  if (estSigne(q)) return { error: DEVIS_SIGNE };
+  if (q.outcome === "gagne") return { error: "Ce devis est déjà noté signé." };
+  if (q.status !== "done") return { error: "Le devis n'est pas prêt." };
+  if (date < todayZurich(new Date(q.created_at))) return { error: "La signature ne peut pas être avant la création du devis." };
+  if (sansPoste(q.positions)) return { error: AUCUN_POSTE.replace(" avant de l'envoyer. Rien n'est parti.", ".") };
+  const sansPrix = refusPrixManquant(q.positions);
+  if (sansPrix) return { error: sansPrix.error.replace(" avant d'envoyer le devis. Rien n'est parti.", ".") };
+  const { data: reservation } = await supabase.from("quote_send_reservations").select("quote_id").eq("quote_id", quoteId).maybeSingle();
+  if (reservation) return { error: ENVOI_A_CONFIRMER };
+  const { data, error } = await supabase
+    .from("quotes")
+    .update({
+      signed_on_paper_on: date,
+      signed_on_paper_by: userId,
+      outcome: "gagne",
+      outcome_amount: montant.valeur ?? (q.total === null ? null : Number(q.total)),
+      outcome_updated_at: new Date().toISOString(),
+    })
+    .eq("id", quoteId)
+    .eq("version", q.version)
+    .is("accepted_at", null)
+    .select("id");
+  if (error) return { error: phraseDuRefus(error) ?? "Enregistrement impossible. Réessayez." };
+  if (!data?.length) return { error: "Ce devis a changé entre-temps : rechargez la page." };
+  return { companyId: q.company_id };
+}
+
+/** Le suivi d'un devis : note interne, montant final HT, jour de la signature sur papier. */
+export async function lireSuivi(supabase: Client, quoteId: string) {
+  if (!UUID_RE.test(quoteId)) return null;
+  const { data } = await supabase.from("quotes").select("outcome_note, outcome_amount, signed_on_paper_on").eq("id", quoteId).maybeSingle();
+  return data ? { note: data.outcome_note, montantFinal: data.outcome_amount === null ? null : Number(data.outcome_amount), signeSurPapierLe: data.signed_on_paper_on } : null;
+}
+
+/**
+ * Écrit la note interne (jamais chez le client) et/ou le montant final HT ; une clé absente ne change rien, `null` ou ""
+ * l'efface. Permis aussi sur un devis signé (le suivi n'est pas verrouillé).
+ */
+export async function noterSuivi(supabase: Client, quoteId: string, input: { note?: string | null; montantFinal?: string | number | null }): Promise<{ error: string } | { companyId: string }> {
+  if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
+  const colonnes: { outcome_note?: string | null; outcome_amount?: number | null } = {};
+  if (input?.note !== undefined) {
+    const note = typeof input.note === "string" ? input.note.replace(/\r\n?/g, "\n").trim() : "";
+    if (note.length > 2000) return { error: "La note est trop longue (2000 caractères au maximum)." };
+    colonnes.outcome_note = note || null;
+  }
+  if (input?.montantFinal !== undefined) {
+    const m = lireMontant(input.montantFinal);
+    if ("error" in m) return m;
+    colonnes.outcome_amount = m.valeur;
+  }
+  if (Object.keys(colonnes).length === 0) return { error: "Rien à enregistrer." };
+  const { data, error } = await supabase.from("quotes").update(colonnes).eq("id", quoteId).select("company_id");
+  if (error) return { error: phraseDuRefus(error) ?? "Enregistrement impossible. Réessayez." };
+  if (!data?.length) return { error: "Devis introuvable." };
+  return { companyId: data[0].company_id };
+}
