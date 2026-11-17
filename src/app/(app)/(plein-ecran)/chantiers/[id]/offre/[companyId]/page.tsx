@@ -14,6 +14,7 @@ import { mailSettingsSummary } from "@/mail/send";
 import type { OfferContent } from "@/offers/draft";
 import { outgoingEmail } from "@/offers/emails";
 import { etatEnvoi } from "@/offers/texte-envoi";
+import { empreinteLettre } from "@/offers/empreinte";
 import { lienDeMessagerieLettre } from "@/app/(app)/_lettres/actions";
 import { lireLettresEtOffres } from "@/lettres/lecture";
 import { deNom } from "@/lettres/mots";
@@ -170,6 +171,8 @@ export default async function OffrePage({ params, searchParams }: Params) {
       : { href: `/chantiers/${id}${depuis ? `?depuis=${encodeURIComponent(depuis)}` : ""}`, label: "le chantier" },
     ancienHref,
     draftId: draft?.id ?? null,
+    // L'empreinte des textes affichés : « Corriger le texte » la compare à l'état relu à l'ouverture (jamais d'écrasement).
+    empreinte: draft ? empreinteLettre(draft) : null,
     statut: draft?.status ?? null,
     remise: remiseEnClair(project.offer_deadline),
     // Les nombres de la ligne « offres à préparer » (lettres_et_offres) : jamais recalculés ici.
