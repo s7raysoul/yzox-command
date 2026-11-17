@@ -241,17 +241,19 @@ export default async function OffrePage({ params, searchParams }: Params) {
     today,
   };
 
+  // Les morceaux rendus par l'écran (dépôts, tableau, dossier lu) portent une clé : React signalait en développement une clé
+  // manquante dans CarteBordereau (« passed a child from OffrePage », relecture finale du lot 4).
   return (
     <EcranOffre
       donnees={donnees}
       dossierLu={
         dossier?.status === "done" && dossier.extraction ? (
-          <DossierFiche fiche={dossier.extraction as unknown as DossierExtraction} files={(dossier.files ?? []) as unknown as FileReport[]} today={today} />
+          <DossierFiche key="dossier-lu" fiche={dossier.extraction as unknown as DossierExtraction} files={(dossier.files ?? []) as unknown as FileReport[]} today={today} />
         ) : null
       }
-      deposerDossier={<DossierUpload projectId={id} replace={Boolean(dossier)} />}
-      deposerBordereau={<EstimateUpload projectId={id} companies={[{ id: company.id, name: company.name, priceCount: prixBibliotheque ?? 0 }]} selectedId={company.id} />}
-      tableau={estimation?.status === "done" ? <EstimateTable estimateId={estimation.id} updatedAt={estimation.updated_at} total={estimation.total} rows={lignesTableau} gardeEnQuittant={{ compteRenduHref: `/chantiers/${id}/offre/${companyId}/bordereau-rempli` }} /> : null}
+      deposerDossier={<DossierUpload key="depot-dossier" projectId={id} replace={Boolean(dossier)} />}
+      deposerBordereau={<EstimateUpload key="depot-bordereau" projectId={id} companies={[{ id: company.id, name: company.name, priceCount: prixBibliotheque ?? 0 }]} selectedId={company.id} />}
+      tableau={estimation?.status === "done" ? <EstimateTable key="tableau" estimateId={estimation.id} updatedAt={estimation.updated_at} total={estimation.total} rows={lignesTableau} gardeEnQuittant={{ compteRenduHref: `/chantiers/${id}/offre/${companyId}/bordereau-rempli` }} /> : null}
     />
   );
 }
