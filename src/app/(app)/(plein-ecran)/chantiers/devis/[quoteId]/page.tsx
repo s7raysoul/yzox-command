@@ -34,7 +34,7 @@ const lire = cache(async (quoteId: string) => {
   const { data: quote } = await supabase
     .from("quotes")
     .select(
-      "id, company_id, number, title, client_name, client_address, client_email, client_phone, status, error, files, positions, total, remarks, version, created_at, updated_at, sent_at, sent_version, sent_to, sent_channel, accept_until, accepted_at, accepted_name, accepted_version, accepted_net, accepted_gross, outcome, outcome_amount, outcome_note, next_action_on, view_count, last_viewed_at, pdf_download_count, signed_on_paper_on, group_id, site_lat, site_lon, site_label, show_site, discount_kind, discount_value, cash_discount_percent, cash_discount_days, intro_text, terms_text, validity_days, client_id, lost_reason, companies(name, legal_name, signature, signatory_name, signatory_role, phone, website, quote_validity_days, quote_payment_terms), projects(id, title, description, nature, commune, canton, address, lat, lon, project_analyses(summary))",
+      "id, company_id, number, title, client_name, client_address, client_email, client_phone, status, error, files, positions, total, remarks, version, created_at, updated_at, sent_at, sent_version, sent_to, sent_channel, accept_until, accepted_at, accepted_name, accepted_version, accepted_net, accepted_gross, outcome, outcome_amount, outcome_note, next_action_on, view_count, last_viewed_at, pdf_download_count, copied_from, signed_on_paper_on, group_id, site_lat, site_lon, site_label, show_site, discount_kind, discount_value, cash_discount_percent, cash_discount_days, intro_text, terms_text, validity_days, client_id, lost_reason, companies(name, legal_name, signature, signatory_name, signatory_role, phone, website, quote_validity_days, quote_payment_terms), projects(id, title, description, nature, commune, canton, address, lat, lon, project_analyses(summary))",
     )
     .eq("id", quoteId)
     .maybeSingle();
@@ -73,7 +73,7 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
   const ids = [...new Set(stored.flatMap((p) => (p.matched_item_id && UUID_RE.test(p.matched_item_id) ? [p.matched_item_id] : [])))];
   const { supabase } = await requireUser();
   // Lus après le contrôle d'accès (le devis a été lu par la session) : réglage d'envoi sans mot de passe, envoi en suspens.
-  const [prix, mail, enSuspens, { data: messages }, { data: relances }, { data: signature }, { data: reponses }, { data: autres }, journal, suivi] = await Promise.all([
+  const [prix, mail, enSuspens, { data: messages }, { data: relances }, { data: signature }, { data: reponses }, { data: autres }, journal, suivi, { data: original }] = await Promise.all([
     prixDesArticles(q.company_id, ids),
     q.status === "done" ? mailSettingsSummary(q.company_id) : null,
     q.status === "done" ? quoteSendPending(q.id).catch(() => null) : null,
@@ -91,6 +91,8 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
     supabase.from("quote_envois").select("id", { count: "exact", head: true }).eq("quote_id", q.id),
     // L'origine du montant final, lue si la base a ses colonnes (lireSuivi s'en passe sinon, sans casser).
     lireSuivi(supabase, q.id).catch(() => null),
+    // Une copie dit d'où elle vient (« Copie du devis 2026-002 ») : le numéro de l'original, s'il existe encore.
+    q.copied_from ? supabase.from("quotes").select("id, number").eq("id", q.copied_from).maybeSingle() : { data: null },
   ]);
   const perime = q.status === "processing" && estPerime(q.updated_at);
   const montants = isAcceptedVersion(q) ? quoteAmounts(q) : null;
@@ -153,6 +155,7 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
     clientId: q.client_id,
     raisonPerte: q.outcome === "perdu" ? q.lost_reason?.trim() || null : null,
     pdfTelecharge: q.pdf_download_count ?? 0,
+    copieDe: original ? { id: original.id, numero: original.number } : null,
     empreinte: empreinteDesPostes(q.positions),
     // « Supprimer ce devis » par la règle du serveur (refusSuppression) ; journal illisible : pas proposé, à l'aveugle non plus.
     supprimable: !journal.error && refusSuppression(q, (journal.count ?? 0) > 0) === null,

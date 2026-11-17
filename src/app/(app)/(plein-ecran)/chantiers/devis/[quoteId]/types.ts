@@ -64,6 +64,8 @@ export type DevisServeur = {
   supprimable: boolean;
   /** L'empreinte des postes lus (empreinteDesPostes, serveur) : l'écran la renvoie avec chaque enregistrement. */
   empreinte: string;
+  /** Une copie : le devis d'origine (son numéro), s'il existe encore ; sinon null. */
+  copieDe: { id: string; numero: string } | null;
   /** Combien de fois le client a téléchargé le PDF (lien du client). */
   pdfTelecharge: number;
   /** Le lieu des travaux pour la vue aérienne du client : le projet lié, l'adresse localisée (montrée ou non), ou rien. */

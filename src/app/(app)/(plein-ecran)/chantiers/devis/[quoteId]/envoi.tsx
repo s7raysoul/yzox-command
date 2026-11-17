@@ -720,7 +720,10 @@ export function useAbandon(devis: DevisServeur) {
       const avant = r.avant;
       fini();
       router.refresh();
+      // Le kit n'a pas de message « jusqu'au toucher suivant » (les décisions gardent 6 à 8 s) : celui-ci reste 20 s, le temps
+      // de lire la page qui a changé ; « Le remettre en cours » rattrape ensuite.
       montrer(r.message ?? "Devis abandonné : classé perdu.", {
+        duree: 20000,
         annuler: async () => {
           const u = await auReseau(() => annulerLAbandonDuDevis(devis.id, avant));
           router.refresh();

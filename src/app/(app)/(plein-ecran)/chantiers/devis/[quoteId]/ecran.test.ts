@@ -428,3 +428,13 @@ test("renvoyer après une correction : la manière du dernier envoi est proposé
   assert.match(envoi, /\{vueInitiale === "lien" && <AutreManiere /);
   assert.match(envoi, /\{vueInitiale === "main_propre" && <AutreManiere /);
 });
+
+test("mineurs : une copie dit d'où elle vient, « Poste retiré » se défait, l'abandon garde son « Annuler » 20 s", () => {
+  const page = readFileSync(fileURLToPath(new URL("./page.tsx", import.meta.url)), "utf8");
+  const envoi = readFileSync(fileURLToPath(new URL("./envoi.tsx", import.meta.url)), "utf8");
+  assert.match(page, /q\.copied_from \? supabase\.from\("quotes"\)\.select\("id, number"\)\.eq\("id", q\.copied_from\)\.maybeSingle\(\)/);
+  assert.match(ecran, /Copie du devis\{" "\}\n\s*<a href=\{lienDuDevis\(devis\.copieDe\.id\)\}/);
+  assert.match(ecran, /montrer\("Poste retiré du devis\.", \{\n\s*annuler: \(\) =>/);
+  assert.match(ecran, /const remis = \{ \.\.\.retire, cle: nouvelleCle\(\), origin: null, modifie: true \};/);
+  assert.match(envoi, /duree: 20000,\n\s*annuler: async \(\) => \{\n\s*const u = await auReseau\(\(\) => annulerLAbandonDuDevis/);
+});

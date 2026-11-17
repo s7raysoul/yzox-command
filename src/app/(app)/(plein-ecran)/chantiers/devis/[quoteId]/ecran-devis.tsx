@@ -27,11 +27,12 @@ import { titreReditLeClient } from "@/quotes/titre-redit";
 import { lienTelephone, MOT_CORRIGE, motEnvoiAConfirmer, MOTS_ETAT, phrasePerdu, remarqueLisible } from "@/quotes/etat-devis";
 import type { EtatDuDevis as EtatDevis } from "@/quotes/par-etat";
 import { enregistrerLeDevis } from "./actions";
+import { lienDuDevis } from "@/quotes/lien-du-devis";
 import { LECTURE_EN_COURS, lignePdf, repriseDeLEnvoi, retourDuDevis, vueDEnvoi } from "./cle";
 import { doitRelire, Enregistreur, type EtatEnregistrement } from "./enregistreur";
 import { depuisLaProposition, remplirLEmail, type Proposition, type SaisieEmail } from "./email-propose";
 import { PanneauPoste } from "./panneau-poste";
-import { aEnregistrer, depuisServeur, lu, photoInitiale, posteVide, probleme, questionOuverte, quantiteEnClair, totalLigne, totaux, type Client, type Poste } from "./postes";
+import { aEnregistrer, depuisServeur, lu, nouvelleCle, photoInitiale, posteVide, probleme, questionOuverte, quantiteEnClair, totalLigne, totaux, type Client, type Poste } from "./postes";
 import { BandeauEnSuspens, CarteChezLeClient, PanneauRedonnerLien, PanneauEnvoi, PanneauPrixManquant, PanneauRelance, premierSansPrix, RAISONS_ABANDON, useAbandon } from "./envoi";
 import { PanneauRattacher } from "@/app/(app)/_carnet/rattacher";
 import { AutresEntreprises, LieuDesTravaux, PanneauJoindrePlans, PanneauSignePapier, RepliSuivi } from "./suivi";
@@ -554,6 +555,14 @@ export function EcranDevis({
           Pour <b className="font-bold text-encre">{devis.entreprise}</b>
           {lieu ? ` · ${lieu}` : ""}
         </p>
+        {devis.copieDe && (
+          <p className="mt-0.5 text-second text-encre-2">
+            Copie du devis{" "}
+            <a href={lienDuDevis(devis.copieDe.id)} className="font-semibold text-action-texte underline">
+              {devis.copieDe.numero}
+            </a>
+          </p>
+        )}
         <div className="mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
           <Pastille ton={etat === "a_finir" || etat === "a_relancer" ? "presse" : etat === "perdu" ? "neutre" : "action"} icone={etat === "signe" ? Lock : undefined}>
             {/* Un seul mot par état, partout ; ce qui le retient (« Corrigé, pas encore renvoyé ») est dit juste à côté. */}
@@ -783,10 +792,19 @@ export function EcranDevis({
         onDescendre={() => ouvertPoste && deplacer(ouvertPoste.cle, 1)}
         onRetirer={() => {
           if (!ouvertPoste) return;
-          const cle = ouvertPoste.cle;
+          const retire = ouvertPoste;
+          const place = postes.indexOf(retire);
           setOuvert(null);
-          modifier(() => setPostes((liste) => liste.filter((p) => p.cle !== cle)));
-          montrer("Poste retiré du devis.");
+          modifier(() => setPostes((liste) => liste.filter((p) => p.cle !== retire.cle)));
+          // « Annuler » remet le poste à sa place, tel qu'il était écrit ; il repart comme un poste neuf (son ancien rang a pu être
+          // réécrit entre-temps), et s'enregistre comme le reste.
+          montrer("Poste retiré du devis.", {
+            annuler: () =>
+              setPostes((liste) => {
+                const remis = { ...retire, cle: nouvelleCle(), origin: null, modifie: true };
+                return [...liste.slice(0, place), remis, ...liste.slice(place)];
+              }),
+          });
         }}
         onFermer={fermerLePoste}
         onSuivant={() => {
