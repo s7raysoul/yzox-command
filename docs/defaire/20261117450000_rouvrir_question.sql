@@ -17,7 +17,7 @@ begin
     raise exception 'une migration plus récente que 20261117450000 est en place : défaites-la d''abord';
   end if;
   if not exists (select 1 from supabase_migrations.schema_migrations where version = '20261117450000') then
-    raise notice '20261117450000 n''est pas en place : rien à défaire';
+    raise exception '20261117450000 n''est pas en place : rien à défaire';
   end if;
 end;
 $$;
