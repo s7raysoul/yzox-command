@@ -37,25 +37,25 @@ insert into public.companies (id, name, short_name, cfc_codes, cantons, is_activ
 -- offre déposée sans chiffrage.
 insert into public.projects (id, source, source_ref, kind, canton, commune, title, offer_deadline)
 select ('00000000-0000-4000-8000-00000000970' || x.n)::uuid, 'simap', '[Essai] bordereau ' || x.n, 'appel_offres', 'VD', 'Nyon',
-  '[Essai] bordereau ' || x.n, now() + interval '20 days'
+  '[Essai] bordereau ' || x.n, ((now() at time zone 'Europe/Zurich') + interval '20 days') at time zone 'Europe/Zurich'
 from generate_series(1, 7) as x(n);
 insert into public.project_company_triage (project_id, company_id, decision, geste, origine)
 select p.id, '00000000-0000-4000-8000-0000000097c0', 'garder', gen_random_uuid(), 'entreprise'
 from public.projects p where p.source_ref like '[Essai] bordereau %';
 insert into public.offer_drafts (id, project_id, company_id, kind, status, content, created_at)
 select ('00000000-0000-4000-8000-00000009f70' || x.n)::uuid, ('00000000-0000-4000-8000-00000000970' || x.n)::uuid,
-  '00000000-0000-4000-8000-0000000097c0', 'offre', 'brouillon', '{"cover_letter": "[Essai] Lettre."}', now() - interval '1 day'
+  '00000000-0000-4000-8000-0000000097c0', 'offre', 'brouillon', '{"cover_letter": "[Essai] Lettre."}', ((now() at time zone 'Europe/Zurich') - interval '1 day') at time zone 'Europe/Zurich'
 from generate_series(1, 7) as x(n);
 insert into public.tender_dossiers (project_id, status, files) values ('00000000-0000-4000-8000-000000009702', 'done', '[]');
 insert into public.dossier_series (id, project_id, path, name, empreinte, taille, format, postes, lisible, remplissable, raison, deposee_le) values
   ('00000000-0000-4000-8000-00000009a031', '00000000-0000-4000-8000-000000009703', 'dossier-series/00000000-0000-4000-8000-000000009703/00000000-0000-4000-8000-00000009a031/[Essai] serie-a.xlsx',
-   '[Essai] serie-a.xlsx', repeat('a', 64), 1000, 'xlsx', 10, true, true, null, now() - interval '200 days'),
+   '[Essai] serie-a.xlsx', repeat('a', 64), 1000, 'xlsx', 10, true, true, null, ((now() at time zone 'Europe/Zurich') - interval '200 days') at time zone 'Europe/Zurich'),
   ('00000000-0000-4000-8000-00000009a032', '00000000-0000-4000-8000-000000009703', 'dossier-series/00000000-0000-4000-8000-000000009703/00000000-0000-4000-8000-00000009a032/[Essai] serie-b.xlsx',
    '[Essai] serie-b.xlsx', repeat('b', 64), 1000, 'xlsx', 12, true, true, null, now()),
   ('00000000-0000-4000-8000-00000009a041', '00000000-0000-4000-8000-000000009704', 'dossier-series/00000000-0000-4000-8000-000000009704/00000000-0000-4000-8000-00000009a041/[Essai] serie.pdf',
    '[Essai] serie.pdf', repeat('c', 64), 1000, 'pdf', 8, true, false, 'Un PDF ne se remplit pas : remplissez le bordereau à la main.', now()),
   ('00000000-0000-4000-8000-00000009a051', '00000000-0000-4000-8000-000000009705', 'dossier-series/00000000-0000-4000-8000-000000009705/00000000-0000-4000-8000-00000009a051/[Essai] serie.xlsx',
-   '[Essai] serie.xlsx', repeat('d', 64), 1000, 'xlsx', 2, true, true, null, now() - interval '200 days');
+   '[Essai] serie.xlsx', repeat('d', 64), 1000, 'xlsx', 2, true, true, null, ((now() at time zone 'Europe/Zurich') - interval '200 days') at time zone 'Europe/Zurich');
 insert into public.estimates (project_id, company_id, status, file_name, positions, serie_id, source_empreinte, lecture, source) values
   ('00000000-0000-4000-8000-000000009705', '00000000-0000-4000-8000-0000000097c0', 'done', '[Essai] serie.xlsx',
    '[{"designation": "[Essai] poste 1", "unit_price": 10}, {"designation": "[Essai] poste 2", "unit_price": null}]',

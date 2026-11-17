@@ -28,7 +28,7 @@ insert into public.offer_drafts (id, project_id, company_id, kind, status, chann
   recipient_address, recipient_email, sent_at, sent_via, outcome, next_action_on)
 select x.id::uuid, x.p::uuid, '00000000-0000-4000-8000-00000000f6a0', 'prise_de_contact', x.st, x.ch, '{"cover_letter": "[Essai] Lettre."}',
   'madame', '[Essai] Mme Destinataire', '[Essai] Rue du Lac 1, 1260 Nyon', null,
-  case when x.st = 'envoye' then now() - interval '14 days' end, x.via, x.res, t.jz
+  case when x.st = 'envoye' then ((now() at time zone 'Europe/Zurich') - interval '14 days') at time zone 'Europe/Zurich' end, x.via, x.res, t.jz
 from t_ctx t, (values
   ('00000000-0000-4000-8000-00000000f6d1', '00000000-0000-4000-8000-00000000f611', 'envoye', 'courrier', 'courrier', 'en_attente'),
   ('00000000-0000-4000-8000-00000000f6d2', '00000000-0000-4000-8000-00000000f612', 'envoye', 'email', 'app', 'en_attente'),

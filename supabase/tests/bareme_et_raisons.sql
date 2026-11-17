@@ -16,7 +16,7 @@ insert into public.companies (id, name, cfc_codes, cantons, is_active, project_s
 -- Appels d'offres : 248 seul, 348 (exploitation), 244 seul, 244 et 248, 281 général, 283 général.
 insert into public.projects (id, source, source_ref, kind, canton, commune, title, offer_deadline, raw)
 select ('00000000-0000-4000-8000-0000000094' || x.n)::uuid, 'simap', '[Essai] bareme ' || x.n, 'appel_offres', 'VD', 'Vevey', '[Essai] ' || x.titre,
-  now() + interval '20 days',
+  ((now() at time zone 'Europe/Zurich') + interval '20 days') at time zone 'Europe/Zurich',
   jsonb_build_object('detail', jsonb_build_object('procurement', jsonb_build_object('bkpCodes', x.lots::jsonb)))
 from (values
   ('01', 'automatismes', '[{"code": "248", "label": {"fr": "Automatismes du bâtiment"}}]'),

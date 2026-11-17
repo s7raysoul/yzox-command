@@ -374,7 +374,7 @@ $$;
 
 insert into public.projects (id, source, source_ref, kind, canton, commune, title, published_on, created_at, inquiry_end)
 select ('e5a35000-0000-4000-8000-' || lpad(to_hex(4096 + n), 12, '0'))::uuid, 'vd_camac', '[Essai] entreprise visa ' || n, 'enquete', 'VD',
-  'Essaiville', '[Essai] chantier visé ' || n, c.today - 1, now() - interval '1 day', c.today + 20
+  'Essaiville', '[Essai] chantier visé ' || n, c.today - 1, ((now() at time zone 'Europe/Zurich') - interval '1 day') at time zone 'Europe/Zurich', c.today + 20
 from t_ctx c, generate_series(1, 300) n;
 -- Score 2 pour E sur les 120 premiers (CFC 999, confiance moyenne) ; les 180 autres ne concernent aucune entreprise.
 insert into public.project_analyses (project_id, trades, model)
@@ -415,7 +415,7 @@ $$;
 
 insert into public.projects (id, source, source_ref, kind, canton, commune, title, published_on, created_at, inquiry_end)
 select 'e5a35000-0000-4000-8000-000000000109', 'vd_camac', '[Essai] entreprise 0109', 'enquete', 'VD', 'Essaiville',
-  '[Essai] chantier du message commun', c.today - 2, now() - interval '2 days', c.today + 10
+  '[Essai] chantier du message commun', c.today - 2, ((now() at time zone 'Europe/Zurich') - interval '2 days') at time zone 'Europe/Zurich', c.today + 10
 from t_ctx c;
 insert into public.project_contacts (id, project_id, lead_company_id, company_ids, channel, content, status)
 values ('e5a35000-0000-4000-8000-000000000409', 'e5a35000-0000-4000-8000-000000000109', 'e5a35000-0000-4000-8000-000000000001',
@@ -437,14 +437,14 @@ $$;
 
 insert into public.projects (id, source, source_ref, kind, canton, commune, title, published_on, created_at, inquiry_end)
 select 'e5a35000-0000-4000-8000-000000000110', 'vd_camac', '[Essai] entreprise 0110', 'enquete', 'VD', 'Essaiville',
-  '[Essai] chantier de l''envoi commun', c.today - 5, now() - interval '5 days', c.today + 10
+  '[Essai] chantier de l''envoi commun', c.today - 5, ((now() at time zone 'Europe/Zurich') - interval '5 days') at time zone 'Europe/Zurich', c.today + 10
 from t_ctx c;
 insert into public.project_contacts (id, project_id, lead_company_id, company_ids, channel, content, status, sent_at)
 values ('e5a35000-0000-4000-8000-000000000410', 'e5a35000-0000-4000-8000-000000000110', 'e5a35000-0000-4000-8000-000000000002',
-  '{e5a35000-0000-4000-8000-000000000001,e5a35000-0000-4000-8000-000000000002}', 'email', '{}', 'envoye', now() - interval '2 days');
+  '{e5a35000-0000-4000-8000-000000000001,e5a35000-0000-4000-8000-000000000002}', 'email', '{}', 'envoye', ((now() at time zone 'Europe/Zurich') - interval '2 days') at time zone 'Europe/Zurich');
 insert into public.offer_drafts (id, project_id, company_id, kind, status, contact_id, group_member, sent_at, next_action_on, content)
 select 'e5a35000-0000-4000-8000-000000000310', 'e5a35000-0000-4000-8000-000000000110', 'e5a35000-0000-4000-8000-000000000002',
-  'prise_de_contact', 'envoye', 'e5a35000-0000-4000-8000-000000000410', false, now() - interval '2 days', c.today - 1, '{}'
+  'prise_de_contact', 'envoye', 'e5a35000-0000-4000-8000-000000000410', false, ((now() at time zone 'Europe/Zurich') - interval '2 days') at time zone 'Europe/Zurich', c.today - 1, '{}'
 from t_ctx c;
 
 do $$
@@ -507,7 +507,7 @@ $$;
 
 insert into public.quotes (id, company_id, title, description, status, total, sent_at, accept_token_hash, accept_until, sent_version, outcome, next_action_on)
 select 'e5a35000-0000-4000-8000-000000000512', 'e5a35000-0000-4000-8000-000000000001', '[Essai] Devis signable de E', 'Devis de l''essai.',
-  'done', 1000, now() - interval '3 days', encode(sha256('essai-e5a35000-0512'::bytea), 'hex'), c.today + 20, 0, 'devis', c.today + 7
+  'done', 1000, ((now() at time zone 'Europe/Zurich') - interval '3 days') at time zone 'Europe/Zurich', encode(sha256('essai-e5a35000-0512'::bytea), 'hex'), c.today + 20, 0, 'devis', c.today + 7
 from t_ctx c;
 
 do $$
@@ -533,17 +533,17 @@ $$;
 -- E et de F créent leurs propres lignes de quote_counters.
 
 insert into public.projects (id, source, source_ref, kind, canton, commune, title, published_on, created_at, inquiry_end)
-select v.id::uuid, 'vd_camac', '[Essai] entreprise ' || v.n, 'enquete', 'VD', 'Essaiville', '[Essai] ' || v.label, c.today - 30, now() - interval '30 days', c.today + 30
+select v.id::uuid, 'vd_camac', '[Essai] entreprise ' || v.n, 'enquete', 'VD', 'Essaiville', '[Essai] ' || v.label, c.today - 30, ((now() at time zone 'Europe/Zurich') - interval '30 days') at time zone 'Europe/Zurich', c.today + 30
 from t_ctx c, (values
   ('0113', 'e5a35000-0000-4000-8000-000000000113', 'chantier gagné par E'),
   ('0123', 'e5a35000-0000-4000-8000-000000000123', 'chantier gagné par F')
 ) as v (n, id, label);
 insert into public.quotes (id, company_id, project_id, title, description, status, total, outcome, outcome_amount, outcome_updated_at, sent_at)
 values ('e5a35000-0000-4000-8000-000000000513', 'e5a35000-0000-4000-8000-000000000001', 'e5a35000-0000-4000-8000-000000000113',
-  '[Essai] Devis gagné de E', 'Devis de l''essai.', 'done', 1000, 'gagne', 1000, now(), now() - interval '10 days');
+  '[Essai] Devis gagné de E', 'Devis de l''essai.', 'done', 1000, 'gagne', 1000, now(), ((now() at time zone 'Europe/Zurich') - interval '10 days') at time zone 'Europe/Zurich');
 insert into public.offer_drafts (id, project_id, company_id, kind, status, sent_at, outcome, outcome_amount, outcome_updated_at, content)
 values ('e5a35000-0000-4000-8000-000000000313', 'e5a35000-0000-4000-8000-000000000113', 'e5a35000-0000-4000-8000-000000000001',
-  'offre', 'envoye', now() - interval '10 days', 'gagne', 500, now(), '{}');
+  'offre', 'envoye', ((now() at time zone 'Europe/Zurich') - interval '10 days') at time zone 'Europe/Zurich', 'gagne', 500, now(), '{}');
 
 do $$
 declare
@@ -562,10 +562,10 @@ $$;
 
 insert into public.quotes (id, company_id, project_id, title, description, status, total, outcome, outcome_amount, outcome_updated_at, sent_at)
 values ('e5a35000-0000-4000-8000-000000000523', 'e5a35000-0000-4000-8000-000000000002', 'e5a35000-0000-4000-8000-000000000123',
-  '[Essai] Devis gagné de F', 'Devis de l''essai.', 'done', 2000, 'gagne', 2000, now(), now() - interval '10 days');
+  '[Essai] Devis gagné de F', 'Devis de l''essai.', 'done', 2000, 'gagne', 2000, now(), ((now() at time zone 'Europe/Zurich') - interval '10 days') at time zone 'Europe/Zurich');
 insert into public.offer_drafts (id, project_id, company_id, kind, status, sent_at, outcome, outcome_amount, outcome_updated_at, content)
 values ('e5a35000-0000-4000-8000-000000000323', 'e5a35000-0000-4000-8000-000000000123', 'e5a35000-0000-4000-8000-000000000001',
-  'offre', 'envoye', now() - interval '10 days', 'gagne', 700, now(), '{}');
+  'offre', 'envoye', ((now() at time zone 'Europe/Zurich') - interval '10 days') at time zone 'Europe/Zurich', 'gagne', 700, now(), '{}');
 
 do $$
 declare
@@ -594,10 +594,10 @@ $$;
 
 insert into public.projects (id, source, source_ref, kind, canton, commune, title, published_on, created_at, offer_deadline)
 select 'e5a35000-0000-4000-8000-000000000114', 'simap', '[Essai] entreprise 0114', 'appel_offres', 'VD', 'Essaiville',
-  '[Essai] appel d''offres gardé par E', c.today - 5, now() - interval '5 days', now() + interval '10 days'
+  '[Essai] appel d''offres gardé par E', c.today - 5, ((now() at time zone 'Europe/Zurich') - interval '5 days') at time zone 'Europe/Zurich', ((now() at time zone 'Europe/Zurich') + interval '10 days') at time zone 'Europe/Zurich'
 from t_ctx c;
 insert into public.project_triage (project_id, decision, company_ids, decided_at)
-values ('e5a35000-0000-4000-8000-000000000114', 'garder', '{e5a35000-0000-4000-8000-000000000001}', now() - interval '2 days');
+values ('e5a35000-0000-4000-8000-000000000114', 'garder', '{e5a35000-0000-4000-8000-000000000001}', ((now() at time zone 'Europe/Zurich') - interval '2 days') at time zone 'Europe/Zurich');
 
 do $$
 declare
@@ -640,7 +640,7 @@ $$;
 
 insert into public.projects (id, source, source_ref, kind, canton, commune, title, published_on, created_at, inquiry_end)
 select 'e5a35000-0000-4000-8000-000000000116', 'vd_camac', '[Essai] entreprise 0116', 'enquete', 'VD', 'Essaiville',
-  '[Essai] chantier de la lettre trouée', c.today - 3, now() - interval '3 days', c.today + 10
+  '[Essai] chantier de la lettre trouée', c.today - 3, ((now() at time zone 'Europe/Zurich') - interval '3 days') at time zone 'Europe/Zurich', c.today + 10
 from t_ctx c;
 update public.companies set phone = null where id = 'e5a35000-0000-4000-8000-000000000001';
 insert into public.offer_drafts (id, project_id, company_id, kind, status, recipient_email, content)
@@ -669,7 +669,7 @@ $$;
 
 insert into public.projects (id, source, source_ref, kind, canton, commune, title, published_on, created_at, inquiry_end)
 select 'e5a35000-0000-4000-8000-000000000117', 'vd_camac', '[Essai] entreprise 0117', 'enquete', 'VD', 'Essaiville',
-  '[Essai] chantier fermé hier', c.today - 20, now() - interval '20 days', c.today - 1
+  '[Essai] chantier fermé hier', c.today - 20, ((now() at time zone 'Europe/Zurich') - interval '20 days') at time zone 'Europe/Zurich', c.today - 1
 from t_ctx c;
 insert into public.project_analyses (project_id, trades, model)
 values ('e5a35000-0000-4000-8000-000000000117', '[{"cfc":"999","confidence":"haute","reason":"Essai"}]', 'essai');
@@ -792,12 +792,12 @@ declare
   call text;
 begin
   foreach call in array array[
-    'select public.day_counts(p_today => current_date, p_company => null)',
-    'select public.day_counts(p_today => current_date, p_company => ''c51ac66c-0f8a-44ec-8bf7-7813f5e5d631'')',
-    'select public.day_gestures(p_today => current_date, p_company => ''c51ac66c-0f8a-44ec-8bf7-7813f5e5d631'')',
-    'select public.day_stakes(p_today => current_date, p_company => ''c51ac66c-0f8a-44ec-8bf7-7813f5e5d631'')',
-    'select public.triage_missed(p_from => current_date - 7, p_to => current_date - 1, p_company => ''c51ac66c-0f8a-44ec-8bf7-7813f5e5d631'')',
-    'select public.project_overview(p_today => current_date, p_company => ''c51ac66c-0f8a-44ec-8bf7-7813f5e5d631'', p_registre => true)'
+    'select public.day_counts(p_today => (now() at time zone ''Europe/Zurich'')::date, p_company => null)',
+    'select public.day_counts(p_today => (now() at time zone ''Europe/Zurich'')::date, p_company => ''c51ac66c-0f8a-44ec-8bf7-7813f5e5d631'')',
+    'select public.day_gestures(p_today => (now() at time zone ''Europe/Zurich'')::date, p_company => ''c51ac66c-0f8a-44ec-8bf7-7813f5e5d631'')',
+    'select public.day_stakes(p_today => (now() at time zone ''Europe/Zurich'')::date, p_company => ''c51ac66c-0f8a-44ec-8bf7-7813f5e5d631'')',
+    'select public.triage_missed(p_from => (now() at time zone ''Europe/Zurich'')::date - 7, p_to => (now() at time zone ''Europe/Zurich'')::date - 1, p_company => ''c51ac66c-0f8a-44ec-8bf7-7813f5e5d631'')',
+    'select public.project_overview(p_today => (now() at time zone ''Europe/Zurich'')::date, p_company => ''c51ac66c-0f8a-44ec-8bf7-7813f5e5d631'', p_registre => true)'
   ] loop
     begin
       execute call;

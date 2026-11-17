@@ -303,8 +303,8 @@ where created_at = now() and name like '[Essai]%';
 insert into public.projects (id, source, source_ref, kind, canton, commune, title, architect, inquiry_end, offer_deadline, created_at, raw)
 select x.id::uuid, 'vd_camac', '[Essai] ' || x.ref, x.kind, 'VD', x.commune, '[Essai] ' || x.ref, x.architecte,
   case when x.kind = 'enquete' then (select today from t_ctx) + x.jours end,
-  case when x.kind = 'appel_offres' then now() + make_interval(days => x.jours) end,
-  now() - make_interval(days => x.age),
+  case when x.kind = 'appel_offres' then ((now() at time zone 'Europe/Zurich') + make_interval(days => x.jours)) at time zone 'Europe/Zurich' end,
+  ((now() at time zone 'Europe/Zurich') - make_interval(days => x.age)) at time zone 'Europe/Zurich',
   case when x.qna is not null or x.lots is not null then jsonb_build_object('detail', jsonb_strip_nulls(jsonb_build_object(
     'dates', case when x.qna is not null then jsonb_build_object('qnas',
       jsonb_build_array(jsonb_build_object('date', ((select today from t_ctx) + x.qna)::text))) end,
@@ -427,9 +427,9 @@ insert into public.offer_drafts (id, project_id, company_id, kind, status, conte
    'offre', 'brouillon', '{"questions": ["[Essai] Question claire ?"], "cover_letter": "[Essai] Lettre [à compléter]"}', 'essai@example.invalid', now()),
   -- P27 : E (plus ancienne, un trou, destinataire connu) et F (sans destinataire, trois trous).
   ('00000000-0000-4000-8000-0000000000e7', '00000000-0000-4000-8000-000000000027', '00000000-0000-4000-8000-0000000000e1',
-   'prise_de_contact', 'brouillon', '{"email_subject": "[Essai] Objet", "email_body": "[Essai] [à compléter]"}', 'essai@example.invalid', now() - interval '2 days'),
+   'prise_de_contact', 'brouillon', '{"email_subject": "[Essai] Objet", "email_body": "[Essai] [à compléter]"}', 'essai@example.invalid', ((now() at time zone 'Europe/Zurich') - interval '2 days') at time zone 'Europe/Zurich'),
   ('00000000-0000-4000-8000-0000000000f7', '00000000-0000-4000-8000-000000000027', '00000000-0000-4000-8000-0000000000f1',
-   'prise_de_contact', 'brouillon', '{"email_subject": "[Essai] [à compléter]", "email_body": "[Essai] [à compléter] [à compléter]"}', null, now() - interval '1 day'),
+   'prise_de_contact', 'brouillon', '{"email_subject": "[Essai] [à compléter]", "email_body": "[Essai] [à compléter] [à compléter]"}', null, ((now() at time zone 'Europe/Zurich') - interval '1 day') at time zone 'Europe/Zurich'),
   -- P37 : lettre de E (un trou) sur une enquête sans vraie fin.
   ('00000000-0000-4000-8000-0000000000e8', '00000000-0000-4000-8000-000000000037', '00000000-0000-4000-8000-0000000000e1',
    'prise_de_contact', 'brouillon', '{"email_subject": "[Essai] Objet", "email_body": "[Essai] [à compléter]"}', 'essai@example.invalid', now()),
@@ -440,11 +440,11 @@ insert into public.offer_drafts (id, project_id, company_id, kind, status, conte
 -- Envois : contacté avec relance passée (E), perdu (E), contacté avec relance préparée à valider (E).
 insert into public.offer_drafts (id, project_id, company_id, kind, status, content, sent_at, sent_via, outcome, next_action_on) values
   ('00000000-0000-4000-8000-0000000000d6', '00000000-0000-4000-8000-000000000006', '00000000-0000-4000-8000-0000000000e1',
-   'prise_de_contact', 'envoye', '{}', now() - interval '10 days', 'courrier', 'en_attente', (select today from t_ctx) - 1),
+   'prise_de_contact', 'envoye', '{}', ((now() at time zone 'Europe/Zurich') - interval '10 days') at time zone 'Europe/Zurich', 'courrier', 'en_attente', (select today from t_ctx) - 1),
   ('00000000-0000-4000-8000-0000000000dc', '00000000-0000-4000-8000-000000000012', '00000000-0000-4000-8000-0000000000e1',
-   'prise_de_contact', 'envoye', '{}', now() - interval '20 days', null, 'perdu', null),
+   'prise_de_contact', 'envoye', '{}', ((now() at time zone 'Europe/Zurich') - interval '20 days') at time zone 'Europe/Zurich', null, 'perdu', null),
   ('00000000-0000-4000-8000-0000000000dd', '00000000-0000-4000-8000-000000000017', '00000000-0000-4000-8000-0000000000e1',
-   'prise_de_contact', 'envoye', '{}', now() - interval '5 days', 'app', 'en_attente', (select today from t_ctx) + 9);
+   'prise_de_contact', 'envoye', '{}', ((now() at time zone 'Europe/Zurich') - interval '5 days') at time zone 'Europe/Zurich', 'app', 'en_attente', (select today from t_ctx) + 9);
 insert into public.follow_ups (draft_id, reason, status, subject, body) values
   ('00000000-0000-4000-8000-0000000000dd', 'sans_reponse', 'a_valider', '[Essai] Relance', '[Essai] Texte');
 
@@ -454,14 +454,14 @@ insert into public.project_contacts (id, project_id, lead_company_id, company_id
   -- P7 : parti (E signe, F membre).
   ('00000000-0000-4000-8000-0000000000c7', '00000000-0000-4000-8000-000000000007', '00000000-0000-4000-8000-0000000000e1',
    '{00000000-0000-4000-8000-0000000000e1,00000000-0000-4000-8000-0000000000f1}', 'email', '[Essai] Bureau', 'essai@example.invalid', null,
-   'envoye', now() - interval '2 days', 'app', '{}'),
+   'envoye', ((now() at time zone 'Europe/Zurich') - interval '2 days') at time zone 'Europe/Zurich', 'app', '{}'),
   -- P18 : prêt (F), enquête finie : il peut encore partir.
   ('00000000-0000-4000-8000-0000000000c8', '00000000-0000-4000-8000-000000000018', '00000000-0000-4000-8000-0000000000f1',
    '{00000000-0000-4000-8000-0000000000f1}', 'email', '[Essai] Bureau Dix-huit', 'essai18@example.invalid', null,
    'pret', null, null, '{"email_subject": "[Essai] Objet", "email_body": "[Essai] Texte complet."}'),
   -- P19 : appel noté « pas intéressé » : parti, puis la ligne d'envoi est perdue.
   ('00000000-0000-4000-8000-0000000000c9', '00000000-0000-4000-8000-000000000019', '00000000-0000-4000-8000-0000000000e1',
-   '{00000000-0000-4000-8000-0000000000e1}', 'telephone', '[Essai] Bureau', null, '000 000 00 00', 'envoye', now() - interval '1 day', 'telephone', '{}'),
+   '{00000000-0000-4000-8000-0000000000e1}', 'telephone', '[Essai] Bureau', null, '000 000 00 00', 'envoye', ((now() at time zone 'Europe/Zurich') - interval '1 day') at time zone 'Europe/Zurich', 'telephone', '{}'),
   -- P29 : message commun prêt et complet de G (inactive), chantier gardé pour G seule.
   ('00000000-0000-4000-8000-0000000000cb', '00000000-0000-4000-8000-000000000029', '00000000-0000-4000-8000-0000000000a7',
    '{00000000-0000-4000-8000-0000000000a7}', 'email', '[Essai] Bureau', 'essai@example.invalid', null, 'pret', null, null,
@@ -469,36 +469,36 @@ insert into public.project_contacts (id, project_id, lead_company_id, company_id
   -- P30 et P31 : messages communs E + F partis (appels).
   ('00000000-0000-4000-8000-0000000000cc', '00000000-0000-4000-8000-000000000030', '00000000-0000-4000-8000-0000000000e1',
    '{00000000-0000-4000-8000-0000000000e1,00000000-0000-4000-8000-0000000000f1}', 'telephone', '[Essai] Bureau', null, '000 000 00 00',
-   'envoye', now() - interval '1 day', 'telephone', '{}'),
+   'envoye', ((now() at time zone 'Europe/Zurich') - interval '1 day') at time zone 'Europe/Zurich', 'telephone', '{}'),
   ('00000000-0000-4000-8000-0000000000cd', '00000000-0000-4000-8000-000000000031', '00000000-0000-4000-8000-0000000000e1',
    '{00000000-0000-4000-8000-0000000000e1,00000000-0000-4000-8000-0000000000f1}', 'telephone', '[Essai] Bureau', null, '000 000 00 00',
-   'envoye', now() - interval '1 day', 'telephone', '{}'),
+   'envoye', ((now() at time zone 'Europe/Zurich') - interval '1 day') at time zone 'Europe/Zurich', 'telephone', '{}'),
   -- P20 : reporter le chantier a écarté son message.
   ('00000000-0000-4000-8000-0000000000ca', '00000000-0000-4000-8000-000000000020', '00000000-0000-4000-8000-0000000000e1',
    '{00000000-0000-4000-8000-0000000000e1}', 'email', '[Essai] Bureau', 'essai@example.invalid', null, 'ignore', null, null, '{}');
 insert into public.offer_drafts (project_id, company_id, kind, status, content, sent_at, outcome, next_action_on, contact_id, group_member) values
   ('00000000-0000-4000-8000-000000000007', '00000000-0000-4000-8000-0000000000e1', 'prise_de_contact', 'envoye', '{}',
-   now() - interval '2 days', 'en_attente', (select today from t_ctx) + 5, '00000000-0000-4000-8000-0000000000c7', false),
+   ((now() at time zone 'Europe/Zurich') - interval '2 days') at time zone 'Europe/Zurich', 'en_attente', (select today from t_ctx) + 5, '00000000-0000-4000-8000-0000000000c7', false),
   ('00000000-0000-4000-8000-000000000007', '00000000-0000-4000-8000-0000000000f1', 'prise_de_contact', 'envoye', '{}',
-   now() - interval '2 days', 'en_attente', null, '00000000-0000-4000-8000-0000000000c7', true),
+   ((now() at time zone 'Europe/Zurich') - interval '2 days') at time zone 'Europe/Zurich', 'en_attente', null, '00000000-0000-4000-8000-0000000000c7', true),
   ('00000000-0000-4000-8000-000000000019', '00000000-0000-4000-8000-0000000000e1', 'prise_de_contact', 'envoye', '{}',
-   now() - interval '1 day', 'perdu', null, '00000000-0000-4000-8000-0000000000c9', false),
+   ((now() at time zone 'Europe/Zurich') - interval '1 day') at time zone 'Europe/Zurich', 'perdu', null, '00000000-0000-4000-8000-0000000000c9', false),
   -- P30 : F avait contacté seule avant (sa ligne n'est pas rattachée au message, que l'envoi n'écrase pas) ; E, signataire,
   -- a sa ligne du message. Tout est noté perdu.
   ('00000000-0000-4000-8000-000000000030', '00000000-0000-4000-8000-0000000000f1', 'prise_de_contact', 'envoye', '{}',
-   now() - interval '5 days', 'perdu', null, null, false),
+   ((now() at time zone 'Europe/Zurich') - interval '5 days') at time zone 'Europe/Zurich', 'perdu', null, null, false),
   ('00000000-0000-4000-8000-000000000030', '00000000-0000-4000-8000-0000000000e1', 'prise_de_contact', 'envoye', '{}',
-   now() - interval '1 day', 'perdu', null, '00000000-0000-4000-8000-0000000000cc', false),
+   ((now() at time zone 'Europe/Zurich') - interval '1 day') at time zone 'Europe/Zurich', 'perdu', null, '00000000-0000-4000-8000-0000000000cc', false),
   -- P36 : G (inactive) a envoyé il y a 10 jours, relance passée ; E il y a 2 jours, sans date de relance.
   ('00000000-0000-4000-8000-000000000036', '00000000-0000-4000-8000-0000000000a7', 'prise_de_contact', 'envoye', '{}',
-   now() - interval '10 days', 'en_attente', (select today from t_ctx) - 1, null, false),
+   ((now() at time zone 'Europe/Zurich') - interval '10 days') at time zone 'Europe/Zurich', 'en_attente', (select today from t_ctx) - 1, null, false),
   ('00000000-0000-4000-8000-000000000036', '00000000-0000-4000-8000-0000000000e1', 'prise_de_contact', 'envoye', '{}',
-   now() - interval '2 days', 'en_attente', null, null, false),
+   ((now() at time zone 'Europe/Zurich') - interval '2 days') at time zone 'Europe/Zurich', 'en_attente', null, null, false),
   -- P31 : la signataire E avait contacté seule avant ; F a sa ligne de membre. Tout est noté perdu.
   ('00000000-0000-4000-8000-000000000031', '00000000-0000-4000-8000-0000000000e1', 'prise_de_contact', 'envoye', '{}',
-   now() - interval '5 days', 'perdu', null, null, false),
+   ((now() at time zone 'Europe/Zurich') - interval '5 days') at time zone 'Europe/Zurich', 'perdu', null, null, false),
   ('00000000-0000-4000-8000-000000000031', '00000000-0000-4000-8000-0000000000f1', 'prise_de_contact', 'envoye', '{}',
-   now() - interval '1 day', 'perdu', null, '00000000-0000-4000-8000-0000000000cd', true);
+   ((now() at time zone 'Europe/Zurich') - interval '1 day') at time zone 'Europe/Zurich', 'perdu', null, '00000000-0000-4000-8000-0000000000cd', true);
 
 -- Devis.
 insert into public.quotes (id, company_id, project_id, group_id, title, client_name, client_email, client_address, description, status, positions,
@@ -511,7 +511,7 @@ insert into public.quotes (id, company_id, project_id, group_id, title, client_n
   -- Sans projet, signé (E) ; l'adresse du client n'est jamais rendue par la recherche, seulement sa localité.
   ('00000000-0000-4000-8000-0000000000b8', '00000000-0000-4000-8000-0000000000e1', null, null,
    '[Essai] Devis signé', '[Essai] Cliente Huit', null, '[Essai] Chemin Secret 7, 2000 Essaiville', '[Essai]', 'done', '[]',
-   now() - interval '3 days', 'main_propre', 'gagne'),
+   ((now() at time zone 'Europe/Zurich') - interval '3 days') at time zone 'Europe/Zurich', 'main_propre', 'gagne'),
   -- Deux devis sans projet établis ensemble (E et F), même client : un seul chantier, prêts à envoyer.
   ('00000000-0000-4000-8000-0000000000b9', '00000000-0000-4000-8000-0000000000e1', null, '00000000-0000-4000-8000-0000000000a9',
    '[Essai] Devis groupé E', '[Essai] Client Neuf', 'neuf@example.invalid', null, '[Essai]', 'done', '[{"designation": "[Essai]", "quantity": 1, "unit_price": 3}]', null, null, null),

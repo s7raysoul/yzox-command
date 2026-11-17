@@ -36,7 +36,7 @@ from (values ('00000000-0000-4000-8000-000000009502', '00000000-0000-4000-8000-0
              ('00000000-0000-4000-8000-000000009505', '00000000-0000-4000-8000-0000000095d0')) as x(p, c);
 insert into public.offer_drafts (id, project_id, company_id, kind, status, content, channel, recipient_email, created_at) values
   ('00000000-0000-4000-8000-00000009e501', '00000000-0000-4000-8000-000000009501', '00000000-0000-4000-8000-0000000095a0', 'offre', 'brouillon',
-   '{"cover_letter": "[Essai] Offre A"}', null, null, now() - interval '5 days'),
+   '{"cover_letter": "[Essai] Offre A"}', null, null, ((now() at time zone 'Europe/Zurich') - interval '5 days') at time zone 'Europe/Zurich'),
   ('00000000-0000-4000-8000-00000009e502', '00000000-0000-4000-8000-000000009501', '00000000-0000-4000-8000-0000000095b0', 'offre', 'brouillon',
    '{"cover_letter": "[Essai] Offre B"}', null, null, now()),
   ('00000000-0000-4000-8000-00000009e503', '00000000-0000-4000-8000-000000009502', '00000000-0000-4000-8000-0000000095c0', 'offre', 'brouillon',
@@ -53,11 +53,11 @@ insert into public.offer_drafts (id, project_id, company_id, kind, status, conte
 -- C : impôts valables 55 jours ; AVS : une ancienne sans date (déposée il y a 400 jours), une nouvelle datée (100 jours) ;
 -- RC : une ancienne datée (10 jours, déposée il y a 300 jours), une nouvelle sans date.
 insert into public.company_documents (company_id, doc_type, label, storage_path, file_name, expires_on, created_at) values
-  ('00000000-0000-4000-8000-0000000095c0', 'impots', null, '[Essai]/impots.pdf', 'impots.pdf', (now() at time zone 'Europe/Zurich')::date + 55, now() - interval '10 days'),
-  ('00000000-0000-4000-8000-0000000095c0', 'avs', null, '[Essai]/avs-ancienne.pdf', 'avs-ancienne.pdf', null, now() - interval '400 days'),
-  ('00000000-0000-4000-8000-0000000095c0', 'avs', null, '[Essai]/avs.pdf', 'avs.pdf', (now() at time zone 'Europe/Zurich')::date + 100, now() - interval '1 day'),
-  ('00000000-0000-4000-8000-0000000095c0', 'rc', null, '[Essai]/rc-ancienne.pdf', 'rc-ancienne.pdf', (now() at time zone 'Europe/Zurich')::date + 10, now() - interval '300 days'),
-  ('00000000-0000-4000-8000-0000000095c0', 'rc', null, '[Essai]/rc.pdf', 'rc.pdf', null, now() - interval '2 days');
+  ('00000000-0000-4000-8000-0000000095c0', 'impots', null, '[Essai]/impots.pdf', 'impots.pdf', (now() at time zone 'Europe/Zurich')::date + 55, ((now() at time zone 'Europe/Zurich') - interval '10 days') at time zone 'Europe/Zurich'),
+  ('00000000-0000-4000-8000-0000000095c0', 'avs', null, '[Essai]/avs-ancienne.pdf', 'avs-ancienne.pdf', null, ((now() at time zone 'Europe/Zurich') - interval '400 days') at time zone 'Europe/Zurich'),
+  ('00000000-0000-4000-8000-0000000095c0', 'avs', null, '[Essai]/avs.pdf', 'avs.pdf', (now() at time zone 'Europe/Zurich')::date + 100, ((now() at time zone 'Europe/Zurich') - interval '1 day') at time zone 'Europe/Zurich'),
+  ('00000000-0000-4000-8000-0000000095c0', 'rc', null, '[Essai]/rc-ancienne.pdf', 'rc-ancienne.pdf', (now() at time zone 'Europe/Zurich')::date + 10, ((now() at time zone 'Europe/Zurich') - interval '300 days') at time zone 'Europe/Zurich'),
+  ('00000000-0000-4000-8000-0000000095c0', 'rc', null, '[Essai]/rc.pdf', 'rc.pdf', null, ((now() at time zone 'Europe/Zurich') - interval '2 days') at time zone 'Europe/Zurich');
 
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"e5a50000-0000-4000-8000-00000000f501","role":"authenticated"}', true) \g /dev/null
@@ -116,17 +116,17 @@ begin
 
   -- Mineurs : redéposer sans p_manques garde ce qui manquait (et n'écrit pas « Garder » une seconde fois) ; la date va du
   -- jour de création de l'offre (il y a 5 jours) à aujourd'hui.
-  j := public.offre_deposer(oa, 'poste', now() - interval '2 days');
+  j := public.offre_deposer(oa, 'poste', ((now() at time zone 'Europe/Zurich') - interval '2 days') at time zone 'Europe/Zurich');
   assert (j ->> 'deja')::boolean and not (j ->> 'garde_ecrite')::boolean and j -> 'depose_manques' = '{"prix": 2}'
     and (select depose_manques from public.offer_drafts where id = oa) = '{"prix": 2}', format('redépôt : %s', j);
   assert (select geste from public.project_company_triage where project_id = p1 and company_id = a) = g, 'redépôt : même décision';
   begin
-    perform public.offre_deposer(oa, 'poste', now() - interval '10 days');
+    perform public.offre_deposer(oa, 'poste', ((now() at time zone 'Europe/Zurich') - interval '10 days') at time zone 'Europe/Zurich');
     assert false, 'dépôt avant la création';
   exception when invalid_parameter_value then null;
   end;
   begin
-    perform public.offre_deposer(oa, 'poste', now() + interval '1 day');
+    perform public.offre_deposer(oa, 'poste', ((now() at time zone 'Europe/Zurich') + interval '1 day') at time zone 'Europe/Zurich');
     assert false, 'dépôt demain';
   exception when invalid_parameter_value then null;
   end;

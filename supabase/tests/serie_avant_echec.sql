@@ -15,15 +15,15 @@ update public.profiles set role = 'membre' where id = 'e5af0000-0000-4000-8000-0
 insert into public.companies (id, name, short_name, cfc_codes, cantons, is_active) values
   ('00000000-0000-4000-8000-00000000f2a0', '[Essai] Série avant échec', '[Essai] S', '{9992}', '{VD}', true);
 insert into public.projects (id, source, source_ref, kind, canton, commune, title, offer_deadline) values
-  ('00000000-0000-4000-8000-00000000f201', 'simap', '[Essai] série avant échec', 'appel_offres', 'VD', 'Nyon', '[Essai] série avant échec', now() + interval '20 days');
+  ('00000000-0000-4000-8000-00000000f201', 'simap', '[Essai] série avant échec', 'appel_offres', 'VD', 'Nyon', '[Essai] série avant échec', ((now() at time zone 'Europe/Zurich') + interval '20 days') at time zone 'Europe/Zurich');
 insert into public.project_company_triage (project_id, company_id, decision, geste, origine) values
   ('00000000-0000-4000-8000-00000000f201', '00000000-0000-4000-8000-00000000f2a0', 'garder', gen_random_uuid(), 'entreprise');
 insert into public.offer_drafts (id, project_id, company_id, kind, status, content, created_at) values
   ('00000000-0000-4000-8000-0000000ff2d1', '00000000-0000-4000-8000-00000000f201', '00000000-0000-4000-8000-00000000f2a0', 'offre', 'brouillon',
-   '{"cover_letter": "[Essai]"}', now() - interval '3 days');
+   '{"cover_letter": "[Essai]"}', ((now() at time zone 'Europe/Zurich') - interval '3 days') at time zone 'Europe/Zurich');
 insert into public.dossier_series (id, project_id, path, name, empreinte, taille, format, lisible, remplissable, deposee_le) values
   ('00000000-0000-4000-8000-0000000fe2a1', '00000000-0000-4000-8000-00000000f201', 'dossier-series/00000000-0000-4000-8000-00000000f201/a/[Essai] A.xlsx',
-   '[Essai] A.xlsx', repeat('a', 64), 1, 'xlsx', true, true, now() - interval '3 days');
+   '[Essai] A.xlsx', repeat('a', 64), 1, 'xlsx', true, true, ((now() at time zone 'Europe/Zurich') - interval '3 days') at time zone 'Europe/Zurich');
 insert into public.estimates (id, project_id, company_id, status, file_name, positions, serie_id, source_empreinte, lecture, source) values
   ('00000000-0000-4000-8000-0000000ff2e1', '00000000-0000-4000-8000-00000000f201', '00000000-0000-4000-8000-00000000f2a0', 'done', '[Essai] A.xlsx',
    '[{"unit_price": 10}]', '00000000-0000-4000-8000-0000000fe2a1', repeat('a', 64), '{"version": 1, "lue_le": "2026-11-14T10:00:00Z"}', 'dossier');
@@ -84,7 +84,7 @@ end; $$;
 
 -- 5. Une série plus récente mais déposée avant A : rien n'attend non plus.
 reset role;
-update public.dossier_series set lisible = true, remplissable = true, raison = null, deposee_le = now() - interval '4 days' where id = '00000000-0000-4000-8000-0000000fe2d1';
+update public.dossier_series set lisible = true, remplissable = true, raison = null, deposee_le = ((now() at time zone 'Europe/Zurich') - interval '4 days') at time zone 'Europe/Zurich' where id = '00000000-0000-4000-8000-0000000fe2d1';
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"e5af0000-0000-4000-8000-00000000ff01","role":"authenticated"}', true) \g /dev/null
 do $$ begin assert pg_temp.bordereau() like 'dernier_echec / %', format('D plus ancienne : %s', pg_temp.bordereau()); end; $$;

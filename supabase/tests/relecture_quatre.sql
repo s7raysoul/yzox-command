@@ -20,7 +20,7 @@ insert into public.projects (id, source, source_ref, kind, canton, commune, titl
 select x.id::uuid, case when x.kind = 'enquete' then 'vd_camac' else 'simap' end, '[Essai] relecture quatre ' || x.n, x.kind, 'VD', 'Nyon',
   '[Essai] relecture quatre ' || x.n,
   case when x.kind = 'enquete' then (now() at time zone 'Europe/Zurich')::date + 20 end,
-  case when x.kind = 'appel_offres' then now() + interval '20 days' end
+  case when x.kind = 'appel_offres' then ((now() at time zone 'Europe/Zurich') + interval '20 days') at time zone 'Europe/Zurich' end
 from (values ('00000000-0000-4000-8000-00000000d101', '1', 'appel_offres'), ('00000000-0000-4000-8000-00000000d102', '2', 'appel_offres'),
              ('00000000-0000-4000-8000-00000000d103', '3', 'enquete'), ('00000000-0000-4000-8000-00000000d104', '4', 'enquete')) as x(id, n, kind);
 insert into public.project_company_triage (project_id, company_id, decision, geste, origine)
@@ -29,9 +29,9 @@ from public.projects p cross join public.companies c
 where p.source_ref like '[Essai] relecture quatre %' and c.id in ('00000000-0000-4000-8000-00000000d1a0', '00000000-0000-4000-8000-00000000d1b0');
 insert into public.offer_drafts (id, project_id, company_id, kind, status, channel, recipient_email, recipient_phone, recipient_name, recipient_address, content, created_at) values
   ('00000000-0000-4000-8000-0000000df101', '00000000-0000-4000-8000-00000000d101', '00000000-0000-4000-8000-00000000d1a0', 'offre', 'brouillon', null, null, null, null, null,
-   '{"cover_letter": "[Essai]"}', now() - interval '3 days'),
+   '{"cover_letter": "[Essai]"}', ((now() at time zone 'Europe/Zurich') - interval '3 days') at time zone 'Europe/Zurich'),
   ('00000000-0000-4000-8000-0000000df102', '00000000-0000-4000-8000-00000000d102', '00000000-0000-4000-8000-00000000d1a0', 'offre', 'brouillon', null, null, null, null, null,
-   '{"cover_letter": "[Essai]"}', now() - interval '3 days'),
+   '{"cover_letter": "[Essai]"}', ((now() at time zone 'Europe/Zurich') - interval '3 days') at time zone 'Europe/Zurich'),
   -- Lettres complètes de V : par e-mail, par la poste, par téléphone ; et la même par e-mail pour A.
   ('00000000-0000-4000-8000-0000000df131', '00000000-0000-4000-8000-00000000d103', '00000000-0000-4000-8000-00000000d1b0', 'prise_de_contact', 'brouillon', 'email',
    'essai@example.invalid', null, null, null, '{"email_subject": "[Essai] Objet", "email_body": "[Essai] Texte."}', now()),
@@ -44,7 +44,7 @@ insert into public.offer_drafts (id, project_id, company_id, kind, status, chann
 -- P1 : un chiffrage terminé, sur la série A (choisie il y a un jour).
 insert into public.dossier_series (id, project_id, path, name, empreinte, taille, format, lisible, remplissable, deposee_le) values
   ('00000000-0000-4000-8000-0000000dd101', '00000000-0000-4000-8000-00000000d101', 'dossier-series/00000000-0000-4000-8000-00000000d101/a/[Essai] A.xlsx',
-   '[Essai] A.xlsx', repeat('a', 64), 1, 'xlsx', true, true, now() - interval '3 days');
+   '[Essai] A.xlsx', repeat('a', 64), 1, 'xlsx', true, true, ((now() at time zone 'Europe/Zurich') - interval '3 days') at time zone 'Europe/Zurich');
 insert into public.estimates (id, project_id, company_id, status, positions, lecture, source_empreinte, serie_id, source) values
   ('00000000-0000-4000-8000-0000000de101', '00000000-0000-4000-8000-00000000d101', '00000000-0000-4000-8000-00000000d1a0', 'done',
    '[{"designation": "[Essai]", "unit_price": 1}]', '{"version": 1, "lue_le": "2026-11-16T10:00:00Z", "feuilles": [{"rang": 1, "nom": "Bordereau"}]}',
@@ -54,7 +54,7 @@ update public.estimates set updated_at = now() - interval '1 hour' where id = '0
 alter table public.estimates enable trigger estimates_updated_at;
 -- Un devis envoyé dont la relance est réservée.
 insert into public.quotes (id, company_id, title, description, status, number, sent_at) values
-  ('00000000-0000-4000-8000-0000000dd901', '00000000-0000-4000-8000-00000000d1a0', '[Essai] Devis', '[Essai]', 'done', '2026-001', now() - interval '9 days');
+  ('00000000-0000-4000-8000-0000000dd901', '00000000-0000-4000-8000-00000000d1a0', '[Essai] Devis', '[Essai]', 'done', '2026-001', ((now() at time zone 'Europe/Zurich') - interval '9 days') at time zone 'Europe/Zurich');
 insert into public.follow_ups (quote_id, reason, status, subject, body, sent_at, send_error) values
   ('00000000-0000-4000-8000-0000000dd901', 'sans_reponse', 'envoye', '[Essai]', '[Essai]', now(), 'Envoi en cours');
 
@@ -202,7 +202,11 @@ begin
           where x.draft_id = '00000000-0000-4000-8000-0000000df131'), 'lettres à relire : carte';
   -- La relance de devis réservée : son numéro.
   assert (select x.devis_numero || ' / ' || x.nom_court from public.lettres_et_offres(array['00000000-0000-4000-8000-00000000d1a0'::uuid]) x
-          where x.quote_id = '00000000-0000-4000-8000-0000000dd901') = '2026-001 / [Essai] A4', 'numéro du devis';
+          where x.quote_id = '00000000-0000-4000-8000-0000000dd901')
+    -- Le numéro est donné par la base à l'insertion (l'année de Zurich) : le test ne l'écrit pas en dur.
+    = (select number from public.quotes where id = '00000000-0000-4000-8000-0000000dd901') || ' / [Essai] A4'
+    and (select number from public.quotes where id = '00000000-0000-4000-8000-0000000dd901')
+        = extract(year from now() at time zone 'Europe/Zurich')::int || '-001', 'numéro du devis';
 end;
 $$;
 

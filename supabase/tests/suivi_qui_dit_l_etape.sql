@@ -17,7 +17,7 @@ insert into public.companies (id, name, short_name, cfc_codes, cantons, is_activ
 insert into public.projects (id, source, source_ref, kind, canton, commune, title, inquiry_end, offer_deadline)
 select x.id::uuid, 'vd_camac', '[Essai] suivi ' || x.n, x.kind, 'VD', 'Bex', '[Essai] suivi ' || x.n,
   case when x.kind = 'enquete' then (now() at time zone 'Europe/Zurich')::date + 20 end,
-  case when x.kind = 'appel_offres' then now() + interval '20 days' end
+  case when x.kind = 'appel_offres' then ((now() at time zone 'Europe/Zurich') + interval '20 days') at time zone 'Europe/Zurich' end
 from (values ('00000000-0000-4000-8000-000000008901', 'E', 'enquete'), ('00000000-0000-4000-8000-000000008902', 'O', 'appel_offres'),
              ('00000000-0000-4000-8000-000000008903', 'N', 'enquete')) as x(id, n, kind);
 insert into public.project_company_triage (project_id, company_id, decision, geste, origine)
@@ -28,7 +28,7 @@ from (values ('00000000-0000-4000-8000-000000008901', '00000000-0000-4000-8000-0
              ('00000000-0000-4000-8000-000000008903', '00000000-0000-4000-8000-0000000089a0')) as x(p, c);
 insert into public.offer_drafts (id, project_id, company_id, kind, status, content, channel, recipient_email, sent_at, send_error, outcome) values
   ('00000000-0000-4000-8000-00000009ea01', '00000000-0000-4000-8000-000000008901', '00000000-0000-4000-8000-0000000089a0', 'prise_de_contact', 'envoye',
-   '{}', 'email', 'essai@example.invalid', now() - interval '3 days', null, 'en_attente'),
+   '{}', 'email', 'essai@example.invalid', ((now() at time zone 'Europe/Zurich') - interval '3 days') at time zone 'Europe/Zurich', null, 'en_attente'),
   ('00000000-0000-4000-8000-00000009eb01', '00000000-0000-4000-8000-000000008901', '00000000-0000-4000-8000-0000000089b0', 'prise_de_contact', 'brouillon',
    '{"email_subject": "[Essai] O", "email_body": "[Essai] T."}', 'telephone', null, null, null, null),
   ('00000000-0000-4000-8000-00000009ea02', '00000000-0000-4000-8000-000000008902', '00000000-0000-4000-8000-0000000089a0', 'offre', 'brouillon',

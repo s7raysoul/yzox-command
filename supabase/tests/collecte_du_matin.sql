@@ -78,7 +78,7 @@ begin
 
   -- Un autre réglage enregistré ensuite (récapitulatif), ou une date et un auteur forcés : rien ne change.
   update public.app_settings set digest_recipients = digest_recipients where id;
-  update public.app_settings set daily_collect_changed_by = m, daily_collect_changed_at = now() - interval '1 day' where id;
+  update public.app_settings set daily_collect_changed_by = m, daily_collect_changed_at = ((now() at time zone 'Europe/Zurich') - interval '1 day') at time zone 'Europe/Zurich' where id;
   select * into r from public.app_settings;
   assert r.daily_collect_changed_by = p and r.daily_collect_changed_at = now(), 'valeur inchangée : date et auteur du dernier vrai changement';
   -- La même position redemandée par un autre : rien ne change (ce n'est pas un changement).

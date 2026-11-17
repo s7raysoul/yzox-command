@@ -14,18 +14,18 @@ update public.profiles set role = 'membre' where id = 'e5ad0000-0000-4000-8000-0
 insert into public.companies (id, name, short_name, cfc_codes, cantons, is_active) values
   ('00000000-0000-4000-8000-00000000e1a0', '[Essai] Échec', '[Essai] E', '{9990}', '{VD}', true);
 insert into public.projects (id, source, source_ref, kind, canton, commune, title, offer_deadline, inquiry_end) values
-  ('00000000-0000-4000-8000-00000000e101', 'simap', '[Essai] échec 1', 'appel_offres', 'VD', 'Nyon', '[Essai] échec 1', now() + interval '20 days', null),
+  ('00000000-0000-4000-8000-00000000e101', 'simap', '[Essai] échec 1', 'appel_offres', 'VD', 'Nyon', '[Essai] échec 1', ((now() at time zone 'Europe/Zurich') + interval '20 days') at time zone 'Europe/Zurich', null),
   ('00000000-0000-4000-8000-00000000e102', 'vd_camac', '[Essai] échec 2', 'enquete', 'VD', 'Nyon', '[Essai] échec 2', null, (now() at time zone 'Europe/Zurich')::date + 20);
 insert into public.project_company_triage (project_id, company_id, decision, geste, origine)
 select p.id, '00000000-0000-4000-8000-00000000e1a0', 'garder', gen_random_uuid(), 'entreprise' from public.projects p where p.source_ref like '[Essai] échec %';
 insert into public.offer_drafts (id, project_id, company_id, kind, status, content, created_at) values
   ('00000000-0000-4000-8000-0000000ef101', '00000000-0000-4000-8000-00000000e101', '00000000-0000-4000-8000-00000000e1a0', 'offre', 'brouillon',
-   '{"cover_letter": "[Essai]"}', now() - interval '3 days'),
+   '{"cover_letter": "[Essai]"}', ((now() at time zone 'Europe/Zurich') - interval '3 days') at time zone 'Europe/Zurich'),
   ('00000000-0000-4000-8000-0000000ef102', '00000000-0000-4000-8000-00000000e102', '00000000-0000-4000-8000-00000000e1a0', 'prise_de_contact', 'brouillon',
-   '{"email_subject": "[Essai]", "email_body": "[Essai]"}', now() - interval '3 days');
+   '{"email_subject": "[Essai]", "email_body": "[Essai]"}', ((now() at time zone 'Europe/Zurich') - interval '3 days') at time zone 'Europe/Zurich');
 insert into public.dossier_series (id, project_id, path, name, empreinte, taille, format, lisible, remplissable, deposee_le) values
   ('00000000-0000-4000-8000-0000000ed101', '00000000-0000-4000-8000-00000000e101', 'dossier-series/00000000-0000-4000-8000-00000000e101/a/[Essai] s1.xlsx',
-   '[Essai] s1.xlsx', repeat('1', 64), 1, 'xlsx', true, true, now() - interval '2 days');
+   '[Essai] s1.xlsx', repeat('1', 64), 1, 'xlsx', true, true, ((now() at time zone 'Europe/Zurich') - interval '2 days') at time zone 'Europe/Zurich');
 insert into public.estimates (id, project_id, company_id, status, file_name, positions, serie_id, source_empreinte, lecture, source, error) values
   ('00000000-0000-4000-8000-0000000ee101', '00000000-0000-4000-8000-00000000e101', '00000000-0000-4000-8000-00000000e1a0', 'done', '[Essai] s1.xlsx',
    '[{"unit_price": 1}, {"unit_price": null}]', '00000000-0000-4000-8000-0000000ed101', repeat('1', 64), '{"version": 1}', 'dossier',
@@ -91,9 +91,9 @@ declare
   l constant uuid := '00000000-0000-4000-8000-0000000ef102';
 begin
   perform public.lettre_exportee(l);
-  begin perform public.lettre_exportee_remettre(l, now() - interval '2 days'); assert false, 'membre';
+  begin perform public.lettre_exportee_remettre(l, ((now() at time zone 'Europe/Zurich') - interval '2 days') at time zone 'Europe/Zurich'); assert false, 'membre';
   exception when insufficient_privilege then null; end;
-  begin update public.offer_drafts set exportee_le = now() - interval '2 days' where id = l; assert false, 'écriture directe';
+  begin update public.offer_drafts set exportee_le = ((now() at time zone 'Europe/Zurich') - interval '2 days') at time zone 'Europe/Zurich' where id = l; assert false, 'écriture directe';
   exception when insufficient_privilege then null; end;
 end;
 $$;
@@ -105,11 +105,11 @@ declare
   l constant uuid := '00000000-0000-4000-8000-0000000ef102';
   avant timestamptz := (select updated_at from public.offer_drafts where id = '00000000-0000-4000-8000-0000000ef102');
 begin
-  perform public.lettre_exportee_remettre(l, now() - interval '2 days');
-  assert (select exportee_le = now() - interval '2 days' and updated_at = avant from public.offer_drafts where id = l), 'date d''origine remise';
+  perform public.lettre_exportee_remettre(l, ((now() at time zone 'Europe/Zurich') - interval '2 days') at time zone 'Europe/Zurich');
+  assert (select exportee_le = ((now() at time zone 'Europe/Zurich') - interval '2 days') at time zone 'Europe/Zurich' and updated_at = avant from public.offer_drafts where id = l), 'date d''origine remise';
   -- Une date plus récente ne remplace pas la plus ancienne ; une date à venir est refusée.
-  perform public.lettre_exportee_remettre(l, now() - interval '1 day');
-  assert (select exportee_le = now() - interval '2 days' from public.offer_drafts where id = l), 'la plus ancienne reste';
+  perform public.lettre_exportee_remettre(l, ((now() at time zone 'Europe/Zurich') - interval '1 day') at time zone 'Europe/Zurich');
+  assert (select exportee_le = ((now() at time zone 'Europe/Zurich') - interval '2 days') at time zone 'Europe/Zurich' from public.offer_drafts where id = l), 'la plus ancienne reste';
   begin perform public.lettre_exportee_remettre(l, now() + interval '1 hour'); assert false, 'date à venir';
   exception when invalid_parameter_value then null; end;
 end;
