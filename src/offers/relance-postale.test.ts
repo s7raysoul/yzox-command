@@ -101,14 +101,14 @@ function fauxClient(o: { lettre?: Ligne | null; relances?: Ligne[]; rpc?: (nom: 
   return client;
 }
 
-const LETTRE = { id: "d1", kind: "prise_de_contact", status: "envoye", channel: "courrier", sent_at: "2026-11-05T09:00:00Z", content: { cover_letter: PREMIERE }, projects: { commune: "Cully" } };
+const LETTRE = { id: "d1", kind: "prise_de_contact", status: "envoye", channel: "courrier", sent_via: "courrier", sent_at: "2026-11-05T09:00:00Z", content: { cover_letter: PREMIERE }, projects: { commune: "Cully" } };
 
 test("préparer : seulement pour une lettre partie par la poste ; le texte du modèle va à la base, qui copie le destinataire", async () => {
   const c = fauxClient({ lettre: LETTRE, rpc: () => ({ data: { id: "r1", draft: "d1", rang: 1, statut: "preparation" }, error: null }) });
   assert.deepEqual(await preparerDeuxiemeLettre(c as never, "d1", LE_17), { id: "r1" });
   const attendu = deuxiemeLettre({ texte: PREMIERE, partieLe: LETTRE.sent_at }, "Cully", LE_17);
   assert.deepEqual(c.appels, [{ nom: "relance_postale_preparer", args: { p_draft: "d1", p_texte: attendu.texte, p_objet: attendu.objet } }]);
-  for (const autre of [{ status: "pret" }, { channel: "email" }, { kind: "offre" }]) {
+  for (const autre of [{ status: "pret" }, { sent_via: "email" }, { kind: "offre" }]) {
     const x = fauxClient({ lettre: { ...LETTRE, ...autre } });
     assert.deepEqual(await preparerDeuxiemeLettre(x as never, "d1", LE_17), { error: PAS_PARTIE_PAR_LA_POSTE });
     assert.equal(x.appels.length, 0, "rien n'est demandé à la base");
@@ -159,7 +159,7 @@ test("lire, enregistrer, « Oui, postée » : l'aperçu avec la civilité, prêt
   assert.deepEqual(await modifierRelancePostale(m as never, "r1", { texte: "  " }), { error: "Le texte de la lettre ne peut pas être vide." });
   const p = fauxClient({ rpc: () => ({ data: { id: "r1", postee_le: "2026-11-17T15:00:00Z", date_lettre: "2026-11-17", prochaine_relance_le: "2026-11-27" }, error: null }) });
   assert.deepEqual(await relancePostee(p as never, "r1", null), { posteeLe: "2026-11-17T15:00:00Z", prochaineRelanceLe: "2026-11-27" });
-  assert.deepEqual(p.appels[0], { nom: "relance_postale_postee", args: { p_relance: "r1", p_prochaine: null } });
+  assert.deepEqual(p.appels[0], { nom: "relance_postale_postee", args: { p_relance: "r1", p_prochaine: undefined } });
   assert.deepEqual(await relancePostee(p as never, "r1", "27.11.2026"), { error: "Date de relance invalide." });
 });
 
