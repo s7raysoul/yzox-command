@@ -36,7 +36,7 @@ import { resolveQuoteSite } from "@/quotes/site";
 import { creerDevisVide, type DevisVide } from "@/quotes/vide";
 import { joindreDesPlans } from "@/app/(app)/(coque)/jobs-actions";
 import { refusHorsEquipe } from "@/lib/equipe";
-import { arreterLecture, lireLaLecture, phraseDeLaLecture, reprendreApresEchec, type EtatLecture } from "@/quotes/lecture-plans";
+import { arreterLecture, lireLaLecture, phraseDeLaLecture, refusBibliothequeVide, reprendreApresEchec, type EtatLecture } from "@/quotes/lecture-plans";
 import { MAX_QUOTE_COMPANIES } from "@/quotes/limits";
 import { copierLesPlans } from "@/quotes/plans-copie";
 import { copyDossierPlans } from "@/dossiers/plans";
@@ -246,11 +246,9 @@ export async function creerUnDevisSurPlans(input: DevisSurPlans): Promise<Result
   if (description.length > 10_000) return { error: "La description est trop longue (10 000 caractères au maximum)." };
   // Sans clé, aucune lecture ne partirait : refusé avant de créer un devis.
   if (!process.env.ANTHROPIC_API_KEY) return { error: "Clé API Anthropic manquante." };
-  // Une bibliothèque vide ne chiffrerait rien (lecture seule de price_items, comme l'ancien « Nouveau devis »).
-  for (const id of ids) {
-    const { count } = await supabase.from("price_items").select("id", { count: "exact", head: true }).eq("company_id", id);
-    if (!count) return { error: "Bibliothèque de prix vide : ajoutez d'abord les prix de l'entreprise." };
-  }
+  // Une bibliothèque vide ne chiffrerait rien (lecture seule, comme l'ancien « Nouveau devis »).
+  const vide = await refusBibliothequeVide(supabase, ids);
+  if (vide) return { error: vide };
   const admin = createAdminClient();
   // Plans venus du chantier (plan publié du SITN, plans gardés du dossier d'appel d'offres), copiés dans le même dossier
   // que ceux déposés, avant toute création : les mêmes fonctions que l'ancien « Nouveau devis » (startQuotes).

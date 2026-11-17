@@ -25,6 +25,18 @@ export type EtatLecture =
 
 type Lu = { status: string; updated_at: string; error: string | null };
 
+/**
+ * Une entreprise dont la bibliothèque de prix est vide : l'IA ne chiffrerait rien. Lecture seule (un compte), la
+ * bibliothèque n'est jamais écrite. Rend la phrase du refus, ou null.
+ */
+export async function refusBibliothequeVide(supabase: Client, companyIds: readonly string[]): Promise<string | null> {
+  for (const id of companyIds) {
+    const { count } = await supabase.from("price_items").select("id", { count: "exact", head: true }).eq("company_id", id);
+    if (!count) return "Bibliothèque de prix vide : ajoutez d'abord les prix de l'entreprise.";
+  }
+  return null;
+}
+
 /** Où en est la lecture des plans d'un devis (module pur ; `maintenant` pour les tests). */
 export function etatDeLaLecture(q: Lu, maintenant = Date.now()): EtatLecture {
   if (q.status === "processing") {
