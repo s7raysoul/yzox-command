@@ -6,6 +6,7 @@ import { useEffect, useId, useState, useTransition } from "react";
 import { remettreLeDevisEnCours, abandonnerLEnvoi, abandonnerUnDevisEnvoye, redonnerLeLien, confirmerLaReponse, renvoyerLaReponse, abandonnerLaReponse, lireLAdresseDeLaReponse, marquerQuestionTraitee, rouvrirLaQuestion, preparerLaReponse, repondreAuClient, annulerLAbandonDuDevis, confirmerLEnvoi, donnerLePrix, faireUneOption, renvoyerLeDevis, retirerLePoste } from "@/app/(app)/_devis/actions";
 import { markQuoteSentAction, sendQuoteAction, shareQuoteAction } from "@/app/(app)/_devis/devis-actions";
 import { confirmFollowUpAction, ignoreFollowUp, markFollowUpSent, resendFollowUpAction, saveFollowUp, sendFollowUpAction } from "@/app/(app)/_lettres/relance-actions";
+import { PAS_DE_RELANCE } from "@/followups/pas-de-relance";
 import { noterOuverture, oublierOuverture } from "./relance-retour";
 import { phraseRelanceRetiree } from "./relance-vue";
 import { suiteDuRefus } from "@/followups/apres-coup";
@@ -870,7 +871,7 @@ export function PanneauRelance({
             .catch(() => setErreur("Copie impossible : sélectionnez le texte de la relance pour le copier."));
         }}
         onPartie={() => geste(() => markFollowUpSent(relance.id), "Relance notée partie.")}
-        onEcarter={() => geste(() => ignoreFollowUp(relance.id), "Pas de relance : elle est écartée.", "Pas de réseau : rien n'a changé. Réessayez.")}
+        onEcarter={() => geste(() => ignoreFollowUp(relance.id), PAS_DE_RELANCE, "Pas de réseau : rien n'a changé. Réessayez.")}
         onConfirmerPartie={() => geste(() => confirmFollowUpAction(relance.id), "Relance notée partie.")}
         onRenvoyer={() => geste(() => resendFollowUpAction(relance.id), "Relance renvoyée.", SANS_RESEAU_ENVOI)}
       />

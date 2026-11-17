@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ailleursDe, alertLabels, brouillonsGeste, buildGestures, clientGeste, consultationLabel, devisPretGeste, documentsGeste, feuilleGeste, gestureCount, offreGardeeGeste, orderGestures, questionsGeste, messageSansTrou, readyGeste, relancesGeste, reluGeste, sansSuiteGeste, signeGeste, startChoices, suiviGeste, triDetail, triGeste, triProgress, type GestureRow, type PlanCompany, type PlanKept, type PlanQuote } from "./rules";
-import { DAY_COUNT_KEYS, type DayCountKey, type Geste } from "./types";
+import { ailleursDe, alertLabels, aRelancerGeste, brouillonsGeste, buildGestures, chosesHorsTri, clientGeste, consultationLabel, devisPretGeste, documentsGeste, feuilleGeste, gestureCount, offreGardeeGeste, orderGestures, questionsGeste, messageSansTrou, readyGeste, reluGeste, sansSuiteGeste, signeGeste, startChoices, suiviGeste, triDetail, triGeste, triProgress, type GestureRow, type PlanCompany, type PlanKept, type PlanQuote } from "./rules";
+import { DAY_COUNT_KEYS, type ComptesDuJour, type DayCountKey, type Geste } from "./types";
 
 // Dimanche 1er novembre 2026 : le jour des données locales.
 const TODAY = "2026-11-01";
@@ -56,8 +56,8 @@ function row(kind: string, id: string, companyId: string, fields: Partial<Gestur
   return { kind, ref: "devis", id, company_id: companyId, project_id: null, amount_ht: null, amount_ttc: null, due_on: null, event_at: null, ...fields };
 }
 
-function counts(values: Partial<Record<DayCountKey, number>> = {}): Record<DayCountKey, number> {
-  return { ...(Object.fromEntries(DAY_COUNT_KEYS.map((k) => [k, 0])) as Record<DayCountKey, number>), ...values };
+function counts(values: Partial<ComptesDuJour> = {}): ComptesDuJour {
+  return { ...(Object.fromEntries(DAY_COUNT_KEYS.map((k) => [k, 0])) as Record<DayCountKey, number>), lettres_a_relancer: 0, ...values };
 }
 
 function tri(decided: number, due: number, extra: Partial<Parameters<typeof triProgress>[0]> = {}) {
@@ -389,6 +389,25 @@ test("textes : suivi d'un devis en retard et d'un envoi", () => {
   assert.equal(envoi.devisRef, null);
 });
 
+test("textes : un devis « suivi » par une relance prête, sans date arrivée (vide ou à venir) : « Une relance est prête », jamais une action prévue", () => {
+  for (const due_on of [null, "2026-11-12"]) {
+    const g = suiviGeste(row("suivi", "q5", MS, { due_on, event_at: "2026-10-20T09:00:00Z" }), { quote: quote("q5", MS, "2026-005") }, ctx());
+    assert.equal(g.title, "Relancez votre client");
+    assert.equal(g.detail, `Une relance est prête pour le devis MS${NB}2026-005 : relisez-la avant de l'envoyer.`, String(due_on));
+    assert.equal(g.shortLabel, "une relance de devis prête");
+    assert.equal(g.late, false);
+    assert.doesNotMatch(`${g.title} ${g.detail} ${g.shortLabel}`, /null|undefined|NaN/);
+  }
+  // Sans date : pas d'échéance affichée. Date arrivée (aujourd'hui ou passée) : inchangé, « Action prévue ».
+  assert.equal(suiviGeste(row("suivi", "q5", MS, { due_on: null }), { quote: quote("q5", MS, "2026-005") }, ctx()).due, null);
+  for (const due_on of [TODAY, "2026-10-28"]) {
+    assert.equal(suiviGeste(row("suivi", "q5", MS, { due_on }), { quote: quote("q5", MS, "2026-005") }, ctx()).detail, `Action prévue pour le devis MS${NB}2026-005.`);
+  }
+  // L'alerte du matin : deux relances prêtes se disent ensemble (« 2 relances de devis prêtes »).
+  const deux = [1, 2].map((i) => suiviGeste(row("suivi", `q${i}`, MS, { due_on: null }), { quote: quote(`q${i}`, MS, `2026-00${i}`) }, ctx()));
+  assert.deepEqual(alertLabels([deux[0], ...deux], 1), ["2 relances de devis prêtes"]);
+});
+
 test("textes : sans suite, avec ou sans e-mail du client, la feuille du Suivi d'abord", () => {
   const r = row("sans_suite", "q6", FS_PLATRE, { amount_ht: 17915.5, event_at: "2026-10-31T18:00:02Z" });
   const geste = sansSuiteGeste(r, quote("q6", FS_PLATRE, "2026-001"), ctx());
@@ -489,11 +508,11 @@ test("textes : messages communs prêts sans trou, courrier, relances et document
   assert.equal(sansUrgence.detail, "Le premier : fin d'enquête le 11 nov. 1 à compléter avant l'envoi.");
   assert.equal(sansUrgence.due?.date, "2026-11-11");
 
-  assert.equal(relancesGeste(3)?.title, "Relisez 3 relances");
-  assert.equal(relancesGeste(1)?.title, "Relisez 1 relance");
-  assert.equal(relancesGeste(1)?.shortLabel, "1 relance à relire");
-  assert.equal(relancesGeste(1)?.tone, "neutre");
-  assert.equal(relancesGeste(0), null);
+  assert.equal(aRelancerGeste(3)?.title, "Relancez 3 lettres et offres");
+  assert.equal(aRelancerGeste(1)?.title, "Relancez 1 lettre ou offre");
+  assert.equal(aRelancerGeste(1)?.shortLabel, "1 lettre ou offre à relancer");
+  assert.equal(aRelancerGeste(1)?.tone, "neutre");
+  assert.equal(aRelancerGeste(0), null);
 
   const docs = documentsGeste([{ company_id: MS, expired: false }], ctx())!;
   assert.equal(docs.title, "Renouvelez 1 document");
@@ -924,7 +943,7 @@ test("ailleurs : lot de 20 terminé en « Toutes » : jamais négatif, et pas de
 test("ailleurs : questions prêtes, relances et clients des autres entreprises ; rien quand X est toutes", () => {
   // Une chose groupée de X ne cache pas celle des autres.
   assert.equal(ailleursDe(counts({ drafts_questions_ready: 4 }), counts({ drafts_questions_ready: 1 })).choses, 1);
-  assert.ok(ailleursDe(counts({ followups_to_validate: 5 }), counts({ followups_to_validate: 1 })).choses >= 1);
+  assert.ok(ailleursDe(counts({ lettres_a_relancer: 5 }), counts({ lettres_a_relancer: 1 })).choses >= 1);
   // Les clients qui attendent ailleurs sont comptés à part, et dans les choses.
   assert.deepEqual(ailleursDe(counts({ g_client: 3, g_signe: 1 }), counts({ g_client: 1 })), { choses: 3, clients: 2 });
   // X = toutes : rien ailleurs.
@@ -960,10 +979,10 @@ test("feuille des entreprises : avec une entreprise choisie, la ligne ne nomme q
   assert.equal(toutes.companies.length, 5);
 });
 
-test("relances : « Relisez N relances » ne compte que les lettres et les offres ; une relance de devis va avec son devis", () => {
-  const input = (aValider: number, relancesDeDevis?: number) => ({
+test("lettres à relancer : le geste, l'alerte et la pastille disent le nombre de la liste ouverte (lettres_a_relancer), pas les relances préparées", () => {
+  const input = (aValider: number, aRelancer: number) => ({
     today: TODAY,
-    counts: counts({ followups_to_validate: aValider }),
+    counts: counts({ followups_to_validate: aValider, lettres_a_relancer: aRelancer }),
     tri: tri(0, 0),
     companies: COMPANIES,
     letters: LETTERS,
@@ -974,44 +993,64 @@ test("relances : « Relisez N relances » ne compte que les lettres et les offre
     ready: [],
     documents: [],
     entreprise: null,
-    relancesDeDevis,
   });
-  const relances = (aValider: number, devis?: number) => buildGestures(input(aValider, devis)).find((g) => g.kind === "relances");
-  // La tâche du matin a proposé la relance d'un devis, et rien d'autre : pas de « Relisez 1 relance » vers une liste vide.
-  assert.equal(relances(1, 1), undefined);
-  // Trois relances à valider, dont une d'un devis : deux de lettres ou d'offres, vers leur famille « à relancer ».
-  const deux = relances(3, 1)!;
-  assert.equal(deux.title, "Relisez 2 relances");
-  assert.equal(deux.primary.href, "/lettres-et-offres?famille=a_relancer");
-  assert.equal(relances(2)?.title, "Relisez 2 relances");
-});
-
-test("lettres à relancer : une fois lu, le nombre de la liste ouverte remplace les relances préparées (un seul nombre par sujet)", () => {
-  const input = (aValider: number, aRelancer?: number | null) => ({
-    today: TODAY,
-    counts: counts({ followups_to_validate: aValider }),
-    tri: tri(0, 0),
-    companies: COMPANIES,
-    letters: LETTERS,
-    rows: [],
-    quotes: [],
-    envois: [],
-    messages: [],
-    ready: [],
-    documents: [],
-    entreprise: null,
-    aRelancer,
-  });
-  const relances = (aValider: number, aRelancer?: number | null) => buildGestures(input(aValider, aRelancer)).filter((g) => g.kind === "relances");
+  const relances = (aValider: number, aRelancer: number) => buildGestures(input(aValider, aRelancer)).filter((g) => g.kind === "relances");
+  // Quatre lignes « à relancer » (dont des dates de relance arrivées sans relance préparée), deux relances préparées : 4.
   const quatre = relances(2, 4);
   assert.equal(quatre.length, 1);
   assert.equal(quatre[0].title, "Relancez 4 lettres et offres");
   assert.equal(quatre[0].shortLabel, "4 lettres et offres à relancer");
   assert.equal(quatre[0].primary.href, "/lettres-et-offres?famille=a_relancer");
   assert.equal(relances(0, 1)[0].title, "Relancez 1 lettre ou offre");
-  // La liste est vide : pas de geste, même avec une relance préparée.
+  // La liste est vide : pas de geste, même avec des relances préparées (celle d'un devis se dit avec son devis).
   assert.deepEqual(relances(3, 0), []);
-  // Pas encore lu : « Relisez N relances », comme aujourd'hui.
-  assert.equal(relances(2, null)[0].title, "Relisez 2 relances");
-  assert.equal(relances(2)[0].title, "Relisez 2 relances");
+  // La pastille de l'icône compte le sujet une fois, quand la liste n'est pas vide ; les relances préparées seules n'y comptent plus.
+  const zero = counts({});
+  assert.equal(chosesHorsTri(counts({ lettres_a_relancer: 4 })) - chosesHorsTri(zero), 1);
+  assert.equal(chosesHorsTri(counts({ followups_to_validate: 3 })) - chosesHorsTri(zero), 0);
+  // « Ailleurs » : les lettres à relancer des autres entreprises.
+  assert.equal(ailleursDe(counts({ lettres_a_relancer: 5 }), counts({ lettres_a_relancer: 5 })).choses, ailleursDe(zero, zero).choses);
+  assert.equal(ailleursDe(counts({ lettres_a_relancer: 5 }), counts({ lettres_a_relancer: 1 })).choses - ailleursDe(zero, zero).choses, 1);
+});
+
+test("lettres à relancer absentes (null : la lecture de la liste a manqué) : ni geste, ni pastille, ni « Ailleurs » ; les autres nombres continuent", () => {
+  const absent = counts({ lettres_a_relancer: null, drafts_letters_ready: 2, g_signe: 1 });
+  const gestes = buildGestures({
+    today: TODAY,
+    counts: absent,
+    tri: tri(0, 0),
+    companies: COMPANIES,
+    letters: LETTERS,
+    rows: [],
+    quotes: [],
+    envois: [],
+    messages: [],
+    ready: [],
+    documents: [],
+    entreprise: null,
+  });
+  // Pas de « Relancez 0 lettres et offres » : aucun geste des relances ; les lettres prêtes restent.
+  assert.deepEqual(gestes.filter((g) => g.kind === "relances"), []);
+  assert.ok(gestes.some((g) => g.kind === "brouillons"));
+  assert.ok(gestes.every((g) => !/\\b0 lettre|NaN|null/.test(`${g.title} ${g.shortLabel}`)));
+  // La pastille : les autres choses (une une par une, les lettres prêtes), rien pour le sujet absent.
+  assert.equal(chosesHorsTri(absent), chosesHorsTri(counts({ lettres_a_relancer: 0, drafts_letters_ready: 2, g_signe: 1 })));
+  assert.equal(chosesHorsTri(absent), 2);
+  // « Ailleurs » : absent d'un côté ou de l'autre, le sujet ne compte pas ; les autres nombres oui.
+  const toutes = counts({ lettres_a_relancer: 4, drafts_letters_ready: 3 });
+  const ici = counts({ lettres_a_relancer: null, drafts_letters_ready: 1 });
+  assert.equal(ailleursDe(toutes, ici).choses, 1);
+  assert.equal(ailleursDe({ ...toutes, lettres_a_relancer: null }, counts({ lettres_a_relancer: 1 })).choses, 1);
+  assert.equal(ailleursDe(toutes, counts({ lettres_a_relancer: 1, drafts_letters_ready: 1 })).choses, 2, "lus des deux côtés : compté");
+});
+
+test("un devis, une relance à valider, une date à venir (20261117540000 : « suivi ») : une seule chose dans la pastille et dans « Ailleurs »", () => {
+  const zero = counts({});
+  // La base le compte dans g_suivi et dans les relances préparées (followups_to_validate) : seul g_suivi compte ici.
+  const devis = counts({ g_suivi: 1, followups_to_validate: 1 });
+  assert.equal(chosesHorsTri(devis) - chosesHorsTri(zero), 1);
+  assert.equal(gestureCount(devis) - gestureCount(zero), 1);
+  assert.equal(ailleursDe(devis, zero).choses - ailleursDe(zero, zero).choses, 1);
+  // Les relances préparées seules (autre sujet : la page « À valider ») ne font rien dans la pastille.
+  assert.equal(chosesHorsTri(counts({ followups_to_validate: 4 })), chosesHorsTri(zero));
 });

@@ -183,7 +183,8 @@ declare
     'e5a10000-0000-4000-8000-000000000102', 'signe/devis',
     'e5a10000-0000-4000-8000-000000000105', 'relu/devis',
     'e5a10000-0000-4000-8000-000000000106', 'suivi/devis',
-    'e5a10000-0000-4000-8000-000000000107', 'sans_suite/devis',
+    -- 20261117540000 : envoyé sans date, mais une relance à valider l'attend : suivi (avant : sans suite).
+    'e5a10000-0000-4000-8000-000000000107', 'suivi/devis',
     'e5a10000-0000-4000-8000-000000000109', 'part_non_envoyee/devis',
     'e5a10000-0000-4000-8000-00000000010c', 'suivi/devis',
     'e5a10000-0000-4000-8000-000000000110', 'signe/devis',
@@ -209,7 +210,7 @@ begin
   select * into r from public.day_gestures(today) g where g.id = 'e5a10000-0000-4000-8000-000000000106';
   assert r.amount_ht = 4000 and r.due_on = today - 1 and r.event_at = (today - 1)::timestamp at time zone 'Europe/Zurich', 'suivi : montant noté et échéance';
   select * into r from public.day_gestures(today) g where g.id = 'e5a10000-0000-4000-8000-000000000107';
-  assert r.amount_ht = 5000 and r.due_on is null and r.event_at = ((now() at time zone 'Europe/Zurich') - interval '5 days') at time zone 'Europe/Zurich', 'sans suite : envoi';
+  assert r.amount_ht = 5000 and r.due_on is null and r.event_at = ((now() at time zone 'Europe/Zurich') - interval '5 days') at time zone 'Europe/Zurich', 'suivi sans date (relance à valider) : envoi';
   select * into r from public.day_gestures(today) g where g.id = 'e5a10000-0000-4000-8000-000000000109';
   assert r.amount_ht = 600 and r.event_at = ((now() at time zone 'Europe/Zurich') - interval '4 days') at time zone 'Europe/Zurich', 'part non envoyée : total et envoi du groupe, sans la part perdue';
   select * into r from public.day_gestures(today) g where g.id = 'e5a10000-0000-4000-8000-000000000202';
@@ -232,15 +233,18 @@ declare
     "triage_due": 1, "triage_reserve": 1, "triage_closing_2d": 1, "triage_reachable": 1, "triage_decided_today": 1,
     "triage_missed_yesterday": 1, "ready_contacts": 2, "letters_to_post": 1, "drafts_sendable": 1, "drafts_blocked": 1,
     "followups_to_validate": 1, "companies_active": 2, "companies_incomplete": 1, "documents_expiring": 2,
-    "g_client": 1, "g_signe": 3, "g_relu": 1, "g_suivi": 3, "g_sans_suite": 1, "g_part_non_envoyee": 1,
+    "g_client": 1, "g_signe": 3, "g_relu": 1, "g_suivi": 4, "g_sans_suite": 0, "g_part_non_envoyee": 1,
     "g_devis_pret": 0, "g_offre_gardee": 0,
     "done_contacts_sent": 1, "done_quotes_sent": 1, "done_followups_sent": 1,
     "triage_en_liasse": 0, "triage_liasses": 0, "triage_liasse_autre_metier": 0, "triage_liasse_installateur": 0,
     "triage_liasse_sans_contact": 0, "triage_decided_cards_today": 1, "triage_closing_today": 0,
     "drafts_letters_ready": 1, "drafts_questions_ready": 0, "drafts_holes": 0, "drafts_with_holes": 0,
     "profile_holes": 0, "profile_holes_drafts": 0, "companies_sheet_incomplete": 2,
-    "contacts_ready_clean": 2, "contacts_holes": 0, "contacts_with_holes": 0
+    "contacts_ready_clean": 2, "contacts_holes": 0, "contacts_with_holes": 0,
+    "lettres_a_relancer": 0
   }';
+  -- lettres_a_relancer (20261117530000) : lu ici sans session (ni membre de l'équipe ni clé de service), lettres_et_offres ne
+  -- rend rien : 0 de plus, voulu (le nombre est vérifié avec une session dans lettres_a_relancer.sql).
   key text;
 begin
   assert (select array_agg(k order by k) from jsonb_object_keys(after) k) = (select array_agg(k order by k) from jsonb_object_keys(expected) k),

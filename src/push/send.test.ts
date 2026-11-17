@@ -6,7 +6,7 @@ import {
   devisPretGeste,
   feuilleGeste,
   questionsGeste,
-  relancesGeste,
+  aRelancerGeste,
   signeGeste,
   triGeste,
   triProgress,
@@ -22,7 +22,8 @@ import { planAlert } from "./send";
 const TODAY = "2026-11-01";
 const MS = "c51ac66c-0f8a-44ec-8bf7-7813f5e5d631";
 
-const zero = Object.fromEntries(DAY_COUNT_KEYS.map((key) => [key, 0])) as Record<(typeof DAY_COUNT_KEYS)[number], number>;
+const nombresAZero = Object.fromEntries(DAY_COUNT_KEYS.map((key) => [key, 0])) as Record<(typeof DAY_COUNT_KEYS)[number], number>;
+const zero = { ...nombresAZero, lettres_a_relancer: 0 as number | null };
 
 function counts(gestures: number): DayCounts {
   return { ...zero, toTriage: 0, toValidate: 0, gestures, entreprise: null, toutes: null };
@@ -78,7 +79,7 @@ const tri = triGeste(
 // Lettres prêtes (zéro trou) et offres aux questions prêtes (draft_readiness).
 const lettres = brouillonsGeste(2)!;
 const questions = questionsGeste(4)!;
-const relances = relancesGeste(3)!;
+const relances = aRelancerGeste(3)!;
 // La feuille des 5 entreprises : 11 trous de fiche dans 4 lettres.
 const feuille = feuilleGeste(companies, { profile_holes: 11, profile_holes_drafts: 4 }, ctx)!;
 
@@ -101,8 +102,8 @@ test("alerte du matin : une seule chose à faire, son détail en phrase, ouverte
 test("alerte du matin : deux et trois choses à faire, puis jamais plus de deux après le titre", () => {
   assert.equal(alert([lettres, questions])?.title, "Relisez 2 lettres prêtes à partir");
   assert.equal(alert([lettres, questions])?.body, "Puis : 4 offres aux questions prêtes.");
-  assert.equal(alert([lettres, questions, relances])?.body, "Puis : 4 offres aux questions prêtes et 3 relances à relire.");
-  assert.equal(alert([lettres, questions, relances, feuille])?.body, "Puis : 4 offres aux questions prêtes et 3 relances à relire.");
+  assert.equal(alert([lettres, questions, relances])?.body, "Puis : 4 offres aux questions prêtes et 3 lettres et offres à relancer.");
+  assert.equal(alert([lettres, questions, relances, feuille])?.body, "Puis : 4 offres aux questions prêtes et 3 lettres et offres à relancer.");
 });
 
 test("alerte du matin : le Tri avec ses liasses, le même nombre que la pastille (triageAViser)", () => {
@@ -153,7 +154,7 @@ test("alerte du matin : titre coupé à 60 caractères avec « … »", () => {
   assert.equal(title, "Fixez le début des travaux avec Société coopérative d'habit…");
   assert.equal(title.length, 60);
   // Un titre court reste entier.
-  assert.equal(alert([relances])!.title, "Relisez 3 relances");
+  assert.equal(alert([relances])!.title, "Relancez 3 lettres et offres");
 });
 
 // Lot 13 : l'alerte des nouveautés du matin (alerteDuMatin), avec la pastille du jour (pastilleDuJour).
@@ -176,7 +177,7 @@ test("alerte des nouveautés : « 37 nouveaux avis ce matin, dont 12 notés 4 ou
   const badge = pastilleDuJour(counts(3), { nouveauxForts: 12, finProcheForts: 3, finProcheFortsDuJour: 1 });
   const message = alerteDuMatin(nombres, { gestures: [tri, lettres, relances], counts: counts(3) }, undefined, badge)!;
   assert.equal(message.title, "37 nouveaux avis ce matin, dont 12 notés 4 ou 5.");
-  assert.equal(message.body, "3 appels d'offres notés 4 ou 5 finissent dans 7 jours. Aussi : 2 lettres prêtes et 3 relances à relire.");
+  assert.equal(message.body, "3 appels d'offres notés 4 ou 5 finissent dans 7 jours. Aussi : 2 lettres prêtes et 3 lettres et offres à relancer.");
   assert.equal(message.url, "/");
   // Jamais le total de Nouveau (1317) : 12 forts du matin + 2 fins proches d'avant (la troisième est déjà parmi les nouveaux)
   // + les choses à faire hors Tri (ici aucune).

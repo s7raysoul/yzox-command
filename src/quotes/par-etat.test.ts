@@ -206,3 +206,27 @@ test("les listes disent la préparation comme la page : « Les plans se prépare
   const { lectureDuDevis } = await import("./lecture-plans");
   assert.deepEqual(r.listes.a_finir.find((l) => l.id === "q2")!.lecture, lectureDuDevis({ status: "error", updated_at: "2026-11-17T08:30:00Z", error: "x", description: "" }, maintenant.getTime()));
 });
+
+test("une relance de devis à valider (préparée, ou ouverte dans la messagerie sans être notée partie) : le devis est « à relancer », compté une fois", async () => {
+  const C1 = "11111111-1111-4111-8111-111111111111";
+  const sent = { sent_at: "2026-11-01T10:00:00Z", sent_version: 1, sent_channel: "email", outcome: "devis" };
+  const tables = {
+    quotes: [
+      // Date arrivée et relance préparée : un seul devis à relancer.
+      devis("q1", C1, { ...sent, next_action_on: "2026-11-17" }),
+      // Relance préparée (le matin, ou « Relancer »), date à venir : à relancer aussi.
+      devis("q2", C1, { ...sent, next_action_on: "2026-11-30" }),
+      // Rien de préparé, date à venir : envoyé.
+      devis("q3", C1, { ...sent, next_action_on: "2026-11-30" }),
+    ],
+    quote_send_reservations: [],
+    // Une relance ouverte dans la messagerie sans être notée partie reste « à valider » dans la base (relance-retour.ts : seul
+    // l'onglet garde l'ouverture) : le même cas que la relance préparée.
+    follow_ups: [{ quote_id: "q1", status: "a_valider" }, { quote_id: "q2", status: "a_valider" }],
+    quote_messages: [],
+  };
+  const r = await lireLesDevisParEtat(fausseBase(tables).client, { maintenant: new Date("2026-11-17T09:00:00Z") });
+  assert.deepEqual(r.listes.a_relancer.map((l) => l.id).sort(), ["q1", "q2"]);
+  assert.equal(r.nombres.a_relancer, 2, "une ligne par devis : la carte « Vos devis », Chantiers › Devis et l'e-mail du matin (devisARelancer)");
+  assert.deepEqual(r.listes.envoye.map((l) => l.id), ["q3"]);
+});

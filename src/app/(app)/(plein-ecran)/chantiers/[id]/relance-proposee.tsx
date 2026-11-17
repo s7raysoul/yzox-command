@@ -10,6 +10,7 @@ import { cn } from "@/kit/cn";
 import { useMessage } from "@/kit/message";
 import { Panneau } from "@/kit/panneau";
 import { ignoreFollowUp, markFollowUpSent, saveFollowUp } from "@/app/(app)/_lettres/relance-actions";
+import { PAS_DE_RELANCE } from "@/followups/pas-de-relance";
 import { relancerLettre } from "@/app/(app)/_lettres/actions";
 import { suiteDuRefus } from "@/followups/apres-coup";
 import { adresseAReprendre, champsDeLaRelance, gesteDeLaRelance, messageApres, SAISIE_GARDEE, saisieACopier, suivreLaRelance, type ChampsRelance } from "./relance-gestes";
@@ -199,7 +200,7 @@ export function RelanceProposee({ draftId, relance: r, className = "mx-3 mt-3 lg
         res = { error: "Pas de réseau : rien n'a changé. Réessayez." };
       }
       setEcarter(false);
-      const m = messageApres(res, "Pas de relance : elle est écartée.");
+      const m = messageApres(res, PAS_DE_RELANCE);
       montrer(m.texte, m.erreur ? { duree: 8000 } : undefined);
       router.refresh();
     });

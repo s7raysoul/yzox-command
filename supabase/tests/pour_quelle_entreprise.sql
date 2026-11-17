@@ -76,20 +76,20 @@ declare
   x record;
   autre uuid := gen_random_uuid();
 begin
-  assert (select count(*) from jsonb_object_keys(c)) = 42 and not c ? 'toutes', 'sans entreprise : les 42 clés de v3.4, sans toutes';
+  assert (select count(*) from jsonb_object_keys(c)) = 43 and not c ? 'toutes', 'sans entreprise : les 43 clés (v3.4 et lettres_a_relancer), sans toutes';
   assert public.day_counts(p_today => t) = c, 'notation nommée de PostgREST';
   assert public.day_counts(t, null) = c, 'p_company nul : toutes les entreprises';
   for x in select id, name from public.companies order by name loop
     cx := public.day_counts(t, x.id);
-    assert (select count(*) from jsonb_object_keys(cx)) = 43, format('%s : 43 clés', x.name);
+    assert (select count(*) from jsonb_object_keys(cx)) = 44, format('%s : 44 clés', x.name);
     assert cx -> 'toutes' = c, format('%s : toutes = day_counts(t)', x.name);
     assert (select array_agg(k order by k) from jsonb_object_keys(cx - 'toutes') k) = (select array_agg(k order by k) from jsonb_object_keys(c) k),
-      format('%s : les mêmes 42 clés', x.name);
+      format('%s : les mêmes 43 clés', x.name);
   end loop;
 
   -- Un identifiant qui n'est pas une entreprise : la portée vaut 0 partout, toutes reste juste.
   cx := public.day_counts(t, autre);
-  assert (select count(*) from jsonb_object_keys(cx)) = 43 and cx -> 'toutes' = c, 'identifiant inconnu : 43 clés, toutes égal';
+  assert (select count(*) from jsonb_object_keys(cx)) = 44 and cx -> 'toutes' = c, 'identifiant inconnu : 44 clés, toutes égal';
   assert not exists (select 1 from jsonb_each(cx - 'toutes') e where e.value <> '0'::jsonb), format('identifiant inconnu : tout à 0 (%s)', cx - 'toutes');
   assert public.day_stakes(t, autre) = '{"to_sign": {"amount": 0, "count": 0, "quote_id": null}, "read_week": {"amount": 0, "count": 0, "quote_id": null},
     "won_month": {"amount": 0, "count": 0}, "handed": {"count": 0, "quote_id": null}}'::jsonb, format('day_stakes inconnu : %s', public.day_stakes(t, autre));
@@ -706,7 +706,7 @@ begin
     format('n° 18 : E active, %s', actif - 'toutes');
   update public.companies set is_active = false where id = 'e5a35000-0000-4000-8000-000000000001';
   inactif := public.day_counts(t, 'e5a35000-0000-4000-8000-000000000001');
-  assert (select count(*) from jsonb_object_keys(inactif)) = 43 and inactif -> 'toutes' = public.day_counts(t), 'n° 18 : 43 clés, toutes égal';
+  assert (select count(*) from jsonb_object_keys(inactif)) = 44 and inactif -> 'toutes' = public.day_counts(t), 'n° 18 : 44 clés, toutes égal';
   for k in select jsonb_object_keys(actif - 'toutes') loop
     if k like 'triage\_%' or k like 'companies\_%' then
       assert inactif ->> k = '0', format('n° 18 : inactive, %s = %s', k, inactif -> k);
@@ -740,6 +740,11 @@ from t_ctx c
 cross join (values (null::uuid), ('e5a35000-0000-4000-8000-000000000001'::uuid), ('e5a35000-0000-4000-8000-000000000002'::uuid),
   ('c51ac66c-0f8a-44ec-8bf7-7813f5e5d631'::uuid)) as p (id);
 grant select on t_ctx, t_super to authenticated;
+-- 20261117530000 : lettres_a_relancer se lit avec une session (l'équipe ou la clé de service) : 0 sans session, ce qui est
+-- voulu. La comparaison sans session / sous la RLS du membre la laisse de côté ; elle est vérifiée à part, contre les comptes.
+create function pg_temp.sans_lar(j jsonb) returns jsonb language sql immutable as $f$
+  select (j - 'lettres_a_relancer') || case when j ? 'toutes' then jsonb_build_object('toutes', (j -> 'toutes') - 'lettres_a_relancer') else '{}'::jsonb end
+$f$;
 
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"e5a35000-0000-4000-8000-00000000a001","role":"authenticated"}', true) is not null as "membre";
@@ -752,7 +757,10 @@ declare
 begin
   for r in select * from t_super loop
     x := nullif(r.portee, 'toutes')::uuid;
-    assert public.day_counts(t, x) = r.dc, format('n° 19 : day_counts(%s) sous la RLS du membre', r.portee);
+    assert pg_temp.sans_lar(public.day_counts(t, x)) = pg_temp.sans_lar(r.dc), format('n° 19 : day_counts(%s) sous la RLS du membre', r.portee);
+    assert (public.day_counts(t, x) ->> 'lettres_a_relancer')::integer
+         = (select k.nombre from public.lettres_et_offres_comptes(case when x is null then null else array[x] end) k where k.famille = 'a_relancer'),
+      format('n° 19 : lettres_a_relancer(%s) = la famille « à relancer »', r.portee);
     assert public.day_stakes(t, x) = r.ds, format('n° 19 : day_stakes(%s) sous la RLS du membre', r.portee);
     assert (select coalesce(jsonb_agg(to_jsonb(g) order by g.kind, g.ref, g.id), '[]') from public.day_gestures(t, x) g) = r.dg,
       format('n° 19 : day_gestures(%s) sous la RLS du membre', r.portee);
@@ -773,9 +781,9 @@ declare
   c jsonb := public.day_counts(t);
   cm jsonb := public.day_counts(t, 'c51ac66c-0f8a-44ec-8bf7-7813f5e5d631');
 begin
-  assert (select count(*) from jsonb_object_keys(c)) = 42 and not exists (select 1 from jsonb_each(c) e where e.value <> '0'::jsonb),
+  assert (select count(*) from jsonb_object_keys(c)) = 43 and not exists (select 1 from jsonb_each(c) e where e.value <> '0'::jsonb),
     format('n° 20 : non membre, day_counts(t) : %s', c);
-  assert (select count(*) from jsonb_object_keys(cm)) = 43
+  assert (select count(*) from jsonb_object_keys(cm)) = 44
      and not exists (select 1 from jsonb_each(cm - 'toutes') e where e.value <> '0'::jsonb)
      and not exists (select 1 from jsonb_each(cm -> 'toutes') e where e.value <> '0'::jsonb),
     format('n° 20 : non membre, day_counts(t, MS) : %s', cm);

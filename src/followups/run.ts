@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
-import { sansEnvoiEnSuspens } from "@/offers/texte-envoi";
+import { todayZurich } from "@/lib/format";
+import { ENVOI_EN_COURS, sansEnvoiEnSuspens } from "@/offers/texte-envoi";
 import { withAcceptLinkLine } from "@/quotes/email";
 import { signePourLaRelance } from "@/quotes/garde-envoi";
 import { canRemindAcceptLink } from "@/quotes/follow-up-link";
@@ -13,17 +14,37 @@ type Admin = SupabaseClient<Database>;
 
 const CONCURRENCY = 3;
 
-type Candidate = { reason: FollowUpReason; draftId: string } | { reason: "sans_reponse"; quoteId: string };
+/**
+ * repriseDe : la relance écartée (« Ne pas relancer ») à reprendre, parce que le patron a redemandé une relance en posant une
+ * date de relance, arrivée depuis (repriseDemandee). Sans elle, une relance neuve.
+ */
+type Candidate = { reason: FollowUpReason; draftId: string; repriseDe?: string } | { reason: "sans_reponse"; quoteId: string; repriseDe?: string };
+
+type RelanceLue = { id: string; reason: string; status: string; send_error: string | null; updated_at?: string | null };
+
+/**
+ * Une relance écartée se reprend-elle ce matin ? Oui quand la date de relance de la lettre ou du devis est arrivée : « Ne pas
+ * relancer » efface la date arrivée (ecarterUneRelance), une date qui arrive ensuite a donc été posée (ou gardée, à venir) par
+ * le patron, qui redemande une relance. Jamais quand une autre relance attend (à valider) ou part (envoi en cours) : une seule
+ * à la fois. Rend la relance écartée à reprendre (la plus récente), ou null.
+ */
+export function repriseDemandee(relances: readonly RelanceLue[], relanceLe: string | null | undefined, aujourdhui: string, motifs?: readonly string[]): string | null {
+  if (!relanceLe || relanceLe > aujourdhui) return null;
+  if (relances.some((f) => f.status === "a_valider" || (f.status === "envoye" && f.send_error === ENVOI_EN_COURS))) return null;
+  const ecartees = relances.filter((f) => f.status === "ignore" && (!motifs || motifs.includes(f.reason)));
+  ecartees.sort((a, b) => String(b.updated_at ?? "").localeCompare(String(a.updated_at ?? "")));
+  return ecartees[0]?.id ?? null;
+}
 
 /** Envois qui appellent une relance pour ce motif, du plus récent au plus ancien (identifiants seulement). */
 export async function candidateIds(admin: Admin, reason: FollowUpReason): Promise<Candidate[]> {
   const since = new Date(Date.now() - FOLLOWUP_DAYS * 86_400_000).toISOString();
   const ids: string[] = [];
-  const lus = new Map<string, { outcome: string | null; project_id: string; company_id: string }>();
+  const lus = new Map<string, { outcome: string | null; project_id: string; company_id: string; next_action_on: string | null }>();
   for (let from = 0; ; from += 1000) {
     let query = admin
       .from("offer_drafts")
-      .select("id, send_error, outcome, project_id, company_id, projects!inner(source, decision)")
+      .select("id, send_error, outcome, project_id, company_id, next_action_on, projects!inner(source, decision)")
       .eq("status", "envoye")
       // Message commun : seule la ligne de l'entreprise signataire est relancée ; un courrier ou un appel n'a pas d'e-mail.
       .eq("group_member", false)
@@ -52,16 +73,26 @@ export async function candidateIds(admin: Admin, reason: FollowUpReason): Promis
     if (!data || data.length < 1000) break;
   }
 
-  // Sans les envois qui ont déjà leur relance pour ce motif (quel que soit son statut).
-  const done = new Set<string>();
+  // Sans les envois qui ont déjà leur relance pour ce motif (quel que soit son statut), sauf une relance « sans réponse »
+  // écartée que le patron redemande par une date de relance arrivée (repriseDemandee) : elle est reprise, pas doublée.
+  const relancesDe = new Map<string, RelanceLue[]>();
   for (let i = 0; i < ids.length; i += 200) {
     const { data, error } = await admin
       .from("follow_ups")
-      .select("draft_id")
-      .eq("reason", reason)
+      .select("id, draft_id, reason, status, send_error, updated_at")
       .in("draft_id", ids.slice(i, i + 200));
     if (error) throw new Error(error.message);
-    for (const f of data ?? []) if (f.draft_id) done.add(f.draft_id);
+    for (const f of data ?? []) if (f.draft_id) relancesDe.set(f.draft_id, [...(relancesDe.get(f.draft_id) ?? []), f]);
+  }
+  const aujourdhui = todayZurich();
+  const done = new Set<string>();
+  const reprises = new Map<string, string>();
+  for (const id of ids) {
+    const relances = relancesDe.get(id) ?? [];
+    if (!relances.some((f) => f.reason === reason)) continue;
+    const reprise = reason === "sans_reponse" ? repriseDemandee(relances, lus.get(id)?.next_action_on, aujourdhui, [reason]) : null;
+    if (reprise) reprises.set(id, reprise);
+    else done.add(id);
   }
   // Plus de relance à prévoir (gagné, perdu, chantier écarté pour l'entreprise : la règle de la base, suiviTermine) : aucune
   // rédaction n'est demandée. Sinon la base jette la relance écrite, et l'IA la rédigerait de nouveau chaque matin.
@@ -72,7 +103,7 @@ export async function candidateIds(admin: Admin, reason: FollowUpReason): Promis
     const verdicts = await Promise.all(paquet.map(async (id) => [id, await suiviTermine(admin, lus.get(id)!)] as const));
     for (const [id, refus] of verdicts) if (refus) termines.add(id);
   }
-  return restants.filter((id) => !termines.has(id)).map((draftId) => ({ reason, draftId }));
+  return restants.filter((id) => !termines.has(id)).map((draftId) => ({ reason, draftId, ...(reprises.has(draftId) ? { repriseDe: reprises.get(draftId)! } : {}) }));
 }
 
 /**
@@ -112,13 +143,62 @@ export async function quoteCandidates(admin: Admin): Promise<Candidate[]> {
     const { data, error } = await admin
       .from("follow_ups")
       .select("quote_id")
-      // Déjà relancé le matin, ou une relance préparée à la demande attend dans À valider : pas une deuxième.
-      .or("reason.eq.sans_reponse,status.eq.a_valider")
+      // Déjà relancé le matin, une relance préparée à la demande attend dans À valider, ou une relance a été écartée
+      // (« Ne pas relancer ») : pas une deuxième.
+      .or("reason.eq.sans_reponse,status.in.(a_valider,ignore)")
       .in("quote_id", ids.slice(i, i + 200));
     if (error) throw new Error(error.message);
     for (const f of data ?? []) if (f.quote_id) done.add(f.quote_id);
   }
-  return ids.filter((id) => !done.has(id)).map((quoteId) => ({ reason: "sans_reponse" as const, quoteId }));
+  const neuves = ids.filter((id) => !done.has(id)).map((quoteId) => ({ reason: "sans_reponse" as const, quoteId }));
+  // Une relance écartée met le devis dans `done` : il n'est jamais à la fois neuf et repris.
+  return [...neuves, ...(await quoteReprises(admin))];
+}
+
+/**
+ * Devis dont une relance a été écartée et que le patron redemande par une date de relance arrivée (repriseDemandee) : toujours
+ * en attente de réponse (envoyé par e-mail, dans sa dernière version, ni signé ni répondu). La relance écartée la plus récente
+ * est reprise (« sans réponse » ou « à la demande »).
+ */
+async function quoteReprises(admin: Admin): Promise<Candidate[]> {
+  const aujourdhui = todayZurich();
+  const { data, error } = await admin
+    .from("quotes")
+    .select("id, next_action_on, version, sent_version, accepted_at, accepted_version, signed_on_paper_on")
+    .eq("outcome", "devis")
+    .not("sent_at", "is", null)
+    .is("replied_at", null)
+    .not("sent_to", "is", null)
+    .lte("next_action_on", aujourdhui)
+    .order("next_action_on")
+    .limit(1000);
+  if (error) throw new Error(error.message);
+  const devis = (data ?? []).filter((q) => q.sent_version === q.version && !signePourLaRelance(q));
+  const relancesDe = new Map<string, RelanceLue[]>();
+  for (let i = 0; i < devis.length; i += 200) {
+    const { data: relances, error: e } = await admin
+      .from("follow_ups")
+      .select("id, quote_id, reason, status, send_error, updated_at")
+      .in("quote_id", devis.slice(i, i + 200).map((q) => q.id));
+    if (e) throw new Error(e.message);
+    for (const f of relances ?? []) if (f.quote_id) relancesDe.set(f.quote_id, [...(relancesDe.get(f.quote_id) ?? []), f]);
+  }
+  const reprises: Candidate[] = [];
+  for (const q of devis) {
+    const reprise = repriseDemandee(relancesDe.get(q.id) ?? [], q.next_action_on, aujourdhui);
+    if (reprise) reprises.push({ reason: "sans_reponse", quoteId: q.id, repriseDe: reprise });
+  }
+  return reprises;
+}
+
+/** La relance écartée reprise : de nouveau à valider, avec son nouveau texte, seulement si elle est toujours écartée. */
+function reprendreLaRelance(admin: Admin, id: string, valeurs: { subject: string; body: string; model?: string | null; recipient_email: string | null }) {
+  return admin
+    .from("follow_ups")
+    .update({ ...valeurs, status: "a_valider", sent_at: null, send_error: null })
+    .eq("id", id)
+    .eq("status", "ignore")
+    .select("id");
 }
 
 /**
@@ -188,10 +268,12 @@ export async function runFollowUps(
             const text = await redigerDevis({ quote, company: quote.companies });
             // Lien du devis en ligne remis au client, tant qu'il permet de l'accepter (revérifié à l'envoi).
             const body = (await canRemindAcceptLink(admin, quote.id)) ? withAcceptLinkLine(text.body) : text.body;
-            const { data: ecrite, error: insertError } = await admin
-              .from("follow_ups")
-              .upsert({ quote_id: quote.id, reason, ...text, body, recipient_email: quote.sent_to }, { onConflict: "quote_id,reason", ignoreDuplicates: true })
-              .select("id");
+            const { data: ecrite, error: insertError } = candidate.repriseDe
+              ? await reprendreLaRelance(admin, candidate.repriseDe, { ...text, body, recipient_email: quote.sent_to })
+              : await admin
+                  .from("follow_ups")
+                  .upsert({ quote_id: quote.id, reason, ...text, body, recipient_email: quote.sent_to }, { onConflict: "quote_id,reason", ignoreDuplicates: true })
+                  .select("id");
             // Signé entre la lecture et l'écriture : la base refuse la relance (YZ010) ; ce n'est pas une erreur, il n'y a rien à relancer.
             if (insertError?.code === "YZ010") continue;
             if (insertError) throw new Error("Enregistrement de la relance impossible.");
@@ -201,10 +283,12 @@ export async function runFollowUps(
             const draft = byId.get(candidate.draftId);
             if (!draft?.projects || !draft.companies) continue;
             const text = await rediger({ reason, draft, project: draft.projects, company: draft.companies });
-            const { data: ecrite, error: insertError } = await admin
-              .from("follow_ups")
-              .upsert({ draft_id: draft.id, reason, ...text, recipient_email: draft.recipient_email }, { onConflict: "draft_id,reason", ignoreDuplicates: true })
-              .select("id");
+            const { data: ecrite, error: insertError } = candidate.repriseDe
+              ? await reprendreLaRelance(admin, candidate.repriseDe, { ...text, recipient_email: draft.recipient_email })
+              : await admin
+                  .from("follow_ups")
+                  .upsert({ draft_id: draft.id, reason, ...text, recipient_email: draft.recipient_email }, { onConflict: "draft_id,reason", ignoreDuplicates: true })
+                  .select("id");
             // Signée, gagnée ou perdue entre la lecture et l'écriture : la base refuse la relance (55000, 20261117460000) ; ce
             // n'est pas une erreur, il n'y a plus rien à relancer.
             if (insertError?.code === "55000") continue;

@@ -21,7 +21,8 @@ import {
 
 // Les nombres du matin : une seule lecture pour la pastille, l'alerte, l'écran et le récapitulatif.
 
-const zero = Object.fromEntries(DAY_COUNT_KEYS.map((k) => [k, 0])) as Record<(typeof DAY_COUNT_KEYS)[number], number>;
+const nombresAZero = Object.fromEntries(DAY_COUNT_KEYS.map((k) => [k, 0])) as Record<(typeof DAY_COUNT_KEYS)[number], number>;
+const zero = { ...nombresAZero, lettres_a_relancer: 0 as number | null };
 const ligne = (etape: string, note: number | null, nouveau_du_matin = false, sorte = "appel_offres") => ({ etape, note_tri: note, sorte, fin_proche: true, nouveau_du_matin });
 const CHIFFRES = {
   etapes: { nouveau: 1317 },
@@ -50,7 +51,7 @@ test("la pastille : un chantier compte une fois (un appel d'offres fort arrivé 
   const n = { nouveauxForts: 12, finProcheForts: 3, finProcheFortsDuJour: 1 };
   // 12 nouveaux forts (l'appel d'offres du matin compris) + 2 fins proches fortes d'avant : 14, pas 15.
   assert.equal(pastilleDuJour(zero, n), 14);
-  assert.equal(pastilleDuJour({ ...zero, drafts_letters_ready: 3, followups_to_validate: 2, g_signe: 1, triage_due: 176 }, n), 14 + 3);
+  assert.equal(pastilleDuJour({ ...zero, drafts_letters_ready: 3, lettres_a_relancer: 2, g_signe: 1, triage_due: 176 }, n), 14 + 3);
   assert.notEqual(pastilleDuJour(zero, n), 1317);
 });
 
