@@ -324,7 +324,7 @@ function SuiteLettrePartie({ d }: { d: Lettre }) {
             devisHref={e.suivi.devisHref}
             ecarte={e.suivi.ecarte}
             debut={e.suivi.debut}
-            relancePrete={Boolean(d.relance || d.relanceSuspens)}
+            relanceDessous={d.relanceSuspens ? "en_route" : d.relance ? "prete" : null}
           />
         </div>
       </Carte>
