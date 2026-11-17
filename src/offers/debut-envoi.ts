@@ -3,7 +3,7 @@ import type { Database } from "@/lib/database.types";
 import { projectHeading } from "@/lib/format";
 import { lienPrevenirLeClient } from "@/quotes/prevenir-client";
 import { startChoices } from "@/today/rules";
-import { porteLeDebutDesTravaux } from "./envoi-gagne";
+import { devisGagneSurLeChantier, porteLeDebutDesTravaux } from "./envoi-gagne";
 import type { DebutVu, Prevenu } from "@/app/(app)/_outils/debut-travaux";
 
 // Le début des travaux d'une lettre signée ou d'une offre gagnée, sans devis (le dernier manque de la nouvelle interface :
@@ -46,8 +46,9 @@ export function prevenuDeLEnvoi(d: Pick<EnvoiPourLeDebut, "kind" | "recipient_ki
  * La carte « Début des travaux » d'un envoi gagné, ou null quand il ne porte pas la date (pas gagné, ni parti ni déposé, membre
  * d'une lettre commune : porteLeDebutDesTravaux, la règle de l'écriture et des Délais).
  */
-export function debutVuDeLEnvoi(d: EnvoiPourLeDebut | null, aujourdhui: string): DebutVu | null {
-  if (!d?.companies || !porteLeDebutDesTravaux(d)) return null;
+export function debutVuDeLEnvoi(d: EnvoiPourLeDebut | null, aujourdhui: string, { devisGagne = false }: { devisGagne?: boolean } = {}): DebutVu | null {
+  // Un devis gagné de l'entreprise sur ce chantier porte le début des travaux : pas de carte sur la lettre ni sur l'offre.
+  if (!d?.companies || !porteLeDebutDesTravaux(d, { devisGagne })) return null;
   const email = d.project_contacts?.recipient_email?.trim() || d.recipient_email?.trim() || null;
   const prevenir = d.works_start_on
     ? lienPrevenirLeClient(email, { titre: projectHeading(d.projects, "Projet"), debut: d.works_start_on, aujourdhui, entreprise: d.companies })
@@ -59,9 +60,12 @@ export function debutVuDeLEnvoi(d: EnvoiPourLeDebut | null, aujourdhui: string):
 export async function lireDebutDeLEnvoi(supabase: Client, draftId: string, aujourdhui: string): Promise<DebutVu | null> {
   const { data, error } = await supabase
     .from("offer_drafts")
-    .select("kind, status, depose_le, group_member, outcome, works_start_on, recipient_email, recipient_kind, projects(architect, title, description, nature, project_analyses(summary)), companies(name, signatory_name), project_contacts(recipient_email, recipient_kind)")
+    .select("kind, status, depose_le, group_member, outcome, works_start_on, project_id, company_id, recipient_email, recipient_kind, projects(architect, title, description, nature, project_analyses(summary)), companies(name, signatory_name), project_contacts(recipient_email, recipient_kind)")
     .eq("id", draftId)
     .maybeSingle();
   if (error) return null;
-  return debutVuDeLEnvoi(data as EnvoiPourLeDebut | null, aujourdhui);
+  const d = data as (EnvoiPourLeDebut & { project_id: string; company_id: string }) | null;
+  const devisGagne = d ? await devisGagneSurLeChantier(supabase, d.project_id, d.company_id) : false;
+  if (devisGagne === null) return null;
+  return debutVuDeLEnvoi(d, aujourdhui, { devisGagne });
 }
