@@ -71,3 +71,18 @@ test("relance : un refus du serveur arrive tel quel à l'endroit du geste, jamai
   assert.deepEqual(messageApres({ message: "Relance envoyée à x." }, "La relance est partie."), { texte: "Relance envoyée à x.", erreur: false });
   assert.deepEqual(messageApres(null, "Relance notée partie."), { texte: "Relance notée partie.", erreur: false });
 });
+
+// Ménage des anciens écrans : la relance se corrige ici en entier (objet, texte, adresse), comme dans l'ancienne page « À
+// valider ». Sans adresse, jamais « Envoyer » vers personne ni « un passage entre crochets ».
+test("relance proposée sans adresse : elle le dit, et l'adresse se corrige avec le texte", () => {
+  assert.equal(gesteDeLaRelance({ ...base, destinataire: null }), "sans_destinataire");
+  assert.equal(gesteDeLaRelance({ ...base, destinataire: "  " }), "sans_destinataire");
+  assert.equal(gesteDeLaRelance({ ...base, destinataire: null, direct: null, lienMessagerie: null }), "sans_destinataire");
+  // Partie par la poste : la raison d'abord (pas d'e-mail du tout).
+  assert.equal(gesteDeLaRelance({ ...base, destinataire: null, parEmail: false }), "pas_par_email");
+  assert.equal(gesteDeLaRelance(base), "envoyer");
+  const page = rendre(createElement(RelanceProposee, { draftId: ID, relance: { ...base, destinataire: null } }));
+  assert.ok(page.includes("Il manque l'adresse du destinataire : indiquez-la avec « Corriger la relance »."));
+  assert.ok(!page.includes(">Envoyer la relance<"));
+  assert.ok(page.includes("Corriger la relance"));
+});
