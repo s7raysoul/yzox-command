@@ -268,8 +268,9 @@ test("panneau : clavier ouvert, il se pose au-dessus, tient dans la partie visib
   assert.match(code, /mb-\(--panneau-bas,0px\) max-h-\[min\(88dvh,calc\(var\(--panneau-visible,100dvh\)-0\.75rem\)\)\]/);
   assert.match(code, /lg:my-auto lg:max-h-\[80dvh\]/);
   // Court : tout le panneau défile d'un bloc (le pied après le contenu) ; le champ actif reste en vue.
-  assert.match(code, /court && pied && "overflow-y-auto overscroll-contain"/);
-  assert.match(code, /court && pied \? "shrink-0" : "min-h-0 overflow-y-auto"/);
+  assert.match(code, /const piedQuiDefile = court && Boolean\(pied\);/);
+  assert.match(code, /piedQuiDefile && "overflow-y-auto overscroll-contain"/);
+  assert.match(code, /piedQuiDefile \? "shrink-0" : "min-h-0 overflow-y-auto"/);
   assert.match(code, /actif\.scrollIntoView\(\{ block: "nearest" \}\)/);
 });
 

@@ -81,6 +81,8 @@ export function Panneau({
     };
   }, [ouvert]);
 
+  const piedQuiDefile = court && Boolean(pied);
+
   // Le panneau vient de changer de forme sous le doigt (clavier ouvert) : le champ où l'on écrit reste en vue.
   useEffect(() => {
     const actif = document.activeElement;
@@ -138,7 +140,7 @@ export function Panneau({
       )}
     >
       {/* Court (clavier) : tout le panneau défile d'un bloc, le pied après le contenu ; sinon seul le contenu défile. */}
-      <div data-court={court && pied ? "" : undefined} className={cn("flex max-h-[inherit] flex-col", court && pied && "overflow-y-auto overscroll-contain")}>
+      <div data-court={piedQuiDefile ? "" : undefined} className={cn("flex max-h-[inherit] flex-col", piedQuiDefile && "overflow-y-auto overscroll-contain")}>
         <div className="relative shrink-0 pt-2.5 pr-[max(1.25rem,env(safe-area-inset-right))] pl-[max(1.25rem,env(safe-area-inset-left))] lg:px-5 lg:pt-6">
           <span aria-hidden className="mx-auto mb-3.5 block h-[5px] w-10 rounded-full bg-filet lg:hidden" />
           <button
@@ -163,7 +165,7 @@ export function Panneau({
         </div>
         <div
           className={cn(
-            court && pied ? "shrink-0" : "min-h-0 overflow-y-auto",
+            piedQuiDefile ? "shrink-0" : "min-h-0 overflow-y-auto",
             "pt-4 pr-[max(1rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))] lg:px-5",
             pied ? "pb-3" : "pb-[calc(1.5rem+env(safe-area-inset-bottom))] lg:pb-6",
           )}
