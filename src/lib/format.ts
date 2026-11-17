@@ -42,7 +42,6 @@ const zurichTimeFormat = new Intl.DateTimeFormat("fr-CH", { hour: "2-digit", min
 // ce qui ferait différer le rendu serveur et le rendu navigateur. Lus aussi par le mur de l'année (stats/wall.ts).
 export const MONTHS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
 export const MONTHS_SHORT = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
-const WEEKDAYS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
 
 /** Jour suisse AAAA-MM-JJ d'un jour (gardé tel quel) ou d'un instant ISO. */
 function zurichDay(value: string) {
@@ -72,15 +71,6 @@ function hourOf(iso: string) {
 
 function dayOffset(day: string, today: string) {
   return Math.round((Date.parse(`${day}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000);
-}
-
-/** Jour en mots pour un titre de groupe : « Aujourd'hui », « Hier », sinon « Mercredi 28 octobre ». */
-export function relativeDay(day: string, today = todayZurich()) {
-  const offset = dayOffset(day, today);
-  if (offset === 0) return "Aujourd'hui";
-  if (offset === -1) return "Hier";
-  const text = `${WEEKDAYS[new Date(`${day}T12:00:00Z`).getUTCDay()]} ${dayMonth(day, false)}`;
-  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 /**
@@ -141,10 +131,4 @@ export function longDate(value: string | null | undefined) {
 export function longDateTime(iso: string | null | undefined) {
   if (!iso) return null;
   return `${longDate(iso)} à\u00a0${hourOf(iso)}`;
-}
-
-/** Taux arrondi à l'unité : « 75 % » (espace insécable) ; « — » si le total est nul. */
-export function formatRate(count: number, total: number) {
-  if (!total) return "—";
-  return `${Math.round((count / total) * 100)}\u00a0%`;
 }

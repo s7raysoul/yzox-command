@@ -75,10 +75,6 @@ export async function startContact(projectId: string) {
   return start("contact", { projectId });
 }
 
-export async function startFollowUps() {
-  return start("followups", {});
-}
-
 export async function startArchitects() {
   return start("architects", {});
 }
@@ -468,7 +464,6 @@ export async function getJobStatus(jobId: string): Promise<JobStatus> {
   if (job.status === "error") return { status: "error", error: job.error ?? "Échec de la tâche." };
   return { status: job.status as JobStatus["status"] };
 }
-
 
 /**
  * Joindre des plans à un devis existant et lancer leur lecture (troisième vague) : les plans sont d'abord déposés par le

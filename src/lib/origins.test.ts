@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ORIGINS, keepOrigin, originHref, originParam, projectLinkFromList, withOrigin } from "./origins";
+import { ORIGINS, originHref, originParam, withOrigin } from "./origins";
 
 const CABLEX = "22faf05b-35aa-4f3e-a1eb-698df90a24d4";
 
@@ -56,15 +56,6 @@ test("withOrigin relu par originHref", () => {
   assert.equal(originHref(agenda.get("depuis"))?.href, "/agenda");
 });
 
-test("keepOrigin garde l'origine reçue sur un lien sortant", () => {
-  assert.equal(keepOrigin("/projets/x", "suivi"), "/projets/x?depuis=suivi");
-  assert.equal(keepOrigin("/projets/x#dossier", `architecte:${CABLEX}`), `/projets/x?depuis=architecte%3A${CABLEX}#dossier`);
-  assert.equal(keepOrigin("/projets/x", "architecte:abc"), "/projets/x?depuis=architecte");
-  assert.equal(keepOrigin("/projets/x", null), "/projets/x");
-  assert.equal(keepOrigin("/projets/x", "ailleurs"), "/projets/x");
-  assert.equal(keepOrigin("/projets/x?depuis=tri", "ailleurs"), "/projets/x?depuis=tri");
-});
-
 test("originParam : la valeur de depuis à reposer, identifiant de l'architecte compris", () => {
   assert.equal(originParam(`architecte:${CABLEX}`), `architecte:${CABLEX}`);
   assert.equal(originParam("architecte:abc"), "architecte");
@@ -103,24 +94,11 @@ test("liste de Projets restituée, clés connues seulement, valeurs bornées", (
 
 test("liste de Projets : l'entreprise du lien gardée, en UUID ou « toutes », sinon retirée", () => {
   const MS = "c51ac66c-0f8a-44ec-8bf7-7813f5e5d631";
-  // Encodée comme la pose projectLinkFromList : liste=entreprise%3Dtoutes.
+  // Encodée comme la posait l'ancienne liste : liste=entreprise%3Dtoutes.
   const toutes = new URL("/projets/x?depuis=projets&liste=entreprise%3Dtoutes", "https://erigo.local").searchParams;
   assert.equal(originHref(toutes.get("depuis"), toutes.get("liste"))?.href, "/projets?entreprise=toutes");
   assert.equal(originHref("projets", "vue=tous&entreprise=toutes&q=pompe")?.href, "/projets?vue=tous&entreprise=toutes&q=pompe");
   assert.equal(originHref("projets", `entreprise=${MS}&vue=tous`)?.href, `/projets?entreprise=${MS}&vue=tous`);
   assert.equal(originHref("projets", `entreprise=${MS}-abîmé&vue=tous`)?.href, "/projets?vue=tous");
   assert.equal(originHref("projets", "entreprise=Toutes")?.href, "/projets");
-  assert.equal(
-    projectLinkFromList("abc", new URLSearchParams("entreprise=toutes&vue=tous")),
-    "/chantiers/abc?depuis=projets&liste=entreprise%3Dtoutes%26vue%3Dtous",
-  );
-});
-
-test("lien d'une ligne de Projets vers la fiche, avec la liste à restituer", () => {
-  const link = projectLinkFromList("652d474a-8fcb-4d47-ba48-d4ef72f960ee", new URLSearchParams("vue=tous&q=pompe&n=60&pirate=1"));
-  assert.equal(link, "/chantiers/652d474a-8fcb-4d47-ba48-d4ef72f960ee?depuis=projets&liste=vue%3Dtous%26q%3Dpompe%26n%3D60");
-  const query = new URL(link, "https://erigo.local").searchParams;
-  assert.equal(originHref(query.get("depuis"), query.get("liste"))?.href, "/projets?vue=tous&q=pompe&n=60");
-  assert.equal(projectLinkFromList("abc", new URLSearchParams()), "/chantiers/abc?depuis=projets");
-  assert.equal(projectLinkFromList("abc", new URLSearchParams("etat=gardes")), "/chantiers/abc?depuis=projets&liste=etat%3Dgardes");
 });

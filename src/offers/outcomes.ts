@@ -20,9 +20,6 @@ export const OUTCOME_CODES: readonly string[] = OUTCOMES.map((o) => o.code);
 /** Affaires terminées : plus d'action à prévoir. */
 export const CLOSED_OUTCOMES: readonly string[] = ["gagne", "perdu"];
 
-/** Résultats pour lesquels un montant a un sens (devis, affaire gagnée ou perdue). */
-export const OUTCOMES_WITH_AMOUNT: readonly string[] = ["devis", "gagne", "perdu"];
-
 export type OutcomeState = { error?: string; message?: string } | null;
 
 const REPLIED: readonly string[] = ["reponse", "visite", "devis", "gagne"];

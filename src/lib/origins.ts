@@ -109,23 +109,3 @@ export function originParam(depuis: string | null): string | null {
   const id = colon === -1 ? "" : depuis.slice(colon + 1);
   return UUID_RE.test(id) ? `${origin}:${id}` : origin;
 }
-
-/**
- * Lien sortant d'une page ouverte depuis une origine (`depuis`, tel que reçu) : il garde cette origine, identifiant compris
- * (UUID seulement), pour que la page suivante revienne au même endroit ; href nu si l'origine est inconnue.
- */
-export function keepOrigin(href: string, depuis: string | null): string {
-  const origin = originHref(depuis)?.origin;
-  const param = originParam(depuis);
-  if (!origin || !param) return href;
-  const colon = param.indexOf(":");
-  return withOrigin(href, origin, colon === -1 ? undefined : param.slice(colon + 1));
-}
-
-/** Lien d'une ligne de Projets vers la page du chantier : `/chantiers/{id}?depuis=projets&liste=<requête encodée>`. */
-export function projectLinkFromList(id: string, listQuery: URLSearchParams): string {
-  const params = new URLSearchParams({ depuis: "projets" });
-  const liste = cleanListQuery(listQuery).toString();
-  if (liste) params.set("liste", liste);
-  return `/chantiers/${id}?${params.toString()}`;
-}

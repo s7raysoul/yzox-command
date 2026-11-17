@@ -61,11 +61,3 @@ export async function loadTeam(supabase: Client, admin: Client): Promise<TeamMem
     })
     .sort((a, b) => (a.role === b.role ? a.name.localeCompare(b.name, "fr") : a.role === "admin" ? -1 : 1));
 }
-
-/** Membres proposés dans les listes d'attribution : identifiant et nom, par ordre alphabétique. */
-export async function memberOptions(supabase: Client) {
-  const { data } = await supabase.from("profiles").select("id, full_name");
-  return (data ?? [])
-    .map((p) => ({ id: p.id, name: displayName(p.full_name) }))
-    .sort((a, b) => a.name.localeCompare(b.name, "fr"));
-}

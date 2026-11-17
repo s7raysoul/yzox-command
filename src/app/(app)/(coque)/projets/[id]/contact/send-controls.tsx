@@ -1,7 +1,6 @@
 "use client";
 
-import { Send, TriangleAlert } from "lucide-react";
-import Link from "next/link";
+import { Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 
@@ -44,51 +43,5 @@ export function ConfirmSendDialog({
         </Button>
       </div>
     </Dialog>
-  );
-}
-
-/**
- * Raisons pour lesquelles « Valider et envoyer » est indisponible, sous le bouton (relié par aria-describedby).
- * recipientHint : comment ajouter le destinataire. companyHref : fiche de l'entreprise, où se configure l'envoi.
- */
-export function SendBlocked({
-  id,
-  missingRecipient,
-  missingMailbox,
-  recipientHint,
-  companyHref,
-}: {
-  id: string;
-  missingRecipient: boolean;
-  missingMailbox: boolean;
-  recipientHint: string;
-  companyHref: string | null;
-}) {
-  if (!missingRecipient && !missingMailbox) return null;
-  return (
-    <ul id={id} className="space-y-1 text-small text-muted">
-      {missingRecipient && (
-        <li className="flex items-start gap-1.5 md:justify-end">
-          <TriangleAlert className="mt-px size-4 shrink-0 text-accent" aria-hidden />
-          <span>{recipientHint}</span>
-        </li>
-      )}
-      {missingMailbox && (
-        <li className="flex items-start gap-1.5 md:justify-end">
-          <TriangleAlert className="mt-px size-4 shrink-0 text-accent" aria-hidden />
-          <span>
-            Envoi non configuré pour l&apos;entreprise.
-            {companyHref && (
-              <>
-                {" "}
-                <Link href={companyHref} className="font-medium text-accent hover:underline">
-                  Configurer l&apos;envoi
-                </Link>
-              </>
-            )}
-          </span>
-        </li>
-      )}
-    </ul>
   );
 }

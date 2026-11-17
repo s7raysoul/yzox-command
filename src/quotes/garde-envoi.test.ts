@@ -86,16 +86,9 @@ test("« Supprimer ce devis » : refusé pour un devis signé (en ligne, sur pap
   assert.ok(action.indexOf("refusSuppression(quote, ") < action.indexOf('.delete().eq("id", quoteId)'));
 });
 
-test("N3 : estSigne voit la signature sur papier ; le Suivi garde « Gagné » pour un devis signé en ligne ou sur papier", async () => {
-  const { refusDuSuivi, SIGNE_RESTE_GAGNE } = await import("./garde-envoi");
+test("N3 : estSigne voit la signature sur papier ; une relance préparée ne part plus pour un devis signé", async () => {
   assert.equal(estSigne({ accepted_at: null, signed_on_paper_on: "2026-11-15" }), true);
   assert.equal(estSigne({ accepted_at: null, signed_on_paper_on: null }), false);
-  const papier = { accepted_at: null, accepted_version: null, sent_version: 2, signed_on_paper_on: "2026-11-15" };
-  assert.equal(refusDuSuivi(papier, "devis"), SIGNE_RESTE_GAGNE);
-  assert.equal(refusDuSuivi(papier, "perdu"), SIGNE_RESTE_GAGNE);
-  assert.equal(refusDuSuivi(papier, "gagne"), null);
-  assert.equal(refusDuSuivi({ ...papier, signed_on_paper_on: null, accepted_at: "2026-11-12T10:00:00Z", accepted_version: 2 }, "devis"), SIGNE_RESTE_GAGNE);
-  assert.equal(refusDuSuivi({ ...papier, signed_on_paper_on: null }, "devis"), null);
   // Une relance préparée ne part plus pour un devis signé.
   const { readFileSync } = await import("node:fs");
   const { join } = await import("node:path");
