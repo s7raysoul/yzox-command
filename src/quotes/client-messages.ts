@@ -76,12 +76,9 @@ export async function sendClientMessage(token: string, kind: ClientMessageKind, 
   if (error || !saved) return { error: "Votre message n'a pas pu être envoyé : réessayez dans un instant." };
 
   await Promise.all([notifyCompany(quote, kind, body, phone, saved.created_at), alertTeamOf(quote, kind, body), markClientReplied(quote)]);
-  revalidatePath(`/entreprises/${quote.company_id}/devis/${quote.id}`);
-  revalidatePath("/suivi");
-  revalidatePath("/");
-  // Pastilles et plan du jour de toutes les pages, relances retirées de « À valider ».
+  revalidatePath(lienDuDevis(quote.id));
+  // Toutes les pages de l'équipe (compteurs, accueil, Chantiers), relances retirées de « Vos lettres et offres ».
   revalidatePath("/", "layout");
-  revalidatePath("/a-valider");
 
   const name = companyName(quote);
   if (kind === "nouvelle_version") return { message: `Votre demande a été transmise à ${name}, qui reviendra vers vous avec une nouvelle version du devis.` };

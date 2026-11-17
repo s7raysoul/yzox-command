@@ -1,6 +1,5 @@
 import type { CompanyMark } from "@/brand/company-marks-from";
 import type { Material } from "@/brand/material";
-import type { CoupeLayer } from "@/quotes/coupe";
 
 // Plan du jour : les choses à faire classées par l'argent et l'échéance (accueil, pastilles, alerte du matin). Types partagés.
 
@@ -181,31 +180,12 @@ export type Stakes = {
   handed: { count: number; quoteId: string | null };
 };
 
-export type LastWin = {
-  kind: "devis" | "envoi";
-  id: string;
-  title: string;
-  client: string | null;
-  /** HT (décision 7g) : accepté pour un devis signé en ligne, sinon noté dans le suivi. */
-  amount: { value: number; tax: "HT" | "TTC" };
-  /** Devis signé en ligne (« Signé le … ») ; sinon noté gagné. */
-  signed: boolean;
-  at: string;
-  company: { name: string; material: Material };
-  lat: number | null;
-  lon: number | null;
-  place: string | null;
-  /** Couches de la coupe d'un devis sans lieu (au moins 2 comptées), sinon null (envoi, devis d'une seule couche). */
-  coupe: CoupeLayer[] | null;
-};
-
 export type DayPlan = {
   today: string;
   gestures: Geste[];
   counts: DayCounts;
   stakes: Stakes;
   tri: TriProgress;
-  lastWin: LastWin | null;
   companiesCount: number;
   /** Sceaux de toutes les entreprises (lettres avec voisines), tirés de la lecture des entreprises du plan. */
   marks: Map<string, CompanyMark>;

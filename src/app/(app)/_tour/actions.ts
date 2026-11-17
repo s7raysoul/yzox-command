@@ -12,7 +12,7 @@ import { annulerLeGroupe, LIGNES_DU_TOUR, type AnnulationGroupee } from "./tour-
 // carte lue (son nombre et son empreinte) ; une carte périmée est refusée et rien n'est écrit.
 
 function revalider() {
-  for (const p of ["/", "/tour", "/chantiers", "/tri"]) revalidatePath(p);
+  for (const p of ["/", "/tour", "/chantiers"]) revalidatePath(p);
 }
 
 /** L'entreprise de l'écran (null : toutes), vérifiée : une entreprise active, jamais remplacée en silence par toutes. */

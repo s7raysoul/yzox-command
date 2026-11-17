@@ -10,9 +10,9 @@ import { APRES_COUP } from "@/followups/apres-coup";
 
 export type FollowUpState = { error?: string; message?: string } | null;
 
-/** À valider, et la pastille « À valider » de toutes les pages (« / » en mise en page). */
+/** « Vos lettres et offres », et toutes les pages (« / » en mise en page : compteurs, page du chantier, page du devis). */
 function revalidateFollowUps() {
-  revalidatePath("/a-valider");
+  revalidatePath("/lettres-et-offres");
   revalidatePath("/", "layout");
 }
 
@@ -67,7 +67,6 @@ export async function markFollowUpSent(followUpId: string): Promise<FollowUpStat
   if (!UUID_RE.test(followUpId)) return { error: APRES_COUP.introuvable };
   const result = await recordFollowUpSent(supabase, followUpId);
   revalidateFollowUps();
-  revalidatePath("/suivi");
   return result;
 }
 
@@ -77,7 +76,6 @@ export async function confirmFollowUpAction(followUpId: string): Promise<FollowU
   if (!UUID_RE.test(followUpId)) return { error: APRES_COUP.introuvable };
   const result = await confirmFollowUpSent(supabase, followUpId);
   revalidateFollowUps();
-  revalidatePath("/suivi");
   return result;
 }
 

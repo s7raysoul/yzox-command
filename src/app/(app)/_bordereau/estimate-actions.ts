@@ -42,7 +42,8 @@ export async function updateEstimatePrices(estimateId: string, _prev: ActionResu
   if (error) return { error: error.code === "55000" ? OFFRE_DEPOSEE_CHIFFRAGE : "Enregistrement impossible." };
   if (!ecrit?.length) return { error: CHIFFRAGE_REFAIT };
 
-  revalidatePath(`/projets/${estimate.project_id}`);
+  revalidatePath(`/chantiers/${estimate.project_id}/offre/${estimate.company_id}`);
+  revalidatePath(`/chantiers/${estimate.project_id}`);
   return { message: "Prix enregistrés, totaux recalculés." };
 }
 
@@ -60,8 +61,8 @@ export async function enregistrerPrix(estimateId: string, cle: string, valeur: s
   if (!("error" in r)) {
     const { data } = await supabase.from("estimates").select("project_id, company_id").eq("id", estimateId).maybeSingle();
     if (data) {
-      revalidatePath(`/projets/${data.project_id}`);
       revalidatePath(`/chantiers/${data.project_id}/offre/${data.company_id}`);
+      revalidatePath(`/chantiers/${data.project_id}`);
     }
   }
   return r;

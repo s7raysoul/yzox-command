@@ -8,6 +8,7 @@ import { todayZurich } from "@/lib/format";
 import { UUID_RE } from "@/lib/validation";
 import { ABANDONNE, PLUS_TARD, refusDevisAEnvoyer } from "./devis-a-envoyer";
 import { DATE_PLUS_REMISE, ecrireDebut, jetonDuDebutEfface, lireJetonDuDebutEfface, lireLeDebut } from "./debut-travaux";
+import { lienDuDevis } from "@/quotes/lien-du-devis";
 import { refusDAnnulation } from "@/quotes/refus-annulation";
 
 type ActionResult = { error?: string; message?: string };
@@ -40,7 +41,8 @@ export async function setWorksStart(
   const handled = handle && kind === "devis" ? await handleMessages(supabase, user.id, id) : true;
   revalidatePath("/", "layout");
   revalidatePath("/agenda");
-  revalidatePath(`/gagne/${kind}/${id}`);
+  // La page du devis (une lettre ou une offre signée : sa page est déjà relue par la mise en page).
+  if (kind === "devis") revalidatePath(lienDuDevis(id));
   if (!handled) return { error: "Date enregistrée, mais la question du client n'a pas pu être marquée comme réglée." };
   return { message: "Date enregistrée." };
 }
@@ -77,7 +79,8 @@ export async function remettreWorksStart(kind: "devis" | "envoi", id: string, an
 function revalider(kind: "devis" | "envoi", id: string) {
   revalidatePath("/", "layout");
   revalidatePath("/agenda");
-  revalidatePath(`/gagne/${kind}/${id}`);
+  // La page du devis (une lettre ou une offre signée : sa page est déjà relue par la mise en page).
+  if (kind === "devis") revalidatePath(lienDuDevis(id));
 }
 
 /**

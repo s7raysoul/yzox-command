@@ -101,9 +101,9 @@ const DEJA_ANNULE = "Déjà annulé.";
 // Un geste qui en défait d'autres sur le même chantier (« Annuler la décision ») s'arrête là : au-delà, c'est une boucle.
 const MAX_GESTES = 12;
 
-// /projets : le registre (onglets d'état, visas du jour) suit chaque décision et chaque annulation.
+// Chaque décision et chaque annulation : l'accueil, Chantiers, la page du chantier, ses lettres et les Délais.
 function revalidateTriage(projectId: string) {
-  for (const path of ["/tri", "/", "/projets", "/a-valider", "/agenda", `/projets/${projectId}`, "/chantiers", `/chantiers/${projectId}`]) revalidatePath(path);
+  for (const path of ["/", "/chantiers", `/chantiers/${projectId}`, "/lettres-et-offres", "/agenda"]) revalidatePath(path);
 }
 
 const dayMonth = new Intl.DateTimeFormat("fr-CH", { day: "numeric", month: "long", timeZone: "UTC" });

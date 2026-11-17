@@ -45,10 +45,10 @@ async function readContact(supabase: Client, contactId: string) {
 }
 
 function revalidateContact(projectId: string, sent = false) {
-  for (const path of [`/projets/${projectId}/contact`, `/projets/${projectId}`, `/chantiers/${projectId}`, "/chantiers", "/tri", "/tri/courrier", "/a-valider", "/"]) {
+  for (const path of [`/projets/${projectId}/contact`, `/chantiers/${projectId}`, "/chantiers", "/lettres-a-imprimer", "/lettres-et-offres", "/"]) {
     revalidatePath(path);
   }
-  if (sent) for (const path of ["/suivi", "/agenda", "/statistiques"]) revalidatePath(path);
+  if (sent) for (const path of ["/agenda", "/statistiques"]) revalidatePath(path);
 }
 
 function field(formData: FormData, name: string) {
@@ -288,21 +288,17 @@ export async function markLettersPosted(ids: string[], lettres: string[] = []): 
     const result = await noterPostee(supabase, id);
     if (result.error) errors.push(result.error);
     else posted++;
-    if (result.projectId) {
-      revalidatePath(`/projets/${result.projectId}`);
-      revalidatePath(`/chantiers/${result.projectId}`);
-    }
+    if (result.projectId) revalidatePath(`/chantiers/${result.projectId}`);
   }
   for (const letter of letters ?? []) {
     const result = await sendContact(supabase, letter.id, { via: "courrier" });
     if (result.error) errors.push(result.error);
     else posted++;
-    revalidatePath(`/projets/${letter.project_id}`);
     revalidatePath(`/chantiers/${letter.project_id}`);
     revalidatePath(`/projets/${letter.project_id}/contact`);
   }
   const skipped = list.length - (letters ?? []).length;
-  for (const path of ["/tri", "/tri/courrier", "/a-valider", "/", "/chantiers", "/suivi", "/agenda", "/statistiques"]) revalidatePath(path);
+  for (const path of ["/lettres-a-imprimer", "/lettres-et-offres", "/", "/chantiers", "/agenda", "/statistiques"]) revalidatePath(path);
 
   const s = posted > 1 ? "s" : "";
   const message = posted > 0 ? `${posted} lettre${s} marquée${s} comme postée${s} : le suivi démarre aujourd'hui.` : undefined;
