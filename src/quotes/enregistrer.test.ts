@@ -126,3 +126,19 @@ test("B1 : un écran ouvert pendant la lecture des plans ne peut pas effacer les
   assert.deepEqual(r, { error: CONFLIT_DE_VERSION, conflit: true });
   assert.deepEqual((finie.positions as QuotePosition[]).map((p) => p.designation), ["Carrelage (Essai)", "Plinthe (Essai)"]);
 });
+
+test("saveQuote transmet tel quel le refus (conflit, aConfirmer) et rend la version écrite", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const source = readFileSync(join(process.cwd(), "src/app/(app)/(coque)/entreprises/[id]/devis/actions.ts"), "utf8");
+  const action = source.slice(source.indexOf("export async function saveQuote("), source.indexOf("export async function locateQuoteSite"));
+  assert.match(action, /Promise<ResultatEnregistrement>/);
+  assert.match(action, /if \("error" in r\) return r;/);
+  assert.match(action, /return \{ message: "Devis enregistré\.", version: r\.version \};/);
+  // Deux onglets : le second enregistrement, parti avec l'ancienne version, rend conflit: true jusqu'à l'écran.
+  const d = devis();
+  const base = fausseBase(d, BIBLIO);
+  await enregistrerDevis(base, Q, saisie(5, [{ origin: 0, designation: "Carrelage (Essai)", quantity: "21", unit: "m2", unit_price: "100" }]));
+  const r = await enregistrerDevis(base, Q, saisie(5, [{ origin: 0, designation: "Carrelage (Essai)", quantity: "30", unit: "m2", unit_price: "100" }]));
+  assert.equal("conflit" in r && r.conflit, true);
+});

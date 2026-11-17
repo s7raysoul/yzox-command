@@ -15,7 +15,7 @@ import { DEVIS_SIGNE_SUPPRESSION, estSigne, refusDeLaBase, type PosteSansPrix } 
 import { markQuoteSent, sendQuote, shareQuote } from "@/quotes/send";
 import { followUpAcceptUrl } from "@/quotes/signals";
 import { copierDevis } from "@/quotes/copie";
-import { enregistrerDevis, unitKey } from "@/quotes/enregistrer";
+import { enregistrerDevis, unitKey, type ResultatEnregistrement } from "@/quotes/enregistrer";
 import { lienDuDevis } from "@/quotes/lien-du-devis";
 import { retourApresSuppression } from "@/quotes/retour";
 import { resolveQuoteSite } from "@/quotes/site";
@@ -39,7 +39,7 @@ function short(text: string) {
  * la localisation d'une nouvelle adresse du client (5 s au plus, sans faire échouer l'enregistrement) et les pages à
  * rafraîchir. Rend la version écrite (`version`), ou `conflit` quand la version envoyée n'est plus la bonne.
  */
-export async function saveQuote(quoteId: string, _prev: ActionResult, formData: FormData): Promise<ActionResult> {
+export async function saveQuote(quoteId: string, _prev: ActionResult, formData: FormData): Promise<ResultatEnregistrement> {
   const { supabase } = await requireUser();
   const r = await enregistrerDevis(supabase, quoteId, formData);
   if ("error" in r) return r;

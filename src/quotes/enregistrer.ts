@@ -133,6 +133,17 @@ export function lirePostesSaisis(
   return { positions, content, articles };
 }
 
+/**
+ * Ce que rend saveQuote (l'enregistrement, ancien écran et enregistrement tout seul de la page v4), à transmettre tel quel à
+ * l'écran : réussi, `{ message: "Devis enregistré.", version }` (la version que l'écriture a posée : la garder pour le
+ * prochain enregistrement) ; refusé, `{ error }`, avec `conflit: true` quand la version envoyée n'est plus celle de la base
+ * (autre onglet, autre appareil, lecture des plans finie ou en cours : recharger le devis, ne pas réessayer tel quel) et
+ * `aConfirmer: true` quand le devis est chez le client (renvoyer avec confirme_correction=1 après l'avertissement).
+ */
+export type ResultatEnregistrement =
+  | { message: string; version: number; error?: undefined; conflit?: undefined; aConfirmer?: undefined }
+  | { error: string; conflit?: boolean; aConfirmer?: boolean; message?: undefined; version?: undefined };
+
 type Saisie = { get(name: string): FormDataEntryValue | null };
 
 /**
