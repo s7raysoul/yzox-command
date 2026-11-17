@@ -301,3 +301,13 @@ test("« Remettre à trier » pour tout le chantier : le refus nomme l'entrepris
   assert.deepEqual(r, { ok: false, raison: "refus", message: "L'offre de MS Charpente est déposée : retirez d'abord le dépôt." });
   assert.equal(offreDeposeeDe(null), OFFRE_DEPOSEE);
 });
+
+test("offre déposée au résultat noté : la phrase dit d'effacer d'abord le résultat, puis de retirer le dépôt", async () => {
+  const { offreDeposeeDe, OFFRE_DEPOSEE } = await import("./reprise");
+  assert.equal(offreDeposeeDe("MS Charpente", true), "L'offre de MS Charpente est déposée et son résultat est noté : effacez d'abord le résultat, puis retirez le dépôt.");
+  assert.equal(offreDeposeeDe(null, true), "L'offre de cette entreprise est déposée et son résultat est noté : effacez d'abord le résultat, puis retirez le dépôt.");
+  // Sans résultat : la phrase d'avant ; le lien de la page du chantier vers l'offre se pose sur les deux (« retirez le dépôt »).
+  assert.equal(offreDeposeeDe("MS Charpente"), "L'offre de MS Charpente est déposée : retirez d'abord le dépôt.");
+  assert.equal(offreDeposeeDe(null, false), OFFRE_DEPOSEE);
+  assert.match(offreDeposeeDe("MS Charpente", true), /retirez (d'abord )?le dépôt/);
+});

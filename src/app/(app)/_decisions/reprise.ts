@@ -94,9 +94,14 @@ export type Bilan =
 
 export const A_IMPRIMER = "Une lettre est imprimée pour la poste : marquez-la postée ou retirez-la du courrier avant de remettre ce chantier à trier.";
 export const OFFRE_DEPOSEE = "L'offre de cette entreprise est déposée : retirez d'abord le dépôt.";
-/** « L'offre de MS Charpente est déposée : retirez d'abord le dépôt. » ; sans nom connu, OFFRE_DEPOSEE. */
-export const offreDeposeeDe = (entreprise: string | null | undefined) =>
-  entreprise?.trim() ? `L'offre de ${entreprise.trim()} est déposée : retirez d'abord le dépôt.` : OFFRE_DEPOSEE;
+/**
+ * « L'offre de MS Charpente est déposée : retirez d'abord le dépôt. » ; sans nom connu, OFFRE_DEPOSEE. resultatNote (gagnée,
+ * perdue, ou un résultat de l'ancien suivi) : le dépôt ne se retire qu'après avoir effacé le résultat, la phrase le dit.
+ */
+export const offreDeposeeDe = (entreprise: string | null | undefined, resultatNote = false) =>
+  resultatNote
+    ? `L'offre ${entreprise?.trim() ? `de ${entreprise.trim()}` : "de cette entreprise"} est déposée et son résultat est noté : effacez d'abord le résultat, puis retirez le dépôt.`
+    : entreprise?.trim() ? `L'offre de ${entreprise.trim()} est déposée : retirez d'abord le dépôt.` : OFFRE_DEPOSEE;
 export const RETRIE = "Ce chantier a été retrié entre-temps : rien n'a été annulé.";
 export const CHANGE = "Ce chantier a changé : rechargez la page.";
 
