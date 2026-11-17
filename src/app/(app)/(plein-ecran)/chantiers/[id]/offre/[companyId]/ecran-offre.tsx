@@ -27,6 +27,7 @@ import type { Trou } from "@/offers/holes";
 import type { Connu } from "@/lettres/passages";
 import { avecRetour } from "@/lettres/retour";
 import { AjouterReference } from "@/app/(app)/_offre/ajouter-reference";
+import { AjouterUneSerie } from "@/app/(app)/_offre/ajouter-serie";
 import { CarteCtx, PanneauTrou, Paragraphes } from "../../lettre/[companyId]/ecran-lettre";
 
 // L'écran « L'offre » côté navigateur (lot 4) : le délai et ce qui reste, le dossier, le bordereau à chiffrer (au téléphone :
@@ -611,6 +612,8 @@ function CarteBordereau({ d, deposer, tableau }: { d: DonneesOffre; deposer: Rea
           </div>
         </>
       )}
+      {/* Une série arrivée plus tard (un rectificatif), même après le chiffrage : gardée sans rien chiffrer, puis le choix. */}
+      {!fige && b?.statut === "done" && <AjouterUneSerie projectId={d.projectId} companyId={d.companyId} />}
     </Carte>
   );
 }
