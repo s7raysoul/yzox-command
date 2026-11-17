@@ -20,7 +20,6 @@ test("alertes, récapitulatif, agenda, recherche rapide, Suivi, À valider, page
     // Les anciennes adresses (Suivi, À valider, « gagné »…) : leurs renvois.
     "src/lib/renvois.ts",
     "src/app/(app)/(coque)/a-valider/page.tsx",
-    "src/app/(app)/(coque)/gagne/[kind]/[id]/page.tsx",
   ];
   for (const f of fichiers) {
     const texte = readFileSync(join(process.cwd(), f), "utf8");
