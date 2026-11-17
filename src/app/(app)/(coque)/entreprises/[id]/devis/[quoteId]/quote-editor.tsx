@@ -13,7 +13,7 @@ import { Panel } from "@/components/ui/panel";
 import { formatAmount, parseSwissNumber, round2 } from "@/estimates/numbers";
 import { prixEcrit } from "@/quotes/ecriture";
 import { MAX_QUOTE_POSITIONS, VAT_RATE, quoteLineTotal, quoteTotals, type QuotePosition, type Remise } from "@/quotes/positions";
-import { duplicateQuote, savePriceToLibrary, saveQuote } from "../actions";
+import { duplicateQuote, savePriceToLibrary, saveQuote } from "@/app/(app)/_devis/devis-actions";
 import { SendQuoteDialog } from "./send-quote-dialog";
 import { SiteRow, type QuoteSiteRowData } from "./site-row";
 

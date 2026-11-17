@@ -17,8 +17,8 @@ import { Tag } from "@/components/ui/tag";
 import { echeance } from "@/lib/temps";
 import { trousLabel } from "@/offers/readiness";
 import { AssignSelect, type Member } from "../assign-select";
-import { ignoreDraft, sendDraftFromList } from "../projets/[id]/offre/actions";
-import { mettreLettreAuCourrier } from "../tri/courrier-lettres";
+import { ignoreDraft, sendDraftFromList } from "@/app/(app)/_lettres/lettre-actions";
+import { mettreLettreAuCourrier } from "@/app/(app)/_lettres/courrier-actions";
 import { rememberDraftOutbound } from "./draft-return-check";
 import { ConfirmSendDialog } from "./send-controls";
 

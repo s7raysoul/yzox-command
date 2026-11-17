@@ -8,7 +8,7 @@ import { Carte } from "@/kit/carte";
 import { cn } from "@/kit/cn";
 import { useMessage } from "@/kit/message";
 import { Panneau } from "@/kit/panneau";
-import { ignoreFollowUp, markFollowUpSent, saveFollowUp } from "@/app/(app)/(coque)/a-valider/followup-actions";
+import { ignoreFollowUp, markFollowUpSent, saveFollowUp } from "@/app/(app)/_lettres/relance-actions";
 import { relancerLettre } from "@/app/(app)/_lettres/actions";
 import { gesteDeLaRelance, messageApres } from "./relance-gestes";
 

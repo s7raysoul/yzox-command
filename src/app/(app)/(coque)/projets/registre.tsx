@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
 import { formatCount } from "@/estimates/numbers";
 import { texteLiasse } from "@/triage/liasses";
-import { retirerDecision, undoLiasse } from "../tri/actions";
+import { retirerDecision, undoLiasse } from "@/app/(app)/_decisions/gestes-actions";
 import { echeanceTexte, type ProjectRowItem } from "./project-rows";
 
 // Visas du jour du registre (onglets « Écartés » et « Plus tard ») : un panneau par visa, en tête de liste, avec ses

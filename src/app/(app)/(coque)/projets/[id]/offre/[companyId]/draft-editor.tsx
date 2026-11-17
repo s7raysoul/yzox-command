@@ -7,7 +7,7 @@ import { cn } from "@/components/ui/cn";
 import { Field, FormMessage, inputClass, labelClass, selectClass, textareaClass } from "@/components/ui/field";
 import type { OfferContent, OfferKind } from "@/offers/draft";
 import { LETTRE_CHANGEE_EDITEUR, suivreEtatLu, type EtatLu } from "@/offers/etat-lu";
-import type { DraftActionState } from "../actions";
+import type { DraftActionState } from "@/app/(app)/_lettres/lettre-actions";
 
 /** Événement de la page quand la lettre entre dans « Courrier à poster » (courrier-bouton.tsx). */
 export const LETTRE_AU_COURRIER = "lettre-au-courrier";

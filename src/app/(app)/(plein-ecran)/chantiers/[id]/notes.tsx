@@ -4,7 +4,7 @@ import { Trash2 } from "lucide-react";
 import { useActionState, useState, useTransition } from "react";
 import { Bouton } from "@/kit/bouton";
 import { ZoneTexte } from "@/kit/champ";
-import { addProjectNote, deleteProjectNote, type NoteState } from "@/app/(app)/(coque)/projets/[id]/note-actions";
+import { addProjectNote, deleteProjectNote, type NoteState } from "@/app/(app)/(plein-ecran)/chantiers/[id]/note-actions";
 
 // Notes de l'équipe sur un chantier (reprises de l'ancienne fiche, mêmes actions serveur) : ajouter une note, supprimer les
 // siennes. Visibles par toute l'équipe.

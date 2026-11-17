@@ -4,7 +4,7 @@ import { nomCourt } from "@/companies/nom-court";
 import { requireUser } from "@/lib/auth";
 import { displayHeading } from "@/lib/sentence-case";
 import { verifierLettresAuCourrier, type LettreLue } from "@/offers/courrier";
-import { localityOf } from "@/app/(app)/tri/labels";
+import { localityOf } from "@/lib/libelles";
 import { nomRetour, retourSur } from "@/lettres/retour";
 import { lienDeuxiemeLettre, nomDeLaLettre, refusDeLaDeuxieme } from "@/lettres/deuxieme-lettre";
 import { lireDeuxiemesAPoster } from "@/lettres/deuxieme-lettre-lecture";

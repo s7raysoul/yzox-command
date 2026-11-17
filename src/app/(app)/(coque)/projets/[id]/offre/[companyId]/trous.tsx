@@ -10,8 +10,8 @@ import { cn } from "@/components/ui/cn";
 import { FormMessage, inputClass, labelClass, textareaClass } from "@/components/ui/field";
 import type { OfferContent } from "@/offers/draft";
 import { CHAMP_LABELS, passagesACompleter, nomDuTrou, remplirTrou, valeurDeFiche, type Trou, type TrouChamp } from "@/offers/holes";
-import { ofName } from "@/app/(app)/tri/labels";
-import { fillHole } from "../actions";
+import { ofName } from "@/lib/libelles";
+import { fillHole } from "@/app/(app)/_lettres/lettre-actions";
 
 /** Geste final, à 0 trou : la messagerie (prise de contact avec destinataire), le Word (offre) ou le retour à À valider. */
 export type TrousFinal = { label: string; href: string; kind: "mailto" | "word" | "lien" };

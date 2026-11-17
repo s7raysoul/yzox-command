@@ -1,4 +1,4 @@
-import { joinFr, ofName, shortCompanyName } from "@/app/(app)/tri/labels";
+import { joinFr, ofName, shortCompanyName } from "@/lib/libelles";
 import { manquesFiche, manquesTexte, type ManqueFiche } from "@/companies/fiche";
 import { shortDate } from "@/lib/format";
 

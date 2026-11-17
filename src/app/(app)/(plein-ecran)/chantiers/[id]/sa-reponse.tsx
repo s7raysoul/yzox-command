@@ -10,7 +10,7 @@ import { Bouton } from "@/kit/bouton";
 import { cn } from "@/kit/cn";
 import { useMessage } from "@/kit/message";
 import { Panneau } from "@/kit/panneau";
-import { updateOutcome } from "@/app/(app)/(coque)/suivi/actions";
+import { updateOutcome } from "@/app/(app)/_lettres/suivi-actions";
 import { deNom } from "@/lettres/mots";
 import { Champ } from "@/kit/champ";
 import { formatAmount } from "@/estimates/numbers";

@@ -13,7 +13,7 @@ import { useMessage } from "@/kit/message";
 import { Option, OptionLien, Panneau } from "@/kit/panneau";
 import { decouper, decouperBloc, paragraphesEnMorceaux, texteACompleter, type Morceau } from "@/lettres/morceaux";
 import { nomDuTrou, valeurDeFiche, type Trou, type TrouChamp } from "@/offers/holes";
-import { fillHole, markDraftSent, saveDraft, sendDraftFromList } from "@/app/(app)/(coque)/projets/[id]/offre/actions";
+import { fillHole, markDraftSent, saveDraft, sendDraftFromList } from "@/app/(app)/_lettres/lettre-actions";
 import { lireEtatDeLaLettre, noterOuverteDansLaMessagerie, preparerDeuxiemeLettreAction, reporterCarteDansLaLettre } from "@/app/(app)/_lettres/actions";
 import { lienDeuxiemeLettre } from "@/lettres/deuxieme-lettre";
 import type { CarteLue } from "@/app/(app)/_carte/lecture";
@@ -36,8 +36,8 @@ import { nePasEnvoyer, reprendreLettre } from "@/app/(app)/_lettres/mettre-de-co
 import { ReecriteUneFois, ReecritureEnCours } from "../../reecriture";
 import { SaReponse } from "../../sa-reponse";
 import { suitesDeRelance } from "@/offres/bordereau-ecran";
-import { EnvoiNonConfirme } from "@/app/(app)/(coque)/projets/[id]/offre/envoi-non-confirme";
-import { mettreLettreAuCourrier } from "@/app/(app)/(coque)/tri/courrier-lettres";
+import { EnvoiNonConfirme } from "@/app/(app)/_lettres/envoi-non-confirme";
+import { mettreLettreAuCourrier } from "@/app/(app)/_lettres/courrier-actions";
 
 // L'écran « La lettre » (lot 4) côté navigateur : à qui et comment elle part, la lettre lisible avec ses passages à compléter
 // touchés sur place, un seul bouton (en bas au téléphone, en haut de la colonne de droite sur ordinateur). Le bouton ne fait le

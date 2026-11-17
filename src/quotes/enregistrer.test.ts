@@ -136,7 +136,7 @@ test("B1 : un écran ouvert pendant la lecture des plans ne peut pas effacer les
 test("saveQuote transmet tel quel le refus (conflit, aConfirmer) et rend la version écrite", async () => {
   const { readFileSync } = await import("node:fs");
   const { join } = await import("node:path");
-  const source = readFileSync(join(process.cwd(), "src/app/(app)/(coque)/entreprises/[id]/devis/actions.ts"), "utf8");
+  const source = readFileSync(join(process.cwd(), "src/app/(app)/_devis/devis-actions.ts"), "utf8");
   const action = source.slice(source.indexOf("export async function saveQuote("), source.indexOf("export async function locateQuoteSite"));
   assert.match(action, /Promise<ResultatEnregistrement>/);
   assert.match(action, /if \("error" in r\) return r;/);

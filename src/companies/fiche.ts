@@ -1,4 +1,4 @@
-import { joinFr } from "@/app/(app)/tri/labels";
+import { joinFr } from "@/lib/libelles";
 
 // Feuille des entreprises (module pur) : les 4 renseignements de la fiche qui mettent des « [à compléter] » dans les lettres.
 // La seule règle des manques : Tri, À valider, la feuille et l'accueil la lisent ; day_counts.companies_sheet_incomplete

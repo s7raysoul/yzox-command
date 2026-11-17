@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { doitGarderLePrix, prixEnTexte, texteQuitter, type EtatDuPrix } from "@/offres/bordereau-ecran";
 import { formatChf } from "@/offers/outcomes";
-import { enregistrerPrix } from "@/app/(app)/(coque)/projets/[id]/estimate-actions";
+import { enregistrerPrix } from "@/app/(app)/_bordereau/estimate-actions";
 
 // Chaque prix gardé en quittant sa case (lot 4), pour les postes à chiffrer (téléphone) comme pour le tableau de l'offre
 // (ordinateur) : enregistrerPrix du développeur, un prix à la fois, les envois l'un après l'autre, la version rendue repassée au

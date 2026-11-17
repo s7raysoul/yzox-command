@@ -8,7 +8,7 @@ import { cn } from "@/components/ui/cn";
 import { Field, FormMessage, inputClass, labelClass, textareaClass } from "@/components/ui/field";
 import { ACCEPT_LINK_MARKER } from "@/quotes/email";
 import { rememberDraftOutbound } from "./draft-return-check";
-import { ignoreFollowUp, saveFollowUp, sendFollowUpAction, type FollowUpState } from "./followup-actions";
+import { ignoreFollowUp, saveFollowUp, sendFollowUpAction, type FollowUpState } from "@/app/(app)/_lettres/relance-actions";
 import { ConfirmSendDialog } from "./send-controls";
 
 /** Copie dans le presse-papiers ; false si le navigateur le refuse (permission, contexte non sécurisé). */

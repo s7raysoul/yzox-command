@@ -5,7 +5,7 @@ import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { checkClass } from "@/components/ui/field";
 import { SiteThumb } from "@/components/ui/site-thumb";
-import { locateQuoteSite, setShowSite } from "../actions";
+import { locateQuoteSite, setShowSite } from "@/app/(app)/_devis/devis-actions";
 
 /**
  * Lieu des travaux du devis, pour la vue aérienne de la page du client : position du projet lié, adresse du client localisée

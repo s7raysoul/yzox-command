@@ -7,7 +7,7 @@ import { Panel, listClass } from "@/components/ui/panel";
 import { Sceau } from "@/components/ui/sceau";
 import { ScoreBadge } from "@/components/ui/score";
 import { longDate, longDateTime, relativeDateTime } from "@/lib/format";
-import { contactStatusBadge } from "@/app/(app)/tri/labels";
+import { contactStatusBadge } from "@/lib/libelles";
 import { etatLettreParLaPoste } from "@/offers/canal";
 import { CompanyActions, DraftJobsProvider, PrepareDraftButton } from "./company-actions";
 import { TriageDecisionRow } from "./triage-decision";

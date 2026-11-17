@@ -4,7 +4,7 @@ import { Trash2 } from "lucide-react";
 import { useActionState, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { textareaClass } from "@/components/ui/field";
-import { addProjectNote, deleteProjectNote, type NoteState } from "./note-actions";
+import { addProjectNote, deleteProjectNote, type NoteState } from "@/app/(app)/(plein-ecran)/chantiers/[id]/note-actions";
 
 /** Ajout d'une note : le champ se vide après l'enregistrement et garde le texte en cas d'erreur. */
 export function NoteForm({ projectId }: { projectId: string }) {

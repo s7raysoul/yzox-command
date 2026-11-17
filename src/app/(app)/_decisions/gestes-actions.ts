@@ -21,11 +21,11 @@ import {
   type Decide,
   type OptionsGeste,
 } from "@/triage/gestes";
-import { shortCompanyName } from "@/app/(app)/tri/labels";
+import { shortCompanyName } from "@/lib/libelles";
 import { messageAnnulation } from "@/triage/liasses";
 import { decisionPour, type LigneTri } from "@/triage/decisions-lues";
 import { depuisDeLaChaine, lettresDuGarder, planLettres, redactionsEnCours, resumeLettres, type Reprise } from "@/triage/lettres";
-import { suiteDesLettres, texteSuiteGarde, type SuiteGarde } from "../../_decisions/suite-garde";
+import { suiteDesLettres, texteSuiteGarde, type SuiteGarde } from "@/app/(app)/_decisions/suite-garde";
 import { entreprisesAReecrire, lancerLesReecritures } from "@/offers/reecriture";
 
 // Décisions du tri des chantiers, une par entreprise (décision du patron, 15.11.2026) : garder, écarter, plus tard, pour les

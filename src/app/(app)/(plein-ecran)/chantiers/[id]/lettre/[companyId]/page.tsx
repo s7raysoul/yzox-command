@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import { communePropre } from "@/chantiers/chantiers";
 import { nomCourt } from "@/companies/nom-court";
-import { joinFr } from "@/app/(app)/tri/labels";
+import { joinFr } from "@/lib/libelles";
 import { gardePourEntreprise } from "@/offers/create";
 import { jamaisTouchee, type LettreLue } from "@/offers/reecriture";
 import { letterDocument } from "@/contacts/letters";

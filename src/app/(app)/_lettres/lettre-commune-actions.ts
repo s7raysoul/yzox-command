@@ -13,7 +13,7 @@ import { requireUser } from "@/lib/auth";
 import type { Database, Json } from "@/lib/database.types";
 import { todayZurich } from "@/lib/format";
 import { UUID_RE, isEmail } from "@/lib/validation";
-import { startContact } from "../../../jobs-actions";
+import { startContact } from "@/app/(app)/(coque)/jobs-actions";
 
 // Message commun d'un chantier : modification, envoi par l'application, envoi noté (messagerie, appel), courrier à poster,
 // nouvelle rédaction et mise de côté. L'envoi lui-même est dans src/contacts/send.ts.

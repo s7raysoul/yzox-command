@@ -7,7 +7,7 @@ import { Bouton } from "@/kit/bouton";
 import { useMessage } from "@/kit/message";
 import { Panneau } from "@/kit/panneau";
 import { DELAI_CONFIRMATION_MS, TEXTE_EN_COURS, TEXTE_NON_CONFIRME, texteRenvoi } from "@/offers/texte-envoi";
-import { confirmerOffreEnvoyee, renvoyerOffreNonConfirmee } from "./actions";
+import { confirmerOffreEnvoyee, renvoyerOffreNonConfirmee } from "@/app/(app)/_lettres/lettre-actions";
 
 // Une offre réservée pour l'envoi dont l'e-mail n'est pas confirmé. Les cinq premières minutes : « Envoi en cours… », sans
 // geste (un envoi se déroule peut-être sur un autre écran). Ensuite (fonction coupée pendant l'échange avec le serveur

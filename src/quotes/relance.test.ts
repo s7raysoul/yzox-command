@@ -131,7 +131,7 @@ test("signé entre-temps : les deux refus de la base autour des relances arriven
   // Le Suivi refuse une date de relance sur un devis signé, avant d'écrire, avec la même phrase que la base.
   const { readFileSync } = await import("node:fs");
   const { join } = await import("node:path");
-  const suivi = readFileSync(join(process.cwd(), "src/app/(app)/(coque)/suivi/actions.ts"), "utf8");
+  const suivi = readFileSync(join(process.cwd(), "src/app/(app)/_lettres/suivi-actions.ts"), "utf8");
   assert.match(suivi, /if \(signeDansLaVersion && form\.fields\.next_action_on\) return \{ error: PLUS_DE_RELANCE \};/);
   assert.match(suivi, /return \{ error: refusDeRelance\(error, "Enregistrement impossible\."\) \}/);
   const run = readFileSync(join(process.cwd(), "src/followups/run.ts"), "utf8");

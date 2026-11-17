@@ -1,4 +1,4 @@
-import { joinFr } from "@/app/(app)/tri/labels";
+import { joinFr } from "@/lib/libelles";
 import { valeurCarte, type FicheCarte } from "./carte";
 import { deNom } from "@/lettres/mots";
 

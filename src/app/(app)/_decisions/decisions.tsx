@@ -26,7 +26,7 @@ import {
   type TriageReason,
   type TriageResult,
   type TriageUndo,
-} from "../(coque)/tri/actions";
+} from "@/app/(app)/_decisions/gestes-actions";
 import { garderChantier, remettreATrier } from "./actions";
 import { DECIDE_ENTRE_TEMPS, TOUTES_AVAIENT_DECIDE } from "@/triage/gestes";
 import { avecEntreprise } from "@/chantiers/chantiers";

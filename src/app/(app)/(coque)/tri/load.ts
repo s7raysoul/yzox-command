@@ -9,7 +9,7 @@ import type { Database } from "@/lib/database.types";
 import { projectHeading } from "@/lib/format";
 import { officialReference, vaudFaoNumber } from "@/lib/references";
 import { companiesWithMail } from "@/mail/send";
-import { recipientPhrase, shortCompanyName, type Channel } from "@/app/(app)/tri/labels";
+import { recipientPhrase, shortCompanyName, type Channel } from "@/lib/libelles";
 
 // Les messages communs prêts à partir, pour « À valider » (loadReadyContacts). La lecture de l'ancien écran /tri (la file, ses
 // liasses, les décisions du jour, les appels d'offres gardés) est partie avec la page (lot 8, ménage). Avec une entreprise

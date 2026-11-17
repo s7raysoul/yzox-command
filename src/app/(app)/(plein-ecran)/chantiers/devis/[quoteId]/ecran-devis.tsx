@@ -8,7 +8,7 @@ import { ESTCOURRIEL } from "./envoi-vues";
 import { CarteQuestions, titreQuestions, VueQuestions } from "./questions-vue";
 import { auReseau } from "@/lib/au-reseau";
 import { noterLaPerte } from "@/app/(app)/_devis/perte";
-import { deleteQuote } from "@/app/(app)/(coque)/entreprises/[id]/devis/actions";
+import { deleteQuote } from "@/app/(app)/_devis/devis-actions";
 import { CarteLecture, PREPARATION_ARRETEE, raisonDeLaPreparation } from "./lecture-vue";
 import { CarteSignature } from "./signature-vue";
 import { SuiviLecture } from "./suivi-lecture-client";

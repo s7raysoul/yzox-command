@@ -4,8 +4,8 @@ import { useEffect, useEffectEvent, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { Sheet } from "@/components/ui/dialog";
-import { markDraftSent } from "../projets/[id]/offre/actions";
-import { markFollowUpSent } from "./followup-actions";
+import { markDraftSent } from "@/app/(app)/_lettres/lettre-actions";
+import { markFollowUpSent } from "@/app/(app)/_lettres/relance-actions";
 import { noterOuverteDansLaMessagerie } from "../../_lettres/actions";
 
 // Retour dans l'application après un brouillon ou une relance ouverts dans la messagerie : la question « L'e-mail est

@@ -1,4 +1,4 @@
-import { ofName, shortCompanyName } from "@/app/(app)/tri/labels";
+import { ofName, shortCompanyName } from "@/lib/libelles";
 import { materialFor } from "@/brand/material";
 import { manquesFiche, manquesTexte } from "@/companies/fiche";
 import type { BandeTon } from "@/components/ui/bande";

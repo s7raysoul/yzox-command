@@ -5,7 +5,7 @@ import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { FormMessage } from "@/components/ui/field";
-import { deleteQuote } from "../actions";
+import { deleteQuote } from "@/app/(app)/_devis/devis-actions";
 
 /** Suppression d'un devis, après confirmation dans une fenêtre ; l'action ramène à la liste des devis. */
 export function DeleteQuoteButton({ quoteId, title, sent }: { quoteId: string; title: string; sent: boolean }) {

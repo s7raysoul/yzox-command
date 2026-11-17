@@ -10,7 +10,7 @@ import { Field, FormMessage, checkClass, inputClass, labelClass, textareaClass }
 import { Notice } from "@/components/ui/notice";
 import { isEmail } from "@/lib/validation";
 import { ACCEPT_LINK_MARKER } from "@/quotes/email";
-import { markQuoteSentAction, quoteShareLink, sendQuoteAction, shareQuoteAction } from "../actions";
+import { markQuoteSentAction, quoteShareLink, sendQuoteAction, shareQuoteAction } from "@/app/(app)/_devis/devis-actions";
 
 /** E-mail proposé à l'ouverture de la fenêtre : destinataire, objet et message, tous modifiables. */
 export type QuoteEmailDraft = { to: string; subject: string; body: string };

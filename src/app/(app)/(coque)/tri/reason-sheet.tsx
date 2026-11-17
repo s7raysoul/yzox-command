@@ -1,6 +1,6 @@
 // Motifs d'écartement de l'ancien Tri (liste de Projets) et classe d'option de ses feuilles (retour de la messagerie). La feuille
 // « Pourquoi écarter ce chantier ? » est partie avec la page du Tri (lot 8, ménage).
-import type { TriageReason } from "./actions";
+import type { TriageReason } from "@/app/(app)/_decisions/gestes-actions";
 
 export const REASON_OPTIONS: { value: Exclude<TriageReason, "autre">; label: string; tenderOnly?: boolean }[] = [
   { value: "trop_petit", label: "Trop petit" },

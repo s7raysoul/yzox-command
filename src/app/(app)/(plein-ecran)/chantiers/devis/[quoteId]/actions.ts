@@ -2,7 +2,7 @@
 
 import { requireUser } from "@/lib/auth";
 import { UUID_RE } from "@/lib/validation";
-import { saveQuote } from "@/app/(app)/(coque)/entreprises/[id]/devis/actions";
+import { saveQuote } from "@/app/(app)/_devis/devis-actions";
 
 // Enregistrement tout seul de la page v4 du devis (lot 5) : la même action que l'ancien écran (saveQuote : contrôles, devis
 // signé refusé, envoi en suspens refusé, version relue, totaux recalculés), puis la version enregistrée, relue, pour que

@@ -18,7 +18,7 @@ import { UUID_RE } from "@/lib/validation";
 import { companiesWithMail } from "@/mail/send";
 import { signatureBlock } from "@/offers/emails";
 import { PageHeader } from "../../../page-header";
-import { contactStatusBadge, shortCompanyName } from "@/app/(app)/tri/labels";
+import { contactStatusBadge, shortCompanyName } from "@/lib/libelles";
 import { ContactEditor, type EditorCompany } from "./contact-editor";
 
 /** Le projet, lu une fois pour le titre de l'onglet et la page (cache de React, une lecture par requête). */

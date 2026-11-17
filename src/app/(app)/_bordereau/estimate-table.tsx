@@ -11,7 +11,7 @@ import { formatAmount, formatQuantity } from "@/estimates/numbers";
 import type { Confidence } from "@/estimates/positions";
 import { PRIX_CHANGES_APRES_OUI, texteAEnregistrer, texteDuPrix } from "@/offres/bordereau-ecran";
 import { usePrixGardes } from "@/app/(app)/_offre/prix-gardes";
-import { updateEstimatePrices } from "./estimate-actions";
+import { updateEstimatePrices } from "@/app/(app)/_bordereau/estimate-actions";
 
 /** Position allégée envoyée au navigateur (textes raccourcis). */
 export type EstimateRow = {

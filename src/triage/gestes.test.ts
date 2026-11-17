@@ -194,7 +194,7 @@ test("entreprise choisie sur une vue lue : p_attendu pour la seule entreprise du
 test("chaque fonction de la base appelée par les gestes du Tri existe (le nom d'un appel ne change jamais en silence)", async () => {
   const { readFileSync } = await import("node:fs");
   const types = readFileSync("src/lib/database.types.ts", "utf8");
-  for (const fichier of ["src/triage/gestes.ts", "src/app/(app)/(coque)/tri/actions.ts", "src/app/(app)/_decisions/actions.ts"]) {
+  for (const fichier of ["src/triage/gestes.ts", "src/app/(app)/_decisions/gestes-actions.ts", "src/app/(app)/_decisions/actions.ts"]) {
     const noms = [...readFileSync(fichier, "utf8").matchAll(/\.rpc\("([a-z_]+)"/g)].map((m) => m[1]);
     for (const nom of noms) assert.ok(types.includes(`"${nom}":`), `${fichier} appelle ${nom}, absente de la base`);
   }
@@ -207,7 +207,7 @@ test("chaque fonction de la base appelée par les gestes du Tri existe (le nom d
 
 test("les trois actions de geste prennent la protection de l'écran (sansEcraserDe), jamais le nombre d'entreprises", async () => {
   const { readFileSync } = await import("node:fs");
-  const actions = readFileSync("src/app/(app)/(coque)/tri/actions.ts", "utf8");
+  const actions = readFileSync("src/app/(app)/_decisions/gestes-actions.ts", "utf8");
   assert.equal(actions.match(/sansEcraser: sansEcraserDe\(options\)/g)?.length, 3);
   assert.equal(actions.match(/const vue = attenduDe\(options, choix\.ids\)/g)?.length, 3);
   assert.equal(actions.match(/attendu: vue\.attendu/g)?.length, 3);

@@ -3,7 +3,7 @@
 import { Mailbox } from "lucide-react";
 import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
-import { mettreLettreAuCourrier } from "../../../../tri/courrier-lettres";
+import { mettreLettreAuCourrier } from "@/app/(app)/_lettres/courrier-actions";
 import { LETTRE_AU_COURRIER } from "./draft-editor";
 
 /**

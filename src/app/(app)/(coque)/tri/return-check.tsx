@@ -7,7 +7,7 @@ import { Field, inputClass } from "@/components/ui/field";
 import type { CallResponse } from "@/contacts/send";
 import { addDays } from "@/documents/status";
 import { todayZurich } from "@/lib/format";
-import { markContactSent } from "../projets/[id]/contact/actions";
+import { markContactSent } from "@/app/(app)/_lettres/lettre-commune-actions";
 import { sheetOptionClass } from "./reason-sheet";
 
 // Retour dans l'application après un e-mail ouvert dans la messagerie ou un appel : la question « c'est parti ? » est posée

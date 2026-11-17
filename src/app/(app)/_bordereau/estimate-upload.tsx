@@ -9,8 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Field, FormMessage, fileClass, selectClass } from "@/components/ui/field";
 import { storageName } from "@/lib/storage-name";
 import { createClient } from "@/lib/supabase/client";
-import { startEstimate } from "../../jobs-actions";
-import { useJob } from "../../use-job";
+import { startEstimate } from "@/app/(app)/(coque)/jobs-actions";
+import { useJob } from "@/app/(app)/(coque)/use-job";
 
 const MAX_BYTES = 20 * 1024 * 1024;
 const TYPES: Record<string, string> = {

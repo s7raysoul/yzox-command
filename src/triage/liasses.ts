@@ -1,4 +1,4 @@
-import { joinFr } from "@/app/(app)/tri/labels";
+import { joinFr } from "@/lib/libelles";
 import { addDays } from "@/documents/status";
 import { formatCount } from "@/estimates/numbers";
 import type { Database } from "@/lib/database.types";

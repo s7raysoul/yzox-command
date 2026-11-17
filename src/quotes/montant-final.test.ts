@@ -53,7 +53,7 @@ test("l'envoi lit l'origine à part et n'écrit l'origine que si la base a la co
   assert.match(ecrit, /const origine = colonneAbsente\(traceIllisible\) \? undefined : origineLue\(trace\?\.outcome_amount_origine\);/);
   const papier = readFileSync(join(process.cwd(), "src/quotes/papier.ts"), "utf8");
   assert.match(papier, /trace = traceSiChange\(actuel\.outcome_amount, m\.valeur\);/);
-  const suivi = readFileSync(join(process.cwd(), "src/app/(app)/(coque)/suivi/actions.ts"), "utf8");
+  const suivi = readFileSync(join(process.cwd(), "src/app/(app)/_lettres/suivi-actions.ts"), "utf8");
   assert.match(suivi, /traceSiChange\(quote\.outcome_amount, fields\.outcome_amount \?\? null\)/);
 });
 

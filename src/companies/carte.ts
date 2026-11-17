@@ -1,6 +1,6 @@
 import { isEmail } from "@/lib/validation";
 import { CFC_LABELS } from "@/lib/referentiels";
-import { joinFr } from "@/app/(app)/tri/labels";
+import { joinFr } from "@/lib/libelles";
 import { ficheVide } from "./fiche";
 
 // La carte de l'entreprise (lot 4, module pur) : les seules coordonnées dont une lettre a besoin, saisies une fois dans la

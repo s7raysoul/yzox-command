@@ -5,7 +5,7 @@ import { requireUser } from "@/lib/auth";
 import { UUID_RE } from "@/lib/validation";
 import { EnTeteSousPage } from "@/kit/en-tete-sous-page";
 import { postesVus } from "@/offres/bordereau";
-import { EstimateTable } from "@/app/(app)/(coque)/projets/[id]/estimate-table";
+import { EstimateTable } from "@/app/(app)/_bordereau/estimate-table";
 
 // Tous les postes du bordereau (lot 4) : le tableau de l'aide au chiffrage, tel quel (prix modifiables pour cette offre
 // seulement, « seulement les postes sans prix », feuille de travail). Au téléphone il défile dans son cadre ; c'est sur

@@ -6,7 +6,7 @@ import { requireUser } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { UUID_RE } from "@/lib/validation";
 import type { OptionsGeste } from "@/triage/gestes";
-import { keepProject, type TriageResult } from "../(coque)/tri/actions";
+import { keepProject, type TriageResult } from "@/app/(app)/_decisions/gestes-actions";
 import { lireAnnonce, type Annonce } from "./reprise";
 import { remettreAvec, type ApresReprise } from "./reprise-serveur";
 

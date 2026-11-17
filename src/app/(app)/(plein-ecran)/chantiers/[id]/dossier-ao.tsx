@@ -5,8 +5,8 @@ import { Ligne } from "@/kit/ligne";
 import { Repli } from "@/kit/repli";
 import { SousTitreGroupe } from "@/kit/tuile";
 import { relativeDateTime } from "@/lib/format";
-import { DossierFiche } from "@/app/(app)/(coque)/projets/[id]/dossier-fiche";
-import { DossierUpload } from "@/app/(app)/(coque)/projets/[id]/dossier-upload";
+import { DossierFiche } from "@/app/(app)/_offre/dossier-fiche";
+import { DossierUpload } from "@/app/(app)/_offre/dossier-upload";
 
 // « Le dossier d'appel d'offres » sur la page du chantier (lot 8, point 5) : le déposer (ou le remplacer) sans avoir encore
 // choisi l'entreprise, le lire une fois lu par l'IA, puis choisir pour quelle entreprise faire l'aide au chiffrage : sa page de

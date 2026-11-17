@@ -6,7 +6,7 @@ import { test } from "node:test";
 // La bibliothèque de prix depuis un devis (décision du patron du 17.11.2026) : seul le geste « L'ajouter à ma bibliothèque »
 // / « Mettre à jour le prix », confirmé, l'écrit ; jamais un enregistrement du devis. Contrôle sur le code (aucune base).
 
-const ACTIONS = "src/app/(app)/(coque)/entreprises/[id]/devis/actions.ts";
+const ACTIONS = "src/app/(app)/_devis/devis-actions.ts";
 const source = readFileSync(join(process.cwd(), ACTIONS), "utf8");
 
 /** Corps d'une fonction exportée du fichier, jusqu'à la suivante. */

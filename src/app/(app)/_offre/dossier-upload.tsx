@@ -7,8 +7,8 @@ import { cn } from "@/components/ui/cn";
 import { FormMessage } from "@/components/ui/field";
 import { storageName } from "@/lib/storage-name";
 import { createClient } from "@/lib/supabase/client";
-import { startDossier } from "../../jobs-actions";
-import { useJob } from "../../use-job";
+import { startDossier } from "@/app/(app)/(coque)/jobs-actions";
+import { useJob } from "@/app/(app)/(coque)/use-job";
 
 const ACCEPT = ".pdf,.zip,.docx,.xlsx,.txt,.csv,.jpg,.jpeg,.png,.webp";
 const MAX_BYTES = 50 * 1024 * 1024;

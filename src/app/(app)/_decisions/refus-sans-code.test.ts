@@ -54,7 +54,7 @@ test("passage au navigateur, point 6 : annuler un geste du tri — déjà défai
   assert.equal(await gesteDejaDefait(fauxClient({ project_company_triage: [{ geste: G, liasse: null }] }), G), false);
   assert.equal(await gesteDejaDefait(fauxClient({ project_company_triage: [] }), "pas-un-uuid"), false);
   const { readFileSync } = await import("node:fs");
-  const action = readFileSync("src/app/(app)/(coque)/tri/actions.ts", "utf8");
+  const action = readFileSync("src/app/(app)/_decisions/gestes-actions.ts", "utf8");
   assert.ok(action.includes('const deja = r.code === "P0002" || (!r.code && (await gesteDejaDefait(supabase, undo.geste)));'));
   assert.ok(action.includes("return { error: deja ? DEJA_ANNULE : r.error };"));
 });

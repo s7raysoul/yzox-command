@@ -34,7 +34,7 @@ import { displayName } from "@/team/rules";
 import { getDayCounts } from "@/today/request";
 import type { DayCountKey } from "@/today/types";
 import { LienToutes } from "@/app/(app)/shell/entreprise-choix";
-import { ofName } from "@/app/(app)/tri/labels";
+import { ofName } from "@/lib/libelles";
 import { loadReadyContacts } from "../tri/load";
 import { ReadyTray } from "../tri/ready-tray";
 import { DraftReturnCheck } from "./draft-return-check";

@@ -19,7 +19,7 @@ import { apresTelechargement, avecPoint, messageDuChoixDeSerie, boutonDepot, dep
 import { formulaireCorrection, textesChangesAilleurs, texteOffreChangee } from "@/lettres/correction";
 import type { EtatLu } from "@/offers/etat-lu";
 import { shortDate } from "@/lib/format";
-import { markDraftSent, saveDraft, sendDraftFromList } from "@/app/(app)/(coque)/projets/[id]/offre/actions";
+import { markDraftSent, saveDraft, sendDraftFromList } from "@/app/(app)/_lettres/lettre-actions";
 import { deposerOffre, retirerDepot } from "@/app/(app)/_offre/actions";
 import { choisirSerie, relancerLeChiffrage } from "@/app/(app)/_bordereau/actions";
 import { lireEtatDeLaLettre, noterOuverteDansLaMessagerie } from "@/app/(app)/_lettres/actions";

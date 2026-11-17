@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { Dialog } from "@/components/ui/dialog";
 import { texteEnvoi, texteRenvoi } from "@/offers/texte-envoi";
-import { confirmFollowUpAction, resendFollowUpAction, type FollowUpState } from "./followup-actions";
+import { confirmFollowUpAction, resendFollowUpAction, type FollowUpState } from "@/app/(app)/_lettres/relance-actions";
 
 /**
  * Une relance réservée pour l'envoi mais jamais confirmée (« envoyée » avec la marque « Envoi en cours ») : elle n'est pas

@@ -21,7 +21,7 @@ import { displayHeading } from "@/lib/sentence-case";
 import { UUID_RE } from "@/lib/validation";
 import { communeKey } from "@/map/territory";
 import { EntrepriseLien } from "@/app/(app)/shell/entreprise-choix";
-import { ofName } from "@/app/(app)/tri/labels";
+import { ofName } from "@/lib/libelles";
 import { MoreRowsFocus, ProjectFilters } from "./project-filters";
 import { ProjectRows, type ConcernedCompany, type Etat, type ProjectRowItem } from "./project-rows";
 import { lireVisas, panneauxDuRegistre, visaDuChantier } from "@/triage/registre";

@@ -240,7 +240,7 @@ test("pas de liste déroulante côté client : ni selectClass ni select-chevron 
 });
 
 test("exports lus par l'espace client hors du kit : shortCompanyName et addDays gardent leur nom", () => {
-  assert.match(read("app/(app)/tri/labels.ts"), /^export function shortCompanyName\(name: string\)/m);
+  assert.match(read("lib/libelles.ts"), /^export function shortCompanyName\(name: string\)/m);
   assert.match(read("documents/status.ts"), /^export function addDays\(day: string, days: number\)/m);
 });
 
