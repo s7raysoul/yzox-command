@@ -149,7 +149,8 @@ export function chosesHorsTri(counts: Record<DayCountKey, number>) {
   const grouped = [
     counts.contacts_ready_clean > 0,
     counts.companies_sheet_incomplete > 0,
-    counts.followups_to_validate > 0,
+    // Les lettres et offres à relancer (le geste des relances) : le même nombre que la liste qu'il ouvre.
+    counts.lettres_a_relancer > 0,
     counts.drafts_letters_ready > 0,
     counts.drafts_questions_ready > 0,
     counts.documents_expiring > 0,
@@ -172,7 +173,7 @@ export function ailleursDe(toutes: Record<DayCountKey, number>, x: Record<DayCou
     [
       d.contacts_ready_clean,
       d.companies_sheet_incomplete,
-      d.followups_to_validate,
+      d.lettres_a_relancer,
       d.drafts_letters_ready,
       d.drafts_questions_ready,
       d.documents_expiring,
@@ -837,24 +838,10 @@ export function readyGeste(
 }
 
 /**
- * Relances préparées d'une lettre ou d'une offre (envois sans réponse, permis délivrés) qui attendent l'accord du patron ;
- * celles d'un devis n'y sont pas (voir PlanInput.relancesDeDevis).
- */
-export function relancesGeste(count: number): Geste | null {
-  if (count <= 0) return null;
-  return {
-    ...base("relances", "relances"),
-    title: `Relisez ${count} ${plural(count, "relance", "relances")}`,
-    shortLabel: `${count} ${plural(count, "relance à relire", "relances à relire")}`,
-    detail: "Envois restés sans réponse et permis délivrés. Rien ne part sans votre accord.",
-    primary: { label: "Relire les relances", href: "/lettres-et-offres?famille=a_relancer" },
-  };
-}
-
-/**
  * Les lettres et offres à relancer : le nombre de lignes de la famille « à relancer » de « Vos lettres et offres », la liste que
- * le geste ouvre (relances préparées, dates de relance arrivées, rappels, relances par la poste). Remplace relancesGeste dès que
- * ce nombre est lu (PlanInput.aRelancer) : un seul nombre par sujet.
+ * le geste ouvre (relances préparées, dates de relance arrivées, rappels, relances par la poste) : day_counts.lettres_a_relancer
+ * (20261117530000). Un seul nombre par sujet, pour l'accueil, l'alerte du matin et la pastille. Les relances de devis n'y sont
+ * jamais : elles se disent avec le suivi de leur devis.
  */
 export function aRelancerGeste(count: number): Geste | null {
   if (count <= 0) return null;
@@ -980,17 +967,6 @@ export type PlanInput = {
   tri: TriProgress;
   /** Entreprise du choix de l'appareil (null : toutes) ; les décomptes et les lignes sont déjà ceux de sa portée. */
   entreprise: string | null;
-  /**
-   * Relances de devis « à valider » de la même portée (comprises dans counts.followups_to_validate) : elles se disent avec le
-   * suivi de leur devis (Chantiers › Devis › À relancer), pas dans « Relisez N relances » (lettres et offres). Absent : 0.
-   */
-  relancesDeDevis?: number;
-  /**
-   * Les lignes de la famille « à relancer » de « Vos lettres et offres », de la même portée (la lecture de la base, migration
-   * 20261117520000, pas encore posée). Donné (même 0), le geste des relances dit ce nombre (aRelancerGeste) à la place des
-   * relances préparées. Absent ou null : les relances préparées (relancesGeste), comme aujourd'hui.
-   */
-  aRelancer?: number | null;
 };
 
 /** Toutes les choses à faire du jour, classées (la première est « Maintenant »). */
@@ -1040,9 +1016,7 @@ export function buildGestures(input: PlanInput): Geste[] {
     // Avec une entreprise, la carte ne regarde qu'elle (« Complétez la carte de MS Charpente et Couverture »).
     feuilleGeste(input.entreprise ? input.companies.filter((c) => c.id === input.entreprise) : input.companies, input.counts, ctx),
     triGeste(input.tri, input.counts),
-    typeof input.aRelancer === "number"
-      ? aRelancerGeste(input.aRelancer)
-      : relancesGeste(Math.max(0, input.counts.followups_to_validate - (input.relancesDeDevis ?? 0))),
+    aRelancerGeste(input.counts.lettres_a_relancer),
     brouillonsGeste(input.counts.drafts_letters_ready),
     questionsGeste(input.counts.drafts_questions_ready),
     documentsGeste(input.documents, ctx),

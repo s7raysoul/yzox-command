@@ -146,6 +146,8 @@ export const DAY_COUNT_KEYS = [
   "contacts_ready_clean",
   "contacts_holes",
   "contacts_with_holes",
+  // 20261117530000 : les lignes de la famille « à relancer » de « Vos lettres et offres » (lettres_et_offres_comptes), même portée.
+  "lettres_a_relancer",
 ] as const;
 
 export type DayCountKey = (typeof DAY_COUNT_KEYS)[number];

@@ -179,18 +179,6 @@ async function keptById(client: Client, projectIds: string[]): Promise<PlanKept[
   );
 }
 
-/**
- * Relances de devis « à valider » de la portée de day_counts (règle « relance » : un devis compte pour son entreprise), pour
- * les retirer de « Relisez N relances » (lettres et offres) : elles se disent avec le suivi du devis. Une erreur lève.
- */
-async function relancesDeDevisAValider(client: Client, entreprise: string | null): Promise<number> {
-  let q = client.from("follow_ups").select("id, quotes!inner(company_id)", { count: "exact", head: true }).eq("status", "a_valider").not("quote_id", "is", null);
-  if (entreprise) q = q.eq("quotes.company_id", entreprise);
-  const { count, error } = await q;
-  fail("des relances de devis", error);
-  return count ?? 0;
-}
-
 async function envoisById(client: Client, ids: string[]) {
   if (ids.length === 0) return [];
   const { data, error } = await client
@@ -435,7 +423,7 @@ export async function computeDayPlan(
 
   // Vague 2 : le détail de ce qui est à faire, seulement ce qui sert ; avec une entreprise, les chantiers décidés qui la
   // concernent (le Mètre ne sert qu'après cette vague).
-  const [messages, quotes, readyQuotes, envois, kept, ready, documents, win, relancesDeDevis] = await Promise.all([
+  const [messages, quotes, readyQuotes, envois, kept, ready, documents, win] = await Promise.all([
     openMessages(client, idsOf("devis", "client")),
     quotesById(
       client,
@@ -447,7 +435,6 @@ export async function computeDayPlan(
     dayCounts.contacts_ready_clean > 0 ? readyMessages(client, entreprise) : [],
     dayCounts.documents_expiring > 0 ? expiring(client, today, entreprise) : [],
     lastWin(client, now, entreprise),
-    dayCounts.followups_to_validate > 0 ? relancesDeDevisAValider(client, entreprise) : 0,
   ]);
 
   // Mètre : les 20 premières décisions du jour, une par geste (de cette entreprise, avec une entreprise).
@@ -473,7 +460,6 @@ export async function computeDayPlan(
       documents,
       tri,
       entreprise,
-      relancesDeDevis,
     }),
     counts: dayCounts,
     stakes: readStakes(stakes.data, today),
