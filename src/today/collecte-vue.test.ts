@@ -83,3 +83,28 @@ test("l'accueil : une collecte en panne se dit comme une alerte, avec le lien de
   // Sans le réglage (lecture absente) : l'état de la base tel quel.
   assert.match(rendu(n({})), /pas encore eu lieu/);
 });
+
+test("interrupteur remis en marche après l'heure prévue : pas une panne ; la collecte reprendra demain matin, ou se lance à la main", async () => {
+  const { COLLECTE_REPREND_DEMAIN, premierMatinApres } = await import("./collecte-vue");
+  const vieille = "2026-11-06T18:17:00Z";
+  const vu = (changeeLe: string | null, maintenant: string, active = true) => etatVuDeLaCollecte("pas_encore", { active, derniereReussie: vieille, maintenant: a(maintenant), changeeLe });
+  // Arrêtée depuis des jours, remise en marche à 15 h (14 h UTC) : rien n'est en panne, elle reprend demain matin.
+  assert.equal(vu("2026-11-18T14:00:00Z", "2026-11-18T16:00:00Z"), "reprend_demain");
+  // Le lendemain, avant l'heure : pas encore ; après l'heure sans collecte : en panne.
+  assert.equal(vu("2026-11-18T14:00:00Z", "2026-11-19T05:30:00Z"), "pas_encore");
+  assert.equal(vu("2026-11-18T14:00:00Z", "2026-11-19T06:00:00Z"), "en_panne");
+  // Remise en marche ce matin avant l'heure prévue (5 h 30 à Zurich) : la collecte de ce matin était attendue, la panne se dit.
+  assert.equal(vu("2026-11-18T04:30:00Z", "2026-11-18T09:00:00Z"), "en_panne");
+  // Juste après minuit à Zurich (23 h 30 UTC la veille) : la prochaine est ce matin même.
+  assert.equal(new Date(premierMatinApres(a("2026-11-17T23:30:00Z"))).toISOString(), "2026-11-18T05:00:00.000Z");
+  assert.equal(vu("2026-11-17T23:30:00Z", "2026-11-18T05:20:00Z"), "pas_encore");
+  // Le dernier changement est un arrêt (l'interrupteur arrêté) : arrêtée, jamais « reprend demain ».
+  assert.equal(vu("2026-11-18T14:00:00Z", "2026-11-18T16:00:00Z", false), "arretee");
+  // Sans date de changement connue : la règle d'avant.
+  assert.equal(vu(null, "2026-11-18T16:00:00Z"), "en_panne");
+  // Les mots, sans l'alerte ni la date de la dernière collecte.
+  const html = renderToStaticMarkup(createElement(Nouveautes, { nombres: n({}), reglage: { active: true, derniereReussie: vieille, raisonEchec: null, changeeLe: "2026-11-18T14:00:00Z" }, maintenant: a("2026-11-18T16:00:00Z") }));
+  assert.match(html, /La collecte a été remise en marche : elle reprendra demain matin\. Pour la lancer dès maintenant : Réglages, « Lancer la collecte »\./);
+  assert.doesNotMatch(html, /Aucune collecte depuis|text-presse|Dernière collecte/);
+  assert.ok(COLLECTE_REPREND_DEMAIN.includes("Lancer la collecte"));
+});

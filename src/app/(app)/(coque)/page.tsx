@@ -243,6 +243,7 @@ export default async function AujourdhuiPage() {
                       active: reglage.active,
                       derniereReussie: derniereReussie(nombres.derniereCollecte, sante?.lastSuccessAt),
                       raisonEchec: sante ? raisonDeLEchec([...sante.lastRuns.values()], instant) : null,
+                      changeeLe: reglage.changeeLe ?? null,
                     }}
                     maintenant={instant}
                   /> : null} />

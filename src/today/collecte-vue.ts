@@ -19,19 +19,33 @@ export function instantDeLaRequete(): number {
   return Date.now();
 }
 
-/** L'état dit à l'accueil : celui de la base, plus « en_panne » (la collecte du matin n'a pas tourné alors qu'elle aurait dû). */
-export type EtatVu = EtatCollecte | "en_panne";
+/**
+ * L'état dit à l'accueil : celui de la base, plus « en_panne » (la collecte du matin n'a pas tourné alors qu'elle aurait dû) et
+ * « reprend_demain » (l'interrupteur remis en marche après l'heure prévue de ce matin : rien n'est en panne).
+ */
+export type EtatVu = EtatCollecte | "en_panne" | "reprend_demain";
 
 /** L'instant après lequel la collecte de ce jour (à Zurich) aurait dû partir : 5 h UTC ce jour-là, plus la marge. */
 export function collecteAttendueLe(jour: string): number {
   return Date.parse(`${jour}T${COLLECTE_PREVUE_UTC}:00Z`) + MARGE_COLLECTE_MS;
 }
 
+/** Le premier départ de la tâche du matin après cet instant (5 h UTC le jour même s'il n'est pas passé, sinon le lendemain). */
+export function premierMatinApres(instant: number): number {
+  const jourUtc = new Date(instant).toISOString().slice(0, 10);
+  const ce = Date.parse(`${jourUtc}T${COLLECTE_PREVUE_UTC}:00Z`);
+  return instant < ce ? ce : Date.parse(`${addDays(jourUtc, 1)}T${COLLECTE_PREVUE_UTC}:00Z`);
+}
+
 /**
  * La collecte du matin en panne : aucune tâche du matin aujourd'hui (« pas encore »), et l'heure prévue est passée ou la
- * dernière collecte réussie date d'avant hier (la panne d'hier ne se lit pas comme un retard ce matin non plus).
+ * dernière collecte réussie date d'avant hier (la panne d'hier ne se lit pas comme un retard ce matin non plus). Interrupteur
+ * remis en marche (remiseEnMarcheLe : sa date de changement, quand il est en marche) : aucune collecte n'était attendue avant le
+ * premier matin qui suit, plus la marge.
  */
-export function collecteEnPanne(derniereReussie: string | null, maintenant: number): boolean {
+export function collecteEnPanne(derniereReussie: string | null, maintenant: number, remiseEnMarcheLe: string | null = null): boolean {
+  const remise = remiseEnMarcheLe ? Date.parse(remiseEnMarcheLe) : Number.NaN;
+  if (Number.isFinite(remise) && maintenant < premierMatinApres(remise) + MARGE_COLLECTE_MS) return false;
   const jour = todayZurich(new Date(maintenant));
   const dernierJour = jourZurich(derniereReussie);
   if (dernierJour !== null && dernierJour < addDays(jour, -1)) return true;
@@ -45,13 +59,26 @@ export function collecteEnPanne(derniereReussie: string | null, maintenant: numb
  */
 export function etatVuDeLaCollecte(
   etat: EtatCollecte | null,
-  { active, derniereReussie, maintenant }: { active: boolean; derniereReussie: string | null; maintenant: number },
+  {
+    active,
+    derniereReussie,
+    maintenant,
+    changeeLe = null,
+  }: { active: boolean; derniereReussie: string | null; maintenant: number; /** Le dernier changement de l'interrupteur. */ changeeLe?: string | null },
 ): EtatVu | null {
   if (etat === null) return null;
   if (!active && (etat === "pas_encore" || etat === "arretee")) return "arretee";
-  if (etat === "pas_encore" && collecteEnPanne(derniereReussie, maintenant)) return "en_panne";
-  return etat;
+  if (etat !== "pas_encore") return etat;
+  const remise = active ? changeeLe : null;
+  if (collecteEnPanne(derniereReussie, maintenant, remise)) return "en_panne";
+  // Remise en marche après l'heure prévue de ce matin : la prochaine collecte du matin est demain.
+  const t = remise ? Date.parse(remise) : Number.NaN;
+  if (Number.isFinite(t) && todayZurich(new Date(premierMatinApres(t))) > todayZurich(new Date(maintenant))) return "reprend_demain";
+  return "pas_encore";
 }
+
+/** L'interrupteur remis en marche après l'heure prévue de ce matin : rien n'est en panne, et le geste pour ne pas attendre. */
+export const COLLECTE_REPREND_DEMAIN = "La collecte a été remise en marche : elle reprendra demain matin. Pour la lancer dès maintenant : Réglages, « Lancer la collecte ».";
 
 /**
  * La phrase d'une collecte en panne : depuis quand rien n'a été collecté, et où voir. Une collecte lancée à la main a réussi

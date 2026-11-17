@@ -1,7 +1,7 @@
 import { ChevronRight, CloudOff, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { jourMois, jourZurich } from "@/chantiers/aujourdhui";
-import { etatVuDeLaCollecte, phraseCollecteEnPanne } from "@/today/collecte-vue";
+import { COLLECTE_REPREND_DEMAIN, etatVuDeLaCollecte, phraseCollecteEnPanne } from "@/today/collecte-vue";
 import { phraseCollecteDuMatin, phraseNouveautes, type NombresDuMatin } from "@/today/nombres-du-matin";
 
 // Sous la date d'Aujourd'hui : la collecte de ce matin et ce qu'elle a apporté, avec les phrases du développeur
@@ -25,11 +25,13 @@ export function Nouveautes({
   maintenant,
 }: {
   nombres: NombresDuMatin;
-  reglage?: { active: boolean; derniereReussie: string | null; raisonEchec: string | null };
+  reglage?: { active: boolean; derniereReussie: string | null; raisonEchec: string | null; changeeLe?: string | null };
   /** L'instant de la requête (instantDeLaRequete), lu par la page. */
   maintenant: number;
 }) {
-  const etat = reglage ? etatVuDeLaCollecte(nombres.collecte, { active: reglage.active, derniereReussie: reglage.derniereReussie, maintenant }) : nombres.collecte;
+  const etat = reglage
+    ? etatVuDeLaCollecte(nombres.collecte, { active: reglage.active, derniereReussie: reglage.derniereReussie, maintenant, changeeLe: reglage.changeeLe ?? null })
+    : nombres.collecte;
   if (etat === "arretee") return null;
   if (etat === "faite") {
     const phrase = phraseNouveautes(nombres);
@@ -44,6 +46,8 @@ export function Nouveautes({
     );
   }
   // État inconnu ou absent : jamais « en cours » (rien ne dit qu'elle tourne) ; on dit qu'il n'a pas pu être lu, avec les Réglages.
+  // Remise en marche cet après-midi : dit sobrement (rien n'est en panne), sans la date de la dernière collecte.
+  if (etat === "reprend_demain") return <p className="mt-0.5 text-courant font-semibold text-encre-2">{COLLECTE_REPREND_DEMAIN}</p>;
   const enPanne = etat === "en_panne";
   const phrase =
     etat === null
