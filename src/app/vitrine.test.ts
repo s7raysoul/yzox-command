@@ -134,9 +134,9 @@ const VITRINE_SOMBRE = [
 ];
 // Jetons du bloc :root que la vitrine n'a pas à figer : nouveaux de la coque, ou redéfinis par le bloc .vitrine.
 const EXEMPTES = new Set([
-  "--sorti", "--on-sorti", "--barre-pouce-h", "--barre-pouce-principal-h", "--barre-pouce-reserve", "--tab-bar-height",
+  "--sorti", "--on-sorti", "--tab-bar-height",
   "--control-h", "--control-h-primary", "--panel-title-size", "--panel-title-leading", "--sceau-hachure",
-  "--ease-outil", "--duree-cran", "--duree-zoom",
+  "--ease-outil", "--duree-zoom",
 ]);
 const propertyOf = (declaration: string) => declaration.slice(0, declaration.indexOf(":"));
 
