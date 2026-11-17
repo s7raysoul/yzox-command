@@ -1725,7 +1725,7 @@ L'aperçu d'une lettre déjà partie suit la civilité et la date de son départ
 Un bouton facultatif sous la phrase du matin (`_tour/bouton-tour.tsx`, variante `encre`, 48 px) : « Faire le tour » et « 4
 décisions, la plus pressée d'abord » ; absent quand rien ne presse. L'écran (`/tour`, plein écran) passe en revue, une à la
 fois, douze décisions au plus : les appels d'offres à décider et les chantiers à trier qui ferment dans les 7 jours, encore à
-décider pour l'entreprise affichée (la règle de Nouveau), l'échéance la plus proche d'abord puis la meilleure note. La base
+décider pour l'entreprise affichée (la règle de Nouveau), le jour d'échéance le plus proche d'abord, puis la meilleure note, puis l'heure. La base
 choisit et range (`tour_du_jour`, `lireTourDuJour`) ; le bouton lit son total, l'écran ses lignes (`_tour/tour-du-jour.ts`) :
 le même nombre. Une ligne sur laquelle le module des décisions n'aurait plus de geste le dit (« Ouvrir le chantier »,
 « Suivante ») au lieu de montrer des boutons sans effet.
@@ -1741,8 +1741,10 @@ le même nombre. Une ligne sur laquelle le module des décisions n'aurait plus d
   écarter » et « Plus tard » (ou « Passer », qui n'écrit rien) côte à côte, 56 px. Téléphone : une barre fixée en bas, qui ne
   bouge jamais d'une décision à l'autre et réserve sa hauteur (`--barre-actions-reserve`) : le message « … Annuler » se pose
   au-dessus, sans cacher les boutons de la décision suivante. Ordinateur : une rangée juste sous la question, dans une colonne
-  de 640 px (pas un téléphone étiré). Les gestes sont ceux du module des décisions : panneau « pour qui » avec « Toutes »,
-  raisons de l'écart, dates de report, message avec « Annuler ».
+  de 640 px (pas un téléphone étiré). Les gestes sont ceux du module des décisions : panneau « pour qui » avec « Toutes »
+  (pour un appel d'offres : « Préparer l'offre pour … : pour qui ? », bouton « Préparer l'offre pour Charpente »), raisons de
+  l'écart, dates de report (jamais après l'échéance du chantier ; aucune date : « Passer »), message avec « Annuler », qui reste
+  jusqu'au geste suivant (« Passer » le remplace par « Borex passé : il reviendra au prochain tour. »).
 - La fin : le rond vert coché, « Le plus pressé est fait. », ce qui reste, avec les nombres de la phrase du matin (« Il reste
   1248 chantiers à trier et 7 appels d'offres à décider » ; sans appel d'offres : « …, sans urgence ») ; nombres non lus : aucun
   nombre, jamais « Tout est trié » ; les décisions passées qui reviendront ; « Revenir à l'accueil », « Voir la liste ». Le
