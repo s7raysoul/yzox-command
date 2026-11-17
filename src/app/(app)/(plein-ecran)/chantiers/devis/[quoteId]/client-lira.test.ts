@@ -37,3 +37,11 @@ test("rabais en pour cent et options : « Le client lira » montre la phrase de 
   const montant = { rabais: { sorte: "montant" as const, valeur: 50 }, escompte: null };
   assert.doesNotMatch(renderToStaticMarkup(createElement(LeClientLira, { totaux: totaux(postes, montant), remise: montant, options: 1 })), /aux options choisies/);
 });
+
+test("la phrase du rabais sur les options vient de ligneRabaisOptions (jamais réécrite ici), comme l'escompte de ligneEscompte", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { fileURLToPath } = await import("node:url");
+  const vue = readFileSync(fileURLToPath(new URL("./client-lira.tsx", import.meta.url)), "utf8");
+  assert.match(vue, /\{ligneRabaisOptions\(remise, options\) && <p[^>]*>\{ligneRabaisOptions\(remise, options\)\}<\/p>\}/);
+  assert.doesNotMatch(vue, /s'applique aussi aux options/);
+});
