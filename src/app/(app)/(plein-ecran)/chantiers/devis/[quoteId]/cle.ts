@@ -1,3 +1,4 @@
+import { longDate } from "@/lib/format";
 // La clé de l'écran d'un devis (lot 5) : quand elle change, l'écran repart des données lues (panneaux fermés, frappe
 // reprise du serveur). Elle change avec le client du carnet, l'issue (signé, perdu), la signature, le statut du devis
 // (lecture des plans en cours, prêt, échec : relecture B1), l'envoi en suspens et la relance préparée. Jamais avec la version
@@ -38,4 +39,15 @@ export function retourDuDevis(depuis: string | null | undefined, projet: { id: s
 export function lignePdf(d: { signePapierLe: string | null; sentAt: string | null }): { titre: string; detail: string } {
   if (d.signePapierLe) return d.sentAt ? { titre: "Le PDF remis au client", detail: "Daté du jour de son envoi" } : { titre: "Le PDF du devis", detail: "Il n'est pas parti par l'application : daté d'aujourd'hui" };
   return { titre: "Télécharger le PDF", detail: d.sentAt ? "Daté du jour de son envoi" : "Daté d'aujourd'hui tant qu'il n'est pas parti" };
+}
+
+/**
+ * D'où vient le montant final (quotes.outcome_amount_origine, migration 20261117260000) : « saisi le … », « repris du total
+ * envoyé », « repris d'avant la mise à jour : vérifiez-le ». null : pas de montant, ou base sans la trace (rien à dire).
+ */
+export function origineDuMontant(origine: "envoi" | "saisi" | "avant" | null, saisiLe: string | null): string | null {
+  if (origine === "saisi") return saisiLe ? `Saisi le ${longDate(saisiLe)}.` : "Saisi à la main.";
+  if (origine === "envoi") return "Repris du total envoyé.";
+  if (origine === "avant") return "Repris d'avant la mise à jour : vérifiez-le.";
+  return null;
 }

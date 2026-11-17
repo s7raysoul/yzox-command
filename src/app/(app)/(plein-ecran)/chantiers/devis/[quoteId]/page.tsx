@@ -12,6 +12,7 @@ import { empreinteDesPostes } from "@/quotes/empreinte";
 import { signatureBlock } from "@/offers/emails";
 import { ICI_LA_REPONSE } from "./reponse-vue";
 import { refusSuppression } from "@/quotes/garde-envoi";
+import { lireSuivi } from "@/quotes/papier";
 import { cleDeLEcran } from "./cle";
 import { EcranDevis } from "./ecran-devis";
 import type { DevisServeur, EnvoiServeur } from "./types";
@@ -72,7 +73,7 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
   const ids = [...new Set(stored.flatMap((p) => (p.matched_item_id && UUID_RE.test(p.matched_item_id) ? [p.matched_item_id] : [])))];
   const { supabase } = await requireUser();
   // Lus après le contrôle d'accès (le devis a été lu par la session) : réglage d'envoi sans mot de passe, envoi en suspens.
-  const [prix, mail, enSuspens, { data: messages }, { data: relances }, { data: signature }, { data: reponses }, { data: autres }, journal] = await Promise.all([
+  const [prix, mail, enSuspens, { data: messages }, { data: relances }, { data: signature }, { data: reponses }, { data: autres }, journal, suivi] = await Promise.all([
     prixDesArticles(q.company_id, ids),
     q.status === "done" ? mailSettingsSummary(q.company_id) : null,
     q.status === "done" ? quoteSendPending(q.id).catch(() => null) : null,
@@ -88,6 +89,8 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
     q.group_id ? supabase.from("quotes").select("id, number, status, companies(name)").eq("group_id", q.group_id).neq("id", q.id).order("created_at") : { data: null },
     // Le journal des envois : la même donnée que le serveur pour « Supprimer » (déjà parti un jour : il s'abandonne).
     supabase.from("quote_envois").select("id", { count: "exact", head: true }).eq("quote_id", q.id),
+    // L'origine du montant final, lue si la base a ses colonnes (lireSuivi s'en passe sinon, sans casser).
+    lireSuivi(supabase, q.id).catch(() => null),
   ]);
   const perime = q.status === "processing" && estPerime(q.updated_at);
   const montants = isAcceptedVersion(q) ? quoteAmounts(q) : null;
@@ -132,6 +135,8 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
     outcome: q.outcome,
     outcomeNote: q.outcome_note,
     outcomeAmount: q.outcome_amount,
+    origineMontant: suivi?.origineMontant ?? null,
+    montantSaisiLe: suivi?.montantSaisiLe ?? null,
     nextActionOn: q.next_action_on,
     acceptUntil: q.accept_until,
     viewCount: q.view_count ?? 0,

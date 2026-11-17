@@ -50,6 +50,9 @@ export type DevisServeur = {
   outcome: string | null;
   outcomeNote: string | null;
   outcomeAmount: number | null;
+  /** L'origine du montant final et le moment de sa saisie (lireSuivi) ; null : base sans la trace, ou pas de montant. */
+  origineMontant: "envoi" | "saisi" | "avant" | null;
+  montantSaisiLe: string | null;
   nextActionOn: string | null;
   acceptUntil: string | null;
   viewCount: number;

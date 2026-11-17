@@ -19,6 +19,7 @@ import { Panneau } from "@/kit/panneau";
 import { Repli } from "@/kit/repli";
 import { MAX_PLAN_BYTES, MAX_PLANS, MAX_PLANS_BYTES, PLAN_EXTENSIONS, planFolder } from "@/quotes/limits";
 import { lienDuDevis } from "@/quotes/lien-du-devis";
+import { origineDuMontant } from "./cle";
 import type { Executer } from "./pour-ce-devis";
 import type { DevisServeur } from "./types";
 
@@ -111,7 +112,7 @@ export function RepliSuivi({ devis }: { devis: DevisServeur }) {
           value={montant}
           onChange={(e) => setMontant(e.target.value)}
           onBlur={() => montant.trim() !== vu.current.montant.trim() && enregistrer({ montantFinal: montant })}
-          aide="Ce qui a vraiment été facturé, pour les statistiques. Vide : le total du devis."
+          aide={[origineDuMontant(devis.origineMontant, devis.montantSaisiLe), "Ce qui a vraiment été facturé, pour les statistiques. Vide : le total du devis."].filter(Boolean).join(" ")}
         />
         {(enCours || etat) && (
           <p role="status" className={etat && etat !== "Enregistré" ? "text-second font-semibold text-erreur" : "text-second text-encre-2"}>

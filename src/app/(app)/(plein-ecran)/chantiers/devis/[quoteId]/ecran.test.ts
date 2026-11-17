@@ -330,3 +330,17 @@ test("après la fusion du lot 4 (refonte-v4) : les écrans du devis dans les pag
   assert.match(chantiers, /phraseDesNombresDevis\(c\.etapes\.devis, tousLesDevis\(/);
   assert.match(listes, /\$\{formatChf\(l\.montantTTC\)\} TTC/);
 });
+
+test("le montant final dit d'où il vient (« saisi le … », « repris du total envoyé », « d'avant : vérifiez-le ») ; sans la trace en base, rien", async () => {
+  const { origineDuMontant } = await import("./cle");
+  const page = readFileSync(fileURLToPath(new URL("./page.tsx", import.meta.url)), "utf8");
+  const suivi = readFileSync(fileURLToPath(new URL("./suivi.tsx", import.meta.url)), "utf8");
+  assert.equal(origineDuMontant("saisi", "2026-11-17T10:00:00Z"), "Saisi le 17 novembre 2026.");
+  assert.equal(origineDuMontant("envoi", null), "Repris du total envoyé.");
+  assert.equal(origineDuMontant("avant", null), "Repris d'avant la mise à jour : vérifiez-le.");
+  assert.equal(origineDuMontant(null, null), null);
+  // Lue par lireSuivi, qui se passe des colonnes tant que la migration n'est pas appliquée ; une erreur ne casse pas la page.
+  assert.match(page, /lireSuivi\(supabase, q\.id\)\.catch\(\(\) => null\)/);
+  assert.match(page, /origineMontant: suivi\?\.origineMontant \?\? null/);
+  assert.match(suivi, /origineDuMontant\(devis\.origineMontant, devis\.montantSaisiLe\)/);
+});
