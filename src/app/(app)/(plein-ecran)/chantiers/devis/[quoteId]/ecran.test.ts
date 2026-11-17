@@ -315,3 +315,18 @@ test("« Supprimer ce devis » seulement pour un devis jamais envoyé, par la m�
   assert.equal(refusSuppression(jamais, true), DEVIS_ENVOYE_SUPPRESSION);
   assert.equal(refusSuppression({ ...jamais, sent_at: "2026-11-16T09:00:00Z" }, false), DEVIS_ENVOYE_SUPPRESSION);
 });
+
+test("après la fusion du lot 4 (refonte-v4) : les écrans du devis dans les pages communes n'ont pas reculé", () => {
+  const lire = (chemin: string) => readFileSync(fileURLToPath(new URL(chemin, import.meta.url)), "utf8");
+  const chantier = lire("../../[id]/page.tsx");
+  const chantiers = lire("../../../../(coque)/chantiers/page.tsx");
+  const listes = lire("../../../../(coque)/chantiers/listes.tsx");
+  // La page d'un chantier : ses devis avec les mots des listes, chacun ouvre la page v4 ; et le lot 4 y est (hors liste).
+  assert.match(chantier, /STATUT_DEVIS\(q, jour\)/);
+  assert.match(chantier, /href=\{lienDuDevis\(q\.id\)\}/);
+  assert.match(chantier, /phraseHorsListe\(/);
+  // Chantiers : la liste d'une commune répond avant tout (lot 7a), puis l'étape Devis et ses nombres.
+  assert.ok(chantiers.indexOf("if (communeVue)") < chantiers.indexOf("lireLesDevisParEtat("));
+  assert.match(chantiers, /phraseDesNombresDevis\(c\.etapes\.devis, tousLesDevis\(/);
+  assert.match(listes, /\$\{formatChf\(l\.montantTTC\)\} TTC/);
+});
