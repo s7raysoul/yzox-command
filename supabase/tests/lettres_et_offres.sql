@@ -102,10 +102,15 @@ begin
   -- Chaque lettre ou offre de A dans sa famille, dans l'ordre d'urgence ; une seule famille par lettre.
   select jsonb_object_agg(famille, ids) into v from (
     select famille, jsonb_agg(right(draft_id::text, 2) order by rang) as ids from public.lettres_et_offres(array[a]) group by famille) x;
-  -- L'offre 23 (questions parties, relance passée) reste à préparer tant qu'elle n'est pas déposée : pas à relancer.
+  -- 20261117460000 : l'offre 23 (questions parties, relance passée) reste à préparer tant qu'elle n'est pas déposée, et elle
+  -- est aussi à relancer (avant : pas à relancer, la relance se perdait). Deux choses à faire, deux familles.
   assert v = '{"lettres_a_relire": ["01", "02"], "est_elle_partie": ["10", "04"], "offres_a_preparer": ["21", "23"],
-               "lettres_a_imprimer": ["03"], "a_relancer": ["06", "22", "07"]}'::jsonb, format('familles : %s', v);
-  assert (select count(*) = count(distinct draft_id) from public.lettres_et_offres(array[a])), 'une seule famille par lettre';
+               "lettres_a_imprimer": ["03"], "a_relancer": ["06", "23", "22", "07"]}'::jsonb, format('familles : %s', v);
+  -- Une seule famille par lettre, sauf l'offre à préparer dont la relance est due ou proposée (« offres à préparer » et
+  -- « à relancer »).
+  assert not exists (select 1 from public.lettres_et_offres(array[a]) x group by x.draft_id
+                     having count(*) > 1 and (count(*) > 2 or array_agg(x.famille order by x.famille) <> array['a_relancer', 'offres_a_preparer'])),
+    'une seule famille par lettre, sauf une offre à préparer à relancer';
   assert not exists (select 1 from public.lettres_et_offres(array[a]) where right(draft_id::text, 2) in ('05', '08', '09', '11')),
     'ni close, ni gagnée, ni ligne de message commun, ni sans décision';
   -- L'ordre des familles : à relire, est-elle partie, offres, à imprimer, à relancer.
