@@ -368,7 +368,7 @@ test("message de retour : l'appui ailleurs compte à la fin du clic, jamais sur 
   // L'accessibilité ne recule pas : zone polie, pause au survol et au clavier, entrée sans mouvement si demandé.
   assert.match(code, /role="status"\s+aria-live="polite"/);
   assert.match(code, /onPointerEnter=\{\(\) => pause\(true\)\}/);
-  assert.match(code, /onFocus=\{\(\) => pause\(true\)\}/);
+  assert.match(code, /onFocus=\{\(\) => pause\(true, "clavier"\)\}/);
   assert.match(code, /motion-reduce:animate-none/);
 });
 
@@ -378,7 +378,20 @@ test("message de retour : les messages qui promettent 20 secondes les tiennent (
   }
 });
 
-test("message de retour : un message tenu (partAuToucher: false) n'est ni mis en pause ni retiré par le survol", () => {
+test("message de retour : un message tenu (partAuToucher: false) ignore le survol, garde la pause au clavier sans plafond", async () => {
+  const { effetDeLaPause } = await import("./message");
+  // Un message ordinaire : pause au survol et au clavier, plafonnée (10 s).
+  assert.equal(effetDeLaPause("survol", false), "plafonnee");
+  assert.equal(effetDeLaPause("clavier", false), "plafonnee");
+  // Tenu : le survol ne fait rien (ni pause, ni plafond qui le retirerait) ; le clavier le tient, sans plafond (relecture, point 3).
+  assert.equal(effetDeLaPause("survol", true), "aucun");
+  assert.equal(effetDeLaPause("clavier", true), "sans_plafond");
+  assert.equal(effetDeLaPause("panneau", true), "sans_plafond");
+  assert.equal(effetDeLaPause("panneau", false), "sans_plafond");
   const code = read("kit/message.tsx");
-  assert.match(code, /if \(cause === "survol" && courant\.current\.partAuToucher === false\) return;/);
+  // Le focus et le pointeur sont deux causes distinctes ; le plafond ne vaut que si toutes les causes sont plafonnées.
+  assert.match(code, /onFocus=\{\(\) => pause\(true, "clavier"\)\}/);
+  assert.match(code, /pause\(false, "clavier"\)/);
+  assert.match(code, /onPointerEnter=\{\(\) => pause\(true\)\}/);
+  assert.match(code, /every\(\(c\) => effetDeLaPause\(c, tenu\) === "plafonnee"\)/);
 });

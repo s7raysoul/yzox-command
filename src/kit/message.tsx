@@ -103,8 +103,23 @@ type Options = {
 type Message = { id: number; texte: string; page: string } & Options;
 type Montrer = (texte: string, options?: Options) => void;
 
-/** Pourquoi un message est en pause : « survol » (pointeur ou clavier, plafonné à PAUSE_MAX), « panneau » (sans plafond). */
-export type CausePause = "survol" | "panneau";
+/**
+ * Pourquoi un message est en pause : « survol » (le pointeur sur lui), « clavier » (le focus dans lui), « panneau » (un panneau
+ * ouvert qui en dépend, sans plafond).
+ */
+export type CausePause = "survol" | "clavier" | "panneau";
+
+/**
+ * Ce que fait une cause de pause (règle 5) : un message ordinaire se met en pause au survol et au clavier, 10 s au plus
+ * (PAUSE_MAX). Un message tenu (partAuToucher: false : le tour, une promesse de 20 s) ignore le survol (il partait après 10 s
+ * de survol sur ordinateur) mais garde la pause au clavier, sans plafond : qui lit « Annuler » au clavier ne le voit pas partir
+ * (relecture du lot 6, point 3). Un panneau qui en dépend : pause sans plafond.
+ */
+export function effetDeLaPause(cause: CausePause, tenu: boolean): "aucun" | "plafonnee" | "sans_plafond" {
+  if (cause === "panneau") return "sans_plafond";
+  if (tenu) return cause === "clavier" ? "sans_plafond" : "aucun";
+  return "plafonnee";
+}
 
 type Contexte = { message: Message | null; montrer: Montrer; retirer: (fin: boolean) => void; pause: (oui: boolean, cause?: CausePause) => void };
 const Contexte = createContext<Contexte | null>(null);
@@ -156,7 +171,7 @@ export function MessagesProvider({ children }: { children: React.ReactNode }) {
   const reste = useRef(0);
   const depart = useRef(0);
   const enPause = useRef(false);
-  /** Ce qui tient le message en pause : le pointeur ou le clavier sur lui (« survol »), un panneau ouvert qui en dépend. */
+  /** Ce qui tient le message en pause : le pointeur sur lui (« survol »), le focus (« clavier »), un panneau qui en dépend. */
   const causes = useRef(new Set<CausePause>());
   /** La pause (pointeur ou clavier sur le message) dure 10 s au plus : un message ne reste jamais figé sous un pointeur oublié. */
   const plafond = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -217,9 +232,9 @@ export function MessagesProvider({ children }: { children: React.ReactNode }) {
   const pause = useCallback(
     (oui: boolean, cause: CausePause = "survol") => {
       if (!courant.current) return;
-      // Un message tenu (partAuToucher: false : le tour, une promesse de 20 s) garde sa durée sous le pointeur ou le clavier : ni
-      // pause, ni plafond qui le retirerait plus tôt (relecture du lot 6 : il partait après 10 s de survol sur ordinateur).
-      if (cause === "survol" && courant.current.partAuToucher === false) return;
+      // Un message tenu (partAuToucher: false) ignore le survol ; le clavier le met en pause, sans plafond (effetDeLaPause).
+      const tenu = courant.current.partAuToucher === false;
+      if (effetDeLaPause(cause, tenu) === "aucun") return;
       const avant = causes.current.size > 0;
       if (oui) causes.current.add(cause);
       else causes.current.delete(cause);
@@ -234,7 +249,7 @@ export function MessagesProvider({ children }: { children: React.ReactNode }) {
       // Plafond de PAUSE_MAX seulement pour une pause due au pointeur ou au clavier : passé ce temps, le message s'en va (sans
       // annulation, sa décision tient) et la carte décidée rejoint sa colonne. Tant qu'un panneau qui en dépend est ouvert
       // (« Changer »), le message et son « Annuler » restent, sans plafond.
-      if (apres && !causes.current.has("panneau")) {
+      if (apres && [...causes.current].every((c) => effetDeLaPause(c, tenu) === "plafonnee")) {
         const enPauseDe = courant.current;
         plafond.current = setTimeout(() => {
           plafond.current = null;
@@ -409,9 +424,9 @@ export function ZoneMessages() {
           data-message-retour=""
           onPointerEnter={() => pause(true)}
           onPointerLeave={() => pause(false)}
-          onFocus={() => pause(true)}
+          onFocus={() => pause(true, "clavier")}
           onBlur={(event) => {
-            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) pause(false);
+            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) pause(false, "clavier");
           }}
           className="pointer-events-auto w-full max-w-[480px] animate-[message-entree_250ms_ease-out] motion-reduce:animate-none"
         />
