@@ -389,6 +389,25 @@ test("textes : suivi d'un devis en retard et d'un envoi", () => {
   assert.equal(envoi.devisRef, null);
 });
 
+test("textes : un devis « suivi » par une relance prête, sans date arrivée (vide ou à venir) : « Une relance est prête », jamais une action prévue", () => {
+  for (const due_on of [null, "2026-11-12"]) {
+    const g = suiviGeste(row("suivi", "q5", MS, { due_on, event_at: "2026-10-20T09:00:00Z" }), { quote: quote("q5", MS, "2026-005") }, ctx());
+    assert.equal(g.title, "Relancez votre client");
+    assert.equal(g.detail, `Une relance est prête pour le devis MS${NB}2026-005 : relisez-la avant de l'envoyer.`, String(due_on));
+    assert.equal(g.shortLabel, "une relance de devis prête");
+    assert.equal(g.late, false);
+    assert.doesNotMatch(`${g.title} ${g.detail} ${g.shortLabel}`, /null|undefined|NaN/);
+  }
+  // Sans date : pas d'échéance affichée. Date arrivée (aujourd'hui ou passée) : inchangé, « Action prévue ».
+  assert.equal(suiviGeste(row("suivi", "q5", MS, { due_on: null }), { quote: quote("q5", MS, "2026-005") }, ctx()).due, null);
+  for (const due_on of [TODAY, "2026-10-28"]) {
+    assert.equal(suiviGeste(row("suivi", "q5", MS, { due_on }), { quote: quote("q5", MS, "2026-005") }, ctx()).detail, `Action prévue pour le devis MS${NB}2026-005.`);
+  }
+  // L'alerte du matin : deux relances prêtes se disent ensemble (« 2 relances de devis prêtes »).
+  const deux = [1, 2].map((i) => suiviGeste(row("suivi", `q${i}`, MS, { due_on: null }), { quote: quote(`q${i}`, MS, `2026-00${i}`) }, ctx()));
+  assert.deepEqual(alertLabels([deux[0], ...deux], 1), ["2 relances de devis prêtes"]);
+});
+
 test("textes : sans suite, avec ou sans e-mail du client, la feuille du Suivi d'abord", () => {
   const r = row("sans_suite", "q6", FS_PLATRE, { amount_ht: 17915.5, event_at: "2026-10-31T18:00:02Z" });
   const geste = sansSuiteGeste(r, quote("q6", FS_PLATRE, "2026-001"), ctx());

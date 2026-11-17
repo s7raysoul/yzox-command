@@ -393,6 +393,8 @@ const UNIT_LABELS = {
   signeEnvoi: ["une affaire gagnée à planifier", "affaires gagnées à planifier"],
   relu: ["un devis relu par le client", "devis relus par vos clients"],
   suiviDevis: ["une relance de devis prévue", "relances de devis prévues"],
+  // 20261117540000 : un devis « suivi » parce qu'une relance à valider l'attend, sa date pas encore arrivée (ou sans date).
+  suiviDevisPrete: ["une relance de devis prête", "relances de devis prêtes"],
   suiviEnvoi: ["une action de suivi prévue", "actions de suivi prévues"],
   sansSuite: ["un devis sans suite", "devis sans suite"],
   part: ["une part de devis groupé à envoyer", "parts de devis groupé à envoyer"],
@@ -531,11 +533,14 @@ export function suiviGeste(row: GestureRow, target: { quote?: PlanQuote; envoi?:
   }
   const quote = target.quote!;
   const ref = devisRef(quote, ctx);
+  // Sans date arrivée (vide ou à venir), c'est une relance à valider qui fait du devis un « suivi » (20261117540000) : les mots
+  // de la page du devis (« La relance est prête : relisez-la avant de l'envoyer. »), pas une action prévue.
+  const relancePrete = !row.due_on || row.due_on > ctx.today;
   return {
     ...common,
     title: clip(`Relancez ${clientLabel(quote)}`, TITLE_MAX),
-    shortLabel: UNIT_LABELS.suiviDevis[0],
-    detail: `Action prévue pour le devis ${ref}.`,
+    shortLabel: relancePrete ? UNIT_LABELS.suiviDevisPrete[0] : UNIT_LABELS.suiviDevis[0],
+    detail: relancePrete ? `Une relance est prête pour le devis ${ref} : relisez-la avant de l'envoyer.` : `Action prévue pour le devis ${ref}.`,
     devisRef: ref,
     devisHref: quoteHref(quote),
     ...contactActions(quote),
