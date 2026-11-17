@@ -8,6 +8,7 @@ import type { DossierExtraction } from "@/dossiers/schema";
 import type { EstimatePosition } from "@/estimates/positions";
 import { requireUser } from "@/lib/auth";
 import { todayZurich } from "@/lib/format";
+import { lireDebutDeLEnvoi } from "@/offers/debut-envoi";
 import { displayHeading } from "@/lib/sentence-case";
 import { UUID_RE } from "@/lib/validation";
 import { mailSettingsSummary } from "@/mail/send";
@@ -199,6 +200,8 @@ export default async function OffrePage({ params, searchParams }: Params) {
     // Le résultat se note une fois l'offre déposée (ou partie) ; « en attente » ne compte pas comme un résultat.
     // Vu au navigateur (lot 8) : des questions parties ne sont pas l'offre remise ; avant le délai de remise, une offre non
     // déposée n'a pas encore de résultat à noter (sauf s'il est déjà noté).
+    // Gagnée : le début des travaux (seulement une offre partie, comme l'écriture et les Délais : lireDebutDeLEnvoi).
+    debut: draft && draft.outcome === "gagne" ? await lireDebutDeLEnvoi(supabase, draft.id, today).catch(() => null) : null,
     resultat:
       draft &&
       !draft.group_member &&
