@@ -1017,8 +1017,76 @@ from (values
   ('25', 'garder', '{00000000-0000-4000-8000-0000000051e2}', null, null, false)
 ) as x(n, decision, ids, reason, jours, permis);
 -- Visas de l'ancien chemin : lot d'un autre métier et sans personne à joindre ; un visa sans personne à joindre revenu.
-select public.decide_liasse('autre_metier', array['00000000-0000-4000-8000-000000005211'::uuid], (now() at time zone 'Europe/Zurich')::date) \g /dev/null
-select public.decide_liasse('sans_contact', array['00000000-0000-4000-8000-000000005212'::uuid, '00000000-0000-4000-8000-000000005213'::uuid],
+-- 20261117550000 : decide_liasse (viser une liasse de l'ancien Tri) est retirée ; des visas qu'elle a posés restent dans la base.
+-- Sa copie (pg_temp.poser_un_visa, telle qu'avant), appelée par le propriétaire de la base, les pose ici comme elle les écrivait.
+create function pg_temp.poser_un_visa(p_regle text, p_project_ids uuid[], p_today date)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+declare
+  v_liasse uuid := gen_random_uuid();
+  v_at timestamptz := now();
+  v_n integer;
+  v_k integer;
+begin
+  if p_regle is null or p_regle not in ('autre_metier', 'sans_contact') then
+    raise exception 'liasse sans réponse proposée : %', coalesce(p_regle, 'nulle') using errcode = '22023';
+  end if;
+  if coalesce(cardinality(p_project_ids), 0) = 0 or cardinality(p_project_ids) > 300 then
+    raise exception 'de 1 à 300 chantiers par visa' using errcode = '22023';
+  end if;
+
+  -- Lot 13 : les verrous de tous les chantiers demandés avant d'écrire, dans l'ordre de tri_verrouiller (lignes triées,
+  -- puis paquets triés) ; le déclencheur reprend ensuite des verrous déjà tenus (aucun interblocage avec un geste en bloc).
+  perform 1 from public.project_triage t where t.project_id = any (p_project_ids) order by t.project_id for update;
+  for v_k in select distinct public.tri_paquet(x) from unnest(p_project_ids) as x where x is not null order by 1 loop
+    perform pg_advisory_xact_lock(7313, v_k);
+  end loop;
+
+  insert into public.project_triage (
+    project_id, decision, company_ids, reason, note, snooze_until, snooze_until_permit,
+    decided_by, decided_at, undo, liasse, liasse_regle
+  )
+  select
+    c.project_id,
+    case p_regle when 'autre_metier' then 'ecarter' else 'plus_tard' end,
+    coalesce(c.company_ids, '{}'::uuid[]),
+    case p_regle when 'autre_metier' then 'pas_notre_metier' end,
+    null,
+    -- Report « sans personne à joindre » : au permis délivré (Vaud, seul canton dont le permis est relevé) et au plus tard
+    -- 60 jours après la fin d'enquête (jour du visa sans fin connue).
+    case p_regle when 'sans_contact' then coalesce(c.inquiry_end, p_today) + 60 end,
+    p_regle = 'sans_contact' and c.source = 'vd_camac',
+    (select auth.uid()),
+    v_at,
+    jsonb_build_object(
+      'projectId', c.project_id, 'previous', null, 'previousUndo', null, 'drafts', '[]'::jsonb,
+      'createdContactId', null, 'shelvedContact', null, 'writtenAt', to_jsonb(v_at)
+    ),
+    v_liasse,
+    p_regle
+  from public.triage_classee c
+  where c.liasse_regle = p_regle
+    and c.project_id = any (p_project_ids)
+  on conflict (project_id) do nothing;
+  get diagnostics v_n = row_count;
+
+  if v_n > 0 then
+    insert into public.triage_visas (id, regle, n, decided_at, decided_by)
+    values (v_liasse, p_regle, v_n, v_at, (select auth.uid()));
+  end if;
+
+  return jsonb_build_object(
+    'liasse', case when v_n > 0 then v_liasse end,
+    'n', v_n,
+    'ignores', (select count(distinct x) from unnest(p_project_ids) x) - v_n,
+    'decided_at', v_at
+  );
+end;
+$function$;
+select pg_temp.poser_un_visa('autre_metier', array['00000000-0000-4000-8000-000000005211'::uuid], (now() at time zone 'Europe/Zurich')::date) \g /dev/null
+select pg_temp.poser_un_visa('sans_contact', array['00000000-0000-4000-8000-000000005212'::uuid, '00000000-0000-4000-8000-000000005213'::uuid],
   (now() at time zone 'Europe/Zurich')::date) \g /dev/null
 update public.project_triage set snooze_until = (now() at time zone 'Europe/Zurich')::date - 2
 where project_id = '00000000-0000-4000-8000-000000005213';

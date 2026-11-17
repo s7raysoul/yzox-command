@@ -21,13 +21,40 @@ create function pg_temp.message_de(p_etat text, p_message text) returns text lan
   select case when p_etat = 'PGRST' then p_message::jsonb ->> 'message' else p_message end
 $aide$;
 
+-- La copie du registre (tri_visas_du_jour, telle qu'avant 20261117550000).
+create function pg_temp.visas_du_jour(p_jour date DEFAULT NULL::date, p_company uuid DEFAULT NULL::uuid)
+ RETURNS TABLE(liasse uuid, regle text, n integer, restants integer, chantiers uuid[], concernes integer, nouveau_chemin boolean, decided_at timestamp with time zone, decided_by uuid)
+ LANGUAGE sql
+ STABLE
+ SET search_path TO ''
+AS $function$
+  select v.id, v.regle, v.n,
+    (select count(distinct l.project_id)::int from public.project_company_triage l where l.liasse = v.id),
+    (select coalesce(array_agg(distinct l.project_id order by l.project_id), '{}'::uuid[])
+     from public.project_company_triage l where l.liasse = v.id),
+    case when p_company is not null then (
+      select count(distinct l.project_id)::int
+      from public.project_company_triage l
+      where l.liasse = v.id and (l.company_id = p_company or l.company_id is null)
+        and exists (select 1 from public.project_matches m where m.project_id = l.project_id and m.company_id = p_company and m.score >= 2)
+    ) end,
+    exists (select 1 from public.project_company_triage l where l.liasse = v.id and l.origine = 'entreprise'),
+    v.decided_at, v.decided_by
+  from public.triage_visas v
+  where v.annule_at is null
+    and v.decided_at >= coalesce(p_jour, (now() at time zone 'Europe/Zurich')::date)::timestamp at time zone 'Europe/Zurich'
+    and v.decided_at < (coalesce(p_jour, (now() at time zone 'Europe/Zurich')::date) + 1)::timestamp at time zone 'Europe/Zurich'
+  order by v.decided_at desc, v.id;
+$function$;
+
 do $$
 begin
   assert (select pg_get_constraintdef(oid) from pg_constraint where conname = 'project_company_triage_origine_check')
     like '%recopie%', 'origine : recopie';
-  assert has_function_privilege('authenticated', 'public.tri_visas_du_jour(date, uuid)', 'execute')
-    and has_function_privilege('service_role', 'public.tri_visas_du_jour(date, uuid)', 'execute')
-    and not has_function_privilege('anon', 'public.tri_visas_du_jour(date, uuid)', 'execute'), 'registre : droits';
+  -- 20261117550000 : le registre (tri_visas_du_jour) et « Annuler la liasse » (undo_liasse) sont retirés ; le retrait d'une
+  -- décision défait toujours les visas d'avant. Le registre est lu ici par sa copie (pg_temp.visas_du_jour).
+  assert to_regprocedure('public.tri_visas_du_jour(date, uuid)') is null and to_regprocedure('public.undo_liasse(uuid)') is null,
+    'registre et « Annuler la liasse » retirés';
   assert not has_function_privilege('authenticated', 'public.tri_entreprise_supprimee()', 'execute'), 'déclencheur : interne';
   assert exists (select 1 from pg_trigger where tgname = 'project_company_triage_entreprise_supprimee'), 'déclencheur posé';
 end;
@@ -95,7 +122,7 @@ create function pg_temp.restants_avant(v uuid) returns integer language sql as $
 $f$;
 create function pg_temp.visa(v uuid) returns table (restants integer, chantiers uuid[], concernes integer, nouveau_chemin boolean)
 language sql as $f$
-  select x.restants, x.chantiers, x.concernes, x.nouveau_chemin from public.tri_visas_du_jour() x where x.liasse = v
+  select x.restants, x.chantiers, x.concernes, x.nouveau_chemin from pg_temp.visas_du_jour() x where x.liasse = v
 $f$;
 
 do $$
@@ -117,7 +144,7 @@ begin
   -- M1 : avant le retrait, les deux comptes disent la même chose.
   assert pg_temp.restants_avant(v1) = 2 and (select restants from pg_temp.visa(v1)) = 2 and not (select nouveau_chemin from pg_temp.visa(v1)),
     'V1 : deux chantiers restants, ancien chemin';
-  assert (select concernes from pg_temp.visa(v1)) is null and (select concernes from public.tri_visas_du_jour(null, a) where liasse = v1) = 2,
+  assert (select concernes from pg_temp.visa(v1)) is null and (select concernes from pg_temp.visas_du_jour(null, a) where liasse = v1) = 2,
     'V1 : avec A, les deux la concernent';
 
   -- A retire sa décision sur R1 : les autres entreprises gardent le visa sur R1 (copies), le résumé de R1 est effacé.
@@ -128,8 +155,8 @@ begin
   assert pg_temp.restants_avant(v1) = 1, 'ancien registre : un seul chantier (le défaut)';
   select * into x from pg_temp.visa(v1);
   assert x.restants = 2 and x.chantiers @> array[r1] and not x.nouveau_chemin, format('registre : deux chantiers, ancien chemin : %s', row_to_json(x));
-  assert (select concernes from public.tri_visas_du_jour(null, a) where liasse = v1) = 1
-    and (select concernes from public.tri_visas_du_jour(null, b) where liasse = v1) = 2, 'concernes : R1 ne concerne plus A';
+  assert (select concernes from pg_temp.visas_du_jour(null, a) where liasse = v1) = 1
+    and (select concernes from pg_temp.visas_du_jour(null, b) where liasse = v1) = 2, 'concernes : R1 ne concerne plus A';
   -- M3 : les copies ont leur origine et chacune son geste.
   assert (select count(*) = actives - 1 and count(distinct geste) = actives - 1 and bool_and(origine = 'recopie' and liasse = v1)
           from public.project_company_triage where project_id = r1), 'copies : origine recopie, un geste chacune, le visa gardé';
@@ -138,14 +165,7 @@ begin
   perform public.tri_retirer_decision(r3, a);
   assert pg_temp.restants_avant(v2) = 0 and (select restants from pg_temp.visa(v2)) = 1, 'V2 : le panneau reste (un chantier sous le visa)';
 
-  -- « Annuler la liasse » défait exactement ce que le registre annonce.
-  j := public.undo_liasse(v1);
-  assert not exists (select 1 from public.project_company_triage where liasse = v1), format('V1 annulé : plus aucune ligne (%s)', j);
-  assert pg_temp.etape(r1, array[b]) = 'nouveau' and pg_temp.etape('00000000-0000-4000-8000-000000008202', array[b]) = 'nouveau',
-    'V1 annulé : R1 et R2 à trier pour B';
-  assert not exists (select 1 from public.tri_visas_du_jour() where liasse = v1), 'V1 annulé : plus de panneau';
-  perform public.undo_liasse(v2);
-  assert not exists (select 1 from public.project_company_triage where liasse = v2), 'V2 annulé : plus aucune ligne';
+  -- (« Annuler la liasse », undo_liasse, est retirée par 20261117550000 : ses essais sont partis avec elle.)
 
   -- M3 : R4, écarté aujourd'hui pour tout le chantier. Les copies ne comptent pas comme des décisions du jour, et
   -- « Annuler » sur la ligne de B ne touche qu'elle.

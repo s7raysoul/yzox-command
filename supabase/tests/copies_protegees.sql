@@ -3,6 +3,12 @@
 -- maintenant ; puis les états de la collecte du matin, la suppression d'une entreprise et les raisons. Entreprises,
 -- compte et chantiers « [Essai] » au code 9981 ; visas de l'ancien chemin posés une heure plus tôt (horodatage forcé).
 --
+-- 20261117550000 : le registre (tri_visas_du_jour) et « Annuler la liasse » (undo_liasse) sont retirés, et l'équipe n'écrit
+-- plus elle-même le résumé (project_triage). Les retraits (tri_retirer_decision) sur des visas d'avant restent essayés ; le
+-- registre est lu par sa copie (pg_temp.visas_du_jour) ; les vérifications par « Annuler la liasse » (E1, E4, E2 bis, E2,
+-- et E5 tout entier : un visa ne s'annule plus) sont parties avec elle ; un effacement direct du résumé est refusé dès les
+-- droits (42501), avant le déclencheur (55000).
+--
 --   docker exec -i supabase_db_yzox-command psql -U postgres -v ON_ERROR_STOP=1 < supabase/tests/copies_protegees.sql
 
 \set ON_ERROR_STOP on
@@ -68,10 +74,36 @@ from unnest(array['00000000-0000-4000-8000-000000008206','00000000-0000-4000-800
      unnest(array['00000000-0000-4000-8000-0000000081a0','00000000-0000-4000-8000-0000000081b0']) c;
 select public.tri_resumer('00000000-0000-4000-8000-000000008206'), public.tri_resumer('00000000-0000-4000-8000-000000008207') \g /dev/null
 
+-- La copie du registre (tri_visas_du_jour, telle qu'avant 20261117550000).
+create function pg_temp.visas_du_jour(p_jour date DEFAULT NULL::date, p_company uuid DEFAULT NULL::uuid)
+ RETURNS TABLE(liasse uuid, regle text, n integer, restants integer, chantiers uuid[], concernes integer, nouveau_chemin boolean, decided_at timestamp with time zone, decided_by uuid)
+ LANGUAGE sql
+ STABLE
+ SET search_path TO ''
+AS $function$
+  select v.id, v.regle, v.n,
+    (select count(distinct l.project_id)::int from public.project_company_triage l where l.liasse = v.id),
+    (select coalesce(array_agg(distinct l.project_id order by l.project_id), '{}'::uuid[])
+     from public.project_company_triage l where l.liasse = v.id),
+    case when p_company is not null then (
+      select count(distinct l.project_id)::int
+      from public.project_company_triage l
+      where l.liasse = v.id and (l.company_id = p_company or l.company_id is null)
+        and exists (select 1 from public.project_matches m where m.project_id = l.project_id and m.company_id = p_company and m.score >= 2)
+    ) end,
+    exists (select 1 from public.project_company_triage l where l.liasse = v.id and l.origine = 'entreprise'),
+    v.decided_at, v.decided_by
+  from public.triage_visas v
+  where v.annule_at is null
+    and v.decided_at >= coalesce(p_jour, (now() at time zone 'Europe/Zurich')::date)::timestamp at time zone 'Europe/Zurich'
+    and v.decided_at < (coalesce(p_jour, (now() at time zone 'Europe/Zurich')::date) + 1)::timestamp at time zone 'Europe/Zurich'
+  order by v.decided_at desc, v.id;
+$function$;
+
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"e5a40000-0000-4000-8000-00000000d001","role":"authenticated"}', true) \g /dev/null
 create function pg_temp.restants(v text) returns integer language sql as $f$
-  select restants from public.tri_visas_du_jour() where liasse = ('00000000-0000-4000-8000-0000000084' || v)::uuid
+  select restants from pg_temp.visas_du_jour() where liasse = ('00000000-0000-4000-8000-0000000084' || v)::uuid
 $f$;
 create function pg_temp.lignes(v text) returns bigint language sql as $f$
   select count(distinct project_id) from public.project_company_triage where liasse = ('00000000-0000-4000-8000-0000000084' || v)::uuid
@@ -90,29 +122,21 @@ declare
   j jsonb;
   g uuid;
 begin
-  -- E1 : ancien chemin, deux retraits sur R1, puis « Annuler la liasse » : plus rien sous V1, plus de résumé.
+  -- E1 : ancien chemin, deux retraits sur R1 : le registre annonce encore les deux chantiers du visa.
   perform public.tri_retirer_decision('00000000-0000-4000-8000-000000008201', a);
   perform public.tri_retirer_decision('00000000-0000-4000-8000-000000008201', b);
   assert pg_temp.restants('f1') = 2, 'E1 : deux chantiers restants';
-  j := public.undo_liasse('00000000-0000-4000-8000-0000000084f1');
-  assert pg_temp.lignes('f1') = 0 and not exists (select 1 from public.project_triage
-    where project_id in ('00000000-0000-4000-8000-000000008201', '00000000-0000-4000-8000-000000008202')), format('E1 : tout défait (%s)', j);
 
   -- E4 : nouveau chemin, deux retraits sur R6 : le registre suit, puis « Annuler la liasse » défait le reste.
   perform public.tri_retirer_decision('00000000-0000-4000-8000-000000008206', a);
   assert pg_temp.restants('e1') = 2, 'E4 : après un retrait, deux chantiers';
   perform public.tri_retirer_decision('00000000-0000-4000-8000-000000008206', b);
   assert pg_temp.restants('e1') = 1, 'E4 : après deux retraits, R7 seul';
-  perform public.undo_liasse('00000000-0000-4000-8000-0000000084e1');
-  assert pg_temp.lignes('e1') = 0, 'E4 : tout défait';
 
   -- E2 bis (sérieux) : V2 sur R3, Z décide seule puis « Annuler » : le registre annonce R3, « Annuler la liasse » le défait.
   g := (public.tri_decider('00000000-0000-4000-8000-000000008203', array[z], 'garder') ->> 'geste')::uuid;
   perform public.tri_annuler_geste(g);
   assert pg_temp.restants('f2') = 1, 'E2 bis : un chantier restant';
-  j := public.undo_liasse('00000000-0000-4000-8000-0000000084f2');
-  assert (j ->> 'n')::int = 1 and pg_temp.lignes('f2') = 0, format('E2 bis : R3 défait (%s)', j);
-  assert pg_temp.etape('00000000-0000-4000-8000-000000008203', array[a]) = 'nouveau', 'E2 bis : R3 de nouveau à trier';
 
   -- E3 (bloquant) : retrait de A sur R5 (lettre v3.5 de B gardée dans sa copie), puis effacement du résumé comme le fait
   -- l'ancien chemin : refusé (55000), les copies et la lettre de B restent.
@@ -123,7 +147,8 @@ begin
     delete from public.project_triage where project_id = '00000000-0000-4000-8000-000000008205';
     -- Le résumé d'un chantier où A est à trier n'existe pas : rien à effacer ; on efface alors la ligne pour tout le
     -- chantier comme l'ancien chemin le ferait par son déclencheur, en recopiant : refusé de même plus bas (E3 ter).
-  exception when object_not_in_prerequisite_state or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> '55000' then raise; end if; null;
+  exception when insufficient_privilege then null;
+    when object_not_in_prerequisite_state or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> '55000' then raise; end if; null;
   end;
   assert (select count(*) from public.project_company_triage where project_id = '00000000-0000-4000-8000-000000008205') = actives - 1,
     'E3 : les copies restent';
@@ -173,31 +198,16 @@ begin
   begin
     delete from public.project_triage where project_id = '00000000-0000-4000-8000-000000008205';
     assert false, 'E3 : effacement du résumé refusé';
-  exception when object_not_in_prerequisite_state or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> '55000' then raise; end if; null;
+  -- 20261117550000 : refusé dès les droits (42501) ; avant, par le déclencheur (55000).
+  exception when insufficient_privilege then null;
+    when object_not_in_prerequisite_state or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> '55000' then raise; end if; null;
   end;
   assert (select count(*) from public.project_company_triage where project_id = '00000000-0000-4000-8000-000000008205') = actives - 1,
     'E3 : aucune copie effacée';
 end;
 $$;
 
-do $$
-declare
-  c constant uuid := '00000000-0000-4000-8000-0000000081c0';
-  j jsonb;
-begin
-  -- E5 : la copie de C sous V5 remplacée par une décision de C, V5 annulé, puis la décision de C annulée : C ne revient
-  -- pas sous le visa annulé, R8 reste à trier pour elle.
-  perform public.tri_retirer_decision('00000000-0000-4000-8000-000000008208', '00000000-0000-4000-8000-0000000081a0');
-  perform public.tri_decider('00000000-0000-4000-8000-000000008208', array[c], 'ecarter', 'trop_loin');
-  perform public.undo_liasse('00000000-0000-4000-8000-0000000084f5');
-  j := public.tri_annuler_geste((select geste from public.project_company_triage
-                                 where project_id = '00000000-0000-4000-8000-000000008208' and company_id = c));
-  assert not exists (select 1 from public.project_company_triage where project_id = '00000000-0000-4000-8000-000000008208' and company_id = c),
-    format('E5 : C pas remise sous le visa annulé (%s)', j);
-  assert pg_temp.etape('00000000-0000-4000-8000-000000008208', array[c]) = 'nouveau', 'E5 : R8 à trier pour C';
-  assert pg_temp.restants('f5') is null, 'E5 : le visa annulé n''a plus de panneau';
-end;
-$$;
+-- (E5 : un visa annulé par « Annuler la liasse », retirée par 20261117550000 : parti avec elle.)
 
 -- E2 (sérieux) : V3 sur R4, Z décide seule, puis Z est supprimée (les verrous d'abord) : « Annuler la liasse » défait R4.
 do $$
@@ -214,8 +224,6 @@ declare
   j jsonb;
 begin
   assert pg_temp.restants('f3') = 1, 'E2 : un chantier restant';
-  j := public.undo_liasse('00000000-0000-4000-8000-0000000084f3');
-  assert (j ->> 'n')::int = 1 and pg_temp.lignes('f3') = 0, format('E2 : R4 défait (%s)', j);
 end;
 $$;
 reset role;

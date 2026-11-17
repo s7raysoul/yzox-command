@@ -40,6 +40,12 @@ from public.projects p where p.id::text like '00000000-0000-4000-8000-0000000072
 insert into public.project_company_triage (project_id, company_id, decision, geste, origine, decided_at) values
   ('00000000-0000-4000-8000-000000007204', '00000000-0000-4000-8000-0000000071a0', 'garder', gen_random_uuid(), 'entreprise',
    ((now() at time zone 'Europe/Zurich')::date - 1)::timestamp at time zone 'Europe/Zurich' + interval '10 hours');
+-- Aujourd'hui : une mise de côté en bloc de l'ancien Tri (un visa : liasse remplie), posée comme tri_mettre_de_cote la posait
+-- avant 20261117550000 (qui l'a retirée) ; des lignes comme elle restent dans la base, elles ne comptent pas.
+insert into public.project_company_triage (project_id, company_id, decision, snooze_until, liasse, liasse_regle, geste, geste_n, origine)
+select '00000000-0000-4000-8000-000000007203', '00000000-0000-4000-8000-0000000071a0', 'plus_tard', (now() at time zone 'Europe/Zurich')::date + 80,
+  g, 'sans_contact', g, 1, 'entreprise'
+from (select gen_random_uuid() as g) x;
 
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"e5a40000-0000-4000-8000-00000000c001","role":"authenticated"}', true) \g /dev/null
@@ -51,7 +57,6 @@ declare
   v_toutes integer := (select count(*) from public.tri_gestes_du_jour());
   g jsonb;
   g2 jsonb;
-  v jsonb;
 begin
   assert (select count(*) from public.tri_gestes_du_jour(null, a)) = 0, 'A : rien aujourd''hui';
   assert (select count(*) from public.tri_gestes_du_jour((now() at time zone 'Europe/Zurich')::date - 1, a)) = 1, 'A : un geste hier';
@@ -69,9 +74,7 @@ begin
   -- Une annulation n'est pas une décision, et le geste annulé ne compte plus.
   perform public.tri_annuler_geste((g2 ->> 'geste')::uuid);
   assert (select count(*) from public.tri_gestes_du_jour(null, a)) = 1, 'geste annulé : il ne compte plus';
-  -- Une mise de côté en bloc (visa) ne compte pas.
-  v := public.tri_mettre_de_cote('sans_contact', array['00000000-0000-4000-8000-000000007203'::uuid], array[a]);
-  assert (v ->> 'lignes')::int = 1, format('visa : %s', v);
+  -- La mise de côté en bloc d'aujourd'hui (le visa posé plus haut) ne compte toujours pas.
   assert (select count(*) from public.tri_gestes_du_jour(null, a)) = 1, 'mise de côté en bloc : pas comptée';
   -- Comme le code (src/triage/gestes-du-jour.ts) : les mêmes gestes, un par identifiant, hors visa, depuis minuit.
   assert (select array_agg(x.geste order by x.geste) from public.tri_gestes_du_jour(null, a) x)

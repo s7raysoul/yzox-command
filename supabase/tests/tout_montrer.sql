@@ -711,7 +711,75 @@ $$;
 -- Retirer une décision (lot 11, étape 2). D'abord un visa de l'ancien chemin sur P20 et P21 (decide_liasse, comme l'ancien
 -- Tri), puis les gestes d'un membre.
 reset role;
-select set_config('essai.visa', public.decide_liasse('sans_contact',
+-- 20261117550000 : decide_liasse (viser une liasse de l'ancien Tri) est retirée ; des visas qu'elle a posés restent dans la base.
+-- Sa copie (pg_temp.poser_un_visa, telle qu'avant), appelée par le propriétaire de la base, les pose ici comme elle les écrivait.
+create function pg_temp.poser_un_visa(p_regle text, p_project_ids uuid[], p_today date)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+declare
+  v_liasse uuid := gen_random_uuid();
+  v_at timestamptz := now();
+  v_n integer;
+  v_k integer;
+begin
+  if p_regle is null or p_regle not in ('autre_metier', 'sans_contact') then
+    raise exception 'liasse sans réponse proposée : %', coalesce(p_regle, 'nulle') using errcode = '22023';
+  end if;
+  if coalesce(cardinality(p_project_ids), 0) = 0 or cardinality(p_project_ids) > 300 then
+    raise exception 'de 1 à 300 chantiers par visa' using errcode = '22023';
+  end if;
+
+  -- Lot 13 : les verrous de tous les chantiers demandés avant d'écrire, dans l'ordre de tri_verrouiller (lignes triées,
+  -- puis paquets triés) ; le déclencheur reprend ensuite des verrous déjà tenus (aucun interblocage avec un geste en bloc).
+  perform 1 from public.project_triage t where t.project_id = any (p_project_ids) order by t.project_id for update;
+  for v_k in select distinct public.tri_paquet(x) from unnest(p_project_ids) as x where x is not null order by 1 loop
+    perform pg_advisory_xact_lock(7313, v_k);
+  end loop;
+
+  insert into public.project_triage (
+    project_id, decision, company_ids, reason, note, snooze_until, snooze_until_permit,
+    decided_by, decided_at, undo, liasse, liasse_regle
+  )
+  select
+    c.project_id,
+    case p_regle when 'autre_metier' then 'ecarter' else 'plus_tard' end,
+    coalesce(c.company_ids, '{}'::uuid[]),
+    case p_regle when 'autre_metier' then 'pas_notre_metier' end,
+    null,
+    -- Report « sans personne à joindre » : au permis délivré (Vaud, seul canton dont le permis est relevé) et au plus tard
+    -- 60 jours après la fin d'enquête (jour du visa sans fin connue).
+    case p_regle when 'sans_contact' then coalesce(c.inquiry_end, p_today) + 60 end,
+    p_regle = 'sans_contact' and c.source = 'vd_camac',
+    (select auth.uid()),
+    v_at,
+    jsonb_build_object(
+      'projectId', c.project_id, 'previous', null, 'previousUndo', null, 'drafts', '[]'::jsonb,
+      'createdContactId', null, 'shelvedContact', null, 'writtenAt', to_jsonb(v_at)
+    ),
+    v_liasse,
+    p_regle
+  from public.triage_classee c
+  where c.liasse_regle = p_regle
+    and c.project_id = any (p_project_ids)
+  on conflict (project_id) do nothing;
+  get diagnostics v_n = row_count;
+
+  if v_n > 0 then
+    insert into public.triage_visas (id, regle, n, decided_at, decided_by)
+    values (v_liasse, p_regle, v_n, v_at, (select auth.uid()));
+  end if;
+
+  return jsonb_build_object(
+    'liasse', case when v_n > 0 then v_liasse end,
+    'n', v_n,
+    'ignores', (select count(distinct x) from unnest(p_project_ids) x) - v_n,
+    'decided_at', v_at
+  );
+end;
+$function$;
+select set_config('essai.visa', pg_temp.poser_un_visa('sans_contact',
   array['00000000-0000-4000-8000-000000003220', '00000000-0000-4000-8000-000000003221']::uuid[],
   (now() at time zone 'Europe/Zurich')::date) ->> 'liasse', true) \g /dev/null
 set local role authenticated;
@@ -761,11 +829,7 @@ begin
     'visa : n inchangé, un chantier restant';
   assert not exists (select 1 from public.project_triage where project_id = '00000000-0000-4000-8000-000000003220'),
     'visa, P20 : pas de résumé tant que A n''a pas décidé';
-  -- « Annuler la liasse » défait encore tout le visa, copies comprises.
-  j := public.undo_liasse(v);
-  assert pg_temp.etape('00000000-0000-4000-8000-000000003220', array[b]) = 'nouveau'
-    and pg_temp.etape('00000000-0000-4000-8000-000000003221', array[a]) = 'nouveau', format('visa annulé : %s', j);
-  assert not exists (select 1 from public.project_company_triage where geste = v), 'visa annulé : plus aucune ligne';
+  -- (« Annuler la liasse », undo_liasse, est retirée par 20261117550000 : son essai est parti avec elle.)
 
   -- Tout le chantier (P15 : ancien « garder » pour A, et sa ligne) : toutes les décisions retirées.
   j := public.tri_retirer_decision('00000000-0000-4000-8000-000000003215', null);

@@ -13,6 +13,16 @@ create temp table t_refus_attendus (fn text, code text, statut integer, message 
 insert into t_refus_attendus values
 {{LISTE}};
 
+-- 20261117550000 : tri_mettre_de_cote et undo_liasse (l'ancien Tri) sont retirées ; leurs refus partent avec elles.
+do $$
+begin
+  assert (select count(*) from t_refus_attendus) = {{TOTAL}}, 'la liste d''avant la migration';
+  assert to_regprocedure('public.tri_mettre_de_cote(text, uuid[], uuid[])') is null and to_regprocedure('public.undo_liasse(uuid)') is null,
+    'tri_mettre_de_cote et undo_liasse retirées';
+end;
+$$;
+delete from t_refus_attendus where fn in ('tri_mettre_de_cote(text,uuid[],uuid[])', 'undo_liasse(uuid)');
+
 -- Le code et le message d'un refus, lus dans le JSON (SQLSTATE PGRST), ou le SQLSTATE et le message d'une autre erreur.
 create function pg_temp.refus(q text) returns text language plpgsql as $f$
 begin
@@ -78,7 +88,7 @@ begin
     assert (select count(*) from regexp_matches(pg_get_functiondef(to_regprocedure('public.' || r.fn)), 'perform public\.refuser\(', 'g')) = r.n,
       format('%s : %s refus attendus', r.fn, r.n);
   end loop;
-  assert (select count(*) from t_refus_attendus) = {{TOTAL}}, 'la liste';
+  assert (select count(*) from t_refus_attendus) = {{TOTAL}} - 2, 'la liste, sans les deux fonctions retirées';
 end;
 $$;
 
