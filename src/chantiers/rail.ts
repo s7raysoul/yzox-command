@@ -235,6 +235,12 @@ export type LigneChantier = {
   /** Le devis de la ligne (quoteId) : numéro, statut, hors taxe, TTC enregistré (signé en ligne), prix manquants. */
   /** statut nul : un statut que ce module ne connaît pas encore (journalisé), montré comme un devis en cours. */
   devis: { numero: string; statut: StatutDevis | null; ht: number | null; ttc: number | null; prixManquants: number } | null;
+  /**
+   * Le montant gagné hors taxes d'une ligne Signé (chantiers_page.signe_ht, 20261117460000) : les devis gagnés au montant du mur,
+   * les lettres et offres gagnées d'une entreprise sans devis gagné sur le chantier, une fois par entreprise. Nul hors de Signé
+   * ou sans montant noté. Différent de devis.ht (le montant du devis de la ligne) : jamais additionné à lui.
+   */
+  signeHt: number | null;
   /** La lettre ou l'offre à ouvrir (brouillon ou message commun) et ce qui lui manque. */
   lettre: { id: string; sorte: "offre" | "prise_de_contact" | "message_commun"; manques: Manques } | null;
   /** Toutes les entreprises que le chantier concerne, quel que soit le choix (lu par chantiers_page ; vide sinon). */
@@ -352,6 +358,8 @@ export type LigneBrute = {
   devis_statut?: string | null;
   devis_ht?: number | string | null;
   devis_ttc?: number | string | null;
+  /** 20261117460000 : le montant gagné (HT) d'une ligne Signé pour les entreprises de la ligne ; nul ailleurs. */
+  signe_ht?: number | string | null;
   devis_prix_manquants?: number | null;
   lettre_id?: string | null;
   lettre_sorte?: string | null;
@@ -481,6 +489,7 @@ export function lireLigne(row: LigneBrute): LigneChantier {
             prixManquants: row.devis_prix_manquants ?? 0,
           }
         : null,
+    signeHt: montant(row.signe_ht),
     lettre: row.lettre_id
       ? {
           id: row.lettre_id,

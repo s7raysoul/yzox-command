@@ -10,9 +10,10 @@ import { etatLigneDevis, MOTS_ETAT } from "@/quotes/etat-devis";
 import { lienDuDevis } from "@/quotes/lien-du-devis";
 import { ETATS_DES_DEVIS, type DevisParEtat, type LigneDevis } from "@/quotes/par-etat";
 import type { EtatsEnvoi } from "@/chantiers/envois-suspens";
-import { majuscule, montantProvisoire, titreAffiche } from "@/chantiers/aujourdhui";
-import { appartient, type Etape, type LigneChantier, type NoteCle } from "@/chantiers/rail";
+import { majuscule, titreAffiche } from "@/chantiers/aujourdhui";
+import { type Etape, type LigneChantier, type NoteCle } from "@/chantiers/rail";
 import { formatChf } from "@/offers/outcomes";
+import { montantDeLaLigne } from "@/chantiers/montant-ligne";
 import { Bouton } from "@/kit/bouton";
 import { cn } from "@/kit/cn";
 import { BoutonCarte, Carte, LienCarte } from "@/kit/carte";
@@ -69,11 +70,14 @@ export function proprietesSuivi(
     }
     case "devis":
     case "signe": {
-      const montant = l.devis?.ht != null ? montantProvisoire(formatChf(l.devis.ht), appartient(l, "devis_a_completer")) : null;
+      // En Signé, le montant gagné de la ligne (signe_ht) ; sinon celui du devis (montantDeLaLigne : jamais les deux additionnés).
+      const montant = montantDeLaLigne(l);
       const etat = etatDevis(l, jour);
       // Le lieu (sans canton, comme partout), puis « Devis n° … », puis le client sur sa ligne (nomDevis, lignesDevis).
       // La ligne ouvre le devis lui-même (lot 5) ; une offre déposée (sans devis) ouvre son chantier.
-      return { ...commun, href: l.quoteId ? lienDuDevis(l.quoteId) : commun.href, lieu: nomDevis(l).lieu, canton: null, objetEntier: true, objet: <>{lignesDevis(l).map((t) => <span key={t} className="block">{t}</span>)}</>, droite: montant ? { texte: montant.replace(" pour l'instant", "") } : null, etat };
+      // Sans devis (offre déposée ou gagnée, lettre signée) : l'objet du chantier, pas un « Devis » qui n'existe pas (lot 8).
+      const objet = l.devis ? <>{lignesDevis(l).map((t) => <span key={t} className="block">{t}</span>)}</> : commun.objet;
+      return { ...commun, href: l.quoteId ? lienDuDevis(l.quoteId) : commun.href, lieu: nomDevis(l).lieu, canton: null, objetEntier: Boolean(l.devis), objet, droite: montant ? { texte: montant.replace(" pour l'instant", "") } : null, etat };
     }
     default:
       return commun;

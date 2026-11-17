@@ -1,0 +1,73 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createElement, type ReactElement } from "react";
+import { renderToString } from "react-dom/server";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { MessagesProvider } from "@/kit/message";
+import { RelanceEnSuspens, RelanceProposee, type RelanceVue } from "./relance-proposee";
+import { gesteDeLaRelance, messageApres } from "./relance-gestes";
+
+// La relance proposée d'une lettre ou d'une offre (lot 8, point 2), dessinée sans navigateur : rien n'est appelé, rien ne part.
+
+const routeur = { back() {}, forward() {}, refresh() {}, push() {}, replace() {}, prefetch() {} };
+const rendre = (el: ReactElement) =>
+  renderToString(createElement(AppRouterContext.Provider, { value: routeur as never }, createElement(MessagesProvider, null, el))).replace(/&#x27;/g, "'").replace(/&quot;/g, '"');
+const ID = "5b1c7d2e-0a4f-4c3b-9e8d-1f2a3b4c5d6e";
+const base: RelanceVue = {
+  id: "f1",
+  objet: "Votre appel d'offres de Bulle",
+  texte: "Bonjour, avez-vous pu ouvrir les offres ?",
+  destinataire: "commune@exemple.invalid",
+  le: "1er décembre 2026",
+  parEmail: true,
+  raison: null,
+  direct: { de: "info@entreprise.invalid" },
+  lienMessagerie: null,
+};
+
+test("relance proposée, envoi réglé : le texte, « Envoyer la relance » sur confirmation, et « Ne pas relancer »", () => {
+  const page = rendre(createElement(RelanceProposee, { draftId: ID, relance: base }));
+  assert.ok(page.includes("La relance proposée"));
+  assert.ok(page.includes("Votre appel d'offres de Bulle"));
+  assert.ok(page.includes("Envoyer la relance"));
+  assert.ok(page.includes("Ne pas relancer"));
+  // La confirmation existe (fermée) : jamais d'envoi d'un seul appui.
+  assert.ok(page.includes("Envoyer la relance ?"));
+  assert.ok(page.includes("Garder la relance"));
+});
+
+test("relance proposée, par la messagerie : le lien, puis « Oui, elle est partie »", () => {
+  const page = rendre(createElement(RelanceProposee, { draftId: ID, relance: { ...base, direct: null, lienMessagerie: { href: "mailto:commune@exemple.invalid", copyText: null } } }));
+  assert.match(page, /href="mailto:commune@exemple\.invalid"/);
+  assert.ok(page.includes("La relance est partie ?"));
+});
+
+test("relance proposée, partie par la poste : la raison, pas d'envoi par e-mail", () => {
+  const page = rendre(createElement(RelanceProposee, { draftId: ID, relance: { ...base, parEmail: false, direct: null, raison: "Cette lettre est partie par la poste." } }));
+  assert.ok(page.includes("Cette lettre est partie par la poste."));
+  assert.ok(!page.includes(">Envoyer la relance<"));
+});
+
+test("relance dont l'envoi n'est pas confirmé : « Oui, elle est partie » et « Renvoyer »", () => {
+  const page = rendre(createElement(RelanceEnSuspens, { draftId: ID, suspens: { id: "f1", etat: "non_confirme" } }));
+  assert.ok(page.includes("La relance : est-elle partie ?"));
+  assert.ok(page.includes("Oui, elle est partie"));
+  assert.ok(page.includes("Renvoyer"));
+  const enCours = rendre(createElement(RelanceEnSuspens, { draftId: ID, suspens: { id: "f1", etat: "en_cours" } }));
+  assert.ok(enCours.includes("envoi en cours"));
+});
+
+test("relance : le geste proposé selon ce que l'écran sait (envoi réglé, messagerie, crochet, partie par la poste)", () => {
+  assert.equal(gesteDeLaRelance(base), "envoyer");
+  assert.equal(gesteDeLaRelance({ ...base, direct: null, lienMessagerie: { href: "mailto:x", copyText: null } }), "messagerie");
+  assert.equal(gesteDeLaRelance({ ...base, direct: null, lienMessagerie: null }), "crochets");
+  assert.equal(gesteDeLaRelance({ ...base, parEmail: false }), "pas_par_email");
+});
+
+test("relance : un refus du serveur arrive tel quel à l'endroit du geste, jamais remplacé par la réussite", () => {
+  for (const refus of ["Cette relance n'est plus proposée : rechargez la page.", "Ce chantier est signé : il n'y a plus de relance à envoyer."]) {
+    assert.deepEqual(messageApres({ error: refus }, "Pas de relance : elle est écartée."), { texte: refus, erreur: true });
+  }
+  assert.deepEqual(messageApres({ message: "Relance envoyée à x." }, "La relance est partie."), { texte: "Relance envoyée à x.", erreur: false });
+  assert.deepEqual(messageApres(null, "Relance notée partie."), { texte: "Relance notée partie.", erreur: false });
+});

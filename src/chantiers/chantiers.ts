@@ -583,6 +583,9 @@ export function etatDevis(l: LigneChantier, aujourdhui: string): { texte: string
       return { texte: "Ouvert par le client", ton: "pret" };
     case "signe":
       return { texte: quand ? `Signé ${quand}` : "Signé", ton: "pret" };
+    // Lot 8 : une offre gagnée ou une lettre notée « C'est signé » (sans devis) : sous_etat « gagne » de la base.
+    case "gagne":
+      return { texte: `${l.sorte === "appel_offres" ? "Offre gagnée" : "Signé"}${quand ? ` ${quand}` : ""}`, ton: "pret" };
     case "perdu":
       return { texte: "Perdu", ton: "neutre" };
     // Lot 4 : une offre d'appel d'offres déposée (offre_deposer) range le chantier en Devis : on attend la décision.

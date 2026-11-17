@@ -8,8 +8,7 @@ import Link from "next/link";
 import { Fragment } from "react";
 import { notFound } from "next/navigation";
 import { retourCommune } from "@/chantiers/commune";
-import { jourMois, majuscule, manquesEnClair, montantProvisoire, nomClient, titreAffiche } from "@/chantiers/aujourdhui";
-import { formatChf } from "@/offers/outcomes";
+import { jourMois, majuscule, manquesEnClair, nomClient, titreAffiche } from "@/chantiers/aujourdhui";
 import {
   actionSuivante,
   adresseEtLieu,
@@ -27,7 +26,7 @@ import {
   type DecisionLue,
 } from "@/chantiers/chantiers";
 import { lireChantier } from "@/chantiers/lecture";
-import { appartient, NON_COCHEES, type LigneChantier } from "@/chantiers/rail";
+import { NON_COCHEES, type LigneChantier } from "@/chantiers/rail";
 import { entrepriseAffichee, entrepriseDuLien } from "@/companies/choix";
 import { getChoix, getLectureEntreprises } from "@/companies/choix-serveur";
 import { nomCourt } from "@/companies/nom-court";
@@ -55,6 +54,11 @@ import { LieuEntete } from "@/app/(app)/(coque)/projets/[id]/lieu-entete";
 import { LieuRefresh } from "@/app/(app)/(coque)/projets/[id]/lieu-refresh";
 import { BarreChantier, PreparerPour, RemettreATrier } from "./barre";
 import { LaLettre } from "./la-lettre";
+import { montantDeLaLigne } from "@/chantiers/montant-ligne";
+import { DossierAppelOffres } from "./dossier-ao";
+import { entreprisesPourLeChiffrage } from "./chiffrage-pour";
+import { phraseResultat } from "@/app/(app)/_offre/resultat";
+import { phraseSigne } from "@/offers/signe";
 import { texteFacon } from "@/offres/bordereau";
 import { lireFiche, lireProjet, type Fiche } from "./lectures";
 import { Notes } from "./notes";
@@ -419,8 +423,9 @@ export default async function ChantierPage({ params, searchParams }: Params) {
           )
         )}
         {/* Page d'un devis : son montant en haut (hors taxe, dit provisoire tant qu'un prix manque), comme sur la liste. */}
-        {ligne?.devis?.ht != null && (ligne.etape === "devis" || ligne.etape === "signe") && (
-          <p className="mt-1 text-[18px] font-bold text-encre">{montantProvisoire(formatChf(ligne.devis.ht), appartient(ligne, "devis_a_completer"))}</p>
+        {/* En Signé, le montant gagné (signe_ht, lettre ou offre gagnée comprise) ; en Devis, celui du devis : montantDeLaLigne. */}
+        {ligne && (ligne.etape === "devis" || ligne.etape === "signe") && montantDeLaLigne(ligne) && (
+          <p className="mt-1 text-[18px] font-bold text-encre">{montantDeLaLigne(ligne)}</p>
         )}
         {/* Pour qui la page agit, toujours dit : l'entreprise du lien ou de l'appareil, ou toutes (un ✓ vaut pour elle). */}
         {lu?.horsChoix && choisie ? (
@@ -455,7 +460,8 @@ export default async function ChantierPage({ params, searchParams }: Params) {
       <div className="flex flex-col gap-3.5 px-3 pt-5">
         {/* Lot 4 : la lettre de chaque entreprise en tête d'un chantier gardé ou contacté (elle s'écrit, elle est là, elle est
             partie, sa réponse). Les offres gardent leur carte « Les offres » plus bas. */}
-        {!offre && ligne && (ligne.etape === "garde" || ligne.etape === "contacte") && (
+        {/* Lot 8 : signée sans devis (« C'est signé »), la lettre reste en tête, avec « Sa réponse » (montant, « Changer »). */}
+        {!offre && ligne && (ligne.etape === "garde" || ligne.etape === "contacte" || (ligne.etape === "signe" && ligne.sousEtat === "gagne")) && (
           <LaLettre ligne={ligne} fiche={fiche} noms={court} redigees={redigees} lienLettre={lienOffre} jour={jour} reecritures={reecritures} reecrites={reecrites} />
         )}
         <LeChantier ligne={ligne} fiche={fiche} noms={court} offre={offre} garde={decisionVue?.decision === "garder"} />
@@ -491,7 +497,32 @@ export default async function ChantierPage({ params, searchParams }: Params) {
             }))}
           />
         </Repli>
-        <DetailsAvis fiche={fiche} offre={offre} jour={jour} projectId={id} />
+        {/* Lot 8 : le dossier d'appel d'offres se dépose ici, avant de choisir l'entreprise ; puis l'aide au chiffrage, pour qui. */}
+        {offre && (
+          <DossierAppelOffres
+            projectId={id}
+            dossier={fiche.dossier}
+            jour={jour}
+            // D'abord les entreprises qui ont une offre ou qui ont gardé le chantier (decisions[]), puis celles de la ligne. Avec
+            // « Toutes », la ligne ne porte que les entreprises de son étape (vu au navigateur : une entreprise gardée, ou qui
+            // avait déjà son offre, passait après les autres).
+            entreprises={entreprisesPourLeChiffrage(
+              [
+                // Celles qui ont déjà une offre pour ce chantier, puis celles qui l'ont gardé.
+                ...fiche.brouillons.filter((b) => b.kind === "offre" && b.status !== "ignore").map((b) => b.company_id),
+                ...(ligne?.decisions ?? []).flatMap((x) => (x.decision === "garder" && !x.revenu ? (x.entreprise ? [x.entreprise] : x.cochees) : [])),
+                ...(ligne?.entreprises ?? []),
+              ],
+              // Puis les concernées, jamais cachées : celles de la ligne, et celles de l'analyse (project_matches, par note), lues
+              // même quand le chantier a quitté le rail (délai de remise passé : plus de ligne).
+              [...(ligne?.entreprisesChantier ?? []), ...fiche.matches.filter((m) => m.company_id).map((m) => ({ id: m.company_id as string, active: true }))],
+              fiche.entreprises,
+            )}
+            noms={court}
+            lienOffre={lienOffre}
+          />
+        )}
+        <DetailsAvis fiche={fiche} offre={offre} jour={jour} />
         {decisionVue && ligne && (
           <Decision
             d={decisionVue}
@@ -501,8 +532,9 @@ export default async function ChantierPage({ params, searchParams }: Params) {
             jour={jour}
             aReprendre={aReprendre}
             refus={refusReprise}
-            // « …retirez d'abord le dépôt » : le lien vers l'offre déposée, pour le faire.
-            lienRefus={refusReprise && /retirez d'abord le dépôt/.test(refusReprise) ? (fiche.brouillons.find((b) => b.kind === "offre" && b.depose_le) ? lienOffre(fiche.brouillons.find((b) => b.kind === "offre" && b.depose_le)!.company_id) : null) : null}
+            // « …retirez d'abord le dépôt » (ou « effacez d'abord le résultat, puis retirez le dépôt ») : le lien vers l'offre
+            // déposée, où se font les deux gestes.
+            lienRefus={refusReprise && /retirez (d'abord )?le dépôt/.test(refusReprise) ? (fiche.brouillons.find((b) => b.kind === "offre" && b.depose_le) ? lienOffre(fiche.brouillons.find((b) => b.kind === "offre" && b.depose_le)!.company_id) : null) : null}
           />
         )}
       </div>
@@ -825,9 +857,14 @@ function PourVosEntreprises({
         const appelOuvert = Boolean(d && d.channel === "telephone" && (d.status === "brouillon" || d.status === "pret"));
         const seReecrit = Boolean(d && !offre && reecritures.has(cid) && (d.status === "brouillon" || d.status === "pret"));
         const quoi = appel || appelOuvert ? "Appel" : offre ? "Offre" : "Lettre";
+        // Le résultat d'une offre déposée se dit tel quel (« Offre gagnée, CHF 128'500 HT ») : jamais mis en minuscules.
+        const resultat = d?.depose_le ? phraseResultat({ outcome: d.outcome, outcome_amount: d.outcome_amount, outcome_note: null }) : null;
+        // Une lettre partie puis notée « C'est signé » (lot 8) : « Signé, CHF 36'800 HT », pas seulement « partie ».
+        const signee = d && !offre && !appel && d.status === "envoye" && d.outcome === "gagne" ? phraseSigne(d.outcome_amount) : null;
         const statut = d
           ? d.depose_le
-            ? `Déposée le ${shortDate(d.depose_le, jour)}`
+            ? // Le résultat d'une offre déposée (lot 8) : gagnée, perdue, sinon la date du dépôt.
+              (resultat ?? `Déposée le ${shortDate(d.depose_le, jour)}`)
             : seReecrit
               ? "Se réécrit avec la nouvelle mise en forme…"
             : appelOuvert
@@ -865,7 +902,13 @@ function PourVosEntreprises({
               <>
                 {/* « Offre à compléter : il manque … » ; « Offre : en rédaction » ; la date de mise à jour à part, en gris. */}
                 <p className="mt-1 text-second font-bold text-action-texte">
-                  {statut.startsWith("À compléter") ? `${quoi} à${statut.slice(1)}` : `${quoi} : ${statut.toLowerCase()}`}
+                  {signee
+                    ? signee
+                    : resultat
+                    ? `${quoi} ${resultat.charAt(0).toLowerCase()}${resultat.slice(1)}`
+                    : statut.startsWith("À compléter")
+                      ? `${quoi} à${statut.slice(1)}`
+                      : `${quoi} : ${statut.toLowerCase()}`}
                 </p>
                 <p className="text-second text-encre-2">{`Mise à jour ${relativeDateTime(d!.updated_at, jour)}`}</p>
               </>
@@ -991,7 +1034,7 @@ function LeLieu({ fiche, projectId }: { fiche: Fiche; projectId: string }) {
 }
 
 /** Détails de l'avis officiel : son titre, son numéro, la parcelle, les dates, la source, et l'ancienne fiche complète. */
-function DetailsAvis({ fiche, offre, jour, projectId }: { fiche: Fiche; offre: boolean; jour: string; projectId: string }) {
+function DetailsAvis({ fiche, offre, jour }: { fiche: Fiche; offre: boolean; jour: string }) {
   const { projet } = fiche;
   const detail = (projet.raw as Raw | null)?.detail;
   const reference = officialReference(projet);
@@ -1041,13 +1084,6 @@ function DetailsAvis({ fiche, offre, jour, projectId }: { fiche: Fiche; offre: b
               <ExternalLink aria-hidden className="size-5 stroke-2" />
               Avis officiel ({SOURCE_LABELS[projet.source]})<span className="sr-only"> (nouvel onglet)</span>
             </a>
-          )}
-          {/* Ce qui n'existe encore que sur l'ancienne fiche (dossier d'appel d'offres, aide au chiffrage) : un lien clair. */}
-          {offre && (
-            <Link href={`/projets/${projectId}?fiche=complete#dossier`} className="inline-flex min-h-12 items-center gap-2 text-courant font-bold text-action-texte hover:underline">
-              <FileText aria-hidden className="size-5 stroke-2" />
-              {fiche.dossier?.status === "done" ? "Fiche du dossier d'appel d'offres et aide au chiffrage" : "Déposer le dossier d'appel d'offres, aide au chiffrage"}
-            </Link>
           )}
         </div>
       </div>

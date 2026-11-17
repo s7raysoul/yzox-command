@@ -67,6 +67,8 @@ test("relance « sans réponse » : jamais pour une lettre par la poste, par té
 
 test("sendFollowUp : une relance d'une lettre postée est refusée avant tout envoi", async () => {
   const client = {
+    // La décision du Tri (tri_decision_de) : pas écarté.
+    rpc: async () => ({ data: [], error: null }),
     from: () => {
       const b = {
         select: () => b,

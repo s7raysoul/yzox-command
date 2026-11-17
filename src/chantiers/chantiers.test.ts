@@ -66,6 +66,7 @@ function ligne(extra: Partial<LigneChantier> = {}, listes: Liste[] = ["nouveau"]
     taille: null,
     logements: null,
     devis: null,
+    signeHt: null,
     lettre: null,
     entreprisesChantier: [],
     pertinenceMax: null,
@@ -141,6 +142,11 @@ test("contacté : ce qui est parti et quand, la relance ; devis : son état", ()
   // Lot 4 : une offre déposée attend la décision (jamais « Devis en cours »).
   assert.match(etatDevis({ ...devis("pret"), devis: null, sousEtat: "offre_deposee", entreLe: "2026-01-02T10:00:00Z" } as Parameters<typeof etatDevis>[0], JOUR).texte, /^Offre déposée le .+, en attente de la décision$/);
   assert.equal(etatDevis(devis("lu"), JOUR).texte, "Ouvert par le client");
+  // Lot 8 : une offre gagnée, une lettre signée sans devis (sous_etat « gagne ») : jamais « Devis en cours » dans Signé.
+  const gagne = (sorte: string) => ({ ...devis("pret"), etape: "signe", devis: null, sousEtat: "gagne", sorte, entreLe: "2026-01-02T10:00:00Z" }) as Parameters<typeof etatDevis>[0];
+  assert.match(etatDevis(gagne("appel_offres"), JOUR).texte, /^Offre gagnée/);
+  assert.match(etatDevis(gagne("enquete"), JOUR).texte, /^Signé/);
+  assert.equal(etatDevis(gagne("enquete"), JOUR).ton, "pret");
 });
 
 test("page d'un chantier : la phrase d'état, son titre court et sa progression", () => {

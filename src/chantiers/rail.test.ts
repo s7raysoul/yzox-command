@@ -316,3 +316,10 @@ test("devis sans chantier dont le titre redit le client : un titre de repli « D
   assert.equal(titreAffiche(lireLigne({ ...devis, titre: "[Essai] Salle de bains", titre_court: null })), "[Essai] Salle de bains");
   assert.equal(lireLigne({ ...devis, devis_numero: null, devis_statut: null }).titre, "Devis");
 });
+
+test("signe_ht (20261117460000) : lu comme devis_ht (nombre ou texte), nul s'il manque, abîmé refusé", () => {
+  assert.equal(lireLigne({ ...BRUTE, signe_ht: "85000.50" }).signeHt, 85000.5);
+  assert.equal(lireLigne({ ...BRUTE, signe_ht: 12 }).signeHt, 12);
+  assert.equal(lireLigne(BRUTE).signeHt, null);
+  assert.throws(() => lireLigne({ ...BRUTE, signe_ht: "abc" }), /montant abîmé/);
+});

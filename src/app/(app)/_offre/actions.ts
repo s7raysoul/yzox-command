@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { sansRelanceApresDepot } from "@/followups/ecarter";
 import { requireUser } from "@/lib/auth";
 import { UUID_RE, isIsoDay } from "@/lib/validation";
 
@@ -51,6 +52,8 @@ export async function deposerOffre(draftId: string, par: string, manques: { prix
   const { supabase } = await requireUser();
   const { data, error } = await supabase.rpc("offre_deposer", { p_draft: draftId, p_par: par, ...(propres && (propres.prix > 0 || propres.pieces.length > 0) ? { p_manques: propres } : {}) });
   if (error) return { error: phrase(error.code, error.message, "depot") };
+  // Déposée : plus de date de relance (aucune relance ne se propose pour une offre ; elle resterait « à relancer » pour rien).
+  await sansRelanceApresDepot(supabase, draftId);
   const { data: d } = await supabase.from("offer_drafts").select("project_id").eq("id", draftId).maybeSingle();
   revaliderOffre(d?.project_id);
   const deja = (data as { deja?: boolean } | null)?.deja === true;

@@ -100,7 +100,8 @@ export async function lireFiche(id: string, entreprise?: string | null) {
       .limit(100),
     lireDecision(supabase, id, entreprise),
     supabase.from("project_contacts").select("id, status, sent_at, sent_via, company_ids, channel, recipient_kind, recipient_name, recipient_email, recipient_phone, recipient_address").eq("project_id", id).maybeSingle(),
-    supabase.from("tender_dossiers").select("status, updated_at").eq("project_id", id).maybeSingle(),
+    // Lot 8 : la lecture du dossier (fiche et fichiers), pour « Le dossier d'appel d'offres » de la page du chantier.
+    supabase.from("tender_dossiers").select("status, updated_at, error, extraction, files").eq("project_id", id).maybeSingle(),
     // L'architecte connu (sa fiche) : e-mail et téléphone trouvés, s'il y en a.
     lireProjet(id).then(async (p) =>
       p?.architect_id ? (await supabase.from("architects").select("id, name, address, email, phone").eq("id", p.architect_id).maybeSingle()).data : null,

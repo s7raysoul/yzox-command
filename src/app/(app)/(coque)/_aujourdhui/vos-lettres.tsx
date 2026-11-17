@@ -2,7 +2,7 @@ import { FileText, Mail, MailQuestion, Printer, Repeat, type LucideIcon } from "
 import { Fragment } from "react";
 import { Carte } from "@/kit/carte";
 import { Ligne } from "@/kit/ligne";
-import { commentPart, detailFamille, estDernierEchec, lienFamille, parFamille, titreFamille, type Famille, type LigneLettres } from "@/lettres/vos-lettres";
+import { commentPart, detailFamille, estDernierEchec, lienFamille, nombreDeLettresEtOffres, parFamille, titreFamille, type Famille, type LigneLettres } from "@/lettres/vos-lettres";
 import { RelancerChiffrage } from "./relancer-chiffrage";
 import { Pastille } from "@/kit/pastille";
 
@@ -40,7 +40,7 @@ export function CarteVosLettres({ lignes, jour }: { lignes: LigneLettres[] | nul
     );
   }
   return (
-    <Carte titre="Vos lettres et offres" compteur={lignes.length} className="[&>[data-ligne]+[data-ligne]]:border-t [&>[data-ligne]+[data-ligne]]:border-filet">
+    <Carte titre="Vos lettres et offres" compteur={nombreDeLettresEtOffres(lignes)} className="[&>[data-ligne]+[data-ligne]]:border-t [&>[data-ligne]+[data-ligne]]:border-filet">
       {familles.map(({ famille, lignes: l }) => {
         const Icone = ICONES[famille];
         // Une seule offre dont le dernier chiffrage a échoué : le geste sous sa ligne (la raison est dans la ligne).

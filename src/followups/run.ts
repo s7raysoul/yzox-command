@@ -177,6 +177,9 @@ export async function runFollowUps(admin: Admin) {
               { draft_id: draft.id, reason, ...text, recipient_email: draft.recipient_email },
               { onConflict: "draft_id,reason", ignoreDuplicates: true },
             );
+            // Signée, gagnée ou perdue entre la lecture et l'écriture : la base refuse la relance (55000, 20261117460000) ; ce
+            // n'est pas une erreur, il n'y a plus rien à relancer.
+            if (insertError?.code === "55000") continue;
             if (insertError) throw new Error("Enregistrement de la relance impossible.");
           }
           created++;
