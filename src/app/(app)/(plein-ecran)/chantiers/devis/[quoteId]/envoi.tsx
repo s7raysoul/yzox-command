@@ -6,7 +6,7 @@ import { useEffect, useId, useState, useTransition } from "react";
 import { remettreLeDevisEnCours, abandonnerLEnvoi, abandonnerUnDevisEnvoye, redonnerLeLien, confirmerLaReponse, renvoyerLaReponse, abandonnerLaReponse, lireLAdresseDeLaReponse, marquerQuestionTraitee, rouvrirLaQuestion, preparerLaReponse, repondreAuClient, annulerLAbandonDuDevis, confirmerLEnvoi, donnerLePrix, faireUneOption, renvoyerLeDevis, retirerLePoste } from "@/app/(app)/_devis/actions";
 import { markQuoteSentAction, sendQuoteAction, shareQuoteAction } from "@/app/(app)/_devis/devis-actions";
 import { confirmFollowUpAction, ignoreFollowUp, markFollowUpSent, resendFollowUpAction, saveFollowUp, sendFollowUpAction } from "@/app/(app)/_lettres/relance-actions";
-import { refusDuDestinataire, titreDeLaRelance, VueRelance, type EtapeRelance, type ValeursRelance } from "./relance-vue";
+import { cleDeLaRelance, RELANCE_CHANGEE, refusDuDestinataire, relanceChangee, titreDeLaRelance, valeursDuServeur, VueRelance, type EtapeRelance, type ValeursRelance } from "./relance-vue";
 import { longDate, longDateTime } from "@/lib/format";
 import { Bouton, BoutonLien } from "@/kit/bouton";
 import { Carte } from "@/kit/carte";
@@ -687,13 +687,19 @@ export function CarteChezLeClient({
 export function PanneauRelance({ ouvert, onFermer, relance, apres }: { ouvert: boolean; onFermer: () => void; relance: NonNullable<EnvoiServeur["relance"]>; apres: (message: string) => void }) {
   const router = useRouter();
   const montrer = useMessage();
-  const depart = { destinataire: relance.destinataire ?? "", objet: relance.objet, texte: relance.message };
+  const depart = valeursDuServeur(relance);
+  const cleServeur = cleDeLaRelance(depart);
   const [etape, setEtapeBrute] = useState<EtapeRelance>("lire");
   // « Envoyer » confirmé depuis la correction : la version corrigée s'enregistre puis part (saveFollowUp, intent=send).
   const [depuisCorrection, setDepuisCorrection] = useState(false);
   const [valeurs, setValeurs] = useState<ValeursRelance>(depart);
-  // La correction enregistrée, lue en attendant la page relue (le panneau repart alors de la relance du serveur).
-  const [enregistre, setEnregistre] = useState<ValeursRelance | null>(null);
+  // La correction enregistrée, lue en attendant la page relue : tant que la relance du serveur est celle d'avant
+  // l'enregistrement (avant) ; dès que la page relue apporte la nouvelle, c'est elle qui se lit.
+  const [enregistre, setEnregistre] = useState<{ valeurs: ValeursRelance; avant: string } | null>(null);
+  const enAttente = enregistre !== null && enregistre.avant === cleServeur;
+  const lues = enAttente ? enregistre.valeurs : depart;
+  // La relance lue au début de la correction : si le serveur en apporte une autre pendant la saisie, on le dit avant d'écrire.
+  const [base, setBase] = useState<string | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   const [enCours, demarrer] = useTransition();
 
@@ -706,7 +712,11 @@ export function PanneauRelance({ ouvert, onFermer, relance, apres }: { ouvert: b
     }
     // « Pas maintenant » après « Enregistrer et envoyer » : retour à la correction, rien de perdu.
     if (e === "lire" && etape === "confirmer_envoi" && depuisCorrection) return setEtapeBrute("corriger");
-    if (e === "corriger") setValeurs(enregistre ?? depart);
+    if (e === "corriger") {
+      setValeurs(lues);
+      setBase(cleServeur);
+    }
+    if (e === "lire" && etape === "corriger") setBase(null);
     setEtapeBrute(e);
   }
 
@@ -723,6 +733,12 @@ export function PanneauRelance({ ouvert, onFermer, relance, apres }: { ouvert: b
       setEtapeBrute("corriger");
       return setErreur(refus);
     }
+    // Changée sur le serveur pendant la saisie : rien n'est écrasé sans le dire ; la saisie reste, un second appui la garde.
+    if (relanceChangee(base, depart)) {
+      setBase(cleServeur);
+      setEtapeBrute("corriger");
+      return setErreur(RELANCE_CHANGEE);
+    }
     const form = new FormData();
     form.set("recipient_email", valeurs.destinataire.trim());
     form.set("subject", valeurs.objet);
@@ -733,7 +749,10 @@ export function PanneauRelance({ ouvert, onFermer, relance, apres }: { ouvert: b
       const r = await auReseau(() => saveFollowUp(relance.id, null, form), envoyer ? SANS_RESEAU_ENVOI : "Pas de réseau : rien n'a été enregistré. Réessayez.");
       if (envoyer) return fin(r, "La relance est partie.");
       if (r?.error) return setErreur(r.error);
-      setEnregistre({ ...valeurs, destinataire: valeurs.destinataire.trim() });
+      const gardees = { ...valeurs, destinataire: valeurs.destinataire.trim() };
+      // Rien de changé : la page relue ne changera rien non plus (pas d'attente).
+      setEnregistre(cleDeLaRelance(gardees) === cleServeur ? null : { valeurs: gardees, avant: cleServeur });
+      setBase(null);
       setEtapeBrute("lire");
       montrer("Relance corrigée : elle est gardée telle quelle.");
       router.refresh();
@@ -744,14 +763,14 @@ export function PanneauRelance({ ouvert, onFermer, relance, apres }: { ouvert: b
     demarrer(async () => fin(await auReseau(action, coupure), reussite));
 
   return (
-    <Panneau ouvert={ouvert} onFermer={onFermer} verrouille={enCours} titre={titreDeLaRelance(etape, relance.enSuspens)} intro={(enregistre?.destinataire ?? relance.destinataire) ? `À ${enregistre?.destinataire ?? relance.destinataire}` : undefined}>
+    <Panneau ouvert={ouvert} onFermer={onFermer} verrouille={enCours} titre={titreDeLaRelance(etape, relance.enSuspens)} intro={lues.destinataire ? `À ${lues.destinataire}` : undefined}>
       <VueRelance
-        relance={enregistre ? { ...relance, destinataire: enregistre.destinataire || null } : relance}
+        relance={enAttente ? { ...relance, destinataire: lues.destinataire || null } : relance}
         etape={etape}
-        valeurs={etape === "corriger" || (etape === "confirmer_envoi" && depuisCorrection) ? valeurs : (enregistre ?? depart)}
+        valeurs={etape === "corriger" || (etape === "confirmer_envoi" && depuisCorrection) ? valeurs : lues}
         erreur={erreur}
         enCours={enCours}
-        enAttente={enregistre !== null}
+        enAttente={enAttente}
         onValeurs={setValeurs}
         onEtape={setEtape}
         onEnregistrer={enregistrer}

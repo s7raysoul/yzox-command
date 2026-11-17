@@ -29,6 +29,23 @@ export function gesteDeLaRelanceDuDevis(r: Pick<RelanceDuDevis, "destinataire" |
 
 export type ValeursRelance = { destinataire: string; objet: string; texte: string };
 
+/** Ce qui identifie le contenu d'une relance (pour voir qu'elle a changé sur le serveur pendant une correction). */
+export const cleDeLaRelance = (v: ValeursRelance) => [v.destinataire.trim(), v.objet.trim(), v.texte.trim()].join("\u0000");
+
+/** Les valeurs d'une relance du serveur. */
+export const valeursDuServeur = (r: Pick<RelanceDuDevis, "destinataire" | "objet" | "message">): ValeursRelance => ({ destinataire: r.destinataire ?? "", objet: r.objet, texte: r.message });
+
+/**
+ * La relance a changé sur le serveur depuis le début de la correction (reproposée le matin, corrigée dans un autre onglet) :
+ * on ne l'écrase pas sans le dire. `base` : la relance lue au début de la correction ; null : pas de correction en cours.
+ */
+export function relanceChangee(base: string | null, actuelle: ValeursRelance): boolean {
+  return base !== null && base !== cleDeLaRelance(actuelle);
+}
+
+export const RELANCE_CHANGEE =
+  "La relance a changé entre-temps (reproposée, ou corrigée ailleurs) : votre saisie est gardée ci-dessous. Relisez-la, puis enregistrez de nouveau pour garder la vôtre.";
+
 /** Le titre du panneau pour chaque étape. */
 export function titreDeLaRelance(etape: EtapeRelance, enSuspens: boolean): string {
   if (enSuspens) return etape === "confirmer_renvoi" ? "Renvoyer la relance ?" : "La relance est-elle partie ?";

@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { avisDuLien, ECARTER_RIEN_NE_PART, gesteDeLaRelanceDuDevis, LIEN_RETIRE, refusDuDestinataire, remettreLeLien, phraseDeLEnvoi, RENVOI_DOUBLE, REPERE_DU_LIEN, titreDeLaRelance, VueRelance, type EtapeRelance, type RelanceDuDevis } from "./relance-vue";
+import { avisDuLien, cleDeLaRelance, ECARTER_RIEN_NE_PART, RELANCE_CHANGEE, relanceChangee, valeursDuServeur, gesteDeLaRelanceDuDevis, LIEN_RETIRE, refusDuDestinataire, remettreLeLien, phraseDeLEnvoi, RENVOI_DOUBLE, REPERE_DU_LIEN, titreDeLaRelance, VueRelance, type EtapeRelance, type RelanceDuDevis } from "./relance-vue";
 
 // La relance d'un devis se relit, se corrige et se valide sur sa page (plus besoin d'« À valider ») : chaque étape se rend
 // sans navigateur, et rien ne part sans un geste confirmé.
@@ -181,9 +181,9 @@ test("le panneau du devis : les actions des relances (nouvel endroit), la correc
   assert.match(panneau, /resendFollowUpAction\(relance\.id\), "Relance renvoyée\.", SANS_RESEAU_ENVOI\)/);
   // Un refus du serveur reste dans le panneau, tel quel.
   assert.match(panneau, /if \(r\?\.error\) return setErreur\(r\.error\);/);
-  // La page relue après une correction : le panneau repart de ce que garde le serveur.
+  // Un panneau par relance : la page relue ne le remonte pas (une correction en cours reste à l'écran).
   const ecran = readFileSync(fileURLToPath(new URL("./ecran-devis.tsx", import.meta.url)), "utf8");
-  assert.match(ecran, /key=\{`\$\{envoi\.relance\.id\}:\$\{envoi\.relance\.objet\}:\$\{envoi\.relance\.message\}:\$\{envoi\.relance\.destinataire \?\? ""\}`\}/);
+  assert.match(ecran, /<PanneauRelance\n\s*key=\{envoi\.relance\.id\}/);
 });
 
 test("la page lit pour la relance ce que lisait « À valider » : signature, envoi réglé, lien de la messagerie, crochets", () => {
@@ -275,4 +275,25 @@ test("le repère du lien effacé dans la correction : « Le lien du devis ne ser
   };
   trouver(el)?.props.onClick?.();
   assert.equal(remis, "Bonjour\n\n[lien d'acceptation]");
+});
+
+test("la relance change sur le serveur pendant une correction : la saisie reste, on le dit à l'enregistrement, rien n'est écrasé sans un second appui", () => {
+  const avant = valeursDuServeur(relance());
+  const base = cleDeLaRelance(avant);
+  assert.equal(relanceChangee(null, avant), false, "pas de correction en cours");
+  assert.equal(relanceChangee(base, avant), false);
+  assert.equal(relanceChangee(base, { ...avant, texte: `${avant.texte}  ` }), false, "des espaces au bout ne comptent pas");
+  assert.equal(relanceChangee(base, { ...avant, texte: "Le texte reproposé ce matin" }), true);
+  assert.equal(relanceChangee(base, { ...avant, destinataire: "autre@client.ch" }), true);
+  assert.match(RELANCE_CHANGEE, /votre saisie est gardée ci-dessous/);
+
+  const envoi = readFileSync(fileURLToPath(new URL("./envoi.tsx", import.meta.url)), "utf8");
+  const panneau = envoi.slice(envoi.indexOf("export function PanneauRelance("), envoi.indexOf("/** Ouvert d'office sur la manière du dernier envoi"));
+  // La relance lue au début de la correction ; vérifiée avant d'écrire, l'étape reste la correction, la saisie aussi.
+  assert.match(panneau, /if \(e === "corriger"\) \{\n\s*setValeurs\(lues\);\n\s*setBase\(cleServeur\);/);
+  const enregistrer = panneau.slice(panneau.indexOf("function enregistrer("), panneau.indexOf("saveFollowUp(relance.id"));
+  assert.match(enregistrer, /if \(relanceChangee\(base, depart\)\) \{\n\s*setBase\(cleServeur\);\n\s*setEtapeBrute\("corriger"\);\n\s*return setErreur\(RELANCE_CHANGEE\);/);
+  assert.doesNotMatch(enregistrer.slice(enregistrer.indexOf("relanceChangee")), /setValeurs\(/, "la saisie n'est pas remplacée");
+  // Après l'enregistrement : la correction se lit tant que la page relue n'a pas apporté la nouvelle relance.
+  assert.match(panneau, /const enAttente = enregistre !== null && enregistre\.avant === cleServeur;/);
 });

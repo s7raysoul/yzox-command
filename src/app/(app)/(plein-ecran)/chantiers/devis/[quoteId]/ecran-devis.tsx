@@ -1133,10 +1133,11 @@ export function EcranDevis({
           }}
         />
       )}
-      {/* Une relance corrigée puis relue par la page repart de ce que garde le serveur (la clé change avec son texte). */}
+      {/* Une seule relance par panneau (sa clé) : une correction en cours n'est jamais remise à zéro par la page relue ;
+          le panneau suit la relance du serveur et dit, à l'enregistrement, si elle a changé entre-temps. */}
       {envoi.relance && (
         <PanneauRelance
-          key={`${envoi.relance.id}:${envoi.relance.objet}:${envoi.relance.message}:${envoi.relance.destinataire ?? ""}`}
+          key={envoi.relance.id}
           ouvert={panneau === "relance"}
           onFermer={() => setPanneau(null)}
           relance={envoi.relance}
