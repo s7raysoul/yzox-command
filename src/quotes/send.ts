@@ -29,7 +29,8 @@ import { buildQuotePdf } from "./pdf";
 import { storeSentPresign } from "./presign";
 import { storeAcceptToken } from "./signals";
 import { decryptSecret, encryptSecret } from "@/lib/crypto";
-import { avecLeLien, sansLeLien } from "./lien-reserve";
+import { sansLeLien } from "./lien-reserve";
+import { reservationDeLaLigne } from "./reservation-lue";
 import { resolveQuoteSite } from "./site";
 
 // Envoi d'un devis sur plans au client, par e-mail, par un lien de signature que le patron partage lui-même, ou remis en
@@ -143,48 +144,22 @@ async function recordSent(
   return null;
 }
 
-/** Octets d'une colonne bytea, renvoyée par l'API en hexadécimal (« \\x2550… »). */
-function octets(hex: string) {
-  return Buffer.from(hex.replace(/^\\x/, ""), "hex");
-}
-
-/** Réservation lue en base (clé de service). */
+/** Réservation lue en base (clé de service) : reservation-lue.ts décide ce que vaut chaque ligne. */
 async function lireReservation(admin: SupabaseClient<Database>, quoteId: string): Promise<Reservation | null> {
   const { data } = await admin.from("quote_send_reservations").select("*").eq("quote_id", quoteId).maybeSingle();
   if (!data) return null;
-  const canal = ((data as { channel?: string }).channel ?? "email") as Reservation["canal"];
-  if (canal !== "email") {
-    // Verrou d'un lien à partager ou d'une remise en main propre (formes-base.md q) : rien d'un e-mail à relire.
-    return { reservedAt: data.reserved_at, datedAt: data.dated_at ?? data.reserved_at, version: data.version, canal, recipient: "", subject: "", text: "", html: "", acceptTokenHash: "", tokenEncrypted: "", acceptUntil: "", pdf: Buffer.alloc(0), fileName: "", presign: null };
-  }
   // Le message est gardé sans le lien du client (formes-base.md o) : le lien est refait depuis le jeton chiffré. Impossible à
   // refaire (clé changée) : le repère reste, et « Renvoyer » refuse de partir (envoi-reserve.ts, lienManquant).
   let lien: string | null = null;
-  try {
-    const { data: q } = await admin.from("quotes").select("company_id").eq("id", quoteId).maybeSingle();
-    if (q) lien = await adresseDuDevis(q.company_id, decryptSecret(data.token_encrypted));
-  } catch (e) {
-    console.error(`Devis ${quoteId} : lien du client impossible à refaire pour l'envoi réservé`, (e as Error).message);
+  if (data.channel === "email" && data.token_encrypted) {
+    try {
+      const { data: q } = await admin.from("quotes").select("company_id").eq("id", quoteId).maybeSingle();
+      if (q) lien = await adresseDuDevis(q.company_id, decryptSecret(data.token_encrypted));
+    } catch (e) {
+      console.error(`Devis ${quoteId} : lien du client impossible à refaire pour l'envoi réservé`, (e as Error).message);
+    }
   }
-  return {
-    canal,
-    reservedAt: data.reserved_at,
-    datedAt: data.dated_at ?? data.reserved_at,
-    version: data.version,
-    recipient: data.recipient,
-    subject: data.subject,
-    text: lien ? avecLeLien(data.text_body, lien) : data.text_body,
-    html: lien ? avecLeLien(data.html_body, lien) : data.html_body,
-    acceptTokenHash: data.accept_token_hash,
-    tokenEncrypted: data.token_encrypted,
-    acceptUntil: data.accept_until,
-    pdf: octets(data.pdf),
-    fileName: data.file_name,
-    presign:
-      data.presign_png && data.presign_name && data.presign_at
-        ? { png: octets(data.presign_png), name: data.presign_name, role: data.presign_role, at: data.presign_at }
-        : null,
-  };
+  return reservationDeLaLigne(data, lien);
 }
 
 /** La base de l'envoi réservé (src/quotes/envoi-reserve.ts), avec la clé de service. */
