@@ -118,7 +118,8 @@ export async function lettresDuPdf(
       refusees.push({ id: c.id, raison: crochets });
       continue;
     }
-    sortie.push({ company: c.companies, name: c.recipient_name, address: c.recipient_address, posteeLe: c.status === "envoye" ? (c.sent_at ?? null) : null, communes: communeDe(c.projects), texte });
+    // Déjà posté (une réimpression) : comme la lettre par entreprise, il ressort tel qu'il est parti (sa politesse comprise).
+    sortie.push({ company: c.companies, name: c.recipient_name, address: c.recipient_address, partie: c.status === "envoye", posteeLe: c.status === "envoye" ? (c.sent_at ?? null) : null, communes: communeDe(c.projects), texte });
   }
   for (const d of parEntreprise) {
     const raison = verdicts.get(d.id) ?? (dejaDansUnCommun(d.project_id, d.company_id) ? "Un message commun de ce chantier est déjà dans ce courrier." : null);

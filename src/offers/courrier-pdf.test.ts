@@ -171,3 +171,9 @@ test("tour 14, point 2 : une lettre déjà postée se réimprime datée du jour 
   // Le jour de Zurich : postée le 4 à 23 h 30 en Suisse (22 h 30 UTC), la lettre dit le 4.
   assert.equal(lieu(r.lettres[2], dateDeLaLettre({ posteeLe: "2026-11-04T22:30:00Z" }, le17)), "Bulle, le 4 novembre 2026");
 });
+
+test("relecture finale, point 2 : un message commun déjà posté se réimprime comme il est parti (partie) ; à imprimer, non", async () => {
+  const tables = { project_contacts: [commun("m1", { status: "envoye", sent_at: "2026-11-05T09:00:00Z" }), commun("m2", { status: "a_imprimer", project_id: "p-m2" })], offer_drafts: [] };
+  const r = await lettresDuPdf(fauxClient(tables), ["m1", "m2"], []);
+  assert.deepEqual(r.lettres.map((l) => [l.texte, l.partie]), [["(Essai) Message m1", true], ["(Essai) Message m2", false]]);
+});
