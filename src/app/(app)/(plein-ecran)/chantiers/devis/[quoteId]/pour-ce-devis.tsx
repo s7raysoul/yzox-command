@@ -22,6 +22,9 @@ import type { DevisServeur } from "./types";
 
 export type Executer = (action: (confirme: boolean) => Promise<ResultatDevis>, succes: (r: ResultatDevis) => void) => Promise<string | null>;
 
+/** La règle décidée par le patron (17.11.2026) pour un rabais en pour cent et les options. */
+export const RABAIS_ET_OPTIONS = "Un rabais en pour cent s'applique aussi aux options que le client coche ; c'est écrit sur son devis.";
+
 const PUCE = "min-h-12 rounded-full px-4 text-courant font-semibold";
 const RABAIS = ["3", "5", "10"] as const;
 
@@ -198,7 +201,8 @@ export function PanneauPourCeDevis({
           )}
           {sorte === "pourcent" && options && (
             <p className="mx-1 mt-1.5 text-second text-encre-2">
-              Un rabais en pour cent porte aussi sur les options que le client coche en signant. À vous de dire si cela vous convient.
+              {/* Décision du patron (17.11.2026) : la règle, dite telle quelle ; elle est écrite aussi sur le devis du client. */}
+              {RABAIS_ET_OPTIONS}
             </p>
           )}
         </fieldset>

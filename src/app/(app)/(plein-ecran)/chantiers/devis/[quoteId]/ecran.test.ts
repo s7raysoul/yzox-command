@@ -289,3 +289,10 @@ test("« Remis en main propre » reste proposé quand l'e-mail de l'entreprise e
   assert.match(envoi, /const r = await auReseau\(\(\) => markQuoteSentAction\(devis\.id, version\(\)\), SANS_RESEAU_ENVOI\);\n\s*gerer\(r,/);
   assert.match(ecran, /key=\{email\.ouverture\}/);
 });
+
+test("« Pour ce devis » : un rabais en pour cent vaut aussi pour les options cochées, la règle est dite (décision du 17.11.2026)", () => {
+  const pour = readFileSync(fileURLToPath(new URL("./pour-ce-devis.tsx", import.meta.url)), "utf8");
+  assert.match(pour, /export const RABAIS_ET_OPTIONS = "Un rabais en pour cent s'applique aussi aux options que le client coche ; c'est écrit sur son devis\.";/);
+  assert.match(pour, /\{sorte === "pourcent" && options && \(\n\s*<p[^>]*>\n[^\n]*\n\s*\{RABAIS_ET_OPTIONS\}/);
+  assert.doesNotMatch(pour, /À vous de dire si cela vous convient/);
+});
