@@ -39,6 +39,8 @@ export type LettreAImprimer = {
   civilite?: string | null;
   /** Déjà postée (une réimpression) : la formule d'appel d'avant, la lettre sort telle qu'elle est partie. */
   partie?: boolean;
+  /** Déjà postée : la date du jour où elle est partie (sent_at), celle que la lettre réimprimée porte ; null sinon. */
+  posteeLe?: string | null;
   /** La commune du chantier : jamais prise pour le nom du destinataire dans « Monsieur X, ». */
   communes?: string[];
   texte: string;
@@ -68,7 +70,7 @@ export async function lettresDuPdf(
     ids.length > 0
       ? supabase
           .from("project_contacts")
-          .select(`id, status, project_id, company_ids, recipient_name, recipient_address, content, projects(commune), ${SOCIETE}`)
+          .select(`id, status, sent_at, project_id, company_ids, recipient_name, recipient_address, content, projects(commune), ${SOCIETE}`)
           .in("id", [...ids])
           .in("status", PRINTABLE)
       : Promise.resolve({ data: [], error: null }),
@@ -116,7 +118,7 @@ export async function lettresDuPdf(
       refusees.push({ id: c.id, raison: crochets });
       continue;
     }
-    sortie.push({ company: c.companies, name: c.recipient_name, address: c.recipient_address, communes: communeDe(c.projects), texte });
+    sortie.push({ company: c.companies, name: c.recipient_name, address: c.recipient_address, posteeLe: c.status === "envoye" ? (c.sent_at ?? null) : null, communes: communeDe(c.projects), texte });
   }
   for (const d of parEntreprise) {
     const raison = verdicts.get(d.id) ?? (dejaDansUnCommun(d.project_id, d.company_id) ? "Un message commun de ce chantier est déjà dans ce courrier." : null);
@@ -132,9 +134,19 @@ export async function lettresDuPdf(
       address: d.recipient_address,
       civilite: civilites.get(d.id) ?? null,
       partie: d.status === "envoye" || Boolean(d.sent_at),
+      posteeLe: d.status === "envoye" ? (d.sent_at ?? null) : null,
       communes: communeDe(d.projects),
       texte,
     });
   }
   return { lettres: sortie, refusees };
+}
+
+/**
+ * La date que porte la lettre (« Fribourg, le … ») : une lettre déjà postée ressort telle qu'elle est partie, datée du jour où
+ * elle a été postée ; une lettre à poster porte la date du jour. Une date de poste illisible : la date du jour.
+ */
+export function dateDeLaLettre(lettre: Pick<LettreAImprimer, "posteeLe">, maintenant: Date): Date {
+  const le = lettre.posteeLe ? new Date(lettre.posteeLe) : null;
+  return le && !Number.isNaN(le.getTime()) ? le : maintenant;
 }

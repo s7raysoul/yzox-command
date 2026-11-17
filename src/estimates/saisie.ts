@@ -32,16 +32,25 @@ export function lirePrixSaisis(
     if (!nom.startsWith("price_")) continue;
     const i = indices.get(nom.slice("price_".length));
     if (i === undefined || typeof valeur !== "string") return { error: CHIFFRAGE_REFAIT };
-    const p = positions[i];
-    const label = p.position ?? `ligne ${p.row}`;
-    const price = parseSwissNumber(valeur);
-    if (price !== null && (Number.isNaN(price) || price < 0 || price > PRIX_MAX)) {
-      return { error: `Prix invalide pour la position ${label} : indiquez un montant en CHF, par exemple 45.50.` };
-    }
-    if (price !== null && prixExact(price) !== price) {
-      return { error: `Prix de la position ${label} : 4 décimales au plus (par exemple 0.0245).` };
-    }
-    prices.set(i, price);
+    const lu = lirePrix(positions[i], valeur);
+    if ("error" in lu) return lu;
+    prices.set(i, lu.prix);
   }
   return { prices };
+}
+
+/**
+ * Un prix saisi pour un poste : null pour une case vide ; sinon un montant en CHF, positif, 4 décimales au plus. La même règle
+ * pour le formulaire entier (lirePrixSaisis) et pour un prix gardé en quittant sa case (enregistrerUnPrix).
+ */
+export function lirePrix(p: Pick<EstimatePosition, "position" | "row">, valeur: string): { prix: number | null } | { error: string } {
+  const label = p.position ?? `ligne ${p.row}`;
+  const price = parseSwissNumber(valeur);
+  if (price !== null && (Number.isNaN(price) || price < 0 || price > PRIX_MAX)) {
+    return { error: `Prix invalide pour la position ${label} : indiquez un montant en CHF, par exemple 45.50.` };
+  }
+  if (price !== null && prixExact(price) !== price) {
+    return { error: `Prix de la position ${label} : 4 décimales au plus (par exemple 0.0245).` };
+  }
+  return { prix: price };
 }

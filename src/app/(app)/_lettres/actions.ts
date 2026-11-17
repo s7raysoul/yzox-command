@@ -16,6 +16,16 @@ import { REECRITE, lireReecriture } from "@/offers/reecriture";
 import type { EtatLu } from "@/offers/etat-lu";
 import { corrigerDestinataire, type SaisieDestinataire } from "@/offers/destinataire";
 import { bornesRelance, dateEncorePrevue, relanceDetaillee } from "@/offers/relance";
+import {
+  lireRelancePostale,
+  modifierRelancePostale,
+  preparerDeuxiemeLettre,
+  relancePostee,
+  retirerRelancePostale,
+  RELANCE_INTROUVABLE,
+  type ModifsRelance,
+  type RelanceLue,
+} from "@/offers/relance-postale-serveur";
 
 // Les actions serveur du lot 4 (la lettre et l'offre), appelées par les écrans du designer. Chacune vérifie la session et ses
 // paramètres, appelle un module sans Next (testé avec un faux client), puis revalide. Rien n'est envoyé à un tiers ici.
@@ -233,4 +243,58 @@ export async function lireReecritureDeLaLettre(draftId: string): Promise<{ texte
   const { supabase } = await requireUser();
   const r = await lireReecriture(supabase, draftId);
   return r ? { texte: REECRITE, le: r.le } : null;
+}
+
+// La deuxième lettre par la poste (décision du patron, 17.11.2026) : un modèle fixe, sans IA, relu avant d'imprimer. Rien n'est
+// préparé tout seul : seulement « Lui écrire une deuxième lettre ». Elle s'imprime avec le courrier (lienDImpressionRelance),
+// puis « Oui, postée ». Jamais d'envoi : la poste, c'est le patron.
+
+/** « Lui écrire une deuxième lettre » pour une lettre partie par la poste : prépare la relance d'après le modèle ; rend son id. */
+export async function preparerDeuxiemeLettreAction(draftId: string): Promise<{ id: string } | { error: string }> {
+  const { supabase } = await requireUser();
+  if (typeof draftId !== "string" || !UUID_RE.test(draftId)) return { error: "Lettre introuvable : rechargez la page." };
+  const r = await preparerDeuxiemeLettre(supabase, draftId);
+  if (!("error" in r)) revaliderLettres();
+  return r;
+}
+
+/** La deuxième lettre à relire : la relance, son aperçu (civilité appliquée), ses passages, prête ou non, la relance proposée. */
+export async function lireDeuxiemeLettre(relanceId: string): Promise<RelanceLue | { error: string }> {
+  const { supabase } = await requireUser();
+  if (typeof relanceId !== "string" || !UUID_RE.test(relanceId)) return { error: RELANCE_INTROUVABLE };
+  return lireRelancePostale(supabase, relanceId);
+}
+
+/** Enregistrer le texte retouché (ou l'objet, ou le destinataire de la relance seule) ; elle repasse « à imprimer ». */
+export async function enregistrerDeuxiemeLettre(relanceId: string, modifs: ModifsRelance): Promise<{ imprimeeLe: string | null } | { error: string }> {
+  const { supabase } = await requireUser();
+  if (typeof relanceId !== "string" || !UUID_RE.test(relanceId)) return { error: RELANCE_INTROUVABLE };
+  const r = await modifierRelancePostale(supabase, relanceId, modifs);
+  if (!("error" in r)) revaliderLettres();
+  return r;
+}
+
+/** Le lien du PDF à imprimer (le même que le courrier à poster). */
+export async function lienDImpressionRelance(relanceId: string): Promise<{ href: string } | { error: string }> {
+  await requireUser();
+  if (typeof relanceId !== "string" || !UUID_RE.test(relanceId)) return { error: RELANCE_INTROUVABLE };
+  return { href: `/api/courrier?relances=${relanceId}` };
+}
+
+/** « Oui, postée » : la date de la prochaine relance choisie (« AAAA-MM-JJ »), ou null pour celle proposée (prochaineProposee). */
+export async function deuxiemeLettrePostee(relanceId: string, prochaine: string | null = null): Promise<{ posteeLe: string; prochaineRelanceLe: string | null } | { error: string }> {
+  const { supabase } = await requireUser();
+  if (typeof relanceId !== "string" || !UUID_RE.test(relanceId)) return { error: RELANCE_INTROUVABLE };
+  const r = await relancePostee(supabase, relanceId, prochaine);
+  if (!("error" in r)) revaliderLettres();
+  return r;
+}
+
+/** Annuler la deuxième lettre tant qu'elle n'est pas postée (elle est retirée). */
+export async function annulerDeuxiemeLettre(relanceId: string): Promise<{ retiree: boolean } | { error: string }> {
+  const { supabase } = await requireUser();
+  if (typeof relanceId !== "string" || !UUID_RE.test(relanceId)) return { error: RELANCE_INTROUVABLE };
+  const r = await retirerRelancePostale(supabase, relanceId);
+  if (!("error" in r)) revaliderLettres();
+  return r;
 }
