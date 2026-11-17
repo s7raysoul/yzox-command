@@ -98,6 +98,14 @@ exception when others then
 end;
 $f$;
 
+-- Les fonctions du schéma public qui lèvent encore un refus en 5xx (55000 / P0002), sous toutes ses écritures (la même
+-- expression que la garde de la migration et que l'outil).
+create function pg_temp.refus_en_5xx() returns table(fn text) language sql stable as $f$
+  select p.oid::regprocedure::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+  where n.nspname = 'public' and p.prosrc ~* 'errcode\s*=\s*''(55000|P0002|object_not_in_prerequisite_state|no_data_found)''|raise\s+(exception\s+)?sqlstate\s+''(55000|P0002)''|raise\s+(exception\s+)?(object_not_in_prerequisite_state|no_data_found)\M'
+  order by 1
+$f$;
+
 do $$
 declare
   v_detail text;
@@ -125,9 +133,9 @@ begin
   assert (select not prosecdef and proconfig @> array['search_path=""'] from pg_proc where oid = 'public.refuser(text, text, integer)'::regprocedure),
     'refuser : droits de l''appelant, search_path vide';
 
-  -- Plus aucun refus 55000 / P0002 hors de refuser dans le schéma public (un refus ajouté de travers fait échouer ce test).
-  for r in select p.oid::regprocedure::text as fn from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-           where n.nspname = 'public' and p.prosrc ~* 'errcode\s*=\s*''(55000|P0002)''' loop
+  -- Plus aucun refus 55000 / P0002 hors de refuser dans le schéma public, sous aucune écriture (un refus ajouté de travers
+  -- fait échouer ce test).
+  for r in select x.fn from pg_temp.refus_en_5xx() x loop
     raise exception 'un refus 55000/P0002 lève encore en 5xx : % (passez par public.refuser)', r.fn;
   end loop;
 
@@ -145,6 +153,32 @@ begin
   assert (select count(*) from t_refus_attendus) = 73, 'la liste';
 end;
 $$;
+
+-- Les écritures rejouées par la relecture (17.11.2026) : chacune serait un refus en 5xx, et chacune est vue (le test et la
+-- garde de la migration échoueraient). Fonctions d'essai, retirées avec la transaction.
+create function public.refus_essai_1() returns void language plpgsql as $f$ begin raise exception '[Essai] é' using errcode = '55000'; end $f$;
+create function public.refus_essai_2() returns void language plpgsql as $f$ begin raise exception '[Essai] é' using errcode = 'object_not_in_prerequisite_state'; end $f$;
+create function public.refus_essai_3() returns void language plpgsql as $f$ begin raise exception '[Essai] é' using errcode = 'no_data_found'; end $f$;
+create function public.refus_essai_4() returns void language plpgsql as $f$ begin raise sqlstate '55000' using message = '[Essai] é'; end $f$;
+create function public.refus_essai_5() returns void language plpgsql as $f$ begin raise exception sqlstate 'P0002' using message = '[Essai] é'; end $f$;
+create function public.refus_essai_6() returns void language plpgsql as $f$ begin raise no_data_found using message = '[Essai] é'; end $f$;
+create function public.refus_essai_7() returns void language plpgsql as $f$ begin raise exception object_not_in_prerequisite_state using message = '[Essai] é'; end $f$;
+-- Ce qui n'en est pas un : un refus en 4xx, et un gestionnaire qui attrape (pas qui lève).
+create function public.refus_essai_8() returns void language plpgsql as $f$ begin raise exception '[Essai]' using errcode = '22023'; end $f$;
+create function public.refus_essai_9() returns void language plpgsql as $f$ begin perform 1; exception when no_data_found then null; end $f$;
+do $$
+begin
+  assert array(select x.fn from pg_temp.refus_en_5xx() x)
+       = array['refus_essai_1()', 'refus_essai_2()', 'refus_essai_3()', 'refus_essai_4()', 'refus_essai_5()', 'refus_essai_6()', 'refus_essai_7()'],
+    format('écritures vues : %s', array(select x.fn from pg_temp.refus_en_5xx() x));
+  -- Le même résultat sans public dans le search_path (le texte de regprocedure change : la comparaison se fait par oid).
+  perform set_config('search_path', 'pg_catalog', true);
+  assert (select count(*) from pg_temp.refus_en_5xx()) = 7, 'sans public dans le search_path : les mêmes';
+  perform set_config('search_path', '"$user", public, extensions', true);
+end;
+$$;
+drop function public.refus_essai_1(), public.refus_essai_2(), public.refus_essai_3(), public.refus_essai_4(), public.refus_essai_5(),
+  public.refus_essai_6(), public.refus_essai_7(), public.refus_essai_8(), public.refus_essai_9();
 
 -- De vrais refus, lus par l'aide de test : un geste qui n'existe pas (P0002, accentué), une relance qui n'existe pas.
 insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data) values

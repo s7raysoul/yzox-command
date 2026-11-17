@@ -103,7 +103,8 @@ begin
   begin
     perform public.serie_choisir('00000000-0000-4000-8000-00000000fb01', '00000000-0000-4000-8000-00000000fba0', '00000000-0000-4000-8000-0000000fb0a1');
     assert false, 'reposé sans offre';
-  exception when invalid_parameter_value or no_data_found then null;
+  -- La série illisible est refusée la première (22023) : l'offre absente ne peut pas être le refus attendu ici.
+  exception when invalid_parameter_value then null;
   end;
   j := public.serie_choisir('00000000-0000-4000-8000-00000000fb01', '00000000-0000-4000-8000-00000000fba0', null);
   assert (j ->> 'retire')::boolean, format('retrait après « Remettre à trier » : %s', j);
