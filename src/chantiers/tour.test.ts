@@ -109,6 +109,8 @@ test("tour : un geste ou « Passer » mène à la suivante ; « Passer » n'est 
   assert.equal(texteAvancement(e), "3 sur 3");
   // Une passée n'a pas la couleur d'une décision (ergonome 2, N12).
   assert.deepEqual(traits(e), ["fait", "passe", "courant"]);
+  // Une décision annulée compte comme passée, comme dans le bilan.
+  assert.deepEqual(traits(e, new Set(["a"])), ["passe", "passe", "courant"]);
   // Un geste arrivé pour une autre décision que celle montrée (un double appui) ne fait rien.
   assert.equal(apresGeste(e, "a"), e);
   e = apresGeste(e, "c");
@@ -433,6 +435,8 @@ test("tour : les petites choses de l'ergonome (reprise, commune, barre, raison)"
   assert.equal(communeEnClair("Le vaud"), "Le Vaud");
   assert.equal(communeEnClair("Chêne-bougeries"), "Chêne-Bougeries");
   assert.equal(communeEnClair("Romanel-sur-lausanne"), "Romanel-sur-Lausanne");
+  assert.equal(communeEnClair("Corcelles-près-Payerne"), "Corcelles-près-Payerne");
+  assert.equal(communeEnClair("Vuisternens-devant-Romont"), "Vuisternens-devant-Romont");
   assert.equal(communeEnClair("La Chaux-de-Fonds"), "La Chaux-de-Fonds");
   assert.equal(communeEnClair("Val-d'illiez"), "Val-d'Illiez");
   assert.equal(communeEnClair("  "), null);

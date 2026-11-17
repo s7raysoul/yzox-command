@@ -446,6 +446,8 @@ function Reponses({ children }: { children: React.ReactNode }) {
 
 /** Le haut du tour (« Quitter », « 4 sur 12 », la barre d'avancement), puis l'écran ; etat null : ni nombre ni barre. */
 function Cadre({ etat, libelle, children }: { etat: ReturnType<typeof debutTour> | null; libelle?: string; children: React.ReactNode }) {
+  // Une décision annulée a la couleur d'une passée, comme dans le bilan de la fin.
+  const { annulees } = useDecisions();
   return (
     <div className="flex flex-1 flex-col lg:mx-auto lg:w-full lg:max-w-[640px] lg:pt-8">
       {/* Le haut reste collé en haut quand une longue carte fait défiler l'écran : « Quitter » toujours à portée. */}
@@ -467,7 +469,7 @@ function Cadre({ etat, libelle, children }: { etat: ReturnType<typeof debutTour>
         </div>
         {etat && etat.cles.length > 0 && (
           <div aria-hidden className="flex gap-1 px-4 pt-3.5 lg:px-0">
-            {traits(etat).map((t, k) => (
+            {traits(etat, annulees).map((t, k) => (
               <i key={k} className={cn("h-[5px] flex-1 rounded-full", t === "fait" ? "bg-action" : t === "passe" ? "bg-filet-fort" : t === "courant" ? "bg-encre" : "bg-carte-2")} />
             ))}
           </div>

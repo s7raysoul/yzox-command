@@ -109,11 +109,14 @@ export function texteBoutonReprise(e: EtatTour | null): string | null {
 
 /**
  * Les traits de la barre d'avancement : décidés, passés (ergonome 2, N12 : une carte passée n'est pas « faite », elle n'a pas la
- * couleur d'une décision), celui en cours, à venir.
+ * couleur d'une décision), celui en cours, à venir. Une décision annulée (« Annuler » du message) compte comme passée, comme
+ * dans le bilan de la fin (vu au navigateur : son trait restait vert).
  */
-export function traits(e: EtatTour): ("fait" | "passe" | "courant" | "a_venir")[] {
+export function traits(e: EtatTour, annulees: ReadonlySet<string> = new Set()): ("fait" | "passe" | "courant" | "a_venir")[] {
   const passees = new Set(e.passees);
-  return e.cles.map((c, k) => (k < e.position ? (passees.has(c) ? "passe" : "fait") : k === e.position ? "courant" : "a_venir"));
+  return e.cles.map((c, k) =>
+    k < e.position ? (passees.has(c) || annulees.has(c) ? "passe" : "fait") : k === e.position ? "courant" : "a_venir",
+  );
 }
 
 // ——— Les mots ———
@@ -295,7 +298,8 @@ export function textePasseDuTour(l: Pick<LigneChantier, "sorte" | "delaiOffreJou
   return `${lieu} passé. Il ferme aujourd'hui${quand} : il ne reviendra pas.`;
 }
 
-const PETITS_MOTS = new Set(["de", "du", "des", "la", "le", "les", "sur", "sous", "en", "et", "aux", "au", "à"]);
+// « près » et « devant » : Corcelles-près-Payerne, Chavannes-près-Renens, Vuisternens-devant-Romont (vu au navigateur).
+const PETITS_MOTS = new Set(["de", "du", "des", "la", "le", "les", "lès", "sur", "sous", "près", "devant", "en", "et", "aux", "au", "à"]);
 
 /**
  * Le nom de la commune à l'affichage, avec ses majuscules (ergonome 2 : « Le vaud » → « Le Vaud », « Chêne-bougeries » →
