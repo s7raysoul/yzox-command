@@ -308,3 +308,53 @@ test("APP_URL absente : tout hôte se comporte comme avant (l'équipe ne peut pa
     assert.equal(connexion.headers.get("location"), null);
   });
 });
+
+test("sans session sur l'outil : la connexion porte l'adresse demandée (chemin et requête) quand elle est sûre, sinon rien", async () => {
+  const UUID = "3f1c2b8e-1111-4111-8111-111111111111";
+  await avecVariables(APP, () =>
+    sansReseau(async () => {
+      const vers = async (chemin: string) => {
+        const reponse = await proxy(new NextRequest(`https://app.exemple.ch${chemin}`, { headers: { host: "app.exemple.ch" } }));
+        const location = new URL(reponse.headers.get("location")!);
+        assert.equal(location.origin, "https://app.exemple.ch", chemin);
+        assert.equal(location.pathname, "/login", chemin);
+        return location.searchParams.get("vers");
+      };
+      assert.equal(await vers(`/chantiers/${UUID}?onglet=lettre`), `/chantiers/${UUID}?onglet=lettre`);
+      assert.equal(await vers("/lettres-et-offres?famille=a_relancer&retour=%2Ftour"), "/lettres-et-offres?famille=a_relancer&retour=%2Ftour");
+      assert.equal(await vers("/tour"), "/tour");
+      // Les anciennes adresses : après la connexion, leur page renvoie au nouvel écran.
+      assert.equal(await vers(`/projets/${UUID}`), `/projets/${UUID}`);
+      assert.equal(await vers("/tri"), "/tri");
+      assert.equal(await vers(`/suivi?devis=${UUID}`), `/suivi?devis=${UUID}`);
+      // L'accueil, une route d'API, une adresse qui n'est pas une page de l'outil : la connexion seule.
+      assert.equal(await vers("/"), null);
+      assert.equal(await vers("/api/autre"), null);
+      assert.equal(await vers("/%2F%2Fautre.ch"), null);
+      // La connexion elle-même, sans session : elle s'affiche (pas de boucle), son paramètre n'est pas suivi ici.
+      const connexion = await proxy(new NextRequest("https://app.exemple.ch/login?vers=%2F%2Fautre.ch", { headers: { host: "app.exemple.ch" } }));
+      assert.equal(connexion.headers.get("location"), null);
+    }),
+  );
+});
+
+test("adresse des devis d'un client : la page neutre, jamais la connexion ni un paramètre de retour, même avec « vers »", async () => {
+  await avecVariables(APP, () =>
+    sansReseau(async () => {
+      for (const chemin of ["/login?vers=%2Fchantiers", "/login?vers=%2F%2Fautre.ch", "/chantiers?onglet=lettre", "/tri", "/?vers=%2Ftour"]) {
+        const reponse = await proxy(requeteClient(chemin));
+        assert.equal(new URL(reponse.headers.get("x-middleware-rewrite")!).pathname, LIEN_INTROUVABLE, chemin);
+        assert.equal(reponse.headers.get("location"), null, chemin);
+      }
+    }),
+  );
+});
+
+test("connecté sur la connexion, et connexion réussie : la même fonction trie l'adresse (jamais la connexion elle-même)", () => {
+  const source = (chemin: string) => readFileSync(join(process.cwd(), chemin), "utf8");
+  assert.match(source("src/proxy.ts"), /if \(isLoggedIn && isLoginPage\) \{\n\s+return redirectKeepingCookies\(request, response, versSur\(request\.nextUrl\.searchParams\.get\(PARAM_VERS\)\)\);/);
+  assert.match(source("src/app/login/actions.ts"), /redirect\(versSur\(formData\.get\(PARAM_VERS\)\)\);/);
+  assert.doesNotMatch(source("src/app/login/actions.ts"), /redirect\("\/"\)/);
+  assert.match(source("src/app/login/page.tsx"), /<LoginForm vers=\{versSur\(vers\)\} \/>/);
+  assert.match(source("src/app/login/login-form.tsx"), /<input type="hidden" name=\{PARAM_VERS\} value=\{vers\} \/>/);
+});

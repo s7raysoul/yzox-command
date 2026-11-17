@@ -5,11 +5,12 @@ import { MessageConnexion } from "../message-connexion";
 import { LoginForm } from "./login-form";
 import { NOM_APPLICATION } from "@/brand/marque";
 import { METADONNEES_OUTIL } from "@/brand/metadonnees";
+import { versSur } from "@/lib/apres-connexion";
 
 export const metadata: Metadata = { ...METADONNEES_OUTIL, title: { absolute: `Connexion — ${NOM_APPLICATION}` } };
 
-export default async function LoginPage({ searchParams }: { searchParams: Promise<{ erreur?: string }> }) {
-  const { erreur } = await searchParams;
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ erreur?: string; vers?: string | string[] }> }) {
+  const { erreur, vers } = await searchParams;
 
   return (
     <AuthCard
@@ -28,7 +29,8 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           Ce lien n&apos;est plus valable (déjà utilisé ou expiré). Connectez-vous, ou demandez une nouvelle invitation à un administrateur.
         </MessageConnexion>
       )}
-      <LoginForm />
+      {/* L'adresse demandée avant la connexion (proxy : « /login?vers=… »), triée ici et de nouveau à la connexion. */}
+      <LoginForm vers={versSur(vers)} />
     </AuthCard>
   );
 }

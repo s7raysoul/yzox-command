@@ -2,6 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { CHEMIN_VERIFICATION, cheminDevis, ENTETE_ESPACE_CLIENT, ICONE_D_OFFICE, LIEN_INTROUVABLE, ROBOTS_CLIENT } from "@/lib/chemins-client";
 import { espaceDesEntetes } from "@/lib/hotes";
+import { connexionVers, PARAM_VERS, versSur } from "@/lib/apres-connexion";
 
 // Chemins accessibles sans session, comparés exactement : chacun vérifie lui-même son accès (jeton du flux .ics).
 // Le manifeste et le service worker des alertes ne contiennent rien de privé ; le navigateur les charge sans cookies
@@ -93,11 +94,13 @@ export async function proxy(request: NextRequest) {
   const isLoggedIn = Boolean(data?.claims);
   const isLoginPage = request.nextUrl.pathname.startsWith("/login");
 
+  // Sans session : la connexion, avec l'adresse demandée quand elle est sûre (versSur), pour y arriver une fois connecté.
   if (!isLoggedIn && !isLoginPage) {
-    return redirectKeepingCookies(request, response, "/login");
+    return redirectKeepingCookies(request, response, connexionVers(`${request.nextUrl.pathname}${request.nextUrl.search}`));
   }
+  // Déjà connecté sur la connexion : là où l'on allait (même tri ; jamais la connexion elle-même, donc pas de boucle).
   if (isLoggedIn && isLoginPage) {
-    return redirectKeepingCookies(request, response, "/");
+    return redirectKeepingCookies(request, response, versSur(request.nextUrl.searchParams.get(PARAM_VERS)));
   }
   return response;
 }
