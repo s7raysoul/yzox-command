@@ -58,13 +58,20 @@ export const DEVIS_SIGNE_SUPPRESSION = "Ce devis est signé : il ne peut pas êt
 export const DEVIS_GAGNE_SUPPRESSION = "Ce devis est noté gagné : il ne peut pas être supprimé.";
 export const SIGNE_OU_GAGNE_SUPPRESSION = "Ce devis vient d'être signé ou noté gagné : il ne peut pas être supprimé. Rechargez la page.";
 
+/** Un devis déjà parti chez un client ne se supprime pas : il s'abandonne (décision du patron du 17.11.2026). */
+export const DEVIS_ENVOYE_SUPPRESSION = "Ce devis est parti chez le client : abandonnez-le (il reste dans Perdus avec sa raison).";
+
 /**
- * Refus de « Supprimer ce devis » : signé en ligne ou sur papier, puis noté gagné à la main ; null sinon. La même phrase
- * sert pour le refus de la base (YZ010), le geste n'étant pas le même pour un devis signé et un devis noté gagné.
+ * Refus de « Supprimer ce devis » : signé en ligne ou sur papier, noté gagné à la main, puis déjà parti chez un client
+ * (`sent_at`, ou `envoye` : une ligne dans le journal des envois) ; null sinon : seul un devis jamais envoyé se supprime.
  */
-export function refusSuppression(quote: { accepted_at: string | null; signed_on_paper_on?: string | null; outcome?: string | null }): string | null {
+export function refusSuppression(
+  quote: { accepted_at: string | null; signed_on_paper_on?: string | null; outcome?: string | null; sent_at?: string | null },
+  envoye = false,
+): string | null {
   if (quote.accepted_at !== null || quote.signed_on_paper_on) return DEVIS_SIGNE_SUPPRESSION;
   if (quote.outcome === "gagne") return DEVIS_GAGNE_SUPPRESSION;
+  if (quote.sent_at || envoye) return DEVIS_ENVOYE_SUPPRESSION;
   return null;
 }
 

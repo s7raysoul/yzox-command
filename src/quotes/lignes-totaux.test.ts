@@ -32,3 +32,31 @@ test("chez le client, sans rabais ni escompte ni introduction ni conditions : ex
   const propre = quoteDocument(company, { number: "2026-001", title: "Essai", client_name: null, client_address: null, positions: MAQUETTE, created_at: "2026-11-17T09:00:00Z", intro_text: " Madame, Monsieur (Essai) ", terms_text: "Acompte de 30 % à la commande.", validity_days: 60 }, null, new Date("2026-11-17T09:00:00Z"));
   assert.deepEqual([propre.intro, propre.terms, propre.validUntil], ["Madame, Monsieur (Essai)", "Acompte de 30 % à la commande.", "Valable jusqu'au 16 janvier 2027"]);
 });
+
+test("rabais en pour cent et options : la phrase, avec le pour cent réel ; rien sans rabais en pour cent ou sans option", async () => {
+  const { ligneRabaisOptions } = await import("./lignes-totaux");
+  const { quoteTotals } = await import("./positions");
+  const pourcent = { rabais: { sorte: "pourcent" as const, valeur: 5 }, escompte: { pourcent: 2, jours: 10 } };
+  assert.equal(ligneRabaisOptions(pourcent, 2), "Le rabais de 5 % s'applique aussi aux options choisies.");
+  assert.equal(ligneRabaisOptions({ ...pourcent, rabais: { sorte: "pourcent", valeur: 2.5 } }, 1), "Le rabais de 2.5 % s'applique aussi aux options choisies.");
+  assert.equal(ligneRabaisOptions(pourcent, 0), null);
+  assert.equal(ligneRabaisOptions({ ...pourcent, rabais: { sorte: "montant", valeur: 100 } }, 2), null);
+  assert.equal(ligneRabaisOptions({ rabais: null, escompte: null }, 2), null);
+  // La règle du total signé et de l'escompte : le rabais porte sur les options cochées, l'escompte sur le TTC qui en sort.
+  const postes = [
+    { total: 1000, unit_price: 100, option: false },
+    { total: 200, unit_price: 20, option: true },
+  ];
+  const sans = quoteTotals(postes, new Set(), pourcent);
+  const avec = quoteTotals(postes, new Set([1]), pourcent);
+  assert.deepEqual([sans.travaux, sans.rabais, sans.net], [1000, 50, 950]);
+  assert.deepEqual([avec.travaux, avec.rabais, avec.net], [1200, 60, 1140]);
+  assert.equal(avec.escompte?.apres, Math.round((avec.gross - Math.round(avec.gross * 0.02 * 20) / 20) * 100) / 100);
+  // Le PDF et la page du client la montrent sous les totaux, seulement dans ce cas (la fonction rend null sinon).
+  const { readFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const pdf = readFileSync(join(process.cwd(), "src/quotes/pdf.tsx"), "utf8");
+  assert.match(pdf, /ligneRabaisOptions\(doc\.remise, doc\.options\.length\) && <Text style=\{styles\.escompte\}>/);
+  const page = readFileSync(join(process.cwd(), "src/app/devis/accepter/[token]/sections.tsx"), "utf8");
+  assert.match(page, /ligneRabaisOptions\(view\.remise, view\.detail\.positions\.length - positions\.length\) && \(/);
+});

@@ -7,13 +7,17 @@ import { ENTREPRISE_A_DEVIS_SIGNE, SUPPRESSION_RESERVEE, supprimerEntreprise, ty
 const ID = "5b1c7d2e-0a4f-4c3b-9e8d-1f2a3b4c5d6e";
 
 /** De faux accès qui notent chaque geste : rien ne touche une base. */
-function acces(admin: boolean, refus?: string, { signe = false, supprimees = 1 } = {}) {
+function acces(admin: boolean, refus?: string, { signe = false, envoye = false, supprimees = 1 } = {}) {
   const gestes: string[] = [];
   const a: AccesSuppression = {
     estAdministrateur: async () => admin,
     aUnDevisSigne: async () => {
       gestes.push("lire devis signés");
       return signe;
+    },
+    aUnDevisEnvoye: async () => {
+      gestes.push("lire devis envoyés");
+      return envoye;
     },
     cheminsDocuments: async () => {
       gestes.push("lire documents");
@@ -46,7 +50,7 @@ test("suppression d'une entreprise : un membre est refusé en clair, et rien n'e
 test("suppression d'une entreprise : un administrateur supprime la fiche d'abord, puis seulement ses fichiers", async () => {
   const { a, gestes } = acces(true);
   assert.deepEqual(await supprimerEntreprise(ID, a), { supprimee: true });
-  assert.deepEqual(gestes, ["lire devis signés", "lire documents", "lire logo", "supprimer fiche", "retirer documents", "retirer logo"]);
+  assert.deepEqual(gestes, ["lire devis signés", "lire devis envoyés", "lire documents", "lire logo", "supprimer fiche", "retirer documents", "retirer logo"]);
 });
 
 test("suppression d'une entreprise qui a un devis signé : refusée en clair, rien n'est touché (ni fichiers, ni fiche)", async () => {
@@ -76,4 +80,15 @@ test("deleteCompany passe par supprimerEntreprise et vérifie le rôle de la per
   assert.match(action, /estAdministrateur: \(\) => isAdmin\(supabase, user\.id\)/);
   // Plus aucun effacement direct avant le contrôle.
   assert.doesNotMatch(source.slice(0, source.indexOf("export async function deleteCompany")), /\.from\("companies"\)\.delete\(\)/);
+});
+
+test("une entreprise qui a des devis déjà envoyés ne se supprime pas : refus clair avant de toucher aux fichiers", async () => {
+  const { ENTREPRISE_A_DEVIS_ENVOYES } = await import("./suppression");
+  const { a, gestes } = acces(true, undefined, { envoye: true });
+  assert.deepEqual(await supprimerEntreprise(ID, a), { error: ENTREPRISE_A_DEVIS_ENVOYES });
+  assert.deepEqual(gestes, ["lire devis signés", "lire devis envoyés"]);
+  // L'action lit les devis envoyés par sent_at et par le journal ; signé = en ligne, sur papier ou noté gagné.
+  const action = readFileSync(join(process.cwd(), "src/app/(app)/(coque)/entreprises/actions.ts"), "utf8");
+  assert.match(action, /\.or\("accepted_at\.not\.is\.null,signed_on_paper_on\.not\.is\.null,outcome\.eq\.gagne"\)/);
+  assert.match(action, /from\("quote_envois"\)\.select\("id, quotes!inner\(company_id\)"\)\.eq\("quotes\.company_id", companyId\)/);
 });

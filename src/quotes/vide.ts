@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
 import { projectHeading } from "@/lib/format";
 import { isEmail, UUID_RE } from "@/lib/validation";
-import { clientPourLeDevis, type ClientSaisi } from "./carnet";
+import { clientACreer, clientPourLeDevis, type ClientSaisi } from "./carnet";
 import { titreDuDevis } from "./ecriture";
 
 // Devis sans plans (décision du patron du 17.11.2026) : le patron part d'un devis vide et tape ou dicte ses postes ; les
@@ -23,6 +23,8 @@ export type DevisVide = {
   clientId?: string;
   /** Nouveau client tapé en créant le devis : sa fiche est créée dans le carnet, puis comme clientId. */
   nouveauClient?: ClientSaisi;
+  /** « Le mettre dans mon carnet de clients » (cochée d'avance à l'écran) : le nom tapé entre au carnet (clientACreer). */
+  auCarnet?: boolean;
 };
 
 function texte(value: unknown) {
@@ -38,7 +40,7 @@ export async function creerDevisVide(
   const companyId = texte(input?.companyId);
   if (!UUID_RE.test(companyId)) return { error: "Choisissez l'entreprise qui fait le devis." };
   // Client du carnet, existant ou créé ici : ce qu'il a dans sa fiche est la copie que portera le devis.
-  const carnet = await clientPourLeDevis(supabase, userId, input);
+  const carnet = await clientPourLeDevis(supabase, userId, { clientId: input.clientId, nouveauClient: clientACreer(input) });
   if (carnet && "error" in carnet) return carnet;
   const clientId = carnet?.clientId ?? null;
   if (carnet) {

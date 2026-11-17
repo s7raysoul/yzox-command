@@ -1,7 +1,7 @@
 import { Document, Font, Image, Page, StyleSheet, Text, View, renderToBuffer } from "@react-pdf/renderer";
 import { formatAmount, formatQuantity } from "@/estimates/numbers";
 import { uniteDuClient } from "./ecriture";
-import { ligneEscompte, lignesDesTotaux, montantEcrit } from "./lignes-totaux";
+import { ligneEscompte, ligneRabaisOptions, lignesDesTotaux, montantEcrit } from "./lignes-totaux";
 import type { QuoteDocument } from "./document";
 import { CLIENT_BLOCK, PAGE_PADDING_TOP, PAGE_PADDING_X } from "./pdf-layout";
 
@@ -155,6 +155,7 @@ function QuotePdf({ doc }: { doc: QuoteDocument }) {
           </View>
         </View>
         {ligneEscompte(totals) && <Text style={styles.escompte}>{pdfText(ligneEscompte(totals)!)}</Text>}
+        {ligneRabaisOptions(doc.remise, doc.options.length) && <Text style={styles.escompte}>{pdfText(ligneRabaisOptions(doc.remise, doc.options.length)!)}</Text>}
         {totals.missing > 0 && (
           <Text style={styles.note}>
             Total sans {totals.missing === 1 ? "le poste" : `les ${totals.missing} postes`} au prix manquant.

@@ -186,6 +186,27 @@ export async function rattacherAuCarnet(supabase: Client, quoteId: string, clien
 }
 
 /**
+ * Un nom tapé en créant un devis entre au carnet (décision du patron du 17.11.2026 ; case cochée d'avance à l'écran,
+ * décochable) : la même règle pour le devis vide et pour « Partir des plans ». `auCarnet` : la case ; sans fiche choisie
+ * (`clientId`) ni fiche déjà saisie (`nouveauClient`), le nom tapé (et ses coordonnées) devient la fiche à créer.
+ */
+export function clientACreer(input: {
+  clientId?: string | null;
+  nouveauClient?: ClientSaisi | null;
+  auCarnet?: boolean;
+  clientName?: string;
+  clientEmail?: string;
+  clientPhone?: string;
+  clientAddress?: string;
+}): ClientSaisi | null {
+  if (input.clientId || input.nouveauClient) return input.nouveauClient ?? null;
+  const name = String(input.clientName ?? "").replace(/\s+/g, " ").trim();
+  if (input.auCarnet !== true || !name) return null;
+  const champ = (v: unknown) => String(v ?? "").trim() || undefined;
+  return { name, email: champ(input.clientEmail), phone: champ(input.clientPhone), address: champ(input.clientAddress) };
+}
+
+/**
  * Le client d'un nouveau devis (vide ou avec lecture des plans) : une fiche du carnet (`clientId`), ou une fiche créée ici
  * (`nouveauClient`) ; sa fiche est la copie que portera le devis (quotes.client_*), et le devis lui est rattaché. null :
  * aucun client du carnet (le client reste un texte, comme avant).

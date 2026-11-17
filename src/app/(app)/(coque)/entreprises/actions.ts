@@ -9,7 +9,7 @@ import { UUID_RE } from "@/lib/validation";
 import { reporterCarteDansLettres } from "@/offers/carte-lettres";
 import { adresseApresEnregistrement, ficheAEcrire, parseCompany } from "./fiche-formulaire";
 import { phraseDuRefus } from "@/quotes/refus-de-la-base";
-import { ENTREPRISE_A_DEVIS_SIGNE, supprimerEntreprise } from "./suppression";
+import { ENTREPRISE_A_DEVIS_SIGNE_OU_ENVOYE, supprimerEntreprise } from "./suppression";
 
 export type CompanyFormState = { error?: string };
 
@@ -86,13 +86,26 @@ export async function deleteCompany(id: string): Promise<{ error?: string }> {
       await supabase.storage.from(LOGO_BUCKET).remove([chemin]);
     },
     aUnDevisSigne: async (companyId) => {
-      const { data, error } = await supabase.from("quotes").select("id").eq("company_id", companyId).not("accepted_at", "is", null).limit(1);
+      // Signé en ligne, sur papier, ou noté gagné.
+      const { data, error } = await supabase
+        .from("quotes")
+        .select("id")
+        .eq("company_id", companyId)
+        .or("accepted_at.not.is.null,signed_on_paper_on.not.is.null,outcome.eq.gagne")
+        .limit(1);
       // Lecture manquée : on ne supprime pas à l'aveugle (la base refuserait de toute façon, YZ016).
       return Boolean(error) || (data?.length ?? 0) > 0;
     },
+    aUnDevisEnvoye: async (companyId) => {
+      const [{ data: envoyes, error: e1 }, { data: journal, error: e2 }] = await Promise.all([
+        supabase.from("quotes").select("id").eq("company_id", companyId).not("sent_at", "is", null).limit(1),
+        supabase.from("quote_envois").select("id, quotes!inner(company_id)").eq("quotes.company_id", companyId).limit(1),
+      ]);
+      return Boolean(e1 || e2) || (envoyes?.length ?? 0) > 0 || (journal?.length ?? 0) > 0;
+    },
     supprimerFiche: async (companyId) => {
       const { data, error } = await supabase.from("companies").delete().eq("id", companyId).select("id");
-      if (error) return { error: phraseDuRefus(error, { YZ016: ENTREPRISE_A_DEVIS_SIGNE }) ?? "La suppression a échoué. Réessayez." };
+      if (error) return { error: phraseDuRefus(error, { YZ016: ENTREPRISE_A_DEVIS_SIGNE_OU_ENVOYE }) ?? "La suppression a échoué. Réessayez." };
       return { supprimees: data?.length ?? 0 };
     },
   });
