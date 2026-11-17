@@ -245,6 +245,14 @@ test("« Pour ce devis » : refermer enregistre ; refusé à la fermeture, la fe
   assert.match(ecran, /\{panneau === "pour_ce_devis" && <PanneauPourCeDevis ouvert/);
 });
 
+// Contrôle d'ensemble (G10) : chaque ligne de « Pour ce devis » ouvre le panneau sur sa partie.
+test("« Pour ce devis » : Introduction, Rabais et Conditions ouvrent chacune le panneau sur leur partie", () => {
+  const pour = readFileSync(fileURLToPath(new URL("./pour-ce-devis.tsx", import.meta.url)), "utf8");
+  for (const partie of ["introduction", "rabais", "conditions"]) assert.match(pour, new RegExp(`onClick=\\{ouvrir\\("${partie}"\\)\\}`));
+  assert.match(pour, /\(partie === "introduction" \? partieIntroduction : partieConditions\)\.current\?\.scrollIntoView\(\{ block: "start" \}\)/);
+  assert.match(ecran, /partie=\{partiePourCeDevis\} \/>\}/);
+});
+
 test("« Corriger, puis le renvoyer » : la seconde tentative (donner le prix, retirer, en faire une option) dit aussi une coupure du réseau", async () => {
   const { auReseau, SANS_RESEAU } = await import("@/lib/au-reseau");
   assert.match(ecran, /void auReseau\(\(\) => action\(true\)\)\.then\(\(r2\) => \(r2\.error \? montrer\(r2\.error\) : succes\(r2\)\)\);/);
