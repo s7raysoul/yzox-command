@@ -152,3 +152,14 @@ test("lot 4 : la case part du prix déjà gardé, et ne le renvoie que s'il chan
   assert.equal(doitGarderLePrix(prixEnTexte(41), prixEnTexte(41)), false);
   assert.equal(doitGarderLePrix("42", prixEnTexte(41)), true);
 });
+
+// Relecture finale du lot 4 (point 6) : un prix refusé dit ce que le total compte encore.
+test("lot 4 : un prix refusé dit que le total garde l'ancien prix", async () => {
+  const { texteDuPrix } = await import("./bordereau-ecran");
+  assert.equal(
+    texteDuPrix({ sorte: "echec", raison: "Prix illisible : tapez un nombre.", ancien: 41 }),
+    "Pas enregistré. Prix illisible : tapez un nombre. Le total garde l'ancien prix : 41.",
+  );
+  assert.equal(texteDuPrix({ sorte: "echec", raison: "Pas de réseau : réessayez.", ancien: 12.5 }), "Pas enregistré. Pas de réseau : réessayez. Le total garde l'ancien prix : 12.50.");
+  assert.equal(texteDuPrix({ sorte: "echec", raison: "Pas de réseau : réessayez.", ancien: null }), "Pas enregistré. Pas de réseau : réessayez. Le total ne compte pas ce poste.");
+});

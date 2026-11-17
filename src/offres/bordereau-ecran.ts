@@ -182,7 +182,10 @@ export function texteDuPrix(e: EtatDuPrix): string {
   if (e.sorte === "envoi") return "Enregistrement…";
   if (e.sorte === "garde") return e.totalLigne ? `Enregistré · ${e.totalLigne} pour la ligne` : "Enregistré";
   // La raison de l'action a souvent ses deux-points (« Pas de réseau : réessayez. ») : une phrase à part, jamais deux « : ».
-  return `Pas enregistré. ${e.raison}`;
+  // Ce que compte le total (relecture finale du lot 4) : l'ancien prix accepté, ou rien pour un poste sans prix.
+  const total =
+    e.ancien === undefined ? "" : e.ancien === null ? " Le total ne compte pas ce poste." : ` Le total garde l'ancien prix : ${Number.isInteger(e.ancien) ? e.ancien : prixEnTexte(e.ancien)}.`;
+  return `Pas enregistré. ${e.raison}${total}`;
 }
 
 /** Après un oui sur une feuille du bordereau, un prix changé : le compte rendu est à relire avant de télécharger. */
