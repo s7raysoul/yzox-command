@@ -171,3 +171,36 @@ test("tour 14, point 2 : une lettre déjà postée se réimprime datée du jour 
   // Le jour de Zurich : postée le 4 à 23 h 30 en Suisse (22 h 30 UTC), la lettre dit le 4.
   assert.equal(lieu(r.lettres[2], dateDeLaLettre({ posteeLe: "2026-11-04T22:30:00Z" }, le17)), "Bulle, le 4 novembre 2026");
 });
+
+test("relecture finale, point 2 : un message commun déjà posté se réimprime comme il est parti (partie) ; à imprimer, non", async () => {
+  const tables = { project_contacts: [commun("m1", { status: "envoye", sent_at: "2026-11-05T09:00:00Z" }), commun("m2", { status: "a_imprimer", project_id: "p-m2" })], offer_drafts: [] };
+  const r = await lettresDuPdf(fauxClient(tables), ["m1", "m2"], []);
+  assert.deepEqual(r.lettres.map((l) => [l.texte, l.partie]), [["(Essai) Message m1", true], ["(Essai) Message m2", false]]);
+});
+
+test("relecture finale, points 1 et 4 : une lettre partie se réimprime avec sa formule et la date de son impression ; une lettre à poster est à noter imprimée", async () => {
+  const tables = {
+    project_contacts: [],
+    offer_drafts: [
+      lettre("d1", { status: "envoye", sent_at: "2026-11-07T09:00:00Z", depart_appel: "Madame Dupont,", depart_date_lettre: "2026-11-05" }),
+      lettre("d2", { status: "envoye", sent_at: "2026-11-07T09:00:00Z" }),
+      lettre("d3"),
+    ],
+  };
+  const r = await lettresDuPdf(fauxClient(tables), [], ["d1", "d2", "d3"]);
+  assert.deepEqual(
+    r.lettres.map((l) => [l.texte, l.formule, l.posteeLe, l.lettreANoter]),
+    [
+      ["(Essai) Lettre d1", "Madame Dupont,", "2026-11-05", null],
+      ["(Essai) Lettre d2", null, "2026-11-07T09:00:00Z", null],
+      ["(Essai) Lettre d3", null, null, "d3"],
+    ],
+  );
+  // Imprimée le 5, notée postée le 7 : la lettre réimprimée porte le 5.
+  assert.equal(dateDeLaLettre({ posteeLe: "2026-11-05" }, new Date("2026-11-17T10:00:00Z")).toISOString(), "2026-11-05T12:00:00.000Z");
+  // La route note les lettres imprimées après la fabrication du PDF.
+  const { readFileSync } = await import("node:fs");
+  const route = readFileSync("src/app/api/courrier/route.ts", "utf8");
+  assert.ok(route.indexOf("await noterLettresImprimees(") > route.indexOf("await buildLettersPdf("));
+  assert.ok(route.includes("partie: lettre.partie, formule: lettre.formule"));
+});

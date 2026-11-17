@@ -74,5 +74,13 @@ test("les liens d'une commune mènent à sa liste dans Chantiers, avec son canto
   // La page Chantiers ne fait que passer la main à la liste de la commune (ajout le plus petit, fichier commune.tsx à part).
   const chantiers = lire("chantiers/page.tsx");
   assert.equal(chantiers.match(/communeDemandee\(/g)?.length, 1);
-  assert.match(chantiers, /if \(communeVue\) return <ListeCommune /);
+  assert.match(chantiers, /if \(communeVue\) \{[\s\S]{0,400}?return <ListeCommune supabase=\{supabase\} \{\.\.\.communeVue\}/);
+  assert.equal(chantiers.match(/<ListeCommune /g)?.length, 1);
+});
+
+test("Carte : « Type d'avis » (plus « Sorte ») ; simap dit ce que c'est", () => {
+  const carte = sansCommentaires("p.tsx", lire("carte/page.tsx"));
+  assert.match(carte, /label: "Type d'avis"/);
+  assert.doesNotMatch(carte, /label: "Sorte"/);
+  assert.doesNotMatch(carte, /appels d'offres simap n'ont/);
 });

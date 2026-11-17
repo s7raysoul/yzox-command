@@ -191,3 +191,25 @@ test("« Mettre au courrier à poster » refusé aussi pour une enquête close o
   autre.project_contacts.push({ id: "m2", project_id: "p1", status: "a_imprimer", company_ids: ["c2"] });
   assert.equal((await mettreAuCourrier(fauxClient(autre), "d1")).message, "Ajoutée au courrier à poster.");
 });
+
+test("relecture finale, point 1 : « Oui, postée » garde la formule d'appel et la politesse imprimées, dans la même écriture", async () => {
+  const lettreCivile = "Madame, Monsieur,\n\nNous vous proposons nos services.\n\nVeuillez agréer, Madame, Monsieur, nos salutations distinguées.";
+  const tables = lettre({ status: "pret", recipient_name: "Claire Dupont", recipient_civilite: "madame", content: { cover_letter: lettreCivile } });
+  await noterPostee(fauxClient(tables), "d1");
+  assert.equal(ecritures.length, 1, "une seule écriture : le départ et ses formules ensemble");
+  assert.deepEqual([ecritures[0].status, ecritures[0].depart_appel, ecritures[0].depart_politesse], ["envoye", "Madame Dupont,", "Veuillez agréer, Madame, nos salutations distinguées."]);
+  // Une base sans les colonnes (PGRST204, rien d'écrit) : la même écriture sans elles, la lettre est quand même notée postée.
+  const sans = lettre({ status: "pret", recipient_name: "Claire Dupont", recipient_civilite: "madame", content: { cover_letter: lettreCivile } });
+  const client = fauxClient(sans) as unknown as { from: (t: string) => { update: (v: Record<string, unknown>) => unknown } };
+  const from = client.from.bind(client);
+  client.from = (t: string) => {
+    const b = from(t) as { update: (v: Record<string, unknown>) => unknown; then: unknown };
+    const update = b.update.bind(b);
+    b.update = (v: Record<string, unknown>) => ("depart_appel" in v ? { eq: () => ({ eq: () => ({ is: () => ({ select: async () => ({ data: null, error: { code: "PGRST204" } }) }) }) }) } : update(v));
+    return b;
+  };
+  const r = await noterPostee(client as never, "d1");
+  assert.match(r.message ?? "", /^Postée\./);
+  assert.equal(sans.offer_drafts[0].status, "envoye");
+  assert.equal("depart_appel" in sans.offer_drafts[0], false);
+});

@@ -20,6 +20,7 @@ export function MapLoader(props: {
   today: string;
   days: number;
   vers?: { lat: number; lon: number; cle: number } | null;
+  toutes?: boolean;
 }) {
   return <ProjectMap {...props} />;
 }

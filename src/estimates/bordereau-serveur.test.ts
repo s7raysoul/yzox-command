@@ -529,3 +529,28 @@ test("tour 14 (relecture) : bordereauPerime — un prix changé après le télé
   assert.equal(bordereauPerime({ updated_at: "2026-11-17T10:00:00Z", bordereau_telecharge_le: null }), false);
   assert.equal(bordereauPerime({ updated_at: "pas une date", bordereau_telecharge_le: "2026-11-17T10:05:00Z" }), false);
 });
+
+test("relecture finale, point 6 : la version lue pour fabriquer le fichier va à bordereau_telecharge ; périmé quand la version a avancé", async () => {
+  const { reponseDuBordereau, compteRenduDuChiffrage, noterLeTelechargement } = await import("./bordereau-serveur");
+  const { bordereauPerime } = await import("./saisie");
+  const { client, apercu, estimate } = await mondeRoute();
+  Object.assign(estimate, { version: 3 });
+  const appels: unknown[] = [];
+  const c = client as unknown as { rpc: (n: string, a: Record<string, unknown>) => Promise<unknown> };
+  const rpc = c.rpc;
+  c.rpc = async (n, a) => (n === "bordereau_telecharge" && appels.push(a), rpc(n, a));
+  await confirmerUneFeuille(client, ID, { rang: 1, reponse: "oui", empreinteVue: apercu.empreinte, par: "u1" });
+  await confirmerUneFeuille(client, ID, { rang: 2, reponse: "oui", empreinteVue: apercu.empreinte, par: "u1" });
+  const cr = await compteRenduDuChiffrage(client, client, ID);
+  assert.ok(!("error" in cr));
+  assert.equal((await reponseDuBordereau({ connecte: true, supabase: client, admin: client, estimateId: ID, lu: cr.lu })).status, 200);
+  assert.deepEqual(appels, [{ p_estimate: ID, p_prix: 2, p_version: 3 }]);
+  // La règle : la version du fichier contre celle du chiffrage (un prix gardé pendant la fabrication : 3 < 4, périmé).
+  assert.equal(bordereauPerime({ updated_at: "2026-11-17T09:00:00Z", bordereau_telecharge_le: "2026-11-17T10:00:00Z", version: 4, bordereau_telecharge_version: 3 }), true);
+  assert.equal(bordereauPerime({ updated_at: "2026-11-17T11:00:00Z", bordereau_telecharge_le: "2026-11-17T10:00:00Z", version: 3, bordereau_telecharge_version: 3 }), false, "la version tranche, pas la date");
+  // Une base sans le paramètre (PGRST202) : la note repart sans la version.
+  const vus: unknown[] = [];
+  const ancienne = { rpc: async (_n: string, a: Record<string, unknown>) => (vus.push(a), "p_version" in a ? { error: { code: "PGRST202" } } : { error: null }) } as never;
+  assert.equal(await noterLeTelechargement(ancienne, ID, 2, 3), true);
+  assert.deepEqual(vus, [{ p_estimate: ID, p_prix: 2, p_version: 3 }, { p_estimate: ID, p_prix: 2 }]);
+});

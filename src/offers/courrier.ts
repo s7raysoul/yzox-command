@@ -1,3 +1,4 @@
+import { avecLeDepart, departAEcrire } from "./depart";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
 import { shortDate, todayZurich } from "@/lib/format";
@@ -163,26 +164,36 @@ export async function noterPostee(
   if (bloque) return { error: bloque };
   // L'envoi noté et la marque « par courrier » dans la même écriture (comme recordDraftSent : envoyée, suivi en attente,
   // relance datée), seulement si la lettre est encore au courrier, jamais partie.
-  const { data: suivi } = await supabase.from("offer_drafts").select("outcome, next_action_on, projects(kind, offer_deadline, inquiry_end)").eq("id", draftId).maybeSingle();
+  const { data: suivi } = await supabase
+    .from("offer_drafts")
+    .select("kind, content, recipient_name, recipient_civilite, outcome, next_action_on, projects(kind, offer_deadline, inquiry_end, commune)")
+    .eq("id", draftId)
+    .maybeSingle();
   const now = new Date().toISOString();
   // La relance : la date choisie, sinon celle déjà posée, sinon la règle de la poste (dix jours et trois de plus, ou la veille de
   // la fin de l'enquête : src/offers/relance.ts).
   const prevue = dateEncorePrevue(suivi?.next_action_on);
   const nextActionOn = choisie.date ?? prevue ?? relanceProposee("courrier", suivi?.projects ?? null);
-  const { data: ecrit, error } = await supabase
-    .from("offer_drafts")
-    .update({
-      status: "envoye",
-      sent_at: now,
-      send_error: null,
-      sent_via: "courrier",
-      ...(suivi?.outcome ? {} : { outcome: "en_attente", outcome_updated_at: now }),
-      ...(prevue && !choisie.date ? {} : { next_action_on: nextActionOn }),
-    })
-    .eq("id", draftId)
-    .eq("status", "pret")
-    .is("sent_at", null)
-    .select("id");
+  // La formule d'appel et la politesse imprimées, gardées dans la même écriture que le départ (la lettre partie se réimprime
+  // telle quelle : depart.ts).
+  const depart = suivi ? departAEcrire(suivi, "lettre") : {};
+  const { data: ecrit, error } = await avecLeDepart(depart, (plus) =>
+    supabase
+      .from("offer_drafts")
+      .update({
+        status: "envoye",
+        sent_at: now,
+        send_error: null,
+        sent_via: "courrier",
+        ...(suivi?.outcome ? {} : { outcome: "en_attente", outcome_updated_at: now }),
+        ...(prevue && !choisie.date ? {} : { next_action_on: nextActionOn }),
+        ...(plus as object),
+      })
+      .eq("id", draftId)
+      .eq("status", "pret")
+      .is("sent_at", null)
+      .select("id"),
+  );
   if (error) return { error: "Enregistrement impossible : la lettre n'est pas notée postée. Réessayez." };
   if (!ecrit?.length) return { error: "La lettre a changé entre-temps : rechargez la page." };
   const day = shortDate(nextActionOn) ?? nextActionOn;

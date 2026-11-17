@@ -23,7 +23,7 @@ import { lireBordereau } from "./lecture";
 import { remplirBordereau, type BordereauRempli } from "./remplir";
 import { OFFRE_DEPOSEE_CHIFFRAGE, offreDeposee } from "./run";
 import { SANS_LISTE_DE_PRIX, dateDuChiffrageReussi, echecDuChiffrage, type EchecDuChiffrage, etatDuChiffrage, lireDelaiDuChiffrage, texteDuDernierEchec, type EtatDuChiffrage } from "./reservation";
-import { LECTURE_IMPOSSIBLE, SERIES_BUCKET, chiffrerLesOffres, choisirLaSerie, lireSeriesEtChoix, serieRetenuePour, type Lancement } from "./series";
+import { LECTURE_IMPOSSIBLE, SERIES_BUCKET, chiffrerLesOffres, choisirLaSerie, lireSeriesEtChoix, serieRetenuePour, seriesPour, type Lancement } from "./series";
 
 // Le bordereau côté serveur (lot 4) : l'aperçu d'un chiffrage, la réponse du patron feuille par feuille, gardée avec le
 // chiffrage (estimates.confirmation), et le fichier rempli à la demande. La confirmation est TOUJOURS lue dans la base, jamais
@@ -50,6 +50,9 @@ type ChiffrageLu = {
   updated_at: string;
   bordereau_telecharge_le?: string | null;
   bordereau_telecharge_prix?: number | null;
+  /** 20261117340000 : la version du chiffrage (+1 à chaque changement) et celle du dernier fichier téléchargé. */
+  version?: number | null;
+  bordereau_telecharge_version?: number | null;
 };
 
 export const CHIFFRAGE_INTROUVABLE = "Chiffrage introuvable : rechargez la page.";
@@ -160,9 +163,10 @@ async function etatDuBordereau(admin: Client, c: ChiffrageLu): Promise<EtatDuBor
     lireDelaiDuChiffrage(admin),
     admin.from("price_items").select("id", { count: "exact", head: true }).eq("company_id", c.company_id),
   ]);
-  const series = lu?.series ?? [];
+  // Seulement les séries de cette entreprise (du dossier, ou ajoutées depuis son offre : 20261117340000), comme la base.
+  const series = seriesPour(lu?.series ?? [], c.company_id);
   const choix = lu?.choix.get(c.company_id);
-  const retenue = lu ? serieRetenuePour(series, choix) : { refus: LECTURE_IMPOSSIBLE };
+  const retenue = lu ? serieRetenuePour(series, choix, c.company_id) : { refus: LECTURE_IMPOSSIBLE };
   const chiffree = series.find((x) => x.id === c.serie_id) ?? null;
   const serieChiffree = chiffree
     ? { id: chiffree.id, nom: chiffree.name, deposeeLe: chiffree.deposee_le ?? null, chiffreeLe: dateDuChiffrageReussi({ lecture: c.lecture }) }
@@ -337,7 +341,7 @@ export async function remplirDuChiffrage(
   lu?: string,
   /** false : le compte rendu seul, par le remplissage à blanc avec les réponses gardées (aucun fichier fabriqué). */
   { fabriquer = true }: { fabriquer?: boolean } = {},
-): Promise<{ error: string; statut: number } | { rempli: BordereauRempli; lu: string; chiffrage: EtatDuBordereau }> {
+): Promise<{ error: string; statut: number } | { rempli: BordereauRempli; lu: string; chiffrage: EtatDuBordereau; version: number | null }> {
   const c = await lireChiffrage(supabase, estimateId);
   if (!c) return { error: CHIFFRAGE_INTROUVABLE, statut: 404 };
   if (lu !== undefined && lu !== jetonLu(c)) return { error: PRIX_CHANGES, statut: 409 };
@@ -353,7 +357,8 @@ export async function remplirDuChiffrage(
   if ("error" in serie) return { error: serie.error, statut: 409 };
   // Toutes les feuilles ont leur réponse (vérifié plus haut) : le remplissage à blanc les suit, sans fabriquer le fichier.
   const rempli = remplirBordereau({ fichier: serie.fichier, nom: serie.nom, postes: e.postes, lecture: e.lecture, confirmation: e.confirmation, aBlanc: !fabriquer });
-  return { rempli, lu: jetonLu(c), chiffrage };
+  // La version lue pour fabriquer ce fichier (20261117340000) : la trace du téléchargement la garde (bordereau périmé).
+  return { rempli, lu: jetonLu(c), chiffrage, version: typeof c.version === "number" ? c.version : null };
 }
 
 /** Le compte rendu du remplissage, pour l'écran (sans le fichier), avec le jeton à renvoyer à la route (lu : jetonLu). */
@@ -400,7 +405,7 @@ export async function reponseDuBordereau({
   if (!r.rempli.fichier) return json({ error: r.rempli.raison ?? "Rien n'est rempli." }, 409);
   // La trace du téléchargement (bordereau_telecharge, 20261117310000) : la date et le nombre de prix mis. Elle ne retient
   // jamais le fichier : un échec se note au journal, le fichier part quand même.
-  await noterLeTelechargement(supabase, estimateId, r.rempli.mis.length);
+  await noterLeTelechargement(supabase, estimateId, r.rempli.mis.length, r.version);
   const nom = r.rempli.nom.replace(/[\\/:*?"<>|\r\n]/g, "-");
   const xlsm = nom.toLowerCase().endsWith(".xlsm");
   return new Response(new Uint8Array(r.rempli.fichier), {
@@ -417,9 +422,13 @@ export async function reponseDuBordereau({
  * ni updated_at ni les réponses par feuille ne changent). Jamais d'exception : un refus ou une panne se note au journal (le code
  * seulement) et rend false.
  */
-export async function noterLeTelechargement(supabase: Client, estimateId: string, prix: number): Promise<boolean> {
+export async function noterLeTelechargement(supabase: Client, estimateId: string, prix: number, version: number | null = null): Promise<boolean> {
   try {
-    const { error } = await supabase.rpc("bordereau_telecharge", { p_estimate: estimateId, p_prix: prix });
+    // Avec la version lue pour fabriquer le fichier (20261117340000, p_version) : un prix gardé pendant la fabrication rend la
+    // trace périmée, jamais à jour à tort. Une base sans ce paramètre : sans elle.
+    const rpc = (supabase as unknown as { rpc: (n: string, a: object) => PromiseLike<{ error: { code?: string | null } | null }> }).rpc.bind(supabase);
+    let { error } = await rpc("bordereau_telecharge", { p_estimate: estimateId, p_prix: prix, ...(version !== null ? { p_version: version } : {}) });
+    if (error?.code === "PGRST202" && version !== null) ({ error } = await rpc("bordereau_telecharge", { p_estimate: estimateId, p_prix: prix }));
     if (!error) return true;
     console.error("Téléchargement du bordereau non noté", { code: error.code ?? null });
   } catch (e) {

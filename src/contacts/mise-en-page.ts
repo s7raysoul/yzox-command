@@ -248,6 +248,22 @@ function formuleStricte(nom: string | null | undefined, civilite?: string | null
 }
 
 const FORMULE_GENERIQUE = /^Madame,\s*Monsieur,$/;
+
+/**
+ * La règle de la formule d'appel pour une mise en page : choixDuPatron (la civilité choisie vaut, par défaut) ou false (la
+ * règle d'avant) ; formule : celle gardée au départ d'une lettre partie (offer_drafts.depart_appel), qui vaut telle quelle.
+ */
+export type RegleFormule = { choixDuPatron?: boolean; formule?: string | null };
+
+/**
+ * La règle d'une lettre (relecture finale du lot 4, point 1) : pas encore partie, la civilité choisie aujourd'hui ; partie
+ * depuis ce code, la formule gardée à son départ (depart_appel) ; partie avant ce code (rien de gardé), la règle d'avant.
+ */
+export function regleDeLaLettre(l: { partie: boolean; departAppel?: string | null }): RegleFormule {
+  if (!l.partie) return {};
+  if (l.departAppel) return { formule: l.departAppel };
+  return { choixDuPatron: false };
+}
 const POLITESSE = /(veuillez|recevez|agr[ée]er|salutations|considération|sentiments)/i;
 
 /**
@@ -262,9 +278,10 @@ export function appliquerFormule(
   nom: string | null | undefined,
   civilite?: string | null,
   communes: readonly string[] = [],
-  options: { choixDuPatron?: boolean } = {},
+  options: RegleFormule = {},
 ): string[] {
-  const formule = formuleDAppel(nom, civilite, communes, options);
+  // La formule gardée au départ (une lettre partie depuis ce code) vaut telle quelle ; sinon la règle (choisie, ou d'avant).
+  const formule = options.formule ?? formuleDAppel(nom, civilite, communes, options);
   if (!formule) return paragraphes;
   const i = paragraphes.findIndex((p) => FORMULE_GENERIQUE.test(p.trim()));
   if (i < 0) return paragraphes;
@@ -272,7 +289,7 @@ export function appliquerFormule(
   const civ = /^(Madame|Monsieur)\b/.exec(formule)?.[1] ?? null;
   return paragraphes.map((p, j) => {
     if (j === i) return formule;
-    if (j > i && civ && options.choixDuPatron !== false && POLITESSE.test(p)) return p.replace(/Madame,\s*Monsieur(?=[,.\s])/, civ);
+    if (j > i && civ && (options.formule || options.choixDuPatron !== false) && POLITESSE.test(p)) return p.replace(/Madame,\s*Monsieur(?=[,.\s])/, civ);
     return p;
   });
 }
@@ -282,7 +299,7 @@ export function appliquerFormule(
  * civilité du destinataire : appliquerFormule paragraphe par paragraphe, les séparations gardées telles quelles. Le texte
  * gardé ne change pas.
  */
-export function avecLaCivilite(texte: string, nom: string | null | undefined, civilite?: string | null, communes: readonly string[] = [], options: { choixDuPatron?: boolean } = {}): string {
+export function avecLaCivilite(texte: string, nom: string | null | undefined, civilite?: string | null, communes: readonly string[] = [], options: RegleFormule = {}): string {
   const morceaux = texte.split(/(\n\s*\n)/);
   const indices = morceaux.map((_, k) => k).filter((k) => k % 2 === 0);
   const paragraphes = indices.map((k) => morceaux[k]);
@@ -293,4 +310,32 @@ export function avecLaCivilite(texte: string, nom: string | null | undefined, ci
     if (apres[n] !== avant) morceaux[k] = avant.replace(avant.trim(), apres[n].trim());
   });
   return morceaux.join("");
+}
+
+/** Les paragraphes d'un texte comme la mise en page les voit : séparés par une ligne vide, ou découpés (lettre d'un seul tenant). */
+function paragraphesDe(texte: string): string[] {
+  return texte.trim().includes("\n") ? texte.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean) : decouperLettre(texte).paragraphs;
+}
+
+/**
+ * La formule d'appel et la formule de politesse telles qu'elles partent (à garder au départ : depart_appel, depart_politesse ;
+ * relances_postales.formule_appel, formule_politesse), avec la civilité choisie aujourd'hui. appel : jamais vide (« Madame,
+ * Monsieur, » sans civilité sûre) ; politesse : le paragraphe de politesse imprimé, "" si le texte n'en a pas.
+ */
+export function formulesAuDepart(texte: string, nom: string | null | undefined, civilite?: string | null, communes: readonly string[] = []): { appel: string; politesse: string } {
+  const avant = paragraphesDe(texte);
+  const apres = appliquerFormule(avant, nom, civilite, communes);
+  const i = avant.findIndex((p) => FORMULE_GENERIQUE.test(p.trim()));
+  const politesse = apres.slice(i + 1).find((p) => POLITESSE.test(p)) ?? "";
+  return { appel: formuleDAppel(nom, civilite, communes) ?? "Madame, Monsieur,", politesse };
+}
+
+/**
+ * Un texte entier mis en page selon une règle (le Word, l'aperçu) : un texte écrit avec des retours garde ses blancs
+ * (avecLaCivilite) ; une lettre d'un seul tenant est découpée comme le PDF la découpe (objet, puis paragraphes).
+ */
+export function texteSelonLaRegle(texte: string, nom: string | null | undefined, civilite: string | null | undefined, communes: readonly string[], regle: RegleFormule): string {
+  if (texte.trim().includes("\n")) return avecLaCivilite(texte, nom, civilite, communes, regle);
+  const { subject, paragraphs } = decouperLettre(texte);
+  return [subject, ...appliquerFormule(paragraphs, nom, civilite, communes, regle)].filter((x): x is string => Boolean(x)).join("\n\n");
 }

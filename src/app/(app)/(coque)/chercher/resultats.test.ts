@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ResultatRecherche } from "@/chantiers/lecture";
-import { adresseChercher, adresseDuDetail, compteurFamille, detailEnClair, lienResultat, objetLettre, nomsEntreprises, ouverture, resteAVoir, resteFamille, texteAReprendre, rienTrouve, sorteLettre, texteCherche } from "./resultats";
+import { adresseChercher, adresseDuDetail, compteurFamille, detailEnClair, lienResultat, objetLettre, nomsEntreprises, ouverture, resteAVoir, resteFamille, frappeEnvoyee, suivreAdresse, rienTrouve, sorteLettre, texteCherche } from "./resultats";
 
 // Chercher (lot 7a) : textes, adresses et liens des résultats. Aucun total n'est inventé : une famille pleine dit seulement
 // qu'il y en a peut-être d'autres.
@@ -77,16 +77,6 @@ test("l'objet d'une lettre sans « Offre – » devant", () => {
   assert.equal(objetLettre("Offre"), "Offre");
 });
 
-test("le champ reprend le texte de l'adresse quand elle change d'ailleurs, jamais quand elle suit sa propre frappe", () => {
-  // Sur « Renens », la recherche rapide mène à « Meyrin » : le champ reprend « Meyrin ».
-  assert.equal(texteAReprendre("Meyrin", "Renens"), "Meyrin");
-  // L'adresse arrive avec ce que le champ a envoyé : rien à reprendre (la frappe qui a suivi reste).
-  assert.equal(texteAReprendre("Renens", "Renens"), null);
-  assert.equal(texteAReprendre("Renens", "  Renens "), null);
-  // Retour aux outils (adresse vide) depuis une recherche.
-  assert.equal(texteAReprendre("", "Renens"), "");
-});
-
 test("pas de flèche sans lien : un client dont le devis n'a pas été lu, un devis sans entreprise", () => {
   assert.deepEqual(ouverture(lienResultat(r("client", { id: "q1" }))), { fleche: false });
   assert.deepEqual(ouverture(lienResultat(r("devis", { id: "q2" }))), { fleche: false });
@@ -112,4 +102,27 @@ test("L'adresse d'un chantier ne vient que d'un détail complet : jamais un n° 
   assert.equal(adresseDuDetail("Cressier · 98997592-f14f-4607-baa1-9101fbc71298"), null);
   assert.equal(adresseDuDetail("Cressier"), null);
   assert.equal(adresseDuDetail(null), null);
+});
+
+test("le champ reprend le texte d'une adresse venue d'ailleurs, jamais la réponse en retard d'une ancienne frappe", () => {
+  const depart = { vu: "Renens", enAttente: [] };
+  // Recherche rapide → « Meyrin » : aucune frappe partie, le champ reprend « Meyrin ».
+  assert.deepEqual(suivreAdresse(depart, "Meyrin"), { suivi: { vu: "Meyrin", enAttente: [] }, reprendre: "Meyrin" });
+  // Même adresse qu'avant : rien.
+  assert.equal(suivreAdresse(depart, " Renens "), null);
+  // Le croisement : « Lau » part, puis « Lausanne » ; la réponse de « Lau » arrive après : le champ garde « Lausanne ».
+  let s = frappeEnvoyee(frappeEnvoyee(depart, "Lau"), "Lausanne");
+  const retard = suivreAdresse(s, "Lau")!;
+  assert.equal(retard.reprendre, null);
+  assert.deepEqual(retard.suivi.enAttente, ["Lausanne"]);
+  s = retard.suivi;
+  // Puis la réponse de « Lausanne » : plus rien n'attend, toujours rien à reprendre.
+  const arrivee = suivreAdresse(s, "Lausanne")!;
+  assert.deepEqual(arrivee, { suivi: { vu: "Lausanne", enAttente: [] }, reprendre: null });
+  // Une adresse d'ailleurs pendant qu'une frappe attend : la frappe gagne (sa réponse arrive).
+  const pendant = suivreAdresse(frappeEnvoyee(depart, "Bex"), "Meyrin")!;
+  assert.equal(pendant.reprendre, null);
+  assert.deepEqual(pendant.suivi.enAttente, ["Bex"]);
+  // Retour aux outils (adresse vide) depuis une recherche, sans frappe en cours.
+  assert.equal(suivreAdresse(depart, "")?.reprendre, "");
 });

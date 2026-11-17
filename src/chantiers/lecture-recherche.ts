@@ -146,6 +146,8 @@ export type PageCommune = {
   apres: number;
   lignes: LigneChantier[];
   suite: boolean;
+  /** Clé de la place de la dernière ligne (suite_cle) : passée en apresCle, elle donne la page suivante ; null sans suite. */
+  suiteCle: string | null;
   chiffres: ChiffresDuJour | null;
 };
 
@@ -162,11 +164,23 @@ export async function lireCommune(
     liste = null,
     limite = 300,
     apres = 0,
+    apresCle = null,
     chiffres = false,
-  }: { entreprises?: ChoixEntreprises; commune: string; canton: string; liste?: Liste | null; limite?: number; apres?: number; chiffres?: boolean },
+  }: {
+    entreprises?: ChoixEntreprises;
+    commune: string;
+    canton: string;
+    liste?: Liste | null;
+    limite?: number;
+    apres?: number;
+    /** Reprendre après cette clé (suite_cle d'une page précédente) : une commune de plus de `limite` avis, page après page. */
+    apresCle?: string | null;
+    chiffres?: boolean;
+  },
 ): Promise<PageCommune> {
   const parPage = Math.min(Math.max(0, Math.floor(limite)), LIGNES_MAX);
-  const depart = Math.max(0, Math.floor(apres));
+  // Après une clé : la position n'est plus un nombre (p_apres et p_apres_cle ne vont pas ensemble).
+  const depart = apresCle ? 0 : Math.max(0, Math.floor(apres));
   const { data, error } = await client.rpc("chantiers_page", {
     p_companies: companies(entreprises),
     p_commune: commune,
@@ -175,9 +189,10 @@ export async function lireCommune(
     p_limite: parPage,
     p_apres: depart,
     p_chiffres: chiffres,
+    ...(apresCle ? { p_apres_cle: apresCle } : {}),
   });
   if (error) throw new Error(`Lecture de la commune impossible : ${error.message}`);
-  const page = (data ?? {}) as { jour?: unknown; total?: unknown; lignes?: unknown; suite?: unknown; commune?: unknown; chiffres?: unknown };
+  const page = (data ?? {}) as { jour?: unknown; total?: unknown; lignes?: unknown; suite?: unknown; suite_cle?: unknown; commune?: unknown; chiffres?: unknown };
   const c = (page.commune ?? {}) as { chantiers?: unknown; termines?: unknown };
   if (
     typeof page.jour !== "string" ||
@@ -188,8 +203,13 @@ export async function lireCommune(
   ) {
     throw new Error("Lecture de la commune impossible : réponse incomplète.");
   }
-  const attendues = Math.max(0, Math.min(parPage, page.total - depart));
-  if (page.lignes.length !== attendues) throw new Error(`Lecture de la commune coupée : ${page.lignes.length} lignes reçues sur ${attendues} annoncées.`);
+  if (apresCle) {
+    // Après une clé, la base ne dit pas la position : seulement qu'une page n'en dépasse pas la taille.
+    if (page.lignes.length > parPage) throw new Error(`Lecture de la commune coupée : ${page.lignes.length} lignes reçues pour ${parPage} demandées.`);
+  } else {
+    const attendues = Math.max(0, Math.min(parPage, page.total - depart));
+    if (page.lignes.length !== attendues) throw new Error(`Lecture de la commune coupée : ${page.lignes.length} lignes reçues sur ${attendues} annoncées.`);
+  }
   // Sans liste, la base dit combien d'avis sont terminés ; avec une liste, il n'y en a jamais (0).
   const nombreTermines = typeof c.termines === "number" && Number.isInteger(c.termines) && c.termines >= 0 ? c.termines : 0;
   const ouvertes: LigneChantier[] = [];
@@ -211,6 +231,7 @@ export async function lireCommune(
     apres: depart,
     lignes: ouvertes,
     suite: page.suite,
+    suiteCle: page.suite && typeof page.suite_cle === "string" ? page.suite_cle : null,
     chiffres: chiffres && page.chiffres ? lireChiffres(page.chiffres) : null,
   };
 }

@@ -19,6 +19,17 @@ export function phraseFiltres(sorte: string | undefined, canton: string | undefi
   return phrase.charAt(0).toUpperCase() + phrase.slice(1);
 }
 
+/**
+ * Les avis sans position (appels d'offres de simap, qui ne donnent pas d'adresse) : comptés toutes entreprises confondues,
+ * sans les filtres d'étape ni de note (la base ne les range pas). La phrase le dit ; avec un filtre d'étape ou de note posé,
+ * elle se tait (son nombre ne suivrait pas ce filtre). null : rien à dire.
+ */
+export function phraseSansPosition(n: number, filtreEtapeOuNote: boolean): string | null {
+  if (n <= 0 || filtreEtapeOuNote) return null;
+  const avis = n > 1 ? `${formatCount(n)} appels d'offres` : "1 appel d'offres";
+  return `${avis} ${n > 1 ? "publiés" : "publié"} sur simap (le site des marchés publics) n'${n > 1 ? "ont" : "a"} pas de position : ${n > 1 ? "ils ne sont" : "il n'est"} pas sur la carte. Ce nombre compte toutes les entreprises confondues.`;
+}
+
 /** Le nom d'une commune sans le canton recopié entre parenthèses (« Carouge (GE) » : « Carouge ») : le canton est dit à côté. */
 export function nomCommune(label: string): string {
   return label.replace(/\s*\([A-Z]{2}\)\s*$/, "").trim() || label;
