@@ -25,16 +25,32 @@ export type EtatLecture =
 
 type Lu = { status: string; updated_at: string; error: string | null };
 
+/** Le refus au lancement d'une entreprise sans prix (et la phrase à dire à côté d'une entreprise grisée). */
+export const BIBLIOTHEQUE_VIDE = "Bibliothèque de prix vide : ajoutez d'abord les prix de l'entreprise.";
+
 /**
- * Une entreprise dont la bibliothèque de prix est vide : l'IA ne chiffrerait rien. Lecture seule (un compte), la
- * bibliothèque n'est jamais écrite. Rend la phrase du refus, ou null.
+ * Les entreprises dont la bibliothèque de prix est vide (l'IA ne chiffrerait rien), pour griser d'avance « Partir des
+ * plans » : la même lecture que le refus au lancement. Lecture seule (un compte par entreprise, sans lire une ligne), la
+ * bibliothèque n'est jamais écrite. `illisibles` : le compte n'a pas pu se faire (base injoignable) ; l'écran ne les grise
+ * pas (on ne sait pas), le lancement les refuse.
+ */
+export async function entreprisesSansPrix(supabase: Client, companyIds: readonly string[]): Promise<{ vides: string[]; illisibles: string[] }> {
+  const ids = [...new Set(companyIds)].filter((id) => UUID_RE.test(id));
+  const comptes = await Promise.all(
+    ids.map(async (id) => {
+      const { count, error } = await supabase.from("price_items").select("id", { count: "exact", head: true }).eq("company_id", id);
+      return { id, vide: !error && !count, illisible: Boolean(error) || count === null };
+    }),
+  );
+  return { vides: comptes.filter((c) => c.vide).map((c) => c.id), illisibles: comptes.filter((c) => !c.vide && c.illisible).map((c) => c.id) };
+}
+
+/**
+ * Le refus au lancement : une entreprise sans prix, ou dont le compte n'a pas pu se faire. Rend la phrase, ou null.
  */
 export async function refusBibliothequeVide(supabase: Client, companyIds: readonly string[]): Promise<string | null> {
-  for (const id of companyIds) {
-    const { count } = await supabase.from("price_items").select("id", { count: "exact", head: true }).eq("company_id", id);
-    if (!count) return "Bibliothèque de prix vide : ajoutez d'abord les prix de l'entreprise.";
-  }
-  return null;
+  const { vides, illisibles } = await entreprisesSansPrix(supabase, companyIds);
+  return vides.length || illisibles.length ? BIBLIOTHEQUE_VIDE : null;
 }
 
 /** Où en est la lecture des plans d'un devis (module pur ; `maintenant` pour les tests). */
