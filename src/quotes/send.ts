@@ -152,6 +152,7 @@ async function lireReservation(admin: SupabaseClient<Database>, quoteId: string)
   if (!data) return null;
   return {
     reservedAt: data.reserved_at,
+    datedAt: data.dated_at ?? data.reserved_at,
     version: data.version,
     recipient: data.recipient,
     subject: data.subject,
@@ -177,6 +178,7 @@ export function depotDuDevis(admin: SupabaseClient<Database> = createAdminClient
       const { data, error } = await admin.rpc("reserver_envoi_devis", {
         p_quote_id: quoteId,
         p_version: p.version,
+        p_dated_at: p.datedAt,
         p_recipient: p.recipient,
         p_subject: p.subject,
         p_text_body: p.text,
@@ -219,7 +221,7 @@ export function depotDuDevis(admin: SupabaseClient<Database> = createAdminClient
         storeSentPdf(quoteId, r.acceptTokenHash, r.pdf, r.fileName),
         admin
           .from("quote_accept_tokens")
-          .upsert({ quote_id: quoteId, accept_token_hash: r.acceptTokenHash, token_encrypted: r.tokenEncrypted, created_at: r.reservedAt })
+          .upsert({ quote_id: quoteId, accept_token_hash: r.acceptTokenHash, token_encrypted: r.tokenEncrypted, created_at: r.datedAt })
           .then(({ error }) => error && console.error(`Devis ${quoteId} : jeton du lien non gardé pour les relances`, error.message)),
       ]);
       await storeSentPresign(admin, quoteId, r.acceptTokenHash, r.presign);
@@ -227,7 +229,7 @@ export function depotDuDevis(admin: SupabaseClient<Database> = createAdminClient
       const failed = await recordSent(
         { ...quote, version: r.version },
         { channel: "email", to: r.recipient, subject: r.subject, messageId, accept: { tokenHash: r.acceptTokenHash, until: r.acceptUntil } },
-        r.reservedAt,
+        r.datedAt,
       );
       if (failed) return failed;
       await Promise.all([
@@ -306,6 +308,8 @@ export async function sendQuote(
     quote.company_id,
     {
       version: quote.version,
+      // Le jour imprimé sur le PDF et dans l'e-mail (readQuoteDocument avec `now`) : la date de l'envoi, une seule.
+      datedAt: now.toISOString(),
       recipient: to,
       subject,
       text,

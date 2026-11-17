@@ -19,6 +19,7 @@ import {
 const REFUS = { signe: "signé", perdu: "perdu", prix: "prix" };
 const preparation: Preparation = {
   version: 3,
+  datedAt: "2026-11-16T09:00:00.000Z",
   recipient: "client@example.invalid",
   subject: "Devis n° 2026-001 – Balcons (Essai)",
   text: "Bonjour (Essai)",
@@ -33,7 +34,7 @@ const preparation: Preparation = {
 
 /** Fausse base : la réservation (une au plus), les échecs notés, les envois enregistrés. */
 function fausseBase({ refus, echecEnregistrement }: { refus?: { code: string; message: string }; echecEnregistrement?: boolean } = {}) {
-  const etat = { reservation: null as Reservation | null, echecs: [] as string[], enregistres: [] as { reservedAt: string; messageId: string | null }[] };
+  const etat = { reservation: null as Reservation | null, echecs: [] as string[], enregistres: [] as { reservedAt: string; datedAt: string; messageId: string | null }[] };
   const depot: Depot = {
     lire: async () => (etat.reservation ? { ...etat.reservation } : null),
     reserver: async (_q, p) => {
@@ -47,7 +48,7 @@ function fausseBase({ refus, echecEnregistrement }: { refus?: { code: string; me
     noterEchec: async (_q, m) => void etat.echecs.push(m),
     enregistrer: async (_q, r, messageId) => {
       if (echecEnregistrement) return "panne";
-      etat.enregistres.push({ reservedAt: r.reservedAt, messageId });
+      etat.enregistres.push({ reservedAt: r.reservedAt, datedAt: r.datedAt, messageId });
       if (etat.reservation?.reservedAt === r.reservedAt) etat.reservation = null;
       return null;
     },
@@ -114,7 +115,7 @@ test("devis : erreur « incertaine » : la réservation reste ; « Envoi non con
   assert.deepEqual(await envoyerReserve(depot, async () => "id", "q1", "c1", preparation, REFUS), { error: ENVOI_DEVIS_NON_CONFIRME });
   const reserveLe = etat.reservation!.reservedAt;
   assert.deepEqual(await confirmerEnvoi(depot, "q1"), { message: "Devis noté comme envoyé à client@example.invalid.", written: true });
-  assert.deepEqual(etat.enregistres, [{ reservedAt: reserveLe, messageId: null }]);
+  assert.deepEqual(etat.enregistres, [{ reservedAt: reserveLe, datedAt: preparation.datedAt, messageId: null }]);
   assert.equal(etat.reservation, null);
 });
 
@@ -171,4 +172,16 @@ test("signé pendant un envoi réservé : « Oui, il est parti » ne bute plus, 
   assert.deepEqual(await confirmerEnvoi(signe, "q1"), { message: MESSAGE_SIGNE_PENDANT_L_ENVOI, written: true });
   assert.equal(etat.reservation, null);
   assert.deepEqual(etat.enregistres, []);
+});
+
+test("renvoyer un autre jour : l'envoi est noté au jour que portent le PDF et l'e-mail, pas au jour du renvoi", async () => {
+  const { depot, etat } = fausseBase();
+  const coupe = async () => {
+    throw Object.assign(new Error("Timeout"), { code: "ETIMEDOUT", moment: "incertain" });
+  };
+  await envoyerReserve(depot, coupe, "q1", "c1", preparation, REFUS);
+  vieillir(etat, 60 * 24 * 2);
+  assert.deepEqual(await renvoyerEnvoi(depot, async () => "id-2", "q1", "c1"), { message: "Devis renvoyé à client@example.invalid.", written: true });
+  assert.equal(etat.enregistres[0].datedAt, preparation.datedAt);
+  assert.notEqual(etat.enregistres[0].reservedAt.slice(0, 10), preparation.datedAt.slice(0, 10));
 });

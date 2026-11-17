@@ -15,6 +15,11 @@ import { phraseDuRefus } from "./refus-de-la-base";
 /** Ce qui part, figé dans la réservation. */
 export type Preparation = {
   version: number;
+  /**
+   * Le jour que portent le PDF et l'e-mail (la date du devis à la préparation) : l'envoi est noté à cette date, même s'il est
+   * confirmé ou renvoyé un autre jour (le PDF téléchargé ensuite porte la même date que le PDF parti).
+   */
+  datedAt: string;
   recipient: string;
   subject: string;
   text: string;
@@ -41,7 +46,7 @@ export type Depot = {
   /** quotes.send_error (affiché sur la page du devis). */
   noterEchec(quoteId: string, message: string): Promise<void>;
   /**
-   * L'envoi est parti : PDF et jeton gardés, colonnes d'envoi et suivi (envoyé le `reservedAt`), puis la réservation
+   * L'envoi est parti : PDF et jeton gardés, colonnes d'envoi et suivi (envoyé le `datedAt`), puis la réservation
    * supprimée. null si tout est écrit ; SIGNE_PENDANT_L_ENVOI si le client a signé le devis entre-temps (rien n'est noté, la
    * réservation est libérée) ; sinon la raison (la réservation reste : « Oui, il est parti » réessaie).
    */

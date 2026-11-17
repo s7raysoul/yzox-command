@@ -1387,14 +1387,14 @@ isOneToOne: false
                   ]
                 },"quote_send_reservations": {
                   Row: {
-                    "accept_token_hash": string,"accept_until": string,"file_name": string,"html_body": string,"pdf": string,"presign_at": string | null,"presign_name": string | null,"presign_png": string | null,"presign_role": string | null,"quote_id": string,"recipient": string,"reserved_at": string,"subject": string,"text_body": string,"token_encrypted": string,"version": number
+                    "dated_at": string,"accept_token_hash": string,"accept_until": string,"file_name": string,"html_body": string,"pdf": string,"presign_at": string | null,"presign_name": string | null,"presign_png": string | null,"presign_role": string | null,"quote_id": string,"recipient": string,"reserved_at": string,"subject": string,"text_body": string,"token_encrypted": string,"version": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "accept_token_hash": string,"accept_until": string,"file_name": string,"html_body": string,"pdf": string,"presign_at"?: string | null,"presign_name"?: string | null,"presign_png"?: string | null,"presign_role"?: string | null,"quote_id": string,"recipient": string,"reserved_at"?: string,"subject": string,"text_body": string,"token_encrypted": string,"version": number
+                    "dated_at"?: string,"accept_token_hash": string,"accept_until": string,"file_name": string,"html_body": string,"pdf": string,"presign_at"?: string | null,"presign_name"?: string | null,"presign_png"?: string | null,"presign_role"?: string | null,"quote_id": string,"recipient": string,"reserved_at"?: string,"subject": string,"text_body": string,"token_encrypted": string,"version": number
                   }
                   Update: {
-                    "accept_token_hash"?: string,"accept_until"?: string,"file_name"?: string,"html_body"?: string,"pdf"?: string,"presign_at"?: string | null,"presign_name"?: string | null,"presign_png"?: string | null,"presign_role"?: string | null,"quote_id"?: string,"recipient"?: string,"reserved_at"?: string,"subject"?: string,"text_body"?: string,"token_encrypted"?: string,"version"?: number
+                    "dated_at"?: string,"accept_token_hash"?: string,"accept_until"?: string,"file_name"?: string,"html_body"?: string,"pdf"?: string,"presign_at"?: string | null,"presign_name"?: string | null,"presign_png"?: string | null,"presign_role"?: string | null,"quote_id"?: string,"recipient"?: string,"reserved_at"?: string,"subject"?: string,"text_body"?: string,"token_encrypted"?: string,"version"?: number
                   }
                   Relationships: [
                     {
@@ -2038,7 +2038,7 @@ isOneToOne: true
 { Args: { "p_active": boolean,"p_auteur": string }; Returns: Json
                            },
 "reserver_envoi_devis":
-{ Args: { "p_accept_token_hash": string,"p_accept_until": string,"p_file_name": string,"p_html_body": string,"p_pdf": string,"p_presign_at"?: string,"p_presign_name"?: string,"p_presign_png"?: string,"p_presign_role"?: string,"p_quote_id": string,"p_recipient": string,"p_subject": string,"p_text_body": string,"p_token_encrypted": string,"p_version": number }; Returns: string
+{ Args: { "p_accept_token_hash": string,"p_accept_until": string,"p_dated_at"?: string,"p_file_name": string,"p_html_body": string,"p_pdf": string,"p_presign_at"?: string,"p_presign_name"?: string,"p_presign_png"?: string,"p_presign_role"?: string,"p_quote_id": string,"p_recipient": string,"p_subject": string,"p_text_body": string,"p_token_encrypted": string,"p_version": number }; Returns: string
                            },
 "search_communes":
 { Args: { "p_limit"?: number,"p_term": string }; Returns: {
