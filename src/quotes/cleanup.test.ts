@@ -109,7 +109,8 @@ test("une préparation interrompue (« Partir des plans », serveur arrêté) : 
   assert.equal(preparationInterrompue({ ...ne, plans_folder: null }, maintenant), false);
   assert.equal(preparationInterrompue({ ...ne, status: "processing" }, maintenant), false);
 
-  const devis: Ligne[] = [{ ...ne }];
+  // Le rattrapage lit l'heure réelle : un devis né trois heures avant elle (quel que soit le jour où le test tourne).
+  const devis: Ligne[] = [{ ...ne, created_at: new Date(Date.now() - 3 * 3_600_000).toISOString() }];
   const r = await cleanupQuotes(fausseBase(devis) as never);
   assert.equal(r.staleQuotes, 1);
   assert.deepEqual([devis[0].status, devis[0].error, devis[0].plans_folder], ["error", PREPARATION_INTERROMPUE, null]);
