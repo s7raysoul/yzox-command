@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, X, type LucideIcon } from "lucide-react";
+import { Check, ChevronDown, X, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 import { cn } from "./cn";
@@ -8,12 +8,32 @@ import { cn } from "./cn";
 // Panneau v4 : au téléphone, il monte du bas (coins de 28 px, poignée) et laisse voir la page dessous ; sur ordinateur, il
 // s'ouvre au milieu de l'écran. Fenêtre native (<dialog> + showModal) : le reste de la page devient inerte, Échap ferme, un
 // appui sur le voile ferme. Un panneau pose une seule question ; ses choix sont des Option ou des Bouton larges.
-// Clavier ouvert au téléphone : le panneau se pose au-dessus et tient dans la partie visible ; sous HAUTEUR_COURTE de hauteur
-// visible, le pied (les boutons) n'est plus fixé en bas : il suit le contenu, qui garde ainsi toute la place pour écrire, et
-// on l'atteint en faisant défiler le panneau.
+// Clavier ouvert au téléphone : le panneau se pose au-dessus et tient dans la partie visible ; le pied (les boutons) n'est
+// plus fixé en bas : il suit le contenu, qui garde ainsi la place pour écrire, et une pastille « Les boutons sont plus bas »
+// le rappelle et y mène. Clavier fermé, quel que soit le téléphone, le pied reste fixé en bas.
 
-/** Hauteur visible (px) sous laquelle le pied défile avec le contenu : un téléphone clavier ouvert, un très petit écran. */
-export const HAUTEUR_COURTE = 560;
+/**
+ * Écart (px) entre la hauteur de la fenêtre et la partie visible au-delà duquel on tient le clavier pour ouvert. Un clavier
+ * de téléphone en prend 250 et plus ; les barres du navigateur qui se replient, moins de 100.
+ */
+export const ECART_CLAVIER = 150;
+
+/** Un champ où l'on écrit (le seul cas où un téléphone ouvre son clavier). */
+export function ouvreLeClavier(el: Element | null): boolean {
+  if (!el || typeof HTMLElement === "undefined" || !(el instanceof HTMLElement)) return false;
+  if (el.isContentEditable || el.tagName === "TEXTAREA") return true;
+  if (el.tagName !== "INPUT") return false;
+  return !["button", "checkbox", "color", "file", "hidden", "image", "radio", "range", "reset", "submit"].includes((el as HTMLInputElement).type);
+}
+
+/**
+ * Clavier ouvert : un champ du panneau a le focus et la partie visible a perdu plus d'ECART_CLAVIER par rapport à la
+ * fenêtre (la plus grande hauteur vue à cette largeur : certains Android rapetissent aussi la fenêtre). Jamais sur la seule
+ * hauteur de l'écran (relecture : un iPhone SE clavier fermé n'a que 548 à 553 px visibles), jamais pendant un zoom au doigt.
+ */
+export function clavierOuvert(m: { hauteurFenetre: number; hauteurVisible: number; champActif: boolean; zoome: boolean }): boolean {
+  return !m.zoome && m.champActif && m.hauteurFenetre - m.hauteurVisible > ECART_CLAVIER;
+}
 
 export function Panneau({
   ouvert,
@@ -46,8 +66,11 @@ export function Panneau({
   // L'appui a-t-il commencé sur le voile ? Une sélection commencée dans un champ et relâchée sur le voile ne ferme pas.
   const appuiSurVoile = useRef(false);
 
-  // Hauteur visible trop courte (clavier ouvert au téléphone, petit écran) : le pied défile avec le contenu.
+  // Clavier ouvert au téléphone : le pied défile avec le contenu ; piedEnVue retire la pastille quand on l'a atteint.
   const [court, setCourt] = useState(false);
+  const [piedEnVue, setPiedEnVue] = useState(true);
+  const defile = useRef<HTMLDivElement>(null);
+  const piedRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     onFermerRef.current = onFermer;
@@ -61,20 +84,31 @@ export function Panneau({
     const vv = window.visualViewport;
     if (!ouvert || !dialog || !vv) return;
     const visible = vv;
+    // La plus grande hauteur de fenêtre vue à cette largeur (une rotation repart de zéro).
+    let repere = { largeur: visible.width, hauteur: Math.max(window.innerHeight, visible.height) };
     function suivre() {
       const zoome = visible.scale > 1.01;
+      if (Math.abs(visible.width - repere.largeur) > 1) repere = { largeur: visible.width, hauteur: Math.max(window.innerHeight, visible.height) };
+      else repere.hauteur = Math.max(repere.hauteur, window.innerHeight);
       const bas = zoome ? 0 : Math.max(0, Math.round(window.innerHeight - visible.height - visible.offsetTop));
       dialog!.style.setProperty("--panneau-bas", `${bas}px`);
       if (zoome) dialog!.style.removeProperty("--panneau-visible");
       else dialog!.style.setProperty("--panneau-visible", `${Math.round(visible.height)}px`);
-      setCourt(!zoome && visible.height < HAUTEUR_COURTE);
+      const actif = document.activeElement;
+      setCourt(clavierOuvert({ hauteurFenetre: repere.hauteur, hauteurVisible: visible.height, champActif: dialog!.contains(actif) && ouvreLeClavier(actif), zoome }));
     }
+    // Pendant focusout, le focus n'a pas encore changé de place : on relit à l'image suivante.
+    const apres = () => requestAnimationFrame(suivre);
     suivre();
     visible.addEventListener("resize", suivre);
     visible.addEventListener("scroll", suivre);
+    dialog.addEventListener("focusin", suivre);
+    dialog.addEventListener("focusout", apres);
     return () => {
       visible.removeEventListener("resize", suivre);
       visible.removeEventListener("scroll", suivre);
+      dialog.removeEventListener("focusin", suivre);
+      dialog.removeEventListener("focusout", apres);
       dialog.style.removeProperty("--panneau-bas");
       dialog.style.removeProperty("--panneau-visible");
       setCourt(false);
@@ -82,6 +116,19 @@ export function Panneau({
   }, [ouvert]);
 
   const piedQuiDefile = court && Boolean(pied);
+
+  // Le pied qui défile est-il en vue ? Sinon, la pastille « Les boutons sont plus bas » le rappelle.
+  useEffect(() => {
+    const racine = defile.current;
+    const cible = piedRef.current;
+    if (!piedQuiDefile || !racine || !cible) return;
+    const obs = new IntersectionObserver(([e]) => setPiedEnVue(e.isIntersecting), { root: racine, threshold: 0.5 });
+    obs.observe(cible);
+    return () => {
+      obs.disconnect();
+      setPiedEnVue(true);
+    };
+  }, [piedQuiDefile]);
 
   // Le panneau vient de changer de forme sous le doigt (clavier ouvert) : le champ où l'on écrit reste en vue.
   useEffect(() => {
@@ -139,8 +186,8 @@ export function Panneau({
         className,
       )}
     >
-      {/* Court (clavier) : tout le panneau défile d'un bloc, le pied après le contenu ; sinon seul le contenu défile. */}
-      <div data-court={piedQuiDefile ? "" : undefined} className={cn("flex max-h-[inherit] flex-col", piedQuiDefile && "overflow-y-auto overscroll-contain")}>
+      {/* Clavier ouvert : tout le panneau défile d'un bloc, le pied après le contenu ; sinon seul le contenu défile. */}
+      <div ref={defile} data-court={piedQuiDefile ? "" : undefined} className={cn("flex max-h-[inherit] flex-col", piedQuiDefile && "overflow-y-auto overscroll-contain")}>
         <div className="relative shrink-0 pt-2.5 pr-[max(1.25rem,env(safe-area-inset-right))] pl-[max(1.25rem,env(safe-area-inset-left))] lg:px-5 lg:pt-6">
           <span aria-hidden className="mx-auto mb-3.5 block h-[5px] w-10 rounded-full bg-filet lg:hidden" />
           <button
@@ -172,8 +219,23 @@ export function Panneau({
         >
           {children}
         </div>
+        {piedQuiDefile && !piedEnVue && (
+          // Collée au bas de la partie visible, sans prendre de place : elle dit qu'il y a une suite, et un appui y mène.
+          <div className="pointer-events-none sticky bottom-0 z-10 h-0">
+            <button
+              type="button"
+              // Le champ garde le focus (le clavier reste ouvert) : on voit les boutons au-dessus du clavier.
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => piedRef.current?.scrollIntoView({ block: "end" })}
+              className="pointer-events-auto absolute right-4 bottom-3 inline-flex min-h-11 items-center gap-1.5 rounded-full bg-encre px-4 text-second font-bold text-fond shadow-flottante"
+            >
+              Les boutons sont plus bas
+              <ChevronDown aria-hidden className="size-5 stroke-2" />
+            </button>
+          </div>
+        )}
         {pied && (
-          <div className="shrink-0 border-t border-filet bg-panneau pt-3 pr-[max(1rem,env(safe-area-inset-right))] pb-[calc(1rem+env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] lg:px-5 lg:pb-5">
+          <div ref={piedRef} className="shrink-0 border-t border-filet bg-panneau pt-3 pr-[max(1rem,env(safe-area-inset-right))] pb-[calc(1rem+env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] lg:px-5 lg:pb-5">
             {pied}
           </div>
         )}

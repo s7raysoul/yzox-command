@@ -256,9 +256,35 @@ test("panneau : le focus d'ouverture va sur « Fermer », jamais sur un choix qu
   assert.doesNotMatch(readFileSync(join(SRC, "app/(app)/_decisions/decisions.tsx"), "utf8"), /data-autofocus/);
 });
 
-test("panneau : clavier ouvert, il se pose au-dessus, tient dans la partie visible, et le pied suit le contenu sous 560 px", async () => {
-  const { HAUTEUR_COURTE } = await import("./panneau");
-  assert.equal(HAUTEUR_COURTE, 560);
+test("panneau : le clavier se décide sur sa présence (un champ actif et 150 px de perdus), jamais sur la hauteur de l'écran", async () => {
+  const { clavierOuvert, ECART_CLAVIER } = await import("./panneau");
+  assert.equal(ECART_CLAVIER, 150);
+  // Relecture : iPhone SE ou petit Android clavier fermé, 548 à 553 px visibles. Le pied reste fixé en bas.
+  assert.equal(clavierOuvert({ hauteurFenetre: 553, hauteurVisible: 553, champActif: true, zoome: false }), false);
+  assert.equal(clavierOuvert({ hauteurFenetre: 548, hauteurVisible: 548, champActif: false, zoome: false }), false);
+  // Les barres du navigateur qui se replient (moins de 100 px) ne sont pas un clavier.
+  assert.equal(clavierOuvert({ hauteurFenetre: 667, hauteurVisible: 580, champActif: true, zoome: false }), false);
+  // Clavier ouvert sur un champ du panneau : oui ; sans champ actif (un bouton), non ; pendant un zoom au doigt, non.
+  assert.equal(clavierOuvert({ hauteurFenetre: 667, hauteurVisible: 407, champActif: true, zoome: false }), true);
+  assert.equal(clavierOuvert({ hauteurFenetre: 844, hauteurVisible: 480, champActif: true, zoome: false }), true);
+  assert.equal(clavierOuvert({ hauteurFenetre: 844, hauteurVisible: 480, champActif: false, zoome: false }), false);
+  assert.equal(clavierOuvert({ hauteurFenetre: 844, hauteurVisible: 400, champActif: true, zoome: true }), false);
+  const code = read("kit/panneau.tsx");
+  assert.doesNotMatch(code, /HAUTEUR_COURTE|visible\.height < /);
+  // Ce qui ouvre un clavier : un texte, pas une case ni un bouton.
+  assert.match(code, /el\.isContentEditable \|\| el\.tagName === "TEXTAREA"/);
+  assert.match(code, /"button", "checkbox", "color", "file", "hidden", "image", "radio", "range", "reset", "submit"/);
+  // Le focus qui entre ou sort d'un champ relit l'état.
+  assert.match(code, /dialog\.addEventListener\("focusin", suivre\)/);
+  assert.match(code, /dialog\.addEventListener\("focusout", apres\)/);
+  // Le pied qui défile est rappelé par une pastille qui y mène, sans ôter le focus du champ.
+  assert.match(code, /piedQuiDefile && !piedEnVue && \(/);
+  assert.match(code, /Les boutons sont plus bas/);
+  assert.match(code, /onMouseDown=\{\(event\) => event\.preventDefault\(\)\}/);
+  assert.match(code, /min-h-11 items-center/);
+});
+
+test("panneau : clavier ouvert, il se pose au-dessus, tient dans la partie visible, et le pied suit le contenu", () => {
   const code = read("kit/panneau.tsx");
   // La partie visible (visualViewport) est suivie tant que le panneau est ouvert ; dvh seul ne rapetisse pas sur iPhone.
   assert.match(code, /visible\.addEventListener\("resize", suivre\)/);
