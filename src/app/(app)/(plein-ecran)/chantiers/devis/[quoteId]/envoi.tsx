@@ -61,6 +61,7 @@ export function PanneauPrixManquant({
     });
   }
   const designation = poste.p.designation.trim();
+  const donner = () => faire((c) => donnerLePrix(quoteId, { version: version(), poste: poste.rang - 1, prix, confirmeCorrection: c }));
   return (
     <Panneau
       ouvert={ouvert}
@@ -74,8 +75,18 @@ export function PanneauPrixManquant({
           <span className="line-clamp-3">{designation}</span>
           <b className="mt-0.5 block">{quantiteEnClair(poste.p)}</b>
         </p>
-        <Champ label={`Prix CHF${unite ? ` le ${unite}` : ""}`} inputMode="decimal" value={prix} onChange={(e) => setPrix(e.target.value)} placeholder="Prix" data-autofocus erreur={erreur} />
-        <Bouton large enCours={enCours} disabled={!prix.trim()} onClick={() => faire((c) => donnerLePrix(quoteId, { version: version(), poste: poste.rang - 1, prix, confirmeCorrection: c }))}>
+        <Champ label={`Prix CHF${unite ? ` le ${unite}` : ""}`} inputMode="decimal" value={prix} onChange={(e) => setPrix(e.target.value)} placeholder="Prix"
+          data-autofocus
+          erreur={erreur}
+          // « OK » du clavier : donner le prix, sans aller toucher le bouton.
+          enterKeyHint="done"
+          onKeyDown={(e) => {
+            if (e.key !== "Enter") return;
+            e.preventDefault();
+            if (prix.trim() && !enCours) donner();
+          }}
+        />
+        <Bouton large enCours={enCours} disabled={!prix.trim()} onClick={donner}>
           Donner le prix
         </Bouton>
         <div className="grid grid-cols-2 gap-2">

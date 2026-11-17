@@ -73,6 +73,7 @@ export function PanneauPoste({
   const [enCours, demarrer] = useTransition();
   const quantiteRef = useRef<HTMLInputElement>(null);
   const prixRef = useRef<HTMLInputElement>(null);
+  const designationRef = useRef<HTMLTextAreaElement>(null);
   const designation = poste?.designation ?? "";
 
   // Propositions de la bibliothèque pendant la frappe (au moins 2 lettres), sans attendre l'enregistrement. Un poste lu par
@@ -91,12 +92,17 @@ export function PanneauPoste({
     };
   }, [designation, frappe, companyId]);
 
-  useEffect(() => {
-    if (ouvert && focaliserPrix) setTimeout(() => prixRef.current?.focus(), 80);
-  }, [ouvert, focaliserPrix]);
-
   // Un autre poste (suivant, ajouté, rouvert) : les prix proposés et la confirmation du poste d'avant ne le suivent pas.
   const cle = poste?.cle ?? null;
+
+  // Le curseur va où l'on tape : au prix qui manque, ou à la désignation d'un poste neuf. Aussi quand le panneau reste
+  // ouvert d'un poste au suivant (« Suivant » du clavier sur le prix, « Ajouter un autre poste ») : le clavier reste sorti.
+  const cible = focaliserPrix ? "prix" : designation ? null : "designation";
+  useEffect(() => {
+    if (!ouvert || !cible) return;
+    const t = setTimeout(() => (cible === "prix" ? prixRef.current : designationRef.current)?.focus(), 80);
+    return () => clearTimeout(t);
+  }, [ouvert, cle, cible]);
   const [clePrecedente, setClePrecedente] = useState(cle);
   if (cle !== clePrecedente) {
     setClePrecedente(cle);
@@ -180,6 +186,7 @@ export function PanneauPoste({
           </label>
           <textarea
             id="poste-designation"
+            ref={designationRef}
             data-autofocus={!focaliserPrix && !designation ? true : undefined}
             value={designation}
             rows={3}
