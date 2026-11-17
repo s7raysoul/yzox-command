@@ -11,6 +11,7 @@ import { pickQuoteSite } from "@/quotes/site";
 import { empreinteDesPostes } from "@/quotes/empreinte";
 import { signatureBlock } from "@/offers/emails";
 import { ICI_LA_REPONSE } from "./reponse-vue";
+import { refusSuppression } from "@/quotes/garde-envoi";
 import { cleDeLEcran } from "./cle";
 import { EcranDevis } from "./ecran-devis";
 import type { DevisServeur, EnvoiServeur } from "./types";
@@ -71,7 +72,7 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
   const ids = [...new Set(stored.flatMap((p) => (p.matched_item_id && UUID_RE.test(p.matched_item_id) ? [p.matched_item_id] : [])))];
   const { supabase } = await requireUser();
   // Lus après le contrôle d'accès (le devis a été lu par la session) : réglage d'envoi sans mot de passe, envoi en suspens.
-  const [prix, mail, enSuspens, { data: messages }, { data: relances }, { data: signature }, { data: reponses }, { data: autres }] = await Promise.all([
+  const [prix, mail, enSuspens, { data: messages }, { data: relances }, { data: signature }, { data: reponses }, { data: autres }, journal] = await Promise.all([
     prixDesArticles(q.company_id, ids),
     q.status === "done" ? mailSettingsSummary(q.company_id) : null,
     q.status === "done" ? quoteSendPending(q.id).catch(() => null) : null,
@@ -85,6 +86,8 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
     q.sent_at ? supabase.from("quote_message_replies").select("id, message_id, body, status, send_error, recipient_email").eq("quote_id", q.id) : { data: null },
     // Devis créés en même temps pour d'autres entreprises (mêmes plans, mêmes travaux), comme l'ancienne page.
     q.group_id ? supabase.from("quotes").select("id, number, status, companies(name)").eq("group_id", q.group_id).neq("id", q.id).order("created_at") : { data: null },
+    // Le journal des envois : la même donnée que le serveur pour « Supprimer » (déjà parti un jour : il s'abandonne).
+    supabase.from("quote_envois").select("id", { count: "exact", head: true }).eq("quote_id", q.id),
   ]);
   const perime = q.status === "processing" && estPerime(q.updated_at);
   const montants = isAcceptedVersion(q) ? quoteAmounts(q) : null;
@@ -146,6 +149,8 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
     raisonPerte: q.outcome === "perdu" ? q.lost_reason?.trim() || null : null,
     pdfTelecharge: q.pdf_download_count ?? 0,
     empreinte: empreinteDesPostes(q.positions),
+    // « Supprimer ce devis » par la règle du serveur (refusSuppression) ; journal illisible : pas proposé, à l'aveugle non plus.
+    supprimable: !journal.error && refusSuppression(q, (journal.count ?? 0) > 0) === null,
     signePapierLe: q.signed_on_paper_on,
     creeLe: todayZurich(new Date(q.created_at)),
     lieu: (() => {

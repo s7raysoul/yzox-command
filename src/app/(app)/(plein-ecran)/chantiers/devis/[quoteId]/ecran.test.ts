@@ -180,7 +180,7 @@ test("signé sur papier : « Signé sur papier le … », verrouillé, « En fai
   assert.match(ecran, /const verrouille = etat === "signe"/);
   // Sans icône dans la barre : au téléphone, à côté d'un total à quatre chiffres, le bouton débordait de 22 px.
   assert.match(ecran, /if \(etat === "signe"\) \{\n\s*return \(\n\s*<Bouton variante="secondaire" enCours=\{enCours\} onClick=\{copier\}[^>]*>\n\s*En faire une copie/);
-  assert.match(ecran, /\{etat !== "signe" && !devis\.acceptedAt && !devis\.sentAt && <Option icone=\{Trash2\} titre="Supprimer ce devis"/);
+  assert.match(ecran, /\{devis\.supprimable && <Option icone=\{Trash2\} titre="Supprimer ce devis"/);
   // Le refus en clair du serveur (pas prêt, date future ou avant le devis, déjà signé) reste dans la feuille.
   assert.match(suivi, /if \(r\.error\) return setErreur\(r\.error\);\n\s*onFermer\(\);/);
   assert.match(suivi, /min=\{devis\.creeLe\} max=\{aujourdhui\}/);
@@ -298,7 +298,20 @@ test("« Pour ce devis » : un rabais en pour cent vaut aussi pour les options c
 });
 
 test("un devis parti chez le client ne se supprime plus : « Abandonner ce devis » ; un refus du serveur se dit et mène à l'abandon", () => {
-  assert.match(ecran, /\{etat !== "signe" && !devis\.acceptedAt && !devis\.sentAt && <Option icone=\{Trash2\} titre="Supprimer ce devis"/);
+  assert.match(ecran, /\{devis\.supprimable && <Option icone=\{Trash2\} titre="Supprimer ce devis"/);
   assert.match(ecran, /\(etat === "a_finir" \|\| etat === "envoye" \|\| etat === "a_relancer"\) && !envoi\.enSuspens && \(\n\s*<Option icone=\{Archive\} titre="Abandonner ce devis"/);
   assert.match(ecran, /montrer\(r\.error\);\n\s*if \(\/abandonnez-le\/i\.test\(r\.error\)\) setPanneau\("abandon"\);/);
+});
+
+test("« Supprimer ce devis » seulement pour un devis jamais envoyé, par la même règle et la même donnée que le serveur (YZ019)", async () => {
+  const { refusSuppression, DEVIS_ENVOYE_SUPPRESSION } = await import("@/quotes/garde-envoi");
+  const page = readFileSync(fileURLToPath(new URL("./page.tsx", import.meta.url)), "utf8");
+  assert.match(page, /supabase\.from\("quote_envois"\)\.select\("id", \{ count: "exact", head: true \}\)\.eq\("quote_id", q\.id\)/);
+  assert.match(page, /supprimable: !journal\.error && refusSuppression\(q, \(journal\.count \?\? 0\) > 0\) === null/);
+  assert.match(ecran, /\{devis\.supprimable && <Option icone=\{Trash2\} titre="Supprimer ce devis"/);
+  const jamais = { accepted_at: null, signed_on_paper_on: null, outcome: null, sent_at: null };
+  assert.equal(refusSuppression(jamais, false), null);
+  // Parti un jour sans sent_at (envoi remis à zéro) : le journal suffit, pas de « Supprimer ».
+  assert.equal(refusSuppression(jamais, true), DEVIS_ENVOYE_SUPPRESSION);
+  assert.equal(refusSuppression({ ...jamais, sent_at: "2026-11-16T09:00:00Z" }, false), DEVIS_ENVOYE_SUPPRESSION);
 });

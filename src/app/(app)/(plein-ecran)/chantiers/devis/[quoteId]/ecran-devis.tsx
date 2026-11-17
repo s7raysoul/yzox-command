@@ -857,8 +857,9 @@ export function EcranDevis({
           )}
           {/* Un devis signé, en ligne, sur papier ou noté gagné, ne se supprime pas (le serveur le refuse) : on en fait une copie. */}
           {/* Décision du patron (17.11.2026) : un devis parti chez un client ne se supprime plus, il s'abandonne (il reste dans
-              Perdus avec sa raison). « Supprimer » seulement pour un devis jamais envoyé. */}
-          {etat !== "signe" && !devis.acceptedAt && !devis.sentAt && <Option icone={Trash2} titre="Supprimer ce devis" detail="Il disparaît, avec son suivi" className="text-erreur" onClick={() => setPanneau("supprimer")} />}
+              Perdus avec sa raison). « Supprimer » seulement pour un devis jamais envoyé, par la règle du serveur (refusSuppression,
+              journal des envois compris : page.tsx). */}
+          {devis.supprimable && <Option icone={Trash2} titre="Supprimer ce devis" detail="Il disparaît, avec son suivi" className="text-erreur" onClick={() => setPanneau("supprimer")} />}
         </div>
       </Panneau>
 
