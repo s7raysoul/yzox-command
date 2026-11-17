@@ -32,3 +32,9 @@ test("« Partir des plans » sur place : le dépôt, puis un seul geste qui cré
   assert.match(page, /const planPublie = projet \? hasPublishedPlan\(projet\) : false;/);
   assert.match(page, /plans=\{\{ ouvert: un\(q\.plans\) === "1", publie: planPublie, dossier: plansDuDossier/);
 });
+
+test("la fiche de l'entreprise mène à Chantiers › Devis pour cette entreprise, jamais à l'ancienne liste des devis", () => {
+  const fiche = readFileSync(fileURLToPath(new URL("../../../entreprises/[id]/page.tsx", import.meta.url)), "utf8");
+  assert.match(fiche, /href=\{`\/chantiers\?etape=devis&entreprise=\$\{company\.id\}`\}/);
+  assert.doesNotMatch(fiche, /href=\{`\/entreprises\/\$\{company\.id\}\/devis`\}/);
+});
