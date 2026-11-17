@@ -60,7 +60,9 @@ test("le suivi : note interne et montant final, lus et écrits (une clé absente
   assert.deepEqual(await noterSuivi(fausseBase(d), Q, { note: "  Rappeler en janvier (Essai)  " }), { companyId: "c1" });
   assert.deepEqual([d.outcome_note, d.outcome_amount], ["Rappeler en janvier (Essai)", 100]);
   await noterSuivi(fausseBase(d), Q, { montantFinal: "2'000" });
-  assert.deepEqual(await lireSuivi(fausseBase(d), Q), { note: "Rappeler en janvier (Essai)", montantFinal: 2000, signeSurPapierLe: null });
+  // Le montant tapé est une saisie : son origine et son moment reviennent avec lui (formes-base.md, u).
+  const lu = await lireSuivi(fausseBase(d), Q);
+  assert.deepEqual({ ...lu, montantSaisiLe: typeof lu?.montantSaisiLe }, { note: "Rappeler en janvier (Essai)", montantFinal: 2000, origineMontant: "saisi", montantSaisiLe: "string", signeSurPapierLe: null });
   assert.deepEqual(await noterSuivi(fausseBase(d), Q, { montantFinal: "beaucoup" }), { error: "Montant invalide : indiquez un montant en CHF, par exemple 2'098.35." });
 });
 
