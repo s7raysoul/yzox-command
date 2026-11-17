@@ -9,7 +9,7 @@ import { chercherDesClients, creerUnClient, creerUnDevisSurPlans, creerUnDevisVi
 import { auReseau } from "@/lib/au-reseau";
 import { createClient } from "@/lib/supabase/client";
 import { MAX_PLAN_BYTES, MAX_PLANS } from "@/quotes/limits";
-import { CREATION_INCERTAINE, estDepotDejaServi, issueDeLaCreation, RIEN_N_A_ETE_CREE, VERIFICATION_EN_COURS, VERIFICATION_IMPOSSIBLE, verifierLaCreation, ajouterDesPlans, cheminDuPlan, dossierDuDepot, refusDuDepot, typeDuPlan, UnSeulDepart, estRefusDesTravaux } from "./plans";
+import { BOUTON_BLOQUE, CREATION_INCERTAINE, DEVIS_TROUVES, estDepotDejaServi, phraseDeReverification, issueDeLaCreation, RIEN_N_A_ETE_CREE, VERIFICATION_EN_COURS, VERIFICATION_IMPOSSIBLE, verifierLaCreation, ajouterDesPlans, cheminDuPlan, dossierDuDepot, refusDuDepot, typeDuPlan, UnSeulDepart, estRefusDesTravaux } from "./plans";
 import { AnnonceDuDepot, DepotDesPlans, DevisDuDepotListe, SansPrix, type PlanDuDossier } from "./plans-vue";
 import type { DevisDuDepot } from "@/quotes/depot-plans";
 import type { ArchitecteConnu, FicheDuCarnet } from "@/quotes/carnet";
@@ -82,6 +82,8 @@ export function FormulaireNouveauDevis({
   const [incertain, setIncertain] = useState<{ premiere: string; dossier: string } | null>(null);
   // La vérification qui suit (lireLeDevisDuDossier, revérifiée avant de dire « rien ») et les devis trouvés pour ce dépôt.
   const [verif, setVerif] = useState<"en_cours" | "on_ne_sait_pas" | null>(null);
+  // Combien de revérifications ont commencé (0 : la première lecture), pour dire où l'on en est.
+  const [reverif, setReverif] = useState(0);
   const [nesDuDepot, setNesDuDepot] = useState<DevisDuDepot[]>([]);
   const fournis = {
     nombre: (plans?.publie && publie ? 1 : 0) + dossier.filter((p) => p.coche).length,
@@ -235,8 +237,15 @@ export function FormulaireNouveauDevis({
    */
   async function verifier(premiere: string, dossierDepot: string) {
     setVerif("en_cours");
+    setReverif(0);
     setNesDuDepot([]);
-    const issue = await verifierLaCreation(() => lireLeDevisDuDossier(premiere, dossierDepot));
+    // Chaque revérification est comptée à l'écran (vu au navigateur : une même phrase pendant une trentaine de secondes
+    // faisait croire l'écran figé).
+    const attendre = (ms: number) => {
+      setReverif((n) => n + 1);
+      return new Promise<void>((fin) => setTimeout(fin, ms));
+    };
+    const issue = await verifierLaCreation(() => lireLeDevisDuDossier(premiere, dossierDepot), attendre);
     if (issue.sorte === "ouvrir") return router.replace(issue.lien);
     if (issue.sorte === "plusieurs") {
       setVerif(null);
@@ -492,15 +501,20 @@ export function FormulaireNouveauDevis({
         {/* Le bouton dit ce qu'il fait ; avec des plans, il se verrouille au premier appui (un seul départ de la lecture). */}
         {/* Une création dont la réponse s'est perdue : on le dit, le bouton reste verrouillé, on vérifie avant de rendre la main. */}
         {incertain && (
-          <div role="status" className="flex flex-col gap-2 rounded-tuile bg-presse-fond px-4 py-3 text-courant text-presse">
+          <div
+            role="status"
+            className={cn("flex flex-col gap-2 rounded-tuile px-4 py-3 text-courant", nesDuDepot.length > 0 ? "bg-carte-2 text-encre" : "bg-presse-fond text-presse")}
+          >
             {nesDuDepot.length > 0 ? (
-              <p className="font-semibold">Les devis sont créés : l&apos;IA lit les plans. Ouvrez celui que vous voulez.</p>
+              // Trouvés : plus rien d'inquiétant, chaque devis dit son état (vu au navigateur : « l'IA lit les plans » était dit
+              // aussi pour un devis prêt ou en échec).
+              <p className="font-semibold">{DEVIS_TROUVES}</p>
             ) : (
               <>
                 <p className="font-semibold">{CREATION_INCERTAINE}</p>
                 <p className="text-second">
-                  {verif === "en_cours" ? VERIFICATION_EN_COURS : verif === "on_ne_sait_pas" ? `${VERIFICATION_IMPOSSIBLE} ` : ""}
-                  {verif !== "en_cours" && <>Rien ne repart tant qu&apos;on ne le sait pas : un second appui lancerait une seconde lecture des plans.</>}
+                  {verif === "en_cours" ? (reverif > 0 ? phraseDeReverification(reverif) : VERIFICATION_EN_COURS) : verif === "on_ne_sait_pas" ? `${VERIFICATION_IMPOSSIBLE} ` : ""}
+                  {verif !== "en_cours" && BOUTON_BLOQUE}
                 </p>
               </>
             )}

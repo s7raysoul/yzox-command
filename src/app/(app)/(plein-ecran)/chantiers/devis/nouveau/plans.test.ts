@@ -81,7 +81,12 @@ test("coupure après la création : ni « rien n'est créé », ni seconde lectu
   assert.doesNotMatch(formulaire, /Réessayer la création/);
   // Les plans ne sont retirés qu'une fois sûr que rien n'est créé.
   const verifier = formulaire.slice(formulaire.indexOf("async function verifier("), formulaire.indexOf("function creer()"));
-  assert.match(verifier, /verifierLaCreation\(\(\) => lireLeDevisDuDossier\(premiere, dossierDepot\)\)/);
+  assert.match(verifier, /verifierLaCreation\(\(\) => lireLeDevisDuDossier\(premiere, dossierDepot\), attendre\)/);
+  // Les revérifications sont comptées à l'écran (une même phrase pendant une trentaine de secondes semblait figée).
+  assert.match(verifier, /setReverif\(\(n\) => n \+ 1\)/);
+  const { phraseDeReverification, REVERIFICATIONS } = await import("./plans");
+  assert.equal(phraseDeReverification(2), `Pas de devis pour l'instant : il est peut-être encore en train de se créer. On revérifie (2 sur ${REVERIFICATIONS.length})…`);
+  assert.match(formulaire, /reverif > 0 \? phraseDeReverification\(reverif\) : VERIFICATION_EN_COURS/);
   assert.ok(verifier.indexOf('issue.sorte === "on_ne_sait_pas"') < verifier.indexOf("retirerLesPlansRates"), "rien n'est retiré sans savoir");
   assert.match(verifier, /depart\.rendre\(\);/);
 });
@@ -132,9 +137,12 @@ test("la vérification après une coupure : un devis s'ouvre, plusieurs se liste
   const { renderToStaticMarkup } = await import("react-dom/server");
   const { DevisDuDepotListe } = await import("./plans-vue");
   const liste = renderToStaticMarkup(createElement(DevisDuDepotListe, { devis: deux }));
-  assert.match(liste, /href="\/chantiers\/devis\/q1"[^>]*>Devis n° 2026-004 · Alpha/);
+  // Le numéro en lien, l'entreprise et l'état dessous, dans le même lien (une seule cible d'au moins 44 px).
+  assert.match(liste, /href="\/chantiers\/devis\/q1"[^>]*><span[^>]*>Devis n° 2026-004<\/span><span[^>]*>Alpha · l&#x27;IA lit les plans<\/span><\/a>/);
   assert.match(liste, /href="\/chantiers\/devis\/q2"/);
-  assert.match(liste, /l&#x27;IA lit les plans/);
+  assert.match(liste, /min-h-11/);
+  const { DEVIS_TROUVES } = await import("./plans");
+  assert.doesNotMatch(DEVIS_TROUVES, /lit les plans/, "chaque devis dit son état : prêt, en lecture ou échoué");
   const formulaire = readFileSync(fileURLToPath(new URL("./formulaire.tsx", import.meta.url)), "utf8");
   assert.match(formulaire, /\{verif === "on_ne_sait_pas" && \(\n\s*<Bouton.*verifier\(incertain\.premiere, incertain\.dossier\)/);
   assert.doesNotMatch(formulaire, /LIRE_LE_DEVIS_DU_DOSSIER/);

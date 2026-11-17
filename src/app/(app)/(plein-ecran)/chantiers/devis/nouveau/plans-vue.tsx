@@ -222,13 +222,15 @@ const ETAT_DU_DEVIS: Record<string, string> = { processing: "l'IA lit les plans"
 export function DevisDuDepotListe({ devis }: { devis: DevisDuDepot[] }) {
   if (devis.length === 0) return null;
   return (
-    <ul className="flex flex-col">
+    // Le numéro en lien, l'entreprise et l'état dessous (vu au navigateur : sur une ligne, l'état se coupait en colonne à part).
+    <ul className="flex flex-col gap-1">
       {devis.map((d) => (
         <li key={d.id}>
-          <Link href={d.lien} className="flex min-h-11 items-center gap-2 font-bold text-action-texte underline">
-            Devis n° {d.number}
-            {d.entreprise ? ` · ${d.entreprise}` : ""}
-            <span className="font-normal text-encre-2 no-underline">{ETAT_DU_DEVIS[d.status] ? ` · ${ETAT_DU_DEVIS[d.status]}` : ""}</span>
+          <Link href={d.lien} className="-mx-2 flex min-h-11 flex-col justify-center rounded-champ px-2 py-1 hover:bg-carte">
+            <span className="text-courant font-bold text-action-texte underline">Devis n° {d.number}</span>
+            {(d.entreprise || ETAT_DU_DEVIS[d.status]) && (
+              <span className="text-second text-encre-2">{[d.entreprise, ETAT_DU_DEVIS[d.status]].filter(Boolean).join(" · ")}</span>
+            )}
           </Link>
         </li>
       ))}

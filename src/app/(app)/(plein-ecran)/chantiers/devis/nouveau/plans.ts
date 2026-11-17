@@ -172,6 +172,13 @@ export async function verifierLaCreation(
 export const estDepotDejaServi = (refus: string | undefined) => Boolean(refus?.startsWith("Ces plans ont déjà servi"));
 
 export const VERIFICATION_EN_COURS = "Vérification en cours : on regarde si le devis existe…";
+/** Pendant les revérifications (n sur REVERIFICATIONS.length) : on ne dit pas encore « rien », on dit où l'on en est. */
+export const phraseDeReverification = (n: number) =>
+  `Pas de devis pour l'instant : il est peut-être encore en train de se créer. On revérifie (${Math.min(n, REVERIFICATIONS.length)} sur ${REVERIFICATIONS.length})…`;
+/** Plusieurs devis trouvés après la coupure : chacun dit son état dans la liste (prêt, en lecture, échoué). */
+export const DEVIS_TROUVES = "Les devis sont bien créés. Ouvrez celui que vous voulez :";
+/** Pourquoi le bouton reste bloqué tant qu'on ne sait pas. */
+export const BOUTON_BLOQUE = "Le bouton reste bloqué tant qu'on ne le sait pas : la lecture des mêmes plans ne part jamais deux fois.";
 export const VERIFICATION_IMPOSSIBLE = "Vérification impossible pour le moment (pas de réponse du serveur).";
 export const RIEN_N_A_ETE_CREE = "Rien n'a été créé : vous pouvez lancer la lecture à nouveau.";
 
