@@ -96,14 +96,31 @@ test("un dimanche, « Semaine prochaine » ne désigne jamais demain : startChoi
   assert.equal(startChoices("2026-11-21")[0].date, "2026-11-23", "un samedi : le lundi qui vient");
 });
 
-test("« Effacer » le début des travaux : un message avec « Annuler », qui remet la date d'avant", async () => {
+test("« Effacer » le début des travaux : un message avec « Annuler », qui remet la date effacée par le jeton du serveur", async () => {
   const { readFileSync } = await import("node:fs");
   const { fileURLToPath } = await import("node:url");
   const suivi = readFileSync(fileURLToPath(new URL("./suivi.tsx", import.meta.url)), "utf8");
   const effacer = suivi.slice(suivi.indexOf("const effacer = () =>"), suivi.indexOf("return (", suivi.indexOf("const effacer = () =>")));
-  assert.match(effacer, /const avant = devis\.debutTravaux;/);
-  assert.match(effacer, /montrer\(DEBUT_EFFACE, \{ annuler: avant \? \(\) => remettreLeDebut\(devis\.id, avant, \(\) => router\.refresh\(\)\) : undefined \}\);/);
-  const remettre = suivi.slice(suivi.indexOf("export async function remettreLeDebut("), suivi.indexOf("/** « Prévenir le client »"));
-  assert.match(remettre, /setWorksStart\("devis", id, date\)/);
+  assert.match(effacer, /const annulation = r\.annulation;/);
+  assert.match(effacer, /montrer\(DEBUT_EFFACE, \{ annuler: annulation \? \(\) => remettreLeDebut\(devis\.id, annulation, \(\) => router\.refresh\(\)\) : undefined \}\);/);
+  const remettre = suivi.slice(suivi.indexOf("export async function remettreLeDebut("), suivi.indexOf("/** Le lien « Prévenir le client » part sans adresse"));
+  assert.match(remettre, /remettreWorksStart\("devis", id, annulation\)/);
+  assert.doesNotMatch(remettre, /setWorksStart/, "plus de passage par la saisie et ses bornes");
   assert.match(remettre, /if \(r\.error\) return \{ error: r\.error \};/, "un refus se dit « Annulation impossible : … »");
+
+});
+
+test("« Prévenir le client » sans adresse sûre : on le dit, l'adresse se choisit dans la messagerie", async () => {
+  const { lienPrevenirLeClient } = await import("@/quotes/prevenir-client");
+  const { readFileSync } = await import("node:fs");
+  const { fileURLToPath } = await import("node:url");
+  const d = { titre: "Salle de bain", debut: "2026-11-30", aujourdhui: "2026-11-17", entreprise: { name: "Alpha", signatory_name: null } };
+  const avec = lienPrevenirLeClient("client@exemple.ch", d);
+  const sans = lienPrevenirLeClient("client@exemple.ch, autre@exemple.ch", d);
+  assert.ok(avec.startsWith("mailto:client@exemple.ch?"));
+  assert.ok(sans.startsWith("mailto:?"));
+  const suivi = readFileSync(fileURLToPath(new URL("./suivi.tsx", import.meta.url)), "utf8");
+  assert.match(suivi, /export const lienSansAdresse = \(lien: string\) => lien\.startsWith\("mailto:\?"\);/);
+  assert.match(suivi, /SANS_ADRESSE_SURE = "Pas d'adresse e-mail sûre pour ce client : vous la choisirez dans votre messagerie\."/);
+  assert.match(suivi, /\{lienSansAdresse\(devis\.prevenirLeClient\) && <> \{SANS_ADRESSE_SURE\}<\/>\}/);
 });

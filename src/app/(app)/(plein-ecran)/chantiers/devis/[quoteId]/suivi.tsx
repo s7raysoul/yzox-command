@@ -2,7 +2,7 @@
 
 import { Building2, CalendarDays, ChevronRight, FileUp, LocateFixed, Mail, Route } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { effacerWorksStart, setWorksStart } from "@/today/actions";
+import { effacerWorksStart, remettreWorksStart, setWorksStart } from "@/today/actions";
 import { useRef, useState, useTransition } from "react";
 import { noterLeSuivi, noterSigneSurPapier, retirerLesPlansRates } from "@/app/(app)/_devis/actions";
 import { joindreDesPlans } from "@/app/(app)/(coque)/jobs-actions";
@@ -327,13 +327,20 @@ export function bornesDuDebut(aujourdhui: string): { min: string; max: string } 
 
 export const DEBUT_EFFACE = "Début des travaux effacé : il ne figure plus dans les Délais.";
 
-/** « Annuler » après « Effacer » : la date d'avant revient ; un refus du serveur est rendu au message (« Annulation impossible »). */
-export async function remettreLeDebut(id: string, date: string, apres: () => void): Promise<{ error?: string }> {
-  const r = await auReseau(() => setWorksStart("devis", id, date));
+/**
+ * « Annuler » après « Effacer » : la date effacée revient telle qu'elle était, même vieille de plus d'un mois, par le jeton que
+ * rend effacerWorksStart (remettreWorksStart) ; un refus du serveur est rendu au message (« Annulation impossible : … »).
+ */
+export async function remettreLeDebut(id: string, annulation: string, apres: () => void): Promise<{ error?: string }> {
+  const r = await auReseau(() => remettreWorksStart("devis", id, annulation));
   if (r.error) return { error: r.error };
   apres();
   return {};
 }
+
+/** Le lien « Prévenir le client » part sans adresse quand celle du client n'est pas une adresse simple (adresseDuLien). */
+export const lienSansAdresse = (lien: string) => lien.startsWith("mailto:?");
+export const SANS_ADRESSE_SURE = "Pas d'adresse e-mail sûre pour ce client : vous la choisirez dans votre messagerie.";
 
 /** « Prévenir le client » : c'est le patron qui envoie, depuis sa propre messagerie ; l'application n'envoie rien. */
 export const PREVENIR_LE_CLIENT = "Votre messagerie s'ouvre avec le message prêt : vous l'envoyez vous-même.";
@@ -361,15 +368,15 @@ export function DebutDesTravaux({ devis }: { devis: DevisServeur }) {
       montrer(r.message ?? "Début des travaux enregistré : il figure dans les Délais.");
       router.refresh();
     });
-  // « Effacer » part d'un appui : le message propose « Annuler », qui remet la date d'avant (setWorksStart).
+  // « Effacer » part d'un appui : le message propose « Annuler », qui remet la date effacée (le jeton du serveur).
   const effacer = () =>
     demarrer(async () => {
       setErreur(null);
-      const avant = devis.debutTravaux;
       const r = await auReseau(() => effacerWorksStart("devis", devis.id));
       if (r.error) return setErreur(r.error);
       setOuvert(false);
-      montrer(DEBUT_EFFACE, { annuler: avant ? () => remettreLeDebut(devis.id, avant, () => router.refresh()) : undefined });
+      const annulation = r.annulation;
+      montrer(DEBUT_EFFACE, { annuler: annulation ? () => remettreLeDebut(devis.id, annulation, () => router.refresh()) : undefined });
       router.refresh();
     });
   return (
@@ -405,7 +412,12 @@ export function DebutDesTravaux({ devis }: { devis: DevisServeur }) {
                 </Bouton>
               </div>
             )}
-            {devis.debutTravaux && devis.prevenirLeClient && <p className="text-second text-encre-2">{PREVENIR_LE_CLIENT}</p>}
+            {devis.debutTravaux && devis.prevenirLeClient && (
+              <p className="text-second text-encre-2">
+                {PREVENIR_LE_CLIENT}
+                {lienSansAdresse(devis.prevenirLeClient) && <> {SANS_ADRESSE_SURE}</>}
+              </p>
+            )}
             {erreur && (
               <p role="alert" className="text-second font-semibold text-erreur">
                 {erreur}
