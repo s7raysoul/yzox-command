@@ -46,8 +46,8 @@ test("abandonner : refusé pour un devis signé ou déjà perdu ; annulation ref
   assert.deepEqual(await abandonnerDevis(fausseBase({ ...envoye(), accepted_at: "2026-11-12T10:00:00Z", outcome: "gagne" }), Q), { error: DEVIS_SIGNE });
   assert.deepEqual(await abandonnerDevis(fausseBase({ ...envoye(), outcome: "perdu" }), Q), { error: "Ce devis est déjà classé perdu." });
   const avant = { outcome: "devis", date: null, raison: null, prochaine: null };
-  assert.deepEqual(await annulerAbandon(fausseBase(envoye()), Q, avant), { error: "Ce devis a changé entre-temps : rien n'a été annulé." });
-  assert.deepEqual(await annulerAbandon(fausseBase(envoye()), Q, { ...avant, outcome: "gagne" }), { error: "Annulation impossible." });
+  assert.deepEqual(await annulerAbandon(fausseBase(envoye()), Q, avant), { error: "le devis a changé depuis. Rien n'a été annulé." });
+  assert.deepEqual(await annulerAbandon(fausseBase(envoye()), Q, { ...avant, outcome: "gagne" }), { error: "l'état d'avant l'abandon est illisible. Rechargez la page." });
 });
 
 test("abandonner un devis pas encore envoyé, puis « Le remettre en cours » : il revient À finir ; un devis parti revient Envoyé", async () => {
@@ -105,4 +105,30 @@ test("E : une seule règle de relance pour les trois manières d'envoyer — la 
   const send = readFileSync(join(process.cwd(), "src/quotes/send.ts"), "utf8");
   assert.match(send, /quoteNextAction\(todayZurich\(new Date\(now\)\), sent\.accept\?\.until \?\? sent\.validite \?\? null\)/);
   assert.match(send, /channel: "main_propre", to: quote\.client_email, subject: null, messageId: null, validite \}/);
+});
+
+test("les refus d'« Annuler » se lisent derrière « Annulation impossible : » comme seuls : minuscule, pas de deux-points dedans", async () => {
+  const { refusDAnnulation } = await import("./refus-annulation");
+  assert.equal(refusDAnnulation("Ce devis est signé : il ne peut plus être modifié. Faites-en une copie."), "ce devis est signé. Il ne peut plus être modifié. Faites-en une copie.");
+  const { REPONSE_DEJA_PARTIE } = await import("./reponses");
+  const { readFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const actions = readFileSync(join(process.cwd(), "src/app/(app)/_devis/actions.ts"), "utf8");
+  const corps = (texte: string, nom: string) => {
+    const debut = texte.indexOf(`export async function ${nom}(`);
+    const fin = texte.indexOf("\nexport ", debut + 10);
+    return texte.slice(debut, fin < 0 ? undefined : fin);
+  };
+  const remettre = corps(actions, "remettreLePoste");
+  const reponses = readFileSync(join(process.cwd(), "src/quotes/reponses.ts"), "utf8");
+  const rouvrir = corps(reponses, "rouvrirQuestion");
+  const abandon = readFileSync(join(process.cwd(), "src/quotes/abandon.ts"), "utf8");
+  const annuler = corps(abandon, "annulerAbandon");
+  const phrases = [REPONSE_DEJA_PARTIE, ...[remettre, rouvrir, annuler].flatMap((t) => [...t.matchAll(/error: "([^"]+)"/g)].map((m) => m[1]))];
+  assert.ok(phrases.length >= 8);
+  for (const p of phrases) {
+    assert.match(p, /^[a-zàâéèêëîïôùûç]/, p);
+    assert.doesNotMatch(p, / : /, p);
+    assert.doesNotMatch(`Annulation impossible : ${p}`, /impossible : .*impossible/i, p);
+  }
 });

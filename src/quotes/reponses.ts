@@ -195,7 +195,7 @@ async function partir(
     return { error: `La réponse n'est pas partie : ${masquerAdresses(message)}${fin}` };
   }
   await serveur.from("quote_message_replies").update({ send_error: null }).eq("id", a.r.id).eq("sent_at", reserveLe);
-  await marquerTraitee(supabase, userId, a.r.message_id);
+  await marquerRepondue(supabase, userId, a.r.message_id);
   return { message: `Réponse ${renvoi ? "renvoyée" : "envoyée"} à ${a.r.recipient_email}.` };
 }
 
@@ -278,7 +278,7 @@ export async function confirmerReponse(supabase: Client, userId: string, replyId
   const etat = etatEnvoi(r);
   if (etat !== "non_confirme") return { error: etat === "en_cours" ? "L'envoi est encore en cours : attendez quelques minutes avant de confirmer." : "Cette réponse n'attend pas de confirmation : rechargez la page." };
   await (admin ?? createAdminClient()).from("quote_message_replies").update({ send_error: null }).eq("id", replyId).eq("sent_at", r.sent_at!);
-  await marquerTraitee(supabase, userId, r.message_id);
+  await marquerRepondue(supabase, userId, r.message_id);
   return { message: "Réponse notée comme partie." };
 }
 
@@ -303,29 +303,47 @@ export async function abandonnerReponse(supabase: Client, replyId: string, admin
 }
 
 /** Refus de « Annuler » sur une question à laquelle une réponse est partie (ou part) entre-temps. */
-export const REPONSE_DEJA_PARTIE = "Une réponse à cette question est déjà partie : elle reste traitée.";
+export const REPONSE_DEJA_PARTIE = "une réponse à cette question est déjà partie. Elle reste traitée.";
 
 /**
  * « Annuler » après « Question traitée » : la question redevient en attente (elle revient dans les choses à faire), seulement
  * si aucune réponse par e-mail n'est partie (ni ne part) entre-temps. Rend le devis, pour rafraîchir ses pages.
  */
 export async function rouvrirQuestion(supabase: Client, messageId: string): Promise<{ error?: string; quoteId?: string }> {
-  if (!UUID_RE.test(messageId)) return { error: "Question introuvable." };
-  const { data: reponse } = await supabase.from("quote_message_replies").select("status").eq("message_id", messageId).maybeSingle();
-  if (reponse?.status === "envoye") return { error: REPONSE_DEJA_PARTIE };
-  const { data: m } = await supabase.from("quote_messages").select("handled_at").eq("id", messageId).maybeSingle();
-  if (!m) return { error: "Question introuvable." };
-  if (m.handled_at === null) return { error: "Cette question attend déjà sa réponse : rechargez la page." };
-  // Seulement la marque lue : traitée de nouveau entre-temps (autre appareil), rien n'est défait.
+  // Refus lus derrière « Annulation impossible : » (message de retour du kit) : minuscule, pas de deux-points dedans.
+  if (!UUID_RE.test(messageId)) return { error: "question introuvable." };
+  const partie = async () => (await supabase.from("quote_message_replies").select("status").eq("message_id", messageId).maybeSingle()).data?.status === "envoye";
+  if (await partie()) return { error: REPONSE_DEJA_PARTIE };
+  const { data: m } = await supabase.from("quote_messages").select("handled_at, handled_by").eq("id", messageId).maybeSingle();
+  if (!m) return { error: "question introuvable." };
+  if (m.handled_at === null) return { error: "la question attend déjà sa réponse. Rechargez la page." };
+  // Seulement la marque lue : traitée de nouveau entre-temps (autre appareil, ou une réponse partie : marquerRepondue la
+  // réécrit toujours), rien n'est défait. PostgREST ne sait pas mettre « aucune réponse partie » dans l'update lui-même :
+  // la base le fera (formes-base.md, rouvrir_question) ; d'ici là, la marque lue sert de verrou, et la réponse est relue
+  // juste après.
   const { data, error } = await supabase
     .from("quote_messages")
     .update({ handled_at: null, handled_by: null })
     .eq("id", messageId)
     .eq("handled_at", m.handled_at)
     .select("quote_id");
-  if (error) return { error: "Enregistrement impossible. Réessayez." };
-  if (!data?.length) return { error: "La question a changé entre-temps : rechargez la page." };
+  if (error) return { error: "l'enregistrement n'a pas pu se faire. Réessayez." };
+  if (!data?.length) return { error: "la question a changé depuis. Rechargez la page." };
+  // Une réponse réservée entre la lecture et l'écriture : la marque revient telle qu'elle était, la question reste traitée.
+  if (await partie()) {
+    await supabase.from("quote_messages").update({ handled_at: m.handled_at, handled_by: m.handled_by }).eq("id", messageId).is("handled_at", null);
+    return { error: REPONSE_DEJA_PARTIE };
+  }
   return { quoteId: data[0].quote_id };
+}
+
+/**
+ * Une réponse est partie (envoyée, ou « Oui, elle est partie ») : la question est traitée, la marque TOUJOURS réécrite
+ * (jamais « seulement si elle n'y est pas ») ; ainsi un « Annuler » de « Question traitée » qui se croise avec l'envoi voit
+ * la marque changer et ne rouvre rien.
+ */
+export async function marquerRepondue(supabase: Client, userId: string, messageId: string) {
+  await supabase.from("quote_messages").update({ handled_at: new Date().toISOString(), handled_by: userId }).eq("id", messageId);
 }
 
 /** « Question traitée » : le patron a répondu autrement (téléphone, messagerie) ; la question quitte les choses à faire. */
