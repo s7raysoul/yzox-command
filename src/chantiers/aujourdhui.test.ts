@@ -580,3 +580,32 @@ test("phrase du matin : les devis de la lecture par état, « Est-il parti ? » 
   assert.match(texte, /Il manque 2 prix à 1 devis\./);
   assert.doesNotMatch(texte, /9 devis/);
 });
+
+test("phrase du matin et carte « Vos devis » : une seule règle ; un devis dont la question attend n'est ni à envoyer ni à relancer, sauf « Est-il parti ? »", async () => {
+  const { devisDuMatin, lignesDeVosDevis } = await import("@/quotes/etat-devis");
+  const ligne = (aFinir: string | null, client: string, questionLe: string | null = null, prix = 0) => ({ aFinir, client, questionLe, prixManquants: prix, questions: questionLe ? 1 : 0 }) as never;
+  const p = {
+    listes: {
+      a_finir: [
+        ligne("pret", "[Essai] A", "2026-11-17"),
+        ligne("pret", "[Essai] B"),
+        ligne("prix_manquant", "[Essai] C", "2026-11-17", 1),
+        ligne("envoi_non_confirme", "[Essai] D", "2026-11-17"),
+      ],
+      a_relancer: [ligne(null, "[Essai] E", "2026-11-16"), ligne(null, "[Essai] F")],
+      envoye: [ligne(null, "[Essai] G", "2026-11-15")],
+      signe: [],
+      perdu: [],
+    },
+    nombres: { a_finir: 4, a_relancer: 2, envoye: 1, signe: 0, perdu: 0, aTraiter: 7, questions: 4, envoisAConfirmer: 1 },
+  } as never;
+  const carte = lignesDeVosDevis(p);
+  const d = devisDuMatin(p);
+  // La phrase compte exactement ce que la carte montre.
+  assert.deepEqual([d.aEnvoyer, d.aCompleter, d.aRelancer, d.aConfirmer], [carte.aEnvoyer.length, carte.aCompleter.length, carte.aRelancer.length, carte.parti.length]);
+  assert.deepEqual([d.aEnvoyer, d.clientAEnvoyer, d.aCompleter, d.aRelancer], [1, "[Essai] B", 0, 1]);
+  // « Est-il parti ? » reste, même avec une question qui attend.
+  assert.deepEqual([d.aConfirmer, d.clientAConfirmer], [1, "[Essai] D"]);
+  assert.deepEqual(carte.questions.map((l) => l.client), ["[Essai] A", "[Essai] C", "[Essai] D", "[Essai] E", "[Essai] G"]);
+  assert.equal(carte.total, carte.aFinir.length + carte.parti.length + carte.aRelancer.length + carte.questions.length);
+});

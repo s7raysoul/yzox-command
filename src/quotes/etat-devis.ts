@@ -108,22 +108,38 @@ export function etatLigneDevis(l: LigneDevis, jour: string): { texte: string; to
 
 
 /**
- * Les devis pour la phrase du matin, tirés de la lecture des devis par état (les mêmes nombres que « Vos devis ») : à envoyer
+ * Les lignes de la carte « Vos devis » et de la phrase du matin : UNE règle pour les deux (elles comptent la même chose).
+ * Un devis dont le client a posé une question qui attend (questionLe) n'est que dans « Une question de… » : ni à envoyer, ni
+ * à compléter, ni à relancer. Sauf « Est-il parti ? » : un envoi à confirmer se dit toujours, question ou pas (rien d'autre
+ * ne peut partir tant qu'on n'a pas répondu).
+ */
+export function lignesDeVosDevis(p: DevisParEtat) {
+  const { a_finir, a_relancer, envoye } = p.listes;
+  const enCours = [...a_finir, ...a_relancer, ...envoye];
+  const sansQuestion = (l: LigneDevis) => l.questionLe == null;
+  const questions = enCours.filter((l) => l.questionLe != null);
+  const parti = a_finir.filter((l) => l.aFinir === "envoi_non_confirme");
+  const aFinir = a_finir.filter((l) => l.aFinir !== "envoi_non_confirme" && sansQuestion(l));
+  const aEnvoyer = aFinir.filter((l) => l.aFinir === "pret" || l.aFinir === "a_renvoyer");
+  const aCompleter = aFinir.filter((l) => l.aFinir === "prix_manquant");
+  const aRelancer = a_relancer.filter(sansQuestion);
+  return { enCours, questions, parti, aFinir, aEnvoyer, aCompleter, aRelancer, total: aFinir.length + parti.length + aRelancer.length + questions.length };
+}
+
+/**
+ * Les devis pour la phrase du matin, tirés de lignesDeVosDevis (les mêmes nombres que la carte « Vos devis ») : à envoyer
  * (prêts, ou corrigés à renvoyer), à compléter (un prix manque), à relancer, et « Est-il parti ? » (envois à confirmer).
  */
 export function devisDuMatin(p: DevisParEtat): DevisDuMatin {
-  const af = p.listes.a_finir;
-  const aEnvoyer = af.filter((l) => l.aFinir === "pret" || l.aFinir === "a_renvoyer");
-  const aCompleter = af.filter((l) => l.aFinir === "prix_manquant");
-  const aConfirmer = af.filter((l) => l.aFinir === "envoi_non_confirme");
+  const { aEnvoyer, aCompleter, aRelancer, parti } = lignesDeVosDevis(p);
   return {
     aEnvoyer: aEnvoyer.length,
     clientAEnvoyer: aEnvoyer.length === 1 ? aEnvoyer[0].client : null,
     aCompleter: aCompleter.length,
     completer: aCompleter.length === 1 ? { client: aCompleter[0].client, prix: aCompleter[0].prixManquants } : null,
-    aRelancer: p.nombres.a_relancer,
-    aConfirmer: p.nombres.envoisAConfirmer,
-    clientAConfirmer: aConfirmer.length === 1 ? aConfirmer[0].client : null,
+    aRelancer: aRelancer.length,
+    aConfirmer: parti.length,
+    clientAConfirmer: parti.length === 1 ? parti[0].client : null,
   };
 }
 
