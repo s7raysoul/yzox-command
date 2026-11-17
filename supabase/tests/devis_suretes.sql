@@ -56,7 +56,8 @@ begin
     assert sqlerrm = 'Ce devis est signé : il ne peut plus être modifié. Faites-en une copie pour le corriger.', sqlerrm; end;
   begin update public.quotes set positions = '[]', version = 2 where id = s; assert false, 'membre : postes';
   exception when sqlstate 'YZ010' then null; end;
-  update public.quotes set outcome_note = '[Essai] note', next_action_on = (now() at time zone 'Europe/Zurich')::date + 3, outcome = 'gagne',
+  -- (20261117260000 : plus de date de relance sur un devis signé ; la remettre à nul reste permis.)
+  update public.quotes set outcome_note = '[Essai] note', next_action_on = null, outcome = 'gagne',
     outcome_amount = 120, client_phone = '021 000 00 00', works_start_on = (now() at time zone 'Europe/Zurich')::date + 30, show_site = false where id = s;
   assert (select outcome_note = '[Essai] note' and outcome_amount = 120 from public.quotes where id = s), 'suivi permis';
   begin delete from public.quotes where id = s; assert false, 'membre : suppression';
