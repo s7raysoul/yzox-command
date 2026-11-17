@@ -64,9 +64,8 @@ export async function noterSigneSurPapier(
         outcome: "gagne",
         outcome_amount,
         ...(garder ? trace : {}),
+        // La prochaine relance et les relances à valider : effacées par la base avec la signature (20261117260000).
         outcome_updated_at: new Date().toISOString(),
-        // Signé : plus de prochaine relance (l'écran la cachait, la base la gardait).
-        next_action_on: null,
       })
       .eq("id", quoteId)
       .eq("version", q.version)

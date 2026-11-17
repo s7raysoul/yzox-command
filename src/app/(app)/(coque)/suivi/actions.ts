@@ -6,7 +6,7 @@ import { requireUser } from "@/lib/auth";
 import { UUID_RE, isIsoDay } from "@/lib/validation";
 import { OUTCOME_CODES, nextMilestones, nextQuoteMilestones, parseChf, type OutcomeState } from "@/offers/outcomes";
 import { isSignedOnline } from "@/quotes/amounts";
-import { refusDuSuivi } from "@/quotes/garde-envoi";
+import { PLUS_DE_RELANCE, refusDeRelance, refusDuSuivi } from "@/quotes/garde-envoi";
 import { avecTrace, montantChange, traceDeSaisie } from "@/quotes/montant-final";
 
 type OutcomeFields = { outcome: string; outcome_amount: number | null; outcome_note: string | null; next_action_on: string | null };
@@ -96,6 +96,9 @@ export async function updateQuoteOutcome(quoteId: string, _prev: OutcomeState, f
   // Signé (en ligne ou sur papier) : il reste « Gagné », jamais remis à « Devis envoyé » (la base le refuse aussi, 240000).
   const signe = refusDuSuivi(quote, form.fields.outcome);
   if (signe) return { error: signe };
+  // Signé (en ligne dans la version envoyée, ou sur papier) : plus de date de relance (la base la refuse aussi, YZ010).
+  const signeDansLaVersion = (quote.accepted_at !== null && quote.accepted_version === quote.sent_version) || quote.signed_on_paper_on !== null;
+  if (signeDansLaVersion && form.fields.next_action_on) return { error: PLUS_DE_RELANCE };
 
   const fields: Partial<OutcomeFields> = { ...form.fields };
   if (isSignedOnline(quote)) delete fields.outcome_amount;
@@ -112,7 +115,7 @@ export async function updateQuoteOutcome(quoteId: string, _prev: OutcomeState, f
       .update({ ...fields, ...stamp, ...nextQuoteMilestones(quote, form.fields.outcome, now), ...(garder ? trace : {}) })
       .eq("id", quoteId),
   );
-  if (error) return { error: "Enregistrement impossible." };
+  if (error) return { error: refusDeRelance(error, "Enregistrement impossible.") };
   revalidatePath("/suivi");
   revalidatePath("/statistiques");
   revalidatePath("/");
