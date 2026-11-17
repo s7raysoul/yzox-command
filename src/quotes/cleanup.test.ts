@@ -18,6 +18,7 @@ function fausseBase(devis: Ligne[]) {
         eq: (k: string, v: unknown) => (filtres.push((l) => l[k] === v), b),
         lt: () => b,
         not: () => b,
+        is: (k: string, v: unknown) => (filtres.push((l) => l[k] === v), b),
         update: (v: Ligne) => ((valeurs = v), b),
         then: (r: (x: unknown) => unknown) => {
           const vises = devis.filter((l) => filtres.every((f) => f(l)));
@@ -92,4 +93,32 @@ test("N6 : un devis lu avant ce lot (version 0, des postes) dont la lecture de p
   assert.deepEqual(devis.map((d) => [d.id, d.status]), [["ancien", "done"], ["neuf", "error"], ["papier", "processing"]]);
   assert.match(String(devis[0].error), /Lecture des plans joints interrompue/);
   assert.deepEqual(devis[0].positions, [poste]);
+});
+
+test("une préparation interrompue (« Partir des plans », serveur arrêté) : le devis vide qui tient son dossier passe en échec, ses plans partent", async () => {
+  const { PREPARATION_INTERROMPUE, preparationInterrompue } = await import("./cleanup");
+  const maintenant = Date.parse("2026-11-17T12:00:00Z");
+  const vieux = "2026-11-17T09:00:00Z";
+  const ne = { id: "ne", company_id: "11111111-1111-4111-8111-111111111111", status: "done", plans_folder: "plans/11111111-1111-4111-8111-111111111111/22222222-2222-4222-8222-222222222222", sent_at: null, created_at: vieux, version: 0, positions: [], accepted_at: null };
+  assert.equal(preparationInterrompue(ne, maintenant), true);
+  // Né à l'instant (la préparation peut encore tourner), déjà des postes, déjà enregistré, envoyé, sans dossier : laissé.
+  assert.equal(preparationInterrompue({ ...ne, created_at: "2026-11-17T11:30:00Z" }, maintenant), false);
+  assert.equal(preparationInterrompue({ ...ne, positions: [{ designation: "Poste (Essai)" }] }, maintenant), false);
+  assert.equal(preparationInterrompue({ ...ne, version: 2 }, maintenant), false);
+  assert.equal(preparationInterrompue({ ...ne, sent_at: vieux }, maintenant), false);
+  assert.equal(preparationInterrompue({ ...ne, plans_folder: null }, maintenant), false);
+  assert.equal(preparationInterrompue({ ...ne, status: "processing" }, maintenant), false);
+
+  const devis: Ligne[] = [{ ...ne }];
+  const r = await cleanupQuotes(fausseBase(devis) as never);
+  assert.equal(r.staleQuotes, 1);
+  assert.deepEqual([devis[0].status, devis[0].error, devis[0].plans_folder], ["error", PREPARATION_INTERROMPUE, null]);
+  // La page dit l'échec avec ses deux issues, sans rien relancer : « La lecture des plans a échoué : … Reprenez le devis… ».
+  const { etatDeLaLecture, phraseDeLaLecture } = await import("./lecture-plans");
+  const etat = etatDeLaLecture({ status: "error", updated_at: vieux, error: PREPARATION_INTERROMPUE }, maintenant);
+  assert.equal(etat.etat, "echouee");
+  assert.equal(
+    phraseDeLaLecture(etat),
+    "La lecture des plans a échoué : Préparation des plans interrompue avant la lecture (aucun plan n'a été lu). Reprenez le devis pour joindre les plans à nouveau ou taper vos postes.",
+  );
 });
