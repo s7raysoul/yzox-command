@@ -5,8 +5,6 @@ import { useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Material } from "@/brand/material";
 import {
-  ajouterJours,
-  jourDelaiOffre,
   jourLong,
   listeCourte,
   listeNoms,
@@ -35,6 +33,7 @@ import { avecEntreprise } from "@/chantiers/chantiers";
 import { useEntrepriseDuLien } from "@/kit/entreprise-du-lien";
 import { annulerPile, etatApresEchec, lettresANettoyer, pileApresChangement, planChangement, type Pas } from "./changer";
 import { placerLignes } from "./places";
+import { datesPlusTard, permisVaud, plusTardPossiblePour } from "./plus-tard";
 import { avisPortee, entreprisesDuGeste, optionsDuGeste, pourMessage, pourQui, resteADecider, texteLaissees } from "./regle";
 import { texteSuiteGarde, type SuiteGarde } from "./suite-garde";
 import { texteApresReprise, texteConfirmation, texteSuppression, type Reprise } from "./reprise";
@@ -466,7 +465,7 @@ export function Decisions({
     [enPlace, decidable, connues, idEntrepriseChoisie],
   );
 
-  const plusTardPossible = useCallback((ligne: LigneChantier) => datesPlusTard(ligne, jour).length > 0 || permisVaud(ligne), [jour]);
+  const plusTardPossible = useCallback((ligne: LigneChantier) => plusTardPossiblePour(ligne, jour), [jour]);
 
   const plusTardDirect = useCallback<Contexte["plusTard"]>(
     (ligne, index, liste) => {
@@ -914,30 +913,6 @@ export function Decisions({
   );
 }
 
-
-/** Un chantier vaudois mis à l'enquête : « Quand le permis est délivré » est possible (decide_liasse et snoozeProject). */
-function permisVaud(l: Pick<LigneChantier, "canton" | "sorte">) {
-  return l.canton === "VD" && l.sorte === "enquete";
-}
-
-/**
- * Les dates de « Plus tard » d'une ligne : dans une semaine, à la fin de l'enquête (si elle tombe dans les six mois), sinon
- * dans un mois (hors Vaud) ; jamais après la fermeture d'un appel d'offres, jamais avant demain.
- */
-function datesPlusTard(l: LigneChantier, jour: string): { titre: string; until: string }[] {
-  const demain = ajouterJours(jour, 1);
-  const dans180 = ajouterJours(jour, 180);
-  // Un appel d'offres ne revient jamais après sa fermeture : aucune date de retour au-delà du jour du délai d'offre.
-  const fermeture = l.sorte === "appel_offres" ? jourDelaiOffre(l) : null;
-  const avantFermeture = (until: string) => !fermeture || until <= fermeture;
-  const permis = permisVaud(l);
-  const finEnquete = l.finEnquete && l.finEnquete >= demain && l.finEnquete <= dans180 ? l.finEnquete : null;
-  return [
-    { titre: "Dans une semaine", until: ajouterJours(jour, 7) },
-    ...(finEnquete ? [{ titre: "À la fin de l'enquête", until: finEnquete }] : []),
-    ...(!finEnquete && !permis ? [{ titre: "Dans un mois", until: ajouterJours(jour, 30) }] : []),
-  ].filter((d) => avantFermeture(d.until) && d.until >= demain);
-}
 
 /** Le mot du geste dans le message d'un geste sans écraser. */
 const MOT_GESTE: Record<Decision, "Gardé" | "Écarté" | "Reporté"> = { garde: "Gardé", ecarte: "Écarté", plus_tard: "Reporté" };
