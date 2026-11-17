@@ -82,3 +82,25 @@ test("étape 14 (13, N2) : la raison sociale de la carte ferme sa note ; une let
   assert.deepEqual(notesEncoreVraies(notes, base), ["Vérifier le nom de l'architecte avant l'envoi.", "Le chantier démarre au printemps."]);
   assert.deepEqual(notesEncoreVraies(notes, { ...base, partie: true }), ["Le chantier démarre au printemps."]);
 });
+
+// Relecteur (lettre-sans-ancien-editeur) : une note sur l'adjudicateur se cachait dès que l'entreprise avait un e-mail.
+test("une note sur l'adjudicateur (ou le mandant) concerne le destinataire, jamais une coordonnée de l'entreprise", async () => {
+  const { notesEncoreVraies, parleDuDestinataire } = await import("./passages");
+  const { vientDeLaCarte } = await import("./a-verifier");
+  const su = {
+    textes: ["[Essai] Lettre"],
+    carte: { telephone: "026 000 00 00", email: "info@exemple.invalid", signataire: "[Essai] Nom", fonction: "Gérant", localite: "Bulle", adresse: "[Essai] Rue 1", raisonSociale: "[Essai] SA" },
+    destinataire: { email: null },
+  };
+  for (const note of ["Indiquer l'adresse e-mail de l'adjudicateur", "Le pouvoir adjudicateur n'a pas de téléphone connu", "L'e-mail du mandant manque", "Le numéro de téléphone du maître de l'ouvrage manque"]) {
+    assert.equal(parleDuDestinataire(note), true, note);
+    // Encore vraie tant que le destinataire n'a pas d'adresse, même si l'entreprise a un e-mail et un téléphone.
+    assert.deepEqual(notesEncoreVraies([note], su), [note], note);
+    assert.equal(vientDeLaCarte(note), false, note);
+  }
+  // L'adresse de l'adjudicateur connue : la note e-mail se ferme.
+  assert.deepEqual(notesEncoreVraies(["Indiquer l'adresse e-mail de l'adjudicateur"], { ...su, destinataire: { email: "marches@commune.invalid" } }), []);
+  // Une coordonnée de l'entreprise reste à elle.
+  assert.equal(parleDuDestinataire("Le téléphone de l'entreprise manque"), false);
+  assert.deepEqual(notesEncoreVraies(["Le téléphone de l'entreprise manque"], su), []);
+});

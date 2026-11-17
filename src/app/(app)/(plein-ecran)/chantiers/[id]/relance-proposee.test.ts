@@ -71,3 +71,41 @@ test("relance : un refus du serveur arrive tel quel à l'endroit du geste, jamai
   assert.deepEqual(messageApres({ message: "Relance envoyée à x." }, "La relance est partie."), { texte: "Relance envoyée à x.", erreur: false });
   assert.deepEqual(messageApres(null, "Relance notée partie."), { texte: "Relance notée partie.", erreur: false });
 });
+
+// Ménage des anciens écrans : la relance se corrige ici en entier (objet, texte, adresse), comme dans l'ancienne page « À
+// valider ». Sans adresse, jamais « Envoyer » vers personne ni « un passage entre crochets ».
+test("relance proposée sans adresse : elle le dit, et l'adresse se corrige avec le texte", () => {
+  assert.equal(gesteDeLaRelance({ ...base, destinataire: null }), "sans_destinataire");
+  assert.equal(gesteDeLaRelance({ ...base, destinataire: "  " }), "sans_destinataire");
+  assert.equal(gesteDeLaRelance({ ...base, destinataire: null, direct: null, lienMessagerie: null }), "sans_destinataire");
+  // Partie par la poste : la raison d'abord (pas d'e-mail du tout).
+  assert.equal(gesteDeLaRelance({ ...base, destinataire: null, parEmail: false }), "pas_par_email");
+  assert.equal(gesteDeLaRelance(base), "envoyer");
+  const page = rendre(createElement(RelanceProposee, { draftId: ID, relance: { ...base, destinataire: null } }));
+  assert.ok(page.includes("Il manque l'adresse du destinataire : indiquez-la avec « Corriger la relance »."));
+  assert.ok(!page.includes(">Envoyer la relance<"));
+  assert.ok(page.includes("Corriger la relance"));
+});
+
+// Relecteur : le panneau gardait l'adresse tapée à la première ouverture ; corrigée dans un autre onglet, la relance revenait
+// à l'ancienne valeur en enregistrant.
+test("« Corriger la relance » repart de la relance lue à chaque ouverture, et la suit tant que rien n'est tapé", async () => {
+  const { champsDeLaRelance, suivreLaRelance } = await import("./relance-gestes");
+  const lueAvant = champsDeLaRelance(base);
+  const lueApres = champsDeLaRelance({ ...base, destinataire: "achats@exemple.invalid" });
+  assert.deepEqual(lueAvant, { objet: base.objet, texte: base.texte, destinataire: "commune@exemple.invalid" });
+  assert.equal(champsDeLaRelance({ ...base, destinataire: null }).destinataire, "");
+  // Relue sans changement : rien.
+  assert.equal(suivreLaRelance(lueAvant, lueAvant, lueAvant), null);
+  // Corrigée ailleurs, rien de tapé ici : les champs suivent la relance relue.
+  assert.deepEqual(suivreLaRelance(lueApres, lueAvant, lueAvant), { champs: lueApres, base: lueApres });
+  // Une saisie en cours n'est jamais écrasée (le serveur refusera une relance changée, sa phrase s'affiche).
+  const saisie = { ...lueAvant, texte: "[Essai] Mon texte" };
+  assert.equal(suivreLaRelance(lueApres, lueAvant, saisie), null);
+  // L'ouverture repart de la relance lue (et relit la page) ; le refus du serveur s'affiche tel quel.
+  const { readFileSync } = await import("node:fs");
+  const code = readFileSync("src/app/(app)/(plein-ecran)/chantiers/[id]/relance-proposee.tsx", "utf8");
+  assert.match(code, /function ouvrir\(\) \{\s*const lue = champsDeLaRelance\(r\);\s*remplir\(lue\);\s*setBase\(lue\);[\s\S]*?router\.refresh\(\);/);
+  assert.match(code, /onClick=\{ouvrir\}[\s\S]*?Corriger la relance/);
+  assert.match(code, /if \(res\?\.error\) return setErreur\(res\.error\);/);
+});

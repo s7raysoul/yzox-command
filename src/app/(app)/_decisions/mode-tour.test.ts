@@ -21,3 +21,8 @@ test("un panneau « Changer » laissé ouvert se ferme au bout de dix minutes ; 
   assert.match(code, /export const CHANGER_MAX_MS = 10 \* 60_000;/);
   assert.match(code, /lacherChangement\(ouvert, false\);\s*setAChanger\(\(a\) => \(a === ouvert \? null : a\)\);\s*\}, CHANGER_MAX_MS\);/);
 });
+
+// Dernier passage à l'écran du tour : la question dit « vos 5 entreprises », le message d'un écart le dit aussi.
+test("l'écart pour toutes les entreprises : « pour vos 5 entreprises », le mot de la question", () => {
+  assert.equal((code.match(/pourMessage\(entrepriseChoisie \?\? \(ids\.length < connues\.size \? noms\(ids\) : null\), connues\.size\)/g) ?? []).length, 2);
+});

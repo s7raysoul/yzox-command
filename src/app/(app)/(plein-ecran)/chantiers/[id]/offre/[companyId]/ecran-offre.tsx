@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ChevronDown, Ellipsis, Sparkles, FileDown, FileSpreadsheet, FolderOpen, Mail, PenLine, RotateCw, Send, TableProperties, Undo2, X } from "lucide-react";
+import { Check, ChevronDown, Copy, Ellipsis, Sparkles, FileDown, FileSpreadsheet, FolderOpen, Mail, PenLine, RotateCw, Send, TableProperties, Undo2, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
@@ -16,7 +16,7 @@ import { deNom } from "@/lettres/mots";
 import { formatChf } from "@/offers/outcomes";
 import { FACONS_DEPOT, gesteBordereau, texteFacon, texteReste } from "@/offres/bordereau";
 import { apresTelechargement, avecPoint, messageDuChoixDeSerie, boutonDepot, depotPropose, origineDesPrix, proposerRelance, texteAChiffrer, texteDepotSerie, texteSerie } from "@/offres/bordereau-ecran";
-import { formulaireCorrection, textesChangesAilleurs, texteOffreChangee } from "@/lettres/correction";
+import { formulaireCorrection, texteACopier, textesChangesAilleurs, texteOffreChangee } from "@/lettres/correction";
 import type { EtatLu } from "@/offers/etat-lu";
 import { shortDate } from "@/lib/format";
 import { markDraftSent, saveDraft, sendDraftFromList } from "@/app/(app)/_lettres/lettre-actions";
@@ -27,8 +27,11 @@ import { Attestations, type AttestationVue } from "@/app/(app)/_offre/attestatio
 import type { Trou } from "@/offers/holes";
 import { nouvellePiece, type Piece } from "@/offers/pieces";
 import { basculerPiece, changementsDeLOffre } from "./changements";
+import { piecesChangees } from "@/offers/pieces";
 import type { Connu } from "@/lettres/passages";
 import { avecRetour } from "@/lettres/retour";
+import { AVerifier } from "@/app/(app)/_lettres/a-verifier";
+import { texteSoumissionnaire } from "@/offers/bidder";
 import { AjouterReference } from "@/app/(app)/_offre/ajouter-reference";
 import { AjouterUneSerie } from "@/app/(app)/_offre/ajouter-serie";
 import { CarteCtx, PanneauTrou, Paragraphes } from "../../lettre/[companyId]/ecran-lettre";
@@ -98,6 +101,10 @@ export type DonneesOffre = {
   lettre: string;
   /** Les passages à compléter de la lettre d'accompagnement (draft_holes, champ cover_letter). */
   trous: Trou[];
+  /** Les notes de l'analyse encore vraies (notesEncoreVraies) : « À vérifier », pour le patron ; elles ne partent jamais. */
+  aVerifier: string[];
+  /** Ce que le Word laisserait vide dans les renseignements du soumissionnaire, par endroit où cela se complète. */
+  soumissionnaire: { carte: string[]; fiche: string[] };
   valeursFiche: { signatory_name: string | null; phone: string | null; email: string | null; base_locality: string | null };
   connu: Connu;
   questions: string[];
@@ -304,6 +311,12 @@ export function EcranOffre({
                   if (d.draftId) void noterOuverteDansLaMessagerie(d.draftId).catch(() => undefined);
                   window.setTimeout(() => setQuestionsParties(true), 1500);
                 }}
+              />
+              {/* Les notes de l'analyse, là où l'on relit l'offre avant de la déposer : elles ne partent pas. */}
+              <AVerifier
+                notes={d.aVerifier}
+                carte={{ href: avecRetour(`/carte-entreprise/${d.companyId}`, `/chantiers/${d.projectId}/offre/${d.companyId}`), deNom: deNom(d.entreprise.court) }}
+                className=""
               />
             </div>
           </div>
@@ -817,10 +830,32 @@ function CartePieces({ d }: { d: DonneesOffre }) {
         )}
       </div>
       <AjouterReference companyId={d.companyId} nom={d.entreprise.court} />
+      <RenseignementsDuSoumissionnaire d={d} />
       <Link href={avecRetour(`/carte-entreprise/${d.companyId}`, `/chantiers/${d.projectId}/offre/${d.companyId}`)} className="flex min-h-12 items-center px-[18px] text-courant font-bold text-action-texte hover:underline">
         {`La carte ${deNom(d.entreprise.court)}`}
       </Link>
     </Carte>
+  );
+}
+
+/**
+ * Les renseignements du soumissionnaire (la page du Word) : ce qui y resterait « [à compléter] », dit en une ligne, et où le
+ * compléter (la carte de l'entreprise, ou sa fiche pour le reste). Rien ne manque : rien.
+ */
+function RenseignementsDuSoumissionnaire({ d }: { d: DonneesOffre }) {
+  const texte = texteSoumissionnaire(d.soumissionnaire, deNom(d.entreprise.court));
+  if (!texte) return null;
+  const retour = `/chantiers/${d.projectId}/offre/${d.companyId}`;
+  return (
+    <div className="border-t border-filet px-[18px] pt-2.5 pb-1">
+      <p className="text-courant font-bold">Renseignements du soumissionnaire</p>
+      <p className="text-second text-encre-2">{texte}</p>
+      {d.soumissionnaire.fiche.length > 0 && (
+        <Link href={avecRetour(`/entreprises/${d.companyId}`, retour)} className="inline-flex min-h-12 items-center text-courant font-bold text-action-texte hover:underline">
+          {`Compléter la fiche ${deNom(d.entreprise.court)}`}
+        </Link>
+      )}
+    </div>
   );
 }
 
@@ -904,6 +939,21 @@ export function CorrigerOffre({ d, draftId, onFermer }: { d: DonneesOffre; draft
     };
   }, [draftId, empreinteOuverture, router]);
   const p = d.passages.parChamp;
+  // Ce que « Copier mon texte » copie : ce qui a été corrigé (textes, pièces, adresse), chaque partie sous son nom.
+  const gardees = pieces.filter((x) => !x.retiree).map((x) => x.p);
+  const aCopier = texteACopier(avant, valeurs, {
+    pieces: { changees: piecesChangees(piecesAvant, gardees), gardees: gardees.map((x) => x.item) },
+    adresse: { avant: adresseAvant, apres: adresse },
+  });
+  const [copie, setCopie] = useState<"non" | "oui" | "rate">("non");
+  async function copier() {
+    try {
+      await navigator.clipboard.writeText(aCopier);
+      setCopie("oui");
+    } catch {
+      setCopie("rate");
+    }
+  }
   function enregistrer() {
     // Seulement ce qui a changé (changementsDeLOffre) : textes, pièces gardées, adresse de l'adjudicateur.
     const changes = changementsDeLOffre({ avant, valeurs, piecesAvant, pieces, adresseAvant, adresse });
@@ -1036,9 +1086,23 @@ export function CorrigerOffre({ d, draftId, onFermer }: { d: DonneesOffre; draft
         <p className="px-1 text-second text-encre-2">Les questions partent à cette adresse, sur votre geste seulement.</p>
       </div>
       {(erreur || changeeEntreTemps) && (
-        <p ref={alerte} role="alert" className="scroll-mb-32 rounded-tuile bg-presse-fond px-4 py-2.5 text-courant font-semibold text-presse">
-          {changeeEntreTemps ? texteOffreChangee(textesChangesAilleurs(avant, maintenant)) : erreur}
-        </p>
+        <div className="scroll-mb-32 rounded-tuile bg-presse-fond px-4 py-2.5 text-courant text-presse">
+          <p ref={alerte} role="alert" className="font-semibold">
+            {changeeEntreTemps ? texteOffreChangee(textesChangesAilleurs(avant, maintenant)) : erreur}
+          </p>
+          {/* Rien n'est enregistré : le texte tapé reste dans les champs, et se copie d'un appui (comme sur la lettre). */}
+          {changeeEntreTemps && (
+            <GestesOffreChangee
+              aCopier={aCopier}
+              copie={copie}
+              onCopier={copier}
+              onRecharger={() => {
+                onFermer();
+                router.refresh();
+              }}
+            />
+          )}
+        </div>
       )}
       {/* Sur ordinateur, sous les champs ; au téléphone, collés en bas, à portée du pouce où que l'on soit dans la lettre. */}
       <div className="hidden gap-2 lg:flex">
@@ -1058,6 +1122,37 @@ export function CorrigerOffre({ d, draftId, onFermer }: { d: DonneesOffre; draft
           </Bouton>
         }
       />
+    </div>
+  );
+}
+
+/**
+ * L'offre a changé ailleurs pendant la correction : rien n'est enregistré, le texte tapé reste dans les champs. « Copier mon
+ * texte » (seulement si quelque chose a été corrigé) copie les textes corrigés ; « Recharger l'offre » ferme la correction et
+ * relit la page.
+ */
+export function GestesOffreChangee({
+  aCopier,
+  copie,
+  onCopier,
+  onRecharger,
+}: {
+  aCopier: string;
+  copie: "non" | "oui" | "rate";
+  onCopier: () => void;
+  onRecharger: () => void;
+}) {
+  return (
+    <div className="mt-2 flex flex-wrap gap-2">
+      {aCopier && (
+        <Bouton taille="compacte" variante="secondaire" icone={copie === "oui" ? Check : Copy} onClick={onCopier}>
+          {copie === "oui" ? "Texte copié" : "Copier mon texte"}
+        </Bouton>
+      )}
+      <Bouton taille="compacte" icone={RotateCw} onClick={onRecharger}>
+        Recharger l&apos;offre
+      </Bouton>
+      {copie === "rate" && <p className="basis-full text-second">La copie n&apos;a pas marché : sélectionnez le texte dans le champ, puis copiez-le.</p>}
     </div>
   );
 }

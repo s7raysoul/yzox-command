@@ -44,6 +44,9 @@ test("la portée vraie, dite par l'écran : « Pour <nom complet> », « pour <n
   assert.equal(pourQui(null), "Pour tout le groupe");
   assert.equal(pourMessage("Chauffage"), "pour Chauffage");
   assert.equal(pourMessage(null), "pour tout le groupe");
+  // Toutes les entreprises : le mot de la question du tour et du panneau (dernier passage à l'écran du tour).
+  assert.equal(pourMessage(null, 5), "pour vos 5 entreprises");
+  assert.equal(pourMessage("Chauffage", 5), "pour Chauffage");
   assert.equal(avisPortee(null), "");
   assert.equal(avisPortee("Menuiserie"), " Le chantier reste à trier pour les autres entreprises.");
   assert.doesNotMatch(avisPortee("Menuiserie"), /toutes les entreprises du groupe/, "plus jamais « vaut pour toutes » avec une entreprise choisie");

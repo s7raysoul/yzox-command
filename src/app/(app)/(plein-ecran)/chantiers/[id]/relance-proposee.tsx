@@ -10,7 +10,7 @@ import { useMessage } from "@/kit/message";
 import { Panneau } from "@/kit/panneau";
 import { ignoreFollowUp, markFollowUpSent, saveFollowUp } from "@/app/(app)/_lettres/relance-actions";
 import { relancerLettre } from "@/app/(app)/_lettres/actions";
-import { gesteDeLaRelance, messageApres } from "./relance-gestes";
+import { champsDeLaRelance, gesteDeLaRelance, messageApres, suivreLaRelance, type ChampsRelance } from "./relance-gestes";
 
 // La relance proposée d'une lettre ou d'une offre partie par e-mail (lot 8, point 2), partagée par les deux écrans : elle se lit,
 // se corrige, part d'ici sur un geste confirmé (relancerLettre, réservée avant l'e-mail : jamais deux fois) ou par la
@@ -111,6 +111,30 @@ export function RelanceProposee({ draftId, relance: r, className = "mx-3 mt-3 lg
   const [corriger, setCorriger] = useState(false);
   const [objet, setObjet] = useState(r.objet);
   const [texte, setTexte] = useState(r.texte);
+  const [destinataire, setDestinataire] = useState(r.destinataire ?? "");
+  // La relance lue quand le panneau s'est ouvert (ou relue depuis, sans saisie en cours) : ce que la saisie compare.
+  const [base, setBase] = useState<ChampsRelance>(() => champsDeLaRelance(r));
+  const remplir = (c: ChampsRelance) => {
+    setObjet(c.objet);
+    setTexte(c.texte);
+    setDestinataire(c.destinataire);
+  };
+  // À chaque ouverture, le panneau repart de la relance lue (corrigée ailleurs entre-temps : sa nouvelle version, jamais
+  // l'ancienne saisie), et la page se relit.
+  function ouvrir() {
+    const lue = champsDeLaRelance(r);
+    remplir(lue);
+    setBase(lue);
+    setErreur(null);
+    setCorriger(true);
+    router.refresh();
+  }
+  // Ouvert, la relance relue : sans saisie en cours, les champs la suivent (mis à jour pendant le rendu, jamais une écriture).
+  const suite = corriger ? suivreLaRelance(champsDeLaRelance(r), base, { objet, texte, destinataire }) : null;
+  if (suite) {
+    remplir(suite.champs);
+    setBase(suite.base);
+  }
   const [confirmer, setConfirmer] = useState(false);
   const [partie, setPartie] = useState(false);
   const [ecarter, setEcarter] = useState(false);
@@ -122,7 +146,8 @@ export function RelanceProposee({ draftId, relance: r, className = "mx-3 mt-3 lg
     const form = new FormData();
     form.set("subject", objet);
     form.set("body", texte);
-    form.set("recipient_email", r.destinataire ?? "");
+    // L'adresse se corrige avec le texte (une relance par e-mail) ; partie par la poste, celle qui était là.
+    form.set("recipient_email", r.parEmail ? destinataire : (r.destinataire ?? ""));
     setErreur(null);
     startTransition(async () => {
       let res;
@@ -189,6 +214,22 @@ export function RelanceProposee({ draftId, relance: r, className = "mx-3 mt-3 lg
       <p className="px-[18px] text-second text-encre-2">{[r.le ? `Prévue le ${r.le}` : null, r.destinataire ? `À ${r.destinataire}` : null].filter(Boolean).join(" · ")}</p>
       {corriger ? (
         <div className="flex flex-col gap-3 px-3.5 pt-2.5 pb-3.5">
+          {r.parEmail && (
+            <div className="flex flex-col gap-1">
+              <label htmlFor="relance-destinataire" className="px-1 text-second font-semibold text-encre-2">
+                À (adresse e-mail)
+              </label>
+              <input
+                id="relance-destinataire"
+                type="email"
+                inputMode="email"
+                autoComplete="email"
+                value={destinataire}
+                onChange={(e) => setDestinataire(e.target.value)}
+                className={cn(CHAMP_TEXTE, "min-h-13 py-2")}
+              />
+            </div>
+          )}
           <div className="flex flex-col gap-1">
             <label htmlFor="relance-objet" className="px-1 text-second font-semibold text-encre-2">
               Objet
@@ -227,15 +268,19 @@ export function RelanceProposee({ draftId, relance: r, className = "mx-3 mt-3 lg
             <p className="mt-2 text-second text-encre-2">La signature de l&apos;entreprise s&apos;ajoute dessous.</p>
           </div>
           <div className="px-[18px]">
-            <button type="button" onClick={() => setCorriger(true)} className="inline-flex min-h-12 items-center gap-2 text-courant font-bold text-action-texte hover:underline">
+            <button type="button" onClick={ouvrir} className="inline-flex min-h-12 items-center gap-2 text-courant font-bold text-action-texte hover:underline">
               <PenLine aria-hidden className="size-[18px]" />
-              Corriger le texte
+              Corriger la relance
             </button>
           </div>
           {/* Sur ordinateur, les gestes côte à côte et à leur taille : pas un bouton étiré sur toute la page de l'offre. */}
           <div className="flex flex-col gap-1 px-3.5 pb-3.5 lg:flex-row lg:flex-wrap lg:items-center lg:gap-x-3">
             {geste === "pas_par_email" ? (
               <p className="rounded-tuile bg-carte-2 px-4 py-3 text-courant">{r.raison}</p>
+            ) : geste === "sans_destinataire" ? (
+              <p className="rounded-tuile bg-presse-fond px-4 py-3 text-courant font-semibold text-presse">
+                Il manque l&apos;adresse du destinataire : indiquez-la avec « Corriger la relance ».
+              </p>
             ) : geste === "crochets" ? (
               <p className="rounded-tuile bg-presse-fond px-4 py-3 text-courant font-semibold text-presse">
                 Il reste un passage entre crochets dans la relance : corrigez son texte avant de l&apos;envoyer.

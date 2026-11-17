@@ -39,6 +39,7 @@ import {
   sorteEnClair,
   texteAvancement,
   texteReprise,
+  annonceDeReprise,
   texteFin,
   texteGroupe,
   textePasseDuTour,
@@ -112,14 +113,10 @@ export function EcranTour({
   const [groupe, setGroupe] = useState<{ vu: boolean; ecartes: number; laisses: number }>({ vu: false, ecartes: 0, laisses: 0 });
   // Le tour a été lu à l'ouverture : une relecture manquée ensuite (après un geste) ne le défait pas.
   const [luALOuverture] = useState(lu);
-  // Ce que dit la reprise d'un tour commencé (montré une fois, sans action).
-  const [reprise, setReprise] = useState<string | null>(null);
-  const repriseDite = useRef(false);
-  useEffect(() => {
-    if (!reprise || repriseDite.current) return;
-    repriseDite.current = true;
-    montrer(reprise);
-  }, [reprise, montrer]);
+  // Ce que dit la reprise d'un tour commencé (« Vous reprenez à la carte 4 sur 12. »), et sur quelle carte : une ligne dans le
+  // haut du tour, sous la barre, tant que cette carte est montrée. Plus un message en bas (vu à l'écran : il cachait quelques
+  // secondes la ligne des lettres sous la question).
+  const [reprise, setReprise] = useState<{ texte: string; cle: string } | null>(null);
   // La suite lue en plus (toutes les cartes lues passées aujourd'hui, et la base en a d'autres) : ajoutée aux lignes, dans
   // l'ordre de la base. « echec » : la suite n'a pas pu être lue (rien n'est inventé).
   const [suite, setSuite] = useState<{ lignes: LigneDuTour[]; etat: "repos" | "echec" }>({ lignes: [], etat: "repos" });
@@ -155,7 +152,8 @@ export function EcranTour({
       const aVenir = new Set(repris.cles.slice(repris.position));
       setTour({ decisions: decisionsDuTour(lignesDuTour.filter((l) => aVenir.has(l.cle))), etat: repris });
       // Le tour reprend en le disant (ergonome 2, N6) : « Vous reprenez à la carte 4 sur 12. »
-      setReprise(texteReprise(repris));
+      const texte = texteReprise(repris);
+      setReprise(texte ? { texte, cle: repris.cles[repris.position] } : null);
     } else if (aLaGroupee) {
       setTour({ decisions: [], etat: aLaGroupee });
     } else {
@@ -309,7 +307,7 @@ export function EcranTour({
   const sansGeste = !ecrit && !decidable(ligne);
 
   return (
-    <Cadre etat={etat}>
+    <Cadre etat={etat} annonce={annonceDeReprise(reprise, cle)}>
       <CarteDecision ligne={ligne} jour={jour} entreprises={entreprises} idChoisie={idChoisie} />
       <h2
         ref={question}
@@ -445,7 +443,18 @@ function Reponses({ children }: { children: React.ReactNode }) {
 }
 
 /** Le haut du tour (« Quitter », « 4 sur 12 », la barre d'avancement), puis l'écran ; etat null : ni nombre ni barre. */
-function Cadre({ etat, libelle, children }: { etat: ReturnType<typeof debutTour> | null; libelle?: string; children: React.ReactNode }) {
+function Cadre({
+  etat,
+  libelle,
+  annonce = null,
+  children,
+}: {
+  etat: ReturnType<typeof debutTour> | null;
+  libelle?: string;
+  /** Une ligne sous la barre (la reprise d'un tour commencé) : elle ne cache rien de la carte. */
+  annonce?: string | null;
+  children: React.ReactNode;
+}) {
   // Une décision annulée a la couleur d'une passée, comme dans le bilan de la fin.
   const { annulees } = useDecisions();
   return (
@@ -474,6 +483,10 @@ function Cadre({ etat, libelle, children }: { etat: ReturnType<typeof debutTour>
             ))}
           </div>
         )}
+        {/* La reprise, dite sous la barre (lue une fois par les lecteurs d'écran) : rien de la carte n'est caché. */}
+        <p role="status" className="min-h-0 px-4 text-second font-semibold text-encre-2 empty:hidden lg:px-0 [&:not(:empty)]:pt-2">
+          {annonce ?? ""}
+        </p>
       </div>
       {children}
     </div>

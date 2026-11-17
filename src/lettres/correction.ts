@@ -38,3 +38,26 @@ export function texteOffreChangee(changes: readonly TexteDeLOffre[]): string {
     noms.length === 0 ? "L'offre a changé" : noms.length === 1 ? `${noms[0].replace(/^./, (x) => x.toUpperCase())} a changé` : `${[noms.slice(0, -1).join(", "), noms[noms.length - 1]].join(" et ").replace(/^./, (x) => x.toUpperCase())} ont changé`;
   return `${sujet} entre-temps, sur un autre écran : vos corrections n'ont pas été enregistrées, pour ne pas l'écraser. Copiez-les, puis rouvrez la correction.`;
 }
+
+/**
+ * « Copier mon texte » quand l'offre a changé ailleurs (rien n'est enregistré) : ce que le patron a corrigé, chaque partie sous
+ * son nom, pour le recoller dans l'offre à jour — les textes, la liste des pièces à joindre (si une pièce a été retirée ou
+ * ajoutée) et l'adresse de l'adjudicateur (si elle a été corrigée). Rien de corrigé : vide (pas de bouton).
+ */
+export function texteACopier(
+  avant: Readonly<Record<TexteDeLOffre, string>>,
+  valeurs: Readonly<Record<TexteDeLOffre, string>>,
+  autres: { pieces?: { changees: boolean; gardees: readonly string[] }; adresse?: { avant: string; apres: string } } = {},
+): string {
+  const textes = (Object.keys(TEXTES_DE_L_OFFRE) as TexteDeLOffre[])
+    .filter((cle) => (valeurs[cle] ?? "").trim() !== (avant[cle] ?? "").trim())
+    .map((cle) => `${TEXTES_DE_L_OFFRE[cle].replace(/^./, (x) => x.toUpperCase())} :\n${valeurs[cle].trim()}`);
+  const pieces = autres.pieces?.changees
+    ? [autres.pieces.gardees.length > 0 ? `Pièces à joindre :\n${autres.pieces.gardees.map((p) => `- ${p}`).join("\n")}` : "Pièces à joindre : aucune"]
+    : [];
+  const adresse =
+    autres.adresse && autres.adresse.apres.trim() !== autres.adresse.avant.trim()
+      ? [`Adresse de l'adjudicateur : ${autres.adresse.apres.trim() || "effacée"}`]
+      : [];
+  return [...textes, ...pieces, ...adresse].join("\n\n");
+}

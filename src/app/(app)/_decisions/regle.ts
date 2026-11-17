@@ -78,9 +78,14 @@ export function avisPortee(nomEntrepriseChoisie: string | null, portee: Portee =
     : " La décision vaut pour toutes les entreprises du groupe.";
 }
 
-/** La fin du message après un « Écarter » ou un « Plus tard » : « pour Chauffage », ou « pour tout le groupe ». */
-export function pourMessage(nomCourtChoisi: string | null): string {
-  return nomCourtChoisi ? `pour ${nomCourtChoisi}` : "pour tout le groupe";
+/**
+ * La fin du message après un « Écarter » ou un « Plus tard » : « pour Chauffage », ou, pour toutes les entreprises, « pour vos
+ * 5 entreprises » : le mot de la question du tour et du panneau (« Pour vos 5 entreprises ») ; sans le nombre, « pour tout le
+ * groupe ».
+ */
+export function pourMessage(nomCourtChoisi: string | null, nombreEntreprises?: number): string {
+  if (nomCourtChoisi) return `pour ${nomCourtChoisi}`;
+  return nombreEntreprises && nombreEntreprises > 1 ? `pour vos ${nombreEntreprises} entreprises` : "pour tout le groupe";
 }
 
 /**
