@@ -66,6 +66,7 @@ function ligne(extra: Partial<LigneChantier> = {}, listes: Liste[] = ["nouveau"]
     taille: null,
     logements: null,
     devis: null,
+    signeHt: null,
     lettre: null,
     entreprisesChantier: [],
     pertinenceMax: null,

@@ -8,8 +8,7 @@ import Link from "next/link";
 import { Fragment } from "react";
 import { notFound } from "next/navigation";
 import { retourCommune } from "@/chantiers/commune";
-import { jourMois, majuscule, manquesEnClair, montantProvisoire, nomClient, titreAffiche } from "@/chantiers/aujourdhui";
-import { formatChf } from "@/offers/outcomes";
+import { jourMois, majuscule, manquesEnClair, nomClient, titreAffiche } from "@/chantiers/aujourdhui";
 import {
   actionSuivante,
   adresseEtLieu,
@@ -27,7 +26,7 @@ import {
   type DecisionLue,
 } from "@/chantiers/chantiers";
 import { lireChantier } from "@/chantiers/lecture";
-import { appartient, NON_COCHEES, type LigneChantier } from "@/chantiers/rail";
+import { NON_COCHEES, type LigneChantier } from "@/chantiers/rail";
 import { entrepriseAffichee, entrepriseDuLien } from "@/companies/choix";
 import { getChoix, getLectureEntreprises } from "@/companies/choix-serveur";
 import { nomCourt } from "@/companies/nom-court";
@@ -55,6 +54,7 @@ import { LieuEntete } from "@/app/(app)/(coque)/projets/[id]/lieu-entete";
 import { LieuRefresh } from "@/app/(app)/(coque)/projets/[id]/lieu-refresh";
 import { BarreChantier, PreparerPour, RemettreATrier } from "./barre";
 import { LaLettre } from "./la-lettre";
+import { montantDeLaLigne } from "@/chantiers/montant-ligne";
 import { DossierAppelOffres } from "./dossier-ao";
 import { entreprisesPourLeChiffrage } from "./chiffrage-pour";
 import { phraseResultat } from "@/app/(app)/_offre/resultat";
@@ -423,8 +423,9 @@ export default async function ChantierPage({ params, searchParams }: Params) {
           )
         )}
         {/* Page d'un devis : son montant en haut (hors taxe, dit provisoire tant qu'un prix manque), comme sur la liste. */}
-        {ligne?.devis?.ht != null && (ligne.etape === "devis" || ligne.etape === "signe") && (
-          <p className="mt-1 text-[18px] font-bold text-encre">{montantProvisoire(formatChf(ligne.devis.ht), appartient(ligne, "devis_a_completer"))}</p>
+        {/* En Signé, le montant gagné (signe_ht, lettre ou offre gagnée comprise) ; en Devis, celui du devis : montantDeLaLigne. */}
+        {ligne && (ligne.etape === "devis" || ligne.etape === "signe") && montantDeLaLigne(ligne) && (
+          <p className="mt-1 text-[18px] font-bold text-encre">{montantDeLaLigne(ligne)}</p>
         )}
         {/* Pour qui la page agit, toujours dit : l'entreprise du lien ou de l'appareil, ou toutes (un ✓ vaut pour elle). */}
         {lu?.horsChoix && choisie ? (
