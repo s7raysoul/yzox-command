@@ -32,9 +32,18 @@ export function MessageRetour({
   onAnnuler,
   onReessayer,
   voir,
+  action,
   className,
   ...props
-}: { texte: string; onAnnuler?: () => void; onReessayer?: () => void; voir?: string; className?: string } & Omit<React.HTMLAttributes<HTMLDivElement>, "className">) {
+}: {
+  texte: string;
+  onAnnuler?: () => void;
+  onReessayer?: () => void;
+  voir?: string;
+  /** Un autre geste sur ce qui vient d'être fait (« Changer » : pour qui) ; le message reste. */
+  action?: { texte: string; faire: () => void };
+  className?: string;
+} & Omit<React.HTMLAttributes<HTMLDivElement>, "className">) {
   return (
     <div
       className={cn("flex min-h-14 items-center justify-between gap-2 rounded-tuile bg-encre py-1 pr-2 pl-[18px] text-courant font-semibold text-fond shadow-flottante", className)}
@@ -46,6 +55,11 @@ export function MessageRetour({
         <Link href={voir} className="flex min-h-12 shrink-0 items-center rounded-full px-3 font-extrabold text-message-lien outline-fond hover:bg-fond/10">
           Voir
         </Link>
+      )}
+      {action && (
+        <button type="button" onClick={action.faire} className="min-h-12 shrink-0 rounded-full px-3.5 font-extrabold text-message-lien outline-fond hover:bg-fond/10">
+          {action.texte}
+        </button>
       )}
       {onAnnuler && (
         <button type="button" onClick={onAnnuler} className="min-h-12 shrink-0 rounded-full px-3.5 font-extrabold text-message-lien outline-fond hover:bg-fond/10">
@@ -76,6 +90,8 @@ type Options = {
   reessayer?: () => void;
   /** Adresse de « Voir », à côté d'« Annuler » : là où se trouve maintenant ce dont parle le message. */
   voir?: string;
+  /** Un autre geste à côté d'« Annuler » (« Changer » : pour qui) ; le toucher ne retire pas le message. */
+  action?: { texte: string; faire: () => void };
   /** Le message suit les changements de page (redirection, tour guidé) et reste le temps prévu (règle 4). */
   suivre?: boolean;
   /**
@@ -386,6 +402,7 @@ export function ZoneMessages() {
               : undefined
           }
           voir={message.voir}
+          action={message.action}
           data-message-retour=""
           onPointerEnter={() => pause(true)}
           onPointerLeave={() => pause(false)}

@@ -111,3 +111,13 @@ export function optionsDuGeste(
   // decisionPour ignore un « plus tard » revenu : la vue dit alors null, comme pour une entreprise sans décision.
   return { sansEcraser: false, vue: { entreprise: idEntrepriseChoisie, decision: decisionPour(ligne, idEntrepriseChoisie)?.decision ?? null } };
 }
+
+/**
+ * « Garder » d'un appui ou panneau « pour qui » ? Avec une entreprise choisie, ou sans notes : la règle d'avant (cochees du
+ * module). Avec « Toutes » et des notes : le panneau, sauf dans le tour (lot 6, ergonome) quand la question a pu nommer des
+ * entreprises (les cochées d'avance, notées 4 ou 5) : « Oui » garde directement pour elles, « Changer » dans le message.
+ */
+export function garderSansPanneau(o: { modeTour: boolean; idEntrepriseChoisie: string | null; aDesNotes: boolean; cochees: readonly string[] }): boolean {
+  if (o.idEntrepriseChoisie || !o.aDesNotes) return o.cochees.length > 0;
+  return o.modeTour && o.cochees.length > 0;
+}

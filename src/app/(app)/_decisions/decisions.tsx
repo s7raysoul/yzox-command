@@ -36,7 +36,7 @@ import { placerLignes } from "./places";
 import { datesPlusTard, permisVaud, plusTardPossiblePour } from "./plus-tard";
 import { motsDuPanneauGarder } from "./mots-garder";
 import { optionsDuMessage } from "./message-geste";
-import { avisPortee, entreprisesDuGeste, optionsDuGeste, pourMessage, pourQui, resteADecider, texteLaissees } from "./regle";
+import { avisPortee, entreprisesDuGeste, garderSansPanneau, optionsDuGeste, pourMessage, pourQui, resteADecider, texteLaissees } from "./regle";
 import { texteSuiteGarde, type SuiteGarde } from "./suite-garde";
 import { texteApresReprise, texteConfirmation, texteSuppression, type Reprise } from "./reprise";
 import { entreprisesParNote, proposeesPourGarder, raisonDe } from "./raison";
@@ -153,6 +153,8 @@ type Contexte = {
    * l'accueil les dise tout de suite, sans rechargement, jusqu'à ce que la lecture les montre.
    */
   lettresQuiSePreparent: readonly { projectId: string; nom: string }[];
+  /** Les lignes dont la décision a été entièrement défaite par « Annuler » (le tour ne la compte plus comme prise). */
+  annulees: ReadonlySet<string>;
 };
 
 const Contexte = createContext<Contexte | null>(null);
@@ -196,6 +198,7 @@ export function Decisions({
   idEntrepriseChoisie = null,
   envoisEnSuspens = {},
   messageJusquAuGesteSuivant = false,
+  modeTour = false,
   children,
 }: {
   jour: string;
@@ -214,13 +217,24 @@ export function Decisions({
    * (10 s au moins, puis le premier appui ailleurs ; message-geste.ts).
    */
   messageJusquAuGesteSuivant?: boolean;
+  /**
+   * Le tour (« Faire le tour », lot 6) : le message reste jusqu'au geste suivant ; avec « Toutes », « Oui » garde d'un appui
+   * pour les entreprises que la question nomme (le message porte « Changer ») ; « Non » ouvre les raisons seules (« pour qui »
+   * replié derrière « Modifier ») ; les titres des panneaux reprennent les mots des boutons.
+   */
+  modeTour?: boolean;
   children: React.ReactNode;
 }) {
+  const tenu = messageJusquAuGesteSuivant || modeTour;
   const montrerDuKit = useMessage();
   const montrer = useCallback<typeof montrerDuKit>(
-    (texte, options) => montrerDuKit(texte, optionsDuMessage(options, messageJusquAuGesteSuivant)),
-    [montrerDuKit, messageJusquAuGesteSuivant],
+    (texte, options) => montrerDuKit(texte, optionsDuMessage(options, tenu)),
+    [montrerDuKit, tenu],
   );
+  // Les lignes dont la décision a été entièrement défaite (« Annuler ») ; une nouvelle décision sur la ligne l'en retire.
+  const [annulees, setAnnulees] = useState<ReadonlySet<string>>(new Set());
+  // « Changer » depuis le message (mode tour) : la fonction est définie plus bas.
+  const changerRef = useRef<((cle: string) => void) | null>(null);
   const pauseMessage = usePauseMessage();
   const router = useRouter();
   const [enPlace, setEnPlace] = useState<Map<string, EnPlace>>(new Map());
@@ -229,6 +243,8 @@ export function Decisions({
   // décochables) ; avec une entreprise choisie, elle seule.
   // Les entreprises que « Garder » vient de garder : leur carte est demandée ensuite, si elle est incomplète (_carte/).
   const [demandeCartes, setDemandeCartes] = useState<{ ids: string[]; numero: number } | null>(null);
+  // Mode tour : la liste « pour qui » de l'écart, repliée tant qu'on ne la demande pas.
+  const [cochesOuvertes, setCochesOuvertes] = useState(false);
   const [aEcarter, setAEcarter] = useState<{ ligne: LigneChantier; index: number; liste: ListeDecidable; vue: "raisons" | "plus_tard"; coches: string[] } | null>(null);
   /**
    * Panneau « Changer », figé à son ouverture : la décision en place (sa pile d'annulations et ses entreprises), jamais relue au
@@ -329,6 +345,9 @@ export function Decisions({
         const r = await annulerPile(pile, (u) => undoDecision(u));
         if (r.etat === "a_trier") {
           retirerSi(cle, jeton);
+          setAnnulees((m) => new Set(m).add(cle));
+          // Ce qui s'est passé, avec les mots du patron (rien ne s'affichait après « Annuler »).
+          montrer(`${nomDe(place.ligne)} est de nouveau à trier.`);
           return undefined;
         }
         // Refusé parce qu'une offre est déposée : « Voir » mène au chantier, d'où l'offre se rouvre pour retirer le dépôt.
@@ -362,6 +381,12 @@ export function Decisions({
       if (!prendre(cle)) return;
       const jeton = ++jetons.current;
       direErreur(cle, null);
+      setAnnulees((m) => {
+        if (!m.has(cle)) return m;
+        const suite = new Set(m);
+        suite.delete(cle);
+        return suite;
+      });
       // Pendant l'écriture, la ligne dit « Enregistrement… » (ni ✕ ni ✓) ; aucun message de réussite avant la réponse du
       // serveur (ergonome, 16.11.2026 : jamais « gardé… · Annuler » pour un geste qui n'aura pas eu lieu).
       poser({ ligne, liste, decision, index, entreprises: args.entreprises, pile: [], jeton, enCours: true });
@@ -400,11 +425,13 @@ export function Decisions({
           // Des entreprises avaient déjà décidé au moment de l'écriture (geste sans écraser) : le message le dit.
           const laissees = r.laissees?.length ? texteLaissees(MOT_GESTE[decision], noms(r.ecrites ?? []), noms(r.laissees), r.laissees.length > 1) : null;
           const juste = avis ?? (laissees ? `${nomDe(ligne)} : ${laissees}` : null) ?? args.texteApres?.(r) ?? texte;
-          montrer(juste, { annuler, onFin: () => retirerSi(cle, jeton), voir: args.voir });
+          // Mode tour : « Garder » d'un appui ; « Changer » dans le message ouvre le panneau « pour qui ».
+          const action = modeTour && decision === "garde" ? { texte: "Changer", faire: () => changerRef.current?.(cle) } : undefined;
+          montrer(juste, { annuler, onFin: () => retirerSi(cle, jeton), voir: modeTour ? undefined : args.voir, action });
           args.apres?.(r);
         });
     },
-    [annulerLigne, direErreur, majSi, montrer, noms, poser, prendre, rendre, retirerSi, router],
+    [annulerLigne, direErreur, majSi, modeTour, montrer, noms, poser, prendre, rendre, retirerSi, router],
   );
   useEffect(() => {
     deciderRef.current = decider;
@@ -458,20 +485,19 @@ export function Decisions({
       if (!appuiPermis(ligne.cle) || !decidable(ligne)) return;
       // « Toutes » (lot 13) : le panneau s'ouvre toujours, les entreprises notées 4 ou 5 cochées d'avance (aucune : rien n'est
       // coché, il demande pour qui) ; chacune y est écrite avec sa note. Une entreprise choisie : gardé pour elle seule.
-      if (!idEntrepriseChoisie && ligne.notes.length > 0) {
-        return setAChanger({ mode: "garder", ligne, index, liste, coches: cochees(ligne), avant: null });
-      }
+      // Mode tour : la question vient de nommer les entreprises cochées d'avance (notées 4 ou 5) ; « Oui » garde pour elles d'un
+      // appui (« Changer » dans le message) ; le panneau ne s'ouvre que si personne n'est nommé (garderSansPanneau, regle.ts).
       const ids = cochees(ligne);
-      // Personne n'est coché d'office (cas rare) : on demande pour qui.
-      if (ids.length === 0) return setAChanger({ mode: "garder", ligne, index, liste, coches: [], avant: null });
-      garderPour(ligne, index, liste, ids);
+      if (garderSansPanneau({ modeTour, idEntrepriseChoisie, aDesNotes: ligne.notes.length > 0, cochees: ids })) return garderPour(ligne, index, liste, ids);
+      setAChanger({ mode: "garder", ligne, index, liste, coches: ids, avant: null });
     },
-    [appuiPermis, cochees, garderPour, idEntrepriseChoisie, decidable],
+    [appuiPermis, cochees, garderPour, idEntrepriseChoisie, decidable, modeTour],
   );
 
   const ecarter = useCallback<Contexte["ecarter"]>(
     (ligne, index, liste) => {
       if (enPlace.has(ligne.cle) || !decidable(ligne)) return;
+      setCochesOuvertes(false);
       setAEcarter({ ligne, index, liste, vue: "raisons", coches: entreprisesDuGeste(ligne, connues, idEntrepriseChoisie, "ecarter") });
     },
     [enPlace, decidable, connues, idEntrepriseChoisie],
@@ -544,6 +570,10 @@ export function Decisions({
     },
     [enPlace, majSi, pauseMessage],
   );
+
+  useEffect(() => {
+    changerRef.current = changer;
+  }, [changer]);
 
   // Le composant disparaît panneau « Changer » ouvert (changement de page, d'entreprise) : la pause « panneau » est relâchée,
   // pour que le message ne reste jamais bloqué.
@@ -768,9 +798,22 @@ export function Decisions({
       idChoisie: idEntrepriseChoisie,
       erreurDe: (cle) => erreurs.get(cle) ?? null,
       lettresQuiSePreparent: preparees,
+      annulees,
     }),
-    [affichees, garder, ecarter, plusTardDirect, plusTardPossible, changer, enPlace, reprendre, reprises, noms, nomsLigne, cochees, decidable, idEntrepriseChoisie, erreurs, preparees],
+    [affichees, garder, ecarter, plusTardDirect, plusTardPossible, changer, enPlace, reprendre, reprises, noms, nomsLigne, cochees, decidable, idEntrepriseChoisie, erreurs, preparees, annulees],
   );
+
+  // Un panneau « Changer » ouvert ne retient jamais son message plus de dix minutes : passé ce temps, il se ferme, le message
+  // repart et son « Annuler » expire (le nettoyage des lettres rédigées après un « Garder » ne remonte que deux heures).
+  useEffect(() => {
+    if (!aChanger) return;
+    const ouvert = aChanger;
+    const t = setTimeout(() => {
+      lacherChangement(ouvert, false);
+      setAChanger((a) => (a === ouvert ? null : a));
+    }, CHANGER_MAX_MS);
+    return () => clearTimeout(t);
+  }, [aChanger, lacherChangement]);
 
   // Le panneau « pour qui » d'un « Garder » : pour un appel d'offres, les mots du bouton (« Préparer l'offre pour … »).
   const motsGarder = motsDuPanneauGarder({
@@ -808,7 +851,7 @@ export function Decisions({
       <Panneau
         ouvert={Boolean(aEcarter && aEcarter.vue === "raisons")}
         onFermer={() => setAEcarter(null)}
-        titre={l ? `Écarter ${nomDe(l)} ?` : "Écarter ?"}
+        titre={l ? (modeTour ? (l.sorte === "appel_offres" ? "Pas pour nous : pourquoi ?" : `Écarter ${nomDe(l)} : pourquoi ?`) : `Écarter ${nomDe(l)} ?`) : "Écarter ?"}
         intro={
           <>
             {/* Une seule phrase vraie : pour qui vaut l'écart (l'entreprise choisie seule, sinon tout le groupe). */}
@@ -821,14 +864,21 @@ export function Decisions({
       >
         {/* « Toutes » : les entreprises encore à décider, avec leur note, cochées d'avance et décochables (un seul appui sur une
             raison n'écarte jamais en silence celles notées 4 ou 5). */}
-        {!entrepriseChoisie && l && <CochesEcart ligne={l} coches={aEcarter?.coches ?? []} libres={entreprisesDuGeste(l, connues, null, "ecarter")} entreprises={entreprises} basculer={(id) => setAEcarter((a) => (a ? { ...a, coches: a.coches.includes(id) ? a.coches.filter((x) => x !== id) : [...a.coches, id] } : a))} />}
-        {/* Reporter d'abord (la ligne n'a que ✕ et ✓, comme la maquette) : le choix le plus doux est le premier vu. */}
-        {plusTardPossibleIci && (
+        {/* Mode tour : les raisons d'abord (un appui) ; « pour qui » replié derrière « Modifier ». */}
+        {!entrepriseChoisie && l && (!modeTour || cochesOuvertes) && <CochesEcart ligne={l} coches={aEcarter?.coches ?? []} libres={entreprisesDuGeste(l, connues, null, "ecarter")} entreprises={entreprises} basculer={(id) => setAEcarter((a) => (a ? { ...a, coches: a.coches.includes(id) ? a.coches.filter((x) => x !== id) : [...a.coches, id] } : a))} />}
+        {!entrepriseChoisie && l && modeTour && !cochesOuvertes && entreprisesDuGeste(l, connues, null, "ecarter").length > 1 && (
+          <button type="button" onClick={() => setCochesOuvertes(true)} className="mb-2 inline-flex min-h-11 items-center px-1.5 text-second font-bold text-action-texte underline underline-offset-4">
+            Modifier pour qui
+          </button>
+        )}
+        {/* Reporter d'abord (la ligne n'a que ✕ et ✓, comme la maquette) : le choix le plus doux est le premier vu. Le tour a son
+            propre lien « Revoir à une date » sous les boutons. */}
+        {plusTardPossibleIci && !modeTour && (
           <Bouton variante="secondaire" large icone={History} className="mb-3" disabled={(aEcarter?.coches.length ?? 0) === 0} onClick={() => setAEcarter((a) => (a ? { ...a, vue: "plus_tard" } : a))}>
             Plutôt le revoir plus tard
           </Bouton>
         )}
-        <p className="px-1.5 pb-1 text-second font-semibold text-encre-2">{plusTardPossibleIci ? "Ou l'écarter, pour cette raison :" : "Pourquoi l'écarter ?"}</p>
+        <p className="px-1.5 pb-1 text-second font-semibold text-encre-2">{plusTardPossibleIci && !modeTour ? "Ou l'écarter, pour cette raison :" : "Pourquoi l'écarter ?"}</p>
         <div className="flex flex-col gap-1">
           {RAISONS.filter((r) => !r.offreSeulement || l?.sorte === "appel_offres").map((r) => (
             <Option key={r.value} titre={r.label} disabled={(aEcarter?.coches.length ?? 0) === 0} onClick={() => ecarterPour(r.value)} />
@@ -852,7 +902,7 @@ export function Decisions({
               onClick={() => plusTard({ until: d.until }, `le ${jourLong(d.until)}`)}
             />
           ))}
-          {permis && <Option icone={CalendarClock} titre="Quand le permis est délivré" detail="Il revient à trier ce jour-là" onClick={() => plusTard({ permit: true }, "au permis délivré")} />}
+          {permis && <Option icone={CalendarClock} titre="Quand le permis est délivré" detail="Il revient dans la liste quand le permis sort." onClick={() => plusTard({ permit: true }, "au permis délivré")} />}
         </div>
       </Panneau>
 
@@ -931,6 +981,9 @@ export function Decisions({
   );
 }
 
+
+/** Un panneau « Changer » ouvert se ferme au bout de dix minutes (son message et son « Annuler » expirent). */
+export const CHANGER_MAX_MS = 10 * 60_000;
 
 /** Le mot du geste dans le message d'un geste sans écraser. */
 const MOT_GESTE: Record<Decision, "Gardé" | "Écarté" | "Reporté"> = { garde: "Gardé", ecarte: "Écarté", plus_tard: "Reporté" };
