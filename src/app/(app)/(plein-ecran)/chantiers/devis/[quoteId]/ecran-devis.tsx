@@ -1187,6 +1187,10 @@ export function EcranDevis({
           onRetourVu={() => setRetourRelance(false)}
           etatDevis={etat}
           onRetiree={relanceRetiree}
+          onReussi={() => {
+            oublierLeRetrait(devis.id);
+            setRetraitRelance(null);
+          }}
           ouvert={panneau === "relance"}
           onFermer={() => setPanneau(null)}
           relance={envoi.relance}

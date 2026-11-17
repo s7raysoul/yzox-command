@@ -51,7 +51,7 @@ test("aucune de ces phrases n'est recopiée ailleurs : le serveur et l'écran li
   // Le serveur s'en sert, l'écran aussi.
   assert.match(lire("./send.ts"), /import \{ APRES_COUP \} from "\.\/apres-coup";/);
   assert.match(lire("./ecarter.ts"), /APRES_COUP\.ecarterDejaParti/);
-  assert.match(lire("../app/(app)/(plein-ecran)/chantiers/devis/[quoteId]/envoi.tsx"), /import \{ relancePlusAValider \} from "@\/followups\/apres-coup";/);
+  assert.match(lire("../app/(app)/(plein-ecran)/chantiers/devis/[quoteId]/envoi.tsx"), /import \{ suiteDuRefus \} from "@\/followups\/apres-coup";/);
   // La relance d'une lettre ou d'une offre aussi.
   assert.match(lire("../app/(app)/(plein-ecran)/chantiers/[id]/relance-gestes.ts"), /import \{ relancePlusAValider, sansRechargez \} from "@\/followups\/apres-coup";/);
   // Un module pur : rien du serveur (un écran client l'importe).
