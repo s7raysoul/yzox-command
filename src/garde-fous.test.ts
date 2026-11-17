@@ -136,7 +136,6 @@ const ROUGE_PERMIS = [
   /^src\/components\/ui\/(badge|deadline|bande|cote|dictation-button)\.tsx$/,
   /^src\/app\/\(app\)\/\(coque\)\/a-valider\/[^/]+$/,
   /^src\/app\/\(app\)\/\(coque\)\/projets\/\[id\]\/offre\/\[companyId\]\/trous\.tsx$/,
-  /^src\/app\/\(app\)\/\(coque\)\/tri\/triage-card\.tsx$/,
 ];
 
 test("§ 14.2 n° 7 : le rouge plein seulement dans les fichiers permis (§ 14.1 n° 23)", { skip }, () => {
@@ -248,15 +247,14 @@ test("v3.5 n° 7 : « Ailleurs » se calcule clé par clé", { skip }, () => {
   assert.match(plan, /\bailleursDe\(/);
 });
 
-test("v3.5 n° 8 : la clé du lot du Tri contient le choix", { skip }, () => {
-  const page = read("src/app/(app)/(coque)/tri/page.tsx");
-  // Le lot est un état local du Deck, que refresh() ne remet pas à zéro : sans le choix dans la clé, un nouveau choix
-  // laisserait les cartes de l'ancien sous le Mètre du nouveau.
-  const decks = [...page.matchAll(/<Deck\b(?:(?!<[A-Za-z/])[\s\S])*?\bkey=(\{`[^`]*`\}|\{[^\n]*?\}(?=\s)|"[^"]*")/g)];
-  assert.equal(decks.length, (page.match(/<Deck\b/g) ?? []).length, "chaque <Deck> doit avoir une key");
-  for (const [, cle] of decks) {
-    const nom = /^\{(\w+)\}$/.exec(cle)?.[1];
-    const valeur = nom ? (new RegExp(`\\b(?:const|let)\\s+${nom}\\s*=([^;]*)`).exec(page)?.[1] ?? "") : cle;
-    assert.match(valeur, /\bchoi[x]\b/, `la key du Deck (${cle}) doit contenir le choix`);
-  }
+test("v3.5 n° 8 : l'ancienne page du Tri est retirée, son adresse mène toujours à Nouveau", { skip }, async () => {
+  // Lot 8 (ménage) : la page /tri n'est plus dans le code ; les liens anciens (raccourci de l'icône, e-mails du matin) passent
+  // par la redirection de next.config.ts, quelle que soit la requête (?reserve=1, ?carte=…).
+  assert.throws(() => read("src/app/(app)/(coque)/tri/page.tsx"));
+  const config = (await import("../next.config")).default;
+  const regles = (await config.redirects?.()) ?? [];
+  const tri = regles.filter((r) => r.source === "/tri");
+  assert.equal(tri.length, 1);
+  assert.equal(tri[0].destination, "/chantiers?etape=nouveau");
+  assert.ok(!("has" in tri[0]) && !("missing" in tri[0]), "la redirection vaut pour toute requête");
 });
