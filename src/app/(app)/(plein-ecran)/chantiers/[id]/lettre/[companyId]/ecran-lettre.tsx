@@ -61,6 +61,8 @@ export type DonneesLettre =
   | (Base & { sorte: "absente" })
   | (Base & {
       sorte: "lettre";
+      /** Mise de côté sur un chantier écarté pour l'entreprise : « La reprendre » serait refusé ; la phrase du refus. */
+      repriseRefusee?: string | null;
       draftId: string;
       statut: string;
       canal: "email" | "courrier" | "telephone" | null;
@@ -837,7 +839,12 @@ function EcranOuvert({ d }: { d: Lettre }) {
       {d.relanceSuspens ? <RelanceEnSuspens draftId={d.draftId} suspens={d.relanceSuspens} /> : d.relance && <RelanceProposee draftId={d.draftId} relance={d.relance} />}
       {d.statut === "ignore" && (
         <div className="mx-3 mt-3 flex flex-wrap items-center justify-between gap-2 rounded-tuile bg-carte-2 px-4 py-2 text-courant text-encre-2" data-mise-de-cote>
-          <p className="py-2">Cette lettre a été mise de côté : elle ne part pas.</p>
+          <p className="py-2">
+            Cette lettre a été mise de côté : elle ne part pas.
+            {/* Le serveur refuserait « La reprendre » : l'écran ne le propose pas, il dit pourquoi. */}
+            {d.repriseRefusee ? ` ${d.repriseRefusee}` : ""}
+          </p>
+          {!d.repriseRefusee && (
           <button
             type="button"
             disabled={deCote}
@@ -852,6 +859,7 @@ function EcranOuvert({ d }: { d: Lettre }) {
           >
             La reprendre
           </button>
+          )}
         </div>
       )}
       {d.statut === "preparation" && <p className="mx-3 mt-3 rounded-tuile bg-carte-2 px-4 py-3 text-courant text-encre-2">Elle s&apos;écrit : elle apparaîtra ici d&apos;elle-même.</p>}
@@ -1064,7 +1072,8 @@ function EcranOuvert({ d }: { d: Lettre }) {
       <Panneau ouvert={plus} onFermer={() => setPlus(false)} titre="La lettre">
         <div className="flex flex-col">
           {ouverte && !d.marquee && <OptionLien icone={PenLine} href={d.ancienHref} titre="L'éditeur complet" detail="Tous les textes, le destinataire, la réécriture" />}
-          {ouverte && !d.marquee && (
+          {/* Jamais proposé sur une lettre au courrier à poster : le serveur le refuserait (AU_COURRIER). */}
+          {ouverte && !d.marquee && !(d.canal === "courrier" && d.statut === "pret") && (
             <Option
               icone={Sparkles}
               titre="Refaire avec l'IA"

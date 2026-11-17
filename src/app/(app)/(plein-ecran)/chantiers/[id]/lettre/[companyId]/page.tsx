@@ -10,6 +10,8 @@ import { letterDocument } from "@/contacts/letters";
 import { apercuAvecCivilite } from "@/lettres/apercu-civilite";
 import { dateDeLaLettre } from "@/offers/courrier-pdf";
 import { dateDeDepart } from "@/offers/depart";
+import { CHANTIER_ECARTE } from "@/offers/brouillon";
+import { decisionPour, type LigneTri } from "@/triage/decisions-lues";
 import { lienDeuxiemeLettre, nomDeLaLettre, suiteDesRelances } from "@/lettres/deuxieme-lettre";
 import { lireRelancesDeLaLettre } from "@/lettres/deuxieme-lettre-lecture";
 import { requireUser } from "@/lib/auth";
@@ -223,9 +225,25 @@ export default async function LettrePage({ params, searchParams }: Params) {
         }
       : null;
 
+  // Lot 8 : une lettre mise de côté sur un chantier que le Tri a écarté pour cette entreprise ne se reprend pas (reprendreBrouillon
+  // le refuse : CHANTIER_ECARTE) ; l'écran ne propose donc pas « La reprendre » et dit pourquoi. Même lecture que le serveur.
+  const repriseRefusee =
+    draft.status === "ignore"
+      ? await supabase
+          .from("project_company_triage")
+          .select("project_id, company_id, decision, cochees")
+          .eq("project_id", id)
+          .then(({ data, error }) => {
+            if (error) return null;
+            const decision = decisionPour((data ?? []) as LigneTri[], companyId)?.decision;
+            return decision === "ecarter" || decision === "non_retenue" ? CHANTIER_ECARTE : null;
+          })
+      : null;
+
   const donnees: DonneesLettre = {
     ...base,
     sorte: "lettre",
+    repriseRefusee,
     draftId: draft.id,
     statut: draft.status,
     canal,
