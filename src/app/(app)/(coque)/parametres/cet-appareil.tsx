@@ -13,8 +13,8 @@ import { useAffichage } from "@/app/(app)/shell/coque";
 import { useEntreprise } from "@/app/(app)/shell/entreprise-choix";
 
 // Réglages, « Cet appareil » (lot 7b) : l'allure (clair, sombre, comme l'appareil, et Soleil) et l'entreprise pour laquelle on
-// travaille. Ce sont des cookies de cet appareil, jamais la base : les mêmes réglages que les anciens panneaux (AffichageChoix et
-// EntrepriseChoixListe du dossier shell, gardés pour la feuille « Plus »), par les mêmes fonctions (useAffichage, useEntreprise).
+// travaille. Ce sont des cookies de cet appareil, jamais la base : les mêmes réglages que les anciens panneaux du dossier shell
+// (retirés au lot 8, ménage), par les mêmes fonctions (useAffichage, useEntreprise).
 
 const AFFICHAGES: { valeur: Affichage; label: string; icone: LucideIcon }[] = [
   { valeur: "appareil", label: "Comme l'appareil", icone: Monitor },
