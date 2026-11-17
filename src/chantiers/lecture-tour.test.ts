@@ -144,8 +144,11 @@ test("ecarterLesMalNotes, annulerLesEcarts : le nombre et l'empreinte de la cart
   assert.equal(toutes.appels[0].args.p_companies, null);
   assert.deepEqual(await ecarterLesMalNotes(fauxClient({ data: null, error: { message: LISTE_CHANGEE, code: "YZ001" } }).client, { malNotes }),
     { error: LISTE_CHANGEE, perimee: true });
-  const annule = fauxClient({ data: { n: 9, brouillons_rendus: 0, chantiers: [] }, error: null });
-  assert.deepEqual(await annulerLesEcarts(annule.client, ["g1", "g2"]), { n: 9 });
+  // 20261117500000 : un geste déjà défait est compté à part (« 1 écart annulé, 1 l'était déjà »).
+  const annule = fauxClient({ data: { n: 9, deja: 1, gestes_annules: 1, gestes_deja: 1, brouillons_rendus: 0, chantiers: [] }, error: null });
+  assert.deepEqual(await annulerLesEcarts(annule.client, ["g1", "g2"]), { n: 9, gestesAnnules: 1, gestesDeja: 1, deja: 1 });
   assert.deepEqual(annule.appels[0], { fn: "tri_annuler_gestes", args: { p_gestes: ["g1", "g2"] } });
-  assert.deepEqual(await annulerLesEcarts(annule.client, []), { n: 0 });
+  assert.deepEqual(await annulerLesEcarts(annule.client, []), { n: 0, gestesAnnules: 0, gestesDeja: 0, deja: 0 });
+  // Une réponse d'avant la migration (sans les gestes déjà défaits) : incomplète, rien n'est inventé.
+  assert.deepEqual(await annulerLesEcarts(fauxClient({ data: { n: 9 }, error: null }).client, ["g1"]), { error: "Annulation impossible : réponse incomplète." });
 });

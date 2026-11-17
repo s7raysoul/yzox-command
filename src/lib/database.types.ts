@@ -1894,6 +1894,9 @@ isOneToOne: true
 "decide_liasse":
 { Args: { "p_project_ids": (string)[],"p_regle": string,"p_today": string }; Returns: Json
                            },
+"deposant_du_projet":
+{ Args: { "p_project": string }; Returns: Json
+                           },
 "devis_postes_de_base":
 { Args: { "p_positions": Json }; Returns: number
                            },
@@ -1949,6 +1952,9 @@ isOneToOne: true
                            },
 "lettre_ouverte_messagerie":
 { Args: { "p_draft": string,"p_ouverte"?: boolean }; Returns: Json
+                           },
+"lettre_peut_etre_partie":
+{ Args: { "p_channel": string,"p_kind": string,"p_outcome": string,"p_ouverte_le": string,"p_send_error": string,"p_status": string }; Returns: boolean
                            },
 "lettres_et_offres":
 { Args: { "p_companies"?: (string)[] }; Returns: {
