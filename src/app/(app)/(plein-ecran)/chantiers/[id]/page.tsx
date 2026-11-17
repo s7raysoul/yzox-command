@@ -315,6 +315,7 @@ export default async function ChantierPage({ params, searchParams }: Params) {
         aPoster: message?.status === "a_imprimer" ? message.id : null,
         preparer: aPreparer ? { companyId: aPreparer, href: lienOffre(aPreparer) } : null,
         enRedaction,
+        redactionEchouee: aPreparer !== undefined && echouees.has(aPreparer),
       })
     : null;
 

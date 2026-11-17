@@ -466,3 +466,33 @@ test("état du devis : les plans se préparent (neutre), leur préparation a éc
   assert.deepEqual(etatDevis(ligne({ etape: "devis", sousEtat: "preparation" }), JOUR), { texte: "Les plans se préparent", ton: "neutre" });
   assert.deepEqual(etatDevis(ligne({ etape: "devis", sousEtat: "erreur_preparation" }), JOUR), { texte: "La préparation des plans a échoué", ton: "bloque" });
 });
+
+test("G6 : après « Garder », le bouton du bas dit l'état de la lettre (en rédaction, en panne), jamais « Préparer » pour ce qui se prépare", async () => {
+  const { etatRedactions } = await import("@/app/(app)/(plein-ecran)/chantiers/[id]/redactions");
+  const o = { lettre: null, devis: null, aPoster: null };
+  const maintenant = Date.parse("2026-11-18T09:00:10Z");
+  const tache = (status: string) => ({ payload: { projectId: "p1", companyId: "c1", nouveau: true }, status, created_at: "2026-11-18T09:00:00Z", started_at: null });
+  // Pendant les dix secondes d'« Annuler », la rédaction est en file : elle compte comme en cours.
+  const enFile = etatRedactions([tache("queued")], maintenant);
+  assert.ok(enFile.enCours.has("c1"));
+  assert.deepEqual(actionSuivante(ligne({ etape: "garde" }), { ...o, preparer: null, enRedaction: true }), { sorte: "redaction", libelle: "La lettre se rédige…" });
+  // Une panne (la tâche en erreur) : le même geste, dit « Réessayer » ; l'avis de la barre dit que la rédaction n'a pas abouti.
+  const panne = etatRedactions([tache("error")], maintenant);
+  assert.ok(panne.echouees.has("c1") && !panne.enCours.has("c1"));
+  assert.deepEqual(actionSuivante(ligne({ etape: "garde" }), { ...o, preparer: { companyId: "c1", href: "/l" }, redactionEchouee: true }), {
+    sorte: "preparer",
+    libelle: "Réessayer la lettre",
+    companyId: "c1",
+    href: "/l",
+  });
+  assert.equal(actionSuivante(ligne({ etape: "garde", sorte: "appel_offres" }), { ...o, preparer: { companyId: "c1", href: "/o" }, redactionEchouee: true })?.libelle, "Réessayer l'offre");
+  // Rien de lancé, rien d'échoué : « Préparer la lettre », comme avant.
+  assert.equal(actionSuivante(ligne({ etape: "garde" }), { ...o, preparer: { companyId: "c1", href: "/l" } })?.libelle, "Préparer la lettre");
+});
+
+test("G6 : le message d'un « Garder » dont la rédaction n'a pas démarré ne nomme pas un bouton que la page ne montre pas", async () => {
+  const { texteSuiteGarde } = await import("@/app/(app)/_decisions/suite-garde");
+  assert.equal(texteSuiteGarde("echec"), "La rédaction de la lettre n'a pas pu démarrer : réessayez depuis la page du chantier.");
+  assert.equal(texteSuiteGarde("en_partie"), "Une lettre se prépare, mais une autre n'a pas pu démarrer : réessayez depuis la page du chantier.");
+  for (const s of ["echec", "en_partie"] as const) assert.doesNotMatch(texteSuiteGarde(s)!, /Préparer la lettre/);
+});

@@ -794,6 +794,8 @@ export function actionSuivante(
     reprise?: boolean;
     /** La lettre ou l'offre d'une entreprise de ce chantier se rédige (tâche lancée par « Garder » ou par un appui). */
     enRedaction?: boolean;
+    /** La dernière rédaction de l'entreprise à préparer n'a pas abouti (panne) : le bouton propose de réessayer. */
+    redactionEchouee?: boolean;
   },
 ): ActionSuivante {
   const offre = l.sorte === "appel_offres";
@@ -814,7 +816,11 @@ export function actionSuivante(
       const enCours = l.blocage === "en_redaction" || l.blocage === "erreur_redaction";
       return { sorte: "ouvrir", libelle: enCours ? (offre ? "Ouvrir l'offre" : "Ouvrir la lettre") : offre ? "Compléter l'offre" : "Compléter la lettre", href: o.lettre, icone };
     }
-    if (o.preparer) return { sorte: "preparer", libelle: offre ? "Préparer l'offre" : "Préparer la lettre", ...o.preparer };
+    // Après une panne de la rédaction, le même geste, dit comme ce qu'il est : réessayer (l'avis de la barre dit la panne).
+    if (o.preparer) {
+      const libelle = o.redactionEchouee ? (offre ? "Réessayer l'offre" : "Réessayer la lettre") : offre ? "Préparer l'offre" : "Préparer la lettre";
+      return { sorte: "preparer", libelle, ...o.preparer };
+    }
     // Jamais « Préparer la lettre » pendant que l'IA l'écrit : le bouton le dit, et la page se relit jusqu'à la fin.
     if (o.enRedaction) return { sorte: "redaction", libelle: offre ? "L'offre se rédige…" : "La lettre se rédige…" };
     if (o.lettre) return { sorte: "ouvrir", libelle: offre ? "Ouvrir l'offre" : "Ouvrir la lettre", href: o.lettre, icone };

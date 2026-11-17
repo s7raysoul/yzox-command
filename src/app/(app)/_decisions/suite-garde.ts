@@ -38,9 +38,10 @@ export function texteSuiteGarde(suite: SuiteGarde | null | undefined): string | 
     case "deja_ecrit":
       return "Ces entreprises ont déjà écrit pour ce chantier : aucune nouvelle lettre.";
     case "echec":
-      return "La rédaction de la lettre n'a pas pu démarrer : sur la page du chantier, touchez « Préparer la lettre ».";
+      // Le bouton du bas dit « Réessayer la lettre » (tâche en erreur) ou « Préparer la lettre » (aucune tâche) : pas nommé ici.
+      return "La rédaction de la lettre n'a pas pu démarrer : réessayez depuis la page du chantier.";
     case "en_partie":
-      return "Une lettre se prépare, mais une autre n'a pas pu démarrer : sur la page du chantier, touchez « Préparer la lettre ».";
+      return "Une lettre se prépare, mais une autre n'a pas pu démarrer : réessayez depuis la page du chantier.";
     default:
       return null;
   }
