@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { cache } from "react";
+import { ecartJours } from "@/chantiers/aujourdhui";
 import { communePropre } from "@/chantiers/chantiers";
 import { nomCourt } from "@/companies/nom-court";
 import type { FileReport } from "@/dossiers/files";
@@ -191,6 +192,9 @@ export default async function OffrePage({ params, searchParams }: Params) {
     empreinte: draft ? empreinteLettre(draft) : null,
     statut: draft?.status ?? null,
     remise: remiseEnClair(project.offer_deadline),
+    // Le délai de remise passé (G8) : depuis combien de jours ; null s'il ne l'est pas (ou inconnu).
+    delaiPasseDepuis:
+      project.offer_deadline && remiseJour && new Date(project.offer_deadline).getTime() < Date.now() ? Math.max(0, ecartJours(remiseJour, today) ?? 0) : null,
     // Les nombres de la ligne « offres à préparer » (lettres_et_offres) : jamais recalculés ici.
     reste: ligne ? { prix: ligne.prix_sans_valeur ?? 0, pieces: ligne.pieces_manquantes ?? 0, piecesCodes: ligne.pieces ?? [] } : null,
     // L'état du bordereau et sa raison en clair, de la même lecture (lettres_et_offres) ; jamais recalculés ici.

@@ -130,10 +130,14 @@ export function EstimateUpload({ projectId, companies, selectedId }: { projectId
       )}
       {(
         <>
-          <p className="text-small text-muted">
-            Excel (.xlsx, .xlsm) ou CSV, 20 Mo au maximum, avec les colonnes « Désignation » et « Quantité » (et si possible le numéro du poste et l&apos;unité).
-            Fichiers CAN/SIA 451 (.01S…) non pris en charge : exportez en Excel. Le fichier est supprimé dès qu&apos;il a été lu.
-          </p>
+          {/* Le détail des fichiers acceptés, sous un lien (contrôle d'ensemble, G8) : la carte reste courte au téléphone. */}
+          <details className="text-small text-muted">
+            <summary className="inline-flex min-h-11 cursor-pointer items-center font-medium text-accent underline underline-offset-4">Quels fichiers ?</summary>
+            <p>
+              Excel (.xlsx, .xlsm) ou CSV, 20 Mo au maximum, avec les colonnes « Désignation » et « Quantité » (et si possible le numéro du poste et l&apos;unité).
+              Fichiers CAN/SIA 451 (.01S…) non pris en charge : exportez en Excel. Le fichier est supprimé dès qu&apos;il a été lu.
+            </p>
+          </details>
           <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
             <Button variant="primary" icon={<Calculator aria-hidden />} loading={busy} disabled={!file} onClick={submit}>
               {uploading ? "Envoi du fichier…" : company.priceCount === 0 ? (running ? "Lecture de la série…" : "Lire la série de prix") : running ? "Rapprochement par l'IA…" : "Chiffrer avec la bibliothèque"}
