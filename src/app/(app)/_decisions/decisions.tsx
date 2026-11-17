@@ -885,9 +885,11 @@ export function Decisions({
           </Bouton>
         )}
         <p className="px-1.5 pb-1 text-second font-semibold text-encre-2">{plusTardPossibleIci && !modeTour ? "Ou l'écarter, pour cette raison :" : "Pourquoi l'écarter ?"}</p>
-        <div className="flex flex-col gap-2">
+        {/* Dans le tour, les raisons sur deux colonnes : à 360 × 640, « Carnet plein » et « Une autre raison » demandaient de
+            défiler (ergonome 2, N9). Ailleurs, une colonne. */}
+        <div className={modeTour ? "grid grid-cols-2 gap-2" : "flex flex-col gap-2"}>
           {RAISONS.filter((r) => !r.offreSeulement || l?.sorte === "appel_offres").map((r) => (
-            <Option key={r.value} titre={r.label} disabled={(aEcarter?.coches.length ?? 0) === 0} onClick={() => ecarterPour(r.value)} />
+            <Option key={r.value} titre={r.label} className={modeTour ? "px-3 leading-tight" : undefined} disabled={(aEcarter?.coches.length ?? 0) === 0} onClick={() => ecarterPour(r.value)} />
           ))}
         </div>
       </Panneau>

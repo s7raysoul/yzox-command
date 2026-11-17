@@ -236,7 +236,7 @@ export default async function AujourdhuiPage() {
           <div>
             <PhraseDuMatin jour={jour} phrases={phrases} collecte={collecte} nouveautes={nombres ? <Nouveautes nombres={nombres} /> : null} />
             {/* Lot 6 : « Faire le tour », facultatif, sous la phrase (maquette D) ; le nombre de la base, celui de l'écran du tour. */}
-            <BoutonTour nombre={nombreTour ?? { bons: 0, malNotes: 0 }} />
+            <BoutonTour nombre={nombreTour ?? { bons: 0, malNotes: 0 }} jour={todayZurich()} choix={choix?.id ?? null} />
             {/* Ordinateur large : ce qui est prêt en raccourcis sous la phrase (place de « Faire le tour » en tête, lot 6). */}
             <div className="hidden xl:block">
               <Raccourcis items={items} prets={prets} enAttente={bloquees} manques={manques} />

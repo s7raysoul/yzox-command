@@ -31,8 +31,10 @@ import {
   noteDansLaGroupee,
   POUR_TOUTES,
   passer,
+  pourquoiIciMalNote,
   pressesAMontrer,
   questionDuTour,
+  refusAnnulation,
   raisonAMontrer,
   sorteEnClair,
   texteAvancement,
@@ -482,9 +484,14 @@ function CarteDecision({ ligne, jour, entreprises, idChoisie }: { ligne: LigneCh
   const parId = new Map(entreprises.map((e) => [e.id, e]));
   // Avec une entreprise choisie : sa note et sa raison ; avec « Toutes » : les entreprises encore à décider, les mieux notées
   // d'abord (tout est montré, avec une note sur 5 : le patron décide), et la raison de la meilleure note.
-  const notes = idChoisie ? ligne.notes.filter((n) => n.entreprise === idChoisie) : [...notesADecider(ligne)].sort((a, b) => (b.note ?? -1) - (a.note ?? -1));
+  const notes = idChoisie
+    ? ligne.notes.filter((n) => n.entreprise === idChoisie)
+    : [...notesADecider(ligne)].filter((n) => n.choisie).sort((a, b) => (b.note ?? -1) - (a.note ?? -1));
   // La raison de la meilleure note, sauf quand elle répète l'objet (ergonome 2, N11).
-  const raison = raisonAMontrer(notes[0]?.raison, objet);
+  // Noté 2 ou moins mais pas dans la carte groupée (une lettre a pu partir) : la carte dit pourquoi elle est là. Le champ vient
+  // de la base (lettreAPuPartir sur la ligne du tour) ; absent, rien.
+  const pourquoiIci = pourquoiIciMalNote(notes, (ligne as LigneChantier & { lettreAPuPartir?: boolean }).lettreAPuPartir);
+  const raison = pourquoiIci ?? raisonAMontrer(notes[0]?.raison, objet);
   // Qui a déposé, avec sa qualité (la base : deposant, deposant_qualite) ; sans, l'architecte ; sinon rien.
   const qui = deposantEnClair(ligne as LigneChantier & Partial<Pick<LigneDuTour, "deposant" | "deposantQualite">>);
   // Petit téléphone (moins de 704 px de haut : la variante serre de globals.css) : la carte se resserre, les notes tiennent sur
@@ -534,7 +541,7 @@ function CarteDecision({ ligne, jour, entreprises, idChoisie }: { ligne: LigneCh
           )}
         </ul>
       )}
-      {raison && <p className={cn("pt-2 text-second text-encre-2", "serre:line-clamp-1")}>{couperAuMot(raison)}</p>}
+      {raison && <p className={cn("pt-2 text-second text-encre-2", !pourquoiIci && "serre:line-clamp-1")}>{pourquoiIci ?? couperAuMot(raison)}</p>}
       {qui && (
         <p className={cn("mt-4 flex items-center gap-2.5 border-t border-filet pt-3.5 text-[15px] text-encre-2", "serre:mt-2.5 serre:pt-2")}>
           <Building2 aria-hidden className="size-5 shrink-0 stroke-2" />
@@ -612,7 +619,8 @@ function CarteGroupee({
       annuler: async () => {
         const a = await annulerEcartsAction(gestes);
         router.refresh();
-        if ("error" in a) return { error: a.error };
+        // Un refus arrête tout (rien n'est défait) : la phrase de la base, telle quelle.
+        if ("error" in a) return { error: refusAnnulation(a.error) };
         // Défait : la fin ne les compte plus comme décidés ; ils sont de nouveau dans la liste, et le message le dit (ergonome
         // 2, point 9 ; en partie quand la base le dit : « 4 écarts annulés, 1 l'était déjà »).
         fini({ ecartes: 0, laisses: suite.ecartes });
@@ -658,7 +666,8 @@ function CarteGroupee({
             {malNotes.lignes.map((l) => {
               const ech = echeanceCarte(l, jour);
               // La note de l'entreprise choisie (jamais celle d'une autre) ; avec « Toutes », la meilleure, « au mieux ».
-              const n = noteDansLaGroupee(l.notes, choix);
+              // Les entreprises choisies qui l'ont encore à trier (comme note_tri et la carte du tour), jamais une autre.
+              const n = noteDansLaGroupee(notesADecider(l), choix);
               const objet = couperAuMot(titreAffiche(l) ?? "", 60);
               const contenu = (
                 <>

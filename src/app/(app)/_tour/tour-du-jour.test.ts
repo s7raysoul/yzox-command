@@ -100,7 +100,7 @@ test("lot 6 : l'accueil revient à ses huit lignes et lit le nombre du tour en m
   const debut = accueil.indexOf("const [rail, sante");
   const lectures = accueil.slice(debut, accueil.indexOf("  ]);", debut));
   assert.match(lectures, /nombreDuTour\(supabase, entreprisesLues\)/);
-  assert.match(accueil, /<BoutonTour nombre=\{nombreTour \?\? \{ bons: 0, malNotes: 0 \}\} \/>/);
+  assert.match(accueil, /<BoutonTour nombre=\{nombreTour \?\? \{ bons: 0, malNotes: 0 \}\} jour=/);
   const tour = readFileSync("src/app/(app)/(plein-ecran)/tour/page.tsx", "utf8");
   assert.match(tour, /lireLeTour\(supabase, pour\)/);
 });
@@ -108,17 +108,19 @@ test("lot 6 : l'accueil revient à ses huit lignes et lit le nombre du tour en m
 // Décision du patron (17.11.2026) : le tour ne prend que ce qui ferme d'ici après-demain ; la même fenêtre partout où il lit et
 // où il écrit (l'empreinte de la carte groupée en dépend).
 test("lot 6 : la fenêtre d'ici après-demain, la même pour la lecture, la suite, le nombre de l'accueil et l'écart groupé", async () => {
-  const { FENETRE_DU_TOUR } = await import("@/chantiers/tour");
-  assert.equal(FENETRE_DU_TOUR, 2);
+  const { TOUR_JOURS_DEFAUT } = await import("@/chantiers/lecture-tour");
+  assert.equal(TOUR_JOURS_DEFAUT, 2);
+  // Une seule constante : celle de la base (lecture-tour.ts), plus d'autre fenêtre côté écran.
+  for (const f of ["src/chantiers/tour.ts", "src/app/(app)/_tour/tour-du-jour.ts", "src/app/(app)/_tour/actions.ts"]) assert.ok(!/FENETRE_DU/.test(readFileSync(f, "utf8")), f);
   const tour = readFileSync("src/app/(app)/_tour/tour-du-jour.ts", "utf8");
   const actions = readFileSync("src/app/(app)/_tour/actions.ts", "utf8");
-  assert.match(tour, /lireTourDuJour\(client, \{ entreprises, jours: FENETRE_DU_TOUR,/);
-  assert.match(tour, /lireNombresDuTour\(client, entreprises, FENETRE_DU_TOUR\)/);
-  assert.match(actions, /ecarterLesMalNotes\(supabase, \{ entreprises: choix, jours: FENETRE_DU_TOUR,/);
-  assert.match(actions, /lireTourDuJour\(supabase, \{ entreprises: choix, jours: FENETRE_DU_TOUR,/);
-  // Aucun appel du tour sans sa fenêtre (le défaut des fonctions vaut 7 jours).
+  assert.match(tour, /lireTourDuJour\(client, \{ entreprises, jours: TOUR_JOURS_DEFAUT,/);
+  assert.match(tour, /lireNombresDuTour\(client, entreprises, TOUR_JOURS_DEFAUT\)/);
+  assert.match(actions, /ecarterLesMalNotes\(supabase, \{ entreprises: choix, jours: TOUR_JOURS_DEFAUT,/);
+  assert.match(actions, /lireTourDuJour\(supabase, \{ entreprises: choix, jours: TOUR_JOURS_DEFAUT,/);
+  // Aucun appel du tour sans sa fenêtre, passée en clair (tri_ecarter_mal_notes n'a pas de défaut).
   for (const source of [tour, actions]) {
-    for (const appel of source.match(/(lireTourDuJour|ecarterLesMalNotes)\([^)]*\)/g) ?? []) assert.match(appel, /FENETRE_DU_TOUR/, appel);
+    for (const appel of source.match(/(lireTourDuJour|ecarterLesMalNotes)\([^)]*\)/g) ?? []) assert.match(appel, /TOUR_JOURS_DEFAUT/, appel);
   }
   // Une lecture simulée reçoit bien p_jours = 2.
   const appels: Rpc[] = [];
@@ -132,7 +134,7 @@ test("écran du tour : les corrections du relecteur et de l'ergonome sont branch
   // 2. Le tour vide après des passées : « Revoir les chantiers passés » reste offert.
   assert.match(ecran, /revoirPassees=\{passesDuJour\.size > 0 \?/);
   // 5. La carte groupée montre la note de l'entreprise choisie.
-  assert.match(ecran, /noteDansLaGroupee\(l\.notes, choix\)/);
+  assert.match(ecran, /noteDansLaGroupee\(notesADecider\(l\), choix\)/);
   // 6. Ses lignes ouvrent le chantier, avec retour au tour.
   assert.match(ecran, /href=\{`\/chantiers\/\$\{l\.projectId\}\?depuis=tour`\}/);
   // 7. Les lettres annoncées sous la question, avant l'appui.
@@ -144,4 +146,18 @@ test("écran du tour : les corrections du relecteur et de l'ergonome sont branch
   assert.match(ecran, /montrer\(messageAnnulationGroupe\(suite\.ecartes, a\)\)/);
   // La carte groupée n'est pas « 12 sur 12 ».
   assert.match(ecran, /libelle="Pour finir"/);
+});
+
+// Raccord final (ergonome 2, N6 et N9) : l'accueil reprend un tour commencé ; dans le tour, les raisons tiennent à 360 × 640.
+test("l'accueil dit « Reprendre le tour » ; les raisons du tour sur deux colonnes", () => {
+  const bouton = readFileSync("src/app/(app)/_tour/bouton-tour.tsx", "utf8");
+  const libelle = readFileSync("src/app/(app)/_tour/libelle-tour.tsx", "utf8");
+  const accueil = readFileSync("src/app/(app)/(coque)/page.tsx", "utf8");
+  assert.match(bouton, /<LibelleTour jour=\{jour\} choix=\{choix\} \/>/);
+  // Lu après l'arrivée de la page (le serveur ne voit pas l'onglet) : d'abord « Faire le tour ».
+  assert.match(libelle, /useSyncExternalStore\(\s*rien,\s*\(\) => lireOnglet\(cleEnCours\(jour, choix\)\),\s*\(\) => null,?\s*\)/);
+  assert.match(libelle, /texteBoutonReprise\(lireEnCours\(brut\)\) \?\? "Faire le tour"/);
+  assert.match(accueil, /jour=\{todayZurich\(\)\} choix=\{choix\?\.id \?\? null\} \/>/);
+  const decisions = readFileSync("src/app/(app)/_decisions/decisions.tsx", "utf8");
+  assert.match(decisions, /className=\{modeTour \? "grid grid-cols-2 gap-2" : "flex flex-col gap-2"\}/);
 });

@@ -1786,7 +1786,7 @@ Dans une feuille qui règle quelque chose (« Pour ce devis » : rabais, escompt
 Un bouton facultatif sous la phrase du matin (`_tour/bouton-tour.tsx`, variante `encre`, 48 px) : « Faire le tour » et « 12
 chantiers à décider, le plus pressé d'abord » ; absent quand rien ne presse. L'écran (`/tour`, plein écran) passe en revue, une
 à la fois, douze cartes au plus : les appels d'offres à décider et les chantiers à trier qui ferment **d'ici après-demain**
-(décision du patron, 17.11.2026 : `FENETRE_DU_TOUR = 2`, la même valeur pour la lecture, la suite, le bouton de l'accueil et
+(décision du patron, 17.11.2026 : `TOUR_JOURS_DEFAUT = 2`, la constante de `lecture-tour.ts` et le défaut de la base, la même valeur pour la lecture, la suite, le bouton de l'accueil et
 l'écart groupé ; « Se termine bientôt » garde ses 7 jours), encore à
 décider pour l'entreprise affichée (la règle de Nouveau), le jour d'échéance le plus proche d'abord, puis la meilleure note,
 puis l'heure. La base choisit et range (`tour_du_jour`, `lireTourDuJour`) ; le bouton lit son total, l'écran ses lignes
@@ -1865,11 +1865,19 @@ Dernier tour de corrections (relecteur et ergonome, 17.11.2026, sans navigateur 
   l'échéance, et la note de l'entreprise choisie avec son nom (« Charpente 1/5 », jamais la 5/5 d'une autre) ; avec « Toutes »,
   la meilleure, « au mieux ». La ligne ouvre la page du chantier ; son retour ramène à la carte groupée (le tour fini est gardé
   dans l'onglet, `cleGroupee`). Ouverte, la liste remet la question à l'écran (24 % de la hauteur sur petit téléphone).
-  « Annuler » de l'écart dit « Écart annulé : les 124 chantiers sont de nouveau à trier. » ; en partie (la base, migration
-  `20261117500000`) : « 4 écarts annulés, 1 l'était déjà. »
+  « Annuler » de l'écart dit « Écart annulé : les 124 chantiers sont de nouveau à trier. » ; en partie, avec les nombres de la
+  base (`tri_annuler_gestes`, migration `20261117500000` : un geste par entreprise) : « 4 écarts annulés, 1 l'était déjà. »,
+  « Écart annulé, sauf 2 décisions reprises depuis : elles restent telles quelles. » ; un autre refus (un droit, une décision de
+  l'ancien Tri, une offre déposée) : rien n'est défait, la phrase de la base telle quelle. La note d'une ligne ne compte que les
+  entreprises choisies qui l'ont encore à trier (`choisie`, comme `note_tri`).
+- **Une lettre qui a pu partir** (ouverte dans la messagerie, imprimée, exportée en Word) garde son chantier hors de la carte
+  groupée : une carte ordinaire, même notée 2 ou moins. Elle dira « Noté 1 sur 5 pour Charpente : il est là parce que sa lettre
+  a peut-être déjà été envoyée. » dès que la ligne du tour portera `lettreAPuPartir` (la base le calcule, ne le rend pas encore).
 - **Le panneau « Non »** en « Toutes » nomme les bien notées : « Pour vos 5 entreprises, Charpente (5/5) comprise » (plus
   « dont 1 notée 4 ou 5 »).
-- **La reprise** le dit : « Vous reprenez à la carte 4 sur 12. » (message sans action).
+- **La reprise** le dit : « Vous reprenez à la carte 4 sur 12. » (message sans action) ; le bouton de l'accueil dit « Reprendre
+  le tour (4 sur 12) » quand un tour est commencé dans l'onglet (`_tour/libelle-tour.tsx`, lu après l'arrivée de la page).
+- **Les raisons** du panneau « Non », dans le tour, sur deux colonnes : tout tient à 360 × 640 sans défiler.
 - **La barre d'avancement** : une passée est en `filet-fort`, pas dans la couleur d'une décision.
 - **Petites choses** : la commune s'affiche avec ses majuscules (« Le Vaud », « Chêne-Bougeries » ; la donnée ne change pas) ;
   le lien du lieu a une surface d'appui de 49 px ; la raison qui répète l'objet ne se montre pas.

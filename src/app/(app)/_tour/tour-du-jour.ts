@@ -1,11 +1,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
 import type { ChoixEntreprises } from "@/chantiers/lecture";
-import { lireNombresDuTour, lireTourDuJour, TOUR_LIMITE_DEFAUT, TOUR_LIMITE_MAX, type LigneDuTour, type MalNotesLus } from "@/chantiers/lecture-tour";
-import { FENETRE_DU_TOUR } from "@/chantiers/tour";
+import { lireNombresDuTour, lireTourDuJour, TOUR_JOURS_DEFAUT, TOUR_LIMITE_DEFAUT, TOUR_LIMITE_MAX, type LigneDuTour, type MalNotesLus } from "@/chantiers/lecture-tour";
 
 // Le tour du jour (lot 6) : une seule source, la base (tour_du_jour, migration 20261117350000) : la règle (encore à décider,
-// celle de Nouveau), la fenêtre (d'ici après-demain : FENETRE_DU_TOUR) et l'ordre (le jour d'échéance, puis la note) sont les siens. Le bouton de l'accueil lit son
+// celle de Nouveau), la fenêtre (d'ici après-demain : TOUR_JOURS_DEFAUT, la seule constante, celle de la base) et l'ordre (le jour d'échéance, puis la note) sont les siens. Le bouton de l'accueil lit son
 // total (lireNombreDuTour), l'écran ses lignes (lireTourDuJour) : le même nombre, toujours.
 
 type Client = SupabaseClient<Database>;
@@ -35,7 +34,7 @@ export const LIGNES_DU_TOUR = 4 * TOUR_LIMITE_DEFAUT;
 
 /** L'écran du tour : une lecture (cent bons au plus, cinquante mal notés) ; les quarante-huit premiers bons vont à l'écran. */
 export async function lireLeTour(client: Client, entreprises: ChoixEntreprises): Promise<TourDuJour> {
-  const lu = await lireTourDuJour(client, { entreprises, jours: FENETRE_DU_TOUR, limite: TOUR_LIMITE_MAX });
+  const lu = await lireTourDuJour(client, { entreprises, jours: TOUR_JOURS_DEFAUT, limite: TOUR_LIMITE_MAX });
   return {
     jour: lu.jour,
     total: lu.total,
@@ -54,7 +53,7 @@ export async function lireLeTour(client: Client, entreprises: ChoixEntreprises):
  */
 export async function nombreDuTour(client: Client, entreprises: ChoixEntreprises): Promise<{ bons: number; malNotes: number } | null> {
   try {
-    const n = await lireNombresDuTour(client, entreprises, FENETRE_DU_TOUR);
+    const n = await lireNombresDuTour(client, entreprises, TOUR_JOURS_DEFAUT);
     return { bons: Math.min(n.bons, TOUR_LIMITE_DEFAUT), malNotes: n.malNotes };
   } catch (error) {
     console.error("Aujourd'hui : nombre du tour", error);

@@ -3,18 +3,10 @@ import type { QualiteDeposant } from "./lecture-tour";
 import type { LigneChantier } from "./rail";
 
 // « Faire le tour » (lot 6, maquette D) : module pur. Le choix et l'ordre des décisions sont ceux de la base (tour_du_jour,
-// migration 20261117350000 : encore à décider selon la règle de Nouveau, l'échéance d'ici après-demain (FENETRE_DU_TOUR), le jour
+// migration 20261117350000 : encore à décider selon la règle de Nouveau, l'échéance d'ici après-demain (TOUR_JOURS_DEFAUT, lecture-tour.ts), le jour
 // d'échéance, puis la note ;
 // lu par lireTourDuJour) ; ici, l'avancement (« 1 sur 12 », « Passer ») et ce que disent le bouton de l'accueil, la carte, la
 // question et la fin. Aucune décision ici : les gestes sont ceux du module des décisions (useDecisions).
-
-/**
- * La fenêtre du tour (décision du patron, 17.11.2026) : ce qui ferme **d'ici après-demain** (2 jours). Avec 7 jours, 142 bons
- * chantiers pressaient et le tour ne finissait jamais. La même valeur pour la lecture (tour_du_jour), la suite, le nombre de
- * l'accueil et le geste d'écart groupé (tri_ecarter_mal_notes) : sinon l'empreinte de la carte groupée ne correspond plus.
- * « Se termine bientôt » dans les listes garde ses 7 jours (un autre sujet).
- */
-export const FENETRE_DU_TOUR = 2;
 
 /**
  * La clé de l'écran du tour : le jour (celui de la base, sinon de Zurich) et l'entreprise choisie. Elle ne change jamais parce
@@ -107,6 +99,12 @@ export function texteAvancement(e: EtatTour): string {
 export function texteReprise(e: EtatTour): string | null {
   if (e.position <= 0 || e.position >= e.cles.length) return null;
   return `Vous reprenez à la carte ${e.position + 1} sur ${e.cles.length}.`;
+}
+
+/** Le bouton de l'accueil quand un tour est commencé (ergonome 2, N6) : « Reprendre le tour (4 sur 12) » ; sinon null. */
+export function texteBoutonReprise(e: EtatTour | null): string | null {
+  if (!e || e.position <= 0 || e.position >= e.cles.length) return null;
+  return `Reprendre le tour (${texteAvancement(e)})`;
 }
 
 /**
@@ -397,14 +395,15 @@ export const POUR_TOUTES = "toutes vos entreprises";
 
 /**
  * La note d'une ligne de la carte groupée (ergonome 2, N2) : celle de l'entreprise choisie (« Charpente 1/5 », jamais la 5/5
- * d'une autre) ; avec « Toutes », la meilleure parmi les entreprises qui l'ont à trier (« au mieux » : toutes sont à 2 ou moins).
- * null sans note.
+ * d'une autre) ; avec « Toutes », la meilleure parmi les entreprises choisies qui l'ont encore à trier (l'écran passe
+ * notesADecider ; « au mieux » : toutes sont à 2 ou moins), comme note_tri. null sans note.
  */
-export function noteDansLaGroupee<T extends { entreprise: string; note: number | null }>(
+export function noteDansLaGroupee<T extends { entreprise: string; note: number | null; choisie?: boolean }>(
   notes: readonly T[],
   choix: string | null,
 ): { note: T & { note: number }; auMieux: boolean } | null {
-  const avecNote = notes.filter((n): n is T & { note: number } => typeof n.note === "number");
+  // `notes` porte une entrée par entreprise active, choisie ou non (la base) : seules les choisies comptent, comme note_tri.
+  const avecNote = notes.filter((n): n is T & { note: number } => n.choisie !== false && typeof n.note === "number");
   if (choix) {
     const n = avecNote.find((x) => x.entreprise === choix);
     return n ? { note: n, auMieux: false } : null;
@@ -414,16 +413,26 @@ export function noteDansLaGroupee<T extends { entreprise: string; note: number |
 }
 
 /**
- * Après « Annuler » de l'écart groupé (ergonome 2, point 9) : « Écart annulé : les 124 chantiers sont de nouveau à trier. »
- * Une annulation en partie (la base, migration 20261117500000 : une décision changée entre-temps n'est pas défaite) :
- * « 4 écarts annulés, 1 l'était déjà. » ; deja absent (base d'avant) : déduit du nombre défait.
+ * Après « Annuler » de l'écart groupé (ergonome 2, point 9 ; la base, tri_annuler_gestes, migration 20261117500000) : un geste
+ * par entreprise ; gestesAnnules défaits, gestesDeja qui l'étaient déjà (annulés ailleurs, ou toutes leurs décisions reprises
+ * depuis), deja décisions laissées telles quelles. Les nombres de la base, sans déduction.
+ * Tout défait : « Écart annulé : les 124 chantiers sont de nouveau à trier. » ; en partie : « 4 écarts annulés, 1 l'était
+ * déjà. » ; quelques décisions reprises depuis : « Écart annulé, sauf 2 décisions reprises depuis : elles restent telles
+ * quelles. » ; rien : « Rien à annuler : … ».
  */
-export function messageAnnulationGroupe(ecartes: number, r: { n: number; deja?: number }): string {
-  const n = Math.max(r.n, 0);
-  const deja = typeof r.deja === "number" ? Math.max(r.deja, 0) : Math.max(ecartes - n, 0);
-  if (deja === 0) return `Écart annulé : ${n > 1 ? `les ${n} chantiers sont` : "le chantier est"} de nouveau à trier.`;
-  if (n === 0) return deja > 1 ? "Rien à annuler : ces écarts l'étaient déjà." : "Rien à annuler : cet écart l'était déjà.";
-  return `${n} ${n > 1 ? "écarts annulés" : "écart annulé"}, ${deja} ${deja > 1 ? "l'étaient" : "l'était"} déjà.`;
+export function messageAnnulationGroupe(ecartes: number, r: { n: number; gestesAnnules: number; gestesDeja: number; deja: number }): string {
+  if (r.gestesAnnules === 0 || r.n === 0) return r.gestesDeja > 1 ? "Rien à annuler : ces écarts l'étaient déjà." : "Rien à annuler : cet écart l'était déjà.";
+  if (r.gestesDeja > 0) return `${r.gestesAnnules} ${r.gestesAnnules > 1 ? "écarts annulés" : "écart annulé"}, ${r.gestesDeja} ${r.gestesDeja > 1 ? "l'étaient" : "l'était"} déjà.`;
+  if (r.deja > 0) return `Écart annulé, sauf ${r.deja > 1 ? `${r.deja} décisions reprises depuis : elles restent telles quelles` : "1 décision reprise depuis : elle reste telle quelle"}.`;
+  return `Écart annulé : ${ecartes > 1 ? `les ${ecartes} chantiers sont` : "le chantier est"} de nouveau à trier.`;
+}
+
+/**
+ * Le refus d'« Annuler » (un droit, une décision de l'ancien Tri, une offre déposée depuis : rien n'est défait) : la phrase de
+ * la base telle quelle. Le message la précède déjà de « Annulation impossible : » ; on ne le répète pas.
+ */
+export function refusAnnulation(error: string): string {
+  return error.replace(/^Annulation impossible : /, "");
 }
 
 /** Carte groupée périmée (une décision prise ailleurs entre la lecture et l'appui) : rien n'est écrit, la carte se relit. */
@@ -495,4 +504,22 @@ export function raisonAMontrer(raison: string | null | undefined, objet: string 
   if (mots.length === 0 || dansObjet.size === 0) return r;
   const repris = mots.filter((m) => dansObjet.has(m)).length;
   return repris / mots.length > 0.75 ? null : r;
+}
+
+/**
+ * Une carte du tour notée 2 ou moins pour toutes ses entreprises (20261117500000) : elle n'est pas dans la carte groupée parce
+ * qu'une lettre a pu partir (ouverte dans la messagerie, imprimée, exportée en Word). La carte dit pourquoi elle est là, au lieu
+ * de se contredire : « Noté 1 sur 5 pour Charpente : il est là parce que sa lettre a peut-être déjà été envoyée. » La base doit
+ * le rendre sur la ligne (lettreAPuPartir) ; sans ce champ, rien (la carte ne devine pas). Une entreprise pas encore notée :
+ * rien non plus (elle montre « pas notée », c'est la raison).
+ */
+export function pourquoiIciMalNote(
+  notes: readonly { nomCourt: string; note: number | null }[],
+  lettreAPuPartir: boolean | undefined,
+): string | null {
+  if (lettreAPuPartir !== true || notes.length === 0) return null;
+  if (notes.some((n) => n.note === null || n.note > NOTE_MAL_NOTES)) return null;
+  const meilleure = [...notes].sort((a, b) => (b.note ?? -1) - (a.note ?? -1))[0];
+  const pour = notes.length === 1 ? `pour ${meilleure.nomCourt}` : "pour vos entreprises, au mieux";
+  return `Noté ${meilleure.note} sur 5 ${pour} : il est là parce que sa lettre a peut-être déjà été envoyée.`;
 }

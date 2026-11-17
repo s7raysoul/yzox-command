@@ -356,6 +356,9 @@ test("carte groupée : la note de l'entreprise choisie, jamais celle d'une autre
   assert.equal(noteDansLaGroupee(notes, "carrelage"), null);
   const toutes = noteDansLaGroupee([notes[1], { entreprise: "platrerie", nomCourt: "Plâtrerie", note: 2 }], null);
   assert.deepEqual([toutes?.note.nomCourt, toutes?.note.note, toutes?.auMieux], ["Plâtrerie", 2, true]);
+  // Une entreprise active mais pas choisie (notes en porte une entrée par entreprise active) ne compte jamais.
+  assert.equal(noteDansLaGroupee([{ ...notes[0], choisie: false }, notes[1]], null)?.note.nomCourt, "Charpente");
+  assert.equal(noteDansLaGroupee([{ ...notes[0], choisie: false }], "chauffage"), null);
   const seule = noteDansLaGroupee([notes[1]], null);
   assert.deepEqual([seule?.note.note, seule?.auMieux], [1, false]);
 });
@@ -399,14 +402,18 @@ test("« Passer » un chantier qui ferme aujourd'hui : il ne reviendra pas, le m
   assert.equal(texteFin({ reste: 0, decidees: 2, passees: 2, passeesSansRetour: 1, presses: 0 }).passees, "2 chantiers passés : 1 reviendra au tour de demain, 1 ferme aujourd'hui et ne reviendra pas.");
 });
 
-test("« Annuler » l'écart groupé le dit ; en partie, avec ce qui l'était déjà (ergonome 2, point 9 ; base 20261117500000)", async () => {
-  const { messageAnnulationGroupe } = await import("./tour");
-  assert.equal(messageAnnulationGroupe(124, { n: 124 }), "Écart annulé : les 124 chantiers sont de nouveau à trier.");
-  assert.equal(messageAnnulationGroupe(1, { n: 1 }), "Écart annulé : le chantier est de nouveau à trier.");
-  // La base dira ce qui était déjà défait ; sans ce nombre, il se déduit.
-  assert.equal(messageAnnulationGroupe(5, { n: 4, deja: 1 }), "4 écarts annulés, 1 l'était déjà.");
-  assert.equal(messageAnnulationGroupe(5, { n: 3 }), "3 écarts annulés, 2 l'étaient déjà.");
-  assert.equal(messageAnnulationGroupe(2, { n: 0, deja: 2 }), "Rien à annuler : ces écarts l'étaient déjà.");
+test("« Annuler » l'écart groupé le dit, avec les nombres de la base (ergonome 2, point 9 ; base 20261117500000)", async () => {
+  const { messageAnnulationGroupe, refusAnnulation } = await import("./tour");
+  const r = (gestesAnnules: number, gestesDeja: number, deja = 0, n = 10) => ({ n, gestesAnnules, gestesDeja, deja });
+  assert.equal(messageAnnulationGroupe(124, r(5, 0)), "Écart annulé : les 124 chantiers sont de nouveau à trier.");
+  assert.equal(messageAnnulationGroupe(1, r(1, 0, 0, 1)), "Écart annulé : le chantier est de nouveau à trier.");
+  assert.equal(messageAnnulationGroupe(124, r(4, 1)), "4 écarts annulés, 1 l'était déjà.");
+  assert.equal(messageAnnulationGroupe(124, r(3, 2)), "3 écarts annulés, 2 l'étaient déjà.");
+  assert.equal(messageAnnulationGroupe(124, r(5, 0, 2)), "Écart annulé, sauf 2 décisions reprises depuis : elles restent telles quelles.");
+  assert.equal(messageAnnulationGroupe(124, r(5, 0, 1)), "Écart annulé, sauf 1 décision reprise depuis : elle reste telle quelle.");
+  assert.equal(messageAnnulationGroupe(124, r(0, 2, 0, 0)), "Rien à annuler : ces écarts l'étaient déjà.");
+  // Un autre refus : la phrase de la base telle quelle (le message dit déjà « Annulation impossible : »).
+  assert.equal(refusAnnulation("Annulation impossible : une offre a été déposée depuis."), "une offre a été déposée depuis.");
 });
 
 test("tour : les petites choses de l'ergonome (reprise, commune, barre, raison)", async () => {
@@ -423,4 +430,23 @@ test("tour : les petites choses de l'ergonome (reprise, commune, barre, raison)"
   // La raison qui répète l'objet ne se montre pas ; une vraie raison, si.
   assert.equal(raisonAMontrer("Construction d'une villa individuelle à Borex", "Construction d'une villa individuelle"), null);
   assert.equal(raisonAMontrer("Chauffage par pompe à chaleur prévu", "Construction d'une villa individuelle"), "Chauffage par pompe à chaleur prévu");
+});
+
+test("une carte notée 2 ou moins hors de la carte groupée dit pourquoi elle est là, si la base le dit", async () => {
+  const { pourquoiIciMalNote } = await import("./tour");
+  const charpente = { nomCourt: "Charpente", note: 1 };
+  assert.equal(pourquoiIciMalNote([charpente], true), "Noté 1 sur 5 pour Charpente : il est là parce que sa lettre a peut-être déjà été envoyée.");
+  assert.equal(pourquoiIciMalNote([charpente, { nomCourt: "Chauffage", note: 2 }], true), "Noté 2 sur 5 pour vos entreprises, au mieux : il est là parce que sa lettre a peut-être déjà été envoyée.");
+  // Sans le champ de la base, la carte ne devine pas ; bien notée ou pas encore notée : pas de phrase.
+  assert.equal(pourquoiIciMalNote([charpente], undefined), null);
+  assert.equal(pourquoiIciMalNote([{ nomCourt: "Charpente", note: 4 }], true), null);
+  assert.equal(pourquoiIciMalNote([charpente, { nomCourt: "Carrelage", note: null }], true), null);
+});
+
+test("l'accueil : « Reprendre le tour (4 sur 12) » quand un tour est commencé (ergonome 2, N6)", async () => {
+  const { texteBoutonReprise } = await import("./tour");
+  const cles = Array.from({ length: 12 }, (_, i) => `c${i}`);
+  assert.equal(texteBoutonReprise({ cles, position: 3, decidees: [], passees: [] }), "Reprendre le tour (4 sur 12)");
+  assert.equal(texteBoutonReprise({ cles, position: 0, decidees: [], passees: [] }), null);
+  assert.equal(texteBoutonReprise(null), null);
 });
