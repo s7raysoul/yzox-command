@@ -26,6 +26,7 @@ import { pngDataUrl, readSentPresign } from "./presign";
 import { parseSignature, proofHash, sha256Hex } from "./signature";
 import { pickQuoteSite, type QuoteSite } from "./site";
 import { lienDuDevis } from "./lien-du-devis";
+import { lirePdfEnvoye } from "./pdf-envoye";
 
 // Acceptation d'un devis en ligne par le client, depuis le lien personnel de l'e-mail d'envoi ou du lien de signature partagé
 // par le patron (WhatsApp, SMS). Le lien porte un jeton
@@ -81,7 +82,7 @@ export const ACCEPT_COMPANY_COLUMNS =
 
 // Lieu des travaux : le projet lié (jamais recopié sur le devis), sinon l'adresse du client localisée.
 const QUOTE_COLUMNS =
-  `id, company_id, status, number, title, version, sent_at, sent_version, sent_channel, positions, total, outcome, outcome_amount, replied_at, quoted_at, accept_until, accepted_at, accepted_name, accepted_version, accepted_title, accepted_net, accepted_gross, client_name, client_address, sent_to, project_id, site_lat, site_lon, site_label, show_site, discount_kind, discount_value, cash_discount_percent, cash_discount_days, intro_text, terms_text, validity_days, projects(lat, lon, address, commune, canton), companies(${ACCEPT_COMPANY_COLUMNS})` as const;
+  `id, company_id, status, number, title, version, sent_at, sent_version, sent_channel, signed_on_paper_on, positions, total, outcome, outcome_amount, replied_at, quoted_at, accept_until, accepted_at, accepted_name, accepted_version, accepted_title, accepted_net, accepted_gross, client_name, client_address, sent_to, project_id, site_lat, site_lon, site_label, show_site, discount_kind, discount_value, cash_discount_percent, cash_discount_days, intro_text, terms_text, validity_days, projects(lat, lon, address, commune, canton), companies(${ACCEPT_COMPANY_COLUMNS})` as const;
 
 /** Lendemain du dernier jour de validité (AAAA-MM-JJ), pour « n'est plus valable depuis le … ». */
 function dayAfter(day: string) {
@@ -130,6 +131,9 @@ export type TokenQuote = NonNullable<Awaited<ReturnType<typeof quoteByToken>>>;
 export function usableQuote(quote: TokenQuote) {
   // Remis en main propre depuis (nouvelle version notée sans lien) : l'ancien lien n'ouvre plus le devis.
   if (!quote.companies || quote.status !== "done" || !hasClientLink(quote) || quote.sent_version === null) return null;
+  // Signé sur papier (20261117230000) : la base refuse la signature en ligne ; le lien ne l'offre plus (« Ce lien n'est plus
+  // valable : contactez l'entreprise… »), au lieu d'un formulaire qui ne pourrait qu'échouer.
+  if (quote.signed_on_paper_on) return null;
   // Devis accepté dans la version envoyée, même s'il a été modifié depuis : le client retrouve son acceptation.
   const accepted = quote.accepted_at !== null && quote.accepted_version === quote.sent_version;
   if (!accepted && (quote.version !== quote.sent_version || quote.outcome === "perdu" || !quote.accept_until)) return null;
@@ -404,10 +408,9 @@ export async function sentPdf(token: string, espace?: EspaceDeLHote) {
   return found ? storedPdf(found.quote.id, hashAcceptToken(token)) : null;
 }
 
-async function storedPdf(quoteId: string, tokenHash: string) {
-  const { data } = await createAdminClient().from("quote_sent_pdfs").select("file_name, pdf").eq("quote_id", quoteId).eq("accept_token_hash", tokenHash).maybeSingle();
-  // bytea renvoyé en hexadécimal : « \x2550… ».
-  return data ? { fileName: data.file_name, pdf: Buffer.from(data.pdf.slice(2), "hex") } : null;
+/** Le PDF parti avec ce lien (journal des envois, sinon le dernier gardé s'il porte ce jeton). */
+function storedPdf(quoteId: string, tokenHash: string) {
+  return lirePdfEnvoye(createAdminClient(), quoteId, tokenHash);
 }
 
 /** Devis échu : le client est renvoyé vers l'entreprise. */
