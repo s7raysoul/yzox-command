@@ -138,7 +138,10 @@ export function EcarterSousNote({ choisie: choisieEnHaut, proposees = [] }: { ch
     // Retrouvé dans la relecture (la réponse n'était pas arrivée) : « ont été écartés », le même « Annuler ».
     const texte = r.relu ? `${r.n} avis ont été écartés pour ${choisie.court}` : `${r.n} avis écarté${r.n > 1 ? "s" : ""} pour ${choisie.court}`;
     montrer(texte, {
+      // La promesse du panneau (TEXTE_ANNULER_ECART : « pendant 20 secondes ») se tient : 20 s pleines, un appui ailleurs ne
+      // fait pas partir le message (règle 5 du kit, exception voulue).
       duree: 20_000,
+      partAuToucher: false,
       annuler: async () => {
         const a = await annulerEcartSousNote(geste);
         router.refresh();
