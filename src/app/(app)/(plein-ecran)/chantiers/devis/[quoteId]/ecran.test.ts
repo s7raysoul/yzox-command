@@ -238,3 +238,9 @@ test("« Corriger, puis le renvoyer » : la seconde tentative (donner le prix, r
   };
   assert.deepEqual(await auReseau(coupe), { error: SANS_RESEAU });
 });
+
+test("un enregistrement en quittant qui échoue : noté dans la session, dit par la page suivante (PerteDite dans la mise en page)", () => {
+  const miseEnPage = readFileSync(fileURLToPath(new URL("../../../../layout.tsx", import.meta.url)), "utf8");
+  assert.match(ecran, /void enr\.maintenant\(\)\.then\(\(ok\) => \{\n\s*if \(!ok && enr\.aEnregistrer\(\)\) noterLaPerte\(window\.sessionStorage, \{ id: devis\.id, numero: devis\.numero \}\);/);
+  assert.match(miseEnPage, /<PerteDite \/>/);
+});

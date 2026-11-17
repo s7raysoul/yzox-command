@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { copierLeDevis, ignorerLaQuestion, preparerLaRelance, proposerLEnvoi, repondreALaQuestion } from "@/app/(app)/_devis/actions";
 import { CarteQuestions, titreQuestions, VueQuestions } from "./questions-vue";
 import { auReseau } from "@/lib/au-reseau";
+import { noterLaPerte } from "@/app/(app)/_devis/perte";
 import { deleteQuote } from "@/app/(app)/(coque)/entreprises/[id]/devis/actions";
 import { AutoRefresh } from "@/app/(app)/(coque)/entreprises/[id]/devis/[quoteId]/auto-refresh";
 import { formatAmount } from "@/estimates/numbers";
@@ -235,10 +236,13 @@ export function EcranDevis({
       document.removeEventListener("visibilitychange", cache);
       window.removeEventListener("beforeunload", avant);
       document.removeEventListener("click", lien, true);
-      // La page quittée dans l'application : ce qui n'est pas encore parti part maintenant.
-      void enr.maintenant();
+      // La page quittée dans l'application : ce qui n'est pas encore parti part maintenant ; s'il échoue, la page n'est plus là
+      // pour le dire : un mot dans la session du navigateur, dit par la page suivante (PerteDite).
+      void enr.maintenant().then((ok) => {
+        if (!ok && enr.aEnregistrer()) noterLaPerte(window.sessionStorage, { id: devis.id, numero: devis.numero });
+      });
     };
-  }, [enr]);
+  }, [enr, devis.id, devis.numero]);
 
   /** Toute modification passe ici : un devis parti demande d'abord (le lien du client ne vaudra plus). */
   function modifier(geste: () => void) {

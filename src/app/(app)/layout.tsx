@@ -14,6 +14,7 @@ import { EntrepriseProvider } from "./shell/entreprise-choix";
 import { NOM_APPLICATION } from "@/brand/marque";
 import { METADONNEES_OUTIL } from "@/brand/metadonnees";
 import { MemoirePages } from "@/kit/rond-retour";
+import { PerteDite } from "./_devis/perte-dite";
 
 // Un titre d'onglet par page (« Tri des chantiers — Erigo ») ; l'accueil, du même segment que cette mise en page, pose le sien
 // en entier (le modèle ne s'applique qu'aux segments enfants).
@@ -65,6 +66,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             </a>
             {children}
             <MemoirePages />
+            {/* Lot 5 : un changement du devis qui n'a pas pu s'enregistrer en quittant sa page se dit ici, sur la page suivante. */}
+            <PerteDite />
             <Suspense fallback={<AppBadge count={null} />}>
               <Pastille />
             </Suspense>
