@@ -288,7 +288,7 @@ export function PanneauPoste({
               placeholder="Prix"
               aria-invalid={refusDuPrix(poste) ? true : undefined}
               aria-describedby={refusDuPrix(poste) ? "poste-prix-refus" : undefined}
-              className={cn(CHAMP, "min-h-13", !poste.prix.trim() && !poste.option && "border-presse-point", refusDuPrix(poste) && "border-erreur")}
+              className={cn(CHAMP, "min-h-13", commence && !poste.prix.trim() && !poste.option && "border-presse-point", refusDuPrix(poste) && "border-erreur")}
             />
             {refusDuPrix(poste) && (
               <p id="poste-prix-refus" role="alert" className="mx-1 mt-1.5 text-second font-semibold text-erreur">

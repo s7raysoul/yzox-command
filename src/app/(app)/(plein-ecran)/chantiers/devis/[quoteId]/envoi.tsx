@@ -17,6 +17,7 @@ import type { Executer } from "./pour-ce-devis";
 import { ApercuReponse, avisAdresse, emailTelQuIlPartira, etatDesReponses, VueQuestion, type EtatDesReponses } from "./reponse-vue";
 import { ChoixDeLaManiere, DateDuDepart, FormulaireEmail, PiedEmail, VueEnSuspens } from "./envoi-vues";
 import { texteDuLien } from "@/quotes/etat-devis";
+import { refusDesCrochets } from "@/offers/crochets";
 import type { DevisServeur, EnvoiServeur } from "./types";
 import { auReseau, SANS_RESEAU_ENVOI } from "@/lib/au-reseau";
 
@@ -471,6 +472,9 @@ function Question({ m, etat, email, telephone }: { m: EnvoiServeur["messages"][n
       })
       .catch(() => {});
   };
+  // Un passage à compléter « […] » resté dans la réponse : dit sous le champ avant la confirmation, la même règle que le
+  // serveur (qui refuse de toute façon) ; la réponse peut encore être gardée pour plus tard.
+  const refusDuTexte = refusDesCrochets([texte]);
   const apercu =
     etat.sorte === "allume" && m.apercu
       ? { de: etat.de, a: adresseLue?.changee && adresseLue.destinataire ? adresseLue.destinataire : etat.a, avis: avisAdresse(adresseLue), ...emailTelQuIlPartira(m.apercu, texte) }
@@ -511,7 +515,7 @@ function Question({ m, etat, email, telephone }: { m: EnvoiServeur["messages"][n
               )}
               {confirmation ? (
                 <>
-                  <p className="text-courant font-semibold">Envoyer cette réponse à {apercu.a} ?</p>
+                  <p className="text-courant font-semibold [overflow-wrap:anywhere]">Envoyer cette réponse à {apercu.a}&nbsp;?</p>
                   <Bouton large icone={Send} enCours={enCours} onClick={() => garder(true)}>
                     Oui, envoyer la réponse
                   </Bouton>
@@ -521,7 +525,7 @@ function Question({ m, etat, email, telephone }: { m: EnvoiServeur["messages"][n
                 </>
               ) : (
                 <>
-                  <Bouton large icone={Send} disabled={!texte.trim() || enCours} onClick={() => setConfirmation(true)}>
+                  <Bouton large icone={Send} disabled={!texte.trim() || enCours || Boolean(refusDuTexte)} onClick={() => setConfirmation(true)}>
                     Envoyer la réponse
                   </Bouton>
                   <Bouton large variante="secondaire" disabled={enCours || !texte.trim()} onClick={() => garder(false)}>
@@ -541,6 +545,7 @@ function Question({ m, etat, email, telephone }: { m: EnvoiServeur["messages"][n
               readOnly={confirmation}
               onChange={(e) => setTexte(e.target.value)}
               data-autofocus
+              erreur={refusDuTexte}
             />
             <ApercuReponse {...apercu} />
           </div>
