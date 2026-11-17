@@ -16,5 +16,6 @@ test("un titre qui redit le client n'est pas un chantier ; un vrai titre en est 
 test("le tableau des devis et la page d'un devis ne montrent pas le client deux fois", () => {
   const lire = (chemin: string) => readFileSync(fileURLToPath(new URL(chemin, import.meta.url)), "utf8");
   assert.match(lire("../app/(app)/(coque)/chantiers/listes.tsx"), /!titreReditLeClient\(l\.lieu \?\? l\.titre, l\.client\)/);
-  assert.match(lire("../app/(app)/(plein-ecran)/chantiers/devis/[quoteId]/ecran-devis.tsx"), /!titreReditLeClient\(titre, client\.nom\)/);
+  // La page d'un devis : un titre qui redit le client se dit « Chantier au nom du client » (il existe : le PDF l'imprime).
+  assert.match(lire("../app/(app)/(plein-ecran)/chantiers/devis/[quoteId]/ecran-devis.tsx"), /titreReditLeClient\(titre, client\.nom\) \|\| titreReditLeClient\(titre, nomLu\) \? "Chantier au nom du client"/);
 });

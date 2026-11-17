@@ -370,3 +370,7 @@ test("le refus d'un prix trop élevé s'affiche sous le champ du prix", () => {
   const poste = readFileSync(fileURLToPath(new URL("./panneau-poste.tsx", import.meta.url)), "utf8");
   assert.match(poste, /\{refusDuPrix\(poste\) && \(\n\s*<p id="poste-prix-refus" role="alert"[^>]*>\n\s*\{refusDuPrix\(poste\)\}/);
 });
+
+test("un chantier nommé comme le client : « Chantier au nom du client », jamais « Chantier à indiquer » (le titre existe, le PDF l'imprime)", () => {
+  assert.match(ecran, /\{!titre\.trim\(\) \? "Chantier à indiquer" : titreReditLeClient\(titre, client\.nom\) \|\| titreReditLeClient\(titre, nomLu\) \? "Chantier au nom du client" : titre\.trim\(\)\}/);
+});

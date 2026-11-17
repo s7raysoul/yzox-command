@@ -715,8 +715,9 @@ export function EcranDevis({
             ) : (
               <p className="flex min-h-14 items-center gap-3.5 border-t border-filet px-[18px] py-2.5 text-courant">
                 <MapPin aria-hidden className="size-[22px] shrink-0 stroke-2 text-encre-2" />
-                {/* Un titre qui redit le client (devis créé avec le client seul) n'est pas un chantier : on ne le montre pas deux fois. */}
-                {(titre.trim() && !titreReditLeClient(titre, client.nom) && !titreReditLeClient(titre, nomLu) ? titre.trim() : "") || "Chantier à indiquer"}
+                {/* Un titre qui redit le client n'est pas montré deux fois ; il existe pourtant (le PDF l'imprime) : on ne demande
+                    pas d'indiquer un chantier, on dit qu'il porte le nom du client. « Chantier à indiquer » seulement sans titre. */}
+                {!titre.trim() ? "Chantier à indiquer" : titreReditLeClient(titre, client.nom) || titreReditLeClient(titre, nomLu) ? "Chantier au nom du client" : titre.trim()}
               </p>
             )}
             <LieuDesTravaux devis={devis} verrouille={verrouille} />
