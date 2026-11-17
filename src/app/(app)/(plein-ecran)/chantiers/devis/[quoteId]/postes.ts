@@ -1,4 +1,4 @@
-import { parseSwissNumber } from "@/estimates/numbers";
+import { parseSwissNumber, PRIX_UNITAIRE_MAX, PRIX_UNITAIRE_MAX_TEXTE } from "@/estimates/numbers";
 import { quoteLineTotal, quoteTotals, SANS_REMISE, type Remise } from "@/quotes/positions";
 import type { PosteServeur } from "./types";
 
@@ -103,8 +103,19 @@ export function probleme(p: Poste): string | null {
   if (p.designation.trim().length > 500) return "La désignation est trop longue (500 caractères au maximum).";
   if (quantite === null || Number.isNaN(quantite) || quantite <= 0) return "Indiquez la quantité, par exemple 12.5.";
   if (prix !== null && (Number.isNaN(prix) || prix < 0)) return "Prix illisible : indiquez un montant en CHF, par exemple 45.50.";
+  const tropCher = refusDuPrix(p);
+  if (tropCher) return tropCher;
   if (p.option && prix === null) return "Une option proposée au client a toujours un prix.";
   return null;
+}
+
+/**
+ * La limite d'un prix par unité, la même que le serveur, la bibliothèque et l'offre (PRIX_UNITAIRE_MAX) : la phrase du
+ * serveur, dite sous le champ du prix avant tout enregistrement ; null sinon.
+ */
+export function refusDuPrix(p: Pick<Poste, "quantite" | "prix">): string | null {
+  const { prix } = lu(p);
+  return prix !== null && !Number.isNaN(prix) && prix > PRIX_UNITAIRE_MAX ? `Prix trop élevé : ${PRIX_UNITAIRE_MAX_TEXTE} au plus par unité. Vérifiez le montant.` : null;
 }
 
 /** Total d'une ligne (quantité × prix), null sans prix ou illisible. */
@@ -188,7 +199,7 @@ export function quantiteEnClair(p: Pick<Poste, "quantite" | "unite">) {
 export function gesteBibliotheque(poste: Poste, enregistre: boolean): "maj" | "ajout" | null {
   const prix = lu(poste).prix;
   if (poste.origin === null || !enregistre || !poste.modifie || poste.depuisBibliotheque) return null;
-  if (prix === null || Number.isNaN(prix) || prix < 0 || prix > 1_000_000_000) return null;
+  if (prix === null || Number.isNaN(prix) || prix < 0 || prix > PRIX_UNITAIRE_MAX) return null;
   const designation = poste.designation.trim().replace(/\s+/g, " ");
   if (!designation || designation.length > 500 || poste.unite.trim().length > 20 || poste.cfc.trim().length > 30) return null;
   if (poste.lie && poste.prixBibliotheque === prix) return null;

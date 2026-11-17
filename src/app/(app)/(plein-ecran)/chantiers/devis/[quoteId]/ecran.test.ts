@@ -344,3 +344,8 @@ test("le montant final dit d'où il vient (« saisi le … », « repris du tota
   assert.match(page, /origineMontant: suivi\?\.origineMontant \?\? null/);
   assert.match(suivi, /origineDuMontant\(devis\.origineMontant, devis\.montantSaisiLe\)/);
 });
+
+test("le refus d'un prix trop élevé s'affiche sous le champ du prix", () => {
+  const poste = readFileSync(fileURLToPath(new URL("./panneau-poste.tsx", import.meta.url)), "utf8");
+  assert.match(poste, /\{refusDuPrix\(poste\) && \(\n\s*<p id="poste-prix-refus" role="alert"[^>]*>\n\s*\{refusDuPrix\(poste\)\}/);
+});

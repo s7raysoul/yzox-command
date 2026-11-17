@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { aEnregistrer, depuisServeur, gesteBibliotheque, photoInitiale, posteVide, probleme, quantiteEnClair, totaux } from "./postes";
+import { aEnregistrer, depuisServeur, gesteBibliotheque, photoInitiale, posteVide, probleme, quantiteEnClair, refusDuPrix, totaux } from "./postes";
 
 // Le devis 2026-001 de la base locale (lecture seule) : 2 postes, le premier sans prix, la plinthe à 17.10 × 8 m.
 const SERVEUR = [
@@ -64,4 +64,15 @@ test("le bouton de la bibliothèque seulement quand le serveur l'accepterait (sa
   assert.equal(gesteBibliotheque({ ...p, prix: "" }, true), null, "sans prix");
   assert.equal(gesteBibliotheque({ ...p, lie: true, prixBibliotheque: 17.1 }, true), null, "déjà le prix de l'article");
   assert.equal(gesteBibliotheque({ ...p, lie: true, prixBibliotheque: 16 }, true), "maj");
+});
+
+test("prix par unité : au-delà de 10 000 000 CHF, la phrase du serveur sous le champ, et le poste ne part pas", () => {
+  const [p] = depuisServeur([{ cfc: null, designation: "Forfait", quantity: 1, unit: "forfait", unitPrice: 100, option: false, ia: false, confiance: null, source: null, note: null, modifie: true, lie: false, prixBibliotheque: null, question: null }]);
+  assert.equal(refusDuPrix({ ...p, prix: "10000000" }), null);
+  const trop = { ...p, prix: "10000001" };
+  assert.equal(refusDuPrix(trop), "Prix trop élevé : 10 000 000 CHF au plus par unité. Vérifiez le montant.");
+  assert.equal(probleme(trop), refusDuPrix(trop));
+  // Un poste enregistré devenu trop cher bloque l'enregistrement au lieu d'être refusé par le serveur ; ni la bibliothèque.
+  assert.ok(aEnregistrer([trop], { nom: "", adresse: "", email: "", telephone: "" }, "Balcons").bloquant);
+  assert.equal(gesteBibliotheque(trop, true), null);
 });

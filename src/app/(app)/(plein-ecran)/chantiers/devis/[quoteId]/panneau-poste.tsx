@@ -11,7 +11,7 @@ import { cn } from "@/kit/cn";
 import { useMessage } from "@/kit/message";
 import { Panneau } from "@/kit/panneau";
 import type { PrixPropose } from "@/quotes/propositions-prix";
-import { gesteBibliotheque, lu, probleme, quantiteEnClair, totalLigne, UNITES, type Poste } from "./postes";
+import { gesteBibliotheque, lu, refusDuPrix, probleme, quantiteEnClair, totalLigne, UNITES, type Poste } from "./postes";
 import { auReseau } from "@/lib/au-reseau";
 
 // Un poste du devis, en panneau (lot 5, maquette écrans 9 et 10) : la désignation sur plusieurs lignes, et pendant la frappe les
@@ -279,8 +279,15 @@ export function PanneauPoste({
                 onSuivant();
               }}
               placeholder="Prix"
-              className={cn(CHAMP, "min-h-13", !poste.prix.trim() && !poste.option && "border-presse-point")}
+              aria-invalid={refusDuPrix(poste) ? true : undefined}
+              aria-describedby={refusDuPrix(poste) ? "poste-prix-refus" : undefined}
+              className={cn(CHAMP, "min-h-13", !poste.prix.trim() && !poste.option && "border-presse-point", refusDuPrix(poste) && "border-erreur")}
             />
+            {refusDuPrix(poste) && (
+              <p id="poste-prix-refus" role="alert" className="mx-1 mt-1.5 text-second font-semibold text-erreur">
+                {refusDuPrix(poste)}
+              </p>
+            )}
           </div>
         </div>
         <p className="-mt-2 mx-1 text-second text-encre-2">
