@@ -1043,3 +1043,14 @@ test("lettres à relancer absentes (null : la lecture de la liste a manqué) : n
   assert.equal(ailleursDe({ ...toutes, lettres_a_relancer: null }, counts({ lettres_a_relancer: 1 })).choses, 1);
   assert.equal(ailleursDe(toutes, counts({ lettres_a_relancer: 1, drafts_letters_ready: 1 })).choses, 2, "lus des deux côtés : compté");
 });
+
+test("un devis, une relance à valider, une date à venir (20261117540000 : « suivi ») : une seule chose dans la pastille et dans « Ailleurs »", () => {
+  const zero = counts({});
+  // La base le compte dans g_suivi et dans les relances préparées (followups_to_validate) : seul g_suivi compte ici.
+  const devis = counts({ g_suivi: 1, followups_to_validate: 1 });
+  assert.equal(chosesHorsTri(devis) - chosesHorsTri(zero), 1);
+  assert.equal(gestureCount(devis) - gestureCount(zero), 1);
+  assert.equal(ailleursDe(devis, zero).choses - ailleursDe(zero, zero).choses, 1);
+  // Les relances préparées seules (autre sujet : la page « À valider ») ne font rien dans la pastille.
+  assert.equal(chosesHorsTri(counts({ followups_to_validate: 4 })), chosesHorsTri(zero));
+});
