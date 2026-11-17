@@ -16,6 +16,7 @@ const MAX_AMOUNT = 1_000_000_000;
 export const CONFLIT_DE_VERSION =
   "Le devis a été modifié entre-temps (par un autre membre de l'équipe, ou par un enregistrement plus récent) : vos dernières modifications n'ont pas été enregistrées. Rechargez la page.";
 const UNREADABLE = "Postes illisibles : rechargez la page.";
+export const LECTURE_EN_COURS = "Les plans de ce devis sont en cours de lecture : rien n'a été enregistré. Rechargez la page quand la lecture est finie.";
 
 function short(text: string) {
   return text.length > 60 ? `${text.slice(0, 59)}…` : text;
@@ -154,6 +155,9 @@ export async function enregistrerDevis(
     .eq("id", quoteId)
     .maybeSingle();
   if (!quote) return { error: "Devis introuvable." };
+  // Lecture des plans en cours : la liste de postes de l'écran ne vaut pas celle que la lecture va écrire. Refusé comme un
+  // conflit (l'écran repart des données lues à la fin de la lecture, qui change la version).
+  if (quote.status === "processing") return { error: LECTURE_EN_COURS, conflit: true };
   if (quote.status !== "done") return { error: "Le devis n'est pas prêt." };
   if (estSigne(quote)) return { error: DEVIS_SIGNE };
   const { data: reservation } = await supabase.from("quote_send_reservations").select("quote_id").eq("quote_id", quoteId).maybeSingle();

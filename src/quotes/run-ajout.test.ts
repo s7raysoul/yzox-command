@@ -87,3 +87,18 @@ test("plans joints : une lecture qui échoue laisse le devis prêt, avec l'erreu
   await assert.rejects(runQuote(base as never, { quoteId: "q1", ajout: true }, { lire }));
   assert.deepEqual([devis.status, devis.error, (devis.positions as unknown[]).length, devis.version], ["done", "Erreur du service d'IA (500) : réessayez.", 1, 4]);
 });
+
+test("première lecture des plans : la version change aussi à la fin (un écran ouvert pendant la lecture le saura)", async () => {
+  const devis: Ligne = {
+    id: "q1", status: "processing", description: "Faïence (Essai)", company_id: C, plans_folder: DOSSIER, version: 0, positions: [], files: [{ name: "01-plan.png" }],
+    remarks: null, discount_kind: null, discount_value: null, cash_discount_percent: null, cash_discount_days: null,
+    companies: { name: "(Essai) SA", cfc_codes: ["282"], activity_description: null },
+  };
+  const base = fausseBase(devis, [{ id: "a1", company_id: C, cfc: "282", designation: "Faïence (Essai)", unit: "m2", unit_price: 50 }]);
+  const lire = (async ({ plans }: { plans: AsyncIterable<unknown> }) => {
+    for await (const plan of plans) void plan;
+    return { positions: [{ ...poste("Faïence murale (Essai)"), unit_price: 50, total: 500, quantity: 10, unit: "m2", confidence: "haute" as const }], remarks: null, model: "enregistre", usage: { input: 1, output: 1 }, plans: 1, libraryTruncated: false };
+  }) as unknown as typeof readPlans;
+  await runQuote(base as never, { quoteId: "q1" }, { lire });
+  assert.deepEqual([devis.status, devis.version, (devis.positions as unknown[]).length], ["done", 1, 1]);
+});

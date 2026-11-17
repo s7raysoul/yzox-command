@@ -111,3 +111,18 @@ test("enregistrements qui se croisent : le second, parti avec l'ancienne version
   assert.deepEqual(second, { error: CONFLIT_DE_VERSION, conflit: true });
   assert.equal((d.positions as QuotePosition[])[0].quantity, 21);
 });
+
+test("B1 : un écran ouvert pendant la lecture des plans ne peut pas effacer les postes trouvés par l'IA", async () => {
+  const { LECTURE_EN_COURS } = await import("./enregistrer");
+  // Pendant la lecture : refusé comme un conflit.
+  const enLecture = { ...devis(), status: "processing", version: 0, positions: [] };
+  assert.deepEqual(await enregistrerDevis(fausseBase(enLecture, BIBLIO), Q, saisie(0, [{ origin: null, designation: "Poste tapé (Essai)", quantity: "1", unit_price: "10" }])), {
+    error: LECTURE_EN_COURS,
+    conflit: true,
+  });
+  // Lecture finie (version 0 → 1, deux postes trouvés) pendant que l'écran tient encore la version 0 et un seul poste tapé.
+  const finie = { ...devis(), version: 1, positions: [lu("Carrelage (Essai)", "m2"), lu("Plinthe (Essai)", "m")] };
+  const r = await enregistrerDevis(fausseBase(finie, BIBLIO), Q, saisie(0, [{ origin: null, designation: "Poste tapé (Essai)", quantity: "1", unit_price: "10" }]));
+  assert.deepEqual(r, { error: CONFLIT_DE_VERSION, conflit: true });
+  assert.deepEqual((finie.positions as QuotePosition[]).map((p) => p.designation), ["Carrelage (Essai)", "Plinthe (Essai)"]);
+});
