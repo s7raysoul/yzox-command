@@ -1719,3 +1719,21 @@ Sur une lettre postée restée sans réponse, la carte « La relancer » porte �
 ### La lettre partie garde sa civilité
 
 L'aperçu d'une lettre déjà partie suit la civilité et la date de son départ (`apercuAvecCivilite`, `src/lettres/apercu-civilite.ts`), comme le PDF qui la réimprime ; la civilité choisie aujourd'hui ne vaut que pour une lettre pas encore partie. Une lettre postée se réimprime depuis « Plus » (« Réimprimer la lettre (PDF) », datée du jour de la poste).
+
+## 16. « Faire le tour » (lot 6, écran v4)
+
+Un bouton facultatif sous la phrase du matin (`_tour/bouton-tour.tsx`, variante `encre`, 48 px) : « Faire le tour » et « 4
+décisions, la plus pressée d'abord » ; absent quand rien ne presse. L'écran (`/tour`, plein écran) passe en revue, une à la
+fois, douze décisions au plus : les appels d'offres à décider et les chantiers à trier qui ferment dans les 7 jours, encore à
+décider pour l'entreprise affichée, l'échéance la plus proche d'abord puis la meilleure note (`src/chantiers/tour.ts`,
+`_tour/tour-du-jour.ts` : le bouton et l'écran font le même calcul sur la même lecture).
+
+- En haut : « Quitter » (pastille blanche, toujours visible) et « 4 sur 12 » ; la barre d'avancement (traits de 5 px : faits en
+  `action`, celui en cours à l'encre, à venir en `carte-2`).
+- La carte (rayon 28 px) : « Appel d'offres, GE » et l'échéance (orangée à 3 jours ou moins), le lieu en 30 px, ce qui se fait,
+  les entreprises avec leur note sur 5 (vertes à 4 et 5), qui a déposé. La question en 24 px.
+- Les réponses en bas : le oui en principal (« Oui, préparer l'offre », « Oui, le garder »), puis « Pas pour nous » ou « Non,
+  écarter » et « Plus tard » (ou « Passer », qui n'écrit rien) côte à côte, 56 px. Les gestes sont ceux du module des
+  décisions : panneau « pour qui » avec « Toutes », raisons de l'écart, dates de report, message avec « Annuler ».
+- La fin : le rond vert coché, « Le plus pressé est fait. », ce qui reste à trier (le nombre de Nouveau de la phrase du matin),
+  les décisions passées qui reviendront ; « Revenir à l'accueil », « Voir la liste ».
