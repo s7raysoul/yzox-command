@@ -19,7 +19,7 @@ import {
 import { abandonnerDevis, annulerAbandon, remettreDevisEnCours, type AvantAbandon } from "@/quotes/abandon";
 import { copierDevis } from "@/quotes/copie";
 import { lireLesDevisParEtat, type DevisParEtat } from "@/quotes/par-etat";
-import { avecPrix, avecReponse, corrigerLesPostes, ecarterQuestion, enOption, reglerLeDevis, sansLePoste } from "@/quotes/postes";
+import { articleDeLaReponse, avecPrix, avecReponse, corrigerLesPostes, ecarterQuestion, enOption, reglerLeDevis, sansLePoste } from "@/quotes/postes";
 import type { PourCeDevis } from "@/quotes/pour-ce-devis";
 import { lirePrixDeLEntreprise, meilleursPrix, type PrixPropose } from "@/quotes/propositions-prix";
 import { abandonQuoteSend, confirmQuoteSent, resendQuote } from "@/quotes/send";
@@ -326,7 +326,10 @@ export async function repondreALaQuestion(
 ): Promise<ResultatDevis> {
   const { supabase } = await requireUser();
   if (!UUID_RE.test(String(quoteId))) return { error: "Devis introuvable." };
-  const r = await corrigerLesPostes(supabase, quoteId, input?.version, (positions) => avecReponse(positions, input?.poste, input?.choix), {
+  // Le prix d'aujourd'hui de l'article du choix (lecture seule de la bibliothèque), pas celui de la lecture des plans.
+  const actuel = await articleDeLaReponse(supabase, quoteId, input?.poste, input?.choix);
+  if (actuel === "illisible") return { error: "La bibliothèque de prix n'a pas pu être lue : réessayez. Rien n'a été changé." };
+  const r = await corrigerLesPostes(supabase, quoteId, input?.version, (positions) => avecReponse(positions, input?.poste, input?.choix, actuel), {
     confirme: input?.confirmeCorrection === true,
   });
   if (!r.error) rafraichir(r.companyId, quoteId);
