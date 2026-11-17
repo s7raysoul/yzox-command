@@ -181,7 +181,7 @@ test("le panneau du devis : les actions des relances (nouvel endroit), la correc
   assert.match(panneau, /resendFollowUpAction\(relance\.id\), "Relance renvoyée\.", SANS_RESEAU_ENVOI\)/);
   // Un refus du serveur reste dans le panneau, tel quel.
   assert.match(panneau, /if \(r\?\.error\) return refuser\(r\.error\);/);
-  assert.match(panneau, /if \(!relancePlusAValider\(message\)\) return setErreur\(message\);/);
+  assert.match(panneau, /const suite = suiteDuRefus\(message\);\n\s*if \(suite === "dire"\) return setErreur\(message\);/);
   // Un panneau par relance : la page relue ne le remonte pas (une correction en cours reste à l'écran).
   const ecran = readFileSync(fileURLToPath(new URL("./ecran-devis.tsx", import.meta.url)), "utf8");
   assert.match(ecran, /<PanneauRelance\n\s*key=\{envoi\.relance\.id\}/);
@@ -310,7 +310,8 @@ test("une relance retirée (refus après coup) : la page se relit et dit pourquo
   assert.equal(phraseRelanceRetiree("a_relancer", APRES_COUP.ecartee), "Cette relance a été écartée.");
   assert.equal(phraseRelanceRetiree("a_relancer", APRES_COUP.changee), "La relance a changé entre-temps.");
   assert.equal(phraseRelanceRetiree("a_relancer", APRES_COUP.texteDejaParti), APRES_COUP.texteDejaParti);
-  assert.equal(phraseRelanceRetiree("a_relancer", APRES_COUP.reservationRefusee), "La relance a changé entre-temps (un envoi est peut-être parti). Rien n'est parti.");
+  // La réservation refusée : une phrase qui se tient (rien n'est parti d'ici ; un autre envoi, peut-être).
+  assert.equal(phraseRelanceRetiree("a_relancer", APRES_COUP.reservationRefusee), "Rien n'est parti d'ici : la relance a changé entre-temps (un autre envoi est peut-être en cours). Relisez-la avant de l'envoyer de nouveau.");
   assert.equal(phraseRelanceRetiree("a_relancer", APRES_COUP.plusEnDoute), "Cette relance n'attend plus de confirmation.");
   for (const refus of Object.values(APRES_COUP)) {
     assert.equal(relancePlusAValider(refus), true, refus);
@@ -365,4 +366,46 @@ test("sans envoi réglé : « Régler l'envoi » mène à la carte de l'entrepri
   // L'adresse existe dans la nouvelle carte de l'entreprise.
   const carte = readFileSync(fileURLToPath(new URL("../../../entreprises/[id]/page.tsx", import.meta.url)), "utf8");
   assert.match(carte, /<Repli id="envoi" titre="Envoi des e-mails"/);
+});
+
+test("un refus après coup où la relance reste là (réservation refusée) : ni tenu pour un retrait ni gardé ; une réussite efface tout refus gardé", async () => {
+  const { APRES_COUP, suiteDuRefus } = await import("@/followups/apres-coup");
+  const { garderLeRetrait, oublierLeRetrait, retraitGarde } = await import("./relance-retrait");
+  // Le tri, une seule source : disparue d'un côté, peut rester de l'autre, le reste tel quel.
+  for (const r of [APRES_COUP.introuvable, APRES_COUP.ecartee, APRES_COUP.dejaEcartee, APRES_COUP.texteDejaParti, APRES_COUP.ecarterDejaParti, APRES_COUP.dejaNoteePartie, APRES_COUP.dejaEnvoyee]) {
+    assert.equal(suiteDuRefus(r), "retiree", r);
+  }
+  for (const r of [APRES_COUP.changee, APRES_COUP.reservationRefusee, APRES_COUP.plusEnDoute]) assert.equal(suiteDuRefus(r), "relire", r);
+  for (const r of ["Pas de réseau : réessayez.", "Il reste « [prénom] » dans le texte : complétez-le.", null]) assert.equal(suiteDuRefus(r), "dire");
+
+  // Le scénario du relecteur, rejoué avec les mêmes règles que le panneau :
+  // 1. « Envoyer la relance » : réservation refusée, la relance reste à valider.
+  const garde = (refus: string) => {
+    if (suiteDuRefus(refus) === "retiree") garderLeRetrait("q1", refus, 1_000);
+  };
+  garde(APRES_COUP.reservationRefusee);
+  assert.equal(retraitGarde("q1", 1_000), null, "rien de gardé : la relance est toujours là");
+  // 2. Un refus suivant (le réseau) se lit : il n'est plus caché derrière la phrase d'avant (retiree remis à zéro au geste).
+  // 3. Renvoyée dans les 30 s, elle part : la réussite efface tout refus gardé ; l'écran remonté ne rouvre rien.
+  garderLeRetrait("q1", APRES_COUP.ecartee, 1_000); // même un refus de retrait gardé plus tôt
+  oublierLeRetrait("q1");
+  assert.equal(retraitGarde("q1", 1_500), null, "« La relance n'a plus lieu d'être » ne s'ouvre pas après « La relance est partie. »");
+
+  // Le panneau suit ces règles : remis à zéro à chaque geste, jamais gardé pour « relire », effacé sur toute réussite.
+  const envoi = readFileSync(fileURLToPath(new URL("./envoi.tsx", import.meta.url)), "utf8");
+  const panneau = envoi.slice(envoi.indexOf("export function PanneauRelance("), envoi.indexOf("/** Ouvert d'office sur la manière du dernier envoi"));
+  const refuser = panneau.slice(panneau.indexOf("function refuser("), panneau.indexOf("function fin("));
+  const relire = refuser.slice(refuser.indexOf('if (suite === "relire")'), refuser.indexOf("return;", refuser.indexOf('if (suite === "relire")')));
+  assert.match(relire, /setRetiree\(null\);/);
+  assert.match(relire, /setErreur\(phraseRelanceRetiree\(etatDevis, message\)\);/);
+  assert.match(relire, /router\.refresh\(\);/);
+  assert.doesNotMatch(relire, /onRetiree|setRetiree\(message\)/, "jamais tenu pour un retrait, jamais gardé");
+  assert.match(panneau, /function setEtape\(e: EtapeRelance\) \{\n\s*setErreur\(null\);\n\s*setRetiree\(null\);/);
+  assert.match(panneau, /const geste = \(action: [^\n]*\n\s*setErreur\(null\);\n\s*setRetiree\(null\);/);
+  assert.match(panneau, /if \(envoyer\) form\.set\("intent", "send"\);\n\s*setErreur\(null\);\n\s*setRetiree\(null\);/);
+  const fin = panneau.slice(panneau.indexOf("function fin("), panneau.indexOf("function enregistrer("));
+  assert.match(fin, /if \(r\?\.error\) return refuser\(r\.error\);\n(?:\s*\/\/.*\n)*\s*setRetiree\(null\);\n\s*onReussi\(\);/);
+  assert.match(panneau, /setEtapeBrute\("lire"\);\n\s*onReussi\(\);\n\s*montrer\("Relance corrigée/, "l'enregistrement réussi aussi");
+  const ecran = readFileSync(fileURLToPath(new URL("./ecran-devis.tsx", import.meta.url)), "utf8");
+  assert.match(ecran, /onReussi=\{\(\) => \{\n\s*oublierLeRetrait\(devis\.id\);\n\s*setRetraitRelance\(null\);/);
 });

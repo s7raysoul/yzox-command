@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Mail, PenLine, Send, X } from "lucide-react";
+import { Check, Copy, Mail, PenLine, Send, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Bouton, boutonClass } from "@/kit/bouton";
@@ -12,8 +12,8 @@ import { Panneau } from "@/kit/panneau";
 import { ignoreFollowUp, markFollowUpSent, saveFollowUp } from "@/app/(app)/_lettres/relance-actions";
 import { PAS_DE_RELANCE } from "@/followups/pas-de-relance";
 import { relancerLettre } from "@/app/(app)/_lettres/actions";
-import { relancePlusAValider } from "@/followups/apres-coup";
-import { champsDeLaRelance, gesteDeLaRelance, messageApres, suivreLaRelance, type ChampsRelance } from "./relance-gestes";
+import { suiteDuRefus } from "@/followups/apres-coup";
+import { champsDeLaRelance, gesteDeLaRelance, messageApres, SAISIE_GARDEE, saisieACopier, suivreLaRelance, type ChampsRelance } from "./relance-gestes";
 
 // La relance proposée d'une lettre ou d'une offre partie par e-mail (lot 8, point 2), partagée par les deux écrans : elle se lit,
 // se corrige, part d'ici sur un geste confirmé (relancerLettre, réservée avant l'e-mail : jamais deux fois) ou par la
@@ -122,6 +122,7 @@ export function RelanceProposee({ draftId, relance: r, className = "mx-3 mt-3 lg
     remplir(lue);
     setBase(lue);
     setErreur(null);
+    setGardee(false);
     setCorriger(true);
     router.refresh();
   }
@@ -135,6 +136,8 @@ export function RelanceProposee({ draftId, relance: r, className = "mx-3 mt-3 lg
   const [partie, setPartie] = useState(false);
   const [ecarter, setEcarter] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
+  // « La relance a changé entre-temps » sur « Enregistrer » : la saisie reste ouverte, un second appui la garde, on peut la copier.
+  const [gardee, setGardee] = useState(false);
   const [pending, startTransition] = useTransition();
   const geste = gesteDeLaRelance(r);
 
@@ -145,6 +148,7 @@ export function RelanceProposee({ draftId, relance: r, className = "mx-3 mt-3 lg
     // L'adresse se corrige avec le texte (une relance par e-mail) ; partie par la poste, celle qui était là.
     form.set("recipient_email", r.parEmail ? destinataire : (r.destinataire ?? ""));
     setErreur(null);
+    setGardee(false);
     startTransition(async () => {
       let res;
       try {
@@ -152,9 +156,17 @@ export function RelanceProposee({ draftId, relance: r, className = "mx-3 mt-3 lg
       } catch {
         res = { error: "Pas de réseau : rien n'a été enregistré. Réessayez." };
       }
-      // La relance n'est plus à valider (écartée, partie, changée ailleurs) : la page se relit et dit pourquoi, sans
-      // « rechargez la page » ; les autres refus restent sous le texte, la saisie gardée.
-      if (res?.error && !relancePlusAValider(res.error)) return setErreur(res.error);
+      // Selon ce que le refus dit de la relance (suiteDuRefus) : un refus ordinaire reste sous le texte ; la relance peut
+      // encore être là (changée entre-temps) : la correction reste ouverte avec la saisie, la page se relit, un second
+      // « Enregistrer » la garde (rien n'est écrasé sans lui) ; retirée (écartée, partie) : la correction se ferme et le dit.
+      const suite = suiteDuRefus(res?.error);
+      if (res?.error && suite === "dire") return setErreur(res.error);
+      if (res?.error && suite === "relire") {
+        setErreur(`${messageApres(res, "").texte} ${SAISIE_GARDEE}`);
+        setGardee(true);
+        router.refresh();
+        return;
+      }
       setCorriger(false);
       // Enregistrée : « Relance corrigée. » (pas le « Enregistré. » du serveur) ; retirée : la phrase du refus.
       const m = messageApres(res?.error ? res : null, "Relance corrigée.");
@@ -251,6 +263,20 @@ export function RelanceProposee({ draftId, relance: r, className = "mx-3 mt-3 lg
             <Bouton icone={Check} onClick={enregistrer} enCours={pending}>
               Enregistrer la relance
             </Bouton>
+            {gardee && (
+              <Bouton
+                variante="secondaire"
+                icone={Copy}
+                disabled={pending}
+                onClick={() =>
+                  void (navigator.clipboard?.writeText(saisieACopier({ objet, texte, destinataire })) ?? Promise.reject(new Error("presse-papiers")))
+                    .then(() => montrer("Votre saisie est copiée."))
+                    .catch(() => setErreur("Copie impossible : sélectionnez le texte ci-dessus pour le copier."))
+                }
+              >
+                Copier ma saisie
+              </Bouton>
+            )}
             <Bouton variante="discret" disabled={pending} onClick={() => setCorriger(false)}>
               Annuler
             </Bouton>

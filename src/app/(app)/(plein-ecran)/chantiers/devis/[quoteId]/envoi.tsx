@@ -9,7 +9,7 @@ import { confirmFollowUpAction, ignoreFollowUp, markFollowUpSent, resendFollowUp
 import { PAS_DE_RELANCE } from "@/followups/pas-de-relance";
 import { noterOuverture, oublierOuverture } from "./relance-retour";
 import { phraseRelanceRetiree } from "./relance-vue";
-import { relancePlusAValider } from "@/followups/apres-coup";
+import { suiteDuRefus } from "@/followups/apres-coup";
 import { cleDeLaRelance, RELANCE_CHANGEE, refusDuDestinataire, relanceChangee, titreDeLaRelance, valeursDuServeur, VueRelance, type EtapeRelance, type ValeursRelance } from "./relance-vue";
 import { longDate, longDateTime } from "@/lib/format";
 import { Bouton, BoutonLien } from "@/kit/bouton";
@@ -697,6 +697,7 @@ export function PanneauRelance({
   onRetourVu = () => {},
   etatDevis = "",
   onRetiree = () => {},
+  onReussi = () => {},
 }: {
   ouvert: boolean;
   onFermer: () => void;
@@ -710,6 +711,8 @@ export function PanneauRelance({
   etatDevis?: string;
   /** Un refus après coup (la phrase du serveur) : la page le garde pour le dire si la relance disparaît de la page relue. */
   onRetiree?: (refus: string) => void;
+  /** Un geste a réussi : un refus gardé pour la relecture (relance-retrait.ts) ne vaut plus rien. */
+  onReussi?: () => void;
 }) {
   const router = useRouter();
   const montrer = useMessage();
@@ -729,10 +732,13 @@ export function PanneauRelance({
   // La relance lue au début de la correction : si le serveur en apporte une autre pendant la saisie, on le dit avant d'écrire.
   const [base, setBase] = useState<string | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
+  // La relance retirée par un refus après coup (la phrase du serveur) : remise à zéro à chaque nouveau geste.
+  const [retiree, setRetiree] = useState<string | null>(null);
   const [enCours, demarrer] = useTransition();
 
   function setEtape(e: EtapeRelance) {
     setErreur(null);
+    setRetiree(null);
     if (retour) onRetourVu();
     if (e === "confirmer_envoi") {
       // Depuis la correction, la confirmation n'existe qu'avec une adresse bonne (celle qui est affichée).
@@ -749,12 +755,24 @@ export function PanneauRelance({
     setEtapeBrute(e);
   }
 
-  // Un refus après coup, quel que soit le geste (enregistrer, écarter, envoyer, « Oui, elle est partie », renvoyer) : la
-  // relance n'est plus à valider. La page se relit d'elle-même et dit pourquoi (d'après le devis relu, sinon la phrase du
-  // serveur sans « rechargez la page ») ; les autres refus se disent tels quels.
-  const [retiree, setRetiree] = useState<string | null>(null);
+  // Un refus, quel que soit le geste (enregistrer, écarter, envoyer, « Oui, elle est partie », renvoyer), selon ce qu'il dit
+  // de la relance (suiteDuRefus) :
+  //   - retirée (écartée, partie, introuvable) : la page se relit et dit pourquoi (d'après le devis relu, sinon la phrase du
+  //     serveur sans « rechargez la page ») ; le refus est gardé pour l'écran que la relecture remonte (onRetiree) ;
+  //   - elle peut rester (changée entre-temps, réservation refusée, plus en doute) : la page se relit et la phrase se dit
+  //     comme un refus ordinaire, jamais tenue pour un retrait ni gardée ; une saisie en cours reste à l'écran ;
+  //   - un autre refus : tel quel.
   function refuser(message: string) {
-    if (!relancePlusAValider(message)) return setErreur(message);
+    const suite = suiteDuRefus(message);
+    if (suite === "dire") return setErreur(message);
+    if (suite === "relire") {
+      setRetiree(null);
+      setErreur(phraseRelanceRetiree(etatDevis, message));
+      // Un second « Enregistrer » garde la saisie (la phrase l'a dit) : pas de seconde mise en garde « a changé entre-temps ».
+      setBase(null);
+      router.refresh();
+      return;
+    }
     setRetiree(message);
     setErreur(null);
     onRetiree(message);
@@ -763,6 +781,9 @@ export function PanneauRelance({
 
   function fin(r: Resultat | null, reussite: string) {
     if (r?.error) return refuser(r.error);
+    // Réussi : aucun refus gardé ne doit plus rouvrir « La relance n'a plus lieu d'être » après la relecture.
+    setRetiree(null);
+    onReussi();
     // Partie, écartée ou envoyée d'ici : plus de question à reposer au retour.
     oublierOuverture();
     if (retour) onRetourVu();
@@ -789,6 +810,7 @@ export function PanneauRelance({
     form.set("body", valeurs.texte);
     if (envoyer) form.set("intent", "send");
     setErreur(null);
+    setRetiree(null);
     demarrer(async () => {
       const r = await auReseau(() => saveFollowUp(relance.id, null, form), envoyer ? SANS_RESEAU_ENVOI : "Pas de réseau : rien n'a été enregistré. Réessayez.");
       if (envoyer) return fin(r, "La relance est partie.");
@@ -798,13 +820,17 @@ export function PanneauRelance({
       setEnregistre(cleDeLaRelance(gardees) === cleServeur ? null : { valeurs: gardees, avant: cleServeur });
       setBase(null);
       setEtapeBrute("lire");
+      onReussi();
       montrer("Relance corrigée : elle est gardée telle quelle.");
       router.refresh();
     });
   }
 
-  const geste = (action: () => Promise<Resultat | null>, reussite: string, coupure?: string) =>
+  const geste = (action: () => Promise<Resultat | null>, reussite: string, coupure?: string) => {
+    setErreur(null);
+    setRetiree(null);
     demarrer(async () => fin(await auReseau(action, coupure), reussite));
+  };
 
   return (
     <Panneau ouvert={ouvert} onFermer={onFermer} verrouille={enCours} titre={titreDeLaRelance(etape, relance.enSuspens)} intro={lues.destinataire ? `À ${lues.destinataire}` : undefined}>
