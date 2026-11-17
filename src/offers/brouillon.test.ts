@@ -549,3 +549,24 @@ test("lot 8 : « Ne pas l'envoyer » puis « Annuler » : la lettre retrouve son
   assert.ok((await reprendreBrouillon(fauxClient(partie), ID, "brouillon"))?.error);
   assert.equal(partie[0].status, "ignore");
 });
+
+test("relecture, point 3 : « La reprendre » refusée sur un chantier écarté pour cette entreprise (ou gardé seulement pour d'autres)", async () => {
+  const { reprendreBrouillon, CHANTIER_ECARTE } = await import("./brouillon");
+  const { clientLot } = await import("./client-lot-essai");
+  const lettre = { id: ID, project_id: "p1", company_id: "c1", status: "ignore", sent_at: null };
+  for (const [tri, refuse] of [
+    [[{ project_id: "p1", company_id: "c1", decision: "ecarter", cochees: [] }], true],
+    [[{ project_id: "p1", company_id: null, decision: "ecarter", cochees: [] }], true],
+    [[{ project_id: "p1", company_id: null, decision: "garder", cochees: ["c2"] }], true],
+    [[{ project_id: "p1", company_id: "c1", decision: "garder", cochees: [] }], false],
+    [[], false],
+  ] as [Record<string, unknown>[], boolean][]) {
+    const c = clientLot({ offer_drafts: [{ ...lettre }], project_company_triage: tri });
+    const r = await reprendreBrouillon(c as never, ID, "brouillon");
+    if (refuse) {
+      assert.deepEqual(r, { error: CHANTIER_ECARTE }, JSON.stringify(tri));
+      assert.equal(c.tables.offer_drafts[0].status, "ignore", "elle reste mise de côté");
+    } else assert.deepEqual(r, { message: "Lettre reprise." }, JSON.stringify(tri));
+  }
+  assert.equal(CHANTIER_ECARTE, "Ce chantier est écarté pour cette entreprise : gardez-le d'abord.");
+});

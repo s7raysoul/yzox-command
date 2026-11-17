@@ -9,6 +9,7 @@ import { LETTRE_CHANGEE_EDITEUR, memeInstant, type EtatLu } from "./etat-lu";
 import { dateEncorePrevue, relanceProposee } from "./relance";
 import { empreinteLettre } from "./empreinte";
 import { lirePieces } from "./pieces";
+import { decisionPour, type LigneTri } from "@/triage/decisions-lues";
 
 // Le cœur des actions de l'éditeur d'une offre (enregistrer, envoyer, écarter) et des deux gestes du bandeau (« Renvoyer »,
 // « Oui, il est parti »), sans Next : les actions serveur (projets/[id]/offre/actions.ts) les appellent puis revalident les
@@ -228,6 +229,8 @@ export async function ecarterBrouillon(supabase: Client, draftId: string): Promi
   return { error: refusEcarter(apres) ?? CHANGEE };
 }
 
+export const CHANTIER_ECARTE = "Ce chantier est écarté pour cette entreprise : gardez-le d'abord.";
+
 /**
  * Reprendre une lettre mise de côté (lot 8, point 6 : « Annuler » après « Ne pas l'envoyer ») : elle retrouve le statut qu'elle
  * avait (brouillon ou prête), seulement si elle est toujours mise de côté et n'est jamais partie. Rien ne part.
@@ -235,6 +238,14 @@ export async function ecarterBrouillon(supabase: Client, draftId: string): Promi
 export async function reprendreBrouillon(supabase: Client, draftId: string, statutAvant: string): Promise<Etat> {
   if (!UUID_RE.test(draftId)) return { error: "Brouillon introuvable." };
   const statut = statutAvant === "pret" ? "pret" : "brouillon";
+  // Le Tri a écarté ce chantier pour cette entreprise (ou ne l'a gardé que pour d'autres) : la lettre ne revient pas, sinon le
+  // rail la dirait « Gardé » contre la décision. Une lecture manquée : rien n'est repris.
+  const { data: lettre } = await supabase.from("offer_drafts").select("project_id, company_id").eq("id", draftId).maybeSingle();
+  if (!lettre) return { error: "Brouillon introuvable." };
+  const { data: tri, error: erreurTri } = await supabase.from("project_company_triage").select("project_id, company_id, decision, cochees").eq("project_id", lettre.project_id);
+  if (erreurTri) return { error: "Lecture de la décision impossible. Réessayez." };
+  const decision = decisionPour((tri ?? []) as LigneTri[], lettre.company_id)?.decision;
+  if (decision === "ecarter" || decision === "non_retenue") return { error: CHANTIER_ECARTE };
   const { data, error } = await supabase.from("offer_drafts").update({ status: statut }).eq("id", draftId).eq("status", "ignore").is("sent_at", null).select("id");
   if (error) return { error: "Impossible de reprendre cette lettre. Réessayez." };
   if (!data?.length) return { error: "Cette lettre n'est plus mise de côté : rechargez la page." };
