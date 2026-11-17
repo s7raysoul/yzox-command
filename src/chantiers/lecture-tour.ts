@@ -16,8 +16,12 @@ import type { ChoixEntreprises } from "./lecture";
 
 type Client = SupabaseClient<Database>;
 
-/** La fenêtre (jours) : celle de « Se termine bientôt » ; la base accepte de 0 à 60. */
-export const TOUR_JOURS_DEFAUT = 7;
+/**
+ * La fenêtre (jours) : ce qui ferme d'ici après-demain (décision du patron du 17.11.2026 ; 20261117500000, le défaut de la
+ * base). La même pour la lecture et pour « Oui, les écarter » (sinon l'empreinte ne correspond plus). « Se termine bientôt »
+ * (7 jours) est un autre sujet. La base accepte de 0 à 60.
+ */
+export const TOUR_JOURS_DEFAUT = 2;
 export const TOUR_JOURS_MAX = 60;
 /** Les lignes rendues : douze par défaut (maquette D) ; la base accepte de 0 à 100. */
 export const TOUR_LIMITE_DEFAUT = 12;

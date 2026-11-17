@@ -1941,6 +1941,9 @@ isOneToOne: true
 "jour_ou_nul":
 { Args: { "p_texte": string }; Returns: string
                            },
+"lettre_a_pu_partir":
+{ Args: { "p_channel": string,"p_exportee_le": string,"p_imprimee_le": string,"p_kind": string,"p_outcome": string,"p_ouverte_le": string,"p_send_error": string,"p_status": string }; Returns: boolean
+                           },
 "lettre_exportee":
 { Args: { "p_draft": string }; Returns: Json
                            },

@@ -1,7 +1,7 @@
 -- Défaire la migration 20261117500000_tour_relecture (lot 6), en une seule transaction : lettres_et_offres,
 -- tri_cibles_sous_note, tour_ensembles, chantiers_page, tour_du_jour et tri_annuler_gestes reprennent leur définition d'avant
--- (« Annuler » tout ou rien ; une lettre peut-être partie peut être écartée en bloc ; deposant dans toutes les listes) ;
--- lettre_peut_etre_partie et deposant_du_projet disparaissent ; puis la migration quitte supabase_migrations.schema_migrations.
+-- (« Annuler » tout ou rien ; une lettre qui a pu partir peut être écartée en bloc ; deposant dans toutes les listes ; la
+-- fenêtre du tour à 7 jours) ; lettre_peut_etre_partie, lettre_a_pu_partir et deposant_du_projet disparaissent ; puis la migration quitte supabase_migrations.schema_migrations.
 --
 -- Rien n'est perdu (des lectures). Ordre : d'abord (la plus récente), puis 20261117490000. Quand : à tout moment ; le code qui
 -- lit gestes_deja le trouve absent.
@@ -1052,6 +1052,7 @@ $function$;
 
 
 drop function public.deposant_du_projet(uuid);
+drop function public.lettre_a_pu_partir(text, text, text, text, timestamptz, text, timestamptz, timestamptz);
 drop function public.lettre_peut_etre_partie(text, text, text, text, timestamptz, text);
 
 delete from supabase_migrations.schema_migrations where version = '20261117500000';

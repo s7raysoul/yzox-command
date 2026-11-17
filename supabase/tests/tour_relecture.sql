@@ -87,6 +87,68 @@ do $$ begin
   delete from public.offer_drafts where id = '00000000-0000-4000-8000-0000000d80d1';
 end; $$;
 
+-- Imprimée, ou exportée en Word (elle a pu être postée) : jamais écartée en bloc non plus (lettre_a_pu_partir) ; mais pas
+-- « Est-elle partie ? » (une lettre imprimée a son propre parcours).
+do $$
+declare
+  t constant uuid := '00000000-0000-4000-8000-00000000d8a0';
+  x2 constant uuid := '00000000-0000-4000-8000-0000000d8002';
+  x6 constant uuid := '00000000-0000-4000-8000-0000000d8006';
+begin
+  assert (select e.groupe from public.tour_ensembles(array[t], 7) e where e.project_id = x2) = 'mal_note', 'X2 mal noté';
+  assert (select e.groupe from public.tour_ensembles(array[t], 7) e where e.project_id = x6) = 'mal_note', 'X6 mal noté';
+  reset role;
+  insert into public.offer_drafts (id, project_id, company_id, kind, status, content, channel, lettre_imprimee_le) values
+    ('00000000-0000-4000-8000-0000000d80d4', x2, t, 'prise_de_contact', 'pret', '{"email_subject": "[Essai]", "email_body": "[Essai]"}', 'courrier', now());
+  insert into public.offer_drafts (id, project_id, company_id, kind, status, content, channel, exportee_le) values
+    ('00000000-0000-4000-8000-0000000d80d5', x6, t, 'prise_de_contact', 'brouillon', '{"email_subject": "[Essai]", "email_body": "[Essai]"}', 'courrier', now());
+  set local role authenticated;
+  assert (select e.groupe from public.tour_ensembles(array[t], 7) e where e.project_id = x2) = 'bon', 'X2 imprimée : une carte';
+  assert (select e.groupe from public.tour_ensembles(array[t], 7) e where e.project_id = x6) = 'bon', 'X6 exportée : une carte';
+  assert x2 not in (select pg_temp.cibles_sous_note(t, 3)) and x6 not in (select pg_temp.cibles_sous_note(t, 3)), 'ni sous une note';
+  assert not exists (select 1 from public.lettres_et_offres(array[t]) l where l.draft_id in ('00000000-0000-4000-8000-0000000d80d4', '00000000-0000-4000-8000-0000000d80d5')
+                     and l.famille = 'est_elle_partie'), 'pas « Est-elle partie ? »';
+  assert public.lettre_a_pu_partir('prise_de_contact', null, 'pret', 'courrier', null, null, now(), null)
+     and public.lettre_a_pu_partir('offre', null, 'pret', null, null, null, null, now())
+     and public.lettre_a_pu_partir('prise_de_contact', null, 'pret', 'email', now(), null, null, null)
+     and not public.lettre_a_pu_partir('prise_de_contact', null, 'pret', 'courrier', null, null, null, null), 'lettre_a_pu_partir';
+  reset role;
+  delete from public.offer_drafts where id in ('00000000-0000-4000-8000-0000000d80d4', '00000000-0000-4000-8000-0000000d80d5');
+  set local role authenticated;
+end;
+$$;
+select set_config('request.jwt.claims', '{"sub":"e5c10000-0000-4000-8000-00000000d801","role":"authenticated"}', true) \g /dev/null
+
+-- 4. La fenêtre du tour : d'ici après-demain (2 jours, le défaut). Un appel d'offres à rendre après-demain à 16 h y est ;
+-- après-demain à minuit (24 h, compté pour après-demain : jour_limite) aussi ; dans trois jours à 10 h, non. Une enquête qui
+-- finit après-demain y est ; dans trois jours, non.
+reset role;
+insert into public.projects (id, source, source_ref, kind, canton, commune, title, inquiry_end, offer_deadline, published_on, created_at)
+select ('00000000-0000-4000-8000-0000000d801' || x.n)::uuid, x.src, '[Essai] fenêtre ' || x.n, x.kind, 'VD', 'Nyon', '[Essai] fenêtre ' || x.n,
+  case when x.kind = 'enquete' then (now() at time zone 'Europe/Zurich')::date + x.j end,
+  case when x.kind = 'appel_offres' then ((now() at time zone 'Europe/Zurich')::date + x.j + x.h) at time zone 'Europe/Zurich' end,
+  (now() at time zone 'Europe/Zurich')::date - 3, now() - interval '3 days'
+from (values ('1', 'simap', 'appel_offres', 2, time '16:00'), ('2', 'simap', 'appel_offres', 3, time '00:00'),
+             ('3', 'simap', 'appel_offres', 3, time '10:00'), ('4', 'vd_camac', 'enquete', 2, time '00:00'),
+             ('5', 'vd_camac', 'enquete', 3, time '00:00')) x(n, src, kind, j, h);
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"e5c10000-0000-4000-8000-00000000d801","role":"authenticated"}', true) \g /dev/null
+do $$
+declare
+  t constant uuid := '00000000-0000-4000-8000-00000000d8a0';
+  dans text[] := array(select right(e.project_id::text, 1) from public.tour_ensembles(array[t]) e
+                       where e.project_id::text like '00000000-0000-4000-8000-0000000d801_' and e.groupe is not null order by 1);
+begin
+  assert dans = array['1', '2', '4'], format('fenêtre de 2 jours : %s', dans);
+  -- Le défaut est le même partout : la lecture, et ce que le geste compare.
+  assert public.tour_du_jour(array[t]) - 'lignes' - 'mal_notes' = public.tour_du_jour(array[t], 2) - 'lignes' - 'mal_notes', 'défaut 2';
+  assert (public.tour_du_jour(array[t], 2, 0) -> 'mal_notes') = (public.tour_du_jour(array[t], p_limite => 0) -> 'mal_notes'), 'mal notés, défaut 2';
+  -- « Se termine bientôt » (fin_proche, 7 jours) ne change pas : l'appel d'offres de dans trois jours y est.
+  assert exists (select 1 from jsonb_array_elements(public.chantiers_page(array[t], 'fin_proche', 500, 0, null, null, false) -> 'lignes') l
+                 where l ->> 'project_id' = '00000000-0000-4000-8000-0000000d8013'), 'fin_proche : 7 jours';
+end;
+$$;
+
 -- 1. « Annuler » partiel : un geste par entreprise (T et U) ; l'un est défait ailleurs avant « Annuler » : l'autre est défait,
 -- le premier compte comme déjà défait. Puis tout s'arrête devant une offre déposée depuis.
 create temporary table avant_ecart as select

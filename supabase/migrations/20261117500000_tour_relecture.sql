@@ -6,15 +6,24 @@
 --    n'est défait : un droit (42501), une offre déposée depuis (55000 : défaire ferait mentir le dépôt), une décision de
 --    l'ancien Tri (22023). Rend aussi deja (lignes déjà défaites ou reprises), gestes_annules et gestes_deja (« 4 écarts
 --    annulés, 1 l'était déjà »).
--- 2. Une lettre peut-être partie n'est jamais écartée en bloc. La règle de « Est-elle partie ? » de lettres_et_offres (une
---    lettre ouverte dans la messagerie pour un e-mail, ou dont l'envoi n'est pas confirmé) passe dans
---    lettre_peut_etre_partie, que lisent lettres_et_offres (même résultat qu'avant), tri_cibles_sous_note (l'écart sous une
---    note, son compte et son empreinte : tri_compter_sous_note, tri_ecarter_sous_note) et tour_ensembles (la carte groupée
---    du tour, son nombre et son empreinte : tour_du_jour, tri_ecarter_mal_notes). Un tel chantier sort de ces ensembles et
---    reste à décider un par un (dans le tour : une carte, avec les bons).
+-- 2. Une lettre qui a pu partir n'est jamais écartée en bloc (décision du patron du 17.11.2026). Deux règles, la seconde
+--    s'appuyant sur la première :
+--      lettre_peut_etre_partie : la règle de « Est-elle partie ? » de lettres_et_offres (une lettre ouverte dans la
+--        messagerie pour un e-mail sans être notée partie, ou dont l'envoi n'est pas confirmé), lue par lettres_et_offres
+--        (même résultat qu'avant : une lettre imprimée a son propre parcours, « à imprimer », « C'est posté ») ;
+--      lettre_a_pu_partir : peut-être partie, ou imprimée (lettre_imprimee_le), ou exportée en Word (exportee_le) : elle a
+--        pu être postée. Lue par tri_cibles_sous_note (l'écart sous une note, son compte et son empreinte :
+--        tri_compter_sous_note, tri_ecarter_sous_note) et tour_ensembles (la carte groupée du tour, son nombre et son
+--        empreinte : tour_du_jour, tri_ecarter_mal_notes). Un tel chantier sort de ces ensembles et reste à décider un par un
+--        (dans le tour : une carte, avec les bons).
 -- 3. Qui a déposé ne transite plus que par le tour. chantiers_page ne rend plus deposant ni deposant_qualite (dans aucune
 --    liste) ; tour_du_jour les ajoute à ses lignes (les bons et la carte groupée), par deposant_du_projet (la règle de
 --    20261117420000, inchangée).
+-- 4. La fenêtre du tour passe à 2 jours (décision du patron du 17.11.2026 : « ce qui ferme d'ici après-demain ») : le défaut de
+--    p_jours de tour_du_jour et tour_ensembles devient 2 (tri_ecarter_mal_notes n'a pas de défaut : le code passe la même
+--    valeur que pour la lecture, TOUR_JOURS_DEFAUT). Aujourd'hui, demain et après-demain (Zurich) : le jour limite d'un appel
+--    d'offres (jour_limite : un délai à minuit compte pour la veille), le jour de fin d'une enquête. « Se termine bientôt »
+--    (fin_proche, 7 jours) ne change pas.
 --
 -- Aucune donnée écrite. Défaire : docs/defaire/20261117500000_tour_relecture.sql.
 
@@ -34,6 +43,22 @@ as $$
 $$;
 revoke execute on function public.lettre_peut_etre_partie(text, text, text, text, timestamptz, text) from public, anon;
 grant execute on function public.lettre_peut_etre_partie(text, text, text, text, timestamptz, text) to authenticated, service_role;
+
+create function public.lettre_a_pu_partir(
+  p_kind text, p_outcome text, p_status text, p_channel text, p_ouverte_le timestamptz, p_send_error text,
+  p_imprimee_le timestamptz, p_exportee_le timestamptz
+)
+returns boolean
+language sql
+immutable
+set search_path = ''
+as $$
+  -- Pour l'écart en bloc : peut-être partie (« Est-elle partie ? »), ou imprimée, ou exportée en Word (elle a pu être postée).
+  select public.lettre_peut_etre_partie(p_kind, p_outcome, p_status, p_channel, p_ouverte_le, p_send_error)
+    or p_imprimee_le is not null or p_exportee_le is not null;
+$$;
+revoke execute on function public.lettre_a_pu_partir(text, text, text, text, timestamptz, text, timestamptz, timestamptz) from public, anon;
+grant execute on function public.lettre_a_pu_partir(text, text, text, text, timestamptz, text, timestamptz, timestamptz) to authenticated, service_role;
 
 create function public.deposant_du_projet(p_project uuid)
 returns jsonb
@@ -363,13 +388,13 @@ AS $function$
   where n.company_id = p_entreprise
     and n.project_id = any (array(select f.project_id from public.nouveaux_par_entreprise f where f.company_id = p_entreprise))
     and n.note < p_note
-    -- 20261117500000 : un chantier dont une lettre de l'entreprise est peut-être partie ne s'écarte jamais en bloc (la règle de
-    -- « Est-elle partie ? », lettre_peut_etre_partie) : il reste à décider un par un.
+    -- 20261117500000 : un chantier dont une lettre de l'entreprise a pu partir (peut-être partie, imprimée ou exportée en
+    -- Word : lettre_a_pu_partir) ne s'écarte jamais en bloc : il reste à décider un par un.
     and not exists (select 1 from public.offer_drafts od where od.project_id = n.project_id and od.company_id = p_entreprise
-                    and public.lettre_peut_etre_partie(od.kind, od.outcome, od.status, od.channel, od.ouverte_messagerie_le, od.send_error));
+                    and public.lettre_a_pu_partir(od.kind, od.outcome, od.status, od.channel, od.ouverte_messagerie_le, od.send_error, od.lettre_imprimee_le, od.exportee_le));
 $function$;
 
-CREATE OR REPLACE FUNCTION public.tour_ensembles(p_companies uuid[] DEFAULT NULL::uuid[], p_jours integer DEFAULT 7)
+CREATE OR REPLACE FUNCTION public.tour_ensembles(p_companies uuid[] DEFAULT NULL::uuid[], p_jours integer DEFAULT 2)
  RETURNS TABLE(cle text, project_id uuid, listes text[], groupe text, rang bigint, note_tri integer, note_max integer, sans_note boolean, entreprises uuid[], empreinte text)
  LANGUAGE sql
  STABLE
@@ -417,10 +442,10 @@ AS $function$
     select p.project_id,
       max(p.note) as note_max,
       bool_or(p.note is null) as non_juge,
-      -- 20261117500000 : une lettre peut-être partie (la règle de « Est-elle partie ? ») d'une entreprise du choix : le chantier
-      -- ne va jamais dans la carte groupée (il reste une carte, à décider un par un).
+      -- 20261117500000 : une lettre d'une entreprise du choix qui a pu partir (lettre_a_pu_partir) : le chantier ne va jamais
+      -- dans la carte groupée (il reste une carte, à décider un par un).
       bool_or(exists (select 1 from public.offer_drafts od where od.project_id = p.project_id and od.company_id = p.company_id
-                      and public.lettre_peut_etre_partie(od.kind, od.outcome, od.status, od.channel, od.ouverte_messagerie_le, od.send_error))) as peut_etre_partie,
+                      and public.lettre_a_pu_partir(od.kind, od.outcome, od.status, od.channel, od.ouverte_messagerie_le, od.send_error, od.lettre_imprimee_le, od.exportee_le))) as peut_etre_partie,
       array_agg(p.company_id order by p.company_id) as entreprises,
       -- Ce que le geste écrirait : l'entreprise, sa note, ses lettres et offres pas parties (l'empreinte).
       string_agg(p.company_id::text || '=' || coalesce(p.note::text, '') || '=' || coalesce((
@@ -969,7 +994,7 @@ begin
 end;
 $function$;
 
-CREATE OR REPLACE FUNCTION public.tour_du_jour(p_companies uuid[] DEFAULT NULL::uuid[], p_jours integer DEFAULT 7, p_limite integer DEFAULT 12, p_decalage integer DEFAULT 0, p_limite_mal_notes integer DEFAULT 50)
+CREATE OR REPLACE FUNCTION public.tour_du_jour(p_companies uuid[] DEFAULT NULL::uuid[], p_jours integer DEFAULT 2, p_limite integer DEFAULT 12, p_decalage integer DEFAULT 0, p_limite_mal_notes integer DEFAULT 50)
  RETURNS jsonb
  LANGUAGE plpgsql
  STABLE

@@ -157,8 +157,8 @@ begin
   assert (select l ? 'deposant' from jsonb_array_elements(pour_t -> 'mal_notes' -> 'lignes') l where l ->> 'cle' = m), 'carte groupée : deposant';
 
   -- 3. Le plafond et le total ; p_limite = 0 : le total seul.
-  assert jsonb_array_length(public.tour_du_jour(null) -> 'lignes') = least(12, (tout ->> 'total')::int), 'douze au plus';
-  assert (public.tour_du_jour(null) ->> 'total') = (tout ->> 'total'), 'même total sous le plafond';
+  assert jsonb_array_length(public.tour_du_jour(null, 7) -> 'lignes') = least(12, (tout ->> 'total')::int), 'douze au plus';
+  assert (public.tour_du_jour(null, 7) ->> 'total') = (tout ->> 'total'), 'même total sous le plafond';
   assert (public.tour_du_jour(null, 7, 0) - 'mal_notes' - 'suite') = (tout - 'lignes' - 'mal_notes' - 'suite') || jsonb_build_object('lignes', '[]'::jsonb),
     'p_limite 0 : les nombres seuls';
   assert (pour_t ->> 'total')::int <= 100 and jsonb_array_length(pour_t -> 'lignes') = (pour_t ->> 'total')::int
