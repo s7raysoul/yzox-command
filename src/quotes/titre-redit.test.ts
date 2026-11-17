@@ -17,6 +17,6 @@ test("le tableau des devis et la page d'un devis ne montrent pas le client deux 
   const lire = (chemin: string) => readFileSync(fileURLToPath(new URL(chemin, import.meta.url)), "utf8");
   // Les listes : la colonne « Chantier » vient de la lecture (chantierDuDevis, qui écarte déjà un titre redisant le client).
   assert.match(lire("../app/(app)/(coque)/chantiers/listes.tsx"), /\{l\.client \? \(l\.chantier \?\? ""\) : ""\}/);
-  // La page d'un devis : un titre qui redit le client se dit « Chantier au nom du client » (il existe : le PDF l'imprime).
-  assert.match(lire("../app/(app)/(plein-ecran)/chantiers/devis/[quoteId]/ecran-devis.tsx"), /titreReditLeClient\(titre, client\.nom\) \|\| titreReditLeClient\(titre, nomLu\) \? "Chantier au nom du client"/);
+  // La page d'un devis : la même règle que chez le client (chantierEcrit) ; sans chantier indiqué, la carte le dit au patron.
+  assert.match(lire("../app/(app)/(plein-ecran)/chantiers/devis/[quoteId]/ecran-devis.tsx"), /const ecrit = chantierEcrit\(titre, client\.nom\);/);
 });

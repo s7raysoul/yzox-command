@@ -371,8 +371,16 @@ test("le refus d'un prix trop élevé s'affiche sous le champ du prix", () => {
   assert.match(poste, /\{refusDuPrix\(poste\) && \(\n\s*<p id="poste-prix-refus" role="alert"[^>]*>\n\s*\{refusDuPrix\(poste\)\}/);
 });
 
-test("un chantier nommé comme le client : « Chantier au nom du client », jamais « Chantier à indiquer » (le titre existe, le PDF l'imprime)", () => {
-  assert.match(ecran, /\{!titre\.trim\(\) \? "Chantier à indiquer" : titreReditLeClient\(titre, client\.nom\) \|\| titreReditLeClient\(titre, nomLu\) \? "Chantier au nom du client" : titre\.trim\(\)\}/);
+test("le chantier : la règle de ce que lit le client (chantierEcrit) ; sans chantier indiqué, la carte dit qu'il n'en lira pas", async () => {
+  const { chantierEcrit } = await import("@/quotes/chantier-ecrit");
+  const { LE_CLIENT_NE_LIRA_PAS } = await import("./cle");
+  assert.equal(chantierEcrit("[Essai] Marie Exemple", "[Essai] Marie Exemple"), null);
+  assert.equal(chantierEcrit("Villa Dupont, Pully", "[Essai] Marie Exemple"), "Villa Dupont, Pully");
+  assert.match(ecran, /const ecrit = chantierEcrit\(titre, client\.nom\);/);
+  assert.match(ecran, /Pas de chantier indiqué<\/span>\n\s*<span className="block text-second text-encre-2">\{LE_CLIENT_NE_LIRA_PAS\}/);
+  assert.match(LE_CLIENT_NE_LIRA_PAS, /^Le client ne lira pas de ligne « Chantier »\./);
+  assert.doesNotMatch(ecran, /Chantier au nom du client|"Chantier à indiquer"/);
+  assert.match(ecran, /const lieu = devis\.projet\?\.commune \?\? devis\.projet\?\.titre \?\? \(nomLu \? chantierEcrit\(titre, client\.nom\) : null\);/);
 });
 
 test("retouches de l'ergonome : phrases du patron, 44 px, unité reprise dite, option en gris, plus de « Facture d'acompte »", () => {

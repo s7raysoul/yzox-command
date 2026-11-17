@@ -23,12 +23,12 @@ import { Option, OptionLien, Panneau } from "@/kit/panneau";
 import { Pastille } from "@/kit/pastille";
 import { Repli } from "@/kit/repli";
 import { nomDuClient } from "@/quotes/ecriture";
-import { titreReditLeClient } from "@/quotes/titre-redit";
+import { chantierEcrit } from "@/quotes/chantier-ecrit";
 import { lienTelephone, MOT_CORRIGE, motEnvoiAConfirmer, MOTS_ETAT, phrasePerdu, remarqueLisible } from "@/quotes/etat-devis";
 import type { EtatDuDevis as EtatDevis } from "@/quotes/par-etat";
 import { enregistrerLeDevis } from "./actions";
 import { lienDuDevis } from "@/quotes/lien-du-devis";
-import { LECTURE_EN_COURS, lignePdf, repriseDeLEnvoi, retourDuDevis, vueDEnvoi } from "./cle";
+import { LE_CLIENT_NE_LIRA_PAS, LECTURE_EN_COURS, lignePdf, repriseDeLEnvoi, retourDuDevis, vueDEnvoi } from "./cle";
 import { doitRelire, Enregistreur, type EtatEnregistrement } from "./enregistreur";
 import { depuisLaProposition, remplirLEmail, type Proposition, type SaisieEmail } from "./email-propose";
 import { PanneauPoste } from "./panneau-poste";
@@ -503,7 +503,7 @@ export function EcranDevis({
   const nomClient = nomLu || titre.trim() || "Devis";
   // Sous le nom : la commune du chantier (le titre de l'avis est une phrase entière), sinon le chantier tapé.
   // Un chantier qui reprend le nom du client (devis créé sans chantier) ne se répète pas sous le nom.
-  const lieu = devis.projet?.commune ?? devis.projet?.titre ?? (nomLu && ![nomLu, client.nom.trim()].includes(titre.trim()) ? titre.trim() || null : null);
+  const lieu = devis.projet?.commune ?? devis.projet?.titre ?? (nomLu ? chantierEcrit(titre, client.nom) : null);
   const ouvertPoste = ouvert ? postes.find((p) => p.cle === ouvert.cle) ?? null : null;
   const rangOuvert = ouvertPoste ? postes.indexOf(ouvertPoste) + 1 : 0;
   const enregistreTout = enregistrement.sorte === "enregistre" && aEnregistrer(postes, client, titre).photo === photo;
@@ -783,12 +783,33 @@ export function EcranDevis({
                 <ChevronRight aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2" />
               </a>
             ) : (
-              <p className="flex min-h-14 items-center gap-3.5 border-t border-filet px-[18px] py-2.5 text-courant">
-                <MapPin aria-hidden className="size-[22px] shrink-0 stroke-2 text-encre-2" />
-                {/* Un titre qui redit le client n'est pas montré deux fois ; il existe pourtant (le PDF l'imprime) : on ne demande
-                    pas d'indiquer un chantier, on dit qu'il porte le nom du client. « Chantier à indiquer » seulement sans titre. */}
-                {!titre.trim() ? "Chantier à indiquer" : titreReditLeClient(titre, client.nom) || titreReditLeClient(titre, nomLu) ? "Chantier au nom du client" : titre.trim()}
-              </p>
+              // Le chantier tel que le client le lira (chantierEcrit : la règle du PDF, de l'Excel, de sa page et de l'e-mail). Sans
+              // chantier indiqué (le titre ne fait que redire le client), il n'en lira pas : on le dit, et on propose d'en indiquer un.
+              (() => {
+                const ecrit = chantierEcrit(titre, client.nom);
+                if (ecrit)
+                  return (
+                    <p className="flex min-h-14 items-center gap-3.5 border-t border-filet px-[18px] py-2.5 text-courant">
+                      <MapPin aria-hidden className="size-[22px] shrink-0 stroke-2 text-encre-2" />
+                      {ecrit}
+                    </p>
+                  );
+                return (
+                  <button
+                    type="button"
+                    disabled={verrouille}
+                    onClick={() => modifier(() => setPanneau("client"))}
+                    className="flex min-h-14 w-full items-start gap-3.5 border-t border-filet px-[18px] py-2.5 text-left enabled:hover:bg-carte-2/60"
+                  >
+                    <MapPin aria-hidden className="mt-0.5 size-[22px] shrink-0 stroke-2 text-encre-2" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-courant font-semibold">Pas de chantier indiqué</span>
+                      <span className="block text-second text-encre-2">{LE_CLIENT_NE_LIRA_PAS}</span>
+                    </span>
+                    {!verrouille && <span className="shrink-0 self-center text-second font-bold text-action-texte">Indiquer</span>}
+                  </button>
+                );
+              })()
             )}
             <LieuDesTravaux devis={devis} verrouille={verrouille} />
             <AutresEntreprises devis={devis} />

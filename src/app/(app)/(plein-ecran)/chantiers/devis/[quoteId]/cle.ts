@@ -72,3 +72,6 @@ export function vueDEnvoi(o: { renvoi: boolean; dernierEnvoi: string | null; exp
   if (o.renvoi && o.dernierEnvoi === "main_propre") return "main_propre";
   return email ? "email" : "maniere";
 }
+
+/** Sans chantier indiqué (chantierEcrit nul), la carte du client le dit au patron : rien ne s'écrira chez le client. */
+export const LE_CLIENT_NE_LIRA_PAS = "Le client ne lira pas de ligne « Chantier ». Touchez pour en indiquer un.";
