@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { createElement, type ReactElement } from "react";
 import { renderToString } from "react-dom/server";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { MessagesProvider } from "@/kit/message";
 import { RelanceEnSuspens, RelanceProposee, type RelanceVue } from "./relance-proposee";
+import { gesteDeLaRelance, messageApres } from "./relance-gestes";
 
 // La relance proposée d'une lettre ou d'une offre (lot 8, point 2), dessinée sans navigateur : rien n'est appelé, rien ne part.
 
@@ -57,11 +57,17 @@ test("relance dont l'envoi n'est pas confirmé : « Oui, elle est partie » et �
   assert.ok(enCours.includes("envoi en cours"));
 });
 
-test("l'offre et la lettre montrent la même relance proposée", () => {
-  const offre = readFileSync("src/app/(app)/(plein-ecran)/chantiers/[id]/offre/[companyId]/ecran-offre.tsx", "utf8");
-  assert.match(offre, /<RelanceProposee draftId=\{d\.draftId\} relance=\{d\.relance\}/);
-  const page = readFileSync("src/app/(app)/(plein-ecran)/chantiers/[id]/offre/[companyId]/page.tsx", "utf8");
-  assert.match(page, /await lireRelanceProposee\(draft\.id/);
-  const lettre = readFileSync("src/app/(app)/(plein-ecran)/chantiers/[id]/lettre/[companyId]/ecran-lettre.tsx", "utf8");
-  assert.match(lettre, /<RelanceProposee draftId=\{d\.draftId\} relance=\{d\.relance\} \/>/);
+test("relance : le geste proposé selon ce que l'écran sait (envoi réglé, messagerie, crochet, partie par la poste)", () => {
+  assert.equal(gesteDeLaRelance(base), "envoyer");
+  assert.equal(gesteDeLaRelance({ ...base, direct: null, lienMessagerie: { href: "mailto:x", copyText: null } }), "messagerie");
+  assert.equal(gesteDeLaRelance({ ...base, direct: null, lienMessagerie: null }), "crochets");
+  assert.equal(gesteDeLaRelance({ ...base, parEmail: false }), "pas_par_email");
+});
+
+test("relance : un refus du serveur arrive tel quel à l'endroit du geste, jamais remplacé par la réussite", () => {
+  for (const refus of ["Cette relance n'est plus proposée : rechargez la page.", "Ce chantier est signé : il n'y a plus de relance à envoyer."]) {
+    assert.deepEqual(messageApres({ error: refus }, "Pas de relance : elle est écartée."), { texte: refus, erreur: true });
+  }
+  assert.deepEqual(messageApres({ message: "Relance envoyée à x." }, "La relance est partie."), { texte: "Relance envoyée à x.", erreur: false });
+  assert.deepEqual(messageApres(null, "Relance notée partie."), { texte: "Relance notée partie.", erreur: false });
 });

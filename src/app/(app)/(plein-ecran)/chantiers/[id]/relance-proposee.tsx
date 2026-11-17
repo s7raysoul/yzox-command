@@ -10,6 +10,7 @@ import { useMessage } from "@/kit/message";
 import { Panneau } from "@/kit/panneau";
 import { ignoreFollowUp, markFollowUpSent, saveFollowUp } from "@/app/(app)/(coque)/a-valider/followup-actions";
 import { relancerLettre } from "@/app/(app)/_lettres/actions";
+import { gesteDeLaRelance, messageApres } from "./relance-gestes";
 
 // La relance proposée d'une lettre ou d'une offre partie par e-mail (lot 8, point 2), partagée par les deux écrans : elle se lit,
 // se corrige, part d'ici sur un geste confirmé (relancerLettre, réservée avant l'e-mail : jamais deux fois) ou par la
@@ -115,7 +116,7 @@ export function RelanceProposee({ draftId, relance: r, className = "mx-3 mt-3 lg
   const [ecarter, setEcarter] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  const refusee = r.parEmail && !r.direct && !r.lienMessagerie;
+  const geste = gesteDeLaRelance(r);
 
   function enregistrer() {
     const form = new FormData();
@@ -146,8 +147,8 @@ export function RelanceProposee({ draftId, relance: r, className = "mx-3 mt-3 lg
         res = { error: "La réponse n'est pas arrivée : regardez dans « Envoyés » de votre messagerie avant de renvoyer." };
       }
       setConfirmer(false);
-      const e = res && "error" in res ? res.error : undefined;
-      montrer(e ?? ((res && "message" in res && res.message) || "La relance est partie."), e ? { duree: 8000 } : undefined);
+      const m = messageApres(res as { error?: string; message?: string } | null, "La relance est partie.");
+      montrer(m.texte, m.erreur ? { duree: 8000 } : undefined);
       router.refresh();
     });
   }
@@ -162,7 +163,8 @@ export function RelanceProposee({ draftId, relance: r, className = "mx-3 mt-3 lg
         res = { error: "Pas de réseau : rien n'a changé. Réessayez." };
       }
       setEcarter(false);
-      montrer(res?.error ?? "Pas de relance : elle est écartée.", res?.error ? { duree: 8000 } : undefined);
+      const m = messageApres(res, "Pas de relance : elle est écartée.");
+      montrer(m.texte, m.erreur ? { duree: 8000 } : undefined);
       router.refresh();
     });
   }
@@ -176,7 +178,8 @@ export function RelanceProposee({ draftId, relance: r, className = "mx-3 mt-3 lg
         res = { error: "Pas de réseau : rien n'a été noté. Réessayez." };
       }
       setPartie(false);
-      montrer(res?.error ?? "Relance notée partie.", res?.error ? { duree: 8000 } : undefined);
+      const m = messageApres(res, "Relance notée partie.");
+      montrer(m.texte, m.erreur ? { duree: 8000 } : undefined);
       router.refresh();
     });
   }
@@ -231,17 +234,17 @@ export function RelanceProposee({ draftId, relance: r, className = "mx-3 mt-3 lg
           </div>
           {/* Sur ordinateur, les gestes côte à côte et à leur taille : pas un bouton étiré sur toute la page de l'offre. */}
           <div className="flex flex-col gap-1 px-3.5 pb-3.5 lg:flex-row lg:flex-wrap lg:items-center lg:gap-x-3">
-            {!r.parEmail ? (
+            {geste === "pas_par_email" ? (
               <p className="rounded-tuile bg-carte-2 px-4 py-3 text-courant">{r.raison}</p>
-            ) : refusee ? (
+            ) : geste === "crochets" ? (
               <p className="rounded-tuile bg-presse-fond px-4 py-3 text-courant font-semibold text-presse">
                 Il reste un passage entre crochets dans la relance : corrigez son texte avant de l&apos;envoyer.
               </p>
-            ) : r.direct ? (
+            ) : geste === "envoyer" ? (
               <Bouton large icone={Send} onClick={() => setConfirmer(true)} className="lg:w-auto lg:min-w-72">
                 Envoyer la relance
               </Bouton>
-            ) : r.lienMessagerie ? (
+            ) : geste === "messagerie" && r.lienMessagerie ? (
               <>
                 <a
                   href={r.lienMessagerie.href}
