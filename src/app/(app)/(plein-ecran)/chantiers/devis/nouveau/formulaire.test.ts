@@ -18,7 +18,7 @@ test("« Partir des plans » sur place : le dépôt, puis un seul geste qui cré
   const page = readFileSync(fileURLToPath(new URL("./page.tsx", import.meta.url)), "utf8");
   // Plus de renvoi vers l'ancien formulaire.
   assert.doesNotMatch(formulaire, /\/devis\/nouveau/);
-  assert.match(formulaire, /onClick=\{\(\) => setAvecPlans\(true\)\}[^>]*>\n\s*Partir des plans/);
+  assert.match(formulaire, /onClick=\{ouvrirLesPlans\}[^>]*>\n\s*Partir des plans/);
   // Le bouton dit ce qu'il fait et se verrouille au premier appui (UnSeulDepart).
   assert.match(formulaire, /"Créer le devis et lancer la lecture"/);
   assert.match(formulaire, /disabled=\{depart\.enRoute \|\| etape !== null\}/);
@@ -30,11 +30,23 @@ test("« Partir des plans » sur place : le dépôt, puis un seul geste qui cré
   assert.match(formulaire, /router\.replace\(r\.lien \?\? lienDuDevis\(r\.quoteIds\[0\]\)\);\n\s*return "cree";/);
   // Depuis un chantier : le plan publié et les plans du dossier, comme l'ancien écran ; ?plans=1 ouvre le dépôt.
   assert.match(page, /const planPublie = projet \? hasPublishedPlan\(projet\) : false;/);
-  assert.match(page, /plans=\{\{ ouvert: un\(q\.plans\) === "1", publie: planPublie, dossier: plansDuDossier/);
+  assert.match(page, /plans=\{\{\n\s*ouvert: un\(q\.plans\) === "1",\n\s*publie: planPublie,\n\s*dossier: plansDuDossier,/);
 });
 
 test("la fiche de l'entreprise mène à Chantiers › Devis pour cette entreprise, jamais à l'ancienne liste des devis", () => {
   const fiche = readFileSync(fileURLToPath(new URL("../../../entreprises/[id]/page.tsx", import.meta.url)), "utf8");
   assert.match(fiche, /href=\{`\/chantiers\?etape=devis&entreprise=\$\{company\.id\}`\}/);
   assert.doesNotMatch(fiche, /href=\{`\/entreprises\/\$\{company\.id\}\/devis`\}/);
+});
+
+test("partir des plans : une entreprise sans prix est grisée d'avance, avec sa raison et le lien vers ses prix", () => {
+  const page = readFileSync(fileURLToPath(new URL("./page.tsx", import.meta.url)), "utf8");
+  assert.match(page, /sansPrix: avecPrix\.filter\(\(c\) => !c\.priced\)\.map\(\(c\) => c\.id\)/);
+  assert.match(formulaire, /const griseePourLesPlans = \(id: string\) => avecPlans && sansPrix\.has\(id\);/);
+  assert.match(formulaire, /if \(griseePourLesPlans\(id\)\) return;/);
+  assert.match(formulaire, /aria-disabled=\{griseePourLesPlans\(e\.id\) \|\| undefined\}/);
+  assert.match(formulaire, /<a href=\{`\/entreprises\/\$\{e\.id\}\/prix`\}/);
+  assert.match(formulaire, /: la lecture des plans a besoin de sa bibliothèque\./);
+  // Ouvrir les plans décoche une entreprise sans prix déjà cochée.
+  assert.match(formulaire, /setChoisies\(\(c\) => c\.filter\(\(id\) => !sansPrix\.has\(id\)\)\);/);
 });

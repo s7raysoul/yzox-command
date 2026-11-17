@@ -45,11 +45,11 @@ export function FormulaireNouveauDevis({
   /** Depuis la fiche d'un client (?client=) : le client du carnet, déjà choisi. */
   fiche: FicheChoisie | null;
   /** « Partir des plans » : ouvert d'office (?plans=1), le plan publié du chantier, les plans de son dossier, les travaux. */
-  plans?: { ouvert: boolean; publie: boolean; dossier: PlanDuDossier[]; description: string };
+  plans?: { ouvert: boolean; publie: boolean; dossier: PlanDuDossier[]; description: string; sansPrix?: string[] };
 }) {
   const router = useRouter();
   const montrer = useMessage();
-  const [choisies, setChoisies] = useState<string[]>(cochee ? [cochee] : []);
+  const [choisies, setChoisies] = useState<string[]>(cochee && !(plans?.ouvert && plans.sansPrix?.includes(cochee)) ? [cochee] : []);
   const [nom, setNom] = useState(fiche?.nom ?? client?.nom ?? "");
   const [adresse, setAdresse] = useState(fiche?.adresse ?? client?.adresse ?? "");
   const [email, setEmail] = useState(fiche?.email ?? "");
@@ -110,7 +110,16 @@ export function FormulaireNouveauDevis({
     });
   }
 
+  // Une entreprise sans prix ne peut pas partir des plans (la lecture a besoin de sa bibliothèque) : grisée, avec sa raison.
+  const sansPrix = new Set(plans?.sansPrix ?? []);
+  const griseePourLesPlans = (id: string) => avecPlans && sansPrix.has(id);
+  const ouvrirLesPlans = () => {
+    setAvecPlans(true);
+    setChoisies((c) => c.filter((id) => !sansPrix.has(id)));
+  };
+
   function basculer(id: string) {
+    if (griseePourLesPlans(id)) return;
     setErreurs((e) => ({ ...e, pour: undefined }));
     setChoisies((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
   }
@@ -238,11 +247,17 @@ export function FormulaireNouveauDevis({
                   type="button"
                   role="checkbox"
                   aria-checked={prise}
+                  aria-disabled={griseePourLesPlans(e.id) || undefined}
+                  aria-describedby={griseePourLesPlans(e.id) ? "sans-prix" : undefined}
                   title={e.nom}
                   onClick={() => basculer(e.id)}
                   className={cn(
                     "inline-flex min-h-12 items-center gap-2 rounded-full px-4 text-courant font-semibold transition-colors",
-                    prise ? "bg-encre text-fond" : "text-encre shadow-[inset_0_0_0_1.5px_var(--filet-fort)] hover:bg-carte-2",
+                    griseePourLesPlans(e.id)
+                      ? "cursor-not-allowed text-encre-3 shadow-[inset_0_0_0_1.5px_var(--filet)]"
+                      : prise
+                        ? "bg-encre text-fond"
+                        : "text-encre shadow-[inset_0_0_0_1.5px_var(--filet-fort)] hover:bg-carte-2",
                   )}
                 >
                   {prise ? <Check aria-hidden className="size-[18px] stroke-[2.6]" /> : <Icone aria-hidden className="size-[18px] stroke-2" />}
@@ -252,6 +267,22 @@ export function FormulaireNouveauDevis({
             })}
           </div>
           <p className="mx-1 mt-1.5 text-second text-encre-2">Plusieurs cochées : un devis par entreprise, chacun avec ses prix.</p>
+          {avecPlans && entreprises.some((e) => sansPrix.has(e.id)) && (
+            <p id="sans-prix" className="mx-1 mt-1.5 text-second text-encre-2">
+              Pas encore de prix pour{" "}
+              {entreprises
+                .filter((e) => sansPrix.has(e.id))
+                .map((e, i, liste) => (
+                  <span key={e.id}>
+                    <a href={`/entreprises/${e.id}/prix`} className="font-bold text-action-texte underline">
+                      {e.court}
+                    </a>
+                    {i < liste.length - 1 ? ", " : ""}
+                  </span>
+                ))}{" "}
+              : la lecture des plans a besoin de sa bibliothèque.
+            </p>
+          )}
           {erreurs.pour && (
             <p id="pour-erreur" className="mx-1 mt-1.5 flex items-start gap-1.5 text-second font-semibold text-erreur">
               <CircleAlert aria-hidden className="mt-px size-4 shrink-0 stroke-2" />
@@ -426,7 +457,7 @@ export function FormulaireNouveauDevis({
       {!avecPlans && (
         <p className="text-center text-second text-encre-2">
           Des plans ? L&apos;IA peut les lire et proposer les postes.{" "}
-          <button type="button" onClick={() => setAvecPlans(true)} className="inline-flex min-h-11 items-center font-bold text-action-texte underline-offset-2 hover:underline">
+          <button type="button" onClick={ouvrirLesPlans} className="inline-flex min-h-11 items-center font-bold text-action-texte underline-offset-2 hover:underline">
             Partir des plans
           </button>
         </p>

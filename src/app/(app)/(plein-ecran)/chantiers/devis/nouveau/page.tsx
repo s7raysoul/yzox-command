@@ -10,6 +10,7 @@ import { PREFILL_MIN_SCORE, quotePrefill } from "@/quotes/prefill";
 import { looksLikePlan } from "@/dossiers/plans";
 import { MAX_PLAN_BYTES, MAX_PLANS, MAX_PLANS_BYTES } from "@/quotes/limits";
 import { hasPublishedPlan } from "@/quotes/sitn-plan";
+import { quoteCompanies } from "@/quotes/companies";
 import { FormulaireNouveauDevis } from "./formulaire";
 
 export const metadata: Metadata = { title: "Nouveau devis" };
@@ -46,7 +47,7 @@ export default async function NouveauDevisPage({
   const projetId = UUID_RE.test(un(q.projet) ?? "") ? un(q.projet)! : null;
   const { supabase } = await requireUser();
   const clientId = UUID_RE.test(un(q.client) ?? "") ? un(q.client)! : null;
-  const [choix, lecture, { data: projet }, { data: matches }, { data: fiche }, { data: gardes }] = await Promise.all([
+  const [choix, lecture, { data: projet }, { data: matches }, { data: fiche }, { data: gardes }, avecPrix] = await Promise.all([
     getChoix(),
     getLectureEntreprises(),
     projetId
@@ -60,6 +61,8 @@ export default async function NouveauDevisPage({
     clientId ? supabase.from("clients").select("id, name, email, address").eq("id", clientId).maybeSingle() : { data: null },
     // « Partir des plans » depuis un chantier : les plans gardés de son dossier d'appel d'offres, à joindre d'un appui.
     projetId ? supabase.from("project_plan_files").select("id, name, size").eq("project_id", projetId).order("path") : { data: null },
+    // Qui a des prix (un compte par entreprise, lecture seule) : la lecture des plans a besoin de la bibliothèque.
+    quoteCompanies(supabase),
   ]);
   const actives = lecture.actives;
   const demandee = un(q.entreprise);
@@ -105,7 +108,13 @@ export default async function NouveauDevisPage({
           client={prefill ? { nom: prefill.clientName, adresse: prefill.clientAddress } : null}
           architecte={architecte}
           fiche={fiche ? { id: fiche.id, nom: fiche.name, email: fiche.email ?? "", adresse: fiche.address ?? "" } : null}
-          plans={{ ouvert: un(q.plans) === "1", publie: planPublie, dossier: plansDuDossier, description: prefill?.description ?? "" }}
+          plans={{
+            ouvert: un(q.plans) === "1",
+            publie: planPublie,
+            dossier: plansDuDossier,
+            description: prefill?.description ?? "",
+            sansPrix: avecPrix.filter((c) => !c.priced).map((c) => c.id),
+          }}
         />
       </section>
     </div>
