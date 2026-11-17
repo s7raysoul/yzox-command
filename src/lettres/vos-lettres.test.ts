@@ -119,8 +119,8 @@ test("étape 10 : la relance d'un devis dans « Est-elle partie ? » n'est pas u
   assert.equal(titreFamille("est_elle_partie", [{ ...l, devis_numero: null }]), "Relance du devis : est-elle partie ?");
   assert.equal(detailFamille("est_elle_partie", [l], "2026-11-16"), "Essai · relance du devis, envoi non confirmé");
   // Jamais vers une lettre qui n'existe pas : là où la relance se confirme.
-  assert.equal(lienLigne(l), "/a-valider?vue=relances#relances");
-  assert.equal(lienFamille("est_elle_partie", [l]), "/a-valider?vue=relances#relances");
+  assert.equal(lienLigne(l), "/chantiers/devis/q1?relance=1&depuis=accueil");
+  assert.equal(lienFamille("est_elle_partie", [l]), "/chantiers/devis/q1?relance=1&depuis=accueil");
   assert.equal(cleLigne(l), "est_elle_partie:devis-q1");
   // La phrase ne la compte pas comme une lettre.
   const n = { lettres_a_relire: 0, est_elle_partie: 2, offres_a_preparer: 0, lettres_a_imprimer: 0, a_relancer: 0 };
@@ -172,4 +172,14 @@ test("lot 4 : la lettre de relance porte son numéro sur l'accueil", () => {
   assert.equal(detailFamille("a_relancer", [rp(3, "a_relancer")], "2026-11-17"), "Commune 1 · troisième lettre à compléter");
   // Sans le numéro (la base d'avant) : la deuxième lettre.
   assert.equal(titreFamille("lettres_a_imprimer", [rp(null, "lettres_a_imprimer")]), "Deuxième lettre à imprimer");
+});
+
+test("lot 8 : la relance d'une offre s'ouvre sur l'écran de l'offre, plus par À valider", async () => {
+  const { lienLigne, lienFamille } = await import("./vos-lettres");
+  const offre = ligne("a_relancer", 1, { kind: "offre" });
+  assert.equal(lienLigne(offre), "/chantiers/p1/offre/c1?depuis=accueil");
+  assert.equal(lienFamille("a_relancer", [offre]), "/chantiers/p1/offre/c1?depuis=accueil");
+  assert.equal(lienFamille("a_relancer", [offre, ligne("a_relancer", 2)]), "/lettres-et-offres?famille=a_relancer");
+  // Une relance d'offre pas encore confirmée : son écran pose « La relance : est-elle partie ? ».
+  assert.equal(lienLigne(ligne("est_elle_partie", 1, { kind: "offre", partie_sorte: "relance" })), "/chantiers/p1/offre/c1?depuis=accueil");
 });

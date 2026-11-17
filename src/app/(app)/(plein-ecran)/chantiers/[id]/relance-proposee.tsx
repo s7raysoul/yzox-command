@@ -1,0 +1,297 @@
+"use client";
+
+import { Check, Mail, PenLine, Send, X } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useState, useTransition } from "react";
+import { Bouton, boutonClass } from "@/kit/bouton";
+import { Carte } from "@/kit/carte";
+import { cn } from "@/kit/cn";
+import { useMessage } from "@/kit/message";
+import { Panneau } from "@/kit/panneau";
+import { ignoreFollowUp, markFollowUpSent, saveFollowUp } from "@/app/(app)/(coque)/a-valider/followup-actions";
+import { relancerLettre } from "@/app/(app)/_lettres/actions";
+
+// La relance proposée d'une lettre ou d'une offre partie par e-mail (lot 8, point 2), partagée par les deux écrans : elle se lit,
+// se corrige, part d'ici sur un geste confirmé (relancerLettre, réservée avant l'e-mail : jamais deux fois) ou par la
+// messagerie (puis « Oui, elle est partie »), ou s'écarte (« Ne pas relancer », ignoreFollowUp). Une relance dont l'envoi
+// n'est pas confirmé : « est-elle partie ? » et « Renvoyer ». Jamais d'envoi sans validation.
+
+export type RelanceVue = {
+  id: string;
+  objet: string;
+  texte: string;
+  destinataire: string | null;
+  le: string | null;
+  parEmail: boolean;
+  raison: string | null;
+  direct: { de: string | null } | null;
+  lienMessagerie: { href: string; copyText: string | null } | null;
+};
+export type SuspensVu = { id: string; etat: "en_cours" | "non_confirme" };
+
+const CHAMP_TEXTE =
+  "w-full rounded-[14px] border-[1.5px] border-filet-fort bg-carte px-3.5 py-3 text-[17px] leading-relaxed text-encre placeholder:text-encre-3 focus:border-action focus:outline-none";
+
+/** Assez de lignes pour lire le texte entier sans défiler dans le champ. */
+const lignesPour = (t: string) => Math.min(28, Math.max(5, t.split("\n").length + Math.ceil(t.length / 46)));
+
+/**
+ * Une relance réservée dont l'envoi n'est pas confirmé (relancerLettre) : dans les cinq premières minutes, « Envoi en cours… »
+ * sans geste ; ensuite, « La relance : est-elle partie ? » avec « Oui, elle est partie » ({ confirmer } : rien ne part) et
+ * « Renvoyer » ({ renvoyer } : elle repart, sur ce geste confirmé seulement).
+ */
+export function RelanceEnSuspens({ draftId, suspens: s, className = "mx-3 mt-3 lg:mx-0" }: { draftId: string; suspens: SuspensVu; className?: string }) {
+  const router = useRouter();
+  const montrer = useMessage();
+  const [renvoi, setRenvoi] = useState(false);
+  const [pending, startTransition] = useTransition();
+
+  function geste(g: { confirmer: string } | { renvoyer: string }, apres: string) {
+    startTransition(async () => {
+      let r;
+      try {
+        r = await relancerLettre(draftId, g);
+      } catch {
+        r = { error: "La réponse n'est pas arrivée : regardez dans « Envoyés » de votre messagerie avant de renvoyer." };
+      }
+      setRenvoi(false);
+      if (r && "error" in r && r.error) {
+        montrer(r.error, { duree: 8000 });
+        router.refresh();
+        return;
+      }
+      montrer((r && "message" in r && r.message) || apres);
+      router.refresh();
+    });
+  }
+
+  if (s.etat === "en_cours") {
+    return (
+      <p role="status" className={cn("flex items-center gap-2.5 rounded-tuile bg-carte-2 px-4 py-3 text-courant font-semibold", className)}>
+        <Send aria-hidden className="size-5 shrink-0" />
+        La relance : envoi en cours…
+      </p>
+    );
+  }
+  return (
+    <Carte titre="La relance : est-elle partie ?" className={className}>
+      <p className="px-[18px] text-second text-encre-2">Son envoi n&apos;a pas été confirmé. Regardez dans « Envoyés » de votre messagerie avant de la renvoyer.</p>
+      <div className="flex flex-col gap-2 px-3.5 pt-2.5 pb-3.5">
+        <Bouton icone={Check} onClick={() => geste({ confirmer: s.id }, "Relance notée partie.")} enCours={pending && !renvoi}>
+          Oui, elle est partie
+        </Bouton>
+        <Bouton variante="secondaire" icone={Send} disabled={pending} onClick={() => setRenvoi(true)}>
+          Renvoyer
+        </Bouton>
+      </div>
+      <Panneau ouvert={renvoi} onFermer={() => setRenvoi(false)} verrouille={pending} titre="Renvoyer la relance ?" intro="Elle repartira tout de suite. Si elle est déjà dans « Envoyés », elle arriverait deux fois.">
+        <div className="flex flex-col gap-2">
+          <Bouton large icone={Send} onClick={() => geste({ renvoyer: s.id }, "Relance renvoyée.")} enCours={pending}>
+            Renvoyer
+          </Bouton>
+          <Bouton large variante="secondaire" disabled={pending} onClick={() => setRenvoi(false)}>
+            Pas maintenant
+          </Bouton>
+        </div>
+      </Panneau>
+    </Carte>
+  );
+}
+
+/**
+ * La relance proposée d'une lettre partie (étape 9, N6) : elle se lit, se corrige (saveFollowUp : objet, texte, destinataire)
+ * et part d'ici. Envoi réglé pour l'entreprise : « Envoyer la relance », confirmé (à qui, de quelle adresse), par
+ * relancerLettre (réservée avant l'e-mail : jamais deux fois). Sinon : la messagerie, puis « Oui, elle est partie »
+ * (markFollowUpSent). Une lettre partie par la poste ou par téléphone ne se relance pas par e-mail : la raison est dite.
+ */
+export function RelanceProposee({ draftId, relance: r, className = "mx-3 mt-3 lg:mx-0" }: { draftId: string; relance: RelanceVue; className?: string }) {
+  const router = useRouter();
+  const montrer = useMessage();
+  const [corriger, setCorriger] = useState(false);
+  const [objet, setObjet] = useState(r.objet);
+  const [texte, setTexte] = useState(r.texte);
+  const [confirmer, setConfirmer] = useState(false);
+  const [partie, setPartie] = useState(false);
+  const [ecarter, setEcarter] = useState(false);
+  const [erreur, setErreur] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  const refusee = r.parEmail && !r.direct && !r.lienMessagerie;
+
+  function enregistrer() {
+    const form = new FormData();
+    form.set("subject", objet);
+    form.set("body", texte);
+    form.set("recipient_email", r.destinataire ?? "");
+    setErreur(null);
+    startTransition(async () => {
+      let res;
+      try {
+        res = await saveFollowUp(r.id, null, form);
+      } catch {
+        res = { error: "Pas de réseau : rien n'a été enregistré. Réessayez." };
+      }
+      if (res?.error) return setErreur(res.error);
+      setCorriger(false);
+      montrer("Relance corrigée.");
+      router.refresh();
+    });
+  }
+
+  function envoyer() {
+    startTransition(async () => {
+      let res;
+      try {
+        res = await relancerLettre(draftId, { envoyer: r.id });
+      } catch {
+        res = { error: "La réponse n'est pas arrivée : regardez dans « Envoyés » de votre messagerie avant de renvoyer." };
+      }
+      setConfirmer(false);
+      const e = res && "error" in res ? res.error : undefined;
+      montrer(e ?? ((res && "message" in res && res.message) || "La relance est partie."), e ? { duree: 8000 } : undefined);
+      router.refresh();
+    });
+  }
+
+  // « Ne pas relancer » : la relance proposée est écartée (ignoreFollowUp) ; rien ne part, la lettre ne change pas.
+  function neRelancerPas() {
+    startTransition(async () => {
+      let res;
+      try {
+        res = await ignoreFollowUp(r.id);
+      } catch {
+        res = { error: "Pas de réseau : rien n'a changé. Réessayez." };
+      }
+      setEcarter(false);
+      montrer(res?.error ?? "Pas de relance : elle est écartée.", res?.error ? { duree: 8000 } : undefined);
+      router.refresh();
+    });
+  }
+
+  function noterPartie() {
+    startTransition(async () => {
+      let res;
+      try {
+        res = await markFollowUpSent(r.id);
+      } catch {
+        res = { error: "Pas de réseau : rien n'a été noté. Réessayez." };
+      }
+      setPartie(false);
+      montrer(res?.error ?? "Relance notée partie.", res?.error ? { duree: 8000 } : undefined);
+      router.refresh();
+    });
+  }
+
+  return (
+    <Carte titre="La relance proposée" className={className}>
+      <p className="px-[18px] text-second text-encre-2">{[r.le ? `Prévue le ${r.le}` : null, r.destinataire ? `À ${r.destinataire}` : null].filter(Boolean).join(" · ")}</p>
+      {corriger ? (
+        <div className="flex flex-col gap-3 px-3.5 pt-2.5 pb-3.5">
+          <div className="flex flex-col gap-1">
+            <label htmlFor="relance-objet" className="px-1 text-second font-semibold text-encre-2">
+              Objet
+            </label>
+            <input id="relance-objet" value={objet} onChange={(e) => setObjet(e.target.value)} className={cn(CHAMP_TEXTE, "min-h-13 py-2")} />
+          </div>
+          <div className="flex flex-col gap-1">
+            <label htmlFor="relance-texte" className="px-1 text-second font-semibold text-encre-2">
+              Texte
+            </label>
+            <textarea id="relance-texte" value={texte} rows={lignesPour(texte)} onChange={(e) => setTexte(e.target.value)} className={cn(CHAMP_TEXTE, "[field-sizing:content]")} />
+          </div>
+          {erreur && (
+            <p role="alert" className="text-second font-semibold text-erreur">
+              {erreur}
+            </p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Bouton icone={Check} onClick={enregistrer} enCours={pending}>
+              Enregistrer la relance
+            </Bouton>
+            <Bouton variante="discret" disabled={pending} onClick={() => setCorriger(false)}>
+              Annuler
+            </Bouton>
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="mx-3.5 mt-2 mb-1 rounded-[10px] border border-filet px-4 py-3 text-courant leading-relaxed">
+            <p className="text-second text-encre-2">
+              {"Objet : "}
+              <b className="font-semibold text-encre">{r.objet}</b>
+            </p>
+            <p className="mt-2 whitespace-pre-line">{r.texte}</p>
+            <p className="mt-2 text-second text-encre-2">La signature de l&apos;entreprise s&apos;ajoute dessous.</p>
+          </div>
+          <div className="px-[18px]">
+            <button type="button" onClick={() => setCorriger(true)} className="inline-flex min-h-12 items-center gap-2 text-courant font-bold text-action-texte hover:underline">
+              <PenLine aria-hidden className="size-[18px]" />
+              Corriger le texte
+            </button>
+          </div>
+          <div className="flex flex-col gap-1 px-3.5 pb-3.5">
+            {!r.parEmail ? (
+              <p className="rounded-tuile bg-carte-2 px-4 py-3 text-courant">{r.raison}</p>
+            ) : refusee ? (
+              <p className="rounded-tuile bg-presse-fond px-4 py-3 text-courant font-semibold text-presse">
+                Il reste un passage entre crochets dans la relance : corrigez son texte avant de l&apos;envoyer.
+              </p>
+            ) : r.direct ? (
+              <Bouton large icone={Send} onClick={() => setConfirmer(true)}>
+                Envoyer la relance
+              </Bouton>
+            ) : r.lienMessagerie ? (
+              <>
+                <a
+                  href={r.lienMessagerie.href}
+                  onClick={() => {
+                    if (r.lienMessagerie?.copyText) void navigator.clipboard?.writeText(r.lienMessagerie.copyText).catch(() => undefined);
+                    window.setTimeout(() => setPartie(true), 1500);
+                  }}
+                  className={boutonClass({ large: true })}
+                >
+                  <Mail aria-hidden />
+                  Envoyer la relance
+                </a>
+                <p className="text-center text-second text-encre-2">S&apos;ouvre dans votre messagerie : vous l&apos;envoyez de là.</p>
+              </>
+            ) : null}
+            <Bouton variante="discret" icone={X} disabled={pending} onClick={() => setEcarter(true)}>
+              Ne pas relancer
+            </Bouton>
+          </div>
+        </>
+      )}
+      <Panneau ouvert={ecarter} onFermer={() => setEcarter(false)} verrouille={pending} titre="Ne pas relancer ?" intro="La relance proposée est écartée : rien ne part. Vous pourrez toujours écrire vous-même.">
+        <div className="flex flex-col gap-2">
+          <Bouton large icone={X} onClick={neRelancerPas} enCours={pending}>
+            Ne pas relancer
+          </Bouton>
+          <Bouton large variante="secondaire" disabled={pending} onClick={() => setEcarter(false)}>
+            Garder la relance
+          </Bouton>
+        </div>
+      </Panneau>
+      <Panneau ouvert={confirmer} onFermer={() => setConfirmer(false)} verrouille={pending} titre="Envoyer la relance ?" intro={`À ${r.destinataire ?? "?"}${r.direct?.de ? `, de ${r.direct.de}` : ""}. Elle partira tout de suite.`}>
+        <div className="flex flex-col gap-2">
+          <Bouton large icone={Send} onClick={envoyer} enCours={pending}>
+            Envoyer
+          </Bouton>
+          <Bouton large variante="secondaire" onClick={() => setConfirmer(false)} disabled={pending}>
+            Pas maintenant
+          </Bouton>
+        </div>
+      </Panneau>
+      <Panneau ouvert={partie} onFermer={() => setPartie(false)} verrouille={pending} titre="La relance est partie ?" intro="Ouverte dans votre messagerie : dites-le une fois envoyée.">
+        <div className="flex flex-col gap-2">
+          <Bouton large icone={Check} onClick={noterPartie} enCours={pending}>
+            Oui, elle est partie
+          </Bouton>
+          <Bouton large variante="secondaire" disabled={pending} onClick={() => setPartie(false)}>
+            Pas encore
+          </Bouton>
+        </div>
+      </Panneau>
+    </Carte>
+  );
+}
+

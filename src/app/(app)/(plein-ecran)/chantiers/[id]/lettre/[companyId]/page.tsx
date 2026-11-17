@@ -164,8 +164,8 @@ export default async function LettrePage({ params, searchParams }: Params) {
   // Le lien de messagerie, fabriqué par le serveur (lienDeMessagerieLettre) seulement quand la base dit que la lettre peut
   // partir ; il refuse tant qu'un crochet reste dans ce qui part : sa phrase est dite à l'écran.
   const lien = ouverte && parEmail && !envoiDirect && destinataireEmail && readiness?.sendable ? await lienDeMessagerieLettre(draft.id) : null;
-  // La relance proposée d'une lettre partie par e-mail (relancerLettre, sans geste) : son texte et sa date. Le geste d'envoi
-  // reste sur l'ancien chemin (À valider) pour l'instant.
+  // La relance proposée d'une lettre partie par e-mail (relancerLettre, sans geste) : son texte et sa date ; elle se relit,
+  // part ou s'écarte sur cet écran (relance-proposee.tsx).
   // Une lettre de l'ancien format dont la carte a rempli la signature en fin de texte : elle apparaît deux fois (étapes 7 et
   // 9) ; ce que « Retirer la signature en double » retirerait, et le texte qui resterait.
   const signatureDouble = (canal === "email" || canal === null) && ouverte ? retirerSignatureDouble(contenu.email_body, signatureBlock(company)) : null;

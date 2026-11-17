@@ -31,6 +31,7 @@ import { AjouterReference } from "@/app/(app)/_offre/ajouter-reference";
 import { AjouterUneSerie } from "@/app/(app)/_offre/ajouter-serie";
 import { CarteCtx, PanneauTrou, Paragraphes } from "../../lettre/[companyId]/ecran-lettre";
 import { CarteResultat, type ResultatVu } from "./resultat-offre";
+import { RelanceEnSuspens, RelanceProposee, type RelanceVue, type SuspensVu } from "../../relance-proposee";
 
 // L'écran « L'offre » côté navigateur (lot 4) : le délai et ce qui reste, le dossier, le bordereau à chiffrer (au téléphone :
 // l'avancement, les postes sans prix à chiffrer sur place ; sur ordinateur : le tableau), les pièces, la lettre et les
@@ -54,6 +55,9 @@ export type DonneesOffre = {
   remise: string | null;
   reste: { prix: number; pieces: number; piecesCodes: string[] } | null;
   depot: { le: string; par: string | null } | null;
+  /** La relance proposée d'une offre partie par e-mail (lot 8) et une relance dont l'envoi n'est pas confirmé ; null sinon. */
+  relance: RelanceVue | null;
+  relanceSuspens: SuspensVu | null;
   /** Le résultat de l'offre déposée (ou partie) : gagnée, perdue, ou pas encore ; null avant le dépôt. */
   resultat: ResultatVu | null;
   /** L'état du bordereau selon la base (a_choisir, non_remplissable, aucun_fichier, a_relancer…) et sa raison en clair. */
@@ -257,6 +261,8 @@ export function EcranOffre({
         <div className="flex min-w-0 flex-col gap-3 px-3 pt-3 lg:mt-2">
           {/* Le résultat, après « Offre déposée » (lot 8) : gagnée, perdue, et le changer ensuite. */}
           {d.resultat && d.draftId && <CarteResultat draftId={d.draftId} entreprise={d.entreprise.court} resultat={d.resultat} />}
+          {/* La relance proposée, comme pour la lettre : se relit, se corrige, part sur un geste confirmé, ou « Ne pas relancer ». */}
+          {d.draftId && (d.relanceSuspens ? <RelanceEnSuspens draftId={d.draftId} suspens={d.relanceSuspens} className="" /> : d.relance && <RelanceProposee draftId={d.draftId} relance={d.relance} className="" />)}
           {/* « Annuler le dépôt » tant que rien n'est décidé : avec un résultat, on l'efface d'abord. */}
           {d.depot && !(d.resultat?.outcome === "gagne" || d.resultat?.outcome === "perdu") && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-tuile bg-action-douce px-4 py-2 text-courant text-action-texte">

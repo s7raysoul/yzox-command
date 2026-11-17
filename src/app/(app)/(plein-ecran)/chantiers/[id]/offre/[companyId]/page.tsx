@@ -30,6 +30,7 @@ import type { AttestationVue } from "@/app/(app)/_offre/attestations";
 import { etatAttestation } from "@/offres/bordereau";
 import { lireTrou, passagesDeLOffre, type Trou } from "@/offers/holes";
 import { EcranOffre, type DonneesOffre } from "./ecran-offre";
+import { lireRelanceProposee } from "../../relance-lecture";
 
 // « L'offre » (lot 4, captures 22 à 27 de la maquette validée ; décisions du patron du 16.11.2026) : au même endroit et avec la
 // même allure que « La lettre », pour une offre d'appel d'offres. D'abord le délai et ce qui reste (la ligne « offres à
@@ -138,6 +139,12 @@ export default async function OffrePage({ params, searchParams }: Params) {
     draft && questions && destinataire && !suspensQuestions && (contenu?.questions.length ?? 0) > 0 && !(draft.status === "envoye" && !suspensQuestions)
       ? await lienDeMessagerieLettre(draft.id)
       : null;
+  // La relance proposée d'une offre partie par e-mail (lot 8, point 2) : la même lecture que la lettre ; rien pendant un envoi
+  // en cours ou non confirmé de l'offre elle-même.
+  const relanceLue =
+    draft && draft.status === "envoye" && !suspensQuestions && draft.channel !== "courrier" && draft.sent_via !== "courrier" && draft.sent_via !== "telephone"
+      ? await lireRelanceProposee(draft.id, reglage ? { de: reglage.smtp_user ?? null } : null)
+      : { relance: null, suspens: null };
   const ancienHref = `/projets/${id}/offre/${companyId}?retour=chantier${depuis ? `&depuis=${encodeURIComponent(depuis)}` : ""}`;
   const lignesTableau: EstimateRow[] = postes.map((p) => ({
     cle: p.cle,
@@ -183,6 +190,8 @@ export default async function OffrePage({ params, searchParams }: Params) {
     bordereauEtat: ligne?.bordereau ?? null,
     bordereauRaison: ligne?.bordereau_raison ?? null,
     depot: draft?.depose_le ? { le: draft.depose_le, par: draft.depose_par } : null,
+    relance: relanceLue.relance,
+    relanceSuspens: relanceLue.suspens,
     // Le résultat se note une fois l'offre déposée (ou partie) ; « en attente » ne compte pas comme un résultat.
     resultat:
       draft && (draft.depose_le || draft.status === "envoye") && !draft.group_member
