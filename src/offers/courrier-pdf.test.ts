@@ -165,7 +165,7 @@ test("tour 14, point 2 : une lettre déjà postée se réimprime datée du jour 
   const modele = readFileSync("src/contacts/letters.tsx", "utf8");
   assert.ok(modele.includes('const longDate = new Intl.DateTimeFormat("fr-CH", { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Zurich" });'));
   assert.ok(modele.includes('const day = longDate.format(date).replace(/^1 /, "1er ");'));
-  assert.ok(readFileSync("src/app/api/courrier/route.ts", "utf8").includes("lettre.texte, await logos.get(path)!, dateDeLaLettre(lettre, now))"));
+  assert.ok(readFileSync("src/app/api/courrier/route.ts", "utf8").includes("lettre.texte, await logos.get(path)!, lettre.date ?? dateDeLaLettre(lettre, now))"));
   // Une date de poste illisible : la date du jour (jamais « Invalid Date »).
   assert.equal(dateDeLaLettre({ posteeLe: "pas une date" }, le17), le17);
   // Le jour de Zurich : postée le 4 à 23 h 30 en Suisse (22 h 30 UTC), la lettre dit le 4.
