@@ -91,7 +91,7 @@ test("alerte du matin : rien à faire, pas d'alerte", () => {
 test("alerte du matin : une seule chose à faire, son détail en phrase, ouverte sur l'accueil", () => {
   assert.deepEqual(alert([lettres]), {
     title: "Relisez 2 lettres prêtes à partir",
-    body: "Aucun trou.",
+    body: "Rien à compléter.",
     url: "/",
     tag: "plan",
     badge: 1,

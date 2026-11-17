@@ -43,7 +43,7 @@ export async function updateArchitect(architectId: string, _prev: FormState, for
   revalidatePath("/architectes");
   if (filled > 0) revalidatePath("/a-valider");
   if (rate) return { message: REPORT_RATE };
-  const completes = filled > 0 ? `${filled} brouillon${filled > 1 ? "s" : ""} complété${filled > 1 ? "s" : ""}.` : null;
+  const completes = filled > 0 ? `${filled} lettre${filled > 1 ? "s" : ""} complétée${filled > 1 ? "s" : ""}.` : null;
   // Les lettres dont le patron avait corrigé le destinataire à la main : jamais changées, et c'est dit.
   const corrigees = phraseCorriges(corriges);
   if (corrigees) return { message: ["E-mail enregistré.", completes, corrigees].filter(Boolean).join(" ") };

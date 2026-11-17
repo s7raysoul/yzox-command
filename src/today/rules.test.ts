@@ -466,7 +466,7 @@ test("textes : feuille des entreprises, une ou plusieurs, avec ou sans trous de 
   const ms = company(MS, "MS Charpente et Couverture", ["214"], { signatory_name: "Marc", email: "ms@exemple.ch" });
   const one = feuilleGeste([ms], holes(0, 0), ctx())!;
   assert.equal(one.title, "Remplissez la fiche de MS Charpente et Couverture");
-  assert.equal(one.detail, "Il manque le téléphone et la localité de base : vos lettres auraient des trous.");
+  assert.equal(one.detail, "Il manque le téléphone et la localité de base : vos lettres auraient des passages à compléter.");
   assert.deepEqual(one.primary, { label: "Remplir la feuille", href: `/entreprises/feuille?entreprise=${MS}&depuis=accueil` });
   assert.equal(one.tone, "neutre");
   assert.equal(feuilleGeste([company("x", "APS Concept Carrelage", ["281"])], holes(0, 0), ctx())?.title, "Remplissez la fiche d'APS Concept Carrelage");
@@ -475,7 +475,7 @@ test("textes : feuille des entreprises, une ou plusieurs, avec ou sans trous de 
     company("a", "A", [], { signatory_name: "X", phone: "1", email: "e", base_locality: null }),
     company("b", "B", [], { signatory_name: null, phone: "1", email: "e", base_locality: "Yverdon" }),
   ];
-  assert.equal(feuilleGeste(deux, holes(0, 0), ctx())?.detail, "Il manque le signataire et la localité de base : vos lettres auraient des trous.");
+  assert.equal(feuilleGeste(deux, holes(0, 0), ctx())?.detail, "Il manque le signataire et la localité de base : vos lettres auraient des passages à compléter.");
   // Fiche complète, ou entreprise inactive : rien. Des espaces seuls sont un manque.
   const complete = { signatory_name: "A", phone: "1", email: "e", base_locality: "Lausanne" };
   assert.equal(feuilleGeste([company(MS, "MS", [], complete)], holes(0, 0), ctx()), null);
@@ -558,7 +558,7 @@ test("textes : lettres prêtes et questions prêtes (pièces d'abord)", () => {
   assert.equal(brouillonsGeste(0), null);
   const two = brouillonsGeste(2)!;
   assert.equal(two.title, "Relisez 2 lettres prêtes à partir");
-  assert.equal(two.detail, "Aucun trou.");
+  assert.equal(two.detail, "Rien à compléter.");
   assert.deepEqual(two.primary, { label: "Relire", href: "/a-valider?vue=lettres" });
   assert.equal(two.shortLabel, "2 lettres prêtes");
   assert.equal(brouillonsGeste(1)?.title, "Relisez 1 lettre prête à partir");
@@ -667,8 +667,8 @@ test("textes : offre gardée, titre en casse de phrase, délai, brouillon commen
 
   // Brouillon commencé par l'entreprise de la ligne : on l'ouvre.
   const started = offreGardeeGeste({ ...r, company_id: FS_PLATRE }, kept({ drafts: [{ id: "d1", company_id: FS_PLATRE, status: "brouillon" }] }), ctx());
-  assert.equal(started.detail, "Gardé au tri hier à\u00a010\u00a0h\u00a015. Brouillon commencé, à compléter.");
-  assert.deepEqual(started.primary, { label: "Ouvrir le brouillon", href: `/projets/p9/offre/${FS_PLATRE}?depuis=accueil` });
+  assert.equal(started.detail, "Gardé au tri hier à\u00a010\u00a0h\u00a015. Offre commencée, à compléter.");
+  assert.deepEqual(started.primary, { label: "Ouvrir l'offre", href: `/projets/p9/offre/${FS_PLATRE}?depuis=accueil` });
 
   // Décision sans entreprise : company_id nul, pas de sceau.
   const none = offreGardeeGeste({ ...r, company_id: null }, kept({ company_ids: [] }), ctx());
