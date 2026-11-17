@@ -26,8 +26,22 @@ type Ligne = Record<string, unknown>;
 const ENTREPRISE = { id: "c1", name: "(Essai) Carrelage", legal_name: null, signature: "FS Carrelage (Essai)", signatory_name: null, signatory_role: null, phone: null, website: null };
 
 /** Fausse base ; `session` : la session de l'équipe, qui ne peut écrire ni l'état, ni la date, ni l'erreur d'envoi (42501). */
+/** rouvrir_question telle que la base la fait (20261117450000) : une seule écriture, refus par public.refuser. */
+function rouvrirCommeLaBase(tables: Record<string, Ligne[]>, { p_message, p_marque }: { p_message: string; p_marque: string | null }) {
+  const refus = (code: string, message: string) => ({ data: null, error: { code, message } });
+  const m = tables.quote_messages.find((l) => l.id === p_message);
+  if (!m) return refus("P0002", "Question introuvable.");
+  if (tables.quote_message_replies.some((r) => r.message_id === p_message && r.status === "envoye")) return refus("55000", "Une réponse à cette question est déjà partie : elle reste traitée.");
+  if (m.handled_at === null) return refus("55000", "La question attend déjà sa réponse : rechargez la page.");
+  if (p_marque === null || m.handled_at !== p_marque) return refus("55000", "La question a changé depuis : rechargez la page.");
+  Object.assign(m, { handled_at: null, handled_by: null });
+  return { data: m.quote_id, error: null };
+}
+
 function fausseBase(tables: Record<string, Ligne[]>, { session = false } = {}) {
   return {
+    rpc: async (nom: string, args: { p_message: string; p_marque: string | null }) =>
+      nom === "rouvrir_question" ? rouvrirCommeLaBase(tables, args) : { data: null, error: { code: "PGRST202", message: `fonction ${nom} absente` } },
     from(table: string) {
       const filtres: ((l: Ligne) => boolean)[] = [];
       let valeurs: Ligne | null = null;
@@ -261,39 +275,47 @@ test("« Annuler » après « Question traitée » : la question redevient en at
   assert.equal(typeof t.quote_messages[0].handled_at, "string");
 });
 
-test("« Annuler » de « Question traitée » qui se croise avec l'envoi d'une réponse : la question reste traitée", async () => {
-  const { REPONSE_DEJA_PARTIE, rouvrirQuestion } = await import("./reponses");
-  // 1. La réponse est réservée entre la lecture et l'écriture de « Annuler » : la marque revient telle qu'elle était.
+test("« Annuler » de « Question traitée » passe par rouvrir_question (une seule écriture) ; ses refus se lisent derrière « Annulation impossible : »", async () => {
+  const { REOUVERTURE_PAS_ENCORE, REPONSE_DEJA_PARTIE, rouvrirQuestion } = await import("./reponses");
+  const { refusDAnnulation } = await import("./refus-annulation");
   const t = tables();
   await marquerTraitee(fausseBase(t), "u1", M);
   const marque = t.quote_messages[0].handled_at;
-  await preparerReponse(fausseBase(t), "u1", M, "Bonjour. (Essai)");
-  const base = fausseBase(t) as unknown as { from: (table: string) => Record<string, unknown> };
-  let lectures = 0;
-  const croisee = {
-    from(table: string) {
-      const b = base.from(table);
-      if (table !== "quote_message_replies") return b;
-      const lire = b.maybeSingle as () => Promise<unknown>;
-      // L'envoi réserve la réponse juste après la première lecture de « Annuler ».
-      b.maybeSingle = async () => {
-        const r = await lire();
-        if (++lectures === 1) Object.assign(t.quote_message_replies[0], { status: "envoye", send_error: "ENVOI_EN_COURS" });
-        return r;
-      };
-      return b;
-    },
-  } as never;
-  assert.deepEqual(await rouvrirQuestion(croisee, M), { error: REPONSE_DEJA_PARTIE });
-  assert.deepEqual([t.quote_messages[0].handled_at, t.quote_messages[0].handled_by], [marque, "u1"]);
+  // La base reçoit la marque lue : changée depuis (traitée de nouveau ailleurs), elle refuse.
+  const appels: unknown[] = [];
+  const base = fausseBase(t) as unknown as { rpc: (n: string, a: { p_message: string; p_marque: string | null }) => Promise<unknown>; from: unknown };
+  const espion = { from: base.from, rpc: (n: string, a: { p_message: string; p_marque: string | null }) => (appels.push([n, a]), base.rpc(n, a)) } as never;
+  assert.deepEqual(await rouvrirQuestion(espion, M), { quoteId: "q1" });
+  assert.deepEqual(appels, [["rouvrir_question", { p_message: M, p_marque: marque }]]);
+  // Les refus de la base, tels qu'elle les écrit, lus derrière « Annulation impossible : ».
+  const refus = (code: string, message: string) => ({ from: base.from, rpc: async () => ({ data: null, error: { code, message } }) }) as never;
+  await marquerTraitee(fausseBase(t), "u1", M);
+  assert.deepEqual(await rouvrirQuestion(refus("55000", "Une réponse à cette question est déjà partie : elle reste traitée."), M), { error: REPONSE_DEJA_PARTIE });
+  assert.deepEqual(await rouvrirQuestion(refus("55000", "La question a changé depuis : rechargez la page."), M), { error: "la question a changé depuis. Rechargez la page." });
+  assert.deepEqual(await rouvrirQuestion(refus("P0002", "Question introuvable."), M), { error: "question introuvable." });
+  assert.deepEqual(await rouvrirQuestion(refus("42501", "rouvrir_question : réservé à l'équipe"), M), { error: "seule l'équipe peut rouvrir une question." });
+  assert.equal(refusDAnnulation("Une réponse à cette question est déjà partie : elle reste traitée."), REPONSE_DEJA_PARTIE);
+  // La fonction n'existe pas encore (entre deux étapes d'une mise en ligne) : une phrase claire, rien n'est rouvert.
+  for (const code of ["PGRST202", "42883"]) {
+    const avant = t.quote_messages[0].handled_at;
+    assert.deepEqual(await rouvrirQuestion(refus(code, "fonction absente"), M), { error: REOUVERTURE_PAS_ENCORE });
+    assert.equal(t.quote_messages[0].handled_at, avant);
+  }
+  // Plus aucune écriture de la question dans le code : seule la base rouvre.
+  const { readFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const source = readFileSync(join(process.cwd(), "src/quotes/reponses.ts"), "utf8");
+  const corps = source.slice(source.indexOf("export async function rouvrirQuestion("), source.indexOf("export async function marquerRepondue("));
+  assert.doesNotMatch(corps, /\.update\(/);
+  assert.match(corps, /supabase\.rpc\("rouvrir_question", \{ p_message: messageId, p_marque: m\.handled_at \}\)/);
 
-  // 2. La réponse part pendant que « Annuler » lit : l'envoi réécrit toujours la marque, la marque lue ne vaut plus.
+  // L'envoi d'une réponse réécrit toujours la marque : un « Annuler » qui se croise avec lui voit la marque changer.
   const t2 = tables();
   await marquerTraitee(fausseBase(t2), "u1", M);
-  const avant = String(t2.quote_messages[0].handled_at);
+  const lue = String(t2.quote_messages[0].handled_at);
   await new Promise((r) => setTimeout(r, 5));
   await preparerReponse(fausseBase(t2), "u1", M, "Bonjour. (Essai)");
   await envoyerReponse(fausseBase(t2, { session: true }), "u2", R, { envoyer: async () => undefined, ouvert: true, admin: fausseBase(t2), boite: BOITE });
-  assert.notEqual(t2.quote_messages[0].handled_at, avant);
+  assert.notEqual(t2.quote_messages[0].handled_at, lue);
   assert.equal(t2.quote_messages[0].handled_by, "u2");
 });

@@ -7,6 +7,7 @@ import { mailSettingsSummary, masquerAdresses, sendCompanyEmail } from "@/mail/s
 import { refusDesCrochets } from "@/offers/crochets";
 import { signatureBlock } from "@/offers/emails";
 import { ENVOI_EN_COURS, etatEnvoi } from "@/offers/texte-envoi";
+import { refusDAnnulation } from "./refus-annulation";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { phraseDuRefus } from "./refus-de-la-base";
 
@@ -305,36 +306,37 @@ export async function abandonnerReponse(supabase: Client, replyId: string, admin
 /** Refus de « Annuler » sur une question à laquelle une réponse est partie (ou part) entre-temps. */
 export const REPONSE_DEJA_PARTIE = "une réponse à cette question est déjà partie. Elle reste traitée.";
 
+/** La base n'a pas encore rouvrir_question (entre deux étapes d'une mise en ligne) : rien n'est rouvert. */
+export const REOUVERTURE_PAS_ENCORE = "la réouverture n'est pas encore possible pendant la mise à jour. La question reste traitée, réessayez dans un instant.";
+
+/** La fonction appelée n'existe pas (encore) dans la base : PostgREST PGRST202, PostgreSQL 42883. */
+function fonctionAbsente(error: { code?: string }) {
+  return error.code === "PGRST202" || error.code === "42883";
+}
+
 /**
  * « Annuler » après « Question traitée » : la question redevient en attente (elle revient dans les choses à faire), seulement
- * si aucune réponse par e-mail n'est partie (ni ne part) entre-temps. Rend le devis, pour rafraîchir ses pages.
+ * si aucune réponse par e-mail n'est partie ni réservée, et si elle n'a pas été traitée de nouveau entre-temps. La base le
+ * fait en une seule écriture (rouvrir_question, 20261117450000, session de l'équipe) ; ses refus sont écrits pour l'écran,
+ * lus ici derrière « Annulation impossible : » (refusDAnnulation). Rend le devis, pour rafraîchir ses pages.
  */
 export async function rouvrirQuestion(supabase: Client, messageId: string): Promise<{ error?: string; quoteId?: string }> {
   // Refus lus derrière « Annulation impossible : » (message de retour du kit) : minuscule, pas de deux-points dedans.
   if (!UUID_RE.test(messageId)) return { error: "question introuvable." };
-  const partie = async () => (await supabase.from("quote_message_replies").select("status").eq("message_id", messageId).maybeSingle()).data?.status === "envoye";
-  if (await partie()) return { error: REPONSE_DEJA_PARTIE };
-  const { data: m } = await supabase.from("quote_messages").select("handled_at, handled_by").eq("id", messageId).maybeSingle();
+  // La marque lue : la base ne rouvre que si elle n'a pas changé depuis.
+  const { data: m } = await supabase.from("quote_messages").select("handled_at").eq("id", messageId).maybeSingle();
   if (!m) return { error: "question introuvable." };
   if (m.handled_at === null) return { error: "la question attend déjà sa réponse. Rechargez la page." };
-  // Seulement la marque lue : traitée de nouveau entre-temps (autre appareil, ou une réponse partie : marquerRepondue la
-  // réécrit toujours), rien n'est défait. PostgREST ne sait pas mettre « aucune réponse partie » dans l'update lui-même :
-  // la base le fera (formes-base.md, rouvrir_question) ; d'ici là, la marque lue sert de verrou, et la réponse est relue
-  // juste après.
-  const { data, error } = await supabase
-    .from("quote_messages")
-    .update({ handled_at: null, handled_by: null })
-    .eq("id", messageId)
-    .eq("handled_at", m.handled_at)
-    .select("quote_id");
-  if (error) return { error: "l'enregistrement n'a pas pu se faire. Réessayez." };
-  if (!data?.length) return { error: "la question a changé depuis. Rechargez la page." };
-  // Une réponse réservée entre la lecture et l'écriture : la marque revient telle qu'elle était, la question reste traitée.
-  if (await partie()) {
-    await supabase.from("quote_messages").update({ handled_at: m.handled_at, handled_by: m.handled_by }).eq("id", messageId).is("handled_at", null);
-    return { error: REPONSE_DEJA_PARTIE };
+  const { data, error } = await supabase.rpc("rouvrir_question", { p_message: messageId, p_marque: m.handled_at });
+  if (error) {
+    if (fonctionAbsente(error)) return { error: REOUVERTURE_PAS_ENCORE };
+    // 55000 (réponse partie, déjà en attente, marque changée), P0002 (introuvable) : la phrase de la base, telle quelle.
+    if ((error.code === "55000" || error.code === "P0002") && error.message) return { error: refusDAnnulation(error.message) };
+    if (error.code === "42501") return { error: "seule l'équipe peut rouvrir une question." };
+    return { error: "l'enregistrement n'a pas pu se faire. Réessayez." };
   }
-  return { quoteId: data[0].quote_id };
+  if (typeof data !== "string") return { error: "l'enregistrement n'a pas pu se faire. Réessayez." };
+  return { quoteId: data };
 }
 
 /**
