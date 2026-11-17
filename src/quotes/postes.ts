@@ -149,6 +149,14 @@ export async function articleDeLaReponse(
 
 type Ecriture = { positions?: QuotePosition[]; colonnes?: ColonnesPropres; message: string } | { error: string };
 
+const valeur = (v: unknown) => (v === undefined || v === null || v === "" ? null : typeof v === "string" && v.trim() !== "" && !Number.isNaN(Number(v)) ? Number(v) : v);
+
+/** La correction ne change rien : mêmes postes (au contenu près), mêmes réglages (montants comparés en nombres). */
+export function sansChangement(quote: { positions: unknown } & Record<string, unknown>, issue: { positions?: QuotePosition[]; colonnes?: Record<string, unknown> }) {
+  if (issue.positions && JSON.stringify(issue.positions) !== JSON.stringify(readPositions(quote.positions))) return false;
+  return Object.entries(issue.colonnes ?? {}).every(([k, v]) => valeur(quote[k]) === valeur(v));
+}
+
 /**
  * Écrit une correction de ce que voit le client (postes, ou rabais, escompte, introduction, conditions, validité), lue avec
  * la session de l'équipe : seulement la version que l'écran a lue, jamais un devis signé, ni pendant un envoi en suspens.
@@ -161,11 +169,13 @@ async function ecrireLeDevis(
   version: unknown,
   corriger: (quote: { positions: QuotePosition[] }) => Ecriture,
   confirme: boolean,
-): Promise<{ error?: string; message?: string; companyId?: string; aConfirmer?: boolean }> {
+): Promise<{ error?: string; message?: string; companyId?: string; aConfirmer?: boolean; inchange?: boolean; version?: number }> {
   if (!Number.isInteger(version)) return { error: "Devis illisible : rechargez la page." };
   const { data: quote } = await supabase
     .from("quotes")
-    .select("company_id, status, version, positions, accepted_at, signed_on_paper_on, sent_at, sent_version, sent_channel, discount_kind, discount_value, cash_discount_percent, cash_discount_days")
+    .select(
+      "company_id, status, version, positions, accepted_at, signed_on_paper_on, sent_at, sent_version, sent_channel, discount_kind, discount_value, cash_discount_percent, cash_discount_days, intro_text, terms_text, validity_days",
+    )
     .eq("id", quoteId)
     .maybeSingle();
   if (!quote) return { error: "Devis introuvable." };
@@ -174,12 +184,15 @@ async function ecrireLeDevis(
   if (quote.version !== version) return { error: DEVIS_CHANGE };
   const { data: reservation } = await supabase.from("quote_send_reservations").select("quote_id").eq("quote_id", quoteId).maybeSingle();
   if (reservation) return { error: ENVOI_A_CONFIRMER };
+  const issue = corriger({ positions: readPositions(quote.positions) });
+  if ("error" in issue) return issue;
+  // Rien ne change (« Pour ce devis » réenregistré tel quel, un prix redonné identique) : rien n'est écrit, la version reste
+  // (un devis chez le client garde son lien), et jamais l'avertissement « Ce devis est chez le client ».
+  if (sansChangement(quote, issue)) return { message: issue.message, companyId: quote.company_id, inchange: true, version: quote.version };
   // Devis chez le client (pas signé) : corrigé seulement après l'avertissement (« Corriger, puis le renvoyer »), dit par
   // l'écran et confirmé ici ; le lien reçu ne vaudra plus, le devis repartira avec le même numéro.
   const avertissement = avertissementCorrection(quote);
   if (avertissement && !confirme) return { error: avertissement, aConfirmer: true };
-  const issue = corriger({ positions: readPositions(quote.positions) });
-  if ("error" in issue) return issue;
   const positions = issue.positions ?? readPositions(quote.positions);
   const apres = { ...quote, ...(issue.colonnes ?? {}) } as Parameters<typeof remiseDuDevis>[0];
   const { data: saved, error } = await supabase
@@ -196,7 +209,8 @@ async function ecrireLeDevis(
     .select("id");
   if (error) return { error: refusDeLaBase(error) ?? "Enregistrement impossible. Réessayez." };
   if (!saved?.length) return { error: DEVIS_CHANGE };
-  return { message: issue.message, companyId: quote.company_id };
+  // La version écrite : « Annuler » (poste-retire.ts) ne vaut que pour elle.
+  return { message: issue.message, companyId: quote.company_id, version: quote.version + 1 };
 }
 
 /** Applique une correction des postes (donner un prix, retirer un poste, en faire une option) : voir ecrireLeDevis. */

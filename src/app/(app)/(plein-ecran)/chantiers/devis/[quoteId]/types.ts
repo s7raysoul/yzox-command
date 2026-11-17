@@ -84,6 +84,13 @@ export type DevisServeur = {
   /** L'état, par la règle unique des devis (par-etat.ts), et s'il a été corrigé depuis l'envoi (à renvoyer). */
   etat: EtatDuDevis;
   modifie: boolean;
+  /**
+   * Le prochain envoi sera le renvoi d'un devis corrigé (renvoiCorrige : contenu différent du dernier envoi du journal) :
+   * « voici notre devis corrigé ». Un poste retiré puis remis n'en est pas un : faux.
+   */
+  renvoiCorrige: boolean;
+  /** Le dernier envoi était le renvoi d'une version corrigée (dernierEnvoiCorrige) : « Redonner le lien » redit « corrigé ». */
+  dernierEnvoiCorrige: boolean;
   /** L'avertissement à donner avant de corriger un devis chez le client (corriger-envoye.ts), sinon null. */
   avertissement: string | null;
   /** Rabais et escompte du devis (la même règle de calcul que le serveur, le PDF et la page du client). */
