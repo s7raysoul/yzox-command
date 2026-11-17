@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { refusCrochetsDeRelance } from "@/followups/send";
-import { preparerRelance, texteDeRelance } from "./relance";
+import { PAS_EN_COURS_D_ENVOI, RELANCE_EN_COURS_D_ENVOI, preparerRelance, texteDeRelance } from "./relance";
 
 // Relance à la demande : préparée, jamais envoyée (aucun transport ici) ; fausse base en mémoire.
 
 const Q = "44444444-4444-4444-8444-444444444444";
 type Ligne = Record<string, unknown>;
-function fausseBase(tables: Record<string, Ligne[]>) {
+function fausseBase(tables: Record<string, Ligne[]>, { avantEcriture }: { avantEcriture?: () => void } = {}) {
   return {
     from(table: string) {
       const filtres: ((l: Ligne) => boolean)[] = [];
@@ -18,7 +18,11 @@ function fausseBase(tables: Record<string, Ligne[]>) {
         select: () => b,
         eq: (k: string, v: unknown) => (filtres.push((l) => l[k] === v), b),
         neq: (k: string, v: unknown) => (filtres.push((l) => l[k] !== v), b),
-        update: (v: Ligne) => ((valeurs = v), b),
+        // « send_error.is.null,send_error.neq."Envoi en cours" » (PAS_EN_COURS_D_ENVOI) : pas en train de partir ; les autres
+        // filtres (la tâche du matin) ne sont pas rejoués.
+        or: (expr: string) => (expr === 'send_error.is.null,send_error.neq."Envoi en cours"' && filtres.push((l) => l.send_error !== "Envoi en cours"), b),
+        // Un geste qui arrive juste avant l'écriture (après la lecture) : une seule fois.
+        update: (v: Ligne) => ((valeurs = v), avantEcriture?.(), (avantEcriture = undefined), b),
         insert: (v: Ligne) => ((insere = { id: "nouvelle", ...v }), (tables[table] ??= []).push(insere), b),
         maybeSingle: async () => ({ data: vises()[0] ? { ...vises()[0] } : null, error: null }),
         single: async () => ({ data: insere, error: null }),
@@ -163,4 +167,27 @@ test("signé en v1 puis renvoyé en v2 (avant le lot 5) : la v2 attend sa signat
   // Les verrous ne changent pas : la v2 reste verrouillée par estSigne (la base aussi).
   const { estSigne } = await import("./garde-envoi");
   assert.equal(estSigne({ accepted_at: "2026-10-20T10:00:00Z", signed_on_paper_on: null }), true);
+});
+
+test("relance à la demande : une relance qui part pendant qu'on la reprend n'est pas réécrite, et le refus le dit", async () => {
+  const partie = { id: "f1", quote_id: Q, reason: "a_la_demande", status: "envoye", sent_at: "2026-11-10T10:00:00Z", send_error: null, subject: "Relance (Essai)", body: "Texte parti (Essai)." };
+  const tables: Record<string, Ligne[]> = { quotes: [devis()], follow_ups: [{ ...partie }] };
+  // Entre la lecture et l'écriture, « Valider et envoyer » ailleurs : la relance est réservée (marque, nouvelle date).
+  const reserve = () => void Object.assign(tables.follow_ups[0], { status: "envoye", sent_at: "2026-11-17T10:00:00Z", send_error: "Envoi en cours" });
+  assert.deepEqual(await preparerRelance(fausseBase(tables, { avantEcriture: reserve }), Q), { error: RELANCE_EN_COURS_D_ENVOI });
+  assert.deepEqual(
+    [tables.follow_ups[0].status, tables.follow_ups[0].sent_at, tables.follow_ups[0].send_error, tables.follow_ups[0].subject, tables.follow_ups[0].body],
+    ["envoye", "2026-11-17T10:00:00Z", "Envoi en cours", "Relance (Essai)", "Texte parti (Essai)."],
+    "ni son texte, ni sa date, ni sa marque ne bougent",
+  );
+  // Remise à valider par un autre geste entre-temps : elle est rendue telle quelle, pas réécrite.
+  const t2: Record<string, Ligne[]> = { quotes: [devis()], follow_ups: [{ ...partie }] };
+  const remise = () => void Object.assign(t2.follow_ups[0], { status: "a_valider", body: "Texte relu (Essai)." });
+  assert.deepEqual(await preparerRelance(fausseBase(t2, { avantEcriture: remise }), Q), { followUpId: "f1", companyId: "c1" });
+  assert.equal(t2.follow_ups[0].body, "Texte relu (Essai).");
+  // Sans rien entre-temps : reprise, de nouveau à valider avec le nouveau texte.
+  const t3: Record<string, Ligne[]> = { quotes: [devis()], follow_ups: [{ ...partie }] };
+  assert.deepEqual(await preparerRelance(fausseBase(t3), Q), { followUpId: "f1", companyId: "c1" });
+  assert.deepEqual([t3.follow_ups[0].status, t3.follow_ups[0].sent_at, t3.follow_ups[0].send_error], ["a_valider", null, null]);
+  assert.equal(PAS_EN_COURS_D_ENVOI, 'send_error.is.null,send_error.neq."Envoi en cours"');
 });

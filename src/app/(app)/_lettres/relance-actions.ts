@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { confirmFollowUpSent, recordFollowUpSent, sendFollowUp } from "@/followups/send";
+import { confirmFollowUpSent, corrigerUneRelance, recordFollowUpSent, sendFollowUp } from "@/followups/send";
 import { ecarterUneRelance } from "@/followups/ecarter";
 import { requireUser } from "@/lib/auth";
 import { todayZurich } from "@/lib/format";
@@ -28,14 +28,9 @@ export async function saveFollowUp(followUpId: string, _prev: FollowUpState, for
   if (!body) return { error: "Le texte de la relance est vide." };
   if (body.length > 10000) return { error: "Le texte est trop long (10 000 caractères au maximum)." };
 
-  const { data: followUp } = await supabase.from("follow_ups").select("status").eq("id", followUpId).maybeSingle();
-  if (!followUp) return { error: "Relance introuvable." };
-  if (followUp.status !== "a_valider") return { error: "Cette relance n'est plus à valider." };
-  const { error } = await supabase
-    .from("follow_ups")
-    .update({ subject, body, recipient_email: recipient })
-    .eq("id", followUpId);
-  if (error) return { error: "Enregistrement impossible." };
+  // Seulement une relance encore à valider au moment d'écrire (jamais le texte gardé d'une relance partie).
+  const corrige = await corrigerUneRelance(supabase, followUpId, { subject, body, recipient_email: recipient });
+  if ("error" in corrige) return { error: corrige.error };
   revalidateFollowUps();
   if (formData.get("intent") !== "send") return { message: "Enregistré." };
 
