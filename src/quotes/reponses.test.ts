@@ -233,3 +233,13 @@ test("l'adresse d'une réponse est relue sur le devis au moment d'envoyer : un e
   assert.equal(adresseDuClient({ client_email: null, sent_to: "envoi@example.invalid" }), "envoi@example.invalid");
   assert.equal(adresseDuClient({ client_email: "pas-un-email", sent_to: null }), null);
 });
+
+test("l'interrupteur REPONSES_AUX_CLIENTS : seulement « 1 » allume ; il est décrit dans .env.example, éteint", async () => {
+  for (const v of [undefined, "", "0", "true", "oui", " 1"]) assert.equal(reponsesOuvertes({ REPONSES_AUX_CLIENTS: v }), false, String(v));
+  assert.equal(reponsesOuvertes({ REPONSES_AUX_CLIENTS: "1" }), true);
+  const { readFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const exemple = readFileSync(join(process.cwd(), ".env.example"), "utf8");
+  assert.match(exemple, /^# REPONSES_AUX_CLIENTS=1$/m);
+  assert.doesNotMatch(exemple, /^REPONSES_AUX_CLIENTS=/m);
+});
