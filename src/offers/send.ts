@@ -29,15 +29,20 @@ export async function commonMessageBlocker(supabase: SupabaseClient<Database>, p
     .contains("company_ids", [companyId])
     .limit(1);
   if (error) return "Vérification du message commun impossible : réessayez.";
-  return data.length > 0 ? "Un message commun est prévu pour ce chantier : envoyez-le depuis le Tri ou À valider." : null;
+  return data.length > 0 ? "Un message commun est prévu pour ce chantier : il part depuis la page du chantier." : null;
 }
 
-/** « il reste 2 trous à remplir dans la lettre. » */
+/** « il reste 2 passages à compléter dans la lettre. » */
 function holesText(holes: number) {
-  return `il reste ${holes} trou${holes > 1 ? "s" : ""} à remplir dans la lettre.`;
+  return `il reste ${holes} passage${holes > 1 ? "s" : ""} à compléter dans la lettre.`;
 }
 
-/** Fin de phrase de « Ce brouillon ne peut plus partir : … » pour la première cause de draft_readiness. */
+/** « Cette lettre », « Cette offre » : le mot des écrans pour un brouillon (kind de offer_drafts). */
+function cetteLettre(kind: string | null | undefined) {
+  return kind === "offre" ? "Cette offre" : "Cette lettre";
+}
+
+/** Fin de phrase de « Cette lettre ne peut plus partir : … » pour la première cause de draft_readiness. */
 function blockerText(blocker: DraftBlocker, row: ReadinessRow) {
   const kind = row.kind;
   switch (blocker.cause) {
@@ -69,21 +74,21 @@ function blockerText(blocker: DraftBlocker, row: ReadinessRow) {
  */
 export async function draftSendBlocker(supabase: SupabaseClient<Database>, draftId: string): Promise<string | null> {
   const { data, error } = await supabase.rpc("draft_readiness", { p_today: todayZurich(), p_draft: draftId });
-  if (error) return "Vérification du brouillon impossible : réessayez.";
+  if (error) return "Vérification impossible : réessayez.";
   const row = data?.[0] as ReadinessRow | undefined;
   if (row) {
     const first = draftBlockers(row)[0];
-    if (first) return `Ce brouillon ne peut plus partir : ${blockerText(first, row)}`;
+    if (first) return `${cetteLettre(row.kind)} ne peut plus partir : ${blockerText(first, row)}`;
     // Prise de contact à l'e-mail complet dont le courrier garde un trou : sendable est faux sans cause d'envoi.
-    if (!row.sendable) return `Ce brouillon ne peut plus partir : ${trousQuiRetiennent(row) > 0 ? holesText(trousQuiRetiennent(row)) : "il n'est pas prêt."}`;
+    if (!row.sendable) return `${cetteLettre(row.kind)} ne peut plus partir : ${trousQuiRetiennent(row) > 0 ? holesText(trousQuiRetiennent(row)) : "elle n'est pas prête."}`;
     return null;
   }
   // Aucune ligne : le brouillon n'est plus ouvert (draft_readiness ne lit que « brouillon » et « prêt »).
   // Une offre déposée (offre_deposer) n'y est plus non plus : elle n'est pas écartée.
-  const { data: draft } = await supabase.from("offer_drafts").select("status, depose_le").eq("id", draftId).maybeSingle();
-  if (!draft) return "Brouillon introuvable.";
+  const { data: draft } = await supabase.from("offer_drafts").select("kind, status, depose_le").eq("id", draftId).maybeSingle();
+  if (!draft) return "Lettre ou offre introuvable : rechargez la page.";
   if (draft.depose_le) return "Cette offre est déposée.";
-  return draft.status === "envoye" ? "Ce brouillon est déjà parti." : "Ce brouillon a été écarté.";
+  return `${cetteLettre(draft.kind)} ${draft.status === "envoye" ? "est déjà partie." : "a été mise de côté."}`;
 }
 
 /**
@@ -172,7 +177,7 @@ export async function sendSavedDraft(
     .select("kind, status, channel, sent_at, send_error, content, recipient_email, recipient_name, recipient_civilite, project_id, company_id, outcome, next_action_on, updated_at, projects(*), companies(*)")
     .eq("id", draftId)
     .maybeSingle();
-  if (!draft?.projects || !draft.companies) return { error: "Brouillon introuvable." };
+  if (!draft?.projects || !draft.companies) return { error: "Lettre ou offre introuvable : rechargez la page." };
   // Une lettre par la poste ou par téléphone ne part jamais par e-mail (accord du patron du 16.11.2026).
   if (draft.channel && draft.channel !== "email") return { error: PAS_PAR_EMAIL };
   const renvoi = resend && draft.status === "envoye";
@@ -237,9 +242,9 @@ export async function sendSavedDraft(
     if (reserveError) return { error: "Enregistrement impossible : réessayez. Rien n'est parti." };
     if (!reserve?.length) {
       const { data: actuel } = await supabase.from("offer_drafts").select("status, send_error, sent_at").eq("id", draftId).maybeSingle();
-      if (!actuel) return { error: "Ce brouillon a été retiré entre-temps : rien n'est parti." };
+      if (!actuel) return { error: `${cetteLettre(draft.kind)} a été retirée entre-temps : rien n'est parti.` };
       if (etatEnvoi(actuel) === "en_cours") return { error: "Un envoi de cette offre est déjà en cours : rien n'est reparti." };
-      if (actuel.status === "envoye" && !renvoi) return { error: envoiEnSuspens(actuel) ? "Un envoi de cette offre est déjà en cours : rien n'est reparti." : "Ce brouillon est déjà parti." };
+      if (actuel.status === "envoye" && !renvoi) return { error: envoiEnSuspens(actuel) ? "Un envoi de cette offre est déjà en cours : rien n'est reparti." : `${cetteLettre(draft.kind)} est déjà partie.` };
       return { error: LETTRE_CHANGEE };
     }
   }
@@ -330,11 +335,11 @@ export async function recordDraftSent(
     .select("kind, channel, content, recipient_name, recipient_civilite, outcome, next_action_on, projects(kind, offer_deadline, inquiry_end, commune)")
     .eq("id", draftId)
     .maybeSingle();
-  if (!draft) return { error: "Brouillon introuvable." };
+  if (!draft) return { error: "Lettre ou offre introuvable : rechargez la page." };
   // Partie depuis la messagerie du patron (l'e-mail), ou par la poste : les formules de ce qui est parti.
   const depart = departAEcrire(draft, draft.channel === "courrier" ? "lettre" : "email");
   const nextActionOn = await recordSent(supabase, draftId, draft, "ouvert", { proposee: relanceProposee("messagerie", draft.projects), choisie: choisie.date }, depart);
-  if (!nextActionOn) return { error: "Enregistrement impossible : ce brouillon est peut-être déjà noté comme parti." };
+  if (!nextActionOn) return { error: `Enregistrement impossible : ${cetteLettre(draft.kind).toLowerCase()} est peut-être déjà notée comme partie.` };
   const day = shortDate(nextActionOn) ?? nextActionOn;
   return { message: `Envoi noté. Prochaine action le ${day}${day.endsWith(".") ? "" : "."}` };
 }

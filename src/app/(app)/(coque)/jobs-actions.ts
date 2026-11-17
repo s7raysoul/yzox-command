@@ -362,7 +362,7 @@ function describe(type: string, result: Record<string, unknown> | null) {
     return `Collecte lancée pour ${started} sources en parallèle : les résultats apparaissent dans quelques minutes.`;
   }
   // Brouillons d'office : plus jamais (une tâche restée en file le dit).
-  if (type === "drafts") return typeof result.skipped === "string" ? result.skipped : "Plus de brouillons d'office.";
+  if (type === "drafts") return typeof result.skipped === "string" ? result.skipped : "Plus de lettres préparées d'office : une lettre se prépare quand on garde un chantier.";
   // Une rédaction sautée (« Refaire » : une autre rédaction en cours pour cette lettre) : sa phrase, jamais « Terminé ».
   if (type === "draft" && typeof result.skipped === "string") return result.skipped;
   if (type === "followups") {
@@ -394,7 +394,7 @@ function describe(type: string, result: Record<string, unknown> | null) {
     };
     if (skipped) return skipped;
     if (!found) return `Aucun e-mail officiel trouvé.${note ? ` ${note}` : ""}`;
-    return `E-mail trouvé : ${email}.${filled > 0 ? ` ${filled} brouillon${filled > 1 ? "s" : ""} complété${filled > 1 ? "s" : ""}.` : ""}`;
+    return `E-mail trouvé : ${email}.${filled > 0 ? ` ${filled} lettre${filled > 1 ? "s" : ""} complétée${filled > 1 ? "s" : ""}.` : ""}`;
   }
   if (type === "architects") {
     const { searched = 0, found = 0, filled = 0, remaining = 0, linked = 0, errors = [], skipped } = result as {
@@ -412,7 +412,7 @@ function describe(type: string, result: Record<string, unknown> | null) {
       return linked > 0 ? `${linked} projets reliés à leur architecte ; aucun e-mail à chercher.` : "Aucun e-mail à chercher.";
     }
     return [
-      `${found} e-mail${found > 1 ? "s" : ""} trouvé${found > 1 ? "s" : ""} sur ${searched} bureau${searched > 1 ? "x" : ""} ; ${filled} brouillon${filled > 1 ? "s" : ""} complété${filled > 1 ? "s" : ""}.`,
+      `${found} e-mail${found > 1 ? "s" : ""} trouvé${found > 1 ? "s" : ""} sur ${searched} bureau${searched > 1 ? "x" : ""} ; ${filled} lettre${filled > 1 ? "s" : ""} complétée${filled > 1 ? "s" : ""}.`,
       remaining > 0 ? `${remaining} autres au prochain clic.` : "",
     ]
       .filter(Boolean)

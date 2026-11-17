@@ -114,13 +114,13 @@ test("régénérer pendant les cinq premières minutes d'un envoi : « attendez 
   assert.equal(r.appels, 0);
 });
 
-test("aucune offre au départ, une autre créée pendant la rédaction : jamais écrasée, « un brouillon a été créé entre-temps » (point 7)", async () => {
+test("aucune offre au départ, une autre créée pendant la rédaction : jamais écrasée, « une lettre a été créée entre-temps » (point 7)", async () => {
   const tables = base({});
   tables.offer_drafts = [];
   const autre = { id: "d2", project_id: P, company_id: C, status: "envoye", sent_at: "2026-11-15T09:00:00.000Z", send_error: null, content: { questions: ["[Essai] Autre"] } };
   const r = redaction();
   const res = await createDraft(fauxClient(tables, () => tables.offer_drafts.push(autre)), P, C, null, { rediger: r.rediger });
-  assert.match(res.error ?? "", /^Un brouillon a été créé entre-temps/);
+  assert.match(res.error ?? "", /^Une lettre a été créée entre-temps/);
   assert.deepEqual(tables.offer_drafts, [autre], "la sienne reste telle quelle");
   // Préparation automatique : la même course se dit « passée », sans erreur.
   tables.offer_drafts = [];

@@ -202,7 +202,7 @@ export async function executeJob(
         // Plus jamais de brouillons d'office (décision du patron, 15.11.2026 : les lettres ne se préparent que lorsqu'il garde
         // un chantier) : le bouton « Préparer les brouillons » d'« À valider » est retiré ; une tâche restée en file ne prépare
         // rien.
-        result = { skipped: "Plus de brouillons d'office : une lettre se prépare quand on garde un chantier." };
+        result = { skipped: "Plus de lettres préparées d'office : une lettre se prépare quand on garde un chantier." };
         break;
       case "daily": {
         // Le matin (fonction planifiée), l'interrupteur des Réglages décide ; « Lancer la collecte » collecte toujours. Un

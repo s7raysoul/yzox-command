@@ -77,7 +77,7 @@ export async function createDraft(
     .eq("project_id", projectId)
     .eq("company_id", companyId)
     .maybeSingle();
-  if (existingError) return { error: "Lecture du brouillon existant impossible." };
+  if (existingError) return { error: "Lecture de la lettre existante impossible : réessayez." };
   // Réécriture : seulement la lettre lue au geste, jamais touchée depuis ; dans le doute, rien.
   if (reecrire && (!existing || existing.updated_at !== reecrire.updatedAt || !jamaisTouchee(existing))) return { skipped: true };
   if (existing && onlyNew && !reecrire) return { skipped: true };
@@ -206,7 +206,7 @@ export async function createDraft(
         return remplace.select("id");
       };
       let { data: remplacee, error } = await ecrireSur(existing);
-      if (error) return { error: "Enregistrement du brouillon impossible." };
+      if (error) return { error: "Enregistrement de la lettre impossible : réessayez." };
       if (!remplacee?.length && reecrire) return { skipped: true };
       if (!remplacee?.length) {
         // Elle a changé pendant la rédaction : relue. Son texte retouché par le patron n'est jamais remplacé en silence ; son
@@ -223,7 +223,7 @@ export async function createDraft(
         }
         if (!memeTexte(relue.content, existing.content)) return { error: TEXTE_RETOUCHE };
         ({ data: remplacee, error } = await ecrireSur(relue));
-        if (error) return { error: "Enregistrement du brouillon impossible." };
+        if (error) return { error: "Enregistrement de la lettre impossible : réessayez." };
         if (!remplacee?.length) return { error: CHANGEE };
       }
       // Un brouillon régénéré n'a plus été envoyé : ses relances sont caduques.
@@ -238,8 +238,8 @@ export async function createDraft(
       .from("offer_drafts")
       .upsert({ ...ligne, ...destinataire }, { onConflict: "project_id,company_id", ignoreDuplicates: true })
       .select("id");
-    if (error) return { error: "Enregistrement du brouillon impossible." };
-    if (!cree?.length) return onlyNew ? { skipped: true } : { error: "Un brouillon a été créé entre-temps pour cette entreprise : rien n'est remplacé. Rechargez la page." };
+    if (error) return { error: "Enregistrement de la lettre impossible : réessayez." };
+    if (!cree?.length) return onlyNew ? { skipped: true } : { error: "Une lettre a été créée entre-temps pour cette entreprise : rien n'est remplacé. Rechargez la page." };
     // Lettre de « Garder » : un « Annuler » a pu passer entre la vérification et l'écriture. Plus gardé pour l'entreprise :
     // la lettre qu'on vient d'écrire (elle seule, jamais retouchée ni partie) est retirée.
     if (siGarde && !(await gardePourEntreprise(supabase, projectId, companyId))) {

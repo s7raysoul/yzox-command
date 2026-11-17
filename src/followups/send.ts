@@ -95,7 +95,7 @@ function followUpBlocker(followUp: Awaited<ReturnType<typeof readFollowUp>>) {
   // Signé, gagnée ou perdue depuis la préparation : relance caduque, sur tous les chemins (envoi, renvoi, « Oui, il est parti »).
   const terminee = relanceTerminee(draft, followUp.ecarte);
   if (terminee) return terminee;
-  if (draft && draft.status !== "envoye") return "Le brouillon d'origine a été régénéré : relance caduque.";
+  if (draft && draft.status !== "envoye") return "La lettre d'origine a été refaite : cette relance n'a plus lieu d'être.";
   // Une lettre par la poste ou par téléphone, ou postée : aucun e-mail n'est parti, aucune relance par e-mail.
   if (draft && ((draft.channel && draft.channel !== "email") || draft.sent_via === "courrier")) {
     return "Cette lettre est partie par la poste : relancez par courrier ou par téléphone, pas par e-mail.";

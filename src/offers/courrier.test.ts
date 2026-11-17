@@ -159,7 +159,7 @@ test("« Oui, postée » refusé : pas au courrier, enquête close, message comm
   const commun = lettre({ status: "pret" });
   commun.project_contacts.push({ id: "m1", project_id: "p1", status: "preparation", company_ids: ["c1"] });
   assert.deepEqual(await noterPostee(fauxClient(commun), "d1"), {
-    error: "Un message commun est prévu pour ce chantier : envoyez-le depuis le Tri ou À valider.",
+    error: "Un message commun est prévu pour ce chantier : il part depuis la page du chantier.",
   });
   assert.equal(commun.offer_drafts[0].status, "pret");
 });

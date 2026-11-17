@@ -297,7 +297,7 @@ test("« Valider et envoyer » refusé pour un « [à compléter] », correction
   pretPourEnvoi = false;
   try {
     const refuse = await enregistrerBrouillon(fauxClient(lignes), ID, avecEtat(lu, { intent: "send", status: "pret", email_body: "[à compléter]", ...A }), { envoyer: t.envoyer });
-    assert.match(refuse.resultat?.error ?? "", /^Ce brouillon ne peut plus partir/);
+    assert.match(refuse.resultat?.error ?? "", /^Cette lettre ne peut plus partir/);
     assert.deepEqual(refuse.resultat?.lu, { statut: "pret", envoyeLe: null, empreinte: empreinteDe(lignes[0]) }, "le texte enregistré (statut « Prêt ») est l'état que l'onglet renverra");
     lu = suivreEtatLu(lu, refuse.resultat);
   } finally {
