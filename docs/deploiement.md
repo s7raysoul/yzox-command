@@ -826,28 +826,30 @@ Ensuite : la vidéo de présentation de l'application (plan, point 2.8), seuleme
 
 #### E. Ce qui manque ou se contredit dans les sources (à reprendre à la fin)
 
-1. **La requête d'empreintes de la note `20261117400000`** : la note dit de la passer « juste après les migrations de la v4, avant elle », mais `db push` passe tout d'un coup. Retenu (proposition de `recapitulatif-base-v4.md`) : la garde fait ce contrôle elle-même ; la requête ne se passe que sur une répétition (B2 point 6), jamais en production.
+1. **La requête d'empreintes de la note `20261117400000`** : la note dit de la passer « juste après les migrations de la v4, avant elle », mais `db push` passe tout d'un coup. Retenu : la garde fait ce contrôle elle-même (vérifié le 17.11.2026 : elle passe sur une base rejouée de zéro depuis les 40 migrations de la production) ; la requête ne se passe que sur une répétition (B2 point 6), jamais en production ; elle n'a pas été passée à la main.
 2. **Le récapitulatif de la base s'arrête à `20261117490000` (102 migrations, 62 pour la v4)** ; `20261117500000` et `510000` viennent de leurs notes : 104 et 64.
 3. **« Le code en ligne ne lit aucune des lectures nouvelles »** (récapitulatif) : vrai pour les lectures neuves, mais la v3.5.1 lit des fonctions que la v4 change ; les exceptions sont dans les contraintes d'ordre (B3).
 4. **L'essai de `REPONSES_AUX_CLIENTS`** (`lot-5-finitions-code.md`) se fait sur un aperçu, qui lit la base de production, avec un devis « [Essai] » envoyé : il écrit en production, et le devis ne se supprime plus (`20261117250000`), contre « que du réel ». Même contradiction pour l'essai sur un vrai domaine (`adresse-par-entreprise.md`, point 7). A2 point 10.
 5. **Les devis en production** : les notes du devis disent « la 3.5 a des devis réels » ; la mesure du 17.11.2026 dit 0 devis. A5 point 8 suit la mesure (à refaire le jour venu).
 6. **« L'adresse des travaux à part »** (A2 point 8) et **« les liens de l'e-mail du matin »** (A2 point 7) : aucune note ne les décrit en détail ; l'inventaire du ménage cite l'e-mail du matin (`src/digest/build.ts`) parmi les liens à refaire.
-7. **Le début des travaux d'une lettre ou d'une offre gagnée sans devis** : pas encore dans `refonte-v4` (`debut-travaux-lettre`, en cours) ; sans lui, `/gagne/envoi/…` ne peut pas devenir une redirection (F).
+7. **Le début des travaux d'une lettre ou d'une offre gagnée sans devis** : entré dans `refonte-v4` (`2d76476`) ; reste à vérifier à l'écran avant de faire de `/gagne/envoi/…` une redirection (F).
 8. **Pas de note de mise en ligne pour 15 migrations** (`20261115100000` à `20261115250000`) ; les notes `260000` à `290000` n'ont pas la date dans leur nom (elles valent pour `20261115260000` à `290000`).
 9. **Ordres pour défaire périmés** dans les notes `20261116100000` à `130000` et dans le plan ; l'ordre complet est en D.
 10. **Le texte du développeur sur les chiffrages en file** (plan, « rapport du tour 11, point 7 ») est introuvable ; A5 point 11 le remplace d'après le code.
 11. **La liste des contrôles de la page d'un vrai devis** (lot 9, « donnée par l'auteur ») est introuvable.
 12. **La pause** : rien n'existe dans le code ; la voie sans code ne vaut que pour un seul compte (B1).
 13. **`APP_URL` en production** : sa valeur n'est lisible que sur Netlify (le patron) ; elle doit valoir exactement `https://yzoxcommand.netlify.app`.
-14. **La construction sans publier** (B4) : personne n'a vérifié que `pnpm build` ne lit pas la base (B2 point 2).
-15. **`db push` qui échoue au milieu** : aucune source ne décrit l'état laissé (B3 point 4 le propose ; « une transaction par fichier » à vérifier).
+14. **La construction sans publier** (B4) : levé, vérifié en local le 17.11.2026 (B2 point 2) ; l'environnement de Netlify reste à voir le jour venu (G).
+15. **`db push` qui échoue au milieu** : levé, vérifié avec la CLI 2.122.0 (B3 point 4).
 16. **Sauvegardes** : aucune source ne dit comment sauvegarder la production avant (A6 le propose).
 17. **`analyze`** : la note `20261116190000` le dit inutile, le plan l'inscrit ; B3 le garde (sans danger).
 18. **« Garder l'ancienne adresse en redirection »** (plan, lot 9) contredit le lot 10 (« garder l'ancien alias ») ; B9 et B10 disent : en service, sans redirection.
 19. **`compatibilite-ancien-code.md`** ne juge que `20261116100000` à `230000` ; pour le reste, les notes disent « peut partir avant le code » ou décrivent la v3.5.1 (devis, relances) ; rien pour les `20261115…`.
 20. **Les en-têtes de sécurité** (plan, point 1) attendent le « mets en ligne » mais ne sont pas dans `refonte-v4` (A2 point 5).
 21. **La place du journal des envois** : la limite du forfait Supabase n'est écrite nulle part (A5 point 8).
-22. **Ce document, ailleurs** : l'exemple `APP_URL` de l'étape 3 (« yzox-command », avec un trait d'union) n'est pas l'adresse réelle (`https://yzoxcommand.netlify.app`), et ne dit pas qu'elle devient indispensable ; l'étape 4 dit « Paramètres » (« Réglages » en v4.0) ; l'étape 3 ne cite pas les variables nouvelles (B6). Laissés tels quels : à reprendre quand la v4.0 sera en ligne (ménage, étape 9).
+22. **Ce document, ailleurs** : l'exemple `APP_URL` de l'étape 3 (« yzox-command », avec un trait d'union) n'est pas l'adresse réelle (`https://yzoxcommand.netlify.app`), et ne dit pas qu'elle devient indispensable ; l'étape 4 dit « Paramètres » (« Réglages » en v4.0) ; l'étape 3 ne cite pas les variables nouvelles (B6). Laissés tels quels : à reprendre quand la v4.0 sera en ligne (ménage, étape 9). Le tableau des variables du `README` a reçu `APP_HOSTS`, `SITE_NAME`, `REPONSES_AUX_CLIENTS` et `COLLECTE_CONTACT` (17.11.2026).
+23. **Les scripts pour défaire du 15.11** : 16 scripts sans garde contre une deuxième passe (D) ; l'agent de la base la leur ajoute (à vérifier à la fin). Leurs en-têtes donnent un ordre pour défaire partiel et périmé.
+24. **Le coût « environ 40 fois plus »** d'`ANALYSIS_MODEL` absente (brouillon) n'est vérifiable nulle part : B6 dit seulement que le défaut est Opus 5.5, bien plus cher que Haiku 5.5.
 
 #### F. Le ménage (à compléter)
 
@@ -857,3 +859,14 @@ Le ménage n'est pas fini : la première étape est dans `refonte-v4` (code mort
 3. **Ce qui devient mort, l'ancien kit, `globals.css`** (étapes 5 à 7) : rien à faire à la mise en ligne ; le bloc `.vitrine` reste figé.
 4. **La base** (étape 8), **en dernier et seulement avec le « mets en ligne »** : une migration qui retire `decide_liasse`, `tri_gestes_du_jour`, `undo_liasse`, `tri_visas_du_jour`, la vue `triage_classee` (et `tri_mettre_de_cote` si plus rien ne l'appelle), et ferme l'écriture directe sur `project_triage` ; aucune donnée supprimée. **Elle ne part qu'après la publication du code de la v4** (la v3.5.1 appelle `decide_liasse` et `undo_liasse`, et écrit `project_triage` directement), et seulement quand le code de la v4 ne les appelle plus (le 17.11.2026, `src/triage/gestes-du-jour.ts` lit encore `tri_gestes_du_jour`). **À compléter** : son nom, sa ligne en B3 (après le code, en B4 point 5), son script pour défaire (le premier de D), ses contrôles.
 5. **Les documents** (étape 9) : `docs/design.md`, `docs/plan.md`, et ce document (E point 22).
+
+#### G. Seulement le jour venu (ce qui ne se vérifie ni en local ni sans Netlify ou la production)
+
+Tout le reste a été vérifié le 17.11.2026 sur des copies jetables de la base locale (`Yzox-Command-maquettes/deploiement-notes/verifications-avant-mise-en-ligne.md`).
+1. Les essais sur Netlify : les quatre appels de B2 point 3 sur un aperçu et celui de B4 point 3 sur l'adresse propre du déploiement (ce que Netlify met dans `Host` et `X-Forwarded-Host` ; un 404 sur `/login` : `SITE_NAME`, B6) ; les aperçus sont-ils allumés ? La construction dans l'environnement de Netlify. Les quatre appels de B9 point 4 sur le domaine d'une entreprise (seul Netlify sert `/.netlify/images`).
+2. Les valeurs des variables en production, lisibles sur Netlify seulement : `APP_URL`, `ANALYSIS_MODEL`, `DOSSIER_MODEL`, `QUOTE_MODEL`, `ENCRYPTION_KEY` présente (B6).
+3. La base en ligne : `migration list --linked` et `db push --linked` (A5 point 1, B3), la version de Postgres (A5 point 10), `max_locks_per_transaction` (A5 point 7), la taille de la base et la limite du forfait (A5 point 8), les sauvegardes (A6), et les résultats de toutes les mesures de A5 (les requêtes, elles, ont été essayées sur une base à 40 migrations : pas d'erreur).
+4. L'essai des refus par l'API publique (B5) : le défaut « Something went wrong » vient de la plateforme.
+5. La pause (B1) : le nombre de comptes ce jour-là ; la lettre d'Ormont-Dessus traitée (A3 point 1).
+6. Après la publication : le parcours dans l'interface (C1 point 6), les raccourcis de l'icône sur un téléphone, le premier matin des tâches planifiées (C1 point 8), les alertes, l'e-mail du matin, la réponse aux clients (A2 point 10).
+7. Jamais lancés, parce qu'ils écrivent : les 7 essais à deux sessions (`supabase/tests/*_verrous.sh`) et les 4 essais de `src/quotes/base-locale.test.ts`.
