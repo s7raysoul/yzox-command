@@ -5,7 +5,7 @@ import { todayZurich } from "@/lib/format";
 import { refusDesCrochets } from "./crochets";
 import { dateDeDepart, lireDeparts } from "./depart";
 import type { LettreAImprimer, SocieteDeLaLettre } from "./courrier-pdf";
-import { contracterLaCommune, deuxiemeLettre, prochaineRelanceProposee, texteAImprimer } from "./relance-postale";
+import { contracterLaCommune, deuxiemeLettre, libelleDeLaRelance, prochaineRelanceProposee, texteAImprimer } from "./relance-postale";
 
 // La deuxième lettre par la poste, côté serveur : la table relances_postales et ses fonctions (migration 20261117330000, branche
 // relance-postale de l'agent de la base ; formes-base.md § 15, noms arrêtés). Tout passe par la session (l'équipe) : la base écrit, refuse et date ; le code n'écrit jamais la table.
@@ -86,7 +86,7 @@ async function refusDe(supabase: Client, e: Erreur, relanceId: string, siPostee:
  * (deuxiemeLettre : la date de départ de la première lettre, la commune du chantier, sa politesse et son objet) ; la base copie
  * le destinataire de la lettre et refuse une lettre qui n'est pas partie par la poste, ou une deuxième relance en préparation.
  */
-export async function preparerDeuxiemeLettre(supabase: Client, draftId: string, maintenant = new Date()): Promise<{ id: string } | { error: string }> {
+export async function preparerDeuxiemeLettre(supabase: Client, draftId: string, maintenant = new Date()): Promise<{ id: string; rang: number; libelle: string } | { error: string }> {
   const { data: d, error } = await supabase
     .from("offer_drafts")
     .select("kind, status, sent_via, sent_at, content, projects(commune)")
@@ -97,12 +97,18 @@ export async function preparerDeuxiemeLettre(supabase: Client, draftId: string, 
   // La même règle que la base (relance_postale_preparer) : partie, et partie par la poste (sent_via).
   if (d.kind !== "prise_de_contact" || d.status !== "envoye" || d.sent_via !== "courrier") return { error: PAS_PARTIE_PAR_LA_POSTE };
   const lettre = (d.content as { cover_letter?: unknown } | null)?.cover_letter;
-  // « Nous vous avons écrit le … » : la date que porte la lettre partie (depart_date_lettre, le jour de son impression), sinon,
-  // pour une lettre partie avant ce code, le jour de son départ.
-  const partieLe = dateDeDepart({ depart_date_lettre: (await lireDeparts(supabase, [draftId])).get(draftId)?.depart_date_lettre, sent_at: d.sent_at });
+  // « Nous vous avons écrit le … » : la date de la DERNIÈRE lettre partie — la dernière relance postée (sa date_lettre), sinon
+  // la première lettre (depart_date_lettre, le jour de son impression ; avant ce code, le jour de son départ).
+  const [departs, { data: postees }] = await Promise.all([
+    lireDeparts(supabase, [draftId]),
+    supabase.from("relances_postales").select("rang, date_lettre").eq("draft_id", draftId).eq("statut", "postee").order("rang", { ascending: false }).limit(1),
+  ]);
+  const derniere = postees?.[0]?.date_lettre ?? null;
+  const partieLe = derniere ?? dateDeDepart({ depart_date_lettre: departs.get(draftId)?.depart_date_lettre, sent_at: d.sent_at });
   const { objet, texte } = deuxiemeLettre({ texte: typeof lettre === "string" ? lettre : "", partieLe }, d.projects?.commune ?? null, maintenant);
   const { data, error: refus } = await supabase.rpc("relance_postale_preparer", { p_draft: draftId, p_texte: texte, p_objet: objet ?? undefined });
   const id = (data as { id?: unknown } | null)?.id;
+  const rang = Number((data as { rang?: unknown } | null)?.rang) || 1;
   if (refus || typeof id !== "string") {
     if (!illisible(refus)) return { error: traduire(refus) };
     // Refus sans code : relu (une relance déjà en préparation, un suivi terminé).
@@ -114,7 +120,7 @@ export async function preparerDeuxiemeLettre(supabase: Client, draftId: string, 
     if (lettre?.outcome === "gagne" || lettre?.outcome === "perdu") return { error: SUIVI_TERMINE };
     return { error: IMPOSSIBLE };
   }
-  return { id };
+  return { id, rang, libelle: libelleDeLaRelance(rang) };
 }
 
 export type RelanceLue = {
@@ -126,6 +132,8 @@ export type RelanceLue = {
   pret: boolean;
   /** « Oui, postée » sans date : la date que la base posera (à montrer avant le geste). */
   prochaineProposee: string;
+  /** « Deuxième lettre », « Troisième lettre »… (son rang), pour les libellés de l'écran. */
+  libelle: string;
 };
 
 const adresseComplete = (r: Pick<RelancePostale, "recipient_name" | "recipient_address">) => Boolean(r.recipient_name?.trim()) && /\b[1-9]\d{3}\b/.test(r.recipient_address ?? "");
@@ -150,6 +158,7 @@ export async function lireRelancePostale(supabase: Client, relanceId: string, ma
     // Les passages illisibles (lecture en panne) : jamais dite prête.
     pret: !erreurTrous && passages.length === 0 && adresseComplete(relance) && refusDesCrochets([relance.objet, relance.texte]) === null,
     prochaineProposee: prochaineRelanceProposee(todayZurich(maintenant)),
+    libelle: libelleDeLaRelance(relance.rang),
   };
 }
 

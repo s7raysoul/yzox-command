@@ -88,3 +88,11 @@ export function prochaineRelanceProposee(aujourdhui: string): string {
 export function contracterLaCommune(texte: string): string {
   return texte.replace(/(votre projet )à Les (?=\S)/g, "$1aux ").replace(/(votre projet )à Le (?=\S)/g, "$1au ");
 }
+
+const ORDINAUX = ["deuxième", "troisième", "quatrième", "cinquième", "sixième", "septième", "huitième", "neuvième", "dixième"];
+
+/** Le libellé d'une relance par la poste selon son rang (1 : « Deuxième lettre », 2 : « Troisième lettre »…). */
+export function libelleDeLaRelance(rang: number): string {
+  const o = ORDINAUX[rang - 1] ?? `${rang + 1}e`;
+  return `${o.charAt(0).toUpperCase()}${o.slice(1)} lettre`;
+}

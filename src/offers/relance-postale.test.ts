@@ -93,12 +93,17 @@ function fauxClient(o: { lettre?: Ligne | null; relances?: Ligne[]; rpc?: (nom: 
     rpc: async (nom: string, args: Ligne) => (appels.push({ nom, args }), o.rpc ? o.rpc(nom, args) : { data: null, error: null }),
     from(table: string) {
       const filtres: ((l: Ligne) => boolean)[] = [];
-      const lignes = () => (table === "offer_drafts" ? (o.lettre ? [o.lettre] : []) : (o.relances ?? [])).filter((l) => filtres.every((f) => f(l)));
+      let tri: { c: string; asc: boolean } | null = null;
+      const lignes = () => {
+        const l = (table === "offer_drafts" ? (o.lettre ? [o.lettre] : []) : (o.relances ?? [])).filter((x) => filtres.every((f) => f(x)));
+        return tri ? [...l].sort((a, z) => (Number(a[tri!.c]) - Number(z[tri!.c])) * (tri!.asc ? 1 : -1)) : l;
+      };
       const b = {
         select: () => b,
         eq: (c: string, v: unknown) => (filtres.push((l) => l[c] === v), b),
         in: (c: string, v: unknown[]) => (filtres.push((l) => v.includes(l[c])), b),
         limit: () => b,
+        order: (c: string, o: { ascending: boolean }) => (tri = { c, asc: o.ascending }, b),
         maybeSingle: async () => ({ data: lignes()[0] ?? null, error: null }),
         then: (r: (x: unknown) => unknown) => Promise.resolve({ data: lignes(), error: null }).then(r),
       };
@@ -112,7 +117,7 @@ const LETTRE = { id: "d1", kind: "prise_de_contact", status: "envoye", channel: 
 
 test("préparer : seulement pour une lettre partie par la poste ; le texte du modèle va à la base, qui copie le destinataire", async () => {
   const c = fauxClient({ lettre: LETTRE, rpc: () => ({ data: { id: "r1", draft: "d1", rang: 1, statut: "preparation" }, error: null }) });
-  assert.deepEqual(await preparerDeuxiemeLettre(c as never, "d1", LE_17), { id: "r1" });
+  assert.deepEqual(await preparerDeuxiemeLettre(c as never, "d1", LE_17), { id: "r1", rang: 1, libelle: "Deuxième lettre" });
   const attendu = deuxiemeLettre({ texte: PREMIERE, partieLe: LETTRE.sent_at }, "Cully", LE_17);
   assert.deepEqual(c.appels, [{ nom: "relance_postale_preparer", args: { p_draft: "d1", p_texte: attendu.texte, p_objet: attendu.objet } }]);
   for (const autre of [{ status: "pret" }, { sent_via: "email" }, { kind: "offre" }]) {
@@ -276,4 +281,21 @@ test("relecture finale, points 1 et 4 : la deuxième lettre garde ses formules �
   const avant = fauxClient({ lettre: LETTRE, rpc: () => ({ data: { id: "r9" }, error: null }) });
   await preparerDeuxiemeLettre(avant as never, "d1", LE_17);
   assert.match(String(avant.appels[0].args.p_texte), /Nous vous avons écrit le 5 novembre au sujet/);
+});
+
+test("passage au navigateur, point 2 : la troisième lettre cite la date de la dernière lettre partie (la deuxième), et l'action rend le rang", async () => {
+  const { libelleDeLaRelance } = await import("./relance-postale");
+  const deuxiemePostee = { ...RELANCE, id: "r1", rang: 1, statut: "postee", date_lettre: "2026-11-17" };
+  const c = fauxClient({ lettre: LETTRE, relances: [deuxiemePostee], rpc: () => ({ data: { id: "r2", draft: "d1", rang: 2, statut: "preparation" }, error: null }) });
+  assert.deepEqual(await preparerDeuxiemeLettre(c as never, "d1", new Date("2026-11-28T10:00:00Z")), { id: "r2", rang: 2, libelle: "Troisième lettre" });
+  const texte = String(c.appels[0].args.p_texte);
+  assert.match(texte, /^Madame, Monsieur,\n\nNous vous avons écrit le 17 novembre au sujet de votre projet à Cully\. Sans nouvelles de votre part/);
+  // Le reste du modèle ne change pas : même phrase du patron, même politesse, même objet.
+  assert.equal(texte, deuxiemeLettre({ texte: PREMIERE, partieLe: "2026-11-17" }, "Cully", new Date("2026-11-28T10:00:00Z")).texte);
+  assert.equal(c.appels[0].args.p_objet, "Transformation d'une villa, chemin de l'Essai 7805 à Cully");
+  // Plusieurs relances postées : la plus récente compte.
+  const deux = fauxClient({ lettre: LETTRE, relances: [deuxiemePostee, { ...deuxiemePostee, id: "r2", rang: 2, date_lettre: "2026-11-28" }], rpc: () => ({ data: { id: "r3", rang: 3 }, error: null }) });
+  await preparerDeuxiemeLettre(deux as never, "d1", new Date("2026-12-10T10:00:00Z"));
+  assert.match(String(deux.appels[0].args.p_texte), /Nous vous avons écrit le 28 novembre au sujet/);
+  assert.deepEqual([1, 2, 3, 9, 10].map(libelleDeLaRelance), ["Deuxième lettre", "Troisième lettre", "Quatrième lettre", "Dixième lettre", "11e lettre"]);
 });
