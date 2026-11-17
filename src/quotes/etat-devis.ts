@@ -128,8 +128,9 @@ export function devisDuMatin(p: DevisParEtat): DevisDuMatin {
 }
 
 /** Le message qui accompagne un lien de devis partagé (envoi par un lien, lien redonné : WhatsApp, SMS, copier). */
-export function texteDuLien(numero: string, totalTTC: number, lien: string) {
-  return `Bonjour, voici notre devis n° ${numero}${totalTTC ? ` (CHF ${formatAmount(totalTTC)} TVA comprise)` : ""}. Vous pouvez le lire et le signer ici : ${lien}`;
+export function texteDuLien(numero: string, totalTTC: number, lien: string, { corrige = false }: { corrige?: boolean } = {}) {
+  // Renvoi d'un devis déjà parti et changé depuis (estUnRenvoiCorrige) : « voici notre devis corrigé » (patron, 17.11.2026).
+  return `Bonjour, voici notre devis${corrige ? " corrigé" : ""} n° ${numero}${totalTTC ? ` (CHF ${formatAmount(totalTTC)} TVA comprise)` : ""}. Vous pouvez le lire et le signer ici : ${lien}`;
 }
 
 /** Le lien « tel: » d'un numéro tapé (« 032 000 11 22 », « +41 79… ») ; null sans chiffres utilisables. */

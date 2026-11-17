@@ -1,4 +1,5 @@
 import type { Tables } from "@/lib/database.types";
+import { chantierEcrit } from "./chantier-ecrit";
 import { nomDuClient, titreDuDevis } from "./ecriture";
 import type { Logo } from "./logo";
 import { optionsNet, quoteTotals, readPositions, remiseDuDevis } from "./positions";
@@ -69,6 +70,8 @@ export function quoteDocument(company: CompanyFields, quote: QuoteFields, logo: 
     ].filter(Boolean),
     clientLines: [nomDuClient(quote.client_name), ...(quote.client_address ?? "").split(/\r?\n/)].map((l) => l.trim()).filter(Boolean),
     title: titreDuDevis(quote.title),
+    /** Le chantier à écrire (« Chantier : … »), ou null quand le titre ne redit que le client (chantierEcrit). */
+    chantier: chantierEcrit(quote.title, quote.client_name),
     place: `${company.base_locality ? `${company.base_locality}, le ` : "Le "}${longDate.format(printed)}`,
     validUntil: `Valable jusqu'au ${longDate.format(validUntil)}`,
     /** Même date en AAAA-MM-JJ : dernier jour où le lien d'acceptation d'un devis envoyé est valable. */
