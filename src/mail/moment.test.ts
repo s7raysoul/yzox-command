@@ -28,3 +28,16 @@ test("incertain : connexion coupée ou réponse de travers en route, et toute er
   assert.equal(momentDeLErreur(erreur(undefined, "quelque chose")), "incertain");
   assert.equal(momentDeLErreur(null), "incertain");
 });
+
+test("STARTTLS exigé mais refusé par le serveur (ETLS) : « avant », aucun mot de passe n'est parti", () => {
+  assert.equal(momentDeLErreur(erreur("ETLS", "Error upgrading connection with STARTTLS: 502 5.5.1 STARTTLS non proposé")), "avant");
+});
+
+// Essai contre un faux serveur local qui accepte STARTTLS puis échoue (preuves : sonde-tls-2.mts) : aucun mot de passe n'est
+// parti, mais nodemailer rend ESOCKET sans dire à quel moment ; une erreur de certificat ou de TLS n'est pas propre à la mise en
+// route (une renégociation peut en donner une en plein envoi), d'où « incertain », par prudence.
+test("STARTTLS accepté puis en échec (ESOCKET) : « incertain », par prudence", () => {
+  assert.equal(momentDeLErreur(erreur("ESOCKET", "self-signed certificate; if the root CA is installed locally, try running Node.js with --use-system-ca")), "incertain");
+  assert.equal(momentDeLErreur(erreur("ESOCKET", "error:0A00010B:SSL routines:tls_validate_record_header:wrong version number")), "incertain");
+  assert.equal(momentDeLErreur(erreur("ESOCKET", "read ECONNRESET")), "incertain");
+});

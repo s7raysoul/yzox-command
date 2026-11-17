@@ -5,6 +5,8 @@ import { renderToString } from "react-dom/server";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { MessagesProvider } from "@/kit/message";
 import { REGLAGE_RESERVE } from "@/jobs/collecte-du-matin";
+import { REGLAGES_ADMIN_SEULEMENT } from "@/mail/reglages-acces";
+import { BlocEnvoi } from "../(plein-ecran)/entreprises/[id]/bloc-envoi";
 import { BlocSuppression } from "../(plein-ecran)/entreprises/[id]/bloc-suppression";
 import { SUPPRESSION_RESERVEE } from "../(coque)/entreprises/suppression";
 import { InviterOuPhrase } from "../(coque)/equipe/invite-form";
@@ -28,6 +30,27 @@ test("vue d'un membre : la page d'une entreprise ne montre pas le bouton de supp
   const admin = sansAccents(rendre(createElement(BlocSuppression, { admin: true, name: "Essai", action: async () => ({}) })));
   assert.ok(admin.includes("Supprimer l'entreprise"));
   assert.ok(!admin.includes(SUPPRESSION_RESERVEE));
+});
+
+test("vue d'un membre : la boîte d'envoi se lit (l'adresse d'expédition), sans formulaire ni bouton, avec la phrase", () => {
+  const reglee = { smtp_host: "smtp.serveur-essai.invalid", smtp_port: 2525, smtp_user: "offres@entreprise-essai.invalid", from_name: "Essai", verified_at: null };
+  const proprietes = { defaultEmail: "contact@entreprise-essai.invalid", defaultName: "Essai", action: async () => null };
+  const texte = (html: string) => sansAccents(html).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  const membre = rendre(createElement(BlocEnvoi, { admin: false, summary: reglee, ...proprietes }));
+  assert.equal(
+    texte(membre),
+    "Les lettres et les offres validées partent de offres@entreprise-essai.invalid , avec une copie dans cette boîte. Seul un administrateur peut régler la boîte d'envoi.",
+  );
+  assert.equal(REGLAGES_ADMIN_SEULEMENT, "Seul un administrateur peut régler la boîte d'envoi.");
+  for (const balise of ["<form", "<input", "<button", "<select", "<textarea"]) assert.ok(!membre.includes(balise), `aucun ${balise} pour un membre`);
+  assert.ok(!membre.includes("smtp.serveur-essai.invalid") && !membre.includes("2525"), "ni serveur ni port");
+  const pasReglee = rendre(createElement(BlocEnvoi, { admin: false, summary: null, ...proprietes }));
+  assert.equal(texte(pasReglee), "La boîte d'envoi n'est pas encore réglée. Seul un administrateur peut régler la boîte d'envoi.");
+  assert.ok(!pasReglee.includes("<form") && !pasReglee.includes("<input"));
+  const admin = sansAccents(rendre(createElement(BlocEnvoi, { admin: true, summary: reglee, ...proprietes })));
+  assert.ok(admin.includes("<form"));
+  for (const champ of ["smtp_user", "from_name", "smtp_password", "smtp_host", "smtp_port"]) assert.ok(admin.includes(`name="${champ}"`), champ);
+  assert.ok(!admin.includes(REGLAGES_ADMIN_SEULEMENT));
 });
 
 test("vue d'un membre : la collecte du matin se lit sans interrupteur, avec la phrase", () => {
