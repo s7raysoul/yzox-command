@@ -131,3 +131,38 @@ test("prix d'un poste : la même limite par unité que la bibliothèque et l'off
   assert.ok("positions" in lirePostesSaisis(ligne(PRIX_UNITAIRE_MAX), []));
   assert.deepEqual(lirePostesSaisis(ligne(PRIX_UNITAIRE_MAX + 1), []), { error: "Prix trop élevé pour « Forfait (Essai) » : 10 000 000 CHF au plus par unité. Vérifiez le montant." });
 });
+
+test("F : « Poste retiré » puis « Annuler » remet le poste tel qu'il était (place, article, marque de l'IA), jamais un poste neuf", async () => {
+  process.env.ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64");
+  const { avecLePosteRemis, jetonDuPosteRetire, lireJetonDuPosteRetire } = await import("./poste-retire");
+  const lu: QuotePosition = { ...poste("Faïence (Essai)", 45), matched_item_id: "a20", item_label: "Faïence murale (Essai)", confidence: "moyenne", source: "Plan A1" };
+  const d = devis({ positions: [poste("A", 10), lu, poste("C", 5)] });
+  const avant = structuredClone(d.positions);
+  // Le retrait (comme retirerLePoste) : la version 3 devient 4, le jeton garde la place et le poste.
+  assert.deepEqual(await corrigerLesPostes(fauxClient(d), "q1", 3, (p) => sansLePoste(p, 1)), { message: "Poste retiré du devis.", companyId: "c1" });
+  const jeton = jetonDuPosteRetire({ quoteId: "q1", version: 4, rang: 1, poste: lu });
+  // « Annuler » : le même poste, à la même place, avec son article et sa marque ; version 5.
+  const retrait = lireJetonDuPosteRetire(jeton, "q1");
+  assert.ok(retrait);
+  assert.deepEqual(await corrigerLesPostes(fauxClient(d), "q1", retrait.version, (p) => ({ positions: avecLePosteRemis(p, retrait.rang, retrait.poste), message: "Poste remis à sa place." })), {
+    message: "Poste remis à sa place.",
+    companyId: "c1",
+  });
+  assert.deepEqual(d.positions, avant);
+  assert.equal(d.version, 5);
+  // Le devis a changé depuis le retrait : refusé, rien n'est écrit.
+  assert.deepEqual(await corrigerLesPostes(fauxClient(d), "q1", retrait.version, (p) => ({ positions: avecLePosteRemis(p, 1, lu), message: "x" })), { error: DEVIS_CHANGE });
+  // Un jeton changé, ou celui d'un autre devis, ne se lit pas.
+  assert.equal(lireJetonDuPosteRetire(jeton, "q2"), null);
+  assert.equal(lireJetonDuPosteRetire(`${jeton.slice(0, -4)}AAAA`, "q1"), null);
+  assert.equal(lireJetonDuPosteRetire("pas un jeton", "q1"), null);
+  // Plus court qu'à la retraite : le poste va à la fin, jamais hors de la liste.
+  assert.deepEqual(avecLePosteRemis([poste("A", 1)], 5, lu).map((p) => p.designation), ["A", "Faïence (Essai)"]);
+  // L'action rend le jeton et ne touche jamais la bibliothèque de prix.
+  const { readFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const actions = readFileSync(join(process.cwd(), "src/app/(app)/_devis/actions.ts"), "utf8");
+  const remettre = actions.slice(actions.indexOf("export async function remettreLePoste("), actions.indexOf("export async function remettreLePoste(") + 1500);
+  assert.doesNotMatch(remettre, /price_items/);
+  assert.match(actions, /annulation: jetonDuPosteRetire\(\{ quoteId, version: input\.version \+ 1, rang: garde\.rang, poste: garde\.poste \}\)/);
+});
