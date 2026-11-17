@@ -18,6 +18,8 @@ export type EnvoiPourLeDebut = {
   /** « offre » ou « prise_de_contact ». */
   kind: string;
   status: string;
+  /** Une offre déposée (simap, poste, en main propre) : le moment du dépôt ; null sinon. */
+  depose_le?: string | null;
   group_member: boolean;
   outcome: string | null;
   works_start_on: string | null;
@@ -39,9 +41,28 @@ export function prevenuDeLEnvoi(d: Pick<EnvoiPourLeDebut, "kind" | "recipient_ki
   return sorte === "architecte" || (!sorte && d.projects?.architect?.trim()) ? "architecte" : "destinataire";
 }
 
-/** La carte « Début des travaux » d'un envoi gagné, ou null quand il ne porte pas la date (pas gagné, pas parti, membre d'une lettre commune). */
-export function debutVuDeLEnvoi(d: EnvoiPourLeDebut | null, aujourdhui: string): DebutVu | null {
-  if (!d?.companies || d.status !== "envoye" || d.group_member || d.outcome !== "gagne") return null;
+/**
+ * Une offre déposée et gagnée sans être partie par l'application (déposée sur simap) porte-t-elle la date ? Pas encore :
+ * l'écriture (ecrireDebut) et les Délais ne lisent qu'un envoi parti. Le développeur les élargit (branche
+ * debut-travaux-serveur) ; quand elles le liront, ce réglage passe à true (et la condition suit le champ qu'elles lisent).
+ */
+export const OFFRES_DEPOSEES_PORTENT_LE_DEBUT = false;
+
+/**
+ * La ligne porte-t-elle le début des travaux ? Gagnée, l'entreprise signataire (pas un membre d'une lettre commune), et partie
+ * (status « envoye ») ; une offre déposée aussi, quand le serveur l'accepte (OFFRES_DEPOSEES_PORTENT_LE_DEBUT).
+ */
+export function porteLeDebut(
+  d: Pick<EnvoiPourLeDebut, "kind" | "status" | "depose_le" | "group_member" | "outcome">,
+  deposees = OFFRES_DEPOSEES_PORTENT_LE_DEBUT,
+): boolean {
+  if (d.group_member || d.outcome !== "gagne") return false;
+  return d.status === "envoye" || (deposees && d.kind === "offre" && Boolean(d.depose_le));
+}
+
+/** La carte « Début des travaux » d'un envoi gagné, ou null quand il ne porte pas la date (porteLeDebut). */
+export function debutVuDeLEnvoi(d: EnvoiPourLeDebut | null, aujourdhui: string, deposees = OFFRES_DEPOSEES_PORTENT_LE_DEBUT): DebutVu | null {
+  if (!d?.companies || !porteLeDebut(d, deposees)) return null;
   const email = d.project_contacts?.recipient_email?.trim() || d.recipient_email?.trim() || null;
   const prevenir = d.works_start_on
     ? lienPrevenirLeClient(email, { titre: projectHeading(d.projects, "Projet"), debut: d.works_start_on, aujourdhui, entreprise: d.companies })
@@ -53,7 +74,7 @@ export function debutVuDeLEnvoi(d: EnvoiPourLeDebut | null, aujourdhui: string):
 export async function lireDebutDeLEnvoi(supabase: Client, draftId: string, aujourdhui: string): Promise<DebutVu | null> {
   const { data, error } = await supabase
     .from("offer_drafts")
-    .select("kind, status, group_member, outcome, works_start_on, recipient_email, recipient_kind, projects(architect, title, description, nature, project_analyses(summary)), companies(name, signatory_name), project_contacts(recipient_email, recipient_kind)")
+    .select("kind, status, depose_le, group_member, outcome, works_start_on, recipient_email, recipient_kind, projects(architect, title, description, nature, project_analyses(summary)), companies(name, signatory_name), project_contacts(recipient_email, recipient_kind)")
     .eq("id", draftId)
     .maybeSingle();
   if (error) return null;
