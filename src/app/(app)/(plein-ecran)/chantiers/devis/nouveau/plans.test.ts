@@ -53,3 +53,36 @@ test("le bouton ne part qu'une fois : un second appui pendant le départ ne fait
   await assert.rejects(autre.lancer(async () => Promise.reject(new Error("réseau"))));
   assert.equal(autre.enRoute, false);
 });
+
+test("coupure après la création : ni « rien n'est créé », ni seconde lecture ; le bouton reste verrouillé et l'écran vérifie", async () => {
+  const { apresVerification, CREATION_INCERTAINE, issueDeLaCreation } = await import("./plans");
+  const { readFileSync } = await import("node:fs");
+  const { fileURLToPath } = await import("node:url");
+  // Les trois issues, jamais confondues : une coupure n'est pas un refus du serveur.
+  assert.equal(issueDeLaCreation({ quoteIds: ["q1"], lien: "/chantiers/devis/q1" } as never), "cree");
+  assert.equal(issueDeLaCreation({ error: "Bibliothèque de prix vide." }), "refuse");
+  assert.equal(issueDeLaCreation({ coupure: true }), "incertain");
+  // La vérification : ouvrir le devis trouvé ; rendre la main seulement si rien n'est créé ; sans réponse, attendre.
+  assert.equal(apresVerification({ quoteId: "q1" }), "ouvrir");
+  assert.equal(apresVerification({ aucun: true }), "rendre_la_main");
+  assert.equal(apresVerification(null), "attendre");
+  assert.match(CREATION_INCERTAINE, /^On ne sait pas si le devis est créé/);
+
+  // Le verrou : une coupure rend « cree » à UnSeulDepart (le bouton reste verrouillé) ; rendre() seulement après la vérification.
+  const depart = new UnSeulDepart();
+  await depart.lancer(async () => "cree");
+  assert.equal(await depart.lancer(async () => "cree"), false, "un second appui ne relance rien");
+  depart.rendre();
+  assert.equal(depart.enRoute, false);
+
+  const formulaire = readFileSync(fileURLToPath(new URL("./formulaire.tsx", import.meta.url)), "utf8");
+  const coupure = formulaire.slice(formulaire.indexOf("} catch {\n        // La réponse s'est perdue"), formulaire.indexOf('if (issueDeLaCreation(r) === "refuse")'));
+  assert.match(coupure, /setIncertain\(\{ premiere: ordre\[0\], dossier: dossierDepot \}\);/);
+  assert.match(coupure, /return "cree";/);
+  assert.doesNotMatch(coupure, /retirerLesPlansRates/, "les plans restent tant qu'on ne sait pas");
+  assert.match(formulaire, /disabled=\{depart\.enRoute \|\| etape !== null \|\| incertain !== null\}/);
+  assert.match(formulaire, /Voir dans Chantiers › Devis/);
+  assert.doesNotMatch(formulaire, /Réessayer la création/);
+  // Les plans ne sont retirés qu'une fois sûr que rien n'est créé.
+  assert.match(formulaire, /if \(suite === "rendre_la_main"\) \{\n\s*await auReseau\(\(\) => retirerLesPlansRates\(premiere, dossierDepot\)\);/);
+});

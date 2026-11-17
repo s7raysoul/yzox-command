@@ -21,13 +21,13 @@ test("« Partir des plans » sur place : le dépôt, puis un seul geste qui cré
   assert.match(formulaire, /onClick=\{ouvrirLesPlans\}[^>]*>\n\s*Partir des plans/);
   // Le bouton dit ce qu'il fait et se verrouille au premier appui (UnSeulDepart).
   assert.match(formulaire, /"Créer le devis et lancer la lecture"/);
-  assert.match(formulaire, /disabled=\{depart\.enRoute \|\| etape !== null\}/);
+  assert.match(formulaire, /disabled=\{depart\.enRoute \|\| etape !== null \|\| incertain !== null\}/);
   assert.match(formulaire, /void depart\.lancer\(async \(\) => \{/);
   // Les plans déposés dans le dossier de la première entreprise, puis creerUnDevisSurPlans ; rien de créé : plans retirés.
   assert.match(formulaire, /const dossierDepot = dossierDuDepot\(ordre\[0\], crypto\.randomUUID\(\)\);/);
   assert.match(formulaire, /creerUnDevisSurPlans\(\{\n\s*companyId: ordre\[0\],\n\s*companyIds: ordre,\n\s*folder: dossierDepot,/);
   assert.equal((formulaire.match(/await auReseau\(\(\) => retirerLesPlansRates\(ordre\[0\], dossierDepot\)\);/g) ?? []).length, 2);
-  assert.match(formulaire, /router\.replace\(r\.lien \?\? lienDuDevis\(r\.quoteIds\[0\]\)\);\n\s*return "cree";/);
+  assert.match(formulaire, /router\.replace\(r\.lien \?\? lienDuDevis\(r\.quoteIds\?\.\[0\] \?\? ""\)\);\n\s*return "cree";/);
   // Depuis un chantier : le plan publié et les plans du dossier, comme l'ancien écran ; ?plans=1 ouvre le dépôt.
   assert.match(page, /const planPublie = projet \? hasPublishedPlan\(projet\) : false;/);
   assert.match(page, /plans=\{\{\n\s*ouvert: un\(q\.plans\) === "1",\n\s*publie: planPublie,\n\s*dossier: plansDuDossier,/);

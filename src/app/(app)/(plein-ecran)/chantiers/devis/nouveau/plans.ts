@@ -87,6 +87,11 @@ export class UnSeulDepart {
   get enRoute() {
     return this.parti;
   }
+  /** Rend la main après coup : seulement quand on sait que rien n'a été créé (une vérification après une coupure). */
+  rendre() {
+    this.parti = false;
+  }
+
   async lancer(geste: () => Promise<"cree" | "rien_cree">): Promise<boolean> {
     if (this.parti) return false;
     this.parti = true;
@@ -100,3 +105,26 @@ export class UnSeulDepart {
     return true;
   }
 }
+
+/**
+ * Ce qui suit l'appel qui crée le devis et lance la lecture (creerUnDevisSurPlans). Trois cas, jamais confondus :
+ *   - « cree » : un devis au moins (la page du premier s'ouvre) ;
+ *   - « refuse » : le serveur a répondu sans rien créer : les plans déposés sont retirés, la main est rendue ;
+ *   - « incertain » : la réponse s'est perdue (coupure). Le serveur a peut-être créé le devis et lancé la lecture : le bouton
+ *     reste verrouillé, les plans restent, l'écran vérifie avant de rendre la main (jamais une seconde lecture à l'aveugle).
+ */
+export function issueDeLaCreation(r: { coupure: true } | { coupure?: false; quoteIds?: string[]; error?: string }): "cree" | "refuse" | "incertain" {
+  if (r.coupure) return "incertain";
+  return r.quoteIds?.length ? "cree" : "refuse";
+}
+
+/** Après une création incertaine, ce que dit la vérification : le devis existe (l'ouvrir), rien n'est créé, ou on ne sait pas. */
+export type Verification = { quoteId: string } | { aucun: true } | null;
+
+/** La suite d'une vérification : ouvrir le devis trouvé ; rendre la main (et retirer les plans) seulement si rien n'est créé. */
+export function apresVerification(v: Verification): "ouvrir" | "rendre_la_main" | "attendre" {
+  if (v === null) return "attendre";
+  return "quoteId" in v ? "ouvrir" : "rendre_la_main";
+}
+
+export const CREATION_INCERTAINE = "On ne sait pas si le devis est créé : la connexion a coupé pendant la création.";

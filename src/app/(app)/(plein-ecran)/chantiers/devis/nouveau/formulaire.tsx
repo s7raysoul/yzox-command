@@ -1,6 +1,7 @@
 "use client";
 
 import { Building2, Check, CircleAlert, Contact, Plus, UserRound } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import type { Material } from "@/brand/material";
@@ -8,7 +9,7 @@ import { chercherDesClients, creerUnClient, creerUnDevisSurPlans, creerUnDevisVi
 import { auReseau } from "@/lib/au-reseau";
 import { createClient } from "@/lib/supabase/client";
 import { MAX_PLAN_BYTES, MAX_PLANS } from "@/quotes/limits";
-import { ajouterDesPlans, cheminDuPlan, dossierDuDepot, refusDuDepot, typeDuPlan, UnSeulDepart, estRefusDesTravaux } from "./plans";
+import { apresVerification, CREATION_INCERTAINE, issueDeLaCreation, type Verification, ajouterDesPlans, cheminDuPlan, dossierDuDepot, refusDuDepot, typeDuPlan, UnSeulDepart, estRefusDesTravaux } from "./plans";
 import { DepotDesPlans, SansPrix, type PlanDuDossier } from "./plans-vue";
 import type { ArchitecteConnu, FicheDuCarnet } from "@/quotes/carnet";
 import { Bouton } from "@/kit/bouton";
@@ -25,6 +26,12 @@ import { lienDuDevis } from "@/quotes/lien-du-devis";
 type Entreprise = { id: string; nom: string; court: string; material: Material };
 
 /** Un refus qui porte sur les travaux à chiffrer (dit sous leur champ), pas sur les plans. */
+/**
+ * Place réservée : la lecture du serveur qui dira s'il existe un devis pour un dossier de plans (demandée au développeur, nom à
+ * venir). Tant qu'elle manque (null), une création incertaine reste verrouillée et mène à Chantiers › Devis, sans rien deviner.
+ */
+const LIRE_LE_DEVIS_DU_DOSSIER: ((premiereEntreprise: string, dossier: string) => Promise<Verification>) | null = null;
+
 export type FicheChoisie = { id: string; nom: string; email: string; adresse: string };
 
 export function FormulaireNouveauDevis({
@@ -75,6 +82,8 @@ export function FormulaireNouveauDevis({
   const [refusPlans, setRefusPlans] = useState<string | null>(null);
   const [etape, setEtape] = useState<string | null>(null);
   const [depart] = useState(() => new UnSeulDepart());
+  // Une création dont la réponse s'est perdue : on ne sait pas si le devis existe ; rien ne repart avant de le savoir.
+  const [incertain, setIncertain] = useState<{ premiere: string; dossier: string } | null>(null);
   const fournis = {
     nombre: (plans?.publie && publie ? 1 : 0) + dossier.filter((p) => p.coche).length,
     octets: (plans?.publie && publie ? MAX_PLAN_BYTES : 0) + dossier.filter((p) => p.coche).reduce((s, p) => s + p.octets, 0),
@@ -167,8 +176,10 @@ export function FormulaireNouveauDevis({
         }
       }
       setEtape("Création du devis et lancement de la lecture…");
-      const r = await auReseau(() =>
-        creerUnDevisSurPlans({
+      // Sans auReseau : une coupure doit se distinguer d'un refus du serveur (issueDeLaCreation).
+      let r: Awaited<ReturnType<typeof creerUnDevisSurPlans>>;
+      try {
+        r = await creerUnDevisSurPlans({
           companyId: ordre[0],
           companyIds: ordre,
           folder: dossierDepot,
@@ -182,9 +193,16 @@ export function FormulaireNouveauDevis({
           auCarnet: !ficheChoisie && auCarnet,
           publishedPlan: Boolean(plans?.publie && publie),
           dossierPlans: dossier.filter((p) => p.coche).map((p) => p.id),
-        }),
-      );
-      if (!r.quoteIds?.length) {
+        });
+      } catch {
+        // La réponse s'est perdue : le devis est peut-être créé et sa lecture lancée. Le bouton reste verrouillé (« cree » pour
+        // UnSeulDepart), les plans restent, et l'écran vérifie avant de rendre la main.
+        setEtape(null);
+        setIncertain({ premiere: ordre[0], dossier: dossierDepot });
+        void verifierLaCreation(ordre[0], dossierDepot);
+        return "cree";
+      }
+      if (issueDeLaCreation(r) === "refuse") {
         // Rien de créé : les plans déposés ne seront jamais lus, ils sont retirés ; le refus est dit, la main est rendue.
         await auReseau(() => retirerLesPlansRates(ordre[0], dossierDepot));
         setEtape(null);
@@ -193,7 +211,7 @@ export function FormulaireNouveauDevis({
       }
       // Créé (même si une entreprise a été refusée : le message le dit) : la page du devis suit la lecture.
       montrer(r.error ?? r.message ?? "Devis créé : l'IA lit les plans.", { suivre: true });
-      router.replace(r.lien ?? lienDuDevis(r.quoteIds[0]));
+      router.replace(r.lien ?? lienDuDevis(r.quoteIds?.[0] ?? ""));
       return "cree";
     }).catch(() => {
       setEtape(null);
@@ -201,7 +219,32 @@ export function FormulaireNouveauDevis({
     });
   }
 
+  /**
+   * Après une coupure pendant la création : relire s'il existe un devis pour ce dossier de plans, l'ouvrir s'il existe, rendre
+   * la main (et retirer les plans) seulement si l'on est sûr que rien n'est créé. La lecture du serveur qui le dira est
+   * demandée au développeur (LIRE_LE_DEVIS_DU_DOSSIER) : tant qu'elle manque, on ne devine pas, l'écran reste verrouillé et
+   * mène à Chantiers › Devis.
+   */
+  async function verifierLaCreation(premiere: string, dossierDepot: string) {
+    if (!LIRE_LE_DEVIS_DU_DOSSIER) return;
+    let v: Verification = null;
+    try {
+      v = await LIRE_LE_DEVIS_DU_DOSSIER(premiere, dossierDepot);
+    } catch {
+      v = null;
+    }
+    const suite = apresVerification(v);
+    if (suite === "ouvrir" && v && "quoteId" in v) return router.replace(lienDuDevis(v.quoteId));
+    if (suite === "rendre_la_main") {
+      await auReseau(() => retirerLesPlansRates(premiere, dossierDepot));
+      setIncertain(null);
+      depart.rendre();
+      setErreurs({ general: "Rien n'a été créé : vous pouvez lancer la lecture à nouveau." });
+    }
+  }
+
   function creer() {
+    if (incertain) return;
     if (avecPlans) return lancerLaLecture();
     const e: typeof erreurs = {};
     if (choisies.length === 0) e.pour = "Choisissez l'entreprise qui fait le devis.";
@@ -438,7 +481,24 @@ export function FormulaireNouveauDevis({
           </p>
         )}
         {/* Le bouton dit ce qu'il fait ; avec des plans, il se verrouille au premier appui (un seul départ de la lecture). */}
-        <Bouton large enCours={enCours || etape !== null} disabled={depart.enRoute || etape !== null} onClick={creer}>
+        {/* Une création dont la réponse s'est perdue : on le dit, le bouton reste verrouillé, on vérifie avant de rendre la main. */}
+        {incertain && (
+          <div role="status" className="flex flex-col gap-2 rounded-tuile bg-presse-fond px-4 py-3 text-courant text-presse">
+            <p className="font-semibold">{CREATION_INCERTAINE}</p>
+            <p className="text-second">Rien ne repart tant qu&apos;on ne le sait pas : un second appui lancerait une seconde lecture des plans.</p>
+            <div className="flex flex-wrap gap-2">
+              <Link href="/chantiers?etape=devis" className="inline-flex min-h-11 items-center font-bold text-action-texte underline">
+                Voir dans Chantiers › Devis
+              </Link>
+              {LIRE_LE_DEVIS_DU_DOSSIER && (
+                <Bouton taille="compacte" variante="secondaire" onClick={() => void verifierLaCreation(incertain.premiere, incertain.dossier)}>
+                  Réessayer la vérification
+                </Bouton>
+              )}
+            </div>
+          </div>
+        )}
+        <Bouton large enCours={enCours || etape !== null} disabled={depart.enRoute || etape !== null || incertain !== null} onClick={creer}>
           {etape ??
             (avecPlans
               ? choisies.length > 1
