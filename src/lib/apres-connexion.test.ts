@@ -98,3 +98,38 @@ test("la page de connexion porte l'adresse demandée seulement quand elle est s�
   // Relue après la page de connexion, l'adresse reste la même (aucune transformation en route).
   assert.equal(versSur(new URL(vers, "http://interne.invalid").searchParams.get(PARAM_VERS)), "/chantiers/x?onglet=lettre&retour=%2Ftour");
 });
+
+test("la requête n'est décodée qu'une fois (sa forme brute suffit) : une recherche avec « % », « \\ » ou un retour à la ligne encodés est gardée", () => {
+  for (const sure of ["/chercher?q=100%25", "/chercher?q=a%5Cb", "/chercher?q=a%0Ab", "/chercher?q=%2F%2Fautre.ch", "/chercher?q=%E0%A4%A"]) {
+    assert.equal(versSur(sure), sure, sure);
+  }
+  // Le chemin, lui, reste décodé jusqu'à trois fois : les refus d'avant tiennent.
+  for (const h of ["/%2F%2Fautre.ch?q=1", "/%252F%252Fautre.ch", "/%5Cautre.ch?q=a%5Cb", "/%E0%A4%A?q=1", "/chercher?q=a\nb", "/chercher?q=a\\b"]) assert.equal(versSur(h), "/", h);
+});
+
+test("« ; » encodé en sortie : Next coupe la destination d'une action au premier « ; » (x-action-redirect)", () => {
+  assert.equal(versSur("/chercher?q=a;b"), "/chercher?q=a%3Bb");
+  assert.equal(versSur("/chantiers;x"), "/chantiers%3Bx");
+  assert.ok(!versSur("/chercher?q=a;b;c").includes(";"));
+});
+
+test("la connexion : une seule règle pour le proxy et pour le tri (« /login » et dessous, rien d'autre)", async () => {
+  const { estLaConnexion } = await import("./apres-connexion");
+  for (const oui of ["/login", "/login/", "/login/x"]) assert.equal(estLaConnexion(oui), true, oui);
+  for (const non of ["/login.", "/loginx", "/login;x", "/logins", "/", "/chantiers/login"]) assert.equal(estLaConnexion(non), false, non);
+  // Jamais une destination ; « /login. », « /loginx » ne sont pas la connexion (une page introuvable de l'outil, sans saut de plus).
+  for (const h of ["/login", "/login/", "/login?vers=/tour", "/LOGIN", "/Login/x"]) assert.equal(versSur(h), "/", h);
+  assert.equal(versSur("/loginx"), "/loginx");
+  assert.equal(versSur("/login;x"), "/login%3Bx");
+});
+
+test("connexion après une session refusée : marquée, avec l'adresse quand elle est sûre", async () => {
+  const { connexionApresRefus, sessionRefusee } = await import("./apres-connexion");
+  assert.equal(connexionApresRefus("refusee", "/tour"), "/login?session=refusee&vers=%2Ftour");
+  assert.equal(connexionApresRefus("indisponible", "/"), "/login?session=indisponible");
+  assert.equal(connexionApresRefus("refusee", "//autre.ch"), "/login?session=refusee");
+  assert.equal(connexionApresRefus("refusee", null), "/login?session=refusee");
+  assert.equal(sessionRefusee("refusee"), "refusee");
+  assert.equal(sessionRefusee(["indisponible"]), "indisponible");
+  for (const non of ["", "autre", "REFUSEE", ["refusee", "refusee"], null, 1]) assert.equal(sessionRefusee(non), null, JSON.stringify(non));
+});
