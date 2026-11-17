@@ -1,13 +1,12 @@
 "use client";
 
-import { CircleAlert, Copy, Eye, FileDown, PenLine, Mail, MailQuestion, MessageCircle, Phone, Printer, Repeat, Send, Share2, Trash2 } from "lucide-react";
+import { CircleAlert, Copy, Eye, FileDown, PenLine, Mail, MessageCircle, Phone, Printer, Repeat, Send, Share2, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { remettreLeDevisEnCours, abandonnerLEnvoi, abandonnerUnDevisEnvoye, redonnerLeLien, confirmerLaReponse, marquerQuestionTraitee, preparerLaReponse, repondreAuClient, annulerLAbandonDuDevis, confirmerLEnvoi, donnerLePrix, faireUneOption, renvoyerLeDevis, retirerLePoste } from "@/app/(app)/_devis/actions";
 import { markQuoteSentAction, sendQuoteAction, shareQuoteAction } from "@/app/(app)/(coque)/entreprises/[id]/devis/actions";
 import { confirmFollowUpAction, ignoreFollowUp, resendFollowUpAction, sendFollowUpAction } from "@/app/(app)/(coque)/a-valider/followup-actions";
 import { longDate, longDateTime } from "@/lib/format";
-import { texteRenvoi } from "@/offers/texte-envoi";
 import { Bouton, BoutonLien } from "@/kit/bouton";
 import { Carte } from "@/kit/carte";
 import { Champ, ZoneTexte } from "@/kit/champ";
@@ -15,7 +14,7 @@ import { useMessage } from "@/kit/message";
 import { Panneau } from "@/kit/panneau";
 import { lu, quantiteEnClair, type Poste } from "./postes";
 import type { Executer } from "./pour-ce-devis";
-import { ChoixDeLaManiere, DateDuDepart, FormulaireEmail, PiedEmail } from "./envoi-vues";
+import { ChoixDeLaManiere, DateDuDepart, FormulaireEmail, PiedEmail, VueEnSuspens } from "./envoi-vues";
 import { texteDuLien } from "@/quotes/etat-devis";
 import type { DevisServeur, EnvoiServeur } from "./types";
 import { auReseau, SANS_RESEAU_ENVOI } from "@/lib/au-reseau";
@@ -375,50 +374,8 @@ export function BandeauEnSuspens({ quoteId, enSuspens, apres }: { quoteId: strin
       apres(r.message ?? "C'est noté.");
     });
   }
-  if (enSuspens.etat === "en_cours") {
-    return (
-      <p className="flex items-start gap-3 rounded-carte bg-info-fond px-4 py-3.5 text-courant text-info-encre">
-        <MailQuestion aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2" />
-        Envoi en cours à {enSuspens.destinataire}… Rechargez la page dans un instant.
-      </p>
-    );
-  }
-  return (
-    <div className="rounded-carte bg-presse-fond px-4 py-3.5 text-courant text-presse">
-      <p>
-        <b>Est-il parti ?</b> La messagerie n&apos;a pas confirmé l&apos;e-mail à <span className="break-all">{enSuspens.destinataire}</span>. Regardez dans les messages
-        envoyés de l&apos;entreprise : y est-il ?
-      </p>
-      {renvoi ? (
-        <div className="mt-2.5 flex flex-col gap-2">
-          <p className="text-second">Renvoyer ? {texteRenvoi(enSuspens.destinataire)}</p>
-          <div className="grid grid-cols-2 gap-2">
-            <Bouton taille="compacte" enCours={enCours} onClick={() => faire(renvoyerLeDevis)}>
-              Oui, renvoyer
-            </Bouton>
-            <Bouton taille="compacte" variante="secondaire" onClick={() => setRenvoi(false)}>
-              Non
-            </Bouton>
-          </div>
-        </div>
-      ) : (
-        <div className="mt-2.5 flex flex-col gap-2">
-          <Bouton taille="compacte" enCours={enCours} onClick={() => faire(confirmerLEnvoi)}>
-            Oui, il est parti
-          </Bouton>
-          <div className="grid grid-cols-2 gap-2">
-            <Bouton taille="compacte" variante="secondaire" disabled={enCours} onClick={() => setRenvoi(true)}>
-              Renvoyer
-            </Bouton>
-            <Bouton taille="compacte" variante="secondaire" disabled={enCours} onClick={() => faire(abandonnerLEnvoi)}>
-              Non, pas parti
-            </Bouton>
-          </div>
-        </div>
-      )}
-      {erreur && <p role="alert" className="mt-2 text-second font-semibold text-erreur">{erreur}</p>}
-    </div>
-  );
+  const ACTIONS = { confirmer: confirmerLEnvoi, renvoyer: renvoyerLeDevis, abandonner: abandonnerLEnvoi } as const;
+  return <VueEnSuspens enSuspens={enSuspens} enCours={enCours} erreur={erreur} renvoi={renvoi} onRenvoi={setRenvoi} onGeste={(g) => faire(ACTIONS[g])} />;
 }
 
 const CANAUX: Record<string, string> = { email: "par e-mail", lien: "par un lien", main_propre: "en main propre" };

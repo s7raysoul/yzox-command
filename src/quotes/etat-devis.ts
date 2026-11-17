@@ -46,6 +46,14 @@ export function remarqueLisible(texte: string | null | undefined): string {
 export const MOT_CORRIGE = "Corrigé, à renvoyer";
 export const MOT_ENVOI_A_CONFIRMER = "Envoi à confirmer";
 
+/** Par quelle voie part un envoi à confirmer, dit à la suite du mot (« Envoi à confirmer (lien à partager) »). */
+export const VOIE_DE_L_ENVOI: Record<"email" | "lien" | "main_propre", string> = { email: "e-mail", lien: "lien à partager", main_propre: "remis en main propre" };
+
+/** « Envoi à confirmer », avec sa voie quand elle est connue (lecture par état : envoiPar). */
+export function motEnvoiAConfirmer(voie: "email" | "lien" | "main_propre" | null | undefined) {
+  return voie ? `${MOT_ENVOI_A_CONFIRMER} (${VOIE_DE_L_ENVOI[voie]})` : MOT_ENVOI_A_CONFIRMER;
+}
+
 /**
  * Le mot d'un devis sur la page de son chantier : les mêmes que les listes (etatDuDevis, MOTS_ETAT : « À relancer »), avec ce
  * qui le retient dit pareil (« Envoi à confirmer », « Corrigé, à renvoyer »), et la lecture des plans.
@@ -82,7 +90,7 @@ export function etatLigneDevis(l: LigneDevis, jour: string): { texte: string; to
         return { texte: "La lecture des plans a échoué", ton: "bloque" };
       case "envoi_en_cours":
       case "envoi_non_confirme":
-        return { texte: MOT_ENVOI_A_CONFIRMER, ton: "presse" };
+        return { texte: motEnvoiAConfirmer(l.envoiPar), ton: "presse" };
       case "a_renvoyer":
         return { texte: MOT_CORRIGE, ton: "presse" };
       case "prix_manquant":

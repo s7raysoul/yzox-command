@@ -1,3 +1,4 @@
+import type { GesteEnSuspens } from "@/quotes/envoi-reserve";
 import type { EtatDuDevis } from "@/quotes/par-etat";
 import type { Remise } from "@/quotes/positions";
 
@@ -87,7 +88,11 @@ export type EnvoiServeur = {
   /** Signature d'avance proposée (le signataire de l'entreprise), sinon null. */
   signatureAvance: string | null;
   /** E-mail du devis réservé, en route ou jamais confirmé. */
-  enSuspens: { etat: "en_cours" | "non_confirme"; destinataire: string } | null;
+  /**
+   * Un envoi réservé, en route ou jamais confirmé (quoteSendPending) : sa voie, l'adresse (e-mail seulement), la phrase à dire
+   * (texteEnvoiEnSuspens) et les seules réponses permises ; null sans réservation.
+   */
+  enSuspens: { etat: "en_cours" | "non_confirme"; canal: "email" | "lien" | "main_propre"; destinataire: string | null; phrase: string; gestes: GesteEnSuspens[] } | null;
   /** Questions et demandes du client, les plus récentes d'abord. */
   messages: {
     id: string;

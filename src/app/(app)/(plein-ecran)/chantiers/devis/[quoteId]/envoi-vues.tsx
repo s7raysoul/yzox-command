@@ -1,6 +1,8 @@
 "use client";
 
-import { CalendarDays, CircleAlert, Eye, Mail, Printer, Send, Share2 } from "lucide-react";
+import { CalendarDays, CircleAlert, Eye, Mail, MailQuestion, Printer, Send, Share2 } from "lucide-react";
+import type { GesteEnSuspens } from "@/quotes/envoi-reserve";
+import { texteRenvoi } from "@/offers/texte-envoi";
 import { Bouton } from "@/kit/bouton";
 import { Champ, ZoneTexte } from "@/kit/champ";
 import { Option, OptionLien } from "@/kit/panneau";
@@ -106,6 +108,84 @@ export function PiedEmail({ valeurs, erreur, enCours, onEnvoyer }: { valeurs: Ch
         Envoyer l&apos;e-mail
       </Bouton>
       <p className="text-center text-second text-encre-2">Un seul e-mail part, même si vous touchez deux fois.</p>
+    </div>
+  );
+}
+
+/**
+ * « Envoi à confirmer » sur la page du devis : la phrase du serveur (texteEnvoiEnSuspens, selon la voie : e-mail, lien à
+ * partager, remise en main propre) et seulement les réponses qu'il permet. Un lien ou une remise interrompus n'ont ni adresse
+ * ni « Renvoyer » ; un e-mail lu incomplet non plus. En route : aucune réponse, on attend.
+ */
+export function VueEnSuspens({
+  enSuspens,
+  enCours,
+  erreur,
+  renvoi,
+  onGeste,
+  onRenvoi,
+}: {
+  enSuspens: { etat: "en_cours" | "non_confirme"; destinataire: string | null; phrase: string; gestes: GesteEnSuspens[] };
+  enCours: boolean;
+  erreur: string | null;
+  /** « Renvoyer » touché : on demande d'abord (il pourrait le recevoir deux fois). */
+  renvoi: boolean;
+  onGeste: (geste: GesteEnSuspens) => void;
+  onRenvoi: (oui: boolean) => void;
+}) {
+  if (enSuspens.etat === "en_cours" || enSuspens.gestes.length === 0) {
+    return (
+      <p className="flex items-start gap-3 rounded-carte bg-info-fond px-4 py-3.5 text-courant text-info-encre">
+        <MailQuestion aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2" />
+        <span className="[overflow-wrap:anywhere]">{enSuspens.phrase}</span>
+      </p>
+    );
+  }
+  const peut = (g: GesteEnSuspens) => enSuspens.gestes.includes(g);
+  return (
+    <div className="rounded-carte bg-presse-fond px-4 py-3.5 text-courant text-presse">
+      <p className="[overflow-wrap:anywhere]">
+        {peut("confirmer") && <b>Est-il parti ? </b>}
+        {enSuspens.phrase}
+      </p>
+      {renvoi && peut("renvoyer") ? (
+        <div className="mt-2.5 flex flex-col gap-2">
+          <p className="text-second">Renvoyer ? {texteRenvoi(enSuspens.destinataire)}</p>
+          <div className="grid grid-cols-2 gap-2">
+            <Bouton taille="compacte" enCours={enCours} onClick={() => onGeste("renvoyer")}>
+              Oui, renvoyer
+            </Bouton>
+            <Bouton taille="compacte" variante="secondaire" onClick={() => onRenvoi(false)}>
+              Non
+            </Bouton>
+          </div>
+        </div>
+      ) : (
+        <div className="mt-2.5 flex flex-col gap-2">
+          {peut("confirmer") && (
+            <Bouton taille="compacte" enCours={enCours} onClick={() => onGeste("confirmer")}>
+              Oui, il est parti
+            </Bouton>
+          )}
+          <div className={peut("renvoyer") ? "grid grid-cols-2 gap-2" : "flex flex-col"}>
+            {peut("renvoyer") && (
+              <Bouton taille="compacte" variante="secondaire" disabled={enCours} onClick={() => onRenvoi(true)}>
+                Renvoyer
+              </Bouton>
+            )}
+            {peut("abandonner") && (
+              <Bouton taille="compacte" variante={peut("confirmer") ? "secondaire" : "principal"} enCours={enCours && !peut("confirmer")} disabled={enCours} onClick={() => onGeste("abandonner")}>
+                Non, il n&apos;est pas parti
+              </Bouton>
+            )}
+          </div>
+        </div>
+      )}
+      {erreur && (
+        <p role="alert" className="mt-2 text-second font-semibold text-erreur">
+          {erreur}
+        </p>
+      )}
     </div>
   );
 }

@@ -154,7 +154,7 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
     expediteur: mail ? (mail.smtp_user ?? mail.from_name ?? "l'adresse réglée") : null,
     signatureAvance:
       signature?.presign_quotes && entreprise?.signatory_name && signerMatches(signature.signer_name, entreprise.signatory_name) ? entreprise.signatory_name.replace(/\s+/g, " ").trim() : null,
-    enSuspens: enSuspens ? { etat: enSuspens.etat, destinataire: enSuspens.recipient } : null,
+    enSuspens: enSuspens ? { etat: enSuspens.etat, canal: enSuspens.canal, destinataire: enSuspens.recipient, phrase: enSuspens.phrase, gestes: enSuspens.gestes } : null,
     messages: (messages ?? []).map((m) => {
       const r = (reponses ?? []).find((x) => x.message_id === m.id);
       return {
