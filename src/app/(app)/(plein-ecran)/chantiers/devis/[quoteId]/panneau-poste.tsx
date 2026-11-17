@@ -27,6 +27,14 @@ function uniteEnClair(u: string | null) {
   return (u ?? "").replace(/^m2$/i, "m²").replace(/^m3$/i, "m³");
 }
 
+/** « le m² », « la pièce », « l'heure » : l'unité dite comme on la dit (le libellé du prix, les prix proposés). */
+export function parUnite(u: string | null): string {
+  const clair = uniteEnClair(u).trim();
+  if (!clair) return "";
+  const dites: Record<string, string> = { pce: "la pièce", "pièce": "la pièce", pc: "la pièce", h: "l'heure", heure: "l'heure", forfait: "le forfait", jour: "le jour", j: "le jour" };
+  return dites[clair.toLowerCase()] ?? `le ${clair}`;
+}
+
 export function PanneauPoste({
   ouvert,
   poste,
@@ -179,7 +187,8 @@ export function PanneauPoste({
         </div>
       }
     >
-      <div className="flex flex-col gap-4">
+      {/* pb-8 : le dernier réglage (« En option », la bibliothèque) ne passe jamais sous le pied de la feuille à 390 px. */}
+      <div className="flex flex-col gap-4 pb-8">
         <div>
           <label htmlFor="poste-designation" className="mx-1 mb-1.5 block text-second font-semibold text-encre-2">
             Désignation
@@ -226,7 +235,7 @@ export function PanneauPoste({
                   <span className="line-clamp-3 min-w-0 flex-1 text-[15px] leading-snug">{p.designation}</span>
                   <span className="shrink-0 text-right text-courant font-bold">
                     {formatAmount(p.unitPrice)}
-                    <span className="block text-second font-medium text-encre-2">{p.unit ? `le ${uniteEnClair(p.unit)}` : ""}</span>
+                    <span className="block text-second font-medium text-encre-2">{parUnite(p.unit)}</span>
                   </span>
                 </button>
               ))}
@@ -238,6 +247,8 @@ export function PanneauPoste({
           {/* Dicter : la dictée du navigateur, ajoutée à la désignation (le micro du clavier marche aussi). */}
           <DictationButton
             className="mt-2"
+            aide="Parlez, le texte s'écrit."
+            classeBouton="h-11"
             onText={(texte) => {
               setFrappe(true);
               onChanger({ designation: `${designation.trim()} ${texte}`.trim(), depuisBibliotheque: null });
@@ -264,13 +275,13 @@ export function PanneauPoste({
                 if (poste.prix.trim()) onSuivant();
                 else prixRef.current?.focus();
               }}
-              placeholder="20"
+              placeholder="ex. 20"
               className={cn(CHAMP, "min-h-13")}
             />
           </div>
           <div>
             <label htmlFor="poste-prix" className="mx-1 mb-1.5 block text-second font-semibold text-encre-2">
-              Prix CHF{poste.unite ? ` le ${uniteEnClair(poste.unite)}` : ""}
+              Prix CHF{poste.unite ? ` ${parUnite(poste.unite)}` : ""}
             </label>
             <input
               id="poste-prix"
@@ -310,6 +321,9 @@ export function PanneauPoste({
         <div>
           <p className="mx-1 mb-1.5 text-second font-semibold text-encre-2">Unité</p>
           {poste.ia && <p className="mx-1 mb-1.5 text-second text-encre-2">Lue sur le plan : {uniteEnClair(poste.unite) || "sans unité"}. Vous pouvez la changer.</p>}
+          {!poste.ia && poste.uniteReprise && poste.unite && (
+            <p className="mx-1 mb-1.5 text-second text-encre-2">Reprise du poste précédent : {uniteEnClair(poste.unite)}.</p>
+          )}
           <div className="flex flex-wrap gap-2">
             {UNITES.map((u) => {
               const prise = normalizeUnit(poste.unite) === normalizeUnit(u) || poste.unite === u;
@@ -318,8 +332,8 @@ export function PanneauPoste({
                   key={u}
                   type="button"
                   aria-pressed={prise}
-                  onClick={() => onChanger({ unite: u, depuisBibliotheque: null })}
-                  className={cn("min-h-12 rounded-full px-4 text-courant font-semibold", prise ? "bg-encre text-fond" : "shadow-[inset_0_0_0_1.5px_var(--filet-fort)] hover:bg-carte-2")}
+                  onClick={() => onChanger({ unite: u, depuisBibliotheque: null, uniteReprise: false })}
+                  className={cn("min-h-12 min-w-12 rounded-full px-4 text-courant font-semibold", prise ? "bg-encre text-fond" : "shadow-[inset_0_0_0_1.5px_var(--filet-fort)] hover:bg-carte-2")}
                 >
                   {u}
                 </button>
@@ -337,7 +351,7 @@ export function PanneauPoste({
         >
           <span className="min-w-0 flex-1">
             <span className="block text-[17px] font-bold">En option</span>
-            <span className="block text-second text-encre-2">Hors du total ; le client la coche s&apos;il la veut. Toujours avec un prix.</span>
+            <span className="block text-second text-encre-2">Pas comptée dans le total : le client la choisit s&apos;il la veut. Elle doit avoir un prix.</span>
           </span>
           <span aria-hidden className={cn("relative h-8 w-13 shrink-0 rounded-full transition-colors", poste.option ? "bg-action" : "bg-filet-fort")}>
             <span className={cn("absolute top-[3px] size-[26px] rounded-full bg-white shadow transition-[left]", poste.option ? "left-[23px]" : "left-[3px]")} />
@@ -367,12 +381,12 @@ export function PanneauPoste({
               {biblio === "maj" ? (
                 <>
                   Le prix de cet article dans la bibliothèque de {entreprise} passe de <b>CHF {formatAmount(poste.prixBibliotheque ?? 0)}</b> à <b>CHF {formatAmount(prix!)}</b>
-                  {poste.unite ? ` le ${uniteEnClair(poste.unite)}` : ""}. Les prochains devis le reprendront.
+                  {poste.unite ? ` ${parUnite(poste.unite)}` : ""}. Les prochains devis le reprendront.
                 </>
               ) : (
                 <>
                   Ce poste entre dans la bibliothèque de {entreprise} à <b>CHF {formatAmount(prix!)}</b>
-                  {poste.unite ? ` le ${uniteEnClair(poste.unite)}` : ""}. Les prochains devis le proposeront.
+                  {poste.unite ? ` ${parUnite(poste.unite)}` : ""}. Les prochains devis le proposeront.
                 </>
               )}
             </p>

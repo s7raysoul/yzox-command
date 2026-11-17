@@ -38,6 +38,7 @@ import {
   LIMITE,
   LIMITE_PLUS,
   lienResultat,
+  ordreDesFamilles,
   nomsEntreprises,
   objetLettre,
   ouverture,
@@ -205,7 +206,9 @@ async function Resultats({ texte, plus }: { texte: string; plus: boolean }) {
     );
   }
 
-  const familles = FAMILLES.filter((f) => groupes[f].lignes.length > 0);
+  // Un numéro de devis (« 2026-001 ») : les devis d'abord ; sinon l'ordre de la lecture (ordreDesFamilles).
+  const familles = ordreDesFamilles(texte, FAMILLES.filter((f) => groupes[f].lignes.length > 0));
+  const premiere = familles[0] === "devis" ? "devis" : "chantier";
 
   return (
     <div className="space-y-3.5 lg:space-y-5">
@@ -218,7 +221,8 @@ async function Resultats({ texte, plus }: { texte: string; plus: boolean }) {
       )}
       {/* Ordinateur : les chantiers à gauche, les autres familles empilées à droite (jamais de trou entre deux cartes). */}
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-3.5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-5">
-        {[familles.filter((f) => f === "chantier"), familles.filter((f) => f !== "chantier")]
+        {/* Ordinateur : la première famille à gauche (les chantiers, ou les devis pour un numéro de devis), les autres à droite. */}
+        {[familles.filter((f) => f === premiere), familles.filter((f) => f !== premiere)]
           .filter((colonne) => colonne.length > 0)
           .map((colonne) => (
             <div key={colonne[0]} className="flex min-w-0 flex-col gap-3.5 lg:gap-5">

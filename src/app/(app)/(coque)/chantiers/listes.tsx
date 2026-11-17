@@ -8,7 +8,6 @@ import { actionGarde, aRendre, bannieresGarde, echeanceLigne, etatContacte, beso
 import { texteEnvoi } from "@/offers/texte-envoi";
 import { etatLigneDevis, MOTS_ETAT } from "@/quotes/etat-devis";
 import { lienDuDevis } from "@/quotes/lien-du-devis";
-import { titreReditLeClient } from "@/quotes/titre-redit";
 import { ETATS_DES_DEVIS, type DevisParEtat, type LigneDevis } from "@/quotes/par-etat";
 import type { EtatsEnvoi } from "@/chantiers/envois-suspens";
 import { majuscule, montantProvisoire, titreAffiche } from "@/chantiers/aujourdhui";
@@ -88,15 +87,17 @@ export function proprietesSuivi(
  * déjà en titre de page : la ligne commence par le lieu et dit le numéro.
  */
 export function proprietesDevis(l: LigneDevis, jour: string, nom: string, parClient = true): LigneSuiviProps {
-  const titre = parClient ? (l.client ?? l.lieu ?? l.titre) : (l.lieu ?? l.titre);
-  const lieu = parClient && l.client ? (l.lieu ?? l.titre) : null;
+  // Le chantier tapé (« Villa Dupont, Pully »), la commune ou la ville du client seulement à défaut (chantierDuDevis) ; un titre
+  // qui redit le client n'est pas un chantier (titre-redit).
+  const titre = parClient ? (l.client ?? l.chantier ?? l.titre) : (l.chantier ?? l.titre);
+  const lieu = parClient && l.client ? l.chantier : null;
   return {
     lieu: titre,
     canton: null,
     objetEntier: true,
     objet: [lieu, nom || null, parClient ? null : `n° ${l.number}`].filter(Boolean).join(" · ") || null,
     // Chaque montant dit ce qu'il est (TTC : TVA comprise), aussi quand un prix manque encore.
-    droite: l.montantTTC !== null ? { texte: `${formatChf(l.montantTTC)} TTC` } : null,
+    droite: l.montantTTC !== null ? { texte: `${formatChf(l.montantTTC)} TVA comprise` } : null,
     etat: etatLigneDevis(l, jour),
     href: lienDuDevis(l.id),
   };
@@ -208,11 +209,11 @@ export function TableauDevis({ jour, devis }: { jour: string; devis: DevisParEta
                       href={lienDuDevis(l.id)}
                       className="font-semibold [overflow-wrap:anywhere] after:absolute after:inset-0 after:content-[''] focus-visible:outline-none"
                     >
-                      {l.client ?? l.lieu ?? l.titre}
+                      {l.client ?? l.chantier ?? l.titre}
                     </Link>
                     <span className="block text-second text-encre-2">n°&nbsp;{l.number}</span>
                   </td>
-                  <td className="px-3 py-3 [overflow-wrap:anywhere]">{l.client && !titreReditLeClient(l.lieu ?? l.titre, l.client) ? (l.lieu ?? l.titre) : ""}</td>
+                  <td className="px-3 py-3 [overflow-wrap:anywhere]">{l.client ? (l.chantier ?? "") : ""}</td>
                   <td className="px-3 py-3">{noms([l.companyId])}</td>
                   <td className={cn("px-3 py-3", TON_TABLEAU[e.ton])}>{e.texte}</td>
                   <td className="px-[18px] py-3 text-right font-bold whitespace-nowrap">{l.montantTTC !== null ? formatChf(l.montantTTC) : "—"}</td>

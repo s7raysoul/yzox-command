@@ -3,7 +3,7 @@
 import { CircleAlert, Copy, Eye, FileDown, PenLine, MessageCircle, Printer, Repeat, Send, Share2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useState, useTransition } from "react";
-import { remettreLeDevisEnCours, abandonnerLEnvoi, abandonnerUnDevisEnvoye, redonnerLeLien, confirmerLaReponse, renvoyerLaReponse, abandonnerLaReponse, lireLAdresseDeLaReponse, marquerQuestionTraitee, preparerLaReponse, repondreAuClient, annulerLAbandonDuDevis, confirmerLEnvoi, donnerLePrix, faireUneOption, renvoyerLeDevis, retirerLePoste } from "@/app/(app)/_devis/actions";
+import { remettreLeDevisEnCours, abandonnerLEnvoi, abandonnerUnDevisEnvoye, redonnerLeLien, confirmerLaReponse, renvoyerLaReponse, abandonnerLaReponse, lireLAdresseDeLaReponse, marquerQuestionTraitee, rouvrirLaQuestion, preparerLaReponse, repondreAuClient, annulerLAbandonDuDevis, confirmerLEnvoi, donnerLePrix, faireUneOption, renvoyerLeDevis, retirerLePoste } from "@/app/(app)/_devis/actions";
 import { markQuoteSentAction, sendQuoteAction, shareQuoteAction } from "@/app/(app)/(coque)/entreprises/[id]/devis/actions";
 import { confirmFollowUpAction, ignoreFollowUp, resendFollowUpAction, sendFollowUpAction } from "@/app/(app)/(coque)/a-valider/followup-actions";
 import { longDate, longDateTime } from "@/lib/format";
@@ -17,6 +17,7 @@ import type { Executer } from "./pour-ce-devis";
 import { ApercuReponse, avisAdresse, emailTelQuIlPartira, etatDesReponses, VueQuestion, type EtatDesReponses } from "./reponse-vue";
 import { ChoixDeLaManiere, DateDuDepart, FormulaireEmail, PiedEmail, VueEnSuspens } from "./envoi-vues";
 import { texteDuLien } from "@/quotes/etat-devis";
+import { estUnRenvoiCorrige } from "@/quotes/email";
 import { refusDesCrochets } from "@/offers/crochets";
 import type { DevisServeur, EnvoiServeur } from "./types";
 import { auReseau, SANS_RESEAU_ENVOI } from "@/lib/au-reseau";
@@ -145,6 +146,8 @@ export function PanneauEnvoi({
   const [message, setMessage] = useState(email.message);
   const [avance, setAvance] = useState(Boolean(envoi.signatureAvance));
   const [lien, setLien] = useState<string | null>(null);
+  // « Devis corrigé » ou non, figé à la création du lien (le texte à partager ne change plus ensuite).
+  const [lienCorrige, setLienCorrige] = useState<boolean | null>(null);
   const [remplacer, setRemplacer] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
   const [enCours, demarrer] = useTransition();
@@ -154,6 +157,7 @@ export function PanneauEnvoi({
     setVue("maniere");
     setErreur(null);
     setLien(null);
+    setLienCorrige(null);
     setRemplacer(false);
     onFermer();
   };
@@ -201,7 +205,9 @@ export function PanneauEnvoi({
             onSaisie({ a: patch.a ?? a, objet: patch.objet ?? objet, message: patch.message ?? message });
           }}
           avis={avisEmail}
-          onAutreManiere={vueInitiale === "email" ? () => setVue("maniere") : undefined}
+          // Toujours un chemin vers le choix, que l'e-mail soit proposé d'office ou choisi (vu au navigateur : choisi, on ne
+          // pouvait plus revenir qu'en refermant le panneau).
+          onAutreManiere={() => setVue("maniere")}
           signatureAvance={envoi.signatureAvance}
           jour={aujourdhui}
         />
@@ -210,15 +216,20 @@ export function PanneauEnvoi({
   }
 
   if (vue === "lien") {
-    const texte = texteDuLien(devis.numero, total, lien ?? "");
+    // Renvoi d'un devis corrigé (décision du patron) : « voici notre devis corrigé », comme l'e-mail proposé par le serveur.
+    // Lu au moment de créer le lien (vu au navigateur) : une fois le lien créé, la page relue dit « envoyé » cette version,
+    // et le texte à partager perdait « corrigé » juste quand il sert.
+    const corrige = () => estUnRenvoiCorrige({ sent_at: devis.sentAt, sent_version: devis.sentVersion, version: version() });
+    const texte = texteDuLien(devis.numero, total, lien ?? "", { corrige: lienCorrige ?? corrige() });
     return (
       <Panneau ouvert={ouvert} onFermer={fermer} verrouille={enCours} titre={lien ? "Le lien est prêt" : "Par un lien à partager"} intro={lien ? `Envoyez-le à ${qui} comme vous voulez. Il y lira le devis, pourra poser une question et le signer au doigt.` : undefined}>
         {lien ? (
           <div className="flex flex-col gap-2.5">
             <PartagerLeLien lien={lien} texte={texte} />
             <p className="text-second text-encre-2">Le devis est noté « Envoyé » aujourd&apos;hui.</p>
+            {/* Le devis est déjà noté « Envoyé » : le bouton ferme, il ne fait rien d'autre. */}
             <Bouton large onClick={fermer}>
-              C&apos;est envoyé
+              Fermer
             </Bouton>
           </div>
         ) : (
@@ -230,6 +241,7 @@ export function PanneauEnvoi({
             ) : (
               <p className="text-courant text-encre-2">Vous l&apos;envoyez vous-même (WhatsApp, SMS…). Le devis est noté « Envoyé » dès que le lien est créé.</p>
             )}
+            <AutreManiere texte={vueInitiale === "lien" ? "Comme la dernière fois : par un lien. Autre manière" : "Autre manière"} onClick={() => setVue("maniere")} />
             {date}
             {erreur && <p role="alert" className="text-second font-semibold text-erreur">{erreur}</p>}
             <Bouton
@@ -239,9 +251,13 @@ export function PanneauEnvoi({
               onClick={() =>
                 demarrer(async () => {
                   setErreur(null);
+                  const etaitCorrige = corrige();
                   const r = await auReseau(() => shareQuoteAction(devis.id, { version: version(), presign: avance, replace: remplacer }), SANS_RESEAU_ENVOI);
                   if (r.linkExists) return setRemplacer(true);
-                  gerer(r, () => setLien(r.url ?? null));
+                  gerer(r, () => {
+                    setLienCorrige(etaitCorrige);
+                    setLien(r.url ?? null);
+                  });
                 })
               }
             >
@@ -257,6 +273,7 @@ export function PanneauEnvoi({
     return (
       <Panneau ouvert={ouvert} onFermer={fermer} verrouille={enCours} titre="Remis en main propre">
         <div className="flex flex-col gap-3">
+          <AutreManiere texte={vueInitiale === "main_propre" ? "Comme la dernière fois : en main propre. Autre manière" : "Autre manière"} onClick={() => setVue("maniere")} />
           <p className="text-courant">
             <b>1.</b> Imprimez le devis : il est daté d&apos;aujourd&apos;hui, {aujourdhui}.
           </p>
@@ -264,7 +281,7 @@ export function PanneauEnvoi({
             Imprimer le PDF
           </BoutonLien>
           <p className="text-courant">
-            <b>2.</b> Remettez-le, puis dites-le ici : la relance se prévoit de la même façon.
+            <b>2.</b> Remettez-le, puis touchez « Je l&apos;ai remis » : l&apos;application vous rappellera de le relancer.
           </p>
           {erreur && <p role="alert" className="text-second font-semibold text-erreur">{erreur}</p>}
           <Bouton
@@ -436,7 +453,17 @@ function Question({ m, etat, email, telephone }: { m: EnvoiServeur["messages"][n
     demarrer(async () => {
       const r = await auReseau(() => marquerQuestionTraitee(m.id));
       if (r.error) return montrer(r.error);
-      fini(r.message ?? "Question notée comme traitée.");
+      // « Annuler » : la question redevient en attente (rouvrirLaQuestion) ; refusé si une réponse est partie ou part, et ce
+      // refus s'affiche tel quel (le message le dit à la place). « Répondre » reste visible entre-temps (reponse-vue.tsx).
+      setOuvert(false);
+      router.refresh();
+      montrer(r.message ?? "Question notée comme traitée.", {
+        annuler: async () => {
+          const u = await auReseau(() => rouvrirLaQuestion(m.id));
+          router.refresh();
+          return u;
+        },
+      });
     });
   }
   // « Est-elle partie ? » : oui (confirmerLaReponse), renvoyer une fois après l'avertissement (renvoyerLaReponse confirmé),
@@ -497,6 +524,7 @@ function Question({ m, etat, email, telephone }: { m: EnvoiServeur["messages"][n
         onRenvoi={setRenvoi}
         onRenvoyer={renvoyer}
         onAbandonner={abandonnerDoute}
+        ancre={`question-${m.id}`}
       />
       {apercu && (
         <Panneau
@@ -690,6 +718,15 @@ export function PanneauRelance({ ouvert, onFermer, relance, apres }: { ouvert: b
   );
 }
 
+/** Ouvert d'office sur la manière du dernier envoi : revenir au choix (e-mail, lien, main propre). */
+function AutreManiere({ texte, onClick }: { texte: string; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="-my-1 inline-flex min-h-11 items-center self-start text-second font-bold text-action-texte underline">
+      {texte}
+    </button>
+  );
+}
+
 /** Raisons proposées d'un appui (facultatives, internes : elles servent aux statistiques, le client ne les voit jamais). */
 export const RAISONS_ABANDON = ["Trop cher", "Pas de réponse", "Une autre entreprise", "Projet arrêté"] as const;
 
@@ -708,7 +745,10 @@ export function useAbandon(devis: DevisServeur) {
       const avant = r.avant;
       fini();
       router.refresh();
+      // Le kit n'a pas de message « jusqu'au toucher suivant » (les décisions gardent 6 à 8 s) : celui-ci reste 20 s, le temps
+      // de lire la page qui a changé ; « Le remettre en cours » rattrape ensuite.
       montrer(r.message ?? "Devis abandonné : classé perdu.", {
+        duree: 20000,
         annuler: async () => {
           const u = await auReseau(() => annulerLAbandonDuDevis(devis.id, avant));
           router.refresh();

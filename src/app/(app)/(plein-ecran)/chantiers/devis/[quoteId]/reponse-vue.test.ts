@@ -122,3 +122,22 @@ test("« Envoyer la réponse » grisé par un « […] » renvoie à la phrase d
   assert.match(envoi, /aria-describedby=\{refusDuTexte \? `\$\{idReponse\}-erreur` : undefined\}/);
   assert.match(envoi, /id=\{idReponse\}\n\s*label="Votre réponse"/);
 });
+
+test("« Question traitée » touché : « Répondre » reste là tant que la réponse n'est pas partie ; « Question traitée » s'en va", () => {
+  const traitee = rendre(question({ traitee: true }), allume);
+  assert.match(traitee, />Répondre</);
+  assert.doesNotMatch(traitee, /Question traitée/);
+  const eteint = etatDesReponses({ ouvertes: false, expediteur: null, entreprise: "FS Carrelage", email: "essai@exemple.ch" });
+  assert.match(rendre(question({ traitee: true }), eteint), /Répondre par ma messagerie/);
+  // Réponse partie : plus rien à faire, la réponse se lit telle quelle.
+  assert.doesNotMatch(rendre(question({ traitee: true, reponse: { texte: "Oui.", partie: true, enSuspens: false } }), allume), /<button|<a /);
+});
+
+test("« Question traitée » a son « Annuler » : rouvrirLaQuestion, et son refus rendu au message tel quel", () => {
+  const envoi = readFileSync(fileURLToPath(new URL("./envoi.tsx", import.meta.url)), "utf8");
+  const message = readFileSync(fileURLToPath(new URL("../../../../../../kit/message.tsx", import.meta.url)), "utf8");
+  assert.match(envoi, /montrer\(r\.message \?\? "Question notée comme traitée\.", \{\n\s*annuler: async \(\) => \{\n\s*const u = await auReseau\(\(\) => rouvrirLaQuestion\(m\.id\)\);\n\s*router\.refresh\(\);\n\s*return u;/);
+  // Le refus (« Une réponse à cette question est déjà partie : elle reste traitée. ») revient du serveur dans { error } : le
+  // message de la page le dit (« Annulation impossible : … »).
+  assert.match(message, /echec = `Annulation impossible : \$\{resultat\.error\}`;/);
+});

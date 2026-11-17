@@ -1611,7 +1611,7 @@ Sur la fiche du devis, la ligne « Lieu des travaux » (`site-row.tsx`) : vignet
 
 Bouton secondaire « Voir comme le client » (`Eye`) dans l'en-tête de la fiche d'un devis prêt. La page `/apercu/devis/[quoteId]`, hors du cadre de l'application (session exigée), montre l'espace client tel qu'il partirait maintenant : version courante, validité comptée depuis aujourd'hui, signature d'avance active, lieu des travaux, PDF de `/api/devis/{id}/pdf?apercu=1` (daté d'aujourd'hui, comme la page).
 
-- En haut, un bandeau `border-b border-line bg-surface-2 text-small` : « Aperçu : votre client verra cette page. Rien n'est compté ni envoyé. » et le bouton `sm` « Revenir au devis ».
+- En haut, un bandeau `border-b border-line bg-surface-2 text-small` : « Aperçu : votre client verra cette page. Rien n'est envoyé, et votre visite ne compte pas comme une ouverture. » (la phrase du panneau d'envoi) et le bouton `sm` « Revenir au devis ».
 - Les formulaires sont remplacés par des blocs inertes (`preview-blocks.tsx`) : cadre de signature en pointillé sur plaque blanche (filets fixes du vrai cadre), case d'accord et « Accepter le devis » désactivés, « Dans l'aperçu, rien ne peut être signé. », question désactivée.
 - Aucun formulaire, aucune consultation comptée ; seule écriture, la localisation de l'adresse du client que l'envoi ferait ; `noindex`, `no-referrer`.
 
@@ -1731,3 +1731,10 @@ Dans une feuille qui règle quelque chose (« Pour ce devis » : rabais, escompt
 - **Le seul cas où ✕ ne garde pas** : la saisie est encore exactement celle qui vient d'être refusée. La feuille se ferme et le message de la page le dit : « Changements non gardés : le devis reste comme avant. » ; « Ne pas garder ces changements » (sous « C'est noté », seulement après un refus) dit la même chose (`aLaFermeture`).
 - Un devis chez le client : la feuille « Ce devis est chez le client » prend la main (sa propre réponse) ; la feuille réglée la rend à la page.
 - Le kit ne change pas : `Panneau` ferme toujours sa fenêtre puis appelle `onFermer` ; c'est la feuille qui décide d'enregistrer, de se rouvrir ou de le dire.
+
+### L'envoi et ce qui l'interrompt
+
+- **Un prix manquant réglé reprend l'envoi** : après « Donner le prix », « Retirer le poste » ou « En faire une option » lancés par « Envoyer au client », l'envoi repart de lui-même une fois le devis relu (`repriseDeLEnvoi`, `cle.ts`). Le dernier bouton (« Envoyer l'e-mail », « Créer le lien », « Je l'ai remis ») reste la seule confirmation.
+- **La manière proposée d'office** (`vueDEnvoi`) : un renvoi après correction reprend celle du dernier envoi ; un premier envoi ouvre l'e-mail quand il est réglé et que le client a une adresse valable ; sinon le choix. « Autre manière » ramène toujours au choix.
+- **Une question du client qui attend passe avant la relance** : l'en-tête dit « Le client a posé une question le … : répondez-lui. » et le bouton principal est « Répondre » (`questionQuiAttend`, `phraseQuestionQuiAttend` : `src/quotes/question-attente.ts`, la règle des listes). La liste et la fiche du client disent « Question du … : répondez-lui » ; l'accueil n'a qu'une ligne pour ce devis. « Question traitée » ne se défait pas ; « Répondre » reste là tant que la réponse n'est pas partie.
+- **Chercher un numéro de devis** (« 2026-001 », son début, avec le sigle) : la carte des devis passe en premier (`ordreDesFamilles`) ; seul l'ordre d'affichage change.

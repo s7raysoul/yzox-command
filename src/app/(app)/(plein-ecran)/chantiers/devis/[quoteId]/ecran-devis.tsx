@@ -1,9 +1,9 @@
 "use client";
 
-import { Archive, Check, FileSignature, FileUp, PenLine, ChevronRight, CircleAlert, Contact, Copy, Ellipsis, Eye, FileDown, FileSpreadsheet, LoaderCircle, Lock, MapPin, Phone, Plus, ReceiptText, Repeat, Share2, Sparkles, Trash2, UserRound } from "lucide-react";
+import { Archive, Check, MessageCircle, FileSignature, FileUp, PenLine, ChevronRight, CircleAlert, Contact, Copy, Ellipsis, Eye, FileDown, FileSpreadsheet, LoaderCircle, Lock, MapPin, Phone, Plus, Repeat, Share2, Sparkles, Trash2, UserRound } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
-import { copierLeDevis, ignorerLaQuestion, preparerLaRelance, proposerLEnvoi, repondreALaQuestion } from "@/app/(app)/_devis/actions";
+import { copierLeDevis, ignorerLaQuestion, preparerLaRelance, proposerLEnvoi, remettreLePoste, repondreALaQuestion, retirerLePoste } from "@/app/(app)/_devis/actions";
 import { ESTCOURRIEL } from "./envoi-vues";
 import { CarteQuestions, titreQuestions, VueQuestions } from "./questions-vue";
 import { auReseau } from "@/lib/au-reseau";
@@ -23,11 +23,12 @@ import { Option, OptionLien, Panneau } from "@/kit/panneau";
 import { Pastille } from "@/kit/pastille";
 import { Repli } from "@/kit/repli";
 import { nomDuClient } from "@/quotes/ecriture";
-import { titreReditLeClient } from "@/quotes/titre-redit";
+import { chantierEcrit } from "@/quotes/chantier-ecrit";
 import { lienTelephone, MOT_CORRIGE, motEnvoiAConfirmer, MOTS_ETAT, phrasePerdu, remarqueLisible } from "@/quotes/etat-devis";
 import type { EtatDuDevis as EtatDevis } from "@/quotes/par-etat";
 import { enregistrerLeDevis } from "./actions";
-import { LECTURE_EN_COURS, lignePdf, retourDuDevis } from "./cle";
+import { lienDuDevis } from "@/quotes/lien-du-devis";
+import { LE_CLIENT_NE_LIRA_PAS, LECTURE_EN_COURS, lignePdf, repriseDeLEnvoi, retourDuDevis, vueDEnvoi } from "./cle";
 import { doitRelire, Enregistreur, type EtatEnregistrement } from "./enregistreur";
 import { depuisLaProposition, remplirLEmail, type Proposition, type SaisieEmail } from "./email-propose";
 import { PanneauPoste } from "./panneau-poste";
@@ -106,7 +107,11 @@ export function EcranDevis({
   const abandon = useAbandon(devis);
   // L'e-mail proposé à la dernière ouverture du panneau d'envoi, et ce que le patron y a tapé (relecture B2).
   const memoireEmail = useRef<{ propose: Proposition; saisi: SaisieEmail } | null>(null);
-  const [email, setEmail] = useState<{ saisi: SaisieEmail; avis: string | null; ouverture: number; direct: boolean } | null>(null);
+  const [email, setEmail] = useState<{ saisi: SaisieEmail; avis: string | null; ouverture: number; vue: "maniere" | "email" | "lien" | "main_propre" } | null>(null);
+  // La version d'avant un geste sur le prix manquant lancé par l'envoi : l'envoi reprend quand la page a relu la suivante.
+  const repriseApres = useRef<number | null>(null);
+  // La fiche du client ouverte par « Pas de chantier indiqué » : elle s'ouvre sur le champ du chantier.
+  const [versLeChantier, setVersLeChantier] = useState(false);
   const [refusRelance, setRefusRelance] = useState<{ texte: string; telephone: string | null } | null>(null);
   const [raison, setRaison] = useState<string | null>(null);
   // Un devis parti : la première correction demande d'abord (choix 2 A du patron) ; la réponse vaut pour la page ouverte.
@@ -276,7 +281,7 @@ export function EcranDevis({
       if (vide) return setOuvert({ cle: vide.cle, prix: false });
       // Le poste neuf reprend l'unité du dernier poste (souvent la même d'un poste à l'autre) : un appui de moins.
       const dernier = etatRef.current.postes.at(-1);
-      const p = { ...posteVide(), unite: dernier?.unite ?? "" };
+      const p = { ...posteVide(), unite: dernier?.unite ?? "", uniteReprise: Boolean(dernier?.unite) };
       setPostes((liste) => [...liste, p]);
       setOuvert({ cle: p.cle, prix: false });
     });
@@ -366,6 +371,40 @@ export function EcranDevis({
       }),
     );
 
+  /**
+   * Retirer un poste écrit : retirerLePoste (tout enregistré avant, le rang dans la version écrite ; chez le client,
+   * l'avertissement d'abord). « Annuler » le remet tel qu'il était (remettreLePoste : même place, son article de la
+   * bibliothèque, sa marque « lu par l'IA », sa question) ; refusé si le devis a changé depuis, et le message le dit.
+   */
+  const retirerUnPoste = (cle: string) =>
+    apresEnregistrement(() => {
+      const p = etatRef.current.postes.find((x) => x.cle === cle);
+      if (!p || p.origin === null) return;
+      const poste = p.origin;
+      demarrer(async () => {
+        const e = await executer(
+          (confirme) => auReseau(() => retirerLePoste(devis.id, { version: enr.version, poste, confirmeCorrection: confirme })),
+          (r) => {
+            const annulation = (r as { annulation?: string }).annulation;
+            router.refresh();
+            montrer(
+              r.message ?? "Poste retiré du devis.",
+              annulation
+                ? {
+                    annuler: async () => {
+                      const u = await auReseau(() => remettreLePoste(devis.id, { annulation, confirmeCorrection: correctionRef.current }));
+                      router.refresh();
+                      return u;
+                    },
+                  }
+                : undefined,
+            );
+          },
+        );
+        if (e) montrer(e);
+      });
+    });
+
   /** Après un geste qui change le devis sur le serveur (envoi, prix, relance) : le message, puis la page relue. */
   const apres = (message: string) => {
     setPanneau(null);
@@ -408,7 +447,7 @@ export function EcranDevis({
       setOuvert({ cle: incomplet.cle, prix: false });
       return;
     }
-    if (sansPosteDeBase) return montrer(postes.length === 0 ? "Ce devis n'a encore aucun poste : ajoutez-en un avant de l'envoyer." : "Ce devis n'a que des options : ajoutez au moins un poste au devis de base avant de l'envoyer.");
+    if (postes.every((p) => p.option)) return montrer(postes.length === 0 ? "Ce devis n'a encore aucun poste : ajoutez-en un avant de l'envoyer." : "Ce devis n'a que des options : ajoutez au moins un poste au devis de base avant de l'envoyer.");
     apresEnregistrement(() => {
       if (premierSansPrix(postes)) return setPanneau("prix");
       demarrer(async () => {
@@ -418,14 +457,50 @@ export function EcranDevis({
         const nouveau = depuisLaProposition(r.proposition);
         const rempli = remplirLEmail(memoireEmail.current, nouveau);
         memoireEmail.current = { propose: nouveau, saisi: rempli.saisi };
-        // Le client a un e-mail valable et l'envoi est réglé : le panneau s'ouvre droit sur l'e-mail (un appui de moins), avec
-        // « Autre manière » pour le lien ou la main propre. « Envoyer l'e-mail » reste la confirmation.
-        const direct = Boolean(envoi.expediteur) && ESTCOURRIEL.test(rempli.saisi.a.trim());
-        setEmail((avant) => ({ ...rempli, ouverture: (avant?.ouverture ?? 0) + 1, direct }));
+        // La manière proposée d'office (vueDEnvoi) : un renvoi reprend celle du dernier envoi ; sinon l'e-mail quand il est réglé
+        // et que le client a une adresse valable (un appui de moins). « Autre manière » ramène au choix ; le dernier bouton
+        // (« Envoyer l'e-mail », « Créer le lien », « Je l'ai remis ») reste la confirmation.
+        const vue = vueDEnvoi({ renvoi: modifie, dernierEnvoi: devis.sentChannel, expediteur: Boolean(envoi.expediteur), emailValable: ESTCOURRIEL.test(rempli.saisi.a.trim()) });
+        setEmail((avant) => ({ ...rempli, ouverture: (avant?.ouverture ?? 0) + 1, vue }));
         setPanneau("envoi");
       });
     });
   }
+
+  // L'envoi reprend après le prix manquant : une fois la version écrite par le geste relue (postes à jour), sans retoucher
+  // « Envoyer au client ». Un autre prix manquant rouvre sa feuille ; sinon la manière d'envoyer.
+  // En deux temps (vu au navigateur) : la relecture (relire) pose les postes relus dans ce même tour, ils ne sont dans
+  // `postes` qu'au rendu suivant ; parti tout de suite, l'envoi lisait encore le poste sans prix et ouvrait une feuille vide.
+  const [aReprendre, setAReprendre] = useState(false);
+  // Sans liste : relu à chaque rendu, que la page relue arrive avant ou après la fin du geste.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!repriseDeLEnvoi({ avantLeGeste: repriseApres.current, versionLue: devis.version, versionEcran: enr.version })) return;
+    repriseApres.current = null;
+    setAReprendre(true);
+  });
+  // Une seule reprise par geste, au rendu qui a les postes relus.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!aReprendre) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- remis à zéro une fois, juste avant l'envoi
+    setAReprendre(false);
+    envoyer();
+  });
+
+  // Une question du client attend (lue par la page : question-attente.ts) : le devis pousse à lui répondre, pas à le relancer.
+  const question = devis.question;
+  /** « Répondre » de la barre : la réponse s'ouvre dans « Chez le client » (ou, éteinte, le bouton y est montré). */
+  const allerALaQuestion = () => {
+    // La plus ancienne question qui attend : celle du jour rendu par la page, sinon la première pas traitée.
+    const m = envoi.messages.find((x) => x.sorte === "question" && !x.traitee && x.le === question?.le) ?? envoi.messages.find((x) => x.sorte === "question" && !x.traitee);
+    if (!m) return;
+    const bloc = document.getElementById(`question-${m.id}`);
+    bloc?.scrollIntoView({ block: "center", behavior: "smooth" });
+    const repondre = bloc?.querySelector<HTMLButtonElement>("button[data-repondre]");
+    if (repondre) repondre.click();
+    else bloc?.querySelector<HTMLElement>("a, button")?.focus();
+  };
 
   const t = devis.signe ? { net: devis.signe.net, gross: devis.signe.gross, rabais: 0, missing: 0 } : totaux(postes, devis.remise);
   const manquants = postes.filter((p) => !p.option && lu(p).prix === null).length;
@@ -443,7 +518,7 @@ export function EcranDevis({
   const nomClient = nomLu || titre.trim() || "Devis";
   // Sous le nom : la commune du chantier (le titre de l'avis est une phrase entière), sinon le chantier tapé.
   // Un chantier qui reprend le nom du client (devis créé sans chantier) ne se répète pas sous le nom.
-  const lieu = devis.projet?.commune ?? devis.projet?.titre ?? (nomLu && ![nomLu, client.nom.trim()].includes(titre.trim()) ? titre.trim() || null : null);
+  const lieu = devis.projet?.commune ?? devis.projet?.titre ?? (nomLu ? chantierEcrit(titre, client.nom) : null);
   const ouvertPoste = ouvert ? postes.find((p) => p.cle === ouvert.cle) ?? null : null;
   const rangOuvert = ouvertPoste ? postes.indexOf(ouvertPoste) + 1 : 0;
   const enregistreTout = enregistrement.sorte === "enregistre" && aEnregistrer(postes, client, titre).photo === photo;
@@ -462,7 +537,9 @@ export function EcranDevis({
     // La voie de l'envoi en suspens dite avec le mot des listes ; la phrase entière et ses réponses sont dans le bandeau.
     if (envoi.enSuspens) return `${motEnvoiAConfirmer(envoi.enSuspens.canal)} : ${envoi.enSuspens.etat === "en_cours" ? "en route, rien ne change d'ici là." : "répondez ci-dessous."}`;
     if (modifie) return `${MOT_CORRIGE} : l'ancien lien du client ne vaut plus. Renvoyez-le, il garde son numéro.`;
-    if (etat === "a_relancer") return `Envoyé le ${longDate(devis.sentAt)}, pas de réponse : à relancer.`;
+    if (question && (etat === "envoye" || etat === "a_relancer")) return question.phrase;
+    // Le client a déjà écrit (question traitée, relance arrivée depuis) : jamais « pas de réponse » (vu au navigateur).
+    if (etat === "a_relancer") return envoi.messages.length > 0 ? `Envoyé le ${longDate(devis.sentAt)} : à relancer.` : `Envoyé le ${longDate(devis.sentAt)}, pas de réponse : à relancer.`;
     if (etat === "envoye") return `Envoyé le ${longDate(devis.sentAt)}${devis.viewCount > 0 ? ", ouvert par le client" : ""}.`;
     if (postes.length === 0) return "Pas encore de poste : ajoutez le premier.";
     if (sansPosteDeBase) return "Seulement des options : ajoutez un poste au devis de base pour pouvoir l'envoyer.";
@@ -501,6 +578,7 @@ export function EcranDevis({
         relance={envoi.relance !== null}
         sansPoste={sansPosteDeBase}
         ajouter={ajouter}
+        repondre={question ? allerALaQuestion : null}
         envoyer={envoyer}
         relancer={() => {
           if (envoi.relance) return setPanneau("relance");
@@ -543,6 +621,14 @@ export function EcranDevis({
           Pour <b className="font-bold text-encre">{devis.entreprise}</b>
           {lieu ? ` · ${lieu}` : ""}
         </p>
+        {devis.copieDe && (
+          <p className="mt-0.5 text-second text-encre-2">
+            Copie du devis{" "}
+            <a href={lienDuDevis(devis.copieDe.id)} className="font-semibold text-action-texte underline">
+              {devis.copieDe.numero}
+            </a>
+          </p>
+        )}
         <div className="mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
           <Pastille ton={etat === "a_finir" || etat === "a_relancer" ? "presse" : etat === "perdu" ? "neutre" : "action"} icone={etat === "signe" ? Lock : undefined}>
             {/* Un seul mot par état, partout ; ce qui le retient (« Corrigé, pas encore renvoyé ») est dit juste à côté. */}
@@ -665,7 +751,12 @@ export function EcranDevis({
             <button
               type="button"
               disabled={verrouille}
-              onClick={() => modifier(() => setPanneau("client"))}
+              onClick={() =>
+                modifier(() => {
+                  setVersLeChantier(false);
+                  setPanneau("client");
+                })
+              }
               className="flex min-h-16 w-full items-start gap-3.5 px-[18px] py-2.5 text-left enabled:hover:bg-carte-2/60"
             >
               <UserRound aria-hidden className="mt-0.5 size-[22px] shrink-0 stroke-2 text-encre-2" />
@@ -713,12 +804,38 @@ export function EcranDevis({
                 <ChevronRight aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2" />
               </a>
             ) : (
-              <p className="flex min-h-14 items-center gap-3.5 border-t border-filet px-[18px] py-2.5 text-courant">
-                <MapPin aria-hidden className="size-[22px] shrink-0 stroke-2 text-encre-2" />
-                {/* Un titre qui redit le client n'est pas montré deux fois ; il existe pourtant (le PDF l'imprime) : on ne demande
-                    pas d'indiquer un chantier, on dit qu'il porte le nom du client. « Chantier à indiquer » seulement sans titre. */}
-                {!titre.trim() ? "Chantier à indiquer" : titreReditLeClient(titre, client.nom) || titreReditLeClient(titre, nomLu) ? "Chantier au nom du client" : titre.trim()}
-              </p>
+              // Le chantier tel que le client le lira (chantierEcrit : la règle du PDF, de l'Excel, de sa page et de l'e-mail). Sans
+              // chantier indiqué (le titre ne fait que redire le client), il n'en lira pas : on le dit, et on propose d'en indiquer un.
+              (() => {
+                const ecrit = chantierEcrit(titre, client.nom);
+                if (ecrit)
+                  return (
+                    <p className="flex min-h-14 items-center gap-3.5 border-t border-filet px-[18px] py-2.5 text-courant">
+                      <MapPin aria-hidden className="size-[22px] shrink-0 stroke-2 text-encre-2" />
+                      {ecrit}
+                    </p>
+                  );
+                return (
+                  <button
+                    type="button"
+                    disabled={verrouille}
+                    onClick={() =>
+                      modifier(() => {
+                        setVersLeChantier(true);
+                        setPanneau("client");
+                      })
+                    }
+                    className="flex min-h-14 w-full items-start gap-3.5 border-t border-filet px-[18px] py-2.5 text-left enabled:hover:bg-carte-2/60"
+                  >
+                    <MapPin aria-hidden className="mt-0.5 size-[22px] shrink-0 stroke-2 text-encre-2" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-courant font-semibold">Pas de chantier indiqué</span>
+                      <span className="block text-second text-encre-2">{LE_CLIENT_NE_LIRA_PAS}</span>
+                    </span>
+                    {!verrouille && <span className="shrink-0 self-center text-second font-bold text-action-texte">Indiquer</span>}
+                  </button>
+                );
+              })()
             )}
             <LieuDesTravaux devis={devis} verrouille={verrouille} />
             <AutresEntreprises devis={devis} />
@@ -736,23 +853,7 @@ export function EcranDevis({
             }
           />
         </div>
-        <div className="empty:hidden max-xl:order-10 xl:contents">
-          {etat === "signe" && (
-            // Lot 5, maquette écran 29 : seulement sa place, après le devis (ce qui a été signé et chez le client d'abord).
-            // Rien ne se fait encore d'ici (aucun faux bouton).
-            <Carte titre="Facture d'acompte">
-              <div className="flex items-start gap-3.5 px-[18px] pb-3">
-                <span aria-hidden className="grid size-11 shrink-0 place-items-center rounded-full bg-carte-2 text-encre-2">
-                  <ReceiptText className="size-[22px] stroke-2" />
-                </span>
-                <p className="text-courant text-encre-2">
-                  <b className="text-encre">Bientôt ici :</b> elle partira de ce devis signé, et vous la validerez avant l&apos;envoi. Pour l&apos;instant, faites-la comme
-                  d&apos;habitude.
-                </p>
-              </div>
-            </Carte>
-          )}
-        </div>
+        {/* La carte « Facture d'acompte » est retirée (relecture de l'ergonome) : un écran ne promet pas ce qui n'existe pas. */}
         </div>
       </div>
 
@@ -788,10 +889,16 @@ export function EcranDevis({
         onDescendre={() => ouvertPoste && deplacer(ouvertPoste.cle, 1)}
         onRetirer={() => {
           if (!ouvertPoste) return;
-          const cle = ouvertPoste.cle;
+          const retire = ouvertPoste;
           setOuvert(null);
-          modifier(() => setPostes((liste) => liste.filter((p) => p.cle !== cle)));
-          montrer("Poste retiré du devis.");
+          if (retire.origin === null) {
+            // Un poste neuf, jamais écrit : il quitte l'écran, rien à défaire chez le serveur ; « Annuler » le remet tel quel.
+            const place = postes.indexOf(retire);
+            modifier(() => setPostes((liste) => liste.filter((p) => p.cle !== retire.cle)));
+            montrer("Poste retiré du devis.", { annuler: () => setPostes((liste) => [...liste.slice(0, place), retire, ...liste.slice(place)]) });
+            return;
+          }
+          retirerUnPoste(retire.cle);
         }}
         onFermer={fermerLePoste}
         onSuivant={() => {
@@ -832,14 +939,27 @@ export function EcranDevis({
           <ZoneTexte label="Adresse" value={client.adresse} maxLength={500} onChange={(e) => setClient((c) => ({ ...c, adresse: e.target.value }))} placeholder={"Rue et numéro\nNPA et localité"} className="[&_textarea]:min-h-24" />
           <Champ label="E-mail" type="email" inputMode="email" value={client.email} maxLength={320} onChange={(e) => setClient((c) => ({ ...c, email: e.target.value }))} placeholder="Pour lui envoyer le devis" aide={client.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(client.email.trim()) ? "Cet e-mail ne semble pas valable : il ne sera pas enregistré tel quel." : undefined} />
           <Champ label="Téléphone (pour vous, il n'est pas sur le devis)" type="tel" inputMode="tel" value={client.telephone} maxLength={40} onChange={(e) => setClient((c) => ({ ...c, telephone: e.target.value }))} />
-          <Champ label="Chantier (titre du devis)" value={titre} maxLength={200} onChange={(e) => setTitre(e.target.value)} placeholder="Lieu ou nature des travaux" />
+          <Champ
+            label="Chantier (titre du devis)"
+            value={titre}
+            maxLength={200}
+            onChange={(e) => setTitre(e.target.value)}
+            placeholder="Lieu ou nature des travaux"
+            // Ouverte par « Pas de chantier indiqué » (vu au navigateur) : le curseur va droit au chantier, et le nom du client
+            // qui le remplace en attendant est tout sélectionné : on tape, il s'en va.
+            data-autofocus={versLeChantier || undefined}
+            onFocus={(e) => {
+              if (versLeChantier && !chantierEcrit(titre, client.nom)) e.currentTarget.select();
+            }}
+            aide={chantierEcrit(titre, client.nom) ? undefined : "Pour l'instant, le nom du client : le client ne lira pas de ligne « Chantier »."}
+          />
         </div>
       </Panneau>
 
       {/* « ⋯ » : ce qui sert moins souvent. */}
       <Panneau ouvert={panneau === "menu"} onFermer={() => setPanneau(null)} titre={`Devis ${devis.numero}`}>
         <div className="flex flex-col gap-1">
-          {devis.status === "done" && <OptionLien icone={Eye} titre="Voir comme le client" detail="Rien n'est compté ni envoyé" href={`/apercu/devis/${devis.id}`} />}
+          {devis.status === "done" && <OptionLien icone={Eye} titre="Voir comme le client" detail="Rien n'est envoyé, et votre visite ne compte pas comme une ouverture." href={`/apercu/devis/${devis.id}`} />}
           {devis.status === "done" && (
             <Option icone={FileDown} {...lignePdf(devis)} onClick={() => ouvrirApresEnregistrement(`/api/devis/${devis.id}/pdf`)} />
           )}
@@ -895,7 +1015,19 @@ export function EcranDevis({
       </Panneau>
 
       {/* L'envoi : le prix manquant d'abord, puis la manière. */}
-      <PanneauPrixManquant ouvert={panneau === "prix"} onFermer={() => setPanneau(null)} quoteId={devis.id} poste={premierSansPrix(postes)} version={() => enr.version} executer={executer} apres={apres} />
+      <PanneauPrixManquant
+        ouvert={panneau === "prix"}
+        onFermer={() => setPanneau(null)}
+        quoteId={devis.id}
+        poste={premierSansPrix(postes)}
+        version={() => enr.version}
+        executer={executer}
+        apres={(message) => {
+          // Le prix réglé, l'envoi reprend de lui-même quand la page a relu le devis (repriseDeLEnvoi).
+          repriseApres.current = enr.version;
+          apres(message);
+        }}
+      />
       <PanneauRedonnerLien ouvert={panneau === "lien"} onFermer={() => setPanneau(null)} devis={devis} total={t.gross} />
       <PanneauRattacher ouvert={panneau === "rattacher"} onFermer={() => setPanneau(null)} quoteId={devis.id} client={client} apres={apres} />
       {/* Monté à chaque ouverture : il part de ce qui est enregistré ; le refermer après une frappe l'enregistre. */}
@@ -904,7 +1036,7 @@ export function EcranDevis({
         <PanneauEnvoi
           // Remonté à chaque ouverture : il part de l'e-mail du moment, jamais de celui du chargement de la page.
           key={email.ouverture}
-          vueInitiale={email.direct ? "email" : "maniere"}
+          vueInitiale={email.vue}
           ouvert={panneau === "envoi"}
           onFermer={() => setPanneau(null)}
           devis={devis}
@@ -1071,7 +1203,11 @@ function LignePoste({ poste, rang, verrouille, onOuvrir }: { poste: Poste; rang:
         {manque && !verrouille ? (
           <span aria-hidden className="block w-28" />
         ) : (
-          <span className="text-right text-courant font-bold whitespace-nowrap">{total !== null ? formatAmount(total) : manque ? "" : "—"}</span>
+          // Une option n'est pas comptée : son montant en gris, entre parenthèses, sous une pastille « option ».
+          <span className={cn("text-right text-courant whitespace-nowrap", poste.option ? "font-semibold text-encre-2" : "font-bold")}>
+            {poste.option && <span className="mb-0.5 block text-second font-semibold text-encre-2">option</span>}
+            {total !== null ? (poste.option ? `(${formatAmount(total)})` : formatAmount(total)) : manque ? "" : "—"}
+          </span>
         )}
       </Racine>
       {manque && !verrouille && (
@@ -1097,6 +1233,7 @@ function ActionPrincipale({
   relance,
   sansPoste,
   ajouter,
+  repondre,
   envoyer,
   relancer,
   remettre,
@@ -1112,6 +1249,8 @@ function ActionPrincipale({
   /** Aucun poste du devis de base (vide, ou seulement des options) : l'envoi serait refusé, on propose d'ajouter un poste. */
   sansPoste: boolean;
   ajouter: () => void;
+  /** Une question du client attend : « Répondre » remplace « Relancer ». */
+  repondre: (() => void) | null;
   envoyer: () => void;
   relancer: () => void;
   remettre: (() => void) | null;
@@ -1144,6 +1283,14 @@ function ActionPrincipale({
     return (
       <Bouton enCours={enCours || enregistrement} onClick={envoyer} className="px-[18px]">
         {renvoyer ? "Renvoyer au client" : "Envoyer au client"}
+      </Bouton>
+    );
+  }
+  // Une question du client attend : « Répondre », pas « Relancer ».
+  if (repondre && (etat === "envoye" || etat === "a_relancer")) {
+    return (
+      <Bouton icone={MessageCircle} onClick={repondre} className="px-[18px]">
+        Répondre
       </Bouton>
     );
   }

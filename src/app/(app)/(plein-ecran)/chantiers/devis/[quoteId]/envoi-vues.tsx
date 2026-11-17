@@ -54,7 +54,7 @@ export function ChoixDeLaManiere({
       <div className="mt-2">
         <DateDuDepart jour={jour} />
       </div>
-      <OptionLien icone={Eye} titre="Voir comme le client" detail="Rien n'est compté ni envoyé" href={`/apercu/devis/${quoteId}`} />
+      <OptionLien icone={Eye} titre="Voir comme le client" detail="Rien n'est envoyé, et votre visite ne compte pas comme une ouverture." href={`/apercu/devis/${quoteId}`} />
     </div>
   );
 }
@@ -90,7 +90,7 @@ export function FormulaireEmail({
       )}
       <Champ label="À" type="email" inputMode="email" value={valeurs.a} onChange={(e) => onChanger({ a: e.target.value })} placeholder="L'e-mail du client" erreur={valeurs.a.trim() && !valable ? "Cet e-mail n'est pas valable." : null} />
       <Champ label="Objet" value={valeurs.objet} maxLength={200} onChange={(e) => onChanger({ objet: e.target.value })} />
-      <ZoneTexte label="Message" value={valeurs.message} onChange={(e) => onChanger({ message: e.target.value })} aide="« [lien d'acceptation] » devient le lien personnel du client au moment de l'envoi." className="[&_textarea]:min-h-56" />
+      <ZoneTexte label="Message" value={valeurs.message} onChange={(e) => onChanger({ message: e.target.value })} aide="Laissez « [lien d'acceptation] » : il sera remplacé par le lien du client." className="[&_textarea]:min-h-56" />
       {signatureAvance && (
         <label className="flex min-h-14 items-center gap-3 text-courant">
           <input type="checkbox" checked={valeurs.avance} onChange={(e) => onChanger({ avance: e.target.checked })} className="size-6 accent-(--action)" />

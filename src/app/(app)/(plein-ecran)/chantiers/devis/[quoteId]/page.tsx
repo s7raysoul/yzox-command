@@ -15,6 +15,7 @@ import { refusSuppression } from "@/quotes/garde-envoi";
 import { lireSuivi } from "@/quotes/papier";
 import { lienPrevenirLeClient } from "@/quotes/prevenir-client";
 import { dernierEnvoiCorrige, derniersEnvois, renvoiCorrige } from "@/quotes/renvoi-corrige";
+import { phraseQuestionQuiAttend, questionQuiAttend } from "@/quotes/question-attente";
 import { cleDeLEcran } from "./cle";
 import { EcranDevis } from "./ecran-devis";
 import type { DevisServeur, EnvoiServeur } from "./types";
@@ -36,7 +37,7 @@ const lire = cache(async (quoteId: string) => {
   const { data: quote } = await supabase
     .from("quotes")
     .select(
-      "id, company_id, number, title, client_name, client_address, client_email, client_phone, status, error, files, positions, total, remarks, version, created_at, updated_at, sent_at, sent_version, sent_to, sent_channel, accept_until, accepted_at, accepted_name, accepted_version, accepted_net, accepted_gross, outcome, outcome_amount, outcome_note, next_action_on, view_count, last_viewed_at, pdf_download_count, signed_on_paper_on, group_id, site_lat, site_lon, site_label, show_site, discount_kind, discount_value, cash_discount_percent, cash_discount_days, intro_text, terms_text, validity_days, client_id, lost_reason, works_start_on, accepted_title, companies(name, legal_name, signature, signatory_name, signatory_role, phone, website, quote_validity_days, quote_payment_terms), projects(id, title, description, nature, commune, canton, address, lat, lon, project_analyses(summary))",
+      "id, company_id, number, title, client_name, client_address, client_email, client_phone, status, error, files, positions, total, remarks, version, created_at, updated_at, sent_at, sent_version, sent_to, sent_channel, accept_until, accepted_at, accepted_name, accepted_version, accepted_net, accepted_gross, outcome, outcome_amount, outcome_note, next_action_on, view_count, last_viewed_at, pdf_download_count, copied_from, signed_on_paper_on, group_id, site_lat, site_lon, site_label, show_site, discount_kind, discount_value, cash_discount_percent, cash_discount_days, intro_text, terms_text, validity_days, client_id, lost_reason, works_start_on, accepted_title, companies(name, legal_name, signature, signatory_name, signatory_role, phone, website, quote_validity_days, quote_payment_terms), projects(id, title, description, nature, commune, canton, address, lat, lon, project_analyses(summary))",
     )
     .eq("id", quoteId)
     .maybeSingle();
@@ -75,7 +76,7 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
   const ids = [...new Set(stored.flatMap((p) => (p.matched_item_id && UUID_RE.test(p.matched_item_id) ? [p.matched_item_id] : [])))];
   const { supabase } = await requireUser();
   // Lus après le contrôle d'accès (le devis a été lu par la session) : réglage d'envoi sans mot de passe, envoi en suspens.
-  const [prix, mail, enSuspens, { data: messages }, { data: relances }, { data: signature }, { data: reponses }, { data: autres }, journal, suivi] = await Promise.all([
+  const [prix, mail, enSuspens, { data: messages }, { data: relances }, { data: signature }, { data: reponses }, { data: autres }, journal, suivi, { data: original }] = await Promise.all([
     prixDesArticles(q.company_id, ids),
     q.status === "done" ? mailSettingsSummary(q.company_id) : null,
     q.status === "done" ? quoteSendPending(q.id).catch(() => null) : null,
@@ -93,6 +94,8 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
     supabase.from("quote_envois").select("id", { count: "exact", head: true }).eq("quote_id", q.id),
     // L'origine du montant final, lue si la base a ses colonnes (lireSuivi s'en passe sinon, sans casser).
     lireSuivi(supabase, q.id).catch(() => null),
+    // Une copie dit d'où elle vient (« Copie du devis 2026-002 ») : le numéro de l'original, s'il existe encore.
+    q.copied_from ? supabase.from("quotes").select("id, number").eq("id", q.copied_from).maybeSingle() : { data: null },
   ]);
   // Les deux derniers envois du journal : « corrigé » se dit d'après le contenu parti, pas d'après le numéro (renvoi-corrige.ts).
   const envois = q.sent_at ? await derniersEnvois(supabase, q.id) : null;
@@ -100,6 +103,9 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
   const montants = isAcceptedVersion(q) ? quoteAmounts(q) : null;
   const projet = Array.isArray(q.projects) ? q.projects[0] : q.projects;
   const entreprise = Array.isArray(q.companies) ? q.companies[0] : q.companies;
+
+  // La question du client qui attend (src/quotes/question-attente.ts : une seule règle, une seule phrase, celles des listes).
+  const questionAttente = questionQuiAttend(messages);
 
   const devis: DevisServeur = {
     id: q.id,
@@ -146,7 +152,9 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
     viewCount: q.view_count ?? 0,
     lastViewedAt: q.last_viewed_at,
     signe: montants ? { net: montants.net, gross: montants.gross } : null,
-    etat: etatDuDevis(q, todayZurich(), { reserve: enSuspens !== null, relanceAValider: (relances ?? []).some((r) => r.status === "a_valider") }),
+    // Une question du client qui attend : le devis ne se dit pas « à relancer » (questionEnAttente, la règle des listes).
+    etat: etatDuDevis(q, todayZurich(), { reserve: enSuspens !== null, relanceAValider: (relances ?? []).some((r) => r.status === "a_valider"), questionEnAttente: questionAttente !== null }),
+    question: questionAttente ? { ...questionAttente, phrase: phraseQuestionQuiAttend(questionAttente, todayZurich()) } : null,
     modifie: q.sent_at !== null && q.sent_version !== q.version,
     renvoiCorrige: renvoiCorrige(q, envois),
     dernierEnvoiCorrige: dernierEnvoiCorrige(envois),
@@ -159,6 +167,7 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
     clientId: q.client_id,
     raisonPerte: q.outcome === "perdu" ? q.lost_reason?.trim() || null : null,
     pdfTelecharge: q.pdf_download_count ?? 0,
+    copieDe: original ? { id: original.id, numero: original.number } : null,
     empreinte: empreinteDesPostes(q.positions),
     // « Supprimer ce devis » par la règle du serveur (refusSuppression) ; journal illisible : pas proposé, à l'aveugle non plus.
     supprimable: !journal.error && refusSuppression(q, (journal.count ?? 0) > 0) === null,
