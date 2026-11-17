@@ -63,6 +63,18 @@ export function phraseDeLEnvoi(destinataire: string, de: string | null): string 
 }
 
 export const REPERE_DU_LIEN = `« ${ACCEPT_LINK_MARKER} » est remplacé à l'envoi par le lien du devis en ligne, s'il permet encore de l'accepter ; sinon la ligne est retirée.`;
+/** Le repère du lien effacé dans la correction : le client ne recevrait plus le lien de son devis. */
+export const LIEN_RETIRE = "Le lien du devis ne sera plus dans la relance.";
+
+/** Ce que dit la correction du repère du lien : présent, la phrase sur le repère ; retiré alors qu'il y était, la mise en garde. */
+export function avisDuLien(texte: string, avaitLeLien: boolean): "repere" | "retire" | null {
+  if (texte.includes(ACCEPT_LINK_MARKER)) return "repere";
+  return avaitLeLien ? "retire" : null;
+}
+
+/** « Remettre le lien » : le repère revient à la fin du texte, sur sa propre ligne. */
+export const remettreLeLien = (texte: string) => `${texte.replace(/\s+$/, "")}\n\n${ACCEPT_LINK_MARKER}`;
+
 export const RENVOI_DOUBLE = "Elle repartira tout de suite. Si elle est déjà dans « Envoyés », elle arriverait deux fois.";
 export const ECARTER_RIEN_NE_PART = "La relance proposée est écartée : rien ne part. Vous pourrez toujours écrire vous-même.";
 
@@ -132,7 +144,7 @@ export function VueRelance({
         <b className="font-semibold text-encre">{valeurs.objet}</b>
       </p>
       <p className="mt-1.5 max-w-[70ch] whitespace-pre-line [overflow-wrap:anywhere]">{valeurs.texte}</p>
-      {r.avecLienDuDevis && <p className="mt-2 text-second text-encre-2">{REPERE_DU_LIEN}</p>}
+      {valeurs.texte.includes(ACCEPT_LINK_MARKER) && <p className="mt-2 text-second text-encre-2">{REPERE_DU_LIEN}</p>}
       <Signature signature={r.signature} />
     </div>
   );
@@ -189,8 +201,17 @@ export function VueRelance({
           maxLength={10_000}
           value={valeurs.texte}
           onChange={(e) => onValeurs({ ...valeurs, texte: e.target.value })}
-          aide={r.avecLienDuDevis || valeurs.texte.includes(ACCEPT_LINK_MARKER) ? REPERE_DU_LIEN : undefined}
+          aide={avisDuLien(valeurs.texte, r.avecLienDuDevis) === "repere" ? REPERE_DU_LIEN : undefined}
         />
+        {/* Le repère effacé : le client ne recevrait plus le lien de son devis ; un appui le remet. */}
+        {avisDuLien(valeurs.texte, r.avecLienDuDevis) === "retire" && (
+          <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-tuile bg-presse-fond px-4 py-2.5 text-courant text-presse">
+            <span className="font-semibold">{LIEN_RETIRE}</span>
+            <Bouton taille="compacte" variante="secondaire" disabled={enCours} onClick={() => onValeurs({ ...valeurs, texte: remettreLeLien(valeurs.texte) })}>
+              Remettre le lien
+            </Bouton>
+          </div>
+        )}
         <Signature signature={r.signature} />
         {alerte}
         {/* Une adresse vide ou mal écrite : rien ne s'enregistre ni ne se confirme ; la raison est sous le champ, et redite ici. */}

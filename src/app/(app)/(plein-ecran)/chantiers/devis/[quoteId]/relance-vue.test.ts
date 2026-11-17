@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ECARTER_RIEN_NE_PART, gesteDeLaRelanceDuDevis, refusDuDestinataire, phraseDeLEnvoi, RENVOI_DOUBLE, REPERE_DU_LIEN, titreDeLaRelance, VueRelance, type EtapeRelance, type RelanceDuDevis } from "./relance-vue";
+import { avisDuLien, ECARTER_RIEN_NE_PART, gesteDeLaRelanceDuDevis, LIEN_RETIRE, refusDuDestinataire, remettreLeLien, phraseDeLEnvoi, RENVOI_DOUBLE, REPERE_DU_LIEN, titreDeLaRelance, VueRelance, type EtapeRelance, type RelanceDuDevis } from "./relance-vue";
 
 // La relance d'un devis se relit, se corrige et se valide sur sa page (plus besoin d'« À valider ») : chaque étape se rend
 // sans navigateur, et rien ne part sans un geste confirmé.
@@ -225,4 +225,54 @@ test("un destinataire vidé ou mal écrit : refusé à l'écran avant d'enregist
   const enregistrer = envoi.slice(envoi.indexOf("function enregistrer(envoyer: boolean)"), envoi.indexOf("const form = new FormData();", envoi.indexOf("function enregistrer(envoyer: boolean)")));
   assert.match(enregistrer, /const refus = refusDuDestinataire\(valeurs\.destinataire\);\n\s*if \(refus\) \{/);
   assert.match(envoi, /if \(etape === "corriger" && refusDuDestinataire\(valeurs\.destinataire\)\) return setErreur/);
+});
+
+test("le repère du lien effacé dans la correction : « Le lien du devis ne sera plus dans la relance. », et un appui le remet", () => {
+  assert.equal(avisDuLien("Bonjour\n[lien d'acceptation]", true), "repere");
+  assert.equal(avisDuLien("Bonjour", true), "retire");
+  assert.equal(avisDuLien("Bonjour", false), null, "une relance qui n'avait pas le lien : rien à dire");
+  assert.equal(remettreLeLien("Bonjour,\nÀ bientôt.  \n"), "Bonjour,\nÀ bientôt.\n\n[lien d'acceptation]");
+
+  let remis: string | null = null;
+  const r = relance();
+  const props = (texte: string) => ({ valeurs: { destinataire: "client@exemple.ch", objet: "o", texte }, onValeurs: (v: { texte: string }) => (remis = v.texte) });
+  const retire = sansEntites(vue(r, "corriger", props("Bonjour, avez-vous pu regarder ?")));
+  assert.ok(retire.includes(LIEN_RETIRE));
+  assert.match(retire, /Remettre le lien/);
+  assert.ok(!retire.includes(REPERE_DU_LIEN), "plus la phrase sur le repère quand il n'y est plus");
+  const present = sansEntites(vue(r, "corriger", props("Bonjour [lien d'acceptation]")));
+  assert.ok(present.includes(REPERE_DU_LIEN));
+  assert.ok(!present.includes(LIEN_RETIRE));
+  // La lecture suit le texte lu, pas la relance d'origine.
+  assert.ok(!sansEntites(vue(r, "lire", props("Bonjour sans lien"))).includes(REPERE_DU_LIEN));
+  // « Remettre le lien » remonte le texte avec le repère.
+  const el = VueRelance({
+    relance: r,
+    etape: "corriger",
+    valeurs: { destinataire: "client@exemple.ch", objet: "o", texte: "Bonjour" },
+    erreur: null,
+    enCours: false,
+    onValeurs: (v) => (remis = v.texte),
+    onEtape: rien,
+    onEnregistrer: rien,
+    onEnvoyer: rien,
+    onMessagerie: rien,
+    onPartie: rien,
+    onEcarter: rien,
+    onConfirmerPartie: rien,
+    onRenvoyer: rien,
+  });
+  const trouver = (n: unknown): { props: { onClick?: () => void; children?: unknown } } | null => {
+    if (!n || typeof n !== "object") return null;
+    const e = n as { props?: { children?: unknown; onClick?: () => void } };
+    if (e.props?.children === "Remettre le lien") return e as { props: { onClick?: () => void } };
+    const enfants = e.props?.children;
+    for (const c of Array.isArray(enfants) ? enfants : [enfants]) {
+      const t = trouver(c);
+      if (t) return t;
+    }
+    return null;
+  };
+  trouver(el)?.props.onClick?.();
+  assert.equal(remis, "Bonjour\n\n[lien d'acceptation]");
 });
