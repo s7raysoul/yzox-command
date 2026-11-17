@@ -37,6 +37,10 @@ entreprise, Fermé sans décision, Pas encore à trier.
 
 - **`RailEtapes`** (page Chantiers) : cinq boutons, un seul pressé (`aria-pressed`), le nombre lu avec l'étape (« Gardé, 10 »,
   « Contacté, aucun »). Test : `src/kit/kit.test.ts`, « étapes : cinq étapes… ».
+- Sous le rail, **Nouveau** n'a qu'une façon de filtrer par note : « Tout », « 4 et 5 », « 3 et plus », chacune avec le
+  nombre d'avis qu'elle montre (`chantiers/en-tete-nouveau.tsx`). La rangée « par entreprise » n'apparaît qu'à partir de
+  640 px : au téléphone, les pastilles d'entreprise du haut font ce travail (`chantiers/par-entreprise.tsx`). Le premier
+  chantier se voit sans défiler à 390 × 844.
 - **`ProgressionChantier`** (page d'un chantier) : l'étape en cours porte `aria-current="step"` ; signé : tout est fait ;
   arrêté : une croix et le libellé à l'étape atteinte. Test : « avancement : signé = tout fait… ».
 - **`ColonnesEtapes`** (Aujourd'hui sur ordinateur) : une carte par étape ; chaque colonne a une largeur minimale, et la rangée
