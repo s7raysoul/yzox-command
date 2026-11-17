@@ -56,8 +56,42 @@ test("updateOutcome (noterLeSuivi) : « Relancer le ven. 20 nov. » sur un chant
   const ok = monde(lettre(), false);
   assert.ok("avant" in (await noterLeSuivi(ok as never, "d1", { outcome: "en_attente", outcome_amount: null, outcome_note: null, next_action_on: "2026-11-20" })));
   assert.equal(ok.tables.offer_drafts[0].next_action_on, "2026-11-20");
-  // Une date avec « Gagné » : il n'y a plus de relance à prévoir.
-  assert.deepEqual(await noterLeSuivi(monde(lettre(), false) as never, "d1", { outcome: "gagne", outcome_amount: null, outcome_note: null, next_action_on: "2026-11-20" }), { error: RELANCE_SIGNEE });
+});
+
+test("relecture : sur /suivi, « Gagné » ou « Perdu » avec la relance déjà prévue (la feuille la renvoie toujours) — le geste passe et efface la date", async () => {
+  for (const [outcome, ecarte] of [["gagne", false], ["perdu", false], ["gagne", true], ["perdu", true]] as const) {
+    const c = monde(lettre({ next_action_on: "2026-11-20" }), ecarte);
+    const r = await noterLeSuivi(c as never, "d1", { outcome, outcome_amount: null, outcome_note: null, next_action_on: "2026-11-20" });
+    assert.ok("avant" in r, `${outcome} ${ecarte} : ${JSON.stringify(r)}`);
+    assert.deepEqual([c.tables.offer_drafts[0].outcome, c.tables.offer_drafts[0].next_action_on], [outcome, null]);
+  }
+  // Même une date nouvelle avec « Gagné » (changement de résultat) : la date est effacée, le gain se note.
+  const nouveau = monde(lettre(), false);
+  assert.ok("avant" in (await noterLeSuivi(nouveau as never, "d1", { outcome: "gagne", outcome_amount: null, outcome_note: null, next_action_on: "2026-11-25" })));
+  assert.equal(nouveau.tables.offer_drafts[0].next_action_on, null);
+  // Une lettre déjà signée : poser une date nouvelle sans changer le résultat est refusé ; renvoyer « Gagné » sans date passe.
+  const signee = monde(lettre({ outcome: "gagne" }), false);
+  assert.deepEqual(await noterLeSuivi(signee as never, "d1", { outcome: "gagne", outcome_amount: null, outcome_note: null, next_action_on: "2026-11-25" }), { error: RELANCE_SIGNEE });
+  assert.ok("avant" in (await noterLeSuivi(signee as never, "d1", { outcome: "gagne", outcome_amount: 1000, outcome_note: null, next_action_on: null })));
+  // Chantier écarté, résultat encore ouvert : la date déjà là (renvoyée telle quelle) est effacée, une date nouvelle refusée.
+  const ecarte = monde(lettre({ next_action_on: "2026-11-20" }), true);
+  assert.ok("avant" in (await noterLeSuivi(ecarte as never, "d1", { outcome: "reponse", outcome_amount: null, outcome_note: null, next_action_on: "2026-11-20" })));
+  assert.deepEqual([ecarte.tables.offer_drafts[0].outcome, ecarte.tables.offer_drafts[0].next_action_on], ["reponse", null]);
+  assert.deepEqual(await noterLeSuivi(ecarte as never, "d1", { outcome: "reponse", outcome_amount: null, outcome_note: null, next_action_on: "2026-11-27" }), { error: RELANCE_ECARTEE });
+});
+
+test("relecture : la nouvelle interface — « C'est signé », « Gagnée », « Perdue » avec une relance prévue passent et effacent la date", async () => {
+  const { noterSigneSur } = await import("./signe-serveur");
+  const { noterResultatSur } = await import("./resultat-serveur");
+  const signe = monde(lettre({ next_action_on: "2026-11-20", companies: { name: "(Essai)", short_name: null } }), false);
+  (signe.tables as Record<string, Ligne[]>).quotes = [];
+  assert.ok((await noterSigneSur(signe as never, "d1", "")).message);
+  assert.deepEqual([signe.tables.offer_drafts[0].outcome, signe.tables.offer_drafts[0].next_action_on], ["gagne", null]);
+  for (const outcome of ["gagne", "perdu"] as const) {
+    const o = monde(lettre({ kind: "offre", depose_le: "2026-11-10T09:00:00.000Z", next_action_on: "2026-11-20", companies: { name: "(Essai)", short_name: null } }), false);
+    assert.ok(!("error" in (await noterResultatSur(o as never, "d1", { outcome, outcome_amount: null, outcome_note: null }))));
+    assert.deepEqual([o.tables.offer_drafts[0].outcome, o.tables.offer_drafts[0].next_action_on], [outcome, null]);
+  }
 });
 
 test("« Personne n'a répondu » et sa date de rappel, l'appel de relance : refusés sur un chantier écarté", async () => {

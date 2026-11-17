@@ -1,4 +1,4 @@
-import { refusDeDateDeRelance } from "@/followups/send";
+import { dateDeRelanceAEcrire } from "@/followups/send";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { callFollowUp, type CallResponse } from "@/contacts/send";
 import type { Database } from "@/lib/database.types";
@@ -77,10 +77,11 @@ export async function noterAppel(
 
   const now = new Date().toISOString();
   // Une date proposée (pas choisie) ne tombe pas un samedi ni un dimanche : au lundi (src/offers/relance.ts).
-  const prochaine = suivi.nextAction && resultat !== "rappeler" ? auJourOuvrable(suivi.nextAction) : suivi.nextAction;
+  const proposee = suivi.nextAction && resultat !== "rappeler" ? auJourOuvrable(suivi.nextAction) : suivi.nextAction;
   // « Personne n'a répondu » et sa date de rappel, « Rappeler le … » : pas sur un chantier écarté pour l'entreprise.
-  const refusDate = await refusDeDateDeRelance(supabase, d, suivi.outcome, prochaine);
-  if (refusDate) return { error: refusDate };
+  const dateLue = await dateDeRelanceAEcrire(supabase, { ...d, outcome: null, next_action_on: null }, suivi.outcome, proposee);
+  if ("error" in dateLue) return { error: dateLue.error };
+  const prochaine = dateLue.date;
   if (pasJoint && (resultat === "messagerie" || resultat === "pas_joint")) {
     // Pas joint : la lettre reste à faire (ni partie, ni « par téléphone ») ; le rappel et la note seulement.
     const { data: note, error: noteError } = await supabase
@@ -179,10 +180,11 @@ export async function noterAppelDeRelance(
   if (d.send_error === ENVOI_EN_COURS) return { error: "L'envoi de cette lettre n'est pas confirmé : répondez d'abord « Oui, elle est partie »." };
   if (d.group_member) return { error: "Cette lettre fait partie d'un message commun : notez l'appel sur la lettre de l'entreprise signataire." };
   const now = new Date().toISOString();
-  const prochaine = suivi.nextAction && resultat !== "rappeler" ? auJourOuvrable(suivi.nextAction) : suivi.nextAction;
+  const proposee = suivi.nextAction && resultat !== "rappeler" ? auJourOuvrable(suivi.nextAction) : suivi.nextAction;
   // Un rappel sur un chantier écarté pour l'entreprise : refusé (la phrase de la base).
-  const refusDate = await refusDeDateDeRelance(supabase, d, suivi.outcome, prochaine);
-  if (refusDate) return { error: refusDate };
+  const dateLue = await dateDeRelanceAEcrire(supabase, { ...d, outcome: null, next_action_on: null }, suivi.outcome, proposee);
+  if ("error" in dateLue) return { error: dateLue.error };
+  const prochaine = dateLue.date;
   // La note s'ajoute à celle d'avant (« Pas joignable le 18 nov. »), jamais à sa place.
   const note = suivi.note ? [d.outcome_note?.trim(), suivi.note].filter(Boolean).join(" ") : undefined;
   const { data: ecrit, error } = await supabase
