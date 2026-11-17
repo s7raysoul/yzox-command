@@ -20,3 +20,11 @@ test("étape 9 : « qu'Essai Ergonome », « que Carrelage » (N18)", async () =
   assert.equal(queNom("Essai Ergonome"), "qu'Essai Ergonome");
   assert.equal(queNom("Carrelage"), "que Carrelage");
 });
+
+// Relecture finale du lot 4 (point 10) : un appel d'offres gardé dont l'offre se rédige le dit, au lieu de « Aucune de vos
+// entreprises n'est identifiée comme concernée ».
+test("lot 4 : l'offre en cours de rédaction se dit avec le nom de l'entreprise", async () => {
+  const { phraseEnRedaction } = await import("./mots");
+  assert.equal(phraseEnRedaction(true, "MS Charpente"), "L'offre de MS Charpente est en cours de rédaction.");
+  assert.equal(phraseEnRedaction(false, "Uniform"), "La lettre d'Uniform est en cours de rédaction.");
+});

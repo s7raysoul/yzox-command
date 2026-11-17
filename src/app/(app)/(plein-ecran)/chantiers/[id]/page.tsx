@@ -1,5 +1,5 @@
 import { Building2, CalendarClock, CalendarDays, ExternalLink, FilePlus2, FileText, Hammer, Mail, MapPin, Phone, Send, UserRound, Users } from "lucide-react";
-import { deNom } from "@/lettres/mots";
+import { deNom, phraseEnRedaction } from "@/lettres/mots";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Fragment } from "react";
@@ -774,7 +774,9 @@ function PourVosEntreprises({
   const actives = new Set(fiche.entreprises.filter((e) => e.is_active).map((e) => e.id));
   const brouillon = new Map(fiche.brouillons.map((d) => [d.company_id, d]));
   // Concernées : celles de l'analyse, celles qui ont une lettre ou une offre, et celles qui ont fait un devis pour ce chantier.
-  const ids = [...new Set([...fiche.matches.map((m) => m.company_id), ...fiche.brouillons.map((d) => d.company_id), ...fiche.devis.map((q) => q.company_id)])]
+  // Et celles dont l'IA rédige la lettre ou l'offre en ce moment (relecture finale du lot 4 : un appel d'offres gardé dont
+  // l'offre se rédige ne dit plus « Aucune de vos entreprises n'est identifiée comme concernée »).
+  const ids = [...new Set([...fiche.matches.map((m) => m.company_id), ...fiche.brouillons.map((d) => d.company_id), ...fiche.devis.map((q) => q.company_id), ...redigees])]
     .filter((cid): cid is string => Boolean(cid) && actives.has(cid!))
     .sort((a, b) => (noteDe.get(b) ?? -1) - (noteDe.get(a) ?? -1) || (score.get(b)?.score ?? 0) - (score.get(a)?.score ?? 0));
   // Les mieux notées d'abord (la raison de la note est dans « Notes par entreprise »).
@@ -861,7 +863,7 @@ function PourVosEntreprises({
                   {offre ? "Ouvrir l'offre" : appel ? "Voir l'appel" : appelOuvert ? (d.outcome === "pas_joint" ? "Préparer le rappel" : "Préparer l'appel") : "Ouvrir la lettre"}
                 </Link>
               ) : !d && redigees.has(cid) ? (
-                <p className="inline-flex min-h-12 items-center text-courant font-semibold text-encre-2">{offre ? "L'offre se rédige…" : "La lettre se rédige…"}</p>
+                <p className="inline-flex min-h-12 items-center text-courant font-semibold text-encre-2">{phraseEnRedaction(offre, noms.get(cid) ?? "votre entreprise")}</p>
               ) : !ferme && !d && !(message && !offre) && ligne?.etape !== "devis" && ligne?.etape !== "signe" ? (
                 // Au devis (ou signé), plus de lettre à préparer : le chantier a dépassé ce stade.
                 <>
