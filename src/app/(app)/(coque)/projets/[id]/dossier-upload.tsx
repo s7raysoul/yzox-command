@@ -84,7 +84,8 @@ export function DossierUpload({ projectId, replace = false }: { projectId: strin
             ZIP téléchargé sur simap, ou fichiers PDF, Word, Excel. 50 Mo au maximum.
           </span>
         </span>
-        <Button size="sm" className={cn(!replace && "mt-4")}>
+        {/* 44 px au moins, au doigt comme à la souris (vu à l'écran, lot 8) : une hauteur minimale posée ici (le bouton principal garde ses 48 px au doigt), la pièce ne bouge pas. */}
+        <Button size="sm" className={cn("min-h-11", !replace && "mt-4")}>
           Choisir les fichiers
         </Button>
         {/* Le message d'hydratation « caret-color » (vu au navigateur, lot 4) : ce champ caché n'a aucun style ; c'est le navigateur
@@ -99,7 +100,7 @@ export function DossierUpload({ projectId, replace = false }: { projectId: strin
             {files.length} fichier{files.length > 1 ? "s" : ""}, {(total / 1024 / 1024).toFixed(1)} Mo
             {tooBig && (files.length > MAX_FILES ? `. Trop de fichiers : ${MAX_FILES} au maximum.` : ". Trop volumineux : 50 Mo au maximum.")}
           </p>
-          <Button variant="primary" icon={<ScanText aria-hidden />} loading={busy} disabled={tooBig} onClick={submit}>
+          <Button variant="primary" className="min-h-11" icon={<ScanText aria-hidden />} loading={busy} disabled={tooBig} onClick={submit}>
             {uploading ? "Envoi des fichiers…" : running ? "Lecture du dossier par l'IA…" : "Analyser le dossier"}
           </Button>
           {running && <span className="text-small text-muted">En arrière-plan : de une à plusieurs minutes.</span>}
