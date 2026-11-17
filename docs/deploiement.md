@@ -687,7 +687,9 @@ Comparaison des `process.env` (et des `env.X` lus par une fonction qui reçoit `
    select kind, status, count(*) from public.offer_drafts group by 1, 2;   -- comme en A5 point 9
    select coalesce(champ_fiche, '-'), count(*) from public.draft_holes() group by 1;  -- même total qu'en A5 point 9
    select count(*) from public.dossier_series_choix;                        -- 0
-   select count(*), count(*) filter (where pdf is not null) from public.quote_envois;  -- une ligne par devis déjà envoyé
+   select count(*), count(*) filter (where pdf is not null) from public.quote_envois;  -- une ligne par devis déjà envoyé (0, 0 le 17.11.2026)
+   select count(*) from public.project_contacts where status = 'pret';     -- 0 (Ormont-Dessus traité avant, A3 point 1)
+   select count(*) from public.follow_ups;                                  -- comme en A5 point 4 (0 le 17.11.2026)
    select count(*) from public.quotes where accepted_at is not null and next_action_on is not null;  -- 0
    select outcome_amount_origine, count(*) from public.quotes where outcome_amount is not null group by 1;  -- tout « avant »
    select count(*) from public.companies where quote_domain is not null;    -- 0
@@ -746,64 +748,76 @@ Ensuite : la vidéo de présentation de l'application (plan, point 2.8), seuleme
 
 | Ordre | Script | Ce qui est perdu |
 |---|---|---|
-| 1 | `20261117400000_refus_lisibles.sql` | **À compléter** (le script n'est pas encore écrit). |
-| 2 | `20261117340000_relecture_lot_4.sql` | Les formules et dates des lettres parties depuis, les impressions notées, les relances annulées d'office (supprimées), les versions des chiffrages, l'entreprise des séries ajoutées depuis une offre. |
-| 3 | `20261117330000_relance_postale.sql` | Les relances par la poste, en préparation et postées (les dates de relance posées sur les lettres restent). |
-| 4 | `20261117320000_commune_et_carte.sql` | Rien. |
-| 5 | `20261117310000_bordereau_telecharge.sql` | Les dates et nombres de prix des bordereaux téléchargés. |
-| 6 | `20261117300000_recherche_par_entreprise.sql` | Rien. |
-| 7 | `20261117260000_devis_derniere_relecture.sql` | L'origine des montants finaux ; les dates de relance et les relances retirées des devis signés ne reviennent pas. |
-| 8 | `20261117250000_devis_parti_garde.sql` | Rien (un devis envoyé, pas signé, redevient supprimable, son journal et ses PDF avec lui). |
-| 9 | `20261117240000_devis_seconde_relecture.sql` | Rien. |
-| 10 | `20261117230000_devis_relecture.sql` | Les signatures sur papier (**il s'arrête s'il y en a**, pour ne pas déverrouiller en silence), les PDF gardés dans le journal et ce qu'il gardait en plus ; il s'arrête aussi si un envoi réservé attend. |
-| 11 | `20261117220000_devis_troisieme_vague.sql` | Les réponses préparées aux questions des clients, les raisons d'abandon ; **il s'arrête s'il reste des relances « à la demande »**. |
-| 12 | `20261117210000_devis_carnet.sql` | Le carnet de clients, le rattachement des devis, ce que les devis avaient en propre (un devis avec un rabais garde un total qui le compte). |
-| 13 | `20261117200000_devis_suretes.sql` | Le journal des envois, les envois réservés en attente (un e-mail peut-être parti sans être noté), le lien des copies ; **il s'arrête si un devis a une description vide** (devis sans plans). |
-| 14 | `20261117120000_adresse_des_devis_admin.sql` | Rien. |
-| 15 | `20261117110000_suppression_entreprise_admin.sql` | Rien (tout membre peut de nouveau supprimer une entreprise par l'API). |
-| 16 | `20261117100000_adresse_des_devis.sql` | Les domaines des devis saisis, leurs dates de vérification, les anciens domaines (les noter avant : `select id, short_name, quote_domain, quote_domain_verified_at from companies where quote_domain is not null;` et `select * from company_quote_domains_anciens;`) ; les liens déjà envoyés sur le domaine d'une entreprise ne s'ouvrent plus. |
-| 17 | `20261116260000_choix_serie_garde.sql` | Rien. |
-| 18 | `20261116250000_serie_par_entreprise.sql` | Quand deux entreprises d'un chantier ont choisi des séries différentes, seul le choix le plus récent revient ; les dates de correction du destinataire. |
-| 19 | `20261116240000_serie_avant_echec.sql` | Rien. |
-| 20 | `20261116230000_echec_et_export.sql` | Rien. |
-| 21 | `20261116220000_relecture_quatre.sql` | Les marques de réservation des chiffrages et les dates de choix des séries. |
-| 22 | `20261116210000_bordereau_serie_et_reserve.sql` | Rien. |
-| 23 | `20261116200000_relecture_trois.sql` | Les confirmations de bordereau et les dates d'export Word ; `truncate` rendu. |
-| 24 | `20261116190000_relecture_deux.sql` | Rien. |
-| 25 | `20261116180000_appel_et_basee_a.sql` | Rien. |
-| 26 | `20261116170000_bordereau_garde.sql` | Les lignes de `dossier_series` (leurs fichiers restent sous `dossier-series/`, à supprimer par l'API de stockage) et la lecture des chiffrages faits par le nouveau code. |
-| 27 | `20261116160000_tout_crochet_compte.sql` | Rien. |
-| 28 | `20261116150000_corrections_de_la_relecture.sql` | Rien (les « Garder » d'un dépôt deviennent des « Garder » de l'entreprise). |
-| 29 | `20261116140000_suivi_qui_dit_l_etape.sql` | Les « Personne n'a répondu » repassent « en attente ». |
-| 30 | `20261116130000_carte_dans_la_lettre.sql` | Les civilités saisies et les traces des reports de la carte. |
-| 31 | `20261116120000_lettres_et_offres.sql` | Rien. |
-| 32 | `20261116110000_attestations_et_references.sql` | Les références rangées (les attestations restent). |
-| 33 | `20261116100000_offre_deposee.sql` | Les dépôts notés et les traces « ouverte dans la messagerie ». |
-| 34 | `20261115290000_bareme_et_raisons.sql` | Rien (le lot 248 revient à 5 pour le Chauffage). |
-| 35 | `20261115280000_revenu_juste.sql` | Le journal des écarts en bloc (aucune décision). |
-| 36 | `20261115270000_pour_les_ecrans.sql` | Rien. |
-| 37 | `20261115260000_copies_protegees.sql` | Rien (les défauts corrigés reviennent, dont la boucle 40001). |
-| 38 | `20261115250000_destinataire_par_canal.sql` | Rien (les lettres par courrier ou téléphone redeviennent « sans destinataire »). |
-| 39 | `20261115240000_nouveaux_depuis.sql` | Rien. |
-| 40 | `20261115230000_destinataire_de_la_lettre.sql` | Le canal et le destinataire écrits sur les lettres (l'e-mail reste). |
-| 41 | `20261115220000_retrait_et_registre.sql` | Rien (les copies « recopie » redeviennent « entreprise »). |
-| 42 | `20261115210000_raisons_en_clair.sql` | Rien. |
-| 43 | `20261115200000_gestes_du_jour.sql` | Rien. |
-| 44 | `20261115190000_tout_montrer.sql` | Rien (les écarts en bloc restent des écarts ordinaires). |
-| 45 | `20261115180000_note_par_entreprise.sql` | Rien. |
-| 46 | `20261115170000_collecte_du_matin.sql` | La position de l'interrupteur : la collecte du matin repart sans condition. |
-| 47 | `20261115160000_nom_court_fs_chauffage.sql` | Rien. |
-| 48 | `20261115150000_une_decision_par_entreprise.sql` | **Toutes les décisions prises pour une seule entreprise** ; `project_triage` garde le résumé. |
-| 49 | `20261115140000_nom_court_fs_carrelage.sql` | Rien. |
-| 50 | `20261115120000_pertinence_code_exact.sql` | Rien. |
-| 51 | `20261115110000_lignes_du_rail.sql` | Rien. |
-| 52 | `20261115100000_rail_des_chantiers.sql` | Les noms courts et le moyen d'envoi noté sur les lettres parties. |
+| 1 | `20261117510000_devis_en_preparation.sql` | Rien (une lecture). |
+| 2 | `20261117500000_tour_relecture.sql` | Rien (des lectures ; la fenêtre du tour revient à 7 jours). |
+| 3 | `20261117490000_renvoi_apres_resultat.sql` | Rien (un renvoi n'est plus arrêté que par le code). |
+| 4 | `20261117480000_devis_gagne_l_emporte.sql` | Rien (une lecture). |
+| 5 | `20261117470000_tour_les_bons_d_abord.sql` | Rien : les écarts faits depuis la carte groupée restent (des décisions « écarter » ordinaires, annulables une par une). **Avec le code d'avant** (le code de la v4 l'appelle). |
+| 6 | `20261117460000_resultat_et_relances.sql` | Rien au moment de défaire ; **les relances retirées en usage ne reviennent pas** (la tâche du matin les repropose si elles sont encore dues ; un texte corrigé à la main est perdu). |
+| 7 | `20261117450000_rouvrir_question.sql` | Rien (une fonction). **Avec le code d'avant** (le code de la v4 l'appelle). |
+| 8 | `20261117440000_gains_comptes_une_fois.sql` | Rien (des lectures ; les gains se recomptent comme avant). |
+| 9 | `20261117430000_plans_un_seul_devis.sql` | Rien (un index ; reste la vérification du code). |
+| 10 | `20261117420000_tour_par_jour.sql` | Rien (deux lectures). |
+| 11 | `20261117410000_question_en_attente.sql` | Rien (une règle de lecture : une relance échue redevient « à relancer » même si une question attend). |
+| 12 | `20261117400000_refus_lisibles.sql` | Rien (les 31 définitions d'avant reprises telles quelles ; les refus accentués redeviennent illisibles si la plateforme a le défaut). |
+| 13 | `20261117350000_tour_du_jour.sql` | Rien (une lecture). |
+| 14 | `20261117340000_relecture_lot_4.sql` | Les formules et dates des lettres parties depuis, les impressions notées, les relances annulées d'office (supprimées), les versions des chiffrages, l'entreprise des séries ajoutées depuis une offre. |
+| 15 | `20261117330000_relance_postale.sql` | Les relances par la poste, en préparation et postées (les dates de relance posées sur les lettres restent). |
+| 16 | `20261117320000_commune_et_carte.sql` | Rien. |
+| 17 | `20261117310000_bordereau_telecharge.sql` | Les dates et nombres de prix des bordereaux téléchargés. |
+| 18 | `20261117300000_recherche_par_entreprise.sql` | Rien. |
+| 19 | `20261117260000_devis_derniere_relecture.sql` | L'origine des montants finaux ; les dates de relance et les relances retirées des devis signés ne reviennent pas. |
+| 20 | `20261117250000_devis_parti_garde.sql` | Rien (un devis envoyé, pas signé, redevient supprimable, son journal et ses PDF avec lui). |
+| 21 | `20261117240000_devis_seconde_relecture.sql` | Rien. |
+| 22 | `20261117230000_devis_relecture.sql` | Les signatures sur papier (**il s'arrête s'il y en a**, pour ne pas déverrouiller en silence), les PDF gardés dans le journal et ce qu'il gardait en plus ; il s'arrête aussi si un envoi réservé attend. |
+| 23 | `20261117220000_devis_troisieme_vague.sql` | Les réponses préparées aux questions des clients, les raisons d'abandon ; **il s'arrête s'il reste des relances « à la demande »**. |
+| 24 | `20261117210000_devis_carnet.sql` | Le carnet de clients, le rattachement des devis, ce que les devis avaient en propre (un devis avec un rabais garde un total qui le compte). |
+| 25 | `20261117200000_devis_suretes.sql` | Le journal des envois, les envois réservés en attente (un e-mail peut-être parti sans être noté), le lien des copies ; **il s'arrête si un devis a une description vide** (devis sans plans). |
+| 26 | `20261117120000_adresse_des_devis_admin.sql` | Rien. |
+| 27 | `20261117110000_suppression_entreprise_admin.sql` | Rien (tout membre peut de nouveau supprimer une entreprise par l'API). |
+| 28 | `20261117100000_adresse_des_devis.sql` | Les domaines des devis saisis, leurs dates de vérification, les anciens domaines (les noter avant : `select id, short_name, quote_domain, quote_domain_verified_at from companies where quote_domain is not null;` et `select * from company_quote_domains_anciens;`) ; les liens déjà envoyés sur le domaine d'une entreprise ne s'ouvrent plus. |
+| 29 | `20261116260000_choix_serie_garde.sql` | Rien. |
+| 30 | `20261116250000_serie_par_entreprise.sql` | Quand deux entreprises d'un chantier ont choisi des séries différentes, seul le choix le plus récent revient ; les dates de correction du destinataire. |
+| 31 | `20261116240000_serie_avant_echec.sql` | Rien. |
+| 32 | `20261116230000_echec_et_export.sql` | Rien. |
+| 33 | `20261116220000_relecture_quatre.sql` | Les marques de réservation des chiffrages et les dates de choix des séries. |
+| 34 | `20261116210000_bordereau_serie_et_reserve.sql` | Rien. |
+| 35 | `20261116200000_relecture_trois.sql` | Les confirmations de bordereau et les dates d'export Word ; `truncate` rendu. |
+| 36 | `20261116190000_relecture_deux.sql` | Rien. |
+| 37 | `20261116180000_appel_et_basee_a.sql` | Rien. |
+| 38 | `20261116170000_bordereau_garde.sql` | Les lignes de `dossier_series` (leurs fichiers restent sous `dossier-series/`, à supprimer par l'API de stockage) et la lecture des chiffrages faits par le nouveau code. |
+| 39 | `20261116160000_tout_crochet_compte.sql` | Rien. |
+| 40 | `20261116150000_corrections_de_la_relecture.sql` | Rien (les « Garder » d'un dépôt deviennent des « Garder » de l'entreprise). |
+| 41 | `20261116140000_suivi_qui_dit_l_etape.sql` | Les « Personne n'a répondu » repassent « en attente ». |
+| 42 | `20261116130000_carte_dans_la_lettre.sql` | Les civilités saisies et les traces des reports de la carte. |
+| 43 | `20261116120000_lettres_et_offres.sql` | Rien. |
+| 44 | `20261116110000_attestations_et_references.sql` | Les références rangées (les attestations restent). |
+| 45 | `20261116100000_offre_deposee.sql` | Les dépôts notés et les traces « ouverte dans la messagerie ». |
+| 46 | `20261115290000_bareme_et_raisons.sql` | Rien (le lot 248 revient à 5 pour le Chauffage). |
+| 47 | `20261115280000_revenu_juste.sql` | Le journal des écarts en bloc (aucune décision). |
+| 48 | `20261115270000_pour_les_ecrans.sql` | Rien. |
+| 49 | `20261115260000_copies_protegees.sql` | Rien (les défauts corrigés reviennent, dont la boucle 40001). |
+| 50 | `20261115250000_destinataire_par_canal.sql` | Rien (les lettres par courrier ou téléphone redeviennent « sans destinataire »). |
+| 51 | `20261115240000_nouveaux_depuis.sql` | Rien. |
+| 52 | `20261115230000_destinataire_de_la_lettre.sql` | Le canal et le destinataire écrits sur les lettres (l'e-mail reste). |
+| 53 | `20261115220000_retrait_et_registre.sql` | Rien (les copies « recopie » redeviennent « entreprise »). |
+| 54 | `20261115210000_raisons_en_clair.sql` | Rien. |
+| 55 | `20261115200000_gestes_du_jour.sql` | Rien. |
+| 56 | `20261115190000_tout_montrer.sql` | Rien (les écarts en bloc restent des écarts ordinaires). |
+| 57 | `20261115180000_note_par_entreprise.sql` | Rien. |
+| 58 | `20261115170000_collecte_du_matin.sql` | La position de l'interrupteur : la collecte du matin repart sans condition. |
+| 59 | `20261115160000_nom_court_fs_chauffage.sql` | Rien. |
+| 60 | `20261115150000_une_decision_par_entreprise.sql` | **Toutes les décisions prises pour une seule entreprise** ; `project_triage` garde le résumé. |
+| 61 | `20261115140000_nom_court_fs_carrelage.sql` | Rien. |
+| 62 | `20261115120000_pertinence_code_exact.sql` | Rien. |
+| 63 | `20261115110000_lignes_du_rail.sql` | Rien. |
+| 64 | `20261115100000_rail_des_chantiers.sql` | Les noms courts et le moyen d'envoi noté sur les lettres parties. |
 
 4. `notify pgrst, 'reload schema';` (certains scripts le font déjà ; le refaire est sans danger), puis `pnpm supabase migration list --linked` : plus aucune migration de la v4.0.
-5. La tâche `daily-drafts` revient d'elle-même avec le code de la v3.5.1 ; remettre les variables d'avant si elles ont changé (`REPONSES_AUX_CLIENTS` est sans effet sur la v3.5.1).
+5. La tâche `daily-drafts` revient d'elle-même avec le code de la v3.5.1 ; remettre les variables d'avant si elles ont changé (`REPONSES_AUX_CLIENTS` est sans effet sur la v3.5.1). Les types de la base (`src/lib/database.types.ts`) suivent le code : rien à faire.
 6. Fermer la pause.
 
-**Ce qui ne se défait pas une fois le code en ligne** : les e-mails partis (lettres, offres, devis, relances, réponses aux clients), les lettres postées, les devis remis, les signatures des clients et leur preuve, les PDF reçus par les clients, les liens envoyés avec le domaine d'une entreprise (ils ne s'ouvrent plus si l'on défait `20261117100000` avec le code), les alertes reçues. **Le point après lequel défaire n'est plus raisonnable** : dès que l'équipe a travaillé dans la v4.0 — une première décision pour une seule entreprise (perdue par le script 48), une offre déposée (33), une lettre par la poste ou par téléphone (40), une série déposée ou un chiffrage avec lecture (26), des références rangées (32), un devis envoyé par la v4.0 (son journal, 13), un client au carnet (12), un devis signé sur papier (10 s'arrête), une relance à la demande (11 s'arrête). Avant ce point (juste après la mise en ligne, avant le premier geste), défaire ne perd rien de réel. Après, on corrige en avant. Défaire ne touche ni aux noms, ni aux logos, ni aux fiches saisies par le patron, ni aux analyses relues (elles ont leur propre `--restaurer`).
+**Ce qui ne se défait pas une fois le code en ligne** : les e-mails partis (lettres, offres, devis, relances, réponses aux clients), les lettres postées, les devis remis, les signatures des clients et leur preuve, les PDF reçus par les clients, les liens envoyés avec le domaine d'une entreprise (ils ne s'ouvrent plus si l'on défait `20261117100000` avec le code), les alertes reçues. **Le point après lequel défaire n'est plus raisonnable** : dès que l'équipe a travaillé dans la v4.0 — une première décision pour une seule entreprise (perdue par le script 60), une offre déposée (45), une lettre par la poste ou par téléphone (52), une série déposée ou un chiffrage avec lecture (38), des références rangées (44), un devis envoyé par la v4.0 (son journal, 25), un client au carnet (24), un devis signé sur papier (22 s'arrête), une relance à la demande (23 s'arrête), un résultat noté ou un chantier écarté (leurs relances retirées ne reviennent pas, 6), une relance par la poste (3). Avant ce point (juste après la mise en ligne, avant le premier geste), défaire ne perd rien de réel. Après, on corrige en avant. Défaire ne touche ni aux noms, ni aux logos, ni aux fiches saisies par le patron, ni aux analyses relues (elles ont leur propre `--restaurer`). **Si la migration du ménage de la base (F) est passée**, la défaire d'abord, avant le script 1 (à compléter : son script n'est pas écrit).
 
 #### E. Ce qui manque ou se contredit dans les sources (à reprendre à la fin)
 
