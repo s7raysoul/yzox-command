@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { adresseCommune, retourCommune, aLaCommune, cleCommune, communeDemandee, communesCherchees, motTermine, phraseCommune, regleToutes, titreCommune } from "./commune";
+import { adresseCommune, motTermineLe, rangerCommune, retourCommune, aLaCommune, cleCommune, communeDemandee, communesCherchees, motTermine, phraseCommune, regleToutes, titreCommune } from "./commune";
 
 // La liste d'une commune : toujours avec son canton (Cressier NE n'est pas Cressier FR).
 
@@ -78,4 +78,17 @@ test("un chantier ouvert depuis une commune y ramène, même sans historique ; a
   assert.equal(retourCommune("chantiers:commune", { commune: null, canton: "NE" }), null);
   assert.equal(retourCommune("chantiers:commune", { commune: "Zurich", canton: "ZH" }), null);
   assert.equal(retourCommune(null, null), null);
+});
+
+test("un seul mot pour ce qui est fermé sans décision : les fermés récents rejoignent les terminés, avec leur date", () => {
+  const l = (id: string, etape: string | null, horsRail: string | null) => ({ id, etape, horsRail }) as { id: string; etape: never; horsRail: never };
+  const r = rangerCommune([l("a", "garde", null), l("b", null, "ecarte"), l("c", null, "clos"), l("d", null, "mis_de_cote"), l("e", null, "perdu")], [l("t", null, "clos")]);
+  assert.deepEqual(r.enCours.map((x) => x.id), ["a"]);
+  assert.deepEqual(r.horsEtapes.map((x) => x.id), ["b", "d", "e"]);
+  // Les fermés récents d'abord, puis les terminés plus anciens rendus à part par la base.
+  assert.deepEqual(r.termines.map((x) => x.id), ["c", "t"]);
+  const fin = (sorte: "enquete" | "appel_offres", jour: string | null) => ({ sorte, echeance: null, finEnquete: sorte === "enquete" ? jour : null, delaiOffreJour: sorte === "appel_offres" ? jour : null });
+  assert.equal(motTermineLe(fin("enquete", "2026-11-12"), "2026-11-17"), "Enquête terminée le 12 novembre");
+  assert.equal(motTermineLe(fin("appel_offres", "2026-11-03"), "2026-11-17"), "Appel d'offres terminé le 3 novembre");
+  assert.equal(motTermineLe(fin("enquete", null), "2026-11-17"), "Enquête terminée");
 });

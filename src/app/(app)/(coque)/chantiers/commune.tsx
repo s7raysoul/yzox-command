@@ -2,7 +2,7 @@ import { MapPinOff } from "lucide-react";
 import { listeNoms, titreAffiche } from "@/chantiers/aujourdhui";
 import { lienChantier, nomLigne, titreEtat } from "@/chantiers/chantiers";
 import Link from "next/link";
-import { adresseCommune, adresseSuiteCommune, aLaCommune, DEPUIS_COMMUNE, motTermine, phraseCommune, plageCommune, regleToutes, TERMINES_DEPLIES, titreCommune } from "@/chantiers/commune";
+import { adresseCommune, adresseSuiteCommune, aLaCommune, DEPUIS_COMMUNE, motTermineLe, phraseCommune, plageCommune, rangerCommune, regleToutes, TERMINES_DEPLIES, titreCommune } from "@/chantiers/commune";
 import { lireCommune } from "@/chantiers/lecture-recherche";
 import type { LigneChantier } from "@/chantiers/rail";
 import { nomCourt } from "@/companies/nom-court";
@@ -54,10 +54,11 @@ export async function ListeCommune({
     return null;
   });
   const toutVoir = lien ? `/chantiers?entreprise=${encodeURIComponent(lien)}` : "/chantiers";
-  // « En cours » ne garde que les chantiers sur une des cinq étapes ; ceux qui en sont sortis (écarté, plus tard, fermé depuis
-  // peu…) viennent dessous avec leur état : un « Fermé sans décision » sous « En cours » se contredisait.
-  const enCours = page?.lignes.filter((l) => l.etape !== null) ?? [];
-  const horsEtapes = page?.lignes.filter((l) => l.etape === null) ?? [];
+  // Un seul mot pour ce qui est fermé sans décision : les fermés récents (« clos », moins de 7 jours) rejoignent les terminés,
+  // date de fermeture sur la ligne ; « Hors des cinq étapes » ne garde que ce qui en est sorti par une décision ou un geste.
+  const { enCours, horsEtapes, termines } = rangerCommune(page?.lignes ?? [], page?.termines ?? []);
+  const fermesRecents = termines.length - (page?.termines.length ?? 0);
+  const nombreTermines = (page?.nombreTermines ?? 0) + fermesRecents;
   const ligne = (l: LigneChantier) => (
     <LigneSuivi
       key={l.cle}
@@ -79,10 +80,10 @@ export async function ListeCommune({
             <>
               {"Pour "}
               <b className="font-bold text-encre">{nomEntreprise}</b>
-              {page ? `. ${phraseCommune(page.total, page.nombreTermines)}` : "."}
+              {page ? `. ${phraseCommune(page.total, nombreTermines)}` : "."}
             </>
           ) : page ? (
-            `Toutes les entreprises. ${phraseCommune(page.total, page.nombreTermines)}`
+            `Toutes les entreprises. ${phraseCommune(page.total, nombreTermines)}`
           ) : (
             "Toutes les entreprises."
           )}
@@ -137,15 +138,15 @@ export async function ListeCommune({
           )}
           {/* Les avis terminés sans décision : après les chantiers ouverts, le plus récemment fermé d'abord ; repliés quand ils
               sont nombreux. Chacun s'ouvre comme les autres. */}
-          {page.termines.length > 0 && (
-            <Repli titre="Terminés, sans décision" apercu={page.nombreTermines} ouvert={page.termines.length <= TERMINES_DEPLIES}>
-              {page.termines.map((l) => (
+          {termines.length > 0 && (
+            <Repli titre="Terminés, sans décision" apercu={nombreTermines} ouvert={termines.length <= TERMINES_DEPLIES}>
+              {termines.map((l) => (
                 <LigneSuivi
                   key={l.cle}
                   lieu={nomLigne(l)}
                   canton={l.canton}
                   objet={titreAffiche(l)}
-                  etat={{ texte: motTermine(l.sorte), ton: "neutre" }}
+                  etat={{ texte: motTermineLe(l, page.jour), ton: "neutre" }}
                   href={lienChantier(l, DEPUIS_COMMUNE, lien)}
                 />
               ))}

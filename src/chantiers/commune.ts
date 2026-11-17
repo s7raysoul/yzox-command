@@ -1,4 +1,5 @@
-import { communeLue } from "./rail";
+import { quandCourt } from "./chantiers";
+import { communeLue, type LigneChantier } from "./rail";
 
 // La liste d'une commune (lot 7a, migration 20261117300000) : son adresse, ce qu'on lit de l'adresse, ses mots (module pur).
 // Une commune va toujours avec son canton : Cressier NE n'est pas Cressier FR.
@@ -62,6 +63,32 @@ export function phraseCommune(total: number, termines: number): string {
 /** Le mot d'un avis terminé sans décision : « Enquête terminée », « Appel d'offres terminé ». */
 export function motTermine(sorte: string): string {
   return sorte === "appel_offres" ? "Appel d'offres terminé" : "Enquête terminée";
+}
+
+/** Le jour où un avis a fermé : sa fin d'enquête ou son délai d'offre (la fin suivie de la ligne). */
+function jourDeFin(l: Pick<LigneChantier, "echeance" | "finEnquete" | "delaiOffreJour">): string | null {
+  return l.echeance?.jour ?? l.finEnquete ?? l.delaiOffreJour ?? null;
+}
+
+/** « Enquête terminée le 12 novembre », « Appel d'offres terminé le 3 novembre » ; sans date lisible, le mot seul. */
+export function motTermineLe(l: Pick<LigneChantier, "sorte" | "echeance" | "finEnquete" | "delaiOffreJour">, aujourdhui: string): string {
+  const quand = quandCourt(jourDeFin(l), aujourdhui);
+  return quand ? `${motTermine(l.sorte)} ${quand}` : motTermine(l.sorte);
+}
+
+/**
+ * Les lignes d'une commune rangées pour le patron, avec un seul mot pour ce qui est fermé sans décision :
+ *  - enCours : sur une des cinq étapes ;
+ *  - horsEtapes : sorties des étapes par une décision ou un geste (écarté, mis de côté, perdu, plus tard, délai manqué…) ;
+ *  - termines : fermées sans décision, les récentes (« clos », fermées depuis moins de 7 jours) d'abord, puis les plus
+ *    anciennes (« termine », rendues à part par la base).
+ */
+export function rangerCommune<L extends Pick<LigneChantier, "etape" | "horsRail">>(lignes: readonly L[], termines: readonly L[]): { enCours: L[]; horsEtapes: L[]; termines: L[] } {
+  return {
+    enCours: lignes.filter((l) => l.etape !== null),
+    horsEtapes: lignes.filter((l) => l.etape === null && l.horsRail !== "clos"),
+    termines: [...lignes.filter((l) => l.etape === null && l.horsRail === "clos"), ...termines],
+  };
 }
 
 /** Au-delà de ce nombre, les avis terminés sont repliés sous leur titre (on vient d'abord pour les chantiers ouverts). */
