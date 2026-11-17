@@ -8,6 +8,7 @@ import { ENVOI_EN_COURS, envoiNonConfirme, etatEnvoi } from "./texte-envoi";
 import { LETTRE_CHANGEE_EDITEUR, memeInstant, type EtatLu } from "./etat-lu";
 import { dateEncorePrevue, relanceProposee } from "./relance";
 import { empreinteLettre } from "./empreinte";
+import { lirePieces } from "./pieces";
 
 // Le cœur des actions de l'éditeur d'une offre (enregistrer, envoyer, écarter) et des deux gestes du bandeau (« Renvoyer »,
 // « Oui, il est parti »), sans Next : les actions serveur (projets/[id]/offre/actions.ts) les appellent puis revalident les
@@ -109,6 +110,11 @@ export async function enregistrerBrouillon(
     const value = formData.get(field);
     if (typeof value === "string") content[field] = value.trim();
   }
+  // Lot 8 : les pièces à joindre, quand le formulaire les envoie (« Corriger le texte » de la page de l'offre) ; absentes, elles
+  // ne changent pas. Seulement pour une offre.
+  const pieces = draft.kind === "offre" ? lirePieces(formData.get("documents_checklist")) : undefined;
+  if (pieces && "error" in pieces) return { resultat: { error: pieces.error }, projectId: null };
+  if (pieces) content.documents_checklist = pieces.pieces;
   const questions = formData.get("questions");
   if (typeof questions === "string") {
     content.questions = questions

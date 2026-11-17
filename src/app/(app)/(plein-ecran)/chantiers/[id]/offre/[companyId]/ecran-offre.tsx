@@ -25,6 +25,7 @@ import { choisirSerie, relancerLeChiffrage } from "@/app/(app)/_bordereau/action
 import { lireEtatDeLaLettre, noterOuverteDansLaMessagerie } from "@/app/(app)/_lettres/actions";
 import { Attestations, type AttestationVue } from "@/app/(app)/_offre/attestations";
 import type { Trou } from "@/offers/holes";
+import { nouvellePiece, piecesChangees, type Piece } from "@/offers/pieces";
 import type { Connu } from "@/lettres/passages";
 import { avecRetour } from "@/lettres/retour";
 import { AjouterReference } from "@/app/(app)/_offre/ajouter-reference";
@@ -47,7 +48,6 @@ export type DonneesOffre = {
   objet: string;
   entreprise: { nom: string; court: string };
   retour: { href: string; label: string };
-  ancienHref: string;
   draftId: string | null;
   /** L'empreinte des textes affichés (empreinteLettre) ; null sans offre. */
   empreinte: string | null;
@@ -107,6 +107,10 @@ export type DonneesOffre = {
   wordHref: string | null;
   /** Les autres textes de l'offre (étape 14) et les passages à compléter de tous ses textes (passagesDeLOffre). */
   textes: { approach: string; references_intro: string; pieces: string[] };
+  /** Les pièces à joindre telles qu'enregistrées (nom, état, note), pour les retirer, remettre ou ajouter (lot 8). */
+  piecesDetail: Piece[];
+  /** L'adresse de l'adjudicateur à qui partent les questions (recipient_email) ; null si aucune. */
+  destinataire: string | null;
   passages: { total: number; parChamp: Partial<Record<string, number>> };
   prixBibliotheque: number;
   today: string;
@@ -404,7 +408,6 @@ export function EcranOffre({
 
       <Panneau ouvert={plus} onFermer={() => setPlus(false)} titre="L'offre">
         <div className="flex flex-col">
-          {d.draftId && <OptionLien icone={PenLine} href={d.ancienHref} titre="L'éditeur complet" detail="Tous les textes de l'offre : lettre, organisation, références, questions" />}
           {d.wordHref && <OptionLien icone={FileDown} href={d.wordHref} prefetch={false} titre="Télécharger l'offre (Word)" detail="La lettre et le dossier de l'offre, à déposer vous-même" />}
         </div>
       </Panneau>
@@ -819,12 +822,12 @@ function CompteDuChamp({ n }: { n: number | undefined }) {
 
 /**
  * « Corriger le texte » de l'offre, sur place (étape 14, G2) : tous ses textes, avec le compte de leurs passages à compléter
- * (passagesDeLOffre, le même que la base) : la lettre, la méthodologie, les références, les questions (une par ligne). Les
- * pièces à joindre se lisent ici et se corrigent dans l'éditeur complet (saveDraft ne les écrit pas). L'état de l'offre est relu
+ * (passagesDeLOffre, le même que la base) : la lettre, la méthodologie, les références, les questions (une par ligne), les
+ * pièces à joindre (retirer, remettre, ajouter : lot 8) et l'adresse de l'adjudicateur. L'état de l'offre est relu
  * à l'ouverture (lireEtatDeLaLettre), comme pour la lettre : changée ailleurs depuis l'affichage, ou pendant la correction, rien
  * n'est écrasé et l'écran dit quel texte a changé. Seuls les textes changés sont envoyés (saveDraft, intent « save »).
  */
-function CorrigerOffre({ d, draftId, onFermer }: { d: DonneesOffre; draftId: string; onFermer: () => void }) {
+export function CorrigerOffre({ d, draftId, onFermer }: { d: DonneesOffre; draftId: string; onFermer: () => void }) {
   const router = useRouter();
   const montrer = useMessage();
   const maintenant = { cover_letter: d.lettre, approach: d.textes.approach, references_intro: d.textes.references_intro, questions: d.questions.join("\n") };
@@ -832,6 +835,12 @@ function CorrigerOffre({ d, draftId, onFermer }: { d: DonneesOffre; draftId: str
   const [avant] = useState(maintenant);
   const [empreinteOuverture] = useState(d.empreinte);
   const [valeurs, setValeurs] = useState(avant);
+  // Lot 8 : les pièces à joindre (retirer, remettre avant d'enregistrer, ajouter) et l'adresse de l'adjudicateur.
+  const [piecesAvant] = useState(d.piecesDetail);
+  const [pieces, setPieces] = useState(() => d.piecesDetail.map((p) => ({ p, retiree: false })));
+  const [nouvelle, setNouvelle] = useState("");
+  const [adresseAvant] = useState(d.destinataire ?? "");
+  const [adresse, setAdresse] = useState(d.destinataire ?? "");
   const [erreur, setErreur] = useState<string | null>(null);
   const [lu, setLu] = useState<EtatLu | null>(null);
   const [changee, setChangee] = useState(false);
@@ -865,7 +874,11 @@ function CorrigerOffre({ d, draftId, onFermer }: { d: DonneesOffre; draftId: str
   }, [draftId, empreinteOuverture, router]);
   const p = d.passages.parChamp;
   function enregistrer() {
-    const changes = Object.fromEntries(Object.entries(valeurs).filter(([cle, v]) => v.trim() !== avant[cle as keyof typeof avant].trim()));
+    const changes: Record<string, string> = Object.fromEntries(Object.entries(valeurs).filter(([cle, v]) => v.trim() !== avant[cle as keyof typeof avant].trim()));
+    // Les pièces gardées, seulement si la liste a changé ; l'adresse, seulement si elle a changé (elle devient « corrigée à la main »).
+    const gardees = pieces.filter((x) => !x.retiree).map((x) => x.p);
+    if (piecesChangees(piecesAvant, gardees)) changes.documents_checklist = JSON.stringify(gardees);
+    if (adresse.trim() !== adresseAvant.trim()) changes.recipient_email = adresse.trim();
     if (Object.keys(changes).length === 0) {
       onFermer();
       return;
@@ -918,24 +931,71 @@ function CorrigerOffre({ d, draftId, onFermer }: { d: DonneesOffre; draftId: str
       {zone("approach", "Organisation et méthodologie", p.approach)}
       {zone("references_intro", "Références", p.references_intro)}
       {zone("questions", "Questions à l'adjudicateur", p.questions, "Une question par ligne.")}
-      {d.textes.pieces.length > 0 && (
-        <div className="flex flex-col gap-1">
-          <p className="flex items-center gap-2 px-1 text-second font-semibold text-encre-2">
-            <span className="min-w-0 flex-1">Pièces à joindre</span>
-            <CompteDuChamp n={p.documents_checklist} />
-          </p>
-          <ul className="list-disc pl-6 text-courant">
-            {d.textes.pieces.map((x, i) => (
-              <li key={i}>{x}</li>
-            ))}
-          </ul>
-          {p.documents_checklist ? (
-            <Link href={d.ancienHref} className="inline-flex min-h-12 items-center px-1 text-courant font-bold text-action-texte hover:underline">
-              Corriger les pièces dans l&apos;éditeur complet
-            </Link>
-          ) : null}
+      <fieldset className="flex flex-col gap-1.5">
+        <legend className="flex w-full items-center gap-2 px-1 pb-1 text-second font-semibold text-encre-2">
+          <span className="min-w-0 flex-1">Pièces à joindre</span>
+          <CompteDuChamp n={p.documents_checklist} />
+        </legend>
+        {pieces.length === 0 && <p className="px-1 text-courant text-encre-2">Aucune pièce dans la liste.</p>}
+        <ul className="flex flex-col gap-1">
+          {pieces.map((x, i) => (
+            <li key={i} className="flex items-center gap-2 rounded-tuile bg-carte-2 py-1 pr-1 pl-3.5" data-piece>
+              <span className={cn("min-w-0 flex-1 text-courant [overflow-wrap:anywhere]", x.retiree && "text-encre-2 line-through")}>{x.p.item}</span>
+              <button
+                type="button"
+                onClick={() => setPieces(pieces.map((y, j) => (j === i ? { ...y, retiree: !y.retiree } : y)))}
+                aria-label={`${x.retiree ? "Remettre" : "Retirer"} « ${x.p.item} »`}
+                className="inline-flex min-h-12 shrink-0 items-center rounded-full px-3 text-courant font-bold text-action-texte hover:bg-carte"
+              >
+                {x.retiree ? "Remettre" : "Retirer"}
+              </button>
+            </li>
+          ))}
+        </ul>
+        <div className="flex items-end gap-2 pt-1">
+          <label htmlFor="corriger-nouvelle-piece" className="sr-only">
+            Ajouter une pièce
+          </label>
+          <input
+            id="corriger-nouvelle-piece"
+            value={nouvelle}
+            onChange={(e) => setNouvelle(e.target.value)}
+            placeholder="Ajouter une pièce (ex. attestation d'assurance)"
+            maxLength={300}
+            className="min-h-12 w-full min-w-0 flex-1 rounded-[14px] border-[1.5px] border-filet-fort bg-carte px-3.5 text-[17px] text-encre placeholder:text-encre-3 focus:border-action focus:outline-none"
+          />
+          <Bouton
+            taille="compacte"
+            variante="secondaire"
+            disabled={!nouvellePiece(nouvelle)}
+            onClick={() => {
+              const n = nouvellePiece(nouvelle);
+              if (!n) return;
+              setPieces([...pieces, { p: n, retiree: false }]);
+              setNouvelle("");
+            }}
+          >
+            Ajouter
+          </Bouton>
         </div>
-      )}
+        <p className="px-1 text-second text-encre-2">Une pièce retirée ne figure plus dans l&apos;offre ni dans le Word, une fois enregistré.</p>
+      </fieldset>
+      <div className="flex flex-col gap-1">
+        <label htmlFor="corriger-adresse" className="px-1 text-second font-semibold text-encre-2">
+          Adresse de l&apos;adjudicateur (pour les questions)
+        </label>
+        <input
+          id="corriger-adresse"
+          type="email"
+          inputMode="email"
+          autoComplete="off"
+          value={adresse}
+          onChange={(e) => setAdresse(e.target.value)}
+          placeholder="marches@commune.ch"
+          className="min-h-13 w-full rounded-[14px] border-[1.5px] border-filet-fort bg-carte px-3.5 text-[17px] text-encre placeholder:text-encre-3 focus:border-action focus:outline-none"
+        />
+        <p className="px-1 text-second text-encre-2">Les questions partent à cette adresse, sur votre geste seulement.</p>
+      </div>
       {(erreur || changeeEntreTemps) && (
         <p ref={alerte} role="alert" className="scroll-mb-32 rounded-tuile bg-presse-fond px-4 py-2.5 text-courant font-semibold text-presse">
           {changeeEntreTemps ? texteOffreChangee(textesChangesAilleurs(avant, maintenant)) : erreur}
@@ -1042,7 +1102,7 @@ function CarteLettreEtQuestions({
             </p>
           ) : d.questionsSansAdresse ? (
             <p role="status" className="text-courant font-semibold text-presse">
-              Pas d&apos;adresse e-mail de l&apos;adjudicateur pour cette offre : indiquez-la dans l&apos;éditeur complet (« ⋯ »).
+              Pas d&apos;adresse e-mail de l&apos;adjudicateur pour cette offre : indiquez-la dans « Corriger le texte ».
             </p>
           ) : d.questions.length > 0 && d.questionsRefus ? (
             <p role="status" className="text-courant font-semibold text-presse">

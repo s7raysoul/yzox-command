@@ -37,8 +37,8 @@ import { lireRelanceProposee } from "../../relance-lecture";
 // préparer » de lettres_et_offres : les mêmes nombres que l'accueil) ; puis le dossier (dépôt et lecture tels qu'ils existent),
 // le bordereau à chiffrer (l'aide au chiffrage existante : un prix changé ici ne vaut que pour cette offre, jamais pour la
 // bibliothèque de prix), les pièces (attestations de l'entreprise, références), la lettre d'accompagnement et les questions
-// (repliées) ; en bas, « Offre déposée ». Le fichier de l'adjudicateur rempli viendra du développeur : sa place est gardée, sans
-// bouton. L'ancien éditeur reste dans « ⋯ ».
+// (repliées) ; en bas, « Offre déposée », puis le résultat et la relance (lot 8). Tous les textes de l'offre, ses pièces et
+// l'adresse de l'adjudicateur se corrigent sur place : plus de lien vers l'ancien éditeur.
 
 type Params = { params: Promise<{ id: string; companyId: string }>; searchParams: Promise<{ depuis?: string | string[]; retour?: string | string[] }> };
 
@@ -145,7 +145,6 @@ export default async function OffrePage({ params, searchParams }: Params) {
     draft && draft.status === "envoye" && !suspensQuestions && draft.channel !== "courrier" && draft.sent_via !== "courrier" && draft.sent_via !== "telephone"
       ? await lireRelanceProposee(draft.id, reglage ? { de: reglage.smtp_user ?? null } : null)
       : { relance: null, suspens: null };
-  const ancienHref = `/projets/${id}/offre/${companyId}?retour=chantier${depuis ? `&depuis=${encodeURIComponent(depuis)}` : ""}`;
   const lignesTableau: EstimateRow[] = postes.map((p) => ({
     cle: p.cle,
     row: p.row,
@@ -178,7 +177,6 @@ export default async function OffrePage({ params, searchParams }: Params) {
     retour: retourSur(recherche.retour)
       ? { href: retourSur(recherche.retour)!, label: nomRetour(retourSur(recherche.retour)!) }
       : { href: `/chantiers/${id}${depuis ? `?depuis=${encodeURIComponent(depuis)}` : ""}`, label: "le chantier" },
-    ancienHref,
     draftId: draft?.id ?? null,
     // L'empreinte des textes affichés : « Corriger le texte » la compare à l'état relu à l'ouverture (jamais d'écrasement).
     empreinte: draft ? empreinteLettre(draft) : null,
@@ -235,6 +233,8 @@ export default async function OffrePage({ params, searchParams }: Params) {
       references_intro: contenu?.references_intro ?? "",
       pieces: (contenu?.documents_checklist ?? []).map((x) => x.item).filter((x): x is string => typeof x === "string"),
     },
+    piecesDetail: contenu?.documents_checklist ?? [],
+    destinataire,
     passages: draft ? passagesDeLOffre(draft.content) : { total: 0, parChamp: {} },
     trous,
     valeursFiche: { signatory_name: company.signatory_name, phone: company.phone, email: company.email, base_locality: company.base_locality },
