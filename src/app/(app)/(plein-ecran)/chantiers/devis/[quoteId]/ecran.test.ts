@@ -516,3 +516,10 @@ test("devis signé : « Début des travaux », par l'action de toujours (setWork
   assert.match(page, /debutTravaux: q\.works_start_on/);
   assert.match(ecran, /\{etat === "signe" && \(\n\s*<div className="mb-3\.5 xl:mb-0">\n\s*<DebutDesTravaux devis=\{devis\} \/>/);
 });
+
+test("« Pour ce devis » sans changement : ✕ comme « C'est noté » ferment sans rien écrire ni dire « Devis mis à jour »", async () => {
+  const pour = readFileSync(fileURLToPath(new URL("./pour-ce-devis.tsx", import.meta.url)), "utf8");
+  const { aLaFermeture } = await import("./pour-ce-devis-regles");
+  assert.equal(aLaFermeture({ change: false, refusee: false }), "fermer");
+  assert.match(pour, /function enregistrer\(depuisFermeture = false\) \{\n[^\n]*\n\s*if \(!change\) return onFermer\(\);/);
+});

@@ -116,6 +116,8 @@ export function PanneauPourCeDevis({
   const erreur = refusAffiche(refus, saisie);
 
   function enregistrer(depuisFermeture = false) {
+    // Rien de changé : la feuille se ferme, sans écrire ni dire « Devis mis à jour » (rien ne l'a été).
+    if (!change) return onFermer();
     setRefus(null);
     const envoyee = saisie;
     const reglages = {
