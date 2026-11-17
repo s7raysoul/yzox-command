@@ -34,3 +34,16 @@ test("un message qui annonce un ancien montant est refusé ; une phrase récrite
   assert.match(refusMontantPerime("… d'un montant de CHF 1'081.00 TTC sans option.", 1945.8) ?? "", /Rien n'est parti/);
   assert.equal(refusMontantPerime("Le total est de mille francs environ.", 1081), null);
 });
+
+test("B : le renvoi d'un devis déjà parti et changé depuis est proposé « corrigé » ; sans chantier, le client n'est pas redit", async () => {
+  const renvoi = await proposerEnvoi(base(devis({ sent_at: "2026-11-10T10:00:00Z", sent_version: 2, version: 3 })), Q);
+  assert.ok("message" in renvoi);
+  assert.match(renvoi.message, /notre devis corrigé n° 2026-001 pour Balcons \(Essai\), d'un montant de CHF 1'081\.00 TTC\./);
+  const premier = await proposerEnvoi(base(devis()), Q);
+  assert.ok("message" in premier);
+  assert.doesNotMatch(premier.message, /corrigé/);
+  const sansChantier = await proposerEnvoi(base(devis({ title: "M. Martin (Essai)", client_name: "M. Martin (Essai)" })), Q);
+  assert.ok("message" in sansChantier);
+  assert.equal(sansChantier.objet, "Devis n° 2026-001");
+  assert.match(sansChantier.message, /notre devis n° 2026-001, d'un montant de/);
+});

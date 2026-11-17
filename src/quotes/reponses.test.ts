@@ -243,3 +243,20 @@ test("l'interrupteur REPONSES_AUX_CLIENTS : seulement « 1 » allume ; il est d�
   assert.match(exemple, /^# REPONSES_AUX_CLIENTS=1$/m);
   assert.doesNotMatch(exemple, /^REPONSES_AUX_CLIENTS=/m);
 });
+
+test("« Annuler » après « Question traitée » : la question redevient en attente ; refusé si une réponse est partie entre-temps", async () => {
+  const { REPONSE_DEJA_PARTIE, rouvrirQuestion } = await import("./reponses");
+  const t = tables();
+  await marquerTraitee(fausseBase(t), "u1", M);
+  assert.equal(typeof t.quote_messages[0].handled_at, "string");
+  assert.deepEqual(await rouvrirQuestion(fausseBase(t), M), { quoteId: "q1" });
+  assert.deepEqual([t.quote_messages[0].handled_at, t.quote_messages[0].handled_by], [null, null]);
+  // Déjà en attente : rien à défaire, c'est dit.
+  assert.match((await rouvrirQuestion(fausseBase(t), M)).error ?? "", /attend déjà sa réponse/);
+  // Une réponse est partie (ou part) : la question reste traitée.
+  await preparerReponse(fausseBase(t), "u1", M, "Bonjour. (Essai)");
+  await envoyerReponse(fausseBase(t, { session: true }), "u1", R, { envoyer: async () => undefined, ouvert: true, admin: fausseBase(t), boite: BOITE });
+  assert.equal(typeof t.quote_messages[0].handled_at, "string");
+  assert.deepEqual(await rouvrirQuestion(fausseBase(t), M), { error: REPONSE_DEJA_PARTIE });
+  assert.equal(typeof t.quote_messages[0].handled_at, "string");
+});

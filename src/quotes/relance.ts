@@ -3,7 +3,7 @@ import type { Database } from "@/lib/database.types";
 import { longDate } from "@/lib/format";
 import { isEmail, UUID_RE } from "@/lib/validation";
 import { ENVOI_EN_COURS } from "@/offers/texte-envoi";
-import { titreDuDevis } from "./ecriture";
+import { chantierEcrit } from "./chantier-ecrit";
 import { withAcceptLinkLine } from "./email";
 import { DEVIS_SIGNE, refusDeRelance, signePourLaRelance } from "./garde-envoi";
 
@@ -15,14 +15,15 @@ import { DEVIS_SIGNE, refusDeRelance, signePourLaRelance } from "./garde-envoi";
 type Client = SupabaseClient<Database>;
 
 /** Le texte proposé (le patron le relit et le change avant l'envoi) ; la signature de l'entreprise s'ajoute à l'envoi. */
-export function texteDeRelance(q: { number: string; title: string; sent_at: string; sent_channel: string | null; sent_subject: string | null }) {
-  const titre = titreDuDevis(q.title);
+export function texteDeRelance(q: { number: string; title: string; client_name?: string | null; sent_at: string; sent_channel: string | null; sent_subject: string | null }) {
+  // Sans chantier indiqué (le titre ne redit que le client), ni l'objet ni le message ne redisent le client (point A).
+  const chantier = chantierEcrit(q.title, q.client_name);
   const quand = `${q.sent_channel === "main_propre" ? "remis" : "envoyé"} le ${longDate(q.sent_at)}`;
   return {
-    subject: (q.sent_subject ? `Re : ${q.sent_subject}` : `Relance — devis n° ${q.number} – ${titre}`).slice(0, 200),
+    subject: (q.sent_subject ? `Re : ${q.sent_subject}` : `Relance — devis n° ${q.number}${chantier ? ` – ${chantier}` : ""}`).slice(0, 200),
     // La ligne du lien (« [lien d'acceptation] ») devient le lien à l'envoi, ou disparaît s'il ne permet plus de signer.
     body: withAcceptLinkLine(
-      `Bonjour,\n\nNous revenons vers vous au sujet de notre devis n° ${q.number} pour ${titre}, ${quand}.\n\n` +
+      `Bonjour,\n\nNous revenons vers vous au sujet de notre devis n° ${q.number}${chantier ? ` pour ${chantier}` : ""}, ${quand}.\n\n` +
         "Avez-vous pu en prendre connaissance ? Nous restons volontiers à votre disposition pour répondre à vos questions ou pour l'adapter.\n\n" +
         "Meilleures salutations",
     ),
@@ -36,7 +37,7 @@ export async function preparerRelance(
   if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
   const { data: q } = await supabase
     .from("quotes")
-    .select("company_id, number, title, status, version, sent_at, sent_version, sent_channel, sent_subject, sent_to, client_email, client_phone, outcome, replied_at, accepted_at, accepted_version, signed_on_paper_on")
+    .select("company_id, number, title, status, version, sent_at, sent_version, sent_channel, sent_subject, sent_to, client_name, client_email, client_phone, outcome, replied_at, accepted_at, accepted_version, signed_on_paper_on")
     .eq("id", quoteId)
     .maybeSingle();
   if (!q) return { error: "Devis introuvable." };

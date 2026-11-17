@@ -11,17 +11,14 @@ import { SiteThumb } from "@/components/ui/site-thumb";
 import { formatAmount, formatQuantity, round2 } from "@/estimates/numbers";
 import { uniteDuClient } from "@/quotes/ecriture";
 import { ligneEscompte, ligneRabaisOptions, lignesDesTotaux, montantEcrit } from "@/quotes/lignes-totaux";
-import { ambianceSrc } from "@/quotes/ambiance";
 import type { AcceptCompany, AcceptPosition, OpenAcceptView } from "@/quotes/accept";
 import { cfcGroup } from "@/quotes/cfc-group";
 import type { QuoteSite } from "@/quotes/site";
 import { AutoHideBar } from "./action-bar";
-import { AmbianceImage } from "./ambiance-image";
 import { AcceptLabel, LiveGross, MobileTotal } from "./options";
 import { ScrollIntoViewOnHash } from "./scroll-into-view";
 
-// Blocs de l'espace client du devis (page publique et aperçu de l'équipe). Composants serveur : seule la photo
-// d'ambiance est un composant client.
+// Blocs de l'espace client du devis (page publique et aperçu de l'équipe). Composants serveur.
 
 export type OpenView = OpenAcceptView;
 
@@ -116,8 +113,7 @@ const COVER_FRAME = "relative -mx-5 h-[220px] overflow-hidden bg-surface-2 sm:h-
 
 /**
  * Couverture du devis, sans voile, dégradé ni texte posé sur l'image : la vraie vue aérienne du lieu des travaux s'il est
- * connu ; sinon la photo d'ambiance du métier (mentionnée comme illustration), posée sur une bande hachurée de la matière
- * avec le sceau, qui reste seule pendant le chargement ou si la photo manque.
+ * connu ; sinon la bande hachurée de la matière avec le sceau de l'entreprise, sans photo (décision du patron du 17.11.2026).
  */
 export function Couverture({ company, site }: { company: AcceptCompany; site: QuoteSite | null }) {
   if (site) {
@@ -136,6 +132,8 @@ export function Couverture({ company, site }: { company: AcceptCompany; site: Qu
       </figure>
     );
   }
+  // Sans lieu des travaux trouvé : plus de photo d'illustration (le client pouvait la prendre pour sa maison ; décision du
+  // patron du 17.11.2026). La bande hachurée de la matière et le sceau de l'entreprise restent : pas de trou dans la page.
   const hatch = hatchMask(company.material);
   return (
     <div className={COVER_FRAME}>
@@ -143,7 +141,6 @@ export function Couverture({ company, site }: { company: AcceptCompany; site: Qu
         {hatch && <span aria-hidden className="absolute inset-0 bg-current text-line-strong" style={hatch} />}
         <Sceau letters={company.mark} material={company.material} size={96} className="relative" />
       </div>
-      <AmbianceImage src={ambianceSrc(company.ambiance)} />
     </div>
   );
 }

@@ -49,7 +49,8 @@ export async function buildQuoteXlsx(doc: QuoteDocument) {
   sheet.addRow(["", doc.place]);
   sheet.addRow([]);
   sheet.addRow([`Devis n° ${doc.number}`]).font = { bold: true, size: 13 };
-  sheet.addRow([`Chantier : ${doc.title}`]);
+  // Sans chantier indiqué (le titre ne redit que le client), pas de ligne « Chantier » (décision du patron, 17.11.2026).
+  if (doc.chantier) sheet.addRow([`Chantier : ${doc.chantier}`]);
   sheet.addRow([doc.validUntil]).font = { color: { argb: "FF57606A" } };
   // Introduction propre au devis, au-dessus des postes ; sans elle, rien.
   if (doc.intro) {

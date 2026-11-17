@@ -25,7 +25,7 @@ import { quoteDetail, readChosenOptions } from "@/quotes/accept";
 import { displayPositions, isAcceptedVersion, isSignedOnline, quoteAmounts } from "@/quotes/amounts";
 import { hasClientLink, isToSign, sentLabel } from "@/quotes/channel";
 import { coupeGeometry, coupeLayers, hasCoupe } from "@/quotes/coupe";
-import { quoteEmail } from "@/quotes/email";
+import { estUnRenvoiCorrige, quoteEmail } from "@/quotes/email";
 import { QUOTE_STALE_MS, SITN_PLAN_NAME } from "@/quotes/limits";
 import { readPositions, remiseDuDevis, type QuotePosition } from "@/quotes/positions";
 import { signerMatches } from "@/quotes/presign";
@@ -264,7 +264,7 @@ export default async function QuotePage({
     option: p.option === true,
     library_price: p.matched_item_id ? (libraryPrices.get(p.matched_item_id) ?? null) : null,
   }));
-  const proposed = quoteEmail(quote, company, { ...detail.totals, options: optionCount });
+  const proposed = quoteEmail(quote, company, { ...detail.totals, options: optionCount }, { corrige: estUnRenvoiCorrige(quote) });
   const SentIcon = quote.sent_channel === "lien" ? Link2 : quote.sent_channel === "main_propre" ? HandHelping : MailCheck;
   // « Gagné » noté dans le suivi sans signature en ligne : l'écran « Affaire gagnée » reste joignable depuis la fiche.
   const wonByHand = quote.outcome === "gagne" && quote.accepted_at === null;

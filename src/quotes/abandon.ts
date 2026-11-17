@@ -74,7 +74,7 @@ export async function remettreDevisEnCours(
   if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
   const { data: q } = await supabase
     .from("quotes")
-    .select("company_id, outcome, sent_at, sent_channel, accept_until, accepted_at, signed_on_paper_on")
+    .select("company_id, outcome, sent_at, sent_channel, accept_until, validity_days, accepted_at, signed_on_paper_on, companies(quote_validity_days)")
     .eq("id", quoteId)
     .maybeSingle();
   if (!q) return { error: "Devis introuvable." };
@@ -88,7 +88,7 @@ export async function remettreDevisEnCours(
       outcome: envoye ? "devis" : null,
       outcome_updated_at: new Date().toISOString(),
       lost_reason: null,
-      next_action_on: envoye ? prochaineRelanceDuDevis(aujourdhui, q) : null,
+      next_action_on: envoye ? prochaineRelanceDuDevis(aujourdhui, q, q.companies?.quote_validity_days) : null,
     })
     .eq("id", quoteId)
     .eq("outcome", "perdu")
