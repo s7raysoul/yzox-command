@@ -17,6 +17,11 @@ export const ARRETER_PREPARATION = "Arrêter la préparation\u202f? Les plans so
 /** Le message après l'arrêt pendant la préparation. */
 export const PREPARATION_ARRETEE = "Préparation arrêtée : les plans sont effacés. Le devis est vide : tapez vos postes, ou joignez des plans.";
 
+/** Les deux issues d'une préparation ratée ou interrompue, telles que les boutons de la carte les nomment. */
+const DEUX_ISSUES = "joignez les plans à nouveau, ou tapez vos postes.";
+/** Une préparation interrompue, rattrapée le matin (le serveur la passe en échec) : ce qui s'est passé, sans redite. */
+const PREPARATION_COUPEE = "Elle a été interrompue avant la lecture : aucun plan n'a été lu. Joignez les plans à nouveau, ou tapez vos postes.";
+
 /**
  * La phrase du serveur sans ce que le titre de la carte dit déjà (vu au navigateur : « L'IA lit le plan » puis « L'IA lit les
  * plans. Comptez… » ; « La lecture des plans a échoué » trois fois avec l'en-tête). Une phrase qui ne commence pas ainsi
@@ -30,9 +35,23 @@ export function sansRedite(phrase: string | null): string | null {
     .replace(/^La lecture des plans a été interrompue\s*\(([^)]+)\)\s*:\s*/, "$1 : ")
     // « Partir des plans » : le titre dit déjà « Les plans se préparent », « La préparation des plans a échoué »…
     .replace(/^Les plans se préparent pour la lecture par l'IA, puis elle commence d'elle-même\s*:\s*/, "La lecture par l'IA commence ensuite d'elle-même : ")
+    // Le rattrapage du matin : sa raison redit la préparation et « aucun plan n'a été lu » (vu au navigateur) ; une fois.
+    .replace(/^La préparation des plans a échoué\s*:\s*Préparation des plans interrompue avant la lecture\b[^.]*\.\s*Aucune lecture n'a eu lieu\b.*$/, PREPARATION_COUPEE)
     .replace(/^La préparation des plans a échoué\s*:\s*/, "")
+    // Les deux issues sont les deux boutons de la carte : on les nomme, sans « reprenez le devis » (on est sur le devis).
+    .replace(/Aucune lecture n'a eu lieu\s*:\s*reprenez le devis pour joindre les plans à nouveau ou taper vos postes\.$/, `Aucune lecture n'a eu lieu : ${DEUX_ISSUES}`)
+    .replace(/^La préparation des plans a été interrompue avant la lecture\s*:\s*reprenez le devis, puis joignez les plans à nouveau\.$/, `Aucun plan n'a été lu : ${DEUX_ISSUES}`)
     .replace(/^La préparation des plans a été interrompue avant la lecture\s*:\s*/, "");
   return reste ? reste.charAt(0).toUpperCase() + reste.slice(1) : phrase;
+}
+
+/**
+ * La raison d'une préparation ratée pour l'en-tête du devis (« La préparation des plans a échoué : … ») : celle du rattrapage
+ * du matin redit « Préparation des plans » ; on dit seulement qu'elle a été interrompue.
+ */
+export function raisonDeLaPreparation(echec: string | null): string {
+  const raison = (echec ?? "erreur inconnue").replace(/[.\s]+$/, "");
+  return /^Préparation des plans interrompue avant la lecture\b/.test(raison) ? "elle a été interrompue avant la lecture" : raison;
 }
 
 export function CarteLecture({

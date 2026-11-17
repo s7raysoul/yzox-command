@@ -9,7 +9,7 @@ import { CarteQuestions, titreQuestions, VueQuestions } from "./questions-vue";
 import { auReseau } from "@/lib/au-reseau";
 import { noterLaPerte } from "@/app/(app)/_devis/perte";
 import { deleteQuote } from "@/app/(app)/(coque)/entreprises/[id]/devis/actions";
-import { CarteLecture, PREPARATION_ARRETEE } from "./lecture-vue";
+import { CarteLecture, PREPARATION_ARRETEE, raisonDeLaPreparation } from "./lecture-vue";
 import { CarteSignature } from "./signature-vue";
 import { SuiviLecture } from "./suivi-lecture-client";
 import { formatAmount } from "@/estimates/numbers";
@@ -575,7 +575,7 @@ export function EcranDevis({
     if (devis.lecture.etat === "interrompue") return devis.lecture.preparation && devis.lecture.titre ? `${devis.lecture.titre}.` : "La lecture des plans a été interrompue.";
     // « Partir des plans » : aucune lecture n'a eu lieu, c'est la préparation qui a échoué (le titre du serveur le dit).
     if (devis.status === "error" && devis.lecture.preparation && devis.lecture.titre)
-      return `${devis.lecture.titre} : ${(devis.echec ?? "erreur inconnue").replace(/[.\s]+$/, "")}.`;
+      return `${devis.lecture.titre} : ${raisonDeLaPreparation(devis.echec)}.`;
     // La raison garde son point (« Plan illisible. ») : un seul point à la fin (vu au navigateur : « illisible.. »).
     if (devis.status === "error") return `La lecture des plans a échoué : ${(devis.echec ?? "erreur inconnue").replace(/[.\s]+$/, "")}.`;
     if (etat === "signe")

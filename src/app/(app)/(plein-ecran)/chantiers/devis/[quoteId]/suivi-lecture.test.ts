@@ -221,6 +221,20 @@ test("pendant la préparation : « Les plans se préparent », rien ne dit « co
   assert.match(echec, /Joindre les plans à nouveau/);
   const stoppe = etatDeLaLecture({ status: "processing", updated_at: "2026-11-17T09:00:00Z", error: null, description: "" }, maintenant);
   assert.match(carte("interrompue", phraseDeLaLecture(stoppe), { titre: titreDeLaLecture(stoppe), preparation: true }), /La préparation des plans a été interrompue/);
+  // Vu au navigateur : les deux issues sont nommées comme les deux boutons, sans « reprenez le devis » (on est sur le devis).
+  assert.equal(sansRedite(phraseDeLaLecture(rate)), "Plan illisible. Aucune lecture n'a eu lieu : joignez les plans à nouveau, ou tapez vos postes.");
+  assert.equal(sansRedite(phraseDeLaLecture(stoppe)), "Aucun plan n'a été lu : joignez les plans à nouveau, ou tapez vos postes.");
+  // Le rattrapage du matin (la préparation passée en échec) : ni « Préparation des plans » redit, ni « aucun plan lu » deux fois.
+  const { PREPARATION_INTERROMPUE } = await import("@/quotes/cleanup");
+  const rattrape = etatDeLaLecture({ status: "error", updated_at: "2026-11-17T09:00:00Z", error: PREPARATION_INTERROMPUE, description: "" }, maintenant);
+  assert.equal(
+    sansRedite(phraseDeLaLecture(rattrape)),
+    "Elle a été interrompue avant la lecture : aucun plan n'a été lu. Joignez les plans à nouveau, ou tapez vos postes.",
+  );
+  const { raisonDeLaPreparation } = await import("./lecture-vue");
+  assert.equal(raisonDeLaPreparation(PREPARATION_INTERROMPUE), "elle a été interrompue avant la lecture");
+  assert.equal(raisonDeLaPreparation("Plan illisible."), "Plan illisible");
+  assert.equal(raisonDeLaPreparation(null), "erreur inconnue");
 
   // La page : le titre et la marque du serveur, l'en-tête sans « vos postes arrivent », le message d'arrêt.
   const ecran = readFileSync(fileURLToPath(new URL("./ecran-devis.tsx", import.meta.url)), "utf8");
