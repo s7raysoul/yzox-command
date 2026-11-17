@@ -127,3 +127,29 @@ test("devis vide : la fiche du carnet n'est posée qu'après les contrôles ; un
   assert.ok(jobs.indexOf("poserClientDuDevis(") > jobs.indexOf("const listed = await listPlans(admin, folder);"));
   assert.match(jobs, /if \(ficheCreee && kept\.size === 0\) await retirerFicheCreee\(supabase, ficheCreee\);/);
 });
+
+test("« Partir des plans » : le devis naît avec son dossier et son dépôt ; un dossier déjà tenu (23505) ne crée rien et le dit", async () => {
+  const { DOSSIER_DEJA_PRIS } = await import("./vide");
+  const dossier = `plans/${C}/33333333-3333-4333-8333-333333333333`;
+  const inserees: Ligne[] = [];
+  const r = await creerDevisVide(fauxClient({}, inserees), "u1", { companyId: C, clientName: "(Essai) Client" }, { plansFolder: dossier, groupId: "33333333-3333-4333-8333-333333333333" });
+  assert.deepEqual(r, { quoteId: "nouveau", companyId: C, projectId: null });
+  assert.deepEqual([inserees[0].plans_folder, inserees[0].group_id], [dossier, "33333333-3333-4333-8333-333333333333"]);
+  // Sans dépôt (devis vide ordinaire) : ni dossier ni dépôt, quoi que l'écran envoie.
+  const ordinaire: Ligne[] = [];
+  await creerDevisVide(fauxClient({}, ordinaire), "u1", { companyId: C, clientName: "(Essai) Client", plansFolder: dossier, groupId: "x" } as never);
+  assert.equal("plans_folder" in ordinaire[0] || "group_id" in ordinaire[0], false);
+  // L'index unique refuse : rien n'est créé, la phrase le dit.
+  const refus = { code: "23505", message: 'duplicate key value violates unique constraint "quotes_plans_folder_key"' };
+  const base = fauxClient({}, []) as unknown as { from: (t: string) => Record<string, unknown> };
+  const prise = {
+    from(table: string) {
+      const b = base.from(table);
+      if (table === "quotes") b.single = async () => ({ data: null, error: refus });
+      return b;
+    },
+  } as never;
+  assert.deepEqual(await creerDevisVide(prise, "u1", { companyId: C, clientName: "(Essai) Client" }, { plansFolder: dossier, groupId: "g" }), { error: DOSSIER_DEJA_PRIS, dejaPris: true });
+  // Une autre erreur, ou sans dépôt : la phrase ordinaire.
+  assert.deepEqual(await creerDevisVide(prise, "u1", { companyId: C, clientName: "(Essai) Client" }), { error: "Création du devis impossible. Réessayez." });
+});
