@@ -614,6 +614,8 @@ Comparaison des `process.env` (et des `env.X` lus par une fonction qui reçoit `
 - `daily` et `daily-architects` obéissent à l'interrupteur « Collecte automatique chaque matin » des Réglages (allumé par `20261115170000`) ; coupé, elles ne font rien et le disent.
 - `daily-followups` (6 h 15) continue même interrupteur coupé et rattrape l'alerte d'une collecte du matin arrêtée en route.
 - `daily-digest` (6 h 45) : collecte arrêtée, il ne parle que des rappels, et ne part pas s'il n'y en a aucun.
+- Le rattrapage du matin passe en échec un devis resté « lecture en cours » sans lecture lancée (serveur arrêté pendant la préparation des plans) : « Préparation des plans interrompue avant la lecture », ses plans retirés ; rien n'est relancé tout seul (`lot-5-finitions-code.md`).
+- La tâche du matin ne demande plus de relance à l'IA pour un envoi gagné, perdu ou écarté.
 
 **B8. Fin de la pause** : après C1 (contrôles de la base et parcours court bons), le patron peut se servir de l'application.
 
@@ -652,18 +654,18 @@ Comparaison des `process.env` (et des `env.X` lus par une fonction qui reçoit `
    select proname, count(*) from pg_proc where pronamespace = 'public'::regnamespace group by 1 having count(*) > 1;
    ```
 
-   On attend **une seule ligne** : `map_points`, 2 (voulu : la nouvelle à côté de l'ancienne, `20261117300000`). Relevé local avec 51 migrations : 152 fonctions dans `public`.
+   On attend **une seule ligne** : `map_points`, 2 (voulu : la nouvelle à côté de l'ancienne, `20261117300000`). Relevé local avec les 104 migrations (17.11.2026) : 168 fonctions dans `public`.
 
    ```sql
    select p.oid::regprocedure::text from pg_proc p
    where p.pronamespace = 'public'::regnamespace and p.proname in ('chantiers_page', 'chantiers_chiffres', 'tri_decider',
-     'tri_annuler_geste', 'content_holes', 'draft_readiness', 'lettres_et_offres', 'chiffrage_reserver', 'serie_choisir',
-     'collecte_du_matin', 'day_counts', 'recherche_generale', 'reserver_envoi_devis', 'accept_quote_signed',
-     'bordereau_telecharge', 'relance_postale_imprimee')
+     'tri_annuler_geste', 'tri_annuler_gestes', 'tri_ecarter_mal_notes', 'tour_du_jour', 'tour_ensembles', 'refuser',
+     'rouvrir_question', 'lettres_et_offres', 'reserver_envoi_devis', 'accept_quote_signed', 'recherche_generale',
+     'day_counts', 'draft_readiness', 'serie_choisir')
    order by 1;
    ```
 
-   On attend (relevé local du 17.11.2026, base à `20261117340000`) : `accept_quote_signed(uuid,integer,text,timestamp with time zone,text,text,numeric,text,bytea,numeric,jsonb,timestamp with time zone,timestamp with time zone,text,text,text)`, `bordereau_telecharge(uuid,integer,integer)`, `chantiers_chiffres(uuid[],integer,timestamp with time zone)`, `chantiers_page(uuid[],text,integer,integer,integer,text,boolean,timestamp with time zone,text,text[],text,text)`, `chiffrage_reserver(uuid,uuid,text)`, `collecte_du_matin()`, `content_holes(jsonb,text,text,text[],text)`, `day_counts(date,uuid)`, `draft_readiness(date,uuid)`, `lettres_et_offres(uuid[])`, `recherche_generale(text,integer,uuid[])`, `relance_postale_imprimee(uuid,text,text)`, `reserver_envoi_devis(uuid,integer,text,text,text,text,text,text,date,bytea,text,bytea,text,text,timestamp with time zone,timestamp with time zone,text)`, `serie_choisir(uuid,uuid,uuid)`, `tri_annuler_geste(uuid)`, `tri_decider(uuid,uuid[],text,text,text,date,boolean,boolean,jsonb)`. À reprendre avec `20261117400000` (ajouter `refuser`).
+   On attend (relevé local du 17.11.2026, base à `20261117510000`) : `accept_quote_signed(uuid,integer,text,timestamp with time zone,text,text,numeric,text,bytea,numeric,jsonb,timestamp with time zone,timestamp with time zone,text,text,text)`, `chantiers_chiffres(uuid[],integer,timestamp with time zone)`, `chantiers_page(uuid[],text,integer,integer,integer,text,boolean,timestamp with time zone,text,text[],text,text)`, `day_counts(date,uuid)`, `draft_readiness(date,uuid)`, `lettres_et_offres(uuid[])`, `recherche_generale(text,integer,uuid[])`, `refuser(text,text,integer)`, `reserver_envoi_devis(uuid,integer,text,text,text,text,text,text,date,bytea,text,bytea,text,text,timestamp with time zone,timestamp with time zone,text)`, `rouvrir_question(uuid,timestamp with time zone)`, `serie_choisir(uuid,uuid,uuid)`, `tour_du_jour(uuid[],integer,integer,integer,integer)`, `tour_ensembles(uuid[],integer)`, `tri_annuler_geste(uuid)`, `tri_annuler_gestes(uuid[])`, `tri_decider(uuid,uuid[],text,text,text,date,boolean,boolean,jsonb)`, `tri_ecarter_mal_notes(uuid[],integer,integer,text)`.
 
 2. Les contrôles des notes :
 
@@ -705,7 +707,15 @@ Comparaison des `process.env` (et des `env.X` lus par une fonction qui reçoit `
    ```
 
    On attend : au moins une feuille qui s'ouvre et nomme Figtree ; `/login` en 200 sans `x-robots-tag` ; avec l'hôte inventé, 404 et `x-robots-tag: noindex, nofollow`.
-6. Un parcours court, téléphone et ordinateur, **sans rien envoyer ni décider** : connexion ; Aujourd'hui (phrase du matin, cinq étapes) ; Chantiers (une liste, la page d'un chantier, ses notes ; Chantiers › Devis) ; la page d'une lettre (ouvrir seulement : ni « Envoyer », ni « Ouvrir dans ma messagerie », qui écrit une trace, ni « Garder », qui réécrit la lettre) ; un devis (ouvrir seulement) ; Réglages (l'interrupteur et les alertes visibles, sans y toucher) ; Chercher (un architecte). Anciennes adresses : `/tri` mène à Nouveau, `/projets/<id>` à la page du chantier. « Faire le tour » : à vérifier à la fin (le bouton et ce qu'il montre).
+6. Un parcours court dans la nouvelle interface, téléphone et ordinateur, **sans rien envoyer, décider ni créer** :
+   1. connexion ; **Aujourd'hui** : la phrase du matin, les cinq étapes, le bouton « Faire le tour » (avec son nombre) ;
+   2. **le tour** : l'ouvrir, regarder la première carte et la carte des mal notés, puis « Quitter » (ni « Garder », ni « Oui, les écarter » : ce sont des décisions) ;
+   3. **un chantier** : Chantiers, une liste, la page d'un chantier, ses notes par entreprise, « Qui contacter » ;
+   4. **une lettre** : l'ouvrir seulement (ni « Envoyer », ni « Ouvrir dans ma messagerie », qui écrit une trace, ni « Garder », qui réécrit la lettre, ni « C'est signé ») ; « Vos lettres et offres » sur l'accueil ;
+   5. **un devis sans plans** : Chantiers › Devis, « Nouveau devis », remplir l'écran **sans appuyer sur « Créer le devis »** (c'est ce geste qui crée le devis et met le client au carnet) ; un vrai devis seulement si le patron en a un à faire ;
+   6. **la recherche** : Chercher, un architecte, une commune ; puis Réglages (l'interrupteur et les alertes visibles, sans y toucher) ;
+   7. les raccourcis de l'icône (appui long) sur un téléphone où l'application vient d'être remise : « Faire le tour », « Nouveau devis », « Vos lettres et offres » ;
+   8. anciennes adresses : `/tri` mène à Nouveau, `/projets/<id>` à la page du chantier ; les autres anciens écrans sont encore là tant que le ménage n'est pas fini (F, à vérifier à la fin).
 7. La page d'un devis vue par le client : **ne pas ouvrir le lien d'un vrai client** (une visite compte une consultation et peut alerter l'équipe). Contrôler « Voir comme le client » dans l'application. La liste des contrôles de la page d'un vrai devis (lot 9, « donnée par l'auteur ») manque : à recopier ici quand elle sera retrouvée.
 8. Le premier matin : dans **Table Editor → jobs**, la tâche `daily` (payload `matin`) finie sans erreur, puis `followups`, `architects`, `digest` ; aucune tâche `drafts` ; dans **Logs → Functions**, quatre fonctions planifiées (`daily`, `daily-followups`, `daily-architects`, `daily-digest`) ; l'alerte et le récapitulatif du matin donnent les mêmes nombres que l'écran.
 
