@@ -11,6 +11,12 @@
 #   sh supabase/tests/tour_les_bons_d_abord_verrous.sh            copie jetable de la base locale, créée puis supprimée
 #   sh supabase/tests/tour_les_bons_d_abord_verrous.sh <base>     une base donnée du même serveur
 
+# Jamais sur la base partagée (postgres) : ces essais valident des lignes « [Essai] » le temps de l'essai, ce qui fausse les
+# relevés et les tests des autres pendant qu'elles existent. Sans argument, une copie jetable est faite (et supprimée).
+if [ "$1" = postgres ]; then
+  echo "refusé : jamais sur la base partagée (postgres) ; lancez sans argument pour une copie jetable"
+  exit 1
+fi
 CONTENEUR=supabase_db_yzox-command
 if [ -n "$1" ]; then
   BASE="$1"
