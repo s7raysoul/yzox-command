@@ -1,5 +1,6 @@
 import { Building2, CalendarClock, CalendarDays, ExternalLink, FilePlus2, FileText, Hammer, Mail, MapPin, Phone, Send, UserRound, Users } from "lucide-react";
 import { deNom, phraseEnRedaction } from "@/lettres/mots";
+import { phraseHorsListe } from "@/chantiers/hors-liste";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Fragment } from "react";
@@ -381,6 +382,7 @@ export default async function ChantierPage({ params, searchParams }: Params) {
       : null;
   const pourquoiLa = sansDecision ? `${ligne?.sorte === "appel_offres" ? "Offre préparée" : "Lettre préparée"} automatiquement${nomsLigne ? ` pour ${nomsLigne}` : ""}, pas encore décidé` : null;
   const delai = ligne ? delaiEnClair(ligne, jour) : null;
+  const horsListe = phraseHorsListe(projet);
   const choisie = choix ? (court.get(choix.id) ?? null) : null;
 
   return (
@@ -401,9 +403,16 @@ export default async function ChantierPage({ params, searchParams }: Params) {
         {ligne ? (
           <p className="mt-1.5 text-[18px] leading-[1.4] font-medium text-encre text-pretty">{insecable(enSuspens ? enSuspens.replace(/…$/, "") : phraseDepot ?? pourquoiLa ?? phraseLettre ?? phraseEtat(ligne, jour, nomsLigne, decision, (r) => RAISONS_ECART[r] ?? null, Boolean(delai?.presse)))}.</p>
         ) : (
-          <p className="mt-1.5 text-courant text-encre-2">
-            {lu === undefined ? "L'état de ce chantier n'a pas pu être lu : rechargez la page dans un instant." : "Ce chantier n'est sur aucune liste pour l'instant."}
-          </p>
+          lu === undefined ? (
+            <p className="mt-1.5 text-courant text-encre-2">L&apos;état de ce chantier n&apos;a pas pu être lu : rechargez la page dans un instant.</p>
+          ) : (
+            // Sur aucune liste : terminé sans décision, on le dit avec sa date et ce qu'on peut encore faire (relecture finale du
+            // lot 4 : « sur aucune liste » était flou).
+            <>
+              <p className="mt-1.5 text-[18px] leading-[1.4] font-medium text-encre text-pretty">{horsListe.etat}</p>
+              {horsListe.suite && <p className="mt-1 text-courant text-encre-2">{horsListe.suite}</p>}
+            </>
+          )
         )}
         {/* Page d'un devis : son montant en haut (hors taxe, dit provisoire tant qu'un prix manque), comme sur la liste. */}
         {ligne?.devis?.ht != null && (ligne.etape === "devis" || ligne.etape === "signe") && (
