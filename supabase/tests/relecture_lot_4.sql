@@ -136,6 +136,10 @@ declare
   r record;
 begin
   rid := (public.relance_postale_preparer(l3, '[Essai] Nous vous avons écrit, sans réponse.') ->> 'id')::uuid;
+  -- La deuxième lettre : numéro 2 ; la dernière lettre partie, la première (partie il y a 14 jours).
+  assert (select x.relance_postale_numero = 2 and x.derniere_lettre_le = ((now() - interval '14 days') at time zone 'Europe/Zurich')::date
+          from public.lettres_et_offres(array['00000000-0000-4000-8000-00000000f8a0'::uuid]) x where x.relance_postale_id = rid),
+    'deuxième lettre : numéro 2, date de la première';
   assert pg_temp.erreur(format('select public.relance_postale_postee(%L)', rid))
          = '55000 Imprimez-la d''abord : le texte a changé depuis l''impression.', 'jamais imprimée : refusé';
   j := public.relance_postale_imprimee(rid, 'Monsieur Martin,', 'Veuillez agréer, Monsieur, nos salutations.');
@@ -164,6 +168,13 @@ declare
   r record;
 begin
   rid := (public.relance_postale_preparer(l3, '[Essai] Troisième lettre.') ->> 'id')::uuid;
+  -- La troisième lettre : numéro 3 ; la dernière lettre partie, la deuxième (postée, datée d'aujourd'hui).
+  assert (select x.relance_postale_numero = 3 and x.derniere_lettre_le = (select jz from t_ctx)
+          from public.lettres_et_offres(array['00000000-0000-4000-8000-00000000f8a0'::uuid]) x where x.relance_postale_id = rid),
+    format('troisième lettre : numéro 3, date de la deuxième (%s)', (select row(x.relance_postale_numero, x.derniere_lettre_le)
+      from public.lettres_et_offres(array['00000000-0000-4000-8000-00000000f8a0'::uuid]) x where x.relance_postale_id = rid));
+  assert not exists (select 1 from public.lettres_et_offres(null) x where x.relance_postale_id is null and (x.relance_postale_numero is not null or x.derniere_lettre_le is not null)),
+    'hors relance par la poste : nulles';
   perform public.relance_postale_imprimee(rid);
   -- Un appel de relance « pas intéressé » : suivi perdu.
   update public.offer_drafts set outcome = 'perdu', outcome_updated_at = now() where id = l3;

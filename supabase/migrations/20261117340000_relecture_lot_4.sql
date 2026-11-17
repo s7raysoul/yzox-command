@@ -14,6 +14,8 @@
 --      p_version) garde la version du fichier (bordereau_telecharge_version) ; lettres_et_offres dit s'il est périmé.
 --   6. dossier_series.company_id : une série ajoutée depuis l'offre d'une entreprise ne concerne qu'elle
 --      (lettres_et_offres, serie_choisir).
+--   + lettres_et_offres rend, sur les lignes de relance par la poste, relance_postale_numero (2 : la deuxième lettre…) et
+--     derniere_lettre_le (la date de la dernière lettre partie).
 --
 -- Aucune donnée écrite (version : 1 pour les chiffrages existants). Peut partir avant le code : l'ancien code n'écrit ni ne
 -- lit les colonnes nouvelles ; bordereau_telecharge et relance_postale_imprimee gardent leurs appels d'avant (paramètres
@@ -539,7 +541,7 @@ $function$
 -- lettres_et_offres : les séries de l'entreprise de la ligne, le bordereau périmé (une colonne de plus : remplacée).
 drop function public.lettres_et_offres(uuid[]);
 create function public.lettres_et_offres(p_companies uuid[] DEFAULT NULL::uuid[])
- RETURNS TABLE(famille text, famille_ordre integer, rang integer, draft_id uuid, project_id uuid, company_id uuid, nom_court text, commune text, titre_court text, kind text, canal text, urgence timestamp with time zone, prete boolean, trous integer, sans_destinataire boolean, fiche_manques integer, texte_vide boolean, manque text[], ouverte_le timestamp with time zone, envoi_non_confirme boolean, remise timestamp with time zone, dossier text, bordereau text, prix_postes integer, prix_sans_valeur integer, pieces_manquantes integer, pieces text[], questions_parties boolean, relance_le date, relance_proposee boolean, envoye_le timestamp with time zone, envoye_par text, depose_le timestamp with time zone, resultat text, relance_sorte text, passages_lettre integer, bordereau_raison text, relire_sorte text, partie_sorte text, quote_id uuid, carte_manques text[], devis_numero text, bordereau_telecharge_le timestamp with time zone, bordereau_telecharge_prix integer, relance_postale_id uuid, bordereau_telecharge_perime boolean)
+ RETURNS TABLE(famille text, famille_ordre integer, rang integer, draft_id uuid, project_id uuid, company_id uuid, nom_court text, commune text, titre_court text, kind text, canal text, urgence timestamp with time zone, prete boolean, trous integer, sans_destinataire boolean, fiche_manques integer, texte_vide boolean, manque text[], ouverte_le timestamp with time zone, envoi_non_confirme boolean, remise timestamp with time zone, dossier text, bordereau text, prix_postes integer, prix_sans_valeur integer, pieces_manquantes integer, pieces text[], questions_parties boolean, relance_le date, relance_proposee boolean, envoye_le timestamp with time zone, envoye_par text, depose_le timestamp with time zone, resultat text, relance_sorte text, passages_lettre integer, bordereau_raison text, relire_sorte text, partie_sorte text, quote_id uuid, carte_manques text[], devis_numero text, bordereau_telecharge_le timestamp with time zone, bordereau_telecharge_prix integer, relance_postale_id uuid, bordereau_telecharge_perime boolean, relance_postale_numero integer, derniere_lettre_le date)
  LANGUAGE sql
  STABLE
  SET search_path TO ''
@@ -571,6 +573,11 @@ AS $function$
     select x.*, x.trous = 0 and not x.sans_dest as prete
     from (
       select r.id, r.draft_id, r.prepare_le, r.imprimee_le,
+        -- 20261117340000 : le numéro de la lettre (la première relance est la deuxième lettre) et la date de la dernière
+        -- lettre partie (la lettre elle-même, ou la dernière relance postée), pour « Nous vous avons écrit le … ».
+        r.rang + 1 as numero,
+        greatest(coalesce(d.depart_date_lettre, (d.sent_at at time zone 'Europe/Zurich')::date),
+          (select max(r2.date_lettre) from public.relances_postales r2 where r2.draft_id = r.draft_id and r2.statut = 'postee')) as derniere,
         -- Sans crochet, aucun passage : content_holes n'est lu que pour les textes qui en ont.
         case when strpos(coalesce(r.objet, '') || r.texte, '[') = 0 then 0
           else (select count(*) from public.relance_postale_trous(r.id))::integer end as trous,
@@ -702,7 +709,9 @@ AS $function$
     l.rp_id,
     -- 20261117340000 : le dernier fichier téléchargé est d'une version d'avant du chiffrage (un prix changé depuis).
     case when d.kind = 'offre' and es.bordereau_telecharge_le is not null
-      then coalesce(es.bordereau_telecharge_version < es.version, false) end
+      then coalesce(es.bordereau_telecharge_version < es.version, false) end,
+    rp.numero,
+    rp.derniere
   from lignes l
   join d on d.id = l.draft_id
   left join rd on rd.draft_id = d.id
@@ -810,7 +819,7 @@ AS $function$
     f.sent_at, null, null, null, null, null, null, null, true,
     null, null, null, null, null, null, null, null, null, null, q.sent_at, 'email', null, q.outcome, null, null, null, null,
     -- 20261116220000 : le numéro du devis (« Relance du devis n° 2026-001 : est-elle partie ? »).
-    'relance_devis', q.id, null::text[], nullif(btrim(q.number), ''), null::timestamptz, null::integer, null::uuid, null::boolean
+    'relance_devis', q.id, null::text[], nullif(btrim(q.number), ''), null::timestamptz, null::integer, null::uuid, null::boolean, null::integer, null::date
   from public.follow_ups f
   join public.quotes q on q.id = f.quote_id
   join entreprises e on e.id = q.company_id
