@@ -1,0 +1,139 @@
+import { Mail, MessageCircle, Phone } from "lucide-react";
+import { longDateTime } from "@/lib/format";
+import { Bouton, BoutonLien } from "@/kit/bouton";
+
+// Répondre à la question d'un client (décision du patron du 17.11.2026 : « Oui, allume-le », interrupteur éteint par défaut).
+// Vues sans action du serveur, rendues aussi sans navigateur (tests) : l'e-mail tel qu'il partira, et la question avec ce
+// qu'on peut en faire selon que l'envoi est allumé ou non.
+
+/** Repère posé par la page serveur à la place de la réponse dans le modèle (emailDeReponse) ; l'écran y met ce qui est tapé. */
+export const ICI_LA_REPONSE = "⁣réponse⁣";
+
+export type EtatDesReponses = { sorte: "allume"; de: string; a: string } | { sorte: "eteint"; pourquoi: string };
+
+/** Allumé seulement quand tout y est : l'interrupteur, la boîte d'envoi de l'entreprise, un e-mail du client. Sinon, pourquoi. */
+export function etatDesReponses(o: { ouvertes: boolean; expediteur: string | null; entreprise: string; email: string }): EtatDesReponses {
+  if (!o.ouvertes) return { sorte: "eteint", pourquoi: "La réponse par e-mail depuis l'application n'est pas allumée : répondez depuis votre messagerie, ou appelez le client." };
+  if (!o.expediteur) return { sorte: "eteint", pourquoi: `L'envoi par e-mail n'est pas réglé pour ${o.entreprise} : répondez depuis votre messagerie, ou appelez le client.` };
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(o.email.trim())) return { sorte: "eteint", pourquoi: "Le client n'a pas d'e-mail connu : appelez-le." };
+  return { sorte: "allume", de: o.expediteur, a: o.email.trim() };
+}
+
+/** L'e-mail tel qu'il partira : l'objet et le modèle du serveur (emailDeReponse), la réponse tapée à sa place. */
+export function emailTelQuIlPartira(apercu: { objet: string; modele: string }, reponse: string) {
+  return { objet: apercu.objet, corps: apercu.modele.replace(ICI_LA_REPONSE, reponse.trim() || "…") };
+}
+
+/** De quelle adresse, à qui, l'objet, et le texte entier : rien d'autre ne part. */
+export function ApercuReponse({ de, a, objet, corps }: { de: string; a: string; objet: string; corps: string }) {
+  return (
+    <div className="rounded-tuile bg-carte-2 px-4 py-3 text-second">
+      <p className="font-bold text-encre-2">L&apos;e-mail tel qu&apos;il partira</p>
+      <dl className="mt-1.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5">
+        <dt className="text-encre-2">De</dt>
+        <dd className="[overflow-wrap:anywhere]">{de}</dd>
+        <dt className="text-encre-2">À</dt>
+        <dd className="[overflow-wrap:anywhere]">{a}</dd>
+        <dt className="text-encre-2">Objet</dt>
+        <dd className="font-semibold [overflow-wrap:anywhere]">{objet}</dd>
+      </dl>
+      <p className="mt-2 border-t border-filet pt-2 text-courant whitespace-pre-line [overflow-wrap:anywhere]">{corps}</p>
+    </div>
+  );
+}
+
+export type QuestionAffichee = {
+  sorte: string;
+  texte: string;
+  le: string;
+  traitee: boolean;
+  reponse: { texte: string; partie: boolean; enSuspens: boolean } | null;
+  /** Objet et modèle de l'e-mail de réponse (serveur) ; null pour une demande qui ne se répond pas ici. */
+  apercu: { objet: string; modele: string } | null;
+};
+
+/** Une question du client et ce qu'on en fait. Une réponse partie se lit telle quelle et ne se modifie plus. */
+export function VueQuestion({
+  m,
+  etat,
+  email,
+  telephone,
+  enCours,
+  onRepondre,
+  onTraitee,
+  onConfirmer,
+}: {
+  m: QuestionAffichee;
+  etat: EtatDesReponses;
+  email: string;
+  telephone: string;
+  enCours: boolean;
+  onRepondre: () => void;
+  onTraitee: () => void;
+  onConfirmer: () => void;
+}) {
+  const tel = telephone.replace(/[^\d+]/g, "");
+  const question = m.sorte === "question";
+  const repondable = question && !m.reponse?.partie && !m.reponse?.enSuspens;
+  const objet = m.apercu?.objet ?? "Votre question sur le devis";
+  return (
+    <div className="mt-2 rounded-tuile bg-carte-2 px-3.5 py-2.5 text-courant">
+      <p className="text-second text-encre-2">
+        {m.sorte === "nouvelle_version" ? "Demande une nouvelle version" : "Question"}, le {longDateTime(m.le)}
+        {m.traitee ? " · traitée" : ""}
+      </p>
+      <p className="mt-0.5 [overflow-wrap:anywhere] whitespace-pre-line">« {m.texte} »</p>
+      {m.reponse?.partie && (
+        <div className="mt-2 rounded-tuile bg-carte px-3 py-2">
+          <p className="text-second font-bold text-action-texte">Votre réponse est partie</p>
+          <p className="mt-0.5 whitespace-pre-line [overflow-wrap:anywhere]">{m.reponse.texte}</p>
+        </div>
+      )}
+      {m.reponse?.enSuspens && (
+        <div className="mt-2 rounded-tuile bg-presse-fond px-3 py-2 text-presse">
+          <p className="font-bold">Est-elle partie ?</p>
+          <p className="text-second">L&apos;envoi de votre réponse n&apos;a pas été confirmé : regardez dans les messages envoyés de l&apos;entreprise.</p>
+          <Bouton taille="compacte" className="mt-2" enCours={enCours} onClick={onConfirmer}>
+            Oui, elle est partie
+          </Bouton>
+        </div>
+      )}
+      {m.reponse && !m.reponse.partie && !m.reponse.enSuspens && (
+        <p className="mt-1.5 text-second text-encre-2">
+          Votre réponse est gardée : « {m.reponse.texte.slice(0, 120)}
+          {m.reponse.texte.length > 120 ? "…" : ""} »
+        </p>
+      )}
+      {!m.traitee && (
+        <>
+          {etat.sorte === "eteint" && repondable && <p className="mt-2 text-second text-encre-2">{etat.pourquoi}</p>}
+          <div className="mt-2.5 flex flex-wrap gap-2">
+            {repondable && etat.sorte === "allume" && (
+              <Bouton taille="compacte" icone={MessageCircle} onClick={onRepondre}>
+                Répondre
+              </Bouton>
+            )}
+            {repondable && etat.sorte === "eteint" && email.trim() && (
+              <BoutonLien
+                href={`mailto:${email.trim()}?subject=${encodeURIComponent(objet)}&body=${encodeURIComponent(m.reponse?.texte ?? "")}`}
+                icone={Mail}
+                variante="secondaire"
+                taille="compacte"
+              >
+                Répondre par ma messagerie
+              </BoutonLien>
+            )}
+            {tel && (
+              <BoutonLien href={`tel:${tel}`} icone={Phone} variante="secondaire" taille="compacte">
+                L&apos;appeler
+              </BoutonLien>
+            )}
+            <Bouton taille="compacte" variante="discret" enCours={enCours} onClick={onTraitee}>
+              Question traitée
+            </Bouton>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

@@ -1,6 +1,6 @@
 "use client";
 
-import { CircleAlert, Copy, Eye, FileDown, PenLine, Mail, MessageCircle, Phone, Printer, Repeat, Send, Share2 } from "lucide-react";
+import { CircleAlert, Copy, Eye, FileDown, PenLine, MessageCircle, Printer, Repeat, Send, Share2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { remettreLeDevisEnCours, abandonnerLEnvoi, abandonnerUnDevisEnvoye, redonnerLeLien, confirmerLaReponse, marquerQuestionTraitee, preparerLaReponse, repondreAuClient, annulerLAbandonDuDevis, confirmerLEnvoi, donnerLePrix, faireUneOption, renvoyerLeDevis, retirerLePoste } from "@/app/(app)/_devis/actions";
@@ -14,6 +14,7 @@ import { useMessage } from "@/kit/message";
 import { Panneau } from "@/kit/panneau";
 import { lu, quantiteEnClair, type Poste } from "./postes";
 import type { Executer } from "./pour-ce-devis";
+import { ApercuReponse, emailTelQuIlPartira, etatDesReponses, VueQuestion, type EtatDesReponses } from "./reponse-vue";
 import { ChoixDeLaManiere, DateDuDepart, FormulaireEmail, PiedEmail, VueEnSuspens } from "./envoi-vues";
 import { texteDuLien } from "@/quotes/etat-devis";
 import type { DevisServeur, EnvoiServeur } from "./types";
@@ -384,21 +385,22 @@ export function BandeauEnSuspens({ quoteId, enSuspens, apres }: { quoteId: strin
 
 const CANAUX: Record<string, string> = { email: "par e-mail", lien: "par un lien", main_propre: "en main propre" };
 
-/** « Chez le client » : parti, ouvert, ses questions, la relance. */
 /**
- * Une question du client (lot 5, troisième vague) : son texte, et ce qu'on en fait : « Répondre » (la réponse est gardée ; elle
- * part par e-mail seulement quand le patron a ouvert cet envoi), « Question traitée » (répondue autrement), ou appeler.
+ * Une question du client (décision du patron du 17.11.2026). Envoi allumé (interrupteur, boîte de l'entreprise, e-mail du
+ * client) : « Répondre » ouvre la réponse, montre l'e-mail tel qu'il partira, puis « Envoyer la réponse » demande une
+ * confirmation ; un seul e-mail part. Éteint : « Répondre par ma messagerie », « L'appeler », « Question traitée », et pourquoi.
  */
-function Question({ m, email, telephone, ouvertes }: { m: EnvoiServeur["messages"][number]; email: string; telephone: string; ouvertes: boolean }) {
+function Question({ m, etat, email, telephone }: { m: EnvoiServeur["messages"][number]; etat: EtatDesReponses; email: string; telephone: string }) {
   const router = useRouter();
   const montrer = useMessage();
   const [ouvert, setOuvert] = useState(false);
   const [texte, setTexte] = useState(m.reponse?.texte ?? "");
+  const [confirmation, setConfirmation] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
   const [enCours, demarrer] = useTransition();
-  const tel = (m.telephone || telephone).replace(/[^\d+]/g, "");
   const fini = (message: string) => {
     setOuvert(false);
+    setConfirmation(false);
     montrer(message);
     router.refresh();
   };
@@ -410,7 +412,10 @@ function Question({ m, email, telephone, ouvertes }: { m: EnvoiServeur["messages
       if (!envoyer) return fini(r.message ?? "Réponse gardée.");
       const id = r.replyId;
       const e = await auReseau(() => repondreAuClient(id), SANS_RESEAU_ENVOI);
-      if (e.error) return setErreur(e.error);
+      if (e.error) {
+        setConfirmation(false);
+        return setErreur(e.error);
+      }
       fini(e.message ?? "Réponse envoyée.");
     });
   }
@@ -430,81 +435,65 @@ function Question({ m, email, telephone, ouvertes }: { m: EnvoiServeur["messages
       fini(r.message ?? "C'est noté.");
     });
   }
+  const apercu = etat.sorte === "allume" && m.apercu ? { de: etat.de, a: etat.a, ...emailTelQuIlPartira(m.apercu, texte) } : null;
   return (
-    <div className="mt-2 rounded-tuile bg-carte-2 px-3.5 py-2.5 text-courant">
-      <p className="text-second text-encre-2">
-        {m.sorte === "nouvelle_version" ? "Demande une nouvelle version" : "Question"}, le {longDateTime(m.le)}
-        {m.traitee ? " · traitée" : ""}
-      </p>
-      <p className="mt-0.5 [overflow-wrap:anywhere] whitespace-pre-line">« {m.texte} »</p>
-      {m.reponse && (
-        <p className="mt-1.5 text-second text-encre-2">
-          {m.reponse.partie ? "Votre réponse est partie" : m.reponse.enSuspens ? "Votre réponse : envoi pas confirmé" : "Votre réponse est gardée"} : « {m.reponse.texte.slice(0, 120)}
-          {m.reponse.texte.length > 120 ? "…" : ""} »
-        </p>
-      )}
-      {!m.traitee && (
-        <div className="mt-2.5 flex flex-wrap gap-2">
-          {m.sorte === "question" && !m.reponse?.partie && !m.reponse?.enSuspens && (
-            <Bouton taille="compacte" icone={MessageCircle} onClick={() => setOuvert(true)}>
-              Répondre
-            </Bouton>
-          )}
-          {m.reponse?.enSuspens && (
-            <Bouton taille="compacte" enCours={enCours} onClick={confirmer}>
-              Oui, elle est partie
-            </Bouton>
-          )}
-          {tel && (
-            <BoutonLien href={`tel:${tel}`} icone={Phone} variante="secondaire" taille="compacte">
-              Appeler
-            </BoutonLien>
-          )}
-          <Bouton taille="compacte" variante="discret" enCours={enCours} onClick={traitee}>
-            Question traitée
-          </Bouton>
-        </div>
-      )}
-      <Panneau
-        ouvert={ouvert}
-        onFermer={() => setOuvert(false)}
-        verrouille={enCours}
-        titre="Répondre au client"
-        intro={ouvertes ? (email ? `Part par e-mail à ${email}, après votre appui.` : "Le client n'a pas d'e-mail connu : appelez-le.") : "L'envoi par e-mail des réponses attend votre accord : votre réponse est gardée ici. Pour l'instant, appelez le client ou répondez depuis votre messagerie."}
-      >
-        <div className="flex flex-col gap-3">
-          <p className="rounded-tuile bg-carte-2 px-4 py-3 text-second">« {m.texte} »</p>
-          <ZoneTexte label="Votre réponse" value={texte} maxLength={5000} onChange={(e) => setTexte(e.target.value)} data-autofocus />
-          {erreur && <p role="alert" className="text-second font-semibold text-erreur">{erreur}</p>}
-          {ouvertes && email ? (
-            <>
-              <Bouton large icone={Send} enCours={enCours} disabled={!texte.trim()} onClick={() => garder(true)}>
-                Envoyer la réponse
-              </Bouton>
-              <Bouton large variante="secondaire" disabled={enCours || !texte.trim()} onClick={() => garder(false)}>
-                La garder pour plus tard
-              </Bouton>
-            </>
-          ) : (
-            <>
-              <Bouton large enCours={enCours} disabled={!texte.trim()} onClick={() => garder(false)}>
-                Garder la réponse
-              </Bouton>
-              {email && (
-                <BoutonLien
-                  href={`mailto:${email}?subject=${encodeURIComponent("Votre question sur le devis")}&body=${encodeURIComponent(texte)}`}
-                  variante="secondaire"
-                  icone={Mail}
-                  large
-                >
-                  L&apos;écrire dans ma messagerie
-                </BoutonLien>
+    <>
+      <VueQuestion m={m} etat={etat} email={email} telephone={m.telephone || telephone} enCours={enCours} onRepondre={() => setOuvert(true)} onTraitee={traitee} onConfirmer={confirmer} />
+      {apercu && (
+        <Panneau
+          ouvert={ouvert}
+          onFermer={() => {
+            setOuvert(false);
+            setConfirmation(false);
+          }}
+          verrouille={enCours}
+          titre="Répondre au client"
+          intro={`Part de ${apercu.de} à ${apercu.a}, seulement après votre confirmation.`}
+          pied={
+            <div className="flex flex-col gap-2">
+              {erreur && (
+                <p role="alert" className="text-second font-semibold text-erreur">
+                  {erreur}
+                </p>
               )}
-            </>
-          )}
-        </div>
-      </Panneau>
-    </div>
+              {confirmation ? (
+                <>
+                  <p className="text-courant font-semibold">Envoyer cette réponse à {apercu.a} ?</p>
+                  <Bouton large icone={Send} enCours={enCours} onClick={() => garder(true)}>
+                    Oui, envoyer la réponse
+                  </Bouton>
+                  <Bouton large variante="secondaire" disabled={enCours} onClick={() => setConfirmation(false)}>
+                    Pas encore
+                  </Bouton>
+                </>
+              ) : (
+                <>
+                  <Bouton large icone={Send} disabled={!texte.trim() || enCours} onClick={() => setConfirmation(true)}>
+                    Envoyer la réponse
+                  </Bouton>
+                  <Bouton large variante="secondaire" disabled={enCours || !texte.trim()} onClick={() => garder(false)}>
+                    La garder pour plus tard
+                  </Bouton>
+                </>
+              )}
+              <p className="text-center text-second text-encre-2">Un seul e-mail part, même si vous touchez deux fois.</p>
+            </div>
+          }
+        >
+          <div className="flex flex-col gap-3">
+            <ZoneTexte
+              label="Votre réponse"
+              value={texte}
+              maxLength={5000}
+              readOnly={confirmation}
+              onChange={(e) => setTexte(e.target.value)}
+              data-autofocus
+            />
+            <ApercuReponse {...apercu} />
+          </div>
+        </Panneau>
+      )}
+    </>
   );
 }
 
@@ -580,7 +569,7 @@ export function CarteChezLeClient({
         <div className="border-t border-filet px-[18px] pt-3 pb-3">
           <p className="text-courant font-bold">{questions.length === 1 ? "Sa question" : `Ses ${questions.length} messages`}</p>
           {questions.slice(0, 3).map((m) => (
-            <Question key={m.id} m={m} email={email} telephone={telephone} ouvertes={envoi.reponsesOuvertes} />
+            <Question key={m.id} m={m} email={email} telephone={telephone} etat={etatDesReponses({ ouvertes: envoi.reponsesOuvertes, expediteur: envoi.expediteur, entreprise: devis.entreprise, email })} />
           ))}
         </div>
       )}

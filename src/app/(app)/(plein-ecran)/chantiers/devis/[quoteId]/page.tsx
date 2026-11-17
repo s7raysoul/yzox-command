@@ -9,6 +9,8 @@ import { QUOTE_STALE_MS } from "@/quotes/limits";
 import { readPositions } from "@/quotes/positions";
 import { pickQuoteSite } from "@/quotes/site";
 import { empreinteDesPostes } from "@/quotes/empreinte";
+import { signatureBlock } from "@/offers/emails";
+import { ICI_LA_REPONSE } from "./reponse-vue";
 import { cleDeLEcran } from "./cle";
 import { EcranDevis } from "./ecran-devis";
 import type { DevisServeur, EnvoiServeur } from "./types";
@@ -20,7 +22,7 @@ import { etatDuDevis } from "@/quotes/par-etat";
 import { todayZurich } from "@/lib/format";
 import { signerMatches } from "@/quotes/presign";
 import { quoteSendPending } from "@/quotes/send";
-import { reponsesOuvertes } from "@/quotes/reponses";
+import { reponsesOuvertes, emailDeReponse } from "@/quotes/reponses";
 
 // La page d'un devis (lot 5, maquette écrans 11, 14 à 16) : plein écran, sous Chantiers. Lue avec la session de l'équipe (RLS).
 
@@ -172,6 +174,14 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
         telephone: m.phone,
         traitee: m.handled_at !== null,
         reponse: r ? { id: r.id, texte: r.body, partie: r.status === "envoye" && r.send_error === null, enSuspens: r.status === "envoye" && r.send_error === ENVOI_EN_COURS } : null,
+        // L'e-mail tel qu'il partira, par la même fonction que l'envoi (emailDeReponse) : l'écran met la réponse tapée à sa place.
+        apercu:
+          m.kind === "question" && m.body && entreprise
+            ? (() => {
+                const e = emailDeReponse({ number: q.number, question: m.body, poseeLe: m.created_at, reponse: ICI_LA_REPONSE, signature: signatureBlock(entreprise) });
+                return { objet: e.subject, modele: e.text };
+              })()
+            : null,
       };
     }),
     reponsesOuvertes: reponsesOuvertes(),
