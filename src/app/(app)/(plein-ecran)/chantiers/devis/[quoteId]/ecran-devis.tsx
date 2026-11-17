@@ -467,9 +467,22 @@ export function EcranDevis({
 
   // L'envoi reprend après le prix manquant : une fois la version écrite par le geste relue (postes à jour), sans retoucher
   // « Envoyer au client ». Un autre prix manquant rouvre sa feuille ; sinon la manière d'envoyer.
+  // En deux temps (vu au navigateur) : la relecture (relire) pose les postes relus dans ce même tour, ils ne sont dans
+  // `postes` qu'au rendu suivant ; parti tout de suite, l'envoi lisait encore le poste sans prix et ouvrait une feuille vide.
+  const [aReprendre, setAReprendre] = useState(false);
+  // Sans liste : relu à chaque rendu, que la page relue arrive avant ou après la fin du geste.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!repriseDeLEnvoi({ avantLeGeste: repriseApres.current, versionLue: devis.version, versionEcran: enr.version })) return;
     repriseApres.current = null;
+    setAReprendre(true);
+  });
+  // Une seule reprise par geste, au rendu qui a les postes relus.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!aReprendre) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- remis à zéro une fois, juste avant l'envoi
+    setAReprendre(false);
     envoyer();
   });
 

@@ -419,7 +419,10 @@ test("prix manquant réglé : l'envoi reprend de lui-même une fois le devis rel
   assert.equal(repriseDeLEnvoi({ avantLeGeste: null, versionLue: 9, versionEcran: 9 }), false);
   // Le geste vient de la feuille du prix manquant ; l'envoi repasse par envoyer() (prix, puis la manière, puis la confirmation).
   assert.match(ecran, /apres=\{\(message\) => \{\n[^\n]*\n\s*repriseApres\.current = enr\.version;\n\s*apres\(message\);/);
-  assert.match(ecran, /repriseApres\.current = null;\n\s*envoyer\(\);/);
+  // En deux temps (vu au navigateur) : parti dans le rendu de la relecture, l'envoi lisait encore les postes d'avant le geste
+  // (le poste sans prix) et ouvrait une feuille vide ; il part au rendu suivant, une seule fois.
+  assert.match(ecran, /repriseApres\.current = null;\n\s*setAReprendre\(true\);/);
+  assert.match(ecran, /if \(!aReprendre\) return;\n(?:\s*\/\/[^\n]*\n)?\s*setAReprendre\(false\);\n\s*envoyer\(\);/);
 });
 
 test("renvoyer après une correction : la manière du dernier envoi est proposée d'office, « Autre manière » ramène au choix", async () => {
