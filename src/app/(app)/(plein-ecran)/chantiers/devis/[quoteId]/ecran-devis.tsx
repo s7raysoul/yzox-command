@@ -24,7 +24,7 @@ import { nomDuClient } from "@/quotes/ecriture";
 import { lienTelephone, MOT_CORRIGE, motEnvoiAConfirmer, MOTS_ETAT, phrasePerdu, remarqueLisible } from "@/quotes/etat-devis";
 import type { EtatDuDevis as EtatDevis } from "@/quotes/par-etat";
 import { enregistrerLeDevis } from "./actions";
-import { LECTURE_EN_COURS } from "./cle";
+import { LECTURE_EN_COURS, retourDuDevis } from "./cle";
 import { doitRelire, Enregistreur, type EtatEnregistrement } from "./enregistreur";
 import { depuisLaProposition, remplirLEmail, type Proposition, type SaisieEmail } from "./email-propose";
 import { PanneauPoste } from "./panneau-poste";
@@ -66,7 +66,20 @@ function RailDevis({ etat }: { etat: EtatDevis }) {
   );
 }
 
-export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { devis: DevisServeur; envoi: EnvoiServeur; nouveau: boolean; ouvrirRelance?: boolean }) {
+export function EcranDevis({
+  devis,
+  envoi,
+  nouveau,
+  ouvrirRelance = false,
+  depuis = null,
+}: {
+  devis: DevisServeur;
+  envoi: EnvoiServeur;
+  nouveau: boolean;
+  ouvrirRelance?: boolean;
+  /** D'où l'on vient (lienDuDevis(id, depuis)) : le rond retour y ramène. */
+  depuis?: string | null;
+}) {
   const router = useRouter();
   const montrer = useMessage();
   // L'état vient du serveur (la règle unique des devis, par-etat.ts) : la page ne le recalcule pas.
@@ -386,7 +399,7 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
   const ouvertPoste = ouvert ? postes.find((p) => p.cle === ouvert.cle) ?? null : null;
   const rangOuvert = ouvertPoste ? postes.indexOf(ouvertPoste) + 1 : 0;
   const enregistreTout = enregistrement.sorte === "enregistre" && aEnregistrer(postes, client, titre).photo === photo;
-  const retour = devis.projet ? { href: `/chantiers/${devis.projet.id}`, label: devis.projet.titre, arriere: true } : { href: "/chantiers?etape=devis", label: "Devis", arriere: true };
+  const retour = retourDuDevis(depuis, devis.projet);
 
   const phrase = (() => {
     if (devis.status === "processing") return LECTURE_EN_COURS;
@@ -446,7 +459,7 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
             if (r.error) return setRefusRelance({ texte: r.error, telephone: r.telephone ?? client.telephone.trim() ?? null });
             montrer(r.message ?? "La relance est prête : relisez-la avant de l'envoyer.", { suivre: true });
             // La page relue l'ouvre aussitôt (?relance=1).
-            router.replace(`/chantiers/devis/${devis.id}?relance=1`);
+            router.replace(`/chantiers/devis/${devis.id}?relance=1${depuis ? `&depuis=${encodeURIComponent(depuis)}` : ""}`);
             router.refresh();
           });
         }}

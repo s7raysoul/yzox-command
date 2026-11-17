@@ -184,3 +184,15 @@ test("signé sur papier : « Signé sur papier le … », verrouillé, « En fai
   assert.match(suivi, /min=\{devis\.creeLe\} max=\{aujourdhui\}/);
   assert.match(suivi, /noterLeSuivi\(devis\.id, patch\)/);
 });
+
+test("le rond retour d'un devis ramène d'où l'on vient (recherche rapide, Aujourd'hui, À valider, Suivi), sinon au chantier", async () => {
+  const { retourDuDevis } = await import("./cle");
+  const projet = { id: "p1", titre: "Bex, VD" };
+  assert.deepEqual(retourDuDevis("recherche", projet), { href: "/chercher", label: "la recherche", arriere: true, marque: "recherche:retour" });
+  assert.equal(retourDuDevis("accueil", projet).href, "/");
+  assert.equal(retourDuDevis("a-valider", null).href, "/a-valider");
+  assert.equal(retourDuDevis("suivi", null).href, "/suivi");
+  assert.equal(retourDuDevis(null, projet).href, "/chantiers/p1");
+  assert.equal(retourDuDevis("inconnu", null).href, "/chantiers?etape=devis");
+  assert.match(ecran, /const retour = retourDuDevis\(depuis, devis\.projet\);/);
+});
