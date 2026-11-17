@@ -14,6 +14,7 @@ export const SANS_NOUVELLES =
 /** La politesse quand la première lettre n'en a pas de reconnaissable. */
 export const POLITESSE_D_USAGE = "Nous vous prions d'agréer, Madame, Monsieur, nos salutations distinguées.";
 export const TROU_DATE = "[à compléter : date de la première lettre]";
+/** Le passage ne remplace que le nom de la commune : « à » reste devant (« votre projet à [à compléter : …] »). */
 export const TROU_COMMUNE = "[à compléter : commune du projet]";
 
 const POLITESSE = /(veuillez|recevez|agr[ée]er|salutations|considération|sentiments)/i;
@@ -58,7 +59,7 @@ export function politesseDeLaLettre(lettre: string): string {
  */
 export function deuxiemeLettre(premiere: { texte: string; partieLe: string | null }, commune: string | null, aujourdhui: Date): { objet: string | null; texte: string } {
   const le = dateEnLettres(premiere.partieLe, aujourdhui) ?? TROU_DATE;
-  const ou = aLaCommune(commune) ?? TROU_COMMUNE;
+  const ou = aLaCommune(commune) ?? `à ${TROU_COMMUNE}`;
   const texte = ["Madame, Monsieur,", `Nous vous avons écrit le ${le} au sujet de votre projet ${ou}. ${SANS_NOUVELLES}`, politesseDeLaLettre(premiere.texte)].join("\n\n");
   return { objet: objetDeLaLettre(premiere.texte), texte };
 }
@@ -77,4 +78,12 @@ export function prochaineRelanceProposee(aujourdhui: string): string {
   if (jour === 6) d.setUTCDate(d.getUTCDate() + 2);
   if (jour === 0) d.setUTCDate(d.getUTCDate() + 1);
   return d.toISOString().slice(0, 10);
+}
+
+/**
+ * Le passage de la commune complété par le patron (« à [à compléter : commune du projet] » devenu « à Le Mont-sur-Lausanne ») :
+ * « à Le » devient « au », « à Les » devient « aux », dans la phrase du modèle seulement (« votre projet à … »).
+ */
+export function contracterLaCommune(texte: string): string {
+  return texte.replace(/(votre projet )à Les (?=\S)/g, "$1aux ").replace(/(votre projet )à Le (?=\S)/g, "$1au ");
 }

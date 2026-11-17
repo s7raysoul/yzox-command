@@ -67,7 +67,7 @@ test("deuxième lettre : rien d'inventé — un morceau qui manque devient « [�
   assert.equal(POLITESSE_D_USAGE, "Nous vous prions d'agréer, Madame, Monsieur, nos salutations distinguées.");
   const sans = deuxiemeLettre({ texte: "Madame, Monsieur,\n\n(Essai) Une lettre sans politesse.", partieLe: null }, "  ", LE_17);
   assert.equal(sans.objet, null);
-  assert.equal(sans.texte, `Madame, Monsieur,\n\nNous vous avons écrit le ${TROU_DATE} au sujet de votre projet ${TROU_COMMUNE}. ${SANS_NOUVELLES}\n\n${POLITESSE_D_USAGE}`);
+  assert.equal(sans.texte, `Madame, Monsieur,\n\nNous vous avons écrit le ${TROU_DATE} au sujet de votre projet à ${TROU_COMMUNE}. ${SANS_NOUVELLES}\n\n${POLITESSE_D_USAGE}`);
   assert.equal(texteAImprimer(sans), sans.texte, "sans objet : pas de ligne « Objet : »");
   // Une lettre écrite d'un seul tenant (sans retour) : son objet et sa politesse se retrouvent quand même.
   const seul = deuxiemeLettre({ texte: PREMIERE.replace(/\n+/g, " "), partieLe: "2026-11-05T09:00:00Z" }, "Cully", LE_17);
@@ -234,4 +234,19 @@ test("un refus arrivé sans code (la passerelle locale : « Something went wrong
   // Rien de connu : la phrase générique, jamais le message brut.
   const rien = fauxClient({ lettre: LETTRE, relances: [], rpc: () => brouille });
   assert.deepEqual(await preparerDeuxiemeLettre(rien as never, "d1", LE_17), { error: "Enregistrement impossible : réessayez." });
+});
+
+test("relecture finale, point 9 : la commune qui manque — le passage ne remplace que le nom, « à » reste ; « au », « aux » une fois complétée", async () => {
+  const { contracterLaCommune } = await import("./relance-postale");
+  const sans = deuxiemeLettre({ texte: PREMIERE, partieLe: "2026-11-05T09:00:00Z" }, null, LE_17);
+  assert.ok(sans.texte.includes(`au sujet de votre projet à ${TROU_COMMUNE}. `));
+  const complete = (nom: string) => contracterLaCommune(sans.texte.replace(TROU_COMMUNE, nom));
+  assert.ok(complete("Cully").includes("votre projet à Cully."));
+  assert.ok(complete("Le Mont-sur-Lausanne").includes("votre projet au Mont-sur-Lausanne."));
+  assert.ok(complete("Les Bioux").includes("votre projet aux Bioux."));
+  assert.ok(complete("La Tour-de-Peilz").includes("votre projet à La Tour-de-Peilz."));
+  // Enregistrée telle que le patron l'a complétée : la contraction faite avant d'aller à la base.
+  const m = fauxClient({ rpc: () => ({ data: { id: "r1", imprimee_le: null }, error: null }) });
+  await modifierRelancePostale(m as never, "r1", { texte: sans.texte.replace(TROU_COMMUNE, "Le Mont-sur-Lausanne") });
+  assert.ok(String((m.appels[0].args.p_modifs as { texte: string }).texte).includes("votre projet au Mont-sur-Lausanne."));
 });

@@ -4,7 +4,7 @@ import { avecLaCivilite } from "@/contacts/mise-en-page";
 import { todayZurich } from "@/lib/format";
 import { refusDesCrochets } from "./crochets";
 import type { LettreAImprimer, SocieteDeLaLettre } from "./courrier-pdf";
-import { deuxiemeLettre, prochaineRelanceProposee, texteAImprimer } from "./relance-postale";
+import { contracterLaCommune, deuxiemeLettre, prochaineRelanceProposee, texteAImprimer } from "./relance-postale";
 
 // La deuxième lettre par la poste, côté serveur : la table relances_postales et ses fonctions (migration 20261117330000, branche
 // relance-postale de l'agent de la base ; formes-base.md § 15, noms arrêtés). Tout passe par la session (l'équipe) : la base écrit, refuse et date ; le code n'écrit jamais la table.
@@ -164,6 +164,8 @@ export async function modifierRelancePostale(supabase: Client, relanceId: string
   }
   if (Object.keys(propres).length === 0) return { error: "Rien à enregistrer." };
   if ("texte" in propres && !propres.texte.trim()) return { error: "Le texte de la lettre ne peut pas être vide." };
+  // La commune tapée à la place du passage : « à Le Mont… » devient « au Mont… » (« aux » pour « Les »).
+  if ("texte" in propres) propres.texte = contracterLaCommune(propres.texte);
   const { data, error } = await supabase.rpc("relance_postale_modifier", { p_relance: relanceId, p_modifs: propres });
   if (error) return { error: await refusDe(supabase, error, relanceId, POSTEE_NE_CHANGE_PLUS) };
   return { imprimeeLe: ((data as { imprimee_le?: string | null } | null)?.imprimee_le ?? null) };
