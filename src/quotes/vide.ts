@@ -27,6 +27,16 @@ export type DevisVide = {
   auCarnet?: boolean;
 };
 
+/**
+ * « Partir des plans » dont la préparation a échoué : le devis qui venait de naître (vide, jamais envoyé, de cet utilisateur)
+ * est supprimé, et la fiche du carnet créée pour lui. Son numéro reste pris (le compteur ne revient pas en arrière).
+ */
+export async function supprimerDevisNe(supabase: SupabaseClient<Database>, quoteId: string, ficheCreee?: string) {
+  const { error } = await supabase.from("quotes").delete().eq("id", quoteId).eq("status", "done").is("sent_at", null).eq("total", 0);
+  if (error) console.error(`Devis ${quoteId} né pour des plans dont la préparation a échoué : non supprimé`, error.message);
+  else if (ficheCreee) await retirerFicheCreee(supabase, ficheCreee);
+}
+
 /** Le dossier de plans est déjà tenu par un autre devis. */
 export const DOSSIER_DEJA_PRIS = "Ces plans sont déjà pris par un autre devis : rien de nouveau n'est créé.";
 
@@ -44,7 +54,7 @@ export async function creerDevisVide(
   userId: string,
   input: DevisVide,
   depot?: { plansFolder: string; groupId: string },
-): Promise<{ error: string; dejaPris?: boolean } | { quoteId: string; companyId: string; projectId: string | null }> {
+): Promise<{ error: string; dejaPris?: boolean } | { quoteId: string; companyId: string; projectId: string | null; ficheCreee?: string }> {
   const companyId = texte(input?.companyId);
   if (!UUID_RE.test(companyId)) return { error: "Choisissez l'entreprise qui fait le devis." };
   // Client du carnet, choisi ou à poser : préparé ici sans rien écrire ; la fiche à poser ne l'est qu'après les contrôles,
@@ -110,5 +120,5 @@ export async function creerDevisVide(
     if (depot && error?.code === "23505" && (error.message ?? "").includes("quotes_plans_folder_key")) return { error: DOSSIER_DEJA_PRIS, dejaPris: true };
     return { error: "Création du devis impossible. Réessayez." };
   }
-  return { quoteId: quote.id, companyId, projectId: project ? project.id : null };
+  return { quoteId: quote.id, companyId, projectId: project ? project.id : null, ...(pose?.cree ? { ficheCreee: pose.clientId } : {}) };
 }

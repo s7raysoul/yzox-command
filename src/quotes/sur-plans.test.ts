@@ -49,6 +49,11 @@ function monde({ premiereEchoue = false, creationRatee = [] as string[], deja = 
       quotes.push({ id, number: `2026-${String(++numero).padStart(3, "0")}`, companyId, plans_folder: dossier, group_id: depotDuDossier(folder)!, status: "done" });
       return { quoteId: id, companyId };
     },
+    annuler: async (quoteId) => {
+      gestes.push(`supprimer ${quoteId}`);
+      const i = quotes.findIndex((q) => q.id === quoteId);
+      if (i >= 0) quotes.splice(i, 1);
+    },
     relire: async () => ({ version: 0, clientId: "k1" }),
     joindre: async (quoteId, _v, dossier) => {
       gestes.push(`lire ${quoteId}`);
@@ -145,13 +150,67 @@ test("la première création ratée : aucun devis, aucune copie, les plans dépo
   assert.equal(second.stockage.has("plans/c2/copie-1"), false);
 });
 
-test("préparation refusée (plans illisibles), ou vérification du dépôt impossible : rien n'est créé", async () => {
+test("la préparation qui échoue : le devis né pour la réserver disparaît, les plans aussi, rien n'est copié ni lu", async () => {
   const m = monde();
   const prepare = { ...m.acces(), preparer: async () => ({ error: "Plan illisible (Essai)." }) };
-  assert.deepEqual(await creerLesDevisSurPlans([C1], DEPOSE, undefined, prepare), { error: "Plan illisible (Essai)." });
+  assert.deepEqual(await creerLesDevisSurPlans([C1, "c2"], DEPOSE, undefined, prepare), { error: "Plan illisible (Essai)." });
+  assert.deepEqual(m.quotes, []);
+  assert.deepEqual(m.gestes, [`créer ${C1}`, `supprimer q1-${C1}`, `retirer ${DEPOSE}`]);
+  assert.equal(m.stockage.has(DEPOSE), false);
+  // La vérification du dépôt impossible : rien n'est créé.
   const aveugle = { ...m.acces(), dejaServi: async () => null };
   assert.deepEqual(await creerLesDevisSurPlans([C1], DEPOSE, undefined, aveugle), { error: DEPOT_ILLISIBLE });
   assert.deepEqual(m.quotes, []);
+});
+
+test("une coupure pendant la préparation (le plan du SITN est long) : la lecture de l'écran trouve déjà le devis, jamais « aucun »", async () => {
+  const m = monde();
+  let pendant: DevisDuDepot[] | null = null;
+  let finir!: () => void;
+  const lente = new Promise<void>((r) => (finir = r));
+  const acces = {
+    ...m.acces(),
+    preparer: async () => {
+      // L'écran relit le dépôt pendant que le serveur prépare encore.
+      pendant = await m.acces().dejaServi();
+      await lente;
+      return {};
+    },
+  };
+  const creation = creerLesDevisSurPlans([C1], DEPOSE, undefined, acces);
+  while (pendant === null) await tick();
+  assert.equal((pendant as DevisDuDepot[]).length, 1);
+  // Le retrait des plans demandé par l'écran ne passe pas : un devis tient le dossier.
+  await m.acces().retirer(C1, DEPOSE);
+  assert.equal(m.stockage.has(DEPOSE), true);
+  finir();
+  const r = await creation;
+  assert.ok("quoteIds" in r);
+  assert.deepEqual(m.lus.get(r.quoteIds[0]), ["01-plan.pdf", "02-coupe.pdf"]);
+});
+
+test("double appui pendant la préparation : le second est refusé avant de rien verser (« Ces plans ont déjà servi »), une seule préparation", async () => {
+  const m = monde();
+  let preparations = 0;
+  const avecPreparation = () => ({ ...m.acces(), preparer: async () => (preparations++, await tick(), await tick(), {}) });
+  const [a, b] = await Promise.all([creerLesDevisSurPlans([C1], DEPOSE, undefined, avecPreparation()), creerLesDevisSurPlans([C1], DEPOSE, undefined, avecPreparation())]);
+  const refuse = [a, b].find((r) => "error" in r);
+  assert.ok(refuse && "error" in refuse);
+  assert.match(refuse.error, /^Ces plans ont déjà servi/);
+  assert.equal(preparations, 1);
+  assert.equal(m.quotes.length, 1);
+  assert.equal(lectures(m.gestes).length, 1);
+});
+
+test("un dépôt dont l'uuid est déjà le groupe d'anciens devis (ancien « Nouveau devis ») : refusé avant tout, rien n'est rattaché", async () => {
+  // Un groupe de l'ancien parcours : group_id posé par le serveur, aucun dossier de plans aujourd'hui.
+  const ancien: Devis = { id: "q-ancien", number: "2026-002", companyId: "c9", plans_folder: null, group_id: DEPOT, status: "done" };
+  const m = monde({ deja: [ancien] });
+  const r = await creerLesDevisSurPlans([C1], DEPOSE, undefined, m.acces());
+  assert.ok("error" in r);
+  assert.match(r.error, /devis n° 2026-002/);
+  assert.deepEqual(m.gestes, []);
+  assert.deepEqual(m.quotes.map((q) => q.id), ["q-ancien"]);
 });
 
 test("l'action : la vérification et la réservation passent par la base ; le dépôt porté par chaque devis ; lireLeDevisDuDossier", () => {
@@ -160,7 +219,8 @@ test("l'action : la vérification et la réservation passent par la base ; le d�
   assert.match(action, /await creerLesDevisSurPlans\(ids, folder, input\.clientId, \{/);
   assert.match(action, /dejaServi: \(\) => devisDuDepot\(admin, folder\)/);
   assert.match(action, /\{ plansFolder: dossier, groupId: depot \}/);
-  // Rien n'écrit dans le dépôt avant sa vérification : le plan du SITN et les plans du dossier sont versés dans preparer.
+  // Rien n'écrit dans le dépôt avant sa vérification et sa réservation : le plan du SITN et les plans du dossier sont versés
+  // dans preparer, que sur-plans.ts n'appelle qu'après la naissance du premier devis.
   const avant = action.slice(0, action.indexOf("await creerLesDevisSurPlans("));
   assert.doesNotMatch(avant, /storePublishedPlan\(|copyDossierPlans\(|listPlans\(/);
   const lire = actions.slice(actions.indexOf("export async function lireLeDevisDuDossier("));
@@ -179,4 +239,13 @@ test("le dépôt : son identifiant, et la phrase qui dit où est le devis", () =
   const d = (number: string): DevisDuDepot => ({ id: number, number, companyId: C1, entreprise: "Carrelage (Essai)", status: "done", lien: "/x" });
   assert.equal(phraseDuDepotPris([d("2026-004")]), "Ces plans ont déjà servi : c'est le devis n° 2026-004 de Carrelage (Essai). Ouvrez-le ; rien de nouveau n'est créé.");
   assert.match(phraseDuDepotPris([d("2026-004"), d("2026-005"), d("2026-006")]), /\(et 2 autres pour les autres entreprises\)/);
+});
+
+test("l'ordre dans sur-plans.ts : le premier devis naît avant la préparation, et il est supprimé si elle échoue", () => {
+  const source = readFileSync(join(process.cwd(), "src/quotes/sur-plans.ts"), "utf8");
+  const corps = source.slice(source.indexOf("export async function creerLesDevisSurPlans("));
+  assert.ok(corps.indexOf("await acces.creer(premiere") < corps.indexOf("await acces.preparer?.()"));
+  assert.ok(corps.indexOf("await acces.annuler(premier.quoteId") < corps.indexOf("await acces.retirer(premiere, folder);\n    return { error: prepare.error }"));
+  const actions = readFileSync(join(process.cwd(), "src/app/(app)/_devis/actions.ts"), "utf8");
+  assert.match(actions, /annuler: \(quoteId, ficheCreee\) => supprimerDevisNe\(supabase, quoteId, ficheCreee\)/);
 });

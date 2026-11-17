@@ -32,7 +32,7 @@ import { abandonnerReponse, adresseDeLaReponse, confirmerReponse, envoyerReponse
 import { lienDuDevis } from "@/quotes/lien-du-devis";
 import { retirerPlansRates } from "@/quotes/plans-rates";
 import { resolveQuoteSite } from "@/quotes/site";
-import { creerDevisVide, type DevisVide } from "@/quotes/vide";
+import { creerDevisVide, supprimerDevisNe, type DevisVide } from "@/quotes/vide";
 import { creerLesDevisSurPlans } from "@/quotes/sur-plans";
 import { depotDuDossier, devisDuDepot, phraseDuDepotPris, type DevisDuDepot } from "@/quotes/depot-plans";
 import { joindreDesPlans } from "@/app/(app)/(coque)/jobs-actions";
@@ -231,7 +231,7 @@ export async function creerUnDevisSurPlans(input: DevisSurPlans): Promise<Result
   if (vide) return { error: vide };
   const admin = createAdminClient();
   // Plans venus du chantier (plan publié du SITN, plans gardés du dossier d'appel d'offres) : contrôlés ici (lecture seule),
-  // versés dans le dépôt seulement après la vérification du dépôt (preparer), avant toute création : les mêmes fonctions que
+  // versés dans le dépôt seulement une fois le dossier réservé par le premier devis (preparer) : les mêmes fonctions que
   // l'ancien « Nouveau devis » (startQuotes).
   const projectId = input.projectId && UUID_RE.test(String(input.projectId)) ? String(input.projectId) : null;
   const dossierPlans = Array.isArray(input.dossierPlans) ? input.dossierPlans.map(String) : [];
@@ -260,19 +260,15 @@ export async function creerUnDevisSurPlans(input: DevisSurPlans): Promise<Result
         if (copie.error) return { error: copie.error };
       }
       const plans = await listPlans(admin, folder);
-      if ("error" in plans) {
-        // Des plans illisibles ne serviront à aucun devis (un autre essai sur ce dépôt échouerait de même) : retirés tout de
-        // suite, sauf si un devis tient ce dossier (retirerPlansRates le vérifie).
-        await retirerPlansRates(supabase, admin, ids[0], folder);
-        return { error: plans.error };
-      }
-      return {};
+      // Des plans illisibles : le premier devis est supprimé, puis les plans retirés (sur-plans.ts, étape 1b).
+      return "error" in plans ? { error: plans.error } : {};
     },
     copier: (companyId) => copierLesPlans(admin, folder, companyId),
     creer: async (companyId, clientId, dossier) => {
       const r = await creerDevisVide(supabase, user.id, { ...input, companyId, clientId, auCarnet: clientId ? false : input.auCarnet }, { plansFolder: dossier, groupId: depot });
-      return "error" in r ? { error: r.error, dejaPris: r.dejaPris } : { quoteId: r.quoteId, companyId: r.companyId };
+      return "error" in r ? { error: r.error, dejaPris: r.dejaPris } : { quoteId: r.quoteId, companyId: r.companyId, ficheCreee: r.ficheCreee };
     },
+    annuler: (quoteId, ficheCreee) => supprimerDevisNe(supabase, quoteId, ficheCreee),
     relire: async (quoteId) => {
       const { data: lu } = await supabase.from("quotes").select("version, client_id").eq("id", quoteId).maybeSingle();
       return { version: lu?.version ?? 0, clientId: lu?.client_id ?? null };
