@@ -72,9 +72,12 @@ test("début des travaux : trois lundis d'un appui, « Effacer », « Prévenir 
   assert.match(carte, /<BoutonLien href=\{vu\.prevenir\}[^>]*>\s*\{boutonPrevenir\(vu\.qui\)\}/);
   assert.match(carte, /export const PREVENIR_LE_CLIENT = "Votre messagerie s'ouvre avec le message prêt : vous l'envoyez vous-même\.";/);
   assert.match(carte, /\{vu\.debut && vu\.prevenir && \(\n\s*<p[^>]*>\n\s*\{PREVENIR_LE_CLIENT\}/);
-  assert.match(suivi, /<BoutonLien href=\{itineraire\(lieu\.lat, lieu\.lon\)\} target="_blank"/);
+  // L'itinéraire : la pièce partagée avec la page du chantier (_outils/itineraire.tsx).
+  assert.match(suivi, /<BoutonItineraire lat=\{lieu\.lat\} lon=\{lieu\.lon\} className="self-start" \/>/);
+  const itin = lire("../../../../_outils/itineraire.tsx");
+  assert.match(itin, /<BoutonLien href=\{itineraire\(lat, lon\)\} target="_blank"/);
   // Le lien de l'itinéraire, le même que l'ancienne page.
-  assert.match(suivi, /`https:\/\/www\.google\.com\/maps\/dir\/\?api=1&destination=\$\{lat\.toFixed\(6\)\},\$\{lon\.toFixed\(6\)\}`/);
+  assert.match(itin, /`https:\/\/www\.google\.com\/maps\/dir\/\?api=1&destination=\$\{lat\.toFixed\(6\)\},\$\{lon\.toFixed\(6\)\}`/);
 });
 
 test("les options signées par leur nom : la preuve les garde telles que présentées (accept.ts), ou seulement leurs rangs", () => {

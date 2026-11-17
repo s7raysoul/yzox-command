@@ -1,6 +1,6 @@
 "use client";
 
-import { Building2, ChevronRight, FileUp, LocateFixed, Route } from "lucide-react";
+import { Building2, ChevronRight, FileUp, LocateFixed } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
 import { noterLeSuivi, noterSigneSurPapier, retirerLesPlansRates } from "@/app/(app)/_devis/actions";
@@ -11,7 +11,7 @@ import { formatAmount } from "@/estimates/numbers";
 import { auReseau } from "@/lib/au-reseau";
 import { createClient } from "@/lib/supabase/client";
 import { todayZurich } from "@/lib/format";
-import { Bouton, BoutonLien } from "@/kit/bouton";
+import { Bouton } from "@/kit/bouton";
 import { Champ, ZoneTexte } from "@/kit/champ";
 import { useMessage } from "@/kit/message";
 import { Panneau } from "@/kit/panneau";
@@ -21,6 +21,7 @@ import { ajouterDesPlans, cheminDuPlan, dossierDuDepot, estRefusDesTravaux, refu
 import { AnnonceDuDepot, DepotDesPlans, SansPrix } from "../nouveau/plans-vue";
 import { lienDuDevis } from "@/quotes/lien-du-devis";
 import { CarteDebutDesTravaux } from "@/app/(app)/_outils/debut-travaux";
+import { BoutonItineraire } from "@/app/(app)/_outils/itineraire";
 import { origineDuMontant } from "./cle";
 import type { Executer } from "./pour-ce-devis";
 import type { DevisServeur } from "./types";
@@ -126,11 +127,6 @@ export function RepliSuivi({ devis }: { devis: DevisServeur }) {
   );
 }
 
-/** L'itinéraire jusqu'au point du lieu des travaux (Google Maps), le même lien que l'ancienne page « Chantier signé ». */
-export function itineraire(lat: number, lon: number) {
-  return `https://www.google.com/maps/dir/?api=1&destination=${lat.toFixed(6)},${lon.toFixed(6)}`;
-}
-
 /** Le lieu des travaux : la vue aérienne que verra le client ; l'adresse du client à localiser, montrée ou non. */
 export function LieuDesTravaux({ devis, verrouille }: { devis: DevisServeur; verrouille: boolean }) {
   const router = useRouter();
@@ -157,11 +153,7 @@ export function LieuDesTravaux({ devis, verrouille }: { devis: DevisServeur; ver
             : "L'adresse du client n'est pas encore localisée."}
       </p>
       {/* Le lieu connu : l'itinéraire jusqu'au point (Google Maps, comme l'ancienne page « Chantier signé »). */}
-      {lieu.sorte !== "aucun" && (
-        <BoutonLien href={itineraire(lieu.lat, lieu.lon)} target="_blank" rel="noopener" taille="compacte" variante="secondaire" icone={Route} className="self-start">
-          Itinéraire
-        </BoutonLien>
-      )}
+      {lieu.sorte !== "aucun" && <BoutonItineraire lat={lieu.lat} lon={lieu.lon} className="self-start" />}
       {lieu.sorte === "aucun" && !verrouille && (
         <Bouton variante="secondaire" taille="compacte" icone={LocateFixed} enCours={enCours} onClick={() => geste(() => locateQuoteSite(devis.id))}>
           Localiser l&apos;adresse

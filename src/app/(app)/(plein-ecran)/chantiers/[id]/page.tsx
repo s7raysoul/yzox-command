@@ -34,6 +34,7 @@ import { formatCount } from "@/estimates/numbers";
 import { longDate, longDateTime, relativeDateTime, shortDate, todayZurich } from "@/lib/format";
 import { lireDebutDeLEnvoi } from "@/offers/debut-envoi";
 import { porteLeDebutDesTravaux } from "@/offers/envoi-gagne";
+import { BoutonItineraire } from "@/app/(app)/_outils/itineraire";
 import type { DebutVu } from "@/app/(app)/_outils/debut-travaux";
 import { originHref } from "@/lib/origins";
 import { officialReference, vaudFaoNumber } from "@/lib/references";
@@ -1042,9 +1043,13 @@ function LeLieu({ fiche, projectId }: { fiche: Fiche; projectId: string }) {
               : `${formatCount(voisins.within)} dossier${voisins.within > 1 ? "s" : ""} publié${voisins.within > 1 ? "s" : ""} à moins de 1 km ces 30 derniers jours${voisins.relevant > 0 ? `, dont ${formatCount(voisins.relevant)} pour vos entreprises` : ""}.`}
           </p>
         )}
-        <Link href={`/carte?autour=${projectId}`} className="inline-flex min-h-12 items-center self-start text-courant font-bold text-action-texte hover:underline">
-          Voir sur la carte
-        </Link>
+        {/* « Itinéraire » à côté, la position connue (geo) : la même pièce que la page d'un devis signé, dans un nouvel onglet. */}
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2" data-lieu-gestes>
+          <Link href={`/carte?autour=${projectId}`} className="inline-flex min-h-12 items-center text-courant font-bold text-action-texte hover:underline">
+            Voir sur la carte
+          </Link>
+          <BoutonItineraire lat={geo.lat} lon={geo.lon} />
+        </div>
       </div>
     </Repli>
   );
