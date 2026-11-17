@@ -36,7 +36,7 @@ const lire = cache(async (quoteId: string) => {
   const { data: quote } = await supabase
     .from("quotes")
     .select(
-      "id, company_id, number, title, client_name, client_address, client_email, client_phone, status, error, files, positions, total, remarks, version, created_at, updated_at, sent_at, sent_version, sent_to, sent_channel, accept_until, accepted_at, accepted_name, accepted_version, accepted_net, accepted_gross, outcome, outcome_amount, outcome_note, next_action_on, view_count, last_viewed_at, pdf_download_count, copied_from, signed_on_paper_on, group_id, site_lat, site_lon, site_label, show_site, discount_kind, discount_value, cash_discount_percent, cash_discount_days, intro_text, terms_text, validity_days, client_id, lost_reason, companies(name, legal_name, signature, signatory_name, signatory_role, phone, website, quote_validity_days, quote_payment_terms), projects(id, title, description, nature, commune, canton, address, lat, lon, project_analyses(summary))",
+      "id, company_id, number, title, client_name, client_address, client_email, client_phone, status, error, files, positions, total, remarks, version, created_at, updated_at, sent_at, sent_version, sent_to, sent_channel, accept_until, accepted_at, accepted_name, accepted_version, accepted_net, accepted_gross, outcome, outcome_amount, outcome_note, next_action_on, view_count, last_viewed_at, pdf_download_count, works_start_on, copied_from, signed_on_paper_on, group_id, site_lat, site_lon, site_label, show_site, discount_kind, discount_value, cash_discount_percent, cash_discount_days, intro_text, terms_text, validity_days, client_id, lost_reason, companies(name, legal_name, signature, signatory_name, signatory_role, phone, website, quote_validity_days, quote_payment_terms), projects(id, title, description, nature, commune, canton, address, lat, lon, project_analyses(summary))",
     )
     .eq("id", quoteId)
     .maybeSingle();
@@ -166,6 +166,7 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
     clientId: q.client_id,
     raisonPerte: q.outcome === "perdu" ? q.lost_reason?.trim() || null : null,
     pdfTelecharge: q.pdf_download_count ?? 0,
+    debutTravaux: q.works_start_on,
     copieDe: original ? { id: original.id, numero: original.number } : null,
     empreinte: empreinteDesPostes(q.positions),
     // « Supprimer ce devis » par la règle du serveur (refusSuppression) ; journal illisible : pas proposé, à l'aveugle non plus.

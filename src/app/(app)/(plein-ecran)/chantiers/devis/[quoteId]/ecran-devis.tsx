@@ -36,7 +36,7 @@ import { PanneauPoste } from "./panneau-poste";
 import { aEnregistrer, depuisServeur, lu, photoInitiale, posteVide, probleme, questionOuverte, quantiteEnClair, totalLigne, totaux, type Client, type Poste } from "./postes";
 import { BandeauEnSuspens, CarteChezLeClient, PanneauRedonnerLien, PanneauEnvoi, PanneauPrixManquant, PanneauRelance, premierSansPrix, RAISONS_ABANDON, useAbandon } from "./envoi";
 import { PanneauRattacher } from "@/app/(app)/_carnet/rattacher";
-import { AutresEntreprises, LieuDesTravaux, PanneauJoindrePlans, PanneauSignePapier, RepliSuivi } from "./suivi";
+import { AutresEntreprises, DebutDesTravaux, LieuDesTravaux, PanneauJoindrePlans, PanneauSignePapier, RepliSuivi } from "./suivi";
 import { CartePourCeDevis, PanneauPourCeDevis, type Executer } from "./pour-ce-devis";
 import type { DevisServeur, EnvoiServeur } from "./types";
 
@@ -793,6 +793,12 @@ export function EcranDevis({
           )}
         </div>
         <div className="empty:hidden max-xl:order-11 xl:contents">
+          {/* Un devis signé : le début des travaux, que les Délais affichent. */}
+          {etat === "signe" && (
+            <div className="mb-3.5 xl:mb-0">
+              <DebutDesTravaux devis={devis} />
+            </div>
+          )}
           <RepliSuivi devis={devis} />
         </div>
         </div>

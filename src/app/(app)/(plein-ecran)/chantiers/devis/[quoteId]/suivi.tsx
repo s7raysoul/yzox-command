@@ -1,7 +1,8 @@
 "use client";
 
-import { Building2, ChevronRight, FileUp, LocateFixed, PenLine, X } from "lucide-react";
+import { Building2, CalendarDays, ChevronRight, FileUp, LocateFixed, PenLine, X } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { setWorksStart } from "@/today/actions";
 import { useRef, useState, useTransition } from "react";
 import { noterLeSuivi, noterSigneSurPapier, retirerLesPlansRates } from "@/app/(app)/_devis/actions";
 import { joindreDesPlans } from "@/app/(app)/(coque)/jobs-actions";
@@ -11,8 +12,9 @@ import { formatAmount } from "@/estimates/numbers";
 import { auReseau } from "@/lib/au-reseau";
 import { storageName } from "@/lib/storage-name";
 import { createClient } from "@/lib/supabase/client";
-import { todayZurich } from "@/lib/format";
+import { longDate, todayZurich } from "@/lib/format";
 import { Bouton } from "@/kit/bouton";
+import { Carte } from "@/kit/carte";
 import { Champ, ZoneTexte } from "@/kit/champ";
 import { useMessage } from "@/kit/message";
 import { Panneau } from "@/kit/panneau";
@@ -315,5 +317,84 @@ export function PanneauJoindrePlans({
         </p>
       </div>
     </Panneau>
+  );
+}
+
+/** Les bornes que le serveur accepte pour le début des travaux (setWorksStart) : du mois dernier à dans deux ans. */
+export function bornesDuDebut(aujourdhui: string): { min: string; max: string } {
+  const jour = (n: number) => {
+    const d = new Date(`${aujourdhui}T12:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+  };
+  return { min: jour(-30), max: jour(730) };
+}
+
+/**
+ * Le début des travaux d'un devis signé : une date, que les Délais affichent (agenda/events.ts). Fixée et changée par
+ * l'action de toujours (setWorksStart, celle de « Chantier signé »). Elle ne s'efface pas : l'action ne le permet pas encore.
+ */
+export function DebutDesTravaux({ devis }: { devis: DevisServeur }) {
+  const router = useRouter();
+  const montrer = useMessage();
+  const aujourdhui = todayZurich();
+  const bornes = bornesDuDebut(aujourdhui);
+  const [ouvert, setOuvert] = useState(false);
+  const [jour, setJour] = useState(devis.debutTravaux ?? aujourdhui);
+  const [erreur, setErreur] = useState<string | null>(null);
+  const [enCours, demarrer] = useTransition();
+  const enregistrer = () =>
+    demarrer(async () => {
+      setErreur(null);
+      const r = await auReseau(() => setWorksStart("devis", devis.id, jour));
+      if (r.error) return setErreur(r.error);
+      setOuvert(false);
+      montrer(r.message ?? "Début des travaux enregistré : il figure dans les Délais.");
+      router.refresh();
+    });
+  return (
+    <Carte titre="Début des travaux">
+      <div className="flex flex-col gap-2.5 px-[18px] pb-3">
+        {!ouvert ? (
+          <div className="flex min-h-12 items-center gap-3">
+            <CalendarDays aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2" />
+            <p className="min-w-0 flex-1 text-courant">
+              {devis.debutTravaux ? (
+                <>
+                  <b>{longDate(devis.debutTravaux)}</b>
+                  <span className="block text-second text-encre-2">Il figure dans les Délais.</span>
+                </>
+              ) : (
+                <span className="text-encre-2">Pas encore fixé : il ira dans les Délais.</span>
+              )}
+            </p>
+            <Bouton taille="compacte" variante="secondaire" onClick={() => setOuvert(true)}>
+              {devis.debutTravaux ? "Changer" : "Le fixer"}
+            </Bouton>
+          </div>
+        ) : (
+          <>
+            <Champ label="Début des travaux" type="date" value={jour} min={bornes.min} max={bornes.max} onChange={(e) => setJour(e.target.value)} erreur={erreur} />
+            <div className="flex gap-2">
+              <Bouton taille="compacte" enCours={enCours} disabled={!jour} onClick={enregistrer}>
+                Enregistrer
+              </Bouton>
+              <Bouton
+                taille="compacte"
+                variante="secondaire"
+                disabled={enCours}
+                onClick={() => {
+                  setOuvert(false);
+                  setErreur(null);
+                  setJour(devis.debutTravaux ?? aujourdhui);
+                }}
+              >
+                Annuler
+              </Bouton>
+            </div>
+          </>
+        )}
+      </div>
+    </Carte>
   );
 }

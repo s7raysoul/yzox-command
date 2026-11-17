@@ -506,3 +506,13 @@ test("accueil : « Est-il parti ? » reste visible même quand une question du c
   const vosDevis = readFileSync(fileURLToPath(new URL("../../../../(coque)/_aujourdhui/vos-devis.tsx", import.meta.url)), "utf8");
   assert.match(vosDevis, /const parti = listes\.a_finir\.filter\(\(l\) => l\.aFinir === "envoi_non_confirme"\);/);
 });
+
+test("devis signé : « Début des travaux », par l'action de toujours (setWorksStart), dans les bornes du serveur", async () => {
+  const suivi = readFileSync(fileURLToPath(new URL("./suivi.tsx", import.meta.url)), "utf8");
+  const page = readFileSync(fileURLToPath(new URL("./page.tsx", import.meta.url)), "utf8");
+  // L'action est importée d'où elle est (today/actions), pas déplacée.
+  assert.match(suivi, /import \{ setWorksStart \} from "@\/today\/actions";/);
+  assert.match(suivi, /setWorksStart\("devis", devis\.id, jour\)/);
+  assert.match(page, /debutTravaux: q\.works_start_on/);
+  assert.match(ecran, /\{etat === "signe" && \(\n\s*<div className="mb-3\.5 xl:mb-0">\n\s*<DebutDesTravaux devis=\{devis\} \/>/);
+});

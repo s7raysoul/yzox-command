@@ -72,3 +72,17 @@ test("vueDEnvoi : la manière ouverte d'office, cas par cas", () => {
   ];
   for (const [entree, attendu] of cas) assert.equal(vueDEnvoi(entree), attendu, JSON.stringify(entree));
 });
+
+test("début des travaux : du mois dernier à dans deux ans, comme setWorksStart", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { fileURLToPath } = await import("node:url");
+  const suivi = readFileSync(fileURLToPath(new URL("./suivi.tsx", import.meta.url)), "utf8");
+  // La règle des bornes (suivi.tsx importe des actions serveur : lue ici dans le source, puis rejouée).
+  assert.match(suivi, /return \{ min: jour\(-30\), max: jour\(730\) \};/);
+  const jour = (base: string, n: number) => {
+    const d = new Date(`${base}T12:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+  };
+  assert.deepEqual([jour("2026-11-17", -30), jour("2026-11-17", 730)], ["2026-10-18", "2028-11-16"]);
+});

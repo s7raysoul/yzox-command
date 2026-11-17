@@ -70,6 +70,8 @@ export type DevisServeur = {
   question: { le: string; nombre: number; phrase: string } | null;
   /** Une copie : le devis d'origine (son numéro), s'il existe encore ; sinon null. */
   copieDe: { id: string; numero: string } | null;
+  /** Le début des travaux d'un devis signé (AAAA-MM-JJ, Délais), sinon null. */
+  debutTravaux: string | null;
   /** Combien de fois le client a téléchargé le PDF (lien du client). */
   pdfTelecharge: number;
   /** Le lieu des travaux pour la vue aérienne du client : le projet lié, l'adresse localisée (montrée ou non), ou rien. */
