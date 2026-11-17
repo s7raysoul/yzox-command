@@ -125,7 +125,9 @@ export function PanneauPourCeDevis({
   return (
     <Panneau
       ouvert={ouvert}
-      onFermer={() => (change ? enregistrer() : onFermer())}
+      // Refermer enregistre ce qui a été tapé ; après un refus, refermer ne relance pas le même refus : la feuille reste
+      // ouverte avec deux issues, corriger puis « C'est noté », ou « Ne pas garder ces changements ».
+      onFermer={() => (!change ? onFermer() : erreur ? undefined : enregistrer())}
       verrouille={enCours}
       titre="Pour ce devis"
       intro={`Seulement pour le devis ${devis.numero} : la fiche de ${devis.entreprise} ne change pas.`}
@@ -140,6 +142,11 @@ export function PanneauPourCeDevis({
           <Bouton large enCours={enCours} onClick={enregistrer}>
             C&apos;est noté
           </Bouton>
+          {erreur && change && (
+            <Bouton large variante="secondaire" disabled={enCours} onClick={onFermer}>
+              Ne pas garder ces changements
+            </Bouton>
+          )}
         </div>
       }
     >

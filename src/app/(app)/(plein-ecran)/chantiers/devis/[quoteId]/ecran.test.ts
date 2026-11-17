@@ -148,8 +148,8 @@ test("mineurs : poste neuf commencé protégé en quittant, pas de pile de poste
   assert.match(ecran, /etat\.sorte === "conflit" && \(\n\s*<Bouton variante="secondaire" taille="compacte" onClick=\{onRecharger\}>/);
   // Prix manquant : le montant de la barre dit « TVA comprise ».
   assert.match(ecran, /TVA comprise\n\s*<span className="block font-semibold text-presse">\{manquants === 1 \? "Il manque 1 prix"/);
-  // « Pour ce devis » refermé après une frappe : enregistré, pas perdu en silence.
-  assert.match(pour, /onFermer=\{\(\) => \(change \? enregistrer\(\) : onFermer\(\)\)\}/);
+  // « Pour ce devis » refermé après une frappe : enregistré, pas perdu en silence (après un refus : voir plus bas).
+  assert.match(pour, /: erreur \? undefined : enregistrer\(\)\)\}/);
 });
 
 test("abandonner un devis pas encore envoyé : proposé dans « ⋯ », dit « Abandonné : classé perdu », et « Le remettre en cours » le ramène", async () => {
@@ -218,4 +218,12 @@ test("joindre des plans : un envoi raté (un fichier, ou la lecture refusée) re
   assert.match(suivi, /retirerLesPlansRates\(devis\.companyId, dossier\)/);
   assert.match(suivi, /if \(r\.error\) \{\n[^\n]*\n[^\n]*\n\s*await nettoyer\(dossier\);/);
   assert.match(suivi, /if \(e\) await nettoyer\(dossier\);/);
+});
+
+test("« Pour ce devis » après un refus du serveur : refermer ne relance pas le refus, « Ne pas garder ces changements » en sort", () => {
+  const pour = readFileSync(fileURLToPath(new URL("./pour-ce-devis.tsx", import.meta.url)), "utf8");
+  assert.match(pour, /onFermer=\{\(\) => \(!change \? onFermer\(\) : erreur \? undefined : enregistrer\(\)\)\}/);
+  assert.match(pour, /\{erreur && change && \(\n\s*<Bouton large variante="secondaire" disabled=\{enCours\} onClick=\{onFermer\}>\n\s*Ne pas garder ces changements/);
+  // Monté à chaque ouverture : ce qui n'a pas été gardé ne revient pas à la prochaine.
+  assert.match(ecran, /\{panneau === "pour_ce_devis" && <PanneauPourCeDevis ouvert/);
 });
