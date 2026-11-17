@@ -10,16 +10,18 @@ const Q = "44444444-4444-4444-8444-444444444444";
 const DOSSIER = `plans/${C}/22222222-2222-4222-8222-222222222222`;
 type Ligne = Record<string, unknown>;
 
-function fausseBase(devis: Ligne, plans: { name: string }[] = [{ name: "01-plan.pdf" }]) {
+function fausseBase(devis: Ligne, plans: { name: string }[] = [{ name: "01-plan.pdf" }], autres: Ligne[] = []) {
   return {
     storage: { from: () => ({ list: async () => ({ data: plans.map((p) => ({ ...p, id: p.name, metadata: { size: 1000 } })), error: null }) }) },
     from(table: string) {
       const filtres: ((l: Ligne) => boolean)[] = [];
       let valeurs: Ligne | null = null;
-      const vises = () => (table === "quotes" ? [devis] : []).filter((l) => filtres.every((f) => f(l)));
+      const vises = () => (table === "quotes" ? [devis, ...autres] : []).filter((l) => filtres.every((f) => f(l)));
       const b = {
         select: () => b,
         eq: (k: string, v: unknown) => (filtres.push((l) => l[k] === v), b),
+        neq: (k: string, v: unknown) => (filtres.push((l) => l[k] !== v), b),
+        limit: () => b,
         is: (k: string, v: unknown) => (filtres.push((l) => l[k] === v), b),
         update: (v: Ligne) => ((valeurs = v), b),
         maybeSingle: async () => ({ data: vises()[0] ? { ...vises()[0] } : null, error: null }),
@@ -66,4 +68,13 @@ test("joindre des plans : un lancement refusé rend le devis prêt, comme avant"
   const base = fausseBase(d);
   assert.deepEqual(await joindrePlans(base, base, Q, { version: 3, folder: DOSSIER, description: "X (Essai)" }, async () => ({ error: "Clé API Anthropic manquante." })), { error: "Clé API Anthropic manquante." });
   assert.deepEqual([d.status, d.plans_folder], ["done", null]);
+});
+
+test("jamais deux lectures pour les mêmes plans : un dossier déjà pris par un autre devis est refusé, rien n'est lancé", async () => {
+  const { PLANS_DEJA_LUS } = await import("./plans-joints");
+  const d = devis();
+  const base = fausseBase(d, undefined, [{ id: "55555555-5555-4555-8555-555555555555", company_id: C, plans_folder: DOSSIER, status: "processing" }]);
+  const r = await joindrePlans(base, base, Q, { version: 3, folder: DOSSIER, description: "Travaux (Essai)" }, async () => assert.fail("rien ne doit être lancé"));
+  assert.deepEqual(r, { error: PLANS_DEJA_LUS });
+  assert.equal(d.status, "done");
 });
