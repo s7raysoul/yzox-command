@@ -9,10 +9,12 @@ import { Carte } from "@/kit/carte";
 import { Champ, ZoneTexte } from "@/kit/champ";
 import { cn } from "@/kit/cn";
 import { Ligne } from "@/kit/ligne";
+import { useMessage } from "@/kit/message";
 import { Panneau } from "@/kit/panneau";
 import { pourcentEcrit, type Remise } from "@/quotes/positions";
 import { auReseau } from "@/lib/au-reseau";
 import { LeClientLira } from "./client-lira";
+import { aLaFermeture, NON_GARDES, refusAffiche } from "./pour-ce-devis-regles";
 import { totaux, type Poste } from "./postes";
 import type { DevisServeur } from "./types";
 
@@ -91,7 +93,11 @@ export function PanneauPourCeDevis({
   const [introduction, setIntroduction] = useState(devis.introduction);
   const [conditions, setConditions] = useState(devis.conditions);
   const [validite, setValidite] = useState(devis.validiteJours ? String(devis.validiteJours) : "");
-  const [erreur, setErreur] = useState<string | null>(null);
+  // Le refus du serveur et la saisie refusée (refusAffiche) ; « cachee » : la fenêtre, fermée par ✕ pendant l'enregistrement
+  // qu'il a lancé, se rouvre si cet enregistrement est refusé (la saisie intacte, le refus affiché).
+  const [refus, setRefus] = useState<{ texte: string; saisie: string } | null>(null);
+  const [cachee, setCachee] = useState(false);
+  const montrer = useMessage();
   const [enCours, demarrer] = useTransition();
 
   // Ce que le client lira, calculé par la règle du serveur avec ce qui est tapé.
@@ -104,11 +110,14 @@ export function PanneauPourCeDevis({
   const options = postes.some((p) => p.option);
   // Ce qui a été tapé depuis l'ouverture : refermer la feuille l'enregistre, comme le reste de la page (rien ne se perd
   // en silence) ; un refus la garde ouverte, avec sa raison.
-  const [depart] = useState(() => JSON.stringify([sorte, valeur, escompte, pourcent, jours, introduction, conditions, validite]));
-  const change = JSON.stringify([sorte, valeur, escompte, pourcent, jours, introduction, conditions, validite]) !== depart;
+  const saisie = JSON.stringify([sorte, valeur, escompte, pourcent, jours, introduction, conditions, validite]);
+  const [depart] = useState(saisie);
+  const change = saisie !== depart;
+  const erreur = refusAffiche(refus, saisie);
 
-  function enregistrer() {
-    setErreur(null);
+  function enregistrer(depuisFermeture = false) {
+    setRefus(null);
+    const envoyee = saisie;
     const reglages = {
       rabais: sorte === "aucun" ? null : { sorte, valeur },
       escompte: escompte ? { pourcent, jours } : null,
@@ -117,21 +126,42 @@ export function PanneauPourCeDevis({
       validiteJours: validite.trim() || null,
     };
     demarrer(async () => {
+      let reussi = false;
       const e = await executer(
         (confirme) => auReseau(() => reglerCeDevis(devis.id, { version: version(), confirmeCorrection: confirme, ...reglages })),
-        (res) => apres(res.message ?? "Devis mis à jour."),
+        (res) => {
+          reussi = true;
+          apres(res.message ?? "Devis mis à jour.");
+        },
       );
-      if (e) setErreur(e);
+      if (e) {
+        setRefus({ texte: e, saisie: envoyee });
+        // Lancé par ✕ : la fenêtre était déjà fermée ; elle se rouvre, la saisie intacte et le refus affiché.
+        if (depuisFermeture) setCachee(false);
+      } else if (!reussi && depuisFermeture) {
+        // « Ce devis est chez le client » attend la réponse du patron dans sa propre feuille : celle-ci rend la main à la page.
+        onFermer();
+      }
     });
+  }
+
+  function fermer() {
+    const geste = aLaFermeture({ change, refusee: erreur !== null });
+    if (geste === "fermer") return onFermer();
+    if (geste === "fermer_sans_garder") {
+      montrer(NON_GARDES);
+      return onFermer();
+    }
+    setCachee(true);
+    enregistrer(true);
   }
 
   return (
     <Panneau
-      ouvert={ouvert}
-      // Refermer enregistre ce qui a été tapé ; après un refus, refermer (✕, Échap, le voile) ne relance pas le même refus :
-      // c'est « Ne pas garder ces changements ». La fenêtre native est déjà fermée à ce moment-là : la laisser « ouverte »
-      // côté page la rendait impossible à rouvrir.
-      onFermer={() => (!change || erreur ? onFermer() : enregistrer())}
+      // ✕, Échap ou le voile ont déjà fermé la fenêtre native quand fermer() est appelée : cachée pendant l'enregistrement
+      // qu'elle lance, elle se rouvre sur un refus (jamais « ouverte » pour la page et invisible à l'écran).
+      ouvert={ouvert && !cachee}
+      onFermer={fermer}
       verrouille={enCours}
       titre="Pour ce devis"
       intro={`Seulement pour le devis ${devis.numero} : la fiche de ${devis.entreprise} ne change pas.`}
@@ -143,11 +173,19 @@ export function PanneauPourCeDevis({
               {erreur}
             </p>
           )}
-          <Bouton large enCours={enCours} onClick={enregistrer}>
+          <Bouton large enCours={enCours} onClick={() => enregistrer()}>
             C&apos;est noté
           </Bouton>
           {erreur && change && (
-            <Bouton large variante="secondaire" disabled={enCours} onClick={onFermer}>
+            <Bouton
+              large
+              variante="secondaire"
+              disabled={enCours}
+              onClick={() => {
+                montrer(NON_GARDES);
+                onFermer();
+              }}
+            >
               Ne pas garder ces changements
             </Bouton>
           )}

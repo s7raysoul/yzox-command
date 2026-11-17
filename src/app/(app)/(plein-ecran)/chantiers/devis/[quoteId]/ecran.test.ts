@@ -149,7 +149,7 @@ test("mineurs : poste neuf commencé protégé en quittant, pas de pile de poste
   // Prix manquant : le montant de la barre dit « TVA comprise ».
   assert.match(ecran, /TVA comprise\n\s*<span className="block font-semibold text-presse">\{manquants === 1 \? "Il manque 1 prix"/);
   // « Pour ce devis » refermé après une frappe : enregistré, pas perdu en silence (après un refus : voir plus bas).
-  assert.match(pour, /\? onFermer\(\) : enregistrer\(\)\)\}/);
+  assert.match(pour, /onFermer=\{fermer\}/);
 });
 
 test("abandonner un devis pas encore envoyé : proposé dans « ⋯ », dit « Abandonné : classé perdu », et « Le remettre en cours » le ramène", async () => {
@@ -220,11 +220,26 @@ test("joindre des plans : un envoi raté (un fichier, ou la lecture refusée) re
   assert.match(suivi, /if \(e\) await nettoyer\(dossier\);/);
 });
 
-test("« Pour ce devis » après un refus du serveur : refermer ne relance pas le refus, c'est « Ne pas garder ces changements »", () => {
+test("« Pour ce devis » : refermer enregistre ; refusé à la fermeture, la feuille se rouvre, la saisie intacte et le refus affiché", async () => {
   const pour = readFileSync(fileURLToPath(new URL("./pour-ce-devis.tsx", import.meta.url)), "utf8");
-  // ✕ ferme la fenêtre native avant d'appeler onFermer : la page doit la quitter aussi, sinon elle ne se rouvre plus.
-  assert.match(pour, /onFermer=\{\(\) => \(!change \|\| erreur \? onFermer\(\) : enregistrer\(\)\)\}/);
-  assert.match(pour, /\{erreur && change && \(\n\s*<Bouton large variante="secondaire" disabled=\{enCours\} onClick=\{onFermer\}>\n\s*Ne pas garder ces changements/);
+  const { aLaFermeture, refusAffiche, NON_GARDES } = await import("./pour-ce-devis-regles");
+  // Ce que fait ✕ (comme Échap ou le voile).
+  assert.equal(aLaFermeture({ change: false, refusee: false }), "fermer");
+  assert.equal(aLaFermeture({ change: true, refusee: false }), "enregistrer");
+  assert.equal(aLaFermeture({ change: true, refusee: true }), "fermer_sans_garder");
+  // Rabais de 150 %, « C'est noté » refusé : le refus vaut pour cette saisie ; corrigée en 15 %, il s'efface et ✕ enregistre.
+  const refus = { texte: "Un rabais ne dépasse pas 100 %.", saisie: JSON.stringify(["pourcent", "150"]) };
+  assert.equal(refusAffiche(refus, JSON.stringify(["pourcent", "150"])), "Un rabais ne dépasse pas 100 %.");
+  assert.equal(refusAffiche(refus, JSON.stringify(["pourcent", "15"])), null);
+  assert.equal(aLaFermeture({ change: true, refusee: refusAffiche(refus, JSON.stringify(["pourcent", "15"])) !== null }), "enregistrer");
+  assert.equal(NON_GARDES, "Changements non gardés : le devis reste comme avant.");
+  // ✕ a déjà fermé la fenêtre native : cachée pendant l'enregistrement qu'il lance, elle se rouvre sur un refus.
+  assert.match(pour, /ouvert=\{ouvert && !cachee\}/);
+  assert.match(pour, /setCachee\(true\);\n\s*enregistrer\(true\);/);
+  assert.match(pour, /if \(e\) \{\n\s*setRefus\(\{ texte: e, saisie: envoyee \}\);\n[^\n]*\n\s*if \(depuisFermeture\) setCachee\(false\);/);
+  // Sans garder (✕ sur la saisie refusée, ou le bouton) : la page le dit.
+  assert.match(pour, /if \(geste === "fermer_sans_garder"\) \{\n\s*montrer\(NON_GARDES\);/);
+  assert.match(pour, /montrer\(NON_GARDES\);\n\s*onFermer\(\);\n\s*\}\}\n\s*>\n\s*Ne pas garder ces changements/);
   // Monté à chaque ouverture : ce qui n'a pas été gardé ne revient pas à la prochaine.
   assert.match(ecran, /\{panneau === "pour_ce_devis" && <PanneauPourCeDevis ouvert/);
 });
