@@ -55,7 +55,6 @@ type Base = {
   finEnquete: string | null;
   entreprise: { nom: string; court: string };
   retour: { href: string; label: string };
-  ancienHref: string;
 };
 
 export type DonneesLettre =
@@ -76,7 +75,8 @@ export type DonneesLettre =
       /** Les passages de la lettre Word selon la base (holes_lettre) ; null : la base ne le dit pas. */
       aCompleterLettre: number | null;
       pret: boolean;
-      bloquee: string | null;
+      /** Ce qui retient la lettre, et le geste de cet écran qui le règle (null : aucun ne la ferait partir). */
+      bloquee: { texte: string; geste: "destinataire" | "texte" | null } | null;
       envoiDirect: { de: string | null } | null;
       mailto: string | null;
       /** Le texte à coller quand le lien de messagerie ne porte que l'objet (lienDeMessagerieLettre). */
@@ -876,10 +876,18 @@ function EcranOuvert({ d }: { d: Lettre }) {
       {d.statut === "preparation" && <p className="mx-3 mt-3 rounded-tuile bg-carte-2 px-4 py-3 text-courant text-encre-2">Elle s&apos;écrit : elle apparaîtra ici d&apos;elle-même.</p>}
       {ouverte && d.bloquee && (d.aCompleter === 0 || d.canal === "telephone") && (
         <p role="status" className="mx-3 mt-3 rounded-tuile bg-presse-fond px-4 py-3 text-courant font-semibold text-presse">
-          {d.bloquee}{" "}
-          <Link href={d.ancienHref} className="inline-flex min-h-12 items-center underline underline-offset-4">
-            Modifier
-          </Link>
+          {d.bloquee.texte}{" "}
+          {/* Le geste de cet écran qui le règle (plus de lien vers l'ancien éditeur). */}
+          {peutModifier && d.bloquee.geste === "destinataire" && (
+            <button type="button" onClick={() => setModifier("actuel")} className="inline-flex min-h-12 items-center underline underline-offset-4">
+              Modifier le destinataire
+            </button>
+          )}
+          {peutModifier && d.bloquee.geste === "texte" && (
+            <button type="button" onClick={() => setCorriger(true)} className="inline-flex min-h-12 items-center underline underline-offset-4">
+              Corriger le texte
+            </button>
+          )}
         </p>
       )}
     </>
@@ -890,7 +898,7 @@ function EcranOuvert({ d }: { d: Lettre }) {
       {/* Sur ordinateur, la page sort de la colonne de lecture (760 px) : la lettre à gauche, comme une page, et à droite ce qui
           la fait partir, avec le bouton en haut. */}
       <div className="lg:relative lg:left-1/2 lg:w-[min(1180px,calc(100vw-var(--menu-largeur,0px)-56px))] lg:-translate-x-1/2">
-        <EnTeteSousPage retour={d.retour} titre={d.canal === "telephone" ? "L'appel" : "La lettre"} action={<BoutonRond icone={Ellipsis} label="Plus : l'éditeur complet, Word" variante="flottant" onClick={() => setPlus(true)} />} />
+        <EnTeteSousPage retour={d.retour} titre={d.canal === "telephone" ? "L'appel" : "La lettre"} action={<BoutonRond icone={Ellipsis} label="Plus : refaire, mettre de côté, Word" variante="flottant" onClick={() => setPlus(true)} />} />
         <Titre d={d} />
         <div className="lg:mt-4 lg:grid lg:grid-cols-[minmax(0,1fr)_400px] lg:items-start lg:gap-7 lg:px-3">
           <div className="min-w-0 lg:order-1">
@@ -1082,7 +1090,6 @@ function EcranOuvert({ d }: { d: Lettre }) {
 
       <Panneau ouvert={plus} onFermer={() => setPlus(false)} titre="La lettre">
         <div className="flex flex-col">
-          {ouverte && !d.marquee && <OptionLien icone={PenLine} href={d.ancienHref} titre="L'éditeur complet" detail="Tous les textes, le destinataire, la réécriture" />}
           {/* Jamais proposé sur une lettre au courrier à poster : le serveur le refuserait (AU_COURRIER). */}
           {ouverte && !d.marquee && !(d.canal === "courrier" && d.statut === "pret") && (
             <Option

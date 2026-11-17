@@ -35,6 +35,7 @@ import { lireCarte } from "@/app/(app)/_carte/lecture";
 import { deNom } from "@/lettres/mots";
 import { nomRetour, retourSur } from "@/lettres/retour";
 import { EcranLettre, type DonneesLettre } from "./ecran-lettre";
+import { raisonBloquee } from "./bloquee";
 import { lienDuDevisVivant } from "../../devis-vivant";
 import { lireDebutDeLEnvoi } from "@/offers/debut-envoi";
 
@@ -85,18 +86,6 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 }
 
 /** Ce qui empêche la lettre de partir, dit en clair ; null si rien (ou s'il reste des passages à compléter : ils se disent à part). */
-function raisonBloquee(r: { missing_recipient: boolean; window_closed_on: string | null; common_message: boolean; empty_text: boolean } | undefined, canal: string | null): string | null {
-  if (!r) return null;
-  if (r.window_closed_on) return `L'enquête est close depuis le ${longDate(r.window_closed_on)} : cette lettre ne peut plus partir.`;
-  if (r.common_message) return "Une lettre commune à plusieurs entreprises couvre déjà ce chantier : celle-ci ne part pas.";
-  if (r.empty_text) return "La lettre est vide : écrivez-la avec « Corriger le texte ».";
-  if (r.missing_recipient) {
-    if (canal === "courrier") return "Il manque le nom ou l'adresse du destinataire.";
-    if (canal === "telephone") return "Il manque le numéro du destinataire.";
-    return "Il manque l'adresse e-mail du destinataire.";
-  }
-  return null;
-}
 
 export default async function LettrePage({ params, searchParams }: Params) {
   const [{ id, companyId }, recherche] = await Promise.all([params, searchParams]);
@@ -114,7 +103,8 @@ export default async function LettrePage({ params, searchParams }: Params) {
   // Ouverte depuis une liste (« Lettres à relire ») : la flèche y ramène (étape 9, N19) ; sinon, le chantier.
   const cheminRetour = retourSur(recherche.retour);
   const retour = cheminRetour ? { href: cheminRetour, label: nomRetour(cheminRetour) } : { href: `/chantiers/${id}${suiteChantier}`, label: "le chantier" };
-  const ancien = `/projets/${id}/offre/${companyId}?retour=chantier${depuis ? `&depuis=${encodeURIComponent(depuis)}` : ""}`;
+  // Cette page elle-même (plus d'ancien éditeur) : le repli de gesteHorsEmail, que l'écran ne montre pas.
+  const ici = `/chantiers/${id}/lettre/${companyId}${suiteChantier}`;
 
   const base = {
     projectId: id,
@@ -125,7 +115,6 @@ export default async function LettrePage({ params, searchParams }: Params) {
     finEnquete: project.inquiry_end ? longDate(project.inquiry_end) : null,
     entreprise: { nom: company.legal_name ?? company.name, court },
     retour,
-    ancienHref: ancien,
   };
 
   if (!draft) {
@@ -163,7 +152,7 @@ export default async function LettrePage({ params, searchParams }: Params) {
   const postale = letterDocument(company, { name: draft.recipient_name, address: draft.recipient_address }, contenu.cover_letter, null, draft.sent_at ? dateDeLaLettre({ posteeLe: dateDeDepart(draft) }, new Date()) : new Date());
   const enSuspens = etatEnvoi(draft);
   const destinataireEmail = draft.recipient_email?.trim() || null;
-  const tel = canal === "telephone" ? gesteHorsEmail(draft, ancien) : null;
+  const tel = canal === "telephone" ? gesteHorsEmail(draft, ici) : null;
   const parEmail = canal === "email" || canal === null;
   const envoiDirect = parEmail && reglage && destinataireEmail ? { de: reglage.smtp_user ?? null } : null;
   // Le lien de messagerie, fabriqué par le serveur (lienDeMessagerieLettre) seulement quand la base dit que la lettre peut
