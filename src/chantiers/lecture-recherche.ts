@@ -115,8 +115,27 @@ export async function lireChantiers(client: Client, projets: readonly string[], 
   return sortie;
 }
 
+/** État d'un avis terminé sans décision, dans la liste d'une commune seulement (20261117320000). */
+export const TERMINE = "termine";
+
+/**
+ * Une ligne « termine » : les mêmes champs qu'une ligne du rail, sans étape. lireLigne (rail.ts, module commun) ne connaît pas
+ * cet état, propre à la liste d'une commune : la ligne est lue comme une ligne fermée, puis rangée à part (termines), jamais
+ * mêlée aux « Fermé sans décision » du rail.
+ */
+function lireTermine(brute: LigneBrute): LigneChantier {
+  return { ...lireLigne({ ...brute, hors_rail: "clos" }), sousEtat: TERMINE };
+}
+
 /** La liste d'une commune : ses lignes, leur total, la suite, et le nombre d'avis connus dans la commune. */
 export type PageCommune = {
+  /**
+   * Avis terminés sans décision (état « termine », 20261117320000) : fermés depuis plus de 7 jours, rien de décidé, d'envoyé
+   * ni de devis. Rendus à la fin, le plus récemment fermé d'abord ; à part des lignes ouvertes (lignes).
+   */
+  termines: LigneChantier[];
+  /** Combien la commune en compte en tout (commune.termines), même au-delà de cette page. */
+  nombreTermines: number;
   jour: string;
   commune: string;
   canton: string;
@@ -159,7 +178,7 @@ export async function lireCommune(
   });
   if (error) throw new Error(`Lecture de la commune impossible : ${error.message}`);
   const page = (data ?? {}) as { jour?: unknown; total?: unknown; lignes?: unknown; suite?: unknown; commune?: unknown; chiffres?: unknown };
-  const c = (page.commune ?? {}) as { chantiers?: unknown };
+  const c = (page.commune ?? {}) as { chantiers?: unknown; termines?: unknown };
   if (
     typeof page.jour !== "string" ||
     typeof page.total !== "number" ||
@@ -171,7 +190,18 @@ export async function lireCommune(
   }
   const attendues = Math.max(0, Math.min(parPage, page.total - depart));
   if (page.lignes.length !== attendues) throw new Error(`Lecture de la commune coupée : ${page.lignes.length} lignes reçues sur ${attendues} annoncées.`);
+  // Sans liste, la base dit combien d'avis sont terminés ; avec une liste, il n'y en a jamais (0).
+  const nombreTermines = typeof c.termines === "number" && Number.isInteger(c.termines) && c.termines >= 0 ? c.termines : 0;
+  const ouvertes: LigneChantier[] = [];
+  const termines: LigneChantier[] = [];
+  for (const brute of page.lignes as LigneBrute[]) {
+    if (brute.hors_rail === TERMINE) termines.push(lireTermine(brute));
+    else ouvertes.push(lireLigne(brute));
+  }
+  if (termines.length > nombreTermines || nombreTermines > page.total) throw new Error("Lecture de la commune impossible : avis terminés incohérents.");
   return {
+    termines,
+    nombreTermines,
     jour: page.jour,
     commune,
     canton,
@@ -179,7 +209,7 @@ export async function lireCommune(
     liste,
     total: page.total,
     apres: depart,
-    lignes: (page.lignes as LigneBrute[]).map(lireLigne),
+    lignes: ouvertes,
     suite: page.suite,
     chiffres: chiffres && page.chiffres ? lireChiffres(page.chiffres) : null,
   };

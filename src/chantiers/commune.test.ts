@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { adresseCommune, cleCommune, communeDemandee, communesCherchees, phraseCommune, regleToutes, titreCommune } from "./commune";
+import { adresseCommune, cleCommune, communeDemandee, communesCherchees, motTermine, phraseCommune, regleToutes, titreCommune } from "./commune";
 
 // La liste d'une commune : toujours avec son canton (Cressier NE n'est pas Cressier FR).
 
@@ -20,9 +20,13 @@ test("la commune et le canton se lisent ensemble, ou pas du tout", () => {
 
 test("titre et phrase de la liste", () => {
   assert.equal(titreCommune("Cressier", "NE"), "Chantiers à Cressier (NE)");
-  assert.equal(phraseCommune(0, 0), "Aucun chantier sur vos listes.");
-  assert.equal(phraseCommune(3, 3), "3 chantiers sur vos listes.");
-  assert.equal(phraseCommune(1, 12), "1 chantier sur vos listes, sur 12 avis publiés dans la commune.");
+  assert.equal(phraseCommune(0, 0), "Aucun chantier publié dans la commune.");
+  assert.equal(phraseCommune(3, 0), "3 chantiers.");
+  assert.equal(phraseCommune(54, 29), "54 chantiers, dont 29 terminés sans décision.");
+  assert.equal(phraseCommune(2, 1), "2 chantiers, dont 1 terminé sans décision.");
+  assert.equal(phraseCommune(4, 4), "4 chantiers, tous terminés sans décision.");
+  assert.equal(motTermine("enquete"), "Enquête terminée");
+  assert.equal(motTermine("appel_offres"), "Appel d'offres terminé");
 });
 
 test("Chercher propose la liste de la commune tapée, une par canton", () => {

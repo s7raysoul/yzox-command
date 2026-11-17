@@ -1,7 +1,7 @@
 import { MapPinOff } from "lucide-react";
 import { listeNoms, titreAffiche } from "@/chantiers/aujourdhui";
 import { lienChantier, nomLigne, titreEtat } from "@/chantiers/chantiers";
-import { adresseCommune, phraseCommune, regleToutes, titreCommune } from "@/chantiers/commune";
+import { adresseCommune, motTermine, phraseCommune, regleToutes, TERMINES_DEPLIES, titreCommune } from "@/chantiers/commune";
 import { lireCommune } from "@/chantiers/lecture-recherche";
 import { nomCourt } from "@/companies/nom-court";
 import type { requireUser } from "@/lib/auth";
@@ -9,6 +9,7 @@ import { BoutonLien } from "@/kit/bouton";
 import { Carte, LienCarte } from "@/kit/carte";
 import { EtatVide } from "@/kit/etat-vide";
 import { LigneSuivi } from "@/kit/ligne-suivi";
+import { Repli } from "@/kit/repli";
 
 // La liste d'une commune (lot 7a), ouverte depuis Chercher, la recherche rapide ou la Carte : `/chantiers?commune=…&canton=…`.
 // Tous les chantiers de la commune et de son canton pour l'entreprise choisie, sur une étape ou hors des étapes (écartés,
@@ -53,10 +54,10 @@ export async function ListeCommune({
             <>
               {"Pour "}
               <b className="font-bold text-encre">{nomEntreprise}</b>
-              {page ? `. ${phraseCommune(page.total, page.chantiersConnus)}` : "."}
+              {page ? `. ${phraseCommune(page.total, page.nombreTermines)}` : "."}
             </>
           ) : page ? (
-            `Toutes les entreprises. ${phraseCommune(page.total, page.chantiersConnus)}`
+            `Toutes les entreprises. ${phraseCommune(page.total, page.nombreTermines)}`
           ) : (
             "Toutes les entreprises."
           )}
@@ -81,31 +82,51 @@ export async function ListeCommune({
             Rien n&apos;est perdu : vérifiez la connexion, puis réessayez.
           </EtatVide>
         </Carte>
-      ) : page.lignes.length === 0 ? (
+      ) : page.lignes.length === 0 && page.termines.length === 0 ? (
         <Carte>
           <EtatVide icone={MapPinOff} titre={`Rien à ${commune} pour l'instant`}>
-            {page.chantiersConnus > 0
-              ? "Les avis publiés ici ne sont sur aucune de vos listes. Ils viendront à trier s'ils touchent vos métiers."
-              : "Aucun avis publié dans cette commune. Les nouveaux arrivent avec chaque collecte."}
+            Aucun avis publié dans cette commune. Les nouveaux arrivent avec chaque collecte.
           </EtatVide>
         </Carte>
       ) : (
-        <Carte titre="Chantiers" compteur={page.total > page.lignes.length ? `${page.lignes.length} sur ${page.total}` : page.total}>
-          {page.lignes.map((l) => (
-            <LigneSuivi
-              key={l.cle}
-              lieu={nomLigne(l)}
-              canton={l.sorte === "devis_plans" ? null : l.canton}
-              objet={titreAffiche(l)}
-              etat={{ texte: titreEtat(l, noms(l.entreprises)), ton: l.etape === "signe" ? "pret" : "neutre" }}
-              // Le retour du chantier revient ici (arrière dans l'historique) ; sans historique, à la liste de son étape.
-              href={lienChantier(l, "chantiers:commune", lien)}
-            />
-          ))}
-          {page.suite && (
-            <LienCarte href={toutVoir}>{`Les ${page.lignes.length} premiers sont montrés : voir les listes par étape`}</LienCarte>
+        <>
+          {page.lignes.length > 0 && (
+            <Carte titre="En cours" compteur={page.lignes.length}>
+              {page.lignes.map((l) => (
+                <LigneSuivi
+                  key={l.cle}
+                  lieu={nomLigne(l)}
+                  canton={l.sorte === "devis_plans" ? null : l.canton}
+                  objet={titreAffiche(l)}
+                  etat={{ texte: titreEtat(l, noms(l.entreprises)), ton: l.etape === "signe" ? "pret" : "neutre" }}
+                  // Le retour du chantier revient ici (arrière dans l'historique) ; sans historique, à la liste de son étape.
+                  href={lienChantier(l, "chantiers:commune", lien)}
+                />
+              ))}
+            </Carte>
           )}
-        </Carte>
+          {/* Les avis terminés sans décision : après les chantiers ouverts, le plus récemment fermé d'abord ; repliés quand ils
+              sont nombreux. Chacun s'ouvre comme les autres. */}
+          {page.termines.length > 0 && (
+            <Repli titre="Terminés, sans décision" apercu={page.nombreTermines} ouvert={page.termines.length <= TERMINES_DEPLIES}>
+              {page.termines.map((l) => (
+                <LigneSuivi
+                  key={l.cle}
+                  lieu={nomLigne(l)}
+                  canton={l.canton}
+                  objet={titreAffiche(l)}
+                  etat={{ texte: motTermine(l.sorte), ton: "neutre" }}
+                  href={lienChantier(l, "chantiers:commune", lien)}
+                />
+              ))}
+            </Repli>
+          )}
+          {page.suite && (
+            <Carte>
+              <LienCarte href={toutVoir}>{`Les ${page.lignes.length + page.termines.length} premiers sur ${page.total} sont montrés : voir les listes par étape`}</LienCarte>
+            </Carte>
+          )}
+        </>
       )}
     </div>
   );

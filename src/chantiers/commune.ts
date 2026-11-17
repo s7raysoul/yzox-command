@@ -38,14 +38,24 @@ export function titreCommune(commune: string, canton: string): string {
 }
 
 /**
- * La phrase sous le titre : combien sont sur vos listes, et combien d'avis la commune compte en tout quand c'est plus (ceux
- * qui ne sont sur aucune liste : pas encore à trier, autre métier…). Les nombres viennent de la même lecture que la liste.
+ * La phrase sous le titre : tous les avis de la commune, et combien sont terminés sans décision (« 54 chantiers, dont 29
+ * terminés »). Les nombres viennent de la même lecture que la liste (le total rendu, commune.termines).
  */
-export function phraseCommune(total: number, connus: number): string {
-  const liste = total === 0 ? "Aucun chantier sur vos listes" : `${total} ${total > 1 ? "chantiers" : "chantier"} sur vos listes`;
-  if (connus > total) return `${liste}, sur ${connus} ${connus > 1 ? "avis publiés" : "avis publié"} dans la commune.`;
-  return `${liste}.`;
+export function phraseCommune(total: number, termines: number): string {
+  if (total === 0) return "Aucun chantier publié dans la commune.";
+  const chantiers = `${total} ${total > 1 ? "chantiers" : "chantier"}`;
+  if (termines <= 0) return `${chantiers}.`;
+  if (termines >= total) return `${chantiers}, ${total > 1 ? "tous terminés" : "terminé"} sans décision.`;
+  return `${chantiers}, dont ${termines} ${termines > 1 ? "terminés" : "terminé"} sans décision.`;
 }
+
+/** Le mot d'un avis terminé sans décision : « Enquête terminée », « Appel d'offres terminé ». */
+export function motTermine(sorte: string): string {
+  return sorte === "appel_offres" ? "Appel d'offres terminé" : "Enquête terminée";
+}
+
+/** Au-delà de ce nombre, les avis terminés sont repliés sous leur titre (on vient d'abord pour les chantiers ouverts). */
+export const TERMINES_DEPLIES = 5;
 
 /**
  * Les communes des chantiers trouvés qui sont celle que l'on cherche (même clé), une par canton : Chercher propose d'ouvrir leur

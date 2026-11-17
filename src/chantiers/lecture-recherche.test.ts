@@ -149,3 +149,22 @@ test("la liste d'une commune : la commune et le canton ensemble, le total, les a
   ]);
   await assert.rejects(lireCommune(coupee.client, { commune: "Cressier", canton: "NE" }), /coupée/);
 });
+
+test("la liste d'une commune montre tout : les avis terminés sans décision viennent à part, comptés par la base", async () => {
+  const termine = { ...ligne(P2, "nouveau"), etape: null, hors_rail: "termine", sous_etat: "termine", rang: 0, listes: [], company_ids: [] };
+  const { client } = fauxClient([
+    { data: { jour: "2026-11-17", total: 2, suite: false, lignes: [ligne(P1, "garde"), termine], commune: { commune: "Fribourg", canton: "FR", chantiers: 2, termines: 1 } }, error: null },
+  ]);
+  const page = await lireCommune(client, { commune: "Fribourg", canton: "FR" });
+  assert.deepEqual(page.lignes.map((l) => l.projectId), [P1]);
+  assert.deepEqual(page.termines.map((l) => l.projectId), [P2]);
+  assert.equal(page.termines[0].sousEtat, "termine");
+  assert.equal(page.termines[0].etape, null);
+  assert.equal(page.nombreTermines, 1);
+  assert.equal(page.total, 2);
+  // Plus de lignes « termine » que la base n'en annonce : erreur, jamais un nombre faux.
+  const faux = fauxClient([
+    { data: { jour: "2026-11-17", total: 1, suite: false, lignes: [termine], commune: { chantiers: 1, termines: 0 } }, error: null },
+  ]);
+  await assert.rejects(lireCommune(faux.client, { commune: "Fribourg", canton: "FR" }), /incohérents/);
+});
