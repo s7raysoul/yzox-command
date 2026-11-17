@@ -99,9 +99,13 @@ export function avecReponse(positions: QuotePosition[], poste: unknown, choix: u
   const quantite = c.quantite ?? p.quantity;
   const article = c.article ? (actuel === undefined ? c.article : actuel && actuel.id === c.article.id ? actuel : null) : undefined;
   const prix = c.article ? (article ? article.unit_price : null) : p.unit_price;
+  // L'explication de la quantité suit la réponse : une autre quantité est expliquée par le choix du patron (l'ancienne
+  // explication, « ouvertures non déduites », ne vaut plus) ; la même quantité garde la sienne.
+  const autreQuantite = c.quantite !== undefined && c.quantite !== p.quantity;
   const suivant: QuotePosition = {
     ...p,
     quantity: quantite,
+    ...(autreQuantite ? { source: `Réponse choisie : ${c.libelle}`.slice(0, 300) } : {}),
     ...(c.article
       ? article
         ? { matched_item_id: article.id, item_label: article.designation.slice(0, 200), unit_price: prix }

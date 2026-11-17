@@ -301,3 +301,18 @@ test("un statut inventé ne fait jamais tomber la page : la ligne se montre neut
     console.error = avant;
   }
 });
+
+test("devis sans chantier dont le titre redit le client : un titre de repli « Devis n° … », jamais le client deux fois", async () => {
+  const { nomLigne } = await import("./chantiers");
+  const { titreAffiche } = await import("./aujourdhui");
+  const devis: LigneBrute = {
+    ...BRUTE, cle: "q:essai", project_id: null, quote_id: "q1", etape: "devis", sorte: "devis_plans", commune: null, canton: null,
+    titre: "[Essai] Marie Exemple", titre_court: "[Essai] Marie Exemple -", client: "[Essai] Marie Exemple", devis_numero: "2026-007", devis_statut: "pret",
+  } as LigneBrute;
+  const l = lireLigne(devis);
+  assert.equal(nomLigne(l), "[Essai] Marie Exemple");
+  assert.equal(titreAffiche(l), "Devis n° 2026-007");
+  // Un vrai titre reste ; sans numéro, « Devis ».
+  assert.equal(titreAffiche(lireLigne({ ...devis, titre: "[Essai] Salle de bains", titre_court: null })), "[Essai] Salle de bains");
+  assert.equal(lireLigne({ ...devis, devis_numero: null, devis_statut: null }).titre, "Devis");
+});

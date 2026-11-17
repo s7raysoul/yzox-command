@@ -402,6 +402,22 @@ function codeSouple<T extends string>(value: string | null, known: ReadonlySet<s
   return null;
 }
 
+const sansAccents = (t: string) => t.normalize("NFD").replace(/\p{M}/gu, "").replace(/[\s\-–—,.]+/g, " ").trim().toLowerCase();
+
+/** Le titre redit-il seulement le nom du client (« Marie Exemple », « Marie Exemple - ») ? */
+function memeQueLeClient(titre: string | null, client: string | null): boolean {
+  return Boolean(titre && client && sansAccents(titre) === sansAccents(client));
+}
+
+/**
+ * Le titre d'une ligne. Un devis sans chantier a souvent pour titre le nom du client (devis vide créé avec le client seul) :
+ * la liste le montrerait deux fois (en nom et en objet). Le titre de repli dit alors « Devis n° 2026-001 ».
+ */
+export function titreDeRepli(row: Pick<LigneBrute, "titre" | "client" | "devis_numero">): string | null {
+  if (!memeQueLeClient(row.titre, row.client)) return row.titre;
+  return row.devis_numero ? `Devis n° ${row.devis_numero}` : "Devis";
+}
+
 /**
  * Ligne typée. L'étape et l'état hors du rail sont la place de la ligne : inconnus, ils lèvent une erreur (lireLignes écarte
  * alors la ligne seule, journalisée, jamais toute la page). Un code de détail inconnu est neutre (codeSouple).
@@ -425,7 +441,7 @@ export function lireLigne(row: LigneBrute): LigneChantier {
     canton: row.canton,
     // Écrite proprement partout (« Genève », jamais « Genève , GE » ni « Morrens (VD), VD ») : voir communeLue.
     commune: communeLue(row.commune),
-    titre: row.titre,
+    titre: titreDeRepli(row),
     architecte: row.architecte,
     client: row.client,
     echeance: type && row.echeance_on ? { type, jour: row.echeance_on, instant: row.echeance_at } : null,
@@ -451,7 +467,7 @@ export function lireLigne(row: LigneBrute): LigneChantier {
     delaiOffreJour: row.delai_offre_jour ?? null,
     delaiOffreHeure: row.delai_offre_heure ?? null,
     prochainDelai: codeSouple<"questions" | "offre">(row.prochain_delai ?? null, PROCHAINS, "prochain délai", row.cle),
-    titreCourt: row.titre_court ?? null,
+    titreCourt: memeQueLeClient(row.titre_court ?? null, row.client) ? null : (row.titre_court ?? null),
     lots: lireLots(row.lots),
     taille: codeSouple<"petit" | "moyen" | "grand">(row.taille ?? null, TAILLES, "taille", row.cle),
     logements: lireLogements(row.logements),

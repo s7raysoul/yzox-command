@@ -21,6 +21,7 @@ import { QUOTE_STALE_MS } from "@/quotes/limits";
 import { quoteTotals } from "@/quotes/positions";
 import { PageHeader } from "../../../page-header";
 import { QuoteForm } from "./quote-form";
+import { lienDuDevis } from "@/quotes/lien-du-devis";
 
 const MAX_LISTED = 100;
 
@@ -116,7 +117,7 @@ export default async function QuotesPage({ params }: { params: Promise<{ id: str
           <ul className={cn(listClass, "border-t border-line")}>
             {rows.map((q) => (
               <li key={q.id}>
-                <Link href={`/entreprises/${company.id}/devis/${q.id}`} className={rowClass}>
+                <Link href={lienDuDevis(q.id)} className={rowClass}>
                   <div className="min-w-0 flex-1">
                     <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
                       <p className="line-clamp-2 min-w-0 font-medium text-fg">{q.title}</p>

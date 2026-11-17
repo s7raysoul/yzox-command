@@ -102,3 +102,15 @@ test("répondre à une question : l'article s'applique au prix d'aujourd'hui de 
   assert.equal(await articleDeLaReponse(base(null, true), "q1", 1, 0), "illisible");
   assert.deepEqual([...new Set(lus)], ["quotes", "price_items"]);
 });
+
+test("après une réponse, l'explication de la quantité suit la réponse choisie ; la même quantité garde la sienne", async () => {
+  const { avecReponse } = await import("./postes");
+  const question = { texte: "Ouvertures déduites ?", choix: [{ libelle: "Oui, déduites (38.5 m2)", quantite: 38.5 }, { libelle: "Non", quantite: 42 }] };
+  const p = { cfc: null, designation: "Crépi (Essai)", quantity: 42, unit: "m2", matched_item_id: null, item_label: null, unit_price: 30, total: 1260, confidence: "faible" as const, source: "Façade nord, ouvertures non déduites", note: null, question };
+  const change = avecReponse([p], 0, 0);
+  assert.ok("positions" in change);
+  assert.deepEqual([change.positions[0].quantity, change.positions[0].source], [38.5, "Réponse choisie : Oui, déduites (38.5 m2)"]);
+  const meme = avecReponse([p], 0, 1);
+  assert.ok("positions" in meme);
+  assert.deepEqual([meme.positions[0].quantity, meme.positions[0].source], [42, "Façade nord, ouvertures non déduites"]);
+});

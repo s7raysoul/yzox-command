@@ -48,6 +48,7 @@ import { texteSuppressionsParEntreprise } from "@/app/(app)/_decisions/reprise";
 import { bilanDeLAnnulation } from "@/app/(app)/_decisions/reprise-serveur";
 import { RAISONS_ECART } from "@/chantiers/chantiers";
 import { TriageDecisionProvider, type DecisionEntreprise } from "./triage-decision";
+import { lienDuDevis } from "@/quotes/lien-du-devis";
 
 // Une confiance est une lecture de l'IA, pas un fait passé : jamais le vert et la coche d'« Envoyé ».
 const CONFIDENCE_LABELS: Record<string, { label: string; tone: BadgeTone }> = {
@@ -518,7 +519,7 @@ export default async function ProjectPage({
                     const status = quoteStatus(q);
                     return (
                       <li key={q.id}>
-                        <Link href={`/entreprises/${q.company_id}/devis/${q.id}`} className={rowClass}>
+                        <Link href={lienDuDevis(q.id)} className={rowClass}>
                           <div className="min-w-0 flex-1">
                             <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
                               <p className="min-w-0 font-medium break-words text-fg">{q.companies?.name ?? companyNames.get(q.company_id)}</p>

@@ -83,3 +83,18 @@ test("N2 : « Oui, il est parti » sur un devis signé sur papier entre-temps li
   const { MESSAGE_SIGNE_PENDANT_L_ENVOI } = await import("./envoi-reserve");
   assert.match(MESSAGE_SIGNE_PENDANT_L_ENVOI, /sur papier/);
 });
+
+test("signé sur papier : la prochaine relance est effacée avec la signature, et les relances à valider retirées", async () => {
+  const d = devis({ next_action_on: "2026-11-20" });
+  assert.deepEqual(await noterSigneSurPapier(fausseBase(d), "u1", Q, { date: "2026-11-15" }, "2026-11-17"), { companyId: "c1" });
+  assert.equal(d.next_action_on, null);
+  const { readFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const actions = readFileSync(join(process.cwd(), "src/app/(app)/_devis/actions.ts"), "utf8");
+  const papier = actions.slice(actions.indexOf("export async function noterSigneSurPapier("));
+  assert.match(papier.slice(0, 900), /from\("follow_ups"\)\.delete\(\)\.eq\("quote_id", String\(quoteId\)\)\.eq\("status", "a_valider"\)/);
+  // Et la signature en ligne efface aussi la prochaine relance, après l'écriture de la base.
+  const accept = readFileSync(join(process.cwd(), "src/quotes/accept.ts"), "utf8");
+  const apres = accept.slice(accept.indexOf('admin.rpc("accept_quote_signed"'));
+  assert.match(apres, /\.update\(\{ next_action_on: null \}\)\s*\.eq\("id", quote\.id\)/);
+});

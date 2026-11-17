@@ -301,7 +301,7 @@ export async function duplicateQuote(quoteId: string): Promise<{ error?: string 
 
   revalidatePath(`/entreprises/${copie.companyId}/devis`);
   if (copie.projectId) revalidatePath(`/projets/${copie.projectId}`);
-  redirect(`/entreprises/${copie.companyId}/devis/${copie.quoteId}`);
+  redirect(lienDuDevis(copie.quoteId));
 }
 
 /**

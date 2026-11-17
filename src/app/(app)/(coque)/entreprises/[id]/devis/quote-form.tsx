@@ -11,8 +11,7 @@ import { storageName } from "@/lib/storage-name";
 import { createClient } from "@/lib/supabase/client";
 import { isEmail } from "@/lib/validation";
 import type { QuoteCompanyChoice } from "@/quotes/companies";
-import { MAX_PLAN_BYTES, MAX_PLANS, MAX_PLANS_BYTES, MAX_QUOTE_COMPANIES, PLAN_EXTENSIONS, planFolder } from "@/quotes/limits";
-import { lienDuDevis } from "@/quotes/lien-du-devis";
+import { MAX_PLAN_BYTES, MAX_PLANS, MAX_PLANS_BYTES, MAX_QUOTE_COMPANIES, PLAN_EXTENSIONS, pageApresCreation, planFolder } from "@/quotes/limits";
 import type { QuotePrefill } from "@/quotes/prefill";
 import { retirerLesPlansRates } from "@/app/(app)/_devis/actions";
 import { startQuotes } from "../../../jobs-actions";
@@ -207,9 +206,9 @@ export function QuoteForm({
       if (result.publishedPlanUnavailable) setAttach(false);
       return setError(result.error ?? "Création du devis impossible. Réessayez.");
     }
-    // Plusieurs devis : la page du premier (v4, lot 5) dit les autres (« Les autres entreprises »). Le formulaire est remplacé
-    // dans l'historique : le retour du téléphone ne ramène pas à un formulaire déjà envoyé.
-    router.replace(lienDuDevis(result.quoteIds[0]));
+    // La nouvelle page du devis (pageApresCreation), qui suit la lecture des plans jusqu'à la fin ; plusieurs devis : la page
+    // du premier dit les autres. Le formulaire est remplacé dans l'historique : le retour ne ramène pas à un formulaire envoyé.
+    router.replace(pageApresCreation(result.quoteIds));
   }
 
   return (

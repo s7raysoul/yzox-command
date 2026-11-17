@@ -5,7 +5,7 @@ import type { Database, TablesUpdate } from "@/lib/database.types";
 import { longDate, todayZurich } from "@/lib/format";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isEmail } from "@/lib/validation";
-import { mailSettingsSummary, sendCompanyEmail } from "@/mail/send";
+import { sendCompanyEmail } from "@/mail/send";
 import { CLOSED_OUTCOMES } from "@/offers/outcomes";
 import { adresseDuDevis, newAcceptToken, storeSentPdf } from "./accept";
 import { hasLiveLink, type SentChannel } from "./channel";
@@ -33,6 +33,7 @@ import { storeAcceptToken } from "./signals";
 import { decryptSecret, encryptSecret } from "@/lib/crypto";
 import { sansLeLien } from "./lien-reserve";
 import { reservationDeLaLigne } from "./reservation-lue";
+import { montantApresEnvoi } from "./montant-final";
 import { resolveQuoteSite } from "./site";
 
 // Envoi d'un devis sur plans au client, par e-mail, par un lien de signature que le patron partage lui-même, ou remis en
@@ -52,6 +53,8 @@ type SentQuote = {
   id: string;
   version: number;
   total: number | null;
+  /** Le montant final du suivi, gardé s'il a été saisi à la main (montant-final.ts). */
+  outcome_amount: number | null;
   client_email: string | null;
   sent_at: string | null;
   outcome: string | null;
@@ -120,7 +123,16 @@ async function recordSent(
   // Un devis jamais envoyé ouvre son suivi, même classé « perdu » par « Ne pas l'envoyer » (plan du jour) : il part quand même.
   const ongoing = !quote.sent_at || !quote.outcome || !CLOSED_OUTCOMES.includes(quote.outcome);
   if (ongoing) {
-    Object.assign(update, { outcome: "devis", outcome_amount: amount, quoted_at: quote.quoted_at ?? now, outcome_updated_at: now });
+    // Le montant final suit le total de la version qui part, sauf s'il a été saisi à la main (différent du dernier envoi).
+    const { data: dernier } = await admin
+      .from("quote_envois")
+      .select("total")
+      .eq("quote_id", quote.id)
+      .order("sent_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    const outcome_amount = montantApresEnvoi(quote.outcome_amount, dernier ? dernier.total : quote.sent_at ? null : undefined, amount);
+    Object.assign(update, { outcome: "devis", outcome_amount, quoted_at: quote.quoted_at ?? now, outcome_updated_at: now });
   }
   const { error } = await admin.from("quotes").update(update).eq("id", quote.id);
   // Refus de la base (devis signé YZ010, poste sans prix YZ012) : sa phrase, sinon le message technique.
@@ -204,7 +216,7 @@ export function depotDuDevis(admin: SupabaseClient<Database> = createAdminClient
     async enregistrer(quoteId, r, messageId) {
       const { data: quote } = await admin
         .from("quotes")
-        .select("id, version, total, client_email, sent_at, outcome, quoted_at, accepted_at, signed_on_paper_on")
+        .select("id, version, total, outcome_amount, client_email, sent_at, outcome, quoted_at, accepted_at, signed_on_paper_on")
         .eq("id", quoteId)
         .maybeSingle();
       if (!quote) return "devis introuvable";
@@ -445,26 +457,23 @@ export async function shareQuote(
 }
 
 /**
- * Devis remis en main propre (sur papier ou en PDF, entreprise sans réglages d'envoi) : il entre dans le suivi comme s'il
- * avait été envoyé, sans lien pour le signer en ligne. Refusé pour un devis parti par e-mail (la trace de l'envoi serait
- * perdue) ou déjà noté envoyé dans cette version.
+ * Devis remis en main propre (sur papier ou en PDF) : il entre dans le suivi comme s'il avait été envoyé, sans lien pour le
+ * signer en ligne. Les trois manières restent ouvertes à toute entreprise, e-mail réglé ou non (maquette validée par le
+ * patron) ; une version déjà partie par e-mail puis corrigée peut aussi être remise en main propre : chaque envoi reste
+ * dans le journal (quote_envois). Refusé seulement pour une version déjà notée envoyée.
  */
 export async function markQuoteSent(supabase: SupabaseClient<Database>, quoteId: string, version: number): Promise<Result> {
   const { data: quote } = await supabase
     .from("quotes")
-    .select("id, company_id, status, version, total, positions, client_email, sent_at, sent_version, sent_channel, outcome, quoted_at, accepted_at, signed_on_paper_on")
+    .select("id, company_id, status, version, total, outcome_amount, positions, client_email, sent_at, sent_version, sent_channel, outcome, quoted_at, accepted_at, signed_on_paper_on")
     .eq("id", quoteId)
     .maybeSingle();
   if (!quote || quote.status !== "done") return { error: "Devis introuvable." };
   if (quote.version !== version) return { error: "Le devis a été modifié entre-temps : rechargez la page." };
-  if (quote.sent_channel === "email") return { error: "Ce devis a été envoyé par e-mail depuis l'application : il ne peut pas être noté comme remis en main propre." };
   if (quote.sent_at && quote.sent_version === quote.version) return { error: "Ce devis est déjà enregistré comme envoyé." };
   const refus = refusAuDepart(quote);
   if (refus) return refus;
   if (await lireReservation(createAdminClient(), quote.id)) return { error: ENVOI_EN_SUSPENS };
-  if (await mailSettingsSummary(quote.company_id)) {
-    return { error: "L'envoi d'e-mails est configuré pour cette entreprise : envoyez le devis depuis l'application." };
-  }
 
   const verrou = await prendreLeVerrou(createAdminClient(), quote.id, quote.version, "main_propre");
   if ("error" in verrou) return { error: verrou.error };

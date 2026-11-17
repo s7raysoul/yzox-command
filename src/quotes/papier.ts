@@ -59,6 +59,8 @@ export async function noterSigneSurPapier(
       outcome: "gagne",
       outcome_amount: montant.valeur ?? (q.total === null ? null : Number(q.total)),
       outcome_updated_at: new Date().toISOString(),
+      // Signé : plus de prochaine relance (l'écran la cachait, la base la gardait).
+      next_action_on: null,
     })
     .eq("id", quoteId)
     .eq("version", q.version)
