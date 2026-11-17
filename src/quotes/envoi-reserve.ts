@@ -45,6 +45,35 @@ export type Preparation = {
  */
 export type Reservation = Preparation & { reservedAt: string; canal?: "email" | "lien" | "main_propre"; incomplet?: boolean };
 
+/** Les réponses possibles à un envoi en suspens, dans l'ordre des boutons. */
+export type GesteEnSuspens = "confirmer" | "renvoyer" | "abandonner";
+
+/**
+ * Ce que dit « Envoi à confirmer », selon la voie de l'envoi en suspens : un e-mail (son adresse, les trois réponses), le
+ * lien à partager ou « Remis en main propre » interrompus (aucune adresse : seul « Non, il n'est pas parti »), un e-mail lu
+ * incomplet (pareil). Les cinq premières minutes, aucun geste.
+ */
+export function texteEnvoiEnSuspens(r: { etat: "en_cours" | "non_confirme"; canal: NonNullable<Reservation["canal"]>; recipient: string | null; incomplet?: boolean }): {
+  phrase: string;
+  gestes: GesteEnSuspens[];
+} {
+  const enCours = r.etat === "en_cours";
+  if (r.canal === "lien") {
+    return enCours
+      ? { phrase: "Le lien à partager est en train d'être préparé… Rechargez la page dans un instant.", gestes: [] }
+      : { phrase: "La préparation du lien à partager a été interrompue : le lien n'a pas été donné. Répondez « Non, il n'est pas parti », puis recommencez.", gestes: ["abandonner"] };
+  }
+  if (r.canal === "main_propre") {
+    return enCours
+      ? { phrase: "« Remis en main propre » est en train d'être noté… Rechargez la page dans un instant.", gestes: [] }
+      : { phrase: "« Remis en main propre » a été interrompu avant d'être noté. Répondez « Non, il n'est pas parti », puis recommencez.", gestes: ["abandonner"] };
+  }
+  const a = r.recipient ? ` à ${r.recipient}` : "";
+  if (enCours) return { phrase: `Envoi par e-mail en cours${a}… Rechargez la page dans quelques minutes.`, gestes: [] };
+  if (r.incomplet || !r.recipient) return { phrase: ENVOI_INCOMPLET, gestes: ["abandonner"] };
+  return { phrase: `Envoi par e-mail non confirmé${a} : vérifiez la copie dans votre boîte d'envoi.`, gestes: ["confirmer", "renvoyer", "abandonner"] };
+}
+
 /** Refus de confirmer ou de renvoyer un e-mail réservé lu incomplet : rien d'inventé ne part ni n'est noté. */
 export const ENVOI_INCOMPLET =
   "Cet envoi par e-mail a été interrompu et ne peut pas être vérifié : répondez « Non, il n'est pas parti », puis envoyez le devis à nouveau.";

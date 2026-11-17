@@ -353,7 +353,7 @@ export default async function QuotePage({
 
       {quote.status === "done" && (
         <>
-          {pending && <EnvoiEnSuspens quoteId={quote.id} etat={pending.etat} recipient={pending.recipient} />}
+          {pending && <EnvoiEnSuspens quoteId={quote.id} etat={pending.etat} recipient={pending.recipient} phrase={pending.phrase} gestes={pending.gestes} />}
 
           {(quote.sent_at || quote.send_error || wonByHand) && (
             <div className="space-y-3">

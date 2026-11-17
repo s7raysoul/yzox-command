@@ -18,6 +18,8 @@ import {
   renvoyerEnvoi,
   SIGNE_PENDANT_L_ENVOI,
   type Depot,
+  texteEnvoiEnSuspens,
+  type GesteEnSuspens,
   type Reservation,
   type Transport,
 } from "./envoi-reserve";
@@ -338,11 +340,26 @@ export function resendQuote(quoteId: string, companyId: string) {
   return renvoyerEnvoi(depotDuDevis(), sendCompanyEmail as Transport, quoteId, companyId);
 }
 
-/** Envoi en suspens de ce devis (« en_cours », « non_confirme »), son destinataire ; null sans réservation. */
-export async function quoteSendPending(quoteId: string): Promise<{ etat: "en_cours" | "non_confirme"; recipient: string; reservedAt: string } | null> {
+/** Ce que rend quoteSendPending : l'état, la voie, l'adresse (e-mail seulement) et ce qu'il faut dire et proposer. */
+export type EnvoiEnSuspensLu = {
+  etat: "en_cours" | "non_confirme";
+  /** La voie de l'envoi en suspens : un e-mail, le lien à partager ou « Remis en main propre ». */
+  canal: "email" | "lien" | "main_propre";
+  /** L'adresse d'un e-mail réservé ; null pour un lien, une remise en main propre ou un e-mail lu incomplet. */
+  recipient: string | null;
+  reservedAt: string;
+  phrase: string;
+  gestes: GesteEnSuspens[];
+};
+
+/** Envoi en suspens de ce devis (« en_cours », « non_confirme »), par quelle voie ; null sans réservation. */
+export async function quoteSendPending(quoteId: string): Promise<EnvoiEnSuspensLu | null> {
   const r = await lireReservation(createAdminClient(), quoteId);
   const etat = etatReservation(r);
-  return r && etat ? { etat, recipient: r.recipient, reservedAt: r.reservedAt } : null;
+  if (!r || !etat) return null;
+  const canal = r.canal ?? "email";
+  const recipient = canal === "email" && !r.incomplet && r.recipient ? r.recipient : null;
+  return { etat, canal, recipient, reservedAt: r.reservedAt, ...texteEnvoiEnSuspens({ etat, canal, recipient, incomplet: r.incomplet }) };
 }
 
 /**

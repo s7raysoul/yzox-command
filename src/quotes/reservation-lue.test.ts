@@ -58,3 +58,28 @@ test("e-mail réservé lu sans ce qui devait partir : un verrou « incomplet »,
   assert.deepEqual(await renvoyerEnvoi(depot, async () => (envois++, "id"), "q1", "c1"), { error: ENVOI_INCOMPLET });
   assert.deepEqual([ecrit, envois], [0, 0]);
 });
+
+test("« Envoi à confirmer » dit par quelle voie l'envoi est en suspens, sans jamais une adresse vide", async () => {
+  const { texteEnvoiEnSuspens } = await import("./envoi-reserve");
+  const mail = texteEnvoiEnSuspens({ etat: "non_confirme", canal: "email", recipient: "client@example.invalid" });
+  assert.equal(mail.phrase, "Envoi par e-mail non confirmé à client@example.invalid : vérifiez la copie dans votre boîte d'envoi.");
+  assert.deepEqual(mail.gestes, ["confirmer", "renvoyer", "abandonner"]);
+  const lien = texteEnvoiEnSuspens({ etat: "non_confirme", canal: "lien", recipient: null });
+  assert.match(lien.phrase, /^La préparation du lien à partager a été interrompue/);
+  assert.deepEqual(lien.gestes, ["abandonner"]);
+  const main = texteEnvoiEnSuspens({ etat: "non_confirme", canal: "main_propre", recipient: null });
+  assert.match(main.phrase, /^« Remis en main propre » a été interrompu/);
+  assert.deepEqual(main.gestes, ["abandonner"]);
+  assert.deepEqual(texteEnvoiEnSuspens({ etat: "non_confirme", canal: "email", recipient: null, incomplet: true }), { phrase: ENVOI_INCOMPLET, gestes: ["abandonner"] });
+  for (const canal of ["email", "lien", "main_propre"] as const) {
+    const enCours = texteEnvoiEnSuspens({ etat: "en_cours", canal, recipient: null });
+    assert.deepEqual(enCours.gestes, [], canal);
+    assert.doesNotMatch(enCours.phrase, / à \s*…| à …|à $/, canal);
+  }
+  assert.equal(texteEnvoiEnSuspens({ etat: "en_cours", canal: "email", recipient: null }).phrase, "Envoi par e-mail en cours… Rechargez la page dans quelques minutes.");
+  // quoteSendPending ne rend l'adresse que pour un e-mail complet.
+  const { readFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const send = readFileSync(join(process.cwd(), "src/quotes/send.ts"), "utf8");
+  assert.match(send, /const recipient = canal === "email" && !r\.incomplet && r\.recipient \? r\.recipient : null;/);
+});

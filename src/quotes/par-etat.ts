@@ -64,6 +64,8 @@ export type LigneDevis = {
   /** Ce qui retient un devis À finir, le premier qui s'applique ; null ailleurs. */
   aFinir: "lecture" | "echec_lecture" | "envoi_en_cours" | "envoi_non_confirme" | "a_renvoyer" | "prix_manquant" | "pret" | null;
   prixManquants: number;
+  /** La voie d'un envoi en cours ou à confirmer (« envoi_en_cours », « envoi_non_confirme ») ; null ailleurs. */
+  envoiPar: "email" | "lien" | "main_propre" | null;
   creeLe: string;
   envoyeLe: string | null;
   canal: string | null;
@@ -134,17 +136,21 @@ export async function lireLesDevisParEtat(
   }
   const ids = lus.map((q) => q.id);
   const reserves = new Map<string, string>();
+  const voies = new Map<string, "email" | "lien" | "main_propre">();
   const relances = new Set<string>();
   const questions = new Map<string, number>();
   for (let i = 0; i < ids.length; i += 200) {
     const lot = ids.slice(i, i + 200);
     const [r, f, m] = await Promise.all([
-      supabase.from("quote_send_reservations").select("quote_id, reserved_at").in("quote_id", lot),
+      supabase.from("quote_send_reservations").select("quote_id, reserved_at, channel").in("quote_id", lot),
       supabase.from("follow_ups").select("quote_id").eq("status", "a_valider").in("quote_id", lot),
       supabase.from("quote_messages").select("quote_id").is("handled_at", null).in("quote_id", lot),
     ]);
     if (r.error || f.error || m.error) manque = true;
-    for (const x of r.data ?? []) reserves.set(x.quote_id, x.reserved_at);
+    for (const x of r.data ?? []) {
+      reserves.set(x.quote_id, x.reserved_at);
+      voies.set(x.quote_id, x.channel === "lien" || x.channel === "main_propre" ? x.channel : "email");
+    }
     for (const x of f.data ?? []) if (x.quote_id) relances.add(x.quote_id);
     for (const x of m.data ?? []) questions.set(x.quote_id, (questions.get(x.quote_id) ?? 0) + 1);
   }
@@ -184,6 +190,7 @@ export async function lireLesDevisParEtat(
       etat,
       aFinir,
       prixManquants: manquants,
+      envoiPar: aFinir === "envoi_en_cours" || aFinir === "envoi_non_confirme" ? (voies.get(q.id) ?? "email") : null,
       creeLe: q.created_at,
       envoyeLe: q.sent_at,
       canal: q.sent_channel,

@@ -85,6 +85,8 @@ test("lecture par état : listes et nombres d'une seule lecture, par entreprise 
     r.listes.a_finir.map((l) => [l.id, l.aFinir]).sort(),
     [["q1", "prix_manquant"], ["q6", "a_renvoyer"], ["q7", "envoi_non_confirme"]],
   );
+  // La voie de l'envoi à confirmer : un e-mail (réservation sans canal lu comme e-mail), rien pour les autres.
+  assert.deepEqual(r.listes.a_finir.map((l) => [l.id, l.envoiPar]).sort(), [["q1", null], ["q6", null], ["q7", "email"]]);
   const q3 = r.listes.envoye[0];
   assert.deepEqual([q3.id, q3.titre, q3.client, q3.lieu, q3.questions, q3.montantTTC], ["q3", "Balcons (Essai)", "(Essai) Client", "Corcelles (Essai)", 2, 1081]);
   assert.deepEqual(r.listes.a_relancer.map((l) => l.lieu), ["Le Landeron", "Le Landeron"]);
