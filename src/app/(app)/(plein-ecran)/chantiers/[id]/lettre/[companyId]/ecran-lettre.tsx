@@ -880,7 +880,7 @@ function EcranOuvert({ d }: { d: Lettre }) {
               <AQui d={d} onModifier={peutModifier ? () => setModifier("actuel") : null} />
             </div>
             <h2 className="flex min-h-12 items-end px-6 pb-1 text-second font-bold text-encre-2 lg:hidden">
-              {d.canal === "telephone" ? (d.envoi ? "L'appel" : "Pour l'appel") : d.envoi ? (d.envoi.poste ? "La lettre postée" : "La lettre envoyée") : "La lettre, telle qu'elle partira"}
+              {d.canal === "telephone" ? (d.envoi ? "L'appel" : "Pour l'appel") : d.envoi ? (d.envoi.poste ? "La lettre postée" : "La lettre envoyée") : d.statut === "ignore" ? "La lettre mise de côté" : "La lettre, telle qu'elle partira"}
             </h2>
             {/* Sur ordinateur, « À qui » est à droite : la lettre garde un écart sous ce qui la précède. */}
             <div className="lg:mt-3.5">

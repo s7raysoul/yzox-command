@@ -205,8 +205,11 @@ export default async function LettrePage({ params, searchParams }: Params) {
   const reecriture = { enCours, faite: reecrite && "le" in reecrite ? { le: reecrite.le, texte: reecrite.texte } : null };
   // La relance proposée, à lire, corriger et envoyer ici (étape 9, N6) : par l'application quand l'envoi est réglé pour
   // l'entreprise (relancerLettre, réservée contre le double envoi), sinon par la messagerie (lienMessagerie, puis « Oui »).
+  // Vu au navigateur (lot 8) : après « C'est signé » ou « Pas intéressé », la relance proposée reste « à valider » dans la base ;
+  // l'écran ne la propose plus (on ne relance pas un client qui a signé).
+  const suiviTermine = draft.outcome === "gagne" || draft.outcome === "perdu";
   const relance =
-    relanceLue && "relance" in relanceLue && relanceLue.relance
+    !suiviTermine && relanceLue && "relance" in relanceLue && relanceLue.relance
       ? {
           id: relanceLue.relance.id,
           objet: relanceLue.relance.objet,

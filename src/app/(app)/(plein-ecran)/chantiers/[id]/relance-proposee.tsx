@@ -219,7 +219,8 @@ export function RelanceProposee({ draftId, relance: r, className = "mx-3 mt-3 lg
               {"Objet : "}
               <b className="font-semibold text-encre">{r.objet}</b>
             </p>
-            <p className="mt-2 whitespace-pre-line">{r.texte}</p>
+            {/* Lisible sur ordinateur : pas plus de 70 signes par ligne (vu au navigateur à 1440, page de l'offre). */}
+            <p className="mt-2 max-w-[70ch] whitespace-pre-line">{r.texte}</p>
             <p className="mt-2 text-second text-encre-2">La signature de l&apos;entreprise s&apos;ajoute dessous.</p>
           </div>
           <div className="px-[18px]">
@@ -228,7 +229,8 @@ export function RelanceProposee({ draftId, relance: r, className = "mx-3 mt-3 lg
               Corriger le texte
             </button>
           </div>
-          <div className="flex flex-col gap-1 px-3.5 pb-3.5">
+          {/* Sur ordinateur, les gestes côte à côte et à leur taille : pas un bouton étiré sur toute la page de l'offre. */}
+          <div className="flex flex-col gap-1 px-3.5 pb-3.5 lg:flex-row lg:flex-wrap lg:items-center lg:gap-x-3">
             {!r.parEmail ? (
               <p className="rounded-tuile bg-carte-2 px-4 py-3 text-courant">{r.raison}</p>
             ) : refusee ? (
@@ -236,7 +238,7 @@ export function RelanceProposee({ draftId, relance: r, className = "mx-3 mt-3 lg
                 Il reste un passage entre crochets dans la relance : corrigez son texte avant de l&apos;envoyer.
               </p>
             ) : r.direct ? (
-              <Bouton large icone={Send} onClick={() => setConfirmer(true)}>
+              <Bouton large icone={Send} onClick={() => setConfirmer(true)} className="lg:w-auto lg:min-w-72">
                 Envoyer la relance
               </Bouton>
             ) : r.lienMessagerie ? (
@@ -247,12 +249,12 @@ export function RelanceProposee({ draftId, relance: r, className = "mx-3 mt-3 lg
                     if (r.lienMessagerie?.copyText) void navigator.clipboard?.writeText(r.lienMessagerie.copyText).catch(() => undefined);
                     window.setTimeout(() => setPartie(true), 1500);
                   }}
-                  className={boutonClass({ large: true })}
+                  className={boutonClass({ large: true, className: "lg:w-auto lg:min-w-72" })}
                 >
                   <Mail aria-hidden />
                   Envoyer la relance
                 </a>
-                <p className="text-center text-second text-encre-2">S&apos;ouvre dans votre messagerie : vous l&apos;envoyez de là.</p>
+                <p className="text-center text-second text-encre-2 lg:order-last lg:basis-full lg:text-left">S&apos;ouvre dans votre messagerie : vous l&apos;envoyez de là.</p>
               </>
             ) : null}
             <Bouton variante="discret" icone={X} disabled={pending} onClick={() => setEcarter(true)}>

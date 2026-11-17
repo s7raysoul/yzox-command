@@ -132,7 +132,7 @@ export function SaReponse({
   }
 
   function ouvrirSigne() {
-    setMontantSaisi(montant != null ? formatAmount(Number(montant)) : "");
+    setMontantSaisi(montant != null ? formatAmount(Number(montant)).replace(/\.00$/, "") : "");
     setErreur(null);
     setSigne(true);
   }
@@ -184,15 +184,23 @@ export function SaReponse({
           <div className="min-w-0 flex-1 text-courant">
             <p className="font-semibold">{titreReponse}</p>
             {note && note.toLowerCase() !== libelle && <p className="text-second text-encre-2">{note}</p>}
+            {/* Signée : deux gestes, sous la phrase (vu au navigateur à 390 : à droite, ils écrasaient « Signé, CHF … HT »). */}
+            {signee && (
+              <div className="-mb-1 flex flex-wrap gap-x-5">
+                <button type="button" onClick={ouvrirSigne} className="inline-flex min-h-12 items-center text-[15px] font-bold text-action-texte hover:underline">
+                  Corriger le montant
+                </button>
+                <button type="button" onClick={() => ouvrir(choix_[0])} className="inline-flex min-h-12 items-center text-[15px] font-bold text-action-texte hover:underline">
+                  Changer
+                </button>
+              </div>
+            )}
           </div>
-          {signee && (
-            <button type="button" onClick={ouvrirSigne} className="inline-flex min-h-12 shrink-0 items-center text-[15px] font-bold text-action-texte hover:underline">
-              Corriger le montant
+          {!signee && (
+            <button type="button" onClick={() => ouvrir(choix_[0])} className="inline-flex min-h-12 shrink-0 items-center text-[15px] font-bold text-action-texte hover:underline">
+              Changer
             </button>
           )}
-          <button type="button" onClick={() => ouvrir(choix_[0])} className="inline-flex min-h-12 shrink-0 items-center text-[15px] font-bold text-action-texte hover:underline">
-            Changer
-          </button>
         </div>
         {/* Il a répondu, une visite : les travaux peuvent ensuite lui être confiés, sans devis. */}
         {!signee && outcome !== "perdu" && (
@@ -253,7 +261,7 @@ export function SaReponse({
         </>
       )}
 
-      <Panneau ouvert={signe} onFermer={() => setSigne(false)} verrouille={pending} titre={signee ? "Corriger le montant" : "C'est signé ?"} intro={`Les travaux confiés à ${nom}, sans devis dans l'application. Le chantier passe à « Signé » pour ${nom}.`}>
+      <Panneau ouvert={signe} onFermer={() => setSigne(false)} verrouille={pending} titre={signee ? "Corriger le montant" : "C'est signé ?"} intro={signee ? "La lettre reste signée : seul le montant change." : `Les travaux confiés à ${nom}, sans devis dans l'application. Le chantier passe à « Signé » pour ${nom}.`}>
         {signe && (
           <form
             onSubmit={(e) => {
@@ -282,7 +290,7 @@ export function SaReponse({
               {signee ? "Enregistrer le montant" : "Oui, c'est signé"}
             </Bouton>
             <Bouton large variante="secondaire" disabled={pending} onClick={() => setSigne(false)}>
-              Pas encore
+              {signee ? "Ne rien changer" : "Pas encore"}
             </Bouton>
           </form>
         )}
