@@ -23,3 +23,21 @@ export function messageApres(r: { error?: string; message?: string } | null | un
   if (r?.error) return { texte: r.error, erreur: true };
   return { texte: r?.message || reussite, erreur: false };
 }
+
+/** Ce que le panneau « Corriger la relance » montre : l'objet, le texte et l'adresse. */
+export type ChampsRelance = { objet: string; texte: string; destinataire: string };
+
+export const champsDeLaRelance = (r: Pick<RelanceVue, "objet" | "texte" | "destinataire">): ChampsRelance => ({ objet: r.objet, texte: r.texte, destinataire: r.destinataire ?? "" });
+
+const memes = (a: ChampsRelance, b: ChampsRelance) => a.objet === b.objet && a.texte === b.texte && a.destinataire.trim() === b.destinataire.trim();
+
+/**
+ * Le panneau ouvert, la relance relue (corrigée dans un autre onglet, relecteur) : sans saisie en cours (les champs sont ceux
+ * de la relance lue à l'ouverture), il suit la relance relue ; avec une saisie, il la garde (le serveur refusera alors une
+ * relance changée entre-temps, et sa phrase s'affiche). null : rien à changer.
+ */
+export function suivreLaRelance(lue: ChampsRelance, base: ChampsRelance, saisie: ChampsRelance): { champs: ChampsRelance; base: ChampsRelance } | null {
+  if (memes(lue, base)) return null;
+  if (!memes(saisie, base)) return null;
+  return { champs: lue, base: lue };
+}

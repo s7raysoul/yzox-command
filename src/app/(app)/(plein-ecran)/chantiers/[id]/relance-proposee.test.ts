@@ -86,3 +86,26 @@ test("relance proposée sans adresse : elle le dit, et l'adresse se corrige avec
   assert.ok(!page.includes(">Envoyer la relance<"));
   assert.ok(page.includes("Corriger la relance"));
 });
+
+// Relecteur : le panneau gardait l'adresse tapée à la première ouverture ; corrigée dans un autre onglet, la relance revenait
+// à l'ancienne valeur en enregistrant.
+test("« Corriger la relance » repart de la relance lue à chaque ouverture, et la suit tant que rien n'est tapé", async () => {
+  const { champsDeLaRelance, suivreLaRelance } = await import("./relance-gestes");
+  const lueAvant = champsDeLaRelance(base);
+  const lueApres = champsDeLaRelance({ ...base, destinataire: "achats@exemple.invalid" });
+  assert.deepEqual(lueAvant, { objet: base.objet, texte: base.texte, destinataire: "commune@exemple.invalid" });
+  assert.equal(champsDeLaRelance({ ...base, destinataire: null }).destinataire, "");
+  // Relue sans changement : rien.
+  assert.equal(suivreLaRelance(lueAvant, lueAvant, lueAvant), null);
+  // Corrigée ailleurs, rien de tapé ici : les champs suivent la relance relue.
+  assert.deepEqual(suivreLaRelance(lueApres, lueAvant, lueAvant), { champs: lueApres, base: lueApres });
+  // Une saisie en cours n'est jamais écrasée (le serveur refusera une relance changée, sa phrase s'affiche).
+  const saisie = { ...lueAvant, texte: "[Essai] Mon texte" };
+  assert.equal(suivreLaRelance(lueApres, lueAvant, saisie), null);
+  // L'ouverture repart de la relance lue (et relit la page) ; le refus du serveur s'affiche tel quel.
+  const { readFileSync } = await import("node:fs");
+  const code = readFileSync("src/app/(app)/(plein-ecran)/chantiers/[id]/relance-proposee.tsx", "utf8");
+  assert.match(code, /function ouvrir\(\) \{\s*const lue = champsDeLaRelance\(r\);\s*remplir\(lue\);\s*setBase\(lue\);[\s\S]*?router\.refresh\(\);/);
+  assert.match(code, /onClick=\{ouvrir\}[\s\S]*?Corriger la relance/);
+  assert.match(code, /if \(res\?\.error\) return setErreur\(res\.error\);/);
+});

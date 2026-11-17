@@ -10,7 +10,7 @@ import { useMessage } from "@/kit/message";
 import { Panneau } from "@/kit/panneau";
 import { ignoreFollowUp, markFollowUpSent, saveFollowUp } from "@/app/(app)/_lettres/relance-actions";
 import { relancerLettre } from "@/app/(app)/_lettres/actions";
-import { gesteDeLaRelance, messageApres } from "./relance-gestes";
+import { champsDeLaRelance, gesteDeLaRelance, messageApres, suivreLaRelance, type ChampsRelance } from "./relance-gestes";
 
 // La relance proposée d'une lettre ou d'une offre partie par e-mail (lot 8, point 2), partagée par les deux écrans : elle se lit,
 // se corrige, part d'ici sur un geste confirmé (relancerLettre, réservée avant l'e-mail : jamais deux fois) ou par la
@@ -112,6 +112,29 @@ export function RelanceProposee({ draftId, relance: r, className = "mx-3 mt-3 lg
   const [objet, setObjet] = useState(r.objet);
   const [texte, setTexte] = useState(r.texte);
   const [destinataire, setDestinataire] = useState(r.destinataire ?? "");
+  // La relance lue quand le panneau s'est ouvert (ou relue depuis, sans saisie en cours) : ce que la saisie compare.
+  const [base, setBase] = useState<ChampsRelance>(() => champsDeLaRelance(r));
+  const remplir = (c: ChampsRelance) => {
+    setObjet(c.objet);
+    setTexte(c.texte);
+    setDestinataire(c.destinataire);
+  };
+  // À chaque ouverture, le panneau repart de la relance lue (corrigée ailleurs entre-temps : sa nouvelle version, jamais
+  // l'ancienne saisie), et la page se relit.
+  function ouvrir() {
+    const lue = champsDeLaRelance(r);
+    remplir(lue);
+    setBase(lue);
+    setErreur(null);
+    setCorriger(true);
+    router.refresh();
+  }
+  // Ouvert, la relance relue : sans saisie en cours, les champs la suivent (mis à jour pendant le rendu, jamais une écriture).
+  const suite = corriger ? suivreLaRelance(champsDeLaRelance(r), base, { objet, texte, destinataire }) : null;
+  if (suite) {
+    remplir(suite.champs);
+    setBase(suite.base);
+  }
   const [confirmer, setConfirmer] = useState(false);
   const [partie, setPartie] = useState(false);
   const [ecarter, setEcarter] = useState(false);
@@ -245,7 +268,7 @@ export function RelanceProposee({ draftId, relance: r, className = "mx-3 mt-3 lg
             <p className="mt-2 text-second text-encre-2">La signature de l&apos;entreprise s&apos;ajoute dessous.</p>
           </div>
           <div className="px-[18px]">
-            <button type="button" onClick={() => setCorriger(true)} className="inline-flex min-h-12 items-center gap-2 text-courant font-bold text-action-texte hover:underline">
+            <button type="button" onClick={ouvrir} className="inline-flex min-h-12 items-center gap-2 text-courant font-bold text-action-texte hover:underline">
               <PenLine aria-hidden className="size-[18px]" />
               Corriger la relance
             </button>
