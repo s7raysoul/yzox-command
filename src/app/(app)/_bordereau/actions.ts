@@ -1,11 +1,13 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { ajouterUneSerie } from "@/estimates/ajout-serie";
 import { apercuDuChiffrage, choisirEtChiffrer, compteRenduDuChiffrage, confirmerUneFeuille, relancerUnChiffrage, type ApercuLu, type EtatDuBordereau } from "@/estimates/bordereau-serveur";
 import type { ReponseFeuille } from "@/estimates/apercu";
 import type { BordereauRempli } from "@/estimates/remplir";
 import { startJob } from "@/jobs/run";
 import { requireUser } from "@/lib/auth";
+import { refusHorsEquipe } from "@/lib/equipe";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { UUID_RE } from "@/lib/validation";
 
@@ -22,6 +24,26 @@ export async function choisirSerie(projectId: string, serieId: string, companyId
   if (typeof companyId !== "string" || !UUID_RE.test(companyId)) return { error: "Entreprise introuvable : rechargez la page." };
   const r = await choisirEtChiffrer(supabase, createAdminClient(), { projectId, serieId, companyId, lancer: (p) => startJob("estimate", p, user.id) });
   revalidatePath(`/projets/${projectId}`);
+  return r;
+}
+
+/**
+ * « Ajouter une autre série » depuis l'offre : le fichier déposé (`<chantier>/chiffrage/<uuid>/<nom>`, comme pour startEstimate)
+ * est gardé pour le chantier, sans devenir le choix de l'entreprise ni lancer de chiffrage. Il devient « la plus récente » ;
+ * l'écran propose ensuite « Chiffrer celle-ci » (choisirSerie avec serieId) ou « Garder celle-ci » (choisirSerie avec la série
+ * déjà chiffrée).
+ */
+export async function ajouterSerie(projectId: string, companyId: string, path: string): Promise<{ error: string } | { serieId: string; nouvelle: boolean; message: string }> {
+  const { supabase, user } = await requireUser();
+  // Tout ce qui suit passe par la clé de service : un compte hors de l'équipe s'arrête ici.
+  const refus = await refusHorsEquipe(supabase, user.id);
+  if (refus) return { error: refus };
+  if (typeof projectId !== "string" || typeof companyId !== "string" || typeof path !== "string") return { error: "Fichier invalide : déposez-le à nouveau." };
+  const r = await ajouterUneSerie(createAdminClient(), { projectId, companyId, path, par: user.id });
+  if (!("error" in r)) {
+    revalidatePath(`/projets/${projectId}`);
+    revalidatePath(`/chantiers/${projectId}/offre/${companyId}`);
+  }
   return r;
 }
 
