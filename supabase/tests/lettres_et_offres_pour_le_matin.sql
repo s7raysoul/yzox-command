@@ -1,0 +1,95 @@
+-- Essais de la migration 20261117520000 (l'e-mail et l'alerte du matin comptent « Vos lettres et offres » comme l'écran) sur
+-- la base locale, sans rien y laisser : transaction annulée. Entreprise, compte, chantier, lettres, devis et relance
+-- « [Essai] » (code 9970), plus les lignes réelles de la base locale (comparées, jamais à une valeur fixe).
+--
+--   docker exec -i supabase_db_yzox-command psql -U postgres -v ON_ERROR_STOP=1 < supabase/tests/lettres_et_offres_pour_le_matin.sql
+
+\set ON_ERROR_STOP on
+begin isolation level repeatable read;
+set local client_min_messages = warning;
+
+insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data) values
+  ('e5c40000-0000-4000-8000-00000000db01', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'essai-lettres-matin@exemple.local', '{"full_name":"[Essai] Membre"}');
+update public.profiles set role = 'membre' where id = 'e5c40000-0000-4000-8000-00000000db01';
+insert into public.companies (id, name, short_name, cfc_codes, cantons, is_active) values
+  ('00000000-0000-4000-8000-00000000dba0', '[Essai] Matin', '[Essai] M', '{9970}', '{VD}', true);
+insert into public.projects (id, source, source_ref, kind, canton, commune, title, inquiry_end) values
+  ('00000000-0000-4000-8000-00000000db01', 'vd_camac', '[Essai] matin 1', 'enquete', 'VD', 'Nyon', '[Essai] matin 1', (now() at time zone 'Europe/Zurich')::date + 10),
+  ('00000000-0000-4000-8000-00000000db02', 'vd_camac', '[Essai] matin 2', 'enquete', 'VD', 'Nyon', '[Essai] matin 2', (now() at time zone 'Europe/Zurich')::date + 10);
+insert into public.project_company_triage (project_id, company_id, decision, geste, origine) values
+  ('00000000-0000-4000-8000-00000000db02', '00000000-0000-4000-8000-00000000dba0', 'garder', gen_random_uuid(), 'entreprise');
+-- « À relancer » : L1, partie, sa date de relance arrivée sans relance préparée ; L2, « Personne n'a répondu », à rappeler.
+insert into public.offer_drafts (id, project_id, company_id, kind, status, content, sent_at, recipient_email, next_action_on) values
+  ('00000000-0000-4000-8000-0000000db0a1', '00000000-0000-4000-8000-00000000db01', '00000000-0000-4000-8000-00000000dba0', 'prise_de_contact', 'envoye',
+   '{"email_subject": "[Essai]", "email_body": "[Essai]"}', now() - interval '10 days', 'client@exemple.local', (now() at time zone 'Europe/Zurich')::date - 1);
+insert into public.offer_drafts (id, project_id, company_id, kind, status, content, channel, outcome, outcome_updated_at) values
+  ('00000000-0000-4000-8000-0000000db0a2', '00000000-0000-4000-8000-00000000db02', '00000000-0000-4000-8000-00000000dba0', 'prise_de_contact', 'brouillon',
+   '{"email_subject": "[Essai]", "email_body": "[Essai]"}', 'telephone', 'pas_joint', now());
+-- « Est-elle partie ? » : la relance d'un devis réservée, jamais confirmée.
+insert into public.quotes (id, company_id, title, description, status, positions, total, version, client_name, sent_at, sent_version, sent_channel, sent_to, outcome) values
+  ('00000000-0000-4000-8000-0000000db0b1', '00000000-0000-4000-8000-00000000dba0', '[Essai] matin devis', '[Essai]', 'done',
+   '[{"unit_price": 100, "quantity": 1}]', 100, 1, '[Essai] Client', now() - interval '10 days', 1, 'main_propre', 'client@exemple.local', 'devis');
+insert into public.follow_ups (quote_id, reason, status, subject, body, recipient_email, sent_at, send_error) values
+  ('00000000-0000-4000-8000-0000000db0b1', 'a_la_demande', 'envoye', '[Essai]', '[Essai]', 'client@exemple.local', now(), 'Envoi en cours');
+
+-- Ce que voit un membre de l'équipe : les lignes entières, et leur nombre par famille.
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"e5c40000-0000-4000-8000-00000000db01","role":"authenticated"}', true) \g /dev/null
+create temporary table vu_equipe as
+  select c.choix, (select coalesce(jsonb_agg(to_jsonb(x) order by x.famille_ordre, x.rang), '[]') from public.lettres_et_offres(c.choix) x) as lignes
+  from (values (null::uuid[]), (array['00000000-0000-4000-8000-00000000dba0'::uuid])) c(choix);
+grant select on vu_equipe to service_role;
+do $$ begin
+  begin perform * from public.lettres_et_offres_comptes(); assert false, 'équipe : comptes réservés au service';
+  exception when insufficient_privilege then null; end;
+end; $$;
+reset role;
+
+-- La clé de service : les mêmes lignes, et des comptes égaux aux lignes de chaque famille.
+set local role service_role;
+select set_config('request.jwt.claims', '{"role":"service_role"}', true) \g /dev/null
+do $$
+declare
+  v record;
+  k record;
+  n integer;
+begin
+  for v in select * from vu_equipe loop
+    assert (select coalesce(jsonb_agg(to_jsonb(x) order by x.famille_ordre, x.rang), '[]') from public.lettres_et_offres(v.choix) x) = v.lignes,
+      format('choix %s : le service voit les mêmes lignes', v.choix);
+    assert (select count(*) from public.lettres_et_offres_comptes(v.choix)) = 5, 'cinq familles';
+    for k in select * from public.lettres_et_offres_comptes(v.choix) loop
+      select count(*) into n from jsonb_array_elements(v.lignes) l where l ->> 'famille' = k.famille;
+      assert k.nombre = n, format('choix %s, %s : %s rendu, %s lignes', v.choix, k.famille, k.nombre, n);
+      select count(*) into n from jsonb_array_elements(v.lignes) l where l ->> 'famille' = k.famille and l ->> 'partie_sorte' = 'relance_devis';
+      assert k.devis = n, format('choix %s, %s : %s devis', v.choix, k.famille, k.devis);
+    end loop;
+  end loop;
+  -- L'entreprise d'essai : deux à relancer (la date arrivée sans relance préparée, le rappel), une relance de devis peut-être partie.
+  assert (select k2.nombre from public.lettres_et_offres_comptes(array['00000000-0000-4000-8000-00000000dba0'::uuid]) k2 where k2.famille = 'a_relancer') = 2,
+    'à relancer : 2';
+  assert (select (k2.nombre, k2.devis)::text from public.lettres_et_offres_comptes(array['00000000-0000-4000-8000-00000000dba0'::uuid]) k2 where k2.famille = 'est_elle_partie') = '(1,1)',
+    'est-elle partie : 1 relance de devis';
+end;
+$$;
+reset role;
+
+-- anon : ni la lecture ni les comptes ; un compte hors de l'équipe : rien dans la lecture, pas les comptes.
+set local role anon;
+do $$ begin
+  begin perform * from public.lettres_et_offres_comptes(); assert false, 'anon : comptes'; exception when insufficient_privilege then null; end;
+  begin perform * from public.lettres_et_offres(); assert false, 'anon : lecture'; exception when insufficient_privilege then null; end;
+end; $$;
+reset role;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"e5c40000-0000-4000-8000-00000000dbff","role":"authenticated"}', true) \g /dev/null
+do $$ begin
+  assert not exists (select 1 from public.lettres_et_offres()), 'hors de l''équipe : rien';
+  assert not public.equipe_ou_service(), 'hors de l''équipe : ni équipe ni service';
+  begin perform * from public.lettres_et_offres_comptes(); assert false, 'hors équipe : comptes'; exception when insufficient_privilege then null; end;
+end; $$;
+reset role;
+
+rollback;
+
+\echo 'lettres_et_offres_pour_le_matin : tous les essais passent'
