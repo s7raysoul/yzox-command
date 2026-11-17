@@ -146,6 +146,8 @@ export function PanneauEnvoi({
   const [message, setMessage] = useState(email.message);
   const [avance, setAvance] = useState(Boolean(envoi.signatureAvance));
   const [lien, setLien] = useState<string | null>(null);
+  // « Devis corrigé » ou non, figé à la création du lien (le texte à partager ne change plus ensuite).
+  const [lienCorrige, setLienCorrige] = useState<boolean | null>(null);
   const [remplacer, setRemplacer] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
   const [enCours, demarrer] = useTransition();
@@ -155,6 +157,7 @@ export function PanneauEnvoi({
     setVue("maniere");
     setErreur(null);
     setLien(null);
+    setLienCorrige(null);
     setRemplacer(false);
     onFermer();
   };
@@ -202,7 +205,9 @@ export function PanneauEnvoi({
             onSaisie({ a: patch.a ?? a, objet: patch.objet ?? objet, message: patch.message ?? message });
           }}
           avis={avisEmail}
-          onAutreManiere={vueInitiale === "email" ? () => setVue("maniere") : undefined}
+          // Toujours un chemin vers le choix, que l'e-mail soit proposé d'office ou choisi (vu au navigateur : choisi, on ne
+          // pouvait plus revenir qu'en refermant le panneau).
+          onAutreManiere={() => setVue("maniere")}
           signatureAvance={envoi.signatureAvance}
           jour={aujourdhui}
         />
@@ -212,7 +217,10 @@ export function PanneauEnvoi({
 
   if (vue === "lien") {
     // Renvoi d'un devis corrigé (décision du patron) : « voici notre devis corrigé », comme l'e-mail proposé par le serveur.
-    const texte = texteDuLien(devis.numero, total, lien ?? "", { corrige: estUnRenvoiCorrige({ sent_at: devis.sentAt, sent_version: devis.sentVersion, version: version() }) });
+    // Lu au moment de créer le lien (vu au navigateur) : une fois le lien créé, la page relue dit « envoyé » cette version,
+    // et le texte à partager perdait « corrigé » juste quand il sert.
+    const corrige = () => estUnRenvoiCorrige({ sent_at: devis.sentAt, sent_version: devis.sentVersion, version: version() });
+    const texte = texteDuLien(devis.numero, total, lien ?? "", { corrige: lienCorrige ?? corrige() });
     return (
       <Panneau ouvert={ouvert} onFermer={fermer} verrouille={enCours} titre={lien ? "Le lien est prêt" : "Par un lien à partager"} intro={lien ? `Envoyez-le à ${qui} comme vous voulez. Il y lira le devis, pourra poser une question et le signer au doigt.` : undefined}>
         {lien ? (
@@ -233,7 +241,7 @@ export function PanneauEnvoi({
             ) : (
               <p className="text-courant text-encre-2">Vous l&apos;envoyez vous-même (WhatsApp, SMS…). Le devis est noté « Envoyé » dès que le lien est créé.</p>
             )}
-            {vueInitiale === "lien" && <AutreManiere texte="Comme la dernière fois : par un lien. Autre manière" onClick={() => setVue("maniere")} />}
+            <AutreManiere texte={vueInitiale === "lien" ? "Comme la dernière fois : par un lien. Autre manière" : "Autre manière"} onClick={() => setVue("maniere")} />
             {date}
             {erreur && <p role="alert" className="text-second font-semibold text-erreur">{erreur}</p>}
             <Bouton
@@ -243,9 +251,13 @@ export function PanneauEnvoi({
               onClick={() =>
                 demarrer(async () => {
                   setErreur(null);
+                  const etaitCorrige = corrige();
                   const r = await auReseau(() => shareQuoteAction(devis.id, { version: version(), presign: avance, replace: remplacer }), SANS_RESEAU_ENVOI);
                   if (r.linkExists) return setRemplacer(true);
-                  gerer(r, () => setLien(r.url ?? null));
+                  gerer(r, () => {
+                    setLienCorrige(etaitCorrige);
+                    setLien(r.url ?? null);
+                  });
                 })
               }
             >
@@ -261,7 +273,7 @@ export function PanneauEnvoi({
     return (
       <Panneau ouvert={ouvert} onFermer={fermer} verrouille={enCours} titre="Remis en main propre">
         <div className="flex flex-col gap-3">
-          {vueInitiale === "main_propre" && <AutreManiere texte="Comme la dernière fois : en main propre. Autre manière" onClick={() => setVue("maniere")} />}
+          <AutreManiere texte={vueInitiale === "main_propre" ? "Comme la dernière fois : en main propre. Autre manière" : "Autre manière"} onClick={() => setVue("maniere")} />
           <p className="text-courant">
             <b>1.</b> Imprimez le devis : il est daté d&apos;aujourd&apos;hui, {aujourdhui}.
           </p>

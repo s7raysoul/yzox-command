@@ -279,7 +279,8 @@ test("moins d'appuis : Entrée passe au champ suivant puis au poste suivant, l'u
   // au choix ; « Envoyer l'e-mail » reste la confirmation, le prix manquant reste demandé avant.
   assert.match(ecran, /vueDEnvoi\(\{ renvoi: modifie, dernierEnvoi: devis\.sentChannel, expediteur: Boolean\(envoi\.expediteur\), emailValable: ESTCOURRIEL\.test\(rempli\.saisi\.a\.trim\(\)\) \}\)/);
   assert.match(ecran, /vueInitiale=\{email\.vue\}/);
-  assert.match(envoi, /onAutreManiere=\{vueInitiale === "email" \? \(\) => setVue\("maniere"\) : undefined\}/);
+  // Toujours un chemin vers le choix (vu au navigateur) : l'e-mail proposé d'office ou choisi.
+  assert.match(envoi, /onAutreManiere=\{\(\) => setVue\("maniere"\)\}/);
   assert.match(ecran, /if \(premierSansPrix\(postes\)\) return setPanneau\("prix"\);/);
   const html = renderToStaticMarkup(
     createElement(FormulaireEmail, { valeurs: { a: "essai@exemple.ch", objet: "o", message: "m", avance: false }, onChanger: () => {}, signatureAvance: null, jour: "17 novembre 2026", onAutreManiere: () => {} }),
@@ -436,8 +437,8 @@ test("renvoyer après une correction : la manière du dernier envoi est proposé
   assert.equal(vueDEnvoi({ renvoi: false, dernierEnvoi: null, expediteur: true, emailValable: true }), "email");
   assert.equal(vueDEnvoi({ renvoi: false, dernierEnvoi: null, expediteur: true, emailValable: false }), "maniere");
   const envoi = readFileSync(fileURLToPath(new URL("./envoi.tsx", import.meta.url)), "utf8");
-  assert.match(envoi, /\{vueInitiale === "lien" && <AutreManiere /);
-  assert.match(envoi, /\{vueInitiale === "main_propre" && <AutreManiere /);
+  assert.match(envoi, /<AutreManiere texte=\{vueInitiale === "lien" \? "Comme la dernière fois : par un lien\. Autre manière" : "Autre manière"\}/);
+  assert.match(envoi, /<AutreManiere texte=\{vueInitiale === "main_propre" \? "Comme la dernière fois : en main propre\. Autre manière" : "Autre manière"\}/);
 });
 
 test("mineurs : une copie dit d'où elle vient, « Poste retiré » se défait, l'abandon garde son « Annuler » 20 s", () => {
