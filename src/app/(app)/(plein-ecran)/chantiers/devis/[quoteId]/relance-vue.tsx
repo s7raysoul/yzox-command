@@ -1,4 +1,5 @@
 import { Check, Copy, Mail, PenLine, Send, X } from "lucide-react";
+import Link from "next/link";
 import { Bouton, boutonClass } from "@/kit/bouton";
 import { Champ, ZoneTexte } from "@/kit/champ";
 import { ACCEPT_LINK_MARKER } from "@/quotes/email";
@@ -350,6 +351,19 @@ export function VueRelance({
             </Bouton>
           )}
         </>
+      )}
+      {/* Sans envoi réglé, comme l'ancien écran : où régler la boîte d'envoi (un administrateur), pour envoyer d'ici la prochaine fois. */}
+      {r.reglerLEnvoi && (geste === "messagerie" || geste === "aucun") && (
+        <p className="text-center text-second text-encre-2">
+          L&apos;envoi par e-mail depuis l&apos;application n&apos;est pas réglé pour cette entreprise.{" "}
+          {r.reglerLEnvoi.href ? (
+            <Link href={r.reglerLEnvoi.href} className="inline-flex min-h-11 items-center font-bold text-action-texte underline">
+              Régler l&apos;envoi
+            </Link>
+          ) : (
+            "Un administrateur le règle dans la fiche de l'entreprise."
+          )}
+        </p>
       )}
       {geste === "messagerie" && enAttente && (
         <Bouton large enCours>

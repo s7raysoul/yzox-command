@@ -173,5 +173,10 @@ export type EnvoiServeur = {
     crochets: string | null;
     /** Le texte porte le repère du lien du devis, remplacé à l'envoi. */
     avecLienDuDevis: boolean;
+    /**
+     * Envoi non réglé : où le régler (la carte de l'entreprise, bloc « Envoi des e-mails ») pour un administrateur ; href null
+     * pour les autres (on dit qui le règle). null : l'envoi est réglé.
+     */
+    reglerLEnvoi?: { href: string | null } | null;
   } | null;
 };

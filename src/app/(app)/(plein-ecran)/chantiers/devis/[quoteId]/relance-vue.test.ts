@@ -315,3 +315,18 @@ test("une relance retirée parce que le devis vient d'être signé ou perdu : on
   assert.match(ecran, /\{!envoi\.relance && \(\n\s*<Panneau ouvert=\{panneau === "relance"\}[^\n]*titre="La relance n'a plus lieu d'être">\n\s*<div[^>]*>\n\s*<p[^>]*>\{phraseRelanceRetiree\(etat\)\}<\/p>/);
   assert.match(ecran, /etatDevis=\{etat\}/);
 });
+
+test("sans envoi réglé : « Régler l'envoi » mène à la carte de l'entreprise pour un administrateur ; les autres savent qui le règle", () => {
+  const messagerie = { href: "mailto:client@exemple.ch", copyText: null };
+  const admin = sansEntites(vue(relance({ direct: null, messagerie, reglerLEnvoi: { href: "/entreprises/c1#envoi" } })));
+  assert.match(admin, /<a[^>]*href="\/entreprises\/c1#envoi"[^>]*>Régler l'envoi<\/a>/);
+  const autre = sansEntites(vue(relance({ direct: null, messagerie, reglerLEnvoi: { href: null } })));
+  assert.doesNotMatch(autre, /Régler l'envoi/);
+  assert.match(autre, /Un administrateur le règle dans la fiche de l'entreprise\./);
+  assert.doesNotMatch(sansEntites(vue(relance())), /Régler l'envoi|pas réglé/, "envoi réglé : rien");
+  const page = readFileSync(fileURLToPath(new URL("./page.tsx", import.meta.url)), "utf8");
+  assert.match(page, /reglerLEnvoi: !mail \? \(admin \? \{ href: `\/entreprises\/\$\{q\.company_id\}#envoi` \} : \{ href: null \}\) : null,/);
+  // L'adresse existe dans la nouvelle carte de l'entreprise.
+  const carte = readFileSync(fileURLToPath(new URL("../../../entreprises/[id]/page.tsx", import.meta.url)), "utf8");
+  assert.match(carte, /<Repli id="envoi" titre="Envoi des e-mails"/);
+});
