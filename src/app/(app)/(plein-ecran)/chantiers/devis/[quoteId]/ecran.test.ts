@@ -143,9 +143,9 @@ test("mineurs : poste neuf commencé protégé en quittant, pas de pile de poste
   // « Ajouter un poste » retourne au poste neuf vide déjà là ; refermé vide, il s'en va.
   assert.match(ecran, /if \(vide\) return setOuvert\(\{ cle: vide\.cle, prix: false \}\);/);
   assert.match(ecran, /setPostes\(\(liste\) => liste\.filter\(\(x\) => x\.cle !== p\.cle\)\)/);
-  // « Réessayer » et « Recharger » : 44 px au moins ; « Recharger » seulement pour un conflit.
-  assert.equal((ecran.match(/min-h-11 min-w-11[^"]*">\n\s*(Réessayer|Recharger)/g) ?? []).length, 2);
-  assert.match(ecran, /etat\.sorte === "conflit" && \(\n\s*<button type="button" onClick=\{onRecharger\}/);
+  // « Réessayer » et « Recharger » : de vrais boutons du kit (48 px), sous le texte ; « Recharger » seulement pour un conflit.
+  assert.equal((ecran.match(/<Bouton variante="secondaire" taille="compacte" onClick=\{on(Reessayer|Recharger)\}>\n\s*(Réessayer|Recharger)/g) ?? []).length, 2);
+  assert.match(ecran, /etat\.sorte === "conflit" && \(\n\s*<Bouton variante="secondaire" taille="compacte" onClick=\{onRecharger\}>/);
   // Prix manquant : le montant de la barre dit « TVA comprise ».
   assert.match(ecran, /TVA comprise\n\s*<span className="block font-semibold text-presse">\{manquants === 1 \? "Il manque 1 prix"/);
   // « Pour ce devis » refermé après une frappe : enregistré, pas perdu en silence.
@@ -174,10 +174,12 @@ test("signé sur papier : « Signé sur papier le … », verrouillé, « En fai
   const suivi = readFileSync(fileURLToPath(new URL("./suivi.tsx", import.meta.url)), "utf8");
   const page = readFileSync(fileURLToPath(new URL("./page.tsx", import.meta.url)), "utf8");
   assert.match(page, /signePapierLe: q\.signed_on_paper_on/);
-  assert.match(ecran, /`Signé sur papier le \$\{longDate\(devis\.signePapierLe\)\}\.`/);
+  // Le jour, puis le montant final quand il a été noté (2e passage au navigateur : il ne se lisait que dans « Notes internes »).
+  assert.match(ecran, /`Signé sur papier le \$\{longDate\(devis\.signePapierLe\)\}\$\{devis\.outcomeAmount != null \? `, montant final CHF/);
   // Verrouillé comme tout devis signé (outcome « gagne » : etat « signe »), copie dans la barre, pas de suppression.
   assert.match(ecran, /const verrouille = etat === "signe"/);
-  assert.match(ecran, /if \(etat === "signe"\) \{\n\s*return \(\n\s*<Bouton variante="secondaire" icone=\{Copy\}[^>]*>\n\s*En faire une copie/);
+  // Sans icône dans la barre : au téléphone, à côté d'un total à quatre chiffres, le bouton débordait de 22 px.
+  assert.match(ecran, /if \(etat === "signe"\) \{\n\s*return \(\n\s*<Bouton variante="secondaire" enCours=\{enCours\} onClick=\{copier\}[^>]*>\n\s*En faire une copie/);
   assert.match(ecran, /\{etat !== "signe" && !devis\.acceptedAt && <Option icone=\{Trash2\} titre="Supprimer ce devis"/);
   // Le refus en clair du serveur (pas prêt, date future ou avant le devis, déjà signé) reste dans la feuille.
   assert.match(suivi, /if \(r\.error\) return setErreur\(r\.error\);\n\s*onFermer\(\);/);

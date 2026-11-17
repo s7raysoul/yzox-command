@@ -1,8 +1,8 @@
 "use client";
 
-import { CircleAlert, Copy, Eye, FileDown, PenLine, Mail, MessageCircle, Phone, Printer, Repeat, Send, Share2, Trash2 } from "lucide-react";
+import { CircleAlert, Copy, Eye, FileDown, PenLine, Mail, MessageCircle, Phone, Printer, Repeat, Send, Share2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { remettreLeDevisEnCours, abandonnerLEnvoi, abandonnerUnDevisEnvoye, redonnerLeLien, confirmerLaReponse, marquerQuestionTraitee, preparerLaReponse, repondreAuClient, annulerLAbandonDuDevis, confirmerLEnvoi, donnerLePrix, faireUneOption, renvoyerLeDevis, retirerLePoste } from "@/app/(app)/_devis/actions";
 import { markQuoteSentAction, sendQuoteAction, shareQuoteAction } from "@/app/(app)/(coque)/entreprises/[id]/devis/actions";
 import { confirmFollowUpAction, ignoreFollowUp, resendFollowUpAction, sendFollowUpAction } from "@/app/(app)/(coque)/a-valider/followup-actions";
@@ -78,7 +78,7 @@ export function PanneauPrixManquant({
           Donner le prix
         </Bouton>
         <div className="grid grid-cols-2 gap-2">
-          <Bouton variante="secondaire" taille="compacte" icone={Trash2} disabled={enCours} onClick={() => faire((c) => retirerLePoste(quoteId, { version: version(), poste: poste.rang - 1, confirmeCorrection: c }))}>
+          <Bouton variante="secondaire" taille="compacte" disabled={enCours} onClick={() => faire((c) => retirerLePoste(quoteId, { version: version(), poste: poste.rang - 1, confirmeCorrection: c }))}>
             Retirer le poste
           </Bouton>
           <Bouton variante="secondaire" taille="compacte" disabled={enCours || !prix.trim()} onClick={() => faire((c) => faireUneOption(quoteId, { version: version(), poste: poste.rang - 1, prix, confirmeCorrection: c }))}>
@@ -333,15 +333,18 @@ function PartagerLeLien({ lien, texte }: { lien: string; texte: string }) {
  */
 export function PanneauRedonnerLien({ ouvert, onFermer, devis, total }: { ouvert: boolean; onFermer: () => void; devis: DevisServeur; total: number }) {
   const [lu, setLu] = useState<{ url?: string; error?: string; message?: string } | null>(null);
-  const [demande, setDemande] = useState(false);
-  if (ouvert && !demande) {
-    setDemande(true);
-    void redonnerLeLien(devis.id)
-      .then(setLu)
-      .catch(() => setLu({ error: "Pas de réseau : réessayez dans un instant." }));
-  }
+  // Le lien est relu à chaque ouverture, après le rendu (une action du serveur lancée pendant le rendu dérange le routeur).
+  useEffect(() => {
+    if (!ouvert) return;
+    let vivant = true;
+    redonnerLeLien(devis.id)
+      .then((r) => vivant && setLu(r))
+      .catch(() => vivant && setLu({ error: "Pas de réseau : réessayez dans un instant." }));
+    return () => {
+      vivant = false;
+    };
+  }, [ouvert, devis.id]);
   const fermer = () => {
-    setDemande(false);
     setLu(null);
     onFermer();
   };
@@ -529,7 +532,8 @@ export function CarteChezLeClient({
         <li className="flex items-start gap-3">
           <Send aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2 text-action-texte" />
           <span>
-            Parti {CANAUX[devis.sentChannel ?? ""] ?? ""} le {longDateTime(devis.sentAt)}
+            {/* Un devis remis ne « part » pas : il est remis en main propre, comme le dit le bouton qui l'a noté. */}
+            {devis.sentChannel === "main_propre" ? "Remis en main propre" : `Parti ${CANAUX[devis.sentChannel ?? ""] ?? ""}`} le {longDateTime(devis.sentAt)}
             {devis.sentTo && devis.sentChannel === "email" && <span className="block text-second text-encre-2 break-all">À {devis.sentTo}</span>}
           </span>
         </li>
@@ -548,7 +552,8 @@ export function CarteChezLeClient({
             <span>{devis.pdfTelecharge > 0 ? `PDF téléchargé ${devis.pdfTelecharge === 1 ? "une fois" : `${devis.pdfTelecharge} fois`}` : "PDF pas encore téléchargé"}</span>
           </li>
         )}
-        {devis.nextActionOn && !devis.acceptedAt && devis.outcome !== "perdu" && (
+        {/* Signé (en ligne, sur papier ou noté gagné) : plus rien à relancer, la date restée dans la base ne se montre pas. */}
+        {devis.nextActionOn && !devis.acceptedAt && devis.outcome !== "perdu" && devis.etat !== "signe" && (
           <li className="flex items-start gap-3">
             <Repeat aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2 text-encre-2" />
             <span>Relance prévue le {longDate(devis.nextActionOn)}{envoi.relance ? " : elle est prête à relire" : ""}</span>
@@ -562,7 +567,8 @@ export function CarteChezLeClient({
           </Bouton>
         </div>
       )}
-      {(devis.sentChannel === "email" || devis.sentChannel === "lien") && devis.outcome !== "perdu" && (
+      {/* Corrigé depuis l'envoi : l'ancien lien ne vaut plus, le geste est « Renvoyer au client » (barre du bas). */}
+      {(devis.sentChannel === "email" || devis.sentChannel === "lien") && devis.outcome !== "perdu" && !devis.modifie && (
         <div className="px-[18px] pb-3">
           <Bouton variante="secondaire" taille="compacte" icone={Share2} onClick={onRedonnerLien}>
             Redonner le lien au client

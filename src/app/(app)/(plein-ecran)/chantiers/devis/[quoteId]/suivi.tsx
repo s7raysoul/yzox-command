@@ -97,7 +97,11 @@ export function RepliSuivi({ devis }: { devis: DevisServeur }) {
       router.refresh();
     });
   return (
-    <Repli titre="Notes internes" apercu={devis.outcomeNote ? "1 note" : undefined}>
+    <Repli
+      titre="Notes internes"
+      // Refermé, il dit ce qu'il contient : la note, et le montant final d'un devis signé (avant, la base y garde le total envoyé).
+      apercu={[devis.outcomeNote ? "1 note" : null, devis.etat === "signe" && devis.outcomeAmount != null ? `CHF ${formatAmount(devis.outcomeAmount)} HT` : null].filter(Boolean).join(" · ") || undefined}
+    >
       <div className="flex flex-col gap-3 px-[18px] pb-3">
         <p className="text-second text-encre-2">Pour vous seulement : le client ne les voit jamais.</p>
         <ZoneTexte label="Note" value={note} maxLength={2000} onChange={(e) => setNote(e.target.value)} onBlur={() => note.trim() !== vu.current.note.trim() && enregistrer({ note })} />
@@ -265,7 +269,7 @@ export function PanneauJoindrePlans({
             </p>
           )}
           <Bouton large icone={FileUp} enCours={enCours} disabled={fichiers.length === 0 || refus !== null} onClick={joindre}>
-            {etape ?? (fichiers.length > 1 ? `Joindre ces ${fichiers.length} plans` : "Joindre ce plan")}
+            {etape ?? (fichiers.length > 1 ? `Joindre ces ${fichiers.length} plans` : fichiers.length === 1 ? "Joindre ce plan" : "Joindre les plans")}
           </Bouton>
         </div>
       }

@@ -29,7 +29,7 @@ const lire = cache(async (quoteId: string) => {
   const { data: quote } = await supabase
     .from("quotes")
     .select(
-      "id, company_id, number, title, client_name, client_address, client_email, client_phone, status, error, files, positions, total, remarks, version, created_at, sent_at, sent_version, sent_to, sent_channel, accept_until, accepted_at, accepted_name, accepted_version, accepted_net, accepted_gross, outcome, outcome_amount, outcome_note, next_action_on, view_count, last_viewed_at, pdf_download_count, signed_on_paper_on, group_id, site_lat, site_lon, site_label, show_site, discount_kind, discount_value, cash_discount_percent, cash_discount_days, intro_text, terms_text, validity_days, client_id, lost_reason, companies(name, legal_name, signature, signatory_name, signatory_role, phone, website, quote_validity_days, quote_payment_terms), projects(id, title, description, nature, commune, canton, address, lat, lon, project_analyses(summary))",
+      "id, company_id, number, title, client_name, client_address, client_email, client_phone, status, error, files, positions, total, remarks, version, created_at, updated_at, sent_at, sent_version, sent_to, sent_channel, accept_until, accepted_at, accepted_name, accepted_version, accepted_net, accepted_gross, outcome, outcome_amount, outcome_note, next_action_on, view_count, last_viewed_at, pdf_download_count, signed_on_paper_on, group_id, site_lat, site_lon, site_label, show_site, discount_kind, discount_value, cash_discount_percent, cash_discount_days, intro_text, terms_text, validity_days, client_id, lost_reason, companies(name, legal_name, signature, signatory_name, signatory_role, phone, website, quote_validity_days, quote_payment_terms), projects(id, title, description, nature, commune, canton, address, lat, lon, project_analyses(summary))",
     )
     .eq("id", quoteId)
     .maybeSingle();
@@ -41,9 +41,12 @@ export async function generateMetadata({ params }: { params: Promise<{ quoteId: 
   return { title: q ? `Devis ${q.number}` : "Devis introuvable" };
 }
 
-/** Lecture « en cours » depuis trop longtemps : la tâche de fond a été interrompue. */
-function estPerime(createdAt: string) {
-  return Date.now() - Date.parse(createdAt) > QUOTE_STALE_MS;
+/**
+ * Lecture « en cours » depuis trop longtemps : la tâche de fond a été interrompue. Comptée depuis le dernier changement du
+ * devis (le début de la lecture), comme l'ancienne page : des plans joints à un devis créé hier ne passent pas pour échoués.
+ */
+function estPerime(depuis: string) {
+  return Date.now() - Date.parse(depuis) > QUOTE_STALE_MS;
 }
 
 /** Prix actuel des articles de la bibliothèque rattachés aux postes, lus par lots ; jamais écrits. */
@@ -80,7 +83,7 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
     // Devis créés en même temps pour d'autres entreprises (mêmes plans, mêmes travaux), comme l'ancienne page.
     q.group_id ? supabase.from("quotes").select("id, number, status, companies(name)").eq("group_id", q.group_id).neq("id", q.id).order("created_at") : { data: null },
   ]);
-  const perime = q.status === "processing" && estPerime(q.created_at);
+  const perime = q.status === "processing" && estPerime(q.updated_at);
   const montants = isAcceptedVersion(q) ? quoteAmounts(q) : null;
   const projet = Array.isArray(q.projects) ? q.projects[0] : q.projects;
   const entreprise = Array.isArray(q.companies) ? q.companies[0] : q.companies;

@@ -4,7 +4,7 @@ import { Archive, Check, FileSignature, FileUp, PenLine, ChevronRight, CircleAle
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { copierLeDevis, ignorerLaQuestion, preparerLaRelance, proposerLEnvoi, repondreALaQuestion } from "@/app/(app)/_devis/actions";
-import { VueQuestions } from "./questions-vue";
+import { CarteQuestions, titreQuestions, VueQuestions } from "./questions-vue";
 import { auReseau } from "@/lib/au-reseau";
 import { deleteQuote } from "@/app/(app)/(coque)/entreprises/[id]/devis/actions";
 import { AutoRefresh } from "@/app/(app)/(coque)/entreprises/[id]/devis/[quoteId]/auto-refresh";
@@ -45,9 +45,11 @@ const COLONNE =
 
 
 /** Le rail du devis : à finir, envoyé, signé (ou perdu à sa place). */
-function RailDevis({ etat }: { etat: EtatDevis }) {
-  const rang = etat === "a_finir" ? 0 : etat === "envoye" || etat === "a_relancer" ? 1 : 2;
-  const etapes = ["À finir", "Envoyé", etat === "perdu" ? "Perdu" : "Signé"];
+function RailDevis({ etat, envoye }: { etat: EtatDevis; envoye: boolean }) {
+  // Un devis abandonné avant tout envoi n'a jamais été « Envoyé » : son fil va d'« À finir » à « Perdu », sans étape cochée à tort.
+  const sansEnvoi = etat === "perdu" && !envoye;
+  const etapes = sansEnvoi ? ["À finir", "Perdu"] : ["À finir", "Envoyé", etat === "perdu" ? "Perdu" : "Signé"];
+  const rang = etat === "a_finir" ? 0 : etat === "envoye" || etat === "a_relancer" ? 1 : etapes.length - 1;
   return (
     <ol className="relative mx-6 mt-3 flex justify-between" aria-label="Où en est le devis">
       <span aria-hidden className="absolute top-[15px] right-8 left-8 h-0.5 bg-carte-2" />
@@ -95,7 +97,7 @@ export function EcranDevis({
   const [titre, setTitre] = useState(devis.titre);
   const [enregistrement, setEnregistrement] = useState<EtatEnregistrement>({ sorte: "enregistre" });
   const [ouvert, setOuvert] = useState<{ cle: string; prix: boolean } | null>(null);
-  const [panneau, setPanneau] = useState<null | "client" | "menu" | "supprimer" | "envoi" | "prix" | "relance" | "abandon" | "pour_ce_devis" | "rattacher" | "lien" | "papier" | "plans">(
+  const [panneau, setPanneau] = useState<null | "client" | "menu" | "supprimer" | "envoi" | "prix" | "relance" | "abandon" | "pour_ce_devis" | "rattacher" | "lien" | "papier" | "plans" | "questions">(
     ouvrirRelance && envoi.relance ? "relance" : null,
   );
   const abandon = useAbandon(devis);
@@ -204,8 +206,11 @@ export function EcranDevis({
     };
     const commence = () => etatRef.current.postes.findIndex((p) => p.origin === null && (p.designation.trim() || p.quantite.trim() || p.prix.trim()) && probleme(p) !== null);
     const avant = (e: BeforeUnloadEvent) => {
+      // Lu avant de lancer l'enregistrement : une fois lancé, il est « en route » le temps d'un tour, même sans rien à
+      // envoyer, et la question « Quitter la page ? » se poserait à chaque départ.
+      const aPerdre = !enr.toutEnregistre() || commence() >= 0;
       void enr.maintenant();
-      if (!enr.toutEnregistre() || commence() >= 0) e.preventDefault();
+      if (aPerdre) e.preventDefault();
     };
     // Un lien de l'application (« ← », menu) avec un poste neuf commencé mais incomplet : il ne peut pas s'enregistrer, on
     // demande avant de le perdre.
@@ -320,7 +325,12 @@ export function EcranDevis({
               auReseau(() =>
                 choix === null ? ignorerLaQuestion(devis.id, { version: enr.version, poste }) : repondreALaQuestion(devis.id, { version: enr.version, poste, choix, confirmeCorrection: confirme }),
               ),
-            (r) => apres(r.message ?? (choix === null ? "Question écartée." : "Réponse enregistrée.")),
+            (r) => {
+              // Le panneau des questions reste ouvert pour la suivante ; il se referme après la dernière.
+              if (etatRef.current.postes.filter((x) => questionOuverte(x)).length <= 1) setPanneau(null);
+              montrer(r.message ?? (choix === null ? "Question écartée." : "Réponse enregistrée."), { suivre: true });
+              router.refresh();
+            },
           );
           if (e) montrer(e);
         });
@@ -390,12 +400,18 @@ export function EcranDevis({
   // Vide, ou seulement des options : le serveur refuse l'envoi (YZ018, il partirait à CHF 0.00) ; la barre dit quoi faire.
   const sansPosteDeBase = postes.every((p) => p.option);
   const iaPostes = postes.filter((p) => p.ia);
+  // Écran 15 : une question simple par poste, tant qu'elle n'a ni réponse ni quantité changée à la main.
+  const questions = postes.flatMap((p, i) => {
+    const q = questionOuverte(p);
+    return q ? [{ cle: p.cle, rang: i + 1, designation: p.designation, texte: q.texte, choix: q.choix }] : [];
+  });
   const remarques = remarqueLisible(devis.remarques);
   // Le nom tel qu'il se lit (sans le tiret ou la virgule restés de l'avis), comme dans les listes.
   const nomLu = nomDuClient(client.nom);
   const nomClient = nomLu || titre.trim() || "Devis";
   // Sous le nom : la commune du chantier (le titre de l'avis est une phrase entière), sinon le chantier tapé.
-  const lieu = devis.projet?.commune ?? devis.projet?.titre ?? (nomLu ? titre.trim() : null);
+  // Un chantier qui reprend le nom du client (devis créé sans chantier) ne se répète pas sous le nom.
+  const lieu = devis.projet?.commune ?? devis.projet?.titre ?? (nomLu && ![nomLu, client.nom.trim()].includes(titre.trim()) ? titre.trim() || null : null);
   const ouvertPoste = ouvert ? postes.find((p) => p.cle === ouvert.cle) ?? null : null;
   const rangOuvert = ouvertPoste ? postes.indexOf(ouvertPoste) + 1 : 0;
   const enregistreTout = enregistrement.sorte === "enregistre" && aEnregistrer(postes, client, titre).photo === photo;
@@ -408,7 +424,7 @@ export function EcranDevis({
       return devis.acceptedAt
         ? `Signé le ${longDate(devis.acceptedAt)}${devis.acceptedName ? ` par ${devis.acceptedName}` : ""}.`
         : devis.signePapierLe
-          ? `Signé sur papier le ${longDate(devis.signePapierLe)}.`
+          ? `Signé sur papier le ${longDate(devis.signePapierLe)}${devis.outcomeAmount != null ? `, montant final CHF ${formatAmount(devis.outcomeAmount)} hors TVA` : ""}.`
           : "Noté signé.";
     if (etat === "perdu") return phrasePerdu(Boolean(devis.sentAt), devis.raisonPerte);
     // La voie de l'envoi en suspens dite avec le mot des listes ; la phrase entière et ses réponses sont dans le bandeau.
@@ -428,7 +444,10 @@ export function EcranDevis({
       {/* Deux lignes sous le total, jamais trois : chaque ligne reste entière, le bouton prend le reste. */}
       <div className="flex-1 leading-tight whitespace-nowrap">
         <p className="text-[20px] font-extrabold">CHF {formatAmount(t.gross)}</p>
-        {manquants > 0 && etat === "a_finir" ? (
+        {devis.status === "processing" ? (
+          // Écran 13 : pendant la lecture, le montant attend les postes de l'IA.
+          <p className="text-second font-semibold text-presse">Les postes arrivent…</p>
+        ) : manquants > 0 && etat === "a_finir" ? (
           // Chaque montant dit ce qu'il est : TVA comprise, puis ce qui manque (le hors TVA attend les prix).
           <p className="text-second text-encre-2">
             TVA comprise
@@ -510,16 +529,16 @@ export function EcranDevis({
           )}
         </div>
       </div>
-      <RailDevis etat={etat} />
+      <RailDevis etat={etat} envoye={Boolean(devis.sentAt)} />
 
       {/* Téléphone : une colonne, dans l'ordre de la maquette (order). Ordinateur large (écran 37) : les postes à gauche ; le total
           et l'envoi, ce qui se passe chez le client, le client et « Pour ce devis » à droite, collés pendant le défilement. */}
       <div className="flex flex-col gap-3.5 px-3 pt-5 xl:grid xl:grid-cols-[minmax(0,1fr)_400px] xl:items-start xl:gap-6 xl:px-5">
         <div className="max-xl:contents xl:flex xl:min-w-0 xl:flex-col xl:gap-3.5">
-        <div className="max-xl:order-1 xl:contents">
+        <div className="empty:hidden max-xl:order-1 xl:contents">
           {envoi.enSuspens && <BandeauEnSuspens quoteId={devis.id} enSuspens={envoi.enSuspens} apres={apres} />}
         </div>
-        <div className="max-xl:order-2 xl:contents">
+        <div className="empty:hidden max-xl:order-2 xl:contents">
           {etat === "signe" && (
             <div className="flex items-start gap-3 rounded-carte bg-action-douce px-4 py-3.5 text-courant text-action-texte">
               <Lock aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2" />
@@ -529,31 +548,23 @@ export function EcranDevis({
             </div>
           )}
         </div>
-        <div className="max-xl:order-5 xl:contents">
+        <div className="empty:hidden max-xl:order-5 xl:contents">
           {devis.status === "processing" && (
-            <Carte titre="L'IA lit les plans">
-              <p className="flex items-center gap-2 px-[18px] pb-3 text-courant text-encre-2">
-                <LoaderCircle aria-hidden className="size-5 animate-spin stroke-2 motion-reduce:animate-none" />
-                {devis.fichiers.join(", ") || "Les plans"} : rien ne s&apos;ajoute ni ne s&apos;enregistre d&apos;ici là ; vous pouvez quitter la page.
-              </p>
+            // Écran 13 : ce qui se passe, ce qui arrivera, et qu'on peut partir (le nom des plans n'est connu qu'à la fin).
+            <Carte titre={devis.fichiers.length === 1 ? "L'IA lit le plan" : "L'IA lit les plans"}>
+              <div className="flex items-start gap-3 px-[18px] pb-3">
+                <LoaderCircle aria-hidden className="mt-0.5 size-5 shrink-0 animate-spin stroke-2 text-action-texte motion-reduce:animate-none" />
+                <div className="min-w-0 text-courant">
+                  {devis.fichiers.length > 0 && <p className="font-semibold [overflow-wrap:anywhere]">{devis.fichiers.join(", ")}</p>}
+                  <p className="text-encre-2">
+                    Ses postes s&apos;afficheront ici d&apos;eux-mêmes, avec vos prix. D&apos;ici là, rien ne s&apos;ajoute ni ne s&apos;enregistre : vous pouvez quitter la page.
+                  </p>
+                </div>
+              </div>
             </Carte>
           )}
         </div>
-        <div className="max-xl:order-5 xl:contents">
-          {/* Écran 15 : une question simple par poste ; sans question, les remarques de l'IA restent dans « Ce que l'IA a compris ». */}
-          {!verrouille && (
-            <VueQuestions
-              questions={postes.flatMap((p, i) => {
-                const q = questionOuverte(p);
-                return q ? [{ cle: p.cle, rang: i + 1, designation: p.designation, texte: q.texte, choix: q.choix }] : [];
-              })}
-              enCours={enCours}
-              onChoisir={(cle, choix) => repondre(cle, choix)}
-              onIgnorer={(cle) => repondre(cle, null)}
-            />
-          )}
-        </div>
-        <div className="max-xl:order-6 xl:contents">
+        <div className="empty:hidden max-xl:order-6 xl:contents">
           <Carte titre="Postes" compteur={postes.length || undefined} className="[&>[data-poste]+[data-poste]]:border-t [&>[data-poste]+[data-poste]]:border-filet">
             {postes.length === 0 && devis.status === "done" && (
               <p className="px-[18px] pb-2 text-courant text-encre-2">Aucun poste. Tapez ou dictez le premier : vos prix de {devis.entreprise} vous sont proposés pendant la frappe.</p>
@@ -570,7 +581,11 @@ export function EcranDevis({
             )}
           </Carte>
         </div>
-        <div className="max-xl:order-7 xl:contents">
+        <div className="empty:hidden max-xl:order-7 xl:contents">
+          {/* Écrans 14 et 15 : après les postes, une carte courte ; les questions (une par poste) s'ouvrent en panneau. */}
+          {!verrouille && <CarteQuestions nombre={questions.length} plans={devis.fichiers} onOuvrir={() => setPanneau("questions")} />}
+        </div>
+        <div className="empty:hidden max-xl:order-7 xl:contents">
           {(iaPostes.length > 0 || remarques) && (
             <Repli titre="Ce que l'IA a compris" apercu={devis.fichiers.length > 0 ? `${devis.fichiers.length} plan${devis.fichiers.length > 1 ? "s" : ""}` : undefined}>
               <div className="flex flex-col gap-3 px-[18px] pb-2 text-courant">
@@ -604,16 +619,16 @@ export function EcranDevis({
             </Repli>
           )}
         </div>
-        <div className="max-xl:order-11 xl:contents">
+        <div className="empty:hidden max-xl:order-11 xl:contents">
           <RepliSuivi devis={devis} />
         </div>
         </div>
         <div className="max-xl:contents xl:sticky xl:top-4 xl:flex xl:flex-col xl:gap-3.5">
           <div className="hidden xl:block">{totalEtAction("carte")}</div>
-        <div className="max-xl:order-4 xl:contents">
+        <div className="empty:hidden max-xl:order-4 xl:contents">
           <CarteChezLeClient onRedonnerLien={() => setPanneau("lien")} onSignePapier={() => setPanneau("papier")} devis={devis} envoi={envoi} email={client.email.trim() || devis.sentTo || ""} telephone={client.telephone} />
         </div>
-        <div className="max-xl:order-9 xl:contents">
+        <div className="empty:hidden max-xl:order-9 xl:contents">
           <Carte titre="Client">
             <button
               type="button"
@@ -675,7 +690,7 @@ export function EcranDevis({
             <AutresEntreprises devis={devis} />
           </Carte>
         </div>
-        <div className="max-xl:order-8 xl:contents">
+        <div className="empty:hidden max-xl:order-8 xl:contents">
           <CartePourCeDevis
             devis={devis}
             verrouille={verrouille}
@@ -687,17 +702,18 @@ export function EcranDevis({
             }
           />
         </div>
-        <div className="max-xl:order-3 xl:contents">
+        <div className="empty:hidden max-xl:order-10 xl:contents">
           {etat === "signe" && (
-            // Lot 5, maquette écran 29 : seulement sa place. Rien ne se fait encore d'ici (aucun faux bouton).
+            // Lot 5, maquette écran 29 : seulement sa place, après le devis (ce qui a été signé et chez le client d'abord).
+            // Rien ne se fait encore d'ici (aucun faux bouton).
             <Carte titre="Facture d'acompte">
               <div className="flex items-start gap-3.5 px-[18px] pb-3">
                 <span aria-hidden className="grid size-11 shrink-0 place-items-center rounded-full bg-carte-2 text-encre-2">
                   <ReceiptText className="size-[22px] stroke-2" />
                 </span>
                 <p className="text-courant text-encre-2">
-                  <b className="text-encre">Bientôt ici.</b> La facture d&apos;acompte partira de ce devis signé (CHF {formatAmount(t.gross)} TVA comprise), d&apos;après ses
-                  conditions, et vous la validerez avant l&apos;envoi. Elle n&apos;est pas encore construite : pour l&apos;instant, faites-la comme d&apos;habitude.
+                  <b className="text-encre">Bientôt ici :</b> elle partira de ce devis signé, et vous la validerez avant l&apos;envoi. Pour l&apos;instant, faites-la comme
+                  d&apos;habitude.
                 </p>
               </div>
             </Carte>
@@ -709,6 +725,15 @@ export function EcranDevis({
       {/* Téléphone et ordinateur moyen : la barre collée en bas ; ordinateur large : la même, en carte dans la colonne de droite. */}
       <BarreActions className={cn(COLONNE, "xl:hidden")} principal={totalEtAction("barre")} />
 
+      {/* Écran 15 : les questions de l'IA. La dernière répondue, le panneau se referme de lui-même (plus rien à y faire). */}
+      <Panneau
+        ouvert={panneau === "questions" && questions.length > 0 && !verrouille}
+        onFermer={() => setPanneau(null)}
+        titre="Ce que l'IA a compris"
+        intro={`${titreQuestions(questions.length)} : un toucher change la quantité ou l'article du poste. « Je ne sais pas » laisse le poste tel quel.`}
+      >
+        <VueQuestions questions={questions} enCours={enCours} onChoisir={(cle, choix) => repondre(cle, choix)} onIgnorer={(cle) => repondre(cle, null)} sansCarte />
+      </Panneau>
       <PanneauSignePapier ouvert={panneau === "papier"} onFermer={() => setPanneau(null)} devis={devis} totalHT={t.net} apres={apres} />
       <PanneauJoindrePlans ouvert={panneau === "plans"} onFermer={() => setPanneau(null)} devis={devis} version={() => enr.version} executer={executer} apres={apres} />
 
@@ -790,7 +815,7 @@ export function EcranDevis({
           {(etat === "envoye" || etat === "a_relancer") && !envoi.enSuspens && (
             <Option icone={PenLine} titre="Il l'a déjà signé sur le papier" detail="Il passe en « Signés » et ne se modifie plus" onClick={() => setPanneau("papier")} />
           )}
-          {devis.sentAt && devis.sentChannel !== "main_propre" && (
+          {devis.sentAt && devis.sentChannel !== "main_propre" && !modifie && (
             <Option icone={Share2} titre="Redonner le lien au client" detail="Le même lien que celui qu'il a reçu : copier, WhatsApp, SMS" onClick={() => setPanneau("lien")} />
           )}
           {devis.status === "done" && <Option icone={Copy} titre="En faire une copie" detail="Un nouveau devis, nouveau numéro : pour corriger un devis signé, ou repartir de celui-ci" disabled={enCours} onClick={() => apresEnregistrement(() => demarrer(() => copier()))} />}
@@ -950,22 +975,23 @@ function IndicateurEnregistrement({ etat, onReessayer, onRecharger }: { etat: Et
       </span>
     );
   return (
-    <span role="alert" className="flex w-full items-start gap-1.5 text-second font-semibold text-erreur">
-      <CircleAlert aria-hidden className="mt-px size-4 shrink-0 stroke-2" />
-      <span>
-        {etat.texte}
-        {/* Un conflit ne se « réessaie » pas (la même version échouerait toujours) : seul « Recharger » en sort. */}
-        {etat.sorte === "erreur" && (
-          <button type="button" onClick={onReessayer} className="ml-1 inline-flex min-h-11 min-w-11 items-center px-1.5 font-extrabold text-action-texte underline">
-            Réessayer
-          </button>
-        )}
-        {etat.sorte === "conflit" && (
-          <button type="button" onClick={onRecharger} className="ml-1 inline-flex min-h-11 min-w-11 items-center px-1.5 font-extrabold text-action-texte underline">
-            Recharger
-          </button>
-        )}
+    // Sur sa propre ligne, le geste en vrai bouton sous le texte : il se trouve d'un coup d'œil et se touche du pouce.
+    <span role="alert" className="flex w-full flex-col items-start gap-2 text-second font-semibold text-erreur">
+      <span className="flex items-start gap-1.5">
+        <CircleAlert aria-hidden className="mt-px size-4 shrink-0 stroke-2" />
+        <span>{etat.texte}</span>
       </span>
+      {/* Un conflit ne se « réessaie » pas (la même version échouerait toujours) : seul « Recharger » en sort. */}
+      {etat.sorte === "erreur" && (
+        <Bouton variante="secondaire" taille="compacte" onClick={onReessayer}>
+          Réessayer
+        </Bouton>
+      )}
+      {etat.sorte === "conflit" && (
+        <Bouton variante="secondaire" taille="compacte" onClick={onRecharger}>
+          Recharger
+        </Bouton>
+      )}
     </span>
   );
 }
@@ -1046,16 +1072,18 @@ function ActionPrincipale({
   remettre: (() => void) | null;
   copier: () => void;
 }) {
+  // Au téléphone (390 px), à côté d'un total à quatre chiffres : sans icône et un peu moins large, le bouton tient dans la
+  // barre ; s'il le faut, il passe sur deux lignes plutôt que de déborder.
   if (etat === "signe") {
     return (
-      <Bouton variante="secondaire" icone={Copy} enCours={enCours} onClick={copier}>
+      <Bouton variante="secondaire" enCours={enCours} onClick={copier} className="shrink! px-[18px]!">
         En faire une copie
       </Bouton>
     );
   }
   if (etat === "perdu") {
     return remettre ? (
-      <Bouton variante="secondaire" enCours={enCours} onClick={remettre}>
+      <Bouton variante="secondaire" enCours={enCours} onClick={remettre} className="shrink! px-[18px]!">
         Le remettre en cours
       </Bouton>
     ) : null;
