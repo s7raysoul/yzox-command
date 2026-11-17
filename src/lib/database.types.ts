@@ -2137,7 +2137,15 @@ isOneToOne: true
 { Args: { "p_commune": string,"p_resume": string }; Returns: string
                            },
 "tour_du_jour":
-{ Args: { "p_companies"?: (string)[],"p_jours"?: number,"p_limite"?: number }; Returns: Json
+{ Args: { "p_companies"?: (string)[],"p_decalage"?: number,"p_jours"?: number,"p_limite"?: number,"p_limite_mal_notes"?: number }; Returns: Json
+                           },
+"tour_empreinte":
+{ Args: { "p_parts": (string)[] }; Returns: string
+                           },
+"tour_ensembles":
+{ Args: { "p_companies"?: (string)[],"p_jours"?: number }; Returns: {
+              "cle": string,"empreinte": string,"entreprises": (string)[],"groupe": string,"listes": (string)[],"note_max": number,"note_tri": number,"project_id": string,"rang": number,"sans_note": boolean
+            }[]
                            },
 "tri_a_trier":
 { Args: { "p_company_id": string,"p_project_id": string }; Returns: boolean
@@ -2147,6 +2155,9 @@ isOneToOne: true
                            },
 "tri_annuler_geste":
 { Args: { "p_geste": string }; Returns: Json
+                           },
+"tri_annuler_gestes":
+{ Args: { "p_gestes": (string)[] }; Returns: Json
                            },
 "tri_cibles_sous_note":
 { Args: { "p_entreprise": string,"p_note": number }; Returns: {
@@ -2163,6 +2174,9 @@ isOneToOne: true
 { Args: { "p_company_id": string,"p_project_id": string }; Returns: {
               "decision": string,"geste": string,"liasse_regle": string,"ligne": string,"pour_tout_le_chantier": boolean,"snooze_until": string,"snooze_until_permit": boolean
             }[]
+                           },
+"tri_ecarter_mal_notes":
+{ Args: { "p_companies": (string)[],"p_empreinte": string,"p_jours": number,"p_nombre": number }; Returns: Json
                            },
 "tri_ecarter_sous_note":
 { Args: { "p_empreinte": string,"p_entreprise": string,"p_note": number }; Returns: Json

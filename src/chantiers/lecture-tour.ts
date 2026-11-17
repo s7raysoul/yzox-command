@@ -3,10 +3,15 @@ import type { Database } from "@/lib/database.types";
 import { lireLigne, type LigneBrute, type LigneChantier } from "./rail";
 import type { ChoixEntreprises } from "./lecture";
 
-// « Faire le tour » (lot 6) : la lecture tour_du_jour (migration 20261117350000) : les décisions les plus pressées du jour,
-// rangées par la base (migration 20261117420000 : le jour de l'échéance, puis la meilleure note, puis l'heure de l'échéance,
-// puis la clé), pour un choix d'entreprises. Le total (sans plafond) est le nombre du bouton de l'accueil ; limite = 0 le lit
-// seul. Chaque ligne dit aussi qui a déposé (deposant, deposant_qualite). Lue avec le client de l'utilisateur.
+// « Faire le tour » (lot 6) : la lecture tour_du_jour (migrations 20261117350000, 20261117420000, 20261117470000), pour un
+// choix d'entreprises. Les pressés (à trier qui ferment d'ici la fenêtre, appels d'offres à décider) se partagent en deux
+// (décision du patron du 17.11.2026, « les bons d'abord, les mal notés en une carte ») :
+//   - les bons (notés 3 ou plus pour au moins une entreprise du choix, ou pas encore notés) : lignes et total, rangés par la
+//     base (le jour de l'échéance, la meilleure note, l'heure, la clé) ; decalage et suite pour « les 12 suivantes » ;
+//   - les mal notés (2 ou moins pour toutes les entreprises du choix qui les ont à trier) : malNotes, la carte groupée, avec
+//     son empreinte pour « Oui, les écarter » (ecarterLesMalNotes) et « Annuler » (annulerLesEcarts).
+// Dans la même lecture : presses (bons + mal notés), aTrier et offresADecider (les nombres des listes, la fin du tour).
+// Chaque ligne dit aussi qui a déposé (deposant, deposant_qualite). Lue avec le client de l'utilisateur.
 
 type Client = SupabaseClient<Database>;
 
@@ -16,6 +21,10 @@ export const TOUR_JOURS_MAX = 60;
 /** Les lignes rendues : douze par défaut (maquette D) ; la base accepte de 0 à 100. */
 export const TOUR_LIMITE_DEFAUT = 12;
 export const TOUR_LIMITE_MAX = 100;
+/** Les lignes de la carte groupée (le total reste vrai au-delà) ; la base accepte de 0 à 100. */
+export const TOUR_MAL_NOTES_DEFAUT = 50;
+/** Le décalage le plus grand que la base accepte (« les 12 suivantes »). */
+export const TOUR_DECALAGE_MAX = 10_000;
 
 /**
  * Qui a déposé, tel que l'avis le dit (rien d'inventé) : l'adjudicateur d'un appel d'offres ; le maître d'ouvrage d'une mise à
@@ -24,7 +33,26 @@ export const TOUR_LIMITE_MAX = 100;
 export type QualiteDeposant = "adjudicateur" | "maitre_ouvrage" | "requerant";
 export type LigneDuTour = LigneChantier & { deposant: string | null; deposantQualite: QualiteDeposant | null };
 
-export type TourLu = { jour: string; total: number; lignes: LigneDuTour[] };
+/** La carte groupée : le nombre vrai, les premières lignes, et ce que « Oui, les écarter » renvoie à la base. */
+export type MalNotesLus = { total: number; lignes: LigneDuTour[]; empreinte: string };
+
+export type TourLu = {
+  jour: string;
+  /** Les bons, sans plafond : le nombre du bouton de l'accueil (douze au plus à l'écran). */
+  total: number;
+  lignes: LigneDuTour[];
+  decalage: number;
+  /** Les bons après ces lignes (« Continuer : les 12 suivantes »). */
+  suite: number;
+  /** Parmi les bons, ceux qu'aucune entreprise du choix n'a encore notés. */
+  sansNote: number;
+  /** Tous les pressés : total + malNotes.total. */
+  presses: number;
+  /** Les nombres des listes à trier et appels d'offres à décider (la phrase du matin, la fin du tour). */
+  aTrier: number;
+  offresADecider: number;
+  malNotes: MalNotesLus;
+};
 
 const QUALITES: readonly string[] = ["adjudicateur", "maitre_ouvrage", "requerant"];
 
@@ -36,32 +64,105 @@ function lireLigneDuTour(brute: LigneBrute & { deposant?: unknown; deposant_qual
   return { ...lireLigne(brute), deposant, deposantQualite: deposant ? qualite : null };
 }
 
+const borne = (n: number, max: number) => Math.min(Math.max(0, Math.floor(Number.isFinite(n) ? n : 0)), max);
+const entier = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0;
+
 /**
- * Le tour du jour : total (toutes les décisions pressées) et les `limite` premières lignes, avec les champs de chantiers_page.
- * Une réponse incomplète ou coupée lève une erreur (comme lireListe).
+ * Le tour du jour : les bons (total, et les `limite` lignes après `decalage`), la carte groupée des mal notés (`limiteMalNotes`
+ * lignes au plus) et les nombres de la fin, avec les champs de chantiers_page. Une réponse incomplète ou coupée lève une erreur
+ * (comme lireListe). limite = 0 : les nombres seuls, sans aucune ligne.
  */
 export async function lireTourDuJour(
   client: Client,
-  { entreprises, jours = TOUR_JOURS_DEFAUT, limite = TOUR_LIMITE_DEFAUT }: { entreprises?: ChoixEntreprises; jours?: number; limite?: number } = {},
+  {
+    entreprises,
+    jours = TOUR_JOURS_DEFAUT,
+    limite = TOUR_LIMITE_DEFAUT,
+    decalage = 0,
+    limiteMalNotes = TOUR_MAL_NOTES_DEFAUT,
+  }: { entreprises?: ChoixEntreprises; jours?: number; limite?: number; decalage?: number; limiteMalNotes?: number } = {},
 ): Promise<TourLu> {
-  const fenetre = Math.min(Math.max(0, Math.floor(jours)), TOUR_JOURS_MAX);
-  const plafond = Math.min(Math.max(0, Math.floor(limite)), TOUR_LIMITE_MAX);
+  const fenetre = borne(jours, TOUR_JOURS_MAX);
+  const plafond = borne(limite, TOUR_LIMITE_MAX);
+  const depuis = borne(decalage, TOUR_DECALAGE_MAX);
+  const plafondMal = borne(limiteMalNotes, TOUR_LIMITE_MAX);
   const { data, error } = await client.rpc("tour_du_jour", {
     p_companies: entreprises && entreprises.length > 0 ? [...entreprises] : undefined,
     p_jours: fenetre,
     p_limite: plafond,
+    p_decalage: depuis,
+    p_limite_mal_notes: plafondMal,
   });
   if (error) throw new Error(`Lecture du tour impossible : ${error.message}`);
-  const tour = (data ?? {}) as { jour?: unknown; total?: unknown; lignes?: unknown };
-  if (typeof tour.jour !== "string" || typeof tour.total !== "number" || !Array.isArray(tour.lignes)) {
+  const t = (data ?? {}) as Record<string, unknown>;
+  const m = (t.mal_notes ?? {}) as Record<string, unknown>;
+  if (
+    typeof t.jour !== "string" || !entier(t.total) || !Array.isArray(t.lignes) || !entier(t.suite) || !entier(t.sans_note) ||
+    !entier(t.presses) || !entier(t.a_trier) || !entier(t.offres_a_decider) || !entier(m.total) || !Array.isArray(m.lignes) ||
+    typeof m.empreinte !== "string"
+  ) {
     throw new Error("Lecture du tour impossible : réponse incomplète.");
   }
-  const attendues = Math.min(plafond, tour.total);
-  if (tour.lignes.length !== attendues) throw new Error(`Lecture du tour coupée : ${tour.lignes.length} lignes reçues sur ${attendues} annoncées.`);
-  return { jour: tour.jour, total: tour.total, lignes: (tour.lignes as LigneBrute[]).map(lireLigneDuTour) };
+  const attendues = Math.min(plafond, Math.max(t.total - depuis, 0));
+  if (t.lignes.length !== attendues) throw new Error(`Lecture du tour coupée : ${t.lignes.length} lignes reçues sur ${attendues} annoncées.`);
+  const attenduesMal = plafond > 0 ? Math.min(plafondMal, m.total) : 0;
+  if (m.lignes.length !== attenduesMal) throw new Error(`Lecture du tour coupée : ${m.lignes.length} chantiers mal notés reçus sur ${attenduesMal} annoncés.`);
+  return {
+    jour: t.jour,
+    total: t.total,
+    lignes: (t.lignes as LigneBrute[]).map(lireLigneDuTour),
+    decalage: depuis,
+    suite: t.suite,
+    sansNote: t.sans_note,
+    presses: t.presses,
+    aTrier: t.a_trier,
+    offresADecider: t.offres_a_decider,
+    malNotes: { total: m.total, lignes: (m.lignes as LigneBrute[]).map(lireLigneDuTour), empreinte: m.empreinte },
+  };
 }
 
-/** Le nombre du bouton de l'accueil seul (aucune ligne lue). */
+/** Le nombre du bouton de l'accueil seul : les bons (aucune ligne lue). */
 export async function lireNombreDuTour(client: Client, entreprises?: ChoixEntreprises, jours = TOUR_JOURS_DEFAUT): Promise<number> {
-  return (await lireTourDuJour(client, { entreprises, jours, limite: 0 })).total;
+  return (await lireNombresDuTour(client, entreprises, jours)).bons;
+}
+
+/** Les nombres de l'accueil (aucune ligne lue) : les bons, et les mal notés (le tour existe aussi avec la seule carte groupée). */
+export async function lireNombresDuTour(client: Client, entreprises?: ChoixEntreprises, jours = TOUR_JOURS_DEFAUT): Promise<{ bons: number; malNotes: number }> {
+  const lu = await lireTourDuJour(client, { entreprises, jours, limite: 0 });
+  return { bons: lu.total, malNotes: lu.malNotes.total };
+}
+
+/** Le refus de la base quand la carte groupée n'est plus à jour (une décision prise ailleurs) : rien n'est écarté. */
+export const LISTE_CHANGEE = "La liste a changé : rechargez.";
+
+/**
+ * « Oui, les écarter » de la carte groupée (tri_ecarter_mal_notes) : exactement les chantiers de la carte lue (son nombre et son
+ * empreinte), pour le même choix et la même fenêtre. Rend les gestes à passer à annulerLesEcarts, ou le refus (perimee : la
+ * carte n'est plus à jour, à relire).
+ */
+export async function ecarterLesMalNotes(
+  client: Client,
+  { entreprises, jours = TOUR_JOURS_DEFAUT, malNotes }: { entreprises?: ChoixEntreprises; jours?: number; malNotes: Pick<MalNotesLus, "total" | "empreinte"> },
+): Promise<{ n: number; gestes: string[] } | { error: string; perimee: boolean }> {
+  const { data, error } = await client.rpc("tri_ecarter_mal_notes", {
+    p_companies: entreprises && entreprises.length > 0 ? [...entreprises] : (null as unknown as string[]),
+    p_jours: borne(jours, TOUR_JOURS_MAX),
+    p_nombre: malNotes.total,
+    p_empreinte: malNotes.empreinte,
+  });
+  if (error) return { error: error.code === "YZ001" ? LISTE_CHANGEE : `Écart impossible : ${error.message}`, perimee: error.code === "YZ001" };
+  const r = (data ?? {}) as { n?: unknown; gestes?: unknown };
+  if (!entier(r.n) || !Array.isArray(r.gestes) || !r.gestes.every((g) => typeof g === "string")) {
+    return { error: "Écart impossible : réponse incomplète.", perimee: false };
+  }
+  return { n: r.n, gestes: r.gestes as string[] };
+}
+
+/** « Annuler » de l'écart groupé (tri_annuler_gestes) : tout revient, dans la même écriture. */
+export async function annulerLesEcarts(client: Client, gestes: readonly string[]): Promise<{ n: number } | { error: string }> {
+  if (gestes.length === 0) return { n: 0 };
+  const { data, error } = await client.rpc("tri_annuler_gestes", { p_gestes: [...gestes] });
+  if (error) return { error: `Annulation impossible : ${error.message}` };
+  const r = (data ?? {}) as { n?: unknown };
+  return entier(r.n) ? { n: r.n } : { error: "Annulation impossible : réponse incomplète." };
 }
