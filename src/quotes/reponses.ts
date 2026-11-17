@@ -85,6 +85,14 @@ export const ADRESSE_DU_CLIENT_REFUSEE = "La réponse n'est pas partie : l'adres
 const NON_CONFIRME =
   "Envoi non confirmé : vérifiez la copie dans votre boîte, puis répondez « Oui, elle est partie », « Renvoyer » ou « Non, elle n'est pas partie ». Rien n'est reparti.";
 
+/**
+ * L'adresse du client, lue sur le devis (jamais sur la question, que n'importe qui peut écrire) : l'e-mail du client du
+ * devis (corrigé le cas échéant), sinon l'adresse à laquelle le devis est parti.
+ */
+export function adresseDuClient(devis: { client_email: string | null; sent_to: string | null }): string | null {
+  return [devis.client_email, devis.sent_to].find((e) => isEmail(e))?.trim() ?? null;
+}
+
 async function lireMessage(supabase: Client, messageId: string) {
   const { data } = await supabase
     .from("quote_messages")
@@ -108,7 +116,7 @@ export async function preparerReponse(
   const m = await lireMessage(supabase, messageId);
   if (!m?.quotes) return { error: "Question introuvable." };
   if (m.kind !== "question" || !m.body) return { error: "Ce message n'est pas une question." };
-  const to = [m.quotes.sent_to, m.quotes.client_email].find((e) => isEmail(e)) ?? null;
+  const to = adresseDuClient(m.quotes);
   const { data: deja } = await supabase.from("quote_message_replies").select("id, status, send_error").eq("message_id", messageId).maybeSingle();
   if (deja?.status === "envoye") return { error: deja.send_error === ENVOI_EN_COURS ? "La réponse est en cours d'envoi." : "La réponse à cette question est déjà partie." };
   if (deja) {
@@ -141,7 +149,23 @@ async function aEnvoyer(supabase: Client, replyId: string, boite: (companyId: st
   const crochets = refusDesCrochets([r.body], signature);
   if (crochets) return { error: crochets } as const;
   const email = emailDeReponse({ number: m.quotes.number, question: m.body, poseeLe: m.created_at, reponse: r.body, signature });
-  return { r, companyId: m.quotes.company_id, email };
+  // L'adresse relue sur le devis au moment d'envoyer : un e-mail du client corrigé depuis la préparation est repris.
+  return { r, companyId: m.quotes.company_id, email, adresse: adresseDuClient(m.quotes) };
+}
+
+/**
+ * Pour l'aperçu de la réponse : à qui elle partira maintenant (l'adresse relue sur le devis), et celle notée à la
+ * préparation quand elle a changé depuis (l'écran le dit : « L'e-mail du client a changé : la réponse partira à … »).
+ */
+export async function adresseDeLaReponse(supabase: Client, replyId: string): Promise<{ error: string } | { destinataire: string | null; preparee: string | null; changee: boolean }> {
+  if (!UUID_RE.test(replyId)) return { error: "Réponse introuvable." };
+  const { data: r } = await supabase.from("quote_message_replies").select("message_id, recipient_email, status").eq("id", replyId).maybeSingle();
+  if (!r) return { error: "Réponse introuvable." };
+  const m = await lireMessage(supabase, r.message_id);
+  if (!m?.quotes) return { error: "Question introuvable." };
+  // Une réponse partie garde l'adresse à laquelle elle est partie.
+  const destinataire = r.status === "a_valider" ? adresseDuClient(m.quotes) : r.recipient_email;
+  return { destinataire, preparee: r.recipient_email, changee: destinataire !== r.recipient_email };
 }
 
 /**
@@ -193,18 +217,21 @@ export async function envoyerReponse(
   const etat = etatEnvoi(a.r);
   if (etat) return { error: etat === "en_cours" ? "La réponse est déjà en cours d'envoi : rien n'est reparti." : NON_CONFIRME };
   if (a.r.status !== "a_valider") return { error: "La réponse à cette question est déjà partie." };
-  if (!isEmail(a.r.recipient_email)) return { error: "Aucune adresse e-mail pour ce client : appelez-le." };
+  // L'adresse du devis maintenant, pas celle notée à la préparation : elle est écrite avec la réservation.
+  if (!isEmail(a.adresse)) return { error: "Aucune adresse e-mail pour ce client : appelez-le." };
+  const changee = a.adresse !== a.r.recipient_email;
 
   const reserveLe = new Date().toISOString();
   const { data: reserve, error: reserveError } = await serveur
     .from("quote_message_replies")
-    .update({ status: "envoye", sent_at: reserveLe, send_error: ENVOI_EN_COURS })
+    .update({ status: "envoye", sent_at: reserveLe, send_error: ENVOI_EN_COURS, recipient_email: a.adresse })
     .eq("id", replyId)
     .eq("status", "a_valider")
     .select("id");
   if (reserveError) return { error: "Enregistrement impossible : réessayez. Rien n'est parti." };
   if (!reserve?.length) return { error: "La réponse a changé entre-temps (un envoi est peut-être parti) : rechargez la page. Rien n'est parti." };
-  return partir(supabase, serveur, userId, envoyer, a, reserveLe, false);
+  const r = await partir(supabase, serveur, userId, envoyer, { ...a, r: { ...a.r, recipient_email: a.adresse } }, reserveLe, false);
+  return changee && r.message ? { message: `${r.message} L'e-mail du client avait changé depuis la préparation : c'est la nouvelle adresse.` } : r;
 }
 
 /** La phrase de la confirmation de « Renvoyer » une réponse dont l'envoi n'est pas confirmé (celle des lettres). */

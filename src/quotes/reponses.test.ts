@@ -212,3 +212,24 @@ test("réponse partie : elle ne se modifie plus, une seule réponse par question
   const { phraseDuRefus } = await import("./refus-de-la-base");
   assert.match(phraseDuRefus({ code: "YZ017" }) ?? "", /ne se modifie plus/);
 });
+
+test("l'adresse d'une réponse est relue sur le devis au moment d'envoyer : un e-mail du client corrigé depuis est repris, et dit", async () => {
+  const { adresseDeLaReponse, adresseDuClient } = await import("./reponses");
+  const t = tables();
+  await preparerReponse(fausseBase(t), "u1", M, "Bonjour. (Essai)");
+  assert.equal(t.quote_message_replies[0].recipient_email, "client@example.invalid");
+  // L'e-mail du client est corrigé sur le devis après la préparation.
+  (t.quote_messages[0].quotes as Ligne).client_email = "nouvelle@example.invalid";
+  assert.deepEqual(await adresseDeLaReponse(fausseBase(t), R), { destinataire: "nouvelle@example.invalid", preparee: "client@example.invalid", changee: true });
+  const recus: string[] = [];
+  const r = await envoyerReponse(fausseBase(t, { session: true }), "u1", R, { envoyer: async (_c, e) => void recus.push(e.to), ouvert: true, admin: fausseBase(t), boite: BOITE });
+  assert.deepEqual(recus, ["nouvelle@example.invalid"]);
+  assert.match(r.message ?? "", /^Réponse envoyée à nouvelle@example\.invalid\. L'e-mail du client avait changé depuis la préparation/);
+  assert.equal(t.quote_message_replies[0].recipient_email, "nouvelle@example.invalid");
+  // Partie, elle garde l'adresse à laquelle elle est partie.
+  (t.quote_messages[0].quotes as Ligne).client_email = "encore@example.invalid";
+  assert.deepEqual(await adresseDeLaReponse(fausseBase(t), R), { destinataire: "nouvelle@example.invalid", preparee: "nouvelle@example.invalid", changee: false });
+  // L'adresse vient toujours du devis : l'e-mail du client d'abord, sinon l'adresse d'envoi du devis.
+  assert.equal(adresseDuClient({ client_email: null, sent_to: "envoi@example.invalid" }), "envoi@example.invalid");
+  assert.equal(adresseDuClient({ client_email: "pas-un-email", sent_to: null }), null);
+});

@@ -27,7 +27,7 @@ import { proposerEnvoi, type PropositionEnvoi } from "@/quotes/proposition-envoi
 import { lireSuivi, noterSigneSurPapier as noterSignePapier, noterSuivi } from "@/quotes/papier";
 import { preparerRelance } from "@/quotes/relance";
 import { redonnerLien } from "@/quotes/redonner-lien";
-import { abandonnerReponse, confirmerReponse, envoyerReponse, marquerTraitee, preparerReponse, renvoyerReponse } from "@/quotes/reponses";
+import { abandonnerReponse, adresseDeLaReponse, confirmerReponse, envoyerReponse, marquerTraitee, preparerReponse, renvoyerReponse } from "@/quotes/reponses";
 import { lienDuDevis } from "@/quotes/lien-du-devis";
 import { retirerPlansRates } from "@/quotes/plans-rates";
 import { resolveQuoteSite } from "@/quotes/site";
@@ -334,6 +334,15 @@ export async function renvoyerLaReponse(replyId: string, input?: { confirme?: bo
   revalidatePath("/");
   revalidatePath("/chantiers", "layout");
   return r;
+}
+
+/**
+ * Pour l'aperçu d'une réponse : { destinataire, preparee, changee } — l'adresse relue sur le devis maintenant ; `changee`
+ * quand elle n'est plus celle notée à la préparation (l'écran le dit et montre la nouvelle).
+ */
+export async function lireLAdresseDeLaReponse(replyId: string) {
+  const { supabase } = await requireUser();
+  return adresseDeLaReponse(supabase, String(replyId));
 }
 
 /** « Non, elle n'est pas partie » : la réponse redevient à valider, la question reste à traiter. */
