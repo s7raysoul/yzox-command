@@ -15,23 +15,42 @@ const ORPHAN_MS = 2 * 60 * 60_000;
  */
 export async function cleanupQuotes(admin: Admin) {
   const now = Date.now();
-  // Plans joints à un devis déjà là (version au-delà de 0 : il a été enregistré) : il redevient prêt, avec l'erreur, ses
-  // postes intacts ; jamais un devis perdu pour une lecture interrompue.
-  const { data: ajouts } = await admin
+  const limite = new Date(now - QUOTE_STALE_MS).toISOString();
+  // Devis par devis : une écriture refusée (un devis signé pendant sa lecture, verrouillé par la base) n'arrête plus le
+  // rattrapage des autres ; chaque erreur est lue et journalisée. Les devis signés ne sont pas touchés.
+  const { data: candidats, error: lecture } = await admin
     .from("quotes")
-    .update({ status: "done", error: "Lecture des plans joints interrompue (délai dépassé) : réessayez avec moins de plans." })
+    .select("id, company_id, plans_folder, version, accepted_at")
     .eq("status", "processing")
-    .gt("version", 0)
-    .lt("updated_at", new Date(now - QUOTE_STALE_MS).toISOString())
-    .select("id, company_id, plans_folder");
-  const { data: nouveaux } = await admin
-    .from("quotes")
-    .update({ status: "error", error: "Lecture interrompue (délai dépassé) : réessayez avec moins de plans." })
-    .eq("status", "processing")
-    // Depuis le départ de la lecture (dernière écriture du devis) : des plans joints à un devis ancien ne sont pas « en retard ».
-    .lt("updated_at", new Date(now - QUOTE_STALE_MS).toISOString())
-    .select("id, company_id, plans_folder");
-  const stale = [...(ajouts ?? []), ...(nouveaux ?? [])];
+    .lt("updated_at", limite);
+  if (lecture) console.error("Rattrapage des devis : lecture des lectures interrompues impossible", lecture.message);
+  const stale: { id: string; company_id: string; plans_folder: string | null }[] = [];
+  const erreurs: string[] = [];
+  for (const q of candidats ?? []) {
+    if (q.accepted_at) {
+      console.error(`Rattrapage des devis : devis ${q.id} signé pendant une lecture des plans, laissé tel quel`);
+      continue;
+    }
+    // Plans joints à un devis déjà là (version au-delà de 0 : il a été enregistré) : il redevient prêt, avec l'erreur, ses
+    // postes intacts ; jamais un devis perdu pour une lecture interrompue. Sinon : la lecture a échoué.
+    const ajout = q.version > 0;
+    const { data, error } = await admin
+      .from("quotes")
+      .update(
+        ajout
+          ? { status: "done", error: "Lecture des plans joints interrompue (délai dépassé) : réessayez avec moins de plans." }
+          : { status: "error", error: "Lecture interrompue (délai dépassé) : réessayez avec moins de plans." },
+      )
+      .eq("id", q.id)
+      .eq("status", "processing")
+      .select("id");
+    if (error) {
+      console.error(`Rattrapage des devis : devis ${q.id} non rattrapé`, error.code ?? null, error.message);
+      erreurs.push(q.id);
+      continue;
+    }
+    if (data?.length) stale.push(q);
+  }
 
   const { data: active } = await admin.from("quotes").select("plans_folder").eq("status", "processing").not("plans_folder", "is", null);
   const busy = new Set((active ?? []).map((q) => q.plans_folder));
@@ -55,7 +74,10 @@ export async function cleanupQuotes(admin: Admin) {
   for (const q of stale) {
     if (q.plans_folder && isPlanFolder(q.company_id, q.plans_folder)) await removePlanFolder(admin, q.plans_folder);
   }
-  if (stale.length) await admin.from("quotes").update({ plans_folder: null }).in("id", stale.map((q) => q.id));
+  for (const q of stale) {
+    const { error } = await admin.from("quotes").update({ plans_folder: null }).eq("id", q.id);
+    if (error) console.error(`Rattrapage des devis : dossier des plans du devis ${q.id} non effacé`, error.message);
+  }
 
-  return { staleQuotes: stale.length, removedFolders: removed };
+  return { staleQuotes: stale.length, removedFolders: removed, errors: erreurs.length };
 }
