@@ -29,6 +29,7 @@ import { preparerRelance } from "@/quotes/relance";
 import { redonnerLien } from "@/quotes/redonner-lien";
 import { confirmerReponse, envoyerReponse, marquerTraitee, preparerReponse } from "@/quotes/reponses";
 import { lienDuDevis } from "@/quotes/lien-du-devis";
+import { retirerPlansRates } from "@/quotes/plans-rates";
 import { resolveQuoteSite } from "@/quotes/site";
 import { creerDevisVide, type DevisVide } from "@/quotes/vide";
 
@@ -40,6 +41,16 @@ import { creerDevisVide, type DevisVide } from "@/quotes/vide";
  * l'écran rappelle la même action avec `confirmeCorrection: true` si le patron choisit « Corriger, puis le renvoyer ».
  */
 export type ResultatDevis = { error?: string; message?: string; aConfirmer?: boolean };
+
+/**
+ * Un envoi de plans raté (un fichier n'est pas parti, ou la lecture n'a pas été lancée) : le dossier de cet essai est retiré
+ * du dépôt par le serveur. Rend { supprimes } (0 : rien à retirer, ou un devis s'en sert), ou { error } quand rien n'a pu
+ * être retiré (le rattrapage du matin le fera). À appeler par l'écran, sans attendre, après l'échec.
+ */
+export async function retirerLesPlansRates(companyId: string, folder: string): Promise<{ supprimes?: number; error?: string }> {
+  const { supabase } = await requireUser();
+  return retirerPlansRates(supabase, createAdminClient(), String(companyId), String(folder));
+}
 
 /** Ce que rend une écriture des postes qui peut garder la version (question écartée) : la version et l'empreinte à garder. */
 export type ResultatPostes = ResultatDevis & { version?: number; empreinte?: string; poste?: number };

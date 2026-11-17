@@ -13,6 +13,7 @@ import { isEmail } from "@/lib/validation";
 import type { QuoteCompanyChoice } from "@/quotes/companies";
 import { MAX_PLAN_BYTES, MAX_PLANS, MAX_PLANS_BYTES, MAX_QUOTE_COMPANIES, PLAN_EXTENSIONS, planFolder } from "@/quotes/limits";
 import type { QuotePrefill } from "@/quotes/prefill";
+import { retirerLesPlansRates } from "@/app/(app)/_devis/actions";
 import { startQuotes } from "../../../jobs-actions";
 
 /** Plan gardé du dossier d'appel d'offres du projet, proposé avec les plans déposés ; checked : coché d'avance. */
@@ -186,6 +187,8 @@ export function QuoteForm({
       });
       if (uploadError) {
         setStage(null);
+        // Les plans déjà partis de cet essai ne seront jamais lus : le serveur les retire (sans attendre la réponse).
+        void retirerLesPlansRates(selected[0], folder).catch(() => undefined);
         return setError(`Envoi de « ${file.name} » impossible : ${uploadError.message}`);
       }
     }

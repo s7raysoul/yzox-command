@@ -20,6 +20,7 @@ import { lienDuDevis } from "@/quotes/lien-du-devis";
 import { resolveQuoteSite } from "@/quotes/site";
 import { SITN_PLAN_UNAVAILABLE, hasPublishedPlan, storePublishedPlan } from "@/quotes/sitn-plan";
 import { isPlanFolder, listPlans, removePlanFolder } from "@/quotes/storage";
+import { retirerPlansRates } from "@/quotes/plans-rates";
 import { UUID_RE, isEmail } from "@/lib/validation";
 
 export type JobStart = { jobId?: string; error?: string };
@@ -466,10 +467,17 @@ export async function joindreDesPlans(
   input: { version: number; folder: string; description?: string; confirmeCorrection?: boolean },
 ): Promise<{ error?: string; aConfirmer?: boolean; message?: string }> {
   const { supabase } = await requireUser();
-  const r = await joindrePlans(supabase, createAdminClient(), String(quoteId), input ?? { version: NaN, folder: "" }, (id) =>
+  const admin = createAdminClient();
+  const r = await joindrePlans(supabase, admin, String(quoteId), input ?? { version: NaN, folder: "" }, (id) =>
     start("quote", { quoteId: id, ajout: true }),
   );
-  if ("error" in r) return r;
+  if ("error" in r) {
+    // Refusé (pas l'avertissement « chez le client », qui reprend le même dossier) : les plans de cet essai ne seront jamais
+    // lus, ils sont retirés tout de suite (seulement un dossier de plans valide, dont aucun devis ne se sert).
+    const folder = String(input?.folder ?? "");
+    if (!r.aConfirmer) await retirerPlansRates(supabase, admin, folder.split("/")[1] ?? "", folder);
+    return r;
+  }
   revalidatePath(`/entreprises/${r.companyId}/devis/${quoteId}`);
   revalidatePath(lienDuDevis(String(quoteId)));
   return { message: "Plans joints : leur lecture a commencé. Les nouveaux postes s'ajouteront à ceux du devis." };
