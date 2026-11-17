@@ -135,7 +135,7 @@ export function gesteHorsEmail(d: DestinataireLettre & { status?: string | null;
     return { type: "tel", label: `Appeler le ${numero}`, href: `tel:${numero.replace(/[^\d+]/g, "")}` };
   }
   if (canal !== "courrier") return null;
-  if (d.status === "pret") return { type: "link", label: "Voir le courrier à poster", href: "/tri/courrier" };
+  if (d.status === "pret") return { type: "link", label: "Voir les lettres à imprimer", href: "/lettres-a-imprimer" };
   const refus = refusCourrier(d);
   if (!refus) return { type: "courrier", label: "Mettre au courrier à poster" };
   if (!d.cover_letter?.trim() || hasPlaceholder(d.cover_letter)) return { type: "link", label: "Compléter le texte", href: `${lettre}#texte` };

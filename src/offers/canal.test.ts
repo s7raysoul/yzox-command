@@ -95,7 +95,7 @@ test("au courrier à poster : par la poste, nom, adresse avec NPA, lettre écrit
 test("geste d'une lettre hors e-mail : au courrier, déjà dedans, à compléter, appeler ; rien pour l'e-mail", () => {
   const href = "/projets/p/offre/c";
   assert.deepEqual(gesteHorsEmail({ ...COURRIER, status: "brouillon", cover_letter: TEXTE }, href), { type: "courrier", label: "Mettre au courrier à poster" });
-  assert.deepEqual(gesteHorsEmail({ ...COURRIER, status: "pret", cover_letter: TEXTE }, href), { type: "link", label: "Voir le courrier à poster", href: "/tri/courrier" });
+  assert.deepEqual(gesteHorsEmail({ ...COURRIER, status: "pret", cover_letter: TEXTE }, href), { type: "link", label: "Voir les lettres à imprimer", href: "/lettres-a-imprimer" });
   assert.deepEqual(gesteHorsEmail({ ...COURRIER, status: "brouillon", cover_letter: "" }, href), { type: "link", label: "Compléter le texte", href: `${href}#texte` });
   assert.deepEqual(gesteHorsEmail({ ...COURRIER, recipient_address: null, status: "brouillon", cover_letter: TEXTE }, href), {
     type: "link",
