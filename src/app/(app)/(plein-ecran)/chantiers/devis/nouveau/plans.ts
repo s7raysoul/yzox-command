@@ -9,6 +9,9 @@ import { storageName } from "@/lib/storage-name";
 export const PLANS_ACCEPTES = "PDF, JPEG, PNG ou WebP · 50 Mo par plan, 100 Mo en tout, 20 plans au plus.";
 export const TRAVAUX_DEMANDES = "Décrivez les travaux à chiffrer sur ces plans : l'IA ne chiffre que ce qui est décrit.";
 
+/** Un refus qui porte sur les travaux à chiffrer (dit sous leur champ) plutôt que sur les plans (dit sous la liste). */
+export const estRefusDesTravaux = (refus: string) => refus === TRAVAUX_DEMANDES || refus.startsWith("La description");
+
 export type FichierDePlan = { name: string; size: number; lastModified: number };
 
 const PLACE_PLEINE = "place pleine";

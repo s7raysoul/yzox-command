@@ -8,8 +8,8 @@ import { chercherDesClients, creerUnClient, creerUnDevisSurPlans, creerUnDevisVi
 import { auReseau } from "@/lib/au-reseau";
 import { createClient } from "@/lib/supabase/client";
 import { MAX_PLAN_BYTES, MAX_PLANS } from "@/quotes/limits";
-import { ajouterDesPlans, cheminDuPlan, dossierDuDepot, refusDuDepot, TRAVAUX_DEMANDES, typeDuPlan, UnSeulDepart } from "./plans";
-import { DepotDesPlans, type PlanDuDossier } from "./plans-vue";
+import { ajouterDesPlans, cheminDuPlan, dossierDuDepot, refusDuDepot, typeDuPlan, UnSeulDepart, estRefusDesTravaux } from "./plans";
+import { DepotDesPlans, SansPrix, type PlanDuDossier } from "./plans-vue";
 import type { ArchitecteConnu, FicheDuCarnet } from "@/quotes/carnet";
 import { Bouton } from "@/kit/bouton";
 import { Champ } from "@/kit/champ";
@@ -25,7 +25,6 @@ import { lienDuDevis } from "@/quotes/lien-du-devis";
 type Entreprise = { id: string; nom: string; court: string; material: Material };
 
 /** Un refus qui porte sur les travaux à chiffrer (dit sous leur champ), pas sur les plans. */
-const estRefusDesTravaux = (refus: string) => refus === TRAVAUX_DEMANDES || refus.startsWith("La description");
 export type FicheChoisie = { id: string; nom: string; email: string; adresse: string };
 
 export function FormulaireNouveauDevis({
@@ -280,22 +279,7 @@ export function FormulaireNouveauDevis({
             })}
           </div>
           <p className="mx-1 mt-1.5 text-second text-encre-2">Plusieurs cochées : un devis par entreprise, chacun avec ses prix.</p>
-          {avecPlans && entreprises.some((e) => sansPrix.has(e.id)) && (
-            <p id="sans-prix" className="mx-1 mt-1.5 text-second text-encre-2">
-              Pas encore de prix pour{" "}
-              {entreprises
-                .filter((e) => sansPrix.has(e.id))
-                .map((e, i, liste) => (
-                  <span key={e.id}>
-                    <a href={`/entreprises/${e.id}/prix`} className="font-bold text-action-texte underline">
-                      {e.court}
-                    </a>
-                    {i < liste.length - 1 ? ", " : ""}
-                  </span>
-                ))}{" "}
-              : la lecture des plans a besoin de sa bibliothèque.
-            </p>
-          )}
+          {avecPlans && <SansPrix id="sans-prix" className="mt-1.5" entreprises={entreprises.filter((e) => sansPrix.has(e.id))} />}
           {erreurs.pour && (
             <p id="pour-erreur" className="mx-1 mt-1.5 flex items-start gap-1.5 text-second font-semibold text-erreur">
               <CircleAlert aria-hidden className="mt-px size-4 shrink-0 stroke-2" />

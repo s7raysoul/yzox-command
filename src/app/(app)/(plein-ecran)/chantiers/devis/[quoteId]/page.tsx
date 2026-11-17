@@ -15,7 +15,7 @@ import { ICI_LA_REPONSE } from "./reponse-vue";
 import { refusSuppression } from "@/quotes/garde-envoi";
 import { lireSuivi } from "@/quotes/papier";
 import { phraseQuestionQuiAttend, questionQuiAttend } from "@/quotes/question-attente";
-import { etatDeLaLecture, phraseDeLaLecture } from "@/quotes/lecture-plans";
+import { entreprisesSansPrix, etatDeLaLecture, phraseDeLaLecture } from "@/quotes/lecture-plans";
 import { lienPrevenirLeClient } from "@/quotes/prevenir-client";
 import { dernierEnvoiCorrige, derniersEnvois, renvoiCorrige } from "@/quotes/renvoi-corrige";
 import { cleDeLEcran } from "./cle";
@@ -80,7 +80,7 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
   const ids = [...new Set(stored.flatMap((p) => (p.matched_item_id && UUID_RE.test(p.matched_item_id) ? [p.matched_item_id] : [])))];
   const { supabase } = await requireUser();
   // Lus après le contrôle d'accès (le devis a été lu par la session) : réglage d'envoi sans mot de passe, envoi en suspens.
-  const [prix, mail, enSuspens, { data: messages }, { data: relances }, { data: signature }, { data: reponses }, { data: autres }, journal, suivi, { data: original }, { data: preuves }] = await Promise.all([
+  const [prix, mail, enSuspens, { data: messages }, { data: relances }, { data: signature }, { data: reponses }, { data: autres }, journal, suivi, { data: original }, { data: preuves }, sansPrix] = await Promise.all([
     prixDesArticles(q.company_id, ids),
     q.status === "done" ? mailSettingsSummary(q.company_id) : null,
     q.status === "done" ? quoteSendPending(q.id).catch(() => null) : null,
@@ -105,6 +105,8 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
     q.accepted_at
       ? supabase.from("quote_acceptances").select("quote_version, signature_png, chosen_options, accept_token_hash").eq("quote_id", q.id).order("quote_version", { ascending: false }).limit(2)
       : { data: null },
+    // « Joindre des plans » : l'entreprise a-t-elle des prix ? (entreprisesSansPrix, la règle de « Partir des plans »)
+    entreprisesSansPrix(supabase, [q.company_id]).catch(() => ({ vides: [] as string[], illisibles: [] as string[] })),
   ]);
   // La signature d'avance du patron figée avec l'envoi que le client a signé (clé de service, après le contrôle d'accès : le
   // devis a été lu par la session), comme l'ancienne page ; un renvoi après l'acceptation n'en montre aucune.
@@ -184,6 +186,8 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
     clientId: q.client_id,
     raisonPerte: q.outcome === "perdu" ? q.lost_reason?.trim() || null : null,
     pdfTelecharge: q.pdf_download_count ?? 0,
+    // Sans aucun prix (seulement « vides » : une lecture ratée ne bloque rien) : « Joindre des plans » met en garde.
+    sansPrix: sansPrix.vides.includes(q.company_id),
     copieDe: original ? { id: original.id, numero: original.number } : null,
     empreinte: empreinteDesPostes(q.positions),
     // « Supprimer ce devis » par la règle du serveur (refusSuppression) ; journal illisible : pas proposé, à l'aveugle non plus.

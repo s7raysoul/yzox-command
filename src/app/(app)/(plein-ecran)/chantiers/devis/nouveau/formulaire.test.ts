@@ -48,8 +48,11 @@ test("partir des plans : une entreprise sans prix est grisée d'avance, avec sa 
   assert.match(formulaire, /const griseePourLesPlans = \(id: string\) => avecPlans && sansPrix\.has\(id\);/);
   assert.match(formulaire, /if \(griseePourLesPlans\(id\)\) return;/);
   assert.match(formulaire, /aria-disabled=\{griseePourLesPlans\(e\.id\) \|\| undefined\}/);
-  assert.match(formulaire, /<a href=\{`\/entreprises\/\$\{e\.id\}\/prix`\}/);
-  assert.match(formulaire, /: la lecture des plans a besoin de sa bibliothèque\./);
+  // Une seule mise en garde, partagée avec « Joindre des plans » (SansPrix, plans-vue.tsx).
+  const vue = readFileSync(fileURLToPath(new URL("./plans-vue.tsx", import.meta.url)), "utf8");
+  assert.match(formulaire, /\{avecPlans && <SansPrix id="sans-prix" className="mt-1\.5" entreprises=\{entreprises\.filter\(\(e\) => sansPrix\.has\(e\.id\)\)\} \/>\}/);
+  assert.match(vue, /<a href=\{`\/entreprises\/\$\{e\.id\}\/prix`\}/);
+  assert.match(vue, /: la lecture des plans a besoin de sa bibliothèque\./);
   // Ouvrir les plans décoche une entreprise sans prix déjà cochée.
   assert.match(formulaire, /setChoisies\(\(c\) => c\.filter\(\(id\) => !sansPrix\.has\(id\)\)\);/);
 });
@@ -69,4 +72,15 @@ test("« Partir des plans » vu au navigateur : le dépôt s'amène à l'écran,
   assert.match(formulaire, /Rien n'est créé, les plans déposés sont retirés\./);
   // Revenir au devis sans plans, d'un appui.
   assert.match(formulaire, /Créer le devis sans plans/);
+});
+
+test("« Joindre des plans » sur un devis commencé : la même pièce de dépôt, les mêmes mots et la même mise en garde sans prix", () => {
+  const suivi = readFileSync(fileURLToPath(new URL("../[quoteId]/suivi.tsx", import.meta.url)), "utf8");
+  const page = readFileSync(fileURLToPath(new URL("../[quoteId]/page.tsx", import.meta.url)), "utf8");
+  assert.match(suivi, /<DepotDesPlans\n/);
+  assert.doesNotMatch(suivi, /Ce qu'il faut y lire/);
+  assert.match(suivi, /const r = refusDuDepot\(\{ fichiers, fournis: \{ nombre: 0, octets: 0 \}, description \}\);/);
+  assert.match(suivi, /\{bloque && <SansPrix entreprises=\{\[\{ id: devis\.companyId, court: devis\.entreprise \}\]\} \/>\}/);
+  assert.match(suivi, /disabled=\{bloque \|\| etape !== null\}/);
+  assert.match(page, /sansPrix: sansPrix\.vides\.includes\(q\.company_id\)/);
 });

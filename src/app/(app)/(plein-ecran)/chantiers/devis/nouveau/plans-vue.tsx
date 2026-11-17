@@ -179,3 +179,25 @@ export function DepotDesPlans({
     </div>
   );
 }
+
+/**
+ * La mise en garde d'une entreprise sans prix (la même pour « Partir des plans » et « Joindre des plans ») : la lecture des plans
+ * a besoin de sa bibliothèque ; le lien mène à ses prix.
+ */
+export function SansPrix({ id, entreprises, className }: { id?: string; entreprises: { id: string; court: string }[]; className?: string }) {
+  if (entreprises.length === 0) return null;
+  return (
+    <p id={id} className={cn("mx-1 text-second text-encre-2", className)}>
+      Pas encore de prix pour{" "}
+      {entreprises.map((e, i) => (
+        <span key={e.id}>
+          <a href={`/entreprises/${e.id}/prix`} className="font-bold text-action-texte underline">
+            {e.court}
+          </a>
+          {i < entreprises.length - 1 ? ", " : ""}
+        </span>
+      ))}{" "}
+      : la lecture des plans a besoin de sa bibliothèque.
+    </p>
+  );
+}

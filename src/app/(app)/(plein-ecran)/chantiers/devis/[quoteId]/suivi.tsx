@@ -1,6 +1,6 @@
 "use client";
 
-import { Building2, CalendarDays, ChevronRight, FileUp, LocateFixed, Mail, PenLine, Route, X } from "lucide-react";
+import { Building2, CalendarDays, ChevronRight, FileUp, LocateFixed, Mail, Route } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { effacerWorksStart, setWorksStart } from "@/today/actions";
 import { useRef, useState, useTransition } from "react";
@@ -10,7 +10,6 @@ import { locateQuoteSite, setShowSite } from "@/app/(app)/(coque)/entreprises/[i
 import { SiteThumb } from "@/components/ui/site-thumb";
 import { formatAmount } from "@/estimates/numbers";
 import { auReseau } from "@/lib/au-reseau";
-import { storageName } from "@/lib/storage-name";
 import { createClient } from "@/lib/supabase/client";
 import { longDate, todayZurich } from "@/lib/format";
 import { Bouton, BoutonLien } from "@/kit/bouton";
@@ -19,7 +18,9 @@ import { Champ, ZoneTexte } from "@/kit/champ";
 import { useMessage } from "@/kit/message";
 import { Panneau } from "@/kit/panneau";
 import { Repli } from "@/kit/repli";
-import { MAX_PLAN_BYTES, MAX_PLANS, MAX_PLANS_BYTES, PLAN_EXTENSIONS, planFolder } from "@/quotes/limits";
+import { MAX_PLANS } from "@/quotes/limits";
+import { ajouterDesPlans, cheminDuPlan, dossierDuDepot, estRefusDesTravaux, refusDuDepot, typeDuPlan } from "../nouveau/plans";
+import { DepotDesPlans, SansPrix } from "../nouveau/plans-vue";
 import { lienDuDevis } from "@/quotes/lien-du-devis";
 import { origineDuMontant } from "./cle";
 import type { Executer } from "./pour-ce-devis";
@@ -200,8 +201,6 @@ export function AutresEntreprises({ devis }: { devis: DevisServeur }) {
   );
 }
 
-const TYPES: Record<string, string> = { pdf: "application/pdf", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp" };
-const extension = (nom: string) => (nom.lastIndexOf(".") > 0 ? nom.slice(nom.lastIndexOf(".") + 1).toLowerCase() : "");
 
 /**
  * Joindre des plans à ce devis : déposés dans le dossier de l'entreprise, puis lus par l'IA ; les postes déjà là restent, ceux
@@ -224,21 +223,12 @@ export function PanneauJoindrePlans({
 }) {
   const [fichiers, setFichiers] = useState<File[]>([]);
   const [description, setDescription] = useState("");
-  const [erreur, setErreur] = useState<string | null>(null);
+  // Un refus du dépôt (refusDuDepot, ajouterDesPlans : les mêmes règles que « Partir des plans ») ou de l'envoi.
+  const [refus, setRefus] = useState<string | null>(null);
   const [etape, setEtape] = useState<string | null>(null);
   const [enCours, demarrer] = useTransition();
-  const champ = useRef<HTMLInputElement>(null);
-  const total = fichiers.reduce((s, f) => s + f.size, 0);
-  const refus =
-    fichiers.length > MAX_PLANS
-      ? `${MAX_PLANS} plans au maximum.`
-      : fichiers.some((f) => f.size > MAX_PLAN_BYTES)
-        ? "Un plan dépasse 50 Mo."
-        : total > MAX_PLANS_BYTES
-          ? "Les plans dépassent 100 Mo ensemble."
-          : fichiers.some((f) => !(PLAN_EXTENSIONS as readonly string[]).includes(extension(f.name)))
-            ? "Seuls les PDF et les images (JPG, PNG, WebP) se lisent."
-            : null;
+  // Sans aucun prix, la lecture ne chiffrerait rien : la même mise en garde que « Partir des plans », avant de lancer.
+  const bloque = devis.sansPrix;
 
   /** retirerLesPlansRates : le dossier de cet envoi seulement ; un échec du nettoyage ne cache pas l'erreur de l'envoi. */
   const nettoyer = async (dossier: string) => {
@@ -246,26 +236,27 @@ export function PanneauJoindrePlans({
   };
 
   function joindre() {
+    if (bloque) return;
+    const r = refusDuDepot({ fichiers, fournis: { nombre: 0, octets: 0 }, description });
+    setRefus(r);
+    if (r) return;
     demarrer(async () => {
-      setErreur(null);
+      const dossier = dossierDuDepot(devis.companyId, crypto.randomUUID());
       const stockage = createClient().storage.from("dossiers");
-      const dossier = planFolder(devis.companyId, crypto.randomUUID());
       for (const [i, f] of fichiers.entries()) {
         setEtape(`Envoi du plan ${i + 1} sur ${fichiers.length}…`);
-        const ext = extension(f.name);
-        const chemin = `${dossier}/${String(i + 1).padStart(2, "0")}-${storageName(f.name.slice(0, f.name.length - ext.length - 1))}.${ext}`;
-        const r = await stockage.upload(chemin, f, { contentType: f.type || TYPES[ext] || "application/octet-stream" }).catch(() => ({ error: { message: "pas de réseau" } }));
+        const r = await stockage.upload(cheminDuPlan(dossier, i, f.name), f, { contentType: typeDuPlan(f) }).catch(() => ({ error: { message: "pas de réseau" } }));
         if (r.error) {
           // Les plans déjà déposés de cet envoi raté ne restent pas dans le stockage (rien ne les lirait).
           setEtape("Envoi interrompu : nettoyage…");
           await nettoyer(dossier);
           setEtape(null);
-          return setErreur(`Envoi de « ${f.name} » impossible : ${r.error.message}. Rien n'a changé dans le devis.`);
+          return setRefus(`Envoi de « ${f.name} » impossible : ${r.error.message}. Rien n'a changé dans le devis.`);
         }
       }
       setEtape("Lancement de la lecture…");
       const e = await executer(
-        (confirme) => auReseau(() => joindreDesPlans(devis.id, { version: version(), folder: dossier, description: description.trim() || undefined, confirmeCorrection: confirme })),
+        (confirme) => auReseau(() => joindreDesPlans(devis.id, { version: version(), folder: dossier, description: description.trim(), confirmeCorrection: confirme })),
         (r) => {
           onFermer();
           apres(r.message ?? "Plans joints : leur lecture a commencé.");
@@ -274,7 +265,7 @@ export function PanneauJoindrePlans({
       // Lecture refusée (devis changé, signé…) : les plans déposés pour elle s'en vont aussi.
       if (e) await nettoyer(dossier);
       setEtape(null);
-      if (e) setErreur(e);
+      if (e) setRefus(e);
     });
   }
 
@@ -284,49 +275,41 @@ export function PanneauJoindrePlans({
       onFermer={onFermer}
       verrouille={enCours}
       titre="Joindre des plans"
-      intro="L'IA les lit : les postes déjà là restent, ceux des nouveaux plans s'ajoutent."
+      intro="L'IA les lit : les postes déjà là restent, ceux des nouveaux plans s'ajoutent. Pendant la lecture, le devis ne se modifie pas."
       pied={
         <div className="flex flex-col gap-2">
-          {(erreur || refus) && (
-            <p role="alert" className="text-second font-semibold text-erreur">
-              {erreur ?? refus}
-            </p>
-          )}
-          <Bouton large icone={FileUp} enCours={enCours} disabled={fichiers.length === 0 || refus !== null} onClick={joindre}>
-            {etape ?? (fichiers.length > 1 ? `Joindre ces ${fichiers.length} plans` : fichiers.length === 1 ? "Joindre ce plan" : "Joindre les plans")}
+          {bloque && <SansPrix entreprises={[{ id: devis.companyId, court: devis.entreprise }]} />}
+          <Bouton large icone={FileUp} enCours={enCours} disabled={bloque || etape !== null} onClick={joindre}>
+            {etape ?? (fichiers.length > 1 ? `Joindre ces ${fichiers.length} plans et lancer la lecture` : "Joindre et lancer la lecture")}
           </Bouton>
         </div>
       }
     >
-      <div className="flex flex-col gap-3">
-        <input
-          ref={champ}
-          type="file"
-          multiple
-          accept=".pdf,.jpg,.jpeg,.png,.webp"
-          className="sr-only"
-          onChange={(e) => {
-            setFichiers((avant) => [...avant, ...Array.from(e.target.files ?? [])]);
-            e.target.value = "";
-          }}
-        />
-        <Bouton variante="secondaire" icone={FileUp} onClick={() => champ.current?.click()}>
-          Choisir des plans
-        </Bouton>
-        {fichiers.map((f, i) => (
-          <p key={`${f.name}-${i}`} className="flex min-h-11 items-center gap-2 text-courant">
-            <span className="min-w-0 flex-1 truncate">{f.name}</span>
-            <button type="button" aria-label={`Retirer ${f.name}`} className="grid size-11 place-items-center rounded-full hover:bg-carte-2" onClick={() => setFichiers((l) => l.filter((_, j) => j !== i))}>
-              <X aria-hidden className="size-5 stroke-2" />
-            </button>
-          </p>
-        ))}
-        <ZoneTexte label="Ce qu'il faut y lire (facultatif)" value={description} maxLength={2000} onChange={(e) => setDescription(e.target.value)} placeholder="Par exemple : la terrasse du 2e étage" />
-        <p className="flex items-start gap-1.5 text-second text-encre-2">
-          <PenLine aria-hidden className="mt-0.5 size-4 shrink-0 stroke-2" />
-          Pendant la lecture, le devis ne se modifie pas.
-        </p>
-      </div>
+      {/* La même pièce de dépôt que « Partir des plans » (glisser-déposer, mots, limites, refus sous leur champ). */}
+      <DepotDesPlans
+        fichiers={fichiers}
+        onAjouter={(liste) => {
+          const r = ajouterDesPlans(fichiers, liste, MAX_PLANS);
+          setFichiers(r.fichiers);
+          setRefus(r.refus);
+        }}
+        onRetirer={(rang) => {
+          setFichiers((l) => l.filter((_, j) => j !== rang));
+          setRefus(null);
+        }}
+        description={description}
+        onDescription={(t) => {
+          setDescription(t);
+          setRefus(null);
+        }}
+        publie={null}
+        onPublie={() => {}}
+        dossier={[]}
+        onDossier={() => {}}
+        refus={refus && !estRefusDesTravaux(refus) ? refus : null}
+        refusTravaux={refus && estRefusDesTravaux(refus) ? refus : null}
+        desactive={etape !== null || bloque}
+      />
     </Panneau>
   );
 }

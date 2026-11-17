@@ -87,6 +87,8 @@ export type DevisServeur = {
   question: { le: string; nombre: number; phrase: string } | null;
   /** Une copie : le devis d'origine (son numéro), s'il existe encore ; sinon null. */
   copieDe: { id: string; numero: string } | null;
+  /** L'entreprise n'a aucun prix : la lecture des plans a besoin de sa bibliothèque (« Joindre des plans » met en garde). */
+  sansPrix: boolean;
   /** Combien de fois le client a téléchargé le PDF (lien du client). */
   pdfTelecharge: number;
   /** Le lieu des travaux pour la vue aérienne du client : le projet lié, l'adresse localisée (montrée ou non), ou rien. */
