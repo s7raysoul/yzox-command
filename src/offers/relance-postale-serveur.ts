@@ -1,8 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Tables } from "@/lib/database.types";
-import { avecLaCivilite } from "@/contacts/mise-en-page";
+import { avecLaCivilite, formulesAuDepart } from "@/contacts/mise-en-page";
 import { todayZurich } from "@/lib/format";
 import { refusDesCrochets } from "./crochets";
+import { dateDeDepart, lireDeparts } from "./depart";
 import type { LettreAImprimer, SocieteDeLaLettre } from "./courrier-pdf";
 import { contracterLaCommune, deuxiemeLettre, prochaineRelanceProposee, texteAImprimer } from "./relance-postale";
 
@@ -96,7 +97,10 @@ export async function preparerDeuxiemeLettre(supabase: Client, draftId: string, 
   // La même règle que la base (relance_postale_preparer) : partie, et partie par la poste (sent_via).
   if (d.kind !== "prise_de_contact" || d.status !== "envoye" || d.sent_via !== "courrier") return { error: PAS_PARTIE_PAR_LA_POSTE };
   const lettre = (d.content as { cover_letter?: unknown } | null)?.cover_letter;
-  const { objet, texte } = deuxiemeLettre({ texte: typeof lettre === "string" ? lettre : "", partieLe: d.sent_at }, d.projects?.commune ?? null, maintenant);
+  // « Nous vous avons écrit le … » : la date que porte la lettre partie (depart_date_lettre, le jour de son impression), sinon,
+  // pour une lettre partie avant ce code, le jour de son départ.
+  const partieLe = dateDeDepart({ depart_date_lettre: (await lireDeparts(supabase, [draftId])).get(draftId)?.depart_date_lettre, sent_at: d.sent_at });
+  const { objet, texte } = deuxiemeLettre({ texte: typeof lettre === "string" ? lettre : "", partieLe }, d.projects?.commune ?? null, maintenant);
   const { data, error: refus } = await supabase.rpc("relance_postale_preparer", { p_draft: draftId, p_texte: texte, p_objet: objet ?? undefined });
   const id = (data as { id?: unknown } | null)?.id;
   if (refus || typeof id !== "string") {
@@ -197,7 +201,7 @@ export async function relancesDuPdf(
   supabase: Client,
   ids: readonly string[],
   maintenant = new Date(),
-): Promise<{ lettres: (LettreAImprimer & { date: Date; relanceId: string; aNoter: boolean })[]; refusees: { id: string; raison: string }[] }> {
+): Promise<{ lettres: LettreDeRelance[]; refusees: { id: string; raison: string }[] }> {
   if (ids.length === 0) return { lettres: [], refusees: [] };
   const { data, error } = await supabase
     .from("relances_postales")
@@ -209,7 +213,8 @@ export async function relancesDuPdf(
   }
   type Ligne = RelancePostale & { offer_drafts?: { projects?: { commune?: string | null } | null; companies?: SocieteDeLaLettre | null } | null };
   const lignes = (data ?? []) as Ligne[];
-  const lettres: (LettreAImprimer & { date: Date; relanceId: string; aNoter: boolean })[] = [];
+  const lettres: LettreDeRelance[] = [];
+  const formules = await lireFormulesGardees(supabase, ids);
   const refusees: { id: string; raison: string }[] = [];
   for (const id of ids) {
     const r = lignes.find((l) => l.id === id);
@@ -239,23 +244,43 @@ export async function relancesDuPdf(
       continue;
     }
     const commune = r.offer_drafts?.projects?.commune?.trim();
+    const communes = commune ? [commune] : [];
+    // Postée : la formule imprimée gardée (relances_postales.formule_appel) vaut telle quelle. En préparation (ou postée avant
+    // ce code, rien de gardé) : la civilité choisie (un document écrit après cette règle), et ses formules à garder à
+    // l'impression.
+    const gardee = r.statut === "postee" ? (formules.get(id)?.formule_appel ?? null) : null;
     lettres.push({
       company,
       name: r.recipient_name,
       address: r.recipient_address,
       civilite: r.recipient_civilite,
-      // Un document nouveau, écrit après la règle de la civilité : la civilité choisie vaut toujours (même réimprimée postée,
-      // elle ne change plus : la base refuse toute modification d'une relance postée).
-      partie: false,
-      communes: commune ? [commune] : [],
+      partie: Boolean(gardee),
+      formule: gardee,
+      communes,
       texte: texteAImprimer(r),
       // Le jour de la lettre (une date de Zurich, sans heure) : midi UTC, le même jour à Zurich.
       date: new Date(`${dateLettre}T12:00:00Z`),
       relanceId: id,
       aNoter: r.statut === "preparation",
+      formulesAGarder: r.statut === "preparation" ? formulesAuDepart(r.texte, r.recipient_name, r.recipient_civilite, communes) : null,
     });
   }
   return { lettres, refusees };
+}
+
+/** Une deuxième lettre du PDF : où elle en est, et les formules à garder quand elle est notée imprimée. */
+export type LettreDeRelance = LettreAImprimer & { date: Date; relanceId: string; aNoter: boolean; formulesAGarder?: { appel: string; politesse: string } | null };
+
+/** Les formules gardées des relances (formule_appel, formule_politesse ; lecture tolérante : base sans la migration, rien). */
+async function lireFormulesGardees(supabase: Client, ids: readonly string[]): Promise<Map<string, { formule_appel: string | null; formule_politesse: string | null }>> {
+  const lues = new Map<string, { formule_appel: string | null; formule_politesse: string | null }>();
+  const { data, error } = await (supabase as unknown as { from: (t: string) => { select: (c: string) => { in: (c: string, v: string[]) => PromiseLike<{ data: unknown[] | null; error: Erreur }> } } })
+    .from("relances_postales")
+    .select("id, formule_appel, formule_politesse")
+    .in("id", [...ids]);
+  if (error) return lues;
+  for (const l of (data ?? []) as { id: string; formule_appel: string | null; formule_politesse: string | null }[]) lues.set(l.id, l);
+  return lues;
 }
 
 /**
@@ -263,11 +288,14 @@ export async function relancesDuPdf(
  * du jour, le retour « est-elle partie ? »). Un PDF qui échoue n'appelle jamais ceci. Une note refusée (un passage ajouté
  * entre-temps…) se garde au journal (le code seulement) : la relance reste « à imprimer », jamais dite imprimée à tort.
  */
-export async function noterRelancesImprimees(supabase: Client, ids: readonly string[]): Promise<string[]> {
+export async function noterRelancesImprimees(supabase: Client, items: readonly { id: string; appel?: string | null; politesse?: string | null }[]): Promise<string[]> {
   const notees: string[] = [];
-  for (const id of ids) {
+  const rpc = (supabase as unknown as { rpc: (n: string, a: object) => PromiseLike<{ error: Erreur }> }).rpc.bind(supabase);
+  for (const { id, appel, politesse } of items) {
     try {
-      const { error } = await supabase.rpc("relance_postale_imprimee", { p_relance: id });
+      // Avec les formules imprimées (20261117340000 : p_appel, p_politesse) ; une base sans ces paramètres : sans elles.
+      let { error } = await rpc("relance_postale_imprimee", { p_relance: id, p_appel: appel ?? null, p_politesse: politesse ?? null });
+      if (error?.code === "PGRST202") ({ error } = await rpc("relance_postale_imprimee", { p_relance: id }));
       if (!error) notees.push(id);
       else console.error("Relance non notée imprimée", { code: error.code ?? null });
     } catch (e) {

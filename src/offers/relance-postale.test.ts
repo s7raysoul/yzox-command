@@ -204,7 +204,7 @@ test("relecture finale, point 5 : la route ne note imprimées que les relances d
   const journal: unknown[] = [];
   console.error = (...x: unknown[]) => void journal.push(x);
   try {
-    assert.deepEqual(await noterRelancesImprimees(c as never, ["r1", "r2"]), ["r1"]);
+    assert.deepEqual(await noterRelancesImprimees(c as never, [{ id: "r1" }, { id: "r2" }]), ["r1"]);
   } finally {
     console.error = origine;
   }
@@ -215,7 +215,8 @@ test("relecture finale, point 5 : la route ne note imprimées que les relances d
   const fabrique = route.indexOf("await buildLettersPdf(");
   const note = route.indexOf("await noterRelancesImprimees(");
   assert.ok(fabrique > 0 && note > fabrique, "noter après avoir fabriqué le PDF");
-  assert.equal(readFileSync("src/offers/relance-postale-serveur.ts", "utf8").split('rpc("relance_postale_imprimee"').length, 2, "un seul appel : dans noterRelancesImprimees");
+  const serveur = readFileSync("src/offers/relance-postale-serveur.ts", "utf8");
+  assert.ok(serveur.indexOf('rpc("relance_postale_imprimee"') > serveur.indexOf("export async function noterRelancesImprimees"), "seulement dans noterRelancesImprimees");
 });
 
 test("un refus arrivé sans code (la passerelle locale : « Something went wrong ») : la raison est relue dans l'état, jamais devinée", async () => {
@@ -249,4 +250,30 @@ test("relecture finale, point 9 : la commune qui manque — le passage ne rempla
   const m = fauxClient({ rpc: () => ({ data: { id: "r1", imprimee_le: null }, error: null }) });
   await modifierRelancePostale(m as never, "r1", { texte: sans.texte.replace(TROU_COMMUNE, "Le Mont-sur-Lausanne") });
   assert.ok(String((m.appels[0].args.p_modifs as { texte: string }).texte).includes("votre projet au Mont-sur-Lausanne."));
+});
+
+test("relecture finale, points 1 et 4 : la deuxième lettre garde ses formules à l'impression, se réimprime postée avec elles, et dit la date que portait la première", async () => {
+  const { noterRelancesImprimees } = await import("./relance-postale-serveur");
+  // Imprimée : les formules du PDF vont à relance_postale_imprimee (p_appel, p_politesse).
+  const enPrep = fauxClient({ relances: [RELANCE], rpc: (nom) => (nom === "relance_postale_trous" ? { data: [], error: null } : { data: null, error: null }) });
+  const pdf = await relancesDuPdf(enPrep as never, ["r1"], LE_17);
+  assert.deepEqual(pdf.lettres[0].formulesAGarder, { appel: "Madame Dupont,", politesse: "Dans l'attente de votre retour, nous vous prions d'agréer, Madame, nos salutations distinguées." });
+  const n = fauxClient({ rpc: () => ({ data: { id: "r1" }, error: null }) });
+  await noterRelancesImprimees(n as never, [{ id: "r1", ...pdf.lettres[0].formulesAGarder! }]);
+  assert.deepEqual(n.appels[0].args, { p_relance: "r1", p_appel: "Madame Dupont,", p_politesse: pdf.lettres[0].formulesAGarder!.politesse });
+  // Une base sans ces paramètres (PGRST202) : la note repart sans eux.
+  const ancienne = fauxClient({ rpc: (_n, a) => ("p_appel" in a ? { data: null, error: { code: "PGRST202" } } : { data: { id: "r1" }, error: null }) });
+  assert.deepEqual(await noterRelancesImprimees(ancienne as never, [{ id: "r1", appel: "Madame Dupont,", politesse: "x" }]), ["r1"]);
+  // Postée : la formule gardée vaut (partie, formule), même si la civilité de la relance a changé depuis.
+  const postee = fauxClient({ relances: [{ ...RELANCE, statut: "postee", date_lettre: "2026-11-20", recipient_civilite: "monsieur", formule_appel: "Madame Dupont,", formule_politesse: "x" }] });
+  const re = await relancesDuPdf(postee as never, ["r1"], LE_17);
+  assert.deepEqual([re.lettres[0].partie, re.lettres[0].formule, re.lettres[0].aNoter, re.lettres[0].date.toISOString()], [true, "Madame Dupont,", false, "2026-11-20T12:00:00.000Z"]);
+  // « Nous vous avons écrit le … » : la date que porte la première lettre (depart_date_lettre : imprimée le 3, postée le 5).
+  const imprimeeLe3 = fauxClient({ lettre: { ...LETTRE, depart_date_lettre: "2026-11-03" }, rpc: () => ({ data: { id: "r9" }, error: null }) });
+  await preparerDeuxiemeLettre(imprimeeLe3 as never, "d1", LE_17);
+  assert.match(String(imprimeeLe3.appels[0].args.p_texte), /Nous vous avons écrit le 3 novembre au sujet/);
+  // Partie avant ce code (rien de gardé) : le jour de son départ.
+  const avant = fauxClient({ lettre: LETTRE, rpc: () => ({ data: { id: "r9" }, error: null }) });
+  await preparerDeuxiemeLettre(avant as never, "d1", LE_17);
+  assert.match(String(avant.appels[0].args.p_texte), /Nous vous avons écrit le 5 novembre au sujet/);
 });

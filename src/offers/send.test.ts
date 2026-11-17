@@ -589,3 +589,18 @@ test("S3 : une lettre par e-mail dont la carte n'a pas de quoi signer (signatair
   assert.equal(envois, 0);
   assert.deepEqual([lignes[0].status, lignes[0].sent_at], ["pret", null]);
 });
+
+test("relecture finale, point 1 : l'envoi et « Oui, il est parti » gardent la formule et la politesse de l'e-mail qui part", async () => {
+  const { recordDraftSent } = await import("./send");
+  const civil = (): Ligne => ({ ...brouillon(), recipient_name: "Claire Dupont", recipient_civilite: "madame", content: { email_subject: "(Essai) Objet", email_body: "Madame, Monsieur,\n\n(Essai) Texte.\n\nVeuillez agréer, Madame, Monsieur, nos salutations." } });
+  const lignes = [civil()];
+  const t = transport();
+  await sendSavedDraft(fauxClient(lignes), "d1", { envoyer: t.envoyer });
+  assert.equal(t.envois.length, 1);
+  assert.match(t.contenus[0].text, /^Madame Dupont,/);
+  assert.deepEqual([lignes[0].status, lignes[0].depart_appel, lignes[0].depart_politesse], ["envoye", "Madame Dupont,", "Veuillez agréer, Madame, nos salutations."]);
+  // « Oui, il est parti » (envoyée depuis la messagerie du patron) : pareil, dans la même écriture que le départ.
+  const ouvert = [civil()];
+  assert.match((await recordDraftSent(fauxClient(ouvert), "d1")).message ?? "", /^Envoi noté\./);
+  assert.deepEqual([ouvert[0].status, ouvert[0].depart_appel], ["envoye", "Madame Dupont,"]);
+});

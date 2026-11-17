@@ -3,6 +3,7 @@ import { refusDesCrochets } from "./crochets";
 import { readContactContent } from "@/contacts/content";
 import type { Database } from "@/lib/database.types";
 import { verifierLettresAuCourrier, type LettreLue } from "./courrier";
+import { dateDeDepart, lireDeparts } from "./depart";
 
 // Les lettres du PDF de « Courrier à poster » (route /api/courrier) : les messages communs demandés (ids) et les lettres par
 // entreprise par la poste (lettres), lus avec la session de l'utilisateur, dans l'ordre demandé. Une lettre par entreprise ne
@@ -39,8 +40,12 @@ export type LettreAImprimer = {
   civilite?: string | null;
   /** Déjà postée (une réimpression) : la formule d'appel d'avant, la lettre sort telle qu'elle est partie. */
   partie?: boolean;
-  /** Déjà postée : la date du jour où elle est partie (sent_at), celle que la lettre réimprimée porte ; null sinon. */
+  /** Déjà postée : la date imprimée au départ (depart_date_lettre, sinon le jour de sent_at), celle que la réimpression porte. */
   posteeLe?: string | null;
+  /** Partie depuis ce code : la formule d'appel gardée au départ (depart_appel), qui vaut telle quelle à la réimpression. */
+  formule?: string | null;
+  /** Une lettre par entreprise pas encore partie : à noter imprimée (lettre_imprimee) une fois le PDF fabriqué. */
+  lettreANoter?: string | null;
   /** La commune du chantier : jamais prise pour le nom du destinataire dans « Monsieur X, ». */
   communes?: string[];
   texte: string;
@@ -103,7 +108,13 @@ export async function lettresDuPdf(
     const { data: civ, error: erreurCiv } = await supabase.from("offer_drafts").select("id, recipient_civilite").in("id", parEntreprise.map((d) => d.id));
     if (!erreurCiv) for (const c of (civ ?? []) as { id: string; recipient_civilite?: string | null }[]) civilites.set(c.id, c.recipient_civilite ?? null);
   }
-  const verdicts = await verifierLettresAuCourrier(supabase, parEntreprise as unknown as LettreLue[]);
+  const [verdicts, departs] = await Promise.all([
+    verifierLettresAuCourrier(supabase, parEntreprise as unknown as LettreLue[]),
+    lireDeparts(
+      supabase,
+      parEntreprise.map((d) => d.id),
+    ),
+  ]);
   const refusees: { id: string; raison: string }[] = [];
   const dejaDansUnCommun = (projet: string, entreprise: string) =>
     communs.some((c) => c.project_id === projet && (c.company_ids ?? []).includes(entreprise));
@@ -135,7 +146,10 @@ export async function lettresDuPdf(
       address: d.recipient_address,
       civilite: civilites.get(d.id) ?? null,
       partie: d.status === "envoye" || Boolean(d.sent_at),
-      posteeLe: d.status === "envoye" ? (d.sent_at ?? null) : null,
+      // La date et la formule gardées au départ (depart.ts) ; une lettre partie avant ce code : sent_at et la règle d'avant.
+      posteeLe: d.status === "envoye" ? dateDeDepart({ depart_date_lettre: departs.get(d.id)?.depart_date_lettre, sent_at: d.sent_at }) : null,
+      formule: d.status === "envoye" ? (departs.get(d.id)?.depart_appel ?? null) : null,
+      lettreANoter: d.status === "envoye" || d.sent_at ? null : d.id,
       communes: communeDe(d.projects),
       texte,
     });
@@ -148,6 +162,23 @@ export async function lettresDuPdf(
  * elle a été postée ; une lettre à poster porte la date du jour. Une date de poste illisible : la date du jour.
  */
 export function dateDeLaLettre(lettre: Pick<LettreAImprimer, "posteeLe">, maintenant: Date): Date {
-  const le = lettre.posteeLe ? new Date(lettre.posteeLe) : null;
+  // Une date sans heure (depart_date_lettre, un jour de Zurich) : midi UTC, le même jour à Zurich.
+  const iso = lettre.posteeLe && /^\d{4}-\d{2}-\d{2}$/.test(lettre.posteeLe) ? `${lettre.posteeLe}T12:00:00Z` : lettre.posteeLe;
+  const le = iso ? new Date(iso) : null;
   return le && !Number.isNaN(le.getTime()) ? le : maintenant;
+}
+
+/**
+ * Après la fabrication du PDF : note imprimées les lettres par entreprise pas encore parties qu'il contient (lettre_imprimee :
+ * la date que portera la lettre partie). Un PDF qui échoue n'appelle jamais ceci ; une note refusée se garde au journal.
+ */
+export async function noterLettresImprimees(supabase: Client, ids: readonly string[]): Promise<void> {
+  for (const id of ids) {
+    try {
+      const { error } = await (supabase as unknown as { rpc: (n: string, a: object) => PromiseLike<{ error: { code?: string } | null }> }).rpc("lettre_imprimee", { p_draft: id });
+      if (error) console.error("Lettre non notée imprimée", { code: error.code ?? null });
+    } catch (e) {
+      console.error("Lettre non notée imprimée", { classe: e instanceof Error ? e.constructor.name : typeof e });
+    }
+  }
 }

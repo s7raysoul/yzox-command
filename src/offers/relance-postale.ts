@@ -23,7 +23,8 @@ const annee = new Intl.DateTimeFormat("fr-CH", { year: "numeric", timeZone: "Eur
 
 /** « le 5 novembre » (l'année ajoutée si elle n'est pas celle d'aujourd'hui : « le 5 novembre 2025 ») ; null si illisible. */
 export function dateEnLettres(iso: string | null | undefined, aujourdhui: Date): string | null {
-  const d = iso ? new Date(iso) : null;
+  // Un jour sans heure (depart_date_lettre, un jour de Zurich) : midi UTC, le même jour à Zurich.
+  const d = iso ? new Date(/^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso}T12:00:00Z` : iso) : null;
   if (!d || Number.isNaN(d.getTime())) return null;
   const jour = jourEtMois.format(d).replace(/^1 /, "1er ");
   return annee.format(d) === annee.format(aujourdhui) ? jour : `${jour} ${annee.format(d)}`;
