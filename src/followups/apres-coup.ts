@@ -34,9 +34,37 @@ export function relancePlusAValider(refus: string | null | undefined): boolean {
 }
 
 /**
+ * Les refus après coup où la relance peut rester là (toujours « à valider », ou encore en doute) : changée entre-temps (l'écriture
+ * conditionnelle n'a rien trouvé, la relance relue peut être de nouveau à valider), la réservation de l'envoi refusée (rien n'est
+ * parti, la relance a bougé), « n'attend plus de confirmation » (confirmée ailleurs, ou encore en train de partir). Les autres la
+ * font disparaître de l'écran (introuvable, écartée, partie, déjà notée).
+ */
+const PEUT_RESTER: ReadonlySet<string> = new Set([APRES_COUP.changee, APRES_COUP.reservationRefusee, APRES_COUP.plusEnDoute]);
+
+/**
+ * Ce que fait un écran d'un refus : « retiree » (la relance a disparu : la page se relit, l'écran le dit et peut le garder le temps
+ * de la relecture) ; « relire » (elle peut rester : la page se relit et l'écran dit la phrase, sans la tenir pour retirée) ;
+ * « dire » (un autre refus : tel quel, rien ne se relit).
+ */
+export function suiteDuRefus(refus: string | null | undefined): "retiree" | "relire" | "dire" {
+  if (!relancePlusAValider(refus)) return "dire";
+  return PEUT_RESTER.has(refus as string) ? "relire" : "retiree";
+}
+
+/**
+ * La réservation refusée, dite par un écran qui se relit de lui-même : la phrase du serveur sans « rechargez la page » se
+ * contredirait (« un envoi est peut-être parti. Rien n'est parti. ») ; celle-ci dit ce qui est sûr (rien n'est parti d'ici) et ce
+ * qui ne l'est pas (un autre envoi).
+ */
+export const RESERVATION_REFUSEE_A_L_ECRAN =
+  "Rien n'est parti d'ici : la relance a changé entre-temps (un autre envoi est peut-être en cours). Relisez-la avant de l'envoyer de nouveau.";
+
+/**
  * La phrase du serveur, pour un écran qui se relit de lui-même : sans son « rechargez la page » (« Cette relance a été
- * écartée. », « La relance a changé entre-temps (un envoi est peut-être parti). Rien n'est parti. »).
+ * écartée. ») ; la réservation refusée, en une phrase qui se tient (RESERVATION_REFUSEE_A_L_ECRAN). La phrase du serveur ne
+ * change pas : d'autres écrans la lisent telle quelle.
  */
 export function sansRechargez(refus: string): string {
+  if (refus === APRES_COUP.reservationRefusee) return RESERVATION_REFUSEE_A_L_ECRAN;
   return refus.replace(/\s*:\s*rechargez la page\.?/, ".");
 }

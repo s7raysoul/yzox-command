@@ -1,7 +1,7 @@
 import { Check, Copy, Mail, PenLine, Send, X } from "lucide-react";
 import Link from "next/link";
 import { Bouton, boutonClass } from "@/kit/bouton";
-import { Champ, ZoneTexte } from "@/kit/champ";
+import { Champ, lignesPourLire, ZoneTexte } from "@/kit/champ";
 import { ACCEPT_LINK_MARKER } from "@/quotes/email";
 import { isEmail } from "@/lib/validation";
 import { sansRechargez } from "@/followups/apres-coup";
@@ -241,6 +241,7 @@ export function VueRelance({
         <ZoneTexte
           label="Texte de la relance"
           maxLength={10_000}
+          rows={lignesPourLire(valeurs.texte)}
           value={valeurs.texte}
           onChange={(e) => onValeurs({ ...valeurs, texte: e.target.value })}
           aide={avisDuLien(valeurs.texte, r.avecLienDuDevis) === "repere" ? REPERE_DU_LIEN : undefined}

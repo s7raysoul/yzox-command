@@ -1,3 +1,4 @@
+import { relancePlusAValider, sansRechargez } from "@/followups/apres-coup";
 import type { RelanceVue } from "./relance-proposee";
 
 // La relance proposée (lot 8, point 2), module pur : le geste que l'écran propose, et ce que dit le message après chaque geste.
@@ -18,9 +19,13 @@ export function gesteDeLaRelance(r: Pick<RelanceVue, "parEmail" | "direct" | "li
   return "crochets";
 }
 
-/** Le message après un geste : le refus du serveur tel quel (et plus long à lire), sinon son message, sinon la phrase prévue. */
+/**
+ * Le message après un geste : le refus du serveur (et plus long à lire), sinon son message, sinon la phrase prévue. Un refus
+ * « après coup » (la relance n'est plus à valider, relancePlusAValider) se dit sans son « rechargez la page » : chaque geste
+ * relit la page de lui-même. Les autres refus passent tels quels.
+ */
 export function messageApres(r: { error?: string; message?: string } | null | undefined, reussite: string): { texte: string; erreur: boolean } {
-  if (r?.error) return { texte: r.error, erreur: true };
+  if (r?.error) return { texte: relancePlusAValider(r.error) ? sansRechargez(r.error) : r.error, erreur: true };
   return { texte: r?.message || reussite, erreur: false };
 }
 
@@ -40,4 +45,12 @@ export function suivreLaRelance(lue: ChampsRelance, base: ChampsRelance, saisie:
   if (memes(lue, base)) return null;
   if (!memes(saisie, base)) return null;
   return { champs: lue, base: lue };
+}
+
+/** « La relance a changé entre-temps » sur « Enregistrer » : la saisie n'est pas perdue. */
+export const SAISIE_GARDEE = "Votre saisie est gardée ci-dessous : « Enregistrer la relance » la garde, ou copiez-la avant de repartir de la relance relue.";
+
+/** La saisie à copier : l'objet, puis le texte (et le destinataire s'il y en a un). */
+export function saisieACopier(c: ChampsRelance): string {
+  return [c.destinataire.trim() ? `À : ${c.destinataire.trim()}` : null, `Objet : ${c.objet}`, "", c.texte].filter((l) => l !== null).join("\n");
 }

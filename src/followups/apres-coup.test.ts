@@ -41,6 +41,8 @@ test("aucune de ces phrases n'est recopiée ailleurs : le serveur et l'écran li
     "../app/(app)/(plein-ecran)/chantiers/devis/[quoteId]/envoi.tsx",
     "../app/(app)/(plein-ecran)/chantiers/devis/[quoteId]/relance-vue.tsx",
     "../app/(app)/(plein-ecran)/chantiers/devis/[quoteId]/ecran-devis.tsx",
+    "../app/(app)/(plein-ecran)/chantiers/[id]/relance-proposee.tsx",
+    "../app/(app)/(plein-ecran)/chantiers/[id]/relance-gestes.ts",
   ];
   for (const f of fichiers) {
     const texte = lire(f);
@@ -49,7 +51,23 @@ test("aucune de ces phrases n'est recopiée ailleurs : le serveur et l'écran li
   // Le serveur s'en sert, l'écran aussi.
   assert.match(lire("./send.ts"), /import \{ APRES_COUP \} from "\.\/apres-coup";/);
   assert.match(lire("./ecarter.ts"), /APRES_COUP\.ecarterDejaParti/);
-  assert.match(lire("../app/(app)/(plein-ecran)/chantiers/devis/[quoteId]/envoi.tsx"), /import \{ relancePlusAValider \} from "@\/followups\/apres-coup";/);
+  assert.match(lire("../app/(app)/(plein-ecran)/chantiers/devis/[quoteId]/envoi.tsx"), /import \{ suiteDuRefus \} from "@\/followups\/apres-coup";/);
+  // La relance d'une lettre ou d'une offre aussi.
+  assert.match(lire("../app/(app)/(plein-ecran)/chantiers/[id]/relance-gestes.ts"), /import \{ relancePlusAValider, sansRechargez \} from "@\/followups\/apres-coup";/);
   // Un module pur : rien du serveur (un écran client l'importe).
   assert.doesNotMatch(lire("./apres-coup.ts"), /^import /m);
+});
+
+test("la réservation refusée dite à l'écran : une phrase qui ne se contredit pas ; celle du serveur ne change pas", async () => {
+  const { RESERVATION_REFUSEE_A_L_ECRAN, sansRechargez } = await import("./apres-coup");
+  assert.equal(sansRechargez(APRES_COUP.reservationRefusee), RESERVATION_REFUSEE_A_L_ECRAN);
+  assert.doesNotMatch(RESERVATION_REFUSEE_A_L_ECRAN, /peut-être parti/);
+  assert.doesNotMatch(RESERVATION_REFUSEE_A_L_ECRAN, /rechargez/i);
+  assert.equal(APRES_COUP.reservationRefusee, "La relance a changé entre-temps (un envoi est peut-être parti) : rechargez la page. Rien n'est parti.");
+  // Les autres phrases : seulement sans « rechargez la page ».
+  assert.equal(sansRechargez(APRES_COUP.ecartee), "Cette relance a été écartée.");
+  assert.equal(sansRechargez(APRES_COUP.texteDejaParti), APRES_COUP.texteDejaParti);
+  // La relance d'une lettre ou d'une offre dit la même phrase (messageApres passe par sansRechargez).
+  const { messageApres } = await import("../app/(app)/(plein-ecran)/chantiers/[id]/relance-gestes");
+  assert.deepEqual(messageApres({ error: APRES_COUP.reservationRefusee }, "x"), { texte: RESERVATION_REFUSEE_A_L_ECRAN, erreur: true });
 });
