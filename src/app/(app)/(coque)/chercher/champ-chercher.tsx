@@ -4,7 +4,7 @@ import { LoaderCircle, Search, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { cn } from "@/kit/cn";
-import { adresseChercher, texteAReprendre, texteCherche } from "./resultats";
+import { adresseChercher, frappeEnvoyee, suivreAdresse, type SuiviAdresse } from "./resultats";
 
 const ATTENTE_MS = 300;
 
@@ -17,15 +17,18 @@ export function ChampChercher({ depart, className }: { depart: string; className
   const router = useRouter();
   const minuteur = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [texte, setTexte] = useState(depart);
-  // Le dernier texte que ce champ a mis dans l'adresse. Quand l'adresse change d'ailleurs (recherche rapide, retour arrière),
-  // le champ reprend son texte ; quand elle suit ce champ, une frappe plus récente reste (motif « état réglé au rendu »).
-  const [envoye, setEnvoye] = useState(depart);
+  // Ce que le champ sait de l'adresse : le dernier texte vu, et ses frappes encore sans réponse. Quand l'adresse change
+  // d'ailleurs (recherche rapide, retour arrière) et qu'aucune frappe n'est partie depuis, le champ reprend son texte ; la
+  // réponse en retard d'une ancienne frappe ne fait jamais revenir l'ancien texte (suivreAdresse, motif « état réglé au rendu »).
+  const [suivi, setSuivi] = useState<SuiviAdresse>({ vu: depart, enAttente: [] });
   const [reprises, setReprises] = useState(0);
-  const reprendre = texteAReprendre(depart, envoye);
-  if (reprendre !== null) {
-    setEnvoye(reprendre);
-    setTexte(reprendre);
-    setReprises((n) => n + 1);
+  const suite = suivreAdresse(suivi, depart);
+  if (suite) {
+    setSuivi(suite.suivi);
+    if (suite.reprendre !== null) {
+      setTexte(suite.reprendre);
+      setReprises((n) => n + 1);
+    }
   }
   const [enCours, startTransition] = useTransition();
   const champ = useRef<HTMLInputElement>(null);
@@ -38,7 +41,7 @@ export function ChampChercher({ depart, className }: { depart: string; className
 
   function aller(valeur: string) {
     clearTimeout(minuteur.current);
-    setEnvoye(texteCherche(valeur));
+    setSuivi((s) => frappeEnvoyee(s, valeur));
     startTransition(() => router.replace(adresseChercher(valeur), { scroll: false }));
   }
 
