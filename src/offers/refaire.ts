@@ -10,6 +10,8 @@ export type LettreARefaire = {
   sent_at: string | null;
   send_error: string | null;
   depose_le: string | null;
+  /** Une lettre par la poste « prête » est au courrier à poster (ou imprimée) : elle ne se corrige pas, elle ne se refait pas. */
+  channel?: string | null;
 };
 
 export function refusDeRefaire(d: LettreARefaire | null, redactionEnCours: boolean): string | null {
@@ -20,11 +22,16 @@ export function refusDeRefaire(d: LettreARefaire | null, redactionEnCours: boole
   if (d.status === "envoye" || d.sent_at) return d.kind === "offre" ? "Cette offre est partie : elle ne se refait pas." : "Cette lettre est partie : elle ne se refait pas.";
   if (d.depose_le) return "Cette offre est déposée : retirez d'abord le dépôt pour la refaire.";
   if (d.status === "ignore") return `Cette ${quoi} est mise de côté : elle ne se refait pas.`;
+  if (d.channel === "courrier" && d.status === "pret") return AU_COURRIER;
   return null;
 }
+
+/** Une lettre par la poste au courrier à poster (ou imprimée) : comme « Corriger le texte », elle ne se refait pas. */
+export const AU_COURRIER = "Cette lettre est au courrier à poster : retirez-la du courrier pour la refaire.";
 
 /** Ce que dit la confirmation : ce qui sera perdu, et ce qui est gardé. */
 export function ceQuiSeraPerdu(kind: string): string {
   const quoi = kind === "offre" ? "L'offre actuelle (ses textes, ses pièces, ses questions)" : "La lettre actuelle";
+  // « Personne n'a répondu » et sa date de rappel ne sont pas effacés (createDraft, refaire) : rien à en dire.
   return `${quoi} sera remplacée par une nouvelle version. Les corrections faites à la main seront perdues. Un destinataire corrigé à la main est gardé.`;
 }

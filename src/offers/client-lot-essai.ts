@@ -73,6 +73,7 @@ export function clientLot(tables: Record<string, Ligne[]>, options: { rpc?: (nom
         is: (k: string, v: unknown) => (filtres.push((l) => (l[k] ?? null) === v), b),
         in: (k: string, v: unknown[]) => (filtres.push((l) => v.includes(l[k])), b),
         lte: (k: string, v: unknown) => (filtres.push((l) => l[k] != null && String(l[k]) <= String(v)), b),
+        gte: (k: string, v: unknown) => (filtres.push((l) => l[k] != null && String(l[k]) >= String(v)), b),
         not: (k: string, op: string, v: unknown) => (filtres.push(condition(`${k}.not.${op}.${String(v)}`)), b),
         or: (expr: string) => {
           const conds = expr.split(/,(?![^(]*\))/).map(condition);

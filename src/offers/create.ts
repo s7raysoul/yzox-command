@@ -1,3 +1,4 @@
+import { refusDeRefaire } from "./refaire";
 import Anthropic from "@anthropic-ai/sdk";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { validDocuments } from "@/documents/expiring";
@@ -25,6 +26,12 @@ type DraftOptions = {
   replaceSent?: boolean;
   /** La rédaction par l'IA (les tests en passent une fausse : aucun appel réel). */
   rediger?: typeof draftOffer;
+  /**
+   * « Refaire avec l'IA » (lot 8, point 4) : seulement une lettre ou une offre encore ouverte (refusDeRefaire), vérifié avant la
+   * rédaction ET dans l'écriture (ni déposée, ni partie, ni mise de côté, ni au courrier à poster entre-temps : rien n'est
+   * remplacé). Le suivi d'avant l'envoi (« Personne n'a répondu » et sa date de rappel) est gardé.
+   */
+  refaire?: boolean;
   /**
    * Lettre lancée par « Garder » : enregistrée seulement si le chantier est encore gardé pour cette entreprise, vérifié avant la
    * rédaction, avant l'écriture et juste après (un « Annuler » pendant la rédaction l'arrête : aucune lettre ne reste après coup).
@@ -62,7 +69,7 @@ export async function createDraft(
   projectId: string,
   companyId: string,
   userId: string | null,
-  { onlyNew = false, replaceSent = false, rediger = draftOffer, siGarde = false, reecrire }: DraftOptions = {},
+  { onlyNew = false, replaceSent = false, rediger = draftOffer, siGarde = false, reecrire, refaire = false }: DraftOptions = {},
 ): Promise<{ error?: string; skipped?: boolean; id?: string; reecrite?: boolean }> {
   const { data: existing, error: existingError } = await supabase
     .from("offer_drafts")
@@ -74,6 +81,10 @@ export async function createDraft(
   // Réécriture : seulement la lettre lue au geste, jamais touchée depuis ; dans le doute, rien.
   if (reecrire && (!existing || existing.updated_at !== reecrire.updatedAt || !jamaisTouchee(existing))) return { skipped: true };
   if (existing && onlyNew && !reecrire) return { skipped: true };
+  if (refaire) {
+    const non = refusDeRefaire(existing ?? null, false);
+    if (non) return { error: non };
+  }
   if (siGarde && !(await gardePourEntreprise(supabase, projectId, companyId))) return { skipped: true };
   if (existing?.send_error === ENVOI_EN_COURS) {
     return { error: etatEnvoi({ ...existing, status: "envoye" }) === "en_cours" ? REFUS_EN_COURS : REFUS_NON_CONFIRME };
@@ -151,6 +162,10 @@ export async function createDraft(
             }),
           )
         : {};
+    if (refaire) {
+      // Le suivi d'avant l'envoi (« Personne n'a répondu », sa note et sa date de rappel) reste vrai : il n'est pas effacé.
+      for (const k of ["outcome", "outcome_amount", "outcome_note", "next_action_on", "outcome_updated_at", "replied_at", "quoted_at"] as const) delete (ligne as Partial<typeof ligne>)[k];
+    }
     if (existing) {
       // L'écriture pour la lettre telle qu'elle est lue (au départ, puis relue si elle a changé pendant la rédaction).
       const ecritePour = (lue: typeof existing) => {
@@ -179,6 +194,8 @@ export async function createDraft(
       // par-dessus une marque du destinataire corrigé posée entre-temps.
       const ecrireSur = async (lue: typeof existing) => {
         let remplace = supabase.from("offer_drafts").update(ecritePour(lue)).eq("id", lue.id).eq("status", lue.status).eq("updated_at", lue.updated_at);
+        // « Refaire » : jamais par-dessus une offre déposée (le Word remis), une lettre mise de côté ou partie, à chaque tentative.
+        if (refaire) remplace = remplace.is("depose_le", null).in("status", ["brouillon", "pret"]);
         // Ni exportée en Word pendant la rédaction (la note d'export peut ne pas changer cette date) : le Word parti reste celui du texte.
         if (reecrire) remplace = remplace.is("exportee_le", null);
         if (!lue.destinataire_corrige_le) remplace = remplace.is("destinataire_corrige_le", null);
@@ -197,6 +214,11 @@ export async function createDraft(
         if (!relue) return { error: "Cette offre a disparu pendant la rédaction : rien n'est écrit. Rechargez la page." };
         // Un envoi, un statut ou une erreur d'envoi changés entre-temps : jamais écrasés (comme avant).
         if (relue.status !== existing.status || relue.sent_at !== existing.sent_at || relue.send_error !== existing.send_error) return { error: CHANGEE };
+        // « Refaire » : déposée (ou au courrier) pendant la rédaction : rien n'est remplacé, et c'est dit.
+        if (refaire) {
+          const non = refusDeRefaire(relue, false);
+          if (non) return { error: non };
+        }
         if (!memeTexte(relue.content, existing.content)) return { error: TEXTE_RETOUCHE };
         ({ data: remplacee, error } = await ecrireSur(relue));
         if (error) return { error: "Enregistrement du brouillon impossible." };

@@ -25,14 +25,12 @@ test("refaire avec l'IA : la confirmation dit ce qui sera perdu et ce qui est ga
   assert.match(ceQuiSeraPerdu("offre"), /destinataire corrigé à la main est gardé/);
 });
 
-test("refaire avec l'IA : l'action refuse avant de lancer ; la tâche ne remplace jamais une lettre partie ni une offre déposée", () => {
+test("refaire avec l'IA : l'action passe par refaireSur (son comportement : refaire-serveur.test.ts) ; la tâche passe « refaire » à createDraft", () => {
   const action = readFileSync("src/app/(app)/_lettres/refaire-actions.ts", "utf8");
-  assert.ok(action.indexOf("refusDeRefaire(") < action.indexOf("startJob("));
-  assert.match(action, /\.in\("status", \["queued", "running"\]\)/);
-  assert.match(action, /startJob\("draft", \{ projectId, companyId, refaire: true \}/);
+  assert.match(action, /refaireSur\(supabase, \{ projectId, companyId, lancer: \(p\) => startJob\("draft", p, user\.id\) \}\)/);
   const run = readFileSync("src/jobs/run.ts", "utf8");
-  assert.match(run, /replaceSent: !payload\.refaire/);
-  assert.match(run, /if \(lue\?\.depose_le\) throw new Error/);
+  assert.match(run, /payload\.refaire \? \{ refaire: true \} : \{ replaceSent: true \}/);
+  assert.match(run, /payload\.refaire && \(await uneAutreRedaction\(/);
 });
 
 test("le menu ⋯ de la lettre et de l'offre propose « Refaire avec l'IA » ; celui de la lettre, « Ne pas l'envoyer »", () => {
