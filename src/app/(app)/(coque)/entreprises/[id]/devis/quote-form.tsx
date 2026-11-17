@@ -12,6 +12,7 @@ import { createClient } from "@/lib/supabase/client";
 import { isEmail } from "@/lib/validation";
 import type { QuoteCompanyChoice } from "@/quotes/companies";
 import { MAX_PLAN_BYTES, MAX_PLANS, MAX_PLANS_BYTES, MAX_QUOTE_COMPANIES, PLAN_EXTENSIONS, planFolder } from "@/quotes/limits";
+import { lienDuDevis } from "@/quotes/lien-du-devis";
 import type { QuotePrefill } from "@/quotes/prefill";
 import { startQuotes } from "../../../jobs-actions";
 
@@ -203,8 +204,9 @@ export function QuoteForm({
       if (result.publishedPlanUnavailable) setAttach(false);
       return setError(result.error ?? "Création du devis impossible. Réessayez.");
     }
-    // Plusieurs devis : la page du premier liste les autres (« Devis liés »).
-    router.push(`/entreprises/${selected[0]}/devis/${result.quoteIds[0]}`);
+    // Plusieurs devis : la page du premier (v4, lot 5) dit les autres (« Les autres entreprises »). Le formulaire est remplacé
+    // dans l'historique : le retour du téléphone ne ramène pas à un formulaire déjà envoyé.
+    router.replace(lienDuDevis(result.quoteIds[0]));
   }
 
   return (

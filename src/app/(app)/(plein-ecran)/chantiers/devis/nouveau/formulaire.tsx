@@ -125,13 +125,14 @@ export function FormulaireNouveauDevis({
         if (r.error || !r.quoteId) {
           const nomEntreprise = entreprises.find((x) => x.id === companyId)?.court ?? "cette entreprise";
           setErreurs({ general: `${crees.length > 0 ? `${crees.length} devis créé${crees.length > 1 ? "s" : ""}, mais pas celui de ${nomEntreprise} : ` : ""}${r.error ?? "Création impossible. Réessayez."}` });
-          if (crees.length > 0) router.push(lienDuDevis(crees[0]));
+          if (crees.length > 0) router.replace(lienDuDevis(crees[0]));
           return;
         }
         crees.push(r.quoteId);
       }
       montrer(crees.length > 1 ? `${crees.length} devis créés, un par entreprise.` : "Devis créé : ajoutez ses postes.", { suivre: true });
-      router.push(`${lienDuDevis(crees[0])}?nouveau=1`);
+      // Remplace le formulaire dans l'historique : le retour du téléphone ramène d'où l'on vient, jamais à un formulaire vide.
+      router.replace(`${lienDuDevis(crees[0])}?nouveau=1`);
     });
   }
 

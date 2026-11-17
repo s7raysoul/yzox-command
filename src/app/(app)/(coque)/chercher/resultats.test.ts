@@ -55,13 +55,13 @@ test("où mène chaque ligne", () => {
   assert.equal(lienResultat(r("chantier", { id: "p1", projectId: "p1" })), "/chantiers/p1?depuis=recherche");
   assert.equal(lienResultat(r("architecte", { id: "a1" })), "/architectes/a1");
   // Le dernier devis du client : seulement quand son entreprise est lue.
-  assert.equal(lienResultat(r("client", { id: "q1" }), "e1"), "/entreprises/e1/devis/q1");
+  assert.equal(lienResultat(r("client", { id: "q1" }), "e1"), "/chantiers/devis/q1?depuis=recherche");
   assert.equal(lienResultat(r("client", { id: "q1" })), null);
   assert.equal(lienResultat(r("lettre", { projectId: "p1", sorte: "offre", entreprises: ["e1"] })), "/chantiers/p1/offre/e1?depuis=recherche");
   assert.equal(lienResultat(r("lettre", { projectId: "p1", sorte: "prise_de_contact", entreprises: ["e1"] })), "/chantiers/p1/lettre/e1?depuis=recherche");
   // Un message commun (plusieurs entreprises) ouvre le chantier.
   assert.equal(lienResultat(r("lettre", { projectId: "p1", sorte: "message_commun", entreprises: ["e1", "e2"] })), "/chantiers/p1?depuis=recherche");
-  assert.equal(lienResultat(r("devis", { id: "q2", entreprises: ["e2"] })), "/entreprises/e2/devis/q2");
+  assert.equal(lienResultat(r("devis", { id: "q2", entreprises: ["e2"] })), "/chantiers/devis/q2?depuis=recherche");
   assert.equal(lienResultat(r("devis", { id: "q2" })), null);
 });
 
