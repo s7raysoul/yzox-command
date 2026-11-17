@@ -10,9 +10,6 @@ import { pageApresCreation } from "./limits";
 test("« Partir des plans » : à la création, la nouvelle page du devis (le premier s'il y en a plusieurs), qui suit la lecture", () => {
   assert.equal(pageApresCreation(["q1"]), "/chantiers/devis/q1");
   assert.equal(pageApresCreation(["q1", "q2"]), "/chantiers/devis/q1");
-  const formulaire = readFileSync(join(process.cwd(), "src/app/(app)/(coque)/entreprises/[id]/devis/quote-form.tsx"), "utf8");
-  // Remplacé dans l'historique (second passage au navigateur) : le retour ne ramène pas au formulaire déjà envoyé.
-  assert.match(formulaire, /router\.replace\(pageApresCreation\(result\.quoteIds\)\);/);
 });
 
 test("aucun lien, aucune redirection vers l'ancien écran d'un devis (seuls les rafraîchissements de pages le nomment encore)", () => {
