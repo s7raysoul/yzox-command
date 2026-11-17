@@ -27,7 +27,7 @@ import { proposerEnvoi, type PropositionEnvoi } from "@/quotes/proposition-envoi
 import { lireSuivi, noterSigneSurPapier as noterSignePapier, noterSuivi } from "@/quotes/papier";
 import { preparerRelance } from "@/quotes/relance";
 import { redonnerLien } from "@/quotes/redonner-lien";
-import { confirmerReponse, envoyerReponse, marquerTraitee, preparerReponse } from "@/quotes/reponses";
+import { abandonnerReponse, confirmerReponse, envoyerReponse, marquerTraitee, preparerReponse, renvoyerReponse } from "@/quotes/reponses";
 import { lienDuDevis } from "@/quotes/lien-du-devis";
 import { retirerPlansRates } from "@/quotes/plans-rates";
 import { resolveQuoteSite } from "@/quotes/site";
@@ -297,14 +297,20 @@ export async function preparerLaReponse(messageId: string, texte: string): Promi
   return { message: "Réponse gardée.", replyId: r.replyId };
 }
 
+/** Sans la confirmation de l'écran (« Envoyer cette réponse à … ? »), rien ne part. */
+const SANS_CONFIRMATION_REPONSE = "Confirmez l'envoi de la réponse : rien n'est parti.";
+
 /**
- * Envoie la réponse préparée, après le geste du patron, par le chemin protégé (réservation, refus des crochets). ÉTEINT
- * tant que REPONSES_AUX_CLIENTS ne vaut pas « 1 » (accord du patron) : la réponse reste gardée, le refus le dit.
+ * Envoie la réponse préparée, après le geste du patron et sa confirmation (`{ confirme: true }`), par le chemin protégé
+ * (boîte d'envoi de l'entreprise réglée, refus des crochets, réservation avant l'e-mail). ÉTEINT tant que
+ * REPONSES_AUX_CLIENTS ne vaut pas « 1 » : la réponse reste gardée, le refus le dit.
  */
-export async function repondreAuClient(replyId: string): Promise<ResultatDevis> {
+export async function repondreAuClient(replyId: string, input?: { confirme?: boolean }): Promise<ResultatDevis> {
+  if (input?.confirme !== true) return { error: SANS_CONFIRMATION_REPONSE };
   const { supabase, user } = await requireUser();
   const r = await envoyerReponse(supabase, user.id, String(replyId));
   revalidatePath("/");
+  revalidatePath("/chantiers", "layout");
   return r;
 }
 
@@ -313,6 +319,28 @@ export async function confirmerLaReponse(replyId: string): Promise<ResultatDevis
   const { supabase, user } = await requireUser();
   const r = await confirmerReponse(supabase, user.id, String(replyId));
   revalidatePath("/");
+  revalidatePath("/chantiers", "layout");
+  return r;
+}
+
+/**
+ * « Renvoyer » une réponse dont l'envoi n'est pas confirmé : la même réponse repart, une fois, après la confirmation de
+ * l'écran (`{ confirme: true }`, avec la phrase avertissementRenvoiReponse). Éteint comme l'envoi.
+ */
+export async function renvoyerLaReponse(replyId: string, input?: { confirme?: boolean }): Promise<ResultatDevis> {
+  if (input?.confirme !== true) return { error: SANS_CONFIRMATION_REPONSE };
+  const { supabase, user } = await requireUser();
+  const r = await renvoyerReponse(supabase, user.id, String(replyId));
+  revalidatePath("/");
+  revalidatePath("/chantiers", "layout");
+  return r;
+}
+
+/** « Non, elle n'est pas partie » : la réponse redevient à valider, la question reste à traiter. */
+export async function abandonnerLaReponse(replyId: string): Promise<ResultatDevis> {
+  const { supabase } = await requireUser();
+  const r = await abandonnerReponse(supabase, String(replyId));
+  revalidatePath("/chantiers", "layout");
   return r;
 }
 

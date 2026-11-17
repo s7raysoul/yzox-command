@@ -2,7 +2,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
 import { longDate } from "@/lib/format";
 import { isEmail, UUID_RE } from "@/lib/validation";
-import { masquerAdresses, sendCompanyEmail } from "@/mail/send";
+import { escapeHtml } from "@/lib/escape-html";
+import { mailSettingsSummary, masquerAdresses, sendCompanyEmail } from "@/mail/send";
 import { refusDesCrochets } from "@/offers/crochets";
 import { signatureBlock } from "@/offers/emails";
 import { ENVOI_EN_COURS, etatEnvoi } from "@/offers/texte-envoi";
@@ -16,7 +17,19 @@ import { phraseDuRefus } from "./refus-de-la-base";
 // « 1 » (accord du patron à demander) ; la réponse préparée est gardée.
 
 type Client = SupabaseClient<Database>;
-export type Transport = (companyId: string, email: { to: string; subject: string; text: string }) => Promise<unknown>;
+export type Transport = (companyId: string, email: { to: string; subject: string; text: string; html?: string }) => Promise<unknown>;
+
+/**
+ * Ce que l'envoi utilise, passé par les tests (jamais un vrai serveur) : le transport, l'interrupteur, la clé de service, et
+ * la boîte d'envoi de l'entreprise (réglée ou non).
+ */
+export type Envoi = {
+  envoyer?: Transport;
+  ouvert?: boolean;
+  /** Clé de service (la seule qui note une réponse partie) ; les tests en passent une fausse. */
+  admin?: Client;
+  boite?: (companyId: string) => Promise<unknown>;
+};
 
 export const REPONSES_ETEINTES =
   "La réponse par e-mail n'est pas encore ouverte : elle attend l'accord du patron. Votre réponse est gardée ; appelez le client ou répondez-lui depuis votre messagerie.";
@@ -26,13 +39,51 @@ export function reponsesOuvertes(env: Record<string, string | undefined> = proce
   return env.REPONSES_AUX_CLIENTS === "1";
 }
 
-/** Ce que le client reçoit, mot pour mot : objet, puis la réponse, sa question rappelée, la signature de l'entreprise. */
+/**
+ * Ce que le client reçoit, mot pour mot (accord du patron du 17.11.2026) : l'objet « Re : votre question sur le devis n° … »,
+ * puis sa réponse, la question du client rappelée avec son jour, la signature de l'entreprise. Rien d'autre : aucun nom de
+ * l'application, aucun lien (le client a déjà celui de son devis ; un nouveau lien n'apporterait rien et serait un lien de plus
+ * à garder valable). La version HTML dit exactement la même chose, mise en forme.
+ */
 export function emailDeReponse(r: { number: string; question: string; poseeLe: string; reponse: string; signature: string }) {
-  return {
-    subject: `Re : votre question sur le devis n° ${r.number}`,
-    text: `${r.reponse.trim()}\n\nVotre question du ${longDate(r.poseeLe)} :\n« ${r.question.trim()} »\n\n${r.signature}`,
-  };
+  const reponse = r.reponse.replace(/\r\n?/g, "\n").trim();
+  const question = r.question.replace(/\r\n?/g, "\n").trim();
+  const signature = r.signature.replace(/\r\n?/g, "\n").trim();
+  const jour = longDate(r.poseeLe) ?? "";
+  const subject = `Re : votre question sur le devis n° ${r.number}`;
+  const lignes = (t: string) => t.split("\n").map((l) => escapeHtml(l)).join("<br>");
+  const paragraphes = (t: string) =>
+    t
+      .split(/\n{2,}/)
+      .map((b) => b.trim())
+      .filter(Boolean)
+      .map((b) => `<p style="margin:0 0 16px">${lignes(b)}</p>`)
+      .join("\n");
+  const html = [
+    '<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">',
+    `<title>${escapeHtml(subject)}</title></head>`,
+    '<body style="margin:0;padding:24px 16px;background:#ffffff;color:#1f2937;font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.55">',
+    '<div style="max-width:600px">',
+    paragraphes(reponse),
+    `<p style="margin:0 0 4px;color:#5b6474">Votre question du ${escapeHtml(jour)} :</p>`,
+    `<p style="margin:0 0 16px;padding:0 0 0 12px;border-left:3px solid #dfe3ec;color:#5b6474">« ${lignes(question)} »</p>`,
+    `<p style="margin:0">${lignes(signature)}</p>`,
+    "</div>",
+    "</body></html>",
+  ].join("\n");
+  return { subject, text: `${reponse}\n\nVotre question du ${jour} :\n« ${question} »\n\n${signature}`, html };
 }
+
+/** La boîte d'envoi de l'entreprise n'est pas réglée : rien ne part, l'écran garde « Répondre par ma messagerie ». */
+export function boiteNonReglee(entreprise: string) {
+  return `Réglez la boîte d'envoi de ${entreprise} pour répondre depuis l'application. Votre réponse est gardée : en attendant, répondez par votre messagerie.`;
+}
+
+/** L'adresse du client refusée par le serveur d'envoi : rien n'est parti. */
+export const ADRESSE_DU_CLIENT_REFUSEE = "La réponse n'est pas partie : l'adresse du client a été refusée par le serveur d'envoi. Corrigez-la, puis renvoyez.";
+
+const NON_CONFIRME =
+  "Envoi non confirmé : vérifiez la copie dans votre boîte, puis répondez « Oui, elle est partie », « Renvoyer » ou « Non, elle n'est pas partie ». Rien n'est reparti.";
 
 async function lireMessage(supabase: Client, messageId: string) {
   const { data } = await supabase
@@ -75,35 +126,74 @@ export async function preparerReponse(
 }
 
 /**
- * Envoie la réponse préparée, après le geste du patron. Éteint sans REPONSES_AUX_CLIENTS = « 1 ». Puis la question est
- * marquée traitée.
+ * La réponse préparée et ce qui part, relus et vérifiés avant tout envoi : la réponse elle-même, l'adresse du client, la
+ * question, la boîte d'envoi de l'entreprise (sinon : refus clair), aucun crochet resté dans le texte.
+ */
+async function aEnvoyer(supabase: Client, replyId: string, boite: (companyId: string) => Promise<unknown>) {
+  if (!UUID_RE.test(replyId)) return { error: "Réponse introuvable." } as const;
+  const { data: r } = await supabase.from("quote_message_replies").select("id, message_id, body, recipient_email, status, sent_at, send_error").eq("id", replyId).maybeSingle();
+  if (!r) return { error: "Réponse introuvable." } as const;
+  const m = await lireMessage(supabase, r.message_id);
+  if (!m?.quotes?.companies || !m.body) return { error: "Question introuvable." } as const;
+  const entreprise = m.quotes.companies;
+  if (!(await boite(m.quotes.company_id))) return { error: boiteNonReglee(entreprise.name) } as const;
+  const signature = signatureBlock(entreprise);
+  const crochets = refusDesCrochets([r.body], signature);
+  if (crochets) return { error: crochets } as const;
+  const email = emailDeReponse({ number: m.quotes.number, question: m.body, poseeLe: m.created_at, reponse: r.body, signature });
+  return { r, companyId: m.quotes.company_id, email };
+}
+
+/**
+ * Le départ de l'e-mail, la réponse déjà réservée (marque « en cours » posée à `reserveLe`). Erreur incertaine : la marque
+ * reste (« Envoi non confirmé »), rien ne repart tout seul. Erreur sûre : au premier envoi, la réservation est retirée (la
+ * réponse reste à valider) ; au renvoi, le premier envoi reste à confirmer.
+ */
+async function partir(
+  supabase: Client,
+  serveur: Client,
+  userId: string,
+  envoyer: Transport,
+  a: { r: { id: string; message_id: string; recipient_email: string | null }; companyId: string; email: { subject: string; text: string; html: string } },
+  reserveLe: string,
+  renvoi: boolean,
+): Promise<{ error?: string; message?: string }> {
+  const fin = renvoi ? " Le premier envoi reste à confirmer." : "";
+  try {
+    await envoyer(a.companyId, { to: a.r.recipient_email!, ...a.email });
+  } catch (e) {
+    const message = (e as Error).message;
+    if ((e as { moment?: unknown }).moment === "incertain") {
+      return { error: `Le serveur d'envoi a répondu une erreur après avoir peut-être reçu la réponse : vérifiez la copie dans votre boîte, puis répondez « Oui, elle est partie ». Rien n'est reparti. Réponse du serveur : ${masquerAdresses(message)}` };
+    }
+    if (!renvoi) await serveur.from("quote_message_replies").update({ status: "a_valider", sent_at: null, send_error: message }).eq("id", a.r.id).eq("sent_at", reserveLe);
+    if ((e as { adresseRefusee?: unknown }).adresseRefusee === true) return { error: `${ADRESSE_DU_CLIENT_REFUSEE}${fin}` };
+    return { error: `La réponse n'est pas partie : ${masquerAdresses(message)}${fin}` };
+  }
+  await serveur.from("quote_message_replies").update({ send_error: null }).eq("id", a.r.id).eq("sent_at", reserveLe);
+  await marquerTraitee(supabase, userId, a.r.message_id);
+  return { message: `Réponse ${renvoi ? "renvoyée" : "envoyée"} à ${a.r.recipient_email}.` };
+}
+
+/**
+ * Envoie la réponse préparée, après le geste du patron et sa confirmation à l'écran. Éteint sans REPONSES_AUX_CLIENTS = « 1 ».
+ * Réservée avant de partir (deux appuis : un seul e-mail). Puis la question est marquée traitée.
  */
 export async function envoyerReponse(
   supabase: Client,
   userId: string,
   replyId: string,
-  {
-    envoyer = sendCompanyEmail as Transport,
-    ouvert = reponsesOuvertes(),
-    admin,
-  }: { envoyer?: Transport; ouvert?: boolean; /** Clé de service (la seule qui note une réponse partie) ; les tests en passent une fausse. */ admin?: Client } = {},
+  { envoyer = sendCompanyEmail as Transport, ouvert = reponsesOuvertes(), admin, boite = mailSettingsSummary }: Envoi = {},
 ): Promise<{ error?: string; message?: string }> {
   if (!ouvert) return { error: REPONSES_ETEINTES };
   // État, date et erreur d'envoi : écrits par le serveur seulement (la base refuse la session de l'équipe, 42501).
   const serveur = admin ?? createAdminClient();
-  if (!UUID_RE.test(replyId)) return { error: "Réponse introuvable." };
-  const { data: r } = await supabase.from("quote_message_replies").select("id, message_id, body, recipient_email, status, sent_at, send_error").eq("id", replyId).maybeSingle();
-  if (!r) return { error: "Réponse introuvable." };
-  const etat = etatEnvoi(r);
-  if (etat) return { error: etat === "en_cours" ? "La réponse est déjà en cours d'envoi : rien n'est reparti." : "Envoi non confirmé : vérifiez la copie dans votre boîte, puis répondez « Oui, elle est partie ». Rien n'est reparti." };
-  if (r.status !== "a_valider") return { error: "La réponse à cette question est déjà partie." };
-  if (!isEmail(r.recipient_email)) return { error: "Aucune adresse e-mail pour ce client : appelez-le." };
-  const m = await lireMessage(supabase, r.message_id);
-  if (!m?.quotes?.companies || !m.body) return { error: "Question introuvable." };
-  const signature = signatureBlock(m.quotes.companies);
-  const crochets = refusDesCrochets([r.body], signature);
-  if (crochets) return { error: crochets };
-  const email = emailDeReponse({ number: m.quotes.number, question: m.body, poseeLe: m.created_at, reponse: r.body, signature });
+  const a = await aEnvoyer(supabase, replyId, boite);
+  if ("error" in a) return { error: a.error };
+  const etat = etatEnvoi(a.r);
+  if (etat) return { error: etat === "en_cours" ? "La réponse est déjà en cours d'envoi : rien n'est reparti." : NON_CONFIRME };
+  if (a.r.status !== "a_valider") return { error: "La réponse à cette question est déjà partie." };
+  if (!isEmail(a.r.recipient_email)) return { error: "Aucune adresse e-mail pour ce client : appelez-le." };
 
   const reserveLe = new Date().toISOString();
   const { data: reserve, error: reserveError } = await serveur
@@ -114,20 +204,43 @@ export async function envoyerReponse(
     .select("id");
   if (reserveError) return { error: "Enregistrement impossible : réessayez. Rien n'est parti." };
   if (!reserve?.length) return { error: "La réponse a changé entre-temps (un envoi est peut-être parti) : rechargez la page. Rien n'est parti." };
-  try {
-    await envoyer(m.quotes.company_id, { to: r.recipient_email!, ...email });
-  } catch (e) {
-    const message = (e as Error).message;
-    if ((e as { moment?: unknown }).moment === "incertain") {
-      return { error: `Le serveur d'envoi a répondu une erreur après avoir peut-être reçu la réponse : vérifiez la copie dans votre boîte, puis répondez « Oui, elle est partie ». Rien n'est reparti. Réponse du serveur : ${masquerAdresses(message)}` };
-    }
-    await serveur.from("quote_message_replies").update({ status: "a_valider", sent_at: null, send_error: message }).eq("id", replyId).eq("sent_at", reserveLe);
-    if ((e as { adresseRefusee?: unknown }).adresseRefusee === true) return { error: `${message} Corrigez l'adresse du client.` };
-    return { error: `La réponse n'est pas partie : ${message}` };
+  return partir(supabase, serveur, userId, envoyer, a, reserveLe, false);
+}
+
+/** La phrase de la confirmation de « Renvoyer » une réponse dont l'envoi n'est pas confirmé (celle des lettres). */
+export function avertissementRenvoiReponse(destinataire: string | null) {
+  return `Si la première réponse est arrivée, ${destinataire ?? "le client"} la recevra deux fois. Vérifiez d'abord la copie dans votre boîte d'envoi.`;
+}
+
+/**
+ * « Renvoyer » : la même réponse repart, seulement si son envoi n'est pas confirmé (plus de cinq minutes), et un seul renvoi
+ * à la fois (nouvelle date de réservation posée seulement si l'ancienne est encore là). Éteint comme l'envoi.
+ */
+export async function renvoyerReponse(
+  supabase: Client,
+  userId: string,
+  replyId: string,
+  { envoyer = sendCompanyEmail as Transport, ouvert = reponsesOuvertes(), admin, boite = mailSettingsSummary }: Envoi = {},
+): Promise<{ error?: string; message?: string }> {
+  if (!ouvert) return { error: REPONSES_ETEINTES };
+  const serveur = admin ?? createAdminClient();
+  const a = await aEnvoyer(supabase, replyId, boite);
+  if ("error" in a) return { error: a.error };
+  const etat = etatEnvoi(a.r);
+  if (etat !== "non_confirme") {
+    return { error: etat === "en_cours" ? "Un envoi de cette réponse est en cours : attendez quelques minutes avant de renvoyer. Rien n'est reparti." : "Cette réponse n'attend pas de confirmation : rechargez la page." };
   }
-  await serveur.from("quote_message_replies").update({ send_error: null }).eq("id", replyId).eq("sent_at", reserveLe);
-  await marquerTraitee(supabase, userId, r.message_id);
-  return { message: `Réponse envoyée à ${r.recipient_email}.` };
+  if (!isEmail(a.r.recipient_email)) return { error: "Aucune adresse e-mail pour ce client : appelez-le." };
+  const reserveLe = new Date().toISOString();
+  const { data: renouvele } = await serveur
+    .from("quote_message_replies")
+    .update({ sent_at: reserveLe, send_error: ENVOI_EN_COURS })
+    .eq("id", replyId)
+    .eq("status", "envoye")
+    .eq("sent_at", a.r.sent_at!)
+    .select("id");
+  if (!renouvele?.length) return { error: "L'envoi a changé entre-temps (un renvoi est peut-être parti) : rechargez la page. Rien n'est reparti." };
+  return partir(supabase, serveur, userId, envoyer, a, reserveLe, true);
 }
 
 /** « Oui, elle est partie » : une réponse dont l'envoi n'a jamais été confirmé (plus de cinq minutes) est notée partie. */
@@ -140,6 +253,26 @@ export async function confirmerReponse(supabase: Client, userId: string, replyId
   await (admin ?? createAdminClient()).from("quote_message_replies").update({ send_error: null }).eq("id", replyId).eq("sent_at", r.sent_at!);
   await marquerTraitee(supabase, userId, r.message_id);
   return { message: "Réponse notée comme partie." };
+}
+
+/**
+ * « Non, elle n'est pas partie » : la réservation est retirée, la réponse redevient à valider (modifiable, à renvoyer) ; la
+ * question reste à traiter. Seulement une réponse dont l'envoi n'est pas confirmé.
+ */
+export async function abandonnerReponse(supabase: Client, replyId: string, admin?: Client): Promise<{ error?: string; message?: string }> {
+  if (!UUID_RE.test(replyId)) return { error: "Réponse introuvable." };
+  const { data: r } = await supabase.from("quote_message_replies").select("id, status, sent_at, send_error").eq("id", replyId).maybeSingle();
+  if (!r) return { error: "Réponse introuvable." };
+  const etat = etatEnvoi(r);
+  if (etat !== "non_confirme") return { error: etat === "en_cours" ? "L'envoi est encore en cours : attendez quelques minutes." : "Cette réponse n'attend pas de confirmation : rechargez la page." };
+  const { data } = await (admin ?? createAdminClient())
+    .from("quote_message_replies")
+    .update({ status: "a_valider", sent_at: null, send_error: null })
+    .eq("id", replyId)
+    .eq("sent_at", r.sent_at!)
+    .select("id");
+  if (!data?.length) return { error: "L'envoi a changé entre-temps : rechargez la page." };
+  return { message: "Noté : la réponse n'est pas partie. Vous pouvez la corriger ou l'envoyer à nouveau." };
 }
 
 /** « Question traitée » : le patron a répondu autrement (téléphone, messagerie) ; la question quitte les choses à faire. */

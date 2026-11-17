@@ -100,6 +100,8 @@ end;
 $f$;
 
 -- Sur les vrais avis : la pagination suit l'ordre (note décroissante) sans trou ni doublon, et rend toute la liste.
+-- 20261117340000 : un avis pas encore noté (note du tri nulle) reste montré et compté sous une note minimale, comme
+-- chantiers_page le fait (« tout montrer ») : le rail attendu le garde aussi.
 do $$
 declare
   v_total integer;
@@ -123,7 +125,7 @@ begin
     select count(*) into v_total from t_r r
     where r.sel is not distinct from t.sel
       and case when t.liste is null then r.etape is not null else t.liste = any (r.listes) end
-      and (t.note_min is null or r.rang <> 1 or coalesce(r.note_tri, 0) >= t.note_min);
+      and (t.note_min is null or r.rang <> 1 or (r.note_tri is null or r.note_tri >= t.note_min));
     assert v_lu = v_total and v_distinct = v_total, format('pagination %s %s %s : %s lues, %s distinctes, %s dans le rail',
       t.sel, t.liste, t.note_min, v_lu, v_distinct, v_total);
     assert v_desordre = 0, format('pagination %s %s : note du tri décroissante', t.sel, t.liste);
@@ -156,12 +158,12 @@ begin
       if v_sel is null and v_min = 3 then v_trois := v_ch; end if;
       foreach v_k in array v_listes loop
         assert (v_ch ->> v_k)::int = (select count(*) from t_r r where r.sel is not distinct from v_sel and v_k = any (r.listes)
-                                        and (v_min = -1 or r.rang <> 1 or coalesce(r.note_tri, 0) >= v_min)),
+                                        and (v_min = -1 or r.rang <> 1 or (r.note_tri is null or r.note_tri >= v_min))),
           format('%s, note min %s : nombre %s', v_sel, v_min, v_k);
       end loop;
       foreach v_k in array array['nouveau', 'garde', 'contacte', 'devis', 'signe'] loop
         assert (v_ch -> 'etapes' ->> v_k)::int = (select count(*) from t_r r where r.sel is not distinct from v_sel and r.etape = v_k
-                                                    and (v_min = -1 or r.rang <> 1 or coalesce(r.note_tri, 0) >= v_min)),
+                                                    and (v_min = -1 or r.rang <> 1 or (r.note_tri is null or r.note_tri >= v_min))),
           format('%s, note min %s : étape %s', v_sel, v_min, v_k);
       end loop;
       foreach v_k in array array['perdu', 'delai_passe', 'mis_de_cote', 'ecarte', 'plus_tard', 'en_bloc', 'hors_metier', 'clos', 'reserve'] loop
@@ -169,9 +171,9 @@ begin
           format('%s, note min %s : hors du rail %s', v_sel, v_min, v_k);
       end loop;
       assert (v_ch ->> 'fin_proche')::int = (select count(*) from t_r r where r.sel is not distinct from v_sel and r.fin_proche
-                                               and (v_min = -1 or r.rang <> 1 or coalesce(r.note_tri, 0) >= v_min)), 'fin proche';
+                                               and (v_min = -1 or r.rang <> 1 or (r.note_tri is null or r.note_tri >= v_min))), 'fin proche';
       assert (v_ch ->> 'nouveaux_du_matin')::int = (select count(*) from t_r r where r.sel is not distinct from v_sel and r.nouveau_du_matin
-                                                      and (v_min = -1 or coalesce(r.note_tri, 0) >= v_min)), 'arrivés du matin';
+                                                      and (v_min = -1 or (r.note_tri is null or r.note_tri >= v_min))), 'arrivés du matin';
       assert (select sum(value::int) from jsonb_each_text(v_ch -> 'nouveau_par_note')) + (v_ch ->> 'nouveau_sans_note')::int
         = (v_ch -> 'etapes' ->> 'nouveau')::int, format('%s : Nouveau = somme de sa répartition par note et des sans note', v_sel);
       assert (select sum(value::int) from jsonb_each_text(v_ch -> 'nouveaux_du_matin_par_note')) + (v_ch ->> 'nouveaux_du_matin_sans_note')::int
