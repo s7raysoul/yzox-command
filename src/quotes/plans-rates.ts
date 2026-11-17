@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { PRICE_BUCKET } from "@/estimates/library";
 import type { Database } from "@/lib/database.types";
+import { supprimerDuStockage } from "@/lib/stockage";
 import { isPlanFolder } from "./storage";
 
 // Les plans d'un envoi raté (un fichier n'est pas parti) : le navigateur dépose chaque essai dans un nouveau dossier et
@@ -31,10 +32,9 @@ export async function retirerPlansRates(
   if (liste) return { error: PLANS_NON_RETIRES };
   const chemins = (fichiers ?? []).filter((o) => o.id).map((o) => `${folder}/${o.name}`);
   if (chemins.length === 0) return { supprimes: 0 };
-  const { data: retires, error } = await stockage.remove(chemins);
-  if (error || !retires?.length) {
-    console.error(`Plans d'un envoi raté non retirés (${folder})`, error?.message ?? "rien de supprimé");
-    return { error: PLANS_NON_RETIRES };
-  }
-  return { supprimes: retires.length };
+  // Par supprimerDuStockage, résultat lu : un fichier resté (rien supprimé, sans erreur) est dit, et le rattrapage du matin
+  // retire le dossier plus tard (plans déposés jamais lus, après deux heures).
+  const r = await supprimerDuStockage(stockage, chemins, "plans d'un envoi raté");
+  if (r.restes.length > 0) return { error: PLANS_NON_RETIRES };
+  return { supprimes: r.supprimes };
 }
