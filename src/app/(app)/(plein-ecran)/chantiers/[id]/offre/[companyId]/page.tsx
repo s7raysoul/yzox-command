@@ -183,6 +183,11 @@ export default async function OffrePage({ params, searchParams }: Params) {
     bordereauEtat: ligne?.bordereau ?? null,
     bordereauRaison: ligne?.bordereau_raison ?? null,
     depot: draft?.depose_le ? { le: draft.depose_le, par: draft.depose_par } : null,
+    // Le résultat se note une fois l'offre déposée (ou partie) ; « en attente » ne compte pas comme un résultat.
+    resultat:
+      draft && (draft.depose_le || draft.status === "envoye") && !draft.group_member
+        ? { outcome: draft.outcome === "gagne" || draft.outcome === "perdu" ? draft.outcome : null, montant: draft.outcome_amount, note: draft.outcome_note }
+        : null,
     dossier: dossier ? { statut: dossier.status, maj: dossier.updated_at, erreur: dossier.error } : null,
     bordereau: estimation
       ? {

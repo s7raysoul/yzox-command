@@ -30,6 +30,7 @@ import { avecRetour } from "@/lettres/retour";
 import { AjouterReference } from "@/app/(app)/_offre/ajouter-reference";
 import { AjouterUneSerie } from "@/app/(app)/_offre/ajouter-serie";
 import { CarteCtx, PanneauTrou, Paragraphes } from "../../lettre/[companyId]/ecran-lettre";
+import { CarteResultat, type ResultatVu } from "./resultat-offre";
 
 // L'écran « L'offre » côté navigateur (lot 4) : le délai et ce qui reste, le dossier, le bordereau à chiffrer (au téléphone :
 // l'avancement, les postes sans prix à chiffrer sur place ; sur ordinateur : le tableau), les pièces, la lettre et les
@@ -53,6 +54,8 @@ export type DonneesOffre = {
   remise: string | null;
   reste: { prix: number; pieces: number; piecesCodes: string[] } | null;
   depot: { le: string; par: string | null } | null;
+  /** Le résultat de l'offre déposée (ou partie) : gagnée, perdue, ou pas encore ; null avant le dépôt. */
+  resultat: ResultatVu | null;
   /** L'état du bordereau selon la base (a_choisir, non_remplissable, aucun_fichier, a_relancer…) et sa raison en clair. */
   bordereauEtat: string | null;
   bordereauRaison: string | null;
@@ -226,7 +229,9 @@ export function EcranOffre({
             {d.depot ? (
               <p className="mt-1.5 text-[17px] leading-[1.4] font-medium">
                 <b className="font-bold">{`Offre déposée le ${jourDit(d.depot.le)}`}</b>
-                {d.depot.par ? ` ${texteFacon(d.depot.par)}, en attente de la décision.` : ", en attente de la décision."}
+                {d.depot.par ? ` ${texteFacon(d.depot.par)}` : ""}
+                {/* Avec un résultat, la carte « Le résultat » le dit ; sinon, on attend la décision. */}
+                {d.resultat?.outcome === "gagne" || d.resultat?.outcome === "perdu" ? "." : ", en attente de la décision."}
               </p>
             ) : (
               <p className="mt-1.5 text-[17px] leading-[1.4] font-medium">
@@ -250,7 +255,10 @@ export function EcranOffre({
         </div>
 
         <div className="flex min-w-0 flex-col gap-3 px-3 pt-3 lg:mt-2">
-          {d.depot && (
+          {/* Le résultat, après « Offre déposée » (lot 8) : gagnée, perdue, et le changer ensuite. */}
+          {d.resultat && d.draftId && <CarteResultat draftId={d.draftId} entreprise={d.entreprise.court} resultat={d.resultat} />}
+          {/* « Annuler le dépôt » tant que rien n'est décidé : avec un résultat, on l'efface d'abord. */}
+          {d.depot && !(d.resultat?.outcome === "gagne" || d.resultat?.outcome === "perdu") && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-tuile bg-action-douce px-4 py-2 text-courant text-action-texte">
               <span className="flex items-center gap-2 py-2 font-semibold">
                 <Check aria-hidden className="size-5 stroke-[2.6]" />

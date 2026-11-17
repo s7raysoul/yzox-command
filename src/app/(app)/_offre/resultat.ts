@@ -1,0 +1,38 @@
+import { formatChf, parseChf } from "@/offers/outcomes";
+
+// Le résultat d'une offre d'appel d'offres (lot 8, point 1), module pur : ce que dit le formulaire « Gagnée » / « Perdue » de la
+// page de l'offre, et la phrase qui le redit. Mêmes colonnes et mêmes règles de montant que le suivi d'un envoi (outcome,
+// outcome_amount, outcome_note : readOutcomeForm de suivi/actions.ts), sans « prochaine action » : une offre déposée n'a que
+// trois issues, en attente, gagnée ou perdue.
+
+export type IssueOffre = "gagne" | "perdu" | "en_attente";
+export type ResultatLu = { outcome: IssueOffre; outcome_amount: number | null; outcome_note: string | null };
+
+const ISSUES: readonly IssueOffre[] = ["gagne", "perdu", "en_attente"];
+
+/** Le formulaire du résultat : l'issue, le montant (CHF HT, facultatif) et la raison (facultative). Une erreur en mots sinon. */
+export function lireResultat(formData: FormData): { error: string } | { fields: ResultatLu } {
+  const outcome = String(formData.get("outcome") ?? "") as IssueOffre;
+  if (!ISSUES.includes(outcome)) return { error: "Choisissez : gagnée ou perdue." };
+  const montant = parseChf(String(formData.get("outcome_amount") ?? ""));
+  if (montant !== null && (Number.isNaN(montant) || montant < 0)) return { error: "Montant illisible : indiquez un nombre en CHF, par exemple 85'000." };
+  const note = String(formData.get("outcome_note") ?? "").trim();
+  if (note.length > 2000) return { error: "La raison est trop longue (2000 caractères au plus)." };
+  // « En attente » efface le résultat : ni montant ni raison ne restent.
+  if (outcome === "en_attente") return { fields: { outcome, outcome_amount: null, outcome_note: null } };
+  return { fields: { outcome, outcome_amount: montant, outcome_note: note || null } };
+}
+
+/** « Gagnée, CHF 85'000 HT », « Perdue : prix trop haut », « Gagnée » ; null sans résultat. */
+export function phraseResultat(r: { outcome: string | null; outcome_amount: number | null; outcome_note: string | null }): string | null {
+  if (r.outcome === "gagne") return r.outcome_amount != null ? `Gagnée, ${formatChf(Number(r.outcome_amount))} HT` : "Gagnée";
+  if (r.outcome === "perdu") return r.outcome_note ? `Perdue : ${r.outcome_note}` : "Perdue";
+  return null;
+}
+
+/** Le message après l'enregistrement, avec les mots du geste. */
+export function messageResultat(outcome: IssueOffre, entreprise: string): string {
+  if (outcome === "gagne") return `Offre gagnée : le chantier passe à « Signé » pour ${entreprise}.`;
+  if (outcome === "perdu") return `Offre perdue : le chantier sort des étapes pour ${entreprise}.`;
+  return "Résultat effacé : l'offre attend de nouveau la décision.";
+}

@@ -55,6 +55,7 @@ import { LieuEntete } from "@/app/(app)/(coque)/projets/[id]/lieu-entete";
 import { LieuRefresh } from "@/app/(app)/(coque)/projets/[id]/lieu-refresh";
 import { BarreChantier, PreparerPour, RemettreATrier } from "./barre";
 import { LaLettre } from "./la-lettre";
+import { phraseResultat } from "@/app/(app)/_offre/resultat";
 import { texteFacon } from "@/offres/bordereau";
 import { lireFiche, lireProjet, type Fiche } from "./lectures";
 import { Notes } from "./notes";
@@ -827,7 +828,8 @@ function PourVosEntreprises({
         const quoi = appel || appelOuvert ? "Appel" : offre ? "Offre" : "Lettre";
         const statut = d
           ? d.depose_le
-            ? `Déposée le ${shortDate(d.depose_le, jour)}`
+            ? // Le résultat d'une offre déposée (lot 8) : gagnée, perdue, sinon la date du dépôt.
+              (phraseResultat({ outcome: d.outcome, outcome_amount: d.outcome_amount, outcome_note: null }) ?? `Déposée le ${shortDate(d.depose_le, jour)}`)
             : seReecrit
               ? "Se réécrit avec la nouvelle mise en forme…"
             : appelOuvert

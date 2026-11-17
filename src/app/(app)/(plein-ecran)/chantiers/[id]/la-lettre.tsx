@@ -16,7 +16,8 @@ import { ReecriteUneFois, ReecritureEnCours } from "./reecriture";
 // « La lettre » sur la page d'un chantier gardé ou contacté (lot 4, captures 03, 04, 08, 09) : pour chaque entreprise, sa lettre
 // qui s'écrit (elle apparaît d'elle-même : la barre du bas relit la page pendant la rédaction), puis sa lettre prête (à qui,
 // comment elle part, « Lire la lettre »), puis, une fois partie, quand et à qui, la relance et sa date, et « Sa réponse ? » en
-// deux appuis (le suivi existant : updateOutcome). Les offres d'appel d'offres gardent l'ancienne carte (étape suivante).
+// deux appuis (le suivi existant : updateOutcome). Une offre d'appel d'offres a sa propre page (« L'offre » : dépôt, résultat
+// gagnée ou perdue, relances) ; ici, seules les lettres de prise de contact.
 
 type Brouillon = Fiche["brouillons"][number];
 
