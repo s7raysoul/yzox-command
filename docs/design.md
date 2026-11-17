@@ -1694,3 +1694,28 @@ La fiche du lieu (§ 7) montre des faits publics du lieu d'un projet, lus aux se
 - **Usage interne seulement** : jamais dans une lettre, un e-mail, un PDF ni l'espace client. Aucune donnée de personne n'est gardée (ni propriétaire, ni requérant, ni adresse : le champ d'adresse du registre n'est pas enregistré). Aucun montant, aucune subvention, aucune phrase de conseil.
 - **Autour** : « Autour, ce mois-ci » vient de la base (`place_nearby` : dossiers à 1 km publiés depuis 30 jours, dont pertinents ; dossiers au même point, à 15 m, toutes dates), pas d'un service public.
 - Images : vue aérienne `ch.swisstopo.swissimage` (`SiteThumb`, « © swisstopo ») ; carte nationale grise `ch.swisstopo.pixelkarte-grau` (Carte, connexion). Pas de biographie du lieu (SITG) ni de fiche SAD genevoise dans cette version.
+
+## 15. La lettre et l'offre (lot 4, écrans v4)
+
+Les écrans plein écran du lot 4 (`src/app/(app)/(plein-ecran)/chantiers/[id]/…`) suivent le kit v4 (`src/kit/`) : un seul bouton principal par écran, en bas au téléphone (`BarreActions`), et ce qui reste à faire dit en orangé (`presse`), jamais un bouton mort.
+
+### L'offre (`/chantiers/[id]/offre/[companyId]`) : le bouton principal
+
+Règles écrites dans `boutonDepot` et `apresTelechargement` (`src/offres/bordereau-ecran.ts`, testées) :
+
+- **« J'ai déposé l'offre » devient le bouton principal une fois le bordereau rempli téléchargé, ou quand il n'y a rien à remplir** (ni bordereau à remplir, ni prix, pièce ou passage à compléter). Avant, il est secondaire, et c'est « Remplir le bordereau de l'adjudicateur » le principal.
+- Le téléchargement ne compte que s'il a les prix d'aujourd'hui : quand le chiffrage a été écrit après lui (`estimates.updated_at` plus récent que `bordereau_telecharge_le`), l'offre dit « Vos prix ont changé depuis ce téléchargement : téléchargez-le de nouveau. », le bouton du bordereau redevient le principal (« Télécharger le bordereau à jour ») et « J'ai déposé l'offre » repasse en secondaire.
+- Une offre déposée : « Corriger le dépôt », secondaire ; le bordereau se lit seulement (« Voir le bordereau rempli »).
+- « Ajouter une autre série de prix » (bouton discret sous le bordereau chiffré, `_offre/ajouter-serie.tsx`) : le fichier va au même endroit que pour un chiffrage, il est gardé sans rien chiffrer, puis « Chiffrer celle-ci » ou « Garder celle-ci ». Un refus se dit avec la phrase de l'action, sur place.
+
+### Les postes à chiffrer (`…/offre/[companyId]/postes-a-chiffrer`)
+
+Chaque prix se garde en quittant sa case (ou après un court arrêt de la frappe), sans « Enregistrer » (`_offre/postes-sans-prix.tsx`, `enregistrerPrix`). Sous la case : « Enregistré · CHF 1 250 pour la ligne », ou « Pas enregistré. » et la raison (`text-erreur`, bord de la case en `erreur`). La barre du bas n'existe que pour les prix refusés (« 2 prix à enregistrer · Enregistrer »). Après un oui sur une feuille du bordereau : « Vos prix ont changé après votre oui : relisez le compte rendu. », avec le lien vers le compte rendu. Un poste chiffré reste à l'écran (la liste de l'arrivée est gardée).
+
+### La deuxième lettre par la poste (`…/lettre/[companyId]/relance/[relanceId]`)
+
+Sur une lettre postée restée sans réponse, la carte « La relancer » porte « L'appeler » (s'il y a un numéro) et « Lui écrire une deuxième lettre » (secondaire à côté de l'appel, principal seul). L'écran de la deuxième lettre est dans la manière de la lettre : le lieu en titre, « Deuxième lettre de {entreprise} · relance par la poste », une phrase qui dit où elle en est, « À qui » (modifiable pour elle seule), les passages à compléter (carte `presse`), la lettre telle qu'elle partira (la civilité appliquée comme le PDF, les passages surlignés qui ouvrent la correction), « Corriger le texte », « Annuler cette deuxième lettre » (discret). Le bouton du bas suit l'état (`etatDeuxiemeLettre`, `src/lettres/deuxieme-lettre.ts`) : « Compléter le passage » (orangé), puis « Imprimer la lettre (PDF) », puis « C'est posté », qui ouvre « Deuxième lettre postée ? » avec la date de la prochaine relance proposée et « Changer ». Elle se range aussi dans « Lettres à imprimer » (même PDF, « Ouvrir » à la place de « Pas celle-ci ») et dans « Vos lettres et offres » (« Deuxième lettre à imprimer », « Deuxième lettre : est-elle postée ? », « deuxième lettre à compléter »). Tant que la base n'a pas la table, le geste dit la phrase de l'action et rien ne change.
+
+### La lettre partie garde sa civilité
+
+L'aperçu d'une lettre déjà partie suit la civilité de son départ (`apercuAvecCivilite`, `src/lettres/apercu-civilite.ts`), comme le PDF qui la réimprime ; la civilité choisie aujourd'hui ne vaut que pour une lettre pas encore partie.

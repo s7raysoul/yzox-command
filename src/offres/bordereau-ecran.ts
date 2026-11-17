@@ -128,15 +128,27 @@ export function avecPoint(t: string): string {
   return /[…?!]$/.test(net) ? net : `${net}.`;
 }
 
-/** Après le téléchargement du bordereau rempli (étape 14, point 10) : la trace sur l'offre et l'étape suivante. */
-export function apresTelechargement(le: string | null, dateCourte: (iso: string) => string | null): { trace: string; suite: string } | null {
+/**
+ * Après le téléchargement du bordereau rempli (étape 14, point 10) : la trace sur l'offre et l'étape suivante. Dernier tour du
+ * lot 4 : `changeLe`, la dernière écriture du chiffrage (estimates.updated_at, que la note du téléchargement ne change pas) ;
+ * plus récente que le téléchargement, le fichier n'a plus les bons prix (perime) : il faut le télécharger de nouveau.
+ */
+export function apresTelechargement(
+  le: string | null,
+  dateCourte: (iso: string) => string | null,
+  changeLe: string | null = null,
+): { trace: string; suite: string; perime: boolean } | null {
   if (!le) return null;
   const quand = dateCourte(le);
+  const perime = Boolean(changeLe) && Date.parse(changeLe!) > Date.parse(le);
   return {
     trace: `Bordereau téléchargé${quand ? ` le ${quand}` : ""}`,
-    suite: "Déposez-le chez l'adjudicateur, puis revenez noter : « J'ai déposé l'offre ».",
+    suite: perime ? PRIX_CHANGES_DEPUIS : "Déposez-le chez l'adjudicateur, puis revenez noter : « J'ai déposé l'offre ».",
+    perime,
   };
 }
+
+export const PRIX_CHANGES_DEPUIS = "Vos prix ont changé depuis ce téléchargement : téléchargez-le de nouveau.";
 
 /** « Relancer le chiffrage » n'est proposé que si une relance peut réussir (echecDuChiffrage du développeur). */
 export function proposerRelance(demande: boolean, echec: { relancable: boolean } | null): boolean {
@@ -149,3 +161,25 @@ export function texteDepotSerie(prixBibliotheque: number): string {
     ? "Ajoutez la série de prix de l'appel d'offres (Excel ou CSV) : ses postes s'affichent ici, vous tapez vos prix."
     : `Ajoutez la série de prix de l'appel d'offres (Excel ou CSV) : chaque poste est cherché dans votre bibliothèque de prix (${prixBibliotheque} prix). Aucun prix n'est inventé : un poste sans équivalent reste à chiffrer.`;
 }
+
+/**
+ * Un prix gardé en quittant sa case (dernier tour du lot 4, enregistrerPrix du développeur) : faut-il l'envoyer ? Seulement si
+ * le texte a changé depuis le dernier envoi réussi (ou, jamais envoyé, s'il n'est pas vide).
+ */
+export function doitGarderLePrix(valeur: string, dernierGarde: string | undefined): boolean {
+  return valeur.trim() !== (dernierGarde ?? "").trim();
+}
+
+/** L'état d'une case de prix, dit sous le champ. */
+export type EtatDuPrix = { sorte: "envoi" } | { sorte: "garde"; totalLigne: string | null } | { sorte: "echec"; raison: string };
+
+/** « Enregistré · CHF 1 250 pour la ligne », « Pas enregistré. <la raison de l'action> », « Enregistrement… ». */
+export function texteDuPrix(e: EtatDuPrix): string {
+  if (e.sorte === "envoi") return "Enregistrement…";
+  if (e.sorte === "garde") return e.totalLigne ? `Enregistré · ${e.totalLigne} pour la ligne` : "Enregistré";
+  // La raison de l'action a souvent ses deux-points (« Pas de réseau : réessayez. ») : une phrase à part, jamais deux « : ».
+  return `Pas enregistré. ${e.raison}`;
+}
+
+/** Après un oui sur une feuille du bordereau, un prix changé : le compte rendu est à relire avant de télécharger. */
+export const PRIX_CHANGES_APRES_OUI = "Vos prix ont changé après votre oui : relisez le compte rendu.";
