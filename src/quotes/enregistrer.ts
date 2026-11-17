@@ -179,7 +179,7 @@ export async function enregistrerDevis(
   const { data: quote, error: lecture } = await supabase
     .from("quotes")
     .select(
-      "company_id, status, version, positions, title, client_name, client_email, client_phone, client_address, accepted_at, sent_at, sent_version, sent_channel, discount_kind, discount_value, cash_discount_percent, cash_discount_days",
+      "company_id, status, version, positions, title, client_name, client_email, client_phone, client_address, accepted_at, signed_on_paper_on, sent_at, sent_version, sent_channel, discount_kind, discount_value, cash_discount_percent, cash_discount_days",
     )
     .eq("id", quoteId)
     .maybeSingle();

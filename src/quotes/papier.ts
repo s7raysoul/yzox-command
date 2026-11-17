@@ -38,7 +38,7 @@ export async function noterSigneSurPapier(
   if (date > aujourdhui) return { error: "La signature ne peut pas être dans le futur." };
   const montant = lireMontant(input?.montant);
   if ("error" in montant) return montant;
-  const { data: q } = await supabase.from("quotes").select("company_id, status, version, positions, total, created_at, accepted_at, outcome").eq("id", quoteId).maybeSingle();
+  const { data: q } = await supabase.from("quotes").select("company_id, status, version, positions, total, created_at, accepted_at, signed_on_paper_on, outcome").eq("id", quoteId).maybeSingle();
   if (!q) return { error: "Devis introuvable." };
   if (estSigne(q)) return { error: DEVIS_SIGNE };
   if (q.outcome === "gagne") return { error: "Ce devis est déjà noté signé." };

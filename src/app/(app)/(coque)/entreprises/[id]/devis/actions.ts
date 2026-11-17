@@ -110,7 +110,7 @@ export async function savePriceToLibrary(
 
   const { data: quote } = await supabase
     .from("quotes")
-    .select("company_id, number, status, version, positions, accepted_at, sent_at, sent_version")
+    .select("company_id, number, status, version, positions, accepted_at, signed_on_paper_on, sent_at, sent_version")
     .eq("id", quoteId)
     .maybeSingle();
   if (!quote) return { error: "Devis introuvable." };

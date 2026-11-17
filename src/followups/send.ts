@@ -17,7 +17,7 @@ async function readFollowUp(supabase: SupabaseClient<Database>, followUpId: stri
   const { data } = await supabase
     .from("follow_ups")
     .select(
-      "status, sent_at, send_error, subject, body, recipient_email, draft_id, quote_id, offer_drafts(status, channel, sent_via, companies(*)), quotes(sent_at, outcome, replied_at, version, sent_version, companies(*))",
+      "status, sent_at, send_error, subject, body, recipient_email, draft_id, quote_id, offer_drafts(status, channel, sent_via, companies(*)), quotes(sent_at, outcome, replied_at, version, sent_version, accepted_at, signed_on_paper_on, companies(*))",
     )
     .eq("id", followUpId)
     .maybeSingle();
@@ -37,6 +37,8 @@ function followUpBlocker(followUp: Awaited<ReturnType<typeof readFollowUp>>) {
   if (draft && ((draft.channel && draft.channel !== "email") || draft.sent_via === "courrier")) {
     return "Cette lettre est partie par la poste : relancez par courrier ou par téléphone, pas par e-mail.";
   }
+  // Signé depuis la préparation (en ligne ou sur papier) : la relance ne part plus.
+  if (quote && (quote.accepted_at != null || quote.signed_on_paper_on != null)) return "Le client a signé ce devis : relance caduque.";
   if (quote && (!quote.sent_at || quote.outcome !== "devis" || quote.replied_at)) {
     return "Le devis n'attend plus de réponse du client : relance caduque.";
   }

@@ -118,7 +118,7 @@ async function ecrireLeDevis(
   if (!Number.isInteger(version)) return { error: "Devis illisible : rechargez la page." };
   const { data: quote } = await supabase
     .from("quotes")
-    .select("company_id, status, version, positions, accepted_at, sent_at, sent_version, sent_channel, discount_kind, discount_value, cash_discount_percent, cash_discount_days")
+    .select("company_id, status, version, positions, accepted_at, signed_on_paper_on, sent_at, sent_version, sent_channel, discount_kind, discount_value, cash_discount_percent, cash_discount_days")
     .eq("id", quoteId)
     .maybeSingle();
   if (!quote) return { error: "Devis introuvable." };
@@ -189,7 +189,7 @@ export function reglerLeDevis(
  */
 export async function ecarterQuestion(supabase: SupabaseClient<Database>, quoteId: string, version: unknown, poste: unknown) {
   if (!Number.isInteger(version)) return { error: "Devis illisible : rechargez la page." };
-  const { data: quote } = await supabase.from("quotes").select("company_id, status, version, positions, accepted_at, sent_at, sent_version").eq("id", quoteId).maybeSingle();
+  const { data: quote } = await supabase.from("quotes").select("company_id, status, version, positions, accepted_at, signed_on_paper_on, sent_at, sent_version").eq("id", quoteId).maybeSingle();
   if (!quote || quote.status !== "done") return { error: "Devis introuvable." };
   if (estSigne(quote)) return { error: DEVIS_SIGNE };
   if (quote.version !== version) return { error: DEVIS_CHANGE };

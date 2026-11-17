@@ -63,7 +63,7 @@ type SentQuote = {
  * repart plus ; une copie se signe à nouveau), devis envoyé puis classé « Perdu » (le suivi resterait clos et le lien ne
  * s'ouvrirait pas). Lu par la page du devis ; les envois appellent refusAuDepart, qui y ajoute les prix manquants.
  */
-export function linkSendLock(quote: { sent_at: string | null; outcome: string | null; accepted_at: string | null }): string | null {
+export function linkSendLock(quote: { sent_at: string | null; outcome: string | null; accepted_at: string | null; signed_on_paper_on: string | null }): string | null {
   // Seulement l'état du devis (signé, perdu) : les postes (aucun, prix manquant) sont refusés à l'envoi, avec leurs issues.
   const unPosteChiffre = [{ designation: "-", quantity: 1, unit: null, unit_price: 1 }];
   return refusAuDepart({ ...quote, positions: unPosteChiffre })?.error ?? null;
@@ -448,7 +448,7 @@ export async function shareQuote(
 export async function markQuoteSent(supabase: SupabaseClient<Database>, quoteId: string, version: number): Promise<Result> {
   const { data: quote } = await supabase
     .from("quotes")
-    .select("id, company_id, status, version, total, positions, client_email, sent_at, sent_version, sent_channel, outcome, quoted_at, accepted_at")
+    .select("id, company_id, status, version, total, positions, client_email, sent_at, sent_version, sent_channel, outcome, quoted_at, accepted_at, signed_on_paper_on")
     .eq("id", quoteId)
     .maybeSingle();
   if (!quote || quote.status !== "done") return { error: "Devis introuvable." };

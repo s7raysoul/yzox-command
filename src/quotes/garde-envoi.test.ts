@@ -24,8 +24,8 @@ test("prix manquant : plusieurs postes, les trois premiers nommés ; tout chiffr
 });
 
 test("devis signé et refus de la base reconnus à leur code", () => {
-  assert.equal(estSigne({ accepted_at: "2026-11-10T10:00:00Z" }), true);
-  assert.equal(estSigne({ accepted_at: null }), false);
+  assert.equal(estSigne({ signed_on_paper_on: null, accepted_at: "2026-11-10T10:00:00Z" }), true);
+  assert.equal(estSigne({ accepted_at: null, signed_on_paper_on: null }), false);
   assert.equal(refusDeLaBase({ code: "YZ010" }), DEVIS_SIGNE);
   assert.match(refusDeLaBase({ code: "YZ012" }) ?? "", /n'a pas de prix/);
   assert.equal(refusDeLaBase({ code: "23505" }), null);
@@ -36,12 +36,12 @@ test("les trois façons de partir refusent un devis signé, un devis « Perdu »
   const { DEVIS_SIGNE_ENVOI, refusAuDepart } = await import("./garde-envoi");
   const sansPrix = [{ designation: "Carrelage (Essai)", quantity: 1, unit: null, unit_price: null }];
   const chiffre = [{ designation: "Plinthe (Essai)", quantity: 1, unit: null, unit_price: 10 }];
-  assert.deepEqual(refusAuDepart({ accepted_at: "2026-11-10T10:00:00Z", sent_at: "2026-11-02T10:00:00Z", outcome: "gagne", positions: chiffre }), { error: DEVIS_SIGNE_ENVOI });
-  assert.match(refusAuDepart({ accepted_at: null, sent_at: "2026-11-02T10:00:00Z", outcome: "perdu", positions: chiffre })?.error ?? "", /classé « Perdu »/);
+  assert.deepEqual(refusAuDepart({ signed_on_paper_on: null, accepted_at: "2026-11-10T10:00:00Z", sent_at: "2026-11-02T10:00:00Z", outcome: "gagne", positions: chiffre }), { error: DEVIS_SIGNE_ENVOI });
+  assert.match(refusAuDepart({ accepted_at: null, signed_on_paper_on: null, sent_at: "2026-11-02T10:00:00Z", outcome: "perdu", positions: chiffre })?.error ?? "", /classé « Perdu »/);
   // Jamais envoyé mais classé perdu (« Ne pas l'envoyer ») : il peut encore partir.
-  assert.equal(refusAuDepart({ accepted_at: null, sent_at: null, outcome: "perdu", positions: chiffre }), null);
-  assert.deepEqual(refusAuDepart({ accepted_at: null, sent_at: null, outcome: null, positions: sansPrix })?.postesSansPrix, [{ poste: 0, designation: "Carrelage (Essai)" }]);
-  assert.equal(refusAuDepart({ accepted_at: null, sent_at: null, outcome: null, positions: chiffre }), null);
+  assert.equal(refusAuDepart({ accepted_at: null, signed_on_paper_on: null, sent_at: null, outcome: "perdu", positions: chiffre }), null);
+  assert.deepEqual(refusAuDepart({ accepted_at: null, signed_on_paper_on: null, sent_at: null, outcome: null, positions: sansPrix })?.postesSansPrix, [{ poste: 0, designation: "Carrelage (Essai)" }]);
+  assert.equal(refusAuDepart({ accepted_at: null, signed_on_paper_on: null, sent_at: null, outcome: null, positions: chiffre }), null);
 });
 
 test("e-mail du devis : un crochet « […] » resté dans l'objet ou le message est refusé ; le repère du lien est permis", async () => {
@@ -53,7 +53,7 @@ test("e-mail du devis : un crochet « […] » resté dans l'objet ou le message
 
 test("un devis sans poste, ou qui n'a que des options, ne part pas (il partirait à CHF 0.00)", async () => {
   const { AUCUN_POSTE, refusAuDepart } = await import("./garde-envoi");
-  const base = { accepted_at: null, sent_at: null, outcome: null };
+  const base = { accepted_at: null, signed_on_paper_on: null, sent_at: null, outcome: null };
   assert.deepEqual(refusAuDepart({ ...base, positions: [] }), { error: AUCUN_POSTE });
   assert.deepEqual(refusAuDepart({ ...base, positions: [{ designation: "Option (Essai)", quantity: 1, unit: null, unit_price: 50, option: true }] }), { error: AUCUN_POSTE });
   assert.equal(refusAuDepart({ ...base, positions: [{ designation: "Poste (Essai)", quantity: 1, unit: null, unit_price: 50 }] }), null);
@@ -75,7 +75,7 @@ test("« Supprimer ce devis » : refusé pour un devis signé (en ligne, sur pap
   assert.equal(refusSuppression({ ...devis, outcome: "perdu" }), null);
   assert.equal(refusSuppression({ ...devis, outcome: "gagne" }), DEVIS_GAGNE_SUPPRESSION);
   assert.equal(refusSuppression({ ...devis, signed_on_paper_on: "2026-11-10", outcome: "gagne" }), DEVIS_SIGNE_SUPPRESSION);
-  assert.equal(refusSuppression({ ...devis, accepted_at: "2026-11-17T10:00:00Z" }), DEVIS_SIGNE_SUPPRESSION);
+  assert.equal(refusSuppression({ ...devis, signed_on_paper_on: null, accepted_at: "2026-11-17T10:00:00Z" }), DEVIS_SIGNE_SUPPRESSION);
   // L'action la lit avant de supprimer. Un devis signé sur papier est aussi noté gagné : outcome suffit, et la suppression
   // marche encore sur une base qui n'a pas la colonne signed_on_paper_on.
   const { readFileSync } = await import("node:fs");
@@ -84,4 +84,25 @@ test("« Supprimer ce devis » : refusé pour un devis signé (en ligne, sur pap
   const action = source.slice(source.indexOf("export async function deleteQuote("));
   assert.match(action, /accepted_at, outcome"/);
   assert.ok(action.indexOf("refusSuppression(quote)") < action.indexOf('.delete().eq("id", quoteId)'));
+});
+
+test("N3 : estSigne voit la signature sur papier ; le Suivi garde « Gagné » pour un devis signé en ligne ou sur papier", async () => {
+  const { refusDuSuivi, SIGNE_RESTE_GAGNE } = await import("./garde-envoi");
+  assert.equal(estSigne({ accepted_at: null, signed_on_paper_on: "2026-11-15" }), true);
+  assert.equal(estSigne({ accepted_at: null, signed_on_paper_on: null }), false);
+  const papier = { accepted_at: null, accepted_version: null, sent_version: 2, signed_on_paper_on: "2026-11-15" };
+  assert.equal(refusDuSuivi(papier, "devis"), SIGNE_RESTE_GAGNE);
+  assert.equal(refusDuSuivi(papier, "perdu"), SIGNE_RESTE_GAGNE);
+  assert.equal(refusDuSuivi(papier, "gagne"), null);
+  assert.equal(refusDuSuivi({ ...papier, signed_on_paper_on: null, accepted_at: "2026-11-12T10:00:00Z", accepted_version: 2 }, "devis"), SIGNE_RESTE_GAGNE);
+  assert.equal(refusDuSuivi({ ...papier, signed_on_paper_on: null }, "devis"), null);
+  // Le Suivi le lit avant d'écrire ; une relance préparée ne part plus pour un devis signé.
+  const { readFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const suivi = readFileSync(join(process.cwd(), "src/app/(app)/(coque)/suivi/actions.ts"), "utf8");
+  const action = suivi.slice(suivi.indexOf("export async function updateQuoteOutcome("));
+  assert.ok(action.indexOf("refusDuSuivi(quote, form.fields.outcome)") < action.indexOf(".update("));
+  assert.match(action, /accepted_version, signed_on_paper_on"/);
+  const envoi = readFileSync(join(process.cwd(), "src/followups/send.ts"), "utf8");
+  assert.match(envoi, /quote\.signed_on_paper_on != null\)\) return "Le client a signé ce devis : relance caduque\."/);
 });
