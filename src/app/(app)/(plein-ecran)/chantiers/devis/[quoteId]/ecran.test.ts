@@ -212,3 +212,10 @@ test("« Je ne sais pas » retire la question tout de suite, sans « Ce devis es
   assert.match(actions, /empreinte: r\.empreinte/);
   assert.match(ecran, /apresBibliotheque=\{\(r\) => \{\n[^\n]*\n\s*enr\.ecritAilleurs\(r\);/);
 });
+
+test("joindre des plans : un envoi raté (un fichier, ou la lecture refusée) retire les plans déjà déposés de son dossier", () => {
+  const suivi = readFileSync(fileURLToPath(new URL("./suivi.tsx", import.meta.url)), "utf8");
+  assert.match(suivi, /retirerLesPlansRates\(devis\.companyId, dossier\)/);
+  assert.match(suivi, /if \(r\.error\) \{\n[^\n]*\n[^\n]*\n\s*await nettoyer\(dossier\);/);
+  assert.match(suivi, /if \(e\) await nettoyer\(dossier\);/);
+});

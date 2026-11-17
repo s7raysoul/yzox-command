@@ -3,7 +3,7 @@
 import { Building2, ChevronRight, FileUp, LocateFixed, PenLine, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
-import { noterLeSuivi, noterSigneSurPapier } from "@/app/(app)/_devis/actions";
+import { noterLeSuivi, noterSigneSurPapier, retirerLesPlansRates } from "@/app/(app)/_devis/actions";
 import { joindreDesPlans } from "@/app/(app)/(coque)/jobs-actions";
 import { locateQuoteSite, setShowSite } from "@/app/(app)/(coque)/entreprises/[id]/devis/actions";
 import { SiteThumb } from "@/components/ui/site-thumb";
@@ -226,6 +226,11 @@ export function PanneauJoindrePlans({
             ? "Seuls les PDF et les images (JPG, PNG, WebP) se lisent."
             : null;
 
+  /** retirerLesPlansRates : le dossier de cet envoi seulement ; un échec du nettoyage ne cache pas l'erreur de l'envoi. */
+  const nettoyer = async (dossier: string) => {
+    await auReseau(() => retirerLesPlansRates(devis.companyId, dossier));
+  };
+
   function joindre() {
     demarrer(async () => {
       setErreur(null);
@@ -237,6 +242,9 @@ export function PanneauJoindrePlans({
         const chemin = `${dossier}/${String(i + 1).padStart(2, "0")}-${storageName(f.name.slice(0, f.name.length - ext.length - 1))}.${ext}`;
         const r = await stockage.upload(chemin, f, { contentType: f.type || TYPES[ext] || "application/octet-stream" }).catch(() => ({ error: { message: "pas de réseau" } }));
         if (r.error) {
+          // Les plans déjà déposés de cet envoi raté ne restent pas dans le stockage (rien ne les lirait).
+          setEtape("Envoi interrompu : nettoyage…");
+          await nettoyer(dossier);
           setEtape(null);
           return setErreur(`Envoi de « ${f.name} » impossible : ${r.error.message}. Rien n'a changé dans le devis.`);
         }
@@ -249,6 +257,8 @@ export function PanneauJoindrePlans({
           apres(r.message ?? "Plans joints : leur lecture a commencé.");
         },
       );
+      // Lecture refusée (devis changé, signé…) : les plans déposés pour elle s'en vont aussi.
+      if (e) await nettoyer(dossier);
       setEtape(null);
       if (e) setErreur(e);
     });
