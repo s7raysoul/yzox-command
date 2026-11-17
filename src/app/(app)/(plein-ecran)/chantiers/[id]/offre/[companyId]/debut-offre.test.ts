@@ -52,3 +52,15 @@ test("la page de l'offre lit le début d'une offre gagnée (lireDebutDeLEnvoi) e
   const ecran = readFileSync("src/app/(app)/(plein-ecran)/chantiers/[id]/offre/[companyId]/ecran-offre.tsx", "utf8");
   assert.match(ecran, /<CarteResultat [^\n]*debut=\{d\.debut\} \/>/);
 });
+
+test("à l'arrivée depuis les Délais : « Le résultat » est la première carte de la page, et « #debut-des-travaux » mène à la carte", () => {
+  const page = rendre({ debut: { debut: "2026-11-30", prevenir: null, choix } });
+  assert.match(page, /id="le-resultat"/);
+  assert.match(page, /id="debut-des-travaux"[^>]*data-debut-travaux="envoi"/);
+  const ecran = readFileSync("src/app/(app)/(plein-ecran)/chantiers/[id]/offre/[companyId]/ecran-offre.tsx", "utf8");
+  const corps = ecran.slice(ecran.indexOf('<div className="flex min-w-0 flex-col gap-3 px-3 pt-3 lg:mt-2">'));
+  assert.match(corps, /^<div[^\n]*>\n(\s*\{\/\*[^\n]*\*\/\}\n)?\s*\{d\.resultat && d\.draftId && <CarteResultat /, "la première carte sous le titre");
+  // Les Délais mènent à la page de l'offre (agenda/events.ts, le développeur).
+  const evenements = readFileSync("src/agenda/events.ts", "utf8");
+  assert.match(evenements, /d\.kind === "offre" \? `\/chantiers\/\$\{d\.project_id\}\/offre\/\$\{d\.company_id\}`/);
+});

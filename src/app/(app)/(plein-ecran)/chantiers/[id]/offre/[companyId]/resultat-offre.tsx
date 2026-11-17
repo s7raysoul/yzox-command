@@ -59,7 +59,7 @@ export function CarteResultat({
   };
 
   return (
-    <Carte titre="Le résultat" data-resultat-offre>
+    <Carte titre="Le résultat" id="le-resultat" className="scroll-mt-20" data-resultat-offre>
       {!phrase && resultatAEffacer(resultat.outcome) ? (
         // Un résultat de l'ancien suivi (« Il a répondu », « Visite », « Devis envoyé ») : dit tel quel, il s'efface ici.
         <div className="px-[18px] pb-1" data-resultat-ancien>
@@ -109,7 +109,7 @@ export function CarteResultat({
         )}
       </div>
       {/* Gagnée : le début des travaux se pose ici (l'ancienne page « Affaire gagnée » le faisait seule). */}
-      {resultat.outcome === "gagne" && debut && <DebutDesTravauxBloc kind="envoi" id={draftId} vu={debut} titre />}
+      {resultat.outcome === "gagne" && debut && <DebutDesTravauxBloc kind="envoi" id={draftId} vu={debut} titre ancre="debut-des-travaux" />}
 
       <Panneau
         ouvert={issue !== null}

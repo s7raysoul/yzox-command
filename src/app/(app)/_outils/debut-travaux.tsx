@@ -84,7 +84,20 @@ export function CarteDebutDesTravaux({ kind, id, vu }: { kind: SorteDAffaire; id
  * Le contenu de la carte, à poser aussi dans une carte qui existe déjà (« Sa réponse » d'une lettre signée, « Le résultat »
  * d'une offre gagnée) : avec titre, son intitulé « Début des travaux » au-dessus, sous un filet.
  */
-export function DebutDesTravauxBloc({ kind, id, vu, titre = false }: { kind: SorteDAffaire; id: string; vu: DebutVu; titre?: boolean }) {
+export function DebutDesTravauxBloc({
+  kind,
+  id,
+  vu,
+  titre = false,
+  ancre,
+}: {
+  kind: SorteDAffaire;
+  id: string;
+  vu: DebutVu;
+  titre?: boolean;
+  /** Un ancrage (id de la partie) quand la page n'en a qu'une : « #debut-des-travaux » y mène, sous l'en-tête. */
+  ancre?: string;
+}) {
   const router = useRouter();
   const montrer = useMessage();
   const aujourdhui = todayZurich();
@@ -114,7 +127,7 @@ export function DebutDesTravauxBloc({ kind, id, vu, titre = false }: { kind: Sor
       router.refresh();
     });
   return (
-    <div className={titre ? "flex flex-col gap-2.5 border-t border-filet px-[18px] pt-3 pb-3" : "flex flex-col gap-2.5 px-[18px] pb-3"} data-debut-travaux={kind}>
+    <div id={ancre} className={titre ? "flex scroll-mt-20 flex-col gap-2.5 border-t border-filet px-[18px] pt-3 pb-3" : "flex scroll-mt-20 flex-col gap-2.5 px-[18px] pb-3"} data-debut-travaux={kind}>
       {titre && <p className="text-second font-bold text-encre-2">Début des travaux</p>}
       {!ouvert ? (
         <>
