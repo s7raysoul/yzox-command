@@ -391,7 +391,12 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
   const phrase = (() => {
     if (devis.status === "processing") return LECTURE_EN_COURS;
     if (devis.status === "error") return `La lecture des plans a échoué : ${devis.echec}.`;
-    if (etat === "signe") return devis.acceptedAt ? `Signé le ${longDate(devis.acceptedAt)}${devis.acceptedName ? ` par ${devis.acceptedName}` : ""}.` : "Noté signé.";
+    if (etat === "signe")
+      return devis.acceptedAt
+        ? `Signé le ${longDate(devis.acceptedAt)}${devis.acceptedName ? ` par ${devis.acceptedName}` : ""}.`
+        : devis.signePapierLe
+          ? `Signé sur papier le ${longDate(devis.signePapierLe)}.`
+          : "Noté signé.";
     if (etat === "perdu") return phrasePerdu(Boolean(devis.sentAt), devis.raisonPerte);
     // La voie de l'envoi en suspens dite avec le mot des listes ; la phrase entière et ses réponses sont dans le bandeau.
     if (envoi.enSuspens) return `${motEnvoiAConfirmer(envoi.enSuspens.canal)} : ${envoi.enSuspens.etat === "en_cours" ? "en route, rien ne change d'ici là." : "répondez ci-dessous."}`;
@@ -779,7 +784,8 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
           {(etat === "a_finir" || etat === "envoye" || etat === "a_relancer") && !envoi.enSuspens && (
             <Option icone={Archive} titre="Abandonner ce devis" detail="Il sera classé perdu ; « Annuler » le remet" onClick={() => setPanneau("abandon")} />
           )}
-          {!devis.acceptedAt && <Option icone={Trash2} titre="Supprimer ce devis" detail="Il disparaît, avec son suivi" className="text-erreur" onClick={() => setPanneau("supprimer")} />}
+          {/* Un devis signé, en ligne, sur papier ou noté gagné, ne se supprime pas (le serveur le refuse) : on en fait une copie. */}
+          {etat !== "signe" && !devis.acceptedAt && <Option icone={Trash2} titre="Supprimer ce devis" detail="Il disparaît, avec son suivi" className="text-erreur" onClick={() => setPanneau("supprimer")} />}
         </div>
       </Panneau>
 

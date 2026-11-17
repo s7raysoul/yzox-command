@@ -169,3 +169,18 @@ test("un devis vide ou qui n'a que des options : la barre propose « Ajouter un 
   assert.match(ecran, /if \(sansPoste\)\n\s*return \(\n\s*<Bouton icone=\{Plus\} onClick=\{ajouter\}[^>]*>\n\s*Ajouter un poste/);
   assert.match(ecran, /Seulement des options : ajoutez un poste au devis de base pour pouvoir l'envoyer\./);
 });
+
+test("signé sur papier : « Signé sur papier le … », verrouillé, « En faire une copie », jamais « Supprimer » ; les refus du serveur s'affichent", () => {
+  const suivi = readFileSync(fileURLToPath(new URL("./suivi.tsx", import.meta.url)), "utf8");
+  const page = readFileSync(fileURLToPath(new URL("./page.tsx", import.meta.url)), "utf8");
+  assert.match(page, /signePapierLe: q\.signed_on_paper_on/);
+  assert.match(ecran, /`Signé sur papier le \$\{longDate\(devis\.signePapierLe\)\}\.`/);
+  // Verrouillé comme tout devis signé (outcome « gagne » : etat « signe »), copie dans la barre, pas de suppression.
+  assert.match(ecran, /const verrouille = etat === "signe"/);
+  assert.match(ecran, /if \(etat === "signe"\) \{\n\s*return \(\n\s*<Bouton variante="secondaire" icone=\{Copy\}[^>]*>\n\s*En faire une copie/);
+  assert.match(ecran, /\{etat !== "signe" && !devis\.acceptedAt && <Option icone=\{Trash2\} titre="Supprimer ce devis"/);
+  // Le refus en clair du serveur (pas prêt, date future ou avant le devis, déjà signé) reste dans la feuille.
+  assert.match(suivi, /if \(r\.error\) return setErreur\(r\.error\);\n\s*onFermer\(\);/);
+  assert.match(suivi, /min=\{devis\.creeLe\} max=\{aujourdhui\}/);
+  assert.match(suivi, /noterLeSuivi\(devis\.id, patch\)/);
+});

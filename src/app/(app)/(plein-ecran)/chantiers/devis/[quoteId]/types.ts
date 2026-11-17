@@ -53,6 +53,10 @@ export type DevisServeur = {
   nextActionOn: string | null;
   acceptUntil: string | null;
   viewCount: number;
+  /** Signé sur papier (« Il l'a déjà signé sur le papier ») : le jour, AAAA-MM-JJ ; sinon null. */
+  signePapierLe: string | null;
+  /** Le jour de création du devis (AAAA-MM-JJ, heure suisse) : une signature sur papier ne peut pas être avant. */
+  creeLe: string;
   /** Combien de fois le client a téléchargé le PDF (lien du client). */
   pdfTelecharge: number;
   /** Le lieu des travaux pour la vue aérienne du client : le projet lié, l'adresse localisée (montrée ou non), ou rien. */

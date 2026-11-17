@@ -65,7 +65,7 @@ export function PanneauSignePapier({ ouvert, onFermer, devis, totalHT, apres }: 
       }
     >
       <div className="flex flex-col gap-3.5">
-        <Champ label="Signé le" type="date" value={date} max={aujourdhui} onChange={(e) => setDate(e.target.value)} />
+        <Champ label="Signé le" type="date" value={date} min={devis.creeLe} max={aujourdhui} onChange={(e) => setDate(e.target.value)} aide="Pas dans le futur, ni avant la création du devis." />
         <Champ
           label="Montant final hors TVA (s'il a changé)"
           inputMode="decimal"
