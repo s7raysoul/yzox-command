@@ -114,10 +114,11 @@ type Frame = { width: number; height: number };
 type Point = { east: number; north: number };
 
 /**
- * La parcelle, centrée sur le point publié, tient-elle dans le cadre à ce zoom avec 20 % de marge (de la photo autour du contour) ? Le
- * dessin est centré sur le point publié : c'est l'écart au point, de part et d'autre, qui doit tenir.
+ * La parcelle, centrée sur le point publié, tient-elle dans le cadre à ce zoom avec 20 % de marge (de la photo autour du
+ * contour) ? Le dessin est centré sur le point publié : c'est l'écart au point, de part et d'autre, qui doit tenir. Sert au
+ * choix du zoom (parcelZoom) ; exportée pour que les tests vérifient le cadrage de chaque mise en page.
  */
-function fitsAt(rings: [number, number][][], frame: Frame, center: Point, zoom: number) {
+export function parcelTient(rings: [number, number][][], frame: Frame, center: Point, zoom: number) {
   const points = rings.flat();
   if (points.length === 0) return true;
   const scale = metersPerPixel(zoom, lv95ToWgs84(center.east, center.north)?.lat ?? 46.5);
@@ -128,6 +129,6 @@ function fitsAt(rings: [number, number][][], frame: Frame, center: Point, zoom: 
 
 /** Zoom de la vue aérienne et du dessin : 18 (décision), sinon 17 puis 16 si l'encombrement plus 20 % ne tient pas dans le cadre au zoom 18. */
 export function parcelZoom(rings: [number, number][][], frame: Frame, center: Point): 16 | 17 | 18 {
-  for (const zoom of [18, 17] as const) if (fitsAt(rings, frame, center, zoom)) return zoom;
+  for (const zoom of [18, 17] as const) if (parcelTient(rings, frame, center, zoom)) return zoom;
   return 16;
 }
