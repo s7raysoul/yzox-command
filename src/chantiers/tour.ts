@@ -192,12 +192,14 @@ export function lettresAnnoncees(sorte: SorteTour, o: { choisie: string | null; 
 }
 
 /**
- * Les trois boutons de chaque carte (décision du patron, 17.11.2026) : Oui, Non, Passer (qui n'écrit rien) ; « Revoir à une
- * date » (l'ancien « Plus tard ») en lien discret sous les boutons, seulement quand une date de report existe.
+ * Les trois boutons de chaque carte (décision du patron, 17.11.2026) : Oui, Non, Passer (qui n'écrit rien) ; « Plus tard » en
+ * lien discret sous les boutons, seulement quand une date de report existe. Un seul mot par geste, partout (contrôle
+ * d'ensemble, G4) : « Non, écarter » pour un appel d'offres comme pour une enquête, « Plus tard » comme sur la page d'un
+ * chantier.
  */
 export function boutonsDuTour(sorte: SorteTour, plusTardPossible: boolean): { oui: string; non: string; passer: string; revoir: string | null } {
-  const revoir = plusTardPossible ? "Revoir à une date" : null;
-  if (sorte === "offre") return { oui: "Oui, préparer l'offre", non: "Pas pour nous", passer: "Passer", revoir };
+  const revoir = plusTardPossible ? "Plus tard" : null;
+  if (sorte === "offre") return { oui: "Oui, préparer l'offre", non: "Non, écarter", passer: "Passer", revoir };
   return { oui: "Oui, le garder", non: "Non, écarter", passer: "Passer", revoir };
 }
 
@@ -498,7 +500,7 @@ export function appuiPermisDansLeTour(carteDepuis: number, maintenant: number): 
   return maintenant - carteDepuis >= PAUSE_ENTRE_CARTES_MS;
 }
 
-/** Le geste qui s'enregistre dit « Enregistrement… » (garde : le oui ; ecarte : le non ; plus_tard : « Revoir à une date »). */
+/** Le geste qui s'enregistre dit « Enregistrement… » (garde : le oui ; ecarte : le non ; plus_tard : « Plus tard »). */
 export function boutonEnCours(decision: "garde" | "ecarte" | "plus_tard" | null | undefined): "oui" | "non" | "revoir" | null {
   return decision === "garde" ? "oui" : decision === "ecarte" ? "non" : decision === "plus_tard" ? "revoir" : null;
 }

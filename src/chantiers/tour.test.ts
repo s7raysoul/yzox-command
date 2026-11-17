@@ -162,9 +162,9 @@ test("tour : la carte, la question et les boutons, comme la maquette", () => {
   assert.equal(questionDuTour("offre", { choisie: "Chauffage", cochees: "" }), "On prépare l'offre pour Chauffage ?");
   assert.equal(questionDuTour("chantier", { choisie: null, cochees: "Chauffage et Charpente" }), "On le garde pour Chauffage et Charpente ?");
   assert.equal(questionDuTour("chantier", { choisie: null, cochees: "" }), "On le garde ?");
-  // « Passer » partout (décision du patron) ; « Revoir à une date » seulement quand une date existe.
-  assert.deepEqual(boutonsDuTour("offre", true), { oui: "Oui, préparer l'offre", non: "Pas pour nous", passer: "Passer", revoir: "Revoir à une date" });
-  assert.deepEqual(boutonsDuTour("chantier", true), { oui: "Oui, le garder", non: "Non, écarter", passer: "Passer", revoir: "Revoir à une date" });
+  // « Passer » partout (décision du patron) ; « Plus tard » seulement quand une date existe. Un seul mot par geste (G4).
+  assert.deepEqual(boutonsDuTour("offre", true), { oui: "Oui, préparer l'offre", non: "Non, écarter", passer: "Passer", revoir: "Plus tard" });
+  assert.deepEqual(boutonsDuTour("chantier", true), { oui: "Oui, le garder", non: "Non, écarter", passer: "Passer", revoir: "Plus tard" });
   assert.deepEqual(boutonsDuTour("chantier", false), { oui: "Oui, le garder", non: "Non, écarter", passer: "Passer", revoir: null });
 });
 

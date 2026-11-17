@@ -50,6 +50,14 @@ Tenus par des tests (`src/garde-fous.test.ts`, `src/kit/kit.test.ts`) :
 - « **Fin d'enquête aujourd'hui** », jamais « Ferme » seul.
 - « **Délai d'offre** », jamais « Remise des offres » ; le passé se dit avec l'échelle du temps, jamais « Dépassé ».
 - « **Plus tard** », « après la fin d'enquête » ; jamais « Offres à rendre », « Reporter les », « après l'enquête ».
+- **Un seul mot par geste**, partout (écrans, panneaux, messages) : « **Écarter** », jamais « Pas pour nous » ; « **Plus
+  tard** », jamais « Revoir à une date », « Plutôt le revoir », « Reportée au » (la décision d'une entreprise se lit « Plus
+  tard, jusqu'au 3 décembre »). Une question fermée du tour garde « Oui… / Non… » (« Non, écarter »), le geste porte le même
+  mot (`src/garde-fous.test.ts`, « un seul mot par geste »).
+- « **Mis de côté** » (rangés d'un coup avec d'autres) n'est pas « Plus tard » (mis à plus tard un par un) : le panneau
+  « Autres listes » dit sous chaque liste ce qu'elle contient (`AUTRES_LISTES`, `src/chantiers/chantiers.ts`).
+- Le panneau **« Écarter »** est le même partout (tour, liste, accueil, page d'un chantier) : les raisons en deux colonnes
+  d'abord, « pour qui » replié derrière « Modifier pour qui », « Plus tard » sous les raisons (`_decisions/mode-tour.test.ts`).
 - Le nom de l'application, **Erigo**, n'est écrit qu'une fois (`src/brand/nom.ts`), recopié seulement par `public/sw.js` ;
   « Yzox » n'apparaît jamais à l'écran ; il ne reste que dans des clés techniques (cookies, clés du navigateur,
   identifiants du calendrier), listées dans `YZOX_PERMIS` (`src/kit/kit.test.ts`).

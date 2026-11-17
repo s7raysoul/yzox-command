@@ -321,7 +321,7 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
           </div>
           <AutresListesTelephone
             forme="pastille"
-            autres={autres.map((l) => ({ code: l.code, titre: l.titre, nombre: l.nombre, href: lienListe({ liste: l.code }, lien) }))}
+            autres={autres.map((l) => ({ code: l.code, titre: l.titre, nombre: l.nombre, href: lienListe({ liste: l.code }, lien), detail: l.explication }))}
             choisie={autre}
           />
         </header>

@@ -62,7 +62,7 @@ export const AUTRES_LISTES: readonly {
   {
     code: "plus_tard",
     titre: "Plus tard",
-    explication: "Reportés : chacun revient à trier le jour choisi.",
+    explication: "Mis à plus tard un par un : chacun revient à trier le jour choisi.",
     vide: "Rien n'est reporté. « Plus tard », au moment de trier, range un chantier ici.",
     reprendre: true,
     toujours: true,
@@ -70,7 +70,7 @@ export const AUTRES_LISTES: readonly {
   {
     code: "mis_de_cote",
     titre: "Mis de côté",
-    explication: "Mis de côté d'un coup, avec d'autres : ceux sans personne à qui écrire reviendront à trier plus tard ; ceux d'un autre métier sont écartés.",
+    explication: "Rangés d'un coup avec d'autres, sans décision un par un : ceux sans personne à qui écrire reviendront à trier plus tard ; ceux d'un autre métier sont écartés.",
     vide: "Rien n'est mis de côté. « Mettre de côté », sous les chantiers à trier, range ici ceux qui ne demandent pas de décision un par un.",
     reprendre: true,
     toujours: true,

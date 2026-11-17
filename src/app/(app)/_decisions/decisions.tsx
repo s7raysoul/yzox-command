@@ -751,7 +751,7 @@ export function Decisions({
       texte: `${nomDe(ligne)} : à revoir ${quand}, ${pourMessage(entrepriseChoisie ?? (ids.length < connues.size ? noms(ids) : null), connues.size)}`,
       ecrire: () => snoozeProject(projectId, choix, ids, optionsGeste(ligne, ids)),
       motsAttendus: ["Plus tard"],
-      geste: `Reporter ${nomDe(ligne)}`,
+      geste: `Plus tard pour ${nomDe(ligne)}`,
     });
   }
 
@@ -889,7 +889,7 @@ export function Decisions({
             d'un chantier ont leur propre bouton, sous le pouce : il n'est pas répété ici. */}
         {plusTardPossibleIci && !modeTour && aEcarter?.liste !== "page" && (
           <Bouton variante="secondaire" large icone={History} className="mt-3" disabled={(aEcarter?.coches.length ?? 0) === 0} onClick={() => setAEcarter((a) => (a ? { ...a, vue: "plus_tard" } : a))}>
-            Plutôt le revoir plus tard
+            Plus tard
           </Bouton>
         )}
       </Panneau>
@@ -897,7 +897,7 @@ export function Decisions({
       <Panneau
         ouvert={Boolean(aEcarter && aEcarter.vue === "plus_tard")}
         onFermer={() => setAEcarter(null)}
-        titre={l ? `Revoir ${nomDe(l)} quand ?` : "Revoir quand ?"}
+        titre={l ? `Plus tard : revoir ${nomDe(l)} quand ?` : "Plus tard : revoir quand ?"}
         intro={`${pourQuiEcart} : il revient dans « À trier » ce jour-là.${avisPartage}`}
       >
         <div className="flex flex-col gap-1">
@@ -994,7 +994,7 @@ export function Decisions({
 export const CHANGER_MAX_MS = 10 * 60_000;
 
 /** Le mot du geste dans le message d'un geste sans écraser. */
-const MOT_GESTE: Record<Decision, "Gardé" | "Écarté" | "Reporté"> = { garde: "Gardé", ecarte: "Écarté", plus_tard: "Reporté" };
+const MOT_GESTE: Record<Decision, "Gardé" | "Écarté" | "Plus tard"> = { garde: "Gardé", ecarte: "Écarté", plus_tard: "Plus tard" };
 
 /**
  * Le message d'un « Garder », avec ce qui se passe ensuite (M3) : un appel d'offres attend son offre ; une mise à l'enquête
