@@ -1,3 +1,4 @@
+import { FILTRE_PARTI_OU_DEPOSE } from "@/offers/envoi-gagne";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { addDays } from "@/documents/status";
 import type { Database } from "@/lib/database.types";
@@ -21,7 +22,7 @@ export function lireDebut(day: string | null, today: string): { day: string | nu
 }
 
 /**
- * Écrit (ou efface) la date ; seulement la ligne gagnée d'un envoi (l'entreprise signataire). `remise` (« Annuler » après
+ * Écrit (ou efface) la date ; seulement la ligne gagnée d'un envoi (l'entreprise signataire), parti ou déposé. `remise` (« Annuler » après
  * « Effacer » seulement, la date venant du jeton du serveur) : la date effacée revient telle qu'elle était, même passée,
  * et seulement si aucune autre n'a été posée depuis.
  */
@@ -39,8 +40,8 @@ export async function ecrireDebut(
   const base =
     kind === "devis"
       ? supabase.from("quotes").update({ works_start_on: lu.day }).eq("id", id)
-      : // Envoi : seule la ligne de l'entreprise signataire, gagnée, porte le suivi.
-        supabase.from("offer_drafts").update({ works_start_on: lu.day }).eq("id", id).eq("status", "envoye").eq("group_member", false).eq("outcome", "gagne");
+      : // Envoi : seule la ligne de l'entreprise signataire, gagnée, partie ou déposée, porte le suivi (porteLeDebutDesTravaux).
+        supabase.from("offer_drafts").update({ works_start_on: lu.day }).eq("id", id).or(FILTRE_PARTI_OU_DEPOSE).eq("group_member", false).eq("outcome", "gagne");
   // La remise ne s'écrit que si aucune date n'a été posée depuis l'effacement (dans la même écriture). Les autres écritures
   // de la ligne (consultations du client, lieu relocalisé) n'y changent rien.
   const { data, error } = await (remise ? base.is("works_start_on", null) : base).select("id");
