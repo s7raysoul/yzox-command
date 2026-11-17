@@ -244,3 +244,25 @@ test("un enregistrement en quittant qui échoue : noté dans la session, dit par
   assert.match(ecran, /void enr\.maintenant\(\)\.then\(\(ok\) => \{\n\s*if \(!ok && enr\.aEnregistrer\(\)\) noterLaPerte\(window\.sessionStorage, \{ id: devis\.id, numero: devis\.numero \}\);/);
   assert.match(miseEnPage, /<PerteDite \/>/);
 });
+
+test("moins d'appuis : Entrée passe au champ suivant puis au poste suivant, l'unité suit, l'e-mail s'ouvre droit quand tout est là", () => {
+  const poste = readFileSync(fileURLToPath(new URL("./panneau-poste.tsx", import.meta.url)), "utf8");
+  const envoi = readFileSync(fileURLToPath(new URL("./envoi.tsx", import.meta.url)), "utf8");
+  // Désignation → quantité → prix → poste suivant, au clavier (Maj+Entrée garde le retour à la ligne).
+  assert.match(poste, /if \(e\.key === "Enter" && !e\.shiftKey && !e\.nativeEvent\.isComposing\) \{\n\s*e\.preventDefault\(\);\n\s*setPropositions\(\[\]\);\n\s*quantiteRef\.current\?\.focus\(\);/);
+  assert.match(poste, /if \(poste\.prix\.trim\(\)\) onSuivant\(\);\n\s*else prixRef\.current\?\.focus\(\);/);
+  assert.equal((poste.match(/enterKeyHint="next"/g) ?? []).length, 3);
+  // Un poste neuf reprend l'unité du précédent.
+  assert.match(ecran, /const p = \{ \.\.\.posteVide\(\), unite: dernier\?\.unite \?\? "" \};/);
+  // L'envoi s'ouvre droit sur l'e-mail quand le client a un e-mail valable et que l'envoi est réglé ; « Autre manière » ramène
+  // au choix ; « Envoyer l'e-mail » reste la confirmation, le prix manquant reste demandé avant.
+  assert.match(ecran, /const direct = Boolean\(envoi\.expediteur\) && ESTCOURRIEL\.test\(rempli\.saisi\.a\.trim\(\)\);/);
+  assert.match(ecran, /vueInitiale=\{email\.direct \? "email" : "maniere"\}/);
+  assert.match(envoi, /onAutreManiere=\{vueInitiale === "email" \? \(\) => setVue\("maniere"\) : undefined\}/);
+  assert.match(ecran, /if \(premierSansPrix\(postes\)\) return setPanneau\("prix"\);/);
+  const html = renderToStaticMarkup(
+    createElement(FormulaireEmail, { valeurs: { a: "essai@exemple.ch", objet: "o", message: "m", avance: false }, onChanger: () => {}, signatureAvance: null, jour: "17 novembre 2026", onAutreManiere: () => {} }),
+  );
+  assert.match(html, /Autre manière : un lien, en main propre/);
+  assert.doesNotMatch(rendreEmail(null), /Autre manière/);
+});

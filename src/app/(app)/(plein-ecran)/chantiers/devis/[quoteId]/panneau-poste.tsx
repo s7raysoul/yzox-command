@@ -188,6 +188,15 @@ export function PanneauPoste({
               setFrappe(true);
               onChanger({ designation: e.target.value, depuisBibliotheque: null });
             }}
+            // Entrée passe à la quantité (Maj+Entrée : à la ligne) : un poste se tape d'une traite, sans aller toucher le champ.
+            enterKeyHint="next"
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                setPropositions([]);
+                quantiteRef.current?.focus();
+              }
+            }}
             placeholder="Ce que vous faites : « dépose carrelage », « chape »…"
             className={cn(CHAMP, "min-h-24 py-3 leading-normal [field-sizing:content]")}
           />
@@ -234,7 +243,23 @@ export function PanneauPoste({
             <label htmlFor="poste-quantite" className="mx-1 mb-1.5 block text-second font-semibold text-encre-2">
               Quantité
             </label>
-            <input id="poste-quantite" ref={quantiteRef} inputMode="decimal" value={poste.quantite} onChange={(e) => onChanger({ quantite: e.target.value })} placeholder="20" className={cn(CHAMP, "min-h-13")} />
+            <input
+              id="poste-quantite"
+              ref={quantiteRef}
+              inputMode="decimal"
+              enterKeyHint="next"
+              value={poste.quantite}
+              onChange={(e) => onChanger({ quantite: e.target.value })}
+              onKeyDown={(e) => {
+                // Entrée : au prix ; s'il vient de la bibliothèque, déjà rempli, droit au poste suivant.
+                if (e.key !== "Enter") return;
+                e.preventDefault();
+                if (poste.prix.trim()) onSuivant();
+                else prixRef.current?.focus();
+              }}
+              placeholder="20"
+              className={cn(CHAMP, "min-h-13")}
+            />
           </div>
           <div>
             <label htmlFor="poste-prix" className="mx-1 mb-1.5 block text-second font-semibold text-encre-2">
@@ -246,6 +271,13 @@ export function PanneauPoste({
               inputMode="decimal"
               value={poste.prix}
               onChange={(e) => onChanger({ prix: e.target.value, depuisBibliotheque: null })}
+              enterKeyHint="next"
+              onKeyDown={(e) => {
+                // Entrée : le poste suivant (ou un nouveau), comme le bouton du bas.
+                if (e.key !== "Enter") return;
+                e.preventDefault();
+                onSuivant();
+              }}
               placeholder="Prix"
               className={cn(CHAMP, "min-h-13", !poste.prix.trim() && !poste.option && "border-presse-point")}
             />

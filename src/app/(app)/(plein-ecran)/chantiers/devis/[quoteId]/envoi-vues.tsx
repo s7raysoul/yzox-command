@@ -68,6 +68,7 @@ export function FormulaireEmail({
   signatureAvance,
   jour,
   avis = null,
+  onAutreManiere,
 }: {
   valeurs: ChampsDeLEmail;
   onChanger: (patch: Partial<ChampsDeLEmail>) => void;
@@ -75,11 +76,18 @@ export function FormulaireEmail({
   jour: string | null;
   /** Dit en tête quand le message proposé a dû être refait (montant changé). */
   avis?: string | null;
+  /** Ouvert droit sur l'e-mail : revenir au choix de la manière (lien à partager, main propre, voir comme le client). */
+  onAutreManiere?: () => void;
 }) {
   const valable = ESTCOURRIEL.test(valeurs.a.trim());
   return (
     <div className="flex flex-col gap-3.5">
       {avis && <p className="rounded-tuile bg-presse-fond px-4 py-3 text-courant font-semibold text-presse">{avis}</p>}
+      {onAutreManiere && (
+        <button type="button" onClick={onAutreManiere} className="-my-1 inline-flex min-h-11 items-center self-start text-second font-bold text-action-texte underline">
+          Autre manière : un lien, en main propre
+        </button>
+      )}
       <Champ label="À" type="email" inputMode="email" value={valeurs.a} onChange={(e) => onChanger({ a: e.target.value })} placeholder="L'e-mail du client" erreur={valeurs.a.trim() && !valable ? "Cet e-mail n'est pas valable." : null} />
       <Champ label="Objet" value={valeurs.objet} maxLength={200} onChange={(e) => onChanger({ objet: e.target.value })} />
       <ZoneTexte label="Message" value={valeurs.message} onChange={(e) => onChanger({ message: e.target.value })} aide="« [lien d'acceptation] » devient le lien personnel du client au moment de l'envoi." className="[&_textarea]:min-h-56" />

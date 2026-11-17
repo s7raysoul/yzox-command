@@ -188,6 +188,7 @@ export function PanneauEnvoi({
             onSaisie({ a: patch.a ?? a, objet: patch.objet ?? objet, message: patch.message ?? message });
           }}
           avis={avisEmail}
+          onAutreManiere={vueInitiale === "email" ? () => setVue("maniere") : undefined}
           signatureAvance={envoi.signatureAvance}
           jour={aujourdhui}
         />

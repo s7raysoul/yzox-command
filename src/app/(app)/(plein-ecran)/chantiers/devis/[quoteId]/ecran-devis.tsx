@@ -4,6 +4,7 @@ import { Archive, Check, FileSignature, FileUp, PenLine, ChevronRight, CircleAle
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { copierLeDevis, ignorerLaQuestion, preparerLaRelance, proposerLEnvoi, repondreALaQuestion } from "@/app/(app)/_devis/actions";
+import { ESTCOURRIEL } from "./envoi-vues";
 import { CarteQuestions, titreQuestions, VueQuestions } from "./questions-vue";
 import { auReseau } from "@/lib/au-reseau";
 import { noterLaPerte } from "@/app/(app)/_devis/perte";
@@ -104,7 +105,7 @@ export function EcranDevis({
   const abandon = useAbandon(devis);
   // L'e-mail proposé à la dernière ouverture du panneau d'envoi, et ce que le patron y a tapé (relecture B2).
   const memoireEmail = useRef<{ propose: Proposition; saisi: SaisieEmail } | null>(null);
-  const [email, setEmail] = useState<{ saisi: SaisieEmail; avis: string | null; ouverture: number } | null>(null);
+  const [email, setEmail] = useState<{ saisi: SaisieEmail; avis: string | null; ouverture: number; direct: boolean } | null>(null);
   const [refusRelance, setRefusRelance] = useState<{ texte: string; telephone: string | null } | null>(null);
   const [raison, setRaison] = useState<string | null>(null);
   // Un devis parti : la première correction demande d'abord (choix 2 A du patron) ; la réponse vaut pour la page ouverte.
@@ -272,7 +273,9 @@ export function EcranDevis({
       // Un poste neuf encore vide n'en appelle pas un autre : on y retourne (jamais une pile de postes vides).
       const vide = etatRef.current.postes.find((p) => p.origin === null && !p.designation.trim() && !p.quantite.trim() && !p.prix.trim());
       if (vide) return setOuvert({ cle: vide.cle, prix: false });
-      const p = posteVide();
+      // Le poste neuf reprend l'unité du dernier poste (souvent la même d'un poste à l'autre) : un appui de moins.
+      const dernier = etatRef.current.postes.at(-1);
+      const p = { ...posteVide(), unite: dernier?.unite ?? "" };
       setPostes((liste) => [...liste, p]);
       setOuvert({ cle: p.cle, prix: false });
     });
@@ -414,7 +417,10 @@ export function EcranDevis({
         const nouveau = depuisLaProposition(r.proposition);
         const rempli = remplirLEmail(memoireEmail.current, nouveau);
         memoireEmail.current = { propose: nouveau, saisi: rempli.saisi };
-        setEmail((avant) => ({ ...rempli, ouverture: (avant?.ouverture ?? 0) + 1 }));
+        // Le client a un e-mail valable et l'envoi est réglé : le panneau s'ouvre droit sur l'e-mail (un appui de moins), avec
+        // « Autre manière » pour le lien ou la main propre. « Envoyer l'e-mail » reste la confirmation.
+        const direct = Boolean(envoi.expediteur) && ESTCOURRIEL.test(rempli.saisi.a.trim());
+        setEmail((avant) => ({ ...rempli, ouverture: (avant?.ouverture ?? 0) + 1, direct }));
         setPanneau("envoi");
       });
     });
@@ -887,6 +893,7 @@ export function EcranDevis({
         <PanneauEnvoi
           // Remonté à chaque ouverture : il part de l'e-mail du moment, jamais de celui du chargement de la page.
           key={email.ouverture}
+          vueInitiale={email.direct ? "email" : "maniere"}
           ouvert={panneau === "envoi"}
           onFermer={() => setPanneau(null)}
           devis={devis}
