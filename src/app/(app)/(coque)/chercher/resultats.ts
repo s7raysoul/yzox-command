@@ -1,4 +1,5 @@
 import type { Famille, ResultatRecherche } from "@/chantiers/lecture";
+import { lienDuDevis } from "@/quotes/lien-du-devis";
 
 // Chercher (lot 7a) : ce que l'écran fait des résultats de la recherche générale (recherche_generale avec p_companies,
 // src/chantiers/lecture-recherche.ts). Module pur : les textes, les liens, et les nombres que la base rend (le total de chaque
@@ -77,7 +78,7 @@ export function lienResultat(r: Pick<ResultatRecherche, "famille" | "id" | "proj
     case "architecte":
       return `/architectes/${r.id}`;
     case "client":
-      return entrepriseDuDevis ? `/entreprises/${entrepriseDuDevis}/devis/${r.id}` : null;
+      return entrepriseDuDevis ? lienDuDevis(r.id, "recherche") : null;
     case "lettre": {
       if (!r.projectId) return null;
       const entreprise = r.entreprises.length === 1 ? r.entreprises[0] : null;
@@ -86,7 +87,7 @@ export function lienResultat(r: Pick<ResultatRecherche, "famille" | "id" | "proj
       return `/chantiers/${r.projectId}?depuis=recherche`;
     }
     case "devis":
-      return r.entreprises[0] ? `/entreprises/${r.entreprises[0]}/devis/${r.id}` : null;
+      return r.entreprises[0] ? lienDuDevis(r.id, "recherche") : null;
   }
 }
 

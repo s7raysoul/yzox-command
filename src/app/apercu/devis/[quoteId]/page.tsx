@@ -14,6 +14,7 @@ import { resolveQuoteSite } from "@/quotes/site";
 import { ClientSpace, vitrineStyle } from "@/app/devis/accepter/[token]/client-space";
 import { containerClass } from "@/app/devis/accepter/[token]/sections";
 import { teteClient, VIEWPORT_CLIENT } from "@/app/devis/tete-client";
+import { lienDuDevis } from "@/quotes/lien-du-devis";
 
 // « Voir comme le client » : l'espace client du devis tel qu'il partirait maintenant, hors du cadre de l'application.
 // Réservé à l'équipe (session exigée par le proxy, revérifiée ici) ; aucune consultation comptée. Seule écriture : la
@@ -64,7 +65,7 @@ export default async function QuotePreviewPage({ params }: { params: Promise<{ q
               </span>
             </span>
           </p>
-          <ButtonLink href={`/entreprises/${companyId}/devis/${quoteId}`} size="sm" icon={<ChevronLeft aria-hidden />}>
+          <ButtonLink href={lienDuDevis(quoteId)} size="sm" icon={<ChevronLeft aria-hidden />}>
             Revenir au devis
           </ButtonLink>
         </div>

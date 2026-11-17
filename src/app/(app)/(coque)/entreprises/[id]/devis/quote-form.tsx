@@ -11,7 +11,7 @@ import { storageName } from "@/lib/storage-name";
 import { createClient } from "@/lib/supabase/client";
 import { isEmail } from "@/lib/validation";
 import type { QuoteCompanyChoice } from "@/quotes/companies";
-import { MAX_PLAN_BYTES, MAX_PLANS, MAX_PLANS_BYTES, MAX_QUOTE_COMPANIES, PLAN_EXTENSIONS, planFolder } from "@/quotes/limits";
+import { MAX_PLAN_BYTES, MAX_PLANS, MAX_PLANS_BYTES, MAX_QUOTE_COMPANIES, PLAN_EXTENSIONS, pageApresCreation, planFolder } from "@/quotes/limits";
 import type { QuotePrefill } from "@/quotes/prefill";
 import { retirerLesPlansRates } from "@/app/(app)/_devis/actions";
 import { startQuotes } from "../../../jobs-actions";
@@ -206,8 +206,8 @@ export function QuoteForm({
       if (result.publishedPlanUnavailable) setAttach(false);
       return setError(result.error ?? "Création du devis impossible. Réessayez.");
     }
-    // Plusieurs devis : la page du premier liste les autres (« Devis liés »).
-    router.push(`/entreprises/${selected[0]}/devis/${result.quoteIds[0]}`);
+    // La nouvelle page du devis (lienDuDevis), qui suit la lecture des plans jusqu'à la fin ; plusieurs devis : le premier.
+    router.push(pageApresCreation(result.quoteIds));
   }
 
   return (

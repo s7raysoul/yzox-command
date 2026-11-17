@@ -42,6 +42,7 @@ import { EnvoiEnSuspens } from "./envoi-en-suspens";
 import { QuoteEditor, type EditorPosition } from "./quote-editor";
 import { CopyShareLink } from "./send-quote-dialog";
 import type { QuoteSiteRowData } from "./site-row";
+import { lienDuDevis } from "@/quotes/lien-du-devis";
 
 type PlanReport = { name: string; size?: number; note?: string };
 
@@ -495,7 +496,7 @@ export default async function QuotePage({
           <ul className={cn(listClass, "border-t border-line")}>
             {linked.map((q) => (
               <li key={q.id}>
-                <Link href={`/entreprises/${q.company_id}/devis/${q.id}`} className={rowClass}>
+                <Link href={lienDuDevis(q.id)} className={rowClass}>
                   <div className="min-w-0 flex-1">
                     <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
                       <p className="min-w-0 font-medium break-words text-fg">{q.name}</p>
