@@ -2,9 +2,10 @@
 
 import { revalidatePath } from "next/cache";
 import { getEntreprisesActives } from "@/companies/choix-serveur";
-import { annulerLesEcarts, ecarterLesMalNotes } from "@/chantiers/lecture-tour";
+import { annulerLesEcarts, ecarterLesMalNotes, lireTourDuJour, TOUR_DECALAGE_MAX, type LigneDuTour } from "@/chantiers/lecture-tour";
 import { requireUser } from "@/lib/auth";
 import { UUID_RE } from "@/lib/validation";
+import { LIGNES_DU_TOUR } from "./tour-du-jour";
 
 // « Faire le tour » (lot 6) : l'écart en bloc de la carte groupée (les chantiers pressés notés 2 ou moins) et son « Annuler »,
 // par les fonctions de la base (tri_ecarter_mal_notes, tri_annuler_gestes ; lecture-tour.ts). La base écarte exactement la
@@ -45,4 +46,23 @@ export async function annulerEcartsAction(gestes: string[]): Promise<{ n: number
   const r = await annulerLesEcarts(supabase, propres);
   if (!("error" in r)) revalider();
   return r;
+}
+
+/**
+ * La suite du tour (second passage au navigateur, lot 6) : quand toutes les cartes lues à l'ouverture ont été passées
+ * aujourd'hui, les bons suivants, dans l'ordre de la base, à partir du rang donné. Lecture seule. Sans elle, l'écran disait
+ * « Rien de pressé aujourd'hui » alors que 94 chantiers pressaient encore.
+ */
+export async function lireSuiteDuTourAction(entreprise: string | null, decalage: number): Promise<{ lignes: LigneDuTour[] } | { error: string }> {
+  const { supabase } = await requireUser();
+  const choix = await choixVerifie(entreprise);
+  if (choix === false) return { error: "Entreprise inconnue : rechargez la page." };
+  if (!Number.isInteger(decalage) || decalage < 0 || decalage > TOUR_DECALAGE_MAX) return { error: "Lecture impossible : rechargez la page." };
+  try {
+    const lu = await lireTourDuJour(supabase, { entreprises: choix, limite: LIGNES_DU_TOUR, decalage, limiteMalNotes: 0 });
+    return { lignes: lu.lignes };
+  } catch (error) {
+    console.error("Faire le tour : la suite", error);
+    return { error: "La suite du tour n'a pas pu être lue." };
+  }
 }

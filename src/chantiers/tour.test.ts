@@ -14,7 +14,10 @@ import {
   sorteEnClair,
   texteAvancement,
   texteBoutonTour,
+  apresEcartGroupe,
+  TEXTE_GROUPE_PERIME,
   texteFin,
+  texteGroupe,
   traits,
 } from "./tour";
 
@@ -265,3 +268,46 @@ test("tour : composé sans les passées du jour, douze au plus, et ce qui reste 
   assert.equal(pressesAMontrer({ total: 2, encore: ["c00", "c01"], passesDuJour: passees }), 0);
 });
 
+
+// Second passage au navigateur (lot 6) : la liste dépliée de la carte groupée dit comment la replier.
+test("carte groupée : le nombre, pour qui, deux temps au-delà de vingt, la liste qui se replie", () => {
+  const t = texteGroupe(53, { pour: "toutes vos entreprises", montrees: 50 });
+  assert.equal(t.nombre, "53");
+  assert.equal(t.detail, "chantiers pressés notés 2 sur 5 ou moins, pour toutes vos entreprises");
+  assert.equal(t.confirmer, "Confirmer : écarter les 53");
+  assert.equal(t.non, "Les laisser dans la liste");
+  assert.equal(t.liste, "Voir la liste");
+  assert.equal(t.masquer, "Masquer la liste");
+  assert.equal(t.autres, "et 3 autres");
+  const un = texteGroupe(1, { pour: "Chauffage", montrees: 1 });
+  assert.equal(un.confirmer, null);
+  assert.equal(un.masquer, "Le masquer");
+  assert.equal(un.autres, null);
+  assert.equal(texteGroupe(20, { pour: "Chauffage", montrees: 20 }).confirmer, null);
+});
+
+test("carte groupée périmée : rien n'est écrit, la carte se relit, sans « rechargez »", () => {
+  const p = apresEcartGroupe({ error: "La liste a changé : rechargez.", perimee: true }, "toutes vos entreprises");
+  assert.deepEqual(p, { message: null, gestes: [], ecartes: 0, erreur: TEXTE_GROUPE_PERIME, relire: true });
+  assert.ok(!TEXTE_GROUPE_PERIME.includes("rechargez"));
+  const autre = apresEcartGroupe({ error: "Pas de réseau : rien n'a été écarté. Réessayez.", perimee: false }, "Chauffage");
+  assert.equal(autre.erreur, "Pas de réseau : rien n'a été écarté. Réessayez.");
+  assert.equal(autre.relire, false);
+  const ok = apresEcartGroupe({ n: 53, gestes: ["g1"] }, "toutes vos entreprises");
+  assert.equal(ok.message, "53 chantiers écartés pour toutes vos entreprises : notés 2 sur 5 ou moins.");
+  assert.equal(ok.ecartes, 53);
+});
+
+test("fin : l'écart groupé se dit à part, jamais mêlé aux cartes (« 53 décisions prises sur 65 »)", () => {
+  const seul = texteFin({ reste: 5, decidees: 0, passees: 12, presses: 142, aMontrer: 130, malNotesEcartes: 53 });
+  assert.equal(seul.titre, "53 chantiers notés 2 sur 5 ou moins écartés.");
+  assert.equal(seul.reussi, true);
+  assert.equal(seul.continuer, "Continuer : les 12 suivantes");
+  const avec = texteFin({ reste: 5, decidees: 2, passees: 10, presses: 140, aMontrer: 128, malNotesEcartes: 1 });
+  assert.equal(avec.titre, "2 décisions prises sur 12.");
+  assert.equal(avec.texte, "1 chantier noté 2 sur 5 ou moins écarté. Il en reste 140 qui pressent.");
+  // Écart groupé annulé : il ne compte plus ; les chantiers sont de nouveau dans la liste.
+  const annule = texteFin({ reste: 5, decidees: 0, passees: 12, presses: 142, aMontrer: 130, malNotesEcartes: 0, malNotesLaisses: 53 });
+  assert.equal(annule.titre, "Rien n'a été décidé.");
+  assert.equal(annule.texte, "Il en reste 142 qui pressent. 53 chantiers notés 2 sur 5 ou moins restent dans la liste.");
+});

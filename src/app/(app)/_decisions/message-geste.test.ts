@@ -18,5 +18,5 @@ test("message : ailleurs, la règle du kit ; un message sans « Annuler » garde
 });
 
 test("message : « Passer » le dit, et remplace le message d'avant", () => {
-  assert.equal(textePasse("[Essai] Borex"), "[Essai] Borex passé : il reviendra au prochain tour.");
+  assert.equal(textePasse("[Essai] Borex"), "[Essai] Borex passé : il reviendra au tour de demain.");
 });

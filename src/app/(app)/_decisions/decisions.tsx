@@ -879,7 +879,7 @@ export function Decisions({
           </Bouton>
         )}
         <p className="px-1.5 pb-1 text-second font-semibold text-encre-2">{plusTardPossibleIci && !modeTour ? "Ou l'écarter, pour cette raison :" : "Pourquoi l'écarter ?"}</p>
-        <div className="flex flex-col gap-1">
+        <div className="flex flex-col gap-2">
           {RAISONS.filter((r) => !r.offreSeulement || l?.sorte === "appel_offres").map((r) => (
             <Option key={r.value} titre={r.label} disabled={(aEcarter?.coches.length ?? 0) === 0} onClick={() => ecarterPour(r.value)} />
           ))}

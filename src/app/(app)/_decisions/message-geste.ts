@@ -21,5 +21,5 @@ export function optionsDuMessage<T extends OptionsMessage>(options: T | undefine
 
 /** Le message de « Passer » dans le tour : il remplace celui du geste d'avant (et son « Annuler »). */
 export function textePasse(lieu: string): string {
-  return `${lieu} passé : il reviendra au prochain tour.`;
+  return `${lieu} passé : il reviendra au tour de demain.`;
 }

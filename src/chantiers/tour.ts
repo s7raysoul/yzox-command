@@ -187,14 +187,18 @@ export function texteFin(o: {
   const passees = o.passees > 0 ? `${chantiers(o.passees)} ${o.passees > 1 ? "passés : ils reviendront" : "passé : il reviendra"} au tour de demain.` : null;
   const continuer = aMontrer > 0 ? (aMontrer > 1 ? `Continuer : les ${Math.min(aMontrer, CARTES_PAR_TOUR)} suivantes` : "Continuer : la suivante") : null;
   const laisses = o.malNotesLaisses ?? 0;
+  const ecartes = o.malNotesEcartes ?? 0;
   const malNotes = laisses > 0 ? ` ${laisses > 1 ? `${laisses} chantiers notés 2 sur 5 ou moins restent` : "1 chantier noté 2 sur 5 ou moins reste"} dans la liste.` : "";
+  // L'écart groupé se dit à part : « 53 décisions prises sur 65 » mêlait les cartes du tour et la carte groupée.
+  const ecartesEnMots = ecartes > 1 ? `${ecartes} chantiers notés 2 sur 5 ou moins écartés` : "1 chantier noté 2 sur 5 ou moins écarté";
   const texte = (presses > 0 ? `Il en reste ${presses} qui ${presses > 1 ? "pressent" : "presse"}.${aMontrer === 0 ? " Vous les avez passés aujourd'hui." : ""}` : dansLaListe) + malNotes;
   if (o.vide) return { titre: "Rien de pressé aujourd'hui.", texte: dansLaListe, passees: null, reussi: true, continuer: null };
-  const decidees = (o.decidees ?? 0) + (o.malNotesEcartes ?? 0);
-  if (decidees === 0 && o.passees > 0) return { titre: "Rien n'a été décidé.", texte, passees, reussi: false, continuer };
-  if (presses === 0) return { titre: "Le plus pressé est fait.", texte, passees, reussi: true, continuer: null };
+  const decidees = o.decidees ?? 0;
+  if (decidees === 0 && ecartes === 0 && o.passees > 0) return { titre: "Rien n'a été décidé.", texte, passees, reussi: false, continuer };
+  if (presses === 0) return { titre: "Le plus pressé est fait.", texte: ecartes > 0 ? `${ecartesEnMots}. ${texte}` : texte, passees, reussi: true, continuer: null };
+  if (decidees === 0 && ecartes > 0) return { titre: `${ecartesEnMots.charAt(0).toUpperCase()}${ecartesEnMots.slice(1)}.`, texte, passees, reussi: true, continuer };
   const titre = o.passees > 0 ? `${decidees} ${decidees > 1 ? "décisions prises" : "décision prise"} sur ${decidees + o.passees}.` : `${decidees} ${decidees > 1 ? "décisions prises" : "décision prise"}.`;
-  return { titre, texte, passees, reussi: true, continuer };
+  return { titre, texte: ecartes > 0 ? `${ecartesEnMots}. ${texte}` : texte, passees, reussi: true, continuer };
 }
 
 // ——— La carte groupée des mal notés (décision du patron, 17.11.2026) ———
@@ -230,6 +234,7 @@ export function texteGroupe(n: number, o: { pour: string; montrees: number }): {
   confirmer: string | null;
   non: string;
   liste: string;
+  masquer: string;
   autres: string | null;
 } {
   const un = n === 1;
@@ -241,6 +246,7 @@ export function texteGroupe(n: number, o: { pour: string; montrees: number }): {
     confirmer: n > ECART_GROUPE_EN_DEUX_TEMPS ? `Confirmer : écarter les ${n}` : null,
     non: un ? "Le laisser dans la liste" : "Les laisser dans la liste",
     liste: un ? "Le voir" : "Voir la liste",
+    masquer: un ? "Le masquer" : "Masquer la liste",
     autres: n > o.montrees ? `et ${n - o.montrees} ${n - o.montrees > 1 ? "autres" : "autre"}` : null,
   };
 }
@@ -253,9 +259,13 @@ export function apresEcartGroupe(
   r: { n: number; gestes: string[] } | { error: string; perimee: boolean },
   pour: string,
 ): { message: string | null; gestes: string[]; ecartes: number; erreur: string | null; relire: boolean } {
-  if ("error" in r) return { message: null, gestes: [], ecartes: 0, erreur: r.perimee ? `${r.error} La carte se met à jour.` : r.error, relire: r.perimee };
+  // Périmée : la carte se relit d'elle-même ; on dit que rien n'est écrit, sans demander de recharger.
+  if ("error" in r) return { message: null, gestes: [], ecartes: 0, erreur: r.perimee ? TEXTE_GROUPE_PERIME : r.error, relire: r.perimee };
   return { message: messageGroupe(r.n, pour), gestes: r.gestes, ecartes: r.n, erreur: null, relire: false };
 }
+
+/** Carte groupée périmée (une décision prise ailleurs entre la lecture et l'appui) : rien n'est écrit, la carte se relit. */
+export const TEXTE_GROUPE_PERIME = "La liste a changé entre-temps : rien n'a été écarté. La carte est à jour, vérifiez le nombre.";
 
 /** Le message après l'écart de la carte groupée (avec « Annuler »). */
 export function messageGroupe(n: number, pour: string): string {
