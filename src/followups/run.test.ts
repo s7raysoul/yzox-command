@@ -91,7 +91,7 @@ test("lettre : relance écartée, puis une date de relance posée par le patron 
   assert.deepEqual(await candidateIds(c as never, "sans_reponse"), [{ reason: "sans_reponse", draftId: "d1", repriseDe: "f1" }]);
   const m = fauxMatin();
   const r = await avecCle(() => runFollowUps(c as never, m.deps));
-  assert.equal(r.created, 1);
+  assert.equal("created" in r ? r.created : null, 1);
   assert.equal(c.tables.follow_ups.length, 1, "la même ligne, pas une deuxième");
   assert.deepEqual([c.tables.follow_ups[0].status, c.tables.follow_ups[0].subject, c.tables.follow_ups[0].sent_at], ["a_valider", "(Essai) Relance", null]);
   // Le lendemain : elle attend dans À valider, rien de plus.
@@ -129,7 +129,7 @@ test("devis : relance écartée (à la demande ou du matin), puis une date posé
     redigerDevis: (async ({ quote }: { quote: { id: string } }) => (redigees.push(quote.id), { subject: "(Essai) Relance du devis", body: "(Essai) Texte", model: "essai" })) as never,
   };
   const r = await avecCle(() => runFollowUps(c as never, deps));
-  assert.deepEqual([r.created, redigees], [1, ["q1"]]);
+  assert.deepEqual(["created" in r ? r.created : null, redigees], [1, ["q1"]]);
   assert.equal(c.tables.follow_ups.length, 1);
   assert.deepEqual([c.tables.follow_ups[0].status, c.tables.follow_ups[0].reason, c.tables.follow_ups[0].subject], ["a_valider", "a_la_demande", "(Essai) Relance du devis"]);
 
