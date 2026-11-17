@@ -89,8 +89,9 @@ test("« Partir des plans » en un geste : tout est contrôlé avant de créer u
   // La bibliothèque est vérifiée avant d'aller chercher le plan du SITN (rien à effacer après un refus).
   assert.ok(a.indexOf("refusBibliothequeVide(") < a.indexOf("storePublishedPlan("));
   // La lecture : joindreDesPlans (verrou du statut, jamais deux fois les mêmes plans), une copie des plans par entreprise.
-  assert.match(a, /joindreDesPlans\(cree\.quoteId, \{ version: lu\?\.version \?\? 0, folder: copie\.folder, description \}\)/);
-  assert.match(a, /i === 0 \? \{ folder \} : await copierLesPlans\(admin, folder, companyId\)/);
+  // (L'ordre, toutes les copies avant la première lecture, est testé dans sur-plans.test.ts.)
+  assert.match(a, /joindre: \(quoteId, version, dossier\) => joindreDesPlans\(quoteId, \{ version, folder: dossier, description \}\)/);
+  assert.match(a, /copier: \(companyId\) => copierLesPlans\(admin, folder, companyId\)/);
   // La bibliothèque n'est que comptée (jamais écrite), hors des actions.
   assert.doesNotMatch(a, /price_items/);
   const lecture = readFileSync(join(process.cwd(), "src/quotes/lecture-plans.ts"), "utf8");
