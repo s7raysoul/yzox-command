@@ -864,14 +864,29 @@ Ensuite : la vidéo de présentation de l'application (plan, point 2.8), seuleme
 23. **Les scripts pour défaire du 15.11** : 16 scripts sans garde contre une deuxième passe (D) ; l'agent de la base la leur ajoute (à vérifier à la fin). Leurs en-têtes donnent un ordre pour défaire partiel et périmé.
 24. **Le coût « environ 40 fois plus »** d'`ANALYSIS_MODEL` absente (brouillon) n'est vérifiable nulle part : B6 dit seulement que le défaut est Opus 5.5, bien plus cher que Haiku 5.5.
 
-#### F. Le ménage (à compléter)
+#### F. Le ménage
 
-Le ménage n'est pas fini : la première étape est dans `refonte-v4` (code mort retiré, `/tri` devenu une redirection vers Nouveau, anciens mots remplacés). Les étapes suivantes (`Yzox-Command-maquettes/lot-8-menage/inventaire-3.md`, § 7) changeront cette section :
-1. **Ranger les pièces partagées, refaire les liens** (étapes 2 et 3) : aucun effet sur la mise en ligne, sauf les liens de l'e-mail du matin, qui attendent l'accord du patron (A2 point 7).
-2. **Les anciens écrans deviennent des redirections** (étape 4), les adresses restent : `/a-valider` → `/lettres-et-offres` ; `/suivi` → `/chantiers?etape=devis` ; `/gagne/devis/:id` et `/entreprises/:id/devis/:quoteId` → `/chantiers/devis/:id` (les alertes « devis accepté » et les anciens e-mails y mènent) ; `/entreprises/:id/devis` → Chantiers › Devis ; `/devis/nouveau` → `/chantiers/devis/nouveau` (garder la règle du filtre d'entrée qui en fait une page de l'équipe) ; `/entreprises/feuille` → la carte de l'entreprise ; l'ancien éditeur → la lettre ou l'offre ; `/projets/:id` sans exception ; `/projets/:id/contact` → le chantier, **seulement après que le patron a traité la lettre d'Ormont-Dessus** (A3 point 1) ; `/gagne/envoi/…` : son remplaçant est entré (`debut-travaux-lettre`, dans `2d76476`) ; **vérifier à l'écran** que le début des travaux d'une lettre ou d'une offre gagnée sans devis se fixe ailleurs que dans `/gagne/envoi/…` avant d'en faire une redirection. **À compléter** : la liste exacte des redirections, et un contrôle par adresse en C1.
-3. **Ce qui devient mort, l'ancien kit, `globals.css`** (étapes 5 à 7) : rien à faire à la mise en ligne ; le bloc `.vitrine` reste figé.
-4. **La base** (étape 8), **en dernier et seulement avec le « mets en ligne »** : une migration qui retire `decide_liasse`, `tri_gestes_du_jour`, `undo_liasse`, `tri_visas_du_jour`, la vue `triage_classee` (et `tri_mettre_de_cote` si plus rien ne l'appelle), et ferme l'écriture directe sur `project_triage` ; aucune donnée supprimée. **Elle ne part qu'après la publication du code de la v4** (la v3.5.1 appelle `decide_liasse` et `undo_liasse`, et écrit `project_triage` directement), et seulement quand le code de la v4 ne les appelle plus (le 17.11.2026, `src/triage/gestes-du-jour.ts` lit encore `tri_gestes_du_jour`). **À compléter** : son nom, sa ligne en B3 (après le code, en B4 point 5), son script pour défaire (le premier de D), ses contrôles.
-5. **Les documents** (étape 9) : `docs/design.md`, `docs/plan.md`, et ce document (E point 22).
+**Le ménage du code est fini** (étapes 1 à 9 de `Yzox-Command-maquettes/lot-8-menage/inventaire-3.md`, dans `6d5bcce0`). **Reste la migration de ménage de la base**, pas encore écrite, qui part **en dernier, après le code de la v4, et seulement avec le « mets en ligne »**.
+
+**Ce qui est parti** :
+- les anciens écrans : chaque ancienne adresse est devenue une page qui ne fait que renvoyer au nouvel écran, **après le filtre d'entrée** (`src/proxy.ts`), selon les règles de `src/lib/renvois.ts` : `/tri`, `/tri/courrier`, `/a-valider`, `/suivi`, `/projets`, `/projets/{id}`, `/projets/{id}/offre/{entreprise}`, `/gagne/devis/{id}`, `/gagne/envoi/{id}`, `/entreprises/{id}/devis`, `/entreprises/{id}/devis/{devis}`, `/devis/nouveau`, `/entreprises/feuille` (où chacune mène : C1 point 6.8). Une ancienne adresse mène toujours quelque part, même avec un identifiant inconnu ou abîmé (jamais une erreur) : les e-mails du matin déjà envoyés, les alertes reçues et le calendrier abonné en ont ;
+- **plus aucun renvoi dans `next.config.ts`** : ceux-là passaient avant le filtre d'entrée, donc aussi sur l'adresse des devis d'un client, où ils auraient montré l'outil. Sur l'adresse des devis d'un client, une ancienne adresse de l'outil rend la page neutre (G) ;
+- les pièces mortes, l'ancien kit (seul reste ce que lit l'espace client), les jetons inutiles de `globals.css` (le bloc `.vitrine` figé, inchangé), les anciens mots ; les liens de l'e-mail et de l'alerte du matin vers les nouveaux écrans (leurs mots : A2 point 12) ; `docs/design.md` et le plan.
+
+**Ce qui reste exprès** : **la lettre commune**, `/projets/{id}/contact`, et son écran. La nouvelle interface n'en a pas ; la seule en production est celle d'**Ormont-Dessus** (VD), « prête » depuis le 06.11.2026, que **le patron traite lui-même avant la bascule** (A2 point 11, A3 point 1). **À lui rappeler au « mets en ligne ».** Une fois traitée, plus aucun message commun ne reste ouvert (A5 point 4) ; l'écran pourra devenir un renvoi vers la page du chantier dans une version suivante.
+
+**La migration de ménage de la base** (à écrire ; sa place : B4 point 5, la ligne 0 de D) :
+- **Ce qu'elle fera** : retirer `decide_liasse`, `tri_gestes_du_jour`, `undo_liasse`, `tri_visas_du_jour`, `tri_mettre_de_cote` et la vue `triage_classee` ; fermer les écritures directes sur `project_triage` et `triage_visas` (seules les fonctions du Tri y écrivent) ; aucune donnée supprimée.
+- **Son ordre** : la seule migration qui part **après** la publication du code de la v4, une fois C1 bon : la v3.5.1 appelle `decide_liasse` et `undo_liasse` et écrit `project_triage` directement ; la faire passer avant casserait l'ancien code encore en ligne pendant la bascule. Si elle n'est pas prête, elle part dans une mise à jour suivante (rien ne l'attend).
+- **Avant de l'écrire, et de nouveau avant de l'appliquer** : plus aucun appel dans le code. Commande (on attend seulement des commentaires, et rien dans `src/lib/database.types.ts`, régénéré après elle) :
+
+  ```bash
+  git grep -n -E "decide_liasse|tri_gestes_du_jour|undo_liasse|tri_visas_du_jour|tri_mettre_de_cote|triage_classee" -- src netlify scripts
+  git grep -n -E "from\(\"(project_triage|triage_visas)\"\)" -A3 -- src netlify scripts | grep -E "\.(insert|upsert|update|delete)\("
+  ```
+
+  **Le 18.11.2026, sur `6d5bcce0`** : `tri_gestes_du_jour` est encore appelée par `src/triage/gestes-du-jour.ts`, que lit `src/today/plan.ts` (les décisions du jour de l'accueil) : la migration ne peut pas la retirer tant que ce compte n'a pas un remplaçant. Les autres noms n'apparaissent plus que dans des commentaires et des tests ; aucune écriture directe sur `project_triage` ni `triage_visas` (seulement des lectures).
+- **À compléter** : son nom (après `20261117540000`), sa note, son script pour défaire (le premier de D, avec le code de la v4 encore en ligne), ses contrôles (les fonctions absentes, `insert`/`update`/`delete` refusés à `authenticated` sur les deux tables, les tests SQL qui les citent adaptés).
 
 #### G. Seulement le jour venu (ce qui ne se vérifie ni en local ni sans Netlify ou la production)
 
