@@ -26,6 +26,8 @@ import { iconeDuMetier } from "@/kit/icone-entreprise";
 import { couperAuMot, NoteChiffre } from "@/kit/notes";
 import { hauteurAReserver } from "../../_outils/reserve-barre";
 import { useDecisions, type EntrepriseCourte, type ListeDecidable } from "../../_decisions/decisions";
+import { textePasse } from "../../_decisions/message-geste";
+import { useMessage } from "@/kit/message";
 import { notesADecider } from "../../_decisions/raison";
 
 // L'écran du tour (maquette D, captures d-tel-4, 4b, 4c, 4d, 4e) : en haut « Quitter » (toujours là) et « 4 sur 12 », la barre
@@ -53,6 +55,7 @@ export function EcranTour({
   lu: boolean;
 }) {
   const { garder, ecarter, plusTard, plusTardPossible, etatDe, cochees, noms, idChoisie, erreurDe, decidable } = useDecisions();
+  const montrer = useMessage();
   // Le tour est figé à l'ouverture : la page relue après un geste ne change ni l'ordre ni le nombre.
   const [decisions] = useState(tour);
   const [etat, setEtat] = useState(() => debutTour(tour.map((d) => d.ligne.cle)));
@@ -104,6 +107,11 @@ export function EcranTour({
   const toutLeGroupe = entreprises.length > 2 && entreprises.every((e) => ids.includes(e.id));
   const texteQuestion = questionDuTour(enCours.sorte, { choisie, cochees: noms(ids), toutLeGroupe });
   const ecrit = Boolean(place);
+  // « Passer » n'écrit rien ; son message remplace celui du geste d'avant (tenu jusqu'au geste suivant, message-geste.ts).
+  const passerIci = () => {
+    setEtat(passer(etat, ligne.cle));
+    montrer(textePasse(ligne.commune ?? titreAffiche(ligne) ?? "Le chantier"));
+  };
   const erreur = erreurDe(ligne.cle);
   // La base dit « encore à décider » (la règle de Nouveau) ; le module des décisions refuse un geste quand aucune entreprise de
   // l'écran n'est sans décision (resteADecider). Les deux s'accordent sur les données connues ; s'ils divergent un jour, la
@@ -130,7 +138,7 @@ export function EcranTour({
               Ouvrir le chantier
             </BoutonLien>
           )}
-          <Bouton large className={cn(GRAND, "lg:flex-1")} onClick={() => setEtat(passer(etat, ligne.cle))}>
+          <Bouton large className={cn(GRAND, "lg:flex-1")} onClick={passerIci}>
             Suivante
           </Bouton>
         </Reponses>
@@ -148,7 +156,7 @@ export function EcranTour({
               variante="secondaire"
               className={cn(GRAND, "flex-1")}
               disabled={ecrit}
-              onClick={() => (boutons.troisieme.geste === "plus_tard" ? plusTard(ligne, index, liste) : setEtat(passer(etat, ligne.cle)))}
+              onClick={() => (boutons.troisieme.geste === "plus_tard" ? plusTard(ligne, index, liste) : passerIci())}
             >
               {boutons.troisieme.texte}
             </Bouton>

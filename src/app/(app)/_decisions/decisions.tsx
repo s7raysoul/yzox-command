@@ -35,6 +35,7 @@ import { annulerPile, etatApresEchec, lettresANettoyer, pileApresChangement, pla
 import { placerLignes } from "./places";
 import { datesPlusTard, permisVaud, plusTardPossiblePour } from "./plus-tard";
 import { motsDuPanneauGarder } from "./mots-garder";
+import { optionsDuMessage } from "./message-geste";
 import { avisPortee, entreprisesDuGeste, optionsDuGeste, pourMessage, pourQui, resteADecider, texteLaissees } from "./regle";
 import { texteSuiteGarde, type SuiteGarde } from "./suite-garde";
 import { texteApresReprise, texteConfirmation, texteSuppression, type Reprise } from "./reprise";
@@ -194,6 +195,7 @@ export function Decisions({
   entrepriseChoisie,
   idEntrepriseChoisie = null,
   envoisEnSuspens = {},
+  messageJusquAuGesteSuivant = false,
   children,
 }: {
   jour: string;
@@ -207,9 +209,18 @@ export function Decisions({
    * dit avec les mots de texte-envoi.ts, jamais « Déjà contacté par elle ».
    */
   envoisEnSuspens?: Readonly<Record<string, "en_cours" | "non_confirme">>;
+  /**
+   * Le tour (« Faire le tour ») : un message qui porte « Annuler » reste jusqu'au geste suivant, au lieu des 8 s du kit
+   * (message-geste.ts).
+   */
+  messageJusquAuGesteSuivant?: boolean;
   children: React.ReactNode;
 }) {
-  const montrer = useMessage();
+  const montrerDuKit = useMessage();
+  const montrer = useCallback<typeof montrerDuKit>(
+    (texte, options) => montrerDuKit(texte, optionsDuMessage(options, messageJusquAuGesteSuivant)),
+    [montrerDuKit, messageJusquAuGesteSuivant],
+  );
   const pauseMessage = usePauseMessage();
   const router = useRouter();
   const [enPlace, setEnPlace] = useState<Map<string, EnPlace>>(new Map());

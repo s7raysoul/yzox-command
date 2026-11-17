@@ -29,7 +29,7 @@ export default async function TourPage() {
   const jour = tour?.jour ?? "";
 
   return (
-    <Decisions key={choix?.id ?? "toutes"} jour={jour} entreprises={entreprises} entrepriseChoisie={choisie} idEntrepriseChoisie={choix?.id ?? null}>
+    <Decisions key={choix?.id ?? "toutes"} jour={jour} entreprises={entreprises} entrepriseChoisie={choisie} idEntrepriseChoisie={choix?.id ?? null} messageJusquAuGesteSuivant>
       <EcranTour
         jour={jour}
         tour={tour?.decisions ?? []}
