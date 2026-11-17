@@ -5,7 +5,7 @@ import { isEmail, UUID_RE } from "@/lib/validation";
 import { ENVOI_EN_COURS } from "@/offers/texte-envoi";
 import { titreDuDevis } from "./ecriture";
 import { withAcceptLinkLine } from "./email";
-import { DEVIS_SIGNE, estSigne, refusDeRelance } from "./garde-envoi";
+import { DEVIS_SIGNE, refusDeRelance, signePourLaRelance } from "./garde-envoi";
 
 // « Relancer » un devis à la demande du patron (troisième vague) : la relance est préparée, jamais envoyée ici. Elle attend
 // dans À valider comme celle du matin, et part par le seul chemin protégé (src/followups/send.ts : réservation, refus des
@@ -36,11 +36,12 @@ export async function preparerRelance(
   if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
   const { data: q } = await supabase
     .from("quotes")
-    .select("company_id, number, title, status, version, sent_at, sent_version, sent_channel, sent_subject, sent_to, client_email, client_phone, outcome, replied_at, accepted_at, signed_on_paper_on")
+    .select("company_id, number, title, status, version, sent_at, sent_version, sent_channel, sent_subject, sent_to, client_email, client_phone, outcome, replied_at, accepted_at, accepted_version, signed_on_paper_on")
     .eq("id", quoteId)
     .maybeSingle();
   if (!q) return { error: "Devis introuvable." };
-  if (estSigne(q) || q.outcome === "gagne") return { error: DEVIS_SIGNE };
+  // La règle de la base : signé dans la version envoyée, ou sur papier (une v2 qui attend sa signature se relance).
+  if (signePourLaRelance(q) || q.outcome === "gagne") return { error: DEVIS_SIGNE };
   if (q.outcome === "perdu") return { error: "Ce devis est classé perdu : il n'y a plus rien à relancer." };
   if (!q.sent_at || q.status !== "done") return { error: "Ce devis n'est pas encore parti : envoyez-le d'abord." };
   if (q.outcome !== "devis" || q.replied_at) return { error: "Le devis n'attend plus de réponse du client (réponse ou visite notée dans le suivi)." };

@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
 import { sansEnvoiEnSuspens } from "@/offers/texte-envoi";
 import { withAcceptLinkLine } from "@/quotes/email";
-import { estSigne } from "@/quotes/garde-envoi";
+import { signePourLaRelance } from "@/quotes/garde-envoi";
 import { canRemindAcceptLink } from "@/quotes/follow-up-link";
 import { GRANTED_DECISIONS, refreshVaudDecisions } from "./camac";
 import { FOLLOWUP_DAYS, FOLLOWUP_VIEWED_DAYS, MAX_PER_RUN, type FollowUpReason } from "./config";
@@ -73,7 +73,7 @@ export async function quoteCandidates(admin: Admin): Promise<Candidate[]> {
   for (let from = 0; ; from += 1000) {
     const { data, error } = await admin
       .from("quotes")
-      .select("id, sent_at, last_viewed_at, version, sent_version, accepted_at, signed_on_paper_on")
+      .select("id, sent_at, last_viewed_at, version, sent_version, accepted_at, accepted_version, signed_on_paper_on")
       .eq("outcome", "devis")
       .lt("sent_at", viewedSince)
       .is("replied_at", null)
@@ -86,7 +86,7 @@ export async function quoteCandidates(admin: Admin): Promise<Candidate[]> {
       // Corrigé depuis l'envoi : il est à renvoyer, pas à relancer (« corriger puis renvoyer »).
       if (q.sent_version !== q.version) continue;
       // Signé (en ligne ou sur papier), même resté « Devis envoyé » dans le suivi : jamais de relance.
-      if (estSigne(q)) continue;
+      if (signePourLaRelance(q)) continue;
       const sentAt = Date.parse(q.sent_at!);
       if (sentAt < since || (q.last_viewed_at !== null && Date.parse(q.last_viewed_at) >= sentAt)) ids.push(q.id);
     }

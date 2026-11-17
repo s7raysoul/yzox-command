@@ -95,7 +95,7 @@ test("N3 : un devis signé sur papier (même remis à « Devis envoyé ») ne se
   const tables = {
     quotes: [
       { ...devis(vieux), id: "q-papier", signed_on_paper_on: "2026-11-15" },
-      { ...devis(vieux), id: "q-ligne", accepted_at: "2026-11-10T10:00:00Z" },
+      { ...devis(vieux), id: "q-ligne", accepted_at: "2026-11-10T10:00:00Z", accepted_version: 2 },
       { ...devis(vieux), id: "q-ouvert", signed_on_paper_on: null },
     ],
     follow_ups: [],
@@ -136,4 +136,31 @@ test("signé entre-temps : les deux refus de la base autour des relances arriven
   assert.match(suivi, /return \{ error: refusDeRelance\(error, "Enregistrement impossible\."\) \}/);
   const run = readFileSync(join(process.cwd(), "src/followups/run.ts"), "utf8");
   assert.match(run, /if \(insertError\?\.code === "YZ010"\) continue;/);
+});
+
+test("signé en v1 puis renvoyé en v2 (avant le lot 5) : la v2 attend sa signature et se relance, comme la base le permet", async () => {
+  const { signePourLaRelance } = await import("./garde-envoi");
+  const v2 = devis({ accepted_at: "2026-10-20T10:00:00Z", accepted_version: 1, version: 2, sent_version: 2, outcome: "devis" });
+  assert.equal(signePourLaRelance(v2 as never), false);
+  const r = await preparerRelance(fausseBase({ quotes: [v2], follow_ups: [] }), Q);
+  assert.ok("followUpId" in r, JSON.stringify(r));
+  // Signé dans la version envoyée, ou sur papier : jamais de relance.
+  assert.equal(signePourLaRelance({ accepted_at: "2026-11-10T10:00:00Z", accepted_version: 2, sent_version: 2, signed_on_paper_on: null }), true);
+  assert.equal(signePourLaRelance({ accepted_at: null, accepted_version: null, sent_version: 2, signed_on_paper_on: "2026-11-15" }), true);
+  // La tâche du matin la propose aussi.
+  const { quoteCandidates } = await import("@/followups/run");
+  const vieux = { sent_at: "2026-10-01T10:00:00Z", last_viewed_at: null, replied_at: null };
+  const base = fausseBase({ quotes: [{ ...v2, ...vieux, id: "q-v2" }], follow_ups: [] }) as unknown as { from: (t: string) => Record<string, unknown> };
+  const admin = {
+    from(t: string) {
+      const b = base.from(t) as Record<string, (...a: unknown[]) => unknown>;
+      for (const k of ["lt", "is", "not", "order", "or", "in"]) b[k] ??= () => b;
+      b.range ??= () => b;
+      return b;
+    },
+  } as never;
+  assert.deepEqual(await quoteCandidates(admin), [{ reason: "sans_reponse", quoteId: "q-v2" }]);
+  // Les verrous ne changent pas : la v2 reste verrouillée par estSigne (la base aussi).
+  const { estSigne } = await import("./garde-envoi");
+  assert.equal(estSigne({ accepted_at: "2026-10-20T10:00:00Z", signed_on_paper_on: null }), true);
 });

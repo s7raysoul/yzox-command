@@ -50,6 +50,15 @@ export function refusDuSuivi(
   return signe && outcome !== "gagne" ? SIGNE_RESTE_GAGNE : null;
 }
 
+/**
+ * Signé pour la relance, la règle de la base (follow_ups_devis_signe, 20261117260000) : signé en ligne dans la version
+ * envoyée, ou sur papier. Un devis signé en v1 puis renvoyé en v2 avant le lot 5 attend la signature de la v2 : il peut
+ * être relancé. Ne sert qu'aux relances ; les verrous (modifier, envoyer, supprimer) restent ceux d'estSigne.
+ */
+export function signePourLaRelance(q: { accepted_at: string | null; accepted_version: number | null; sent_version: number | null; signed_on_paper_on: string | null }): boolean {
+  return (q.accepted_at != null && q.accepted_version === q.sent_version) || q.signed_on_paper_on != null;
+}
+
 /** Les deux refus de la base pour un devis signé (YZ010, 20261117260000), dits mot pour mot. */
 export const PLUS_DE_RELANCE = "Ce devis est signé : il n'y a plus de relance à prévoir.";
 export const RELANCE_CADUQUE = "Le client a signé ce devis : relance caduque.";

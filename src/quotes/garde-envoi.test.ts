@@ -104,7 +104,7 @@ test("N3 : estSigne voit la signature sur papier ; le Suivi garde « Gagné » p
   assert.ok(action.indexOf("refusDuSuivi(quote, form.fields.outcome)") < action.indexOf(".update("));
   assert.match(action, /accepted_version, signed_on_paper_on"/);
   const envoi = readFileSync(join(process.cwd(), "src/followups/send.ts"), "utf8");
-  assert.match(envoi, /quote\.signed_on_paper_on != null\)\) return "Le client a signé ce devis : relance caduque\."/);
+  assert.match(envoi, /if \(quote && signePourLaRelance\(quote\)\) return RELANCE_CADUQUE;/);
 });
 
 test("« Supprimer ce devis » : un devis déjà parti chez un client (sent_at, ou une ligne du journal) s'abandonne ; seul un devis jamais envoyé se supprime", async () => {
