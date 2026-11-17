@@ -2,7 +2,7 @@
 
 import { CircleAlert, Copy, Eye, FileDown, PenLine, MessageCircle, Printer, Repeat, Send, Share2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useId, useState, useTransition } from "react";
 import { remettreLeDevisEnCours, abandonnerLEnvoi, abandonnerUnDevisEnvoye, redonnerLeLien, confirmerLaReponse, renvoyerLaReponse, abandonnerLaReponse, lireLAdresseDeLaReponse, marquerQuestionTraitee, preparerLaReponse, repondreAuClient, annulerLAbandonDuDevis, confirmerLEnvoi, donnerLePrix, faireUneOption, renvoyerLeDevis, retirerLePoste } from "@/app/(app)/_devis/actions";
 import { markQuoteSentAction, sendQuoteAction, shareQuoteAction } from "@/app/(app)/(coque)/entreprises/[id]/devis/actions";
 import { confirmFollowUpAction, ignoreFollowUp, resendFollowUpAction, sendFollowUpAction } from "@/app/(app)/(coque)/a-valider/followup-actions";
@@ -475,6 +475,8 @@ function Question({ m, etat, email, telephone }: { m: EnvoiServeur["messages"][n
   // Un passage à compléter « […] » resté dans la réponse : dit sous le champ avant la confirmation, la même règle que le
   // serveur (qui refuse de toute façon) ; la réponse peut encore être gardée pour plus tard.
   const refusDuTexte = refusDesCrochets([texte]);
+  // Le champ de la réponse : le bouton grisé par un « […] » renvoie à la phrase qui dit quoi corriger (ZoneTexte : <id>-erreur).
+  const idReponse = useId();
   const apercu =
     etat.sorte === "allume" && m.apercu
       ? { de: etat.de, a: adresseLue?.changee && adresseLue.destinataire ? adresseLue.destinataire : etat.a, avis: avisAdresse(adresseLue), ...emailTelQuIlPartira(m.apercu, texte) }
@@ -525,7 +527,13 @@ function Question({ m, etat, email, telephone }: { m: EnvoiServeur["messages"][n
                 </>
               ) : (
                 <>
-                  <Bouton large icone={Send} disabled={!texte.trim() || enCours || Boolean(refusDuTexte)} onClick={() => setConfirmation(true)}>
+                  <Bouton
+                    large
+                    icone={Send}
+                    disabled={!texte.trim() || enCours || Boolean(refusDuTexte)}
+                    aria-describedby={refusDuTexte ? `${idReponse}-erreur` : undefined}
+                    onClick={() => setConfirmation(true)}
+                  >
                     Envoyer la réponse
                   </Bouton>
                   <Bouton large variante="secondaire" disabled={enCours || !texte.trim()} onClick={() => garder(false)}>
@@ -539,6 +547,7 @@ function Question({ m, etat, email, telephone }: { m: EnvoiServeur["messages"][n
         >
           <div className="flex flex-col gap-3">
             <ZoneTexte
+              id={idReponse}
               label="Votre réponse"
               value={texte}
               maxLength={5000}

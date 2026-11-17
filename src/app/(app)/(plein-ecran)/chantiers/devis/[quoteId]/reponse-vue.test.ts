@@ -49,7 +49,7 @@ test("allumé : « Répondre », et l'e-mail tel qu'il partira (de, à, objet, r
 
 test("allumé : la confirmation avant l'envoi, « Un seul e-mail part », « Est-elle partie ? », la réponse partie telle quelle", () => {
   const envoi = readFileSync(fileURLToPath(new URL("./envoi.tsx", import.meta.url)), "utf8");
-  assert.match(envoi, /onClick=\{\(\) => setConfirmation\(true\)\}>\n\s*Envoyer la réponse/);
+  assert.match(envoi, /onClick=\{\(\) => setConfirmation\(true\)\}\n\s*>\n\s*Envoyer la réponse/);
   assert.match(envoi, /Envoyer cette réponse à \{apercu\.a\}&nbsp;\?/);
   // Un passage à compléter resté dans la réponse se dit avant la confirmation, et « Envoyer la réponse » reste grisé.
   assert.match(envoi, /const refusDuTexte = refusDesCrochets\(\[texte\]\);/);
@@ -115,4 +115,10 @@ test("l'adresse relue au moment d'envoyer : si elle a changé depuis la prépara
   const html = renderToStaticMarkup(createElement(ApercuReponse, { de: "devis@exemple.ch", a: "nouvelle@exemple.ch", objet: "o", corps: "c", avis }));
   assert.match(html, /elle partira à nouvelle@exemple\.ch\./);
   assert.match(avisAdresse({ destinataire: null, changee: true }) ?? "", /a été retirée/);
+});
+
+test("« Envoyer la réponse » grisé par un « […] » renvoie à la phrase du champ qui dit quoi corriger", () => {
+  const envoi = readFileSync(fileURLToPath(new URL("./envoi.tsx", import.meta.url)), "utf8");
+  assert.match(envoi, /aria-describedby=\{refusDuTexte \? `\$\{idReponse\}-erreur` : undefined\}/);
+  assert.match(envoi, /id=\{idReponse\}\n\s*label="Votre réponse"/);
 });
