@@ -71,6 +71,14 @@ test("offre changée ailleurs : « Copier mon texte » copie les seuls textes co
   const valeurs = { ...avant, approach: "[Essai] Méthode corrigée", questions: "[Essai] Une question ?" };
   assert.equal(texteACopier(avant, valeurs), "L'organisation et la méthodologie :\n[Essai] Méthode corrigée\n\nLes questions à l'adjudicateur :\n[Essai] Une question ?");
   assert.equal(texteACopier(avant, { ...avant, cover_letter: "Madame, Monsieur, " }), "", "un espace n'est pas une correction");
+  // Relecteur : une pièce retirée ou ajoutée, une adresse de l'adjudicateur corrigée se copient aussi, seulement si elles ont changé.
+  assert.equal(
+    texteACopier(avant, avant, { pieces: { changees: true, gardees: ["[Essai] Attestation SUVA", "[Essai] Plan de situation"] }, adresse: { avant: "marches@commune.invalid", apres: " achats@commune.invalid " } }),
+    "Pièces à joindre :\n- [Essai] Attestation SUVA\n- [Essai] Plan de situation\n\nAdresse de l'adjudicateur : achats@commune.invalid",
+  );
+  assert.equal(texteACopier(avant, avant, { pieces: { changees: true, gardees: [] } }), "Pièces à joindre : aucune");
+  assert.equal(texteACopier(avant, avant, { pieces: { changees: false, gardees: ["[Essai] Attestation SUVA"] }, adresse: { avant: "a@b.invalid", apres: "a@b.invalid" } }), "");
+  assert.equal(texteACopier(avant, valeurs, { adresse: { avant: "a@b.invalid", apres: "" } }).endsWith("Adresse de l'adjudicateur : effacée"), true);
   const rendre = (aCopier: string, copie: "non" | "oui" | "rate") =>
     renderToString(createElement(GestesOffreChangee, { aCopier, copie, onCopier: () => {}, onRecharger: () => {} })).replace(/&#x27;/g, "'");
   const avecTexte = rendre(texteACopier(avant, valeurs), "non");
@@ -88,6 +96,8 @@ test("offre et lettre changées ailleurs : le texte tapé reste dans les champs 
   // Les champs partent des textes figés à l'ouverture : une page relue (router.refresh) ne les écrase pas.
   assert.match(offre, /const \[avant\] = useState\(maintenant\);[\s\S]*?const \[valeurs, setValeurs\] = useState\(avant\);/);
   assert.match(offre, /changeeEntreTemps && \(\s*<GestesOffreChangee/);
+  // Tout ce que la correction peut changer est copié : les textes, les pièces gardées, l'adresse.
+  assert.match(offre, /texteACopier\(avant, valeurs, \{\s*pieces: \{ changees: piecesChangees\(piecesAvant, gardees\)/);
   assert.match(lettre, /const \[objet, setObjet\] = useState\(c\.objet\);[\s\S]*?const \[corps, setCorps\] = useState\(c\.corps\);/);
   assert.match(lettre, /\{copie \? "Texte copié" : "Copier mon texte"\}/);
 });

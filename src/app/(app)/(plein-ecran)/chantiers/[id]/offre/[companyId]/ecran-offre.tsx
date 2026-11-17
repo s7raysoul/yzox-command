@@ -27,6 +27,7 @@ import { Attestations, type AttestationVue } from "@/app/(app)/_offre/attestatio
 import type { Trou } from "@/offers/holes";
 import { nouvellePiece, type Piece } from "@/offers/pieces";
 import { basculerPiece, changementsDeLOffre } from "./changements";
+import { piecesChangees } from "@/offers/pieces";
 import type { Connu } from "@/lettres/passages";
 import { avecRetour } from "@/lettres/retour";
 import { AVerifier } from "@/app/(app)/_lettres/a-verifier";
@@ -938,8 +939,12 @@ export function CorrigerOffre({ d, draftId, onFermer }: { d: DonneesOffre; draft
     };
   }, [draftId, empreinteOuverture, router]);
   const p = d.passages.parChamp;
-  // Ce que « Copier mon texte » copie : les seuls textes corrigés, chacun sous son nom.
-  const aCopier = texteACopier(avant, valeurs);
+  // Ce que « Copier mon texte » copie : ce qui a été corrigé (textes, pièces, adresse), chaque partie sous son nom.
+  const gardees = pieces.filter((x) => !x.retiree).map((x) => x.p);
+  const aCopier = texteACopier(avant, valeurs, {
+    pieces: { changees: piecesChangees(piecesAvant, gardees), gardees: gardees.map((x) => x.item) },
+    adresse: { avant: adresseAvant, apres: adresse },
+  });
   const [copie, setCopie] = useState<"non" | "oui" | "rate">("non");
   async function copier() {
     try {
