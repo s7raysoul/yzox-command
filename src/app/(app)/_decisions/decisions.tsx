@@ -113,6 +113,11 @@ type Contexte = {
   /** Lignes à montrer : celles de la lecture, avec les lignes décidées restées à leur place (elles comptent dans le plafond). */
   affichees: (lignes: readonly LigneChantier[], max: number | "toutes", liste: ListeDecidable) => { ligne: LigneChantier; enPlace: EnPlace | null }[];
   garder: (ligne: LigneChantier, index: number, liste: ListeDecidable) => void;
+  /**
+   * « Modifier pour qui » sous « Oui, le garder » (le tour, B1) : le panneau « Garder pour » s'ouvre toujours, avec les
+   * entreprises que « Garder » coche d'office (cochees : notées 4 ou 5, la règle de la page d'un chantier), décochables.
+   */
+  choisirPourQui: (ligne: LigneChantier, index: number, liste: ListeDecidable) => void;
   ecarter: (ligne: LigneChantier, index: number, liste: ListeDecidable) => void;
   /** « Plus tard » directement (la page d'un chantier l'offre à côté d'« Écarter ») ; sans date possible, rien ne s'ouvre. */
   plusTard: (ligne: LigneChantier, index: number, liste: ListeDecidable) => void;
@@ -494,6 +499,14 @@ export function Decisions({
     [appuiPermis, cochees, garderPour, idEntrepriseChoisie, decidable, modeTour],
   );
 
+  const choisirPourQui = useCallback<Contexte["choisirPourQui"]>(
+    (ligne, index, liste) => {
+      if (!appuiPermis(ligne.cle) || !decidable(ligne)) return;
+      setAChanger({ mode: "garder", ligne, index, liste, coches: cochees(ligne), avant: null });
+    },
+    [appuiPermis, cochees, decidable],
+  );
+
   const ecarter = useCallback<Contexte["ecarter"]>(
     (ligne, index, liste) => {
       if (enPlace.has(ligne.cle) || !decidable(ligne)) return;
@@ -782,6 +795,7 @@ export function Decisions({
     () => ({
       affichees,
       garder,
+      choisirPourQui,
       ecarter,
       plusTard: plusTardDirect,
       plusTardPossible,
@@ -800,7 +814,7 @@ export function Decisions({
       lettresQuiSePreparent: preparees,
       annulees,
     }),
-    [affichees, garder, ecarter, plusTardDirect, plusTardPossible, changer, enPlace, reprendre, reprises, noms, nomsLigne, cochees, decidable, idEntrepriseChoisie, erreurs, preparees, annulees],
+    [affichees, garder, choisirPourQui, ecarter, plusTardDirect, plusTardPossible, changer, enPlace, reprendre, reprises, noms, nomsLigne, cochees, decidable, idEntrepriseChoisie, erreurs, preparees, annulees],
   );
 
   // Un panneau « Changer » ouvert ne retient jamais son message plus de dix minutes : passé ce temps, il se ferme, le message

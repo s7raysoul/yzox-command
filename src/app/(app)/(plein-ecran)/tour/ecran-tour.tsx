@@ -101,7 +101,7 @@ export function EcranTour({
   entreprises: EntrepriseCourte[];
   lu: boolean;
 }) {
-  const { garder, ecarter, plusTard, plusTardPossible, etatDe, cochees, noms, idChoisie, erreurDe, decidable, annulees } = useDecisions();
+  const { garder, choisirPourQui, ecarter, plusTard, plusTardPossible, etatDe, cochees, noms, idChoisie, erreurDe, decidable, annulees } = useDecisions();
   const montrer = useMessage();
   const router = useRouter();
   const { passes, ajouter, oublier } = usePasses(clePasses(jour, choix), jour);
@@ -312,6 +312,8 @@ export function EcranTour({
   // La base dit « encore à décider » (la règle de Nouveau) ; le module des décisions refuse un geste quand aucune entreprise de
   // l'écran n'est sans décision (resteADecider). S'ils divergent un jour, la carte ne montre pas de boutons sans effet.
   const sansGeste = !ecrit && !decidable(ligne);
+  // « Modifier pour qui » : en « Toutes », avec plusieurs entreprises, tant que rien n'est décidé sur cette carte.
+  const choixPourQui = !idChoisie && entreprises.length > 1 && !ecrit && !sansGeste;
 
   return (
     <Cadre etat={etat} annonce={annonceDeReprise(reprise, cle)}>
@@ -325,6 +327,18 @@ export function EcranTour({
           {texteQuestion}
         </h2>
         {lettres && !ecrit && <p className="mx-5 mt-1.5 text-courant text-encre-2 lg:mx-1 serre:mt-1">{lettres}</p>}
+        {/* « Pour qui » avant « Oui » (contrôle d'ensemble, B1) : les mêmes mots que le panneau Écarter ; le panneau « Garder
+            pour » s'ouvre avec les entreprises bien notées cochées, décochables. « Oui » reste un seul appui pour celles que la
+            question nomme. */}
+        {choixPourQui && (
+          <button
+            type="button"
+            onClick={() => permis() && choisirPourQui(ligne, index, liste)}
+            className="mx-3.5 inline-flex min-h-11 items-center px-1.5 text-second font-bold text-action-texte underline underline-offset-4 lg:mx-0"
+          >
+            Modifier pour qui
+          </button>
+        )}
       </div>
       {erreur && (
         <p role="alert" className="mx-5 mt-2 text-courant font-semibold text-erreur lg:mx-1">

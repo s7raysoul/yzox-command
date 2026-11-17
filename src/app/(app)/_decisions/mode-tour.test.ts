@@ -26,6 +26,15 @@ test("écarter : un seul panneau partout, les raisons en deux colonnes d'abord, 
   assert.ok(code.indexOf("{RAISONS.filter") < code.indexOf('vue: "plus_tard" } : a))}'), "« Plus tard » vient après les raisons");
 });
 
+// Contrôle d'ensemble (B1) : « Oui, le garder » a son « Modifier pour qui », comme « Écarter » : le panneau « Garder pour »
+// avec les entreprises que « Garder » coche d'office (la règle de la page d'un chantier, cochees), jamais une autre règle.
+test("tour : « Modifier pour qui » avant « Oui », le panneau « Garder pour » avec les cochées d'office", () => {
+  const tour = readFileSync("src/app/(app)/(plein-ecran)/tour/ecran-tour.tsx", "utf8");
+  assert.match(tour, /onClick=\{\(\) => permis\(\) && choisirPourQui\(ligne, index, liste\)\}[\s\S]{0,300}Modifier pour qui/);
+  assert.match(tour, /const choixPourQui = !idChoisie && entreprises\.length > 1 && !ecrit && !sansGeste;/);
+  assert.match(code, /setAChanger\(\{ mode: "garder", ligne, index, liste, coches: cochees\(ligne\), avant: null \}\);\s*\},\s*\[appuiPermis, cochees, decidable\]/);
+});
+
 test("un panneau « Changer » laissé ouvert se ferme au bout de dix minutes ; son « Annuler » expire", () => {
   assert.match(code, /export const CHANGER_MAX_MS = 10 \* 60_000;/);
   assert.match(code, /lacherChangement\(ouvert, false\);\s*setAChanger\(\(a\) => \(a === ouvert \? null : a\)\);\s*\}, CHANGER_MAX_MS\);/);
