@@ -15,7 +15,7 @@ import { Pastille } from "@/kit/pastille";
 import { deNom } from "@/lettres/mots";
 import { formatChf } from "@/offers/outcomes";
 import { FACONS_DEPOT, gesteBordereau, texteFacon, texteReste } from "@/offres/bordereau";
-import { apresTelechargement, avecPoint, boutonDepot, origineDesPrix, proposerRelance, texteAChiffrer, texteDepotSerie, texteSerie } from "@/offres/bordereau-ecran";
+import { apresTelechargement, avecPoint, messageDuChoixDeSerie, boutonDepot, origineDesPrix, proposerRelance, texteAChiffrer, texteDepotSerie, texteSerie } from "@/offres/bordereau-ecran";
 import { formulaireCorrection, textesChangesAilleurs, texteOffreChangee } from "@/lettres/correction";
 import type { EtatLu } from "@/offers/etat-lu";
 import { shortDate } from "@/lib/format";
@@ -706,7 +706,9 @@ function ChoisirLaSerie({ projectId, companyId, series, pour }: { projectId: str
                   } catch {
                     r = { error: "Pas de réseau : rien n'a été choisi. Réessayez." };
                   }
-                  montrer(r.error ?? r.message ?? "Série choisie : le chiffrage part.", r.error ? { duree: 8000 } : undefined);
+                  // « Garder celle-ci » (la série déjà chiffrée) : « Série gardée : vos prix restent. ».
+                  const m = messageDuChoixDeSerie(s.chiffree, r);
+                  montrer(m.texte, m.erreur ? { duree: 8000 } : undefined);
                   router.refresh();
                 });
               }}

@@ -163,3 +163,12 @@ test("lot 4 : un prix refusé dit que le total garde l'ancien prix", async () =>
   assert.equal(texteDuPrix({ sorte: "echec", raison: "Pas de réseau : réessayez.", ancien: 12.5 }), "Pas enregistré. Pas de réseau : réessayez. Le total garde l'ancien prix : 12.50.");
   assert.equal(texteDuPrix({ sorte: "echec", raison: "Pas de réseau : réessayez.", ancien: null }), "Pas enregistré. Pas de réseau : réessayez. Le total ne compte pas ce poste.");
 });
+
+// Relecture finale du lot 4 (point 8) : « Garder celle-ci » dit que les prix restent.
+test("lot 4 : « Garder celle-ci » : « Série gardée : vos prix restent. »", async () => {
+  const { messageDuChoixDeSerie } = await import("./bordereau-ecran");
+  assert.deepEqual(messageDuChoixDeSerie(true, { message: "Série choisie : son chiffrage est déjà fait." }), { texte: "Série gardée : vos prix restent.", erreur: false });
+  assert.deepEqual(messageDuChoixDeSerie(true, { message: "Série gardée : vos prix restent." }), { texte: "Série gardée : vos prix restent.", erreur: false });
+  assert.deepEqual(messageDuChoixDeSerie(false, { message: "Série choisie : le chiffrage est lancé." }), { texte: "Série choisie : le chiffrage est lancé.", erreur: false });
+  assert.deepEqual(messageDuChoixDeSerie(true, { error: "Offre déposée : le chiffrage ne se modifie plus." }), { texte: "Offre déposée : le chiffrage ne se modifie plus.", erreur: true });
+});

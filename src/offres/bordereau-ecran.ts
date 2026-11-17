@@ -199,3 +199,17 @@ export function prixEnTexte(prix: number | null): string {
   if (prix === null) return "";
   return Number.isInteger(Math.round(prix * 100 * 1e6) / 1e6) ? prix.toFixed(2) : String(prix);
 }
+
+/** « Garder celle-ci » : la série déjà chiffrée reste, ses prix aussi (relecture finale du lot 4). */
+export const SERIE_GARDEE = "Série gardée : vos prix restent.";
+
+/**
+ * Le message après « Chiffrer celle-ci » ou « Garder celle-ci » (choisirSerie) : le refus tel quel ; pour la série déjà chiffrée,
+ * toujours « Série gardée : vos prix restent. » (l'ancienne phrase de l'action, « Série choisie : son chiffrage est déjà fait. »,
+ * ne se montre plus) ; sinon le message de l'action.
+ */
+export function messageDuChoixDeSerie(dejaChiffree: boolean, r: { error?: string; message?: string }): { texte: string; erreur: boolean } {
+  if (r.error) return { texte: r.error, erreur: true };
+  if (dejaChiffree) return { texte: SERIE_GARDEE, erreur: false };
+  return { texte: r.message ?? "Série choisie : le chiffrage part.", erreur: false };
+}
