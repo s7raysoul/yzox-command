@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
 import { UUID_RE } from "@/lib/validation";
+import { lectureDuDevis } from "./lecture-plans";
 import { lienDuDevis } from "./lien-du-devis";
 
 // Un dépôt de plans (« Partir des plans ») : le dossier plans/<première entreprise>/<uuid> où le navigateur a déposé les
@@ -24,8 +25,13 @@ export type DevisDuDepot = {
   number: string;
   companyId: string;
   entreprise: string;
-  /** processing : la lecture tourne ; done : prêt (lecture finie, ou pas encore lancée) ; error : la lecture a échoué. */
+  /** processing : la lecture tourne (ou se prépare) ; done : prêt ; error : la lecture, ou sa préparation, a échoué. */
   status: string;
+  /**
+   * Les plans se préparent encore, ou leur préparation a échoué : aucune lecture n'a eu lieu (lectureDuDevis, la même règle
+   * que devis.lecture.preparation sur la page du devis).
+   */
+  preparation: boolean;
   lien: string;
 };
 
@@ -36,7 +42,7 @@ export type DevisDuDepot = {
 export async function devisDuDepot(client: Client, folder: string): Promise<DevisDuDepot[] | null> {
   const depot = depotDuDossier(folder);
   if (!depot) return [];
-  const colonnes = "id, number, company_id, status, created_at, companies(name)";
+  const colonnes = "id, number, company_id, status, created_at, updated_at, error, description, companies(name)";
   const [parDepot, parDossier] = await Promise.all([
     client.from("quotes").select(colonnes).eq("group_id", depot).order("created_at").limit(20),
     client.from("quotes").select(colonnes).eq("plans_folder", folder).limit(5),
@@ -51,6 +57,7 @@ export async function devisDuDepot(client: Client, folder: string): Promise<Devi
       companyId: q.company_id,
       entreprise: (Array.isArray(q.companies) ? q.companies[0] : q.companies)?.name ?? "",
       status: q.status,
+      preparation: lectureDuDevis(q).preparation,
       lien: lienDuDevis(q.id),
     }));
 }

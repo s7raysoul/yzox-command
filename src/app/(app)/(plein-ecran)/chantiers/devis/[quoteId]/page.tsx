@@ -15,7 +15,7 @@ import { ICI_LA_REPONSE } from "./reponse-vue";
 import { refusSuppression } from "@/quotes/garde-envoi";
 import { lireSuivi } from "@/quotes/papier";
 import { phraseQuestionQuiAttend, questionQuiAttend } from "@/quotes/question-attente";
-import { entreprisesSansPrix, etatDeLaLecture, phraseDeLaLecture, titreDeLaLecture } from "@/quotes/lecture-plans";
+import { entreprisesSansPrix, etatDeLaLecture, lectureDuDevis, phraseDeLaLecture } from "@/quotes/lecture-plans";
 import { lienPrevenirLeClient } from "@/quotes/prevenir-client";
 import { dernierEnvoiCorrige, derniersEnvois, renvoiCorrige } from "@/quotes/renvoi-corrige";
 import { cleDeLEcran } from "./cle";
@@ -134,8 +134,9 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
     lecture: (() => {
       const l = etatDeLaLecture({ status: q.status, updated_at: q.updated_at, error: q.error, description: q.description });
       // « Partir des plans » : les plans se préparent encore, ou la préparation a échoué (aucune lecture) : le titre le dit.
-      const preparation = "preparation" in l && l.preparation;
-      return { etat: l.etat, phrase: phraseDeLaLecture(l), titre: titreDeLaLecture(l), preparation };
+      // La même règle que les listes et « le devis de ce dossier » (lectureDuDevis).
+      const { preparation, titre } = lectureDuDevis({ status: q.status, updated_at: q.updated_at, error: q.error, description: q.description });
+      return { etat: l.etat, phrase: phraseDeLaLecture(l), titre, preparation };
     })(),
     echec: perime ? "la lecture a pris trop de temps et s'est arrêtée" : q.status === "error" ? (q.error ?? "erreur inconnue") : null,
     fichiers: (Array.isArray(q.files) ? q.files : []).flatMap((f) => (f && typeof f === "object" && "name" in f && typeof f.name === "string" ? [f.name] : [])),

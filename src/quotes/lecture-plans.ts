@@ -94,6 +94,15 @@ export function phraseDeLaLecture(e: EtatLecture): string | null {
   }
 }
 
+/**
+ * La seule règle de la lecture d'un devis pour la page, les listes et « le devis de ce dossier » : se prépare-t-il encore (ou
+ * sa préparation a-t-elle échoué : aucune lecture n'a eu lieu), et le titre à dire (titreDeLaLecture).
+ */
+export function lectureDuDevis(q: Lu, maintenant = Date.now()): { preparation: boolean; titre: string | null } {
+  const e = etatDeLaLecture(q, maintenant);
+  return { preparation: "preparation" in e && e.preparation, titre: titreDeLaLecture(e) };
+}
+
 /** Le titre de la carte de la lecture (l'écran) : « préparation » quand aucune lecture n'a eu lieu ; null sans carte. */
 export function titreDeLaLecture(e: EtatLecture): string | null {
   switch (e.etat) {

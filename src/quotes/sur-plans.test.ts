@@ -31,7 +31,7 @@ function monde({ premiereEchoue = false, creationRatee = [] as string[], deja = 
   const lire = (folder: string): DevisDuDepot[] =>
     quotes
       .filter((q) => q.group_id === depotDuDossier(folder) || q.plans_folder === folder)
-      .map((q) => ({ id: q.id, number: q.number, companyId: q.companyId, entreprise: `Entreprise ${q.companyId}`, status: q.status, lien: `/chantiers/devis/${q.id}` }));
+      .map((q) => ({ id: q.id, number: q.number, companyId: q.companyId, entreprise: `Entreprise ${q.companyId}`, status: q.status, preparation: (q.description ?? "x") === "", lien: `/chantiers/devis/${q.id}` }));
   const acces = (folder = DEPOSE): AccesSurPlans => ({
     dejaServi: async () => (await tick(), lire(folder)),
     phrase: phraseDuDepotPris,
@@ -289,7 +289,7 @@ test("le dépôt : son identifiant, et la phrase qui dit où est le devis", () =
   assert.equal(depotDuDossier(DEPOSE), DEPOT);
   assert.equal(depotDuDossier("plans/x/y"), null);
   assert.equal(depotDuDossier(`${DEPOSE}/../autre`), null);
-  const d = (number: string): DevisDuDepot => ({ id: number, number, companyId: C1, entreprise: "Carrelage (Essai)", status: "done", lien: "/x" });
+  const d = (number: string): DevisDuDepot => ({ id: number, number, companyId: C1, entreprise: "Carrelage (Essai)", status: "done", preparation: false, lien: "/x" });
   assert.equal(phraseDuDepotPris([d("2026-004")]), "Ces plans ont déjà servi : c'est le devis n° 2026-004 de Carrelage (Essai). Ouvrez-le ; rien de nouveau n'est créé.");
   assert.match(phraseDuDepotPris([d("2026-004"), d("2026-005"), d("2026-006")]), /\(et 2 autres pour les autres entreprises\)/);
 });
@@ -304,4 +304,27 @@ test("l'ordre dans sur-plans.ts : le premier devis naît avant la préparation, 
   assert.match(actions, /lancerLaLectureDuDevisNe\(admin, quoteId, dossier, description, /);
   // Le devis né d'un dépôt est « lecture en cours » dès l'insertion.
   assert.match(readFileSync(join(process.cwd(), "src/quotes/vide.ts"), "utf8"), /status: depot \? "processing" : "done"/);
+});
+
+test("« le devis de ce dossier » : chaque devis dit s'il se prépare, par la même règle que la page (lectureDuDevis)", async () => {
+  const { devisDuDepot } = await import("./depot-plans");
+  const lignes = [
+    { id: "q1", number: "2026-001", company_id: C1, status: "processing", created_at: "2026-11-17T10:00:00Z", updated_at: new Date().toISOString(), error: null, description: "", companies: { name: "Alpha (Essai)" } },
+    { id: "q2", number: "2026-002", company_id: "c2", status: "processing", created_at: "2026-11-17T10:00:01Z", updated_at: new Date().toISOString(), error: null, description: "Faïence (Essai)", companies: { name: "Beta (Essai)" } },
+    { id: "q3", number: "2026-003", company_id: "c3", status: "error", created_at: "2026-11-17T10:00:02Z", updated_at: new Date().toISOString(), error: "Plan illisible (Essai)", description: "", companies: { name: "Gamma (Essai)" } },
+  ];
+  const client = {
+    from: () => {
+      let parDepot = false;
+      const b = {
+        select: () => b,
+        eq: (k: string) => ((parDepot = k === "group_id"), b),
+        order: () => b,
+        limit: async () => ({ data: parDepot ? lignes : [], error: null }),
+      };
+      return b;
+    },
+  } as never;
+  const devis = await devisDuDepot(client, DEPOSE);
+  assert.deepEqual(devis?.map((d) => [d.id, d.status, d.preparation]), [["q1", "processing", true], ["q2", "processing", false], ["q3", "error", true]]);
 });

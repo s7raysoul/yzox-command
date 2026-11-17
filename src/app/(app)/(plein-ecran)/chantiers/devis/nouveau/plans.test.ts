@@ -91,7 +91,7 @@ test("coupure après la création : ni « rien n'est créé », ni seconde lectu
   assert.match(verifier, /depart\.rendre\(\);/);
 });
 
-const devisNe = (id: string, number: string, entreprise: string, status = "processing") => ({ id, number, companyId: `c-${id}`, entreprise, status, lien: `/chantiers/devis/${id}` });
+const devisNe = (id: string, number: string, entreprise: string, status = "processing", preparation = false) => ({ id, number, companyId: `c-${id}`, entreprise, status, preparation, lien: `/chantiers/devis/${id}` });
 
 test("la vérification après une coupure : un devis s'ouvre, plusieurs se listent, « aucun » revérifié avant de rendre la main, sans réponse on ne sait pas", async () => {
   const { verifierLaCreation, REVERIFICATIONS } = await import("./plans");
@@ -138,7 +138,7 @@ test("la vérification après une coupure : un devis s'ouvre, plusieurs se liste
   const { DevisDuDepotListe } = await import("./plans-vue");
   const liste = renderToStaticMarkup(createElement(DevisDuDepotListe, { devis: deux }));
   // Le numéro en lien, l'entreprise et l'état dessous, dans le même lien (une seule cible d'au moins 44 px).
-  assert.match(liste, /href="\/chantiers\/devis\/q1"[^>]*><span[^>]*>Devis n° 2026-004<\/span><span[^>]*>Alpha · lecture des plans en cours<\/span><\/a>/);
+  assert.match(liste, /href="\/chantiers\/devis\/q1"[^>]*><span[^>]*>Devis n° 2026-004<\/span><span[^>]*>Alpha · l&#x27;IA lit les plans<\/span><\/a>/);
   assert.match(liste, /href="\/chantiers\/devis\/q2"/);
   assert.match(liste, /min-h-11/);
   const { DEVIS_TROUVES } = await import("./plans");
