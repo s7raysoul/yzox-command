@@ -6,6 +6,7 @@ import { useEffect, useId, useState, useTransition } from "react";
 import { remettreLeDevisEnCours, abandonnerLEnvoi, abandonnerUnDevisEnvoye, redonnerLeLien, confirmerLaReponse, renvoyerLaReponse, abandonnerLaReponse, lireLAdresseDeLaReponse, marquerQuestionTraitee, rouvrirLaQuestion, preparerLaReponse, repondreAuClient, annulerLAbandonDuDevis, confirmerLEnvoi, donnerLePrix, faireUneOption, renvoyerLeDevis, retirerLePoste } from "@/app/(app)/_devis/actions";
 import { markQuoteSentAction, sendQuoteAction, shareQuoteAction } from "@/app/(app)/_devis/devis-actions";
 import { confirmFollowUpAction, ignoreFollowUp, markFollowUpSent, resendFollowUpAction, saveFollowUp, sendFollowUpAction } from "@/app/(app)/_lettres/relance-actions";
+import { noterOuverture, oublierOuverture } from "./relance-retour";
 import { cleDeLaRelance, RELANCE_CHANGEE, refusDuDestinataire, relanceChangee, titreDeLaRelance, valeursDuServeur, VueRelance, type EtapeRelance, type ValeursRelance } from "./relance-vue";
 import { longDate, longDateTime } from "@/lib/format";
 import { Bouton, BoutonLien } from "@/kit/bouton";
@@ -684,12 +685,30 @@ export function CarteChezLeClient({
  * « Est-elle partie ? » et « Renvoyer » confirmé. Les refus du serveur (devis signé ou perdu, relance plus à valider) se
  * disent tels quels.
  */
-export function PanneauRelance({ ouvert, onFermer, relance, apres }: { ouvert: boolean; onFermer: () => void; relance: NonNullable<EnvoiServeur["relance"]>; apres: (message: string) => void }) {
+export function PanneauRelance({
+  ouvert,
+  onFermer,
+  relance,
+  apres,
+  retour = false,
+  onRetourVu = () => {},
+}: {
+  ouvert: boolean;
+  onFermer: () => void;
+  relance: NonNullable<EnvoiServeur["relance"]>;
+  apres: (message: string) => void;
+  /** La messagerie avait été ouverte pour cette relance (relance-retour.ts) : « est-elle partie ? » d'abord. */
+  retour?: boolean;
+  /** La question du retour a eu sa réponse (ou on est passé à autre chose) : elle n'est plus reposée d'office. */
+  onRetourVu?: () => void;
+}) {
   const router = useRouter();
   const montrer = useMessage();
   const depart = valeursDuServeur(relance);
   const cleServeur = cleDeLaRelance(depart);
-  const [etape, setEtapeBrute] = useState<EtapeRelance>("lire");
+  const [etapeLue, setEtapeBrute] = useState<EtapeRelance>("lire");
+  // Au retour de la messagerie, la question passe d'abord ; elle seule, jusqu'à sa réponse.
+  const etape: EtapeRelance = retour && etapeLue === "lire" && !relance.enSuspens ? "partie" : etapeLue;
   // « Envoyer » confirmé depuis la correction : la version corrigée s'enregistre puis part (saveFollowUp, intent=send).
   const [depuisCorrection, setDepuisCorrection] = useState(false);
   const [valeurs, setValeurs] = useState<ValeursRelance>(depart);
@@ -705,6 +724,7 @@ export function PanneauRelance({ ouvert, onFermer, relance, apres }: { ouvert: b
 
   function setEtape(e: EtapeRelance) {
     setErreur(null);
+    if (retour) onRetourVu();
     if (e === "confirmer_envoi") {
       // Depuis la correction, la confirmation n'existe qu'avec une adresse bonne (celle qui est affichée).
       if (etape === "corriger" && refusDuDestinataire(valeurs.destinataire)) return setErreur(refusDuDestinataire(valeurs.destinataire));
@@ -722,6 +742,9 @@ export function PanneauRelance({ ouvert, onFermer, relance, apres }: { ouvert: b
 
   function fin(r: Resultat | null, reussite: string) {
     if (r?.error) return setErreur(r.error);
+    // Partie, écartée ou envoyée d'ici : plus de question à reposer au retour.
+    oublierOuverture();
+    if (retour) onRetourVu();
     onFermer();
     apres(r?.message || reussite);
   }
@@ -775,7 +798,10 @@ export function PanneauRelance({ ouvert, onFermer, relance, apres }: { ouvert: b
         onEtape={setEtape}
         onEnregistrer={enregistrer}
         onEnvoyer={() => (depuisCorrection ? enregistrer(true) : geste(() => sendFollowUpAction(relance.id), "La relance est partie.", SANS_RESEAU_ENVOI))}
+        retour={retour && etape === "partie"}
         onMessagerie={() => {
+          // Gardé sur l'appareil : au retour (même après un rechargement), « est-elle partie ? » est reposée.
+          noterOuverture(relance.id);
           if (relance.messagerie?.copyText) void navigator.clipboard?.writeText(relance.messagerie.copyText).catch(() => undefined);
           window.setTimeout(() => setEtapeBrute("partie"), 1500);
         }}

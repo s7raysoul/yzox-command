@@ -2,7 +2,8 @@
 
 import { Archive, Check, MessageCircle, FileSignature, FileUp, PenLine, ChevronRight, CircleAlert, Contact, Copy, Ellipsis, Eye, FileDown, FileSpreadsheet, LoaderCircle, Lock, MapPin, Phone, Plus, Repeat, Share2, Sparkles, Trash2, UserRound } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState, useTransition } from "react";
+import { questionAuRetour } from "./relance-retour";
 import { arreterLaLecture, copierLeDevis, ignorerLaQuestion, reprendreLeDevisApresEchec, preparerLaRelance, proposerLEnvoi, remettreLePoste, repondreALaQuestion, retirerLePoste } from "@/app/(app)/_devis/actions";
 import { ESTCOURRIEL } from "./envoi-vues";
 import { CarteQuestions, titreQuestions, VueQuestions } from "./questions-vue";
@@ -109,6 +110,28 @@ export function EcranDevis({
   const [panneau, setPanneau] = useState<null | "client" | "menu" | "supprimer" | "envoi" | "prix" | "relance" | "abandon" | "pour_ce_devis" | "rattacher" | "lien" | "papier" | "plans" | "questions">(
     ouvrirRelance && envoi.relance ? "relance" : ouvrirPlans && devis.status === "done" ? "plans" : null,
   );
+  // La relance ouverte dans la messagerie, puis l'appli rouverte ou la page rechargée : « est-elle partie ? » est reposée
+  // (relance-retour.ts, stockage de l'onglet), pour qu'elle ne parte pas deux fois sans le savoir.
+  const [retourRelance, setRetourRelance] = useState(false);
+  const verifierLeRetour = useEffectEvent(() => {
+    const r = envoi.relance;
+    if (document.visibilityState !== "visible" || !r || r.enSuspens || retourRelance) return;
+    if (!questionAuRetour(r.id)) return;
+    setRetourRelance(true);
+    setPanneau("relance");
+  });
+  useEffect(() => {
+    const surChangement = () => verifierLeRetour();
+    // Au chargement aussi (la messagerie a pu recharger la page) ; après coup, pour ne pas écrire pendant l'hydratation.
+    const minuteur = window.setTimeout(surChangement, 0);
+    document.addEventListener("visibilitychange", surChangement);
+    window.addEventListener("focus", surChangement);
+    return () => {
+      window.clearTimeout(minuteur);
+      document.removeEventListener("visibilitychange", surChangement);
+      window.removeEventListener("focus", surChangement);
+    };
+  }, []);
   const abandon = useAbandon(devis);
   // L'e-mail proposé à la dernière ouverture du panneau d'envoi, et ce que le patron y a tapé (relecture B2).
   const memoireEmail = useRef<{ propose: Proposition; saisi: SaisieEmail } | null>(null);
@@ -1138,6 +1161,8 @@ export function EcranDevis({
       {envoi.relance && (
         <PanneauRelance
           key={envoi.relance.id}
+          retour={retourRelance}
+          onRetourVu={() => setRetourRelance(false)}
           ouvert={panneau === "relance"}
           onFermer={() => setPanneau(null)}
           relance={envoi.relance}

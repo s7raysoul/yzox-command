@@ -3,6 +3,7 @@ import { Bouton, boutonClass } from "@/kit/bouton";
 import { Champ, ZoneTexte } from "@/kit/champ";
 import { ACCEPT_LINK_MARKER } from "@/quotes/email";
 import { isEmail } from "@/lib/validation";
+import { QUESTION_AU_RETOUR } from "./relance-retour";
 import type { EnvoiServeur } from "./types";
 
 // La relance d'un devis sur sa page (ménage : « À valider » n'est plus nécessaire pour elle) : la lire avec la signature qui
@@ -111,6 +112,7 @@ export function VueRelance({
   erreur,
   enCours,
   enAttente = false,
+  retour = false,
   onValeurs,
   onEtape,
   onEnregistrer,
@@ -130,6 +132,8 @@ export function VueRelance({
   enCours: boolean;
   /** Une correction vient d'être enregistrée : la page se relit (le lien de la messagerie se refait avec le nouveau texte). */
   enAttente?: boolean;
+  /** La messagerie avait été ouverte pour cette relance (gardé sur l'appareil) : la question est reposée au retour. */
+  retour?: boolean;
   onValeurs: (v: ValeursRelance) => void;
   onEtape: (e: EtapeRelance) => void;
   /** « Enregistrer la relance » (envoyer : « Enregistrer et envoyer », après la confirmation). */
@@ -270,7 +274,7 @@ export function VueRelance({
   if (etape === "partie") {
     return (
       <div className="flex flex-col gap-3">
-        <p className="text-courant">Ouverte dans votre messagerie : dites-le une fois envoyée.</p>
+        <p className="text-courant">{retour ? QUESTION_AU_RETOUR : "Ouverte dans votre messagerie : dites-le une fois envoyée."}</p>
         {alerte}
         <Bouton large icone={Check} enCours={enCours} onClick={onPartie}>
           Oui, elle est partie
