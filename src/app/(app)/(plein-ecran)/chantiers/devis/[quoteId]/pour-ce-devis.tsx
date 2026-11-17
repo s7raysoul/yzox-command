@@ -229,7 +229,7 @@ export function PanneauPourCeDevis({
           </div>
         )}
 
-        <LeClientLira totaux={t} remise={remise} options={options} />
+        <LeClientLira totaux={t} remise={remise} options={postes.filter((p) => p.option).length} />
 
         <ZoneTexte
           label="Introduction (facultatif)"
