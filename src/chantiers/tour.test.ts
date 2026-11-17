@@ -311,3 +311,16 @@ test("fin : l'écart groupé se dit à part, jamais mêlé aux cartes (« 53 dé
   assert.equal(annule.titre, "Rien n'a été décidé.");
   assert.equal(annule.texte, "Il en reste 142 qui pressent. 53 chantiers notés 2 sur 5 ou moins restent dans la liste.");
 });
+
+// Relecteur (lot 6), point 1 : une relecture manquée après un geste ne remonte pas l'écran.
+test("tour : la clé de l'écran ne change pas quand une relecture manque", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { cleEcranTour } = await import("./tour");
+  assert.equal(cleEcranTour("2026-11-17", null), "2026-11-17:toutes");
+  assert.equal(cleEcranTour("2026-11-17", "A"), "2026-11-17:A");
+  const page = readFileSync("src/app/(app)/(plein-ecran)/tour/page.tsx", "utf8");
+  // Le jour n'est jamais vide (Zurich quand la lecture manque) ; la clé vient de lui et de l'entreprise, rien d'autre.
+  assert.match(page, /const jour = tour\?\.jour \?\? todayZurich\(\);/);
+  assert.match(page, /key=\{cleEcranTour\(jour, choix\?\.id \?\? null\)\}/);
+  assert.doesNotMatch(page, /tour\?\.jour \?\? ""/);
+});

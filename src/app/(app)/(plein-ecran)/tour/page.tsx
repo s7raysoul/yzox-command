@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { getChoix, getLectureEntreprises } from "@/companies/choix-serveur";
 import { nomCourt } from "@/companies/nom-court";
 import { requireUser } from "@/lib/auth";
+import { todayZurich } from "@/lib/format";
+import { cleEcranTour } from "@/chantiers/tour";
 import { Decisions, type EntrepriseCourte } from "../../_decisions/decisions";
 import { lireLeTour } from "../../_tour/tour-du-jour";
 import { EcranTour } from "./ecran-tour";
@@ -28,13 +30,15 @@ export default async function TourPage() {
           return null;
         })
       : null;
-  const jour = tour?.jour ?? "";
+  // Le jour de la base quand elle a répondu, sinon celui de Zurich : jamais vide. La clé de l'écran ne dépend pas d'une lecture
+  // réussie : une relecture manquée après un geste ne remonte pas l'écran (il garde sa carte et dit « Relire »).
+  const jour = tour?.jour ?? todayZurich();
 
   return (
     <Decisions key={choix?.id ?? "toutes"} jour={jour} entreprises={entreprises} entrepriseChoisie={choisie} idEntrepriseChoisie={choix?.id ?? null} modeTour>
       <EcranTour
         // Remonté pour chaque jour et chaque choix d'entreprises : le tour se recompose (et les passées du jour aussi).
-        key={`${jour}:${choix?.id ?? "toutes"}`}
+        key={cleEcranTour(jour, choix?.id ?? null)}
         jour={jour}
         choix={choix?.id ?? null}
         lignes={tour?.lignes ?? []}

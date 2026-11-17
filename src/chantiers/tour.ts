@@ -16,6 +16,14 @@ import type { LigneChantier } from "./rail";
  */
 export const FENETRE_DU_TOUR = 2;
 
+/**
+ * La clé de l'écran du tour : le jour (celui de la base, sinon de Zurich) et l'entreprise choisie. Elle ne change jamais parce
+ * qu'une relecture a manqué : l'écran n'est remonté qu'au changement de jour ou d'entreprise (relecteur, lot 6).
+ */
+export function cleEcranTour(jour: string, choix: string | null): string {
+  return `${jour}:${choix ?? "toutes"}`;
+}
+
 export type SorteTour = "offre" | "chantier";
 export type DecisionDuTour = { ligne: LigneChantier; sorte: SorteTour };
 
