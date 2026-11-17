@@ -149,3 +149,18 @@ test("joindre des plans à un devis en préparation est refusé (« déjà en co
   assert.ok("error" in r);
   assert.match(r.error, /déjà en cours/);
 });
+
+test("encore en préparation, et l'arrêt d'un devis né du même dépôt : seulement s'il se prépare encore pour ce dossier", async () => {
+  const { arreterLaPreparation, encoreEnPreparation } = await import("./plans-joints");
+  const ne = devis({ status: "processing", version: 0, description: "", plans_folder: DOSSIER });
+  assert.equal(await encoreEnPreparation(fausseBase(ne), Q, DOSSIER), true);
+  assert.equal(await encoreEnPreparation(fausseBase(ne), Q, `plans/${C}/33333333-3333-4333-8333-333333333333`), false);
+  assert.equal(await encoreEnPreparation(fausseBase(devis({ status: "processing", description: "Lancé (Essai)", plans_folder: DOSSIER })), Q, DOSSIER), false);
+  assert.equal(await encoreEnPreparation(fausseBase(devis({ status: "done", description: "", plans_folder: null })), Q, DOSSIER), false);
+  await arreterLaPreparation(fausseBase(ne), Q, DOSSIER);
+  assert.deepEqual([ne.status, ne.plans_folder], ["done", null]);
+  // Déjà lancé : l'arrêt ne touche rien (sa lecture tourne, « Arrêter la lecture » reste au patron).
+  const lance = devis({ status: "processing", description: "Lancé (Essai)", plans_folder: DOSSIER });
+  await arreterLaPreparation(fausseBase(lance), Q, DOSSIER);
+  assert.equal(lance.status, "processing");
+});
