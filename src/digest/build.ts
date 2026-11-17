@@ -46,9 +46,9 @@ export type DigestCounts = {
   /** Lettres par la poste au courrier à poster (comptées à part des brouillons à relire). */
   courrier: number;
   /**
-   * Le nombre de la ligne des relances de lettres et d'offres : aujourd'hui les relances préparées (follow_ups « à valider »
-   * d'un envoi ; celles des devis sont à part) ; dès que la base le lit (nombreARelancer), les lignes de la famille « à
-   * relancer » que le lien ouvre.
+   * Le nombre de la ligne des relances de lettres et d'offres : les lignes de la famille « à relancer » que le lien ouvre
+   * (nombreARelancer) ; si cette lecture manque, les relances préparées (follow_ups « à valider » d'un envoi ; celles des devis
+   * sont à part), avec l'ancienne phrase.
    */
   followUps: number;
   /** Devis à relancer : la liste « À relancer » de Chantiers › Devis (lireLesDevisParEtat), le même nombre que ses lignes. */
@@ -287,19 +287,31 @@ async function toValidateSection(admin: Admin, link: Link) {
   fail("des relances", followUps.error);
   fail("des devis à relancer", devis.erreur ? { message: devis.erreur } : null);
   const courrier = auCourrier.count ?? 0;
-  // Un seul nombre pour ce sujet : celui de la liste ouverte quand la base le lit, sinon les relances préparées (et l'ancienne phrase).
+  // Un seul nombre pour ce sujet : celui de la liste ouverte ; lecture manquée, les relances préparées (et l'ancienne phrase).
   const counts = { drafts: Math.max(0, (drafts.count ?? 0) - courrier), courrier, followUps: aRelancer ?? followUps.count ?? 0, devisARelancer: devis.nombres.a_relancer };
   return { counts, section: sectionLettresEtOffres({ ...counts, aRelancer }, link) };
 }
 
 /**
  * Les lettres et offres à relancer, toutes entreprises actives : le nombre de lignes de la famille « à relancer » de « Vos
- * lettres et offres » (lettres_et_offres), lu avec la clé de service. La lecture de la base (migration 20261117520000) n'est
- * pas encore posée : null, et le récapitulatif garde les relances préparées. Brancher ici, et seulement ici.
+ * lettres et offres », lu par lettres_et_offres_comptes (20261117520000) avec la clé de service, le même que l'écran. Une
+ * lecture manquée rend null, jamais un zéro : le récapitulatif part quand même, avec la ligne d'avant (les relances préparées,
+ * un nombre vrai, dans la phrase déjà validée) au lieu d'affirmer « rien à relancer ».
  */
-async function nombreARelancer(admin: Admin): Promise<number | null> {
-  void admin;
-  return null;
+export async function nombreARelancer(admin: Admin): Promise<number | null> {
+  try {
+    const { data, error } = await admin.rpc("lettres_et_offres_comptes", {});
+    const ligne = error ? undefined : (data ?? []).find((l) => l.famille === "a_relancer");
+    const nombre = ligne?.nombre == null ? Number.NaN : Number(ligne.nombre);
+    if (!ligne || !Number.isInteger(nombre) || nombre < 0) {
+      console.error("Récapitulatif : lettres à relancer non lues, la ligne des relances préparées reste", { code: error?.code ?? null });
+      return null;
+    }
+    return nombre;
+  } catch (e) {
+    console.error("Récapitulatif : lettres à relancer non lues, la ligne des relances préparées reste", { classe: (e as Error)?.name ?? null });
+    return null;
+  }
 }
 
 /**
