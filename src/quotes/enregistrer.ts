@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { normalizeUnit, parseSwissNumber } from "@/estimates/numbers";
+import { normalizeUnit, parseSwissNumber, PRIX_UNITAIRE_MAX, PRIX_UNITAIRE_MAX_TEXTE } from "@/estimates/numbers";
 import type { Database, Json } from "@/lib/database.types";
 import { isEmail, UUID_RE } from "@/lib/validation";
 import { empreinteDesPostes } from "./empreinte";
@@ -65,8 +65,13 @@ export function lirePostesSaisis(
       return { error: `Quantité invalide pour « ${short(designation)} » : indiquez un nombre, par exemple 12.5.` };
     }
     const price = parseSwissNumber(String(line.unit_price ?? ""));
-    if (price !== null && (!Number.isFinite(price) || price < 0 || price > MAX_AMOUNT)) {
+    if (price !== null && (!Number.isFinite(price) || price < 0)) {
       return { error: `Prix invalide pour « ${short(designation)} » : indiquez un montant en CHF, par exemple 45.50.` };
+    }
+    // La même limite que la bibliothèque de prix et l'offre (PRIX_UNITAIRE_MAX, lot 4) : jamais un prix accepté dans le
+    // devis puis refusé en l'ajoutant à la bibliothèque.
+    if (price !== null && price > PRIX_UNITAIRE_MAX) {
+      return { error: `Prix trop élevé pour « ${short(designation)} » : ${PRIX_UNITAIRE_MAX_TEXTE} au plus par unité. Vérifiez le montant.` };
     }
     const option = line.option === true;
     if (option && price === null) {

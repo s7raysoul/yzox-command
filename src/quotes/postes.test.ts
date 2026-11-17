@@ -120,3 +120,14 @@ test("« Je ne sais pas » sur un devis déjà envoyé : sans avertissement, la 
   assert.deepEqual(second, premier);
   assert.equal(d.version, 3);
 });
+
+test("prix d'un poste : la même limite par unité que la bibliothèque et l'offre (10 000 000 CHF), à la saisie comme à l'enregistrement", async () => {
+  const { lirePrix } = await import("./postes");
+  const { lirePostesSaisis } = await import("./enregistrer");
+  const { PRIX_UNITAIRE_MAX } = await import("@/estimates/numbers");
+  assert.deepEqual(lirePrix(PRIX_UNITAIRE_MAX), { prix: PRIX_UNITAIRE_MAX });
+  assert.deepEqual(lirePrix(PRIX_UNITAIRE_MAX + 1), { error: "Prix trop élevé : 10 000 000 CHF au plus par unité. Vérifiez le montant." });
+  const ligne = (prix: number) => [{ origin: null, designation: "Forfait (Essai)", quantity: "1", unit: "forfait", unit_price: String(prix) }];
+  assert.ok("positions" in lirePostesSaisis(ligne(PRIX_UNITAIRE_MAX), []));
+  assert.deepEqual(lirePostesSaisis(ligne(PRIX_UNITAIRE_MAX + 1), []), { error: "Prix trop élevé pour « Forfait (Essai) » : 10 000 000 CHF au plus par unité. Vérifiez le montant." });
+});
