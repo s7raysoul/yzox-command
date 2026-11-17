@@ -6,6 +6,7 @@ import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared
 import { MessagesProvider } from "@/kit/message";
 import { RelanceEnSuspens, RelanceProposee, type RelanceVue } from "./relance-proposee";
 import { gesteDeLaRelance, messageApres } from "./relance-gestes";
+import { PAS_DE_RELANCE } from "@/followups/pas-de-relance";
 
 // La relance proposée d'une lettre ou d'une offre (lot 8, point 2), dessinée sans navigateur : rien n'est appelé, rien ne part.
 
@@ -66,7 +67,7 @@ test("relance : le geste proposé selon ce que l'écran sait (envoi réglé, mes
 
 test("relance : un refus du serveur arrive tel quel à l'endroit du geste, jamais remplacé par la réussite", () => {
   for (const refus of ["Cette relance n'est plus proposée : rechargez la page.", "Ce chantier est signé : il n'y a plus de relance à envoyer."]) {
-    assert.deepEqual(messageApres({ error: refus }, "Pas de relance : elle est écartée."), { texte: refus, erreur: true });
+    assert.deepEqual(messageApres({ error: refus }, PAS_DE_RELANCE), { texte: refus, erreur: true });
   }
   assert.deepEqual(messageApres({ message: "Relance envoyée à x." }, "La relance est partie."), { texte: "Relance envoyée à x.", erreur: false });
   assert.deepEqual(messageApres(null, "Relance notée partie."), { texte: "Relance notée partie.", erreur: false });

@@ -112,8 +112,9 @@ export async function quoteCandidates(admin: Admin): Promise<Candidate[]> {
     const { data, error } = await admin
       .from("follow_ups")
       .select("quote_id")
-      // Déjà relancé le matin, ou une relance préparée à la demande attend dans À valider : pas une deuxième.
-      .or("reason.eq.sans_reponse,status.eq.a_valider")
+      // Déjà relancé le matin, une relance préparée à la demande attend dans À valider, ou une relance a été écartée
+      // (« Ne pas relancer ») : pas une deuxième.
+      .or("reason.eq.sans_reponse,status.in.(a_valider,ignore)")
       .in("quote_id", ids.slice(i, i + 200));
     if (error) throw new Error(error.message);
     for (const f of data ?? []) if (f.quote_id) done.add(f.quote_id);
