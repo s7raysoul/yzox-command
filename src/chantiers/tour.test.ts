@@ -265,22 +265,3 @@ test("tour : composé sans les passées du jour, douze au plus, et ce qui reste 
   assert.equal(pressesAMontrer({ total: 2, encore: ["c00", "c01"], passesDuJour: passees }), 0);
 });
 
-// La carte groupée des mal notés (décision du patron) : données simulées, la base la rendra (migration 20261117470000).
-test("tour : la carte groupée des chantiers pressés notés 2 ou moins, en fin de tour", async () => {
-  const { etapeApresCartes, texteGroupe, messageGroupe } = await import("./tour");
-  const malNotes = { total: 9, lignes: [enquete("m1", "2026-11-18", 1), enquete("m2", "2026-11-19", 0)] };
-  assert.equal(etapeApresCartes({ malNotes, ecartPossible: true, groupeVu: false }), "groupe");
-  assert.equal(etapeApresCartes({ malNotes, ecartPossible: true, groupeVu: true }), "fin");
-  // Sans l'écart en bloc de la base, pas de carte (rien de branché à faux) ; sans mal notés non plus.
-  assert.equal(etapeApresCartes({ malNotes, ecartPossible: false, groupeVu: false }), "fin");
-  assert.equal(etapeApresCartes({ malNotes: null, ecartPossible: true, groupeVu: false }), "fin");
-  assert.equal(etapeApresCartes({ malNotes: { total: 0, lignes: [] }, ecartPossible: true, groupeVu: false }), "fin");
-  assert.deepEqual(texteGroupe(9), {
-    question: "9 chantiers pressés notés 2 ou moins : les écarter tous ?",
-    oui: "Oui, les écarter",
-    non: "Les laisser dans la liste",
-    liste: "Voir les 9",
-  });
-  assert.equal(texteGroupe(1).question, "1 chantier pressé noté 2 ou moins : l'écarter ?");
-  assert.equal(messageGroupe(9), "9 chantiers écartés : pas pour vos entreprises.");
-});

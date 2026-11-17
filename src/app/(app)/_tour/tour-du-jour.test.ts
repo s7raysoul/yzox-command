@@ -59,23 +59,30 @@ const brute = (cle: string, sorte = "enquete") => ({
 test("lot 6 : l'écran garde l'ordre de la base, douze au plus, et sait ce qui reste à décider", async () => {
   const appels: Rpc[] = [];
   const lignes = Array.from({ length: 15 }, (_, i) => brute(`p:[Essai] ${String(i).padStart(2, "0")}`, i === 0 ? "appel_offres" : "enquete"));
-  const tour = await lireLeTour(client(() => ({ jour: "2026-11-17", total: 15, lignes }), appels), ["A"]);
+  const mal = [brute("p:[Essai] m1"), brute("p:[Essai] m2")];
+  const reponse = { jour: "2026-11-17", total: 15, lignes, suite: 0, sans_note: 0, presses: 68, a_trier: 1248, offres_a_decider: 7, mal_notes: { total: 2, lignes: mal, empreinte: "e2" } };
+  const tour = await lireLeTour(client(() => reponse, appels), ["A"]);
   assert.equal(appels[0].nom, "tour_du_jour");
   assert.deepEqual(appels[0].args.p_companies, ["A"]);
   assert.equal(tour.total, 15);
   // Les lignes de la base, dans son ordre (le tour s'y compose sur l'appareil, sans les passées du jour).
   assert.deepEqual(tour.lignes.slice(0, 2).map((l) => l.cle), ["p:[Essai] 00", "p:[Essai] 01"]);
   assert.equal(tour.lignes.length, 15);
-  // La carte groupée attend la base (migration 20261117470000) : rien d'inventé.
-  assert.equal(tour.malNotes, null);
+  // La carte groupée de la base : son nombre vrai, ses premières lignes, son empreinte (renvoyée au geste).
+  assert.deepEqual([tour.malNotes.total, tour.malNotes.lignes.length, tour.malNotes.empreinte], [2, 2, "e2"]);
+  // Les nombres de la fin, ceux de la phrase du matin.
+  assert.deepEqual([tour.aTrier, tour.offresADecider, tour.suite], [1248, 7, 0]);
   assert.equal(tour.encore.length, 15);
 });
 
 test("lot 6 : le bouton lit le total seul (douze au plus, le nombre que l'écran montrera) ; lecture manquée : pas de bouton", async () => {
   const appels: Rpc[] = [];
-  assert.equal(await nombreDuTour(client(() => ({ jour: "2026-11-17", total: 30, lignes: [] }), appels), null), TOUR_LIMITE_DEFAUT);
+  const nombres = (total: number, mal: number) => ({ jour: "2026-11-17", total, lignes: [], suite: 0, sans_note: 0, presses: total + mal, a_trier: 0, offres_a_decider: 0, mal_notes: { total: mal, lignes: [], empreinte: "e" } });
+  assert.deepEqual(await nombreDuTour(client(() => nombres(30, 53), appels), null), { bons: TOUR_LIMITE_DEFAUT, malNotes: 53 });
   assert.equal(appels[0].args.p_limite, 0);
-  assert.equal(await nombreDuTour(client(() => ({ jour: "2026-11-17", total: 4, lignes: [] })), null), 4);
+  assert.deepEqual(await nombreDuTour(client(() => nombres(4, 0)), null), { bons: 4, malNotes: 0 });
+  // Aucun bon, des mal notés : le tour existe (la seule carte groupée).
+  assert.deepEqual(await nombreDuTour(client(() => nombres(0, 53)), null), { bons: 0, malNotes: 53 });
   const panne = { rpc: async () => ({ data: null, error: { message: "panne simulée" } }) } as unknown as Parameters<typeof nombreDuTour>[0];
   const erreur = console.error;
   console.error = () => undefined;
@@ -93,7 +100,7 @@ test("lot 6 : l'accueil revient à ses huit lignes et lit le nombre du tour en m
   const debut = accueil.indexOf("const [rail, sante");
   const lectures = accueil.slice(debut, accueil.indexOf("  ]);", debut));
   assert.match(lectures, /nombreDuTour\(supabase, entreprisesLues\)/);
-  assert.match(accueil, /<BoutonTour nombre=\{nombreTour \?\? 0\} \/>/);
+  assert.match(accueil, /<BoutonTour nombre=\{nombreTour \?\? \{ bons: 0, malNotes: 0 \}\} \/>/);
   const tour = readFileSync("src/app/(app)/(plein-ecran)/tour/page.tsx", "utf8");
   assert.match(tour, /lireLeTour\(supabase, pour\)/);
 });

@@ -217,6 +217,9 @@ export function MessagesProvider({ children }: { children: React.ReactNode }) {
   const pause = useCallback(
     (oui: boolean, cause: CausePause = "survol") => {
       if (!courant.current) return;
+      // Un message tenu (partAuToucher: false : le tour, une promesse de 20 s) garde sa durée sous le pointeur ou le clavier : ni
+      // pause, ni plafond qui le retirerait plus tôt (relecture du lot 6 : il partait après 10 s de survol sur ordinateur).
+      if (cause === "survol" && courant.current.partAuToucher === false) return;
       const avant = causes.current.size > 0;
       if (oui) causes.current.add(cause);
       else causes.current.delete(cause);

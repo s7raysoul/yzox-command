@@ -377,3 +377,8 @@ test("message de retour : les messages qui promettent 20 secondes les tiennent (
     assert.match(read(f), /duree: 20_?000,\s*partAuToucher: false,/, f);
   }
 });
+
+test("message de retour : un message tenu (partAuToucher: false) n'est ni mis en pause ni retiré par le survol", () => {
+  const code = read("kit/message.tsx");
+  assert.match(code, /if \(cause === "survol" && courant\.current\.partAuToucher === false\) return;/);
+});

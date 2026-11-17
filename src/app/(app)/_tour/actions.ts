@@ -1,0 +1,48 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { getEntreprisesActives } from "@/companies/choix-serveur";
+import { annulerLesEcarts, ecarterLesMalNotes } from "@/chantiers/lecture-tour";
+import { requireUser } from "@/lib/auth";
+import { UUID_RE } from "@/lib/validation";
+
+// « Faire le tour » (lot 6) : l'écart en bloc de la carte groupée (les chantiers pressés notés 2 ou moins) et son « Annuler »,
+// par les fonctions de la base (tri_ecarter_mal_notes, tri_annuler_gestes ; lecture-tour.ts). La base écarte exactement la
+// carte lue (son nombre et son empreinte) ; une carte périmée est refusée et rien n'est écrit.
+
+function revalider() {
+  for (const p of ["/", "/tour", "/chantiers", "/tri"]) revalidatePath(p);
+}
+
+/** L'entreprise de l'écran (null : toutes), vérifiée : une entreprise active, jamais remplacée en silence par toutes. */
+async function choixVerifie(entreprise: string | null): Promise<string[] | null | false> {
+  if (entreprise === null) return null;
+  if (typeof entreprise !== "string" || !UUID_RE.test(entreprise)) return false;
+  const actives = await getEntreprisesActives();
+  return actives.some((e) => e.id.toLowerCase() === entreprise.toLowerCase()) ? [entreprise] : false;
+}
+
+/** « Oui, les écarter » : la carte groupée lue (son nombre, son empreinte), pour l'entreprise de l'écran ou toutes. */
+export async function ecarterMalNotesAction(
+  entreprise: string | null,
+  total: number,
+  empreinte: string,
+): Promise<{ n: number; gestes: string[] } | { error: string; perimee: boolean }> {
+  const { supabase } = await requireUser();
+  const choix = await choixVerifie(entreprise);
+  if (choix === false) return { error: "Entreprise inconnue : rechargez la page.", perimee: false };
+  if (!Number.isInteger(total) || total <= 0 || typeof empreinte !== "string" || !empreinte) return { error: "Carte illisible : rechargez la page.", perimee: true };
+  const r = await ecarterLesMalNotes(supabase, { entreprises: choix, malNotes: { total, empreinte } });
+  if (!("error" in r)) revalider();
+  return r;
+}
+
+/** « Annuler » de l'écart groupé : tous les gestes en une écriture. */
+export async function annulerEcartsAction(gestes: string[]): Promise<{ n: number } | { error: string }> {
+  const { supabase } = await requireUser();
+  const propres = Array.isArray(gestes) ? gestes.filter((g) => typeof g === "string" && UUID_RE.test(g)) : [];
+  if (propres.length === 0 || propres.length !== (gestes?.length ?? 0)) return { error: "Annulation impossible : rechargez la page." };
+  const r = await annulerLesEcarts(supabase, propres);
+  if (!("error" in r)) revalider();
+  return r;
+}

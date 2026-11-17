@@ -1,8 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
 import type { ChoixEntreprises } from "@/chantiers/lecture";
-import { lireNombreDuTour, lireTourDuJour, TOUR_LIMITE_DEFAUT, TOUR_LIMITE_MAX, type LigneDuTour } from "@/chantiers/lecture-tour";
-import type { MalNotes } from "@/chantiers/tour";
+import { lireNombresDuTour, lireTourDuJour, TOUR_LIMITE_DEFAUT, TOUR_LIMITE_MAX, type LigneDuTour, type MalNotesLus } from "@/chantiers/lecture-tour";
 
 // Le tour du jour (lot 6) : une seule source, la base (tour_du_jour, migration 20261117350000) : la règle (encore à décider,
 // celle de Nouveau), la fenêtre (7 jours) et l'ordre (l'échéance, puis la note) sont les siens. Le bouton de l'accueil lit son
@@ -12,35 +11,50 @@ type Client = SupabaseClient<Database>;
 
 export type TourDuJour = {
   jour: string;
-  /** Toutes les décisions pressées encore à décider (le nombre de la base, sans plafond). */
+  /** Les bons encore à décider (le nombre de la base, sans plafond). */
   total: number;
-  /** Les clés encore à décider selon la base (jusqu'à cent) : une décision prise ailleurs entre-temps se saute. */
+  /** Les clés des bons lus (jusqu'à cent) : une décision prise ailleurs entre-temps se saute. */
   encore: string[];
   /**
-   * Les lignes de la base, dans son ordre (les quarante-huit premières) : le tour s'y compose (sans les passées du jour), et la
-   * carte affichée prend sa ligne relue après chaque geste (décisions à jour).
+   * Les bons, dans l'ordre de la base (les quarante-huit premiers) : le tour s'y compose (sans les passées du jour), et la carte
+   * affichée prend sa ligne relue après chaque geste (décisions à jour).
    */
   lignes: LigneDuTour[];
-  /**
-   * La carte groupée des chantiers pressés notés 2 ou moins (décision du patron, 17.11.2026) : rendue par la base avec la
-   * migration 20261117470000 (à venir) ; null tant qu'elle ne l'est pas (aucune carte groupée, rien d'inventé).
-   */
-  malNotes: MalNotes | null;
+  /** Les bons au-delà des lignes lues (« Continuer »). */
+  suite: number;
+  /** Les nombres de la fin : les listes à trier et appels d'offres à décider (ceux de la phrase du matin). */
+  aTrier: number;
+  offresADecider: number;
+  /** La carte groupée des chantiers pressés notés 2 ou moins (son nombre vrai, ses premières lignes, son empreinte). */
+  malNotes: MalNotesLus;
 };
 
 /** Les lignes passées à l'écran : de quoi composer quatre tours de douze sans relire. */
 export const LIGNES_DU_TOUR = 4 * TOUR_LIMITE_DEFAUT;
 
-/** L'écran du tour : une lecture (cent lignes au plus) ; les quarante-huit premières vont à l'écran, toutes disent ce qui reste. */
+/** L'écran du tour : une lecture (cent bons au plus, cinquante mal notés) ; les quarante-huit premiers bons vont à l'écran. */
 export async function lireLeTour(client: Client, entreprises: ChoixEntreprises): Promise<TourDuJour> {
   const lu = await lireTourDuJour(client, { entreprises, limite: TOUR_LIMITE_MAX });
-  return { jour: lu.jour, total: lu.total, encore: lu.lignes.map((l) => l.cle), lignes: lu.lignes.slice(0, LIGNES_DU_TOUR), malNotes: null };
+  return {
+    jour: lu.jour,
+    total: lu.total,
+    encore: lu.lignes.map((l) => l.cle),
+    lignes: lu.lignes.slice(0, LIGNES_DU_TOUR),
+    suite: lu.suite,
+    aTrier: lu.aTrier,
+    offresADecider: lu.offresADecider,
+    malNotes: lu.malNotes,
+  };
 }
 
-/** Le nombre du bouton de l'accueil : celui que l'écran du tour montrera (douze au plus) ; null : lecture manquée. */
-export async function nombreDuTour(client: Client, entreprises: ChoixEntreprises): Promise<number | null> {
+/**
+ * Les nombres du bouton de l'accueil (le total seul, aucune ligne) : les bons, douze au plus (le nombre que le tour montrera),
+ * et les mal notés (la carte groupée, en plus) ; null : lecture manquée (pas de bouton).
+ */
+export async function nombreDuTour(client: Client, entreprises: ChoixEntreprises): Promise<{ bons: number; malNotes: number } | null> {
   try {
-    return Math.min(await lireNombreDuTour(client, entreprises), TOUR_LIMITE_DEFAUT);
+    const n = await lireNombresDuTour(client, entreprises);
+    return { bons: Math.min(n.bons, TOUR_LIMITE_DEFAUT), malNotes: n.malNotes };
   } catch (error) {
     console.error("Aujourd'hui : nombre du tour", error);
     return null;

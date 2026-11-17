@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { lireChiffresDuJour } from "@/chantiers/lecture";
 import { getChoix, getLectureEntreprises } from "@/companies/choix-serveur";
 import { nomCourt } from "@/companies/nom-court";
 import { requireUser } from "@/lib/auth";
@@ -21,20 +20,14 @@ export default async function TourPage() {
   const entreprises: EntrepriseCourte[] = actives.map((e) => ({ id: e.id, court: nomCourt({ name: e.name, short_name: e.short_name }), nom: e.name, material: e.material }));
   const choisie = choix ? (entreprises.find((e) => e.id === choix.id)?.court ?? null) : null;
   const pour = choix ? [choix.id] : null;
-  // Deux lectures en même temps : le tour (la base) et les nombres du jour (le Nouveau qui reste, dit à la fin).
-  const [tour, chiffres] =
+  // Une seule lecture (tour_du_jour) : les bons, la carte groupée des mal notés, et les nombres de la fin.
+  const tour =
     actives.length > 0
-      ? await Promise.all([
-          lireLeTour(supabase, pour).catch((error: unknown) => {
-            console.error("Faire le tour : lecture du tour", error);
-            return null;
-          }),
-          lireChiffresDuJour(supabase, { entreprises: pour }).catch((error: unknown) => {
-            console.error("Faire le tour : nombres du jour", error);
-            return null;
-          }),
-        ])
-      : [null, null];
+      ? await lireLeTour(supabase, pour).catch((error: unknown) => {
+          console.error("Faire le tour : lecture du tour", error);
+          return null;
+        })
+      : null;
   const jour = tour?.jour ?? "";
 
   return (
@@ -48,8 +41,9 @@ export default async function TourPage() {
         encore={tour?.encore ?? []}
         total={tour?.total ?? 0}
         malNotes={tour?.malNotes ?? null}
+        nomChoisi={choisie}
         // Les nombres de la phrase du matin : les chantiers à trier, les appels d'offres à décider (relus après chaque geste).
-        reste={chiffres ? { aTrier: chiffres.aTrier, offres: chiffres.offresADecider } : null}
+        reste={tour ? { aTrier: tour.aTrier, offres: tour.offresADecider } : null}
         entreprises={entreprises}
         lu={Boolean(tour)}
       />

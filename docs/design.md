@@ -1790,10 +1790,18 @@ décider pour l'entreprise affichée (la règle de Nouveau), le jour d'échéanc
 puis l'heure. La base choisit et range (`tour_du_jour`, `lireTourDuJour`) ; le bouton lit son total, l'écran ses lignes
 (`_tour/tour-du-jour.ts`) : le même nombre.
 
-Décisions du patron (17.11.2026) : **les bons d'abord, les mal notés en une carte** (une carte chacun pour les chantiers notés
-3 ou plus pour au moins une entreprise du choix ; à la fin, une seule carte « 9 chantiers pressés notés 2 ou moins : les
-écarter tous ? », liste repliée, « Oui, les écarter », « Les laisser dans la liste », « Annuler » après le geste : elle paraît
-dès que la base la rend, migration `20261117470000`) ; **« Passer » partout**.
+Décisions du patron (17.11.2026) : **les bons d'abord, les mal notés en une carte** ; **« Passer » partout**. La base rend les
+bons (notés 3 ou plus pour au moins une entreprise du choix, ou pas encore notés) et, à part, la carte groupée des chantiers
+pressés notés 2 ou moins (`tour_du_jour`, migration `20261117470000`). Le bouton de l'accueil compte les bons, douze au plus ;
+sans aucun bon mais avec des mal notés, il dit « 53 chantiers mal notés à écarter » ; ni l'un ni l'autre, pas de bouton.
+
+- **La carte groupée**, après les cartes (ou seule) : le nombre en gros (56 px), « chantiers pressés notés 2 sur 5 ou moins,
+  pour Chauffage » (ou « pour toutes vos entreprises »), la liste dépliable (les cinquante premiers, « et 97 autres »), « Les
+  écarter tous ? ». « Les laisser dans la liste » est le bouton principal ; « Oui, les écarter » est secondaire et, au-delà de
+  vingt, en deux temps (« Confirmer : écarter les 147 »). La base écarte exactement la carte lue (son nombre, son empreinte) ;
+  carte périmée : « La liste a changé : rechargez. La carte se met à jour. », rien n'est écrit, la carte se relit. Après
+  l'écart, le message avec « Annuler » reste jusqu'à ce que l'on quitte la fin du tour (dix minutes au plus), souris dessus ou
+  non ; « Annuler » défait tout en une écriture.
 
 - En haut : « Quitter » (pastille blanche, toujours visible, collée en haut) et « 4 sur 12 » ; la barre d'avancement (traits
   de 5 px : faits en `action`, celui en cours à l'encre, à venir en `carte-2`).

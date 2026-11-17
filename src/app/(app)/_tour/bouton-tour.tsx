@@ -2,10 +2,11 @@ import { Play } from "lucide-react";
 import { BoutonLien } from "@/kit/bouton";
 import { texteBoutonTour } from "@/chantiers/tour";
 
-// « Faire le tour » sur l'accueil (lot 6, maquette D) : sous la phrase du matin, facultatif ; le nombre est celui du tour (le
-// total de tour_du_jour, douze au plus). Rien de pressé, ou lecture manquée : pas de bouton.
+// « Faire le tour » sur l'accueil (lot 6, maquette D) : sous la phrase du matin, facultatif ; le nombre est celui du tour (les
+// bons de tour_du_jour, douze au plus ; la carte groupée des mal notés vient en plus). Aucun bon mais des mal notés : « 53
+// chantiers mal notés à écarter ». Ni l'un ni l'autre, ou lecture manquée : pas de bouton.
 
-export function BoutonTour({ nombre }: { nombre: number }) {
+export function BoutonTour({ nombre }: { nombre: number | { bons: number; malNotes: number } }) {
   const detail = texteBoutonTour(nombre);
   if (!detail) return null;
   return (

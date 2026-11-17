@@ -8,6 +8,7 @@ import { titreAffiche } from "@/chantiers/aujourdhui";
 import type { LigneDuTour } from "@/chantiers/lecture-tour";
 import type { LigneChantier } from "@/chantiers/rail";
 import {
+  apresEcartGroupe,
   apresGeste,
   appuiPermisDansLeTour,
   bilanDuTour,
@@ -21,7 +22,6 @@ import {
   echeanceCarte,
   estFini,
   etapeApresCartes,
-  messageGroupe,
   passer,
   pressesAMontrer,
   questionDuTour,
@@ -41,7 +41,8 @@ import { useMessage } from "@/kit/message";
 import { couperAuMot, NoteChiffre } from "@/kit/notes";
 import { hauteurAReserver } from "../../_outils/reserve-barre";
 import { useDecisions, type EntrepriseCourte, type ListeDecidable } from "../../_decisions/decisions";
-import { textePasse } from "../../_decisions/message-geste";
+import { JUSQU_AU_GESTE_SUIVANT, textePasse } from "../../_decisions/message-geste";
+import { annulerEcartsAction, ecarterMalNotesAction } from "../../_tour/actions";
 import { notesADecider } from "../../_decisions/raison";
 import { clePasses } from "../../_tour/passes";
 import { usePasses } from "../../_tour/use-passes";
@@ -54,9 +55,6 @@ import { usePasses } from "../../_tour/use-passes";
 // porte « Annuler ». Les cartes passées sont gardées sur l'appareil pour la journée : « Quitter » puis revenir reprend où l'on
 // s'était arrêté. Après les cartes : la carte groupée des mal notés (quand la base la rend), puis la fin.
 
-/** Une action d'écart en bloc des mal notés, rendue par la base (à venir) : son « Annuler », ou le refus. */
-export type EcarterMalNotes = () => Promise<{ error: string } | { annuler: () => Promise<{ error?: string } | void> }>;
-
 export function EcranTour({
   jour,
   choix,
@@ -64,7 +62,7 @@ export function EcranTour({
   encore,
   total,
   malNotes,
-  ecarterMalNotes,
+  nomChoisi,
   reste,
   entreprises,
   lu,
@@ -78,10 +76,10 @@ export function EcranTour({
   encore: string[];
   /** Ce qui presse encore selon la base (relu). */
   total: number;
-  /** La carte groupée des mal notés (base, à venir) ; null : pas de carte groupée. */
+  /** La carte groupée des chantiers pressés notés 2 ou moins (la base) ; null : lecture manquée. */
   malNotes: MalNotes | null;
-  /** L'écart en bloc des mal notés (base, à venir) ; absent : la carte groupée ne se montre pas. */
-  ecarterMalNotes?: EcarterMalNotes;
+  /** Le nom court de l'entreprise choisie (null : toutes) : la carte groupée dit pour qui elle écarte. */
+  nomChoisi: string | null;
   /** Les nombres de la phrase du matin (chantiers à trier, appels d'offres à décider), relus après chaque geste ; null : lecture
    * manquée (la fin ne dit alors aucun nombre, jamais « Tout est trié »). */
   reste: { aTrier: number; offres: number } | null;
@@ -96,7 +94,8 @@ export function EcranTour({
   // Le tour, composé une fois les passées du jour lues sur l'appareil, puis figé : la page relue après un geste ne change ni
   // l'ordre ni le nombre. « Continuer » et « Revoir les chantiers passés » le recomposent.
   const [tour, setTour] = useState<{ decisions: DecisionDuTour[]; etat: EtatTour } | null>(null);
-  const [groupeVu, setGroupeVu] = useState(false);
+  // La carte groupée : vue (écartée ou laissée), et combien elle a écarté (la fin le compte) ou laissé dans la liste.
+  const [groupe, setGroupe] = useState<{ vu: boolean; ecartes: number; laisses: number }>({ vu: false, ecartes: 0, laisses: 0 });
   // Le tour a été lu à l'ouverture : une relecture manquée ensuite (après un geste) ne le défait pas.
   const [luALOuverture] = useState(lu);
   if (tour === null && passes !== null && lu) {
@@ -144,10 +143,18 @@ export function EcranTour({
 
   if (decisions.length === 0 || estFini(etat) || !enCours) {
     // Après les cartes : la carte groupée des mal notés (quand la base la rend et que l'écart en bloc existe), puis la fin.
-    if (malNotes && ecarterMalNotes && etapeApresCartes({ malNotes, ecartPossible: true, groupeVu }) === "groupe") {
+    if (malNotes && etapeApresCartes({ malNotes, ecartPossible: lu, groupeVu: groupe.vu }) === "groupe") {
       return (
         <Cadre etat={decisions.length > 0 ? etat : null}>
-          <CarteGroupee malNotes={malNotes} jour={jour} ecarter={ecarterMalNotes} fini={() => setGroupeVu(true)} />
+          <CarteGroupee
+            // Une autre carte (relue, autre empreinte) : tout recommence, le « deux temps » compris.
+            key={malNotes.empreinte ?? "carte"}
+            malNotes={malNotes}
+            jour={jour}
+            choix={choix}
+            pour={nomChoisi ?? "toutes vos entreprises"}
+            fini={(r) => setGroupe({ vu: true, ecartes: r.ecartes, laisses: r.laisses })}
+          />
         </Cadre>
       );
     }
@@ -160,7 +167,10 @@ export function EcranTour({
       passees: bilan.passees,
       presses: lu ? total : 0,
       aMontrer: lu ? aMontrer : 0,
-      vide: decisions.length === 0,
+      // Rien de pressé : ni bon ni mal noté (avec la seule carte groupée, le tour n'était pas vide).
+      vide: decisions.length === 0 && !groupe.vu,
+      malNotesEcartes: groupe.ecartes,
+      malNotesLaisses: groupe.laisses,
     });
     return (
       <Cadre etat={decisions.length === 0 ? null : etat}>
@@ -423,35 +433,82 @@ function CarteDecision({ ligne, jour, entreprises, idChoisie }: { ligne: LigneCh
 }
 
 /**
- * La carte groupée (décision du patron, 17.11.2026) : les chantiers pressés notés 2 ou moins, en une seule carte en fin de tour,
- * la liste repliée et dépliable ; « Oui, les écarter » (l'écart en bloc de la base, restreint à cet ensemble, avec « Annuler »),
- * « Les laisser dans la liste ».
+ * La carte groupée (décision du patron, 17.11.2026) : les chantiers pressés notés 2 ou moins, en une seule carte en fin de
+ * tour. Elle dit exactement ce qu'elle va faire : le nombre en gros, pour qui, la raison, la liste dépliable (les premiers, « et
+ * 97 autres »). « Oui, les écarter » (tri_ecarter_mal_notes : exactement cette carte) en deux temps au-delà de vingt ; « Les
+ * laisser dans la liste ». Après l'écart, le message avec « Annuler » reste jusqu'à ce que l'on quitte la fin du tour (dix
+ * minutes au plus). Une carte périmée (une décision prise ailleurs) : rien n'est écrit, la carte se relit.
  */
-function CarteGroupee({ malNotes, jour, ecarter, fini }: { malNotes: MalNotes; jour: string; ecarter: EcarterMalNotes; fini: () => void }) {
+function CarteGroupee({
+  malNotes,
+  jour,
+  choix,
+  pour,
+  fini,
+}: {
+  malNotes: MalNotes;
+  jour: string;
+  choix: string | null;
+  pour: string;
+  fini: (r: { ecartes: number; laisses: number }) => void;
+}) {
   const montrer = useMessage();
+  const router = useRouter();
   const [enCours, setEnCours] = useState(false);
+  const [confirme, setConfirme] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
-  const t = texteGroupe(malNotes.total);
+  const t = texteGroupe(malNotes.total, { pour, montrees: malNotes.lignes.length });
+  // Les appuis de la carte sont ignorés un instant après son arrivée (comme les autres cartes du tour).
+  const depuis = useRef(0);
+  useEffect(() => {
+    depuis.current = Date.now();
+  }, []);
+  const permis = () => appuiPermisDansLeTour(depuis.current, Date.now());
+
   async function oui() {
+    // Au-delà de vingt, un premier appui demande de confirmer le nombre (jamais un écart en bloc par mégarde).
+    if (t.confirmer && !confirme) {
+      // Le second temps ne se prend pas dans le même double appui : l'instant d'attente repart.
+      depuis.current = Date.now();
+      return setConfirme(true);
+    }
+    if (!malNotes.empreinte) return;
     setEnCours(true);
     setErreur(null);
-    let r: Awaited<ReturnType<EcarterMalNotes>>;
+    let r: Awaited<ReturnType<typeof ecarterMalNotesAction>>;
     try {
-      r = await ecarter();
+      r = await ecarterMalNotesAction(choix, malNotes.total, malNotes.empreinte);
     } catch {
-      r = { error: "Pas de réseau : rien n'a été écarté. Réessayez." };
+      r = { error: "Pas de réseau : rien n'a été écarté. Réessayez.", perimee: false };
     }
     setEnCours(false);
-    if ("error" in r) return setErreur(r.error);
-    const annuler = r.annuler;
-    montrer(messageGroupe(malNotes.total), { annuler: async () => (await annuler()) ?? undefined });
-    fini();
+    const suite = apresEcartGroupe(r, pour);
+    if (suite.erreur) {
+      setErreur(suite.erreur);
+      // Périmée : rien n'est écrit ; la carte se relit (nouveau nombre, nouvelle empreinte, la confirmation recommence).
+      if (suite.relire) router.refresh();
+      return;
+    }
+    const gestes = suite.gestes;
+    montrer(suite.message ?? "", {
+      annuler: async () => {
+        const a = await annulerEcartsAction(gestes);
+        router.refresh();
+        return "error" in a ? { error: a.error } : undefined;
+      },
+      // Il reste jusqu'à ce que l'on quitte la fin du tour (changement de page), dix minutes au plus ; un appui ailleurs ne le
+      // fait pas partir.
+      duree: JUSQU_AU_GESTE_SUIVANT,
+      partAuToucher: false,
+    });
+    fini({ ecartes: suite.ecartes, laisses: 0 });
   }
+
   return (
     <>
       <article className="mx-4 mt-[18px] rounded-[28px] bg-carte px-5 pt-5 pb-[18px] shadow-carte lg:mx-0 lg:mt-6 lg:px-8 lg:pt-7 lg:pb-6">
-        <p className="text-[15px] font-semibold text-encre-2">Notés 2 ou moins pour vos entreprises</p>
-        <h2 className="mt-2 text-[24px] leading-tight font-bold tracking-[-0.01em] text-balance text-encre lg:text-[28px]">{t.question}</h2>
+        <p className="text-[56px] leading-none font-extrabold tracking-[-0.03em] text-encre tabular-nums">{t.nombre}</p>
+        <p className="mt-2 text-[18px] leading-snug font-semibold text-encre">{t.detail}</p>
         <details className="group/liste mt-3">
           <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-courant font-bold text-action-texte [&::-webkit-details-marker]:hidden">
             {t.liste}
@@ -472,19 +529,22 @@ function CarteGroupee({ malNotes, jour, ecarter, fini }: { malNotes: MalNotes; j
               );
             })}
           </ul>
+          {t.autres && <p className="pt-2 text-second text-encre-2">{t.autres}</p>}
         </details>
       </article>
+      <h2 className="px-5 pt-6 text-[24px] leading-tight font-bold tracking-[-0.01em] text-balance text-encre lg:px-1 lg:pt-8 lg:text-[28px]">{t.question}</h2>
       {erreur && (
         <p role="alert" className="mx-5 mt-2 text-courant font-semibold text-erreur lg:mx-1">
           {erreur}
         </p>
       )}
       <Reponses>
-        <Bouton large className={cn(GRAND, "lg:flex-1")} enCours={enCours} onClick={() => void oui()}>
-          {enCours ? ENREGISTREMENT : t.oui}
-        </Bouton>
-        <Bouton large variante="secondaire" className={cn(GRAND, "lg:flex-1")} disabled={enCours} onClick={fini}>
+        {/* « Les laisser » est le geste facile (principal) ; écarter en bloc est secondaire, et en deux temps au-delà de vingt. */}
+        <Bouton large className={cn(GRAND, "lg:flex-1")} disabled={enCours} onClick={() => permis() && fini({ ecartes: 0, laisses: malNotes.total })}>
           {t.non}
+        </Bouton>
+        <Bouton large variante="secondaire" className={cn(GRAND, "lg:flex-1")} enCours={enCours} onClick={() => permis() && void oui()}>
+          {enCours ? ENREGISTREMENT : confirme && t.confirmer ? t.confirmer : t.oui}
         </Bouton>
       </Reponses>
     </>

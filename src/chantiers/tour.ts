@@ -93,10 +93,16 @@ export function traits(e: EtatTour): ("fait" | "courant" | "a_venir")[] {
 
 // ——— Les mots ———
 
-/** Sous le bouton de l'accueil : « 12 chantiers à décider, le plus pressé d'abord » ; null : rien de pressé (pas de bouton). */
-export function texteBoutonTour(n: number): string | null {
-  if (n <= 0) return null;
-  return n === 1 ? "1 chantier à décider" : `${n} chantiers à décider, le plus pressé d'abord`;
+/**
+ * Sous le bouton de l'accueil : « 12 chantiers à décider, le plus pressé d'abord » (les bons, douze au plus ; la carte groupée
+ * vient en plus et n'est pas comptée). Aucun bon mais des mal notés : le tour existe quand même, avec la seule carte groupée
+ * (« 53 chantiers mal notés à écarter »). Ni l'un ni l'autre : null (pas de bouton).
+ */
+export function texteBoutonTour(n: number | { bons: number; malNotes: number }): string | null {
+  const { bons, malNotes } = typeof n === "number" ? { bons: n, malNotes: 0 } : n;
+  if (bons > 0) return bons === 1 ? "1 chantier à décider" : `${Math.min(bons, CARTES_PAR_TOUR)} chantiers à décider, le plus pressé d'abord`;
+  if (malNotes > 0) return malNotes === 1 ? "1 chantier mal noté à écarter" : `${malNotes} chantiers mal notés à écarter`;
+  return null;
 }
 
 /** En tête de la carte : « Appel d'offres, GE », « Mise à l'enquête, NE ». */
@@ -161,6 +167,10 @@ export function texteFin(o: {
   presses?: number;
   aMontrer?: number;
   vide?: boolean;
+  /** Les mal notés laissés dans la liste (« Les laisser dans la liste »), dits à la fin. */
+  malNotesLaisses?: number;
+  /** Les mal notés écartés d'un coup (la carte groupée) : comptés comme décidés. */
+  malNotesEcartes?: number;
 }): { titre: string; texte: string; passees: string | null; reussi: boolean; continuer: string | null } {
   const offres = o.offres ?? 0;
   const presses = o.presses ?? 0;
@@ -176,9 +186,11 @@ export function texteFin(o: {
         : "Tout est trié pour ce matin.";
   const passees = o.passees > 0 ? `${chantiers(o.passees)} ${o.passees > 1 ? "passés : ils reviendront" : "passé : il reviendra"} au tour de demain.` : null;
   const continuer = aMontrer > 0 ? (aMontrer > 1 ? `Continuer : les ${Math.min(aMontrer, CARTES_PAR_TOUR)} suivantes` : "Continuer : la suivante") : null;
-  const texte = presses > 0 ? `Il en reste ${presses} qui ${presses > 1 ? "pressent" : "presse"}.${aMontrer === 0 ? " Vous les avez passés aujourd'hui." : ""}` : dansLaListe;
+  const laisses = o.malNotesLaisses ?? 0;
+  const malNotes = laisses > 0 ? ` ${laisses > 1 ? `${laisses} chantiers notés 2 sur 5 ou moins restent` : "1 chantier noté 2 sur 5 ou moins reste"} dans la liste.` : "";
+  const texte = (presses > 0 ? `Il en reste ${presses} qui ${presses > 1 ? "pressent" : "presse"}.${aMontrer === 0 ? " Vous les avez passés aujourd'hui." : ""}` : dansLaListe) + malNotes;
   if (o.vide) return { titre: "Rien de pressé aujourd'hui.", texte: dansLaListe, passees: null, reussi: true, continuer: null };
-  const decidees = o.decidees ?? 0;
+  const decidees = (o.decidees ?? 0) + (o.malNotesEcartes ?? 0);
   if (decidees === 0 && o.passees > 0) return { titre: "Rien n'a été décidé.", texte, passees, reussi: false, continuer };
   if (presses === 0) return { titre: "Le plus pressé est fait.", texte, passees, reussi: true, continuer: null };
   const titre = o.passees > 0 ? `${decidees} ${decidees > 1 ? "décisions prises" : "décision prise"} sur ${decidees + o.passees}.` : `${decidees} ${decidees > 1 ? "décisions prises" : "décision prise"}.`;
@@ -187,30 +199,67 @@ export function texteFin(o: {
 
 // ——— La carte groupée des mal notés (décision du patron, 17.11.2026) ———
 
-/** Les chantiers pressés notés 2 ou moins pour toutes les entreprises du choix : une seule carte, en fin de tour. */
-export type MalNotes = { total: number; lignes: readonly LigneChantier[] };
+/**
+ * Les chantiers pressés notés 2 ou moins pour toutes les entreprises du choix qui les ont à trier (la base : tour_du_jour,
+ * mal_notes, migration 20261117470000) : une seule carte, en fin de tour. total : le nombre vrai ; lignes : les premières
+ * (cinquante) ; empreinte : ce que « Oui, les écarter » renvoie à la base (la carte lue, exactement).
+ */
+export type MalNotes = { total: number; lignes: readonly LigneChantier[]; empreinte?: string };
 
-/** La note sous laquelle un chantier pressé passe dans la carte groupée (rendu par la base : 2 ou moins). */
+/** La note sous laquelle un chantier pressé passe dans la carte groupée (la règle de la base : 2 ou moins). */
 export const NOTE_MAL_NOTES = 2;
+
+/** Au-delà, « Oui, les écarter » se fait en deux temps (le premier appui demande de confirmer le nombre). */
+export const ECART_GROUPE_EN_DEUX_TEMPS = 20;
 
 /** Après les cartes : la carte groupée (s'il y en a, que l'on peut écarter, et pas encore vue), sinon la fin. */
 export function etapeApresCartes(o: { malNotes: MalNotes | null; ecartPossible: boolean; groupeVu: boolean }): "groupe" | "fin" {
   return o.malNotes && o.malNotes.total > 0 && o.ecartPossible && !o.groupeVu ? "groupe" : "fin";
 }
 
-/** La question et les boutons de la carte groupée. */
-export function texteGroupe(n: number): { question: string; oui: string; non: string; liste: string } {
+/**
+ * Les mots de la carte groupée, qui dit exactement ce qu'elle va faire : le nombre en gros, la raison et pour qui (« pour
+ * Chauffage », « pour toutes vos entreprises »), la question, les boutons (deux temps au-delà de vingt), la liste dépliable
+ * (« et 97 autres » au-delà des lignes lues).
+ */
+export function texteGroupe(n: number, o: { pour: string; montrees: number }): {
+  nombre: string;
+  detail: string;
+  question: string;
+  oui: string;
+  confirmer: string | null;
+  non: string;
+  liste: string;
+  autres: string | null;
+} {
+  const un = n === 1;
   return {
-    question: n > 1 ? `${n} chantiers pressés notés ${NOTE_MAL_NOTES} ou moins : les écarter tous ?` : `1 chantier pressé noté ${NOTE_MAL_NOTES} ou moins : l'écarter ?`,
-    oui: n > 1 ? "Oui, les écarter" : "Oui, l'écarter",
-    non: n > 1 ? "Les laisser dans la liste" : "Le laisser dans la liste",
-    liste: n > 1 ? `Voir les ${n}` : "Le voir",
+    nombre: String(n),
+    detail: `${un ? "chantier pressé noté" : "chantiers pressés notés"} ${NOTE_MAL_NOTES} sur 5 ou moins, pour ${o.pour}`,
+    question: un ? "L'écarter ?" : "Les écarter tous ?",
+    oui: un ? "Oui, l'écarter" : "Oui, les écarter",
+    confirmer: n > ECART_GROUPE_EN_DEUX_TEMPS ? `Confirmer : écarter les ${n}` : null,
+    non: un ? "Le laisser dans la liste" : "Les laisser dans la liste",
+    liste: un ? "Le voir" : "Voir la liste",
+    autres: n > o.montrees ? `et ${n - o.montrees} ${n - o.montrees > 1 ? "autres" : "autre"}` : null,
   };
 }
 
+/**
+ * Ce qui suit « Oui, les écarter » (la réponse de tri_ecarter_mal_notes) : écarté (le message, et ce que la fin compte) ; carte
+ * périmée (une décision prise ailleurs : rien n'est écrit, la carte se relit, la phrase de la base) ; autre refus (dit tel quel).
+ */
+export function apresEcartGroupe(
+  r: { n: number; gestes: string[] } | { error: string; perimee: boolean },
+  pour: string,
+): { message: string | null; gestes: string[]; ecartes: number; erreur: string | null; relire: boolean } {
+  if ("error" in r) return { message: null, gestes: [], ecartes: 0, erreur: r.perimee ? `${r.error} La carte se met à jour.` : r.error, relire: r.perimee };
+  return { message: messageGroupe(r.n, pour), gestes: r.gestes, ecartes: r.n, erreur: null, relire: false };
+}
+
 /** Le message après l'écart de la carte groupée (avec « Annuler »). */
-export function messageGroupe(n: number): string {
-  return n > 1 ? `${n} chantiers écartés : pas pour vos entreprises.` : "1 chantier écarté : pas pour vos entreprises.";
+export function messageGroupe(n: number, pour: string): string {
+  return n > 1 ? `${n} chantiers écartés pour ${pour} : notés 2 sur 5 ou moins.` : `1 chantier écarté pour ${pour} : noté 2 sur 5 ou moins.`;
 }
 
 const QUALITE_EN_MOTS: Record<QualiteDeposant, string> = { adjudicateur: "Adjudicateur", maitre_ouvrage: "Maître d'ouvrage", requerant: "Requérant" };
