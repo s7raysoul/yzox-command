@@ -9,8 +9,14 @@ const plan = (name: string, size = 1_000, lastModified = 1) => ({ name, size, la
 test("les plans acceptés : formats, 50 Mo par plan, le nombre, un même fichier gardé une fois", () => {
   const { fichiers, refus } = ajouterDesPlans([], [plan("rez.pdf"), plan("rez.pdf"), plan("etage.PNG"), plan("photo.heic"), plan("note.docx"), plan("gros.pdf", 51 * 1024 * 1024)], 20);
   assert.deepEqual(fichiers.map((f) => f.name), ["rez.pdf", "etage.PNG"]);
-  assert.equal(refus, "Photo HEIC : enregistrez-la en JPEG.");
-  assert.equal(ajouterDesPlans([plan("a.pdf")], [plan("b.pdf")], 1).refus, "20 plans au plus.");
+  assert.equal(refus, "« photo.heic » est une photo HEIC : enregistrez-la en JPEG, ou faites-en une capture d'écran.");
+  // Vu au navigateur : 21 plans choisis, 20 gardés ; le refus dit combien ne sont pas ajoutés.
+  assert.equal(ajouterDesPlans([plan("a.pdf")], [plan("b.pdf")], 1).refus, "20 plans au plus : 1 plan n'est pas ajouté.");
+  const vingtEtUn = ajouterDesPlans([], Array.from({ length: 21 }, (_, i) => plan(`p${i}.pdf`)), 20);
+  assert.equal(vingtEtUn.fichiers.length, 20);
+  assert.equal(ajouterDesPlans(vingtEtUn.fichiers, [plan("x.pdf"), plan("y.pdf")], 20).refus, "20 plans au plus : 2 plans ne sont pas ajoutés.");
+  // Un plan déjà là, choisi une seconde fois quand tout est plein : rien à dire, il y est.
+  assert.equal(ajouterDesPlans(vingtEtUn.fichiers, [plan("p0.pdf")], 20).refus, null);
 });
 
 test("ce qui empêche de lancer : aucun plan, trop de plans ou trop lourds, travaux non décrits", () => {

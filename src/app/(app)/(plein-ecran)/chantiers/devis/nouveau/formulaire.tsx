@@ -8,7 +8,7 @@ import { chercherDesClients, creerUnClient, creerUnDevisSurPlans, creerUnDevisVi
 import { auReseau } from "@/lib/au-reseau";
 import { createClient } from "@/lib/supabase/client";
 import { MAX_PLAN_BYTES, MAX_PLANS } from "@/quotes/limits";
-import { ajouterDesPlans, cheminDuPlan, dossierDuDepot, refusDuDepot, typeDuPlan, UnSeulDepart } from "./plans";
+import { ajouterDesPlans, cheminDuPlan, dossierDuDepot, refusDuDepot, TRAVAUX_DEMANDES, typeDuPlan, UnSeulDepart } from "./plans";
 import { DepotDesPlans, type PlanDuDossier } from "./plans-vue";
 import type { ArchitecteConnu, FicheDuCarnet } from "@/quotes/carnet";
 import { Bouton } from "@/kit/bouton";
@@ -23,6 +23,9 @@ import { lienDuDevis } from "@/quotes/lien-du-devis";
 // place, le dépôt des plans et les travaux à chiffrer : un seul geste du patron crée le devis et lance la lecture par l'IA.
 
 type Entreprise = { id: string; nom: string; court: string; material: Material };
+
+/** Un refus qui porte sur les travaux à chiffrer (dit sous leur champ), pas sur les plans. */
+const estRefusDesTravaux = (refus: string) => refus === TRAVAUX_DEMANDES || refus.startsWith("La description");
 export type FicheChoisie = { id: string; nom: string; email: string; adresse: string };
 
 export function FormulaireNouveauDevis({
@@ -116,7 +119,16 @@ export function FormulaireNouveauDevis({
   const ouvrirLesPlans = () => {
     setAvecPlans(true);
     setChoisies((c) => c.filter((id) => !sansPrix.has(id)));
+    montrerSurPlace("depot-des-plans", "start");
   };
+
+  /** Amène à l'écran ce qui vient de s'ouvrir ou d'être refusé (le dépôt, un refus) : au téléphone, il est souvent sous le pli. */
+  function montrerSurPlace(id: string, bloc: ScrollLogicalPosition = "center") {
+    requestAnimationFrame(() => {
+      const reduit = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      document.getElementById(id)?.scrollIntoView({ behavior: reduit ? "auto" : "smooth", block: bloc });
+    });
+  }
 
   function basculer(id: string) {
     if (griseePourLesPlans(id)) return;
@@ -139,6 +151,7 @@ export function FormulaireNouveauDevis({
     if (e.email) setCoordonnees(true);
     const refus = refusDuDepot({ fichiers, fournis, description });
     setRefusPlans(refus);
+    if (refus && Object.keys(e).length === 0) montrerSurPlace(estRefusDesTravaux(refus) ? "depot-des-plans" : "refus-plans");
     if (Object.keys(e).length > 0 || refus) return;
     const ordre = entreprises.map((x) => x.id).filter((id) => choisies.includes(id));
     void depart.lancer(async () => {
@@ -176,7 +189,7 @@ export function FormulaireNouveauDevis({
         // Rien de créé : les plans déposés ne seront jamais lus, ils sont retirés ; le refus est dit, la main est rendue.
         await auReseau(() => retirerLesPlansRates(ordre[0], dossierDepot));
         setEtape(null);
-        setErreurs({ general: r.error ?? "Création du devis impossible. Réessayez." });
+        setErreurs({ general: `${(r.error ?? "Création du devis impossible.").replace(/\s*$/, "")} Rien n'est créé, les plans déposés sont retirés.` });
         return "rien_cree";
       }
       // Créé (même si une entreprise a été refusée : le message le dit) : la page du devis suit la lecture.
@@ -398,7 +411,7 @@ export function FormulaireNouveauDevis({
         )}
         {projet ? (
           <p className="mx-1 text-courant text-encre-2">
-            Relié au chantier <b className="text-encre">{projet.titre}</b>
+            Relié au chantier <b className="text-encre">{projet.titre.replace(/[.\s]+$/, "")}</b>
             {projet.commune ? `, ${projet.commune}` : ""}.
           </p>
         ) : (
@@ -427,7 +440,8 @@ export function FormulaireNouveauDevis({
           onPublie={setPublie}
           dossier={dossier}
           onDossier={(id, oui) => setDossier((l) => l.map((p) => (p.id === id ? { ...p, coche: oui } : p)))}
-          refus={refusPlans}
+          refus={refusPlans && !estRefusDesTravaux(refusPlans) ? refusPlans : null}
+          refusTravaux={refusPlans && estRefusDesTravaux(refusPlans) ? refusPlans : null}
           desactive={etape !== null || depart.enRoute}
         />
       )}
@@ -451,13 +465,28 @@ export function FormulaireNouveauDevis({
                 : "Créer le devis")}
         </Bouton>
         {avecPlans && <p className="text-center text-second text-encre-2">L&apos;IA lit les plans : comptez quelques minutes. Vous pourrez arrêter la lecture.</p>}
+        {avecPlans && etape === null && !depart.enRoute && (
+          <p className="text-center text-second text-encre-2">
+            Pas de plans, finalement ?{" "}
+            <button
+              type="button"
+              onClick={() => {
+                setAvecPlans(false);
+                setRefusPlans(null);
+              }}
+              className="inline py-3 font-bold text-action-texte underline-offset-2 hover:underline"
+            >
+              Créer le devis sans plans
+            </button>
+          </p>
+        )}
       </div>
 
       {/* Les plans restent une aide : une ligne discrète, jamais un passage obligé ; ils s'ouvrent ici même. */}
       {!avecPlans && (
         <p className="text-center text-second text-encre-2">
           Des plans ? L&apos;IA peut les lire et proposer les postes.{" "}
-          <button type="button" onClick={ouvrirLesPlans} className="inline-flex min-h-11 items-center font-bold text-action-texte underline-offset-2 hover:underline">
+          <button type="button" onClick={ouvrirLesPlans} className="inline py-3 font-bold text-action-texte underline-offset-2 hover:underline">
             Partir des plans
           </button>
         </p>

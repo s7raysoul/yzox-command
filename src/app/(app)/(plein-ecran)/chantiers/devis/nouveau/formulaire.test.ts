@@ -53,3 +53,20 @@ test("partir des plans : une entreprise sans prix est grisée d'avance, avec sa 
   // Ouvrir les plans décoche une entreprise sans prix déjà cochée.
   assert.match(formulaire, /setChoisies\(\(c\) => c\.filter\(\(id\) => !sansPrix\.has\(id\)\)\);/);
 });
+
+test("« Partir des plans » vu au navigateur : le dépôt s'amène à l'écran, chaque refus là où l'on regarde, retour sans plans", () => {
+  const vue = readFileSync(fileURLToPath(new URL("./plans-vue.tsx", import.meta.url)), "utf8");
+  // Au téléphone, le dépôt s'ouvrait sous le pli : la feuille y descend (mouvement réduit respecté).
+  assert.match(formulaire, /setChoisies\(\(c\) => c\.filter\(\(id\) => !sansPrix\.has\(id\)\)\);\n\s*montrerSurPlace\("depot-des-plans", "start"\);/);
+  assert.match(formulaire, /prefers-reduced-motion: reduce/);
+  // Le refus d'un plan sous la liste des plans ; celui des travaux sous leur champ.
+  assert.match(vue, /<p id="refus-plans" role="alert"/);
+  assert.match(vue, /erreur=\{refusTravaux\}/);
+  assert.match(formulaire, /refusTravaux=\{refusPlans && estRefusDesTravaux\(refusPlans\) \? refusPlans : null\}/);
+  // Le plan publié et ceux du dossier d'abord : ils sont déjà là, sans rien déposer.
+  assert.ok(vue.indexOf("Joindre le plan publié du chantier") < vue.indexOf('type="file"'));
+  // Un refus du serveur avant toute création le dit.
+  assert.match(formulaire, /Rien n'est créé, les plans déposés sont retirés\./);
+  // Revenir au devis sans plans, d'un appui.
+  assert.match(formulaire, /Créer le devis sans plans/);
+});

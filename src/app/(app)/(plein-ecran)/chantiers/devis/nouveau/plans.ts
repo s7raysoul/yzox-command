@@ -11,6 +11,8 @@ export const TRAVAUX_DEMANDES = "Décrivez les travaux à chiffrer sur ces plans
 
 export type FichierDePlan = { name: string; size: number; lastModified: number };
 
+const PLACE_PLEINE = "place pleine";
+
 const TYPES: Record<string, string> = { pdf: "application/pdf", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp" };
 export const extensionDuPlan = (nom: string) => (nom.lastIndexOf(".") > 0 ? nom.slice(nom.lastIndexOf(".") + 1).toLowerCase() : "");
 export const typeDuPlan = (f: { name: string; type?: string }) => f.type || TYPES[extensionDuPlan(f.name)] || "application/octet-stream";
@@ -23,24 +25,30 @@ export const typeDuPlan = (f: { name: string; type?: string }) => f.type || TYPE
 export function ajouterDesPlans<F extends FichierDePlan>(actuels: readonly F[], nouveaux: readonly F[], place: number): { fichiers: F[]; refus: string | null } {
   const fichiers = [...actuels];
   let refus: string | null = null;
+  // Les plans écartés faute de place : comptés, pour dire combien ne sont pas ajoutés (vu au navigateur : « 20 plans au plus. »
+  // seul ne disait pas que des plans choisis manquaient).
+  let enTrop = 0;
   for (const f of nouveaux) {
     const ext = extensionDuPlan(f.name);
+    const dejaLa = fichiers.some((x) => x.name === f.name && x.size === f.size && x.lastModified === f.lastModified);
     const probleme =
       ext === "heic" || ext === "heif"
-        ? "Photo HEIC : enregistrez-la en JPEG."
+        ? `« ${f.name} » est une photo HEIC : enregistrez-la en JPEG, ou faites-en une capture d'écran.`
         : !(PLAN_EXTENSIONS as readonly string[]).includes(ext)
           ? `« ${f.name} » : PDF, JPEG, PNG ou WebP seulement.`
           : f.size > MAX_PLAN_BYTES
             ? `« ${f.name} » dépasse 50 Mo.`
-            : fichiers.length >= place
-              ? `${MAX_PLANS} plans au plus.`
+            : !dejaLa && fichiers.length >= place
+              ? PLACE_PLEINE
               : null;
+    if (probleme === PLACE_PLEINE) enTrop += 1;
     if (probleme) {
       refus ??= probleme;
       continue;
     }
-    if (!fichiers.some((x) => x.name === f.name && x.size === f.size && x.lastModified === f.lastModified)) fichiers.push(f);
+    if (!dejaLa) fichiers.push(f);
   }
+  if (refus === PLACE_PLEINE) refus = `${MAX_PLANS} plans au plus : ${enTrop === 1 ? "1 plan n'est pas ajouté" : `${enTrop} plans ne sont pas ajoutés`}.`;
   return { fichiers, refus };
 }
 

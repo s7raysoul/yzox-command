@@ -26,6 +26,7 @@ export function DepotDesPlans({
   dossier,
   onDossier,
   refus,
+  refusTravaux,
   desactive,
 }: {
   fichiers: File[];
@@ -38,16 +39,46 @@ export function DepotDesPlans({
   onPublie: (oui: boolean) => void;
   dossier: PlanDuDossier[];
   onDossier: (id: string, oui: boolean) => void;
+  /** Un refus sur les plans (format, poids, nombre, aucun plan) : dit sous la liste des plans, là où l'on regarde. */
   refus: string | null;
+  /** Un refus sur les travaux à chiffrer : dit sous leur champ. */
+  refusTravaux?: string | null;
   /** Pendant le dépôt et la création : plus rien ne change. */
   desactive: boolean;
 }) {
   const champ = useRef<HTMLInputElement>(null);
   const [survol, setSurvol] = useState(false);
+  const dejaDesPlans = fichiers.length > 0 || publie === true || dossier.some((p) => p.coche);
   return (
-    <div className="flex flex-col gap-3.5 rounded-tuile bg-carte-2/60 px-3.5 py-3.5">
+    <div id="depot-des-plans" className="flex scroll-mt-4 flex-col gap-3.5 rounded-tuile bg-carte-2/60 px-3.5 py-3.5">
+      <p className="mx-1 -mb-2 text-second font-semibold text-encre-2">Les plans</p>
+      {publie !== null && (
+        <label className="flex min-h-12 items-start gap-3 px-1 text-courant">
+          <input type="checkbox" checked={publie} disabled={desactive} onChange={(e) => onPublie(e.target.checked)} className="mt-0.5 size-6 shrink-0 accent-(--action)" />
+          <span>
+            <span className="flex items-center gap-1.5 font-semibold">
+              <MapIcon aria-hidden className="size-4 stroke-2" />
+              Joindre le plan publié du chantier
+            </span>
+            <span className="block text-second text-encre-2">Celui de l&apos;avis officiel : rien à déposer pour lui.</span>
+          </span>
+        </label>
+      )}
+
+      {dossier.length > 0 && (
+        <fieldset>
+          <legend className="mx-1 mb-1 text-second font-semibold text-encre-2">Plans gardés du dossier du chantier</legend>
+          {dossier.map((p) => (
+            <label key={p.id} className="flex min-h-11 items-center gap-3 px-1 text-courant">
+              <input type="checkbox" checked={p.coche} disabled={desactive} onChange={(e) => onDossier(p.id, e.target.checked)} className="size-6 shrink-0 accent-(--action)" />
+              <span className="min-w-0 flex-1 truncate">{p.nom}</span>
+              <span className="shrink-0 text-second text-encre-2">{taille(p.octets)}</span>
+            </label>
+          ))}
+        </fieldset>
+      )}
+
       <div>
-        <p className="mx-1 mb-1.5 text-second font-semibold text-encre-2">Les plans</p>
         <input
           ref={champ}
           type="file"
@@ -78,12 +109,23 @@ export function DepotDesPlans({
           }}
           className={cn(
             "flex min-h-16 w-full items-center gap-3 rounded-champ border-2 border-dashed px-4 py-3 text-left transition-colors disabled:opacity-60",
-            survol ? "border-encre bg-carte" : "border-filet-fort hover:bg-carte",
+            survol ? "border-action-texte bg-action-douce" : "border-filet-fort hover:bg-carte",
           )}
         >
           <FileUp aria-hidden className="size-6 shrink-0 stroke-2 text-action-texte" />
           <span className="min-w-0">
-            <span className="block text-courant font-bold">{fichiers.length ? "Ajouter d'autres plans" : "Choisir les plans"}</span>
+            {/* Sur ordinateur, on dit qu'on peut glisser ; pendant le survol, on dit quoi faire (vu au navigateur : le survol
+                ne changeait qu'un filet). */}
+            <span className="block text-courant font-bold">
+              {survol ? (
+                "Lâchez les plans ici"
+              ) : (
+                <>
+                  {dejaDesPlans ? "Ajouter d'autres plans" : "Choisir les plans"}
+                  <span className="font-normal text-encre-2 max-lg:hidden"> ou les glisser ici</span>
+                </>
+              )}
+            </span>
             <span className="block text-second text-encre-2">{PLANS_ACCEPTES}</span>
           </span>
         </button>
@@ -107,33 +149,12 @@ export function DepotDesPlans({
             ))}
           </ul>
         )}
+        {refus && (
+          <p id="refus-plans" role="alert" className="mx-1 mt-2 scroll-mb-28 text-second font-semibold text-erreur">
+            {refus}
+          </p>
+        )}
       </div>
-
-      {publie !== null && (
-        <label className="flex min-h-12 items-start gap-3 px-1 text-courant">
-          <input type="checkbox" checked={publie} disabled={desactive} onChange={(e) => onPublie(e.target.checked)} className="mt-0.5 size-6 shrink-0 accent-(--action)" />
-          <span>
-            <span className="flex items-center gap-1.5 font-semibold">
-              <MapIcon aria-hidden className="size-4 stroke-2" />
-              Joindre le plan publié du chantier
-            </span>
-            <span className="block text-second text-encre-2">Celui de l&apos;avis officiel : rien à déposer pour lui.</span>
-          </span>
-        </label>
-      )}
-
-      {dossier.length > 0 && (
-        <fieldset>
-          <legend className="mx-1 mb-1 text-second font-semibold text-encre-2">Plans gardés du dossier du chantier</legend>
-          {dossier.map((p) => (
-            <label key={p.id} className="flex min-h-11 items-center gap-3 px-1 text-courant">
-              <input type="checkbox" checked={p.coche} disabled={desactive} onChange={(e) => onDossier(p.id, e.target.checked)} className="size-6 shrink-0 accent-(--action)" />
-              <span className="min-w-0 flex-1 truncate">{p.nom}</span>
-              <span className="shrink-0 text-second text-encre-2">{taille(p.octets)}</span>
-            </label>
-          ))}
-        </fieldset>
-      )}
 
       <div>
         <ZoneTexte
@@ -144,6 +165,7 @@ export function DepotDesPlans({
           onChange={(e) => onDescription(e.target.value)}
           placeholder="Par exemple : carrelage des salles d'eau et de la cuisine, plinthes comprises."
           aide="L'IA ne chiffre que ce qui est décrit ici."
+          erreur={refusTravaux}
         />
         <DictationButton
           className="mt-2"
@@ -154,11 +176,6 @@ export function DepotDesPlans({
         />
       </div>
 
-      {refus && (
-        <p role="alert" className="mx-1 text-second font-semibold text-erreur">
-          {refus}
-        </p>
-      )}
     </div>
   );
 }
