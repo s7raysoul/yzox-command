@@ -277,7 +277,9 @@ function CasePrix({ r, g }: { r: EstimateRow; g: ReturnType<typeof usePrixGardes
         }}
         enterKeyHint="done"
         placeholder="à chiffrer"
-        className={cn(priceInputClass, etat?.sorte === "echec" && "border-danger")}
+        // Le bord rouge d'un prix refusé l'emporte sur celui de la case (cn n'enlève pas border-line-strong : vu au navigateur,
+        // étape 16, le bord restait gris).
+        className={cn(priceInputClass, etat?.sorte === "echec" && "border-danger!")}
       />
       {etat && (
         <p role={etat.sorte === "echec" ? "alert" : undefined} className={cn("mt-1 ml-auto max-w-56 text-right text-small font-medium", etat.sorte === "echec" ? "text-danger" : etat.sorte === "garde" ? "text-success" : "text-muted")}>
