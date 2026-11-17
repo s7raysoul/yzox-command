@@ -32,19 +32,6 @@ export function decisionPour(lignes: readonly LigneTri[], companyId: string): { 
   return { decision: chantier.decision, ligne: chantier };
 }
 
-/**
- * Les entreprises pour qui le chantier est gardé : celles qui ont une ligne « garder », et les cochées d'une ligne « garder »
- * pour tout le chantier qui n'ont pas de ligne à elles. toutes : gardé pour tout le chantier sans entreprise cochée (ancien
- * Tri : toutes les pertinentes, sans ligne à elles).
- */
-export function gardePour(lignes: readonly LigneTri[]): { ids: string[]; toutes: boolean } {
-  const ids = new Set(lignes.filter((l) => l.company_id !== null && l.decision === "garder").map((l) => l.company_id!));
-  const propres = new Set(lignes.filter((l) => l.company_id !== null).map((l) => l.company_id!));
-  const chantier = lignes.find((l) => l.company_id === null && l.decision === "garder");
-  for (const id of chantier?.cochees ?? []) if (!propres.has(id)) ids.add(id);
-  return { ids: [...ids], toutes: Boolean(chantier && chantier.cochees.length === 0) };
-}
-
 /** Lignes de décisions de ces chantiers (client de l'utilisateur ou de service), par tranches de 100 identifiants. */
 export async function lireLignesTri(supabase: SupabaseClient<Database>, projectIds: readonly string[], colonnes = "project_id, company_id, decision, cochees"): Promise<LigneTri[]> {
   const ids = [...new Set(projectIds)];

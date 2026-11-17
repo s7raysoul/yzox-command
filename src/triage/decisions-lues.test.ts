@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { decisionPour, gardePour, type LigneTri } from "./decisions-lues";
+import { decisionPour, type LigneTri } from "./decisions-lues";
 
 // Lire les décisions par entreprise comme la base : la sienne, sinon celle de tout le chantier.
 
@@ -13,10 +13,5 @@ test("la décision d'une entreprise : la sienne, sinon celle de tout le chantier
   assert.equal(decisionPour(lignes, "b")?.decision, "ecarter");
   assert.equal(decisionPour(lignes, "c")?.decision, "non_retenue");
   assert.equal(decisionPour([l("a", "garder")], "b"), null, "gardé pour A seule : rien de décidé pour B");
-});
-
-test("gardé pour qui", () => {
-  assert.deepEqual(gardePour([l("a", "garder"), l("b", "ecarter")]), { ids: ["a"], toutes: false });
-  assert.deepEqual(gardePour([l(null, "garder")]), { ids: [], toutes: true });
 });
 

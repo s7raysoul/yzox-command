@@ -80,5 +80,3 @@ export async function validDocuments(client: Client, companyId: string): Promise
     return true;
   });
 }
-
-export type LatestDocument = { id: string; doc_type: string; label: string | null; expires_on: string | null; status: DocumentStatus };
