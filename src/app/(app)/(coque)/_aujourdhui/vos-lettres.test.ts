@@ -30,4 +30,7 @@ test("petites gênes (1) : sur sa propre page, la carte ne répète pas « Vos l
   const page = renderToString(createElement(CarteVosLettres, { lignes: [ligne(1), ligne(2)], jour: "2026-11-17", dansLaListe: true }));
   assert.equal(fois(page, "Vos lettres et offres"), 0, "le grand titre de la page suffit");
   assert.ok(!page.includes("<h2"), "aucun titre de carte");
+  // La famille ouverte depuis la page sait d'où l'on vient (petites gênes, 2) ; depuis l'accueil, rien ne change.
+  assert.ok(page.includes('href="/lettres-et-offres?famille=a_relancer&amp;depuis=liste"'));
+  assert.ok(accueil.includes('href="/lettres-et-offres?famille=a_relancer"'));
 });

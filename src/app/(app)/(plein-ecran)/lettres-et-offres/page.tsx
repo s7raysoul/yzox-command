@@ -9,9 +9,9 @@ import { EnTeteSousPage } from "@/kit/en-tete-sous-page";
 import { EtatVide } from "@/kit/etat-vide";
 import { Ligne } from "@/kit/ligne";
 import { lireLettresEtOffres } from "@/lettres/lecture";
-import { cleLigne, commentPart, detailFamille, detailLigne, estFamille, estRelanceDevis, lienLigne, parFamille, TITRES_FAMILLE, titreLigne, titreRelanceDevis } from "@/lettres/vos-lettres";
+import { cleLigne, commentPart, detailFamille, detailLigne, estFamille, estRelanceDevis, lienLigneDansLaFamille, parFamille, TITRES_FAMILLE, titreLigne, titreRelanceDevis } from "@/lettres/vos-lettres";
 import { Pastille } from "@/kit/pastille";
-import { avecRetour } from "@/lettres/retour";
+import { retourDeLaFamille } from "@/lettres/retour";
 import { CarteVosLettres } from "../../(coque)/_aujourdhui/vos-lettres";
 
 const ICONES_CANAL = { email: Mail, courrier: MapPin, telephone: Phone } as const;
@@ -48,9 +48,10 @@ async function ToutesLesFamilles() {
 
 export const metadata: Metadata = { title: "Vos lettres et offres" };
 
-export default async function LettresEtOffresPage({ searchParams }: { searchParams: Promise<{ famille?: string | string[] }> }) {
+export default async function LettresEtOffresPage({ searchParams }: { searchParams: Promise<{ famille?: string | string[]; depuis?: string | string[] }> }) {
   const recherche = await searchParams;
   const famille = Array.isArray(recherche.famille) ? recherche.famille[0] : recherche.famille;
+  const depuis = (Array.isArray(recherche.depuis) ? recherche.depuis[0] : recherche.depuis) ?? null;
   // Sans famille (le raccourci de l'icône, lot 6) : toutes les familles, comme la carte de l'accueil ; une famille inconnue
   // ramène à l'accueil.
   if (famille === undefined) return <ToutesLesFamilles />;
@@ -67,7 +68,8 @@ export default async function LettresEtOffresPage({ searchParams }: { searchPara
   const appels = famille === "lettres_a_relire" && lignes.length > 0 && lignes.every(estAppel);
   return (
     <>
-      <EnTeteSousPage retour={{ href: "/", label: "Aujourd'hui" }} titre="Vos lettres et offres" />
+      {/* Ouverte depuis la liste entière (depuis=liste) : le retour y ramène ; sinon, Aujourd'hui. */}
+      <EnTeteSousPage retour={retourDeLaFamille(depuis)} titre="Vos lettres et offres" />
       <div className="px-5 pt-2.5">
         <h1 className="text-titre">{appels ? (lignes.length > 1 ? "Appels à préparer" : "Appel à préparer") : TITRES_FAMILLE[famille]}</h1>
         {lignes.length > 0 && <p className="mt-1.5 text-[18px] leading-[1.4] font-medium">{`${lignes.length} · ${detailFamille(famille, lignes, jour)}`}</p>}
@@ -101,8 +103,8 @@ export default async function LettresEtOffresPage({ searchParams }: { searchPara
                   sousTitre={detailLigne(famille, l, jour) || undefined}
                   sousTitreEntier
                   etat={part ? <Pastille ton={part.sorte === "telephone" ? "action" : "neutre"}>{part.mot}</Pastille> : undefined}
-                  // La lettre ou l'offre ramène à cette liste (N19).
-                  href={lienLigne(l).startsWith("/chantiers/") ? avecRetour(lienLigne(l), `/lettres-et-offres?famille=${famille}`) : lienLigne(l)}
+                  // La lettre, l'offre ou le devis ramène à cette liste (N19).
+                  href={lienLigneDansLaFamille(l, famille, depuis)}
                   fleche
                 />
               );

@@ -2,7 +2,7 @@ import { FileText, Mail, MailQuestion, Printer, Repeat, type LucideIcon } from "
 import { Fragment } from "react";
 import { Carte } from "@/kit/carte";
 import { Ligne } from "@/kit/ligne";
-import { commentPart, detailFamille, estDernierEchec, lienFamille, nombreDeLettresEtOffres, parFamille, titreFamille, type Famille, type LigneLettres } from "@/lettres/vos-lettres";
+import { commentPart, detailFamille, estDernierEchec, lienFamille, lienFamilleDepuisLaListe, nombreDeLettresEtOffres, parFamille, titreFamille, type Famille, type LigneLettres } from "@/lettres/vos-lettres";
 import { RelancerChiffrage } from "./relancer-chiffrage";
 import { Pastille } from "@/kit/pastille";
 
@@ -20,7 +20,7 @@ const ICONES: Record<Famille, LucideIcon> = {
 
 /**
  * dansLaListe : la carte posée sur la page « Vos lettres et offres » elle-même. Son titre est celui de la page (écrit une seule
- * fois).
+ * fois), et chaque appui y ramène : une famille par « depuis=liste », une lettre, une offre ou un devis par lienDepuisLaListe.
  */
 export function CarteVosLettres({ lignes, jour, dansLaListe = false }: { lignes: LigneLettres[] | null; jour: string; dansLaListe?: boolean }) {
   const titre = dansLaListe ? undefined : "Vos lettres et offres";
@@ -65,7 +65,7 @@ export function CarteVosLettres({ lignes, jour, dansLaListe = false }: { lignes:
                 <Pastille ton={l[0].relire_sorte === "appel" ? "action" : "neutre"}>{commentPart(l[0].relire_sorte === "appel" ? "telephone" : l[0].canal).mot}</Pastille>
               ) : undefined
             }
-            href={lienFamille(famille, l)}
+            href={dansLaListe ? lienFamilleDepuisLaListe(famille, l) : lienFamille(famille, l)}
             fleche
           />
           {echec?.project_id && <RelancerChiffrage projectId={echec.project_id} companyId={echec.company_id} />}
