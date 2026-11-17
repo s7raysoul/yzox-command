@@ -1900,6 +1900,9 @@ isOneToOne: true
 "devis_prix_manquants":
 { Args: { "p_positions": Json }; Returns: number
                            },
+"devis_question_en_attente":
+{ Args: { "p_quote": string }; Returns: boolean
+                           },
 "dossier_series_a_nettoyer":
 { Args: { "p_jours"?: number }; Returns: {
               "id": string,"path": string,"project_id": string
