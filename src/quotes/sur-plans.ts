@@ -3,7 +3,11 @@
 // (double appui, réponse perdue puis nouvel essai, dossier d'un autre devis encore en lecture). Dans cet ordre :
 //   0. le dépôt déjà servi (un devis en est né, ou un devis lit ce dossier) : refusé, avec où est le devis, avant tout ;
 //   1. le premier devis naît AVEC le dossier déposé (la réservation, sous l'index unique quotes_plans_folder_key) : un second
-//      appui échoue là, avant d'avoir rien copié ni créé ;
+//      appui échoue là, avant d'avoir rien versé, copié ni créé ; et dès cet instant, « le devis de ce dossier »
+//      (lireLeDevisDuDossier) répond qu'un devis existe : l'écran ne peut plus conclure « rien n'est créé » pendant que le
+//      serveur prépare encore (le plan du SITN peut prendre trente secondes) ;
+//   1b. la préparation (plans venus du chantier versés dans le dépôt, dépôt relu) ; si elle échoue, le premier devis (vide,
+//      jamais envoyé) est supprimé, avec la fiche du carnet créée pour lui, et les plans déposés sont retirés ;
 //   2. TOUTES les copies des plans pour les entreprises suivantes (une lecture efface son dossier en finissant : lancée avant
 //      les copies, la première pourrait effacer les plans avant qu'on les copie) ;
 //   3. les autres devis, chacun né avec sa copie ;
@@ -22,8 +26,10 @@ export type AccesSurPlans = {
   preparer?(): Promise<{ error?: string }>;
   /** Copie les plans déposés dans un dossier neuf de cette entreprise. */
   copier(companyId: string): Promise<{ folder: string } | { error: string }>;
-  /** Crée le devis vide, né avec son dossier de plans (réservé dans la base) et l'identifiant du dépôt. */
-  creer(companyId: string, clientId: string | undefined, folder: string): Promise<{ quoteId: string; companyId: string } | { error: string; dejaPris?: boolean }>;
+  /** Crée le devis vide, né avec son dossier de plans (réservé dans la base) et l'identifiant du dépôt. `ficheCreee` : la fiche du carnet créée pour lui. */
+  creer(companyId: string, clientId: string | undefined, folder: string): Promise<{ quoteId: string; companyId: string; ficheCreee?: string } | { error: string; dejaPris?: boolean }>;
+  /** Supprime le premier devis quand la préparation échoue (vide, jamais envoyé), et la fiche du carnet créée pour lui. */
+  annuler(quoteId: string, ficheCreee?: string): Promise<void>;
   /** La version du devis créé et sa fiche du carnet. */
   relire(quoteId: string): Promise<{ version: number; clientId: string | null }>;
   /** Lance la lecture des plans de ce dossier pour ce devis. */
@@ -49,10 +55,7 @@ export async function creerLesDevisSurPlans(
   if (servi === null) return { error: DEPOT_ILLISIBLE };
   if (servi.length > 0) return { error: acces.phrase(servi), devis: servi };
 
-  const prepare = await acces.preparer?.();
-  if (prepare?.error) return { error: prepare.error };
-
-  // 1. Le premier devis réserve le dossier déposé.
+  // 1. Le premier devis réserve le dossier déposé, avant la préparation.
   const [premiere, ...suivantes] = ids;
   const premier = await acces.creer(premiere, clientIdDepart, folder);
   if ("error" in premier) {
@@ -64,6 +67,15 @@ export async function creerLesDevisSurPlans(
     // Aucun devis : les plans déposés ne seront lus par personne.
     await acces.retirer(premiere, folder);
     return { error: premier.error };
+  }
+
+  // 1b. La préparation, le dossier déjà tenu par le premier devis.
+  const prepare = await acces.preparer?.();
+  if (prepare?.error) {
+    // Le devis disparaît (avant le retrait : retirer ne touche jamais un dossier qu'un devis tient), puis les plans.
+    await acces.annuler(premier.quoteId, premier.ficheCreee);
+    await acces.retirer(premiere, folder);
+    return { error: prepare.error };
   }
   const lu = await acces.relire(premier.quoteId);
   // Une seule fiche du carnet pour tous les devis créés ici : la première, reprise ensuite.

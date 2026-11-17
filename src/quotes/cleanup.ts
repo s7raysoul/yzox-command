@@ -19,6 +19,21 @@ export function devisDejaLa(q: { version: number; positions: unknown }) {
   return q.version > 0 || (Array.isArray(q.positions) && q.positions.length > 0);
 }
 
+/** L'erreur d'un « Partir des plans » arrêté au milieu de sa préparation (lue par la page : « La lecture des plans a échoué : … »). */
+export const PREPARATION_INTERROMPUE = "Préparation des plans interrompue avant la lecture (aucun plan n'a été lu)";
+
+/**
+ * Un devis né pour réserver un dépôt de plans (« Partir des plans », sur-plans.ts, étape 1) dont la préparation ne s'est
+ * jamais terminée (serveur arrêté entre la naissance et la lecture) : prêt, neuf et vide, jamais envoyé, il tient encore son
+ * dossier depuis plus que le délai des plans jamais lus. Un devis prêt ne tient un dossier que ces quelques secondes-là.
+ */
+export function preparationInterrompue(
+  q: { status: string; plans_folder: string | null; sent_at: string | null; created_at: string; version: number; positions: unknown },
+  maintenant: number,
+): boolean {
+  return q.status === "done" && q.plans_folder !== null && q.sent_at === null && !devisDejaLa(q) && maintenant - Date.parse(q.created_at) > ORPHAN_MS;
+}
+
 export async function cleanupQuotes(admin: Admin) {
   const now = Date.now();
   const limite = new Date(now - QUOTE_STALE_MS).toISOString();
@@ -53,6 +68,34 @@ export async function cleanupQuotes(admin: Admin) {
       .select("id");
     if (error) {
       console.error(`Rattrapage des devis : devis ${q.id} non rattrapé`, error.code ?? null, error.message);
+      erreurs.push(q.id);
+      continue;
+    }
+    if (data?.length) stale.push(q);
+  }
+
+  // Préparations interrompues : le devis passe en échec (la page le dit, avec « Joindre les plans à nouveau » et « Taper mes
+  // postes ») ; jamais une lecture relancée toute seule. Ses plans partent avec ceux des lectures interrompues, plus bas.
+  const { data: nes, error: lectureNes } = await admin
+    .from("quotes")
+    .select("id, company_id, status, plans_folder, sent_at, created_at, version, positions")
+    .eq("status", "done")
+    .not("plans_folder", "is", null)
+    .is("sent_at", null)
+    .lt("created_at", new Date(now - ORPHAN_MS).toISOString());
+  if (lectureNes) console.error("Rattrapage des devis : lecture des préparations interrompues impossible", lectureNes.message);
+  for (const q of (nes ?? []).filter((x) => preparationInterrompue(x, now))) {
+    const { data, error } = await admin
+      .from("quotes")
+      .update({ status: "error", error: PREPARATION_INTERROMPUE })
+      .eq("id", q.id)
+      .eq("status", "done")
+      .eq("plans_folder", q.plans_folder!)
+      .eq("version", q.version)
+      .is("sent_at", null)
+      .select("id");
+    if (error) {
+      console.error(`Rattrapage des devis : préparation interrompue du devis ${q.id} non rattrapée`, error.code ?? null, error.message);
       erreurs.push(q.id);
       continue;
     }
