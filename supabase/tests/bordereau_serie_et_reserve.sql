@@ -23,17 +23,17 @@ insert into public.project_company_triage (project_id, company_id, decision, ges
 select p.id, '00000000-0000-4000-8000-00000000c1a0', 'garder', gen_random_uuid(), 'entreprise' from public.projects p where p.source_ref like '[Essai] série %';
 insert into public.offer_drafts (id, project_id, company_id, kind, status, content, created_at)
 select ('00000000-0000-4000-8000-0000000cf10' || right(p.id::text, 1))::uuid, p.id, '00000000-0000-4000-8000-00000000c1a0', 'offre', 'brouillon',
-  '{"cover_letter": "[Essai]"}', now() - interval '3 days'
+  '{"cover_letter": "[Essai]"}', ((now() at time zone 'Europe/Zurich') - interval '3 days') at time zone 'Europe/Zurich'
 from public.projects p where p.source_ref like '[Essai] série %';
 insert into public.dossier_series (id, project_id, path, name, empreinte, taille, format, lisible, remplissable, raison, deposee_le) values
   ('00000000-0000-4000-8000-0000000cd101', '00000000-0000-4000-8000-00000000c101', 'dossier-series/00000000-0000-4000-8000-00000000c101/a/[Essai] s1.xlsx',
-   '[Essai] s1.xlsx', repeat('1', 64), 1, 'xlsx', true, true, null, now() - interval '2 days'),
+   '[Essai] s1.xlsx', repeat('1', 64), 1, 'xlsx', true, true, null, ((now() at time zone 'Europe/Zurich') - interval '2 days') at time zone 'Europe/Zurich'),
   ('00000000-0000-4000-8000-0000000cd201', '00000000-0000-4000-8000-00000000c102', 'dossier-series/00000000-0000-4000-8000-00000000c102/a/[Essai] q.xlsx',
-   '[Essai] q.xlsx', repeat('2', 64), 1, 'xlsx', true, true, null, now() - interval '2 days'),
+   '[Essai] q.xlsx', repeat('2', 64), 1, 'xlsx', true, true, null, ((now() at time zone 'Europe/Zurich') - interval '2 days') at time zone 'Europe/Zurich'),
   ('00000000-0000-4000-8000-0000000cd202', '00000000-0000-4000-8000-00000000c102', 'dossier-series/00000000-0000-4000-8000-00000000c102/b/[Essai] q.pdf',
-   '[Essai] q.pdf', repeat('3', 64), 1, 'pdf', false, false, 'Ce PDF ne se lit pas.', now() - interval '1 day'),
+   '[Essai] q.pdf', repeat('3', 64), 1, 'pdf', false, false, 'Ce PDF ne se lit pas.', ((now() at time zone 'Europe/Zurich') - interval '1 day') at time zone 'Europe/Zurich'),
   ('00000000-0000-4000-8000-0000000cd301', '00000000-0000-4000-8000-00000000c103', 'dossier-series/00000000-0000-4000-8000-00000000c103/a/[Essai] r.pdf',
-   '[Essai] r.pdf', repeat('4', 64), 1, 'pdf', false, false, 'Ce PDF ne se lit pas.', now() - interval '1 day');
+   '[Essai] r.pdf', repeat('4', 64), 1, 'pdf', false, false, 'Ce PDF ne se lit pas.', ((now() at time zone 'Europe/Zurich') - interval '1 day') at time zone 'Europe/Zurich');
 insert into public.estimates (id, project_id, company_id, status, file_name, positions, serie_id, source_empreinte, lecture, source) values
   ('00000000-0000-4000-8000-0000000ce101', '00000000-0000-4000-8000-00000000c101', '00000000-0000-4000-8000-00000000c1a0', 'done', '[Essai] s1.xlsx',
    '[{"unit_price": 1}]', '00000000-0000-4000-8000-0000000cd101', repeat('1', 64), '{"version": 1}', 'dossier');

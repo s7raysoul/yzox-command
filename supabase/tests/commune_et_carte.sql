@@ -20,7 +20,7 @@ insert into public.companies (id, name, short_name, cfc_codes, cantons, is_activ
 -- (Q3 et Q4 : aucune ligne du rail, « termine »). Q5, Q6 (Nyon, carte) : notées 0, Q5 gardée par P, Q6 Nouveau.
 insert into public.projects (id, source, source_ref, kind, canton, commune, title, lv95_east, lv95_north, published_on, inquiry_end, offer_deadline)
 select x.id::uuid, x.src, '[Essai] commune ' || x.n, x.k, 'VD', x.c, '[Essai] commune ' || x.n, 2507000, 1137000, t.jz - x.pub, t.jz + x.fin,
-  case when x.k = 'appel_offres' then now() - interval '20 days' end
+  case when x.k = 'appel_offres' then ((now() at time zone 'Europe/Zurich') - interval '20 days') at time zone 'Europe/Zurich' end
 from t_ctx t, (values
   ('00000000-0000-4000-8000-00000000f511', 'vd_camac', 'enquete', 'Quetzalville', 'Q1', 2, 20),
   ('00000000-0000-4000-8000-00000000f512', 'vd_camac', 'enquete', 'Quetzalville (VD)', 'Q2', 25, -3),

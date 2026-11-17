@@ -20,11 +20,11 @@ insert into public.companies (id, name, short_name, cfc_codes, cantons, is_activ
 insert into public.quotes (id, company_id, title, description, status, positions, total, version, client_name,
   sent_at, sent_version, sent_channel, accept_token_hash, accept_until, accepted_at, accepted_name, accepted_version, outcome) values
   ('00000000-0000-4000-8000-0000000ff0a1', '00000000-0000-4000-8000-00000000ffa0', '[Essai] signé', '[Essai]', 'done',
-   '[{"unit_price": 100, "quantity": 1}]', 100, 1, '[Essai] Client', now() - interval '2 days', 1, 'lien', repeat('a', 64),
-   current_date + 20, now() - interval '1 day', '[Essai] Client', 1, 'gagne'),
+   '[{"unit_price": 100, "quantity": 1}]', 100, 1, '[Essai] Client', ((now() at time zone 'Europe/Zurich') - interval '2 days') at time zone 'Europe/Zurich', 1, 'lien', repeat('a', 64),
+   (now() at time zone 'Europe/Zurich')::date + 20, ((now() at time zone 'Europe/Zurich') - interval '1 day') at time zone 'Europe/Zurich', '[Essai] Client', 1, 'gagne'),
   ('00000000-0000-4000-8000-0000000ff0b1', '00000000-0000-4000-8000-00000000ffb0', '[Essai] envoyé', '[Essai]', 'done',
-   '[{"unit_price": 100, "quantity": 1}]', 100, 1, '[Essai] Client', now() - interval '2 days', 1, 'lien', repeat('b', 64),
-   current_date + 20, null, null, null, 'devis');
+   '[{"unit_price": 100, "quantity": 1}]', 100, 1, '[Essai] Client', ((now() at time zone 'Europe/Zurich') - interval '2 days') at time zone 'Europe/Zurich', 1, 'lien', repeat('b', 64),
+   (now() at time zone 'Europe/Zurich')::date + 20, null, null, null, 'devis');
 insert into public.quote_messages (id, quote_id, kind, body, quote_version) values
   ('00000000-0000-4000-8000-0000000ff0c1', '00000000-0000-4000-8000-0000000ff0b1', 'question', '[Essai] La pose est-elle comprise ?', 1),
   ('00000000-0000-4000-8000-0000000ff0c2', '00000000-0000-4000-8000-0000000ff0a1', 'question', '[Essai] Et le délai ?', 1);

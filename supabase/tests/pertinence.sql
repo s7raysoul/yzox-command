@@ -28,7 +28,7 @@ insert into public.companies (id, name, cfc_codes, cantons, is_active) values
 insert into public.projects (id, source, source_ref, kind, canton, commune, title, architect, inquiry_end, offer_deadline, raw)
 select x.id::uuid, 'vd_camac', '[Essai] ' || x.ref, x.kind, 'VD', 'Vevey', '[Essai] ' || x.ref, 'Bureau Essai SA',
   case when x.kind = 'enquete' then (now() at time zone 'Europe/Zurich')::date + 3 end,
-  case when x.kind = 'appel_offres' then now() + interval '3 days' end,
+  case when x.kind = 'appel_offres' then ((now() at time zone 'Europe/Zurich') + interval '3 days') at time zone 'Europe/Zurich' end,
   case when x.lots is not null then jsonb_build_object('detail', jsonb_build_object('procurement', jsonb_build_object('bkpCodes',
     (select jsonb_agg(jsonb_build_object('code', l)) from unnest(x.lots) l)))) end
 from (values

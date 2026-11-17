@@ -18,7 +18,7 @@ insert into public.companies (id, name, short_name, cfc_codes, cantons, is_activ
   ('00000000-0000-4000-8000-00000000fbb0', '[Essai] Garde B', '[Essai] B', '{9994}', '{VD}', true),
   ('00000000-0000-4000-8000-00000000fbc0', '[Essai] Garde C', '[Essai] C', '{9994}', '{VD}', true);
 insert into public.projects (id, source, source_ref, kind, canton, commune, title, offer_deadline) values
-  ('00000000-0000-4000-8000-00000000fb01', 'simap', '[Essai] choix gardé', 'appel_offres', 'VD', 'Nyon', '[Essai] choix gardé', now() + interval '20 days');
+  ('00000000-0000-4000-8000-00000000fb01', 'simap', '[Essai] choix gardé', 'appel_offres', 'VD', 'Nyon', '[Essai] choix gardé', ((now() at time zone 'Europe/Zurich') + interval '20 days') at time zone 'Europe/Zurich');
 insert into public.offer_drafts (project_id, company_id, kind, status, content) values
   ('00000000-0000-4000-8000-00000000fb01', '00000000-0000-4000-8000-00000000fba0', 'offre', 'brouillon', '{"cover_letter": "[Essai]"}'),
   ('00000000-0000-4000-8000-00000000fb01', '00000000-0000-4000-8000-00000000fbb0', 'prise_de_contact', 'brouillon', '{"email_subject": "[Essai]", "email_body": "[Essai]"}');

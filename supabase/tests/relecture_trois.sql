@@ -21,7 +21,7 @@ insert into public.projects (id, source, source_ref, kind, canton, commune, titl
 select x.id::uuid, case when x.kind = 'enquete' then 'vd_camac' else 'simap' end, '[Essai] relecture trois ' || x.n, x.kind, 'VD', 'Nyon',
   '[Essai] relecture trois ' || x.n,
   case when x.kind = 'enquete' then (now() at time zone 'Europe/Zurich')::date + 20 end,
-  case when x.kind = 'appel_offres' then now() + interval '20 days' end
+  case when x.kind = 'appel_offres' then ((now() at time zone 'Europe/Zurich') + interval '20 days') at time zone 'Europe/Zurich' end
 from (values ('00000000-0000-4000-8000-00000000b101', '1', 'appel_offres'), ('00000000-0000-4000-8000-00000000b102', '2', 'appel_offres'),
              ('00000000-0000-4000-8000-00000000b105', '5', 'enquete'), ('00000000-0000-4000-8000-00000000b106', '6', 'enquete'),
              ('00000000-0000-4000-8000-00000000b107', '7', 'appel_offres')) as x(id, n, kind);
@@ -30,23 +30,23 @@ insert into public.project_company_triage (project_id, company_id, decision, ges
 insert into public.offer_drafts (id, project_id, company_id, kind, status, channel, recipient_email, content, sent_at, sent_via, outcome,
   next_action_on, created_at) values
   ('00000000-0000-4000-8000-0000000bf101', '00000000-0000-4000-8000-00000000b101', '00000000-0000-4000-8000-00000000b1a0', 'offre', 'brouillon', null, null,
-   '{"cover_letter": "[Essai]"}', null, null, null, null, now() - interval '3 days'),
+   '{"cover_letter": "[Essai]"}', null, null, null, null, ((now() at time zone 'Europe/Zurich') - interval '3 days') at time zone 'Europe/Zurich'),
   ('00000000-0000-4000-8000-0000000bf102', '00000000-0000-4000-8000-00000000b101', '00000000-0000-4000-8000-00000000b1b0', 'offre', 'brouillon', null, null,
-   '{"cover_letter": "[Essai] B"}', null, null, null, null, now() - interval '3 days'),
+   '{"cover_letter": "[Essai] B"}', null, null, null, null, ((now() at time zone 'Europe/Zurich') - interval '3 days') at time zone 'Europe/Zurich'),
   ('00000000-0000-4000-8000-0000000bf105', '00000000-0000-4000-8000-00000000b105', '00000000-0000-4000-8000-00000000b1a0', 'prise_de_contact', 'envoye', 'email',
-   'essai@example.invalid', '{"email_subject": "[Essai]", "email_body": "[Essai]"}', now() - interval '9 days', 'app', 'en_attente',
-   (now() at time zone 'Europe/Zurich')::date, now() - interval '10 days'),
+   'essai@example.invalid', '{"email_subject": "[Essai]", "email_body": "[Essai]"}', ((now() at time zone 'Europe/Zurich') - interval '9 days') at time zone 'Europe/Zurich', 'app', 'en_attente',
+   (now() at time zone 'Europe/Zurich')::date, ((now() at time zone 'Europe/Zurich') - interval '10 days') at time zone 'Europe/Zurich'),
   ('00000000-0000-4000-8000-0000000bf107', '00000000-0000-4000-8000-00000000b107', '00000000-0000-4000-8000-00000000b1a0', 'offre', 'brouillon', null, null,
-   '{"cover_letter": "[Essai]"}', null, null, null, null, now() - interval '3 days');
+   '{"cover_letter": "[Essai]"}', null, null, null, null, ((now() at time zone 'Europe/Zurich') - interval '3 days') at time zone 'Europe/Zurich');
 -- P6 : une lettre jamais touchée (enregistrée hier, pas retouchée), et une seconde, pour une autre entreprise.
 insert into public.offer_drafts (id, project_id, company_id, kind, status, channel, recipient_email, content, created_at, updated_at) values
   ('00000000-0000-4000-8000-0000000bf106', '00000000-0000-4000-8000-00000000b106', '00000000-0000-4000-8000-00000000b1a0', 'prise_de_contact', 'brouillon', 'email',
-   'essai@example.invalid', '{"email_subject": "[Essai]", "email_body": "[Essai]"}', now() - interval '1 day', now() - interval '1 day'),
+   'essai@example.invalid', '{"email_subject": "[Essai]", "email_body": "[Essai]"}', ((now() at time zone 'Europe/Zurich') - interval '1 day') at time zone 'Europe/Zurich', ((now() at time zone 'Europe/Zurich') - interval '1 day') at time zone 'Europe/Zurich'),
   ('00000000-0000-4000-8000-0000000bf116', '00000000-0000-4000-8000-00000000b106', '00000000-0000-4000-8000-00000000b1b0', 'prise_de_contact', 'brouillon', 'email',
-   'essai@example.invalid', '{"email_subject": "[Essai]", "email_body": "[Essai]"}', now() - interval '1 day', now() - interval '1 day');
+   'essai@example.invalid', '{"email_subject": "[Essai]", "email_body": "[Essai]"}', ((now() at time zone 'Europe/Zurich') - interval '1 day') at time zone 'Europe/Zurich', ((now() at time zone 'Europe/Zurich') - interval '1 day') at time zone 'Europe/Zurich');
 -- Un devis envoyé, à relancer aujourd'hui, dont la relance est réservée.
 insert into public.quotes (id, company_id, title, description, status, number, sent_at, next_action_on, project_id) values
-  ('00000000-0000-4000-8000-0000000bd001', '00000000-0000-4000-8000-00000000b1a0', '[Essai] Devis', '[Essai]', 'done', '[Essai] D-1', now() - interval '9 days',
+  ('00000000-0000-4000-8000-0000000bd001', '00000000-0000-4000-8000-00000000b1a0', '[Essai] Devis', '[Essai]', 'done', '[Essai] D-1', ((now() at time zone 'Europe/Zurich') - interval '9 days') at time zone 'Europe/Zurich',
    (now() at time zone 'Europe/Zurich')::date, null);
 insert into public.follow_ups (draft_id, quote_id, reason, status, subject, body, sent_at, send_error) values
   ('00000000-0000-4000-8000-0000000bf105', null, 'sans_reponse', 'envoye', '[Essai]', '[Essai]', now(), 'Envoi en cours'),
@@ -151,12 +151,12 @@ begin
   exception when object_not_in_prerequisite_state then null; end;
   begin update public.offer_drafts set kind = 'prise_de_contact' where id = o; assert false, 'changer de sorte';
   exception when object_not_in_prerequisite_state then null; end;
-  begin update public.offer_drafts set depose_le = now() - interval '2 days', next_action_on = current_date where id = o; assert false, 'dépôt direct';
+  begin update public.offer_drafts set depose_le = ((now() at time zone 'Europe/Zurich') - interval '2 days') at time zone 'Europe/Zurich', next_action_on = (now() at time zone 'Europe/Zurich')::date where id = o; assert false, 'dépôt direct';
   exception when insufficient_privilege then null; end;
   begin delete from public.offer_drafts where id = o; assert false, 'supprimer';
   exception when object_not_in_prerequisite_state then null; end;
   -- Les écritures ordinaires passent.
-  update public.offer_drafts set next_action_on = current_date + 5, outcome = 'reponse', content = '{"cover_letter": "[Essai] corrigé"}' where id = o;
+  update public.offer_drafts set next_action_on = (now() at time zone 'Europe/Zurich')::date + 5, outcome = 'reponse', content = '{"cover_letter": "[Essai] corrigé"}' where id = o;
   -- L'offre de B, pas déposée, se supprime.
   delete from public.offer_drafts where id = '00000000-0000-4000-8000-0000000bf102';
   begin
