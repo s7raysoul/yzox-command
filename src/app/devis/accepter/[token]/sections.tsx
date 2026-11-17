@@ -10,7 +10,7 @@ import { Sceau } from "@/components/ui/sceau";
 import { SiteThumb } from "@/components/ui/site-thumb";
 import { formatAmount, formatQuantity, round2 } from "@/estimates/numbers";
 import { uniteDuClient } from "@/quotes/ecriture";
-import { ligneEscompte, lignesDesTotaux, montantEcrit } from "@/quotes/lignes-totaux";
+import { ligneEscompte, ligneRabaisOptions, lignesDesTotaux, montantEcrit } from "@/quotes/lignes-totaux";
 import { ambianceSrc } from "@/quotes/ambiance";
 import type { AcceptCompany, AcceptPosition, OpenAcceptView } from "@/quotes/accept";
 import { cfcGroup } from "@/quotes/cfc-group";
@@ -536,6 +536,10 @@ export function DetailSection({ view, pdfHref }: { view: OpenView; pdfHref: stri
         </div>
       </dl>
       {ligneEscompte(totals) && <p className="px-5 pb-2 text-small text-fg-2 tabular-nums lg:px-6">{ligneEscompte(totals)}</p>}
+      {/* Rabais en pour cent et options : il vaut aussi pour les options choisies (accord du patron, 17.11.2026). */}
+      {ligneRabaisOptions(view.remise, view.detail.positions.length - positions.length) && (
+        <p className="px-5 pb-2 text-small text-fg-2 lg:px-6">{ligneRabaisOptions(view.remise, view.detail.positions.length - positions.length)}</p>
+      )}
       {totals.missing > 0 && (
         <p className="px-5 pb-2 text-small text-warning lg:px-6">
           Total sans {totals.missing === 1 ? "le poste" : `les ${totals.missing} postes`} au prix à confirmer.
