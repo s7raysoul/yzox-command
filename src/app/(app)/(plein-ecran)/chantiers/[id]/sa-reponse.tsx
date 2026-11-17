@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarClock, CalendarDays, FileText, MessageCircle, Phone, X } from "lucide-react";
+import { CalendarClock, CalendarDays, FileText, Handshake, MessageCircle, Phone, X } from "lucide-react";
 import { useParams, useRouter } from "next/navigation";
 import { adresseNouveauDevis } from "@/quotes/etat-devis";
 import { useState, useTransition } from "react";
@@ -11,6 +11,10 @@ import { useMessage } from "@/kit/message";
 import { Panneau } from "@/kit/panneau";
 import { updateOutcome } from "@/app/(app)/(coque)/suivi/actions";
 import { deNom } from "@/lettres/mots";
+import { Champ } from "@/kit/champ";
+import { formatAmount } from "@/estimates/numbers";
+import { phraseSigne } from "@/offers/signe";
+import { annulerSigne, noterSigne } from "@/app/(app)/_lettres/signe-actions";
 
 // « Sa réponse ? » et la relance d'une lettre partie (lot 4, captures 08, 09, 09b) : la réponse se note en deux appuis (le
 // choix, puis « Noter »), avec le suivi existant (updateOutcome : résultat, note, prochaine action) ; la date de relance se
@@ -69,14 +73,20 @@ export function SaReponse({
   const [texte, setTexte] = useState("");
   const [erreur, setErreur] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  // Lot 8 : « C'est signé » (le montant, facultatif), puis « Corriger le montant ».
+  const [signe, setSigne] = useState(false);
+  const [montantSaisi, setMontantSaisi] = useState("");
+  const signee = outcome === "gagne";
   const repondu = outcome !== null && outcome !== "en_attente";
   const jours = [1, 2, 3, 7].map((n) => addDays(jour, n));
   const parAppel = appel !== undefined;
   const choix_ = parAppel ? CHOIX.map((c) => (c.titre === "Il a répondu" ? { ...c, titre: "Il a répondu, à suivre" } : c)) : CHOIX;
   const libelle = (LIBELLES[outcome ?? ""] ?? outcome ?? "").toLowerCase();
   const visite = outcome === "visite";
-  const IconeReponse = visite ? CalendarDays : parAppel ? Phone : MessageCircle;
-  const titreReponse = visite
+  const IconeReponse = signee ? Handshake : visite ? CalendarDays : parAppel ? Phone : MessageCircle;
+  const titreReponse = signee
+    ? phraseSigne(montant)
+    : visite
     ? relance
       ? `Visite ${jourLong(relance)}`
       : "Visite, date à fixer"
@@ -121,6 +131,43 @@ export function SaReponse({
     }
   }
 
+  function ouvrirSigne() {
+    setMontantSaisi(montant != null ? formatAmount(Number(montant)) : "");
+    setErreur(null);
+    setSigne(true);
+  }
+
+  function noterLaSignature() {
+    setErreur(null);
+    startTransition(async () => {
+      let r: Awaited<ReturnType<typeof noterSigne>>;
+      try {
+        r = await noterSigne(draftId, montantSaisi);
+      } catch {
+        r = { error: "Pas de réseau : rien n'a été noté. Réessayez." };
+      }
+      if (r.error) {
+        setErreur(r.error);
+        return;
+      }
+      setSigne(false);
+      const avant = r.avant;
+      montrer(
+        r.message ?? "C'est signé.",
+        avant
+          ? {
+              annuler: async () => {
+                const a = await annulerSigne(draftId, avant);
+                router.refresh();
+                return a.error ? { error: a.error } : undefined;
+              },
+            }
+          : undefined,
+      );
+      router.refresh();
+    });
+  }
+
   function ouvrir(c: Choix) {
     setChoix(c);
     setDate("");
@@ -131,16 +178,29 @@ export function SaReponse({
   return (
     <>
       {repondu ? (
+        <>
         <div className="flex items-start gap-3.5 border-t border-filet px-[18px] py-2.5">
           <IconeReponse aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2 text-encre-2" />
           <div className="min-w-0 flex-1 text-courant">
             <p className="font-semibold">{titreReponse}</p>
             {note && note.toLowerCase() !== libelle && <p className="text-second text-encre-2">{note}</p>}
           </div>
+          {signee && (
+            <button type="button" onClick={ouvrirSigne} className="inline-flex min-h-12 shrink-0 items-center text-[15px] font-bold text-action-texte hover:underline">
+              Corriger le montant
+            </button>
+          )}
           <button type="button" onClick={() => ouvrir(choix_[0])} className="inline-flex min-h-12 shrink-0 items-center text-[15px] font-bold text-action-texte hover:underline">
             Changer
           </button>
         </div>
+        {/* Il a répondu, une visite : les travaux peuvent ensuite lui être confiés, sans devis. */}
+        {!signee && outcome !== "perdu" && (
+          <div className="px-[18px] pb-3">
+            <BoutonSigne onClick={ouvrirSigne} />
+          </div>
+        )}
+        </>
       ) : (
         <>
           {/* Centré : « Changer » (48 px de haut) sur la ligne de la date, pas en dessous (vu au navigateur, étape 15, à 1440). */}
@@ -187,9 +247,46 @@ export function SaReponse({
                 </button>
               ))}
             </div>
+            {/* Lot 8 : les travaux lui sont confiés sans devis dans l'application. */}
+            <BoutonSigne onClick={ouvrirSigne} className="mt-2" />
           </div>
         </>
       )}
+
+      <Panneau ouvert={signe} onFermer={() => setSigne(false)} verrouille={pending} titre={signee ? "Corriger le montant" : "C'est signé ?"} intro={`Les travaux confiés à ${nom}, sans devis dans l'application. Le chantier passe à « Signé » pour ${nom}.`}>
+        {signe && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              noterLaSignature();
+            }}
+            className="flex flex-col gap-3"
+          >
+            <Champ
+              label="Montant (CHF, hors taxes, facultatif)"
+              name="montant"
+              inputMode="decimal"
+              autoComplete="off"
+              placeholder="24'500"
+              value={montantSaisi}
+              onChange={(e) => setMontantSaisi(e.target.value)}
+              aide="Il compte dans les statistiques. Vous pourrez le corriger."
+              data-autofocus
+            />
+            {erreur && (
+              <p role="alert" className="text-second font-semibold text-erreur">
+                {erreur}
+              </p>
+            )}
+            <Bouton type="submit" large icone={Handshake} enCours={pending}>
+              {signee ? "Enregistrer le montant" : "Oui, c'est signé"}
+            </Bouton>
+            <Bouton large variante="secondaire" disabled={pending} onClick={() => setSigne(false)}>
+              Pas encore
+            </Bouton>
+          </form>
+        )}
+      </Panneau>
 
       <Panneau
         ouvert={choix !== null}
@@ -281,5 +378,20 @@ export function SaReponse({
         )}
       </Panneau>
     </>
+  );
+}
+
+/** « C'est signé » : les travaux confiés sans devis dans l'application (lot 8). */
+function BoutonSigne({ onClick, className }: { onClick: () => void; className?: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      data-cest-signe
+      className={cn("flex min-h-12 w-full items-center justify-center gap-2 rounded-full px-3 py-1.5 text-center text-[15px] leading-tight font-bold text-action-texte shadow-[inset_0_0_0_1.5px_var(--filet-fort)] hover:bg-carte-2", className)}
+    >
+      <Handshake aria-hidden className="size-[18px] shrink-0" />
+      C&apos;est signé
+    </button>
   );
 }
