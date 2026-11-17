@@ -15,6 +15,7 @@ import { refusSuppression } from "@/quotes/garde-envoi";
 import { lireSuivi } from "@/quotes/papier";
 import { phraseQuestionQuiAttend, questionQuiAttend } from "@/quotes/question-attente";
 import { etatDeLaLecture, phraseDeLaLecture } from "@/quotes/lecture-plans";
+import { lienPrevenirLeClient } from "@/quotes/prevenir-client";
 import { dernierEnvoiCorrige, derniersEnvois, renvoiCorrige } from "@/quotes/renvoi-corrige";
 import { cleDeLEcran } from "./cle";
 import { EcranDevis } from "./ecran-devis";
@@ -24,7 +25,7 @@ import { ENVOI_EN_COURS } from "@/offers/texte-envoi";
 import { remiseDuDevis } from "@/quotes/positions";
 import { avertissementCorrection } from "@/quotes/corriger-envoye";
 import { etatDuDevis } from "@/quotes/par-etat";
-import { todayZurich } from "@/lib/format";
+import { projectHeading, todayZurich } from "@/lib/format";
 import { signerMatches } from "@/quotes/presign";
 import { quoteSendPending } from "@/quotes/send";
 import { reponsesOuvertes, avertissementRenvoiReponse, emailDeReponse } from "@/quotes/reponses";
@@ -37,7 +38,7 @@ const lire = cache(async (quoteId: string) => {
   const { data: quote } = await supabase
     .from("quotes")
     .select(
-      "id, company_id, number, title, client_name, client_address, client_email, client_phone, status, error, files, positions, total, remarks, version, created_at, updated_at, sent_at, sent_version, sent_to, sent_channel, accept_until, accepted_at, accepted_name, accepted_version, accepted_net, accepted_gross, outcome, outcome_amount, outcome_note, next_action_on, view_count, last_viewed_at, pdf_download_count, works_start_on, copied_from, signed_on_paper_on, group_id, site_lat, site_lon, site_label, show_site, discount_kind, discount_value, cash_discount_percent, cash_discount_days, intro_text, terms_text, validity_days, client_id, lost_reason, companies(name, legal_name, signature, signatory_name, signatory_role, phone, website, quote_validity_days, quote_payment_terms), projects(id, title, description, nature, commune, canton, address, lat, lon, project_analyses(summary))",
+      "id, company_id, number, title, client_name, client_address, client_email, client_phone, status, error, files, positions, total, remarks, version, created_at, updated_at, sent_at, sent_version, sent_to, sent_channel, accept_until, accepted_at, accepted_name, accepted_version, accepted_net, accepted_gross, outcome, outcome_amount, outcome_note, next_action_on, view_count, last_viewed_at, pdf_download_count, works_start_on, accepted_title, copied_from, signed_on_paper_on, group_id, site_lat, site_lon, site_label, show_site, discount_kind, discount_value, cash_discount_percent, cash_discount_days, intro_text, terms_text, validity_days, client_id, lost_reason, companies(name, legal_name, signature, signatory_name, signatory_role, phone, website, quote_validity_days, quote_payment_terms), projects(id, title, description, nature, commune, canton, address, lat, lon, project_analyses(summary))",
     )
     .eq("id", quoteId)
     .maybeSingle();
@@ -171,12 +172,22 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
     clientId: q.client_id,
     raisonPerte: q.outcome === "perdu" ? q.lost_reason?.trim() || null : null,
     pdfTelecharge: q.pdf_download_count ?? 0,
-    debutTravaux: q.works_start_on,
     copieDe: original ? { id: original.id, numero: original.number } : null,
     empreinte: empreinteDesPostes(q.positions),
     // « Supprimer ce devis » par la règle du serveur (refusSuppression) ; journal illisible : pas proposé, à l'aveugle non plus.
     supprimable: !journal.error && refusSuppression(q, (journal.count ?? 0) > 0) === null,
     signePapierLe: q.signed_on_paper_on,
+    debutTravaux: q.works_start_on,
+    // « Prévenir le client » du début des travaux (prevenir-client.ts) : un devis gagné avec sa date ; la messagerie du patron.
+    prevenirLeClient:
+      q.works_start_on && (q.outcome === "gagne" || q.accepted_at !== null || q.signed_on_paper_on !== null) && entreprise
+        ? lienPrevenirLeClient(q.client_email?.trim() || q.sent_to?.trim() || null, {
+            titre: q.accepted_title ?? q.title ?? projectHeading(projet, "Chantier"),
+            debut: q.works_start_on,
+            aujourdhui: todayZurich(),
+            entreprise,
+          })
+        : null,
     creeLe: todayZurich(new Date(q.created_at)),
     lieu: (() => {
       // Le lieu des travaux que verra le client (vue aérienne) : celui du projet lié, sinon l'adresse localisée (montrée ou non).

@@ -36,7 +36,7 @@ import { creerDevisVide, type DevisVide } from "@/quotes/vide";
 import { creerLesDevisSurPlans } from "@/quotes/sur-plans";
 import { joindreDesPlans } from "@/app/(app)/(coque)/jobs-actions";
 import { refusHorsEquipe } from "@/lib/equipe";
-import { arreterLecture, lireLaLecture, phraseDeLaLecture, refusBibliothequeVide, reprendreApresEchec, type EtatLecture } from "@/quotes/lecture-plans";
+import { arreterLecture, BIBLIOTHEQUE_VIDE, entreprisesSansPrix, lireLaLecture, phraseDeLaLecture, refusBibliothequeVide, reprendreApresEchec, type EtatLecture } from "@/quotes/lecture-plans";
 import { MAX_QUOTE_COMPANIES } from "@/quotes/limits";
 import { copierLesPlans } from "@/quotes/plans-copie";
 import { copyDossierPlans } from "@/dossiers/plans";
@@ -273,6 +273,16 @@ export async function creerUnDevisSurPlans(input: DevisSurPlans): Promise<Result
     lien,
     message: quoteIds.length > 1 ? `${quoteIds.length} devis créés : l'IA lit les plans pour chacun.` : "Devis créé : l'IA lit les plans. Comptez quelques minutes.",
   };
+}
+
+/**
+ * « Partir des plans » : les entreprises à griser d'avance, dont la bibliothèque de prix est vide (le lancement les
+ * refuserait). Lecture seule (entreprisesSansPrix) ; `illisibles` : on ne sait pas, ne pas griser.
+ */
+export async function lireLesEntreprisesSansPrix(companyIds: string[]): Promise<{ vides: string[]; illisibles: string[]; phrase: string }> {
+  const { supabase } = await requireUser();
+  const r = await entreprisesSansPrix(supabase, Array.isArray(companyIds) ? companyIds.map(String).slice(0, 50) : []);
+  return { ...r, phrase: BIBLIOTHEQUE_VIDE };
 }
 
 /** Où en est la lecture des plans d'un devis (l'écran la relit pendant qu'elle tourne) : l'état, sa phrase, la version. */

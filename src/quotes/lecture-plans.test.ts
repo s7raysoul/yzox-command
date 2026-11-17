@@ -97,3 +97,32 @@ test("« Partir des plans » en un geste : tout est contrôlé avant de créer u
   const lecture = readFileSync(join(process.cwd(), "src/quotes/lecture-plans.ts"), "utf8");
   assert.doesNotMatch(lecture, /price_items"\)\s*\.(insert|update|upsert|delete)/);
 });
+
+test("les entreprises sans prix, à griser d'avance : un compte par entreprise, jamais une écriture ; la même règle que le refus au lancement", async () => {
+  const { BIBLIOTHEQUE_VIDE, entreprisesSansPrix, refusBibliothequeVide } = await import("./lecture-plans");
+  const A = "11111111-1111-4111-8111-111111111111";
+  const B = "22222222-2222-4222-8222-222222222222";
+  const C = "33333333-3333-4333-8333-333333333333";
+  const gestes: string[] = [];
+  const base = {
+    from: (table: string) => {
+      let id = "";
+      const b = {
+        select: (_c: string, o: { head?: boolean }) => (gestes.push(`${table} select head=${o?.head}`), b),
+        eq: (_k: string, v: string) => ((id = v), b),
+        insert: () => assert.fail("jamais d'écriture"),
+        update: () => assert.fail("jamais d'écriture"),
+        delete: () => assert.fail("jamais d'écriture"),
+        then: (r: (x: unknown) => unknown) =>
+          Promise.resolve(id === A ? { count: 12, error: null } : id === B ? { count: 0, error: null } : { count: null, error: { message: "base injoignable" } }).then(r),
+      };
+      return b;
+    },
+  } as never;
+  assert.deepEqual(await entreprisesSansPrix(base, [A, B, C, B, "pas-un-id"]), { vides: [B], illisibles: [C] });
+  assert.ok(gestes.every((g) => g === "price_items select head=true"));
+  assert.equal(await refusBibliothequeVide(base, [A]), null);
+  assert.equal(await refusBibliothequeVide(base, [A, B]), BIBLIOTHEQUE_VIDE);
+  // Illisible : l'écran ne grise pas, mais le lancement refuse (on ne lance pas une lecture qui ne chiffrerait peut-être rien).
+  assert.equal(await refusBibliothequeVide(base, [C]), BIBLIOTHEQUE_VIDE);
+});
