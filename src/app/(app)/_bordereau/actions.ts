@@ -28,6 +28,20 @@ export async function choisirSerie(projectId: string, serieId: string, companyId
 }
 
 /**
+ * « Garder celle-ci » : l'entreprise garde la série déjà chiffrée quand une plus récente est arrivée. Rien ne se relance ; la
+ * réponse est « Série gardée : vos prix restent. ».
+ */
+export async function garderCelleCi(projectId: string, serieId: string, companyId: string): Promise<{ error?: string; message?: string }> {
+  const { supabase, user } = await requireUser();
+  if (!UUID_RE.test(projectId) || !UUID_RE.test(serieId)) return { error: "Série introuvable : rechargez la page." };
+  if (typeof companyId !== "string" || !UUID_RE.test(companyId)) return { error: "Entreprise introuvable : rechargez la page." };
+  const r = await choisirEtChiffrer(supabase, createAdminClient(), { projectId, serieId, companyId, lancer: (p) => startJob("estimate", p, user.id), garder: true });
+  revalidatePath(`/projets/${projectId}`);
+  revalidatePath(`/chantiers/${projectId}/offre/${companyId}`);
+  return r;
+}
+
+/**
  * « Ajouter une autre série » depuis l'offre : le fichier déposé (`<chantier>/chiffrage/<uuid>/<nom>`, comme pour startEstimate)
  * est gardé pour le chantier, sans devenir le choix de l'entreprise ni lancer de chiffrage. Il devient « la plus récente » ;
  * l'écran propose ensuite « Chiffrer celle-ci » (choisirSerie avec serieId) ou « Garder celle-ci » (choisirSerie avec la série

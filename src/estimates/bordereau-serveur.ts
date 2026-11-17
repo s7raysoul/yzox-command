@@ -129,6 +129,8 @@ const SERIE_PLUS_GARDEE = "La série de prix chiffrée n'est plus gardée : dép
 
 /** M7 : « Garder celle-ci » sur une série déjà chiffrée sans échec pour l'entreprise. */
 export const DEJA_CHIFFREE = "Série choisie : son chiffrage est déjà fait.";
+/** « Garder celle-ci » : la série déjà chiffrée reste, ses prix aussi. */
+export const SERIE_GARDEE = "Série gardée : vos prix restent.";
 
 export const AUTRE_SERIE = "Ce chiffrage est celui d'une autre série que celle que vous avez choisie : relancez le chiffrage.";
 
@@ -469,7 +471,13 @@ export async function relancerUnChiffrage(
 export async function choisirEtChiffrer(
   supabase: Client,
   admin: Client,
-  { projectId, serieId, companyId, lancer }: { projectId: string; serieId: string; companyId: string; lancer: (p: Lancement) => Promise<unknown> },
+  {
+    projectId,
+    serieId,
+    companyId,
+    lancer,
+    garder = false,
+  }: { projectId: string; serieId: string; companyId: string; lancer: (p: Lancement) => Promise<unknown>; /** « Garder celle-ci » (la série déjà chiffrée). */ garder?: boolean },
 ): Promise<{ error?: string; message?: string }> {
   const [{ data: serie }, { data: offre }] = await Promise.all([
     supabase.from("dossier_series").select("id, project_id").eq("id", serieId).maybeSingle(),
@@ -491,7 +499,7 @@ export async function choisirEtChiffrer(
       admin.from("dossier_series").select("empreinte").eq("id", serieId).maybeSingle(),
     ]);
     const dejaFait = chiffrage?.status === "done" && !chiffrage.error && choisie !== null && chiffrage.source_empreinte === choisie.empreinte;
-    return { message: dejaFait ? DEJA_CHIFFREE : "Série choisie. Aucune offre en préparation n'est à chiffrer pour l'instant." };
+    return { message: dejaFait ? (garder ? SERIE_GARDEE : DEJA_CHIFFREE) : "Série choisie. Aucune offre en préparation n'est à chiffrer pour l'instant." };
   }
   return {
     message: [

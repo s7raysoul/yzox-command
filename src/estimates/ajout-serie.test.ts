@@ -113,3 +113,17 @@ test("relecture finale, point 7 : la série ajoutée depuis l'offre d'une entrep
   assert.deepEqual(await ajouterUneSerie(admin, { projectId: P, companyId: SANS_PRIX, path: depot(3), par: "u1" }), { error: SERIE_D_UNE_AUTRE_ENTREPRISE });
   assert.equal(tables.dossier_series.length, 2);
 });
+
+test("passage au navigateur, point 3 : « Garder celle-ci » répond « Série gardée : vos prix restent. », rien ne part", async () => {
+  const { ajouterUneSerie } = await import("./ajout-serie");
+  const { choisirEtChiffrer, SERIE_GARDEE, DEJA_CHIFFREE } = await import("./bordereau-serveur");
+  const { admin } = await monde();
+  assert.ok("serieId" in (await ajouterUneSerie(admin, { projectId: P, companyId: C, path: depot(1), par: "u1" })));
+  const lances: unknown[] = [];
+  const lancer = async (p: unknown) => void lances.push(p);
+  assert.deepEqual(await choisirEtChiffrer(admin, admin, { projectId: P, serieId: "s1", companyId: C, lancer, garder: true }), { message: SERIE_GARDEE });
+  assert.equal(SERIE_GARDEE, "Série gardée : vos prix restent.");
+  assert.equal(lances.length, 0);
+  // Choisir la même série sans ce geste : la phrase d'avant.
+  assert.deepEqual(await choisirEtChiffrer(admin, admin, { projectId: P, serieId: "s1", companyId: C, lancer }), { message: DEJA_CHIFFREE });
+});
