@@ -485,9 +485,10 @@ test("G6 : après « Garder », le bouton du bas dit l'état de la lettre (en r�
     companyId: "c1",
     href: "/l",
   });
-  assert.equal(actionSuivante(ligne({ etape: "garde", sorte: "appel_offres" }), { ...o, preparer: { companyId: "c1", href: "/o" }, redactionEchouee: true })?.libelle, "Réessayer l'offre");
+  const libelle = (a: ReturnType<typeof actionSuivante>) => (a && "libelle" in a ? a.libelle : null);
+  assert.equal(libelle(actionSuivante(ligne({ etape: "garde", sorte: "appel_offres" }), { ...o, preparer: { companyId: "c1", href: "/o" }, redactionEchouee: true })), "Réessayer l'offre");
   // Rien de lancé, rien d'échoué : « Préparer la lettre », comme avant.
-  assert.equal(actionSuivante(ligne({ etape: "garde" }), { ...o, preparer: { companyId: "c1", href: "/l" } })?.libelle, "Préparer la lettre");
+  assert.equal(libelle(actionSuivante(ligne({ etape: "garde" }), { ...o, preparer: { companyId: "c1", href: "/l" } })), "Préparer la lettre");
 });
 
 test("G6 : le message d'un « Garder » dont la rédaction n'a pas démarré ne nomme pas un bouton que la page ne montre pas", async () => {
