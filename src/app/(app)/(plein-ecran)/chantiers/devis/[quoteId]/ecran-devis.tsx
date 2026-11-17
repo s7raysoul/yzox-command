@@ -9,7 +9,7 @@ import { CarteQuestions, titreQuestions, VueQuestions } from "./questions-vue";
 import { auReseau } from "@/lib/au-reseau";
 import { noterLaPerte } from "@/app/(app)/_devis/perte";
 import { deleteQuote } from "@/app/(app)/(coque)/entreprises/[id]/devis/actions";
-import { CarteLecture } from "./lecture-vue";
+import { CarteLecture, PREPARATION_ARRETEE } from "./lecture-vue";
 import { CarteSignature } from "./signature-vue";
 import { SuiviLecture } from "./suivi-lecture-client";
 import { formatAmount } from "@/estimates/numbers";
@@ -30,7 +30,7 @@ import { lienTelephone, motEnvoiAConfirmer, MOTS_ETAT, phrasePerdu, remarqueLisi
 import type { EtatDuDevis as EtatDevis } from "@/quotes/par-etat";
 import { enregistrerLeDevis } from "./actions";
 import { lienDuDevis } from "@/quotes/lien-du-devis";
-import { annulerApresEnregistrement, LE_CLIENT_NE_LIRA_PAS, phraseRenvoi, LECTURE_EN_COURS, lignePdf, repriseDeLEnvoi, retourDuDevis, vueDEnvoi } from "./cle";
+import { annulerApresEnregistrement, LE_CLIENT_NE_LIRA_PAS, phraseRenvoi, LECTURE_EN_COURS, PREPARATION_EN_COURS, lignePdf, repriseDeLEnvoi, retourDuDevis, vueDEnvoi } from "./cle";
 import { doitRelire, Enregistreur, type EtatEnregistrement } from "./enregistreur";
 import { depuisLaProposition, remplirLEmail, type Proposition, type SaisieEmail } from "./email-propose";
 import { PanneauPoste } from "./panneau-poste";
@@ -424,7 +424,8 @@ export function EcranDevis({
       const r = await auReseau(() => arreterLaLecture(devis.id));
       setArretDemande(false);
       if (r.error) return montrer(r.error);
-      apres(r.message ?? "Lecture arrêtée.");
+      // Pendant la préparation, le devis est neuf et vide : le message le dit (pas « vos postes restent »).
+      apres(devis.lecture.preparation ? PREPARATION_ARRETEE : (r.message ?? "Lecture arrêtée."));
     });
 
   /**
@@ -570,8 +571,11 @@ export function EcranDevis({
   const retour = retourDuDevis(depuis, devis.projet);
 
   const phrase = (() => {
-    if (devis.status === "processing" && devis.lecture.etat === "en_cours") return LECTURE_EN_COURS;
-    if (devis.lecture.etat === "interrompue") return "La lecture des plans a été interrompue.";
+    if (devis.status === "processing" && devis.lecture.etat === "en_cours") return devis.lecture.preparation ? PREPARATION_EN_COURS : LECTURE_EN_COURS;
+    if (devis.lecture.etat === "interrompue") return devis.lecture.preparation && devis.lecture.titre ? `${devis.lecture.titre}.` : "La lecture des plans a été interrompue.";
+    // « Partir des plans » : aucune lecture n'a eu lieu, c'est la préparation qui a échoué (le titre du serveur le dit).
+    if (devis.status === "error" && devis.lecture.preparation && devis.lecture.titre)
+      return `${devis.lecture.titre} : ${(devis.echec ?? "erreur inconnue").replace(/[.\s]+$/, "")}.`;
     // La raison garde son point (« Plan illisible. ») : un seul point à la fin (vu au navigateur : « illisible.. »).
     if (devis.status === "error") return `La lecture des plans a échoué : ${(devis.echec ?? "erreur inconnue").replace(/[.\s]+$/, "")}.`;
     if (etat === "signe")
@@ -650,7 +654,7 @@ export function EcranDevis({
   return (
     <div className="flex flex-col pb-4 xl:w-[min(1200px,calc(100vw-var(--menu-largeur)-56px))] xl:self-center">
       {/* La lecture des plans suivie sans recharger : la page se relit une fois, quand elle finit, échoue ou s'arrête. */}
-      {devis.lecture.etat === "en_cours" && <SuiviLecture quoteId={devis.id} />}
+      {devis.lecture.etat === "en_cours" && <SuiviLecture quoteId={devis.id} preparation={devis.lecture.preparation} />}
       <EnTeteSousPage
         retour={retour}
         titre={`Devis ${devis.numero}`}
@@ -732,6 +736,8 @@ export function EcranDevis({
           <CarteLecture
             etat={devis.lecture.etat}
             phrase={devis.lecture.phrase}
+            titre={devis.lecture.titre}
+            preparation={devis.lecture.preparation}
             fichiers={devis.fichiers}
             enCours={enCours}
             confirmerArret={arretDemande}

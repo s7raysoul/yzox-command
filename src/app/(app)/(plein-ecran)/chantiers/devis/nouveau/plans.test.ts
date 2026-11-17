@@ -138,7 +138,7 @@ test("la vérification après une coupure : un devis s'ouvre, plusieurs se liste
   const { DevisDuDepotListe } = await import("./plans-vue");
   const liste = renderToStaticMarkup(createElement(DevisDuDepotListe, { devis: deux }));
   // Le numéro en lien, l'entreprise et l'état dessous, dans le même lien (une seule cible d'au moins 44 px).
-  assert.match(liste, /href="\/chantiers\/devis\/q1"[^>]*><span[^>]*>Devis n° 2026-004<\/span><span[^>]*>Alpha · l&#x27;IA lit les plans<\/span><\/a>/);
+  assert.match(liste, /href="\/chantiers\/devis\/q1"[^>]*><span[^>]*>Devis n° 2026-004<\/span><span[^>]*>Alpha · lecture des plans en cours<\/span><\/a>/);
   assert.match(liste, /href="\/chantiers\/devis\/q2"/);
   assert.match(liste, /min-h-11/);
   const { DEVIS_TROUVES } = await import("./plans");
@@ -164,4 +164,36 @@ test("un dépôt qui a déjà servi : la phrase du serveur telle quelle, le lien
   assert.match(bloc, /setNesDuDepot\(v\.devis\)/);
   assert.doesNotMatch(bloc, /retirerLesPlansRates/);
   assert.match(formulaire, /\{!incertain && nesDuDepot\.length > 0 && <DevisDuDepotListe devis=\{nesDuDepot\} \/>\}/);
+});
+
+test("une préparation ratée : le devis existe, en échec ; l'écran l'ouvre et le dit, jamais « Rien n'est créé »", async () => {
+  const { issueDeLaCreation, messageApresCreation } = await import("./plans");
+  const rate = { error: "Plan illisible.", quoteIds: ["q1"], lien: "/chantiers/devis/q1" };
+  assert.equal(issueDeLaCreation(rate), "cree", "le devis en échec s'ouvre");
+  assert.equal(
+    messageApresCreation(rate),
+    "Le devis est créé, mais la préparation des plans a échoué : Plan illisible. Sa page vous propose de joindre les plans à nouveau ou de taper vos postes.",
+  );
+  assert.doesNotMatch(messageApresCreation(rate), /Rien n'est créé/);
+  // Une autre entreprise refusée : la phrase du serveur telle quelle ; sans erreur, le message du serveur.
+  assert.equal(messageApresCreation({ error: "Le devis est créé, mais : Bibliothèque de prix vide." }), "Le devis est créé, mais : Bibliothèque de prix vide.");
+  assert.equal(messageApresCreation({ message: "Devis créé : l'IA lit les plans. Comptez quelques minutes." }), "Devis créé : l'IA lit les plans. Comptez quelques minutes.");
+  // « Rien n'est créé » seulement pour un refus avant toute création (aucun devis rendu).
+  assert.equal(issueDeLaCreation({ error: "Bibliothèque de prix vide." }), "refuse");
+  const { readFileSync } = await import("node:fs");
+  const { fileURLToPath } = await import("node:url");
+  const formulaire = readFileSync(fileURLToPath(new URL("./formulaire.tsx", import.meta.url)), "utf8");
+  assert.match(formulaire, /montrer\(messageApresCreation\(r\), \{ suivre: true \}\);\n\s*router\.replace\(r\.lien \?\? lienDuDevis\(r\.quoteIds\?\.\[0\] \?\? ""\)\);/);
+  const refus = formulaire.slice(formulaire.indexOf('if (issueDeLaCreation(r) === "refuse") {'), formulaire.indexOf("montrer(messageApresCreation(r)"));
+  assert.match(refus, /Rien n'est créé, les plans déposés sont retirés\./);
+});
+
+test("les devis trouvés pour un dépôt : « les plans se préparent » ou « l'IA lit les plans » quand on le sait, sinon un mot qui vaut pour les deux", async () => {
+  const { etatDuDevisNe } = await import("./plans-vue");
+  assert.equal(etatDuDevisNe({ status: "processing", preparation: true }), "les plans se préparent");
+  assert.equal(etatDuDevisNe({ status: "processing", preparation: false }), "l'IA lit les plans");
+  assert.equal(etatDuDevisNe({ status: "processing" }), "lecture des plans en cours");
+  assert.equal(etatDuDevisNe({ status: "error", preparation: true }), "la préparation des plans a échoué");
+  assert.equal(etatDuDevisNe({ status: "error" }), "la lecture a échoué");
+  assert.equal(etatDuDevisNe({ status: "done" }), "prêt");
 });

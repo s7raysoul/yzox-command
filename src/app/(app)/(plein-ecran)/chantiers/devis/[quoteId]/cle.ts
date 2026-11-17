@@ -18,6 +18,8 @@ export function cleDeLEcran(q: {
 
 /** Tant que l'IA lit les plans : aucun poste ne s'ajoute ni ne s'enregistre (relecture B1), et l'écran le dit. */
 export const LECTURE_EN_COURS = "La lecture des plans est en cours : vos postes arrivent.";
+/** « Partir des plans » : les plans se préparent ; rien ne se tape encore, la lecture part d'elle-même. */
+export const PREPARATION_EN_COURS = "Les plans se préparent : la lecture par l'IA commence ensuite d'elle-même.";
 
 /**
  * Le rond retour de la page d'un devis, selon d'où l'on vient (lienDuDevis(id, depuis)) : Aujourd'hui, la recherche (la

@@ -39,7 +39,7 @@ test("B1 : ouvert pendant la lecture des plans, l'écran repart des postes lus q
   assert.match(page, /statut: devis\.status/);
   // Pendant la lecture : verrouillé (aucun poste ajouté ni enregistré), et l'écran le dit.
   assert.match(ecran, /const verrouille = [^\n]*devis\.status !== "done"/);
-  assert.match(ecran, /if \(devis\.status === "processing" && devis\.lecture\.etat === "en_cours"\) return LECTURE_EN_COURS;/);
+  assert.match(ecran, /if \(devis\.status === "processing" && devis\.lecture\.etat === "en_cours"\) return devis\.lecture\.preparation \? PREPARATION_EN_COURS : LECTURE_EN_COURS;/);
   assert.equal(LECTURE_EN_COURS, "La lecture des plans est en cours : vos postes arrivent.");
 });
 

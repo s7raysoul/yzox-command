@@ -216,10 +216,19 @@ export function AnnonceDuDepot({ etape }: { etape: string | null }) {
   );
 }
 
-const ETAT_DU_DEVIS: Record<string, string> = { processing: "l'IA lit les plans", done: "prêt", error: "la lecture a échoué" };
+/**
+ * L'état d'un devis né d'un dépôt. `preparation` : les plans se préparent encore (aucune lecture lancée), ou leur préparation a
+ * échoué. Sans cette information (undefined), « lecture des plans en cours » vaut pour les deux, comme dans les listes.
+ */
+export function etatDuDevisNe(d: { status: string; preparation?: boolean }): string | null {
+  if (d.status === "processing") return d.preparation === undefined ? "lecture des plans en cours" : d.preparation ? "les plans se préparent" : "l'IA lit les plans";
+  if (d.status === "error") return d.preparation ? "la préparation des plans a échoué" : "la lecture a échoué";
+  if (d.status === "done") return "prêt";
+  return null;
+}
 
 /** Les devis nés d'un dépôt de plans (lireLeDevisDuDossier) : chacun s'ouvre d'un appui, avec son entreprise et son état. */
-export function DevisDuDepotListe({ devis }: { devis: DevisDuDepot[] }) {
+export function DevisDuDepotListe({ devis }: { devis: (DevisDuDepot & { preparation?: boolean })[] }) {
   if (devis.length === 0) return null;
   return (
     // Le numéro en lien, l'entreprise et l'état dessous (vu au navigateur : sur une ligne, l'état se coupait en colonne à part).
@@ -228,8 +237,8 @@ export function DevisDuDepotListe({ devis }: { devis: DevisDuDepot[] }) {
         <li key={d.id}>
           <Link href={d.lien} className="-mx-2 flex min-h-11 flex-col justify-center rounded-champ px-2 py-1 hover:bg-carte">
             <span className="text-courant font-bold text-action-texte underline">Devis n° {d.number}</span>
-            {(d.entreprise || ETAT_DU_DEVIS[d.status]) && (
-              <span className="text-second text-encre-2">{[d.entreprise, ETAT_DU_DEVIS[d.status]].filter(Boolean).join(" · ")}</span>
+            {(d.entreprise || etatDuDevisNe(d)) && (
+              <span className="text-second text-encre-2">{[d.entreprise, etatDuDevisNe(d)].filter(Boolean).join(" · ")}</span>
             )}
           </Link>
         </li>
