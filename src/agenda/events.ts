@@ -384,7 +384,7 @@ export async function buildAgendaEvents(
       detail: a.outcome_note ? clip(a.outcome_note, 300) : undefined,
       mandatory: false,
       projectId: a.project_id,
-      href: lienDeLaLettre(a, "agenda"),
+      href: lienDeLaLettre(a),
       companyIds: [a.company_id],
       // Message commun : l'action vaut pour toutes ses entreprises (règle « envoi »), la ligne garde le sceau du signataire.
       ...(a.project_contacts && { pourEntreprises: a.project_contacts.company_ids }),
@@ -401,7 +401,7 @@ export async function buildAgendaEvents(
       title: `Action : ${q.companies?.name ?? "Entreprise"} — ${clip(q.title, 140)}`,
       detail: q.outcome_note ? `${label} : ${clip(q.outcome_note, 300)}` : label,
       mandatory: false,
-      href: lienDuDevis(q.id, "agenda"),
+      href: lienDuDevis(q.id),
       companyIds: [q.company_id],
       quoteNumber: q.number,
     });
@@ -442,7 +442,7 @@ export async function buildAgendaEvents(
       title: `Début des travaux — ${clip(q.client_name?.trim() || q.accepted_title || q.title, 140)}`,
       detail: q.companies?.name ?? undefined,
       mandatory: false,
-      href: lienDuDevis(q.id, "agenda"),
+      href: lienDuDevis(q.id),
       companyIds: [q.company_id],
       quoteNumber: q.number,
     });
@@ -458,7 +458,7 @@ export async function buildAgendaEvents(
       mandatory: false,
       projectId: d.project_id,
       // La page de la lettre ou de l'offre dans la nouvelle interface (la carte « Début des travaux » y est).
-      href: lienDeLaLettre(d, "agenda"),
+      href: lienDeLaLettre(d),
       companyIds: [d.company_id],
       // Envoi d'un message commun : gagné pour toutes ses entreprises, comme au Suivi (règle « envoi »).
       ...(d.project_contacts && { pourEntreprises: d.project_contacts.company_ids }),

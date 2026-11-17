@@ -79,6 +79,6 @@ test("les Délais (et le calendrier abonné, même lecture) montrent le début d
   const debuts = evenements.filter((e) => e.type === "chantier").map((e) => [e.date, e.href]);
   assert.deepEqual(debuts, [
     ["2026-12-01", "/chantiers/p1/offre/c1"],
-    ["2026-12-04", "/gagne/envoi/o4"],
+    ["2026-12-04", "/chantiers/p1/lettre/c1"],
   ]);
 });

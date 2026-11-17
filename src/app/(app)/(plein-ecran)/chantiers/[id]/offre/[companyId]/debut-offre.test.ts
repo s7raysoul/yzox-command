@@ -60,7 +60,7 @@ test("à l'arrivée depuis les Délais : « Le résultat » est la première car
   const ecran = readFileSync("src/app/(app)/(plein-ecran)/chantiers/[id]/offre/[companyId]/ecran-offre.tsx", "utf8");
   const corps = ecran.slice(ecran.indexOf('<div className="flex min-w-0 flex-col gap-3 px-3 pt-3 lg:mt-2">'));
   assert.match(corps, /^<div[^\n]*>\n(\s*\{\/\*[^\n]*\*\/\}\n)?\s*\{d\.resultat && d\.draftId && <CarteResultat /, "la première carte sous le titre");
-  // Les Délais mènent à la page de l'offre (agenda/events.ts, le développeur).
+  // Les Délais mènent à la page de l'offre ou de la lettre (agenda/events.ts, par lienDeLaLettre).
   const evenements = readFileSync("src/agenda/events.ts", "utf8");
-  assert.match(evenements, /d\.kind === "offre" \? `\/chantiers\/\$\{d\.project_id\}\/offre\/\$\{d\.company_id\}`/);
+  assert.match(evenements, /href: lienDeLaLettre\(d\),/);
 });
