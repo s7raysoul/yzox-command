@@ -118,7 +118,7 @@ test("le lot d'un appel d'offres en mots : numéro, intitulé, « votre métier 
   assert.equal(chauffage.lot, "Lot 242, installations de chauffage (et 1 autre lot)\u00a0: votre métier");
   const charpente = vueLigne(e({ lot: { codes: [{ code: "214", label: "Charpente" }], own: true, ownCode: "214", ownCompanyId: "e2" } }), MAINTENANT);
   assert.notEqual(chauffage.lot, charpente.lot);
-  assert.equal(lotEnClair({ codes: [{ code: "23", label: "" }], own: false, ownCode: null, ownCompanyId: null }), "Lot 23");
+  assert.equal(lotEnClair({ codes: [{ code: "23", label: "" }], own: false, ownCode: null, ownCompanyId: null }), "Lot 23\u00a0: autre métier");
   assert.equal(lotEnClair({ codes: [], own: false, ownCode: null, ownCompanyId: null }), null);
   assert.equal(vueLigne(e({ type: "fin_enquete" }), MAINTENANT).lot, null);
 });

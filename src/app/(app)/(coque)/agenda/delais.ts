@@ -230,8 +230,8 @@ function minusculeDouce(texte: string): string {
 
 /**
  * Le lot officiel d'un appel d'offres, en mots : son numéro avec son intitulé, et « votre métier » quand il l'est (le lot qui
- * correspond à l'entreprise). « Lot 242, installations de chauffage : votre métier » ; « Lot 23, installations électriques » ;
- * « Lots 271 et 272, plâtrerie… » ; sans intitulé, le numéro seul avec « Lot ». null sans code.
+ * correspond à l'entreprise), « autre métier » sinon. « Lot 242, installations de chauffage : votre métier » ; « Lot 23,
+ * installations électriques : autre métier » ; « Lots 271 et 272, plâtrerie… » ; sans intitulé, le numéro seul avec « Lot ». null sans code.
  */
 export function lotEnClair(lot: NonNullable<AgendaEvent["lot"]>): string | null {
   if (lot.codes.length === 0) return null;
@@ -240,7 +240,8 @@ export function lotEnClair(lot: NonNullable<AgendaEvent["lot"]>): string | null 
   const intitule = principal.label.trim();
   const nom = `Lot ${principal.code}${intitule ? `, ${intitule.charAt(0).toLowerCase()}${intitule.slice(1)}` : ""}`;
   const suite = autres > 0 ? ` (et ${autres} ${autres > 1 ? "autres lots" : "autre lot"})` : "";
-  return `${nom}${suite}${lot.own ? "\u00a0: votre métier" : ""}`;
+  // Ouvert sous « 1 appel d’offres pour un autre métier », un lot qui n’est pas le vôtre le dit aussi sur sa ligne.
+  return `${nom}${suite}\u00a0: ${lot.own ? "votre métier" : "autre métier"}`;
 }
 
 /**
