@@ -15,7 +15,7 @@ import { runFollowUps } from "@/followups/run";
 import type { Json } from "@/lib/database.types";
 import { geocodeMissingCompanies } from "@/lib/geocode";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { createDraft } from "@/offers/create";
+import { createDraft, gardePourEntreprise } from "@/offers/create";
 import { alertMissedBatches, alertNewProjects } from "@/push/send";
 import { cleanupQuotes } from "@/quotes/cleanup";
 import { nettoyerFichiersOrphelins } from "@/companies/fichiers-orphelins";
@@ -137,18 +137,100 @@ export async function uneAutreRedaction(
   );
 }
 
+/**
+ * Combien de temps une lettre née d'un « Garder » attend avant sa rédaction : le temps que le message « Gardé » garde
+ * « Annuler » à coup sûr (ACTION_MIN, src/kit/message.tsx : dix secondes), plus une marge. Pendant cette attente, la tâche
+ * reste en file : « Annuler » la retire (retirerRedactionsEnFile), et le service d'IA n'est jamais appelé ni payé. Le patron ne
+ * voit aucune attente de plus : l'écran dit « La lettre se prépare » dès « Garder ».
+ */
+export const DELAI_AVANT_REDACTION_MS = 12_000;
+
+/** Une rédaction lancée par « Garder » (une lettre neuve, ou la réécriture d'une lettre jamais touchée) : elle attend. */
+function neeDUnGarder(job: { type: string; payload: unknown }): boolean {
+  const p = job.payload as Payload | null;
+  return job.type === "draft" && Boolean(p && (p.nouveau || p.reecrire));
+}
+
+/**
+ * « Annuler » d'un « Garder » (ou « Changer » qui retire des entreprises) : les rédactions qu'il a lancées pour ces entreprises
+ * et qui attendent encore (en file, pas commencées) sont retirées ; une rédaction déjà commencée s'arrête d'elle-même
+ * (createDraft revérifie le chantier gardé avant le service d'IA, avant d'écrire et après). Rend le nombre retiré. Seul le
+ * client de service écrit dans les tâches.
+ */
+export async function retirerRedactionsEnFile(
+  supabase: ReturnType<typeof createAdminClient>,
+  projectId: string,
+  companyIds: readonly string[],
+  depuis: string,
+): Promise<number> {
+  if (companyIds.length === 0) return 0;
+  let n = 0;
+  for (const sorte of ["nouveau", "reecrire"] as const) {
+    const { data, error } = await supabase
+      .from("jobs")
+      .delete()
+      .eq("type", "draft")
+      .eq("status", "queued")
+      .eq("payload->>projectId", projectId)
+      .in("payload->>companyId", [...companyIds])
+      .eq(`payload->>${sorte}`, "true")
+      .gte("created_at", depuis)
+      .select("id");
+    if (error) console.error("Annuler : rédaction en file non retirée", { projectId, code: error.code ?? null });
+    n += data?.length ?? 0;
+  }
+  return n;
+}
+
+/**
+ * La lettre écrite par une rédaction de « Garder », relue après l'enregistrement de son résultat : le chantier n'est plus
+ * gardé pour l'entreprise (« Annuler » passé entre-temps), elle est retirée si elle est restée telle quelle (brouillon, jamais
+ * partie, jamais retouchée depuis sa création).
+ */
+async function retirerSiPlusGarde(supabase: ReturnType<typeof createAdminClient>, projectId: string, companyId: string, draftId: string) {
+  if (await gardePourEntreprise(supabase, projectId, companyId)) return;
+  const { data: lettre } = await supabase.from("offer_drafts").select("id, created_at, updated_at").eq("id", draftId).maybeSingle();
+  // Jamais retouchée : la règle d'« Annuler » (lettresDuGarder, src/triage/lettres.ts).
+  if (!lettre || Date.parse(lettre.updated_at) !== Date.parse(lettre.created_at)) return;
+  const { error } = await supabase
+    .from("offer_drafts")
+    .delete()
+    .eq("id", draftId)
+    .eq("updated_at", lettre.updated_at)
+    .eq("status", "brouillon")
+    .is("sent_at", null)
+    .is("send_error", null);
+  if (error) console.error("Lettre d'un « Garder » annulé non retirée", { projectId, code: error.code ?? null });
+}
+
 /** Une tâche « Refaire » sautée (une autre rédaction est en cours pour cette lettre) : ce que l'écran dit, rien n'a été lancé. */
 export const REDACTION_DEJA_EN_COURS = "Une rédaction est déjà en cours pour cette lettre : rien de nouveau n'a été lancé.";
 
 export async function executeJob(
   jobId: string,
-  deps: { supabase?: ReturnType<typeof createAdminClient>; startJob?: typeof startJob } = {},
+  deps: {
+    supabase?: ReturnType<typeof createAdminClient>;
+    startJob?: typeof startJob;
+    /** Les tests passent une fausse rédaction (aucun appel à l'IA), une fausse attente et une fausse horloge. */
+    rediger?: NonNullable<Parameters<typeof createDraft>[4]>["rediger"];
+    attendre?: (ms: number) => Promise<void>;
+    maintenant?: () => number;
+  } = {},
 ) {
   const supabase = deps.supabase ?? createAdminClient();
   const lancer = deps.startJob ?? startJob;
   const { data: job } = await supabase.from("jobs").select("*").eq("id", jobId).maybeSingle();
   if (!job || job.status !== "queued") return;
-  await supabase.from("jobs").update({ status: "running", started_at: new Date().toISOString() }).eq("id", jobId);
+  if (neeDUnGarder(job)) {
+    // Les dix secondes d'« Annuler » d'abord ; puis la tâche se prend, seulement si elle est encore en file (« Annuler » l'a
+    // peut-être retirée : rien n'est rédigé, rien n'est payé).
+    const reste = Date.parse(job.created_at) + DELAI_AVANT_REDACTION_MS - (deps.maintenant ?? Date.now)();
+    if (reste > 0) await (deps.attendre ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms))))(reste);
+    const { data: prise } = await supabase.from("jobs").update({ status: "running", started_at: new Date().toISOString() }).eq("id", jobId).eq("status", "queued").select("id");
+    if (!prise?.length) return;
+  } else {
+    await supabase.from("jobs").update({ status: "running", started_at: new Date().toISOString() }).eq("id", jobId);
+  }
 
   try {
     const payload = job.payload as Payload;
@@ -170,7 +252,7 @@ export async function executeJob(
       case "draft": {
         // « Garder » : la lettre de l'entreprise, si elle n'en a pas encore et si le chantier est toujours gardé pour elle.
         if (payload.nouveau) {
-          const { error, skipped, id } = await createDraft(supabase, payload.projectId!, payload.companyId!, job.created_by, { onlyNew: true, siGarde: true });
+          const { error, skipped, id } = await createDraft(supabase, payload.projectId!, payload.companyId!, job.created_by, { onlyNew: true, siGarde: true, ...(deps.rediger ? { rediger: deps.rediger } : {}) });
           if (error) throw new Error(error);
           // draftId : la lettre écrite par cette tâche ; « Annuler » ne retire que les lettres ainsi nées d'un « Garder ».
           result = { projectId: payload.projectId, companyId: payload.companyId, ...(skipped ? { skipped: true } : {}), ...(id ? { draftId: id } : {}) };
@@ -180,7 +262,7 @@ export async function executeJob(
         // nomme lettreReecrite (jamais draftId : « Annuler » ne retire que les lettres nées d'un « Garder », pas celle-ci).
         if (payload.reecrire) {
           const lu = typeof payload.lu === "string" ? payload.lu : "";
-          const { error, skipped, id } = await createDraft(supabase, payload.projectId!, payload.companyId!, job.created_by, { siGarde: true, reecrire: { updatedAt: lu } });
+          const { error, skipped, id } = await createDraft(supabase, payload.projectId!, payload.companyId!, job.created_by, { siGarde: true, reecrire: { updatedAt: lu }, ...(deps.rediger ? { rediger: deps.rediger } : {}) });
           if (error) throw new Error(error);
           result = { projectId: payload.projectId, companyId: payload.companyId, ...(skipped ? { skipped: true } : { reecrite: true, lettreReecrite: id }) };
           break;
@@ -293,6 +375,13 @@ export async function executeJob(
       .from("jobs")
       .update({ status: "done", result: (result ?? null) as Json, finished_at: new Date().toISOString() })
       .eq("id", jobId);
+    // Lettre de « Garder », enregistrée : un « Annuler » a pu passer entre sa dernière vérification et l'enregistrement du
+    // résultat (il n'a alors pas encore vu la lettre). Relue après : plus gardé pour l'entreprise, la lettre qu'elle a écrite,
+    // jamais retouchée ni partie, est retirée. Dans l'autre ordre, « Annuler » voit le résultat et la retire lui-même.
+    const ecrite = (result as { draftId?: unknown } | undefined)?.draftId;
+    if (job.type === "draft" && (job.payload as Payload).nouveau && typeof ecrite === "string") {
+      await retirerSiPlusGarde(supabase, (job.payload as Payload).projectId!, (job.payload as Payload).companyId!, ecrite);
+    }
   } catch (e) {
     await supabase
       .from("jobs")
