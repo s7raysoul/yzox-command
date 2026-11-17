@@ -15,6 +15,7 @@
 // Chaque devis porte l'identifiant du dépôt (depot-plans.ts) : il se retrouve même quand la lecture a libéré le dossier.
 
 import type { DevisDuDepot } from "./depot-plans";
+import { PREPARATION_ARRETEE } from "./plans-joints";
 
 export type AccesSurPlans = {
   /** Les devis déjà nés de ce dépôt, ou qui lisent ce dossier ; null : illisible. */
@@ -28,6 +29,10 @@ export type AccesSurPlans = {
   copier(companyId: string): Promise<{ folder: string } | { error: string }>;
   /** Crée le devis vide, né « lecture en cours » avec son dossier de plans (réservé dans la base) et l'identifiant du dépôt. */
   creer(companyId: string, clientId: string | undefined, folder: string): Promise<{ quoteId: string; companyId: string } | { error: string; dejaPris?: boolean }>;
+  /** Le devis est-il encore en préparation pour ce dossier (ni arrêté, ni supprimé, ni lancé) ? */
+  encorePrepare(quoteId: string, folder: string): Promise<boolean>;
+  /** Arrête un devis né en préparation (comme « Arrêter la lecture ») : prêt, dossier libéré ; seulement s'il l'est encore. */
+  arreter(quoteId: string, folder: string): Promise<void>;
   /** La préparation a échoué : le devis (né « lecture en cours ») passe en échec avec la raison (echouerLaPreparation). */
   echouer(quoteId: string, folder: string, raison: string): Promise<void>;
   /** La version du devis créé et sa fiche du carnet. */
@@ -82,6 +87,19 @@ export async function creerLesDevisSurPlans(
   // Une seule fiche du carnet pour tous les devis créés ici : la première, reprise ensuite.
   const clientId = clientIdDepart ?? lu.clientId ?? undefined;
 
+  // « Arrêter la lecture » sur le premier devis (ou sa suppression) pendant la préparation arrête TOUT : ses plans ont pu être
+  // reversés après l'arrêt (le plan du SITN qui arrivait), ils ne doivent servir à aucune copie ni aucune lecture.
+  const toutArreter = async (autres: { quoteId: string; companyId: string; folder: string }[], copiesFaites: { companyId: string; folder: string }[]) => {
+    for (const a of autres) {
+      await acces.arreter(a.quoteId, a.folder);
+      await acces.retirer(a.companyId, a.folder);
+    }
+    for (const c of copiesFaites) await acces.retirer(c.companyId, c.folder);
+    await acces.retirer(premiere, folder);
+    return { quoteIds: [premier.quoteId, ...autres.map((a) => a.quoteId)], erreurs: [PREPARATION_ARRETEE] };
+  };
+  if (!(await acces.encorePrepare(premier.quoteId, folder))) return toutArreter([], []);
+
   // 2. Les copies, toutes, avant la moindre lecture.
   const erreurs: string[] = [];
   const copies: { companyId: string; folder: string }[] = [];
@@ -90,9 +108,11 @@ export async function creerLesDevisSurPlans(
     if ("error" in copie) erreurs.push(copie.error);
     else copies.push({ companyId, folder: copie.folder });
   }
+  // Relu avant de faire naître les autres devis : arrêté pendant les copies, rien de plus ne naît.
+  if (!(await acces.encorePrepare(premier.quoteId, folder))) return toutArreter([], copies);
 
   // 3. Les autres devis, chacun né avec sa copie.
-  const lectures = [{ quoteId: premier.quoteId, companyId: premier.companyId, folder }];
+  const autres: { quoteId: string; companyId: string; folder: string }[] = [];
   for (const c of copies) {
     const cree = await acces.creer(c.companyId, clientId, c.folder);
     if ("error" in cree) {
@@ -100,11 +120,20 @@ export async function creerLesDevisSurPlans(
       await acces.retirer(c.companyId, c.folder);
       continue;
     }
-    lectures.push({ quoteId: cree.quoteId, companyId: cree.companyId, folder: c.folder });
+    autres.push({ quoteId: cree.quoteId, companyId: cree.companyId, folder: c.folder });
   }
 
-  // 4. Les lectures.
-  for (const l of lectures) {
+  // 4. Les lectures : le premier d'abord. Son lancement est la dernière vérification (une seule écriture conditionnelle,
+  // lancerLaLectureDuDevisNe) : arrêté entre-temps, aucun autre ne part, et les autres devis sont arrêtés eux aussi.
+  const lancePremier = await acces.joindre(premier.quoteId, folder);
+  acces.rafraichir?.(premier.companyId, premier.quoteId);
+  if (lancePremier.arretee) return toutArreter(autres, []);
+  if (lancePremier.error) {
+    erreurs.push(lancePremier.error);
+    await acces.retirer(premiere, folder);
+  }
+  const lectures = [{ quoteId: premier.quoteId, companyId: premier.companyId, folder }, ...autres];
+  for (const l of autres) {
     const lance = await acces.joindre(l.quoteId, l.folder);
     if (lance.error) {
       erreurs.push(lance.error);

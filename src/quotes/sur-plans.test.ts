@@ -55,6 +55,17 @@ function monde({ premiereEchoue = false, creationRatee = [] as string[], deja = 
       quotes.push({ id, number: `2026-${String(++numero).padStart(3, "0")}`, companyId, plans_folder: dossier, group_id: depotDuDossier(folder)!, status: "processing", description: "" });
       return { quoteId: id, companyId };
     },
+    encorePrepare: async (quoteId, dossier) => {
+      await tick();
+      const q = quotes.find((x) => x.id === quoteId);
+      return !!q && enPreparation({ status: q.status, description: q.description ?? null }) && q.plans_folder === dossier;
+    },
+    // Comme arreterLaPreparation : seulement un devis encore en préparation pour ce dossier.
+    arreter: async (quoteId, dossier) => {
+      gestes.push(`arrêter ${quoteId}`);
+      const q = quotes.find((x) => x.id === quoteId);
+      if (q && enPreparation({ status: q.status, description: q.description ?? null }) && q.plans_folder === dossier) Object.assign(q, { status: "done", plans_folder: null });
+    },
     // Comme echouerLaPreparation : seulement un devis encore en préparation pour ce dossier.
     echouer: async (quoteId, dossier, raison) => {
       gestes.push(`échec ${quoteId}`);
@@ -327,4 +338,62 @@ test("« le devis de ce dossier » : chaque devis dit s'il se prépare, par la m
   } as never;
   const devis = await devisDuDepot(client, DEPOSE);
   assert.deepEqual(devis?.map((d) => [d.id, d.status, d.preparation]), [["q1", "processing", true], ["q2", "processing", false], ["q3", "error", true]]);
+});
+
+test("« Arrêter » pendant la préparation, trois entreprises : aucune copie, aucun autre devis, aucune lecture ; le plan reversé après l'arrêt est retiré", async () => {
+  const m = monde();
+  const acces = {
+    ...m.acces(),
+    preparer: async () => {
+      // Le patron arrête (arreterLecture : prêt, dossier libéré, plans effacés)…
+      Object.assign(m.quotes[0], { status: "done", plans_folder: null, error: null });
+      m.stockage.delete(DEPOSE);
+      // … puis le plan du SITN qui arrivait est reversé dans le dossier déposé.
+      m.stockage.set(DEPOSE, ["sitn.pdf"]);
+      return {};
+    },
+  };
+  const r = await creerLesDevisSurPlans([C1, "c2", "c3"], DEPOSE, undefined, acces);
+  assert.deepEqual(r, { quoteIds: [`q1-${C1}`], erreurs: [PREPARATION_ARRETEE] });
+  assert.equal(m.quotes.length, 1);
+  assert.equal(m.gestes.some((g) => g.startsWith("copier") || g.startsWith("lire") || g.startsWith("créer c")), false);
+  assert.equal(m.stockage.has(DEPOSE), false);
+  assert.equal(m.quotes[0].status, "done");
+});
+
+test("« Arrêter » pendant les copies, ou juste avant les lectures : rien ne part ; les devis déjà nés sont arrêtés, leurs copies retirées", async () => {
+  // Pendant les copies : le premier est arrêté pendant la copie de la deuxième entreprise ; aucun autre devis ne naît.
+  const m = monde();
+  const base = m.acces();
+  let copies = 0;
+  const pendantLesCopies = {
+    ...base,
+    copier: async (companyId: string) => {
+      const r = await base.copier(companyId);
+      if (++copies === 1) Object.assign(m.quotes[0], { status: "done", plans_folder: null });
+      return r;
+    },
+  };
+  const r = await creerLesDevisSurPlans([C1, "c2", "c3"], DEPOSE, undefined, pendantLesCopies);
+  assert.deepEqual(r, { quoteIds: [`q1-${C1}`], erreurs: [PREPARATION_ARRETEE] });
+  assert.equal(m.quotes.length, 1);
+  assert.equal(lectures(m.gestes).length, 0);
+  assert.equal([...m.stockage.keys()].some((k) => k.includes("copie-")), false);
+
+  // Juste avant les lectures (les autres devis déjà nés) : le lancement du premier refuse ; les autres sont arrêtés.
+  const n = monde();
+  const b = n.acces();
+  const avantLesLectures = {
+    ...b,
+    joindre: async (quoteId: string, dossier: string) => {
+      if (quoteId.startsWith("q1-")) Object.assign(n.quotes[0], { status: "done", plans_folder: null });
+      return b.joindre(quoteId, dossier);
+    },
+  };
+  const r2 = await creerLesDevisSurPlans([C1, "c2", "c3"], DEPOSE, undefined, avantLesLectures);
+  assert.ok("quoteIds" in r2);
+  assert.deepEqual(r2.erreurs, [PREPARATION_ARRETEE]);
+  assert.equal(lectures(n.gestes).length, 0);
+  assert.deepEqual(n.quotes.map((q) => [q.status, q.plans_folder]), [["done", null], ["done", null], ["done", null]]);
+  assert.equal([...n.stockage.keys()].some((k) => k.includes("copie-")), false);
 });

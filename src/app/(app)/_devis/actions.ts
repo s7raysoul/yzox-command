@@ -33,7 +33,7 @@ import { lienDuDevis } from "@/quotes/lien-du-devis";
 import { retirerPlansRates } from "@/quotes/plans-rates";
 import { resolveQuoteSite } from "@/quotes/site";
 import { creerDevisVide, type DevisVide } from "@/quotes/vide";
-import { echouerLaPreparation, lancerLaLectureDuDevisNe } from "@/quotes/plans-joints";
+import { arreterLaPreparation, echouerLaPreparation, encoreEnPreparation, lancerLaLectureDuDevisNe } from "@/quotes/plans-joints";
 import { startJob } from "@/jobs/run";
 import { creerLesDevisSurPlans } from "@/quotes/sur-plans";
 import { depotDuDossier, devisDuDepot, phraseDuDepotPris, type DevisDuDepot } from "@/quotes/depot-plans";
@@ -270,6 +270,8 @@ export async function creerUnDevisSurPlans(input: DevisSurPlans): Promise<Result
       return "error" in r ? { error: r.error, dejaPris: r.dejaPris } : { quoteId: r.quoteId, companyId: r.companyId };
     },
     echouer: async (quoteId, dossier, raison) => void (await echouerLaPreparation(admin, quoteId, dossier, raison)),
+    encorePrepare: (quoteId, dossier) => encoreEnPreparation(admin, quoteId, dossier),
+    arreter: (quoteId, dossier) => arreterLaPreparation(admin, quoteId, dossier),
     relire: async (quoteId) => {
       const { data: lu } = await supabase.from("quotes").select("version, client_id").eq("id", quoteId).maybeSingle();
       return { version: lu?.version ?? 0, clientId: lu?.client_id ?? null };

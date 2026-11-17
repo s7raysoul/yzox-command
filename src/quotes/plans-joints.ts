@@ -152,3 +152,25 @@ export async function echouerLaPreparation(admin: Client, quoteId: string, folde
   if (error) console.error(`Devis ${quoteId} : échec de la préparation des plans non noté`, error.message);
   return { error: raison };
 }
+
+/** Le devis est-il encore en préparation pour ce dossier (ni arrêté, ni supprimé, ni lancé) ? Une lecture impossible : non. */
+export async function encoreEnPreparation(admin: Client, quoteId: string, folder: string): Promise<boolean> {
+  const { data: q, error } = await admin.from("quotes").select("status, plans_folder, description").eq("id", quoteId).maybeSingle();
+  return !error && !!q && enPreparation(q) && q.plans_folder === folder;
+}
+
+/**
+ * Arrête un devis né en préparation quand le premier devis du même dépôt a été arrêté : comme « Arrêter la lecture », il
+ * redevient prêt, vide, son dossier libéré ; seulement s'il est encore en préparation pour ce dossier. Ses plans sont retirés
+ * par l'appelant.
+ */
+export async function arreterLaPreparation(admin: Client, quoteId: string, folder: string): Promise<void> {
+  const { error } = await admin
+    .from("quotes")
+    .update({ status: "done", plans_folder: null, error: null })
+    .eq("id", quoteId)
+    .eq("status", "processing")
+    .eq("plans_folder", folder)
+    .eq("description", "");
+  if (error) console.error(`Devis ${quoteId} : arrêt de la préparation non écrit`, error.message);
+}
