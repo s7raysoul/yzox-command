@@ -36,8 +36,14 @@ export async function noterSigneSur(
   if (d.kind !== "prise_de_contact") return { error: "Pour une offre d'appel d'offres, notez « Gagnée » sur la page de l'offre." };
   if (d.status !== "envoye") return { error: "Cette lettre n'est pas encore partie : notez d'abord qu'elle est partie." };
   if (d.group_member) return { error: "Cette lettre fait partie d'une lettre commune : notez-le sur la lettre de l'entreprise qui l'a signée." };
-  // Le gain se note sur le devis quand il y en a un : une lettre signée et un devis signé compteraient deux gains.
-  const { count: devis, error: erreurDevis } = await supabase.from("quotes").select("id", { count: "exact", head: true }).eq("project_id", d.project_id).eq("company_id", d.company_id);
+  // Le gain se note sur le devis quand il y en a un encore vivant : une lettre signée et un devis signé compteraient deux gains.
+  // Seulement un devis encore vivant (ni perdu ni abandonné : devisVivant) ; des devis tous perdus laissent noter la lettre.
+  const { count: devis, error: erreurDevis } = await supabase
+    .from("quotes")
+    .select("id", { count: "exact", head: true })
+    .eq("project_id", d.project_id)
+    .eq("company_id", d.company_id)
+    .or("outcome.is.null,outcome.neq.perdu");
   if (erreurDevis) return { error: "Lecture du chantier impossible. Réessayez." };
   if ((devis ?? 0) > 0) return { error: SIGNE_SUR_LE_DEVIS };
   const dejaSignee = d.outcome === "gagne";
@@ -117,7 +123,7 @@ export async function annulerSigneSur(supabase: Client, draftId: string, avantBr
     .select("project_id");
   if (error) return { error: "Annulation impossible. Réessayez." };
   if (!data?.length) return { error: "Elle n'est plus notée signée : rien n'a changé." };
-  const remises = await remettreRelancesAValider(supabase, avant.relancesEcartees ?? []);
+  const remises = await remettreRelancesAValider(supabase, draftId, avant.relancesEcartees ?? []);
   // Proposées avant la signature, et pas toutes remises : retirées par la base, elles ne reviennent pas.
   const perdues = Math.max(0, (avant.relancesProposees ?? 0) - remises);
   const phrases = ["Signature annulée.", perdues > 1 ? RELANCES_RETIREES : perdues === 1 ? RELANCE_RETIREE : null, avant.deuxiemeAnnulee ? DEUXIEME_RESTE_ANNULEE : null];

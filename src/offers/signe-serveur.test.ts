@@ -126,3 +126,22 @@ test("460000 : la base retire la relance proposée avec la signature — « Annu
   const r3 = await noterSigneSur(c3 as never, "d1", "");
   assert.equal((await annulerSigneSur(c3 as never, "d1", r3.avant)).message, "Signature annulée.");
 });
+
+test("« C'est signé » refusé seulement devant un devis encore vivant ; des devis tous perdus ou abandonnés le laissent noter", async () => {
+  const { aUnDevisSurCeChantier, devisVivantDeLEntreprise } = await import("./signe");
+  for (const [outcome, refuse] of [
+    [null, true],
+    ["devis", true],
+    ["gagne", true],
+    ["en_attente", true],
+    ["perdu", false],
+  ] as const) {
+    const quotes = [{ id: "q1", project_id: "p1", company_id: "c1", outcome }];
+    const r = await noterSigneSur(monde({ quotes }) as never, "d1", "");
+    assert.equal(r.error === SIGNE_SUR_LE_DEVIS, refuse, String(outcome));
+    assert.equal(aUnDevisSurCeChantier(quotes, "c1"), refuse, "la même règle pour l'écran");
+  }
+  // Un devis perdu et un devis vivant : le vivant compte, et c'est lui que l'écran ouvre.
+  const deux = [{ id: "q1", company_id: "c1", outcome: "perdu" }, { id: "q2", company_id: "c1", outcome: "devis" }];
+  assert.equal(devisVivantDeLEntreprise(deux, "c1")?.id, "q2");
+});
