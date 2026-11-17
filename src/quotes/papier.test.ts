@@ -86,26 +86,20 @@ test("N2 : « Oui, il est parti » sur un devis signé sur papier entre-temps li
   assert.match(MESSAGE_SIGNE_PENDANT_L_ENVOI, /sur papier/);
 });
 
-test("signé sur papier : la prochaine relance est effacée avec la signature, et les relances à valider retirées", async () => {
-  const d = devis({ next_action_on: "2026-11-20" });
-  assert.deepEqual(await noterSigneSurPapier(fausseBase(d), "u1", Q, { date: "2026-11-15" }, "2026-11-17"), { companyId: "c1" });
-  assert.equal(d.next_action_on, null);
+test("la signature (en ligne ou sur papier) efface la prochaine relance dans la base, plus dans le code (20261117260000)", async () => {
   const { readFileSync } = await import("node:fs");
   const { join } = await import("node:path");
+  // La base le fait dans la même écriture que la signature (accept_quote_signed, quotes_signe_sur_papier, quotes_signe_relances) :
+  const migration = readFileSync(join(process.cwd(), "supabase/migrations/20261117260000_devis_derniere_relecture.sql"), "utf8");
+  assert.match(migration, /next_action_on := null/);
+  assert.match(migration, /quotes_signe_relances/);
+  // le code ne le refait plus (ni effacement après la signature en ligne, ni retrait des relances après la signature sur papier).
+  const accept = readFileSync(join(process.cwd(), "src/quotes/accept.ts"), "utf8");
+  assert.doesNotMatch(accept, /\.update\(\{ next_action_on: null \}\)/);
+  assert.doesNotMatch(accept, /from\("follow_ups"\)\.delete\(\)/);
+  const papier = readFileSync(join(process.cwd(), "src/quotes/papier.ts"), "utf8");
+  assert.doesNotMatch(papier, /next_action_on: null/);
   const actions = readFileSync(join(process.cwd(), "src/app/(app)/_devis/actions.ts"), "utf8");
-  const papier = actions.slice(actions.indexOf("export async function noterSigneSurPapier("));
-  assert.match(papier.slice(0, 900), /from\("follow_ups"\)\.delete\(\)\.eq\("quote_id", String\(quoteId\)\)\.eq\("status", "a_valider"\)/);
-  // Et la signature en ligne efface aussi la prochaine relance, après l'écriture de la base.
-  const accept = readFileSync(join(process.cwd(), "src/quotes/accept.ts"), "utf8");
-  const apres = accept.slice(accept.indexOf('admin.rpc("accept_quote_signed"'));
-  assert.match(apres, /\.update\(\{ next_action_on: null \}\)\s*\.eq\("id", quote\.id\)/);
-});
-
-test("accept.ts ne prétend pas que la base efface déjà la prochaine relance : le code l'efface, en attendant 20261117260000", async () => {
-  const { readFileSync } = await import("node:fs");
-  const { join } = await import("node:path");
-  const accept = readFileSync(join(process.cwd(), "src/quotes/accept.ts"), "utf8");
-  assert.doesNotMatch(accept, /la base le fera aussi, 240000/);
-  assert.match(accept, /La base ne l'efface pas encore/);
-  assert.match(accept, /\.update\(\{ next_action_on: null \}\)/);
+  const action = actions.slice(actions.indexOf("export async function noterSigneSurPapier("), actions.indexOf("export async function noterSigneSurPapier(") + 900);
+  assert.doesNotMatch(action, /follow_ups/);
 });

@@ -166,6 +166,8 @@ export async function runFollowUps(admin: Admin) {
               { quote_id: quote.id, reason, ...text, body, recipient_email: quote.sent_to },
               { onConflict: "quote_id,reason", ignoreDuplicates: true },
             );
+            // Signé entre la lecture et l'écriture : la base refuse la relance (YZ010) ; ce n'est pas une erreur, il n'y a rien à relancer.
+            if (insertError?.code === "YZ010") continue;
             if (insertError) throw new Error("Enregistrement de la relance impossible.");
           } else {
             const draft = byId.get(candidate.draftId);

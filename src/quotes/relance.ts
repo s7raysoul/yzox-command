@@ -5,7 +5,7 @@ import { isEmail, UUID_RE } from "@/lib/validation";
 import { ENVOI_EN_COURS } from "@/offers/texte-envoi";
 import { titreDuDevis } from "./ecriture";
 import { withAcceptLinkLine } from "./email";
-import { DEVIS_SIGNE, estSigne } from "./garde-envoi";
+import { DEVIS_SIGNE, estSigne, refusDeRelance } from "./garde-envoi";
 
 // « Relancer » un devis à la demande du patron (troisième vague) : la relance est préparée, jamais envoyée ici. Elle attend
 // dans À valider comme celle du matin, et part par le seul chemin protégé (src/followups/send.ts : réservation, refus des
@@ -66,7 +66,7 @@ export async function preparerRelance(
       .eq("id", aLaDemande.id)
       .neq("status", "a_valider")
       .select("id");
-    if (error || !data?.length) return { error: "Préparation de la relance impossible : rechargez la page." };
+    if (error || !data?.length) return { error: refusDeRelance(error, "Préparation de la relance impossible : rechargez la page.") };
     return { followUpId: aLaDemande.id, companyId: q.company_id };
   }
   const { data, error } = await supabase
@@ -74,6 +74,7 @@ export async function preparerRelance(
     .insert({ quote_id: quoteId, reason: "a_la_demande", status: "a_valider", recipient_email: destinataire, ...texte })
     .select("id")
     .single();
-  if (error || !data) return { error: "Préparation de la relance impossible. Réessayez." };
+  // Signé entre-temps : la base refuse la relance (YZ010, « Le client a signé ce devis : relance caduque. »).
+  if (error || !data) return { error: refusDeRelance(error, "Préparation de la relance impossible. Réessayez.") };
   return { followUpId: data.id, companyId: q.company_id };
 }

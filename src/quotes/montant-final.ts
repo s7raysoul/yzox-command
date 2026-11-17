@@ -2,7 +2,8 @@
 // (formes-base.md, u ; migration 20261117260000) :
 //   « envoi » : le total de la version envoyée, posé par l'envoi, qui le suit à chaque renvoi ;
 //   « saisi » : tapé par le patron (avec le moment de la saisie), jamais écrasé par un envoi, même avant le premier envoi ;
-//   « avant » : un montant d'avant la migration qu'on ne sait pas classer : il reste tel quel, l'écran le dit.
+//   « avant » : tout montant d'avant la migration (la base ne devine pas, même égal au total envoyé) : il reste tel quel,
+//   l'écran le dit. Un montant sans origine (écrit pendant la bascule par le code d'avant) est traité de même.
 // Tant que la base n'a pas ces colonnes, le code s'en passe (erreur 42703 / PGRST204 : il écrit sans elles) et garde
 // l'ancienne règle : le montant suit tant qu'il vaut le total du dernier envoi du journal.
 
@@ -42,7 +43,10 @@ export function montantApresEnvoi(
   totalEnvoye: number | null,
 ): { montant: number | null; origine?: OrigineMontant | null } {
   if (origine === undefined) return { montant: montantSaisiALaMain(actuel, dernierEnvoye) ? Number(actuel) : totalEnvoye };
-  if ((origine === "saisi" || origine === "avant") && actuel !== null && actuel !== "") return { montant: Number(actuel), origine };
+  const present = actuel !== null && actuel !== "";
+  if ((origine === "saisi" || origine === "avant") && present) return { montant: Number(actuel), origine };
+  // Un montant sans origine (écrit par le code d'avant pendant la bascule) : on ne devine pas, il reste, comme « avant ».
+  if (origine === null && present) return { montant: Number(actuel) };
   return { montant: totalEnvoye, origine: totalEnvoye === null ? null : "envoi" };
 }
 

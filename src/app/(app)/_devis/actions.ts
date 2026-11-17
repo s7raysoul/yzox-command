@@ -441,8 +441,6 @@ export async function noterSigneSurPapier(quoteId: string, input: { date: string
   const { supabase, user } = await requireUser();
   const r = await noterSignePapier(supabase, user.id, String(quoteId), input);
   if ("error" in r) return { error: r.error };
-  // Signé : les relances qui attendaient dans À valider n'ont plus lieu d'être (comme après une signature en ligne).
-  await createAdminClient().from("follow_ups").delete().eq("quote_id", String(quoteId)).eq("status", "a_valider");
   rafraichir(r.companyId, String(quoteId));
   revalidatePath("/suivi");
   return { message: "Noté : le devis est signé sur papier. Il ne se modifie plus." };

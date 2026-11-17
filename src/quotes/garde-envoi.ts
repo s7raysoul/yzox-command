@@ -50,6 +50,20 @@ export function refusDuSuivi(
   return signe && outcome !== "gagne" ? SIGNE_RESTE_GAGNE : null;
 }
 
+/** Les deux refus de la base pour un devis signé (YZ010, 20261117260000), dits mot pour mot. */
+export const PLUS_DE_RELANCE = "Ce devis est signé : il n'y a plus de relance à prévoir.";
+export const RELANCE_CADUQUE = "Le client a signé ce devis : relance caduque.";
+
+/**
+ * La phrase d'un refus de la base autour des relances d'un devis signé : ses deux phrases à lui quand elles arrivent
+ * (YZ010 porte aussi d'autres refus), sinon `autre`.
+ */
+export function refusDeRelance(error: { code?: string; message?: string } | null | undefined, autre: string): string {
+  if (error?.code === "YZ010" && error.message?.includes("plus de relance à prévoir")) return PLUS_DE_RELANCE;
+  if (error?.code === "YZ010" && error.message?.includes("relance caduque")) return RELANCE_CADUQUE;
+  return autre;
+}
+
 /** Le refus pour un devis signé (accepted_at posé) : il ne part plus, ne change plus, ne se supprime pas. */
 export const DEVIS_SIGNE = "Ce devis est signé : il ne peut plus être modifié. Faites-en une copie pour le corriger ; le client signera la copie.";
 export const DEVIS_SIGNE_ENVOI = "Ce devis est signé : il ne repart plus. Faites-en une copie pour le corriger ; le client signera la copie.";

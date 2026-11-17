@@ -111,3 +111,29 @@ test("N3 : un devis signé sur papier (même remis à « Devis envoyé ») ne se
   } as never;
   assert.deepEqual(await quoteCandidates(admin), [{ reason: "sans_reponse", quoteId: "q-ouvert" }]);
 });
+
+test("signé entre-temps : les deux refus de la base autour des relances arrivent en clair, mot pour mot", async () => {
+  const { PLUS_DE_RELANCE, RELANCE_CADUQUE, refusDeRelance } = await import("./garde-envoi");
+  assert.equal(refusDeRelance({ code: "YZ010", message: "Le client a signé ce devis : relance caduque." }, "autre"), RELANCE_CADUQUE);
+  assert.equal(refusDeRelance({ code: "YZ010", message: "Ce devis est signé : il n'y a plus de relance à prévoir." }, "autre"), PLUS_DE_RELANCE);
+  assert.equal(refusDeRelance({ code: "YZ010", message: "Ce devis est signé : il ne peut plus être modifié." }, "autre"), "autre");
+  assert.equal(refusDeRelance({ code: "23505", message: "relance caduque" }, "autre"), "autre");
+  // « Relancer » : la base refuse la relance d'un devis signé entre la lecture et l'écriture.
+  const base = fausseBase({ quotes: [devis()], follow_ups: [] }) as unknown as { from: (t: string) => Record<string, (...a: unknown[]) => unknown> };
+  const refusant = {
+    from(t: string) {
+      const b = base.from(t);
+      if (t === "follow_ups") b.single = async () => ({ data: null, error: { code: "YZ010", message: "Le client a signé ce devis : relance caduque." } });
+      return b;
+    },
+  } as never;
+  assert.deepEqual(await preparerRelance(refusant, Q), { error: RELANCE_CADUQUE });
+  // Le Suivi refuse une date de relance sur un devis signé, avant d'écrire, avec la même phrase que la base.
+  const { readFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const suivi = readFileSync(join(process.cwd(), "src/app/(app)/(coque)/suivi/actions.ts"), "utf8");
+  assert.match(suivi, /if \(signeDansLaVersion && form\.fields\.next_action_on\) return \{ error: PLUS_DE_RELANCE \};/);
+  assert.match(suivi, /return \{ error: refusDeRelance\(error, "Enregistrement impossible\."\) \}/);
+  const run = readFileSync(join(process.cwd(), "src/followups/run.ts"), "utf8");
+  assert.match(run, /if \(insertError\?\.code === "YZ010"\) continue;/);
+});
