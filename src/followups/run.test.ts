@@ -68,7 +68,7 @@ test("A1 : aucune rédaction demandée pour une lettre écartée, signée ou per
   const m = fauxMatin();
   const r = await avecCle(() => runFollowUps(c as never, m.deps));
   assert.deepEqual(m.redigees, ["ok"], "l'IA n'est appelée que pour la lettre ordinaire");
-  assert.equal(r.created, 1);
+  assert.ok("created" in r && r.created === 1);
   assert.deepEqual(c.tables.follow_ups.map((f) => f.draft_id), ["ok"]);
 });
 
@@ -76,5 +76,5 @@ test("A1 : une relance jetée par la base (écartée entre la lecture et l'écri
   const c = monde([lettre("ok")], [], (table) => table !== "follow_ups");
   const m = fauxMatin();
   const r = await avecCle(() => runFollowUps(c as never, m.deps));
-  assert.deepEqual([m.redigees.length, r.created, c.tables.follow_ups.length], [1, 0, 0]);
+  assert.deepEqual([m.redigees.length, "created" in r ? r.created : null, c.tables.follow_ups.length], [1, 0, 0]);
 });

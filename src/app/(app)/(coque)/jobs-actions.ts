@@ -26,7 +26,11 @@ import { retirerPlansRates } from "@/quotes/plans-rates";
 import { UUID_RE, isEmail } from "@/lib/validation";
 
 export type JobStart = { jobId?: string; error?: string };
-export type JobStatus = { status: "queued" | "running" | "done" | "error"; message?: string; error?: string };
+/**
+ * L'état d'une tâche. sautee : finie sans rien faire (une rédaction déjà en cours pour cette lettre, un chantier plus gardé…) ;
+ * message dit alors pourquoi, et l'écran ne dit jamais « prête ».
+ */
+export type JobStatus = { status: "queued" | "running" | "done" | "error"; message?: string; error?: string; sautee?: boolean };
 
 // Tâches qui appellent l'IA : refusées sans clé API. La collecte et le récapitulatif s'en passent.
 const NEEDS_AI: JobType[] = ["dossier", "draft", "drafts", "followups", "architects", "estimate", "quote", "contact"];
@@ -359,6 +363,8 @@ function describe(type: string, result: Record<string, unknown> | null) {
   }
   // Brouillons d'office : plus jamais (une tâche restée en file le dit).
   if (type === "drafts") return typeof result.skipped === "string" ? result.skipped : "Plus de brouillons d'office.";
+  // Une rédaction sautée (« Refaire » : une autre rédaction en cours pour cette lettre) : sa phrase, jamais « Terminé ».
+  if (type === "draft" && typeof result.skipped === "string") return result.skipped;
   if (type === "followups") {
     const { created = 0, createdGranted = 0, remaining = 0, errors = [], skipped } = result as {
       created?: number;
@@ -456,7 +462,8 @@ export async function getJobStatus(jobId: string): Promise<JobStatus> {
   if (!job) return { status: "error", error: "Tâche introuvable." };
   if (job.status === "done") {
     revalidatePath("/", "layout");
-    return { status: "done", message: describe(job.type, job.result as Record<string, unknown> | null) };
+    const resultat = job.result as Record<string, unknown> | null;
+    return { status: "done", message: describe(job.type, resultat), ...(job.type === "draft" && resultat?.skipped ? { sautee: true } : {}) };
   }
   if (job.status === "error") return { status: "error", error: job.error ?? "Échec de la tâche." };
   return { status: job.status as JobStatus["status"] };

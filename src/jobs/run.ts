@@ -1,3 +1,4 @@
+import { REDACTION_RECENTE_MS } from "@/triage/lettres";
 import { analyzePending } from "@/analysis/analyze";
 import { runArchitectsJob } from "@/architects/job";
 import { ACTIVE_SOURCES } from "@/collectors";
@@ -110,26 +111,34 @@ function traceDuMatin(decision: DecisionDuMatin) {
  */
 /**
  * Le verrou de « Refaire avec l'IA » : une autre tâche de rédaction pour la même lettre, plus ancienne que celle-ci (même
- * instant : le plus petit identifiant), est en file ou en cours. Une lecture manquée : non (la rédaction relit la lettre avant
- * d'écrire, rien n'est écrasé).
+ * instant : le plus petit identifiant), est en file ou en cours, et a commencé (sinon été créée) il y a moins de vingt minutes
+ * (REDACTION_RECENTE_MS, la fenêtre de l'action) : une tâche restée « en cours » (fonction arrêtée) ne bloque jamais la lettre
+ * plus longtemps. Une lecture manquée : non (la rédaction relit la lettre avant d'écrire, rien n'est écrasé).
  */
 export async function uneAutreRedaction(
   supabase: ReturnType<typeof createAdminClient>,
   moi: { id: string; created_at: string },
   projectId: string,
   companyId: string,
+  maintenant = Date.now(),
 ): Promise<boolean> {
   const { data, error } = await supabase
     .from("jobs")
-    .select("id, created_at")
+    .select("id, created_at, started_at")
     .eq("type", "draft")
     .in("status", ["queued", "running"])
     .eq("payload->>projectId", projectId)
     .eq("payload->>companyId", companyId)
     .neq("id", moi.id);
   if (error) return false;
-  return (data ?? []).some((j) => j.created_at < moi.created_at || (j.created_at === moi.created_at && j.id < moi.id));
+  const depuis = maintenant - REDACTION_RECENTE_MS;
+  return (data ?? []).some(
+    (j) => Date.parse(j.started_at ?? j.created_at) >= depuis && (j.created_at < moi.created_at || (j.created_at === moi.created_at && j.id < moi.id)),
+  );
 }
+
+/** Une tâche « Refaire » sautée (une autre rédaction est en cours pour cette lettre) : ce que l'écran dit, rien n'a été lancé. */
+export const REDACTION_DEJA_EN_COURS = "Une rédaction est déjà en cours pour cette lettre : rien de nouveau n'a été lancé.";
 
 export async function executeJob(
   jobId: string,
@@ -180,7 +189,7 @@ export async function executeJob(
         // rédige, l'autre s'arrête sans rien écrire) ; createDraft refuse une offre déposée, une lettre partie, mise de côté ou
         // au courrier, avant la rédaction et dans l'écriture.
         if (payload.refaire && (await uneAutreRedaction(supabase, { id: jobId, created_at: job.created_at }, payload.projectId!, payload.companyId!))) {
-          result = { projectId: payload.projectId, companyId: payload.companyId, skipped: "Une rédaction par l'IA est déjà en cours pour cette lettre." };
+          result = { projectId: payload.projectId, companyId: payload.companyId, skipped: REDACTION_DEJA_EN_COURS };
           break;
         }
         // Bouton « Préparer » ou « Régénérer » : demande explicite, confirmée dans la page pour un message déjà envoyé.

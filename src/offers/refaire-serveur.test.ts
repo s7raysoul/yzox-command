@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { uneAutreRedaction } from "@/jobs/run";
+import { REDACTION_DEJA_EN_COURS, executeJob, uneAutreRedaction } from "@/jobs/run";
 import { clientLot } from "./client-lot-essai";
 import { createDraft } from "./create";
 import { AU_COURRIER } from "./refaire";
@@ -107,10 +107,41 @@ test("refaireAvecLIA (côté serveur) : refusé avant de lancer ; lancé une seu
 test("refaire, deux onglets : deux tâches lancées ensemble, une seule rédige (la plus ancienne), l'autre s'arrête", async () => {
   const job = (id: string, created_at: string) => ({ id, type: "draft", status: "queued", created_at, "payload->>projectId": P, "payload->>companyId": C });
   const c = clientLot({ jobs: [job("a", "2026-11-17T10:00:00.000Z"), job("b", "2026-11-17T10:00:00.500Z"), job("c", "2026-11-17T10:00:00.500Z")] });
-  assert.equal(await uneAutreRedaction(c as never, { id: "a", created_at: "2026-11-17T10:00:00.000Z" }, P, C), false);
-  assert.equal(await uneAutreRedaction(c as never, { id: "b", created_at: "2026-11-17T10:00:00.500Z" }, P, C), true);
-  assert.equal(await uneAutreRedaction(c as never, { id: "c", created_at: "2026-11-17T10:00:00.500Z" }, P, C), true, "même instant : le plus petit identifiant rédige");
+  assert.equal(await uneAutreRedaction(c as never, { id: "a", created_at: "2026-11-17T10:00:00.000Z" }, P, C, Date.parse("2026-11-17T10:05:00.000Z")), false);
+  assert.equal(await uneAutreRedaction(c as never, { id: "b", created_at: "2026-11-17T10:00:00.500Z" }, P, C, Date.parse("2026-11-17T10:05:00.000Z")), true);
+  assert.equal(await uneAutreRedaction(c as never, { id: "c", created_at: "2026-11-17T10:00:00.500Z" }, P, C, Date.parse("2026-11-17T10:05:00.000Z")), true, "même instant : le plus petit identifiant rédige");
   // Une tâche finie ne retient rien.
   c.tables.jobs[0].status = "done";
-  assert.equal(await uneAutreRedaction(c as never, { id: "b", created_at: "2026-11-17T10:00:00.500Z" }, P, C), false);
+  assert.equal(await uneAutreRedaction(c as never, { id: "b", created_at: "2026-11-17T10:00:00.500Z" }, P, C, Date.parse("2026-11-17T10:05:00.000Z")), false);
+});
+
+test("A2 : le verrou ne tient que vingt minutes (sur le début, sinon la création) : une tâche restée « en cours » ne bloque pas la lettre pour toujours", async () => {
+  const job = (id: string, created_at: string, started_at: string | null, status = "running") => ({ id, type: "draft", status, created_at, started_at, "payload->>projectId": P, "payload->>companyId": C });
+  const moi = { id: "z", created_at: "2026-11-17T12:00:00.000Z" };
+  const midi = Date.parse("2026-11-17T12:00:00.000Z");
+  // Commencée il y a 19 minutes : elle tient encore.
+  assert.equal(await uneAutreRedaction(clientLot({ jobs: [job("a", "2026-11-17T11:00:00.000Z", "2026-11-17T11:41:00.000Z")] }) as never, moi, P, C, midi), true);
+  // Commencée il y a 21 minutes (fonction arrêtée, jamais finie) : elle ne bloque plus.
+  assert.equal(await uneAutreRedaction(clientLot({ jobs: [job("a", "2026-11-17T11:00:00.000Z", "2026-11-17T11:39:00.000Z")] }) as never, moi, P, C, midi), false);
+  // Jamais commencée : la date de création compte.
+  assert.equal(await uneAutreRedaction(clientLot({ jobs: [job("a", "2026-11-17T11:45:00.000Z", null, "queued")] }) as never, moi, P, C, midi), true);
+  assert.equal(await uneAutreRedaction(clientLot({ jobs: [job("a", "2026-11-17T11:30:00.000Z", null, "queued")] }) as never, moi, P, C, midi), false);
+});
+
+test("A2 : la tâche sautée le dit — « Une rédaction est déjà en cours pour cette lettre : rien de nouveau n'a été lancé. », rien n'est écrit", async () => {
+  const maintenant = new Date();
+  const ilYa = (s: number) => new Date(maintenant.getTime() - s * 1000).toISOString();
+  const c = clientLot({
+    jobs: [
+      { id: "a", type: "draft", status: "running", created_at: ilYa(60), started_at: ilYa(59), payload: { projectId: P, companyId: C, refaire: true }, "payload->>projectId": P, "payload->>companyId": C },
+      { id: "b", type: "draft", status: "queued", created_at: ilYa(5), started_at: null, created_by: null, payload: { projectId: P, companyId: C, refaire: true }, "payload->>projectId": P, "payload->>companyId": C },
+    ],
+    offer_drafts: [offre()],
+  });
+  await executeJob("b", { supabase: c as never });
+  const b = c.tables.jobs[1];
+  assert.equal(b.status, "done");
+  assert.deepEqual(b.result, { projectId: P, companyId: C, skipped: REDACTION_DEJA_EN_COURS });
+  assert.equal(REDACTION_DEJA_EN_COURS, "Une rédaction est déjà en cours pour cette lettre : rien de nouveau n'a été lancé.");
+  assert.deepEqual(c.tables.offer_drafts[0].content, { questions: ["(Essai) Ancienne"] });
 });
