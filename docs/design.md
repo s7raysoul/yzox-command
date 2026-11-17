@@ -1746,4 +1746,8 @@ Dans une feuille qui règle quelque chose (« Pour ce devis » : rabais, escompt
 - **La lecture se suit sur la page du devis** (`CarteLecture`, `lecture-vue.tsx`) avec la phrase du serveur ; la page se met à jour seule (`SuiviDeLecture` : 4 s, puis plus lent jusqu'à 20 s, rien onglet caché, une seule relecture à la fin). « Arrêter la lecture » demande d'abord (les plans sont effacés, les postes restent).
 - **Échec ou interruption : deux issues**, « Joindre les plans à nouveau » (devis repris, feuille des plans ouverte) et « Taper mes postes » (devis repris, premier poste ouvert). Plans joints illisibles sur un devis commencé : « Garder mes postes ».
 - **Joindre des plans** à un devis commencé à la main : sous les postes (« Des plans ? … Joindre des plans »), dans « ⋯ » et dans « Ce que l'IA a compris » ; leurs postes s'ajoutent aux postes tapés.
-- **Début des travaux** sur un devis signé : une carte, la date dans les Délais (`setWorksStart`).
+- **Un devis signé reprend ce que montrait « Chantier signé »** :
+  - **« La signature »** (`signature-vue.tsx`) : signé en ligne, le jour et l'heure, la signature du client (« Signature non conservée » si l'image manque), celle du patron signée d'avance quand elle est figée avec l'envoi signé, les options choisies par leur nom ; signé sur papier, on le dit à la place. C'est la seule preuve visible d'une signature en ligne.
+  - **« Début des travaux »** : trois lundis proposés d'un appui (`startChoices`), la date libre, « Changer », « Effacer » (`setWorksStart`, `effacerWorksStart`) ; « Prévenir le client » ouvre la messagerie du patron avec le message prêt (`mailto:`) : il l'envoie lui-même, l'application n'envoie rien.
+  - **« Itinéraire »** quand le lieu des travaux est connu.
+  - Abandonnés, décoratifs : la coupe, le rang dans le mois, l'assise.
