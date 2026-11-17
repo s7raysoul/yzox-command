@@ -20,6 +20,11 @@ import { cn } from "./cn";
 //    reste donc affiché. Un message montré juste avant router.push, ou par le tour guidé qui change d'adresse à chaque
 //    chantier, prend suivre: true : il reste le temps prévu sur les pages suivantes, « Annuler » compris (son action serveur ne
 //    dépend d'aucun écran monté).
+// 5. Durée (décision du 17.11.2026 : le patron travaille au téléphone, souvent d'une main ; deux agents ont raté « Annuler ») :
+//    un message qui porte une action (« Annuler », « Réessayer ») reste au moins 10 s, puis part au premier appui ailleurs,
+//    30 s au plus (ou sa durée, si l'écran en donne une plus longue) ; un appui ailleurs pendant les 10 premières secondes le
+//    fait partir à 10 s. Un message sans action garde 3,6 s. L'appui compte à la fin du clic (jamais au toucher) : la page ne
+//    bouge jamais sous le doigt. Pause au survol, au clavier ou sous un panneau : l'appui ne compte pas.
 
 /** Bande du message, sans position : posée par ZoneMessages, ou telle quelle dans la page des pièces. */
 export function MessageRetour({
@@ -73,6 +78,11 @@ type Options = {
   voir?: string;
   /** Le message suit les changements de page (redirection, tour guidé) et reste le temps prévu (règle 4). */
   suivre?: boolean;
+  /**
+   * Un message avec une action part au premier appui ailleurs, passé son minimum (règle 5) ; false : il ne part qu'au bout de sa
+   * durée (le tour guidé : jusqu'au geste suivant).
+   */
+  partAuToucher?: boolean;
 };
 type Message = { id: number; texte: string; page: string } & Options;
 type Montrer = (texte: string, options?: Options) => void;
@@ -100,7 +110,26 @@ export function usePauseMessage(): (oui: boolean, cause?: CausePause) => void {
   return contexte.pause;
 }
 
-/** Un message à la fois : le suivant remplace le précédent. 3,6 s par défaut, 8 s avec « Annuler », sans compter les pauses. */
+/** Un message sans action : 3,6 s (règle 5). */
+export const DUREE_SANS_ACTION = 3600;
+/** Un message avec une action reste au moins 10 s (règle 5)… */
+export const ACTION_MIN = 10_000;
+/** … et 30 s au plus, sauf durée plus longue donnée par l'écran. */
+export const ACTION_MAX = 30_000;
+
+/**
+ * La règle de durée d'un message (règle 5, pure) : min (avant lequel un appui ailleurs ne le fait pas partir), max (il part de
+ * lui-même), auToucher (un appui ailleurs le fait partir, passé min).
+ */
+export function regleDuMessage(o: { annuler?: unknown; reessayer?: unknown; duree?: number; partAuToucher?: boolean } | undefined): { min: number; max: number; auToucher: boolean } {
+  if (!o?.annuler && !o?.reessayer) {
+    const d = o?.duree ?? DUREE_SANS_ACTION;
+    return { min: d, max: d, auToucher: false };
+  }
+  return { min: ACTION_MIN, max: Math.max(ACTION_MIN, o.duree ?? ACTION_MAX), auToucher: o.partAuToucher !== false };
+}
+
+/** Un message à la fois : le suivant remplace le précédent. Sa durée : regleDuMessage (règle 5), sans compter les pauses. */
 /** Durée maximale d'une pause au survol ou au clavier (relecture 7, B7). */
 export const PAUSE_MAX = 10_000;
 
@@ -116,11 +145,18 @@ export function MessagesProvider({ children }: { children: React.ReactNode }) {
   /** La pause (pointeur ou clavier sur le message) dure 10 s au plus : un message ne reste jamais figé sous un pointeur oublié. */
   const plafond = useRef<ReturnType<typeof setTimeout> | null>(null);
   const suivant = useRef(0);
+  /** Quand le message affiché est paru, et sa règle (règle 5). */
+  const paru = useRef(0);
+  const regle = useRef(regleDuMessage(undefined));
+  /** Un appui ailleurs pendant le minimum : le message part au minimum. */
+  const auMinimum = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pathname = usePathname();
 
   const arreter = () => {
     if (minuteur.current) clearTimeout(minuteur.current);
     minuteur.current = null;
+    if (auMinimum.current) clearTimeout(auMinimum.current);
+    auMinimum.current = null;
   };
 
   /** Retire le message affiché ; fin : il part sans annulation (son onFin est appelé). */
@@ -151,8 +187,10 @@ export function MessagesProvider({ children }: { children: React.ReactNode }) {
       courant.current = nouveau;
       setMessage(nouveau);
       avant?.onFin?.();
-      // 8 s avec « Annuler » : le temps de le lire et de l'atteindre au téléphone (ergonome, B2).
-      reste.current = options?.duree ?? (options?.annuler || options?.reessayer ? 8000 : 3600);
+      // Règle 5 : avec une action, au moins 10 s, puis le premier appui ailleurs, 30 s au plus ; sans action, 3,6 s.
+      regle.current = regleDuMessage(options);
+      paru.current = Date.now();
+      reste.current = regle.current.max;
       enPause.current = false;
       causes.current.clear();
       lancer();
@@ -211,6 +249,29 @@ export function MessagesProvider({ children }: { children: React.ReactNode }) {
     },
     [],
   );
+
+  // Règle 5 : un appui ailleurs (un clic fini, hors du message) fait partir un message avec une action, passé son minimum. Lu
+  // après le clic (setTimeout 0) : le geste de l'appui passe d'abord (un nouveau message remplace alors celui-ci), et rien ne
+  // bouge sous le doigt pendant le clic.
+  useEffect(() => {
+    const appui = (e: MouseEvent) => {
+      const vise = courant.current;
+      if (!vise || !regle.current.auToucher || enPause.current) return;
+      if ((e.target as Element | null)?.closest?.("[data-message-retour]")) return;
+      setTimeout(() => {
+        if (courant.current !== vise || enPause.current) return;
+        const ecoule = Date.now() - paru.current;
+        if (ecoule >= regle.current.min) return retirer(true);
+        if (auMinimum.current) return;
+        auMinimum.current = setTimeout(() => {
+          auMinimum.current = null;
+          if (courant.current === vise && !enPause.current) retirer(true);
+        }, regle.current.min - ecoule);
+      }, 0);
+    };
+    document.addEventListener("click", appui, true);
+    return () => document.removeEventListener("click", appui, true);
+  }, [retirer]);
 
   const affiche = message && (message.suivre || message.page === pathname) ? message : null;
   const valeur = useMemo(() => ({ message: affiche, montrer, retirer, pause }), [affiche, montrer, retirer, pause]);
@@ -325,6 +386,7 @@ export function ZoneMessages() {
               : undefined
           }
           voir={message.voir}
+          data-message-retour=""
           onPointerEnter={() => pause(true)}
           onPointerLeave={() => pause(false)}
           onFocus={() => pause(true)}

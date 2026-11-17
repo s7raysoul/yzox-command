@@ -336,3 +336,38 @@ test("ligne à décider : le délai entier à droite du lieu, l'objet sur deux l
   assert.match(enErreur, /Garder Bex n&#x27;a pas pu s&#x27;enregistrer/);
   assert.doesNotMatch(enErreur, /role="alert"/);
 });
+
+// Règle 5 du message (17.11.2026) : avec une action, au moins 10 s, puis le premier appui ailleurs, 30 s au plus.
+test("message de retour : avec « Annuler », au moins 10 s, puis le premier appui ailleurs, 30 s au plus", async () => {
+  const { regleDuMessage, ACTION_MIN, ACTION_MAX, DUREE_SANS_ACTION } = await import("./message");
+  const annuler = () => undefined;
+  assert.equal(ACTION_MIN, 10_000);
+  assert.equal(ACTION_MAX, 30_000);
+  // Par défaut, pour tout message avec une action : aucune option à passer.
+  assert.deepEqual(regleDuMessage({ annuler }), { min: 10_000, max: 30_000, auToucher: true });
+  assert.deepEqual(regleDuMessage({ reessayer: annuler }), { min: 10_000, max: 30_000, auToucher: true });
+  // Une durée plus courte donnée par l'écran ne descend jamais sous le minimum ; une plus longue est gardée.
+  assert.deepEqual(regleDuMessage({ annuler, duree: 8000 }), { min: 10_000, max: 10_000, auToucher: true });
+  assert.deepEqual(regleDuMessage({ annuler, duree: 20_000 }), { min: 10_000, max: 20_000, auToucher: true });
+  // Le tour guidé : jusqu'au geste suivant (un appui ailleurs ne le fait pas partir).
+  assert.equal(regleDuMessage({ annuler, partAuToucher: false }).auToucher, false);
+  // Sans action : 3,6 s, comme avant ; jamais retiré par un appui.
+  assert.deepEqual(regleDuMessage(undefined), { min: DUREE_SANS_ACTION, max: DUREE_SANS_ACTION, auToucher: false });
+  assert.deepEqual(regleDuMessage({ duree: 6000 }), { min: 6000, max: 6000, auToucher: false });
+});
+
+test("message de retour : l'appui ailleurs compte à la fin du clic, jamais sur la bande ni pendant une pause", () => {
+  const code = read("kit/message.tsx");
+  // Un clic fini (capture), lu après le geste qu'il déclenche : rien ne bouge sous le doigt.
+  assert.match(code, /document\.addEventListener\("click", appui, true\)/);
+  assert.doesNotMatch(code, /addEventListener\("pointerdown", appui/);
+  assert.match(code, /setTimeout\(\(\) => \{\s*if \(courant\.current !== vise \|\| enPause\.current\) return;/);
+  // Un appui sur la bande (« Annuler », « Voir ») ne la fait pas partir ; la bande est marquée pour cela.
+  assert.match(code, /closest\?\.\("\[data-message-retour\]"\)/);
+  assert.match(code, /data-message-retour=""/);
+  // L'accessibilité ne recule pas : zone polie, pause au survol et au clavier, entrée sans mouvement si demandé.
+  assert.match(code, /role="status"\s+aria-live="polite"/);
+  assert.match(code, /onPointerEnter=\{\(\) => pause\(true\)\}/);
+  assert.match(code, /onFocus=\{\(\) => pause\(true\)\}/);
+  assert.match(code, /motion-reduce:animate-none/);
+});

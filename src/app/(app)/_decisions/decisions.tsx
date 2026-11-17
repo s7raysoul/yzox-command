@@ -210,8 +210,8 @@ export function Decisions({
    */
   envoisEnSuspens?: Readonly<Record<string, "en_cours" | "non_confirme">>;
   /**
-   * Le tour (« Faire le tour ») : un message qui porte « Annuler » reste jusqu'au geste suivant, au lieu des 8 s du kit
-   * (message-geste.ts).
+   * Le tour (« Faire le tour ») : un message qui porte « Annuler » reste jusqu'au geste suivant, au lieu de la règle du kit
+   * (10 s au moins, puis le premier appui ailleurs ; message-geste.ts).
    */
   messageJusquAuGesteSuivant?: boolean;
   children: React.ReactNode;
