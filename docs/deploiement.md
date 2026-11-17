@@ -261,7 +261,7 @@ Ce qui change pour l'équipe dès le déploiement :
    pnpm supabase migration list --linked
    ```
 
-   On attend : tout appliqué jusqu'à `20261107100000`, colonne « Remote » vide pour les 52 de la v4.0, rien d'autre. Sinon : s'arrêter et comprendre d'où vient l'écart.
+   On attend : tout appliqué jusqu'à `20261107100000`, colonne « Remote » vide pour les 64 de la v4.0 (de `20261115100000` à `20261117510000`), rien d'autre. Sinon : s'arrêter et comprendre d'où vient l'écart.
 
 2. Les comptes et les boîtes d'envoi (ils décident de la voie de la pause, B1) :
 
@@ -286,7 +286,19 @@ Ce qui change pour l'équipe dès le déploiement :
    where d.status in ('brouillon', 'pret');
    ```
 
-   On attend (16.11.2026) : 418 et 418. Le détail : `Yzox-Command-maquettes/relecture-ia/requetes/prod_gardes_sans_decision.sql`. Un autre nombre : le dire au patron (A4).
+   On attend deux nombres égaux, proches de la mesure du 17.11.2026 (484 lettres en brouillon ; 3 écartées, hors de ce compte). Le détail : `Yzox-Command-maquettes/relecture-ia/requetes/prod_gardes_sans_decision.sql`. Un autre nombre : le dire au patron (A4).
+
+   Les autres mesures du 17.11.2026 (lecture seule, orchestrateur et relecteur), à refaire :
+
+   ```sql
+   select status, count(*) from public.project_contacts group by 1;   -- 1 « pret » le 17.11.2026 (Ormont-Dessus) ; 0 attendu après A3 point 1
+   select count(*) from public.follow_ups;                             -- 0 relance
+   select count(*) from public.offer_drafts where outcome is not null; -- 0 résultat noté
+   select count(*) from public.quotes;                                 -- 0 devis
+   select count(*) from public.offer_drafts where assigned_to is not null;  -- 0 lettre attribuée
+   ```
+
+   Un message commun encore « pret » : **ne pas ouvrir la pause** ; le patron le termine d'abord dans l'application actuelle (A3 point 1).
 
 5. Les lettres que l'ancien Tri a mises de côté (`…/relecture-ia/requetes/prod_lettres_v35.sql`, en entier) : ce sont elles que « Remettre à trier » rendra à l'entreprise. Un petit nombre attendu ; c'est une mesure, pas un seuil.
 
@@ -345,7 +357,7 @@ Ce qui change pour l'équipe dès le déploiement :
    select count(*) from public.quotes where accept_token_hash is not null and accepted_at is null and accept_until >= current_date;
    ```
 
-   On attend des petits nombres ; aucun seuil, sauf `sans_description` : 0 (la v3.5.1 ne crée pas de devis sans description). Les dire au patron avec A4 (ce qui sera verrouillé, ce qui ne se supprimera plus). **La place du journal des envois** (note `20261117240000`, N5) : un PDF par envoi, jusqu'à 20 Mo chacun, jamais effacé ; un devis de quelques pages avec le logo pèse de 100 à 400 ko ; 60 devis par mois, 1,5 envoi chacun, 300 ko : environ 27 Mo par mois, 330 Mo par an ; 200 devis par mois : environ 1 Go par an. Comparer avec la place de la base et la limite du forfait (Supabase, **Database → Database size** ou la page du forfait ; à vérifier où le tableau de bord l'affiche). Si la place manquait plus tard : déplacer les PDF du journal dans le stockage de fichiers, ou retirer après un délai choisi par le patron le PDF des envois non signés et remplacés (le PDF signé n'est jamais touché).
+   On attend **0 partout** (0 devis en production le 17.11.2026) ; s'il y a des devis ce jour-là, aucun seuil, sauf `sans_description` : 0 (la v3.5.1 ne crée pas de devis sans description). Les dire au patron avec A4 (ce qui sera verrouillé, ce qui ne se supprimera plus). **La place du journal des envois** (note `20261117240000`, N5) : un PDF par envoi, jusqu'à 20 Mo chacun, jamais effacé ; un devis de quelques pages avec le logo pèse de 100 à 400 ko ; 60 devis par mois, 1,5 envoi chacun, 300 ko : environ 27 Mo par mois, 330 Mo par an ; 200 devis par mois : environ 1 Go par an. Comparer avec la place de la base et la limite du forfait (Supabase, **Database → Database size** ou la page du forfait ; à vérifier où le tableau de bord l'affiche). Si la place manquait plus tard : déplacer les PDF du journal dans le stockage de fichiers, ou retirer après un délai choisi par le patron le PDF des envois non signés et remplacés (le PDF signé n'est jamais touché).
 
 9. Les lettres et le chiffrage, dans l'ordre des migrations (ce qu'on attend suit chaque requête) :
 
@@ -392,7 +404,27 @@ Ce qui change pour l'équipe dès le déploiement :
 
    Les contrôles des notes `20261116130000` et `20261116150000` par `zone` n'ont de sens qu'après (la colonne n'existe pas avant) : seul le total par champ se compare. `dossier_series` n'existe pas encore en production : les contrôles des notes `20261116190000` et `20261116250000` qui la lisent sont sans objet (0 choix à reprendre).
 
-10. Rien en cours (à repasser juste avant la pause, B3 point 2) :
+10. Les contrôles des dernières migrations (`recapitulatif-base-v4.md`, notes `20261117400000`, `430000`, `460000`, `510000`) :
+
+    ```sql
+    -- 20261117400000 : la même version majeure de Postgres que la base locale (17.11 en local le 17.11.2026 ;
+    -- la fiche du projet en ligne disait 17.11.0.003). Une autre version : la garde de la migration peut l'arrêter (sans danger) ;
+    -- il faudrait la régénérer sur une copie de la même version.
+    show server_version;
+    -- 20261117430000 : aucun dossier de plans partagé par deux devis → 0 ligne (sinon la migration s'arrête : ne rien appliquer)
+    select plans_folder, count(*), array_agg(id) from public.quotes
+    where plans_folder is not null group by plans_folder having count(*) > 1;
+    -- 20261117460000, forme d'avant (tri_decision_de n'existe pas encore) : relances à valider d'un envoi gagné ou perdu → 0 ligne
+    select f.id, f.draft_id, d.outcome from public.follow_ups f join public.offer_drafts d on d.id = f.draft_id
+    where f.status = 'a_valider' and d.outcome in ('gagne', 'perdu');
+    -- 20261117510000 : devis en lecture ou en échec sans description → 0 ligne
+    select status, count(*) from public.quotes
+    where status in ('processing', 'error') and description !~ '[^[:space:]]' group by 1;
+    ```
+
+    S'il sort une ligne d'un contrôle « 0 ligne » : s'arrêter et la montrer à l'agent de la base (aucune de ces migrations ne la corrige d'office). **La requête d'empreintes de la note `20261117400000` (31 « identique ») ne se passe pas en production** : les 30 fonctions qu'elle compare n'existent qu'après les migrations de la v4, et `db push` passe tout d'un coup ; la garde en tête de la migration fait ce contrôle elle-même (B3 point 4). Elle ne se passe que sur une répétition (B2 point 6).
+
+11. Rien en cours (à repasser juste avant la pause, B3 point 2) :
 
     ```sql
     select type, status, count(*), min(created_at) from public.jobs where status in ('queued', 'running') group by 1, 2;
@@ -437,7 +469,7 @@ Ce qui change pour l'équipe dès le déploiement :
 
 **B3. Les migrations** (une seule fois, toutes, dans cet ordre)
 1. Ouvrir la pause (B1).
-2. Refaire A5 point 10 (rien en cours) et A5 point 2 (comptes).
+2. Refaire A5 point 11 (rien en cours) et A5 point 2 (comptes).
 3. Depuis le Mac, dans la copie qui porte le commit `v4.0` (B4 point 2) : `pnpm supabase db push --linked`, qui applique, dans l'ordre :
 
 | # | Migration | Ce qu'elle fait |
@@ -740,7 +772,7 @@ Ensuite : la vidéo de présentation de l'application (plan, point 2.8), seuleme
 2. **Le devis n'est pas fini côté code** : `devis-ecrans` et `devis-suretes` s'arrêtent à la migration `20261117250000` ; le code qui suit `20261117260000` (montant final, carnet sans doublon, adresse d'une réponse relue à l'envoi, les trois conflits de la suppression d'une entreprise entre le lot 4 et le lot 5) est en cours. À vérifier à la fin : la suppression d'une entreprise refuse d'abord, efface la fiche ensuite, les fichiers en dernier (note `20261117220000`, « à corriger avant la mise en ligne »).
 3. **Pas de note de mise en ligne pour 15 migrations** (`20261115100000` à `20261115250000`) ; les notes `260000` à `290000` n'ont pas la date dans leur nom (elles valent pour `20261115260000` à `290000`).
 4. **Ordres pour défaire périmés** dans les notes `20261116100000` à `130000` (« en dernier des quatre ») et dans le plan ; l'ordre complet est en D (il suit celui des notes du devis, plus `20261117400000`).
-5. **Le texte du développeur sur les chiffrages en file** au moment de la mise en ligne (plan, « rapport du tour 11, point 7 ») est introuvable ; A5 point 10 le remplace d'après le code.
+5. **Le texte du développeur sur les chiffrages en file** au moment de la mise en ligne (plan, « rapport du tour 11, point 7 ») est introuvable ; A5 point 11 le remplace d'après le code.
 6. **La liste des contrôles de la page d'un vrai devis** (lot 9, « donnée par l'auteur ») est introuvable.
 7. **L'essai sur un vrai domaine** (`adresse-par-entreprise.md`, point 7 : « signer sur un devis « [Essai] » supprimé ensuite ») contredit `20261117250000` : un devis envoyé ne se supprime plus. B9 le remplace par le premier vrai devis.
 8. **`REPONSES_AUX_CLIENTS`** : le plan dit « allumée après un essai et une relecture de bout en bout », puis « peut être allumée à la mise en ligne » (dernière relecture) ; aucun essai réel n'est décrit (et la règle 5 interdit un envoi réel pendant un essai). B6 suit la décision : allumée ; la première vraie réponse, validée par le patron, sert de contrôle. Aucune ligne pour ce document n'a été prévue dans `devis-ecrans` ni `devis-suretes` (seulement `.env.example`) : B6 reprend `.env.example` et le plan.
