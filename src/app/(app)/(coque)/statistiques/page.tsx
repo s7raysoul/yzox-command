@@ -80,7 +80,8 @@ async function lireGains(supabase: Supabase, annee: number): Promise<Gain[] | nu
     signed: r.signed,
     wonAt: r.won_at,
     title: (r.kind === "envoi" && r.project_id ? titres.get(r.project_id) : null) ?? r.title,
-    href: r.kind === "envoi" ? pages.get(r.id) : lienDuDevis(r.id),
+    // Un envoi dont la lecture de la sorte a manqué : la page de son chantier (jamais l'ancienne page « gagné »).
+    href: r.kind === "envoi" ? (pages.get(r.id) ?? (r.project_id ? `/chantiers/${r.project_id}` : "/chantiers?etape=signe")) : lienDuDevis(r.id),
   }));
 }
 
@@ -324,7 +325,7 @@ function LigneGain({ g, aujourdhui, entreprise }: { g: Gain; aujourdhui: string;
       sousTitre={entreprise ? `${quand}, ${entreprise}` : quand}
       chiffre={formatChf(g.amount, { round: true })}
       sousChiffre="hors taxes"
-      href={withOrigin(g.href ?? `/gagne/${g.kind}/${g.id}`, "statistiques")}
+      href={withOrigin(g.href ?? "/chantiers?etape=signe", "statistiques")}
     />
   );
 }

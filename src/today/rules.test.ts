@@ -1079,3 +1079,29 @@ test("feuille des entreprises : avec une entreprise choisie, la ligne ne nomme q
   assert.equal(toutes.title, "Complétez les cartes des 5 entreprises");
   assert.equal(toutes.companies.length, 5);
 });
+
+test("relances : « Relisez N relances » ne compte que les lettres et les offres ; une relance de devis va avec son devis", () => {
+  const input = (aValider: number, relancesDeDevis?: number) => ({
+    today: TODAY,
+    counts: counts({ followups_to_validate: aValider }),
+    tri: tri(0, 0),
+    companies: COMPANIES,
+    letters: LETTERS,
+    rows: [],
+    quotes: [],
+    envois: [],
+    messages: [],
+    ready: [],
+    documents: [],
+    entreprise: null,
+    relancesDeDevis,
+  });
+  const relances = (aValider: number, devis?: number) => buildGestures(input(aValider, devis)).find((g) => g.kind === "relances");
+  // La tâche du matin a proposé la relance d'un devis, et rien d'autre : pas de « Relisez 1 relance » vers une liste vide.
+  assert.equal(relances(1, 1), undefined);
+  // Trois relances à valider, dont une d'un devis : deux de lettres ou d'offres, vers leur famille « à relancer ».
+  const deux = relances(3, 1)!;
+  assert.equal(deux.title, "Relisez 2 relances");
+  assert.equal(deux.primary.href, "/lettres-et-offres?famille=a_relancer");
+  assert.equal(relances(2)?.title, "Relisez 2 relances");
+});

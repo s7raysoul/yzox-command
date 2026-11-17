@@ -836,7 +836,10 @@ export function readyGeste(
   };
 }
 
-/** Relances préparées (envois sans réponse, permis délivrés) qui attendent l'accord du patron. */
+/**
+ * Relances préparées d'une lettre ou d'une offre (envois sans réponse, permis délivrés) qui attendent l'accord du patron ;
+ * celles d'un devis n'y sont pas (voir PlanInput.relancesDeDevis).
+ */
 export function relancesGeste(count: number): Geste | null {
   if (count <= 0) return null;
   return {
@@ -961,6 +964,11 @@ export type PlanInput = {
   tri: TriProgress;
   /** Entreprise du choix de l'appareil (null : toutes) ; les décomptes et les lignes sont déjà ceux de sa portée. */
   entreprise: string | null;
+  /**
+   * Relances de devis « à valider » de la même portée (comprises dans counts.followups_to_validate) : elles se disent avec le
+   * suivi de leur devis (Chantiers › Devis › À relancer), pas dans « Relisez N relances » (lettres et offres). Absent : 0.
+   */
+  relancesDeDevis?: number;
 };
 
 /** Toutes les choses à faire du jour, classées (la première est « Maintenant »). */
@@ -1010,7 +1018,7 @@ export function buildGestures(input: PlanInput): Geste[] {
     // Avec une entreprise, la carte ne regarde qu'elle (« Complétez la carte de MS Charpente et Couverture »).
     feuilleGeste(input.entreprise ? input.companies.filter((c) => c.id === input.entreprise) : input.companies, input.counts, ctx),
     triGeste(input.tri, input.counts),
-    relancesGeste(input.counts.followups_to_validate),
+    relancesGeste(Math.max(0, input.counts.followups_to_validate - (input.relancesDeDevis ?? 0))),
     brouillonsGeste(input.counts.drafts_letters_ready),
     questionsGeste(input.counts.drafts_questions_ready),
     documentsGeste(input.documents, ctx),
