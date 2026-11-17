@@ -7,6 +7,14 @@
 \set ON_ERROR_STOP on
 begin;
 set local client_min_messages = warning;
+-- 20261117400000 : un refus 55000 / P0002 lève SQLSTATE PGRST, son code et son message dans un JSON ; ces aides les lisent
+-- (pour toute autre erreur, elles rendent le SQLSTATE et le message d'origine).
+create function pg_temp.code_de(p_etat text, p_message text) returns text language sql immutable as $aide$
+  select case when p_etat = 'PGRST' then p_message::jsonb ->> 'code' else p_etat end
+$aide$;
+create function pg_temp.message_de(p_etat text, p_message text) returns text language sql immutable as $aide$
+  select case when p_etat = 'PGRST' then p_message::jsonb ->> 'message' else p_message end
+$aide$;
 
 insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data) values
   ('e5a50000-0000-4000-8000-00000000f501', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'essai-relecture@exemple.local', '{"full_name":"[Essai] Membre"}');
@@ -90,13 +98,13 @@ begin
   begin
     perform public.tri_decider(p1, array[a], 'ecarter', 'trop_loin');
     assert false, 'écarter une offre déposée';
-  exception when object_not_in_prerequisite_state then
-    assert sqlerrm = 'L''offre de cette entreprise est déposée : retirez d''abord le dépôt.', sqlerrm;
+  exception when object_not_in_prerequisite_state or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> '55000' then raise; end if;
+    assert pg_temp.message_de(sqlstate, sqlerrm) = 'L''offre de cette entreprise est déposée : retirez d''abord le dépôt.', pg_temp.message_de(sqlstate, sqlerrm);
   end;
   begin
     perform public.tri_decider(p1, array[a, b], 'plus_tard', null, null, (now() at time zone 'Europe/Zurich')::date + 10);
     assert false, 'reporter une offre déposée';
-  exception when object_not_in_prerequisite_state then null;
+  exception when object_not_in_prerequisite_state or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> '55000' then raise; end if; null;
   end;
   assert (select status from public.offer_drafts where id = ob) = 'brouillon', 'refus : rien d''écrit pour B non plus';
   -- « Pour celles qui n'ont pas décidé » : A est laissée, son offre reste ; B est écartée, une offre annoncée, une touchée.
@@ -111,7 +119,7 @@ begin
   begin
     perform public.tri_annuler_geste(g);
     assert false, 'annuler le geste du dépôt';
-  exception when object_not_in_prerequisite_state then null;
+  exception when object_not_in_prerequisite_state or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> '55000' then raise; end if; null;
   end;
 
   -- Mineurs : redéposer sans p_manques garde ce qui manquait (et n'écrit pas « Garder » une seconde fois) ; la date va du
@@ -138,8 +146,8 @@ begin
   begin
     perform public.offre_retirer_depot(oa);
     assert false, 'retirer avec un résultat';
-  exception when object_not_in_prerequisite_state then
-    assert sqlerrm = 'Un résultat est noté pour cette offre : retirez-le d''abord.', sqlerrm;
+  exception when object_not_in_prerequisite_state or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> '55000' then raise; end if;
+    assert pg_temp.message_de(sqlstate, sqlerrm) = 'Un résultat est noté pour cette offre : retirez-le d''abord.', pg_temp.message_de(sqlstate, sqlerrm);
   end;
   update public.offer_drafts set outcome = 'en_attente' where id = oa;
   perform public.offre_retirer_depot(oa);
@@ -245,8 +253,8 @@ begin
   begin
     perform public.lettre_ouverte_messagerie(l2);
     assert false, 'ouvrir dans la messagerie une lettre par la poste';
-  exception when object_not_in_prerequisite_state then
-    assert sqlerrm = 'Cette lettre ne part pas par e-mail.', sqlerrm;
+  exception when object_not_in_prerequisite_state or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> '55000' then raise; end if;
+    assert pg_temp.message_de(sqlstate, sqlerrm) = 'Cette lettre ne part pas par e-mail.', pg_temp.message_de(sqlstate, sqlerrm);
   end;
   -- Par e-mail : ouverte, elle est dans « Est-elle partie ? » ; passée à la poste, la marque s'efface.
   perform public.lettre_ouverte_messagerie(l1);

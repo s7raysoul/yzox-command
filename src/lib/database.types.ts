@@ -1900,6 +1900,9 @@ isOneToOne: true
 "devis_prix_manquants":
 { Args: { "p_positions": Json }; Returns: number
                            },
+"devis_question_en_attente":
+{ Args: { "p_quote": string }; Returns: boolean
+                           },
 "dossier_series_a_nettoyer":
 { Args: { "p_jours"?: number }; Returns: {
               "id": string,"path": string,"project_id": string
@@ -2083,6 +2086,9 @@ isOneToOne: true
 { Args: { "p_alertable": boolean,"p_kind": string,"p_quote_id": string }; Returns: {
               "alert": boolean,"views": number
             }[]
+                           },
+"refuser":
+{ Args: { "p_code": string,"p_message": string,"p_statut": number }; Returns: undefined
                            },
 "regler_collecte_du_matin":
 { Args: { "p_active": boolean,"p_auteur": string }; Returns: Json
