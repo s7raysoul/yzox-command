@@ -1971,6 +1971,11 @@ isOneToOne: true
 "lettres_a_relancer_du_jour":
 { Args: { "p_company"?: string }; Returns: Json
                            },
+"lettres_a_suivre":
+{ Args: { "p_companies"?: (string)[] }; Returns: {
+              "company_id": string,"draft_id": string,"envoi_non_confirme": boolean,"famille": string,"famille_ordre": number,"ouverte_le": string,"rp_derniere": string,"rp_id": string,"rp_numero": number,"rp_prete": boolean,"rp_sans_dest": boolean,"rp_trous": number,"urgence": string
+            }[]
+                           },
 "lettres_et_offres":
 { Args: { "p_companies"?: (string)[] }; Returns: {
               "bordereau": string,"bordereau_raison": string,"bordereau_telecharge_le": string,"bordereau_telecharge_perime": boolean,"bordereau_telecharge_prix": number,"canal": string,"carte_manques": (string)[],"commune": string,"company_id": string,"depose_le": string,"derniere_lettre_le": string,"devis_numero": string,"dossier": string,"draft_id": string,"envoi_non_confirme": boolean,"envoye_le": string,"envoye_par": string,"famille": string,"famille_ordre": number,"fiche_manques": number,"kind": string,"manque": (string)[],"nom_court": string,"ouverte_le": string,"partie_sorte": string,"passages_lettre": number,"pieces": (string)[],"pieces_manquantes": number,"prete": boolean,"prix_postes": number,"prix_sans_valeur": number,"project_id": string,"questions_parties": boolean,"quote_id": string,"rang": number,"relance_le": string,"relance_postale_id": string,"relance_postale_numero": number,"relance_proposee": boolean,"relance_sorte": string,"relire_sorte": string,"remise": string,"resultat": string,"sans_destinataire": boolean,"texte_vide": boolean,"titre_court": string,"trous": number,"urgence": string

@@ -96,12 +96,14 @@ end;
 $$;
 reset role;
 
--- Une panne de la liste n'éteint pas day_counts : « lettres_a_relancer » vaut null (jamais un zéro affirmé), dans la portée
--- et dans « toutes » ; les autres clés restent. La panne est provoquée en remplaçant, dans cette transaction annulée, une
--- fonction que la liste lit sur chaque lettre.
-create or replace function public.lettre_peut_etre_partie(
-  p_kind text, p_outcome text, p_status text, p_channel text, p_ouverte_le timestamptz, p_send_error text
-) returns boolean language plpgsql immutable set search_path = '' as $f$
+-- Une panne de la règle n'éteint pas day_counts : « lettres_a_relancer » vaut null (jamais un zéro affirmé), dans la portée
+-- et dans « toutes » ; les autres clés restent. La panne est provoquée en remplaçant, dans cette transaction annulée, la
+-- règle que lisent la liste et le comptage (lettres_a_suivre, 20261117520000) par une version qui casse.
+create or replace function public.lettres_a_suivre(p_companies uuid[] default null)
+returns table (draft_id uuid, company_id uuid, famille text, famille_ordre integer, urgence timestamp with time zone,
+  ouverte_le timestamp with time zone, envoi_non_confirme boolean, rp_id uuid, rp_prete boolean, rp_trous integer,
+  rp_sans_dest boolean, rp_numero integer, rp_derniere date)
+language plpgsql stable set search_path = '' as $f$
 begin
   raise exception '[Essai] panne provoquée';
 end;

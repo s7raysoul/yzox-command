@@ -13,6 +13,14 @@
 -- les cinq familles (toutes, même à zéro), chacune avec son nombre de lignes de lettres_et_offres (le même que l'écran) et,
 -- parmi elles, les relances de devis (« Relance du devis : est-elle partie ? », partie_sorte = 'relance_devis').
 --
+-- Le suivi d'une lettre en un seul endroit, lettres_a_suivre(p_companies) → table (draft_id, company_id, famille, …) : la
+-- famille « à relancer » et ses trois branches (une lettre ou une relance envoyée, une offre déposée, avec sa date de relance
+-- arrivée ou une relance proposée ; un rappel « Personne n'a répondu » ; une relance par la poste pas prête), et la relance par
+-- la poste prête (à imprimer, est-elle partie ?), avec ce que la liste en montre. lettres_et_offres en tire ces lignes ; le
+-- comptage du jour (lettres_a_relancer_du_jour, 20261117530000) en compte la famille « à relancer » : le même nombre, sans
+-- relire toute la liste. Mêmes gardes que lettres_et_offres (equipe_ou_service ; anon n'y a pas droit). La décision du Tri
+-- « écarté » n'est plus lue pour chaque lettre, seulement pour celles qui pourraient être à relancer.
+--
 -- Et une lecture plus solide : le nombre des postes d'un chiffrage (prix_postes, prix_sans_valeur) ne se lit que si
 -- estimates.positions est un tableau ; sinon il manque (nul), au lieu de faire échouer toute la liste (et day_counts, qui la lit
 -- depuis 20261117530000). Aucune contrainte nouvelle sur estimates.
@@ -31,6 +39,99 @@ $$;
 revoke execute on function public.equipe_ou_service() from public, anon;
 grant execute on function public.equipe_ou_service() to authenticated, service_role;
 
+
+-- Le suivi d'une lettre, en un seul endroit : lettres_et_offres en tire la famille « à relancer » (et les relances par la
+-- poste prêtes : à imprimer, est-elle partie ?), le comptage du jour (lettres_a_relancer_du_jour, 20261117530000) la famille
+-- « à relancer » seule. Les lettres des entreprises actives (de la liste, ou toutes), pour l'équipe ou la clé de service.
+-- (offer_drafts.project_id est obligatoire et tenu par une clé étrangère : chaque lettre a son chantier, que lettres_et_offres
+-- joint.)
+create function public.lettres_a_suivre(p_companies uuid[] default null)
+returns table (draft_id uuid, company_id uuid, famille text, famille_ordre integer, urgence timestamp with time zone,
+  ouverte_le timestamp with time zone, envoi_non_confirme boolean, rp_id uuid, rp_prete boolean, rp_trous integer,
+  rp_sans_dest boolean, rp_numero integer, rp_derniere date)
+language sql
+stable
+set search_path = ''
+as $$
+  with jour as (select (now() at time zone 'Europe/Zurich')::date as j),
+  entreprises as (
+    select c.id from public.companies c
+    where c.is_active and (p_companies is null or c.id = any (p_companies)) and (select public.equipe_ou_service())
+  ),
+  -- 20261117330000 : la relance par la poste en préparation de chaque lettre (une au plus), ses passages à compléter (même
+  -- règle que la lettre : relance_postale_trous) et son destinataire (un nom et une adresse avec un NPA). Prête : aucun des
+  -- deux ne manque. Une lettre au suivi terminé (gagné, perdu) n'en montre aucune.
+  rp as materialized (
+    select x.*, x.trous = 0 and not x.sans_dest as prete
+    from (
+      select r.id, r.draft_id, o.company_id, o.group_member, r.prepare_le, r.imprimee_le,
+        -- 20261117340000 : le numéro de la lettre (la première relance est la deuxième lettre) et la date de la dernière
+        -- lettre partie (la lettre elle-même, ou la dernière relance postée), pour « Nous vous avons écrit le … ».
+        r.rang + 1 as numero,
+        greatest(coalesce(o.depart_date_lettre, (o.sent_at at time zone 'Europe/Zurich')::date),
+          (select max(r2.date_lettre) from public.relances_postales r2 where r2.draft_id = r.draft_id and r2.statut = 'postee')) as derniere,
+        -- Sans crochet, aucun passage : content_holes n'est lu que pour les textes qui en ont.
+        case when strpos(coalesce(r.objet, '') || r.texte, '[') = 0 then 0
+          else (select count(*) from public.relance_postale_trous(r.id))::integer end as trous,
+        (nullif(btrim(coalesce(r.recipient_name, '')), '') is null or coalesce(r.recipient_address, '') !~ '[1-9][0-9]{3}') as sans_dest
+      from public.relances_postales r
+      join public.offer_drafts o on o.id = r.draft_id
+      join entreprises e on e.id = o.company_id
+      where r.statut = 'preparation' and (o.outcome is null or o.outcome not in ('gagne', 'perdu'))
+    ) x
+  ),
+  -- À relancer, 1. Envoyée (pas « Envoi en cours ») ou déposée, pas d'un message commun, ni gagnée ni perdue, la date de
+  -- relance arrivée ou une relance proposée ; pas de relance réservée pour l'envoi ; une lettre dont la relance par la poste
+  -- est en préparation suit sa relance (ci-dessous). 20261117460000 : une offre encore à préparer dont les questions sont
+  -- parties et dont la relance est due ou proposée est aussi à relancer.
+  envoyees as materialized (
+    select o.id, o.company_id, o.project_id,
+      coalesce(o.next_action_on::timestamp at time zone 'Europe/Zurich', o.sent_at, o.depose_le) as urgence
+    from public.offer_drafts o
+    join entreprises e on e.id = o.company_id
+    where ((o.status = 'envoye' and o.send_error is distinct from 'Envoi en cours') or o.depose_le is not null)
+      and not o.group_member
+      and (o.outcome is null or o.outcome not in ('gagne', 'perdu'))
+      and (o.next_action_on <= (select j from jour)
+        or exists (select 1 from public.follow_ups f where f.draft_id = o.id and f.status = 'a_valider'))
+      and not exists (select 1 from public.follow_ups f where f.draft_id = o.id and f.status = 'envoye' and f.send_error = 'Envoi en cours')
+      and not exists (select 1 from rp where rp.draft_id = o.id)
+  ),
+  -- À relancer, 2. 20261116140000 : à rappeler (« Personne n'a répondu », outcome pas_joint) : la lettre n'est pas partie, la
+  -- date de rappel est aujourd'hui ou passée, ou pas encore choisie.
+  rappels as materialized (
+    select o.id, o.company_id, o.project_id,
+      coalesce(o.next_action_on::timestamp at time zone 'Europe/Zurich', o.outcome_updated_at, o.updated_at) as urgence
+    from public.offer_drafts o
+    join entreprises e on e.id = o.company_id
+    where o.kind = 'prise_de_contact' and o.status in ('brouillon', 'pret') and o.outcome = 'pas_joint'
+      and (o.next_action_on is null or o.next_action_on <= (select j from jour))
+  )
+  -- La décision du Tri, lue seulement pour ces lettres-là : 20261117460000, un chantier écarté pour l'entreprise n'a plus de
+  -- relance ; un rappel n'existe que pour un chantier gardé.
+  select x.id, x.company_id, 'a_relancer'::text, 5, x.urgence, null::timestamptz, false, null::uuid,
+    null::boolean, null::integer, null::boolean, null::integer, null::date
+  from envoyees x
+  where not exists (select 1 from public.tri_decision_de(x.project_id, x.company_id) t where t.decision = 'ecarter')
+  union all
+  select x.id, x.company_id, 'a_relancer', 5, x.urgence, null, false, null, null, null, null, null, null
+  from rappels x
+  where exists (select 1 from public.tri_decision_de(x.project_id, x.company_id) t where t.decision = 'garder')
+  union all
+  -- 20261117330000 : la relance par la poste suit trois familles : à relancer (pas prête : passages ou destinataire), à
+  -- imprimer (prête, pas imprimée), est-elle partie ? (imprimée, pas encore notée postée). Jamais deux à la fois. Pas pour
+  -- une lettre d'un message commun.
+  select rp.draft_id, rp.company_id,
+    case when not rp.prete then 'a_relancer' when rp.imprimee_le is null then 'lettres_a_imprimer' else 'est_elle_partie' end,
+    case when not rp.prete then 5 when rp.imprimee_le is null then 4 else 2 end,
+    coalesce(rp.imprimee_le, rp.prepare_le), rp.imprimee_le, rp.imprimee_le is not null, rp.id,
+    rp.prete, rp.trous, rp.sans_dest, rp.numero, rp.derniere
+  from rp
+  where not rp.group_member;
+$$;
+revoke execute on function public.lettres_a_suivre(uuid[]) from public, anon;
+grant execute on function public.lettres_a_suivre(uuid[]) to authenticated, service_role;
+
 CREATE OR REPLACE FUNCTION public.lettres_et_offres(p_companies uuid[] DEFAULT NULL::uuid[])
  RETURNS TABLE(famille text, famille_ordre integer, rang integer, draft_id uuid, project_id uuid, company_id uuid, nom_court text, commune text, titre_court text, kind text, canal text, urgence timestamp with time zone, prete boolean, trous integer, sans_destinataire boolean, fiche_manques integer, texte_vide boolean, manque text[], ouverte_le timestamp with time zone, envoi_non_confirme boolean, remise timestamp with time zone, dossier text, bordereau text, prix_postes integer, prix_sans_valeur integer, pieces_manquantes integer, pieces text[], questions_parties boolean, relance_le date, relance_proposee boolean, envoye_le timestamp with time zone, envoye_par text, depose_le timestamp with time zone, resultat text, relance_sorte text, passages_lettre integer, bordereau_raison text, relire_sorte text, partie_sorte text, quote_id uuid, carte_manques text[], devis_numero text, bordereau_telecharge_le timestamp with time zone, bordereau_telecharge_prix integer, relance_postale_id uuid, bordereau_telecharge_perime boolean, relance_postale_numero integer, derniere_lettre_le date)
  LANGUAGE sql
@@ -47,8 +148,7 @@ AS $function$
     select o.*, e.nom_court, p.commune, p.kind as p_kind, p.inquiry_end, p.offer_deadline,
       public.titre_court(an.summary, p.commune) as titre_court,
       exists (select 1 from public.tri_decision_de(o.project_id, o.company_id) t where t.decision = 'garder') as garde,
-      -- 20261117460000 : écarté pour l'entreprise : plus de relance (follow_ups_suivi_termine).
-      exists (select 1 from public.tri_decision_de(o.project_id, o.company_id) t where t.decision = 'ecarter') as ecarte,
+      -- 20261117520000 : « écarté pour l'entreprise » ne se lit plus ici : seulement dans lettres_a_suivre.
       -- La fin du délai : la remise de l'offre, ou la fin du jour de fin d'enquête (minuit à Zurich, le lendemain).
       case when p.kind = 'appel_offres' then p.offer_deadline
         else (p.inquiry_end + 1)::timestamp at time zone 'Europe/Zurich' end as fin
@@ -60,26 +160,13 @@ AS $function$
   rd as materialized (
     select r.* from public.draft_readiness((select j from jour)) r where r.company_id in (select id from entreprises)
   ),
-  -- 20261117330000 : la relance par la poste en préparation de chaque lettre (une au plus), ses passages à compléter (même
-  -- règle que la lettre : relance_postale_trous) et son destinataire (un nom et une adresse avec un NPA). Prête : aucun des
-  -- deux ne manque. Une lettre au suivi terminé (gagné, perdu) n'en montre aucune.
-  rp as materialized (
-    select x.*, x.trous = 0 and not x.sans_dest as prete
-    from (
-      select r.id, r.draft_id, r.prepare_le, r.imprimee_le,
-        -- 20261117340000 : le numéro de la lettre (la première relance est la deuxième lettre) et la date de la dernière
-        -- lettre partie (la lettre elle-même, ou la dernière relance postée), pour « Nous vous avons écrit le … ».
-        r.rang + 1 as numero,
-        greatest(coalesce(d.depart_date_lettre, (d.sent_at at time zone 'Europe/Zurich')::date),
-          (select max(r2.date_lettre) from public.relances_postales r2 where r2.draft_id = r.draft_id and r2.statut = 'postee')) as derniere,
-        -- Sans crochet, aucun passage : content_holes n'est lu que pour les textes qui en ont.
-        case when strpos(coalesce(r.objet, '') || r.texte, '[') = 0 then 0
-          else (select count(*) from public.relance_postale_trous(r.id))::integer end as trous,
-        (nullif(btrim(coalesce(r.recipient_name, '')), '') is null or coalesce(r.recipient_address, '') !~ '[1-9][0-9]{3}') as sans_dest
-      from public.relances_postales r
-      join d on d.id = r.draft_id
-      where r.statut = 'preparation' and (d.outcome is null or d.outcome not in ('gagne', 'perdu'))
-    ) x
+  -- 20261117520000 : le suivi de chaque lettre (à relancer, et les relances par la poste) : lettres_a_suivre, lu une fois.
+  suivi as materialized (select * from public.lettres_a_suivre(p_companies)),
+  -- La relance par la poste de chaque ligne qui en a une (prête, passages, destinataire, numéro, dernière lettre).
+  rp as (
+    select s.rp_id as id, s.rp_prete as prete, s.rp_trous as trous, s.rp_sans_dest as sans_dest, s.rp_numero as numero,
+      s.rp_derniere as derniere
+    from suivi s where s.rp_id is not null
   ),
   lignes as (
     -- Est-elle partie ?
@@ -118,37 +205,11 @@ AS $function$
     from d
     where d.kind = 'offre' and d.status <> 'ignore' and d.depose_le is null and d.offer_deadline > now() and d.garde
     union all
-    -- À relancer aujourd'hui.
-    select 'a_relancer', 5, d.id, coalesce(d.next_action_on::timestamp at time zone 'Europe/Zurich', d.sent_at, d.depose_le), null, false, null::uuid
-    from d
-    where ((d.status = 'envoye' and d.send_error is distinct from 'Envoi en cours') or d.depose_le is not null)
-      and not d.group_member
-      and (d.outcome is null or d.outcome not in ('gagne', 'perdu'))
-      and (d.next_action_on <= (select j from jour)
-        or exists (select 1 from public.follow_ups f where f.draft_id = d.id and f.status = 'a_valider'))
-      -- 20261117460000 : une offre encore à préparer dont les questions sont parties et dont la relance est due ou proposée
-      -- est aussi à relancer (elle reste dans « offres à préparer », où sa page lit son bordereau) ; un chantier écarté pour
-      -- l'entreprise n'a plus de relance.
-      and not d.ecarte
-      and not exists (select 1 from public.follow_ups f where f.draft_id = d.id and f.status = 'envoye' and f.send_error = 'Envoi en cours')
-      -- 20261117330000 : une lettre dont la relance par la poste est en préparation suit sa relance (lignes ci-dessous).
-      and not exists (select 1 from rp where rp.draft_id = d.id)
-    union all
-    -- 20261116140000 : à rappeler (« Personne n'a répondu », outcome pas_joint) : la lettre n'est pas partie, le chantier
-    -- reste gardé ; la date de rappel (next_action_on) est aujourd'hui ou passée, ou pas encore choisie.
-    select 'a_relancer', 5, d.id, coalesce(d.next_action_on::timestamp at time zone 'Europe/Zurich', d.outcome_updated_at, d.updated_at), null, false, null::uuid
-    from d
-    where d.kind = 'prise_de_contact' and d.status in ('brouillon', 'pret') and d.outcome = 'pas_joint' and d.garde
-      and (d.next_action_on is null or d.next_action_on <= (select j from jour))
-    union all
-    -- 20261117330000 : la relance par la poste suit trois familles : à relancer (pas prête : passages ou destinataire), à
-    -- imprimer (prête, pas imprimée), est-elle partie ? (imprimée, pas encore notée postée). Jamais deux à la fois.
-    select case when not rp.prete then 'a_relancer' when rp.imprimee_le is null then 'lettres_a_imprimer' else 'est_elle_partie' end,
-      case when not rp.prete then 5 when rp.imprimee_le is null then 4 else 2 end,
-      d.id, coalesce(rp.imprimee_le, rp.prepare_le), rp.imprimee_le, rp.imprimee_le is not null, rp.id
-    from rp
-    join d on d.id = rp.draft_id
-    where not d.group_member
+    -- 20261117520000 : à relancer aujourd'hui (une lettre ou une relance envoyée, une offre déposée ; un rappel « Personne
+    -- n'a répondu » ; une relance par la poste pas prête), et la relance par la poste prête (à imprimer, est-elle partie ?) :
+    -- la règle est dans lettres_a_suivre, que lit aussi le comptage du jour.
+    select s.famille, s.famille_ordre, s.draft_id, s.urgence, s.ouverte_le, s.envoi_non_confirme, s.rp_id
+    from suivi s
   ),
   sortie as (
   select l.famille, l.famille_ordre,

@@ -1,11 +1,10 @@
 -- Défaire la migration 20261117520000_lettres_et_offres_pour_le_matin, en une seule transaction : lettres_et_offres et
--- attestations_de reprennent leur définition d'avant (l'équipe seule) ; lettres_et_offres_comptes et equipe_ou_service
--- disparaissent ; puis la migration quitte supabase_migrations.schema_migrations.
+-- attestations_de reprennent leur définition d'avant (l'équipe seule) ; lettres_et_offres_comptes, lettres_a_suivre et
+-- equipe_ou_service disparaissent ; puis la migration quitte supabase_migrations.schema_migrations.
 --
 -- Rien n'est perdu (des lectures). Ordre : après 20261117530000 (défaite d'abord : sa garde l'exige, day_counts lit ces
--- comptes), puis 20261117510000. Quand : après avoir remis le code
--- d'avant (celui qui compte les relances préparées), ou avec lui : le code qui appelle lettres_et_offres_comptes recevrait
--- une erreur.
+-- comptes), puis 20261117510000. Quand : après avoir remis le code d'avant (celui qui compte les relances préparées), ou avec
+-- lui : le code qui appelle lettres_et_offres_comptes recevrait une erreur.
 --
 --   en ligne : psql "<chaîne de connexion de la base>" -v ON_ERROR_STOP=1 -f docs/defaire/20261117520000_lettres_et_offres_pour_le_matin.sql
 --   en local : docker exec -i supabase_db_yzox-command psql -U postgres -v ON_ERROR_STOP=1 < docs/defaire/20261117520000_lettres_et_offres_pour_le_matin.sql
@@ -367,6 +366,9 @@ AS $function$
 $function$;
 
 
+-- Le suivi d'une lettre (à relancer, relances par la poste) revient dans lettres_et_offres (ci-dessus) : la fonction qui le
+-- gardait part, avant equipe_ou_service qu'elle lit.
+drop function public.lettres_a_suivre(uuid[]);
 drop function public.equipe_ou_service();
 
 delete from supabase_migrations.schema_migrations where version = '20261117520000';

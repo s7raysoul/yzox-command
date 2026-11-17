@@ -7,11 +7,12 @@
 --    avec « toutes ») : le nombre de lignes de la famille « à relancer » de lettres_et_offres. Un seul nombre par sujet ;
 --    followups_to_validate (les relances préparées) reste, c'est un autre sujet. lettres_et_offres prend le jour de Zurich
 --    d'aujourd'hui, comme l'accueil qui appelle day_counts.
---    lettres_a_relancer_du_jour(p_company) le calcule : une seule lecture de lettres_et_offres (toutes les entreprises),
---    puis le tri par entreprise (company_id de la ligne ; une entreprise inactive ou inconnue : 0), le même nombre que
---    lettres_et_offres_comptes. Une panne de cette lecture n'éteint pas day_counts : la fonction rend null (rattrapée,
---    signalée par un avertissement), et day_counts rend ses autres clés avec "lettres_a_relancer": null — jamais un zéro
---    affirmé. Une annulation (délai de la requête) n'est pas rattrapée.
+--    lettres_a_relancer_du_jour(p_company) le calcule : une seule lecture de la règle (lettres_a_suivre, 20261117520000,
+--    celle dont lettres_et_offres tire sa famille « à relancer »), pour toutes les entreprises, puis le tri par entreprise
+--    (company_id de la ligne ; une entreprise inactive ou inconnue : 0) : le même nombre que lettres_et_offres_comptes, sans
+--    relire toute la liste. Une panne de cette lecture n'éteint pas day_counts : la fonction rend null (rattrapée, signalée
+--    par un avertissement), et day_counts rend ses autres clés avec "lettres_a_relancer": null — jamais un zéro affirmé.
+--    Une annulation (délai de la requête) n'est pas rattrapée.
 --
 -- Aucune donnée écrite. Défaire : docs/defaire/20261117530000_lettres_a_relancer.sql.
 
@@ -27,14 +28,15 @@ declare
   v_toutes integer;
   v_entreprise integer;
 begin
-  -- Une seule lecture de « Vos lettres et offres » pour toutes les entreprises, puis le tri par entreprise.
+  -- Une seule lecture de la règle (les lignes « à relancer » de lettres_et_offres) pour toutes les entreprises, puis le
+  -- tri par entreprise.
   select count(*)::integer, (count(*) filter (where l.company_id = p_company))::integer
   into v_toutes, v_entreprise
-  from public.lettres_et_offres(null) l
+  from public.lettres_a_suivre(null) l
   where l.famille = 'a_relancer';
   return jsonb_build_object('toutes', v_toutes, 'entreprise', case when p_company is not null then v_entreprise end);
 exception when others then
-  -- La liste a cassé (une donnée mal formée…) : pas de nombre, plutôt qu'un zéro ou l'accueil entier en panne.
+  -- La règle a cassé (une donnée mal formée…) : pas de nombre, plutôt qu'un zéro ou l'accueil entier en panne.
   raise warning 'lettres_a_relancer_du_jour : % (%)', sqlerrm, sqlstate;
   return null;
 end;
