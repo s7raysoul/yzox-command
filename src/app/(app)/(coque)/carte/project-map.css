@@ -1,40 +1,41 @@
 /*
- * Carte des projets (Leaflet) : bulles et contrôles aux couleurs de l'application, dans le tirage comme dans la nuit.
+ * Carte des chantiers (Leaflet, lot 7a) : bulles et contrôles aux jetons v4 (--carte, --encre, --presse…), le jour comme
+ * le soir. Aucun texte sous 14 px. Ce qui ferme bientôt est orangé, comme partout dans l'application.
  * Ces règles hors couche Tailwind passent après leaflet.css ; le préfixe .project-map les rend prioritaires.
  */
 .project-map.leaflet-container {
   font: inherit;
-  font-size: 13px;
-  background: var(--surface-2);
+  font-size: 15px;
+  background: var(--carte-2);
 }
 
 .project-map.leaflet-container:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 3px solid var(--focus);
   outline-offset: 2px;
 }
 
-/* Zoom : boutons de 40 px au doigt, filet fin, rayon des contrôles. */
+/* Zoom : boutons de 44 px au doigt, filet fin, rayon des menus. */
 .project-map .leaflet-bar,
 .project-map.leaflet-touch .leaflet-bar {
   overflow: hidden;
-  border: 1px solid var(--line-strong);
-  border-radius: 10px;
+  border: 1px solid var(--filet-fort);
+  border-radius: 14px;
   background-clip: border-box;
   box-shadow: none;
 }
 
 .project-map .leaflet-bar a,
 .project-map.leaflet-touch .leaflet-bar a {
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   border-radius: 0;
-  border-bottom-color: var(--line);
-  background-color: var(--surface);
-  color: var(--fg);
+  border-bottom-color: var(--filet);
+  background-color: var(--carte);
+  color: var(--encre);
   font-family: inherit;
-  font-size: 20px;
+  font-size: 22px;
   font-weight: 400;
-  line-height: 40px;
+  line-height: 44px;
 }
 
 .project-map .leaflet-bar a:last-child {
@@ -43,7 +44,7 @@
 
 .project-map .leaflet-bar a:hover,
 .project-map .leaflet-bar a:focus {
-  background-color: var(--surface-2);
+  background-color: var(--carte-2);
 }
 
 /* Le cadre coupe ce qui dépasse : anneau de focus dessiné à l'intérieur du bouton. */
@@ -52,29 +53,29 @@
 }
 
 .project-map .leaflet-bar a.leaflet-disabled {
-  background-color: var(--surface-2);
-  color: var(--faint);
+  background-color: var(--carte-2);
+  color: var(--encre-3);
 }
 
-/* Bulle d'un projet : fenêtre flottante (rayon 16, ombre des éléments qui flottent). */
+/* Bulle d'un chantier : fenêtre flottante (rayon des tuiles, ombre de ce qui flotte). */
 .project-map .leaflet-popup-content-wrapper {
-  border: 1px solid var(--line);
-  border-radius: 16px;
+  border: 1px solid var(--filet);
+  border-radius: 18px;
   padding: 0;
-  background: var(--surface);
-  color: var(--fg);
-  box-shadow: var(--overlay-shadow);
+  background: var(--carte);
+  color: var(--encre);
+  box-shadow: var(--ombre-flottante);
 }
 
 .project-map .leaflet-popup-tip {
-  background: var(--surface);
+  background: var(--carte);
   box-shadow: none;
 }
 
 .project-map .leaflet-popup-content {
-  margin: 14px 16px 16px;
-  font-size: 13px;
-  line-height: 18px;
+  margin: 16px 18px 18px;
+  font-size: 15px;
+  line-height: 21px;
 }
 
 .project-map .leaflet-popup-content p {
@@ -83,7 +84,7 @@
 
 /* Place pour la croix de fermeture à droite de la première ligne. */
 .project-map .map-popup > :first-child {
-  padding-right: 24px;
+  padding-right: 32px;
 }
 
 /* Sélecteur plus précis que « .leaflet-popup-content p » (marges remises à zéro). */
@@ -92,51 +93,18 @@
   align-items: center;
   gap: 8px;
   margin-bottom: 6px;
-  color: var(--muted);
+  color: var(--encre-2);
   font-weight: 500;
 }
 
-.project-map .map-popup-score[data-score="3"] {
-  color: var(--fg);
-  font-weight: 600;
-}
-
-.project-map .map-popup-score[data-score="2"] {
-  color: var(--fg-2);
-}
-
-.project-map .map-popup-bars {
-  display: inline-flex;
-  align-items: flex-end;
-  gap: 3px;
-  height: 14px;
-}
-
-.project-map .map-popup-bars > span {
-  width: 4px;
-  border-radius: 1.5px;
-  background: var(--line-strong);
-}
-
-.project-map .map-popup-bars > span:nth-child(1) {
-  height: 6px;
-}
-.project-map .map-popup-bars > span:nth-child(2) {
-  height: 10px;
-}
-.project-map .map-popup-bars > span:nth-child(3) {
-  height: 14px;
-}
-
-.project-map .map-popup-bars > span.is-on {
-  background: var(--accent);
-}
 
 .project-map .map-popup-title {
-  color: var(--fg);
-  font-size: 15px;
-  font-weight: 500;
-  line-height: 21px;
+  color: var(--encre);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 22px;
+  /* Deux lignes gardées d'avance : le titre lu à l'ouverture (souvent deux lignes ou plus) ne fait plus sauter la bulle. */
+  min-height: 44px;
 }
 
 .project-map .map-popup-meta {
@@ -145,101 +113,100 @@
   align-items: center;
   gap: 6px 10px;
   margin-top: 6px;
-  color: var(--muted);
+  color: var(--encre-2);
 }
 
-/* Étiquette de type, comme le composant Tag. */
+/* Sorte du chantier, comme une pastille v4. */
 .project-map .map-popup-tag {
   display: inline-flex;
   align-items: center;
-  height: 22px;
-  padding: 0 7px;
-  border: 1px solid var(--line-strong);
-  border-radius: 6px;
-  color: var(--fg-2);
-  font-size: 12px;
-  font-weight: 500;
+  min-height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--carte-2);
+  color: var(--encre-2);
+  font-size: 14px;
+  font-weight: 700;
   white-space: nowrap;
 }
 
 .project-map .leaflet-popup-content .map-popup-date {
   margin-top: 6px;
-  color: var(--fg-2);
+  color: var(--encre-2);
   font-variant-numeric: tabular-nums;
 }
 
-/* Bouton d'action principal de la bulle, à l'encre comme tout bouton principal ; hauteur des commandes (44 px au doigt). */
+/* Bouton principal de la bulle : pilule verte de 48 px, comme les boutons v4. */
 .project-map .leaflet-popup-content a.map-popup-link {
   display: flex;
   align-items: center;
   justify-content: center;
-  height: var(--control-h);
-  margin-top: 12px;
-  border-radius: 10px;
-  background: var(--ink);
-  color: var(--on-ink);
-  font-size: 15px;
-  font-weight: 500;
+  min-height: 48px;
+  margin-top: 14px;
+  border-radius: 999px;
+  background: var(--action);
+  color: var(--sur-action);
+  font-size: 16px;
+  font-weight: 700;
   text-decoration: none;
 }
 
 .project-map .leaflet-popup-content a.map-popup-link:hover {
-  background: var(--ink-hover);
+  background: var(--action-appui);
 }
 
 .project-map.leaflet-container a.leaflet-popup-close-button {
-  top: 8px;
-  right: 8px;
-  width: 32px;
-  height: 32px;
-  border-radius: 10px;
-  color: var(--muted);
+  top: 6px;
+  right: 6px;
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  color: var(--encre-2);
   font-family: inherit;
-  font-size: 22px;
+  font-size: 24px;
   font-weight: 400;
-  line-height: 32px;
+  line-height: 40px;
 }
 
 .project-map.leaflet-container a.leaflet-popup-close-button:hover {
-  background: var(--surface-2);
-  color: var(--fg);
+  background: var(--carte-2);
+  color: var(--encre);
 }
 
 /* Infobulle de la localité de base. */
 .project-map .leaflet-tooltip {
-  border: 1px solid var(--line);
+  border: 1px solid var(--filet);
   border-radius: 10px;
   padding: 6px 10px;
-  background: var(--surface);
-  color: var(--fg);
-  font-size: 13px;
-  box-shadow: var(--overlay-shadow);
+  background: var(--carte);
+  color: var(--encre);
+  font-size: 14px;
+  box-shadow: var(--ombre-flottante);
 }
 
 .project-map .leaflet-tooltip-top::before {
-  border-top-color: var(--surface);
+  border-top-color: var(--carte);
 }
 .project-map .leaflet-tooltip-bottom::before {
-  border-bottom-color: var(--surface);
+  border-bottom-color: var(--carte);
 }
 .project-map .leaflet-tooltip-left::before {
-  border-left-color: var(--surface);
+  border-left-color: var(--carte);
 }
 .project-map .leaflet-tooltip-right::before {
-  border-right-color: var(--surface);
+  border-right-color: var(--carte);
 }
 
 /*
- * Marques de cantons et de communes (L.divIcon) : taille fixe, fond surface, filet d'encre de 1,5 px, nombre de pertinents
- * en chiffres de cote. Un point d'encre cerclé dit « ferme d'ici 7 jours » ; le fond rouge, le jour, est réservé à
- * « aujourd'hui ».
+ * Marques de cantons et de communes (L.divIcon) : taille fixe, fond de carte, filet d'encre de 1,5 px, nombre de chantiers.
+ * Un point orangé dit « ferme d'ici 7 jours » ; le fond orangé plein, « ferme aujourd'hui ».
  */
 .project-map .map-mark {
   display: grid;
   place-items: center;
-  border: 1.5px solid var(--ink);
-  background: var(--surface);
-  color: var(--fg);
+  border: 1.5px solid var(--encre);
+  background: var(--carte);
+  color: var(--encre);
   cursor: pointer;
 }
 
@@ -252,21 +219,21 @@
 }
 
 .project-map .map-mark--today {
-  background: var(--signal);
-  color: var(--on-signal);
+  background: var(--presse-point);
+  color: var(--sur-presse-point);
 }
 
 .project-map .map-mark:hover {
-  background: var(--surface-2);
+  background: var(--carte-2);
 }
 
 .project-map .map-mark--today:hover {
-  background: var(--signal);
-  box-shadow: 0 0 0 1px var(--ink);
+  background: var(--presse-point);
+  box-shadow: 0 0 0 1px var(--encre);
 }
 
 .project-map .map-mark:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 3px solid var(--focus);
   outline-offset: 2px;
 }
 
@@ -279,9 +246,8 @@
 }
 
 .project-map .map-mark-count {
-  font-size: 13px;
-  font-weight: 600;
-  font-stretch: 75%;
+  font-size: 14px;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.01em;
   line-height: 1;
@@ -295,26 +261,26 @@
   width: 10px;
   height: 10px;
   border-radius: 999px;
-  background: var(--ink);
-  box-shadow: 0 0 0 1px var(--surface);
+  background: var(--presse-point);
+  box-shadow: 0 0 0 1.5px var(--carte);
 }
 
-/* Pastille de la légende (sous la carte, hors de .project-map) : la marque du jour en petit, fond rouge et filet d'encre. */
+/* Pastille de la légende (sous la carte, hors de .project-map) : la marque du jour en petit, fond orangé et filet d'encre. */
 .map-legende-jour {
-  border: 1.5px solid var(--ink);
-  background: var(--signal);
+  border: 1.5px solid var(--encre);
+  background: var(--presse-point);
 }
 
 .project-map.leaflet-container .leaflet-control-attribution {
   border-top-left-radius: 8px;
-  background: color-mix(in srgb, var(--surface) 85%, transparent);
-  color: var(--muted);
-  font-size: 12px;
+  background: color-mix(in srgb, var(--carte) 85%, transparent);
+  color: var(--encre-2);
+  font-size: 14px;
 }
 
 /* Liens des sources : soulignés comme toute pièce de la coque ((0,2,1) l'emporte sur le text-decoration: none de Leaflet). */
 .project-map .leaflet-control-attribution a {
-  color: var(--accent);
+  color: var(--action-texte);
   text-decoration-line: underline;
   text-underline-offset: 2px;
 }

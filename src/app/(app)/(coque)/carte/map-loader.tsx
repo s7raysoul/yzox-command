@@ -7,15 +7,19 @@ import type { MapBase, MapData, MapFocus } from "./types";
 const ProjectMap = dynamic(() => import("./project-map"), {
   ssr: false,
   loading: () => (
-    <div
-      role="status"
-      className="grid h-[60vh] min-h-[360px] place-items-center rounded-panel border border-line bg-surface-2 text-small text-muted lg:h-[72vh] lg:min-h-[480px]"
-    >
+    <div role="status" className="grid h-[60vh] min-h-[360px] place-items-center rounded-carte bg-carte-2 text-courant text-encre-2 lg:h-[70vh] lg:min-h-[480px]">
       Chargement de la carte…
     </div>
   ),
 });
 
-export function MapLoader(props: { data: MapData; base: MapBase | null; focus: MapFocus | null; today: string; days: number }) {
+export function MapLoader(props: {
+  data: MapData;
+  base: MapBase | null;
+  focus: MapFocus | null;
+  today: string;
+  days: number;
+  vers?: { lat: number; lon: number; cle: number } | null;
+}) {
   return <ProjectMap {...props} />;
 }

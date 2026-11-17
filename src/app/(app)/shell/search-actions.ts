@@ -2,7 +2,9 @@
 
 import { getCompanyMarks } from "@/brand/company-marks";
 import type { Material } from "@/brand/material";
+import { getChoix } from "@/companies/choix-serveur";
 import { requireUser } from "@/lib/auth";
+import { entreprisesDesDevis } from "./devis-pour";
 import { todayZurich } from "@/lib/format";
 import { officialReference } from "@/lib/references";
 import { displayHeading } from "@/lib/sentence-case";
@@ -32,13 +34,15 @@ const EMPTY: SearchResults = { projects: [], communes: [], quotes: [] };
  * avec voisines, « FSC », « FSP »). Chiffres et trait d'union seulement (QUOTE_NUMBER_RE) : rien à échapper dans le motif.
  */
 async function findQuotes(supabase: Awaited<ReturnType<typeof requireUser>>["supabase"], number: string, letters: string | null) {
-  let companyIds: string[] | null = null;
+  let parSigle: string[] | null = null;
   if (letters) {
     const marks = await getCompanyMarks();
     const wanted = letters.toLocaleUpperCase("fr-CH");
-    companyIds = [...marks.values()].filter((m) => m.letters.toLocaleUpperCase("fr-CH") === wanted).map((m) => m.id);
-    if (companyIds.length === 0) return { data: [], error: null };
+    parSigle = [...marks.values()].filter((m) => m.letters.toLocaleUpperCase("fr-CH") === wanted).map((m) => m.id);
   }
+  // Lot 7a : avec une entreprise choisie, ses devis seulement (la même règle que Chercher, recherche_generale p_companies).
+  const companyIds = entreprisesDesDevis(parSigle, (await getChoix())?.id ?? null);
+  if (companyIds && companyIds.length === 0) return { data: [], error: null };
   let query = supabase.from("quotes").select("id, company_id, number, title").ilike("number", `${number}%`);
   if (companyIds) query = query.in("company_id", companyIds);
   return query.order("number", { ascending: false }).order("created_at", { ascending: false }).limit(QUOTE_LIMIT);

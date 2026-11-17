@@ -7,8 +7,7 @@ const nextConfig: NextConfig = {
   devIndicators: false,
   // Lot 3 de la v4 : la liste des chantiers par étape et la page d'un chantier remplacent l'ancienne liste et l'ancienne fiche.
   // Les anciennes adresses (e-mails, notifications, calendrier, anciens écrans) mènent aux nouvelles, requête comprise ; le
-  // fragment (#dossier) suit dans le navigateur. Restent sur l'ancien écran, tant qu'ils n'existent que là : la recherche dans
-  // la liste (?q=, ?commune=, ouverte depuis Chercher) et la fiche complète (?fiche=complete : dossier d'appel d'offres et aide
+  // fragment (#dossier) suit dans le navigateur. Reste sur l'ancien écran, tant qu'elle n'existe que là : la fiche complète (?fiche=complete : dossier d'appel d'offres et aide
   // au chiffrage, ouverts depuis la nouvelle page). Les sous-pages (/contact, /offre/…) ne bougent pas.
   // Lot 11 (une décision par entreprise) : l'ancien Tri ne décide plus ; /tri mène à Nouveau. /tri/courrier reste.
   async redirects() {
@@ -26,6 +25,32 @@ const nextConfig: NextConfig = {
           { type: "query", key: "q" },
           { type: "query", key: "commune" },
         ],
+      },
+      // Lot 7a : la recherche dans l'ancienne liste (?q=, ?commune=) mène à l'écran Chercher, qui cherche sur la page même. Les
+      // autres valeurs de l'adresse suivent (Next les recopie) ; Chercher ne lit que q.
+      {
+        source: "/projets",
+        destination: "/chercher",
+        permanent: false,
+        has: [{ type: "query", key: "q" }],
+      },
+      // Une commune avec son canton : sa liste dans Chantiers (chantiers_page p_commune p_canton) ; sans canton, Chercher.
+      {
+        source: "/projets",
+        destination: "/chantiers",
+        permanent: false,
+        has: [
+          { type: "query", key: "commune" },
+          { type: "query", key: "canton" },
+        ],
+        missing: [{ type: "query", key: "q" }],
+      },
+      {
+        source: "/projets",
+        destination: "/chercher?q=:commune",
+        permanent: false,
+        has: [{ type: "query", key: "commune", value: "(?<commune>.+)" }],
+        missing: [{ type: "query", key: "q" }],
       },
       {
         source: "/projets/:id",
