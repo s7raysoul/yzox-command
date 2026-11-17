@@ -389,6 +389,9 @@ export async function reponseDuBordereau({
   // Jamais un fichier que le patron n'a pas choisi : la série chiffrée doit être la série retenue (S-3).
   if (r.chiffrage.autreSerie) return json({ error: r.chiffrage.autreSerie }, 409);
   if (!r.rempli.fichier) return json({ error: r.rempli.raison ?? "Rien n'est rempli." }, 409);
+  // La trace du téléchargement (bordereau_telecharge, 20261117310000) : la date et le nombre de prix mis. Elle ne retient
+  // jamais le fichier : un échec se note au journal, le fichier part quand même.
+  await noterLeTelechargement(supabase, estimateId, r.rempli.mis.length);
   const nom = r.rempli.nom.replace(/[\\/:*?"<>|\r\n]/g, "-");
   const xlsm = nom.toLowerCase().endsWith(".xlsm");
   return new Response(new Uint8Array(r.rempli.fichier), {
@@ -398,6 +401,22 @@ export async function reponseDuBordereau({
       "Content-Disposition": `attachment; filename="bordereau.${xlsm ? "xlsm" : "xlsx"}"; filename*=UTF-8''${encodeURIComponent(nom)}`,
     },
   });
+}
+
+/**
+ * Note le téléchargement du bordereau rempli dans la base (bordereau_telecharge : la date de la base et le nombre de prix mis ;
+ * ni updated_at ni les réponses par feuille ne changent). Jamais d'exception : un refus ou une panne se note au journal (le code
+ * seulement) et rend false.
+ */
+export async function noterLeTelechargement(supabase: Client, estimateId: string, prix: number): Promise<boolean> {
+  try {
+    const { error } = await supabase.rpc("bordereau_telecharge", { p_estimate: estimateId, p_prix: prix });
+    if (!error) return true;
+    console.error("Téléchargement du bordereau non noté", { code: error.code ?? null });
+  } catch (e) {
+    console.error("Téléchargement du bordereau non noté", { classe: e instanceof Error ? e.constructor.name : typeof e, code: e && typeof e === "object" && "code" in e ? String((e as { code: unknown }).code) : null });
+  }
+  return false;
 }
 
 /** Une exception du lancement : notée au journal (le geste, la classe et le code seulement, jamais le message), puis null. */
