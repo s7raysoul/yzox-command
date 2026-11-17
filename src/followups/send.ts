@@ -28,7 +28,7 @@ async function readFollowUp(supabase: SupabaseClient<Database>, followUpId: stri
  */
 export async function chantierEcartePour(supabase: SupabaseClient<Database>, projectId: string, companyId: string): Promise<boolean> {
   const { data: tri } = await supabase.rpc("tri_decision_de", { p_project_id: projectId, p_company_id: companyId });
-  return (tri ?? []).some((t) => t.decision === "ecarter");
+  return Array.isArray(tri) && tri.some((t) => t.decision === "ecarter");
 }
 
 /**
@@ -37,6 +37,33 @@ export async function chantierEcartePour(supabase: SupabaseClient<Database>, pro
  */
 export async function suiviTermine(supabase: SupabaseClient<Database>, d: { outcome?: string | null; project_id: string; company_id: string }): Promise<string | null> {
   return relanceTerminee(d) ?? (await chantierEcartePour(supabase, d.project_id, d.company_id) ? RELANCE_ECARTEE : null);
+}
+
+/**
+ * La date de relance ou de rappel à écrire avec une issue (relecture du lot 8) :
+ * - l'issue écrite est gagnée ou perdue : il n'y a plus de relance, la date est effacée (jamais un refus : « Gagné » et
+ *   « Perdu » passent, même quand l'écran renvoie la date déjà prévue) — sauf une date NOUVELLE posée sur une lettre déjà
+ *   signée ou perdue sans changer son résultat : refusée ;
+ * - l'issue reste ouverte sur un chantier écarté pour l'entreprise : une date nouvelle est refusée (la phrase de la base), la
+ *   date déjà là (renvoyée telle quelle par l'écran) est effacée ;
+ * - sinon, la date telle quelle.
+ */
+export async function dateDeRelanceAEcrire(
+  supabase: SupabaseClient<Database>,
+  d: { project_id: string; company_id: string; outcome?: string | null; next_action_on?: string | null },
+  issue: string | null | undefined,
+  date: string | null | undefined,
+): Promise<{ date: string | null } | { error: string }> {
+  if (!date) return { date: null };
+  const nouvelle = date !== (d.next_action_on ?? null);
+  const close = issue === "gagne" || issue === "perdu";
+  if (close) {
+    // Le même résultat déjà noté, et une date qu'il n'avait pas : le geste ne vise que la date, refusé.
+    const terminee = issue === d.outcome && nouvelle ? relanceTerminee({ outcome: issue }) : null;
+    return terminee ? { error: terminee } : { date: null };
+  }
+  if (await chantierEcartePour(supabase, d.project_id, d.company_id)) return nouvelle ? { error: RELANCE_ECARTEE } : { date: null };
+  return { date };
 }
 
 async function lireLaRelance(supabase: SupabaseClient<Database>, followUpId: string) {
@@ -80,7 +107,7 @@ function followUpBlocker(followUp: Awaited<ReturnType<typeof readFollowUp>>) {
   // Signé, gagnée ou perdue depuis la préparation : relance caduque, sur tous les chemins (envoi, renvoi, « Oui, il est parti »).
   const terminee = relanceTerminee(draft, followUp.ecarte);
   if (terminee) return terminee;
-  if (draft && draft.status !== "envoye") return "Le brouillon d'origine a été régénéré : relance caduque.";
+  if (draft && draft.status !== "envoye") return "La lettre d'origine a été refaite : cette relance n'a plus lieu d'être.";
   // Une lettre par la poste ou par téléphone, ou postée : aucun e-mail n'est parti, aucune relance par e-mail.
   if (draft && ((draft.channel && draft.channel !== "email") || draft.sent_via === "courrier")) {
     return "Cette lettre est partie par la poste : relancez par courrier ou par téléphone, pas par e-mail.";

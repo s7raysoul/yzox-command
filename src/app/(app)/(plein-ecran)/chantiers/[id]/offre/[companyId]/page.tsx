@@ -200,8 +200,7 @@ export default async function OffrePage({ params, searchParams }: Params) {
     // Le résultat se note une fois l'offre déposée (ou partie) ; « en attente » ne compte pas comme un résultat.
     // Vu au navigateur (lot 8) : des questions parties ne sont pas l'offre remise ; avant le délai de remise, une offre non
     // déposée n'a pas encore de résultat à noter (sauf s'il est déjà noté).
-    // Gagnée : le début des travaux (lireDebutDeLEnvoi : une offre partie, et une offre déposée dès que l'écriture et les
-    // Délais la lisent, OFFRES_DEPOSEES_PORTENT_LE_DEBUT).
+    // Gagnée : le début des travaux (lireDebutDeLEnvoi : une offre partie ou déposée, porteLeDebutDesTravaux).
     debut: draft && draft.outcome === "gagne" ? await lireDebutDeLEnvoi(supabase, draft.id, today).catch(() => null) : null,
     resultat:
       draft &&

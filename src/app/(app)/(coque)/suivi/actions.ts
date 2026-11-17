@@ -2,10 +2,10 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { ecarterRelancesAValider } from "@/followups/ecarter";
+import { noterLeSuivi } from "@/offers/suivi-serveur";
 import { requireUser } from "@/lib/auth";
 import { UUID_RE, isIsoDay } from "@/lib/validation";
-import { OUTCOME_CODES, nextMilestones, nextQuoteMilestones, parseChf, type OutcomeState } from "@/offers/outcomes";
+import { OUTCOME_CODES, nextQuoteMilestones, parseChf, type OutcomeState } from "@/offers/outcomes";
 import { isSignedOnline } from "@/quotes/amounts";
 import { PLUS_DE_RELANCE, refusDeRelance, refusDuSuivi } from "@/quotes/garde-envoi";
 import { avecTrace, traceSiChange } from "@/quotes/montant-final";
@@ -39,40 +39,14 @@ export async function updateOutcome(draftId: string, _prev: OutcomeState, formDa
   const form = readOutcomeForm(formData);
   if ("error" in form) return { error: form.error };
 
-  const { data: draft } = await supabase
-    .from("offer_drafts")
-    .select("status, outcome, replied_at, quoted_at, contact_id, group_member")
-    .eq("id", draftId)
-    .maybeSingle();
-  if (!draft) return { error: "Envoi introuvable." };
-  if (draft.status !== "envoye") return { error: "Seuls les envois peuvent être suivis." };
-  if (draft.group_member) return { error: "Suivez ce message commun sur la carte de l'entreprise qui l'a signé." };
-
-  const now = new Date().toISOString();
-  const milestones = nextMilestones(draft, form.fields.outcome, now);
-  // outcome_updated_at sert de date du gain (mois gagné, « Noté gagné le ») : une note réenregistrée sur un gain ne la déplace pas.
-  const stamp = draft.outcome === "gagne" && form.fields.outcome === "gagne" ? {} : { outcome_updated_at: now };
-  const { error } = await supabase
-    .from("offer_drafts")
-    .update({ ...form.fields, ...stamp, ...milestones })
-    .eq("id", draftId);
-  if (error) return { error: "Enregistrement impossible." };
-  // Gagné ou perdu : plus aucune relance proposée ne reste à envoyer (relecture du lot « ce qui manque », bloquant 1).
-  if (form.fields.outcome === "gagne" || form.fields.outcome === "perdu") await ecarterRelancesAValider(supabase, draftId);
-  const members = draft.contact_id
-    ? await supabase
-        .from("offer_drafts")
-        .update({ outcome: form.fields.outcome, outcome_note: form.fields.outcome_note, ...stamp, ...milestones })
-        .eq("contact_id", draft.contact_id)
-        .eq("group_member", true)
-        .eq("status", "envoye")
-    : null;
+  const r = await noterLeSuivi(supabase, draftId, form.fields);
+  if ("error" in r) return { error: r.error };
   revalidatePath("/suivi");
   revalidatePath("/statistiques");
   revalidatePath("/");
-  if (members?.error) return { error: "Enregistré pour l'entreprise signataire, mais pas pour les autres entreprises du message commun." };
+  if (r.membresEnErreur) return { error: "Enregistré pour l'entreprise signataire, mais pas pour les autres entreprises du message commun." };
   // Hors de tout try : redirect lève une exception que Next transforme en navigation.
-  if (form.fields.outcome === "gagne" && draft.outcome !== "gagne") redirect(`/gagne/envoi/${draftId}`);
+  if (form.fields.outcome === "gagne" && r.avant !== "gagne") redirect(`/gagne/envoi/${draftId}`);
   return { message: "Enregistré." };
 }
 

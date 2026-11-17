@@ -53,7 +53,8 @@ test("pas signée, ou sans lecture : pas de carte « Début des travaux »", () 
 
 test("la page du chantier et la page de la lettre lisent le début de la lettre signée (lireDebutDeLEnvoi) et le passent à « Sa réponse »", () => {
   const chantier = readFileSync("src/app/(app)/(plein-ecran)/chantiers/[id]/page.tsx", "utf8");
-  assert.match(chantier, /b\.kind === "prise_de_contact" && b\.status === "envoye" && !b\.group_member && b\.outcome === "gagne"/);
+  // Une seule règle, celle de l'écriture et des Délais (porteLeDebutDesTravaux : partie ou déposée, gagnée, pas un membre).
+  assert.match(chantier, /b\.kind === "prise_de_contact" && porteLeDebutDesTravaux\(b\)/);
   assert.match(chantier, /<LaLettre [^\n]*debuts=\{debuts\} \/>/);
   const laLettre = readFileSync("src/app/(app)/(plein-ecran)/chantiers/[id]/la-lettre.tsx", "utf8");
   assert.equal((laLettre.match(/debut=\{debut\}/g) ?? []).length, 2, "les deux « Sa réponse » de la carte");

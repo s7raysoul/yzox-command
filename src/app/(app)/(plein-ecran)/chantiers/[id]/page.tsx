@@ -33,6 +33,7 @@ import { nomCourt } from "@/companies/nom-court";
 import { formatCount } from "@/estimates/numbers";
 import { longDate, longDateTime, relativeDateTime, shortDate, todayZurich } from "@/lib/format";
 import { lireDebutDeLEnvoi } from "@/offers/debut-envoi";
+import { porteLeDebutDesTravaux } from "@/offers/envoi-gagne";
 import type { DebutVu } from "@/app/(app)/_outils/debut-travaux";
 import { originHref } from "@/lib/origins";
 import { officialReference, vaudFaoNumber } from "@/lib/references";
@@ -229,7 +230,7 @@ export default async function ChantierPage({ params, searchParams }: Params) {
   const debuts = new Map<string, DebutVu>();
   await Promise.all(
     fiche.brouillons
-      .filter((b) => b.kind === "prise_de_contact" && b.status === "envoye" && !b.group_member && b.outcome === "gagne")
+      .filter((b) => b.kind === "prise_de_contact" && porteLeDebutDesTravaux(b))
       .map(async (b) => {
         const vu = await lireDebutDeLEnvoi(supabase, b.id, todayZurich()).catch(() => null);
         if (vu) debuts.set(b.id, vu);

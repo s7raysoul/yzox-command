@@ -661,12 +661,12 @@ export function offreGardeeGeste(row: GestureRow, kept: PlanKept, ctx: Context):
     // coupe se fait une seule fois, entre deux mots.
     title: `${OFFRE_PREFIX}${displayHeading(kept.project, { max: Math.min(60, TITLE_MAX - OFFRE_PREFIX.length) })}`,
     shortLabel: UNIT_LABELS.offreGardee[0],
-    detail: started ? `Gardé au tri ${decided}. Brouillon commencé, à compléter.` : `Gardé au tri ${decided}.`,
+    detail: started ? `Gardé au tri ${decided}. Offre commencée, à compléter.` : `Gardé au tri ${decided}.`,
     due: deadline ? fenetre(deadline, "Délai d'offre") : row.due_on ? fenetre(row.due_on, "Délai d'offre") : null,
     eventAt: row.event_at,
     companies: companyRefs(kept.company_ids, ctx),
     primary: started
-      ? { label: "Ouvrir le brouillon", href: `${href}/offre/${started.company_id}?depuis=accueil` }
+      ? { label: "Ouvrir l'offre", href: `${href}/offre/${started.company_id}?depuis=accueil` }
       : { label: "Préparer l'offre", href: `${href}?depuis=accueil#offres` },
     tone: toneOf(deadline ?? row.due_on, ctx.today),
   };
@@ -717,7 +717,7 @@ export function feuilleGeste(
     ...base("mise_en_route", "mise_en_route"),
     title: clip(one ? `Remplissez la fiche ${ofName(one.name)}` : `Remplissez la feuille des ${incomplete.length} entreprises`, TITLE_MAX),
     shortLabel: "la feuille des entreprises à remplir",
-    detail: holes > 0 ? phraseFeuille(holes, counts.profile_holes_drafts) : `Il manque ${manquesTexte(manques)} : vos lettres auraient des trous.`,
+    detail: holes > 0 ? phraseFeuille(holes, counts.profile_holes_drafts) : `Il manque ${manquesTexte(manques)} : vos lettres auraient des passages à compléter.`,
     companies: companyRefs(
       incomplete.map((i) => i.company.id),
       ctx,
@@ -855,7 +855,7 @@ export function brouillonsGeste(count: number): Geste | null {
     ...base("brouillons", "brouillons"),
     title: `Relisez ${lettres} à partir`,
     shortLabel: lettres,
-    detail: "Aucun trou.",
+    detail: "Rien à compléter.",
     primary: { label: "Relire", href: "/a-valider?vue=lettres" },
   };
 }

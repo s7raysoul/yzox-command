@@ -3,12 +3,13 @@ import type { Database } from "@/lib/database.types";
 import { projectHeading } from "@/lib/format";
 import { lienPrevenirLeClient } from "@/quotes/prevenir-client";
 import { startChoices } from "@/today/rules";
+import { porteLeDebutDesTravaux } from "./envoi-gagne";
 import type { DebutVu, Prevenu } from "@/app/(app)/_outils/debut-travaux";
 
 // Le début des travaux d'une lettre signée ou d'une offre gagnée, sans devis (le dernier manque de la nouvelle interface :
 // l'ancienne page /gagne/envoi/… le posait seule). Mêmes règles que l'ancienne page (gagne/[kind]/[id]/page.tsx, envoiWin) et
-// que l'écriture (today/debut-travaux.ts, ecrireDebut « envoi ») : seule la ligne de l'entreprise signataire d'un envoi parti
-// (status « envoye », pas un membre d'une lettre commune), gagnée, porte la date. « Prévenir le client » : le même e-mail, au
+// que l'écriture (today/debut-travaux.ts, ecrireDebut « envoi ») : seule la ligne de l'entreprise signataire d'un envoi parti ou
+// déposé (porteLeDebutDesTravaux : une offre déposée sur simap compte), pas un membre d'une lettre commune, gagnée, porte la date. « Prévenir le client » : le même e-mail, au
 // même destinataire que l'ancienne page (le destinataire du message commun de la lettre, sinon celui de la lettre ou de
 // l'offre), le même titre (le chantier, sinon « Projet ») et la même signature (le signataire de l'entreprise, sinon son nom).
 
@@ -42,27 +43,11 @@ export function prevenuDeLEnvoi(d: Pick<EnvoiPourLeDebut, "kind" | "recipient_ki
 }
 
 /**
- * Une offre déposée et gagnée sans être partie par l'application (déposée sur simap) porte-t-elle la date ? Pas encore :
- * l'écriture (ecrireDebut) et les Délais ne lisent qu'un envoi parti. Le développeur les élargit (branche
- * debut-travaux-serveur) ; quand elles le liront, ce réglage passe à true (et la condition suit le champ qu'elles lisent).
+ * La carte « Début des travaux » d'un envoi gagné, ou null quand il ne porte pas la date (pas gagné, ni parti ni déposé, membre
+ * d'une lettre commune : porteLeDebutDesTravaux, la règle de l'écriture et des Délais).
  */
-export const OFFRES_DEPOSEES_PORTENT_LE_DEBUT = false;
-
-/**
- * La ligne porte-t-elle le début des travaux ? Gagnée, l'entreprise signataire (pas un membre d'une lettre commune), et partie
- * (status « envoye ») ; une offre déposée aussi, quand le serveur l'accepte (OFFRES_DEPOSEES_PORTENT_LE_DEBUT).
- */
-export function porteLeDebut(
-  d: Pick<EnvoiPourLeDebut, "kind" | "status" | "depose_le" | "group_member" | "outcome">,
-  deposees = OFFRES_DEPOSEES_PORTENT_LE_DEBUT,
-): boolean {
-  if (d.group_member || d.outcome !== "gagne") return false;
-  return d.status === "envoye" || (deposees && d.kind === "offre" && Boolean(d.depose_le));
-}
-
-/** La carte « Début des travaux » d'un envoi gagné, ou null quand il ne porte pas la date (porteLeDebut). */
-export function debutVuDeLEnvoi(d: EnvoiPourLeDebut | null, aujourdhui: string, deposees = OFFRES_DEPOSEES_PORTENT_LE_DEBUT): DebutVu | null {
-  if (!d?.companies || !porteLeDebut(d, deposees)) return null;
+export function debutVuDeLEnvoi(d: EnvoiPourLeDebut | null, aujourdhui: string): DebutVu | null {
+  if (!d?.companies || !porteLeDebutDesTravaux(d)) return null;
   const email = d.project_contacts?.recipient_email?.trim() || d.recipient_email?.trim() || null;
   const prevenir = d.works_start_on
     ? lienPrevenirLeClient(email, { titre: projectHeading(d.projects, "Projet"), debut: d.works_start_on, aujourdhui, entreprise: d.companies })

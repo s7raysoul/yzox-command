@@ -90,7 +90,11 @@ function fauxClient(o: { lettre?: Ligne | null; relances?: Ligne[]; rpc?: (nom: 
   const appels: { nom: string; args: Ligne }[] = [];
   const client = {
     appels,
-    rpc: async (nom: string, args: Ligne) => (appels.push({ nom, args }), o.rpc ? o.rpc(nom, args) : { data: null, error: null }),
+    // tri_decision_de (le chantier écarté ?) : jamais noté dans les appels ; « ecarter » si la lettre d'essai le demande.
+    rpc: async (nom: string, args: Ligne) =>
+      nom === "tri_decision_de"
+        ? { data: o.lettre?.ecarte ? [{ decision: "ecarter" }] : [], error: null }
+        : (appels.push({ nom, args }), o.rpc ? o.rpc(nom, args) : { data: null, error: null }),
     from(table: string) {
       const filtres: ((l: Ligne) => boolean)[] = [];
       let tri: { c: string; asc: boolean } | null = null;

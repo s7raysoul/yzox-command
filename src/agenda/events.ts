@@ -1,3 +1,4 @@
+import { FILTRE_PARTI_OU_DEPOSE } from "@/offers/envoi-gagne";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { addDays } from "@/documents/status";
 import { docTypeShort } from "@/documents/types";
@@ -183,8 +184,9 @@ export async function buildAgendaEvents(
       .limit(500),
     client
       .from("offer_drafts")
-      .select("id, project_id, company_id, works_start_on, projects(title, description, nature, project_analyses(summary)), companies(name), project_contacts(company_ids)")
-      .eq("status", "envoye")
+      .select("id, kind, project_id, company_id, works_start_on, projects(title, description, nature, project_analyses(summary)), companies(name), project_contacts(company_ids)")
+      // Parti ou déposé (une offre remise sur simap) : la règle « envoi gagné » de l'écriture (porteLeDebutDesTravaux).
+      .or(FILTRE_PARTI_OU_DEPOSE)
       .eq("group_member", false)
       .eq("outcome", "gagne")
       .gte("works_start_on", from)
@@ -439,7 +441,8 @@ export async function buildAgendaEvents(
       detail: d.companies?.name ?? undefined,
       mandatory: false,
       projectId: d.project_id,
-      href: `/gagne/envoi/${d.id}`,
+      // Une offre : sa page dans la nouvelle interface (l'ancienne page refuse une offre déposée jamais partie).
+      href: d.kind === "offre" ? `/chantiers/${d.project_id}/offre/${d.company_id}` : `/gagne/envoi/${d.id}`,
       companyIds: [d.company_id],
       // Envoi d'un message commun : gagné pour toutes ses entreprises, comme au Suivi (règle « envoi »).
       ...(d.project_contacts && { pourEntreprises: d.project_contacts.company_ids }),

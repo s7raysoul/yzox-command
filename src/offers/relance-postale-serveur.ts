@@ -3,6 +3,7 @@ import type { Database, Tables } from "@/lib/database.types";
 import { avecLaCivilite, formulesAuDepart } from "@/contacts/mise-en-page";
 import { todayZurich } from "@/lib/format";
 import { CROCHET_ESSAI, refusDesCrochets } from "./crochets";
+import { chantierEcartePour, relanceTerminee, suiviTermine } from "@/followups/send";
 import { crochetsDuTexte, estMarqueEssai } from "./holes";
 import { dateDeDepart, lireDeparts } from "./depart";
 import type { LettreAImprimer, SocieteDeLaLettre } from "./courrier-pdf";
@@ -102,13 +103,16 @@ async function refusDe(supabase: Client, e: Erreur, relanceId: string, siPostee:
 export async function preparerDeuxiemeLettre(supabase: Client, draftId: string, maintenant = new Date()): Promise<{ id: string; rang: number; libelle: string } | { error: string }> {
   const { data: d, error } = await supabase
     .from("offer_drafts")
-    .select("kind, status, sent_via, sent_at, content, projects(commune)")
+    .select("kind, status, sent_via, sent_at, outcome, project_id, company_id, content, projects(commune)")
     .eq("id", draftId)
     .maybeSingle();
   if (error) return { error: "Lecture de la lettre impossible : réessayez." };
   if (!d) return { error: "Lettre introuvable : rechargez la page." };
   // La même règle que la base (relance_postale_preparer) : partie, et partie par la poste (sent_via).
   if (d.kind !== "prise_de_contact" || d.status !== "envoye" || d.sent_via !== "courrier") return { error: PAS_PARTIE_PAR_LA_POSTE };
+  // Une deuxième lettre pose une date de relance : pas sur un chantier signé, perdu ou écarté pour l'entreprise.
+  const termine = await suiviTermine(supabase, d);
+  if (termine) return { error: termine };
   const lettre = (d.content as { cover_letter?: unknown } | null)?.cover_letter;
   // « Nous vous avons écrit le … » : la date de la DERNIÈRE lettre partie — la dernière relance postée (sa date_lettre), sinon
   // la première lettre (depart_date_lettre, le jour de son impression ; avant ce code, le jour de son départ).
@@ -200,6 +204,13 @@ export async function modifierRelancePostale(supabase: Client, relanceId: string
 /** « Oui, postée » (geste du patron) : fige la date de la lettre et pose la prochaine relance (la date choisie, ou la règle). */
 export async function relancePostee(supabase: Client, relanceId: string, prochaine: string | null): Promise<{ posteeLe: string; prochaineRelanceLe: string | null } | { error: string }> {
   if (prochaine !== null && !/^\d{4}-\d{2}-\d{2}$/.test(prochaine)) return { error: "Date de relance invalide." };
+  // « Oui, postée » : signée ou perdue, la base la refuse (elle est annulée). Écarté pour l'entreprise après l'impression : elle
+  // est partie, elle se note postée, mais sans prochaine relance (effacée sur la lettre juste après).
+  const { data: sa } = await supabase.from("relances_postales").select("offer_drafts(id, outcome, project_id, company_id)").eq("id", relanceId).maybeSingle();
+  const lettre = (sa as { offer_drafts?: { id: string; outcome: string | null; project_id: string; company_id: string } | null } | null)?.offer_drafts;
+  const terminee = relanceTerminee(lettre);
+  if (terminee) return { error: terminee };
+  const ecarte = lettre ? await chantierEcartePour(supabase, lettre.project_id, lettre.company_id) : false;
   // La garde d'essai (pas une règle du patron) : une relance qui porte la marque [Essai], dans son texte, son destinataire ou
   // l'entreprise qui signe, n'est jamais dite postée.
   const { data: lue } = await supabase
@@ -214,6 +225,12 @@ export async function relancePostee(supabase: Client, relanceId: string, prochai
   const { data, error } = await supabase.rpc("relance_postale_postee", { p_relance: relanceId, p_prochaine: prochaine ?? undefined });
   const r = data as { postee_le?: string; prochaine_relance_le?: string | null } | null;
   if (error || !r?.postee_le) return { error: error?.code === "22023" ? "Choisissez une date de relance entre demain et dans 180 jours." : await refusDe(supabase, error, relanceId, DEJA_POSTEE, IMPOSSIBLE, true) };
+  if (ecarte && lettre) {
+    // La base pose toujours une prochaine relance sur la lettre : sur un chantier écarté, il n'y en a plus à prévoir.
+    const { error: efface } = await supabase.from("offer_drafts").update({ next_action_on: null }).eq("id", lettre.id);
+    if (efface) console.error("Prochaine relance non effacée (chantier écarté)", { code: efface.code ?? null });
+    return { posteeLe: r.postee_le, prochaineRelanceLe: null };
+  }
   return { posteeLe: r.postee_le, prochaineRelanceLe: r.prochaine_relance_le ?? null };
 }
 
