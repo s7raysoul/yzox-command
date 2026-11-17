@@ -7,8 +7,9 @@ import { createContext, useCallback, useContext, useEffect, useId, useMemo, useR
 import { Dialog } from "@/components/ui/dialog";
 import { Meta, MetaItem } from "@/components/ui/meta";
 import { Tag } from "@/components/ui/tag";
-import { LIEN_TOUTES, gesteTrouve } from "@/companies/choix";
-import { formatCount } from "@/estimates/numbers";
+import { gesteTrouve } from "@/companies/choix";
+import { adresseCommune } from "@/chantiers/commune";
+import { adresseChercher } from "../(coque)/chercher/resultats";
 import { shortDate } from "@/lib/format";
 import { communePlace } from "@/map/territory";
 import { useEntreprise } from "./entreprise-choix";
@@ -62,6 +63,8 @@ export function PaletteProvider({ children }: { children: React.ReactNode }) {
       texte = null;
     }
     if (texte === null) return;
+    // Retour sur l'écran Chercher (lot 7a) : il montre lui-même ses résultats, la palette ne se rouvre pas par-dessus.
+    if (pathname === "/chercher") return;
     // Après le rendu de la page retrouvée (jamais pendant l'effet lui-même).
     const t = setTimeout(() => openPalette(texte), 0);
     return () => clearTimeout(t);
@@ -127,26 +130,29 @@ type Option =
   // Geste du choix d'entreprise de l'appareil (pas un lien) : entrepriseId null, « toutes les entreprises ».
   | { id: string; kind: "entreprise"; entrepriseId: string | null; label: string };
 
-// Au-delà de 8 projets trouvés, la liste complète prend le relais (« Voir tous les projets »).
+// Au-delà de 8 projets trouvés, la liste complète prend le relais (« Voir tous les résultats », écran Chercher).
 const PROJECT_LIMIT = 8;
 const NO_RESULTS: SearchResults = { projects: [], communes: [], quotes: [] };
 
-/** Liste de Projets sur la même recherche, vue « Tous » : les mêmes projets que la palette, et les suivants. La recherche est
- *  globale : avec une entreprise choisie, le lien montre toutes les entreprises (entreprise=toutes), comme la palette. */
-function allProjectsHref(term: string, toutes: boolean) {
-  return `/projets?${new URLSearchParams({ q: term, vue: "tous", ...(toutes && { entreprise: LIEN_TOUTES }) }).toString()}`;
+/** Tous les résultats de la même recherche : l'écran Chercher (lot 7a), qui remplace l'ancienne liste de Projets. */
+function allProjectsHref(term: string) {
+  return adresseChercher(term);
 }
 
-/** « Lancy, GE : 36 chantiers, dont 27 pertinents » (espace insécable avant « : ») ; « Carouge (GE) » s'écrit « Carouge, GE ». */
+/**
+ * « Lancy, GE » ; « Carouge (GE) » s'écrit « Carouge, GE ». Sans nombre : la commune mène à l'écran Chercher, qui ne montre que
+ * les chantiers qu'il trouve (un nombre lu ailleurs le contredirait).
+ */
 function communeLine(c: CommuneHit) {
-  const plural = (count: number, word: string) => `${formatCount(count)} ${word}${count > 1 ? "s" : ""}`;
-  return `${communePlace(c.commune, c.canton)}\u00a0: ${plural(c.projects, "chantier")}${c.relevant > 0 ? `, dont ${plural(c.relevant, "pertinent")}` : ""}`;
+  return communePlace(c.commune, c.canton);
 }
 
-/** Liste de Projets d'une commune, avec son canton : deux communes du même nom (Cressier NE et FR) ne s'y mêlent pas, et la
- *  liste compte ce que la ligne annonce (toutes les entreprises, comme la recherche). */
-function communeHref(c: CommuneHit, toutes: boolean) {
-  return `/projets?${new URLSearchParams({ commune: c.commune, canton: c.canton, vue: "tous", ...(toutes && { entreprise: LIEN_TOUTES }) }).toString()}`;
+/**
+ * Une commune : la liste de ses chantiers dans Chantiers, avec son canton (Cressier NE n'est pas Cressier FR), et son total
+ * (lot 7a, chantiers_page p_commune p_canton).
+ */
+function communeHref(c: CommuneHit) {
+  return adresseCommune(c.commune, c.canton);
 }
 
 /** Texte comparable : minuscules, sans accents. */
@@ -204,13 +210,13 @@ function PaletteBody({ onDone, depart = "" }: { onDone: () => void; depart?: str
     ...pages.map((page) => ({ id: `${baseId}-p-${page.href}`, href: page.href, kind: "page" as const, page })),
     ...communes.map((commune) => ({
       id: `${baseId}-c-${commune.canton}-${commune.commune}`,
-      href: communeHref(commune, Boolean(choix)),
+      href: communeHref(commune),
       kind: "commune" as const,
       commune,
     })),
     ...quotes.map((quote) => ({ id: `${baseId}-d-${quote.id}`, href: lienDuDevis(quote.id, "recherche"), kind: "quote" as const, quote })),
     ...projects.map((project) => ({ id: `${baseId}-r-${project.id}`, href: `/chantiers/${project.id}?depuis=recherche`, kind: "project" as const, project })),
-    ...(showAllProjects ? [{ id: `${baseId}-all`, href: allProjectsHref(term, Boolean(choix)), kind: "all-projects" as const }] : []),
+    ...(showAllProjects ? [{ id: `${baseId}-all`, href: allProjectsHref(term), kind: "all-projects" as const }] : []),
     // En dernier, après les résultats : changer le filtre de tout l'appareil n'est jamais l'effet d'Entrée sur une recherche.
     ...choixEntreprise.map(({ entrepriseId, label }) => ({ id: `${baseId}-e-${entrepriseId ?? "toutes"}`, kind: "entreprise" as const, entrepriseId, label })),
   ];
@@ -312,7 +318,7 @@ function PaletteBody({ onDone, depart = "" }: { onDone: () => void; depart?: str
           aria-controls={listId}
           aria-autocomplete="list"
           aria-activedescendant={options[current]?.id}
-          aria-label="Rechercher une page, un projet, une commune ou un devis"
+          aria-label="Rechercher une page, un chantier, une commune ou un devis"
           placeholder="Projet, commune, n° de dossier ou de devis"
           autoComplete="off"
           spellCheck={false}
@@ -390,7 +396,7 @@ function PaletteBody({ onDone, depart = "" }: { onDone: () => void; depart?: str
             })}
             {projectOptions.length === 0 && (
               <p className="px-3 py-3 text-small text-muted" role="status">
-                {searching ? "Recherche en cours…" : failed ? "La recherche n'a pas abouti. Réessayez dans un instant." : `Aucun projet ne correspond à « ${term} ».`}
+                {searching ? "Recherche en cours…" : failed ? "La recherche n'a pas abouti. Réessayez dans un instant." : `Aucun chantier ne correspond à «\u00a0${term}\u00a0».`}
               </p>
             )}
             {allProjectsOption && (
@@ -401,7 +407,7 @@ function PaletteBody({ onDone, depart = "" }: { onDone: () => void; depart?: str
                 onPick={onDone}
               >
                 <LayoutList className="text-muted" aria-hidden />
-                <span className="min-w-0 flex-1 truncate">Voir tous les projets</span>
+                <span className="min-w-0 flex-1 truncate">Voir tous les résultats</span>
               </OptionRow>
             )}
           </Group>

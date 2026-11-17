@@ -4,6 +4,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Fragment } from "react";
 import { notFound } from "next/navigation";
+import { retourCommune } from "@/chantiers/commune";
 import { jourMois, majuscule, manquesEnClair, montantProvisoire, nomClient, titreAffiche } from "@/chantiers/aujourdhui";
 import { formatChf } from "@/offers/outcomes";
 import {
@@ -83,7 +84,15 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 }
 
 /** D'où l'on vient : Aujourd'hui, une liste de Chantiers (« chantiers:garde »), un autre écran ; sinon la liste de son étape. */
-function retourDe(depuis: string | null, ligne: LigneChantier | null, lien: string | null = null): { href: string; label: string; arriere?: boolean; marque?: string } {
+function retourDe(
+  depuis: string | null,
+  ligne: LigneChantier | null,
+  lien: string | null = null,
+  lieu: { commune: string | null; canton: string | null } | null = null,
+): { href: string; label: string; arriere?: boolean; marque?: string } {
+  // Lot 7a : venu de la liste d'une commune, le retour y ramène, même sans historique (nouvel onglet).
+  const commune = retourCommune(depuis, lieu, lien);
+  if (commune) return commune;
   if (depuis === "accueil") return { href: "/", label: "Aujourd'hui", arriere: true };
   // Venu d'un résultat de la recherche (ouverte par-dessus n'importe quelle page) : revenir en arrière, aux résultats.
   if (depuis === "recherche") return { href: "/chercher", label: "la recherche", arriere: true, marque: "recherche:retour" /* clé lue par la palette (shell/command-palette.tsx, CLE_RETOUR) */ };
@@ -223,7 +232,7 @@ export default async function ChantierPage({ params, searchParams }: Params) {
     const n = noms(ids);
     return n.length <= 1 ? (n[0] ?? "") : `${n.slice(0, -1).join(", ")} et ${n[n.length - 1]}`;
   };
-  const retour = retourDe(depuis, ligne, lien);
+  const retour = retourDe(depuis, ligne, lien, fiche.projet);
   const offre = projet.kind === "appel_offres";
   const decision: DecisionLue = decisionVue
     ? { decision: decisionVue.decision, raison: decisionVue.reason, jusqua: decisionVue.snooze_until, permis: decisionVue.snooze_until_permit }
