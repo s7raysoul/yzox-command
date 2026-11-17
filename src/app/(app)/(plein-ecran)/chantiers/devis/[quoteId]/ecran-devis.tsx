@@ -484,6 +484,8 @@ export function EcranDevis({
     }
     if (postes.every((p) => p.option)) return montrer(postes.length === 0 ? "Ce devis n'a encore aucun poste : ajoutez-en un avant de l'envoyer." : "Ce devis n'a que des options : ajoutez au moins un poste au devis de base avant de l'envoyer.");
     apresEnregistrement(() => {
+      // Tout enregistré : la page relit ce que le serveur décide d'après le contenu (« corrigé » : renvoiCorrige).
+      router.refresh();
       if (premierSansPrix(postes)) return setPanneau("prix");
       demarrer(async () => {
         // La proposition relue dans la base à ce moment-là (proposerLEnvoi) : montant, destinataire et date du moment.

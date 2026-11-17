@@ -96,7 +96,12 @@ test("renvoi d'un devis corrigé : le formulaire de l'e-mail montre « notre dev
   assert.ok("message" in premier);
   assert.doesNotMatch(premier.message, /corrigé/);
   const envoi = readFileSync(fileURLToPath(new URL("./envoi.tsx", import.meta.url)), "utf8");
-  assert.match(envoi, /const corrige = \(\) => estUnRenvoiCorrige\(\{ sent_at: devis\.sentAt, sent_version: devis\.sentVersion, version: version\(\) \}\);/);
+  // Une seule règle, celle du serveur (contenu comparé au dernier envoi) : devis.renvoiCorrige, figé à la création du lien ;
+  // le lien redonné : devis.dernierEnvoiCorrige.
+  assert.match(envoi, /const corrige = \(\) => devis\.renvoiCorrige;/);
+  assert.match(envoi, /texteDuLien\(devis\.numero, total, lien \?\? "", \{ corrige: lienCorrige \?\? corrige\(\) \}\)/);
+  assert.match(envoi, /texteDuLien\(devis\.numero, total, lu\.url, \{ corrige: devis\.dernierEnvoiCorrige \}\)/);
+  assert.doesNotMatch(envoi, /estUnRenvoiCorrige/);
   // Figé à la création du lien (vu au navigateur) : la page relue après l'envoi ne le dit plus « corrigé ».
   assert.match(envoi, /texteDuLien\(devis\.numero, total, lien \?\? "", \{ corrige: lienCorrige \?\? corrige\(\) \}\)/);
   assert.match(envoi, /const etaitCorrige = corrige\(\);\n\s*const r = await auReseau\(\(\) => shareQuoteAction/);

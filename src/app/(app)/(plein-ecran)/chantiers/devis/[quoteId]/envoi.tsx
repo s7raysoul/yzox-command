@@ -17,7 +17,6 @@ import type { Executer } from "./pour-ce-devis";
 import { ApercuReponse, avisAdresse, emailTelQuIlPartira, etatDesReponses, VueQuestion, type EtatDesReponses } from "./reponse-vue";
 import { ChoixDeLaManiere, DateDuDepart, FormulaireEmail, PiedEmail, VueEnSuspens } from "./envoi-vues";
 import { texteDuLien } from "@/quotes/etat-devis";
-import { estUnRenvoiCorrige } from "@/quotes/email";
 import { refusDesCrochets } from "@/offers/crochets";
 import type { DevisServeur, EnvoiServeur } from "./types";
 import { auReseau, SANS_RESEAU_ENVOI } from "@/lib/au-reseau";
@@ -217,9 +216,10 @@ export function PanneauEnvoi({
 
   if (vue === "lien") {
     // Renvoi d'un devis corrigé (décision du patron) : « voici notre devis corrigé », comme l'e-mail proposé par le serveur.
-    // Lu au moment de créer le lien (vu au navigateur) : une fois le lien créé, la page relue dit « envoyé » cette version,
-    // et le texte à partager perdait « corrigé » juste quand il sert.
-    const corrige = () => estUnRenvoiCorrige({ sent_at: devis.sentAt, sent_version: devis.sentVersion, version: version() });
+    // Une seule règle, celle du serveur : le contenu comparé au dernier envoi (devis.renvoiCorrige, renvoi-corrige.ts), relu
+    // à l'ouverture de l'envoi. Figé au moment de créer le lien (vu au navigateur) : une fois le lien créé, la page relue dit
+    // « envoyé » cette version, et le texte à partager perdait « corrigé » juste quand il sert.
+    const corrige = () => devis.renvoiCorrige;
     const texte = texteDuLien(devis.numero, total, lien ?? "", { corrige: lienCorrige ?? corrige() });
     return (
       <Panneau ouvert={ouvert} onFermer={fermer} verrouille={enCours} titre={lien ? "Le lien est prêt" : "Par un lien à partager"} intro={lien ? `Envoyez-le à ${qui} comme vous voulez. Il y lira le devis, pourra poser une question et le signer au doigt.` : undefined}>
@@ -389,9 +389,8 @@ export function PanneauRedonnerLien({ ouvert, onFermer, devis, total }: { ouvert
             {lu.error}
           </p>
         )}
-        {/* Place réservée : le serveur dira si le lien redonné est celui d'un devis corrigé (texteDuLien(…, { corrige })) ;
-            d'ici là, le texte ne le devine pas. */}
-        {lu?.url && <PartagerLeLien lien={lu.url} texte={texteDuLien(devis.numero, total, lu.url)} />}
+        {/* Le lien redonné redit « corrigé » si le dernier envoi était celui d'une version corrigée (dernierEnvoiCorrige). */}
+        {lu?.url && <PartagerLeLien lien={lu.url} texte={texteDuLien(devis.numero, total, lu.url, { corrige: devis.dernierEnvoiCorrige })} />}
       </div>
     </Panneau>
   );
