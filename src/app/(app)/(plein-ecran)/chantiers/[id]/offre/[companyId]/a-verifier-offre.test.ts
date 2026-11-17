@@ -13,3 +13,9 @@ test("offre : « À vérifier » avec les notes encore vraies, là où l'on reli
   assert.match(page, /aVerifier: contenu\s*\?\s*notesEncoreVraies\(\[\.\.\.contenu\.internal_notes, \.\.\.contenu\.missing_info\]/);
   assert.match(ecran, /<AVerifier\s+notes=\{d\.aVerifier\}\s+carte=\{\{ href: avecRetour\(`\/carte-entreprise\/\$\{d\.companyId\}`/);
 });
+
+test("offre : les renseignements du soumissionnaire qui manquent, et la fiche pour ce que la carte n'a pas", () => {
+  assert.match(page, /soumissionnaire: manquesDuSoumissionnaire\(company\)/);
+  assert.match(ecran, /<RenseignementsDuSoumissionnaire d=\{d\} \/>/);
+  assert.match(ecran, /avecRetour\(`\/entreprises\/\$\{d\.companyId\}`, retour\)/);
+});

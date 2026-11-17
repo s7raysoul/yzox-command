@@ -30,6 +30,7 @@ import { basculerPiece, changementsDeLOffre } from "./changements";
 import type { Connu } from "@/lettres/passages";
 import { avecRetour } from "@/lettres/retour";
 import { AVerifier } from "@/app/(app)/_lettres/a-verifier";
+import { texteSoumissionnaire } from "@/offers/bidder";
 import { AjouterReference } from "@/app/(app)/_offre/ajouter-reference";
 import { AjouterUneSerie } from "@/app/(app)/_offre/ajouter-serie";
 import { CarteCtx, PanneauTrou, Paragraphes } from "../../lettre/[companyId]/ecran-lettre";
@@ -101,6 +102,8 @@ export type DonneesOffre = {
   trous: Trou[];
   /** Les notes de l'analyse encore vraies (notesEncoreVraies) : « À vérifier », pour le patron ; elles ne partent jamais. */
   aVerifier: string[];
+  /** Ce que le Word laisserait vide dans les renseignements du soumissionnaire, par endroit où cela se complète. */
+  soumissionnaire: { carte: string[]; fiche: string[] };
   valeursFiche: { signatory_name: string | null; phone: string | null; email: string | null; base_locality: string | null };
   connu: Connu;
   questions: string[];
@@ -826,10 +829,32 @@ function CartePieces({ d }: { d: DonneesOffre }) {
         )}
       </div>
       <AjouterReference companyId={d.companyId} nom={d.entreprise.court} />
+      <RenseignementsDuSoumissionnaire d={d} />
       <Link href={avecRetour(`/carte-entreprise/${d.companyId}`, `/chantiers/${d.projectId}/offre/${d.companyId}`)} className="flex min-h-12 items-center px-[18px] text-courant font-bold text-action-texte hover:underline">
         {`La carte ${deNom(d.entreprise.court)}`}
       </Link>
     </Carte>
+  );
+}
+
+/**
+ * Les renseignements du soumissionnaire (la page du Word) : ce qui y resterait « [à compléter] », dit en une ligne, et où le
+ * compléter (la carte de l'entreprise, ou sa fiche pour le reste). Rien ne manque : rien.
+ */
+function RenseignementsDuSoumissionnaire({ d }: { d: DonneesOffre }) {
+  const texte = texteSoumissionnaire(d.soumissionnaire, deNom(d.entreprise.court));
+  if (!texte) return null;
+  const retour = `/chantiers/${d.projectId}/offre/${d.companyId}`;
+  return (
+    <div className="border-t border-filet px-[18px] pt-2.5 pb-1">
+      <p className="text-courant font-bold">Renseignements du soumissionnaire</p>
+      <p className="text-second text-encre-2">{texte}</p>
+      {d.soumissionnaire.fiche.length > 0 && (
+        <Link href={avecRetour(`/entreprises/${d.companyId}`, retour)} className="inline-flex min-h-12 items-center text-courant font-bold text-action-texte hover:underline">
+          {`Compléter la fiche ${deNom(d.entreprise.court)}`}
+        </Link>
+      )}
+    </div>
   );
 }
 
