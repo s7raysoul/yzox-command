@@ -51,7 +51,7 @@ select p.id, '[Essai]', 'petit', '[{"cfc": "9981", "confidence": "haute"}]'::jso
 -- 1. R1 : A et C (hors métier, score 0) reportées au 14.11 quand on lit le 16.11 (aujourd'hui moins
 -- deux jours, à Zurich) ; D reportée dans cinq jours ; B a gardé. R2 : A reportée au permis, permis délivré.
 insert into public.project_company_triage (project_id, company_id, decision, snooze_until, snooze_until_permit, geste, geste_n, origine, decided_at)
-select x.p::uuid, x.c::uuid, x.d, x.jusqu, x.permis, gen_random_uuid(), 1, 'entreprise', now() - interval '10 days'
+select x.p::uuid, x.c::uuid, x.d, x.jusqu, x.permis, gen_random_uuid(), 1, 'entreprise', ((now() at time zone 'Europe/Zurich') - interval '10 days') at time zone 'Europe/Zurich'
 from (values
   ('00000000-0000-4000-8000-000000009701', '00000000-0000-4000-8000-0000000097a0', 'plus_tard', (now() at time zone 'Europe/Zurich')::date - 2, false),
   ('00000000-0000-4000-8000-000000009701', '00000000-0000-4000-8000-0000000097c0', 'plus_tard', (now() at time zone 'Europe/Zurich')::date - 2, false),

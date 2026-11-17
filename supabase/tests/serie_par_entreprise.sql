@@ -16,7 +16,7 @@ insert into public.companies (id, name, short_name, cfc_codes, cantons, is_activ
   ('00000000-0000-4000-8000-00000000f1b0', '[Essai] Lot B', '[Essai] B', '{9991}', '{VD}', true);
 -- P1 : le scénario du relecteur (A seule) ; P2 : un appel d'offres à deux lots (A et B) ; P3 : un autre chantier.
 insert into public.projects (id, source, source_ref, kind, canton, commune, title, offer_deadline)
-select x.id::uuid, 'simap', '[Essai] série par entreprise ' || x.n, 'appel_offres', 'VD', 'Nyon', '[Essai] série par entreprise ' || x.n, now() + interval '20 days'
+select x.id::uuid, 'simap', '[Essai] série par entreprise ' || x.n, 'appel_offres', 'VD', 'Nyon', '[Essai] série par entreprise ' || x.n, ((now() at time zone 'Europe/Zurich') + interval '20 days') at time zone 'Europe/Zurich'
 from (values ('00000000-0000-4000-8000-00000000f101', '1'), ('00000000-0000-4000-8000-00000000f102', '2'), ('00000000-0000-4000-8000-00000000f103', '3')) x(id, n);
 insert into public.projects (id, source, source_ref, kind, canton, commune, title, inquiry_end) values
   ('00000000-0000-4000-8000-00000000f104', 'vd_camac', '[Essai] destinataire corrigé', 'enquete', 'VD', 'Nyon', '[Essai] destinataire corrigé',
@@ -26,16 +26,16 @@ select p.id, c.id, 'garder', gen_random_uuid(), 'entreprise'
 from public.projects p cross join public.companies c
 where p.source_ref like '[Essai] série par entreprise %' and c.id in ('00000000-0000-4000-8000-00000000f1a0', '00000000-0000-4000-8000-00000000f1b0');
 insert into public.offer_drafts (id, project_id, company_id, kind, status, content, created_at)
-select gen_random_uuid(), p.id, c.id, 'offre', 'brouillon', '{"cover_letter": "[Essai]"}', now() - interval '3 days'
+select gen_random_uuid(), p.id, c.id, 'offre', 'brouillon', '{"cover_letter": "[Essai]"}', ((now() at time zone 'Europe/Zurich') - interval '3 days') at time zone 'Europe/Zurich'
 from public.projects p cross join public.companies c
 where p.source_ref like '[Essai] série par entreprise %' and c.id in ('00000000-0000-4000-8000-00000000f1a0', '00000000-0000-4000-8000-00000000f1b0');
 insert into public.dossier_series (id, project_id, path, name, empreinte, taille, format, lisible, remplissable, deposee_le) values
   ('00000000-0000-4000-8000-0000000fd1a1', '00000000-0000-4000-8000-00000000f101', 'dossier-series/00000000-0000-4000-8000-00000000f101/a/[Essai] A.xlsx',
-   '[Essai] A.xlsx', repeat('a', 64), 1, 'xlsx', true, true, now() - interval '3 days'),
+   '[Essai] A.xlsx', repeat('a', 64), 1, 'xlsx', true, true, ((now() at time zone 'Europe/Zurich') - interval '3 days') at time zone 'Europe/Zurich'),
   ('00000000-0000-4000-8000-0000000fd2a1', '00000000-0000-4000-8000-00000000f102', 'dossier-series/00000000-0000-4000-8000-00000000f102/a/[Essai] lot A.xlsx',
-   '[Essai] lot A.xlsx', repeat('b', 64), 1, 'xlsx', true, true, now() - interval '200 days'),
+   '[Essai] lot A.xlsx', repeat('b', 64), 1, 'xlsx', true, true, ((now() at time zone 'Europe/Zurich') - interval '200 days') at time zone 'Europe/Zurich'),
   ('00000000-0000-4000-8000-0000000fd2b1', '00000000-0000-4000-8000-00000000f102', 'dossier-series/00000000-0000-4000-8000-00000000f102/b/[Essai] lot B.xlsx',
-   '[Essai] lot B.xlsx', repeat('c', 64), 1, 'xlsx', true, true, now() - interval '200 days'),
+   '[Essai] lot B.xlsx', repeat('c', 64), 1, 'xlsx', true, true, ((now() at time zone 'Europe/Zurich') - interval '200 days') at time zone 'Europe/Zurich'),
   ('00000000-0000-4000-8000-0000000fd3a1', '00000000-0000-4000-8000-00000000f103', 'dossier-series/00000000-0000-4000-8000-00000000f103/a/[Essai] autre.xlsx',
    '[Essai] autre.xlsx', repeat('d', 64), 1, 'xlsx', true, true, now());
 insert into public.estimates (id, project_id, company_id, status, file_name, positions, serie_id, source_empreinte, lecture, source) values
@@ -209,7 +209,7 @@ begin
   -- Une lettre créée par un membre avec une date : l'heure de la base.
   insert into public.offer_drafts (project_id, company_id, kind, status, content, destinataire_corrige_le)
   values ('00000000-0000-4000-8000-00000000f104', '00000000-0000-4000-8000-00000000f1b0', 'prise_de_contact', 'brouillon',
-          '{"email_subject": "[Essai]", "email_body": "[Essai]"}', now() + interval '3 days')
+          '{"email_subject": "[Essai]", "email_body": "[Essai]"}', ((now() at time zone 'Europe/Zurich') + interval '3 days') at time zone 'Europe/Zurich')
   returning id into l;
   assert (select destinataire_corrige_le = now() from public.offer_drafts where id = l), 'à la création';
 end;

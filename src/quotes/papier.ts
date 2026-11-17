@@ -62,7 +62,8 @@ export async function noterSigneSurPapier(
     .eq("version", q.version)
     .is("accepted_at", null)
     .select("id");
-  if (error) return { error: phraseDuRefus(error) ?? "Enregistrement impossible. Réessayez." };
+  // 22023 : les phrases de la base pour ce geste (« Le devis n'est pas prêt. », date dans le futur ou avant le devis).
+  if (error) return { error: phraseDuRefus(error) ?? (error.code === "22023" && error.message ? error.message : "Enregistrement impossible. Réessayez.") };
   if (!data?.length) return { error: "Ce devis a changé entre-temps : rechargez la page." };
   return { companyId: q.company_id };
 }

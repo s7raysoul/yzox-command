@@ -114,6 +114,14 @@ export function entreprisesCarte(id: string | null | undefined): string[] | null
   return id ? [id] : null;
 }
 
+/**
+ * Avec « Toutes », un chantier prend la meilleure note parmi les entreprises : presque tous les points sont foncés. La légende
+ * le dit, et dit comment voir la note d'une entreprise. null avec une entreprise choisie.
+ */
+export function noteAvecToutes(toutes: boolean): string | null {
+  return toutes ? "Avec toutes les entreprises, la note est la meilleure des cinq : choisissez une entreprise pour voir la sienne." : null;
+}
+
 /** Graphie la plus fréquente d'un groupe (« Veyrier » plutôt que « veyrier »), puis la première dans l'ordre alphabétique. */
 function plusFrequente(noms: string[]) {
   const n = new Map<string, number>();

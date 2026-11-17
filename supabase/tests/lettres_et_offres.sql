@@ -32,7 +32,7 @@ where created_at = now() and name like '[Essai]%';
 insert into public.projects (id, source, source_ref, kind, canton, commune, title, inquiry_end, offer_deadline)
 select ('00000000-0000-4000-8000-0000000091' || x.n)::uuid, 'vd_camac', '[Essai] carte ' || x.n, x.sorte, 'VD', '[Essai] ' || x.commune, '[Essai] carte ' || x.n,
   case when x.sorte = 'enquete' then (now() at time zone 'Europe/Zurich')::date + x.fin end,
-  case when x.sorte = 'appel_offres' then now() + make_interval(days => x.fin) end
+  case when x.sorte = 'appel_offres' then ((now() at time zone 'Europe/Zurich') + make_interval(days => x.fin)) at time zone 'Europe/Zurich' end
 from (values
   ('01', 'enquete', 5, 'Peseux'), ('02', 'enquete', 10, 'La Chaux-de-Fonds'), ('03', 'enquete', 3, 'Vevey'),
   ('04', 'enquete', 20, 'Bex'), ('05', 'enquete', -2, 'Close'), ('06', 'enquete', 20, 'Relance'),
@@ -51,9 +51,9 @@ insert into public.offer_drafts (id, project_id, company_id, kind, status, conte
 select ('00000000-0000-4000-8000-00000009e1' || x.n)::uuid, ('00000000-0000-4000-8000-0000000091' || x.p)::uuid,
   ('00000000-0000-4000-8000-0000000091' || x.c || '0')::uuid, x.kind, x.status, x.contenu::jsonb, x.canal, x.email,
   case when x.canal = 'courrier' then '[Essai] Bureau' end, case when x.canal = 'courrier' then E'[Essai] Rue 1\n1800 Vevey' end,
-  case when x.status = 'envoye' then now() - interval '10 days' end, x.erreur,
+  case when x.status = 'envoye' then ((now() at time zone 'Europe/Zurich') - interval '10 days') at time zone 'Europe/Zurich' end, x.erreur,
   (now() at time zone 'Europe/Zurich')::date + x.relance, x.outcome, x.groupe,
-  case when x.ouverte then now() - interval '1 day' end
+  case when x.ouverte then ((now() at time zone 'Europe/Zurich') - interval '1 day') at time zone 'Europe/Zurich' end
 from (values
   -- n, chantier, entreprise, sorte, statut, contenu, canal, e-mail, erreur, relance (jours), résultat, groupe, ouverte
   ('01', '01', 'a', 'prise_de_contact', 'brouillon', '{"email_subject": "[Essai] O", "email_body": "[Essai] T [à compléter : x]"}', 'email', null, null, null, null, false, false),
@@ -72,7 +72,7 @@ from (values
   ('22', '22', 'a', 'offre', 'brouillon', '{"cover_letter": "[Essai] Lettre"}', null, null, null, 0, null, false, false),
   ('23', '23', 'a', 'offre', 'envoye', '{"cover_letter": "[Essai] Lettre", "questions": ["[Essai] ?"]}', null, 'essai@example.invalid', null, -1, null, false, false)
 ) as x(n, p, c, kind, status, contenu, canal, email, erreur, relance, outcome, groupe, ouverte);
-update public.offer_drafts set depose_le = now() - interval '1 day', depose_par = 'simap' where id = '00000000-0000-4000-8000-00000009e122';
+update public.offer_drafts set depose_le = ((now() at time zone 'Europe/Zurich') - interval '1 day') at time zone 'Europe/Zurich', depose_par = 'simap' where id = '00000000-0000-4000-8000-00000009e122';
 insert into public.follow_ups (draft_id, reason, status, subject, body) values
   ('00000000-0000-4000-8000-00000009e107', 'sans_reponse', 'a_valider', '[Essai] Relance', '[Essai] Texte');
 -- Le bordereau de Montreux : 3 postes, dont 1 sans prix ; l'attestation d'impôts de A expire avant la remise. Depuis

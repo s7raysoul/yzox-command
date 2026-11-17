@@ -30,7 +30,9 @@ test("l'envoi garde le message sans le lien, la lecture le remet ; le renvoi ref
   const send = readFileSync(join(process.cwd(), "src/quotes/send.ts"), "utf8");
   assert.match(send, /p_text_body: sansLeLien\(p\.text, p\.lien\)/);
   assert.match(send, /p_html_body: sansLeLien\(p\.html, p\.lien\)/);
-  assert.match(send, /text: lien \? avecLeLien\(data\.text_body, lien\) : data\.text_body/);
+  assert.match(send, /return reservationDeLaLigne\(data, lien\);/);
+  const lue = readFileSync(join(process.cwd(), "src/quotes/reservation-lue.ts"), "utf8");
+  assert.match(lue, /text: lien \? avecLeLien\(text_body, lien\) : text_body/);
   assert.match(send, /lien: url,/);
   const reserve = readFileSync(join(process.cwd(), "src/quotes/envoi-reserve.ts"), "utf8");
   const renvoi = reserve.slice(reserve.indexOf("export async function renvoyerEnvoi("));

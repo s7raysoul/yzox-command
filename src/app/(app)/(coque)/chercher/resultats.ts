@@ -102,11 +102,29 @@ export function objetLettre(titre: string): string {
 }
 
 /**
- * Le texte que le champ doit reprendre quand l'adresse change : celui de l'adresse s'il n'est pas le dernier que le champ y a
- * mis (recherche rapide, retour arrière) ; null sinon (l'adresse suit le champ : une frappe plus récente n'est pas écrasée).
+ * Ce que le champ sait de l'adresse : le dernier texte de l'adresse qu'il a vu passer, et les frappes qu'il a envoyées et dont
+ * la réponse n'est pas encore arrivée (dans l'ordre).
  */
-export function texteAReprendre(depart: string, envoye: string): string | null {
-  return texteCherche(depart) === texteCherche(envoye) ? null : depart;
+export type SuiviAdresse = { vu: string; enAttente: string[] };
+
+/**
+ * Quand l'adresse change (texte « depart »), le champ reprend-il ce texte ? null : rien de neuf (même adresse qu'avant).
+ *  - La réponse d'une de ses frappes (même la plus ancienne, arrivée en retard) : jamais ; elle et les frappes d'avant sont
+ *    arrivées, les plus récentes attendent encore.
+ *  - Une adresse venue d'ailleurs (recherche rapide, retour arrière) : seulement si aucune frappe n'est partie depuis ; sinon la
+ *    frappe la plus récente gagne (sa réponse arrive).
+ */
+export function suivreAdresse(suivi: SuiviAdresse, depart: string): { suivi: SuiviAdresse; reprendre: string | null } | null {
+  if (texteCherche(depart) === texteCherche(suivi.vu)) return null;
+  const i = suivi.enAttente.findIndex((t) => texteCherche(t) === texteCherche(depart));
+  if (i >= 0) return { suivi: { vu: depart, enAttente: suivi.enAttente.slice(i + 1) }, reprendre: null };
+  if (suivi.enAttente.length > 0) return { suivi: { vu: depart, enAttente: suivi.enAttente }, reprendre: null };
+  return { suivi: { vu: depart, enAttente: [] }, reprendre: depart };
+}
+
+/** Une frappe part : elle attend sa réponse, après celles déjà parties. */
+export function frappeEnvoyee(suivi: SuiviAdresse, texte: string): SuiviAdresse {
+  return { vu: suivi.vu, enAttente: [...suivi.enAttente, texteCherche(texte)] };
 }
 
 /** Ce qu'une ligne ouvre : son lien et sa flèche ensemble ; sans lien (devis illisible, entreprise inconnue), ni l'un ni l'autre. */

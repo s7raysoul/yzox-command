@@ -45,7 +45,7 @@ insert into public.project_analyses (project_id, summary, size, trades, model)
 select p.id, '[Essai]', 'petit', '[{"cfc": "9981", "confidence": "haute"}]'::jsonb, '[Essai]' from public.projects p where p.source_ref like '[Essai] %';
 -- A reportée à hier sur F1 et O1 ; A reportée au permis sur O4 ; un message commun de B sur O2 (sans décision de tri).
 insert into public.project_company_triage (project_id, company_id, decision, snooze_until, snooze_until_permit, geste, geste_n, origine, decided_at)
-select x.p::uuid, '00000000-0000-4000-8000-0000000095a0', 'plus_tard', x.jusqu, x.permis, gen_random_uuid(), 1, 'entreprise', now() - interval '5 days'
+select x.p::uuid, '00000000-0000-4000-8000-0000000095a0', 'plus_tard', x.jusqu, x.permis, gen_random_uuid(), 1, 'entreprise', ((now() at time zone 'Europe/Zurich') - interval '5 days') at time zone 'Europe/Zurich'
 from (values
   ('00000000-0000-4000-8000-000000009501', (now() at time zone 'Europe/Zurich')::date - 1, false),
   ('00000000-0000-4000-8000-000000009502', (now() at time zone 'Europe/Zurich')::date - 1, false),

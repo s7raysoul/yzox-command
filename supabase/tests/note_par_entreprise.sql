@@ -56,7 +56,7 @@ insert into public.companies (id, name, cfc_codes, cantons, is_active, radius_km
 -- Chantiers : n, sorte, canton, lots officiels, titre.
 insert into public.projects (id, source, source_ref, kind, canton, commune, title, inquiry_end, offer_deadline, lv95_east, lv95_north, raw)
 select ('00000000-0000-4000-8000-0000000072' || x.n)::uuid, 'vd_camac', '[Essai] note ' || x.n, x.kind, x.canton, 'Vevey', '[Essai] ' || x.titre,
-  case when x.kind = 'enquete' then current_date + 20 end, case when x.kind = 'appel_offres' then now() + interval '20 days' end,
+  case when x.kind = 'enquete' then (now() at time zone 'Europe/Zurich')::date + 20 end, case when x.kind = 'appel_offres' then ((now() at time zone 'Europe/Zurich') + interval '20 days') at time zone 'Europe/Zurich' end,
   2510000, 1150000,
   case when x.lots is not null then jsonb_build_object('detail', jsonb_build_object('procurement', jsonb_build_object('bkpCodes',
     (select jsonb_agg(jsonb_build_object('code', l)) from unnest(x.lots) l)))) end
@@ -120,7 +120,7 @@ update public.projects set title = '[Essai] Obturation coupe-feu des passages de
 -- Lots avec leurs libellés officiels : généraux (281, 282), chape, toiture plate seule, couverture et étanchéité.
 insert into public.projects (id, source, source_ref, kind, canton, commune, title, offer_deadline, raw)
 select ('00000000-0000-4000-8000-0000000072' || x.n)::uuid, 'simap', '[Essai] note ' || x.n, 'appel_offres', 'VD', 'Vevey', '[Essai] ' || x.titre,
-  now() + interval '20 days',
+  ((now() at time zone 'Europe/Zurich') + interval '20 days') at time zone 'Europe/Zurich',
   jsonb_build_object('detail', jsonb_build_object('procurement', jsonb_build_object('bkpCodes', x.lots::jsonb)))
 from (values
   ('34', 'revêtements de sol', '[{"code": "281", "label": {"fr": "Revêtements de sol"}}]'),
@@ -141,7 +141,7 @@ from (values
 -- carrelage, travaux hors du bâtiment avec des lots.
 insert into public.projects (id, source, source_ref, kind, canton, commune, title, offer_deadline, raw)
 select ('00000000-0000-4000-8000-0000000073' || x.n)::uuid, 'simap', '[Essai] note 3' || x.n, 'appel_offres', 'VD', 'Vevey', '[Essai] ' || x.titre,
-  now() + interval '20 days',
+  ((now() at time zone 'Europe/Zurich') + interval '20 days') at time zone 'Europe/Zurich',
   jsonb_build_object('detail', jsonb_build_object('procurement', jsonb_build_object('bkpCodes', x.lots::jsonb)))
 from (values
   ('01', 'couverture d''exploitation, IA sûre', '[{"code": "324", "label": {"fr": "Couverture"}}]'),
@@ -167,7 +167,7 @@ from (values
 
 -- Enquêtes d'essai pour les règles lues dans la raison de l'IA.
 insert into public.projects (id, source, source_ref, kind, canton, commune, title, inquiry_end)
-select ('00000000-0000-4000-8000-0000000072' || x.n)::uuid, 'vd_camac', '[Essai] note ' || x.n, 'enquete', 'VD', 'Vevey', '[Essai] note ' || x.n, current_date + 20
+select ('00000000-0000-4000-8000-0000000072' || x.n)::uuid, 'vd_camac', '[Essai] note ' || x.n, 'enquete', 'VD', 'Vevey', '[Essai] note ' || x.n, (now() at time zone 'Europe/Zurich')::date + 20
 from unnest(array['50', '51', '52', '53', '54', '55', '56', '57', '58', '59', '60', '61', '62', '63', '64', '65', '66']) as x(n);
 insert into public.project_analyses (project_id, summary, size, work_type, is_relevant_work, trades, model)
 select ('00000000-0000-4000-8000-0000000072' || x.n)::uuid, '[Essai]', 'petit', 'transformation', true, x.trades::jsonb, '[Essai]'

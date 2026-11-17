@@ -149,7 +149,11 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
   const entreprisesLues = idChoisi ? [idChoisi] : null;
   // Lot 7a : ?commune=…&canton=… (Chercher, recherche rapide, Carte) : la liste de cette commune, à part (commune.tsx).
   const communeVue = communeDemandee(un(recherche.commune), un(recherche.canton));
-  if (communeVue) return <ListeCommune supabase={supabase} {...communeVue} idChoisi={idChoisi} actives={actives} lien={lien} />;
+  if (communeVue) {
+    // Une commune de plus de 500 avis : la page suivante reprend après la clé de suite (?apres=…, ?p= : la place, affichée).
+    const suite = cleDemandee(un(recherche.apres));
+    return <ListeCommune supabase={supabase} {...communeVue} idChoisi={idChoisi} actives={actives} lien={lien} apresCle={suite} position={suite ? departDemande(un(recherche.p)) : 0} />;
+  }
   const n = nombreDemande(un(recherche.n));
 
   const noteMin = noteDemandee(un(recherche.note));

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { communeMarks, topCommunes, type MapPoint } from "@/map/territory";
-import { nomCommune, phraseCarte, phraseFiltres } from "./phrases";
+import { nomCommune, phraseCarte, phraseFiltres, phraseSansPosition } from "./phrases";
 
 // Carte (lot 7a) : la phrase du haut compte les points posés sur la carte, rien d'autre.
 
@@ -30,4 +30,14 @@ test("« Carouge » et « Carouge (GE) » font une seule commune, nombres additi
     ],
   );
   assert.equal(nomCommune("Forel (Lavaux)"), "Forel (Lavaux)");
+});
+
+test("les avis sans position : dits toutes entreprises confondues, et tus quand un filtre d'étape ou de note est posé", () => {
+  assert.equal(
+    phraseSansPosition(123, false),
+    "123 appels d'offres publiés sur simap (le site des marchés publics) n'ont pas de position : ils ne sont pas sur la carte. Ce nombre compte toutes les entreprises confondues.",
+  );
+  assert.match(phraseSansPosition(1, false) ?? "", /^1 appel d'offres publié sur simap .* n'a pas de position : il n'est pas sur la carte\./);
+  assert.equal(phraseSansPosition(123, true), null);
+  assert.equal(phraseSansPosition(0, false), null);
 });

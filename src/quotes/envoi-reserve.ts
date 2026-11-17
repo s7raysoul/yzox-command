@@ -39,7 +39,44 @@ export type Preparation = {
  * `canal` : « email » pour un e-mail réservé ; « lien » ou « main_propre » pour le verrou que prennent le lien à partager et
  * « Remis en main propre » le temps d'écrire leur envoi (formes-base.md q) : rien ne part par e-mail pour eux.
  */
-export type Reservation = Preparation & { reservedAt: string; canal?: "email" | "lien" | "main_propre" };
+/**
+ * `incomplet` : une réservation d'e-mail lue sans tout ce qui devait partir (reservation-lue.ts) ; elle bloque comme les
+ * autres, mais ne se confirme ni ne se renvoie : seul « Non, il n'est pas parti » la retire.
+ */
+export type Reservation = Preparation & { reservedAt: string; canal?: "email" | "lien" | "main_propre"; incomplet?: boolean };
+
+/** Les réponses possibles à un envoi en suspens, dans l'ordre des boutons. */
+export type GesteEnSuspens = "confirmer" | "renvoyer" | "abandonner";
+
+/**
+ * Ce que dit « Envoi à confirmer », selon la voie de l'envoi en suspens : un e-mail (son adresse, les trois réponses), le
+ * lien à partager ou « Remis en main propre » interrompus (aucune adresse : seul « Non, il n'est pas parti »), un e-mail lu
+ * incomplet (pareil). Les cinq premières minutes, aucun geste.
+ */
+export function texteEnvoiEnSuspens(r: { etat: "en_cours" | "non_confirme"; canal: NonNullable<Reservation["canal"]>; recipient: string | null; incomplet?: boolean }): {
+  phrase: string;
+  gestes: GesteEnSuspens[];
+} {
+  const enCours = r.etat === "en_cours";
+  if (r.canal === "lien") {
+    return enCours
+      ? { phrase: "Le lien à partager est en train d'être préparé… Rechargez la page dans un instant.", gestes: [] }
+      : { phrase: "La préparation du lien à partager a été interrompue : le lien n'a pas été donné. Répondez « Non, il n'est pas parti », puis recommencez.", gestes: ["abandonner"] };
+  }
+  if (r.canal === "main_propre") {
+    return enCours
+      ? { phrase: "« Remis en main propre » est en train d'être noté… Rechargez la page dans un instant.", gestes: [] }
+      : { phrase: "« Remis en main propre » a été interrompu avant d'être noté. Répondez « Non, il n'est pas parti », puis recommencez.", gestes: ["abandonner"] };
+  }
+  const a = r.recipient ? ` à ${r.recipient}` : "";
+  if (enCours) return { phrase: `Envoi par e-mail en cours${a}… Rechargez la page dans quelques minutes.`, gestes: [] };
+  if (r.incomplet || !r.recipient) return { phrase: ENVOI_INCOMPLET, gestes: ["abandonner"] };
+  return { phrase: `Envoi par e-mail non confirmé${a} : vérifiez la copie dans votre boîte d'envoi.`, gestes: ["confirmer", "renvoyer", "abandonner"] };
+}
+
+/** Refus de confirmer ou de renvoyer un e-mail réservé lu incomplet : rien d'inventé ne part ni n'est noté. */
+export const ENVOI_INCOMPLET =
+  "Cet envoi par e-mail a été interrompu et ne peut pas être vérifié : répondez « Non, il n'est pas parti », puis envoyez le devis à nouveau.";
 
 /** Refus de confirmer ou de renvoyer le verrou d'un lien ou d'une remise en main propre : ce n'est pas un e-mail. */
 export const PAS_UN_EMAIL = "Ce n'était pas un e-mail mais un lien à partager ou une remise en main propre, interrompu : répondez « Non, il n'est pas parti », puis recommencez.";
@@ -158,6 +195,7 @@ export async function confirmerEnvoi(depot: Depot, quoteId: string, maintenant =
   if (!r || !etat) return { error: "Aucun envoi de ce devis n'attend de confirmation : rechargez la page." };
   if (etat === "en_cours") return { error: "L'envoi est encore en cours : attendez quelques minutes avant de confirmer." };
   if (r.canal && r.canal !== "email") return { error: PAS_UN_EMAIL };
+  if (r.incomplet) return { error: ENVOI_INCOMPLET };
   const echec = await depot.enregistrer(quoteId, r, null);
   if (echec === SIGNE_PENDANT_L_ENVOI) return { message: MESSAGE_SIGNE_PENDANT_L_ENVOI, written: true };
   if (echec) return { error: `Enregistrement impossible (${echec}) : réessayez.` };
@@ -185,6 +223,7 @@ export async function renvoyerEnvoi(depot: Depot, envoyer: Transport, quoteId: s
   if (!r || !etat) return { error: "Aucun envoi de ce devis n'attend de confirmation : rechargez la page." };
   if (etat === "en_cours") return { error: "Un envoi de ce devis est en cours : attendez quelques minutes avant de renvoyer. Rien n'est reparti." };
   if (r.canal && r.canal !== "email") return { error: PAS_UN_EMAIL };
+  if (r.incomplet) return { error: ENVOI_INCOMPLET };
   // Le lien du client n'a pas pu être remis dans le message gardé : jamais un e-mail sans lien, ou avec le repère.
   if (lienManquant(r.text, r.html)) return { error: LIEN_A_REFAIRE };
   const nouvelle = new Date(maintenant).toISOString();

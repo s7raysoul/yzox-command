@@ -25,7 +25,7 @@ insert into public.projects (id, source, source_ref, kind, canton, commune, titl
 select x.id::uuid, case when x.kind = 'enquete' then 'vd_camac' else 'simap' end, '[Essai] relecture deux ' || x.n, x.kind, 'VD', 'Nyon',
   '[Essai] relecture deux ' || x.n,
   case when x.kind = 'enquete' then (now() at time zone 'Europe/Zurich')::date + 20 end,
-  case when x.kind = 'appel_offres' and x.n <> '32' then now() + interval '20 days' end
+  case when x.kind = 'appel_offres' and x.n <> '32' then ((now() at time zone 'Europe/Zurich') + interval '20 days') at time zone 'Europe/Zurich' end
 from (values ('00000000-0000-4000-8000-00000000a101', '1', 'appel_offres'), ('00000000-0000-4000-8000-00000000a102', '2', 'appel_offres'),
              ('00000000-0000-4000-8000-00000000a111', '11', 'enquete'), ('00000000-0000-4000-8000-00000000a113', '13', 'enquete'),
              ('00000000-0000-4000-8000-00000000a114', '14', 'enquete'), ('00000000-0000-4000-8000-00000000a116', '16', 'enquete'),
@@ -38,29 +38,29 @@ from unnest(array['00000000-0000-4000-8000-00000000a111', '00000000-0000-4000-80
 insert into public.offer_drafts (id, project_id, company_id, kind, status, channel, recipient_email, recipient_phone, content, sent_at, sent_via,
   outcome, next_action_on, created_at) values
   ('00000000-0000-4000-8000-0000000af101', '00000000-0000-4000-8000-00000000a101', '00000000-0000-4000-8000-00000000a1a0', 'offre', 'brouillon', null, null, null,
-   '{"cover_letter": "[Essai]"}', null, null, null, null, now() - interval '3 days'),
+   '{"cover_letter": "[Essai]"}', null, null, null, null, ((now() at time zone 'Europe/Zurich') - interval '3 days') at time zone 'Europe/Zurich'),
   ('00000000-0000-4000-8000-0000000af102', '00000000-0000-4000-8000-00000000a102', '00000000-0000-4000-8000-00000000a1a0', 'offre', 'brouillon', null, null, null,
-   '{"cover_letter": "[Essai]"}', null, null, null, null, now() - interval '3 days'),
+   '{"cover_letter": "[Essai]"}', null, null, null, null, ((now() at time zone 'Europe/Zurich') - interval '3 days') at time zone 'Europe/Zurich'),
   -- P13 : « Personne n'a répondu », rappel aujourd'hui ; P14 : partie, relance aujourd'hui ; P16 : e-mail complet, Word à trous.
   ('00000000-0000-4000-8000-0000000af113', '00000000-0000-4000-8000-00000000a113', '00000000-0000-4000-8000-00000000a1a0', 'prise_de_contact', 'pret', 'telephone', null, '000 000 00 00',
    '{"email_subject": "[Essai]", "email_body": "[Essai]"}', null, null, 'pas_joint', (now() at time zone 'Europe/Zurich')::date, now()),
   ('00000000-0000-4000-8000-0000000af114', '00000000-0000-4000-8000-00000000a114', '00000000-0000-4000-8000-00000000a1a0', 'prise_de_contact', 'envoye', 'email', 'essai@example.invalid', null,
-   '{"email_subject": "[Essai]", "email_body": "[Essai]"}', now() - interval '9 days', 'app', 'en_attente', (now() at time zone 'Europe/Zurich')::date, now() - interval '10 days'),
+   '{"email_subject": "[Essai]", "email_body": "[Essai]"}', ((now() at time zone 'Europe/Zurich') - interval '9 days') at time zone 'Europe/Zurich', 'app', 'en_attente', (now() at time zone 'Europe/Zurich')::date, ((now() at time zone 'Europe/Zurich') - interval '10 days') at time zone 'Europe/Zurich'),
   ('00000000-0000-4000-8000-0000000af116', '00000000-0000-4000-8000-00000000a116', '00000000-0000-4000-8000-00000000a1a0', 'prise_de_contact', 'pret', 'email', 'essai@example.invalid', null,
    '{"email_subject": "[Essai] Objet", "email_body": "[Essai] Texte complet.", "cover_letter": "Lettre [à compléter : téléphone]"}', null, null, null, null, now()),
   ('00000000-0000-4000-8000-0000000af131', '00000000-0000-4000-8000-00000000a131', '00000000-0000-4000-8000-00000000a1a0', 'offre', 'brouillon', null, null, null,
-   '{"cover_letter": "[Essai]"}', null, null, null, null, now() - interval '1 day'),
+   '{"cover_letter": "[Essai]"}', null, null, null, null, ((now() at time zone 'Europe/Zurich') - interval '1 day') at time zone 'Europe/Zurich'),
   ('00000000-0000-4000-8000-0000000af133', '00000000-0000-4000-8000-00000000a133', '00000000-0000-4000-8000-00000000a1a0', 'offre', 'brouillon', null, null, null,
-   '{"cover_letter": "[Essai]"}', null, null, null, null, now() - interval '1 day');
+   '{"cover_letter": "[Essai]"}', null, null, null, null, ((now() at time zone 'Europe/Zurich') - interval '1 day') at time zone 'Europe/Zurich');
 insert into public.dossier_series (id, project_id, path, name, empreinte, taille, format, lisible, remplissable, deposee_le) values
   ('00000000-0000-4000-8000-0000000ad131', '00000000-0000-4000-8000-00000000a131', 'dossier-series/00000000-0000-4000-8000-00000000a131/x/[Essai].xlsx',
    '[Essai].xlsx', repeat('b', 64), 1, 'xlsx', true, true, now()),
   ('00000000-0000-4000-8000-0000000ad132', '00000000-0000-4000-8000-00000000a131', 'dossier-series/00000000-0000-4000-8000-00000000a131/y/[Essai] 2.xlsx',
    '[Essai] 2.xlsx', repeat('c', 64), 1, 'xlsx', true, true, now()),
   ('00000000-0000-4000-8000-0000000ad232', '00000000-0000-4000-8000-00000000a132', 'dossier-series/00000000-0000-4000-8000-00000000a132/x/[Essai].xlsx',
-   '[Essai].xlsx', repeat('d', 64), 1, 'xlsx', true, true, now() - interval '200 days'),
+   '[Essai].xlsx', repeat('d', 64), 1, 'xlsx', true, true, ((now() at time zone 'Europe/Zurich') - interval '200 days') at time zone 'Europe/Zurich'),
   ('00000000-0000-4000-8000-0000000ad233', '00000000-0000-4000-8000-00000000a133', 'dossier-series/00000000-0000-4000-8000-00000000a133/x/[Essai].xlsx',
-   '[Essai].xlsx', repeat('e', 64), 1, 'xlsx', true, true, now() - interval '200 days');
+   '[Essai].xlsx', repeat('e', 64), 1, 'xlsx', true, true, ((now() at time zone 'Europe/Zurich') - interval '200 days') at time zone 'Europe/Zurich');
 insert into public.dossier_series_choix (project_id, company_id, serie_id) values
   ('00000000-0000-4000-8000-00000000a131', '00000000-0000-4000-8000-00000000a1a0', '00000000-0000-4000-8000-0000000ad131'),
   ('00000000-0000-4000-8000-00000000a133', '00000000-0000-4000-8000-00000000a1a0', '00000000-0000-4000-8000-0000000ad233');
@@ -140,7 +140,7 @@ begin
   exception when insufficient_privilege then null;
   end;
   begin
-    update public.offer_drafts set depose_le = now() - interval '1 day' where id = '00000000-0000-4000-8000-0000000af131';
+    update public.offer_drafts set depose_le = ((now() at time zone 'Europe/Zurich') - interval '1 day') at time zone 'Europe/Zurich' where id = '00000000-0000-4000-8000-0000000af131';
     assert false, 'poser un dépôt par écriture directe';
   exception when insufficient_privilege then null;
   end;

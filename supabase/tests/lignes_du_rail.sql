@@ -176,9 +176,9 @@ insert into public.offer_drafts (id, project_id, company_id, kind, status, conte
    '{"email_subject": "[Essai] Objet", "email_body": "[Essai] Texte complet."}', 'essai@example.invalid');
 -- A5 : offre de E déjà envoyée. L1 : E a envoyé (contactée), F a une lettre sans destinataire.
 insert into public.offer_drafts (project_id, company_id, kind, status, content, sent_at, outcome, next_action_on, recipient_email) values
-  ('00000000-0000-4000-8000-000000000122', '00000000-0000-4000-8000-0000000000e1', 'offre', 'envoye', '{}', now() - interval '1 day', 'en_attente',
+  ('00000000-0000-4000-8000-000000000122', '00000000-0000-4000-8000-0000000000e1', 'offre', 'envoye', '{}', ((now() at time zone 'Europe/Zurich') - interval '1 day') at time zone 'Europe/Zurich', 'en_attente',
    (select today from t_ctx) + 9, null),
-  ('00000000-0000-4000-8000-000000000125', '00000000-0000-4000-8000-0000000000e1', 'prise_de_contact', 'envoye', '{}', now() - interval '1 day', 'en_attente',
+  ('00000000-0000-4000-8000-000000000125', '00000000-0000-4000-8000-0000000000e1', 'prise_de_contact', 'envoye', '{}', ((now() at time zone 'Europe/Zurich') - interval '1 day') at time zone 'Europe/Zurich', 'en_attente',
    (select today from t_ctx) + 9, null);
 insert into public.offer_drafts (id, project_id, company_id, kind, status, content, recipient_email) values
   ('00000000-0000-4000-8000-0000000001d5', '00000000-0000-4000-8000-000000000125', '00000000-0000-4000-8000-0000000000f1', 'prise_de_contact', 'brouillon',
@@ -196,22 +196,22 @@ insert into public.quotes (id, company_id, project_id, title, client_name, descr
 insert into public.quotes (id, company_id, title, client_name, description, status, positions, total, version, sent_version, sent_at,
   sent_channel, outcome, accepted_at, accepted_version, accepted_net, accepted_gross, accepted_name) values
   ('00000000-0000-4000-8000-0000000001b2', '00000000-0000-4000-8000-0000000000f1', '[Essai] Devis signé', '[Essai] Client', '[Essai]', 'done',
-   '[{"designation": "[Essai]", "quantity": 1, "unit_price": 200}]', 200, 1, 1, now() - interval '5 days', 'main_propre', 'gagne',
-   now() - interval '1 day', 1, 190, 205.40, '[Essai] Client');
+   '[{"designation": "[Essai]", "quantity": 1, "unit_price": 200}]', 200, 1, 1, ((now() at time zone 'Europe/Zurich') - interval '5 days') at time zone 'Europe/Zurich', 'main_propre', 'gagne',
+   ((now() at time zone 'Europe/Zurich') - interval '1 day') at time zone 'Europe/Zurich', 1, 190, 205.40, '[Essai] Client');
 -- D2 : devis de 13 500, gagné à la main à 12 000 (pas signé en ligne) ; un devis de G (inactive), lu.
 insert into public.quotes (id, company_id, project_id, title, client_name, description, status, positions, total, sent_at, sent_channel,
   outcome, outcome_amount) values
   ('00000000-0000-4000-8000-0000000001b3', '00000000-0000-4000-8000-0000000000e1', '00000000-0000-4000-8000-000000000108', '[Essai] Devis D2',
-   '[Essai] Client', '[Essai]', 'done', '[{"designation": "[Essai]", "quantity": 1, "unit_price": 13500}]', 13500, now() - interval '5 days',
+   '[Essai] Client', '[Essai]', 'done', '[{"designation": "[Essai]", "quantity": 1, "unit_price": 13500}]', 13500, ((now() at time zone 'Europe/Zurich') - interval '5 days') at time zone 'Europe/Zurich',
    'main_propre', 'gagne', 12000),
   ('00000000-0000-4000-8000-0000000001b4', '00000000-0000-4000-8000-0000000000a7', null, '[Essai] Devis G', '[Essai] Client', '[Essai]', 'done',
    '[]', 10, null, null, null, null);
 -- Messages de clients : deux sans réponse et un traité sur D1 ; un sans réponse sur le devis de G (inactive).
 insert into public.quote_messages (quote_id, kind, body, quote_version, created_at, handled_at) values
-  ('00000000-0000-4000-8000-0000000001b1', 'question', '[Essai] Question 1', 0, now() - interval '3 days', null),
-  ('00000000-0000-4000-8000-0000000001b1', 'question', '[Essai] Question 2', 0, now() - interval '1 day', null),
-  ('00000000-0000-4000-8000-0000000001b1', 'question', '[Essai] Question traitée', 0, now() - interval '5 days', now()),
-  ('00000000-0000-4000-8000-0000000001b4', 'question', '[Essai] Question à G', 0, now() - interval '2 days', null);
+  ('00000000-0000-4000-8000-0000000001b1', 'question', '[Essai] Question 1', 0, ((now() at time zone 'Europe/Zurich') - interval '3 days') at time zone 'Europe/Zurich', null),
+  ('00000000-0000-4000-8000-0000000001b1', 'question', '[Essai] Question 2', 0, ((now() at time zone 'Europe/Zurich') - interval '1 day') at time zone 'Europe/Zurich', null),
+  ('00000000-0000-4000-8000-0000000001b1', 'question', '[Essai] Question traitée', 0, ((now() at time zone 'Europe/Zurich') - interval '5 days') at time zone 'Europe/Zurich', now()),
+  ('00000000-0000-4000-8000-0000000001b4', 'question', '[Essai] Question à G', 0, ((now() at time zone 'Europe/Zurich') - interval '2 days') at time zone 'Europe/Zurich', null);
 
 do $$
 declare
@@ -264,12 +264,12 @@ begin
   -- 10. Messages de clients sans réponse : D1 (deux, le plus ancien il y a 3 jours) ; le devis de G (inactive) ne compte pas.
   select * into r from t_essai where titre = '[Essai] D1 devis à compléter';
   assert r.message_client and r.messages_clients = 2 and r.message_client_devis = '00000000-0000-4000-8000-0000000001b1'
-    and r.message_client_depuis = now() - interval '3 days' and 'messages_clients' = any (r.listes), format('D1 messages : %s', row_to_json(r));
+    and r.message_client_depuis = ((now() at time zone 'Europe/Zurich') - interval '3 days') at time zone 'Europe/Zurich' and 'messages_clients' = any (r.listes), format('D1 messages : %s', row_to_json(r));
   select * into r from t_essai where titre = '[Essai] Devis G';
   assert not r.message_client and r.messages_clients = 0 and r.message_client_devis is null, format('devis G : %s', row_to_json(r));
   c := public.chantiers_chiffres();
   assert (c ->> 'messages_clients')::int = (select count(*) from public.chantiers_rail() x where x.message_client), 'messages : sa liste';
-  assert (c ->> 'messages_clients_depuis')::timestamptz <= now() - interval '3 days', 'messages : le plus ancien';
+  assert (c ->> 'messages_clients_depuis')::timestamptz <= ((now() at time zone 'Europe/Zurich') - interval '3 days') at time zone 'Europe/Zurich', 'messages : le plus ancien';
   -- Même ensemble que l'ancien calcul (day_gestures « client »), entreprises actives.
   assert (select count(*) from public.day_gestures((select today from t_ctx)) g join public.quotes q on q.id = g.id
           join public.companies co on co.id = q.company_id and co.is_active where g.kind = 'client' and q.id::text like '00000000-0000-4000-8000-0000000001%') = 1,

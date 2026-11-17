@@ -223,3 +223,25 @@ test("renvoyer : un message gardé dont le lien du client n'a pas pu être remis
   assert.equal(envois, 0);
   assert.notEqual(etat.reservation, null);
 });
+
+test("« Oui, il est parti » après un premier e-mail reste noté « email » : l'envoi est écrit avant que la réservation soit retirée", async () => {
+  // La base (20261117230000, quotes_sent_channel) garde « email » pour l'envoi qui porte le jeton de la réservation d'un
+  // e-mail : la réservation doit donc encore être là quand l'envoi est écrit, et le code dit lui-même « email ».
+  const { readFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const send = readFileSync(join(process.cwd(), "src/quotes/send.ts"), "utf8");
+  const enregistrer = send.slice(send.indexOf("async enregistrer(quoteId, r, messageId)"));
+  const ecrit = enregistrer.indexOf("await recordSent(");
+  const retire = enregistrer.indexOf('admin.from("quote_send_reservations").delete().eq("quote_id", quoteId).eq("reserved_at", r.reservedAt),');
+  assert.ok(ecrit > 0 && retire > ecrit);
+  assert.match(enregistrer.slice(ecrit, retire), /channel: "email", to: r\.recipient, subject: r\.subject, messageId, accept: \{ tokenHash: r\.acceptTokenHash/);
+  // Et « Oui, il est parti » passe par le même enregistrement, sans identifiant de message.
+  const { depot, etat } = fausseBase();
+  const coupe = async () => {
+    throw Object.assign(new Error("Timeout"), { code: "ETIMEDOUT", moment: "incertain" });
+  };
+  await envoyerReserve(depot, coupe, "q1", "c1", preparation, REFUS);
+  vieillir(etat, 6);
+  await confirmerEnvoi(depot, "q1");
+  assert.deepEqual(etat.enregistres.map((r) => r.messageId), [null]);
+});
