@@ -62,8 +62,11 @@ export function lirePrix(p: Pick<EstimatePosition, "position" | "row">, valeur: 
  * (le cas visé), ou, plus rarement, l'échec d'une relance du chiffrage. Dans le doute, il est dit périmé (le retélécharger
  * ne coûte rien ; garder un fichier faux coûte une offre). Jamais téléchargé : false.
  */
-export function bordereauPerime(e: { updated_at: string; bordereau_telecharge_le?: string | null }): boolean {
+export function bordereauPerime(e: { updated_at: string; bordereau_telecharge_le?: string | null; version?: number | null; bordereau_telecharge_version?: number | null }): boolean {
   if (!e.bordereau_telecharge_le) return false;
+  // 20261117340000 : la version du fichier téléchargé, comparée à celle du chiffrage (sans course possible : la version lue pour
+  // fabriquer le fichier est celle qui est gardée). Sans elles (base pas à jour, ancien téléchargement), les dates.
+  if (typeof e.version === "number" && typeof e.bordereau_telecharge_version === "number") return e.bordereau_telecharge_version < e.version;
   const modifie = Date.parse(e.updated_at);
   const telecharge = Date.parse(e.bordereau_telecharge_le);
   return Number.isFinite(modifie) && Number.isFinite(telecharge) && modifie > telecharge;
