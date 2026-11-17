@@ -164,3 +164,12 @@ test("la colonne « Chantier » : le chantier tapé, la ville du client seulemen
   const r = await lireLesDevisParEtat(fausseBase(tables).client, { maintenant: new Date("2026-11-17T09:00:00Z") });
   assert.deepEqual(r.listes.a_finir.map((l) => [l.chantier, l.lieu]).sort(), [["Garage, Pully", "Lausanne"], ["Villa Dupont, Pully", "Lausanne"]]);
 });
+
+test("un devis né pour « Partir des plans », en préparation : dans la liste « lecture en cours », jamais « prêt »", async () => {
+  const C1 = "11111111-1111-4111-8111-111111111111";
+  const tables = {
+    quotes: [devis("q1", C1, { status: "processing", version: 0, positions: [], total: 0, updated_at: "2026-11-17T08:59:50Z", created_at: "2026-11-17T08:59:50Z" })],
+  };
+  const r = await lireLesDevisParEtat(fausseBase(tables).client, { maintenant: new Date("2026-11-17T09:00:00Z") });
+  assert.deepEqual(r.listes.a_finir.map((l) => [l.id, l.aFinir]), [["q1", "lecture"]]);
+});

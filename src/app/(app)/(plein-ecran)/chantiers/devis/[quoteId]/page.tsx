@@ -15,7 +15,7 @@ import { ICI_LA_REPONSE } from "./reponse-vue";
 import { refusSuppression } from "@/quotes/garde-envoi";
 import { lireSuivi } from "@/quotes/papier";
 import { phraseQuestionQuiAttend, questionQuiAttend } from "@/quotes/question-attente";
-import { entreprisesSansPrix, etatDeLaLecture, phraseDeLaLecture } from "@/quotes/lecture-plans";
+import { entreprisesSansPrix, etatDeLaLecture, phraseDeLaLecture, titreDeLaLecture } from "@/quotes/lecture-plans";
 import { lienPrevenirLeClient } from "@/quotes/prevenir-client";
 import { dernierEnvoiCorrige, derniersEnvois, renvoiCorrige } from "@/quotes/renvoi-corrige";
 import { cleDeLEcran } from "./cle";
@@ -41,7 +41,7 @@ const lire = cache(async (quoteId: string) => {
   const { data: quote } = await supabase
     .from("quotes")
     .select(
-      "id, company_id, number, title, client_name, client_address, client_email, client_phone, status, error, files, positions, total, remarks, version, created_at, updated_at, sent_at, sent_version, sent_to, sent_channel, accept_until, accepted_at, accepted_name, accepted_version, accepted_net, accepted_gross, outcome, outcome_amount, outcome_note, next_action_on, view_count, last_viewed_at, pdf_download_count, works_start_on, accepted_title, copied_from, signed_on_paper_on, group_id, site_lat, site_lon, site_label, show_site, discount_kind, discount_value, cash_discount_percent, cash_discount_days, intro_text, terms_text, validity_days, client_id, lost_reason, companies(name, legal_name, signature, signatory_name, signatory_role, phone, website, quote_validity_days, quote_payment_terms), projects(id, title, description, nature, commune, canton, address, lat, lon, project_analyses(summary))",
+      "id, company_id, number, title, client_name, client_address, client_email, client_phone, status, error, description, files, positions, total, remarks, version, created_at, updated_at, sent_at, sent_version, sent_to, sent_channel, accept_until, accepted_at, accepted_name, accepted_version, accepted_net, accepted_gross, outcome, outcome_amount, outcome_note, next_action_on, view_count, last_viewed_at, pdf_download_count, works_start_on, accepted_title, copied_from, signed_on_paper_on, group_id, site_lat, site_lon, site_label, show_site, discount_kind, discount_value, cash_discount_percent, cash_discount_days, intro_text, terms_text, validity_days, client_id, lost_reason, companies(name, legal_name, signature, signatory_name, signatory_role, phone, website, quote_validity_days, quote_payment_terms), projects(id, title, description, nature, commune, canton, address, lat, lon, project_analyses(summary))",
     )
     .eq("id", quoteId)
     .maybeSingle();
@@ -132,8 +132,10 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
     version: q.version,
     status: perime ? "error" : (q.status as DevisServeur["status"]),
     lecture: (() => {
-      const l = etatDeLaLecture({ status: q.status, updated_at: q.updated_at, error: q.error });
-      return { etat: l.etat, phrase: phraseDeLaLecture(l) };
+      const l = etatDeLaLecture({ status: q.status, updated_at: q.updated_at, error: q.error, description: q.description });
+      // « Partir des plans » : les plans se préparent encore, ou la préparation a échoué (aucune lecture) : le titre le dit.
+      const preparation = "preparation" in l && l.preparation;
+      return { etat: l.etat, phrase: phraseDeLaLecture(l), titre: titreDeLaLecture(l), preparation };
     })(),
     echec: perime ? "la lecture a pris trop de temps et s'est arrêtée" : q.status === "error" ? (q.error ?? "erreur inconnue") : null,
     fichiers: (Array.isArray(q.files) ? q.files : []).flatMap((f) => (f && typeof f === "object" && "name" in f && typeof f.name === "string" ? [f.name] : [])),

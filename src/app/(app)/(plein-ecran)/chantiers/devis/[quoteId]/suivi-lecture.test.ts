@@ -97,7 +97,7 @@ test("la page : l'état et la phrase lus par le serveur, le suivi sans AutoRefre
   const lire = (c: string) => readFileSync(fileURLToPath(new URL(c, import.meta.url)), "utf8");
   const page = lire("./page.tsx");
   const ecran = lire("./ecran-devis.tsx");
-  assert.match(page, /const l = etatDeLaLecture\(\{ status: q\.status, updated_at: q\.updated_at, error: q\.error \}\);/);
+  assert.match(page, /const l = etatDeLaLecture\(\{ status: q\.status, updated_at: q\.updated_at, error: q\.error, description: q\.description \}\);/);
   assert.match(ecran, /\{devis\.lecture\.etat === "en_cours" && <SuiviLecture quoteId=\{devis\.id\} \/>\}/);
   assert.doesNotMatch(ecran, /<AutoRefresh/);
   assert.match(ecran, /reprendreLeDevisApresEchec\(devis\.id\)/);

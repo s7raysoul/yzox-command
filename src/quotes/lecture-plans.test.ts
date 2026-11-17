@@ -45,13 +45,13 @@ const MAINTENANT = Date.parse("2026-11-17T10:00:00Z");
 const devis = (plus: Ligne = {}): Ligne & { status: string; updated_at: string; error: string | null } => ({ id: Q, company_id: C, status: "processing", updated_at: "2026-11-17T09:55:00Z", error: null, plans_folder: DOSSIER, version: 2, ...plus }) as Ligne & { status: string; updated_at: string; error: string | null };
 
 test("où en est la lecture : en cours, interrompue (délai dépassé), échouée, échec de plans joints, aucune", async () => {
-  assert.deepEqual(etatDeLaLecture(devis(), MAINTENANT), { etat: "en_cours", depuis: "2026-11-17T09:55:00Z" });
+  assert.deepEqual(etatDeLaLecture(devis(), MAINTENANT), { etat: "en_cours", depuis: "2026-11-17T09:55:00Z", preparation: false });
   assert.equal(etatDeLaLecture(devis({ updated_at: "2026-11-17T09:00:00Z" }), MAINTENANT).etat, "interrompue");
-  assert.deepEqual(etatDeLaLecture(devis({ status: "error", error: "Plans illisibles." }), MAINTENANT), { etat: "echouee", erreur: "Plans illisibles." });
+  assert.deepEqual(etatDeLaLecture(devis({ status: "error", error: "Plans illisibles." }), MAINTENANT), { etat: "echouee", erreur: "Plans illisibles.", preparation: false });
   assert.deepEqual(etatDeLaLecture(devis({ status: "done", error: "Délai dépassé." }), MAINTENANT), { etat: "echec_plans_joints", erreur: "Délai dépassé." });
   assert.deepEqual(etatDeLaLecture(devis({ status: "done" }), MAINTENANT), { etat: "aucune" });
-  assert.match(phraseDeLaLecture({ etat: "en_cours", depuis: "x" }) ?? "", /^L'IA lit les plans\. Comptez quelques minutes/);
-  assert.equal(phraseDeLaLecture({ etat: "echouee", erreur: "Plans illisibles." }), "La lecture des plans a échoué : Plans illisibles. Reprenez le devis pour joindre les plans à nouveau ou taper vos postes.");
+  assert.match(phraseDeLaLecture({ etat: "en_cours", depuis: "x", preparation: false }) ?? "", /^L'IA lit les plans\. Comptez quelques minutes/);
+  assert.equal(phraseDeLaLecture({ etat: "echouee", erreur: "Plans illisibles.", preparation: false }), "La lecture des plans a échoué : Plans illisibles. Reprenez le devis pour joindre les plans à nouveau ou taper vos postes.");
   assert.equal(phraseDeLaLecture({ etat: "aucune" }), null);
   const d = devis({ status: "done" });
   assert.deepEqual(await lireLaLecture(fausseBase(d) as never, Q), { etat: "aucune", version: 2 });
@@ -88,9 +88,9 @@ test("« Partir des plans » en un geste : tout est contrôlé avant de créer u
   }
   // La bibliothèque est vérifiée avant d'aller chercher le plan du SITN (rien à effacer après un refus).
   assert.ok(a.indexOf("refusBibliothequeVide(") < a.indexOf("storePublishedPlan("));
-  // La lecture : joindreDesPlans (verrou du statut, jamais deux fois les mêmes plans), une copie des plans par entreprise.
+  // La lecture : lancerLaLectureDuDevisNe (une seule fois, jamais après un arrêt), une copie des plans par entreprise.
   // (L'ordre, toutes les copies avant la première lecture, est testé dans sur-plans.test.ts.)
-  assert.match(a, /joindre: \(quoteId, version, dossier\) => joindreDesPlans\(quoteId, \{ version, folder: dossier, description \}\)/);
+  assert.match(a, /lancerLaLectureDuDevisNe\(admin, quoteId, dossier, description, /);
   assert.match(a, /copier: \(companyId\) => copierLesPlans\(admin, folder, companyId\)/);
   // La bibliothèque n'est que comptée (jamais écrite), hors des actions.
   assert.doesNotMatch(a, /price_items/);

@@ -3,6 +3,11 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { depotDuDossier, phraseDuDepotPris, type DevisDuDepot } from "./depot-plans";
+import { etatDeLaLecture, phraseDeLaLecture, titreDeLaLecture } from "./lecture-plans";
+import { etatDuDevis } from "./par-etat";
+
+const LU = { outcome: null, accepted_at: null, accepted_version: null, sent_at: null, sent_version: null, version: 0, next_action_on: null } as never as Parameters<typeof etatDuDevis>[0];
+import { enPreparation, PREPARATION_ARRETEE } from "./plans-joints";
 import { creerLesDevisSurPlans, DEPOT_ILLISIBLE, type AccesSurPlans } from "./sur-plans";
 
 // « Nouveau devis » sur plans : une fausse base (l'index unique des plans, la trace du dépôt), un faux stockage (dossier →
@@ -13,7 +18,7 @@ const DEPOT = "22222222-2222-4222-8222-222222222222";
 const DEPOSE = `plans/${C1}/${DEPOT}`;
 const tick = () => new Promise((r) => setImmediate(r));
 
-type Devis = { id: string; number: string; companyId: string; plans_folder: string | null; group_id: string; status: string };
+type Devis = { id: string; number: string; companyId: string; plans_folder: string | null; group_id: string; status: string; description?: string; error?: string | null };
 
 /** Une base et un stockage partagés par plusieurs appuis (les appels simultanés voient la même base). */
 function monde({ premiereEchoue = false, creationRatee = [] as string[], deja = [] as Devis[] } = {}) {
@@ -46,20 +51,24 @@ function monde({ premiereEchoue = false, creationRatee = [] as string[], deja = 
       // L'index unique quotes_plans_folder_key : un dossier tenu par un devis refuse le second, sans numéro pris.
       if (quotes.some((q) => q.plans_folder === dossier)) return { error: "Ces plans sont déjà pris par un autre devis : rien de nouveau n'est créé.", dejaPris: true };
       const id = `q${quotes.length + 1}-${companyId}`;
-      quotes.push({ id, number: `2026-${String(++numero).padStart(3, "0")}`, companyId, plans_folder: dossier, group_id: depotDuDossier(folder)!, status: "done" });
+      // Né « lecture en cours », la description vide (la marque de la préparation), comme creerDevisVide avec un dépôt.
+      quotes.push({ id, number: `2026-${String(++numero).padStart(3, "0")}`, companyId, plans_folder: dossier, group_id: depotDuDossier(folder)!, status: "processing", description: "" });
       return { quoteId: id, companyId };
     },
-    annuler: async (quoteId) => {
-      gestes.push(`supprimer ${quoteId}`);
-      const i = quotes.findIndex((q) => q.id === quoteId);
-      if (i >= 0) quotes.splice(i, 1);
+    // Comme echouerLaPreparation : seulement un devis encore en préparation pour ce dossier.
+    echouer: async (quoteId, dossier, raison) => {
+      gestes.push(`échec ${quoteId}`);
+      const q = quotes.find((x) => x.id === quoteId);
+      if (q && enPreparation({ status: q.status, description: q.description ?? null }) && q.plans_folder === dossier) Object.assign(q, { status: "error", error: raison, plans_folder: null });
     },
     relire: async () => ({ version: 0, clientId: "k1" }),
-    joindre: async (quoteId, _v, dossier) => {
+    // Comme lancerLaLectureDuDevisNe : seulement un devis encore en préparation pour ce dossier, une seule fois.
+    joindre: async (quoteId, dossier) => {
+      const q = quotes.find((x) => x.id === quoteId);
+      if (!q || !enPreparation({ status: q.status, description: q.description ?? null }) || q.plans_folder !== dossier) return { error: PREPARATION_ARRETEE, arretee: true };
       gestes.push(`lire ${quoteId}`);
       lus.set(quoteId, stockage.get(dossier) ?? []);
-      const q = quotes.find((x) => x.id === quoteId)!;
-      q.status = "processing";
+      q.description = "Travaux (Essai)";
       // La lecture efface son dossier quand elle finit (ou échoue), et le libère.
       if (premiereEchoue && quoteId.startsWith("q1-")) {
         stockage.delete(dossier);
@@ -150,36 +159,53 @@ test("la première création ratée : aucun devis, aucune copie, les plans dépo
   assert.equal(second.stockage.has("plans/c2/copie-1"), false);
 });
 
-test("la préparation qui échoue : le devis né pour la réserver disparaît, les plans aussi, rien n'est copié ni lu", async () => {
+test("la préparation qui échoue : le devis n'est pas supprimé, il passe en échec (« La préparation des plans a échoué ») ; ses plans partent, rien n'est copié ni lu", async () => {
   const m = monde();
-  const prepare = { ...m.acces(), preparer: async () => ({ error: "Plan illisible (Essai)." }) };
-  assert.deepEqual(await creerLesDevisSurPlans([C1, "c2"], DEPOSE, undefined, prepare), { error: "Plan illisible (Essai)." });
-  assert.deepEqual(m.quotes, []);
-  assert.deepEqual(m.gestes, [`créer ${C1}`, `supprimer q1-${C1}`, `retirer ${DEPOSE}`]);
+  const prepare = { ...m.acces(), preparer: async () => ({ error: "Plan publié introuvable (Essai)." }) };
+  const r = await creerLesDevisSurPlans([C1, "c2"], DEPOSE, undefined, prepare);
+  assert.deepEqual(r, { error: "Plan publié introuvable (Essai).", enEchec: `q1-${C1}` });
+  assert.deepEqual(m.gestes, [`créer ${C1}`, `échec q1-${C1}`, `retirer ${DEPOSE}`]);
+  assert.deepEqual([m.quotes[0].status, m.quotes[0].error, m.quotes[0].plans_folder], ["error", "Plan publié introuvable (Essai).", null]);
   assert.equal(m.stockage.has(DEPOSE), false);
+  // La page le dit sans parler d'une lecture : aucune n'a eu lieu.
+  const e = etatDeLaLecture({ status: "error", updated_at: "2026-11-17T10:00:00Z", error: m.quotes[0].error!, description: m.quotes[0].description });
+  assert.deepEqual(e, { etat: "echouee", erreur: "Plan publié introuvable (Essai).", preparation: true });
+  assert.equal(titreDeLaLecture(e), "La préparation des plans a échoué");
+  assert.equal(
+    phraseDeLaLecture(e),
+    "La préparation des plans a échoué : Plan publié introuvable (Essai). Aucune lecture n'a eu lieu : reprenez le devis pour joindre les plans à nouveau ou taper vos postes.",
+  );
   // La vérification du dépôt impossible : rien n'est créé.
-  const aveugle = { ...m.acces(), dejaServi: async () => null };
+  const n = monde();
+  const aveugle = { ...n.acces(), dejaServi: async () => null };
   assert.deepEqual(await creerLesDevisSurPlans([C1], DEPOSE, undefined, aveugle), { error: DEPOT_ILLISIBLE });
-  assert.deepEqual(m.quotes, []);
+  assert.deepEqual(n.quotes, []);
 });
 
-test("une coupure pendant la préparation (le plan du SITN est long) : la lecture de l'écran trouve déjà le devis, jamais « aucun »", async () => {
+test("pendant la préparation, le devis ne se présente jamais « prêt » : la vérification après coupure, la page et la liste le disent en lecture", async () => {
   const m = monde();
-  let pendant: DevisDuDepot[] | null = null;
+  let vu: { verif: DevisDuDepot[] | null; statut: string; description?: string } | null = null;
   let finir!: () => void;
   const lente = new Promise<void>((r) => (finir = r));
   const acces = {
     ...m.acces(),
     preparer: async () => {
-      // L'écran relit le dépôt pendant que le serveur prépare encore.
-      pendant = await m.acces().dejaServi();
+      // L'écran relit le dépôt (après une coupure) pendant que le serveur prépare encore.
+      vu = { verif: await m.acces().dejaServi(), statut: m.quotes[0].status, description: m.quotes[0].description };
       await lente;
       return {};
     },
   };
   const creation = creerLesDevisSurPlans([C1], DEPOSE, undefined, acces);
-  while (pendant === null) await tick();
-  assert.equal((pendant as DevisDuDepot[]).length, 1);
+  while (vu === null) await tick();
+  const v = vu as { verif: DevisDuDepot[]; statut: string; description?: string };
+  // La vérification trouve le devis, « lecture en cours » (jamais « aucun », jamais « prêt »).
+  assert.deepEqual(v.verif.map((d) => d.status), ["processing"]);
+  // La page : verrouillée (statut « processing »), elle suit la lecture, la carte dit « Les plans se préparent ».
+  const page = etatDeLaLecture({ status: v.statut, updated_at: new Date().toISOString(), error: null, description: v.description });
+  assert.deepEqual([page.etat, "preparation" in page && page.preparation, titreDeLaLecture(page)], ["en_cours", true, "Les plans se préparent"]);
+  // La liste : « lecture en cours » (à finir), pas « prêt » ; aucune écriture ne passe (enregistrement, postes : statut « done » exigé).
+  assert.equal(etatDuDevis({ ...LU, status: v.statut }, "2026-11-17"), "a_finir");
   // Le retrait des plans demandé par l'écran ne passe pas : un devis tient le dossier.
   await m.acces().retirer(C1, DEPOSE);
   assert.equal(m.stockage.has(DEPOSE), true);
@@ -187,6 +213,33 @@ test("une coupure pendant la préparation (le plan du SITN est long) : la lectur
   const r = await creation;
   assert.ok("quoteIds" in r);
   assert.deepEqual(m.lus.get(r.quoteIds[0]), ["01-plan.pdf", "02-coupe.pdf"]);
+  // Lancée, la marque tombe : la carte redevient « L'IA lit les plans ».
+  const lancee = etatDeLaLecture({ status: "processing", updated_at: new Date().toISOString(), error: null, description: m.quotes[0].description });
+  assert.equal(titreDeLaLecture(lancee), "L'IA lit les plans");
+});
+
+test("« Arrêter la lecture » pendant la préparation : le devis redevient prêt, et aucune lecture ne part ensuite", async () => {
+  const m = monde();
+  const acces = {
+    ...m.acces(),
+    preparer: async () => {
+      // Le patron arrête pendant la préparation (arreterLecture : prêt, dossier libéré, plans effacés).
+      Object.assign(m.quotes[0], { status: "done", plans_folder: null, error: null });
+      m.stockage.delete(DEPOSE);
+      return {};
+    },
+  };
+  const r = await creerLesDevisSurPlans([C1], DEPOSE, undefined, acces);
+  assert.ok("quoteIds" in r);
+  assert.deepEqual(r.erreurs, [PREPARATION_ARRETEE]);
+  assert.equal(lectures(m.gestes).length, 0);
+  assert.equal(m.quotes[0].status, "done");
+  // Et un second lancement sur un devis déjà lancé ne part pas non plus.
+  const n = monde();
+  const ok = await creerLesDevisSurPlans([C1], DEPOSE, undefined, n.acces());
+  assert.ok("quoteIds" in ok);
+  assert.deepEqual(await n.acces().joindre(ok.quoteIds[0], DEPOSE), { error: PREPARATION_ARRETEE, arretee: true });
+  assert.equal(lectures(n.gestes).length, 1);
 });
 
 test("double appui pendant la préparation : le second est refusé avant de rien verser (« Ces plans ont déjà servi »), une seule préparation", async () => {
@@ -241,11 +294,14 @@ test("le dépôt : son identifiant, et la phrase qui dit où est le devis", () =
   assert.match(phraseDuDepotPris([d("2026-004"), d("2026-005"), d("2026-006")]), /\(et 2 autres pour les autres entreprises\)/);
 });
 
-test("l'ordre dans sur-plans.ts : le premier devis naît avant la préparation, et il est supprimé si elle échoue", () => {
+test("l'ordre dans sur-plans.ts : le premier devis naît avant la préparation, et passe en échec si elle échoue", () => {
   const source = readFileSync(join(process.cwd(), "src/quotes/sur-plans.ts"), "utf8");
   const corps = source.slice(source.indexOf("export async function creerLesDevisSurPlans("));
   assert.ok(corps.indexOf("await acces.creer(premiere") < corps.indexOf("await acces.preparer?.()"));
-  assert.ok(corps.indexOf("await acces.annuler(premier.quoteId") < corps.indexOf("await acces.retirer(premiere, folder);\n    return { error: prepare.error }"));
+  assert.ok(corps.indexOf("await acces.echouer(premier.quoteId, folder, prepare.error)") > corps.indexOf("await acces.preparer?.()"));
   const actions = readFileSync(join(process.cwd(), "src/app/(app)/_devis/actions.ts"), "utf8");
-  assert.match(actions, /annuler: \(quoteId, ficheCreee\) => supprimerDevisNe\(supabase, quoteId, ficheCreee\)/);
+  assert.match(actions, /echouer: async \(quoteId, dossier, raison\) => void \(await echouerLaPreparation\(admin, quoteId, dossier, raison\)\)/);
+  assert.match(actions, /lancerLaLectureDuDevisNe\(admin, quoteId, dossier, description, /);
+  // Le devis né d'un dépôt est « lecture en cours » dès l'insertion.
+  assert.match(readFileSync(join(process.cwd(), "src/quotes/vide.ts"), "utf8"), /status: depot \? "processing" : "done"/);
 });

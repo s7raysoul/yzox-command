@@ -35,7 +35,11 @@ export type DevisServeur = {
   version: number;
   status: "processing" | "done" | "error";
   /** Où en est la lecture des plans (etatDeLaLecture) et sa phrase (phraseDeLaLecture), la même partout. */
-  lecture: { etat: "aucune" | "en_cours" | "interrompue" | "echouee" | "echec_plans_joints"; phrase: string | null };
+  /**
+   * La lecture des plans : son état, sa phrase et le titre de sa carte (titreDeLaLecture). `preparation` : « Partir des
+   * plans », aucune lecture n'a encore eu lieu (les plans se préparent, ou leur préparation a échoué ou s'est interrompue).
+   */
+  lecture: { etat: "aucune" | "en_cours" | "interrompue" | "echouee" | "echec_plans_joints"; phrase: string | null; titre: string | null; preparation: boolean };
   /** Lecture des plans interrompue depuis trop longtemps, ou échouée : son message. */
   echec: string | null;
   fichiers: string[];
