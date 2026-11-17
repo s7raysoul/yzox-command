@@ -1,7 +1,22 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ENVOI_EN_COURS } from "@/offers/texte-envoi";
-import { emailDeReponse, envoyerReponse, marquerTraitee, preparerReponse, REPONSES_ETEINTES, reponsesOuvertes } from "./reponses";
+import {
+  abandonnerReponse,
+  ADRESSE_DU_CLIENT_REFUSEE,
+  boiteNonReglee,
+  confirmerReponse,
+  emailDeReponse,
+  envoyerReponse,
+  marquerTraitee,
+  preparerReponse,
+  renvoyerReponse,
+  REPONSES_ETEINTES,
+  reponsesOuvertes,
+} from "./reponses";
+
+/** La boîte d'envoi de l'entreprise, réglée (essai) : jamais lue dans une vraie base. */
+const BOITE = async () => ({ smtp_user: "devis@entreprise-essai.invalid", from_name: "FS Carrelage (Essai)" });
 
 // Réponse à la question d'un client : fausse base, faux transport ; aucun e-mail réel. L'envoi est éteint par défaut.
 
@@ -55,8 +70,24 @@ test("ce que le client reçoit, mot pour mot", () => {
     {
       subject: "Re : votre question sur le devis n° 2026-001",
       text: "Bonjour,\n\nOui, deux semaines dès la commande.\n\nVotre question du 16 novembre 2026 :\n« Le délai est-il de deux semaines ? »\n\nFS Carrelage",
+      html: [
+        '<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">',
+        "<title>Re : votre question sur le devis n° 2026-001</title></head>",
+        '<body style="margin:0;padding:24px 16px;background:#ffffff;color:#1f2937;font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.55">',
+        '<div style="max-width:600px">',
+        '<p style="margin:0 0 16px">Bonjour,</p>\n<p style="margin:0 0 16px">Oui, deux semaines dès la commande.</p>',
+        '<p style="margin:0 0 4px;color:#5b6474">Votre question du 16 novembre 2026 :</p>',
+        '<p style="margin:0 0 16px;padding:0 0 0 12px;border-left:3px solid #dfe3ec;color:#5b6474">« Le délai est-il de deux semaines ? »</p>',
+        '<p style="margin:0">FS Carrelage</p>',
+        "</div>",
+        "</body></html>",
+      ].join("\n"),
     },
   );
+  // Rien de l'application, aucun lien : seulement ce que le patron a écrit, la question et sa signature.
+  const e = emailDeReponse({ number: "2026-001", question: "Q ? <b>", poseeLe: "2026-11-16T09:00:00Z", reponse: "Oui.", signature: "FS Carrelage" });
+  for (const t of [e.subject, e.text, e.html]) assert.doesNotMatch(t, /erigo|yzox|https?:\/\//i);
+  assert.match(e.html, /« Q \? &lt;b&gt; »/);
 });
 
 test("réponse : préparée et gardée ; l'envoi est éteint tant que REPONSES_AUX_CLIENTS ne vaut pas 1", async () => {
@@ -78,10 +109,10 @@ test("réponse, envoi ouvert (essai) : un seul e-mail pour deux appuis, puis la 
   let envois = 0;
   const transport = async () => {
     envois++;
-    if (envois === 1) assert.match((await envoyerReponse(fausseBase(t, { session: true }), "u1", R, { envoyer: transport, ouvert: true, admin: fausseBase(t) })).error ?? "", /déjà en cours/);
+    if (envois === 1) assert.match((await envoyerReponse(fausseBase(t, { session: true }), "u1", R, { envoyer: transport, ouvert: true, admin: fausseBase(t), boite: BOITE })).error ?? "", /déjà en cours/);
   };
   // La session de l'équipe lit et marque la question traitée ; l'état d'envoi passe par la clé de service.
-  assert.deepEqual(await envoyerReponse(fausseBase(t, { session: true }), "u1", R, { envoyer: transport, ouvert: true, admin: fausseBase(t) }), {
+  assert.deepEqual(await envoyerReponse(fausseBase(t, { session: true }), "u1", R, { envoyer: transport, ouvert: true, admin: fausseBase(t), boite: BOITE }), {
     message: "Réponse envoyée à client@example.invalid.",
   });
   assert.equal(envois, 1);
@@ -90,7 +121,7 @@ test("réponse, envoi ouvert (essai) : un seul e-mail pour deux appuis, puis la 
 
   const c = tables();
   await preparerReponse(fausseBase(c), "u1", M, "Bonjour [prénom],");
-  assert.match((await envoyerReponse(fausseBase(c, { session: true }), "u1", R, { envoyer: transport, ouvert: true, admin: fausseBase(c) })).error ?? "", /Il reste « \[prénom\] »/);
+  assert.match((await envoyerReponse(fausseBase(c, { session: true }), "u1", R, { envoyer: transport, ouvert: true, admin: fausseBase(c), boite: BOITE })).error ?? "", /Il reste « \[prénom\] »/);
 });
 
 test("réponse : une erreur incertaine garde la marque, aucun second e-mail ; « question traitée » sans réponse", async () => {
@@ -99,9 +130,85 @@ test("réponse : une erreur incertaine garde la marque, aucun second e-mail ; «
   const coupe = async () => {
     throw Object.assign(new Error("Connection closed"), { moment: "incertain" });
   };
-  assert.match((await envoyerReponse(fausseBase(t, { session: true }), "u1", R, { envoyer: coupe, ouvert: true, admin: fausseBase(t) })).error ?? "", /peut-être reçu la réponse/);
+  assert.match((await envoyerReponse(fausseBase(t, { session: true }), "u1", R, { envoyer: coupe, ouvert: true, admin: fausseBase(t), boite: BOITE })).error ?? "", /peut-être reçu la réponse/);
   assert.deepEqual([t.quote_message_replies[0].status, t.quote_message_replies[0].send_error], ["envoye", ENVOI_EN_COURS]);
   const u = tables();
   assert.deepEqual(await marquerTraitee(fausseBase(u), "u1", M), { quoteId: "q1" });
   assert.equal(u.quote_messages[0].handled_by, "u1");
+});
+
+const vieillir = (t: Record<string, Ligne[]>) => (t.quote_message_replies[0].sent_at = new Date(Date.now() - 6 * 60_000).toISOString());
+
+test("réponse : sans boîte d'envoi réglée, refus clair avant toute réservation ; l'écran garde « Répondre par ma messagerie »", async () => {
+  const t = tables();
+  await preparerReponse(fausseBase(t), "u1", M, "Bonjour. (Essai)");
+  let envois = 0;
+  const r = await envoyerReponse(fausseBase(t, { session: true }), "u1", R, { envoyer: async () => void envois++, ouvert: true, admin: fausseBase(t), boite: async () => null });
+  assert.deepEqual(r, { error: boiteNonReglee("(Essai) Carrelage") });
+  assert.match(r.error!, /^Réglez la boîte d'envoi de \(Essai\) Carrelage/);
+  assert.deepEqual([envois, t.quote_message_replies[0].status, t.quote_message_replies[0].sent_at], [0, "a_valider", null]);
+});
+
+test("réponse : l'adresse refusée est dite « pas partie », la réponse reste à valider ; une erreur sûre aussi", async () => {
+  const t = tables();
+  await preparerReponse(fausseBase(t), "u1", M, "Bonjour. (Essai)");
+  const refuse = async () => {
+    throw Object.assign(new Error("L'e-mail n'est pas parti : l'adresse a été refusée."), { moment: "avant", adresseRefusee: true });
+  };
+  assert.deepEqual(await envoyerReponse(fausseBase(t, { session: true }), "u1", R, { envoyer: refuse, ouvert: true, admin: fausseBase(t), boite: BOITE }), { error: ADRESSE_DU_CLIENT_REFUSEE });
+  assert.deepEqual([t.quote_message_replies[0].status, t.quote_message_replies[0].sent_at], ["a_valider", null]);
+  assert.equal(t.quote_messages[0].handled_at, null);
+});
+
+test("réponse non confirmée : « Renvoyer » (une fois, la même réponse), « Oui, elle est partie », « Non, elle n'est pas partie »", async () => {
+  const coupe = async () => {
+    throw Object.assign(new Error("Connection closed"), { moment: "incertain" });
+  };
+  const t = tables();
+  await preparerReponse(fausseBase(t), "u1", M, "Bonjour,\n\nOui. (Essai)");
+  await envoyerReponse(fausseBase(t, { session: true }), "u1", R, { envoyer: coupe, ouvert: true, admin: fausseBase(t), boite: BOITE });
+  // Pendant les cinq premières minutes : ni renvoi, ni confirmation, ni abandon.
+  assert.match((await renvoyerReponse(fausseBase(t), "u1", R, { envoyer: coupe, ouvert: true, admin: fausseBase(t), boite: BOITE })).error ?? "", /en cours/);
+  assert.match((await abandonnerReponse(fausseBase(t), R, fausseBase(t))).error ?? "", /encore en cours/);
+  vieillir(t);
+  // Un second appui sur « Envoyer » ne repart pas : la réponse attend sa confirmation.
+  assert.match((await envoyerReponse(fausseBase(t), "u1", R, { envoyer: coupe, ouvert: true, admin: fausseBase(t), boite: BOITE })).error ?? "", /Envoi non confirmé/);
+  const recus: { to: string; subject: string; text: string; html?: string }[] = [];
+  const renvoi = await renvoyerReponse(fausseBase(t, { session: true }), "u1", R, { envoyer: async (_c, e) => void recus.push(e), ouvert: true, admin: fausseBase(t), boite: BOITE });
+  assert.deepEqual(renvoi, { message: "Réponse renvoyée à client@example.invalid." });
+  assert.equal(recus.length, 1);
+  assert.equal(recus[0].subject, "Re : votre question sur le devis n° 2026-001");
+  assert.match(recus[0].text, /^Bonjour,\n\nOui\. \(Essai\)\n\nVotre question du 16 novembre 2026 :/);
+  assert.equal(typeof t.quote_messages[0].handled_at, "string");
+  // Renvoi éteint comme l'envoi.
+  assert.deepEqual(await renvoyerReponse(fausseBase(t), "u1", R, { ouvert: false }), { error: REPONSES_ETEINTES });
+
+  // « Oui, elle est partie ».
+  const u = tables();
+  await preparerReponse(fausseBase(u), "u1", M, "Bonjour. (Essai)");
+  await envoyerReponse(fausseBase(u, { session: true }), "u1", R, { envoyer: coupe, ouvert: true, admin: fausseBase(u), boite: BOITE });
+  vieillir(u);
+  assert.deepEqual(await confirmerReponse(fausseBase(u), "u1", R, fausseBase(u)), { message: "Réponse notée comme partie." });
+  assert.deepEqual([u.quote_message_replies[0].status, u.quote_message_replies[0].send_error], ["envoye", null]);
+
+  // « Non, elle n'est pas partie » : de nouveau à valider, modifiable ; la question reste à traiter.
+  const v = tables();
+  await preparerReponse(fausseBase(v), "u1", M, "Bonjour. (Essai)");
+  await envoyerReponse(fausseBase(v, { session: true }), "u1", R, { envoyer: coupe, ouvert: true, admin: fausseBase(v), boite: BOITE });
+  vieillir(v);
+  assert.deepEqual(await abandonnerReponse(fausseBase(v), R, fausseBase(v)), { message: "Noté : la réponse n'est pas partie. Vous pouvez la corriger ou l'envoyer à nouveau." });
+  assert.deepEqual([v.quote_message_replies[0].status, v.quote_message_replies[0].sent_at, v.quote_messages[0].handled_at], ["a_valider", null, null]);
+  assert.deepEqual(await preparerReponse(fausseBase(v), "u1", M, "Bonjour, corrigée. (Essai)"), { replyId: R, companyId: "c1", quoteId: "q1" });
+  assert.equal(v.quote_message_replies.length, 1);
+});
+
+test("réponse partie : elle ne se modifie plus, une seule réponse par question", async () => {
+  const t = tables();
+  await preparerReponse(fausseBase(t), "u1", M, "Bonjour. (Essai)");
+  await envoyerReponse(fausseBase(t, { session: true }), "u1", R, { envoyer: async () => undefined, ouvert: true, admin: fausseBase(t), boite: BOITE });
+  assert.deepEqual(await preparerReponse(fausseBase(t), "u1", M, "Autre chose. (Essai)"), { error: "La réponse à cette question est déjà partie." });
+  assert.equal(t.quote_message_replies.length, 1);
+  assert.equal(t.quote_message_replies[0].body, "Bonjour. (Essai)");
+  const { phraseDuRefus } = await import("./refus-de-la-base");
+  assert.match(phraseDuRefus({ code: "YZ017" }) ?? "", /ne se modifie plus/);
 });

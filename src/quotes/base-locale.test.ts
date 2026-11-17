@@ -12,6 +12,10 @@ import { lireLesDevisParEtat } from "./par-etat";
 import { lirePdfSigne } from "./pdf-signe";
 import { reservationDeLaLigne } from "./reservation-lue";
 import { sha256Hex } from "./signature";
+import nodemailer from "nodemailer";
+import { contenuEnvoi } from "@/mail/send";
+import { ouvrirFauxSmtp } from "@/test/faux-smtp";
+import { boiteNonReglee, envoyerReponse, preparerReponse } from "./reponses";
 
 // Deux états qu'on ne peut pas déclencher à l'écran, joués contre la BASE LOCALE (jamais la production) : « Envoi à
 // confirmer » (e-mail, puis lien) et le PDF signé en ligne. Ce que l'écran recevrait est relu avec le même code que les
@@ -132,4 +136,44 @@ test("PDF signé en ligne : la signature écrite par la base, puis le PDF que l'
   // Le journal des envois garde aussi ce PDF (une ligne par envoi) : c'est lui qui est servi en premier.
   const { data: journal } = await admin.from("quote_envois").select("pdf").eq("quote_id", d.id).eq("accept_token_hash", hash);
   assert.ok(journal?.some((j) => j.pdf));
+});
+
+test("répondre à la question d'un client : boîte non réglée refusée, puis envoi au faux serveur local, noté dans la base", { skip: !ACTIF && "base locale seulement (BASE_LOCALE=1)" }, async () => {
+  const d = await nouveau("réponse au client");
+  await admin.from("quotes").update({ sent_at: new Date().toISOString(), sent_version: 1, sent_channel: "main_propre", sent_to: "client@example.invalid", outcome: "devis" } as never).eq("id", d.id);
+  const { data: question, error: q } = await admin
+    .from("quote_messages")
+    .insert({ quote_id: d.id, quote_version: 1, kind: "question", body: "[Essai] Le délai de pose est-il de deux semaines ?", created_at: "2026-11-16T09:00:00Z" })
+    .select("id")
+    .single();
+  assert.equal(q, null);
+  const { data: utilisateur } = await equipe.auth.getUser();
+  const p = await preparerReponse(equipe, utilisateur.user!.id, question!.id, "Bonjour,\n\nOui, deux semaines dès la commande. (Essai)");
+  assert.ok("replyId" in p, JSON.stringify(p));
+  const { data: entreprise } = await admin.from("companies").select("name").eq("id", C).single();
+  // L'entreprise d'essai n'a pas de boîte réglée : refus clair, rien de réservé.
+  const smtp = await ouvrirFauxSmtp();
+  try {
+    const transport = nodemailer.createTransport({ host: "127.0.0.1", port: smtp.port, secure: false, ignoreTLS: true });
+    const envoyer = async (_c: string, m: { to: string; subject: string; text: string; html?: string }) =>
+      (await transport.sendMail(contenuEnvoi({ smtp_user: "devis@entreprise-essai.invalid", from_name: "[Essai] Entreprise" }, m))).messageId;
+    const refus = await envoyerReponse(equipe, utilisateur.user!.id, p.replyId, { envoyer, ouvert: true, admin });
+    assert.deepEqual(refus, { error: boiteNonReglee(entreprise!.name) });
+    assert.equal(smtp.recus.length, 0);
+    // Boîte réglée (essai) : la réponse part au faux serveur, la base la note partie, la question est traitée.
+    const r = await envoyerReponse(equipe, utilisateur.user!.id, p.replyId, { envoyer, ouvert: true, admin, boite: async () => ({ smtp_user: "devis@entreprise-essai.invalid" }) });
+    assert.deepEqual(r, { message: "Réponse envoyée à client@example.invalid." });
+    assert.equal(smtp.recus.length, 1);
+    assert.match(smtp.recus[0].brut, /Re_=3A_votre_question_sur_le_devis_n/);
+  } finally {
+    await smtp.fermer();
+  }
+  const { data: rep } = await admin.from("quote_message_replies").select("status, sent_at, send_error").eq("id", p.replyId).single();
+  assert.deepEqual([rep!.status, rep!.send_error, typeof rep!.sent_at], ["envoye", null, "string"]);
+  const { data: m } = await admin.from("quote_messages").select("handled_at").eq("id", question!.id).single();
+  assert.equal(typeof m!.handled_at, "string");
+  // Partie : elle ne se modifie plus (YZ017), ni par l'écran ni par la clé de service.
+  assert.deepEqual(await preparerReponse(equipe, utilisateur.user!.id, question!.id, "Autre. [Essai]"), { error: "La réponse à cette question est déjà partie." });
+  const { error: yz } = await admin.from("quote_message_replies").update({ body: "Autre. [Essai]" }).eq("id", p.replyId);
+  assert.equal(yz?.code, "YZ017");
 });
