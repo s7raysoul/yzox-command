@@ -1,5 +1,5 @@
 import { revalidatePath } from "next/cache";
-import { formatDateTime, todayZurich } from "@/lib/format";
+import { formatDateTime } from "@/lib/format";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isEmail } from "@/lib/validation";
 import { mailSettingsSummary, sendCompanyEmail } from "@/mail/send";
@@ -89,16 +89,16 @@ export async function sendClientMessage(token: string, kind: ClientMessageKind, 
 }
 
 /**
- * Le client a répondu : réponse datée (la première seulement), prochaine action ramenée à aujourd'hui au plus tard, et
- * relance « sans réponse » encore à valider retirée. Un échec est seulement journalisé : le message est déjà enregistré.
+ * Le client a répondu : réponse datée (la première seulement), et relance « sans réponse » encore à valider retirée. La
+ * prochaine relance n'est plus ramenée à aujourd'hui (lot 5, audit après) : le message se montre à part (« Une question de… »,
+ * « Le client a posé une question le … : répondez-lui ») ; ramenée à aujourd'hui, elle faisait dire au même devis « pas de
+ * réponse : à relancer ». Un échec est seulement journalisé : le message est déjà enregistré.
  */
 async function markClientReplied(quote: TokenQuote) {
   try {
     const admin = createAdminClient();
-    const today = todayZurich();
     const results = await Promise.all([
       admin.from("quotes").update({ replied_at: new Date().toISOString() }).eq("id", quote.id).is("replied_at", null),
-      admin.from("quotes").update({ next_action_on: today }).eq("id", quote.id).or(`next_action_on.is.null,next_action_on.gt.${today}`),
       admin.from("follow_ups").delete().eq("quote_id", quote.id).eq("status", "a_valider").eq("reason", "sans_reponse"),
     ]);
     const failed = results.find((r) => r.error);
