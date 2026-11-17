@@ -326,3 +326,15 @@ test("« Remettre à trier » d'une offre déposée : la phrase suit son résult
   const lettreGagnee = { ...brouillon("l1", "prise_de_contact", "envoye"), outcome: "gagne" };
   assert.equal((bilanReprise(base({ brouillons: [lettreGagnee, deposee(null)] }), null) as { message: string }).message, sansResultat);
 });
+
+test("le « Voir » vers l'offre déposée reste avec les deux phrases du refus (refusDuDepot, accueil, liste, barre du chantier)", async () => {
+  const { refusDuDepot } = await import("./decisions");
+  const { offreDeposeeDe, OFFRE_DEPOSEE } = await import("./reprise");
+  assert.equal(refusDuDepot(offreDeposeeDe("MS Charpente")), true);
+  assert.equal(refusDuDepot(offreDeposeeDe("MS Charpente", true)), true);
+  assert.equal(refusDuDepot(offreDeposeeDe(null, true)), true);
+  assert.equal(refusDuDepot(OFFRE_DEPOSEE), true);
+  // Un autre refus n'a pas ce lien.
+  assert.equal(refusDuDepot("Une lettre est imprimée pour la poste : marquez-la postée ou retirez-la du courrier avant de remettre ce chantier à trier."), false);
+  assert.equal(refusDuDepot(null), false);
+});

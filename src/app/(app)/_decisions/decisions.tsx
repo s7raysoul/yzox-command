@@ -1011,9 +1011,12 @@ function CochesEcart({
   );
 }
 
-/** Le refus d'un geste parce qu'une offre est déposée (« …retirez d'abord le dépôt »), dit par la base ou l'action. */
-function refusDuDepot(erreur: string | null | undefined): boolean {
-  return typeof erreur === "string" && /retirez d'abord le dépôt/.test(erreur);
+/**
+ * Le refus d'un geste parce qu'une offre est déposée (« …retirez d'abord le dépôt », ou, son résultat noté, « …effacez d'abord
+ * le résultat, puis retirez le dépôt »), dit par la base ou l'action : la même règle que la page du chantier.
+ */
+export function refusDuDepot(erreur: string | null | undefined): boolean {
+  return typeof erreur === "string" && /retirez (d'abord )?le dépôt/.test(erreur);
 }
 
 /** Où retirer le dépôt : l'offre de la seule entreprise du chantier, sinon la page du chantier (qui mène à chaque offre). */
