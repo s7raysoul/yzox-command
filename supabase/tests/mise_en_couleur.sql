@@ -9,6 +9,14 @@
 
 \set ON_ERROR_STOP on
 begin;
+-- 20261117400000 : un refus 55000 / P0002 lève SQLSTATE PGRST, son code et son message dans un JSON ; ces aides les lisent
+-- (pour toute autre erreur, elles rendent le SQLSTATE et le message d'origine).
+create function pg_temp.code_de(p_etat text, p_message text) returns text language sql immutable as $aide$
+  select case when p_etat = 'PGRST' then p_message::jsonb ->> 'code' else p_etat end
+$aide$;
+create function pg_temp.message_de(p_etat text, p_message text) returns text language sql immutable as $aide$
+  select case when p_etat = 'PGRST' then p_message::jsonb ->> 'message' else p_message end
+$aide$;
 
 create temp table t_ctx on commit drop as
 select
@@ -685,7 +693,7 @@ begin
   begin
     perform public.undo_liasse('e5a30000-0000-4000-8000-00000000ffff');
     assert false, 'visa inconnu : refus attendu';
-  exception when sqlstate 'P0002' then null;
+  exception when sqlstate 'P0002' or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> 'P0002' then raise; end if; null;
   end;
 end;
 $$;

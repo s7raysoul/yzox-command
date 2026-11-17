@@ -7,6 +7,14 @@
 \set ON_ERROR_STOP on
 begin isolation level repeatable read;
 set local client_min_messages = warning;
+-- 20261117400000 : un refus 55000 / P0002 lève SQLSTATE PGRST, son code et son message dans un JSON ; ces aides les lisent
+-- (pour toute autre erreur, elles rendent le SQLSTATE et le message d'origine).
+create function pg_temp.code_de(p_etat text, p_message text) returns text language sql immutable as $aide$
+  select case when p_etat = 'PGRST' then p_message::jsonb ->> 'code' else p_etat end
+$aide$;
+create function pg_temp.message_de(p_etat text, p_message text) returns text language sql immutable as $aide$
+  select case when p_etat = 'PGRST' then p_message::jsonb ->> 'message' else p_message end
+$aide$;
 
 -- La structure : table, règles d'accès, déclencheur, vue, droits, colonnes ajoutées en fin.
 do $$
@@ -203,7 +211,7 @@ begin
   begin
     perform public.tri_decider(t5b, array['00000000-0000-4000-8000-0000000021ff'::uuid], 'garder');
     assert false, 'entreprise inconnue';
-  exception when no_data_found then null;
+  exception when no_data_found or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> 'P0002' then raise; end if; null;
   end;
 end;
 $$;
@@ -271,7 +279,7 @@ begin
   begin
     perform public.tri_annuler_geste((r ->> 'geste')::uuid);
     assert false, 'T2 : annuler deux fois';
-  exception when no_data_found then null;
+  exception when no_data_found or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> 'P0002' then raise; end if; null;
   end;
 end;
 $$;
@@ -556,7 +564,7 @@ begin
   begin
     perform public.tri_mettre_de_cote('sans_contact', array[r5], array['00000000-0000-4000-8000-0000000021ff'::uuid]);
     assert false, 'tri_mettre_de_cote : entreprise inconnue';
-  exception when no_data_found then null;
+  exception when no_data_found or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> 'P0002' then raise; end if; null;
   end;
   -- Un membre n'appelle pas les fonctions internes.
   begin
@@ -659,8 +667,8 @@ begin
   begin
     delete from public.project_triage where project_id = q2;
     assert false, 'S2 : effacement par l''ancien chemin refusé';
-  exception when object_not_in_prerequisite_state then
-    assert sqlerrm = 'Ce chantier a des décisions prises pour une seule entreprise : annulez-les d''abord.', 'S2 : message lisible';
+  exception when object_not_in_prerequisite_state or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> '55000' then raise; end if;
+    assert pg_temp.message_de(sqlstate, sqlerrm) = 'Ce chantier a des décisions prises pour une seule entreprise : annulez-les d''abord.', 'S2 : message lisible';
   end;
   assert pg_temp.etape(q2, array[a]) = 'garde', 'S2 : la décision de A reste';
 

@@ -2084,6 +2084,9 @@ isOneToOne: true
               "alert": boolean,"views": number
             }[]
                            },
+"refuser":
+{ Args: { "p_code": string,"p_message": string,"p_statut": number }; Returns: undefined
+                           },
 "regler_collecte_du_matin":
 { Args: { "p_active": boolean,"p_auteur": string }; Returns: Json
                            },

@@ -12,6 +12,14 @@
 \set debut_du_jour '((now() at time zone ''Europe/Zurich'')::date::timestamp at time zone ''Europe/Zurich'')'
 begin isolation level repeatable read;
 set local client_min_messages = warning;
+-- 20261117400000 : un refus 55000 / P0002 lève SQLSTATE PGRST, son code et son message dans un JSON ; ces aides les lisent
+-- (pour toute autre erreur, elles rendent le SQLSTATE et le message d'origine).
+create function pg_temp.code_de(p_etat text, p_message text) returns text language sql immutable as $aide$
+  select case when p_etat = 'PGRST' then p_message::jsonb ->> 'code' else p_etat end
+$aide$;
+create function pg_temp.message_de(p_etat text, p_message text) returns text language sql immutable as $aide$
+  select case when p_etat = 'PGRST' then p_message::jsonb ->> 'message' else p_message end
+$aide$;
 
 do $$
 begin
@@ -164,14 +172,14 @@ begin
   begin
     perform public.tri_retirer_decision('00000000-0000-4000-8000-000000008207', null);
     assert false, 'R7 : envoi';
-  exception when object_not_in_prerequisite_state then
-    assert sqlerrm = 'Ce chantier a déjà une lettre envoyée, un message commun ou un devis : ses décisions restent.', sqlerrm;
+  exception when object_not_in_prerequisite_state or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> '55000' then raise; end if;
+    assert pg_temp.message_de(sqlstate, sqlerrm) = 'Ce chantier a déjà une lettre envoyée, un message commun ou un devis : ses décisions restent.', pg_temp.message_de(sqlstate, sqlerrm);
   end;
   begin
     perform public.tri_retirer_decision('00000000-0000-4000-8000-000000008206', null);
     assert false, 'R6 : rien';
-  exception when no_data_found then
-    assert sqlerrm = 'rien à retirer : aucune décision sur ce chantier', sqlerrm;
+  exception when no_data_found or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> 'P0002' then raise; end if;
+    assert pg_temp.message_de(sqlstate, sqlerrm) = 'rien à retirer : aucune décision sur ce chantier', pg_temp.message_de(sqlstate, sqlerrm);
   end;
 end;
 $$;

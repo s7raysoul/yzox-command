@@ -7,6 +7,14 @@
 \set ON_ERROR_STOP on
 begin;
 set local client_min_messages = warning;
+-- 20261117400000 : un refus 55000 / P0002 lève SQLSTATE PGRST, son code et son message dans un JSON ; ces aides les lisent
+-- (pour toute autre erreur, elles rendent le SQLSTATE et le message d'origine).
+create function pg_temp.code_de(p_etat text, p_message text) returns text language sql immutable as $aide$
+  select case when p_etat = 'PGRST' then p_message::jsonb ->> 'code' else p_etat end
+$aide$;
+create function pg_temp.message_de(p_etat text, p_message text) returns text language sql immutable as $aide$
+  select case when p_etat = 'PGRST' then p_message::jsonb ->> 'message' else p_message end
+$aide$;
 
 create temp table t_prix as select count(*) as n, md5(string_agg(t::text, ',' order by id)) as empreinte from public.price_items t;
 grant select on t_prix to authenticated;
@@ -171,18 +179,18 @@ begin
   begin
     update public.estimates set status = 'processing' where project_id = '00000000-0000-4000-8000-000000009705';
     assert false, 'relancer le chiffrage d''une offre déposée';
-  exception when object_not_in_prerequisite_state then
-    assert sqlerrm = 'L''offre est déposée : son chiffrage ne se relance plus.', sqlerrm;
+  exception when object_not_in_prerequisite_state or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> '55000' then raise; end if;
+    assert pg_temp.message_de(sqlstate, sqlerrm) = 'L''offre est déposée : son chiffrage ne se relance plus.', pg_temp.message_de(sqlstate, sqlerrm);
   end;
   begin
     delete from public.estimates where project_id = '00000000-0000-4000-8000-000000009705';
     assert false, 'supprimer le chiffrage d''une offre déposée';
-  exception when object_not_in_prerequisite_state then null;
+  exception when object_not_in_prerequisite_state or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> '55000' then raise; end if; null;
   end;
   begin
     insert into public.estimates (project_id, company_id, status) values ('00000000-0000-4000-8000-000000009707', c, 'processing');
     assert false, 'chiffrer une offre déposée';
-  exception when object_not_in_prerequisite_state then null;
+  exception when object_not_in_prerequisite_state or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> '55000' then raise; end if; null;
   end;
   -- Le chiffrage d'une offre pas déposée se relance.
   update public.estimates set status = 'processing' where project_id = '00000000-0000-4000-8000-000000009706';

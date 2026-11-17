@@ -9,6 +9,14 @@
 \set ON_ERROR_STOP on
 begin isolation level repeatable read;
 set local client_min_messages = warning;
+-- 20261117400000 : un refus 55000 / P0002 lève SQLSTATE PGRST, son code et son message dans un JSON ; ces aides les lisent
+-- (pour toute autre erreur, elles rendent le SQLSTATE et le message d'origine).
+create function pg_temp.code_de(p_etat text, p_message text) returns text language sql immutable as $aide$
+  select case when p_etat = 'PGRST' then p_message::jsonb ->> 'code' else p_etat end
+$aide$;
+create function pg_temp.message_de(p_etat text, p_message text) returns text language sql immutable as $aide$
+  select case when p_etat = 'PGRST' then p_message::jsonb ->> 'message' else p_message end
+$aide$;
 
 -- La structure : signatures, colonnes ajoutées en fin, droits.
 do $$
@@ -644,7 +652,7 @@ begin
   begin
     perform public.tri_ecarter_sous_note('00000000-0000-4000-8000-0000000031ff', 2, v_compte ->> 'empreinte');
     assert false, 'entreprise inconnue';
-  exception when no_data_found then null;
+  exception when no_data_found or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> 'P0002' then raise; end if; null;
   end;
   begin
     perform public.tri_ecarter_sous_note(d, 2, v_compte ->> 'empreinte');
@@ -693,7 +701,7 @@ begin
     perform public.tri_ecarter_sous_note('00000000-0000-4000-8000-0000000031c0', 3, current_setting('essai.empreinte'));
     assert false, 'liste changée';
   exception when sqlstate 'YZ001' then
-    assert sqlerrm = 'La liste a changé : relisez le nombre avant d''écarter.', sqlerrm;
+    assert pg_temp.message_de(sqlstate, sqlerrm) = 'La liste a changé : relisez le nombre avant d''écarter.', pg_temp.message_de(sqlstate, sqlerrm);
   end;
   assert not exists (select 1 from public.project_company_triage where company_id = '00000000-0000-4000-8000-0000000031c0' and decision = 'ecarter'),
     'liste changée : rien d''écrit';
@@ -724,7 +732,7 @@ begin
   begin
     perform public.tri_retirer_decision('00000000-0000-4000-8000-000000003206', a);
     assert false, 'P6 : rien à retirer';
-  exception when no_data_found then null;
+  exception when no_data_found or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> 'P0002' then raise; end if; null;
   end;
   -- Une décision qui avait mis une lettre de côté : la lettre revient, avec sa date d'avant.
   perform public.tri_decider('00000000-0000-4000-8000-000000003201', array[c], 'ecarter', 'autre');
@@ -769,17 +777,17 @@ begin
   begin
     perform public.tri_retirer_decision('00000000-0000-4000-8000-000000003207', a);
     assert false, 'P7 : envoi';
-  exception when object_not_in_prerequisite_state then null;
+  exception when object_not_in_prerequisite_state or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> '55000' then raise; end if; null;
   end;
   begin
     perform public.tri_retirer_decision('00000000-0000-4000-8000-000000003212', a);
     assert false, 'P12 : devis';
-  exception when object_not_in_prerequisite_state then null;
+  exception when object_not_in_prerequisite_state or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> '55000' then raise; end if; null;
   end;
   begin
     perform public.tri_retirer_decision('00000000-0000-4000-8000-000000003210', null);
     assert false, 'P10 : message commun';
-  exception when object_not_in_prerequisite_state then null;
+  exception when object_not_in_prerequisite_state or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> '55000' then raise; end if; null;
   end;
   begin
     perform public.tri_retirer_decision('00000000-0000-4000-8000-000000003208', d);
@@ -789,7 +797,7 @@ begin
   begin
     perform public.tri_retirer_decision('00000000-0000-4000-8000-0000000032ff', a);
     assert false, 'chantier introuvable';
-  exception when no_data_found then null;
+  exception when no_data_found or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> 'P0002' then raise; end if; null;
   end;
   begin
     perform public.tri_retirer_decision(null, a);
