@@ -163,7 +163,6 @@ const YZOX_PERMIS: { nom: string; fichier: string; textes: string[] }[] = [
   { nom: "cookie et clé du choix d'entreprise", fichier: "src/companies/choix.ts", textes: [JSON.stringify(["yzox", "entreprise"].join("-")), '"yzox:entreprise"'] },
   { nom: "clé du retour au Tri", fichier: "src/app/(app)/(coque)/tri/return-check.tsx", textes: ['"yzox:tri-retour"'] },
   { nom: "clé du retour à À valider", fichier: "src/app/(app)/(coque)/a-valider/draft-return-check.tsx", textes: ['"yzox:brouillon-retour"'] },
-  { nom: "clé du brouillon de la feuille d'entreprise", fichier: "src/app/(app)/(coque)/entreprises/feuille/feuille-form.tsx", textes: ['"yzox:feuille-brouillon"'] },
   { nom: "domaine des identifiants d'événements du calendrier", fichier: "src/agenda/events.ts", textes: ['"yzox-command"'] },
 ];
 
