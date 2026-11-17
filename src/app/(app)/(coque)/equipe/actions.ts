@@ -66,7 +66,8 @@ export async function removeMember(memberId: string): Promise<TeamState> {
   const { error } = await checked.admin.auth.admin.deleteUser(memberId);
   if (error) return { error: "Le compte n'a pas pu être supprimé. Réessayez." };
   revalidatePath("/equipe");
-  revalidatePath("/a-valider");
+  // Ses lettres restent, sans auteur.
+  revalidatePath("/lettres-et-offres");
   return { message: "Membre retiré." };
 }
 

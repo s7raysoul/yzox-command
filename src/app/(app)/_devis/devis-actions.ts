@@ -44,9 +44,8 @@ export async function saveQuote(quoteId: string, _prev: ActionResult, formData: 
   if ("error" in r) return r;
   // Clé de service : seule elle écrit la position. Une adresse vidée efface l'ancienne position.
   if (r.adresseChangee) await resolveQuoteSite(createAdminClient(), quoteId, { force: true, timeoutMs: 5000 });
-  revalidatePath(`/entreprises/${r.companyId}/devis/${quoteId}`);
-  revalidatePath(`/entreprises/${r.companyId}/devis`);
   revalidatePath(lienDuDevis(quoteId));
+  revalidatePath("/chantiers");
   return r.champs
     ? { message: messageEnregistre(r.champs), version: r.version, empreinte: r.empreinte, champs: r.champs }
     : { message: messageEnregistre(), version: r.version, empreinte: r.empreinte };
@@ -61,7 +60,7 @@ export async function locateQuoteSite(quoteId: string): Promise<{ error?: string
   if (!quote.client_address?.trim()) return { error: "Indiquez l'adresse du client, puis enregistrez le devis." };
 
   const site = await resolveQuoteSite(createAdminClient(), quoteId, { force: true });
-  revalidatePath(`/entreprises/${quote.company_id}/devis/${quoteId}`);
+  revalidatePath(lienDuDevis(quoteId));
   return site ? { message: "Lieu des travaux localisé." } : { error: "Adresse introuvable : vérifiez le NPA et la localité." };
 }
 
@@ -73,7 +72,7 @@ export async function setShowSite(quoteId: string, show: boolean): Promise<{ err
   if (error) return { error: "Enregistrement impossible. Réessayez." };
   if (!saved?.length) return { error: "Devis introuvable." };
 
-  revalidatePath(`/entreprises/${saved[0].company_id}/devis/${quoteId}`);
+  revalidatePath(lienDuDevis(quoteId));
   return { message: show ? "Votre client verra la vue aérienne." : "Votre client ne verra plus la vue aérienne." };
 }
 
@@ -148,7 +147,7 @@ export async function savePriceToLibrary(
   if (current === price) return { message: "La bibliothèque a déjà ce prix." };
   if (current !== shown) return { error: "La bibliothèque de prix a été modifiée entre-temps : rechargez la page." };
 
-  const paths = [`/entreprises/${quote.company_id}/devis/${quoteId}`, `/entreprises/${quote.company_id}/prix`, `/entreprises/${quote.company_id}`];
+  const paths = [lienDuDevis(quoteId), `/entreprises/${quote.company_id}/prix`, `/entreprises/${quote.company_id}`];
 
   if (item) {
     const notes = priceNotes(item.notes, `Prix mis à jour depuis le devis n° ${quote.number} le ${formatDate(new Date().toISOString())}.`);
@@ -196,11 +195,10 @@ export async function savePriceToLibrary(
   return { message: "Prix ajouté à la bibliothèque.", version: saved[0].version, empreinte: empreinteDesPostes(saved[0].positions) };
 }
 
-/** Pages où un envoi apparaît : le devis, la liste des devis, le suivi commercial et l'accueil. */
-function revalidateSent(companyId: string, quoteId: string) {
-  revalidatePath(`/entreprises/${companyId}/devis/${quoteId}`);
-  revalidatePath(`/entreprises/${companyId}/devis`);
-  revalidatePath("/suivi");
+/** Pages où un envoi apparaît : le devis, l'étape Devis de Chantiers et l'accueil. */
+function revalidateSent(quoteId: string) {
+  revalidatePath(lienDuDevis(quoteId));
+  revalidatePath("/chantiers");
   revalidatePath("/");
 }
 
@@ -228,7 +226,7 @@ export async function sendQuoteAction(
   });
   // Envoi réussi, ou échec enregistré (affiché sur la page du devis). Rien n'est écrit pour un conflit ou une saisie refusée :
   // la page n'est pas rafraîchie, et la fenêtre reste ouverte avec son message.
-  if (!result.error || written) revalidateSent(quote.company_id, quoteId);
+  if (!result.error || written) revalidateSent(quoteId);
   return result;
 }
 
@@ -249,7 +247,7 @@ export async function shareQuoteAction(
   if (!quote) return { error: "Devis introuvable." };
 
   const result = await shareQuote(supabase, quoteId, { version, presign: input.presign === true, replace: input.replace === true });
-  if (!result.error) revalidateSent(quote.company_id, quoteId);
+  if (!result.error) revalidateSent(quoteId);
   return { error: result.error, message: result.message, url: result.url, linkExists: result.linkExists, postesSansPrix: result.postesSansPrix };
 }
 
@@ -262,7 +260,7 @@ export async function markQuoteSentAction(quoteId: string, version: number): Pro
   if (!quote) return { error: "Devis introuvable." };
 
   const result = await markQuoteSent(supabase, quoteId, version);
-  if (!result.error) revalidateSent(quote.company_id, quoteId);
+  if (!result.error) revalidateSent(quoteId);
   return result;
 }
 
@@ -295,11 +293,8 @@ export async function deleteQuote(quoteId: string, retour?: string | null): Prom
     await removePlanFolder(createAdminClient(), quote.plans_folder);
   }
 
-  revalidatePath(`/entreprises/${quote.company_id}/devis`);
-  // Un devis envoyé disparaît aussi du suivi et de l'accueil, et de la fiche de son projet.
-  revalidatePath("/suivi");
+  // Le devis disparaît de l'étape Devis, de l'accueil et de la page de son chantier.
   revalidatePath("/");
-  if (quote.project_id) revalidatePath(`/projets/${quote.project_id}`);
   if (quote.project_id) revalidatePath(`/chantiers/${quote.project_id}`);
   revalidatePath("/chantiers");
   if (retour === null) return { message: "Devis supprimé." };

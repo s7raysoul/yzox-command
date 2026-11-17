@@ -67,11 +67,8 @@ export async function retirerLesPlansRates(companyId: string, folder: string): P
 /** Ce que rend une écriture des postes qui peut garder la version (question écartée) : la version et l'empreinte à garder. */
 export type ResultatPostes = ResultatDevis & { version?: number; empreinte?: string; poste?: number };
 
-function rafraichir(companyId: string | undefined, quoteId: string) {
-  if (companyId) {
-    revalidatePath(`/entreprises/${companyId}/devis/${quoteId}`);
-    revalidatePath(`/entreprises/${companyId}/devis`);
-  }
+/** L'accueil (« Vos devis »), l'étape Devis de Chantiers et la page du devis. */
+function rafraichir(quoteId: string) {
   revalidatePath("/");
   revalidatePath("/chantiers");
   // La page du devis elle-même (/chantiers/devis/<id>) : relue au prochain rafraîchissement de l'écran.
@@ -83,7 +80,7 @@ export async function donnerLePrix(quoteId: string, input: { version: number; po
   const { supabase } = await requireUser();
   if (!UUID_RE.test(String(quoteId))) return { error: "Devis introuvable." };
   const r = await corrigerLesPostes(supabase, quoteId, input?.version, (positions) => avecPrix(positions, input?.poste, input?.prix), { confirme: input?.confirmeCorrection === true });
-  if (!r.error) rafraichir(r.companyId, quoteId);
+  if (!r.error) rafraichir(quoteId);
   return { error: r.error, message: r.message, aConfirmer: r.aConfirmer };
 }
 
@@ -96,7 +93,7 @@ export async function retirerLePoste(
   if (!UUID_RE.test(String(quoteId))) return { error: "Devis introuvable." };
   const r = await retirerUnPoste(supabase, quoteId, input);
   if (r.error) return { error: r.error, aConfirmer: r.aConfirmer };
-  rafraichir(r.companyId, quoteId);
+  rafraichir(quoteId);
   return { message: r.message, ...(r.annulation ? { annulation: r.annulation } : {}) };
 }
 
@@ -111,7 +108,7 @@ export async function remettreLePoste(quoteId: string, input: { annulation: stri
   if (!UUID_RE.test(String(quoteId))) return { error: "devis introuvable." };
   const r = await remettreUnPoste(supabase, quoteId, input);
   if (r.error) return r.aConfirmer ? { error: r.error, aConfirmer: true } : { error: r.error };
-  rafraichir(r.companyId, quoteId);
+  rafraichir(quoteId);
   return { message: r.message };
 }
 
@@ -120,7 +117,7 @@ export async function faireUneOption(quoteId: string, input: { version: number; 
   const { supabase } = await requireUser();
   if (!UUID_RE.test(String(quoteId))) return { error: "Devis introuvable." };
   const r = await corrigerLesPostes(supabase, quoteId, input?.version, (positions) => enOption(positions, input?.poste, input?.prix), { confirme: input?.confirmeCorrection === true });
-  if (!r.error) rafraichir(r.companyId, quoteId);
+  if (!r.error) rafraichir(quoteId);
   return { error: r.error, message: r.message, aConfirmer: r.aConfirmer };
 }
 
@@ -136,7 +133,7 @@ export async function copierLeDevis(quoteId: string): Promise<ResultatDevis & { 
   const copie = await copierDevis(supabase, admin, user.id, quoteId);
   if ("error" in copie) return { error: copie.error };
   if (copie.aLocaliser) after(() => resolveQuoteSite(admin, copie.quoteId));
-  rafraichir(copie.companyId, copie.quoteId);
+  rafraichir(copie.quoteId);
   if (copie.projectId) revalidatePath(`/chantiers/${copie.projectId}`);
   return { message: "Copie créée : corrigez-la, puis envoyez-la au client pour qu'il la signe.", quoteId: copie.quoteId, companyId: copie.companyId };
 }
@@ -154,7 +151,7 @@ export async function confirmerLEnvoi(quoteId: string): Promise<ResultatDevis> {
   const companyId = await entrepriseDuDevis(quoteId);
   if (!companyId) return { error: "Devis introuvable." };
   const r = await confirmQuoteSent(quoteId);
-  if (r.written) rafraichir(companyId, quoteId);
+  if (r.written) rafraichir(quoteId);
   return { error: r.error, message: r.message };
 }
 
@@ -166,7 +163,7 @@ export async function renvoyerLeDevis(quoteId: string): Promise<ResultatDevis> {
   const companyId = await entrepriseDuDevis(quoteId);
   if (!companyId) return { error: "Devis introuvable." };
   const r = await resendQuote(quoteId, companyId);
-  if (r.written) rafraichir(companyId, quoteId);
+  if (r.written) rafraichir(quoteId);
   return { error: r.error, message: r.message };
 }
 
@@ -175,7 +172,7 @@ export async function abandonnerLEnvoi(quoteId: string): Promise<ResultatDevis> 
   const companyId = await entrepriseDuDevis(quoteId);
   if (!companyId) return { error: "Devis introuvable." };
   const r = await abandonQuoteSend(quoteId);
-  if (r.written) rafraichir(companyId, quoteId);
+  if (r.written) rafraichir(quoteId);
   return { error: r.error, message: r.message };
 }
 
@@ -187,7 +184,7 @@ export async function creerUnDevisVide(input: DevisVide): Promise<ResultatDevis 
   const { supabase, user } = await requireUser();
   const r = await creerDevisVide(supabase, user.id, input);
   if ("error" in r) return { error: r.error };
-  rafraichir(r.companyId, r.quoteId);
+  rafraichir(r.quoteId);
   if (r.projectId) revalidatePath(`/chantiers/${r.projectId}`);
   return { message: "Devis créé : ajoutez ses postes.", quoteId: r.quoteId, companyId: r.companyId };
 }
@@ -349,7 +346,7 @@ export async function arreterLaLecture(quoteId: string): Promise<ResultatDevis> 
   const { supabase } = await requireUser();
   const r = await arreterLecture(supabase, createAdminClient(), String(quoteId));
   if ("error" in r) return { error: r.error };
-  rafraichir(r.companyId, String(quoteId));
+  rafraichir(String(quoteId));
   return { message: "Lecture arrêtée : vos postes restent, les plans sont effacés." };
 }
 
@@ -358,7 +355,7 @@ export async function reprendreLeDevisApresEchec(quoteId: string): Promise<Resul
   const { supabase } = await requireUser();
   const r = await reprendreApresEchec(supabase, createAdminClient(), String(quoteId));
   if ("error" in r) return { error: r.error };
-  rafraichir(r.companyId, String(quoteId));
+  rafraichir(String(quoteId));
   return { message: "Le devis est de nouveau prêt : joignez les plans à nouveau, ou tapez vos postes." };
 }
 
@@ -382,7 +379,7 @@ export async function reglerCeDevis(quoteId: string, input: { version: number; c
   if (!UUID_RE.test(String(quoteId))) return { error: "Devis introuvable." };
   const { version, confirmeCorrection, ...reglages } = input ?? { version: NaN };
   const r = await reglerLeDevis(supabase, quoteId, version, reglages, { confirme: confirmeCorrection === true });
-  if (!r.error) rafraichir(r.companyId, quoteId);
+  if (!r.error) rafraichir(quoteId);
   return { error: r.error, message: r.message, aConfirmer: r.aConfirmer };
 }
 
@@ -435,7 +432,7 @@ export async function rattacherLeDevis(quoteId: string, clientId: string): Promi
   const { supabase } = await requireUser();
   const r = await rattacherAuCarnet(supabase, String(quoteId), String(clientId));
   if (r.error) return { error: r.error };
-  rafraichir(r.companyId, String(quoteId));
+  rafraichir(String(quoteId));
   return { message: "Devis rattaché au client." };
 }
 
@@ -457,8 +454,7 @@ export async function abandonnerUnDevisEnvoye(quoteId: string, raison?: string |
   const { supabase } = await requireUser();
   const r = await abandonnerDevis(supabase, String(quoteId), raison);
   if ("error" in r) return { error: r.error };
-  rafraichir(r.companyId, String(quoteId));
-  revalidatePath("/suivi");
+  rafraichir(String(quoteId));
   return { message: "Devis abandonné : il est classé perdu.", avant: r.avant };
 }
 
@@ -467,8 +463,7 @@ export async function annulerLAbandonDuDevis(quoteId: string, avant: AvantAbando
   const { supabase } = await requireUser();
   const r = await annulerAbandon(supabase, String(quoteId), avant);
   if ("error" in r) return { error: r.error };
-  rafraichir(r.companyId, String(quoteId));
-  revalidatePath("/suivi");
+  rafraichir(String(quoteId));
   return { message: "Le devis revient parmi les devis en cours." };
 }
 
@@ -482,8 +477,9 @@ export async function preparerLaRelance(quoteId: string): Promise<ResultatDevis 
   const r = await preparerRelance(supabase, String(quoteId));
   // Sans e-mail : `telephone` (s'il est connu), pour que l'écran propose « L'appeler ».
   if ("error" in r) return { error: r.error, telephone: r.telephone };
-  rafraichir(r.companyId, String(quoteId));
-  revalidatePath("/a-valider");
+  rafraichir(String(quoteId));
+  // La relance préparée attend dans « Vos lettres et offres » (À relancer).
+  revalidatePath("/lettres-et-offres");
   return { message: "Relance préparée : relisez-la, puis envoyez-la.", followUpId: r.followUpId };
 }
 
@@ -494,7 +490,7 @@ export async function preparerLaReponse(messageId: string, texte: string): Promi
   const { supabase, user } = await requireUser();
   const r = await preparerReponse(supabase, user.id, String(messageId), texte);
   if ("error" in r) return { error: r.error };
-  rafraichir(r.companyId, r.quoteId);
+  rafraichir(r.quoteId);
   return { message: "Réponse gardée.", replyId: r.replyId };
 }
 
@@ -595,7 +591,7 @@ export async function repondreALaQuestion(
   const r = await corrigerLesPostes(supabase, quoteId, input?.version, (positions) => avecReponse(positions, input?.poste, input?.choix, actuel), {
     confirme: input?.confirmeCorrection === true,
   });
-  if (!r.error) rafraichir(r.companyId, quoteId);
+  if (!r.error) rafraichir(quoteId);
   return { error: r.error, message: r.message, aConfirmer: r.aConfirmer };
 }
 
@@ -609,7 +605,7 @@ export async function ignorerLaQuestion(quoteId: string, input: { version: numbe
   if (!UUID_RE.test(String(quoteId))) return { error: "Devis introuvable." };
   const r = await ecarterQuestion(supabase, quoteId, input?.version, input?.poste);
   if ("error" in r && r.error) return { error: r.error };
-  rafraichir(r.companyId, quoteId);
+  rafraichir(quoteId);
   return { message: r.message, version: r.version, empreinte: r.empreinte, poste: r.poste };
 }
 
@@ -643,8 +639,7 @@ export async function remettreLeDevisEnCours(quoteId: string): Promise<ResultatD
   const { supabase } = await requireUser();
   const r = await remettreDevisEnCours(supabase, String(quoteId));
   if ("error" in r) return { error: r.error };
-  rafraichir(r.companyId, String(quoteId));
-  revalidatePath("/suivi");
+  rafraichir(String(quoteId));
   return { message: r.envoye ? "Le devis revient parmi les devis envoyés." : "Le devis revient parmi les devis à finir." };
 }
 
@@ -656,8 +651,7 @@ export async function noterSigneSurPapier(quoteId: string, input: { date: string
   const { supabase, user } = await requireUser();
   const r = await noterSignePapier(supabase, user.id, String(quoteId), input);
   if ("error" in r) return { error: r.error };
-  rafraichir(r.companyId, String(quoteId));
-  revalidatePath("/suivi");
+  rafraichir(String(quoteId));
   return { message: "Noté : le devis est signé sur papier. Il ne se modifie plus." };
 }
 
@@ -672,7 +666,6 @@ export async function noterLeSuivi(quoteId: string, input: { note?: string | nul
   const { supabase } = await requireUser();
   const r = await noterSuivi(supabase, String(quoteId), input);
   if ("error" in r) return { error: r.error };
-  rafraichir(r.companyId, String(quoteId));
-  revalidatePath("/suivi");
+  rafraichir(String(quoteId));
   return { message: "Suivi enregistré." };
 }

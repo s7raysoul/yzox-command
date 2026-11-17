@@ -48,8 +48,7 @@ export async function markDraftSent(draftId: string, relance?: string | null): P
   const common = await commonMessageBlocker(supabase, draft.project_id, draft.company_id);
   if (common) return { error: common };
   const result = await recordDraftSent(supabase, draftId, relance);
-  revalidatePath("/a-valider");
-  revalidatePath("/suivi");
+  revalidatePath("/lettres-et-offres");
   revalidatePath("/", "layout");
   return result;
 }
@@ -69,18 +68,17 @@ export async function fillHole(
   const { supabase } = await requireUser();
   const r = await remplirUnTrou(supabase, draftId, trou, valeur, retirer);
   if (r.error || !r.ecrit) return { error: r.error };
-  revalidatePath(`/projets/${r.ecrit.projectId}/offre/${r.ecrit.companyId}`);
-  revalidatePath("/a-valider");
+  // La page de la lettre ou de l'offre (une des deux existe), « Vos lettres et offres » et l'accueil.
+  for (const sorte of ["lettre", "offre"]) revalidatePath(`/chantiers/${r.ecrit.projectId}/${sorte}/${r.ecrit.companyId}`);
+  revalidatePath("/lettres-et-offres");
   revalidatePath("/");
   return { message: r.message, restants: r.restants };
 }
 
-/** Pages qui listent ou comptent les brouillons ; « / » en mise en page : la pastille « À valider » de toutes les pages. */
+/** Pages qui listent ou comptent les brouillons ; « / » en mise en page : les compteurs de toutes les pages. */
 function revalidateDraft(projectId?: string) {
-  if (projectId) revalidatePath(`/projets/${projectId}`);
   if (projectId) revalidatePath(`/chantiers/${projectId}`);
-  revalidatePath("/a-valider");
-  revalidatePath("/suivi");
+  revalidatePath("/lettres-et-offres");
   revalidatePath("/", "layout");
 }
 

@@ -2,6 +2,8 @@
 
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { PARAM_VERS, versSur } from "@/lib/apres-connexion";
+import { messageDeConnexionRefusee } from "./mots";
 
 export type LoginState = { error?: string; email?: string };
 
@@ -16,9 +18,11 @@ export async function signIn(_prev: LoginState, formData: FormData): Promise<Log
   const supabase = await createClient();
   const { error } = await supabase.auth.signInWithPassword({ email, password });
   if (error) {
-    return { error: "E-mail ou mot de passe incorrect.", email };
+    // Une panne passagère du serveur de connexion n'est pas un mot de passe faux (messageDeConnexionRefusee).
+    return { error: messageDeConnexionRefusee(error), email };
   }
-  redirect("/");
+  // Là où l'on allait (le champ caché de la page de connexion), trié de nouveau ici : jamais une adresse reçue telle quelle.
+  redirect(versSur(formData.get(PARAM_VERS)));
 }
 
 export async function signOut() {

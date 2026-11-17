@@ -2,6 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { CHEMIN_VERIFICATION, cheminDevis, ENTETE_ESPACE_CLIENT, ICONE_D_OFFICE, LIEN_INTROUVABLE, ROBOTS_CLIENT } from "@/lib/chemins-client";
 import { espaceDesEntetes } from "@/lib/hotes";
+import { connexionVers, ENTETE_ADRESSE, estLaConnexion, PARAM_SESSION, PARAM_VERS, sessionRefusee, versSur } from "@/lib/apres-connexion";
 
 // Chemins accessibles sans session, comparés exactement : chacun vérifie lui-même son accès (jeton du flux .ics).
 // Le manifeste et le service worker des alertes ne contiennent rien de privé ; le navigateur les charge sans cookies
@@ -30,6 +31,8 @@ const NON_INDEXE = "noindex, nofollow";
 export async function proxy(request: NextRequest) {
   // Marque des pages du client : jamais reçue du dehors, effacée avant tout autre traitement (y compris le retour de /kit).
   request.headers.delete(ENTETE_ESPACE_CLIENT);
+  // L'adresse demandée (pour requireUser) : jamais reçue du dehors, posée plus bas pour les seules pages de l'outil.
+  request.headers.delete(ENTETE_ADRESSE);
   const { pathname } = request.nextUrl;
   // Adresse des devis d'une entreprise (src/lib/hotes.ts) : le lien du devis et rien d'autre, avant toute autre règle.
   // Hôte lu dans host et dans chaque valeur de x-forwarded-host : l'application seulement si toutes le disent.
@@ -63,6 +66,8 @@ export async function proxy(request: NextRequest) {
   if (pathname === CHEMIN_VERIFICATION) return NextResponse.next({ request });
   // Images de public/ : vues par le proxy pour les seuls hôtes client ; ici servies comme avant, sans session.
   if (IMAGE.test(pathname)) return NextResponse.next({ request });
+  // requireUser ne connaît pas l'adresse : elle la lit ici, pour y ramener après une session refusée (triée par versSur).
+  request.headers.set(ENTETE_ADRESSE, `${pathname}${request.nextUrl.search}`);
   let response = NextResponse.next({ request });
 
   const supabase = createServerClient(
@@ -91,13 +96,21 @@ export async function proxy(request: NextRequest) {
     return response;
   }
   const isLoggedIn = Boolean(data?.claims);
-  const isLoginPage = request.nextUrl.pathname.startsWith("/login");
+  // La même règle que versSur (estLaConnexion) : « /login. », « /loginx » ne sont pas la connexion.
+  const isLoginPage = estLaConnexion(request.nextUrl.pathname);
 
+  // Sans session : la connexion, avec l'adresse demandée quand elle est sûre (versSur), pour y arriver une fois connecté.
   if (!isLoggedIn && !isLoginPage) {
-    return redirectKeepingCookies(request, response, "/login");
+    return redirectKeepingCookies(request, response, connexionVers(`${request.nextUrl.pathname}${request.nextUrl.search}`));
   }
+  // Jeton cru valable mais session refusée par le serveur de connexion (requireUser) : la connexion s'affiche, sans boucle. Le
+  // marqueur ne ferme aucune session : un lien venu d'ailleurs ne fait que montrer cette page.
+  if (isLoggedIn && isLoginPage && sessionRefusee(request.nextUrl.searchParams.get(PARAM_SESSION))) {
+    return response;
+  }
+  // Déjà connecté sur la connexion : là où l'on allait (même tri ; jamais la connexion elle-même, donc pas de boucle).
   if (isLoggedIn && isLoginPage) {
-    return redirectKeepingCookies(request, response, "/");
+    return redirectKeepingCookies(request, response, versSur(request.nextUrl.searchParams.get(PARAM_VERS)));
   }
   return response;
 }
