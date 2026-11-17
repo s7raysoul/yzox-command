@@ -3,6 +3,7 @@ import type { Database, Tables } from "@/lib/database.types";
 import { avecLaCivilite, formulesAuDepart } from "@/contacts/mise-en-page";
 import { todayZurich } from "@/lib/format";
 import { CROCHET_ESSAI, refusDesCrochets } from "./crochets";
+import { suiviTermine } from "@/followups/send";
 import { crochetsDuTexte, estMarqueEssai } from "./holes";
 import { dateDeDepart, lireDeparts } from "./depart";
 import type { LettreAImprimer, SocieteDeLaLettre } from "./courrier-pdf";
@@ -102,13 +103,16 @@ async function refusDe(supabase: Client, e: Erreur, relanceId: string, siPostee:
 export async function preparerDeuxiemeLettre(supabase: Client, draftId: string, maintenant = new Date()): Promise<{ id: string; rang: number; libelle: string } | { error: string }> {
   const { data: d, error } = await supabase
     .from("offer_drafts")
-    .select("kind, status, sent_via, sent_at, content, projects(commune)")
+    .select("kind, status, sent_via, sent_at, outcome, project_id, company_id, content, projects(commune)")
     .eq("id", draftId)
     .maybeSingle();
   if (error) return { error: "Lecture de la lettre impossible : réessayez." };
   if (!d) return { error: "Lettre introuvable : rechargez la page." };
   // La même règle que la base (relance_postale_preparer) : partie, et partie par la poste (sent_via).
   if (d.kind !== "prise_de_contact" || d.status !== "envoye" || d.sent_via !== "courrier") return { error: PAS_PARTIE_PAR_LA_POSTE };
+  // Une deuxième lettre pose une date de relance : pas sur un chantier signé, perdu ou écarté pour l'entreprise.
+  const termine = await suiviTermine(supabase, d);
+  if (termine) return { error: termine };
   const lettre = (d.content as { cover_letter?: unknown } | null)?.cover_letter;
   // « Nous vous avons écrit le … » : la date de la DERNIÈRE lettre partie — la dernière relance postée (sa date_lettre), sinon
   // la première lettre (depart_date_lettre, le jour de son impression ; avant ce code, le jour de son départ).
@@ -200,6 +204,13 @@ export async function modifierRelancePostale(supabase: Client, relanceId: string
 /** « Oui, postée » (geste du patron) : fige la date de la lettre et pose la prochaine relance (la date choisie, ou la règle). */
 export async function relancePostee(supabase: Client, relanceId: string, prochaine: string | null): Promise<{ posteeLe: string; prochaineRelanceLe: string | null } | { error: string }> {
   if (prochaine !== null && !/^\d{4}-\d{2}-\d{2}$/.test(prochaine)) return { error: "Date de relance invalide." };
+  // « Oui, postée » pose la prochaine relance de la lettre : pas sur un chantier signé, perdu ou écarté pour l'entreprise.
+  const { data: sa } = await supabase.from("relances_postales").select("offer_drafts(outcome, project_id, company_id)").eq("id", relanceId).maybeSingle();
+  const lettre = (sa as { offer_drafts?: { outcome: string | null; project_id: string; company_id: string } | null } | null)?.offer_drafts;
+  if (lettre) {
+    const termine = await suiviTermine(supabase, lettre);
+    if (termine) return { error: termine };
+  }
   // La garde d'essai (pas une règle du patron) : une relance qui porte la marque [Essai], dans son texte, son destinataire ou
   // l'entreprise qui signe, n'est jamais dite postée.
   const { data: lue } = await supabase

@@ -28,7 +28,7 @@ async function readFollowUp(supabase: SupabaseClient<Database>, followUpId: stri
  */
 export async function chantierEcartePour(supabase: SupabaseClient<Database>, projectId: string, companyId: string): Promise<boolean> {
   const { data: tri } = await supabase.rpc("tri_decision_de", { p_project_id: projectId, p_company_id: companyId });
-  return (tri ?? []).some((t) => t.decision === "ecarter");
+  return Array.isArray(tri) && tri.some((t) => t.decision === "ecarter");
 }
 
 /**
@@ -37,6 +37,21 @@ export async function chantierEcartePour(supabase: SupabaseClient<Database>, pro
  */
 export async function suiviTermine(supabase: SupabaseClient<Database>, d: { outcome?: string | null; project_id: string; company_id: string }): Promise<string | null> {
   return relanceTerminee(d) ?? (await chantierEcartePour(supabase, d.project_id, d.company_id) ? RELANCE_ECARTEE : null);
+}
+
+/**
+ * Une date de relance ou de rappel à poser sur une lettre ou une offre : refusée quand il n'y a plus de relance à prévoir
+ * (l'issue qui sera écrite gagnée ou perdue, ou le chantier écarté pour l'entreprise), avec la phrase de la base ; null :
+ * permis (ou pas de date).
+ */
+export async function refusDeDateDeRelance(
+  supabase: SupabaseClient<Database>,
+  d: { project_id: string; company_id: string },
+  issue: string | null | undefined,
+  date: string | null | undefined,
+): Promise<string | null> {
+  if (!date) return null;
+  return suiviTermine(supabase, { outcome: issue ?? null, project_id: d.project_id, company_id: d.company_id });
 }
 
 async function lireLaRelance(supabase: SupabaseClient<Database>, followUpId: string) {
