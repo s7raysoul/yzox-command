@@ -1,8 +1,9 @@
 import { MapPinOff } from "lucide-react";
 import { listeNoms, titreAffiche } from "@/chantiers/aujourdhui";
 import { lienChantier, nomLigne, titreEtat } from "@/chantiers/chantiers";
-import { adresseCommune, motTermine, phraseCommune, regleToutes, TERMINES_DEPLIES, titreCommune } from "@/chantiers/commune";
+import { adresseCommune, aLaCommune, motTermine, phraseCommune, regleToutes, TERMINES_DEPLIES, titreCommune } from "@/chantiers/commune";
 import { lireCommune } from "@/chantiers/lecture-recherche";
+import type { LigneChantier } from "@/chantiers/rail";
 import { nomCourt } from "@/companies/nom-court";
 import type { requireUser } from "@/lib/auth";
 import { BoutonLien } from "@/kit/bouton";
@@ -32,7 +33,7 @@ export async function ListeCommune({
   /** L'entreprise montrée (choix de l'appareil ou lien), sinon null pour toutes. */
   idChoisi: string | null;
   actives: readonly { id: string; name: string; short_name: string | null }[];
-  /** L'entreprise du lien (?entreprise=), gardée dans « Tout voir » et les liens des chantiers. */
+  /** L'entreprise du lien (?entreprise=), gardée dans « Toutes les communes » et les liens des chantiers. */
   lien: string | null;
 }) {
   const entreprises = idChoisi ? [idChoisi] : null;
@@ -44,6 +45,21 @@ export async function ListeCommune({
     return null;
   });
   const toutVoir = lien ? `/chantiers?entreprise=${encodeURIComponent(lien)}` : "/chantiers";
+  // « En cours » ne garde que les chantiers sur une des cinq étapes ; ceux qui en sont sortis (écarté, plus tard, fermé depuis
+  // peu…) viennent dessous avec leur état : un « Fermé sans décision » sous « En cours » se contredisait.
+  const enCours = page?.lignes.filter((l) => l.etape !== null) ?? [];
+  const horsEtapes = page?.lignes.filter((l) => l.etape === null) ?? [];
+  const ligne = (l: LigneChantier) => (
+    <LigneSuivi
+      key={l.cle}
+      lieu={nomLigne(l)}
+      canton={l.sorte === "devis_plans" ? null : l.canton}
+      objet={titreAffiche(l)}
+      etat={{ texte: titreEtat(l, noms(l.entreprises)), ton: l.etape === "signe" ? "pret" : "neutre" }}
+      // Le retour du chantier revient ici (arrière dans l'historique) ; sans historique, à la liste de son étape.
+      href={lienChantier(l, "chantiers:commune", lien)}
+    />
+  );
 
   return (
     <div className="flex flex-col gap-3.5 lg:max-w-[760px] lg:gap-5">
@@ -62,9 +78,9 @@ export async function ListeCommune({
             "Toutes les entreprises."
           )}
         </p>
-        {regleToutes(idChoisi) && <p className="mt-1 text-second text-encre-2">{regleToutes(idChoisi)}</p>}
+        {/* Revenir aux chantiers de toutes les communes (les cinq étapes) : le lien dit où il mène. */}
         <BoutonLien href={toutVoir} variante="discret" taille="compacte" className="-ml-[18px]">
-          Tout voir
+          Toutes les communes
         </BoutonLien>
       </header>
 
@@ -84,26 +100,22 @@ export async function ListeCommune({
         </Carte>
       ) : page.lignes.length === 0 && page.termines.length === 0 ? (
         <Carte>
-          <EtatVide icone={MapPinOff} titre={`Rien à ${commune} pour l'instant`}>
-            Aucun avis publié dans cette commune. Les nouveaux arrivent avec chaque collecte.
+          {/* La phrase du haut dit déjà qu'il n'y a aucun chantier : la carte dit seulement ce qui vient. */}
+          <EtatVide icone={MapPinOff} titre={`Rien ${aLaCommune(commune)} pour l'instant`}>
+            Les nouveaux avis de la commune arrivent avec la collecte de chaque matin.
           </EtatVide>
         </Carte>
       ) : (
         <>
-          {page.lignes.length > 0 && (
-            <Carte titre="En cours" compteur={page.lignes.length}>
-              {page.lignes.map((l) => (
-                <LigneSuivi
-                  key={l.cle}
-                  lieu={nomLigne(l)}
-                  canton={l.sorte === "devis_plans" ? null : l.canton}
-                  objet={titreAffiche(l)}
-                  etat={{ texte: titreEtat(l, noms(l.entreprises)), ton: l.etape === "signe" ? "pret" : "neutre" }}
-                  // Le retour du chantier revient ici (arrière dans l'historique) ; sans historique, à la liste de son étape.
-                  href={lienChantier(l, "chantiers:commune", lien)}
-                />
-              ))}
+          {enCours.length > 0 && (
+            <Carte titre="En cours" compteur={enCours.length}>
+              {enCours.map(ligne)}
             </Carte>
+          )}
+          {horsEtapes.length > 0 && (
+            <Repli titre="Hors des cinq étapes" apercu={horsEtapes.length} ouvert={horsEtapes.length <= TERMINES_DEPLIES}>
+              {horsEtapes.map(ligne)}
+            </Repli>
           )}
           {/* Les avis terminés sans décision : après les chantiers ouverts, le plus récemment fermé d'abord ; repliés quand ils
               sont nombreux. Chacun s'ouvre comme les autres. */}
@@ -126,6 +138,8 @@ export async function ListeCommune({
               <LienCarte href={toutVoir}>{`Les ${page.lignes.length + page.termines.length} premiers sur ${page.total} sont montrés : voir les listes par étape`}</LienCarte>
             </Carte>
           )}
+          {/* La règle de « Toutes » en note, sous les listes : elle explique l'état d'une ligne, sans passer avant la commune. */}
+          {regleToutes(idChoisi) && <p className="px-1 text-second text-encre-2">{regleToutes(idChoisi)}</p>}
         </>
       )}
     </div>
