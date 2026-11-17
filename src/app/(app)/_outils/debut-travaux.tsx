@@ -180,7 +180,9 @@ export function DebutDesTravauxBloc({
                 setJour(c.date);
                 fixer(c.date);
               }}>
-                {c.label}
+                {/* Vu au navigateur : un libellé qui passe à la ligne au téléphone (« Dans deux semaines (lundi 30 novembre) »)
+                    restait centré sous les deux autres, alignés à gauche. */}
+                <span className="text-left">{c.label}</span>
               </Bouton>
             ))}
           </div>
