@@ -7,6 +7,7 @@ import { remettreLeDevisEnCours, abandonnerLEnvoi, abandonnerUnDevisEnvoye, redo
 import { markQuoteSentAction, sendQuoteAction, shareQuoteAction } from "@/app/(app)/_devis/devis-actions";
 import { confirmFollowUpAction, ignoreFollowUp, markFollowUpSent, resendFollowUpAction, saveFollowUp, sendFollowUpAction } from "@/app/(app)/_lettres/relance-actions";
 import { noterOuverture, oublierOuverture } from "./relance-retour";
+import { phraseRelanceRetiree, PLUS_A_VALIDER } from "./relance-vue";
 import { cleDeLaRelance, RELANCE_CHANGEE, refusDuDestinataire, relanceChangee, titreDeLaRelance, valeursDuServeur, VueRelance, type EtapeRelance, type ValeursRelance } from "./relance-vue";
 import { longDate, longDateTime } from "@/lib/format";
 import { Bouton, BoutonLien } from "@/kit/bouton";
@@ -692,6 +693,7 @@ export function PanneauRelance({
   apres,
   retour = false,
   onRetourVu = () => {},
+  etatDevis = "",
 }: {
   ouvert: boolean;
   onFermer: () => void;
@@ -701,6 +703,8 @@ export function PanneauRelance({
   retour?: boolean;
   /** La question du retour a eu sa réponse (ou on est passé à autre chose) : elle n'est plus reposée d'office. */
   onRetourVu?: () => void;
+  /** L'état du devis relu (signé, perdu…) : pour dire pourquoi une relance n'est plus à valider. */
+  etatDevis?: string;
 }) {
   const router = useRouter();
   const montrer = useMessage();
@@ -740,8 +744,18 @@ export function PanneauRelance({
     setEtapeBrute(e);
   }
 
+  // La relance n'est plus à valider (signée, perdue, envoyée ou écartée ailleurs) : la page se relit et on dit pourquoi,
+  // d'après l'état du devis relu.
+  const [retiree, setRetiree] = useState(false);
+  function refuser(message: string) {
+    if (message !== PLUS_A_VALIDER) return setErreur(message);
+    setRetiree(true);
+    setErreur(null);
+    router.refresh();
+  }
+
   function fin(r: Resultat | null, reussite: string) {
-    if (r?.error) return setErreur(r.error);
+    if (r?.error) return refuser(r.error);
     // Partie, écartée ou envoyée d'ici : plus de question à reposer au retour.
     oublierOuverture();
     if (retour) onRetourVu();
@@ -771,7 +785,7 @@ export function PanneauRelance({
     demarrer(async () => {
       const r = await auReseau(() => saveFollowUp(relance.id, null, form), envoyer ? SANS_RESEAU_ENVOI : "Pas de réseau : rien n'a été enregistré. Réessayez.");
       if (envoyer) return fin(r, "La relance est partie.");
-      if (r?.error) return setErreur(r.error);
+      if (r?.error) return refuser(r.error);
       const gardees = { ...valeurs, destinataire: valeurs.destinataire.trim() };
       // Rien de changé : la page relue ne changera rien non plus (pas d'attente).
       setEnregistre(cleDeLaRelance(gardees) === cleServeur ? null : { valeurs: gardees, avant: cleServeur });
@@ -791,7 +805,7 @@ export function PanneauRelance({
         relance={enAttente ? { ...relance, destinataire: lues.destinataire || null } : relance}
         etape={etape}
         valeurs={etape === "corriger" || (etape === "confirmer_envoi" && depuisCorrection) ? valeurs : lues}
-        erreur={erreur}
+        erreur={retiree ? phraseRelanceRetiree(etatDevis) : erreur}
         enCours={enCours}
         enAttente={enAttente}
         onValeurs={setValeurs}

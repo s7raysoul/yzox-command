@@ -93,6 +93,22 @@ export function avisDuLien(texte: string, avaitLeLien: boolean): "repere" | "ret
 /** « Remettre le lien » : le repère revient à la fin du texte, sur sa propre ligne. */
 export const remettreLeLien = (texte: string) => `${texte.replace(/\s+$/, "")}\n\n${ACCEPT_LINK_MARKER}`;
 
+/** Le refus du serveur quand la relance n'est plus « à valider » (saveFollowUp). */
+export const PLUS_A_VALIDER = "Cette relance n'est plus à valider.";
+
+/**
+ * Pourquoi une relance n'a plus lieu d'être, d'après l'état du devis relu : signé, ou classé perdu. null : l'état ne
+ * l'explique pas (elle a été envoyée ou écartée ailleurs).
+ */
+export function raisonRelanceRetiree(etat: string): string | null {
+  if (etat === "signe") return "Le client a signé ce devis : la relance n'a plus lieu d'être.";
+  if (etat === "perdu") return "Ce devis est classé perdu : la relance n'a plus lieu d'être.";
+  return null;
+}
+
+/** La relance retirée : la raison d'après le devis, sinon ce que l'on sait. */
+export const phraseRelanceRetiree = (etat: string) => raisonRelanceRetiree(etat) ?? "Cette relance n'est plus à valider : elle a été envoyée ou écartée ailleurs.";
+
 export const RENVOI_DOUBLE = "Elle repartira tout de suite. Si elle est déjà dans « Envoyés », elle arriverait deux fois.";
 export const ECARTER_RIEN_NE_PART = "La relance proposée est écartée : rien ne part. Vous pourrez toujours écrire vous-même.";
 

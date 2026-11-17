@@ -4,6 +4,7 @@ import { Archive, Check, MessageCircle, FileSignature, FileUp, PenLine, ChevronR
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useEffectEvent, useRef, useState, useTransition } from "react";
 import { questionAuRetour } from "./relance-retour";
+import { phraseRelanceRetiree } from "./relance-vue";
 import { arreterLaLecture, copierLeDevis, ignorerLaQuestion, reprendreLeDevisApresEchec, preparerLaRelance, proposerLEnvoi, remettreLePoste, repondreALaQuestion, retirerLePoste } from "@/app/(app)/_devis/actions";
 import { ESTCOURRIEL } from "./envoi-vues";
 import { CarteQuestions, titreQuestions, VueQuestions } from "./questions-vue";
@@ -1158,11 +1159,24 @@ export function EcranDevis({
       )}
       {/* Une seule relance par panneau (sa clé) : une correction en cours n'est jamais remise à zéro par la page relue ;
           le panneau suit la relance du serveur et dit, à l'enregistrement, si elle a changé entre-temps. */}
+      {/* La relance a disparu pendant qu'elle était ouverte (signée, perdue, envoyée ou écartée ailleurs) : on dit pourquoi,
+          d'après le devis relu, au lieu de fermer sans rien dire. */}
+      {!envoi.relance && (
+        <Panneau ouvert={panneau === "relance"} onFermer={() => setPanneau(null)} titre="La relance n'a plus lieu d'être">
+          <div className="flex flex-col gap-3">
+            <p className="text-courant">{phraseRelanceRetiree(etat)}</p>
+            <Bouton large variante="secondaire" onClick={() => setPanneau(null)}>
+              Fermer
+            </Bouton>
+          </div>
+        </Panneau>
+      )}
       {envoi.relance && (
         <PanneauRelance
           key={envoi.relance.id}
           retour={retourRelance}
           onRetourVu={() => setRetourRelance(false)}
+          etatDevis={etat}
           ouvert={panneau === "relance"}
           onFermer={() => setPanneau(null)}
           relance={envoi.relance}
