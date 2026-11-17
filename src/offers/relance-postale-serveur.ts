@@ -186,12 +186,16 @@ export async function retirerRelancePostale(supabase: Client, relanceId: string)
 }
 
 /**
- * Les relances à mettre dans le PDF du courrier (`/api/courrier?relances=…`), dans l'ordre demandé. Chacune est notée imprimée
- * par la base juste avant (relance_postale_imprimee : refus tant qu'un passage reste ou que le destinataire est incomplet) ; la
- * date imprimée est celle que la base rend (le jour de l'impression ; figée pour une relance postée : elle se réimprime telle
- * qu'elle est partie). Une lecture manquée lève ; un refus met la relance de côté, avec sa raison (jamais un nom ni une adresse).
+ * Les relances à mettre dans le PDF du courrier (`/api/courrier?relances=…`), dans l'ordre demandé. Rien n'est écrit ici : une
+ * relance en préparation est vérifiée (passages à compléter, destinataire : la règle de la base) et datée du jour ; une relance
+ * postée ressort telle qu'elle est partie (sa date figée). La route ne la note imprimée (noterRelancesImprimees) qu'une fois le
+ * PDF fabriqué. Une lecture manquée lève ; un refus met la relance de côté, avec sa raison (jamais un nom ni une adresse).
  */
-export async function relancesDuPdf(supabase: Client, ids: readonly string[]): Promise<{ lettres: (LettreAImprimer & { date: Date })[]; refusees: { id: string; raison: string }[] }> {
+export async function relancesDuPdf(
+  supabase: Client,
+  ids: readonly string[],
+  maintenant = new Date(),
+): Promise<{ lettres: (LettreAImprimer & { date: Date; relanceId: string; aNoter: boolean })[]; refusees: { id: string; raison: string }[] }> {
   if (ids.length === 0) return { lettres: [], refusees: [] };
   const { data, error } = await supabase
     .from("relances_postales")
@@ -203,7 +207,7 @@ export async function relancesDuPdf(supabase: Client, ids: readonly string[]): P
   }
   type Ligne = RelancePostale & { offer_drafts?: { projects?: { commune?: string | null } | null; companies?: SocieteDeLaLettre | null } | null };
   const lignes = (data ?? []) as Ligne[];
-  const lettres: (LettreAImprimer & { date: Date })[] = [];
+  const lettres: (LettreAImprimer & { date: Date; relanceId: string; aNoter: boolean })[] = [];
   const refusees: { id: string; raison: string }[] = [];
   for (const id of ids) {
     const r = lignes.find((l) => l.id === id);
@@ -218,10 +222,18 @@ export async function relancesDuPdf(supabase: Client, ids: readonly string[]): P
       refusees.push({ id, raison: crochets });
       continue;
     }
-    const { data: note, error: refus } = await supabase.rpc("relance_postale_imprimee", { p_relance: id });
-    const dateLettre = (note as { date_lettre?: string | null } | null)?.date_lettre;
-    if (refus || !dateLettre || !/^\d{4}-\d{2}-\d{2}$/.test(dateLettre)) {
-      refusees.push({ id, raison: await refusDe(supabase, refus, id, "Cette relance est postée.", "Cette relance n'a pas pu être notée imprimée : réessayez.") });
+    // En préparation : ce qui retiendrait l'impression (la base le redira en la notant imprimée).
+    if (r.statut === "preparation") {
+      const retenue = await raisonRelue(supabase, id, "");
+      if (retenue) {
+        refusees.push({ id, raison: retenue });
+        continue;
+      }
+    }
+    // Postée : la date figée (celle qui est partie) ; en préparation : le jour de l'impression, à Zurich (celui que la base posera).
+    const dateLettre = r.statut === "postee" ? r.date_lettre : todayZurich(maintenant);
+    if (!dateLettre || !/^\d{4}-\d{2}-\d{2}$/.test(dateLettre)) {
+      refusees.push({ id, raison: "Cette relance n'a pas de date de départ lisible : réessayez." });
       continue;
     }
     const commune = r.offer_drafts?.projects?.commune?.trim();
@@ -237,7 +249,28 @@ export async function relancesDuPdf(supabase: Client, ids: readonly string[]): P
       texte: texteAImprimer(r),
       // Le jour de la lettre (une date de Zurich, sans heure) : midi UTC, le même jour à Zurich.
       date: new Date(`${dateLettre}T12:00:00Z`),
+      relanceId: id,
+      aNoter: r.statut === "preparation",
     });
   }
   return { lettres, refusees };
+}
+
+/**
+ * Après la fabrication du PDF : note imprimées les relances en préparation qu'il contient (relance_postale_imprimee : la date
+ * du jour, le retour « est-elle partie ? »). Un PDF qui échoue n'appelle jamais ceci. Une note refusée (un passage ajouté
+ * entre-temps…) se garde au journal (le code seulement) : la relance reste « à imprimer », jamais dite imprimée à tort.
+ */
+export async function noterRelancesImprimees(supabase: Client, ids: readonly string[]): Promise<string[]> {
+  const notees: string[] = [];
+  for (const id of ids) {
+    try {
+      const { error } = await supabase.rpc("relance_postale_imprimee", { p_relance: id });
+      if (!error) notees.push(id);
+      else console.error("Relance non notée imprimée", { code: error.code ?? null });
+    } catch (e) {
+      console.error("Relance non notée imprimée", { classe: e instanceof Error ? e.constructor.name : typeof e });
+    }
+  }
+  return notees;
 }

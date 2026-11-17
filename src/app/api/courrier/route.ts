@@ -4,7 +4,7 @@ import { formatDate, todayZurich } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
 import { UUID_RE } from "@/lib/validation";
 import { dateDeLaLettre, lettresDuPdf, type LettreAImprimer } from "@/offers/courrier-pdf";
-import { relancesDuPdf } from "@/offers/relance-postale-serveur";
+import { noterRelancesImprimees, relancesDuPdf } from "@/offers/relance-postale-serveur";
 import { loadLogo, type Logo } from "@/quotes/logo";
 
 // Lettres du courrier à poster, en un seul PDF à imprimer : GET /api/courrier?ids=uuid,uuid (messages communs),
@@ -33,7 +33,7 @@ export async function GET(request: NextRequest) {
 
   // Les lettres vérifiées (src/offers/courrier-pdf.ts) : une lettre par entreprise incomplète, d'une enquête close ou d'un
   // chantier qui a déjà son message commun ne s'imprime pas.
-  let choisies: { lettres: (LettreAImprimer & { date?: Date })[]; refusees: { id: string; raison: string }[] };
+  let choisies: { lettres: (LettreAImprimer & { date?: Date; relanceId?: string; aNoter?: boolean })[]; refusees: { id: string; raison: string }[] };
   try {
     const [a, b] = [await lettresDuPdf(supabase, ids, lettres), await relancesDuPdf(supabase, relances)];
     choisies = { lettres: [...a.lettres, ...b.lettres], refusees: [...a.refusees, ...b.refusees] };
@@ -58,6 +58,9 @@ export async function GET(request: NextRequest) {
 
   const today = todayZurich(now);
   const pdf = await buildLettersPdf(letters, `Courrier à poster du ${formatDate(now.toISOString())}`);
+  // Le PDF est fabriqué : alors seulement, les deuxièmes lettres en préparation qu'il contient sont notées imprimées (un PDF qui
+  // échoue lève avant et n'en note aucune).
+  await noterRelancesImprimees(supabase, choisies.lettres.flatMap((l) => (l.aNoter && l.relanceId ? [l.relanceId] : [])));
   return new Response(new Uint8Array(pdf), {
     headers: {
       "Content-Type": "application/pdf",

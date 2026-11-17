@@ -170,17 +170,52 @@ test("lire, enregistrer, « Oui, postée » : l'aperçu avec la civilité, prêt
   assert.deepEqual(await relancePostee(p as never, "r1", "27.11.2026"), { error: "Date de relance invalide." });
 });
 
-test("le PDF : notée imprimée juste avant, datée du jour que la base rend (figé une fois postée) ; un crochet ou un refus la mettent de côté", async () => {
-  const c = fauxClient({ relances: [RELANCE, { ...RELANCE, id: "r2", texte: `Madame, Monsieur,\n\nNous vous avons écrit le ${TROU_DATE}.` }], rpc: (_n, a) => (a.p_relance === "r1" ? { data: { id: "r1", statut: "postee", date_lettre: "2026-11-05", imprimee_le: "2026-11-05T08:00:00Z" }, error: null } : { data: null, error: { code: "55000", message: "Il reste un passage à compléter." } }) });
-  const r = await relancesDuPdf(c as never, ["r1", "r2", "r3"]);
-  assert.equal(r.lettres.length, 1);
-  assert.equal(r.lettres[0].date.toISOString(), "2026-11-05T12:00:00.000Z");
+test("le PDF : rien n'est noté en le lisant ; datée du jour (en préparation) ou du départ (postée) ; un crochet, un passage ou un destinataire incomplet la mettent de côté", async () => {
+  const trous = (a: Ligne) => ({ data: a.p_relance === "r4" ? [{ jeton: "[à compléter : nom]" }] : [], error: null });
+  const c = fauxClient({
+    relances: [
+      { ...RELANCE, id: "r1", statut: "postee", date_lettre: "2026-11-05" },
+      { ...RELANCE, id: "r2", texte: `Madame, Monsieur,\n\nNous vous avons écrit le ${TROU_DATE}.` },
+      { ...RELANCE, id: "r4" },
+      { ...RELANCE, id: "r5", recipient_address: "(Essai) sans NPA" },
+      { ...RELANCE, id: "r6" },
+    ],
+    rpc: (nom, a) => (nom === "relance_postale_trous" ? trous(a) : { data: null, error: null }),
+  });
+  const r = await relancesDuPdf(c as never, ["r1", "r2", "r3", "r4", "r5", "r6"], LE_17);
+  assert.deepEqual(r.lettres.map((l) => [l.relanceId, l.date.toISOString(), l.aNoter]), [
+    ["r1", "2026-11-05T12:00:00.000Z", false],
+    ["r6", "2026-11-17T12:00:00.000Z", true],
+  ]);
   assert.equal(r.lettres[0].texte, texteAImprimer(RELANCE));
-  assert.deepEqual([r.lettres[0].civilite, r.lettres[0].partie, r.lettres[0].communes], ["madame", false, ["Cully"]]);
-  assert.deepEqual(r.refusees.map((x) => x.id), ["r2", "r3"]);
+  assert.deepEqual([r.lettres[1].civilite, r.lettres[1].partie, r.lettres[1].communes], ["madame", false, ["Cully"]]);
+  assert.deepEqual(r.refusees.map((x) => x.id), ["r2", "r3", "r4", "r5"]);
   assert.match(r.refusees[0].raison, /à compléter/);
-  // Le crochet est vu avant la base : la relance r2 n'est jamais notée imprimée.
-  assert.deepEqual(c.appels.map((x) => x.args.p_relance), ["r1"]);
+  assert.match(r.refusees[2].raison, /Il reste 1 passage à compléter/);
+  assert.match(r.refusees[3].raison, /destinataire est incomplet/);
+  // Lire pour le PDF n'écrit rien : aucune note « imprimée ».
+  assert.equal(c.appels.filter((x) => x.nom === "relance_postale_imprimee").length, 0);
+});
+
+test("relecture finale, point 5 : la route ne note imprimées que les relances du PDF fabriqué, après lui ; une note refusée reste « à imprimer »", async () => {
+  const { noterRelancesImprimees } = await import("./relance-postale-serveur");
+  const c = fauxClient({ rpc: (_n, a) => (a.p_relance === "r2" ? { data: null, error: { code: "55000", message: "Il reste un passage." } } : { data: { id: a.p_relance }, error: null }) });
+  const origine = console.error;
+  const journal: unknown[] = [];
+  console.error = (...x: unknown[]) => void journal.push(x);
+  try {
+    assert.deepEqual(await noterRelancesImprimees(c as never, ["r1", "r2"]), ["r1"]);
+  } finally {
+    console.error = origine;
+  }
+  assert.deepEqual(journal, [["Relance non notée imprimée", { code: "55000" }]]);
+  // La route : la note vient après buildLettersPdf (un PDF qui lève n'en note aucune).
+  const { readFileSync } = await import("node:fs");
+  const route = readFileSync("src/app/api/courrier/route.ts", "utf8");
+  const fabrique = route.indexOf("await buildLettersPdf(");
+  const note = route.indexOf("await noterRelancesImprimees(");
+  assert.ok(fabrique > 0 && note > fabrique, "noter après avoir fabriqué le PDF");
+  assert.equal(readFileSync("src/offers/relance-postale-serveur.ts", "utf8").split('rpc("relance_postale_imprimee"').length, 2, "un seul appel : dans noterRelancesImprimees");
 });
 
 test("un refus arrivé sans code (la passerelle locale : « Something went wrong ») : la raison est relue dans l'état, jamais devinée", async () => {
