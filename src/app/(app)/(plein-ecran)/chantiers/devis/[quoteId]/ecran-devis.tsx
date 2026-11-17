@@ -1,6 +1,6 @@
 "use client";
 
-import { Archive, Check, ChevronRight, CircleAlert, Contact, Copy, Ellipsis, Eye, FileDown, FileSpreadsheet, LoaderCircle, Lock, MapPin, Phone, Plus, ReceiptText, Repeat, Share2, Sparkles, Trash2, UserRound } from "lucide-react";
+import { Archive, Check, FileSignature, FileUp, PenLine, ChevronRight, CircleAlert, Contact, Copy, Ellipsis, Eye, FileDown, FileSpreadsheet, LoaderCircle, Lock, MapPin, Phone, Plus, ReceiptText, Repeat, Share2, Sparkles, Trash2, UserRound } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { copierLeDevis, preparerLaRelance, proposerLEnvoi } from "@/app/(app)/_devis/actions";
@@ -30,6 +30,7 @@ import { PanneauPoste } from "./panneau-poste";
 import { aEnregistrer, depuisServeur, lu, photoInitiale, posteVide, probleme, quantiteEnClair, totalLigne, totaux, type Client, type Poste } from "./postes";
 import { BandeauEnSuspens, CarteChezLeClient, PanneauRedonnerLien, PanneauEnvoi, PanneauPrixManquant, PanneauRelance, premierSansPrix, RAISONS_ABANDON, useAbandon } from "./envoi";
 import { PanneauRattacher } from "@/app/(app)/_carnet/rattacher";
+import { AutresEntreprises, LieuDesTravaux, PanneauJoindrePlans, PanneauSignePapier, RepliSuivi } from "./suivi";
 import { CartePourCeDevis, PanneauPourCeDevis, type Executer } from "./pour-ce-devis";
 import type { DevisServeur, EnvoiServeur } from "./types";
 
@@ -80,7 +81,7 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
   const [titre, setTitre] = useState(devis.titre);
   const [enregistrement, setEnregistrement] = useState<EtatEnregistrement>({ sorte: "enregistre" });
   const [ouvert, setOuvert] = useState<{ cle: string; prix: boolean } | null>(null);
-  const [panneau, setPanneau] = useState<null | "client" | "menu" | "supprimer" | "envoi" | "prix" | "relance" | "abandon" | "pour_ce_devis" | "rattacher" | "lien">(
+  const [panneau, setPanneau] = useState<null | "client" | "menu" | "supprimer" | "envoi" | "prix" | "relance" | "abandon" | "pour_ce_devis" | "rattacher" | "lien" | "papier" | "plans">(
     ouvrirRelance && envoi.relance ? "relance" : null,
   );
   const abandon = useAbandon(devis);
@@ -396,7 +397,7 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
             router.refresh();
           });
         }}
-        remettre={devis.sentAt ? abandon.remettre : null}
+        remettre={!devis.acceptedAt ? abandon.remettre : null}
         copier={() => apresEnregistrement(() => demarrer(() => copier()))}
       />
     </div>
@@ -494,6 +495,11 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
             <Repli titre="Ce que l'IA a compris" apercu={devis.fichiers.length > 0 ? `${devis.fichiers.length} plan${devis.fichiers.length > 1 ? "s" : ""}` : undefined}>
               <div className="flex flex-col gap-3 px-[18px] pb-2 text-courant">
                 {devis.fichiers.length > 0 && <p className="text-second text-encre-2">Lu sur : {devis.fichiers.join(", ")}. Vérifiez les quantités avant d&apos;envoyer.</p>}
+                {!verrouille && (
+                  <Bouton variante="secondaire" taille="compacte" icone={FileUp} className="self-start" onClick={() => apresEnregistrement(() => setPanneau("plans"))}>
+                    Joindre d&apos;autres plans
+                  </Bouton>
+                )}
                 {remarques && (
                   <div>
                     <p className="flex items-center gap-1.5 font-bold">
@@ -518,11 +524,14 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
             </Repli>
           )}
         </div>
+        <div className="max-xl:order-11 xl:contents">
+          <RepliSuivi devis={devis} />
+        </div>
         </div>
         <div className="max-xl:contents xl:sticky xl:top-4 xl:flex xl:flex-col xl:gap-3.5">
           <div className="hidden xl:block">{totalEtAction("carte")}</div>
         <div className="max-xl:order-4 xl:contents">
-          <CarteChezLeClient onRedonnerLien={() => setPanneau("lien")} devis={devis} envoi={envoi} email={client.email.trim() || devis.sentTo || ""} telephone={client.telephone} />
+          <CarteChezLeClient onRedonnerLien={() => setPanneau("lien")} onSignePapier={() => setPanneau("papier")} devis={devis} envoi={envoi} email={client.email.trim() || devis.sentTo || ""} telephone={client.telephone} />
         </div>
         <div className="max-xl:order-9 xl:contents">
           <Carte titre="Client">
@@ -582,6 +591,8 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
                 {titre.trim() || "Chantier à indiquer"}
               </p>
             )}
+            <LieuDesTravaux devis={devis} verrouille={verrouille} />
+            <AutresEntreprises devis={devis} />
           </Carte>
         </div>
         <div className="max-xl:order-8 xl:contents">
@@ -617,6 +628,9 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
 
       {/* Téléphone et ordinateur moyen : la barre collée en bas ; ordinateur large : la même, en carte dans la colonne de droite. */}
       <BarreActions className={cn(COLONNE, "xl:hidden")} principal={totalEtAction("barre")} />
+
+      <PanneauSignePapier ouvert={panneau === "papier"} onFermer={() => setPanneau(null)} devis={devis} totalHT={t.net} apres={apres} />
+      <PanneauJoindrePlans ouvert={panneau === "plans"} onFermer={() => setPanneau(null)} devis={devis} version={() => enr.version} executer={executer} apres={apres} />
 
       {/* Un poste, en panneau. */}
       <PanneauPoste
@@ -689,6 +703,13 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
             <Option icone={FileDown} titre="Télécharger le PDF" detail={devis.sentAt ? "Daté du jour de son envoi" : "Daté d'aujourd'hui tant qu'il n'est pas parti"} onClick={() => ouvrirApresEnregistrement(`/api/devis/${devis.id}/pdf`)} />
           )}
           {devis.status === "done" && <Option icone={FileSpreadsheet} titre="Télécharger en Excel" onClick={() => ouvrirApresEnregistrement(`/api/devis/${devis.id}/xlsx`)} />}
+          {devis.signe && devis.acceptedAt && (
+            <Option icone={FileSignature} titre="Télécharger le PDF signé" detail="Celui que le client a signé en ligne, jamais refait" onClick={() => window.open(`/api/devis/${devis.id}/pdf-signe`, "_blank")} />
+          )}
+          {!verrouille && <Option icone={FileUp} titre="Joindre des plans" detail="L'IA les lit ; ses postes s'ajoutent à ceux du devis" onClick={() => apresEnregistrement(() => setPanneau("plans"))} />}
+          {(etat === "envoye" || etat === "a_relancer") && !envoi.enSuspens && (
+            <Option icone={PenLine} titre="Il l'a déjà signé sur le papier" detail="Il passe en « Signés » et ne se modifie plus" onClick={() => setPanneau("papier")} />
+          )}
           {devis.sentAt && devis.sentChannel !== "main_propre" && (
             <Option icone={Share2} titre="Redonner le lien au client" detail="Le même lien que celui qu'il a reçu : copier, WhatsApp, SMS" onClick={() => setPanneau("lien")} />
           )}

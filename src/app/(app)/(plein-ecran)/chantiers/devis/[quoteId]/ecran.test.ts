@@ -113,3 +113,24 @@ test("depuis les écrans du devis, aucun lien vers l'ancienne page du devis ; «
   const apercu = readFileSync(`${racine}app/apercu/devis/[quoteId]/page.tsx`, "utf8");
   assert.match(apercu, /<ButtonLink href=\{lienDuDevis\(quoteId\)\}/);
 });
+
+test("signé sur le papier, remis en cours, fonctions revenues de l'ancienne page : chacune a sa place", () => {
+  const envoi = readFileSync(fileURLToPath(new URL("./envoi.tsx", import.meta.url)), "utf8");
+  const suivi = readFileSync(fileURLToPath(new URL("./suivi.tsx", import.meta.url)), "utf8");
+  // « Remis en main propre » : « Il l'a déjà signé sur le papier » dans « Chez le client » et dans le menu.
+  assert.match(envoi, /devis\.sentChannel === "main_propre" && !devis\.acceptedAt[^\n]*\n[^\n]*\n[^\n]*onClick=\{onSignePapier\}/);
+  assert.match(ecran, /titre="Il l'a déjà signé sur le papier"/);
+  assert.match(suivi, /noterSigneSurPapier\(devis\.id, \{ date, montant: montant\.trim\(\) \|\| null \}\)/);
+  // « Le remettre en cours » : tout devis perdu non signé, envoyé ou pas, par l'action du serveur.
+  assert.match(ecran, /remettre=\{!devis\.acceptedAt \? abandon\.remettre : null\}/);
+  assert.match(envoi, /remettreLeDevisEnCours\(devis\.id\)/);
+  assert.doesNotMatch(envoi, /updateQuoteOutcome/);
+  // Joindre des plans (menu et « Ce que l'IA a compris »), tout enregistré d'abord ; PDF signé ; notes internes ; lieu ; autres entreprises.
+  assert.equal((ecran.match(/apresEnregistrement\(\(\) => setPanneau\("plans"\)\)/g) ?? []).length, 2);
+  assert.match(suivi, /joindreDesPlans\(devis\.id, \{ version: version\(\), folder: dossier/);
+  assert.match(ecran, /\/api\/devis\/\$\{devis\.id\}\/pdf-signe/);
+  assert.match(ecran, /<RepliSuivi devis=\{devis\} \/>/);
+  assert.match(ecran, /<LieuDesTravaux devis=\{devis\} verrouille=\{verrouille\} \/>/);
+  assert.match(ecran, /<AutresEntreprises devis=\{devis\} \/>/);
+  assert.match(envoi, /PDF téléchargé/);
+});

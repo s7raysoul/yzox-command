@@ -7,6 +7,7 @@ import { UUID_RE } from "@/lib/validation";
 import { quoteAmounts, isAcceptedVersion } from "@/quotes/amounts";
 import { QUOTE_STALE_MS } from "@/quotes/limits";
 import { readPositions } from "@/quotes/positions";
+import { pickQuoteSite } from "@/quotes/site";
 import { cleDeLEcran } from "./cle";
 import { EcranDevis } from "./ecran-devis";
 import type { DevisServeur, EnvoiServeur } from "./types";
@@ -28,7 +29,7 @@ const lire = cache(async (quoteId: string) => {
   const { data: quote } = await supabase
     .from("quotes")
     .select(
-      "id, company_id, number, title, client_name, client_address, client_email, client_phone, status, error, files, positions, total, remarks, version, created_at, sent_at, sent_version, sent_to, sent_channel, accept_until, accepted_at, accepted_name, accepted_version, accepted_net, accepted_gross, outcome, outcome_amount, outcome_note, next_action_on, view_count, last_viewed_at, discount_kind, discount_value, cash_discount_percent, cash_discount_days, intro_text, terms_text, validity_days, client_id, lost_reason, companies(name, legal_name, signature, signatory_name, signatory_role, phone, website, quote_validity_days, quote_payment_terms), projects(id, title, description, nature, commune, project_analyses(summary))",
+      "id, company_id, number, title, client_name, client_address, client_email, client_phone, status, error, files, positions, total, remarks, version, created_at, sent_at, sent_version, sent_to, sent_channel, accept_until, accepted_at, accepted_name, accepted_version, accepted_net, accepted_gross, outcome, outcome_amount, outcome_note, next_action_on, view_count, last_viewed_at, pdf_download_count, group_id, site_lat, site_lon, site_label, show_site, discount_kind, discount_value, cash_discount_percent, cash_discount_days, intro_text, terms_text, validity_days, client_id, lost_reason, companies(name, legal_name, signature, signatory_name, signatory_role, phone, website, quote_validity_days, quote_payment_terms), projects(id, title, description, nature, commune, canton, address, lat, lon, project_analyses(summary))",
     )
     .eq("id", quoteId)
     .maybeSingle();
@@ -64,7 +65,7 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
   const ids = [...new Set(stored.flatMap((p) => (p.matched_item_id && UUID_RE.test(p.matched_item_id) ? [p.matched_item_id] : [])))];
   const { supabase } = await requireUser();
   // Lus après le contrôle d'accès (le devis a été lu par la session) : réglage d'envoi sans mot de passe, envoi en suspens.
-  const [prix, mail, enSuspens, { data: messages }, { data: relances }, { data: signature }, { data: reponses }] = await Promise.all([
+  const [prix, mail, enSuspens, { data: messages }, { data: relances }, { data: signature }, { data: reponses }, { data: autres }] = await Promise.all([
     prixDesArticles(q.company_id, ids),
     q.status === "done" ? mailSettingsSummary(q.company_id) : null,
     q.status === "done" ? quoteSendPending(q.id).catch(() => null) : null,
@@ -76,6 +77,8 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
       : { data: null },
     q.status === "done" ? supabase.from("company_signatures").select("signer_name, presign_quotes").eq("company_id", q.company_id).maybeSingle() : { data: null },
     q.sent_at ? supabase.from("quote_message_replies").select("id, message_id, body, status, send_error").eq("quote_id", q.id) : { data: null },
+    // Devis créés en même temps pour d'autres entreprises (mêmes plans, mêmes travaux), comme l'ancienne page.
+    q.group_id ? supabase.from("quotes").select("id, number, status, companies(name)").eq("group_id", q.group_id).neq("id", q.id).order("created_at") : { data: null },
   ]);
   const perime = q.status === "processing" && estPerime(q.created_at);
   const montants = isAcceptedVersion(q) ? quoteAmounts(q) : null;
@@ -134,6 +137,15 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
     entreprisePar: { validiteJours: entreprise?.quote_validity_days ?? 30, paiement: entreprise?.quote_payment_terms?.trim() || null },
     clientId: q.client_id,
     raisonPerte: q.outcome === "perdu" ? q.lost_reason?.trim() || null : null,
+    pdfTelecharge: q.pdf_download_count ?? 0,
+    lieu: (() => {
+      // Le lieu des travaux que verra le client (vue aérienne) : celui du projet lié, sinon l'adresse localisée (montrée ou non).
+      const vu = pickQuoteSite({ project: projet, quote: q });
+      if (vu?.source === "projet") return { sorte: "projet" as const, lat: vu.lat, lon: vu.lon, texte: vu.label };
+      if (q.site_lat !== null && q.site_lon !== null) return { sorte: "adresse" as const, lat: q.site_lat, lon: q.site_lon, texte: q.site_label ?? "", montre: q.show_site };
+      return { sorte: "aucun" as const, adresse: Boolean(q.client_address?.trim()) };
+    })(),
+    autresEntreprises: (autres ?? []).map((a) => ({ id: a.id, numero: a.number, entreprise: (Array.isArray(a.companies) ? a.companies[0] : a.companies)?.name ?? "", pret: a.status === "done" })),
   };
 
   const relance = (relances ?? []).find((r) => r.status === "a_valider" || (r.status === "envoye" && r.send_error === ENVOI_EN_COURS));

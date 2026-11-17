@@ -1,12 +1,11 @@
 "use client";
 
-import { CircleAlert, Copy, Eye, Mail, MailQuestion, MessageCircle, Phone, Printer, Repeat, Send, Share2, Trash2 } from "lucide-react";
+import { CircleAlert, Copy, Eye, FileDown, PenLine, Mail, MailQuestion, MessageCircle, Phone, Printer, Repeat, Send, Share2, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { abandonnerLEnvoi, abandonnerUnDevisEnvoye, redonnerLeLien, confirmerLaReponse, marquerQuestionTraitee, preparerLaReponse, repondreAuClient, annulerLAbandonDuDevis, confirmerLEnvoi, donnerLePrix, faireUneOption, renvoyerLeDevis, retirerLePoste } from "@/app/(app)/_devis/actions";
+import { remettreLeDevisEnCours, abandonnerLEnvoi, abandonnerUnDevisEnvoye, redonnerLeLien, confirmerLaReponse, marquerQuestionTraitee, preparerLaReponse, repondreAuClient, annulerLAbandonDuDevis, confirmerLEnvoi, donnerLePrix, faireUneOption, renvoyerLeDevis, retirerLePoste } from "@/app/(app)/_devis/actions";
 import { markQuoteSentAction, sendQuoteAction, shareQuoteAction } from "@/app/(app)/(coque)/entreprises/[id]/devis/actions";
 import { confirmFollowUpAction, ignoreFollowUp, resendFollowUpAction, sendFollowUpAction } from "@/app/(app)/(coque)/a-valider/followup-actions";
-import { updateQuoteOutcome } from "@/app/(app)/(coque)/suivi/actions";
 import { longDate, longDateTime } from "@/lib/format";
 import { texteRenvoi } from "@/offers/texte-envoi";
 import { Bouton, BoutonLien } from "@/kit/bouton";
@@ -554,6 +553,7 @@ export function CarteChezLeClient({
   email,
   telephone,
   onRedonnerLien,
+  onSignePapier,
 }: {
   devis: DevisServeur;
   envoi: EnvoiServeur;
@@ -561,6 +561,8 @@ export function CarteChezLeClient({
   telephone: string;
   /** « Redonner le lien au client » (devis parti par e-mail ou par un lien). */
   onRedonnerLien: () => void;
+  /** « Il l'a déjà signé sur le papier » (remis en main propre, pas encore signé). */
+  onSignePapier: () => void;
 }) {
   if (!devis.sentAt) return null;
   const questions = envoi.messages;
@@ -583,6 +585,12 @@ export function CarteChezLeClient({
             </span>
           </li>
         )}
+        {devis.sentChannel !== "main_propre" && (
+          <li className="flex items-start gap-3">
+            <FileDown aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2 text-encre-2" />
+            <span>{devis.pdfTelecharge > 0 ? `PDF téléchargé ${devis.pdfTelecharge === 1 ? "une fois" : `${devis.pdfTelecharge} fois`}` : "PDF pas encore téléchargé"}</span>
+          </li>
+        )}
         {devis.nextActionOn && !devis.acceptedAt && devis.outcome !== "perdu" && (
           <li className="flex items-start gap-3">
             <Repeat aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2 text-encre-2" />
@@ -590,6 +598,13 @@ export function CarteChezLeClient({
           </li>
         )}
       </ol>
+      {devis.sentChannel === "main_propre" && !devis.acceptedAt && devis.outcome !== "perdu" && devis.outcome !== "gagne" && !envoi.enSuspens && (
+        <div className="px-[18px] pb-3">
+          <Bouton variante="secondaire" taille="compacte" icone={PenLine} onClick={onSignePapier}>
+            Il l&apos;a déjà signé sur le papier
+          </Bouton>
+        </div>
+      )}
       {(devis.sentChannel === "email" || devis.sentChannel === "lien") && devis.outcome !== "perdu" && (
         <div className="px-[18px] pb-3">
           <Bouton variante="secondaire" taille="compacte" icone={Share2} onClick={onRedonnerLien}>
@@ -660,7 +675,7 @@ export const RAISONS_ABANDON = ["Trop cher", "Pas de réponse", "Une autre entre
 
 /**
  * « Abandonner ce devis (il sera classé perdu) », avec sa raison et « Annuler » (abandonnerUnDevisEnvoye, annulerLAbandonDuDevis :
- * le devis reprend exactement son état d'avant) ; et « Le remettre en cours » pour un devis perdu et envoyé.
+ * le devis reprend exactement son état d'avant) ; et « Le remettre en cours » pour tout devis perdu non signé.
  */
 export function useAbandon(devis: DevisServeur) {
   const router = useRouter();
@@ -684,15 +699,11 @@ export function useAbandon(devis: DevisServeur) {
   }
   function remettre() {
     demarrer(async () => {
-      const fd = new FormData();
-      fd.set("outcome", "devis");
-      fd.set("outcome_amount", devis.outcomeAmount != null ? String(devis.outcomeAmount) : "");
-      fd.set("outcome_note", devis.outcomeNote ?? "");
-      fd.set("next_action_on", "");
-      const r = await auReseau(() => updateQuoteOutcome(devis.id, null, fd));
-      if (r?.error) return montrer(r.error);
+      // Tout devis perdu non signé, envoyé ou pas : envoyé, il revient « Envoyé » ; jamais parti, il revient « À finir ».
+      const r = await auReseau(() => remettreLeDevisEnCours(devis.id));
+      if (r.error) return montrer(r.error);
       router.refresh();
-      montrer("Le devis est de nouveau en cours.");
+      montrer(r.message ?? "Le devis est de nouveau en cours.");
     });
   }
   return { abandonner, remettre, enCours };

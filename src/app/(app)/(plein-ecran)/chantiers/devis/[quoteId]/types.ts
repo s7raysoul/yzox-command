@@ -50,6 +50,12 @@ export type DevisServeur = {
   nextActionOn: string | null;
   acceptUntil: string | null;
   viewCount: number;
+  /** Combien de fois le client a téléchargé le PDF (lien du client). */
+  pdfTelecharge: number;
+  /** Le lieu des travaux pour la vue aérienne du client : le projet lié, l'adresse localisée (montrée ou non), ou rien. */
+  lieu: { sorte: "projet"; lat: number; lon: number; texte: string } | { sorte: "adresse"; lat: number; lon: number; texte: string; montre: boolean } | { sorte: "aucun"; adresse: boolean };
+  /** Les devis faits des mêmes plans pour d'autres entreprises du groupe. */
+  autresEntreprises: { id: string; numero: string; entreprise: string; pret: boolean }[];
   lastViewedAt: string | null;
   /** Montants figés d'un devis signé (ceux de l'acceptation), sinon null : l'écran calcule. */
   signe: { net: number; gross: number } | null;
