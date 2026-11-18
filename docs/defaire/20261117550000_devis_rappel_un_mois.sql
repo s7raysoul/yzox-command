@@ -1,8 +1,9 @@
 -- Défaire la migration 20261117550000_devis_rappel_un_mois, en une seule transaction : day_gestures, day_counts,
 -- chantiers_rail_partiel et follow_ups_suivi_termine reprennent leur définition d'avant (le devis après « Ne pas relancer »
 -- se tait, sans rappel ; la lettre se tait pour un écart sans message d'échec) ; devis_laisser, devis_annuler_laisser,
--- relance_ecarter et les déclencheurs follow_ups_trace_ecart et follow_ups_reprise_garde disparaissent ; les colonnes
--- follow_ups.ecartee_le, follow_ups.ecartee_par, quotes.laisse_le et quotes.laisse_par partent ; puis la migration quitte supabase_migrations.schema_migrations.
+-- relance_ecarter et les déclencheurs follow_ups_trace_ecart, follow_ups_reprise_garde et quotes_renvoi_leve_laisse
+-- disparaissent ; les colonnes follow_ups.ecartee_le, follow_ups.ecartee_par, quotes.laisse_le et quotes.laisse_par
+-- partent ; puis la migration quitte supabase_migrations.schema_migrations.
 --
 -- Perdu : les « Le laisser » posés (quotes.laisse_le), et la date et l'auteur des écarts (les relances restent écartées).
 -- Ordre : après toute migration plus récente défaite (20261117560000, le ménage), puis 20261117540000. Avec le code d'avant
@@ -1319,6 +1320,8 @@ begin
 end;
 $function$;
 
+drop trigger quotes_renvoi_leve_laisse on public.quotes;
+drop function public.quotes_renvoi_leve_laisse();
 drop trigger follow_ups_reprise_garde on public.follow_ups;
 drop function public.follow_ups_reprise_garde();
 drop function public.relance_ecarter(uuid, uuid);

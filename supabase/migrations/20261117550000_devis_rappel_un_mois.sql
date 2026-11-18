@@ -1,15 +1,17 @@
 -- Le devis après « Ne pas relancer » : un rappel, une fois, un mois plus tard (décision du patron, 18.11.2026 : « Me le
--- rappeler une fois »).
+-- rappeler une fois »), et ce qui va avec.
 --
 -- 1. L'écart d'une relance, daté et attribué. follow_ups.updated_at ne suffit pas : il bouge à chaque écriture de la ligne
 --    (reprise par la tâche du matin, renvoi, n'importe quelle colonne) et ne dit pas qui a écarté. Deux colonnes :
 --    ecartee_le (le moment de l'écart) et ecartee_par ('patron' ou 'office'), tenues par le déclencheur
---    follow_ups_trace_ecart : une relance qui passe à « ignore » prend l'heure, et 'patron' seulement si l'écart vient de
---    relance_ecarter (ci-dessous) ; toute autre écriture est un écart d'office. Une relance qui quitte « ignore » les perd.
---    follow_ups_suivi_termine (l'écart d'office après un envoi raté, suivi terminé ou chantier écarté) dit 'office'. Les lignes déjà écartées : ecartee_le = updated_at (la meilleure date
---    connue), 'office' pour une lettre au message d'échec (le seul écart d'office reconnaissable), 'patron' sinon. (Aucune
---    relance en production le 18.11.2026.) Les lettres : « Pas de date de relance » se tait pour un écart du patron seulement
---    (ecartee_par, à la place du message d'échec de 20261117540000).
+--    follow_ups_trace_ecart, sur toute insertion et toute modification : une relance qui passe à « ignore » prend l'heure, et
+--    'patron' seulement si l'écart vient de relance_ecarter (point 4) ; toute autre écriture est un écart d'office ; sans
+--    changement de statut, la trace reste celle d'avant (personne ne l'écrit à la main) ; une relance qui quitte « ignore »
+--    la perd. follow_ups_suivi_termine (l'écart d'office après un envoi raté, suivi terminé ou chantier écarté) dit
+--    'office'. Les lignes déjà écartées : ecartee_le = updated_at (la meilleure date connue), 'office' pour une lettre au
+--    message d'échec (le seul écart d'office reconnaissable), 'patron' sinon (aucune relance, ni en production ni en local,
+--    le 18.11.2026). « Pas de date de relance » se tait pour un écart du patron seulement (ecartee_par, à la place du message
+--    d'échec de 20261117540000).
 -- 2. Le rappel : day_gestures, une sorte nouvelle, rappel_devis (ref 'devis'). Un devis envoyé, à l'étape « devis », ni
 --    signé ni à renvoyer, sans date de relance ni relance à valider, pas laissé, dont la dernière relance écartée par le
 --    patron l'a été il y a 30 jours ou plus (jour de Zurich de l'écart + 30 ≤ p_today). Une seule sorte par devis : il n'est
@@ -18,25 +20,28 @@
 --    perdu (les chemins existants), une date de relance (le devis redevient daté), ou « Le laisser ». Un nouvel écart (après
 --    une reprise ou un renvoi) date un nouveau mois.
 -- 3. « Le laisser » : quotes.laisse_le (le moment) et quotes.laisse_par (qui). Un devis laissé ne réclame plus rien de
---    lui-même, même renvoyé ou écarté de nouveau : ni rappel, ni « sans suite », ni « Pas de date de relance ». Une date posée
---    ou une relance proposée le refont suivre comme les autres. devis_laisser(p_devis, p_entreprise) et son « Annuler »,
---    devis_annuler_laisser(p_devis, p_entreprise, p_laisse_le) : l'équipe seule, refus lisibles (public.refuser), avec les
---    droits du propriétaire (l'équipe n'écrit pas elle-même ces colonnes).
---
--- 5. « Ne pas relancer » en une seule fois (décision du patron, 18.11.2026) : relance_ecarter(p_relance, p_entreprise) écarte
+--    lui-même, même écarté de nouveau : ni rappel, ni « sans suite », ni « Pas de date de relance ». Une date posée ou une
+--    relance proposée le refont suivre comme les autres. Un renvoi lève « laissé » (quotes_renvoi_leve_laisse : une nouvelle
+--    date d'envoi, sent_at ; une correction du devis ne le lève pas) : il repart comme un devis qui vient d'être envoyé.
+--    devis_laisser(p_devis, p_entreprise) et son « Annuler », devis_annuler_laisser(p_devis, p_entreprise, p_laisse_le) :
+--    l'équipe seule, refus lisibles (public.refuser), avec les droits du propriétaire (l'équipe n'écrit pas ces colonnes).
+-- 4. « Ne pas relancer » en une seule fois (décision du patron, 18.11.2026) : relance_ecarter(p_relance, p_entreprise) écarte
 --    la relance (seulement si elle est encore à valider), efface toujours la date de relance de sa lettre, de son offre ou de
 --    son devis (arrivée ou à venir ; un devis signé, gagné ou perdu, une lettre gagnée ou perdue : la date n'est pas touchée),
 --    date et signe l'écart « par le patron », dans une seule transaction : la tâche du matin ne lit jamais un état à moitié
---    fait. Toute date présente ensuite a été posée après l'écart. Le déclencheur follow_ups_reprise_garde refuse qu'une
---    relance écartée par le patron revienne (à valider, partie) tant que sa lettre, son offre ou son devis n'a pas de date de
---    relance : la tâche du matin, qui lit le devis puis ses relances en deux fois, ne reprend jamais un non du patron sur une
---    date d'avant. Pas d'« Annuler » : l'écran n'en a pas.
---
--- 4. Un sujet, un seul compte (demande du développeur, 18.11.2026 : une lettre à date arrivée comptait deux fois, en « suivi »
+--    fait. Toute date présente ensuite a été posée après l'écart. Le déclencheur follow_ups_reprise_garde refuse que la tâche
+--    du matin (la clé de service) fasse revenir une relance écartée par le patron tant que sa lettre, son offre ou son devis
+--    n'a pas de date de relance : elle lit le devis puis ses relances en deux fois et ne reprend jamais un non du patron sur
+--    une date d'avant. Une demande explicite de l'équipe (« Relancer » un devis, qui réutilise la même ligne) passe toujours,
+--    et l'écart d'avant ne compte plus. Pas d'« Annuler » : l'écran n'en a pas.
+-- 5. Un sujet, un seul compte (demande du développeur, 18.11.2026 : une lettre à date arrivée comptait deux fois, en « suivi »
 --    de day_gestures et dans « Relancez N lettres et offres ») : day_gestures ne rend plus de « suivi » pour une lettre ou une
 --    offre (ref 'envoi') ; g_suivi ne compte que les devis, les clés ne changent pas. La famille « à relancer » dit ces lettres.
---    Et une « offre gardée » (offre_gardee) ne sort plus pour un chantier dont l'offre est déposée (« Signé », ou « à
---    relancer » le jour venu) : elle le comptait une seconde fois.
+--    Une « offre gardée » (offre_gardee) ne sort plus pour un chantier dont l'offre est déposée (« Signé », ou « à relancer »
+--    le jour venu). La relance d'un message commun se dit chez l'entreprise signataire (sa lettre porte la relance) et dans
+--    « toutes » : la liste des chantiers s'y aligne (pour une entreprise membre choisie seule, le chantier reste à son étape,
+--    sans « Relance due », « Pas de date de relance » ni date de relance). Et la liste des chantiers ne dit plus « Relance
+--    due » ni « Pas de date de relance » pour la lettre d'un chantier écarté (la base refuse sa relance depuis 20261117460000).
 --
 -- Défaire : docs/defaire/20261117550000_devis_rappel_un_mois.sql (les colonnes partent : les « laisser » posés sont perdus).
 
@@ -63,12 +68,14 @@ as $$
 begin
   -- Après follow_ups_suivi_termine (ordre des noms) : il a pu écarter la relance d'office. « Par le patron » seulement pour
   -- l'écart fait par relance_ecarter (« Ne pas relancer », qui le dit pour sa transaction) ; toute autre écriture qui écarte
-  -- une relance (le code, un déclencheur) est un écart d'office.
-  if new.status = 'ignore' then
-    if tg_op = 'INSERT' or old.status is distinct from 'ignore' then
-      new.ecartee_le := now();
-      new.ecartee_par := case when coalesce(current_setting('erigo.ecart_patron', true), '') = 'on' then 'patron' else 'office' end;
-    end if;
+  -- une relance (le code, un déclencheur) est un écart d'office. Sur toute écriture : la trace ne s'écrit jamais d'elle-même
+  -- (sans changement de statut, elle reste celle d'avant).
+  if new.status = 'ignore' and (tg_op = 'INSERT' or old.status is distinct from 'ignore') then
+    new.ecartee_le := now();
+    new.ecartee_par := case when coalesce(current_setting('erigo.ecart_patron', true), '') = 'on' then 'patron' else 'office' end;
+  elsif new.status = 'ignore' then
+    new.ecartee_le := old.ecartee_le;
+    new.ecartee_par := old.ecartee_par;
   else
     new.ecartee_le := null;
     new.ecartee_par := null;
@@ -77,10 +84,10 @@ begin
 end;
 $$;
 revoke all on function public.follow_ups_trace_ecart() from public, anon, authenticated, service_role;
-create trigger follow_ups_trace_ecart before insert or update of status on public.follow_ups
+create trigger follow_ups_trace_ecart before insert or update on public.follow_ups
   for each row execute function public.follow_ups_trace_ecart();
 
--- 5. « Ne pas relancer » en une seule fois.
+-- 4. « Ne pas relancer » en une seule fois.
 create function public.relance_ecarter(p_relance uuid, p_entreprise uuid)
 returns jsonb
 language plpgsql
@@ -145,8 +152,9 @@ $$;
 revoke all on function public.relance_ecarter(uuid, uuid) from public, anon, service_role;
 grant execute on function public.relance_ecarter(uuid, uuid) to authenticated;
 
--- Une relance écartée par le patron ne revient (à valider, partie) que si une date de relance a été posée depuis : l'écart
--- efface la date, une date présente est donc d'après l'écart.
+-- Une relance écartée par le patron ne revient d'elle-même (la tâche du matin, avec la clé de service) que si une date de
+-- relance a été posée depuis : l'écart efface la date, une date présente est donc d'après l'écart. Une demande explicite de
+-- l'équipe (« Relancer ») passe toujours.
 create function public.follow_ups_reprise_garde()
 returns trigger
 language plpgsql
@@ -155,7 +163,10 @@ as $$
 declare
   v_date date;
 begin
-  if old.status = 'ignore' and new.status is distinct from 'ignore' and old.ecartee_par = 'patron' then
+  -- Seulement la reprise automatique : la tâche du matin écrit avec la clé de service (src/followups/run.ts, la seule écriture
+  -- de la clé de service qui fasse revenir une relance écartée). Une demande explicite (« Relancer » un devis, avec la session
+  -- d'un membre de l'équipe) passe toujours : la relance revient, sa trace d'écart s'efface.
+  if old.status = 'ignore' and new.status is distinct from 'ignore' and old.ecartee_par = 'patron' and current_user = 'service_role' then
     if new.draft_id is not null then
       select d.next_action_on into v_date from public.offer_drafts d where d.id = new.draft_id for share;
     else
@@ -217,7 +228,28 @@ begin
 end;
 $$;
 revoke all on function public.devis_laisser(uuid, uuid) from public, anon, service_role;
+-- (Le déclencheur quotes_renvoi_leve_laisse, plus bas : un renvoi lève « laissé ».)
 grant execute on function public.devis_laisser(uuid, uuid) to authenticated;
+
+-- Un renvoi lève « laissé » : le patron s'est remis à ce devis, il repart comme un devis qui vient d'être envoyé. Le seul
+-- changement retenu : une nouvelle date d'envoi (sent_at, écrite par l'enregistrement d'un envoi, src/quotes/send.ts) ; une
+-- correction du devis (sa version, ses postes) ne le lève pas.
+create function public.quotes_renvoi_leve_laisse()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if new.sent_at is not null and new.sent_at is distinct from old.sent_at and new.laisse_le is not distinct from old.laisse_le then
+    new.laisse_le := null;
+    new.laisse_par := null;
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.quotes_renvoi_leve_laisse() from public, anon, authenticated, service_role;
+create trigger quotes_renvoi_leve_laisse before update of sent_at on public.quotes
+  for each row execute function public.quotes_renvoi_leve_laisse();
 
 create function public.devis_annuler_laisser(p_devis uuid, p_entreprise uuid, p_laisse_le timestamptz)
 returns jsonb
@@ -1023,7 +1055,7 @@ begin
         -- 20261117540000 : une relance proposée écartée par le patron (« Ne pas relancer ») et pas de nouvelle date : rien à
         -- dater. Une relance écartée d'office après un envoi raté (follow_ups_suivi_termine : le suivi était terminé ou le
         -- chantier écarté) garde le message de l'échec (send_error) : elle ne compte pas, la lettre rouverte se redemande.
-        when s.relance_on is null
+        when s.relance_on is null and not s.ecarte and not d.group_member
           -- 20261117550000 : écartée par le patron (ecartee_par), plus seulement « sans message d'échec ».
           and not exists (select 1 from public.follow_ups f where f.status = 'ignore' and f.ecartee_par = 'patron'
                           and (f.draft_id = d.id or f.draft_id = lead.id))
@@ -1047,12 +1079,20 @@ begin
     ) lead on true
     cross join lateral (
       select
-        case when d.outcome is null or d.outcome not in ('gagne', 'perdu') then coalesce(d.next_action_on, lead.next_action_on) end as relance_on
+        -- 20261117550000 : la relance d'un message commun est celle de la lettre signataire : la ligne d'une entreprise membre
+        -- n'a ni date de relance, ni « Relance due », ni « Pas de date de relance » (lettres_a_suivre la compte chez la
+        -- signataire seule).
+        case when d.group_member then null
+          when d.outcome is null or d.outcome not in ('gagne', 'perdu') then coalesce(d.next_action_on, lead.next_action_on) end as relance_on,
+        -- 20261117550000 : un chantier écarté pour l'entreprise n'a plus de relance (20261117460000) : ni « Relance due », ni
+        -- « Pas de date de relance ».
+        exists (select 1 from public.tri_decision_de(d.project_id, d.company_id) t where t.decision = 'ecarter') as ecarte
     ) r0
     cross join lateral (
       select
         r0.relance_on,
-        (d.outcome is null or d.outcome not in ('gagne', 'perdu'))
+        r0.ecarte,
+        (d.outcome is null or d.outcome not in ('gagne', 'perdu')) and not r0.ecarte and not d.group_member
           and (r0.relance_on <= v_jour
             or exists (select 1 from a_valider v where v.draft_id = d.id or v.draft_id = lead.id))
           and not exists (select 1 from reservees rv where rv.draft_id = d.id or rv.draft_id = lead.id) as relance
