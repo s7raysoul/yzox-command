@@ -73,16 +73,20 @@ select ('00000000-0000-4000-8000-0000000e01' || lpad(n::text, 2, '0'))::uuid, ('
   'sans_reponse', 'a_valider', '[Essai]', '[Essai]', 'client@exemple.local'
 from generate_series(1, 10) n;
 
--- Le déclencheur : « Ne pas relancer » (à valider → ignore) date l'écart et l'attribue au patron ; une écriture qui dit
--- 'office' le garde ; une reprise (→ à valider) l'efface.
-update public.follow_ups set status = 'ignore' where quote_id::text like '00000000-0000-4000-8000-0000000e00%';
-update public.follow_ups set status = 'a_valider', ecartee_par = null where id = '00000000-0000-4000-8000-0000000e0109';
-update public.follow_ups set status = 'ignore', ecartee_par = 'office' where id = '00000000-0000-4000-8000-0000000e0109';
+-- « Ne pas relancer » (relance_ecarter, par l'équipe) date l'écart et le signe « par le patron » ; toute autre écriture qui
+-- écarte (ici 9, le code ou un déclencheur) est un écart d'office, même si elle se dit « patron ».
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"e5c90000-0000-4000-8000-00000000e001","role":"authenticated"}', true) \g /dev/null
+select public.relance_ecarter(f.id, q.company_id)
+from public.follow_ups f join public.quotes q on q.id = f.quote_id
+where f.quote_id::text like '00000000-0000-4000-8000-0000000e00%' and f.id <> '00000000-0000-4000-8000-0000000e0109' \g /dev/null
+update public.follow_ups set status = 'ignore', ecartee_par = 'patron' where id = '00000000-0000-4000-8000-0000000e0109';
+reset role;
 do $$
 begin
   assert (select bool_and(ecartee_par = 'patron' and ecartee_le = now()) from public.follow_ups
           where quote_id::text like '00000000-0000-4000-8000-0000000e00%' and id <> '00000000-0000-4000-8000-0000000e0109'), 'écart du patron, à l''instant';
-  assert (select ecartee_par = 'office' from public.follow_ups where id = '00000000-0000-4000-8000-0000000e0109'), 'écart d''office, dit par l''écriture';
+  assert (select ecartee_par = 'office' from public.follow_ups where id = '00000000-0000-4000-8000-0000000e0109'), 'écart d''office, même dit « patron »';
 end;
 $$;
 -- Les dates d'écart, depuis p (une écriture de ecartee_le seule ne passe pas par le déclencheur).
@@ -99,7 +103,7 @@ delete from public.follow_ups where quote_id = '00000000-0000-4000-8000-0000000e
 update public.quotes set sent_at = pg_temp.il_y_a(20) where id = '00000000-0000-4000-8000-0000000e0008';
 insert into public.follow_ups (quote_id, reason, status, subject, body, recipient_email) values
   ('00000000-0000-4000-8000-0000000e0008', 'sans_reponse', 'ignore', '[Essai]', '[Essai]', 'client@exemple.local');
-update public.follow_ups set ecartee_le = pg_temp.il_y_a(10) where quote_id = '00000000-0000-4000-8000-0000000e0008';
+update public.follow_ups set ecartee_le = pg_temp.il_y_a(10), ecartee_par = 'patron' where quote_id = '00000000-0000-4000-8000-0000000e0008';
 
 -- Les gestes des devis d'essai, pour un jour de référence et une entreprise (ou toutes).
 create function pg_temp.gestes(p_jour date, p_ent uuid) returns text language sql stable as $f$
