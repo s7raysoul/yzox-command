@@ -275,6 +275,7 @@ Voir `.env.example`. En plus de Supabase (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBL
 | `SITE_NAME` | fournie par Netlify | Nom Netlify du site (`<nom>.netlify.app` et ses aperçus `*--<nom>.netlify.app`, reconnus comme adresses de l'application) ; à régler à la main seulement hors de Netlify |
 | `REPONSES_AUX_CLIENTS` | éteinte | Réponse par e-mail à la question d'un client sur son devis : seule la valeur exacte `1` l'allume (portée Functions sur Netlify) ; sinon la réponse est gardée et ne part pas |
 | `COLLECTE_CONTACT` | aucun | Contact ajouté au nom sous lequel les collectes se présentent aux sites (« Erigo/0.1 (veille interne ; contact : … ) ») ; sans accent ni parenthèse, 120 caractères au plus, sinon ignoré |
+| `BUILD_APP_URL`, `BUILD_APP_HOSTS`, `BUILD_SITE_NAME` | posées par la construction | Copies d'`APP_URL`, `APP_HOSTS` et `SITE_NAME` figées par `next.config.ts` au moment de la construction, lues quand la variable manque à l'exécution : rien à régler |
 
 ## Commandes utiles
 
