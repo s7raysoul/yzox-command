@@ -1,9 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
-import { refusApresCoup } from "./send";
-import { APRES_COUP } from "./apres-coup";
+import { APRES_COUP, relancePlusAValider } from "./apres-coup";
 import { PAS_DE_RELANCE } from "./pas-de-relance";
-import { signePourLaRelance } from "@/quotes/garde-envoi";
 
 // Les relances proposées (à valider) d'une lettre ou d'une offre dont le résultat vient d'être noté (signé, gagnée, perdue) :
 // écartées dans le même geste, pour qu'aucune ne reste à envoyer (relecture du lot « ce qui manque », bloquant 1). La base les
@@ -13,8 +11,8 @@ type Client = SupabaseClient<Database>;
 
 /** Écarte les relances à valider de cette lettre ; rend leurs identifiants (pour « Annuler »), ou [] (lecture manquée : rien). */
 export async function ecarterRelancesAValider(supabase: Client, draftId: string): Promise<string[]> {
-  // Un écart d'office (le résultat noté), dit comme tel : seul un écart du patron lance le rappel d'un mois (20261117550000).
-  const { data, error } = await supabase.from("follow_ups").update({ status: "ignore", ecartee_par: "office" }).eq("draft_id", draftId).eq("status", "a_valider").select("id");
+  // Un écart d'office (le résultat noté) : la base le signe elle-même « office » (seul relance_ecarter signe « patron »).
+  const { data, error } = await supabase.from("follow_ups").update({ status: "ignore" }).eq("draft_id", draftId).eq("status", "a_valider").select("id");
   if (error) {
     console.error("Relances proposées non écartées", { code: error.code ?? null });
     return [];
@@ -37,52 +35,38 @@ export async function remettreRelancesAValider(supabase: Client, draftId: string
   return data?.length ?? 0;
 }
 
-/**
- * « Ne pas relancer » (la relance proposée écartée) : la relance quitte la liste sans partir, et la date de relance de sa lettre,
- * de son offre ou de son devis est effacée, arrivée ou à venir (décision du 18.11.2026) : la date posée par l'application à
- * l'envoi ne ramène jamais la relance d'elle-même. Toute date présente ensuite a été posée après l'écart, par le patron : c'est
- * alors seulement que la tâche du matin reprend la relance (repriseDemandee). Un devis signé ou perdu, une lettre gagnée ou
- * perdue ne sont pas touchés (leur date ne compte plus, et la base garde un devis signé).
- * En attendant la fonction de la base (migration 20261117550000 : la relance écartée, la date effacée et l'écart daté, en une
- * seule écriture, avec ses refus), deux écritures d'ici : un échec de la seconde laisse la date (journal), la relance écartée.
- * `aujourdhui` ne sert plus (la date s'efface toujours) : gardé pour les appels.
- */
-export async function ecarterUneRelance(supabase: Client, followUpId: string, aujourdhui?: string): Promise<{ error?: string; message?: string }> {
-  void aujourdhui;
-  const { data, error } = await supabase.from("follow_ups").update({ status: "ignore" }).eq("id", followUpId).eq("status", "a_valider").select("draft_id, quote_id");
-  if (error) return { error: "Impossible d'écarter cette relance." };
-  if (!data?.length) return { error: await refusApresCoup(supabase, followUpId, APRES_COUP.ecarterDejaParti) };
-  const { draft_id: draftId, quote_id: quoteId } = data[0];
-  if (draftId) {
-    const { error: e } = await supabase.from("offer_drafts").update({ next_action_on: null }).eq("id", draftId).or("outcome.is.null,outcome.not.in.(gagne,perdu)");
-    if (e) console.error("Date de relance de la lettre non effacée", { code: e.code ?? null });
-  }
-  if (quoteId) await sansRelanceDuDevis(supabase, quoteId);
-  return { message: PAS_DE_RELANCE };
+/** Le refus de « Ne pas relancer », tel que la base le rend (relance_ecarter, public.refuser : ses phrases, ou un mot sûr). */
+export function refusDeLEcart(e: { code?: string | null; message?: string | null } | null | undefined): string {
+  const message = (e?.message ?? "").trim();
+  // Les phrases de la base (P0002, 55000) sont celles d'APRES_COUP (apres-coup.test.ts les compare à la migration) : reconnues
+  // par relancePlusAValider, jamais recopiées ici.
+  if ((e?.code === "P0002" || e?.code === "55000") && relancePlusAValider(message)) return message;
+  if (e?.code === "42501") return "Réservé aux membres de l'équipe.";
+  if (e?.code === "PGRST202" || e?.code === "42883") return "La base n'est pas encore à jour pour ce geste : réessayez plus tard.";
+  return "Impossible d'écarter cette relance : réessayez.";
 }
 
 /**
- * La date de relance d'un devis encore en attente (ni signé, en ligne ou sur papier, ni gagné, ni perdu) : effacée, arrivée ou
- * à venir. Les conditions sont dans l'écriture même (un devis signé entre la lecture et l'écriture n'est pas touché). Un échec ne
- * défait pas le geste : la relance est écartée, la date reste (journal).
+ * « Ne pas relancer » (la relance proposée écartée), en une seule fois par la base (relance_ecarter, 20261117550000, pour
+ * l'équipe connectée) : la relance passe à « ignore » si elle est encore à valider, l'écart est daté et signé « par le
+ * patron », et la date de relance de sa lettre, de son offre ou de son devis est effacée, arrivée ou à venir (décision du
+ * 18.11.2026), jamais pour un suivi terminé (gagné, perdu, signé). Toute date présente ensuite a été posée après l'écart, par le
+ * patron : c'est alors seulement que la tâche du matin reprend la relance. Seule cette fonction signe « patron » : toute autre
+ * écriture qui écarte une relance est un écart d'office (la base le signe elle-même).
  */
-async function sansRelanceDuDevis(supabase: Client, quoteId: string): Promise<void> {
-  const { data: q, error: lecture } = await supabase.from("quotes").select("outcome, accepted_at, accepted_version, sent_version, signed_on_paper_on").eq("id", quoteId).maybeSingle();
-  if (lecture || !q) {
-    console.error("Date de relance du devis non effacée : lecture impossible", { code: lecture?.code ?? null });
-    return;
-  }
-  if (q.outcome === "gagne" || q.outcome === "perdu" || signePourLaRelance(q)) return;
-  const ecriture = supabase
-    .from("quotes")
-    .update({ next_action_on: null })
-    .eq("id", quoteId)
-    .or("outcome.is.null,outcome.not.in.(gagne,perdu)")
-    .is("signed_on_paper_on", null);
-  // Signé en ligne entre-temps (dans la version envoyée) : la signature lue doit être celle qui est encore là.
-  const signature = q.accepted_at === null ? ecriture.is("accepted_at", null) : q.accepted_version === null ? ecriture.is("accepted_version", null) : ecriture.eq("accepted_version", q.accepted_version);
-  const { error } = await signature;
-  if (error) console.error("Date de relance du devis non effacée", { code: error.code ?? null });
+export async function ecarterLaRelance(supabase: Client, followUpId: string): Promise<{ error?: string; message?: string }> {
+  // L'entreprise de la relance (celle de sa lettre ou de son devis) : la base la revérifie.
+  const { data: f, error: lecture } = await supabase.from("follow_ups").select("draft_id, quote_id").eq("id", followUpId).maybeSingle();
+  if (lecture) return { error: "Impossible d'écarter cette relance : réessayez." };
+  if (!f) return { error: APRES_COUP.introuvable };
+  const { data: chez } = f.draft_id
+    ? await supabase.from("offer_drafts").select("company_id").eq("id", f.draft_id).maybeSingle()
+    : await supabase.from("quotes").select("company_id").eq("id", f.quote_id ?? "").maybeSingle();
+  const entreprise = chez?.company_id ?? null;
+  if (!entreprise) return { error: APRES_COUP.introuvable };
+  const { error } = await supabase.rpc("relance_ecarter", { p_relance: followUpId, p_entreprise: entreprise });
+  if (error) return { error: refusDeLEcart(error) };
+  return { message: PAS_DE_RELANCE };
 }
 
 /**

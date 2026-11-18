@@ -3,22 +3,12 @@ import { test } from "node:test";
 import { clientLot } from "@/offers/client-lot-essai";
 import { PAS_DE_RELANCE } from "./pas-de-relance";
 import { quoteCandidates } from "./run";
-import { ecarterRelancesAValider, ecarterUneRelance, remettreRelancesAValider, sansRelanceApresDepot } from "./ecarter";
+import { ecarterLaRelance, ecarterRelancesAValider, refusDeLEcart, remettreRelancesAValider, sansRelanceApresDepot } from "./ecarter";
+import { APRES_COUP } from "./apres-coup";
+import { imiterRelanceEcarter } from "./relance-ecarter-essai";
 
 // Les relances écartées (relecture du lot « ce qui manque ») : faux client, aucune base.
 
-test("« Ne pas relancer » : la relance écartée, et la date de relance de la lettre effacée, arrivée ou à venir (18.11.2026)", async () => {
-  const c = clientLot({
-    follow_ups: [{ id: "f1", draft_id: "d1", status: "a_valider" }, { id: "f2", draft_id: "d2", status: "a_valider" }],
-    offer_drafts: [{ id: "d1", next_action_on: "2026-11-15" }, { id: "d2", next_action_on: "2026-11-30" }],
-  });
-  assert.deepEqual(await ecarterUneRelance(c as never, "f1", "2026-11-17"), { message: PAS_DE_RELANCE });
-  assert.deepEqual([c.tables.follow_ups[0].status, c.tables.offer_drafts[0].next_action_on], ["ignore", null]);
-  assert.deepEqual(await ecarterUneRelance(c as never, "f2", "2026-11-17"), { message: PAS_DE_RELANCE });
-  assert.equal(c.tables.offer_drafts[1].next_action_on, null, "à venir (posée à l'envoi, ou avant l'écart) : effacée aussi");
-  // Plus proposée : dit, rien ne change.
-  assert.deepEqual(await ecarterUneRelance(c as never, "f1", "2026-11-17"), { error: "Cette relance a été écartée : rechargez la page." });
-});
 
 test("une offre déposée n'a plus de date de relance (aucune relance ne se propose pour une offre) ; une offre pas déposée la garde", async () => {
   const c = clientLot({ offer_drafts: [{ id: "o1", kind: "offre", depose_le: "2026-11-17T09:00:00Z", next_action_on: "2026-11-10" }, { id: "o2", kind: "offre", depose_le: null, next_action_on: "2026-11-10" }] });
@@ -44,42 +34,8 @@ const devis = (plus: Record<string, unknown> = {}) => ({
   id: DEVIS, outcome: "devis", next_action_on: "2026-11-17", accepted_at: null, accepted_version: null, sent_version: 1, signed_on_paper_on: null, ...plus,
 });
 
-test("« Ne pas relancer » sur la relance d'un devis : la date est effacée, arrivée ou à venir ; la phrase est la même que pour une lettre", async () => {
-  for (const [date, attendu] of [["2026-11-17", null], ["2026-11-10", null], ["2026-11-30", null]] as const) {
-    const c = clientLot({ follow_ups: [{ id: "f1", quote_id: DEVIS, draft_id: null, status: "a_valider" }], quotes: [devis({ next_action_on: date })] });
-    assert.deepEqual(await ecarterUneRelance(c as never, "f1", "2026-11-17"), { message: PAS_DE_RELANCE });
-    assert.equal(c.tables.follow_ups[0].status, "ignore");
-    assert.equal(c.tables.quotes[0].next_action_on, attendu, `date du ${date}`);
-    assert.equal(c.tables.quotes[0].outcome, "devis", "le devis reste envoyé, en attente de la réponse du client");
-  }
-  assert.equal(PAS_DE_RELANCE, "Pas de relance : rien ne part.");
-});
 
-test("« Ne pas relancer » : un devis signé (en ligne, sur papier), gagné ou perdu garde sa date ; une v2 qui attend sa signature la perd", async () => {
-  for (const plus of [{ outcome: "gagne" }, { outcome: "perdu" }, { signed_on_paper_on: "2026-11-15" }, { accepted_at: "2026-11-12T10:00:00Z", accepted_version: 1, sent_version: 1 }]) {
-    const c = clientLot({ follow_ups: [{ id: "f1", quote_id: DEVIS, draft_id: null, status: "a_valider" }], quotes: [devis(plus)] });
-    assert.deepEqual(await ecarterUneRelance(c as never, "f1", "2026-11-17"), { message: PAS_DE_RELANCE });
-    assert.equal(c.tables.quotes[0].next_action_on, "2026-11-17", JSON.stringify(plus));
-  }
-  // Signé en v1, renvoyé en v2 qui attend sa signature : encore en attente, la date arrivée part.
-  const v2 = clientLot({ follow_ups: [{ id: "f1", quote_id: DEVIS, draft_id: null, status: "a_valider" }], quotes: [devis({ accepted_at: "2026-11-12T10:00:00Z", accepted_version: 1, sent_version: 2 })] });
-  await ecarterUneRelance(v2 as never, "f1", "2026-11-17");
-  assert.equal(v2.tables.quotes[0].next_action_on, null);
-  // Signé en ligne entre la lecture et l'écriture : la condition de l'écriture le garde.
-  const c = clientLot({ follow_ups: [{ id: "f1", quote_id: DEVIS, draft_id: null, status: "a_valider" }], quotes: [devis()] });
-  const lire = c.from.bind(c);
-  let lectures = 0;
-  const signeEntreDeux = { ...c, from: (t: string) => (t === "quotes" && lectures++ === 1 && Object.assign(c.tables.quotes[0], { accepted_at: "2026-11-17T09:00:00Z", accepted_version: 1 }), lire(t as never)) };
-  await ecarterUneRelance(signeEntreDeux as never, "f1", "2026-11-17");
-  assert.equal(c.tables.quotes[0].next_action_on, "2026-11-17");
-});
 
-test("« Ne pas relancer » sur une lettre : inchangé, le devis n'est pas lu", async () => {
-  const c = clientLot({ follow_ups: [{ id: "f1", draft_id: "d1", quote_id: null, status: "a_valider" }], offer_drafts: [{ id: "d1", next_action_on: "2026-11-15" }], quotes: [devis()] });
-  assert.deepEqual(await ecarterUneRelance(c as never, "f1", "2026-11-17"), { message: PAS_DE_RELANCE });
-  assert.equal(c.tables.offer_drafts[0].next_action_on, null);
-  assert.equal(c.tables.quotes[0].next_action_on, "2026-11-17", "aucun devis touché");
-});
 
 test("la tâche du matin ne repropose pas la relance écartée d'un devis, ni une autre (même écartée à la demande)", async () => {
   const vieux = { outcome: "devis", sent_at: "2026-10-01T10:00:00Z", last_viewed_at: null, replied_at: null, sent_to: "client@exemple.invalid", version: 1, sent_version: 1, accepted_at: null, accepted_version: null, signed_on_paper_on: null };
@@ -93,21 +49,62 @@ test("la tâche du matin ne repropose pas la relance écartée d'un devis, ni un
   assert.deepEqual(await quoteCandidates(c as never), [{ reason: "sans_reponse", quoteId: "q-libre" }]);
 });
 
-test("l'écart d'office (le résultat noté) est dit « office » ; « Ne pas relancer » laisse le déclencheur dire « patron » (seul lui lance le rappel)", async () => {
+
+const C = "c1c1c1c1-0000-4000-8000-0000000000c1";
+
+test("« Ne pas relancer » : une seule écriture, par la base (relance_ecarter), pour l'entreprise de la relance ; « Pas de relance : rien ne part. »", async () => {
+  const tables = {
+    follow_ups: [{ id: "f1", draft_id: "d1", quote_id: null, status: "a_valider" }, { id: "f2", draft_id: null, quote_id: DEVIS, status: "a_valider" }],
+    offer_drafts: [{ id: "d1", company_id: C, outcome: "en_attente", next_action_on: "2026-12-01" }],
+    quotes: [devis({ company_id: C, next_action_on: "2026-12-01" })],
+  };
+  const c = clientLot(tables, { rpc: imiterRelanceEcarter(tables) });
+  assert.deepEqual(await ecarterLaRelance(c as never, "f1"), { message: PAS_DE_RELANCE });
+  assert.deepEqual(await ecarterLaRelance(c as never, "f2"), { message: PAS_DE_RELANCE });
+  assert.deepEqual(c.rpcs, [
+    { nom: "relance_ecarter", args: { p_relance: "f1", p_entreprise: C } },
+    { nom: "relance_ecarter", args: { p_relance: "f2", p_entreprise: C } },
+  ]);
+  // Aucune écriture directe : la relance et la date ne changent que par la fonction de la base.
+  assert.deepEqual(c.ecritures, []);
+  assert.deepEqual([tables.follow_ups[0].status, tables.offer_drafts[0].next_action_on, tables.quotes[0].next_action_on], ["ignore", null, null]);
+  assert.equal(PAS_DE_RELANCE, "Pas de relance : rien ne part.");
+});
+
+test("« Ne pas relancer » : les refus de la base passent tels quels (reconnus par relancePlusAValider), jamais un message brut", async () => {
+  const tables = {
+    follow_ups: [
+      { id: "partie", draft_id: "d1", quote_id: null, status: "envoye" },
+      { id: "ecartee", draft_id: "d1", quote_id: null, status: "ignore" },
+      { id: "autre", draft_id: "d1", quote_id: null, status: "brouillon" },
+    ],
+    offer_drafts: [{ id: "d1", company_id: C, outcome: "en_attente", next_action_on: null }],
+  };
+  const c = clientLot(tables, { rpc: imiterRelanceEcarter(tables) });
+  assert.deepEqual(await ecarterLaRelance(c as never, "partie"), { error: APRES_COUP.ecarterDejaParti });
+  assert.deepEqual(await ecarterLaRelance(c as never, "ecartee"), { error: APRES_COUP.ecartee });
+  assert.deepEqual(await ecarterLaRelance(c as never, "autre"), { error: APRES_COUP.changee });
+  assert.deepEqual(await ecarterLaRelance(c as never, "inconnue"), { error: APRES_COUP.introuvable });
+  // L'entreprise lue n'est pas celle de la base : la base refuse « Relance introuvable. ».
+  const autreEntreprise = clientLot(tables, { rpc: (n, a) => imiterRelanceEcarter(tables)(n, { ...a, p_entreprise: "e0e0e0e0-0000-4000-8000-0000000000e0" }) });
+  assert.deepEqual(await ecarterLaRelance(autreEntreprise as never, "partie"), { error: APRES_COUP.introuvable });
+  // Les autres refus : un mot sûr.
+  assert.equal(refusDeLEcart({ code: "42501", message: "relance_ecarter : réservé à l'équipe" }), "Réservé aux membres de l'équipe.");
+  assert.equal(refusDeLEcart({ code: "55000", message: "une phrase que le code ne connaît pas." }), "Impossible d'écarter cette relance : réessayez.");
+  assert.equal(refusDeLEcart({ code: "PGRST202", message: "absente" }), "La base n'est pas encore à jour pour ce geste : réessayez plus tard.");
+  assert.equal(refusDeLEcart({ message: "Something went wrong" }), "Impossible d'écarter cette relance : réessayez.");
+});
+
+test("seule relance_ecarter signe « patron » : l'écart d'office (le résultat noté) n'écrit que le statut, la base le signe « office »", async () => {
   const c = clientLot({ follow_ups: [{ id: "f1", draft_id: "d1", status: "a_valider" }] });
   await ecarterRelancesAValider(c as never, "d1");
-  assert.deepEqual(c.tables.follow_ups[0], { id: "f1", draft_id: "d1", status: "ignore", ecartee_par: "office" });
-  const patron = clientLot({ follow_ups: [{ id: "f1", draft_id: "d1", quote_id: null, status: "a_valider" }], offer_drafts: [{ id: "d1", next_action_on: null }] });
-  await ecarterUneRelance(patron as never, "f1");
-  assert.equal(patron.tables.follow_ups[0].status, "ignore");
-  assert.equal(patron.tables.follow_ups[0].ecartee_par, undefined, "le déclencheur de la base pose « patron »");
-  // Aucune autre écriture du code ne passe une relance à « ignore » sans le dire.
+  assert.deepEqual(c.tables.follow_ups[0], { id: "f1", draft_id: "d1", status: "ignore" });
+  // Aucune écriture du code ne passe une relance à « ignore » pour le compte du patron : la seule écriture directe qui reste est
+  // l'écart d'office d'ecarterRelancesAValider.
   const { readFileSync } = await import("node:fs");
   const { execSync } = await import("node:child_process");
-  const fichiers = execSync("git ls-files 'src/**/*.ts' 'src/**/*.tsx'", { encoding: "utf8" }).split("\n").filter((f) => f && !f.includes(".test."));
+  const fichiers = execSync("git ls-files 'src/**/*.ts' 'src/**/*.tsx'", { encoding: "utf8" }).split("\n").filter((f) => f && !f.includes(".test.") && !f.endsWith("-essai.ts"));
   const ecritures = fichiers.flatMap((f) => (readFileSync(f, "utf8").match(/from\("follow_ups"\)[^;]*?update\(\{ status: "ignore"[^}]*\}/g) ?? []).map((m) => `${f}: ${m.slice(m.indexOf("update("))}`));
-  assert.deepEqual(ecritures.sort(), [
-    'src/followups/ecarter.ts: update({ status: "ignore" }',
-    'src/followups/ecarter.ts: update({ status: "ignore", ecartee_par: "office" }',
-  ].sort());
+  assert.deepEqual(ecritures, ['src/followups/ecarter.ts: update({ status: "ignore" }']);
+  assert.doesNotMatch(readFileSync("src/followups/ecarter.ts", "utf8"), /ecartee_par/);
 });

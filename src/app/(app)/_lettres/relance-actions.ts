@@ -2,9 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { confirmFollowUpSent, corrigerUneRelance, recordFollowUpSent, sendFollowUp } from "@/followups/send";
-import { ecarterUneRelance } from "@/followups/ecarter";
+import { ecarterLaRelance } from "@/followups/ecarter";
 import { requireUser } from "@/lib/auth";
-import { todayZurich } from "@/lib/format";
 import { UUID_RE, isEmail } from "@/lib/validation";
 import { APRES_COUP } from "@/followups/apres-coup";
 
@@ -46,8 +45,8 @@ export async function saveFollowUp(followUpId: string, _prev: FollowUpState, for
 export async function ignoreFollowUp(followUpId: string): Promise<FollowUpState> {
   const { supabase } = await requireUser();
   if (!UUID_RE.test(followUpId)) return { error: APRES_COUP.introuvable };
-  // La date de relance arrivée de sa lettre est effacée avec (sinon « à relancer » pour rien) : ecarterUneRelance.
-  const r = await ecarterUneRelance(supabase, followUpId, todayZurich());
+  // En une seule fois par la base (relance_ecarter) : la relance écartée, signée « par le patron », la date de relance effacée.
+  const r = await ecarterLaRelance(supabase, followUpId);
   revalidateFollowUps();
   return r;
 }

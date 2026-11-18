@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ENVOI_EN_COURS } from "@/offers/texte-envoi";
 import { PARTIE_NON_ENREGISTREE, RELANCE_INCERTAINE, TEXTE_DEJA_PARTI, confirmFollowUpSent, corrigerUneRelance, recordFollowUpSent, sendFollowUp } from "./send";
-import { ecarterUneRelance } from "./ecarter";
 
 // Relances : réservées avant l'e-mail (lot 4), comme les lettres. Faux client et faux transport : aucun e-mail réel.
 
@@ -279,12 +278,6 @@ test("une correction arrivée entre la lecture et la réservation : rien ne part
   let recu = "";
   assert.ok((await sendFollowUp(fauxClient(lignes), "f1", { envoyer: (async (_c: string, m: { subject: string }) => void (recu = m.subject)) as never })).message);
   assert.equal(recu, correction.subject);
-});
-
-test("« Ne pas relancer » sur une relance partie entre-temps : refusé, elle reste envoyée", async () => {
-  const lignes = [relance({ status: "envoye", sent_at: "2026-11-17T09:00:00.000Z" })];
-  assert.deepEqual(await ecarterUneRelance(fauxClient(lignes), "f1", "2026-11-17"), { error: "Cette relance vient de partir : elle ne s'écarte plus." });
-  assert.equal(lignes[0].status, "envoye");
 });
 
 test("« Oui, il est parti » : seulement une relance encore à valider ; partie ou écartée entre-temps, rien n'est noté deux fois", async () => {
