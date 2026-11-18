@@ -262,3 +262,11 @@ test("v3.5 n° 8 : l'ancienne page du Tri est retirée, son adresse mène toujou
   const { renvoiTri } = await import("./lib/renvois");
   assert.equal(renvoiTri({ reserve: "1", carte: "x" }), "/chantiers?etape=nouveau");
 });
+
+// Relecture du 18.11.2026 : « Clé API Anthropic manquante » était du jargon pour le patron. Une seule phrase, dans un seul
+// module (IA_PAS_BRANCHEE, src/lib/ia.ts), partout où une tâche ou un geste attend l'IA.
+test("l'IA sans sa clé : une seule phrase, définie une fois, jamais « Clé API »", { skip }, () => {
+  const code = files(["src", "netlify"], (path) => /\.(ts|tsx|mts)$/.test(path) && notTest(path));
+  assert.deepEqual(grep(code, /[Cc]lé[ ]API/, (line) => /^\s*(\/\/|\/?\*|\{\/\*)/.test(line)), []);
+  assert.deepEqual(grep(code, /n'est pas[ ]branchée : sa clé/), ["src/lib/ia.ts:4: export const IA_PAS_BRANCHEE = \"L'IA n'est pas branchée : sa clé se règle sur Netlify.\";"]);
+});

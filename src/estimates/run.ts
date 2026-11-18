@@ -9,6 +9,7 @@ import { clePoste } from "./saisie";
 import { normalizeUnit } from "./numbers";
 import { reserverChiffrage, type Reservation } from "./reservation";
 import { SERIES_BUCKET, garderLeDepot } from "./series";
+import { IA_PAS_BRANCHEE } from "@/lib/ia";
 
 type Admin = SupabaseClient<Database>;
 
@@ -147,8 +148,8 @@ export async function runEstimate(
     }
 
     if (!sansListe && !process.env.ANTHROPIC_API_KEY && rapprocher === matchPositions) {
-      await setError("Clé API Anthropic manquante : le rapprochement avec la bibliothèque est impossible.");
-      return { skipped: "Clé API Anthropic manquante.", positions: lu.positions.length };
+      await setError(`${IA_PAS_BRANCHEE} Sans elle, le rapprochement avec la bibliothèque est impossible.`);
+      return { skipped: IA_PAS_BRANCHEE, positions: lu.positions.length };
     }
 
     const result: Awaited<ReturnType<typeof matchPositions>> = sansListe

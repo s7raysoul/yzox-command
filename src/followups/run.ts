@@ -10,6 +10,7 @@ import { suiviTermine } from "./send";
 import { MAX_PER_RUN, type FollowUpReason } from "./config";
 import { relanceDue } from "./relance-due";
 import { writeFollowUp, writeQuoteFollowUp } from "./write";
+import { IA_PAS_BRANCHEE } from "@/lib/ia";
 
 type Admin = SupabaseClient<Database>;
 
@@ -265,7 +266,7 @@ export async function runFollowUps(
   const decisions = await relireDecisions(admin, deadline);
   const errors = decisions.error ? [decisions.error] : [];
   const base = { checked: decisions.checked, granted: decisions.granted, unknown: decisions.unknown };
-  if (!process.env.ANTHROPIC_API_KEY) return { skipped: "Clé API Anthropic manquante.", ...base, errors };
+  if (!process.env.ANTHROPIC_API_KEY) return { skipped: IA_PAS_BRANCHEE, ...base, errors };
 
   // Permis délivrés d'abord : c'est le moment le plus utile pour proposer un devis. Puis les devis chiffrés qui
   // attendent une décision, avant les simples prises de contact.

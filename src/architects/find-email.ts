@@ -5,6 +5,7 @@ import type { Database } from "@/lib/database.types";
 import { isEmail } from "@/lib/validation";
 import { fillDraftRecipients } from "./recipients";
 import { isSafePublicUrl, isSafeToFetch } from "./safe-url";
+import { IA_PAS_BRANCHEE } from "@/lib/ia";
 
 // Modèle par défaut : Claude Sonnet 5.5 (recherche web). ARCHITECT_FINDER_MODEL permet d'en choisir un autre.
 const MODEL = process.env.ARCHITECT_FINDER_MODEL || "claude-sonnet-5-5";
@@ -170,7 +171,7 @@ export async function findArchitectEmail(admin: Admin, architectId: string, { fo
   const recent =
     architect.email_checked_at && Date.now() - new Date(architect.email_checked_at).getTime() < RECHECK_DAYS * 86_400_000;
   if (recent && !force) return { skipped: "Recherche déjà faite il y a moins de 90 jours.", found: false, searches: 0, filled: 0 };
-  if (!process.env.ANTHROPIC_API_KEY) return { skipped: "Clé API Anthropic manquante.", found: false, searches: 0, filled: 0 };
+  if (!process.env.ANTHROPIC_API_KEY) return { skipped: IA_PAS_BRANCHEE, found: false, searches: 0, filled: 0 };
 
   const { data: projects } = await admin.from("projects").select("canton, commune").eq("architect_id", architectId).limit(20);
   const cantons = [...new Set((projects ?? []).map((p) => p.canton))];

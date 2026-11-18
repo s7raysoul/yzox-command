@@ -24,6 +24,7 @@ import { SITN_PLAN_UNAVAILABLE, hasPublishedPlan, storePublishedPlan } from "@/q
 import { isPlanFolder, listPlans, removePlanFolder } from "@/quotes/storage";
 import { retirerPlansRates } from "@/quotes/plans-rates";
 import { UUID_RE, isEmail } from "@/lib/validation";
+import { IA_PAS_BRANCHEE } from "@/lib/ia";
 
 export type JobStart = { jobId?: string; error?: string };
 /**
@@ -32,7 +33,7 @@ export type JobStart = { jobId?: string; error?: string };
  */
 export type JobStatus = { status: "queued" | "running" | "done" | "error"; message?: string; error?: string; sautee?: boolean };
 
-// Tâches qui appellent l'IA : refusées sans clé API. La collecte et le récapitulatif s'en passent.
+// Tâches qui appellent l'IA : refusées sans sa clé (IA_PAS_BRANCHEE). La collecte et le récapitulatif s'en passent.
 const NEEDS_AI: JobType[] = ["dossier", "draft", "drafts", "followups", "architects", "estimate", "quote", "contact"];
 
 async function start(type: JobType, payload: Parameters<typeof startJob>[1]): Promise<JobStart> {
@@ -40,7 +41,7 @@ async function start(type: JobType, payload: Parameters<typeof startJob>[1]): Pr
   // La tâche est créée par la clé de service : un compte hors de l'équipe n'en lance aucune.
   const refus = await refusHorsEquipe(supabase, user.id);
   if (refus) return { error: refus };
-  if (NEEDS_AI.includes(type) && !process.env.ANTHROPIC_API_KEY) return { error: "Clé API Anthropic manquante." };
+  if (NEEDS_AI.includes(type) && !process.env.ANTHROPIC_API_KEY) return { error: IA_PAS_BRANCHEE };
   try {
     return { jobId: await startJob(type, payload, user.id) };
   } catch (e) {
@@ -217,7 +218,7 @@ export async function startQuotes(
     const invalid = checkQuoteInput(input);
     if (invalid) return { error: invalid };
     // Vérifiée avant les copies : sans clé, aucune lecture ne partirait.
-    if (!process.env.ANTHROPIC_API_KEY) return { error: "Clé API Anthropic manquante." };
+    if (!process.env.ANTHROPIC_API_KEY) return { error: IA_PAS_BRANCHEE };
     // Projet relu avec le client de l'utilisateur : un identifiant inconnu ou illisible pour lui n'est jamais enregistré.
     const projectId = input.projectId ? String(input.projectId) : null;
     let sitnRef: string | null = null;

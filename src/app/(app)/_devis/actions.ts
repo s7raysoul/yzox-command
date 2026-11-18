@@ -46,6 +46,7 @@ import { copierLesPlans } from "@/quotes/plans-copie";
 import { copyDossierPlans } from "@/dossiers/plans";
 import { hasPublishedPlan, SITN_PLAN_UNAVAILABLE, storePublishedPlan } from "@/quotes/sitn-plan";
 import { isPlanFolder, listPlans } from "@/quotes/storage";
+import { IA_PAS_BRANCHEE } from "@/lib/ia";
 
 // Actions serveur du devis pour les écrans v4 (lot 5). Chacune relit le devis avec la session de l'équipe et rend
 // { error } ou { message } ; aucune ne redirige. Les anciens écrans gardent leurs actions (entreprises/[id]/devis/actions.ts).
@@ -225,7 +226,7 @@ export async function creerUnDevisSurPlans(input: DevisSurPlans): Promise<Result
   if (!description) return { error: "Décrivez les travaux à chiffrer sur ces plans : l'IA ne chiffre que ce qui est décrit." };
   if (description.length > 10_000) return { error: "La description est trop longue (10 000 caractères au maximum)." };
   // Sans clé, aucune lecture ne partirait : refusé avant de créer un devis.
-  if (!process.env.ANTHROPIC_API_KEY) return { error: "Clé API Anthropic manquante." };
+  if (!process.env.ANTHROPIC_API_KEY) return { error: IA_PAS_BRANCHEE };
   // Une bibliothèque vide ne chiffrerait rien (lecture seule, comme l'ancien « Nouveau devis »).
   const vide = await refusBibliothequeVide(supabase, ids);
   if (vide) return { error: vide };

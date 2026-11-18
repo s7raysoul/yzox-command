@@ -4,6 +4,7 @@ import type { Database } from "@/lib/database.types";
 import { RECHECK_DAYS, RETRY_FAILED_DAYS, SearchUnavailableError, findArchitectEmail } from "./find-email";
 import { linkProjectArchitects } from "./link";
 import { fillDraftRecipients } from "./recipients";
+import { IA_PAS_BRANCHEE } from "@/lib/ia";
 
 type Admin = SupabaseClient<Database>;
 
@@ -105,7 +106,7 @@ export async function runArchitectsJob(admin: Admin, { architectId }: { architec
       reportsRates.push((e as Error).message);
     }
   }
-  if (!process.env.ANTHROPIC_API_KEY) return { skipped: "Clé API Anthropic manquante.", linked, created, reportes };
+  if (!process.env.ANTHROPIC_API_KEY) return { skipped: IA_PAS_BRANCHEE, linked, created, reportes };
 
   const todo = enAttente.sansEmail;
   const queue = todo.slice(0, MAX_PER_RUN);

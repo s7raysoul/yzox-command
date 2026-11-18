@@ -6,6 +6,7 @@ import { isEmptyContent, readContactContent, type ContactContent } from "./conte
 import { ContactDraftError, draftContact } from "./draft";
 import type { RecipientKind } from "./resolve";
 import { pourLeJournal } from "@/lib/journal";
+import { IA_PAS_BRANCHEE } from "@/lib/ia";
 
 type Admin = SupabaseClient<Database>;
 
@@ -95,7 +96,7 @@ export async function runContactJob(admin: Admin, projectId: string) {
     if (reused) {
       result = { ...reused, usage: null };
     } else {
-      if (!process.env.ANTHROPIC_API_KEY) throw new ContactDraftError("Clé API Anthropic manquante.");
+      if (!process.env.ANTHROPIC_API_KEY) throw new ContactDraftError(IA_PAS_BRANCHEE);
       result = await draftContact({
         project,
         analysisSummary: analysis?.summary ?? null,
