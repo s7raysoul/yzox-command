@@ -170,7 +170,11 @@ begin
   -- M3 : R4, écarté aujourd'hui pour tout le chantier. Les copies ne comptent pas comme des décisions du jour, et
   -- « Annuler » sur la ligne de B ne touche qu'elle.
   j := public.tri_retirer_decision(r4, a);
-  assert (select count(*) from public.tri_gestes_du_jour(null, b)) = 0 and (select count(*) from public.tri_gestes_du_jour(null, c)) = 0,
+  -- 20261117560000 (ménage élargi) : tri_gestes_du_jour est retirée ; sa règle, lue sur la source : un geste du jour est une
+  -- ligne d'origine « entreprise », hors visa, décidée aujourd'hui (à Zurich).
+  assert not exists (select 1 from public.project_company_triage l
+                     where l.company_id in (b, c) and l.origine = 'entreprise' and l.liasse is null
+                       and l.decided_at >= (now() at time zone 'Europe/Zurich')::date::timestamp at time zone 'Europe/Zurich'),
     'copies : pas des décisions du jour';
   g := (select geste from public.project_company_triage where project_id = r4 and company_id = b);
   j := public.tri_annuler_geste(g);

@@ -26,6 +26,61 @@ select to_regclass('public.nouveaux_par_entreprise') is not null as tout_montrer
 begin isolation level repeatable read;
 set local client_min_messages = warning;
 
+-- 20261117560000 (ménage élargi) : la vue triage_classee est retirée. Cet essai pose des états de l'ancien Tri comme
+-- decide_liasse les écrivait : sa file classée, recopiée ici telle qu'elle était (définition de 20261115150000), le temps
+-- de la transaction.
+create temp view triage_classee as
+ SELECT c.project_id,
+    c.kind,
+    c.source,
+    c.canton,
+    c.commune,
+    c.published_on,
+    c.created_at,
+    c.inquiry_end,
+    c.offer_deadline,
+    c.window_end,
+    c.best_score,
+    c.company_ids,
+    c.companies_count,
+    c.size,
+    c.work_type,
+    c.has_email,
+    c.has_phone,
+    c.has_architect_address,
+    c.has_architect_name,
+    c.has_applicant_address,
+    c.architect_relevant_90d,
+    c.architect_replies,
+    c.architect_last_sent_at,
+    c.decision,
+    c.snooze_until,
+    c.snooze_until_permit,
+    c.due_today,
+    p.architect,
+    p.lots_cfc,
+        CASE
+            WHEN NOT COALESCE(c.due_today, false) OR c.decision IS NOT NULL THEN NULL::text
+            WHEN (EXISTS ( SELECT 1
+               FROM public.offer_drafts od
+              WHERE od.project_id = c.project_id AND (od.status = ANY (ARRAY['brouillon'::text, 'pret'::text])))) THEN NULL::text
+            WHEN c.kind = 'appel_offres'::text AND cardinality(p.lots_cfc) > 0 AND NOT (EXISTS ( SELECT 1
+               FROM unnest(p.lots_cfc) l(code)
+              WHERE "left"(l.code, 1) <> '2'::text)) AND NOT (EXISTS ( SELECT 1
+               FROM unnest(p.lots_cfc) lot(code)
+                 CROSS JOIN unnest(c.company_ids) cid(id)
+                 JOIN public.companies co ON co.id = cid.id
+                 CROSS JOIN LATERAL unnest(co.cfc_codes) metier(code)
+                 CROSS JOIN LATERAL ( SELECT replace(lot.code, '.'::text, ''::text) AS l,
+                        regexp_replace(metier.code, '\D'::text, ''::text, 'g'::text) AS m) d
+              WHERE length(d.m) >= 2 AND (d.l ~~ (d.m || '%'::text) OR d.m ~~ (d.l || '%'::text)))) THEN 'autre_metier'::text
+            WHEN p.architect ~* '(clima|chauffage|sanitaire|charpente|couverture|ferblant|[eé]nergie|groupe e( |$)|sun energy|construction bois|installat)'::text THEN 'installateur'::text
+            WHEN c.kind = 'enquete'::text AND NOT (c.has_email OR c.has_phone OR c.has_architect_address OR c.has_applicant_address OR c.has_architect_name) THEN 'sans_contact'::text
+            ELSE NULL::text
+        END AS liasse_regle
+   FROM public.triage_candidates c
+     JOIN public.projects p ON p.id = c.project_id;
+
 -- L'ancienne version (20261115110000), à l'identique, dans pg_temp.
 create function pg_temp.old_rail(p_companies uuid[] DEFAULT NULL::uuid[])
  RETURNS TABLE(cle text, project_id uuid, quote_id uuid, etape text, hors_rail text, rang integer, sous_etat text, blocage text, company_ids uuid[], sorte text, canton text, commune text, titre text, architecte text, client text, echeance_type text, echeance_on date, echeance_at timestamp with time zone, inquiry_end date, offer_deadline timestamp with time zone, questions_on date, relance_on date, sent_via text, entre_le timestamp with time zone, trous integer, prix_manquants integer, liasse_regle text, tri text, a_rendre boolean, a_relire boolean, questions_a_envoyer boolean, en_attente_infos boolean, devis_a_envoyer boolean, devis_a_completer boolean, relance_a_faire boolean, listes text[], offre_gardee boolean, delai_offre_jour date, delai_offre_heure text, prochain_delai text, taille text, devis_numero text, devis_statut text, devis_ht numeric, devis_ttc numeric, devis_prix_manquants integer, lettre_id uuid, lettre_sorte text, manque_destinataire boolean, manque_fiche integer, manque_texte integer, message_client boolean, messages_clients integer, message_client_depuis timestamp with time zone, message_client_devis uuid)
@@ -53,7 +108,7 @@ begin
         and not exists (select 1 from unnest(c.lots_cfc) as l(code) where left(l.code, 1) <> '2')
         and not exists (select 1 from public.offer_drafts od where od.project_id = c.project_id and od.status in ('brouillon', 'pret'))
         as lots_a_verifier
-    from public.triage_classee c
+    from pg_temp.triage_classee c
   ),
   -- Délai fermé ces 7 derniers jours : un appel d'offres dès son heure limite passée (ce matin compris), une enquête le
   -- lendemain de sa fin suivie (rail_fin_suivie).
@@ -1066,7 +1121,7 @@ begin
     ),
     v_liasse,
     p_regle
-  from public.triage_classee c
+  from pg_temp.triage_classee c
   where c.liasse_regle = p_regle
     and c.project_id = any (p_project_ids)
   on conflict (project_id) do nothing;

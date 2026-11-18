@@ -259,7 +259,7 @@ end;
 $$;
 
 -- 20261117556000 : day_counts ne compte plus les décisions du jour (triage_decided_today, l'ancien Tri) ; la règle de minuit
--- à Zurich reste celle de tri_gestes_du_jour (gestes_du_jour.sql).
+-- à Zurich n'est plus lue par day_counts (tri_gestes_du_jour, qui la tenait, est retirée par le ménage 20261117560000).
 do $$
 begin
   assert not (public.day_counts('2026-11-02') ? 'triage_decided_today'), 'day_counts : plus de triage_decided_today';

@@ -14,6 +14,61 @@
 begin isolation level repeatable read;
 set local client_min_messages = warning;
 
+-- 20261117560000 (ménage élargi) : la vue triage_classee est retirée. Cet essai pose des états de l'ancien Tri comme
+-- decide_liasse les écrivait : sa file classée, recopiée ici telle qu'elle était (définition de 20261115150000), le temps
+-- de la transaction.
+create temp view triage_classee as
+ SELECT c.project_id,
+    c.kind,
+    c.source,
+    c.canton,
+    c.commune,
+    c.published_on,
+    c.created_at,
+    c.inquiry_end,
+    c.offer_deadline,
+    c.window_end,
+    c.best_score,
+    c.company_ids,
+    c.companies_count,
+    c.size,
+    c.work_type,
+    c.has_email,
+    c.has_phone,
+    c.has_architect_address,
+    c.has_architect_name,
+    c.has_applicant_address,
+    c.architect_relevant_90d,
+    c.architect_replies,
+    c.architect_last_sent_at,
+    c.decision,
+    c.snooze_until,
+    c.snooze_until_permit,
+    c.due_today,
+    p.architect,
+    p.lots_cfc,
+        CASE
+            WHEN NOT COALESCE(c.due_today, false) OR c.decision IS NOT NULL THEN NULL::text
+            WHEN (EXISTS ( SELECT 1
+               FROM public.offer_drafts od
+              WHERE od.project_id = c.project_id AND (od.status = ANY (ARRAY['brouillon'::text, 'pret'::text])))) THEN NULL::text
+            WHEN c.kind = 'appel_offres'::text AND cardinality(p.lots_cfc) > 0 AND NOT (EXISTS ( SELECT 1
+               FROM unnest(p.lots_cfc) l(code)
+              WHERE "left"(l.code, 1) <> '2'::text)) AND NOT (EXISTS ( SELECT 1
+               FROM unnest(p.lots_cfc) lot(code)
+                 CROSS JOIN unnest(c.company_ids) cid(id)
+                 JOIN public.companies co ON co.id = cid.id
+                 CROSS JOIN LATERAL unnest(co.cfc_codes) metier(code)
+                 CROSS JOIN LATERAL ( SELECT replace(lot.code, '.'::text, ''::text) AS l,
+                        regexp_replace(metier.code, '\D'::text, ''::text, 'g'::text) AS m) d
+              WHERE length(d.m) >= 2 AND (d.l ~~ (d.m || '%'::text) OR d.m ~~ (d.l || '%'::text)))) THEN 'autre_metier'::text
+            WHEN p.architect ~* '(clima|chauffage|sanitaire|charpente|couverture|ferblant|[eé]nergie|groupe e( |$)|sun energy|construction bois|installat)'::text THEN 'installateur'::text
+            WHEN c.kind = 'enquete'::text AND NOT (c.has_email OR c.has_phone OR c.has_architect_address OR c.has_applicant_address OR c.has_architect_name) THEN 'sans_contact'::text
+            ELSE NULL::text
+        END AS liasse_regle
+   FROM public.triage_candidates c
+     JOIN public.projects p ON p.id = c.project_id;
+
 create temp table t_ctx on commit drop as
 select (now() at time zone 'Europe/Zurich')::date as today;
 
@@ -188,7 +243,7 @@ begin
     'en bloc : un groupe connu';
   -- En bloc = exactement ce que decide_liasse peut viser : le même groupe dans triage_classee.
   assert not exists (select 1 from t_rail r where r.hors_rail = 'en_bloc'
-    and not exists (select 1 from public.triage_classee c where c.project_id = r.project_id and c.liasse_regle = r.liasse_regle)),
+    and not exists (select 1 from pg_temp.triage_classee c where c.project_id = r.project_id and c.liasse_regle = r.liasse_regle)),
     'en bloc : groupe de decide_liasse';
   -- Un fermé sans décision a toujours sa date.
   assert not exists (select 1 from t_rail where hors_rail = 'clos' and entre_le is null), 'fermé : daté';
@@ -656,7 +711,7 @@ begin
   select * into r from t_essai where portee = 'E' and titre = '[Essai] P35 lot 248, demain';
   assert r.etape = 'nouveau' and r.liasse_regle is null and r.a_rendre and r.tri = 'offre_urgente' and r.echeance_type = 'offre'
     and r.echeance_on = t + 1 and r.sous_etat = 'propose', format('P35 pour E : %s', row_to_json(r));
-  assert (select count(*) from public.triage_classee c where c.project_id = '00000000-0000-4000-8000-000000000035' and c.liasse_regle is null) = 1,
+  assert (select count(*) from pg_temp.triage_classee c where c.project_id = '00000000-0000-4000-8000-000000000035' and c.liasse_regle is null) = 1,
     'P35 : pas dans un groupe du Tri';
   -- Point 2 : enquête sans vraie fin, gardée, avec une lettre ouverte : reste Gardé (la lettre peut partir), sans « délai
   -- passé », toujours en attente d'informations.

@@ -9,6 +9,61 @@
 \set ON_ERROR_STOP on
 begin isolation level repeatable read;
 set local client_min_messages = warning;
+
+-- 20261117560000 (ménage élargi) : la vue triage_classee est retirée. Cet essai pose des états de l'ancien Tri comme
+-- decide_liasse les écrivait : sa file classée, recopiée ici telle qu'elle était (définition de 20261115150000), le temps
+-- de la transaction.
+create temp view triage_classee as
+ SELECT c.project_id,
+    c.kind,
+    c.source,
+    c.canton,
+    c.commune,
+    c.published_on,
+    c.created_at,
+    c.inquiry_end,
+    c.offer_deadline,
+    c.window_end,
+    c.best_score,
+    c.company_ids,
+    c.companies_count,
+    c.size,
+    c.work_type,
+    c.has_email,
+    c.has_phone,
+    c.has_architect_address,
+    c.has_architect_name,
+    c.has_applicant_address,
+    c.architect_relevant_90d,
+    c.architect_replies,
+    c.architect_last_sent_at,
+    c.decision,
+    c.snooze_until,
+    c.snooze_until_permit,
+    c.due_today,
+    p.architect,
+    p.lots_cfc,
+        CASE
+            WHEN NOT COALESCE(c.due_today, false) OR c.decision IS NOT NULL THEN NULL::text
+            WHEN (EXISTS ( SELECT 1
+               FROM public.offer_drafts od
+              WHERE od.project_id = c.project_id AND (od.status = ANY (ARRAY['brouillon'::text, 'pret'::text])))) THEN NULL::text
+            WHEN c.kind = 'appel_offres'::text AND cardinality(p.lots_cfc) > 0 AND NOT (EXISTS ( SELECT 1
+               FROM unnest(p.lots_cfc) l(code)
+              WHERE "left"(l.code, 1) <> '2'::text)) AND NOT (EXISTS ( SELECT 1
+               FROM unnest(p.lots_cfc) lot(code)
+                 CROSS JOIN unnest(c.company_ids) cid(id)
+                 JOIN public.companies co ON co.id = cid.id
+                 CROSS JOIN LATERAL unnest(co.cfc_codes) metier(code)
+                 CROSS JOIN LATERAL ( SELECT replace(lot.code, '.'::text, ''::text) AS l,
+                        regexp_replace(metier.code, '\D'::text, ''::text, 'g'::text) AS m) d
+              WHERE length(d.m) >= 2 AND (d.l ~~ (d.m || '%'::text) OR d.m ~~ (d.l || '%'::text)))) THEN 'autre_metier'::text
+            WHEN p.architect ~* '(clima|chauffage|sanitaire|charpente|couverture|ferblant|[eé]nergie|groupe e( |$)|sun energy|construction bois|installat)'::text THEN 'installateur'::text
+            WHEN c.kind = 'enquete'::text AND NOT (c.has_email OR c.has_phone OR c.has_architect_address OR c.has_applicant_address OR c.has_architect_name) THEN 'sans_contact'::text
+            ELSE NULL::text
+        END AS liasse_regle
+   FROM public.triage_candidates c
+     JOIN public.projects p ON p.id = c.project_id;
 -- 20261117400000 : un refus 55000 / P0002 lève SQLSTATE PGRST, son code et son message dans un JSON ; ces aides les lisent
 -- (pour toute autre erreur, elles rendent le SQLSTATE et le message d'origine).
 create function pg_temp.code_de(p_etat text, p_message text) returns text language sql immutable as $aide$
@@ -760,7 +815,7 @@ begin
     ),
     v_liasse,
     p_regle
-  from public.triage_classee c
+  from pg_temp.triage_classee c
   where c.liasse_regle = p_regle
     and c.project_id = any (p_project_ids)
   on conflict (project_id) do nothing;

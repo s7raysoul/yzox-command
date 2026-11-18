@@ -17,20 +17,24 @@ begin
   assert to_regprocedure('public.tri_visas_du_jour(date, uuid)') is null, 'tri_visas_du_jour retirée';
   assert to_regprocedure('public.tri_mettre_de_cote(text, uuid[], uuid[])') is null, 'tri_mettre_de_cote retirée';
   assert to_regclass('public.tri_par_entreprise') is null, 'la vue tri_par_entreprise retirée';
+  -- Ménage élargi (18.11.2026) : la file classée et les décisions du jour.
+  assert to_regclass('public.triage_classee') is null, 'la vue triage_classee retirée';
+  assert to_regprocedure('public.tri_gestes_du_jour(date, uuid)') is null, 'tri_gestes_du_jour retirée';
   assert not exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace
-                     and p.proname in ('decide_liasse', 'undo_liasse', 'tri_visas_du_jour', 'tri_mettre_de_cote')), 'aucune surcharge restée';
+                     and p.proname in ('decide_liasse', 'undo_liasse', 'tri_visas_du_jour', 'tri_mettre_de_cote', 'tri_gestes_du_jour')), 'aucune surcharge restée';
   assert not exists (
     select 1 from (
       select p.prosrc as corps from pg_proc p where p.pronamespace = 'public'::regnamespace
       union all
       select pg_get_viewdef(c.oid) from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('v', 'm')
     ) x
-    where x.corps ~ '(^|[^A-Za-z0-9_])(decide_liasse|undo_liasse|tri_visas_du_jour|tri_mettre_de_cote|tri_par_entreprise)([^A-Za-z0-9_]|$)'
+    where x.corps ~ '(^|[^A-Za-z0-9_])(decide_liasse|undo_liasse|tri_visas_du_jour|tri_mettre_de_cote|tri_par_entreprise|triage_classee|tri_gestes_du_jour)([^A-Za-z0-9_]|$)'
   ), 'plus aucun appel dans la base';
-  -- Ce qui reste de l'ancien Tri, encore lu par la v4 : la file (triage_classee, lue par day_counts), les décisions du jour
-  -- (tri_gestes_du_jour), le registre de project_overview, la recopie et le verrou du résumé.
-  assert to_regclass('public.triage_classee') is not null and to_regclass('public.triage_candidates') is not null, 'la file reste';
-  assert to_regprocedure('public.tri_gestes_du_jour(date, uuid)') is not null, 'tri_gestes_du_jour reste';
+  -- Ce qui reste de l'ancien Tri, encore lu par la v4 : la file (triage_candidates), triage_missed et triage_visas (lus par
+  -- project_overview, que la recherche appelle), architect_overview (les pages Architectes), la recopie et le verrou du résumé.
+  assert to_regclass('public.triage_candidates') is not null and to_regclass('public.architect_overview') is not null, 'la file reste';
+  assert to_regprocedure('public.triage_missed(date, date, uuid)') is not null and to_regclass('public.triage_visas') is not null,
+    'triage_missed et triage_visas restent';
   assert exists (select 1 from pg_trigger where tgrelid = 'public.project_triage'::regclass and tgname = 'project_triage_recopie')
      and exists (select 1 from pg_trigger where tgrelid = 'public.project_triage'::regclass and tgname = 'project_triage_verrou')
      and exists (select 1 from pg_trigger where tgrelid = 'public.project_triage'::regclass and tgname = 'project_triage_sort_du_visa'),

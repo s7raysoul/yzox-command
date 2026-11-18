@@ -163,11 +163,9 @@ begin
       'best_score', 'company_ids', 'companies_count', 'size', 'work_type', 'has_email', 'has_phone', 'has_architect_address', 'has_architect_name',
       'has_applicant_address', 'architect_relevant_90d', 'architect_replies', 'architect_last_sent_at', 'decision', 'snooze_until',
       'snooze_until_permit', 'due_today'], 'triage_candidates : les 27 colonnes de v3.3, dans le même ordre';
-  assert (select array_agg(attname::text order by attnum) from pg_attribute where attrelid = 'public.triage_classee'::regclass and attnum > 0)
-    = (select array_agg(attname::text order by attnum) from pg_attribute where attrelid = 'public.triage_candidates'::regclass and attnum > 0)
-      || array['architect', 'lots_cfc', 'liasse_regle'], 'triage_classee : 30 colonnes';
-  assert (select bool_and(reloptions @> array['security_invoker=true']) from pg_class
-          where oid in ('public.triage_candidates'::regclass, 'public.triage_classee'::regclass)), 'vues security_invoker';
+  -- 20261117560000 (ménage élargi) : la file classée (triage_classee) est retirée ; triage_candidates reste.
+  assert to_regclass('public.triage_classee') is null, 'triage_classee retirée';
+  assert (select reloptions @> array['security_invoker=true'] from pg_class where oid = 'public.triage_candidates'::regclass), 'vue security_invoker';
   assert (select count(*) from pg_proc where pronamespace = 'public'::regnamespace
           and proname in ('lots_cfc_of', 'content_texts', 'draft_readiness', 'day_counts', 'project_overview')
           and proconfig @> array['search_path=""']) = 5, '5 fonctions à search_path vide';
@@ -216,23 +214,13 @@ end;
 $$;
 
 -- =====================================================================================================================
--- 3. Classement des liasses
+-- 3. La file de l'ancien Tri (20261117560000 : la file classée et ses groupes sont retirés ; triage_candidates reste)
 
 do $$
-declare
-  got jsonb;
 begin
-  select jsonb_object_agg(right(c.project_id::text, 4), coalesce(c.liasse_regle, 'pile')) into got
-  from public.triage_classee c
-  where c.project_id::text like 'e5a30000-%';
-  assert got = '{"0101": "pile", "0102": "autre_metier", "0103": "pile", "0110": "pile", "0111": "pile", "0104": "installateur",
-    "0105": "sans_contact", "0106": "sans_contact", "0112": "pile", "0107": "pile", "0108": "pile", "0113": "sans_contact"}'::jsonb,
-    format('classement : %s', got);
-  assert not (select due_today from public.triage_classee where project_id = 'e5a30000-0000-4000-8000-000000000108'), '…0108 : pas du jour';
-  assert (select due_today and window_end is null from public.triage_classee where project_id = 'e5a30000-0000-4000-8000-000000000113'),
+  assert not (select due_today from public.triage_candidates where project_id = 'e5a30000-0000-4000-8000-000000000108'), '…0108 : pas du jour';
+  assert (select due_today and window_end is null from public.triage_candidates where project_id = 'e5a30000-0000-4000-8000-000000000113'),
     '…0113 : du jour, sans fin d''enquête';
-  assert (select lots_cfc from public.triage_classee where project_id = 'e5a30000-0000-4000-8000-000000000102') = '{211}'::text[], 'lots_cfc lu par la vue';
-  assert (select architect from public.triage_classee where project_id = 'e5a30000-0000-4000-8000-000000000104') = 'Groupe E Connect SA', 'architect lu par la vue';
 end;
 $$;
 
@@ -246,8 +234,6 @@ declare
 begin
   -- 20261117556000 : day_counts ne compte plus les liasses de l'ancien Tri (triage_*) ; la file reste lisible.
   assert not exists (select 1 from jsonb_object_keys(c) k where k like 'triage\_%'), 'day_counts : plus de triage_*';
-  assert (select count(*) from public.triage_classee) = (select count(*) from public.triage_candidates), 'même file';
-  assert not exists (select 1 from public.triage_classee where liasse_regle is not null and not due_today), 'liasses du jour seulement';
 end;
 $$;
 
@@ -562,7 +548,6 @@ begin
   update public.projects set inquiry_end = today - 61 where id = 'e5a30000-0000-4000-8000-000000000105';
   update public.project_triage set snooze_until = today - 1 where project_id = 'e5a30000-0000-4000-8000-000000000105';
   assert (select due_today from public.triage_candidates where project_id = 'e5a30000-0000-4000-8000-000000000105'), 'repli échu : de retour, du jour';
-  assert (select liasse_regle from public.triage_classee where project_id = 'e5a30000-0000-4000-8000-000000000105') is null, 'repli échu : dans la pile';
   assert (select liasse is not null from public.project_triage where project_id = 'e5a30000-0000-4000-8000-000000000105'), 'date de report changée seule : visa gardé';
 
   -- Bornes de la date de repli : de retour le jour même, pas la veille.
@@ -694,10 +679,9 @@ begin
   end loop;
   assert not has_function_privilege('anon', 'public.project_triage_sort_du_visa()', 'execute')
      and not has_function_privilege('authenticated', 'public.project_triage_sort_du_visa()', 'execute'), 'fonction du déclencheur : personne ne l''appelle';
-  assert not has_table_privilege('anon', 'public.triage_classee', 'select'), 'anon : triage_classee';
   assert not has_table_privilege('anon', 'public.triage_visas', 'select'), 'anon : triage_visas';
-  assert has_table_privilege('authenticated', 'public.triage_classee', 'select'), 'authenticated : triage_classee';
-  assert not has_table_privilege('authenticated', 'public.triage_classee', 'insert'), 'authenticated : triage_classee en lecture seule';
+  assert not has_table_privilege('anon', 'public.triage_candidates', 'select'), 'anon : triage_candidates';
+  assert has_table_privilege('authenticated', 'public.triage_candidates', 'select'), 'authenticated : triage_candidates';
   -- 20261117560000 : project_triage et triage_visas en lecture seule pour l'équipe et la clé de service ; rien pour anon.
   assert has_table_privilege('authenticated', 'public.project_triage', 'select') and has_table_privilege('authenticated', 'public.triage_visas', 'select')
      and has_table_privilege('service_role', 'public.project_triage', 'select') and has_table_privilege('service_role', 'public.triage_visas', 'select'),
@@ -719,7 +703,7 @@ declare
   call text;
 begin
   foreach call in array array[
-    'select 1 from public.triage_classee limit 1',
+    'select 1 from public.triage_candidates limit 1',
     'select 1 from public.triage_visas limit 1',
     'select 1 from public.project_triage limit 1',
     'select public.draft_holes()',

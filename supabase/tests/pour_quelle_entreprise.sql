@@ -156,8 +156,9 @@ begin
     format('%s, n° 5 : sans entreprise, concernes nul', p_quand);
   for x in select id, name from public.companies order by name loop
     cx := par -> x.id::text;
-    -- 20261117556000 : la file de l'entreprise lue dans triage_classee (day_counts ne la compte plus).
-    file := (select count(*) from public.triage_classee where x.id = any (company_ids));
+    -- 20261117556000 : la file de l'entreprise lue dans sa source, triage_candidates (day_counts ne la compte plus, et la
+    -- file classée est retirée par 20261117560000).
+    file := (select count(*) from public.triage_candidates where x.id = any (company_ids));
     foreach vue in array array['pertinents', 'tous', 'ferment', 'nouveaux'] loop
       po := public.project_overview(t, vue, x.id, p_registre => true);
       if vue in ('pertinents', 'tous') then
@@ -289,10 +290,10 @@ begin
   perform pg_temp.releve('7');
   got := pg_temp.ecarts('entreprises', '7');
   assert got = '{"toutes": {}, "E": {}, "F": {}, "MS": {}}'::jsonb, format('n° 7 : écarts %s', got);
-  -- 20261117556000 : la file de E lue dans triage_classee (day_counts ne la compte plus).
-  assert (select count(*) from public.triage_classee c where c.due_today and 'e5a35000-0000-4000-8000-000000000001'::uuid = any (c.company_ids)) = 1, 'n° 7 : la file de E compte 1';
-  assert (select company_ids = '{e5a35000-0000-4000-8000-000000000001}' and due_today and liasse_regle is null
-          from public.triage_classee where project_id = 'e5a35000-0000-4000-8000-000000000107'), 'n° 7 : dans la file de toutes, pour E seule';
+  -- 20261117556000, 20261117560000 : la file de E lue dans sa source, triage_candidates.
+  assert (select count(*) from public.triage_candidates c where c.due_today and 'e5a35000-0000-4000-8000-000000000001'::uuid = any (c.company_ids)) = 1, 'n° 7 : la file de E compte 1';
+  assert (select company_ids = '{e5a35000-0000-4000-8000-000000000001}' and due_today
+          from public.triage_candidates where project_id = 'e5a35000-0000-4000-8000-000000000107'), 'n° 7 : dans la file de toutes, pour E seule';
   -- « Dans la file » de la portée (§ 3.2, point 5) : pour F, le chantier n'est que « possible » : il est dans sa vue « Tous »,
   -- pas dans sa file.
   po := public.project_overview(t, 'tous', 'e5a35000-0000-4000-8000-000000000002', p_registre => true);
