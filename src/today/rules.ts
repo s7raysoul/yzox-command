@@ -12,6 +12,7 @@ import { phraseFeuille } from "@/offers/readiness";
 import { sigleDevis } from "@/quotes/sigle";
 import { TRI_BATCH } from "@/triage/config";
 import { triageAViser } from "@/triage/liasses";
+import { devisQuiAttend, QUESTION } from "@/quotes/rappel-mots";
 import { DAY_COUNT_KEYS, GESTE_ORDER, type ComptesDuJour, type DayCountKey, type Geste, type GesteAction, type GesteKind, type TriDecision, type TriProgress } from "./types";
 import { lienDuDevis } from "@/quotes/lien-du-devis";
 import { lienDeLaLettre } from "@/lettres/lien-de-la-lettre";
@@ -143,7 +144,8 @@ export function chosesHorsTri(counts: ComptesDuJour) {
     counts.g_sans_suite +
     counts.g_part_non_envoyee +
     counts.g_devis_pret +
-    counts.g_offre_gardee;
+    counts.g_offre_gardee +
+    counts.g_rappel_devis;
   const grouped = [
     counts.contacts_ready_clean > 0,
     counts.companies_sheet_incomplete > 0,
@@ -168,7 +170,7 @@ export function ailleursDe(toutes: ComptesDuJour, x: ComptesDuJour): { choses: n
   const d = Object.fromEntries(DAY_COUNT_KEYS.map((k) => [k, Math.max(0, toutes[k] - x[k])])) as Record<DayCountKey, number>;
   // Les lettres à relancer d'ailleurs : seulement si les deux nombres sont lus (un absent ne fait ni une chose ni un zéro).
   const lettresAilleurs = toutes.lettres_a_relancer === null || x.lettres_a_relancer === null ? 0 : Math.max(0, toutes.lettres_a_relancer - x.lettres_a_relancer);
-  const individuels = d.g_client + d.g_signe + d.g_relu + d.g_suivi + d.g_sans_suite + d.g_part_non_envoyee + d.g_devis_pret + d.g_offre_gardee;
+  const individuels = d.g_client + d.g_signe + d.g_relu + d.g_suivi + d.g_sans_suite + d.g_part_non_envoyee + d.g_devis_pret + d.g_offre_gardee + d.g_rappel_devis;
   const groupes =
     [
       d.contacts_ready_clean,
@@ -397,6 +399,7 @@ const UNIT_LABELS = {
   suiviDevisPrete: ["une relance de devis prête", "relances de devis prêtes"],
   suiviEnvoi: ["une action de suivi prévue", "actions de suivi prévues"],
   sansSuite: ["un devis sans suite", "devis sans suite"],
+  rappelDevis: ["un devis qui attend une réponse", "devis qui attendent une réponse"],
   part: ["une part de devis groupé à envoyer", "parts de devis groupé à envoyer"],
   devisPret: ["un devis prêt à envoyer", "devis prêts à envoyer"],
   offreGardee: ["une offre à préparer", "offres à préparer"],
@@ -561,6 +564,29 @@ export function sansSuiteGeste(row: GestureRow, quote: PlanQuote, ctx: Context):
     eventAt: row.event_at,
     companies: companyRefs([quote.company_id], ctx),
     // Le suivi d'un devis est sur sa page (l'ancien Suivi n'est plus la porte d'entrée).
+    primary: { label: "Ouvrir le devis", href: quoteHref(quote) },
+    secondary: null,
+    tone: "verifier",
+    devisRef: devisRef(quote, ctx),
+    devisHref: quoteHref(quote),
+  };
+}
+
+/**
+ * Le rappel unique d'un devis (20261117550000, décision du 18.11.2026) : un mois après « Ne pas relancer », s'il n'est ni gagné
+ * ni perdu, une seule ligne : « Le devis de M. Rochat attend depuis un mois », gagné, perdu, ou le laisser. event_at : le
+ * moment de l'écart. La page du devis porte les quatre issues.
+ */
+export function rappelDevisGeste(row: GestureRow, quote: PlanQuote, ctx: Context): Geste {
+  return {
+    ...base(`rappel_devis:devis:${quote.id}`, "rappel_devis"),
+    title: clip(devisQuiAttend(clientLabel(quote), row.event_at, ctx.today), TITLE_MAX),
+    shortLabel: UNIT_LABELS.rappelDevis[0],
+    detail: `${QUESTION.charAt(0).toUpperCase()}${QUESTION.slice(1)}`,
+    amount: ht(row.amount_ht),
+    sortAmount: row.amount_ht ?? 0,
+    eventAt: row.event_at,
+    companies: companyRefs([quote.company_id], ctx),
     primary: { label: "Ouvrir le devis", href: quoteHref(quote) },
     secondary: null,
     tone: "verifier",
@@ -900,6 +926,9 @@ export function buildGestures(input: PlanInput): Geste[] {
       case "sans_suite":
         if (quote) list.push(sansSuiteGeste(row, quote, ctx));
         break;
+      case "rappel_devis":
+        if (quote) list.push(rappelDevisGeste(row, quote, ctx));
+        break;
       case "part_non_envoyee":
         if (quote) list.push(partNonEnvoyeeGeste(row, quote, ctx));
         break;
@@ -932,6 +961,7 @@ const MIXED_LABELS: Partial<Record<GesteKind, string>> = {
   relu: UNIT_LABELS.relu[1],
   suivi: UNIT_LABELS.suiviEnvoi[1],
   sans_suite: UNIT_LABELS.sansSuite[1],
+  rappel_devis: UNIT_LABELS.rappelDevis[1],
   part_non_envoyee: UNIT_LABELS.part[1],
   devis_pret: UNIT_LABELS.devisPret[1],
   offre_gardee: UNIT_LABELS.offreGardee[1],

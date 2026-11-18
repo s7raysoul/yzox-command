@@ -237,7 +237,7 @@ export async function readPlanCompanies(client: Client) {
 export type PlanCompanyRow = Awaited<ReturnType<typeof readPlanCompanies>>[number];
 
 /** Sortes de rappels que l'écran Aujourd'hui montre dans « Aussi à faire » : celles que le rail des chantiers ne porte pas. */
-export const SORTES_RAPPELS = ["signe", "relu", "sans_suite", "part_non_envoyee", "mise_en_route", "documents"] as const;
+export const SORTES_RAPPELS = ["signe", "relu", "sans_suite", "rappel_devis", "part_non_envoyee", "mise_en_route", "documents"] as const;
 
 /**
  * Les rappels de « Aussi à faire » (écran Aujourd'hui), et seulement eux : une lecture des choses à faire une par une

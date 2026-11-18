@@ -1054,3 +1054,39 @@ test("un devis, une relance à valider, une date à venir (20261117540000 : « s
   // Les relances préparées seules (autre sujet : la page « À valider ») ne font rien dans la pastille.
   assert.equal(chosesHorsTri(counts({ followups_to_validate: 4 })), chosesHorsTri(zero));
 });
+
+test("le rappel d'un devis (20261117550000) : sa ligne, ses mots dans l'alerte, compté une fois (pastille, « Ailleurs »)", async () => {
+  const { rappelDevisGeste } = await import("./rules");
+  const { rappelEnClair } = await import("@/chantiers/aujourdhui");
+  const g = rappelDevisGeste(row("rappel_devis", "q7", MS, { event_at: "2026-10-01T09:00:00Z", amount_ht: 18000 }), quote("q7", MS, "2026-007", { client_name: "M. Rochat" }), ctx());
+  assert.equal(g.kind, "rappel_devis");
+  assert.equal(g.title, "Le devis de M. Rochat attend depuis un mois");
+  assert.equal(g.detail, "Gagné, perdu, ou le laisser ?");
+  assert.equal(g.shortLabel, "un devis qui attend une réponse");
+  assert.equal(g.due, null);
+  assert.match(g.primary.href, /\/chantiers\/devis\/q7/);
+  // La ligne d'« Aussi à faire » : la question entière.
+  assert.equal(rappelEnClair(g.kind, g.title, g.detail, []).titre, "Le devis de M. Rochat attend depuis un mois : gagné, perdu, ou le laisser ?");
+  // buildGestures le reconnaît ; deux devis se disent ensemble dans l'alerte.
+  const input = {
+    today: TODAY, counts: counts({ g_rappel_devis: 2 }), tri: tri(0, 0), companies: COMPANIES, letters: LETTERS,
+    rows: [row("rappel_devis", "q7", MS, { event_at: "2026-10-01T09:00:00Z" }), row("rappel_devis", "q8", MS, { event_at: "2026-10-01T09:00:00Z" })],
+    quotes: [quote("q7", MS, "2026-007"), quote("q8", MS, "2026-008")], envois: [], messages: [], ready: [], documents: [], entreprise: null,
+  };
+  const gestes = buildGestures(input).filter((x) => x.kind === "rappel_devis");
+  assert.equal(gestes.length, 2);
+  assert.deepEqual(alertLabels([gestes[0], ...gestes], 1), ["2 devis qui attendent une réponse"]);
+  // Compté une fois chacun, comme les autres gestes : pastille et « Ailleurs ».
+  const zero = counts({});
+  assert.equal(chosesHorsTri(counts({ g_rappel_devis: 2 })) - chosesHorsTri(zero), 2);
+  assert.equal(gestureCount(counts({ g_rappel_devis: 1 })) - gestureCount(zero), 1);
+  assert.equal(ailleursDe(counts({ g_rappel_devis: 3 }), counts({ g_rappel_devis: 1 })).choses - ailleursDe(zero, zero).choses, 2);
+  // Zéro : rien ; les lettres à relancer absentes (null) n'y changent rien.
+  assert.equal(chosesHorsTri(counts({ g_rappel_devis: 0 })), chosesHorsTri(zero));
+  assert.equal(chosesHorsTri(counts({ g_rappel_devis: 1, lettres_a_relancer: null })) - chosesHorsTri(counts({ lettres_a_relancer: null })), 1);
+  // La clé est lue de day_counts, et la sorte fait partie des rappels d'« Aussi à faire ».
+  const { DAY_COUNT_KEYS: cles } = await import("./types");
+  assert.ok(cles.includes("g_rappel_devis"));
+  const { SORTES_RAPPELS } = await import("./plan");
+  assert.ok((SORTES_RAPPELS as readonly string[]).includes("rappel_devis"));
+});

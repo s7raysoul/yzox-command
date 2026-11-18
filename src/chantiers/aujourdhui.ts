@@ -840,6 +840,8 @@ export function rappelEnClair(sorte: string, titre: string, detail: string | nul
       detail: "Elles servent dans vos lettres et vos offres.",
     };
   }
+  // Le rappel d'un devis : la question entière sur une ligne (« … attend depuis un mois : gagné, perdu, ou le laisser ? »).
+  if (sorte === "rappel_devis" && detail) return { titre: `${titre} : ${detail.charAt(0).toLowerCase()}${detail.slice(1)}`, detail: null };
   return { titre, detail };
 }
 

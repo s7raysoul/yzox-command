@@ -18,6 +18,7 @@ export type GesteKind =
   | "questions"
   | "devis_pret"
   | "sans_suite"
+  | "rappel_devis"
   | "part_non_envoyee"
   | "documents";
 
@@ -37,6 +38,7 @@ export const GESTE_ORDER: GesteKind[] = [
   "questions",
   "devis_pret",
   "sans_suite",
+  "rappel_devis",
   "part_non_envoyee",
   "documents",
 ];
@@ -125,6 +127,8 @@ export const DAY_COUNT_KEYS = [
   "g_part_non_envoyee",
   "g_devis_pret",
   "g_offre_gardee",
+  // 20261117550000 : le rappel unique d'un devis, un mois après « Ne pas relancer ».
+  "g_rappel_devis",
   "done_contacts_sent",
   "done_quotes_sent",
   "done_followups_sent",

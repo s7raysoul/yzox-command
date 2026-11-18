@@ -338,6 +338,7 @@ const AUSSI: Partial<Record<Geste["kind"], LucideIcon>> = {
   signe: CalendarCheck,
   relu: FileText,
   sans_suite: Repeat,
+  rappel_devis: Clock,
   part_non_envoyee: Split,
   mise_en_route: PenLine,
   documents: ShieldAlert,
