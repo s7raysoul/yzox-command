@@ -247,7 +247,7 @@ export function Decisions({
   // coches : en « Toutes », les entreprises encore à décider pour qui l'écart ou le report vaudra (toutes cochées d'avance,
   // décochables) ; avec une entreprise choisie, elle seule.
   // Les entreprises que « Garder » vient de garder : leur carte est demandée ensuite, si elle est incomplète (_carte/).
-  const [demandeCartes, setDemandeCartes] = useState<{ ids: string[]; numero: number } | null>(null);
+  const [demandeCartes, setDemandeCartes] = useState<{ ids: string[]; numero: number; accueil: string } | null>(null);
   const [fermerCartes, setFermerCartes] = useState(0);
   // Mode tour : la liste « pour qui » de l'écart, repliée tant qu'on ne la demande pas.
   const [cochesOuvertes, setCochesOuvertes] = useState(false);
@@ -367,6 +367,7 @@ export function Decisions({
         poser({ ...place, decision: "garde", entreprises: tient.entreprises, pile: r.reste, jeton: j, enCours: false });
         montrer(`${nomDe(place.ligne)} : le changement est défait ; le chantier reste gardé pour ${noms(tient.entreprises)} (${r.erreur})`, {
           annuler: () => etape(r.reste, j),
+          accueil: accueilGarder(cle),
           onFin: () => retirerSi(cle, j),
         });
         router.refresh();
@@ -437,7 +438,7 @@ export function Decisions({
           const juste = avis ?? (laissees ? `${nomDe(ligne)} : ${laissees}` : null) ?? args.texteApres?.(r) ?? texte;
           // Mode tour : « Garder » d'un appui ; « Changer » dans le message ouvre le panneau « pour qui ».
           const action = modeTour && decision === "garde" ? { texte: "Changer", faire: () => changerRef.current?.(cle) } : undefined;
-          montrer(juste, { annuler, onFin: () => retirerSi(cle, jeton), voir: modeTour ? undefined : args.voir, action });
+          montrer(juste, { annuler, onFin: () => retirerSi(cle, jeton), voir: modeTour ? undefined : args.voir, action, accueil: decision === "garde" ? accueilGarder(cle) : undefined });
           args.apres?.(r);
         });
     },
@@ -473,7 +474,7 @@ export function Decisions({
         motsAttendus: ["Gardé"],
         geste: `Garder ${nomDe(ligne)}`,
         // La carte de l'entreprise après le geste, jamais avant (lot 4) : « Garder » reste un seul appui.
-        apres: (r) => setDemandeCartes((d) => ({ ids: r.ecrites?.length ? r.ecrites : (r.entreprises ?? ids), numero: (d?.numero ?? 0) + 1 })),
+        apres: (r) => setDemandeCartes((d) => ({ ids: r.ecrites?.length ? r.ecrites : (r.entreprises ?? ids), numero: (d?.numero ?? 0) + 1, accueil: accueilGarder(ligne.cle) })),
       });
     },
     [decider, lienEntreprise, noms, optionsGeste],
@@ -690,6 +691,7 @@ export function Decisions({
     };
     const options = {
       annuler,
+      accueil: accueilGarder(cle),
       onFin: () => retirerSi(cle, jeton),
       voir: liste === "page" ? undefined : avecEntreprise(`/chantiers/${projectId}`, lienEntreprise),
     };
@@ -723,6 +725,7 @@ export function Decisions({
       poser({ ...place, decision: "garde", entreprises: avant.entreprises, pile: avant.pile, jeton: j, enCours: false });
       montrer(`${nomDe(ligne)} : le changement n'a pas pu s'enregistrer (${erreur}). La décision d'avant tient, pour ${noms(avant.entreprises)}.`, {
         annuler: () => annulerLigne(place, avant.pile, j),
+        accueil: accueilGarder(cle),
         onFin: () => retirerSi(cle, j),
       });
     });
@@ -935,6 +938,8 @@ export function Decisions({
 
       <Panneau
         ouvert={Boolean(aChanger)}
+        // Règle 6 du message : « Changer » découle du « Garder » de cette ligne, il accueille son message et son « Annuler ».
+        accueille={aChanger?.mode === "changer" ? accueilGarder(aChanger.ligne.cle) : undefined}
         onFermer={() => {
           if (aChanger) lacherChangement(aChanger, false);
           setAChanger(null);
@@ -1008,6 +1013,9 @@ export function Decisions({
   );
 }
 
+
+/** Le nom du panneau qui accueille le message d'un « Garder » (règle 6 du message) : « Changer » de cette ligne, et la carte de l'entreprise ouverte par ce geste. */
+export const accueilGarder = (cle: string) => `garder:${cle}`;
 
 /** Un panneau « Changer » ouvert se ferme au bout de dix minutes (son message et son « Annuler » expirent). */
 export const CHANGER_MAX_MS = 10 * 60_000;

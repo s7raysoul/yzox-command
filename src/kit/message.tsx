@@ -26,7 +26,8 @@ import { cn } from "./cn";
 //    30 s au plus (ou sa durée, si l'écran en donne une plus longue) ; un appui ailleurs pendant les 10 premières secondes le
 //    fait partir à 10 s. Un message sans action garde 3,6 s. L'appui compte à la fin du clic (jamais au toucher) : la page ne
 //    bouge jamais sous le doigt. Pause au survol, au clavier ou sous un panneau : l'appui ne compte pas.
-// 6. Un message avec une action n'est jamais caché par un panneau : il se pose en tête du panneau ouvert (useEmplacementMessage).
+// 6. Un message avec une action n'est jamais caché par le panneau qui découle de son geste : il nomme ce panneau (accueil), qui
+//    l'accueille en tête (Panneau accueille). Aucun autre panneau ne le reçoit : il y reste derrière, comme avant.
 
 /** Bande du message, sans position : posée par ZoneMessages, ou telle quelle dans la page des pièces. */
 export function MessageRetour({
@@ -36,8 +37,11 @@ export function MessageRetour({
   voir,
   action,
   className,
+  ref,
   ...props
 }: {
+  /** La bande posée (ZoneMessages : sa zone se règle à la pose, règle 6). */
+  ref?: React.Ref<HTMLDivElement>;
   texte: string;
   onAnnuler?: () => void;
   onReessayer?: () => void;
@@ -48,6 +52,7 @@ export function MessageRetour({
 } & Omit<React.HTMLAttributes<HTMLDivElement>, "className">) {
   return (
     <div
+      ref={ref}
       className={cn("flex min-h-14 items-center justify-between gap-2 rounded-tuile bg-encre py-1 pr-2 pl-[18px] text-courant font-semibold text-fond shadow-flottante", className)}
       {...props}
     >
@@ -101,6 +106,11 @@ type Options = {
    * durée (le tour guidé : jusqu'au geste suivant).
    */
   partAuToucher?: boolean;
+  /**
+   * Règle 6 : le nom du panneau qui découle de ce geste et peut accueillir le message (« Changer », la carte de l'entreprise au
+   * « Garder ») : seul un panneau ouvert qui porte ce nom (Panneau accueille) le reçoit. Sans nom, aucun panneau ne le reçoit.
+   */
+  accueil?: string;
 };
 type Message = { id: number; texte: string; page: string } & Options;
 type Montrer = (texte: string, options?: Options) => void;
@@ -128,27 +138,45 @@ type Contexte = {
   montrer: Montrer;
   retirer: (fin: boolean) => void;
   pause: (oui: boolean, cause?: CausePause) => void;
-  /** Les places offertes par les panneaux ouverts (le dernier ouvert en dernier) : règle 6. */
-  emplacements: HTMLElement[];
-  offrir: (el: HTMLElement, oui: boolean) => void;
+  /** Les places offertes par les panneaux ouverts qui accueillent un message, avec leur nom (le dernier ouvert en dernier). */
+  emplacements: Emplacement[];
+  offrir: (e: Emplacement, oui: boolean) => void;
 };
+type Emplacement = { el: HTMLElement; nom: string };
 const Contexte = createContext<Contexte | null>(null);
 
 /**
- * Règle 6 (dernier passage, 18.11.2026) : un message qui porte une action (« Annuler », « Réessayer ») n'est jamais caché par un
- * panneau. Un panneau ouvert est une fenêtre modale : tout ce qui est hors de lui devient inerte et passe dessous. Il offre donc
- * une place en tête (son emplacement), où le message se pose tant qu'il est ouvert : visible, touchable, atteint au clavier
- * dans le panneau et lu par le lecteur d'écran. C'est le même message et la même action, pas une copie. Sans fournisseur (une
- * pièce rendue seule), rien.
+ * Règle 6 (dernier passage, 18.11.2026) : le message d'un geste n'est jamais caché par le panneau qui découle de ce geste
+ * (« Changer », la carte de l'entreprise au « Garder »). Un panneau ouvert est une fenêtre modale : tout ce qui est hors de lui
+ * devient inerte et passe dessous. Le panneau qui porte le nom que le message demande (options.accueil) offre une place en
+ * tête, où le message se pose tant qu'il est ouvert : visible, touchable, atteint au clavier et lu. C'est le même message et la
+ * même action, pas une copie. Tout autre panneau n'offre rien (relecture : un « Annuler » d'un autre geste, en tête d'un panneau
+ * sans rapport, se prenait pour celui du panneau) : le message y reste derrière, inerte, comme avant. Sans nom ou sans
+ * fournisseur (une pièce rendue seule), rien.
  */
-export function useEmplacementMessage(ouvert: boolean, ref: React.RefObject<HTMLElement | null>) {
+/**
+ * Règle 6 (pure) : le panneau où se pose le message, ou null (il reste à sa place en bas, derrière un panneau ouvert). Seulement
+ * un message avec une action, qui nomme son panneau, et seulement si ce panneau est le dernier ouvert : un panneau sans rapport
+ * ouvert par-dessus (« Corriger la relance », « Supprimer ce devis ? ») ne le reçoit jamais.
+ */
+export function panneauDuMessage<T>(
+  message: { annuler?: unknown; reessayer?: unknown; accueil?: string } | null,
+  emplacements: readonly { el: T; nom: string }[],
+): T | null {
+  const dernier = emplacements.at(-1);
+  if (!message?.accueil || !(message.annuler || message.reessayer) || !dernier) return null;
+  return dernier.nom === message.accueil ? dernier.el : null;
+}
+
+export function useEmplacementMessage(ouvert: boolean, ref: React.RefObject<HTMLElement | null>, nom: string | undefined) {
   const offrir = useContext(Contexte)?.offrir;
   useEffect(() => {
     const el = ref.current;
-    if (!ouvert || !el || !offrir) return;
-    offrir(el, true);
-    return () => offrir(el, false);
-  }, [ouvert, ref, offrir]);
+    if (!ouvert || !el || !offrir || !nom) return;
+    const e = { el, nom };
+    offrir(e, true);
+    return () => offrir(e, false);
+  }, [ouvert, ref, offrir, nom]);
 }
 
 /** Montre un message de retour ; à appeler sous MessagesProvider (posé par (app)/layout.tsx). */
@@ -330,11 +358,11 @@ export function MessagesProvider({ children }: { children: React.ReactNode }) {
   }, [retirer]);
 
   // Règle 6 : les places offertes par les panneaux ouverts, dans l'ordre d'ouverture.
-  const [emplacements, setEmplacements] = useState<HTMLElement[]>([]);
-  const offrir = useCallback((el: HTMLElement, oui: boolean) => {
+  const [emplacements, setEmplacements] = useState<Emplacement[]>([]);
+  const offrir = useCallback((e: Emplacement, oui: boolean) => {
     setEmplacements((liste) => {
-      const sans = liste.filter((x) => x !== el);
-      return oui ? [...sans, el] : sans;
+      const sans = liste.filter((x) => x.el !== e.el);
+      return oui ? [...sans, e] : sans;
     });
   }, []);
 
@@ -373,8 +401,16 @@ export function ZoneMessages() {
   if (!contexte) throw new Error("<ZoneMessages> doit être sous <MessagesProvider>.");
   const { message, montrer, retirer, pause, emplacements } = contexte;
   const zone = useRef<HTMLDivElement>(null);
-  // Règle 6 : un message avec une action se pose dans le dernier panneau ouvert (sinon il serait dessous, inerte).
-  const dansPanneau = message && (message.annuler || message.reessayer) ? (emplacements.at(-1) ?? null) : null;
+  const dansPanneau = panneauDuMessage(message, emplacements);
+  // Une seule annonce par message : passé du bas au panneau (ou l'inverse), il est démonté puis remonté. À sa pose, la zone qui le
+  // reçoit est mise en silence (aria-live="off") s'il a déjà été lu, sinon remise en zone polie : le réglage se fait dans la même
+  // mise à jour que l'insertion, avant que l'arbre lu par le lecteur d'écran ne soit recalculé.
+  const lus = useRef(new Set<number>());
+  const poser = (id: number) => (bande: HTMLDivElement | null) => {
+    if (!bande) return;
+    bande.parentElement?.setAttribute("aria-live", lus.current.has(id) ? "off" : "polite");
+    lus.current.add(id);
+  };
 
   // Tant qu'un message est affiché, sa hauteur est réservée en bas de la page (--message-reserve, lue par le padding de main et
   // le défilement) : on peut toujours faire remonter la dernière ligne et ses boutons ✕ ✓ au-dessus du message (B2).
@@ -435,6 +471,7 @@ export function ZoneMessages() {
   const bande = (m: Message, enPanneau: boolean) => (
     <MessageRetour
       key={m.id}
+      ref={poser(m.id)}
       texte={m.texte}
       onAnnuler={m.annuler ? () => void annuler(m) : undefined}
       onReessayer={

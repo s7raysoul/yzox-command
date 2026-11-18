@@ -293,22 +293,52 @@ test("panneau : la ponctuation haute du titre et de la phrase reste collée au m
   assert.match(code, /typeof intro === "string" \? insecables\(intro\) : intro/);
 });
 
-test("message, règle 6 : un message avec « Annuler » se pose en tête du panneau ouvert, jamais caché dessous", () => {
+test("message, règle 6 : seul le panneau qui découle du geste accueille son message ; un panneau sans rapport, jamais", async () => {
+  const { panneauDuMessage } = await import("./message");
+  const annuler = () => undefined;
+  const carte = { el: "carte", nom: "garder:p1" };
+  const relance = { el: "corriger-la-relance", nom: "autre" };
+  // Relecture : « Poste retiré du devis · Annuler », puis « Corriger la relance » ou « Supprimer ce devis ? » : le message, qui
+  // ne nomme aucun panneau, n'y entre pas (il reste derrière, comme avant) ; ces panneaux n'offrent d'ailleurs aucune place.
+  assert.equal(panneauDuMessage({ annuler }, [relance]), null);
+  assert.equal(panneauDuMessage({ annuler }, []), null);
+  // « Gardé · Annuler » et un panneau sans rapport ouvert : il n'y entre pas ; ni s'il est ouvert par-dessus la carte.
+  assert.equal(panneauDuMessage({ annuler, accueil: "garder:p1" }, [relance]), null);
+  assert.equal(panneauDuMessage({ annuler, accueil: "garder:p1" }, [carte, relance]), null);
+  // Le « Garder » d'une autre ligne : la carte ou « Changer » de cette ligne-ci ne le reçoit pas.
+  assert.equal(panneauDuMessage({ annuler, accueil: "garder:p2" }, [carte]), null);
+  // La carte et « Changer » du même « Garder » l'accueillent (« Annuler » ou « Réessayer »), jamais un message sans action.
+  assert.equal(panneauDuMessage({ annuler, accueil: "garder:p1" }, [carte]), "carte");
+  assert.equal(panneauDuMessage({ reessayer: annuler, accueil: "garder:p1" }, [relance, carte]), "carte");
+  assert.equal(panneauDuMessage({ accueil: "garder:p1" }, [carte]), null);
   const message = read("kit/message.tsx");
   const panneau = read("kit/panneau.tsx");
-  // Le panneau offre sa place tant qu'il est ouvert : avant « Fermer » (Maj+Tab y mène), zone polie (relu en arrivant).
-  assert.match(panneau, /useEmplacementMessage\(ouvert, emplacement\);/);
-  assert.match(panneau, /<div ref=\{emplacement\} role="status" aria-live="polite" data-emplacement-message/);
+  // Par défaut, aucun panneau n'accueille : la place n'existe qu'avec un nom (accueille), avant « Fermer » (Maj+Tab y mène).
+  assert.match(panneau, /useEmplacementMessage\(ouvert, emplacement, accueille\);/);
+  assert.match(panneau, /\{accueille && <div ref=\{emplacement\} role="status" aria-live="polite" data-emplacement-message/);
   assert.ok(panneau.indexOf("data-emplacement-message") < panneau.indexOf("data-fermer\n"));
-  // Seulement un message avec une action (un message sans action ne ferait que pousser le contenu), dans le dernier panneau ouvert.
-  assert.match(message, /const dansPanneau = message && \(message\.annuler \|\| message\.reessayer\) \? \(emplacements\.at\(-1\) \?\? null\) : null;/);
+  assert.match(message, /if \(!ouvert \|\| !el \|\| !offrir \|\| !nom\) return;/);
+  assert.match(message, /const dansPanneau = panneauDuMessage\(message, emplacements\);/);
   assert.match(message, /\{message && dansPanneau && createPortal\(bande\(message, true\), dansPanneau\)\}/);
+  // Une seule annonce : la zone qui reçoit un message déjà lu se tait (aria-live="off"), réglée à sa pose.
+  assert.match(message, /bande\.parentElement\?\.setAttribute\("aria-live", lus\.current\.has\(id\) \? "off" : "polite"\);/);
+  assert.match(message, /ref=\{poser\(m\.id\)\}/);
+  // Qui accueille : « Changer » de la ligne gardée, et la carte ouverte par ce « Garder » ; les messages du « Garder » le nomment.
+  const dec = read("app/(app)/_decisions/decisions.tsx");
+  assert.match(dec, /accueille=\{aChanger\?\.mode === "changer" \? accueilGarder\(aChanger\.ligne\.cle\) : undefined\}/);
+  assert.match(dec, /accueil: decision === "garde" \? accueilGarder\(cle\) : undefined/);
+  assert.match(dec, /numero: \(d\?\.numero \?\? 0\) \+ 1, accueil: accueilGarder\(ligne\.cle\)/);
+  assert.match(read("app/(app)/_carte/cartes-au-garder.tsx"), /setAccueil\(demande\.accueil\);[\s\S]*accueille=\{accueil\}/);
+  assert.match(read("app/(app)/_carte/panneau-carte.tsx"), /ouvert=\{carte !== null\}\s*accueille=\{accueille\}/);
+  // Aucun autre panneau du code ne demande la place.
+  const demandeurs = sources("app").filter((p) => /\baccueille=\{/.test(read(p)));
+  assert.deepEqual(demandeurs.sort(), ["app/(app)/_carte/cartes-au-garder.tsx", "app/(app)/_carte/panneau-carte.tsx", "app/(app)/_decisions/decisions.tsx"]);
   assert.match(message, /\{message && !dansPanneau && bande\(message, false\)\}/);
   // Le même « Annuler » (la même action), pas une copie ; « Changer » n'ouvre pas un second panneau par-dessus.
   assert.match(message, /onAnnuler=\{m\.annuler \? \(\) => void annuler\(m\) : undefined\}/);
   assert.match(message, /action=\{enPanneau \? undefined : m\.action\}/);
   // Un « Garder » annulé depuis un panneau : la carte « avant sa lettre » et « Changer » sur cette ligne se ferment.
-  const decisions = read("app/(app)/_decisions/decisions.tsx");
+  const decisions = dec;
   assert.match(decisions, /setFermerCartes\(\(n\) => n \+ 1\);\s*setAChanger\(\(ch\) => \(ch\?\.ligne\.cle === cle \? null : ch\)\);/);
   assert.match(decisions, /<CartesAuGarder demande=\{demandeCartes\} fermer=\{fermerCartes\} \/>/);
   assert.match(read("app/(app)/_carte/cartes-au-garder.tsx"), /if \(fermer === ferme\.current\) return;\s*ferme\.current = fermer;\s*setFile\(\[\]\);/);

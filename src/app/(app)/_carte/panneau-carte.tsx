@@ -63,6 +63,7 @@ export function PanneauCarte({
   lettreOuverte,
   poste = false,
   onFermer,
+  accueille,
   onEnregistree,
 }: {
   carte: CarteLue | null;
@@ -75,6 +76,8 @@ export function PanneauCarte({
   /** La lettre ouverte à l'écran : l'enregistrement rend aussi ce qui vient d'y être repris (reprisDansLaLettre). */
   lettreOuverte?: string;
   /** Une lettre par la poste (ou qui demande l'adresse) : « Pour les lettres par la poste » s'ouvre d'office. */
+  /** Règle 6 du message : le nom du message qui peut se poser en tête (le « Garder » qui a ouvert la carte). */
+  accueille?: string;
   poste?: boolean;
   onFermer: (raison: "plus_tard" | "arreter") => void;
   onEnregistree: (r: {
@@ -137,6 +140,7 @@ export function PanneauCarte({
   return (
     <Panneau
       ouvert={carte !== null}
+      accueille={accueille}
       onFermer={() => onFermer("plus_tard")}
       verrouille={pending}
       titre={carte ? `La carte ${deNom(carte.court)}${suite ? ` (${suite})` : ""}` : "La carte"}

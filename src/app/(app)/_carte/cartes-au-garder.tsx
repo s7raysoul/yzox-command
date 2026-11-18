@@ -33,11 +33,12 @@ function remettre(companyId: string) {
 }
 
 /** La file des cartes à demander : ids reçus après un « Garder » réussi (demande : un nouveau numéro à chaque geste). */
-export function CartesAuGarder({ demande, fermer = 0 }: { demande: { ids: string[]; numero: number } | null; /** Un « Garder » annulé (un nouveau numéro) : plus de lettre, la carte demandée « avant sa lettre » se ferme, sans être remise. */ fermer?: number }) {
+export function CartesAuGarder({ demande, fermer = 0 }: { demande: { ids: string[]; numero: number; accueil?: string } | null; /** Un « Garder » annulé (un nouveau numéro) : plus de lettre, la carte demandée « avant sa lettre » se ferme, sans être remise. */ fermer?: number }) {
   const montrer = useMessage();
   const [file, setFile] = useState<CarteLue[]>([]);
   const [total, setTotal] = useState(0);
   const vu = useRef(0);
+  const [accueil, setAccueil] = useState<string | undefined>(undefined);
   // « Annuler » (posé en tête de la carte, règle 6 du message) a défait le « Garder » : la file se vide ; rien n'est remis à plus
   // tard, la carte sera redemandée au prochain « Garder ».
   const ferme = useRef(fermer);
@@ -51,6 +52,8 @@ export function CartesAuGarder({ demande, fermer = 0 }: { demande: { ids: string
   useEffect(() => {
     if (!demande || demande.numero === vu.current) return;
     vu.current = demande.numero;
+    // Règle 6 du message : la carte ouverte par ce « Garder » accueille son message et son « Annuler ».
+    setAccueil(demande.accueil);
     const ids = demande.ids.filter((id) => !remiseAujourdhui(id));
     if (ids.length === 0) return;
     // Lecture après le geste : « Garder » n'attend jamais la carte. (Pas d'annulation : une demande lue l'est une fois, son
@@ -82,6 +85,7 @@ export function CartesAuGarder({ demande, fermer = 0 }: { demande: { ids: string
   return (
     <PanneauCarte
       carte={courante}
+      accueille={accueil}
       suite={total > 1 ? `${rang} sur ${total}` : null}
       intro={courante ? `Avant sa lettre : une seule fois, les coordonnées qui la signent. Ceux qui la reçoivent voient celles-ci, jamais le nom de l'application.` : undefined}
       arreter={file.length > 1 ? `Plus tard pour ${file.length - 1 > 1 ? `les ${file.length - 1} autres` : "l'autre"}` : null}

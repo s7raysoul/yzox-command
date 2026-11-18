@@ -44,9 +44,15 @@ export function Panneau({
   intro,
   verrouille = false,
   pied,
+  accueille,
   className,
   children,
 }: {
+  /**
+   * Règle 6 du message : le nom que demande le message du geste dont ce panneau découle (« Changer », la carte au « Garder ») ;
+   * ce message se pose alors en tête, son « Annuler » touchable. Sans nom (par défaut), aucun message n'y entre.
+   */
+  accueille?: string;
   ouvert: boolean;
   onFermer: () => void;
   titre: string;
@@ -75,7 +81,7 @@ export function Panneau({
   const piedRef = useRef<HTMLDivElement>(null);
   // Règle 6 du message : un message avec « Annuler » se pose ici, en tête, tant que le panneau est ouvert.
   const emplacement = useRef<HTMLDivElement>(null);
-  useEmplacementMessage(ouvert, emplacement);
+  useEmplacementMessage(ouvert, emplacement, accueille);
 
   useEffect(() => {
     onFermerRef.current = onFermer;
@@ -193,9 +199,10 @@ export function Panneau({
     >
       {/* Clavier ouvert : tout le panneau défile d'un bloc, le pied après le contenu ; sinon seul le contenu défile. */}
       <div ref={defile} data-court={piedQuiDefile ? "" : undefined} className={cn("flex max-h-[inherit] flex-col", piedQuiDefile && "overflow-y-auto overscroll-contain")}>
-        {/* Règle 6 du message : la place où se pose un message avec « Annuler » tant que le panneau est ouvert (rien sinon). Zone
-            polie : il est relu en arrivant dans le panneau. Avant « Fermer » : Maj+Tab depuis « Fermer » y mène. */}
-        <div ref={emplacement} role="status" aria-live="polite" data-emplacement-message className="shrink-0 px-3 pt-3 empty:p-0 lg:px-4 lg:pt-4" />
+        {/* Règle 6 du message : la place où se pose le message du geste dont ce panneau découle (accueille), tant qu'il est
+            ouvert ; aucune place sans nom. Zone polie, mise en silence si le message a déjà été lu. Avant « Fermer » : Maj+Tab y
+            mène. */}
+        {accueille && <div ref={emplacement} role="status" aria-live="polite" data-emplacement-message className="shrink-0 px-3 pt-3 empty:p-0 lg:px-4 lg:pt-4" />}
         <div className="relative shrink-0 pt-2.5 pr-[max(1.25rem,env(safe-area-inset-right))] pl-[max(1.25rem,env(safe-area-inset-left))] lg:px-5 lg:pt-6">
           <span aria-hidden className="mx-auto mb-3.5 block h-[5px] w-10 rounded-full bg-filet lg:hidden" />
           <button
