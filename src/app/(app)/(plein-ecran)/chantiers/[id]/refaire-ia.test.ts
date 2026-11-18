@@ -16,7 +16,8 @@ test("refaire avec l'IA : la confirmation, ce qui sera perdu, « Refaire avec l'
       createElement(MessagesProvider, null, createElement(PanneauRefaire, { ouvert: false, onFermer: () => {}, projectId: "p", companyId: "c", kind: "prise_de_contact" })),
     ),
   ).replace(/&#x27;/g, "'");
-  assert.ok(page.includes("Refaire la lettre avec l'IA ?"));
+  // Titre de panneau : le « ? » collé au mot d'avant par une espace insécable (kit/insecables.ts).
+  assert.ok(page.includes("Refaire la lettre avec l'IA ?"));
   assert.ok(page.includes("Les corrections faites à la main seront perdues"));
   assert.ok(page.includes(">Refaire avec l'IA<") || page.includes("Refaire avec l'IA</button>"));
   assert.ok(page.includes("Garder la lettre"));

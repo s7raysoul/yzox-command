@@ -1,9 +1,5 @@
 import { CircleAlert } from "lucide-react";
-
-/** L'espace avant « : ; ? ! » et dans les guillemets devient insécable (typographie française). */
-export function insecables(texte: string): string {
-  return texte.replace(/ ([:;?!»])/g, " $1").replace(/« /g, "« ");
-}
+import { insecables } from "@/kit/insecables";
 
 /**
  * Message sous un formulaire des écrans hors menu (connexion, mot de passe, invitation), dans l'allure v4 : texte à 14 px

@@ -4,6 +4,7 @@ import { Check, ChevronDown, X, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 import { cn } from "./cn";
+import { insecables } from "./insecables";
 
 // Panneau v4 : au téléphone, il monte du bas (coins de 28 px, poignée) et laisse voir la page dessous ; sur ordinateur, il
 // s'ouvre au milieu de l'écran. Fenêtre native (<dialog> + showModal) : le reste de la page devient inerte, Échap ferme, un
@@ -201,12 +202,13 @@ export function Panneau({
           >
             <X aria-hidden className="size-[22px] stroke-2" />
           </button>
+          {/* La ponctuation haute reste collée au mot d'avant : jamais « : pourquoi ? » seul en début de ligne. */}
           <h2 id={titreId} className="mr-12 ml-1 text-titre-panneau font-bold">
-            {titre}
+            {insecables(titre)}
           </h2>
           {intro && (
             <p id={introId} className="mx-1 mt-1.5 text-courant text-encre-2">
-              {intro}
+              {typeof intro === "string" ? insecables(intro) : intro}
             </p>
           )}
         </div>

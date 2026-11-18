@@ -33,7 +33,8 @@ test("relance proposée, envoi réglé : le texte, « Envoyer la relance » sur 
   assert.ok(page.includes("Envoyer la relance"));
   assert.ok(page.includes("Ne pas relancer"));
   // La confirmation existe (fermée) : jamais d'envoi d'un seul appui.
-  assert.ok(page.includes("Envoyer la relance ?"));
+  // Titre de panneau : le « ? » collé au mot d'avant par une espace insécable (kit/insecables.ts).
+  assert.ok(page.includes("Envoyer la relance ?"));
   assert.ok(page.includes("Garder la relance"));
   // Dernier passage : la date et le destinataire chacun sur sa ligne (« À » ne reste plus seul en bout de ligne).
   assert.match(page, /<span class="block">Prévue le 1er décembre 2026<\/span><span class="block \[overflow-wrap:anywhere\]">À commune@exemple\.invalid<\/span>/);
@@ -43,7 +44,7 @@ test("relance proposée, envoi réglé : le texte, « Envoyer la relance » sur 
 test("relance proposée, par la messagerie : le lien, puis « Oui, elle est partie »", () => {
   const page = rendre(createElement(RelanceProposee, { draftId: ID, relance: { ...base, direct: null, lienMessagerie: { href: "mailto:commune@exemple.invalid", copyText: null } } }));
   assert.match(page, /href="mailto:commune@exemple\.invalid"/);
-  assert.ok(page.includes("La relance est partie ?"));
+  assert.ok(page.includes("La relance est partie ?"));
 });
 
 test("relance proposée, partie par la poste : la raison, pas d'envoi par e-mail", () => {

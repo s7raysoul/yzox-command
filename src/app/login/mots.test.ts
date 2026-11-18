@@ -46,7 +46,8 @@ test("dernier passage : un seul bouton vert plein sur la connexion, et un messag
   assert.match(page, /<BoutonLien href=\{vers\} large variante="secondaire">\s*Réessayer/);
   assert.match(readFileSync("src/app/message-connexion.tsx", "utf8"), /\[text-wrap:balance\]/);
   // Les deux-points restent collés au mot d'avant : jamais « : reconnectez-vous. » en début de ligne.
-  const { insecables } = await import("../message-connexion");
+  const { insecables } = await import("@/kit/insecables");
+  assert.match(readFileSync("src/app/message-connexion.tsx", "utf8"), /typeof children === "string" \? insecables\(children\) : children/);
   assert.equal(insecables("Votre session a expiré : reconnectez-vous."), "Votre session a expiré : reconnectez-vous.");
   assert.equal(insecables("« Lancer » ?"), "« Lancer » ?");
 });

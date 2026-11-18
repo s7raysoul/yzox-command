@@ -284,6 +284,15 @@ test("ligne : un titre entier n'est jamais coupé ; « Aussi à faire » montre 
   assert.doesNotMatch(read("app/(app)/(coque)/_aujourdhui/cartes.tsx").split("// ——— Aussi à faire")[1].split("// ——— Vos chantiers")[0], /titreSurDeuxLignes/);
 });
 
+test("panneau : la ponctuation haute du titre et de la phrase reste collée au mot d'avant (jamais « : pourquoi ? » seul)", async () => {
+  const { insecables } = await import("./insecables");
+  assert.equal(insecables("Écarter Genève : pourquoi ?"), "Écarter Genève : pourquoi ?");
+  assert.equal(insecables("Réglages, « Lancer la collecte »."), "Réglages, « Lancer la collecte ».");
+  const code = read("kit/panneau.tsx");
+  assert.match(code, /\{insecables\(titre\)\}/);
+  assert.match(code, /typeof intro === "string" \? insecables\(intro\) : intro/);
+});
+
 test("panneau : le focus d'ouverture va sur « Fermer », jamais sur un choix qui décide", () => {
   const code = readFileSync(join(SRC, "kit/panneau.tsx"), "utf8");
   assert.match(code, /querySelector<HTMLElement>\("\[data-autofocus\]"\) \?\? dialog\.querySelector<HTMLElement>\("\[data-fermer\]"\)/);
