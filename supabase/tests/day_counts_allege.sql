@@ -26,6 +26,27 @@ begin
 end;
 $$;
 
+-- Une offre « [Essai] » à la fois prête (sa lettre) et à questions prêtes : elle compte dans drafts_letters_ready, jamais
+-- dans drafts_questions_ready (« questions prêtes » ne compte que les offres dont la lettre n'est pas prête). Sa fiche
+-- d'entreprise est complète (rien que le Word écrirait « [à compléter] ») ; l'appel d'offres est ouvert.
+insert into public.companies (id, name, short_name, legal_name, cfc_codes, cantons, is_active, uid_number, address, phone, email,
+  website, contact_name, signatory_name, signatory_role, employees_count, founded_year, insurance_rc, certifications, base_locality)
+values ('e5b30000-0000-4000-8000-0000000000e1', '[Essai] Offre prête', '[Essai] OP', '[Essai] Offre prête SA', '{9941}', '{VD}', true,
+  'CHE-000.000.000', 'Rue d''essai 1, 1000 Lausanne', '021 000 00 00', 'essai@exemple.local', 'https://exemple.local', '[Essai] Contact',
+  '[Essai] Signataire', 'Directeur', 10, 2000, '[Essai] RC', '[Essai] ISO', 'Lausanne');
+insert into public.projects (id, source, source_ref, kind, canton, commune, title, published_on, offer_deadline)
+values ('e5b30000-0000-4000-8000-000000000001', 'simap', '[Essai] offre prête', 'appel_offres', 'VD', 'Essaiville', '[Essai] offre prête',
+  (now() at time zone 'Europe/Zurich')::date, now() + interval '20 days');
+insert into public.offer_drafts (id, project_id, company_id, kind, status, recipient_email, content)
+values ('e5b30000-0000-4000-8000-0000000000d1', 'e5b30000-0000-4000-8000-000000000001', 'e5b30000-0000-4000-8000-0000000000e1', 'offre', 'brouillon',
+  'client@exemple.local', '{"cover_letter": "[Essai] Madame, Monsieur, voici notre offre.", "questions": ["[Essai] Le délai est-il ferme ?"]}');
+do $$
+begin
+  assert (select letter_ready and questions_ready from public.draft_readiness((now() at time zone 'Europe/Zurich')::date, 'e5b30000-0000-4000-8000-0000000000d1')),
+    'l''offre d''essai est à la fois prête et à questions prêtes';
+end;
+$$;
+
 create temp table t_cles on commit drop as select unnest(array[
   'g_client', 'g_signe', 'g_relu', 'g_suivi', 'g_sans_suite', 'g_part_non_envoyee', 'g_devis_pret', 'g_offre_gardee',
   'g_rappel_devis', 'lettres_a_relancer', 'drafts_letters_ready', 'drafts_questions_ready', 'documents_expiring',
