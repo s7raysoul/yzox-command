@@ -41,7 +41,8 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
       {session === "indisponible" && (
         <div className="mb-5 space-y-3">
           <MessageConnexion ton="attention">{SERVEUR_MUET}</MessageConnexion>
-          <BoutonLien href={vers} large>
+          {/* Gris des cartes : un seul bouton vert plein sur la page, « Se connecter » juste dessous. */}
+          <BoutonLien href={vers} large variante="secondaire">
             Réessayer
           </BoutonLien>
         </div>

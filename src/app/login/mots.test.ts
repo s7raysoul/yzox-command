@@ -38,3 +38,15 @@ test("l'action de connexion passe par ce tri (rien d'autre n'écrit le message)"
   assert.match(action, /return \{ error: messageDeConnexionRefusee\(error\), email \};/);
   assert.doesNotMatch(action, /mot de passe incorrect/);
 });
+
+test("dernier passage : un seul bouton vert plein sur la connexion, et un message jamais coupé en « reconnectez- / vous. »", async () => {
+  const { readFileSync } = await import("node:fs");
+  const page = readFileSync("src/app/login/page.tsx", "utf8");
+  // « Réessayer » (serveur muet) en gris des cartes ; « Se connecter » reste le seul principal.
+  assert.match(page, /<BoutonLien href=\{vers\} large variante="secondaire">\s*Réessayer/);
+  assert.match(readFileSync("src/app/message-connexion.tsx", "utf8"), /\[text-wrap:balance\]/);
+  // Les deux-points restent collés au mot d'avant : jamais « : reconnectez-vous. » en début de ligne.
+  const { insecables } = await import("../message-connexion");
+  assert.equal(insecables("Votre session a expiré : reconnectez-vous."), "Votre session a expiré : reconnectez-vous.");
+  assert.equal(insecables("« Lancer » ?"), "« Lancer » ?");
+});
