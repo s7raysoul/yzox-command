@@ -193,3 +193,36 @@ test("annuler « Garder » : les lettres de ce geste qui restent (corrigées, r�
   assert.equal(finDesLettresRestees({ corrigees: ["x", "x"], parties: [] }), " ; la lettre que vous avez corrigée reste sur sa page.");
   assert.equal(finDesLettresRestees(null), ".");
 });
+
+// 18.11.2026 : après un « Garder » sur l'accueil, plus de relecture de tout l'écran toutes les 5 secondes.
+test("après un « Garder » : la page ne se relit qu'une fois par lettre, quand sa rédaction est finie", async () => {
+  const { chantiersEncoreEnRedaction, redactionsFinies, REDACTION_RECENTE_MS } = await import("./lettres");
+  const maintenant = Date.parse("2026-11-18T08:00:00Z");
+  const tache = (projectId: string, depuis: number) => ({ payload: { projectId, companyId: "e1" }, created_at: new Date(maintenant - depuis).toISOString(), started_at: null });
+  // p1 se rédige ; p2 n'a plus de tâche ; la tâche de p3 est restée « en cours » trop longtemps (coupée) : elle ne compte plus.
+  const taches = [tache("p1", 30_000), tache("p3", REDACTION_RECENTE_MS + 1_000), { payload: null, created_at: new Date(maintenant).toISOString(), started_at: null }];
+  assert.deepEqual(chantiersEncoreEnRedaction(["p1", "p2", "p3"], taches, maintenant), ["p1"]);
+  // Tant que la lettre se rédige : aucune relecture. Finie : une relecture, pas une seconde pour le même chantier.
+  assert.deepEqual(redactionsFinies(["p1", "p2"], ["p1", "p2"], new Set()), []);
+  assert.deepEqual(redactionsFinies(["p1", "p2"], ["p1"], new Set()), ["p2"]);
+  assert.deepEqual(redactionsFinies(["p1", "p2"], ["p1"], new Set(["p2"])), []);
+  assert.deepEqual(redactionsFinies(["p1", "p2"], [], new Set(["p2"])), ["p1"]);
+});
+
+test("après un « Garder » : une question légère toutes les 5 s, jamais deux à la fois, et la relecture jamais pendant qu'une autre est en route", async () => {
+  const { readFileSync } = await import("node:fs");
+  const bloc = readFileSync("src/app/(app)/(coque)/_aujourdhui/lettres-qui-se-preparent.tsx", "utf8");
+  // Plus de relecture à intervalle fixe : la question suivante ne part qu'après la réponse de la précédente.
+  assert.doesNotMatch(bloc, /setInterval/);
+  assert.match(bloc, /const enRedaction = await chantiersEnRedaction\(chantiers\)\.catch\(\(\) => null\);/);
+  assert.match(bloc, /if \(questions < QUESTIONS_MAX && relus\.size < chantiers\.length\) minuteur = setTimeout\(demander, PAUSE_MS\);/);
+  // Une seule relecture de l'écran, dans une transition, et pas si une relecture est encore en route.
+  assert.equal(bloc.match(/router\.refresh\(\)/g)?.length, 1);
+  assert.match(bloc, /if \(finies\.length > 0 && !relectureEnRoute\.current\) \{/);
+  assert.match(bloc, /relire\(\(\) => router\.refresh\(\)\);/);
+  // La question est une lecture de table : ni fonction lourde de la base, ni rafraîchissement, ni écriture.
+  const actions = readFileSync("src/app/(app)/_decisions/gestes-actions.ts", "utf8");
+  const question = actions.slice(actions.indexOf("export async function chantiersEnRedaction("));
+  assert.match(question, /supabase\.from\("jobs"\)\.select\("payload, created_at, started_at"\)\.eq\("type", "draft"\)\.in\("status", \["queued", "running"\]\)\.in\("payload->>projectId", ids\)/);
+  assert.doesNotMatch(question, /\.rpc\(|revalidatePath|\.insert\(|\.update\(|\.delete\(/);
+});

@@ -177,3 +177,27 @@ export function redactionsEnCours(
   }
   return ids;
 }
+
+/**
+ * Après un « Garder » sur l'accueil : parmi les chantiers dont on attend la lettre, ceux dont la rédaction vient de finir (ils
+ * ne sont plus en rédaction) et pour lesquels la page n'a pas encore été relue. La page se relit une fois pour eux, jamais
+ * pour un chantier dont la lettre se rédige encore ni deux fois pour le même.
+ */
+export function redactionsFinies(attendus: readonly string[], enRedaction: readonly string[], dejaRelus: ReadonlySet<string>): string[] {
+  return attendus.filter((id) => !enRedaction.includes(id) && !dejaRelus.has(id));
+}
+
+/** Parmi ces chantiers, ceux dont une tâche de rédaction récente attend ou tourne encore. */
+export function chantiersEncoreEnRedaction(
+  chantiers: readonly string[],
+  taches: readonly { payload: unknown; created_at: string; started_at: string | null }[],
+  maintenant: number,
+): string[] {
+  const enCours = new Set<string>();
+  for (const t of taches) {
+    if (maintenant - Date.parse(t.started_at ?? t.created_at) >= REDACTION_RECENTE_MS) continue;
+    const p = t.payload as { projectId?: unknown } | null;
+    if (p && typeof p.projectId === "string") enCours.add(p.projectId);
+  }
+  return chantiers.filter((id) => enCours.has(id));
+}
