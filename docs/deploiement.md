@@ -288,7 +288,7 @@ Ce qui change pour l'équipe dès le déploiement :
 
    On attend (17.11.2026) : un seul compte, administrateur ; 0 boîte. Un autre compte : la voie sans code ne suffit plus (B1).
 
-3. Les entreprises, telles que les migrations les trouveront : `select name, is_active from public.companies order by name;`. On attend les cinq. `20261115100000` pose le nom court par le nom exact (« FS Chauffage et Sanitaire », « FS Plâtrerie et Peinture », « MS Charpente et Couverture », « Uniform », « APS Concept Carrelage ») ; `20261115140000` et `20261115160000` couvrent les deux nouveaux noms. Un autre nom : le nom court reste vide et l'application le déduit (à vérifier en C1).
+3. Les entreprises, telles que les migrations les trouveront : `select name, is_active from public.companies order by name;` (avant la bascule, la colonne `short_name` n'existe pas encore : elle vient avec `20261115100000` ; le contrôle des noms courts se fait après, en C1 point 2). On attend les cinq. `20261115100000` pose le nom court par le nom exact (« FS Chauffage et Sanitaire », « FS Plâtrerie et Peinture », « MS Charpente et Couverture », « Uniform », « APS Concept Carrelage ») ; `20261115140000` et `20261115160000` couvrent les deux nouveaux noms. Un autre nom : le nom court reste vide et l'application le déduit (à vérifier en C1).
 
 4. Les lettres et offres ouvertes sans décision de leur entreprise (note `20261116190000`) :
 
@@ -316,7 +316,13 @@ Ce qui change pour l'équipe dès le déploiement :
 
    Un message commun encore « pret » : **ne pas ouvrir la pause** ; le patron le termine d'abord dans l'application actuelle (A3 point 1).
 
-5. Les lettres que l'ancien Tri a mises de côté (`…/relecture-ia/requetes/prod_lettres_v35.sql`, en entier) : ce sont elles que « Remettre à trier » rendra à l'entreprise. Un petit nombre attendu ; c'est une mesure, pas un seuil.
+5. Les lettres que l'ancien Tri a mises de côté : ce sont elles que « Remettre à trier » rendra à l'entreprise. Une mesure, pas un seuil (le 18.11.2026 : 3 lettres écartées, sur un chantier qui a une décision) :
+
+   ```sql
+   select count(*) as lettres_mises_de_cote,
+     count(*) filter (where exists (select 1 from public.project_triage t where t.project_id = d.project_id)) as sur_un_chantier_decide
+   from public.offer_drafts d where d.status = 'ignore';
+   ```
 
 6. Les anciennes décisions « pour tout le chantier » sur des avis ouverts :
 
@@ -338,7 +344,7 @@ Ce qui change pour l'équipe dès le déploiement :
 
    On attend peu de lignes (2 décisions à reprendre au 15.11.2026). Après la mise en ligne, un ancien « écarter » ou « plus tard » vaut pour toutes les entreprises actives ; un ancien « garder » sans entreprise cochée, pour les entreprises pertinentes. Un grand nombre : le dire au patron (des chantiers lui resteront cachés pour toutes les entreprises).
 
-7. Les verrous : `show max_locks_per_transaction; show max_connections; show max_prepared_transactions;`. On attend 64 ou plus pour le premier (64 et 100 en local). Un geste en bloc prend au plus 256 verrous de paquet (`tri_paquet`) plus quelques verrous de tables. Moins de 64 : ne pas mettre en ligne, demander au support de Supabase de relever la valeur.
+7. Les verrous : `show max_locks_per_transaction; show max_connections; show max_prepared_transactions;`. On attend 64 ou plus pour le premier (64 et 100 en local). Un geste en bloc prend au plus 256 verrous de paquet (`tri_paquet`) plus quelques verrous de tables. Moins de 64 : ne pas mettre en ligne, demander au support de Supabase de relever la valeur. **Lu sur la copie de la production le 18.11.2026 : 64, juste au seuil.** Cela suffit : la place est `max_locks_per_transaction × (max_connections + max_prepared_transactions)`, partagée par toutes les sessions, et un seul compte travaille ; un geste en bloc (256 verrous de paquet au plus) tient largement. Il n'y a pas de marge pour une équipe nombreuse qui ferait plusieurs gestes en bloc au même instant : à relever avec le support de Supabase si l'équipe grandit (« out of shared memory » dans le journal serait le signe).
 
 8. Les devis, avant les migrations du devis (notes `20261117200000` à `20261117260000`) :
 
@@ -414,11 +420,12 @@ Ce qui change pour l'équipe dès le déploiement :
    where d.status in ('brouillon', 'pret') and m[1] !~* '^\[\s*[àa]\s+compl[ée]ter'
      and m[1] !~* '^\[\s*(essai|sic|\d+([\s,;–-]+\d+)*)\s*\]$'
    group by 1;
-   -- total des passages à compléter, pour comparer après (même total attendu)
+   -- total des passages à compléter, pour comparer après : APRÈS = AVANT + les crochets comptés en plus (la requête juste au-dessus)
+   -- (répétition du 18.11.2026 : 1 139 avant, 1 298 après les 68 migrations, soit les 159 crochets comptés en plus)
    select coalesce(champ_fiche, '-'), count(*) from public.draft_holes() group by 1;
    ```
 
-   Les contrôles des notes `20261116130000` et `20261116150000` par `zone` n'ont de sens qu'après (la colonne n'existe pas avant) : seul le total par champ se compare. `dossier_series` n'existe pas encore en production : les contrôles des notes `20261116190000` et `20261116250000` qui la lisent sont sans objet (0 choix à reprendre).
+   Les contrôles des notes `20261116130000` et `20261116150000` par `zone` n'ont de sens qu'après (la colonne n'existe pas avant) : seul le total par champ se compare. Le total d'après n'est pas le même : il vaut le total d'avant **plus** la somme des comptes de la requête des crochets (tout crochet devient un passage à compléter, `20261116160000`). `dossier_series` n'existe pas encore en production : les contrôles des notes `20261116190000` et `20261116250000` qui la lisent sont sans objet (0 choix à reprendre).
 
 10. Les contrôles des dernières migrations (`recapitulatif-base-v4.md`, notes `20261117400000`, `430000`, `460000`, `510000`) :
 
@@ -840,10 +847,10 @@ Comparaison des `process.env` (et des `env.X` lus par une fonction qui reçoit `
    where raison ~ 'Travaux voisins de votre métier|lus large que votre métier';  -- 0
    select count(*) from public.offer_drafts where depose_le is not null or ouverte_messagerie_le is not null;  -- 0
    select kind, status, count(*) from public.offer_drafts group by 1, 2;   -- comme en A5 point 9
-   select coalesce(champ_fiche, '-'), count(*) from public.draft_holes() group by 1;  -- même total qu'en A5 point 9
+   select coalesce(champ_fiche, '-'), count(*) from public.draft_holes() group by 1;  -- total = celui d'A5 point 9 + les crochets comptés en plus (A5 point 9)
    select count(*) from public.dossier_series_choix;                        -- 0
    select count(*), count(*) filter (where pdf is not null) from public.quote_envois;  -- une ligne par devis déjà envoyé (0, 0 le 17.11.2026)
-   select count(*) from public.project_contacts where status = 'pret';     -- 0 (Ormont-Dessus traité avant, A3 point 1)
+   select count(*) from public.project_contacts where status = 'pret';     -- 0 si la lettre d'Ormont-Dessus a été traitée avant (A3 point 1), 1 sinon
    select count(*) from public.follow_ups;                                  -- comme en A5 point 4 (0 le 17.11.2026)
    select count(*) from public.quotes where accepted_at is not null and next_action_on is not null;  -- 0
    select outcome_amount_origine, count(*) from public.quotes where outcome_amount is not null group by 1;  -- tout « avant »
@@ -1009,7 +1016,7 @@ Ensuite : la vidéo de présentation de l'application (plan, point 2.8), seuleme
 25. **`db push` sans la dernière migration** : aucune source ne le décrivait ; la procédure de B3 point 3 a été essayée telle quelle par le vérificateur le 18.11.2026 (68, puis 1). Levé. La note de `20261117560000` s'appuie sur une branche de travail (`menage-base`) pour sa troisième preuve : F s'appuie sur les types du commit publié.
 26. **`tri_gestes_du_jour`** : la v4 la lit encore (les décisions du jour de l'accueil) ; la migration de ménage la garde, avec `triage_classee` et `triage_candidates` (F). Levé.
 27. **Les anciennes adresses** : vérifiées en local sur `2d76476` pour `/tri`, `/projets` et `/projets?q=…` ; les autres, devenues des renvois depuis, sont à revérifier sur l'ensemble final (C1 point 6.8, G).
-28. **Le geste « Le client a accepté ce devis »** (accord par téléphone ou par e-mail) et les deux lignes proposées du mot du matin n'existent pas encore : A2 points 3 et 4.
+28. **Le geste « Le client a accepté ce devis »** : décidé « juste après » la mise en ligne (A1), pas construit. **Les deux lignes nouvelles du mot du matin** : acceptées (A1), en cours sur la branche `mots-du-matin`, pas encore dans la version commune.
 
 #### F. Le ménage
 
