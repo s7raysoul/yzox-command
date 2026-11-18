@@ -20,6 +20,11 @@ export class SansErreur extends Component<{ children: ReactNode; secours?: React
     console.error("Bloc absent :", pourLeJournal(error));
   }
 
+  /** La page a été relue (« Réessayer ») : le bloc reçoit un nouveau contenu, il repart ; il ne reste pas sur son échec. */
+  componentDidUpdate(avant: { children: ReactNode }) {
+    if (this.state.echec && avant.children !== this.props.children) this.setState({ echec: false });
+  }
+
   render() {
     return this.state.echec ? (this.props.secours ?? null) : this.props.children;
   }
