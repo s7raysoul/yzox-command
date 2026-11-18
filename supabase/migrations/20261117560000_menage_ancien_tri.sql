@@ -8,7 +8,12 @@
 --   - undo_liasse(uuid) : annuler ce visa ;
 --   - tri_visas_du_jour(date, uuid) : les visas du jour (l'ancien compteur) ;
 --   - tri_mettre_de_cote(text, uuid[], uuid[]) : mettre de côté un groupe en bloc ;
---   - la vue tri_par_entreprise : la file que seule tri_mettre_de_cote lisait.
+--   - la vue tri_par_entreprise : la file que seule tri_mettre_de_cote lisait ;
+--   - (élargi le 18.11.2026, après 20261117556000 et le code de vitesse-app-3 32548447) la vue triage_classee, la file de
+--     l'ancien Tri que seule day_counts lisait (20261117556000 ne la lit plus), et tri_gestes_du_jour(date, uuid), les
+--     décisions du jour que seuls la pastille et le plan du jour lisaient (le code de 32548447 ne l'appelle plus).
+-- Restent, encore lus : triage_candidates, triage_missed et triage_visas (project_overview, que la recherche appelle),
+-- architect_overview (les pages Architectes, triage_candidates).
 -- Fermé : les écritures directes dans project_triage (le résumé d'un chantier) et dans triage_visas (les visas d'avant) ; leurs
 -- lignes restent, la lecture aussi (l'équipe et la clé de service : accueil, agenda, lettres, day_counts, project_overview…).
 -- Les fonctions de la base qui les tiennent (tri_resumer, appelée par tri_decider, tri_annuler_geste, offre_deposer…, et
@@ -26,16 +31,16 @@ begin
     select p.oid::regprocedure::text as nom, p.prosrc as corps
     from pg_proc p
     where p.pronamespace = 'public'::regnamespace
-      and p.proname not in ('decide_liasse', 'undo_liasse', 'tri_visas_du_jour', 'tri_mettre_de_cote')
+      and p.proname not in ('decide_liasse', 'undo_liasse', 'tri_visas_du_jour', 'tri_mettre_de_cote', 'tri_gestes_du_jour')
     union all
     select c.oid::regclass::text, pg_get_viewdef(c.oid)
     from pg_class c
-    where c.relnamespace = 'public'::regnamespace and c.relkind in ('v', 'm') and c.relname <> 'tri_par_entreprise'
+    where c.relnamespace = 'public'::regnamespace and c.relkind in ('v', 'm') and c.relname not in ('tri_par_entreprise', 'triage_classee')
   ) x
-  where x.corps ~ '(^|[^A-Za-z0-9_])(decide_liasse|undo_liasse|tri_visas_du_jour|tri_mettre_de_cote|tri_par_entreprise)([^A-Za-z0-9_]|$)';
+  where x.corps ~ '(^|[^A-Za-z0-9_])(decide_liasse|undo_liasse|tri_visas_du_jour|tri_mettre_de_cote|tri_par_entreprise|triage_classee|tri_gestes_du_jour)([^A-Za-z0-9_]|$)';
   if v_appelants is not null then
     raise exception 'Ménage de l''ancien Tri impossible : % appelle encore un objet qui part (decide_liasse, undo_liasse, '
-      'tri_visas_du_jour, tri_mettre_de_cote, tri_par_entreprise). Rien n''a changé.', v_appelants;
+      'tri_visas_du_jour, tri_mettre_de_cote, tri_par_entreprise, triage_classee, tri_gestes_du_jour). Rien n''a changé.', v_appelants;
   end if;
 end;
 $$;
@@ -44,8 +49,11 @@ drop function public.decide_liasse(text, uuid[], date);
 drop function public.undo_liasse(uuid);
 drop function public.tri_visas_du_jour(date, uuid);
 drop function public.tri_mettre_de_cote(text, uuid[], uuid[]);
--- Sans cascade : si une vue ou une règle s'appuie encore sur elle, la migration s'arrête ici, rien n'a changé.
+drop function public.tri_gestes_du_jour(date, uuid);
+-- Sans cascade : si une vue ou une règle s'appuie encore sur elles, la migration s'arrête ici, rien n'a changé.
+-- tri_par_entreprise d'abord (elle lit triage_classee).
 drop view public.tri_par_entreprise;
+drop view public.triage_classee;
 
 -- project_triage : plus d'écriture directe (ni l'équipe, ni anon, ni la clé de service) ; la lecture de l'équipe reste
 -- (« Équipe : lecture des décisions de tri »), et celle de la clé de service.

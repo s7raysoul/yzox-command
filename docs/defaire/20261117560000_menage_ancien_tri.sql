@@ -1,11 +1,12 @@
 -- Défaire la migration 20261117560000_menage_ancien_tri, en une seule transaction : decide_liasse, undo_liasse,
 -- tri_visas_du_jour, tri_mettre_de_cote et la vue tri_par_entreprise reviennent avec leurs définitions et leurs droits d'avant
--- (repris de la base à 107 migrations) ; les politiques d'écriture de project_triage et de triage_visas reviennent, avec les
+-- (repris de la base à 107 migrations), ainsi que la vue triage_classee et tri_gestes_du_jour (ménage élargi le 18.11.2026,
+-- repris de la base à 112 migrations) ; les politiques d'écriture de project_triage et de triage_visas reviennent, avec les
 -- droits d'écriture d'avant (anon compris sur project_triage, comme avant) ; puis la migration quitte
 -- supabase_migrations.schema_migrations.
 --
 -- Rien n'est perdu : la migration n'a supprimé aucune ligne. Ordre : en premier (aucune migration après elle), puis
--- 20261117550000. Quand : seulement si le code qui appelait ces fonctions revient (l'ancien Tri, v3.5) ; le code de la v4 ne
+-- 20261117557000, 20261117556000, 20261117555000, 20261117550000. Quand : seulement si le code qui appelait ces fonctions revient (l'ancien Tri, v3.5) ; le code de la v4 ne
 -- les appelle pas.
 --
 --   en ligne : psql "<chaîne de connexion de la base>" -v ON_ERROR_STOP=1 -f docs/defaire/20261117560000_menage_ancien_tri.sql
@@ -25,6 +26,91 @@ begin
   end if;
 end;
 $$;
+
+-- La file classée de l'ancien Tri (lue par day_counts jusqu'à 20261117556000) et ses droits.
+create view public.triage_classee with (security_invoker = true) as
+ SELECT c.project_id,
+    c.kind,
+    c.source,
+    c.canton,
+    c.commune,
+    c.published_on,
+    c.created_at,
+    c.inquiry_end,
+    c.offer_deadline,
+    c.window_end,
+    c.best_score,
+    c.company_ids,
+    c.companies_count,
+    c.size,
+    c.work_type,
+    c.has_email,
+    c.has_phone,
+    c.has_architect_address,
+    c.has_architect_name,
+    c.has_applicant_address,
+    c.architect_relevant_90d,
+    c.architect_replies,
+    c.architect_last_sent_at,
+    c.decision,
+    c.snooze_until,
+    c.snooze_until_permit,
+    c.due_today,
+    p.architect,
+    p.lots_cfc,
+        CASE
+            WHEN NOT COALESCE(c.due_today, false) OR c.decision IS NOT NULL THEN NULL::text
+            WHEN (EXISTS ( SELECT 1
+               FROM offer_drafts od
+              WHERE od.project_id = c.project_id AND (od.status = ANY (ARRAY['brouillon'::text, 'pret'::text])))) THEN NULL::text
+            WHEN c.kind = 'appel_offres'::text AND cardinality(p.lots_cfc) > 0 AND NOT (EXISTS ( SELECT 1
+               FROM unnest(p.lots_cfc) l(code)
+              WHERE "left"(l.code, 1) <> '2'::text)) AND NOT (EXISTS ( SELECT 1
+               FROM unnest(p.lots_cfc) lot(code)
+                 CROSS JOIN unnest(c.company_ids) cid(id)
+                 JOIN companies co ON co.id = cid.id
+                 CROSS JOIN LATERAL unnest(co.cfc_codes) metier(code)
+                 CROSS JOIN LATERAL ( SELECT replace(lot.code, '.'::text, ''::text) AS l,
+                        regexp_replace(metier.code, '\D'::text, ''::text, 'g'::text) AS m) d
+              WHERE length(d.m) >= 2 AND (d.l ~~ (d.m || '%'::text) OR d.m ~~ (d.l || '%'::text)))) THEN 'autre_metier'::text
+            WHEN p.architect ~* '(clima|chauffage|sanitaire|charpente|couverture|ferblant|[eé]nergie|groupe e( |$)|sun energy|construction bois|installat)'::text THEN 'installateur'::text
+            WHEN c.kind = 'enquete'::text AND NOT (c.has_email OR c.has_phone OR c.has_architect_address OR c.has_applicant_address OR c.has_architect_name) THEN 'sans_contact'::text
+            ELSE NULL::text
+        END AS liasse_regle
+   FROM triage_candidates c
+     JOIN projects p ON p.id = c.project_id;
+revoke all on public.triage_classee from anon, authenticated, service_role;
+-- Dans l'ordre d'avant (la clé de service, puis l'équipe) : la liste des droits revient à l'identique.
+grant all on public.triage_classee to service_role;
+grant select on public.triage_classee to authenticated;
+
+-- Les décisions du Tri d'un jour (lues par la pastille et le plan du jour jusqu'au code de 32548447), son commentaire et
+-- ses droits.
+CREATE OR REPLACE FUNCTION public.tri_gestes_du_jour(p_jour date DEFAULT NULL::date, p_entreprise uuid DEFAULT NULL::uuid)
+ RETURNS TABLE(geste uuid, decision text, reason text, decided_at timestamp with time zone)
+ LANGUAGE sql
+ STABLE
+ SET search_path TO ''
+AS $function$
+  with bornes as (
+    select j::timestamp at time zone 'Europe/Zurich' as debut, (j + 1)::timestamp at time zone 'Europe/Zurich' as fin
+    from (select coalesce(p_jour, (now() at time zone 'Europe/Zurich')::date) as j) x
+  ),
+  lignes as (
+    select l.geste, l.decision, l.reason, l.decided_at,
+      row_number() over (partition by l.geste order by l.decided_at, l.company_id) as n
+    from public.project_company_triage l
+    cross join bornes b
+    where l.origine = 'entreprise' and l.liasse is null
+      and l.decided_at >= b.debut and l.decided_at < b.fin
+      and (p_entreprise is null or l.company_id = p_entreprise)
+  )
+  select l.geste, l.decision, l.reason, l.decided_at from lignes l where l.n = 1 order by l.decided_at, l.geste;
+$function$;
+comment on function public.tri_gestes_du_jour(date, uuid) is
+  'Les gestes du Tri d''un jour (aujourd''hui par défaut), un par décision, comme src/triage/gestes-du-jour.ts.';
+revoke all on function public.tri_gestes_du_jour(date, uuid) from public, anon;
+grant execute on function public.tri_gestes_du_jour(date, uuid) to authenticated, service_role;
 
 -- La file du Tri par entreprise (20261115150000), son commentaire et ses droits.
 create view public.tri_par_entreprise with (security_invoker = true) as
