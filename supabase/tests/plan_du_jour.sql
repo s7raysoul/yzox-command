@@ -192,8 +192,8 @@ declare
     'e5a10000-0000-4000-8000-00000000010c', 'suivi/devis',
     'e5a10000-0000-4000-8000-000000000110', 'signe/devis',
     'e5a10000-0000-4000-8000-000000000114', 'sans_suite/devis',
-    'e5a10000-0000-4000-8000-000000000202', 'signe/envoi',
-    'e5a10000-0000-4000-8000-000000000208', 'suivi/envoi'
+    'e5a10000-0000-4000-8000-000000000202', 'signe/envoi'
+    -- 20261117550000 : 208 (envoi, date de relance échue) n'est plus un « suivi » : la famille « à relancer » le dit.
   );
   r record;
 begin
@@ -222,9 +222,8 @@ begin
   assert r.amount_ht = 600 and r.event_at = ((now() at time zone 'Europe/Zurich') - interval '4 days') at time zone 'Europe/Zurich', 'part non envoyée : total et envoi du groupe, sans la part perdue';
   select * into r from public.day_gestures(today) g where g.id = 'e5a10000-0000-4000-8000-000000000202';
   assert r.amount_ht = 6000 and r.amount_ttc is null and r.project_id = 'e5a10000-0000-4000-8000-000000000012', 'envoi gagné';
-  select * into r from public.day_gestures(today) g where g.id = 'e5a10000-0000-4000-8000-000000000208';
-  assert r.amount_ht = 4200 and r.amount_ttc is null and r.due_on = today - 1 and r.event_at = (today - 1)::timestamp at time zone 'Europe/Zurich'
-    and r.project_id = 'e5a10000-0000-4000-8000-000000000018', 'suivi d''un envoi : montant noté et échéance';
+  assert not exists (select 1 from public.day_gestures(today) g where g.id = 'e5a10000-0000-4000-8000-000000000208'),
+    'un envoi à relancer n''est plus un geste (20261117550000)';
 end;
 $$;
 
@@ -240,7 +239,7 @@ declare
     "triage_due": 1, "triage_reserve": 1, "triage_closing_2d": 1, "triage_reachable": 1, "triage_decided_today": 1,
     "triage_missed_yesterday": 1, "ready_contacts": 2, "letters_to_post": 1, "drafts_sendable": 1, "drafts_blocked": 1,
     "followups_to_validate": 1, "companies_active": 2, "companies_incomplete": 1, "documents_expiring": 2,
-    "g_client": 1, "g_signe": 3, "g_relu": 1, "g_suivi": 4, "g_sans_suite": 1, "g_rappel_devis": 0, "g_part_non_envoyee": 1,
+    "g_client": 1, "g_signe": 3, "g_relu": 1, "g_suivi": 3, "g_sans_suite": 1, "g_rappel_devis": 0, "g_part_non_envoyee": 1,
     "g_devis_pret": 0, "g_offre_gardee": 0,
     "done_contacts_sent": 1, "done_quotes_sent": 1, "done_followups_sent": 1,
     "triage_en_liasse": 0, "triage_liasses": 0, "triage_liasse_autre_metier": 0, "triage_liasse_installateur": 0,
