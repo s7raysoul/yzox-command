@@ -6,7 +6,8 @@
 --   1. les objets gardent leurs colonnes, leurs droits et leurs réglages ;
 --   2. sur la base telle quelle (peu de décisions : l'état des lettres lu lettre par lettre) ;
 --   3. puis, dans la transaction seulement, avec des décisions « garder », « plus tard » (revenu ou non) et « écarter »,
---      dont une pour tout le chantier, sur plus de 150 chantiers à lettre (l'état des lettres lu d'un coup).
+--      dont une pour tout le chantier, sur plus de 150 chantiers à lettre (l'état des lettres lu d'un coup ; des lettres
+--      « [Essai] » s'ajoutent si la base en a moins).
 --
 --   docker exec -i supabase_db_yzox-command psql -U postgres -v ON_ERROR_STOP=1 < supabase/tests/lectures_plus_legeres.sql
 
@@ -1903,6 +1904,17 @@ $f$;
 
 -- 2. La base telle quelle.
 select pg_temp.comparer('base') \g /dev/null
+
+-- Sur une base qui a peu de lettres ouvertes, des lettres « [Essai] » (dans cette transaction seulement), pour en avoir plus
+-- de 150 et atteindre la lecture d'un coup de l'état des lettres.
+insert into public.offer_drafts (project_id, company_id, kind, status, content)
+select p.id, c.id, 'prise_de_contact', 'brouillon', jsonb_build_object('email_subject', '[Essai] objet', 'email_body', '[Essai] [à compléter]')
+from (select id from public.companies where is_active order by id limit 1) c
+cross join lateral (
+  select pr.id from public.projects pr
+  where not exists (select 1 from public.offer_drafts od where od.project_id = pr.id and od.company_id = c.id)
+  order by md5(pr.id::text)
+  limit greatest(0, 160 - (select count(*) from public.offer_drafts od where od.status in ('brouillon', 'pret') and od.depose_le is null))) p;
 
 -- 3. Des décisions, dans cette transaction seulement : pour l'entreprise de chaque lettre ouverte qui n'a encore rien
 -- décidé, « garder » (deux sur trois), « plus tard » échu (revenu) ou à venir, « écarter » ; et une décision pour tout le
