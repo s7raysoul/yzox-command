@@ -269,12 +269,13 @@ do $$
 declare
   today date := (select today from t_ctx);
   counts jsonb := public.day_counts(today);
-  -- Les 25 clés de v3.3, les 17 de la v3.4 (20261105100000_mise_en_couleur) et lettres_a_relancer (20261117530000).
+  -- Les 25 clés de v3.3, les 17 de la v3.4 (20261105100000_mise_en_couleur), lettres_a_relancer (20261117530000) et
+  -- g_rappel_devis (20261117550000).
   keys text[] := array[
     'companies_active', 'companies_incomplete', 'companies_sheet_incomplete', 'contacts_holes', 'contacts_ready_clean',
     'contacts_with_holes', 'documents_expiring', 'done_contacts_sent', 'done_followups_sent', 'done_quotes_sent', 'drafts_blocked',
     'drafts_holes', 'drafts_letters_ready', 'drafts_questions_ready', 'drafts_sendable', 'drafts_with_holes', 'followups_to_validate',
-    'g_client', 'g_devis_pret', 'g_offre_gardee', 'g_part_non_envoyee', 'g_relu', 'g_sans_suite', 'g_signe', 'g_suivi',
+    'g_client', 'g_devis_pret', 'g_offre_gardee', 'g_part_non_envoyee', 'g_rappel_devis', 'g_relu', 'g_sans_suite', 'g_signe', 'g_suivi',
     'letters_to_post', 'lettres_a_relancer', 'profile_holes', 'profile_holes_drafts', 'ready_contacts', 'triage_closing_2d', 'triage_closing_today',
     'triage_decided_cards_today', 'triage_decided_today', 'triage_due', 'triage_en_liasse', 'triage_liasse_autre_metier',
     'triage_liasse_installateur', 'triage_liasse_sans_contact', 'triage_liasses', 'triage_missed_yesterday', 'triage_reachable',

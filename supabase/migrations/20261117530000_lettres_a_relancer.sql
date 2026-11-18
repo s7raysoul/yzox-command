@@ -11,8 +11,9 @@
 --    celle dont lettres_et_offres tire sa famille « à relancer »), pour toutes les entreprises, puis le tri par entreprise
 --    (company_id de la ligne ; une entreprise inactive ou inconnue : 0) : le même nombre que lettres_et_offres_comptes, sans
 --    relire toute la liste. Une panne de cette lecture n'éteint pas day_counts : la fonction rend null (rattrapée, signalée
---    par un avertissement), et day_counts rend ses autres clés avec "lettres_a_relancer": null — jamais un zéro affirmé.
---    Une annulation (délai de la requête) n'est pas rattrapée.
+--    par un avertissement au journal de la base : l'état SQL, l'endroit, et le message pour une faute de programmation),
+--    et day_counts rend ses autres clés avec "lettres_a_relancer": null — jamais un zéro affirmé. Une annulation (délai de
+--    la requête) n'est pas rattrapée.
 --
 -- Aucune donnée écrite. Défaire : docs/defaire/20261117530000_lettres_a_relancer.sql.
 
@@ -27,6 +28,9 @@ as $$
 declare
   v_toutes integer;
   v_entreprise integer;
+  v_etat text;
+  v_message text;
+  v_contexte text;
 begin
   -- Une seule lecture de la règle (les lignes « à relancer » de lettres_et_offres) pour toutes les entreprises, puis le
   -- tri par entreprise.
@@ -36,8 +40,16 @@ begin
   where l.famille = 'a_relancer';
   return jsonb_build_object('toutes', v_toutes, 'entreprise', case when p_company is not null then v_entreprise end);
 exception when others then
-  -- La règle a cassé (une donnée mal formée…) : pas de nombre, plutôt qu'un zéro ou l'accueil entier en panne.
-  raise warning 'lettres_a_relancer_du_jour : % (%)', sqlerrm, sqlstate;
+  -- La règle a cassé : pas de nombre, plutôt qu'un zéro ou l'accueil entier en panne. Une faute de programmation (une
+  -- colonne ou une fonction disparue, un droit retiré : classe 42) resterait cachée derrière ce null : l'avertissement, au
+  -- journal de la base, dit l'état SQL, le message et l'endroit (le contexte : les fonctions et les lignes traversées). Le
+  -- message n'est écrit que pour la classe 42 (il ne nomme que des objets de la base) ; pour une donnée mal formée (classes
+  -- 22, 23…), il pourrait citer la donnée elle-même : il est omis. Les essais SQL échouent si le nombre manque sur une base
+  -- saine (supabase/tests/lettres_a_relancer.sql).
+  get stacked diagnostics v_etat = returned_sqlstate, v_message = message_text, v_contexte = pg_exception_context;
+  raise warning 'lettres_a_relancer_du_jour : panne %, %, à : %', v_etat,
+    case when left(v_etat, 2) = '42' then v_message else '(message omis : il peut citer une donnée)' end,
+    coalesce(nullif(replace(v_contexte, E'\n', ' | '), ''), '?');
   return null;
 end;
 $$;

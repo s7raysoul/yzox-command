@@ -9,7 +9,8 @@
 --    - day_gestures : « sans_suite » (« Donnez une suite au devis de… ») ne vaut plus pour un devis à relance écartée.
 --    - chantiers_rail_partiel : « relance_a_dater » (« Pas de date de relance ») ne vaut plus pour un devis, ni pour une
 --      lettre envoyée (la même règle des deux côtés : la sienne, ou celle de la lettre signataire d'un message commun), à
---      relance écartée.
+--      relance écartée. Pour une lettre, seulement une relance écartée sans message d'échec : celle que le déclencheur
+--      follow_ups_suivi_termine écarte d'office après un envoi raté garde ce message (send_error) et ne compte pas.
 --    Avec une date à venir, le devis (ou la lettre) reste daté comme les autres.
 -- 2. day_gestures : un devis est « suivi » si sa date de relance est arrivée, ou si une relance à valider l'attend (sa date
 --    plus loin), comme la liste des chantiers (relance_due) ; un devis signé en ligne n'en a pas. Un seul geste par devis
@@ -469,9 +470,12 @@ begin
       case
         when d.outcome in ('gagne', 'perdu') then null
         when s.relance then 'relance_due'
-        -- 20261117540000 : une relance proposée écartée (« Ne pas relancer ») et pas de nouvelle date : rien à dater.
+        -- 20261117540000 : une relance proposée écartée par le patron (« Ne pas relancer ») et pas de nouvelle date : rien à
+        -- dater. Une relance écartée d'office après un envoi raté (follow_ups_suivi_termine : le suivi était terminé ou le
+        -- chantier écarté) garde le message de l'échec (send_error) : elle ne compte pas, la lettre rouverte se redemande.
         when s.relance_on is null
-          and not exists (select 1 from public.follow_ups f where f.status = 'ignore' and (f.draft_id = d.id or f.draft_id = lead.id))
+          and not exists (select 1 from public.follow_ups f where f.status = 'ignore' and f.send_error is null
+                          and (f.draft_id = d.id or f.draft_id = lead.id))
           then 'relance_a_dater'
       end,
       case

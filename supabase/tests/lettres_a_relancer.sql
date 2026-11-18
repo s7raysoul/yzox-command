@@ -39,7 +39,14 @@ declare
   t constant date := (now() at time zone 'Europe/Zurich')::date;
   c jsonb;
 begin
+  -- Sur une base saine, le nombre est là (un nombre, jamais null) : si la règle casse (une colonne disparue, un droit
+  -- retiré…), la panne rattrapée rendrait null et l'accueil se tairait ; cet essai, lui, échoue.
   c := public.day_counts(t);
+  assert jsonb_typeof(c -> 'lettres_a_relancer') = 'number', format('%s, toutes : pas de nombre (%s)', qui, c -> 'lettres_a_relancer');
+  assert jsonb_typeof(public.day_counts(t, e) -> 'lettres_a_relancer') = 'number'
+     and jsonb_typeof(public.day_counts(t, e) -> 'toutes' -> 'lettres_a_relancer') = 'number', format('%s, une entreprise : pas de nombre', qui);
+  assert public.lettres_a_relancer_du_jour(e) is not null and jsonb_typeof(public.lettres_a_relancer_du_jour(e) -> 'toutes') = 'number'
+     and jsonb_typeof(public.lettres_a_relancer_du_jour(e) -> 'entreprise') = 'number', format('%s : lettres_a_relancer_du_jour rend ses nombres', qui);
   assert (c ->> 'lettres_a_relancer')::integer = (select count(*) from public.lettres_et_offres(null) l where l.famille = 'a_relancer')
      and (c ->> 'lettres_a_relancer')::integer = (select k.nombre from public.lettres_et_offres_comptes(null) k where k.famille = 'a_relancer'),
     format('%s, toutes : %s', qui, c ->> 'lettres_a_relancer');
@@ -123,10 +130,10 @@ begin
   c := public.day_counts(t, e);
   assert c ? 'lettres_a_relancer' and c -> 'lettres_a_relancer' = 'null'::jsonb, format('portée : %s', c -> 'lettres_a_relancer');
   assert c -> 'toutes' ? 'lettres_a_relancer' and c -> 'toutes' -> 'lettres_a_relancer' = 'null'::jsonb, 'toutes : null';
-  assert (select count(*) from jsonb_object_keys(c)) = 44 and jsonb_typeof(c -> 'followups_to_validate') = 'number'
+  assert (select count(*) from jsonb_object_keys(c)) = 45 and jsonb_typeof(c -> 'followups_to_validate') = 'number'
      and jsonb_typeof(c -> 'companies_active') = 'number', 'les autres clés restent';
-  assert public.day_counts(t) -> 'lettres_a_relancer' = 'null'::jsonb and (select count(*) from jsonb_object_keys(public.day_counts(t))) = 43,
-    'sans entreprise : null, 43 clés';
+  assert public.day_counts(t) -> 'lettres_a_relancer' = 'null'::jsonb and (select count(*) from jsonb_object_keys(public.day_counts(t))) = 44,
+    'sans entreprise : null, 44 clés (20261117550000 : g_rappel_devis)';
 end;
 $$;
 reset role;
