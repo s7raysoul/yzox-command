@@ -1,0 +1,41 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+
+// Diagnostic de vitesse (18.11.2026) : des lectures indépendantes d'une même page partent en même temps, au lieu d'attendre
+// l'une la fin de l'autre. Rien ne change à ce que l'écran montre une fois chargé : les mêmes lectures, les mêmes valeurs, au
+// même endroit ; seulement plus tôt. Ce garde-fou empêche de les remettre en série sans le voir.
+
+const lire = (chemin: string) => readFileSync(chemin, "utf8");
+
+test("page d'un devis : le journal des envois et le rappel partent avec les autres lectures, la signature d'avance avec le journal", () => {
+  const page = lire("src/app/(app)/(plein-ecran)/chantiers/devis/[quoteId]/page.tsx");
+  const lancement = page.indexOf("const envoisLus = q.sent_at ? derniersEnvois(supabase, q.id) : Promise.resolve(null);");
+  const rappel = page.indexOf("const rappelLance = q.sent_at ? lireLeRappel(supabase, { id: q.id, company_id: q.company_id }, todayZurich()) : Promise.resolve(null);");
+  const lectures = page.indexOf("const [prix, mail, enSuspens,");
+  assert.ok(lancement > 0 && rappel > 0 && lancement < lectures && rappel < lectures, "lancés avant le grand Promise.all");
+  assert.match(page, /const \[signatureDAvance, envois\] = await Promise\.all\(\[\n\s*preuve\?\.accept_token_hash \? readSentPresign\(/);
+  assert.match(page, /const rappelLu = await rappelLance;/);
+  assert.doesNotMatch(page, /await derniersEnvois\(|await lireLeRappel\(/, "plus jamais attendus l'un après l'autre");
+});
+
+test("Chantiers : la lecture des devis (étape Devis) part avec les listes ; les envois en suspens et les entreprises des lettres ensemble", () => {
+  const page = lire("src/app/(app)/(coque)/chantiers/page.tsx");
+  const devis = page.indexOf("const devisPromesse = !autre && etape === \"devis\" ? lireLesDevisParEtat(supabase, { companyId: idChoisi }) : Promise.resolve(null);");
+  const listes = page.indexOf("const luBrut = await");
+  assert.ok(devis > 0 && devis < listes, "lancée avant d'attendre les listes");
+  assert.match(page, /devisPromesse\.catch\(\(\) => undefined\);/);
+  assert.match(page, /const devisParEtat = await devisPromesse;/);
+  assert.match(page, /const \[suspens, entreprisesDesLettres\] = await Promise\.all\(\[\n\s*aLire\.length > 0 \? lireEnvoisEnSuspens\(/);
+  assert.doesNotMatch(page, /await lireLesDevisParEtat\(|await lireEnvoisEnSuspens\(|await lireEntreprisesDesLettres\(/);
+});
+
+test("page d'un chantier : réécritures, débuts des travaux et « Remettre à trier » lus en même temps", () => {
+  const page = lire("src/app/(app)/(plein-ecran)/chantiers/[id]/page.tsx");
+  assert.match(page, /const \[, , lectureReprise\] = await Promise\.all\(\[\n\s*Promise\.all\(\n\s*fiche\.brouillons/);
+  assert.equal((page.match(/lireReecritureDeLaLettre\(b\.id\)/g) ?? []).length, 1);
+  assert.equal((page.match(/lireDebutDeLEnvoi\(supabase, b\.id/g) ?? []).length, 1);
+  assert.doesNotMatch(page, /await lireReprises\(/);
+  // La décision est connue avant de lire « Remettre à trier » (elle décide si la lecture a lieu).
+  assert.ok(page.indexOf("const decisionVue = choix ? fiche.decision : decisionDuChantier(ligne);") < page.indexOf("const [, , lectureReprise]"));
+});
