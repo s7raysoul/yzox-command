@@ -130,6 +130,8 @@ export type LigneProps = {
   apresDecision?: React.ReactNode;
   /** Titre sur deux lignes au plus au lieu d'une (par défaut quand la ligne a des ronds ✕ ✓ : on décide en lisant le nom). */
   titreSurDeuxLignes?: boolean;
+  /** Titre entier, jamais coupé (une chose à faire qui se lit d'un bout à l'autre : « …gagné, perdu, ou le laisser ? »). */
+  titreEntier?: boolean;
   /** Ligne posée sur une tuile grise : le rond ✕ passe en blanc pour rester visible. */
   surTuile?: boolean;
   className?: string;
@@ -155,6 +157,7 @@ export function Ligne({
   decision = null,
   apresDecision,
   titreSurDeuxLignes,
+  titreEntier = false,
   surTuile = false,
   className,
 }: LigneProps) {
@@ -163,7 +166,7 @@ export function Ligne({
   const deuxLignes = titreSurDeuxLignes ?? Boolean(actions);
   // Le lien ou le bouton ne porte que le titre (son nom lu) ; le reste de la ligne le décrit. after: l'étend à toute la ligne.
   const etendu = "text-left after:absolute after:inset-0 after:rounded-[inherit] after:content-[''] focus-visible:outline-none";
-  const titreClass = cn("text-courant leading-[1.3] font-semibold", deuxLignes ? "line-clamp-2 [overflow-wrap:anywhere]" : "block truncate");
+  const titreClass = cn("text-courant leading-[1.3] font-semibold", titreEntier ? "block [overflow-wrap:anywhere]" : deuxLignes ? "line-clamp-2 [overflow-wrap:anywhere]" : "block truncate");
   const decrit = sousTitre || detail ? `${id}-d` : undefined;
 
   return (

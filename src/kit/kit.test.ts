@@ -251,6 +251,39 @@ test("ligne : l'entreprise passe à la ligne (jamais coupée), ✕ ✓ sous le t
   assert.match(ronde, /relative z-10[^"]*"><button type="button" aria-label="Ne pas envoyer le devis"/);
 });
 
+test("ligne : un titre entier n'est jamais coupé ; « Aussi à faire » montre chaque chose à faire en entier", async () => {
+  const titre = "Le devis de M. Rochat attend depuis un mois : gagné, perdu, ou le laisser ?";
+  const entier = renderToStaticMarkup(createElement(Ligne, { titre, href: "/x", fleche: true, titreEntier: true }));
+  assert.doesNotMatch(entier, /line-clamp|truncate/);
+  assert.match(entier, /ou le laisser \?/);
+  // Dernier passage : la question du rappel était coupée à « gagné, perdu,… » (deux lignes au plus).
+  const { AussiAFaire } = await import("@/app/(app)/(coque)/_aujourdhui/cartes");
+  const geste = {
+    key: "rappel_devis:devis:x",
+    kind: "rappel_devis",
+    title: "Le devis de M. Rochat attend depuis un mois",
+    shortLabel: "devis",
+    detail: "Gagné, perdu, ou le laisser ?",
+    amount: null,
+    sortAmount: 0,
+    due: null,
+    late: false,
+    eventAt: null,
+    companies: [],
+    primary: { label: "Ouvrir le devis", href: "/chantiers/devis/x" },
+    secondary: null,
+    handleQuoteId: null,
+    dismissQuoteId: null,
+    tone: "verifier",
+    devisRef: null,
+    devisHref: null,
+  } as unknown as Parameters<typeof AussiAFaire>[0]["gestes"][number];
+  const html = renderToStaticMarkup(createElement(AussiAFaire, { gestes: [geste], erreur: false, sansCoordonnees: false }));
+  assert.match(html, /gagné, perdu, ou le laisser \?/);
+  assert.doesNotMatch(html, /line-clamp-2|block truncate/);
+  assert.doesNotMatch(read("app/(app)/(coque)/_aujourdhui/cartes.tsx").split("// ——— Aussi à faire")[1].split("// ——— Vos chantiers")[0], /titreSurDeuxLignes/);
+});
+
 test("panneau : le focus d'ouverture va sur « Fermer », jamais sur un choix qui décide", () => {
   const code = readFileSync(join(SRC, "kit/panneau.tsx"), "utf8");
   assert.match(code, /querySelector<HTMLElement>\("\[data-autofocus\]"\) \?\? dialog\.querySelector<HTMLElement>\("\[data-fermer\]"\)/);

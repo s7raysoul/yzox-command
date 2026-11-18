@@ -375,7 +375,7 @@ export function AussiAFaire({
     const Icone = AUSSI[g.kind]!;
     return (
       <Carte titre="Aussi à faire">
-        <Ligne pastille={<Icone />} titre={titre} titreSurDeuxLignes href={lienGeste(g)} fleche />
+        <Ligne pastille={<Icone />} titre={titre} titreEntier href={lienGeste(g)} fleche />
       </Carte>
     );
   }
@@ -389,9 +389,10 @@ export function AussiAFaire({
       )}
       {lignes.map(({ g, titre, detail }) => {
         const Icone = AUSSI[g.kind]!;
-        return <Ligne key={g.key} pastille={<Icone />} titre={titre} titreSurDeuxLignes sousTitre={detail ?? undefined} sousTitreEntier href={lienGeste(g)} fleche />;
+        // Chaque chose à faire se lit en entier : la question du rappel d'un devis ne perd jamais « ou le laisser ? ».
+        return <Ligne key={g.key} pastille={<Icone />} titre={titre} titreEntier sousTitre={detail ?? undefined} sousTitreEntier href={lienGeste(g)} fleche />;
       })}
-      {attestation && <Ligne pastille={<ShieldAlert />} titre={attestation.texte} titreSurDeuxLignes href={attestation.href} fleche />}
+      {attestation && <Ligne pastille={<ShieldAlert />} titre={attestation.texte} titreEntier href={attestation.href} fleche />}
     </Carte>
   );
 }
