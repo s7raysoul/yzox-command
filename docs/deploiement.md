@@ -521,7 +521,9 @@ Ce que la production a le 18.11.2026 : 2 650 avis (2 388 mises à l'enquête, 26
 | 35 | Excel de chiffrage (document de travail, propriétés du fichier) | auteur « Yzox Command » → **« Erigo »** | `src/estimates/xlsx.ts` | **pas dans le code** ; plan : « Erigo partout », y compris l'auteur du fichier de chiffrage (15.11.2026). À savoir : s'il part chez un tiers, « Erigo » s'y lit dans les propriétés |
 | 36 | Sites consultés par la collecte (leurs journaux) | « YzoxCommand/0.1 (veille interne) » → **« Erigo/0.1 (veille interne) »**, avec le contact de `COLLECTE_CONTACT` s'il est réglé | `src/collectors/http.ts` | **pas dans le code** ; plan : « Erigo partout » (15.11.2026) et le contact `info@erigo.ch` |
 
-**Inchangés**, vérifiés dans le même écart : « Votre interlocuteur », les codes CFC, « TTC » et « HT », l'e-mail « Prévenir le client » du début des travaux (le même qu'avant), la signature en ligne elle-même.
+**Inchangés** (le plan et les commits le disent) : « Votre interlocuteur », les codes CFC, « TTC » et « HT », l'e-mail « Prévenir le client » du début des travaux (le même qu'avant).
+
+**Méthode et limite** : chaque commit de `3d63606..1196d075` qui touche ces fichiers a été lu (message, et pour l'e-mail du devis, les relances, le Word, les lettres et l'Excel de chiffrage, le changement lui-même) ; ce n'est pas une lecture ligne à ligne de chaque fichier. Un changement de mise en page sans message qui le dise pourrait manquer : le vérificateur peut comparer un PDF de devis, une page de devis et une lettre PDF fabriqués par les deux versions sur les mêmes données d'essai.
 
 #### B. La mise en ligne, dans l'ordre
 
