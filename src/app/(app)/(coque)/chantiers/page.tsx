@@ -191,7 +191,10 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
   devisPromesse.catch(() => undefined);
   const lirePageEtapes = async (): Promise<{ page: PageChantiers; sansFiltre: ChiffresDuJour | null; nouveauSuite?: boolean; nouveauSuiteCle?: string | null }> => {
     const [nouveau, sansFiltre, ...suivantes] = await Promise.all([
-      lirePage(supabase, { entreprises: entreprisesLues, liste: "nouveau", limite: Math.min(n, NOUVEAU_MAX), apres: depart, apresCle, noteMin }),
+      // Sur Gardé, Contacté, Devis ou Signé, aucune ligne de Nouveau ne s'affiche (ni au téléphone, ni dans le tableau de
+      // l'ordinateur large, qui montre Gardé à Signé) : seuls ses nombres servent (le sélecteur des étapes, les colonnes). La
+      // même lecture, sans ligne : les mêmes nombres, sans trier ni écrire les avis de Nouveau.
+      lirePage(supabase, { entreprises: entreprisesLues, liste: "nouveau", limite: surNouveau ? Math.min(n, NOUVEAU_MAX) : 0, apres: depart, apresCle, noteMin }),
       noteMin ? lireChiffresDuJour(supabase, { entreprises: entreprisesLues }) : Promise.resolve(null),
       ...ETAPES_SUIVANTES.map((liste) => lireListe(supabase, { entreprises: entreprisesLues, liste, limite: 300 })),
     ]);

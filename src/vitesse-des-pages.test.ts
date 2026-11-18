@@ -39,3 +39,12 @@ test("page d'un chantier : réécritures, débuts des travaux et « Remettre à 
   // La décision est connue avant de lire « Remettre à trier » (elle décide si la lecture a lieu).
   assert.ok(page.indexOf("const decisionVue = choix ? fiche.decision : decisionDuChantier(ligne);") < page.indexOf("const [, , lectureReprise]"));
 });
+
+test("Chantiers, Gardé à Signé : Nouveau n'est lu que pour ses nombres (aucune ligne), Nouveau lui-même garde ses lignes", () => {
+  const page = lire("src/app/(app)/(coque)/chantiers/page.tsx");
+  assert.match(page, /lirePage\(supabase, \{ entreprises: entreprisesLues, liste: "nouveau", limite: surNouveau \? Math\.min\(n, NOUVEAU_MAX\) : 0,/);
+  // Les colonnes de l'ordinateur large n'affichent pas Nouveau sur ces étapes (sansNouveau), et le téléphone n'en montre qu'une.
+  assert.match(page, /<ColonnesEtapes\n\s*className="hidden xl:block"\n\s*defile\n\s*egales\n\s*sansNouveau/);
+  assert.match(page, /etape !== "nouveau" && <Tableau /);
+  assert.match(page, /const surNouveau = !autre && \(etape === "nouveau" \|\| !etapeDemandee\);/);
+});
