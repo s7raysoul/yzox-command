@@ -614,7 +614,7 @@ export function CarteChezLeClient({
   envoi: EnvoiServeur;
   email: string;
   telephone: string;
-  /** Le rappel d'un mois après « Ne pas relancer », ou « laissé » (rappel-devis.tsx) : sous la relance prévue. */
+  /** Le rappel d'un mois après « Ne pas relancer », ou « laissé » (rappel-devis.tsx) : une partie à lui, sous les gestes de la carte. */
   rappel?: React.ReactNode;
   /** « Redonner le lien au client » (devis parti par e-mail ou par un lien). */
   onRedonnerLien: () => void;
@@ -661,8 +661,8 @@ export function CarteChezLeClient({
           </li>
         )}
       </ol>
-      {rappel}
-      {devis.sentChannel === "main_propre" && !devis.acceptedAt && devis.outcome !== "perdu" && devis.outcome !== "gagne" && !envoi.enSuspens && (
+      {/* Le rappel dû porte déjà « Il a signé » (le même panneau) : pas deux boutons pour le même geste dans la carte. */}
+      {devis.sentChannel === "main_propre" && !devis.acceptedAt && devis.outcome !== "perdu" && devis.outcome !== "gagne" && !envoi.enSuspens && !devis.rappel && (
         <div className="px-[18px] pb-3">
           <Bouton variante="secondaire" taille="compacte" icone={PenLine} onClick={onSignePapier}>
             Il l&apos;a déjà signé sur le papier
@@ -677,6 +677,7 @@ export function CarteChezLeClient({
           </Bouton>
         </div>
       )}
+      {rappel}
       {questions.length > 0 && (
         <div className="border-t border-filet px-[18px] pt-3 pb-3">
           <p className="text-courant font-bold">{questions.length === 1 ? "Sa question" : `Ses ${questions.length} messages`}</p>

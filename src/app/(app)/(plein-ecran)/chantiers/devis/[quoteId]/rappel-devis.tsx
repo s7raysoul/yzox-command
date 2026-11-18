@@ -14,6 +14,9 @@ import { useMessage } from "@/kit/message";
 import { Option, Panneau } from "@/kit/panneau";
 import type { DevisServeur } from "./types";
 
+/** Le bouton « gagné » du rappel ouvre « Il l'a déjà signé sur le papier » : il le dit (dernier passage, 18.11.2026). */
+export const GAGNE_SIGNE = "Il a signé";
+
 // Le rappel d'un devis, un mois après « Ne pas relancer » (20261117550000, décision du patron du 18.11.2026), sur la page du
 // devis, sous « Chez le client » : la question et ses quatre issues, chacune par son chemin. Gagné et perdu : les panneaux
 // existants du devis (« Il l'a déjà signé sur le papier », « Abandonner ce devis »). Poser une date : le devis redevient daté.
@@ -64,17 +67,19 @@ export function RappelDuDevis({ devis, onGagne, onPerdu }: { devis: DevisServeur
   const aujourdhui = todayZurich();
   const bornes = bornesRelance(aujourdhui);
 
+  // Une partie à elle, sous un filet (comme « Sa question ») : ses quatre réponses ne se mêlent pas aux autres gestes de la carte.
   return (
-    <div className="px-[18px] pb-3">
+    <div data-rappel className="border-t border-filet px-[18px] py-3">
       {devis.rappel ? (
         <>
           <p className="flex items-start gap-3 text-courant font-semibold text-encre">
             <Clock aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2 text-encre-2" />
             <span>{devis.rappel.question}</span>
           </p>
-          <div className="mt-2 flex flex-wrap gap-2">
+          <div className="mt-2.5 flex flex-wrap gap-2">
+            {/* « Gagné » se dit par ce qu'il ouvre : « Il l'a déjà signé sur le papier » (la question garde « gagné »). */}
             <Bouton variante="secondaire" taille="compacte" icone={CircleCheck} disabled={enCours} onClick={onGagne}>
-              Gagné
+              {GAGNE_SIGNE}
             </Bouton>
             <Bouton variante="secondaire" taille="compacte" icone={CircleX} disabled={enCours} onClick={onPerdu}>
               Perdu
@@ -89,8 +94,11 @@ export function RappelDuDevis({ devis, onGagne, onPerdu }: { devis: DevisServeur
         </>
       ) : (
         <>
-          <p className="text-courant text-encre-2">{LAISSE}</p>
-          <Bouton variante="secondaire" taille="compacte" icone={CalendarClock} className="mt-2" disabled={enCours} onClick={() => setDateOuverte(true)}>
+          <p className="flex items-start gap-3 text-courant text-encre-2">
+            <BellOff aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2" />
+            <span>{LAISSE}</span>
+          </p>
+          <Bouton variante="secondaire" taille="compacte" icone={CalendarClock} className="mt-2.5" disabled={enCours} onClick={() => setDateOuverte(true)}>
             Poser une date
           </Bouton>
         </>

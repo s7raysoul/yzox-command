@@ -21,3 +21,18 @@ test("les issues passent par leurs chemins ; un refus « rechargez la page » re
   const ecran = readFileSync("src/app/(app)/(plein-ecran)/chantiers/devis/[quoteId]/ecran-devis.tsx", "utf8");
   assert.match(ecran, /<RappelDuDevis devis=\{devis\} onGagne=\{\(\) => setPanneau\("papier"\)\} onPerdu=\{\(\) => setPanneau\("abandon"\)\} \/>/);
 });
+
+test("dernier passage : « Il a signé » dit ce qu'ouvre le bouton ; le rappel est une partie à lui, sans doublon du papier", () => {
+  const src = readFileSync("src/app/(app)/(plein-ecran)/chantiers/devis/[quoteId]/rappel-devis.tsx", "utf8");
+  assert.match(src, /export const GAGNE_SIGNE = "Il a signé";/);
+  // La question garde « gagné » (choix du patron) ; le bouton, lui, dit le panneau qu'il ouvre.
+  assert.match(src, /onClick=\{onGagne\}>\s*\{GAGNE_SIGNE\}/);
+  assert.doesNotMatch(src, />\s*Gagné\s*</);
+  assert.match(src, /data-rappel className="border-t border-filet px-\[18px\] py-3"/);
+  const envoi = readFileSync("src/app/(app)/(plein-ecran)/chantiers/devis/[quoteId]/envoi.tsx", "utf8");
+  // Après « Redonner le lien au client », avant les questions du client.
+  assert.ok(envoi.indexOf("Redonner le lien au client\n") < envoi.indexOf("{rappel}"));
+  assert.ok(envoi.indexOf("{rappel}") < envoi.indexOf("{questions.length > 0 && ("));
+  // Remis en main propre avec un rappel dû : un seul bouton vers « Il l'a déjà signé sur le papier ».
+  assert.match(envoi, /!envoi\.enSuspens && !devis\.rappel && \(/);
+});
