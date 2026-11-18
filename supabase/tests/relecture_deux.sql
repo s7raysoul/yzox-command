@@ -249,11 +249,12 @@ declare
 begin
   select * into r from public.draft_readiness(aujourdhui, '00000000-0000-4000-8000-0000000af116');
   assert r.holes = 1 and r.holes_depart = 0 and r.sendable, format('P16 : %s', row_to_json(r));
-  -- day_counts ne compte jamais une lettre à la fois prête et à trous.
+  -- Une lettre n'est jamais à la fois prête et à trous ; day_counts compte les prêtes comme draft_readiness (20261117556000 :
+  -- plus de drafts_holes).
   c := public.day_counts(aujourdhui, a);
-  assert (c ->> 'drafts_holes')::int = (select coalesce(sum(x.holes_depart), 0) from public.draft_readiness(aujourdhui) x
-           where x.company_id = a and x.window_closed_on is null and not x.common_message)
-    and not exists (select 1 from public.draft_readiness(aujourdhui) x where x.company_id = a and x.letter_ready and x.holes_depart > 0),
+  assert (c ->> 'drafts_letters_ready')::int = (select count(*) from public.draft_readiness(aujourdhui) x where x.company_id = a and x.letter_ready)
+    and not exists (select 1 from public.draft_readiness(aujourdhui) x where x.company_id = a and x.letter_ready and x.holes_depart > 0)
+    and not c ? 'drafts_holes',
     format('day_counts : %s', c);
   -- P13 « Personne n'a répondu » : rappel à faire (liste relances, à sa date), pas à relire ; l'accueil dit pareil.
   select x.sous_etat, x.listes, x.relance_on into r from public.chantiers_rail(array[a]) x where x.project_id = '00000000-0000-4000-8000-00000000a113';
@@ -347,7 +348,8 @@ declare
 begin
   assert (select array_agg(x.famille || '/' || coalesce(x.partie_sorte, '-')) from public.lettres_et_offres(array[a]) x
           where x.project_id = '00000000-0000-4000-8000-00000000a114') = array['est_elle_partie/relance'], 'relance réservée : est-elle partie ?';
-  assert (public.day_counts(aujourdhui, a) ->> 'done_followups_sent')::int = 0, 'relance réservée : pas partie';
+  -- 20261117556000 : day_counts ne compte plus les relances parties (done_followups_sent) ; lettres_et_offres le dit.
+  assert not (public.day_counts(aujourdhui, a) ? 'done_followups_sent'), 'day_counts : plus de done_followups_sent';
 end;
 $$;
 reset role;
@@ -361,7 +363,7 @@ begin
   end;
   -- Confirmée : partie aujourd'hui, plus dans « Est-elle partie ? ».
   update public.follow_ups set send_error = null where id = '00000000-0000-4000-8000-0000000a0f14';
-  assert (public.day_counts((now() at time zone 'Europe/Zurich')::date, '00000000-0000-4000-8000-00000000a1a0') ->> 'done_followups_sent')::int = 1, 'confirmée : partie';
+  assert (select f.sent_at is not null and f.send_error is null from public.follow_ups f where f.id = '00000000-0000-4000-8000-0000000a0f14'), 'confirmée : partie';
   assert not exists (select 1 from public.lettres_et_offres(array['00000000-0000-4000-8000-00000000a1a0'::uuid]) x
                      where x.project_id = '00000000-0000-4000-8000-00000000a114' and x.famille = 'est_elle_partie'), 'confirmée : plus à confirmer';
 end;

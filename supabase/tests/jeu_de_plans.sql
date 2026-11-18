@@ -269,23 +269,17 @@ do $$
 declare
   today date := (select today from t_ctx);
   counts jsonb := public.day_counts(today);
-  -- Les 25 clés de v3.3, les 17 de la v3.4 (20261105100000_mise_en_couleur), lettres_a_relancer (20261117530000) et
-  -- g_rappel_devis (20261117550000).
+  -- 20261117556000 : les 17 clés que la v4 lit (la pastille, « Aussi à faire », l'alerte et le mot du matin).
   keys text[] := array[
-    'companies_active', 'companies_incomplete', 'companies_sheet_incomplete', 'contacts_holes', 'contacts_ready_clean',
-    'contacts_with_holes', 'documents_expiring', 'done_contacts_sent', 'done_followups_sent', 'done_quotes_sent', 'drafts_blocked',
-    'drafts_holes', 'drafts_letters_ready', 'drafts_questions_ready', 'drafts_sendable', 'drafts_with_holes', 'followups_to_validate',
+    'companies_sheet_incomplete', 'contacts_ready_clean', 'documents_expiring', 'drafts_letters_ready', 'drafts_questions_ready',
     'g_client', 'g_devis_pret', 'g_offre_gardee', 'g_part_non_envoyee', 'g_rappel_devis', 'g_relu', 'g_sans_suite', 'g_signe', 'g_suivi',
-    'letters_to_post', 'lettres_a_relancer', 'profile_holes', 'profile_holes_drafts', 'ready_contacts', 'triage_closing_2d', 'triage_closing_today',
-    'triage_decided_cards_today', 'triage_decided_today', 'triage_due', 'triage_en_liasse', 'triage_liasse_autre_metier',
-    'triage_liasse_installateur', 'triage_liasse_sans_contact', 'triage_liasses', 'triage_missed_yesterday', 'triage_reachable',
-    'triage_reserve'
+    'letters_to_post', 'lettres_a_relancer', 'ready_contacts'
   ];
 begin
   assert (select array_agg(k order by k) from jsonb_object_keys(counts) k) = keys,
     format('day_counts : clés %s', (select array_agg(k order by k) from jsonb_object_keys(counts) k));
-  assert (counts ->> 'drafts_sendable')::int = (select count(*) from public.draft_readiness(today) where sendable), 'drafts_sendable';
-  assert (counts ->> 'drafts_blocked')::int = (select count(*) from public.draft_readiness(today) where not sendable), 'drafts_blocked';
+  assert (counts ->> 'drafts_letters_ready')::int = (select count(*) from public.draft_readiness(today) where letter_ready), 'drafts_letters_ready';
+  assert (counts ->> 'drafts_questions_ready')::int = (select count(*) from public.draft_readiness(today) where questions_ready and not letter_ready), 'drafts_questions_ready';
   assert (counts ->> 'g_devis_pret')::int = (select count(*) from public.day_gestures(today) where kind = 'devis_pret'), 'g_devis_pret';
   assert (counts ->> 'g_offre_gardee')::int = (select count(*) from public.day_gestures(today) where kind = 'offre_gardee'), 'g_offre_gardee';
 end;

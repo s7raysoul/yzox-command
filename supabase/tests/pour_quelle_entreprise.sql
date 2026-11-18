@@ -76,20 +76,20 @@ declare
   x record;
   autre uuid := gen_random_uuid();
 begin
-  assert (select count(*) from jsonb_object_keys(c)) = 44 and not c ? 'toutes', 'sans entreprise : les 44 clés (v3.4, lettres_a_relancer, g_rappel_devis), sans toutes';
+  assert (select count(*) from jsonb_object_keys(c)) = 17 and not c ? 'toutes', 'sans entreprise : les 17 clés que la v4 lit (20261117556000), sans toutes';
   assert public.day_counts(p_today => t) = c, 'notation nommée de PostgREST';
   assert public.day_counts(t, null) = c, 'p_company nul : toutes les entreprises';
   for x in select id, name from public.companies order by name loop
     cx := public.day_counts(t, x.id);
-    assert (select count(*) from jsonb_object_keys(cx)) = 45, format('%s : 45 clés', x.name);
+    assert (select count(*) from jsonb_object_keys(cx)) = 18, format('%s : 18 clés', x.name);
     assert cx -> 'toutes' = c, format('%s : toutes = day_counts(t)', x.name);
     assert (select array_agg(k order by k) from jsonb_object_keys(cx - 'toutes') k) = (select array_agg(k order by k) from jsonb_object_keys(c) k),
-      format('%s : les mêmes 44 clés', x.name);
+      format('%s : les mêmes 17 clés', x.name);
   end loop;
 
   -- Un identifiant qui n'est pas une entreprise : la portée vaut 0 partout, toutes reste juste.
   cx := public.day_counts(t, autre);
-  assert (select count(*) from jsonb_object_keys(cx)) = 45 and cx -> 'toutes' = c, 'identifiant inconnu : 45 clés, toutes égal';
+  assert (select count(*) from jsonb_object_keys(cx)) = 18 and cx -> 'toutes' = c, 'identifiant inconnu : 18 clés, toutes égal';
   assert not exists (select 1 from jsonb_each(cx - 'toutes') e where e.value <> '0'::jsonb), format('identifiant inconnu : tout à 0 (%s)', cx - 'toutes');
   assert public.day_stakes(t, autre) = '{"to_sign": {"amount": 0, "count": 0, "quote_id": null}, "read_week": {"amount": 0, "count": 0, "quote_id": null},
     "won_month": {"amount": 0, "count": 0}, "handed": {"count": 0, "quote_id": null}}'::jsonb, format('day_stakes inconnu : %s', public.day_stakes(t, autre));
@@ -119,9 +119,9 @@ declare
   vue text;
   file int;
   -- Objets d'une seule entreprise (cahier v3.5, § 2.4, conséquence 3).
-  sommes text[] := array['drafts_sendable', 'drafts_blocked', 'drafts_letters_ready', 'drafts_questions_ready', 'drafts_holes',
-    'drafts_with_holes', 'profile_holes', 'profile_holes_drafts', 'documents_expiring', 'done_quotes_sent', 'g_client', 'g_relu',
-    'g_sans_suite', 'g_rappel_devis', 'g_part_non_envoyee', 'g_devis_pret', 'companies_active', 'companies_incomplete', 'companies_sheet_incomplete'];
+  -- 20261117556000 : parmi les 17 clés que la v4 lit.
+  sommes text[] := array['drafts_letters_ready', 'drafts_questions_ready', 'documents_expiring', 'g_client', 'g_relu',
+    'g_sans_suite', 'g_rappel_devis', 'g_part_non_envoyee', 'g_devis_pret', 'companies_sheet_incomplete'];
   sortes text[] := array['client', 'signe', 'relu', 'suivi', 'sans_suite', 'rappel_devis', 'part_non_envoyee', 'devis_pret', 'offre_gardee'];
 begin
   select jsonb_object_agg(co.id, public.day_counts(t, co.id)) into par from public.companies co;
@@ -156,11 +156,8 @@ begin
     format('%s, n° 5 : sans entreprise, concernes nul', p_quand);
   for x in select id, name from public.companies order by name loop
     cx := par -> x.id::text;
-    assert (cx ->> 'triage_due')::int = (select count(*) from public.triage_classee where due_today and x.id = any (company_ids)),
-      format('%s, n° 5 : %s, triage_due', p_quand, x.name);
-    assert (cx ->> 'triage_reserve')::int = (select count(*) from public.triage_classee where not due_today and x.id = any (company_ids)),
-      format('%s, n° 5 : %s, triage_reserve', p_quand, x.name);
-    file := (cx ->> 'triage_due')::int + (cx ->> 'triage_reserve')::int;
+    -- 20261117556000 : la file de l'entreprise lue dans triage_classee (day_counts ne la compte plus).
+    file := (select count(*) from public.triage_classee where x.id = any (company_ids));
     foreach vue in array array['pertinents', 'tous', 'ferment', 'nouveaux'] loop
       po := public.project_overview(t, vue, x.id, p_registre => true);
       if vue in ('pertinents', 'tous') then
@@ -182,14 +179,10 @@ begin
             and exists (select 1 from public.project_matches m where m.project_id = pt.project_id and m.company_id = x.id and m.score >= 2))
       ), format('%s, n° 5 : %s, concernes des visas de %s', p_quand, x.name, vue);
     end loop;
+    -- 20261117556000 : day_counts ne garde que les lettres et les questions prêtes.
     assert (select jsonb_build_object(
-        'drafts_sendable', count(*) filter (where r.sendable),
-        'drafts_blocked', count(*) filter (where not r.sendable),
         'drafts_letters_ready', count(*) filter (where r.letter_ready),
-        'drafts_questions_ready', count(*) filter (where r.questions_ready and not r.letter_ready),
-        -- 20261116190000 : les passages qui empêchent le départ (holes_depart), comme « prêtes ».
-        'drafts_holes', coalesce(sum(r.holes_depart) filter (where r.window_closed_on is null and not r.common_message), 0),
-        'drafts_with_holes', count(*) filter (where r.holes_depart > 0 and r.window_closed_on is null and not r.common_message))
+        'drafts_questions_ready', count(*) filter (where r.questions_ready and not r.letter_ready))
       from public.draft_readiness(t) r where r.company_id = x.id)
       = (select jsonb_object_agg(e.key, e.value) from jsonb_each(cx) e where e.key like 'drafts\_%'),
       format('%s, n° 5 : %s, brouillons', p_quand, x.name);
@@ -270,7 +263,7 @@ declare
 begin
   perform pg_temp.releve('entreprises');
   got := pg_temp.ecarts('reel', 'entreprises');
-  assert got = '{"toutes": {"companies_active": 2}, "E": {"companies_active": 1}, "F": {"companies_active": 1}, "MS": {}}'::jsonb,
+  assert got = '{"toutes": {}, "E": {}, "F": {}, "MS": {}}'::jsonb,
     format('entreprises factices : écarts %s', got);
 end;
 $$;
@@ -295,8 +288,9 @@ declare
 begin
   perform pg_temp.releve('7');
   got := pg_temp.ecarts('entreprises', '7');
-  assert got = '{"toutes": {"triage_due": 1}, "E": {"triage_due": 1}, "F": {}, "MS": {}}'::jsonb, format('n° 7 : écarts %s', got);
-  assert (public.day_counts(t, 'e5a35000-0000-4000-8000-000000000001') ->> 'triage_due')::int = 1, 'n° 7 : triage_due(E) = 1';
+  assert got = '{"toutes": {}, "E": {}, "F": {}, "MS": {}}'::jsonb, format('n° 7 : écarts %s', got);
+  -- 20261117556000 : la file de E lue dans triage_classee (day_counts ne la compte plus).
+  assert (select count(*) from public.triage_classee c where c.due_today and 'e5a35000-0000-4000-8000-000000000001'::uuid = any (c.company_ids)) = 1, 'n° 7 : la file de E compte 1';
   assert (select company_ids = '{e5a35000-0000-4000-8000-000000000001}' and due_today and liasse_regle is null
           from public.triage_classee where project_id = 'e5a35000-0000-4000-8000-000000000107'), 'n° 7 : dans la file de toutes, pour E seule';
   -- « Dans la file » de la portée (§ 3.2, point 5) : pour F, le chantier n'est que « possible » : il est dans sa vue « Tous »,
@@ -325,11 +319,10 @@ declare
 begin
   perform pg_temp.releve('8a');
   got := pg_temp.ecarts('7', '8a');
-  assert got = '{"toutes": {"triage_due": -1, "triage_decided_today": 1, "triage_decided_cards_today": 1},
-    "E": {"triage_due": -1, "triage_decided_today": 1, "triage_decided_cards_today": 1}, "F": {}, "MS": {}}'::jsonb,
+  assert got = '{"toutes": {}, "E": {}, "F": {}, "MS": {}}'::jsonb,
     format('n° 8, « Plus tard » : écarts %s', got);
   e := (select c from t_releves where etape = '8a' and portee = 'E');
-  assert (e ->> 'triage_decided_cards_today')::int = 1 and (e ->> 'triage_due')::int = 0, format('n° 8 : E, %s', e);
+  assert not e ? 'triage_decided_cards_today' and not e ? 'triage_due', format('n° 8 : E, %s', e);
 end;
 $$;
 
@@ -358,10 +351,10 @@ declare
 begin
   perform pg_temp.releve('8b');
   got := pg_temp.ecarts('8a', '8b');
-  assert got = '{"toutes": {"triage_decided_today": 1}, "E": {"triage_decided_today": 1}, "F": {}, "MS": {}}'::jsonb,
+  assert got = '{"toutes": {}, "E": {}, "F": {}, "MS": {}}'::jsonb,
     format('n° 8, visa : écarts %s', got);
   e := (select c from t_releves where etape = '8b' and portee = 'E');
-  assert (e ->> 'triage_decided_today')::int = 2 and (e ->> 'triage_decided_cards_today')::int = 1, format('n° 8 : E, %s', e);
+  assert not e ? 'triage_decided_today', format('n° 8 : E, %s', e);
   select x into v from jsonb_array_elements(public.project_overview(t, p_company => 'e5a35000-0000-4000-8000-000000000001', p_registre => true) -> 'visas_du_jour') x
   where x ->> 'liasse' = 'e5a35000-0000-4000-8000-000000000208';
   assert (v ->> 'concernes')::int = 1 and (v ->> 'restants')::int = 1 and (v ->> 'n')::int = 1, format('n° 8 : visa pour E : %s', v);
@@ -401,7 +394,7 @@ declare
 begin
   perform pg_temp.releve('8c');
   got := pg_temp.ecarts('8b', '8c');
-  assert got = '{"toutes": {"triage_decided_today": 300}, "E": {"triage_decided_today": 120}, "F": {}, "MS": {}}'::jsonb,
+  assert got = '{"toutes": {}, "E": {}, "F": {}, "MS": {}}'::jsonb,
     format('n° 8, visa de 300 : écarts %s', got);
   select x into v from jsonb_array_elements(public.project_overview(t, p_company => 'e5a35000-0000-4000-8000-000000000001', p_registre => true) -> 'visas_du_jour') x
   where x ->> 'liasse' = 'e5a35000-0000-4000-8000-000000000209';
@@ -429,8 +422,7 @@ declare
 begin
   perform pg_temp.releve('9');
   got := pg_temp.ecarts('8c', '9');
-  assert got = '{"toutes": {"ready_contacts": 1, "contacts_ready_clean": 1}, "E": {"ready_contacts": 1, "contacts_ready_clean": 1},
-    "F": {"ready_contacts": 1, "contacts_ready_clean": 1}, "MS": {}}'::jsonb, format('n° 9 : écarts %s', got);
+  assert got = '{"toutes": {"ready_contacts": 1, "contacts_ready_clean": 1}, "E": {"ready_contacts": 1, "contacts_ready_clean": 1}, "F": {"ready_contacts": 1, "contacts_ready_clean": 1}, "MS": {}}'::jsonb, format('n° 9 : écarts %s', got);
 end;
 $$;
 
@@ -496,7 +488,7 @@ declare
 begin
   perform pg_temp.releve('11a');
   got := pg_temp.ecarts('10', '11a');
-  assert got = '{"toutes": {"followups_to_validate": 1}, "E": {"followups_to_validate": 1}, "F": {"followups_to_validate": 1}, "MS": {}}'::jsonb,
+  assert got = '{"toutes": {}, "E": {}, "F": {}, "MS": {}}'::jsonb,
     format('n° 11, relance de l''envoi commun : écarts %s', got);
 end;
 $$;
@@ -513,7 +505,7 @@ declare
 begin
   perform pg_temp.releve('11b');
   got := pg_temp.ecarts('11a', '11b');
-  assert got = '{"toutes": {"followups_to_validate": 1}, "E": {"followups_to_validate": 1}, "F": {}, "MS": {}}'::jsonb,
+  assert got = '{"toutes": {}, "E": {}, "F": {}, "MS": {}}'::jsonb,
     format('n° 11, relance du devis de E : écarts %s', got);
 end;
 $$;
@@ -669,15 +661,15 @@ values ('e5a35000-0000-4000-8000-000000000316', 'e5a35000-0000-4000-8000-0000000
 do $$
 declare
   got jsonb;
-  d jsonb := '{"drafts_blocked": 1, "drafts_holes": 1, "drafts_with_holes": 1, "profile_holes": 1, "profile_holes_drafts": 1,
-    "companies_incomplete": 1, "companies_sheet_incomplete": 1}';
+  -- 20261117556000 : des trous et de la fiche, day_counts ne garde que la feuille des entreprises.
+  d jsonb := '{"companies_sheet_incomplete": 1}';
   e jsonb;
 begin
   perform pg_temp.releve('16');
   got := pg_temp.ecarts('15', '16');
   assert got = jsonb_build_object('toutes', d, 'E', d, 'F', '{}'::jsonb, 'MS', '{}'::jsonb), format('n° 16 : écarts %s', got);
   e := (select c from t_releves where etape = '16' and portee = 'E');
-  assert (e ->> 'profile_holes')::int = 1 and (e ->> 'profile_holes_drafts')::int = 1 and (e ->> 'companies_sheet_incomplete')::int = 1,
+  assert (e ->> 'companies_sheet_incomplete')::int = 1 and not e ? 'profile_holes',
     format('n° 16 : E, %s', e);
 end;
 $$;
@@ -698,7 +690,7 @@ declare
 begin
   perform pg_temp.releve('17');
   got := pg_temp.ecarts('16', '17');
-  assert got = '{"toutes": {"triage_missed_yesterday": 1}, "E": {"triage_missed_yesterday": 1}, "F": {}, "MS": {}}'::jsonb, format('n° 17 : écarts %s', got);
+  assert got = '{"toutes": {}, "E": {}, "F": {}, "MS": {}}'::jsonb, format('n° 17 : écarts %s', got);
 end;
 $$;
 
@@ -716,11 +708,11 @@ declare
   inactif jsonb;
   k text;
 begin
-  assert (actif ->> 'triage_decided_today')::int = 122 and (actif ->> 'triage_missed_yesterday')::int = 1 and (actif ->> 'companies_active')::int = 1,
+  assert not actif ? 'triage_decided_today' and not actif ? 'companies_active' and (actif ->> 'companies_sheet_incomplete')::int = 1,
     format('n° 18 : E active, %s', actif - 'toutes');
   update public.companies set is_active = false where id = 'e5a35000-0000-4000-8000-000000000001';
   inactif := public.day_counts(t, 'e5a35000-0000-4000-8000-000000000001');
-  assert (select count(*) from jsonb_object_keys(inactif)) = 45 and inactif -> 'toutes' = public.day_counts(t), 'n° 18 : 45 clés, toutes égal';
+  assert (select count(*) from jsonb_object_keys(inactif)) = 18 and inactif -> 'toutes' = public.day_counts(t), 'n° 18 : 18 clés, toutes égal';
   for k in select jsonb_object_keys(actif - 'toutes') loop
     if k like 'triage\_%' or k like 'companies\_%' then
       assert inactif ->> k = '0', format('n° 18 : inactive, %s = %s', k, inactif -> k);
@@ -728,7 +720,7 @@ begin
       assert inactif -> k = actif -> k, format('n° 18 : inactive, %s = %s au lieu de %s', k, inactif -> k, actif -> k);
     end if;
   end loop;
-  assert (inactif ->> 'drafts_blocked')::int = 1 and (inactif ->> 'documents_expiring')::int = 1 and (inactif ->> 'followups_to_validate')::int = 2
+  assert (inactif ->> 'documents_expiring')::int = 1
      -- 20261117440000 : « Signé » de E = 2 (son devis et son envoi gagné du n° 13, que le devis de F ne masque plus) : le nombre
      -- de ses gains du mois (won_month, 2).
      -- 20261117550000 : g_suivi = 0, la relance de l'envoi commun (n° 10) n'est plus un « suivi » : elle est dans « à relancer »
@@ -797,9 +789,9 @@ declare
   c jsonb := public.day_counts(t);
   cm jsonb := public.day_counts(t, 'c51ac66c-0f8a-44ec-8bf7-7813f5e5d631');
 begin
-  assert (select count(*) from jsonb_object_keys(c)) = 44 and not exists (select 1 from jsonb_each(c) e where e.value <> '0'::jsonb),
+  assert (select count(*) from jsonb_object_keys(c)) = 17 and not exists (select 1 from jsonb_each(c) e where e.value <> '0'::jsonb),
     format('n° 20 : non membre, day_counts(t) : %s', c);
-  assert (select count(*) from jsonb_object_keys(cm)) = 45
+  assert (select count(*) from jsonb_object_keys(cm)) = 18
      and not exists (select 1 from jsonb_each(cm - 'toutes') e where e.value <> '0'::jsonb)
      and not exists (select 1 from jsonb_each(cm -> 'toutes') e where e.value <> '0'::jsonb),
     format('n° 20 : non membre, day_counts(t, MS) : %s', cm);

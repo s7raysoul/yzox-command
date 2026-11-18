@@ -58,10 +58,8 @@ declare
   today date := (select today from t_ctx);
   c jsonb := public.day_counts(today);
 begin
-  raise notice 'Base réelle : trous % (draft_holes), drafts_holes %, drafts_with_holes %, profile_holes %, profile_holes_drafts %, triage_due %, triage_en_liasse %, triage_liasses %, liasses autre_metier % installateur % sans_contact %, drafts_letters_ready %, drafts_questions_ready %',
-    (select count(*) from public.draft_holes()), c -> 'drafts_holes', c -> 'drafts_with_holes', c -> 'profile_holes',
-    c -> 'profile_holes_drafts', c -> 'triage_due', c -> 'triage_en_liasse', c -> 'triage_liasses', c -> 'triage_liasse_autre_metier',
-    c -> 'triage_liasse_installateur', c -> 'triage_liasse_sans_contact', c -> 'drafts_letters_ready', c -> 'drafts_questions_ready';
+  raise notice 'Base réelle : trous % (draft_holes), drafts_letters_ready %, drafts_questions_ready %',
+    (select count(*) from public.draft_holes()), c -> 'drafts_letters_ready', c -> 'drafts_questions_ready';
 end;
 $$;
 
@@ -246,13 +244,8 @@ declare
   today date := (select today from t_ctx);
   c jsonb := public.day_counts(today);
 begin
-  assert (c ->> 'triage_en_liasse')::int
-    = (select count(*) filter (where due_today and liasse_regle in ('autre_metier', 'sans_contact')) from public.triage_classee), 'triage_en_liasse';
-  assert (c ->> 'triage_liasses')::int
-    = (select count(distinct liasse_regle) filter (where liasse_regle in ('autre_metier', 'sans_contact')) from public.triage_classee), 'triage_liasses';
-  assert (c ->> 'triage_liasse_installateur')::int
-    = (select count(*) filter (where liasse_regle = 'installateur') from public.triage_classee), 'triage_liasse_installateur';
-  assert (c ->> 'triage_liasse_autre_metier')::int + (c ->> 'triage_liasse_sans_contact')::int = (c ->> 'triage_en_liasse')::int, 'en_liasse = somme';
+  -- 20261117556000 : day_counts ne compte plus les liasses de l'ancien Tri (triage_*) ; la file reste lisible.
+  assert not exists (select 1 from jsonb_object_keys(c) k where k like 'triage\_%'), 'day_counts : plus de triage_*';
   assert (select count(*) from public.triage_classee) = (select count(*) from public.triage_candidates), 'même file';
   assert not exists (select 1 from public.triage_classee where liasse_regle is not null and not due_today), 'liasses du jour seulement';
 end;
@@ -301,27 +294,10 @@ declare
   c jsonb := public.day_counts(today);
 begin
   assert (select count(*) from public.draft_holes()) = (select coalesce(sum(holes), 0) from public.draft_readiness(today)), 'draft_holes = sum(holes)';
-  -- 20261116190000 : day_counts compte les passages qui empêchent le départ (holes_depart).
-  assert (c ->> 'drafts_holes')::int
-    = (select coalesce(sum(holes_depart), 0) from public.draft_readiness(today) where window_closed_on is null and not common_message), 'drafts_holes';
-  assert (c ->> 'drafts_with_holes')::int
-    = (select count(*) from public.draft_readiness(today) where holes_depart > 0 and window_closed_on is null and not common_message), 'drafts_with_holes';
+  -- 20261117556000 : day_counts ne compte plus les trous (drafts_holes, drafts_with_holes, profile_holes,
+  -- profile_holes_drafts) : draft_readiness et draft_holes les disent toujours.
+  assert not (c ?| array['drafts_holes', 'drafts_with_holes', 'profile_holes', 'profile_holes_drafts']), 'day_counts : plus de trous';
   assert not exists (select 1 from public.draft_readiness(today) where letter_ready and holes_depart > 0), 'jamais prête et à trous';
-  assert (c ->> 'profile_holes')::int = (
-    select count(*)
-    from public.draft_holes() h
-    join public.draft_readiness(today) r on r.draft_id = h.draft_id
-    join public.companies co on co.id = h.company_id
-    where r.window_closed_on is null and not r.common_message
-      and (
-        (h.champ_fiche = 'telephone' and coalesce(btrim(co.phone), '') = '')
-        or (h.champ_fiche = 'email' and coalesce(btrim(co.email), '') = '')
-        or (h.champ_fiche = 'localite' and coalesce(btrim(co.base_locality), '') = '')
-        or (h.champ_fiche = 'signataire' and coalesce(btrim(co.signatory_name), '') = '')
-        or (h.champ_fiche = 'signature' and coalesce(btrim(co.signatory_name), '') = '' and coalesce(btrim(co.signature), '') = '')
-      )
-  ), 'profile_holes';
-  assert (c ->> 'profile_holes_drafts')::int <= (c ->> 'drafts_with_holes')::int, 'profile_holes_drafts parmi les lettres trouées';
   assert not exists (select 1 from public.draft_holes() where champ in ('internal_notes', 'missing_info', 'follow_up')), 'aucun trou de note interne';
   assert not exists (
     select 1 from public.draft_holes() h join public.offer_drafts d on d.id = h.draft_id
@@ -336,9 +312,22 @@ end;
 $$;
 
 -- Trous de fiche quand la feuille se remplit (…0322 : téléphone et localité, dans une phrase qui parle de l'entreprise,
--- 20261116150000). En partie remplie, la localité reste un trou ;
--- remplie (téléphone, e-mail, localité, signataire), day_counts ne relit plus les lettres de l'entreprise. profile_holes reste
--- égal à sa définition par draft_holes().
+-- 20261116150000). En partie remplie, la localité reste un trou ; remplie (téléphone, e-mail, localité, signataire), plus
+-- aucun. 20261117556000 : day_counts ne les compte plus ; la règle est lue par draft_holes() (champ_fiche).
+create function pg_temp.trous_de_fiche(p_today date) returns integer language sql as $f$
+  select count(*)::int
+  from public.draft_holes() h
+  join public.draft_readiness(p_today) r on r.draft_id = h.draft_id
+  join public.companies co on co.id = h.company_id
+  where r.window_closed_on is null and not r.common_message
+    and (
+      (h.champ_fiche = 'telephone' and coalesce(btrim(co.phone), '') = '')
+      or (h.champ_fiche = 'email' and coalesce(btrim(co.email), '') = '')
+      or (h.champ_fiche = 'localite' and coalesce(btrim(co.base_locality), '') = '')
+      or (h.champ_fiche = 'signataire' and coalesce(btrim(co.signatory_name), '') = '')
+      or (h.champ_fiche = 'signature' and coalesce(btrim(co.signatory_name), '') = '' and coalesce(btrim(co.signature), '') = '')
+    );
+$f$;
 do $$
 declare
   today date := (select today from t_ctx);
@@ -348,28 +337,14 @@ begin
   update public.offer_drafts
   set content = '{"email_subject": "Objet", "email_body": "Texte complet", "cover_letter": "Vous pouvez nous joindre au [à compléter : téléphone], nous sommes basés à [à compléter : localité]"}'
   where id = 'e5a30000-0000-4000-8000-000000000322';
-  avant := (public.day_counts(today) ->> 'profile_holes')::int;
+  avant := pg_temp.trous_de_fiche(today);
   update public.companies set phone = '021 000 00 00', email = 'essai@exemple.local', signatory_name = 'Essai Signataire'
   where id = 'e5a30000-0000-4000-8000-000000000001';
-  apres := (public.day_counts(today) ->> 'profile_holes')::int;
+  apres := pg_temp.trous_de_fiche(today);
   assert apres = avant - 1, format('feuille en partie remplie : %s trous de fiche au lieu de %s', apres, avant - 1);
   update public.companies set base_locality = 'Essaiville' where id = 'e5a30000-0000-4000-8000-000000000001';
-  apres := (public.day_counts(today) ->> 'profile_holes')::int;
+  apres := pg_temp.trous_de_fiche(today);
   assert apres = avant - 2, format('feuille remplie : %s trous de fiche au lieu de %s', apres, avant - 2);
-  assert apres = (
-    select count(*)
-    from public.draft_holes() h
-    join public.draft_readiness(today) r on r.draft_id = h.draft_id
-    join public.companies co on co.id = h.company_id
-    where r.window_closed_on is null and not r.common_message
-      and (
-        (h.champ_fiche = 'telephone' and coalesce(btrim(co.phone), '') = '')
-        or (h.champ_fiche = 'email' and coalesce(btrim(co.email), '') = '')
-        or (h.champ_fiche = 'localite' and coalesce(btrim(co.base_locality), '') = '')
-        or (h.champ_fiche = 'signataire' and coalesce(btrim(co.signatory_name), '') = '')
-        or (h.champ_fiche = 'signature' and coalesce(btrim(co.signatory_name), '') = '' and coalesce(btrim(co.signature), '') = '')
-      )
-  ), 'feuille remplie : profile_holes = définition par draft_holes()';
   update public.companies set phone = null, email = null, base_locality = null, signatory_name = null
   where id = 'e5a30000-0000-4000-8000-000000000001';
   update public.offer_drafts
@@ -427,7 +402,7 @@ end;
 $$;
 
 -- =====================================================================================================================
--- 8. day_counts : 42 clés, les 25 de v3.3 recalculées, message commun troué
+-- 8. day_counts : les 17 clés que la v4 lit (20261117556000), recalculées ; message commun troué
 
 create temp table t_counts on commit drop as select public.day_counts(c.today) as counts from t_ctx c;
 
@@ -440,32 +415,15 @@ declare
   cle text;
 begin
   assert (select array_agg(k order by k) from jsonb_object_keys(c) k) = array[
-    'companies_active', 'companies_incomplete', 'companies_sheet_incomplete', 'contacts_holes', 'contacts_ready_clean', 'contacts_with_holes',
-    'documents_expiring', 'done_contacts_sent', 'done_followups_sent', 'done_quotes_sent', 'drafts_blocked', 'drafts_holes',
-    'drafts_letters_ready', 'drafts_questions_ready', 'drafts_sendable', 'drafts_with_holes', 'followups_to_validate', 'g_client',
-    'g_devis_pret', 'g_offre_gardee', 'g_part_non_envoyee', 'g_rappel_devis', 'g_relu', 'g_sans_suite', 'g_signe', 'g_suivi', 'letters_to_post', 'lettres_a_relancer',
-    'profile_holes', 'profile_holes_drafts', 'ready_contacts', 'triage_closing_2d', 'triage_closing_today', 'triage_decided_cards_today',
-    'triage_decided_today', 'triage_due', 'triage_en_liasse', 'triage_liasse_autre_metier', 'triage_liasse_installateur',
-    'triage_liasse_sans_contact', 'triage_liasses', 'triage_missed_yesterday', 'triage_reachable', 'triage_reserve'
+    'companies_sheet_incomplete', 'contacts_ready_clean', 'documents_expiring', 'drafts_letters_ready', 'drafts_questions_ready',
+    'g_client', 'g_devis_pret', 'g_offre_gardee', 'g_part_non_envoyee', 'g_rappel_devis', 'g_relu', 'g_sans_suite', 'g_signe', 'g_suivi',
+    'letters_to_post', 'lettres_a_relancer', 'ready_contacts'
   ], format('day_counts : clés %s', (select array_agg(k order by k) from jsonb_object_keys(c) k));
 
-  -- Les 25 clés de v3.3, chacune selon sa définition de v3.3.
+  -- Les clés de v3.3 qui restent, chacune selon sa définition de v3.3.
   expected := jsonb_build_object(
-    'triage_due', (select count(*) filter (where t.due_today) from public.triage_candidates t),
-    'triage_reserve', (select count(*) filter (where not t.due_today) from public.triage_candidates t),
-    'triage_closing_2d', (select count(*) filter (where t.due_today and t.window_end between today and today + 2) from public.triage_candidates t),
-    'triage_reachable', (select count(*) filter (where t.due_today and (t.has_email or t.has_phone or t.has_architect_address or t.has_applicant_address))
-      from public.triage_candidates t),
-    'triage_decided_today', (select count(*) from public.project_triage pt where pt.decided_at >= m),
-    'triage_missed_yesterday', public.triage_missed(today - 1, today - 1),
     'ready_contacts', (select count(*) from public.project_contacts pc where pc.status in ('pret', 'a_imprimer')),
     'letters_to_post', (select count(*) from public.project_contacts pc where pc.status = 'a_imprimer'),
-    'drafts_sendable', (select count(*) from public.draft_readiness(today) r where r.sendable),
-    'drafts_blocked', (select count(*) from public.draft_readiness(today) r where not r.sendable),
-    'followups_to_validate', (select count(*) from public.follow_ups f where f.status = 'a_valider'),
-    'companies_active', (select count(*) from public.companies co where co.is_active),
-    'companies_incomplete', (select count(*) from public.companies co where co.is_active
-      and (coalesce(trim(co.signatory_name), '') = '' or coalesce(trim(co.phone), '') = '' or coalesce(trim(co.email), '') = '')),
     'documents_expiring', (select count(*) from public.company_documents d where d.expires_on <= today + 30
       and (d.doc_type = 'autre' or not exists (select 1 from public.company_documents n
         where n.company_id = d.company_id and n.doc_type = d.doc_type and n.expires_on > d.expires_on))),
@@ -478,10 +436,7 @@ begin
     'g_rappel_devis', (select count(*) from public.day_gestures(today) g where g.kind = 'rappel_devis'),
     'g_part_non_envoyee', (select count(*) from public.day_gestures(today) g where g.kind = 'part_non_envoyee'),
     'g_devis_pret', (select count(*) from public.day_gestures(today) g where g.kind = 'devis_pret'),
-    'g_offre_gardee', (select count(*) from public.day_gestures(today) g where g.kind = 'offre_gardee'),
-    'done_contacts_sent', (select count(*) from public.project_contacts pc where pc.status = 'envoye' and pc.sent_at >= m),
-    'done_quotes_sent', (select count(*) from public.quotes q where q.sent_at >= m),
-    'done_followups_sent', (select count(*) from public.follow_ups f where f.sent_at >= m)
+    'g_offre_gardee', (select count(*) from public.day_gestures(today) g where g.kind = 'offre_gardee')
   );
   for cle in select jsonb_object_keys(expected) loop
     assert c -> cle = expected -> cle, format('day_counts.%s : %s au lieu de %s (définition de v3.3)', cle, c -> cle, expected -> cle);
@@ -489,9 +444,6 @@ begin
 
   assert (c ->> 'drafts_letters_ready')::int + (c ->> 'drafts_questions_ready')::int
     = (select count(*) from public.draft_readiness(today) where letter_ready or questions_ready), 'lettres prêtes + questions prêtes';
-  assert (c ->> 'triage_decided_cards_today')::int <= (c ->> 'triage_decided_today')::int, 'cartes du jour parmi les décisions du jour';
-  assert (c ->> 'triage_closing_today')::int
-    = (select count(*) from public.triage_candidates t where t.due_today and t.window_end = today), 'triage_closing_today';
   assert (c ->> 'companies_sheet_incomplete')::int = (select count(*) from public.companies co where co.is_active
     and (coalesce(trim(co.signatory_name), '') = '' or coalesce(trim(co.phone), '') = '' or coalesce(trim(co.email), '') = ''
       or coalesce(trim(co.base_locality), '') = '')), 'companies_sheet_incomplete';
@@ -512,8 +464,8 @@ declare
 begin
   assert (after ->> 'ready_contacts')::int - (before ->> 'ready_contacts')::int = 1, 'ready_contacts +1';
   assert (after ->> 'contacts_ready_clean')::int - (before ->> 'contacts_ready_clean')::int = 0, 'contacts_ready_clean +0';
-  assert (after ->> 'contacts_holes')::int - (before ->> 'contacts_holes')::int = 1, 'contacts_holes +1';
-  assert (after ->> 'contacts_with_holes')::int - (before ->> 'contacts_with_holes')::int = 1, 'contacts_with_holes +1';
+  -- 20261117556000 : day_counts ne compte plus les trous des messages communs (contacts_holes, contacts_with_holes).
+  assert not (after ?| array['contacts_holes', 'contacts_with_holes']), 'day_counts : plus de trous de messages communs';
 end;
 $$;
 

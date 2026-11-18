@@ -150,8 +150,9 @@ begin
        and (c -> 'toutes' ->> ('g_' || k))::int = (public.day_counts(p) ->> ('g_' || k))::int
        and (c ->> ('g_' || k))::int = (select count(*) from public.day_gestures(p, a) g where g.kind = k), format('%s : %s', qui, k);
   end loop;
-  assert (select count(*) from jsonb_object_keys(public.day_counts(p))) = 44 and (select count(*) from jsonb_object_keys(c)) = 45,
-    qui || ' : 44 clés, 45 avec une entreprise';
+  -- 20261117556000 : day_counts ne rend plus que les 17 clés que la v4 lit (18 avec « toutes »).
+  assert (select count(*) from jsonb_object_keys(public.day_counts(p))) = 17 and (select count(*) from jsonb_object_keys(c)) = 18,
+    qui || ' : 17 clés, 18 avec une entreprise';
 end;
 $f$;
 create function pg_temp.rail(p_ent uuid) returns text language sql stable as $f$
