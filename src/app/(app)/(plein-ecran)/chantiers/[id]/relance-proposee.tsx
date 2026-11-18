@@ -223,7 +223,11 @@ export function RelanceProposee({ draftId, relance: r, className = "mx-3 mt-3 lg
 
   return (
     <Carte titre="La relance proposée" className={className}>
-      <p className="px-[18px] text-second text-encre-2">{[r.le ? `Prévue le ${r.le}` : null, r.destinataire ? `À ${r.destinataire}` : null].filter(Boolean).join(" · ")}</p>
+      {/* La date, puis le destinataire sur sa ligne : « À » ne reste plus seul en bout de ligne, loin de l'adresse. */}
+      <p className="px-[18px] text-second text-encre-2">
+        {r.le && <span className="block">{`Prévue le ${r.le}`}</span>}
+        {r.destinataire && <span className="block [overflow-wrap:anywhere]">{`À ${r.destinataire}`}</span>}
+      </p>
       {corriger ? (
         <div className="flex flex-col gap-3 px-3.5 pt-2.5 pb-3.5">
           {/* Les champs du kit, avec les mots de la relance d'un devis (relance-vue.tsx) : Destinataire, Objet, Texte de la relance. */}
