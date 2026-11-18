@@ -7,7 +7,8 @@ import { signePourLaRelance } from "@/quotes/garde-envoi";
 import { canRemindAcceptLink } from "@/quotes/follow-up-link";
 import { GRANTED_DECISIONS, refreshVaudDecisions } from "./camac";
 import { suiviTermine } from "./send";
-import { FOLLOWUP_DAYS, FOLLOWUP_VIEWED_DAYS, MAX_PER_RUN, type FollowUpReason } from "./config";
+import { MAX_PER_RUN, type FollowUpReason } from "./config";
+import { relanceDue } from "./relance-due";
 import { writeFollowUp, writeQuoteFollowUp } from "./write";
 
 type Admin = SupabaseClient<Database>;
@@ -38,14 +39,13 @@ export function repriseDemandee(relances: readonly RelanceLue[], relanceLe: stri
 }
 
 /** Envois qui appellent une relance pour ce motif, du plus récent au plus ancien (identifiants seulement). */
-export async function candidateIds(admin: Admin, reason: FollowUpReason): Promise<Candidate[]> {
-  const since = new Date(Date.now() - FOLLOWUP_DAYS * 86_400_000).toISOString();
+export async function candidateIds(admin: Admin, reason: FollowUpReason, maintenant = Date.now()): Promise<Candidate[]> {
   const ids: string[] = [];
   const lus = new Map<string, { outcome: string | null; project_id: string; company_id: string; next_action_on: string | null }>();
   for (let from = 0; ; from += 1000) {
     let query = admin
       .from("offer_drafts")
-      .select("id, send_error, outcome, project_id, company_id, next_action_on, projects!inner(source, decision)")
+      .select("id, send_error, outcome, project_id, company_id, next_action_on, sent_at, projects!inner(source, decision)")
       .eq("status", "envoye")
       // Message commun : seule la ligne de l'entreprise signataire est relancée ; un courrier ou un appel n'a pas d'e-mail.
       .eq("group_member", false)
@@ -56,7 +56,7 @@ export async function candidateIds(admin: Admin, reason: FollowUpReason): Promis
       .or("sent_via.is.null,sent_via.neq.courrier");
     query =
       reason === "sans_reponse"
-        ? query.eq("kind", "prise_de_contact").lt("sent_at", since).or("outcome.is.null,outcome.eq.en_attente")
+        ? query.eq("kind", "prise_de_contact").or("outcome.is.null,outcome.eq.en_attente")
         : query
             .eq("projects.source", "vd_camac")
             .in("projects.decision", [...GRANTED_DECISIONS])
@@ -68,6 +68,8 @@ export async function candidateIds(admin: Admin, reason: FollowUpReason): Promis
     if (error) throw new Error(error.message);
     // Une offre réservée dont l'envoi n'a jamais été confirmé (src/offers/texte-envoi.ts) n'est pas relancée.
     for (const d of sansEnvoiEnSuspens(data ?? [])) {
+      // « Sans réponse » : seulement quand la date de relance est arrivée (ou, sans date, dix jours après l'envoi : relanceDue).
+      if (reason === "sans_reponse" && !relanceDue(d, maintenant)) continue;
       ids.push(d.id);
       lus.set(d.id, d);
     }
@@ -85,7 +87,7 @@ export async function candidateIds(admin: Admin, reason: FollowUpReason): Promis
     if (error) throw new Error(error.message);
     for (const f of data ?? []) if (f.draft_id) relancesDe.set(f.draft_id, [...(relancesDe.get(f.draft_id) ?? []), f]);
   }
-  const aujourdhui = todayZurich();
+  const aujourdhui = todayZurich(new Date(maintenant));
   const done = new Set<string>();
   const reprises = new Map<string, string>();
   for (const id of ids) {
@@ -108,20 +110,18 @@ export async function candidateIds(admin: Admin, reason: FollowUpReason): Promis
 }
 
 /**
- * Devis sur plans envoyés par e-mail, toujours en attente de réponse depuis FOLLOWUP_DAYS jours, sans relance ; depuis
- * FOLLOWUP_VIEWED_DAYS jours seulement si le client l'a consulté en ligne depuis l'envoi sans l'accepter.
+ * Devis sur plans envoyés par e-mail, toujours en attente de réponse, sans relance, dont la date de relance est arrivée (celle
+ * que la page du devis montre) ; sans date, l'ancienne règle : FOLLOWUP_DAYS jours après l'envoi, FOLLOWUP_VIEWED_DAYS si le
+ * client l'a consulté en ligne depuis l'envoi sans l'accepter (relanceDue).
  */
-export async function quoteCandidates(admin: Admin): Promise<Candidate[]> {
-  const now = Date.now();
-  const since = now - FOLLOWUP_DAYS * 86_400_000;
-  const viewedSince = new Date(now - FOLLOWUP_VIEWED_DAYS * 86_400_000).toISOString();
+export async function quoteCandidates(admin: Admin, maintenant = Date.now()): Promise<Candidate[]> {
   const ids: string[] = [];
   for (let from = 0; ; from += 1000) {
     const { data, error } = await admin
       .from("quotes")
-      .select("id, sent_at, last_viewed_at, version, sent_version, accepted_at, accepted_version, signed_on_paper_on")
+      .select("id, sent_at, last_viewed_at, next_action_on, version, sent_version, accepted_at, accepted_version, signed_on_paper_on")
       .eq("outcome", "devis")
-      .lt("sent_at", viewedSince)
+      .not("sent_at", "is", null)
       .is("replied_at", null)
       .not("sent_to", "is", null)
       .order("sent_at", { ascending: false })
@@ -133,8 +133,7 @@ export async function quoteCandidates(admin: Admin): Promise<Candidate[]> {
       if (q.sent_version !== q.version) continue;
       // Signé (en ligne ou sur papier), même resté « Devis envoyé » dans le suivi : jamais de relance.
       if (signePourLaRelance(q)) continue;
-      const sentAt = Date.parse(q.sent_at!);
-      if (sentAt < since || (q.last_viewed_at !== null && Date.parse(q.last_viewed_at) >= sentAt)) ids.push(q.id);
+      if (relanceDue(q, maintenant, { consulteLe: q.last_viewed_at })) ids.push(q.id);
     }
     if (!data || data.length < 1000) break;
   }
@@ -153,7 +152,7 @@ export async function quoteCandidates(admin: Admin): Promise<Candidate[]> {
   }
   const neuves = ids.filter((id) => !done.has(id)).map((quoteId) => ({ reason: "sans_reponse" as const, quoteId }));
   // Une relance écartée met le devis dans `done` : il n'est jamais à la fois neuf et repris.
-  return [...neuves, ...(await quoteReprises(admin))];
+  return [...neuves, ...(await quoteReprises(admin, maintenant))];
 }
 
 /**
@@ -161,8 +160,8 @@ export async function quoteCandidates(admin: Admin): Promise<Candidate[]> {
  * en attente de réponse (envoyé par e-mail, dans sa dernière version, ni signé ni répondu). La relance écartée la plus récente
  * est reprise (« sans réponse » ou « à la demande »).
  */
-async function quoteReprises(admin: Admin): Promise<Candidate[]> {
-  const aujourdhui = todayZurich();
+async function quoteReprises(admin: Admin, maintenant = Date.now()): Promise<Candidate[]> {
+  const aujourdhui = todayZurich(new Date(maintenant));
   const { data, error } = await admin
     .from("quotes")
     .select("id, next_action_on, version, sent_version, accepted_at, accepted_version, signed_on_paper_on")

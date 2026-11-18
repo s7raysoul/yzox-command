@@ -50,6 +50,9 @@ const envoi = (id: string, extra: Ligne = {}): Ligne => ({
   outcome: null,
   channel: null,
   sent_via: null,
+  // Envoyée il y a longtemps, sans date de relance : l'ancienne règle (dix jours après l'envoi) la rend due.
+  sent_at: "2026-10-01T09:00:00Z",
+  next_action_on: null,
   ...extra,
 });
 
