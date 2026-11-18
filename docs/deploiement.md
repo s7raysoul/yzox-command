@@ -913,7 +913,7 @@ Ensuite : la vidéo de présentation de l'application (plan, point 2.8), seuleme
 
 #### F. Le ménage
 
-**Le ménage du code est fini** (étapes 1 à 9 de `Yzox-Command-maquettes/lot-8-menage/inventaire-3.md`, dans `6d5bcce0`). **Reste la migration de ménage de la base**, pas encore écrite, qui part **en dernier, après le code de la v4, et seulement avec le « mets en ligne »**.
+**Le ménage est fini** : le code (étapes 1 à 9 de `Yzox-Command-maquettes/lot-8-menage/inventaire-3.md`) et la base (`20261117560000_menage_ancien_tri`, ci-dessous), dans `1196d075`. La migration de ménage part **en dernier, après le code de la v4, et seulement avec le « mets en ligne »**.
 
 **Ce qui est parti** :
 - les anciens écrans : chaque ancienne adresse est devenue une page qui ne fait que renvoyer au nouvel écran, **après le filtre d'entrée** (`src/proxy.ts`), selon les règles de `src/lib/renvois.ts` : `/tri`, `/tri/courrier`, `/a-valider`, `/suivi`, `/projets`, `/projets/{id}`, `/projets/{id}/offre/{entreprise}`, `/gagne/devis/{id}`, `/gagne/envoi/{id}`, `/entreprises/{id}/devis`, `/entreprises/{id}/devis/{devis}`, `/devis/nouveau`, `/entreprises/feuille` (où chacune mène : C1 point 6.8). Une ancienne adresse mène toujours quelque part, même avec un identifiant inconnu ou abîmé (jamais une erreur) : les e-mails du matin déjà envoyés, les alertes reçues et le calendrier abonné en ont ;
@@ -922,18 +922,21 @@ Ensuite : la vidéo de présentation de l'application (plan, point 2.8), seuleme
 
 **Ce qui reste exprès** : **la lettre commune**, `/projets/{id}/contact`, et son écran. La nouvelle interface n'en a pas ; la seule en production est celle d'**Ormont-Dessus** (VD), « prête » depuis le 06.11.2026, que **le patron traite lui-même avant la bascule** (A2 point 2, A3 point 1). **À lui rappeler au « mets en ligne ».** Une fois traitée, plus aucun message commun ne reste ouvert (A5 point 4) ; l'écran pourra devenir un renvoi vers la page du chantier dans une version suivante.
 
-**La migration de ménage de la base** (à écrire ; sa place : B4 point 5, la ligne 0 de D) :
-- **Ce qu'elle fera** : retirer `decide_liasse`, `tri_gestes_du_jour`, `undo_liasse`, `tri_visas_du_jour`, `tri_mettre_de_cote` et la vue `triage_classee` ; fermer les écritures directes sur `project_triage` et `triage_visas` (seules les fonctions du Tri y écrivent) ; aucune donnée supprimée.
-- **Son ordre** : la seule migration qui part **après** la publication du code de la v4, une fois C1 bon : la v3.5.1 appelle `decide_liasse` et `undo_liasse` et écrit `project_triage` directement ; la faire passer avant casserait l'ancien code encore en ligne pendant la bascule. Si elle n'est pas prête, elle part dans une mise à jour suivante (rien ne l'attend).
-- **Avant de l'écrire, et de nouveau avant de l'appliquer** : plus aucun appel dans le code. Commande (on attend seulement des commentaires, et rien dans `src/lib/database.types.ts`, régénéré après elle) :
+**La migration de ménage de la base : `20261117560000_menage_ancien_tri`** (note `20261117560000-note_deploiement.md`, script `docs/defaire/20261117560000_menage_ancien_tri.sql`) :
+- **Ce qu'elle fait** : retire `decide_liasse(text, uuid[], date)`, `undo_liasse(uuid)`, `tri_visas_du_jour(date, uuid)`, `tri_mettre_de_cote(text, uuid[], uuid[])` et la vue `tri_par_entreprise` ; ferme les écritures directes dans `project_triage` et `triage_visas` (politiques d'insertion, de modification et de suppression retirées ; `insert`, `update`, `delete`, `truncate` retirés à l'équipe et à la clé de service, tous les droits à `anon`). **La lecture reste**, et les fonctions du Tri qui tiennent ces tables écrivent toujours (droits de leur propriétaire). Aucune ligne ni colonne supprimée (production, 18.11.2026 : `project_triage` 2 lignes, `triage_visas` 0). Si une fonction ou une vue de la base appelle encore un objet qui part, elle s'arrête : « Ménage de l'ancien Tri impossible : … Rien n'a changé. ».
+- **Ce qui reste de l'ancien Tri, encore lu par la v4** : `tri_gestes_du_jour` (les décisions du jour de l'accueil), les vues `triage_classee` et `triage_candidates` (lues par `day_counts`, `draft_readiness`, `project_overview`), les déclencheurs du résumé (`project_triage_recopie`, `project_triage_verrou`, `project_triage_sort_du_visa`).
+- **Son ordre** : la dernière, la seule **après** la publication du code de la v4 et C1 (B4 point 5), seulement avec le « mets en ligne » : la v3.5.1 appelle `decide_liasse` et `undo_liasse` et écrit `project_triage` directement. Sans elle, la v4 marche : au moindre doute, elle attend une mise à jour suivante.
+- **Juste avant de l'appliquer, la preuve que le code en ligne n'appelle plus rien**, sur le commit exactement servi par Netlify (`<commit>`, fonctions comprises ; on attend : aucune ligne aux deux premières, aucune erreur à la troisième) :
 
   ```bash
-  git grep -n -E "decide_liasse|tri_gestes_du_jour|undo_liasse|tri_visas_du_jour|tri_mettre_de_cote|triage_classee" -- src netlify scripts
-  git grep -n -A3 -E "from\(\"(project_triage|triage_visas)\"\)" -- src netlify scripts | grep -E "\.(insert|upsert|update|delete)\("
+  git grep -nE '(rpc|from)\(\s*"(decide_liasse|undo_liasse|tri_visas_du_jour|tri_mettre_de_cote|tri_par_entreprise)"' <commit> -- src netlify scripts
+  git grep -nE '^\s*"(decide_liasse|undo_liasse|tri_visas_du_jour|tri_mettre_de_cote|tri_par_entreprise)",?\s*$' <commit> -- src netlify scripts ':!src/lib/database.types.ts'
+  git grep -nE -A3 'from\(\s*"(project_triage|triage_visas)"\s*\)' <commit> -- src netlify scripts | grep -E '\.(insert|update|upsert|delete)\('
   ```
 
-  **Le 18.11.2026, sur `6d5bcce0`** : `tri_gestes_du_jour` est encore appelée par `src/triage/gestes-du-jour.ts`, que lit `src/today/plan.ts` (les décisions du jour de l'accueil) : la migration ne peut pas la retirer tant que ce compte n'a pas un remplaçant. Les autres noms n'apparaissent plus que dans des commentaires et des tests ; aucune écriture directe sur `project_triage` ni `triage_visas` (seulement des lectures). La deuxième commande, essayée sur `main`, trouve bien les écritures de la v3.5.1 (`tri/actions.ts`, `projets/[id]/contact/actions.ts`) : elle sait les voir.
-- **À compléter** : son nom (après `20261117540000`), sa note, son script pour défaire (le premier de D, avec le code de la v4 encore en ligne), ses contrôles (les fonctions absentes, `insert`/`update`/`delete` refusés à `authenticated` sur les deux tables, les tests SQL qui les citent adaptés).
+  Puis `pnpm typecheck` sur ce commit : ses types (`src/lib/database.types.ts`) sont déjà ceux d'après la migration (les cinq objets n'y sont plus), donc un appel oublié ne passerait pas. **Le 18.11.2026, sur `1196d075`** : les trois recherches ne rendent rien ; les types n'ont plus aucun des cinq noms. (La note essaie aussi la preuve avec les types de la branche `menage-base` : elle échoue bien quand on y ôte `tri_gestes_du_jour`, qui est encore appelée.)
+- **Ses contrôles** (SQL Editor, lecture seule) : `select to_regprocedure('public.decide_liasse(text, uuid[], date)'), to_regclass('public.tri_par_entreprise');` → deux `null` ; `select count(*) from public.project_triage;` → le même nombre qu'avant ; `select has_table_privilege('authenticated', 'public.project_triage', 'insert');` → `false`.
+- **La défaire** : son script, en premier (D, ligne 1), seulement si le code v3.5.1 revient ; il remet tout exactement comme avant. Rien n'est perdu.
 
 #### G. Seulement le jour venu (ce qui ne se vérifie ni en local ni sans Netlify ou la production)
 
