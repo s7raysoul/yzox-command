@@ -7,8 +7,9 @@
 // La file ne se bloque jamais : la place est rendue quand la réponse arrive, quand l'appel échoue ou lève, quand il est annulé
 // (pendant l'attente comme pendant l'appel), et d'office après PLACE_MAX_MS si la réponse ne vient pas.
 //
-// Deux rangs d'attente : les lectures de l'écran passent dans l'ordre où elles sont demandées ; les lectures « en dernier »
-// (la pastille de l'icône, « Aussi à faire ») passent quand plus rien d'autre n'attend. Une lecture partie n'est jamais coupée.
+// Trois rangs d'attente : un geste de l'utilisateur (une écriture) passe devant toutes les lectures qui attendent ; les lectures
+// de l'écran passent dans l'ordre où elles sont demandées ; les lectures « en dernier » (la pastille de l'icône, « Aussi à
+// faire ») passent quand plus rien d'autre n'attend. Une lecture partie n'est jamais coupée.
 
 import { AsyncLocalStorage } from "node:async_hooks";
 
@@ -27,8 +28,8 @@ export const PLACE_MAX_MS = 20_000;
  */
 export const ATTENTE_EN_DERNIER_MS = 300;
 
-/** Les rangs d'attente : les lectures de l'écran, puis les lectures « en dernier ». */
-export const RANG = { lecture: 0, enDernier: 1 } as const;
+/** Les rangs d'attente : un geste d'abord, puis les lectures de l'écran, puis les lectures « en dernier ». */
+export const RANG = { geste: 0, lecture: 1, enDernier: 2 } as const;
 export type Rang = (typeof RANG)[keyof typeof RANG];
 
 export type FileDeLectures = {
@@ -49,7 +50,7 @@ export function creerFile({
 }: { aLaFois?: number; placeMaxMs?: number; attenteEnDernierMs?: number } = {}): FileDeLectures {
   const places = Math.max(1, Math.floor(aLaFois));
   let enCours = 0;
-  const attentes: Array<Array<() => void>> = [[], []];
+  const attentes: Array<Array<() => void>> = [[], [], []];
 
   // « En dernier » : jamais lancée à la seconde où la place se libère. La page qui vient de recevoir sa première lecture
   // demande les suivantes un instant plus tard ; elles doivent passer devant la pastille. Une lecture « en dernier » attend
@@ -59,9 +60,10 @@ export function creerFile({
 
   const suivante = () => {
     while (enCours < places) {
-      const lecture = attentes[RANG.lecture].shift();
-      if (lecture) {
-        lecture();
+      // Un geste d'abord, puis une lecture de l'écran.
+      const pressee = attentes[RANG.geste].shift() ?? attentes[RANG.lecture].shift();
+      if (pressee) {
+        pressee();
         continue;
       }
       const dernieres = attentes[RANG.enDernier];
@@ -147,6 +149,50 @@ export function estUnAppelDeFonction(input: RequestInfo | URL): boolean {
   return adresse.includes("/rest/v1/rpc/");
 }
 
+/** Le nom de la fonction appelée (« chantiers_page ») ; null si l'adresse n'est pas un appel de fonction. */
+export function nomDeLaFonction(input: RequestInfo | URL): string | null {
+  const adresse = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+  return /\/rest\/v1\/rpc\/([A-Za-z0-9_]+)/.exec(adresse)?.[1] ?? null;
+}
+
+/**
+ * Les fonctions de la base qui ne font que lire (déclarées STABLE ou IMMUTABLE dans la base : elles ne peuvent rien écrire ;
+ * relevé du 18.11.2026 sur les fonctions que l'application appelle). Toute autre fonction est tenue pour un geste (une
+ * écriture) et passe devant les lectures qui attendent : une fonction nouvelle n'a pas besoin d'être ajoutée ici pour que les
+ * gestes restent vifs ; une lecture oubliée ici passerait seulement plus tôt que les autres, toujours une à la fois.
+ */
+export const FONCTIONS_QUI_LISENT: ReadonlySet<string> = new Set([
+  "attestations_a_renouveler",
+  "attestations_de",
+  "attestations_demandees",
+  "chantiers_chiffres",
+  "chantiers_page",
+  "chiffrage_delai",
+  "collecte_du_matin",
+  "day_counts",
+  "day_gestures",
+  "day_stakes",
+  "dossier_series_a_nettoyer",
+  "dossier_series_orphelins",
+  "draft_holes",
+  "draft_readiness",
+  "lettres_et_offres",
+  "lettres_et_offres_comptes",
+  "map_points",
+  "outcome_stats",
+  "outcome_top",
+  "place_nearby",
+  "project_overview",
+  "recherche_generale",
+  "relance_postale_trous",
+  "search_communes",
+  "tour_du_jour",
+  "tri_compter_sous_note",
+  "tri_decision_de",
+  "tri_ecarts_en_bloc",
+  "won_wall",
+]);
+
 const CLE_RANG = Symbol.for("file-des-lectures-lourdes.rang");
 
 /** Le rang demandé par le code en cours (enDernier), le même partout dans un processus. */
@@ -163,6 +209,15 @@ export function enDernier<T>(f: () => T): T {
   return rangEnCours().run(RANG.enDernier, f);
 }
 
+/**
+ * Le rang d'un appel : un geste (toute fonction qui peut écrire) d'abord, même demandé au milieu de lectures « en dernier » ;
+ * une lecture à son tour, ou en dernier si le code qui la lance l'a demandé (enDernier).
+ */
+export function rangDeLAppel(nom: string | null): Rang {
+  if (nom === null || !FONCTIONS_QUI_LISENT.has(nom)) return RANG.geste;
+  return rangEnCours().getStore() ?? RANG.lecture;
+}
+
 type Fetch = typeof fetch;
 
 /** Un fetch qui fait passer les appels de fonctions de la base par la file, et laisse passer tout le reste tel quel. */
@@ -170,7 +225,7 @@ export function fetchParLaFile(file: FileDeLectures, base: Fetch = (input, init)
   return (input, init) => {
     if (!estUnAppelDeFonction(input)) return base(input, init);
     const signal = init?.signal ?? (typeof input === "object" && "signal" in input ? input.signal : null);
-    return file.passer(() => base(input, init), signal, rangEnCours().getStore() ?? RANG.lecture);
+    return file.passer(() => base(input, init), signal, rangDeLAppel(nomDeLaFonction(input)));
   };
 }
 

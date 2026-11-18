@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { creerFile, enDernier, estUnAppelDeFonction, fetchParLaFile, fileDuServeur, LECTURES_LOURDES_A_LA_FOIS, RANG } from "./file-lectures";
+import { creerFile, enDernier, estUnAppelDeFonction, fetchParLaFile, fileDuServeur, FONCTIONS_QUI_LISENT, LECTURES_LOURDES_A_LA_FOIS, nomDeLaFonction, RANG, rangDeLAppel } from "./file-lectures";
 
 // La file des lectures lourdes : une à la fois, dans l'ordre, et jamais bloquée.
 
@@ -350,4 +350,116 @@ test("d'un chargement à l'autre : après des lectures « en dernier », la suiv
   const trier = file.passer(tache("à trier 2"));
   await Promise.all([aussi, trier]);
   assert.deepEqual(parties, ["à trier 1", "pastille 1", "aussi à faire 1", "à trier 2", "aussi à faire 2"]);
+});
+
+// ——— Les gestes passent devant les lectures ———
+
+test("un geste passe devant les lectures qui attendent (celles de l'écran comme « Aussi à faire » et la pastille), sans couper celle qui est partie", async () => {
+  const file = creerFile({ attenteEnDernierMs: 20 });
+  const parties: string[] = [];
+  const premiere = tacheTenue();
+  const tache = (nom: string) => async () => {
+    parties.push(nom);
+    return nom;
+  };
+  const enCours = file.passer(async () => {
+    parties.push("lecture en cours");
+    return premiere.promesse;
+  });
+  const rendus = [
+    file.passer(tache("pastille"), null, RANG.enDernier),
+    file.passer(tache("lettres")),
+    file.passer(tache("aussi à faire"), null, RANG.enDernier),
+    file.passer(tache("gardés"), null, RANG.lecture),
+    file.passer(tache("garder ce chantier"), null, RANG.geste),
+    file.passer(tache("écarter ce chantier"), null, RANG.geste),
+  ];
+  await souffler();
+  assert.deepEqual(parties, ["lecture en cours"], "la lecture partie n'est pas coupée");
+  premiere.reussir("fin");
+  await Promise.all([enCours, ...rendus]);
+  // Les gestes d'abord (dans leur ordre), puis les lectures de l'écran, puis celles demandées « en dernier ».
+  assert.deepEqual(parties, ["lecture en cours", "garder ce chantier", "écarter ce chantier", "lettres", "gardés", "pastille", "aussi à faire"]);
+  assert.deepEqual(file.etat(), { enCours: 0, enAttente: 0 });
+});
+
+test("un geste n'attend jamais derrière les lectures « en dernier » : ni celles qui attendent, ni leur instant d'attente", async () => {
+  const file = creerFile({ attenteEnDernierMs: 40 });
+  const parties: string[] = [];
+  const tache = (nom: string) => async () => {
+    parties.push(nom);
+  };
+  // Seules des lectures « en dernier » attendent (la place est libre, elles laissent passer un instant) : le geste part tout de suite.
+  const dernieres = [file.passer(tache("aussi à faire"), null, RANG.enDernier), file.passer(tache("pastille"), null, RANG.enDernier)];
+  const debut = Date.now();
+  await file.passer(tache("garder ce chantier"), null, RANG.geste);
+  assert.ok(Date.now() - debut < 30, "le geste n'attend pas l'instant des lectures en dernier");
+  assert.deepEqual(parties, ["garder ce chantier"]);
+  await Promise.all(dernieres);
+  assert.deepEqual(parties, ["garder ce chantier", "aussi à faire", "pastille"]);
+});
+
+test("le rang d'un appel : une fonction qui lit attend son tour, toute autre est un geste ; enDernier ne retarde jamais un geste", async () => {
+  assert.equal(nomDeLaFonction("https://x.supabase.co/rest/v1/rpc/chantiers_page"), "chantiers_page");
+  assert.equal(nomDeLaFonction(new URL("http://127.0.0.1:54321/rest/v1/rpc/tri_decider?select=*")), "tri_decider");
+  assert.equal(nomDeLaFonction("https://x.supabase.co/rest/v1/companies"), null);
+  for (const lecture of ["chantiers_page", "chantiers_chiffres", "tour_du_jour", "lettres_et_offres", "day_counts", "day_gestures", "attestations_a_renouveler"]) {
+    assert.equal(rangDeLAppel(lecture), RANG.lecture, lecture);
+  }
+  // Les gestes de l'utilisateur, et toute fonction inconnue (une fonction nouvelle est un geste tant qu'elle n'est pas dite lecture).
+  for (const geste of ["tri_decider", "tri_annuler_geste", "tri_ecarter_mal_notes", "offre_deposer", "reserver_envoi_devis", "relance_ecarter", "fonction_nouvelle"]) {
+    assert.equal(rangDeLAppel(geste), RANG.geste, geste);
+    assert.equal(FONCTIONS_QUI_LISENT.has(geste), false);
+  }
+  // Demandé « en dernier » : seulement pour les lectures, et pour tout ce que le code appelé lance, même après une attente.
+  const rangs = await enDernier(async () => {
+    const avant = rangDeLAppel("chantiers_chiffres");
+    await souffler();
+    return [avant, rangDeLAppel("chantiers_chiffres"), rangDeLAppel("tri_decider")];
+  });
+  assert.deepEqual(rangs, [RANG.enDernier, RANG.enDernier, RANG.geste]);
+  assert.equal(rangDeLAppel("chantiers_chiffres"), RANG.lecture, "hors de enDernier : à son tour");
+});
+
+test("le fetch enveloppé : une écriture demandée après des lectures part avant elles, même avant « Aussi à faire » et la pastille", async () => {
+  const parties: string[] = [];
+  const premier = tacheTenue<Response>();
+  const base: typeof fetch = (input) => {
+    parties.push(String(input).split("/rpc/")[1]);
+    return parties.length === 1 ? premier.promesse : Promise.resolve(new Response("{}"));
+  };
+  const f = fetchParLaFile(creerFile({ attenteEnDernierMs: 20 }), base);
+  const u = (nom: string) => `https://x/rest/v1/rpc/${nom}`;
+  const appels = [
+    f(u("chantiers_page")),
+    enDernier(() => f(u("attestations_a_renouveler"))),
+    enDernier(() => f(u("chantiers_chiffres"))),
+    f(u("lettres_et_offres")),
+    f(u("tri_decider")),
+  ];
+  await souffler();
+  assert.deepEqual(parties, ["chantiers_page"]);
+  premier.reussir(new Response("{}"));
+  await Promise.all(appels);
+  assert.deepEqual(parties, ["chantiers_page", "tri_decider", "lettres_et_offres", "attestations_a_renouveler", "chantiers_chiffres"]);
+});
+
+test("toute fonction appelée par l'application est classée : celles qui lisent sont dans la liste, les autres sont des gestes connus", async () => {
+  // Les fonctions appelées dans le code (hors tests) : une nouvelle doit être rangée ici, lecture ou geste, en connaissance de cause.
+  const { readdirSync, readFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const fichiers = (dir: string): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? fichiers(join(dir, e.name)) : /\.tsx?$/.test(e.name) && !e.name.includes(".test.") ? [join(dir, e.name)] : []));
+  const appelees = new Set<string>();
+  for (const f of fichiers("src")) for (const m of readFileSync(f, "utf8").matchAll(/\.rpc\(\s*"([a-z_0-9]+)"/g)) appelees.add(m[1]);
+  const GESTES = [
+    "accept_quote_signed", "bordereau_confirmer", "bordereau_telecharge", "chiffrage_reserver", "devis_annuler_laisser", "devis_laisser", "index_price_items",
+    "lettre_exportee", "lettre_exportee_remettre", "lettre_imprimee", "lettre_ouverte_messagerie", "notes_verifier", "offre_deposer", "offre_retirer_depot",
+    "record_quote_signal", "regler_collecte_du_matin", "relance_ecarter", "relance_postale_imprimee", "relance_postale_modifier", "relance_postale_postee",
+    "relance_postale_preparer", "relance_postale_retirer", "reserver_envoi_devis", "rouvrir_question", "serie_choisir", "tri_annuler_geste", "tri_annuler_gestes",
+    "tri_decider", "tri_ecarter_mal_notes", "tri_ecarter_sous_note", "tri_retirer_decision",
+  ];
+  const nonClassees = [...appelees].filter((nom) => !FONCTIONS_QUI_LISENT.has(nom) && !GESTES.includes(nom)).sort();
+  assert.deepEqual(nonClassees, []);
+  assert.deepEqual(GESTES.filter((g) => FONCTIONS_QUI_LISENT.has(g)), [], "un geste n'est jamais dans la liste des lectures");
 });
