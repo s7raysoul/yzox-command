@@ -45,7 +45,7 @@ isOneToOne: false
       foreignKeyName: "app_settings_digest_sender_company_id_fkey"
       columns: ["digest_sender_company_id"]
 isOneToOne: false
-      referencedRelation: "notes_par_entreprise"
+      referencedRelation: "notes_par_entreprise_calcul"
       referencedColumns: ["company_id"]
     },{
       foreignKeyName: "app_settings_digest_sender_company_id_fkey"
@@ -151,7 +151,7 @@ isOneToOne: false
       foreignKeyName: "company_documents_company_id_fkey"
       columns: ["company_id"]
 isOneToOne: false
-      referencedRelation: "notes_par_entreprise"
+      referencedRelation: "notes_par_entreprise_calcul"
       referencedColumns: ["company_id"]
     },{
       foreignKeyName: "company_documents_company_id_fkey"
@@ -189,7 +189,7 @@ isOneToOne: true
       foreignKeyName: "company_mail_settings_company_id_fkey"
       columns: ["company_id"]
 isOneToOne: true
-      referencedRelation: "notes_par_entreprise"
+      referencedRelation: "notes_par_entreprise_calcul"
       referencedColumns: ["company_id"]
     },{
       foreignKeyName: "company_mail_settings_company_id_fkey"
@@ -227,7 +227,7 @@ isOneToOne: false
       foreignKeyName: "company_quote_domains_anciens_company_id_fkey"
       columns: ["company_id"]
 isOneToOne: false
-      referencedRelation: "notes_par_entreprise"
+      referencedRelation: "notes_par_entreprise_calcul"
       referencedColumns: ["company_id"]
     },{
       foreignKeyName: "company_quote_domains_anciens_company_id_fkey"
@@ -265,7 +265,7 @@ isOneToOne: false
       foreignKeyName: "company_references_company_id_fkey"
       columns: ["company_id"]
 isOneToOne: false
-      referencedRelation: "notes_par_entreprise"
+      referencedRelation: "notes_par_entreprise_calcul"
       referencedColumns: ["company_id"]
     },{
       foreignKeyName: "company_references_company_id_fkey"
@@ -303,7 +303,7 @@ isOneToOne: true
       foreignKeyName: "company_signatures_company_id_fkey"
       columns: ["company_id"]
 isOneToOne: true
-      referencedRelation: "notes_par_entreprise"
+      referencedRelation: "notes_par_entreprise_calcul"
       referencedColumns: ["company_id"]
     },{
       foreignKeyName: "company_signatures_company_id_fkey"
@@ -347,7 +347,7 @@ isOneToOne: false
       foreignKeyName: "dossier_series_company_id_fkey"
       columns: ["company_id"]
 isOneToOne: false
-      referencedRelation: "notes_par_entreprise"
+      referencedRelation: "notes_par_entreprise_calcul"
       referencedColumns: ["company_id"]
     },{
       foreignKeyName: "dossier_series_company_id_fkey"
@@ -365,7 +365,7 @@ isOneToOne: false
       foreignKeyName: "dossier_series_project_id_fkey"
       columns: ["project_id"]
 isOneToOne: false
-      referencedRelation: "notes_par_entreprise"
+      referencedRelation: "notes_par_entreprise_calcul"
       referencedColumns: ["project_id"]
     },{
       foreignKeyName: "dossier_series_project_id_fkey"
@@ -421,7 +421,7 @@ isOneToOne: false
       foreignKeyName: "dossier_series_choix_company_id_fkey"
       columns: ["company_id"]
 isOneToOne: false
-      referencedRelation: "notes_par_entreprise"
+      referencedRelation: "notes_par_entreprise_calcul"
       referencedColumns: ["company_id"]
     },{
       foreignKeyName: "dossier_series_choix_company_id_fkey"
@@ -439,7 +439,7 @@ isOneToOne: false
       foreignKeyName: "dossier_series_choix_project_id_fkey"
       columns: ["project_id"]
 isOneToOne: false
-      referencedRelation: "notes_par_entreprise"
+      referencedRelation: "notes_par_entreprise_calcul"
       referencedColumns: ["project_id"]
     },{
       foreignKeyName: "dossier_series_choix_project_id_fkey"
@@ -501,7 +501,7 @@ isOneToOne: false
       foreignKeyName: "estimates_company_id_fkey"
       columns: ["company_id"]
 isOneToOne: false
-      referencedRelation: "notes_par_entreprise"
+      referencedRelation: "notes_par_entreprise_calcul"
       referencedColumns: ["company_id"]
     },{
       foreignKeyName: "estimates_company_id_fkey"
@@ -519,7 +519,7 @@ isOneToOne: false
       foreignKeyName: "estimates_project_id_fkey"
       columns: ["project_id"]
 isOneToOne: false
-      referencedRelation: "notes_par_entreprise"
+      referencedRelation: "notes_par_entreprise_calcul"
       referencedColumns: ["project_id"]
     },{
       foreignKeyName: "estimates_project_id_fkey"
@@ -599,6 +599,80 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"notes_des_paires": {
+                  Row: {
+                    "code": string | null,"company_id": string,"confiance": string | null,"departage": number | null,"hors_choix": boolean | null,"hors_zone": boolean | null,"mention": string | null,"motif": string | null,"note": number | null,"project_id": string,"raison": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "code"?: string | null,"company_id": string,"confiance"?: string | null,"departage"?: number | null,"hors_choix"?: boolean | null,"hors_zone"?: boolean | null,"mention"?: string | null,"motif"?: string | null,"note"?: number | null,"project_id": string,"raison"?: string | null
+                  }
+                  Update: {
+                    "code"?: string | null,"company_id"?: string,"confiance"?: string | null,"departage"?: number | null,"hors_choix"?: boolean | null,"hors_zone"?: boolean | null,"mention"?: string | null,"motif"?: string | null,"note"?: number | null,"project_id"?: string,"raison"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "notes_des_paires_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "notes_des_paires_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "notes_par_entreprise_calcul"
+      referencedColumns: ["company_id"]
+    },{
+      foreignKeyName: "notes_des_paires_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "nouveaux_par_entreprise"
+      referencedColumns: ["company_id"]
+    },{
+      foreignKeyName: "notes_des_paires_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "project_matches"
+      referencedColumns: ["company_id"]
+    },{
+      foreignKeyName: "notes_des_paires_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: false
+      referencedRelation: "notes_par_entreprise_calcul"
+      referencedColumns: ["project_id"]
+    },{
+      foreignKeyName: "notes_des_paires_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: false
+      referencedRelation: "nouveaux_par_entreprise"
+      referencedColumns: ["project_id"]
+    },{
+      foreignKeyName: "notes_des_paires_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: false
+      referencedRelation: "projects"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "notes_des_paires_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: false
+      referencedRelation: "projects_to_analyze"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "notes_des_paires_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: false
+      referencedRelation: "triage_candidates"
+      referencedColumns: ["project_id"]
+    },{
+      foreignKeyName: "notes_des_paires_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: false
+      referencedRelation: "triage_classee"
+      referencedColumns: ["project_id"]
+    }
+                  ]
                 },"offer_drafts": {
                   Row: {
                     "assigned_to": string | null,"channel": string | null,"company_id": string,"contact_id": string | null,"content": NonNullable<Json>,"created_at": string,"created_by": string | null,"depart_appel": string | null,"depart_date_lettre": string | null,"depart_politesse": string | null,"depose_by": string | null,"depose_le": string | null,"depose_manques": Json | null,"depose_par": string | null,"destinataire_corrige_le": string | null,"exportee_le": string | null,"group_member": boolean,"id": string,"input_tokens": number | null,"kind": string,"lettre_imprimee_le": string | null,"model": string | null,"next_action_on": string | null,"outcome": string | null,"outcome_amount": number | null,"outcome_note": string | null,"outcome_updated_at": string | null,"output_tokens": number | null,"ouverte_messagerie_le": string | null,"project_id": string,"quoted_at": string | null,"recipient_address": string | null,"recipient_civilite": string | null,"recipient_email": string | null,"recipient_kind": string | null,"recipient_name": string | null,"recipient_phone": string | null,"replied_at": string | null,"repris_de_la_carte": NonNullable<Json>,"send_error": string | null,"sent_at": string | null,"sent_via": string | null,"status": string,"updated_at": string,"works_start_on": string | null
@@ -627,7 +701,7 @@ isOneToOne: false
       foreignKeyName: "offer_drafts_company_id_fkey"
       columns: ["company_id"]
 isOneToOne: false
-      referencedRelation: "notes_par_entreprise"
+      referencedRelation: "notes_par_entreprise_calcul"
       referencedColumns: ["company_id"]
     },{
       foreignKeyName: "offer_drafts_company_id_fkey"
@@ -651,7 +725,7 @@ isOneToOne: false
       foreignKeyName: "offer_drafts_project_id_fkey"
       columns: ["project_id"]
 isOneToOne: false
-      referencedRelation: "notes_par_entreprise"
+      referencedRelation: "notes_par_entreprise_calcul"
       referencedColumns: ["project_id"]
     },{
       foreignKeyName: "offer_drafts_project_id_fkey"
@@ -707,7 +781,7 @@ isOneToOne: false
       foreignKeyName: "price_items_company_id_fkey"
       columns: ["company_id"]
 isOneToOne: false
-      referencedRelation: "notes_par_entreprise"
+      referencedRelation: "notes_par_entreprise_calcul"
       referencedColumns: ["company_id"]
     },{
       foreignKeyName: "price_items_company_id_fkey"
@@ -753,7 +827,7 @@ isOneToOne: false
       foreignKeyName: "project_analyses_project_id_fkey"
       columns: ["project_id"]
 isOneToOne: true
-      referencedRelation: "notes_par_entreprise"
+      referencedRelation: "notes_par_entreprise_calcul"
       referencedColumns: ["project_id"]
     },{
       foreignKeyName: "project_analyses_project_id_fkey"
@@ -809,7 +883,7 @@ isOneToOne: false
       foreignKeyName: "project_company_triage_company_id_fkey"
       columns: ["company_id"]
 isOneToOne: false
-      referencedRelation: "notes_par_entreprise"
+      referencedRelation: "notes_par_entreprise_calcul"
       referencedColumns: ["company_id"]
     },{
       foreignKeyName: "project_company_triage_company_id_fkey"
@@ -833,7 +907,7 @@ isOneToOne: false
       foreignKeyName: "project_company_triage_project_id_fkey"
       columns: ["project_id"]
 isOneToOne: false
-      referencedRelation: "notes_par_entreprise"
+      referencedRelation: "notes_par_entreprise_calcul"
       referencedColumns: ["project_id"]
     },{
       foreignKeyName: "project_company_triage_project_id_fkey"
@@ -889,7 +963,7 @@ isOneToOne: false
       foreignKeyName: "project_contacts_lead_company_id_fkey"
       columns: ["lead_company_id"]
 isOneToOne: false
-      referencedRelation: "notes_par_entreprise"
+      referencedRelation: "notes_par_entreprise_calcul"
       referencedColumns: ["company_id"]
     },{
       foreignKeyName: "project_contacts_lead_company_id_fkey"
@@ -907,7 +981,7 @@ isOneToOne: false
       foreignKeyName: "project_contacts_project_id_fkey"
       columns: ["project_id"]
 isOneToOne: true
-      referencedRelation: "notes_par_entreprise"
+      referencedRelation: "notes_par_entreprise_calcul"
       referencedColumns: ["project_id"]
     },{
       foreignKeyName: "project_contacts_project_id_fkey"
@@ -963,7 +1037,7 @@ isOneToOne: false
       foreignKeyName: "project_notes_project_id_fkey"
       columns: ["project_id"]
 isOneToOne: false
-      referencedRelation: "notes_par_entreprise"
+      referencedRelation: "notes_par_entreprise_calcul"
       referencedColumns: ["project_id"]
     },{
       foreignKeyName: "project_notes_project_id_fkey"
@@ -1013,7 +1087,7 @@ isOneToOne: false
       foreignKeyName: "project_places_project_id_fkey"
       columns: ["project_id"]
 isOneToOne: true
-      referencedRelation: "notes_par_entreprise"
+      referencedRelation: "notes_par_entreprise_calcul"
       referencedColumns: ["project_id"]
     },{
       foreignKeyName: "project_places_project_id_fkey"
@@ -1063,7 +1137,7 @@ isOneToOne: true
       foreignKeyName: "project_plan_files_project_id_fkey"
       columns: ["project_id"]
 isOneToOne: false
-      referencedRelation: "notes_par_entreprise"
+      referencedRelation: "notes_par_entreprise_calcul"
       referencedColumns: ["project_id"]
     },{
       foreignKeyName: "project_plan_files_project_id_fkey"
@@ -1119,7 +1193,7 @@ isOneToOne: false
       foreignKeyName: "project_triage_project_id_fkey"
       columns: ["project_id"]
 isOneToOne: true
-      referencedRelation: "notes_par_entreprise"
+      referencedRelation: "notes_par_entreprise_calcul"
       referencedColumns: ["project_id"]
     },{
       foreignKeyName: "project_triage_project_id_fkey"
@@ -1255,7 +1329,7 @@ isOneToOne: false
       foreignKeyName: "quote_counters_company_id_fkey"
       columns: ["company_id"]
 isOneToOne: false
-      referencedRelation: "notes_par_entreprise"
+      referencedRelation: "notes_par_entreprise_calcul"
       referencedColumns: ["company_id"]
     },{
       foreignKeyName: "quote_counters_company_id_fkey"
@@ -1431,7 +1505,7 @@ isOneToOne: false
       foreignKeyName: "quotes_company_id_fkey"
       columns: ["company_id"]
 isOneToOne: false
-      referencedRelation: "notes_par_entreprise"
+      referencedRelation: "notes_par_entreprise_calcul"
       referencedColumns: ["company_id"]
     },{
       foreignKeyName: "quotes_company_id_fkey"
@@ -1455,7 +1529,7 @@ isOneToOne: false
       foreignKeyName: "quotes_project_id_fkey"
       columns: ["project_id"]
 isOneToOne: false
-      referencedRelation: "notes_par_entreprise"
+      referencedRelation: "notes_par_entreprise_calcul"
       referencedColumns: ["project_id"]
     },{
       foreignKeyName: "quotes_project_id_fkey"
@@ -1525,7 +1599,7 @@ isOneToOne: false
       foreignKeyName: "tender_dossiers_project_id_fkey"
       columns: ["project_id"]
 isOneToOne: true
-      referencedRelation: "notes_par_entreprise"
+      referencedRelation: "notes_par_entreprise_calcul"
       referencedColumns: ["project_id"]
     },{
       foreignKeyName: "tender_dossiers_project_id_fkey"
@@ -1581,7 +1655,7 @@ isOneToOne: false
       foreignKeyName: "triage_ecarts_en_bloc_company_id_fkey"
       columns: ["company_id"]
 isOneToOne: false
-      referencedRelation: "notes_par_entreprise"
+      referencedRelation: "notes_par_entreprise_calcul"
       referencedColumns: ["company_id"]
     },{
       foreignKeyName: "triage_ecarts_en_bloc_company_id_fkey"
@@ -1627,6 +1701,80 @@ isOneToOne: false
                     "code": string | null,"company_id": string,"confiance": string | null,"departage": number | null,"hors_choix": boolean | null,"hors_zone": boolean | null,"mention": string | null,"motif": string | null,"note": number | null,"project_id": string,"raison": string | null
                   }
                   ComputedFields: never
+                  Insert: {
+                           "code"?: string | null,"company_id"?: string | null,"confiance"?: string | null,"departage"?: number | null,"hors_choix"?: boolean | null,"hors_zone"?: boolean | null,"mention"?: string | null,"motif"?: string | null,"note"?: number | null,"project_id"?: string | null,"raison"?: string | null
+                         }
+                        Update: {
+                           "code"?: string | null,"company_id"?: string | null,"confiance"?: string | null,"departage"?: number | null,"hors_choix"?: boolean | null,"hors_zone"?: boolean | null,"mention"?: string | null,"motif"?: string | null,"note"?: number | null,"project_id"?: string | null,"raison"?: string | null
+                         }
+                        Relationships: [
+                    {
+      foreignKeyName: "notes_des_paires_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "notes_des_paires_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "notes_par_entreprise_calcul"
+      referencedColumns: ["company_id"]
+    },{
+      foreignKeyName: "notes_des_paires_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "nouveaux_par_entreprise"
+      referencedColumns: ["company_id"]
+    },{
+      foreignKeyName: "notes_des_paires_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "project_matches"
+      referencedColumns: ["company_id"]
+    },{
+      foreignKeyName: "notes_des_paires_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: false
+      referencedRelation: "notes_par_entreprise_calcul"
+      referencedColumns: ["project_id"]
+    },{
+      foreignKeyName: "notes_des_paires_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: false
+      referencedRelation: "nouveaux_par_entreprise"
+      referencedColumns: ["project_id"]
+    },{
+      foreignKeyName: "notes_des_paires_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: false
+      referencedRelation: "projects"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "notes_des_paires_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: false
+      referencedRelation: "projects_to_analyze"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "notes_des_paires_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: false
+      referencedRelation: "triage_candidates"
+      referencedColumns: ["project_id"]
+    },{
+      foreignKeyName: "notes_des_paires_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: false
+      referencedRelation: "triage_classee"
+      referencedColumns: ["project_id"]
+    }
+                  ]
+                },"notes_par_entreprise_calcul": {
+                  Row: {
+                    "code": string | null,"company_id": string,"confiance": string | null,"departage": number | null,"hors_choix": boolean | null,"hors_zone": boolean | null,"mention": string | null,"motif": string | null,"note": number | null,"project_id": string,"raison": string | null
+                  }
+                  ComputedFields: never
                   Relationships: [
                     
                   ]
@@ -1648,7 +1796,7 @@ isOneToOne: false
       foreignKeyName: "project_analyses_project_id_fkey"
       columns: ["project_id"]
 isOneToOne: true
-      referencedRelation: "notes_par_entreprise"
+      referencedRelation: "notes_par_entreprise_calcul"
       referencedColumns: ["project_id"]
     },{
       foreignKeyName: "project_analyses_project_id_fkey"
@@ -1987,6 +2135,9 @@ isOneToOne: true
 { Args: { "p_entreprises"?: (string)[],"p_projets": (string)[] }; Returns: {
               "company_id": string,"hors_choix": boolean,"hors_zone": boolean,"nom_court": string,"note": number,"ordre": number,"project_id": string,"raison": string
             }[]
+                           },
+"notes_recalculer":
+{ Args: { "p_entreprises": (string)[],"p_projets": (string)[] }; Returns: undefined
                            },
 "offre_deposer":
 { Args: { "p_draft": string,"p_le"?: string,"p_manques"?: Json,"p_par": string }; Returns: Json
