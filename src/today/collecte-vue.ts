@@ -91,6 +91,17 @@ export function phraseCollecteEnPanne(derniereReussie: string | null, maintenant
   return date ? `Aucune collecte depuis le ${date} : voyez Réglages.` : "Aucune collecte n'a encore eu lieu : voyez Réglages.";
 }
 
+/**
+ * La même panne, dite par le récapitulatif du matin (accord du patron du 18.11.2026) : depuis quand rien n'a été collecté, et
+ * qu'il faut voir l'écran Réglages. Une collecte lancée à la main aujourd'hui, ou aucune collecte encore : les mots de l'accueil
+ * (phraseCollecteEnPanne).
+ */
+export function phrasePanneDuRecap(derniereReussie: string | null, maintenant: number): string {
+  const dernierJour = jourZurich(derniereReussie);
+  const date = dernierJour === todayZurich(new Date(maintenant)) ? null : jourMois(dernierJour);
+  return date ? `Aucune collecte depuis le ${date} : la collecte automatique n'a pas tourné ce matin. Voyez l'écran Réglages.` : phraseCollecteEnPanne(derniereReussie, maintenant);
+}
+
 /** La dernière collecte réussie : la plus récente de la collecte du matin (la base) et des collectes des sources (santé). */
 export function derniereReussie(...instants: (string | null | undefined)[]): string | null {
   const lus = instants.filter((i): i is string => typeof i === "string" && Number.isFinite(Date.parse(i)));
