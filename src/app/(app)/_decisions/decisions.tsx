@@ -248,6 +248,7 @@ export function Decisions({
   // décochables) ; avec une entreprise choisie, elle seule.
   // Les entreprises que « Garder » vient de garder : leur carte est demandée ensuite, si elle est incomplète (_carte/).
   const [demandeCartes, setDemandeCartes] = useState<{ ids: string[]; numero: number } | null>(null);
+  const [fermerCartes, setFermerCartes] = useState(0);
   // Mode tour : la liste « pour qui » de l'écart, repliée tant qu'on ne la demande pas.
   const [cochesOuvertes, setCochesOuvertes] = useState(false);
   const [aEcarter, setAEcarter] = useState<{ ligne: LigneChantier; index: number; liste: ListeDecidable; vue: "raisons" | "plus_tard"; coches: string[] } | null>(null);
@@ -351,6 +352,10 @@ export function Decisions({
         if (r.etat === "a_trier") {
           retirerSi(cle, jeton);
           setAnnulees((m) => new Set(m).add(cle));
+          // Plus de lettre à signer : la carte demandée par ce « Garder » se ferme. « Changer » ouvert sur cette ligne (l'« Annuler »
+          // touché en tête du panneau, règle 6 du message) : il partirait d'une décision défaite, il se ferme aussi.
+          setFermerCartes((n) => n + 1);
+          setAChanger((ch) => (ch?.ligne.cle === cle ? null : ch));
           // Ce qui s'est passé, avec les mots du patron (rien ne s'affichait après « Annuler »).
           montrer(`${nomDe(place.ligne)} est de nouveau à trier.`);
           return undefined;
@@ -863,7 +868,7 @@ export function Decisions({
   return (
     <Contexte value={valeur}>
       {children}
-      <CartesAuGarder demande={demandeCartes} />
+      <CartesAuGarder demande={demandeCartes} fermer={fermerCartes} />
       <p role="status" aria-live="polite" className="sr-only">
         {annonce ? <span key={annonce.n}>{annonce.texte}</span> : null}
       </p>

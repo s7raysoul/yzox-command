@@ -293,6 +293,27 @@ test("panneau : la ponctuation haute du titre et de la phrase reste collée au m
   assert.match(code, /typeof intro === "string" \? insecables\(intro\) : intro/);
 });
 
+test("message, règle 6 : un message avec « Annuler » se pose en tête du panneau ouvert, jamais caché dessous", () => {
+  const message = read("kit/message.tsx");
+  const panneau = read("kit/panneau.tsx");
+  // Le panneau offre sa place tant qu'il est ouvert : avant « Fermer » (Maj+Tab y mène), zone polie (relu en arrivant).
+  assert.match(panneau, /useEmplacementMessage\(ouvert, emplacement\);/);
+  assert.match(panneau, /<div ref=\{emplacement\} role="status" aria-live="polite" data-emplacement-message/);
+  assert.ok(panneau.indexOf("data-emplacement-message") < panneau.indexOf("data-fermer\n"));
+  // Seulement un message avec une action (un message sans action ne ferait que pousser le contenu), dans le dernier panneau ouvert.
+  assert.match(message, /const dansPanneau = message && \(message\.annuler \|\| message\.reessayer\) \? \(emplacements\.at\(-1\) \?\? null\) : null;/);
+  assert.match(message, /\{message && dansPanneau && createPortal\(bande\(message, true\), dansPanneau\)\}/);
+  assert.match(message, /\{message && !dansPanneau && bande\(message, false\)\}/);
+  // Le même « Annuler » (la même action), pas une copie ; « Changer » n'ouvre pas un second panneau par-dessus.
+  assert.match(message, /onAnnuler=\{m\.annuler \? \(\) => void annuler\(m\) : undefined\}/);
+  assert.match(message, /action=\{enPanneau \? undefined : m\.action\}/);
+  // Un « Garder » annulé depuis un panneau : la carte « avant sa lettre » et « Changer » sur cette ligne se ferment.
+  const decisions = read("app/(app)/_decisions/decisions.tsx");
+  assert.match(decisions, /setFermerCartes\(\(n\) => n \+ 1\);\s*setAChanger\(\(ch\) => \(ch\?\.ligne\.cle === cle \? null : ch\)\);/);
+  assert.match(decisions, /<CartesAuGarder demande=\{demandeCartes\} fermer=\{fermerCartes\} \/>/);
+  assert.match(read("app/(app)/_carte/cartes-au-garder.tsx"), /if \(fermer === ferme\.current\) return;\s*ferme\.current = fermer;\s*setFile\(\[\]\);/);
+});
+
 test("panneau : le focus d'ouverture va sur « Fermer », jamais sur un choix qui décide", () => {
   const code = readFileSync(join(SRC, "kit/panneau.tsx"), "utf8");
   assert.match(code, /querySelector<HTMLElement>\("\[data-autofocus\]"\) \?\? dialog\.querySelector<HTMLElement>\("\[data-fermer\]"\)/);

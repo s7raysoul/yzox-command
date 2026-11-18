@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { cn } from "./cn";
 
 // Message de retour v4 : une bande sombre (claire le soir) en bas de l'écran, au-dessus des onglets et de toute barre fixée en
@@ -25,6 +26,7 @@ import { cn } from "./cn";
 //    30 s au plus (ou sa durée, si l'écran en donne une plus longue) ; un appui ailleurs pendant les 10 premières secondes le
 //    fait partir à 10 s. Un message sans action garde 3,6 s. L'appui compte à la fin du clic (jamais au toucher) : la page ne
 //    bouge jamais sous le doigt. Pause au survol, au clavier ou sous un panneau : l'appui ne compte pas.
+// 6. Un message avec une action n'est jamais caché par un panneau : il se pose en tête du panneau ouvert (useEmplacementMessage).
 
 /** Bande du message, sans position : posée par ZoneMessages, ou telle quelle dans la page des pièces. */
 export function MessageRetour({
@@ -121,8 +123,33 @@ export function effetDeLaPause(cause: CausePause, tenu: boolean): "aucun" | "pla
   return "plafonnee";
 }
 
-type Contexte = { message: Message | null; montrer: Montrer; retirer: (fin: boolean) => void; pause: (oui: boolean, cause?: CausePause) => void };
+type Contexte = {
+  message: Message | null;
+  montrer: Montrer;
+  retirer: (fin: boolean) => void;
+  pause: (oui: boolean, cause?: CausePause) => void;
+  /** Les places offertes par les panneaux ouverts (le dernier ouvert en dernier) : règle 6. */
+  emplacements: HTMLElement[];
+  offrir: (el: HTMLElement, oui: boolean) => void;
+};
 const Contexte = createContext<Contexte | null>(null);
+
+/**
+ * Règle 6 (dernier passage, 18.11.2026) : un message qui porte une action (« Annuler », « Réessayer ») n'est jamais caché par un
+ * panneau. Un panneau ouvert est une fenêtre modale : tout ce qui est hors de lui devient inerte et passe dessous. Il offre donc
+ * une place en tête (son emplacement), où le message se pose tant qu'il est ouvert : visible, touchable, atteint au clavier
+ * dans le panneau et lu par le lecteur d'écran. C'est le même message et la même action, pas une copie. Sans fournisseur (une
+ * pièce rendue seule), rien.
+ */
+export function useEmplacementMessage(ouvert: boolean, ref: React.RefObject<HTMLElement | null>) {
+  const offrir = useContext(Contexte)?.offrir;
+  useEffect(() => {
+    const el = ref.current;
+    if (!ouvert || !el || !offrir) return;
+    offrir(el, true);
+    return () => offrir(el, false);
+  }, [ouvert, ref, offrir]);
+}
 
 /** Montre un message de retour ; à appeler sous MessagesProvider (posé par (app)/layout.tsx). */
 export function useMessage(): Montrer {
@@ -302,8 +329,17 @@ export function MessagesProvider({ children }: { children: React.ReactNode }) {
     return () => document.removeEventListener("click", appui, true);
   }, [retirer]);
 
+  // Règle 6 : les places offertes par les panneaux ouverts, dans l'ordre d'ouverture.
+  const [emplacements, setEmplacements] = useState<HTMLElement[]>([]);
+  const offrir = useCallback((el: HTMLElement, oui: boolean) => {
+    setEmplacements((liste) => {
+      const sans = liste.filter((x) => x !== el);
+      return oui ? [...sans, el] : sans;
+    });
+  }, []);
+
   const affiche = message && (message.suivre || message.page === pathname) ? message : null;
-  const valeur = useMemo(() => ({ message: affiche, montrer, retirer, pause }), [affiche, montrer, retirer, pause]);
+  const valeur = useMemo(() => ({ message: affiche, montrer, retirer, pause, emplacements, offrir }), [affiche, montrer, retirer, pause, emplacements, offrir]);
   return <Contexte value={valeur}>{children}</Contexte>;
 }
 
@@ -335,8 +371,10 @@ function ligneDuGeste(): Element | null {
 export function ZoneMessages() {
   const contexte = useContext(Contexte);
   if (!contexte) throw new Error("<ZoneMessages> doit être sous <MessagesProvider>.");
-  const { message, montrer, retirer, pause } = contexte;
+  const { message, montrer, retirer, pause, emplacements } = contexte;
   const zone = useRef<HTMLDivElement>(null);
+  // Règle 6 : un message avec une action se pose dans le dernier panneau ouvert (sinon il serait dessous, inerte).
+  const dansPanneau = message && (message.annuler || message.reessayer) ? (emplacements.at(-1) ?? null) : null;
 
   // Tant qu'un message est affiché, sa hauteur est réservée en bas de la page (--message-reserve, lue par le padding de main et
   // le défilement) : on peut toujours faire remonter la dernière ligne et ses boutons ✕ ✓ au-dessus du message (B2).
@@ -370,7 +408,8 @@ export function ZoneMessages() {
       observateur.disconnect();
       racine.style.removeProperty("--message-reserve");
     };
-  }, [message]);
+    // Relu quand le message passe d'un panneau à sa place en bas (ou l'inverse) : la réserve suit.
+  }, [message, dansPanneau]);
 
   async function annuler(m: Message) {
     retirer(false);
@@ -393,39 +432,45 @@ export function ZoneMessages() {
     }
   }
 
+  const bande = (m: Message, enPanneau: boolean) => (
+    <MessageRetour
+      key={m.id}
+      texte={m.texte}
+      onAnnuler={m.annuler ? () => void annuler(m) : undefined}
+      onReessayer={
+        m.reessayer
+          ? () => {
+              const relancer = m.reessayer!;
+              retirer(false);
+              relancer();
+            }
+          : undefined
+      }
+      voir={m.voir}
+      // Dans un panneau, l'autre geste (« Changer ») ouvrirait un second panneau par-dessus : il revient à la fermeture.
+      action={enPanneau ? undefined : m.action}
+      data-message-retour=""
+      onPointerEnter={() => pause(true)}
+      onPointerLeave={() => pause(false)}
+      onFocus={() => pause(true, "clavier")}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) pause(false, "clavier");
+      }}
+      className={enPanneau ? "w-full shadow-none" : "pointer-events-auto w-full max-w-[480px] animate-[message-entree_250ms_ease-out] motion-reduce:animate-none"}
+    />
+  );
+
   return (
-    <div
-      ref={zone}
-      role="status"
-      aria-live="polite"
-      className="pointer-events-none fixed right-4 bottom-[calc(var(--onglets-reserve)+var(--bas-reserve)+var(--zone-bas)+16px)] left-[calc(var(--menu-largeur)+16px)] z-40 flex justify-center lg:left-[calc(var(--menu-largeur)+28px)] lg:justify-start"
-    >
-      {message && (
-        <MessageRetour
-          key={message.id}
-          texte={message.texte}
-          onAnnuler={message.annuler ? () => void annuler(message) : undefined}
-          onReessayer={
-            message.reessayer
-              ? () => {
-                  const relancer = message.reessayer!;
-                  retirer(false);
-                  relancer();
-                }
-              : undefined
-          }
-          voir={message.voir}
-          action={message.action}
-          data-message-retour=""
-          onPointerEnter={() => pause(true)}
-          onPointerLeave={() => pause(false)}
-          onFocus={() => pause(true, "clavier")}
-          onBlur={(event) => {
-            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) pause(false, "clavier");
-          }}
-          className="pointer-events-auto w-full max-w-[480px] animate-[message-entree_250ms_ease-out] motion-reduce:animate-none"
-        />
-      )}
-    </div>
+    <>
+      <div
+        ref={zone}
+        role="status"
+        aria-live="polite"
+        className="pointer-events-none fixed right-4 bottom-[calc(var(--onglets-reserve)+var(--bas-reserve)+var(--zone-bas)+16px)] left-[calc(var(--menu-largeur)+16px)] z-40 flex justify-center lg:left-[calc(var(--menu-largeur)+28px)] lg:justify-start"
+      >
+        {message && !dansPanneau && bande(message, false)}
+      </div>
+      {message && dansPanneau && createPortal(bande(message, true), dansPanneau)}
+    </>
   );
 }

@@ -33,11 +33,20 @@ function remettre(companyId: string) {
 }
 
 /** La file des cartes à demander : ids reçus après un « Garder » réussi (demande : un nouveau numéro à chaque geste). */
-export function CartesAuGarder({ demande }: { demande: { ids: string[]; numero: number } | null }) {
+export function CartesAuGarder({ demande, fermer = 0 }: { demande: { ids: string[]; numero: number } | null; /** Un « Garder » annulé (un nouveau numéro) : plus de lettre, la carte demandée « avant sa lettre » se ferme, sans être remise. */ fermer?: number }) {
   const montrer = useMessage();
   const [file, setFile] = useState<CarteLue[]>([]);
   const [total, setTotal] = useState(0);
   const vu = useRef(0);
+  // « Annuler » (posé en tête de la carte, règle 6 du message) a défait le « Garder » : la file se vide ; rien n'est remis à plus
+  // tard, la carte sera redemandée au prochain « Garder ».
+  const ferme = useRef(fermer);
+  useEffect(() => {
+    if (fermer === ferme.current) return;
+    ferme.current = fermer;
+    setFile([]);
+    setTotal(0);
+  }, [fermer]);
 
   useEffect(() => {
     if (!demande || demande.numero === vu.current) return;

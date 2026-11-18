@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 import { cn } from "./cn";
 import { insecables } from "./insecables";
+import { useEmplacementMessage } from "./message";
 
 // Panneau v4 : au téléphone, il monte du bas (coins de 28 px, poignée) et laisse voir la page dessous ; sur ordinateur, il
 // s'ouvre au milieu de l'écran. Fenêtre native (<dialog> + showModal) : le reste de la page devient inerte, Échap ferme, un
@@ -72,6 +73,9 @@ export function Panneau({
   const [piedEnVue, setPiedEnVue] = useState(true);
   const defile = useRef<HTMLDivElement>(null);
   const piedRef = useRef<HTMLDivElement>(null);
+  // Règle 6 du message : un message avec « Annuler » se pose ici, en tête, tant que le panneau est ouvert.
+  const emplacement = useRef<HTMLDivElement>(null);
+  useEmplacementMessage(ouvert, emplacement);
 
   useEffect(() => {
     onFermerRef.current = onFermer;
@@ -189,6 +193,9 @@ export function Panneau({
     >
       {/* Clavier ouvert : tout le panneau défile d'un bloc, le pied après le contenu ; sinon seul le contenu défile. */}
       <div ref={defile} data-court={piedQuiDefile ? "" : undefined} className={cn("flex max-h-[inherit] flex-col", piedQuiDefile && "overflow-y-auto overscroll-contain")}>
+        {/* Règle 6 du message : la place où se pose un message avec « Annuler » tant que le panneau est ouvert (rien sinon). Zone
+            polie : il est relu en arrivant dans le panneau. Avant « Fermer » : Maj+Tab depuis « Fermer » y mène. */}
+        <div ref={emplacement} role="status" aria-live="polite" data-emplacement-message className="shrink-0 px-3 pt-3 empty:p-0 lg:px-4 lg:pt-4" />
         <div className="relative shrink-0 pt-2.5 pr-[max(1.25rem,env(safe-area-inset-right))] pl-[max(1.25rem,env(safe-area-inset-left))] lg:px-5 lg:pt-6">
           <span aria-hidden className="mx-auto mb-3.5 block h-[5px] w-10 rounded-full bg-filet lg:hidden" />
           <button
