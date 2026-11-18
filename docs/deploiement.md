@@ -866,7 +866,7 @@ Comparaison des `process.env` (et des `env.X` lus par une fonction qui reçoit `
    select proname, count(*) from pg_proc where pronamespace = 'public'::regnamespace group by 1 having count(*) > 1;
    ```
 
-   On attend **une seule ligne** : `map_points`, 2 (voulu : la nouvelle à côté de l'ancienne, `20261117300000`). Relevé sur la base locale à 109 migrations (18.11.2026) : **174 fonctions** dans `public` après la migration de ménage ; **178** entre les deux poussées (les 68 premières en place : la migration de ménage retire quatre fonctions et une vue). Le 17.11.2026, à 104 migrations, une base rejouée de zéro avait le même schéma que la base locale (168 fonctions) ; pour les 109, voir le résultat du vérificateur (B2 point 1).
+   On attend **une seule ligne** : `map_points`, 2 (voulu : la nouvelle à côté de l'ancienne, `20261117300000`). Relevé sur la base locale à 112 migrations (18.11.2026), comme sur les copies du vérificateur : **178 fonctions et 7 vues** dans `public` après la migration de ménage ; **183 fonctions et 9 vues** entre les deux poussées (les 71 premières en place : la migration de ménage, élargie, retire cinq fonctions et deux vues) ; 72 déclencheurs avant comme après.
 
    ```sql
    select p.oid::regprocedure::text from pg_proc p
@@ -901,6 +901,9 @@ Comparaison des `process.env` (et des `env.X` lus par une fonction qui reçoit `
    select count(*) from public.dossier_series_choix;                        -- 0
    select count(*), count(*) filter (where pdf is not null) from public.quote_envois;  -- une ligne par devis déjà envoyé (0, 0 le 17.11.2026)
    select count(*) || '|' || md5(string_agg(t::text, ',' order by t.id)) from public.price_items t;  -- la même valeur qu'avant la pause (A5 point 13)
+   select (select count(*) from (select * from public.notes_des_paires except all select * from public.notes_par_entreprise_calcul) x) as en_trop,
+          (select count(*) from (select * from public.notes_par_entreprise_calcul except all select * from public.notes_des_paires) y) as manquantes;  -- 0 et 0 (« la table = le calcul »)
+   select count(*) from jsonb_object_keys(public.day_counts((now() at time zone 'Europe/Zurich')::date));  -- 17
    select count(*) from public.project_contacts where status = 'pret';     -- 1 (Ormont-Dessus, traité après la bascule, A1)
    select count(*) from public.follow_ups;                                  -- comme en A5 point 4 (0 le 17.11.2026)
    select count(*) from public.quotes where accepted_at is not null and next_action_on is not null;  -- 0
@@ -910,7 +913,7 @@ Comparaison des `process.env` (et des `env.X` lus par une fonction qui reçoit `
 
    La note du lot 248 (`20261115290000`) suppose la fiche déjà nommée « FS Sanitaire et Chauffage » ; sinon son contrôle ne rend rien, sans erreur.
 
-3. L'API voit les nouvelles fonctions : Aujourd'hui et Chantiers s'ouvrent sans erreur. `day_counts` se vérifie **par l'API, avec une session de l'équipe** (dans **SQL Editor**, rôle `postgres` sans session, `lettres_a_relancer` vaut toujours 0) : **44 clés sans entreprise, 45 avec une entreprise** (`lettres_a_relancer` et `g_rappel_devis` comprises) ; `lettres_a_relancer` est un nombre, le même que la famille « à relancer » de « Vos lettres et offres » ; `null` voudrait dire une panne de la lecture (jamais 0 à la place), les autres clés restant rendues. Une erreur « fonction introuvable » (PGRST202) : refaire `notify pgrst, 'reload schema';`.
+3. L'API voit les nouvelles fonctions : Aujourd'hui et Chantiers s'ouvrent sans erreur. `day_counts` se vérifie **par l'API, avec une session de l'équipe** (dans **SQL Editor**, rôle `postgres` sans session, `lettres_a_relancer` vaut toujours 0) : **17 clés sans entreprise, 18 avec une entreprise** (« toutes » ; `lettres_a_relancer` et `g_rappel_devis` comprises ; `20261117556000`) ; `lettres_a_relancer` est un nombre, le même que la famille « à relancer » de « Vos lettres et offres » ; `null` voudrait dire une panne de la lecture (jamais 0 à la place), les autres clés restant rendues. Une erreur « fonction introuvable » (PGRST202) : refaire `notify pgrst, 'reload schema';`.
 4. Le conseiller de sécurité de Supabase (**Advisors**) : avertissement attendu « Function Search Path Mutable » sur `content_holes` et `draft_holes` (voulu : droits de l'appelant, noms qualifiés). Tout autre nouvel avertissement : à regarder.
 5. Le site : le numéro de build de `/login` **a changé** (B2 point 5) ; `/login` s'ouvre ; la feuille de style servie contient la police de la v4.0 :
 
