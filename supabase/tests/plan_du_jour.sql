@@ -108,6 +108,9 @@ from t_ctx c,
     ('e5a10000-0000-4000-8000-000000000105', 'relu', 'done', ((now() at time zone 'Europe/Zurich') - interval '3 days') at time zone 'Europe/Zurich', 'devis', null, 3000, null, null, ((now() at time zone 'Europe/Zurich') - interval '3 days') at time zone 'Europe/Zurich', c.today + 3, now() - interval '2 hours', 2, null, null, c.today + 10, null, true),
     ('e5a10000-0000-4000-8000-000000000106', 'suivi échu', 'done', ((now() at time zone 'Europe/Zurich') - interval '10 days') at time zone 'Europe/Zurich', 'en_attente', 4000, 4100, null, null, ((now() at time zone 'Europe/Zurich') - interval '10 days') at time zone 'Europe/Zurich', c.today - 1, null, 0, null, null, null, null, false),
     ('e5a10000-0000-4000-8000-000000000107', 'sans suite', 'done', ((now() at time zone 'Europe/Zurich') - interval '5 days') at time zone 'Europe/Zurich', 'devis', null, 5000, null, null, ((now() at time zone 'Europe/Zurich') - interval '5 days') at time zone 'Europe/Zurich', null, null, 0, null, null, c.today + 10, null, true),
+    -- 20261117540000 : envoyé (remis en main propre, sans lien à signer), sans date, sans aucune relance (ni à valider ni
+    -- écartée) : « sans suite », au montant noté.
+    ('e5a10000-0000-4000-8000-000000000114', 'sans suite, sans relance', 'done', ((now() at time zone 'Europe/Zurich') - interval '6 days') at time zone 'Europe/Zurich', 'devis', 5200, 5400, null, null, ((now() at time zone 'Europe/Zurich') - interval '6 days') at time zone 'Europe/Zurich', null, null, 0, null, null, null, null, false),
     ('e5a10000-0000-4000-8000-000000000108', 'groupe envoyé', 'done', ((now() at time zone 'Europe/Zurich') - interval '4 days') at time zone 'Europe/Zurich', 'devis', null, 700, null, null, ((now() at time zone 'Europe/Zurich') - interval '4 days') at time zone 'Europe/Zurich', c.today + 10, null, 0, 'e5a10000-0000-4000-8000-0000000001f0', null, c.today + 10, null, true),
     ('e5a10000-0000-4000-8000-000000000109', 'part non envoyée', 'done', null, null, null, 600, null, null, null, null, null, 0, 'e5a10000-0000-4000-8000-0000000001f0', null, null, null, false),
     ('e5a10000-0000-4000-8000-00000000010a', 'part perdue', 'done', null, 'perdu', null, 650, null, null, ((now() at time zone 'Europe/Zurich') - interval '1 day') at time zone 'Europe/Zurich', null, null, 0, 'e5a10000-0000-4000-8000-0000000001f0', null, null, null, false),
@@ -188,6 +191,7 @@ declare
     'e5a10000-0000-4000-8000-000000000109', 'part_non_envoyee/devis',
     'e5a10000-0000-4000-8000-00000000010c', 'suivi/devis',
     'e5a10000-0000-4000-8000-000000000110', 'signe/devis',
+    'e5a10000-0000-4000-8000-000000000114', 'sans_suite/devis',
     'e5a10000-0000-4000-8000-000000000202', 'signe/envoi',
     'e5a10000-0000-4000-8000-000000000208', 'suivi/envoi'
   );
@@ -211,6 +215,9 @@ begin
   assert r.amount_ht = 4000 and r.due_on = today - 1 and r.event_at = (today - 1)::timestamp at time zone 'Europe/Zurich', 'suivi : montant noté et échéance';
   select * into r from public.day_gestures(today) g where g.id = 'e5a10000-0000-4000-8000-000000000107';
   assert r.amount_ht = 5000 and r.due_on is null and r.event_at = ((now() at time zone 'Europe/Zurich') - interval '5 days') at time zone 'Europe/Zurich', 'suivi sans date (relance à valider) : envoi';
+  select * into r from public.day_gestures(today) g where g.id = 'e5a10000-0000-4000-8000-000000000114';
+  assert r.kind = 'sans_suite' and r.amount_ht = 5200 and r.amount_ttc is null and r.due_on is null
+    and r.event_at = ((now() at time zone 'Europe/Zurich') - interval '6 days') at time zone 'Europe/Zurich', 'sans suite : montant noté, moment de l''envoi';
   select * into r from public.day_gestures(today) g where g.id = 'e5a10000-0000-4000-8000-000000000109';
   assert r.amount_ht = 600 and r.event_at = ((now() at time zone 'Europe/Zurich') - interval '4 days') at time zone 'Europe/Zurich', 'part non envoyée : total et envoi du groupe, sans la part perdue';
   select * into r from public.day_gestures(today) g where g.id = 'e5a10000-0000-4000-8000-000000000202';
@@ -233,7 +240,7 @@ declare
     "triage_due": 1, "triage_reserve": 1, "triage_closing_2d": 1, "triage_reachable": 1, "triage_decided_today": 1,
     "triage_missed_yesterday": 1, "ready_contacts": 2, "letters_to_post": 1, "drafts_sendable": 1, "drafts_blocked": 1,
     "followups_to_validate": 1, "companies_active": 2, "companies_incomplete": 1, "documents_expiring": 2,
-    "g_client": 1, "g_signe": 3, "g_relu": 1, "g_suivi": 4, "g_sans_suite": 0, "g_part_non_envoyee": 1,
+    "g_client": 1, "g_signe": 3, "g_relu": 1, "g_suivi": 4, "g_sans_suite": 1, "g_part_non_envoyee": 1,
     "g_devis_pret": 0, "g_offre_gardee": 0,
     "done_contacts_sent": 1, "done_quotes_sent": 1, "done_followups_sent": 1,
     "triage_en_liasse": 0, "triage_liasses": 0, "triage_liasse_autre_metier": 0, "triage_liasse_installateur": 0,
@@ -310,8 +317,8 @@ begin
     assert (after -> part ->> 'amount')::numeric - (before -> part ->> 'amount')::numeric = (expected -> part ->> 'amount')::numeric,
       format('day_stakes.%s : CHF %s de plus', part, (after -> part ->> 'amount')::numeric - (before -> part ->> 'amount')::numeric);
   end loop;
-  -- 10e : inséré envoyé sans canal (main_propre par le déclencheur), à l'étape « devis ».
-  assert (after -> 'handed' ->> 'count')::int - (before -> 'handed' ->> 'count')::int = 1,
+  -- 10e et 114 : insérés envoyés sans canal (main_propre par le déclencheur), à l'étape « devis ».
+  assert (after -> 'handed' ->> 'count')::int - (before -> 'handed' ->> 'count')::int = 2,
     format('day_stakes.handed : %s de plus', (after -> 'handed' ->> 'count')::int - (before -> 'handed' ->> 'count')::int);
   assert (select sent_channel from public.quotes where id = 'e5a10000-0000-4000-8000-00000000010e') = 'main_propre', '10e : remis en main propre';
   -- quote_id : seulement quand la case ne compte qu'un devis.

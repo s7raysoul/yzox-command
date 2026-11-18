@@ -39,7 +39,14 @@ declare
   t constant date := (now() at time zone 'Europe/Zurich')::date;
   c jsonb;
 begin
+  -- Sur une base saine, le nombre est là (un nombre, jamais null) : si la règle casse (une colonne disparue, un droit
+  -- retiré…), la panne rattrapée rendrait null et l'accueil se tairait ; cet essai, lui, échoue.
   c := public.day_counts(t);
+  assert jsonb_typeof(c -> 'lettres_a_relancer') = 'number', format('%s, toutes : pas de nombre (%s)', qui, c -> 'lettres_a_relancer');
+  assert jsonb_typeof(public.day_counts(t, e) -> 'lettres_a_relancer') = 'number'
+     and jsonb_typeof(public.day_counts(t, e) -> 'toutes' -> 'lettres_a_relancer') = 'number', format('%s, une entreprise : pas de nombre', qui);
+  assert public.lettres_a_relancer_du_jour(e) is not null and jsonb_typeof(public.lettres_a_relancer_du_jour(e) -> 'toutes') = 'number'
+     and jsonb_typeof(public.lettres_a_relancer_du_jour(e) -> 'entreprise') = 'number', format('%s : lettres_a_relancer_du_jour rend ses nombres', qui);
   assert (c ->> 'lettres_a_relancer')::integer = (select count(*) from public.lettres_et_offres(null) l where l.famille = 'a_relancer')
      and (c ->> 'lettres_a_relancer')::integer = (select k.nombre from public.lettres_et_offres_comptes(null) k where k.famille = 'a_relancer'),
     format('%s, toutes : %s', qui, c ->> 'lettres_a_relancer');
