@@ -650,7 +650,11 @@ export function CarteChezLeClient({
         {devis.nextActionOn && !devis.acceptedAt && devis.outcome !== "perdu" && devis.etat !== "signe" && (
           <li className="flex items-start gap-3">
             <Repeat aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2 text-encre-2" />
-            <span>Relance prévue le {longDate(devis.nextActionOn)}{envoi.relance ? " : elle est prête à relire" : ""}</span>
+            <span>
+              Relance prévue le {longDate(devis.nextActionOn)}
+              {devis.relanceAvancee ? ", avancée parce qu'il l'a ouvert" : ""}
+              {envoi.relance ? " : elle est prête à relire" : ""}
+            </span>
           </li>
         )}
       </ol>

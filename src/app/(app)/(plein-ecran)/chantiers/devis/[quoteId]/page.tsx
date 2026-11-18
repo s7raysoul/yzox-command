@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { relanceAvanceeParLaConsultation } from "@/quotes/relance-consultee";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { isAdmin, requireUser } from "@/lib/auth";
@@ -176,6 +177,7 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
     origineMontant: suivi?.origineMontant ?? null,
     montantSaisiLe: suivi?.montantSaisiLe ?? null,
     nextActionOn: q.next_action_on,
+    relanceAvancee: relanceAvanceeParLaConsultation(q),
     acceptUntil: q.accept_until,
     viewCount: q.view_count ?? 0,
     lastViewedAt: q.last_viewed_at,
