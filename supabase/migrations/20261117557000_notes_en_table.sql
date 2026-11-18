@@ -48,8 +48,13 @@
 --
 -- Défaire : docs/defaire/20261117557000_notes_en_table.sql (remet la vue qui calcule et le rail de 20261117555000).
 
--- Pendant la migration, aucune écriture dans les sources : la table se remplit sur un état fixe.
-lock table public.projects, public.project_analyses, public.companies in share row exclusive mode;
+-- Aucune écriture ne peut manquer à la table, sans verrou explicite (un « lock table » au premier niveau est refusé par
+-- « supabase db push », qui joue le fichier sans « begin » : SQLSTATE 25P01) : les déclencheurs sont posés AVANT le
+-- remplissage. Dans la transaction de db push (le fichier entier et sa ligne d'historique, tout ou rien), chaque
+-- « create trigger » prend sur sa table un verrou qui bloque les écritures jusqu'à la fin : rien n'écrit entre le
+-- remplissage et la fin de la migration. Et même jouée sans transaction, une écriture faite après la pose d'un
+-- déclencheur recalcule ses paires elle-même (le verrou consultatif de notes_recalculer l'ordonne avec le remplissage),
+-- une écriture validée avant est vue par le remplissage.
 
 -- 1. La référence de vérité : le calcul d'avant.
 create view public.notes_par_entreprise_calcul with (security_invoker = true) as
@@ -582,7 +587,7 @@ create trigger notes_entreprise_supprimee after delete on public.companies
 create trigger notes_entreprises_videes after truncate on public.companies
   for each statement execute function public.notes_suivre_entreprises();
 
--- 5. Le remplissage, sur l'état fixé par le verrou.
+-- 5. Le remplissage, après la pose des déclencheurs.
 select public.notes_recalculer(null, null);
 analyze public.notes_des_paires;
 
