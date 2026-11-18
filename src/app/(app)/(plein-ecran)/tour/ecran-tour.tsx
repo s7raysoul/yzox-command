@@ -65,7 +65,7 @@ import { usePasses } from "../../_tour/use-passes";
 // L'écran du tour (maquette D, captures d-tel-4, 4b, 4c, 4d, 4e) : en haut « Quitter » (toujours là) et « 4 sur 12 », la barre
 // d'avancement ; la carte de la décision (ce que c'est et où, l'échéance, ce qui se fait, les entreprises avec leur note, qui
 // l'a déposé ; le lieu ouvre la page du chantier) ; la question ; trois boutons en bas : Oui, Non, Passer (décision du patron,
-// 17.11.2026), et « Revoir à une date » en lien discret quand une date existe. Les gestes passent par le module des décisions
+// 17.11.2026), et « Plus tard » en lien discret quand une date existe. Les gestes passent par le module des décisions
 // en mode tour (« Oui » d'un appui pour les entreprises nommées, « Non » : les raisons seules) ; le message de chaque geste
 // porte « Annuler ». Les cartes passées sont gardées sur l'appareil pour la journée : « Quitter » puis revenir reprend où l'on
 // s'était arrêté. Après les cartes : la carte groupée des mal notés (quand la base la rend), puis la fin.
@@ -101,7 +101,7 @@ export function EcranTour({
   entreprises: EntrepriseCourte[];
   lu: boolean;
 }) {
-  const { garder, ecarter, plusTard, plusTardPossible, etatDe, cochees, noms, idChoisie, erreurDe, decidable, annulees } = useDecisions();
+  const { garder, choisirPourQui, ecarter, plusTard, plusTardPossible, etatDe, cochees, noms, idChoisie, erreurDe, decidable, annulees } = useDecisions();
   const montrer = useMessage();
   const router = useRouter();
   const { passes, ajouter, oublier } = usePasses(clePasses(jour, choix), jour);
@@ -312,6 +312,8 @@ export function EcranTour({
   // La base dit « encore à décider » (la règle de Nouveau) ; le module des décisions refuse un geste quand aucune entreprise de
   // l'écran n'est sans décision (resteADecider). S'ils divergent un jour, la carte ne montre pas de boutons sans effet.
   const sansGeste = !ecrit && !decidable(ligne);
+  // « Modifier pour qui » : en « Toutes », avec plusieurs entreprises, tant que rien n'est décidé sur cette carte.
+  const choixPourQui = !idChoisie && entreprises.length > 1 && !ecrit && !sansGeste;
 
   return (
     <Cadre etat={etat} annonce={annonceDeReprise(reprise, cle)}>
@@ -325,6 +327,18 @@ export function EcranTour({
           {texteQuestion}
         </h2>
         {lettres && !ecrit && <p className="mx-5 mt-1.5 text-courant text-encre-2 lg:mx-1 serre:mt-1">{lettres}</p>}
+        {/* « Pour qui » avant « Oui » (contrôle d'ensemble, B1) : les mêmes mots que le panneau Écarter ; le panneau « Garder
+            pour » s'ouvre avec les entreprises bien notées cochées, décochables. « Oui » reste un seul appui pour celles que la
+            question nomme. */}
+        {choixPourQui && (
+          <button
+            type="button"
+            onClick={() => permis() && choisirPourQui(ligne, index, liste)}
+            className="mx-3.5 inline-flex min-h-11 items-center px-1.5 text-second font-bold text-action-texte underline underline-offset-4 lg:mx-0"
+          >
+            Modifier pour qui
+          </button>
+        )}
       </div>
       {erreur && (
         <p role="alert" className="mx-5 mt-2 text-courant font-semibold text-erreur lg:mx-1">
@@ -366,7 +380,7 @@ export function EcranTour({
               {boutons.passer}
             </Bouton>
           </div>
-          {/* « Revoir à une date » : discret, seulement quand une date de report existe (l'ancien « Plus tard »). */}
+          {/* « Plus tard » : discret, seulement quand une date de report existe. */}
           {boutons.revoir && (
             <button
               type="button"

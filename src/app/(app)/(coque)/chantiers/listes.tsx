@@ -558,7 +558,8 @@ export function AutresListesTelephone({
   montrerManque = true,
   forme = "complet",
 }: {
-  autres: { code: AutreListe; titre: string; nombre: number; href: string }[];
+  /** detail : ce que la liste contient, en une ligne sous son nom (« Plus tard » et « Mis de côté » se distinguent). */
+  autres: { code: AutreListe; titre: string; nombre: number; href: string; detail?: string }[];
   choisie: AutreListe | null;
   /** « Délai manqué : N » en bande : seulement sur Nouveau et Gardé. */
   montrerManque?: boolean;
@@ -594,10 +595,10 @@ export function AutresListesTelephone({
           <ChevronRight aria-hidden className="ml-auto size-5 shrink-0 stroke-2" />
         </Link>
       )}
-      <Panneau ouvert={ouvert} onFermer={() => setOuvert(false)} titre="Autres listes" intro="Ce qui n'est pas dans les cinq étapes : reporté, mis de côté, écarté, fermé…">
+      <Panneau ouvert={ouvert} onFermer={() => setOuvert(false)} titre="Autres listes" intro="Ce qui n'est pas dans les cinq étapes : plus tard, mis de côté, écarté, fermé…">
         <div className="flex flex-col gap-1">
           {autres.map((l) => (
-            <OptionLien key={l.code} titre={`${l.titre} (${l.nombre})`} href={l.href} onClick={() => setOuvert(false)} aria-current={l.code === choisie ? "page" : undefined} />
+            <OptionLien key={l.code} titre={`${l.titre} (${l.nombre})`} detail={l.detail} href={l.href} onClick={() => setOuvert(false)} aria-current={l.code === choisie ? "page" : undefined} />
           ))}
         </div>
       </Panneau>

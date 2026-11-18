@@ -34,6 +34,7 @@ import { ETAPES as ETAPES_KIT } from "@/kit/etapes";
 import { lireEnvoisEnSuspens, type EtatsEnvoi } from "@/chantiers/envois-suspens";
 import { lireEntreprisesDesLettres } from "@/chantiers/lettres-entreprises";
 import { EtatVide } from "@/kit/etat-vide";
+import { RetenirDefilement } from "@/kit/memoire-liste";
 import { Decisions, type EntrepriseCourte } from "../../_decisions/decisions";
 import { LectureImpossible } from "../_aujourdhui/a-trier";
 import { NOUVEAU_DEVIS } from "../../_coque/navigation";
@@ -301,6 +302,8 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
   return (
     // Une autre entreprise affichée : un état neuf (aucune ligne décidée d'avant ne reste tenue ni ne compte).
     <Decisions key={idChoisi ?? "toutes"} jour={jour} entreprises={entreprises} entrepriseChoisie={nomChoisi} idEntrepriseChoisie={idChoisi} envoisEnSuspens={suspens.parEntreprise}>
+      {/* Le retour depuis un chantier retrouve la ligne quittée, même quand la page a été relue entre-temps (G7). */}
+      <RetenirDefilement nom="page" fenetre />
       <div className="flex flex-col gap-2 lg:gap-5">
         {/* Au téléphone, « Autres listes » tient sur la ligne du titre : une ligne de gagnée au-dessus de la liste. */}
         <header className="flex items-start justify-between gap-3 px-1 lg:px-0">
@@ -321,7 +324,7 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
           </div>
           <AutresListesTelephone
             forme="pastille"
-            autres={autres.map((l) => ({ code: l.code, titre: l.titre, nombre: l.nombre, href: lienListe({ liste: l.code }, lien) }))}
+            autres={autres.map((l) => ({ code: l.code, titre: l.titre, nombre: l.nombre, href: lienListe({ liste: l.code }, lien), detail: l.explication }))}
             choisie={autre}
           />
         </header>
@@ -490,6 +493,8 @@ function ActionVide({ etape, page }: { etape: Etape; page: PageChantiers }) {
   if (etape === "nouveau" && c.etapes.garde > 0) return <BoutonLien variante="secondaire" href="/chantiers?etape=garde">Voir les chantiers gardés</BoutonLien>;
   if (etape === "garde" && c.etapes.nouveau > 0) return <BoutonLien variante="secondaire" href="/chantiers?etape=nouveau">Trier les nouveaux</BoutonLien>;
   if (etape === "contacte" && c.etapes.garde > 0) return <BoutonLien variante="secondaire" href="/chantiers?etape=garde">Voir les chantiers gardés</BoutonLien>;
+  // Rien de gardé non plus : le geste d'avant, comme Gardé vide (contrôle d'ensemble, D14).
+  if (etape === "contacte" && c.etapes.nouveau > 0) return <BoutonLien variante="secondaire" href="/chantiers?etape=nouveau">Trier les nouveaux</BoutonLien>;
   if (etape === "devis") {
     return (
       <BoutonLien variante="secondaire" href={NOUVEAU_DEVIS.href} icone={FilePlus2}>

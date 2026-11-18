@@ -20,7 +20,7 @@ import type { CarteLue } from "@/app/(app)/_carte/lecture";
 import { PanneauCarte } from "@/app/(app)/_carte/panneau-carte";
 import { texteReprisDe, type Repris } from "@/offers/carte-lettres";
 import { todayZurich } from "@/lib/format";
-import { deNom, prepositionDe } from "@/lettres/mots";
+import { deNom, ilManqueDeLaCarte, prepositionDe } from "@/lettres/mots";
 import { avecRetour } from "@/lettres/retour";
 import { estAdresseRefusee } from "@/lettres/refus";
 import { finAuMot, preremplirPassage, type Connu } from "@/lettres/passages";
@@ -324,7 +324,7 @@ function SuiteLettrePartie({ d }: { d: Lettre }) {
             devisHref={e.suivi.devisHref}
             ecarte={e.suivi.ecarte}
             debut={e.suivi.debut}
-            relancePrete={Boolean(d.relance || d.relanceSuspens)}
+            relanceDessous={d.relanceSuspens ? "en_route" : d.relance ? "prete" : null}
           />
         </div>
       </Carte>
@@ -621,7 +621,9 @@ function EcranOuvert({ d }: { d: Lettre }) {
         // Le nombre est celui de la base (draft_readiness) : pour un e-mail, seulement ce qui bloque l'e-mail ; la lettre à
         // imprimer garde son propre compte, repliée dessous.
         // La base compte des passages, mais leur lecture (draft_holes) n'a rien rendu : on le dit, le bouton reste inerte.
-        note: premierTrou ? (parEmail ? "Dans l'e-mail : touchez un passage surligné, ou ce bouton." : "Touchez un passage surligné dans la lettre, ou ce bouton.") : "Lecture impossible : rechargez la page.",
+        // « Dans l'e-mail » seulement quand la lettre part vraiment par e-mail (jamais sur une lettre par la poste, ni tant que
+        // le destinataire n'est pas connu : contrôle d'ensemble, G5).
+        note: premierTrou ? (d.canal === "email" ? "Dans l'e-mail : touchez un passage surligné pour le compléter." : "Touchez un passage surligné pour le compléter.") : "Lecture impossible : rechargez la page.",
       };
     }
     // La carte retient le départ (étape 10) : le bouton du bas ne propose pas « Mettre à la poste » ni « Envoyer » qui seraient
@@ -826,8 +828,9 @@ function EcranOuvert({ d }: { d: Lettre }) {
       {ouverte && !d.marquee && !corriger && carteIncomplete && d.deCarte.length > 0 && (
         <div className="mx-3 mt-3 rounded-tuile bg-carte-2 px-4 py-3 text-courant lg:mx-0">
           <p>
-            <b className="font-bold">{`${d.deCarte.length} ${d.deCarte.length > 1 ? "passages viennent" : "passage vient"} ${deNom(d.entreprise.court)}`}</b>
-            {` (${[...new Set(d.deCarte.map((c) => c.libelle))].join(", ")}). Remplissez sa carte une seule fois : ils se mettront dans cette lettre et dans les suivantes.`}
+            {/* Ce qui manque, nommé (contrôle d'ensemble, G5) : « Il manque le téléphone et l'e-mail de Plâtrerie. » */}
+            <b className="font-bold">{ilManqueDeLaCarte(d.deCarte.map((c) => c.libelle), d.entreprise.court)}</b>
+            {" Remplissez sa carte une seule fois : ce sera mis dans cette lettre et dans toutes les suivantes."}
           </p>
           <Bouton taille="compacte" className="mt-2" onClick={() => setCarteOuverte(true)}>
             {`Remplir la carte ${deNom(d.entreprise.court)}`}

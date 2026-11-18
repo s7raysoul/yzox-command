@@ -36,6 +36,8 @@ const CHOIX: readonly Choix[] = [
 
 /** Sans date de relance, mais une relance proposée juste en dessous : jamais « Pas de relance prévue » au-dessus d'elle. */
 export const RELANCE_PRETE = "Une relance est prête, juste en dessous";
+/** La relance est partie mais son envoi n'est pas confirmé (« Envoi en cours… », « est-elle partie ? ») : elle n'est plus « prête ». */
+export const RELANCE_EN_ROUTE = "Une relance est en route, juste en dessous";
 
 const LIBELLES: Record<string, string> = { reponse: "Il a répondu", visite: "Une visite", devis: "Devis envoyé", gagne: "Gagné", perdu: "Pas intéressé", pas_joint: "Personne n'a répondu" };
 
@@ -61,13 +63,14 @@ export function SaReponse({
   devisHref = null,
   ecarte = false,
   debut = null,
-  relancePrete = false,
+  relanceDessous = null,
 }: {
   /**
-   * Une relance est déjà proposée (ou en cours d'envoi) juste en dessous, sur l'écran de la lettre : sans date, la ligne le dit
-   * au lieu de « Pas de relance prévue », et ne propose pas d'en prévoir une autre (petites gênes, 3).
+   * Une relance juste en dessous, sur l'écran de la lettre : « prete », proposée et pas encore partie ; « en_route », partie
+   * sans envoi confirmé (« Envoi en cours… », « est-elle partie ? »). Sans date, la ligne le dit au lieu de « Pas de relance
+   * prévue », et ne propose pas d'en prévoir une autre (petites gênes, 3).
    */
-  relancePrete?: boolean;
+  relanceDessous?: "prete" | "en_route" | null;
   /** Signée : le début des travaux de la lettre (lireDebutDeLEnvoi), posé sous « Signé, CHF … HT » ; null : pas de carte. */
   debut?: DebutVu | null;
   /** Le chantier est écarté pour l'entreprise (ecarteParLeTri) : plus de date de relance à prévoir. */
@@ -256,8 +259,10 @@ export function SaReponse({
                   ? relance < jour
                     ? `${parAppel ? "À rappeler" : "À relancer"} depuis le ${jourLong(relance)}`
                     : `${parAppel ? "Rappeler" : "Relancer"} le ${jourLong(relance)}`
-                  : relancePrete
-                    ? RELANCE_PRETE
+                  : relanceDessous
+                    ? relanceDessous === "en_route"
+                      ? RELANCE_EN_ROUTE
+                      : RELANCE_PRETE
                     : parAppel
                       ? "Pas de rappel prévu"
                       : "Pas de relance prévue"}
@@ -265,7 +270,7 @@ export function SaReponse({
               {/* La trace d'un appel de relance sans réponse (« Pas joignable le 17 nov. »), vu au navigateur : elle était cachée. */}
               {note && <p className="text-second text-encre-2">{note}</p>}
             </div>
-            {(relance || !relancePrete) && (
+            {(relance || !relanceDessous) && (
               <button
                 type="button"
                 onClick={() => {

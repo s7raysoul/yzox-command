@@ -83,6 +83,38 @@ export function boutonDepot(o: { depose: boolean; bordereauARemplir: boolean; te
 }
 
 /**
+ * Le bouton fixe de l'offre (contrôle d'ensemble, G8) : le prochain geste utile, pas le dernier. Tant qu'il manque des pièces,
+ * « Compléter les pièces » ; puis les textes ; « J'ai déposé l'offre » reste atteignable dessous (depotDiscret). Le bordereau à
+ * remplir garde sa règle (son bouton est dans sa carte) ; une offre déposée, « Corriger le dépôt ». Le délai passé : compléter
+ * ne sert plus, il ne reste qu'à dire si elle a été remise.
+ */
+export function prochainGesteOffre(o: {
+  depose: boolean;
+  bordereauARemplir: boolean;
+  telecharge: boolean;
+  piecesManquantes: number;
+  passages: number;
+  delaiPasse: boolean;
+}): { geste: "pieces" | "textes" | "deposer"; texte: string; principal: boolean; depotDiscret: boolean } {
+  const depot = boutonDepot({ depose: o.depose, bordereauARemplir: o.bordereauARemplir, telecharge: o.telecharge, resteAFaire: o.piecesManquantes + o.passages > 0 });
+  if (o.depose || o.delaiPasse || o.telecharge || o.bordereauARemplir) return { geste: "deposer", texte: depot.texte, principal: o.depose ? false : o.delaiPasse || depot.principal, depotDiscret: false };
+  if (o.piecesManquantes > 0) return { geste: "pieces", texte: "Compléter les pièces", principal: true, depotDiscret: true };
+  if (o.passages > 0) return { geste: "textes", texte: "Compléter les textes", principal: true, depotDiscret: true };
+  return { geste: "deposer", texte: depot.texte, principal: true, depotDiscret: false };
+}
+
+/**
+ * Le délai de remise passé, dit avec l'échelle du temps (jamais le mot seul, sans durée) : « Le délai de remise est passé depuis
+ * hier », « … depuis 5 jours », « … depuis 3 semaines », « … depuis 2 mois » ; le jour même : « … est passé aujourd'hui ».
+ */
+export function texteDelaiPasse(jours: number): string {
+  const j = Math.max(0, Math.floor(jours));
+  const depuis =
+    j === 0 ? "aujourd'hui" : j === 1 ? "depuis hier" : j < 14 ? `depuis ${j} jours` : j < 60 ? `depuis ${Math.floor(j / 7)} semaines` : `depuis ${Math.floor(j / 30)} mois`;
+  return `Le délai de remise est passé ${depuis}.`;
+}
+
+/**
  * Le dépôt se propose-t-il encore (la barre du bas au téléphone, la carte à droite sur ordinateur) ? Pas pour une offre
  * écartée, ni pour une offre partie dont le résultat est déjà noté (gagnée ou perdue) : vu au navigateur, une offre gagnée
  * gardait « J'ai déposé l'offre » en bouton principal sous « Début des travaux ». Une offre déposée garde « Corriger le dépôt ».

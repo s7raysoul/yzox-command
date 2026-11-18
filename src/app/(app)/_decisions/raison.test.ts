@@ -58,7 +58,7 @@ const TOUTES = new Set(["carrelage", "chauffage", "platrerie", "menuiserie"]);
 test("lot 13 : « Garder » en « Toutes » ne recoche jamais une entreprise qui a écarté ou reporté ; le panneau dit sa décision", () => {
   assert.deepEqual(proposeesPourGarder(partielle, TOUTES), ["platrerie"]);
   assert.deepEqual(raisonDe(partielle, "carrelage"), { texte: "Écartée le 12 novembre · note 5/5", bloquee: true, decidee: true });
-  assert.deepEqual(raisonDe(partielle, "chauffage"), { texte: "Reportée au 3 décembre · note 4/5", bloquee: true, decidee: true });
+  assert.deepEqual(raisonDe(partielle, "chauffage"), { texte: "Plus tard, jusqu'au 3 décembre · note 4/5", bloquee: true, decidee: true });
   assert.equal(raisonDe(partielle, "platrerie").bloquee, false);
   // Le résumé de la ligne ne compte que celles encore à décider (comme note_tri).
   assert.deepEqual(notesADecider(partielle).map((n) => n.entreprise), ["platrerie", "menuiserie"]);
@@ -71,7 +71,7 @@ test("lot 13 : la ligne pour tout le chantier vaut pour toutes si elle écarte, 
   assert.deepEqual(proposeesPourGarder(gardePourDeux, TOUTES), ["platrerie"]);
   assert.match(raisonDe(gardePourDeux, "carrelage").texte ?? "", /^Gardée le 12 novembre/);
   const auPermis = { ...partielle, decisions: [decision("platrerie", "plus_tard", { auPermis: true })] };
-  assert.match(raisonDe(auPermis, "platrerie").texte ?? "", /^Reportée au permis/);
+  assert.match(raisonDe(auPermis, "platrerie").texte ?? "", /^Plus tard, jusqu'au permis/);
 });
 
 test("hors de sa zone ou de ses choix : dit sobrement après la note", () => {

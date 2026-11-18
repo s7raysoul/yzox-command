@@ -69,7 +69,8 @@ export function CarteVosDevis({ devis, jour, noms }: { devis: DevisParEtat | nul
         titreSurDeuxLignes
         sousTitre={detail(lignes, jour, noms)}
         sousTitreEntier
-        chiffre={lignes.length}
+        // Pas de nombre à droite (contrôle d'ensemble, D1) : seul, « 1 » ne dit rien ; à plusieurs, le titre le dit déjà
+        // (« 3 devis à finir »).
         href={lien(lignes)}
         fleche
       />
@@ -84,7 +85,14 @@ export function CarteVosDevis({ devis, jour, noms }: { devis: DevisParEtat | nul
       <Ligne
         pastille={<Layers2 />}
         titre="Tous vos devis"
-        sousTitre={`${enCours.length} en cours · ${nombres.signe} ${nombres.signe > 1 ? "signés" : "signé"} · ${nombres.perdu} ${nombres.perdu > 1 ? "perdus" : "perdu"}`}
+        // Les nombres qui comptent seulement : « 1 en cours » plutôt que « 1 en cours · 0 signé · 0 perdu ».
+        sousTitre={[
+          `${enCours.length} en cours`,
+          nombres.signe > 0 ? `${nombres.signe} ${nombres.signe > 1 ? "signés" : "signé"}` : null,
+          nombres.perdu > 0 ? `${nombres.perdu} ${nombres.perdu > 1 ? "perdus" : "perdu"}` : null,
+        ]
+          .filter(Boolean)
+          .join(", ")}
         href={LISTE}
         fleche
       />

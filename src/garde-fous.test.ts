@@ -45,6 +45,17 @@ test("§ 14.1 n° 1 : « Garder » partout, ni « On y va » ni « On répond »
   assert.deepEqual(grep(files(["src/app", "src/components"], tsx), /On[ ]y va|On[ ]répond/, (line) => /^\s*(\/\/|\/?\*|\{\/\*)/.test(line)), []);
 });
 
+// Contrôle d'ensemble (G4, 18.11.2026) : un seul mot par geste, dans les écrans, les panneaux et les messages. « Écarter »
+// (jamais « Pas pour nous ») ; « Plus tard » (jamais « Revoir à une date », « Plutôt le revoir », « Reportée au »).
+test("un seul mot par geste : « Écarter » et « Plus tard », hors commentaire", { skip }, () => {
+  assert.deepEqual(
+    grep(files(["src/app", "src/chantiers", "src/kit"], (path) => tsOrTsx(path) && notTest(path)), /Pas[ ]pour nous|Revoir[ ]à une date|Plutôt[ ]le revoir|Report[é]e au/, (line) =>
+      /^\s*(\/\/|\/?\*|\{\/\*)/.test(line),
+    ),
+    [],
+  );
+});
+
 test("§ 14.1 n° 2 : « Fin d'enquête aujourd'hui », jamais « Ferme » seul", { skip }, () => {
   assert.deepEqual(grep(files(["src"]), /Ferme[ ]aujourd'hui|Ferme[ ]demain|"Ferm[e]"/), []);
 });

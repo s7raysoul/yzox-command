@@ -187,3 +187,26 @@ test("début des travaux : une offre partie dont le résultat est noté ne propo
   assert.equal(depotPropose({ ...o, statut: "ignore" }), false);
   assert.equal(depotPropose({ ...o, draft: false }), false);
 });
+
+// Contrôle d'ensemble (G8) : le bouton fixe de l'offre propose le prochain geste utile ; le délai passé se dit.
+test("offre : le prochain geste (pièces, puis textes, puis le dépôt), « J'ai déposé l'offre » toujours atteignable", async () => {
+  const { prochainGesteOffre } = await import("./bordereau-ecran");
+  const base = { depose: false, bordereauARemplir: false, telecharge: false, piecesManquantes: 4, passages: 7, delaiPasse: false };
+  assert.deepEqual(prochainGesteOffre(base), { geste: "pieces", texte: "Compléter les pièces", principal: true, depotDiscret: true });
+  assert.deepEqual(prochainGesteOffre({ ...base, piecesManquantes: 0 }), { geste: "textes", texte: "Compléter les textes", principal: true, depotDiscret: true });
+  assert.deepEqual(prochainGesteOffre({ ...base, piecesManquantes: 0, passages: 0 }), { geste: "deposer", texte: "J'ai déposé l'offre", principal: true, depotDiscret: false });
+  // Délai passé : compléter ne sert plus ; il reste à dire si elle a été remise.
+  assert.deepEqual(prochainGesteOffre({ ...base, delaiPasse: true }), { geste: "deposer", texte: "J'ai déposé l'offre", principal: true, depotDiscret: false });
+  // Le bordereau à remplir garde sa règle ; une offre déposée se corrige.
+  assert.equal(prochainGesteOffre({ ...base, bordereauARemplir: true }).principal, false);
+  assert.deepEqual(prochainGesteOffre({ ...base, depose: true }), { geste: "deposer", texte: "Corriger le dépôt", principal: false, depotDiscret: false });
+});
+
+test("offre : le délai de remise passé, dit avec l'échelle du temps", async () => {
+  const { texteDelaiPasse } = await import("./bordereau-ecran");
+  assert.equal(texteDelaiPasse(0), "Le délai de remise est passé aujourd'hui.");
+  assert.equal(texteDelaiPasse(1), "Le délai de remise est passé depuis hier.");
+  assert.equal(texteDelaiPasse(5), "Le délai de remise est passé depuis 5 jours.");
+  assert.equal(texteDelaiPasse(19), "Le délai de remise est passé depuis 2 semaines.");
+  assert.equal(texteDelaiPasse(75), "Le délai de remise est passé depuis 2 mois.");
+});

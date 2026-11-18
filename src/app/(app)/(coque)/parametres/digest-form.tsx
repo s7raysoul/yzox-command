@@ -64,7 +64,8 @@ export function DigestForm({
             senders.length === 0 ? (
               <>
                 Aucune entreprise n&apos;envoie encore d&apos;e-mails :{" "}
-                <Link href="/entreprises" className="font-bold text-action-texte underline">
+                {/* Une zone de 44 px de haut au moins (contrôle d'ensemble, D16), sans écarter les lignes du texte. */}
+                <Link href="/entreprises" className="py-[14px] font-bold text-action-texte underline">
                   réglez l&apos;envoi dans la page d&apos;une entreprise
                 </Link>
                 .

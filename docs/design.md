@@ -37,6 +37,10 @@ entreprise, Fermé sans décision, Pas encore à trier.
 
 - **`RailEtapes`** (page Chantiers) : cinq boutons, un seul pressé (`aria-pressed`), le nombre lu avec l'étape (« Gardé, 10 »,
   « Contacté, aucun »). Test : `src/kit/kit.test.ts`, « étapes : cinq étapes… ».
+- Sous le rail, **Nouveau** n'a qu'une façon de filtrer par note : « Tout », « 4 et 5 », « 3 et plus », chacune avec le
+  nombre d'avis qu'elle montre (`chantiers/en-tete-nouveau.tsx`). La rangée « par entreprise » n'apparaît qu'à partir de
+  640 px : au téléphone, les pastilles d'entreprise du haut font ce travail (`chantiers/par-entreprise.tsx`). Le premier
+  chantier se voit sans défiler à 390 × 844.
 - **`ProgressionChantier`** (page d'un chantier) : l'étape en cours porte `aria-current="step"` ; signé : tout est fait ;
   arrêté : une croix et le libellé à l'étape atteinte. Test : « avancement : signé = tout fait… ».
 - **`ColonnesEtapes`** (Aujourd'hui sur ordinateur) : une carte par étape ; chaque colonne a une largeur minimale, et la rangée
@@ -50,6 +54,14 @@ Tenus par des tests (`src/garde-fous.test.ts`, `src/kit/kit.test.ts`) :
 - « **Fin d'enquête aujourd'hui** », jamais « Ferme » seul.
 - « **Délai d'offre** », jamais « Remise des offres » ; le passé se dit avec l'échelle du temps, jamais « Dépassé ».
 - « **Plus tard** », « après la fin d'enquête » ; jamais « Offres à rendre », « Reporter les », « après l'enquête ».
+- **Un seul mot par geste**, partout (écrans, panneaux, messages) : « **Écarter** », jamais « Pas pour nous » ; « **Plus
+  tard** », jamais « Revoir à une date », « Plutôt le revoir », « Reportée au » (la décision d'une entreprise se lit « Plus
+  tard, jusqu'au 3 décembre »). Une question fermée du tour garde « Oui… / Non… » (« Non, écarter »), le geste porte le même
+  mot (`src/garde-fous.test.ts`, « un seul mot par geste »).
+- « **Mis de côté** » (rangés d'un coup avec d'autres) n'est pas « Plus tard » (mis à plus tard un par un) : le panneau
+  « Autres listes » dit sous chaque liste ce qu'elle contient (`AUTRES_LISTES`, `src/chantiers/chantiers.ts`).
+- Le panneau **« Écarter »** est le même partout (tour, liste, accueil, page d'un chantier) : les raisons en deux colonnes
+  d'abord, « pour qui » replié derrière « Modifier pour qui », « Plus tard » sous les raisons (`_decisions/mode-tour.test.ts`).
 - Le nom de l'application, **Erigo**, n'est écrit qu'une fois (`src/brand/nom.ts`), recopié seulement par `public/sw.js` ;
   « Yzox » n'apparaît jamais à l'écran ; il ne reste que dans des clés techniques (cookies, clés du navigateur,
   identifiants du calendrier), listées dans `YZOX_PERMIS` (`src/kit/kit.test.ts`).
@@ -95,7 +107,7 @@ v4 et ne charge pas Figtree.
 | `Ligne` (`ligne.tsx`) | pastille, titre, ligne grise, chiffre ou état ; en option les ronds ✕ ✓ | le lien porte le titre, les ronds sont des boutons à part ; l'entreprise passe à la ligne, jamais coupée ; sous 360 px les ronds passent sous le texte ; décidée, la ligne reste en place et un second appui ne décide rien |
 | `LigneADecider`, `LigneSuivi` | une ligne à décider (✕ ✓) et sa sœur sans ronds | le délai entier à droite du lieu, l'objet sur deux lignes, les ronds sous le texte |
 | `Champ` (`champ.tsx`) | libellé au-dessus, boîte de 52 px à bord de 2 px, texte à 17 px (pas de zoom sur iPhone) | dans le code de la pièce, sans test à part |
-| `Panneau` (`panneau.tsx`) | monte du bas au téléphone (coins de 28 px), au milieu sur ordinateur ; fenêtre native | le focus d'ouverture va sur « Fermer », jamais sur un choix qui décide ; une option à cocher est lue comme une case |
+| `Panneau` (`panneau.tsx`) | monte du bas au téléphone (coins de 28 px), au milieu sur ordinateur ; fenêtre native | le focus d'ouverture va sur « Fermer », jamais sur un choix qui décide ; une option à cocher est lue comme une case ; clavier ouvert au téléphone (un champ actif et plus de 150 px de hauteur visible perdus, jamais la seule hauteur de l'écran), il se pose au-dessus du clavier, le pied suit le contenu et la pastille « Les boutons sont plus bas » y mène ; clavier fermé, le pied reste fixé en bas |
 | `PanneauQuestion` | panneau non modal en bas (« Question 1 sur 3 ») | — |
 | `BarreActions` | barre fixée en bas : un bouton principal large, jusqu'à deux ronds | sa place est mesurée (`--barre-actions-h`), 6rem seulement avant la mesure |
 | `Message` (`message.tsx`) | bande en bas de l'écran, au-dessus des onglets | avec « Annuler » : au moins 10 s, puis le premier appui ailleurs, 30 s au plus ; un message tenu ignore le survol |
@@ -108,7 +120,7 @@ v4 et ne charge pas Figtree.
 | `Trou` | mot à compléter dans un texte, surligné tant qu'il manque | le nom lu dit l'état, pas seulement la couleur |
 | `IconeEntreprise` | l'icône du métier, tirée des codes CFC | jamais une couleur d'entreprise (garde-fou v3.5 n° 6) |
 | `Notes` | voir § 3 | — |
-| `Lueur`, `BarreTour`, `MemoireListe` | décor du haut de page ; barre du tour guidé ; liste retrouvée au retour | — |
+| `Lueur`, `BarreTour`, `MemoireListe` | décor du haut de page ; barre du tour guidé ; liste retrouvée au retour | `RetenirDefilement fenetre` : la liste Chantiers retrouve la ligne quittée au retour, même relue entre-temps (test « liste Chantiers : la position… ») |
 
 Pages d'erreur et d'attente en plein écran : en français, dans le style v4 (test « plein écran… »). La page des pièces
 (`/kit`) est introuvable en production.
@@ -122,13 +134,15 @@ Pages d'erreur et d'attente en plein écran : en français, dans le style v4 (te
 | `cn` | oui | oui | beaucoup |
 | `button`, `field` | oui | oui | pages d'erreur, `tri/return-check`, dossier et tableau du bordereau, choix d'entreprise |
 | `panel` | oui | oui | — |
-| `avatar`, `sceau`, `site-thumb`, `meta`, `dictation-button` | oui | `meta` | `sceau` : vitrine d'une entreprise ; `site-thumb` : page d'un devis, `_lieu/lieu-entete` ; `dictation-button` : nouveau devis, poste d'un devis |
+| `avatar`, `sceau`, `site-thumb`, `meta`, `dictation-button` | oui | `meta` | `sceau` : vitrine d'une entreprise ; `site-thumb` : suivi d'un devis (« Lieu des travaux », tel que le client le voit) ; `dictation-button` : nouveau devis, poste d'un devis |
 | `dialog`, `badge`, `empty-state`, `notice`, `score` | — | oui | `dialog` : palette, `tri/return-check` ; `badge` : bordereau, `lib/libelles.ts` ; `empty-state` : pages d'erreur ; `notice` : choix d'entreprise ; `score` : dossier |
 | `matiere`, `menu` | — | oui | — |
-| `bande`, `parcelle`, `tag`, `page-cartouche` | — | — | tableau du bordereau ; `_lieu/lieu-entete` ; dossier, palette ; `page-header` |
+| `bande`, `tag`, `page-cartouche` | — | — | tableau du bordereau ; dossier, palette ; `page-header` |
 
-Les pièces lues par la page du client ne changent pas sans l'accord du patron. `src/app/(app)/_lieu/lieu-entete.tsx` (la vue
-aérienne et la parcelle sur la page d'un chantier) attend d'être refait au kit v4 ; il n'est pas encore dans `CHANTIERS`.
+Les pièces lues par la page du client ne changent pas sans l'accord du patron. Le lieu d'un chantier
+(`src/app/(app)/_lieu/lieu-entete.tsx`) est fait avec le kit v4 : une seule vue aérienne (`src/kit/vue-aerienne.tsx`), le
+contour de la parcelle tracé dessus, et sa surface en mots (« 437 m² de terrain » : jamais les côtés du rectangle qui
+l'entoure, qui trompaient sur une parcelle en biais) ; `_lieu` est dans `CHANTIERS` (`src/kit/kit.test.ts`).
 
 ## 7. L'espace du client : figé
 
