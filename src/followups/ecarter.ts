@@ -13,7 +13,8 @@ type Client = SupabaseClient<Database>;
 
 /** Écarte les relances à valider de cette lettre ; rend leurs identifiants (pour « Annuler »), ou [] (lecture manquée : rien). */
 export async function ecarterRelancesAValider(supabase: Client, draftId: string): Promise<string[]> {
-  const { data, error } = await supabase.from("follow_ups").update({ status: "ignore" }).eq("draft_id", draftId).eq("status", "a_valider").select("id");
+  // Un écart d'office (le résultat noté), dit comme tel : seul un écart du patron lance le rappel d'un mois (20261117550000).
+  const { data, error } = await supabase.from("follow_ups").update({ status: "ignore", ecartee_par: "office" }).eq("draft_id", draftId).eq("status", "a_valider").select("id");
   if (error) {
     console.error("Relances proposées non écartées", { code: error.code ?? null });
     return [];

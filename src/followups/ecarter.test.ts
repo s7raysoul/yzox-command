@@ -92,3 +92,22 @@ test("la tâche du matin ne repropose pas la relance écartée d'un devis, ni un
   });
   assert.deepEqual(await quoteCandidates(c as never), [{ reason: "sans_reponse", quoteId: "q-libre" }]);
 });
+
+test("l'écart d'office (le résultat noté) est dit « office » ; « Ne pas relancer » laisse le déclencheur dire « patron » (seul lui lance le rappel)", async () => {
+  const c = clientLot({ follow_ups: [{ id: "f1", draft_id: "d1", status: "a_valider" }] });
+  await ecarterRelancesAValider(c as never, "d1");
+  assert.deepEqual(c.tables.follow_ups[0], { id: "f1", draft_id: "d1", status: "ignore", ecartee_par: "office" });
+  const patron = clientLot({ follow_ups: [{ id: "f1", draft_id: "d1", quote_id: null, status: "a_valider" }], offer_drafts: [{ id: "d1", next_action_on: null }] });
+  await ecarterUneRelance(patron as never, "f1");
+  assert.equal(patron.tables.follow_ups[0].status, "ignore");
+  assert.equal(patron.tables.follow_ups[0].ecartee_par, undefined, "le déclencheur de la base pose « patron »");
+  // Aucune autre écriture du code ne passe une relance à « ignore » sans le dire.
+  const { readFileSync } = await import("node:fs");
+  const { execSync } = await import("node:child_process");
+  const fichiers = execSync("git ls-files 'src/**/*.ts' 'src/**/*.tsx'", { encoding: "utf8" }).split("\n").filter((f) => f && !f.includes(".test."));
+  const ecritures = fichiers.flatMap((f) => (readFileSync(f, "utf8").match(/from\("follow_ups"\)[^;]*?update\(\{ status: "ignore"[^}]*\}/g) ?? []).map((m) => `${f}: ${m.slice(m.indexOf("update("))}`));
+  assert.deepEqual(ecritures.sort(), [
+    'src/followups/ecarter.ts: update({ status: "ignore" }',
+    'src/followups/ecarter.ts: update({ status: "ignore", ecartee_par: "office" }',
+  ].sort());
+});
