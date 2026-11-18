@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ficheVide, manquesFiche, manquesTexte, trouDeFicheVide, trousDeFiche, type ManqueFiche } from "./fiche";
+import { ficheVide, manquesFiche, manquesTexte, type ManqueFiche } from "./fiche";
 
 const CHAMPS = ["signatory_name", "phone", "email", "base_locality"] as const;
 const MANQUES: ManqueFiche[] = ["signataire", "telephone", "email", "localite"];
@@ -54,45 +54,4 @@ test("entreprises actives avec un manque : le même nombre que day_counts.compan
   const actives = fixtures.filter((c) => c.is_active);
   assert.equal(actives.filter((c) => manquesFiche(c).length > 0).length, actives.filter(sql).length);
   assert.equal(actives.filter((c) => manquesFiche(c).length > 0).length, 4);
-});
-
-test("trous de fiche par entreprise : la règle du décompte fiche de day_counts", () => {
-  type Fiche = { signatory_name: string | null; phone: string | null; email: string | null; base_locality: string | null; signature: string | null };
-  const vide: Fiche = { signatory_name: null, phone: " ", email: null, base_locality: null, signature: null };
-  const signee: Fiche = { ...PLEIN, signature: null };
-  // Un signataire sans signature écrite : le trou de signature est couvert (l'e-mail et la lettre ajoutent la fiche).
-  assert.equal(trouDeFicheVide("signature", { ...vide, signatory_name: "Marc Favre" }), false);
-  assert.equal(trouDeFicheVide("signature", { ...vide, signature: "Marc Favre, directeur" }), false);
-  assert.equal(trouDeFicheVide("signature", vide), true);
-  assert.equal(trouDeFicheVide("telephone", vide), true);
-  assert.equal(trouDeFicheVide(null, vide), false);
-
-  const companies = new Map<string, Fiche>([
-    ["fsc", vide],
-    ["fsp", vide],
-    ["ms", signee],
-  ]);
-  const rows = new Map([
-    ["d1", { window_closed_on: null, common_message: false }],
-    ["d2", { window_closed_on: null, common_message: false }],
-    ["d3", { window_closed_on: "2026-10-30", common_message: false }],
-    ["d4", { window_closed_on: null, common_message: true }],
-    ["d5", { window_closed_on: null, common_message: false }],
-  ]);
-  const holes = [
-    { draft_id: "d1", company_id: "fsp", champ_fiche: "telephone" },
-    { draft_id: "d1", company_id: "fsp", champ_fiche: "localite" },
-    { draft_id: "d1", company_id: "fsp", champ_fiche: null },
-    { draft_id: "d2", company_id: "fsp", champ_fiche: "signature" },
-    // Fenêtre fermée, message commun : ne comptent pas.
-    { draft_id: "d3", company_id: "fsc", champ_fiche: "telephone" },
-    { draft_id: "d4", company_id: "fsc", champ_fiche: "email" },
-    // Fiche remplie : le trou arrive prérempli, il ne compte pas.
-    { draft_id: "d5", company_id: "ms", champ_fiche: "telephone" },
-    // Brouillon inconnu de draft_readiness (changé entre les deux lectures).
-    { draft_id: "d9", company_id: "fsp", champ_fiche: "telephone" },
-  ];
-  const parEntreprise = trousDeFiche(holes, rows, companies);
-  assert.deepEqual([...parEntreprise], [["fsp", { trous: 3, lettres: 2 }]]);
-  assert.equal(parEntreprise.get("fsc"), undefined);
 });

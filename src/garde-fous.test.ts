@@ -76,11 +76,10 @@ test("§ 14.1 n° 6 : le jaune sorti est toujours cerclé d'encre", { skip }, ()
   assert.deepEqual(grep(files(["src"], tsOrTsx), /bg-sort[i]([ "`]|$)/, (line) => line.includes("ring-on-sorti")), []);
 });
 
-test("§ 14.1 n° 7 : TRI_BATCH défini une seule fois, dans src/triage/config.ts", { skip }, () => {
-  assert.deepEqual(
-    grep(files(["src"]), /export[ ]const TRI_BATCH/).map((line) => line.split(":")[0]),
-    ["src/triage/config.ts"],
-  );
+// 20261117556000 : l'ancien Tri (son lot de 20 cartes, sa ligne « Tri », son compteur) est parti de day_counts et du code ;
+// TRI_BATCH avec lui. Le garde-fou empêche qu'un second lot de cartes revienne en douce.
+test("§ 14.1 n° 7 : plus de lot de cartes de l'ancien Tri (TRI_BATCH), nulle part", { skip }, () => {
+  assert.deepEqual(grep(files(["src"]), /TRI[_]BATCH/), []);
 });
 
 test("§ 14.1 n° 8 : le lavis rouge (signal-soft) n'est plus employé (le mode « trou par trou » de l'ancien éditeur est parti, lot 8)", { skip }, () => {
