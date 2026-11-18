@@ -71,7 +71,7 @@ test("lot 13 : « Écarter » ou « Plus tard » en « Toutes » laisse la déci
 test("geste sans écraser : le message dit les entreprises laissées parce qu'elles avaient déjà décidé", () => {
   assert.equal(texteLaissees("Gardé", "Plâtrerie", "Chauffage", false), "Gardé pour Plâtrerie ; Chauffage avait déjà décidé");
   assert.equal(texteLaissees("Écarté", "Plâtrerie", "Chauffage et Menuiserie", true), "Écarté pour Plâtrerie ; Chauffage et Menuiserie avaient déjà décidé");
-  assert.equal(texteLaissees("Reporté", "", "Chauffage", false), "Rien n'a changé : Chauffage avait déjà décidé");
+  assert.equal(texteLaissees("Plus tard", "", "Chauffage", false), "Rien n'a changé : Chauffage avait déjà décidé");
   assert.equal(texteLaissees("Gardé", "Plâtrerie", "", false), null);
 });
 

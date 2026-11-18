@@ -14,6 +14,8 @@ test("codePrincipal : le code avant le point, rien sans code", () => {
 test("titreGroupe : le nom connu du code, sinon le code seul", () => {
   assert.equal(titreGroupe("271"), "271 Plâtrerie");
   assert.equal(titreGroupe("999"), "CFC 999");
+  // Un code que le référentiel ne nomme que par ses sous-codes : son nom de famille (D5).
+  assert.equal(titreGroupe("282"), "282 Revêtements de paroi");
   assert.equal(titreGroupe("toString"), "CFC toString");
   assert.equal(titreGroupe(null), "Sans code CFC");
 });

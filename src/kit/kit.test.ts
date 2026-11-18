@@ -343,6 +343,16 @@ test("plein écran : page d'erreur et attente en français, dans le style v4", (
   assert.match(read("app/(app)/(plein-ecran)/loading.tsx"), /Chargement…/);
 });
 
+// Contrôle d'ensemble (G7) : le retour depuis un chantier retrouve la ligne quittée, même quand la page a été relue entre-temps
+// (écran d'attente, position perdue) ; la position se lit à l'adresse du moment (chaque filtre a la sienne).
+test("liste Chantiers : la position de la page retenue et rendue au retour par l'historique", () => {
+  const code = read("kit/memoire-liste.tsx");
+  assert.match(code, /export function RetenirDefilement\(\{ nom, fenetre = false \}/);
+  assert.match(code, /const cle = \(\) => cleDe\(`defilement:\$\{nom\}`\);/);
+  assert.match(code, /if \(parHistorique\) \{/);
+  assert.match(read("app/(app)/(coque)/chantiers/page.tsx"), /<RetenirDefilement nom="page" fenetre \/>/);
+});
+
 test("barre d'actions : réserve mesurée (--barre-actions-h), 6rem seulement avant la mesure", () => {
   assert.match(read("kit/barre-actions.tsx"), /new ResizeObserver/);
   assert.match(read("app/globals.css"), /--barre-actions-reserve: var\(--barre-actions-h, 6rem\);/);
@@ -461,7 +471,9 @@ test("lieu d'un chantier : une photo par mise en page, le contour posé dessus, 
   assert.equal((avec.match(/stroke-action/g) ?? []).length, 2);
   assert.match(avec, /aria-label="Vue aérienne autour du chantier à Crissier, avec le contour de la parcelle 952"/);
   assert.match(avec, /Parcelle 952, Crissier/);
-  assert.match(avec, /900 m², environ 30 m sur 30 m/);
+  // La surface seule : les côtés du rectangle qui entoure la parcelle trompaient (contrôle d'ensemble, G11).
+  assert.doesNotMatch(avec, /environ \d+ m sur/);
+  assert.match(avec, /900 m²\s?de terrain/);
   assert.match(avec, /Photo © swisstopo, parcelle © cantons/);
   assert.doesNotMatch(avec, /bâtiment le plus proche/);
   // La parcelle lue au bâtiment le plus proche le dit.

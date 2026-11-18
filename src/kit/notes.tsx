@@ -72,7 +72,7 @@ export function ResumeNotes({ notes, max, forme = RESUME_PAR_DEFAUT }: { notes: 
   if (forme === "pastilles") {
     const plusTelephone = autres + Math.max(0, montrees.length - 1);
     return (
-      <span className="inline-flex min-w-0 flex-nowrap items-center gap-x-2.5 overflow-hidden">
+      <span className="inline-flex max-w-full min-w-0 flex-nowrap items-center gap-x-2.5 overflow-hidden">
         {montrees.map((n, i) => (
           <span key={n.entreprise} className={cn("min-w-0 items-center gap-1 whitespace-nowrap", i === 0 ? "inline-flex" : "hidden sm:inline-flex")}>
             <span className="min-w-0 truncate">{n.nomCourt}</span>

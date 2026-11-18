@@ -22,7 +22,8 @@ test("7a : un tour recomposé (« Continuer », « Revoir les chantiers passés 
 });
 
 test("7b : la question et sa ligne « … Rien n'est envoyé. » remontent ensemble au-dessus du message du geste", () => {
-  assert.match(code, /<div ref=\{blocQuestion\} className="scroll-mt-28">\s*<h2\s+ref=\{question\}[\s\S]*?<\/h2>\s*\{lettres && !ecrit && <p[^>]*>\{lettres\}<\/p>\}\s*<\/div>/);
+  // « Modifier pour qui » (contrôle d'ensemble, B1) est dans le même bloc : il remonte avec la question et sa ligne.
+  assert.match(code, /<div ref=\{blocQuestion\} className="scroll-mt-28">\s*<h2\s+ref=\{question\}[\s\S]*?<\/h2>\s*\{lettres && !ecrit && <p[^>]*>\{lettres\}<\/p>\}[\s\S]*?Modifier pour qui\s*<\/button>\s*\)\}\s*<\/div>/);
   assert.match(code, /setTimeout\(\(\) => \(blocQuestion\.current \?\? q\)\.scrollIntoView\(\{ block: "nearest" \}\), 80\)/);
   // La place du message est réservée en bas de la page plein écran (le bloc peut toujours remonter au-dessus de lui).
   const coque = readFileSync("src/app/(app)/(plein-ecran)/layout.tsx", "utf8");
