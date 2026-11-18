@@ -504,7 +504,17 @@ Ce que la production a le 18.11.2026 : 2 650 avis (2 388 mises à l'enquête, 26
 **B3. Les migrations** (une seule fois, toutes, dans cet ordre)
 1. Ouvrir la pause (B1).
 2. Refaire A5 point 11 (rien en cours) et A5 point 2 (comptes).
-3. Depuis le Mac, dans la copie qui porte le commit `v4.0` (B4 point 2) : `pnpm supabase db push --linked`, qui applique, dans l'ordre :
+3. Depuis le Mac, **les 68 premières seulement** (la 69e, `20261117560000`, part après le code, B4 point 5). `db push` applique tout ce qui manque dans le dossier : on pousse donc depuis une copie jetable du commit `v4.0` dont on a retiré ce seul fichier, sans rien commiter (la copie est liée au même projet, `pnpm supabase link` si besoin) :
+
+   ```bash
+   git worktree add <dossier temporaire hors dépôt> v4.0
+   cd <dossier temporaire hors dépôt> && pnpm install --frozen-lockfile
+   rm supabase/migrations/20261117560000_menage_ancien_tri.sql
+   pnpm supabase db push --linked --dry-run   # on attend 68 migrations, de 20261115100000 à 20261117550000
+   pnpm supabase db push --linked             # répondre Y à « Do you want to push these migrations? »
+   ```
+
+   Puis supprimer la copie (`git worktree remove --force <dossier temporaire hors dépôt>`). **À essayer par le vérificateur sur sa copie jetable** (deux poussées : 68, puis la 69e). Elle applique, dans l'ordre :
 
 | # | Migration | Ce qu'elle fait |
 |---|---|---|
@@ -614,7 +624,7 @@ Ce que la production a le 18.11.2026 : 2 650 avis (2 388 mises à l'enquête, 26
 2. Toujours avant la pause, depuis `main` à jour : `git merge --ff-only refonte-v4`, `git tag v4.0`, `git push origin main v4.0`. Netlify construit sans publier. On attend un build vert, « Next.js 16.4.6 » dans le journal, aucun arrêt de sécurité. La construction ne lit pas la base (B2 point 2) : si, contre toute attente, elle échouait sur une lecture de la base, attendre B3 et la relancer (**Trigger deploy**). **Tant que ce déploiement n'est pas publié, ne pas rallumer la publication automatique** : elle publierait le code de la v4.0 sur la base d'avant.
 3. Sur l'adresse propre de ce déploiement (`https://<identifiant>--yzoxcommand.netlify.app`, dans **Deploys**), repasser le premier `curl` de B2 point 3 : 200 sans `x-robots-tag` (la règle est vérifiée en local : un hôte `<identifiant>--yzoxcommand.netlify.app` sert l'application quand `SITE_NAME` vaut `yzoxcommand` ; ce que Netlify transmet vraiment se voit le jour venu, G ; un 404 : voir `SITE_NAME`, B6). Ne pas s'y connecter.
 4. Aussitôt après B3 : **Deploys**, le déploiement du commit `v4.0`, **Publish deploy** ; puis **Start auto publishing**.
-5. **À compléter** : la migration de ménage de la base (F, « La migration de ménage de la base »), la seule qui part **après** le code, une fois le code de la v4 publié et vérifié (C1), si elle est prête ; sinon elle part dans une mise à jour suivante.
+5. **La migration de ménage, `20261117560000_menage_ancien_tri`**, la seule qui part **après** le code : une fois le code de la v4 publié et C1 bon. D'abord la recherche de sa note sur le commit exactement en ligne (F) : rien ne doit sortir. Puis, depuis la copie normale du commit `v4.0` : `pnpm supabase db push --linked --dry-run` (on attend une seule migration, `20261117560000`), `pnpm supabase db push --linked`, `notify pgrst, 'reload schema';`, et ses contrôles (F). Sans elle, la v4 marche (elle n'appelle plus rien de ce qui part) : si le moindre doute, elle attend une mise à jour suivante.
 
 **B5. L'essai des refus de la base** (`20261117400000`, `refus-de-la-base.md`), aussitôt après la publication, sans rien écrire, avec la session du patron : appeler `tri_annuler_geste` avec un identifiant qui n'existe pas. Depuis le Mac (le mot de passe se tape sans s'afficher, et ne reste ni dans l'historique ni dans un fichier ; le jeton ne se copie dans aucun rapport) :
 
