@@ -129,6 +129,11 @@ type Contexte = {
    * comptent plus dans le nombre de leur liste, et n'apparaissent pas ailleurs (relue, la ligne a déjà changé d'étape).
    */
   tenues: ReadonlySet<string>;
+  /**
+   * Les envois en suspens arrivés après la page (Chantiers : ils se lisent avec des listes qui arrivent morceau par morceau) :
+   * ils remplacent ceux que la page a donnés (EnvoisEnSuspensRecus).
+   */
+  recevoirEnvoisEnSuspens: (etats: Readonly<Record<string, "en_cours" | "non_confirme">>) => void;
   /** La décision prise sur cette ligne pendant que son message est là (écriture en cours, entreprises, « Changer »). */
   etatDe: (cle: string) => EnPlace | null;
   /**
@@ -168,6 +173,16 @@ export function useDecisions() {
   const c = useContext(Contexte);
   if (!c) throw new Error("useDecisions() doit être appelé sous <Decisions>.");
   return c;
+}
+
+/**
+ * Les envois en suspens lus après l'arrivée de la page (ou avec elle) : posé dans la page sous <Decisions>, il les donne au
+ * module (la fenêtre « Changer » les dit avec les mots de texte-envoi.ts). Ne rend rien.
+ */
+export function EnvoisEnSuspensRecus({ etats }: { etats: Readonly<Record<string, "en_cours" | "non_confirme">> }) {
+  const { recevoirEnvoisEnSuspens } = useDecisions();
+  useEffect(() => recevoirEnvoisEnSuspens(etats), [etats, recevoirEnvoisEnSuspens]);
+  return null;
 }
 
 const RAISONS: { value: TriageReason; label: string; offreSeulement?: boolean }[] = [
@@ -801,6 +816,9 @@ export function Decisions({
     });
   }
 
+  // Les envois en suspens : ceux de la page, puis ceux qui arrivent après elle (ils les remplacent).
+  const [envoisRecus, recevoirEnvoisEnSuspens] = useState<Readonly<Record<string, "en_cours" | "non_confirme">> | null>(null);
+
   const valeur = useMemo<Contexte>(
     () => ({
       affichees,
@@ -812,6 +830,7 @@ export function Decisions({
       changer,
       etatDe: (cle) => enPlace.get(cle) ?? null,
       tenues: new Set(enPlace.keys()),
+      recevoirEnvoisEnSuspens,
       reprendre,
       reprise: (cle) => (reprises.has(cle) ? "en_cours" : null),
       nePasEnvoyer: (ligne) => setDevis(ligne),
@@ -953,7 +972,7 @@ export function Decisions({
           {/* Les mieux notées d'abord, chacune avec sa note (lot 13). */}
           {entreprisesParNote(entreprises, aChanger?.ligne).map((e) => {
             const coche = Boolean(aChanger?.coches.includes(e.id));
-            const raison = raisonDe(aChanger?.ligne, e.id, envoisEnSuspens);
+            const raison = raisonDe(aChanger?.ligne, e.id, envoisRecus ?? envoisEnSuspens);
             return (
               <OptionCase
                 key={e.id}

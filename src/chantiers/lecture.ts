@@ -333,27 +333,105 @@ export async function lireChantier(client: Client, projectId: string, entreprise
 /** Les étapes après Nouveau, lues chacune à part, sans les nombres du jour. */
 const ETAPES_SUIVANTES = ["garde", "contacte", "devis", "signe"] as const;
 
+/** Une promesse dont l'échec est attendu ailleurs : ne passe jamais pour un rejet oublié dans les journaux du serveur. */
+function tenue<T>(promesse: Promise<T>): Promise<T> {
+  promesse.catch(() => undefined);
+  return promesse;
+}
+
+/** Ce qu'Aujourd'hui lit, morceau par morceau (lancerAujourdhui) ; chaque promesse lève si sa lecture échoue. */
+export type LecturesAujourdhui = {
+  /** La première lecture : « À trier » (ses premières lignes) et les nombres du jour (chiffresBruts : tels que la base les rend). */
+  trier: Promise<PageChantiers & { chiffresBruts: unknown }>;
+  /** Les appels d'offres qui ferment bientôt : la liste lue ; null quand les nombres disent qu'il n'y en a aucun (rien n'est lu). */
+  decider: Promise<ListeLue | null>;
+  /** Tout, comme une page du rail (lireAujourdhui) : « À trier », les appels d'offres à décider, et Gardé à Signé. */
+  tout: Promise<PageChantiers & { chiffresBruts: unknown }>;
+  /** Tenue dès que les listes d'après les nombres sont parties (ou que la première lecture a échoué) : la suite de l'écran se lance après. */
+  listesLancees: Promise<void>;
+};
+
 /**
- * Ce qu'Aujourd'hui lit (lot 13), sans traverser tout Nouveau : « À trier » (les huit mieux notés, avec les nombres du jour),
- * puis les appels d'offres qui ferment bientôt et les étapes Gardé à Signé (qui portent tous les autres à-faire).
- * Les lignes sont rendues comme une page du rail (dédoublonnées par clé) ; suite : Nouveau n'est pas lu en entier. Chaque
- * liste lit 500 lignes au plus : une carte qui en montre moins que son nombre le dit (« Et 3 autres »).
- *
- * Une liste que les nombres de la première lecture disent vide n'est pas lue (18.11.2026 : chaque lecture compte, la base de
- * production les fait passer une par une). La base compte une liste et la rend avec la même règle (la ligne porte le nom de
- * la liste) : offres_a_decider pour les appels d'offres qui ferment, etapes pour Gardé, Contacté, Devis et Signé. Une liste
- * à zéro est donc vide, et l'écran affiche ce qu'il affichait pour une liste vide.
+ * Ce qu'Aujourd'hui lit (lot 13), sans traverser tout Nouveau, dans l'ordre de l'écran (18.11.2026 : les lectures passent une
+ * par une, chaque bloc s'affiche dès que la sienne est faite) :
+ *   1. « À trier » (les huit mieux notés) avec les nombres du jour : le premier bloc de l'écran n'attend que cette lecture ;
+ *   2. dès que les nombres sont là : les appels d'offres qui ferment bientôt, puis les étapes Gardé à Signé (qui portent tous
+ *      les autres à-faire). Une liste que les nombres de la première lecture disent vide n'est pas lue : la base compte une
+ *      liste et la rend avec la même règle (la ligne porte le nom de la liste) : offres_a_decider pour les appels d'offres
+ *      qui ferment, etapes pour Gardé, Contacté, Devis et Signé. Une liste à zéro est donc vide, et l'écran affiche ce qu'il
+ *      affichait pour une liste vide.
  *
  * chiffresBruts : les nombres du jour tels que la base les a rendus avec « À trier » (ceux de chantiers_chiffres pour les mêmes
  * entreprises) : l'écran y lit aussi les nombres du matin, sans seconde lecture.
+ * Les lignes de `tout` sont rendues comme une page du rail (dédoublonnées par clé) ; suite : Nouveau n'est pas lu en entier.
+ * Chaque liste lit 500 lignes au plus : une carte qui en montre moins que son nombre le dit (« Et 3 autres »).
  */
-export async function lireAujourdhui(client: Client, entreprises: ChoixEntreprises, aTrier = 8): Promise<PageChantiers & { chiffresBruts: unknown }> {
-  const { page: trier, chiffresBruts } = await lirePageEtNombres(client, { entreprises, liste: "a_trier", limite: aTrier });
-  const c = trier.chiffres;
-  const lire = (liste: Liste, nombre: number) => (nombre > 0 ? lireListe(client, { entreprises, liste, limite: LIGNES_MAX }) : null);
-  const lues = await Promise.all([lire("offres_a_decider", c.offresADecider), ...ETAPES_SUIVANTES.map((liste) => lire(liste, c.etapes[liste]))]);
-  const vues = new Set<string>();
-  const lignes = [...trier.lignes, ...lues.flatMap((l) => l?.lignes ?? [])].filter((l) => !vues.has(l.cle) && vues.add(l.cle));
-  return { ...trier, liste: null, total: lignes.length, apres: 0, lignes, suite: true, chiffresBruts };
+export function lancerAujourdhui(client: Client, entreprises: ChoixEntreprises, aTrier = 8): LecturesAujourdhui {
+  const trier = tenue(lirePageEtNombres(client, { entreprises, liste: "a_trier", limite: aTrier }).then(({ page, chiffresBruts }) => ({ ...page, chiffresBruts })));
+  // Lancées ensemble dès que les nombres sont là : la file les fait passer dans cet ordre.
+  const listes = tenue(
+    trier.then(({ chiffres: c }) => {
+      const lire = (liste: Liste, nombre: number) => tenue(nombre > 0 ? lireListe(client, { entreprises, liste, limite: LIGNES_MAX }) : Promise.resolve(null));
+      return {
+        decider: lire("offres_a_decider", c.offresADecider),
+        suivantes: ETAPES_SUIVANTES.map((liste) => lire(liste, c.etapes[liste])),
+      };
+    }),
+  );
+  const decider = tenue(listes.then((l) => l.decider));
+  const tout = tenue(
+    Promise.all([trier, listes]).then(async ([page, l]) => {
+      const lues = await Promise.all([l.decider, ...l.suivantes]);
+      const vues = new Set<string>();
+      const lignes = [...page.lignes, ...lues.flatMap((lue) => lue?.lignes ?? [])].filter((ligne) => !vues.has(ligne.cle) && vues.add(ligne.cle));
+      return { ...page, liste: null, total: lignes.length, apres: 0, lignes, suite: true };
+    }),
+  );
+  return { trier, decider, tout, listesLancees: listes.then(() => undefined, () => undefined) };
 }
 
+/** Tout ce qu'Aujourd'hui lit, d'un bloc (lancerAujourdhui) : une page du rail ; une lecture manquée lève. */
+export function lireAujourdhui(client: Client, entreprises: ChoixEntreprises, aTrier = 8): Promise<PageChantiers & { chiffresBruts: unknown }> {
+  return lancerAujourdhui(client, entreprises, aTrier).tout;
+}
+
+/**
+ * Les lignes de la carte « Appels d'offres qui ferment bientôt », dès que leur liste est lue : celles que le rangement de toute
+ * la lecture donnerait (rangerAujourdhui : les lignes de « À trier » puis de la liste, sans doublon, qui portent cette liste).
+ * null : la liste dépasse ce qu'une lecture rend (500 lignes) ; seule toute la lecture peut alors le dire.
+ */
+export function lignesADecider(trier: Pick<PageChantiers, "lignes">, decider: ListeLue | null): LigneChantier[] | null {
+  if (decider && decider.lignes.length < decider.total) return null;
+  const vues = new Set<string>();
+  return [...trier.lignes, ...(decider?.lignes ?? [])].filter((l) => !vues.has(l.cle) && vues.add(l.cle)).filter((l) => l.listes.includes("offres_a_decider"));
+}
+
+/** Ce que Chantiers lit, morceau par morceau (lancerChantiers) ; chaque promesse lève si sa lecture échoue. */
+export type LecturesChantiers = {
+  /** La première lecture : Nouveau (ses lignes, ou aucune sur une autre étape) avec les nombres du jour. */
+  nouveau: Promise<PageChantiers>;
+  /** Tout le rail de la page : Nouveau puis Gardé à Signé ; suite : une de ces étapes dépasse 300 lignes. */
+  page: Promise<PageChantiers>;
+};
+
+/**
+ * Ce que Chantiers lit (lot 13 : une lecture par liste), dans l'ordre de l'écran (18.11.2026) : Nouveau avec les nombres du
+ * jour (la liste et le sélecteur des étapes n'attendent que cette lecture), puis, dès que les nombres sont là, Gardé à Signé
+ * (300 lignes au plus chacune, sans les nombres : la base ne relit pas Nouveau). Une étape que les nombres disent vide n'est
+ * pas lue (la base compte une étape et rend sa liste avec la même règle).
+ */
+export function lancerChantiers(
+  client: Client,
+  options: { entreprises?: ChoixEntreprises; limite?: number; apres?: number; apresCle?: string | null; noteMin?: number | null },
+): LecturesChantiers {
+  const { entreprises } = options;
+  const nouveau = tenue(lirePage(client, { ...options, liste: "nouveau" }));
+  const page = tenue(
+    nouveau.then(async (n) => {
+      const suivantes = await Promise.all(ETAPES_SUIVANTES.map((liste) => (n.chiffres.etapes[liste] > 0 ? lireListe(client, { entreprises, liste, limite: 300 }) : null)));
+      // suite : une étape de Gardé à Signé dépasse 300 lignes (Nouveau a son propre « Voir la suite »).
+      return { ...n, liste: null, lignes: [...n.lignes, ...suivantes.flatMap((l) => l?.lignes ?? [])], suite: suivantes.some((l) => l?.suite === true) };
+    }),
+  );
+  return { nouveau, page };
+}

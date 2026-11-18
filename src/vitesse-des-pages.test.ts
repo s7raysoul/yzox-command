@@ -25,9 +25,10 @@ test("Chantiers : la lecture des devis (étape Devis) part avec les listes ; les
   const listes = page.indexOf("const luBrut = await");
   assert.ok(devis > 0 && devis < listes, "lancée avant d'attendre les listes");
   assert.match(page, /devisPromesse\.catch\(\(\) => undefined\);/);
-  assert.match(page, /const devisParEtat = await devisPromesse;/);
+  // 18.11.2026 : l'écran arrive par morceaux ; les devis sont attendus avec le reste des étapes, par le bloc qui les montre.
+  assert.match(page, /lecture=\{Promise\.all\(\[resteLu, devisPromesse\]\)\}/);
   assert.match(page, /const \[suspens, entreprisesDesLettres\] = await Promise\.all\(\[\n\s*aLire\.length > 0 \? lireEnvoisEnSuspens\(/);
-  assert.doesNotMatch(page, /await lireLesDevisParEtat\(|await lireEnvoisEnSuspens\(|await lireEntreprisesDesLettres\(/);
+  assert.doesNotMatch(page, /await lireLesDevisParEtat\(|await devisPromesse|await lireEnvoisEnSuspens\(|await lireEntreprisesDesLettres\(/);
 });
 
 test("page d'un chantier : réécritures, débuts des travaux et « Remettre à trier » lus en même temps", () => {
@@ -42,10 +43,12 @@ test("page d'un chantier : réécritures, débuts des travaux et « Remettre à 
 
 test("Chantiers, Gardé à Signé : Nouveau n'est lu que pour ses nombres (aucune ligne), Nouveau lui-même garde ses lignes", () => {
   const page = lire("src/app/(app)/(coque)/chantiers/page.tsx");
-  assert.match(page, /lirePage\(supabase, \{ entreprises: entreprisesLues, liste: "nouveau", limite: surNouveau \? Math\.min\(n, NOUVEAU_MAX\) : 0,/);
+  assert.match(page, /lancerChantiers\(supabase, \{ entreprises: entreprisesLues, limite: surNouveau \? Math\.min\(n, NOUVEAU_MAX\) : 0,/);
   // Les colonnes de l'ordinateur large n'affichent pas Nouveau sur ces étapes (sansNouveau), et le téléphone n'en montre qu'une.
   assert.match(page, /<ColonnesEtapes\n\s*className="hidden xl:block"\n\s*defile\n\s*egales\n\s*sansNouveau/);
-  assert.match(page, /etape !== "nouveau" && <Tableau /);
+  // Le tableau n'est rendu que hors de Nouveau : Nouveau a sa propre branche, qui n'attend que la première lecture.
+  assert.ok(page.indexOf('etape === "nouveau" || !resteLu ? (') > 0 && page.indexOf('etape === "nouveau" || !resteLu ? (') < page.indexOf("<Tableau jour={jour} page={reste.page}"));
+  assert.equal(page.match(/<Tableau jour=/g)?.length, 1);
   assert.match(page, /const surNouveau = !autre && \(etape === "nouveau" \|\| !etapeDemandee\);/);
 });
 

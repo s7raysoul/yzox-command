@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
-import { chercher, lireAujourdhui, lireChantier, lireChiffresDuJour, lireJusqua, lireNouveauParEntreprise, lirePage, NOMBRES_PAR_ENTREPRISE, rechercheValable } from "./lecture";
+import { chercher, lancerAujourdhui, lancerChantiers, lignesADecider, lireAujourdhui, lireChantier, lireChiffresDuJour, lireJusqua, lireNouveauParEntreprise, lirePage, NOMBRES_PAR_ENTREPRISE, rechercheValable } from "./lecture";
 
 // Faux client : enregistre l'appel (fonction, arguments) et rend la réponse donnée.
 function fauxClient(reponse: { data: unknown; error: { message: string } | null }) {
@@ -294,7 +294,7 @@ test("lireAujourdhui : les nombres une seule fois ; une liste que les nombres di
   assert.deepEqual(lu.chiffres, await lireChiffresDuJour(fauxClient({ data: duPatron, error: null }).client));
   // L'écran lit ses nombres du matin dans cette lecture : plus aucun chantiers_chiffres pour eux.
   const accueil = readFileSync("src/app/(app)/(coque)/page.tsx", "utf8");
-  assert.match(accueil, /nombresDesChiffres\(rail\.chiffresBruts\)/);
+  assert.match(accueil, /nombresDesChiffres\(trier\.chiffresBruts\)/);
   assert.doesNotMatch(accueil, /getNombresDuMatin|lireNombresDuMatin/);
 });
 
@@ -326,9 +326,55 @@ test("les nombres par entreprise sont coupés : aucune lecture, aucune ligne (le
   assert.equal(appels.length, 0);
 });
 
-test("Chantiers : Nouveau d'abord, puis seulement les étapes que ses nombres disent non vides", () => {
-  const page = readFileSync("src/app/(app)/(coque)/chantiers/page.tsx", "utf8");
-  assert.match(page, /const nouveau = await nouveauLu;/);
-  assert.match(page, /ETAPES_SUIVANTES\.map\(\(liste\) => \(nouveau\.chiffres\.etapes\[liste as Etape\] > 0 \? lireListe\(supabase, \{ entreprises: entreprisesLues, liste, limite: 300 \}\) : null\)\)/);
-  assert.ok(page.indexOf("const nouveau = await nouveauLu;") < page.indexOf("nouveau.chiffres.etapes[liste as Etape] > 0"));
+test("lancerChantiers : Nouveau d'abord (la liste n'attend que lui), puis seulement les étapes que ses nombres disent non vides", async () => {
+  const appels: Record<string, unknown>[] = [];
+  const chiffres = { ...CHIFFRES, etapes: { nouveau: 1247, garde: 1, contacte: 0, devis: 2, signe: 0 } };
+  let finNouveau!: () => void;
+  const nouveauTenu = new Promise<void>((r) => (finNouveau = r));
+  const client = {
+    async rpc(fn: string, args: Record<string, unknown>) {
+      appels.push({ fn, ...args });
+      if (args.p_liste === "nouveau") await nouveauTenu;
+      const lignes = args.p_liste === "nouveau" ? [] : [{ ...LIGNE, cle: `q:${args.p_liste}`, etape: args.p_liste, listes: [args.p_liste] }];
+      return { data: { jour: "2026-11-18", ...(args.p_chiffres === false ? {} : { chiffres }), liste: args.p_liste, total: lignes.length, apres: 0, suite: false, lignes }, error: null };
+    },
+  } as unknown as SupabaseClient<Database>;
+  const lu = lancerChantiers(client, { entreprises: null, limite: 0, noteMin: 3 });
+  await new Promise((r) => setImmediate(r));
+  // Tant que Nouveau n'a pas répondu, aucune étape n'est demandée.
+  assert.deepEqual(appels.map((a) => [a.p_liste, a.p_limite, a.p_note_min]), [["nouveau", 0, 3]]);
+  finNouveau();
+  assert.equal((await lu.nouveau).chiffres.etapes.devis, 2);
+  const page = await lu.page;
+  assert.deepEqual(appels.slice(1).map((a) => [a.p_liste, a.p_limite, a.p_chiffres]), [
+    ["garde", 300, false],
+    ["devis", 300, false],
+  ]);
+  assert.deepEqual(page.lignes.map((l) => l.cle), ["q:garde", "q:devis"]);
+  assert.equal(page.suite, false);
+  assert.equal(page.liste, null);
+});
+
+test("lancerAujourdhui : le premier bloc n'attend que « À trier » ; les appels d'offres qui ferment dès leur liste ; un échec ne fait jamais de rejet oublié", async () => {
+  const pleines = { ...CHIFFRES, offres_a_decider: 2, etapes: { nouveau: 1247, garde: 1, contacte: 0, devis: 0, signe: 0 } };
+  const { client, appels } = clientDAujourdhui(pleines);
+  const lu = lancerAujourdhui(client, null);
+  const trier = await lu.trier;
+  assert.equal(trier.chiffres.offresADecider, 2);
+  await lu.listesLancees;
+  const decider = await lu.decider;
+  assert.deepEqual(lignesADecider(trier, decider)?.map((l) => l.cle), ["q:offres_a_decider"]);
+  assert.deepEqual((await lu.tout).lignes.map((l) => l.cle), ["q:offres_a_decider", "q:garde"]);
+  assert.deepEqual(appels.map((a) => a.p_liste), ["a_trier", "offres_a_decider", "garde"]);
+  // Aucun appel d'offres à décider : rien n'est lu, la carte n'a aucune ligne.
+  assert.deepEqual(lignesADecider(trier, null), []);
+  // Une liste plus longue que ce qu'une lecture rend : seule toute la lecture peut dire les lignes (null).
+  assert.equal(lignesADecider(trier, { ...decider!, total: 600 }), null);
+  // La première lecture échoue : chaque promesse lève à qui l'attend, la suite de l'écran peut partir.
+  const panne = { rpc: async () => ({ data: null, error: { message: "panne" } }) } as unknown as SupabaseClient<Database>;
+  const rate = lancerAujourdhui(panne, null);
+  await rate.listesLancees;
+  await assert.rejects(rate.trier, /Lecture des chantiers impossible/);
+  await assert.rejects(rate.decider, /Lecture des chantiers impossible/);
+  await assert.rejects(rate.tout, /Lecture des chantiers impossible/);
 });

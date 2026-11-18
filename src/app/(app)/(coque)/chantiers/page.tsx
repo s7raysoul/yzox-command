@@ -17,15 +17,13 @@ import {
   VIDE_ETAPE,
   type AutreListe,
 } from "@/chantiers/chantiers";
-import { lireChiffresDuJour, lireJusqua, lireListe, lireNouveauParEntreprise, lirePage, type PageChantiers } from "@/chantiers/lecture";
-import { ETAPES, type ChiffresDuJour, type Etape, type LigneChantier, type Liste } from "@/chantiers/rail";
-
-/** Les étapes après Nouveau, lues chacune à part, sans les nombres du jour. */
-const ETAPES_SUIVANTES: Liste[] = ["garde", "contacte", "devis", "signe"];
+import { lancerChantiers, lireChiffresDuJour, lireJusqua, lireNouveauParEntreprise, NOMBRES_PAR_ENTREPRISE, type NouveauDUneEntreprise, type PageChantiers } from "@/chantiers/lecture";
+import { ETAPES, type Etape, type LigneChantier } from "@/chantiers/rail";
 import { entrepriseAffichee, entrepriseDuLien } from "@/companies/choix";
 import { getChoix, getLectureEntreprises } from "@/companies/choix-serveur";
 import { nomCourt } from "@/companies/nom-court";
 import { requireUser } from "@/lib/auth";
+import { enDernier } from "@/lib/supabase/file-lectures";
 import { BoutonLien } from "@/kit/bouton";
 import { Carte, LienCarte } from "@/kit/carte";
 import { ColonnesEtapes } from "@/kit/colonnes-etapes";
@@ -35,7 +33,8 @@ import { lireEnvoisEnSuspens, type EtatsEnvoi } from "@/chantiers/envois-suspens
 import { lireEntreprisesDesLettres } from "@/chantiers/lettres-entreprises";
 import { EtatVide } from "@/kit/etat-vide";
 import { RetenirDefilement } from "@/kit/memoire-liste";
-import { Decisions, type EntrepriseCourte } from "../../_decisions/decisions";
+import { Decisions, EnvoisEnSuspensRecus, type EntrepriseCourte } from "../../_decisions/decisions";
+import { Attente, AttenteCarte, Bloc } from "../_aujourdhui/bloc";
 import { LectureImpossible } from "../_aujourdhui/a-trier";
 import { NOUVEAU_DEVIS } from "../../_coque/navigation";
 import { bilanReprise, repriseDe, type Reprise } from "../../_decisions/reprise";
@@ -179,52 +178,45 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
         .then((ch) => (ch.nouveauParNote ? departDepuisNote(ch.nouveauParNote, dn, noteMin) : 0))
         .catch(() => 0)
     : departLu;
-  // Lot 13 : une lecture par liste, en parallèle, au lieu de tout le rail. Nouveau : ses 50 premiers avis (trié par note,
-  // filtre et position de l'adresse) avec les nombres du jour ; Gardé à Signé sans les nombres (la base ne relit pas Nouveau).
+  // Lot 13 : une lecture par liste, au lieu de tout le rail. Nouveau : ses 50 premiers avis (trié par note, filtre et position
+  // de l'adresse) avec les nombres du jour ; Gardé à Signé sans les nombres (la base ne relit pas Nouveau).
   // Avec un filtre, les nombres sans filtre en plus (« 418 avis sous la note 3 ne sont pas affichés »).
-  // « Toutes » : Nouveau entreprise par entreprise (une lecture des nombres par entreprise, en parallèle de la page).
-  const parEntreprisePromesse = !idChoisi && surNouveau ? lireNouveauParEntreprise(supabase, actives.map((e) => e.id)) : Promise.resolve([]);
+  //
+  // L'écran arrive morceau par morceau (18.11.2026 : la base de production fait passer les lectures lourdes une par une). La
+  // page n'attend que sa première lecture : Nouveau et les nombres du jour (le titre, le sélecteur des étapes, les autres
+  // listes et la liste Nouveau s'affichent alors) ; ce qui dépend de Gardé à Signé (la liste d'une de ces étapes, le tableau de
+  // l'ordinateur large, les envois en suspens) arrive à sa place quand ces étapes sont lues. Une liste hors des étapes n'a
+  // qu'une lecture lourde : elle est attendue en entier, comme avant.
+  //
   // Lot 5 : l'étape Devis est l'écran des devis, rangés par état, d'une seule lecture (listes et nombres ensemble). Lancée en même
-  // temps que les listes (elle ne dépend que de l'entreprise montrée), attendue plus bas ; une panne lève comme avant, à l'endroit
-  // où elle est attendue (le .catch vide ne sert qu'à ne pas la signaler deux fois si la page s'arrête avant).
+  // temps que les listes (elle ne dépend que de l'entreprise montrée), attendue avec elles ; une panne lève là où elle est
+  // attendue (le .catch vide ne sert qu'à ne pas la signaler deux fois si la page s'arrête avant).
   const devisPromesse = !autre && etape === "devis" ? lireLesDevisParEtat(supabase, { companyId: idChoisi }) : Promise.resolve(null);
   devisPromesse.catch(() => undefined);
-  const lirePageEtapes = async (): Promise<{ page: PageChantiers; sansFiltre: ChiffresDuJour | null; nouveauSuite?: boolean; nouveauSuiteCle?: string | null }> => {
-    // Sur Gardé, Contacté, Devis ou Signé, aucune ligne de Nouveau ne s'affiche (ni au téléphone, ni dans le tableau de
-    // l'ordinateur large, qui montre Gardé à Signé) : seuls ses nombres servent (le sélecteur des étapes, les colonnes). La
-    // même lecture, sans ligne : les mêmes nombres, sans trier ni écrire les avis de Nouveau.
-    const nouveauLu = lirePage(supabase, { entreprises: entreprisesLues, liste: "nouveau", limite: surNouveau ? Math.min(n, NOUVEAU_MAX) : 0, apres: depart, apresCle, noteMin });
-    const sansFiltreLu = noteMin ? lireChiffresDuJour(supabase, { entreprises: entreprisesLues }) : Promise.resolve(null);
-    // Attendue plus bas : une panne lève là (le .catch vide ne sert qu'à ne pas la signaler deux fois si Nouveau échoue avant).
-    sansFiltreLu.catch(() => undefined);
-    const nouveau = await nouveauLu;
-    // 18.11.2026 : une étape que les nombres de Nouveau disent vide n'est pas lue (la base compte une étape et rend sa liste
-    // avec la même règle : etapes à zéro, liste vide) ; l'écran montre ce qu'il montrait pour une étape vide.
-    const [sansFiltre, ...suivantes] = await Promise.all([
-      sansFiltreLu,
-      ...ETAPES_SUIVANTES.map((liste) => (nouveau.chiffres.etapes[liste as Etape] > 0 ? lireListe(supabase, { entreprises: entreprisesLues, liste, limite: 300 }) : null)),
-    ]);
-    return {
-      // suite : une étape de Gardé à Signé dépasse 300 lignes (Nouveau a son propre « Voir la suite »).
-      page: { ...nouveau, liste: null, lignes: [...nouveau.lignes, ...suivantes.flatMap((l) => l?.lignes ?? [])], suite: suivantes.some((l) => l?.suite === true) },
-      sansFiltre,
-      // La suite de Nouveau : s'il reste des avis, et la clé de place de sa dernière ligne lue.
-      nouveauSuite: nouveau.suite,
-      nouveauSuiteCle: nouveau.suiteCle ?? null,
-    };
-  };
-  const luBrut = await (autre ? lireJusqua(supabase, { entreprises: entreprisesLues, liste: autre, nombre: n }).then((page) => ({ page, sansFiltre: null })) : lirePageEtapes()).catch(
-    (error: unknown) => {
+  // Sur Gardé, Contacté, Devis ou Signé, aucune ligne de Nouveau ne s'affiche (ni au téléphone, ni dans le tableau de
+  // l'ordinateur large, qui montre Gardé à Signé) : seuls ses nombres servent (le sélecteur des étapes, les colonnes). La
+  // même lecture, sans ligne : les mêmes nombres, sans trier ni écrire les avis de Nouveau. Une étape que ces nombres disent
+  // vide n'est pas lue (lancerChantiers).
+  const etapesLues = autre
+    ? null
+    : lancerChantiers(supabase, { entreprises: entreprisesLues, limite: surNouveau ? Math.min(n, NOUVEAU_MAX) : 0, apres: depart, apresCle, noteMin });
+  const sansFiltreLu = !autre && noteMin ? lireChiffresDuJour(supabase, { entreprises: entreprisesLues }) : Promise.resolve(null);
+  // Attendue juste après : une panne lève là (le .catch vide ne sert qu'à ne pas la signaler deux fois si Nouveau échoue avant).
+  sansFiltreLu.catch(() => undefined);
+  // « Toutes » : Nouveau entreprise par entreprise (une lecture des nombres par entreprise), en dernier dans la file ; coupé
+  // pour l'instant (NOMBRES_PAR_ENTREPRISE).
+  const parEntrepriseLu = !idChoisi && surNouveau ? enDernier(() => lireNouveauParEntreprise(supabase, actives.map((e) => e.id))) : Promise.resolve([]);
+  const luBrut = await Promise.all([etapesLues ? etapesLues.nouveau : lireJusqua(supabase, { entreprises: entreprisesLues, liste: autre, nombre: n }), sansFiltreLu])
+    .then(([premiere, sansFiltre]) => ({ page: premiere, sansFiltre }))
+    .catch((error: unknown) => {
       console.error("Chantiers : lecture", pourLeJournal(error));
       return { echec: true as const, cleRefusee: (error as { cleRefusee?: boolean }).cleRefusee === true };
-    },
-  );
+    });
   // Seule une clé de place refusée par la base (22023 : illisible) ramène au début de Nouveau ; toute autre panne se dit
   // (« Les chantiers n'ont pas pu être lus »), jamais masquée par un retour au début.
   if ("echec" in luBrut && luBrut.cleRefusee && !autre) redirect(lienNouveauBrut({ note: noteMin }, lien));
   const lu = "echec" in luBrut ? null : luBrut;
-  const parEntreprise = await parEntreprisePromesse;
-  const devisParEtat = await devisPromesse;
+  // La première lecture : Nouveau et les nombres du jour, ou la liste hors des étapes.
   const page: PageChantiers | null = lu?.page ?? null;
   if (!page) {
     return (
@@ -236,28 +228,46 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
   }
 
   const { jour, chiffres: c } = page;
-  // La promesse de l'écran : le nombre d'une étape est le nombre de ses lignes. Un écart (base et écran désaccordés) se signale.
-  // Nouveau se lit par pages de 50 (son nombre est celui de toute la liste) : seules les étapes de Gardé à Signé se comparent.
-  if (!autre) for (const e of ecartsEtapes(page).filter((x) => x.etape !== "nouveau")) console.error(`Chantiers : l'étape ${e.etape} annonce ${e.nombre} chantiers et en montre ${e.lignes}`);
+  /**
+   * Ce qui dépend de tout ce que la page lit (complete : Nouveau puis Gardé à Signé, ou la liste hors des étapes) : les offres
+   * réservées mais pas confirmées, pour la liste Contacté (entreprise montrée) et pour « Changer » (chantiers dont une
+   * entreprise a « déjà écrit » pour la base) ; et, pour Gardé, l'entreprise de la lettre de chaque ligne (la bannière des
+   * coordonnées nomme la bonne fiche, B4). « Finissent dans 7 jours » mêle des lignes Nouveau et des lignes déjà en route
+   * (Gardé…) : celles-ci se lisent comme dans leur étape.
+   */
+  const resteDe = async (complete: PageChantiers) => {
+    const enRoute = autre === "fin_proche" || autre === "nouveaux_du_matin" ? rangerChantiers(complete).parEtape : null;
+    const contactes = (autre ? (enRoute?.contacte ?? []) : rangerChantiers(complete).parEtape.contacte).flatMap((l) => (l.projectId ? [l.projectId] : []));
+    const dejaEcrit = complete.lignes.flatMap((l) => (l.projectId && l.entreprisesChantier.some((e) => e.nonCochee === "deja_envoye") ? [l.projectId] : []));
+    const aLire = [...new Set([...contactes, ...dejaEcrit])];
+    // Les deux lectures (des tables, légères) ne dépendent que de la page lue : en même temps.
+    const [suspens, entreprisesDesLettres] = await Promise.all([
+      aLire.length > 0 ? lireEnvoisEnSuspens(supabase, aLire, idChoisi) : { parChantier: {}, parEntreprise: {} },
+      autre && !enRoute ? {} : lireEntreprisesDesLettres(supabase, (enRoute ?? rangerChantiers(complete).parEtape).garde),
+    ]);
+    return { page: complete, suspens, envois: suspens.parChantier, entreprisesDesLettres };
+  };
+  // Les étapes : le reste arrive quand Gardé à Signé sont lues ; null : une de ces étapes n'a pas pu être lue (le bloc le dit).
+  const resteLu = etapesLues
+    ? etapesLues.page
+        .then((complete) => {
+          // La promesse de l'écran : le nombre d'une étape est le nombre de ses lignes. Un écart (base et écran désaccordés) se
+          // signale. Nouveau se lit par pages de 50 (son nombre est celui de toute la liste) : seules les étapes de Gardé à
+          // Signé se comparent.
+          for (const e of ecartsEtapes(complete).filter((x) => x.etape !== "nouveau")) console.error(`Chantiers : l'étape ${e.etape} annonce ${e.nombre} chantiers et en montre ${e.lignes}`);
+          return resteDe(complete);
+        })
+        .catch((error: unknown) => {
+          console.error("Chantiers : lecture des étapes", pourLeJournal(error));
+          return null;
+        })
+    : null;
+  // Une liste hors des étapes : tout est attendu ici, comme avant.
+  const resteAutre = autre ? await resteDe(page) : null;
   // Listes qui portent une décision : ce qu'un « Remettre à trier » ferait, chantier par chantier (proposé seulement si possible),
   // et la décision enregistrée (« Mis de côté » en contient d'écartés et de reportés).
   const reprises: Record<string, Reprise> = {};
   const decisions: Record<string, { decision: string; raison: string | null }> = {};
-  // Les offres réservées mais pas confirmées : pour la liste Contacté (entreprise montrée) et pour « Changer » (chantiers dont
-  // une entreprise a « déjà écrit » pour la base).
-  // « Finissent dans 7 jours » mêle des lignes Nouveau et des lignes déjà en route (Gardé…) : celles-ci se lisent comme dans
-  // leur étape (envois en suspens, entreprise de la lettre).
-  const enRoute = autre === "fin_proche" || autre === "nouveaux_du_matin" ? rangerChantiers(page).parEtape : null;
-  const contactes = (autre ? (enRoute?.contacte ?? []) : rangerChantiers(page).parEtape.contacte).flatMap((l) => (l.projectId ? [l.projectId] : []));
-  const dejaEcrit = page.lignes.flatMap((l) => (l.projectId && l.entreprisesChantier.some((e) => e.nonCochee === "deja_envoye") ? [l.projectId] : []));
-  const aLire = [...new Set([...contactes, ...dejaEcrit])];
-  // Gardé : l'entreprise de la lettre de chaque ligne, pour que la bannière des coordonnées nomme la bonne fiche (B4). Les deux
-  // lectures ne dépendent que de la page lue : en même temps.
-  const [suspens, entreprisesDesLettres] = await Promise.all([
-    aLire.length > 0 ? lireEnvoisEnSuspens(supabase, aLire, idChoisi) : { parChantier: {}, parEntreprise: {} },
-    autre && !enRoute ? {} : lireEntreprisesDesLettres(supabase, (enRoute ?? rangerChantiers(page).parEtape).garde),
-  ]);
-  const envois = suspens.parChantier;
   // Écartés : les écarts en bloc encore en place (lot 13, étape 2), chacun avec « Annuler ». Une lecture manquée se dit.
   const ecartsEnBloc =
     autre === "ecarte"
@@ -297,7 +307,7 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
   // 500 d'un coup, la suite repart de la position atteinte).
   const nouveauLu = autre ? [] : lignesDe(page, "nouveau");
   // Après une clé, la position n'est pas connue : « Voir la suite » sans « sur N ».
-  const suiteLue = lu && "nouveauSuite" in lu ? { suite: lu.nouveauSuite ?? false, cle: lu.nouveauSuiteCle ?? null } : { suite: false, cle: null };
+  const suiteLue = autre ? { suite: false, cle: null } : { suite: page.suite, cle: page.suiteCle ?? null };
   const resteNouveau = autre ? 0 : apresCle ? (suiteLue.suite ? null : 0) : Math.max(0, c.etapes.nouveau - depart - nouveauLu.length);
   // La page suivante : par la clé de place de la dernière ligne lue (suite par clé), jamais par un compte d'avis décidés.
   const suivante = suiteNouveau_({ a: depart, apres: apresCle, n, lues: nouveauLu.length, suiteCle: suiteLue.cle });
@@ -316,9 +326,52 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
         }
       : null;
 
+  // Le sélecteur des étapes : ses nombres, et les clés des lignes de chaque étape (celles de la page donnée ; null : aucune).
+  const rail = (lue: PageChantiers | null) => (
+    <RailChantiers
+      nombres={nombres}
+      cles={ETAPES.map((e) => (autre || !lue ? [] : lignesDe(lue, e.code).map((l) => l.cle)))}
+      choisie={autre ? undefined : indexEtape}
+      liens={ETAPES.map((e) => lienListe({ etape: e.code }, lien))}
+      tenir={!autre && etape === "nouveau"}
+      className="mx-2"
+    />
+  );
+  const enTeteNouveau = (parEntreprise: readonly NouveauDUneEntreprise[]) => (
+    <EnTeteNouveau
+      chiffres={lu?.sansFiltre ?? c}
+      noteMin={noteMin}
+      depart={depart}
+      reprise={Boolean(apresCle)}
+      plage={plage}
+      proposees={parEntreprise.flatMap((l) => {
+        const e = entreprises.find((x) => x.id === l.id);
+        return e ? [{ id: e.id, nom: e.nom ?? e.court, court: e.court, sousTrois: l.sousTrois }] : [];
+      })}
+      entreprise={lien}
+      choisie={(() => {
+        const e = idChoisi ? entreprises.find((x) => x.id === idChoisi) : undefined;
+        return e ? { id: e.id, nom: e.nom ?? e.court, court: e.court } : null;
+      })()}
+    />
+  );
+  const etapesPasLues = (
+    <LectureImpossible
+      titre="Les chantiers n'ont pas pu être lus"
+      texte="La liste ne peut pas s'afficher tant que la lecture n'a pas réussi. Rien n'est perdu : réessayez dans un instant."
+    />
+  );
+
   return (
     // Une autre entreprise affichée : un état neuf (aucune ligne décidée d'avant ne reste tenue ni ne compte).
-    <Decisions key={idChoisi ?? "toutes"} jour={jour} entreprises={entreprises} entrepriseChoisie={nomChoisi} idEntrepriseChoisie={idChoisi} envoisEnSuspens={suspens.parEntreprise}>
+    <Decisions key={idChoisi ?? "toutes"} jour={jour} entreprises={entreprises} entrepriseChoisie={nomChoisi} idEntrepriseChoisie={idChoisi} envoisEnSuspens={resteAutre?.suspens.parEntreprise}>
+      {/* Les envois en suspens (fenêtre « Changer ») : avec la page pour une liste hors des étapes ; pour les étapes, dès que
+          Gardé à Signé sont lues (ils remplacent ceux d'avant). */}
+      {resteAutre ? (
+        <EnvoisEnSuspensRecus etats={resteAutre.suspens.parEntreprise} />
+      ) : (
+        resteLu && <Bloc lecture={resteLu}>{(reste) => reste && <EnvoisEnSuspensRecus etats={reste.suspens.parEntreprise} />}</Bloc>
+      )}
       {/* Le retour depuis un chantier retrouve la ligne quittée, même quand la page a été relue entre-temps (G7). */}
       <RetenirDefilement nom="page" fenetre />
       <div className="flex flex-col gap-2 lg:gap-5">
@@ -351,45 +404,53 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
         <div className="flex flex-col gap-3 lg:max-w-[760px]">
           {/* py-1! : la carte a py-2 d'office ; ici, plus serrée (de la place pour deux lignes de liste au téléphone). */}
           <Carte as="div" className="py-1!">
-            <RailChantiers
-              nombres={nombres}
-              cles={ETAPES.map((e) => (autre ? [] : lignesDe(page, e.code).map((l) => l.cle)))}
-              choisie={autre ? undefined : indexEtape}
-              liens={ETAPES.map((e) => lienListe({ etape: e.code }, lien))}
-              tenir={!autre && etape === "nouveau"}
-              className="mx-2"
-            />
+            {/* Les nombres dès la première lecture ; les lignes de Gardé à Signé (qui ajustent ces nombres pendant qu'une ligne
+                décidée reste tenue à sa place) dès que ces étapes sont lues : rien ne change à l'œil. */}
+            {resteLu ? (
+              <Bloc lecture={resteLu} attente={rail(page)}>
+                {(reste) => rail(reste?.page ?? page)}
+              </Bloc>
+            ) : (
+              rail(null)
+            )}
           </Carte>
         </div>
         {/* « Délai manqué » en évidence seulement sur Nouveau et Gardé, là où un chantier peut laisser filer son délai. */}
         <AutresListes autres={autres} choisie={autre} entreprise={lien} montrerManque={!autre && (etape === "nouveau" || etape === "garde")} />
 
-        {parEntreprise.length > 1 && (
-          <NouveauParEntreprise
-            lignes={parEntreprise}
-            entreprises={entreprises.map((e) => ({ id: e.id, court: e.court, nom: e.nom ?? e.court }))}
-            href={(id) => lienNouveauBrut({ note: null }, id)}
-            className="px-1 lg:max-w-[760px] lg:px-0 xl:max-w-none"
-          />
-        )}
+        <Bloc
+          lecture={parEntrepriseLu}
+          attente={
+            NOMBRES_PAR_ENTREPRISE && !idChoisi && surNouveau && actives.length > 1 ? (
+              <Attente className="hidden flex-col gap-1.5 px-1 sm:flex lg:max-w-[760px] lg:px-0 xl:max-w-none">
+                <span className="h-[19px] w-28 rounded-full bg-carte-2" />
+                <span className="grid grid-cols-3 gap-1.5 xl:grid-cols-5">
+                  {actives.map((e) => (
+                    <span key={e.id} className="h-12 rounded-tuile bg-carte-2" />
+                  ))}
+                </span>
+              </Attente>
+            ) : null
+          }
+        >
+          {(parEntreprise) =>
+            parEntreprise.length > 1 && (
+              <NouveauParEntreprise
+                lignes={parEntreprise}
+                entreprises={entreprises.map((e) => ({ id: e.id, court: e.court, nom: e.nom ?? e.court }))}
+                href={(id) => lienNouveauBrut({ note: null }, id)}
+                className="px-1 lg:max-w-[760px] lg:px-0 xl:max-w-none"
+              />
+            )
+          }
+        </Bloc>
         {surNouveau && <BarreCollee pour={nomChoisi ? (actives.find((e) => e.id === idChoisi)?.name ?? nomChoisi) : "toutes vos entreprises"} />}
+        {/* Le filtre de note tout de suite ; les entreprises que le geste en bloc propose en « Toutes » avec les nombres par
+            entreprise (le même en-tête, sans elles, en attendant). */}
         {!autre && (etape === "nouveau" || !etapeDemandee) && (
-          <EnTeteNouveau
-            chiffres={lu?.sansFiltre ?? c}
-            noteMin={noteMin}
-            depart={depart}
-            reprise={Boolean(apresCle)}
-            plage={plage}
-            proposees={parEntreprise.flatMap((l) => {
-              const e = entreprises.find((x) => x.id === l.id);
-              return e ? [{ id: e.id, nom: e.nom ?? e.court, court: e.court, sousTrois: l.sousTrois }] : [];
-            })}
-            entreprise={lien}
-            choisie={(() => {
-              const e = idChoisi ? entreprises.find((x) => x.id === idChoisi) : undefined;
-              return e ? { id: e.id, nom: e.nom ?? e.court, court: e.court } : null;
-            })()}
-          />
+          <Bloc lecture={parEntrepriseLu} attente={enTeteNouveau([])}>
+            {(parEntreprise) => enTeteNouveau(parEntreprise)}
+          </Bloc>
         )}
         {autre ? (
           <ListeAutre
@@ -404,31 +465,51 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
             repriseIllisible={!lecturesReprise.lu}
             ecartsEnBloc={ecartsEnBloc}
             noms={Object.fromEntries(entreprises.map((e) => [e.id, e.court]))}
-            envois={envois}
-            entreprisesDesLettres={entreprisesDesLettres}
+            envois={resteAutre?.envois ?? {}}
+            entreprisesDesLettres={resteAutre?.entreprisesDesLettres ?? {}}
           />
+        ) : etape === "nouveau" || !resteLu ? (
+          // Nouveau : la même liste partout, pleine largeur sur ordinateur large (une rangée par avis) ; elle n'attend que la
+          // première lecture.
+          <div className="flex flex-col gap-3.5 lg:max-w-[760px] lg:gap-5 xl:max-w-none">
+            <ListeEtape etape="nouveau" jour={jour} page={page} suite={suiteNouveau} envois={{}} entreprisesDesLettres={{}} devis={null} />
+          </div>
         ) : (
-          <>
-            {/* Nouveau : la même liste partout, pleine largeur sur ordinateur large (une rangée par avis). Gardé à Signé : la liste de
-                l'étape jusqu'à l'ordinateur moyen, le tableau de ces quatre étapes sur ordinateur large. */}
-            <div className={cn("flex flex-col gap-3.5 lg:max-w-[760px] lg:gap-5", etape === "nouveau" ? "xl:max-w-none" : "xl:hidden")}>
-              <ListeEtape etape={etape} jour={jour} page={page} suite={suiteNouveau} envois={envois} entreprisesDesLettres={entreprisesDesLettres} devis={devisParEtat} />
-            </div>
-            {/* Lot 5, maquette écran 5 : l'étape Devis ouvre, sur ordinateur large, le tableau des devis rangé par état (les
-                mêmes devis, mots et montants TVA comprise que la liste du téléphone) au lieu des colonnes des étapes. */}
-            {etape === "devis" && devisParEtat && !devisParEtat.erreur && devisParEtat.nombres.a_finir + devisParEtat.nombres.a_relancer + devisParEtat.nombres.envoye + devisParEtat.nombres.signe + devisParEtat.nombres.perdu > 0 ? (
-              <div className="hidden flex-col gap-3.5 xl:flex">
-                {phraseDesNombresDevis(c.etapes.devis, tousLesDevis(devisParEtat)) && (
-                  <p className="text-second text-encre-2">{phraseDesNombresDevis(c.etapes.devis, tousLesDevis(devisParEtat))}</p>
-                )}
-                <TableauDevis jour={jour} devis={devisParEtat} />
-                <ListeOffresDeposees jour={jour} offres={lignesDe(page, "devis").filter((l) => !l.devis && l.sousEtat === "offre_deposee")} />
-                {/* « Nouveau devis » : le bouton du menu de gauche, toujours visible à cette largeur. */}
-              </div>
-            ) : (
-              etape !== "nouveau" && <Tableau jour={jour} page={page} suite={suiteNouveau} choisie={indexEtape} envois={envois} entreprisesDesLettres={entreprisesDesLettres} />
-            )}
-          </>
+          // Gardé à Signé : la liste de l'étape jusqu'à l'ordinateur moyen, le tableau de ces quatre étapes sur ordinateur large ;
+          // à leur place quand ces étapes sont lues (et les devis, pour l'étape Devis). Une étape qui n'a pas pu être lue, ou
+          // une réponse coupée avant elle, se dit ici, avec « Réessayer ».
+          <Bloc
+            key={etape}
+            lecture={Promise.all([resteLu, devisPromesse])}
+            attente={<AttenteCarte lignes={Math.min(6, Math.max(1, c.etapes[etape]))} className="lg:max-w-[760px] xl:max-w-none" />}
+            coupe={etapesPasLues}
+          >
+            {([reste, devisParEtat]) =>
+              reste ? (
+                <>
+                  <div className={cn("flex flex-col gap-3.5 lg:max-w-[760px] lg:gap-5", "xl:hidden")}>
+                    <ListeEtape etape={etape} jour={jour} page={reste.page} suite={suiteNouveau} envois={reste.envois} entreprisesDesLettres={reste.entreprisesDesLettres} devis={devisParEtat} />
+                  </div>
+                  {/* Lot 5, maquette écran 5 : l'étape Devis ouvre, sur ordinateur large, le tableau des devis rangé par état (les
+                      mêmes devis, mots et montants TVA comprise que la liste du téléphone) au lieu des colonnes des étapes. */}
+                  {etape === "devis" && devisParEtat && !devisParEtat.erreur && devisParEtat.nombres.a_finir + devisParEtat.nombres.a_relancer + devisParEtat.nombres.envoye + devisParEtat.nombres.signe + devisParEtat.nombres.perdu > 0 ? (
+                    <div className="hidden flex-col gap-3.5 xl:flex">
+                      {phraseDesNombresDevis(c.etapes.devis, tousLesDevis(devisParEtat)) && (
+                        <p className="text-second text-encre-2">{phraseDesNombresDevis(c.etapes.devis, tousLesDevis(devisParEtat))}</p>
+                      )}
+                      <TableauDevis jour={jour} devis={devisParEtat} />
+                      <ListeOffresDeposees jour={jour} offres={lignesDe(reste.page, "devis").filter((l) => !l.devis && l.sousEtat === "offre_deposee")} />
+                      {/* « Nouveau devis » : le bouton du menu de gauche, toujours visible à cette largeur. */}
+                    </div>
+                  ) : (
+                    <Tableau jour={jour} page={reste.page} suite={suiteNouveau} choisie={indexEtape} envois={reste.envois} entreprisesDesLettres={reste.entreprisesDesLettres} />
+                  )}
+                </>
+              ) : (
+                etapesPasLues
+              )
+            }
+          </Bloc>
         )}
       </div>
     </Decisions>

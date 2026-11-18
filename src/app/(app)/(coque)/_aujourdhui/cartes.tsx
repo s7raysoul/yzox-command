@@ -65,7 +65,8 @@ function insecable(texte: string): React.ReactNode {
 /** La collecte : sa dernière réussite (plus d'un jour : on le dit), ou « inconnue » quand sa lecture a échoué. */
 export type EtatCollecte = { derniere: string | null } | { inconnue: true } | null;
 
-export function PhraseDuMatin({ jour, phrases, collecte, nouveautes }: { jour: string; phrases: Phrase[]; collecte: EtatCollecte; nouveautes?: React.ReactNode }) {
+/** La phrase du matin : le titre de la page (h1), deux phrases au plus au téléphone, puis la suite en plus petit. */
+export function TitreDuMatin({ phrases }: { phrases: Phrase[] }) {
   const principales = phrases.filter((p) => !p.secondaire);
   const suite = phrases.filter((p) => p.secondaire);
   const morceaux = (p: Phrase, fort: string) =>
@@ -85,6 +86,41 @@ export function PhraseDuMatin({ jour, phrases, collecte, nouveautes }: { jour: s
         <span key={j}>{insecable(m.texte)}</span>
       ),
     );
+  // Le titre de la page. Les décisions sont annoncées par le message de retour, pas par une relecture de toute la phrase.
+  // Deux lignes au plus au téléphone (G14) : une phrase longue (deux sujets, dont l'offre à préparer) y prend 19 px.
+  return (
+    <h1
+      className={cn(
+        "mt-1.5 max-w-[38ch] font-medium text-encre text-pretty lg:text-[28px] lg:leading-[1.28] xl:text-[30px]",
+        // La longueur sans le nom de l'entreprise, qui est sur sa ligne au téléphone.
+        principales.map((p) => p.filter((m) => !m.entreprise).map((m) => m.texte).join("")).join(" ").length > 60 ? "text-[19px] leading-[1.32]" : "text-phrase",
+      )}
+    >
+      {principales.map((p, i) => (
+        <span key={i}>
+          {i > 0 && " "}
+          {morceaux(p, "font-extrabold")}
+        </span>
+      ))}
+      {suite.length > 0 && (
+        <span className="mt-2.5 block text-[18px] leading-[1.45] font-medium text-encre-2 lg:text-[19px]">
+          {suite.map((p, i) => (
+            <span key={i}>
+              {i > 0 && " "}
+              {morceaux(p, "font-bold text-encre")}
+            </span>
+          ))}
+        </span>
+      )}
+    </h1>
+  );
+}
+
+/**
+ * L'en-tête d'Aujourd'hui : la date et la collecte, connues dès la première lecture ; children : la phrase du matin (le titre
+ * de la page), qui attend d'autres lectures et arrive à sa place.
+ */
+export function EnTeteDuMatin({ jour, collecte, nouveautes, children }: { jour: string; collecte: EtatCollecte; nouveautes?: React.ReactNode; children: React.ReactNode }) {
   return (
     <header className="px-1 lg:px-0">
       <p className="text-courant font-medium text-encre-2">{majuscule(jourLong(jour) ?? "")}</p>
@@ -104,32 +140,7 @@ export function PhraseDuMatin({ jour, phrases, collecte, nouveautes }: { jour: s
           <span className="sr-only"> : voir les sources</span>
         </Link>
       )}
-      {/* Le titre de la page. Les décisions sont annoncées par le message de retour, pas par une relecture de toute la phrase. */}
-      {/* Deux lignes au plus au téléphone (G14) : une phrase longue (deux sujets, dont l'offre à préparer) y prend 19 px. */}
-      <h1
-        className={cn(
-          "mt-1.5 max-w-[38ch] font-medium text-encre text-pretty lg:text-[28px] lg:leading-[1.28] xl:text-[30px]",
-          // La longueur sans le nom de l'entreprise, qui est sur sa ligne au téléphone.
-          principales.map((p) => p.filter((m) => !m.entreprise).map((m) => m.texte).join("")).join(" ").length > 60 ? "text-[19px] leading-[1.32]" : "text-phrase",
-        )}
-      >
-        {principales.map((p, i) => (
-          <span key={i}>
-            {i > 0 && " "}
-            {morceaux(p, "font-extrabold")}
-          </span>
-        ))}
-        {suite.length > 0 && (
-          <span className="mt-2.5 block text-[18px] leading-[1.45] font-medium text-encre-2 lg:text-[19px]">
-            {suite.map((p, i) => (
-              <span key={i}>
-                {i > 0 && " "}
-                {morceaux(p, "font-bold text-encre")}
-              </span>
-            ))}
-          </span>
-        )}
-      </h1>
+      {children}
     </header>
   );
 }

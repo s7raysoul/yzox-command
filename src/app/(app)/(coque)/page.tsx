@@ -2,7 +2,6 @@ import { lireLesDevisParEtat } from "@/quotes/par-etat";
 import { NOM_APPLICATION } from "@/brand/nom";
 import { Building2, Plus } from "lucide-react";
 import type { Metadata } from "next";
-import { Suspense } from "react";
 import {
   ajouterJours,
   donneesPhrase,
@@ -14,7 +13,7 @@ import {
   montantProvisoire,
   rangerAujourdhui,
 } from "@/chantiers/aujourdhui";
-import { lireAujourdhui, lireNouveauParEntreprise } from "@/chantiers/lecture";
+import { lancerAujourdhui, lignesADecider, lireNouveauParEntreprise, NOMBRES_PAR_ENTREPRISE } from "@/chantiers/lecture";
 import { collectionHealth } from "@/collectors/health";
 import { getChoix, getLectureEntreprises } from "@/companies/choix-serveur";
 import { nomCourt } from "@/companies/nom-court";
@@ -28,7 +27,6 @@ import { Carte, LienCarte } from "@/kit/carte";
 import { ColonnesEtapes } from "@/kit/colonnes-etapes";
 import { EtatVide } from "@/kit/etat-vide";
 import { Lueur } from "@/kit/lueur";
-import { SansErreur } from "../shell/sans-erreur";
 import { nombresDesChiffres, type NombresDuMatin } from "@/today/nombres-du-matin";
 import { getRappels } from "@/today/request";
 import { appartient } from "@/chantiers/rail";
@@ -41,14 +39,16 @@ import {
   AussiAFaire,
   CarteARendre,
   ContenuEtape,
-  PhraseDuMatin,
+  EnTeteDuMatin,
   pretsDesChiffres,
   Raccourcis,
+  TitreDuMatin,
   VIDE_COLONNE,
   VosChantiers,
   type EtatCollecte,
   type Noms,
 } from "./_aujourdhui/cartes";
+import { Attente, AttenteCarte, AttentePhrase, AttenteTitre, AttenteTuiles, Bloc } from "./_aujourdhui/bloc";
 import { CollecteArretee } from "./_aujourdhui/collecte-arretee";
 import { CarteVosDevis } from "./_aujourdhui/vos-devis";
 import { devisDuMatin } from "@/quotes/etat-devis";
@@ -75,9 +75,16 @@ export const metadata: Metadata = { title: { absolute: `Aujourd'hui — ${NOM_AP
  * ligne, les mieux notés d'abord), « Vos chantiers » (les cinq étapes), « Aussi à faire ». Ordinateur large : la phrase et
  * ses raccourcis à côté des cartes orange, puis le tableau des cinq étapes ; ordinateur moyen : les cartes sur deux colonnes.
  *
- * Deux sources, jamais mêlées. Le rail : une seule lecture de chantiers_page donne ses nombres et ses listes (la phrase, les
- * titres des cartes et les étapes ne peuvent pas se contredire). Le plan du jour (computeDayPlan, lu une fois) : les clients
- * qui ont écrit et « Aussi à faire ». Chaque décision rafraîchit la page (actions du Tri) : tout suit.
+ * Deux sources, jamais mêlées. Le rail : la lecture « À trier » donne ses nombres, les listes donnent ses lignes (la phrase,
+ * les titres des cartes et les étapes ne peuvent pas se contredire). Le plan du jour (computeRappels, lu une fois) : « Aussi
+ * à faire ». Chaque décision rafraîchit la page (actions du Tri) : tout suit.
+ *
+ * L'écran arrive morceau par morceau (18.11.2026 : la base de production fait passer les lectures lourdes une par une, src/
+ * lib/supabase/file-lectures.ts). La page n'attend que la première lecture (« À trier » et les nombres du jour) : la date, la
+ * collecte, « Nouveau », « Vos chantiers » et tous les nombres s'affichent alors ; chaque autre bloc n'attend que sa lecture,
+ * sa place gardée en gris (Bloc). Les lectures sont lancées dans l'ordre de l'écran, celui où la file les fait passer : ce
+ * que dit la phrase du haut d'abord (les lettres, les appels d'offres qui ferment, Gardé à Signé), puis « Faire le tour »,
+ * « Aussi à faire », et en dernier les nombres par entreprise. Une fois tout arrivé, l'écran est le même qu'avant.
  */
 export default async function AujourdhuiPage() {
   const { supabase } = await requireUser();
@@ -107,59 +114,45 @@ export default async function AujourdhuiPage() {
   }
 
   const entreprisesLues = choix ? [choix.id] : null;
-  // « Aussi à faire », en bas de l'écran (18.11.2026) : ses lectures (rappels, attestations à renouveler) passent en dernier
-  // dans la file et le bloc arrive à sa place quand elles sont faites ; le reste de l'écran ne les attend plus.
-  const aussiLu = enDernier(() =>
-    Promise.all([
-      getRappels().catch((error: unknown) => {
-        console.error("Aujourd'hui : rappels", pourLeJournal(error));
-        return null;
-      }),
-      // Lot 4 : les attestations à renouveler ; lecture manquée (null) : les rappels d'avant (documents) restent.
-      lireAttestationsARenouveler(supabase, entreprisesLues),
-    ]),
+  // ——— Les lectures, lancées dans l'ordre de l'écran : la file les fait passer une par une, dans cet ordre ———
+  // 1. « À trier » et les nombres du jour (le premier bloc) ; dès que les nombres sont là, les appels d'offres qui ferment
+  //    bientôt puis Gardé à Signé (lancerAujourdhui : une liste que les nombres disent vide n'est pas lue).
+  const rail = lancerAujourdhui(supabase, choix ? [choix.id] : null);
+  // 2. Lot 4 : « Vos lettres et offres » (une seule lecture : ses nombres et ceux de la phrase du haut).
+  const lettresLues = lireLettresEtOffres(supabase, entreprisesLues);
+  // Lectures de tables, légères : elles ne passent pas par la file. Lot 5 : « Vos devis », de la même lecture que l'étape Devis
+  // de Chantiers (listes et nombres ensemble) ; la santé de la collecte ; son réglage, lu avec le client admin (table réservée
+  // au serveur ; illisible, il compte comme « en marche »).
+  const devisLus = lireLesDevisParEtat(supabase, { companyId: choix?.id ?? null }).catch((error: unknown) => {
+    console.error("Aujourd'hui : lecture des devis", pourLeJournal(error));
+    return null;
+  });
+  const santeLue = collectionHealth(supabase).catch(() => null);
+  const reglageLu = lireCollecteDuMatin(createAdminClient());
+  // 3. Après les listes du rail : lot 6, le nombre de « Faire le tour » (tour_du_jour, le total seul), lancé avec le reste
+  //    (aucune attente ajoutée après coup).
+  const tourLu = rail.listesLancees.then(() => nombreDuTour(supabase, entreprisesLues));
+  // 4. En dernier dans la file (enDernier) : « Aussi à faire », en bas de l'écran (rappels, attestations à renouveler) ; et
+  //    « Toutes » : Nouveau entreprise par entreprise (une lecture par entreprise ; coupé pour l'instant : NOMBRES_PAR_ENTREPRISE).
+  const rappelsLus = enDernier(() =>
+    getRappels().catch((error: unknown) => {
+      console.error("Aujourd'hui : rappels", pourLeJournal(error));
+      return null;
+    }),
   );
-  const [rail, sante, reglage, parEntreprise, lettres, devisParEtat, nombreTour] = await Promise.all([
-    lireAujourdhui(supabase, choix ? [choix.id] : null).catch((error: unknown) => {
+  const attestationsLues = enDernier(() => lireAttestationsARenouveler(supabase, entreprisesLues));
+  const parEntrepriseLu = choix ? Promise.resolve([]) : enDernier(() => lireNouveauParEntreprise(supabase, actives.map((e) => e.id)));
+
+  // La page n'attend que la première lecture (et deux lectures de tables) : tout le reste arrive à sa place.
+  const [trier, sante, reglage] = await Promise.all([
+    rail.trier.catch((error: unknown) => {
       console.error("Aujourd'hui : lecture des chantiers", pourLeJournal(error));
       return null;
     }),
-    collectionHealth(supabase).catch(() => null),
-    // Réglage lu avec le client admin (table réservée au serveur) ; illisible, il compte comme « en marche ».
-    lireCollecteDuMatin(createAdminClient()),
-    // « Toutes » : Nouveau entreprise par entreprise (un appui ouvre la liste de l'entreprise).
-    choix ? Promise.resolve([]) : lireNouveauParEntreprise(supabase, actives.map((e) => e.id)),
-    // Lot 4 : « Vos lettres et offres » (une seule lecture : ses nombres et ceux de la phrase).
-    lireLettresEtOffres(supabase, entreprisesLues),
-    // Lot 5 : « Vos devis », de la même lecture que l'étape Devis de Chantiers (listes et nombres ensemble).
-    lireLesDevisParEtat(supabase, { companyId: choix?.id ?? null }).catch((error: unknown) => {
-      console.error("Aujourd'hui : lecture des devis", pourLeJournal(error));
-      return null;
-    }),
-    // Lot 6 : le nombre de « Faire le tour », lu en même temps que le reste (tour_du_jour, le total seul).
-    nombreDuTour(supabase, entreprisesLues),
+    santeLue,
+    reglageLu,
   ]);
-  // Les nombres du matin et l'état de la collecte (la même source que l'alerte et le récapitulatif) : ceux que la lecture
-  // « À trier » a déjà rendus avec ses lignes (les nombres de chantiers_chiffres, pour les mêmes entreprises), sans les relire.
-  let nombres: NombresDuMatin | null = null;
-  try {
-    nombres = rail ? nombresDesChiffres(rail.chiffresBruts) : null;
-  } catch (error) {
-    console.error("Aujourd'hui : nombres du matin", pourLeJournal(error));
-  }
-  const collecteArretee = !reglage.active || nombres?.collecte === "arretee";
 
-  if (!rail) {
-    return (
-      <LectureImpossible
-        titre="Les chantiers n'ont pas pu être lus"
-        texte="L'écran ne peut pas dire ce qui vous attend tant que la lecture n'a pas réussi. Rien n'est perdu : réessayez dans un instant."
-      />
-    );
-  }
-
-  const { jour, chiffres: c } = rail;
-  const vue = rangerAujourdhui(rail);
   const entreprises: EntrepriseCourte[] = actives.map((e) => ({
     id: e.id,
     court: nomCourt({ name: e.name, short_name: e.short_name }),
@@ -170,39 +163,140 @@ export default async function AujourdhuiPage() {
   const noms: Noms = (ids) => listeNoms(ids.flatMap((id) => (court.has(id) ? [court.get(id)!] : [])));
   const entrepriseChoisie = choix ? (court.get(choix.id) ?? null) : null;
 
-  const phrases = phraseDuMatin(
-    // La phrase courte (G14) : ce qui presse aujourd'hui, deux phrases au plus ; les notes de Nouveau sont dans son bloc.
-    { ...donneesPhrase(jour, c, vue, { entreprise: entrepriseChoisie, lettres: lettres ? nombresParFamille(lettres) : null, lignesLettres: lettres }),
-      // Lot 5 : les devis de la même lecture que « Vos devis » (et « Est-il parti ? »), les mêmes nombres.
-      devis: devisParEtat && !devisParEtat.erreur ? devisDuMatin(devisParEtat) : null,
-      court: true,
-    },
+  // ——— Les blocs qui ne dépendent pas du rail : chacun attend sa lecture, à sa place ———
+  // Lot 6 : « Faire le tour », facultatif, sous la phrase (maquette D) ; le nombre de la base, celui de l'écran du tour.
+  const boutonTour = (place: boolean) => (
+    <Bloc
+      lecture={tourLu}
+      attente={
+        place ? (
+          <Attente className="px-1 pt-4 pb-1 lg:px-0">
+            <span className="block h-12 w-44 rounded-full bg-carte-2" />
+          </Attente>
+        ) : null
+      }
+    >
+      {(nombreTour) => <BoutonTour nombre={nombreTour ?? { bons: 0, malNotes: 0 }} jour={todayZurich()} choix={choix?.id ?? null} />}
+    </Bloc>
+  );
+  const lettresQuiSePreparent = <Bloc lecture={lettresLues}>{(lettres) => <LettresQuiSePreparent dejaLa={(lettres ?? []).flatMap((l) => (l.project_id ? [l.project_id] : []))} />}</Bloc>;
+  const vosDevis = (jour: string, carte: boolean) => (
+    <Bloc lecture={devisLus} attente={carte ? <AttenteCarte lignes={1} /> : <AttentePhrase />}>
+      {(devisParEtat) => <CarteVosDevis devis={devisParEtat} jour={jour} noms={noms} />}
+    </Bloc>
+  );
+  const vosLettres = (jour: string, carte: boolean) => (
+    <Bloc lecture={lettresLues} attente={carte ? <AttenteCarte lignes={2} /> : <AttentePhrase />}>
+      {(lettres) => <CarteVosLettres lignes={lettres} jour={jour} />}
+    </Bloc>
+  );
+  // « Aussi à faire » : les rappels de l'ancien calcul (autre source : documents, coordonnées, suites à donner, que le rail ne
+  // porte pas), et l'attestation qui expire le plus tôt, en une ligne (attestations_a_renouveler) ; lecture manquée : les
+  // rappels d'avant (documents) restent. En bas de l'écran : rien ne saute quand il arrive.
+  const aussiAFaire = (jour: string, sansCoordonneesLu: Promise<boolean>) => (
+    <Bloc lecture={Promise.all([rappelsLus, attestationsLues, sansCoordonneesLu])}>
+      {([rappels, attestations, sansCoordonnees]) => {
+        const gestes: Geste[] = rappels ?? [];
+        const attestation =
+          attestations && attestations.length > 0
+            ? {
+                texte: texteAttestation(attestations[0], jour) + (attestations.length > 1 ? ` (et ${attestations.length - 1} autre${attestations.length > 2 ? "s" : ""})` : ""),
+                href: `/entreprises/${attestations[0].entreprise}#documents`,
+              }
+            : null;
+        return <AussiAFaire gestes={gestes} erreur={rappels === null} sansCoordonnees={sansCoordonnees} attestation={attestations === null ? undefined : attestation} />;
+      }}
+    </Bloc>
+  );
+
+  // La première lecture a manqué : l'écran ne peut dire ni les nombres ni les chantiers, et le dit ; ce qui ne dépend pas d'elle
+  // (le tour, les devis, les lettres, « Aussi à faire ») reste, chacun à l'arrivée de sa lecture.
+  if (!trier) {
+    const jour = todayZurich();
+    return (
+      <Decisions key={choix?.id ?? "toutes"} jour={jour} entreprises={entreprises} entrepriseChoisie={entrepriseChoisie} idEntrepriseChoisie={choix?.id ?? null}>
+        <div className="flex flex-col gap-3.5 lg:max-w-[640px] lg:gap-5">
+          <LectureImpossible
+            titre="Les chantiers n'ont pas pu être lus"
+            texte="L'écran ne peut pas dire ce qui vous attend tant que la lecture n'a pas réussi. Rien n'est perdu : réessayez dans un instant."
+          />
+          {boutonTour(false)}
+          {lettresQuiSePreparent}
+          {vosDevis(jour, false)}
+          {vosLettres(jour, false)}
+          {aussiAFaire(jour, Promise.resolve(false))}
+        </div>
+      </Decisions>
+    );
+  }
+
+  const { jour, chiffres: c } = trier;
+  // Les nombres du matin et l'état de la collecte (la même source que l'alerte et le récapitulatif) : ceux que la lecture
+  // « À trier » a déjà rendus avec ses lignes (les nombres de chantiers_chiffres, pour les mêmes entreprises), sans les relire.
+  let nombres: NombresDuMatin | null = null;
+  try {
+    nombres = nombresDesChiffres(trier.chiffresBruts);
+  } catch (error) {
+    console.error("Aujourd'hui : nombres du matin", pourLeJournal(error));
+  }
+  const collecteArretee = !reglage.active || nombres?.collecte === "arretee";
+
+  // ——— Le rail entier (les appels d'offres qui ferment, Gardé à Signé), rangé comme avant ; null : une liste n'a pas pu être lue ———
+  const railLu = rail.tout.catch((error: unknown) => {
+    console.error("Aujourd'hui : lecture des chantiers", pourLeJournal(error));
+    return null;
+  });
+  const vueLue = railLu.then((lu) => (lu ? rangerAujourdhui(lu) : null));
+  // Les appels d'offres qui ferment bientôt : dès que leur liste est lue (les mêmes lignes que le rangement de tout le rail).
+  const aDeciderLu = rail.decider
+    .then((liste) => lignesADecider(trier, liste))
+    .catch(() => null)
+    .then((lignes) => lignes ?? vueLue.then((vue) => vue?.aDecider ?? null));
+  // La phrase courte (G14) : ce qui presse aujourd'hui, deux phrases au plus ; les notes de Nouveau sont dans son bloc. Elle
+  // compte avec le rail, « Vos lettres et offres » et, lot 5, les devis de la même lecture que « Vos devis » (les mêmes nombres).
+  const phrasesLues = Promise.all([vueLue, lettresLues, devisLus]).then(([vue, lettres, devisParEtat]) =>
+    vue
+      ? phraseDuMatin({
+          ...donneesPhrase(jour, c, vue, { entreprise: entrepriseChoisie, lettres: lettres ? nombresParFamille(lettres) : null, lignesLettres: lettres }),
+          devis: devisParEtat && !devisParEtat.erreur ? devisDuMatin(devisParEtat) : null,
+          court: true,
+        })
+      : null,
   );
   // Les lettres (prêtes, bloquées) et les relances sont dans « Vos lettres et offres » quand elle a été lue : « À relire et
   // envoyer » ne garde que les clients, les devis et les questions (jamais deux nombres pour les mêmes lettres).
   // Une offre déjà dans « Vos lettres et offres » (offres à préparer) n'apparaît pas une seconde fois par ses questions (G13).
   // Étape 7 : les relances des devis et des messages communs restent (la famille « À relancer » ne compte que les lettres et les
   // offres) ; la phrase du haut compte les mêmes lignes (vueHorsLettres).
-  const hors = lettres ? vueHorsLettres(vue, lettres) : null;
-  // Lot 5 : les devis (à finir, à relancer, questions de clients) ont leur carte « Vos devis » ; « À relire et envoyer » ne les
-  // compte plus (un seul nombre par sujet). Les relances des devis sont les lignes du rail qui portent un devis.
-  const relancesDevis = (hors?.relances ?? vue.relances).filter((l) => Boolean(l.quoteId));
-  const relancesAutres = (hors?.relances ?? vue.relances).filter((l) => !l.quoteId);
-  const tousItems = aFaire({ devis: [], prets: vue.prets, questions: hors?.questions ?? vue.questions, relances: relancesAutres }, jour, noms);
-  const items = lettres ? tousItems.filter((a) => a.icone !== "pret") : tousItems;
-  const manquesLu = manquesDesBloquees(vue.enAttente);
-  // Sous « 9 lettres et offres bloquées » : la phrase qui la relie à la bannière des Gardés (« Dont 5 offres qui attendent vos
-  // coordonnées… »), B3.
-  const manques = detailBloquees(vue.enAttente);
-  // Une seule lecture par nombre : les devis de la base, les questions et les relances des lignes montrées (hors lettres).
-  const prets = hors
-    ? hors.questions.length + relancesAutres.length
-    : Math.max(0, pretsDesChiffres(c) - c.devisAEnvoyer - c.devisACompleter - relancesDevis.length);
-  const vosDevis = <CarteVosDevis devis={devisParEtat} jour={jour} noms={noms} />;
-  const bloquees = lettres ? 0 : c.enAttenteInfos;
-  // Huit lignes à trier : trois montrées (téléphone et ordinateur), et de quoi combler quand une ligne décidée part.
-  const aTrier = vue.aTrier.slice(0, 8);
+  const aRelireLu = Promise.all([vueLue, lettresLues]).then(([vue, lettres]) => {
+    if (!vue) return null;
+    const hors = lettres ? vueHorsLettres(vue, lettres) : null;
+    // Lot 5 : les devis (à finir, à relancer, questions de clients) ont leur carte « Vos devis » ; « À relire et envoyer » ne les
+    // compte plus (un seul nombre par sujet). Les relances des devis sont les lignes du rail qui portent un devis.
+    const relancesDevis = (hors?.relances ?? vue.relances).filter((l) => Boolean(l.quoteId));
+    const relancesAutres = (hors?.relances ?? vue.relances).filter((l) => !l.quoteId);
+    const tousItems = aFaire({ devis: [], prets: vue.prets, questions: hors?.questions ?? vue.questions, relances: relancesAutres }, jour, noms);
+    return {
+      items: lettres ? tousItems.filter((a) => a.icone !== "pret") : tousItems,
+      // Sous « 9 lettres et offres bloquées » : la phrase qui la relie à la bannière des Gardés (« Dont 5 offres qui attendent vos
+      // coordonnées… »), B3.
+      manques: detailBloquees(vue.enAttente),
+      // Une seule lecture par nombre : les devis de la base, les questions et les relances des lignes montrées (hors lettres).
+      prets: hors ? hors.questions.length + relancesAutres.length : Math.max(0, pretsDesChiffres(c) - c.devisAEnvoyer - c.devisACompleter - relancesDevis.length),
+      bloquees: lettres ? 0 : c.enAttenteInfos,
+    };
+  });
+  // « Complétez les coordonnées » ne se répète pas quand les lettres bloquées le disent déjà.
+  const sansCoordonneesLu = c.enAttenteInfos > 0 ? vueLue.then((vue) => Boolean(vue && manquesDesBloquees(vue.enAttente)?.includes("vos coordonnées"))) : Promise.resolve(false);
+
+  // Huit lignes à trier : trois montrées (téléphone et ordinateur), et de quoi combler quand une ligne décidée part. Ce sont les
+  // lignes de la première lecture (les huit premières de « À trier » : celles que le rangement de tout le rail met en tête).
+  const aTrier = trier.lignes.filter((l) => appartient(l, "a_trier")).slice(0, 8);
   const aRendre = c.offresGardeesARendre;
+  // De quoi garder la bonne place en gris : ce que les nombres de la première lecture disent déjà de chaque bloc.
+  // « À relire et envoyer » : les questions et les relances (les lettres ont leur carte, les devis la leur).
+  const aRelireAttendu = c.questionsAEnvoyer + c.relances > 0;
+  const lettresAttendues = c.aRelire + c.enAttenteInfos + c.relances + c.offresGardeesARendre > 0;
 
   // L'instant de la requête, lu une fois : la collecte du matin le compare à son heure prévue (src/today/collecte-vue.ts).
   const instant = instantDeLaRequete();
@@ -215,106 +309,62 @@ export default async function AujourdhuiPage() {
       : !collecteArretee && (derniere === null || derniere < ajouterJours(jour, -1))
         ? { derniere }
         : null;
-  // « Complétez les coordonnées » ne se répète pas quand les lettres bloquées le disent déjà.
-  const sansCoordonnees = c.enAttenteInfos > 0 && Boolean(manquesLu?.includes("vos coordonnées"));
 
-  // « Aussi à faire » arrive à sa place, en bas (rien ne bouge au-dessus). Si la réponse est coupée avant lui, il est absent,
-  // et le reste de l'écran reste (SansErreur).
-  const aussiAFaire = (
-    <SansErreur>
-      <Suspense fallback={null}>
-        <AussiAFaireLu lecture={aussiLu} jour={jour} sansCoordonnees={sansCoordonnees} />
-      </Suspense>
-    </SansErreur>
+  // Une liste du rail n'a pas pu être lue, ou la réponse a été coupée avant la phrase : dit une fois, en haut, avec « Réessayer ».
+  const chantiersPasLus = (
+    <div className="mt-2">
+      <LectureImpossible
+        titre="Les chantiers n'ont pas pu être lus"
+        texte="L'écran ne peut pas dire ce qui vous attend tant que la lecture n'a pas réussi. Rien n'est perdu : réessayez dans un instant."
+      />
+    </div>
   );
 
-  const etape = (code: "garde" | "contacte" | "signe") =>
-    c.etapes[code] > 0 ? <ContenuEtape etape={code} nombre={c.etapes[code]} lignes={vue.parEtape[code]} noms={noms} /> : undefined;
-  const devisMontres = vue.parEtape.devis.slice(0, 4);
-  const devisAutres = Math.max(0, c.etapes.devis - devisMontres.length);
-  const lienDevis = (l: (typeof devisMontres)[number]) =>
+  const carteADecider = (
+    <Bloc lecture={aDeciderLu} attente={c.offresADecider > 0 ? <AttenteCarte lignes={Math.min(3, c.offresADecider)} aDecider pied={c.offresADecider > 3} /> : null}>
+      {(lignes) => lignes && <CarteADecider jour={jour} nombre={c.offresADecider} lignes={lignes} />}
+    </Bloc>
+  );
+  const carteARendre = (
+    <Bloc lecture={vueLue} attente={aRendre > 0 ? <AttenteCarte lignes={aRendre} /> : null}>
+      {(vue) => vue && <CarteARendre jour={jour} nombre={aRendre} lignes={vue.aRendre} noms={noms} />}
+    </Bloc>
+  );
+  // Le tableau de l'ordinateur large : les nombres et la colonne Nouveau dès la première lecture ; les tuiles de Gardé à Signé à
+  // l'arrivée du rail (« attente » : leur place en gris ; null : le rail n'a pas pu être lu, les colonnes ne gardent que leur
+  // nombre, sans dire qu'elles sont vides).
+  type Vue = NonNullable<Awaited<typeof vueLue>>;
+  const lienDevis = (l: Vue["parEtape"]["devis"][number]) =>
     l.quoteId ? lienDuDevis(l.quoteId, "accueil") : l.projectId ? `/chantiers/${l.projectId}?depuis=accueil` : "/chantiers?etape=devis";
-
-  return (
-    // L'entreprise affichée va au module des décisions : la mise de côté en bloc lit la même liste que celle comptée ici.
-    <Decisions key={choix?.id ?? "toutes"} jour={jour} entreprises={entreprises} entrepriseChoisie={entrepriseChoisie} idEntrepriseChoisie={choix?.id ?? null}>
-      <Lueur />
-      <div className="flex flex-col gap-3.5 lg:gap-6">
-        {collecteArretee && <CollecteArretee />}
-        <div className="xl:grid xl:grid-cols-[minmax(0,1fr)_minmax(380px,460px)] xl:items-start xl:gap-8">
-          <div>
-            <PhraseDuMatin jour={jour} phrases={phrases} collecte={collecte} nouveautes={nombres ? <Nouveautes
-                    nombres={nombres}
-                    reglage={{
-                      active: reglage.active,
-                      derniereReussie: derniereReussie(nombres.derniereCollecte, sante?.lastSuccessAt),
-                      raisonEchec: sante ? raisonDeLEchec([...sante.lastRuns.values()], instant) : null,
-                      changeeLe: reglage.changeeLe ?? null,
-                    }}
-                    maintenant={instant}
-                  /> : null} />
-            {/* Lot 6 : « Faire le tour », facultatif, sous la phrase (maquette D) ; le nombre de la base, celui de l'écran du tour. */}
-            <BoutonTour nombre={nombreTour ?? { bons: 0, malNotes: 0 }} jour={todayZurich()} choix={choix?.id ?? null} />
-            {/* Ordinateur large : ce qui est prêt en raccourcis sous la phrase (place de « Faire le tour » en tête, lot 6). */}
-            <div className="hidden xl:block">
-              <Raccourcis items={items} prets={prets} enAttente={bloquees} manques={manques} />
-            </div>
-            {/* Ordinateur large (contrôle d'ensemble, G9) : sous la phrase, ce qui est à vous (devis, lettres) ; à droite, ce qui
-                ferme (appels d'offres, offres à rendre). La moitié gauche ne reste plus vide sous « Faire le tour ». */}
-            <div className="mt-6 hidden flex-col gap-3.5 xl:flex">
-              <LettresQuiSePreparent dejaLa={(lettres ?? []).flatMap((l) => (l.project_id ? [l.project_id] : []))} />
-              {vosDevis}
-              <CarteVosLettres lignes={lettres} jour={jour} />
-            </div>
-          </div>
-          <div className="hidden flex-col gap-3.5 xl:flex">
-            <CarteADecider jour={jour} nombre={c.offresADecider} lignes={vue.aDecider} />
-            <CarteARendre jour={jour} nombre={aRendre} lignes={vue.aRendre} noms={noms} />
-          </div>
-        </div>
-
-        {/* Téléphone (une colonne) et ordinateur moyen (deux colonnes). */}
-        <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-3.5 lg:grid-cols-2 lg:gap-5 xl:hidden">
-          <div className="flex min-w-0 flex-col gap-3.5 lg:gap-5">
-            {/* Lot 4 : juste sous la phrase, au-dessus du pli (variante 1 choisie par le patron). */}
-            <LettresQuiSePreparent dejaLa={(lettres ?? []).flatMap((l) => (l.project_id ? [l.project_id] : []))} />
-            {vosDevis}
-            <CarteVosLettres lignes={lettres} jour={jour} />
-            <CarteADecider jour={jour} nombre={c.offresADecider} lignes={vue.aDecider} />
-            <CarteARendre jour={jour} nombre={aRendre} lignes={vue.aRendre} noms={noms} />
-            <CarteARelire clients={[]} items={items} prets={prets} enAttente={bloquees} manques={manques} />
-          </div>
-          <div className="flex min-w-0 flex-col gap-3.5 lg:gap-5">
-            <NouveauParEntreprise
-              lignes={parEntreprise}
-              entreprises={entreprises.map((e) => ({ id: e.id, court: e.court, nom: e.nom ?? e.court }))}
-              href={(id) => `/chantiers?etape=nouveau&entreprise=${id}`}
-              className="px-1"
-            />
-            <CarteATrier jour={jour} aTrier={c.aTrier} nouveau={c.etapes.nouveau} aDecider={c.offresADecider} lignes={aTrier} />
-            {/* Les étapes et leurs nombres, sans phrase de plus (« Nouveau 1251 : 16 appels d'offres… » redisait la carte du dessus). */}
-            <VosChantiers chiffres={c} detail={null} />
-            {aussiAFaire}
-          </div>
-        </div>
-
-        {/* Ordinateur large : les cinq étapes en colonnes. */}
-        <ColonnesEtapes
-          className="hidden xl:block"
-          colonnes={[
-            {
-              nombre: c.etapes.nouveau,
-              contenu:
-                c.etapes.nouveau > 0 ? (
-                  <ColonneNouveaux jour={jour} aTrier={c.aTrier} detail="Les mieux notés d'abord." lignes={aTrier} />
-                ) : undefined,
-              vide: VIDE_COLONNE.nouveau,
-            },
-            { nombre: c.etapes.garde, contenu: etape("garde"), vide: VIDE_COLONNE.garde },
-            { nombre: c.etapes.contacte, contenu: etape("contacte"), vide: VIDE_COLONNE.contacte },
-            {
-              nombre: c.etapes.devis,
-              contenu: c.etapes.devis > 0 && (
+  const tableau = (vue: Vue | "attente" | null) => {
+    const tuiles = (nombre: number, contenu: (vue: Vue) => React.ReactNode) =>
+      nombre === 0 || vue === null ? undefined : vue === "attente" ? <AttenteTuiles nombre={Math.min(4, nombre)} /> : contenu(vue);
+    // Une colonne vide dit ce qui arrivera ; une colonne qui compte des chantiers qu'on n'a pas pu lire ne dit rien de tel.
+    const vide = (nombre: number, texte: { titre: string; texte?: string }) => (nombre > 0 ? undefined : texte);
+    const etape = (code: "garde" | "contacte" | "signe") =>
+      tuiles(c.etapes[code], (v) => <ContenuEtape etape={code} nombre={c.etapes[code]} lignes={v.parEtape[code]} noms={noms} />);
+    // Signé vide dit le devis le plus proche de l'être : connu avec la liste des devis (sans devis en cours, sa phrase d'office).
+    const devisPourSigne = c.etapes.devis === 0 ? [] : vue === "attente" || vue === null ? null : vue.parEtape.devis;
+    return (
+      <ColonnesEtapes
+        className="hidden xl:block"
+        colonnes={[
+          {
+            nombre: c.etapes.nouveau,
+            contenu:
+              c.etapes.nouveau > 0 ? (
+                <ColonneNouveaux jour={jour} aTrier={c.aTrier} detail="Les mieux notés d'abord." lignes={aTrier} />
+              ) : undefined,
+            vide: VIDE_COLONNE.nouveau,
+          },
+          { nombre: c.etapes.garde, contenu: etape("garde"), vide: vide(c.etapes.garde, VIDE_COLONNE.garde) },
+          { nombre: c.etapes.contacte, contenu: etape("contacte"), vide: vide(c.etapes.contacte, VIDE_COLONNE.contacte) },
+          {
+            nombre: c.etapes.devis,
+            contenu: tuiles(c.etapes.devis, (v) => {
+              const devisMontres = v.parEtape.devis.slice(0, 4);
+              const devisAutres = Math.max(0, c.etapes.devis - devisMontres.length);
+              return (
                 <>
                   {devisMontres.map((l) => (
                     <TuileDevis
@@ -334,41 +384,118 @@ export default async function AujourdhuiPage() {
                     {NOUVEAU_DEVIS.labelLong}
                   </LienCarte>
                 </>
-              ),
-              vide: VIDE_COLONNE.devis,
-            },
-            { nombre: c.etapes.signe, contenu: etape("signe"), vide: { titre: VIDE_COLONNE.signe.titre, texte: texteSigneVide(vue.parEtape.devis) } },
-          ]}
-        />
-        <div className="hidden xl:block xl:max-w-[720px]">
-          {aussiAFaire}
+              );
+            }),
+            vide: vide(c.etapes.devis, VIDE_COLONNE.devis),
+          },
+          {
+            nombre: c.etapes.signe,
+            contenu: etape("signe"),
+            vide: vide(c.etapes.signe, { titre: VIDE_COLONNE.signe.titre, texte: devisPourSigne ? texteSigneVide(devisPourSigne) : undefined }),
+          },
+        ]}
+      />
+    );
+  };
+
+  return (
+    // L'entreprise affichée va au module des décisions : la mise de côté en bloc lit la même liste que celle comptée ici.
+    <Decisions key={choix?.id ?? "toutes"} jour={jour} entreprises={entreprises} entrepriseChoisie={entrepriseChoisie} idEntrepriseChoisie={choix?.id ?? null}>
+      <Lueur />
+      <div className="flex flex-col gap-3.5 lg:gap-6">
+        {collecteArretee && <CollecteArretee />}
+        <div className="xl:grid xl:grid-cols-[minmax(0,1fr)_minmax(380px,460px)] xl:items-start xl:gap-8">
+          <div>
+            <EnTeteDuMatin jour={jour} collecte={collecte} nouveautes={nombres ? <Nouveautes
+                    nombres={nombres}
+                    reglage={{
+                      active: reglage.active,
+                      derniereReussie: derniereReussie(nombres.derniereCollecte, sante?.lastSuccessAt),
+                      raisonEchec: sante ? raisonDeLEchec([...sante.lastRuns.values()], instant) : null,
+                      changeeLe: reglage.changeeLe ?? null,
+                    }}
+                    maintenant={instant}
+                  /> : null}>
+              {/* La phrase du matin, le titre de la page : à l'arrivée du rail, des lettres et des devis. Une liste du rail qui n'a
+                  pas pu être lue se dit ici, en haut, une seule fois (les cartes qui en dépendent ne s'affichent pas). */}
+              <Bloc lecture={phrasesLues} attente={<AttenteTitre />} coupe={chantiersPasLus}>
+                {(phrases) => (phrases ? <TitreDuMatin phrases={phrases} /> : chantiersPasLus)}
+              </Bloc>
+            </EnTeteDuMatin>
+            {boutonTour(c.offresADecider > 0)}
+            {/* Ordinateur large : ce qui est prêt en raccourcis sous la phrase (place de « Faire le tour » en tête, lot 6). */}
+            <div className="hidden xl:block">
+              <Bloc lecture={aRelireLu} attente={aRelireAttendu ? <Attente className="mt-5 h-[104px] rounded-tuile bg-carte-2" /> : null}>
+                {(r) => r && <Raccourcis items={r.items} prets={r.prets} enAttente={r.bloquees} manques={r.manques} />}
+              </Bloc>
+            </div>
+            {/* Ordinateur large (contrôle d'ensemble, G9) : sous la phrase, ce qui est à vous (devis, lettres) ; à droite, ce qui
+                ferme (appels d'offres, offres à rendre). La moitié gauche ne reste plus vide sous « Faire le tour ». */}
+            <div className="mt-6 hidden flex-col gap-3.5 xl:flex">
+              {lettresQuiSePreparent}
+              {vosDevis(jour, c.etapes.devis > 0)}
+              {vosLettres(jour, lettresAttendues)}
+            </div>
+          </div>
+          <div className="hidden flex-col gap-3.5 xl:flex">
+            {carteADecider}
+            {carteARendre}
+          </div>
         </div>
+
+        {/* Téléphone (une colonne) et ordinateur moyen (deux colonnes). */}
+        <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-3.5 lg:grid-cols-2 lg:gap-5 xl:hidden">
+          <div className="flex min-w-0 flex-col gap-3.5 lg:gap-5">
+            {/* Lot 4 : juste sous la phrase, au-dessus du pli (variante 1 choisie par le patron). */}
+            {lettresQuiSePreparent}
+            {vosDevis(jour, c.etapes.devis > 0)}
+            {vosLettres(jour, lettresAttendues)}
+            {carteADecider}
+            {carteARendre}
+            <Bloc lecture={aRelireLu} attente={aRelireAttendu ? <AttenteCarte lignes={1} /> : null}>
+              {(r) => r && <CarteARelire clients={[]} items={r.items} prets={r.prets} enAttente={r.bloquees} manques={r.manques} />}
+            </Bloc>
+          </div>
+          <div className="flex min-w-0 flex-col gap-3.5 lg:gap-5">
+            {/* « Toutes » : Nouveau entreprise par entreprise (un appui ouvre la liste de l'entreprise) ; lu en dernier, et montré
+                seulement à partir de la largeur d'une tablette : sa place y est gardée, une case par entreprise. */}
+            <Bloc
+              lecture={parEntrepriseLu}
+              attente={
+                NOMBRES_PAR_ENTREPRISE && !choix && actives.length > 1 ? (
+                  <Attente className="hidden flex-col gap-1.5 px-1 sm:flex">
+                    <span className="h-[19px] w-28 rounded-full bg-carte-2" />
+                    <span className="grid grid-cols-3 gap-1.5">
+                      {actives.map((e) => (
+                        <span key={e.id} className="h-12 rounded-tuile bg-carte-2" />
+                      ))}
+                    </span>
+                  </Attente>
+                ) : null
+              }
+            >
+              {(parEntreprise) => (
+                <NouveauParEntreprise
+                  lignes={parEntreprise}
+                  entreprises={entreprises.map((e) => ({ id: e.id, court: e.court, nom: e.nom ?? e.court }))}
+                  href={(id) => `/chantiers?etape=nouveau&entreprise=${id}`}
+                  className="px-1"
+                />
+              )}
+            </Bloc>
+            <CarteATrier jour={jour} aTrier={c.aTrier} nouveau={c.etapes.nouveau} aDecider={c.offresADecider} lignes={aTrier} />
+            {/* Les étapes et leurs nombres, sans phrase de plus (« Nouveau 1251 : 16 appels d'offres… » redisait la carte du dessus). */}
+            <VosChantiers chiffres={c} detail={null} />
+            {aussiAFaire(jour, sansCoordonneesLu)}
+          </div>
+        </div>
+
+        {/* Ordinateur large : les cinq étapes en colonnes. */}
+        <Bloc lecture={vueLue} attente={tableau("attente")}>
+          {(vue) => tableau(vue)}
+        </Bloc>
+        <div className="hidden xl:block xl:max-w-[720px]">{aussiAFaire(jour, sansCoordonneesLu)}</div>
       </div>
     </Decisions>
   );
-}
-
-/**
- * « Aussi à faire », à l'arrivée de ses lectures. Rappels de l'ancien calcul (autre source) : documents, coordonnées, suites
- * à donner, que le rail ne porte pas (les clients qui attendent une réponse viennent du rail : pas de doublon). L'attestation
- * qui expire le plus tôt, en une ligne (attestations_a_renouveler) ; lecture manquée : les rappels d'avant (documents) restent.
- */
-async function AussiAFaireLu({
-  lecture,
-  jour,
-  sansCoordonnees,
-}: {
-  lecture: Promise<[Geste[] | null, Awaited<ReturnType<typeof lireAttestationsARenouveler>>]>;
-  jour: string;
-  sansCoordonnees: boolean;
-}) {
-  const [rappels, attestations] = await lecture;
-  const attestation =
-    attestations && attestations.length > 0
-      ? {
-          texte: texteAttestation(attestations[0], jour) + (attestations.length > 1 ? ` (et ${attestations.length - 1} autre${attestations.length > 2 ? "s" : ""})` : ""),
-          href: `/entreprises/${attestations[0].entreprise}#documents`,
-        }
-      : null;
-  return <AussiAFaire gestes={rappels ?? []} erreur={rappels === null} sansCoordonnees={sansCoordonnees} attestation={attestations === null ? undefined : attestation} />;
 }

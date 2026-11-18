@@ -99,11 +99,13 @@ test("lot 6 : le bouton lit le total seul (douze au plus, le nombre que l'écran
 
 test("lot 6 : l'accueil revient à ses huit lignes et lit le nombre du tour en même temps que le reste", () => {
   const accueil = readFileSync("src/app/(app)/(coque)/page.tsx", "utf8");
-  assert.match(accueil, /lireAujourdhui\(supabase, choix \? \[choix\.id\] : null\)\.catch/);
-  // Dans le même Promise.all que les autres lectures (aucune attente ajoutée après coup).
-  const debut = accueil.indexOf("const [rail, sante");
-  const lectures = accueil.slice(debut, accueil.indexOf("  ]);", debut));
-  assert.match(lectures, /nombreDuTour\(supabase, entreprisesLues\)/);
+  assert.match(accueil, /lancerAujourdhui\(supabase, choix \? \[choix\.id\] : null\)/);
+  // Lancé avec les autres lectures, avant que la page n'attende sa première lecture (aucune attente ajoutée après coup) : le
+  // bouton arrive à sa place quand son nombre est lu (18.11.2026 : l'écran arrive morceau par morceau).
+  const lancement = accueil.indexOf("const tourLu = rail.listesLancees.then(() => nombreDuTour(supabase, entreprisesLues));");
+  assert.ok(lancement > 0 && lancement < accueil.indexOf("const [trier, sante, reglage] = await Promise.all(["));
+  assert.doesNotMatch(accueil, /await nombreDuTour\(/);
+  assert.match(accueil, /<Bloc\s+lecture=\{tourLu\}/);
   assert.match(accueil, /<BoutonTour nombre=\{nombreTour \?\? \{ bons: 0, malNotes: 0 \}\} jour=/);
   const tour = readFileSync("src/app/(app)/(plein-ecran)/tour/page.tsx", "utf8");
   assert.match(tour, /lireLeTour\(supabase, pour\)/);
