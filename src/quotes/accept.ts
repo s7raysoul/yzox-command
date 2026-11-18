@@ -27,6 +27,7 @@ import { pickQuoteSite, type QuoteSite } from "./site";
 import { lienDuDevis } from "./lien-du-devis";
 import { lirePdfEnvoye } from "./pdf-envoye";
 import { chantierEcrit } from "./chantier-ecrit";
+import { pourLeJournal } from "@/lib/journal";
 
 // Acceptation d'un devis en ligne par le client, depuis le lien personnel de l'e-mail d'envoi ou du lien de signature partagé
 // par le patron (WhatsApp, SMS). Le lien porte un jeton
@@ -566,7 +567,7 @@ async function notifyCompany(quote: AcceptedQuote) {
         `de l'acceptation figurent sur la page du devis.\n\nVoir le devis : ${await quoteAppLink(quote)}`,
     });
   } catch (e) {
-    console.error(`Acceptation du devis ${quote.id} : e-mail à l'entreprise impossible`, e);
+    console.error(`Acceptation du devis ${quote.id} : e-mail à l'entreprise impossible`, pourLeJournal(e));
   }
 }
 
@@ -593,7 +594,7 @@ async function confirmToClient(quote: AcceptedQuote, company: TokenQuote["compan
     });
     return true;
   } catch (e) {
-    console.error(`Acceptation du devis ${quote.id} : confirmation au client impossible`, e);
+    console.error(`Acceptation du devis ${quote.id} : confirmation au client impossible`, pourLeJournal(e));
     return false;
   }
 }

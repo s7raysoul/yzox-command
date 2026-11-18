@@ -23,7 +23,9 @@ export async function buildQuoteXlsx(doc: QuoteDocument) {
     doc.frozen ? result : { formula, result: result ?? "" };
 
   const workbook = new ExcelJS.Workbook();
+  // Les propriétés du fichier disent l'entreprise : « Modifié par » aussi (sinon « Unknown », la valeur de la bibliothèque).
   workbook.creator = doc.companyName;
+  workbook.lastModifiedBy = doc.companyName;
   const sheet = workbook.addWorksheet("Devis", { pageSetup: { paperSize: 9, orientation: "portrait", fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
   sheet.columns = [{ width: 9 }, { width: 62 }, { width: 11 }, { width: 8 }, { width: 17 }, { width: 17 }];
 

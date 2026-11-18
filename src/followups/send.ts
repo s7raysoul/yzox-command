@@ -4,12 +4,12 @@ import type { Database } from "@/lib/database.types";
 import { shortDate, todayZurich } from "@/lib/format";
 import { isEmail } from "@/lib/validation";
 import { masquerAdresses, sendCompanyEmail } from "@/mail/send";
-import { ecritsDeLaRelance, refusDesCrochets } from "@/offers/crochets";
+import { ecritsDeLaRelance, refusDesCrochets, refusEssaiDeLaLettre, type LettreDEssai } from "@/offers/crochets";
 import { signatureBlock } from "@/offers/emails";
 import { ACCEPT_LINK_MARKER, fillAcceptLink } from "@/quotes/email";
 import { followUpAcceptUrl } from "@/quotes/signals";
 import { ENVOI_EN_COURS, etatEnvoi } from "@/offers/texte-envoi";
-import { RELANCE_CADUQUE, signePourLaRelance } from "@/quotes/garde-envoi";
+import { COLONNES_D_ESSAI_DU_DEVIS, RELANCE_CADUQUE, refusEssaiDuDevis, signePourLaRelance, type ChampsDEssai } from "@/quotes/garde-envoi";
 import { APRES_COUP } from "./apres-coup";
 
 /** Jours entre une relance envoyée et la prochaine action de son envoi ou de son devis. */
@@ -71,7 +71,7 @@ async function lireLaRelance(supabase: SupabaseClient<Database>, followUpId: str
   const { data } = await supabase
     .from("follow_ups")
     .select(
-      "status, sent_at, send_error, updated_at, subject, body, recipient_email, draft_id, quote_id, offer_drafts(kind, status, channel, sent_via, outcome, project_id, company_id, companies(*)), quotes(sent_at, outcome, replied_at, version, sent_version, accepted_at, accepted_version, signed_on_paper_on, companies(*))",
+      `status, sent_at, send_error, updated_at, subject, body, recipient_email, draft_id, quote_id, offer_drafts(kind, status, channel, sent_via, outcome, project_id, company_id, content, recipient_name, recipient_address, companies(*)), quotes(sent_at, outcome, replied_at, version, sent_version, accepted_at, accepted_version, signed_on_paper_on, ${COLONNES_D_ESSAI_DU_DEVIS}, companies(*))`,
     )
     .eq("id", followUpId)
     .maybeSingle();
@@ -210,6 +210,16 @@ export const RELANCE_INCERTAINE =
 /** La relance est partie, mais son enregistrement a échoué : la marque reste, le patron confirme. */
 export const PARTIE_NON_ENREGISTREE = "Partie, mais l'enregistrement a échoué : répondez « Oui, elle est partie ».";
 
+/**
+ * La garde d'essai d'une relance, au-delà de son propre texte : la marque [Essai] dans le devis relancé (client, titre, textes,
+ * postes : refusEssaiDuDevis, la même recherche que l'envoi du devis) ou dans la lettre relancée (refusEssaiDeLaLettre). Rien ne
+ * part, rien n'est noté parti. null : rien ne s'y oppose.
+ */
+export function refusEssaiDeLaRelance(f: { quotes?: ChampsDEssai | null; offer_drafts?: LettreDEssai | null } | null | undefined): string | null {
+  if (!f) return null;
+  return (f.quotes ? refusEssaiDuDevis(f.quotes) : null) ?? refusEssaiDeLaLettre(f.offer_drafts);
+}
+
 /** Le refus des crochets d'une relance, sur ce qu'elle enverrait : le repère du lien d'acceptation ne compte que pour un devis. */
 export function refusCrochetsDeRelance(f: { subject: string; body: string; quote_id: string | null }, signature: string | null): string | null {
   return refusDesCrochets(ecritsDeLaRelance(f.subject, f.body, f.quote_id ? ACCEPT_LINK_MARKER : null), signature);
@@ -239,6 +249,9 @@ export async function sendFollowUp(
   const company = followUp?.offer_drafts?.companies ?? followUp?.quotes?.companies;
   const to = followUp?.recipient_email;
   if (blocker || !followUp || !company || !to) return { error: blocker ?? APRES_COUP.introuvable };
+  // Un devis ou une lettre d'essai : sa relance ne part pas, même sans la marque dans son propre texte.
+  const essai = refusEssaiDeLaRelance(followUp);
+  if (essai) return { error: essai };
   // Aucun crochet dans ce qui partirait, sur le texte qui vient d'être lu (« [lien d'acceptation] » seulement pour un devis).
   const crochets = refusCrochetsDeRelance(followUp, signatureBlock(company));
   if (crochets) return { error: crochets };
@@ -322,6 +335,9 @@ export async function recordFollowUpSent(
   const followUp = await readFollowUp(supabase, followUpId);
   const blocker = followUpBlocker(followUp);
   if (blocker || !followUp) return { error: blocker ?? APRES_COUP.introuvable };
+  // Un devis ou une lettre d'essai : rien n'est noté parti.
+  const essai = refusEssaiDeLaRelance(followUp);
+  if (essai) return { error: essai };
   const nextActionOn = await recordSent(supabase, followUpId, followUp);
   if (nextActionOn && typeof nextActionOn === "object") return { error: nextActionOn.refus };
   if (!nextActionOn) return { error: await refusApresCoup(supabase, followUpId, APRES_COUP.dejaNoteePartie) };

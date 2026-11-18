@@ -1,4 +1,5 @@
-import { ecritsDeLaRelance, refusDesCrochets } from "@/offers/crochets";
+import { CROCHET_ESSAI, ecritsDeLaRelance, refusDesCrochets } from "@/offers/crochets";
+import { porteLaMarqueEssai } from "@/offers/holes";
 import { ACCEPT_LINK_MARKER } from "./email";
 import { readPositions } from "./positions";
 import { phraseDuRefus } from "./refus-de-la-base";
@@ -100,16 +101,55 @@ export function refusDeLaBase(error: { code?: string } | null | undefined, signe
 }
 
 /**
- * Refus d'un départ (e-mail, lien à partager, remis en main propre), dans cet ordre : devis signé, devis envoyé puis classé
- * « Perdu », aucun poste (ou seulement des options), poste sans prix ; null si rien ne s'y oppose. Les mêmes trois façons de partir l'appellent.
+ * La garde d'essai d'un devis, avec les mots de celle de la lettre (CROCHET_ESSAI) : rien ne part avec la marque [Essai], ni le
+ * devis, ni sa relance, ni la réponse à une question de son client (une seule phrase pour tout ce qui part d'un devis).
  */
-export function refusAuDepart(quote: {
-  accepted_at: string | null;
-  signed_on_paper_on: string | null;
-  sent_at: string | null;
-  outcome: string | null;
-  positions: unknown;
-}): { error: string; postesSansPrix?: PosteSansPrix[] } | null {
+export const DEVIS_D_ESSAI = "Ce devis porte la marque [Essai] : un devis d'essai ne part pas.";
+
+/** Ce qui, d'un devis, porte la marque d'un essai : le client, le titre, ses textes et ses postes. */
+export type ChampsDEssai = {
+  client_name?: string | null;
+  client_address?: string | null;
+  client_email?: string | null;
+  title?: string | null;
+  description?: string | null;
+  remarks?: string | null;
+  intro_text?: string | null;
+  terms_text?: string | null;
+  positions?: unknown;
+};
+
+/**
+ * La garde d'essai d'un devis (comme pour une lettre, une relance, une réponse) : la marque [Essai] dans le nom, l'adresse ou
+ * l'e-mail du client, le titre, la description, les remarques, l'introduction, les conditions, la désignation ou la note d'un
+ * poste, ou dans les textes donnés (l'objet et le message de l'e-mail) ; DEVIS_D_ESSAI, sinon null.
+ */
+export function refusEssaiDuDevis(q: ChampsDEssai, ...textes: (string | null | undefined)[]): string | null {
+  const postes = q.positions === undefined || q.positions === null ? [] : readPositions(q.positions).flatMap((p) => [p.designation, p.note]);
+  return porteLaMarqueEssai(q.client_name, q.client_address, q.client_email, q.title, q.description, q.remarks, q.intro_text, q.terms_text, ...postes, ...textes)
+    ? DEVIS_D_ESSAI
+    : null;
+}
+
+/** Les colonnes d'un devis que lit sa garde d'essai (pour un select PostgREST). */
+export const COLONNES_D_ESSAI_DU_DEVIS = "client_name, client_address, client_email, title, description, remarks, intro_text, terms_text, positions";
+
+/**
+ * Refus d'un départ (e-mail, lien à partager, remis en main propre), dans cet ordre : devis d'essai (la marque [Essai]), devis
+ * signé, devis envoyé puis classé « Perdu », aucun poste (ou seulement des options), poste sans prix ; null si rien ne s'y
+ * oppose. Les mêmes trois façons de partir l'appellent, avant toute écriture.
+ */
+export function refusAuDepart(
+  quote: {
+    accepted_at: string | null;
+    signed_on_paper_on: string | null;
+    sent_at: string | null;
+    outcome: string | null;
+    positions: unknown;
+  } & ChampsDEssai,
+): { error: string; postesSansPrix?: PosteSansPrix[] } | null {
+  const essai = refusEssaiDuDevis(quote);
+  if (essai) return { error: essai };
   if (estSigne(quote)) return { error: DEVIS_SIGNE_ENVOI };
   if (quote.sent_at && quote.outcome === "perdu") {
     return { error: "Ce devis est classé « Perdu » dans le suivi : remettez-le à l'étape « Devis envoyé » avant de le renvoyer." };
@@ -129,5 +169,7 @@ export function sansPoste(positions: unknown): boolean {
 /** Refus d'un e-mail de devis qui porte encore un passage à compléter « […] » ; seul le repère du lien est permis. */
 export function refusDuMessage(subject: string, body: string): string | null {
   const crochets = refusDesCrochets(ecritsDeLaRelance(subject, body, ACCEPT_LINK_MARKER));
+  // La marque [Essai] dans l'e-mail : les mots du devis, pas ceux de la lettre.
+  if (crochets === CROCHET_ESSAI) return DEVIS_D_ESSAI;
   return crochets ? `${crochets} Rien n'est parti.` : null;
 }

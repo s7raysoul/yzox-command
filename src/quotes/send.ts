@@ -294,7 +294,8 @@ export async function sendQuote(
   const html = quoteEmailHtml(body, {
     url,
     number: doc.number,
-    title: doc.title,
+    // Le chantier tel que le client le lit : sans chantier indiqué, « Devis n° … » (jamais le client redit comme chantier).
+    title: doc.chantier,
     gross: doc.totals.gross,
     validUntil: doc.validUntil,
     companyName: doc.companyName,
@@ -460,7 +461,7 @@ export async function shareQuote(
 export async function markQuoteSent(supabase: SupabaseClient<Database>, quoteId: string, version: number): Promise<Result> {
   const { data: quote } = await supabase
     .from("quotes")
-    .select("id, company_id, status, version, total, outcome_amount, positions, client_email, sent_at, sent_version, sent_channel, outcome, quoted_at, accepted_at, signed_on_paper_on, validity_days, companies(quote_validity_days)")
+    .select("id, company_id, status, version, total, outcome_amount, positions, client_name, client_address, client_email, title, intro_text, terms_text, sent_at, sent_version, sent_channel, outcome, quoted_at, accepted_at, signed_on_paper_on, validity_days, companies(quote_validity_days)")
     .eq("id", quoteId)
     .maybeSingle();
   if (!quote || quote.status !== "done") return { error: "Devis introuvable." };

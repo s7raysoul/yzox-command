@@ -1,4 +1,5 @@
-import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
+import { secretsEgaux } from "@/lib/secret-egal";
 import { lookup as dnsLookup, type LookupAddress, type LookupOptions } from "node:dns";
 import { request as httpsRequest } from "node:https";
 import { BlockList, isIP } from "node:net";
@@ -51,9 +52,7 @@ export function nouveauDefi() {
 
 /** Réponse reçue égale à la signature attendue (comparaison à temps constant). */
 export function signatureJuste(recue: string, attendue: string) {
-  const a = Buffer.from(recue.trim());
-  const b = Buffer.from(attendue);
-  return a.length === b.length && timingSafeEqual(a, b);
+  return secretsEgaux(recue.trim(), attendue);
 }
 
 // Adresses jamais appelées : internes, locales, réservées, et les adresses IPv6 qui portent une adresse IPv4 (elles pourraient

@@ -8,6 +8,7 @@ import { ACCEPT_LINK_INVALID, quoteByToken, replacedQuoteByToken, usableQuote, t
 import { adresseDeLApplication, devisPermisIci } from "./adresse-des-devis";
 import { MESSAGE_MAX, PHONE_MAX } from "./client-space-rules";
 import { lienDuDevis } from "./lien-du-devis";
+import { pourLeJournal } from "@/lib/journal";
 
 // Messages du client depuis l'espace du devis (page publique) : une question, ou une demande de nouvelle version quand le
 // lien ne vaut plus. Enregistrés avec la clé de service à partir du jeton seulement ; la base refuse plus de 5 messages
@@ -137,7 +138,7 @@ async function notifyCompany(quote: TokenQuote, kind: ClientMessageKind, body: s
         `Voir le devis : ${link}`,
     });
   } catch (e) {
-    console.error(`Message du client sur le devis ${quote.id} : e-mail à l'entreprise impossible`, e);
+    console.error(`Message du client sur le devis ${quote.id} : e-mail à l'entreprise impossible`, pourLeJournal(e));
   }
 }
 

@@ -5,6 +5,7 @@ import { isEmail, UUID_RE } from "@/lib/validation";
 import { escapeHtml } from "@/lib/escape-html";
 import { mailSettingsSummary, masquerAdresses, sendCompanyEmail } from "@/mail/send";
 import { refusDesCrochets } from "@/offers/crochets";
+import { COLONNES_D_ESSAI_DU_DEVIS, refusEssaiDuDevis } from "./garde-envoi";
 import { signatureBlock } from "@/offers/emails";
 import { ENVOI_EN_COURS, etatEnvoi } from "@/offers/texte-envoi";
 import { refusDAnnulation } from "./refus-annulation";
@@ -97,7 +98,7 @@ export function adresseDuClient(devis: { client_email: string | null; sent_to: s
 async function lireMessage(supabase: Client, messageId: string) {
   const { data } = await supabase
     .from("quote_messages")
-    .select("id, quote_id, kind, body, created_at, handled_at, quotes(company_id, number, sent_to, client_email, companies(*))")
+    .select(`id, quote_id, kind, body, created_at, handled_at, quotes(company_id, number, sent_to, ${COLONNES_D_ESSAI_DU_DEVIS}, companies(*))`)
     .eq("id", messageId)
     .maybeSingle();
   return data;
@@ -147,6 +148,9 @@ async function aEnvoyer(supabase: Client, replyId: string, boite: (companyId: st
   const entreprise = m.quotes.companies;
   if (!(await boite(m.quotes.company_id))) return { error: boiteNonReglee(entreprise.name) } as const;
   const signature = signatureBlock(entreprise);
+  // Un devis d'essai : la réponse à son client ne part pas (la garde de l'envoi du devis, la même phrase).
+  const essai = refusEssaiDuDevis(m.quotes, r.body);
+  if (essai) return { error: essai } as const;
   const crochets = refusDesCrochets([r.body], signature);
   if (crochets) return { error: crochets } as const;
   const email = emailDeReponse({ number: m.quotes.number, question: m.body, poseeLe: m.created_at, reponse: r.body, signature });

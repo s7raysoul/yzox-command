@@ -50,6 +50,7 @@ import { lireEcartsEnBloc, type EcartEnBloc } from "@/triage/sous-note";
 import { phraseDesNombresDevis } from "@/quotes/etat-devis";
 import { AutresListesTelephone, ColonneNouveau, LignesAutres, LignesSuivies, ListeDevis, ListeNouveau, ListeOffresDeposees, NombreEtape, RailChantiers, TableauDevis, type SuiteNouveau } from "./listes";
 import { cleDemandee, departDepuisNote, EnTeteNouveau, lienNouveau as lienNouveauBrut, noteDeDepart, NOUVEAU_MAX, positionValable, pourDe, suiteNouveau as suiteNouveau_ } from "./en-tete-nouveau";
+import { pourLeJournal } from "@/lib/journal";
 
 export const metadata: Metadata = { title: "Chantiers" };
 
@@ -200,7 +201,7 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
   };
   const luBrut = await (autre ? lireJusqua(supabase, { entreprises: entreprisesLues, liste: autre, nombre: n }).then((page) => ({ page, sansFiltre: null })) : lirePageEtapes()).catch(
     (error: unknown) => {
-      console.error("Chantiers : lecture", error);
+      console.error("Chantiers : lecture", pourLeJournal(error));
       return { echec: true as const, cleRefusee: (error as { cleRefusee?: boolean }).cleRefusee === true };
     },
   );
@@ -245,7 +246,7 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
   const ecartsEnBloc =
     autre === "ecarte"
       ? await lireEcartsEnBloc(supabase, idChoisi).catch((error: unknown) => {
-          console.error("Chantiers : lecture des écarts en bloc", error);
+          console.error("Chantiers : lecture des écarts en bloc", pourLeJournal(error));
           return null;
         })
       : [];
@@ -260,7 +261,7 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
       page.lignes.flatMap((l) => (l.projectId ? [l.projectId] : [])),
       idChoisi,
     ).catch((error: unknown) => {
-      console.error("Chantiers : lecture des remises à trier", error);
+      console.error("Chantiers : lecture des remises à trier", pourLeJournal(error));
       return null;
     });
     lecturesReprise.lu = lues !== null;

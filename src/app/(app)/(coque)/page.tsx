@@ -60,6 +60,7 @@ import { Decisions, type EntrepriseCourte } from "../_decisions/decisions";
 import { NOUVEAU_DEVIS } from "../_coque/navigation";
 import { BoutonTour } from "../_tour/bouton-tour";
 import { nombreDuTour } from "../_tour/tour-du-jour";
+import { pourLeJournal } from "@/lib/journal";
 
 // Le modèle « %s — nom de l'application » de la mise en page ne s'applique pas à la page de son propre segment : titre entier.
 export const metadata: Metadata = { title: { absolute: `Aujourd'hui — ${NOM_APPLICATION}` } };
@@ -104,19 +105,19 @@ export default async function AujourdhuiPage() {
   const entreprisesLues = choix ? [choix.id] : null;
   const [rail, sante, rappels, reglage, nombres, parEntreprise, lettres, attestations, devisParEtat, nombreTour] = await Promise.all([
     lireAujourdhui(supabase, choix ? [choix.id] : null).catch((error: unknown) => {
-      console.error("Aujourd'hui : lecture des chantiers", error);
+      console.error("Aujourd'hui : lecture des chantiers", pourLeJournal(error));
       return null;
     }),
     collectionHealth(supabase).catch(() => null),
     getRappels().catch((error: unknown) => {
-      console.error("Aujourd'hui : rappels", error);
+      console.error("Aujourd'hui : rappels", pourLeJournal(error));
       return null;
     }),
     // Réglage lu avec le client admin (table réservée au serveur) ; illisible, il compte comme « en marche ».
     lireCollecteDuMatin(createAdminClient()),
     // Les nombres du matin et l'état de la collecte (fonctions du développeur) : la même source que l'alerte et le récapitulatif.
     getNombresDuMatin(choix?.id ?? null).catch((error: unknown) => {
-      console.error("Aujourd'hui : nombres du matin", error);
+      console.error("Aujourd'hui : nombres du matin", pourLeJournal(error));
       return null;
     }),
     // « Toutes » : Nouveau entreprise par entreprise (un appui ouvre la liste de l'entreprise).
@@ -126,7 +127,7 @@ export default async function AujourdhuiPage() {
     lireAttestationsARenouveler(supabase, entreprisesLues),
     // Lot 5 : « Vos devis », de la même lecture que l'étape Devis de Chantiers (listes et nombres ensemble).
     lireLesDevisParEtat(supabase, { companyId: choix?.id ?? null }).catch((error: unknown) => {
-      console.error("Aujourd'hui : lecture des devis", error);
+      console.error("Aujourd'hui : lecture des devis", pourLeJournal(error));
       return null;
     }),
     // Lot 6 : le nombre de « Faire le tour », lu en même temps que le reste (tour_du_jour, le total seul).

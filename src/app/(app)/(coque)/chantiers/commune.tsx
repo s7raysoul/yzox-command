@@ -12,6 +12,7 @@ import { Carte, LienCarte } from "@/kit/carte";
 import { EtatVide } from "@/kit/etat-vide";
 import { LigneSuivi } from "@/kit/ligne-suivi";
 import { Repli } from "@/kit/repli";
+import { pourLeJournal } from "@/lib/journal";
 
 // La liste d'une commune (lot 7a), ouverte depuis Chercher, la recherche rapide ou la Carte : `/chantiers?commune=…&canton=…`.
 // Tous les chantiers de la commune et de son canton pour l'entreprise choisie, sur une étape ou hors des étapes (écartés,
@@ -50,7 +51,7 @@ export async function ListeCommune({
   const courts = new Map(actives.map((e) => [e.id, nomCourt({ name: e.name, short_name: e.short_name })]));
   const noms = (ids: readonly string[]) => listeNoms(ids.flatMap((id) => (courts.has(id) ? [courts.get(id)!] : [])));
   const page = await lireCommune(supabase, { entreprises, commune, canton, limite, apresCle }).catch((error: unknown) => {
-    console.error("Chantiers : liste d'une commune", error);
+    console.error("Chantiers : liste d'une commune", pourLeJournal(error));
     return null;
   });
   const toutVoir = lien ? `/chantiers?entreprise=${encodeURIComponent(lien)}` : "/chantiers";

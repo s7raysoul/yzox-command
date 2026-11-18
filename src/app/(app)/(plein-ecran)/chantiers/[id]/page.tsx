@@ -74,6 +74,7 @@ import { etatRedactions, type EtatRedactions } from "./redactions";
 import { commentPart } from "./destinataires";
 import { repriseDe, type Reprise } from "@/app/(app)/_decisions/reprise";
 import { decisionDuChantier, decisionPour, decisionsParEntreprise, texteDecision, type DecisionDuChantier } from "@/app/(app)/_decisions/decision-entreprise";
+import { pourLeJournal } from "@/lib/journal";
 
 // Page d'un chantier (lot 3, maquette D) : en haut, une phrase qui dit l'état en clair et la progression par étapes ; puis ce
 // qui se fait, où, pour quelles entreprises, quand ça ferme ; qui contacter ; la lettre ou l'offre de chaque entreprise ; les
@@ -214,7 +215,7 @@ export default async function ChantierPage({ params, searchParams }: Params) {
   const { supabase } = await requireUser();
   const [lu, fiche, redactions] = await Promise.all([
     lireChantier(supabase, id, choix ? [choix.id] : null).catch((error: unknown) => {
-      console.error("Chantier : lecture du rail", error);
+      console.error("Chantier : lecture du rail", pourLeJournal(error));
       return undefined;
     }),
     lireFiche(id, choix?.id ?? null),

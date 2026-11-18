@@ -64,7 +64,7 @@ export async function readQuoteDocument(
   const presign = active ? { ...active, at: date.toISOString() } : active;
   const printed = quoteDocument(company, quote, logo, date, presign);
   const doc = accepted ? withAcceptedAmounts(printed, quote, new Set(readChosenOptions(proof?.chosen_options).map((o) => o.index))) : printed;
-  return { doc, fileName: (extension: "pdf" | "xlsx") => quoteFileName(doc.number, doc.companyName, doc.title, extension), quote, company, presign };
+  return { doc, fileName: (extension: "pdf" | "xlsx") => quoteFileName(doc.number, doc.companyName, doc.chantier, extension), quote, company, presign };
 }
 
 /**

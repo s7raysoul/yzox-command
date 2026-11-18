@@ -5,6 +5,7 @@ import { isEmail, UUID_RE } from "@/lib/validation";
 import { quoteDetail } from "./accept";
 import { dateDuDevis } from "./date-du-devis";
 import { quoteEmail } from "./email";
+import { refusEssaiDuDevis } from "./garde-envoi";
 import { quoteOptions } from "./positions";
 import { derniersEnvois, renvoiCorrige } from "./renvoi-corrige";
 
@@ -43,6 +44,9 @@ export async function proposerEnvoi(supabase: Client, quoteId: string): Promise<
     .maybeSingle();
   if (!q?.companies) return { error: "Devis introuvable." };
   if (q.status !== "done") return { error: "Le devis n'est pas prêt." };
+  // Un devis d'essai ne part pas, de quelque façon que ce soit : dit dès l'ouverture de l'envoi, avant toute proposition.
+  const essai = refusEssaiDuDevis(q);
+  if (essai) return { error: essai };
   // Un devis signé ne repart pas (refusé à l'envoi) : le devis de base, sans option choisie.
   const totals = quoteDetail(q).totals;
   // Renvoi d'un devis déjà parti et changé depuis : le message le dit (« notre devis corrigé »), d'après le contenu du

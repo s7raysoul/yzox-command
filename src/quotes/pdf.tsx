@@ -2,7 +2,7 @@ import { Document, Font, Image, Page, StyleSheet, Text, View, renderToBuffer } f
 import { formatAmount, formatQuantity } from "@/estimates/numbers";
 import { uniteDuClient } from "./ecriture";
 import { ligneEscompte, ligneRabaisOptions, lignesDesTotaux, montantEcrit } from "./lignes-totaux";
-import type { QuoteDocument } from "./document";
+import { titreDuPdf, type QuoteDocument } from "./document";
 import { CLIENT_BLOCK, PAGE_PADDING_TOP, PAGE_PADDING_X } from "./pdf-layout";
 
 // Devis en PDF (A4) : en-tête de l'entreprise avec son logo, client, numéro, chantier et validité, postes, totaux,
@@ -89,7 +89,7 @@ const styles = StyleSheet.create({
 function QuotePdf({ doc }: { doc: QuoteDocument }) {
   const { totals } = doc;
   return (
-    <Document title={pdfText(`Devis ${doc.number} - ${doc.title}`)} author={pdfText(doc.companyName)} creator={pdfText(doc.companyName)} producer={pdfText(doc.companyName)}>
+    <Document title={pdfText(titreDuPdf(doc.number, doc.chantier))} author={pdfText(doc.companyName)} creator={pdfText(doc.companyName)} producer={pdfText(doc.companyName)}>
       <Page size="A4" style={styles.page}>
         <View style={styles.header}>
           <View style={styles.company}>

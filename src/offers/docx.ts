@@ -132,7 +132,9 @@ export async function buildOfferDocx(args: {
   }
 
   const doc = new Document({
+    // Les propriétés du fichier disent l'entreprise : « Modifié par » aussi (sinon « Un-named », la valeur de la bibliothèque).
     creator: companyName,
+    lastModifiedBy: companyName,
     title: content.email_subject || project.title || "Offre",
     styles: { default: { document: { run: { font: "Arial", size: 21 } } } },
     sections: [{ children }],

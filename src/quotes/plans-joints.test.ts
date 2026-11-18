@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { joindrePlans } from "./plans-joints";
+import { IA_PAS_BRANCHEE } from "@/lib/ia";
 
 // Plans joints à un devis existant : fausse base et faux stockage ; la lecture (l'IA) n'est jamais lancée, un faux lanceur
 // note seulement l'appel.
@@ -66,7 +67,7 @@ test("joindre des plans : refus en clair, rien n'est lancé", async () => {
 test("joindre des plans : un lancement refusé rend le devis prêt, comme avant", async () => {
   const d = devis();
   const base = fausseBase(d);
-  assert.deepEqual(await joindrePlans(base, base, Q, { version: 3, folder: DOSSIER, description: "X (Essai)" }, async () => ({ error: "Clé API Anthropic manquante." })), { error: "Clé API Anthropic manquante." });
+  assert.deepEqual(await joindrePlans(base, base, Q, { version: 3, folder: DOSSIER, description: "X (Essai)" }, async () => ({ error: IA_PAS_BRANCHEE })), { error: IA_PAS_BRANCHEE });
   assert.deepEqual([d.status, d.plans_folder], ["done", null]);
 });
 
@@ -127,8 +128,8 @@ test("devis né en préparation : lancé une seule fois ; jamais après « Arrê
   assert.equal(arrete.description, "");
   // La tâche refusée : le devis passe en échec de préparation (aucune lecture), le dossier libéré.
   const refuse = ne();
-  assert.deepEqual(await lancerLaLectureDuDevisNe(fausseBase(refuse), Q, DOSSIER, "X (Essai)", async () => ({ error: "Clé API Anthropic manquante." })), { error: "Clé API Anthropic manquante." });
-  assert.deepEqual([refuse.status, refuse.error, refuse.plans_folder, refuse.description], ["error", "Clé API Anthropic manquante.", null, ""]);
+  assert.deepEqual(await lancerLaLectureDuDevisNe(fausseBase(refuse), Q, DOSSIER, "X (Essai)", async () => ({ error: IA_PAS_BRANCHEE })), { error: IA_PAS_BRANCHEE });
+  assert.deepEqual([refuse.status, refuse.error, refuse.plans_folder, refuse.description], ["error", IA_PAS_BRANCHEE, null, ""]);
   // Plus de plans à lire : échec de préparation, rien ne part.
   const vide = ne();
   assert.deepEqual(await lancerLaLectureDuDevisNe(fausseBase(vide, []), Q, DOSSIER, "X (Essai)", async () => assert.fail("rien ne doit partir")), { error: "Ajoutez au moins un plan." });
