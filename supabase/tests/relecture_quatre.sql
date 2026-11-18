@@ -236,9 +236,8 @@ declare
 begin
   assert (select holes = 200 and holes_depart = 200 from public.draft_readiness(aujourdhui, '00000000-0000-4000-8000-0000000df132')), 'readiness : 200';
   assert (select count(*) from public.draft_holes('00000000-0000-4000-8000-0000000df132')) = 200, 'draft_holes : 200';
-  assert (public.day_counts(aujourdhui, '00000000-0000-4000-8000-00000000d1a0') ->> 'drafts_holes')::int
-    = (select sum(holes_depart) from public.draft_readiness(aujourdhui) where company_id = '00000000-0000-4000-8000-00000000d1a0'
-       and window_closed_on is null and not common_message), 'day_counts = readiness';
+  -- 20261117556000 : day_counts ne compte plus les trous des lettres (drafts_holes, que la v4 ne lit plus).
+  assert not (public.day_counts(aujourdhui, '00000000-0000-4000-8000-00000000d1a0') ? 'drafts_holes'), 'day_counts : plus de drafts_holes';
   -- Un message commun de 201 crochets : 200 aussi.
   assert (select least(count(*), 200) from regexp_matches(repeat('[x] ', 201), '(\[[^\[\]\n]{0,200}\]?)(\(?)', 'g')) = 200, 'messages communs : 200';
 end;

@@ -63,10 +63,12 @@ begin
     assert v.manque_destinataire = (attendu ->> v.n)::boolean and ((coalesce(v.blocage, '') = 'sans_destinataire') = (attendu ->> v.n)::boolean),
       format('rail, lettre %s : blocage %s, manque %s', v.n, v.blocage, v.manque_destinataire);
   end loop;
-  -- day_counts aussi : les lettres bloquées de A sont exactement celles qui ont un défaut (ici : le destinataire).
-  assert (public.day_counts((now() at time zone 'Europe/Zurich')::date, a) ->> 'drafts_blocked')::int
-    = (select count(*) from public.draft_readiness((now() at time zone 'Europe/Zurich')::date) r where r.company_id = a and not r.sendable),
+  -- day_counts aussi : les lettres prêtes de A sont exactement celles de draft_readiness (20261117556000 : day_counts ne compte
+  -- plus les lettres bloquées, drafts_blocked, que la v4 ne lit plus).
+  assert (public.day_counts((now() at time zone 'Europe/Zurich')::date, a) ->> 'drafts_letters_ready')::int
+    = (select count(*) from public.draft_readiness((now() at time zone 'Europe/Zurich')::date) r where r.company_id = a and r.letter_ready),
     'day_counts : comme draft_readiness';
+  assert not (public.day_counts((now() at time zone 'Europe/Zurich')::date, a) ? 'drafts_blocked'), 'day_counts : plus de drafts_blocked';
   assert (select count(*) from public.draft_readiness((now() at time zone 'Europe/Zurich')::date) r
           where r.company_id = a and not r.sendable) = 4, 'quatre lettres bloquées (02, 04, 06, 07)';
 end;

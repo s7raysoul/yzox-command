@@ -54,8 +54,8 @@ begin
   assert (c ->> 'lettres_a_relancer')::integer = 2, format('%s, l''entreprise d''essai : %s (R1 et R2 ; pas R3, gagnée)', qui, c ->> 'lettres_a_relancer');
   assert (c ->> 'lettres_a_relancer')::integer = (select count(*) from public.lettres_et_offres(array[e]) l where l.famille = 'a_relancer'), qui || ' : lignes';
   assert (c -> 'toutes' ->> 'lettres_a_relancer') = (public.day_counts(t) ->> 'lettres_a_relancer'), qui || ' : sa portée « toutes »';
-  -- Un autre sujet : les relances préparées (aucune pour l'entreprise d'essai).
-  assert (c ->> 'followups_to_validate')::integer = 0, qui || ' : aucune relance préparée';
+  -- 20261117556000 : les relances préparées ne sont plus comptées ici (followups_to_validate, plus montré par la v4).
+  assert not c ? 'followups_to_validate', qui || ' : plus de followups_to_validate';
 end;
 $f$;
 set local role authenticated;
@@ -130,10 +130,10 @@ begin
   c := public.day_counts(t, e);
   assert c ? 'lettres_a_relancer' and c -> 'lettres_a_relancer' = 'null'::jsonb, format('portée : %s', c -> 'lettres_a_relancer');
   assert c -> 'toutes' ? 'lettres_a_relancer' and c -> 'toutes' -> 'lettres_a_relancer' = 'null'::jsonb, 'toutes : null';
-  assert (select count(*) from jsonb_object_keys(c)) = 45 and jsonb_typeof(c -> 'followups_to_validate') = 'number'
-     and jsonb_typeof(c -> 'companies_active') = 'number', 'les autres clés restent';
-  assert public.day_counts(t) -> 'lettres_a_relancer' = 'null'::jsonb and (select count(*) from jsonb_object_keys(public.day_counts(t))) = 44,
-    'sans entreprise : null, 44 clés (20261117550000 : g_rappel_devis)';
+  assert (select count(*) from jsonb_object_keys(c)) = 18 and jsonb_typeof(c -> 'drafts_letters_ready') = 'number'
+     and jsonb_typeof(c -> 'companies_sheet_incomplete') = 'number', 'les autres clés restent';
+  assert public.day_counts(t) -> 'lettres_a_relancer' = 'null'::jsonb and (select count(*) from jsonb_object_keys(public.day_counts(t))) = 17,
+    'sans entreprise : null, 17 clés (20261117556000)';
 end;
 $$;
 reset role;
