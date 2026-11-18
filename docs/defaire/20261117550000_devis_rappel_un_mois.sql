@@ -6,7 +6,8 @@
 -- partent ; puis la migration quitte supabase_migrations.schema_migrations.
 --
 -- Perdu : les « Le laisser » posés (quotes.laisse_le), et la date et l'auteur des écarts (les relances restent écartées).
--- Ordre : après toute migration plus récente défaite (20261117560000, le ménage), puis 20261117540000. Avec le code d'avant
+-- Ordre : après toute migration plus récente défaite (le ménage 20261117560000, puis les migrations de vitesse
+-- 20261117557000, 20261117556000, 20261117555000), puis 20261117540000. Avec le code d'avant
 -- (qui n'appelle ni devis_laisser ni devis_annuler_laisser et ne lit pas g_rappel_devis).
 --
 --   en ligne : psql "<chaîne de connexion de la base>" -v ON_ERROR_STOP=1 -f docs/defaire/20261117550000_devis_rappel_un_mois.sql
