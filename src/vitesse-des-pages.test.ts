@@ -48,3 +48,12 @@ test("Chantiers, Gardé à Signé : Nouveau n'est lu que pour ses nombres (aucun
   assert.match(page, /etape !== "nouveau" && <Tableau /);
   assert.match(page, /const surNouveau = !autre && \(etape === "nouveau" \|\| !etapeDemandee\);/);
 });
+
+test("décomptes du jour (la pastille, à chaque page) : day_counts seul, plus la lecture des décisions de l'ancien Tri", async () => {
+  const { computeDayCounts } = await import("@/today/plan");
+  const appels: string[] = [];
+  const client = { rpc: async (nom: string) => (appels.push(nom), { data: { drafts_letters_ready: 2, toutes: { drafts_letters_ready: 5 } }, error: null }) } as never;
+  const c = await computeDayCounts(client, new Date("2026-11-18T08:00:00Z"), "c1c1c1c1-0000-4000-8000-000000000001");
+  assert.deepEqual(appels, ["day_counts"], "une seule lecture, même avec une entreprise choisie");
+  assert.deepEqual([c.drafts_letters_ready, c.toutes?.drafts_letters_ready], [2, 5]);
+});

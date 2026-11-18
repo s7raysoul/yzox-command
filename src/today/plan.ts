@@ -6,7 +6,7 @@ import { expiringDocuments } from "@/documents/expiring";
 import type { Database, Json } from "@/lib/database.types";
 import { projectHeading, todayZurich } from "@/lib/format";
 import { TRI_BATCH } from "@/triage/config";
-import { lireGestesDuJour, type GestesDuJour } from "@/triage/gestes-du-jour";
+import { lireGestesDuJour } from "@/triage/gestes-du-jour";
 import { triageAViser } from "@/triage/liasses";
 import { ailleursDe, buildGestures, gestureCount, messageSansTrou, triProgress, type PlanDocument, type PlanKept, type PlanReady } from "./rules";
 import {
@@ -102,20 +102,16 @@ function withBadges(counts: ComptesDuJour): DayCountsBase {
  */
 export async function computeDayCounts(client: Client, now = new Date(), entreprise: string | null = null): Promise<DayCounts> {
   const today = todayZurich(now);
-  const [{ data, error }, gestes, gestesToutes] = await Promise.all([
-    client.rpc("day_counts", { p_today: today, p_company: entreprise ?? undefined }),
-    lireGestesDuJour(client, today, entreprise),
-    entreprise ? lireGestesDuJour(client, today, null) : Promise.resolve(null),
-  ]);
+  // Plus de lecture des décisions du Tri d'aujourd'hui (tri_gestes_du_jour, une ou deux par page) : leur nombre
+  // (triage_decided_cards_today) ne nourrissait que l'ancien Tri (la ligne « Tri », le Mètre), qu'aucun écran ni l'alerte de la
+  // v4 ne montrent plus (diagnostic de vitesse, 18.11.2026). Le nombre reste celui de day_counts.
+  const { data, error } = await client.rpc("day_counts", { p_today: today, p_company: entreprise ?? undefined });
   fail("des décomptes", error);
   const toutes = record(data).toutes;
-  // Décisions du jour : une par geste (tri_gestes_du_jour, compte exact), à la place du nombre de day_counts (qui compte encore
-  // l'ancien résumé, une ligne par chantier) ; la pastille, le Mètre et le compteur lisent ce même nombre.
-  const avecGestes = (c: ComptesDuJour, g: GestesDuJour) => ({ ...c, triage_decided_cards_today: g.total });
   return {
-    ...withBadges(avecGestes(readCounts(data), gestes)),
+    ...withBadges(readCounts(data)),
     entreprise,
-    toutes: entreprise && toutes !== undefined ? withBadges(avecGestes(readCounts(toutes), gestesToutes ?? gestes)) : null,
+    toutes: entreprise && toutes !== undefined ? withBadges(readCounts(toutes)) : null,
   };
 }
 
