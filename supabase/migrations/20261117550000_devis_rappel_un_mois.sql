@@ -23,6 +23,12 @@
 --    devis_annuler_laisser(p_devis, p_entreprise, p_laisse_le) : l'équipe seule, refus lisibles (public.refuser), avec les
 --    droits du propriétaire (l'équipe n'écrit pas elle-même ces colonnes).
 --
+-- 4. Un sujet, un seul compte (demande du développeur, 18.11.2026 : une lettre à date arrivée comptait deux fois, en « suivi »
+--    de day_gestures et dans « Relancez N lettres et offres ») : day_gestures ne rend plus de « suivi » pour une lettre ou une
+--    offre (ref 'envoi') ; g_suivi ne compte que les devis, les clés ne changent pas. La famille « à relancer » dit ces lettres.
+--    Et une « offre gardée » (offre_gardee) ne sort plus pour un chantier dont l'offre est déposée (« Signé », ou « à
+--    relancer » le jour venu) : elle le comptait une seconde fois.
+--
 -- Défaire : docs/defaire/20261117550000_devis_rappel_un_mois.sql (les colonnes partent : les « laisser » posés sont perdus).
 
 -- 1. L'écart d'une relance.
@@ -232,7 +238,8 @@ AS $function$
       coalesce(pc.company_ids, array[d.company_id]) as company_ids,
       case
         when d.outcome = 'gagne' and d.works_start_on is null and d.outcome_updated_at >= now() - interval '60 days' then 'signe'
-        when d.status = 'envoye' and (d.outcome is null or d.outcome not in ('gagne', 'perdu')) and d.next_action_on <= p_today then 'suivi'
+        -- 20261117550000 : plus de « suivi » pour une lettre ou une offre : la famille « à relancer » de lettres_et_offres
+        -- (lettres_a_suivre, comptée par day_counts.lettres_a_relancer) la dit ; g_suivi ne compte que les devis.
       end as kind
     from public.offer_drafts d
     left join public.project_contacts pc on pc.id = d.contact_id
@@ -263,6 +270,11 @@ AS $function$
       and not exists (select 1 from public.offer_drafts d where d.project_id = t.project_id and d.status = 'envoye')
       and not exists (select 1 from public.quotes q where q.project_id = t.project_id and q.sent_at is not null)
       and not exists (select 1 from ready r where r.project_id = t.project_id)
+      -- 20261117550000 : un sujet, un seul compte. Une offre déposée dit déjà ce chantier (« Signé » si gagnée ; sinon « à
+      -- relancer » le jour venu, et la liste des chantiers à l'étape « devis ») : plus d'« offre gardée » en plus. (Une offre
+      -- seulement commencée garde son « offre gardée » : « Offres à préparer » ne la montre pas toujours, par exemple quand le
+      -- brouillon est celui d'une entreprise qui n'a pas gardé le chantier.)
+      and not exists (select 1 from public.offer_drafts d where d.project_id = t.project_id and d.kind = 'offre' and d.depose_le is not null)
   ),
   lignes as (
     select
