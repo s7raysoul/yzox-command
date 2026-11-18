@@ -5,6 +5,7 @@ import { UUID_RE } from "@/lib/validation";
 import { lireReprisDeLaCarte, phraseEnAttente, reporterCarteDansLettres, type LettreEnAttente, type Repris, type TraceReprise } from "@/offers/carte-lettres";
 import { manquesCarte, validerCarte, type ChampCarte, type FicheCarte, type SaisieCarte } from "./carte";
 import { manquesFiche, type ManqueFiche } from "./fiche";
+import { refusDeLEcriture } from "./refus-ecriture";
 
 // Enregistrer la carte de l'entreprise (lot 4), sans Next : l'action serveur (src/app/(app)/_lettres/actions.ts) l'appelle puis
 // revalide ; les tests l'appellent avec un faux client. Après l'écriture, la carte est reportée dans les lettres en préparation.
@@ -120,7 +121,9 @@ export async function enregistrerCarte(
   }
   if (Object.keys(colonnes).length > 0) {
     const { error: ecrit } = await supabase.from("companies").update(colonnes).eq("id", companyId);
-    if (ecrit) return { error: `L'enregistrement de ${fiche.name} a échoué. Réessayez.`, ...vide };
+    // La localité de base et sa position recalculent les notes de l'entreprise dans cette écriture (environ 1,2 s) : attente
+    // dépassée ou interblocage, rien n'est écrit (refusDeLEcriture).
+    if (ecrit) return { error: refusDeLEcriture(ecrit, `L'enregistrement de ${fiche.name} a échoué. Réessayez.`), ...vide };
   }
   let repris = 0;
   let lettres = 0;

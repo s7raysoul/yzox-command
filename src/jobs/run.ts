@@ -4,6 +4,7 @@ import { runArchitectsJob } from "@/architects/job";
 import { ACTIVE_SOURCES } from "@/collectors";
 import { runCollectors } from "@/collectors/run";
 import { decisionDuMatin, lireCollecteDuMatin, obeitALInterrupteur, type DecisionDuMatin } from "@/jobs/collecte-du-matin";
+import { controlerLesNotesDuLot } from "@/jobs/notes-du-matin";
 import type { SourceCode } from "@/collectors/types";
 import { runContactJob } from "@/contacts/job";
 import { runDigest } from "@/digest/send";
@@ -250,6 +251,8 @@ export async function executeJob(
     rediger?: NonNullable<Parameters<typeof createDraft>[4]>["rediger"];
     attendre?: (ms: number) => Promise<void>;
     maintenant?: () => number;
+    /** Le contrôle des notes de fin de lot (les tests le remplacent). */
+    controlerLesNotes?: typeof controlerLesNotesDuLot;
   } = {},
 ) {
   const supabase = deps.supabase ?? createAdminClient();
@@ -437,5 +440,8 @@ export async function executeJob(
   const daily = (job.payload as Payload).daily;
   if (job.type === "collect" && daily) {
     await alertNewProjects(supabase, daily).catch((e) => console.error("Alerte des nouveaux projets impossible :", pourLeJournal(e)));
+    // Après l'alerte (elle ne l'attend pas) : la dernière collecte du lot, la collecte et ses analyses finies, fait contrôler
+    // les notes par la base, une fois par lot. Ne lève jamais : la tâche est déjà finie.
+    await (deps.controlerLesNotes ?? controlerLesNotesDuLot)(supabase, { collecte: jobId, lot: daily });
   }
 }

@@ -10,6 +10,7 @@ import { UUID_RE } from "@/lib/validation";
 import { reporterCarteDansLettres } from "@/offers/carte-lettres";
 import { adresseApresEnregistrement, ficheAEcrire, parseCompany } from "./fiche-formulaire";
 import { phraseDuRefus } from "@/quotes/refus-de-la-base";
+import { refusDeLEcriture } from "@/companies/refus-ecriture";
 import { ENTREPRISE_A_DEVIS_SIGNE_OU_ENVOYE, supprimerEntreprise } from "./suppression";
 
 export type CompanyFormState = { error?: string };
@@ -27,7 +28,7 @@ export async function createCompany(_prev: CompanyFormState, formData: FormData)
 
   const position = await basePosition(company.base_locality ?? null);
   const { error } = await supabase.from("companies").insert({ ...company, ...position });
-  if (error) return { error: "L'enregistrement a échoué. Réessayez." };
+  if (error) return { error: refusDeLEcriture(error, "L'enregistrement a échoué. Réessayez.") };
 
   revalidatePath("/", "layout");
   redirect("/entreprises");
@@ -54,8 +55,10 @@ export async function updateCompany(
     : stored?.base_locality?.trim() && stored.base_east == null
       ? await basePosition(stored.base_locality.trim())
       : {};
+  // Métiers, cantons, rayon, base, tailles, appels d'offres, réactivation : la base recalcule les notes de l'entreprise dans
+  // cette écriture (environ 1,2 s). Attente dépassée ou interblocage : rien n'est écrit, la phrase le dit (refusDeLEcriture).
   const { error } = await supabase.from("companies").update({ ...colonnes, ...position }).eq("id", id);
-  if (error) return { error: "L'enregistrement a échoué. Réessayez." };
+  if (error) return { error: refusDeLEcriture(error, "L'enregistrement a échoué. Réessayez.") };
   // La carte se reporte dans les lettres en préparation de l'entreprise (accord du patron du 16.11.2026). Retour sur la page de
   // l'entreprise, qui dit « Fiche enregistrée » et combien de lettres ont été complétées, ou que le report a échoué.
   const report = UUID_RE.test(id) ? await reporterCarteDansLettres(supabase, { companyId: id }) : null;

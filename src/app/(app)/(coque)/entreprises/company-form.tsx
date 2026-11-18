@@ -76,6 +76,9 @@ function FormulaireFiche({
       // Soumission manuelle : évite que React vide le formulaire quand la validation échoue.
       onSubmit={(e) => {
         e.preventDefault();
+        // Un enregistrement déjà en cours (environ 1,2 s quand les métiers changent : la base recalcule les notes) : un second
+        // envoi (Entrée dans un champ) est ignoré, jamais deux recalculs à la suite.
+        if (pending) return;
         const formData = new FormData(e.currentTarget);
         startTransition(() => formAction(formData));
       }}
