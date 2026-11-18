@@ -85,7 +85,7 @@ insert into t_refus_attendus values
   ('tri_retirer_decision(uuid,uuid)', 'P0002', 404, 'rien à retirer : aucune décision pour cette entreprise sur ce chantier', null),
   ('undo_liasse(uuid)', 'P0002', 404, 'visa introuvable', null);
 
--- 20261117550000 : tri_mettre_de_cote et undo_liasse (l'ancien Tri) sont retirées ; leurs refus partent avec elles.
+-- 20261117560000 : tri_mettre_de_cote et undo_liasse (l'ancien Tri) sont retirées ; leurs refus partent avec elles.
 do $$
 begin
   assert (select count(*) from t_refus_attendus) = 73, 'la liste d''avant la migration';

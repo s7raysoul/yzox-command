@@ -14,7 +14,7 @@
 -- Les fonctions de la base qui les tiennent (tri_resumer, appelée par tri_decider, tri_annuler_geste, offre_deposer…, et
 -- tri_annuler_geste pour les visas) les écrivent avec les droits de leur propriétaire : rien ne change pour elles.
 --
--- Aucune ligne ni aucune colonne supprimée. Défaire : docs/defaire/20261117550000_menage_ancien_tri.sql.
+-- Aucune ligne ni aucune colonne supprimée. Défaire : docs/defaire/20261117560000_menage_ancien_tri.sql.
 
 -- Refus lisible si quelque chose dans la base appelle encore ce qui part (une fonction ou une vue ajoutée entre-temps).
 do $$

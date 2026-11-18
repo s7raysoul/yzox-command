@@ -1,4 +1,4 @@
--- Essais de la migration 20261117550000 (ménage de l'ancien Tri) sur la base locale, sans rien y laisser : transaction
+-- Essais de la migration 20261117560000 (ménage de l'ancien Tri) sur la base locale, sans rien y laisser : transaction
 -- annulée. Entreprise, compte et chantier « [Essai] » (code 9959). Ce que la migration retire n'existe plus et plus rien ne
 -- l'appelle ; project_triage et triage_visas gardent leurs lignes et leur lecture, sans écriture directe ; les fonctions du
 -- Tri qui les tiennent écrivent toujours.

@@ -711,7 +711,7 @@ $$;
 -- Retirer une décision (lot 11, étape 2). D'abord un visa de l'ancien chemin sur P20 et P21 (decide_liasse, comme l'ancien
 -- Tri), puis les gestes d'un membre.
 reset role;
--- 20261117550000 : decide_liasse (viser une liasse de l'ancien Tri) est retirée ; des visas qu'elle a posés restent dans la base.
+-- 20261117560000 : decide_liasse (viser une liasse de l'ancien Tri) est retirée ; des visas qu'elle a posés restent dans la base.
 -- Sa copie (pg_temp.poser_un_visa, telle qu'avant), appelée par le propriétaire de la base, les pose ici comme elle les écrivait.
 create function pg_temp.poser_un_visa(p_regle text, p_project_ids uuid[], p_today date)
  RETURNS jsonb
@@ -829,7 +829,7 @@ begin
     'visa : n inchangé, un chantier restant';
   assert not exists (select 1 from public.project_triage where project_id = '00000000-0000-4000-8000-000000003220'),
     'visa, P20 : pas de résumé tant que A n''a pas décidé';
-  -- (« Annuler la liasse », undo_liasse, est retirée par 20261117550000 : son essai est parti avec elle.)
+  -- (« Annuler la liasse », undo_liasse, est retirée par 20261117560000 : son essai est parti avec elle.)
 
   -- Tout le chantier (P15 : ancien « garder » pour A, et sa ligne) : toutes les décisions retirées.
   j := public.tri_retirer_decision('00000000-0000-4000-8000-000000003215', null);

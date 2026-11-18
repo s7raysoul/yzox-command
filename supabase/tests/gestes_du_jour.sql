@@ -41,7 +41,7 @@ insert into public.project_company_triage (project_id, company_id, decision, ges
   ('00000000-0000-4000-8000-000000007204', '00000000-0000-4000-8000-0000000071a0', 'garder', gen_random_uuid(), 'entreprise',
    ((now() at time zone 'Europe/Zurich')::date - 1)::timestamp at time zone 'Europe/Zurich' + interval '10 hours');
 -- Aujourd'hui : une mise de côté en bloc de l'ancien Tri (un visa : liasse remplie), posée comme tri_mettre_de_cote la posait
--- avant 20261117550000 (qui l'a retirée) ; des lignes comme elle restent dans la base, elles ne comptent pas.
+-- avant 20261117560000 (qui l'a retirée) ; des lignes comme elle restent dans la base, elles ne comptent pas.
 insert into public.project_company_triage (project_id, company_id, decision, snooze_until, liasse, liasse_regle, geste, geste_n, origine)
 select '00000000-0000-4000-8000-000000007203', '00000000-0000-4000-8000-0000000071a0', 'plus_tard', (now() at time zone 'Europe/Zurich')::date + 80,
   g, 'sans_contact', g, 1, 'entreprise'

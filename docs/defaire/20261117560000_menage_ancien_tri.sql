@@ -1,15 +1,15 @@
--- Défaire la migration 20261117550000_menage_ancien_tri, en une seule transaction : decide_liasse, undo_liasse,
+-- Défaire la migration 20261117560000_menage_ancien_tri, en une seule transaction : decide_liasse, undo_liasse,
 -- tri_visas_du_jour, tri_mettre_de_cote et la vue tri_par_entreprise reviennent avec leurs définitions et leurs droits d'avant
 -- (repris de la base à 107 migrations) ; les politiques d'écriture de project_triage et de triage_visas reviennent, avec les
 -- droits d'écriture d'avant (anon compris sur project_triage, comme avant) ; puis la migration quitte
 -- supabase_migrations.schema_migrations.
 --
 -- Rien n'est perdu : la migration n'a supprimé aucune ligne. Ordre : en premier (aucune migration après elle), puis
--- 20261117540000. Quand : seulement si le code qui appelait ces fonctions revient (l'ancien Tri, v3.5) ; le code de la v4 ne
+-- 20261117550000. Quand : seulement si le code qui appelait ces fonctions revient (l'ancien Tri, v3.5) ; le code de la v4 ne
 -- les appelle pas.
 --
---   en ligne : psql "<chaîne de connexion de la base>" -v ON_ERROR_STOP=1 -f docs/defaire/20261117550000_menage_ancien_tri.sql
---   en local : docker exec -i supabase_db_yzox-command psql -U postgres -v ON_ERROR_STOP=1 < docs/defaire/20261117550000_menage_ancien_tri.sql
+--   en ligne : psql "<chaîne de connexion de la base>" -v ON_ERROR_STOP=1 -f docs/defaire/20261117560000_menage_ancien_tri.sql
+--   en local : docker exec -i supabase_db_yzox-command psql -U postgres -v ON_ERROR_STOP=1 < docs/defaire/20261117560000_menage_ancien_tri.sql
 --
 -- Aucune méta-commande psql. Une erreur annule tout ; passé une seconde fois, il s'arrête sans rien changer.
 
@@ -17,11 +17,11 @@ begin;
 
 do $$
 begin
-  if exists (select 1 from supabase_migrations.schema_migrations where version > '20261117550000') then
-    raise exception 'une migration plus récente que 20261117550000 est en place : défaites-la d''abord';
+  if exists (select 1 from supabase_migrations.schema_migrations where version > '20261117560000') then
+    raise exception 'une migration plus récente que 20261117560000 est en place : défaites-la d''abord';
   end if;
-  if not exists (select 1 from supabase_migrations.schema_migrations where version = '20261117550000') then
-    raise exception '20261117550000 n''est pas en place : rien à défaire';
+  if not exists (select 1 from supabase_migrations.schema_migrations where version = '20261117560000') then
+    raise exception '20261117560000 n''est pas en place : rien à défaire';
   end if;
 end;
 $$;
@@ -387,6 +387,6 @@ create policy "Équipe : modification des visas du tri" on public.triage_visas
   for update to authenticated using ((select public.is_team_member())) with check ((select public.is_team_member()));
 grant insert, update, delete, truncate on public.triage_visas to authenticated, service_role;
 
-delete from supabase_migrations.schema_migrations where version = '20261117550000';
+delete from supabase_migrations.schema_migrations where version = '20261117560000';
 
 commit;

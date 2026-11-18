@@ -17,7 +17,7 @@ create function pg_temp.message_de(p_etat text, p_message text) returns text lan
 $aide$;
 
 
--- 20261117550000 : l'ancien Tri est retiré (tri_mettre_de_cote, la mise de côté en bloc ; undo_liasse, « Annuler la liasse » ;
+-- 20261117560000 : l'ancien Tri est retiré (tri_mettre_de_cote, la mise de côté en bloc ; undo_liasse, « Annuler la liasse » ;
 -- decide_liasse, le visa ; la vue tri_par_entreprise qu'elle lisait), et l'équipe n'écrit plus elle-même le résumé. Des mises
 -- de côté et des visas d'avant restent dans la base, et les fonctions vivantes (tri_annuler_geste, tri_retirer_decision,
 -- tri_decider, chantiers_rail, la recopie) doivent toujours les traiter : ces états sont posés ici par des copies des objets
@@ -342,7 +342,7 @@ begin
   assert exists (select 1 from pg_trigger where tgrelid = 'public.project_triage'::regclass and tgname = 'project_triage_recopie'),
     'déclencheur de recopie';
   assert to_regclass('public.tri_par_entreprise') is null and to_regprocedure('public.tri_mettre_de_cote(text, uuid[], uuid[])') is null,
-    '20261117550000 : tri_par_entreprise et tri_mettre_de_cote retirées';
+    '20261117560000 : tri_par_entreprise et tri_mettre_de_cote retirées';
   assert not has_function_privilege('anon', 'public.tri_decider(uuid, uuid[], text, text, text, date, boolean, boolean, jsonb)', 'execute'), 'anon : tri_decider';
   assert not has_function_privilege('anon', 'public.tri_annuler_geste(uuid)', 'execute'), 'anon : tri_annuler_geste';
   -- Les fonctions internes ne s'appellent pas de l'extérieur, même par l'équipe ; les écritures, si.
@@ -619,7 +619,7 @@ end;
 $$;
 
 -- 4. Ancien chemin (code v3.5 et refonte-v4) : insertion, modification, modification de la seule annulation, effacement.
--- 20261117550000 : l'équipe n'écrit plus elle-même le résumé (refusé dès les droits) ; la recopie reste pour une écriture du
+-- 20261117560000 : l'équipe n'écrit plus elle-même le résumé (refusé dès les droits) ; la recopie reste pour une écriture du
 -- propriétaire de la base (l'éditeur SQL), jouée ici.
 do $$
 begin
@@ -919,7 +919,7 @@ select p.id, '[Essai]', 'petit',
 from public.projects p where p.id::text like '00000000-0000-4000-8000-0000000022a%';
 insert into public.project_triage (project_id, decision, company_ids) values ('00000000-0000-4000-8000-0000000022a3', 'garder', '{}');
 -- (S3 : un visa mélangé à l'ancien chemin, l'équipe écrivant le résumé puis « Annuler la liasse » : parti avec undo_liasse et
--- les écritures directes, retirées par 20261117550000.)
+-- les écritures directes, retirées par 20261117560000.)
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"e5a40000-0000-4000-8000-00000000a001","role":"authenticated"}', true);
 do $$
@@ -937,7 +937,7 @@ declare
   resume public.project_triage;
   ligne jsonb;
 begin
-  -- S2 : l'ancien chemin n'efface pas la ligne d'un chantier qui a des décisions par entreprise. 20261117550000 : l'équipe
+  -- S2 : l'ancien chemin n'efface pas la ligne d'un chantier qui a des décisions par entreprise. 20261117560000 : l'équipe
   -- est refusée dès les droits ; le propriétaire de la base, par le déclencheur (plus bas).
   perform public.tri_decider(q2, array[a], 'garder');
   begin
@@ -984,7 +984,7 @@ begin
 end;
 $$;
 
--- (M1 : la clé de service refusée par undo_liasse, retirée par 20261117550000 : parti avec elle.)
+-- (M1 : la clé de service refusée par undo_liasse, retirée par 20261117560000 : parti avec elle.)
 reset role;
 -- S2, par le propriétaire de la base (l'éditeur SQL) : le déclencheur refuse, avec un message lisible.
 do $$

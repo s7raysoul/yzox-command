@@ -3,7 +3,7 @@
 -- maintenant ; puis les états de la collecte du matin, la suppression d'une entreprise et les raisons. Entreprises,
 -- compte et chantiers « [Essai] » au code 9981 ; visas de l'ancien chemin posés une heure plus tôt (horodatage forcé).
 --
--- 20261117550000 : le registre (tri_visas_du_jour) et « Annuler la liasse » (undo_liasse) sont retirés, et l'équipe n'écrit
+-- 20261117560000 : le registre (tri_visas_du_jour) et « Annuler la liasse » (undo_liasse) sont retirés, et l'équipe n'écrit
 -- plus elle-même le résumé (project_triage). Les retraits (tri_retirer_decision) sur des visas d'avant restent essayés ; le
 -- registre est lu par sa copie (pg_temp.visas_du_jour) ; les vérifications par « Annuler la liasse » (E1, E4, E2 bis, E2,
 -- et E5 tout entier : un visa ne s'annule plus) sont parties avec elle ; un effacement direct du résumé est refusé dès les
@@ -74,7 +74,7 @@ from unnest(array['00000000-0000-4000-8000-000000008206','00000000-0000-4000-800
      unnest(array['00000000-0000-4000-8000-0000000081a0','00000000-0000-4000-8000-0000000081b0']) c;
 select public.tri_resumer('00000000-0000-4000-8000-000000008206'), public.tri_resumer('00000000-0000-4000-8000-000000008207') \g /dev/null
 
--- La copie du registre (tri_visas_du_jour, telle qu'avant 20261117550000).
+-- La copie du registre (tri_visas_du_jour, telle qu'avant 20261117560000).
 create function pg_temp.visas_du_jour(p_jour date DEFAULT NULL::date, p_company uuid DEFAULT NULL::uuid)
  RETURNS TABLE(liasse uuid, regle text, n integer, restants integer, chantiers uuid[], concernes integer, nouveau_chemin boolean, decided_at timestamp with time zone, decided_by uuid)
  LANGUAGE sql
@@ -198,7 +198,7 @@ begin
   begin
     delete from public.project_triage where project_id = '00000000-0000-4000-8000-000000008205';
     assert false, 'E3 : effacement du résumé refusé';
-  -- 20261117550000 : refusé dès les droits (42501) ; avant, par le déclencheur (55000).
+  -- 20261117560000 : refusé dès les droits (42501) ; avant, par le déclencheur (55000).
   exception when insufficient_privilege then null;
     when object_not_in_prerequisite_state or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> '55000' then raise; end if; null;
   end;
@@ -207,7 +207,7 @@ begin
 end;
 $$;
 
--- (E5 : un visa annulé par « Annuler la liasse », retirée par 20261117550000 : parti avec elle.)
+-- (E5 : un visa annulé par « Annuler la liasse », retirée par 20261117560000 : parti avec elle.)
 
 -- E2 (sérieux) : V3 sur R4, Z décide seule, puis Z est supprimée (les verrous d'abord) : « Annuler la liasse » défait R4.
 do $$

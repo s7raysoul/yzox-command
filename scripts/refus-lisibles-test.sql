@@ -13,7 +13,7 @@ create temp table t_refus_attendus (fn text, code text, statut integer, message 
 insert into t_refus_attendus values
 {{LISTE}};
 
--- 20261117550000 : tri_mettre_de_cote et undo_liasse (l'ancien Tri) sont retirées ; leurs refus partent avec elles.
+-- 20261117560000 : tri_mettre_de_cote et undo_liasse (l'ancien Tri) sont retirées ; leurs refus partent avec elles.
 do $$
 begin
   assert (select count(*) from t_refus_attendus) = {{TOTAL}}, 'la liste d''avant la migration';

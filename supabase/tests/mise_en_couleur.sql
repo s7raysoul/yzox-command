@@ -151,7 +151,7 @@ begin
   assert (select is_generated from information_schema.columns where table_schema = 'public' and table_name = 'projects' and column_name = 'lots_cfc') = 'ALWAYS',
     'projects.lots_cfc calculée';
   assert (select relrowsecurity from pg_class where oid = 'public.triage_visas'::regclass), 'triage_visas : RLS active';
-  -- 20261117550000 : la lecture seule (les écritures directes sont fermées).
+  -- 20261117560000 : la lecture seule (les écritures directes sont fermées).
   assert (select count(*) from pg_policy where polrelid = 'public.triage_visas'::regclass) = 1, 'triage_visas : 1 politique, la lecture';
   assert (select array_agg(attname::text order by attnum) from pg_attribute where attrelid = 'public.project_triage'::regclass and attnum > 0 and not attisdropped)
     @> array['liasse', 'liasse_regle'], 'project_triage : liasse et liasse_regle';
@@ -181,7 +181,7 @@ begin
   assert not exists (select 1 from pg_proc where pronamespace = 'public'::regnamespace
           and proname in ('lots_cfc_of', 'content_texts', 'content_holes', 'draft_holes', 'draft_readiness', 'day_counts', 'project_overview')
           and prosecdef), '7 fonctions security invoker';
-  -- 20261117550000 : decide_liasse et undo_liasse (viser une liasse, l'annuler) sont retirées.
+  -- 20261117560000 : decide_liasse et undo_liasse (viser une liasse, l'annuler) sont retirées.
   assert to_regprocedure('public.decide_liasse(text, uuid[], date)') is null and to_regprocedure('public.undo_liasse(uuid)') is null,
     'decide_liasse et undo_liasse retirées';
   assert (select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname in ('draft_readiness', 'project_overview')) = 2,
@@ -518,7 +518,7 @@ $$;
 -- =====================================================================================================================
 -- 9. Visas de l'ancien Tri (posés comme decide_liasse les écrivait)
 --
--- 20261117550000 : decide_liasse (viser une liasse) est retirée et l'équipe n'écrit plus elle-même ni le résumé d'un chantier
+-- 20261117560000 : decide_liasse (viser une liasse) est retirée et l'équipe n'écrit plus elle-même ni le résumé d'un chantier
 -- (project_triage) ni un visa (triage_visas). Des visas de l'ancien Tri restent dans la base : ils sont posés ici comme
 -- decide_liasse les écrivait (le visa, et le résumé de chaque chantier visé), pour ce qui les lit encore (triage_candidates,
 -- triage_classee, project_overview, le déclencheur project_triage_sort_du_visa).
@@ -559,7 +559,7 @@ begin
   assert public.project_overview(today, 'tous', p_registre => true) -> 'visas_du_jour' @> jsonb_build_array(jsonb_build_object(
     'liasse', (select liasse from t_visas where nom = 'autre_metier'), 'regle', 'autre_metier', 'n', 1, 'restants', 1)), 'visas_du_jour';
 
-  -- 20261117550000 : l'équipe lit le résumé et les visas, mais ne les écrit plus elle-même (42501) ; les fonctions du Tri
+  -- 20261117560000 : l'équipe lit le résumé et les visas, mais ne les écrit plus elle-même (42501) ; les fonctions du Tri
   -- (tri_decider, tri_annuler_geste…) les tiennent.
   assert exists (select 1 from public.project_triage where project_id = 'e5a30000-0000-4000-8000-000000000102'), 'lecture du résumé';
   assert exists (select 1 from public.triage_visas where id = (select liasse from t_visas where nom = 'autre_metier')), 'lecture d''un visa';
@@ -631,7 +631,7 @@ $$;
 -- =====================================================================================================================
 -- 11. Une décision réécrite sort de son visa (project_triage_sort_du_visa)
 --
--- 20261117550000 : undo_liasse (annuler un visa) est retirée. Le déclencheur reste : une nouvelle heure de décision écrite par
+-- 20261117560000 : undo_liasse (annuler un visa) est retirée. Le déclencheur reste : une nouvelle heure de décision écrite par
 -- la base (tri_resumer, quand une décision est prise pour le chantier) sort le chantier de son visa ; une date de report
 -- changée seule le garde (§ 10).
 
@@ -695,7 +695,7 @@ begin
   assert public.project_overview(today, p_etat => 'a_trier') -> 'visas_du_jour' = '[]'::jsonb, 'visas du jour : registre seulement';
 
   -- Un visa du jour non annulé apparaît avec ses restants ; les visas annulés n'y sont plus. …0102 visé de nouveau (comme
-  -- decide_liasse le faisait avant 20261117550000).
+  -- decide_liasse le faisait avant 20261117560000).
   v4 := gen_random_uuid();
   insert into public.triage_visas (id, regle, n, decided_by) values (v4, 'autre_metier', 1, 'e5a30000-0000-4000-8000-00000000a001');
   insert into public.project_triage (project_id, decision, company_ids, reason, decided_by, decided_at, undo, liasse, liasse_regle)
@@ -744,7 +744,7 @@ begin
   assert not has_table_privilege('anon', 'public.triage_visas', 'select'), 'anon : triage_visas';
   assert has_table_privilege('authenticated', 'public.triage_classee', 'select'), 'authenticated : triage_classee';
   assert not has_table_privilege('authenticated', 'public.triage_classee', 'insert'), 'authenticated : triage_classee en lecture seule';
-  -- 20261117550000 : project_triage et triage_visas en lecture seule pour l'équipe et la clé de service ; rien pour anon.
+  -- 20261117560000 : project_triage et triage_visas en lecture seule pour l'équipe et la clé de service ; rien pour anon.
   assert has_table_privilege('authenticated', 'public.project_triage', 'select') and has_table_privilege('authenticated', 'public.triage_visas', 'select')
      and has_table_privilege('service_role', 'public.project_triage', 'select') and has_table_privilege('service_role', 'public.triage_visas', 'select'),
     'lecture du résumé et des visas';

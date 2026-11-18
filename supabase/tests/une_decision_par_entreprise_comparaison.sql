@@ -1017,7 +1017,7 @@ from (values
   ('25', 'garder', '{00000000-0000-4000-8000-0000000051e2}', null, null, false)
 ) as x(n, decision, ids, reason, jours, permis);
 -- Visas de l'ancien chemin : lot d'un autre métier et sans personne à joindre ; un visa sans personne à joindre revenu.
--- 20261117550000 : decide_liasse (viser une liasse de l'ancien Tri) est retirée ; des visas qu'elle a posés restent dans la base.
+-- 20261117560000 : decide_liasse (viser une liasse de l'ancien Tri) est retirée ; des visas qu'elle a posés restent dans la base.
 -- Sa copie (pg_temp.poser_un_visa, telle qu'avant), appelée par le propriétaire de la base, les pose ici comme elle les écrivait.
 create function pg_temp.poser_un_visa(p_regle text, p_project_ids uuid[], p_today date)
  RETURNS jsonb

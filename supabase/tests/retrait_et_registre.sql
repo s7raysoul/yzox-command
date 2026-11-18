@@ -21,7 +21,7 @@ create function pg_temp.message_de(p_etat text, p_message text) returns text lan
   select case when p_etat = 'PGRST' then p_message::jsonb ->> 'message' else p_message end
 $aide$;
 
--- La copie du registre (tri_visas_du_jour, telle qu'avant 20261117550000).
+-- La copie du registre (tri_visas_du_jour, telle qu'avant 20261117560000).
 create function pg_temp.visas_du_jour(p_jour date DEFAULT NULL::date, p_company uuid DEFAULT NULL::uuid)
  RETURNS TABLE(liasse uuid, regle text, n integer, restants integer, chantiers uuid[], concernes integer, nouveau_chemin boolean, decided_at timestamp with time zone, decided_by uuid)
  LANGUAGE sql
@@ -51,7 +51,7 @@ do $$
 begin
   assert (select pg_get_constraintdef(oid) from pg_constraint where conname = 'project_company_triage_origine_check')
     like '%recopie%', 'origine : recopie';
-  -- 20261117550000 : le registre (tri_visas_du_jour) et « Annuler la liasse » (undo_liasse) sont retirés ; le retrait d'une
+  -- 20261117560000 : le registre (tri_visas_du_jour) et « Annuler la liasse » (undo_liasse) sont retirés ; le retrait d'une
   -- décision défait toujours les visas d'avant. Le registre est lu ici par sa copie (pg_temp.visas_du_jour).
   assert to_regprocedure('public.tri_visas_du_jour(date, uuid)') is null and to_regprocedure('public.undo_liasse(uuid)') is null,
     'registre et « Annuler la liasse » retirés';
@@ -165,7 +165,7 @@ begin
   perform public.tri_retirer_decision(r3, a);
   assert pg_temp.restants_avant(v2) = 0 and (select restants from pg_temp.visa(v2)) = 1, 'V2 : le panneau reste (un chantier sous le visa)';
 
-  -- (« Annuler la liasse », undo_liasse, est retirée par 20261117550000 : ses essais sont partis avec elle.)
+  -- (« Annuler la liasse », undo_liasse, est retirée par 20261117560000 : ses essais sont partis avec elle.)
 
   -- M3 : R4, écarté aujourd'hui pour tout le chantier. Les copies ne comptent pas comme des décisions du jour, et
   -- « Annuler » sur la ligne de B ne touche qu'elle.

@@ -3,7 +3,7 @@
 -- Trois chantiers sans personne à joindre, mis de côté en bloc ; l'un retiré pour l'entreprise A : le registre annonce 2,
 -- « Annuler la liasse » en défait 2, et le chantier retiré reste à trier.
 --
--- 20261117550000 : tri_mettre_de_cote (la mise de côté en bloc) et tri_visas_du_jour (le registre) sont retirées ; des mises de
+-- 20261117560000 : tri_mettre_de_cote (la mise de côté en bloc) et tri_visas_du_jour (le registre) sont retirées ; des mises de
 -- côté d'avant restent dans la base, et tri_retirer_decision et tri_annuler_geste les défont toujours. La mise de côté est
 -- posée ici comme tri_mettre_de_cote l'écrivait ; le registre est lu par une copie de tri_visas_du_jour (pg_temp).
 --
@@ -41,7 +41,7 @@ insert into public.project_analyses (project_id, summary, size, trades, model)
 select p.id, '[Essai]', 'petit', '[{"cfc": "7777", "confidence": "haute"}]', '[Essai]'
 from public.projects p where p.id::text like 'e11b7000-0000-4000-8000-0000000002%';
 
--- La copie du registre (tri_visas_du_jour, telle qu'avant 20261117550000).
+-- La copie du registre (tri_visas_du_jour, telle qu'avant 20261117560000).
 create function pg_temp.visas_du_jour(p_jour date DEFAULT NULL::date, p_company uuid DEFAULT NULL::uuid)
  RETURNS TABLE(liasse uuid, regle text, n integer, restants integer, chantiers uuid[], concernes integer, nouveau_chemin boolean, decided_at timestamp with time zone, decided_by uuid)
  LANGUAGE sql
