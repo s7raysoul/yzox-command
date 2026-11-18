@@ -248,3 +248,13 @@ test("lireChantier : une lecture directe par sa clé (p_cle, sans nombres) ; hor
   const vide = { rpc: () => Promise.resolve({ data: { jour: "2026-11-15", chiffres: null, lignes: [] }, error: null }) } as unknown as SupabaseClient<Database>;
   assert.equal(await lireChantier(vide, "p1", null), null);
 });
+
+test("Nouveau lu sans aucune ligne (étapes Gardé à Signé) : les mêmes nombres, aucune ligne demandée ni attendue", async () => {
+  const { client, appels } = fauxClient({ data: { jour: "2026-11-18", chiffres: CHIFFRES, liste: "nouveau", total: 1249, apres: 0, suite: true, lignes: [] }, error: null });
+  const page = await lirePage(client, { entreprises: null, liste: "nouveau", limite: 0 });
+  assert.equal(appels[0].args.p_limite, 0);
+  assert.equal(appels[0].args.p_chiffres, undefined, "les nombres du jour sont lus comme avant");
+  assert.deepEqual(page.lignes, []);
+  // Les nombres lus sont ceux que rend la base, comme ceux de chantiers_chiffres (même empreinte vérifiée sur la base locale).
+  assert.deepEqual(page.chiffres, await lireChiffresDuJour(fauxClient({ data: CHIFFRES, error: null }).client));
+});

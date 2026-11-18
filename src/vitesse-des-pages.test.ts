@@ -39,3 +39,21 @@ test("page d'un chantier : réécritures, débuts des travaux et « Remettre à 
   // La décision est connue avant de lire « Remettre à trier » (elle décide si la lecture a lieu).
   assert.ok(page.indexOf("const decisionVue = choix ? fiche.decision : decisionDuChantier(ligne);") < page.indexOf("const [, , lectureReprise]"));
 });
+
+test("Chantiers, Gardé à Signé : Nouveau n'est lu que pour ses nombres (aucune ligne), Nouveau lui-même garde ses lignes", () => {
+  const page = lire("src/app/(app)/(coque)/chantiers/page.tsx");
+  assert.match(page, /lirePage\(supabase, \{ entreprises: entreprisesLues, liste: "nouveau", limite: surNouveau \? Math\.min\(n, NOUVEAU_MAX\) : 0,/);
+  // Les colonnes de l'ordinateur large n'affichent pas Nouveau sur ces étapes (sansNouveau), et le téléphone n'en montre qu'une.
+  assert.match(page, /<ColonnesEtapes\n\s*className="hidden xl:block"\n\s*defile\n\s*egales\n\s*sansNouveau/);
+  assert.match(page, /etape !== "nouveau" && <Tableau /);
+  assert.match(page, /const surNouveau = !autre && \(etape === "nouveau" \|\| !etapeDemandee\);/);
+});
+
+test("décomptes du jour (la pastille, à chaque page) : day_counts seul, plus la lecture des décisions de l'ancien Tri", async () => {
+  const { computeDayCounts } = await import("@/today/plan");
+  const appels: string[] = [];
+  const client = { rpc: async (nom: string) => (appels.push(nom), { data: { drafts_letters_ready: 2, toutes: { drafts_letters_ready: 5 } }, error: null }) } as never;
+  const c = await computeDayCounts(client, new Date("2026-11-18T08:00:00Z"), "c1c1c1c1-0000-4000-8000-000000000001");
+  assert.deepEqual(appels, ["day_counts"], "une seule lecture, même avec une entreprise choisie");
+  assert.deepEqual([c.drafts_letters_ready, c.toutes?.drafts_letters_ready], [2, 5]);
+});
