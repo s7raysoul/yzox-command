@@ -71,7 +71,8 @@ test("la page du devis dit pourquoi la date a avancé, seulement quand c'est une
   assert.equal(relanceAvanceeParLaConsultation(devis({ next_action_on: "2026-11-20", last_viewed_at: null })), false, "jamais ouvert");
   const { readFileSync } = await import("node:fs");
   const envoi = readFileSync("src/app/(app)/(plein-ecran)/chantiers/devis/[quoteId]/envoi.tsx", "utf8");
-  assert.match(envoi, /\{devis\.relanceAvancee \? ", avancée parce qu'il l'a ouvert" : ""\}/);
+  // Dernier passage : la raison en gris sous la date (une seule phrase faisait trois lignes au téléphone).
+  assert.match(envoi, /\{devis\.relanceAvancee && <span className="block text-second text-encre-2">Avancée parce que le client l&apos;a ouvert<\/span>\}/);
   // L'écriture se fait à la consultation de la page (pas au téléchargement du PDF), sans rien changer pour le client.
   const signaux = readFileSync("src/quotes/signals.ts", "utf8");
   assert.match(signaux, /if \(kind === "page"\) await avancerLaRelanceConsultee\(admin, found\.quote\.id\)\.catch\(/);
