@@ -38,43 +38,66 @@ export function repriseDemandee(relances: readonly RelanceLue[], relanceLe: stri
   return ecartees[0]?.id ?? null;
 }
 
+/** Les lectures de la tâche du matin vont par pages de LIGNES_PAR_PAGE lignes, au plus PAGES_MAX pages par motif. */
+export const LIGNES_PAR_PAGE = 1000;
+export const PAGES_MAX = 10;
+
+/**
+ * Lit page après page (la plus récente d'abord) jusqu'à une page incomplète, au plus PAGES_MAX pages : la limite atteinte, un
+ * mot au journal, et la tâche continue avec ce qu'elle a lu (les plus récents). Une erreur arrête la tâche, comme avant.
+ */
+export async function lireParPages<T>(
+  motif: string,
+  page: (de: number, a: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>,
+  garder: (lignes: T[]) => void,
+): Promise<void> {
+  for (let n = 0; n < PAGES_MAX; n++) {
+    const de = n * LIGNES_PAR_PAGE;
+    const { data, error } = await page(de, de + LIGNES_PAR_PAGE - 1);
+    if (error) throw new Error(error.message);
+    garder(data ?? []);
+    if (!data || data.length < LIGNES_PAR_PAGE) return;
+  }
+  console.warn("Relances du matin : limite de lecture atteinte, la suite n'est pas lue ce matin", { motif, pages: PAGES_MAX, lignes: PAGES_MAX * LIGNES_PAR_PAGE });
+}
+
 /** Envois qui appellent une relance pour ce motif, du plus récent au plus ancien (identifiants seulement). */
 export async function candidateIds(admin: Admin, reason: FollowUpReason, maintenant = Date.now()): Promise<Candidate[]> {
   const ids: string[] = [];
   const lus = new Map<string, { outcome: string | null; project_id: string; company_id: string; next_action_on: string | null }>();
-  for (let from = 0; ; from += 1000) {
-    let query = admin
-      .from("offer_drafts")
-      .select("id, send_error, outcome, project_id, company_id, next_action_on, sent_at, projects!inner(source, decision)")
-      .eq("status", "envoye")
-      // Message commun : seule la ligne de l'entreprise signataire est relancée ; un courrier ou un appel n'a pas d'e-mail.
-      .eq("group_member", false)
-      .not("recipient_email", "is", null)
-      // Une lettre par la poste ou par téléphone (canal renseigné, autre que l'e-mail), ou postée : aucun e-mail n'est parti,
-      // aucune relance par e-mail (le suivi garde sa date de relance : un rappel, sans brouillon).
-      .or("channel.is.null,channel.eq.email")
-      .or("sent_via.is.null,sent_via.neq.courrier");
-    query =
-      reason === "sans_reponse"
-        ? query.eq("kind", "prise_de_contact").or("outcome.is.null,outcome.eq.en_attente")
-        : query
-            .eq("projects.source", "vd_camac")
-            .in("projects.decision", [...GRANTED_DECISIONS])
-            .or("outcome.is.null,outcome.not.in.(gagne,perdu)");
-    const { data, error } = await query
-      .order("sent_at", { ascending: false })
-      .order("id")
-      .range(from, from + 999);
-    if (error) throw new Error(error.message);
-    // Une offre réservée dont l'envoi n'a jamais été confirmé (src/offers/texte-envoi.ts) n'est pas relancée.
-    for (const d of sansEnvoiEnSuspens(data ?? [])) {
-      // « Sans réponse » : seulement quand la date de relance est arrivée (ou, sans date, dix jours après l'envoi : relanceDue).
-      if (reason === "sans_reponse" && !relanceDue(d, maintenant)) continue;
-      ids.push(d.id);
-      lus.set(d.id, d);
-    }
-    if (!data || data.length < 1000) break;
-  }
+  await lireParPages(
+    `lettres, ${reason}`,
+    (de, a) => {
+      let query = admin
+        .from("offer_drafts")
+        .select("id, send_error, outcome, project_id, company_id, next_action_on, sent_at, projects!inner(source, decision)")
+        .eq("status", "envoye")
+        // Message commun : seule la ligne de l'entreprise signataire est relancée ; un courrier ou un appel n'a pas d'e-mail.
+        .eq("group_member", false)
+        .not("recipient_email", "is", null)
+        // Une lettre par la poste ou par téléphone (canal renseigné, autre que l'e-mail), ou postée : aucun e-mail n'est parti,
+        // aucune relance par e-mail (le suivi garde sa date de relance : un rappel, sans brouillon).
+        .or("channel.is.null,channel.eq.email")
+        .or("sent_via.is.null,sent_via.neq.courrier");
+      query =
+        reason === "sans_reponse"
+          ? query.eq("kind", "prise_de_contact").or("outcome.is.null,outcome.eq.en_attente")
+          : query
+              .eq("projects.source", "vd_camac")
+              .in("projects.decision", [...GRANTED_DECISIONS])
+              .or("outcome.is.null,outcome.not.in.(gagne,perdu)");
+      return query.order("sent_at", { ascending: false }).order("id").range(de, a);
+    },
+    (lignes) => {
+      // Une offre réservée dont l'envoi n'a jamais été confirmé (src/offers/texte-envoi.ts) n'est pas relancée.
+      for (const d of sansEnvoiEnSuspens(lignes)) {
+        // « Sans réponse » : seulement quand la date de relance est arrivée (ou, sans date, dix jours après l'envoi : relanceDue).
+        if (reason === "sans_reponse" && !relanceDue(d, maintenant)) continue;
+        ids.push(d.id);
+        lus.set(d.id, d);
+      }
+    },
+  );
 
   // Sans les envois qui ont déjà leur relance pour ce motif (quel que soit son statut), sauf une relance « sans réponse »
   // écartée que le patron redemande par une date de relance arrivée (repriseDemandee) : elle est reprise, pas doublée.
@@ -116,27 +139,29 @@ export async function candidateIds(admin: Admin, reason: FollowUpReason, mainten
  */
 export async function quoteCandidates(admin: Admin, maintenant = Date.now()): Promise<Candidate[]> {
   const ids: string[] = [];
-  for (let from = 0; ; from += 1000) {
-    const { data, error } = await admin
-      .from("quotes")
-      .select("id, sent_at, last_viewed_at, next_action_on, version, sent_version, accepted_at, accepted_version, signed_on_paper_on")
-      .eq("outcome", "devis")
-      .not("sent_at", "is", null)
-      .is("replied_at", null)
-      .not("sent_to", "is", null)
-      .order("sent_at", { ascending: false })
-      .order("id")
-      .range(from, from + 999);
-    if (error) throw new Error(error.message);
-    for (const q of data ?? []) {
-      // Corrigé depuis l'envoi : il est à renvoyer, pas à relancer (« corriger puis renvoyer »).
-      if (q.sent_version !== q.version) continue;
-      // Signé (en ligne ou sur papier), même resté « Devis envoyé » dans le suivi : jamais de relance.
-      if (signePourLaRelance(q)) continue;
-      if (relanceDue(q, maintenant, { consulteLe: q.last_viewed_at })) ids.push(q.id);
-    }
-    if (!data || data.length < 1000) break;
-  }
+  await lireParPages(
+    "devis, sans_reponse",
+    (de, a) =>
+      admin
+        .from("quotes")
+        .select("id, sent_at, last_viewed_at, next_action_on, version, sent_version, accepted_at, accepted_version, signed_on_paper_on")
+        .eq("outcome", "devis")
+        .not("sent_at", "is", null)
+        .is("replied_at", null)
+        .not("sent_to", "is", null)
+        .order("sent_at", { ascending: false })
+        .order("id")
+        .range(de, a),
+    (lignes) => {
+      for (const q of lignes) {
+        // Corrigé depuis l'envoi : il est à renvoyer, pas à relancer (« corriger puis renvoyer »).
+        if (q.sent_version !== q.version) continue;
+        // Signé (en ligne ou sur papier), même resté « Devis envoyé » dans le suivi : jamais de relance.
+        if (signePourLaRelance(q)) continue;
+        if (relanceDue(q, maintenant, { consulteLe: q.last_viewed_at })) ids.push(q.id);
+      }
+    },
+  );
 
   const done = new Set<string>();
   for (let i = 0; i < ids.length; i += 200) {
@@ -171,8 +196,9 @@ async function quoteReprises(admin: Admin, maintenant = Date.now()): Promise<Can
     .not("sent_to", "is", null)
     .lte("next_action_on", aujourdhui)
     .order("next_action_on")
-    .limit(1000);
+    .limit(LIGNES_PAR_PAGE);
   if (error) throw new Error(error.message);
+  if ((data ?? []).length >= LIGNES_PAR_PAGE) console.warn("Relances du matin : limite de lecture atteinte, la suite n'est pas lue ce matin", { motif: "devis, reprises", pages: 1, lignes: LIGNES_PAR_PAGE });
   const devis = (data ?? []).filter((q) => q.sent_version === q.version && !signePourLaRelance(q));
   const relancesDe = new Map<string, RelanceLue[]>();
   for (let i = 0; i < devis.length; i += 200) {

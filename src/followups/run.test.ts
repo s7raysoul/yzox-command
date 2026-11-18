@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { clientLot } from "@/offers/client-lot-essai";
-import { candidateIds, runFollowUps } from "./run";
+import { candidateIds, LIGNES_PAR_PAGE, lireParPages, PAGES_MAX, quoteCandidates, runFollowUps } from "./run";
 
 // La tâche du matin des relances (relecture du lot 8, A1) : aucune rédaction demandée pour une lettre dont le suivi est
 // terminé (gagnée, perdue) ou dont le chantier est écarté pour l'entreprise ; seule une relance vraiment écrite est comptée.
@@ -253,3 +253,70 @@ function refusChaine(): unknown {
   const c: Record<string, unknown> = new Proxy({}, { get: (_t, nom) => (nom === "then" ? (r: (x: unknown) => unknown) => Promise.resolve(fin).then(r) : () => c) });
   return c;
 }
+
+test("lecture par pages : au plus dix pages par motif ; la limite atteinte, un mot au journal, et la tâche continue avec ce qu'elle a lu", async () => {
+  // Une base sans fin : chaque page est pleine. Les relances déjà faites pour tous (aucune rédaction, aucun autre appel).
+  const pages: Record<string, number> = {};
+  const sansFin = (table: string) => {
+    const appel: { in?: string[]; range?: [number, number] } = {};
+    const ligne = (i: number): Ligne =>
+      table === "quotes"
+        ? { id: `q${i}`, sent_at: ilYa(30), last_viewed_at: null, next_action_on: null, version: 1, sent_version: 1, accepted_at: null, accepted_version: null, signed_on_paper_on: null }
+        : { id: `d${i}`, send_error: null, outcome: "en_attente", project_id: `p${i}`, company_id: "c1", next_action_on: null, sent_at: ilYa(30), projects: { source: "vd_camac", decision: null } };
+    const resultat = () => {
+      if (appel.range) {
+        pages[table] = (pages[table] ?? 0) + 1;
+        const [de, a] = appel.range;
+        return { data: Array.from({ length: a - de + 1 }, (_, k) => ligne(de + k)), error: null };
+      }
+      if (table === "follow_ups") return { data: (appel.in ?? []).map((id, k) => ({ id: `f${k}`, draft_id: id, quote_id: id, reason: "sans_reponse", status: "envoye", send_error: null, updated_at: null })), error: null };
+      return { data: [], error: null };
+    };
+    const chaine: Record<string, unknown> = new Proxy(
+      {},
+      {
+        get: (_c, nom: string) => {
+          if (nom === "then") return (ok: (x: unknown) => unknown) => Promise.resolve(resultat()).then(ok);
+          if (nom === "range") return (de: number, a: number) => ((appel.range = [de, a]), chaine);
+          if (nom === "in") return (_k: string, v: string[]) => ((appel.in = v), chaine);
+          return () => chaine;
+        },
+      },
+    );
+    return chaine;
+  };
+  const admin = { from: sansFin, rpc: async () => ({ data: [], error: null }) };
+  const journal: unknown[][] = [];
+  const avant = console.warn;
+  console.warn = (...x: unknown[]) => void journal.push(x);
+  try {
+    assert.deepEqual(await candidateIds(admin as never, "sans_reponse"), []);
+    assert.equal(pages.offer_drafts, PAGES_MAX, "dix pages, pas une de plus");
+    assert.deepEqual(journal.map((x) => (x[1] as { motif: string }).motif), ["lettres, sans_reponse"]);
+    assert.match(String(journal[0][0]), /limite de lecture atteinte/);
+    assert.deepEqual(await quoteCandidates(admin as never), []);
+    assert.equal(pages.quotes, PAGES_MAX);
+    assert.deepEqual(journal.map((x) => (x[1] as { lignes: number }).lignes), [PAGES_MAX * LIGNES_PAR_PAGE, PAGES_MAX * LIGNES_PAR_PAGE]);
+  } finally {
+    console.warn = avant;
+  }
+});
+
+test("lecture par pages : une page incomplète arrête la lecture, sans mot au journal", async () => {
+  const lues: number[] = [];
+  const journal: unknown[] = [];
+  const avant = console.warn;
+  console.warn = (...x: unknown[]) => void journal.push(x);
+  try {
+    await lireParPages(
+      "essai",
+      async (de) => ({ data: de === 0 ? Array.from({ length: 1000 }, (_, i) => i) : [1000, 1001], error: null }),
+      (l) => lues.push(...l),
+    );
+  } finally {
+    console.warn = avant;
+  }
+  assert.equal(lues.length, 1002);
+  assert.deepEqual(journal, []);
+  await assert.rejects(lireParPages("essai", async () => ({ data: null, error: { message: "panne" } }), () => {}), /panne/);
+});
