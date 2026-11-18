@@ -452,6 +452,36 @@ Ce qui change pour l'équipe dès le déploiement :
 
     On attend : aucune tâche en cours, aucun chiffrage `processing`, 0 envoi en cours. Sinon : attendre qu'ils finissent. Un chiffrage lancé par l'ancien code et fini après la mise en ligne n'a pas de lecture : la carte dira « à relancer » (vrai) ; un chiffrage resté `processing` au-delà du délai de la base (`chiffrage_delai()`, 15 minutes) passe « Le chiffrage s'est arrêté en route : relancez-le. ».
 
+12. **Le dernier filet, en lecture seule, juste avant la bascule** (ce que les migrations ajoutent sur des tables déjà remplies, que le vérificateur n'a pu éprouver que sur des tables locales vides ou presque, B2 point 1). Chaque ligne cherche ce qu'une contrainte ou un index unique ajouté refuserait, ou ce qu'une reprise de données lirait mal ; **on attend 0 partout** (mesuré le 18.11.2026 : 0 partout) :
+
+    ```sql
+    select
+     -- 20261116140000 offer_drafts_outcome_check : un résultat hors de la liste permise
+     (select count(*) from public.offer_drafts where outcome is not null
+        and outcome <> all (array['en_attente','reponse','visite','devis','gagne','perdu','pas_joint'])) as lettres_resultat_hors_liste,
+     -- les états de lettre que lisent les reprises et les lectures de la v4
+     (select count(*) from public.offer_drafts where status <> all (array['brouillon','pret','envoye','ignore'])) as lettres_statut_hors_liste,
+     -- 20261117220000 follow_ups_reason_check : un motif de relance hors de la liste
+     (select count(*) from public.follow_ups where reason <> all (array['sans_reponse','permis_delivre','a_la_demande'])) as relances_motif_hors_liste,
+     -- 20261117200000 quotes_description_check : une description de devis de plus de 10 000 signes
+     (select count(*) from public.quotes where char_length(description) > 10000) as devis_description_trop_longue,
+     -- 20261117430000 quotes_plans_folder_key (index unique) : un dossier de plans partagé par deux devis
+     (select count(*) from (select plans_folder from public.quotes where plans_folder is not null group by 1 having count(*) > 1) x) as dossiers_plans_doubles,
+     -- 20261117520000 : un chiffrage dont les postes ne sont pas une liste (la lecture le tolère, mais on veut le savoir)
+     (select count(*) from public.estimates where jsonb_typeof(positions) <> 'array') as chiffrages_positions_pas_liste,
+     -- 20261115150000 la reprise de l'ancien Tri : une décision hors de la liste, une entreprise cochée qui n'existe plus, une liasse
+     (select count(*) from public.project_triage where decision <> all (array['garder','ecarter','plus_tard'])) as decisions_hors_liste,
+     (select count(*) from public.project_triage t where exists (select 1 from unnest(t.company_ids) c(id)
+        where not exists (select 1 from public.companies co where co.id = c.id))) as decisions_entreprise_inconnue,
+     (select count(*) from public.project_triage where liasse is not null) as decisions_en_liasse,
+     -- 20261115100000 les colonnes calculées de projects : un avis dont les données brutes ne sont pas un objet
+     (select count(*) from public.projects where raw is not null and jsonb_typeof(raw) <> 'object') as projets_raw_pas_objet,
+     -- 20261117550000 follow_ups_ecart_complet : des relances déjà écartées, reprises avec une trace
+     (select count(*) from public.follow_ups where status = 'ignore') as relances_ecartees;
+    ```
+
+    Les contraintes et index uniques des **tables nouvelles** (`project_company_triage`, `dossier_series`, `clients`, `relances_postales`, `quote_send_reservations`…) et des **colonnes nouvelles** (vides ou à leur valeur par défaut) ne peuvent rien refuser des données d'aujourd'hui. `quote_messages_id_quote_key` porte sur `(id, quote_id)`, et `id` est déjà unique. **Une ligne qui n'est pas à 0** : ne pas ouvrir la pause, la montrer à l'agent de la base.
+
 **A6. Sauvegardes**
 1. Dans Supabase, **Database → Backups** : noter la date de la dernière sauvegarde du jour (et le point de reprise, si le forfait le permet).
 2. Une copie à soi, depuis le Mac, hors du dépôt (elle contient des données personnelles : la garder dans un dossier protégé, jamais dans le dépôt ni dans un rapport) :
@@ -567,7 +597,7 @@ Pour défaire : d'abord `20261117560000` (avec le code de la v4 encore en ligne)
    On attend : le premier, 200 sans en-tête `x-robots-tag` ; le deuxième, 404 avec `x-robots-tag: noindex, nofollow`, jamais la connexion ; le troisième, `AAAA….` suivi de 64 caractères ; le quatrième, une réponse vide en 404. Ces quatre réponses sont celles obtenues le 17.11.2026 sur une construction de production en local (`APP_URL=https://yzoxcommand.netlify.app`, `SITE_NAME=yzoxcommand`, hôtes passés à la main) : la logique est vérifiée, reste ce que Netlify transmet. **Si le premier rend 404 avec `x-robots-tag: noindex, nofollow`**, Netlify transmet un autre hôte que l'adresse publique, et l'équipe serait enfermée dehors : **ne pas mettre en ligne**, le dire au développeur.
 4. Les variables de B6 saisies sur Netlify **avant** la construction de B4 (`APP_URL`, `APP_HOSTS` et `SITE_NAME` sont aussi figées au build, `next.config.ts`) ; toutes sont sans effet pour le code de la v3.5.1, qui ne les lit pas (sauf `VAPID_SUBJECT`, sans effet sur les abonnements).
 5. Le numéro de build du site en ligne, noté comme à la v3.5.1 : ouvrir `/login`, afficher le code source de la page et chercher `\"b\":\"` ; les caractères qui suivent, jusqu'à la barre oblique suivante, sont le numéro de build.
-6. **Facultatif : une répétition** des migrations sur une copie de la production (`recapitulatif-base-v4.md`) : une copie de la base en ligne restaurée dans une base locale jetable (jamais la base locale partagée), les 64 migrations appliquées dans l'ordre, la requête d'empreintes de la note `20261117400000` passée juste avant `20261117400000` (31 « identique »), puis les contrôles de C1. La copie contient des données personnelles : hors du dépôt, supprimée à la fin. À décider avec le patron (lire la production pour la copier est une lecture, la garder est une copie de ses données).
+6. **Facultatif, la parade la plus sûre : une répétition sur une copie de la production**, rien écrit en production. Deux voies : (a) **une sauvegarde de la production restaurée dans un projet Supabase à part** (le tableau de bord le propose sur certains forfaits, « restaurer dans un nouveau projet » : à vérifier sur le sien ; un projet de plus, peut-être payant, supprimé ensuite) ; (b) **une copie faite depuis le Mac** (A6 point 2, `pnpm supabase db dump --linked`, une lecture) **restaurée dans une base locale jetable**, jamais la base locale partagée. Puis les 68 premières migrations, la 69e, les contrôles de C1, et la copie supprimée. Une branche Supabase ne suffit pas : elle part des migrations, pas des données. **Ce que cela demande au patron** : son accord, parce que la copie contient des données personnelles (hors du dépôt, supprimée à la fin) ; pour (a), le choix d'un projet de plus sur son compte ; pour (b), taper lui-même le mot de passe de la base au moment de la copie. **Sans répétition**, le dernier filet : A5 point 12.
 7. **Les adresses par lesquelles l'équipe ouvre l'outil** (relecture d'ensemble ; `src/lib/hotes.ts`). Dès qu'`APP_URL` est posée, une requête n'est servie comme l'outil que si **toutes** les adresses qu'elle annonce (l'en-tête `Host` et chaque valeur de `X-Forwarded-Host`) sont des adresses de l'application (`estHoteDeLApplication`, `espaceDesEntetes`) : l'hôte d'`APP_URL` ; `<SITE_NAME>.netlify.app` et ses aperçus `<quelque-chose>--<SITE_NAME>.netlify.app`, seulement si `SITE_NAME` est connue ; chaque adresse d'`APP_HOSTS` ; `localhost` seulement hors production. **Toute autre adresse devient une adresse « client »** : seuls les liens de devis s'y ouvrent, et l'équipe y verrait la page neutre (404) au lieu de la connexion. Ce que le code lit (`variablesDesHotes`) : `APP_URL`, sinon `BUILD_APP_URL` ; `APP_HOSTS`, sinon `BUILD_APP_HOSTS` ; `SITE_NAME`, sinon `BUILD_SITE_NAME` ; les `BUILD_…` sont les mêmes variables, figées au moment de la construction par `next.config.ts`. Netlify fournit `SITE_NAME` à la construction (variable de construction en lecture seule) ; à l'exécution, `.env.example` dit qu'elle est aussi fournie aux fonctions : **à vérifier le jour J** (sans elle ni à la construction ni à l'exécution, l'adresse Netlify elle-même ne serait reconnue que si elle est celle d'`APP_URL` ou dans `APP_HOSTS`). **Avant la bascule** : dresser la liste des adresses réellement utilisées pour l'outil (Netlify, **Domain management** : le domaine principal, ses alias, un `www.` ; les favoris et l'icône installée sur les téléphones de l'équipe) et mettre dans `APP_URL` ou `APP_HOSTS` chacune de celles qui ne sont ni `https://yzoxcommand.netlify.app` ni un aperçu ; jamais le domaine des devis d'une entreprise. **Le jour J** : ouvrir l'outil par chacune (G).
 
 **B3. Les migrations** (une seule fois, toutes, dans cet ordre)
