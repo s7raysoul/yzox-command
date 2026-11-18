@@ -263,10 +263,16 @@ test("v3.5 n° 8 : l'ancienne page du Tri est retirée, son adresse mène toujou
   assert.equal(renvoiTri({ reserve: "1", carte: "x" }), "/chantiers?etape=nouveau");
 });
 
-// Relecture du 18.11.2026 : « Clé API Anthropic manquante » était du jargon pour le patron. Une seule phrase, dans un seul
-// module (IA_PAS_BRANCHEE, src/lib/ia.ts), partout où une tâche ou un geste attend l'IA.
-test("l'IA sans sa clé : une seule phrase, définie une fois, jamais « Clé API »", { skip }, () => {
-  const code = files(["src", "netlify"], (path) => /\.(ts|tsx|mts)$/.test(path) && notTest(path));
-  assert.deepEqual(grep(code, /[Cc]lé[ ]API/, (line) => /^\s*(\/\/|\/?\*|\{\/\*)/.test(line)), []);
-  assert.deepEqual(grep(code, /n'est pas[ ]branchée : sa clé/), ["src/lib/ia.ts:4: export const IA_PAS_BRANCHEE = \"L'IA n'est pas branchée : sa clé se règle sur Netlify.\";"]);
+// Relecture du 18.11.2026 : « Clé API Anthropic manquante » et « Recherche web non activée pour l'organisation Anthropic »
+// étaient du jargon pour le patron. Les phrases de l'IA vivent dans un seul module (src/lib/ia.ts) ; aucun texte affiché ou
+// rendu (chaîne, gabarit, texte d'un écran) ne nomme le fournisseur de l'IA ni « Clé API ». Les noms de variables, de classes et
+// de modèles, les chemins des import, les commentaires ne sont pas concernés.
+test("l'IA en mots simples : ses phrases définies une fois, jamais « Clé API » ni le nom du fournisseur dans un texte", { skip }, async () => {
+  const { textesAffichables } = await import("./outils-de-test/textes");
+  const code = files(["src", "netlify"], (path) => /\.(ts|tsx|mts)$/.test(path) && notTest(path) && !path.startsWith("src/outils-de-test/"));
+  const fautes = code.flatMap((path) => textesAffichables(path, read(path)).filter((t) => /anthropic|[Cc]lé[ ]API/i.test(t.texte)).map((t) => `${path}:${t.ligne}: ${t.texte}`));
+  assert.deepEqual(fautes, []);
+  const fichiers = (re: RegExp) => grep(code, re).map((l) => l.split(":")[0]);
+  assert.deepEqual(fichiers(/n'est pas[ ]branchée : sa clé/), ["src/lib/ia.ts"]);
+  assert.deepEqual(fichiers(/n'est pas activée[ ]pour l'IA/), ["src/lib/ia.ts"]);
 });

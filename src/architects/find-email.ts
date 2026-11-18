@@ -5,7 +5,7 @@ import type { Database } from "@/lib/database.types";
 import { isEmail } from "@/lib/validation";
 import { fillDraftRecipients } from "./recipients";
 import { isSafePublicUrl, isSafeToFetch } from "./safe-url";
-import { IA_PAS_BRANCHEE } from "@/lib/ia";
+import { IA_PAS_BRANCHEE, RECHERCHE_WEB_PAS_ACTIVEE } from "@/lib/ia";
 
 // Modèle par défaut : Claude Sonnet 5.5 (recherche web). ARCHITECT_FINDER_MODEL permet d'en choisir un autre.
 const MODEL = process.env.ARCHITECT_FINDER_MODEL || "claude-sonnet-5-5";
@@ -97,7 +97,7 @@ async function pageMentions(sourceUrl: string | null, email: string) {
 function apiError(e: unknown): never {
   if (e instanceof Anthropic.APIError) {
     if (e.status === 400 && /web.?search/i.test(e.message)) {
-      throw new SearchUnavailableError("Recherche web non activée pour l'organisation Anthropic.");
+      throw new SearchUnavailableError(RECHERCHE_WEB_PAS_ACTIVEE);
     }
     throw new Error(`Erreur du service d'IA (${e.status ?? "réseau"}) : réessayez.`);
   }
