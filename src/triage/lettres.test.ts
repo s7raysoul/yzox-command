@@ -162,3 +162,34 @@ test("une rédaction restée « en cours » (tâche coupée) ne bloque pas la le
   assert.equal(REDACTION_RECENTE_MS, 20 * 60_000);
   assert.deepEqual([...redactionsEnCours(taches, maintenant)], [A]);
 });
+
+test("annuler « Garder » : les lettres de ce geste qui restent (corrigées, réservées, parties) sont rendues, pour que l'écran le dise", async () => {
+  const { finDesLettresRestees } = await import("./lettres");
+  const lettres = [
+    lue("creee", A),
+    lue("retouchee", B, { updated_at: "2026-11-15T09:05:00.000Z" }),
+    lue("relue", B, { status: "pret", updated_at: "2026-11-15T09:04:00.000Z" }),
+    lue("partie", A, { status: "envoye", sent_at: "2026-11-15T09:02:00.000Z" }),
+    lue("envoi_en_cours", B, { status: "envoye", send_error: ENVOI_EN_COURS, updated_at: "2026-11-15T09:03:00.000Z" }),
+    // Pas de ce geste : jamais dites.
+    lue("preparee_autrement", A, { updated_at: "2026-11-15T09:06:00.000Z" }),
+    lue("autre_entreprise", "c", { updated_at: "2026-11-15T09:06:00.000Z" }),
+    lue("offre", A, { kind: "offre", updated_at: "2026-11-15T09:06:00.000Z" }),
+    lue("avant", A, { created_at: "2026-11-10T08:00:00.000Z", updated_at: "2026-11-10T08:00:00.000Z" }),
+  ];
+  const issues = toutes("creee", "retouchee", "relue", "partie", "envoi_en_cours", "autre_entreprise", "offre", "avant");
+  const r = lettresDuGarder(lettres, GARDEES, { issues });
+  assert.deepEqual(r.aSupprimer.map((l) => l.id), ["creee"], "rien ne change à ce qui est supprimé");
+  assert.deepEqual(r.restees, { corrigees: ["retouchee", "relue"], parties: ["partie", "envoi_en_cours"] });
+  // Reprise par ce « Garder » puis retouchée : elle reste, corrigée ; reprise et jamais touchée : remise de côté, rien à dire.
+  const reprise = lue("reprise", A, { created_at: "2026-11-10T08:00:00.000Z", updated_at: "2026-11-15T09:00:10.000Z" });
+  const retouchee = { ...reprise, id: "reprise_retouchee", updated_at: "2026-11-15T09:30:00.000Z" };
+  const repris = [{ id: "reprise", updatedAt: "2026-11-15T09:00:10.000Z" }, { id: "reprise_retouchee", updatedAt: "2026-11-15T09:00:10.000Z" }];
+  const rr = lettresDuGarder([reprise, retouchee], GARDEES, { issues: toutes(), repris });
+  assert.deepEqual([rr.aRemettreDeCote.map((l) => l.id), rr.restees], [["reprise"], { corrigees: ["reprise_retouchee"], parties: [] }]);
+  // « Changer » : une entreprise restée cochée garde sa lettre, rien n'est dit pour elle.
+  assert.deepEqual(lettresDuGarder(lettres, GARDEES, { issues, garderPour: [A, B] }).restees, { corrigees: [], parties: [] });
+  assert.equal(finDesLettresRestees(r.restees), " ; les lettres que vous avez corrigées restent sur leur page ; les lettres déjà parties restent.");
+  assert.equal(finDesLettresRestees({ corrigees: ["x", "x"], parties: [] }), " ; la lettre que vous avez corrigée reste sur sa page.");
+  assert.equal(finDesLettresRestees(null), ".");
+});

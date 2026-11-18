@@ -206,3 +206,110 @@ test("lettres à relancer : lues par lettres_et_offres_comptes (toutes les entre
     { text: "2 relances de lettres et d'offres à relire", href: "https://exemple.invalid/lettres-et-offres?famille=a_relancer" },
   ]);
 });
+
+// Les deux lignes nouvelles du récapitulatif (accord du patron du 18.11.2026) : la collecte du matin en panne, et le rappel
+// d'un devis un mois après « Ne pas relancer ». Rien d'autre ne change : sans elles, la sortie entière (texte et HTML) est
+// celle d'avant, au caractère près (empreintes prises avant le changement). Horloge fixée, aucune base, aucun envoi.
+const rendre = async (sections: unknown[]) => {
+  const { renderDigest } = await import("./build");
+  return renderDigest({ heading: "Récapitulatif du mercredi 18 novembre 2026", sections: sections.filter(Boolean) as never, footer: { text: "E-mail interne.", href: link("/parametres") } });
+};
+const empreinte = async (t: string) => (await import("node:crypto")).createHash("sha256").update(t).digest("hex");
+// Le 18 novembre 2026 à 7 h 45 à Zurich (6 h 45 UTC, l'heure du récapitulatif), et à 5 h 30 UTC (avant l'heure prévue + marge).
+const MATIN = Date.parse("2026-11-18T06:45:00Z");
+const TROP_TOT = Date.parse("2026-11-18T05:30:00Z");
+
+test("récapitulatif sans les deux lignes : la sortie entière d'avant, au caractère près", async () => {
+  const { sectionCollecteArretee } = await import("./build");
+  const attendu: Record<string, [string, string]> = {
+    "collecte null": ["278700ddcba91c4d5edb27ca9ca9927b0136b54ece64b5d30d46cf63ee8292ab", "209a1c33a185050af22ee65e0941e6f280e41bc748b513ebbbcc6728b5cd9f0b"],
+    "collecte en_cours": ["278700ddcba91c4d5edb27ca9ca9927b0136b54ece64b5d30d46cf63ee8292ab", "209a1c33a185050af22ee65e0941e6f280e41bc748b513ebbbcc6728b5cd9f0b"],
+    "collecte en_erreur": ["2d8446f102ba61931a2c37b9699f724f56dfe09a6ea404db5ff7ae27f9e37e8d", "430be19d5f5f2ffdcad1365ac8877200944f91399bf3692e33708b8e2d5d28b1"],
+    "collecte pas_encore": ["bcb8890113621a372c74f4dca3207dd32f7306e06efd876deb41526484c0ef5f", "0e8458900113448716a99e4d70a467a4415269cb6e9b9fc5169020f02b2e27bc"],
+    "collecte faite": ["0195f78b173cc844d2713cf19e6031b779d58fb4485bc5c31c5b425c52cbb4b3", "b863dc7c1500207f35a8a2ba4aaf36d69f6b5c9c269ceca72ab0db70ddbb9b2a"],
+    "arretee": ["f9939937534f79eb90c89bf3c3af2cbb68b82cbd4528e83c9d2eaa23a7e57ffb", "557681cf656a305f118fffb36a25cb8eb8fc78737fe17d7bfc1e3f29ef98ee74"],
+    "lettres 0": ["0195f78b173cc844d2713cf19e6031b779d58fb4485bc5c31c5b425c52cbb4b3", "b863dc7c1500207f35a8a2ba4aaf36d69f6b5c9c269ceca72ab0db70ddbb9b2a"],
+    "lettres tout": ["6d01c8d393f27cb5ee8d876484e4c6671392403d7dfc7afa934e180844c1ab37", "5fb36a18d2af5c9f1905a393bc1be98b0bc9f17906631f614eea928658e1b54e"],
+    "lettres un devis": ["9263628768d959cc0ce7b5c2c45246b71ce8eef31c95b8b59df94e9febd09150", "68ed642a09937c94f225db5c22559bd6d6c7083b31593258a3f95345e58fcf02"],
+    "lettres relances": ["5d38d2c8681f0c22cd35806f91a5d01e84e4b0d516c2fa3987ebbd3504005da8", "0d1cc9a96e2d557a602d3922af14b95b1f09f3d013a5b627cbb2aa604b58c46b"],
+    "pas_encore + lettres": ["3152c31ba43b024e694aa111df0c1ea1969feb3a6eb11821039aab3ce921cd0a", "0c28e1c23508c050ee527d7bf9817db9ab1ea76a78e240db4ea43ced8ffeca12"],
+  };
+  const cas: Record<string, unknown[]> = {};
+  for (const e of [null, "en_cours", "en_erreur", "pas_encore", "faite"] as const) cas[`collecte ${e}`] = [sectionCollecteManquee(e, link)];
+  cas["arretee"] = [sectionCollecteArretee(link)];
+  cas["lettres 0"] = [sectionLettresEtOffres({ drafts: 0, courrier: 0, followUps: 0, devisARelancer: 0, aRelancer: 0, rappelsDevis: 0 }, link)];
+  cas["lettres tout"] = [sectionLettresEtOffres({ drafts: 2, courrier: 1, followUps: 3, devisARelancer: 2, aRelancer: 4, rappelsDevis: null }, link)];
+  cas["lettres un devis"] = [sectionLettresEtOffres({ drafts: 0, courrier: 0, followUps: 0, devisARelancer: 1, aRelancer: null }, link)];
+  cas["lettres relances"] = [sectionLettresEtOffres({ drafts: 1, courrier: 0, followUps: 2, devisARelancer: 0, rappelsDevis: 0 }, link)];
+  cas["pas_encore + lettres"] = [sectionCollecteManquee("pas_encore", link, null), sectionLettresEtOffres({ drafts: 2, courrier: 1, followUps: 3, devisARelancer: 2, aRelancer: 4 }, link)];
+  for (const [nom, sections] of Object.entries(cas)) {
+    const r = await rendre(sections);
+    assert.deepEqual([await empreinte(r.text), await empreinte(r.html)], attendu[nom], nom);
+  }
+});
+
+test("collecte en panne (la règle de l'accueil) : « Collecte du matin en panne », depuis quand, et l'écran Réglages", async () => {
+  const { etatVuDeLaCollecte } = await import("@/today/collecte-vue");
+  // La décision : la même fonction que l'accueil. 6 h 45 UTC sans tâche du matin, dernière collecte le 6 novembre : en panne ;
+  // 5 h 30 UTC : en retard seulement (les mots d'avant) ; interrupteur arrêté : « arretee » (la rubrique de l'arrêt).
+  const lu = (maintenant: number, active = true, changeeLe: string | null = null) =>
+    etatVuDeLaCollecte("pas_encore", { active, derniereReussie: "2026-11-06T05:20:00Z", maintenant, changeeLe });
+  assert.equal(lu(MATIN), "en_panne");
+  assert.equal(lu(TROP_TOT), "en_panne", "la dernière collecte date d'avant hier : en panne même avant l'heure");
+  assert.equal(etatVuDeLaCollecte("pas_encore", { active: true, derniereReussie: "2026-11-17T05:20:00Z", maintenant: TROP_TOT }), "pas_encore", "en retard seulement");
+  assert.equal(lu(MATIN, false), "arretee");
+  assert.equal(etatVuDeLaCollecte("pas_encore", { active: true, derniereReussie: "2026-11-06T05:20:00Z", maintenant: MATIN, changeeLe: "2026-11-18T06:30:00Z" }), "reprend_demain", "remise en marche ce matin après l'heure");
+
+  const panne = sectionCollecteManquee("pas_encore", link, { derniereReussie: "2026-11-06T05:20:00Z", maintenant: MATIN });
+  assert.deepEqual(panne, {
+    title: "Collecte du matin en panne",
+    groups: [{ lines: [{ text: "Aucune collecte depuis le 6 novembre : la collecte automatique n'a pas tourné ce matin. Voyez l'écran Réglages.", href: "https://exemple.invalid/parametres#collecte-du-matin", urgent: true }] }],
+  });
+  const r = await rendre([panne]);
+  assert.match(r.text, /^COLLECTE DU MATIN EN PANNE$/m);
+  assert.match(r.text, /Aucune collecte depuis le 6 novembre : la collecte automatique n'a pas tourné ce matin\. Voyez l'écran Réglages\./);
+  assert.match(r.html, /Collecte du matin en panne/);
+  assert.match(r.html, /href="https:\/\/exemple\.invalid\/parametres#collecte-du-matin"/);
+  assert.doesNotMatch(r.text, /PAS DE COLLECTE CE MATIN|n'a pas encore eu lieu/);
+  // Une collecte lancée à la main aujourd'hui, ou aucune collecte encore : les mots de l'accueil.
+  assert.equal(
+    sectionCollecteManquee("pas_encore", link, { derniereReussie: "2026-11-18T06:10:00Z", maintenant: MATIN })?.groups[0].lines[0].text,
+    "La collecte automatique de ce matin n'a pas eu lieu : voyez Réglages.",
+  );
+  assert.equal(sectionCollecteManquee("pas_encore", link, { derniereReussie: null, maintenant: MATIN })?.groups[0].lines[0].text, "Aucune collecte n'a encore eu lieu : voyez Réglages.");
+  // La panne ne touche qu'à « pas encore » : erreur, en cours, faite gardent leurs mots.
+  for (const e of ["en_erreur", "en_cours", "faite"] as const) {
+    assert.deepEqual(sectionCollecteManquee(e, link, { derniereReussie: null, maintenant: MATIN }), sectionCollecteManquee(e, link), e);
+  }
+  // Le récapitulatif décide par etatVuDeLaCollecte (une seule source), jamais par une copie de la règle.
+  const build = readFileSync("src/digest/build.ts", "utf8");
+  assert.match(build, /etatVuDeLaCollecte\("pas_encore"/);
+  assert.doesNotMatch(build, /collecteAttendueLe|MARGE_COLLECTE_MS|COLLECTE_PREVUE_UTC/);
+});
+
+test("rappel d'un devis : une ligne avec les devis, au singulier et au pluriel, vers Aujourd'hui ; absente sans rappel", async () => {
+  const base = { drafts: 0, courrier: 0, followUps: 0, devisARelancer: 2, aRelancer: 0 };
+  const un = sectionLettresEtOffres({ ...base, rappelsDevis: 1 }, link);
+  assert.deepEqual(un?.groups[0].lines, [
+    { text: "2 devis à relancer", href: "https://exemple.invalid/chantiers?etape=devis" },
+    { text: "1 devis attend une réponse depuis un mois : gagné, perdu, ou le laisser ?", href: "https://exemple.invalid/" },
+  ]);
+  assert.equal(sectionLettresEtOffres({ ...base, rappelsDevis: 3 }, link)?.groups[0].lines[1].text, "3 devis attendent une réponse depuis un mois : gagné, perdu, ou le laisser ?");
+  for (const rien of [0, null, undefined]) assert.equal(sectionLettresEtOffres({ ...base, rappelsDevis: rien }, link)?.groups[0].lines.length, 1, String(rien));
+  // Seule, elle fait la rubrique (et le récapitulatif).
+  const seule = sectionLettresEtOffres({ drafts: 0, courrier: 0, followUps: 0, devisARelancer: 0, aRelancer: 0, rappelsDevis: 2 }, link);
+  assert.equal(seule?.title, "Vos lettres et offres");
+  const r = await rendre([seule]);
+  assert.match(r.text, /2 devis attendent une réponse depuis un mois : gagné, perdu, ou le laisser \?/);
+  assert.match(r.html, /2 devis attendent une réponse depuis un mois : gagné, perdu, ou le laisser \?/);
+});
+
+test("ce qui fait partir le récapitulatif : un rappel de devis à lui seul, une panne (comme « pas encore ») ; rien d'autre ne change", async () => {
+  const { recapVide } = await import("./build");
+  const zero = { projects: 0, forts: 0, finProche: 0, drafts: 0, courrier: 0, followUps: 0, devisARelancer: 0, rappelsDevis: 0, deadlines: 0, documents: 0, actions: 0 };
+  assert.equal(recapVide(zero, "faite"), true);
+  assert.equal(recapVide(zero, "arretee"), true);
+  assert.equal(recapVide({ ...zero, rappelsDevis: 1 }, "faite"), false, "un rappel seul fait partir l'e-mail");
+  assert.equal(recapVide(zero, "pas_encore"), false, "pas encore faite (ou en panne) : l'e-mail part, comme avant");
+  assert.equal(recapVide({ ...zero, forts: 3 }, "faite"), true, "« dont notés 4 ou 5 » seul : rien, comme avant");
+});

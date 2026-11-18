@@ -8,6 +8,10 @@ import type { Database } from "@/lib/database.types";
 import { escapeHtml } from "@/lib/escape-html";
 import { formatDate, todayZurich } from "@/lib/format";
 import { NOM_APPLICATION } from "@/brand/nom";
+import { collectionHealth } from "@/collectors/health";
+import { lireCollecteDuMatin } from "@/jobs/collecte-du-matin";
+import { computeDayCounts } from "@/today/plan";
+import { derniereReussie, etatVuDeLaCollecte, phrasePanneDuRecap } from "@/today/collecte-vue";
 import {
   DEPUIS_LA_COLLECTE_DU_MATIN,
   detailDesNotes,
@@ -53,6 +57,8 @@ export type DigestCounts = {
   followUps: number;
   /** Devis à relancer : la liste « À relancer » de Chantiers › Devis (lireLesDevisParEtat), le même nombre que ses lignes. */
   devisARelancer: number;
+  /** Devis rappelés un mois après « Ne pas relancer » (day_counts.g_rappel_devis, toutes entreprises) ; 0 si non lu. */
+  rappelsDevis: number;
   deadlines: number;
   documents: number;
   actions: number;
@@ -267,8 +273,8 @@ async function nouveauxAvis(admin: Admin, link: Link, depuis: Depuis) {
  * (3) Brouillons et relances qui attendent une relecture ; les lettres par la poste déjà au courrier à poster (prêtes, par
  * courrier) sont comptées à part : elles attendent d'être imprimées, pas relues.
  */
-async function toValidateSection(admin: Admin, link: Link) {
-  const [drafts, auCourrier, followUps, devis, aRelancer] = await Promise.all([
+async function toValidateSection(admin: Admin, link: Link, now: Date) {
+  const [drafts, auCourrier, followUps, devis, aRelancer, rappelsDevis] = await Promise.all([
     admin.from("offer_drafts").select("id", { count: "exact", head: true }).in("status", ["brouillon", "pret"]),
     admin
       .from("offer_drafts")
@@ -281,6 +287,7 @@ async function toValidateSection(admin: Admin, link: Link) {
     admin.from("follow_ups").select("id", { count: "exact", head: true }).eq("status", "a_valider").is("quote_id", null),
     lireLesDevisParEtat(admin),
     nombreARelancer(admin),
+    nombreDeRappelsDevis(admin, now),
   ]);
   fail("des lettres et offres à relire", drafts.error);
   fail("des lettres à imprimer", auCourrier.error);
@@ -288,8 +295,28 @@ async function toValidateSection(admin: Admin, link: Link) {
   fail("des devis à relancer", devis.erreur ? { message: devis.erreur } : null);
   const courrier = auCourrier.count ?? 0;
   // Un seul nombre pour ce sujet : celui de la liste ouverte ; lecture manquée, les relances préparées (et l'ancienne phrase).
-  const counts = { drafts: Math.max(0, (drafts.count ?? 0) - courrier), courrier, followUps: aRelancer ?? followUps.count ?? 0, devisARelancer: devis.nombres.a_relancer };
-  return { counts, section: sectionLettresEtOffres({ ...counts, aRelancer }, link) };
+  const counts = {
+    drafts: Math.max(0, (drafts.count ?? 0) - courrier),
+    courrier,
+    followUps: aRelancer ?? followUps.count ?? 0,
+    devisARelancer: devis.nombres.a_relancer,
+    rappelsDevis: rappelsDevis ?? 0,
+  };
+  return { counts, section: sectionLettresEtOffres({ ...counts, aRelancer, rappelsDevis }, link) };
+}
+
+/**
+ * Les devis rappelés un mois après « Ne pas relancer », toutes entreprises : g_rappel_devis de day_counts, lu par la fonction
+ * du plan du jour (computeDayCounts, le même nombre que l'accueil). Une lecture manquée : null, pas de ligne, le récapitulatif
+ * part quand même.
+ */
+async function nombreDeRappelsDevis(admin: Admin, now: Date): Promise<number | null> {
+  try {
+    return (await computeDayCounts(admin, now)).g_rappel_devis;
+  } catch (e) {
+    console.error("Récapitulatif : rappels des devis non lus, pas de ligne", { classe: (e as Error)?.name ?? null });
+    return null;
+  }
 }
 
 /**
@@ -327,6 +354,8 @@ export function sectionLettresEtOffres(
     devisARelancer: number;
     /** Les lignes de la famille « à relancer » (nombreARelancer) ; donné, il remplace les relances préparées (un seul nombre). */
     aRelancer?: number | null;
+    /** Les devis rappelés un mois après « Ne pas relancer » (day_counts.g_rappel_devis) ; absent ou nul : pas de ligne. */
+    rappelsDevis?: number | null;
   },
   link: Link,
 ): DigestSection | null {
@@ -345,6 +374,12 @@ export function sectionLettresEtOffres(
   }
   // La liste « À relancer » de Chantiers › Devis : le même nombre que ses lignes.
   if (counts.devisARelancer > 0) lines.push({ text: `${plural(counts.devisARelancer, "devis", "devis")} à relancer`, href: link("/chantiers?etape=devis") });
+  // Le rappel d'un mois (accord du patron du 18.11.2026), vers Aujourd'hui, où se trouvent ses quatre issues. Un devis rappelé
+  // n'a ni date de relance ni relance à valider (day_gestures) : il n'est ni « à relancer » ni dans les actions du suivi.
+  const rappels = counts.rappelsDevis ?? 0;
+  if (rappels > 0) {
+    lines.push({ text: `${rappels} devis ${rappels > 1 ? "attendent" : "attend"} une réponse depuis un mois : gagné, perdu, ou le laisser ?`, href: link("/") });
+  }
   return lines.length > 0 ? { title: "Vos lettres et offres", groups: [{ lines }] } : null;
 }
 
@@ -490,9 +525,15 @@ export function sectionCollecteArretee(link: (path: string) => string | undefine
 
 /**
  * La collecte de ce matin a échoué, n'a pas encore eu lieu ou n'est pas terminée (un état inconnu se dit comme elle) : le
- * récapitulatif le dit, en tête. null : faite ou arrêtée (qui a sa rubrique).
+ * récapitulatif le dit, en tête. null : faite ou arrêtée (qui a sa rubrique). panne : la collecte du matin n'a pas tourné alors
+ * qu'elle aurait dû (la règle de l'accueil, etatVuDeLaCollecte : « en_panne ») ; elle se dit alors « en panne », depuis quand
+ * (accord du patron du 18.11.2026). Sans panne, les mots d'avant.
  */
-export function sectionCollecteManquee(etat: EtatCollecte | null, link: (path: string) => string | undefined): DigestSection | null {
+export function sectionCollecteManquee(
+  etat: EtatCollecte | null,
+  link: (path: string) => string | undefined,
+  panne: { derniereReussie: string | null; maintenant: number } | null = null,
+): DigestSection | null {
   if (etat === "faite" || etat === "arretee") return null;
   if (etat === "en_cours" || etat === null) {
     return {
@@ -523,6 +564,12 @@ export function sectionCollecteManquee(etat: EtatCollecte | null, link: (path: s
           ],
         },
       ],
+    };
+  }
+  if (etat === "pas_encore" && panne) {
+    return {
+      title: "Collecte du matin en panne",
+      groups: [{ lines: [{ text: phrasePanneDuRecap(panne.derniereReussie, panne.maintenant), href: link("/parametres#collecte-du-matin"), urgent: true }] }],
     };
   }
   if (etat === "pas_encore") {
@@ -675,6 +722,32 @@ export function renderDigest({ heading, sections, footer }: { heading: string; s
 }
 
 /**
+ * Rien à signaler ce matin : aucun nombre (« dont notés 4 ou 5 » est une partie des nouveaux avis : il ne fait pas, seul, un
+ * récapitulatif), et la collecte faite ou arrêtée. Une collecte en erreur, pas encore faite ou en panne, si : le patron doit le
+ * savoir. Un devis rappelé (rappelsDevis) fait partir le récapitulatif à lui seul, comme les autres nombres.
+ */
+export function recapVide(counts: DigestCounts, collecte: EtatCollecte | null): boolean {
+  return Object.entries(counts).every(([k, n]) => k === "forts" || n === 0) && (collecte === "faite" || collecte === "arretee");
+}
+
+/**
+ * La collecte du matin en panne ? La règle de l'accueil (etatVuDeLaCollecte, collecteEnPanne : une seule source), avec ce que
+ * l'accueil lit : l'interrupteur des Réglages et sa dernière remise en marche, la dernière collecte réussie (celle du matin ou
+ * des sources). Une lecture manquée : pas de panne, les mots d'avant.
+ */
+async function panneDuMatin(admin: Admin, derniereCollecte: string | null, now: Date): Promise<{ derniereReussie: string | null; maintenant: number } | null> {
+  try {
+    const [reglage, sante] = await Promise.all([lireCollecteDuMatin(admin), collectionHealth(admin, now.getTime()).catch(() => null)]);
+    const derniere = derniereReussie(derniereCollecte, sante?.lastSuccessAt);
+    const vu = etatVuDeLaCollecte("pas_encore", { active: reglage.active, derniereReussie: derniere, maintenant: now.getTime(), changeeLe: reglage.changeeLe });
+    return vu === "en_panne" ? { derniereReussie: derniere, maintenant: now.getTime() } : null;
+  } catch (e) {
+    console.error("Récapitulatif : panne de la collecte non lue, les mots d'avant", { classe: (e as Error)?.name ?? null });
+    return null;
+  }
+}
+
+/**
  * Récapitulatif du matin : l'état de la collecte de ce matin quand elle n'est pas faite (arrêtée, en erreur, pas encore), les
  * nouveaux avis par entreprise (les notés 4 ou 5 d'abord, les autres comptés), appels d'offres qui finissent dans 7 jours,
  * puis les rappels (à valider, dates clés et fins d'enquête, documents, suivi). `isEmpty` si rien à signaler (une collecte
@@ -691,7 +764,7 @@ export async function buildDigest(
   const avisLus = nouveauxAvis(admin, link, depuis);
   const [avis, toValidate, deadlines, documents, actions] = await Promise.all([
     avisLus,
-    toValidateSection(admin, link),
+    toValidateSection(admin, link, now),
     avisLus.then((a) => deadlinesSection(admin, today, now, link, a.finProche.projets)),
     documentsSection(admin, link),
     actionsSection(admin, today, link),
@@ -705,15 +778,15 @@ export async function buildDigest(
     courrier: toValidate.counts.courrier,
     followUps: toValidate.counts.followUps,
     devisARelancer: toValidate.counts.devisARelancer,
+    rappelsDevis: toValidate.counts.rappelsDevis,
     deadlines: deadlines.count,
     documents: documents.count,
     actions: actions.count,
   };
   const collecte = avis.nombres.collecte;
-  const etatSection = collecte === "arretee" ? sectionCollecteArretee(link) : sectionCollecteManquee(collecte, link);
-  // « Dont notés 4 ou 5 » est une partie des nouveaux avis : il ne fait pas, seul, un récapitulatif. Une collecte en erreur ou
-  // pas encore faite, si : le patron doit le savoir.
-  const isEmpty = Object.entries(counts).every(([k, n]) => k === "forts" || n === 0) && (collecte === "faite" || collecte === "arretee");
+  const panne = collecte === "pas_encore" ? await panneDuMatin(admin, avis.nombres.derniereCollecte, now) : null;
+  const etatSection = collecte === "arretee" ? sectionCollecteArretee(link) : sectionCollecteManquee(collecte, link, panne);
+  const isEmpty = recapVide(counts, collecte);
   // Collecte pas faite et aucun nouvel avis : sa rubrique suffit (pas de « Aucun nouvel avis », qui ferait croire à une
   // collecte) ; pas terminée : ce qui est déjà arrivé est dit, même rien.
   const enCours = collecte === "en_cours" || collecte === null;

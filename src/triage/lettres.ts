@@ -83,6 +83,8 @@ export type Reprise = { id: string; updatedAt: string };
  *   l'annulation en mémoire) à la date de modification exacte de la reprise ; sans elle (fiche, registre), les lettres que la
  *   décision d'avant avait mises de côté (candidates), remises en préparation juste après le geste et rien depuis.
  * Jamais une lettre partie, réservée pour l'envoi (« Envoi en cours »), d'une autre entreprise, ou d'une offre.
+ * restees : les lettres de ce « Garder » (écrites par sa rédaction, ou reprises par lui) qui restent parce qu'elles ont bougé
+ * depuis : parties ou réservées pour l'envoi (parties), relues ou corrigées (corrigees) ; l'écran le dit après « Annuler ».
  */
 export function lettresDuGarder(
   lettres: readonly LettreLue[],
@@ -93,29 +95,53 @@ export function lettresDuGarder(
     repris,
     candidates,
   }: { issues: ReadonlySet<string>; garderPour?: readonly string[]; repris?: readonly Reprise[]; candidates?: ReadonlySet<string> },
-): { aSupprimer: LettreLue[]; aRemettreDeCote: LettreLue[] } {
+): { aSupprimer: LettreLue[]; aRemettreDeCote: LettreLue[]; restees: LettresRestees } {
   const aSupprimer: LettreLue[] = [];
   const aRemettreDeCote: LettreLue[] = [];
+  const restees: LettresRestees = { corrigees: [], parties: [] };
+  const reste = (l: LettreLue) => (l.sent_at !== null || l.send_error !== null || l.status === "envoye" ? restees.parties : restees.corrigees).push(l.id);
   for (const l of lettres) {
     const g = gardees.find((x) => x.companyId === l.company_id);
-    if (!g || garderPour.includes(l.company_id)) continue;
-    if (l.kind !== "prise_de_contact" || l.sent_at !== null || l.send_error !== null || (l.status !== "brouillon" && l.status !== "pret")) continue;
+    if (!g || garderPour.includes(l.company_id) || l.kind !== "prise_de_contact") continue;
     const depuis = Date.parse(g.depuis);
     const cree = Date.parse(l.created_at);
     const modifie = Date.parse(l.updated_at);
+    const intacte = l.sent_at === null && l.send_error === null && (l.status === "brouillon" || l.status === "pret");
     if (cree >= depuis) {
-      if (modifie === cree && issues.has(l.id)) aSupprimer.push(l);
+      if (!issues.has(l.id)) continue;
+      if (intacte && modifie === cree) aSupprimer.push(l);
+      // Écrite par ce « Garder », puis relue, corrigée, réservée ou partie : elle reste, et l'écran le dit.
+      else if (l.status !== "ignore") reste(l);
       continue;
     }
-    if (l.status !== "brouillon") continue;
     if (repris) {
       const r = repris.find((x) => x.id === l.id);
-      if (r && Date.parse(r.updatedAt) === modifie) aRemettreDeCote.push(l);
-    } else if (candidates?.has(l.id) && modifie >= depuis && modifie - depuis <= FENETRE_REPRISE_MS) {
+      if (!r) continue;
+      if (intacte && l.status === "brouillon" && Date.parse(r.updatedAt) === modifie) aRemettreDeCote.push(l);
+      // Reprise par ce « Garder », puis retouchée ou partie : elle reste.
+      else if (l.status !== "ignore") reste(l);
+    } else if (intacte && l.status === "brouillon" && candidates?.has(l.id) && modifie >= depuis && modifie - depuis <= FENETRE_REPRISE_MS) {
       aRemettreDeCote.push(l);
     }
   }
-  return { aSupprimer, aRemettreDeCote };
+  return { aSupprimer, aRemettreDeCote, restees };
+}
+
+/** Les lettres d'un « Garder » annulé qui restent (identifiants) : parties ou réservées, relues ou corrigées. */
+export type LettresRestees = { corrigees: string[]; parties: string[] };
+
+/**
+ * Ce que dit l'écran des lettres restées après « Annuler » (module pur) : « ; la lettre que vous avez corrigée reste sur sa
+ * page. », « ; la lettre déjà partie reste. » (au pluriel pour plusieurs), à ajouter à la phrase de l'annulation ; « . » sinon.
+ */
+export function finDesLettresRestees(r: LettresRestees | null | undefined): string {
+  const corrigees = new Set(r?.corrigees ?? []).size;
+  const parties = new Set(r?.parties ?? []).size;
+  const mots = [
+    corrigees === 1 ? "la lettre que vous avez corrigée reste sur sa page" : corrigees > 1 ? "les lettres que vous avez corrigées restent sur leur page" : null,
+    parties === 1 ? "la lettre déjà partie reste" : parties > 1 ? "les lettres déjà parties restent" : null,
+  ].filter(Boolean);
+  return mots.length > 0 ? ` ; ${mots.join(" ; ")}.` : ".";
 }
 
 /** Le premier « Garder » d'une chaîne (« Changer ») recule au plus de ce délai avant le geste annulé. */

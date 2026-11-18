@@ -228,33 +228,40 @@ export default async function ChantierPage({ params, searchParams }: Params) {
   const echouees = redactions === "illisible" ? new Set<string>() : redactions.echouees;
   const reecritures = redactions === "illisible" ? new Set<string>() : redactions.reecritures;
   if (!fiche) notFound();
-  // Les lettres réécrites au « Garder » (lireReecritureDeLaLettre du développeur), pour le dire une fois.
-  const reecrites = new Map<string, { le: string; texte: string }>();
-  await Promise.all(
-    fiche.brouillons
-      .filter((b) => b.kind === "prise_de_contact" && (b.status === "brouillon" || b.status === "pret"))
-      .map(async (b) => {
-        const r = await lireReecritureDeLaLettre(b.id).catch(() => null);
-        if (r && "le" in r) reecrites.set(b.id, { le: r.le, texte: r.texte });
-      }),
-  );
-
-  // Les lettres signées sans devis : leur début des travaux (lireDebutDeLEnvoi), posé dans « Sa réponse ».
-  const debuts = new Map<string, DebutVu>();
-  await Promise.all(
-    fiche.brouillons
-      .filter((b) => b.kind === "prise_de_contact" && porteLeDebutDesTravaux(b))
-      .map(async (b) => {
-        const vu = await lireDebutDeLEnvoi(supabase, b.id, todayZurich()).catch(() => null);
-        if (vu) debuts.set(b.id, vu);
-      }),
-  );
-
   const ligne = lu?.ligne ?? null;
   // La décision que la page montre : celle de l'entreprise choisie (lectures.ts), sinon, en « Toutes », celle tirée de
   // decisions[] de la ligne (revenu compris) ; plus l'ancien résumé project_triage, qui faisait paraître « pas trié » un
   // chantier écarté par une seule entreprise.
   const decisionVue = choix ? fiche.decision : decisionDuChantier(ligne);
+  // Trois lectures qui ne dépendent que de la fiche et de la ligne lues, en même temps (avant : l'une après l'autre) : les
+  // lettres réécrites au « Garder » (lireReecritureDeLaLettre), pour le dire une fois ; les lettres signées sans devis, leur
+  // début des travaux (lireDebutDeLEnvoi), posé dans « Sa réponse » ; ce qu'un « Remettre à trier » ferait (lireReprises).
+  const reecrites = new Map<string, { le: string; texte: string }>();
+  const debuts = new Map<string, DebutVu>();
+  const [, , lectureReprise] = await Promise.all([
+    Promise.all(
+      fiche.brouillons
+        .filter((b) => b.kind === "prise_de_contact" && (b.status === "brouillon" || b.status === "pret"))
+        .map(async (b) => {
+          const r = await lireReecritureDeLaLettre(b.id).catch(() => null);
+          if (r && "le" in r) reecrites.set(b.id, { le: r.le, texte: r.texte });
+        }),
+    ),
+    Promise.all(
+      fiche.brouillons
+        .filter((b) => b.kind === "prise_de_contact" && porteLeDebutDesTravaux(b))
+        .map(async (b) => {
+          const vu = await lireDebutDeLEnvoi(supabase, b.id, todayZurich()).catch(() => null);
+          if (vu) debuts.set(b.id, vu);
+        }),
+    ),
+    decisionVue
+      ? lireReprises(supabase, [id], choix?.id ?? null).catch((error: unknown) => {
+          console.error("Chantier : lecture de la remise à trier", { projectId: id, erreur: (error as Error).message });
+          return "illisible" as const;
+        })
+      : null,
+  ]);
   const parEntreprise = choix ? [] : decisionsParEntreprise(ligne);
   const jour = lu?.jour ?? fiche.jour;
   const { projet } = fiche;
@@ -302,12 +309,6 @@ export default async function ChantierPage({ params, searchParams }: Params) {
   const enRedaction = ligne?.etape === "garde" && !ligne.lettre && ligne.entreprises.some((c) => redigees.has(c));
   // « Remettre à trier » : proposé seulement si le serveur le juge possible (une décision du Tri, rien de parti ni d'engagé).
   // Une lecture manquée se dit à l'écran (carte « Décision ») : le bouton ne disparaît jamais en silence.
-  const lectureReprise = decisionVue
-    ? await lireReprises(supabase, [id], choix?.id ?? null).catch((error: unknown) => {
-        console.error("Chantier : lecture de la remise à trier", { projectId: id, erreur: (error as Error).message });
-        return "illisible" as const;
-      })
-    : null;
   const bilan = lectureReprise && lectureReprise !== "illisible" ? (lectureReprise.get(id) ?? null) : null;
   const aReprendre: Reprise | null = bilan?.ok ? repriseDe(bilan) : null;
   const refusReprise =

@@ -184,6 +184,11 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
   // Avec un filtre, les nombres sans filtre en plus (« 418 avis sous la note 3 ne sont pas affichés »).
   // « Toutes » : Nouveau entreprise par entreprise (une lecture des nombres par entreprise, en parallèle de la page).
   const parEntreprisePromesse = !idChoisi && surNouveau ? lireNouveauParEntreprise(supabase, actives.map((e) => e.id)) : Promise.resolve([]);
+  // Lot 5 : l'étape Devis est l'écran des devis, rangés par état, d'une seule lecture (listes et nombres ensemble). Lancée en même
+  // temps que les listes (elle ne dépend que de l'entreprise montrée), attendue plus bas ; une panne lève comme avant, à l'endroit
+  // où elle est attendue (le .catch vide ne sert qu'à ne pas la signaler deux fois si la page s'arrête avant).
+  const devisPromesse = !autre && etape === "devis" ? lireLesDevisParEtat(supabase, { companyId: idChoisi }) : Promise.resolve(null);
+  devisPromesse.catch(() => undefined);
   const lirePageEtapes = async (): Promise<{ page: PageChantiers; sansFiltre: ChiffresDuJour | null; nouveauSuite?: boolean; nouveauSuiteCle?: string | null }> => {
     const [nouveau, sansFiltre, ...suivantes] = await Promise.all([
       lirePage(supabase, { entreprises: entreprisesLues, liste: "nouveau", limite: Math.min(n, NOUVEAU_MAX), apres: depart, apresCle, noteMin }),
@@ -210,8 +215,7 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
   if ("echec" in luBrut && luBrut.cleRefusee && !autre) redirect(lienNouveauBrut({ note: noteMin }, lien));
   const lu = "echec" in luBrut ? null : luBrut;
   const parEntreprise = await parEntreprisePromesse;
-  // Lot 5 : l'étape Devis est l'écran des devis, rangés par état, d'une seule lecture (listes et nombres ensemble).
-  const devisParEtat = !autre && etape === "devis" ? await lireLesDevisParEtat(supabase, { companyId: idChoisi }) : null;
+  const devisParEtat = await devisPromesse;
   const page: PageChantiers | null = lu?.page ?? null;
   if (!page) {
     return (
@@ -238,10 +242,13 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
   const contactes = (autre ? (enRoute?.contacte ?? []) : rangerChantiers(page).parEtape.contacte).flatMap((l) => (l.projectId ? [l.projectId] : []));
   const dejaEcrit = page.lignes.flatMap((l) => (l.projectId && l.entreprisesChantier.some((e) => e.nonCochee === "deja_envoye") ? [l.projectId] : []));
   const aLire = [...new Set([...contactes, ...dejaEcrit])];
-  const suspens = aLire.length > 0 ? await lireEnvoisEnSuspens(supabase, aLire, idChoisi) : { parChantier: {}, parEntreprise: {} };
+  // Gardé : l'entreprise de la lettre de chaque ligne, pour que la bannière des coordonnées nomme la bonne fiche (B4). Les deux
+  // lectures ne dépendent que de la page lue : en même temps.
+  const [suspens, entreprisesDesLettres] = await Promise.all([
+    aLire.length > 0 ? lireEnvoisEnSuspens(supabase, aLire, idChoisi) : { parChantier: {}, parEntreprise: {} },
+    autre && !enRoute ? {} : lireEntreprisesDesLettres(supabase, (enRoute ?? rangerChantiers(page).parEtape).garde),
+  ]);
   const envois = suspens.parChantier;
-  // Gardé : l'entreprise de la lettre de chaque ligne, pour que la bannière des coordonnées nomme la bonne fiche (B4).
-  const entreprisesDesLettres = autre && !enRoute ? {} : await lireEntreprisesDesLettres(supabase, (enRoute ?? rangerChantiers(page).parEtape).garde);
   // Écartés : les écarts en bloc encore en place (lot 13, étape 2), chacun avec « Annuler ». Une lecture manquée se dit.
   const ecartsEnBloc =
     autre === "ecarte"

@@ -86,6 +86,11 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
   const stored = readPositions(q.positions);
   const ids = [...new Set(stored.flatMap((p) => (p.matched_item_id && UUID_RE.test(p.matched_item_id) ? [p.matched_item_id] : [])))];
   const { supabase, user } = await requireUser();
+  // Lancés tout de suite, en même temps que les lectures ci-dessous (ils ne dépendent que du devis lu) : les deux derniers
+  // envois du journal (« corrigé » se dit d'après le contenu parti, renvoi-corrige.ts) et le rappel d'un mois après « Ne pas
+  // relancer » (la règle de la base, day_gestures, et « Le laisser », src/quotes/rappel.ts). Attendus plus bas, où ils servent.
+  const envoisLus = q.sent_at ? derniersEnvois(supabase, q.id) : Promise.resolve(null);
+  const rappelLance = q.sent_at ? lireLeRappel(supabase, { id: q.id, company_id: q.company_id }, todayZurich()) : Promise.resolve(null);
   // Lus après le contrôle d'accès (le devis a été lu par la session) : réglage d'envoi sans mot de passe, envoi en suspens.
   const [prix, mail, enSuspens, { data: messages }, { data: relances }, { data: signature }, { data: reponses }, { data: autres }, journal, suivi, { data: original }, { data: preuves }, sansPrix, admin] = await Promise.all([
     prixDesArticles(q.company_id, ids),
@@ -120,9 +125,10 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
   // La signature d'avance du patron figée avec l'envoi que le client a signé (clé de service, après le contrôle d'accès : le
   // devis a été lu par la session), comme l'ancienne page ; un renvoi après l'acceptation n'en montre aucune.
   const preuve = q.accepted_at ? (preuves ?? []).find((p) => p.quote_version === q.accepted_version) : undefined;
-  const signatureDAvance = preuve?.accept_token_hash ? await readSentPresign(createAdminClient(), q.id, preuve.accept_token_hash) : null;
-  // Les deux derniers envois du journal : « corrigé » se dit d'après le contenu parti, pas d'après le numéro (renvoi-corrige.ts).
-  const envois = q.sent_at ? await derniersEnvois(supabase, q.id) : null;
+  const [signatureDAvance, envois] = await Promise.all([
+    preuve?.accept_token_hash ? readSentPresign(createAdminClient(), q.id, preuve.accept_token_hash) : null,
+    envoisLus,
+  ]);
   const perime = q.status === "processing" && estPerime(q.updated_at);
   const montants = isAcceptedVersion(q) ? quoteAmounts(q) : null;
   const projet = Array.isArray(q.projects) ? q.projects[0] : q.projects;
@@ -130,8 +136,8 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
 
   // La question du client qui attend (src/quotes/question-attente.ts : une seule règle, une seule phrase, celles des listes).
   const questionAttente = questionQuiAttend(messages);
-  // Le rappel d'un mois après « Ne pas relancer » (la règle de la base, day_gestures) et « Le laisser » (src/quotes/rappel.ts).
-  const rappelLu = q.sent_at ? await lireLeRappel(supabase, { id: q.id, company_id: q.company_id }, todayZurich()) : null;
+  // Le rappel d'un mois après « Ne pas relancer » (lancé plus haut, avec les autres lectures).
+  const rappelLu = await rappelLance;
   const clientDuRappel = clientLabel(q);
 
   const devis: DevisServeur = {
