@@ -425,8 +425,8 @@ Ce qui change pour l'équipe dès le déploiement :
 10. Les contrôles des dernières migrations (`recapitulatif-base-v4.md`, notes `20261117400000`, `430000`, `460000`, `510000`) :
 
     ```sql
-    -- 20261117400000 : la même version majeure de Postgres que la base locale (17.11 en local le 17.11.2026 ;
-    -- la fiche du projet en ligne disait 17.11.0.003). Une autre version : la garde de la migration peut l'arrêter (sans danger) ;
+    -- 20261117400000 : la même version majeure de Postgres que la base locale (17.11 en local ; la fiche du projet
+    -- en ligne, relue le 18.11.2026, dit 17.11.0.003). La version de PostgREST ne se lit pas ici : G point 19. Une autre version : la garde de la migration peut l'arrêter (sans danger) ;
     -- il faudrait la régénérer sur une copie de la même version.
     show server_version;
     -- 20261117430000 : aucun dossier de plans partagé par deux devis → 0 ligne (sinon la migration s'arrête : ne rien appliquer)
