@@ -1,27 +1,27 @@
--- Vitesse du rail des chantiers (20261118100000) : les mêmes lignes, plus vite. Rien ne change à l'écran ; aucune donnée
--- touchée. Deux fonctions sont redéfinies à partir de leur définition de 20261117550000 : public.chantiers_rail_partiel
--- (que lisent chantiers_page, chantiers_chiffres, chantiers_rail et tour_du_jour) et public.day_gestures (que lit aussi
--- day_counts, à chaque page).
+-- Défaire la migration 20261117555000_vitesse_du_rail, en une seule transaction : chantiers_rail_partiel et day_gestures
+-- reprennent leur définition de 20261117550000 (les mêmes lignes, plus lentement), puis la migration quitte
+-- supabase_migrations.schema_migrations. Rien n'est perdu : aucune donnée n'a été touchée.
 --
--- 1. La note de chaque paire de Nouveau est jointe une seule fois, par une table de hachage (file_note), avant le choix
---    d'entreprises, et seulement pour les entreprises choisies. Avant, la jointure se faisait dans cles, sous le filtre
---    d'entreprise : pour une entreprise choisie, le planificateur, qui croyait n'avoir qu'une dizaine de lignes de chaque
---    côté, faisait une boucle (2 000 lignes × 9 000 notes, 18 millions de comparaisons sur une copie au volume de la
---    production). Mesuré sur cette copie (médiane de 11 passes, rôle authenticated) : chantiers_chiffres d'une entreprise
---    776 → 224 ms, la première page de Nouveau d'une entreprise 1 144 → 599 ms, le tour d'une entreprise 1 085 → 360 ms.
--- 2. Pour quelques chantiers (un chantier, la liste d'une commune, les lignes du tour), l'état des seules lettres de ces
---    chantiers (draft_readiness lettre par lettre), au lieu de celui de toutes les lettres filtré ensuite. Mesuré : la page
---    d'un chantier 117 → 22 ms ; le tour de toutes les entreprises 591 → 409 ms.
--- 3. day_gestures : « l'offre gardée » ne regarde que les chantiers gardés à l'ancien Tri (project_triage) ; l'état des
---    lettres (draft_readiness) n'est plus lu pour toutes les lettres mais pour les seules lettres de ces chantiers. Avec les
---    2 lignes « garder » de la production : day_gestures 98 → 3 ms, day_counts 587 → 489 ms.
+-- Ordre : après toute migration plus récente défaite (les suivantes de la v4, puis le ménage 20261117560000, se défont
+-- d'abord), puis 20261117550000.
 --
--- Preuve que rien ne change : sur une copie variée (toutes les étapes, décisions, lettres parties, offres déposées,
--- messages communs, relances, deux lignes de l'ancien résumé du Tri), les sorties de chantiers_rail, chantiers_page
--- (toutes les listes, pages, un chantier, plusieurs, une commune), chantiers_chiffres, tour_du_jour, day_counts,
--- day_gestures et lettres_et_offres, pour toutes les entreprises, chacune, deux, cinq, une inconnue, par l'équipe et par la
--- clé de service, sont identiques octet pour octet, ordre compris. Essai : supabase/tests/vitesse_du_rail.sql.
--- Défaire : docs/defaire/20261118100000_vitesse_du_rail.sql.
+--   en ligne : psql "<chaîne de connexion de la base>" -v ON_ERROR_STOP=1 -f docs/defaire/20261117555000_vitesse_du_rail.sql
+--   en local : docker exec -i supabase_db_yzox-command psql -U postgres -v ON_ERROR_STOP=1 < docs/defaire/20261117555000_vitesse_du_rail.sql
+--
+-- Aucune méta-commande psql. Une erreur annule tout ; passé une seconde fois, il s'arrête sans rien changer.
+
+begin;
+
+do $$
+begin
+  if exists (select 1 from supabase_migrations.schema_migrations where version > '20261117555000') then
+    raise exception 'une migration plus récente que 20261117555000 est en place : défaites-la d''abord';
+  end if;
+  if not exists (select 1 from supabase_migrations.schema_migrations where version = '20261117555000') then
+    raise exception '20261117555000 n''est pas en place : rien à défaire';
+  end if;
+end;
+$$;
 
 CREATE OR REPLACE FUNCTION public.chantiers_rail_partiel(p_companies uuid[], p_projets uuid[], p_groupe uuid, p_avances boolean, p_depuis timestamp with time zone DEFAULT NULL::timestamp with time zone)
  RETURNS TABLE(cle text, project_id uuid, quote_id uuid, etape text, hors_rail text, rang integer, sous_etat text, blocage text, company_ids uuid[], sorte text, canton text, commune text, titre text, architecte text, client text, echeance_type text, echeance_on date, echeance_at timestamp with time zone, inquiry_end date, offer_deadline timestamp with time zone, questions_on date, relance_on date, sent_via text, entre_le timestamp with time zone, trous integer, prix_manquants integer, liasse_regle text, tri text, a_rendre boolean, a_relire boolean, questions_a_envoyer boolean, en_attente_infos boolean, devis_a_envoyer boolean, devis_a_completer boolean, relance_a_faire boolean, listes text[], offre_gardee boolean, delai_offre_jour date, delai_offre_heure text, prochain_delai text, taille text, devis_numero text, devis_statut text, devis_ht numeric, devis_ttc numeric, devis_prix_manquants integer, lettre_id uuid, lettre_sorte text, manque_destinataire boolean, manque_fiche integer, manque_texte integer, message_client boolean, messages_clients integer, message_client_depuis timestamp with time zone, message_client_devis uuid, encore_a_trier boolean, encore_a_trier_pour uuid[], note_tri integer, fin_proche boolean, nouveau_du_matin boolean)
@@ -81,15 +81,6 @@ begin
     select n.project_id, n.company_id, n.note
     from public.notes_par_entreprise n
     where n.project_id = any (array(select distinct f.project_id from file f))
-      -- 20261118100000 : seulement les entreprises choisies (cles ne garde que leurs paires).
-      and (p_companies is null or n.company_id = any (p_companies))
-  ),
-  -- 20261118100000 : chaque paire de la file avec sa note, jointe une fois par hachage (avant, la jointure dans cles, sous un
-  -- filtre d'entreprise, était faite en boucle : 2 000 × 9 000 comparaisons pour une entreprise).
-  file_note as materialized (
-    select f.project_id, f.company_id, f.revenu, f.entre_le, nt.note
-    from file f
-    left join notes nt on nt.project_id = f.project_id and nt.company_id = f.company_id
   ),
   -- Délai fermé ces 7 derniers jours : un appel d'offres dès son heure limite passée (ce matin compris), une enquête le
   -- lendemain de sa fin suivie (rail_fin_suivie).
@@ -131,14 +122,8 @@ begin
   reservees as materialized (
     select f.draft_id, f.quote_id from public.follow_ups f where f.status = 'envoye' and f.send_error = 'Envoi en cours'
   ),
-  -- 20261118100000 : pour quelques chantiers (v_projets), l'état des seules lettres de ces chantiers (draft_readiness par
-  -- lettre), et non de toutes les lettres filtrées ensuite.
   readiness as materialized (
-    select * from public.draft_readiness(v_jour) r where v_projets is null
-    union all
-    select r.* from public.offer_drafts od
-    cross join lateral public.draft_readiness(v_jour, od.id) r
-    where v_projets is not null and od.project_id = any (v_projets)
+    select * from public.draft_readiness(v_jour) r where v_projets is null or r.project_id = any (v_projets)
   ),
   -- Tours de questions des appels d'offres suivis : simap (raw.detail.dates.qnas[].date) et fiche du dossier lu par l'IA
   -- (key_dates dont le libellé parle de questions). prochain : le premier à partir d'aujourd'hui ; passees : des dates sont
@@ -177,10 +162,8 @@ begin
       null::date as relance_on, null::text as sent_via, 0 as trous, 0 as prix_manquants,
       false as relire, false as questions, false as attente, false as a_envoyer, false as a_completer, false as relance,
       -- Lettre ou offre ouvrable (brouillon ou message commun pas parti) et ce qui lui manque.
-      null::uuid as objet_id, null::text as objet_sorte, false as m_dest, 0 as m_fiche,
-      -- 20261118100000 : la note de la paire, jointe une fois dans file_note.
-      f.note
-    from file_note f
+      null::uuid as objet_id, null::text as objet_sorte, false as m_dest, 0 as m_fiche
+    from file f
 
     union all
     -- Décisions du Tri hors de la file, une paire par entreprise (decisions) : gardé, écarté, reporté, mis de côté.
@@ -207,7 +190,7 @@ begin
                           and pc.status in ('preparation', 'pret', 'a_imprimer', 'erreur') and d.company_id = any (pc.company_ids))
         then 'lettre_a_preparer' end,
       d.decided_at,
-      null, null, 0, 0, false, false, false, false, false, false, null, null, false, 0, null::integer
+      null, null, 0, 0, false, false, false, false, false, false, null, null, false, 0
     from decisions d
     cross join lateral (select d.company_id) as x(cid)
     -- 20261116140000 : la décision « garder » ne compte plus dès que l'entreprise a un envoi confirmé ou une offre déposée
@@ -242,7 +225,7 @@ begin
       not r.letter_ready and r.window_closed_on is null and od.outcome is distinct from 'pas_joint',
       false, false,
       od.kind = 'prise_de_contact' and od.outcome = 'pas_joint' and (od.next_action_on is null or od.next_action_on <= v_jour),
-      r.draft_id, r.kind, r.kind = 'prise_de_contact' and r.missing_recipient, r.fiche_manques, null::integer
+      r.draft_id, r.kind, r.kind = 'prise_de_contact' and r.missing_recipient, r.fiche_manques
     from readiness r
     join public.offer_drafts od on od.id = r.draft_id
     left join questions q on q.project_id = r.project_id
@@ -281,7 +264,7 @@ begin
       false, false, false,
       case when pc.status in ('preparation', 'pret', 'a_imprimer', 'erreur') then pc.id end,
       case when pc.status in ('preparation', 'pret', 'a_imprimer', 'erreur') then 'message_commun' end,
-      pc.status in ('pret', 'a_imprimer') and not m.joignable, 0, null::integer
+      pc.status in ('pret', 'a_imprimer') and not m.joignable, 0
     from public.project_contacts pc
     cross join lateral unnest(pc.company_ids) as x(cid)
     cross join lateral (
@@ -344,7 +327,7 @@ begin
         else coalesce(d.sent_at, d.updated_at)
       end,
       s.relance_on, coalesce(pc.sent_via, d.sent_via), 0, 0,
-      false, false, false, false, false, s.relance, null, null, false, 0, null::integer
+      false, false, false, false, false, s.relance, null, null, false, 0
     from public.offer_drafts d
     left join public.project_contacts pc on pc.id = d.contact_id
     left join lateral (
@@ -393,7 +376,7 @@ begin
       d.depose_par, 0, 0,
       false, false, false, false, false,
       (d.outcome is null or d.outcome not in ('gagne', 'perdu')) and d.next_action_on <= v_jour,
-      null, null, false, 0, null::integer
+      null, null, false, 0
     from public.offer_drafts d
     where d.depose_le is not null
       and (v_projets is null or d.project_id = any (v_projets))
@@ -403,7 +386,7 @@ begin
     -- chantier reste donc Gardé (sous-état envoi_en_cours, la lettre à ouvrir), même sans décision du Tri. Il n'est plus
     -- dans la file : ni Nouveau, ni visé par le geste en bloc.
     select d.project_id, null, d.company_id, 2, null, 0, 2, 'envoi_en_cours', null, d.updated_at, null, null, 0, 0,
-      false, false, false, false, false, false, d.id, d.kind, false, 0, null::integer
+      false, false, false, false, false, false, d.id, d.kind, false, 0
     from public.offer_drafts d
     where d.status = 'envoye' and d.send_error is not distinct from 'Envoi en cours'
       and (v_projets is null or d.project_id = any (v_projets))
@@ -411,7 +394,7 @@ begin
     union all
     -- Brouillons écartés : hors du rail, seulement s'il n'y a rien d'autre.
     select d.project_id, null, d.company_id, 0, 'ecarte', 10, 0, 'ecarte', null, d.updated_at, null, null, 0, 0,
-      false, false, false, false, false, false, null, null, false, 0, null::integer
+      false, false, false, false, false, false, null, null, false, 0
     from public.offer_drafts d
     where d.status = 'ignore'
       and (v_projets is null or d.project_id = any (v_projets))
@@ -463,7 +446,7 @@ begin
       false, false, false,
       g.ouvert_non_envoye and g.prix_manquants = 0,
       g.ouvert_non_envoye and g.prix_manquants > 0,
-      g.relance, null, null, false, 0, null::integer
+      g.relance, null, null, false, 0
     from public.quotes q
     cross join lateral (
       select
@@ -507,7 +490,7 @@ begin
     -- chantier.
     select f.id, null, x.cid, 0, 'clos', 7, 0, 'clos', null,
       case when p.kind = 'appel_offres' then p.offer_deadline else f.fin::timestamp at time zone 'Europe/Zurich' end,
-      null, null, 0, 0, false, false, false, false, false, false, null, null, false, 0, null::integer
+      null, null, 0, 0, false, false, false, false, false, false, null, null, false, 0
     from fermes f
     join public.projects p on p.id = f.id
     cross join actives x(cid)
@@ -525,8 +508,10 @@ begin
       case when pa.project_id is not null then 'p:' || pa.project_id
         else 'q:' || coalesce((select q.group_id from public.quotes q where q.id = pa.quote_id), pa.quote_id) end as cle,
       pa.*,
-      pa.company_id is null or exists (select 1 from actives a where a.id = pa.company_id) as actif
+      pa.company_id is null or exists (select 1 from actives a where a.id = pa.company_id) as actif,
+      nt.note
     from paires pa
+    left join notes nt on pa.rang = 1 and nt.project_id = pa.project_id and nt.company_id = pa.company_id
     -- Une paire sans entreprise (décision d'un chantier qui n'est plus pertinent) n'est vue qu'avec toutes les entreprises.
     where p_companies is null or pa.company_id = any (p_companies)
   ),
@@ -929,13 +914,8 @@ AS $function$
     where (d.status = 'envoye' or d.depose_le is not null) and not d.group_member
   ),
   -- Brouillons qui peuvent partir : leur projet est déjà dans « Relisez N brouillons prêts à partir ».
-  -- 20261118100000 : seulement les lettres des chantiers gardés à l'ancien Tri (les seuls que kept regarde).
   ready as materialized (
-    select distinct r.project_id
-    from public.offer_drafts od
-    cross join lateral public.draft_readiness(p_today, od.id) r
-    where r.sendable
-      and od.project_id in (select t.project_id from public.project_triage t where t.decision = 'garder')
+    select distinct r.project_id from public.draft_readiness(p_today) r where r.sendable
   ),
   -- Appels d'offres gardés au Tri dont l'offre n'est pas partie, délai à venir (même règle que « Appels d'offres retenus »
   -- du Tri, src/app/(app)/tri/load.ts), sans devis sur plans envoyé pour ce projet ni brouillon qui peut partir.
@@ -1017,3 +997,7 @@ AS $function$
   from lignes l
   where p_company is null or p_company = any (l.company_ids);
 $function$;
+
+delete from supabase_migrations.schema_migrations where version = '20261117555000';
+
+commit;

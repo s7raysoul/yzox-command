@@ -1,4 +1,4 @@
--- Essais de la migration 20261118100000 (« Vitesse du rail ») sur la base locale, sans rien y laisser : tout tourne dans une
+-- Essais de la migration 20261117555000 (« Vitesse du rail ») sur la base locale, sans rien y laisser : tout tourne dans une
 -- transaction annulée, sans aucune ligne factice. On compare des lectures entre elles sur les vraies lignes, jamais à une
 -- valeur fixe :
 --   1. la fonction garde sa signature, ses droits et ses réglages ;
