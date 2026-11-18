@@ -79,12 +79,14 @@ Crée un dépôt **privé** vide sur GitHub, par exemple `yzox-command`, et donn
 
 ## Ensuite, chaque matin
 
-- **5h UTC** (6h en hiver, 7h en été) : une collecte par source, chacune suivie de l'analyse des nouveaux projets (fonction `daily`) ; à la fin, s'il y a de nouveaux projets pertinents, une alerte sur les appareils abonnés : la première chose à faire du plan du jour (« Répondez à votre client », « Triez les 20 chantiers du jour »…), qui ouvre l'**accueil**.
-- **45 minutes plus tard** : brouillons des projets très pertinents, prêts dans **À valider** (fonction `daily-drafts`).
-- **6h15 UTC** : relances des envois sans réponse et des permis délivrés (Vaud), à valider dans **À valider** (fonction `daily-followups`).
-- **6h30 UTC** : e-mails des architectes qui manquent aux prises de contact à valider, cherchés sur le web (fonction `daily-architects`).
-- **6h45 UTC** : récapitulatif du matin envoyé à l'équipe, s'il est activé dans **Paramètres** et s'il y a quelque chose à signaler (fonction `daily-digest`).
-- Les boutons « Lancer la collecte » (Paramètres), « Préparer les brouillons », « Préparer avec l'IA » et le dépôt de dossier lancent des **tâches de fond** (15 minutes au maximum), suivies dans la page.
+Depuis la v4.0 (voir sa section ci-dessous ; jusque-là, la v3.5.1 prépare encore des brouillons à 5h45 UTC, fonction `daily-drafts`) :
+
+- **5h UTC** (6h en hiver, 7h en été) : une collecte par source, chacune suivie de l'analyse des nouveaux projets (fonction `daily`), **si l'interrupteur « Collecte automatique chaque matin » des Réglages est allumé** (coupé, la tâche ne collecte rien et le dit) ; à la fin, s'il y a quelque chose à faire, une alerte sur les appareils abonnés, qui ouvre **Aujourd'hui**.
+- Plus de brouillons préparés seuls : une lettre se prépare quand on garde un chantier pour une entreprise.
+- **6h15 UTC** : relances des envois sans réponse et des permis délivrés (Vaud), à valider, jamais envoyées seules, même collecte arrêtée (fonction `daily-followups`) ; elle rattrape aussi l'alerte d'une collecte du matin arrêtée en route.
+- **6h30 UTC** : e-mails des architectes qui manquent aux prises de contact à valider, cherchés sur le web (fonction `daily-architects`), si la collecte du matin est allumée.
+- **6h45 UTC** : récapitulatif du matin envoyé à l'équipe, s'il est activé dans **Réglages** et s'il y a quelque chose à signaler (fonction `daily-digest`) ; collecte arrêtée, il ne parle que des rappels.
+- Les boutons « Lancer la collecte » (Réglages), « Préparer avec l'IA » et le dépôt de dossier lancent des **tâches de fond** (15 minutes au maximum), suivies dans la page.
 
 ## Mettre à jour un site déjà en ligne
 
@@ -196,3 +198,880 @@ Ce qui change pour l'équipe dès le déploiement :
 - **aucun e-mail d'essai** sans le patron : l'envoi se vérifie au premier envoi réel qu'il valide, ou par un essai qu'il demande.
 
 **Défaire** : Netlify, **Deploys**, le dernier déploiement de la v3.5 (07.11.2026), **Publish deploy**. Rien à défaire dans la base. Le numéro de build de `/login` redevient celui noté à l'étape 1. Attention : après ce retour en arrière, `main` contient toujours le correctif, et la prochaine publication de `main` le remettrait en ligne ; si le correctif lui-même est en cause, il faut d'abord le corriger ou l'annuler dans `main` (et vérifier dans Netlify que la publication automatique n'est pas restée bloquée sur l'ancien déploiement).
+
+### Mise à jour v4.0 « Erigo » (pas encore en ligne)
+
+**Rien de cette section n'est lancé sans le « mets en ligne » du patron.** Écrite le 17.11.2026, mise à jour le 18.11.2026 d'après `refonte-v4` (**`1196d075`** ; 2 060 tests réussis, 0 échec, 4 ignorés ; construction réussie ; suite SQL : 88 fichiers sur 88 sur la base locale à 109 migrations), les vérifications faites sur des copies jetables de la base locale (`Yzox-Command-maquettes/deploiement-notes/verifications-avant-mise-en-ligne.md`), les notes de mise en ligne de chaque migration, `recapitulatif-base-v4.md`, les notes des lots (`lot-5-finitions-code.md`, `lot-8-offres-code.md`, `lot-10-adresse-des-devis-code.md`, dans `Yzox-Command-maquettes/deploiement-notes/`) et `docs/defaire/`. **Toute la refonte est dans `refonte-v4`** : le devis (avec le devis à partir des plans, la relance sur sa page, le rappel unique un mois après « Ne pas relancer »), les lettres et offres (le résultat d'un appel d'offres, « C'est signé » sans devis, le début des travaux sans devis, la lettre sans l'ancien éditeur), « Faire le tour », les refus lisibles, les relances (une seule date commande la relance, « Ne pas relancer » efface toujours la date), le compteur « à relancer » lu pareil par l'écran et le mot du matin, l'accueil qui dit la collecte en panne, « Garder » puis « Annuler » sans payer l'IA, le retour après la connexion, le lieu d'un chantier, les corrections du contrôle d'ensemble (`Yzox-Command-maquettes/controle-ensemble/rapport.md`) et **tout le ménage**, code et base (F).
+
+**69 migrations pour la v4, 109 en tout**, de `20261115100000_rail_des_chantiers.sql` à `20261117560000_menage_ancien_tri.sql`, chacune avec son script dans `docs/defaire/`, toutes dans la version commune et appliquées à la base locale. Les 40 premières (jusqu'à `20261107100000`) sont en production. **68 partent avant le code, la 69e (`20261117560000`, le ménage de l'ancien Tri) seulement après** que le nouveau code est en ligne et vérifié (B3, B4 point 5). Depuis la passe du vérificateur (`2d76476`), aucune des 64 premières migrations n'a changé (`git diff 2d76476 1196d075 -- supabase/migrations` : seules les cinq nouvelles) ; dans `docs/defaire/`, seule la garde contre une deuxième passe a été ajoutée aux 16 scripts du 15.11 et rendue bloquante dans ceux de `20261117430000` et `450000` (D). La version en ligne est la v3.5.1 (17.11.2026, `main` = `3d63606`, étiquette `v3.5.1`), sur `https://yzoxcommand.netlify.app`. `refonte-v4` contient `main` : la fusion se fait en avance rapide. Nouvelle application de bout en bout pour l'équipe (Erigo ; trois onglets Aujourd'hui, Chantiers, Chercher ; « Faire le tour » ; une décision par entreprise ; tous les avis, avec une note sur 5 par entreprise ; la lettre et l'offre ; le bordereau ; le nouveau devis ; l'adresse des devis par entreprise). L'espace client, les PDF, les e-mails et les exports ne changent pas, sauf ce que le patron a décidé pour le devis (fautes d'écriture, ligne du rabais) et ce que dit A4.
+
+**Les 68 premières migrations d'abord, puis le code aussitôt, le site en pause ; la migration de ménage ensuite.** Les notes du devis le disent ainsi : « le site est en pause pendant toute la bascule ; le code part aussitôt après les migrations ; aucun envoi de devis ni suppression d'entreprise entre les deux. » Avec la base à jour et le code de la v3.5.1, aucune lettre ne peut partir, des compteurs mentent, un devis envoyé peut laisser chez le client un lien mort, et supprimer une entreprise efface ses fichiers alors qu'elle reste. Avec le code de la v4.0 et la base d'avant, le code appelle des fonctions et des colonnes qui n'existent pas. **Jamais l'un sans l'autre.**
+
+#### A. Avant
+
+**A1. Ce que le patron a déjà décidé** (ce ne sont plus des questions) :
+- l'adresse des liens de devis : chaque entreprise aura son propre domaine pour ses liens de devis (lot 10), avec repli sur l'adresse de l'application tant qu'un domaine manque ; « Erigo » ne doit jamais apparaître chez un client ;
+- la boîte d'envoi des e-mails d'une entreprise est réservée aux administrateurs (en ligne depuis la v3.5.1) ; la carte de l'entreprise reste modifiable par tous les membres ;
+- la réponse par e-mail à la question d'un client sur son devis est allumée (`REPONSES_AUX_CLIENTS=1`, B6) ;
+- la pause : un seul compte en production, donc **la voie sans code** (il ne se sert pas de l'application pendant la bascule, B1), à lui faire confirmer avec le moment (A2 point 1) ;
+- **la lettre commune d'Ormont-Dessus** (le seul message commun « prêt » en production, chantier à Ormont-Dessus, VD, créé le 06.11.2026) : **il s'en occupe lui-même dans l'application actuelle, avant la bascule** (A3 point 1) ; la nouvelle interface n'a pas d'écran pour les lettres communes ;
+- les raccourcis de l'icône (appui long) mènent aux nouveaux écrans : « Faire le tour », « Nouveau devis », « Vos lettres et offres » (fait ; icône et logo inchangés) ;
+- le rabais en pour cent vaut aussi pour les options (une ligne le dit chez le client) ; un devis déjà parti ne se supprime plus, il s'abandonne (pareil pour une entreprise qui a des devis envoyés) ; un nom tapé en créant un devis entre d'office au carnet ; « C'est signé » avec un montant sur la page du chantier, sans devis ; la fenêtre du tour : ce qui ferme d'ici après-demain ; un chantier dont une lettre a pu partir (peut-être partie, imprimée ou exportée en Word) n'est jamais écarté en bloc ;
+- les liens de l'e-mail et de l'alerte du matin mènent aux nouveaux écrans (ménage, fait) ; leurs mots restent à lui faire valider (A2 point 3) ;
+- les anciennes adresses (e-mails déjà reçus, alertes, calendrier abonné) mènent toujours quelque part : chaque ancien écran est devenu une page qui renvoie au nouvel écran (F) ; seule la lettre commune garde son ancien écran, le temps qu'il traite celle d'Ormont-Dessus ;
+- abandonnés, personne ne s'en sert : attribuer une lettre, « Mes brouillons », « Chercher les relances maintenant », le statut changé à la main, « Sans prochaine action », « Gagné ce mois ».
+
+**A2. Ce qu'il faut encore demander au patron** (avant la bascule, pas à deviner ; chacune avec le choix recommandé) :
+1. **Le moment de la bascule et la pause du site** : il ne se sert pas de l'application de l'ouverture à la fin de la pause (B1). Recommandé : un soir de semaine, hors de la chaîne du matin (de 5 h à 7 h UTC, B3) et hors des heures de travail, une fois la lettre d'Ormont-Dessus traitée ; la voie sans code, puisqu'il est le seul compte (recompter juste avant, A5 point 2).
+2. **La lettre commune d'Ormont-Dessus** (le seul message commun « prêt », depuis le 06.11.2026) : il l'a décidé, il la traite lui-même dans l'application actuelle avant la bascule. Recommandé : l'envoyer ou la mettre de côté avant d'ouvrir la pause (A3 point 1) ; à lui rappeler au « mets en ligne ».
+3. **Les mots du matin** (avant et après, déjà montrés ; ils touchent un e-mail, donc son accord, règle 4) :
+   - e-mail : « N lettres et offres à relancer » au lieu de « N relances de lettres et d'offres à relire ». Ce nombre compte toute la famille « à relancer » (pas seulement les relances déjà rédigées) : **l'e-mail peut donc partir des matins où il serait resté vide** ;
+   - alerte : « Relancez N lettres et offres » ;
+   - **deux lignes proposées, pas encore écrites** : quand la collecte est en panne, le titre « Collecte du matin en panne » et « Aucune collecte depuis le … : la collecte automatique n'a pas tourné ce matin. Voyez l'écran Réglages. » (aujourd'hui : « Pas de collecte ce matin » …) ; pour le rappel d'un devis, « 1 devis attend une réponse depuis un mois : gagné, perdu, ou le laisser ? ».
+   Recommandé : accepter les mots déjà montrés ; accepter les deux lignes proposées, qui s'écrivent ensuite (rien ne bloque la mise en ligne).
+4. **Un geste « Le client a accepté ce devis »** pour un accord donné par téléphone ou par e-mail (aujourd'hui, le seul geste « gagné » d'un devis est « Il l'a déjà signé sur le papier »), dans la v4.0 ou juste après ; et un devis accepté ainsi reste-t-il modifiable, ou est-il verrouillé comme un devis signé ? Recommandé : juste après la v4.0 (il n'est pas construit), verrouillé comme un devis signé, pour qu'il ne change plus après l'accord.
+5. **Les questions déjà posées** :
+   - **retirer le privilège `truncate`** aux rôles `anon` et `authenticated` sur les autres tables, `price_items` comprise (`proposition-truncate.md`) : un droit, aucune donnée, mais la bibliothèque de prix demande son accord. Recommandé : oui, dans une migration à part, après la v4.0 ;
+   - **relancer l'analyse des avis en production** (`pnpm reanalyze:prod`, C2 point 12) : elle écrit en production et coûte des appels à l'IA. Recommandé : oui, après avoir coché les métiers des trois fiches (C2 point 2), à blanc d'abord ;
+   - **la marque « Erigo »** (une marque médicale ERIGO, de Hocoma, existe) et le passage à `erigo.ch` (B10). Recommandé : la faire vérifier avant le « mets en ligne », garder `https://yzoxcommand.netlify.app` pour la v4.0 ;
+   - **les en-têtes de sécurité** (branche `claude/blissful-wozniak-a4d9ee`, pas dans `1196d075`). Recommandé : avec la v4.0, après une relecture sur la version commune ;
+   - **la facture d'acompte** (pas construite). Recommandé : après la v4.0 ;
+   - **l'adresse des travaux à part** (aujourd'hui, le chantier d'un devis se localise d'après l'adresse du client). Recommandé : plus tard ;
+   - **garder le PDF exact d'un devis remis en main propre** (note `20261117240000`, N1). Recommandé : oui, plus tard ;
+   - **les trois variables de modèle sur Netlify** (B6) : `ANALYSIS_MODEL` à `claude-haiku-5-5` (sinon Opus 5.5, bien plus cher, sur chaque avis collecté), `DOSSIER_MODEL` et `QUOTE_MODEL` à leur défaut, Opus 5.5. Recommandé : vérifier les trois avant la bascule ;
+   - **l'essai de la réponse aux clients** avant de l'allumer (B6) : l'essai du lot 5 écrit en production, avec un devis qui ne se supprime plus. Recommandé : pas d'essai sur un aperçu ; sa première vraie réponse, qu'il valide, sert de contrôle.
+6. **Décisions prises par l'orchestrateur, à lui redire pour qu'il puisse revenir dessus** :
+   - **une seule date commande la relance** : pour un devis, dix jours après l'envoi, ou deux jours avant la fin de validité si elle tombe plus tôt ; un devis consulté en ligne avance à quatre jours la date posée à l'envoi ; « Ne pas relancer » efface toujours la date ;
+   - **« Carnet de commandes plein »** est l'une des raisons proposées pour écarter un chantier (avec « Trop petit », « Trop loin », « Pas notre métier », « Déjà attribué », « Délai trop court » pour une offre, « Une autre raison ») ;
+   - **les lettres restent silencieuses après « Ne pas relancer »** : le rappel d'un mois ne vaut que pour les devis ;
+   - **un renvoi lève « laissé »** : un devis renvoyé après « Le laisser » repart comme un devis qui vient d'être envoyé.
+7. **Ce que ses clients et les architectes verront de différent** (A8, 36 lignes « avant → après ») : la confirmer en entier avant la bascule ; en particulier les lignes marquées « aucune trace » d'accord (12, 15, 17, 18, 22, 23, 24 pour l'e-mail et le Word, 26, 27 pour la date, 30, 33) et celles dont l'accord n'est écrit que dans le plan (2, 3, 4, 14, 35, 36). Recommandé : la lui montrer telle quelle, ligne par ligne.
+
+**A3. Ce que le patron prépare** :
+1. **Avant la bascule, dans l'application actuelle : la lettre commune d'Ormont-Dessus** (envoyée, ou mise de côté, comme il veut). À lui rappeler au « mets en ligne ». Puis refaire la mesure A5 point 4 : plus aucun message commun « prêt ».
+2. La boîte `info@erigo.ch` chez Infomaniak, s'il veut ce contact pour `COLLECTE_CONTACT` et `VAPID_SUBJECT` (B6).
+3. Les cinq logos et leurs couleurs, prêts à déposer (`Yzox-Command-maquettes/logos-entreprises/retenus/<entreprise>/` ; Carrelage `#023550`, Plâtrerie `#4A00CD`, Sanitaire `#02103F`, Charpente `#023119`, Uniform `#101010`).
+4. Les coordonnées de chaque entreprise (signataire, fonction, téléphone, e-mail, adresse, numéro postal et localité, raison sociale exacte) : sans elles, **aucune lettre ne part** (`carte_manques`, migration `20261116220000`).
+5. Les réglages d'envoi des e-mails (Infomaniak) de chaque entreprise : aucune n'en a en production (mesure du 17.11.2026).
+6. Il peut renommer les deux fiches **dès maintenant**, sans risque, avec la v3.5.1 : « APS Concept Carrelage » → « FS Carrelage », « FS Chauffage et Sanitaire » → « FS Sanitaire et Chauffage » (Entreprises › fiche › « Nom » › Enregistrer). Les migrations posent le bon nom court dans les deux cas. Ne pas remplir la raison sociale avant d'avoir le libellé exact.
+7. S'il veut des domaines de devis tout de suite, les acheter (par ex. `fs-carrelage.ch`, `ms-charpente.ch` ; libres au registre le 15.11.2026) : ils se branchent après la mise en ligne (B9).
+
+**A4. Ce qu'il faut lui dire avant** (tout ce que les relecteurs ont demandé de lui dire) :
+- L'équipe ne se sert pas du site pendant la bascule. Les pages des devis des clients restent ouvertes (B1).
+- **Les anciens écrans n'existent plus** : « À valider », le Suivi, l'ancien Tri, l'ancienne liste et l'ancienne fiche des projets, l'ancien éditeur de la lettre, « Chantier signé », l'ancien devis et la feuille des entreprises renvoient au nouvel écran (un ancien lien d'e-mail, d'alerte ou du calendrier mène toujours quelque part). Après la connexion, on revient à la page demandée ; une session expirée le dit (« Votre session a expiré : reconnectez-vous. », G). La relance d'un devis se prépare sur la page du devis ; la lettre se corrige sur sa page, sans l'ancien éditeur.
+- **Le mot et l'alerte du matin** comptent les lettres et offres à relancer comme la carte « Vos lettres et offres » (« N lettres et offres à relancer », « Relancez N lettres et offres ») : leurs mots attendent son accord (A2 point 3). Ce nombre compte toute la famille « à relancer » : l'e-mail du matin peut partir des matins où il serait resté vide.
+- **Les relances** : une seule date commande la relance (un devis : dix jours après l'envoi, ou deux jours avant la fin de validité si elle tombe plus tôt ; quatre jours s'il a été consulté en ligne). **Après « Ne pas relancer », un devis se tait** : la date est effacée, plus de « Donnez une suite » ni de « Pas de date de relance » ; **un seul rappel, un mois plus tard** (« … attend depuis un mois : gagné, perdu, ou le laisser ? ») ; « Le laisser » le fait taire pour de bon, un renvoi le réveille. Une lettre, elle, reste silencieuse après « Ne pas relancer » (pas de rappel). Une lettre ne compte plus deux fois (pastille, alerte) : seulement dans « à relancer ». « Garder » puis « Annuler » ne paie pas l'IA : la rédaction attend en file le temps d'« Annuler ». L'accueil dit quand la collecte du matin n'a pas tourné.
+- **L'application** : Erigo, trois onglets, cinq étapes par chantier, tous les avis notés sur 5 par entreprise (environ 1 800 « Nouveau » par entreprise, mesure du 15.11.2026) ; plus de brouillons préparés seuls à 5 h 45 : une lettre se prépare quand il garde un chantier ; « Garder » vaut pour l'entreprise choisie ; les devis vivent dans Chantiers › Devis.
+- **« Faire le tour »** : le bouton de l'accueil montre d'abord les bons chantiers qui ferment d'ici après-demain, puis les mal notés en une seule carte (« Oui, les écarter ») ; « Passer » n'écrit rien ; « Annuler » défait l'écart groupé.
+- **Les raccourcis de l'icône** (appui long) ont changé : « Faire le tour », « Nouveau devis », « Vos lettres et offres ». Un appareil où l'application est déjà installée ne les verra qu'à la prochaine relecture du manifest par le téléphone, parfois seulement après réinstallation. Sur iPhone, retirer puis remettre l'application sur l'écran d'accueil pour voir Erigo ; un calendrier déjà abonné garde son ancien nom ; l'e-mail du matin change d'objet. L'adresse ne change pas à la v4.0 : ni reconnexion ni alertes à réactiver.
+- **Les lettres déjà préparées** (484 le 18.11.2026, aucune partie) : « Vos lettres et offres » est vide le premier matin ; elles attendent sur la page de leur chantier et sont réécrites au « Garder » (A7).
+- **Un résultat noté** (« C'est signé », « Gagnée », « Perdue ») **ou un chantier écarté retire les relances proposées** : la base les supprime. Défaire ne les fait pas revenir ; la tâche du matin les réécrit si elles sont encore dues, et **un texte corrigé à la main est perdu**. Une relance déjà réservée au moment du résultat (« Envoi en cours ») part quand même. « Renvoyer » une relance après un résultat est refusé. Une lettre ne se dit pas « signée » quand l'entreprise a un devis encore vivant sur le chantier (« notez « Signé » sur le devis »).
+- **Les devis** (0 devis en production le 17.11.2026 : ce qui suit vaut pour la suite) : un devis signé est verrouillé (« En faire une copie ») ; un devis parti ne se supprime plus, il s'abandonne ; une entreprise qui a un devis envoyé, signé ou noté gagné ne se supprime plus ; un devis envoyé puis modifié passe « à renvoyer » ; un prix manquant bloque l'envoi ; une question du client qui attend sa réponse ne fait plus passer le devis « à relancer » (il est montré à part, « Une question de… ») ; après une remise en main propre, la relance suit la fin de validité imprimée sur le papier remis, deux jours avant ; les devis remis en main propre entrent dans les relances du matin (à valider), vers l'e-mail du client ; un lien dont le dernier envoi est une remise en main propre ne signe plus en ligne ; « corrigé » se dit d'après le contenu (un poste retiré puis remis ne fait pas dire « notre devis corrigé » ; un enregistrement sans changement ne crée pas de version) ; les montants des listes ont toujours deux décimales (« CHF 1'970.00 »).
+- **Partir des plans** : une lecture par l'IA ne part qu'une fois par dépôt de plans ; avec plusieurs entreprises, chacune a sa lecture et son coût, et les lectures des autres partent et se paient même si l'une échoue ; « Arrêter la lecture » n'annule pas l'appel déjà parti (il est payé, rien ne s'écrit). Un devis dont la préparation des plans échoue n'est plus supprimé : il passe en échec, avec « Joindre les plans à nouveau » ou « Taper mes postes ».
+- **Les statistiques** : un gain compte une fois par chantier et par entreprise ; une offre déposée compte comme envoyée ; le devis gagné l'emporte sur la lettre gagnée du même chantier ; un devis signé sur papier sans avoir été envoyé compte désormais dans la tuile « Envoyés », à la date de sa signature ; **tous les montants finaux existants deviennent « avant »** (origine inconnue, rien n'est deviné).
+- **La page du client d'un devis déjà envoyé** dont le titre ne redit que le nom du client n'a plus de ligne « Chantier », alors que le PDF reçu la garde (relu tel quel du journal) : voulu, le PDF reçu fait foi ; seuls les devis partis avant la mise en ligne sont touchés (aucun le 17.11.2026).
+
+**A5. Mesures en production, en lecture seule** (Supabase, **SQL Editor** ; seulement des `select` et des `show`). Les passer avant la pause et garder les résultats : ils servent à comparer après. Aucune ne rend de donnée personnelle (des nombres et des noms d'entreprise).
+
+1. Les migrations en attente, depuis le Mac, dans la copie qui porte le commit à mettre en ligne :
+
+   ```bash
+   pnpm supabase migration list --linked
+   ```
+
+   On attend : tout appliqué jusqu'à `20261107100000`, colonne « Remote » vide pour les 69 de la v4.0 (de `20261115100000` à `20261117560000`), rien d'autre. Sinon : s'arrêter et comprendre d'où vient l'écart.
+
+2. Les comptes et les boîtes d'envoi (ils décident de la voie de la pause, B1) :
+
+   ```sql
+   select role, count(*) from public.profiles group by 1;
+   select count(*) from public.company_mail_settings;
+   ```
+
+   On attend (17.11.2026) : un seul compte, administrateur ; 0 boîte. Un autre compte : la voie sans code ne suffit plus (B1).
+
+3. Les entreprises, telles que les migrations les trouveront : `select name, is_active from public.companies order by name;`. On attend les cinq. `20261115100000` pose le nom court par le nom exact (« FS Chauffage et Sanitaire », « FS Plâtrerie et Peinture », « MS Charpente et Couverture », « Uniform », « APS Concept Carrelage ») ; `20261115140000` et `20261115160000` couvrent les deux nouveaux noms. Un autre nom : le nom court reste vide et l'application le déduit (à vérifier en C1).
+
+4. Les lettres et offres ouvertes sans décision de leur entreprise (note `20261116190000`) :
+
+   ```sql
+   select count(*) as lettres_ouvertes,
+     count(*) filter (where not exists (
+       select 1 from public.project_triage t
+       where t.project_id = d.project_id and t.decision = 'garder'
+         and (cardinality(t.company_ids) = 0 or d.company_id = any (t.company_ids)))) as dans_aucune_famille
+   from public.offer_drafts d
+   where d.status in ('brouillon', 'pret');
+   ```
+
+   On attend deux nombres égaux, proches de la mesure du 17.11.2026 (484 lettres en brouillon ; 3 écartées, hors de ce compte). Le détail : `Yzox-Command-maquettes/relecture-ia/requetes/prod_gardes_sans_decision.sql`. Un autre nombre : le dire au patron (A4).
+
+   Les autres mesures du 17.11.2026 (lecture seule, orchestrateur et relecteur), à refaire :
+
+   ```sql
+   select status, count(*) from public.project_contacts group by 1;   -- 1 « pret » le 17.11.2026 (Ormont-Dessus) ; 0 attendu après A3 point 1
+   select count(*) from public.follow_ups;                             -- 0 relance
+   select count(*) from public.offer_drafts where outcome is not null; -- 0 résultat noté
+   select count(*) from public.quotes;                                 -- 0 devis
+   select count(*) from public.offer_drafts where assigned_to is not null;  -- 0 lettre attribuée
+   ```
+
+   Un message commun encore « pret » : **ne pas ouvrir la pause** ; le patron le termine d'abord dans l'application actuelle (A3 point 1).
+
+5. Les lettres que l'ancien Tri a mises de côté (`…/relecture-ia/requetes/prod_lettres_v35.sql`, en entier) : ce sont elles que « Remettre à trier » rendra à l'entreprise. Un petit nombre attendu ; c'est une mesure, pas un seuil.
+
+6. Les anciennes décisions « pour tout le chantier » sur des avis ouverts :
+
+   ```sql
+   with ouverts as (
+     select p.id from public.projects p
+     where (p.kind = 'appel_offres' and p.offer_deadline > now())
+        or (p.kind = 'enquete' and p.inquiry_end >= (now() at time zone 'Europe/Zurich')::date)
+        or (p.kind = 'enquete' and p.inquiry_end is null
+            and p.published_on >= (now() at time zone 'Europe/Zurich')::date - 45)
+   )
+   select t.decision, count(*) as decisions,
+     count(*) filter (where o.id is not null) as sur_avis_ouverts,
+     count(*) filter (where o.id is not null and cardinality(t.company_ids) = 0) as ouverts_sans_entreprise_cochee
+   from public.project_triage t
+   left join ouverts o on o.id = t.project_id
+   group by 1 order by 1;
+   ```
+
+   On attend peu de lignes (2 décisions à reprendre au 15.11.2026). Après la mise en ligne, un ancien « écarter » ou « plus tard » vaut pour toutes les entreprises actives ; un ancien « garder » sans entreprise cochée, pour les entreprises pertinentes. Un grand nombre : le dire au patron (des chantiers lui resteront cachés pour toutes les entreprises).
+
+7. Les verrous : `show max_locks_per_transaction; show max_connections; show max_prepared_transactions;`. On attend 64 ou plus pour le premier (64 et 100 en local). Un geste en bloc prend au plus 256 verrous de paquet (`tri_paquet`) plus quelques verrous de tables. Moins de 64 : ne pas mettre en ligne, demander au support de Supabase de relever la valeur.
+
+8. Les devis, avant les migrations du devis (notes `20261117200000` à `20261117260000`) :
+
+   ```sql
+   -- 200000 : signés, signés puis modifiés pas renvoyés, envoyés, sans description
+   select count(*) filter (where accepted_at is not null) as signes,
+          count(*) filter (where accepted_at is not null and version > coalesce(accepted_version, -1)
+                           and sent_version is distinct from version) as signes_modifies_pas_renvoyes,
+          count(*) filter (where sent_at is not null) as envoyes,
+          count(*) filter (where char_length(description) = 0) as sans_description
+   from public.quotes;
+   -- 200000 : PDF gardés qui portent le jeton d'une signature (ils ne se remplaceront plus)
+   select count(*) from public.quote_sent_pdfs p
+   where exists (select 1 from public.quote_acceptances a where a.quote_id = p.quote_id and a.accept_token_hash = p.accept_token_hash);
+   -- 210000 : envoyés puis modifiés, pas renvoyés (ils passent de « à relancer » à « à renvoyer »)
+   select count(*) from public.quotes where sent_version is not null and version > sent_version and accepted_at is null and outcome is distinct from 'perdu';
+   -- 230000 : signés sans version (le verrou les traite sans brèche) ; prêts sans aucun poste (ils ne pourront plus partir)
+   select count(*) from public.quotes where accepted_at is not null and accepted_version is null;
+   select count(*) from public.quotes where sent_at is null and status = 'done' and jsonb_array_length(positions) = 0;
+   -- 240000 : place des PDF gardés aujourd'hui (le journal en gardera un par envoi)
+   select count(*), pg_size_pretty(avg(octet_length(pdf))::bigint) from public.quote_sent_pdfs;
+   -- 250000 : devis envoyés (ils ne se supprimeront plus) ; entreprises qui ne se supprimeront plus
+   select count(*) as devis_envoyes from public.quotes where sent_at is not null;
+   select count(distinct company_id) as entreprises_qui_ne_se_supprimeront_plus from public.quotes
+   where sent_at is not null or accepted_at is not null or outcome = 'gagne';
+   -- 260000 : signés qui ont encore une date de relance ; leurs relances à valider ; montants finaux d'avant (marqués « avant »)
+   select count(*) from public.quotes where accepted_at is not null and accepted_version is not distinct from sent_version and next_action_on is not null;
+   select count(*) from public.follow_ups f join public.quotes q on q.id = f.quote_id
+   where f.status = 'a_valider' and q.accepted_at is not null and q.accepted_version is not distinct from q.sent_version;
+   select count(*) from public.quotes where outcome_amount is not null;
+   -- liens de devis encore valables (ils doivent marcher après)
+   select count(*) from public.quotes where accept_token_hash is not null and accepted_at is null and accept_until >= current_date;
+   ```
+
+   On attend **0 partout** (0 devis en production le 17.11.2026) ; s'il y a des devis ce jour-là, aucun seuil, sauf `sans_description` : 0 (la v3.5.1 ne crée pas de devis sans description). Les dire au patron avec A4 (ce qui sera verrouillé, ce qui ne se supprimera plus). **La place du journal des envois** (note `20261117240000`, N5) : un PDF par envoi, jusqu'à 20 Mo chacun, jamais effacé ; un devis de quelques pages avec le logo pèse de 100 à 400 ko ; 60 devis par mois, 1,5 envoi chacun, 300 ko : environ 27 Mo par mois, 330 Mo par an ; 200 devis par mois : environ 1 Go par an. Comparer avec la place de la base et la limite du forfait (Supabase, **Database → Database size** ou la page du forfait ; à vérifier où le tableau de bord l'affiche). Si la place manquait plus tard : déplacer les PDF du journal dans le stockage de fichiers, ou retirer après un délai choisi par le patron le PDF des envois non signés et remplacés (le PDF signé n'est jamais touché).
+
+9. Les lettres et le chiffrage, dans l'ordre des migrations (ce qu'on attend suit chaque requête) :
+
+   ```sql
+   -- 20261116100000 : nombre d'offres (rien ne doit bouger) ; colonnes pas encore là → aucune ligne
+   select count(*) from public.offer_drafts where kind = 'offre';
+   select column_name from information_schema.columns where table_name = 'offer_drafts'
+     and column_name in ('depose_le', 'depose_par', 'depose_manques', 'depose_by', 'ouverte_messagerie_le');
+   -- 20261116110000 : une ligne, public faux ; règles réservées à l'équipe (is_team_member()) ; 0 attestation ; table pas encore là → nul
+   select id, public, file_size_limit from storage.buckets where id = 'documents';
+   select polname, pg_get_expr(polqual, polrelid), pg_get_expr(polwithcheck, polrelid) from pg_policy
+   where polrelid = 'storage.objects'::regclass and polname like '%documents administratifs%';
+   select doc_type, count(*) from public.company_documents group by 1;
+   select to_regclass('public.company_references');
+   -- 20261116120000 : lettres et offres par état (484 en brouillon, 3 écartées, aucune partie le 17.11) ; anciens messages communs
+   select kind, status, count(*) from public.offer_drafts group by 1, 2;
+   select status, count(*) from public.project_contacts group by 1;
+   -- 20261116140000 : 0 lettre partie ; aucun pas_joint ; 0 relance sur une lettre pas partie (sinon : les regarder avant)
+   select count(*) from public.offer_drafts where status = 'envoye' and send_error is distinct from 'Envoi en cours';
+   select outcome, count(*) from public.offer_drafts group by 1;
+   select count(*) from public.follow_ups f join public.offer_drafts d on d.id = f.draft_id where d.status <> 'envoye';
+   -- 20261116170000 : chiffrages (0 repris attendu) ; 0 fichier de série ; chiffrages d'une offre
+   select count(*), count(*) filter (where positions -> 0 -> 'lecture' ->> 'version' = '1') from public.estimates;
+   select count(*) from storage.objects where bucket_id = 'dossiers' and name like 'dossier-series/%';
+   select count(*) from public.estimates e join public.offer_drafts d
+     on d.project_id = e.project_id and d.company_id = e.company_id and d.kind = 'offre';
+   -- 20261116200000 : on attend estimates_updated_at … execute function set_updated_at()
+   select tgname, pg_get_triggerdef(oid) from pg_trigger where tgrelid = 'public.estimates'::regclass and not tgisinternal;
+   -- 20261116220000 : entreprises dont les lettres seront retenues tant que la carte n'est pas remplie (5 attendu)
+   select count(*) from public.companies c where c.is_active and (
+     coalesce(btrim(c.signatory_name, ' '), '') = '' or coalesce(btrim(c.signatory_role, ' '), '') = ''
+     or coalesce(btrim(c.phone, ' '), '') = '' or coalesce(btrim(c.email, ' '), '') = '');
+   -- les crochets que la base comptera en plus (note 20261116160000, telle quelle)
+   select x.champ, count(*) from public.offer_drafts d
+   cross join lateral (values ('email_subject', d.content->>'email_subject'), ('email_body', d.content->>'email_body'),
+     ('cover_letter', d.content->>'cover_letter')) x(champ, texte)
+   cross join lateral regexp_matches(coalesce(x.texte, ''), '\[[^\[\]\n]{0,200}\]', 'g') m
+   where d.status in ('brouillon', 'pret') and m[1] !~* '^\[\s*[àa]\s+compl[ée]ter'
+     and m[1] !~* '^\[\s*(essai|sic|\d+([\s,;–-]+\d+)*)\s*\]$'
+   group by 1;
+   -- total des passages à compléter, pour comparer après (même total attendu)
+   select coalesce(champ_fiche, '-'), count(*) from public.draft_holes() group by 1;
+   ```
+
+   Les contrôles des notes `20261116130000` et `20261116150000` par `zone` n'ont de sens qu'après (la colonne n'existe pas avant) : seul le total par champ se compare. `dossier_series` n'existe pas encore en production : les contrôles des notes `20261116190000` et `20261116250000` qui la lisent sont sans objet (0 choix à reprendre).
+
+10. Les contrôles des dernières migrations (`recapitulatif-base-v4.md`, notes `20261117400000`, `430000`, `460000`, `510000`) :
+
+    ```sql
+    -- 20261117400000 : la même version majeure de Postgres que la base locale (17.11 en local ; la fiche du projet
+    -- en ligne, relue le 18.11.2026, dit 17.11.0.003). La version de PostgREST ne se lit pas ici : G point 19. Une autre version : la garde de la migration peut l'arrêter (sans danger) ;
+    -- il faudrait la régénérer sur une copie de la même version.
+    show server_version;
+    -- 20261117430000 : aucun dossier de plans partagé par deux devis → 0 ligne (sinon la migration s'arrête : ne rien appliquer)
+    select plans_folder, count(*), array_agg(id) from public.quotes
+    where plans_folder is not null group by plans_folder having count(*) > 1;
+    -- 20261117460000, forme d'avant (tri_decision_de n'existe pas encore) : relances à valider d'un envoi gagné ou perdu → 0 ligne
+    select f.id, f.draft_id, d.outcome from public.follow_ups f join public.offer_drafts d on d.id = f.draft_id
+    where f.status = 'a_valider' and d.outcome in ('gagne', 'perdu');
+    -- 20261117510000 : devis en lecture ou en échec sans description → 0 ligne
+    select status, count(*) from public.quotes
+    where status in ('processing', 'error') and description !~ '[^[:space:]]' group by 1;
+    ```
+
+    S'il sort une ligne d'un contrôle « 0 ligne » : s'arrêter et la montrer à l'agent de la base (aucune de ces migrations ne la corrige d'office). **La requête d'empreintes de la note `20261117400000` (31 « identique ») ne se passe pas en production** : les 30 fonctions qu'elle compare n'existent qu'après les migrations de la v4, et `db push` passe tout d'un coup ; la garde en tête de la migration fait ce contrôle elle-même (B3 point 4). Elle ne se passe que sur une répétition (B2 point 6).
+
+11. Rien en cours (à repasser juste avant la pause, B3 point 2) :
+
+    ```sql
+    select type, status, count(*), min(created_at) from public.jobs where status in ('queued', 'running') group by 1, 2;
+    select status, count(*) from public.estimates group by 1;
+    select count(*) from public.offer_drafts where send_error = 'Envoi en cours';
+    ```
+
+    On attend : aucune tâche en cours, aucun chiffrage `processing`, 0 envoi en cours. Sinon : attendre qu'ils finissent. Un chiffrage lancé par l'ancien code et fini après la mise en ligne n'a pas de lecture : la carte dira « à relancer » (vrai) ; un chiffrage resté `processing` au-delà du délai de la base (`chiffrage_delai()`, 15 minutes) passe « Le chiffrage s'est arrêté en route : relancez-le. ».
+
+12. **Le dernier filet, en lecture seule, juste avant la bascule** (ce que les migrations ajoutent sur des tables déjà remplies, que le vérificateur n'a pu éprouver que sur des tables locales vides ou presque, B2 point 1). Chaque ligne cherche ce qu'une contrainte ou un index unique ajouté refuserait, ou ce qu'une reprise de données lirait mal ; **on attend 0 partout** (mesuré le 18.11.2026 : 0 partout) :
+
+    ```sql
+    select
+     -- 20261116140000 offer_drafts_outcome_check : un résultat hors de la liste permise
+     (select count(*) from public.offer_drafts where outcome is not null
+        and outcome <> all (array['en_attente','reponse','visite','devis','gagne','perdu','pas_joint'])) as lettres_resultat_hors_liste,
+     -- les états de lettre que lisent les reprises et les lectures de la v4
+     (select count(*) from public.offer_drafts where status <> all (array['brouillon','pret','envoye','ignore'])) as lettres_statut_hors_liste,
+     -- 20261117220000 follow_ups_reason_check : un motif de relance hors de la liste
+     (select count(*) from public.follow_ups where reason <> all (array['sans_reponse','permis_delivre','a_la_demande'])) as relances_motif_hors_liste,
+     -- 20261117200000 quotes_description_check : une description de devis de plus de 10 000 signes
+     (select count(*) from public.quotes where char_length(description) > 10000) as devis_description_trop_longue,
+     -- 20261117430000 quotes_plans_folder_key (index unique) : un dossier de plans partagé par deux devis
+     (select count(*) from (select plans_folder from public.quotes where plans_folder is not null group by 1 having count(*) > 1) x) as dossiers_plans_doubles,
+     -- 20261117520000 : un chiffrage dont les postes ne sont pas une liste (la lecture le tolère, mais on veut le savoir)
+     (select count(*) from public.estimates where jsonb_typeof(positions) <> 'array') as chiffrages_positions_pas_liste,
+     -- 20261115150000 la reprise de l'ancien Tri : une décision hors de la liste, une entreprise cochée qui n'existe plus, une liasse
+     (select count(*) from public.project_triage where decision <> all (array['garder','ecarter','plus_tard'])) as decisions_hors_liste,
+     (select count(*) from public.project_triage t where exists (select 1 from unnest(t.company_ids) c(id)
+        where not exists (select 1 from public.companies co where co.id = c.id))) as decisions_entreprise_inconnue,
+     (select count(*) from public.project_triage where liasse is not null) as decisions_en_liasse,
+     -- 20261115100000 les colonnes calculées de projects : un avis dont les données brutes ne sont pas un objet
+     (select count(*) from public.projects where raw is not null and jsonb_typeof(raw) <> 'object') as projets_raw_pas_objet,
+     -- 20261117550000 follow_ups_ecart_complet : des relances déjà écartées, reprises avec une trace
+     (select count(*) from public.follow_ups where status = 'ignore') as relances_ecartees;
+    ```
+
+    Les contraintes et index uniques des **tables nouvelles** (`project_company_triage`, `dossier_series`, `clients`, `relances_postales`, `quote_send_reservations`…) et des **colonnes nouvelles** (vides ou à leur valeur par défaut) ne peuvent rien refuser des données d'aujourd'hui. `quote_messages_id_quote_key` porte sur `(id, quote_id)`, et `id` est déjà unique. **Une ligne qui n'est pas à 0** : ne pas ouvrir la pause, la montrer à l'agent de la base.
+
+**A6. Sauvegardes**
+1. Dans Supabase, **Database → Backups** : noter la date de la dernière sauvegarde du jour (et le point de reprise, si le forfait le permet).
+2. Une copie à soi, depuis le Mac, hors du dépôt (elle contient des données personnelles : la garder dans un dossier protégé, jamais dans le dépôt ni dans un rapport) :
+
+   ```bash
+   pnpm supabase db dump --linked -f <dossier hors dépôt>/v351-schema.sql
+   pnpm supabase db dump --linked --data-only -f <dossier hors dépôt>/v351-donnees.sql
+   ```
+
+3. Après toute restauration : `analyze;` (sans statistiques, les lectures du rail s'effondrent : `chantiers_page` à 4 s sur 410 lettres).
+
+**A7. Ce que le patron verra le premier matin** (comptes en lecture seule sur la production le 18.11.2026, refaits le même jour avant la collecte du matin : mêmes nombres ; règles de la v4 refaites sur les tables d'aujourd'hui ; les fonctions de la v4 n'y existent pas encore). Ces nombres bougent jusqu'à la bascule : la v3.5.1 collecte environ 55 avis par jour (139 au plus sur les 14 derniers jours) et prépare encore des lettres d'office (169 sur les 7 derniers jours). **À refaire juste avant la bascule** (A5).
+
+Ce que la production a le 18.11.2026 : 2 650 avis (2 388 mises à l'enquête, 262 appels d'offres), tous lus par l'IA ; 2 décisions de l'ancien Tri (1 « garder », 1 « plus tard ») ; 0 visa ; 484 lettres et offres préparées d'office (431 prises de contact, 53 offres), aucune partie, aucune touchée à la main ; 3 lettres mises de côté ; 1 message commun « prêt » ; 0 devis ; 0 relance ; 5 entreprises actives ; 1 compte.
+
+1. **Les étapes, toutes entreprises** (exact, sauf mention) :
+   - **Nouveau : environ 1 750 chantiers** : les 1 752 avis encore ouverts (194 appels d'offres, 1 558 mises à l'enquête), moins le chantier du message commun (Gardé). Chaque avis ouvert est Nouveau pour chaque entreprise qui n'a rien décidé, quelle que soit sa note (« tout montrer ») : environ 1 750 par entreprise aussi. Leur répartition par note (« Nouveau : … notés 5, … notés 4… ») ne se calcule pas avant la mise en ligne (la note vient d'une vue de la v4) ;
+   - **Gardé : 1** (le chantier d'Ormont-Dessus, par son message commun pas encore parti) ; **Contacté, Devis, Signé : 0** ;
+   - **hors du rail** : 1 « plus tard » (un avis déjà fermé) ; 0 écarté ; environ 206 avis fermés ces 7 derniers jours sans décision (« fermés ») ; les 540 fermés avant ne sont plus sur le rail (ils restent dans Chercher et dans la liste de leur commune). Les fermetures d'une mise à l'enquête sans date de fin suivent une autre règle (`rail_fin_suivie`) : ce compte-là est une estimation.
+2. **Les 484 lettres et offres préparées n'apparaissent dans aucune famille de « Vos lettres et offres »** (exact) : la lecture n'y met que les lettres d'un chantier gardé pour leur entreprise (`lettres_et_offres`, `tri_decision_de(…).decision = 'garder'`), et aucune n'en a ; aucune migration ne leur écrit de décision. Elles restent sur la page de leur chantier (233 chantiers, tous encore ouverts sauf 1), qui est dans Nouveau ; « Vos lettres et offres » est donc vide le premier matin. **Quand il garde un de ces chantiers**, la lettre déjà préparée n'est ni gardée telle quelle, ni doublée : **elle est réécrite une fois par l'IA, dans la même ligne** (`src/offers/reecriture.ts`, `jamaisTouchee` et `lancerLesReecritures` ; `src/offers/create.ts`, option `reecrire`), parce qu'elle n'a jamais été touchée (les 484 le sont, par la règle du code) ; l'écran dit « Se réécrit : à relire ensuite ». Un appel à l'IA (`OFFER_MODEL`) par chantier et par entreprise gardés ; aucun doublon. Les lettres préparées d'office pour les chantiers qu'il ne garde pas ne coûtent plus rien.
+3. **Aujourd'hui, « Faire le tour », la pastille** (estimations, si la bascule avait lieu le 18.11.2026) :
+   - la phrase du matin : environ **15 appels d'offres à décider** qui ferment d'ici après-demain, puis Nouveau en notes (environ 1 750 en tout ; la part notée 4 ou 5 n'est pas mesurable avant) ; aucune phrase de lettres prêtes ;
+   - « Faire le tour » : environ **111 chantiers pressés** (ceux qui ferment d'ici après-demain : 15 appels d'offres, 96 mises à l'enquête), montrés douze à la fois, les bons d'abord et les mal notés en une carte ; la part de chacun n'est pas mesurable avant ;
+   - la pastille de l'icône : les nouveaux avis notés 4 ou 5 depuis minuit, plus les appels d'offres notés 4 ou 5 qui finissent dans 7 jours (21 appels d'offres finissent dans 7 jours, toutes notes), plus les choses hors du tri comptées une fois chacune (probablement 1 ou 2 : les 5 fiches d'entreprise incomplètes, le message commun prêt d'Ormont-Dessus s'il ne l'a pas traité) ; donc **de quelques-unes à quelques dizaines**, selon les notes et la collecte du matin (environ 55 avis par jour).
+4. **La lettre commune d'Ormont-Dessus** : si elle n'est pas traitée avant, elle est dans Chantiers › Gardé (un chantier), et la page du chantier mène à son ancien écran (`/projets/{id}/contact`, gardé exprès, F) ; elle n'est pas dans « Vos lettres et offres » (les messages communs n'y sont pas). Envoyée avant la bascule, le chantier sera Contacté pour ses trois entreprises.
+5. **Les relances, le premier matin** (exact, le 18.11.2026) : 0 devis, 0 lettre partie (aucune hier non plus), 0 relance, 0 date de relance posée sur une lettre ou un devis. Les devis et lettres envoyés avant la v4 garderaient leur ancienne date de relance (la règle nouvelle, « une seule date », ne vaut que pour les envois faits par la v4) : **il n'y en a aucun aujourd'hui**, donc rien à reprendre. Après la bascule : après « Ne pas relancer », un devis se tait (date effacée), puis **un seul rappel, un mois plus tard** (« … attend depuis un mois : gagné, perdu, ou le laisser ? ») ; une lettre reste silencieuse. La tâche du matin des relances lit ses listes par pages de 1 000 lignes, **au plus dix pages par motif** (un mot au journal si la limite est atteinte, la tâche continue avec les plus récentes) : très loin de la production (0 relance).
+6. **Ce qui peut le surprendre, à lui dire d'avance** : « Vos lettres et offres sera vide le premier matin : les 484 lettres préparées par l'ancienne version attendent sur la page de leur chantier, et chacune est réécrite par l'IA, avec la carte de l'entreprise, le jour où vous gardez son chantier. » Et : « Nouveau montre tous les avis ouverts, environ 1 750 : rien n'a été trié pour vous ; commencez par « Faire le tour », qui ne montre que ce qui ferme d'ici après-demain. » Les Statistiques peuvent encore compter les lettres préparées d'office (« Préparés ») alors que « Vos lettres et offres » est vide (vu en local par l'ergonome : à vérifier le premier matin).
+
+**A8. Ce que vos clients et les architectes verront de différent** (établi par `git diff 3d63606..1196d075` sur tout ce que voit un tiers : page du devis et aperçu, PDF et Excel du devis, Word d'une offre, lettres PDF, e-mails au client et à l'architecte, confirmation après signature, fichiers remis à un adjudicateur, sites consultés par la collecte). **Le patron la confirme en entier avant la bascule** (A2 point 7). La colonne « Trace » dit où l'accord est écrit ; **« aucune trace »** signale un changement pour lequel ni le code ni les commits ne citent un accord du patron.
+
+| # | Où, pour qui | Avant → après | Fichier | Trace de l'accord |
+|---|---|---|---|---|
+| 1 | Page du devis (client) | le logo et le nom de l'entreprise côte à côte → **le logo seul, plus grand** ; sans logo, rien ne change | `src/app/devis/accepter/[token]/sections.tsx` | commit `f6299a07` : « accord du patron, 15.11.2026 » |
+| 2 | Page du devis, icône ajoutée à l'écran d'accueil (client) | l'icône et le nom de l'outil → **plus aucune trace d'Erigo** : l'icône est le logo de l'entreprise, le nom sous l'icône est le sien ; sans logo, aucune icône | `src/app/devis/accepter/[token]/icone/route.ts`, `src/quotes/icone.ts` | **pas dans le code ni le commit** (`af128b77`) ; plan : décisions du patron du 15.11.2026 (« Erigo ne doit en rien apparaître chez eux ») |
+| 3 | Lien mal recopié ou inconnu (client) | la page de connexion de l'équipe → **une page neutre « Ce lien n'est plus valable »** (titre « Votre devis »), sans rien de l'outil | `src/proxy.ts`, `src/app/devis/lien-invalide.tsx` | **pas dans le code ni les commits** (`af128b77`, `274c4804`) ; plan : décisions du 15.11.2026 |
+| 4 | Adresse du lien du devis (client) | l'adresse de l'application → **le domaine de l'entreprise**, une fois branché et vérifié (B9) ; sinon comme avant | `src/quotes/lien-du-devis.ts` | **pas dans le code ni le commit** (`c4a498b4`) ; plan : décision du 15.11.2026 (« car ce sont des entités différentes ») |
+| 5 | Date du devis (page, aperçu, PDF ; validité) | la date de création → **le jour où le devis part** (une version déjà partie garde le jour de son envoi) | `src/app/api/devis/[quoteId]/load.ts`, `src/quotes/date-du-devis.ts`, `src/quotes/preview.ts` | code : « accord du patron du 17.11.2026 » |
+| 6 | Unités (page, PDF, Excel du devis) | « m2 », « m3 » → **« m² », « m³ »** | `src/quotes/ecriture.ts`, `src/quotes/xlsx.ts` | commit `6f3ad92b` : « Accord du patron du 17.11.2026 » ; « m³ » : « même faute, déjà accordée » (`5abe6700`) |
+| 7 | Nom du client (titre de la page, aperçu, adresse du PDF) | un tiret laissé après le nom → **ôté** | `src/quotes/ecriture.ts` | commit `6f3ad92b` : accord du 17.11.2026 |
+| 8 | Titre du devis (page, PDF, e-mail du devis, confirmation après signature) | un point à la fin du titre → **ôté** | `src/quotes/ecriture.ts`, `src/quotes/email.ts`, `src/quotes/accept.ts` | commit `6f3ad92b` : accord du 17.11.2026 |
+| 9 | Devis créé sans chantier (le titre ne redit que le client) : PDF, Excel, e-mail du devis, relances, confirmation, page | « Chantier : <nom du client> », « Devis n° … – <nom du client> » → **plus de ligne « Chantier »**, l'objet et le message ne redisent plus le client, la page titre « Devis n° … pour … ». Un devis déjà envoyé ainsi : sa page perd la ligne « Chantier », le PDF reçu la garde (relu tel quel du journal) | `src/quotes/chantier-ecrit.ts`, `src/quotes/pdf.tsx`, `src/quotes/xlsx.ts`, `src/quotes/email.ts`, `src/followups/write.ts`, `src/quotes/relance.ts`, `src/app/devis/accepter/[token]/client-space.tsx` | code : « décision du patron du 17.11.2026, point A » |
+| 10 | Renvoi d'un devis corrigé (e-mail, texte du lien) | « Veuillez trouver ci-joint notre devis … » → **« … notre devis corrigé … »**, même numéro, date du nouvel envoi | `src/quotes/email.ts`, `src/quotes/renvoi-corrige.ts`, `src/quotes/corriger-envoye.ts` | code : « décision du patron du 17.11.2026, point B » |
+| 11 | Ancien lien d'un devis corrigé puis renvoyé (client) | « Ce lien n'est plus valable » et « Demander une nouvelle version » → **la même page, avec « Une nouvelle version vous a été envoyée »** | `src/app/devis/accepter/[token]/page.tsx` | code : « décision du patron du 17.11.2026 » |
+| 12 | Ancien lien d'un devis seulement renvoyé, sans correction (client) | → **« Un nouveau lien vous a été envoyé »** | `src/app/devis/accepter/[token]/page.tsx` (commit `f4fce65e`) | **aucune trace** propre (prolonge le point 11) |
+| 13 | Couverture de la page du devis, sans lieu des travaux trouvé (client) | une photo d'ambiance « Image d'illustration » → **la bande hachurée et le sceau de l'entreprise, sans photo** | `src/app/devis/accepter/[token]/sections.tsx` | code : « décision du patron du 17.11.2026 » |
+| 14 | Rabais, introduction et conditions propres à un devis (page, PDF, Excel ; seulement si le devis s'en sert) | → « Total des travaux », « Rabais 5 % » au-dessus du total hors TVA ; l'introduction au-dessus des postes ; les conditions du devis sous celles de la fiche | `src/quotes/lignes-totaux.ts`, `src/app/devis/accepter/[token]/sections.tsx`, `src/quotes/pdf.tsx`, `src/quotes/xlsx.ts` | plan : décisions du patron du 17.11.2026 (« un rabais, une introduction et des conditions propres ») et maquette validée ; **pas cité dans le code** (`31ac3f8d`, `fc6ef9de`) |
+| 15 | Escompte et validité propres à un devis (mêmes endroits) | → « Escompte 2 % si payé dans les 10 jours : CHF … » sous le total ; la validité du devis remplace celle de la fiche | mêmes fichiers | **aucune trace** d'un accord du patron (dans la maquette validée, pas dans la liste de ses décisions) |
+| 16 | Rabais en pour cent avec des options (page, PDF, Excel) | → la phrase **« Le rabais de 5 % s'applique aussi aux options choisies. »** | `src/quotes/lignes-totaux.ts`, `src/quotes/xlsx.ts` | code : « décision du patron du 17.11.2026 » |
+| 17 | Devis signé sur papier, ou dont les plans sont en lecture (le lien du client) | le lien permettait de signer en ligne → **« Ce lien n'est plus valable : contactez l'entreprise qui vous a envoyé le devis. »** | migration `20261117230000` (`accept_quote_signed`) | **aucune trace** d'accord ; plan : « à lui dire » |
+| 18 | Après une remise en main propre (le lien envoyé avant) | le lien d'avant signait encore → **il ne signe plus** (« Ce lien n'est plus valable ») | migration `20261117260000` | **aucune trace** d'accord (relecture du devis) |
+| 19 | Devis avec un poste sans prix, ou sans aucun poste | il partait (« prix à confirmer », ou CHF 0.00) → **il ne part plus** | `src/quotes/garde-envoi.ts`, `src/quotes/send.ts` | code : « décisions du patron du 17.11.2026 » |
+| 20 | Deux appuis sur « Envoyer » le même devis | deux e-mails possibles → **un seul** | `src/quotes/envoi-reserve.ts` | code : « accord du patron du 17.11.2026 » |
+| 21 | Réponse par e-mail à la question d'un client (**nouveau**, éteint tant que `REPONSES_AUX_CLIENTS` ne vaut pas 1) | → objet « Re : votre question sur le devis n° … », la réponse, la question rappelée avec son jour, la signature de l'entreprise ; aucun lien, aucun nom de l'outil | `src/quotes/reponses.ts` | code : « Ce que le client reçoit, mot pour mot (accord du patron du 17.11.2026) » |
+| 22 | Relance d'un devis demandée par le patron (**nouveau**) | → un texte fixe, sans IA : « Bonjour, Nous revenons vers vous au sujet de notre devis n° … » ; objet « Re : <objet de l'envoi> » ou « Relance — devis n° … » | `src/quotes/relance.ts` | **aucune trace** d'accord sur ce texte (plan : « à lui soumettre ») |
+| 23 | Le moment où une relance part (devis, lettres, offres) | dates d'avant → **une seule date** : devis, dix jours après l'envoi ou deux jours avant la fin de validité (quatre jours s'il a été consulté en ligne ; après une remise en main propre, d'après la validité imprimée) ; lettres et offres, dix jours après l'envoi (trois de plus pour la poste), au plus tard la veille de la fin de l'enquête ou du délai | `src/quotes/prochaine-relance.ts`, `src/offers/relance.ts` | **aucune trace** d'un accord du patron : décision de l'orchestrateur, à lui redire (A2 point 6) |
+| 24 | Formule d'appel d'une lettre (lettre PDF, e-mail de la lettre, Word) | « Madame, Monsieur, » → **« Monsieur Dupont, » ou « Madame Dupont, »** quand la civilité et le nom sont sûrs, et la politesse suit ; une lettre partie se réimprime avec sa formule d'origine | `src/contacts/mise-en-page.ts`, `src/contacts/letters.tsx`, `src/offers/civilite.ts`, `src/offers/docx.ts` | code : « accord du patron du 16.11.2026 : « oui, les deux » » pour la lettre imprimée ; **pour l'e-mail et le Word, aucune trace** propre (`990fe630`, `1ed9229e`) |
+| 25 | Lettre PDF écrite d'un seul tenant (architecte, maître d'ouvrage) | un bloc, l'objet en gras sur toute la lettre → **des paragraphes, l'objet seul en gras**, sans qu'un mot change | `src/contacts/mise-en-page.ts` | code : « accord du patron du 16.11.2026 » |
+| 26 | Lettre réimprimée après son départ (PDF, Word) | datée du jour de la réimpression → **datée du jour où elle est partie** | `src/offers/courrier-pdf.ts`, `src/offers/docx.ts` (commit `5437b049`) | **aucune trace** d'accord (correction de la relecture) |
+| 27 | Word d'une prise de contact | le bloc « architecte de l'avis » ou « À l'attention de l'architecte du projet » → **le nom et l'adresse du destinataire de la lettre**, quand ils sont connus ; date : le jour de l'envoi (offre : le jour du dépôt) | `src/offers/docx.ts` | `src/offers/courrier.ts` : « accord du patron du 16.11.2026 » (lettres par entreprise par la poste) ; **pour la date, aucune trace** |
+| 28 | Deuxième lettre par la poste, puis troisième (**nouveau**) | → un modèle court et fixe, sans IA (« Nous vous avons écrit le … au sujet de votre projet à … »), numéroté (« Troisième lettre », « Lettre de relance n° 4 ») | `src/offers/relance-postale.ts`, `src/lettres/deuxieme-lettre.ts` | code : « décision du patron, 17.11.2026 : un modèle court et fixe, sans IA » |
+| 29 | Texte d'une lettre ou d'une offre rédigée par l'IA (architecte, maître d'ouvrage, adjudicateur) | → l'e-mail sans signature ni coordonnées dans le texte (le bloc de signature s'ajoute), des paragraphes séparés ; la lettre postale sans en-tête ni signature dans son texte | `src/offers/draft.ts`, `src/contacts/content.ts` | commit `7cef674c` : « accord du patron du 16.11.2026, « Oui, change la consigne » » ; `75fd9777` : « dans la limite de l'accord du patron » |
+| 30 | Même texte : les coordonnées de l'entreprise | → **jamais le téléphone, l'e-mail ni l'adresse de l'entreprise dans le texte** (ils sont sous la signature et dans l'en-tête) | `src/offers/draft.ts` (commit `113a57d7`) | **aucune trace** propre (prolonge l'accord du 16.11.2026) |
+| 31 | Même texte : les pièces jointes d'une offre | l'IA pouvait écrire qu'une pièce est jointe → **jamais** ; à la place « [à compléter : pièces jointes à l'offre] », à remplir avant le départ | `src/offers/draft.ts` | commit `444475ea` : « décision du patron du 16.11.2026 » |
+| 32 | Les 484 lettres préparées par l'ancienne version | partaient telles quelles → **réécrites une fois** avec la nouvelle consigne et la carte de l'entreprise, au « Garder » (A7) | `src/offers/reecriture.ts` | code : « décision du patron du 16.11.2026, « La réécrire à ce moment-là » » |
+| 33 | Un texte qui garde un « [à compléter …] » (lettre, offre, relance, devis) | pouvait partir → **ne part plus** | `src/offers/crochets.ts`, `src/offers/send.ts` | **aucune trace** d'accord (garde-fou, commit `0fdaeda8`) |
+| 34 | Bordereau de l'adjudicateur rempli avec les prix (**nouveau**, que le patron télécharge et dépose lui-même) | → le fichier de l'adjudicateur, rempli, après sa confirmation | `src/estimates/remplir.ts` | code : « accord du patron du 16.11.2026 » |
+| 35 | Excel de chiffrage (document de travail, propriétés du fichier) | auteur « Yzox Command » → **« Erigo »** | `src/estimates/xlsx.ts` | **pas dans le code** ; plan : « Erigo partout », y compris l'auteur du fichier de chiffrage (15.11.2026). À savoir : s'il part chez un tiers, « Erigo » s'y lit dans les propriétés |
+| 36 | Sites consultés par la collecte (leurs journaux) | « YzoxCommand/0.1 (veille interne) » → **« Erigo/0.1 (veille interne) »**, avec le contact de `COLLECTE_CONTACT` s'il est réglé | `src/collectors/http.ts` | **pas dans le code** ; plan : « Erigo partout » (15.11.2026) et le contact `info@erigo.ch` |
+
+**Inchangés** (le plan et les commits le disent) : « Votre interlocuteur », les codes CFC, « TTC » et « HT », l'e-mail « Prévenir le client » du début des travaux (le même qu'avant).
+
+**Méthode et limite** : chaque commit de `3d63606..1196d075` qui touche ces fichiers a été lu (message, et pour l'e-mail du devis, les relances, le Word, les lettres et l'Excel de chiffrage, le changement lui-même) ; ce n'est pas une lecture ligne à ligne de chaque fichier. Un changement de mise en page sans message qui le dise pourrait manquer : le vérificateur peut comparer un PDF de devis, une page de devis et une lettre PDF fabriqués par les deux versions sur les mêmes données d'essai.
+
+#### B. La mise en ligne, dans l'ordre
+
+**B0. L'ordre de la bascule, en bref** (le plus prudent de cette section et de la relecture d'ensemble, pas à pas ; le détail suit en B1 à B5) :
+1. **Rien en file ni en cours** dans la table `jobs` (A5 point 11), juste avant de commencer.
+2. **Hors des tâches planifiées** : la chaîne du matin tourne de 05:00 à 06:45 UTC, et une tâche de fond peut durer jusqu'à un quart d'heure ensuite : **commencer après 07:00 UTC et avoir fini avant 05:00 UTC** (la v3.5.1 n'a pas d'interrupteur pour sa chaîne, B3).
+3. **Personne n'envoie de devis, ne supprime d'entreprise ni ne se sert de l'application** pendant toute la bascule (B1). Pourquoi pour les devis, vérifié à la lecture de la v3.5.1 (`src/quotes/send.ts` à `3d63606`, lignes 183 à 205) : elle fabrique le lien, **envoie l'e-mail** (PDF et lien), garde le PDF et le jeton, **puis** enregistre l'envoi (`recordSent`, qui écrit `sent_at`, `sent_version` et `accept_token_hash` sur le devis). Sur la base migrée, le déclencheur `quotes_envoi_chiffre` (migration `20261117230000`) refuse cet enregistrement si un poste du devis n'a pas de prix (YZ012) ou s'il n'a aucun poste (YZ018) ; un devis signé est refusé aussi (YZ010, `20261117200000`). L'e-mail est alors déjà chez le client, mais l'empreinte du nouveau jeton n'est ni sur le devis ni dans `quote_sent_tokens` : **le lien reçu par le client mène à « Ce lien n'est plus valable »**, et l'écran dit seulement « Le devis est parti à …, mais l'envoi n'a pas pu être enregistré ». Le partage d'un lien, lui, enregistre avant de rendre le lien (ligne 246) : refusé, rien ne part. (Production le 18.11.2026 : 0 devis ; le risque ne vaut que pour un devis créé avant la bascule.)
+4. **Les 68 premières migrations**, de `20261115100000` à `20261117550000` (B3 point 3).
+5. **Le code tout de suite après** : publier le déploiement préparé (B4 point 4).
+6. **Vérifier que le code en ligne est bien la v4** : le numéro de build de `/login` a changé (B2 point 5, C1 point 5), et `/manifest.webmanifest` dit « Erigo » avec ses trois raccourcis (`/tour`, `/chantiers/devis/nouveau`, `/lettres-et-offres`).
+7. **Puis seulement `20261117560000`**, après C1 et la recherche de sa note (B4 point 5, F).
+
+Pour défaire : d'abord `20261117560000` (avec le code de la v4 encore en ligne), ensuite le code (republier la v3.5.1), puis les autres migrations dans l'ordre inverse (D).
+
+
+**B1. La pause du site.** Rien dans le code ne met le site en pause (`src/proxy.ts`, `next.config.ts`, `netlify.toml`). **Voie décidée (un seul compte en production), à faire confirmer par le patron avec le moment : sans code.** La mesure du 17.11.2026 en production montre un seul compte, administrateur (le patron), et aucune boîte d'envoi réglée : il suffit que le patron ne se serve pas de l'application de l'ouverture de la pause (B3 point 1) à sa fin (B8), sur un créneau hors de la chaîne du matin (`daily` 5 h UTC, `daily-followups` 6 h 15, `daily-architects` 6 h 30, `daily-digest` 6 h 45) et hors des heures de travail. Refaire la mesure A5 point 2 juste avant : **si d'autres comptes existent ce jour-là, cette voie ne suffit plus** ; il faudrait construire d'abord un interrupteur (une variable lue par `src/proxy.ts` qui rend une page « en cours de mise à jour » aux pages de l'équipe et laisse passer les pages des devis des clients et les routes des tâches), publié dans la v3.5.1 avant les migrations. Ne pas publier une page fixe à la place du site : elle couperait aussi les pages des devis des clients et les fonctions.
+
+**Ce que voit un client pendant la bascule** (pages `/devis/accepter/…`, restées ouvertes) : avant et après les migrations, la page de son devis s'affiche comme avant (aucune colonne retirée ni renommée ; elle lit les mêmes tables ; `accept_quote_signed` garde sa signature) ; il peut signer, avec les règles nouvelles (un devis dont le dernier envoi est une remise en main propre ne signe plus : « Ce lien n'est plus valable : contactez l'entreprise qui vous a envoyé le devis. ») ; après la publication du code, la même page vient de la v4.0 (espace client identique, comparé à la construction). S'il ouvre ou signe au moment précis où une migration tourne, la page peut attendre ou afficher une erreur ; en rechargeant, elle marche (chaque migration et chaque signature passent en une seule transaction : rien n'est écrit à moitié). Risque faible, rien de perdu. Les liens déjà envoyés pointent vers `yzoxcommand.netlify.app`, qui reste l'adresse de l'application : ils marchent après.
+
+**B2. Ce qui doit être prêt avant d'ouvrir la pause**
+1. `refonte-v4` complète, contrôlée et relue (plan, point 2.4), avec cette section. **Vérifié le 18.11.2026 sur `1196d075`, par le vérificateur** (`Yzox-Command-maquettes/deploiement-notes/`, ses deux rapports), sur des copies jetables, rien en production :
+   - **contrôles** : 2 064 tests, 2 060 réussis, 0 échec, 4 ignorés (les essais de `src/quotes/base-locale.test.ts`, qui écrivent) ; construction réussie, y compris sans aucune variable ; `pnpm audit --prod` : aucune faille connue ; suite SQL : 80 fichiers `.sql` sur 80 (les deux fichiers de données d'essai ne se lancent pas seuls) et 8 essais à deux sessions sur 8 ;
+   - **les 69 migrations rejouées depuis l'état à 40** (`supabase db push --db-url`, une transaction par fichier) : 69 appliquées, 0 erreur ; schéma identique à celui de la base locale (`pg_dump --schema-only --no-owner`). Refait avec les données de la base locale copiées avant d'appliquer : passe aussi, volumes et empreinte des prix inchangés ;
+   - **défaire** : les 69 scripts dans l'ordre inverse ramènent exactement l'état à 40 ; un second passage est refusé 69 fois sur 69 par la garde ; un script par migration, aucun orphelin ;
+   - **la poussée en deux temps, essayée telle qu'écrite en B3 point 3** : le `--dry-run` liste 68 migrations, la poussée en applique 68 ; la base est à `20261117550000`, 108 migrations, **178 fonctions**, avec encore les objets que le ménage retirera et les écritures directes dans `project_triage` et `triage_visas` (ce que la v3.5.1 attend pendant la bascule). Puis, avec le dossier complet : le `--dry-run` liste la seule `20261117560000`, la poussée l'applique ; 109 migrations, **174 fonctions**, schéma identique à la base locale. Aucun message d'historique « en avance » ou « en retard », aucun `--include-all` ;
+   - **défaire depuis 109** : le script de `20261117560000` seul ramène à 108 (178 fonctions, l'état intermédiaire), puis les 68 autres ramènent à 40 ;
+   - **la recherche préalable de `20261117560000`** (F) : rien sur `1196d075` ; sur `main`, elle trouve `decide_liasse` et `undo_liasse` dans `src/app/(app)/tri/actions.ts` et six écritures directes dans `project_triage` ;
+   - **les types** (`src/lib/database.types.ts`) identiques à la base ; aucun secret, aucune donnée inventée, aucune écriture sur `price_items`.
+
+   **Ce qu'il n'a pas pu éprouver** : les remplissages et les contraintes des migrations n'ont tourné que sur des tables locales vides ou presque (`project_company_triage`, `follow_ups`, `clients`, `quote_messages`, `dossier_series`, `triage_ecarts_en_bloc`) ; la production a d'autres volumes (2 650 avis, 484 lettres préparées, 2 lignes dans `project_triage`). La parade : B2 point 6 (une répétition sur une copie de la production), sinon A5 point 12 (le dernier filet, en lecture seule). Si `refonte-v4` bouge encore avant la bascule, refaire ces contrôles sur le commit final.
+2. **La construction ne lit pas la base** : vérifié le 17.11.2026 en local (variables de la base pointées vers une adresse qui ne répond pas : construction passée, mêmes routes) ; la seule route statique, `/badge-72.png`, ne lit rien ; aucun `generateStaticParams`, `revalidate`, `unstable_cache` ni `use cache`. La construction de B4 se fait donc avant B3. Réserve : l'environnement de construction de Netlify n'a pas été essayé (le jour venu, G).
+3. **Les trois essais de l'adresse des devis sur un aperçu, avant la production** (lot 10, N2 : sinon l'équipe peut être enfermée dehors). Ouvrir sur GitHub une demande de fusion de `refonte-v4` vers `main` : Netlify construit un aperçu `https://deploy-preview-N--yzoxcommand.netlify.app` (le jour venu, G : les aperçus sont-ils allumés dans Netlify ?). L'aperçu sert le code de la v4.0 sur la base de production pas encore migrée : **ne pas s'y connecter**, seulement ces trois appels, qui n'écrivent rien :
+
+   ```bash
+   curl -s -o /dev/null -w '%{http_code}\n' -D - https://deploy-preview-N--yzoxcommand.netlify.app/login
+   curl -s -o /dev/null -w '%{http_code}\n' -D - -H 'X-Forwarded-Host: x.exemple.ch' https://deploy-preview-N--yzoxcommand.netlify.app/login
+   curl -s 'https://deploy-preview-N--yzoxcommand.netlify.app/verification-adresse-devis?defi=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+   curl -s -w '\n%{http_code}\n' -H 'X-Forwarded-Host: x.exemple.ch' 'https://deploy-preview-N--yzoxcommand.netlify.app/verification-adresse-devis?defi=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+   ```
+
+   On attend : le premier, 200 sans en-tête `x-robots-tag` ; le deuxième, 404 avec `x-robots-tag: noindex, nofollow`, jamais la connexion ; le troisième, `AAAA….` suivi de 64 caractères ; le quatrième, une réponse vide en 404. Ces quatre réponses sont celles obtenues le 17.11.2026 sur une construction de production en local (`APP_URL=https://yzoxcommand.netlify.app`, `SITE_NAME=yzoxcommand`, hôtes passés à la main) : la logique est vérifiée, reste ce que Netlify transmet. **Si le premier rend 404 avec `x-robots-tag: noindex, nofollow`**, Netlify transmet un autre hôte que l'adresse publique, et l'équipe serait enfermée dehors : **ne pas mettre en ligne**, le dire au développeur.
+4. Les variables de B6 saisies sur Netlify **avant** la construction de B4 (`APP_URL`, `APP_HOSTS` et `SITE_NAME` sont aussi figées au build, `next.config.ts`) ; toutes sont sans effet pour le code de la v3.5.1, qui ne les lit pas (sauf `VAPID_SUBJECT`, sans effet sur les abonnements).
+5. Le numéro de build du site en ligne, noté comme à la v3.5.1 : ouvrir `/login`, afficher le code source de la page et chercher `\"b\":\"` ; les caractères qui suivent, jusqu'à la barre oblique suivante, sont le numéro de build.
+6. **Facultatif, la parade la plus sûre : une répétition sur une copie de la production**, rien écrit en production. Deux voies : (a) **une sauvegarde de la production restaurée dans un projet Supabase à part** (le tableau de bord le propose sur certains forfaits, « restaurer dans un nouveau projet » : à vérifier sur le sien ; un projet de plus, peut-être payant, supprimé ensuite) ; (b) **une copie faite depuis le Mac** (A6 point 2, `pnpm supabase db dump --linked`, une lecture) **restaurée dans une base locale jetable**, jamais la base locale partagée. Puis les 68 premières migrations, la 69e, les contrôles de C1, et la copie supprimée. Une branche Supabase ne suffit pas : elle part des migrations, pas des données. **Ce que cela demande au patron** : son accord, parce que la copie contient des données personnelles (hors du dépôt, supprimée à la fin) ; pour (a), le choix d'un projet de plus sur son compte ; pour (b), taper lui-même le mot de passe de la base au moment de la copie. **Sans répétition**, le dernier filet : A5 point 12.
+7. **Les adresses par lesquelles l'équipe ouvre l'outil** (relecture d'ensemble ; `src/lib/hotes.ts`). Dès qu'`APP_URL` est posée, une requête n'est servie comme l'outil que si **toutes** les adresses qu'elle annonce (l'en-tête `Host` et chaque valeur de `X-Forwarded-Host`) sont des adresses de l'application (`estHoteDeLApplication`, `espaceDesEntetes`) : l'hôte d'`APP_URL` ; `<SITE_NAME>.netlify.app` et ses aperçus `<quelque-chose>--<SITE_NAME>.netlify.app`, seulement si `SITE_NAME` est connue ; chaque adresse d'`APP_HOSTS` ; `localhost` seulement hors production. **Toute autre adresse devient une adresse « client »** : seuls les liens de devis s'y ouvrent, et l'équipe y verrait la page neutre (404) au lieu de la connexion. Ce que le code lit (`variablesDesHotes`) : `APP_URL`, sinon `BUILD_APP_URL` ; `APP_HOSTS`, sinon `BUILD_APP_HOSTS` ; `SITE_NAME`, sinon `BUILD_SITE_NAME` ; les `BUILD_…` sont les mêmes variables, figées au moment de la construction par `next.config.ts`. Netlify fournit `SITE_NAME` à la construction (variable de construction en lecture seule) ; à l'exécution, `.env.example` dit qu'elle est aussi fournie aux fonctions : **à vérifier le jour J** (sans elle ni à la construction ni à l'exécution, l'adresse Netlify elle-même ne serait reconnue que si elle est celle d'`APP_URL` ou dans `APP_HOSTS`). **Avant la bascule** : dresser la liste des adresses réellement utilisées pour l'outil (Netlify, **Domain management** : le domaine principal, ses alias, un `www.` ; les favoris et l'icône installée sur les téléphones de l'équipe) et mettre dans `APP_URL` ou `APP_HOSTS` chacune de celles qui ne sont ni `https://yzoxcommand.netlify.app` ni un aperçu ; jamais le domaine des devis d'une entreprise. **Le jour J** : ouvrir l'outil par chacune (G).
+
+**B3. Les migrations** (une seule fois, toutes, dans cet ordre)
+1. Ouvrir la pause (B1).
+2. Refaire A5 point 11 (rien en cours) et A5 point 2 (comptes).
+3. Depuis le Mac, **les 68 premières seulement** (la 69e, `20261117560000`, part après le code, B4 point 5). `db push` applique tout ce qui manque dans le dossier `supabase/migrations/` : on retire donc ce seul fichier le temps de la poussée, dans la copie habituelle (déjà liée au projet en ligne), placée sur **le commit exact de la version à publier** (celui que Netlify a construit en B4 point 2 ; la procédure ne suppose aucune étiquette) :
+
+   ```bash
+   git switch --detach <commit de la version à publier>
+   git status                                   # on attend : rien à commiter
+   mv supabase/migrations/20261117560000_menage_ancien_tri.sql <dossier hors dépôt>/
+   pnpm supabase db push --linked --dry-run     # LIRE LA LISTE : 68 fichiers, de 20261115100000 à 20261117550000 ; sinon, s'arrêter
+   pnpm supabase db push --linked               # dans un terminal, la CLI demande « Do you want to push these migrations? [Y/n] » : répondre Y
+   mv <dossier hors dépôt>/20261117560000_menage_ancien_tri.sql supabase/migrations/
+   git status                                   # on attend de nouveau : rien à commiter
+   ```
+
+   Sans terminal (un script), la CLI ne pose pas la question : ajouter `--yes`, et seulement après avoir lu la liste du `--dry-run`. Rien d'autre n'est nécessaire (la CLI ne lit que le dossier `supabase/` ; pas de `pnpm install` de plus). Essayé tel quel par le vérificateur le 18.11.2026 sur une copie jetable (B2 point 1). Elle applique, dans l'ordre :
+
+| # | Migration | Ce qu'elle fait |
+|---|---|---|
+| 1 | `20261115100000_rail_des_chantiers` | Nom court des entreprises, moyen d'envoi `sent_via`, étapes des chantiers (rail, page, nombres), recherche générale ; deux colonnes calculées gardées ajoutées à `projects` et `project_analyses` (les deux tables sont réécrites, d'où la pause). |
+| 2 | `20261115110000_lignes_du_rail` | Ce que chaque ligne du rail porte en plus (titre court, lots en clair, logements, jour limite) ; aucune donnée. |
+| 3 | `20261115120000_pertinence_code_exact` | `project_matches` ne rapproche plus une fiche plus précise que le code noté par l'IA. |
+| 4 | `20261115140000_nom_court_fs_carrelage` | « Carrelage » pour une fiche déjà nommée « FS Carrelage ». |
+| 5 | `20261115150000_une_decision_par_entreprise` | Une décision par chantier et par entreprise (`project_company_triage`), reprise des décisions existantes, recopie des écritures de l'ancien chemin, fonctions `tri_*`. |
+| 6 | `20261115160000_nom_court_fs_chauffage` | « Chauffage » pour une fiche déjà nommée « FS Sanitaire et Chauffage ». |
+| 7 | `20261115170000_collecte_du_matin` | L'interrupteur « Collecte automatique chaque matin » dans `app_settings`, allumé. |
+| 8 | `20261115180000_note_par_entreprise` | Vue `notes_par_entreprise` : la note de 0 à 5 de chaque avis pour chaque entreprise. |
+| 9 | `20261115190000_tout_montrer` | « Nouveau » sans seuil, trié par note ; écart en bloc « sous telle note » ; verrous par paquets ; nouvelle `chantiers_page` (l'ancienne supprimée). |
+| 10 | `20261115200000_gestes_du_jour` | `tri_gestes_du_jour` : les décisions du jour comptées comme l'écran. |
+| 11 | `20261115210000_raisons_en_clair` | La raison de la note en mots simples (90 caractères au plus). |
+| 12 | `20261115220000_retrait_et_registre` | Registre des visas (`tri_visas_du_jour`), copies d'origine « recopie », lettres mises de côté par la v3.5 rendues au retrait. |
+| 13 | `20261115230000_destinataire_de_la_lettre` | Canal et destinataire sur chaque lettre (cinq colonnes facultatives d'`offer_drafts`). |
+| 14 | `20261115240000_nouveaux_depuis` | `collecte_du_matin()` et `p_depuis` : « du matin » seulement pour une collecte faite aujourd'hui. |
+| 15 | `20261115250000_destinataire_par_canal` | `draft_readiness` juge le destinataire selon le canal (courrier, téléphone, e-mail). |
+| 16 | `20261115260000_copies_protegees` | Copies d'un retrait protégées, refus `YZ001` au lieu de la boucle 40001, état `en_cours` de la collecte ; refait le résumé des chantiers à décisions par entreprise. |
+| 17 | `20261115270000_pour_les_ecrans` | `tri_decider(p_sans_ecraser)`, `chantiers_page(p_apres_cle)`, `tri_ecarts_en_bloc`, texte jugé selon le canal ; deux signatures changent. |
+| 18 | `20261115280000_revenu_juste` | `p_attendu` (refus `YZ002` d'un geste sur une vue périmée), journal `triage_ecarts_en_bloc`, `tri_a_trier` ; `tri_report_echu` retirée. |
+| 19 | `20261115290000_bareme_et_raisons` | Lot 248 hors du métier de FS Sanitaire et Chauffage ; raisons des notes 2 en clair. |
+| 20 | `20261116100000_offre_deposee` | Dépôt d'une offre (`depose_*`), trace « ouverte dans la messagerie », trois fonctions. |
+| 21 | `20261116110000_attestations_et_references` | Lectures des attestations, table `company_references` (références rangées). |
+| 22 | `20261116120000_lettres_et_offres` | Lecture de la carte « Vos lettres et offres » de l'accueil. |
+| 23 | `20261116130000_carte_dans_la_lettre` | Civilité du destinataire, reports de la carte, zone de chaque passage à compléter. |
+| 24 | `20261116140000_suivi_qui_dit_l_etape` | « Pas intéressé » ferme le chantier pour l'entreprise seule ; résultat « Personne n'a répondu » (`pas_joint`) ; deux déclencheurs sur les relances. |
+| 25 | `20261116150000_corrections_de_la_relecture` | Une offre déposée vaut « Garder » ; attestations ; zones des passages revues. |
+| 26 | `20261116160000_tout_crochet_compte` | Tout crochet est un passage à compléter ; la lettre Word ne bloque plus l'e-mail (`holes_depart`). |
+| 27 | `20261116170000_bordereau_garde` | Table `dossier_series` (séries de prix gardées), colonnes du chiffrage ; reprend la lecture des chiffrages existants. |
+| 28 | `20261116180000_appel_et_basee_a` | Lettre par téléphone (rien d'écrit ne part) ; « basée à » resserré. |
+| 29 | `20261116190000_relecture_deux` | Une offre déposée garde sa décision ; lectures plus rapides ; `content_holes` sans `search_path` (voulu). |
+| 30 | `20261116200000_relecture_trois` | Confirmation du bordereau, date d'export Word, relances réservées ; `truncate` retiré sur quatre tables du lot 4. |
+| 31 | `20261116210000_bordereau_serie_et_reserve` | Série plus récente « à choisir », `chiffrage_reserver`, fichiers de séries orphelins. |
+| 32 | `20261116220000_relecture_quatre` | Un chiffrage bloqué ne se réserve qu'une fois ; `carte_manques` : une lettre ne part pas sans la carte de l'entreprise. |
+| 33 | `20261116230000_echec_et_export` | État `dernier_echec` du bordereau ; `lettre_exportee_remettre` (serveur seulement). |
+| 34 | `20261116240000_serie_avant_echec` | Une série plus récente passe avant le dernier échec. |
+| 35 | `20261116250000_serie_par_entreprise` | La série choisie par chantier **et par entreprise** (`dossier_series_choix`, `serie_choisir`) ; `dossier_series.choisie` retirée ; date de correction du destinataire (`offer_drafts.destinataire_corrige_le`). |
+| 36 | `20261116260000_choix_serie_garde` | Choisir une série exige une série lisible et une offre de l'entreprise ; le choix et la réservation d'un chiffrage ne se croisent plus. |
+| 37 | `20261117100000_adresse_des_devis` | L'adresse des devis de chaque entreprise (`companies.quote_domain`, sa date de vérification posée par le serveur seul) et la table des anciens domaines, pour que les liens déjà envoyés s'ouvrent encore. Aucune entreprise n'a de domaine : les liens partent comme aujourd'hui. |
+| 38 | `20261117110000_suppression_entreprise_admin` | Seul un administrateur supprime une entreprise. |
+| 39 | `20261117120000_adresse_des_devis_admin` | Seul un administrateur saisit, change ou retire l'adresse des devis d'une entreprise. |
+| 40 | `20261117200000_devis_suretes` | Le devis signé verrouillé (il ne change plus, ne se supprime plus) ; la preuve et le PDF signé intouchables ; la copie d'un devis ; l'envoi réservé (jamais deux fois le même e-mail) ; l'envoi refusé tant qu'un prix manque ; le journal des envois (une ligne par envoi, reprise des devis déjà envoyés) ; le devis sans plans ; `truncate` retiré sur `quotes` et `quote_acceptances`. |
+| 41 | `20261117210000_devis_carnet` | Rabais, escompte, introduction, conditions et validité propres à chaque devis ; le carnet de clients ; un devis envoyé puis modifié devient « à renvoyer ». |
+| 42 | `20261117220000_devis_troisieme_vague` | La raison d'un devis abandonné ; la relance à la demande ; la réponse préparée à la question d'un client (son envoi, par le serveur seul) ; une entreprise qui a un devis signé ne se supprime pas. |
+| 43 | `20261117230000_devis_relecture` | Le journal garde tout ce que le client a reçu, le PDF de chaque envoi compris ; le devis signé sur papier ; aucun envoi sans poste ; pendant une réservation, seul l'envoi réservé s'enregistre ; un devis noté gagné ne se supprime pas ; `reserver_envoi_devis` passe à 17 paramètres. |
+| 44 | `20261117240000_devis_seconde_relecture` | Une remise en main propre n'emporte plus le PDF de l'envoi d'avant ; pas de signature sur papier pendant un envoi réservé ; un devis signé reste « gagné ». |
+| 45 | `20261117250000_devis_parti_garde` | Un devis déjà parti chez un client ne se supprime plus, il s'abandonne ; une entreprise qui a des devis envoyés ne se supprime plus. |
+| 46 | `20261117260000_devis_derniere_relecture` | La signature efface la prochaine relance (et les relances à valider du devis) ; d'où vient le montant final (`envoi`, `saisi`, `avant`) ; le lien d'avant ne signe plus après une remise en main propre. Reprise : les devis déjà signés perdent leur date de relance ; les montants finaux d'avant sont marqués `avant`. |
+| 47 | `20261117300000_recherche_par_entreprise` | Chercher filtre par entreprise avant de classer ; la liste d'une commune ; les points de la Carte avec la note de chaque entreprise (nouvelle `map_points`, l'ancienne reste à côté). |
+| 48 | `20261117310000_bordereau_telecharge` | « Bordereau téléchargé le … » : la date et le nombre de prix du dernier bordereau rempli. |
+| 49 | `20261117320000_commune_et_carte` | La liste d'une commune montre tous ses avis, même terminés ; la note minimale de la Carte ne cache que les chantiers à trier. |
+| 50 | `20261117330000_relance_postale` | La relance par la poste d'une lettre postée (la deuxième lettre) : préparer, imprimer, « postée » ; elle ne part jamais seule. |
+| 51 | `20261117340000_relecture_lot_4` | Formules et date d'une lettre partie figées ; impression notée ; version du chiffrage et du bordereau téléchargé ; une série ajoutée depuis l'offre d'une entreprise ne concerne qu'elle ; une relance postée exige l'impression ; suivi terminé : la relance en préparation est annulée d'office. |
+| 52 | `20261117350000_tour_du_jour` | La lecture `tour_du_jour` : les décisions les plus pressées du jour, rangées, pour « Faire le tour ». |
+| 53 | `20261117400000_refus_lisibles` | La fonction `public.refuser` : les 73 refus `55000` et `P0002` de 31 fonctions arrivent lisibles à l'écran (409 ou 404, même code et même phrase, au lieu d'un 500 « Something went wrong »). Une garde en tête compare chaque fonction à son empreinte et arrête tout si l'une diffère. |
+| 54 | `20261117410000_question_en_attente` | Une question du client qui attend sa réponse ne fait plus passer le devis « à relancer » (`devis_question_en_attente`). |
+| 55 | `20261117420000_tour_par_jour` | Le tour rangé par jour d'échéance, puis par note ; qui a déposé l'avis, tel que l'avis le dit. |
+| 56 | `20261117430000_plans_un_seul_devis` | Un dossier de plans n'est lu que pour un seul devis à la fois (index unique `quotes_plans_folder_key`) : pas de lecture par l'IA payée deux fois. |
+| 57 | `20261117440000_gains_comptes_une_fois` | Les gains comptés une fois par chantier et par entreprise ; une offre déposée compte comme envoyée (mur, accueil, statistiques). |
+| 58 | `20261117450000_rouvrir_question` | « Annuler » après « Question traitée » rouvre la question en une écriture, refusé si une réponse est partie. |
+| 59 | `20261117460000_resultat_et_relances` | Un résultat noté (gagné, perdu) ou un chantier écarté retire les relances proposées ; plus de relance après ; une offre à préparer peut être « à relancer » ; le montant signé sur chaque ligne Signé. |
+| 60 | `20261117470000_tour_les_bons_d_abord` | Le tour : les bons d'abord, les mal notés en une seule carte, « Oui, les écarter » et « Annuler » de tout le groupe. |
+| 61 | `20261117480000_devis_gagne_l_emporte` | Les statistiques : un devis gagné, envoyé ou non, l'emporte sur la lettre gagnée du même chantier ; un devis gagné jamais envoyé compte, à la date de sa signature. |
+| 62 | `20261117490000_renvoi_apres_resultat` | « Renvoyer » une relance est refusé par la base après un résultat ou un écart. |
+| 63 | `20261117500000_tour_relecture` | Le tour, après relecture : « Annuler » continue sur un geste déjà défait ; un chantier dont une lettre a pu partir n'est jamais écarté en bloc ; fenêtre du tour à 2 jours. |
+| 64 | `20261117510000_devis_en_preparation` | Le mot « préparation » pour un devis dont les plans se préparent (au lieu de « lecture ») ; chaque ligne du tour dit si une lettre a pu partir. |
+| 65 | `20261117520000_lettres_et_offres_pour_le_matin` | L'e-mail et l'alerte du matin (clé de service) lisent « Vos lettres et offres » comme l'écran : `equipe_ou_service`, `lettres_et_offres_comptes` (les cinq familles, même à zéro), et `lettres_a_suivre`, la règle « à relancer » en un seul endroit. Les lignes de `lettres_et_offres` ne changent pas. |
+| 66 | `20261117530000_lettres_a_relancer` | Le compte isolé `lettres_a_relancer_du_jour` (`null` en cas de panne, avec un avertissement « lettres_a_relancer_du_jour : panne … » au journal de la base) ; `day_counts` gagne `lettres_a_relancer`, le même nombre que la famille « à relancer » de l'écran (`null` en cas de panne, les autres clés rendues). |
+| 67 | `20261117540000_devis_apres_ne_pas_relancer` | Un devis dont la relance a été écartée et sans nouvelle date ne réclame plus rien (ni « Donnez une suite », ni « Pas de date de relance ») ; un devis est « suivi » si sa date de relance est arrivée ou si une relance à valider l'attend. |
+| 68 | `20261117550000_devis_rappel_un_mois` | « Ne pas relancer » en une seule fois (`relance_ecarter` : l'écart et la date effacée ensemble) ; la trace de l'écart (`follow_ups.ecartee_le`, `ecartee_par` : « patron » ou « office ») ; la garde `follow_ups_reprise_garde` (la tâche du matin ne fait pas revenir un non du patron) ; **le rappel unique d'un devis un mois après « Ne pas relancer »** (`rappel_devis` dans `day_gestures`, `g_rappel_devis` dans `day_counts`) ; « Le laisser » (`devis_laisser`, `devis_annuler_laisser`, `quotes.laisse_le`, `laisse_par` ; un renvoi le lève) ; plus de geste « suivi » pour une lettre. `day_counts` : 44 clés sans entreprise, 45 avec. |
+| 69 | `20261117560000_menage_ancien_tri` | **Après le code, seulement** (B4 point 5, F) : retire `decide_liasse`, `undo_liasse`, `tri_visas_du_jour`, `tri_mettre_de_cote` et la vue `tri_par_entreprise` ; ferme les écritures directes dans `project_triage` et `triage_visas` (la lecture reste) ; aucune donnée supprimée. `tri_gestes_du_jour` reste (la v4 la lit). |
+
+   Les numéros des migrations s'écrivent **en entier** : « 200000 » désigne deux migrations différentes (`20261116200000` et `20261117200000`). **Jamais `pnpm supabase db push --include-all`** (note `20261117400000`) : une migration plus ancienne passée après `20261117400000` écraserait des refus lisibles sans que sa garde la voie.
+
+4. Si `db push` s'arrête sur une erreur : **ne pas publier le code**. Vérifié avec la CLI 2.122.0 : chaque fichier passe dans sa propre transaction ; le fichier fautif est annulé en entier (le message dit « At statement: N »), les précédents restent inscrits, les suivants ne partent pas. La CLI demande « Do you want to push these migrations? [Y/n] » avant d'appliquer (répondre, ou `--yes`) ; `pnpm supabase db push --linked --dry-run` liste les 64 sans rien écrire ; sans `--include-all`, elle refuse si la base en ligne a une version absente du dossier (`DbPushMissingLocalError`). Lire `pnpm supabase migration list --linked`, puis soit corriger et repousser, soit défaire celles qui sont passées (D), dans l'ordre inverse, et fermer la pause sur la v3.5.1. Tant que la base est à moitié migrée, la pause reste ouverte (aucun envoi, aucune suppression). Deux arrêts prévus par les migrations elles-mêmes, sans rien écrire : **la garde de `20261117400000`** (« régénérez-la » : une des 31 fonctions diffère de son empreinte, par exemple une autre version de Postgres ; la corriger sur une copie de la même version, `node scripts/refus-lisibles.mjs`, relire, retester, puis repousser) et **`20261117430000`** si deux devis partagent un dossier de plans (A5 point 10).
+5. Dans **SQL Editor** : `notify pgrst, 'reload schema';` (des signatures changent : sans rechargement, l'API ne trouve plus `tri_decider`, `chantiers_page`, `recherche_generale`, `reserver_envoi_devis`, `tour_du_jour`).
+6. `analyze;` (sans danger ; utile après la réécriture de `projects` et `project_analyses` par la migration 1 ; la note `20261116190000` le juge inutile, le plan l'inscrit : on le passe).
+7. Avant de publier le code, en lecture seule (`recapitulatif-base-v4.md`) :
+
+   ```sql
+   -- les 68 premières : 108, la dernière 20261117550000 (109 et 20261117560000 seulement après B4 point 5)
+   select max(version), count(*) from supabase_migrations.schema_migrations;
+   -- refuser en place
+   select to_regprocedure('public.refuser(text,text,integer)');
+   -- 20261117460000, forme complète (tri_decision_de existe maintenant) : relances à valider d'un envoi gagné, perdu ou écarté → 0 ligne
+   select f.id, f.draft_id, d.outcome from public.follow_ups f join public.offer_drafts d on d.id = f.draft_id
+   where f.status = 'a_valider' and (d.outcome in ('gagne', 'perdu')
+     or exists (select 1 from public.tri_decision_de(d.project_id, d.company_id) t where t.decision = 'ecarter'));
+   ```
+
+   On attend `20261117550000` et 108 ; une valeur non nulle ; 0 ligne. Une ligne dans le dernier : s'arrêter et la montrer (retirer ces relances est un geste à décider, la migration ne le fait pas).
+
+**Contraintes d'ordre entre la base et le code** (des notes) :
+- **les 68 premières migrations d'abord, en un seul `db push` (B3 point 3), puis le code aussitôt ; aucun envoi de devis ni suppression d'entreprise entre les deux** (notes `20261117200000` à `20261117260000`). Ce que fait la v3.5.1 sur la base migrée : « un envoi de devis : `src/quotes/send.ts` envoie l'e-mail avant d'enregistrer l'envoi. Un devis avec un prix à confirmer, ou signé puis modifié, part chez le client avec un lien neuf, puis la base refuse l'enregistrement (YZ012 / YZ010) : le client reçoit un lien mort » ; « la suppression d'une entreprise : la 3.5.1 efface d'abord les documents et le logo, puis la base refuse (YZ016) sans que l'erreur soit lue : les fichiers sont perdus, l'entreprise reste » ; et `20261117110000` seule : « un membre qui clique « Supprimer » perdrait ces fichiers et l'entreprise resterait (0 ligne supprimée, sans message d'erreur) » (aucun membre en production le 17.11.2026, mais la règle tient) ;
+- **ce que dit le récapitulatif de la base, vérifié contre les notes** : « le code en ligne (3.5.1) ne lit ni `tour_du_jour`, ni `chantiers_page`, ni `lettres_et_offres`, ni `rouvrir_question`, ni `signe_ht` » — **vrai pour les lectures neuves**, mais la v3.5.1 lit aussi des fonctions que la v4 change, d'où la pause. Les exceptions : les migrations des lettres `20261116130000`, `160000`, `190000` et surtout `220000` font mentir ou bloquer l'ancien écran des lettres (avec les cartes d'aujourd'hui, aucune lettre ne pourrait partir depuis la v3.5.1 ; `compatibilite-ancien-code.md`) ; les migrations du Tri (`20261115150000` et suivantes) changent les décisions sous l'ancien code ; `20261117440000` et `480000` changent les nombres de `won_wall`, `outcome_stats`, `outcome_top`, `day_stakes`, `day_gestures`, `day_counts` (mêmes signatures, nombres plus justes) ; `20261117460000` et `490000` refusent les relances de la v3.5.1 après un résultat ou un écart (voulu : rien ne part) ; `20261117400000` rend `undo_liasse` (« visa introuvable ») en 404 au lieu de 500, même code et même phrase ; `20261117300000` garde l'ancienne `map_points` pour la v3.5.1 ;
+- **`20261117110000` ne part qu'avec le code qui réserve la suppression d'une entreprise aux administrateurs** : il est dans `refonte-v4` (`supprimerEntreprise` refuse un membre avant toute écriture, bouton caché aux membres) ;
+- **jamais le code seul** : sans `20261116210000`, tout chiffrage répond « Enregistrement impossible » ; sans `20261116200000`, l'export Word n'est pas noté et la réécriture au « Garder » échoue ; sans `20261117200000` et `210000`, les pages du devis, la page du client et le PDF échouent (colonnes inconnues) ; `20261116250000` retire `dossier_series.choisie`, que le code d'avant lit. Ce que les relecteurs ont demandé d'écrire si le code de la v4 partait avant une migration (par exemple après un `db push` arrêté et publié quand même, ce qui est interdit) : avant `20261117470000`, l'accueil n'a pas de bouton « Faire le tour » et `/tour` dit « n'a pas pu être préparé » ; avant `20261117500000`, « Annuler » de l'écart groupé du tour annule bien mais affiche « Annulation impossible : réponse incomplète » ; avant `20261117450000`, « Annuler » sur « Question traitée » ne rouvre rien et dit « Annulation impossible : la réouverture n'est pas encore possible pendant la mise à jour. La question reste traitée, réessayez dans un instant. » ; avant `20261117430000`, un second appui sur les mêmes plans n'est arrêté que par le code ;
+- **les « avec le code » des notes récentes** (`20261117470000` : « avec le code du tour » ; `410000`, `430000`, `450000`, `460000` : « avant le code ou avec lui ») visent les branches de travail de la v4 : ici, tout part dans le même `db push`, avant le code ;
+- **`20261117400000` après toutes les autres jusqu'à `20261117350000`** : sa garde compare les 31 fonctions à leur empreinte ; `db push` les applique dans l'ordre des versions : c'est tenu ;
+- **peuvent précéder le code sans effet pour le code d'avant** (ce qui compte si `db push` s'arrête au milieu) : `20261115270000`, `280000`, `290000`, `20261116100000`, `110000`, `120000`, `140000`, `150000`, `170000`, `180000`, `210000`, `230000`, `240000`, `260000`, `20261117100000`, `300000`, `310000`, `320000`, `330000`, `340000`, `350000`, `400000`, `410000`, `420000`, `430000`, `440000`, `450000`, `480000`, `500000`, `510000`, `520000`, `530000`, `540000`, `550000` (voir le point suivant) ;
+- `20261115100000` ne se défait jamais tant que le code de la v4.0 est en ligne (il lit `companies.short_name` sur chaque page) ;
+- **le code de la v4 et les migrations `20261117520000` à `550000` partent ensemble** : le code appelle `lettres_et_offres_comptes`, `lettres_a_relancer_du_jour`, `relance_ecarter`, `devis_laisser`, `devis_annuler_laisser` et lit `g_rappel_devis` ; sans elles, le mot du matin retombe sur les relances préparées, « Ne pas relancer » et « Le laisser » échouent (fonctions absentes). **Ce que la v3.5.1 supporterait de ce groupe**, si elle tournait quelques instants contre la base migrée (lu dans `main` = `3d63606`) : `520000` (elle n'appelle pas ces lectures) et `530000` (une clé de plus dans `day_counts`, qu'elle ignore) : rien ; `540000` : seuls des nombres de son accueil changent ; `550000` : elle ignore la sorte nouvelle `rappel_devis` de `day_gestures` (son `switch` saute une sorte inconnue), son accueil ne montre plus le « suivi » d'une lettre, et ses écarts de relance s'écrivent directement (tracés « office », pas « patron » : ils ne comptent pas pour le rappel d'un mois) ; aucune relance ni aucun devis en production le 18.11.2026 : sans effet réel ;
+- **`20261117560000` (le ménage de l'ancien Tri) ne part qu'après** que le nouveau code est en ligne et vérifié, précédée de la recherche de sa note (F) : la v3.5.1 appelle `decide_liasse` et `undo_liasse` et écrit `project_triage` directement ; contre la base qu'elle laisse, l'ancien Tri tomberait en erreur. C'est la seule exception à « la base d'abord » ;
+- **ce qu'il faut couper pendant la bascule** : la v3.5.1 n'a pas d'interrupteur pour sa chaîne du matin (`daily` 5 h, `daily-drafts` 5 h 45, `daily-followups` 6 h 15, `daily-architects` 6 h 30, `daily-digest` 6 h 45, UTC) ; l'interrupteur « Collecte automatique chaque matin » n'existe qu'avec le code de la v4. Rien ne la coupe sans code : **choisir le moment hors de 5 h à 7 h UTC** et vérifier qu'aucune tâche n'est en cours (A5 point 11). Une fois la v4 publiée, ses tâches obéissent à l'interrupteur des Réglages.
+
+**B4. Le code**
+1. Avant la pause : Netlify, **Deploys → Stop auto publishing**.
+2. Toujours avant la pause, après le « mets en ligne » du patron, depuis `main` à jour : `git merge --ff-only refonte-v4`, puis `git push origin main`. Netlify construit sans publier. **Noter le commit exact** (`git rev-parse HEAD`) : c'est « le commit de la version à publier » de B3 point 3 et de B4 points 4 et 5. L'étiquette se pose ensuite, avec l'accord du patron (`git tag v4.0 <commit>`, `git push origin v4.0`) ; aucune commande de la bascule n'en dépend. On attend un build vert, « Next.js 16.4.6 » dans le journal, aucun arrêt de sécurité. La construction ne lit pas la base (B2 point 2) : si, contre toute attente, elle échouait sur une lecture de la base, attendre B3 et la relancer (**Trigger deploy**). **Tant que ce déploiement n'est pas publié, ne pas rallumer la publication automatique** : elle publierait le code de la v4.0 sur la base d'avant.
+3. Sur l'adresse propre de ce déploiement (`https://<identifiant>--yzoxcommand.netlify.app`, dans **Deploys**), repasser le premier `curl` de B2 point 3 : 200 sans `x-robots-tag` (la règle est vérifiée en local : un hôte `<identifiant>--yzoxcommand.netlify.app` sert l'application quand `SITE_NAME` vaut `yzoxcommand` ; ce que Netlify transmet vraiment se voit le jour venu, G ; un 404 : voir `SITE_NAME`, B6). Ne pas s'y connecter.
+4. Aussitôt après B3 : **Deploys**, le déploiement du commit de la version à publier (celui de B4 point 2, le même qu'en B3 point 3), **Publish deploy** ; puis **Start auto publishing**.
+5. **La migration de ménage, `20261117560000_menage_ancien_tri`**, la seule qui part **après** le code : une fois le code de la v4 publié et C1 bon. D'abord la recherche de sa note sur le commit exactement en ligne (F) : rien ne doit sortir. Puis, depuis la même copie, sur le même commit, avec le fichier remis à sa place (`git status` : rien à commiter) : `pnpm supabase db push --linked --dry-run` (**lire la liste : la seule `20261117560000`** ; sinon, s'arrêter), `pnpm supabase db push --linked` (répondre Y ; `--yes` sans terminal), `notify pgrst, 'reload schema';`, et ses contrôles (F). Sans elle, la v4 marche (elle n'appelle plus rien de ce qui part) : si le moindre doute, elle attend une mise à jour suivante. À la fin, remettre la copie sur `main` (`git switch main`).
+
+**B5. L'essai des refus de la base** (`20261117400000`, `refus-de-la-base.md`), aussitôt après la publication, sans rien écrire, avec la session du patron : appeler `tri_annuler_geste` avec un identifiant qui n'existe pas. Depuis le Mac (le mot de passe se tape sans s'afficher, et ne reste ni dans l'historique ni dans un fichier ; le jeton ne se copie dans aucun rapport) :
+
+```bash
+read -r -p "Project URL de Supabase : " URL
+read -r -p "Clé publishable : " CLE
+read -r -p "E-mail : " EMAIL
+read -r -s -p "Mot de passe : " MDP; echo
+JETON=$(EMAIL="$EMAIL" MDP="$MDP" node -e 'process.stdout.write(JSON.stringify({email:process.env.EMAIL,password:process.env.MDP}))' \
+  | curl -s "$URL/auth/v1/token?grant_type=password" -H "apikey: $CLE" -H "Content-Type: application/json" --data-binary @- \
+  | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>process.stdout.write(JSON.parse(d).access_token||""))')
+unset MDP
+curl -s -w '\n%{http_code}\n' "$URL/rest/v1/rpc/tri_annuler_geste" -H "apikey: $CLE" -H "Authorization: Bearer $JETON" \
+  -H "Content-Type: application/json" -d '{"p_geste":"00000000-0000-4000-8000-0000000000ff"}'
+unset JETON
+```
+
+On attend **404** et `{"code":"P0002",…,"message":"rien à annuler : ce geste est déjà défait ou remplacé"}` (le même résultat que par la pile locale, note `20261117400000`) : la correction est en place. `500` et « Something went wrong » : la migration n'est pas en place, et la plateforme a le défaut ; `500` et ce JSON : pas en place, sans le défaut. Dans les deux cas, regarder `migration list` : rien de cassé (les gestes marchent, seule la phrase d'un refus se perd), le dire à l'agent de la base. Une réponse vide ou 401 : la connexion a échoué (refaire les trois `read`). L'essai n'écrit rien : l'identifiant n'existe pas, le refus tombe avant toute écriture.
+
+**B6. Les variables d'environnement** (Netlify, **Site configuration → Environment variables** ; une variable changée demande un nouveau déploiement)
+
+| Variable | Changement |
+|---|---|
+| `APP_URL` | **Indispensable** : l'adresse de l'application, `https://yzoxcommand.netlify.app` (l'adresse publique, exactement). Elle ferme le domaine des devis de chaque entreprise à tout sauf aux liens de devis. Sans elle, l'application reste ouverte sur tous les hôtes (l'équipe n'est pas enfermée dehors), mais aucun lien ne part avec le domaine d'une entreprise, aucun domaine ne se vérifie, et le domaine des devis d'une entreprise montrerait la page de connexion de l'outil (avec `vers`) : **elle est obligatoire**. Sans elle et sans `JOB_SECRET`, les tâches de fond ne partent pas en arrière-plan. À vérifier sur Netlify qu'elle est déjà réglée ainsi (la v3.x la demandait déjà ; G). Elle ne passe à `erigo.ch` qu'en B10. |
+| `APP_HOSTS` | Nouvelle, facultative : d'autres adresses de l'application, séparées par des virgules, **jamais un domaine d'entreprise**. À laisser vide ; y mettre `www.` de l'adresse de l'application seulement si elle doit servir l'application. |
+| `SITE_NAME` | Fournie par Netlify (le nom du site, ses aperçus `*--<nom>.netlify.app`) : rien à régler. Sans elle à l'exécution, `<nom>.netlify.app`, les aperçus et l'adresse propre d'un déploiement ne sont plus reconnus comme l'application (seuls `APP_URL` et `APP_HOSTS` comptent) ; une copie figée au build (`BUILD_SITE_NAME`) couvre ce cas. **Si l'aperçu ou l'adresse propre du déploiement rendent 404 sur `/login`** (B2 point 3, B4 point 3), `SITE_NAME` n'est pas lue au démarrage : mettre l'adresse en cause dans `APP_HOSTS`, puis redéployer. |
+| `REPONSES_AUX_CLIENTS` | Nouvelle : `1` (décision du patron) allume la réponse par e-mail à la question d'un client sur son devis ; elle part de la boîte d'envoi de l'entreprise, après le geste et sa confirmation. **La poser avec la portée Functions (et Runtime), pas seulement Builds** : les actions serveur de Next tournent comme des fonctions Netlify ; elle vaut aussi pour `netlify/functions/*` (aucune n'envoie de réponse aujourd'hui). Le patron la pose lui-même, jamais dans le dépôt. Absente, vide ou autre valeur : rien ne part, la réponse est gardée et l'écran le dit. Pour l'éteindre : retirer la variable (ou la mettre à `0`), puis redéployer. L'essai prévu avant de l'allumer (`lot-5-finitions-code.md` : un aperçu, `REPONSES_AUX_CLIENTS=1` pour « Deploy previews » seulement, un devis « [Essai] » dont l'e-mail du client est une boîte de l'équipe, une question, une réponse, « Annuler » refusé, puis tout supprimé) **écrit dans la base de production** (un aperçu lit la même base) et son devis, envoyé par un lien, ne se supprime plus ensuite (`20261117250000`) : **à décider avec le patron** (A2 point 5) avant de le faire. |
+| `COLLECTE_CONTACT` | Nouvelle, facultative : le contact ajouté au nom sous lequel les collectes se présentent aux sites (« Erigo/0.1 (veille interne ; contact : … ) ») ; par ex. `info@erigo.ch` une fois la boîte créée. Sans accent, sans parenthèse, 120 caractères au plus (sinon ignorée). |
+| `VAPID_SUBJECT` | `mailto:info@erigo.ch` si la boîte existe (ne change pas les abonnements). |
+| `ENCRYPTION_KEY` | **Déjà réglée en production : ne jamais la changer ni la retirer.** Elle chiffre les mots de passe d'envoi (sans elle : « ENCRYPTION_KEY manquante ou invalide ») et sert à l'empreinte des preuves de signature (sans elle, l'empreinte retombe sur un SHA-256 simple, plus comparable aux anciennes) ; la v4.0 s'en sert aussi pour vérifier les domaines des devis (sans elle, `/verification-adresse-devis` répond vide, en 404) et pour garder chiffré le jeton des relances de devis. |
+| `ANALYSIS_MODEL` | **À vérifier sur Netlify avant la bascule : `claude-haiku-5-5`.** Absente, le modèle par défaut est `claude-opus-5-5`, bien plus cher. Elle commande le tri par l'IA de chaque avis collecté : la collecte du matin (`daily`, jusqu'à 600 avis par collecte) et toute relecture des analyses (C2 point 12) ; c'est le plus gros poste de coût. |
+| `DOSSIER_MODEL` | À vérifier sur Netlify : absente, `claude-opus-5-5`. Elle commande la lecture d'un dossier d'appel d'offres déposé (un geste du patron, pas une tâche planifiée). Opus est le défaut voulu : n'en changer qu'avec le patron. |
+| `QUOTE_MODEL` | À vérifier sur Netlify : absente, `claude-opus-5-5`. Elle commande la lecture des plans d'un devis (« Partir des plans », une lecture et un coût par entreprise, A4). Même consigne. |
+
+Comparaison des `process.env` (et des `env.X` lus par une fonction qui reçoit `process.env`) dans `src`, `netlify`, `scripts` et `next.config.ts` entre `main` et `refonte-v4` : **aucune variable disparue** ; nouvelles : `APP_HOSTS`, `SITE_NAME`, `COLLECTE_CONTACT` (ci-dessus), `REPONSES_AUX_CLIENTS` (lue par `src/quotes/reponses.ts`, `reponsesOuvertes`), et des noms qui ne se règlent pas sur Netlify : `BUILD_APP_URL`, `BUILD_APP_HOSTS`, `BUILD_SITE_NAME` (copies figées au build par `next.config.ts`), `BASE_LOCALE` (un test en local), `BASE` et `CONTENEUR` (`scripts/refus-lisibles.mjs`, l'outil qui produit `20261117400000` sur une copie locale). Comparaison refaite le 18.11.2026 entre `main` et `refonte-v4` (`1196d075`) : la même liste qu'à `6d5bcce0`, aucune variable nouvelle depuis. **Lues aussi, inchangées depuis la v3.5.1, déjà réglées sur Netlify : à laisser telles quelles** (étape 3 de ce document) : `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`, `ANTHROPIC_API_KEY`, `JOB_SECRET`, `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, et les réglages facultatifs `OFFER_MODEL`, `FOLLOWUP_MODEL`, `FOLLOWUP_DAYS`, `ARCHITECT_FINDER_MODEL`, `ESTIMATE_MODEL` (défauts dans le `README`). **Jamais sur Netlify** (essais et outils locaux) : `BASE`, `CONTENEUR`, `BASE_LOCALE`, `DEV_USER_EMAIL`, `DEV_USER_PASSWORD`, `GARDE_FOUS` ; `NODE_ENV` et les `BUILD_…` sont posés par la construction. Aucune valeur secrète n'est écrite dans ce document : le patron les saisit lui-même. **Ne pas régler `APP_URL` dans `.env.local`** : un `next start` local avec elle enferme dehors sur `localhost`.
+
+**B7. Les tâches planifiées**
+- `daily-drafts` (5 h 45 UTC) **disparaît** : plus de brouillons d'office ; une lettre se prépare au « Garder ». Rien à régler sur Netlify : la fonction supprimée disparaît au déploiement (vérifié : absente de `netlify/functions/`). Le `case "drafts"` qui reste dans `src/jobs/run.ts` ne fait rien et le dit (« Plus de lettres préparées d'office »), pour une tâche restée en file : normal.
+- Les horaires sont dans les fonctions elles-mêmes (`netlify/functions/*.mts`, `export const config = { schedule }`), en UTC : `daily` 5 h, `daily-followups` 6 h 15, `daily-architects` 6 h 30, `daily-digest` 6 h 45 ; `jobs-background` tourne à la demande (tâches de fond, 15 minutes au plus, secret `JOB_SECRET`). `netlify.toml` n'en a aucun.
+- **Appellent l'IA** (si `ANTHROPIC_API_KEY` est réglée) : `daily` (le tri des avis collectés, `ANALYSIS_MODEL`), `daily-followups` (la rédaction des relances, `FOLLOWUP_MODEL`), `daily-architects` (la recherche web des e-mails, `ARCHITECT_FINDER_MODEL`). `daily-digest` ne l'appelle pas. Les lettres, offres et devis rédigés par l'IA partent d'un geste (« Garder », « Préparer », lecture des plans), jamais d'une tâche planifiée.
+- `daily` et `daily-architects` obéissent à l'interrupteur « Collecte automatique chaque matin » des Réglages (allumé par `20261115170000`) ; coupé, elles ne font rien et le disent.
+- `daily-followups` (6 h 15) continue même interrupteur coupé et rattrape l'alerte d'une collecte du matin arrêtée en route.
+- `daily-digest` (6 h 45) : collecte arrêtée, il ne parle que des rappels, et ne part pas s'il n'y en a aucun.
+- Le rattrapage du matin passe en échec un devis resté « lecture en cours » sans lecture lancée (serveur arrêté pendant la préparation des plans) : « Préparation des plans interrompue avant la lecture », ses plans retirés ; rien n'est relancé tout seul (`lot-5-finitions-code.md`).
+- La tâche du matin ne demande plus de relance à l'IA pour un envoi gagné, perdu ou écarté.
+
+**B8. Fin de la pause** : après C1 (contrôles de la base et parcours court bons), le patron peut se servir de l'application.
+
+**B9. Brancher le domaine des devis d'une entreprise** (après la mise en ligne, quand le patron a acheté un domaine ; un administrateur ; lot 10)
+1. Chez l'hébergeur du domaine : un enregistrement CNAME `devis` vers `yzoxcommand.netlify.app`.
+2. Netlify, **Domain management → Add a domain alias** : `devis.son-entreprise.ch`.
+3. Attendre le cadenas sur `https://devis.son-entreprise.ch`.
+4. **Avant « Vérifier »** (sinon des liens partent déjà avec ce domaine), l'essai des images (défaut M1 du relecteur) et de la connexion :
+
+   ```bash
+   curl -s -o /dev/null -w '%{http_code} %{content_type}\n' 'https://devis.son-entreprise.ch/.netlify/images?url=/icon-512.png'
+   curl -s -o /dev/null -w '%{http_code} %{content_type}\n' 'https://devis.son-entreprise.ch/_next/image?url=%2Ficon-512.png&w=256&q=75'
+   curl -s -o /dev/null -w '%{http_code} %{content_type}\n' 'https://devis.son-entreprise.ch/icon-512.png'
+   curl -s -o /dev/null -w '%{http_code}\n' -H 'X-Forwarded-Host: yzoxcommand.netlify.app' https://devis.son-entreprise.ch/login
+   ```
+
+   On attend 404 ou la page neutre (`text/html`), ou un refus 400, **jamais `image/png`** (en local, le 17.11.2026, sur un hôte client : `/icon-512.png` 404, `/_next/image` 400 ; `/.netlify/images` n'existe que sur Netlify, G) ; et pour le dernier, 404 (la page neutre), jamais la connexion. Si l'icône sort : (a) une règle par domaine dans `netlify.toml` (`[[redirects]] from = "https://devis.son-entreprise.ch/.netlify/images" to = "/_lien-introuvable" status = 404 force = true`), puis refaire l'essai — elle risque de ne pas s'appliquer, Netlify garde la main sur `/.netlify/` ; (b) sinon, sortir les icônes de l'outil de `public/` vers des routes qui refusent un hôte client (la place des fichiers change : accord du patron).
+5. Dans l'application, carte de l'entreprise, « Adresse des devis » : saisir `devis.son-entreprise.ch`, puis « Vérifier ». On attend « Branché : vos liens partent avec devis.son-entreprise.ch ».
+6. À vérifier sur ce premier vrai domaine : Netlify transmet le même hôte public dans `Host` et `X-Forwarded-Host` (la vérification réussit) ; le filtre d'entrée tourne avant le serveur de fichiers de Netlify ; l'en-tête `Origin` laisse passer les actions serveur du client (signer, poser une question) sur le domaine de l'entreprise. **Pas de devis « [Essai] » envoyé en production** pour cela : un devis envoyé ne se supprime plus (`20261117250000`) ; le contrôle se fait sur le premier vrai devis que le patron envoie, ou par un essai qu'il demande et dont il accepte qu'il reste.
+
+**Changer ou retirer un domaine** : garder l'ancien alias sur Netlify (pas de redirection), sinon les liens déjà envoyés avec lui ne marchent plus ; la base garde les anciens domaines vérifiés (`company_quote_domains_anciens`). Limite connue : la base ne garde pas le domaine utilisé sur chaque devis ; « partis avec ce domaine » = envoyés depuis sa date de vérification.
+
+**B10. L'adresse `erigo.ch` pour l'application** (étape à part, après la décision du patron, A2 point 5 ; pas à la v4.0)
+1. Netlify, **Domain management → Add domain** : `erigo.ch` ; donner au patron les enregistrements que Netlify affiche, à saisir chez Infomaniak ; attendre le certificat.
+2. Garder `yzoxcommand.netlify.app` **en service** (pas de redirection) : les liens de devis déjà envoyés doivent rester valables (A5 point 8, dernière requête).
+3. Supabase, **Authentication → URL Configuration** : *Site URL* `https://erigo.ch` ; ajouter `https://erigo.ch/auth/confirm` aux *Redirect URLs*, garder l'ancienne.
+4. `APP_URL` = `https://erigo.ch`, puis nouveau déploiement. Les entreprises sans domaine verront alors « erigo » dans leurs liens de devis : d'où la décision du patron.
+5. L'équipe se reconnecte sur `erigo.ch`, réinstalle l'application et réactive les alertes sur chaque appareil.
+
+#### C. Après
+
+**C1. Contrôles, en lecture seule**
+1. Les fonctions de la base, une signature chacune :
+
+   ```sql
+   select proname, count(*) from pg_proc where pronamespace = 'public'::regnamespace group by 1 having count(*) > 1;
+   ```
+
+   On attend **une seule ligne** : `map_points`, 2 (voulu : la nouvelle à côté de l'ancienne, `20261117300000`). Relevé sur la base locale à 109 migrations (18.11.2026) : **174 fonctions** dans `public` après la migration de ménage ; **178** entre les deux poussées (les 68 premières en place : la migration de ménage retire quatre fonctions et une vue). Le 17.11.2026, à 104 migrations, une base rejouée de zéro avait le même schéma que la base locale (168 fonctions) ; pour les 109, voir le résultat du vérificateur (B2 point 1).
+
+   ```sql
+   select p.oid::regprocedure::text from pg_proc p
+   where p.pronamespace = 'public'::regnamespace and p.proname in ('chantiers_page', 'chantiers_chiffres', 'tri_decider',
+     'tri_annuler_geste', 'tri_annuler_gestes', 'tri_ecarter_mal_notes', 'tour_du_jour', 'tour_ensembles', 'refuser',
+     'rouvrir_question', 'lettres_et_offres', 'reserver_envoi_devis', 'accept_quote_signed', 'recherche_generale',
+     'day_counts', 'draft_readiness', 'serie_choisir')
+   order by 1;
+   ```
+
+   On attend (vérifié le 17.11.2026 sur la base rejouée de zéro, caractère pour caractère) : `accept_quote_signed(uuid,integer,text,timestamp with time zone,text,text,numeric,text,bytea,numeric,jsonb,timestamp with time zone,timestamp with time zone,text,text,text)`, `chantiers_chiffres(uuid[],integer,timestamp with time zone)`, `chantiers_page(uuid[],text,integer,integer,integer,text,boolean,timestamp with time zone,text,text[],text,text)`, `day_counts(date,uuid)`, `draft_readiness(date,uuid)`, `lettres_et_offres(uuid[])`, `recherche_generale(text,integer,uuid[])`, `refuser(text,text,integer)`, `reserver_envoi_devis(uuid,integer,text,text,text,text,text,text,date,bytea,text,bytea,text,text,timestamp with time zone,timestamp with time zone,text)`, `rouvrir_question(uuid,timestamp with time zone)`, `serie_choisir(uuid,uuid,uuid)`, `tour_du_jour(uuid[],integer,integer,integer,integer)`, `tour_ensembles(uuid[],integer)`, `tri_annuler_geste(uuid)`, `tri_annuler_gestes(uuid[])`, `tri_decider(uuid,uuid[],text,text,text,date,boolean,boolean,jsonb)`, `tri_ecarter_mal_notes(uuid[],integer,integer,text)`.
+
+2. Les contrôles des notes :
+
+   ```sql
+   select name, short_name from public.companies order by name;            -- Carrelage, Chauffage, Charpente, Menuiserie, Plâtrerie
+   select daily_collect_enabled from public.app_settings;                  -- vrai
+   select (select count(*) from public.project_triage),
+          (select count(*) from public.project_company_triage where company_id is null);  -- égaux (juste après, avant tout geste)
+   select etat from public.collecte_du_matin();                            -- pas_encore, faite ou arretee
+   select count(*) from public.project_triage t where t.decision in ('ecarter','plus_tard') and exists (
+     select 1 from public.companies c where c.is_active
+       and not exists (select 1 from public.tri_decision_de(t.project_id, c.id)));  -- 0
+   select count(*) from public.triage_ecarts_en_bloc;                      -- 0
+   select to_regprocedure('public.tri_report_echu(uuid, text, date, boolean)') is null,
+     to_regprocedure('public.tri_a_trier(uuid, uuid)') is not null;        -- vrai, vrai
+   select count(*) from public.notes_par_entreprise
+   where raison ~ 'Travaux voisins de votre métier|lus large que votre métier';  -- 0
+   select count(*) from public.offer_drafts where depose_le is not null or ouverte_messagerie_le is not null;  -- 0
+   select kind, status, count(*) from public.offer_drafts group by 1, 2;   -- comme en A5 point 9
+   select coalesce(champ_fiche, '-'), count(*) from public.draft_holes() group by 1;  -- même total qu'en A5 point 9
+   select count(*) from public.dossier_series_choix;                        -- 0
+   select count(*), count(*) filter (where pdf is not null) from public.quote_envois;  -- une ligne par devis déjà envoyé (0, 0 le 17.11.2026)
+   select count(*) from public.project_contacts where status = 'pret';     -- 0 (Ormont-Dessus traité avant, A3 point 1)
+   select count(*) from public.follow_ups;                                  -- comme en A5 point 4 (0 le 17.11.2026)
+   select count(*) from public.quotes where accepted_at is not null and next_action_on is not null;  -- 0
+   select outcome_amount_origine, count(*) from public.quotes where outcome_amount is not null group by 1;  -- tout « avant »
+   select count(*) from public.companies where quote_domain is not null;    -- 0
+   ```
+
+   La note du lot 248 (`20261115290000`) suppose la fiche déjà nommée « FS Sanitaire et Chauffage » ; sinon son contrôle ne rend rien, sans erreur.
+
+3. L'API voit les nouvelles fonctions : Aujourd'hui et Chantiers s'ouvrent sans erreur. `day_counts` se vérifie **par l'API, avec une session de l'équipe** (dans **SQL Editor**, rôle `postgres` sans session, `lettres_a_relancer` vaut toujours 0) : **44 clés sans entreprise, 45 avec une entreprise** (`lettres_a_relancer` et `g_rappel_devis` comprises) ; `lettres_a_relancer` est un nombre, le même que la famille « à relancer » de « Vos lettres et offres » ; `null` voudrait dire une panne de la lecture (jamais 0 à la place), les autres clés restant rendues. Une erreur « fonction introuvable » (PGRST202) : refaire `notify pgrst, 'reload schema';`.
+4. Le conseiller de sécurité de Supabase (**Advisors**) : avertissement attendu « Function Search Path Mutable » sur `content_holes` et `draft_holes` (voulu : droits de l'appelant, noms qualifiés). Tout autre nouvel avertissement : à regarder.
+5. Le site : le numéro de build de `/login` **a changé** (B2 point 5) ; `/login` s'ouvre ; la feuille de style servie contient la police de la v4.0 :
+
+   ```bash
+   curl -s https://yzoxcommand.netlify.app/login | grep -o '/_next/static/[^"]*\.css' | sort -u
+   curl -s https://yzoxcommand.netlify.app<chemin du css> | grep -c -i figtree
+   curl -s -o /dev/null -w '%{http_code}\n' -D - https://yzoxcommand.netlify.app/login
+   curl -s -o /dev/null -w '%{http_code}\n' -D - -H 'X-Forwarded-Host: x.exemple.ch' https://yzoxcommand.netlify.app/login
+   ```
+
+   On attend : au moins une feuille qui s'ouvre et nomme Figtree ; `/login` en 200 sans `x-robots-tag` ; avec l'hôte inventé, 404 et `x-robots-tag: noindex, nofollow`.
+6. Un parcours court dans la nouvelle interface, téléphone et ordinateur, **sans rien envoyer, décider ni créer** :
+   1. connexion ; **Aujourd'hui** : la phrase du matin, les cinq étapes, le bouton « Faire le tour » (avec son nombre) ;
+   2. **le tour** : l'ouvrir, regarder la première carte et la carte des mal notés, puis « Quitter » (ni « Garder », ni « Oui, les écarter » : ce sont des décisions) ;
+   3. **un chantier** : Chantiers, une liste, la page d'un chantier, ses notes par entreprise, « Qui contacter » ;
+   4. **une lettre** : l'ouvrir seulement (ni « Envoyer », ni « Ouvrir dans ma messagerie », qui écrit une trace, ni « Garder », qui réécrit la lettre, ni « C'est signé ») ; « Vos lettres et offres » sur l'accueil ;
+   5. **un devis sans plans** : Chantiers › Devis, « Nouveau devis », remplir l'écran **sans appuyer sur « Créer le devis »** (c'est ce geste qui crée le devis et met le client au carnet) ; un vrai devis seulement si le patron en a un à faire ;
+   6. **la recherche** : Chercher, un architecte, une commune ; puis Réglages (l'interrupteur et les alertes visibles, sans y toucher) ;
+   7. les raccourcis de l'icône (appui long) sur un téléphone où l'application vient d'être remise : « Faire le tour », « Nouveau devis », « Vos lettres et offres » ;
+   8. **anciennes adresses**, connecté (sans compte, chacune mène d'abord à `/login`, puis au bon écran après la connexion) : `/tri` → Chantiers › Nouveau ; `/tri/courrier` → les lettres à imprimer ; `/a-valider` → « Vos lettres et offres » ; `/suivi` → le devis demandé (`?devis=`) ou Chantiers › Devis ; `/gagne/devis/<id>` → la page du devis signé ; `/gagne/envoi/<id>` → la lettre ou l'offre gagnée ; `/entreprises/<id>/devis` → Chantiers › Devis ; `/entreprises/<id>/devis/<devis>` → la page du devis ; `/devis/nouveau` → le nouveau devis ; `/entreprises/feuille` → la carte de l'entreprise ; `/projets` → Chantiers (ou Chercher avec `?q=`) ; `/projets/<id>` → la page du chantier ; `/projets/<id>/offre/<entreprise>` → la lettre ou l'offre. Règles : `src/lib/renvois.ts` (une page par ancienne adresse, après le filtre d'entrée). Seule `/projets/<id>/contact` (la lettre commune) garde son écran (F). Le 17.11.2026, sur `2d76476` en local, `/tri`, `/projets` et `/projets?q=…` étaient vérifiés ; les autres, devenues des renvois depuis, sont à revérifier sur l'ensemble final. `/manifest.webmanifest` : nom « Erigo », trois raccourcis (`/tour`, `/chantiers/devis/nouveau`, `/lettres-et-offres`).
+7. La page d'un devis vue par le client : **ne pas ouvrir le lien d'un vrai client** (une visite compte une consultation et peut alerter l'équipe). Contrôler « Voir comme le client » dans l'application. La liste des contrôles de la page d'un vrai devis (lot 9, « donnée par l'auteur ») manque : à recopier ici quand elle sera retrouvée.
+8. Le premier matin : dans **Table Editor → jobs**, la tâche `daily` (payload `matin`) finie sans erreur, puis `followups`, `architects`, `digest` ; aucune tâche `drafts` ; dans **Logs → Functions**, quatre fonctions planifiées (`daily`, `daily-followups`, `daily-architects`, `daily-digest`) ; l'alerte et le récapitulatif du matin donnent les mêmes nombres que l'écran.
+
+**C2. Ce que le patron fait ensuite, dans l'ordre**
+1. Ouvrir l'application une fois, sur le téléphone et l'ordinateur ; sur iPhone, retirer puis remettre l'icône sur l'écran d'accueil.
+2. **Avant la collecte suivante**, cocher les métiers de trois fiches (Entreprises › fiche › Métiers) : Plâtrerie `271, 285, 227, 283.1, 283.2, 283.3, 283.5, 225.4` (sans « 283 ») ; Charpente `214, 224, 283.4` ; Carrelage `281.6, 282.4, 281.4, 282.2`. Sinon le bois va à la Plâtrerie, la Charpente n'a rien, Uniform perd les faux-plafonds.
+3. Renommer les deux fiches s'il ne l'a pas fait (A3 point 6) ; relire ensuite le nom d'expéditeur, la signature, la présentation et le modèle de lettre, l'aperçu et le PDF du devis.
+4. Saisir la carte de chaque entreprise (coordonnées, A3 point 4) et les cinq raisons sociales : c'est ce qui permet aux lettres de partir.
+5. Les réglages d'envoi des e-mails (Infomaniak) de chaque entreprise (un administrateur).
+6. Déposer les cinq logos et saisir les couleurs (A3 point 3) ; vérifier un devis (« Voir comme le client », PDF, Excel) et le Word d'une offre.
+7. Les domaines des devis : les acheter s'il ne l'a pas fait, puis les brancher un par un (B9).
+8. Réglages : l'interrupteur de la collecte (allumé), les alertes sur chaque appareil, le récapitulatif du matin.
+9. Le lendemain matin : regarder la collecte (Aujourd'hui, la phrase du matin et « Nouveau ») et l'alerte.
+10. Pully : écarter l'offre d'Uniform depuis la page du chantier (« Pas notre métier »).
+11. Garder les chantiers des lettres qu'il veut reprendre (elles reviennent dans « Vos lettres et offres »).
+12. La relecture des analyses en production, s'il l'a acceptée (A2 point 5), par l'orchestrateur, d'après `Yzox-Command-maquettes/relecture-ia/LISEZMOI.txt` : `controle-avant-prod.sql` sur la production (aucune ligne attendue) ; les listes recalculées sur la production avec les requêtes de `relecture-ia/requetes/` ; `pnpm reanalyze:prod` à blanc, puis `--ecrire --sauvegarde <dossier hors dépôt>`, jamais `--forcer`. Défaire : `--restaurer <sauvegarde.json>`, dans l'ordre inverse des écritures.
+
+Ensuite : la vidéo de présentation de l'application (plan, point 2.8), seulement après cette mise en ligne.
+
+#### D. Comment défaire
+
+**Le retour simple, quand la base n'a pas bougé** : si un problème se voit avant B3 (construction rouge, essais de B2 point 3 ou B4 point 3 mauvais), rien n'est à défaire : ne rien publier ; Netlify sert toujours la v3.5.1 ; laisser la publication automatique arrêtée tant que `main` contient la v4.0 non publiée (ou ramener `main` à `v3.5.1` avec l'accord du patron). Plus tard, pour une version corrigée de la v4.0 sans migration nouvelle, le retour est le même qu'à la v3.5.1 : Netlify, **Deploys**, le déploiement précédent, **Publish deploy**.
+
+**Défaire toute la v4.0** : d'abord le code, aussitôt la base, site en pause (la v3.5.1 sur la base de la v4.0 ne peut envoyer aucune lettre, laisse des liens de devis morts et perd les fichiers d'une entreprise supprimée : aucun envoi ni suppression entre les deux).
+1. Ouvrir la pause.
+2. **Si la migration de ménage est en place** (`20261117560000`), passer d'abord son script (ligne 1 de la table), **avec le code de la v4 encore en ligne** : la v3.5.1 a besoin des objets qu'il remet.
+3. Republier la v3.5.1 : Netlify, **Deploys**, le dernier déploiement de la v3.5.1 (17.11.2026), **Publish deploy**.
+4. Passer les autres scripts de `docs/defaire/` (à partir de la ligne 2) dans **SQL Editor**, chacun en entier, tel quel, en une seule exécution (aucune méta-commande psql ; la commande psql équivalente est écrite en tête de chaque fichier), dans cet ordre exact. **Ordre vérifié le 17.11.2026, pour les 64 premiers,** sur une copie jetable à 104 migrations : les 64 scripts passent un à un, dans cet ordre, sans refus ; le schéma revient exactement à celui des 40 migrations de la production, les données posées par les migrations aussi (entreprises, réglage, seaux de stockage), et réappliquer les 64 redonne le même schéma. Chacun refuse de tourner tant qu'une migration plus récente est en place ; une erreur annule tout ; chacun compte avant ce qu'il va perdre. **Ne jamais passer deux fois un script pour défaire.** Depuis `6d5bcce0`, les 64 scripts ont tous une garde qui arrête tout quand leur migration n'est pas en place (« … n'est pas en place : rien à défaire ») : elle a été ajoutée aux 16 scripts du 15.11 (lignes 54 à 69), qui, rejoués sur une base déjà défaite, recréaient trois anciennes fonctions ; et dans ceux de `20261117430000` et `20261117450000`, elle n'était qu'un avertissement et devient un arrêt. Lu dans les fichiers ; **à revérifier par le vérificateur sur l'ensemble final** (deuxième passe de chaque script sur une base défaite). Les ordres pour défaire écrits en tête de certains scripts du 15.11 sont partiels et périmés : l'ordre de cette table prime.
+
+| Ordre | Script | Ce qui est perdu |
+|---|---|---|
+| 1 | `20261117560000_menage_ancien_tri.sql` | Rien (il remet les cinq objets, leurs droits et les écritures directes exactement comme avant). **Seulement si le code v3.5.1 revient** : la v4 n'en a pas besoin. Si la migration de ménage n'a pas encore été appliquée, sauter ce script (sa garde le dirait : « n'est pas en place »). |
+| 2 | `20261117550000_devis_rappel_un_mois.sql` | **Les « Le laisser » posés et la date et l'auteur des écarts de relance** (les relances restent écartées). Avec le code d'avant (le code de la v4 appelle `relance_ecarter` et `devis_laisser`). |
+| 3 | `20261117540000_devis_apres_ne_pas_relancer.sql` | Rien (deux lectures). |
+| 4 | `20261117530000_lettres_a_relancer.sql` | Rien (des lectures ; `day_counts` perd `lettres_a_relancer`). Avec le code d'avant (celui qui ne lit pas cette clé). |
+| 5 | `20261117520000_lettres_et_offres_pour_le_matin.sql` | Rien (des lectures). Après le script 4 (sa garde l'exige), avec le code d'avant (le code qui appelle `lettres_et_offres_comptes` recevrait une erreur). |
+| 6 | `20261117510000_devis_en_preparation.sql` | Rien (une lecture). |
+| 7 | `20261117500000_tour_relecture.sql` | Rien (des lectures ; la fenêtre du tour revient à 7 jours). |
+| 8 | `20261117490000_renvoi_apres_resultat.sql` | Rien (un renvoi n'est plus arrêté que par le code). |
+| 9 | `20261117480000_devis_gagne_l_emporte.sql` | Rien (une lecture). |
+| 10 | `20261117470000_tour_les_bons_d_abord.sql` | Rien : les écarts faits depuis la carte groupée restent (des décisions « écarter » ordinaires, annulables une par une). **Avec le code d'avant** (le code de la v4 l'appelle). |
+| 11 | `20261117460000_resultat_et_relances.sql` | Rien au moment de défaire ; **les relances retirées en usage ne reviennent pas** (la tâche du matin les repropose si elles sont encore dues ; un texte corrigé à la main est perdu). |
+| 12 | `20261117450000_rouvrir_question.sql` | Rien (une fonction). **Avec le code d'avant** (le code de la v4 l'appelle). |
+| 13 | `20261117440000_gains_comptes_une_fois.sql` | Rien (des lectures ; les gains se recomptent comme avant). |
+| 14 | `20261117430000_plans_un_seul_devis.sql` | Rien (un index ; reste la vérification du code). |
+| 15 | `20261117420000_tour_par_jour.sql` | Rien (deux lectures). |
+| 16 | `20261117410000_question_en_attente.sql` | Rien (une règle de lecture : une relance échue redevient « à relancer » même si une question attend). |
+| 17 | `20261117400000_refus_lisibles.sql` | Rien (les 31 définitions d'avant reprises telles quelles ; les refus accentués redeviennent illisibles si la plateforme a le défaut). |
+| 18 | `20261117350000_tour_du_jour.sql` | Rien (une lecture). |
+| 19 | `20261117340000_relecture_lot_4.sql` | Les formules et dates des lettres parties depuis, les impressions notées, les relances annulées d'office (supprimées), les versions des chiffrages, l'entreprise des séries ajoutées depuis une offre. |
+| 20 | `20261117330000_relance_postale.sql` | Les relances par la poste, en préparation et postées (les dates de relance posées sur les lettres restent). |
+| 21 | `20261117320000_commune_et_carte.sql` | Rien. |
+| 22 | `20261117310000_bordereau_telecharge.sql` | Les dates et nombres de prix des bordereaux téléchargés. |
+| 23 | `20261117300000_recherche_par_entreprise.sql` | Rien. |
+| 24 | `20261117260000_devis_derniere_relecture.sql` | L'origine des montants finaux ; les dates de relance et les relances retirées des devis signés ne reviennent pas. |
+| 25 | `20261117250000_devis_parti_garde.sql` | Rien (un devis envoyé, pas signé, redevient supprimable, son journal et ses PDF avec lui). |
+| 26 | `20261117240000_devis_seconde_relecture.sql` | Rien. |
+| 27 | `20261117230000_devis_relecture.sql` | Les signatures sur papier (**il s'arrête s'il y en a**, pour ne pas déverrouiller en silence), les PDF gardés dans le journal et ce qu'il gardait en plus ; il s'arrête aussi si un envoi réservé attend. |
+| 28 | `20261117220000_devis_troisieme_vague.sql` | Les réponses préparées aux questions des clients, les raisons d'abandon ; **il s'arrête s'il reste des relances « à la demande »**. |
+| 29 | `20261117210000_devis_carnet.sql` | Le carnet de clients, le rattachement des devis, ce que les devis avaient en propre (un devis avec un rabais garde un total qui le compte). |
+| 30 | `20261117200000_devis_suretes.sql` | Le journal des envois, les envois réservés en attente (un e-mail peut-être parti sans être noté), le lien des copies ; **il s'arrête si un devis a une description vide** (devis sans plans). |
+| 31 | `20261117120000_adresse_des_devis_admin.sql` | Rien. |
+| 32 | `20261117110000_suppression_entreprise_admin.sql` | Rien (tout membre peut de nouveau supprimer une entreprise par l'API). |
+| 33 | `20261117100000_adresse_des_devis.sql` | Les domaines des devis saisis, leurs dates de vérification, les anciens domaines (les noter avant : `select id, short_name, quote_domain, quote_domain_verified_at from companies where quote_domain is not null;` et `select * from company_quote_domains_anciens;`) ; les liens déjà envoyés sur le domaine d'une entreprise ne s'ouvrent plus. |
+| 34 | `20261116260000_choix_serie_garde.sql` | Rien. |
+| 35 | `20261116250000_serie_par_entreprise.sql` | Quand deux entreprises d'un chantier ont choisi des séries différentes, seul le choix le plus récent revient ; les dates de correction du destinataire. |
+| 36 | `20261116240000_serie_avant_echec.sql` | Rien. |
+| 37 | `20261116230000_echec_et_export.sql` | Rien. |
+| 38 | `20261116220000_relecture_quatre.sql` | Les marques de réservation des chiffrages et les dates de choix des séries. |
+| 39 | `20261116210000_bordereau_serie_et_reserve.sql` | Rien. |
+| 40 | `20261116200000_relecture_trois.sql` | Les confirmations de bordereau et les dates d'export Word ; `truncate` rendu. |
+| 41 | `20261116190000_relecture_deux.sql` | Rien. |
+| 42 | `20261116180000_appel_et_basee_a.sql` | Rien. |
+| 43 | `20261116170000_bordereau_garde.sql` | Les lignes de `dossier_series` (leurs fichiers restent sous `dossier-series/`, à supprimer par l'API de stockage) et la lecture des chiffrages faits par le nouveau code. |
+| 44 | `20261116160000_tout_crochet_compte.sql` | Rien. |
+| 45 | `20261116150000_corrections_de_la_relecture.sql` | Rien (les « Garder » d'un dépôt deviennent des « Garder » de l'entreprise). |
+| 46 | `20261116140000_suivi_qui_dit_l_etape.sql` | Les « Personne n'a répondu » repassent « en attente ». |
+| 47 | `20261116130000_carte_dans_la_lettre.sql` | Les civilités saisies et les traces des reports de la carte. |
+| 48 | `20261116120000_lettres_et_offres.sql` | Rien. |
+| 49 | `20261116110000_attestations_et_references.sql` | Les références rangées (les attestations restent). |
+| 50 | `20261116100000_offre_deposee.sql` | Les dépôts notés et les traces « ouverte dans la messagerie ». |
+| 51 | `20261115290000_bareme_et_raisons.sql` | Rien (le lot 248 revient à 5 pour le Chauffage). |
+| 52 | `20261115280000_revenu_juste.sql` | Le journal des écarts en bloc (aucune décision). |
+| 53 | `20261115270000_pour_les_ecrans.sql` | Rien. |
+| 54 | `20261115260000_copies_protegees.sql` | Rien (les défauts corrigés reviennent, dont la boucle 40001). |
+| 55 | `20261115250000_destinataire_par_canal.sql` | Rien (les lettres par courrier ou téléphone redeviennent « sans destinataire »). |
+| 56 | `20261115240000_nouveaux_depuis.sql` | Rien. |
+| 57 | `20261115230000_destinataire_de_la_lettre.sql` | Le canal et le destinataire écrits sur les lettres (l'e-mail reste). |
+| 58 | `20261115220000_retrait_et_registre.sql` | Rien (les copies « recopie » redeviennent « entreprise »). |
+| 59 | `20261115210000_raisons_en_clair.sql` | Rien. |
+| 60 | `20261115200000_gestes_du_jour.sql` | Rien. |
+| 61 | `20261115190000_tout_montrer.sql` | Rien (les écarts en bloc restent des écarts ordinaires). |
+| 62 | `20261115180000_note_par_entreprise.sql` | Rien. |
+| 63 | `20261115170000_collecte_du_matin.sql` | La position de l'interrupteur : la collecte du matin repart sans condition. |
+| 64 | `20261115160000_nom_court_fs_chauffage.sql` | Rien. |
+| 65 | `20261115150000_une_decision_par_entreprise.sql` | **Toutes les décisions prises pour une seule entreprise** ; `project_triage` garde le résumé. |
+| 66 | `20261115140000_nom_court_fs_carrelage.sql` | Rien. |
+| 67 | `20261115120000_pertinence_code_exact.sql` | Rien. |
+| 68 | `20261115110000_lignes_du_rail.sql` | Rien. |
+| 69 | `20261115100000_rail_des_chantiers.sql` | Les noms courts et le moyen d'envoi noté sur les lettres parties. |
+
+5. `notify pgrst, 'reload schema';` (certains scripts le font déjà ; le refaire est sans danger), puis `pnpm supabase migration list --linked` : plus aucune migration de la v4.0.
+6. La tâche `daily-drafts` revient d'elle-même avec le code de la v3.5.1 ; remettre les variables d'avant si elles ont changé (`REPONSES_AUX_CLIENTS` est sans effet sur la v3.5.1). Les types de la base (`src/lib/database.types.ts`) suivent le code : rien à faire.
+7. Fermer la pause.
+
+**Ce qui ne se défait pas une fois le code en ligne** : les e-mails partis (lettres, offres, devis, relances, réponses aux clients), les lettres postées, les devis remis, les signatures des clients et leur preuve, les PDF reçus par les clients, les liens envoyés avec le domaine d'une entreprise (ils ne s'ouvrent plus si l'on défait `20261117100000` avec le code), les alertes reçues. **Le point après lequel défaire n'est plus raisonnable** : dès que l'équipe a travaillé dans la v4.0 — une première décision pour une seule entreprise (perdue par le script 65), une offre déposée (50), une lettre par la poste ou par téléphone (57), une série déposée ou un chiffrage avec lecture (43), des références rangées (49), un devis envoyé par la v4.0 (son journal, 30), un client au carnet (29), un devis signé sur papier (27 s'arrête), une relance à la demande (28 s'arrête), un résultat noté ou un chantier écarté (leurs relances retirées ne reviennent pas, 11), une relance par la poste (20), un « Le laisser » ou un « Ne pas relancer » (leurs traces, 2). Avant ce point (juste après la mise en ligne, avant le premier geste), défaire ne perd rien de réel. Après, on corrige en avant. Défaire ne touche ni aux noms, ni aux logos, ni aux fiches saisies par le patron, ni aux analyses relues (elles ont leur propre `--restaurer`).
+
+#### E. Ce qui manque ou se contredit dans les sources (à reprendre à la fin)
+
+1. **La requête d'empreintes de la note `20261117400000`** : la note dit de la passer « juste après les migrations de la v4, avant elle », mais `db push` passe tout d'un coup. Retenu : la garde fait ce contrôle elle-même (vérifié le 17.11.2026 : elle passe sur une base rejouée de zéro depuis les 40 migrations de la production) ; la requête ne se passe que sur une répétition (B2 point 6), jamais en production ; elle n'a pas été passée à la main.
+2. **Le récapitulatif de la base** (`recapitulatif-base-v4.md`) va maintenant jusqu'à la 109e migration ; il écrit « La version : 20261117560000 en dernier » parmi les contrôles d'après les migrations, alors que la 109e ne part qu'après le code : avant de publier, on attend `20261117550000` et 108 (B3 point 7).
+3. **« Le code en ligne ne lit aucune des lectures nouvelles »** (récapitulatif) : vrai pour les lectures neuves, mais la v3.5.1 lit des fonctions que la v4 change ; les exceptions sont dans les contraintes d'ordre (B3).
+4. **L'essai de `REPONSES_AUX_CLIENTS`** (`lot-5-finitions-code.md`) se fait sur un aperçu, qui lit la base de production, avec un devis « [Essai] » envoyé : il écrit en production, et le devis ne se supprime plus (`20261117250000`), contre « que du réel ». Même contradiction pour l'essai sur un vrai domaine (`adresse-par-entreprise.md`, point 7). A2 point 5.
+5. **Les devis en production** : les notes du devis disent « la 3.5 a des devis réels » ; la mesure du 17.11.2026 dit 0 devis. A5 point 8 suit la mesure (à refaire le jour venu).
+6. **« L'adresse des travaux à part »** (A2 point 5) : aucune note ne la décrit en détail. Les liens de l'e-mail du matin, eux, sont refaits (ménage) ; seuls leurs mots attendent l'accord du patron (A2 point 3).
+7. **Le début des travaux d'une lettre ou d'une offre gagnée sans devis** : entré (`2d76476`) ; `/gagne/envoi/{id}` renvoie maintenant à la lettre ou l'offre gagnée (ménage). Levé.
+8. **Pas de note de mise en ligne pour 15 migrations** (`20261115100000` à `20261115250000`) ; les notes `260000` à `290000` n'ont pas la date dans leur nom (elles valent pour `20261115260000` à `290000`).
+9. **Ordres pour défaire périmés** dans les notes `20261116100000` à `130000` et dans le plan ; l'ordre complet est en D.
+10. **Le texte du développeur sur les chiffrages en file** (plan, « rapport du tour 11, point 7 ») est introuvable ; A5 point 11 le remplace d'après le code.
+11. **La liste des contrôles de la page d'un vrai devis** (lot 9, « donnée par l'auteur ») est introuvable.
+12. **La pause** : rien n'existe dans le code ; la voie sans code ne vaut que pour un seul compte (B1).
+13. **`APP_URL` en production** : sa valeur n'est lisible que sur Netlify (le patron) ; elle doit valoir exactement `https://yzoxcommand.netlify.app`.
+14. **La construction sans publier** (B4) : levé, vérifié par le vérificateur le 18.11.2026 (construction réussie sans aucune variable) ; l'environnement de Netlify reste à voir le jour venu (G).
+15. **`db push` qui échoue au milieu** : levé, vérifié avec la CLI 2.122.0 (B3 point 4).
+16. **Sauvegardes** : aucune source ne dit comment sauvegarder la production avant (A6 le propose).
+17. **`analyze`** : la note `20261116190000` le dit inutile, le plan l'inscrit ; B3 le garde (sans danger).
+18. **« Garder l'ancienne adresse en redirection »** (plan, lot 9) contredit le lot 10 (« garder l'ancien alias ») ; B9 et B10 disent : en service, sans redirection.
+19. **`compatibilite-ancien-code.md`** ne juge que `20261116100000` à `230000` ; pour le reste, les notes disent « peut partir avant le code » ou décrivent la v3.5.1 (devis, relances) ; rien pour les `20261115…`.
+20. **Les en-têtes de sécurité** (plan, point 1) attendent le « mets en ligne » mais ne sont pas dans `refonte-v4` (A2 point 6).
+21. **La place du journal des envois** : la limite du forfait Supabase n'est écrite nulle part (A5 point 8).
+22. **Ce document, ailleurs** : l'exemple `APP_URL` de l'étape 3 (« yzox-command », avec un trait d'union) n'est pas l'adresse réelle (`https://yzoxcommand.netlify.app`), et ne dit pas qu'elle devient indispensable ; l'étape 4 dit « Paramètres » (« Réglages » en v4.0) ; l'étape 3 ne cite pas les variables nouvelles (B6). Laissés tels quels : à reprendre quand la v4.0 sera en ligne (ménage, étape 9). Le tableau des variables du `README` a reçu `APP_HOSTS`, `SITE_NAME`, `REPONSES_AUX_CLIENTS` et `COLLECTE_CONTACT` (17.11.2026).
+23. **Les scripts pour défaire du 15.11** : la garde contre une deuxième passe leur est ajoutée ; vérifié par le vérificateur le 18.11.2026 (69 refus sur 69 au second passage). Levé.
+24. **Le coût « environ 40 fois plus »** d'`ANALYSIS_MODEL` absente (brouillon) n'est vérifiable nulle part : B6 dit seulement que le défaut est Opus 5.5, bien plus cher que Haiku 5.5.
+25. **`db push` sans la dernière migration** : aucune source ne le décrivait ; la procédure de B3 point 3 a été essayée telle quelle par le vérificateur le 18.11.2026 (68, puis 1). Levé. La note de `20261117560000` s'appuie sur une branche de travail (`menage-base`) pour sa troisième preuve : F s'appuie sur les types du commit publié.
+26. **`tri_gestes_du_jour`** : la v4 la lit encore (les décisions du jour de l'accueil) ; la migration de ménage la garde, avec `triage_classee` et `triage_candidates` (F). Levé.
+27. **Les anciennes adresses** : vérifiées en local sur `2d76476` pour `/tri`, `/projets` et `/projets?q=…` ; les autres, devenues des renvois depuis, sont à revérifier sur l'ensemble final (C1 point 6.8, G).
+28. **Le geste « Le client a accepté ce devis »** (accord par téléphone ou par e-mail) et les deux lignes proposées du mot du matin n'existent pas encore : A2 points 3 et 4.
+
+#### F. Le ménage
+
+**Le ménage est fini** : le code (étapes 1 à 9 de `Yzox-Command-maquettes/lot-8-menage/inventaire-3.md`) et la base (`20261117560000_menage_ancien_tri`, ci-dessous), dans `1196d075`. La migration de ménage part **en dernier, après le code de la v4, et seulement avec le « mets en ligne »**.
+
+**Ce qui est parti** :
+- les anciens écrans : chaque ancienne adresse est devenue une page qui ne fait que renvoyer au nouvel écran, **après le filtre d'entrée** (`src/proxy.ts`), selon les règles de `src/lib/renvois.ts` : `/tri`, `/tri/courrier`, `/a-valider`, `/suivi`, `/projets`, `/projets/{id}`, `/projets/{id}/offre/{entreprise}`, `/gagne/devis/{id}`, `/gagne/envoi/{id}`, `/entreprises/{id}/devis`, `/entreprises/{id}/devis/{devis}`, `/devis/nouveau`, `/entreprises/feuille` (où chacune mène : C1 point 6.8). Une ancienne adresse mène toujours quelque part, même avec un identifiant inconnu ou abîmé (jamais une erreur) : les e-mails du matin déjà envoyés, les alertes reçues et le calendrier abonné en ont ;
+- **plus aucun renvoi dans `next.config.ts`** : ceux-là passaient avant le filtre d'entrée, donc aussi sur l'adresse des devis d'un client, où ils auraient montré l'outil. Sur l'adresse des devis d'un client, une ancienne adresse de l'outil rend la page neutre (G) ;
+- les pièces mortes, l'ancien kit (seul reste ce que lit l'espace client), les jetons inutiles de `globals.css` (le bloc `.vitrine` figé, inchangé), les anciens mots ; les liens de l'e-mail et de l'alerte du matin vers les nouveaux écrans (leurs mots : A2 point 3) ; `docs/design.md` et le plan.
+
+**Ce qui reste exprès** : **la lettre commune**, `/projets/{id}/contact`, et son écran. La nouvelle interface n'en a pas ; la seule en production est celle d'**Ormont-Dessus** (VD), « prête » depuis le 06.11.2026, que **le patron traite lui-même avant la bascule** (A2 point 2, A3 point 1). **À lui rappeler au « mets en ligne ».** Une fois traitée, plus aucun message commun ne reste ouvert (A5 point 4) ; l'écran pourra devenir un renvoi vers la page du chantier dans une version suivante.
+
+**La migration de ménage de la base : `20261117560000_menage_ancien_tri`** (note `20261117560000-note_deploiement.md`, script `docs/defaire/20261117560000_menage_ancien_tri.sql`) :
+- **Ce qu'elle fait** : retire `decide_liasse(text, uuid[], date)`, `undo_liasse(uuid)`, `tri_visas_du_jour(date, uuid)`, `tri_mettre_de_cote(text, uuid[], uuid[])` et la vue `tri_par_entreprise` ; ferme les écritures directes dans `project_triage` et `triage_visas` (politiques d'insertion, de modification et de suppression retirées ; `insert`, `update`, `delete`, `truncate` retirés à l'équipe et à la clé de service, tous les droits à `anon`). **La lecture reste**, et les fonctions du Tri qui tiennent ces tables écrivent toujours (droits de leur propriétaire). Aucune ligne ni colonne supprimée (production, 18.11.2026 : `project_triage` 2 lignes, `triage_visas` 0). Si une fonction ou une vue de la base appelle encore un objet qui part, elle s'arrête : « Ménage de l'ancien Tri impossible : … Rien n'a changé. ».
+- **Ce qui reste de l'ancien Tri, encore lu par la v4** : `tri_gestes_du_jour` (les décisions du jour de l'accueil), les vues `triage_classee` et `triage_candidates` (lues par `day_counts`, `draft_readiness`, `project_overview`), les déclencheurs du résumé (`project_triage_recopie`, `project_triage_verrou`, `project_triage_sort_du_visa`).
+- **Son ordre** : la dernière, la seule **après** la publication du code de la v4 et C1 (B4 point 5), seulement avec le « mets en ligne » : la v3.5.1 appelle `decide_liasse` et `undo_liasse` et écrit `project_triage` directement. Sans elle, la v4 marche : au moindre doute, elle attend une mise à jour suivante.
+- **Juste avant de l'appliquer, la preuve que le code en ligne n'appelle plus rien**, sur le commit exactement servi par Netlify (`<commit>`, fonctions comprises ; on attend : aucune ligne aux deux premières, aucune erreur à la troisième) :
+
+  ```bash
+  git grep -nE '(rpc|from)\(\s*"(decide_liasse|undo_liasse|tri_visas_du_jour|tri_mettre_de_cote|tri_par_entreprise)"' <commit> -- src netlify scripts
+  git grep -nE '^\s*"(decide_liasse|undo_liasse|tri_visas_du_jour|tri_mettre_de_cote|tri_par_entreprise)",?\s*$' <commit> -- src netlify scripts ':!src/lib/database.types.ts'
+  git grep -nE -A3 'from\(\s*"(project_triage|triage_visas)"\s*\)' <commit> -- src netlify scripts | grep -E '\.(insert|update|upsert|delete)\('
+  ```
+
+  Puis `pnpm typecheck` sur ce commit : ses types (`src/lib/database.types.ts`) sont déjà ceux d'après la migration (les cinq objets n'y sont plus), donc un appel oublié ne passerait pas. **Le 18.11.2026, sur `1196d075`** : les trois recherches ne rendent rien ; les types n'ont plus aucun des cinq noms. Essayées sur `main` (la v3.5.1), elles trouvent 2 appels et 6 écritures directes : elles savent les voir. (La note de la migration fait cette dernière preuve avec les types d'une branche de travail ; ici, ce sont ceux du commit publié lui-même, `src/lib/database.types.ts`, qui sont déjà ceux d'après la migration.)
+- **Ses contrôles** (SQL Editor, lecture seule) : `select to_regprocedure('public.decide_liasse(text, uuid[], date)'), to_regclass('public.tri_par_entreprise');` → deux `null` ; `select count(*) from public.project_triage;` → le même nombre qu'avant ; `select has_table_privilege('authenticated', 'public.project_triage', 'insert');` → `false`.
+- **La défaire** : son script, en premier (D, ligne 1), seulement si le code v3.5.1 revient ; il remet tout exactement comme avant. Rien n'est perdu.
+
+#### G. Seulement le jour venu (ce qui ne se vérifie ni en local ni sans Netlify ou la production)
+
+Tout le reste a été vérifié le 17.11.2026 sur des copies jetables de la base locale (`Yzox-Command-maquettes/deploiement-notes/verifications-avant-mise-en-ligne.md`), sauf ce qui est entré depuis (jusqu'à `1196d075` : les cinq dernières migrations et le code) : le vérificateur rejoue les 69 depuis l'état à 40 et les défait ; son résultat va en B2 point 1.
+1. Les essais sur Netlify : les quatre appels de B2 point 3 sur un aperçu et celui de B4 point 3 sur l'adresse propre du déploiement (ce que Netlify met dans `Host` et `X-Forwarded-Host` ; un 404 sur `/login` : `SITE_NAME`, B6) ; les aperçus sont-ils allumés ? La construction dans l'environnement de Netlify. Les quatre appels de B9 point 4 sur le domaine d'une entreprise (seul Netlify sert `/.netlify/images`).
+2. Les valeurs des variables en production, lisibles sur Netlify seulement : `APP_URL`, `ANALYSIS_MODEL`, `DOSSIER_MODEL`, `QUOTE_MODEL`, `ENCRYPTION_KEY` présente (B6).
+3. La base en ligne : `migration list --linked` et `db push --linked` (A5 point 1, B3), la version de Postgres (A5 point 10), `max_locks_per_transaction` (A5 point 7), la taille de la base et la limite du forfait (A5 point 8), les sauvegardes (A6), et les résultats de toutes les mesures de A5 (les requêtes, elles, ont été essayées sur une base à 40 migrations : pas d'erreur).
+4. L'essai des refus par l'API publique (B5) : le défaut « Something went wrong » vient de la plateforme.
+5. La pause (B1) : le nombre de comptes ce jour-là ; la lettre d'Ormont-Dessus traitée (A3 point 1).
+6. Après la publication : le parcours dans l'interface (C1 point 6), les raccourcis de l'icône sur un téléphone, le premier matin des tâches planifiées (C1 point 8), les alertes, l'e-mail du matin, la réponse aux clients (A2 point 5).
+7. Jamais lancés, parce qu'ils écrivent : les 7 essais à deux sessions (`supabase/tests/*_verrous.sh`) et les 4 essais de `src/quotes/base-locale.test.ts`.
+8. **La connexion et le retour après la connexion**, sur le site en ligne (rien de cela ne se voit en local) :
+   1. **`APP_URL` est réglée sur Netlify** (B6) : sans elle, tout hôte compte comme l'outil, et le domaine des devis d'une entreprise montrerait la connexion avec `vers`.
+   2. **Les en-têtes venus du dehors sont retirés** : une page de l'outil appelée avec ces deux en-têtes ne doit pas en tenir compte (même page que sans eux ; jamais un renvoi vers une autre adresse) :
+
+      ```bash
+      curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' -H 'x-adresse-demandee: //autre.ch' -H 'x-espace-client: 1' https://yzoxcommand.netlify.app/chantiers
+      ```
+
+      On attend la même réponse qu'avec `curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' https://yzoxcommand.netlify.app/chantiers` (sans compte : un renvoi vers `https://yzoxcommand.netlify.app/login?vers=…`, jamais vers `autre.ch`).
+   3. **Netlify ne garde pas en cache** un renvoi vers `/login?session=…` ni vers `/login?vers=…` : `curl -sI https://yzoxcommand.netlify.app/chantiers` ; on attend, sur la réponse de renvoi, aucun en-tête qui la garde (`cache-control` sans `public` ni `max-age` positif ; `cache-status` de Netlify sans « hit »).
+   4. **Le type de jeton des sessions en production** (lu sur place, ou HS256 : Supabase, réglages de l'authentification). S'il est lu sur place : un compte d'essai connecté, supprimé, puis une page ouverte → la page de connexion avec « Votre session a expiré : reconnectez-vous. », sans « trop de redirections ». Un compte d'essai ne se crée qu'avec l'accord du patron, et se supprime dans la même étape.
+   5. **Le lien du mot du matin avec une session expirée** : après la connexion, on arrive sur le chantier ou la lettre demandés ; une ancienne adresse (`/projets/{id}`, `/tri`) arrive au nouvel écran.
+   6. **Sur l'adresse des devis d'un client** (après B9) : une ancienne adresse de l'outil (`/tri`, `/projets/{id}`, `/suivi`) rend la page neutre, sans renvoi, sans `/login`, ni `vers`, ni `session`.
+9. **Le compteur « à relancer »** : `lettres_a_relancer` de `day_counts` **par l'API, avec un compte de l'équipe** (dans SQL Editor, il vaut toujours 0) ; 44 clés sans entreprise, 45 avec ; en cas de panne, `lettres_a_relancer` vaut `null` (jamais 0) et les autres clés restent. **Mesurer le temps de `day_counts` en production** après la mise en ligne (elle tourne à chaque page) : sur une copie remplie comme la production (500 lettres), environ 160 ms avant ce lot, 180 ms après. **À surveiller après la mise en ligne** : la moitié de ce temps vient de la file du Tri (la correspondance chantier–entreprise recalculée à chaque page) ; si la mesure en production le confirme (ou montre plus), c'est un sujet à traiter après la mise en ligne, avec l'agent de la base. Mesure en lecture seule, avec une session de l'équipe (ou la clé de service), par exemple dans le journal des requêtes de Supabase (**Logs**), ou par un appel répété à `rpc/day_counts`.
+10. **Les panneaux au clavier sur un vrai iPhone et un vrai Android** : un panneau qui s'ouvre en bas de l'écran, avec un champ à remplir, reste au-dessus du clavier, ses boutons visibles et touchables (en local, seul un téléphone simulé a servi).
+11. **La vue aérienne du lieu d'un chantier** sur le site en ligne : les tuiles swisstopo (`https://wmts.geo.admin.ch`, `src/places/tuiles.ts`) se chargent sur la page d'un chantier, avec la mention swisstopo lisible.
+12. **La rédaction qui attend dans une fonction de fond Netlify** : au premier vrai « Garder » (jamais un « Garder » pour essayer), la rédaction de la lettre attend en file environ 35 secondes, le temps d'« Annuler », puis part. Dans Supabase, **Table Editor → jobs** : la tâche `draft` reste `queued` pendant cette attente, puis passe `running`, puis `done`. Un « Annuler » pendant l'attente la retire : rien n'est rédigé, rien n'est payé. À voir sur Netlify (`jobs-background`), qui doit garder la fonction en vie pendant l'attente.
+13. **Une tâche coupée pendant son attente reste « en file »** (déjà vrai avant la v4) : si la fonction de fond s'arrête avant de la prendre, la ligne de **jobs** reste `queued` ; rien ne la relance seul. À regarder si une lettre ne se rédige pas.
+14. **Le signal de consultation d'un devis** : un lien de devis envoyé par une messagerie (WhatsApp, SMS) dont l'application affiche un aperçu ne doit pas compter comme une consultation du client, ni avancer la date de relance à quatre jours. Au premier lien partagé ainsi : avant que le client l'ouvre, le devis n'est pas « consulté » et sa date de relance reste celle posée à l'envoi.
+15. **`relance_ecarter` par un compte de l'équipe** : au premier « Ne pas relancer » réel, la relance passe à « écartée », la date de relance de sa lettre ou de son devis est effacée, et la trace dit `patron` (`follow_ups.ecartee_par`, lecture seule) ; une erreur à l'écran : le dire à l'agent de la base.
+16. **L'heure réelle de la tâche du matin** : la tâche `daily` doit se lancer vers 5 h UTC (6 h en hiver à Zurich) : **Table Editor → jobs**, la ligne `daily` du matin, et **Logs → Functions** sur Netlify. Si elle n'a pas tourné, l'accueil le dit (la collecte en panne) : le message doit apparaître ce matin-là, et pas les autres.
+17. **Le mot à surveiller dans le journal de la base** : `lettres_a_relancer_du_jour : panne` (Supabase, **Logs Explorer**, Postgres). Il dit qu'une lecture du compteur « à relancer » a échoué (le nombre passe alors à `null`, les autres comptes restent) ; une seule apparition : le dire à l'agent de la base.
+18. **Chaque adresse de l'outil ouvre l'outil** (B2 point 7) : après la publication, ouvrir `/login` par chacune des adresses de la liste (l'adresse d'`APP_URL`, `https://yzoxcommand.netlify.app`, chaque adresse d'`APP_HOSTS`, l'icône installée sur un téléphone) : on attend la page de connexion, jamais la page neutre « Ce lien n'est plus valable ». Une adresse qui montre la page neutre : la mettre dans `APP_HOSTS`, puis redéployer.
+19. **La version de PostgREST** (`20261117400000` : `public.refuser` lève `raise sqlstate 'PGRST'`, que seul PostgREST 12 ou plus comprend ; une trentaine de fonctions passent par lui). Elle ne se lit pas dans la base (la fiche du projet, lue le 18.11.2026, ne donne que Postgres `17.11.0.003`, la même version que la base locale) : la lire avant la bascule dans le tableau de bord de Supabase (réglages d'infrastructure du projet), sans rien écrire ; sinon, juste après les migrations, l'essai de B5 (`tri_annuler_geste` avec un identifiant inexistant, par l'API, avec un compte de l'équipe) : **404 et `{"code":"P0002","message":"rien à annuler : ce geste est déjà défait ou remplacé"}`** veut dire que PostgREST comprend `refuser` ; toute autre réponse : le dire à l'agent de la base avant d'aller plus loin (les gestes marchent, seule la phrase d'un refus se perd).
+20. **Ce que le vérificateur n'a pas pu éprouver** (B2 point 1) : les remplissages et les contraintes des 69 migrations n'ont tourné que sur des tables locales vides ou presque (`project_company_triage`, `follow_ups`, `clients`, `quote_messages`, `dossier_series`, `triage_ecarts_en_bloc`) ; la production a d'autres volumes (2 650 avis, 484 lettres préparées, 2 lignes dans `project_triage`). Le jour J, avant d'ouvrir la pause : le dernier filet (A5 point 12, tout à 0), ou la répétition sur une copie de la production si le patron l'a acceptée (B2 point 6). Pendant `db push` : regarder le temps de `20261115100000` (elle réécrit `projects` et `project_analyses`, 2 650 lignes chacune) ; une erreur annule ce fichier seul (B3 point 4).

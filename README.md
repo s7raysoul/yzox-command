@@ -257,7 +257,7 @@ L'interrupteur **« Collecte automatique chaque matin »** (Réglages, réservé
 
 ## Variables d'environnement
 
-Voir `.env.example`. En plus de Supabase (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`), `ANTHROPIC_API_KEY`, `ENCRYPTION_KEY`, et en production `APP_URL` et `JOB_SECRET` :
+Voir `.env.example`. En plus de Supabase (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`), `ANTHROPIC_API_KEY`, `ENCRYPTION_KEY`, et en production `APP_URL` (indispensable : elle ferme le domaine des devis de chaque entreprise à tout sauf aux liens de devis) et `JOB_SECRET` :
 
 | Variable | Défaut | Rôle |
 |---|---|---|
@@ -271,6 +271,11 @@ Voir `.env.example`. En plus de Supabase (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBL
 | `QUOTE_MODEL` | `claude-opus-5-5` | Devis sur plans (lecture des plans) |
 | `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | aucune (alertes masquées) | Alertes Web Push : `npx web-push generate-vapid-keys`, une fois pour toutes (de nouvelles clés obligent chacun à réactiver les alertes) |
 | `VAPID_SUBJECT` | `APP_URL` en https, sinon une adresse neutre | Contact donné aux services d'envoi des alertes (`mailto:…` ou `https://…`) |
+| `APP_HOSTS` | aucune | Autres adresses de l'application, séparées par des virgules, en plus d'`APP_URL` et des adresses Netlify du site ; jamais le domaine des devis d'une entreprise |
+| `SITE_NAME` | fournie par Netlify | Nom Netlify du site (`<nom>.netlify.app` et ses aperçus `*--<nom>.netlify.app`, reconnus comme adresses de l'application) ; à régler à la main seulement hors de Netlify |
+| `REPONSES_AUX_CLIENTS` | éteinte | Réponse par e-mail à la question d'un client sur son devis : seule la valeur exacte `1` l'allume (portée Functions sur Netlify) ; sinon la réponse est gardée et ne part pas |
+| `COLLECTE_CONTACT` | aucun | Contact ajouté au nom sous lequel les collectes se présentent aux sites (« Erigo/0.1 (veille interne ; contact : … ) ») ; sans accent ni parenthèse, 120 caractères au plus, sinon ignoré |
+| `BUILD_APP_URL`, `BUILD_APP_HOSTS`, `BUILD_SITE_NAME` | posées par la construction | Copies d'`APP_URL`, `APP_HOSTS` et `SITE_NAME` figées par `next.config.ts` au moment de la construction, lues quand la variable manque à l'exécution : rien à régler |
 
 ## Commandes utiles
 
