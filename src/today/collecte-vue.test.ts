@@ -104,7 +104,12 @@ test("interrupteur remis en marche après l'heure prévue : pas une panne ; la c
   assert.equal(vu(null, "2026-11-18T16:00:00Z"), "en_panne");
   // Les mots, sans l'alerte ni la date de la dernière collecte.
   const html = renderToStaticMarkup(createElement(Nouveautes, { nombres: n({}), reglage: { active: true, derniereReussie: vieille, raisonEchec: null, changeeLe: "2026-11-18T14:00:00Z" }, maintenant: a("2026-11-18T16:00:00Z") }));
-  assert.match(html, /La collecte a été remise en marche : elle reprendra demain matin\. Pour la lancer dès maintenant : Réglages, « Lancer la collecte »\./);
+  // Espaces insécables dans les guillemets : « ». » ne reste jamais seul en fin de phrase (dernier passage).
+  assert.match(html, /La collecte a été remise en marche : elle reprendra demain matin\. Pour la lancer dès maintenant : Réglages, « Lancer la collecte »\./);
   assert.doesNotMatch(html, /Aucune collecte depuis|text-presse|Dernière collecte/);
   assert.ok(COLLECTE_REPREND_DEMAIN.includes("Lancer la collecte"));
+  // Dernier passage : la phrase qui nomme Réglages y mène.
+  const lien = /<a [^>]*>/.exec(html)?.[0] ?? "";
+  assert.match(lien, /href="\/parametres#collecte"/);
+  assert.match(lien, /text-encre-2/);
 });

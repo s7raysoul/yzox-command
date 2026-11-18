@@ -78,7 +78,7 @@ export function etatVuDeLaCollecte(
 }
 
 /** L'interrupteur remis en marche après l'heure prévue de ce matin : rien n'est en panne, et le geste pour ne pas attendre. */
-export const COLLECTE_REPREND_DEMAIN = "La collecte a été remise en marche : elle reprendra demain matin. Pour la lancer dès maintenant : Réglages, « Lancer la collecte ».";
+export const COLLECTE_REPREND_DEMAIN = "La collecte a été remise en marche : elle reprendra demain matin. Pour la lancer dès maintenant : Réglages, « Lancer la collecte ».";
 
 /**
  * La phrase d'une collecte en panne : depuis quand rien n'a été collecté, et où voir. Une collecte lancée à la main a réussi

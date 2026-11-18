@@ -47,7 +47,14 @@ export function Nouveautes({
   }
   // État inconnu ou absent : jamais « en cours » (rien ne dit qu'elle tourne) ; on dit qu'il n'a pas pu être lu, avec les Réglages.
   // Remise en marche cet après-midi : dit sobrement (rien n'est en panne), sans la date de la dernière collecte.
-  if (etat === "reprend_demain") return <p className="mt-0.5 text-courant font-semibold text-encre-2">{COLLECTE_REPREND_DEMAIN}</p>;
+  // La phrase nomme Réglages : elle y mène (la ligne entière), en gris, sans l'orangé d'une panne.
+  if (etat === "reprend_demain")
+    return (
+      <Link href="/parametres#collecte" className="-mx-1 mt-0.5 flex min-h-12 items-center gap-2 rounded-tuile px-1 text-courant font-semibold text-encre-2 hover:bg-carte">
+        <span className="min-w-0 flex-1">{COLLECTE_REPREND_DEMAIN}</span>
+        <ChevronRight aria-hidden className="size-5 shrink-0 stroke-2" />
+      </Link>
+    );
   const enPanne = etat === "en_panne";
   const phrase =
     etat === null
