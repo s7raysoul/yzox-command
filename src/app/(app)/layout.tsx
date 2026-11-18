@@ -15,6 +15,7 @@ import { NOM_APPLICATION } from "@/brand/marque";
 import { METADONNEES_OUTIL } from "@/brand/metadonnees";
 import { MemoirePages } from "@/kit/rond-retour";
 import { PerteDite } from "./_devis/perte-dite";
+import { pourLeJournal } from "@/lib/journal";
 
 // Un titre d'onglet par page (« Tri des chantiers — Erigo ») ; l'accueil, du même segment que cette mise en page, pose le sien
 // en entier (le modèle ne s'applique qu'aux segments enfants).
@@ -39,7 +40,7 @@ export async function generateViewport(): Promise<Viewport> {
  */
 async function Pastille() {
   const count = await getPastille().catch((e: unknown) => {
-    console.error("Pastille de l'icône impossible :", e);
+    console.error("Pastille de l'icône impossible :", pourLeJournal(e));
     return null;
   });
   return <AppBadge count={count} />;

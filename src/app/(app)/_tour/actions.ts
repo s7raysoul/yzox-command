@@ -6,6 +6,7 @@ import { ecarterLesMalNotes, lireTourDuJour, TOUR_DECALAGE_MAX, TOUR_JOURS_DEFAU
 import { requireUser } from "@/lib/auth";
 import { UUID_RE } from "@/lib/validation";
 import { annulerLeGroupe, LIGNES_DU_TOUR, type AnnulationGroupee } from "./tour-du-jour";
+import { pourLeJournal } from "@/lib/journal";
 
 // « Faire le tour » (lot 6) : l'écart en bloc de la carte groupée (les chantiers pressés notés 2 ou moins) et son « Annuler »,
 // par les fonctions de la base (tri_ecarter_mal_notes, tri_annuler_gestes ; lecture-tour.ts). La base écarte exactement la
@@ -63,7 +64,7 @@ export async function lireSuiteDuTourAction(entreprise: string | null, decalage:
     const lu = await lireTourDuJour(supabase, { entreprises: choix, jours: TOUR_JOURS_DEFAUT, limite: LIGNES_DU_TOUR, decalage, limiteMalNotes: 0 });
     return { lignes: lu.lignes };
   } catch (error) {
-    console.error("Faire le tour : la suite", error);
+    console.error("Faire le tour : la suite", pourLeJournal(error));
     return { error: "La suite du tour n'a pas pu être lue." };
   }
 }

@@ -7,6 +7,7 @@ import { DOSSIER_MODEL, extractDossier } from "./extract";
 import { prepareDocuments } from "./files";
 import { keepDossierPlans } from "./plans";
 import { chiffrerLesOffres, garderSeries } from "@/estimates/series";
+import { pourLeJournal } from "@/lib/journal";
 
 export const DOSSIER_BUCKET = "dossiers";
 export const MAX_DOSSIER_FILES = 100;
@@ -62,7 +63,7 @@ export async function processDossier(
     );
     const { documents, reports, plans, series } = await prepareDocuments(uploads);
     // Copiés avant la suppression des fichiers déposés, même si le dossier se révèle illisible pour l'IA.
-    await keepDossierPlans(supabase, projectId, plans).catch((e) => console.error("Plans du dossier non gardés :", e));
+    await keepDossierPlans(supabase, projectId, plans).catch((e) => console.error("Plans du dossier non gardés :", pourLeJournal(e)));
     // Les séries de prix du dossier, gardées pour le chiffrage et le bordereau (une fois par empreinte).
     const gardees = await garderSeries(supabase, projectId, series, userId).catch((e) => (console.error("Séries de prix non gardées :", (e as Error).message), []));
     const base = { project_id: projectId, files: reports as unknown as NonNullable<Json>, model: DOSSIER_MODEL, uploaded_by: userId };

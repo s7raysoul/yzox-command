@@ -49,6 +49,7 @@ import {
   texteCherche,
   TITRES,
 } from "./resultats";
+import { pourLeJournal } from "@/lib/journal";
 
 export const metadata: Metadata = { title: "Chercher" };
 
@@ -107,7 +108,7 @@ async function lire(texte: string, limite: number, entreprise: string | null): P
   try {
     groupes = await chercherPour(supabase, texte, limite, entreprise ? [entreprise] : null);
   } catch (error) {
-    console.error("Chercher : recherche", error);
+    console.error("Chercher : recherche", pourLeJournal(error));
     return { ok: false };
   }
   const projets = groupes.chantier.lignes.map((r) => r.projectId ?? r.id);
@@ -116,7 +117,7 @@ async function lire(texte: string, limite: number, entreprise: string | null): P
     // Deux lectures en tout (chantiers_page p_cles) : l'entreprise choisie, puis toutes pour ceux qui ne la concernent pas.
     // Une lecture ratée garde les résultats tels que la recherche les rend (sans étape) : jamais une étape devinée.
     lireChantiers(supabase, projets, entreprise ? [entreprise] : null).catch((error: unknown) => {
-      console.error("Chercher : étapes des chantiers", error);
+      console.error("Chercher : étapes des chantiers", pourLeJournal(error));
       return null;
     }),
     clients.length > 0

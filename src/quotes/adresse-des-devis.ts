@@ -3,6 +3,7 @@ import { espaceDesEntetes, type EspaceDeLHote } from "@/lib/hotes";
 import { siteUrl } from "@/lib/site-url";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { adresseDesLiens, nettoyerDomaine } from "./domaine";
+import { pourLeJournal } from "@/lib/journal";
 
 // Adresse des devis d'une entreprise, côté serveur : début des liens envoyés au client, et contrôle de l'hôte sur la page du
 // client et ses fichiers. Tient si la migration manque encore (colonnes quote_domain et quote_domain_verified_at, table
@@ -28,7 +29,7 @@ export async function debutDesLiensClient(companyId: string) {
     }
     return adresseDesLiens(data, repli);
   } catch (e) {
-    console.error(`Entreprise ${companyId} : adresse des devis non lue, lien sur l'adresse de l'application`, e);
+    console.error(`Entreprise ${companyId} : adresse des devis non lue, lien sur l'adresse de l'application`, pourLeJournal(e));
     return repli;
   }
 }
@@ -55,7 +56,7 @@ export async function entrepriseDuDomaine(hote: string): Promise<string | null> 
     }
     return data?.id ?? null;
   } catch (e) {
-    console.error(`Hôte ${hote} : entreprise non lue, page neutre`, e);
+    console.error(`Hôte ${hote} : entreprise non lue, page neutre`, pourLeJournal(e));
     return null;
   }
 }
@@ -73,7 +74,7 @@ export async function entrepriseDUnAncienDomaine(hote: string): Promise<string |
     }
     return data?.company_id ?? null;
   } catch (e) {
-    console.error(`Hôte ${hote} : anciens domaines non lus`, e);
+    console.error(`Hôte ${hote} : anciens domaines non lus`, pourLeJournal(e));
     return null;
   }
 }

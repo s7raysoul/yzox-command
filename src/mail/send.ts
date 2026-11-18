@@ -2,6 +2,9 @@ import { domainToASCII } from "node:url";
 import nodemailer from "nodemailer";
 import { decryptSecret } from "@/lib/crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { masquerAdresses } from "@/lib/journal";
+
+export { masquerAdresses };
 
 export const DEFAULT_SMTP = { host: "mail.infomaniak.com", port: 465 };
 
@@ -129,10 +132,6 @@ export function adresseRefusee(rejected: unknown, to: string): boolean {
 }
 
 /** Toute adresse e-mail d'un texte d'erreur du serveur remplacée par « [adresse] » (jamais gardée ni affichée). */
-export function masquerAdresses(texte: string): string {
-  return texte.replace(/[^\s<>"'(),;:[\]]+@[^\s<>"'(),;:[\]]+/g, "[adresse]");
-}
-
 /**
  * L'erreur d'un envoi, prête à être gardée et affichée : le moment de l'erreur (momentDeLErreur) l'accompagne (« avant », rien
  * n'a pu partir ; « incertain », le serveur a peut-être reçu l'e-mail) ; le destinataire refusé donne ADRESSE_REFUSEE ; toute
@@ -142,6 +141,8 @@ export function erreurDEnvoi(e: unknown, to: string): unknown {
   if (!(e instanceof Error)) return e;
   if (adresseRefusee((e as { rejected?: unknown }).rejected, to)) return adresseRefuseeErreur();
   const moment = momentDeLErreur(e);
+  // Les adresses que nodemailer joint à l'erreur (refusées, acceptées, l'enveloppe) ne la suivent pas plus loin.
+  for (const champ of ["rejected", "rejectedErrors", "accepted", "envelope"]) delete (e as unknown as Record<string, unknown>)[champ];
   e.message = masquerAdresses(e.message);
   const avecReponse = e as Error & { response?: unknown };
   if (typeof avecReponse.response === "string") avecReponse.response = masquerAdresses(avecReponse.response);

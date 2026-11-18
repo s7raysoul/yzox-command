@@ -21,6 +21,7 @@ import { alertMissedBatches, alertNewProjects } from "@/push/send";
 import { cleanupQuotes } from "@/quotes/cleanup";
 import { nettoyerFichiersOrphelins } from "@/companies/fichiers-orphelins";
 import { runQuote } from "@/quotes/run";
+import { pourLeJournal } from "@/lib/journal";
 
 export type JobType = "collect" | "dossier" | "draft" | "drafts" | "daily" | "followups" | "architects" | "digest" | "estimate" | "quote" | "contact";
 
@@ -375,7 +376,7 @@ export async function executeJob(
         // Le matin, 75 minutes après la collecte : son alerte, si une collecte arrêtée en route l'a retenue (repris de
         // l'ancienne tâche planifiée des brouillons).
         const alerts = payload.matin
-          ? await alertMissedBatches(supabase).catch((e) => console.error("Rattrapage des alertes impossible :", e))
+          ? await alertMissedBatches(supabase).catch((e) => console.error("Rattrapage des alertes impossible :", pourLeJournal(e)))
           : undefined;
         const followUps = await runFollowUps(supabase);
         result = alerts === undefined ? followUps : { ...followUps, alerts };
@@ -435,6 +436,6 @@ export async function executeJob(
   // ne change rien au résultat de la collecte.
   const daily = (job.payload as Payload).daily;
   if (job.type === "collect" && daily) {
-    await alertNewProjects(supabase, daily).catch((e) => console.error("Alerte des nouveaux projets impossible :", e));
+    await alertNewProjects(supabase, daily).catch((e) => console.error("Alerte des nouveaux projets impossible :", pourLeJournal(e)));
   }
 }

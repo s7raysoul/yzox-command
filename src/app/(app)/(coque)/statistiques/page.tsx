@@ -39,6 +39,7 @@ import {
   type LigneEnvoi,
   type Periode,
 } from "./chiffres";
+import { pourLeJournal } from "@/lib/journal";
 
 export const metadata: Metadata = { title: "Statistiques" };
 
@@ -115,7 +116,7 @@ export default async function StatistiquesPage({ searchParams }: { searchParams:
   const entreprise = choix?.id ?? null;
   const [chiffres, gainsLus, gagneesParAnnee, envoi, communes, architectes] = await Promise.all([
     lireChiffresDuJour(supabase, { entreprises: entreprise ? [entreprise] : null }).catch((error: unknown) => {
-      console.error("Statistiques : étapes", error);
+      console.error("Statistiques : étapes", pourLeJournal(error));
       return null;
     }),
     lireGains(supabase, annee),

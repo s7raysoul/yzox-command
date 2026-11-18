@@ -5,6 +5,7 @@ import type { OfferContent } from "@/offers/draft";
 import { isEmptyContent, readContactContent, type ContactContent } from "./content";
 import { ContactDraftError, draftContact } from "./draft";
 import type { RecipientKind } from "./resolve";
+import { pourLeJournal } from "@/lib/journal";
 
 type Admin = SupabaseClient<Database>;
 
@@ -129,7 +130,7 @@ export async function runContactJob(admin: Admin, projectId: string) {
         : e instanceof ContactDraftError
           ? e.message
           : DRAFT_FAILED;
-    if (message === DRAFT_FAILED) console.error("Message commun :", e);
+    if (message === DRAFT_FAILED) console.error("Message commun :", pourLeJournal(e));
     await admin
       .from("project_contacts")
       .update({ status: "erreur", error: message })

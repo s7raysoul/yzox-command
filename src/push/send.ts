@@ -16,6 +16,7 @@ import {
 import { computeDayPlan } from "@/today/plan";
 import { alertLabels } from "@/today/rules";
 import type { DayPlan, Geste } from "@/today/types";
+import { pourLeJournal } from "@/lib/journal";
 
 // Alertes (Web Push) : envoi côté serveur avec le client admin. Sans clés VAPID, rien n'est envoyé ni affiché.
 
@@ -92,7 +93,8 @@ export async function alertTeam(admin: Admin, message: PushMessage) {
     const targets = await teamTargets(admin);
     return targets.length ? await sendPush(admin, targets, message) : null;
   } catch (e) {
-    console.error(`Alerte « ${message.title} » non envoyée`, e);
+    // Jamais le titre : il peut nommer un client (« Devis accepté : M. … »).
+    console.error(`Alerte (${message.tag ?? "équipe"}) non envoyée`, pourLeJournal(e));
     return null;
   }
 }

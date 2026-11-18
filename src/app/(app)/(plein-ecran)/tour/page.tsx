@@ -7,6 +7,7 @@ import { cleEcranTour } from "@/chantiers/tour";
 import { Decisions, type EntrepriseCourte } from "../../_decisions/decisions";
 import { lireLeTour } from "../../_tour/tour-du-jour";
 import { EcranTour } from "./ecran-tour";
+import { pourLeJournal } from "@/lib/journal";
 
 // « Faire le tour » (lot 6, maquette D, captures d-tel-4*) : les décisions les plus pressées du jour, une à la fois, douze au
 // plus, pour l'entreprise de l'appareil (ou toutes), choisies et rangées par la base (tour_du_jour, lireLeTour) ; le bouton de
@@ -26,7 +27,7 @@ export default async function TourPage() {
   const tour =
     actives.length > 0
       ? await lireLeTour(supabase, pour).catch((error: unknown) => {
-          console.error("Faire le tour : lecture du tour", error);
+          console.error("Faire le tour : lecture du tour", pourLeJournal(error));
           return null;
         })
       : null;
