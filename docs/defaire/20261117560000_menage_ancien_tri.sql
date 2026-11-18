@@ -5,7 +5,8 @@
 -- droits d'écriture d'avant (anon compris sur project_triage, comme avant) ; puis la migration quitte
 -- supabase_migrations.schema_migrations.
 --
--- Rien n'est perdu : la migration n'a supprimé aucune ligne. Ordre : en premier (aucune migration après elle), puis
+-- Rien n'est perdu : la migration n'a supprimé aucune ligne. Ordre : après avoir défait 20261118210000 puis 20261118200000
+-- si elles sont passées (elles viennent après elle) ; ensuite celle-ci, puis
 -- 20261117557000, 20261117556000, 20261117555000, 20261117550000. Quand : seulement si le code qui appelait ces fonctions revient (l'ancien Tri, v3.5) ; le code de la v4 ne
 -- les appelle pas.
 --
