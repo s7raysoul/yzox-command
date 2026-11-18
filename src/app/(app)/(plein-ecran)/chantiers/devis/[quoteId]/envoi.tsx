@@ -608,11 +608,14 @@ export function CarteChezLeClient({
   telephone,
   onRedonnerLien,
   onSignePapier,
+  rappel,
 }: {
   devis: DevisServeur;
   envoi: EnvoiServeur;
   email: string;
   telephone: string;
+  /** Le rappel d'un mois après « Ne pas relancer », ou « laissé » (rappel-devis.tsx) : sous la relance prévue. */
+  rappel?: React.ReactNode;
   /** « Redonner le lien au client » (devis parti par e-mail ou par un lien). */
   onRedonnerLien: () => void;
   /** « Il l'a déjà signé sur le papier » (remis en main propre, pas encore signé). */
@@ -658,6 +661,7 @@ export function CarteChezLeClient({
           </li>
         )}
       </ol>
+      {rappel}
       {devis.sentChannel === "main_propre" && !devis.acceptedAt && devis.outcome !== "perdu" && devis.outcome !== "gagne" && !envoi.enSuspens && (
         <div className="px-[18px] pb-3">
           <Bouton variante="secondaire" taille="compacte" icone={PenLine} onClick={onSignePapier}>

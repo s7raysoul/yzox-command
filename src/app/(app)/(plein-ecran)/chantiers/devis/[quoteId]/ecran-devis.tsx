@@ -12,6 +12,7 @@ import { CarteQuestions, titreQuestions, VueQuestions } from "./questions-vue";
 import { auReseau } from "@/lib/au-reseau";
 import { noterLaPerte } from "@/app/(app)/_devis/perte";
 import { deleteQuote } from "@/app/(app)/_devis/devis-actions";
+import { RappelDuDevis } from "./rappel-devis";
 import { CarteLecture, PREPARATION_ARRETEE, raisonDeLaPreparation } from "./lecture-vue";
 import { CarteSignature } from "./signature-vue";
 import { SuiviLecture } from "./suivi-lecture-client";
@@ -859,7 +860,16 @@ export function EcranDevis({
         <div className="max-xl:contents xl:sticky xl:top-4 xl:flex xl:flex-col xl:gap-3.5">
           <div className="hidden xl:block">{totalEtAction("carte")}</div>
         <div className="empty:hidden max-xl:order-4 xl:contents">
-          <CarteChezLeClient onRedonnerLien={() => setPanneau("lien")} onSignePapier={() => setPanneau("papier")} devis={devis} envoi={envoi} email={client.email.trim() || devis.sentTo || ""} telephone={client.telephone} />
+          <CarteChezLeClient
+            onRedonnerLien={() => setPanneau("lien")}
+            onSignePapier={() => setPanneau("papier")}
+            devis={devis}
+            envoi={envoi}
+            email={client.email.trim() || devis.sentTo || ""}
+            telephone={client.telephone}
+            // Le rappel d'un mois : gagné et perdu par les panneaux existants (signé sur le papier, abandonner ce devis).
+            rappel={<RappelDuDevis devis={devis} onGagne={() => setPanneau("papier")} onPerdu={() => setPanneau("abandon")} />}
+          />
         </div>
         <div className="empty:hidden max-xl:order-9 xl:contents">
           <Carte titre="Client">

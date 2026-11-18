@@ -34,7 +34,9 @@ import { etatDuDevis } from "@/quotes/par-etat";
 import { projectHeading, todayZurich } from "@/lib/format";
 import { pngDataUrl, readSentPresign, signerMatches } from "@/quotes/presign";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { startChoices } from "@/today/rules";
+import { clientLabel, startChoices } from "@/today/rules";
+import { lireLeRappel } from "@/quotes/rappel";
+import { questionDuRappel } from "@/quotes/rappel-mots";
 import { quoteSendPending } from "@/quotes/send";
 import { reponsesOuvertes, avertissementRenvoiReponse, emailDeReponse } from "@/quotes/reponses";
 
@@ -128,6 +130,9 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
 
   // La question du client qui attend (src/quotes/question-attente.ts : une seule règle, une seule phrase, celles des listes).
   const questionAttente = questionQuiAttend(messages);
+  // Le rappel d'un mois après « Ne pas relancer » (la règle de la base, day_gestures) et « Le laisser » (src/quotes/rappel.ts).
+  const rappelLu = q.sent_at ? await lireLeRappel(supabase, { id: q.id, company_id: q.company_id }, todayZurich()) : null;
+  const clientDuRappel = clientLabel(q);
 
   const devis: DevisServeur = {
     id: q.id,
@@ -178,6 +183,9 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
     montantSaisiLe: suivi?.montantSaisiLe ?? null,
     nextActionOn: q.next_action_on,
     relanceAvancee: relanceAvanceeParLaConsultation(q),
+    rappel: rappelLu?.du ? { question: questionDuRappel(clientDuRappel, rappelLu.ecarteLe, todayZurich()), client: clientDuRappel } : null,
+    // Laissé, sans date posée depuis : la page le dit, avec le moyen d'en poser une.
+    laisse: Boolean(rappelLu?.laisse) && !q.next_action_on,
     acceptUntil: q.accept_until,
     viewCount: q.view_count ?? 0,
     lastViewedAt: q.last_viewed_at,
