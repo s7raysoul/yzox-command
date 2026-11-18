@@ -25,7 +25,7 @@ type RelanceLue = { id: string; reason: string; status: string; send_error: stri
 
 /**
  * Une relance écartée se reprend-elle ce matin ? Oui quand la date de relance de la lettre ou du devis est arrivée : « Ne pas
- * relancer » efface toujours la date, arrivée ou à venir (ecarterUneRelance, décision du 18.11.2026), une date présente ensuite a
+ * relancer » efface toujours la date, arrivée ou à venir (relance_ecarter, décision du 18.11.2026), une date présente ensuite a
  * donc été posée après l'écart, par le patron, qui redemande une relance ; la date posée par l'application à l'envoi ne fait
  * jamais rien revenir. Jamais quand une autre relance attend (à valider) ou part (envoi en cours) : une seule à la fois. Rend la
  * relance écartée à reprendre (la plus récente), ou null.
@@ -191,6 +191,22 @@ async function quoteReprises(admin: Admin, maintenant = Date.now()): Promise<Can
   return reprises;
 }
 
+/**
+ * Juste avant l'appel à l'IA pour une reprise : la relance est-elle toujours écartée, et sa lettre ou son devis a-t-il toujours
+ * une date de relance ? Sinon la base refuserait la reprise (follow_ups_reprise_garde, 20261117550000 : une relance écartée par
+ * le patron ne revient qu'avec une date posée depuis) : la tâche passe à la suivante sans rien payer. Une lecture manquée : non.
+ */
+export async function repriseEncorePossible(admin: Admin, c: Candidate): Promise<boolean> {
+  if (!c.repriseDe) return true;
+  const [{ data: f, error: e1 }, { data: suivi, error: e2 }] = await Promise.all([
+    admin.from("follow_ups").select("status").eq("id", c.repriseDe).maybeSingle(),
+    "quoteId" in c
+      ? admin.from("quotes").select("next_action_on").eq("id", c.quoteId).maybeSingle()
+      : admin.from("offer_drafts").select("next_action_on").eq("id", c.draftId).maybeSingle(),
+  ]);
+  return !e1 && !e2 && f?.status === "ignore" && Boolean(suivi?.next_action_on);
+}
+
 /** La relance écartée reprise : de nouveau à valider, avec son nouveau texte, seulement si elle est toujours écartée. */
 function reprendreLaRelance(admin: Admin, id: string, valeurs: { subject: string; body: string; model?: string | null; recipient_email: string | null }) {
   return admin
@@ -262,6 +278,8 @@ export async function runFollowUps(
         const { reason } = candidate;
         attempted++;
         try {
+          // Une reprise que la base refuserait (date retirée, relance qui a bougé entre-temps) : rien n'est rédigé ni payé.
+          if (!(await repriseEncorePossible(admin, candidate))) continue;
           if ("quoteId" in candidate) {
             const quote = quotesById.get(candidate.quoteId);
             if (!quote?.companies) continue;
@@ -276,6 +294,8 @@ export async function runFollowUps(
                   .select("id");
             // Signé entre la lecture et l'écriture : la base refuse la relance (YZ010) ; ce n'est pas une erreur, il n'y a rien à relancer.
             if (insertError?.code === "YZ010") continue;
+            // Une reprise refusée par la base (follow_ups_reprise_garde, 55000 : plus de date depuis la lecture) : rien à relancer.
+            if (insertError?.code === "55000" && candidate.repriseDe) continue;
             if (insertError) throw new Error("Enregistrement de la relance impossible.");
             // Rien d'écrit (déjà là, ou jetée par la base) : pas comptée.
             if (!ecrite?.length) continue;

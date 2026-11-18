@@ -79,6 +79,15 @@ test("A1 : une relance jetée par la base (écartée entre la lecture et l'écri
   assert.deepEqual([m.redigees.length, "created" in r ? r.created : null, c.tables.follow_ups.length], [1, 0, 0]);
 });
 
+/** « Ne pas relancer » par la base (relance_ecarter, imité) sur ce faux client, les autres fonctions de la base inchangées. */
+async function ecarterEnBase(c: ReturnType<typeof clientLot>, id: string) {
+  const { ecarterLaRelance } = await import("./ecarter");
+  const { imiterRelanceEcarter } = await import("./relance-ecarter-essai");
+  const avecEcart = { ...c, rpc: async (nom: string, a: Record<string, unknown> = {}) => (nom === "relance_ecarter" ? imiterRelanceEcarter(c.tables)(nom, a) : c.rpc(nom, a)) };
+  const r = await ecarterLaRelance(avecEcart as never, id);
+  assert.ok(!r.error, r.error);
+}
+
 // Une relance écartée, puis une date de relance posée par le patron : à cette date, la tâche du matin reprend la relance
 // (la même ligne, de nouveau à valider, avec un nouveau texte), pour une lettre comme pour un devis.
 
@@ -142,27 +151,25 @@ test("devis : relance écartée (à la demande ou du matin), puis une date posé
 });
 
 test("pas de boucle : la relance reprise, écartée de nouveau le jour même, efface la date ; le matin suivant ne la repropose pas", async () => {
-  const { ecarterUneRelance } = await import("./ecarter");
   const c = monde([lettre("d1", { next_action_on: jour(0) })], []);
   c.tables.follow_ups.push(ecartee());
   await avecCle(() => runFollowUps(c as never, fauxMatin().deps));
   assert.equal(c.tables.follow_ups[0].status, "a_valider");
-  await ecarterUneRelance(c as never, "f1", jour(0));
+  await ecarterEnBase(c, "f1");
   assert.deepEqual([c.tables.follow_ups[0].status, c.tables.offer_drafts[0].next_action_on], ["ignore", null]);
   assert.deepEqual(await candidateIds(c as never, "sans_reponse"), []);
 });
 
 test("relecture du 18.11 : la date posée par l'application à l'envoi ne fait plus revenir une relance écartée (devis et lettre)", async () => {
-  const { ecarterUneRelance } = await import("./ecarter");
   // Devis envoyé il y a 7 jours, valable 30 jours : l'application a posé la relance deux jours avant la fin de validité.
   const devis: Ligne = {
     id: "q1", outcome: "devis", status: "done", sent_at: ilYa(7), sent_to: "client@example.invalid", replied_at: null, last_viewed_at: null, version: 1, sent_version: 1,
-    accepted_at: null, accepted_version: null, signed_on_paper_on: null, next_action_on: jour(21), title: "(Essai) Balcons", client_name: null, sent_channel: "email", sent_subject: null,
+    accepted_at: null, accepted_version: null, signed_on_paper_on: null, next_action_on: jour(21), company_id: "c1", title: "(Essai) Balcons", client_name: null, sent_channel: "email", sent_subject: null,
     companies: { id: "c1", name: "(Essai) Entreprise" },
   };
   const c = clientLot({ offer_drafts: [], quotes: [devis], follow_ups: [{ id: "f1", draft_id: null, quote_id: "q1", reason: "sans_reponse", status: "a_valider", send_error: null, updated_at: ilYa(1) }], quote_accept_tokens: [] });
   // Le patron : « Ne pas relancer ». La date de l'envoi part avec.
-  await ecarterUneRelance(c as never, "f1");
+  await ecarterEnBase(c, "f1");
   assert.deepEqual([c.tables.follow_ups[0].status, c.tables.quotes[0].next_action_on], ["ignore", null]);
   // Le jour où cette date serait arrivée, la tâche du matin ne reprend rien, ne paie rien.
   const vu: string[] = [];
@@ -181,7 +188,68 @@ test("relecture du 18.11 : la date posée par l'application à l'envoi ne fait p
   // Une lettre : même règle, la date posée à l'envoi (dans dix jours) part avec l'écart.
   const l = monde([lettre("d1", { next_action_on: jour(10) })], []);
   l.tables.follow_ups.push({ ...ecartee(), status: "a_valider" });
-  await ecarterUneRelance(l as never, "f1");
+  await ecarterEnBase(l, "f1");
   assert.deepEqual([l.tables.follow_ups[0].status, l.tables.offer_drafts[0].next_action_on], ["ignore", null]);
   assert.deepEqual(await candidateIds(l as never, "sans_reponse"), []);
 });
+
+test("reprise : la base garde (follow_ups_reprise_garde) ; date retirée avant l'IA, rien n'est rédigé ni payé ; refus à l'écriture, la tâche continue", async () => {
+  const { repriseEncorePossible } = await import("./run");
+  // Juste avant l'IA : relance toujours écartée et date toujours là.
+  const ok = monde([lettre("d1", { next_action_on: jour(0) })], []);
+  ok.tables.follow_ups.push(ecartee());
+  assert.equal(await repriseEncorePossible(ok as never, { reason: "sans_reponse", draftId: "d1", repriseDe: "f1" }), true);
+  ok.tables.offer_drafts[0].next_action_on = null;
+  assert.equal(await repriseEncorePossible(ok as never, { reason: "sans_reponse", draftId: "d1", repriseDe: "f1" }), false, "date retirée");
+  ok.tables.offer_drafts[0].next_action_on = jour(0);
+  ok.tables.follow_ups[0].status = "a_valider";
+  assert.equal(await repriseEncorePossible(ok as never, { reason: "sans_reponse", draftId: "d1", repriseDe: "f1" }), false, "plus écartée");
+  assert.equal(await repriseEncorePossible(ok as never, { reason: "sans_reponse", draftId: "d1" }), true, "une relance neuve : rien à vérifier");
+
+  // Date retirée entre le choix des candidats et la rédaction : aucune rédaction.
+  const c = monde([lettre("d1", { next_action_on: jour(0) }), lettre("d2")], []);
+  c.tables.follow_ups.push(ecartee());
+  const m = fauxMatin();
+  const lire = c.from.bind(c);
+  const entreDeux = {
+    ...c,
+    from: (t: string) => {
+      const b = lire(t as never) as Record<string, unknown>;
+      if (t !== "follow_ups") return b;
+      const select = b.select as (...a: unknown[]) => unknown;
+      // La relecture juste avant l'IA (la seule colonne status) : à cet instant, le patron vient de retirer la date.
+      return { ...b, select: (...a: unknown[]) => (a[0] === "status" && (c.tables.offer_drafts[0].next_action_on = null), select(...a)) };
+    },
+  };
+  // Les candidats sont choisis avec la date (la reprise de d1 et la relance neuve de d2).
+  assert.deepEqual((await candidateIds(c as never, "sans_reponse")).map((x) => ("draftId" in x ? x.draftId : "")).sort(), ["d1", "d2"]);
+  const r = await avecCle(() => runFollowUps(entreDeux as never, m.deps));
+  assert.deepEqual(m.redigees, ["d2"], "la reprise n'est ni rédigée ni payée ; la relance neuve, si");
+  assert.equal(c.tables.follow_ups.find((f) => f.id === "f1")?.status, "ignore");
+  assert.ok("errors" in r && r.errors.length === 0, JSON.stringify(r));
+
+  // Le garde refuse à l'écriture (55000) : pas une erreur, la tâche continue avec les autres.
+  const g = monde([lettre("d1", { next_action_on: jour(0) }), lettre("d2")], []);
+  g.tables.follow_ups.push(ecartee());
+  const lireG = g.from.bind(g);
+  const garde = {
+    ...g,
+    from: (t: string) => {
+      const b = lireG(t as never) as Record<string, unknown>;
+      if (t !== "follow_ups") return b;
+      const update = b.update as (v: Record<string, unknown>) => unknown;
+      return { ...b, update: (v: Record<string, unknown>) => (v.status === "a_valider" ? refusChaine() : update(v)) };
+    },
+  };
+  const mg = fauxMatin();
+  const rg = await avecCle(() => runFollowUps(garde as never, mg.deps));
+  assert.ok("errors" in rg && rg.errors.length === 0, JSON.stringify(rg));
+  assert.deepEqual(mg.redigees.sort(), ["d1", "d2"], "la seconde lettre est bien préparée");
+});
+
+/** Une écriture que la base refuse (follow_ups_reprise_garde) : 55000, « Cette relance a été écartée : rechargez la page. ». */
+function refusChaine(): unknown {
+  const fin = { data: null, error: { code: "55000", message: "Cette relance a été écartée : rechargez la page." } };
+  const c: Record<string, unknown> = new Proxy({}, { get: (_t, nom) => (nom === "then" ? (r: (x: unknown) => unknown) => Promise.resolve(fin).then(r) : () => c) });
+  return c;
+}
