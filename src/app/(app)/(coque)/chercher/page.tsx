@@ -82,7 +82,8 @@ const AUSSI: Outil[] = [
 ];
 
 function Outils({ outils }: { outils: Outil[] }) {
-  return outils.map(({ href, titre, detail, icone: Icone }) => <Ligne key={href} href={href} pastille={<Icone />} titre={titre} sousTitre={detail} fleche />);
+  // Le détail en entier, sur deux lignes s'il le faut (contrôle d'ensemble, D15 : « avant qu'elles p… » était coupé).
+  return outils.map(({ href, titre, detail, icone: Icone }) => <Ligne key={href} href={href} pastille={<Icone />} titre={titre} sousTitre={detail} sousTitreEntier fleche />);
 }
 
 type Lecture =

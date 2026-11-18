@@ -60,6 +60,12 @@ export type DevisServeur = {
   origineMontant: "envoi" | "saisi" | "avant" | null;
   montantSaisiLe: string | null;
   nextActionOn: string | null;
+  /** La date de relance a été avancée par une consultation du client (src/quotes/relance-consultee.ts). */
+  relanceAvancee?: boolean;
+  /** Le rappel d'un mois après « Ne pas relancer » est dû : la question, et le nom du client pour le message. */
+  rappel?: { question: string; client: string } | null;
+  /** « Le laisser » a été choisi, sans date posée depuis. */
+  laisse?: boolean;
   acceptUntil: string | null;
   viewCount: number;
   /** Signé sur papier (« Il l'a déjà signé sur le papier ») : le jour, AAAA-MM-JJ ; sinon null. */

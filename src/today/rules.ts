@@ -12,7 +12,8 @@ import { phraseFeuille } from "@/offers/readiness";
 import { sigleDevis } from "@/quotes/sigle";
 import { TRI_BATCH } from "@/triage/config";
 import { triageAViser } from "@/triage/liasses";
-import { DAY_COUNT_KEYS, GESTE_ORDER, type DayCountKey, type Geste, type GesteAction, type GesteKind, type TriDecision, type TriProgress } from "./types";
+import { devisQuiAttend, QUESTION } from "@/quotes/rappel-mots";
+import { DAY_COUNT_KEYS, GESTE_ORDER, type ComptesDuJour, type DayCountKey, type Geste, type GesteAction, type GesteKind, type TriDecision, type TriProgress } from "./types";
 import { lienDuDevis } from "@/quotes/lien-du-devis";
 import { lienDeLaLettre } from "@/lettres/lien-de-la-lettre";
 
@@ -125,7 +126,7 @@ export function orderGestures(list: Geste[]): Geste[] {
  * Nombre de choses à faire (icône de l'application, alerte) : une par devis ou envoi signalé, plus une par chose groupée
  * (messages prêts sans trou, feuille des entreprises, tri, relances, lettres prêtes, questions prêtes, documents).
  */
-export function gestureCount(counts: Record<DayCountKey, number>) {
+export function gestureCount(counts: ComptesDuJour) {
   return chosesHorsTri(counts) + (triageAViser(counts).total > 0 ? 1 : 0);
 }
 
@@ -134,7 +135,7 @@ export function gestureCount(counts: Record<DayCountKey, number>) {
  * devis prêts…) et les lettres, questions, relances, messages et documents à valider. La pastille de l'icône (lot 13) les
  * garde telles quelles et remplace le Tri par les nouveaux avis forts du matin (src/today/nombres-du-matin.ts).
  */
-export function chosesHorsTri(counts: Record<DayCountKey, number>) {
+export function chosesHorsTri(counts: ComptesDuJour) {
   const individual =
     counts.g_client +
     counts.g_signe +
@@ -143,11 +144,13 @@ export function chosesHorsTri(counts: Record<DayCountKey, number>) {
     counts.g_sans_suite +
     counts.g_part_non_envoyee +
     counts.g_devis_pret +
-    counts.g_offre_gardee;
+    counts.g_offre_gardee +
+    counts.g_rappel_devis;
   const grouped = [
     counts.contacts_ready_clean > 0,
     counts.companies_sheet_incomplete > 0,
-    counts.followups_to_validate > 0,
+    // Les lettres et offres à relancer (le geste des relances) : le même nombre que la liste qu'il ouvre ; absent, rien.
+    (counts.lettres_a_relancer ?? 0) > 0,
     counts.drafts_letters_ready > 0,
     counts.drafts_questions_ready > 0,
     counts.documents_expiring > 0,
@@ -163,14 +166,16 @@ export function chosesHorsTri(counts: Record<DayCountKey, number>) {
  * v3.5 § 2.4), avec les règles de gestureCount. Jamais gestureCount(toutes) − gestureCount(x) : les choses groupées y
  * cacheraient celles des autres, et triageAViser n'étant pas croissant, la différence pourrait devenir négative.
  */
-export function ailleursDe(toutes: Record<DayCountKey, number>, x: Record<DayCountKey, number>): { choses: number; clients: number } {
+export function ailleursDe(toutes: ComptesDuJour, x: ComptesDuJour): { choses: number; clients: number } {
   const d = Object.fromEntries(DAY_COUNT_KEYS.map((k) => [k, Math.max(0, toutes[k] - x[k])])) as Record<DayCountKey, number>;
-  const individuels = d.g_client + d.g_signe + d.g_relu + d.g_suivi + d.g_sans_suite + d.g_part_non_envoyee + d.g_devis_pret + d.g_offre_gardee;
+  // Les lettres à relancer d'ailleurs : seulement si les deux nombres sont lus (un absent ne fait ni une chose ni un zéro).
+  const lettresAilleurs = toutes.lettres_a_relancer === null || x.lettres_a_relancer === null ? 0 : Math.max(0, toutes.lettres_a_relancer - x.lettres_a_relancer);
+  const individuels = d.g_client + d.g_signe + d.g_relu + d.g_suivi + d.g_sans_suite + d.g_part_non_envoyee + d.g_devis_pret + d.g_offre_gardee + d.g_rappel_devis;
   const groupes =
     [
       d.contacts_ready_clean,
       d.companies_sheet_incomplete,
-      d.followups_to_validate,
+      lettresAilleurs,
       d.drafts_letters_ready,
       d.drafts_questions_ready,
       d.documents_expiring,
@@ -390,8 +395,10 @@ const UNIT_LABELS = {
   signeEnvoi: ["une affaire gagnée à planifier", "affaires gagnées à planifier"],
   relu: ["un devis relu par le client", "devis relus par vos clients"],
   suiviDevis: ["une relance de devis prévue", "relances de devis prévues"],
-  suiviEnvoi: ["une action de suivi prévue", "actions de suivi prévues"],
+  // 20261117540000 : un devis « suivi » parce qu'une relance à valider l'attend, sa date pas encore arrivée (ou sans date).
+  suiviDevisPrete: ["une relance de devis prête", "relances de devis prêtes"],
   sansSuite: ["un devis sans suite", "devis sans suite"],
+  rappelDevis: ["un devis qui attend une réponse", "devis qui attendent une réponse"],
   part: ["une part de devis groupé à envoyer", "parts de devis groupé à envoyer"],
   devisPret: ["un devis prêt à envoyer", "devis prêts à envoyer"],
   offreGardee: ["une offre à préparer", "offres à préparer"],
@@ -505,7 +512,11 @@ export function reluGeste(row: GestureRow, quote: PlanQuote, ctx: Context): Gest
 }
 
 /** Prochaine action du suivi arrivée (ou passée), sur un devis ou un envoi d'offre. */
-export function suiviGeste(row: GestureRow, target: { quote?: PlanQuote; envoi?: PlanEnvoi }, ctx: Context): Geste {
+/**
+ * Le suivi d'un devis (date de relance arrivée, ou relance à valider). Plus jamais d'une lettre ni d'une offre (20261117550000 :
+ * day_gestures ne rend plus de « suivi » d'envoi) : elles se disent par « Relancez N lettres et offres », un seul compte.
+ */
+export function suiviGeste(row: GestureRow, target: { quote: PlanQuote }, ctx: Context): Geste {
   const timing = nextAction(row, ctx.today);
   const common = {
     ...base(`suivi:${row.ref}:${row.id}`, "suivi"),
@@ -516,23 +527,16 @@ export function suiviGeste(row: GestureRow, target: { quote?: PlanQuote; envoi?:
     companies: companyRefs([row.company_id], ctx),
     tone: toneOf(row.due_on, ctx.today, { retard: true }),
   };
-  if (target.envoi) {
-    const company = ctx.companies.get(target.envoi.company_id)?.name ?? "l'entreprise";
-    return {
-      ...common,
-      title: clip(`Faites le point : ${clip(target.envoi.title, 60)}`, TITLE_MAX),
-      shortLabel: UNIT_LABELS.suiviEnvoi[0],
-      detail: `Action prévue pour ${company}.`,
-      primary: { label: "Ouvrir le suivi", href: lienDeLaLettre(target.envoi, "accueil") },
-    };
-  }
   const quote = target.quote!;
   const ref = devisRef(quote, ctx);
+  // Sans date arrivée (vide ou à venir), c'est une relance à valider qui fait du devis un « suivi » (20261117540000) : les mots
+  // de la page du devis (« La relance est prête : relisez-la avant de l'envoyer. »), pas une action prévue.
+  const relancePrete = !row.due_on || row.due_on > ctx.today;
   return {
     ...common,
     title: clip(`Relancez ${clientLabel(quote)}`, TITLE_MAX),
-    shortLabel: UNIT_LABELS.suiviDevis[0],
-    detail: `Action prévue pour le devis ${ref}.`,
+    shortLabel: relancePrete ? UNIT_LABELS.suiviDevisPrete[0] : UNIT_LABELS.suiviDevis[0],
+    detail: relancePrete ? `Une relance est prête pour le devis ${ref} : relisez-la avant de l'envoyer.` : `Action prévue pour le devis ${ref}.`,
     devisRef: ref,
     devisHref: quoteHref(quote),
     ...contactActions(quote),
@@ -553,6 +557,29 @@ export function sansSuiteGeste(row: GestureRow, quote: PlanQuote, ctx: Context):
     eventAt: row.event_at,
     companies: companyRefs([quote.company_id], ctx),
     // Le suivi d'un devis est sur sa page (l'ancien Suivi n'est plus la porte d'entrée).
+    primary: { label: "Ouvrir le devis", href: quoteHref(quote) },
+    secondary: null,
+    tone: "verifier",
+    devisRef: devisRef(quote, ctx),
+    devisHref: quoteHref(quote),
+  };
+}
+
+/**
+ * Le rappel unique d'un devis (20261117550000, décision du 18.11.2026) : un mois après « Ne pas relancer », s'il n'est ni gagné
+ * ni perdu, une seule ligne : « Le devis de M. Rochat attend depuis un mois », gagné, perdu, ou le laisser. event_at : le
+ * moment de l'écart. La page du devis porte les quatre issues.
+ */
+export function rappelDevisGeste(row: GestureRow, quote: PlanQuote, ctx: Context): Geste {
+  return {
+    ...base(`rappel_devis:devis:${quote.id}`, "rappel_devis"),
+    title: clip(devisQuiAttend(clientLabel(quote), row.event_at, ctx.today), TITLE_MAX),
+    shortLabel: UNIT_LABELS.rappelDevis[0],
+    detail: `${QUESTION.charAt(0).toUpperCase()}${QUESTION.slice(1)}`,
+    amount: ht(row.amount_ht),
+    sortAmount: row.amount_ht ?? 0,
+    eventAt: row.event_at,
+    companies: companyRefs([quote.company_id], ctx),
     primary: { label: "Ouvrir le devis", href: quoteHref(quote) },
     secondary: null,
     tone: "verifier",
@@ -772,24 +799,10 @@ export function readyGeste(
 }
 
 /**
- * Relances préparées d'une lettre ou d'une offre (envois sans réponse, permis délivrés) qui attendent l'accord du patron ;
- * celles d'un devis n'y sont pas (voir PlanInput.relancesDeDevis).
- */
-export function relancesGeste(count: number): Geste | null {
-  if (count <= 0) return null;
-  return {
-    ...base("relances", "relances"),
-    title: `Relisez ${count} ${plural(count, "relance", "relances")}`,
-    shortLabel: `${count} ${plural(count, "relance à relire", "relances à relire")}`,
-    detail: "Envois restés sans réponse et permis délivrés. Rien ne part sans votre accord.",
-    primary: { label: "Relire les relances", href: "/lettres-et-offres?famille=a_relancer" },
-  };
-}
-
-/**
  * Les lettres et offres à relancer : le nombre de lignes de la famille « à relancer » de « Vos lettres et offres », la liste que
- * le geste ouvre (relances préparées, dates de relance arrivées, rappels, relances par la poste). Remplace relancesGeste dès que
- * ce nombre est lu (PlanInput.aRelancer) : un seul nombre par sujet.
+ * le geste ouvre (relances préparées, dates de relance arrivées, rappels, relances par la poste) : day_counts.lettres_a_relancer
+ * (20261117530000). Un seul nombre par sujet, pour l'accueil, l'alerte du matin et la pastille. Les relances de devis n'y sont
+ * jamais : elles se disent avec le suivi de leur devis.
  */
 export function aRelancerGeste(count: number): Geste | null {
   if (count <= 0) return null;
@@ -856,7 +869,7 @@ export function documentsGeste(documents: PlanDocument[], ctx: Context): Geste |
 
 export type PlanInput = {
   today: string;
-  counts: Record<DayCountKey, number>;
+  counts: ComptesDuJour;
   rows: GestureRow[];
   companies: PlanCompany[];
   /** Lettres du sceau de chaque entreprise (companyMarksFrom), pour le sigle des devis. */
@@ -871,17 +884,6 @@ export type PlanInput = {
   tri: TriProgress;
   /** Entreprise du choix de l'appareil (null : toutes) ; les décomptes et les lignes sont déjà ceux de sa portée. */
   entreprise: string | null;
-  /**
-   * Relances de devis « à valider » de la même portée (comprises dans counts.followups_to_validate) : elles se disent avec le
-   * suivi de leur devis (Chantiers › Devis › À relancer), pas dans « Relisez N relances » (lettres et offres). Absent : 0.
-   */
-  relancesDeDevis?: number;
-  /**
-   * Les lignes de la famille « à relancer » de « Vos lettres et offres », de la même portée (la lecture de la base, migration
-   * 20261117520000, pas encore posée). Donné (même 0), le geste des relances dit ce nombre (aRelancerGeste) à la place des
-   * relances préparées. Absent ou null : les relances préparées (relancesGeste), comme aujourd'hui.
-   */
-  aRelancer?: number | null;
 };
 
 /** Toutes les choses à faire du jour, classées (la première est « Maintenant »). */
@@ -912,10 +914,14 @@ export function buildGestures(input: PlanInput): Geste[] {
         if (quote) list.push(reluGeste(row, quote, ctx));
         break;
       case "suivi":
-        list.push(suiviGeste(row, { quote, envoi }, ctx));
+        // Un devis seulement : une ligne « suivi » d'envoi (ancienne base) n'est pas dite deux fois avec « Relancez N lettres ».
+        if (quote) list.push(suiviGeste(row, { quote }, ctx));
         break;
       case "sans_suite":
         if (quote) list.push(sansSuiteGeste(row, quote, ctx));
+        break;
+      case "rappel_devis":
+        if (quote) list.push(rappelDevisGeste(row, quote, ctx));
         break;
       case "part_non_envoyee":
         if (quote) list.push(partNonEnvoyeeGeste(row, quote, ctx));
@@ -931,9 +937,8 @@ export function buildGestures(input: PlanInput): Geste[] {
     // Avec une entreprise, la carte ne regarde qu'elle (« Complétez la carte de MS Charpente et Couverture »).
     feuilleGeste(input.entreprise ? input.companies.filter((c) => c.id === input.entreprise) : input.companies, input.counts, ctx),
     triGeste(input.tri, input.counts),
-    typeof input.aRelancer === "number"
-      ? aRelancerGeste(input.aRelancer)
-      : relancesGeste(Math.max(0, input.counts.followups_to_validate - (input.relancesDeDevis ?? 0))),
+    // Nombre absent (lecture de la liste manquée) : pas de geste, plutôt qu'un zéro affirmé.
+    input.counts.lettres_a_relancer === null ? null : aRelancerGeste(input.counts.lettres_a_relancer),
     brouillonsGeste(input.counts.drafts_letters_ready),
     questionsGeste(input.counts.drafts_questions_ready),
     documentsGeste(input.documents, ctx),
@@ -948,8 +953,9 @@ const MIXED_LABELS: Partial<Record<GesteKind, string>> = {
   client: "clients à qui répondre",
   signe: UNIT_LABELS.signeEnvoi[1],
   relu: UNIT_LABELS.relu[1],
-  suivi: UNIT_LABELS.suiviEnvoi[1],
+  suivi: UNIT_LABELS.suiviDevis[1],
   sans_suite: UNIT_LABELS.sansSuite[1],
+  rappel_devis: UNIT_LABELS.rappelDevis[1],
   part_non_envoyee: UNIT_LABELS.part[1],
   devis_pret: UNIT_LABELS.devisPret[1],
   offre_gardee: UNIT_LABELS.offreGardee[1],

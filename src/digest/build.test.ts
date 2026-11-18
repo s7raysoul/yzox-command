@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
-import { DEPUIS_LE_DERNIER_RECAP, depuisDuRecap, digestSubject, sectionCollecteManquee, sectionFinProche, sectionLettresEtOffres, sectionNouveauxAvis } from "./build";
+import { DEPUIS_LE_DERNIER_RECAP, depuisDuRecap, digestSubject, nombreARelancer, sectionCollecteManquee, sectionFinProche, sectionLettresEtOffres, sectionNouveauxAvis } from "./build";
 
 // Le récapitulatif du matin (lot 13) : les nouveaux avis pour le groupe puis par entreprise, notés 4 ou 5 d'abord, les autres
 // comptés (jamais écartés), chaque nombre pris dans les comptes de la base.
@@ -174,5 +174,35 @@ test("« Vos lettres et offres » : le nombre des lettres à relancer, une fois 
   // Pas encore lu (null) : l'ancienne ligne, comme aujourd'hui.
   assert.deepEqual(sectionLettresEtOffres({ drafts: 0, courrier: 0, followUps: 3, devisARelancer: 0, aRelancer: null }, link)?.groups[0].lines, [
     { text: "3 relances de lettres et d'offres à relire", href: "https://exemple.invalid/lettres-et-offres?famille=a_relancer" },
+  ]);
+});
+
+test("lettres à relancer : lues par lettres_et_offres_comptes (toutes les entreprises) ; une lecture manquée rend null, jamais zéro", async () => {
+  const familles = (aRelancer: unknown) => [
+    { famille: "lettres_a_relire", famille_ordre: 1, nombre: 7, devis: 0 },
+    { famille: "est_elle_partie", famille_ordre: 2, nombre: 3, devis: 1 },
+    { famille: "offres_a_preparer", famille_ordre: 3, nombre: 2, devis: 0 },
+    { famille: "lettres_a_imprimer", famille_ordre: 4, nombre: 1, devis: 0 },
+    ...(aRelancer === undefined ? [] : [{ famille: "a_relancer", famille_ordre: 5, nombre: aRelancer, devis: 0 }]),
+  ];
+  const appels: unknown[][] = [];
+  const base = (r: () => Promise<{ data: unknown; error: unknown }>) => ({ rpc: (...a: unknown[]) => (appels.push(a), r()) }) as never;
+  const erreurs = console.error;
+  console.error = () => {};
+  try {
+    assert.equal(await nombreARelancer(base(async () => ({ data: familles(4), error: null }))), 4);
+    assert.deepEqual(appels[0], ["lettres_et_offres_comptes", {}], "toutes les entreprises (p_companies par défaut)");
+    assert.equal(await nombreARelancer(base(async () => ({ data: familles(0), error: null }))), 0, "un vrai zéro lu reste zéro");
+    // Lecture manquée, ligne absente, nombre illisible, appel qui lève : null (le récapitulatif garde la ligne des relances préparées).
+    assert.equal(await nombreARelancer(base(async () => ({ data: null, error: { code: "PGRST202", message: "absente" } }))), null);
+    assert.equal(await nombreARelancer(base(async () => ({ data: familles(undefined), error: null }))), null);
+    assert.equal(await nombreARelancer(base(async () => ({ data: familles(null), error: null }))), null);
+    assert.equal(await nombreARelancer(base(async () => Promise.reject(new Error("réseau coupé")))), null);
+  } finally {
+    console.error = erreurs;
+  }
+  // null : la ligne d'avant, avec son nombre vrai ; un e-mail part, sans affirmer « rien à relancer ».
+  assert.deepEqual(sectionLettresEtOffres({ drafts: 0, courrier: 0, followUps: 2, devisARelancer: 0, aRelancer: null }, link)?.groups[0].lines, [
+    { text: "2 relances de lettres et d'offres à relire", href: "https://exemple.invalid/lettres-et-offres?famille=a_relancer" },
   ]);
 });

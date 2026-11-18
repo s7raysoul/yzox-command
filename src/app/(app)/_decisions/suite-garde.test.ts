@@ -7,7 +7,9 @@ test("après « Garder » : chaque suite réelle a sa phrase, jamais « la lettr
   const textes = suites.map((s) => texteSuiteGarde(s));
   assert.equal(new Set(textes).size, suites.length, "une phrase différente par cas");
   for (const s of ["existe", "deja_ecrit", "echec"] as const) assert.doesNotMatch(texteSuiteGarde(s)!, /se prépare/);
-  for (const s of ["echec", "en_partie"] as const) assert.match(texteSuiteGarde(s)!, /« Préparer la lettre »/, "le geste qui répare est nommé");
+  // Le geste qui répare est dit (réessayer, depuis la page du chantier), sans nommer un bouton qui peut s'appeler « Préparer la
+  // lettre » ou « Réessayer la lettre » selon l'état de la rédaction (G6).
+  for (const s of ["echec", "en_partie"] as const) assert.match(texteSuiteGarde(s)!, /réessayez depuis la page du chantier\.$/, "le geste qui répare est dit");
   for (const s of suites) assert.doesNotMatch(texteSuiteGarde(s)!, /commune/, "plus jamais de lettre commune annoncée");
   assert.equal(texteSuiteGarde(null), null, "avant la réponse : rien d'inventé");
 });

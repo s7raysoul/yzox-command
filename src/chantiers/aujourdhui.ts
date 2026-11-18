@@ -384,8 +384,11 @@ export function phraseDuMatin(d: DonneesPhrase): Phrase[] {
   // ne sont pas dits ici : la ligne sous la date les dit, avec la phrase du développeur (phraseNouveautes, une seule source).
   // En phrase courte, les notes de Nouveau restent dans le bloc Nouveau : seulement « N nouveaux chantiers sont à trier ».
   const enNotes = court ? null : phraseNouveauEnNotes({ ...nombresNouveau(c), matin: 0 });
+  // Phrase courte (contrôle d'ensemble, G2) : « 1235 nouveaux chantiers sont à trier » ne demande aucun geste quand quelque
+  // chose presse déjà ; le nombre de Nouveau est dans son bloc, et « Faire le tour » dit combien sont à décider. Il ne se dit
+  // que s'il est seul.
   if (enNotes) phrases.push(enNotes);
-  else if (c.aTrier > 0) {
+  else if (c.aTrier > 0 && !(court && phrases.length > 0)) {
     const n = c.aTrier;
     phrases.push([
       { texte: `${nombreDebut(n)} nouveau${n > 1 ? "x" : ""} chantier${n > 1 ? "s" : ""}`, fort: true },
@@ -837,6 +840,8 @@ export function rappelEnClair(sorte: string, titre: string, detail: string | nul
       detail: "Elles servent dans vos lettres et vos offres.",
     };
   }
+  // Le rappel d'un devis : la question entière sur une ligne (« … attend depuis un mois : gagné, perdu, ou le laisser ? »).
+  if (sorte === "rappel_devis" && detail) return { titre: `${titre} : ${detail.charAt(0).toLowerCase()}${detail.slice(1)}`, detail: null };
   return { titre, detail };
 }
 

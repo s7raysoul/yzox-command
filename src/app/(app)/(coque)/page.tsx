@@ -4,8 +4,6 @@ import { Building2, Plus } from "lucide-react";
 import type { Metadata } from "next";
 import {
   ajouterJours,
-  detailNouveau,
-  parNoteEnClair,
   donneesPhrase,
   vueHorsLettres,
   listeNoms,
@@ -52,6 +50,7 @@ import { CarteVosDevis } from "./_aujourdhui/vos-devis";
 import { devisDuMatin } from "@/quotes/etat-devis";
 import { lienDuDevis } from "@/quotes/lien-du-devis";
 import { Nouveautes } from "./_aujourdhui/nouveautes";
+import { derniereReussie, instantDeLaRequete, raisonDeLEchec } from "@/today/collecte-vue";
 import { NouveauParEntreprise } from "./chantiers/par-entreprise";
 import { CarteVosLettres } from "./_aujourdhui/vos-lettres";
 import { LettresQuiSePreparent } from "./_aujourdhui/lettres-qui-se-preparent";
@@ -199,14 +198,12 @@ export default async function AujourdhuiPage() {
           href: `/entreprises/${attestations[0].entreprise}#documents`,
         }
       : null;
-  const detail = detailNouveau(c);
-  // Lot 13 : Nouveau dit en notes (« 456 notés 5, 443 notés 4… ») ; sans nombres par note, l'ancien détail.
-  // « 1311 en dessous » seul ne dit rien (N15) : sans aucun noté 3 ou plus, « 1311 notés 2 ou moins ».
-  const enNotes = c.nouveauParNote ? (parNoteEnClair(c.nouveauParNote, c.nouveauSansNote) || "").replace(/^(\d[\d'’ ]*) en dessous$/, "$1 notés 2 ou moins") || null : null;
   // Huit lignes à trier : trois montrées (téléphone et ordinateur), et de quoi combler quand une ligne décidée part.
   const aTrier = vue.aTrier.slice(0, 8);
   const aRendre = c.offresGardeesARendre;
 
+  // L'instant de la requête, lu une fois : la collecte du matin le compare à son heure prévue (src/today/collecte-vue.ts).
+  const instant = instantDeLaRequete();
   // Collecte en retard : la dernière réussie date d'avant hier (plus d'un jour) ; lecture manquée : on dit qu'on ne sait pas.
   const derniere = sante?.lastSuccessAt ? todayZurich(new Date(sante.lastSuccessAt)) : null;
   // Collecte du matin arrêtée : son retard est attendu, la ligne « La collecte automatique est arrêtée » le dit déjà.
@@ -234,18 +231,31 @@ export default async function AujourdhuiPage() {
         {collecteArretee && <CollecteArretee />}
         <div className="xl:grid xl:grid-cols-[minmax(0,1fr)_minmax(380px,460px)] xl:items-start xl:gap-8">
           <div>
-            <PhraseDuMatin jour={jour} phrases={phrases} collecte={collecte} nouveautes={nombres ? <Nouveautes nombres={nombres} /> : null} />
+            <PhraseDuMatin jour={jour} phrases={phrases} collecte={collecte} nouveautes={nombres ? <Nouveautes
+                    nombres={nombres}
+                    reglage={{
+                      active: reglage.active,
+                      derniereReussie: derniereReussie(nombres.derniereCollecte, sante?.lastSuccessAt),
+                      raisonEchec: sante ? raisonDeLEchec([...sante.lastRuns.values()], instant) : null,
+                      changeeLe: reglage.changeeLe ?? null,
+                    }}
+                    maintenant={instant}
+                  /> : null} />
             {/* Lot 6 : « Faire le tour », facultatif, sous la phrase (maquette D) ; le nombre de la base, celui de l'écran du tour. */}
             <BoutonTour nombre={nombreTour ?? { bons: 0, malNotes: 0 }} jour={todayZurich()} choix={choix?.id ?? null} />
             {/* Ordinateur large : ce qui est prêt en raccourcis sous la phrase (place de « Faire le tour » en tête, lot 6). */}
             <div className="hidden xl:block">
               <Raccourcis items={items} prets={prets} enAttente={bloquees} manques={manques} />
             </div>
+            {/* Ordinateur large (contrôle d'ensemble, G9) : sous la phrase, ce qui est à vous (devis, lettres) ; à droite, ce qui
+                ferme (appels d'offres, offres à rendre). La moitié gauche ne reste plus vide sous « Faire le tour ». */}
+            <div className="mt-6 hidden flex-col gap-3.5 xl:flex">
+              <LettresQuiSePreparent dejaLa={(lettres ?? []).flatMap((l) => (l.project_id ? [l.project_id] : []))} />
+              {vosDevis}
+              <CarteVosLettres lignes={lettres} jour={jour} />
+            </div>
           </div>
           <div className="hidden flex-col gap-3.5 xl:flex">
-            <LettresQuiSePreparent dejaLa={(lettres ?? []).flatMap((l) => (l.project_id ? [l.project_id] : []))} />
-            {vosDevis}
-            <CarteVosLettres lignes={lettres} jour={jour} />
             <CarteADecider jour={jour} nombre={c.offresADecider} lignes={vue.aDecider} />
             <CarteARendre jour={jour} nombre={aRendre} lignes={vue.aRendre} noms={noms} />
           </div>
@@ -269,8 +279,9 @@ export default async function AujourdhuiPage() {
               href={(id) => `/chantiers?etape=nouveau&entreprise=${id}`}
               className="px-1"
             />
-            <CarteATrier jour={jour} aTrier={c.aTrier} nouveau={c.etapes.nouveau} aDecider={c.offresADecider} lignes={aTrier} notes={enNotes} />
-            <VosChantiers chiffres={c} detail={detail} />
+            <CarteATrier jour={jour} aTrier={c.aTrier} nouveau={c.etapes.nouveau} aDecider={c.offresADecider} lignes={aTrier} />
+            {/* Les étapes et leurs nombres, sans phrase de plus (« Nouveau 1251 : 16 appels d'offres… » redisait la carte du dessus). */}
+            <VosChantiers chiffres={c} detail={null} />
             <AussiAFaire gestes={gestes} erreur={rappels === null} sansCoordonnees={sansCoordonnees} attestation={attestations === null ? undefined : attestation} />
           </div>
         </div>
@@ -283,7 +294,7 @@ export default async function AujourdhuiPage() {
               nombre: c.etapes.nouveau,
               contenu:
                 c.etapes.nouveau > 0 ? (
-                  <ColonneNouveaux jour={jour} aTrier={c.aTrier} detail={enNotes ?? detailNouveau(c, false)} lignes={aTrier} />
+                  <ColonneNouveaux jour={jour} aTrier={c.aTrier} detail="Les mieux notés d'abord." lignes={aTrier} />
                 ) : undefined,
               vide: VIDE_COLONNE.nouveau,
             },

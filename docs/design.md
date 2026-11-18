@@ -37,6 +37,10 @@ entreprise, Fermé sans décision, Pas encore à trier.
 
 - **`RailEtapes`** (page Chantiers) : cinq boutons, un seul pressé (`aria-pressed`), le nombre lu avec l'étape (« Gardé, 10 »,
   « Contacté, aucun »). Test : `src/kit/kit.test.ts`, « étapes : cinq étapes… ».
+- Sous le rail, **Nouveau** n'a qu'une façon de filtrer par note : « Tout », « 4 et 5 », « 3 et plus », chacune avec le
+  nombre d'avis qu'elle montre (`chantiers/en-tete-nouveau.tsx`). La rangée « par entreprise » n'apparaît qu'à partir de
+  640 px : au téléphone, les pastilles d'entreprise du haut font ce travail (`chantiers/par-entreprise.tsx`). Le premier
+  chantier se voit sans défiler à 390 × 844.
 - **`ProgressionChantier`** (page d'un chantier) : l'étape en cours porte `aria-current="step"` ; signé : tout est fait ;
   arrêté : une croix et le libellé à l'étape atteinte. Test : « avancement : signé = tout fait… ».
 - **`ColonnesEtapes`** (Aujourd'hui sur ordinateur) : une carte par étape ; chaque colonne a une largeur minimale, et la rangée
@@ -50,6 +54,14 @@ Tenus par des tests (`src/garde-fous.test.ts`, `src/kit/kit.test.ts`) :
 - « **Fin d'enquête aujourd'hui** », jamais « Ferme » seul.
 - « **Délai d'offre** », jamais « Remise des offres » ; le passé se dit avec l'échelle du temps, jamais « Dépassé ».
 - « **Plus tard** », « après la fin d'enquête » ; jamais « Offres à rendre », « Reporter les », « après l'enquête ».
+- **Un seul mot par geste**, partout (écrans, panneaux, messages) : « **Écarter** », jamais « Pas pour nous » ; « **Plus
+  tard** », jamais « Revoir à une date », « Plutôt le revoir », « Reportée au » (la décision d'une entreprise se lit « Plus
+  tard, jusqu'au 3 décembre »). Une question fermée du tour garde « Oui… / Non… » (« Non, écarter »), le geste porte le même
+  mot (`src/garde-fous.test.ts`, « un seul mot par geste »).
+- « **Mis de côté** » (rangés d'un coup avec d'autres) n'est pas « Plus tard » (mis à plus tard un par un) : le panneau
+  « Autres listes » dit sous chaque liste ce qu'elle contient (`AUTRES_LISTES`, `src/chantiers/chantiers.ts`).
+- Le panneau **« Écarter »** est le même partout (tour, liste, accueil, page d'un chantier) : les raisons en deux colonnes
+  d'abord, « pour qui » replié derrière « Modifier pour qui », « Plus tard » sous les raisons (`_decisions/mode-tour.test.ts`).
 - Le nom de l'application, **Erigo**, n'est écrit qu'une fois (`src/brand/nom.ts`), recopié seulement par `public/sw.js` ;
   « Yzox » n'apparaît jamais à l'écran ; il ne reste que dans des clés techniques (cookies, clés du navigateur,
   identifiants du calendrier), listées dans `YZOX_PERMIS` (`src/kit/kit.test.ts`).
@@ -108,7 +120,7 @@ v4 et ne charge pas Figtree.
 | `Trou` | mot à compléter dans un texte, surligné tant qu'il manque | le nom lu dit l'état, pas seulement la couleur |
 | `IconeEntreprise` | l'icône du métier, tirée des codes CFC | jamais une couleur d'entreprise (garde-fou v3.5 n° 6) |
 | `Notes` | voir § 3 | — |
-| `Lueur`, `BarreTour`, `MemoireListe` | décor du haut de page ; barre du tour guidé ; liste retrouvée au retour | — |
+| `Lueur`, `BarreTour`, `MemoireListe` | décor du haut de page ; barre du tour guidé ; liste retrouvée au retour | `RetenirDefilement fenetre` : la liste Chantiers retrouve la ligne quittée au retour, même relue entre-temps (test « liste Chantiers : la position… ») |
 
 Pages d'erreur et d'attente en plein écran : en français, dans le style v4 (test « plein écran… »). La page des pièces
 (`/kit`) est introuvable en production.
@@ -129,7 +141,8 @@ Pages d'erreur et d'attente en plein écran : en français, dans le style v4 (te
 
 Les pièces lues par la page du client ne changent pas sans l'accord du patron. Le lieu d'un chantier
 (`src/app/(app)/_lieu/lieu-entete.tsx`) est fait avec le kit v4 : une seule vue aérienne (`src/kit/vue-aerienne.tsx`), le
-contour de la parcelle tracé dessus, et ses mesures en mots ; `_lieu` est dans `CHANTIERS` (`src/kit/kit.test.ts`).
+contour de la parcelle tracé dessus, et sa surface en mots (« 437 m² de terrain » : jamais les côtés du rectangle qui
+l'entoure, qui trompaient sur une parcelle en biais) ; `_lieu` est dans `CHANTIERS` (`src/kit/kit.test.ts`).
 
 ## 7. L'espace du client : figé
 

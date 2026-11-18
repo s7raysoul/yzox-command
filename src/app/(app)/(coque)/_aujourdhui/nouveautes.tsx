@@ -1,6 +1,7 @@
 import { ChevronRight, CloudOff, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { jourMois, jourZurich } from "@/chantiers/aujourdhui";
+import { COLLECTE_REPREND_DEMAIN, etatVuDeLaCollecte, phraseCollecteEnPanne } from "@/today/collecte-vue";
 import { phraseCollecteDuMatin, phraseNouveautes, type NombresDuMatin } from "@/today/nombres-du-matin";
 
 // Sous la date d'Aujourd'hui : la collecte de ce matin et ce qu'elle a apporté, avec les phrases du développeur
@@ -13,8 +14,24 @@ export const LIEN_ARRIVES = "/chantiers?liste=nouveaux_du_matin";
 /** L'état de la collecte de ce matin n'a pas été rendu (ou est inconnu de ce code). */
 export const ETAT_ILLISIBLE = "L'état de la collecte de ce matin n'a pas pu être lu.";
 
-export function Nouveautes({ nombres }: { nombres: NombresDuMatin }) {
-  const etat = nombres.collecte;
+/**
+ * reglage : l'interrupteur des Réglages, la dernière collecte réussie (du matin ou lancée à la main) et la raison d'un échec
+ * de ce matin quand on l'a ; absent, l'état de la base tel quel. Une collecte en marche qui n'a pas tourné à l'heure prévue se
+ * dit « en panne », comme un échec (src/today/collecte-vue.ts).
+ */
+export function Nouveautes({
+  nombres,
+  reglage,
+  maintenant,
+}: {
+  nombres: NombresDuMatin;
+  reglage?: { active: boolean; derniereReussie: string | null; raisonEchec: string | null; changeeLe?: string | null };
+  /** L'instant de la requête (instantDeLaRequete), lu par la page. */
+  maintenant: number;
+}) {
+  const etat = reglage
+    ? etatVuDeLaCollecte(nombres.collecte, { active: reglage.active, derniereReussie: reglage.derniereReussie, maintenant, changeeLe: reglage.changeeLe ?? null })
+    : nombres.collecte;
   if (etat === "arretee") return null;
   if (etat === "faite") {
     const phrase = phraseNouveautes(nombres);
@@ -29,10 +46,20 @@ export function Nouveautes({ nombres }: { nombres: NombresDuMatin }) {
     );
   }
   // État inconnu ou absent : jamais « en cours » (rien ne dit qu'elle tourne) ; on dit qu'il n'a pas pu être lu, avec les Réglages.
-  const phrase = etat === null ? ETAT_ILLISIBLE : phraseCollecteDuMatin(etat);
+  // Remise en marche cet après-midi : dit sobrement (rien n'est en panne), sans la date de la dernière collecte.
+  if (etat === "reprend_demain") return <p className="mt-0.5 text-courant font-semibold text-encre-2">{COLLECTE_REPREND_DEMAIN}</p>;
+  const enPanne = etat === "en_panne";
+  const phrase =
+    etat === null
+      ? ETAT_ILLISIBLE
+      : enPanne
+        ? phraseCollecteEnPanne(reglage?.derniereReussie ?? nombres.derniereCollecte, maintenant)
+        : phraseCollecteDuMatin(etat);
   const derniere = jourMois(jourZurich(nombres.derniereCollecte));
-  const suite = derniere ? ` Dernière collecte : ${derniere}.` : "";
-  if (etat === "en_erreur" || etat === null) {
+  // En panne, la phrase dit déjà depuis quand ; un échec dit sa raison quand on l'a.
+  const raison = etat === "en_erreur" && reglage?.raisonEchec ? ` Cause : ${reglage.raisonEchec.replace(/[.\s]+$/, "")}.` : "";
+  const suite = enPanne ? "" : `${raison}${derniere ? ` Dernière collecte : ${derniere}.` : ""}`;
+  if (etat === "en_erreur" || etat === null || enPanne) {
     // Échec : le lien mène aux Réglages, où la collecte se relance.
     return (
       <Link href="/parametres#collecte" className="-mx-1 mt-0.5 flex min-h-12 items-center gap-2 rounded-tuile px-1 text-courant font-bold text-presse hover:bg-presse-fond">

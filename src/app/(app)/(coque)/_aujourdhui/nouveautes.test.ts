@@ -22,7 +22,7 @@ const n = (plus: Partial<NombresDuMatin>): NombresDuMatin => ({
   finProcheADecider: 3,
   ...plus,
 });
-const rendu = (nombres: NombresDuMatin) => renderToStaticMarkup(createElement(Nouveautes, { nombres }));
+const rendu = (nombres: NombresDuMatin) => renderToStaticMarkup(createElement(Nouveautes, { nombres, maintenant: Date.parse("2026-11-16T09:00:00Z") }));
 
 test("collecte faite : « 37 nouveaux avis ce matin, dont 12 notés 4 ou 5 et 8 pas encore notés. », qui ouvre « Arrivés ce matin »", () => {
   const html = rendu(n({ nouveauxDuMatin: 37, nouveauxDuMatinForts: 12, nouveauxDuMatinSansNote: 8 }));

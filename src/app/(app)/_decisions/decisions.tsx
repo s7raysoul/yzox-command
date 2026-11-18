@@ -113,6 +113,11 @@ type Contexte = {
   /** Lignes à montrer : celles de la lecture, avec les lignes décidées restées à leur place (elles comptent dans le plafond). */
   affichees: (lignes: readonly LigneChantier[], max: number | "toutes", liste: ListeDecidable) => { ligne: LigneChantier; enPlace: EnPlace | null }[];
   garder: (ligne: LigneChantier, index: number, liste: ListeDecidable) => void;
+  /**
+   * « Modifier pour qui » sous « Oui, le garder » (le tour, B1) : le panneau « Garder pour » s'ouvre toujours, avec les
+   * entreprises que « Garder » coche d'office (cochees : notées 4 ou 5, la règle de la page d'un chantier), décochables.
+   */
+  choisirPourQui: (ligne: LigneChantier, index: number, liste: ListeDecidable) => void;
   ecarter: (ligne: LigneChantier, index: number, liste: ListeDecidable) => void;
   /** « Plus tard » directement (la page d'un chantier l'offre à côté d'« Écarter ») ; sans date possible, rien ne s'ouvre. */
   plusTard: (ligne: LigneChantier, index: number, liste: ListeDecidable) => void;
@@ -170,7 +175,7 @@ const RAISONS: { value: TriageReason; label: string; offreSeulement?: boolean }[
   { value: "trop_loin", label: "Trop loin" },
   { value: "pas_notre_metier", label: "Pas notre métier" },
   { value: "deja_attribue", label: "Déjà attribué" },
-  { value: "carnet_plein", label: "Carnet plein" },
+  { value: "carnet_plein", label: "Carnet de commandes plein" },
   { value: "delai_trop_court", label: "Délai trop court", offreSeulement: true },
   { value: "autre", label: "Une autre raison" },
 ];
@@ -494,6 +499,14 @@ export function Decisions({
     [appuiPermis, cochees, garderPour, idEntrepriseChoisie, decidable, modeTour],
   );
 
+  const choisirPourQui = useCallback<Contexte["choisirPourQui"]>(
+    (ligne, index, liste) => {
+      if (!appuiPermis(ligne.cle) || !decidable(ligne)) return;
+      setAChanger({ mode: "garder", ligne, index, liste, coches: cochees(ligne), avant: null });
+    },
+    [appuiPermis, cochees, decidable],
+  );
+
   const ecarter = useCallback<Contexte["ecarter"]>(
     (ligne, index, liste) => {
       if (enPlace.has(ligne.cle) || !decidable(ligne)) return;
@@ -751,7 +764,7 @@ export function Decisions({
       texte: `${nomDe(ligne)} : à revoir ${quand}, ${pourMessage(entrepriseChoisie ?? (ids.length < connues.size ? noms(ids) : null), connues.size)}`,
       ecrire: () => snoozeProject(projectId, choix, ids, optionsGeste(ligne, ids)),
       motsAttendus: ["Plus tard"],
-      geste: `Reporter ${nomDe(ligne)}`,
+      geste: `Plus tard pour ${nomDe(ligne)}`,
     });
   }
 
@@ -782,6 +795,7 @@ export function Decisions({
     () => ({
       affichees,
       garder,
+      choisirPourQui,
       ecarter,
       plusTard: plusTardDirect,
       plusTardPossible,
@@ -800,7 +814,7 @@ export function Decisions({
       lettresQuiSePreparent: preparees,
       annulees,
     }),
-    [affichees, garder, ecarter, plusTardDirect, plusTardPossible, changer, enPlace, reprendre, reprises, noms, nomsLigne, cochees, decidable, idEntrepriseChoisie, erreurs, preparees, annulees],
+    [affichees, garder, choisirPourQui, ecarter, plusTardDirect, plusTardPossible, changer, enPlace, reprendre, reprises, noms, nomsLigne, cochees, decidable, idEntrepriseChoisie, erreurs, preparees, annulees],
   );
 
   // Un panneau « Changer » ouvert ne retient jamais son message plus de dix minutes : passé ce temps, il se ferme, le message
@@ -844,7 +858,7 @@ export function Decisions({
   // chantier suit, sur deux lignes au plus.
   const titreEcarte = l ? titreAffiche(l) : null;
   /** Ce que dit le panneau « Remettre à trier » de sa portée : celle que le serveur a lue pour l'écran (reprise.pour). */
-  const porteeReprise = (r: Reprise) => (r.pour ? ` Pour ${nomComplet(r.pour) ?? "cette entreprise"} seulement : le chantier reste tel quel pour les autres.` : " Pour tout le groupe.");
+  const porteeReprise = (r: Reprise) => (r.pour ? ` Pour ${nomComplet(r.pour) ?? "cette entreprise"} seulement : le chantier reste tel quel pour les autres.` : entreprises.length > 1 ? ` Pour vos ${entreprises.length} entreprises.` : "");
 
   return (
     <Contexte value={valeur}>
@@ -857,10 +871,11 @@ export function Decisions({
       <Panneau
         ouvert={Boolean(aEcarter && aEcarter.vue === "raisons")}
         onFermer={() => setAEcarter(null)}
-        titre={l ? (modeTour ? (l.sorte === "appel_offres" ? "Pas pour nous : pourquoi ?" : `Écarter ${nomDe(l)} : pourquoi ?`) : `Écarter ${nomDe(l)} ?`) : "Écarter ?"}
+        // Le même panneau partout (le tour, la liste, la page d'un chantier) : le geste porte son mot, « Écarter ».
+        titre={l ? `Écarter ${nomDe(l)} : pourquoi ?` : "Écarter : pourquoi ?"}
         intro={
           <>
-            {/* Une seule phrase vraie : pour qui vaut l'écart (l'entreprise choisie seule, sinon tout le groupe). */}
+            {/* Une seule phrase vraie : pour qui vaut l'écart (l'entreprise choisie seule, sinon les cochées). */}
             <span className="block font-semibold text-encre">{pourQuiEcart}</span>
             {/* Le chantier, en texte normal : la portée, en gras, se lit seule d'abord. */}
             {titreEcarte && <span className="mt-0.5 line-clamp-2 block text-encre">{titreEcarte}</span>}
@@ -868,36 +883,35 @@ export function Decisions({
           </>
         }
       >
-        {/* « Toutes » : les entreprises encore à décider, avec leur note, cochées d'avance et décochables (un seul appui sur une
-            raison n'écarte jamais en silence celles notées 4 ou 5). */}
-        {/* Mode tour : les raisons d'abord (un appui) ; « pour qui » replié derrière « Modifier ». */}
-        {!entrepriseChoisie && l && (!modeTour || cochesOuvertes) && <CochesEcart ligne={l} coches={aEcarter?.coches ?? []} libres={entreprisesDuGeste(l, connues, null, "ecarter")} entreprises={entreprises} basculer={(id) => setAEcarter((a) => (a ? { ...a, coches: a.coches.includes(id) ? a.coches.filter((x) => x !== id) : [...a.coches, id] } : a))} />}
-        {!entrepriseChoisie && l && modeTour && !cochesOuvertes && entreprisesDuGeste(l, connues, null, "ecarter").length > 1 && (
+        {/* « Toutes » : « pour qui » replié derrière « Modifier pour qui » (les entreprises encore à décider, avec leur note,
+            cochées d'avance et décochables) ; la phrase en gras dit déjà pour qui, et nomme celle notée 4 ou 5. Partout comme le
+            tour (ergonome, contrôle d'ensemble, G1) : les raisons se voient tout de suite, même à 375 × 667. */}
+        {!entrepriseChoisie && l && cochesOuvertes && <CochesEcart ligne={l} coches={aEcarter?.coches ?? []} libres={entreprisesDuGeste(l, connues, null, "ecarter")} entreprises={entreprises} basculer={(id) => setAEcarter((a) => (a ? { ...a, coches: a.coches.includes(id) ? a.coches.filter((x) => x !== id) : [...a.coches, id] } : a))} />}
+        {!entrepriseChoisie && l && !cochesOuvertes && entreprisesDuGeste(l, connues, null, "ecarter").length > 1 && (
           <button type="button" onClick={() => setCochesOuvertes(true)} className="mb-2 inline-flex min-h-11 items-center px-1.5 text-second font-bold text-action-texte underline underline-offset-4">
             Modifier pour qui
           </button>
         )}
-        {/* Reporter d'abord (la ligne n'a que ✕ et ✓, comme la maquette) : le choix le plus doux est le premier vu. Le tour a son
-            propre lien « Revoir à une date » sous les boutons. */}
-        {plusTardPossibleIci && !modeTour && (
-          <Bouton variante="secondaire" large icone={History} className="mb-3" disabled={(aEcarter?.coches.length ?? 0) === 0} onClick={() => setAEcarter((a) => (a ? { ...a, vue: "plus_tard" } : a))}>
-            Plutôt le revoir plus tard
-          </Bouton>
-        )}
-        <p className="px-1.5 pb-1 text-second font-semibold text-encre-2">{plusTardPossibleIci && !modeTour ? "Ou l'écarter, pour cette raison :" : "Pourquoi l'écarter ?"}</p>
-        {/* Dans le tour, les raisons sur deux colonnes : à 360 × 640, « Carnet plein » et « Une autre raison » demandaient de
-            défiler (ergonome 2, N9). Ailleurs, une colonne. */}
-        <div className={modeTour ? "grid grid-cols-2 gap-2" : "flex flex-col gap-2"}>
+        <p className="px-1.5 pb-1 text-second font-semibold text-encre-2">Pourquoi l&apos;écarter ?</p>
+        {/* Les raisons sur deux colonnes, partout : à 360 × 640, toutes se voient sans défiler (ergonome 2, N9). */}
+        <div className="grid grid-cols-2 gap-2">
           {RAISONS.filter((r) => !r.offreSeulement || l?.sorte === "appel_offres").map((r) => (
-            <Option key={r.value} titre={r.label} className={modeTour ? "px-3 leading-tight" : undefined} disabled={(aEcarter?.coches.length ?? 0) === 0} onClick={() => ecarterPour(r.value)} />
+            <Option key={r.value} titre={r.label} className="px-3 leading-tight" disabled={(aEcarter?.coches.length ?? 0) === 0} onClick={() => ecarterPour(r.value)} />
           ))}
         </div>
+        {/* Le revoir plus tard au lieu de l'écarter : sous les raisons (la ligne d'une liste n'a que ✕ et ✓). Le tour et la page
+            d'un chantier ont leur propre bouton, sous le pouce : il n'est pas répété ici. */}
+        {plusTardPossibleIci && !modeTour && aEcarter?.liste !== "page" && (
+          <Bouton variante="secondaire" large icone={History} className="mt-3" disabled={(aEcarter?.coches.length ?? 0) === 0} onClick={() => setAEcarter((a) => (a ? { ...a, vue: "plus_tard" } : a))}>
+            Plus tard
+          </Bouton>
+        )}
       </Panneau>
 
       <Panneau
         ouvert={Boolean(aEcarter && aEcarter.vue === "plus_tard")}
         onFermer={() => setAEcarter(null)}
-        titre={l ? `Revoir ${nomDe(l)} quand ?` : "Revoir quand ?"}
+        titre={l ? `Plus tard : revoir ${nomDe(l)} quand ?` : "Plus tard : revoir quand ?"}
         intro={`${pourQuiEcart} : il revient dans « À trier » ce jour-là.${avisPartage}`}
       >
         <div className="flex flex-col gap-1">
@@ -994,7 +1008,7 @@ export function Decisions({
 export const CHANGER_MAX_MS = 10 * 60_000;
 
 /** Le mot du geste dans le message d'un geste sans écraser. */
-const MOT_GESTE: Record<Decision, "Gardé" | "Écarté" | "Reporté"> = { garde: "Gardé", ecarte: "Écarté", plus_tard: "Reporté" };
+const MOT_GESTE: Record<Decision, "Gardé" | "Écarté" | "Plus tard"> = { garde: "Gardé", ecarte: "Écarté", plus_tard: "Plus tard" };
 
 /**
  * Le message d'un « Garder », avec ce qui se passe ensuite (M3) : un appel d'offres attend son offre ; une mise à l'enquête

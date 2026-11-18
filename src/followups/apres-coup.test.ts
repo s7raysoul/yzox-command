@@ -4,7 +4,8 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { clientLot } from "@/offers/client-lot-essai";
 import { APRES_COUP, relancePlusAValider } from "./apres-coup";
-import { ecarterUneRelance } from "./ecarter";
+import { ecarterLaRelance } from "./ecarter";
+import { imiterRelanceEcarter } from "./relance-ecarter-essai";
 import { corrigerUneRelance, refusApresCoup } from "./send";
 
 // Une seule règle, côté serveur et côté écran : les refus « après coup » (la relance n'est plus à valider au moment d'écrire)
@@ -24,7 +25,8 @@ test("le serveur rend les refus après coup de APRES_COUP, et l'écran les recon
     assert.deepEqual(r, { error: attendu }, nom);
     assert.equal(relancePlusAValider("error" in r ? r.error : null), true, nom);
   }
-  const ecartee = await ecarterUneRelance(clientLot({ follow_ups: [{ id: "f1", draft_id: null, status: "envoye" }] }) as never, "f1", "2026-11-17");
+  const tables = { follow_ups: [{ id: "f1", draft_id: "d1", quote_id: null, status: "envoye" }], offer_drafts: [{ id: "d1", company_id: "c1" }] };
+  const ecartee = await ecarterLaRelance(clientLot(tables, { rpc: imiterRelanceEcarter(tables) }) as never, "f1");
   assert.deepEqual(ecartee, { error: APRES_COUP.ecarterDejaParti });
   assert.equal(relancePlusAValider(ecartee.error), true);
   assert.equal(await refusApresCoup(clientLot({ follow_ups: [{ id: "f1", status: "envoye" }] }) as never, "f1", APRES_COUP.dejaNoteePartie), APRES_COUP.dejaNoteePartie);
@@ -50,7 +52,7 @@ test("aucune de ces phrases n'est recopiée ailleurs : le serveur et l'écran li
   }
   // Le serveur s'en sert, l'écran aussi.
   assert.match(lire("./send.ts"), /import \{ APRES_COUP \} from "\.\/apres-coup";/);
-  assert.match(lire("./ecarter.ts"), /APRES_COUP\.ecarterDejaParti/);
+  assert.match(lire("./ecarter.ts"), /relancePlusAValider\(message\)/);
   assert.match(lire("../app/(app)/(plein-ecran)/chantiers/devis/[quoteId]/envoi.tsx"), /import \{ suiteDuRefus \} from "@\/followups\/apres-coup";/);
   // La relance d'une lettre ou d'une offre aussi.
   assert.match(lire("../app/(app)/(plein-ecran)/chantiers/[id]/relance-gestes.ts"), /import \{ relancePlusAValider, sansRechargez \} from "@\/followups\/apres-coup";/);
@@ -70,4 +72,23 @@ test("la réservation refusée dite à l'écran : une phrase qui ne se contredit
   // La relance d'une lettre ou d'une offre dit la même phrase (messageApres passe par sansRechargez).
   const { messageApres } = await import("../app/(app)/(plein-ecran)/chantiers/[id]/relance-gestes");
   assert.deepEqual(messageApres({ error: APRES_COUP.reservationRefusee }, "x"), { texte: RESERVATION_REFUSEE_A_L_ECRAN, erreur: true });
+});
+
+test("une seule source pour les refus de « Ne pas relancer » : la migration (relance_ecarter), son test SQL et APRES_COUP disent les mêmes phrases", () => {
+  const lire = (chemin: string) => readFileSync(fileURLToPath(new URL(chemin, import.meta.url)), "utf8");
+  const migration = lire("../../supabase/migrations/20261117550000_devis_rappel_un_mois.sql");
+  const corpsDe = (nom: string) => {
+    const debut = migration.indexOf(`create function public.${nom}(`);
+    assert.ok(debut >= 0, nom);
+    return migration.slice(debut, migration.indexOf("$$;", debut));
+  };
+  const phrasesDe = (corps: string) => new Set([...corps.matchAll(/public\.refuser\('\w{5}', '((?:[^']|'')+)', \d{3}\)/g)].map((m) => m[1].replace(/''/g, "'")));
+  // relance_ecarter refuse avec ces quatre phrases, et seulement elles ; le garde de reprise, avec celle de l'écartée.
+  assert.deepEqual([...phrasesDe(corpsDe("relance_ecarter"))].sort(), [APRES_COUP.introuvable, APRES_COUP.ecarterDejaParti, APRES_COUP.ecartee, APRES_COUP.changee].sort());
+  assert.deepEqual([...phrasesDe(corpsDe("follow_ups_reprise_garde"))], [APRES_COUP.ecartee]);
+  // Le test SQL de la base affirme les mêmes phrases (écrites avec l'apostrophe doublée du SQL).
+  const sql = lire("../../supabase/tests/relance_ecarter.sql");
+  for (const phrase of [APRES_COUP.introuvable, APRES_COUP.ecarterDejaParti, APRES_COUP.ecartee]) assert.ok(sql.includes(phrase.replace(/'/g, "''")), `relance_ecarter.sql : « ${phrase} »`);
+  // Et l'écran les reconnaît toutes.
+  for (const phrase of phrasesDe(corpsDe("relance_ecarter"))) assert.equal(relancePlusAValider(phrase), true, phrase);
 });

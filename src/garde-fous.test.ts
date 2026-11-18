@@ -45,6 +45,17 @@ test("§ 14.1 n° 1 : « Garder » partout, ni « On y va » ni « On répond »
   assert.deepEqual(grep(files(["src/app", "src/components"], tsx), /On[ ]y va|On[ ]répond/, (line) => /^\s*(\/\/|\/?\*|\{\/\*)/.test(line)), []);
 });
 
+// Contrôle d'ensemble (G4, 18.11.2026) : un seul mot par geste, dans les écrans, les panneaux et les messages. « Écarter »
+// (jamais « Pas pour nous ») ; « Plus tard » (jamais « Revoir à une date », « Plutôt le revoir », « Reportée au »).
+test("un seul mot par geste : « Écarter » et « Plus tard », hors commentaire", { skip }, () => {
+  assert.deepEqual(
+    grep(files(["src/app", "src/chantiers", "src/kit"], (path) => tsOrTsx(path) && notTest(path)), /Pas[ ]pour nous|Revoir[ ]à une date|Plutôt[ ]le revoir|Report[é]e au/, (line) =>
+      /^\s*(\/\/|\/?\*|\{\/\*)/.test(line),
+    ),
+    [],
+  );
+});
+
 test("§ 14.1 n° 2 : « Fin d'enquête aujourd'hui », jamais « Ferme » seul", { skip }, () => {
   assert.deepEqual(grep(files(["src"]), /Ferme[ ]aujourd'hui|Ferme[ ]demain|"Ferm[e]"/), []);
 });
@@ -203,8 +214,9 @@ test("v3.5 n° 4 : les fonctions du plan du jour sont appelées avec p_company",
   const rpc = /rpc\("day_(count[s]|gesture[s]|stake[s])"/;
   assert.deepEqual(
     grep(files(["src"]), rpc).map((line) => line.split(":")[0]),
-    // computeDayPlan (trois) et computeRappels (day_gestures, écran Aujourd'hui) : tous dans plan.ts, tous avec p_company.
-    ["src/today/plan.ts", "src/today/plan.ts", "src/today/plan.ts", "src/today/plan.ts"],
+    // computeDayPlan (trois), computeRappels (day_gestures, écran Aujourd'hui) et rappelDuDevis (day_gestures, page du devis,
+    // 20261117550000) : tous dans plan.ts, tous avec p_company.
+    ["src/today/plan.ts", "src/today/plan.ts", "src/today/plan.ts", "src/today/plan.ts", "src/today/plan.ts"],
   );
   // Sans p_company, l'accueil et les pastilles compteraient toutes les entreprises sous le sceau de l'une d'elles.
   const plan = read("src/today/plan.ts");

@@ -3,7 +3,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { revalidatePath } from "next/cache";
 import { addDays } from "@/documents/status";
-import { startJob } from "@/jobs/run";
+import { retirerRedactionsEnFile, startJob } from "@/jobs/run";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { requireUser } from "@/lib/auth";
 import type { Database } from "@/lib/database.types";
 import { clockLabel, todayZurich, zurichNowTime } from "@/lib/format";
@@ -462,6 +463,9 @@ async function defaireLettresDuGeste(
     supabase.from("offer_drafts").select("id, company_id, kind, status, sent_at, send_error, created_at, updated_at").eq("project_id", projectId).in("company_id", ids),
     lettresNeesDeGarder(supabase, projectId, ids, debut),
   ]);
+  // Les rédactions de ce « Garder » qui attendent encore (DELAI_AVANT_REDACTION_MS) : retirées, jamais rédigées ni payées.
+  // Les entreprises restées cochées (« Changer ») gardent la leur.
+  await retirerRedactionsEnFile(createAdminClient(), projectId, ids.filter((id) => !(options.garderPour ?? []).includes(id)), debut);
   const { aSupprimer, aRemettreDeCote } = lettresDuGarder(data ?? [], gardees, { ...options, issues });
   for (const d of aSupprimer) {
     await supabase.from("offer_drafts").delete().eq("id", d.id).eq("updated_at", d.updated_at).is("sent_at", null).is("send_error", null).in("status", ["brouillon", "pret"]);

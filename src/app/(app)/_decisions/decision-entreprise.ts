@@ -44,7 +44,10 @@ export function sansDecision(ligne: LigneDecidee, ids: readonly string[]): strin
   return ids.filter((id) => !decisionPour(ligne, id));
 }
 
-/** « Gardée », « Écartée le 12 novembre », « Reportée au 3 décembre », « Reportée au permis ». */
+/**
+ * « Gardée », « Écartée le 12 novembre », « Plus tard, jusqu'au 3 décembre », « Plus tard, jusqu'au permis » : le mot du geste
+ * (« Plus tard »), le même partout (contrôle d'ensemble, G4).
+ */
 export function texteDecision(d: DecisionEntreprise): string {
   const le = jourMois(jourZurich(d.decideLe));
   switch (d.decision) {
@@ -53,8 +56,8 @@ export function texteDecision(d: DecisionEntreprise): string {
     case "ecarter":
       return le ? `Écartée le ${le}` : "Écartée";
     case "plus_tard":
-      if (d.auPermis) return "Reportée au permis";
-      return d.jusquAu && jourMois(d.jusquAu) ? `Reportée au ${jourMois(d.jusquAu)}` : "Reportée";
+      if (d.auPermis) return "Plus tard, jusqu'au permis";
+      return d.jusquAu && jourMois(d.jusquAu) ? `Plus tard, jusqu'au ${jourMois(d.jusquAu)}` : "Plus tard";
   }
 }
 
@@ -122,4 +125,12 @@ export function deciseesEnClair(ligne: Pick<LigneChantier, "entreprisesChantier"
     return d ? [`${n.nomCourt} : ${mot[d.decision]}`] : [];
   });
   return parties.length > 0 ? parties.join(" · ") : null;
+}
+
+/**
+ * Le chantier est-il gardé pour au moins une entreprise ? Alors la recherche de qui contacter a déjà eu lieu (elle se fait au
+ * premier « Garder ») : même vu par une entreprise qui l'a écarté, la page ne promet plus de chercher « quand vous le garderez ».
+ */
+export function gardePourAuMoinsUne(lignes: readonly { decision: string }[] | null | undefined): boolean {
+  return (lignes ?? []).some((l) => l.decision === "garder");
 }

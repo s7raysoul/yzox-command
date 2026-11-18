@@ -23,7 +23,7 @@ function faux(tables: { offer_drafts: Record<string, unknown>[]; project_company
           maybeSingle: async () => ({ data: { id: JOB, type: "draft", status: "queued", payload: { projectId: P, companyId: C, nouveau: true }, created_by: null }, error: null }),
           then: (resoudre: (v: unknown) => void) => {
             if (valeurs) ecritures.push(valeurs);
-            resoudre({ error: null });
+            resoudre({ data: valeurs ? [{ id: JOB }] : null, error: null });
           },
         };
         return r;

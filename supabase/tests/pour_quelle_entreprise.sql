@@ -76,20 +76,20 @@ declare
   x record;
   autre uuid := gen_random_uuid();
 begin
-  assert (select count(*) from jsonb_object_keys(c)) = 42 and not c ? 'toutes', 'sans entreprise : les 42 clés de v3.4, sans toutes';
+  assert (select count(*) from jsonb_object_keys(c)) = 44 and not c ? 'toutes', 'sans entreprise : les 44 clés (v3.4, lettres_a_relancer, g_rappel_devis), sans toutes';
   assert public.day_counts(p_today => t) = c, 'notation nommée de PostgREST';
   assert public.day_counts(t, null) = c, 'p_company nul : toutes les entreprises';
   for x in select id, name from public.companies order by name loop
     cx := public.day_counts(t, x.id);
-    assert (select count(*) from jsonb_object_keys(cx)) = 43, format('%s : 43 clés', x.name);
+    assert (select count(*) from jsonb_object_keys(cx)) = 45, format('%s : 45 clés', x.name);
     assert cx -> 'toutes' = c, format('%s : toutes = day_counts(t)', x.name);
     assert (select array_agg(k order by k) from jsonb_object_keys(cx - 'toutes') k) = (select array_agg(k order by k) from jsonb_object_keys(c) k),
-      format('%s : les mêmes 42 clés', x.name);
+      format('%s : les mêmes 44 clés', x.name);
   end loop;
 
   -- Un identifiant qui n'est pas une entreprise : la portée vaut 0 partout, toutes reste juste.
   cx := public.day_counts(t, autre);
-  assert (select count(*) from jsonb_object_keys(cx)) = 43 and cx -> 'toutes' = c, 'identifiant inconnu : 43 clés, toutes égal';
+  assert (select count(*) from jsonb_object_keys(cx)) = 45 and cx -> 'toutes' = c, 'identifiant inconnu : 45 clés, toutes égal';
   assert not exists (select 1 from jsonb_each(cx - 'toutes') e where e.value <> '0'::jsonb), format('identifiant inconnu : tout à 0 (%s)', cx - 'toutes');
   assert public.day_stakes(t, autre) = '{"to_sign": {"amount": 0, "count": 0, "quote_id": null}, "read_week": {"amount": 0, "count": 0, "quote_id": null},
     "won_month": {"amount": 0, "count": 0}, "handed": {"count": 0, "quote_id": null}}'::jsonb, format('day_stakes inconnu : %s', public.day_stakes(t, autre));
@@ -121,8 +121,8 @@ declare
   -- Objets d'une seule entreprise (cahier v3.5, § 2.4, conséquence 3).
   sommes text[] := array['drafts_sendable', 'drafts_blocked', 'drafts_letters_ready', 'drafts_questions_ready', 'drafts_holes',
     'drafts_with_holes', 'profile_holes', 'profile_holes_drafts', 'documents_expiring', 'done_quotes_sent', 'g_client', 'g_relu',
-    'g_sans_suite', 'g_part_non_envoyee', 'g_devis_pret', 'companies_active', 'companies_incomplete', 'companies_sheet_incomplete'];
-  sortes text[] := array['client', 'signe', 'relu', 'suivi', 'sans_suite', 'part_non_envoyee', 'devis_pret', 'offre_gardee'];
+    'g_sans_suite', 'g_rappel_devis', 'g_part_non_envoyee', 'g_devis_pret', 'companies_active', 'companies_incomplete', 'companies_sheet_incomplete'];
+  sortes text[] := array['client', 'signe', 'relu', 'suivi', 'sans_suite', 'rappel_devis', 'part_non_envoyee', 'devis_pret', 'offre_gardee'];
 begin
   select jsonb_object_agg(co.id, public.day_counts(t, co.id)) into par from public.companies co;
 
@@ -456,19 +456,33 @@ declare
 begin
   perform pg_temp.releve('10');
   got := pg_temp.ecarts('9', '10');
-  assert got = '{"toutes": {"g_suivi": 1}, "E": {"g_suivi": 1}, "F": {"g_suivi": 1}, "MS": {}}'::jsonb, format('n° 10 : écarts %s', got);
-  assert (select count(*) from public.day_gestures(t, 'e5a35000-0000-4000-8000-000000000001') g
-          where g.id = 'e5a35000-0000-4000-8000-000000000310' and g.kind = 'suivi' and g.ref = 'envoi') = 1, 'n° 10 : une ligne suivi pour E';
-  assert (select count(*) from public.day_gestures(t, 'e5a35000-0000-4000-8000-000000000002') g
-          where g.id = 'e5a35000-0000-4000-8000-000000000310' and g.kind = 'suivi' and g.ref = 'envoi') = 1, 'n° 10 : une ligne suivi pour F';
-  assert (select count(*) from public.day_gestures(t) g where g.id = 'e5a35000-0000-4000-8000-000000000310') = 1, 'n° 10 : une seule ligne pour toutes';
-  assert (select g.company_ids = '{e5a35000-0000-4000-8000-000000000001,e5a35000-0000-4000-8000-000000000002}'
-            and g.company_id = 'e5a35000-0000-4000-8000-000000000002' and g.due_on = t - 1
-          from public.day_gestures(t) g where g.id = 'e5a35000-0000-4000-8000-000000000310'), 'n° 10 : company_ids = {E, F}, entreprise signataire F';
-  assert not exists (select 1 from public.day_gestures(t, 'c51ac66c-0f8a-44ec-8bf7-7813f5e5d631') g where g.id = 'e5a35000-0000-4000-8000-000000000310'),
-    'n° 10 : absente pour MS';
+  -- 20261117550000 : plus de « suivi » pour une lettre (un sujet, un seul compte) : la relance de l'envoi commun est dans la
+  -- famille « à relancer », chez la lettre signataire (F) et dans « toutes » (day_counts.lettres_a_relancer, plus bas avec
+  -- une session : ce relevé sans session n'en compte rien).
+  assert got = '{"toutes": {}, "E": {}, "F": {}, "MS": {}}'::jsonb, format('n° 10 : écarts %s', got);
+  assert not exists (select 1 from public.day_gestures(t) g where g.id = 'e5a35000-0000-4000-8000-000000000310'), 'n° 10 : plus de suivi';
 end;
 $$;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"e5a35000-0000-4000-8000-00000000a001","role":"authenticated"}', true) \g /dev/null
+do $$
+declare
+  t date := (now() at time zone 'Europe/Zurich')::date;
+begin
+  assert exists (select 1 from public.lettres_et_offres(array['e5a35000-0000-4000-8000-000000000002'::uuid]) l
+                 where l.draft_id = 'e5a35000-0000-4000-8000-000000000310' and l.famille = 'a_relancer'), 'n° 10 : « à relancer » chez F';
+  assert exists (select 1 from public.lettres_et_offres(null) l where l.draft_id = 'e5a35000-0000-4000-8000-000000000310' and l.famille = 'a_relancer'),
+    'n° 10 : « à relancer » dans toutes';
+  assert not exists (select 1 from public.lettres_et_offres(array['e5a35000-0000-4000-8000-000000000001'::uuid]) l
+                     where l.draft_id = 'e5a35000-0000-4000-8000-000000000310'), 'n° 10 : pas chez E (la lettre est celle de F)';
+  assert (public.day_counts(t, 'e5a35000-0000-4000-8000-000000000002') ->> 'lettres_a_relancer')::int
+       = (select count(*) from public.lettres_et_offres(array['e5a35000-0000-4000-8000-000000000002'::uuid]) l where l.famille = 'a_relancer'),
+    'n° 10 : day_counts de F = sa famille';
+end;
+$$;
+reset role;
+-- La suite relève sans session, comme avant ce bloc.
+select set_config('request.jwt.claims', '', true) \g /dev/null
 
 -- =====================================================================================================================
 -- 11. Relances : de cet envoi (E, F et toutes), puis d'un devis de E (E seule).
@@ -706,7 +720,7 @@ begin
     format('n° 18 : E active, %s', actif - 'toutes');
   update public.companies set is_active = false where id = 'e5a35000-0000-4000-8000-000000000001';
   inactif := public.day_counts(t, 'e5a35000-0000-4000-8000-000000000001');
-  assert (select count(*) from jsonb_object_keys(inactif)) = 43 and inactif -> 'toutes' = public.day_counts(t), 'n° 18 : 43 clés, toutes égal';
+  assert (select count(*) from jsonb_object_keys(inactif)) = 45 and inactif -> 'toutes' = public.day_counts(t), 'n° 18 : 45 clés, toutes égal';
   for k in select jsonb_object_keys(actif - 'toutes') loop
     if k like 'triage\_%' or k like 'companies\_%' then
       assert inactif ->> k = '0', format('n° 18 : inactive, %s = %s', k, inactif -> k);
@@ -717,7 +731,9 @@ begin
   assert (inactif ->> 'drafts_blocked')::int = 1 and (inactif ->> 'documents_expiring')::int = 1 and (inactif ->> 'followups_to_validate')::int = 2
      -- 20261117440000 : « Signé » de E = 2 (son devis et son envoi gagné du n° 13, que le devis de F ne masque plus) : le nombre
      -- de ses gains du mois (won_month, 2).
-     and (inactif ->> 'g_signe')::int = 2 and (inactif ->> 'g_suivi')::int = 1 and (inactif ->> 'contacts_ready_clean')::int = 1,
+     -- 20261117550000 : g_suivi = 0, la relance de l'envoi commun (n° 10) n'est plus un « suivi » : elle est dans « à relancer »
+     -- chez sa lettre signataire, F.
+     and (inactif ->> 'g_signe')::int = 2 and (inactif ->> 'g_suivi')::int = 0 and (inactif ->> 'contacts_ready_clean')::int = 1,
     format('n° 18 : inactive, brouillons, devis, documents, relances et messages communs gardés : %s', inactif - 'toutes');
   assert public.day_stakes(t, 'e5a35000-0000-4000-8000-000000000001') = enjeux, 'n° 18 : inactive, enjeux gardés';
   update public.companies set is_active = true where id = 'e5a35000-0000-4000-8000-000000000001';
@@ -740,6 +756,11 @@ from t_ctx c
 cross join (values (null::uuid), ('e5a35000-0000-4000-8000-000000000001'::uuid), ('e5a35000-0000-4000-8000-000000000002'::uuid),
   ('c51ac66c-0f8a-44ec-8bf7-7813f5e5d631'::uuid)) as p (id);
 grant select on t_ctx, t_super to authenticated;
+-- 20261117530000 : lettres_a_relancer se lit avec une session (l'équipe ou la clé de service) : 0 sans session, ce qui est
+-- voulu. La comparaison sans session / sous la RLS du membre la laisse de côté ; elle est vérifiée à part, contre les comptes.
+create function pg_temp.sans_lar(j jsonb) returns jsonb language sql immutable as $f$
+  select (j - 'lettres_a_relancer') || case when j ? 'toutes' then jsonb_build_object('toutes', (j -> 'toutes') - 'lettres_a_relancer') else '{}'::jsonb end
+$f$;
 
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"e5a35000-0000-4000-8000-00000000a001","role":"authenticated"}', true) is not null as "membre";
@@ -752,7 +773,10 @@ declare
 begin
   for r in select * from t_super loop
     x := nullif(r.portee, 'toutes')::uuid;
-    assert public.day_counts(t, x) = r.dc, format('n° 19 : day_counts(%s) sous la RLS du membre', r.portee);
+    assert pg_temp.sans_lar(public.day_counts(t, x)) = pg_temp.sans_lar(r.dc), format('n° 19 : day_counts(%s) sous la RLS du membre', r.portee);
+    assert (public.day_counts(t, x) ->> 'lettres_a_relancer')::integer
+         = (select k.nombre from public.lettres_et_offres_comptes(case when x is null then null else array[x] end) k where k.famille = 'a_relancer'),
+      format('n° 19 : lettres_a_relancer(%s) = la famille « à relancer »', r.portee);
     assert public.day_stakes(t, x) = r.ds, format('n° 19 : day_stakes(%s) sous la RLS du membre', r.portee);
     assert (select coalesce(jsonb_agg(to_jsonb(g) order by g.kind, g.ref, g.id), '[]') from public.day_gestures(t, x) g) = r.dg,
       format('n° 19 : day_gestures(%s) sous la RLS du membre', r.portee);
@@ -773,9 +797,9 @@ declare
   c jsonb := public.day_counts(t);
   cm jsonb := public.day_counts(t, 'c51ac66c-0f8a-44ec-8bf7-7813f5e5d631');
 begin
-  assert (select count(*) from jsonb_object_keys(c)) = 42 and not exists (select 1 from jsonb_each(c) e where e.value <> '0'::jsonb),
+  assert (select count(*) from jsonb_object_keys(c)) = 44 and not exists (select 1 from jsonb_each(c) e where e.value <> '0'::jsonb),
     format('n° 20 : non membre, day_counts(t) : %s', c);
-  assert (select count(*) from jsonb_object_keys(cm)) = 43
+  assert (select count(*) from jsonb_object_keys(cm)) = 45
      and not exists (select 1 from jsonb_each(cm - 'toutes') e where e.value <> '0'::jsonb)
      and not exists (select 1 from jsonb_each(cm -> 'toutes') e where e.value <> '0'::jsonb),
     format('n° 20 : non membre, day_counts(t, MS) : %s', cm);

@@ -30,6 +30,8 @@ import { preparerRelance } from "@/quotes/relance";
 import { redonnerLien } from "@/quotes/redonner-lien";
 import { abandonnerReponse, adresseDeLaReponse, confirmerReponse, envoyerReponse, marquerTraitee, preparerReponse, renvoyerReponse, rouvrirQuestion } from "@/quotes/reponses";
 import { lienDuDevis } from "@/quotes/lien-du-devis";
+import { annulerLeLaisser, laisserLeDevis, poserLaRelanceDuDevis } from "@/quotes/rappel";
+import { longDate, todayZurich } from "@/lib/format";
 import { retirerPlansRates } from "@/quotes/plans-rates";
 import { resolveQuoteSite } from "@/quotes/site";
 import { creerDevisVide, type DevisVide } from "@/quotes/vide";
@@ -472,11 +474,15 @@ export async function annulerLAbandonDuDevis(quoteId: string, avant: AvantAbando
  * À valider ; l'envoi reste le geste validé de sendFollowUp (réservation, refus des crochets). Une relance déjà à valider
  * pour ce devis est rendue telle quelle.
  */
-export async function preparerLaRelance(quoteId: string): Promise<ResultatDevis & { followUpId?: string; telephone?: string }> {
+export async function preparerLaRelance(quoteId: string): Promise<ResultatDevis & { followUpId?: string; telephone?: string; relire?: boolean }> {
   const { supabase } = await requireUser();
   const r = await preparerRelance(supabase, String(quoteId));
-  // Sans e-mail : `telephone` (s'il est connu), pour que l'écran propose « L'appeler ».
-  if ("error" in r) return { error: r.error, telephone: r.telephone };
+  // Sans e-mail : `telephone` (s'il est connu), pour que l'écran propose « L'appeler ». Un refus « après coup » de la base :
+  // `relire`, l'écran dit sa phrase et se relit.
+  if ("error" in r) {
+    if (r.relire) rafraichir(String(quoteId));
+    return { error: r.error, telephone: r.telephone, relire: r.relire };
+  }
   rafraichir(String(quoteId));
   // La relance préparée attend dans « Vos lettres et offres » (À relancer).
   revalidatePath("/lettres-et-offres");
@@ -668,4 +674,36 @@ export async function noterLeSuivi(quoteId: string, input: { note?: string | nul
   if ("error" in r) return { error: r.error };
   rafraichir(String(quoteId));
   return { message: "Suivi enregistré." };
+}
+
+// ——— Le rappel d'un devis, un mois après « Ne pas relancer » (20261117550000) ———
+
+/** Le refus d'un geste du rappel ; relire : la page se relit d'elle-même (la base a dit « rechargez la page »). */
+export type ResultatRappel = ResultatDevis & { relire?: boolean };
+
+/** « Le laisser » : le devis ne sera plus rappelé ; laisseLe, à rendre à annulerLeLaisserDuDevis pour « Annuler ». */
+export async function laisserLeDevisRappele(quoteId: string, companyId: string): Promise<ResultatRappel & { laisseLe?: string }> {
+  const { supabase } = await requireUser();
+  const r = await laisserLeDevis(supabase, String(quoteId), String(companyId));
+  if ("error" in r) return { error: r.error, relire: r.relire };
+  rafraichir(String(quoteId));
+  return { laisseLe: r.laisseLe };
+}
+
+/** « Annuler » de « Le laisser » : le rappel revient. */
+export async function annulerLeLaisserDuDevis(quoteId: string, companyId: string, laisseLe: string): Promise<ResultatRappel> {
+  const { supabase } = await requireUser();
+  const r = await annulerLeLaisser(supabase, String(quoteId), String(companyId), String(laisseLe));
+  if ("error" in r) return { error: r.error, relire: r.relire };
+  rafraichir(String(quoteId));
+  return { message: "Le rappel revient." };
+}
+
+/** « Poser une date » : la date de relance du devis ; la tâche du matin reprendra la relance ce jour-là. */
+export async function poserLaRelanceDuDevisRappele(quoteId: string, jour: string): Promise<ResultatRappel> {
+  const { supabase } = await requireUser();
+  const r = await poserLaRelanceDuDevis(supabase, String(quoteId), jour, todayZurich());
+  if ("error" in r) return { error: r.error, relire: r.relire };
+  rafraichir(String(quoteId));
+  return { message: `Relance prévue le ${longDate(r.date)}.` };
 }

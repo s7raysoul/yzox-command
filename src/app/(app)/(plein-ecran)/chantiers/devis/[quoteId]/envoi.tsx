@@ -6,6 +6,7 @@ import { useEffect, useId, useState, useTransition } from "react";
 import { remettreLeDevisEnCours, abandonnerLEnvoi, abandonnerUnDevisEnvoye, redonnerLeLien, confirmerLaReponse, renvoyerLaReponse, abandonnerLaReponse, lireLAdresseDeLaReponse, marquerQuestionTraitee, rouvrirLaQuestion, preparerLaReponse, repondreAuClient, annulerLAbandonDuDevis, confirmerLEnvoi, donnerLePrix, faireUneOption, renvoyerLeDevis, retirerLePoste } from "@/app/(app)/_devis/actions";
 import { markQuoteSentAction, sendQuoteAction, shareQuoteAction } from "@/app/(app)/_devis/devis-actions";
 import { confirmFollowUpAction, ignoreFollowUp, markFollowUpSent, resendFollowUpAction, saveFollowUp, sendFollowUpAction } from "@/app/(app)/_lettres/relance-actions";
+import { PAS_DE_RELANCE } from "@/followups/pas-de-relance";
 import { noterOuverture, oublierOuverture } from "./relance-retour";
 import { phraseRelanceRetiree } from "./relance-vue";
 import { suiteDuRefus } from "@/followups/apres-coup";
@@ -607,11 +608,14 @@ export function CarteChezLeClient({
   telephone,
   onRedonnerLien,
   onSignePapier,
+  rappel,
 }: {
   devis: DevisServeur;
   envoi: EnvoiServeur;
   email: string;
   telephone: string;
+  /** Le rappel d'un mois après « Ne pas relancer », ou « laissé » (rappel-devis.tsx) : sous la relance prévue. */
+  rappel?: React.ReactNode;
   /** « Redonner le lien au client » (devis parti par e-mail ou par un lien). */
   onRedonnerLien: () => void;
   /** « Il l'a déjà signé sur le papier » (remis en main propre, pas encore signé). */
@@ -649,10 +653,15 @@ export function CarteChezLeClient({
         {devis.nextActionOn && !devis.acceptedAt && devis.outcome !== "perdu" && devis.etat !== "signe" && (
           <li className="flex items-start gap-3">
             <Repeat aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2 text-encre-2" />
-            <span>Relance prévue le {longDate(devis.nextActionOn)}{envoi.relance ? " : elle est prête à relire" : ""}</span>
+            <span>
+              Relance prévue le {longDate(devis.nextActionOn)}
+              {devis.relanceAvancee ? ", avancée parce qu'il l'a ouvert" : ""}
+              {envoi.relance ? " : elle est prête à relire" : ""}
+            </span>
           </li>
         )}
       </ol>
+      {rappel}
       {devis.sentChannel === "main_propre" && !devis.acceptedAt && devis.outcome !== "perdu" && devis.outcome !== "gagne" && !envoi.enSuspens && (
         <div className="px-[18px] pb-3">
           <Bouton variante="secondaire" taille="compacte" icone={PenLine} onClick={onSignePapier}>
@@ -870,7 +879,7 @@ export function PanneauRelance({
             .catch(() => setErreur("Copie impossible : sélectionnez le texte de la relance pour le copier."));
         }}
         onPartie={() => geste(() => markFollowUpSent(relance.id), "Relance notée partie.")}
-        onEcarter={() => geste(() => ignoreFollowUp(relance.id), "Pas de relance : elle est écartée.", "Pas de réseau : rien n'a changé. Réessayez.")}
+        onEcarter={() => geste(() => ignoreFollowUp(relance.id), PAS_DE_RELANCE, "Pas de réseau : rien n'a changé. Réessayez.")}
         onConfirmerPartie={() => geste(() => confirmFollowUpAction(relance.id), "Relance notée partie.")}
         onRenvoyer={() => geste(() => resendFollowUpAction(relance.id), "Relance renvoyée.", SANS_RESEAU_ENVOI)}
       />

@@ -5,6 +5,7 @@ import { alertTeam } from "@/push/send";
 import { adresseDuDevis, quoteByToken, usableQuote } from "./accept";
 import { devisPermisIci } from "./adresse-des-devis";
 import { lienDuDevis } from "./lien-du-devis";
+import { avancerLaRelanceConsultee } from "./relance-consultee";
 
 // Signaux d'intérêt du client sur un devis envoyé (consultations de l'espace client, téléchargements du PDF) et jeton du
 // lien gardé chiffré pour les relances. Écrits avec la clé de service à partir du jeton seulement. Serveur seulement.
@@ -45,6 +46,9 @@ export async function recordQuoteSignal(token: string, kind: "page" | "pdf") {
       .rpc("record_quote_signal", { p_quote_id: found.quote.id, p_kind: kind, p_alertable: !found.accepted })
       .maybeSingle();
     if (error) throw new Error(error.message);
+    // Consulté : la relance de l'envoi avance à quatre jours après lui (src/quotes/relance-consultee.ts). Un échec ne change
+    // rien pour le client ni pour l'alerte.
+    if (kind === "page") await avancerLaRelanceConsultee(admin, found.quote.id).catch((e) => console.error("Relance du devis consulté non avancée", e));
     if (!data?.alert) return;
     const client = found.quote.client_name?.trim() || "Le client";
     await alertTeam(admin, {

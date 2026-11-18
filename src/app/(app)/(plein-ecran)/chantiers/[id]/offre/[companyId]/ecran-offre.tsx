@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ChevronDown, Copy, Ellipsis, Sparkles, FileDown, FileSpreadsheet, FolderOpen, Mail, PenLine, RotateCw, Send, TableProperties, Undo2, X } from "lucide-react";
+import { Check, ChevronDown, Copy, Ellipsis, Sparkles, FileCheck2, FileDown, FileSpreadsheet, FolderOpen, Mail, PenLine, RotateCw, Send, TableProperties, Undo2, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
@@ -15,7 +15,7 @@ import { Pastille } from "@/kit/pastille";
 import { deNom } from "@/lettres/mots";
 import { formatChf } from "@/offers/outcomes";
 import { FACONS_DEPOT, gesteBordereau, texteFacon, texteReste } from "@/offres/bordereau";
-import { apresTelechargement, avecPoint, messageDuChoixDeSerie, boutonDepot, depotPropose, origineDesPrix, proposerRelance, texteAChiffrer, texteDepotSerie, texteSerie } from "@/offres/bordereau-ecran";
+import { apresTelechargement, avecPoint, messageDuChoixDeSerie, depotPropose, origineDesPrix, prochainGesteOffre, texteDelaiPasse, proposerRelance, texteAChiffrer, texteDepotSerie, texteSerie } from "@/offres/bordereau-ecran";
 import { formulaireCorrection, texteACopier, textesChangesAilleurs, texteOffreChangee } from "@/lettres/correction";
 import type { EtatLu } from "@/offers/etat-lu";
 import { shortDate } from "@/lib/format";
@@ -61,6 +61,8 @@ export type DonneesOffre = {
   empreinte: string | null;
   statut: string | null;
   remise: string | null;
+  /** Le délai de remise est passé depuis tant de jours (0 : aujourd'hui) ; null : pas passé, ou inconnu. */
+  delaiPasseDepuis: number | null;
   reste: { prix: number; pieces: number; piecesCodes: string[] } | null;
   depot: { le: string; par: string | null } | null;
   /** La relance proposée d'une offre partie par e-mail (lot 8) et une relance dont l'envoi n'est pas confirmé ; null sinon. */
@@ -267,7 +269,14 @@ export function EcranOffre({
                 ) : (
                   "Délai de remise inconnu."
                 )}
-                {reste ? ` Encore à faire : ${reste}.` : d.reste ? " Rien ne manque dans l'application." : ""}
+                {d.delaiPasseDepuis === null && (reste ? ` Encore à faire : ${reste}.` : d.reste ? " Rien ne manque dans l'application." : "")}
+              </p>
+            )}
+            {/* Le délai passé se dit (contrôle d'ensemble, G8), avec l'échelle du temps et ce qui reste à faire. */}
+            {!d.depot && d.delaiPasseDepuis !== null && (
+              <p role="status" className="mt-2.5 rounded-tuile bg-presse-fond px-4 py-3 text-courant text-presse">
+                <b className="font-bold">{texteDelaiPasse(d.delaiPasseDepuis)}</b>
+                {" Si vous l'avez remise, dites-le avec « J'ai déposé l'offre » ; sinon, elle ne peut plus l'être."}
               </p>
             )}
           </div>
@@ -467,13 +476,42 @@ function BoutonDepot({ d, onClick }: { d: DonneesOffre; onClick: () => void }) {
   // Un téléchargement ne compte que s'il a les prix d'aujourd'hui (dernier tour du lot 4) : un prix changé depuis, et le dépôt
   // redevient secondaire jusqu'au nouveau téléchargement.
   const telecharge = apresTelechargement(d.bordereau?.telechargeLe ?? null, () => null, d.bordereau?.lu ?? null);
-  const b = boutonDepot({ depose: Boolean(d.depot), bordereauARemplir: bordereauARemplir(d), telecharge: Boolean(telecharge && !telecharge.perime), resteAFaire: Boolean(reste) });
+  // Le prochain geste utile (contrôle d'ensemble, G8) : compléter les pièces tant qu'il en manque, puis les textes ;
+  // « J'ai déposé l'offre » reste dessous, atteignable.
+  const b = prochainGesteOffre({
+    depose: Boolean(d.depot),
+    bordereauARemplir: bordereauARemplir(d),
+    telecharge: Boolean(telecharge && !telecharge.perime),
+    // Le même compte que la carte « Les pièces » (« 0 sur 4 »).
+    piecesManquantes: piecesManquantesDe(d),
+    passages: d.passages.total,
+    delaiPasse: d.delaiPasseDepuis !== null,
+  });
+  const aller = (id: string) => {
+    const cible = document.getElementById(id);
+    // Les textes sont repliés : ils s'ouvrent avant qu'on y aille.
+    if (cible instanceof HTMLDetailsElement) cible.open = true;
+    cible?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+  };
+  if (b.geste !== "deposer") {
+    return (
+      <div className="flex w-full flex-col items-stretch gap-0.5">
+        <Bouton large icone={b.geste === "pieces" ? FileCheck2 : PenLine} onClick={() => aller(b.geste === "pieces" ? "offre-pieces" : "offre-textes")}>
+          {b.texte}
+        </Bouton>
+        {reste && <p className="text-center text-second text-encre-2">{`Encore ${reste}.`}</p>}
+        <button type="button" onClick={onClick} className="inline-flex min-h-11 items-center justify-center self-center px-3 text-second font-bold text-action-texte underline underline-offset-4">
+          J&apos;ai déposé l&apos;offre
+        </button>
+      </div>
+    );
+  }
   return (
     <div className="flex w-full flex-col items-stretch gap-1">
       <Bouton large variante={b.principal ? "principal" : "secondaire"} icone={Check} onClick={onClick}>
         {b.texte}
       </Bouton>
-      {!d.depot && <p className="text-center text-second text-encre-2">{reste ? `Encore ${reste}. Quand vous l'avez remise, dites-le ici.` : "Quand vous l'avez remise, dites-le ici."}</p>}
+      {!d.depot && <p className="text-center text-second text-encre-2">{reste && d.delaiPasseDepuis === null ? `Encore ${reste}. Quand vous l'avez remise, dites-le ici.` : "Quand vous l'avez remise, dites-le ici."}</p>}
     </div>
   );
 }
@@ -798,15 +836,21 @@ function Chiffre({ grand, sur, petit, presse = false }: { grand: string; sur?: s
   );
 }
 
+/** Les pièces demandées qui manquent (ou sont à renouveler) : la base quand elle le dit, sinon les attestations lues. */
+function piecesManquantesDe(d: DonneesOffre): number {
+  const demandees = d.attestations.filter((a) => d.sortesDemandees.includes(a.sorte));
+  return d.piecesManquantes ?? demandees.filter((a) => a.etat === "manque" || a.etat === "a_renouveler").length;
+}
+
 /** Les pièces : les attestations de l'entreprise à la date de remise, et ses références. */
 function CartePieces({ d }: { d: DonneesOffre }) {
   // « N sur M » : les attestations demandées dans chaque offre seulement (la base) ; les autres documents s'affichent à part.
   const demandees = d.attestations.filter((a) => d.sortesDemandees.includes(a.sorte));
   const autres = d.attestations.filter((a) => !d.sortesDemandees.includes(a.sorte));
-  const manquantes = d.piecesManquantes ?? demandees.filter((a) => a.etat === "manque" || a.etat === "a_renouveler").length;
+  const manquantes = piecesManquantesDe(d);
   const pretes = Math.max(0, d.piecesDemandees - manquantes);
   return (
-    <Carte titre="Les pièces" compteur={`${pretes} sur ${d.piecesDemandees}`} className="lg:mt-0">
+    <Carte id="offre-pieces" titre="Les pièces" compteur={`${pretes} sur ${d.piecesDemandees}`} className="scroll-mt-4 lg:mt-0">
       <p className="px-[18px] pb-1 text-second text-encre-2">{`Ajoutées une fois pour ${d.entreprise.court}, proposées d'office dans chaque offre.`}</p>
       <Attestations companyId={d.companyId} lignes={demandees} quand="avant la remise de l'offre" />
       {autres.length > 0 && (
@@ -1184,7 +1228,7 @@ function CarteLettreEtQuestions({
   return (
     <>
       {/* Ouverte d'office tant qu'un passage reste à compléter : il est surligné et se complète d'un appui (G9). */}
-      <details open={n > 0 || undefined} className="group/repli rounded-carte bg-carte shadow-carte">
+      <details id="offre-textes" open={n > 0 || undefined} className="group/repli scroll-mt-4 rounded-carte bg-carte shadow-carte">
         <summary className="flex min-h-14 cursor-pointer list-none items-center gap-3 px-[18px] py-3 text-titre-carte font-bold [&::-webkit-details-marker]:hidden">
           <span className="min-w-0 flex-1">Les textes de l&apos;offre</span>
           {n > 0 && <Pastille ton="presse">{`${n} à compléter`}</Pastille>}

@@ -1,7 +1,7 @@
 "use client";
 
 import { CircleAlert, FileText, Percent, ReceiptText } from "lucide-react";
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { reglerCeDevis, type ResultatDevis } from "@/app/(app)/_devis/actions";
 import { formatAmount, parseSwissNumber } from "@/estimates/numbers";
 import { Bouton } from "@/kit/bouton";
@@ -35,23 +35,27 @@ function nombre(t: string) {
   return n !== null && Number.isFinite(n) && n > 0 ? n : null;
 }
 
+/** La partie du panneau qu'une ligne de la carte ouvre. */
+export type PartiePourCeDevis = "introduction" | "rabais" | "conditions";
+
 /** La carte sur la page du devis : trois lignes, chacune dit ce qui est réglé (ou « comme la fiche de l'entreprise »). */
-export function CartePourCeDevis({ devis, verrouille, onOuvrir }: { devis: DevisServeur; verrouille: boolean; onOuvrir: () => void }) {
+export function CartePourCeDevis({ devis, verrouille, onOuvrir }: { devis: DevisServeur; verrouille: boolean; onOuvrir: (partie: PartiePourCeDevis) => void }) {
   const r = devis.remise;
   const rabais = r.rabais ? (r.rabais.sorte === "pourcent" ? `Rabais ${pourcentEcrit(r.rabais.valeur)}` : `Rabais de CHF ${formatAmount(r.rabais.valeur)}`) : null;
   const escompte = r.escompte ? `escompte ${pourcentEcrit(r.escompte.pourcent)} à ${r.escompte.jours} jours` : null;
   const validite = devis.validiteJours ?? devis.entreprisePar.validiteJours;
-  const ouvrir = verrouille ? undefined : onOuvrir;
+  // Chaque ligne ouvre le panneau sur sa partie (contrôle d'ensemble, G10) : jamais en haut, sur le rabais, pour toutes.
+  const ouvrir = (partie: PartiePourCeDevis) => (verrouille ? undefined : () => onOuvrir(partie));
   return (
     <Carte titre="Pour ce devis" className="[&>[data-ligne]+[data-ligne]]:border-t [&>[data-ligne]+[data-ligne]]:border-filet">
       <Ligne
         pastille={<FileText />}
         titre="Introduction"
         sousTitre={devis.introduction ? `« ${devis.introduction.slice(0, 80)}${devis.introduction.length > 80 ? "…" : ""} »` : "Aucune : le devis commence par les postes"}
-        onClick={ouvrir}
+        onClick={ouvrir("introduction")}
         fleche={!verrouille}
       />
-      <Ligne pastille={<Percent />} titre="Rabais et escompte" sousTitre={[rabais, escompte].filter(Boolean).join(", ") || "Aucun"} onClick={ouvrir} fleche={!verrouille} />
+      <Ligne pastille={<Percent />} titre="Rabais et escompte" sousTitre={[rabais, escompte].filter(Boolean).join(", ") || "Aucun"} onClick={ouvrir("rabais")} fleche={!verrouille} />
       <Ligne
         pastille={<ReceiptText />}
         titre="Conditions et validité"
@@ -59,7 +63,7 @@ export function CartePourCeDevis({ devis, verrouille, onOuvrir }: { devis: Devis
         sousTitre={[devis.entreprisePar.paiement, devis.conditions || null, `valable ${validite} jours`]
           .flatMap((x) => (x ? [x.replace(/\s+/g, " ").trim().replace(/[.;,]+$/, "")] : []))
           .join(" · ")}
-        onClick={ouvrir}
+        onClick={ouvrir("conditions")}
         fleche={!verrouille}
       />
     </Carte>
@@ -75,6 +79,7 @@ export function PanneauPourCeDevis({
   version,
   executer,
   apres,
+  partie = "rabais",
 }: {
   ouvert: boolean;
   onFermer: () => void;
@@ -83,8 +88,18 @@ export function PanneauPourCeDevis({
   version: () => number;
   executer: Executer;
   apres: (message: string) => void;
+  /** La ligne touchée : le panneau s'ouvre déjà défilé sur sa partie. */
+  partie?: PartiePourCeDevis;
 }) {
   const r = devis.remise;
+  // Le panneau s'ouvre sur la partie touchée (G10) : une fois ouvert, elle vient en haut de la zone qui défile.
+  const partieIntroduction = useRef<HTMLDivElement>(null);
+  const partieConditions = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!ouvert || partie === "rabais") return;
+    const image = requestAnimationFrame(() => (partie === "introduction" ? partieIntroduction : partieConditions).current?.scrollIntoView({ block: "start" }));
+    return () => cancelAnimationFrame(image);
+  }, [ouvert, partie]);
   const [sorte, setSorte] = useState<"aucun" | "pourcent" | "montant">(r.rabais?.sorte ?? "aucun");
   const [valeur, setValeur] = useState(r.rabais ? String(r.rabais.valeur) : "");
   const [escompte, setEscompte] = useState(Boolean(r.escompte));
@@ -274,15 +289,17 @@ export function PanneauPourCeDevis({
 
         <LeClientLira totaux={t} remise={remise} options={postes.filter((p) => p.option).length} />
 
-        <ZoneTexte
-          label="Introduction (facultatif)"
-          value={introduction}
-          maxLength={2000}
-          onChange={(e) => setIntroduction(e.target.value)}
-          placeholder="Madame, Monsieur, suite à notre visite…"
-          aide="Au-dessus des postes, sur la page du client et sur le PDF."
-        />
-        <div>
+        <div ref={partieIntroduction} className="scroll-mt-2">
+          <ZoneTexte
+            label="Introduction (facultatif)"
+            value={introduction}
+            maxLength={2000}
+            onChange={(e) => setIntroduction(e.target.value)}
+            placeholder="Madame, Monsieur, suite à notre visite…"
+            aide="Au-dessus des postes, sur la page du client et sur le PDF."
+          />
+        </div>
+        <div ref={partieConditions} className="scroll-mt-2">
           {devis.entreprisePar.paiement && (
             <p className="mx-1 mb-1.5 text-second text-encre-2">
               Déjà sur chaque devis (fiche de {devis.entreprise}) : « {devis.entreprisePar.paiement} »

@@ -24,7 +24,7 @@ function faux(lettre: Record<string, unknown> | null) {
           maybeSingle: async () => ({ data: { id: JOB, type: "draft", status: "queued", payload: { projectId: P, companyId: C, reecrire: true, lu: LE }, created_by: null }, error: null }),
           then: (resoudre: (v: unknown) => void) => {
             if (valeurs) ecritures.push(valeurs);
-            resoudre({ error: null });
+            resoudre({ data: valeurs ? [{ id: JOB }] : null, error: null });
           },
         };
         return r;

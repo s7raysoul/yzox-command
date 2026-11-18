@@ -141,8 +141,8 @@ test("tour : la fin dit ce qui reste, avec le nombre de Nouveau, et les décisio
 
 test("tour : rien de pressé, pas de bouton ; un tour vide le dit", () => {
   assert.equal(texteBoutonTour(0), null);
-  assert.equal(texteBoutonTour(1), "1 chantier à décider");
-  assert.equal(texteBoutonTour(12), "12 chantiers à décider, le plus pressé d'abord");
+  assert.equal(texteBoutonTour(1), "1 chantier à décider d'ici après-demain");
+  assert.equal(texteBoutonTour(12), "12 chantiers à décider d'ici après-demain, le plus pressé d'abord");
   assert.equal(texteFin({ reste: 5, passees: 0, vide: true }).titre, "Rien de pressé aujourd'hui.");
 });
 
@@ -162,9 +162,9 @@ test("tour : la carte, la question et les boutons, comme la maquette", () => {
   assert.equal(questionDuTour("offre", { choisie: "Chauffage", cochees: "" }), "On prépare l'offre pour Chauffage ?");
   assert.equal(questionDuTour("chantier", { choisie: null, cochees: "Chauffage et Charpente" }), "On le garde pour Chauffage et Charpente ?");
   assert.equal(questionDuTour("chantier", { choisie: null, cochees: "" }), "On le garde ?");
-  // « Passer » partout (décision du patron) ; « Revoir à une date » seulement quand une date existe.
-  assert.deepEqual(boutonsDuTour("offre", true), { oui: "Oui, préparer l'offre", non: "Pas pour nous", passer: "Passer", revoir: "Revoir à une date" });
-  assert.deepEqual(boutonsDuTour("chantier", true), { oui: "Oui, le garder", non: "Non, écarter", passer: "Passer", revoir: "Revoir à une date" });
+  // « Passer » partout (décision du patron) ; « Plus tard » seulement quand une date existe. Un seul mot par geste (G4).
+  assert.deepEqual(boutonsDuTour("offre", true), { oui: "Oui, préparer l'offre", non: "Non, écarter", passer: "Passer", revoir: "Plus tard" });
+  assert.deepEqual(boutonsDuTour("chantier", true), { oui: "Oui, le garder", non: "Non, écarter", passer: "Passer", revoir: "Plus tard" });
   assert.deepEqual(boutonsDuTour("chantier", false), { oui: "Oui, le garder", non: "Non, écarter", passer: "Passer", revoir: null });
 });
 
@@ -232,16 +232,16 @@ test("tour : la fin dit ce qui a vraiment été fait, et ce qui presse encore", 
   assert.deepEqual([rien.titre, rien.reussi, rien.passees], ["Rien n'a été décidé.", false, "12 chantiers passés : ils reviendront au tour de demain."]);
   const partie = texteFin({ reste: 5, decidees: 3, passees: 2, presses: 14, aMontrer: 12 });
   assert.equal(partie.titre, "3 décisions prises sur 5.");
-  assert.equal(partie.texte, "14 chantiers ferment encore d'ici après-demain (les 2 passés compris).");
-  assert.equal(partie.continuer, "Continuer : 12 chantiers de plus");
+  assert.equal(partie.texte, "Il en reste 12 qui ferment d'ici après-demain.");
+  assert.equal(partie.continuer, "Continuer le tour");
   assert.equal(partie.reussi, true);
   // Tout décidé mais il en reste : jamais « Le plus pressé est fait ».
   const reste = texteFin({ reste: 5, decidees: 12, passees: 0, presses: 183, aMontrer: 183 });
-  assert.deepEqual([reste.titre, reste.texte, reste.continuer], ["12 décisions prises.", "183 chantiers ferment encore d'ici après-demain.", "Continuer : 12 chantiers de plus"]);
-  assert.equal(texteFin({ reste: 5, decidees: 4, passees: 0, presses: 1, aMontrer: 1 }).continuer, "Continuer : 1 chantier de plus");
+  assert.deepEqual([reste.titre, reste.texte, reste.continuer], ["12 décisions prises.", "Il en reste 183 qui ferment d'ici après-demain.", "Continuer : les 12 suivants"]);
+  assert.equal(texteFin({ reste: 5, decidees: 4, passees: 0, presses: 1, aMontrer: 1 }).continuer, "Continuer le tour");
   // Il en reste, mais seulement des passées du jour : pas de « Continuer ».
   const passees = texteFin({ reste: 5, decidees: 2, passees: 3, presses: 3, aMontrer: 0 });
-  assert.deepEqual([passees.texte, passees.continuer], ["3 chantiers ferment encore d'ici après-demain. Vous les avez passés aujourd'hui.", null]);
+  assert.deepEqual([passees.texte, passees.continuer], ["Ceux qui ferment d'ici après-demain, vous les avez passés aujourd'hui.", null]);
   // Plus rien de pressé : alors seulement.
   assert.equal(texteFin({ reste: 5, decidees: 4, passees: 0, presses: 0, aMontrer: 0 }).titre, "Le plus pressé est fait.");
 });
@@ -286,7 +286,7 @@ test("carte groupée : le nombre, pour qui, deux temps au-delà de vingt, la lis
   assert.equal(t.detail, "chantiers qui ferment d'ici après-demain, notés 2 sur 5 ou moins pour chacune de vos entreprises");
   assert.equal(texteGroupe(124, { pour: "Charpente", montrees: 50 }).detail, "chantiers qui ferment d'ici après-demain, notés 2 sur 5 ou moins pour Charpente");
   assert.equal(t.confirmer, "Confirmer : écarter les 53");
-  assert.equal(t.non, "Les laisser dans la liste");
+  assert.equal(t.non, "Non, les laisser");
   assert.equal(t.liste, "Voir la liste");
   assert.equal(t.masquer, "Masquer la liste");
   assert.equal(t.autres, "et 3 autres");
@@ -313,19 +313,19 @@ test("fin : l'écart groupé se dit à part, jamais mêlé aux cartes (« 53 dé
   const seul = texteFin({ reste: 5, decidees: 0, passees: 12, presses: 142, aMontrer: 130, malNotesEcartes: 53 });
   assert.equal(seul.titre, "53 chantiers notés 2 sur 5 ou moins écartés.");
   assert.equal(seul.reussi, true);
-  assert.equal(seul.continuer, "Continuer : 12 chantiers de plus");
+  assert.equal(seul.continuer, "Continuer : les 12 suivants");
   const avec = texteFin({ reste: 5, decidees: 2, passees: 10, presses: 140, aMontrer: 128, malNotesEcartes: 1 });
   assert.equal(avec.titre, "2 décisions prises sur 12.");
-  assert.equal(avec.texte, "1 chantier noté 2 sur 5 ou moins écarté. 140 chantiers ferment encore d'ici après-demain (les 12 passés compris).");
+  assert.equal(avec.texte, "1 chantier noté 2 sur 5 ou moins écarté. Il en reste 128 qui ferment d'ici après-demain.");
   // Écart groupé annulé : il ne compte plus ; les chantiers sont de nouveau dans la liste.
   const annule = texteFin({ reste: 5, decidees: 0, passees: 12, presses: 142, aMontrer: 130, malNotesEcartes: 0, malNotesLaisses: 53 });
   assert.equal(annule.titre, "Rien n'a été décidé.");
-  assert.equal(annule.texte, "142 chantiers ferment encore d'ici après-demain (les 12 passés compris). 53 chantiers notés 2 sur 5 ou moins restent dans la liste.");
+  assert.equal(annule.texte, "Il en reste 130 qui ferment d'ici après-demain. Les chantiers notés 2 sur 5 ou moins restent dans la liste.");
   // Le tour n'avait que la carte groupée (tout passé plus tôt), laissée dans la liste : rien de décidé, pas de rond coché.
   const seuleGroupee = texteFin({ reste: 5, decidees: 0, passees: 0, presses: 14, aMontrer: 0, malNotesEcartes: 0, malNotesLaisses: 7 });
   assert.equal(seuleGroupee.titre, "Rien n'a été décidé.");
   assert.equal(seuleGroupee.reussi, false);
-  assert.equal(seuleGroupee.texte, "14 chantiers ferment encore d'ici après-demain. Vous les avez passés aujourd'hui. 7 chantiers notés 2 sur 5 ou moins restent dans la liste.");
+  assert.equal(seuleGroupee.texte, "Ceux qui ferment d'ici après-demain, vous les avez passés aujourd'hui. Les chantiers notés 2 sur 5 ou moins restent dans la liste.");
 });
 
 // Relecteur (lot 6), point 1 : une relecture manquée après un geste ne remonte pas l'écran.

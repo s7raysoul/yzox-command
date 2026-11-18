@@ -6,6 +6,7 @@ import { ENVOI_EN_COURS } from "@/offers/texte-envoi";
 import { chantierEcrit } from "./chantier-ecrit";
 import { withAcceptLinkLine } from "./email";
 import { DEVIS_SIGNE, refusDeRelance, signePourLaRelance } from "./garde-envoi";
+import { relancePlusAValider } from "@/followups/apres-coup";
 
 // « Relancer » un devis à la demande du patron (troisième vague) : la relance est préparée, jamais envoyée ici. Elle attend
 // dans À valider comme celle du matin, et part par le seul chemin protégé (src/followups/send.ts : réservation, refus des
@@ -39,7 +40,7 @@ export function texteDeRelance(q: { number: string; title: string; client_name?:
 export async function preparerRelance(
   supabase: Client,
   quoteId: string,
-): Promise<{ error: string; telephone?: string } | { followUpId: string; companyId: string }> {
+): Promise<{ error: string; telephone?: string; relire?: boolean } | { followUpId: string; companyId: string }> {
   if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
   const { data: q } = await supabase
     .from("quotes")
@@ -69,7 +70,9 @@ export async function preparerRelance(
     if (aLaDemande.send_error === ENVOI_EN_COURS) return { error: RELANCE_EN_COURS_D_ENVOI };
     // La relance à la demande déjà partie (ou écartée) est réutilisée : de nouveau à valider, avec le nouveau texte. Jamais une
     // relance en train de partir (réservée par sendFollowUp entre la lecture et cette écriture) : la condition est dans
-    // l'écriture même, sinon son texte et sa date d'envoi seraient effacés pendant l'envoi.
+    // l'écriture même, sinon son texte et sa date d'envoi seraient effacés pendant l'envoi. Écartée par « Ne pas relancer » :
+    // la demande du patron la reprend (la session de l'utilisateur, jamais la clé de service : follow_ups_reprise_garde
+    // n'arrête que la reprise d'office de la tâche du matin).
     const { data, error } = await supabase
       .from("follow_ups")
       .update({ status: "a_valider", sent_at: null, send_error: null, recipient_email: destinataire, ...texte })
@@ -83,6 +86,8 @@ export async function preparerRelance(
       if (relue?.send_error === ENVOI_EN_COURS) return { error: RELANCE_EN_COURS_D_ENVOI };
       if (relue?.status === "a_valider") return { followUpId: aLaDemande.id, companyId: q.company_id };
     }
+    // Refusée quand même par la base (une course) : sa phrase « après coup », et l'écran se relit.
+    if (error && relancePlusAValider(error.message)) return { error: error.message as string, relire: true };
     if (error || !data?.length) return { error: refusDeRelance(error, "Préparation de la relance impossible : rechargez la page.") };
     return { followUpId: aLaDemande.id, companyId: q.company_id };
   }

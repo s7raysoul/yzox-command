@@ -12,6 +12,7 @@ import { CarteQuestions, titreQuestions, VueQuestions } from "./questions-vue";
 import { auReseau } from "@/lib/au-reseau";
 import { noterLaPerte } from "@/app/(app)/_devis/perte";
 import { deleteQuote } from "@/app/(app)/_devis/devis-actions";
+import { RappelDuDevis } from "./rappel-devis";
 import { CarteLecture, PREPARATION_ARRETEE, raisonDeLaPreparation } from "./lecture-vue";
 import { CarteSignature } from "./signature-vue";
 import { SuiviLecture } from "./suivi-lecture-client";
@@ -41,7 +42,7 @@ import { aEnregistrer, depuisServeur, lu, photoInitiale, posteVide, probleme, qu
 import { BandeauEnSuspens, CarteChezLeClient, PanneauRedonnerLien, PanneauEnvoi, PanneauPrixManquant, PanneauRelance, premierSansPrix, RAISONS_ABANDON, useAbandon } from "./envoi";
 import { PanneauRattacher } from "@/app/(app)/_carnet/rattacher";
 import { AutresEntreprises, DebutDesTravaux, LieuDesTravaux, PanneauJoindrePlans, PanneauSignePapier, RepliSuivi } from "./suivi";
-import { CartePourCeDevis, PanneauPourCeDevis, type Executer } from "./pour-ce-devis";
+import { CartePourCeDevis, PanneauPourCeDevis, type Executer, type PartiePourCeDevis } from "./pour-ce-devis";
 import type { DevisServeur, EnvoiServeur } from "./types";
 
 // La page d'un devis (lot 5, maquette écrans 11, 14, 14b, 15) : de haut en bas le client, l'état, les postes, ce que l'IA a
@@ -117,6 +118,8 @@ export function EcranDevis({
     setRetraitRelance(refus);
     garderLeRetrait(devis.id, refus);
   }
+  // La ligne de « Pour ce devis » touchée : le panneau s'ouvre sur sa partie (G10).
+  const [partiePourCeDevis, setPartiePourCeDevis] = useState<PartiePourCeDevis>("rabais");
   const [panneau, setPanneau] = useState<null | "client" | "menu" | "supprimer" | "envoi" | "prix" | "relance" | "abandon" | "pour_ce_devis" | "rattacher" | "lien" | "papier" | "plans" | "questions">(
     (ouvrirRelance && envoi.relance) || retraitRelance ? "relance" : ouvrirPlans && devis.status === "done" ? "plans" : null,
   );
@@ -670,6 +673,11 @@ export function EcranDevis({
           if (envoi.relance) return setPanneau("relance");
           demarrer(async () => {
             const r = await auReseau(() => preparerLaRelance(devis.id));
+            // Refusée « après coup » par la base (une course) : sa phrase, et la page se relit, comme les autres refus après coup.
+            if (r.error && r.relire) {
+              montrer(r.error, { duree: 8000 });
+              return router.refresh();
+            }
             // Sans e-mail (ou autre refus) : le refus en clair, et « L'appeler » quand son numéro est connu.
             if (r.error) return setRefusRelance({ texte: r.error, telephone: r.telephone ?? client.telephone.trim() ?? null });
             montrer(r.message ?? "La relance est prête : relisez-la avant de l'envoyer.", { suivre: true });
@@ -857,7 +865,16 @@ export function EcranDevis({
         <div className="max-xl:contents xl:sticky xl:top-4 xl:flex xl:flex-col xl:gap-3.5">
           <div className="hidden xl:block">{totalEtAction("carte")}</div>
         <div className="empty:hidden max-xl:order-4 xl:contents">
-          <CarteChezLeClient onRedonnerLien={() => setPanneau("lien")} onSignePapier={() => setPanneau("papier")} devis={devis} envoi={envoi} email={client.email.trim() || devis.sentTo || ""} telephone={client.telephone} />
+          <CarteChezLeClient
+            onRedonnerLien={() => setPanneau("lien")}
+            onSignePapier={() => setPanneau("papier")}
+            devis={devis}
+            envoi={envoi}
+            email={client.email.trim() || devis.sentTo || ""}
+            telephone={client.telephone}
+            // Le rappel d'un mois : gagné et perdu par les panneaux existants (signé sur le papier, abandonner ce devis).
+            rappel={<RappelDuDevis devis={devis} onGagne={() => setPanneau("papier")} onPerdu={() => setPanneau("abandon")} />}
+          />
         </div>
         <div className="empty:hidden max-xl:order-9 xl:contents">
           <Carte titre="Client">
@@ -958,10 +975,13 @@ export function EcranDevis({
           <CartePourCeDevis
             devis={devis}
             verrouille={verrouille}
-            onOuvrir={() =>
+            onOuvrir={(partie) =>
               modifier(() => {
                 // Une écriture à part (nouvelle version) : tout doit être enregistré avant, sinon la page relue l'effacerait.
-                apresEnregistrement(() => setPanneau("pour_ce_devis"));
+                apresEnregistrement(() => {
+                  setPartiePourCeDevis(partie);
+                  setPanneau("pour_ce_devis");
+                });
               })
             }
           />
@@ -1144,7 +1164,7 @@ export function EcranDevis({
       <PanneauRedonnerLien ouvert={panneau === "lien"} onFermer={() => setPanneau(null)} devis={devis} total={t.gross} />
       <PanneauRattacher ouvert={panneau === "rattacher"} onFermer={() => setPanneau(null)} quoteId={devis.id} client={client} apres={apres} />
       {/* Monté à chaque ouverture : il part de ce qui est enregistré ; le refermer après une frappe l'enregistre. */}
-      {panneau === "pour_ce_devis" && <PanneauPourCeDevis ouvert onFermer={() => setPanneau(null)} devis={devis} postes={postes} version={() => enr.version} executer={executer} apres={apres} />}
+      {panneau === "pour_ce_devis" && <PanneauPourCeDevis ouvert onFermer={() => setPanneau(null)} devis={devis} postes={postes} version={() => enr.version} executer={executer} apres={apres} partie={partiePourCeDevis} />}
       {email && (
         <PanneauEnvoi
           // Remonté à chaque ouverture : il part de l'e-mail du moment, jamais de celui du chargement de la page.

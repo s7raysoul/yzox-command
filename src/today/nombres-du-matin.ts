@@ -3,7 +3,7 @@ import { zurichToUtc } from "@/agenda/time";
 import type { Database } from "@/lib/database.types";
 import { todayZurich } from "@/lib/format";
 import { chosesHorsTri } from "./rules";
-import type { DayCountKey } from "./types";
+import type { ComptesDuJour } from "./types";
 
 // Les nombres du matin (lot 13, « tout montrer, trié par note ») : la pastille de l'icône, l'alerte, l'écran Aujourd'hui et le
 // récapitulatif lisent les mêmes nombres de la base (chantiers_chiffres, chantiers_page ; migration 20261115240000), lus avec
@@ -283,7 +283,7 @@ export function viderCacheDeLaPastille() {
  * finissent dans 7 jours sans décision et ne sont pas déjà parmi ces nouveaux avis, plus les lettres à valider et les rappels
  * comme avant. Jamais le total de « Nouveau ».
  */
-export function pastilleDuJour(counts: Record<DayCountKey, number>, n: NombresDeLaPastille) {
+export function pastilleDuJour(counts: ComptesDuJour, n: NombresDeLaPastille) {
   return n.nouveauxForts + (n.finProcheForts - n.finProcheFortsDuJour) + chosesHorsTri(counts);
 }
 

@@ -58,7 +58,7 @@ const TOUTES = new Set(["carrelage", "chauffage", "platrerie", "menuiserie"]);
 test("lot 13 : « Garder » en « Toutes » ne recoche jamais une entreprise qui a écarté ou reporté ; le panneau dit sa décision", () => {
   assert.deepEqual(proposeesPourGarder(partielle, TOUTES), ["platrerie"]);
   assert.deepEqual(raisonDe(partielle, "carrelage"), { texte: "Écartée le 12 novembre · note 5/5", bloquee: true, decidee: true });
-  assert.deepEqual(raisonDe(partielle, "chauffage"), { texte: "Reportée au 3 décembre · note 4/5", bloquee: true, decidee: true });
+  assert.deepEqual(raisonDe(partielle, "chauffage"), { texte: "Plus tard, jusqu'au 3 décembre · note 4/5", bloquee: true, decidee: true });
   assert.equal(raisonDe(partielle, "platrerie").bloquee, false);
   // Le résumé de la ligne ne compte que celles encore à décider (comme note_tri).
   assert.deepEqual(notesADecider(partielle).map((n) => n.entreprise), ["platrerie", "menuiserie"]);
@@ -71,7 +71,7 @@ test("lot 13 : la ligne pour tout le chantier vaut pour toutes si elle écarte, 
   assert.deepEqual(proposeesPourGarder(gardePourDeux, TOUTES), ["platrerie"]);
   assert.match(raisonDe(gardePourDeux, "carrelage").texte ?? "", /^Gardée le 12 novembre/);
   const auPermis = { ...partielle, decisions: [decision("platrerie", "plus_tard", { auPermis: true })] };
-  assert.match(raisonDe(auPermis, "platrerie").texte ?? "", /^Reportée au permis/);
+  assert.match(raisonDe(auPermis, "platrerie").texte ?? "", /^Plus tard, jusqu'au permis/);
 });
 
 test("hors de sa zone ou de ses choix : dit sobrement après la note", () => {
@@ -124,4 +124,32 @@ test("« Toutes » : les entreprises qui ont déjà décidé se disent sobrement
   const { deciseesEnClair } = await import("./decision-entreprise");
   assert.equal(deciseesEnClair(partielle), "carrelage : écarté · chauffage : reporté");
   assert.equal(deciseesEnClair({ ...partielle, decisions: [] }), null);
+});
+
+test("« Carnet de commandes plein » : le libellé du panneau et celui de la page, la valeur gardée en base ne change pas", async () => {
+  const { RAISONS_ECART } = await import("@/chantiers/chantiers");
+  const { readFileSync } = await import("node:fs");
+  assert.equal(RAISONS_ECART.carnet_plein, "Carnet de commandes plein");
+  // Le panneau « Écarter » : le même libellé, sur la même valeur carnet_plein (celle que la base accepte).
+  assert.match(readFileSync("src/app/(app)/_decisions/decisions.tsx", "utf8"), /\{ value: "carnet_plein", label: "Carnet de commandes plein" \}/);
+  assert.doesNotMatch(readFileSync("src/chantiers/chantiers.ts", "utf8") + readFileSync("src/app/(app)/_decisions/decisions.tsx", "utf8"), /"Carnet plein"/);
+});
+
+test("qui contacter : un chantier gardé pour une entreprise et écarté pour une autre a déjà eu sa recherche, vu de « Toutes » comme de l'autre", async () => {
+  const { gardePourAuMoinsUne } = await import("./decision-entreprise");
+  // « Toutes » : decisionDuChantier rend « garder » dès qu'une entreprise garde (la phrase dit « Personne à joindre pour l'instant »).
+  const lignes = [
+    { decision: "garder", company_id: "chauffage" },
+    { decision: "ecarter", company_id: "platrerie" },
+  ];
+  assert.equal(gardePourAuMoinsUne(lignes), true);
+  assert.equal(gardePourAuMoinsUne([{ decision: "ecarter" }, { decision: "plus_tard" }]), false, "écarté partout : on n'a pas encore cherché");
+  assert.equal(gardePourAuMoinsUne([]), false);
+  assert.equal(gardePourAuMoinsUne(null), false);
+  // La page : vue de l'entreprise qui a écarté, la phrase ne promet plus « quand vous le garderez ».
+  const { readFileSync } = await import("node:fs");
+  const page = readFileSync("src/app/(app)/(plein-ecran)/chantiers/[id]/page.tsx", "utf8");
+  assert.match(page, /garde=\{decisionVue\?\.decision === "garder" \|\| fiche\.gardePourUneEntreprise === true\}/);
+  const lectures = readFileSync("src/app/(app)/(plein-ecran)/chantiers/[id]/lectures.ts", "utf8");
+  assert.match(lectures, /const gardePourUne = gardePourAuMoinsUne\(data\);/);
 });

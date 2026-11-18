@@ -503,6 +503,12 @@ test("phrase courte de l'accueil (G14) : le premier jour, la première famille, 
     "11 appels d'offres ferment aujourd'hui. 2 lettres et 1 offre à préparer.",
   );
   assert.equal(phrase({ aTrier: 12 }, { lettres: null, court: true }), "12 nouveaux chantiers sont à trier.");
+  // Contrôle d'ensemble (G2) : quand quelque chose presse, le nombre de Nouveau ne se dit pas dans la phrase (il est dans son
+  // bloc ; « Faire le tour » dit combien sont à décider).
+  assert.equal(
+    phrase({ offresARendre: 4, offresADecider: 4, aTrier: 1235 } as Partial<ChiffresDuJour>, { joursADecider: Array(4).fill("2026-11-15"), lettres: null, court: true }),
+    "4 appels d'offres ferment aujourd'hui.",
+  );
 });
 
 test("étape 7 : les relances des devis et des messages communs restent quand « Vos lettres et offres » est lue", async () => {

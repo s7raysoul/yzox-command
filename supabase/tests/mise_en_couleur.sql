@@ -151,7 +151,8 @@ begin
   assert (select is_generated from information_schema.columns where table_schema = 'public' and table_name = 'projects' and column_name = 'lots_cfc') = 'ALWAYS',
     'projects.lots_cfc calculée';
   assert (select relrowsecurity from pg_class where oid = 'public.triage_visas'::regclass), 'triage_visas : RLS active';
-  assert (select count(*) from pg_policy where polrelid = 'public.triage_visas'::regclass) = 3, 'triage_visas : 3 politiques';
+  -- 20261117560000 : la lecture seule (les écritures directes sont fermées).
+  assert (select count(*) from pg_policy where polrelid = 'public.triage_visas'::regclass) = 1, 'triage_visas : 1 politique, la lecture';
   assert (select array_agg(attname::text order by attnum) from pg_attribute where attrelid = 'public.project_triage'::regclass and attnum > 0 and not attisdropped)
     @> array['liasse', 'liasse_regle'], 'project_triage : liasse et liasse_regle';
   assert exists (select 1 from pg_constraint where conname = 'project_triage_liasse_complete' and conrelid = 'public.project_triage'::regclass),
@@ -170,16 +171,19 @@ begin
   assert (select bool_and(reloptions @> array['security_invoker=true']) from pg_class
           where oid in ('public.triage_candidates'::regclass, 'public.triage_classee'::regclass)), 'vues security_invoker';
   assert (select count(*) from pg_proc where pronamespace = 'public'::regnamespace
-          and proname in ('lots_cfc_of', 'content_texts', 'draft_readiness', 'day_counts', 'decide_liasse', 'undo_liasse', 'project_overview')
-          and proconfig @> array['search_path=""']) = 7, '7 fonctions à search_path vide';
+          and proname in ('lots_cfc_of', 'content_texts', 'draft_readiness', 'day_counts', 'project_overview')
+          and proconfig @> array['search_path=""']) = 5, '5 fonctions à search_path vide';
   -- 20261116190000 : content_holes et draft_holes sans search_path (préparées une fois, pas à chaque appel) : jamais avec
   -- les droits du propriétaire.
   assert (select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname in ('content_holes', 'draft_holes')
           and proconfig is null and not prosecdef) = 2, 'content_holes et draft_holes : droits de l''appelant, sans search_path';
   -- Une fonction security definer lirait les brouillons et la file malgré la RLS de l'appelant.
   assert not exists (select 1 from pg_proc where pronamespace = 'public'::regnamespace
-          and proname in ('lots_cfc_of', 'content_texts', 'content_holes', 'draft_holes', 'draft_readiness', 'day_counts', 'decide_liasse', 'undo_liasse', 'project_overview')
-          and prosecdef), '9 fonctions security invoker';
+          and proname in ('lots_cfc_of', 'content_texts', 'content_holes', 'draft_holes', 'draft_readiness', 'day_counts', 'project_overview')
+          and prosecdef), '7 fonctions security invoker';
+  -- 20261117560000 : decide_liasse et undo_liasse (viser une liasse, l'annuler) sont retirées.
+  assert to_regprocedure('public.decide_liasse(text, uuid[], date)') is null and to_regprocedure('public.undo_liasse(uuid)') is null,
+    'decide_liasse et undo_liasse retirées';
   assert (select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname in ('draft_readiness', 'project_overview')) = 2,
     'une seule draft_readiness et une seule project_overview';
   -- Déclencheur qui sort du visa une décision réécrite : sur l'heure de décision seulement (une date de report changée seule
@@ -439,7 +443,7 @@ begin
     'companies_active', 'companies_incomplete', 'companies_sheet_incomplete', 'contacts_holes', 'contacts_ready_clean', 'contacts_with_holes',
     'documents_expiring', 'done_contacts_sent', 'done_followups_sent', 'done_quotes_sent', 'drafts_blocked', 'drafts_holes',
     'drafts_letters_ready', 'drafts_questions_ready', 'drafts_sendable', 'drafts_with_holes', 'followups_to_validate', 'g_client',
-    'g_devis_pret', 'g_offre_gardee', 'g_part_non_envoyee', 'g_relu', 'g_sans_suite', 'g_signe', 'g_suivi', 'letters_to_post',
+    'g_devis_pret', 'g_offre_gardee', 'g_part_non_envoyee', 'g_rappel_devis', 'g_relu', 'g_sans_suite', 'g_signe', 'g_suivi', 'letters_to_post', 'lettres_a_relancer',
     'profile_holes', 'profile_holes_drafts', 'ready_contacts', 'triage_closing_2d', 'triage_closing_today', 'triage_decided_cards_today',
     'triage_decided_today', 'triage_due', 'triage_en_liasse', 'triage_liasse_autre_metier', 'triage_liasse_installateur',
     'triage_liasse_sans_contact', 'triage_liasses', 'triage_missed_yesterday', 'triage_reachable', 'triage_reserve'
@@ -470,6 +474,8 @@ begin
     'g_relu', (select count(*) from public.day_gestures(today) g where g.kind = 'relu'),
     'g_suivi', (select count(*) from public.day_gestures(today) g where g.kind = 'suivi'),
     'g_sans_suite', (select count(*) from public.day_gestures(today) g where g.kind = 'sans_suite'),
+    -- 20261117550000 : le rappel d'un mois.
+    'g_rappel_devis', (select count(*) from public.day_gestures(today) g where g.kind = 'rappel_devis'),
     'g_part_non_envoyee', (select count(*) from public.day_gestures(today) g where g.kind = 'part_non_envoyee'),
     'g_devis_pret', (select count(*) from public.day_gestures(today) g where g.kind = 'devis_pret'),
     'g_offre_gardee', (select count(*) from public.day_gestures(today) g where g.kind = 'offre_gardee'),
@@ -512,35 +518,34 @@ end;
 $$;
 
 -- =====================================================================================================================
--- 9. decide_liasse (rôle authenticated)
+-- 9. Visas de l'ancien Tri (posés comme decide_liasse les écrivait)
+--
+-- 20261117560000 : decide_liasse (viser une liasse) est retirée et l'équipe n'écrit plus elle-même ni le résumé d'un chantier
+-- (project_triage) ni un visa (triage_visas). Des visas de l'ancien Tri restent dans la base : ils sont posés ici comme
+-- decide_liasse les écrivait (le visa, et le résumé de chaque chantier visé), pour ce qui les lit encore (triage_candidates,
+-- triage_classee, project_overview, le déclencheur project_triage_sort_du_visa).
 
 create temp table t_visas (nom text primary key, liasse uuid) on commit drop;
 grant all on t_visas to authenticated;
 grant select on t_ctx to authenticated;
-
--- Non membre : rien n'est écrit (la file ne lui est pas lisible).
-set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"e5a30000-0000-4000-8000-00000000a002","role":"authenticated"}', true);
-
-do $$
-declare
-  got jsonb;
-begin
-  begin
-    got := public.decide_liasse('autre_metier', array['e5a30000-0000-4000-8000-000000000102']::uuid[], (select today from t_ctx));
-    assert (got ->> 'n')::int = 0 and got -> 'liasse' = 'null'::jsonb, format('non membre : %s', got);
-  exception when insufficient_privilege then null;
-  end;
-end;
-$$;
-
-reset role;
-do $$
-begin
-  assert not exists (select 1 from public.project_triage where project_id = 'e5a30000-0000-4000-8000-000000000102'), 'non membre : aucune décision';
-  assert not exists (select 1 from public.triage_visas where decided_by = 'e5a30000-0000-4000-8000-00000000a002'), 'non membre : aucun visa';
-end;
-$$;
+insert into t_visas values ('autre_metier', gen_random_uuid()), ('sans_contact', gen_random_uuid()), ('sans_contact_0113', gen_random_uuid());
+insert into public.triage_visas (id, regle, n, decided_by)
+select v.liasse, case when v.nom = 'autre_metier' then 'autre_metier' else 'sans_contact' end, case v.nom when 'sans_contact' then 2 else 1 end,
+  'e5a30000-0000-4000-8000-00000000a001'
+from t_visas v;
+-- …0102 : autre métier, écarté ; …0105 (VD) et …0106 (NE) : sans contact, fin d'enquête + 60, au permis en Vaud ; …0113 (VD,
+-- sans fin d'enquête) : jour du visa + 60.
+insert into public.project_triage (project_id, decision, company_ids, reason, snooze_until, snooze_until_permit, decided_by, decided_at, undo,
+  liasse, liasse_regle)
+select x.p::uuid, x.decision, '{e5a30000-0000-4000-8000-000000000001}', x.reason, x.snooze, x.permit, 'e5a30000-0000-4000-8000-00000000a001', now(),
+  jsonb_build_object('projectId', x.p, 'writtenAt', to_jsonb(now()), 'drafts', '[]'::jsonb), (select v.liasse from t_visas v where v.nom = x.visa), x.regle
+from t_ctx c
+cross join lateral (values
+  ('e5a30000-0000-4000-8000-000000000102', 'ecarter', 'pas_notre_metier', null::date, false, 'autre_metier', 'autre_metier'),
+  ('e5a30000-0000-4000-8000-000000000105', 'plus_tard', null, c.today + 3 + 60, true, 'sans_contact', 'sans_contact'),
+  ('e5a30000-0000-4000-8000-000000000106', 'plus_tard', null, c.today + 3 + 60, false, 'sans_contact', 'sans_contact'),
+  ('e5a30000-0000-4000-8000-000000000113', 'plus_tard', null, c.today + 60, true, 'sans_contact_0113', 'sans_contact')
+) as x(p, decision, reason, snooze, permit, visa, regle);
 
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"e5a30000-0000-4000-8000-00000000a001","role":"authenticated"}', true);
@@ -548,60 +553,43 @@ select set_config('request.jwt.claims', '{"sub":"e5a30000-0000-4000-8000-0000000
 do $$
 declare
   today date := (select today from t_ctx);
-  got jsonb;
-  r record;
 begin
-  got := public.decide_liasse('autre_metier', array['e5a30000-0000-4000-8000-000000000102', 'e5a30000-0000-4000-8000-000000000105']::uuid[], today);
-  assert (got ->> 'n')::int = 1 and (got ->> 'ignores')::int = 1 and got ->> 'liasse' is not null, format('autre métier : %s', got);
-  insert into t_visas values ('autre_metier', (got ->> 'liasse')::uuid);
-  select * into r from public.project_triage where project_id = 'e5a30000-0000-4000-8000-000000000102';
-  assert r.decision = 'ecarter' and r.reason = 'pas_notre_metier' and r.liasse = (got ->> 'liasse')::uuid and r.liasse_regle = 'autre_metier'
-    and r.company_ids = '{e5a30000-0000-4000-8000-000000000001}' and r.decided_by = 'e5a30000-0000-4000-8000-00000000a001',
-    format('décision écrite : %s', to_jsonb(r));
-  assert (r.undo ->> 'writtenAt')::timestamptz = r.decided_at and r.decided_at = (got ->> 'decided_at')::timestamptz, 'writtenAt = decided_at';
-  assert r.undo -> 'drafts' = '[]'::jsonb and r.undo ->> 'projectId' = 'e5a30000-0000-4000-8000-000000000102', 'annulation carte par carte';
-  select * into r from public.triage_visas where id = (got ->> 'liasse')::uuid;
-  assert r.n = 1 and r.regle = 'autre_metier' and r.annule_at is null and r.decided_by = 'e5a30000-0000-4000-8000-00000000a001', 'visa écrit';
-
-  got := public.decide_liasse('sans_contact', array['e5a30000-0000-4000-8000-000000000105', 'e5a30000-0000-4000-8000-000000000106']::uuid[], today);
-  assert (got ->> 'n')::int = 2 and (got ->> 'ignores')::int = 0, format('sans contact : %s', got);
-  insert into t_visas values ('sans_contact', (got ->> 'liasse')::uuid);
-  assert (select snooze_until = today + 3 + 60 and snooze_until_permit and decision = 'plus_tard' and reason is null
-          from public.project_triage where project_id = 'e5a30000-0000-4000-8000-000000000105'), 'VD : fin d''enquête + 60, au permis';
-  assert (select snooze_until = today + 3 + 60 and not snooze_until_permit
-          from public.project_triage where project_id = 'e5a30000-0000-4000-8000-000000000106'), 'NE : fin d''enquête + 60, sans permis';
-
-  -- Double appui : rien de plus, aucun visa vide.
-  got := public.decide_liasse('sans_contact', array['e5a30000-0000-4000-8000-000000000105', 'e5a30000-0000-4000-8000-000000000106']::uuid[], today);
-  assert (got ->> 'n')::int = 0 and got -> 'liasse' = 'null'::jsonb and (got ->> 'ignores')::int = 2, format('second appel : %s', got);
-  assert (select count(*) from public.triage_visas where regle = 'sans_contact' and decided_by = 'e5a30000-0000-4000-8000-00000000a001') = 1,
-    'second appel : aucun visa écrit';
-
-  -- Enquête sans fin d'enquête : repli sur le jour du visa + 60, au permis (Vaud).
-  got := public.decide_liasse('sans_contact', array['e5a30000-0000-4000-8000-000000000113']::uuid[], today);
-  assert (got ->> 'n')::int = 1 and (got ->> 'ignores')::int = 0, format('sans fin d''enquête : %s', got);
-  assert (select snooze_until = today + 60 and snooze_until_permit and decision = 'plus_tard'
-          from public.project_triage where project_id = 'e5a30000-0000-4000-8000-000000000113'), 'fin d''enquête nulle : jour du visa + 60';
-
-  begin
-    perform public.decide_liasse('installateur', array['e5a30000-0000-4000-8000-000000000104']::uuid[], today);
-    assert false, 'installateur : refus attendu';
-  exception when sqlstate '22023' then null;
-  end;
-  begin
-    perform public.decide_liasse('autre_metier', '{}'::uuid[], today);
-    assert false, 'tableau vide : refus attendu';
-  exception when sqlstate '22023' then null;
-  end;
-  begin
-    perform public.decide_liasse(null, array['e5a30000-0000-4000-8000-000000000102']::uuid[], today);
-    assert false, 'règle nulle : refus attendu';
-  exception when sqlstate '22023' then null;
-  end;
-
+  -- Visés : hors de la pile du jour.
+  assert not exists (select 1 from public.triage_candidates where project_id in ('e5a30000-0000-4000-8000-000000000102',
+    'e5a30000-0000-4000-8000-000000000105', 'e5a30000-0000-4000-8000-000000000106', 'e5a30000-0000-4000-8000-000000000113')), 'visés : hors de la file';
   -- Registre : le visa du jour, avec ses chantiers encore visés.
   assert public.project_overview(today, 'tous', p_registre => true) -> 'visas_du_jour' @> jsonb_build_array(jsonb_build_object(
     'liasse', (select liasse from t_visas where nom = 'autre_metier'), 'regle', 'autre_metier', 'n', 1, 'restants', 1)), 'visas_du_jour';
+
+  -- 20261117560000 : l'équipe lit le résumé et les visas, mais ne les écrit plus elle-même (42501) ; les fonctions du Tri
+  -- (tri_decider, tri_annuler_geste…) les tiennent.
+  assert exists (select 1 from public.project_triage where project_id = 'e5a30000-0000-4000-8000-000000000102'), 'lecture du résumé';
+  assert exists (select 1 from public.triage_visas where id = (select liasse from t_visas where nom = 'autre_metier')), 'lecture d''un visa';
+  begin
+    insert into public.project_triage (project_id, decision, company_ids, decided_at) values ('e5a30000-0000-4000-8000-000000000108', 'garder', '{}', now());
+    assert false, 'résumé : insertion directe';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    update public.project_triage set note = '[Essai]' where project_id = 'e5a30000-0000-4000-8000-000000000102';
+    assert false, 'résumé : modification directe';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    delete from public.project_triage where project_id = 'e5a30000-0000-4000-8000-000000000102';
+    assert false, 'résumé : suppression directe';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    insert into public.triage_visas (regle, n) values ('autre_metier', 1);
+    assert false, 'visa : insertion directe';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    update public.triage_visas set annule_at = now() where id = (select liasse from t_visas where nom = 'autre_metier');
+    assert false, 'visa : modification directe';
+  exception when insufficient_privilege then null;
+  end;
 end;
 $$;
 
@@ -643,100 +631,34 @@ end;
 $$;
 
 -- =====================================================================================================================
--- 11. undo_liasse
-
-set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"e5a30000-0000-4000-8000-00000000a001","role":"authenticated"}', true);
-
-do $$
-declare
-  today date := (select today from t_ctx);
-  v_autre uuid := (select liasse from t_visas where nom = 'autre_metier');
-  v_sans uuid := (select liasse from t_visas where nom = 'sans_contact');
-  v3 uuid;
-  got jsonb;
-  cards int;
-  at timestamptz;
-  r record;
-begin
-  got := public.undo_liasse(v_autre);
-  assert got = '{"n": 1, "deja": 0}'::jsonb, format('annulation : %s', got);
-  assert not exists (select 1 from public.project_triage where project_id = 'e5a30000-0000-4000-8000-000000000102'), 'décision retirée';
-  assert (select liasse_regle from public.triage_classee where project_id = 'e5a30000-0000-4000-8000-000000000102') = 'autre_metier', 'de retour dans la liasse';
-  assert (select annule_at is not null from public.triage_visas where id = v_autre), 'visa marqué annulé';
-
-  -- Visa de 2 chantiers, l'un retrié carte par carte : il n'est pas touché.
-  update public.project_triage set decision = 'garder', snooze_until = null, snooze_until_permit = false, liasse = null, liasse_regle = null,
-    decided_at = clock_timestamp()
-  where project_id = 'e5a30000-0000-4000-8000-000000000106';
-  got := public.undo_liasse(v_sans);
-  assert got = '{"n": 1, "deja": 1}'::jsonb, format('annulation après un retri : %s', got);
-  assert not exists (select 1 from public.project_triage where project_id = 'e5a30000-0000-4000-8000-000000000105'), 'chantier encore visé : retiré';
-  assert (select decision from public.project_triage where project_id = 'e5a30000-0000-4000-8000-000000000106') = 'garder', 'retrié : intact';
-
-  -- Visa, retri carte par carte, puis « Annuler » qui rend la décision d'avant avec son visa (restoreDecision).
-  got := public.decide_liasse('autre_metier', array['e5a30000-0000-4000-8000-000000000102']::uuid[], today);
-  v3 := (got ->> 'liasse')::uuid;
-  at := (got ->> 'decided_at')::timestamptz;
-  cards := (public.day_counts(today) ->> 'triage_decided_cards_today')::int;
-  update public.project_triage set decision = 'garder', reason = null, liasse = null, liasse_regle = null, decided_at = clock_timestamp()
-  where project_id = 'e5a30000-0000-4000-8000-000000000102';
-  assert (public.day_counts(today) ->> 'triage_decided_cards_today')::int = cards + 1, 'retri : une carte de plus';
-  update public.project_triage set decision = 'ecarter', reason = 'pas_notre_metier', liasse = v3, liasse_regle = 'autre_metier', decided_at = at
-  where project_id = 'e5a30000-0000-4000-8000-000000000102';
-  select * into r from public.project_triage where project_id = 'e5a30000-0000-4000-8000-000000000102';
-  assert r.liasse = v3 and r.decided_at = (select decided_at from public.triage_visas where id = v3), 'restauration : visa et heure du visa';
-  assert (public.day_counts(today) ->> 'triage_decided_cards_today')::int = cards, 'restauration : cartes du jour inchangées';
-  got := public.undo_liasse(v3);
-  assert got = '{"n": 1, "deja": 0}'::jsonb, format('annulation après restauration : %s', got);
-
-  begin
-    perform public.undo_liasse('e5a30000-0000-4000-8000-00000000ffff');
-    assert false, 'visa inconnu : refus attendu';
-  exception when sqlstate 'P0002' or sqlstate 'PGRST' then if pg_temp.code_de(sqlstate, sqlerrm) <> 'P0002' then raise; end if; null;
-  end;
-end;
-$$;
-
-reset role;
-
--- Visa, puis retri par un code qui ignore les colonnes du visa (writeDecision de v3.3, encore en ligne pendant la mise à
--- jour ou republié ensuite) : la nouvelle heure de décision sort le chantier de son visa (project_triage_sort_du_visa).
-update public.projects set inquiry_end = (select today from t_ctx) + 3 where id = 'e5a30000-0000-4000-8000-000000000105';
-
-set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"e5a30000-0000-4000-8000-00000000a001","role":"authenticated"}', true);
+-- 11. Une décision réécrite sort de son visa (project_triage_sort_du_visa)
+--
+-- 20261117560000 : undo_liasse (annuler un visa) est retirée. Le déclencheur reste : une nouvelle heure de décision écrite par
+-- la base (tri_resumer, quand une décision est prise pour le chantier) sort le chantier de son visa ; une date de report
+-- changée seule le garde (§ 10).
 
 do $$
 declare
   today date := (select today from t_ctx);
-  got jsonb;
-  cards int;
   at timestamptz := clock_timestamp();
+  v uuid := gen_random_uuid();
   r record;
 begin
-  got := public.decide_liasse('sans_contact', array['e5a30000-0000-4000-8000-000000000105']::uuid[], today);
-  assert (got ->> 'n')::int = 1, format('visa avant le retri : %s', got);
-  cards := (public.day_counts(today) ->> 'triage_decided_cards_today')::int;
-
-  insert into public.project_triage (project_id, decision, company_ids, reason, note, snooze_until, snooze_until_permit, decided_by, decided_at, undo)
-  values ('e5a30000-0000-4000-8000-000000000105', 'plus_tard', '{e5a30000-0000-4000-8000-000000000001}', null, null, today + 37, true,
-    'e5a30000-0000-4000-8000-00000000a001', at, jsonb_build_object('projectId', 'e5a30000-0000-4000-8000-000000000105', 'writtenAt', to_jsonb(at)))
-  on conflict (project_id) do update set
-    decision = excluded.decision, company_ids = excluded.company_ids, reason = excluded.reason, note = excluded.note,
-    snooze_until = excluded.snooze_until, snooze_until_permit = excluded.snooze_until_permit, decided_by = excluded.decided_by,
-    decided_at = excluded.decided_at, undo = excluded.undo;
+  update public.projects set inquiry_end = today + 3 where id = 'e5a30000-0000-4000-8000-000000000105';
+  insert into public.triage_visas (id, regle, n, decided_by) values (v, 'sans_contact', 1, 'e5a30000-0000-4000-8000-00000000a001');
+  update public.project_triage set liasse = v, liasse_regle = 'sans_contact', snooze_until = today + 63
+  where project_id = 'e5a30000-0000-4000-8000-000000000105';
+  assert (select liasse = v from public.project_triage where project_id = 'e5a30000-0000-4000-8000-000000000105'), 'visé';
+  update public.project_triage set decision = 'plus_tard', snooze_until = today + 37, decided_at = at
+  where project_id = 'e5a30000-0000-4000-8000-000000000105';
   select * into r from public.project_triage where project_id = 'e5a30000-0000-4000-8000-000000000105';
-  assert r.liasse is null and r.liasse_regle is null and r.decision = 'plus_tard' and r.snooze_until = today + 37 and r.decided_at = at,
-    format('retri sans les colonnes du visa : hors du visa (%s)', to_jsonb(r));
-  assert (public.day_counts(today) ->> 'triage_decided_cards_today')::int = cards + 1, 'retri sans les colonnes du visa : une carte de plus';
-  got := public.undo_liasse((got ->> 'liasse')::uuid);
-  assert got = '{"n": 0, "deja": 1}'::jsonb, format('annulation de la liasse après ce retri : %s', got);
-  assert (select decision from public.project_triage where project_id = 'e5a30000-0000-4000-8000-000000000105') = 'plus_tard', 'retrié : intact';
+  assert r.liasse is null and r.liasse_regle is null and r.snooze_until = today + 37 and r.decided_at = at,
+    format('nouvelle heure de décision : hors du visa (%s)', to_jsonb(r));
+  -- Le visa « autre métier » de …0102, annulé comme undo_liasse l'annulait : …0102 rendu à trier.
+  update public.triage_visas set annule_at = now() where id = (select liasse from t_visas where nom = 'autre_metier');
+  delete from public.project_triage where project_id = 'e5a30000-0000-4000-8000-000000000102';
 end;
 $$;
-
-reset role;
 
 -- Ce report pris carte par carte attend le permis : fenêtre close et date de report échue, il ne revient pas.
 do $$
@@ -774,9 +696,14 @@ begin
   assert (select bool_and(i ? 'liasse' and i ? 'decision' and i ? 'snooze_until_permit') from jsonb_array_elements(got -> 'items') i), 'lignes à 14 clés';
   assert public.project_overview(today, p_etat => 'a_trier') -> 'visas_du_jour' = '[]'::jsonb, 'visas du jour : registre seulement';
 
-  -- Un visa du jour non annulé apparaît avec ses restants ; les visas annulés n'y sont plus.
-  perform set_config('request.jwt.claims', '{"sub":"e5a30000-0000-4000-8000-00000000a001","role":"authenticated"}', true);
-  v4 := (public.decide_liasse('autre_metier', array['e5a30000-0000-4000-8000-000000000102']::uuid[], today) ->> 'liasse')::uuid;
+  -- Un visa du jour non annulé apparaît avec ses restants ; les visas annulés n'y sont plus. …0102 visé de nouveau (comme
+  -- decide_liasse le faisait avant 20261117560000).
+  v4 := gen_random_uuid();
+  insert into public.triage_visas (id, regle, n, decided_by) values (v4, 'autre_metier', 1, 'e5a30000-0000-4000-8000-00000000a001');
+  insert into public.project_triage (project_id, decision, company_ids, reason, decided_by, decided_at, undo, liasse, liasse_regle)
+  values ('e5a30000-0000-4000-8000-000000000102', 'ecarter', '{e5a30000-0000-4000-8000-000000000001}', 'pas_notre_metier',
+    'e5a30000-0000-4000-8000-00000000a001', now(),
+    jsonb_build_object('projectId', 'e5a30000-0000-4000-8000-000000000102', 'drafts', '[]'::jsonb), v4, 'autre_metier');
   got := public.project_overview(today, p_registre => true) -> 'visas_du_jour';
   assert got @> jsonb_build_array(jsonb_build_object('liasse', v4, 'regle', 'autre_metier', 'n', 1, 'restants', 1)), format('visa du jour : %s', got);
   assert not got @> jsonb_build_array(jsonb_build_object('liasse', (select liasse from t_visas where nom = 'autre_metier'))), 'visa annulé absent';
@@ -807,8 +734,8 @@ declare
   f text;
 begin
   foreach f in array array['public.lots_cfc_of(jsonb)', 'public.content_texts(jsonb, text, text)', 'public.content_holes(jsonb, text, text, text[], text)',
-    'public.draft_holes(uuid)', 'public.draft_readiness(date, uuid)', 'public.day_counts(date, uuid)', 'public.decide_liasse(text, uuid[], date)',
-    'public.undo_liasse(uuid)', 'public.project_overview(date, text, uuid, text, text, text, text, integer, text, boolean)'] loop
+    'public.draft_holes(uuid)', 'public.draft_readiness(date, uuid)', 'public.day_counts(date, uuid)',
+    'public.project_overview(date, text, uuid, text, text, text, text, integer, text, boolean)'] loop
     assert not has_function_privilege('anon', f, 'execute'), format('anon ne doit pas exécuter %s', f);
     assert has_function_privilege('authenticated', f, 'execute'), format('authenticated exécute %s', f);
     assert has_function_privilege('service_role', f, 'execute'), format('service_role exécute %s', f);
@@ -819,6 +746,16 @@ begin
   assert not has_table_privilege('anon', 'public.triage_visas', 'select'), 'anon : triage_visas';
   assert has_table_privilege('authenticated', 'public.triage_classee', 'select'), 'authenticated : triage_classee';
   assert not has_table_privilege('authenticated', 'public.triage_classee', 'insert'), 'authenticated : triage_classee en lecture seule';
+  -- 20261117560000 : project_triage et triage_visas en lecture seule pour l'équipe et la clé de service ; rien pour anon.
+  assert has_table_privilege('authenticated', 'public.project_triage', 'select') and has_table_privilege('authenticated', 'public.triage_visas', 'select')
+     and has_table_privilege('service_role', 'public.project_triage', 'select') and has_table_privilege('service_role', 'public.triage_visas', 'select'),
+    'lecture du résumé et des visas';
+  assert not has_table_privilege('authenticated', 'public.project_triage', 'insert, update, delete, truncate')
+     and not has_table_privilege('authenticated', 'public.triage_visas', 'insert, update, delete, truncate')
+     and not has_table_privilege('service_role', 'public.project_triage', 'insert, update, delete, truncate')
+     and not has_table_privilege('service_role', 'public.triage_visas', 'insert, update, delete, truncate'), 'aucune écriture directe';
+  assert not has_table_privilege('anon', 'public.project_triage', 'select, insert, update, delete, truncate, references, trigger')
+     and not has_table_privilege('anon', 'public.triage_visas', 'select, insert, update, delete, truncate, references, trigger'), 'anon : rien';
 end;
 $$;
 
@@ -832,7 +769,7 @@ begin
   foreach call in array array[
     'select 1 from public.triage_classee limit 1',
     'select 1 from public.triage_visas limit 1',
-    'select public.decide_liasse(''autre_metier'', array[''e5a30000-0000-4000-8000-000000000102'']::uuid[], (now() at time zone ''Europe/Zurich'')::date)',
+    'select 1 from public.project_triage limit 1',
     'select public.draft_holes()',
     'select public.day_counts((now() at time zone ''Europe/Zurich'')::date)'
   ] loop

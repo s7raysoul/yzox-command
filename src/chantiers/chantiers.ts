@@ -62,7 +62,7 @@ export const AUTRES_LISTES: readonly {
   {
     code: "plus_tard",
     titre: "Plus tard",
-    explication: "Reportés : chacun revient à trier le jour choisi.",
+    explication: "Mis à plus tard un par un : chacun revient à trier le jour choisi.",
     vide: "Rien n'est reporté. « Plus tard », au moment de trier, range un chantier ici.",
     reprendre: true,
     toujours: true,
@@ -70,7 +70,7 @@ export const AUTRES_LISTES: readonly {
   {
     code: "mis_de_cote",
     titre: "Mis de côté",
-    explication: "Mis de côté d'un coup, avec d'autres : ceux sans personne à qui écrire reviendront à trier plus tard ; ceux d'un autre métier sont écartés.",
+    explication: "Rangés d'un coup avec d'autres, sans décision un par un : ceux sans personne à qui écrire reviendront à trier plus tard ; ceux d'un autre métier sont écartés.",
     vide: "Rien n'est mis de côté. « Mettre de côté », sous les chantiers à trier, range ici ceux qui ne demandent pas de décision un par un.",
     reprendre: true,
     toujours: true,
@@ -763,7 +763,7 @@ export const RAISONS_ECART: Record<string, string> = {
   trop_loin: "Trop loin",
   pas_notre_metier: "Pas notre métier",
   deja_attribue: "Déjà attribué",
-  carnet_plein: "Carnet plein",
+  carnet_plein: "Carnet de commandes plein",
   delai_trop_court: "Délai trop court",
 };
 
@@ -794,6 +794,8 @@ export function actionSuivante(
     reprise?: boolean;
     /** La lettre ou l'offre d'une entreprise de ce chantier se rédige (tâche lancée par « Garder » ou par un appui). */
     enRedaction?: boolean;
+    /** La dernière rédaction de l'entreprise à préparer n'a pas abouti (panne) : le bouton propose de réessayer. */
+    redactionEchouee?: boolean;
   },
 ): ActionSuivante {
   const offre = l.sorte === "appel_offres";
@@ -814,7 +816,11 @@ export function actionSuivante(
       const enCours = l.blocage === "en_redaction" || l.blocage === "erreur_redaction";
       return { sorte: "ouvrir", libelle: enCours ? (offre ? "Ouvrir l'offre" : "Ouvrir la lettre") : offre ? "Compléter l'offre" : "Compléter la lettre", href: o.lettre, icone };
     }
-    if (o.preparer) return { sorte: "preparer", libelle: offre ? "Préparer l'offre" : "Préparer la lettre", ...o.preparer };
+    // Après une panne de la rédaction, le même geste, dit comme ce qu'il est : réessayer (l'avis de la barre dit la panne).
+    if (o.preparer) {
+      const libelle = o.redactionEchouee ? (offre ? "Réessayer l'offre" : "Réessayer la lettre") : offre ? "Préparer l'offre" : "Préparer la lettre";
+      return { sorte: "preparer", libelle, ...o.preparer };
+    }
     // Jamais « Préparer la lettre » pendant que l'IA l'écrit : le bouton le dit, et la page se relit jusqu'à la fin.
     if (o.enRedaction) return { sorte: "redaction", libelle: offre ? "L'offre se rédige…" : "La lettre se rédige…" };
     if (o.lettre) return { sorte: "ouvrir", libelle: offre ? "Ouvrir l'offre" : "Ouvrir la lettre", href: o.lettre, icone };

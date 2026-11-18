@@ -1,14 +1,32 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { refusCrochetsDeRelance } from "@/followups/send";
+import { APRES_COUP } from "@/followups/apres-coup";
+import { ecarterLaRelance } from "@/followups/ecarter";
+import { PAS_DE_RELANCE } from "@/followups/pas-de-relance";
+import { imiterRelanceEcarter } from "@/followups/relance-ecarter-essai";
 import { PAS_EN_COURS_D_ENVOI, RELANCE_EN_COURS_D_ENVOI, preparerRelance, texteDeRelance } from "./relance";
 
 // Relance à la demande : préparée, jamais envoyée (aucun transport ici) ; fausse base en mémoire.
 
 const Q = "44444444-4444-4444-8444-444444444444";
 type Ligne = Record<string, unknown>;
-function fausseBase(tables: Record<string, Ligne[]>, { avantEcriture }: { avantEcriture?: () => void } = {}) {
+type Refus = { code: string; message: string };
+function fausseBase(
+  tables: Record<string, Ligne[]>,
+  {
+    avantEcriture,
+    garde,
+    rpc,
+  }: {
+    avantEcriture?: () => void;
+    /** Les déclencheurs de la base sur une ligne réécrite (avant, valeurs) : un refus, ou rien. */
+    garde?: (avant: Ligne, valeurs: Ligne) => Refus | null;
+    rpc?: (nom: string, args: Ligne) => { data: unknown; error: unknown };
+  } = {},
+) {
   return {
+    rpc: async (nom: string, args: Ligne) => (rpc ? rpc(nom, args) : { data: null, error: null }),
     from(table: string) {
       const filtres: ((l: Ligne) => boolean)[] = [];
       let valeurs: Ligne | null = null;
@@ -28,6 +46,8 @@ function fausseBase(tables: Record<string, Ligne[]>, { avantEcriture }: { avantE
         single: async () => ({ data: insere, error: null }),
         then: (r: (x: unknown) => unknown) => {
           const v = vises();
+          const refus = valeurs && garde ? v.map((l) => garde(l, valeurs!)).find(Boolean) : null;
+          if (refus) return Promise.resolve({ data: null, error: refus }).then(r);
           if (valeurs) for (const l of v) Object.assign(l, valeurs);
           return Promise.resolve({ data: v.map((l) => ({ ...l })), error: null }).then(r);
         },
@@ -108,7 +128,7 @@ test("N3 : un devis signé sur papier (même remis à « Devis envoyé ») ne se
   const admin = {
     from(t: string) {
       const b = base.from(t) as Record<string, (...a: unknown[]) => unknown>;
-      for (const k of ["lt", "is", "not", "order", "or", "in"]) b[k] ??= () => b;
+      for (const k of ["lt", "lte", "limit", "is", "not", "order", "or", "in"]) b[k] ??= () => b;
       b.range ??= () => b;
       return b;
     },
@@ -154,7 +174,7 @@ test("signé en v1 puis renvoyé en v2 (avant le lot 5) : la v2 attend sa signat
   const admin = {
     from(t: string) {
       const b = base.from(t) as Record<string, (...a: unknown[]) => unknown>;
-      for (const k of ["lt", "is", "not", "order", "or", "in"]) b[k] ??= () => b;
+      for (const k of ["lt", "lte", "limit", "is", "not", "order", "or", "in"]) b[k] ??= () => b;
       b.range ??= () => b;
       return b;
     },
@@ -186,4 +206,55 @@ test("relance à la demande : une relance qui part pendant qu'on la reprend n'es
   assert.deepEqual(await preparerRelance(fausseBase(t3), Q), { followUpId: "f1", companyId: "c1" });
   assert.deepEqual([t3.follow_ups[0].status, t3.follow_ups[0].sent_at, t3.follow_ups[0].send_error], ["a_valider", null, null]);
   assert.equal(PAS_EN_COURS_D_ENVOI, 'send_error.is.null,send_error.neq."Envoi en cours"');
+});
+
+// follow_ups_reprise_garde (20261117550000, corrigée par la base) imitée : une relance écartée par le patron ne revient d'office
+// (la clé de service : la tâche du matin) que si son devis porte une date ; la demande du patron (sa session) passe toujours.
+// follow_ups_trace_ecart : une relance qui n'est plus écartée perd sa marque d'écart.
+const gardeDeLaBase =
+  (tables: Record<string, Ligne[]>, cle: "session" | "service") =>
+  (avant: Ligne, valeurs: Ligne): Refus | null => {
+    if (avant.status === "ignore" && valeurs.status !== undefined && valeurs.status !== "ignore") {
+      const devisDeLaRelance = (tables.quotes ?? []).find((q) => q.id === avant.quote_id);
+      if (avant.ecartee_par === "patron" && cle === "service" && !devisDeLaRelance?.next_action_on) return { code: "55000", message: APRES_COUP.ecartee };
+      Object.assign(avant, { ecartee_le: null, ecartee_par: null });
+    }
+    return null;
+  };
+
+test("Relancer → Ne pas relancer → Relancer : une seule ligne, de nouveau à valider, avec la session de l'utilisateur, sans refus", async () => {
+  const tables: Record<string, Ligne[]> = { quotes: [devis({ next_action_on: "2026-11-12" })], follow_ups: [] };
+  const base = () => fausseBase(tables, { garde: gardeDeLaBase(tables, "session"), rpc: imiterRelanceEcarter(tables) });
+  // 1. Relancer : la relance à la demande, à valider.
+  assert.deepEqual(await preparerRelance(base(), Q), { followUpId: "nouvelle", companyId: "c1" });
+  // 2. Ne pas relancer : écartée par le patron, la date du devis effacée.
+  assert.deepEqual(await ecarterLaRelance(base(), "nouvelle"), { message: PAS_DE_RELANCE });
+  assert.deepEqual([tables.follow_ups[0].status, tables.follow_ups[0].ecartee_par, tables.quotes[0].next_action_on], ["ignore", "patron", null]);
+  // 3. Relancer : la même ligne reprise, à valider, sans marque d'écart ; aucune autre ligne.
+  assert.deepEqual(await preparerRelance(base(), Q), { followUpId: "nouvelle", companyId: "c1" });
+  assert.equal(tables.follow_ups.length, 1);
+  assert.deepEqual([tables.follow_ups[0].status, tables.follow_ups[0].reason, tables.follow_ups[0].ecartee_par], ["a_valider", "a_la_demande", null]);
+});
+
+test("Relancer après « Ne pas relancer », la base refuse quand même (une course) : sa phrase, et l'écran se relit", async () => {
+  const tables: Record<string, Ligne[]> = {
+    quotes: [devis()],
+    follow_ups: [{ id: "f1", quote_id: Q, reason: "a_la_demande", status: "ignore", ecartee_par: "patron", send_error: null }],
+  };
+  const r = await preparerRelance(fausseBase(tables, { garde: gardeDeLaBase(tables, "service") }), Q);
+  assert.deepEqual(r, { error: APRES_COUP.ecartee, relire: true });
+  assert.equal(tables.follow_ups[0].status, "ignore");
+});
+
+test("« Relancer » écrit avec la session de l'utilisateur : l'action du devis passe la session à preparerRelance, jamais la clé de service", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const actions = await readFile(new URL("../app/(app)/_devis/actions.ts", import.meta.url), "utf8");
+  const corps = actions.slice(actions.indexOf("export async function preparerLaRelance"));
+  const fin = corps.indexOf("\n}\n");
+  const fonction = corps.slice(0, fin);
+  assert.match(fonction, /const \{ supabase \} = await requireUser\(\);/);
+  assert.match(fonction, /preparerRelance\(supabase, /);
+  assert.doesNotMatch(fonction, /createAdmin|admin|service/i);
+  const relance = await readFile(new URL("./relance.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(relance, /createAdmin|SERVICE_ROLE|supabase\/admin/);
 });

@@ -11,6 +11,7 @@ import { triageAViser } from "@/triage/liasses";
 import { ailleursDe, buildGestures, gestureCount, messageSansTrou, triProgress, type PlanDocument, type PlanKept, type PlanReady } from "./rules";
 import {
   DAY_COUNT_KEYS,
+  type ComptesDuJour,
   type DayCountKey,
   type DayCounts,
   type DayCountsBase,
@@ -36,9 +37,15 @@ function record(data: Json | null): Record<string, Json | undefined> {
   return data && typeof data === "object" && !Array.isArray(data) ? data : {};
 }
 
-function readCounts(data: Json | null): Record<DayCountKey, number> {
+function readCounts(data: Json | null): ComptesDuJour {
   const row = record(data);
-  return Object.fromEntries(DAY_COUNT_KEYS.map((key) => [key, Number(row[key] ?? 0) || 0])) as Record<DayCountKey, number>;
+  const nombres = Object.fromEntries(DAY_COUNT_KEYS.map((key) => [key, Number(row[key] ?? 0) || 0])) as Record<DayCountKey, number>;
+  return { ...nombres, lettres_a_relancer: nombreOuAbsent(row.lettres_a_relancer) };
+}
+
+/** Un nombre lu par la base, ou null quand il manque ou ne se lit pas (jamais un zéro inventé). */
+export function nombreOuAbsent(v: Json | undefined): number | null {
+  return typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : null;
 }
 
 function readStakes(data: Json | null, today: string): Stakes {
@@ -64,7 +71,7 @@ function readStakes(data: Json | null, today: string): Stakes {
  * Lot de cartes du Tri : les décisions prises carte par carte aujourd'hui et la pile du jour (hors liasses à viser, comme
  * triageAViser) ; les liasses à viser sont comptées à part.
  */
-function triFromCounts(counts: Record<DayCountKey, number>, today: string, segments: TriDecision[]): TriProgress {
+function triFromCounts(counts: ComptesDuJour, today: string, segments: TriDecision[]): TriProgress {
   const progress = triProgress({
     decided: counts.triage_decided_cards_today,
     due: triageAViser(counts).pile,
@@ -78,7 +85,7 @@ function triFromCounts(counts: Record<DayCountKey, number>, today: string, segme
 }
 
 /** Pastilles d'une portée : décisions du Tri, « À valider » et choses à faire, par les mêmes fonctions pour chaque portée. */
-function withBadges(counts: Record<DayCountKey, number>): DayCountsBase {
+function withBadges(counts: ComptesDuJour): DayCountsBase {
   return {
     ...counts,
     toTriage: triageAViser(counts).total,
@@ -104,7 +111,7 @@ export async function computeDayCounts(client: Client, now = new Date(), entrepr
   const toutes = record(data).toutes;
   // Décisions du jour : une par geste (tri_gestes_du_jour, compte exact), à la place du nombre de day_counts (qui compte encore
   // l'ancien résumé, une ligne par chantier) ; la pastille, le Mètre et le compteur lisent ce même nombre.
-  const avecGestes = (c: Record<DayCountKey, number>, g: GestesDuJour) => ({ ...c, triage_decided_cards_today: g.total });
+  const avecGestes = (c: ComptesDuJour, g: GestesDuJour) => ({ ...c, triage_decided_cards_today: g.total });
   return {
     ...withBadges(avecGestes(readCounts(data), gestes)),
     entreprise,
@@ -169,18 +176,6 @@ async function keptById(client: Client, projectIds: string[]): Promise<PlanKept[
   );
 }
 
-/**
- * Relances de devis « à valider » de la portée de day_counts (règle « relance » : un devis compte pour son entreprise), pour
- * les retirer de « Relisez N relances » (lettres et offres) : elles se disent avec le suivi du devis. Une erreur lève.
- */
-async function relancesDeDevisAValider(client: Client, entreprise: string | null): Promise<number> {
-  let q = client.from("follow_ups").select("id, quotes!inner(company_id)", { count: "exact", head: true }).eq("status", "a_valider").not("quote_id", "is", null);
-  if (entreprise) q = q.eq("quotes.company_id", entreprise);
-  const { count, error } = await q;
-  fail("des relances de devis", error);
-  return count ?? 0;
-}
-
 async function envoisById(client: Client, ids: string[]) {
   if (ids.length === 0) return [];
   const { data, error } = await client
@@ -242,7 +237,7 @@ export async function readPlanCompanies(client: Client) {
 export type PlanCompanyRow = Awaited<ReturnType<typeof readPlanCompanies>>[number];
 
 /** Sortes de rappels que l'écran Aujourd'hui montre dans « Aussi à faire » : celles que le rail des chantiers ne porte pas. */
-export const SORTES_RAPPELS = ["signe", "relu", "sans_suite", "part_non_envoyee", "mise_en_route", "documents"] as const;
+export const SORTES_RAPPELS = ["signe", "relu", "sans_suite", "rappel_devis", "part_non_envoyee", "mise_en_route", "documents"] as const;
 
 /**
  * Les rappels de « Aussi à faire » (écran Aujourd'hui), et seulement eux : une lecture des choses à faire une par une
@@ -331,7 +326,7 @@ export async function computeDayPlan(
 
   // Vague 2 : le détail de ce qui est à faire, seulement ce qui sert ; avec une entreprise, les chantiers décidés qui la
   // concernent (le Mètre ne sert qu'après cette vague).
-  const [messages, quotes, readyQuotes, envois, kept, ready, documents, relancesDeDevis] = await Promise.all([
+  const [messages, quotes, readyQuotes, envois, kept, ready, documents] = await Promise.all([
     openMessages(client, idsOf("devis", "client")),
     quotesById(
       client,
@@ -342,7 +337,6 @@ export async function computeDayPlan(
     keptById(client, idsOf("projet", "offre_gardee")),
     dayCounts.contacts_ready_clean > 0 ? readyMessages(client, entreprise) : [],
     dayCounts.documents_expiring > 0 ? expiring(client, today, entreprise) : [],
-    dayCounts.followups_to_validate > 0 ? relancesDeDevisAValider(client, entreprise) : 0,
   ]);
 
   // Mètre : les 20 premières décisions du jour, une par geste (de cette entreprise, avec une entreprise).
@@ -368,7 +362,6 @@ export async function computeDayPlan(
       documents,
       tri,
       entreprise,
-      relancesDeDevis,
     }),
     counts: dayCounts,
     stakes: readStakes(stakes.data, today),
@@ -380,4 +373,15 @@ export async function computeDayPlan(
     entreprise,
     ailleurs: dayCounts.toutes ? ailleursDe(dayCounts.toutes, dayCounts) : null,
   };
+}
+
+/**
+ * Le rappel d'un mois d'un devis (20261117550000), pour la page du devis : sa ligne rappel_devis de day_gestures, dans la portée
+ * de son entreprise (p_company) ; la règle de la base, jamais recalculée ici. Une lecture manquée : null (rien n'est dit).
+ */
+export async function rappelDuDevis(client: Client, quoteId: string, companyId: string, today: string): Promise<{ ecarteLe: string | null } | null> {
+  const { data, error } = await client.rpc("day_gestures", { p_today: today, p_company: companyId });
+  if (error) return null;
+  const ligne = (data ?? []).find((g) => g.kind === "rappel_devis" && g.ref === "devis" && g.id === quoteId);
+  return ligne ? { ecarteLe: ligne.event_at ?? null } : null;
 }

@@ -4,9 +4,9 @@ import { NOTES, type ChiffresDuJour, type NoteCle } from "@/chantiers/rail";
 import { cn } from "@/kit/cn";
 import { EcarterSousNote, type EntrepriseDuGeste, type EntrepriseProposee } from "./ecarter-sous-note";
 
-// En-tête de Nouveau (lot 13, « tout montrer, trié par note ») : combien d'avis à chaque note, chaque groupe menant à sa part
-// de la liste (sa position dans la liste triée), et le filtre que le patron choisit lui-même (« Tout » par défaut, « 4 et
-// 5 », « 3 et plus »), retenu dans l'adresse. Un filtre actif se dit, avec le nombre d'avis qu'il cache et « Tout voir ».
+// En-tête de Nouveau (lot 13, « tout montrer, trié par note ») : le filtre que le patron choisit lui-même (« Tout » par
+// défaut, « 4 et 5 », « 3 et plus »), chacun avec le nombre d'avis qu'il montre, retenu dans l'adresse. Les places par note
+// (groupesParNote, ?dn=) restent lues par l'adresse : un ancien lien « notés 4 » mène toujours à sa place.
 
 /** Avis lus d'abord dans Nouveau, puis à chaque « Voir la suite ». */
 export const PAR_PAGE = 50;
@@ -167,61 +167,33 @@ export function EnTeteNouveau({
 }) {
   const par = chiffres.nouveauParNote;
   if (!par) return null;
-  const groupes = groupesParNote(par, chiffres.nouveauSansNote);
-  const caches = cachesParFiltre(par, noteMin);
   return (
     <section aria-label="Nouveau par note" className="flex flex-col gap-1.5 px-1 lg:max-w-[760px] lg:px-0 xl:max-w-none">
-      {/* Une rangée de cases (le nombre, puis « notés 5 ») : une seule ligne au téléphone, chaque case mène à sa part de la
-          liste ; un groupe que le filtre cache est plus pâle et mène à la liste entière, à sa place. */}
-      <p id="aller-aux-avis" className="sr-only">Aller aux avis de cette note dans la liste</p>
-      <ul aria-describedby="aller-aux-avis" className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${groupes.length}, minmax(0, 1fr))` }}>
-        {groupes.map((g) => {
-          const visible = !noteMin || g.noteMin >= noteMin || g.noteMin === -1;
-          const contenu = (
-            <>
-              <span className={cn("text-[17px] leading-tight font-bold tabular-nums", visible ? "text-encre" : "text-encre-2")}>{g.n}</span>
-              {/* « notés 5 › » : la flèche dit que la case mène à cette part de la liste. */}
-              <span className="text-second leading-tight text-encre-2">{g.n > 0 ? `${g.libelle} ›` : g.libelle}</span>
-            </>
-          );
-          const forme = "flex min-h-12 flex-col items-center justify-center rounded-tuile px-1 py-1 text-center";
-          return (
-            <li key={g.cle} className="min-w-0">
-              {g.n > 0 ? (
-                <Link
-                  // La place se dit par la note (dn) : le serveur la recalcule au clic, d'après les nombres de ce moment.
-                  href={lienNouveau({ note: visible ? noteMin : null, dn: g.dn }, entreprise)}
-                  aria-label={`${g.texte}${visible ? "" : " (cachés par le filtre)"}`}
-                  className={cn(forme, visible ? "bg-carte shadow-[inset_0_0_0_1.5px_var(--filet-fort)] hover:bg-carte-2 active:bg-filet" : "shadow-[inset_0_0_0_1.5px_var(--filet)]")}
-                >
-                  {contenu}
-                </Link>
-              ) : (
-                <span aria-label={g.texte} className={cn(forme, "shadow-[inset_0_0_0_1.5px_var(--filet)]")}>
-                  {contenu}
-                </span>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-      {/* Le filtre et le geste en bloc sur une même ligne (une ligne de gagnée au téléphone). */}
+      {/* Une seule façon de filtrer par note (contrôle d'ensemble, G3) : « Tout », « 4 et 5 », « 3 et plus », chacune avec le
+          nombre d'avis qu'elle montre (un avis sans note reste montré). L'ancienne rangée « 440 notés 5 › / 420 notés 4 › … »
+          faisait la même chose et prenait une rangée de plus au-dessus du premier chantier. La liste dit déjà ses groupes par
+          note (« 440 avis notés 5 »). */}
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
       <nav aria-label="Filtre de note" className="flex flex-wrap items-center gap-1.5 sm:gap-2">
         {FILTRES.map((f) => {
           const pris = f.note === noteMin;
+          const montres = Math.max(0, chiffres.etapes.nouveau - cachesParFiltre(par, f.note));
           return (
             <Link
               key={f.texte}
               href={lienNouveau({ note: f.note }, entreprise)}
               aria-current={pris ? "page" : undefined}
+              aria-label={`${f.texte} : ${montres} avis`}
               className={cn(
-                // Au téléphone, plus serrées : le filtre et « Écarter… » tiennent sur une ligne à 390 px.
-                "inline-flex min-h-12 items-center rounded-full px-3 text-[15px] font-semibold whitespace-nowrap sm:px-4",
+                // Au téléphone, plus serrées : les trois filtres tiennent sur une ligne à 375 px.
+                "inline-flex min-h-12 items-center gap-1.5 rounded-full px-3 text-[15px] font-semibold whitespace-nowrap sm:px-4",
                 pris ? "bg-encre text-fond" : "text-encre shadow-[inset_0_0_0_1.5px_var(--filet-fort)] hover:bg-carte",
               )}
             >
               {f.texte}
+              <span aria-hidden className={cn("font-bold tabular-nums", pris ? "text-fond" : "text-encre-2")}>
+                {montres}
+              </span>
             </Link>
           );
         })}
@@ -229,15 +201,6 @@ export function EnTeteNouveau({
       {/* Étape 2 : discret, à côté du filtre. En « Toutes », le panneau demande de choisir une entreprise. */}
       {chiffres.etapes.nouveau > 0 && <EcarterSousNote key={choisie?.id ?? "toutes"} choisie={choisie} proposees={proposees} />}
       </div>
-      {noteMin && caches > 0 && (
-        // Un filtre n'a rien d'urgent : ton neutre, et « Tout voir » à côté (ou dessous au téléphone), sans point qui traîne.
-        <p role="status" className="flex flex-wrap items-center justify-between gap-x-3 rounded-tuile bg-carte px-3.5 py-1 text-courant font-semibold text-encre shadow-carte">
-          <span className="py-2">{`${chiffres.etapes.nouveau - caches} avis affichés · ${caches} sous la note ${noteMin} ne le sont pas`}</span>
-          <Link href={lienNouveau({ note: null }, entreprise)} className="inline-flex min-h-12 items-center font-bold text-action-texte underline underline-offset-4">
-            Tout voir
-          </Link>
-        </p>
-      )}
       {(depart > 0 || reprise) && (
         // id : l'écran s'y pose après un « Voir la suite » qui replie le début (useArriveeApresRepli) ; on lit d'abord où l'on est.
         <p id="nouveau-plage" className="flex scroll-mt-3 flex-wrap items-center gap-x-3 text-courant text-encre-2">

@@ -93,7 +93,7 @@ export function pourMessage(nomCourtChoisi: string | null, nombreEntreprises?: n
  * décidé entre l'affichage et l'écriture : « Gardé pour Plâtrerie ; Chauffage avait déjà décidé ». ecrites et laissees sont
  * des noms déjà assemblés (« Plâtrerie et Menuiserie ») ; null s'il n'y a rien de laissé (le message habituel vaut).
  */
-export function texteLaissees(geste: "Gardé" | "Écarté" | "Reporté", ecrites: string, laissees: string, plusieursLaissees: boolean): string | null {
+export function texteLaissees(geste: "Gardé" | "Écarté" | "Plus tard", ecrites: string, laissees: string, plusieursLaissees: boolean): string | null {
   if (!laissees) return null;
   const avaient = `${laissees} ${plusieursLaissees ? "avaient" : "avait"} déjà décidé`;
   return ecrites ? `${geste} pour ${ecrites} ; ${avaient}` : `Rien n'a changé : ${avaient}`;

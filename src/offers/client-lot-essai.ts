@@ -25,6 +25,15 @@ function condition(expr: string): Filtre {
   return negation ? (l) => (op === "is" ? !brut(l) : l[col] != null && !brut(l)) : brut;
 }
 
+/** La valeur d'une colonne, ou d'un champ JSON lu en texte (« payload->>projectId »), comme PostgREST la compare. */
+function champ(l: Ligne, k: string): unknown {
+  const i = k.indexOf("->>");
+  // Une ligne d'essai qui porte la clé telle quelle (« "payload->>projectId": … ») : prise comme elle est.
+  if (i < 0 || k in l) return l[k];
+  const v = (l[k.slice(0, i)] as Record<string, unknown> | null | undefined)?.[k.slice(i + 3)];
+  return v === undefined || v === null ? null : String(v);
+}
+
 export function clientLot(
   tables: Record<string, Ligne[]>,
   options: {
@@ -85,15 +94,15 @@ export function clientLot(
         insert: (v: Ligne | Ligne[]) => ((mode = "insert"), (valeurs = v), b),
         upsert: (v: Ligne | Ligne[], o?: { onConflict?: string; ignoreDuplicates?: boolean }) => ((mode = "insert"), (valeurs = v), (conflit = o?.onConflict ? o.onConflict.split(",") : null), b),
         delete: () => ((mode = "delete"), b),
-        eq: (k: string, v: unknown) => (filtres.push((l) => l[k] === v), b),
-        neq: (k: string, v: unknown) => (filtres.push((l) => l[k] !== v), b),
-        is: (k: string, v: unknown) => (filtres.push((l) => (l[k] ?? null) === v), b),
-        in: (k: string, v: unknown[]) => (filtres.push((l) => v.includes(l[k])), b),
+        eq: (k: string, v: unknown) => (filtres.push((l) => champ(l, k) === v), b),
+        neq: (k: string, v: unknown) => (filtres.push((l) => champ(l, k) !== v), b),
+        is: (k: string, v: unknown) => (filtres.push((l) => (champ(l, k) ?? null) === v), b),
+        in: (k: string, v: unknown[]) => (filtres.push((l) => v.includes(champ(l, k))), b),
         contains: (k: string, v: unknown[]) => (filtres.push((l) => v.every((x) => (l[k] as unknown[] | undefined)?.includes(x))), b),
         lte: (k: string, v: unknown) => (filtres.push((l) => l[k] != null && String(l[k]) <= String(v)), b),
         lt: (k: string, v: unknown) => (filtres.push((l) => l[k] != null && String(l[k]) < String(v)), b),
         range: (a: number, z: number) => ((debut = a), (max = z - a + 1), b),
-        gte: (k: string, v: unknown) => (filtres.push((l) => l[k] != null && String(l[k]) >= String(v)), b),
+        gte: (k: string, v: unknown) => (filtres.push((l) => champ(l, k) != null && String(champ(l, k)) >= String(v)), b),
         not: (k: string, op: string, v: unknown) => (filtres.push(condition(`${k}.not.${op}.${String(v)}`)), b),
         or: (expr: string) => {
           const conds = expr.split(/,(?![^(]*\))/).map(condition);

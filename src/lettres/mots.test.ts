@@ -28,3 +28,11 @@ test("lot 4 : l'offre en cours de rédaction se dit avec le nom de l'entreprise"
   assert.equal(phraseEnRedaction(true, "MS Charpente"), "L'offre de MS Charpente est en cours de rédaction.");
   assert.equal(phraseEnRedaction(false, "Uniform"), "La lettre d'Uniform est en cours de rédaction.");
 });
+
+test("ce qui manque de la carte : une phrase qu'un patron comprend, sans « passages » (contrôle d'ensemble, G5)", async () => {
+  const { ilManqueDeLaCarte } = await import("./mots");
+  assert.equal(ilManqueDeLaCarte(["téléphone", "e-mail"], "Plâtrerie"), "Il manque le téléphone et l'e-mail de Plâtrerie.");
+  assert.equal(ilManqueDeLaCarte(["téléphone", "téléphone"], "Plâtrerie"), "Il manque le téléphone de Plâtrerie.");
+  assert.equal(ilManqueDeLaCarte(["raison sociale", "adresse", "signature"], "Uniform"), "Il manque la raison sociale, l'adresse et la signature d'Uniform.");
+  assert.equal(ilManqueDeLaCarte([], "Carrelage"), "Il manque des informations de Carrelage.");
+});

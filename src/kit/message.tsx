@@ -141,12 +141,9 @@ export function usePauseMessage(): (oui: boolean, cause?: CausePause) => void {
   return contexte.pause;
 }
 
-/** Un message sans action : 3,6 s (règle 5). */
-export const DUREE_SANS_ACTION = 3600;
-/** Un message avec une action reste au moins 10 s (règle 5)… */
-export const ACTION_MIN = 10_000;
-/** … et 30 s au plus, sauf durée plus longue donnée par l'écran. */
-export const ACTION_MAX = 30_000;
+// Les durées (src/kit/durees.ts, module pur) : la même source pour le message et pour l'attente de la lettre d'un « Garder ».
+import { ACTION_MAX, ACTION_MIN, DUREE_SANS_ACTION, PAUSE_MAX } from "./durees";
+export { ACTION_MAX, ACTION_MIN, DUREE_SANS_ACTION, PAUSE_MAX };
 
 /**
  * La règle de durée d'un message (règle 5, pure) : min (avant lequel un appui ailleurs ne le fait pas partir), max (il part de
@@ -161,8 +158,6 @@ export function regleDuMessage(o: { annuler?: unknown; reessayer?: unknown; dure
 }
 
 /** Un message à la fois : le suivant remplace le précédent. Sa durée : regleDuMessage (règle 5), sans compter les pauses. */
-/** Durée maximale d'une pause au survol ou au clavier (relecture 7, B7). */
-export const PAUSE_MAX = 10_000;
 
 export function MessagesProvider({ children }: { children: React.ReactNode }) {
   const [message, setMessage] = useState<Message | null>(null);
