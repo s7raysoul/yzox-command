@@ -101,7 +101,7 @@ export async function alertTeam(admin: Admin, message: PushMessage) {
 
 // Une tâche de fond est arrêtée par l'hébergeur à 15 minutes sans changer de statut : une collecte lancée depuis plus
 // longtemps et toujours « en cours » est perdue, elle ne retient plus l'alerte de son lot.
-const COLLECT_LOST_MS = 16 * 60_000;
+export const COLLECT_LOST_MS = 16 * 60_000;
 
 // Titre d'une alerte : au-delà, le système le coupe lui-même, souvent au milieu d'un mot.
 const ALERT_TITLE_MAX = 60;
