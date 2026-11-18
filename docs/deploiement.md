@@ -515,16 +515,17 @@ Ce que la copie a : 2 680 avis, tous lus par l'IA ; 2 décisions de l'ancien Tri
 4. **La lettre commune d'Ormont-Dessus** (il la traitera après, A1) : elle est dans Chantiers › Gardé (un chantier), et la page du chantier mène à son ancien écran (`/projets/{id}/contact`, gardé exprès, F) ; elle n'est pas dans « Vos lettres et offres » (les messages communs n'y sont pas). Envoyée avant la bascule, le chantier sera Contacté pour ses trois entreprises.
 5. **Les relances, le premier matin** (exact, production le 18.11.2026) : 0 devis, 0 lettre partie (aucune hier non plus), 0 relance, 0 date de relance posée sur une lettre ou un devis. Les devis et lettres envoyés avant la v4 garderaient leur ancienne date de relance (la règle nouvelle, « une seule date », ne vaut que pour les envois faits par la v4) : **il n'y en a aucun aujourd'hui**, donc rien à reprendre. Après la bascule : après « Ne pas relancer », un devis se tait (date effacée), puis **un seul rappel, un mois plus tard** (« … attend depuis un mois : gagné, perdu, ou le laisser ? ») ; une lettre reste silencieuse. La tâche du matin des relances lit ses listes par pages de 1 000 lignes, **au plus dix pages par motif** (un mot au journal si la limite est atteinte, la tâche continue avec les plus récentes) : très loin de la production (0 relance).
 6. **Ce qui peut le surprendre, à lui dire d'avance** : « Vos lettres et offres sera vide le premier matin : les 484 lettres préparées par l'ancienne version attendent sur la page de leur chantier, et chacune est réécrite par l'IA, avec la carte de l'entreprise, le jour où vous gardez son chantier. » Et : « Nouveau montre tous les avis ouverts, 1 777 sur la copie du 18.11.2026 au soir : rien n'a été trié pour vous ; commencez par « Faire le tour », qui ne montre que ce qui ferme d'ici après-demain (75 bien notés, puis 32 mal notés en une carte). » Les Statistiques peuvent encore compter les lettres préparées d'office (« Préparés ») alors que « Vos lettres et offres » est vide (vu en local par l'ergonome : à vérifier le premier matin).
-7. **Vitesse** (décision du patron : « Tout avant la mise en ligne », A1). **Les temps des lectures** (base seule, rôle de l'équipe, médiane, sur la même copie à la même heure, avant → après le lot de vitesse) :
+7. **Vitesse** (décision du patron : « Tout avant la mise en ligne », A1). **Les temps des lectures** (base seule, rôle de l'équipe, médiane, machine au repos, sur la copie de la vraie base, avant → après le lot de vitesse ; troisième répétition, B2 point 6, qui confirme la seconde à moins de 1 %) :
 
    | Lecture | Avant | Après |
    |---|---|---|
-   | `day_counts` (à chaque page) | 388 ms | **77 ms** |
-   | `chantiers_page`, Nouveau, première page, toutes les entreprises | 683 ms | **282 ms** |
-   | `chantiers_page`, Nouveau, première page, une entreprise | 1 177 ms | **264 ms** |
-   | `tour_du_jour`, toutes / une entreprise | 521 / 966 ms | **238 / 211 ms** |
-   | `chantiers_chiffres`, toutes / une entreprise | 309 / 750 ms | **201 / 176 ms** |
-   | `lettres_et_offres` | 115 ms | 115 ms |
+   | `day_counts` (à chaque page) | 391 ms | **75 ms** |
+   | `chantiers_page`, Nouveau, première page, toutes les entreprises | 680 ms | **282 ms** |
+   | `chantiers_page`, Nouveau, première page, une entreprise | 1 176 ms | **264 ms** |
+   | `tour_du_jour`, toutes / une entreprise | 523 / 971 ms | **238 / 212 ms** |
+   | `chantiers_chiffres`, toutes / une entreprise | 310 / 752 ms | **201 / 178 ms** |
+   | la page d'un chantier | 2,8 ms | **0,2 ms** |
+   | `lettres_et_offres` | 116 ms | 116 ms |
    | la recherche | 22 à 25 ms | 22 à 25 ms |
 
    Sans le réseau ni l'API : les pages en ligne prendront un peu plus (G point 24). Un quatrième temps, l'état des lettres gardé en table, est repoussé après la mise en ligne (les lectures sont au seuil).
