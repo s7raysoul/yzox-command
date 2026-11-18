@@ -1,4 +1,4 @@
--- Essais de la migration 20261117550000, partie 5 (« Ne pas relancer » en une seule fois : relance_ecarter, et le garde de la
+-- Essais de la migration 20261117550000, partie 4 (« Ne pas relancer » en une seule fois : relance_ecarter, et le garde de la
 -- reprise) sur la base locale, sans rien y laisser : transaction annulée. Entreprises, compte, chantier, lettre, devis et
 -- relances « [Essai] » (code 9956). La course avec la tâche du matin (deux sessions) :
 -- supabase/tests/relance_ecarter_verrous.sh.
@@ -53,14 +53,15 @@ insert into public.offer_drafts (id, project_id, company_id, kind, status, chann
   ('00000000-0000-4000-8000-0000000f1001', '00000000-0000-4000-8000-00000000f101', '00000000-0000-4000-8000-00000000f1a0', 'prise_de_contact', 'envoye', 'email',
    '{"email_subject": "[Essai]", "email_body": "[Essai]"}', 'client@exemple.local', now() - interval '12 days', 'app', (now() at time zone 'Europe/Zurich')::date + 5);
 -- D1 : un devis en attente, sa date posée à l'envoi, à venir. D2 : gagné (sa date n'est jamais touchée). D3 : sa relance est
--- partie. D4 : sa relance est déjà écartée.
+-- partie. D4 : sa relance est déjà écartée. D5 : une relance « à la demande » (« Relancer »), écartée puis redemandée.
 insert into public.quotes (id, company_id, title, description, status, positions, total, version, client_name, client_email,
   outcome, outcome_amount, next_action_on, sent_at, sent_version, sent_channel, sent_to)
 select ('00000000-0000-4000-8000-0000000f110' || n)::uuid, '00000000-0000-4000-8000-00000000f1a0', '[Essai] écarter ' || n, '[Essai]', 'done',
   '[{"unit_price": 100, "quantity": 1}]', 100, 1, '[Essai] Client', 'client@exemple.local', 'devis', 100,
   (now() at time zone 'Europe/Zurich')::date + 5, now() - interval '12 days', 1, 'main_propre', 'client@exemple.local'
-from generate_series(1, 4) n;
+from generate_series(1, 5) n;
 insert into public.follow_ups (id, draft_id, quote_id, reason, status, subject, body, recipient_email, sent_at) values
+  ('00000000-0000-4000-8000-0000000f1215', null, '00000000-0000-4000-8000-0000000f1105', 'a_la_demande', 'a_valider', '[Essai]', '[Essai]', 'client@exemple.local', null),
   ('00000000-0000-4000-8000-0000000f1201', '00000000-0000-4000-8000-0000000f1001', null, 'sans_reponse', 'a_valider', '[Essai]', '[Essai]', 'client@exemple.local', null),
   ('00000000-0000-4000-8000-0000000f1211', null, '00000000-0000-4000-8000-0000000f1101', 'sans_reponse', 'a_valider', '[Essai]', '[Essai]', 'client@exemple.local', null),
   ('00000000-0000-4000-8000-0000000f1212', null, '00000000-0000-4000-8000-0000000f1102', 'sans_reponse', 'a_valider', '[Essai]', '[Essai]', 'client@exemple.local', null),
@@ -102,6 +103,27 @@ begin
   -- Une écriture directe qui écarte, même en se disant « patron », est un écart d'office ; il ne fait pas taire le devis.
   update public.follow_ups set status = 'ignore', ecartee_par = 'patron' where id = '00000000-0000-4000-8000-0000000f1214';
   assert (select ecartee_par = 'office' from public.follow_ups where id = '00000000-0000-4000-8000-0000000f1214'), 'écriture directe : office';
+  -- La trace ne se réécrit pas à la main : ni « patron » et une autre date sur une ligne déjà écartée, ni effacée.
+  update public.follow_ups set ecartee_par = 'patron', ecartee_le = now() - interval '40 days' where id = '00000000-0000-4000-8000-0000000f1214';
+  assert (select ecartee_par = 'office' and ecartee_le = now() from public.follow_ups where id = '00000000-0000-4000-8000-0000000f1214'), 'trace : pas réécrite';
+  update public.follow_ups set ecartee_par = null, ecartee_le = null where id = '00000000-0000-4000-8000-0000000f1201';
+  assert (select ecartee_par = 'patron' and ecartee_le = now() from public.follow_ups where id = '00000000-0000-4000-8000-0000000f1201'), 'trace : pas effacée';
+  insert into public.follow_ups (quote_id, reason, status, subject, body, recipient_email, ecartee_par, ecartee_le)
+  values ('00000000-0000-4000-8000-0000000f1104', 'a_la_demande', 'ignore', '[Essai]', '[Essai]', 'client@exemple.local', 'patron', now() - interval '40 days');
+  assert (select ecartee_par = 'office' and ecartee_le = now() from public.follow_ups where quote_id = '00000000-0000-4000-8000-0000000f1104' and reason = 'a_la_demande'),
+    'trace : pas d''insertion « patron »';
+
+  -- « Relancer » (src/quotes/relance.ts : la même ligne « à la demande », de nouveau à valider, avec la session de l'équipe)
+  -- après « Ne pas relancer », sans date posée : passe ; l'écart d'avant ne compte plus ; le devis est suivi.
+  j := public.relance_ecarter('00000000-0000-4000-8000-0000000f1215', a);
+  assert (select next_action_on is null from public.quotes where id = '00000000-0000-4000-8000-0000000f1105'), 'D5 : écarté, date effacée';
+  update public.follow_ups set status = 'a_valider', sent_at = null, send_error = null
+  where id = '00000000-0000-4000-8000-0000000f1215' and status <> 'a_valider';
+  assert (select status = 'a_valider' and ecartee_le is null and ecartee_par is null from public.follow_ups where id = '00000000-0000-4000-8000-0000000f1215'),
+    'D5 : « Relancer » passe, plus de trace d''écart';
+  assert exists (select 1 from public.day_gestures(t, a) g where g.id = '00000000-0000-4000-8000-0000000f1105' and g.kind = 'suivi'), 'D5 : suivi';
+  assert not exists (select 1 from public.day_gestures(t + 40, a) g where g.id = '00000000-0000-4000-8000-0000000f1105' and g.kind = 'rappel_devis'),
+    'D5 : pas de rappel fondé sur l''écart d''avant';
 end;
 $$;
 

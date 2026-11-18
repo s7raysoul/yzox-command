@@ -89,9 +89,13 @@ begin
   assert (select ecartee_par = 'office' from public.follow_ups where id = '00000000-0000-4000-8000-0000000e0109'), 'écart d''office, même dit « patron »';
 end;
 $$;
--- Les dates d'écart, depuis p (une écriture de ecartee_le seule ne passe pas par le déclencheur).
+-- Les dates d'écart, depuis p. La trace ne s'écrit pas à la main (follow_ups_trace_ecart, sur toute écriture) : le temps de
+-- ces données d'essai, le déclencheur est suspendu (transaction annulée).
+alter table public.follow_ups disable trigger follow_ups_trace_ecart;
 update public.follow_ups set ecartee_le = pg_temp.il_y_a(case when quote_id = '00000000-0000-4000-8000-0000000e0002' then 29 else 30 end)
 where quote_id::text like '00000000-0000-4000-8000-0000000e00%';
+alter table public.follow_ups enable trigger follow_ups_trace_ecart;
+
 update public.quotes set outcome = 'gagne', outcome_updated_at = now() where id = '00000000-0000-4000-8000-0000000e0003';
 update public.quotes set outcome = 'perdu', outcome_updated_at = now() where id = '00000000-0000-4000-8000-0000000e0004';
 update public.quotes set next_action_on = (select p from t_ref) + 5 where id = '00000000-0000-4000-8000-0000000e0005';
@@ -103,7 +107,9 @@ delete from public.follow_ups where quote_id = '00000000-0000-4000-8000-0000000e
 update public.quotes set sent_at = pg_temp.il_y_a(20) where id = '00000000-0000-4000-8000-0000000e0008';
 insert into public.follow_ups (quote_id, reason, status, subject, body, recipient_email) values
   ('00000000-0000-4000-8000-0000000e0008', 'sans_reponse', 'ignore', '[Essai]', '[Essai]', 'client@exemple.local');
+alter table public.follow_ups disable trigger follow_ups_trace_ecart;
 update public.follow_ups set ecartee_le = pg_temp.il_y_a(10), ecartee_par = 'patron' where quote_id = '00000000-0000-4000-8000-0000000e0008';
+alter table public.follow_ups enable trigger follow_ups_trace_ecart;
 
 -- Les gestes des devis d'essai, pour un jour de référence et une entreprise (ou toutes).
 create function pg_temp.gestes(p_jour date, p_ent uuid) returns text language sql stable as $f$
@@ -228,9 +234,21 @@ begin
   assert pg_temp.gestes(p, a) = '03:signe 07:suivi 09:sans_suite' and pg_temp.gestes(p + 3, a) like '01:suivi %', 'une date : daté';
   update public.quotes set next_action_on = null, outcome = 'gagne', outcome_updated_at = now() where id = d1;
   assert pg_temp.gestes(p, a) like '01:signe %', 'gagné : plus de rappel';
+  -- Laissé, pour l'essai du renvoi plus bas.
+  j := public.devis_laisser('00000000-0000-4000-8000-0000000e0002', a);
 end;
 $$;
 reset role;
+-- Un renvoi lève « laissé » (une nouvelle date d'envoi, écrite par l'enregistrement de l'envoi, src/quotes/send.ts, avec la
+-- clé de service) ; une correction du devis (sa version) ne le lève pas.
+do $$
+begin
+  update public.quotes set version = 2 where id = '00000000-0000-4000-8000-0000000e0002';
+  assert (select laisse_le is not null from public.quotes where id = '00000000-0000-4000-8000-0000000e0002'), 'corrigé : toujours laissé';
+  update public.quotes set sent_at = now(), sent_version = 2 where id = '00000000-0000-4000-8000-0000000e0002';
+  assert (select laisse_le is null and laisse_par is null from public.quotes where id = '00000000-0000-4000-8000-0000000e0002'), 'renvoyé : plus laissé';
+end;
+$$;
 -- Un devis pas encore parti : refusé.
 update public.quotes set sent_at = null, sent_version = null where id = '00000000-0000-4000-8000-0000000e0005';
 set local role authenticated;

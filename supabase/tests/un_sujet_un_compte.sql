@@ -1,4 +1,4 @@
--- Essais de la migration 20261117550000, partie 4 (un sujet, un seul compte) sur la base locale, sans rien y laisser :
+-- Essais de la migration 20261117550000, partie 5 (un sujet, un seul compte) sur la base locale, sans rien y laisser :
 -- transaction annulée. Entreprises, compte, chantiers, lettres, offres et relances « [Essai] » (code 9957), plus les lignes
 -- réelles de la base locale (comparées, jamais à une valeur fixe).
 --
@@ -96,10 +96,12 @@ select set_config('request.jwt.claims', '{"sub":"e5ca0000-0000-4000-8000-0000000
 do $$
 begin
   -- Où chacune se dit (geste / familles / liste des chantiers) : 1 et 8 dans « à relancer » et « Relances » ; 2 (écarté) dans
-  -- la seule liste des chantiers ; 3 et 4 dans « Est-elle partie ? » ; 5 dans « à relancer » (relance par la poste) ; 6 dans
+  -- rien (la liste des chantiers ne le relance plus) ; 3 et 4 dans « Est-elle partie ? » ; 5 dans « à relancer » (relance par la poste) ; 6 dans
   -- « à imprimer » ; 7 (désactivée) : seulement sa ligne de la liste, sans rien à faire.
   assert pg_temp.ou('00000000-0000-4000-8000-0000000f0001') = '- / a_relancer:relance / relance_due:relances,contacte', pg_temp.ou('00000000-0000-4000-8000-0000000f0001');
-  assert pg_temp.ou('00000000-0000-4000-8000-0000000f0002') = '- / - / relance_due:relances,contacte', pg_temp.ou('00000000-0000-4000-8000-0000000f0002');
+  -- 20261117550000 : la lettre d'un chantier écarté ne se dit plus « Relance due » dans la liste des chantiers (la base refuse
+  -- sa relance) : plus rien à faire nulle part.
+  assert pg_temp.ou('00000000-0000-4000-8000-0000000f0002') = '- / - / -:contacte', pg_temp.ou('00000000-0000-4000-8000-0000000f0002');
   assert pg_temp.ou('00000000-0000-4000-8000-0000000f0003') = '- / est_elle_partie:lettre / -:garde', pg_temp.ou('00000000-0000-4000-8000-0000000f0003');
   assert pg_temp.ou('00000000-0000-4000-8000-0000000f0004') = '- / est_elle_partie:relance / -:contacte', pg_temp.ou('00000000-0000-4000-8000-0000000f0004');
   assert pg_temp.ou('00000000-0000-4000-8000-0000000f0005') = '- / a_relancer:relance_postale / relance_due:relances,contacte', pg_temp.ou('00000000-0000-4000-8000-0000000f0005');
@@ -124,6 +126,87 @@ do $$ begin
     'clé de service : 3 à relancer';
 end; $$;
 reset role;
+
+-- 9. Un message commun pour A et C, signé par A, date de relance arrivée : la relance est celle de la lettre signataire, elle
+-- se dit chez A et une fois dans « toutes », partout pareil (« Vos lettres et offres », les comptes, day_counts, la liste des
+-- chantiers) ; chez C (membre, choisie seule), nulle part : la liste des chantiers garde le chantier à son étape, sans
+-- « Relance due ». Puis C écarte le chantier : rien ne change pour A.
+insert into public.companies (id, name, short_name, cfc_codes, cantons, is_active) values
+  ('00000000-0000-4000-8000-00000000f0c0', '[Essai] Un compte C', '[Essai] UCC', '{9957}', '{VD}', true);
+insert into public.projects (id, source, source_ref, kind, canton, commune, title, inquiry_end) values
+  ('00000000-0000-4000-8000-00000000f009', 'vd_camac', '[Essai] un compte 9', 'enquete', 'VD', 'Nyon', '[Essai] un compte 9', (now() at time zone 'Europe/Zurich')::date + 10);
+insert into public.project_contacts (id, project_id, lead_company_id, company_ids, channel, content, status, sent_at) values
+  ('00000000-0000-4000-8000-0000000f0e09', '00000000-0000-4000-8000-00000000f009', '00000000-0000-4000-8000-00000000f0a0',
+   '{00000000-0000-4000-8000-00000000f0a0,00000000-0000-4000-8000-00000000f0c0}', 'email', '{}', 'envoye', now() - interval '12 days');
+insert into public.offer_drafts (id, project_id, company_id, kind, status, contact_id, group_member, sent_at, next_action_on, content, recipient_email) values
+  ('00000000-0000-4000-8000-0000000f0009', '00000000-0000-4000-8000-00000000f009', '00000000-0000-4000-8000-00000000f0a0', 'prise_de_contact', 'envoye',
+   '00000000-0000-4000-8000-0000000f0e09', false, now() - interval '12 days', (now() at time zone 'Europe/Zurich')::date - 1, '{}', 'client@exemple.local'),
+  ('00000000-0000-4000-8000-0000000f0019', '00000000-0000-4000-8000-00000000f009', '00000000-0000-4000-8000-00000000f0c0', 'prise_de_contact', 'envoye',
+   '00000000-0000-4000-8000-0000000f0e09', true, now() - interval '12 days', null, '{}', 'client@exemple.local');
+create function pg_temp.message(p_ent uuid) returns text language sql stable as $f$
+  select coalesce((select string_agg(l.famille, ',') from public.lettres_et_offres(array[p_ent]) l where l.draft_id = '00000000-0000-4000-8000-0000000f0009'), '-')
+    || ' / ' || (public.lettres_a_relancer_du_jour(p_ent) ->> 'entreprise')
+    || ' / ' || (select k.nombre from public.lettres_et_offres_comptes(array[p_ent]) k where k.famille = 'a_relancer')
+    || ' / ' || coalesce((select string_agg(coalesce(r.blocage, '-'), ',') from public.chantiers_rail(array[p_ent]) r
+                          where r.project_id = '00000000-0000-4000-8000-00000000f009'), '-')
+$f$;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"e5ca0000-0000-4000-8000-00000000f001","role":"authenticated"}', true) \g /dev/null
+do $$
+declare
+  a constant uuid := '00000000-0000-4000-8000-00000000f0a0';
+  c constant uuid := '00000000-0000-4000-8000-00000000f0c0';
+  t constant date := (now() at time zone 'Europe/Zurich')::date;
+begin
+  -- A (signataire) : « à relancer », ses 4 lettres (1, 5, 8 et le message), « Relance due » ; C (membre) : rien, ni dans la
+  -- liste des chantiers.
+  assert pg_temp.message(a) = 'a_relancer / 4 / 4 / relance_due', 'A : ' || pg_temp.message(a);
+  assert pg_temp.message(c) = '- / 0 / 0 / -', 'C : ' || pg_temp.message(c);
+  assert (select r.etape = 'contacte' and not r.relance_a_faire and r.relance_on is null and not ('relances' = any (r.listes))
+          from public.chantiers_rail(array[c]) r where r.project_id = '00000000-0000-4000-8000-00000000f009'), 'C : à son étape, sans relance';
+  -- « toutes » : une fois, partout.
+  assert (select count(*) from public.lettres_et_offres(null) l where l.draft_id = '00000000-0000-4000-8000-0000000f0009') = 1, 'une fois dans toutes';
+  assert (select r.blocage = 'relance_due' and r.relance_a_faire from public.chantiers_rail(null) r
+          where r.project_id = '00000000-0000-4000-8000-00000000f009'), 'toutes : « Relance due » dans la liste';
+  assert (public.day_counts(t, c) ->> 'lettres_a_relancer')::int = 0 and (public.day_counts(t, a) ->> 'lettres_a_relancer')::int = 4,
+    'day_counts de A et de C';
+  -- Le compteur « Relances » de la liste et la liste elle-même : la même réponse pour C (rien) et pour A.
+  assert ((public.chantiers_page(array[c], null, 0, 0) -> 'chiffres') ->> 'relances')::int
+       = (public.chantiers_page(array[c], 'relances', 500, 0, null, null, false) ->> 'total')::int
+     and not exists (select 1 from jsonb_array_elements(public.chantiers_page(array[c], 'relances', 500, 0, null, null, false) -> 'lignes') x
+                     where x ->> 'project_id' = '00000000-0000-4000-8000-00000000f009'), 'C : pas dans « Relances »';
+  assert not exists (select 1 from public.day_gestures(t, c) g where g.id in ('00000000-0000-4000-8000-0000000f0009', '00000000-0000-4000-8000-0000000f0019')),
+    'aucun geste en plus';
+end;
+$$;
+reset role;
+insert into public.project_company_triage (project_id, company_id, decision, reason, geste, origine) values
+  ('00000000-0000-4000-8000-00000000f009', '00000000-0000-4000-8000-00000000f0c0', 'ecarter', 'autre', gen_random_uuid(), 'entreprise');
+set local role authenticated;
+do $$
+begin
+  assert pg_temp.message('00000000-0000-4000-8000-00000000f0a0') = 'a_relancer / 4 / 4 / relance_due', 'C écarté, A : ' || pg_temp.message('00000000-0000-4000-8000-00000000f0a0');
+  assert pg_temp.message('00000000-0000-4000-8000-00000000f0c0') = '- / 0 / 0 / -', 'C écarté, C : ' || pg_temp.message('00000000-0000-4000-8000-00000000f0c0');
+  -- Et l'inverse : A (la signataire) écarte le chantier : plus rien, ni pour A, ni pour C, ni dans « toutes ».
+end;
+$$;
+reset role;
+insert into public.project_company_triage (project_id, company_id, decision, reason, geste, origine) values
+  ('00000000-0000-4000-8000-00000000f009', '00000000-0000-4000-8000-00000000f0a0', 'ecarter', 'autre', gen_random_uuid(), 'entreprise');
+set local role authenticated;
+do $$
+begin
+  assert pg_temp.message('00000000-0000-4000-8000-00000000f0a0') = '- / 3 / 3 / -', 'A écarté : ' || pg_temp.message('00000000-0000-4000-8000-00000000f0a0');
+  assert not exists (select 1 from public.lettres_et_offres(null) l where l.draft_id = '00000000-0000-4000-8000-0000000f0009'), 'A écarté : toutes';
+  assert (select r.blocage is distinct from 'relance_due' from public.chantiers_rail(null) r where r.project_id = '00000000-0000-4000-8000-00000000f009'),
+    'A écarté : la liste, toutes';
+end;
+$$;
+select pg_temp.verifier('équipe, message commun') \g /dev/null
+reset role;
+delete from public.project_company_triage where project_id = '00000000-0000-4000-8000-00000000f009';
+delete from public.offer_drafts where project_id = '00000000-0000-4000-8000-00000000f009';
+delete from public.project_contacts where project_id = '00000000-0000-4000-8000-00000000f009';
 
 -- Les offres gardées : 11 sans offre (« offre gardée ») · 12 une offre commencée (« offre gardée », et « Offres à préparer » :
 -- gardé tel quel, à décider) · 13 déposée puis gagnée (« Signé » seul) · 14 déposée, date de relance arrivée (« à relancer »

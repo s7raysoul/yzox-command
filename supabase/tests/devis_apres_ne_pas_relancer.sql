@@ -32,9 +32,12 @@ select ('00000000-0000-4000-8000-0000000de0a' || n)::uuid, 'sans_reponse', case 
   '[Essai]', '[Essai]', 'client@exemple.local'
 from unnest(array[2, 3, 4, 5, 6, 7, 8, 9]) n;
 -- Les écarts du patron (« Ne pas relancer », relance_ecarter) : ici posés directement, puis signés « patron » (une écriture
--- qui écarte d'elle-même est un écart d'office, 20261117550000). L'écart efface la date de relance (20261117550000) : les
+-- qui écarte d'elle-même est un écart d'office, 20261117550000 ; la trace ne s'écrit pas à la main : le déclencheur est
+-- suspendu le temps de ces données d'essai, transaction annulée). L'écart efface la date de relance (20261117550000) : les
 -- dates de 3 (à venir) et 4 (arrivée) ont été posées après l'écart.
+alter table public.follow_ups disable trigger follow_ups_trace_ecart;
 update public.follow_ups set ecartee_par = 'patron' where status = 'ignore' and quote_id::text like '00000000-0000-4000-8000-0000000de0a%';
+alter table public.follow_ups enable trigger follow_ups_trace_ecart;
 update public.quotes set outcome = 'perdu', outcome_updated_at = now() where id = '00000000-0000-4000-8000-0000000de0a7';
 update public.quotes set outcome = 'gagne', outcome_updated_at = now() where id = '00000000-0000-4000-8000-0000000de0a8';
 
@@ -52,7 +55,9 @@ select ('00000000-0000-4000-8000-0000000de0b' || n)::uuid, ('00000000-0000-4000-
 from generate_series(1, 3) n;
 insert into public.follow_ups (draft_id, reason, status, subject, body, recipient_email) values
   ('00000000-0000-4000-8000-0000000de0b1', 'sans_reponse', 'ignore', '[Essai]', '[Essai]', 'client@exemple.local');
+alter table public.follow_ups disable trigger follow_ups_trace_ecart;
 update public.follow_ups set ecartee_par = 'patron' where draft_id = '00000000-0000-4000-8000-0000000de0b1';
+alter table public.follow_ups enable trigger follow_ups_trace_ecart;
 -- L3 : la relance part (« Envoi en cours »), la lettre est notée gagnée, l'envoi échoue (comme src/followups/send.ts : à
 -- valider, le message de l'échec) : le déclencheur l'écarte d'office ; puis la lettre est rouverte.
 insert into public.follow_ups (id, draft_id, reason, status, subject, body, recipient_email, sent_at, send_error) values

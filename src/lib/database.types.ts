@@ -389,12 +389,6 @@ isOneToOne: false
       foreignKeyName: "dossier_series_project_id_fkey"
       columns: ["project_id"]
 isOneToOne: false
-      referencedRelation: "tri_par_entreprise"
-      referencedColumns: ["project_id"]
-    },{
-      foreignKeyName: "dossier_series_project_id_fkey"
-      columns: ["project_id"]
-isOneToOne: false
       referencedRelation: "triage_candidates"
       referencedColumns: ["project_id"]
     },{
@@ -465,12 +459,6 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "projects_to_analyze"
       referencedColumns: ["id"]
-    },{
-      foreignKeyName: "dossier_series_choix_project_id_fkey"
-      columns: ["project_id"]
-isOneToOne: false
-      referencedRelation: "tri_par_entreprise"
-      referencedColumns: ["project_id"]
     },{
       foreignKeyName: "dossier_series_choix_project_id_fkey"
       columns: ["project_id"]
@@ -551,12 +539,6 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "projects_to_analyze"
       referencedColumns: ["id"]
-    },{
-      foreignKeyName: "estimates_project_id_fkey"
-      columns: ["project_id"]
-isOneToOne: false
-      referencedRelation: "tri_par_entreprise"
-      referencedColumns: ["project_id"]
     },{
       foreignKeyName: "estimates_project_id_fkey"
       columns: ["project_id"]
@@ -693,12 +675,6 @@ isOneToOne: false
       foreignKeyName: "offer_drafts_project_id_fkey"
       columns: ["project_id"]
 isOneToOne: false
-      referencedRelation: "tri_par_entreprise"
-      referencedColumns: ["project_id"]
-    },{
-      foreignKeyName: "offer_drafts_project_id_fkey"
-      columns: ["project_id"]
-isOneToOne: false
       referencedRelation: "triage_candidates"
       referencedColumns: ["project_id"]
     },{
@@ -801,12 +777,6 @@ isOneToOne: true
       foreignKeyName: "project_analyses_project_id_fkey"
       columns: ["project_id"]
 isOneToOne: true
-      referencedRelation: "tri_par_entreprise"
-      referencedColumns: ["project_id"]
-    },{
-      foreignKeyName: "project_analyses_project_id_fkey"
-      columns: ["project_id"]
-isOneToOne: true
       referencedRelation: "triage_candidates"
       referencedColumns: ["project_id"]
     },{
@@ -887,12 +857,6 @@ isOneToOne: false
       foreignKeyName: "project_company_triage_project_id_fkey"
       columns: ["project_id"]
 isOneToOne: false
-      referencedRelation: "tri_par_entreprise"
-      referencedColumns: ["project_id"]
-    },{
-      foreignKeyName: "project_company_triage_project_id_fkey"
-      columns: ["project_id"]
-isOneToOne: false
       referencedRelation: "triage_candidates"
       referencedColumns: ["project_id"]
     },{
@@ -967,12 +931,6 @@ isOneToOne: true
       foreignKeyName: "project_contacts_project_id_fkey"
       columns: ["project_id"]
 isOneToOne: true
-      referencedRelation: "tri_par_entreprise"
-      referencedColumns: ["project_id"]
-    },{
-      foreignKeyName: "project_contacts_project_id_fkey"
-      columns: ["project_id"]
-isOneToOne: true
       referencedRelation: "triage_candidates"
       referencedColumns: ["project_id"]
     },{
@@ -1029,12 +987,6 @@ isOneToOne: false
       foreignKeyName: "project_notes_project_id_fkey"
       columns: ["project_id"]
 isOneToOne: false
-      referencedRelation: "tri_par_entreprise"
-      referencedColumns: ["project_id"]
-    },{
-      foreignKeyName: "project_notes_project_id_fkey"
-      columns: ["project_id"]
-isOneToOne: false
       referencedRelation: "triage_candidates"
       referencedColumns: ["project_id"]
     },{
@@ -1085,12 +1037,6 @@ isOneToOne: true
       foreignKeyName: "project_places_project_id_fkey"
       columns: ["project_id"]
 isOneToOne: true
-      referencedRelation: "tri_par_entreprise"
-      referencedColumns: ["project_id"]
-    },{
-      foreignKeyName: "project_places_project_id_fkey"
-      columns: ["project_id"]
-isOneToOne: true
       referencedRelation: "triage_candidates"
       referencedColumns: ["project_id"]
     },{
@@ -1137,12 +1083,6 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "projects_to_analyze"
       referencedColumns: ["id"]
-    },{
-      foreignKeyName: "project_plan_files_project_id_fkey"
-      columns: ["project_id"]
-isOneToOne: false
-      referencedRelation: "tri_par_entreprise"
-      referencedColumns: ["project_id"]
     },{
       foreignKeyName: "project_plan_files_project_id_fkey"
       columns: ["project_id"]
@@ -1199,12 +1139,6 @@ isOneToOne: true
 isOneToOne: true
       referencedRelation: "projects_to_analyze"
       referencedColumns: ["id"]
-    },{
-      foreignKeyName: "project_triage_project_id_fkey"
-      columns: ["project_id"]
-isOneToOne: true
-      referencedRelation: "tri_par_entreprise"
-      referencedColumns: ["project_id"]
     },{
       foreignKeyName: "project_triage_project_id_fkey"
       columns: ["project_id"]
@@ -1545,12 +1479,6 @@ isOneToOne: false
       foreignKeyName: "quotes_project_id_fkey"
       columns: ["project_id"]
 isOneToOne: false
-      referencedRelation: "tri_par_entreprise"
-      referencedColumns: ["project_id"]
-    },{
-      foreignKeyName: "quotes_project_id_fkey"
-      columns: ["project_id"]
-isOneToOne: false
       referencedRelation: "triage_candidates"
       referencedColumns: ["project_id"]
     },{
@@ -1617,12 +1545,6 @@ isOneToOne: true
 isOneToOne: true
       referencedRelation: "projects_to_analyze"
       referencedColumns: ["id"]
-    },{
-      foreignKeyName: "tender_dossiers_project_id_fkey"
-      columns: ["project_id"]
-isOneToOne: true
-      referencedRelation: "tri_par_entreprise"
-      referencedColumns: ["project_id"]
     },{
       foreignKeyName: "tender_dossiers_project_id_fkey"
       columns: ["project_id"]
@@ -1750,12 +1672,6 @@ isOneToOne: true
       foreignKeyName: "project_analyses_project_id_fkey"
       columns: ["project_id"]
 isOneToOne: true
-      referencedRelation: "tri_par_entreprise"
-      referencedColumns: ["project_id"]
-    },{
-      foreignKeyName: "project_analyses_project_id_fkey"
-      columns: ["project_id"]
-isOneToOne: true
       referencedRelation: "triage_candidates"
       referencedColumns: ["project_id"]
     },{
@@ -1778,14 +1694,6 @@ isOneToOne: true
                            "address"?: string | null,"applicant"?: string | null,"architect"?: string | null,"architect_contact"?: string | null,"canton"?: string | null,"commune"?: string | null,"contact_email"?: string | null,"contracting_authority"?: string | null,"created_at"?: string | null,"description"?: string | null,"id"?: string | null,"inquiry_end"?: string | null,"inquiry_start"?: string | null,"kind"?: string | null,"lv95_east"?: number | null,"lv95_north"?: number | null,"nature"?: string | null,"offer_deadline"?: string | null,"official_url"?: string | null,"owner"?: string | null,"parcel"?: string | null,"published_on"?: string | null,"raw"?: Json | null,"source"?: string | null,"source_ref"?: string | null,"title"?: string | null,"updated_at"?: string | null
                          }
                         Relationships: [
-                    
-                  ]
-                },"tri_par_entreprise": {
-                  Row: {
-                    "architect": string | null,"best_score": number | null,"canton": string,"commune": string | null,"companies_count": number | null,"company_id": string | null,"company_ids": (string)[] | null,"created_at": string,"decision": string | null,"due_today": boolean | null,"geste": string | null,"inquiry_end": string | null,"kind": string,"liasse_regle": string | null,"lots_cfc": (string)[] | null,"offer_deadline": string | null,"project_id": string,"published_on": string | null,"snooze_until": string | null,"snooze_until_permit": boolean | null,"source": string,"window_end": string | null
-                  }
-                  ComputedFields: never
-                  Relationships: [
                     
                   ]
                 },"triage_candidates": {
@@ -1890,9 +1798,6 @@ isOneToOne: true
                            },
 "debut_derniere_collecte":
 { Args: Record<PropertyKey, never>; Returns: string
-                           },
-"decide_liasse":
-{ Args: { "p_project_ids": (string)[],"p_regle": string,"p_today": string }; Returns: Json
                            },
 "deposant_du_projet":
 { Args: { "p_project": string }; Returns: Json
@@ -2237,9 +2142,6 @@ isOneToOne: true
               "decided_at": string,"decision": string,"geste": string,"reason": string
             }[]
                            },
-"tri_mettre_de_cote":
-{ Args: { "p_company_ids"?: (string)[],"p_project_ids": (string)[],"p_regle": string }; Returns: Json
-                           },
 "tri_paquet":
 { Args: { "p_project_id": string }; Returns: number
                            },
@@ -2255,16 +2157,8 @@ isOneToOne: true
 "tri_verrouiller":
 { Args: { "p_project_ids": (string)[] }; Returns: undefined
                            },
-"tri_visas_du_jour":
-{ Args: { "p_company"?: string,"p_jour"?: string }; Returns: {
-              "chantiers": (string)[],"concernes": number,"decided_at": string,"decided_by": string,"liasse": string,"n": number,"nouveau_chemin": boolean,"regle": string,"restants": number
-            }[]
-                           },
 "triage_missed":
 { Args: { "p_company"?: string,"p_from": string,"p_to": string }; Returns: number
-                           },
-"undo_liasse":
-{ Args: { "p_liasse": string }; Returns: Json
                            },
 "won_wall":
 { Args: { "p_year": number }; Returns: {
