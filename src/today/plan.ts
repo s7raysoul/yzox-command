@@ -374,3 +374,14 @@ export async function computeDayPlan(
     ailleurs: dayCounts.toutes ? ailleursDe(dayCounts.toutes, dayCounts) : null,
   };
 }
+
+/**
+ * Le rappel d'un mois d'un devis (20261117550000), pour la page du devis : sa ligne rappel_devis de day_gestures, dans la portée
+ * de son entreprise (p_company) ; la règle de la base, jamais recalculée ici. Une lecture manquée : null (rien n'est dit).
+ */
+export async function rappelDuDevis(client: Client, quoteId: string, companyId: string, today: string): Promise<{ ecarteLe: string | null } | null> {
+  const { data, error } = await client.rpc("day_gestures", { p_today: today, p_company: companyId });
+  if (error) return null;
+  const ligne = (data ?? []).find((g) => g.kind === "rappel_devis" && g.ref === "devis" && g.id === quoteId);
+  return ligne ? { ecarteLe: ligne.event_at ?? null } : null;
+}

@@ -214,8 +214,9 @@ test("v3.5 n° 4 : les fonctions du plan du jour sont appelées avec p_company",
   const rpc = /rpc\("day_(count[s]|gesture[s]|stake[s])"/;
   assert.deepEqual(
     grep(files(["src"]), rpc).map((line) => line.split(":")[0]),
-    // computeDayPlan (trois) et computeRappels (day_gestures, écran Aujourd'hui) : tous dans plan.ts, tous avec p_company.
-    ["src/today/plan.ts", "src/today/plan.ts", "src/today/plan.ts", "src/today/plan.ts"],
+    // computeDayPlan (trois), computeRappels (day_gestures, écran Aujourd'hui) et rappelDuDevis (day_gestures, page du devis,
+    // 20261117550000) : tous dans plan.ts, tous avec p_company.
+    ["src/today/plan.ts", "src/today/plan.ts", "src/today/plan.ts", "src/today/plan.ts", "src/today/plan.ts"],
   );
   // Sans p_company, l'accueil et les pastilles compteraient toutes les entreprises sous le sceau de l'une d'elles.
   const plan = read("src/today/plan.ts");

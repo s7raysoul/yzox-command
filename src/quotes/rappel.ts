@@ -4,6 +4,7 @@ import { UUID_RE } from "@/lib/validation";
 import { relanceChoisie } from "@/offers/relance";
 import { signePourLaRelance } from "./garde-envoi";
 import { phraseDuRefus } from "./refus-de-la-base";
+import { rappelDuDevis } from "@/today/plan";
 
 // Le rappel unique d'un devis, un mois après « Ne pas relancer » (20261117550000, décision du 18.11.2026) : ses issues qui
 // passent par le serveur. « Le laisser » et son « Annuler » sont deux fonctions de la base (devis_laisser,
@@ -105,14 +106,13 @@ export async function lireLeRappel(
   q: { id: string; company_id: string },
   aujourdhui: string,
 ): Promise<{ du: boolean; ecarteLe: string | null; laisse: boolean }> {
-  const [gestes, laisse] = await Promise.all([
-    supabase.rpc("day_gestures", { p_today: aujourdhui, p_company: q.company_id }),
+  const [rappel, laisse] = await Promise.all([
+    rappelDuDevis(supabase, q.id, q.company_id, aujourdhui),
     supabase.from("quotes").select("laisse_le").eq("id", q.id).maybeSingle(),
   ]);
-  const ligne = gestes.error ? undefined : (gestes.data ?? []).find((g) => g.kind === "rappel_devis" && g.ref === "devis" && g.id === q.id);
   return {
-    du: Boolean(ligne),
-    ecarteLe: ligne?.event_at ?? null,
+    du: rappel !== null,
+    ecarteLe: rappel?.ecarteLe ?? null,
     laisse: !laisse.error && typeof (laisse.data as { laisse_le?: unknown } | null)?.laisse_le === "string",
   };
 }
