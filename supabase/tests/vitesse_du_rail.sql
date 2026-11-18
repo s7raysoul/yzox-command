@@ -139,16 +139,22 @@ begin
 end;
 $$;
 
--- 4. L'offre gardée de day_gestures. Dans cette transaction annulée seulement : « garder » à l'ancien Tri (project_triage)
--- pour chaque appel d'offres ouvert qui a une lettre, et pour deux autres (comme les 2 lignes de la production).
-set local session_replication_role = replica;
-insert into public.project_triage (project_id, decision, company_ids)
-select p.id, 'garder', '{}' from public.projects p
-where p.kind = 'appel_offres' and (p.offer_deadline is null or p.offer_deadline > now())
-  and not exists (select 1 from public.project_triage t where t.project_id = p.id)
-  and (exists (select 1 from public.offer_drafts d where d.project_id = p.id)
-       or p.id in (select id from public.projects where kind = 'appel_offres' and offer_deadline > now() order by id limit 2));
-set local session_replication_role = default;
+-- 4. L'offre gardée de day_gestures. Dans cette transaction annulée seulement, par le chemin normal (une décision « garder »
+-- pour une entreprise, puis le résumé du chantier écrit par tri_resumer, la fonction du propriétaire, comme tri_decider) :
+-- « garder » à l'ancien Tri (project_triage) pour chaque appel d'offres ouvert qui a une lettre (pour l'entreprise de sa
+-- lettre), et pour deux autres (comme les 2 lignes de la production).
+create temp table t_gardes on commit drop as
+  select distinct on (p.id) p.id, coalesce(d.company_id, (select c.id from public.companies c where c.is_active order by c.id limit 1)) as company_id
+  from public.projects p
+  left join public.offer_drafts d on d.project_id = p.id
+  where p.kind = 'appel_offres' and (p.offer_deadline is null or p.offer_deadline > now())
+    and not exists (select 1 from public.project_triage t where t.project_id = p.id)
+    and not exists (select 1 from public.project_company_triage l where l.project_id = p.id)
+    and (d.id is not null or p.id in (select id from public.projects where kind = 'appel_offres' and offer_deadline > now() order by id limit 2))
+  order by p.id, d.company_id;
+insert into public.project_company_triage (project_id, company_id, decision, geste, origine)
+select g.id, g.company_id, 'garder', gen_random_uuid(), 'entreprise' from t_gardes g;
+select count(*) from (select public.tri_resumer(g.id) from t_gardes g) x \g /dev/null
 
 do $$
 declare
