@@ -31,7 +31,7 @@ import { garderChantier, remettreATrier } from "./actions";
 import { DECIDE_ENTRE_TEMPS, TOUTES_AVAIENT_DECIDE } from "@/triage/gestes";
 import { avecEntreprise } from "@/chantiers/chantiers";
 import { useEntrepriseDuLien } from "@/kit/entreprise-du-lien";
-import { annulerPile, etatApresEchec, lettresANettoyer, pileApresChangement, planChangement, type Pas } from "./changer";
+import { annulerPile, etatApresEchec, lettresANettoyer, messageApresAnnulation, pileApresChangement, planChangement, type Pas } from "./changer";
 import { placerLignes } from "./places";
 import { datesPlusTard, permisVaud, plusTardPossiblePour } from "./plus-tard";
 import { motsDuPanneauGarder, pourLesCochees } from "./mots-garder";
@@ -356,8 +356,10 @@ export function Decisions({
           // touché en tête du panneau, règle 6 du message) : il partirait d'une décision défaite, il se ferme aussi.
           setFermerCartes((n) => n + 1);
           setAChanger((ch) => (ch?.ligne.cle === cle ? null : ch));
-          // Ce qui s'est passé, avec les mots du patron (rien ne s'affichait après « Annuler »).
-          montrer(`${nomDe(place.ligne)} est de nouveau à trier.`);
+          // Ce qui s'est passé, avec les mots du patron (rien ne s'affichait après « Annuler ») : les lettres qui restent, et
+          // la phrase du serveur quand une entreprise avait décidé autrement depuis (la page se relit : sa décision reste).
+          montrer(messageApresAnnulation(nomDe(place.ligne), r));
+          if (r.autreDecision) router.refresh();
           return undefined;
         }
         // Refusé parce qu'une offre est déposée : « Voir » mène au chantier, d'où l'offre se rouvre pour retirer le dépôt.

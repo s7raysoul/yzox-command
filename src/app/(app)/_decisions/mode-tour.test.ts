@@ -6,7 +6,8 @@ import { test } from "node:test";
 const code = readFileSync("src/app/(app)/_decisions/decisions.tsx", "utf8");
 
 test("mode tour : « Annuler » dit ce qui s'est passé, et le tour sait qu'elle n'est plus prise", () => {
-  assert.match(code, /montrer\(`\$\{nomDe\(place\.ligne\)\} est de nouveau à trier\.`\)/);
+  // La phrase « … est de nouveau à trier. », avec ce qui reste (lettres, décision d'une autre entreprise) : messageApresAnnulation.
+  assert.match(code, /montrer\(messageApresAnnulation\(nomDe\(place\.ligne\), r\)\);/);
   assert.match(code, /setAnnulees\(\(m\) => new Set\(m\)\.add\(cle\)\)/);
   assert.match(code, /annulees,\n\s*\}\),/);
 });

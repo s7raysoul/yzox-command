@@ -5,6 +5,8 @@
 // « Changer » d'un appel d'offres, la pile a trois pas (changement 2, changement 1, garder). Une annulation qui échoue en
 // chemin laisse le chantier dans l'état du pas qui n'a pas pu être défait, et on le dit.
 
+import { finDesLettresRestees, type LettresRestees } from "@/triage/lettres";
+
 export type Pas<U> = { undo: U; entreprises: string[] };
 
 /**
@@ -44,8 +46,14 @@ export function lettresANettoyer(plan: "un_temps" | "deux_temps", avantDefaite: 
   return plan === "deux_temps" && avantDefaite ? [...gardeesPourChanger] : [];
 }
 
+/** La phrase du serveur quand une entreprise a décidé autrement depuis le geste annulé (undoDecision) : l'écran la relaie. */
+export const AUTRE_DECISION_RESTE = "Décision annulée ; une entreprise avait décidé autrement depuis : sa décision reste.";
+
+/** Ce qu'une annulation rend, en plus d'un refus : une décision d'une autre entreprise qui reste, des lettres qui restent. */
+export type SuiteDeLAnnulation = { autreDecision?: boolean; lettresRestees?: LettresRestees };
+
 export type ResultatAnnulation<U> =
-  | { etat: "a_trier" }
+  | ({ etat: "a_trier" } & SuiteDeLAnnulation)
   /** Rien n'a pu être défait : la décision en place tient. */
   | { etat: "intact"; erreur: string }
   /** Défait en partie : le chantier reste gardé pour les entreprises du dernier pas de reste. */
@@ -54,17 +62,39 @@ export type ResultatAnnulation<U> =
 /** Rejoue toutes les annulations de la pile, de la dernière à la première. defaire : l'action serveur (undoDecision). */
 export async function annulerPile<U>(
   pile: readonly Pas<U>[],
-  defaire: (undo: U) => Promise<{ error?: string } | void | undefined>,
+  defaire: (undo: U) => Promise<({ error?: string } & SuiteDeLAnnulation) | void | undefined>,
 ): Promise<ResultatAnnulation<U>> {
+  // Ce que chaque pas rend (une entreprise décidée autrement, des lettres qui restent) : réuni pour le message de la fin.
+  let autreDecision = false;
+  const corrigees = new Set<string>();
+  const parties = new Set<string>();
   for (let i = pile.length - 1; i >= 0; i--) {
     let erreur: string | null = null;
     try {
       const r = await defaire(pile[i].undo);
       if (r && r.error) erreur = r.error;
+      else if (r) {
+        if (r.autreDecision) autreDecision = true;
+        for (const id of r.lettresRestees?.corrigees ?? []) corrigees.add(id);
+        for (const id of r.lettresRestees?.parties ?? []) parties.add(id);
+      }
     } catch {
       erreur = "Vérifiez la connexion et réessayez.";
     }
     if (erreur) return i === pile.length - 1 ? { etat: "intact", erreur } : { etat: "garde", reste: pile.slice(0, i + 1), erreur };
   }
-  return { etat: "a_trier" };
+  // Une lettre partie depuis sa correction ne se dit qu'une fois : partie.
+  for (const id of parties) corrigees.delete(id);
+  return { etat: "a_trier", autreDecision, lettresRestees: { corrigees: [...corrigees], parties: [...parties] } };
+}
+
+/**
+ * Le message après « Annuler » rejoué jusqu'au bout (module pur) : « Borex est de nouveau à trier. », avec les lettres qui
+ * restent (« ; la lettre que vous avez corrigée reste sur sa page. », « ; la lettre déjà partie reste. ») ; une entreprise
+ * décidée autrement depuis : la phrase du serveur (AUTRE_DECISION_RESTE), le chantier n'est pas tout à fait à trier.
+ */
+export function messageApresAnnulation(nom: string, r: SuiteDeLAnnulation): string {
+  const fin = finDesLettresRestees(r.lettresRestees);
+  if (r.autreDecision) return `${AUTRE_DECISION_RESTE.slice(0, -1)}${fin}`;
+  return `${nom} est de nouveau à trier${fin}`;
 }
