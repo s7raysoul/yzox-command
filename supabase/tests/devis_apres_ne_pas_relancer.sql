@@ -34,18 +34,32 @@ from unnest(array[2, 3, 4, 5, 6, 7, 8, 9]) n;
 update public.quotes set outcome = 'perdu', outcome_updated_at = now() where id = '00000000-0000-4000-8000-0000000de0a7';
 update public.quotes set outcome = 'gagne', outcome_updated_at = now() where id = '00000000-0000-4000-8000-0000000de0a8';
 
--- Entreprise B, des lettres envoyées sans date de relance : L1 avec une relance écartée, L2 sans relance.
+-- Entreprise B, des lettres envoyées sans date de relance : L1 avec une relance écartée par le patron, L2 sans relance, L3
+-- avec une relance écartée d'office (le scénario de la relecture : la lettre gagnée, une relance qui partait échoue, le
+-- déclencheur follow_ups_suivi_termine l'écarte avec le message de l'échec ; puis la lettre est rouverte).
 insert into public.projects (id, source, source_ref, kind, canton, commune, title, inquiry_end)
 select ('00000000-0000-4000-8000-00000000de0' || n)::uuid, 'vd_camac', '[Essai] ne pas relancer ' || n, 'enquete', 'VD', 'Nyon',
   '[Essai] ne pas relancer ' || n, (now() at time zone 'Europe/Zurich')::date + 10
-from generate_series(1, 2) n;
+from generate_series(1, 3) n;
 insert into public.offer_drafts (id, project_id, company_id, kind, status, channel, content, recipient_email, sent_at, sent_via)
 select ('00000000-0000-4000-8000-0000000de0b' || n)::uuid, ('00000000-0000-4000-8000-00000000de0' || n)::uuid, '00000000-0000-4000-8000-00000000deb0',
   'prise_de_contact', 'envoye', 'email', '{"email_subject": "[Essai]", "email_body": "[Essai]"}', 'client@exemple.local',
   now() - interval '12 days', 'app'
-from generate_series(1, 2) n;
+from generate_series(1, 3) n;
 insert into public.follow_ups (draft_id, reason, status, subject, body, recipient_email) values
   ('00000000-0000-4000-8000-0000000de0b1', 'sans_reponse', 'ignore', '[Essai]', '[Essai]', 'client@exemple.local');
+-- L3 : la relance part (« Envoi en cours »), la lettre est notée gagnée, l'envoi échoue (comme src/followups/send.ts : à
+-- valider, le message de l'échec) : le déclencheur l'écarte d'office ; puis la lettre est rouverte.
+insert into public.follow_ups (id, draft_id, reason, status, subject, body, recipient_email, sent_at, send_error) values
+  ('00000000-0000-4000-8000-0000000de0c3', '00000000-0000-4000-8000-0000000de0b3', 'sans_reponse', 'envoye', '[Essai]', '[Essai]',
+   'client@exemple.local', now(), 'Envoi en cours');
+update public.offer_drafts set outcome = 'gagne', outcome_updated_at = now() where id = '00000000-0000-4000-8000-0000000de0b3';
+update public.follow_ups set status = 'a_valider', sent_at = null, send_error = '[Essai] Envoi impossible : boîte pleine'
+where id = '00000000-0000-4000-8000-0000000de0c3';
+do $$ begin
+  assert (select status from public.follow_ups where id = '00000000-0000-4000-8000-0000000de0c3') = 'ignore', 'L3 : écartée d''office';
+end; $$;
+update public.offer_drafts set outcome = null, outcome_updated_at = now() where id = '00000000-0000-4000-8000-0000000de0b3';
 
 -- Le geste de chaque devis (une seule sorte par devis), son « ce qui bloque » dans la liste des chantiers, et les nombres.
 create function pg_temp.gestes() returns text language sql stable as $f$
@@ -83,11 +97,12 @@ begin
   end loop;
   -- Aucun devis compté deux fois, ici comme dans toute la base.
   assert not exists (select 1 from public.day_gestures(t) g where g.ref = 'devis' group by g.id having count(*) > 1), qui || ' : un geste par devis';
-  -- Lettres : L1 (relance écartée, pas de date) ne réclame rien ; L2 garde « Pas de date de relance ».
+  -- Lettres : L1 (relance écartée par le patron, pas de date) ne réclame rien ; L2 garde « Pas de date de relance » ; L3
+  -- (écartée d'office, rouverte) le redemande.
   assert (select string_agg(right(x.project_id::text, 1) || ':' || coalesce(x.blocage, '-'), ' ' order by x.project_id)
-          from public.chantiers_rail_partiel(array[b], array['00000000-0000-4000-8000-00000000de01'::uuid, '00000000-0000-4000-8000-00000000de02'], null, false, null) x) = '1:- 2:relance_a_dater',
+          from public.chantiers_rail_partiel(array[b], array['00000000-0000-4000-8000-00000000de01'::uuid, '00000000-0000-4000-8000-00000000de02', '00000000-0000-4000-8000-00000000de03'], null, false, null) x) = '1:- 2:relance_a_dater 3:relance_a_dater',
     format('%s, lettres : %s', qui, (select string_agg(right(x.project_id::text, 1) || ':' || coalesce(x.blocage, '-'), ' ' order by x.project_id)
-          from public.chantiers_rail_partiel(array[b], array['00000000-0000-4000-8000-00000000de01'::uuid, '00000000-0000-4000-8000-00000000de02'], null, false, null) x));
+          from public.chantiers_rail_partiel(array[b], array['00000000-0000-4000-8000-00000000de01'::uuid, '00000000-0000-4000-8000-00000000de02', '00000000-0000-4000-8000-00000000de03'], null, false, null) x));
 end;
 $f$;
 
