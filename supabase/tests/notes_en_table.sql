@@ -9,6 +9,7 @@
 --      créée, modifiée (chaque colonne), déplacée, réécrite en bloc (reanalyze), supprimée, vidée ; une entreprise créée
 --      inactive puis active, modifiée (chaque colonne lue), désactivée, supprimée ; un référentiel (une phrase) changé.
 --   10. Les droits sous la RLS : l'équipe lit tout, un non-membre rien, personne n'écrit, personne n'appelle le recalcul.
+--   11. Le contrôle du matin (notes_verifier) : une table faussée à la main est vue, réparée, puis égale au calcul.
 --
 --   docker exec -i supabase_db_yzox-command psql -U postgres -v ON_ERROR_STOP=1 < supabase/tests/notes_en_table.sql
 
@@ -289,6 +290,44 @@ begin
   exception when insufficient_privilege then null;
   end;
   reset role;
+end;
+$$;
+
+-- =====================================================================================================================
+-- 11. Le contrôle du matin (notes_verifier) : la clé de service seulement ; sans écart, rien ; une note faussée à la main
+-- (droit du propriétaire, comme une migration qui aurait changé une phrase sans recalculer) : vue, réparée, puis 0.
+do $$
+declare
+  r jsonb;
+begin
+  assert has_function_privilege('service_role', 'public.notes_verifier()', 'execute'), 'la clé de service appelle le contrôle';
+  assert not has_function_privilege('authenticated', 'public.notes_verifier()', 'execute')
+     and not has_function_privilege('anon', 'public.notes_verifier()', 'execute'), 'ni l''équipe ni anon';
+  assert (select prosecdef and proconfig = array['search_path=""'] from pg_proc where oid = 'public.notes_verifier()'::regprocedure),
+    'contrôle : droits du propriétaire, search_path vide';
+  set local role service_role;
+  r := public.notes_verifier();
+  assert r = jsonb_build_object('ecarts', 0, 'repare', false, 'paires', (select count(*) from public.notes_des_paires)), format('sans écart : %s', r);
+  reset role;
+  -- Faussé à la main : une raison réécrite, une paire en moins, une paire en trop (une entreprise inactive).
+  update public.notes_des_paires set raison = '[Essai] raison faussée'
+  where (project_id, company_id) = (select project_id, company_id from public.notes_des_paires order by project_id, company_id limit 1);
+  delete from public.notes_des_paires
+  where (project_id, company_id) = (select project_id, company_id from public.notes_des_paires order by project_id desc, company_id limit 1);
+  insert into public.companies (id, name, short_name, cfc_codes, cantons, is_active)
+  values ('e5b10000-0000-4000-8000-0000000000e9', '[Essai] Inactive', '[Essai] I', '{211}', '{VD}', false);
+  insert into public.notes_des_paires (project_id, company_id, note, motif, raison)
+  values ((select id from public.projects order by id limit 1), 'e5b10000-0000-4000-8000-0000000000e9', 5, 'metier_exact', '[Essai] en trop');
+  assert pg_temp.ecart() = 4, format('trois fautes : %s lignes d''écart (une différente compte deux fois)', pg_temp.ecart());
+  set local role service_role;
+  r := public.notes_verifier();
+  reset role;
+  assert (r ->> 'ecarts')::int = 3 and (r ->> 'repare')::boolean, format('faussé : vu et réparé (%s)', r);
+  assert pg_temp.ecart() = 0, 'après la réparation : table = calcul';
+  set local role service_role;
+  r := public.notes_verifier();
+  reset role;
+  assert (r ->> 'ecarts')::int = 0 and not (r ->> 'repare')::boolean, format('puis plus rien : %s', r);
 end;
 $$;
 

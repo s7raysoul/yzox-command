@@ -3,7 +3,8 @@
 -- à chaque lecture (la liste des chantiers, le tour, la carte, la page d'un chantier) : la base les tient à jour dans
 -- public.notes_des_paires, dans la transaction même de chaque écriture qui peut les changer.
 --
--- 1. public.notes_par_entreprise_calcul : le calcul d'avant, mot pour mot (la vue notes_par_entreprise de 20261117520000).
+-- 1. public.notes_par_entreprise_calcul : le calcul d'avant, mot pour mot (la vue notes_par_entreprise de
+--    20261115290000_bareme_et_raisons).
 --    C'est la référence de vérité : la table lui est toujours égale (essai notes_en_table.sql, contrôle du jour J).
 -- 2. public.notes_des_paires : une ligne par avis et par entreprise active (clé primaire avis, entreprise), les colonnes de
 --    la vue. Lecture : l'équipe (RLS) et la clé de service ; aucune écriture directe : seuls les déclencheurs, avec les
@@ -25,16 +26,25 @@
 --     entreprises actives (le seul endroit où une entreprise touche la note d'une autre) ; une entreprise supprimée
 --     emporte les siennes (clé étrangère) ;
 --   - truncate de l'une de ces tables : tout ;
---   - les référentiels (note_metiers, note_familles, note_exclusions, note_codes_larges, note_lots_larges) et les phrases
+--   - les référentiels (note_metiers, note_familles, note_exclusions, note_codes_larges, note_lots_larges), les phrases
 --     (note_raison, note_raison_voisin, note_raison_large, note_raison_lot, note_raison_coupe, note_pas_de,
---     note_partitif_sous, lots_en_clair…) sont du code : une migration qui en change un appelle
---     public.notes_recalculer(null, null) à sa fin (voir la note de déploiement) ; l'essai « table = calcul » échoue sinon.
+--     note_partitif_sous, note_raison_texte, note_code_batiment…), lots_en_clair, note_lot_exclu_par_texte et lots_cfc_of
+--     sont du code. RÈGLE : toute migration qui change une fonction de note, un référentiel de note ou lots_cfc_of finit
+--     par « select public.notes_recalculer(null, null); » (environ 3 s). Deux filets si on l'oublie : l'essai
+--     notes_en_table.sql (partie 1, « table = calcul ») échoue ; et public.notes_verifier(), appelée par la tâche du matin,
+--     compte les écarts et, s'il y en a, recalcule tout (5 ci-dessous).
 --   La note ne dépend ni de l'heure ni du jour.
 --
 -- Concurrence : chaque recalcul prend d'abord un verrou consultatif de transaction (un seul recalcul à la fois, tenu jusqu'à
 -- la fin de la transaction qui écrit) ; ses lectures, faites après le verrou, voient tout ce qui a été validé avant. Deux
 -- écritures concurrentes sur une même paire ne laissent donc jamais une note d'avant. (En lecture répétable ou
 -- sérialisable, l'instantané est celui du début de la transaction : l'application n'écrit qu'en lecture validée.)
+--
+-- 5. public.notes_verifier() : le contrôle du matin, qui se répare seul. Il compare toute la table au calcul en une seule
+--    lecture (un seul instantané : une table et ses sources s'écrivent dans la même transaction, la comparaison ne prend
+--    aucun verrou et ne gêne pas la collecte) ; s'il trouve des écarts, il le dit dans le journal de la base et recalcule
+--    tout (le verrou du recalcul : il attend son tour, il ne fait échouer personne). Rend {"ecarts", "repare", "paires"}.
+--    La clé de service seulement (la tâche du matin), ni l'équipe ni anon.
 --
 -- Défaire : docs/defaire/20261117557000_notes_en_table.sql (remet la vue qui calcule et le rail de 20261117555000).
 
@@ -393,6 +403,44 @@ $$;
 comment on function public.notes_recalculer(uuid[], uuid[]) is
   'Recalcule notes_des_paires (avis p_projets, entreprises p_entreprises ; nul : tous) depuis notes_par_entreprise_calcul. Appelée par les déclencheurs, et par toute migration qui change un référentiel ou une phrase des raisons (20261117557000).';
 revoke all on function public.notes_recalculer(uuid[], uuid[]) from public, anon, authenticated, service_role;
+
+-- Le contrôle du matin : table = calcul ; sinon, tout est recalculé.
+create function public.notes_verifier()
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_en_trop bigint;
+  v_en_moins bigint;
+  v_differentes bigint;
+  v_ecarts bigint;
+  v_paires bigint;
+begin
+  -- Une seule requête, un seul instantané : la table et le calcul de toutes les paires, rapprochés par leur clé.
+  select count(*) filter (where c.project_id is null),
+         count(*) filter (where t.project_id is null),
+         count(*) filter (where t.project_id is not null and c.project_id is not null
+           and (t.note, t.motif, t.raison, t.code, t.confiance, t.departage, t.hors_zone, t.hors_choix, t.mention)
+               is distinct from (c.note, c.motif, c.raison, c.code, c.confiance, c.departage, c.hors_zone, c.hors_choix, c.mention))
+  into v_en_trop, v_en_moins, v_differentes
+  from public.notes_des_paires t
+  full join public.notes_par_entreprise_calcul c on c.project_id = t.project_id and c.company_id = t.company_id;
+  v_ecarts := v_en_trop + v_en_moins + v_differentes;
+  if v_ecarts > 0 then
+    raise warning 'notes_verifier : % écarts entre notes_des_paires et le calcul (% en trop, % en moins, % différentes) : table recalculée',
+      v_ecarts, v_en_trop, v_en_moins, v_differentes;
+    perform public.notes_recalculer(null, null);
+  end if;
+  select count(*) into v_paires from public.notes_des_paires;
+  return jsonb_build_object('ecarts', v_ecarts, 'repare', v_ecarts > 0, 'paires', v_paires);
+end;
+$$;
+comment on function public.notes_verifier() is
+  'Le contrôle du matin (20261117557000) : compte les écarts entre notes_des_paires et notes_par_entreprise_calcul et, s''il y en a, recalcule tout. Rend {"ecarts", "repare", "paires"}. La clé de service seulement.';
+revoke all on function public.notes_verifier() from public, anon, authenticated;
+grant execute on function public.notes_verifier() to service_role;
 
 -- 4. Les déclencheurs : un par source et par sorte d'écriture (tables de transition, une instruction à la fois).
 create function public.notes_suivre_avis()

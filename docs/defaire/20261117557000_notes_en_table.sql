@@ -1,7 +1,8 @@
 -- Défaire la migration 20261117557000_notes_en_table, en une seule transaction : la vue notes_par_entreprise calcule de
--- nouveau la note et sa raison à chaque lecture (sa définition de 20261117520000, son commentaire et ses droits), le rail
--- reprend sa définition de 20261117555000 ; les déclencheurs, les fonctions notes_recalculer et notes_suivre_*, la vue
--- notes_par_entreprise_calcul et la table notes_des_paires partent ; puis la migration quitte
+-- nouveau la note et sa raison à chaque lecture (sa définition de 20261115290000_bareme_et_raisons, son commentaire et ses
+-- droits), le rail reprend sa définition de 20261117555000 ; les déclencheurs, les fonctions notes_recalculer,
+-- notes_verifier et notes_suivre_*, la vue notes_par_entreprise_calcul et la table notes_des_paires partent ; puis la
+-- migration quitte
 -- supabase_migrations.schema_migrations. Rien n'est perdu : la table ne tient que ce que le calcul redonne.
 --
 -- Ordre : après toute migration plus récente défaite (le ménage 20261117560000 se défait d'abord), puis 20261117556000.
@@ -1143,6 +1144,7 @@ $function$;
 drop function public.notes_suivre_entreprises();
 drop function public.notes_suivre_analyses();
 drop function public.notes_suivre_avis();
+drop function public.notes_verifier();
 drop function public.notes_recalculer(uuid[], uuid[]);
 drop view public.notes_par_entreprise_calcul;
 drop table public.notes_des_paires;
