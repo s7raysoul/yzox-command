@@ -2,6 +2,7 @@ import { lireLesDevisParEtat } from "@/quotes/par-etat";
 import { NOM_APPLICATION } from "@/brand/nom";
 import { Building2, Plus } from "lucide-react";
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import {
   ajouterJours,
   donneesPhrase,
@@ -19,6 +20,7 @@ import { getChoix, getLectureEntreprises } from "@/companies/choix-serveur";
 import { nomCourt } from "@/companies/nom-court";
 import { lireCollecteDuMatin } from "@/jobs/collecte-du-matin";
 import { requireUser } from "@/lib/auth";
+import { enDernier } from "@/lib/supabase/file-lectures";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { todayZurich } from "@/lib/format";
 import { BoutonLien } from "@/kit/bouton";
@@ -26,6 +28,7 @@ import { Carte, LienCarte } from "@/kit/carte";
 import { ColonnesEtapes } from "@/kit/colonnes-etapes";
 import { EtatVide } from "@/kit/etat-vide";
 import { Lueur } from "@/kit/lueur";
+import { SansErreur } from "../shell/sans-erreur";
 import { nombresDesChiffres, type NombresDuMatin } from "@/today/nombres-du-matin";
 import { getRappels } from "@/today/request";
 import { appartient } from "@/chantiers/rail";
@@ -104,23 +107,30 @@ export default async function AujourdhuiPage() {
   }
 
   const entreprisesLues = choix ? [choix.id] : null;
-  const [rail, sante, rappels, reglage, parEntreprise, lettres, attestations, devisParEtat, nombreTour] = await Promise.all([
+  // « Aussi à faire », en bas de l'écran (18.11.2026) : ses lectures (rappels, attestations à renouveler) passent en dernier
+  // dans la file et le bloc arrive à sa place quand elles sont faites ; le reste de l'écran ne les attend plus.
+  const aussiLu = enDernier(() =>
+    Promise.all([
+      getRappels().catch((error: unknown) => {
+        console.error("Aujourd'hui : rappels", pourLeJournal(error));
+        return null;
+      }),
+      // Lot 4 : les attestations à renouveler ; lecture manquée (null) : les rappels d'avant (documents) restent.
+      lireAttestationsARenouveler(supabase, entreprisesLues),
+    ]),
+  );
+  const [rail, sante, reglage, parEntreprise, lettres, devisParEtat, nombreTour] = await Promise.all([
     lireAujourdhui(supabase, choix ? [choix.id] : null).catch((error: unknown) => {
       console.error("Aujourd'hui : lecture des chantiers", pourLeJournal(error));
       return null;
     }),
     collectionHealth(supabase).catch(() => null),
-    getRappels().catch((error: unknown) => {
-      console.error("Aujourd'hui : rappels", pourLeJournal(error));
-      return null;
-    }),
     // Réglage lu avec le client admin (table réservée au serveur) ; illisible, il compte comme « en marche ».
     lireCollecteDuMatin(createAdminClient()),
     // « Toutes » : Nouveau entreprise par entreprise (un appui ouvre la liste de l'entreprise).
     choix ? Promise.resolve([]) : lireNouveauParEntreprise(supabase, actives.map((e) => e.id)),
-    // Lot 4 : « Vos lettres et offres » (une seule lecture : ses nombres et ceux de la phrase) et les attestations à renouveler.
+    // Lot 4 : « Vos lettres et offres » (une seule lecture : ses nombres et ceux de la phrase).
     lireLettresEtOffres(supabase, entreprisesLues),
-    lireAttestationsARenouveler(supabase, entreprisesLues),
     // Lot 5 : « Vos devis », de la même lecture que l'étape Devis de Chantiers (listes et nombres ensemble).
     lireLesDevisParEtat(supabase, { companyId: choix?.id ?? null }).catch((error: unknown) => {
       console.error("Aujourd'hui : lecture des devis", pourLeJournal(error));
@@ -160,10 +170,6 @@ export default async function AujourdhuiPage() {
   const noms: Noms = (ids) => listeNoms(ids.flatMap((id) => (court.has(id) ? [court.get(id)!] : [])));
   const entrepriseChoisie = choix ? (court.get(choix.id) ?? null) : null;
 
-  // Rappels de l'ancien calcul (autre source) : seulement « Aussi à faire » (documents, coordonnées, suites à donner), que le
-  // rail ne porte pas. Les clients qui attendent une réponse viennent du rail (liste messages_clients) : pas de doublon.
-  const gestes: Geste[] = rappels ?? [];
-
   const phrases = phraseDuMatin(
     // La phrase courte (G14) : ce qui presse aujourd'hui, deux phrases au plus ; les notes de Nouveau sont dans son bloc.
     { ...donneesPhrase(jour, c, vue, { entreprise: entrepriseChoisie, lettres: lettres ? nombresParFamille(lettres) : null, lignesLettres: lettres }),
@@ -194,15 +200,6 @@ export default async function AujourdhuiPage() {
     : Math.max(0, pretsDesChiffres(c) - c.devisAEnvoyer - c.devisACompleter - relancesDevis.length);
   const vosDevis = <CarteVosDevis devis={devisParEtat} jour={jour} noms={noms} />;
   const bloquees = lettres ? 0 : c.enAttenteInfos;
-  // « Aussi à faire » : l'attestation qui expire le plus tôt, en une ligne (attestations_a_renouveler) ; lecture manquée : les
-  // rappels d'avant (documents) restent.
-  const attestation =
-    attestations && attestations.length > 0
-      ? {
-          texte: texteAttestation(attestations[0], jour) + (attestations.length > 1 ? ` (et ${attestations.length - 1} autre${attestations.length > 2 ? "s" : ""})` : ""),
-          href: `/entreprises/${attestations[0].entreprise}#documents`,
-        }
-      : null;
   // Huit lignes à trier : trois montrées (téléphone et ordinateur), et de quoi combler quand une ligne décidée part.
   const aTrier = vue.aTrier.slice(0, 8);
   const aRendre = c.offresGardeesARendre;
@@ -220,6 +217,16 @@ export default async function AujourdhuiPage() {
         : null;
   // « Complétez les coordonnées » ne se répète pas quand les lettres bloquées le disent déjà.
   const sansCoordonnees = c.enAttenteInfos > 0 && Boolean(manquesLu?.includes("vos coordonnées"));
+
+  // « Aussi à faire » arrive à sa place, en bas (rien ne bouge au-dessus). Si la réponse est coupée avant lui, il est absent,
+  // et le reste de l'écran reste (SansErreur).
+  const aussiAFaire = (
+    <SansErreur>
+      <Suspense fallback={null}>
+        <AussiAFaireLu lecture={aussiLu} jour={jour} sansCoordonnees={sansCoordonnees} />
+      </Suspense>
+    </SansErreur>
+  );
 
   const etape = (code: "garde" | "contacte" | "signe") =>
     c.etapes[code] > 0 ? <ContenuEtape etape={code} nombre={c.etapes[code]} lignes={vue.parEtape[code]} noms={noms} /> : undefined;
@@ -287,7 +294,7 @@ export default async function AujourdhuiPage() {
             <CarteATrier jour={jour} aTrier={c.aTrier} nouveau={c.etapes.nouveau} aDecider={c.offresADecider} lignes={aTrier} />
             {/* Les étapes et leurs nombres, sans phrase de plus (« Nouveau 1251 : 16 appels d'offres… » redisait la carte du dessus). */}
             <VosChantiers chiffres={c} detail={null} />
-            <AussiAFaire gestes={gestes} erreur={rappels === null} sansCoordonnees={sansCoordonnees} attestation={attestations === null ? undefined : attestation} />
+            {aussiAFaire}
           </div>
         </div>
 
@@ -334,9 +341,34 @@ export default async function AujourdhuiPage() {
           ]}
         />
         <div className="hidden xl:block xl:max-w-[720px]">
-          <AussiAFaire gestes={gestes} erreur={rappels === null} sansCoordonnees={sansCoordonnees} attestation={attestations === null ? undefined : attestation} />
+          {aussiAFaire}
         </div>
       </div>
     </Decisions>
   );
+}
+
+/**
+ * « Aussi à faire », à l'arrivée de ses lectures. Rappels de l'ancien calcul (autre source) : documents, coordonnées, suites
+ * à donner, que le rail ne porte pas (les clients qui attendent une réponse viennent du rail : pas de doublon). L'attestation
+ * qui expire le plus tôt, en une ligne (attestations_a_renouveler) ; lecture manquée : les rappels d'avant (documents) restent.
+ */
+async function AussiAFaireLu({
+  lecture,
+  jour,
+  sansCoordonnees,
+}: {
+  lecture: Promise<[Geste[] | null, Awaited<ReturnType<typeof lireAttestationsARenouveler>>]>;
+  jour: string;
+  sansCoordonnees: boolean;
+}) {
+  const [rappels, attestations] = await lecture;
+  const attestation =
+    attestations && attestations.length > 0
+      ? {
+          texte: texteAttestation(attestations[0], jour) + (attestations.length > 1 ? ` (et ${attestations.length - 1} autre${attestations.length > 2 ? "s" : ""})` : ""),
+          href: `/entreprises/${attestations[0].entreprise}#documents`,
+        }
+      : null;
+  return <AussiAFaire gestes={rappels ?? []} erreur={rappels === null} sansCoordonnees={sansCoordonnees} attestation={attestations === null ? undefined : attestation} />;
 }

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
-import { chercher, lireAujourdhui, lireChantier, lireChiffresDuJour, lireJusqua, lirePage, rechercheValable } from "./lecture";
+import { chercher, lireAujourdhui, lireChantier, lireChiffresDuJour, lireJusqua, lireNouveauParEntreprise, lirePage, NOMBRES_PAR_ENTREPRISE, rechercheValable } from "./lecture";
 
 // Faux client : enregistre l'appel (fonction, arguments) et rend la réponse donnée.
 function fauxClient(reponse: { data: unknown; error: { message: string } | null }) {
@@ -260,33 +260,75 @@ test("Nouveau lu sans aucune ligne (étapes Gardé à Signé) : les mêmes nombr
   assert.deepEqual(page.chiffres, await lireChiffresDuJour(fauxClient({ data: CHIFFRES, error: null }).client));
 });
 
-// 18.11.2026 (base de production trop petite pour des lectures lourdes en double) : Aujourd'hui ne relit pas les nombres.
-test("lireAujourdhui : six lectures, les nombres une seule fois, rendus tels que la base les donne (pour les nombres du matin)", async () => {
+// 18.11.2026 (base de production trop petite pour des lectures lourdes en double) : Aujourd'hui ne relit pas les nombres, et
+// ne lit pas une liste que les nombres disent vide.
+function clientDAujourdhui(chiffres: typeof CHIFFRES & { offres_a_decider: number }) {
   const appels: Record<string, unknown>[] = [];
   const client = {
     rpc(fn: string, args: Record<string, unknown>) {
       appels.push({ fn, ...args });
       const avecNombres = args.p_chiffres !== false;
+      const ligne = { ...LIGNE, cle: `q:${args.p_liste}`, listes: [args.p_liste] };
+      const lignes = args.p_liste === "a_trier" ? [] : [ligne];
       return Promise.resolve({
-        data: { jour: "2026-11-18", ...(avecNombres ? { chiffres: CHIFFRES } : {}), liste: args.p_liste, total: 0, apres: 0, suite: false, lignes: [] },
+        data: { jour: "2026-11-18", ...(avecNombres ? { chiffres } : {}), liste: args.p_liste, total: lignes.length, apres: 0, suite: false, lignes },
         error: null,
       });
     },
   } as unknown as SupabaseClient<Database>;
+  return { client, appels };
+}
+
+test("lireAujourdhui : les nombres une seule fois ; une liste que les nombres disent vide n'est pas lue", async () => {
+  // Chez le patron le 18.11.2026 : 1 chantier gardé, rien de contacté, aucun devis, rien de signé, aucun appel d'offres à décider.
+  const duPatron = { ...CHIFFRES, offres_a_decider: 0, etapes: { nouveau: 1247, garde: 1, contacte: 0, devis: 0, signe: 0 } };
+  const { client, appels } = clientDAujourdhui(duPatron);
   const lu = await lireAujourdhui(client, ["00000000-0000-4000-8000-0000000000e1"]);
   assert.deepEqual(appels.map((a) => [a.fn, a.p_liste, a.p_chiffres]), [
     ["chantiers_page", "a_trier", undefined],
-    ["chantiers_page", "offres_a_decider", false],
     ["chantiers_page", "garde", false],
-    ["chantiers_page", "contacte", false],
-    ["chantiers_page", "devis", false],
-    ["chantiers_page", "signe", false],
   ]);
+  assert.deepEqual(lu.lignes.map((l) => l.cle), ["q:garde"]);
   // Les nombres bruts de la lecture « À trier » : ceux que chantiers_chiffres rendrait pour la même entreprise.
-  assert.equal(lu.chiffresBruts, CHIFFRES);
-  assert.deepEqual(lu.chiffres, await lireChiffresDuJour(fauxClient({ data: CHIFFRES, error: null }).client));
+  assert.equal(lu.chiffresBruts, duPatron);
+  assert.deepEqual(lu.chiffres, await lireChiffresDuJour(fauxClient({ data: duPatron, error: null }).client));
   // L'écran lit ses nombres du matin dans cette lecture : plus aucun chantiers_chiffres pour eux.
   const accueil = readFileSync("src/app/(app)/(coque)/page.tsx", "utf8");
   assert.match(accueil, /nombresDesChiffres\(rail\.chiffresBruts\)/);
   assert.doesNotMatch(accueil, /getNombresDuMatin|lireNombresDuMatin/);
+});
+
+test("lireAujourdhui : toutes les listes qui comptent des chantiers sont lues, dans l'ordre, et rangées comme avant", async () => {
+  const pleines = { ...CHIFFRES, offres_a_decider: 12, etapes: { nouveau: 1247, garde: 3, contacte: 2, devis: 1, signe: 4 } };
+  const { client, appels } = clientDAujourdhui(pleines);
+  const lu = await lireAujourdhui(client, null);
+  assert.deepEqual(appels.map((a) => [a.p_liste, a.p_limite, a.p_chiffres]), [
+    ["a_trier", 8, undefined],
+    ["offres_a_decider", 500, false],
+    ["garde", 500, false],
+    ["contacte", 500, false],
+    ["devis", 500, false],
+    ["signe", 500, false],
+  ]);
+  assert.deepEqual(lu.lignes.map((l) => l.cle), ["q:offres_a_decider", "q:garde", "q:contacte", "q:devis", "q:signe"]);
+  assert.equal(lu.total, 5);
+  // Rien du tout : une seule lecture.
+  const vides = { ...CHIFFRES, offres_a_decider: 0, etapes: { nouveau: 0, garde: 0, contacte: 0, devis: 0, signe: 0 } };
+  const rien = clientDAujourdhui(vides);
+  assert.deepEqual((await lireAujourdhui(rien.client, null)).lignes, []);
+  assert.equal(rien.appels.length, 1);
+});
+
+test("les nombres par entreprise sont coupés : aucune lecture, aucune ligne (le bloc est absent)", async () => {
+  const { client, appels } = fauxClient({ data: CHIFFRES, error: null });
+  assert.equal(NOMBRES_PAR_ENTREPRISE, false);
+  assert.deepEqual(await lireNouveauParEntreprise(client, ["a", "b", "c", "d", "e"]), []);
+  assert.equal(appels.length, 0);
+});
+
+test("Chantiers : Nouveau d'abord, puis seulement les étapes que ses nombres disent non vides", () => {
+  const page = readFileSync("src/app/(app)/(coque)/chantiers/page.tsx", "utf8");
+  assert.match(page, /const nouveau = await nouveauLu;/);
+  assert.match(page, /ETAPES_SUIVANTES\.map\(\(liste\) => \(nouveau\.chiffres\.etapes\[liste as Etape\] > 0 \? lireListe\(supabase, \{ entreprises: entreprisesLues, liste, limite: 300 \}\) : null\)\)/);
+  assert.ok(page.indexOf("const nouveau = await nouveauLu;") < page.indexOf("nouveau.chiffres.etapes[liste as Etape] > 0"));
 });

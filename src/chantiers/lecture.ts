@@ -154,6 +154,15 @@ export async function lireChiffresDuJour(
   return lireChiffres(data);
 }
 
+/**
+ * Les nombres de Nouveau entreprise par entreprise sont-ils lus ? Coupés le 18.11.2026 (urgence) : une lecture lourde par
+ * entreprise (cinq chez le patron) sur une base de production qui en passe une à la fois, pour un bloc que le téléphone ne
+ * montre pas. Coupés, rien n'est lu : la rangée « Par entreprise » est absente (comme quand sa lecture échoue), et le geste
+ * « Écarter les avis notés 2 ou moins » demande de choisir l'entreprise en haut de l'écran. À remettre quand ces nombres
+ * viendront d'une seule lecture, ou arriveront après le reste de l'écran.
+ */
+export const NOMBRES_PAR_ENTREPRISE: boolean = false;
+
 /** Nouveau d'une entreprise : ses avis notés 5 et 4, et son total (chantiers_chiffres pour elle seule). */
 export type NouveauDUneEntreprise = { id: string; cinq: number; quatre: number; total: number; sousTrois: number };
 
@@ -162,6 +171,7 @@ export type NouveauDUneEntreprise = { id: string; cinq: number; quatre: number; 
  * en parallèle (environ 230 ms chacune dans la base). Une lecture manquée laisse l'entreprise de côté (jamais un zéro inventé).
  */
 export async function lireNouveauParEntreprise(client: Client, ids: readonly string[]): Promise<NouveauDUneEntreprise[]> {
+  if (!NOMBRES_PAR_ENTREPRISE) return [];
   const lues = await Promise.all(
     ids.map((id) =>
       lireChiffresDuJour(client, { entreprises: [id] })
@@ -320,22 +330,30 @@ export async function lireChantier(client: Client, projectId: string, entreprise
   return toutes ? { ...toutes, horsChoix: true } : null;
 }
 
+/** Les étapes après Nouveau, lues chacune à part, sans les nombres du jour. */
+const ETAPES_SUIVANTES = ["garde", "contacte", "devis", "signe"] as const;
+
 /**
  * Ce qu'Aujourd'hui lit (lot 13), sans traverser tout Nouveau : « À trier » (les huit mieux notés, avec les nombres du jour),
- * les appels d'offres qui ferment bientôt, et les étapes Gardé à Signé (qui portent tous les autres à-faire), en parallèle.
+ * puis les appels d'offres qui ferment bientôt et les étapes Gardé à Signé (qui portent tous les autres à-faire).
  * Les lignes sont rendues comme une page du rail (dédoublonnées par clé) ; suite : Nouveau n'est pas lu en entier. Chaque
  * liste lit 500 lignes au plus : une carte qui en montre moins que son nombre le dit (« Et 3 autres »).
+ *
+ * Une liste que les nombres de la première lecture disent vide n'est pas lue (18.11.2026 : chaque lecture compte, la base de
+ * production les fait passer une par une). La base compte une liste et la rend avec la même règle (la ligne porte le nom de
+ * la liste) : offres_a_decider pour les appels d'offres qui ferment, etapes pour Gardé, Contacté, Devis et Signé. Une liste
+ * à zéro est donc vide, et l'écran affiche ce qu'il affichait pour une liste vide.
  *
  * chiffresBruts : les nombres du jour tels que la base les a rendus avec « À trier » (ceux de chantiers_chiffres pour les mêmes
  * entreprises) : l'écran y lit aussi les nombres du matin, sans seconde lecture.
  */
 export async function lireAujourdhui(client: Client, entreprises: ChoixEntreprises, aTrier = 8): Promise<PageChantiers & { chiffresBruts: unknown }> {
-  const [{ page: trier, chiffresBruts }, decider, ...suivantes] = await Promise.all([
-    lirePageEtNombres(client, { entreprises, liste: "a_trier", limite: aTrier }),
-    lireListe(client, { entreprises, liste: "offres_a_decider", limite: LIGNES_MAX }),
-    ...(["garde", "contacte", "devis", "signe"] as const).map((liste) => lireListe(client, { entreprises, liste, limite: LIGNES_MAX })),
-  ]);
+  const { page: trier, chiffresBruts } = await lirePageEtNombres(client, { entreprises, liste: "a_trier", limite: aTrier });
+  const c = trier.chiffres;
+  const lire = (liste: Liste, nombre: number) => (nombre > 0 ? lireListe(client, { entreprises, liste, limite: LIGNES_MAX }) : null);
+  const lues = await Promise.all([lire("offres_a_decider", c.offresADecider), ...ETAPES_SUIVANTES.map((liste) => lire(liste, c.etapes[liste]))]);
   const vues = new Set<string>();
-  const lignes = [...trier.lignes, ...decider.lignes, ...suivantes.flatMap((l) => l.lignes)].filter((l) => !vues.has(l.cle) && vues.add(l.cle));
+  const lignes = [...trier.lignes, ...lues.flatMap((l) => l?.lignes ?? [])].filter((l) => !vues.has(l.cle) && vues.add(l.cle));
   return { ...trier, liste: null, total: lignes.length, apres: 0, lignes, suite: true, chiffresBruts };
 }
+

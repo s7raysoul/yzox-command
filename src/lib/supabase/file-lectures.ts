@@ -6,6 +6,11 @@
 //
 // La file ne se bloque jamais : la place est rendue quand la réponse arrive, quand l'appel échoue ou lève, quand il est annulé
 // (pendant l'attente comme pendant l'appel), et d'office après PLACE_MAX_MS si la réponse ne vient pas.
+//
+// Deux rangs d'attente : les lectures de l'écran passent dans l'ordre où elles sont demandées ; les lectures « en dernier »
+// (la pastille de l'icône, « Aussi à faire ») passent quand plus rien d'autre n'attend. Une lecture partie n'est jamais coupée.
+
+import { AsyncLocalStorage } from "node:async_hooks";
 
 /** Lectures lourdes (appels de fonctions de la base) lancées en même temps par un serveur : une seule. */
 export const LECTURES_LOURDES_A_LA_FOIS = 1;
@@ -16,24 +21,72 @@ export const LECTURES_LOURDES_A_LA_FOIS = 1;
  */
 export const PLACE_MAX_MS = 20_000;
 
+/**
+ * Une lecture « en dernier » arrivée quand rien ne tourne attend ce court instant avant de partir : la pastille de l'icône est
+ * demandée par la mise en page, parfois un peu avant la première lecture de la page, qui doit passer devant elle.
+ */
+export const ATTENTE_EN_DERNIER_MS = 300;
+
+/** Les rangs d'attente : les lectures de l'écran, puis les lectures « en dernier ». */
+export const RANG = { lecture: 0, enDernier: 1 } as const;
+export type Rang = (typeof RANG)[keyof typeof RANG];
+
 export type FileDeLectures = {
-  /** Lance la tâche dès qu'une place est libre, dans l'ordre des demandes ; rend ce qu'elle rend, lève ce qu'elle lève. */
-  passer<T>(tache: () => Promise<T>, signal?: AbortSignal | null): Promise<T>;
+  /**
+   * Lance la tâche dès qu'une place est libre ; rend ce qu'elle rend, lève ce qu'elle lève. Parmi celles qui attendent : le
+   * rang le plus pressé d'abord (RANG), et dans un même rang l'ordre des demandes.
+   */
+  passer<T>(tache: () => Promise<T>, signal?: AbortSignal | null, rang?: Rang): Promise<T>;
   /** Tâches en cours et tâches qui attendent (tests, diagnostic). */
   etat(): { enCours: number; enAttente: number };
 };
 
-/** Une file : `aLaFois` tâches au plus en même temps, les autres attendent leur tour (premier arrivé, premier servi). */
-export function creerFile({ aLaFois = LECTURES_LOURDES_A_LA_FOIS, placeMaxMs = PLACE_MAX_MS }: { aLaFois?: number; placeMaxMs?: number } = {}): FileDeLectures {
+/** Une file : `aLaFois` tâches au plus en même temps, les autres attendent leur tour (par rang, puis premier arrivé, premier servi). */
+export function creerFile({
+  aLaFois = LECTURES_LOURDES_A_LA_FOIS,
+  placeMaxMs = PLACE_MAX_MS,
+  attenteEnDernierMs = ATTENTE_EN_DERNIER_MS,
+}: { aLaFois?: number; placeMaxMs?: number; attenteEnDernierMs?: number } = {}): FileDeLectures {
   const places = Math.max(1, Math.floor(aLaFois));
   let enCours = 0;
-  const attente: Array<() => void> = [];
+  const attentes: Array<Array<() => void>> = [[], []];
+
+  // « En dernier » : jamais lancée à la seconde où la place se libère. La page qui vient de recevoir sa première lecture
+  // demande les suivantes un instant plus tard ; elles doivent passer devant la pastille. Une lecture « en dernier » attend
+  // donc un court instant (attenteEnDernierMs) qu'aucune lecture de l'écran n'arrive ; ensuite, elles s'enchaînent sans attendre.
+  let reveil: ReturnType<typeof setTimeout> | null = null;
+  let apresEnDernier = false;
 
   const suivante = () => {
-    while (enCours < places && attente.length > 0) attente.shift()!();
+    while (enCours < places) {
+      const lecture = attentes[RANG.lecture].shift();
+      if (lecture) {
+        lecture();
+        continue;
+      }
+      const dernieres = attentes[RANG.enDernier];
+      if (dernieres.length === 0) {
+        // Plus rien n'attend : la prochaine lecture « en dernier » attendra de nouveau son instant (un autre chargement commence).
+        apresEnDernier = false;
+        return;
+      }
+      if (!apresEnDernier) {
+        if (!reveil) {
+          reveil = setTimeout(() => {
+            reveil = null;
+            apresEnDernier = true;
+            suivante();
+          }, attenteEnDernierMs);
+          // Le minuteur ne retient pas le serveur en vie.
+          (reveil as { unref?: () => void }).unref?.();
+        }
+        return;
+      }
+      dernieres.shift()!();
+    }
   };
 
-  function lancer<T>(tache: () => Promise<T>): Promise<T> {
+  function lancer<T>(tache: () => Promise<T>, rang: Rang): Promise<T> {
     enCours += 1;
     let rendue = false;
     const rendre = () => {
@@ -41,6 +94,12 @@ export function creerFile({ aLaFois = LECTURES_LOURDES_A_LA_FOIS, placeMaxMs = P
       rendue = true;
       clearTimeout(minuteur);
       enCours -= 1;
+      apresEnDernier = rang === RANG.enDernier;
+      // Une lecture de l'écran vient de finir : l'instant d'attente des « en dernier » repart de là.
+      if (!apresEnDernier && reveil) {
+        clearTimeout(reveil);
+        reveil = null;
+      }
       suivante();
     };
     const minuteur = setTimeout(rendre, placeMaxMs);
@@ -55,14 +114,15 @@ export function creerFile({ aLaFois = LECTURES_LOURDES_A_LA_FOIS, placeMaxMs = P
     return promesse.finally(rendre);
   }
 
-  function passer<T>(tache: () => Promise<T>, signal?: AbortSignal | null): Promise<T> {
+  function passer<T>(tache: () => Promise<T>, signal?: AbortSignal | null, rang: Rang = RANG.lecture): Promise<T> {
     // Déjà annulée : elle ne prend pas de place.
     if (signal?.aborted) return Promise.reject(signal.reason);
-    if (enCours < places) return lancer(tache);
-    return new Promise<T>((resolve, reject) => {
+    if (enCours < places && rang !== RANG.enDernier) return lancer(tache, rang);
+    const attente = attentes[rang] ?? attentes[RANG.lecture];
+    const rendu = new Promise<T>((resolve, reject) => {
       const tour = () => {
         signal?.removeEventListener("abort", annuler);
-        lancer(tache).then(resolve, reject);
+        lancer(tache, rang).then(resolve, reject);
       };
       // Annulée pendant l'attente : elle quitte la file sans jamais partir.
       const annuler = () => {
@@ -73,15 +133,34 @@ export function creerFile({ aLaFois = LECTURES_LOURDES_A_LA_FOIS, placeMaxMs = P
       signal?.addEventListener("abort", annuler, { once: true });
       attente.push(tour);
     });
+    // « En dernier » avec une place libre : elle part après son instant d'attente (ou tout de suite à la suite d'une autre).
+    if (enCours < places) suivante();
+    return rendu;
   }
 
-  return { passer, etat: () => ({ enCours, enAttente: attente.length }) };
+  return { passer, etat: () => ({ enCours, enAttente: attentes.reduce((n, a) => n + a.length, 0) }) };
 }
 
 /** Un appel de fonction de la base (/rest/v1/rpc/…) ; les lectures de tables, la connexion et les fichiers n'en sont pas. */
 export function estUnAppelDeFonction(input: RequestInfo | URL): boolean {
   const adresse = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
   return adresse.includes("/rest/v1/rpc/");
+}
+
+const CLE_RANG = Symbol.for("file-des-lectures-lourdes.rang");
+
+/** Le rang demandé par le code en cours (enDernier), le même partout dans un processus. */
+function rangEnCours(): AsyncLocalStorage<Rang> {
+  const monde = globalThis as { [CLE_RANG]?: AsyncLocalStorage<Rang> };
+  return (monde[CLE_RANG] ??= new AsyncLocalStorage<Rang>());
+}
+
+/**
+ * Les lectures lancées par `f` (et par tout ce qu'elle appelle) passent en dernier : quand plus aucune autre lecture n'attend.
+ * Pour ce que l'écran peut montrer après le reste : la pastille de l'icône, « Aussi à faire ».
+ */
+export function enDernier<T>(f: () => T): T {
+  return rangEnCours().run(RANG.enDernier, f);
 }
 
 type Fetch = typeof fetch;
@@ -91,7 +170,7 @@ export function fetchParLaFile(file: FileDeLectures, base: Fetch = (input, init)
   return (input, init) => {
     if (!estUnAppelDeFonction(input)) return base(input, init);
     const signal = init?.signal ?? (typeof input === "object" && "signal" in input ? input.signal : null);
-    return file.passer(() => base(input, init), signal);
+    return file.passer(() => base(input, init), signal, rangEnCours().getStore() ?? RANG.lecture);
   };
 }
 

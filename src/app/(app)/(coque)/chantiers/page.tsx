@@ -190,17 +190,23 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
   const devisPromesse = !autre && etape === "devis" ? lireLesDevisParEtat(supabase, { companyId: idChoisi }) : Promise.resolve(null);
   devisPromesse.catch(() => undefined);
   const lirePageEtapes = async (): Promise<{ page: PageChantiers; sansFiltre: ChiffresDuJour | null; nouveauSuite?: boolean; nouveauSuiteCle?: string | null }> => {
-    const [nouveau, sansFiltre, ...suivantes] = await Promise.all([
-      // Sur Gardé, Contacté, Devis ou Signé, aucune ligne de Nouveau ne s'affiche (ni au téléphone, ni dans le tableau de
-      // l'ordinateur large, qui montre Gardé à Signé) : seuls ses nombres servent (le sélecteur des étapes, les colonnes). La
-      // même lecture, sans ligne : les mêmes nombres, sans trier ni écrire les avis de Nouveau.
-      lirePage(supabase, { entreprises: entreprisesLues, liste: "nouveau", limite: surNouveau ? Math.min(n, NOUVEAU_MAX) : 0, apres: depart, apresCle, noteMin }),
-      noteMin ? lireChiffresDuJour(supabase, { entreprises: entreprisesLues }) : Promise.resolve(null),
-      ...ETAPES_SUIVANTES.map((liste) => lireListe(supabase, { entreprises: entreprisesLues, liste, limite: 300 })),
+    // Sur Gardé, Contacté, Devis ou Signé, aucune ligne de Nouveau ne s'affiche (ni au téléphone, ni dans le tableau de
+    // l'ordinateur large, qui montre Gardé à Signé) : seuls ses nombres servent (le sélecteur des étapes, les colonnes). La
+    // même lecture, sans ligne : les mêmes nombres, sans trier ni écrire les avis de Nouveau.
+    const nouveauLu = lirePage(supabase, { entreprises: entreprisesLues, liste: "nouveau", limite: surNouveau ? Math.min(n, NOUVEAU_MAX) : 0, apres: depart, apresCle, noteMin });
+    const sansFiltreLu = noteMin ? lireChiffresDuJour(supabase, { entreprises: entreprisesLues }) : Promise.resolve(null);
+    // Attendue plus bas : une panne lève là (le .catch vide ne sert qu'à ne pas la signaler deux fois si Nouveau échoue avant).
+    sansFiltreLu.catch(() => undefined);
+    const nouveau = await nouveauLu;
+    // 18.11.2026 : une étape que les nombres de Nouveau disent vide n'est pas lue (la base compte une étape et rend sa liste
+    // avec la même règle : etapes à zéro, liste vide) ; l'écran montre ce qu'il montrait pour une étape vide.
+    const [sansFiltre, ...suivantes] = await Promise.all([
+      sansFiltreLu,
+      ...ETAPES_SUIVANTES.map((liste) => (nouveau.chiffres.etapes[liste as Etape] > 0 ? lireListe(supabase, { entreprises: entreprisesLues, liste, limite: 300 }) : null)),
     ]);
     return {
       // suite : une étape de Gardé à Signé dépasse 300 lignes (Nouveau a son propre « Voir la suite »).
-      page: { ...nouveau, liste: null, lignes: [...nouveau.lignes, ...suivantes.flatMap((l) => l.lignes)], suite: suivantes.some((l) => l.suite) },
+      page: { ...nouveau, liste: null, lignes: [...nouveau.lignes, ...suivantes.flatMap((l) => l?.lignes ?? [])], suite: suivantes.some((l) => l?.suite === true) },
       sansFiltre,
       // La suite de Nouveau : s'il reste des avis, et la clé de place de sa dernière ligne lue.
       nouveauSuite: nouveau.suite,

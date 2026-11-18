@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { creerFile, estUnAppelDeFonction, fetchParLaFile, fileDuServeur, LECTURES_LOURDES_A_LA_FOIS } from "./file-lectures";
+import { creerFile, enDernier, estUnAppelDeFonction, fetchParLaFile, fileDuServeur, LECTURES_LOURDES_A_LA_FOIS, RANG } from "./file-lectures";
 
 // La file des lectures lourdes : une à la fois, dans l'ordre, et jamais bloquée.
 
@@ -217,4 +217,137 @@ test("le fetch enveloppé : un appel de fonction annulé pendant l'attente ne pa
 
 test("la file du serveur est la même partout dans un processus", () => {
   assert.equal(fileDuServeur(), fileDuServeur());
+});
+
+// ——— Les lectures « en dernier » (la pastille de l'icône, « Aussi à faire ») ———
+
+test("les lectures « en dernier » passent après toutes celles de l'écran, sans couper celle qui est partie", async () => {
+  const file = creerFile();
+  const parties: string[] = [];
+  const premiere = tacheTenue();
+  const tache = (nom: string) => async () => {
+    parties.push(nom);
+    return nom;
+  };
+  const enCours = file.passer(async () => {
+    parties.push("à trier");
+    return premiere.promesse;
+  });
+  const rendus = [
+    file.passer(tache("pastille"), null, RANG.enDernier),
+    file.passer(tache("lettres")),
+    file.passer(tache("aussi à faire"), null, RANG.enDernier),
+    file.passer(tache("gardés"), null, RANG.lecture),
+  ];
+  await souffler();
+  assert.deepEqual(parties, ["à trier"]);
+  assert.deepEqual(file.etat(), { enCours: 1, enAttente: 4 });
+  premiere.reussir("fin");
+  await Promise.all([enCours, ...rendus]);
+  assert.deepEqual(parties, ["à trier", "lettres", "gardés", "pastille", "aussi à faire"]);
+  assert.deepEqual(file.etat(), { enCours: 0, enAttente: 0 });
+});
+
+test("une lecture « en dernier » arrivée la première laisse un court instant à celles de l'écran pour passer devant", async () => {
+  const file = creerFile({ attenteEnDernierMs: 30 });
+  const parties: string[] = [];
+  const debut = Date.now();
+  // La pastille (mise en page) arrive avant la première lecture de la page : elle ne part pas tout de suite.
+  const pastille = file.passer(async () => {
+    parties.push("pastille");
+  }, null, RANG.enDernier);
+  await souffler();
+  assert.equal(parties.length, 0);
+  const page = file.passer(async () => {
+    parties.push("à trier");
+  });
+  await Promise.all([pastille, page]);
+  assert.deepEqual(parties, ["à trier", "pastille"]);
+  // Seule, elle part après l'instant d'attente : jamais bloquée.
+  const seule = file.passer(async () => "seule", null, RANG.enDernier);
+  assert.equal(await seule, "seule");
+  assert.ok(Date.now() - debut >= 25);
+  assert.deepEqual(file.etat(), { enCours: 0, enAttente: 0 });
+});
+
+test("une lecture « en dernier » annulée pendant l'attente quitte son rang", async () => {
+  const file = creerFile();
+  const premiere = tacheTenue();
+  const a = file.passer(() => premiere.promesse);
+  const annulation = new AbortController();
+  const b = file.passer(async () => "b", annulation.signal, RANG.enDernier);
+  annulation.abort(new Error("quittée"));
+  await assert.rejects(b, /quittée/);
+  assert.deepEqual(file.etat(), { enCours: 1, enAttente: 0 });
+  premiere.reussir("a");
+  await a;
+});
+
+test("le fetch enveloppé : ce qui est lancé dans enDernier (même après une attente) part après les lectures de l'écran", async () => {
+  const parties: string[] = [];
+  const premier = tacheTenue<Response>();
+  const base: typeof fetch = (input) => {
+    parties.push(String(input).split("/rpc/")[1]);
+    return parties.length === 1 ? premier.promesse : Promise.resolve(new Response("{}"));
+  };
+  const f = fetchParLaFile(creerFile(), base);
+  const u = (nom: string) => `https://x/rest/v1/rpc/${nom}`;
+  const appels = [
+    f(u("chantiers_page")),
+    enDernier(async () => {
+      await souffler();
+      return f(u("day_counts"));
+    }),
+    enDernier(() => f(u("attestations_a_renouveler"))),
+    f(u("lettres_et_offres")),
+    f(u("tour_du_jour")),
+  ];
+  await souffler();
+  await souffler();
+  assert.deepEqual(parties, ["chantiers_page"]);
+  premier.reussir(new Response("{}"));
+  await Promise.all(appels);
+  assert.deepEqual(parties, ["chantiers_page", "lettres_et_offres", "tour_du_jour", "attestations_a_renouveler", "day_counts"]);
+});
+
+test("la place se libère avec seulement des lectures « en dernier » en attente : la suite de l'écran, demandée un instant après, passe devant", async () => {
+  const file = creerFile({ attenteEnDernierMs: 30 });
+  const parties: string[] = [];
+  const nouveau = tacheTenue();
+  const tache = (nom: string) => async () => {
+    parties.push(nom);
+  };
+  // Chantiers : Nouveau part ; la pastille attend ; les étapes ne sont demandées qu'une fois les nombres de Nouveau reçus.
+  const premiere = file.passer(async () => {
+    parties.push("nouveau");
+    return nouveau.promesse;
+  });
+  const pastille = file.passer(tache("pastille"), null, RANG.enDernier);
+  const decomptes = file.passer(tache("décomptes"), null, RANG.enDernier);
+  nouveau.reussir("nombres");
+  await premiere;
+  await souffler();
+  assert.deepEqual(parties, ["nouveau"], "la pastille ne part pas à la seconde où la place se libère");
+  const gardes = file.passer(tache("gardés"));
+  await Promise.all([gardes, pastille, decomptes]);
+  // Les « en dernier » s'enchaînent ensuite sans nouvelle attente.
+  assert.deepEqual(parties, ["nouveau", "gardés", "pastille", "décomptes"]);
+  assert.deepEqual(file.etat(), { enCours: 0, enAttente: 0 });
+});
+
+test("d'un chargement à l'autre : après des lectures « en dernier », la suivante attend de nouveau que l'écran passe devant", async () => {
+  const file = creerFile({ attenteEnDernierMs: 30 });
+  const parties: string[] = [];
+  const tache = (nom: string) => async () => {
+    parties.push(nom);
+  };
+  // Premier chargement : il finit par ses lectures « en dernier ».
+  await Promise.all([file.passer(tache("à trier 1")), file.passer(tache("pastille 1"), null, RANG.enDernier), file.passer(tache("aussi à faire 1"), null, RANG.enDernier)]);
+  assert.deepEqual(file.etat(), { enCours: 0, enAttente: 0 });
+  // Second chargement : « Aussi à faire » est demandé un instant avant « À trier », qui passe pourtant devant.
+  const aussi = file.passer(tache("aussi à faire 2"), null, RANG.enDernier);
+  await souffler();
+  const trier = file.passer(tache("à trier 2"));
+  await Promise.all([aussi, trier]);
+  assert.deepEqual(parties, ["à trier 1", "pastille 1", "aussi à faire 1", "à trier 2", "aussi à faire 2"]);
 });

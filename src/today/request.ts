@@ -1,6 +1,7 @@
 import { cache } from "react";
 import { getChoix, getEntrepriseAppareil } from "@/companies/choix-serveur";
 import { getProfile, requireUser } from "@/lib/auth";
+import { enDernier } from "@/lib/supabase/file-lectures";
 import { lireNombresDeLaPastilleEnCache, pastilleDuJour } from "./nombres-du-matin";
 import { computeDayCounts, computeRappels, readPlanCompanies } from "./plan";
 import type { DayCounts } from "./types";
@@ -30,7 +31,8 @@ export const getPastille = cache(async () => {
   const { supabase, user } = await requireUser();
   // Le cache n'est rempli et servi que pour un membre de l'équipe (un profil, comme is_team_member() dans la base).
   const membre = Boolean(await getProfile(supabase, user.id));
-  const [counts, nombres] = await Promise.all([getDayCounts(), lireNombresDeLaPastilleEnCache(supabase, { membre })]);
+  // En dernier dans la file des lectures lourdes : la pastille n'est sur aucun écran, elle ne passe devant aucune lecture de la page.
+  const [counts, nombres] = await enDernier(() => Promise.all([getDayCounts(), lireNombresDeLaPastilleEnCache(supabase, { membre })]));
   return pastilleDuJour(counts.toutes ?? counts, nombres);
 });
 
