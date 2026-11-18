@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
-import { chercher, lireChantier, lireChiffresDuJour, lireJusqua, lirePage, rechercheValable } from "./lecture";
+import { chercher, lireAujourdhui, lireChantier, lireChiffresDuJour, lireJusqua, lirePage, rechercheValable } from "./lecture";
 
 // Faux client : enregistre l'appel (fonction, arguments) et rend la réponse donnée.
 function fauxClient(reponse: { data: unknown; error: { message: string } | null }) {
@@ -257,4 +258,35 @@ test("Nouveau lu sans aucune ligne (étapes Gardé à Signé) : les mêmes nombr
   assert.deepEqual(page.lignes, []);
   // Les nombres lus sont ceux que rend la base, comme ceux de chantiers_chiffres (même empreinte vérifiée sur la base locale).
   assert.deepEqual(page.chiffres, await lireChiffresDuJour(fauxClient({ data: CHIFFRES, error: null }).client));
+});
+
+// 18.11.2026 (base de production trop petite pour des lectures lourdes en double) : Aujourd'hui ne relit pas les nombres.
+test("lireAujourdhui : six lectures, les nombres une seule fois, rendus tels que la base les donne (pour les nombres du matin)", async () => {
+  const appels: Record<string, unknown>[] = [];
+  const client = {
+    rpc(fn: string, args: Record<string, unknown>) {
+      appels.push({ fn, ...args });
+      const avecNombres = args.p_chiffres !== false;
+      return Promise.resolve({
+        data: { jour: "2026-11-18", ...(avecNombres ? { chiffres: CHIFFRES } : {}), liste: args.p_liste, total: 0, apres: 0, suite: false, lignes: [] },
+        error: null,
+      });
+    },
+  } as unknown as SupabaseClient<Database>;
+  const lu = await lireAujourdhui(client, ["00000000-0000-4000-8000-0000000000e1"]);
+  assert.deepEqual(appels.map((a) => [a.fn, a.p_liste, a.p_chiffres]), [
+    ["chantiers_page", "a_trier", undefined],
+    ["chantiers_page", "offres_a_decider", false],
+    ["chantiers_page", "garde", false],
+    ["chantiers_page", "contacte", false],
+    ["chantiers_page", "devis", false],
+    ["chantiers_page", "signe", false],
+  ]);
+  // Les nombres bruts de la lecture « À trier » : ceux que chantiers_chiffres rendrait pour la même entreprise.
+  assert.equal(lu.chiffresBruts, CHIFFRES);
+  assert.deepEqual(lu.chiffres, await lireChiffresDuJour(fauxClient({ data: CHIFFRES, error: null }).client));
+  // L'écran lit ses nombres du matin dans cette lecture : plus aucun chantiers_chiffres pour eux.
+  const accueil = readFileSync("src/app/(app)/(coque)/page.tsx", "utf8");
+  assert.match(accueil, /nombresDesChiffres\(rail\.chiffresBruts\)/);
+  assert.doesNotMatch(accueil, /getNombresDuMatin|lireNombresDuMatin/);
 });

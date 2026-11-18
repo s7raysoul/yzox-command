@@ -26,7 +26,8 @@ import { Carte, LienCarte } from "@/kit/carte";
 import { ColonnesEtapes } from "@/kit/colonnes-etapes";
 import { EtatVide } from "@/kit/etat-vide";
 import { Lueur } from "@/kit/lueur";
-import { getNombresDuMatin, getRappels } from "@/today/request";
+import { nombresDesChiffres, type NombresDuMatin } from "@/today/nombres-du-matin";
+import { getRappels } from "@/today/request";
 import { appartient } from "@/chantiers/rail";
 import { texteSigneVide } from "@/chantiers/chantiers";
 import { formatChf } from "@/offers/outcomes";
@@ -103,7 +104,7 @@ export default async function AujourdhuiPage() {
   }
 
   const entreprisesLues = choix ? [choix.id] : null;
-  const [rail, sante, rappels, reglage, nombres, parEntreprise, lettres, attestations, devisParEtat, nombreTour] = await Promise.all([
+  const [rail, sante, rappels, reglage, parEntreprise, lettres, attestations, devisParEtat, nombreTour] = await Promise.all([
     lireAujourdhui(supabase, choix ? [choix.id] : null).catch((error: unknown) => {
       console.error("Aujourd'hui : lecture des chantiers", pourLeJournal(error));
       return null;
@@ -115,11 +116,6 @@ export default async function AujourdhuiPage() {
     }),
     // Réglage lu avec le client admin (table réservée au serveur) ; illisible, il compte comme « en marche ».
     lireCollecteDuMatin(createAdminClient()),
-    // Les nombres du matin et l'état de la collecte (fonctions du développeur) : la même source que l'alerte et le récapitulatif.
-    getNombresDuMatin(choix?.id ?? null).catch((error: unknown) => {
-      console.error("Aujourd'hui : nombres du matin", pourLeJournal(error));
-      return null;
-    }),
     // « Toutes » : Nouveau entreprise par entreprise (un appui ouvre la liste de l'entreprise).
     choix ? Promise.resolve([]) : lireNouveauParEntreprise(supabase, actives.map((e) => e.id)),
     // Lot 4 : « Vos lettres et offres » (une seule lecture : ses nombres et ceux de la phrase) et les attestations à renouveler.
@@ -133,6 +129,14 @@ export default async function AujourdhuiPage() {
     // Lot 6 : le nombre de « Faire le tour », lu en même temps que le reste (tour_du_jour, le total seul).
     nombreDuTour(supabase, entreprisesLues),
   ]);
+  // Les nombres du matin et l'état de la collecte (la même source que l'alerte et le récapitulatif) : ceux que la lecture
+  // « À trier » a déjà rendus avec ses lignes (les nombres de chantiers_chiffres, pour les mêmes entreprises), sans les relire.
+  let nombres: NombresDuMatin | null = null;
+  try {
+    nombres = rail ? nombresDesChiffres(rail.chiffresBruts) : null;
+  } catch (error) {
+    console.error("Aujourd'hui : nombres du matin", pourLeJournal(error));
+  }
   const collecteArretee = !reglage.active || nombres?.collecte === "arretee";
 
   if (!rail) {

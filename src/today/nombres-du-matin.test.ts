@@ -13,6 +13,7 @@ import {
   minuitAZurich,
   phraseCollecteDuMatin,
   nombresDeLaPage,
+  nombresDesChiffres,
   pastilleDuJour,
   phraseNouveautes,
   PLAFOND_PASTILLE,
@@ -136,6 +137,14 @@ test("chaque lecteur passe son « depuis » : rien pour la collecte du matin, p_
   assert.deepEqual(appels, [{ nom: "chantiers_chiffres" }, { nom: "chantiers_chiffres", p_companies: ["a"], p_depuis: "2026-11-16T14:00:00Z" }]);
   const panne = { rpc: async () => ({ data: null, error: { message: "panne" } }) } as never;
   await assert.rejects(lireNombresDuMatin(panne, null), /nombres du matin impossible/);
+});
+
+test("les nombres du matin d'une page déjà lue : les mêmes que ceux de la lecture des nombres seuls, sans lecture de plus", async () => {
+  const client = { rpc: async () => ({ data: CHIFFRES, error: null }) } as never;
+  assert.deepEqual(nombresDesChiffres(CHIFFRES), await lireNombresDuMatin(client, null));
+  assert.equal(nombresDesChiffres(CHIFFRES).nouveauxDuMatinForts, 12);
+  // Des nombres absents ne deviennent jamais des zéros.
+  assert.throws(() => nombresDesChiffres(null), /nombres absents/);
 });
 
 test("pastille : depuis minuit, fin_proche_a_decider_par_note 4 et 5 ; les nouveaux forts du jour lus pour ne rien compter deux fois", async () => {

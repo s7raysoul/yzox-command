@@ -48,17 +48,21 @@ export type PageChantiers = {
  * Pagination par position : entre deux pages, une ligne peut avoir changé de place (une décision prise entre-temps, minuit
  * passé) ; l'écran qui ajoute la page suivante dédoublonne par `cle`.
  */
-export async function lirePage(
+export async function lirePage(client: Client, options: OptionsPage = {}): Promise<PageChantiers> {
+  return (await lirePageEtNombres(client, options)).page;
+}
+
+type OptionsPage = { entreprises?: ChoixEntreprises; liste?: Liste | null; limite?: number; apres?: number; apresCle?: string | null; noteMin?: number | null };
+
+/**
+ * lirePage, avec les nombres du jour tels que la base les rend (`chiffres` de chantiers_page) : exactement ce que rend
+ * chantiers_chiffres pour les mêmes entreprises et la même note minimale (la fonction de la base n'est que chantiers_page sans
+ * ligne). Qui a lu une page n'a donc pas à relire les nombres.
+ */
+async function lirePageEtNombres(
   client: Client,
-  {
-    entreprises,
-    liste = null,
-    limite = LIGNES_PAR_PAGE,
-    apres = 0,
-    apresCle = null,
-    noteMin = null,
-  }: { entreprises?: ChoixEntreprises; liste?: Liste | null; limite?: number; apres?: number; apresCle?: string | null; noteMin?: number | null } = {},
-): Promise<PageChantiers> {
+  { entreprises, liste = null, limite = LIGNES_PAR_PAGE, apres = 0, apresCle = null, noteMin = null }: OptionsPage = {},
+): Promise<{ page: PageChantiers; chiffresBruts: unknown }> {
   const parPage = Math.min(Math.max(0, Math.floor(limite)), LIGNES_MAX);
   // Après une clé : la position n'est plus un nombre (p_apres et p_apres_cle ne vont pas ensemble).
   const depart = apresCle ? 0 : Math.max(0, Math.floor(apres));
@@ -95,14 +99,17 @@ export async function lirePage(
     }
   }
   return {
-    jour: page.jour,
-    chiffres: lireChiffres(page.chiffres),
-    liste,
-    total: page.total,
-    apres: depart,
-    lignes: lireLignes(page.lignes as LigneBrute[]),
-    suite: page.suite,
-    suiteCle: typeof page.suite_cle === "string" ? page.suite_cle : null,
+    page: {
+      jour: page.jour,
+      chiffres: lireChiffres(page.chiffres),
+      liste,
+      total: page.total,
+      apres: depart,
+      lignes: lireLignes(page.lignes as LigneBrute[]),
+      suite: page.suite,
+      suiteCle: typeof page.suite_cle === "string" ? page.suite_cle : null,
+    },
+    chiffresBruts: page.chiffres,
   };
 }
 
@@ -318,14 +325,17 @@ export async function lireChantier(client: Client, projectId: string, entreprise
  * les appels d'offres qui ferment bientôt, et les étapes Gardé à Signé (qui portent tous les autres à-faire), en parallèle.
  * Les lignes sont rendues comme une page du rail (dédoublonnées par clé) ; suite : Nouveau n'est pas lu en entier. Chaque
  * liste lit 500 lignes au plus : une carte qui en montre moins que son nombre le dit (« Et 3 autres »).
+ *
+ * chiffresBruts : les nombres du jour tels que la base les a rendus avec « À trier » (ceux de chantiers_chiffres pour les mêmes
+ * entreprises) : l'écran y lit aussi les nombres du matin, sans seconde lecture.
  */
-export async function lireAujourdhui(client: Client, entreprises: ChoixEntreprises, aTrier = 8): Promise<PageChantiers> {
-  const [trier, decider, ...suivantes] = await Promise.all([
-    lirePage(client, { entreprises, liste: "a_trier", limite: aTrier }),
+export async function lireAujourdhui(client: Client, entreprises: ChoixEntreprises, aTrier = 8): Promise<PageChantiers & { chiffresBruts: unknown }> {
+  const [{ page: trier, chiffresBruts }, decider, ...suivantes] = await Promise.all([
+    lirePageEtNombres(client, { entreprises, liste: "a_trier", limite: aTrier }),
     lireListe(client, { entreprises, liste: "offres_a_decider", limite: LIGNES_MAX }),
     ...(["garde", "contacte", "devis", "signe"] as const).map((liste) => lireListe(client, { entreprises, liste, limite: LIGNES_MAX })),
   ]);
   const vues = new Set<string>();
   const lignes = [...trier.lignes, ...decider.lignes, ...suivantes.flatMap((l) => l.lignes)].filter((l) => !vues.has(l.cle) && vues.add(l.cle));
-  return { ...trier, liste: null, total: lignes.length, apres: 0, lignes, suite: true };
+  return { ...trier, liste: null, total: lignes.length, apres: 0, lignes, suite: true, chiffresBruts };
 }

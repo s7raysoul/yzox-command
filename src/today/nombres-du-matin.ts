@@ -215,7 +215,16 @@ export async function lireNombresDuMatin(client: Client, entreprises: readonly s
     ...parametresDepuis(depuis),
   });
   if (error) throw new Error(`Lecture des nombres du matin impossible : ${error.message}`);
-  return { jour: null, ...lireChiffres(data) };
+  return nombresDesChiffres(data);
+}
+
+/**
+ * Les nombres du matin à partir de nombres déjà lus : ceux de chantiers_chiffres, ou ceux qu'une page de chantiers_page a
+ * rendus avec ses lignes (`chiffres` : les mêmes, pour les mêmes entreprises, la même note minimale et le même « depuis »).
+ * L'écran Aujourd'hui prend ceux de sa lecture « À trier » au lieu de les relire. Des nombres absents lèvent.
+ */
+export function nombresDesChiffres(chiffres: unknown): NombresDuMatin {
+  return { jour: null, ...lireChiffres(chiffres) };
 }
 
 /** Les nombres de la pastille : depuis minuit à Zurich, toutes les entreprises. */
