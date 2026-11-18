@@ -1,5 +1,5 @@
 import type { OfferContent } from "./draft";
-import { crochetsDuTexte, estMarqueEssai, horsPassage } from "./holes";
+import { crochetsDuTexte, estMarqueEssai, horsPassage, porteLaMarqueEssai } from "./holes";
 
 // Refus de dernier recours avant tout départ (lot 4) : rien ne part tant qu'il reste, dans ce qui part, un passage à compléter
 // (la règle de la base, src/offers/holes.ts, migration 20261116190000 : tout crochet, sauf « [ ] », « […] », « [sic] », un
@@ -58,4 +58,19 @@ export function refusDesCrochets(ecrits: readonly (string | null | undefined)[],
  */
 export function ecritsDeLaRelance(objet: string | null | undefined, texte: string | null | undefined, repere: string | null): string[] {
   return [objet ?? "", repere ? (texte ?? "").replaceAll(repere, "") : (texte ?? "")];
+}
+
+/** Ce qui, d'une lettre ou d'une offre, porte la marque d'un essai : ses textes (tous les canaux) et son destinataire. */
+export type LettreDEssai = { content?: unknown; recipient_name?: string | null; recipient_address?: string | null };
+
+/**
+ * La garde d'essai de ce qui part d'une lettre ou d'une offre (sa relance) : la marque [Essai] dans la lettre elle-même (l'objet,
+ * le texte, la lettre par la poste, les questions, le nom ou l'adresse du destinataire), même quand la relance ne la porte pas ;
+ * CROCHET_ESSAI, sinon null.
+ */
+export function refusEssaiDeLaLettre(d: LettreDEssai | null | undefined): string | null {
+  if (!d) return null;
+  const c = (d.content && typeof d.content === "object" ? d.content : {}) as Partial<OfferContent>;
+  const questions = Array.isArray(c.questions) ? c.questions : [];
+  return porteLaMarqueEssai(c.email_subject, c.email_body, c.cover_letter, ...questions, d.recipient_name, d.recipient_address) ? CROCHET_ESSAI : null;
 }

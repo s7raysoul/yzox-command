@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { contactMailto } from "@/contacts/content";
 import { confirmFollowUpSent, refusCrochetsDeRelance, sendFollowUp } from "@/followups/send";
 import type { Database } from "@/lib/database.types";
-import { ecritsDeLaRelance, refusDesCrochets } from "./crochets";
+import { ecritsDeLaRelance, refusDesCrochets, refusEssaiDeLaLettre } from "./crochets";
 import { ENVOI_EN_COURS, etatEnvoi } from "./texte-envoi";
 import { signatureBlock } from "./emails";
 import { APRES_COUP } from "@/followups/apres-coup";
@@ -46,7 +46,7 @@ export const PAS_PAR_EMAIL_RELANCE = "Cette lettre est partie par la poste ou pa
 
 /** La relance proposée pour cette lettre, et si elle peut partir par e-mail (envoiRegle : l'envoi est réglé pour l'entreprise). */
 export async function relanceDeLaLettre(supabase: Client, draftId: string, envoiRegle: (companyId: string) => boolean): Promise<EtatRelance | { error: string }> {
-  const { data: d } = await supabase.from("offer_drafts").select("id, status, channel, sent_via, next_action_on, company_id, companies(*)").eq("id", draftId).maybeSingle();
+  const { data: d } = await supabase.from("offer_drafts").select("id, status, channel, sent_via, next_action_on, company_id, content, recipient_name, recipient_address, companies(*)").eq("id", draftId).maybeSingle();
   if (!d) return { error: "Lettre introuvable." };
   if (d.status !== "envoye") return { error: "Cette lettre n'est pas encore partie : rien à relancer." };
   const parEmail = (!d.channel || d.channel === "email") && d.sent_via !== "courrier" && d.sent_via !== "telephone";
@@ -61,7 +61,8 @@ export async function relanceDeLaLettre(supabase: Client, draftId: string, envoi
   if (error) return { error: "Lecture de la relance impossible : réessayez." };
   const relance = f ? { id: f.id, objet: f.subject, texte: f.body, destinataire: f.recipient_email, raison: f.reason, proposeeLe: f.created_at } : null;
   let lienMessagerie: EtatRelance["lienMessagerie"] = null;
-  if (relance && parEmail && d.companies && !envoiRegle(d.company_id) && !refusDesCrochets(ecritsDeLaRelance(relance.objet, relance.texte, null), signatureBlock(d.companies))) {
+  // Une lettre d'essai (refusEssaiDeLaLettre) : sa relance ne part pas, aucun lien de messagerie n'est proposé.
+  if (relance && parEmail && d.companies && !envoiRegle(d.company_id) && !refusEssaiDeLaLettre(d) && !refusDesCrochets(ecritsDeLaRelance(relance.objet, relance.texte, null), signatureBlock(d.companies))) {
     // Comme sendFollowUp : le texte, puis la signature de l'entreprise.
     const texte = `${relance.texte}\n\n${signatureBlock(d.companies)}`;
     const lien = contactMailto(relance.destinataire, relance.objet, texte);

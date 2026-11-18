@@ -45,6 +45,14 @@ export function crochetsDuTexte(texte: string | null | undefined): Crochet[] {
 export const estMarqueEssai = (c: Crochet) => c.ferme && /^[^\S\uFEFF]*essai[^\S\uFEFF]*$/i.test(c.dedans);
 
 /**
+ * Un de ces textes porte-t-il la marque « [Essai] » ? La seule recherche de la marque, pour tout ce qui part rattaché à un
+ * essai : un devis et ce qui en part (envoi, relance, réponse à une question), une lettre et sa relance.
+ */
+export function porteLaMarqueEssai(...textes: unknown[]): boolean {
+  return textes.some((t) => typeof t === "string" && crochetsDuTexte(t).some(estMarqueEssai));
+}
+
+/**
  * Ce qui ne compte pas comme passage à compléter, comme la base (20261116190000) : « [ » seul ou « [ ] » vide, et, fermés,
  * « […] » ou « [...] » (une coupure), « [sic] », un renvoi chiffré (« [1] », « [2, 3] », « [4–6] »), « [Essai] », un lien
  * « [texte](adresse) ». Tout le reste compte : « [à compléter : effectif engagé] », « [Téléphone] », « [e-mail à compléter] »,

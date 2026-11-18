@@ -339,3 +339,14 @@ test("20261117340000 : « postée » sans impression, refus arrivé sans code �
   const pdf = await relancesDuPdf(annulee as never, ["r1"], LE_17);
   assert.deepEqual(pdf.refusees, [{ id: "r1", raison: RELANCE_ANNULEE }]);
 });
+
+test("relance par la poste d'une lettre d'essai : refusée même quand la relance ne porte pas la marque (la lettre la porte)", async () => {
+  const { refusEssai } = await import("./relance-postale-serveur");
+  const { CROCHET_ESSAI, refusEssaiDeLaLettre } = await import("./crochets");
+  const r = { objet: "Relance", texte: "Madame, Monsieur,", recipient_name: "Bureau", recipient_address: "Rue 1\n1700 Fribourg" };
+  assert.equal(refusEssai({ ...r, offer_drafts: { content: { cover_letter: "Lettre ordinaire" }, companies: {} } }), null);
+  assert.equal(refusEssai({ ...r, offer_drafts: { content: { cover_letter: "[Essai] Lettre" }, companies: {} } }), CROCHET_ESSAI);
+  assert.equal(refusEssai({ ...r, offer_drafts: { content: {}, recipient_address: "[Essai] Rue 2", companies: {} } }), CROCHET_ESSAI);
+  for (const content of [{ email_subject: "[essai]" }, { email_body: "x [ Essai ] y" }, { questions: ["[Essai] ?"] }]) assert.equal(refusEssaiDeLaLettre({ content }), CROCHET_ESSAI, JSON.stringify(content));
+  assert.equal(refusEssaiDeLaLettre({ content: { cover_letter: "Lettre (Essai)" } }), null);
+});

@@ -319,3 +319,15 @@ test("« Annuler » de « Question traitée » passe par rouvrir_question (une s
   assert.notEqual(t2.quote_messages[0].handled_at, lue);
   assert.equal(t2.quote_messages[0].handled_by, "u2");
 });
+
+test("réponse à la question du client d'un devis d'essai : elle ne part pas, avec la phrase de l'envoi du devis", async () => {
+  const { DEVIS_D_ESSAI } = await import("./garde-envoi");
+  const t = tables();
+  (t.quote_messages[0].quotes as Ligne).title = "[Essai] Carrelage";
+  await preparerReponse(fausseBase(t), "u1", M, "Bonjour,\n\nOui.");
+  let envois = 0;
+  const transport = async () => void envois++;
+  assert.deepEqual(await envoyerReponse(fausseBase(t, { session: true }), "u1", R, { envoyer: transport, ouvert: true, admin: fausseBase(t), boite: BOITE }), { error: DEVIS_D_ESSAI });
+  assert.equal(envois, 0);
+  assert.equal(t.quote_message_replies[0].status, "a_valider");
+});

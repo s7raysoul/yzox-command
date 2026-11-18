@@ -2,9 +2,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Tables } from "@/lib/database.types";
 import { avecLaCivilite, formulesAuDepart } from "@/contacts/mise-en-page";
 import { todayZurich } from "@/lib/format";
-import { CROCHET_ESSAI, refusDesCrochets } from "./crochets";
+import { CROCHET_ESSAI, refusDesCrochets, refusEssaiDeLaLettre, type LettreDEssai } from "./crochets";
 import { chantierEcartePour, relanceTerminee, suiviTermine } from "@/followups/send";
-import { crochetsDuTexte, estMarqueEssai } from "./holes";
+import { porteLaMarqueEssai } from "./holes";
 import { dateDeDepart, lireDeparts } from "./depart";
 import type { LettreAImprimer, SocieteDeLaLettre } from "./courrier-pdf";
 import { contracterLaCommune, deuxiemeLettre, libelleDeLaRelance, prochaineRelanceProposee, texteAImprimer } from "./relance-postale";
@@ -215,7 +215,7 @@ export async function relancePostee(supabase: Client, relanceId: string, prochai
   // l'entreprise qui signe, n'est jamais dite postée.
   const { data: lue } = await supabase
     .from("relances_postales")
-    .select(`objet, texte, recipient_name, recipient_address, offer_drafts(${SOCIETE})`)
+    .select(`objet, texte, recipient_name, recipient_address, offer_drafts(content, recipient_name, recipient_address, ${SOCIETE})`)
     .eq("id", relanceId)
     .maybeSingle();
   if (lue) {
@@ -234,16 +234,19 @@ export async function relancePostee(supabase: Client, relanceId: string, prochai
   return { posteeLe: r.postee_le, prochaineRelanceLe: r.prochaine_relance_le ?? null };
 }
 
-type LigneEssai = Pick<RelancePostale, "objet" | "texte" | "recipient_name" | "recipient_address"> & { offer_drafts?: { companies?: Partial<SocieteDeLaLettre> | null } | null };
+type LigneEssai = Pick<RelancePostale, "objet" | "texte" | "recipient_name" | "recipient_address"> & {
+  offer_drafts?: (LettreDEssai & { companies?: Partial<SocieteDeLaLettre> | null }) | null;
+};
 
 /**
  * La garde d'essai d'une relance (comme pour la lettre) : la marque [Essai] dans l'objet, le texte, le nom ou l'adresse du
- * destinataire, ou le nom de l'entreprise et de son signataire ; CROCHET_ESSAI, sinon null.
+ * destinataire, ou le nom de l'entreprise et de son signataire ; ou dans la lettre relancée elle-même (refusEssaiDeLaLettre) ;
+ * CROCHET_ESSAI, sinon null.
  */
 export function refusEssai(r: LigneEssai): string | null {
   const c = r.offer_drafts?.companies ?? {};
   const textes = [r.objet, r.texte, r.recipient_name, r.recipient_address, c.name, c.legal_name, c.signatory_name, c.signatory_role, c.address];
-  return textes.some((t) => crochetsDuTexte(t).some(estMarqueEssai)) ? CROCHET_ESSAI : null;
+  return porteLaMarqueEssai(...textes) ? CROCHET_ESSAI : refusEssaiDeLaLettre(r.offer_drafts);
 }
 
 /** Annuler une relance en préparation (elle est retirée) ; une relance postée ne s'annule plus. */
@@ -267,7 +270,7 @@ export async function relancesDuPdf(
   if (ids.length === 0) return { lettres: [], refusees: [] };
   const { data, error } = await supabase
     .from("relances_postales")
-    .select(`${COLONNES}, offer_drafts(project_id, projects(commune), ${SOCIETE})`)
+    .select(`${COLONNES}, offer_drafts(project_id, content, recipient_name, recipient_address, projects(commune), ${SOCIETE})`)
     .in("id", [...ids]);
   if (error) {
     if (traduire(error) === BASE_PAS_A_JOUR) return { lettres: [], refusees: ids.map((id) => ({ id, raison: BASE_PAS_A_JOUR })) };

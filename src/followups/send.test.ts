@@ -314,3 +314,31 @@ test("« Oui, elle est partie » et « Renvoyer » : seulement la réservation l
   assert.match(r.error ?? "", /Rien n'est parti/);
   assert.equal(envois, 0);
 });
+
+// Relecture du 18.11.2026 : la garde « [Essai] » de l'envoi d'un devis vaut aussi pour sa relance, et celle d'une lettre pour la
+// relance de cette lettre : la marque dans le devis ou la lettre, même absente du texte de la relance. Rien ne part, rien n'est
+// noté parti.
+test("relance d'un devis ou d'une lettre d'essai : ni envoyée, ni notée partie ; les mots de l'envoi du devis et de la lettre", async () => {
+  const { CROCHET_ESSAI } = await import("@/offers/crochets");
+  const { DEVIS_D_ESSAI } = await import("@/quotes/garde-envoi");
+  const { refusEssaiDeLaRelance } = await import("./send");
+  const devis = (titre: string) => ({ sent_at: "2026-11-02T10:00:00Z", outcome: "devis", replied_at: null, version: 1, sent_version: 1, accepted_at: null, accepted_version: null, signed_on_paper_on: null, title: titre, client_name: "M. Martin", positions: [], companies: ENTREPRISE });
+  const cas: [string, Ligne, string][] = [
+    ["devis d'essai (titre)", relance({ draft_id: null, quote_id: "q1", offer_drafts: null, quotes: devis("[Essai] Balcons") }), DEVIS_D_ESSAI],
+    ["lettre d'essai (texte de la lettre)", relance({ offer_drafts: { status: "envoye", channel: "email", sent_via: "app", content: { email_body: "Bonjour [Essai]" }, companies: ENTREPRISE } }), CROCHET_ESSAI],
+    ["lettre d'essai (destinataire)", relance({ offer_drafts: { status: "envoye", channel: "email", sent_via: "app", content: {}, recipient_name: "[Essai] Bureau", companies: ENTREPRISE } }), CROCHET_ESSAI],
+  ];
+  for (const [nom, ligne, phrase] of cas) {
+    assert.equal(refusEssaiDeLaRelance(ligne as never), phrase, nom);
+    const lignes = [ligne];
+    let envois = 0;
+    const transport = (async () => (envois++, "<id@example.invalid>")) as never;
+    assert.deepEqual(await sendFollowUp(fauxClient(lignes), "f1", { envoyer: transport }), { error: phrase }, `${nom} : envoi`);
+    assert.deepEqual(await recordFollowUpSent(fauxClient(lignes), "f1"), { error: phrase }, `${nom} : « Oui, elle est partie »`);
+    assert.equal(envois, 0, `${nom} : aucun e-mail`);
+    assert.deepEqual([lignes[0].status, lignes[0].sent_at], ["a_valider", null], `${nom} : rien n'est écrit`);
+  }
+  // « (Essai) » entre parenthèses n'est pas la marque : la relance ordinaire part toujours.
+  assert.equal(refusEssaiDeLaRelance(relance({ draft_id: null, quote_id: "q1", offer_drafts: null, quotes: devis("Balcons (Essai)") }) as never), null);
+  assert.equal(refusEssaiDeLaRelance(relance() as never), null);
+});

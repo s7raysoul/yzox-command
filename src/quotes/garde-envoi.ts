@@ -1,5 +1,5 @@
 import { CROCHET_ESSAI, ecritsDeLaRelance, refusDesCrochets } from "@/offers/crochets";
-import { crochetsDuTexte, estMarqueEssai } from "@/offers/holes";
+import { porteLaMarqueEssai } from "@/offers/holes";
 import { ACCEPT_LINK_MARKER } from "./email";
 import { readPositions } from "./positions";
 import { phraseDuRefus } from "./refus-de-la-base";
@@ -100,7 +100,10 @@ export function refusDeLaBase(error: { code?: string } | null | undefined, signe
   return phraseDuRefus(error, { YZ010: signe });
 }
 
-/** La garde d'essai d'un devis, avec les mots de celle de la lettre (CROCHET_ESSAI) : rien ne part avec la marque [Essai]. */
+/**
+ * La garde d'essai d'un devis, avec les mots de celle de la lettre (CROCHET_ESSAI) : rien ne part avec la marque [Essai], ni le
+ * devis, ni sa relance, ni la réponse à une question de son client (une seule phrase pour tout ce qui part d'un devis).
+ */
 export const DEVIS_D_ESSAI = "Ce devis porte la marque [Essai] : un devis d'essai ne part pas.";
 
 /** Ce qui, d'un devis, porte la marque d'un essai : le client, le titre, ses textes et ses postes. */
@@ -122,10 +125,14 @@ export type ChampsDEssai = {
  * poste, ou dans les textes donnés (l'objet et le message de l'e-mail) ; DEVIS_D_ESSAI, sinon null.
  */
 export function refusEssaiDuDevis(q: ChampsDEssai, ...textes: (string | null | undefined)[]): string | null {
-  const postes = q.positions === undefined ? [] : readPositions(q.positions).flatMap((p) => [p.designation, p.note]);
-  const tous = [q.client_name, q.client_address, q.client_email, q.title, q.description, q.remarks, q.intro_text, q.terms_text, ...postes, ...textes];
-  return tous.some((t) => typeof t === "string" && crochetsDuTexte(t).some(estMarqueEssai)) ? DEVIS_D_ESSAI : null;
+  const postes = q.positions === undefined || q.positions === null ? [] : readPositions(q.positions).flatMap((p) => [p.designation, p.note]);
+  return porteLaMarqueEssai(q.client_name, q.client_address, q.client_email, q.title, q.description, q.remarks, q.intro_text, q.terms_text, ...postes, ...textes)
+    ? DEVIS_D_ESSAI
+    : null;
 }
+
+/** Les colonnes d'un devis que lit sa garde d'essai (pour un select PostgREST). */
+export const COLONNES_D_ESSAI_DU_DEVIS = "client_name, client_address, client_email, title, description, remarks, intro_text, terms_text, positions";
 
 /**
  * Refus d'un départ (e-mail, lien à partager, remis en main propre), dans cet ordre : devis d'essai (la marque [Essai]), devis

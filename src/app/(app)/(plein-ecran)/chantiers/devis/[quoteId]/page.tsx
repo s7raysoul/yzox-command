@@ -13,7 +13,7 @@ import { pickQuoteSite } from "@/quotes/site";
 import { empreinteDesPostes } from "@/quotes/empreinte";
 import { signatureBlock } from "@/offers/emails";
 import { ICI_LA_REPONSE } from "./reponse-vue";
-import { refusSuppression } from "@/quotes/garde-envoi";
+import { refusEssaiDuDevis, refusSuppression } from "@/quotes/garde-envoi";
 import { lireSuivi } from "@/quotes/papier";
 import { phraseQuestionQuiAttend, questionQuiAttend } from "@/quotes/question-attente";
 import { entreprisesSansPrix, etatDeLaLecture, lectureDuDevis, phraseDeLaLecture } from "@/quotes/lecture-plans";
@@ -256,7 +256,8 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
   // réglée, ou le lien de la messagerie prérempli de la même façon (le lien du devis s'il permet encore de l'accepter,
   // la signature) ; un crochet resté, sa raison. Lecture seule : rien ne part ici.
   const signatureRelance = entreprise ? signatureBlock(entreprise) : "";
-  const crochetsRelance = relance ? refusDesCrochets(ecritsDeLaRelance(relance.subject, relance.body, ACCEPT_LINK_MARKER), signatureRelance) : null;
+  // Un devis d'essai : sa relance ne part pas (refusEssaiDuDevis, la garde de l'envoi), ni par l'adresse réglée ni par la messagerie.
+  const crochetsRelance = relance ? (refusEssaiDuDevis(q) ?? refusDesCrochets(ecritsDeLaRelance(relance.subject, relance.body, ACCEPT_LINK_MARKER), signatureRelance)) : null;
   const messagerieRelance =
     relance && relance.status === "a_valider" && !mail && relance.recipient_email && !crochetsRelance
       ? await (async () => {
