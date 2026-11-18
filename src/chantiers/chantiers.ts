@@ -763,7 +763,7 @@ export const RAISONS_ECART: Record<string, string> = {
   trop_loin: "Trop loin",
   pas_notre_metier: "Pas notre métier",
   deja_attribue: "Déjà attribué",
-  carnet_plein: "Carnet plein",
+  carnet_plein: "Carnet de commandes plein",
   delai_trop_court: "Délai trop court",
 };
 

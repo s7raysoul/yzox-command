@@ -175,7 +175,7 @@ const RAISONS: { value: TriageReason; label: string; offreSeulement?: boolean }[
   { value: "trop_loin", label: "Trop loin" },
   { value: "pas_notre_metier", label: "Pas notre métier" },
   { value: "deja_attribue", label: "Déjà attribué" },
-  { value: "carnet_plein", label: "Carnet plein" },
+  { value: "carnet_plein", label: "Carnet de commandes plein" },
   { value: "delai_trop_court", label: "Délai trop court", offreSeulement: true },
   { value: "autre", label: "Une autre raison" },
 ];
