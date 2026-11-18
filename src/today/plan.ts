@@ -5,21 +5,15 @@ import { collectionHealth } from "@/collectors/health";
 import { expiringDocuments } from "@/documents/expiring";
 import type { Database, Json } from "@/lib/database.types";
 import { projectHeading, todayZurich } from "@/lib/format";
-import { TRI_BATCH } from "@/triage/config";
-import { lireGestesDuJour } from "@/triage/gestes-du-jour";
-import { triageAViser } from "@/triage/liasses";
-import { ailleursDe, buildGestures, gestureCount, messageSansTrou, triProgress, type PlanDocument, type PlanKept, type PlanReady } from "./rules";
+import { ailleursDe, buildGestures, messageSansTrou, type PlanDocument, type PlanKept, type PlanReady } from "./rules";
 import {
   DAY_COUNT_KEYS,
   type ComptesDuJour,
   type DayCountKey,
   type DayCounts,
-  type DayCountsBase,
   type DayPlan,
   type Geste,
   type Stakes,
-  type TriDecision,
-  type TriProgress,
 } from "./types";
 
 // Calcul du plan du jour, sans Next ni React : la mise en page et l'accueil (client de l'utilisateur, sous RLS, pour le choix
@@ -68,51 +62,16 @@ function readStakes(data: Json | null, today: string): Stakes {
 }
 
 /**
- * Lot de cartes du Tri : les décisions prises carte par carte aujourd'hui et la pile du jour (hors liasses à viser, comme
- * triageAViser) ; les liasses à viser sont comptées à part.
- */
-function triFromCounts(counts: ComptesDuJour, today: string, segments: TriDecision[]): TriProgress {
-  const progress = triProgress({
-    decided: counts.triage_decided_cards_today,
-    due: triageAViser(counts).pile,
-    segments,
-    closingSoon: counts.triage_closing_2d,
-    missed: counts.triage_missed_yesterday,
-    reserve: counts.triage_reserve,
-    today,
-  });
-  return { ...progress, liasses: counts.triage_liasses };
-}
-
-/** Pastilles d'une portée : décisions du Tri, « À valider » et choses à faire, par les mêmes fonctions pour chaque portée. */
-function withBadges(counts: ComptesDuJour): DayCountsBase {
-  return {
-    ...counts,
-    toTriage: triageAViser(counts).total,
-    toValidate: counts.drafts_letters_ready + counts.drafts_questions_ready + counts.followups_to_validate + counts.contacts_ready_clean,
-    gestures: gestureCount(counts),
-  };
-}
-
-/**
- * Décomptes du jour en un aller-retour (fonction SQL day_counts), plus les pastilles : décisions du Tri (triageAViser, le
- * seul calcul du compteur), « À valider » (lettres prêtes, questions prêtes, relances, messages communs sans trou) et le
- * nombre de choses à faire. entreprise : la portée d'une seule entreprise ; la réponse porte alors aussi « toutes » (les
- * décomptes de toutes les entreprises, calculés dans le même passage), lu par le même lecteur.
+ * Décomptes du jour en un aller-retour (fonction SQL day_counts, allégée en 20261117556000 : seulement ce que l'application
+ * lit). entreprise : la portée d'une seule entreprise ; la réponse porte alors aussi « toutes » (les décomptes de toutes les
+ * entreprises, calculés dans le même passage), lu par le même lecteur.
  */
 export async function computeDayCounts(client: Client, now = new Date(), entreprise: string | null = null): Promise<DayCounts> {
   const today = todayZurich(now);
-  // Plus de lecture des décisions du Tri d'aujourd'hui (tri_gestes_du_jour, une ou deux par page) : leur nombre
-  // (triage_decided_cards_today) ne nourrissait que l'ancien Tri (la ligne « Tri », le Mètre), qu'aucun écran ni l'alerte de la
-  // v4 ne montrent plus (diagnostic de vitesse, 18.11.2026). Le nombre reste celui de day_counts.
   const { data, error } = await client.rpc("day_counts", { p_today: today, p_company: entreprise ?? undefined });
   fail("des décomptes", error);
   const toutes = record(data).toutes;
-  return {
-    ...withBadges(readCounts(data)),
-    entreprise,
-    toutes: entreprise && toutes !== undefined ? withBadges(readCounts(toutes)) : null,
-  };
+  return { ...readCounts(data), entreprise, toutes: entreprise && toutes !== undefined ? readCounts(toutes) : null };
 }
 
 const QUOTE_COLUMNS =
@@ -278,7 +237,6 @@ export async function computeRappels(
     messages: [],
     ready: [],
     documents,
-    tri: triFromCounts(dayCounts, today, []),
     entreprise,
   }).filter((g) => sortes.has(g.kind));
 }
@@ -299,14 +257,12 @@ export async function computeDayPlan(
   const today = todayZurich(now);
   const p_company = entreprise ?? undefined;
 
-  // Vague 1 : décomptes, choses à faire une par une, enjeux, entreprises, décisions du tri d'aujourd'hui (le Mètre : une par
-  // geste, sans les mises de côté en bloc ; avec une entreprise, les gestes qui ont décidé pour elle), collecte.
-  const [dayCounts, gestures, stakes, companyRows, decisions, health] = await Promise.all([
+  // Vague 1 : décomptes, choses à faire une par une, enjeux, entreprises, collecte.
+  const [dayCounts, gestures, stakes, companyRows, health] = await Promise.all([
     counts ?? computeDayCounts(client, now, entreprise),
     client.rpc("day_gestures", { p_today: today, p_company }),
     client.rpc("day_stakes", { p_today: today, p_company }),
     companies ?? readPlanCompanies(client),
-    lireGestesDuJour(client, today, entreprise),
     collectionHealth(client, now.getTime()),
   ]);
   fail("des choses à faire", gestures.error);
@@ -317,11 +273,7 @@ export async function computeDayPlan(
   const idsOf = (ref: string, kind?: string) => rows.filter((r) => r.ref === ref && (!kind || r.kind === kind)).map((r) => r.id);
   const readyIds = new Set(idsOf("devis", "devis_pret"));
 
-  // Les gestes du jour, déjà de cette entreprise (gestes-du-jour.ts) : aucun filtre de plus.
-  const decided = decisions.gestes;
-
-  // Vague 2 : le détail de ce qui est à faire, seulement ce qui sert ; avec une entreprise, les chantiers décidés qui la
-  // concernent (le Mètre ne sert qu'après cette vague).
+  // Vague 2 : le détail de ce qui est à faire, seulement ce qui sert.
   const [messages, quotes, readyQuotes, envois, kept, ready, documents] = await Promise.all([
     openMessages(client, idsOf("devis", "client")),
     quotesById(
@@ -335,11 +287,6 @@ export async function computeDayPlan(
     dayCounts.documents_expiring > 0 ? expiring(client, today, entreprise) : [],
   ]);
 
-  // Mètre : les 20 premières décisions du jour, une par geste (de cette entreprise, avec une entreprise).
-  const segments = decided
-    .slice(0, TRI_BATCH)
-    .map((d) => d.decision as TriDecision);
-  const tri = triFromCounts(dayCounts, today, segments);
   const marks = companyMarksFrom(companyRows);
 
   return {
@@ -356,12 +303,10 @@ export async function computeDayPlan(
       messages,
       ready,
       documents,
-      tri,
       entreprise,
     }),
     counts: dayCounts,
     stakes: readStakes(stakes.data, today),
-    tri,
     // Toutes les entreprises, quel que soit le choix : « Ajoutez vos entreprises » ne dépend pas du filtre.
     companiesCount: companyRows.length,
     marks,

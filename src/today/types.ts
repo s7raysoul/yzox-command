@@ -9,7 +9,6 @@ export type GesteKind =
   | "signe"
   | "relu"
   | "mise_en_route"
-  | "tri"
   | "prets"
   | "offre_gardee"
   | "suivi"
@@ -29,7 +28,6 @@ export const GESTE_ORDER: GesteKind[] = [
   "signe",
   "relu",
   "mise_en_route",
-  "tri",
   "prets",
   "offre_gardee",
   "suivi",
@@ -47,12 +45,12 @@ export const GESTE_ORDER: GesteKind[] = [
 export type GesteAction = { label: string; href: string; kind?: "link" | "tel" | "mailto" };
 
 export type Geste = {
-  /** « client:devis:<id> », « tri », « brouillons »… */
+  /** « client:devis:<id> », « relances », « brouillons »… */
   key: string;
   kind: GesteKind;
   /** Impératif, 70 caractères au plus. */
   title: string;
-  /** Pour l'alerte : « 22 décisions de tri », « 2 lettres à poster ». */
+  /** Pour l'alerte : « 3 lettres prêtes », « 2 lettres à poster ». */
   shortLabel: string;
   /** Une phrase. */
   detail: string | null;
@@ -83,42 +81,14 @@ export type Geste = {
   devisRef: string | null;
   /** Fiche du devis (avec ?depuis=accueil) quand devisRef est écrit : le sigle de « Maintenant » y mène. */
   devisHref: string | null;
-  tri?: TriProgress;
 };
 
-export type TriDecision = "garder" | "ecarter" | "plus_tard";
-
-/** Lot de cartes du Tri (décisions prises carte par carte) ; liasses : liasses à viser non vides, comptées à part. */
-export type TriProgress = {
-  target: number;
-  done: number;
-  extra: number;
-  remaining: number;
-  segments: TriDecision[];
-  closingSoon: number;
-  /** Jour de la semaine d'aujourd'hui + 2, en minuscules (« mardi »). */
-  closingDay: string;
-  missedYesterday: number;
-  reserve: number;
-  liasses: number;
-};
-
-/** Clés renvoyées par la fonction SQL day_counts, toutes entières : les 25 de v3.3 (leur sens est gardé), puis les 17 de v3.4. */
+/**
+ * Clés entières rendues par la fonction SQL day_counts (20261117556000, allégée : seulement ce que l'application lit) : les
+ * choses à faire une par une (g_*), comptées par la pastille ; les lettres et questions prêtes, les documents qui expirent, les
+ * messages communs prêts (et lettres à poster), la feuille des entreprises. lettres_a_relancer, nullable, est à part (ComptesDuJour).
+ */
 export const DAY_COUNT_KEYS = [
-  "triage_due",
-  "triage_reserve",
-  "triage_closing_2d",
-  "triage_reachable",
-  "triage_decided_today",
-  "triage_missed_yesterday",
-  "ready_contacts",
-  "letters_to_post",
-  "drafts_sendable",
-  "drafts_blocked",
-  "followups_to_validate",
-  "companies_active",
-  "companies_incomplete",
-  "documents_expiring",
   "g_client",
   "g_signe",
   "g_relu",
@@ -129,26 +99,13 @@ export const DAY_COUNT_KEYS = [
   "g_offre_gardee",
   // 20261117550000 : le rappel unique d'un devis, un mois après « Ne pas relancer ».
   "g_rappel_devis",
-  "done_contacts_sent",
-  "done_quotes_sent",
-  "done_followups_sent",
-  "triage_en_liasse",
-  "triage_liasses",
-  "triage_liasse_autre_metier",
-  "triage_liasse_installateur",
-  "triage_liasse_sans_contact",
-  "triage_decided_cards_today",
-  "triage_closing_today",
   "drafts_letters_ready",
   "drafts_questions_ready",
-  "drafts_holes",
-  "drafts_with_holes",
-  "profile_holes",
-  "profile_holes_drafts",
-  "companies_sheet_incomplete",
+  "documents_expiring",
   "contacts_ready_clean",
-  "contacts_holes",
-  "contacts_with_holes",
+  "companies_sheet_incomplete",
+  "ready_contacts",
+  "letters_to_post",
 ] as const;
 
 export type DayCountKey = (typeof DAY_COUNT_KEYS)[number];
@@ -161,17 +118,10 @@ export type DayCountKey = (typeof DAY_COUNT_KEYS)[number];
 export type ComptesDuJour = Record<DayCountKey, number> & { lettres_a_relancer: number | null };
 
 /**
- * Décomptes d'une portée : les 42 clés de day_counts, plus les pastilles : décisions du Tri (triageAViser : liasses à viser
- * et cartes du lot de 20), « À valider » (lettres prêtes, questions prêtes, relances, messages communs sans trou), choses à
- * faire (icône).
- */
-export type DayCountsBase = ComptesDuJour & { toTriage: number; toValidate: number; gestures: number };
-
-/**
  * Décomptes du jour : ceux du choix de l'appareil (entreprise, null : toutes) ; toutes : ceux de toutes les entreprises
  * quand une entreprise est choisie (null sinon, la portée est déjà toutes).
  */
-export type DayCounts = DayCountsBase & { entreprise: string | null; toutes: DayCountsBase | null };
+export type DayCounts = ComptesDuJour & { entreprise: string | null; toutes: ComptesDuJour | null };
 
 /** quoteId : le devis quand la case n'en compte qu'un (lien direct vers sa feuille du Suivi), sinon null. */
 export type Stakes = {
@@ -189,7 +139,6 @@ export type DayPlan = {
   gestures: Geste[];
   counts: DayCounts;
   stakes: Stakes;
-  tri: TriProgress;
   companiesCount: number;
   /** Sceaux de toutes les entreprises (lettres avec voisines), tirés de la lecture des entreprises du plan. */
   marks: Map<string, CompanyMark>;

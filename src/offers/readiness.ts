@@ -57,11 +57,6 @@ export function phraseCarte(manques: readonly string[]): string {
   return `il manque ${joinFr([...manques])} sur la carte de l'entreprise.`;
 }
 
-
-function plural(count: number, one: string, many: string) {
-  return count > 1 ? many : one;
-}
-
 /**
  * Causes qui empêchent l'envoi, dans cet ordre ; [] s'il peut partir. Une fenêtre fermée ou un message commun passent devant :
  * compléter le brouillon ne le ferait pas partir.
@@ -88,14 +83,6 @@ export function draftBlockers(row: ReadinessRow): DraftBlocker[] {
 export function trousQuiRetiennent(row: Pick<ReadinessRow, "holes" | "holes_depart">): number {
   return typeof row.holes_depart === "number" ? row.holes_depart : row.holes;
 }
-
-/** « Vos réponses rempliront 11 trous dans 4 lettres. » ; 0 : « Ces renseignements servent à chaque nouvelle lettre. » (la
- *  phrase se lit seule, en description de la feuille comme sous « Signataire, téléphone, e-mail, localité. »). */
-export function phraseFeuille(trous: number, lettres: number): string {
-  if (trous <= 0) return "Ces renseignements servent à chaque nouvelle lettre.";
-  return `Vos réponses compléteront ${trous} ${plural(trous, "passage", "passages")} dans ${lettres} ${plural(lettres, "lettre", "lettres")}.`;
-}
-
 
 /**
  * « Compléter la fiche » d'une entreprise : /entreprises/<id>/completer regarde, au moment du clic, ce qui manque et mène à

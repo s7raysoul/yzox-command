@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ailleursDe, alertLabels, aRelancerGeste, brouillonsGeste, buildGestures, chosesHorsTri, clientGeste, consultationLabel, devisPretGeste, documentsGeste, feuilleGeste, gestureCount, offreGardeeGeste, orderGestures, questionsGeste, messageSansTrou, readyGeste, reluGeste, sansSuiteGeste, signeGeste, startChoices, suiviGeste, triDetail, triGeste, triProgress, type GestureRow, type PlanCompany, type PlanKept, type PlanQuote } from "./rules";
+import { ailleursDe, alertLabels, aRelancerGeste, brouillonsGeste, buildGestures, chosesHorsTri, clientGeste, consultationLabel, devisPretGeste, documentsGeste, feuilleGeste, offreGardeeGeste, orderGestures, questionsGeste, messageSansTrou, readyGeste, reluGeste, sansSuiteGeste, signeGeste, startChoices, suiviGeste, type GestureRow, type PlanCompany, type PlanKept, type PlanQuote } from "./rules";
 import { DAY_COUNT_KEYS, type ComptesDuJour, type DayCountKey, type Geste } from "./types";
 
 // Dimanche 1er novembre 2026 : le jour des données locales.
@@ -60,10 +60,6 @@ function counts(values: Partial<ComptesDuJour> = {}): ComptesDuJour {
   return { ...(Object.fromEntries(DAY_COUNT_KEYS.map((k) => [k, 0])) as Record<DayCountKey, number>), lettres_a_relancer: 0, ...values };
 }
 
-function tri(decided: number, due: number, extra: Partial<Parameters<typeof triProgress>[0]> = {}) {
-  return triProgress({ decided, due, segments: [], closingSoon: 0, missed: 0, reserve: 0, today: TODAY, ...extra });
-}
-
 function geste(kind: Geste["kind"], key: string, fields: Partial<Geste> = {}): Geste {
   return {
     key,
@@ -90,62 +86,8 @@ function geste(kind: Geste["kind"], key: string, fields: Partial<Geste> = {}): G
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-test("tri : progression du lot de 20", () => {
-  assert.deepEqual(
-    (({ target, done, extra, remaining }) => ({ target, done, extra, remaining }))(tri(0, 0)),
-    { target: 0, done: 0, extra: 0, remaining: 0 },
-  );
-  const pick = (t: ReturnType<typeof tri>) => [t.target, t.done, t.extra, t.remaining];
-  assert.deepEqual(pick(tri(7, 176)), [20, 7, 0, 13]);
-  assert.deepEqual(pick(tri(20, 176)), [20, 20, 0, 0]);
-  assert.deepEqual(pick(tri(26, 150)), [20, 20, 6, 0]);
-  // 5 chantiers en tout aujourd'hui, 2 déjà triés.
-  assert.deepEqual(pick(tri(2, 3)), [5, 2, 0, 3]);
-  assert.equal(tri(0, 0).closingDay, "mardi");
-});
-
-/** Décomptes du Tri du 2 nov. : 176 chantiers du jour, dont 78 dans les 2 groupes à mettre de côté ; 21 ferment aujourd'hui. */
-function triCounts(values: Partial<Record<DayCountKey, number>> = {}) {
-  return counts({ triage_due: 176, triage_en_liasse: 78, triage_liasses: 2, triage_decided_cards_today: 0, triage_closing_today: 21, ...values });
-}
-
-test("tri : « 22 décisions, dont 2 groupes à mettre de côté » (triageAViser), une ligne de détail, un bouton", () => {
-  const c = triCounts();
-  const geste = triGeste({ ...tri(0, 98, { missed: 39 }), liasses: 2 }, c)!;
-  assert.equal(geste.title, "Tri : 22 décisions, dont 2 groupes à mettre de côté");
-  assert.equal(geste.shortLabel, "22 décisions de tri");
-  assert.equal(geste.detail, "39 ont fermé hier sans décision.");
-  assert.deepEqual(geste.primary, { label: "Trier les chantiers", href: "/chantiers?etape=nouveau" });
-  // Un chantier du jour ferme aujourd'hui : rouge ; sinon l'encre fine.
-  assert.equal(geste.tone, "jour");
-  assert.equal(triGeste(tri(0, 98), triCounts({ triage_closing_today: 0 }))?.tone, "bientot");
-  // 7 cartes décidées : 13 restent, plus les 2 liasses.
-  assert.equal(triGeste(tri(7, 98), triCounts({ triage_decided_cards_today: 7 }))?.title, "Tri : 15 décisions, dont 2 groupes à mettre de côté");
-  // Une seule liasse, puis plus aucune : le titre suit.
-  assert.equal(triGeste(tri(0, 98), triCounts({ triage_liasses: 1, triage_en_liasse: 2 }))?.title, "Tri : 21 décisions, dont 1 groupe à mettre de côté");
-  // Les 20 cartes décidées, les liasses pas encore visées : le titre dit le tout, sans « dont ».
-  assert.equal(triGeste(tri(20, 78), triCounts({ triage_due: 156, triage_decided_cards_today: 20 }))?.title, "Tri : 2 groupes à mettre de côté");
-  assert.equal(
-    triGeste(tri(20, 39), triCounts({ triage_due: 117, triage_en_liasse: 39, triage_liasses: 1, triage_decided_cards_today: 20 }))?.title,
-    "Tri : 1 groupe à mettre de côté",
-  );
-  // Pile vide (tous les chantiers du jour en liasse) : même titre.
-  assert.equal(triGeste(tri(0, 0), triCounts({ triage_due: 78 }))?.title, "Tri : 2 groupes à mettre de côté");
-  assert.equal(triGeste(tri(0, 98), triCounts({ triage_due: 98, triage_en_liasse: 0, triage_liasses: 0 }))?.title, "Tri : 20 décisions");
-  assert.equal(triGeste(tri(0, 1), counts({ triage_due: 1 }))?.title, "Tri : 1 décision");
-  assert.equal(triGeste(tri(0, 1), counts({ triage_due: 1 }))?.shortLabel, "1 décision de tri");
-  // Les 20 cartes décidées et les liasses visées : plus de ligne.
-  assert.equal(triGeste(tri(20, 0), triCounts({ triage_due: 20, triage_en_liasse: 0, triage_liasses: 0, triage_decided_cards_today: 20 })), null);
-  assert.equal(triGeste(tri(0, 0), counts()), null);
-
-  assert.equal(triDetail({ missedYesterday: 1 }), "1 a fermé hier sans décision.");
-  assert.equal(triDetail({ missedYesterday: 39 }), "39 ont fermé hier sans décision.");
-  assert.equal(triDetail({ missedYesterday: 0 }), null);
-});
-
-test("classement : question, devis signé, devis relu, fiche à compléter, puis Tri", () => {
+test("classement : question, devis signé, devis relu, puis fiche à compléter", () => {
   const ordered = orderGestures([
-    geste("tri", "tri"),
     geste("mise_en_route", "mise_en_route"),
     geste("relu", "relu:devis:a", { sortAmount: 90_000 }),
     geste("signe", "signe:devis:b", { sortAmount: 50_000 }),
@@ -153,13 +95,13 @@ test("classement : question, devis signé, devis relu, fiche à compléter, puis
   ]);
   assert.deepEqual(
     ordered.map((g) => g.kind),
-    ["client", "signe", "relu", "mise_en_route", "tri"],
+    ["client", "signe", "relu", "mise_en_route"],
   );
 });
 
 /** Messages communs : tous prêts sans trou, sauf ce qui est donné. */
 function ready(k: number, letters: number, holed = 0) {
-  return { ready_contacts: k + holed, letters_to_post: letters, contacts_ready_clean: k, contacts_with_holes: holed };
+  return { ready_contacts: k + holed, letters_to_post: letters, contacts_ready_clean: k };
 }
 
 test("classement : un message prêt qui ferme demain passe juste après les questions", () => {
@@ -203,26 +145,17 @@ test("décompte des choses à faire : une par devis, envoi ou offre gardée, une
     g_offre_gardee: 1,
     ready_contacts: 4,
     contacts_ready_clean: 3,
-    companies_incomplete: 5,
     companies_sheet_incomplete: 5,
-    followups_to_validate: 0,
-    drafts_sendable: 4,
-    drafts_blocked: 6,
     drafts_letters_ready: 1,
     drafts_questions_ready: 4,
     documents_expiring: 2,
   });
   // 11 une par une ; messages communs, feuille, lettres prêtes, questions prêtes, documents.
-  assert.equal(gestureCount(c), 11 + 5);
-  // Le Tri compte une chose tant que triageAViser n'est pas à 0 (les liasses seules suffisent).
-  assert.equal(gestureCount({ ...c, triage_due: 176, triage_en_liasse: 78, triage_liasses: 2 }), 11 + 6);
-  assert.equal(gestureCount({ ...c, triage_due: 2, triage_en_liasse: 2, triage_liasses: 1 }), 11 + 6);
-  // Des brouillons bloqués, ou « peuvent partir » au sens de v3.3, ne font aucune ligne : seuls lettres et questions prêtes.
-  assert.equal(gestureCount(counts({ drafts_blocked: 6, drafts_sendable: 4 })), 0);
-  assert.equal(gestureCount(counts({ drafts_letters_ready: 1 })), 1);
-  // Des messages communs prêts mais tous troués, des fiches à 3 champs complètes : rien.
-  assert.equal(gestureCount(counts({ ready_contacts: 2, contacts_with_holes: 2, companies_incomplete: 0 })), 0);
-  assert.equal(gestureCount(counts()), 0);
+  assert.equal(chosesHorsTri(c), 11 + 5);
+  assert.equal(chosesHorsTri(counts({ drafts_letters_ready: 1 })), 1);
+  // Des messages communs prêts mais tous troués (aucun sans trou), aucune fiche incomplète : rien.
+  assert.equal(chosesHorsTri(counts({ ready_contacts: 2, contacts_ready_clean: 0 })), 0);
+  assert.equal(chosesHorsTri(counts()), 0);
 });
 
 test("classement : dans un même rang et à montant égal, l'échéance la plus proche d'abord", () => {
@@ -411,36 +344,35 @@ test("textes : sans suite, avec ou sans e-mail du client, la feuille du Suivi d'
   );
 });
 
-test("textes : feuille des entreprises, une ou plusieurs, avec ou sans trous de fiche dans les lettres", () => {
-  const holes = (profile_holes: number, profile_holes_drafts: number) => ({ profile_holes, profile_holes_drafts });
-  // 2 nov. : les 5 fiches sont vides ; 11 trous de fiche dans 4 lettres.
-  const many = feuilleGeste(COMPANIES, holes(11, 4), ctx())!;
+test("textes : feuille des entreprises, une ou plusieurs ; ce qui manque, sans rien affirmer des lettres", () => {
+  // 2 nov. : les 5 fiches sont vides.
+  const many = feuilleGeste(COMPANIES, ctx())!;
   assert.equal(many.kind, "mise_en_route");
   assert.equal(many.title, "Complétez les cartes des 5 entreprises");
-  assert.equal(many.detail, "Vos réponses compléteront 11 passages dans 4 lettres.");
+  assert.equal(many.detail, "Il manque le signataire, le téléphone, l'e-mail et la localité de base.");
   assert.deepEqual(many.primary, { label: "Compléter la carte", href: "/entreprises" });
   assert.equal(many.shortLabel, "les cartes des entreprises à compléter");
-  assert.equal(many.tone, "trous");
+  assert.equal(many.tone, "neutre");
 
-  // Une seule entreprise : sa fiche, la feuille ouverte sur elle ; sans trou dans les lettres, les manques et pas de rouge.
+  // Une seule entreprise : sa fiche, la feuille ouverte sur elle.
   const ms = company(MS, "MS Charpente et Couverture", ["214"], { signatory_name: "Marc", email: "ms@exemple.ch" });
-  const one = feuilleGeste([ms], holes(0, 0), ctx())!;
+  const one = feuilleGeste([ms], ctx())!;
   assert.equal(one.title, "Complétez la carte de MS Charpente et Couverture");
-  assert.equal(one.detail, "Il manque le téléphone et la localité de base : vos lettres auraient des passages à compléter.");
+  assert.equal(one.detail, "Il manque le téléphone et la localité de base.");
   assert.deepEqual(one.primary, { label: "Compléter la carte", href: `/carte-entreprise/${MS}` });
   assert.equal(one.tone, "neutre");
-  assert.equal(feuilleGeste([company("x", "APS Concept Carrelage", ["281"])], holes(0, 0), ctx())?.title, "Complétez la carte d'APS Concept Carrelage");
+  assert.equal(feuilleGeste([company("x", "APS Concept Carrelage", ["281"])], ctx())?.title, "Complétez la carte d'APS Concept Carrelage");
   // Manques de plusieurs entreprises : dans l'ordre de la feuille, chacun une fois.
   const deux = [
     company("a", "A", [], { signatory_name: "X", phone: "1", email: "e", base_locality: null }),
     company("b", "B", [], { signatory_name: null, phone: "1", email: "e", base_locality: "Yverdon" }),
   ];
-  assert.equal(feuilleGeste(deux, holes(0, 0), ctx())?.detail, "Il manque le signataire et la localité de base : vos lettres auraient des passages à compléter.");
+  assert.equal(feuilleGeste(deux, ctx())?.detail, "Il manque le signataire et la localité de base.");
   // Fiche complète, ou entreprise inactive : rien. Des espaces seuls sont un manque.
   const complete = { signatory_name: "A", phone: "1", email: "e", base_locality: "Lausanne" };
-  assert.equal(feuilleGeste([company(MS, "MS", [], complete)], holes(0, 0), ctx()), null);
-  assert.equal(feuilleGeste([company(MS, "MS", [], { is_active: false })], holes(0, 0), ctx()), null);
-  assert.equal(feuilleGeste([company(MS, "MS", [], { ...complete, base_locality: "  " })], holes(0, 0), ctx())?.title, "Complétez la carte de MS");
+  assert.equal(feuilleGeste([company(MS, "MS", [], complete)], ctx()), null);
+  assert.equal(feuilleGeste([company(MS, "MS", [], { is_active: false })], ctx()), null);
+  assert.equal(feuilleGeste([company(MS, "MS", [], { ...complete, base_locality: "  " })], ctx())?.title, "Complétez la carte de MS");
 });
 
 test("textes : messages communs prêts sans trou, courrier, relances et documents au singulier et au pluriel", () => {
@@ -465,10 +397,10 @@ test("textes : messages communs prêts sans trou, courrier, relances et document
   const far = readyGeste([{ status: "pret", window: { date: "2026-11-20", label: "Délai d'offre" } }], ready(1, 0), ctx())!;
   assert.equal(far.detail, "Le premier : délai d'offre le 20 nov.");
   assert.equal(far.tone, "neutre");
-  // Le décompte est celui des messages sans trou ; les troués sont dits dans le détail.
+  // Le décompte est celui des messages sans trou ; les troués ne sont plus dits (le détail n'était montré nulle part).
   const holed = readyGeste([], ready(2, 0, 1), ctx())!;
   assert.equal(holed.title, "Faites partir 2 messages communs");
-  assert.equal(holed.detail, "1 à compléter avant l'envoi.");
+  assert.equal(holed.detail, null);
   assert.equal(holed.tone, "neutre");
   assert.equal(readyGeste([{ status: "pret", window: thursday }], ready(0, 0, 2), ctx()), null);
 
@@ -494,7 +426,7 @@ test("textes : messages communs prêts sans trou, courrier, relances et document
   const partent = messages.filter((m) => messageSansTrou(m.channel, m.content)).map((m) => ({ status: "pret", window: m.window }));
   const sansUrgence = readyGeste(partent, ready(1, 0, 1), ctx())!;
   assert.equal(sansUrgence.kind, "prets");
-  assert.equal(sansUrgence.detail, "Le premier : fin d'enquête le 11 nov. 1 à compléter avant l'envoi.");
+  assert.equal(sansUrgence.detail, "Le premier : fin d'enquête le 11 nov.");
   assert.equal(sansUrgence.due?.date, "2026-11-11");
 
   assert.equal(aRelancerGeste(3)?.title, "Relancez 3 lettres et offres");
@@ -637,28 +569,10 @@ test("textes : offre gardée, titre en casse de phrase, délai, brouillon commen
   assert.equal(offreGardeeGeste({ ...r, due_on: null }, kept({}, { offer_deadline: null }), ctx()).due, null);
 });
 
-test("base locale : les choses à faire avec les nombres du 2 novembre, dans l'ordre (rouge pour le Tri et la feuille seulement)", () => {
+test("base locale : les choses à faire avec les nombres du 2 novembre, dans l'ordre", () => {
   const dayCounts = counts({
-    triage_due: 176,
-    triage_reserve: 709,
-    triage_closing_2d: 61,
-    triage_missed_yesterday: 39,
-    triage_en_liasse: 78,
-    triage_liasses: 2,
-    triage_liasse_autre_metier: 2,
-    triage_liasse_installateur: 13,
-    triage_liasse_sans_contact: 76,
-    triage_closing_today: 21,
-    drafts_sendable: 4,
-    drafts_blocked: 6,
     drafts_letters_ready: 0,
     drafts_questions_ready: 4,
-    drafts_holes: 53,
-    drafts_with_holes: 9,
-    profile_holes: 11,
-    profile_holes_drafts: 4,
-    companies_active: 5,
-    companies_incomplete: 5,
     companies_sheet_incomplete: 5,
     g_client: 1,
     g_signe: 2,
@@ -666,15 +580,9 @@ test("base locale : les choses à faire avec les nombres du 2 novembre, dans l'o
     g_part_non_envoyee: 1,
     g_devis_pret: 1,
   });
-  // Lot de cartes : la pile du jour sans les 78 chantiers des liasses à viser (comme triFromCounts, src/today/plan.ts).
-  const triToday = {
-    ...triProgress({ decided: 0, due: 176 - 78, segments: [], closingSoon: 61, missed: 39, reserve: 709, today: TODAY }),
-    liasses: 2,
-  };
   const gestures = buildGestures({
     today: TODAY,
     counts: dayCounts,
-    tri: triToday,
     companies: COMPANIES,
     letters: LETTERS,
     rows: [
@@ -718,7 +626,6 @@ test("base locale : les choses à faire avec les nombres du 2 novembre, dans l'o
       "Fixez le début des travaux avec Client Exemple",
       "Fixez le début des travaux avec votre client",
       "Complétez les cartes des 5 entreprises",
-      "Tri : 22 décisions, dont 2 groupes à mettre de côté",
       "Envoyez les questions de 4 offres",
       "Envoyez le devis de Jean-Pierre Kuntzer",
       "Donnez une suite au devis de votre client",
@@ -737,24 +644,23 @@ test("base locale : les choses à faire avec les nombres du 2 novembre, dans l'o
     gestures.every((g) => g.amount == null || g.amount.tax === "HT"),
     true,
   );
-  assert.deepEqual(gestures[6].amount, { value: 136.8, tax: "HT" });
-  assert.equal(gestures[6].dismissQuoteId, "d309f335-5334-4ee7-9348-c0f2efebfdc7");
-  assert.deepEqual(gestures[7].amount, { value: 17915.5, tax: "HT" });
-  assert.equal(gestures[7].primary.href, "/chantiers/devis/dc4b07c1-0267-4574-ac8b-9ce8dff88ddb?depuis=accueil");
-  assert.deepEqual(gestures[8].amount, { value: 2800.2, tax: "HT" });
-  assert.equal(gestures[3].detail, "Vos réponses compléteront 11 passages dans 4 lettres.");
-  assert.equal(gestures[4].detail, "39 ont fermé hier sans décision.");
+  assert.deepEqual(gestures[5].amount, { value: 136.8, tax: "HT" });
+  assert.equal(gestures[5].dismissQuoteId, "d309f335-5334-4ee7-9348-c0f2efebfdc7");
+  assert.deepEqual(gestures[6].amount, { value: 17915.5, tax: "HT" });
+  assert.equal(gestures[6].primary.href, "/chantiers/devis/dc4b07c1-0267-4574-ac8b-9ce8dff88ddb?depuis=accueil");
+  assert.deepEqual(gestures[7].amount, { value: 2800.2, tax: "HT" });
+  assert.equal(gestures[3].detail, "Il manque le signataire, le téléphone, l'e-mail et la localité de base.");
   // Sigles des devis.
   assert.deepEqual(
     gestures.map((g) => g.devisRef),
-    [`MS${NB}2026-002`, `MS${NB}2026-001`, `MS${NB}2026-003`, null, null, null, `APS${NB}2026-001`, `FSP${NB}2026-001`, `FSP${NB}2026-002`],
+    [`MS${NB}2026-002`, `MS${NB}2026-001`, `MS${NB}2026-003`, null, null, `APS${NB}2026-001`, `FSP${NB}2026-001`, `FSP${NB}2026-002`],
   );
   assert.deepEqual(
     gestures.map((g) => g.tone),
-    ["neutre", "gagne", "gagne", "trous", "jour", "neutre", "verifier", "verifier", "verifier"],
+    ["neutre", "gagne", "gagne", "neutre", "neutre", "verifier", "verifier", "verifier"],
   );
-  // Même nombre que l'icône de l'application.
-  assert.equal(gestureCount(dayCounts), gestures.length);
+  // Même nombre que la part « choses à faire » de l'icône de l'application.
+  assert.equal(chosesHorsTri(dayCounts), gestures.length);
   // Alerte du matin : les deux devis signés qui suivent la question n'en font qu'un.
   assert.equal(
     `Puis : ${alertLabels(gestures).join(" et ")}.`,
@@ -768,19 +674,19 @@ test("alerte du matin : les choses d'une même sorte sont regroupées, au plurie
   const version = label("client", "client:devis:b", "une demande de nouvelle version");
   const signeDevis = label("signe", "signe:devis:c", "un devis signé à planifier");
   const signeEnvoi = label("signe", "signe:envoi:d", "une affaire gagnée à planifier");
-  const tri20 = label("tri", "tri", "22 décisions de tri");
+  const relances = label("relances", "relances", "3 lettres et offres à relancer");
   const brouillons = label("brouillons", "brouillons", "5 lettres prêtes");
 
   // La première chose à faire est le titre de l'alerte : le décompte commence à la deuxième.
-  assert.deepEqual(alertLabels([signeDevis, signeDevis, tri20, brouillons]), ["un devis signé à planifier", "22 décisions de tri"]);
-  assert.deepEqual(alertLabels([tri20, question, question, question, brouillons]), ["3 questions de client", "5 lettres prêtes"]);
+  assert.deepEqual(alertLabels([signeDevis, signeDevis, relances, brouillons]), ["un devis signé à planifier", "3 lettres et offres à relancer"]);
+  assert.deepEqual(alertLabels([relances, question, question, question, brouillons]), ["3 questions de client", "5 lettres prêtes"]);
   // Sortes mêlées : un libellé commun.
-  assert.deepEqual(alertLabels([tri20, question, version]), ["2 clients à qui répondre"]);
-  assert.deepEqual(alertLabels([tri20, signeDevis, signeEnvoi, brouillons]), ["2 affaires gagnées à planifier", "5 lettres prêtes"]);
+  assert.deepEqual(alertLabels([relances, question, version]), ["2 clients à qui répondre"]);
+  assert.deepEqual(alertLabels([relances, signeDevis, signeEnvoi, brouillons]), ["2 affaires gagnées à planifier", "5 lettres prêtes"]);
   // Une seule chose à faire, ou aucune : rien après le titre.
-  assert.deepEqual(alertLabels([tri20]), []);
+  assert.deepEqual(alertLabels([relances]), []);
   assert.deepEqual(alertLabels([]), []);
-  assert.deepEqual(alertLabels([tri20, brouillons, question, signeDevis], 1, 3), ["5 lettres prêtes", "une question de client", "un devis signé à planifier"]);
+  assert.deepEqual(alertLabels([relances, brouillons, question, signeDevis], 1, 3), ["5 lettres prêtes", "une question de client", "un devis signé à planifier"]);
 });
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -788,145 +694,38 @@ test("alerte du matin : les choses d'une même sorte sont regroupées, au plurie
 
 // Décomptes de la base locale le 6 nov. à 20 h 29 (day_counts(t, X) et sa clé « toutes ») : seules les clés non nulles.
 const TOUTES_6_NOV = counts({
-  triage_due: 585,
-  triage_reserve: 670,
-  triage_closing_2d: 84,
-  triage_reachable: 204,
-  triage_missed_yesterday: 29,
-  triage_en_liasse: 335,
-  triage_liasses: 2,
-  triage_liasse_autre_metier: 14,
-  triage_liasse_installateur: 19,
-  triage_liasse_sans_contact: 321,
-  triage_closing_today: 40,
-  drafts_sendable: 4,
-  drafts_blocked: 6,
   drafts_questions_ready: 4,
-  drafts_holes: 53,
-  drafts_with_holes: 9,
-  profile_holes: 11,
-  profile_holes_drafts: 4,
-  companies_active: 5,
-  companies_incomplete: 5,
   companies_sheet_incomplete: 5,
   g_devis_pret: 1,
 });
 const ENTREPRISES_6_NOV = {
   MS: counts({
-    triage_due: 184,
-    triage_reserve: 155,
-    triage_closing_2d: 33,
-    triage_reachable: 76,
-    triage_missed_yesterday: 12,
-    triage_en_liasse: 95,
-    triage_liasses: 2,
-    triage_liasse_autre_metier: 5,
-    triage_liasse_installateur: 2,
-    triage_liasse_sans_contact: 90,
-    triage_closing_today: 14,
-    drafts_sendable: 1,
-    drafts_blocked: 2,
     drafts_questions_ready: 1,
-    drafts_holes: 17,
-    drafts_with_holes: 3,
-    profile_holes: 6,
-    profile_holes_drafts: 2,
-    companies_active: 1,
-    companies_incomplete: 1,
     companies_sheet_incomplete: 1,
   }),
   FSC: counts({
-    triage_due: 431,
-    triage_reserve: 447,
-    triage_closing_2d: 67,
-    triage_reachable: 160,
-    triage_missed_yesterday: 20,
-    triage_en_liasse: 243,
-    triage_liasses: 2,
-    triage_liasse_autre_metier: 6,
-    triage_liasse_installateur: 17,
-    triage_liasse_sans_contact: 237,
-    triage_closing_today: 31,
-    drafts_sendable: 1,
-    drafts_blocked: 1,
     drafts_questions_ready: 1,
-    drafts_holes: 8,
-    drafts_with_holes: 1,
-    companies_active: 1,
-    companies_incomplete: 1,
     companies_sheet_incomplete: 1,
   }),
   FSP: counts({
-    triage_due: 312,
-    triage_reserve: 480,
-    triage_closing_2d: 40,
-    triage_reachable: 82,
-    triage_missed_yesterday: 14,
-    triage_en_liasse: 216,
-    triage_liasses: 2,
-    triage_liasse_autre_metier: 7,
-    triage_liasse_sans_contact: 209,
-    triage_closing_today: 15,
-    drafts_blocked: 3,
-    drafts_holes: 14,
-    drafts_with_holes: 3,
-    profile_holes: 5,
-    profile_holes_drafts: 2,
-    companies_active: 1,
-    companies_incomplete: 1,
     companies_sheet_incomplete: 1,
   }),
   Uniform: counts({
-    triage_due: 134,
-    triage_reserve: 174,
-    triage_closing_2d: 21,
-    triage_reachable: 40,
-    triage_missed_yesterday: 8,
-    triage_en_liasse: 86,
-    triage_liasses: 2,
-    triage_liasse_autre_metier: 4,
-    triage_liasse_sans_contact: 82,
-    triage_closing_today: 7,
-    drafts_sendable: 2,
     drafts_questions_ready: 2,
-    drafts_holes: 14,
-    drafts_with_holes: 2,
-    companies_active: 1,
-    companies_incomplete: 1,
     companies_sheet_incomplete: 1,
   }),
   APS: counts({
-    triage_due: 58,
-    triage_reserve: 65,
-    triage_closing_2d: 13,
-    triage_reachable: 13,
-    triage_missed_yesterday: 2,
-    triage_en_liasse: 39,
-    triage_liasses: 2,
-    triage_liasse_autre_metier: 7,
-    triage_liasse_sans_contact: 32,
-    triage_closing_today: 4,
-    companies_active: 1,
-    companies_incomplete: 1,
     companies_sheet_incomplete: 1,
     g_devis_pret: 1,
   }),
 };
 
-test("ailleurs : clé par clé, les nombres du 6 novembre (4 pour MS, FSC, FSP et Uniform, 3 pour APS)", () => {
+test("ailleurs : clé par clé, les nombres du 6 novembre (3 pour MS, FSC, FSP et Uniform, 2 pour APS)", () => {
   const choses = Object.fromEntries(Object.entries(ENTREPRISES_6_NOV).map(([nom, x]) => [nom, ailleursDe(TOUTES_6_NOV, x).choses]));
-  assert.deepEqual(choses, { MS: 4, FSC: 4, FSP: 4, Uniform: 4, APS: 3 });
-  // La différence des nombres de choses à faire (1 pour MS) cachait les questions prêtes, les feuilles et le Tri des autres.
-  assert.equal(gestureCount(TOUTES_6_NOV) - gestureCount(ENTREPRISES_6_NOV.MS), 1);
+  assert.deepEqual(choses, { MS: 3, FSC: 3, FSP: 3, Uniform: 3, APS: 2 });
+  // La différence des nombres de choses à faire (1 pour MS) cachait les questions prêtes et les feuilles des autres.
+  assert.equal(chosesHorsTri(TOUTES_6_NOV) - chosesHorsTri(ENTREPRISES_6_NOV.MS), 1);
   for (const x of Object.values(ENTREPRISES_6_NOV)) assert.equal(ailleursDe(TOUTES_6_NOV, x).clients, 0);
-});
-
-test("ailleurs : lot de 20 terminé en « Toutes » : jamais négatif, et pas de Tri ailleurs", () => {
-  // Toutes : 100 chantiers du jour, 20 cartes décidées (lot fini) ; X : 50 chantiers, 2 décisions sur les siens.
-  const toutes = counts({ triage_due: 100, triage_decided_cards_today: 20 });
-  const x = counts({ triage_due: 50, triage_decided_cards_today: 2 });
-  assert.ok(gestureCount(x) > gestureCount(toutes));
-  assert.deepEqual(ailleursDe(toutes, x), { choses: 0, clients: 0 });
 });
 
 test("ailleurs : questions prêtes, relances et clients des autres entreprises ; rien quand X est toutes", () => {
@@ -942,8 +741,7 @@ test("ailleurs : questions prêtes, relances et clients des autres entreprises ;
 test("feuille des entreprises : avec une entreprise choisie, la ligne ne nomme qu'elle ; sans, les 5", () => {
   const input = (entreprise: string | null) => ({
     today: TODAY,
-    counts: counts({ companies_sheet_incomplete: entreprise ? 1 : 5, profile_holes: entreprise ? 6 : 11, profile_holes_drafts: entreprise ? 2 : 4 }),
-    tri: tri(0, 0),
+    counts: counts({ companies_sheet_incomplete: entreprise ? 1 : 5 }),
     companies: COMPANIES,
     letters: LETTERS,
     rows: [],
@@ -962,17 +760,17 @@ test("feuille des entreprises : avec une entreprise choisie, la ligne ne nomme q
     ms.companies.map((c) => c.id),
     [MS],
   );
-  assert.equal(ms.detail, "Vos réponses compléteront 6 passages dans 2 lettres.");
+  assert.equal(ms.detail, "Il manque le signataire, le téléphone, l'e-mail et la localité de base.");
   const toutes = feuille(null);
   assert.equal(toutes.title, "Complétez les cartes des 5 entreprises");
   assert.equal(toutes.companies.length, 5);
 });
 
 test("lettres à relancer : le geste, l'alerte et la pastille disent le nombre de la liste ouverte (lettres_a_relancer), pas les relances préparées", () => {
-  const input = (aValider: number, aRelancer: number) => ({
+  // Les relances préparées ne sont plus un nombre de day_counts : seule la liste ouverte (lettres_a_relancer) dit le nombre.
+  const input = (aRelancer: number) => ({
     today: TODAY,
-    counts: counts({ followups_to_validate: aValider, lettres_a_relancer: aRelancer }),
-    tri: tri(0, 0),
+    counts: counts({ lettres_a_relancer: aRelancer }),
     companies: COMPANIES,
     letters: LETTERS,
     rows: [],
@@ -983,20 +781,19 @@ test("lettres à relancer : le geste, l'alerte et la pastille disent le nombre d
     documents: [],
     entreprise: null,
   });
-  const relances = (aValider: number, aRelancer: number) => buildGestures(input(aValider, aRelancer)).filter((g) => g.kind === "relances");
-  // Quatre lignes « à relancer » (dont des dates de relance arrivées sans relance préparée), deux relances préparées : 4.
-  const quatre = relances(2, 4);
+  const relances = (aRelancer: number) => buildGestures(input(aRelancer)).filter((g) => g.kind === "relances");
+  // Quatre lignes « à relancer » (dont des dates de relance arrivées sans relance préparée) : 4.
+  const quatre = relances(4);
   assert.equal(quatre.length, 1);
   assert.equal(quatre[0].title, "Relancez 4 lettres et offres");
   assert.equal(quatre[0].shortLabel, "4 lettres et offres à relancer");
   assert.equal(quatre[0].primary.href, "/lettres-et-offres?famille=a_relancer");
-  assert.equal(relances(0, 1)[0].title, "Relancez 1 lettre ou offre");
-  // La liste est vide : pas de geste, même avec des relances préparées (celle d'un devis se dit avec son devis).
-  assert.deepEqual(relances(3, 0), []);
+  assert.equal(relances(1)[0].title, "Relancez 1 lettre ou offre");
+  // La liste est vide : pas de geste (la relance d'un devis se dit avec son devis).
+  assert.deepEqual(relances(0), []);
   // La pastille de l'icône compte le sujet une fois, quand la liste n'est pas vide ; les relances préparées seules n'y comptent plus.
   const zero = counts({});
   assert.equal(chosesHorsTri(counts({ lettres_a_relancer: 4 })) - chosesHorsTri(zero), 1);
-  assert.equal(chosesHorsTri(counts({ followups_to_validate: 3 })) - chosesHorsTri(zero), 0);
   // « Ailleurs » : les lettres à relancer des autres entreprises.
   assert.equal(ailleursDe(counts({ lettres_a_relancer: 5 }), counts({ lettres_a_relancer: 5 })).choses, ailleursDe(zero, zero).choses);
   assert.equal(ailleursDe(counts({ lettres_a_relancer: 5 }), counts({ lettres_a_relancer: 1 })).choses - ailleursDe(zero, zero).choses, 1);
@@ -1007,7 +804,6 @@ test("lettres à relancer absentes (null : la lecture de la liste a manqué) : n
   const gestes = buildGestures({
     today: TODAY,
     counts: absent,
-    tri: tri(0, 0),
     companies: COMPANIES,
     letters: LETTERS,
     rows: [],
@@ -1035,13 +831,10 @@ test("lettres à relancer absentes (null : la lecture de la liste a manqué) : n
 
 test("un devis, une relance à valider, une date à venir (20261117540000 : « suivi ») : une seule chose dans la pastille et dans « Ailleurs »", () => {
   const zero = counts({});
-  // La base le compte dans g_suivi et dans les relances préparées (followups_to_validate) : seul g_suivi compte ici.
-  const devis = counts({ g_suivi: 1, followups_to_validate: 1 });
+  // La base le compte dans g_suivi (les relances préparées ne sont plus un nombre de day_counts) : une seule chose.
+  const devis = counts({ g_suivi: 1 });
   assert.equal(chosesHorsTri(devis) - chosesHorsTri(zero), 1);
-  assert.equal(gestureCount(devis) - gestureCount(zero), 1);
   assert.equal(ailleursDe(devis, zero).choses - ailleursDe(zero, zero).choses, 1);
-  // Les relances préparées seules (autre sujet : la page « À valider ») ne font rien dans la pastille.
-  assert.equal(chosesHorsTri(counts({ followups_to_validate: 4 })), chosesHorsTri(zero));
 });
 
 test("le rappel d'un devis (20261117550000) : sa ligne, ses mots dans l'alerte, compté une fois (pastille, « Ailleurs »)", async () => {
@@ -1058,7 +851,7 @@ test("le rappel d'un devis (20261117550000) : sa ligne, ses mots dans l'alerte, 
   assert.equal(rappelEnClair(g.kind, g.title, g.detail, []).titre, "Le devis de M. Rochat attend depuis un mois : gagné, perdu, ou le laisser ?");
   // buildGestures le reconnaît ; deux devis se disent ensemble dans l'alerte.
   const input = {
-    today: TODAY, counts: counts({ g_rappel_devis: 2 }), tri: tri(0, 0), companies: COMPANIES, letters: LETTERS,
+    today: TODAY, counts: counts({ g_rappel_devis: 2 }), companies: COMPANIES, letters: LETTERS,
     rows: [row("rappel_devis", "q7", MS, { event_at: "2026-10-01T09:00:00Z" }), row("rappel_devis", "q8", MS, { event_at: "2026-10-01T09:00:00Z" })],
     quotes: [quote("q7", MS, "2026-007"), quote("q8", MS, "2026-008")], envois: [], messages: [], ready: [], documents: [], entreprise: null,
   };
@@ -1068,7 +861,6 @@ test("le rappel d'un devis (20261117550000) : sa ligne, ses mots dans l'alerte, 
   // Compté une fois chacun, comme les autres gestes : pastille et « Ailleurs ».
   const zero = counts({});
   assert.equal(chosesHorsTri(counts({ g_rappel_devis: 2 })) - chosesHorsTri(zero), 2);
-  assert.equal(gestureCount(counts({ g_rappel_devis: 1 })) - gestureCount(zero), 1);
   assert.equal(ailleursDe(counts({ g_rappel_devis: 3 }), counts({ g_rappel_devis: 1 })).choses - ailleursDe(zero, zero).choses, 2);
   // Zéro : rien ; les lettres à relancer absentes (null) n'y changent rien.
   assert.equal(chosesHorsTri(counts({ g_rappel_devis: 0 })), chosesHorsTri(zero));
@@ -1088,7 +880,7 @@ test("un sujet, un compte : une lettre dont la date est arrivée ne se dit et ne
   assert.equal(ailleursDe(counts({ lettres_a_relancer: 1 }), counts({ lettres_a_relancer: 0 })).choses - ailleursDe(zero, zero).choses, 1, "une seule dans « Ailleurs »");
   // Une ligne « suivi » d'envoi venue d'une base ancienne : pas de « Faites le point » en plus du geste des lettres.
   const input = {
-    today: TODAY, counts: lettre, tri: tri(0, 0), companies: COMPANIES, letters: LETTERS,
+    today: TODAY, counts: lettre, companies: COMPANIES, letters: LETTERS,
     rows: [{ ...row("suivi", "e2", MS, { due_on: TODAY }), ref: "envoi", project_id: "p2" }],
     quotes: [], envois: [{ id: "e2", kind: "prise_de_contact", project_id: "p2", company_id: MS, title: "(Essai) Rural à Moudon" }], messages: [], ready: [], documents: [], entreprise: null,
   };

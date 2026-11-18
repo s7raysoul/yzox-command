@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   draftBlockers,
-  phraseFeuille,
   type ReadinessRow,
 } from "./readiness";
 
@@ -90,12 +89,6 @@ test("envoi : causes inchangées, dans l'ordre (fenêtre, message commun, destin
 test("lettre : une offre aux questions prêtes et à la lettre trouée ne bloque pas l'envoi des questions", () => {
   const pully = BASE[1];
   assert.deepEqual(draftBlockers(pully), []);
-});
-
-test("feuille : la phrase", () => {
-  assert.equal(phraseFeuille(11, 4), "Vos réponses compléteront 11 passages dans 4 lettres.");
-  assert.equal(phraseFeuille(1, 1), "Vos réponses compléteront 1 passage dans 1 lettre.");
-  assert.equal(phraseFeuille(0, 0), "Ces renseignements servent à chaque nouvelle lettre.");
 });
 
 test("holes_depart : ce qui retient le départ ; une lettre par e-mail dont seule la lettre Word a un trou n'est pas « à trous » ; repli sur holes", async () => {

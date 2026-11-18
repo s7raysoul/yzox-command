@@ -8,12 +8,9 @@ import { relativeDateTime, shortDate, todayZurich } from "@/lib/format";
 import { displayHeading } from "@/lib/sentence-case";
 import { echeance } from "@/lib/temps";
 import { passagesACompleter } from "@/offers/holes";
-import { phraseFeuille } from "@/offers/readiness";
 import { sigleDevis } from "@/quotes/sigle";
-import { TRI_BATCH } from "@/triage/config";
-import { triageAViser } from "@/triage/liasses";
 import { devisQuiAttend, QUESTION } from "@/quotes/rappel-mots";
-import { DAY_COUNT_KEYS, GESTE_ORDER, type ComptesDuJour, type DayCountKey, type Geste, type GesteAction, type GesteKind, type TriDecision, type TriProgress } from "./types";
+import { DAY_COUNT_KEYS, GESTE_ORDER, type ComptesDuJour, type DayCountKey, type Geste, type GesteAction, type GesteKind } from "./types";
 import { lienDuDevis } from "@/quotes/lien-du-devis";
 import { lienDeLaLettre } from "@/lettres/lien-de-la-lettre";
 
@@ -45,49 +42,6 @@ function plural(count: number, one: string, many: string) {
 export function longWeekday(day: string, today: string) {
   const format = day.slice(0, 4) === today.slice(0, 4) ? dayMonthFormat : dayMonthYearFormat;
   return `${weekdayFormat.format(noon(day))} ${format.format(noon(day)).replace(/^1 /, "1er ")}`;
-}
-
-// ---------------------------------------------------------------------------------------------------------------------
-// Tri
-
-/**
- * Progression du Tri du jour : les 20 premières cartes (décidées aujourd'hui ou encore dans la pile) forment le lot ;
- * une décision de plus compte en « extra », jamais au-delà de 20 dans la pastille. Les liasses sont comptées à part
- * (triFromCounts, src/today/plan.ts) : ici, liasses vaut 0.
- */
-export function triProgress({
-  decided,
-  due,
-  segments,
-  closingSoon,
-  missed,
-  reserve,
-  today,
-  batch = TRI_BATCH,
-}: {
-  decided: number;
-  due: number;
-  segments: TriDecision[];
-  closingSoon: number;
-  missed: number;
-  reserve: number;
-  today: string;
-  batch?: number;
-}): TriProgress {
-  const target = Math.min(batch, decided + due);
-  const done = Math.min(decided, target);
-  return {
-    target,
-    done,
-    extra: Math.max(0, decided - target),
-    remaining: target - done,
-    segments: segments.slice(0, target),
-    closingSoon,
-    closingDay: weekdayFormat.format(noon(addDays(today, 2))).toLowerCase(),
-    missedYesterday: missed,
-    reserve,
-    liasses: 0,
-  };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -123,17 +77,9 @@ export function orderGestures(list: Geste[]): Geste[] {
 }
 
 /**
- * Nombre de choses à faire (icône de l'application, alerte) : une par devis ou envoi signalé, plus une par chose groupée
- * (messages prêts sans trou, feuille des entreprises, tri, relances, lettres prêtes, questions prêtes, documents).
- */
-export function gestureCount(counts: ComptesDuJour) {
-  return chosesHorsTri(counts) + (triageAViser(counts).total > 0 ? 1 : 0);
-}
-
-/**
- * Les choses à faire de gestureCount sans le Tri (l'ancienne file) : les gestes un par un (clients, signés, relus, suivis,
- * devis prêts…) et les lettres, questions, relances, messages et documents à valider. La pastille de l'icône (lot 13) les
- * garde telles quelles et remplace le Tri par les nouveaux avis forts du matin (src/today/nombres-du-matin.ts).
+ * Les choses à faire de la pastille de l'icône : les gestes un par un (clients, signés, relus, suivis, devis prêts…) et les
+ * lettres, questions, relances, messages et documents à valider, chacun une fois. La pastille (lot 13) y ajoute les nouveaux
+ * avis forts du matin (src/today/nombres-du-matin.ts) ; l'ancien Tri n'y compte plus.
  */
 export function chosesHorsTri(counts: ComptesDuJour) {
   const individual =
@@ -163,8 +109,8 @@ export function chosesHorsTri(counts: ComptesDuJour) {
 
 /**
  * Ce qui attend les autres entreprises : toutes − entreprise, clé par clé (exact : la portée est une partie de toutes, cahier
- * v3.5 § 2.4), avec les règles de gestureCount. Jamais gestureCount(toutes) − gestureCount(x) : les choses groupées y
- * cacheraient celles des autres, et triageAViser n'étant pas croissant, la différence pourrait devenir négative.
+ * v3.5 § 2.4), avec les règles de chosesHorsTri. Jamais chosesHorsTri(toutes) − chosesHorsTri(x) : les choses groupées y
+ * cacheraient celles des autres.
  */
 export function ailleursDe(toutes: ComptesDuJour, x: ComptesDuJour): { choses: number; clients: number } {
   const d = Object.fromEntries(DAY_COUNT_KEYS.map((k) => [k, Math.max(0, toutes[k] - x[k])])) as Record<DayCountKey, number>;
@@ -179,9 +125,7 @@ export function ailleursDe(toutes: ComptesDuJour, x: ComptesDuJour): { choses: n
       d.drafts_letters_ready,
       d.drafts_questions_ready,
       d.documents_expiring,
-    ].filter((n) => n > 0).length +
-    // Le Tri ne compte ailleurs que si la liste de toutes en a un geste (lot de 20 pas fini) et qu'un chantier du jour n'est pas de x.
-    (triageAViser(toutes).total > 0 && d.triage_due > 0 ? 1 : 0);
+    ].filter((n) => n > 0).length;
   return { choses: individuels + groupes, clients: d.g_client };
 }
 
@@ -673,14 +617,10 @@ const TOUS_LES_MANQUES = manquesFiche({ signatory_name: null, phone: null, email
 
 /**
  * Feuille des entreprises (sorte mise_en_route) : entreprises actives auxquelles manque l'un des 4 champs de la feuille
- * (manquesFiche, la seule règle ; leur nombre est day_counts.companies_sheet_incomplete). Rouge (trous) quand des lettres
- * attendent ces champs (profile_holes), sinon sans ton.
+ * (manquesFiche, la seule règle ; leur nombre est day_counts.companies_sheet_incomplete). L'écran la dit avec ses propres mots
+ * (rappelEnClair), l'alerte par son libellé court.
  */
-export function feuilleGeste(
-  companies: PlanCompany[],
-  counts: Pick<Record<DayCountKey, number>, "profile_holes" | "profile_holes_drafts">,
-  ctx: Context,
-): Geste | null {
+export function feuilleGeste(companies: PlanCompany[], ctx: Context): Geste | null {
   const incomplete = companies.filter((c) => c.is_active).flatMap((c) => {
     const manques = manquesFiche(c);
     return manques.length > 0 ? [{ company: c, manques }] : [];
@@ -688,12 +628,13 @@ export function feuilleGeste(
   if (incomplete.length === 0) return null;
   const one = incomplete.length === 1 ? incomplete[0].company : null;
   const manques = TOUS_LES_MANQUES.filter((m) => incomplete.some((i) => i.manques.includes(m)));
-  const holes = counts.profile_holes;
   return {
     ...base("mise_en_route", "mise_en_route"),
     title: clip(one ? `Complétez la carte ${ofName(one.name)}` : `Complétez les cartes des ${incomplete.length} entreprises`, TITLE_MAX),
     shortLabel: "les cartes des entreprises à compléter",
-    detail: holes > 0 ? phraseFeuille(holes, counts.profile_holes_drafts) : `Il manque ${manquesTexte(manques)} : vos lettres auraient des passages à compléter.`,
+    // Ce qui manque, sans rien dire des lettres (des lettres peuvent déjà attendre ces champs, ou pas) : l'accueil dit sa propre
+    // phrase (rappelEnClair : « Elles servent dans vos lettres et vos offres. »), l'alerte le libellé court.
+    detail: `Il manque ${manquesTexte(manques)}.`,
     companies: companyRefs(
       incomplete.map((i) => i.company.id),
       ctx,
@@ -703,43 +644,7 @@ export function feuilleGeste(
       label: "Compléter la carte",
       href: one ? `/carte-entreprise/${one.id}` : "/entreprises",
     },
-    tone: holes > 0 ? "trous" : "neutre",
-  };
-}
-
-/** Détail de la ligne du Tri : « 39 ont fermé hier sans décision. », « 1 a fermé hier sans décision. » ; sinon rien. */
-export function triDetail(tri: Pick<TriProgress, "missedYesterday">) {
-  const m = tri.missedYesterday;
-  return m > 0 ? `${m} ${plural(m, "a fermé", "ont fermé")} hier sans décision.` : null;
-}
-
-/** Décomptes du Tri lus par sa ligne : triageAViser (le seul calcul du compteur) et le ton du jour. */
-export type TriCounts = Pick<
-  Record<DayCountKey, number>,
-  "triage_due" | "triage_en_liasse" | "triage_liasses" | "triage_decided_cards_today" | "triage_closing_today"
->;
-
-/**
- * Décisions du Tri qui restent (triageAViser : liasses à viser, plus les cartes du lot de 20) : « Tri : 22 décisions, dont
- * 2 liasses » ; « Tri : 2 liasses à viser » quand il ne reste plus de carte. Rien quand tout est décidé. Rouge si un
- * chantier du jour ferme aujourd'hui, sinon encre fine.
- */
-export function triGeste(tri: TriProgress, counts: TriCounts): Geste | null {
-  const { total, liasses, cartes } = triageAViser(counts);
-  if (total <= 0) return null;
-  // Plus aucune carte : les liasses sont tout le Tri, « dont » annoncerait une partie.
-  const title =
-    cartes === 0
-      ? `Tri : ${liasses} ${plural(liasses, "groupe à mettre de côté", "groupes à mettre de côté")}`
-      : `Tri : ${total} ${plural(total, "décision", "décisions")}${liasses > 0 ? `, dont ${liasses} ${plural(liasses, "groupe à mettre de côté", "groupes à mettre de côté")}` : ""}`;
-  return {
-    ...base("tri", "tri"),
-    title,
-    shortLabel: `${total} ${plural(total, "décision de tri", "décisions de tri")}`,
-    detail: triDetail(tri),
-    primary: { label: "Trier les chantiers", href: "/chantiers?etape=nouveau" },
-    tone: counts.triage_closing_today > 0 ? "jour" : "bientot",
-    tri,
+    tone: "neutre",
   };
 }
 
@@ -768,7 +673,7 @@ function fenetreWords(window: NonNullable<PlanReady["window"]>, today: string) {
  */
 export function readyGeste(
   ready: PlanReady[],
-  counts: Pick<Record<DayCountKey, number>, "ready_contacts" | "letters_to_post" | "contacts_ready_clean" | "contacts_with_holes">,
+  counts: Pick<Record<DayCountKey, number>, "ready_contacts" | "letters_to_post" | "contacts_ready_clean">,
   ctx: Context,
 ): Geste | null {
   const k = counts.contacts_ready_clean;
@@ -781,12 +686,8 @@ export function readyGeste(
   const urgent = nearest != null && nearest.date <= addDays(ctx.today, 1);
   const what = letters ? `${k} ${plural(k, "lettre", "lettres")}` : `${k} ${plural(k, "message commun", "messages communs")}`;
   const action = letters ? `Postez ${what}` : `Faites partir ${what}`;
-  const holed = counts.contacts_with_holes;
   // « 20 nov. » finit déjà la phrase.
-  const first = nearest && `Le premier : ${fenetreWords(nearest, ctx.today)}`.replace(/([^.])$/, "$1.");
-  const detail = [first, holed > 0 && `${holed} à compléter avant l'envoi.`]
-    .filter(Boolean)
-    .join(" ");
+  const detail = nearest ? `Le premier : ${fenetreWords(nearest, ctx.today)}`.replace(/([^.])$/, "$1.") : "";
   return {
     ...base(urgent ? "urgent" : "prets", urgent ? "urgent" : "prets"),
     title: urgent && letters ? `${action} avant demain` : action,
@@ -881,7 +782,6 @@ export type PlanInput = {
   messages: PlanMessage[];
   ready: PlanReady[];
   documents: PlanDocument[];
-  tri: TriProgress;
   /** Entreprise du choix de l'appareil (null : toutes) ; les décomptes et les lignes sont déjà ceux de sa portée. */
   entreprise: string | null;
 };
@@ -935,8 +835,7 @@ export function buildGestures(input: PlanInput): Geste[] {
   list.push(
     readyGeste(input.ready, input.counts, ctx),
     // Avec une entreprise, la carte ne regarde qu'elle (« Complétez la carte de MS Charpente et Couverture »).
-    feuilleGeste(input.entreprise ? input.companies.filter((c) => c.id === input.entreprise) : input.companies, input.counts, ctx),
-    triGeste(input.tri, input.counts),
+    feuilleGeste(input.entreprise ? input.companies.filter((c) => c.id === input.entreprise) : input.companies, ctx),
     // Nombre absent (lecture de la liste manquée) : pas de geste, plutôt qu'un zéro affirmé.
     input.counts.lettres_a_relancer === null ? null : aRelancerGeste(input.counts.lettres_a_relancer),
     brouillonsGeste(input.counts.drafts_letters_ready),

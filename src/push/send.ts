@@ -15,7 +15,7 @@ import {
 } from "@/today/nombres-du-matin";
 import { computeDayPlan } from "@/today/plan";
 import { alertLabels } from "@/today/rules";
-import type { DayPlan, Geste } from "@/today/types";
+import type { DayPlan } from "@/today/types";
 import { pourLeJournal } from "@/lib/journal";
 
 // Alertes (Web Push) : envoi côté serveur avec le client admin. Sans clés VAPID, rien n'est envoyé ni affiché.
@@ -111,37 +111,13 @@ function clip(text: string, max: number) {
   return clean.length > max ? `${clean.slice(0, max - 1).trimEnd()}…` : clean;
 }
 
-/**
- * Détail d'une chose à faire seule dans l'alerte. À l'écran, le sigle du devis est écrit devant le détail, qui ne le répète
- * pas (« Signé hier. ») : l'alerte le remet (« Devis MS 2026-001. Signé hier. »).
- */
-function seulDetail(geste: Pick<Geste, "detail" | "devisRef">) {
-  const { detail, devisRef } = geste;
-  if (!detail) return "";
-  return !devisRef || detail.includes(devisRef) ? detail : `Devis ${devisRef}. ${detail}`;
-}
-
-/**
- * N'est plus envoyée depuis le lot 13 (alerteDuMatin l'a remplacée : les nouveautés en titre) ; gardée, avec ses tests, pour la
- * façon de dire les choses à faire du plan, que le ménage pourra reprendre ou retirer.
- * Alerte du plan : la chose à faire « Maintenant » en titre, les deux suivantes dans la phrase (regroupées par sorte),
- * ouverte sur l'accueil, avec le nombre de choses à faire sur l'icône de l'application (sans envoi). null : rien à faire.
- */
-export function planAlert(plan: Pick<DayPlan, "gestures" | "counts">): PushMessage | null {
-  const [first] = plan.gestures;
-  if (!first) return null;
-  const next = alertLabels(plan.gestures);
-  const body = next.length > 0 ? `Puis : ${next.join(" et ")}.` : seulDetail(first);
-  return { title: clip(first.title, ALERT_TITLE_MAX), body, url: "/", tag: "plan", badge: plan.counts.gestures };
-}
-
 const pluriel = (n: number, un: string, plusieurs: string) => `${n} ${n > 1 ? plusieurs : un}`;
 
 /**
  * Alerte des nouveautés (lot 13) : « 37 nouveaux avis ce matin, dont 12 notés 4 ou 5. » (collecte du matin) ou « 3 nouveaux
  * avis depuis la collecte de 15 h, dont 1 noté 4 ou 5. » (collecte lancée à la main) en titre ; dans la phrase, les appels
- * d'offres notés 4 ou 5 qui finissent dans 7 jours sans décision, puis les deux premières choses à faire du plan (hors Tri,
- * que les nouveautés remplacent) ; ouverte sur l'accueil ; sur l'icône, `badge` : la pastille du jour (pastilleDuJour,
+ * d'offres notés 4 ou 5 qui finissent dans 7 jours sans décision, puis les deux premières choses à faire du plan (l'ancien
+ * Tri n'en fait plus partie : les nouveautés le remplacent) ; ouverte sur l'accueil ; sur l'icône, `badge` : la pastille du jour (pastilleDuJour,
  * depuis minuit, le même nombre que la mise en page). null : aucun nouvel avis, pas d'alerte de nouveautés.
  */
 export function alerteDuMatin(
@@ -152,8 +128,7 @@ export function alerteDuMatin(
 ): PushMessage | null {
   const title = phraseNouveautes(n, depuis);
   if (!title) return null;
-  const hors = plan.gestures.filter((g) => g.kind !== "tri");
-  const suite = alertLabels(hors, 0);
+  const suite = alertLabels(plan.gestures, 0);
   const body = [
     n.finProcheADecider > 0
       ? `${pluriel(n.finProcheADecider, "appel d'offres noté 4 ou 5 finit", "appels d'offres notés 4 ou 5 finissent")} dans 7 jours.`
