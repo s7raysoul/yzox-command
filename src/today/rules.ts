@@ -397,7 +397,6 @@ const UNIT_LABELS = {
   suiviDevis: ["une relance de devis prévue", "relances de devis prévues"],
   // 20261117540000 : un devis « suivi » parce qu'une relance à valider l'attend, sa date pas encore arrivée (ou sans date).
   suiviDevisPrete: ["une relance de devis prête", "relances de devis prêtes"],
-  suiviEnvoi: ["une action de suivi prévue", "actions de suivi prévues"],
   sansSuite: ["un devis sans suite", "devis sans suite"],
   rappelDevis: ["un devis qui attend une réponse", "devis qui attendent une réponse"],
   part: ["une part de devis groupé à envoyer", "parts de devis groupé à envoyer"],
@@ -513,7 +512,11 @@ export function reluGeste(row: GestureRow, quote: PlanQuote, ctx: Context): Gest
 }
 
 /** Prochaine action du suivi arrivée (ou passée), sur un devis ou un envoi d'offre. */
-export function suiviGeste(row: GestureRow, target: { quote?: PlanQuote; envoi?: PlanEnvoi }, ctx: Context): Geste {
+/**
+ * Le suivi d'un devis (date de relance arrivée, ou relance à valider). Plus jamais d'une lettre ni d'une offre (20261117550000 :
+ * day_gestures ne rend plus de « suivi » d'envoi) : elles se disent par « Relancez N lettres et offres », un seul compte.
+ */
+export function suiviGeste(row: GestureRow, target: { quote: PlanQuote }, ctx: Context): Geste {
   const timing = nextAction(row, ctx.today);
   const common = {
     ...base(`suivi:${row.ref}:${row.id}`, "suivi"),
@@ -524,16 +527,6 @@ export function suiviGeste(row: GestureRow, target: { quote?: PlanQuote; envoi?:
     companies: companyRefs([row.company_id], ctx),
     tone: toneOf(row.due_on, ctx.today, { retard: true }),
   };
-  if (target.envoi) {
-    const company = ctx.companies.get(target.envoi.company_id)?.name ?? "l'entreprise";
-    return {
-      ...common,
-      title: clip(`Faites le point : ${clip(target.envoi.title, 60)}`, TITLE_MAX),
-      shortLabel: UNIT_LABELS.suiviEnvoi[0],
-      detail: `Action prévue pour ${company}.`,
-      primary: { label: "Ouvrir le suivi", href: lienDeLaLettre(target.envoi, "accueil") },
-    };
-  }
   const quote = target.quote!;
   const ref = devisRef(quote, ctx);
   // Sans date arrivée (vide ou à venir), c'est une relance à valider qui fait du devis un « suivi » (20261117540000) : les mots
@@ -921,7 +914,8 @@ export function buildGestures(input: PlanInput): Geste[] {
         if (quote) list.push(reluGeste(row, quote, ctx));
         break;
       case "suivi":
-        list.push(suiviGeste(row, { quote, envoi }, ctx));
+        // Un devis seulement : une ligne « suivi » d'envoi (ancienne base) n'est pas dite deux fois avec « Relancez N lettres ».
+        if (quote) list.push(suiviGeste(row, { quote }, ctx));
         break;
       case "sans_suite":
         if (quote) list.push(sansSuiteGeste(row, quote, ctx));
@@ -959,7 +953,7 @@ const MIXED_LABELS: Partial<Record<GesteKind, string>> = {
   client: "clients à qui répondre",
   signe: UNIT_LABELS.signeEnvoi[1],
   relu: UNIT_LABELS.relu[1],
-  suivi: UNIT_LABELS.suiviEnvoi[1],
+  suivi: UNIT_LABELS.suiviDevis[1],
   sans_suite: UNIT_LABELS.sansSuite[1],
   rappel_devis: UNIT_LABELS.rappelDevis[1],
   part_non_envoyee: UNIT_LABELS.part[1],

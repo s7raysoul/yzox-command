@@ -365,7 +365,7 @@ test("textes : devis relu, 1re et 3e consultation, Rappelez ou Relancez", () => 
   assert.equal(consultationLabel(3), "3e consultation");
 });
 
-test("textes : suivi d'un devis en retard et d'un envoi", () => {
+test("textes : suivi d'un devis en retard (plus jamais d'une lettre ni d'une offre, 20261117550000)", () => {
   const late = suiviGeste(row("suivi", "q5", MS, { due_on: "2026-10-28", event_at: "2026-10-27T23:00:00Z" }), { quote: quote("q5", MS, "2026-005") }, ctx());
   assert.equal(late.title, "Relancez votre client");
   assert.equal(late.detail, `Action prévue pour le devis MS${NB}2026-005.`);
@@ -376,17 +376,6 @@ test("textes : suivi d'un devis en retard et d'un envoi", () => {
   const tone = (due_on: string) => suiviGeste(row("suivi", "q5", MS, { due_on }), { quote: quote("q5", MS, "2026-005") }, ctx()).tone;
   assert.equal(tone("2026-11-04"), "bientot");
   assert.equal(tone("2026-11-12"), "neutre");
-  const envoi = suiviGeste(
-    { ...row("suivi", "e2", MS, { due_on: TODAY }), ref: "envoi", project_id: "p2" },
-    { envoi: { id: "e2", kind: "prise_de_contact", project_id: "p2", company_id: MS, title: "Transformation d'un rural en deux logements à Moudon" } },
-    ctx(),
-  );
-  assert.equal(envoi.title, "Faites le point : Transformation d'un rural en deux logements à Moudon");
-  assert.equal(envoi.detail, "Action prévue pour MS Charpente et Couverture.");
-  assert.deepEqual(envoi.primary, { label: "Ouvrir le suivi", href: `/chantiers/p2/lettre/${MS}?depuis=accueil` });
-  assert.equal(envoi.late, false);
-  assert.equal(envoi.tone, "jour");
-  assert.equal(envoi.devisRef, null);
 });
 
 test("textes : un devis « suivi » par une relance prête, sans date arrivée (vide ou à venir) : « Une relance est prête », jamais une action prévue", () => {
@@ -1089,4 +1078,25 @@ test("le rappel d'un devis (20261117550000) : sa ligne, ses mots dans l'alerte, 
   assert.ok(cles.includes("g_rappel_devis"));
   const { SORTES_RAPPELS } = await import("./plan");
   assert.ok((SORTES_RAPPELS as readonly string[]).includes("rappel_devis"));
+});
+
+test("un sujet, un compte : une lettre dont la date est arrivée ne se dit et ne compte que par « Relancez N lettres et offres »", () => {
+  // La base (20261117550000) ne rend plus de « suivi » d'envoi : g_suivi ne compte que les devis.
+  const lettre = counts({ g_suivi: 0, lettres_a_relancer: 1 });
+  const zero = counts({});
+  assert.equal(chosesHorsTri(lettre) - chosesHorsTri(zero), 1, "une seule chose dans la pastille");
+  assert.equal(ailleursDe(counts({ lettres_a_relancer: 1 }), counts({ lettres_a_relancer: 0 })).choses - ailleursDe(zero, zero).choses, 1, "une seule dans « Ailleurs »");
+  // Une ligne « suivi » d'envoi venue d'une base ancienne : pas de « Faites le point » en plus du geste des lettres.
+  const input = {
+    today: TODAY, counts: lettre, tri: tri(0, 0), companies: COMPANIES, letters: LETTERS,
+    rows: [{ ...row("suivi", "e2", MS, { due_on: TODAY }), ref: "envoi", project_id: "p2" }],
+    quotes: [], envois: [{ id: "e2", kind: "prise_de_contact", project_id: "p2", company_id: MS, title: "(Essai) Rural à Moudon" }], messages: [], ready: [], documents: [], entreprise: null,
+  };
+  const gestes = buildGestures(input).filter((g) => g.kind === "suivi" || g.kind === "relances");
+  assert.deepEqual(gestes.map((g) => g.kind), ["relances"], "aucun « suivi » de lettre, un seul geste des lettres");
+  assert.equal(gestes[0].title, "Relancez 1 lettre ou offre");
+  // L'alerte : plus de « une action de suivi prévue » pour une lettre ; des suivis groupés sont des relances de devis.
+  assert.deepEqual(alertLabels([gestes[0], ...gestes], 1), ["1 lettre ou offre à relancer"]);
+  const d = [1, 2].map((i) => suiviGeste(row("suivi", `q${i}`, MS, { due_on: TODAY }), { quote: quote(`q${i}`, MS, `2026-00${i}`) }, ctx()));
+  assert.deepEqual(alertLabels([d[0], ...d], 1), ["2 relances de devis prévues"]);
 });
