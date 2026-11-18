@@ -2035,6 +2035,9 @@ isOneToOne: true
 "regler_collecte_du_matin":
 { Args: { "p_active": boolean,"p_auteur": string }; Returns: Json
                            },
+"relance_ecarter":
+{ Args: { "p_entreprise": string,"p_relance": string }; Returns: Json
+                           },
 "relance_postale_equipe":
 { Args: Record<PropertyKey, never>; Returns: undefined
                            },
