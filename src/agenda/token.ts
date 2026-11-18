@@ -1,4 +1,5 @@
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { randomBytes } from "node:crypto";
+import { secretsEgaux } from "@/lib/secret-egal";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
 
@@ -39,10 +40,7 @@ export async function regenerateCalendarToken(admin: Admin) {
   return token;
 }
 
-/** Comparaison en temps constant (empreintes SHA-256 de même longueur) ; faux si l'un des deux est vide. */
+/** Comparaison en temps constant (secretsEgaux : empreintes SHA-256 de même longueur) ; faux si l'un des deux est vide. */
 export function tokenMatches(given: string | null | undefined, stored: string | null | undefined) {
-  if (!given || !stored) return false;
-  const a = createHash("sha256").update(given).digest();
-  const b = createHash("sha256").update(stored).digest();
-  return timingSafeEqual(a, b);
+  return secretsEgaux(given, stored);
 }
