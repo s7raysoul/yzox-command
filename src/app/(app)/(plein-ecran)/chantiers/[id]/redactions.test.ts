@@ -31,6 +31,25 @@ test("dernier passage : la raison d'une rédaction qui n'a pas abouti se lit dan
   assert.doesNotMatch(preparer, /mx-4 mb-2/);
 });
 
+test("dernier passage : un seul mot pour la rédaction en file ou en cours, « se rédige » (en-tête, carte, bouton, liste)", async () => {
+  const { readFileSync } = await import("node:fs");
+  const lire = (p: string) => readFileSync(p, "utf8");
+  const page = lire("src/app/(app)/(plein-ecran)/chantiers/[id]/page.tsx");
+  // L'en-tête suit le bouton du bas (les tâches lues par la page), jamais « lettre à préparer » pendant la rédaction.
+  assert.match(page, /actionVue\?\.sorte === "redaction"\s*\? `Gardé\$\{nomsLigne \? ` pour \$\{nomsLigne\}` : ""\}, \$\{offre \? "l'offre" : "la lettre"\} se rédige`/);
+  assert.match(lire("src/app/(app)/(plein-ecran)/chantiers/[id]/la-lettre.tsx"), /Elle se rédige…/);
+  assert.match(lire("src/chantiers/chantiers.ts"), /return neutre\(`\$\{offre \? "L'offre" : "La lettre"\} se rédige`\);/);
+  for (const p of [
+    "src/app/(app)/(plein-ecran)/chantiers/[id]/la-lettre.tsx",
+    "src/app/(app)/(plein-ecran)/chantiers/[id]/lettre/[companyId]/ecran-lettre.tsx",
+    "src/app/(app)/_decisions/suite-garde.ts",
+    "src/app/(app)/(coque)/_aujourdhui/lettres-qui-se-preparent.tsx",
+    "src/chantiers/tour.ts",
+  ]) {
+    assert.doesNotMatch(lire(p), /Elle s&apos;écrit|lettres? (?:par entreprise )?se prépare|en rédaction"/, p);
+  }
+});
+
 test("étape 8 : une réécriture au « Garder » en cours se reconnaît (payload.reecrire)", () => {
   const r = (companyId: string, status: string, reecrire: boolean) => ({ ...t(companyId, status, 1), payload: { projectId: "p1", companyId, reecrire } });
   const e = etatRedactions([r("a", "running", true), r("b", "queued", false), r("c", "done", true)], MAINTENANT);

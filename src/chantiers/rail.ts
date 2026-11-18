@@ -53,7 +53,7 @@ export const BLOCAGES = {
   infos_manquantes: "Informations manquantes",
   fiche_incomplete: "Fiche de l'entreprise incomplète",
   texte_vide: "Texte à écrire",
-  en_redaction: "Lettre en rédaction",
+  en_redaction: "La lettre se rédige",
   erreur_redaction: "La rédaction a échoué",
   relance_due: "Relance à faire",
   relance_a_dater: "Pas de date de relance",

@@ -121,7 +121,7 @@ test("gardé : prêt, ce qui manque, ou ce qui reste à faire, en clair ; le dé
   assert.equal(etatGarde(offre, JOUR).texte, "Offre à préparer, à rendre le 20 novembre à 12 h");
   assert.equal(etatGarde(offre, JOUR, false).texte, "Offre à préparer");
   assert.equal(etatGarde({ ...offre, delaiOffreJour: "2026-11-16" }, JOUR).ton, "presse");
-  assert.equal(etatGarde(ligne({ etape: "garde", blocage: "en_redaction" }), JOUR).texte, "Lettre en rédaction");
+  assert.equal(etatGarde(ligne({ etape: "garde", blocage: "en_redaction" }), JOUR).texte, "La lettre se rédige");
 });
 
 test("délai très court : relatif jusqu'à après-demain, sinon le jour et le mois abrégé", () => {
@@ -494,6 +494,6 @@ test("G6 : après « Garder », le bouton du bas dit l'état de la lettre (en r�
 test("G6 : le message d'un « Garder » dont la rédaction n'a pas démarré ne nomme pas un bouton que la page ne montre pas", async () => {
   const { texteSuiteGarde } = await import("@/app/(app)/_decisions/suite-garde");
   assert.equal(texteSuiteGarde("echec"), "La rédaction de la lettre n'a pas pu démarrer : réessayez depuis la page du chantier.");
-  assert.equal(texteSuiteGarde("en_partie"), "Une lettre se prépare, mais une autre n'a pas pu démarrer : réessayez depuis la page du chantier.");
+  assert.equal(texteSuiteGarde("en_partie"), "Une lettre se rédige, mais une autre n'a pas pu démarrer : réessayez depuis la page du chantier.");
   for (const s of ["echec", "en_partie"] as const) assert.doesNotMatch(texteSuiteGarde(s)!, /Préparer la lettre/);
 });

@@ -70,6 +70,10 @@ Tenus par des tests (`src/garde-fous.test.ts`, `src/kit/kit.test.ts`) :
 - Les **notes** (`src/kit/notes.tsx`) : chaque avis porte la note de chaque entreprise, rien n'est caché. Barème : 5 métier sûr
   ou lot officiel, 4 probable, 3 possible, 2 métier voisin, 1 bâtiment sans le métier ou appel d'offres pour un autre lot,
   0 rien. La note se lit en chiffres (« 4/5 ») ; la couleur ne fait que la souligner.
+- Une rédaction par l'IA en file ou en cours **« se rédige »**, partout (en-tête de la page du chantier, carte « La lettre de
+  … », bouton du bas, message du « Garder », accueil, tour) ; « à préparer » ne se dit que s'il faut un geste du patron
+  (`chantiers/[id]/redactions.test.ts`). La liste des chantiers tire son mot de la base, qui ne lit pas les tâches : pendant la
+  rédaction d'une lettre née d'un « Garder », elle dit encore « Lettre à préparer ».
 - Le **message de retour** dit ce qui vient de se passer avec les mots du geste (« Fribourg écarté ») (`src/kit/message.tsx`).
 
 ## 4. Les jetons v4

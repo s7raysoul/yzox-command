@@ -38,7 +38,7 @@ export function ilManqueDeLaCarte(libelles: readonly string[], nom: string): str
   return `Il manque ${liste} ${deNom(nom)}.`;
 }
 
-/** « L'offre de MS Charpente est en cours de rédaction. », « La lettre d'Uniform est en cours de rédaction. » (lot 4). */
+/** « L'offre de MS Charpente se rédige. », « La lettre d'Uniform se rédige. » (lot 4 ; un seul mot pour la rédaction, partout). */
 export function phraseEnRedaction(offre: boolean, nom: string): string {
-  return `${offre ? "L'offre" : "La lettre"} ${deNom(nom)} est en cours de rédaction.`;
+  return `${offre ? "L'offre" : "La lettre"} ${deNom(nom)} se rédige.`;
 }

@@ -352,7 +352,8 @@ export function actionGarde(l: LigneChantier, aujourdhui: string): { texte: stri
   if (m && (m.fiche > 0 || m.texte > 0)) return neutre(`${quoi} à compléter`);
   switch (l.blocage) {
     case "en_redaction":
-      return neutre(`${quoi} en rédaction`);
+      // Un seul mot pour une rédaction en file ou en cours, partout : « se rédige ».
+      return neutre(`${offre ? "L'offre" : "La lettre"} se rédige`);
     case "erreur_redaction":
       return neutre("La rédaction a échoué : à relancer");
     case "sans_destinataire":
@@ -497,7 +498,7 @@ export function etatGarde(l: LigneChantier, aujourdhui: string, avecDelai = true
   if (manque) return { texte: rendre ? `${manque}, ${rendre}` : manque, ton: pressant ? "presse" : "bloque" };
   switch (l.blocage) {
     case "en_redaction":
-      return { texte: offre ? "Offre en rédaction" : "Lettre en rédaction", ton: "neutre" };
+      return { texte: offre ? "L'offre se rédige" : "La lettre se rédige", ton: "neutre" };
     case "erreur_redaction":
       return { texte: "La rédaction a échoué : à relancer", ton: "bloque" };
     case "lettre_a_preparer":

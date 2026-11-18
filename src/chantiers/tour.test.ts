@@ -378,16 +378,16 @@ test("carte groupée : la note de l'entreprise choisie, jamais celle d'une autre
 
 test("« Oui, le garder » annonce les lettres avant l'appui ; rien pour un appel d'offres (ergonome 2, point 7)", async () => {
   const { lettresAnnoncees, questionDuTour } = await import("./tour");
-  assert.equal(lettresAnnoncees("chantier", { choisie: "Charpente", cochees: "" }), "Une lettre se prépare pour Charpente. Rien n'est envoyé.");
+  assert.equal(lettresAnnoncees("chantier", { choisie: "Charpente", cochees: "" }), "Une lettre se rédige pour Charpente. Rien n'est envoyé.");
   assert.equal(
     lettresAnnoncees("chantier", { choisie: null, cochees: "Chauffage et Charpente" }),
-    "Une lettre par entreprise se prépare, pour Chauffage et Charpente. Rien n'est envoyé.",
+    "Une lettre par entreprise se rédige, pour Chauffage et Charpente. Rien n'est envoyé.",
   );
   assert.equal(
     lettresAnnoncees("chantier", { choisie: null, cochees: "Chauffage, Charpente, Carrelage, Plâtrerie et Uniform", toutLeGroupe: true, nombre: 5 }),
-    "Une lettre par entreprise se prépare, pour vos 5 entreprises. Rien n'est envoyé.",
+    "Une lettre par entreprise se rédige, pour vos 5 entreprises. Rien n'est envoyé.",
   );
-  assert.equal(lettresAnnoncees("chantier", { choisie: null, cochees: "Chauffage" }), "Une lettre se prépare pour Chauffage. Rien n'est envoyé.");
+  assert.equal(lettresAnnoncees("chantier", { choisie: null, cochees: "Chauffage" }), "Une lettre se rédige pour Chauffage. Rien n'est envoyé.");
   // Personne de coché : le panneau demande pour qui ; un appel d'offres : « Oui » prépare l'offre, la question le dit.
   assert.equal(lettresAnnoncees("chantier", { choisie: null, cochees: "" }), null);
   assert.equal(lettresAnnoncees("offre", { choisie: "Charpente", cochees: "" }), null);

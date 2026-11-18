@@ -25,8 +25,8 @@ test("étape 9 : « qu'Essai Ergonome », « que Carrelage » (N18)", async () =
 // entreprises n'est identifiée comme concernée ».
 test("lot 4 : l'offre en cours de rédaction se dit avec le nom de l'entreprise", async () => {
   const { phraseEnRedaction } = await import("./mots");
-  assert.equal(phraseEnRedaction(true, "MS Charpente"), "L'offre de MS Charpente est en cours de rédaction.");
-  assert.equal(phraseEnRedaction(false, "Uniform"), "La lettre d'Uniform est en cours de rédaction.");
+  assert.equal(phraseEnRedaction(true, "MS Charpente"), "L'offre de MS Charpente se rédige.");
+  assert.equal(phraseEnRedaction(false, "Uniform"), "La lettre d'Uniform se rédige.");
 });
 
 test("ce qui manque de la carte : une phrase qu'un patron comprend, sans « passages » (contrôle d'ensemble, G5)", async () => {

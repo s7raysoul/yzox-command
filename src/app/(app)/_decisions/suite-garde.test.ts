@@ -6,7 +6,7 @@ test("après « Garder » : chaque suite réelle a sa phrase, jamais « la lettr
   const suites: SuiteGarde[] = ["offre", "lettre_architecte", "lettres_architecte", "sans_destinataire", "lettres_sans_destinataire", "existe", "deja_ecrit", "echec", "en_partie"];
   const textes = suites.map((s) => texteSuiteGarde(s));
   assert.equal(new Set(textes).size, suites.length, "une phrase différente par cas");
-  for (const s of ["existe", "deja_ecrit", "echec"] as const) assert.doesNotMatch(texteSuiteGarde(s)!, /se prépare/);
+  for (const s of ["existe", "deja_ecrit", "echec"] as const) assert.doesNotMatch(texteSuiteGarde(s)!, /se rédige/);
   // Le geste qui répare est dit (réessayer, depuis la page du chantier), sans nommer un bouton qui peut s'appeler « Préparer la
   // lettre » ou « Réessayer la lettre » selon l'état de la rédaction (G6).
   for (const s of ["echec", "en_partie"] as const) assert.match(texteSuiteGarde(s)!, /réessayez depuis la page du chantier\.$/, "le geste qui répare est dit");
@@ -17,7 +17,7 @@ test("après « Garder » : chaque suite réelle a sa phrase, jamais « la lettr
 test("une lettre par entreprise : plusieurs entreprises, plusieurs lettres, chacune à son nom", () => {
   assert.equal(suiteDesLettres({ sorte: "preparation", n: 1, architecte: true }), "lettre_architecte");
   assert.equal(suiteDesLettres({ sorte: "preparation", n: 2, architecte: true }), "lettres_architecte");
-  assert.match(texteSuiteGarde("lettres_architecte")!, /Une lettre par entreprise se prépare, chacune à son nom/);
+  assert.match(texteSuiteGarde("lettres_architecte")!, /Une lettre par entreprise se rédige, chacune à son nom/);
   assert.equal(suiteDesLettres({ sorte: "preparation", n: 1, architecte: false }), "sans_destinataire");
   assert.equal(suiteDesLettres({ sorte: "preparation", n: 3, architecte: false }), "lettres_sans_destinataire");
   assert.equal(suiteDesLettres({ sorte: "existe" }), "existe");

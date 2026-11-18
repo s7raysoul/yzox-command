@@ -350,7 +350,7 @@ export function EcranLettre({ donnees }: { donnees: DonneesLettre }) {
         <div className="px-3 pt-4">
           <Carte titre={`Pas encore de lettre ${deNom(donnees.entreprise.court)}`}>
             <p className="px-[18px] pb-3 text-courant text-encre-2">
-              Elle s&apos;écrit quand vous gardez le chantier pour {donnees.entreprise.court}. Revenez au chantier pour la préparer.
+              Elle se rédige quand vous gardez le chantier pour {donnees.entreprise.court}. Revenez au chantier pour la préparer.
             </p>
             <div className="px-[18px] pb-3">
               <BoutonLien href={donnees.retour.href} variante="secondaire" taille="compacte">
@@ -881,7 +881,7 @@ function EcranOuvert({ d }: { d: Lettre }) {
           )}
         </div>
       )}
-      {d.statut === "preparation" && <p className="mx-3 mt-3 rounded-tuile bg-carte-2 px-4 py-3 text-courant text-encre-2">Elle s&apos;écrit : elle apparaîtra ici d&apos;elle-même.</p>}
+      {d.statut === "preparation" && <p className="mx-3 mt-3 rounded-tuile bg-carte-2 px-4 py-3 text-courant text-encre-2">Elle se rédige : elle apparaîtra ici d&apos;elle-même.</p>}
       {ouverte && d.bloquee && (d.aCompleter === 0 || d.canal === "telephone") && (
         <p role="status" className="mx-3 mt-3 rounded-tuile bg-presse-fond px-4 py-3 text-courant font-semibold text-presse">
           {d.bloquee.texte}{" "}

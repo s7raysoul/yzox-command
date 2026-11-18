@@ -147,6 +147,9 @@ function rawValue(raw: unknown, path: string): string | null {
  * dont la base dit qu'il ne lui manque rien (celle de la ligne) ; « marquée prête » pour une autre (on ne sait pas ce qui lui
  * manque) ; jamais de nombre (l'écran de la lettre compte autrement que la base : aucun nombre plutôt que deux différents).
  */
+/** Une rédaction en file ou en cours : un seul mot partout, « se rédige » (« à préparer » ne se dit que s'il faut un geste). */
+const SE_REDIGE = "Se rédige";
+
 function etatLettre(status: string, manque: string | null, connue: boolean, canal: string | null = null): string {
   if (manque) return manque.replace(/^Il manque /, "À compléter : il manque ");
   // Par la poste : « Mettre au courrier à poster » se fait sur la page de la lettre ; dans le courrier : « à poster » ; partie :
@@ -158,9 +161,9 @@ function etatLettre(status: string, manque: string | null, connue: boolean, cana
   }
   switch (status) {
     case "preparation":
-      return "En rédaction";
+      return SE_REDIGE;
     case "brouillon":
-      // Une lettre « brouillon » est écrite (la rédaction en cours se dit « En rédaction ») : jamais « en préparation ».
+      // Une lettre « brouillon » est écrite (la rédaction en cours se dit « se rédige ») : jamais « en préparation ».
       return "Écrite, à relire";
     case "pret":
       return connue ? "Prête à relire" : "Marquée prête";
@@ -407,7 +410,11 @@ export default async function ChantierPage({ params, searchParams }: Params) {
       ? appelAFaire.outcome === "pas_joint"
         ? `Gardé${nomsLigne ? ` pour ${nomsLigne}` : ""}, appel manqué${appelAFaire.next_action_on ? `, à rappeler le ${jourLongPastille(appelAFaire.next_action_on)}` : ""}`
         : `Gardé${nomsLigne ? ` pour ${nomsLigne}` : ""}, appel à préparer`
-      : null;
+      : // La rédaction en file ou en cours (les tâches lues ici, comme le bouton du bas) : elle se rédige. La base ne lit pas les
+        // tâches et dirait encore « lettre à préparer » (aucune lettre n'existe avant la fin de la rédaction).
+        actionVue?.sorte === "redaction"
+        ? `Gardé${nomsLigne ? ` pour ${nomsLigne}` : ""}, ${offre ? "l'offre" : "la lettre"} se rédige`
+        : null;
   const pourquoiLa = sansDecision ? `${ligne?.sorte === "appel_offres" ? "Offre préparée" : "Lettre préparée"} automatiquement${nomsLigne ? ` pour ${nomsLigne}` : ""}, pas encore décidé` : null;
   const delai = ligne ? delaiEnClair(ligne, jour) : null;
   // « Préparer la lettre » n'est proposé que pour une entreprise active que l'analyse dit concernée (PourVosEntreprises).
@@ -946,7 +953,9 @@ function PourVosEntreprises({
                     ? `${quoi} ${resultat.charAt(0).toLowerCase()}${resultat.slice(1)}`
                     : statut.startsWith("À compléter")
                       ? `${quoi} à${statut.slice(1)}`
-                      : `${quoi} : ${statut.toLowerCase()}`}
+                      : statut === SE_REDIGE
+                        ? `${quoi === "Offre" ? "L'offre" : quoi === "Appel" ? "L'appel" : "La lettre"} se rédige`
+                        : `${quoi} : ${statut.toLowerCase()}`}
                 </p>
                 <p className="text-second text-encre-2">{`Mise à jour ${relativeDateTime(d!.updated_at, jour)}`}</p>
               </>

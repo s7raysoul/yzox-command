@@ -22,13 +22,13 @@ export function texteSuiteGarde(suite: SuiteGarde | null | undefined): string | 
     case "offre":
       return "L'offre est à préparer.";
     case "lettre_architecte":
-      return "La lettre à l'architecte se prépare.";
+      return "La lettre à l'architecte se rédige.";
     case "lettres_architecte":
-      return "Une lettre par entreprise se prépare, chacune à son nom, pour l'architecte.";
+      return "Une lettre par entreprise se rédige, chacune à son nom, pour l'architecte.";
     case "sans_destinataire":
-      return "La lettre se prépare, mais on ne sait pas encore à qui l'envoyer : il faudra l'indiquer.";
+      return "La lettre se rédige, mais on ne sait pas encore à qui l'envoyer : il faudra l'indiquer.";
     case "lettres_sans_destinataire":
-      return "Une lettre par entreprise se prépare, chacune à son nom, mais on ne sait pas encore à qui l'envoyer : il faudra l'indiquer.";
+      return "Une lettre par entreprise se rédige, chacune à son nom, mais on ne sait pas encore à qui l'envoyer : il faudra l'indiquer.";
     case "existe":
       return "Déjà préparée : rien n'est refait.";
     case "reecrite":
@@ -41,13 +41,13 @@ export function texteSuiteGarde(suite: SuiteGarde | null | undefined): string | 
       // Le bouton du bas dit « Réessayer la lettre » (tâche en erreur) ou « Préparer la lettre » (aucune tâche) : pas nommé ici.
       return "La rédaction de la lettre n'a pas pu démarrer : réessayez depuis la page du chantier.";
     case "en_partie":
-      return "Une lettre se prépare, mais une autre n'a pas pu démarrer : réessayez depuis la page du chantier.";
+      return "Une lettre se rédige, mais une autre n'a pas pu démarrer : réessayez depuis la page du chantier.";
     default:
       return null;
   }
 }
 
-/** La suite d'après le plan des lettres (src/triage/lettres.ts) : combien se préparent, et si l'architecte a une adresse. */
+/** La suite d'après le plan des lettres (src/triage/lettres.ts) : combien se rédigent, et si l'architecte a une adresse. */
 export function suiteDesLettres(s: SuiteLettres): SuiteGarde {
   switch (s.sorte) {
     case "preparation":

@@ -30,7 +30,8 @@ export function LettresQuiSePreparent({ dejaLa }: { /** Les chantiers que la lec
           <span key={i} className="size-2 animate-pulse rounded-full bg-action motion-reduce:animate-none" style={{ animationDelay: `${i * 200}ms` }} />
         ))}
       </span>
-      {nombre === 1 ? `La lettre pour ${attendues[0].nom} se prépare… Elle apparaîtra ici d'elle-même.` : `${nombre} lettres se préparent… Elles apparaîtront ici d'elles-mêmes.`}
+      {/* Un seul mot pour la rédaction en cours, partout (page du chantier, carte, bouton) : « se rédige ». */}
+      {nombre === 1 ? `La lettre pour ${attendues[0].nom} se rédige… Elle apparaîtra ici d'elle-même.` : `${nombre} lettres se rédigent… Elles apparaîtront ici d'elles-mêmes.`}
     </p>
   );
 }

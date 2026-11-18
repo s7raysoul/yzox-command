@@ -119,7 +119,8 @@ function UneLettre({
                 <span key={i} className="size-2 animate-pulse rounded-full bg-action motion-reduce:animate-none" style={{ animationDelay: `${i * 200}ms` }} />
               ))}
             </span>
-            Elle s&apos;écrit…
+            {/* Le même mot que l'en-tête et le bouton du bas (« La lettre se rédige… »). */}
+            Elle se rédige…
           </p>
           <p className="mt-1.5 text-second text-encre-2">Elle apparaîtra ici d&apos;elle-même. Vous pouvez quitter la page : elle vous attendra.</p>
         </div>

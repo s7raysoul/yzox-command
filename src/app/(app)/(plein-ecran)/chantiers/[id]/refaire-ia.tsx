@@ -41,7 +41,7 @@ export function PanneauRefaire({
       <div className="flex flex-col gap-2" data-refaire>
         {occupe && (
           <p role="status" className="rounded-tuile bg-carte-2 px-4 py-3 text-courant font-semibold">
-            La nouvelle version s&apos;écrit : environ une minute. Vous pouvez quitter cet écran.
+            La nouvelle version se rédige : environ une minute. Vous pouvez quitter cet écran.
           </p>
         )}
         {error && !running && (

@@ -180,7 +180,7 @@ export function questionDuTour(sorte: SorteTour, o: { choisie: string | null; co
 
 /**
  * Sous la question d'une mise à l'enquête, ce que « Oui, le garder » prépare (ergonome 2, N3 ; une lettre par entreprise, jamais
- * de lettre commune) : « Une lettre se prépare pour Chauffage et Charpente. Rien n'est envoyé. », « … pour vos 5 entreprises. ».
+ * de lettre commune) : « Une lettre se rédige pour Chauffage et Charpente. Rien n'est envoyé. », « … pour vos 5 entreprises. ».
  * Rien pour un appel d'offres (« Oui » prépare l'offre, la question le dit), ni sans entreprise cochée (le panneau demande pour
  * qui). Le geste ne change pas.
  */
@@ -189,7 +189,7 @@ export function lettresAnnoncees(sorte: SorteTour, o: { choisie: string | null; 
   const pour = o.choisie ?? (o.toutLeGroupe && o.nombre && o.nombre > 1 && o.cochees ? `vos ${o.nombre} entreprises` : o.cochees);
   if (!pour) return null;
   const plusieurs = !o.choisie && (o.toutLeGroupe || / et |, /.test(o.cochees));
-  return `${plusieurs ? "Une lettre par entreprise se prépare, pour" : "Une lettre se prépare pour"} ${pour}. Rien n'est envoyé.`;
+  return `${plusieurs ? "Une lettre par entreprise se rédige, pour" : "Une lettre se rédige pour"} ${pour}. Rien n'est envoyé.`;
 }
 
 /**

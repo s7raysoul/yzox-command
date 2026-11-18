@@ -461,7 +461,7 @@ export function Decisions({
         // Sur une liste, « Voir » mène au chantier (rangé dans Gardé) ; sur sa propre page, inutile.
         voir: liste === "page" ? undefined : avecEntreprise(`/chantiers/${projectId}`, lienEntreprise),
         ecrire: () => garderChantier(projectId, ids, optionsGeste(ligne, ids)),
-        // Sur la page du chantier, la carte « La lettre de … » dit déjà « Elle s'écrit… » : le message reste court (il ne la
+        // Sur la page du chantier, la carte « La lettre de … » dit déjà « Elle se rédige… » : le message reste court (il ne la
         // couvre pas longtemps, et ne la répète pas).
         texteApres: (r) => {
           // Une lettre se prépare (N13) : l'accueil la dit tout de suite.
