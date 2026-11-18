@@ -636,6 +636,8 @@ Pour défaire : d'abord `20261117560000` (avec le code de la v4 encore en ligne)
    git status                                   # on attend de nouveau : rien à commiter
    ```
 
+   **`--linked` ou `--db-url`, jamais les deux** : ils ne se combinent pas. **En production, toujours `--linked`** : la copie habituelle est liée au projet en ligne (`pnpm supabase link`, fait une fois ; la CLI demande alors le mot de passe de la base, que le patron tape lui-même). **`--db-url` ne sert qu'aux copies jetables** (la répétition, le vérificateur), avec l'adresse d'une base locale ; ne jamais y écrire l'adresse de la production avec son mot de passe.
+
    Sans terminal (un script), la CLI ne pose pas la question : ajouter `--yes`, et seulement après avoir lu la liste du `--dry-run`. Rien d'autre n'est nécessaire (la CLI ne lit que le dossier `supabase/` ; pas de `pnpm install` de plus). Essayé tel quel par le vérificateur le 18.11.2026 sur une copie jetable (B2 point 1). Elle applique, dans l'ordre :
 
 | # | Migration | Ce qu'elle fait |
