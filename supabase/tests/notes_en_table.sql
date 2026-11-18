@@ -55,10 +55,12 @@ begin
     assert not has_function_privilege(f, 'public.notes_recalculer(uuid[], uuid[])', 'execute'), f || ' n''appelle pas le recalcul';
   end loop;
   assert not has_function_privilege('anon', 'public.notes_recalculer(uuid[], uuid[])', 'execute'), 'anon n''appelle pas le recalcul';
-  assert (select bool_and(p.prosecdef and p.proconfig = array['search_path=""']) from pg_proc p
+  assert (select bool_and(p.prosecdef and p.proconfig @> array['search_path=""']) from pg_proc p
           where p.oid in ('public.notes_recalculer(uuid[], uuid[])'::regprocedure, 'public.notes_suivre_avis()'::regprocedure,
                           'public.notes_suivre_analyses()'::regprocedure, 'public.notes_suivre_entreprises()'::regprocedure)),
     'fonctions du propriétaire, search_path vide';
+  assert (select proconfig from pg_proc where oid = 'public.notes_recalculer(uuid[], uuid[])'::regprocedure)
+       = array['search_path=""', 'plan_cache_mode=force_custom_plan'], 'le recalcul : un plan sur mesure à chaque appel';
   assert (select count(*) from pg_trigger where not tgisinternal and tgname like 'notes\_%'
           and tgrelid in ('public.projects'::regclass, 'public.project_analyses'::regclass, 'public.companies'::regclass)) = 11, 'onze déclencheurs';
   assert exists (select 1 from pg_depend d join pg_rewrite r on r.oid = d.objid

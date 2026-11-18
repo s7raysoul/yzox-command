@@ -19,10 +19,11 @@
 --   - son analyse (project_analyses : project_id, error, trades, is_relevant_work, work_type, size, summary) : création,
 --     modification de l'une de ces colonnes (reanalyze compris), suppression : les paires de l'avis (l'ancien et le nouveau
 --     si l'analyse change d'avis) ;
---   - une entreprise (companies) : active ou non, ses métiers (cfc_codes) — les lots d'un appel d'offres se jugent aussi
---     d'après les métiers des autres entreprises actives — : toutes les paires ; ses cantons, son rayon, son point de base,
---     ses tailles, les appels d'offres publics : ses paires ; créée active, supprimée active : toutes les paires ; une
---     entreprise supprimée emporte les siennes (clé étrangère) ;
+--   - une entreprise (companies : is_active, cfc_codes, cantons, radius_km, base_east, base_north, project_sizes,
+--     wants_public_tenders) : ses paires ; et si son activité ou ses métiers changent (ou créée active, supprimée active),
+--     aussi les appels d'offres à lots pour toutes les entreprises : les lots se jugent d'après les métiers des autres
+--     entreprises actives (le seul endroit où une entreprise touche la note d'une autre) ; une entreprise supprimée
+--     emporte les siennes (clé étrangère) ;
 --   - truncate de l'une de ces tables : tout ;
 --   - les référentiels (note_metiers, note_familles, note_exclusions, note_codes_larges, note_lots_larges) et les phrases
 --     (note_raison, note_raison_voisin, note_raison_large, note_raison_lot, note_raison_coupe, note_pas_de,
@@ -360,6 +361,9 @@ returns void
 language plpgsql
 security definer
 set search_path = ''
+-- Un plan sur mesure à chaque appel : le filtre « ces avis, ces entreprises » descend dans le calcul (un plan générique,
+-- après cinq appels dans une session, recalculerait tout avant de filtrer).
+set plan_cache_mode = force_custom_plan
 as $$
 begin
   if p_projets is not null and cardinality(p_projets) = 0 or p_entreprises is not null and cardinality(p_entreprises) = 0 then
@@ -467,33 +471,37 @@ security definer
 set search_path = ''
 as $$
 declare
-  v uuid[];
-  tout boolean := false;
+  -- Les entreprises dont les paires changent ; croise : les métiers ou l'activité d'une entreprise ont changé, et les lots
+  -- d'un appel d'offres se jugent aussi d'après les métiers des autres entreprises actives (le seul endroit où une
+  -- entreprise touche la note d'une autre) : les appels d'offres à lots, pour toutes les entreprises.
+  touchees uuid[];
+  croise boolean := false;
 begin
   if tg_op = 'INSERT' then
-    tout := exists (select 1 from nouveaux n where n.is_active);
+    select array_agg(n.id) into touchees from nouveaux n where n.is_active;
+    croise := touchees is not null;
   elsif tg_op = 'DELETE' then
-    tout := exists (select 1 from anciens o where o.is_active);
+    -- Ses paires partent avec elle (clé étrangère).
+    croise := exists (select 1 from anciens o where o.is_active);
   elsif tg_op = 'UPDATE' then
-    -- Active ou non, ses métiers : toutes les paires (les lots d'un appel d'offres se jugent aussi d'après les métiers des
-    -- autres entreprises actives). Sa zone, ses tailles, les appels d'offres publics : ses seules paires.
-    tout := exists (
+    select array_agg(n.id) into touchees
+    from nouveaux n left join anciens o on o.id = n.id
+    where o.id is null
+       or (o.is_active, o.cfc_codes, o.cantons, o.radius_km, o.base_east, o.base_north, o.project_sizes, o.wants_public_tenders)
+          is distinct from (n.is_active, n.cfc_codes, n.cantons, n.radius_km, n.base_east, n.base_north, n.project_sizes, n.wants_public_tenders);
+    croise := exists (
       select 1 from nouveaux n full join anciens o on o.id = n.id
       where o.id is null or n.id is null
          or (o.is_active, o.cfc_codes) is distinct from (n.is_active, n.cfc_codes));
-    if not tout then
-      select array_agg(n.id) into v
-      from nouveaux n join anciens o on o.id = n.id
-      where (o.cantons, o.radius_km, o.base_east, o.base_north, o.project_sizes, o.wants_public_tenders)
-            is distinct from (n.cantons, n.radius_km, n.base_east, n.base_north, n.project_sizes, n.wants_public_tenders);
-    end if;
   elsif tg_op = 'TRUNCATE' then
-    tout := true;
-  end if;
-  if tout then
     perform public.notes_recalculer(null, null);
-  elsif v is not null then
-    perform public.notes_recalculer(null, v);
+    return null;
+  end if;
+  if touchees is not null then
+    perform public.notes_recalculer(null, touchees);
+  end if;
+  if croise then
+    perform public.notes_recalculer(array(select p.id from public.projects p where p.kind = 'appel_offres' and cardinality(p.lots_cfc) > 0), null);
   end if;
   return null;
 end;
