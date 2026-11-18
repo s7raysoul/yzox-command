@@ -673,6 +673,11 @@ export function EcranDevis({
           if (envoi.relance) return setPanneau("relance");
           demarrer(async () => {
             const r = await auReseau(() => preparerLaRelance(devis.id));
+            // Refusée « après coup » par la base (une course) : sa phrase, et la page se relit, comme les autres refus après coup.
+            if (r.error && r.relire) {
+              montrer(r.error, { duree: 8000 });
+              return router.refresh();
+            }
             // Sans e-mail (ou autre refus) : le refus en clair, et « L'appeler » quand son numéro est connu.
             if (r.error) return setRefusRelance({ texte: r.error, telephone: r.telephone ?? client.telephone.trim() ?? null });
             montrer(r.message ?? "La relance est prête : relisez-la avant de l'envoyer.", { suivre: true });
