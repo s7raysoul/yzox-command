@@ -488,7 +488,15 @@ export default async function ChantierPage({ params, searchParams }: Params) {
         )}
         <LeChantier ligne={ligne} fiche={fiche} noms={court} offre={offre} garde={decisionVue?.decision === "garder"} />
         <NotesParEntreprise ligne={ligne} />
-        <QuiContacter fiche={fiche} offre={offre} client={ligne?.devis ? nomClient(ligne.client) : null} entreprise={choix?.id ?? null} noms={court} garde={decisionVue?.decision === "garder"} />
+        <QuiContacter
+          fiche={fiche}
+          offre={offre}
+          client={ligne?.devis ? nomClient(ligne.client) : null}
+          entreprise={choix?.id ?? null}
+          noms={court}
+          // La recherche de qui contacter a eu lieu dès qu'une entreprise a gardé le chantier, même vu par celle qui l'a écarté.
+          garde={decisionVue?.decision === "garder" || fiche.gardePourUneEntreprise === true}
+        />
         <PourVosEntreprises
           ligne={ligne}
           fiche={fiche}

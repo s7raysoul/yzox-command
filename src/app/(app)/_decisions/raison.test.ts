@@ -125,3 +125,31 @@ test("« Toutes » : les entreprises qui ont déjà décidé se disent sobrement
   assert.equal(deciseesEnClair(partielle), "carrelage : écarté · chauffage : reporté");
   assert.equal(deciseesEnClair({ ...partielle, decisions: [] }), null);
 });
+
+test("« Carnet de commandes plein » : le libellé du panneau et celui de la page, la valeur gardée en base ne change pas", async () => {
+  const { RAISONS_ECART } = await import("@/chantiers/chantiers");
+  const { readFileSync } = await import("node:fs");
+  assert.equal(RAISONS_ECART.carnet_plein, "Carnet de commandes plein");
+  // Le panneau « Écarter » : le même libellé, sur la même valeur carnet_plein (celle que la base accepte).
+  assert.match(readFileSync("src/app/(app)/_decisions/decisions.tsx", "utf8"), /\{ value: "carnet_plein", label: "Carnet de commandes plein" \}/);
+  assert.doesNotMatch(readFileSync("src/chantiers/chantiers.ts", "utf8") + readFileSync("src/app/(app)/_decisions/decisions.tsx", "utf8"), /"Carnet plein"/);
+});
+
+test("qui contacter : un chantier gardé pour une entreprise et écarté pour une autre a déjà eu sa recherche, vu de « Toutes » comme de l'autre", async () => {
+  const { gardePourAuMoinsUne } = await import("./decision-entreprise");
+  // « Toutes » : decisionDuChantier rend « garder » dès qu'une entreprise garde (la phrase dit « Personne à joindre pour l'instant »).
+  const lignes = [
+    { decision: "garder", company_id: "chauffage" },
+    { decision: "ecarter", company_id: "platrerie" },
+  ];
+  assert.equal(gardePourAuMoinsUne(lignes), true);
+  assert.equal(gardePourAuMoinsUne([{ decision: "ecarter" }, { decision: "plus_tard" }]), false, "écarté partout : on n'a pas encore cherché");
+  assert.equal(gardePourAuMoinsUne([]), false);
+  assert.equal(gardePourAuMoinsUne(null), false);
+  // La page : vue de l'entreprise qui a écarté, la phrase ne promet plus « quand vous le garderez ».
+  const { readFileSync } = await import("node:fs");
+  const page = readFileSync("src/app/(app)/(plein-ecran)/chantiers/[id]/page.tsx", "utf8");
+  assert.match(page, /garde=\{decisionVue\?\.decision === "garder" \|\| fiche\.gardePourUneEntreprise === true\}/);
+  const lectures = readFileSync("src/app/(app)/(plein-ecran)/chantiers/[id]/lectures.ts", "utf8");
+  assert.match(lectures, /const gardePourUne = gardePourAuMoinsUne\(data\);/);
+});

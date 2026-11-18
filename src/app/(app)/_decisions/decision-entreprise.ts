@@ -126,3 +126,11 @@ export function deciseesEnClair(ligne: Pick<LigneChantier, "entreprisesChantier"
   });
   return parties.length > 0 ? parties.join(" · ") : null;
 }
+
+/**
+ * Le chantier est-il gardé pour au moins une entreprise ? Alors la recherche de qui contacter a déjà eu lieu (elle se fait au
+ * premier « Garder ») : même vu par une entreprise qui l'a écarté, la page ne promet plus de chercher « quand vous le garderez ».
+ */
+export function gardePourAuMoinsUne(lignes: readonly { decision: string }[] | null | undefined): boolean {
+  return (lignes ?? []).some((l) => l.decision === "garder");
+}

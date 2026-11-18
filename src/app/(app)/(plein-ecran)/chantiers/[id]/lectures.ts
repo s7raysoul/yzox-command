@@ -7,6 +7,7 @@ import { getChoix, getLectureEntreprises } from "@/companies/choix-serveur";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
 import { decisionPour, type LigneTri } from "@/triage/decisions-lues";
+import { gardePourAuMoinsUne } from "@/app/(app)/_decisions/decision-entreprise";
 import { placeIsStale, readPlace, schedulePlaceRefresh } from "@/places/store";
 import { readNearby } from "@/app/(app)/_lieu/lieu-autour";
 
@@ -35,14 +36,16 @@ async function lireDecision(supabase: SupabaseClient<Database>, id: string, entr
   // L'entreprise montrée par la page (?entreprise= d'un lien, sinon le choix de l'appareil) ; non dite : celle de l'appareil.
   const choix = entreprise === undefined ? await getChoix() : entreprise ? { id: entreprise } : null;
   // « Toutes » : la page lit decisions[] de la ligne (decisionDuChantier, revenu compris), plus l'ancien résumé project_triage.
-  if (!choix) return { data: null, error: null };
+  if (!choix) return { data: null, error: null, gardePourUne: false };
   const { data, error } = await supabase
     .from("project_company_triage")
     .select("project_id, company_id, decision, cochees, reason, note, snooze_until, snooze_until_permit, decided_at")
     .eq("project_id", id);
-  if (error) return { data: null, error };
+  if (error) return { data: null, error, gardePourUne: false };
+  // Gardé pour une autre entreprise : la recherche de qui contacter a eu lieu (la page ne la promet plus).
+  const gardePourUne = gardePourAuMoinsUne(data);
   const pour = decisionPour((data ?? []) as LigneTri[], choix.id);
-  if (!pour || pour.decision === "non_retenue") return { data: null, error: null };
+  if (!pour || pour.decision === "non_retenue") return { data: null, error: null, gardePourUne };
   const l = pour.ligne;
   return {
     data: {
@@ -55,6 +58,7 @@ async function lireDecision(supabase: SupabaseClient<Database>, id: string, entr
       company_ids: l.company_id ? [l.company_id] : l.cochees,
     },
     error: null,
+    gardePourUne,
   };
 }
 
@@ -133,6 +137,8 @@ export async function lireFiche(id: string, entreprise?: string | null) {
     devis: await avecEnvois(supabase, quotes.data ?? []),
     notes: notes.data ?? [],
     decision: triage.data,
+    /** Avec une entreprise choisie : le chantier est gardé pour au moins une entreprise (la recherche de qui contacter a eu lieu). */
+    gardePourUneEntreprise: triage.gardePourUne,
     message: contact.data,
     dossier: dossier.data,
     architecte,
