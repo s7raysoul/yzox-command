@@ -47,6 +47,47 @@ begin
 end;
 $$;
 
+-- Des messages communs « [Essai] » sur deux entreprises (E, l'entreprise de l'offre, et F) : un « pret » avec un passage à
+-- compléter, un « a_imprimer » sans trou, un « preparation » (ni prêt, ni à imprimer). Attendu pour chacune :
+-- ready_contacts 2, letters_to_post 1, contacts_ready_clean 1.
+insert into public.companies (id, name, short_name, cfc_codes, cantons, is_active)
+values ('e5b30000-0000-4000-8000-0000000000f1', '[Essai] Messages communs', '[Essai] MC', '{9941}', '{VD}', true);
+insert into public.projects (id, source, source_ref, kind, canton, commune, title, published_on, inquiry_end)
+select ('e5b30000-0000-4000-8000-00000000001' || n)::uuid, 'vd_camac', '[Essai] message commun ' || n, 'enquete', 'VD', 'Essaiville',
+  '[Essai] message commun ' || n, (now() at time zone 'Europe/Zurich')::date, (now() at time zone 'Europe/Zurich')::date + 20
+from generate_series(1, 3) n;
+insert into public.project_contacts (project_id, lead_company_id, company_ids, channel, recipient_name, recipient_email, recipient_address, content, status)
+values
+  ('e5b30000-0000-4000-8000-000000000011', 'e5b30000-0000-4000-8000-0000000000e1', '{e5b30000-0000-4000-8000-0000000000e1,e5b30000-0000-4000-8000-0000000000f1}',
+   'email', '[Essai] Client', 'client@exemple.local', null,
+   '{"email_subject": "[Essai] Votre projet", "email_body": "[Essai] Bonjour [à compléter : nom du maître d''ouvrage], nous avons vu votre projet."}', 'pret'),
+  ('e5b30000-0000-4000-8000-000000000012', 'e5b30000-0000-4000-8000-0000000000e1', '{e5b30000-0000-4000-8000-0000000000e1,e5b30000-0000-4000-8000-0000000000f1}',
+   'courrier', '[Essai] Client', null, 'Rue d''essai 2, 1000 Lausanne', '{"cover_letter": "[Essai] Madame, Monsieur, nous avons vu votre projet."}', 'a_imprimer'),
+  ('e5b30000-0000-4000-8000-000000000013', 'e5b30000-0000-4000-8000-0000000000e1', '{e5b30000-0000-4000-8000-0000000000e1,e5b30000-0000-4000-8000-0000000000f1}',
+   'email', '[Essai] Client', 'client@exemple.local', null, '{"email_subject": "[Essai] Votre projet", "email_body": "[Essai] En rédaction."}', 'preparation');
+
+-- Les attestations de E : une AVS qui expire dans 10 jours, remplacée par une plus récente (dans un an) : ne compte pas ; une
+-- « autre » qui expire dans 10 jours, avec une « autre » plus récente : compte quand même (une « autre » n'en remplace
+-- jamais une autre). Attendu pour E : documents_expiring 1 ; pour F : 0.
+insert into public.company_documents (company_id, doc_type, storage_path, file_name, expires_on)
+values
+  ('e5b30000-0000-4000-8000-0000000000e1', 'avs', '[Essai]/avs-ancienne.pdf', '[Essai] avs ancienne.pdf', (now() at time zone 'Europe/Zurich')::date + 10),
+  ('e5b30000-0000-4000-8000-0000000000e1', 'avs', '[Essai]/avs-recente.pdf', '[Essai] avs récente.pdf', (now() at time zone 'Europe/Zurich')::date + 365),
+  ('e5b30000-0000-4000-8000-0000000000e1', 'autre', '[Essai]/autre-ancienne.pdf', '[Essai] autre ancienne.pdf', (now() at time zone 'Europe/Zurich')::date + 10),
+  ('e5b30000-0000-4000-8000-0000000000e1', 'autre', '[Essai]/autre-recente.pdf', '[Essai] autre récente.pdf', (now() at time zone 'Europe/Zurich')::date + 365);
+
+-- Les valeurs attendues de ces lignes d'essai, pour E et F (chaque clé y est non nulle quelque part et distingue les cas).
+create temp table t_attendu on commit drop as
+  select * from (values
+    ('e5b30000-0000-4000-8000-0000000000e1'::uuid, 'drafts_letters_ready', 1), ('e5b30000-0000-4000-8000-0000000000e1'::uuid, 'drafts_questions_ready', 0),
+    ('e5b30000-0000-4000-8000-0000000000e1'::uuid, 'ready_contacts', 2), ('e5b30000-0000-4000-8000-0000000000e1'::uuid, 'letters_to_post', 1),
+    ('e5b30000-0000-4000-8000-0000000000e1'::uuid, 'contacts_ready_clean', 1), ('e5b30000-0000-4000-8000-0000000000e1'::uuid, 'documents_expiring', 1),
+    ('e5b30000-0000-4000-8000-0000000000f1'::uuid, 'drafts_letters_ready', 0), ('e5b30000-0000-4000-8000-0000000000f1'::uuid, 'drafts_questions_ready', 0),
+    ('e5b30000-0000-4000-8000-0000000000f1'::uuid, 'ready_contacts', 2), ('e5b30000-0000-4000-8000-0000000000f1'::uuid, 'letters_to_post', 1),
+    ('e5b30000-0000-4000-8000-0000000000f1'::uuid, 'contacts_ready_clean', 1), ('e5b30000-0000-4000-8000-0000000000f1'::uuid, 'documents_expiring', 0)
+  ) v (entreprise, cle, valeur);
+grant select on t_attendu to authenticated, service_role;
+
 create temp table t_cles on commit drop as select unnest(array[
   'g_client', 'g_signe', 'g_relu', 'g_suivi', 'g_sans_suite', 'g_part_non_envoyee', 'g_devis_pret', 'g_offre_gardee',
   'g_rappel_devis', 'lettres_a_relancer', 'drafts_letters_ready', 'drafts_questions_ready', 'documents_expiring',
@@ -119,6 +160,10 @@ begin
     assert (select count(*) from jsonb_object_keys(c)) = 18 and c -> 'toutes' = t, format('%s, %s : 18 clés, toutes', p_qui, x.name);
     assert c - 'toutes' = pg_temp.attendu(j, x.id), format('%s, %s : %s au lieu de %s', p_qui, x.name, c - 'toutes', pg_temp.attendu(j, x.id));
     n := n + 1;
+  end loop;
+  -- Les lignes d'essai : chaque clé à sa valeur attendue, pour E et F.
+  for x in select a.entreprise, a.cle, a.valeur, (public.day_counts(j, a.entreprise) ->> a.cle)::int as rendu from t_attendu a loop
+    assert x.rendu = x.valeur, format('%s, essai %s : %s = %s au lieu de %s', p_qui, x.entreprise, x.cle, x.rendu, x.valeur);
   end loop;
   return n;
 end;
