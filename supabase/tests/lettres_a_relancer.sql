@@ -130,10 +130,10 @@ begin
   c := public.day_counts(t, e);
   assert c ? 'lettres_a_relancer' and c -> 'lettres_a_relancer' = 'null'::jsonb, format('portée : %s', c -> 'lettres_a_relancer');
   assert c -> 'toutes' ? 'lettres_a_relancer' and c -> 'toutes' -> 'lettres_a_relancer' = 'null'::jsonb, 'toutes : null';
-  assert (select count(*) from jsonb_object_keys(c)) = 44 and jsonb_typeof(c -> 'followups_to_validate') = 'number'
+  assert (select count(*) from jsonb_object_keys(c)) = 45 and jsonb_typeof(c -> 'followups_to_validate') = 'number'
      and jsonb_typeof(c -> 'companies_active') = 'number', 'les autres clés restent';
-  assert public.day_counts(t) -> 'lettres_a_relancer' = 'null'::jsonb and (select count(*) from jsonb_object_keys(public.day_counts(t))) = 43,
-    'sans entreprise : null, 43 clés';
+  assert public.day_counts(t) -> 'lettres_a_relancer' = 'null'::jsonb and (select count(*) from jsonb_object_keys(public.day_counts(t))) = 44,
+    'sans entreprise : null, 44 clés (20261117550000 : g_rappel_devis)';
 end;
 $$;
 reset role;

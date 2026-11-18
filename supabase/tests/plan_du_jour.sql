@@ -240,7 +240,7 @@ declare
     "triage_due": 1, "triage_reserve": 1, "triage_closing_2d": 1, "triage_reachable": 1, "triage_decided_today": 1,
     "triage_missed_yesterday": 1, "ready_contacts": 2, "letters_to_post": 1, "drafts_sendable": 1, "drafts_blocked": 1,
     "followups_to_validate": 1, "companies_active": 2, "companies_incomplete": 1, "documents_expiring": 2,
-    "g_client": 1, "g_signe": 3, "g_relu": 1, "g_suivi": 4, "g_sans_suite": 1, "g_part_non_envoyee": 1,
+    "g_client": 1, "g_signe": 3, "g_relu": 1, "g_suivi": 4, "g_sans_suite": 1, "g_rappel_devis": 0, "g_part_non_envoyee": 1,
     "g_devis_pret": 0, "g_offre_gardee": 0,
     "done_contacts_sent": 1, "done_quotes_sent": 1, "done_followups_sent": 1,
     "triage_en_liasse": 0, "triage_liasses": 0, "triage_liasse_autre_metier": 0, "triage_liasse_installateur": 0,
