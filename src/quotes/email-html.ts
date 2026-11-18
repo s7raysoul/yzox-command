@@ -6,8 +6,11 @@ import { ACCEPT_LINK_MARKER } from "./email";
 // du lien un encadré avec le montant, la validité et un vrai bouton. Mise en page en tableaux et styles en ligne : seule
 // forme que les messageries affichent partout. La version texte reste envoyée à côté.
 
-/** options : nombre d'options proposées au choix du client (le montant est alors celui sans option). */
-type Card = { url: string; number: string; title: string; gross: number; validUntil: string; options?: number };
+/**
+ * options : nombre d'options proposées au choix du client (le montant est alors celui sans option). title : le chantier tel que
+ * le client le lit (chantierEcrit, QuoteDocument.chantier) ; null sans chantier indiqué (décision du patron du 17.11.2026).
+ */
+type Card = { url: string; number: string; title: string | null; gross: number; validUntil: string; options?: number };
 
 const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 const ACCENT = "#1f4fd8";
@@ -26,8 +29,11 @@ function card({ url, number, title, gross, validUntil, options = 0 }: Card) {
   return [
     '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:4px 0 20px;border:1px solid #dfe3ec;border-radius:10px;background:#f6f8fc">',
     '<tr><td style="padding:20px 20px 22px">',
-    `<p style="margin:0;color:#5b6474;font-size:13px">Devis n° ${escapeHtml(number)}</p>`,
-    `<p style="margin:2px 0 0;color:#1f2937;font-size:15px;font-weight:600">${escapeHtml(title)}</p>`,
+    // Sans chantier indiqué, le titre en gras est « Devis n° … », comme l'objet : jamais le client redit comme chantier ; la
+    // petite ligne du numéro, qui le redirait, disparaît.
+    title
+      ? `<p style="margin:0;color:#5b6474;font-size:13px">Devis n° ${escapeHtml(number)}</p><p style="margin:2px 0 0;color:#1f2937;font-size:15px;font-weight:600">${escapeHtml(title)}</p>`
+      : `<p style="margin:0;color:#1f2937;font-size:15px;font-weight:600">Devis n° ${escapeHtml(number)}</p>`,
     `<p style="margin:12px 0 0;color:#111827;font-size:24px;font-weight:700;line-height:1.2">CHF ${escapeHtml(formatAmount(gross))} <span style="font-size:14px;font-weight:600;color:#5b6474">${options > 0 ? "TTC sans option" : "TTC"}</span></p>`,
     optionsLine,
     `<p style="margin:4px 0 18px;color:#5b6474;font-size:13px">${escapeHtml(validUntil)}</p>`,

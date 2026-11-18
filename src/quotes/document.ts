@@ -104,7 +104,16 @@ export function quoteDocument(company: CompanyFields, quote: QuoteFields, logo: 
   };
 }
 
-/** Nom du fichier téléchargé : « Devis 2026-001 - Entreprise - Chantier.ext », sans caractères interdits. */
-export function quoteFileName(number: string, companyName: string, title: string, extension: "pdf" | "xlsx") {
-  return `Devis ${number} - ${companyName} - ${title.slice(0, 60)}.${extension}`.replace(/[\\/:*?"<>|\r\n]/g, "-");
+/**
+ * Nom du fichier téléchargé : « Devis 2026-001 - Entreprise - Chantier.ext », sans caractères interdits. chantier : celui que
+ * le client lit (QuoteDocument.chantier) ; null sans chantier indiqué : « Devis 2026-001 - Entreprise.ext », jamais le client
+ * redit comme chantier (décision du patron du 17.11.2026).
+ */
+export function quoteFileName(number: string, companyName: string, chantier: string | null, extension: "pdf" | "xlsx") {
+  return `Devis ${number} - ${companyName}${chantier ? ` - ${chantier.slice(0, 60)}` : ""}.${extension}`.replace(/[\\/:*?"<>|\r\n]/g, "-");
+}
+
+/** La propriété « Titre » du PDF : « Devis 2026-001 - Chantier », ou « Devis 2026-001 » sans chantier indiqué (la même règle). */
+export function titreDuPdf(number: string, chantier: string | null) {
+  return chantier ? `Devis ${number} - ${chantier}` : `Devis ${number}`;
 }

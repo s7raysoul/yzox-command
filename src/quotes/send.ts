@@ -294,7 +294,8 @@ export async function sendQuote(
   const html = quoteEmailHtml(body, {
     url,
     number: doc.number,
-    title: doc.title,
+    // Le chantier tel que le client le lit : sans chantier indiqué, « Devis n° … » (jamais le client redit comme chantier).
+    title: doc.chantier,
     gross: doc.totals.gross,
     validUntil: doc.validUntil,
     companyName: doc.companyName,
