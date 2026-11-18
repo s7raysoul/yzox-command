@@ -456,19 +456,33 @@ declare
 begin
   perform pg_temp.releve('10');
   got := pg_temp.ecarts('9', '10');
-  assert got = '{"toutes": {"g_suivi": 1}, "E": {"g_suivi": 1}, "F": {"g_suivi": 1}, "MS": {}}'::jsonb, format('n° 10 : écarts %s', got);
-  assert (select count(*) from public.day_gestures(t, 'e5a35000-0000-4000-8000-000000000001') g
-          where g.id = 'e5a35000-0000-4000-8000-000000000310' and g.kind = 'suivi' and g.ref = 'envoi') = 1, 'n° 10 : une ligne suivi pour E';
-  assert (select count(*) from public.day_gestures(t, 'e5a35000-0000-4000-8000-000000000002') g
-          where g.id = 'e5a35000-0000-4000-8000-000000000310' and g.kind = 'suivi' and g.ref = 'envoi') = 1, 'n° 10 : une ligne suivi pour F';
-  assert (select count(*) from public.day_gestures(t) g where g.id = 'e5a35000-0000-4000-8000-000000000310') = 1, 'n° 10 : une seule ligne pour toutes';
-  assert (select g.company_ids = '{e5a35000-0000-4000-8000-000000000001,e5a35000-0000-4000-8000-000000000002}'
-            and g.company_id = 'e5a35000-0000-4000-8000-000000000002' and g.due_on = t - 1
-          from public.day_gestures(t) g where g.id = 'e5a35000-0000-4000-8000-000000000310'), 'n° 10 : company_ids = {E, F}, entreprise signataire F';
-  assert not exists (select 1 from public.day_gestures(t, 'c51ac66c-0f8a-44ec-8bf7-7813f5e5d631') g where g.id = 'e5a35000-0000-4000-8000-000000000310'),
-    'n° 10 : absente pour MS';
+  -- 20261117550000 : plus de « suivi » pour une lettre (un sujet, un seul compte) : la relance de l'envoi commun est dans la
+  -- famille « à relancer », chez la lettre signataire (F) et dans « toutes » (day_counts.lettres_a_relancer, plus bas avec
+  -- une session : ce relevé sans session n'en compte rien).
+  assert got = '{"toutes": {}, "E": {}, "F": {}, "MS": {}}'::jsonb, format('n° 10 : écarts %s', got);
+  assert not exists (select 1 from public.day_gestures(t) g where g.id = 'e5a35000-0000-4000-8000-000000000310'), 'n° 10 : plus de suivi';
 end;
 $$;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"e5a35000-0000-4000-8000-00000000a001","role":"authenticated"}', true) \g /dev/null
+do $$
+declare
+  t date := (now() at time zone 'Europe/Zurich')::date;
+begin
+  assert exists (select 1 from public.lettres_et_offres(array['e5a35000-0000-4000-8000-000000000002'::uuid]) l
+                 where l.draft_id = 'e5a35000-0000-4000-8000-000000000310' and l.famille = 'a_relancer'), 'n° 10 : « à relancer » chez F';
+  assert exists (select 1 from public.lettres_et_offres(null) l where l.draft_id = 'e5a35000-0000-4000-8000-000000000310' and l.famille = 'a_relancer'),
+    'n° 10 : « à relancer » dans toutes';
+  assert not exists (select 1 from public.lettres_et_offres(array['e5a35000-0000-4000-8000-000000000001'::uuid]) l
+                     where l.draft_id = 'e5a35000-0000-4000-8000-000000000310'), 'n° 10 : pas chez E (la lettre est celle de F)';
+  assert (public.day_counts(t, 'e5a35000-0000-4000-8000-000000000002') ->> 'lettres_a_relancer')::int
+       = (select count(*) from public.lettres_et_offres(array['e5a35000-0000-4000-8000-000000000002'::uuid]) l where l.famille = 'a_relancer'),
+    'n° 10 : day_counts de F = sa famille';
+end;
+$$;
+reset role;
+-- La suite relève sans session, comme avant ce bloc.
+select set_config('request.jwt.claims', '', true) \g /dev/null
 
 -- =====================================================================================================================
 -- 11. Relances : de cet envoi (E, F et toutes), puis d'un devis de E (E seule).
@@ -717,7 +731,9 @@ begin
   assert (inactif ->> 'drafts_blocked')::int = 1 and (inactif ->> 'documents_expiring')::int = 1 and (inactif ->> 'followups_to_validate')::int = 2
      -- 20261117440000 : « Signé » de E = 2 (son devis et son envoi gagné du n° 13, que le devis de F ne masque plus) : le nombre
      -- de ses gains du mois (won_month, 2).
-     and (inactif ->> 'g_signe')::int = 2 and (inactif ->> 'g_suivi')::int = 1 and (inactif ->> 'contacts_ready_clean')::int = 1,
+     -- 20261117550000 : g_suivi = 0, la relance de l'envoi commun (n° 10) n'est plus un « suivi » : elle est dans « à relancer »
+     -- chez sa lettre signataire, F.
+     and (inactif ->> 'g_signe')::int = 2 and (inactif ->> 'g_suivi')::int = 0 and (inactif ->> 'contacts_ready_clean')::int = 1,
     format('n° 18 : inactive, brouillons, devis, documents, relances et messages communs gardés : %s', inactif - 'toutes');
   assert public.day_stakes(t, 'e5a35000-0000-4000-8000-000000000001') = enjeux, 'n° 18 : inactive, enjeux gardés';
   update public.companies set is_active = true where id = 'e5a35000-0000-4000-8000-000000000001';

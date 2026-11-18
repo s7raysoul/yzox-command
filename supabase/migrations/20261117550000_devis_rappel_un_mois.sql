@@ -4,9 +4,9 @@
 -- 1. L'écart d'une relance, daté et attribué. follow_ups.updated_at ne suffit pas : il bouge à chaque écriture de la ligne
 --    (reprise par la tâche du matin, renvoi, n'importe quelle colonne) et ne dit pas qui a écarté. Deux colonnes :
 --    ecartee_le (le moment de l'écart) et ecartee_par ('patron' ou 'office'), tenues par le déclencheur
---    follow_ups_trace_ecart : une relance qui passe à « ignore » prend l'heure et 'patron', sauf si l'écriture dit elle-même
---    'office' ; une relance qui quitte « ignore » les perd. follow_ups_suivi_termine (l'écart d'office après un envoi raté,
---    suivi terminé ou chantier écarté) dit 'office'. Les lignes déjà écartées : ecartee_le = updated_at (la meilleure date
+--    follow_ups_trace_ecart : une relance qui passe à « ignore » prend l'heure, et 'patron' seulement si l'écart vient de
+--    relance_ecarter (ci-dessous) ; toute autre écriture est un écart d'office. Une relance qui quitte « ignore » les perd.
+--    follow_ups_suivi_termine (l'écart d'office après un envoi raté, suivi terminé ou chantier écarté) dit 'office'. Les lignes déjà écartées : ecartee_le = updated_at (la meilleure date
 --    connue), 'office' pour une lettre au message d'échec (le seul écart d'office reconnaissable), 'patron' sinon. (Aucune
 --    relance en production le 18.11.2026.) Les lettres : « Pas de date de relance » se tait pour un écart du patron seulement
 --    (ecartee_par, à la place du message d'échec de 20261117540000).
@@ -22,6 +22,21 @@
 --    ou une relance proposée le refont suivre comme les autres. devis_laisser(p_devis, p_entreprise) et son « Annuler »,
 --    devis_annuler_laisser(p_devis, p_entreprise, p_laisse_le) : l'équipe seule, refus lisibles (public.refuser), avec les
 --    droits du propriétaire (l'équipe n'écrit pas elle-même ces colonnes).
+--
+-- 5. « Ne pas relancer » en une seule fois (décision du patron, 18.11.2026) : relance_ecarter(p_relance, p_entreprise) écarte
+--    la relance (seulement si elle est encore à valider), efface toujours la date de relance de sa lettre, de son offre ou de
+--    son devis (arrivée ou à venir ; un devis signé, gagné ou perdu, une lettre gagnée ou perdue : la date n'est pas touchée),
+--    date et signe l'écart « par le patron », dans une seule transaction : la tâche du matin ne lit jamais un état à moitié
+--    fait. Toute date présente ensuite a été posée après l'écart. Le déclencheur follow_ups_reprise_garde refuse qu'une
+--    relance écartée par le patron revienne (à valider, partie) tant que sa lettre, son offre ou son devis n'a pas de date de
+--    relance : la tâche du matin, qui lit le devis puis ses relances en deux fois, ne reprend jamais un non du patron sur une
+--    date d'avant. Pas d'« Annuler » : l'écran n'en a pas.
+--
+-- 4. Un sujet, un seul compte (demande du développeur, 18.11.2026 : une lettre à date arrivée comptait deux fois, en « suivi »
+--    de day_gestures et dans « Relancez N lettres et offres ») : day_gestures ne rend plus de « suivi » pour une lettre ou une
+--    offre (ref 'envoi') ; g_suivi ne compte que les devis, les clés ne changent pas. La famille « à relancer » dit ces lettres.
+--    Et une « offre gardée » (offre_gardee) ne sort plus pour un chantier dont l'offre est déposée (« Signé », ou « à
+--    relancer » le jour venu) : elle le comptait une seconde fois.
 --
 -- Défaire : docs/defaire/20261117550000_devis_rappel_un_mois.sql (les colonnes partent : les « laisser » posés sont perdus).
 
@@ -46,14 +61,13 @@ language plpgsql
 set search_path = ''
 as $$
 begin
-  -- Après follow_ups_suivi_termine (ordre des noms) : il a pu écarter la relance d'office.
+  -- Après follow_ups_suivi_termine (ordre des noms) : il a pu écarter la relance d'office. « Par le patron » seulement pour
+  -- l'écart fait par relance_ecarter (« Ne pas relancer », qui le dit pour sa transaction) ; toute autre écriture qui écarte
+  -- une relance (le code, un déclencheur) est un écart d'office.
   if new.status = 'ignore' then
     if tg_op = 'INSERT' or old.status is distinct from 'ignore' then
       new.ecartee_le := now();
-      new.ecartee_par := case
-        when tg_op = 'INSERT' and new.ecartee_par is not null then new.ecartee_par
-        when tg_op = 'UPDATE' and new.ecartee_par is distinct from old.ecartee_par and new.ecartee_par is not null then new.ecartee_par
-        else 'patron' end;
+      new.ecartee_par := case when coalesce(current_setting('erigo.ecart_patron', true), '') = 'on' then 'patron' else 'office' end;
     end if;
   else
     new.ecartee_le := null;
@@ -65,6 +79,98 @@ $$;
 revoke all on function public.follow_ups_trace_ecart() from public, anon, authenticated, service_role;
 create trigger follow_ups_trace_ecart before insert or update of status on public.follow_ups
   for each row execute function public.follow_ups_trace_ecart();
+
+-- 5. « Ne pas relancer » en une seule fois.
+create function public.relance_ecarter(p_relance uuid, p_entreprise uuid)
+returns jsonb
+language plpgsql
+set search_path = ''
+as $$
+declare
+  f record;
+  v_entreprise uuid;
+  v_date date;
+  v_garde boolean := false;
+  v_le timestamptz;
+begin
+  if not coalesce((select public.is_team_member()), false) then
+    raise exception 'relance_ecarter : réservé à l''équipe' using errcode = '42501';
+  end if;
+  -- La relance d'abord (une réservation d'envoi en cours fait attendre), puis sa lettre ou son devis.
+  select r.id, r.status, r.draft_id, r.quote_id into f from public.follow_ups r where r.id = p_relance for update;
+  if not found then
+    perform public.refuser('P0002', 'Relance introuvable.', 404);
+  end if;
+  v_entreprise := coalesce((select d.company_id from public.offer_drafts d where d.id = f.draft_id),
+                           (select q.company_id from public.quotes q where q.id = f.quote_id));
+  if v_entreprise is distinct from p_entreprise then
+    perform public.refuser('P0002', 'Relance introuvable.', 404);
+  end if;
+  if f.status = 'envoye' then
+    perform public.refuser('55000', 'Cette relance vient de partir : elle ne s''écarte plus.', 409);
+  end if;
+  if f.status = 'ignore' then
+    perform public.refuser('55000', 'Cette relance a été écartée : rechargez la page.', 409);
+  end if;
+  if f.status is distinct from 'a_valider' then
+    perform public.refuser('55000', 'La relance a changé entre-temps : rechargez la page.', 409);
+  end if;
+
+  -- L'écart, signé « par le patron » (follow_ups_trace_ecart), pour cette seule écriture.
+  perform set_config('erigo.ecart_patron', 'on', true);
+  update public.follow_ups r set status = 'ignore' where r.id = p_relance returning r.ecartee_le into v_le;
+  perform set_config('erigo.ecart_patron', 'off', true);
+
+  -- La date de relance, toujours effacée : le patron vient de dire non. Jamais sur un suivi terminé (gagné, perdu, signé).
+  if f.draft_id is not null then
+    select d.next_action_on, d.outcome is null or d.outcome not in ('gagne', 'perdu') into v_date, v_garde
+    from public.offer_drafts d where d.id = f.draft_id for update;
+    if v_garde and v_date is not null then
+      update public.offer_drafts d set next_action_on = null where d.id = f.draft_id;
+    end if;
+  else
+    select q.next_action_on,
+      (q.outcome is null or q.outcome not in ('gagne', 'perdu')) and q.signed_on_paper_on is null
+        and not (q.accepted_at is not null and q.accepted_version is not distinct from q.sent_version)
+    into v_date, v_garde
+    from public.quotes q where q.id = f.quote_id for update;
+    if v_garde and v_date is not null then
+      update public.quotes q set next_action_on = null where q.id = f.quote_id;
+    end if;
+  end if;
+  return jsonb_build_object('relance', p_relance, 'ecartee_le', v_le,
+    'date_effacee', case when v_garde then v_date end);
+end;
+$$;
+revoke all on function public.relance_ecarter(uuid, uuid) from public, anon, service_role;
+grant execute on function public.relance_ecarter(uuid, uuid) to authenticated;
+
+-- Une relance écartée par le patron ne revient (à valider, partie) que si une date de relance a été posée depuis : l'écart
+-- efface la date, une date présente est donc d'après l'écart.
+create function public.follow_ups_reprise_garde()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_date date;
+begin
+  if old.status = 'ignore' and new.status is distinct from 'ignore' and old.ecartee_par = 'patron' then
+    if new.draft_id is not null then
+      select d.next_action_on into v_date from public.offer_drafts d where d.id = new.draft_id for share;
+    else
+      select q.next_action_on into v_date from public.quotes q where q.id = new.quote_id for share;
+    end if;
+    if v_date is null then
+      perform public.refuser('55000', 'Cette relance a été écartée : rechargez la page.', 409);
+    end if;
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.follow_ups_reprise_garde() from public, anon, authenticated, service_role;
+create trigger follow_ups_reprise_garde before update of status on public.follow_ups
+  for each row execute function public.follow_ups_reprise_garde();
 
 -- 3. « Le laisser ».
 alter table public.quotes
@@ -232,7 +338,8 @@ AS $function$
       coalesce(pc.company_ids, array[d.company_id]) as company_ids,
       case
         when d.outcome = 'gagne' and d.works_start_on is null and d.outcome_updated_at >= now() - interval '60 days' then 'signe'
-        when d.status = 'envoye' and (d.outcome is null or d.outcome not in ('gagne', 'perdu')) and d.next_action_on <= p_today then 'suivi'
+        -- 20261117550000 : plus de « suivi » pour une lettre ou une offre : la famille « à relancer » de lettres_et_offres
+        -- (lettres_a_suivre, comptée par day_counts.lettres_a_relancer) la dit ; g_suivi ne compte que les devis.
       end as kind
     from public.offer_drafts d
     left join public.project_contacts pc on pc.id = d.contact_id
@@ -263,6 +370,11 @@ AS $function$
       and not exists (select 1 from public.offer_drafts d where d.project_id = t.project_id and d.status = 'envoye')
       and not exists (select 1 from public.quotes q where q.project_id = t.project_id and q.sent_at is not null)
       and not exists (select 1 from ready r where r.project_id = t.project_id)
+      -- 20261117550000 : un sujet, un seul compte. Une offre déposée dit déjà ce chantier (« Signé » si gagnée ; sinon « à
+      -- relancer » le jour venu, et la liste des chantiers à l'étape « devis ») : plus d'« offre gardée » en plus. (Une offre
+      -- seulement commencée garde son « offre gardée » : « Offres à préparer » ne la montre pas toujours, par exemple quand le
+      -- brouillon est celui d'une entreprise qui n'a pas gardé le chantier.)
+      and not exists (select 1 from public.offer_drafts d where d.project_id = t.project_id and d.kind = 'offre' and d.depose_le is not null)
   ),
   lignes as (
     select
