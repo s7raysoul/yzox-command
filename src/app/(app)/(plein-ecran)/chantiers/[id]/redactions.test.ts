@@ -36,7 +36,13 @@ test("dernier passage : un seul mot pour la rédaction en file ou en cours, « s
   const lire = (p: string) => readFileSync(p, "utf8");
   const page = lire("src/app/(app)/(plein-ecran)/chantiers/[id]/page.tsx");
   // L'en-tête suit le bouton du bas (les tâches lues par la page), jamais « lettre à préparer » pendant la rédaction.
-  assert.match(page, /actionVue\?\.sorte === "redaction"\s*\? `Gardé\$\{nomsLigne \? ` pour \$\{nomsLigne\}` : ""\}, \$\{offre \? "l'offre" : "la lettre"\} se rédige`/);
+  // Le mot même du bouton (relecture : pendant une réécriture, le bouton dit « La lettre se réécrit… », l'en-tête aussi).
+  assert.match(page, /actionVue\?\.sorte === "redaction"\s*\? `Gardé\$\{nomsLigne \? ` pour \$\{nomsLigne\}` : ""\}, \$\{motDuBouton\(actionVue\.libelle\)\}`/);
+  assert.ok(page.indexOf("const phraseLettre = enReecriture") > 0, "la réécriture d'une lettre garde sa phrase, avant la règle commune");
+  const motDuBouton = (libelle: string) => `${libelle.charAt(0).toLowerCase()}${libelle.slice(1)}`.replace(/…$/, "");
+  assert.match(page, /return `\$\{libelle\.charAt\(0\)\.toLowerCase\(\)\}\$\{libelle\.slice\(1\)\}`\.replace\(\/…\$\/, ""\);/);
+  assert.equal(motDuBouton("La lettre se réécrit…"), "la lettre se réécrit");
+  assert.equal(motDuBouton("L'offre se rédige…"), "l'offre se rédige");
   assert.match(lire("src/app/(app)/(plein-ecran)/chantiers/[id]/la-lettre.tsx"), /Elle se rédige…/);
   assert.match(lire("src/chantiers/chantiers.ts"), /return neutre\(`\$\{offre \? "L'offre" : "La lettre"\} se rédige`\);/);
   for (const p of [

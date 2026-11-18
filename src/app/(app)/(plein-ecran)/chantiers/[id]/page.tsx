@@ -150,6 +150,11 @@ function rawValue(raw: unknown, path: string): string | null {
 /** Une rédaction en file ou en cours : un seul mot partout, « se rédige » (« à préparer » ne se dit que s'il faut un geste). */
 const SE_REDIGE = "Se rédige";
 
+/** Le mot du bouton du bas dans l'en-tête : « La lettre se réécrit… » → « la lettre se réécrit ». */
+function motDuBouton(libelle: string): string {
+  return `${libelle.charAt(0).toLowerCase()}${libelle.slice(1)}`.replace(/…$/, "");
+}
+
 function etatLettre(status: string, manque: string | null, connue: boolean, canal: string | null = null): string {
   if (manque) return manque.replace(/^Il manque /, "À compléter : il manque ");
   // Par la poste : « Mettre au courrier à poster » se fait sur la page de la lettre ; dans le courrier : « à poster » ; partie :
@@ -410,10 +415,11 @@ export default async function ChantierPage({ params, searchParams }: Params) {
       ? appelAFaire.outcome === "pas_joint"
         ? `Gardé${nomsLigne ? ` pour ${nomsLigne}` : ""}, appel manqué${appelAFaire.next_action_on ? `, à rappeler le ${jourLongPastille(appelAFaire.next_action_on)}` : ""}`
         : `Gardé${nomsLigne ? ` pour ${nomsLigne}` : ""}, appel à préparer`
-      : // La rédaction en file ou en cours (les tâches lues ici, comme le bouton du bas) : elle se rédige. La base ne lit pas les
-        // tâches et dirait encore « lettre à préparer » (aucune lettre n'existe avant la fin de la rédaction).
+      : // La rédaction en file ou en cours (les tâches lues ici, comme le bouton du bas) : l'en-tête reprend le mot du bouton
+        // (« La lettre se rédige… », « La lettre se réécrit… ») ; jamais un autre. La base ne lit pas les tâches et dirait encore
+        // « lettre à préparer » (aucune lettre n'existe avant la fin de la rédaction).
         actionVue?.sorte === "redaction"
-        ? `Gardé${nomsLigne ? ` pour ${nomsLigne}` : ""}, ${offre ? "l'offre" : "la lettre"} se rédige`
+        ? `Gardé${nomsLigne ? ` pour ${nomsLigne}` : ""}, ${motDuBouton(actionVue.libelle)}`
         : null;
   const pourquoiLa = sansDecision ? `${ligne?.sorte === "appel_offres" ? "Offre préparée" : "Lettre préparée"} automatiquement${nomsLigne ? ` pour ${nomsLigne}` : ""}, pas encore décidé` : null;
   const delai = ligne ? delaiEnClair(ligne, jour) : null;
