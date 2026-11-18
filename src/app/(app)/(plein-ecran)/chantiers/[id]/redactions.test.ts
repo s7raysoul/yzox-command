@@ -22,6 +22,15 @@ test("relectures : arrêtées après 20 minutes, avec une dernière juste après
   assert.ok(plan.length < 45, `${plan.length} relectures, pas 240`);
 });
 
+test("dernier passage : la raison d'une rédaction qui n'a pas abouti se lit dans la barre, au-dessus de « Réessayer la lettre »", async () => {
+  const { readFileSync } = await import("node:fs");
+  const barre = readFileSync("src/app/(app)/(plein-ecran)/chantiers/[id]/barre.tsx", "utf8");
+  const preparer = barre.split("function BarrePreparer(")[1].split("\nfunction ")[0];
+  // Dans le bouton principal de la barre (fixée en bas), jamais posée dans la page avant elle.
+  assert.match(preparer, /principal=\{\s*message \? \(\s*<div className="flex flex-col gap-2">\s*<p role="alert"/);
+  assert.doesNotMatch(preparer, /mx-4 mb-2/);
+});
+
 test("étape 8 : une réécriture au « Garder » en cours se reconnaît (payload.reecrire)", () => {
   const r = (companyId: string, status: string, reecrire: boolean) => ({ ...t(companyId, status, 1), payload: { projectId: "p1", companyId, reecrire } });
   const e = etatRedactions([r("a", "running", true), r("b", "queued", false), r("c", "done", true)], MAINTENANT);

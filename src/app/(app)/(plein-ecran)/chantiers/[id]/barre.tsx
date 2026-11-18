@@ -169,22 +169,29 @@ function BarrePreparer({
   const router = useRouter();
   const { run, running, error } = useJob(() => router.push(action.href));
   const message = error ?? (running ? null : avis);
+  const bouton = (
+    <Bouton large icone={Sparkles} enCours={running} aria-label={`${action.libelle} pour ${lieu}`} onClick={() => run(() => startDraft(projectId, action.companyId))}>
+      {running ? `${action.libelle.includes("offre") ? "L'offre se rédige" : "La lettre se rédige"}… environ une minute` : action.libelle}
+    </Bouton>
+  );
+  // La raison (« La rédaction de la lettre n'a pas abouti… ») se lit dans la barre, juste au-dessus du bouton : posée dans la
+  // page, elle tombait tout en bas d'une page longue, et « Réessayer la lettre » s'affichait seul en arrivant.
   return (
-    <>
-      {message && (
-        <p role="alert" className="mx-4 mb-2 text-second font-semibold text-erreur">
-          {message}
-        </p>
-      )}
-      <BarreActions className={COLONNE}
-        secondaires={secondaires}
-        principal={
-          <Bouton large icone={Sparkles} enCours={running} aria-label={`${action.libelle} pour ${lieu}`} onClick={() => run(() => startDraft(projectId, action.companyId))}>
-            {running ? `${action.libelle.includes("offre") ? "L'offre se rédige" : "La lettre se rédige"}… environ une minute` : action.libelle}
-          </Bouton>
-        }
-      />
-    </>
+    <BarreActions className={COLONNE}
+      secondaires={secondaires}
+      principal={
+        message ? (
+          <div className="flex flex-col gap-2">
+            <p role="alert" className="text-second font-semibold text-erreur">
+              {message}
+            </p>
+            {bouton}
+          </div>
+        ) : (
+          bouton
+        )
+      }
+    />
   );
 }
 
