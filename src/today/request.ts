@@ -33,15 +33,18 @@ export const getAccueil = cache(async (): Promise<LecturesAccueil> => {
 
 /**
  * Décomptes du choix de l'appareil. Sur l'écran Aujourd'hui, ils viennent de la lecture de l'accueil (qui rend day_counts
- * pour le jour et l'entreprise de l'écran) : pas de seconde lecture. Ailleurs (ou si l'accueil ne les a pas rendus : repli,
- * échec) : day_counts part sur le cookie brut (sans attendre la lecture des entreprises), en même temps que getChoix() ; si
- * le choix validé diffère (cookie abîmé, entreprise inactive, moins de 2 actives), la réponse porte déjà « toutes » (égal à
- * day_counts sans entreprise) : aucun aller-retour de plus.
+ * pour le jour et l'entreprise de l'écran) : pas de seconde lecture. Si cette lecture a échoué, rien n'est relu derrière une
+ * base qui ne répond pas : les décomptes manquent (lève ; la pastille d'avant reste). Ailleurs, ou dans le repli sur les
+ * lectures d'avant (la base ne connaît pas la fonction accueil) : day_counts part sur le cookie brut (sans attendre la
+ * lecture des entreprises), en même temps que getChoix() ; si le choix validé diffère (cookie abîmé, entreprise inactive,
+ * moins de 2 actives), la réponse porte déjà « toutes » (égal à day_counts sans entreprise) : aucun aller-retour de plus.
  */
 export const getDayCounts = cache(async (): Promise<DayCounts> => {
   if (await surLAccueil()) {
-    const [duJour, choix] = await Promise.all([getAccueil().then((lectures) => lectures.duJour), getChoix()]);
+    const lectures = await getAccueil();
+    const [duJour, repli, choix] = await Promise.all([lectures.duJour, lectures.repli, getChoix()]);
     if (duJour) return dayCountsDe(duJour.dayCounts, choix?.id ?? null);
+    if (!repli) throw new Error("Décomptes du jour : la lecture de l'accueil a échoué.");
   }
   const [{ supabase }, brut] = await Promise.all([requireUser(), getEntrepriseAppareil()]);
   const [counts, choix] = await Promise.all([computeDayCounts(supabase, new Date(), brut), getChoix()]);
@@ -57,8 +60,10 @@ export const getPastille = cache(async () => {
   const { supabase, user } = await requireUser();
   // Le cache n'est rempli et servi que pour un membre de l'équipe (un profil, comme is_team_member() dans la base).
   const membre = Boolean(await getProfile(supabase, user.id));
-  // En dernier dans la file des lectures lourdes : la pastille n'est sur aucun écran, elle ne passe devant aucune lecture de la page.
-  const [counts, nombres] = await enDernier(() => Promise.all([getDayCounts(), lireNombresDeLaPastilleEnCache(supabase, { membre })]));
+  // En dernier dans la file des lectures lourdes : la pastille n'est sur aucun écran, elle ne passe devant aucune lecture de la
+  // page. Les décomptes d'abord : s'ils manquent (l'accueil a échoué), les nombres des avis ne sont pas lus non plus.
+  const counts = await enDernier(() => getDayCounts());
+  const nombres = await enDernier(() => lireNombresDeLaPastilleEnCache(supabase, { membre }));
   return pastilleDuJour(counts.toutes ?? counts, nombres);
 });
 
