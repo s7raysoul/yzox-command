@@ -11,7 +11,7 @@
 //
 // Les tâches de fond (executeJob, src/jobs/run.ts) lisent « en dernier » : dans le serveur de Next (en local, où elles y
 // tournent), un écran passe devant elles ; dans leur propre processus (Netlify), rien d'autre n'attend et cela ne change que
-// le court instant d'ATTENTE_EN_DERNIER_MS. Les plafonds restent les mêmes pour la clé de service : PLACE_MAX_MS, parce que
+// le court instant d'ATTENTE_EN_DERNIER_MS (dont le minuteur retient le processus en vie : voir plus bas). Les plafonds restent les mêmes pour la clé de service : PLACE_MAX_MS, parce que
 // la base la coupe aussi à 8 secondes (mesuré le 19.11.2026) ; ATTENTE_EN_DERNIER_MAX_MS, parce qu'il ne joue que là où un
 // écran partage le processus (en local), et qu'un plafond plus long n'y ferait que ralentir la tâche sans gain en ligne.
 //
@@ -101,8 +101,8 @@ export function creerFile({
             apresEnDernier = true;
             suivante();
           }, attenteEnDernierMs);
-          // Le minuteur ne retient pas le serveur en vie.
-          (reveil as { unref?: () => void }).unref?.();
+          // Ce minuteur n'existe que tant qu'une lecture attend : il doit retenir le processus en vie (pas de `unref`). Dans une
+          // tâche de fond de Netlify rien d'autre ne le retient, et Node sortirait en laissant la lecture jamais faite.
         }
         return;
       }

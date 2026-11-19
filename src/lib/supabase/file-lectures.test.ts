@@ -1,3 +1,6 @@
+import { spawnSync } from "node:child_process";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { creerFile, enDernier, estUnAppelDeFonction, fetchParLaFile, fileDuServeur, FONCTIONS_QUI_LISENT, LECTURES_LOURDES_A_LA_FOIS, nomDeLaFonction, RANG, rangDeLAppel } from "./file-lectures";
@@ -506,4 +509,20 @@ test("famine : même en retard, une lecture « en dernier » passe après un ges
   premiere.reussir("fin");
   await Promise.all([enCours, ...rendus]);
   assert.deepEqual(parties, ["garder", "pastille", "lettres"]);
+});
+
+test("dans un processus qui n'a rien d'autre à faire (une tâche de fond de Netlify), une lecture « en dernier » se fait quand même", () => {
+  // La file fait attendre une lecture « en dernier » derrière un minuteur. Détaché du processus (`unref`), ce minuteur laissait
+  // Node conclure que tout était fini : le processus sortait, code 0, la lecture jamais faite. Dans le serveur de Next le port
+  // d'écoute le cachait ; dans une tâche de fond rien ne retient le processus (relecture du 19.11.2026 : l'alerte du matin et
+  // le contrôle des notes ne seraient pas partis). L'essai lance donc un vrai processus à part, sans rien d'autre en cours.
+  const fichier = pathToFileURL(join(process.cwd(), "src", "lib", "supabase", "file-lectures.ts")).href;
+  const code = `
+    const { creerFile, enDernier, fetchParLaFile } = await import(${JSON.stringify(fichier)});
+    const lire = fetchParLaFile(creerFile(), async () => new Response("{}"));
+    enDernier(() => lire("http://base.invalid/rest/v1/rpc/day_counts", { method: "POST" })).then(() => console.log("lecture faite"));
+  `;
+  const r = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", code], { cwd: process.cwd(), encoding: "utf8", timeout: 20_000 });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout.trim(), "lecture faite", "le processus est sorti avant la lecture");
 });
