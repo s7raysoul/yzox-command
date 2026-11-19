@@ -33,8 +33,11 @@ begin
   end loop;
   assert (select proconfig @> array['plan_cache_mode=force_custom_plan'] from pg_proc
           where oid = to_regprocedure('public.chantiers_rail_partiel(uuid[], uuid[], uuid, boolean, timestamptz)')), 'le rail garde son plan sur mesure';
+  -- 20261119100000 : le calcul du rail est dans chantiers_rail_choix, que chantiers_rail_partiel lit.
   assert (select prosrc like '%collate "C"%' from pg_proc
-          where oid = to_regprocedure('public.chantiers_rail_partiel(uuid[], uuid[], uuid, boolean, timestamptz)')), 'le rail est la version 20261118210000';
+          where oid = coalesce(to_regprocedure('public.chantiers_rail_choix(boolean, uuid[], uuid[], uuid[], uuid, boolean, timestamptz)'),
+                               to_regprocedure('public.chantiers_rail_partiel(uuid[], uuid[], uuid, boolean, timestamptz)'))),
+    'le rail est la version 20261118210000 ou plus récente';
   assert (select reloptions = array['security_invoker=true'] from pg_class where oid = 'public.nouveaux_par_entreprise'::regclass),
     'nouveaux_par_entreprise : security_invoker';
   assert has_table_privilege('authenticated', 'public.nouveaux_par_entreprise', 'select')
