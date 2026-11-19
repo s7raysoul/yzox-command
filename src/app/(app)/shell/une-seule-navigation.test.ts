@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { aNoter, ATTENTE_LIEN_MS, ATTENTE_MAX_MS, cibleDuLien, toucherIgnore, type EtatNavigation } from "./une-seule-navigation-regle";
+import { ATTENTE_LIEN_MS, ATTENTE_MAX_MS, ATTENTE_MEME_PAGE_MS, cibleDuLien, toucherIgnore, type EtatNavigation } from "./une-seule-navigation-regle";
 
 // Une navigation, une seule requête : un deuxième toucher sur ce qui est déjà en route est ignoré, rien d'autre.
 
@@ -23,11 +23,14 @@ test("le même lien touché de nouveau avant que sa page soit là : ignoré, un 
   assert.ok(ATTENTE_LIEN_MS < ATTENTE_MAX_MS);
 });
 
-test("un lien vers l'adresse affichée n'est jamais noté « en route » : une page relue identique se retouche aussitôt", () => {
-  assert.equal(aNoter("/chantiers", "/"), true);
-  assert.equal(aNoter("/chercher?q=gland", "/chercher?q=gland"), false);
-  // Et même noté par erreur, un lien vers l'adresse affichée ne se juge que sur la page qui arrive encore.
-  assert.equal(toucherIgnore({ ...base, cible: "/", adresse: "/", enRoute: { cible: "/", depuisMs: 10 } }), false);
+test("un lien vers l'adresse affichée n'est retenu qu'un court instant : le double toucher, pas la relecture voulue", () => {
+  const ici: EtatNavigation = { ...base, cible: "/chantiers", adresse: "/chantiers", pageEnRoute: false };
+  // Page arrivée, onglet retouché trois fois de suite : Next relit sans squelette, seul ce court instant retient les doubles.
+  assert.equal(toucherIgnore({ ...ici, enRoute: null }), false, "le premier toucher relit la page");
+  assert.equal(toucherIgnore({ ...ici, enRoute: { cible: "/chantiers", depuisMs: 300 } }), true);
+  assert.equal(toucherIgnore({ ...ici, enRoute: { cible: "/chantiers", depuisMs: ATTENTE_MEME_PAGE_MS - 1 } }), true);
+  assert.equal(toucherIgnore({ ...ici, enRoute: { cible: "/chantiers", depuisMs: ATTENTE_MEME_PAGE_MS } }), false, "passé ce délai, le toucher relit");
+  assert.ok(ATTENTE_MEME_PAGE_MS < ATTENTE_LIEN_MS);
 });
 
 test("l'onglet de la page affichée : ignoré tant qu'elle arrive, relu au toucher une fois arrivée", () => {
@@ -40,7 +43,7 @@ test("l'onglet de la page affichée : ignoré tant qu'elle arrive, relu au touch
 /** Le chemin de la garde pour un toucher : la décision, puis, s'il est passé, ce qu'elle note (comme une-seule-navigation.tsx). */
 function toucher(etat: { adresse: string; depuisMs: number; pageEnRoute: boolean; enRoute: EtatNavigation["enRoute"] }, cible: string) {
   const ignore = toucherIgnore({ ...etat, cible });
-  const enRoute = !ignore && aNoter(cible, etat.adresse) ? { cible, depuisMs: 0 } : etat.enRoute;
+  const enRoute = !ignore ? { cible, depuisMs: 0 } : etat.enRoute;
   return { ignore, enRoute };
 }
 
@@ -49,12 +52,13 @@ test("« Réessayer » d'une page en échec (lien vers la même adresse) passe, 
   // Premier essai : l'écran d'erreur est là, rien n'arrive.
   const premier = toucher({ adresse, depuisMs: 200, pageEnRoute: false, enRoute: null }, adresse);
   assert.equal(premier.ignore, false);
-  assert.equal(premier.enRoute, null, "rien n'est noté : l'adresse ne changera pas");
-  // La relecture échoue encore : le même écran d'erreur revient, identique, aussitôt. Second essai : il passe.
-  const second = toucher({ adresse, depuisMs: 900, pageEnRoute: false, enRoute: premier.enRoute }, adresse);
+  // Un double toucher d'impatience, 300 ms plus tard : ignoré (la recherche est déjà repartie).
+  assert.equal(toucher({ adresse, depuisMs: 500, pageEnRoute: false, enRoute: { cible: adresse, depuisMs: 300 } }, adresse).ignore, true);
+  // La relecture échoue encore : le même écran d'erreur revient, identique. Second essai, deux secondes après le premier : il passe.
+  const second = toucher({ adresse, depuisMs: 2_300, pageEnRoute: false, enRoute: { cible: adresse, depuisMs: ATTENTE_MEME_PAGE_MS } }, adresse);
   assert.equal(second.ignore, false);
-  // Un troisième, juste après : il passe aussi.
-  assert.equal(toucher({ adresse, depuisMs: 950, pageEnRoute: false, enRoute: second.enRoute }, adresse).ignore, false);
+  // Un troisième, deux secondes plus tard encore : il passe aussi. Rien ne reste bloqué.
+  assert.equal(toucher({ adresse, depuisMs: 4_400, pageEnRoute: false, enRoute: { cible: adresse, depuisMs: ATTENTE_MEME_PAGE_MS + 100 } }, adresse).ignore, false);
 });
 
 test("le triple toucher sur l'onglet d'une page qui arrive : un seul part", () => {

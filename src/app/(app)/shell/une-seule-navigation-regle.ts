@@ -8,9 +8,12 @@
 //   1. Le même lien vient d'être touché (ATTENTE_LIEN_MS au plus) et sa page n'est pas encore là (l'adresse n'a pas changé).
 //   2. Le lien mène à l'adresse affichée et cette page arrive encore (squelette ou places grises à l'écran), ATTENTE_MAX_MS
 //      au plus.
+//   3. Le lien mène à l'adresse affichée et vient d'être touché (ATTENTE_MEME_PAGE_MS au plus) : quand on retouche l'onglet
+//      d'une page déjà arrivée, Next relit sans montrer ni squelette ni place grise, et rien d'autre ne retiendrait un triple
+//      toucher (relecture du 19.11.2026 : trois touchers, trois rendus entiers de Chantiers).
 // Dans le doute, le toucher passe : un toucher en double coûte une lecture, un toucher avalé fait croire à une panne. Ainsi :
-// un lien vers l'adresse affichée n'est jamais « noté » (une page relue identique, un « Réessayer » qui échoue encore, se
-// retouchent aussitôt) ; un lien de fichier ou d'API (téléchargement, PDF, Word, Excel) n'est jamais regardé ; un lien arrêté
+// un lien vers l'adresse affichée n'est retenu que ce court instant (une page relue identique, un « Réessayer » qui échoue
+// encore, se retouchent deux secondes plus tard au plus) ; un lien de fichier ou d'API (téléchargement, PDF, Word, Excel) n'est jamais regardé ; un lien arrêté
 // par une question « Quitter la page ? » refusée n'est pas noté (voir une-seule-navigation.tsx).
 
 /** Temps au-delà duquel une page qui arrive encore ne retient plus aucun toucher (la base coupe une lecture à 8 secondes). */
@@ -22,6 +25,13 @@ export const ATTENTE_MAX_MS = 20_000;
  * l'adresse ne change jamais, et le lien répond de nouveau passé ce délai.
  */
 export const ATTENTE_LIEN_MS = 8_000;
+
+/**
+ * Temps pendant lequel un lien vers l'adresse affichée, déjà touché, est retenu : le temps d'un double toucher d'impatience,
+ * pas plus. L'adresse ne changera pas et l'écran peut revenir identique (une erreur qui se répète) : rien ne dirait à la garde
+ * que la relecture est finie, donc elle rend la main vite.
+ */
+export const ATTENTE_MEME_PAGE_MS = 2_000;
 
 export type EtatNavigation = {
   /** Adresse visée par le lien touché (chemin et recherche, sans #). */
@@ -38,13 +48,9 @@ export type EtatNavigation = {
 
 /** Le toucher redemanderait-il ce qui est déjà en route ? */
 export function toucherIgnore(e: EtatNavigation): boolean {
-  if (e.enRoute && e.enRoute.cible === e.cible && e.cible !== e.adresse && e.enRoute.depuisMs < ATTENTE_LIEN_MS) return true;
+  const attente = e.cible === e.adresse ? ATTENTE_MEME_PAGE_MS : ATTENTE_LIEN_MS;
+  if (e.enRoute && e.enRoute.cible === e.cible && e.enRoute.depuisMs < attente) return true;
   return e.cible === e.adresse && e.pageEnRoute && e.depuisMs < ATTENTE_MAX_MS;
-}
-
-/** Le lien touché (et passé) est-il à noter comme « en route » ? Seulement vers une autre adresse que celle affichée. */
-export function aNoter(cible: string, adresse: string): boolean {
-  return cible !== adresse;
 }
 
 /**

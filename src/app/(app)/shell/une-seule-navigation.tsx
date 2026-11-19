@@ -2,7 +2,7 @@
 
 import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useRef } from "react";
-import { aNoter, cibleDuLien, toucherIgnore } from "./une-seule-navigation-regle";
+import { cibleDuLien, toucherIgnore } from "./une-seule-navigation-regle";
 
 /**
  * La page affichée arrive encore : le squelette d'une page (loading.tsx, role="status") ou la place d'un bloc qui attend sa
@@ -73,7 +73,7 @@ export function UneSeuleNavigation() {
       // (stopPropagation) n'arrive pas jusqu'ici. Un toucher ignoré par la garde ne repousse pas l'attente.
       if (ignores.has(event) || !clicSimple(event)) return;
       const lien = lienDePage(event);
-      if (lien && aNoter(lien.cible, lien.adresse)) enRoute.current = { cible: lien.cible, t: Date.now() };
+      if (lien) enRoute.current = { cible: lien.cible, t: Date.now() };
     }
     // Retour arrière du navigateur : ce qui était en route ne l'est plus.
     const oublier = () => {
