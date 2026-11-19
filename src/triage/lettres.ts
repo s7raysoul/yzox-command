@@ -178,26 +178,64 @@ export function redactionsEnCours(
   return ids;
 }
 
+/** Les rédactions d'un chantier, vues par l'accueil après un « Garder » : celles qui tournent encore, celles qui sont finies (écrites ou en échec). */
+export type RedactionsDuChantier = { enCours: number; finies: number };
+
 /**
- * Après un « Garder » sur l'accueil : parmi les chantiers dont on attend la lettre, ceux dont la rédaction vient de finir (ils
- * ne sont plus en rédaction) et pour lesquels la page n'a pas encore été relue. La page se relit une fois pour eux, jamais
- * pour un chantier dont la lettre se rédige encore ni deux fois pour le même.
+ * Pour chacun de ces chantiers, ses rédactions récentes (tâches « draft » des 20 dernières minutes) : en cours (en attente ou
+ * en route) et finies (écrites ou en échec). Une tâche restée « en cours » plus longtemps (coupée) n'est plus comptée.
  */
-export function redactionsFinies(attendus: readonly string[], enRedaction: readonly string[], dejaRelus: ReadonlySet<string>): string[] {
-  return attendus.filter((id) => !enRedaction.includes(id) && !dejaRelus.has(id));
+export function redactionsParChantier(
+  chantiers: readonly string[],
+  taches: readonly { payload: unknown; status: string; created_at: string; started_at: string | null }[],
+  maintenant: number,
+): Record<string, RedactionsDuChantier> {
+  const etats: Record<string, RedactionsDuChantier> = Object.fromEntries(chantiers.map((id) => [id, { enCours: 0, finies: 0 }]));
+  for (const t of taches) {
+    const p = t.payload as { projectId?: unknown } | null;
+    const etat = p && typeof p.projectId === "string" ? etats[p.projectId] : undefined;
+    if (!etat) continue;
+    const enRoute = t.status === "queued" || t.status === "running";
+    if (maintenant - Date.parse((enRoute ? t.started_at : null) ?? t.created_at) >= REDACTION_RECENTE_MS) continue;
+    if (enRoute) etat.enCours += 1;
+    else if (t.status === "done" || t.status === "error") etat.finies += 1;
+  }
+  return etats;
 }
 
-/** Parmi ces chantiers, ceux dont une tâche de rédaction récente attend ou tourne encore. */
-export function chantiersEncoreEnRedaction(
+/** Ce que l'accueil a déjà vu de chaque chantier suivi : ses rédactions finies, et s'il a été relu une fois toutes finies. */
+export type SuiviDesRedactions = { finies: Map<string, number>; aZero: Set<string> };
+
+/**
+ * Après un « Garder » sur l'accueil, à chaque réponse du serveur : faut-il relire l'écran ? Oui dès qu'une rédaction de plus
+ * est finie pour un chantier (une lettre écrite ou en échec : une relecture, jamais deux pour la même), et une fois quand un
+ * chantier n'a plus aucune rédaction en cours. Les lettres d'un chantier gardé pour plusieurs entreprises apparaissent donc
+ * une à une ; une rédaction restée bloquée n'empêche pas les autres d'apparaître.
+ *   - relire : l'écran doit se relire maintenant (le suivi `vu` est mis à jour) ;
+ *   - termines : les chantiers sans rédaction en cours qui avaient déjà été relus à une réponse précédente : leur lettre est
+ *     dans « Vos lettres et offres », ou sa rédaction a échoué ; « se rédige… » n'a plus à s'afficher pour eux ;
+ *   - encore : il reste une rédaction en cours quelque part (les questions continuent).
+ * `relectureEnRoute` : une relecture est déjà en route ; rien n'est noté comme vu, la réponse suivante le redemandera.
+ */
+export function suiteDuSuivi(
   chantiers: readonly string[],
-  taches: readonly { payload: unknown; created_at: string; started_at: string | null }[],
-  maintenant: number,
-): string[] {
-  const enCours = new Set<string>();
-  for (const t of taches) {
-    if (maintenant - Date.parse(t.started_at ?? t.created_at) >= REDACTION_RECENTE_MS) continue;
-    const p = t.payload as { projectId?: unknown } | null;
-    if (p && typeof p.projectId === "string") enCours.add(p.projectId);
+  etats: Readonly<Record<string, RedactionsDuChantier>>,
+  vu: SuiviDesRedactions,
+  relectureEnRoute: boolean,
+): { relire: boolean; termines: string[]; encore: boolean } {
+  let relire = false;
+  let encore = false;
+  const termines: string[] = [];
+  for (const id of chantiers) {
+    const etat = etats[id] ?? { enCours: 0, finies: 0 };
+    if (etat.enCours > 0) encore = true;
+    const deja = etat.enCours === 0 && vu.aZero.has(id);
+    if (deja && !relectureEnRoute) termines.push(id);
+    const aRelire = etat.finies > (vu.finies.get(id) ?? 0) || (etat.enCours === 0 && !vu.aZero.has(id));
+    if (!aRelire || relectureEnRoute) continue;
+    relire = true;
+    vu.finies.set(id, etat.finies);
+    if (etat.enCours === 0) vu.aZero.add(id);
   }
-  return chantiers.filter((id) => enCours.has(id));
+  return { relire, termines, encore: encore || chantiers.some((id) => (etats[id]?.enCours ?? 0) === 0 && !termines.includes(id)) };
 }

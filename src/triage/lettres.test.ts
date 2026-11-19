@@ -195,34 +195,78 @@ test("annuler « Garder » : les lettres de ce geste qui restent (corrigées, r�
 });
 
 // 18.11.2026 : après un « Garder » sur l'accueil, plus de relecture de tout l'écran toutes les 5 secondes.
-test("après un « Garder » : la page ne se relit qu'une fois par lettre, quand sa rédaction est finie", async () => {
-  const { chantiersEncoreEnRedaction, redactionsFinies, REDACTION_RECENTE_MS } = await import("./lettres");
+test("après un « Garder » : les rédactions de chaque chantier, en cours et finies (écrites ou en échec)", async () => {
+  const { redactionsParChantier, REDACTION_RECENTE_MS } = await import("./lettres");
   const maintenant = Date.parse("2026-11-18T08:00:00Z");
-  const tache = (projectId: string, depuis: number) => ({ payload: { projectId, companyId: "e1" }, created_at: new Date(maintenant - depuis).toISOString(), started_at: null });
-  // p1 se rédige ; p2 n'a plus de tâche ; la tâche de p3 est restée « en cours » trop longtemps (coupée) : elle ne compte plus.
-  const taches = [tache("p1", 30_000), tache("p3", REDACTION_RECENTE_MS + 1_000), { payload: null, created_at: new Date(maintenant).toISOString(), started_at: null }];
-  assert.deepEqual(chantiersEncoreEnRedaction(["p1", "p2", "p3"], taches, maintenant), ["p1"]);
-  // Tant que la lettre se rédige : aucune relecture. Finie : une relecture, pas une seconde pour le même chantier.
-  assert.deepEqual(redactionsFinies(["p1", "p2"], ["p1", "p2"], new Set()), []);
-  assert.deepEqual(redactionsFinies(["p1", "p2"], ["p1"], new Set()), ["p2"]);
-  assert.deepEqual(redactionsFinies(["p1", "p2"], ["p1"], new Set(["p2"])), []);
-  assert.deepEqual(redactionsFinies(["p1", "p2"], [], new Set(["p2"])), ["p1"]);
+  const tache = (projectId: string, status: string, depuis: number) => ({ payload: { projectId, companyId: "e1" }, status, created_at: new Date(maintenant - depuis).toISOString(), started_at: null });
+  const etats = redactionsParChantier(
+    ["p1", "p2", "p3"],
+    [
+      tache("p1", "running", 30_000),
+      tache("p1", "queued", 30_000),
+      tache("p1", "done", 30_000),
+      tache("p2", "error", 30_000),
+      // Restée « en cours » trop longtemps (coupée) : elle ne compte plus ; un autre chantier, une tâche sans chantier : ignorés.
+      tache("p3", "running", REDACTION_RECENTE_MS + 1_000),
+      tache("p9", "running", 1_000),
+      { payload: null, status: "running", created_at: new Date(maintenant).toISOString(), started_at: null },
+    ],
+    maintenant,
+  );
+  assert.deepEqual(etats, { p1: { enCours: 2, finies: 1 }, p2: { enCours: 0, finies: 1 }, p3: { enCours: 0, finies: 0 } });
 });
 
-test("après un « Garder » : une question légère toutes les 5 s, jamais deux à la fois, et la relecture jamais pendant qu'une autre est en route", async () => {
+test("après un « Garder » pour trois entreprises : une relecture à chaque lettre finie, jamais deux pour la même, jamais deux à la fois", async () => {
+  const { suiteDuSuivi } = await import("./lettres");
+  const vu = { finies: new Map<string, number>(), aZero: new Set<string>() };
+  const e = (enCours: number, finies: number) => ({ p1: { enCours, finies } });
+  // Les trois lettres se rédigent : rien à relire.
+  assert.deepEqual(suiteDuSuivi(["p1"], e(3, 0), vu, false), { relire: false, termines: [], encore: true });
+  // Une lettre finie : une relecture ; la même réponse ensuite : pas de seconde relecture.
+  assert.deepEqual(suiteDuSuivi(["p1"], e(2, 1), vu, false), { relire: true, termines: [], encore: true });
+  assert.deepEqual(suiteDuSuivi(["p1"], e(2, 1), vu, false), { relire: false, termines: [], encore: true });
+  // Une deuxième finie pendant qu'une relecture est en route : on attend, et on la redemande à la réponse suivante.
+  assert.deepEqual(suiteDuSuivi(["p1"], e(1, 2), vu, true), { relire: false, termines: [], encore: true });
+  assert.deepEqual(suiteDuSuivi(["p1"], e(1, 2), vu, false), { relire: true, termines: [], encore: true });
+  // La troisième reste bloquée « en cours » : les deux premières sont déjà à l'écran, les questions continuent (une dernière
+  // relecture viendra quand elles seront épuisées).
+  assert.deepEqual(suiteDuSuivi(["p1"], e(1, 2), vu, false), { relire: false, termines: [], encore: true });
+  // Elle finit (écrite ou en échec) : une relecture ; à la réponse d'après, le chantier n'est plus suivi.
+  assert.deepEqual(suiteDuSuivi(["p1"], e(0, 3), vu, false), { relire: true, termines: [], encore: true });
+  assert.deepEqual(suiteDuSuivi(["p1"], e(0, 3), vu, false), { relire: false, termines: ["p1"], encore: false });
+});
+
+test("après un « Garder » : une rédaction en échec, ou aucune rédaction, fait relire l'écran une fois puis cesse de dire « se rédige… »", async () => {
+  const { suiteDuSuivi } = await import("./lettres");
+  // p1 : sa seule rédaction a échoué (finie, plus rien en cours) ; p2 : aucune tâche (lettre sans destinataire) ; p3 : en cours.
+  const etats = { p1: { enCours: 0, finies: 1 }, p2: { enCours: 0, finies: 0 }, p3: { enCours: 1, finies: 0 } };
+  const vu = { finies: new Map<string, number>(), aZero: new Set<string>() };
+  assert.deepEqual(suiteDuSuivi(["p1", "p2", "p3"], etats, vu, false), { relire: true, termines: [], encore: true });
+  // La relecture encore en route à la réponse suivante : on ne retire rien de l'écran avant qu'elle soit finie.
+  assert.deepEqual(suiteDuSuivi(["p1", "p2", "p3"], etats, vu, true), { relire: false, termines: [], encore: true });
+  assert.deepEqual(suiteDuSuivi(["p1", "p2", "p3"], etats, vu, false), { relire: false, termines: ["p1", "p2"], encore: true });
+  // Un chantier absent de la réponse compte comme sans rédaction.
+  assert.deepEqual(suiteDuSuivi(["p4"], {}, { finies: new Map(), aZero: new Set() }, false), { relire: true, termines: [], encore: true });
+});
+
+test("après un « Garder » : une question légère toutes les 5 s, jamais deux à la fois, la relecture jamais pendant qu'une autre est en route, et une dernière à la fin", async () => {
   const { readFileSync } = await import("node:fs");
   const bloc = readFileSync("src/app/(app)/(coque)/_aujourdhui/lettres-qui-se-preparent.tsx", "utf8");
   // Plus de relecture à intervalle fixe : la question suivante ne part qu'après la réponse de la précédente.
   assert.doesNotMatch(bloc, /setInterval/);
-  assert.match(bloc, /const enRedaction = await chantiersEnRedaction\(chantiers\)\.catch\(\(\) => null\);/);
-  assert.match(bloc, /if \(questions < QUESTIONS_MAX && relus\.size < chantiers\.length\) minuteur = setTimeout\(demander, PAUSE_MS\);/);
-  // Une seule relecture de l'écran, dans une transition, et pas si une relecture est encore en route.
+  assert.match(bloc, /const etats = await redactionsDesChantiers\(chantiers\)\.catch\(\(\) => null\);/);
+  assert.match(bloc, /suiteDuSuivi\(chantiers, etats, vu, relectureEnRoute\.current\)/);
+  assert.match(bloc, /if \(questions < QUESTIONS_MAX\) minuteur = setTimeout\(demander, PAUSE_MS\);/);
+  // Une seule façon de relire l'écran, dans une transition ; la dernière relecture quand les questions sont épuisées.
   assert.equal(bloc.match(/router\.refresh\(\)/g)?.length, 1);
-  assert.match(bloc, /if \(finies\.length > 0 && !relectureEnRoute\.current\) \{/);
   assert.match(bloc, /relire\(\(\) => router\.refresh\(\)\);/);
+  assert.match(bloc, /else if \(!suite\?\.relire && !relectureEnRoute\.current\) relireLEcran\(\);/);
+  // Un chantier reste suivi tant qu'une de ses lettres se rédige, même si une autre est déjà là.
+  assert.match(bloc, /const suivies = lettresQuiSePreparent\.filter\(\(l\) => !termines\.includes\(l\.projectId\)\);/);
+  assert.match(bloc, /const cle = suivies\.map\(/);
   // La question est une lecture de table : ni fonction lourde de la base, ni rafraîchissement, ni écriture.
   const actions = readFileSync("src/app/(app)/_decisions/gestes-actions.ts", "utf8");
-  const question = actions.slice(actions.indexOf("export async function chantiersEnRedaction("));
-  assert.match(question, /supabase\.from\("jobs"\)\.select\("payload, created_at, started_at"\)\.eq\("type", "draft"\)\.in\("status", \["queued", "running"\]\)\.in\("payload->>projectId", ids\)/);
+  const question = actions.slice(actions.indexOf("export async function redactionsDesChantiers("));
+  assert.match(question, /\.from\("jobs"\)\s*\.select\("payload, status, created_at, started_at"\)\s*\.eq\("type", "draft"\)\s*\.in\("payload->>projectId", ids\)/);
   assert.doesNotMatch(question, /\.rpc\(|revalidatePath|\.insert\(|\.update\(|\.delete\(/);
 });

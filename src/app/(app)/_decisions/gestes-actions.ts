@@ -21,7 +21,7 @@ import {
 } from "@/triage/gestes";
 import { shortCompanyName } from "@/lib/libelles";
 import { decisionPour, type LigneTri } from "@/triage/decisions-lues";
-import { chantiersEncoreEnRedaction, depuisDeLaChaine, lettresDuGarder, planLettres, redactionsEnCours, resumeLettres, type LettresRestees, type Reprise } from "@/triage/lettres";
+import { depuisDeLaChaine, lettresDuGarder, planLettres, redactionsEnCours, redactionsParChantier, REDACTION_RECENTE_MS, resumeLettres, type LettresRestees, type RedactionsDuChantier, type Reprise } from "@/triage/lettres";
 import { AUTRE_DECISION_RESTE } from "./changer";
 import { suiteDesLettres, texteSuiteGarde, type SuiteGarde } from "@/app/(app)/_decisions/suite-garde";
 import { entreprisesAReecrire, lancerLesReecritures } from "@/offers/reecriture";
@@ -567,19 +567,25 @@ export async function defaireLettresGardees(projectId: string, pile: TriageUndo[
 const CHANTIERS_SUIVIS_MAX = 20;
 
 /**
- * Après un « Garder » sur l'accueil : parmi ces chantiers, ceux dont une lettre se rédige encore (tâche « draft » en attente ou
- * en cours, récente). Une seule lecture de table, légère : l'accueil la pose toutes les 5 secondes au lieu de relire tout
- * l'écran, et ne relit l'écran qu'une fois, quand la rédaction est finie. null : la lecture a manqué (on ne sait pas : rien
- * n'est relu). Rien n'est écrit, rien n'est rafraîchi ici.
+ * Après un « Garder » sur l'accueil : pour chacun de ces chantiers, ses rédactions en cours et finies (tâches « draft » des 20
+ * dernières minutes : en attente ou en route ; écrites ou en échec). Une seule lecture de table, légère : l'accueil la pose
+ * toutes les 5 secondes au lieu de relire tout l'écran, et ne relit l'écran que lorsqu'une rédaction de plus est finie. null :
+ * la lecture a manqué (on ne sait pas : rien n'est relu). Rien n'est écrit, rien n'est rafraîchi ici.
  */
-export async function chantiersEnRedaction(projectIds: string[]): Promise<string[] | null> {
+export async function redactionsDesChantiers(projectIds: string[]): Promise<Record<string, RedactionsDuChantier> | null> {
   const ids = [...new Set((Array.isArray(projectIds) ? projectIds : []).filter((id) => typeof id === "string" && UUID_RE.test(id)))].slice(0, CHANTIERS_SUIVIS_MAX);
-  if (ids.length === 0) return [];
+  if (ids.length === 0) return {};
   const { supabase } = await requireUser();
-  const { data, error } = await supabase.from("jobs").select("payload, created_at, started_at").eq("type", "draft").in("status", ["queued", "running"]).in("payload->>projectId", ids);
+  const maintenant = Date.now();
+  const { data, error } = await supabase
+    .from("jobs")
+    .select("payload, status, created_at, started_at")
+    .eq("type", "draft")
+    .in("payload->>projectId", ids)
+    .gte("created_at", new Date(maintenant - REDACTION_RECENTE_MS).toISOString());
   if (error) {
     console.error("Lettres qui se rédigent : lecture impossible", { code: error.code ?? null });
     return null;
   }
-  return chantiersEncoreEnRedaction(ids, data ?? [], Date.now());
+  return redactionsParChantier(ids, data ?? [], maintenant);
 }
