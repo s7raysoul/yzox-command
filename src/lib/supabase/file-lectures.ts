@@ -4,6 +4,17 @@
 // leurs lectures toutes ensemble (Promise.all). Ici, les appels de fonctions du client de l'utilisateur passent un par un, dans
 // l'ordre où ils sont demandés ; les lectures de tables, légères, ne passent pas par la file.
 //
+// Le client à clé de service (admin.ts) passe par la même file depuis le 19.11.2026 (rafale de l'alerte du matin : quatre
+// lectures lourdes parties ensemble). La file est celle d'un processus : une tâche de fond de Netlify a la sienne, chaque
+// serveur de Next la sienne. Deux processus différents (une tâche de fond et un écran ouvert) peuvent toujours lire en même
+// temps ; la file empêche seulement un même processus de lancer plusieurs lectures lourdes à la fois.
+//
+// Les tâches de fond (executeJob, src/jobs/run.ts) lisent « en dernier » : dans le serveur de Next (en local, où elles y
+// tournent), un écran passe devant elles ; dans leur propre processus (Netlify), rien d'autre n'attend et cela ne change que
+// le court instant d'ATTENTE_EN_DERNIER_MS. Les plafonds restent les mêmes pour la clé de service : PLACE_MAX_MS, parce que
+// la base la coupe aussi à 8 secondes (mesuré le 19.11.2026) ; ATTENTE_EN_DERNIER_MAX_MS, parce qu'il ne joue que là où un
+// écran partage le processus (en local), et qu'un plafond plus long n'y ferait que ralentir la tâche sans gain en ligne.
+//
 // La file ne se bloque jamais : la place est rendue quand la réponse arrive, quand l'appel échoue ou lève, quand il est annulé
 // (pendant l'attente comme pendant l'appel), et d'office après PLACE_MAX_MS si la réponse ne vient pas.
 //

@@ -16,6 +16,7 @@ import { runFollowUps } from "@/followups/run";
 import type { Json } from "@/lib/database.types";
 import { geocodeMissingCompanies } from "@/lib/geocode";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { enDernier } from "@/lib/supabase/file-lectures";
 import { createDraft, gardePourEntreprise } from "@/offers/create";
 import { ACTION_MAX } from "@/kit/durees";
 import { alertMissedBatches, alertNewProjects } from "@/push/send";
@@ -242,9 +243,7 @@ export const RELANCES_DEJA_EN_COURS = "Une préparation des relances est déjà 
 /** Une tâche « Refaire » sautée (une autre rédaction est en cours pour cette lettre) : ce que l'écran dit, rien n'a été lancé. */
 export const REDACTION_DEJA_EN_COURS = "Une rédaction est déjà en cours pour cette lettre : rien de nouveau n'a été lancé.";
 
-export async function executeJob(
-  jobId: string,
-  deps: {
+export type DependancesDeLaTache = {
     supabase?: ReturnType<typeof createAdminClient>;
     startJob?: typeof startJob;
     /** Les tests passent une fausse rédaction (aucun appel à l'IA), une fausse attente et une fausse horloge. */
@@ -253,8 +252,18 @@ export async function executeJob(
     maintenant?: () => number;
     /** Le contrôle des notes de fin de lot (les tests le remplacent). */
     controlerLesNotes?: typeof controlerLesNotesDuLot;
-  } = {},
-) {
+};
+
+/**
+ * Une tâche de fond lit « en dernier » (src/lib/supabase/file-lectures.ts) : ses lectures lourdes passent une par une, après
+ * celles d'un écran qui partage le processus (en local, les tâches tournent dans le serveur de Next). Ses gestes (fonctions
+ * qui écrivent) gardent leur rang.
+ */
+export function executeJob(jobId: string, deps: DependancesDeLaTache = {}) {
+  return enDernier(() => executerLaTache(jobId, deps));
+}
+
+async function executerLaTache(jobId: string, deps: DependancesDeLaTache) {
   const supabase = deps.supabase ?? createAdminClient();
   const lancer = deps.startJob ?? startJob;
   const { data: job } = await supabase.from("jobs").select("*").eq("id", jobId).maybeSingle();
