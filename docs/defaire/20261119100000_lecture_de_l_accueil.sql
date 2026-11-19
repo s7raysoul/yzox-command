@@ -1774,7 +1774,7 @@ $function$
 
 ;
 
-drop function public.accueil(uuid[], integer, integer, timestamptz);
+drop function public.accueil(uuid[], integer, integer, timestamptz, boolean);
 drop function public.chantiers_chiffres_par_entreprise(integer, timestamptz);
 drop function public.tour_du_jour_sur(public.ligne_du_rail[], uuid[], integer, integer, integer, integer);
 drop function public.tour_ensembles_sur(public.ligne_du_rail[], uuid[], integer);
