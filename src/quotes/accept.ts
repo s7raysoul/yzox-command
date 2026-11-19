@@ -1,6 +1,5 @@
 import { randomBytes } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { revalidatePath } from "next/cache";
 import { brandColorError, markLetters, normalizeHex } from "@/brand/mark";
 import { materialFor, type Material } from "@/brand/material";
 import { formatAmount, round2 } from "@/estimates/numbers";
@@ -520,6 +519,9 @@ export async function acceptQuote(token: string, input: AcceptInput, espace?: Es
   if (confirmed) await admin.from("quote_acceptances").update({ confirmation_sent_at: new Date().toISOString() }).eq("id", proofId);
 
   // Le devis signé : sa page, l'étape Devis de Chantiers, l'accueil, les Statistiques, sa relance retirée.
+  // « next/cache » chargé ici seulement : ce module est aussi chargé par les tâches de fond de Netlify, hors de Next
+  // (src/jobs/fonctions-sans-next.test.ts).
+  const { revalidatePath } = await import("next/cache");
   for (const path of [lienDuDevis(quote.id), "/chantiers", "/", "/statistiques", "/lettres-et-offres"]) revalidatePath(path);
   return { message: `Merci, votre acceptation a été transmise à ${companyName}.` };
 }

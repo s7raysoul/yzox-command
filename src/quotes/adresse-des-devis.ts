@@ -1,4 +1,6 @@
-import { headers } from "next/headers";
+// « next/… » n'est chargé qu'au moment de s'en servir, jamais en tête de fichier : ce module est aussi chargé par les tâches de
+// fond de Netlify (netlify/functions, hors de Next), qui ne démarrent pas si un module de Next est importé au chargement
+// (panne du 19.11.2026 ; src/jobs/fonctions-sans-next.test.ts le vérifie).
 import { espaceDesEntetes, type EspaceDeLHote } from "@/lib/hotes";
 import { siteUrl } from "@/lib/site-url";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -36,6 +38,7 @@ export async function debutDesLiensClient(companyId: string) {
 
 /** Espace de la requête en cours (hôte de l'application ou hôte client), lu dans ses en-têtes comme le proxy le lit. */
 export async function espaceDeLaRequete(): Promise<EspaceDeLHote> {
+  const { headers } = await import("next/headers");
   return espaceDesEntetes(await headers());
 }
 
