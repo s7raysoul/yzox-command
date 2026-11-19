@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { TitreSection, type TonCarte } from "@/kit/carte";
 import { cn } from "@/kit/cn";
 import { SansErreur } from "../../shell/sans-erreur";
 
@@ -45,19 +46,69 @@ export function Attente({ className, style, children }: { className?: string; st
   );
 }
 
-/** Hauteurs d'une carte du kit : son titre et ses marges, une ligne simple, une ligne à décider (✕ ✓), son pied (« Voir les 3 autres »). */
-const TITRE = 60;
-const LIGNE = 68;
-const LIGNE_A_DECIDER = 121;
-const PIED = 52;
-
-/** La place d'une carte : son titre, `lignes` lignes (aDecider : des lignes avec ✕ ✓, plus hautes), et son pied s'il y en aura un. */
-export function AttenteCarte({ lignes = 1, aDecider = false, pied = false, className }: { lignes?: number; aDecider?: boolean; pied?: boolean; className?: string }) {
-  const hauteur = TITRE + Math.max(1, lignes) * (aDecider ? LIGNE_A_DECIDER : LIGNE) + (pied ? PIED : 0);
-  return <Attente className={cn("rounded-carte bg-carte-2", className)} style={{ height: hauteur }} />;
+/**
+ * La place exacte d'un bloc dont la forme est déjà connue : son contenu probable (children : la phrase d'un bloc vide, le
+ * bouton avec son nombre attendu…), rendu invisible pour ne donner que sa taille, à toutes les largeurs d'écran, sous une
+ * forme grise. Rien n'y est lu ni touché. `forme` : la place de la forme grise dans le bloc (tout le bloc par défaut).
+ */
+export function AttenteComme({ children, className, forme = "inset-0" }: { children: React.ReactNode; className?: string; forme?: string }) {
+  return (
+    <Attente className={cn("relative", className)}>
+      <div className="invisible" inert>
+        {children}
+      </div>
+      <span className={cn("absolute rounded-tuile bg-carte-2", forme)} />
+    </Attente>
+  );
 }
 
-/** La place d'une phrase posée hors carte (« Aucun devis en cours… ») : deux lignes de texte courant. */
+/** Hauteurs mesurées des pièces d'une carte du kit (px) : une ligne simple, le pied (« Voir les 3 autres »), le titre quand il n'est pas donné. */
+const LIGNE = 68;
+const PIED = 48;
+const TITRE = 42;
+
+/**
+ * La place d'une carte : son titre (le vrai, invisible : il passe sur une ou deux lignes selon la largeur, comme il le fera),
+ * `lignes` lignes (de `hauteurLigne` px, ou de la hauteur que donne `classeLigne` selon la largeur de l'écran), et son pied
+ * s'il y en aura un.
+ */
+export function AttenteCarte({
+  titre,
+  ton,
+  lignes = 1,
+  hauteurLigne = LIGNE,
+  classeLigne,
+  pied = false,
+  className,
+}: {
+  titre?: string;
+  ton?: TonCarte;
+  lignes?: number;
+  hauteurLigne?: number;
+  classeLigne?: string;
+  pied?: boolean;
+  className?: string;
+}) {
+  return (
+    <Attente className={cn("relative rounded-carte bg-carte-2 py-2", className)}>
+      <div className="invisible" inert>
+        {titre ? <TitreSection ton={ton} compteur={0}>{titre}</TitreSection> : <div style={{ height: TITRE }} />}
+      </div>
+      {Array.from({ length: Math.max(1, lignes) }, (_, i) => (
+        <div key={i} className={classeLigne} style={classeLigne ? undefined : { height: hauteurLigne }} />
+      ))}
+      {pied && <div style={{ height: PIED }} />}
+    </Attente>
+  );
+}
+
+/**
+ * Hauteur moyenne d'une ligne à décider (✕ ✓), mesurée : son texte passe sur une ou deux lignes selon la largeur (120 à 160 px
+ * en « Toutes », 140 à 180 px pour une entreprise choisie, qui dit en plus pour qui d'autre l'avis compte).
+ */
+export const LIGNE_A_DECIDER = { toutes: "h-[134px] xl:h-[121px]", entreprise: "h-[167px] xl:h-[154px]" } as const;
+
+/** La place d'une phrase posée hors carte, quand sa forme n'est pas connue : deux lignes de texte courant. */
 export function AttentePhrase({ className }: { className?: string }) {
   return (
     <Attente className={cn("flex flex-col gap-2 px-2 py-0.5", className)}>
@@ -67,7 +118,7 @@ export function AttentePhrase({ className }: { className?: string }) {
   );
 }
 
-/** La place du titre de la page (la phrase du matin) : deux lignes. */
+/** La place du titre de la page (la phrase du matin), quand sa forme n'est pas connue : deux lignes. */
 export function AttenteTitre() {
   return (
     <Attente className="mt-1.5 flex max-w-[38ch] flex-col gap-2 py-1">

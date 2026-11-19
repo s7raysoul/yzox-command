@@ -66,7 +66,7 @@ function insecable(texte: string): React.ReactNode {
 export type EtatCollecte = { derniere: string | null } | { inconnue: true } | null;
 
 /** La phrase du matin : le titre de la page (h1), deux phrases au plus au téléphone, puis la suite en plus petit. */
-export function TitreDuMatin({ phrases }: { phrases: Phrase[] }) {
+export function TitreDuMatin({ phrases, balise: Balise = "h1" }: { phrases: Phrase[]; /** « p » : pour ne donner que sa taille (place grise), sans second titre de page. */ balise?: "h1" | "p" }) {
   const principales = phrases.filter((p) => !p.secondaire);
   const suite = phrases.filter((p) => p.secondaire);
   const morceaux = (p: Phrase, fort: string) =>
@@ -89,7 +89,7 @@ export function TitreDuMatin({ phrases }: { phrases: Phrase[] }) {
   // Le titre de la page. Les décisions sont annoncées par le message de retour, pas par une relecture de toute la phrase.
   // Deux lignes au plus au téléphone (G14) : une phrase longue (deux sujets, dont l'offre à préparer) y prend 19 px.
   return (
-    <h1
+    <Balise
       className={cn(
         "mt-1.5 max-w-[38ch] font-medium text-encre text-pretty lg:text-[28px] lg:leading-[1.28] xl:text-[30px]",
         // La longueur sans le nom de l'entreprise, qui est sur sa ligne au téléphone.
@@ -112,7 +112,7 @@ export function TitreDuMatin({ phrases }: { phrases: Phrase[] }) {
           ))}
         </span>
       )}
-    </h1>
+    </Balise>
   );
 }
 

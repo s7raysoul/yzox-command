@@ -48,7 +48,7 @@ import {
   type EtatCollecte,
   type Noms,
 } from "./_aujourdhui/cartes";
-import { Attente, AttenteCarte, AttentePhrase, AttenteTitre, AttenteTuiles, Bloc } from "./_aujourdhui/bloc";
+import { Attente, AttenteCarte, AttenteComme, AttentePhrase, AttenteTitre, AttenteTuiles, Bloc, LIGNE_A_DECIDER } from "./_aujourdhui/bloc";
 import { CollecteArretee } from "./_aujourdhui/collecte-arretee";
 import { CarteVosDevis } from "./_aujourdhui/vos-devis";
 import { devisDuMatin } from "@/quotes/etat-devis";
@@ -64,6 +64,7 @@ import { Decisions, type EntrepriseCourte } from "../_decisions/decisions";
 import { NOUVEAU_DEVIS } from "../_coque/navigation";
 import { BoutonTour } from "../_tour/bouton-tour";
 import { nombreDuTour } from "../_tour/tour-du-jour";
+import { TOUR_LIMITE_DEFAUT } from "@/chantiers/lecture-tour";
 import { pourLeJournal } from "@/lib/journal";
 
 // Le modèle « %s — nom de l'application » de la mise en page ne s'applique pas à la page de son propre segment : titre entier.
@@ -165,14 +166,16 @@ export default async function AujourdhuiPage() {
 
   // ——— Les blocs qui ne dépendent pas du rail : chacun attend sa lecture, à sa place ———
   // Lot 6 : « Faire le tour », facultatif, sous la phrase (maquette D) ; le nombre de la base, celui de l'écran du tour.
-  const boutonTour = (place: boolean) => (
+  // `attendus` : les chantiers pressés que la première lecture annonce (0 : pas de place gardée). La place a la taille du
+  // bouton qu'ils donneront (son texte dit leur nombre), à toutes les largeurs.
+  const boutonTour = (attendus: number) => (
     <Bloc
       lecture={tourLu}
       attente={
-        place ? (
-          <Attente className="px-1 pt-4 pb-1 lg:px-0">
-            <span className="block h-12 w-44 rounded-full bg-carte-2" />
-          </Attente>
+        attendus > 0 ? (
+          <AttenteComme forme="inset-x-1 top-4 bottom-1 lg:inset-x-0">
+            <BoutonTour nombre={{ bons: Math.min(attendus, TOUR_LIMITE_DEFAUT), malNotes: 0 }} jour={todayZurich()} choix={choix?.id ?? null} />
+          </AttenteComme>
         ) : null
       }
     >
@@ -181,12 +184,25 @@ export default async function AujourdhuiPage() {
   );
   const lettresQuiSePreparent = <Bloc lecture={lettresLues}>{(lettres) => <LettresQuiSePreparent dejaLa={(lettres ?? []).flatMap((l) => (l.project_id ? [l.project_id] : []))} />}</Bloc>;
   const vosDevis = (jour: string, carte: boolean) => (
-    <Bloc lecture={devisLus} attente={carte ? <AttenteCarte lignes={1} /> : <AttentePhrase />}>
+    <Bloc lecture={devisLus} attente={carte ? <AttenteCarte titre="Vos devis" lignes={2} hauteurLigne={92} /> : <AttentePhrase />}>
       {(devisParEtat) => <CarteVosDevis devis={devisParEtat} jour={jour} noms={noms} />}
     </Bloc>
   );
-  const vosLettres = (jour: string, carte: boolean) => (
-    <Bloc lecture={lettresLues} attente={carte ? <AttenteCarte lignes={2} /> : <AttentePhrase />}>
+  // `familles` : les familles de lettres que la première lecture laisse attendre (0 : la phrase « Aucune lettre ni offre en
+  // cours… », dont la place a exactement la taille).
+  const vosLettres = (jour: string, familles: number) => (
+    <Bloc
+      lecture={lettresLues}
+      attente={
+        familles > 0 ? (
+          <AttenteCarte titre="Vos lettres et offres" lignes={familles} hauteurLigne={76} />
+        ) : (
+          <AttenteComme forme="inset-x-2 inset-y-0.5">
+            <CarteVosLettres lignes={[]} jour={jour} />
+          </AttenteComme>
+        )
+      }
+    >
       {(lettres) => <CarteVosLettres lignes={lettres} jour={jour} />}
     </Bloc>
   );
@@ -220,10 +236,10 @@ export default async function AujourdhuiPage() {
             titre="Les chantiers n'ont pas pu être lus"
             texte="L'écran ne peut pas dire ce qui vous attend tant que la lecture n'a pas réussi. Rien n'est perdu : réessayez dans un instant."
           />
-          {boutonTour(false)}
+          {boutonTour(0)}
           {lettresQuiSePreparent}
           {vosDevis(jour, false)}
-          {vosLettres(jour, false)}
+          {vosLettres(jour, 0)}
           {aussiAFaire(jour, Promise.resolve(false))}
         </div>
       </Decisions>
@@ -296,7 +312,16 @@ export default async function AujourdhuiPage() {
   // De quoi garder la bonne place en gris : ce que les nombres de la première lecture disent déjà de chaque bloc.
   // « À relire et envoyer » : les questions et les relances (les lettres ont leur carte, les devis la leur).
   const aRelireAttendu = c.questionsAEnvoyer + c.relances > 0;
-  const lettresAttendues = c.aRelire + c.enAttenteInfos + c.relances + c.offresGardeesARendre > 0;
+  // « Vos lettres et offres » : une ligne par famille que les nombres laissent attendre (à relire, bloquées, à relancer, offres à préparer).
+  const famillesAttendues = [c.aRelire, c.enAttenteInfos, c.relances, c.offresGardeesARendre].filter((n) => n > 0).length;
+  // La phrase du matin telle que la première lecture la laisse prévoir (sans les lettres ni les listes) : jamais affichée,
+  // elle donne sa taille à la place grise du titre (une ou deux lignes selon la largeur et l'entreprise choisie).
+  let phrasesPrevues: ReturnType<typeof phraseDuMatin> | null = null;
+  try {
+    phrasesPrevues = phraseDuMatin({ ...donneesPhrase(jour, c, rangerAujourdhui({ lignes: trier.lignes, suite: true }), { entreprise: entrepriseChoisie }), court: true });
+  } catch {
+    // Pas de phrase prévue : la place grise de deux lignes.
+  }
 
   // L'instant de la requête, lu une fois : la collecte du matin le compare à son heure prévue (src/today/collecte-vue.ts).
   const instant = instantDeLaRequete();
@@ -321,12 +346,12 @@ export default async function AujourdhuiPage() {
   );
 
   const carteADecider = (
-    <Bloc lecture={aDeciderLu} attente={c.offresADecider > 0 ? <AttenteCarte lignes={Math.min(3, c.offresADecider)} aDecider pied={c.offresADecider > 3} /> : null}>
+    <Bloc lecture={aDeciderLu} attente={c.offresADecider > 0 ? <AttenteCarte titre="Appels d'offres qui ferment bientôt" ton="presse" lignes={Math.min(3, c.offresADecider)} classeLigne={choix ? LIGNE_A_DECIDER.entreprise : LIGNE_A_DECIDER.toutes} pied={c.offresADecider > 3} /> : null}>
       {(lignes) => lignes && <CarteADecider jour={jour} nombre={c.offresADecider} lignes={lignes} />}
     </Bloc>
   );
   const carteARendre = (
-    <Bloc lecture={vueLue} attente={aRendre > 0 ? <AttenteCarte lignes={aRendre} /> : null}>
+    <Bloc lecture={vueLue} attente={aRendre > 0 ? <AttenteCarte titre="À rendre" ton="presse" lignes={aRendre} /> : null}>
       {(vue) => vue && <CarteARendre jour={jour} nombre={aRendre} lignes={vue.aRendre} noms={noms} />}
     </Bloc>
   );
@@ -418,11 +443,23 @@ export default async function AujourdhuiPage() {
                   /> : null}>
               {/* La phrase du matin, le titre de la page : à l'arrivée du rail, des lettres et des devis. Une liste du rail qui n'a
                   pas pu être lue se dit ici, en haut, une seule fois (les cartes qui en dépendent ne s'affichent pas). */}
-              <Bloc lecture={phrasesLues} attente={<AttenteTitre />} coupe={chantiersPasLus}>
+              <Bloc
+                lecture={phrasesLues}
+                attente={
+                  phrasesPrevues ? (
+                    <AttenteComme>
+                      <TitreDuMatin phrases={phrasesPrevues} balise="p" />
+                    </AttenteComme>
+                  ) : (
+                    <AttenteTitre />
+                  )
+                }
+                coupe={chantiersPasLus}
+              >
                 {(phrases) => (phrases ? <TitreDuMatin phrases={phrases} /> : chantiersPasLus)}
               </Bloc>
             </EnTeteDuMatin>
-            {boutonTour(c.offresADecider > 0)}
+            {boutonTour(c.offresADecider)}
             {/* Ordinateur large : ce qui est prêt en raccourcis sous la phrase (place de « Faire le tour » en tête, lot 6). */}
             <div className="hidden xl:block">
               <Bloc lecture={aRelireLu} attente={aRelireAttendu ? <Attente className="mt-5 h-[104px] rounded-tuile bg-carte-2" /> : null}>
@@ -434,7 +471,7 @@ export default async function AujourdhuiPage() {
             <div className="mt-6 hidden flex-col gap-3.5 xl:flex">
               {lettresQuiSePreparent}
               {vosDevis(jour, c.etapes.devis > 0)}
-              {vosLettres(jour, lettresAttendues)}
+              {vosLettres(jour, famillesAttendues)}
             </div>
           </div>
           <div className="hidden flex-col gap-3.5 xl:flex">
@@ -449,10 +486,10 @@ export default async function AujourdhuiPage() {
             {/* Lot 4 : juste sous la phrase, au-dessus du pli (variante 1 choisie par le patron). */}
             {lettresQuiSePreparent}
             {vosDevis(jour, c.etapes.devis > 0)}
-            {vosLettres(jour, lettresAttendues)}
+            {vosLettres(jour, famillesAttendues)}
             {carteADecider}
             {carteARendre}
-            <Bloc lecture={aRelireLu} attente={aRelireAttendu ? <AttenteCarte lignes={1} /> : null}>
+            <Bloc lecture={aRelireLu} attente={aRelireAttendu ? <AttenteCarte titre="À relire et envoyer" lignes={1} /> : null}>
               {(r) => r && <CarteARelire clients={[]} items={r.items} prets={r.prets} enAttente={r.bloquees} manques={r.manques} />}
             </Bloc>
           </div>

@@ -481,7 +481,7 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
           <Bloc
             key={etape}
             lecture={Promise.all([resteLu, devisPromesse])}
-            attente={<AttenteCarte lignes={Math.min(6, Math.max(1, c.etapes[etape]))} className="lg:max-w-[760px] xl:max-w-none" />}
+            attente={<AttenteCarte titre={TITRES[etape]} lignes={Math.min(6, Math.max(1, c.etapes[etape]))} className="lg:max-w-[760px] xl:max-w-none" />}
             coupe={etapesPasLues}
           >
             {([reste, devisParEtat]) =>
