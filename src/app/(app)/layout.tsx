@@ -9,6 +9,7 @@ import { getPastille } from "@/today/request";
 import { COOKIE_AFFICHAGE, COOKIE_SOLEIL, lireAffichage, lireSoleil, themeColorDe } from "./shell/affichage";
 import { AppBadge } from "./shell/app-badge";
 import { PaletteProvider } from "./shell/command-palette";
+import { EcranCoupe } from "./shell/ecran-coupe";
 import { SansErreur } from "./shell/sans-erreur";
 import { Coque } from "./shell/coque";
 import { EntrepriseProvider } from "./shell/entreprise-choix";
@@ -70,6 +71,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <MemoirePages />
             {/* Lot 5 : un changement du devis qui n'a pas pu s'enregistrer en quittant sa page se dit ici, sur la page suivante. */}
             <PerteDite />
+            {/* L'écran ouvert en entier puis coupé en route : il le dit, avec « Réessayer » (jamais pour une navigation au toucher). */}
+            <EcranCoupe />
             {/* Si la réponse est coupée avant la pastille, la page reste : seule la pastille manque (SansErreur). */}
             <SansErreur>
               <Suspense fallback={<AppBadge count={null} />}>
