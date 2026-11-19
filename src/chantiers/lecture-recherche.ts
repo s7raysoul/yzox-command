@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
+import { erreurDeLecture } from "@/lib/supabase/base-occupee";
 import { FAMILLES, LIGNES_MAX, rechercheValable, RECHERCHE_MAX, type ChoixEntreprises, type Famille, type ResultatRecherche } from "./lecture";
 import { chantierEcrit } from "@/quotes/chantier-ecrit";
 import { lireChiffres, lireLigne, type ChiffresDuJour, type LigneBrute, type LigneChantier, type Liste } from "./rail";
@@ -87,7 +88,7 @@ export async function chercherPour(client: Client, texte: string, limite: number
     p_limite: limite,
     p_companies: companies(entreprises),
   });
-  if (error) throw new Error(`Recherche impossible : ${error.message}`);
+  if (error) throw erreurDeLecture("Recherche impossible", error);
   return rangerResultats((data ?? []) as unknown as Brut[]);
 }
 
@@ -101,7 +102,7 @@ async function lignesParCles(client: Client, projets: readonly string[], entrepr
   for (let i = 0; i < projets.length; i += CLES_MAX) {
     const cles = projets.slice(i, i + CLES_MAX).map((id) => `p:${id}`);
     const { data, error } = await client.rpc("chantiers_page", { p_companies: companies(entreprises), p_cles: cles, p_chiffres: false });
-    if (error) throw new Error(`Lecture des chantiers impossible : ${error.message}`);
+    if (error) throw erreurDeLecture("Lecture des chantiers impossible", error);
     const page = (data ?? {}) as { lignes?: unknown };
     if (!Array.isArray(page.lignes)) throw new Error("Lecture des chantiers impossible : réponse incomplète.");
     lignes.push(...(page.lignes as LigneBrute[]).map(lireLigne));
@@ -205,7 +206,7 @@ export async function lireCommune(
     p_chiffres: chiffres,
     ...(apresCle ? { p_apres_cle: apresCle } : {}),
   });
-  if (error) throw new Error(`Lecture de la commune impossible : ${error.message}`);
+  if (error) throw erreurDeLecture("Lecture de la commune impossible", error);
   const page = (data ?? {}) as { jour?: unknown; total?: unknown; lignes?: unknown; suite?: unknown; suite_cle?: unknown; commune?: unknown; chiffres?: unknown };
   const c = (page.commune ?? {}) as { chantiers?: unknown; termines?: unknown };
   if (

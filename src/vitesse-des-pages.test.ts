@@ -26,7 +26,8 @@ test("Chantiers : la lecture des devis (étape Devis) part avec les listes ; les
   assert.ok(devis > 0 && devis < listes, "lancée avant d'attendre les listes");
   assert.match(page, /devisPromesse\.catch\(\(\) => undefined\);/);
   // 18.11.2026 : l'écran arrive par morceaux ; les devis sont attendus avec le reste des étapes, par le bloc qui les montre.
-  assert.match(page, /lecture=\{Promise\.all\(\[resteLu, devisPromesse\]\)\}/);
+  // 19.11.2026 : avec l'erreur des étapes (la même lecture, « La base est occupée » si la file commune l'a refusée).
+  assert.match(page, /lecture=\{Promise\.all\(\[resteLu, devisPromesse, resteEtErreur\]\)\}/);
   assert.match(page, /const \[suspens, entreprisesDesLettres\] = await Promise\.all\(\[\n\s*aLire\.length > 0 \? lireEnvoisEnSuspens\(/);
   assert.doesNotMatch(page, /await lireLesDevisParEtat\(|await devisPromesse|await lireEnvoisEnSuspens\(|await lireEntreprisesDesLettres\(/);
 });

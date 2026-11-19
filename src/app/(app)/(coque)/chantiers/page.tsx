@@ -50,6 +50,7 @@ import { phraseDesNombresDevis } from "@/quotes/etat-devis";
 import { AutresListesTelephone, ColonneNouveau, LignesAutres, LignesSuivies, ListeDevis, ListeNouveau, ListeOffresDeposees, NombreEtape, RailChantiers, TableauDevis, type SuiteNouveau } from "./listes";
 import { cleDemandee, departDepuisNote, EnTeteNouveau, lienNouveau as lienNouveauBrut, noteDeDepart, NOUVEAU_MAX, positionValable, pourDe, suiteNouveau as suiteNouveau_ } from "./en-tete-nouveau";
 import { pourLeJournal } from "@/lib/journal";
+import { texteDeLecture } from "@/lib/supabase/base-occupee";
 
 export const metadata: Metadata = { title: "Chantiers" };
 
@@ -214,7 +215,7 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
     .then(([premiere, sansFiltre]) => ({ page: premiere, sansFiltre }))
     .catch((error: unknown) => {
       console.error("Chantiers : lecture", pourLeJournal(error));
-      return { echec: true as const, cleRefusee: (error as { cleRefusee?: boolean }).cleRefusee === true };
+      return { echec: true as const, cleRefusee: (error as { cleRefusee?: boolean }).cleRefusee === true, erreur: error };
     });
   // Seule une clé de place refusée par la base (22023 : illisible) ramène au début de Nouveau ; toute autre panne se dit
   // (« Les chantiers n'ont pas pu être lus »), jamais masquée par un retour au début.
@@ -226,7 +227,7 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
     return (
       <LectureImpossible
         titre="Les chantiers n'ont pas pu être lus"
-        texte="La liste ne peut pas s'afficher tant que la lecture n'a pas réussi. Rien n'est perdu : réessayez dans un instant."
+        texte={texteDeLecture("echec" in luBrut ? luBrut.erreur : null, "La liste ne peut pas s'afficher tant que la lecture n'a pas réussi. Rien n'est perdu : réessayez dans un instant.")}
       />
     );
   }
@@ -252,7 +253,8 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
     return { page: complete, suspens, envois: suspens.parChantier, entreprisesDesLettres };
   };
   // Les étapes : le reste arrive quand Gardé à Signé sont lues ; null : une de ces étapes n'a pas pu être lue (le bloc le dit).
-  const resteLu = etapesLues
+  // L'erreur des étapes manquées, gardée à part : « La base est occupée » si la file commune les a refusées (base-occupee.ts).
+  const resteEtErreur = etapesLues
     ? etapesLues.page
         .then((complete) => {
           // La promesse de l'écran : le nombre d'une étape est le nombre de ses lignes. Un écart (base et écran désaccordés) se
@@ -261,11 +263,15 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
           for (const e of ecartsEtapes(complete).filter((x) => x.etape !== "nouveau")) console.error(`Chantiers : l'étape ${e.etape} annonce ${e.nombre} chantiers et en montre ${e.lignes}`);
           return resteDe(complete);
         })
-        .catch((error: unknown) => {
-          console.error("Chantiers : lecture des étapes", pourLeJournal(error));
-          return null;
-        })
+        .then(
+          (reste) => ({ reste, erreur: null as unknown }),
+          (error: unknown) => {
+            console.error("Chantiers : lecture des étapes", pourLeJournal(error));
+            return { reste: null, erreur: error };
+          },
+        )
     : null;
+  const resteLu = resteEtErreur ? resteEtErreur.then((x) => x.reste) : null;
   // Une liste hors des étapes : tout est attendu ici, comme avant.
   const resteAutre = autre ? await resteDe(page) : null;
   // Listes qui portent une décision : ce qu'un « Remettre à trier » ferait, chantier par chantier (proposé seulement si possible),
@@ -359,10 +365,11 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
       })()}
     />
   );
-  const etapesPasLues = (
+  // Avec l'erreur des étapes quand elle est connue.
+  const etapesPasLues = (erreurEtapes: unknown = null) => (
     <LectureImpossible
       titre="Les chantiers n'ont pas pu être lus"
-      texte="La liste ne peut pas s'afficher tant que la lecture n'a pas réussi. Rien n'est perdu : réessayez dans un instant."
+      texte={texteDeLecture(erreurEtapes, "La liste ne peut pas s'afficher tant que la lecture n'a pas réussi. Rien n'est perdu : réessayez dans un instant.")}
     />
   );
 
@@ -484,11 +491,11 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
           // une réponse coupée avant elle, se dit ici, avec « Réessayer ».
           <Bloc
             key={etape}
-            lecture={Promise.all([resteLu, devisPromesse])}
+            lecture={Promise.all([resteLu, devisPromesse, resteEtErreur])}
             attente={<AttenteCarte titre={TITRES[etape]} lignes={Math.min(6, Math.max(1, c.etapes[etape]))} className="lg:max-w-[760px] xl:max-w-none" />}
-            coupe={etapesPasLues}
+            coupe={etapesPasLues()}
           >
-            {([reste, devisParEtat]) =>
+            {([reste, devisParEtat, etapesEtErreur]) =>
               reste ? (
                 <>
                   <div className={cn("flex flex-col gap-3.5 lg:max-w-[760px] lg:gap-5", "xl:hidden")}>
@@ -510,7 +517,7 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
                   )}
                 </>
               ) : (
-                etapesPasLues
+                etapesPasLues(etapesEtErreur?.erreur)
               )
             }
           </Bloc>

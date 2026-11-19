@@ -50,6 +50,7 @@ import {
   TITRES,
 } from "./resultats";
 import { pourLeJournal } from "@/lib/journal";
+import { texteDeLecture } from "@/lib/supabase/base-occupee";
 
 export const metadata: Metadata = { title: "Chercher" };
 
@@ -96,7 +97,7 @@ type Lecture =
       chantiers: Map<string, ChantierParCle> | null;
       entrepriseDesDevis: Map<string, string>;
     }
-  | { ok: false };
+  | { ok: false; erreur: unknown };
 
 /**
  * Les résultats pour l'entreprise choisie (la base filtre clients, lettres et devis avant le classement, et rend le total de
@@ -109,7 +110,7 @@ async function lire(texte: string, limite: number, entreprise: string | null): P
     groupes = await chercherPour(supabase, texte, limite, entreprise ? [entreprise] : null);
   } catch (error) {
     console.error("Chercher : recherche", pourLeJournal(error));
-    return { ok: false };
+    return { ok: false, erreur: error };
   }
   const projets = groupes.chantier.lignes.map((r) => r.projectId ?? r.id);
   const clients = groupes.client.lignes.map((r) => r.id);
@@ -187,7 +188,7 @@ async function Resultats({ texte, plus }: { texte: string; plus: boolean }) {
             </BoutonLien>
           }
         >
-          Rien n&apos;est perdu : vérifiez la connexion, puis réessayez.
+          {texteDeLecture(lu.erreur, "Rien n'est perdu : vérifiez la connexion, puis réessayez.")}
         </EtatVide>
       </Carte>
     );
