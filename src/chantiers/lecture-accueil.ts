@@ -75,7 +75,7 @@ export function accueilDeLaReponse(data: unknown, aTrier: number): AccueilLu {
       if (nombre > 0) throw new Error(`Lecture de l'accueil impossible : la liste « ${liste} » compte ${nombre} chantiers et n'est pas rendue.`);
       return null;
     }
-    return listeDeLaReponse(brute, { liste, parPage: LIGNES_MAX, depart: 0 });
+    return listeDeLaReponse(brute, { liste, parPage: LIGNES_PAR_LISTE, depart: 0 });
   };
   const decider = lire("offres_a_decider", c.offresADecider);
   const suivantes = ETAPES_SUIVANTES.map((liste) => lire(liste, c.etapes[liste]));
@@ -103,6 +103,19 @@ export function accueilAbsent(erreur: unknown): boolean {
 }
 
 /**
+ * Le nombre de lignes demandé pour chacune des cinq listes de l'accueil (la fonction n'a qu'une limite pour les cinq) : le
+ * plus que la base rende. L'écran ne montre que quelques lignes de chaque étape (quatre tuiles sur le grand écran), mais il
+ * tire aussi de ces listes toutes les lignes qui demandent un geste, où qu'elles soient dans la liste (rangée par note, puis
+ * par échéance) : les offres gardées à rendre (carte « À rendre » et phrase du matin), les questions et les relances (« À
+ * relire et envoyer », avec leur nombre), les lettres bloquées (« Dont 5 offres qui attendent vos coordonnées »), le devis à
+ * finir ou le client à qui répondre que la phrase nomme. Une limite plus basse les retirerait sans le dire : essai du
+ * 19.11.2026 (transaction annulée, une entreprise qui garde tout : 1 605 gardés), les 12 offres à rendre sont aux rangs 207
+ * à 233 de Gardé ; à 100 lignes ou moins, la carte « À rendre » n'en reçoit plus aucune. Pour demander moins, il faut que la
+ * base rende ces lignes dans leurs propres listes.
+ */
+export const LIGNES_PAR_LISTE = LIGNES_MAX;
+
+/**
  * L'accueil en une lecture, pour ces entreprises (null ou vide : toutes). Les nombres par entreprise ne sont pas demandés
  * (p_par_entreprise => false) : en « Toutes », ils doublaient le temps de la lecture pour une rangée que le téléphone et le
  * grand écran ne montrent pas ; la rangée a sa propre lecture, après le reste (lireNouveauParEntreprise). Si la base ne
@@ -113,11 +126,9 @@ export async function lireAccueil(client: Client, entreprises: ChoixEntreprises,
   const demande = {
     p_companies: entreprises && entreprises.length > 0 ? [...entreprises] : undefined,
     p_a_trier: aTrier,
-    p_limite: LIGNES_MAX,
+    p_limite: LIGNES_PAR_LISTE,
   };
-  // p_par_entreprise : ajouté à la fonction après la génération des types (20261119, à false : par_entreprise = null).
-  const sansLesNombresParEntreprise = { ...demande, p_par_entreprise: false };
-  let { data, error } = await client.rpc("accueil", sansLesNombresParEntreprise);
+  let { data, error } = await client.rpc("accueil", { ...demande, p_par_entreprise: false });
   if (error?.code === FONCTION_ABSENTE) ({ data, error } = await client.rpc("accueil", demande));
   if (error) throw Object.assign(new Error(`Lecture de l'accueil impossible : ${error.message}`), { code: error.code ?? null });
   return accueilDeLaReponse(data, aTrier);
