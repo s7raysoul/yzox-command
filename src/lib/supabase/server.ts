@@ -1,5 +1,4 @@
 import { createServerClient } from "@supabase/ssr";
-import { cookies } from "next/headers";
 import type { Database } from "@/lib/database.types";
 import { fetchParLaFile, fileDuServeur } from "./file-lectures";
 
@@ -8,7 +7,11 @@ import { fetchParLaFile, fileDuServeur } from "./file-lectures";
 // lectures de tables, la connexion et les fichiers passent sans attendre. Le client de service (admin.ts : collecte du matin,
 // récapitulatif, alertes) n'a pas le délai de 8 secondes du rôle de l'utilisateur et ne tourne pas dans les pages : il reste
 // hors de la file.
+// « next/… » n'est chargé qu'au moment de s'en servir, jamais en tête de fichier : ce module est aussi chargé par les tâches de
+// fond de Netlify (netlify/functions, hors de Next), qui ne démarrent pas si un module de Next est importé au chargement
+// (panne du 19.11.2026 ; src/jobs/fonctions-sans-next.test.ts le vérifie).
 export async function createClient() {
+  const { cookies } = await import("next/headers");
   const cookieStore = await cookies();
 
   return createServerClient<Database>(
