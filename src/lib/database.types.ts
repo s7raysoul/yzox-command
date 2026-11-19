@@ -1702,6 +1702,9 @@ isOneToOne: true
 "equipe_ou_service":
 { Args: Record<PropertyKey, never>; Returns: boolean
                            },
+"file_commune":
+{ Args: Record<PropertyKey, never>; Returns: undefined
+                           },
 "index_price_items":
 { Args: { "p_company_id": string,"p_percent": number }; Returns: number
                            },

@@ -16,6 +16,7 @@ import { runFollowUps } from "@/followups/run";
 import type { Json } from "@/lib/database.types";
 import { geocodeMissingCompanies } from "@/lib/geocode";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { enTacheDeFond } from "@/lib/supabase/base-occupee-reprise";
 import { enDernier } from "@/lib/supabase/file-lectures";
 import { createDraft, gardePourEntreprise } from "@/offers/create";
 import { ACTION_MAX } from "@/kit/durees";
@@ -257,10 +258,12 @@ export type DependancesDeLaTache = {
 /**
  * Une tâche de fond lit « en dernier » (src/lib/supabase/file-lectures.ts) : ses lectures lourdes passent une par une, après
  * celles d'un écran qui partage le processus (en local, les tâches tournent dans le serveur de Next). Ses gestes (fonctions
- * qui écrivent) gardent leur rang.
+ * qui écrivent) gardent leur rang. Et c'est une tâche de fond (enTacheDeFond) : une lecture que la file commune de la base
+ * refuse (« base occupée », YZ503) y est relancée une fois après une courte pause (src/lib/supabase/base-occupee-reprise.ts),
+ * personne n'étant là pour toucher « Réessayer » (contrôle des notes par tranches, alerte de fin de collecte…).
  */
 export function executeJob(jobId: string, deps: DependancesDeLaTache = {}) {
-  return enDernier(() => executerLaTache(jobId, deps));
+  return enTacheDeFond(() => enDernier(() => executerLaTache(jobId, deps)));
 }
 
 async function executerLaTache(jobId: string, deps: DependancesDeLaTache) {

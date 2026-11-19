@@ -220,6 +220,41 @@ export const FONCTIONS_QUI_LISENT: ReadonlySet<string> = new Set([
   "won_wall",
 ]);
 
+/**
+ * Les fonctions que la base fait passer une par une pour tous les serveurs (file commune, public.file_commune(), migration
+ * 20261119300000) : les plus lourdes seulement. Recopiées ici, et comparées à la plus récente migration qui définit la
+ * fonction (file-lectures.test.ts) : une fonction ajoutée d'un côté et pas de l'autre fait échouer les essais. Seules ces
+ * fonctions peuvent recevoir « la base est occupée » (YZ503, base-occupee.ts).
+ *
+ * Écarts voulus avec FONCTIONS_QUI_LISENT :
+ *   - notes_verifier et notes_verifier_tranche sont dans la file commune (lourdes) mais pas parmi les lectures de l'application :
+ *     elles réparent ce qu'elles trouvent (fonctions VOLATILE), donc des gestes pour la file d'un processus ;
+ *   - les lectures courtes de l'application (day_stakes, won_wall, outcome_*, attestations_de…) ne sont pas dans la file
+ *     commune : quelques millisecondes, elles n'ont pas à attendre derrière une lourde.
+ */
+export const FONCTIONS_DE_LA_FILE_COMMUNE: ReadonlySet<string> = new Set([
+  "accueil",
+  "attestations_a_renouveler",
+  "chantiers_chiffres",
+  "chantiers_chiffres_par_entreprise",
+  "chantiers_page",
+  "day_counts",
+  "day_gestures",
+  "draft_holes",
+  "draft_readiness",
+  "lettres_et_offres",
+  "lettres_et_offres_comptes",
+  "map_points",
+  "notes_verifier",
+  "notes_verifier_tranche",
+  "project_overview",
+  "recherche_generale",
+  "tour_du_jour",
+]);
+
+/** Les fonctions de la file commune qui ne sont pas des lectures pour l'application (voir FONCTIONS_DE_LA_FILE_COMMUNE). */
+export const FILE_COMMUNE_HORS_LECTURES: ReadonlySet<string> = new Set(["notes_verifier", "notes_verifier_tranche"]);
+
 const CLE_RANG = Symbol.for("file-des-lectures-lourdes.rang");
 
 /** Le rang demandé par le code en cours (enDernier), le même partout dans un processus. */

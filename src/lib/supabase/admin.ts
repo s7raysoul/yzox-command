@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
+import { fetchAvecUneReprise } from "./base-occupee-reprise";
 import { fetchParLaFile, fileDuServeur } from "./file-lectures";
 
 // Clé secrète : contourne la RLS. Réservé aux collecteurs, jamais côté navigateur.
@@ -14,6 +15,8 @@ import { fetchParLaFile, fileDuServeur } from "./file-lectures";
 export function createAdminClient() {
   return createClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SECRET_KEY!, {
     auth: { persistSession: false },
-    global: { fetch: fetchParLaFile(fileDuServeur()) },
+    // Dans une tâche de fond, une lecture refusée par la file commune (YZ503) est relancée une fois, et reprend son tour dans
+    // la file du processus (base-occupee-reprise.ts) ; ailleurs, rien ne change.
+    global: { fetch: fetchAvecUneReprise(fetchParLaFile(fileDuServeur())) },
   });
 }
