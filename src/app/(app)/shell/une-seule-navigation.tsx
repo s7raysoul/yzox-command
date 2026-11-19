@@ -2,7 +2,7 @@
 
 import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useRef } from "react";
-import { cibleDuLien, toucherIgnore } from "./une-seule-navigation-regle";
+import { aNoter, cibleDuLien, toucherIgnore } from "./une-seule-navigation-regle";
 
 /**
  * La page affichée arrive encore : le squelette d'une page (loading.tsx, role="status") ou la place d'un bloc qui attend sa
@@ -13,9 +13,28 @@ function pageEnRoute() {
   return document.querySelector('[aria-busy="true"][role="status"], [aria-busy="true"][aria-hidden="true"], [data-bloc-en-route]') !== null;
 }
 
+/** Un clic qui peut suivre un lien dans la même fenêtre (bouton principal, sans touche de modification). */
+function clicSimple(event: MouseEvent) {
+  return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
+}
+
+/** L'adresse de page visée par le lien cliqué, et l'adresse affichée ; null si ce n'est pas un lien de page de l'outil. */
+function lienDePage(event: MouseEvent): { cible: string; adresse: string } | null {
+  const lien = event.target instanceof Element ? event.target.closest("a[href]") : null;
+  if (!(lien instanceof HTMLAnchorElement)) return null;
+  const ici = window.location;
+  const cible = cibleDuLien(lien.getAttribute("href") ?? "", ici, { target: lien.getAttribute("target"), download: lien.hasAttribute("download") });
+  return cible ? { cible, adresse: `${ici.pathname}${ici.search}` } : null;
+}
+
 /**
  * Posé une fois dans la mise en page de l'outil. Un toucher sur un lien qui redemanderait une page déjà en route est ignoré
  * (une-seule-navigation-regle.ts) : la page continue d'arriver, sans une deuxième requête au serveur. Ne rend rien.
+ *
+ * Deux temps : la décision d'ignorer se prend en capture, avant le lien de Next (qui ne navigue pas après preventDefault) ; le
+ * lien n'est noté « en route » qu'à la fin du chemin du clic (sur window, sans capture). Un clic arrêté en route par une
+ * question « Quitter la page ? » refusée (stopPropagation : devis, prix à garder) n'y arrive pas : il n'est pas noté, et le même
+ * lien répond de nouveau dès qu'on le retouche.
  */
 export function UneSeuleNavigation() {
   const pathname = usePathname();
@@ -30,48 +49,43 @@ export function UneSeuleNavigation() {
   }, [pathname, recherche]);
 
   useEffect(() => {
-    function auToucher(event: MouseEvent) {
-      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-      const lien = event.target instanceof Element ? event.target.closest("a[href]") : null;
-      if (!(lien instanceof HTMLAnchorElement)) return;
-      const ici = window.location;
-      const cible = cibleDuLien(lien.getAttribute("href") ?? "", ici, { target: lien.getAttribute("target"), download: lien.hasAttribute("download") });
-      if (!cible) return;
+    const ignores = new WeakSet<Event>();
+    function decider(event: MouseEvent) {
+      if (event.defaultPrevented || !clicSimple(event)) return;
+      const lien = lienDePage(event);
+      if (!lien) return;
       const maintenant = Date.now();
       const attendu = enRoute.current;
       const ignore = toucherIgnore({
-        cible,
-        adresse: `${ici.pathname}${ici.search}`,
+        ...lien,
         depuisMs: maintenant - depuis.current,
         pageEnRoute: pageEnRoute(),
         enRoute: attendu ? { cible: attendu.cible, depuisMs: maintenant - attendu.t } : null,
       });
+      // Ni le routeur (le lien de Next ne navigue pas après preventDefault) ni le navigateur ne repartent.
       if (ignore) {
-        // Ni le routeur (le lien de Next ne navigue pas après preventDefault) ni le navigateur ne repartent.
         event.preventDefault();
-        return;
+        ignores.add(event);
       }
-      enRoute.current = { cible, t: maintenant };
-      // Même adresse (page déjà arrivée, relue au toucher) : l'adresse ne changera pas ; la page relue est là quand le contenu
-      // change à l'écran.
-      if (cible === `${ici.pathname}${ici.search}`) attendreLeContenu();
     }
-    let observateur: MutationObserver | null = null;
-    function attendreLeContenu() {
-      observateur?.disconnect();
-      const contenu = document.getElementById("contenu") ?? document.body;
-      observateur = new MutationObserver(() => {
-        observateur?.disconnect();
-        observateur = null;
-        enRoute.current = null;
-      });
-      observateur.observe(contenu, { childList: true, subtree: true, characterData: true });
+    function noter(event: MouseEvent) {
+      // Le lien de Next a appelé preventDefault pour naviguer lui-même : ce n'est pas un arrêt. Seul un clic arrêté en route
+      // (stopPropagation) n'arrive pas jusqu'ici. Un toucher ignoré par la garde ne repousse pas l'attente.
+      if (ignores.has(event) || !clicSimple(event)) return;
+      const lien = lienDePage(event);
+      if (lien && aNoter(lien.cible, lien.adresse)) enRoute.current = { cible: lien.cible, t: Date.now() };
     }
-    // En capture : avant le lien de Next, qui lit defaultPrevented.
-    document.addEventListener("click", auToucher, true);
+    // Retour arrière du navigateur : ce qui était en route ne l'est plus.
+    const oublier = () => {
+      enRoute.current = null;
+    };
+    document.addEventListener("click", decider, true);
+    window.addEventListener("click", noter);
+    window.addEventListener("popstate", oublier);
     return () => {
-      document.removeEventListener("click", auToucher, true);
-      observateur?.disconnect();
+      document.removeEventListener("click", decider, true);
+      window.removeEventListener("click", noter);
+      window.removeEventListener("popstate", oublier);
     };
   }, []);
 
