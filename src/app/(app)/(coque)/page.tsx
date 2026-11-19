@@ -64,6 +64,7 @@ import { NOUVEAU_DEVIS } from "../_coque/navigation";
 import { BoutonTour } from "../_tour/bouton-tour";
 import { TOUR_LIMITE_DEFAUT } from "@/chantiers/lecture-tour";
 import { pourLeJournal } from "@/lib/journal";
+import { texteDeLecture } from "@/lib/supabase/base-occupee";
 
 // Le modèle « %s — nom de l'application » de la mise en page ne s'applique pas à la page de son propre segment : titre entier.
 export const metadata: Metadata = { title: { absolute: `Aujourd'hui — ${NOM_APPLICATION}` } };
@@ -142,11 +143,16 @@ export default async function AujourdhuiPage() {
   const attestationsLues = rail.attestations;
   // La page attend la lecture de l'accueil (et deux lectures de tables) : tout l'écran arrive alors d'un bloc ; dans le repli sur
   // les lectures d'avant, elle n'attend que la première, et chaque bloc arrive à sa place.
-  const [trier, sante, reglage] = await Promise.all([
-    rail.trier.catch((error: unknown) => {
-      console.error("Aujourd'hui : lecture des chantiers", pourLeJournal(error));
-      return null;
-    }),
+  // L'erreur de la lecture manquée, gardée avec elle : l'écran dit « La base est occupée » si la file commune l'a refusée
+  // (base-occupee.ts).
+  const [{ trier, erreurTrier }, sante, reglage] = await Promise.all([
+    rail.trier.then(
+      (lu) => ({ trier: lu, erreurTrier: null as unknown }),
+      (error: unknown) => {
+        console.error("Aujourd'hui : lecture des chantiers", pourLeJournal(error));
+        return { trier: null, erreurTrier: error };
+      },
+    ),
     santeLue,
     reglageLu,
   ]);
@@ -234,7 +240,7 @@ export default async function AujourdhuiPage() {
         <div className="flex flex-col gap-3.5 lg:max-w-[640px] lg:gap-5">
           <LectureImpossible
             titre="Les chantiers n'ont pas pu être lus"
-            texte="L'écran ne peut pas dire ce qui vous attend tant que la lecture n'a pas réussi. Rien n'est perdu : réessayez dans un instant."
+            texte={texteDeLecture(erreurTrier, "L'écran ne peut pas dire ce qui vous attend tant que la lecture n'a pas réussi. Rien n'est perdu : réessayez dans un instant.")}
           />
           {repli && boutonTour(0)}
           {/* Une lettre qui se rédige après un « Garder » reste dite, même quand la lecture a manqué. */}
@@ -266,10 +272,15 @@ export default async function AujourdhuiPage() {
   const collecteArretee = !reglage.active || nombres?.collecte === "arretee";
 
   // ——— Le rail entier (les appels d'offres qui ferment, Gardé à Signé), rangé comme avant ; null : une liste n'a pas pu être lue ———
-  const railLu = rail.tout.catch((error: unknown) => {
-    console.error("Aujourd'hui : lecture des chantiers", pourLeJournal(error));
-    return null;
-  });
+  // L'erreur gardée à part : « La base est occupée » si la file commune a refusé la lecture.
+  const railEtErreur = rail.tout.then(
+    (lu) => ({ lu, erreur: null as unknown }),
+    (error: unknown) => {
+      console.error("Aujourd'hui : lecture des chantiers", pourLeJournal(error));
+      return { lu: null, erreur: error };
+    },
+  );
+  const railLu = railEtErreur.then((x) => x.lu);
   const vueLue = railLu.then((lu) => (lu ? rangerAujourdhui(lu) : null));
   // Les appels d'offres qui ferment bientôt : dès que leur liste est lue (les mêmes lignes que le rangement de tout le rail).
   const aDeciderLu = rail.decider
@@ -344,11 +355,12 @@ export default async function AujourdhuiPage() {
         : null;
 
   // Une liste du rail n'a pas pu être lue, ou la réponse a été coupée avant la phrase : dit une fois, en haut, avec « Réessayer ».
-  const chantiersPasLus = (
+  // Avec l'erreur de la lecture manquée quand elle est connue (« La base est occupée » si la file l'a refusée).
+  const chantiersPasLus = (erreurRail: unknown = null) => (
     <div className="mt-2">
       <LectureImpossible
         titre="Les chantiers n'ont pas pu être lus"
-        texte="L'écran ne peut pas dire ce qui vous attend tant que la lecture n'a pas réussi. Rien n'est perdu : réessayez dans un instant."
+        texte={texteDeLecture(erreurRail, "L'écran ne peut pas dire ce qui vous attend tant que la lecture n'a pas réussi. Rien n'est perdu : réessayez dans un instant.")}
       />
     </div>
   );
@@ -452,7 +464,7 @@ export default async function AujourdhuiPage() {
               {/* La phrase du matin, le titre de la page : à l'arrivée du rail, des lettres et des devis. Une liste du rail qui n'a
                   pas pu être lue se dit ici, en haut, une seule fois (les cartes qui en dépendent ne s'affichent pas). */}
               <Bloc
-                lecture={phrasesLues}
+                lecture={Promise.all([phrasesLues, railEtErreur])}
                 attente={
                   phrasesPrevues ? (
                     <AttenteComme>
@@ -462,9 +474,9 @@ export default async function AujourdhuiPage() {
                     <AttenteTitre />
                   )
                 }
-                coupe={chantiersPasLus}
+                coupe={chantiersPasLus()}
               >
-                {(phrases) => (phrases ? <TitreDuMatin phrases={phrases} /> : chantiersPasLus)}
+                {([phrases, { erreur }]) => (phrases ? <TitreDuMatin phrases={phrases} /> : chantiersPasLus(erreur))}
               </Bloc>
             </EnTeteDuMatin>
             {boutonTour(c.offresADecider)}

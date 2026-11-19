@@ -13,6 +13,7 @@ import { EtatVide } from "@/kit/etat-vide";
 import { LigneSuivi } from "@/kit/ligne-suivi";
 import { Repli } from "@/kit/repli";
 import { pourLeJournal } from "@/lib/journal";
+import { texteDeLecture } from "@/lib/supabase/base-occupee";
 
 // La liste d'une commune (lot 7a), ouverte depuis Chercher, la recherche rapide ou la Carte : `/chantiers?commune=…&canton=…`.
 // Tous les chantiers de la commune et de son canton pour l'entreprise choisie, sur une étape ou hors des étapes (écartés,
@@ -50,10 +51,14 @@ export async function ListeCommune({
   const nomEntreprise = idChoisi ? (actives.find((e) => e.id === idChoisi)?.name ?? null) : null;
   const courts = new Map(actives.map((e) => [e.id, nomCourt({ name: e.name, short_name: e.short_name })]));
   const noms = (ids: readonly string[]) => listeNoms(ids.flatMap((id) => (courts.has(id) ? [courts.get(id)!] : [])));
-  const page = await lireCommune(supabase, { entreprises, commune, canton, limite, apresCle }).catch((error: unknown) => {
-    console.error("Chantiers : liste d'une commune", pourLeJournal(error));
-    return null;
-  });
+  // L'erreur gardée avec la lecture : « La base est occupée » si la file commune l'a refusée.
+  const { page, erreur } = await lireCommune(supabase, { entreprises, commune, canton, limite, apresCle }).then(
+    (lue) => ({ page: lue, erreur: null as unknown }),
+    (error: unknown) => {
+      console.error("Chantiers : liste d'une commune", pourLeJournal(error));
+      return { page: null, erreur: error };
+    },
+  );
   const toutVoir = lien ? `/chantiers?entreprise=${encodeURIComponent(lien)}` : "/chantiers";
   // Un seul mot pour ce qui est fermé sans décision : les fermés récents (« clos », moins de 7 jours) rejoignent les terminés,
   // date de fermeture sur la ligne ; « Hors des cinq étapes » ne garde que ce qui en est sorti par une décision ou un geste.
@@ -115,7 +120,7 @@ export async function ListeCommune({
               </BoutonLien>
             }
           >
-            Rien n&apos;est perdu : vérifiez la connexion, puis réessayez.
+            {texteDeLecture(erreur, "Rien n'est perdu : vérifiez la connexion, puis réessayez.")}
           </EtatVide>
         </Carte>
       ) : page.lignes.length === 0 && page.termines.length === 0 ? (

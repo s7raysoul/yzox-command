@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
+import { erreurDeLecture } from "@/lib/supabase/base-occupee";
 import { todayZurich } from "@/lib/format";
 import { lireChiffres, lireLigne, lireLignes, type ChiffresDuJour, type LigneBrute, type LigneChantier, type Liste } from "./rail";
 
@@ -78,7 +79,7 @@ async function lirePageEtNombres(
   });
   if (error) {
     // Le code de la base suit (22023 : une clé de suite illisible ou mal posée) : l'écran distingue une clé refusée d'une panne.
-    throw Object.assign(new Error(`Lecture des chantiers impossible : ${error.message}`), { code: error.code ?? null, cleRefusee: Boolean(apresCle) && error.code === "22023" });
+    throw erreurDeLecture("Lecture des chantiers impossible", error, { cleRefusee: Boolean(apresCle) && error.code === "22023" });
   }
   return pageDeLaReponse(data, { liste, parPage, depart, apresCle });
 }
@@ -146,7 +147,7 @@ export async function lireListe(
     p_note_min: noteMin ?? undefined,
     p_chiffres: false,
   });
-  if (error) throw new Error(`Lecture des chantiers impossible : ${error.message}`);
+  if (error) throw erreurDeLecture("Lecture des chantiers impossible", error);
   return listeDeLaReponse(data, { liste, parPage, depart });
 }
 
@@ -167,7 +168,7 @@ export async function lireChiffresDuJour(
   { entreprises }: { entreprises?: ChoixEntreprises } = {},
 ): Promise<ChiffresDuJour> {
   const { data, error } = await client.rpc("chantiers_chiffres", { p_companies: companies(entreprises) });
-  if (error) throw new Error(`Lecture des nombres du jour impossible : ${error.message}`);
+  if (error) throw erreurDeLecture("Lecture des nombres du jour impossible", error);
   return lireChiffres(data);
 }
 
@@ -202,7 +203,7 @@ export const FONCTION_ABSENTE = "PGRST202";
 /** Les nombres de chaque entreprise active ({ "<id>": chiffres }), en une lecture (chantiers_chiffres_par_entreprise). Une erreur lève. */
 async function lireNombresParEntreprise(client: Client): Promise<unknown> {
   const { data, error } = await client.rpc("chantiers_chiffres_par_entreprise", {});
-  if (error) throw Object.assign(new Error(`Lecture des nombres par entreprise impossible : ${error.message}`), { code: error.code ?? null });
+  if (error) throw erreurDeLecture("Lecture des nombres par entreprise impossible", error);
   return data;
 }
 
@@ -306,7 +307,7 @@ export async function chercher(client: Client, texte: string, limite = 5): Promi
   const groupes = Object.fromEntries(FAMILLES.map((f) => [f, [] as ResultatRecherche[]])) as Record<Famille, ResultatRecherche[]>;
   if (!rechercheValable(texte)) return groupes;
   const { data, error } = await client.rpc("recherche_generale", { p_q: texte.slice(0, RECHERCHE_MAX), p_limite: limite });
-  if (error) throw new Error(`Recherche impossible : ${error.message}`);
+  if (error) throw erreurDeLecture("Recherche impossible", error);
   for (const row of (data ?? []) as unknown as ResultatBrut[]) {
     if (!(FAMILLES as readonly string[]).includes(row.famille)) continue;
     groupes[row.famille as Famille].push({
@@ -379,7 +380,7 @@ export async function lireChantier(client: Client, projectId: string, entreprise
   const cle = `p:${projectId}`;
   const pour = async (choix: ChoixEntreprises): Promise<Omit<ChantierLu, "horsChoix"> | null> => {
     const { data, error } = await client.rpc("chantiers_page", { p_companies: companies(choix), p_cle: cle, p_chiffres: false });
-    if (error) throw new Error(`Lecture du chantier impossible : ${error.message}`);
+    if (error) throw erreurDeLecture("Lecture du chantier impossible", error);
     const page = (data ?? {}) as { jour?: unknown; lignes?: unknown };
     if (typeof page.jour !== "string" || !Array.isArray(page.lignes)) throw new Error("Lecture du chantier impossible : réponse incomplète.");
     const brute = (page.lignes as LigneBrute[]).find((l) => l.cle === cle);

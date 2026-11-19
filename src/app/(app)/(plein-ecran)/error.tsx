@@ -4,6 +4,7 @@ import { RotateCw, TriangleAlert } from "lucide-react";
 import { useEffect } from "react";
 import { Bouton, BoutonLien } from "@/kit/bouton";
 import { Carte } from "@/kit/carte";
+import { digestBaseOccupee, TEXTE_BASE_OCCUPEE } from "@/lib/supabase/base-occupee";
 
 /**
  * Écran plein écran (tour guidé, lettre) qui n'a pas pu s'afficher : en français, dans le style v4. « Réessayer » relit la
@@ -17,6 +18,8 @@ export default function PleinEcranErreur({ error, retry }: { error: unknown; ret
 
   // Erreur du serveur : seule sa référence arrive ici (le message reste dans les journaux du serveur).
   const digest = error instanceof Error && "digest" in error && typeof error.digest === "string" ? error.digest : null;
+  // Une lecture refusée par la file commune de la base (référence « YZ503-… ») : la base est occupée, pas la connexion.
+  const occupee = digestBaseOccupee(digest);
 
   return (
     <div className="flex flex-1 flex-col justify-center px-4 py-10">
@@ -26,7 +29,7 @@ export default function PleinEcranErreur({ error, retry }: { error: unknown; ret
         </span>
         <h1 className="text-titre-panneau font-bold">Cet écran n&apos;a pas pu s&apos;afficher</h1>
         <p className="mx-auto mt-2 max-w-[34ch] text-courant text-encre-2">
-          Vérifiez votre connexion, puis réessayez. Ce que vous avez déjà décidé est enregistré.
+          {occupee ? TEXTE_BASE_OCCUPEE : "Vérifiez votre connexion, puis réessayez."} Ce que vous avez déjà décidé est enregistré.
         </p>
         {digest && <p className="mt-2 text-second text-encre-2">Référence : {digest}</p>}
         <div className="mx-auto mt-5 flex max-w-[360px] flex-col gap-2.5">

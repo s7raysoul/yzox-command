@@ -6,6 +6,7 @@ import { getChoix, getEntreprisesActives } from "@/companies/choix-serveur";
 import { addDays } from "@/documents/status";
 import { formatCount } from "@/estimates/numbers";
 import { requireUser } from "@/lib/auth";
+import { erreurDeLecture } from "@/lib/supabase/base-occupee";
 import { todayZurich } from "@/lib/format";
 import { CANTON_CODES, CANTONS } from "@/lib/referentiels";
 import { lv95ToWgs84 } from "@/lib/swiss-coords";
@@ -132,7 +133,8 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
     p_liste: etape,
   };
   const [pointsResult, missing] = await Promise.all([loadPoints(supabase, pointArgs), missingQuery]);
-  if (pointsResult.error) throw new Error(`Lecture de la carte impossible : ${pointsResult.error.message}`);
+  // Refusée par la file commune de la base : l'écran d'erreur dit « La base est occupée » (erreurDeLecture, error.tsx).
+  if (pointsResult.error) throw erreurDeLecture("Lecture de la carte impossible", pointsResult.error);
 
   const points = (pointsResult.data ?? []).map(lirePoint);
   const shown = points.length;

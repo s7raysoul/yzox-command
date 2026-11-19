@@ -1,6 +1,7 @@
 import { pourLeJournal } from "@/lib/journal";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
+import { erreurDeLecture } from "@/lib/supabase/base-occupee";
 import { lireLigne, type LigneBrute, type LigneChantier } from "./rail";
 import type { ChoixEntreprises } from "./lecture";
 
@@ -112,7 +113,7 @@ export async function lireTourDuJour(
     p_decalage: depuis,
     p_limite_mal_notes: plafondMal,
   });
-  if (error) throw new Error(`Lecture du tour impossible : ${error.message}`);
+  if (error) throw erreurDeLecture("Lecture du tour impossible", error);
   return tourDeLaReponse(data, { plafond, depuis, plafondMal });
 }
 

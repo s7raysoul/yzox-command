@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/lib/database.types";
 import { pourLeJournal } from "@/lib/journal";
+import { erreurDeLecture } from "@/lib/supabase/base-occupee";
 import { enDernier } from "@/lib/supabase/file-lectures";
 import { lireAttestationsARenouveler, lireLettresEtOffres, type AttestationARenouveler } from "@/lettres/lecture";
 import type { LigneLettres } from "@/lettres/vos-lettres";
@@ -130,7 +131,7 @@ export async function lireAccueil(client: Client, entreprises: ChoixEntreprises,
   };
   let { data, error } = await client.rpc("accueil", { ...demande, p_par_entreprise: false });
   if (error?.code === FONCTION_ABSENTE) ({ data, error } = await client.rpc("accueil", demande));
-  if (error) throw Object.assign(new Error(`Lecture de l'accueil impossible : ${error.message}`), { code: error.code ?? null });
+  if (error) throw erreurDeLecture("Lecture de l'accueil impossible", error);
   return accueilDeLaReponse(data, aTrier);
 }
 

@@ -264,6 +264,7 @@ test("branché à la fin de chaque collecte d'un lot (tâche du matin et « Lanc
   // action d'écran).
   const ou = execSync("grep -rl notes_verifier src netlify --include=*.ts --include=*.tsx --include=*.mts || true", { encoding: "utf8" })
     .split("\n")
-    .filter((f) => f && !f.includes(".test.") && !f.endsWith("database.types.ts"));
+    // file-lectures.ts ne fait que nommer ces fonctions (la liste de la file commune de la base), sans les appeler.
+    .filter((f) => f && !f.includes(".test.") && !f.endsWith("database.types.ts") && f !== "src/lib/supabase/file-lectures.ts");
   assert.deepEqual(ou, ["src/jobs/notes-du-matin.ts"]);
 });
