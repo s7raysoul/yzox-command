@@ -199,7 +199,7 @@ Ce qui change pour l'équipe dès le déploiement :
 
 **Défaire** : Netlify, **Deploys**, le dernier déploiement de la v3.5 (07.11.2026), **Publish deploy**. Rien à défaire dans la base. Le numéro de build de `/login` redevient celui noté à l'étape 1. Attention : après ce retour en arrière, `main` contient toujours le correctif, et la prochaine publication de `main` le remettrait en ligne ; si le correctif lui-même est en cause, il faut d'abord le corriger ou l'annuler dans `main` (et vérifier dans Netlify que la publication automatique n'est pas restée bloquée sur l'ancien déploiement).
 
-### Mise à jour v4.0.2 « l'accueil en une lecture » (pas encore en ligne)
+### Mise à jour v4.0.2 « l'accueil en une lecture » (en ligne depuis le 19.11.2026)
 
 **Pourquoi.** Le serveur de base de production ne supporte qu'une lecture lourde à la fois (v4.0.1 ci-dessous). L'accueil en faisait 5 avant son contenu puis 3 ; il n'en fait plus qu'une. La rangée « Par entreprise » et les boutons d'entreprise de « Écarter les avis notés 2 ou moins », coupés en urgence dans `c7db82f2`, reviennent.
 
@@ -210,6 +210,8 @@ Ce qui change pour l'équipe dès le déploiement :
 **Marche à suivre** : hors de la chaîne du matin (05:00 à 07:00 UTC) ; aucune requête active (`pg_stat_activity`) ; `db push --dry-run` liste ce seul fichier ; `db push --yes` ; `notify pgrst, 'reload schema';` ; contrôles : 115 migrations, prix `589|7e79b386249047b9121354c5bafb0582`, notes 0 et 0, `has_function_privilege('anon', 'public.accueil(uuid[], integer, integer, timestamptz, boolean)', 'execute')` faux, et en lecture seule, rôle `authenticated` : chaque clé d'`accueil()` égale à l'appel qu'elle remplace ; mesurer `accueil(p_par_entreprise => false)`, `accueil()` et `chantiers_chiffres_par_entreprise()`. Puis publier le code et lire le journal de la base au premier chargement du patron.
 
 **Pour défaire** : republier le code d'avant (`bb3ef0ee`), puis `psql -v ON_ERROR_STOP=1 -f docs/defaire/20261119100000_lecture_de_l_accueil.sql`.
+
+**Fait le 19.11.2026** (accord du patron : « Oui, allez-y ») : migration à 07:49 UTC (2 s, aucune requête active, tâches du matin finies), code `3d02316a` publié à 07:51 UTC. Contrôles justes : 115 migrations, 185 fonctions, 7 vues, 72 déclencheurs, prix inchangés, notes 0 et 0 sur 13 400, `anon` refusé, et chaque partie d'`accueil()` égale à l'appel qu'elle remplace (à trier, tour, `day_counts`, lettres, les 5 entreprises, `chantiers_chiffres_par_entreprise`). Temps en production, rôle `authenticated`, aller-retour compris : `accueil(p_par_entreprise => false)` 0,65 à 0,75 s (77 ko) ; `accueil()` 1,23 s ; `chantiers_chiffres_par_entreprise()` 0,60 s ; `chantiers_chiffres()` 0,38 s ; `chantiers_page(30)` 0,38 s ; `tour_du_jour()` 0,53 s.
 
 **À savoir** : avec la lecture unique, une seule partie en panne fait tomber tout Aujourd'hui (« Les chantiers n'ont pas pu être lus », « Réessayer »). `p_limite` reste à 500 : l'écran tire des listes Gardé à Signé toutes les lignes qui demandent un geste, où qu'elles soient (essai : à 100, les 12 offres à rendre, aux rangs 207 à 233, disparaissent). La réponse grossira avec les décisions (2,9 Mo et 451 ms en local quand 78 % des avis sont décidés) : le lot suivant fera rendre ces lignes par la base dans leurs propres listes.
 
