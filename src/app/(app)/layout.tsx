@@ -11,6 +11,7 @@ import { AppBadge } from "./shell/app-badge";
 import { PaletteProvider } from "./shell/command-palette";
 import { EcranCoupe } from "./shell/ecran-coupe";
 import { SansErreur } from "./shell/sans-erreur";
+import { UneSeuleNavigation } from "./shell/une-seule-navigation";
 import { Coque } from "./shell/coque";
 import { EntrepriseProvider } from "./shell/entreprise-choix";
 import { NOM_APPLICATION } from "@/brand/marque";
@@ -73,6 +74,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <PerteDite />
             {/* L'écran ouvert en entier puis coupé en route : il le dit, avec « Réessayer » (jamais pour une navigation au toucher). */}
             <EcranCoupe />
+            {/* Un deuxième toucher sur un lien dont la page est déjà en route ne la redemande pas au serveur. */}
+            <Suspense fallback={null}>
+              <UneSeuleNavigation />
+            </Suspense>
             {/* Si la réponse est coupée avant la pastille, la page reste : seule la pastille manque (SansErreur). */}
             <SansErreur>
               <Suspense fallback={<AppBadge count={null} />}>

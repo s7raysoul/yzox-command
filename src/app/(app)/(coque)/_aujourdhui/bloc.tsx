@@ -15,7 +15,7 @@ import { SansErreur } from "../../shell/sans-erreur";
  */
 export function Bloc<T>({
   lecture,
-  attente = null,
+  attente: place = null,
   coupe = null,
   children,
 }: {
@@ -24,6 +24,14 @@ export function Bloc<T>({
   coupe?: React.ReactNode;
   children: (lu: T) => React.ReactNode;
 }) {
+  // Avec la place grise, une marque cachée : le bloc est encore en route (shell/une-seule-navigation.tsx : un deuxième toucher
+  // sur l'onglet de la page qui arrive ne relance pas tout au serveur), même quand le bloc n'a pas de place grise.
+  const attente = (
+    <>
+      {place}
+      <span hidden data-bloc-en-route="" />
+    </>
+  );
   return (
     <SansErreur secours={coupe}>
       <Suspense fallback={attente}>
