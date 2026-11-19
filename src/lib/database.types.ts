@@ -1853,6 +1853,9 @@ isOneToOne: true
 "notes_verifier":
 { Args: Record<PropertyKey, never>; Returns: Json
                            },
+"notes_verifier_tranche":
+{ Args: { "p_tranche": number,"p_tranches": number }; Returns: Json
+                           },
 "offre_deposer":
 { Args: { "p_draft": string,"p_le"?: string,"p_manques"?: Json,"p_par": string }; Returns: Json
                            },
