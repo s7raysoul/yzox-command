@@ -364,6 +364,28 @@ test("les nombres par entreprise sont gardés une minute : la lecture ne repart 
   assert.equal(appels.length, 4);
 });
 
+test("les nombres par entreprise : trois demandes parties ensemble dans un même serveur n'en font qu'une, les autres attendent sa réponse", async () => {
+  viderCacheParEntreprise();
+  const t0 = new Date("2026-11-19T18:12:44Z");
+  let reussir!: (v: { data: unknown; error: null }) => void;
+  const appels: string[] = [];
+  const lent = {
+    rpc: (fn: string) => {
+      appels.push(fn);
+      return new Promise((r) => (reussir = r));
+    },
+  } as unknown as SupabaseClient<Database>;
+  // La ruée du 19.11.2026 : Chantiers rendu trois fois au même instant (chacune demande la rangée « Par entreprise »).
+  const rendus = [0, 10, 20].map((ms) => lireNouveauParEntreprise(lent, ["a", "b"], { membre: true, maintenant: new Date(t0.getTime() + ms) }));
+  assert.deepEqual(appels, ["chantiers_chiffres_par_entreprise"], "une seule lecture part ; les deux autres attendent la même réponse");
+  reussir({ data: { a: pourUneEntreprise(1, 2, 3), b: pourUneEntreprise(4, 5, 6) }, error: null });
+  const lus = await Promise.all(rendus);
+  assert.equal(lus[0].length, 2);
+  assert.deepEqual(lus[1], lus[0]);
+  assert.deepEqual(lus[2], lus[0]);
+  assert.equal(appels.length, 1);
+});
+
 test("les nombres par entreprise : jamais gardés ni servis pour un compte qui n'est pas de l'équipe ; une lecture manquée n'est pas gardée", async () => {
   viderCacheParEntreprise();
   const t0 = new Date("2026-11-19T08:00:00Z");
