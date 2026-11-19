@@ -199,13 +199,13 @@ Ce qui change pour l'équipe dès le déploiement :
 
 **Défaire** : Netlify, **Deploys**, le dernier déploiement de la v3.5 (07.11.2026), **Publish deploy**. Rien à défaire dans la base. Le numéro de build de `/login` redevient celui noté à l'étape 1. Attention : après ce retour en arrière, `main` contient toujours le correctif, et la prochaine publication de `main` le remettrait en ligne ; si le correctif lui-même est en cause, il faut d'abord le corriger ou l'annuler dans `main` (et vérifier dans Netlify que la publication automatique n'est pas restée bloquée sur l'ancien déploiement).
 
-### Mise à jour v4.0.1 « lectures plus légères » (pas encore en ligne)
+### Mise à jour v4.0.1 « lectures plus légères » (en ligne depuis le 19.11.2026)
 
 **Pourquoi.** La v4.0 est en ligne depuis le 18.11.2026 (71 migrations à 19:15 UTC, code publié à 19:16 UTC). À la première connexion du patron, l'accueil est resté vide : le serveur de base de production est le plus petit modèle de Supabase (formule gratuite, processeur partagé, 0,5 Go) ; une lecture lourde y prend 0,3 à 3 s seule, et l'accueil en lançait huit à seize ensemble, coupées par le délai de 8 s du rôle `authenticated` (réponse 500, code 57014). Les répétitions avaient mesuré les lectures une par une, sur un Mac : **avant toute mise en ligne qui touche des lectures, rejouer le chargement complet d'un écran, toutes ses lectures ensemble, rôle `authenticated`, contre la production en lecture seule ou une base de la même taille.**
 
 **Déjà en ligne, code seul (accord du patron du 18.11.2026, « Corriger et rester en v4 »)** : `b5690c36` (les appels `/rest/v1/rpc/…` du client de l'utilisateur passent un par un, `src/lib/supabase/file-lectures.ts`) puis `c7db82f2` (une liste vide n'est plus lue ; les nombres par entreprise coupés derrière `NOMBRES_PAR_ENTREPRISE` ; « Aussi à faire » et la pastille en dernier ; écran d'erreur global en français). Mesuré en production ensuite : l'accueil s'affiche en 6 s environ (cinq lectures), sans erreur. La fonction Netlify est coupée vers 26 s.
 
-**Ce que cette mise à jour passe en base (accord du patron à redemander)** : trois migrations, en un seul `supabase db push` sans option, dans l'ordre des noms :
+**Ce que cette mise à jour passe en base (accord du patron : « Oui, appliquez maintenant », 19.11.2026)** : trois migrations, en un seul `supabase db push` sans option, dans l'ordre des noms :
 1. `20261117560000_menage_ancien_tri` (le ménage de la v4.0, partie F plus bas, resté en attente) ;
 2. `20261118200000_draft_readiness_leger` (l'état des lettres : le texte de chaque lettre lu une seule fois) ;
 3. `20261118210000_lectures_plus_legeres` (la vue `nouveaux_par_entreprise`, `chantiers_rail_partiel`, `chantiers_page`, `lettres_et_offres`).
@@ -219,6 +219,22 @@ Mêmes signatures, mêmes droits, mêmes résultats : prouvé identique octet po
 4. `notify pgrst, 'reload schema';`
 5. Contrôles : 114 migrations ; `to_regprocedure('public.decide_liasse(text, uuid[], date)')`, `to_regprocedure('public.tri_gestes_du_jour(date, uuid)')`, `to_regclass('public.tri_par_entreprise')`, `to_regclass('public.triage_classee')` tous nuls ; 178 fonctions, 7 vues ; `project_triage` 2 lignes ; `has_table_privilege('authenticated','public.project_triage','insert')` faux ; prix `589|7e79b386249047b9121354c5bafb0582` ; `notes_des_paires` égale à `notes_par_entreprise_calcul` (0 et 0).
 6. Mesurer en lecture seule, rôle `authenticated`, les cinq lectures seules puis trois ensemble, et noter les temps ici.
+
+**Fait le 19.11.2026 à 03:51 UTC** : `supabase db push` en 2 s, sans erreur, aucune requête active juste avant. Contrôles du point 5 tous justes (114 migrations, quatre nuls, 178 fonctions, 7 vues, 72 déclencheurs, `project_triage` 2 lignes et insertion refusée, prix `589|7e79b386249047b9121354c5bafb0582`, notes 0 et 0 sur 13 400). Temps mesurés en production, rôle `authenticated`, environ 55 ms d'aller-retour compris :
+
+| Lecture, seule | Avant | Après |
+|---|---|---|
+| `chantiers_chiffres()` | 0,8 s | 0,32 à 0,47 s |
+| `chantiers_page(p_limite => 30)` | 0,75 à 1,1 s | 0,41 à 0,47 s |
+| `tour_du_jour()` | 0,9 s | 0,49 s |
+| `lettres_et_offres()` | 0,45 s | 0,18 à 0,24 s |
+| `day_counts(current_date, null)` | 0,27 s | 0,18 s |
+
+**Ensemble, le serveur s'effondre toujours** : trois lectures ensemble 2,9 à 3,4 s chacune ; cinq ensemble 2,5 à 19 s. La file côté serveur (une lecture lourde à la fois) reste indispensable, et le but est une seule lecture par écran.
+
+**Code publié ensuite, le 19.11.2026** : `f33cd662` à 04:20 UTC (Aujourd'hui et Chantiers par morceaux, gestes devant les lectures, relecture après « Garder » lettre par lettre, filet d'un écran coupé), puis `bb3ef0ee` à 05:36 UTC (les tâches de fond repartent, voir ci-dessous).
+
+**Panne des tâches de fond, du 18.11.2026 19:16 UTC au 19.11.2026 05:36 UTC.** Depuis la publication de la v4, les cinq fonctions de Netlify (`daily`, `daily-followups`, `daily-architects`, `daily-digest`, `jobs-background`) ne démarraient plus : `Cannot find module '/var/task/node_modules/next/headers' imported from /var/task/netlify/functions/daily.mjs`. Cause : `src/followups/send.ts` importe `src/quotes/signals.ts`, qui depuis la v4 importe en tête de fichier `next/headers` (par `src/lib/supabase/server.ts`, `src/quotes/adresse-des-devis.ts`, `src/lib/site-url.ts`) et `next/cache` (par `src/quotes/accept.ts`) ; hors de Next, Node ne trouve pas ces modules. Effets : la collecte du 19.11 à 05:00 UTC n'est pas partie, et une collecte lancée à la main le 18.11 à 21:50 UTC est restée « en file ». Invisible en local, où les tâches tournent dans le serveur de Next. Correction : ces quatre fichiers chargent Next au moment de s'en servir (`await import("next/…")`), et `src/jobs/fonctions-sans-next.test.ts` interdit tout import de Next en tête d'un fichier chargé par `netlify/functions`. **Avant toute mise en ligne : empaqueter chaque fonction de `netlify/functions` hors de Next et la charger avec Node (elle doit se charger sans erreur), et après la mise en ligne lire `netlify logs --source functions --function daily` au passage de la première tâche planifiée.**
 
 **Pour défaire** (chaque script par `psql -v ON_ERROR_STOP=1 -f`, il refuse un mauvais ordre) : `docs/defaire/20261118210000_lectures_plus_legeres.sql`, puis `docs/defaire/20261118200000_draft_readiness_leger.sql`, puis seulement `docs/defaire/20261117560000_menage_ancien_tri.sql`. Le code publié n'a pas à changer : il marche avec et sans ces trois migrations.
 
