@@ -463,3 +463,47 @@ test("toute fonction appelée par l'application est classée : celles qui lisent
   assert.deepEqual(nonClassees, []);
   assert.deepEqual(GESTES.filter((g) => FONCTIONS_QUI_LISENT.has(g)), [], "un geste n'est jamais dans la liste des lectures");
 });
+
+// ——— Une lecture « en dernier » ne peut pas attendre sans fin ———
+
+test("famine : sous un flot continu de lectures de l'écran, une lecture « en dernier » passe après son attente maximale", async () => {
+  // Une lecture de l'écran arrive toutes les quelques millisecondes : sans limite, l'instant d'attente repart à chaque fois.
+  const file = creerFile({ attenteEnDernierMs: 50, attenteEnDernierMaxMs: 60 });
+  const parties: string[] = [];
+  const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+  const pastille = file.passer(async () => {
+    parties.push("pastille");
+  }, null, RANG.enDernier);
+  let flot = true;
+  const lectures: Promise<void>[] = [];
+  const debut = Date.now();
+  while (flot && Date.now() - debut < 600) {
+    lectures.push(file.passer(async () => {
+      parties.push("lecture");
+      await pause(8);
+    }));
+    await pause(10);
+    if (parties.includes("pastille")) flot = false;
+  }
+  await Promise.all([...lectures, pastille]);
+  const rang = parties.indexOf("pastille");
+  assert.ok(rang > 0, "elle a laissé passer des lectures de l'écran");
+  assert.ok(Date.now() - debut < 400, "servie peu après son attente maximale, pas à la fin du flot");
+  assert.deepEqual(file.etat(), { enCours: 0, enAttente: 0 });
+});
+
+test("famine : même en retard, une lecture « en dernier » passe après un geste, et devant les lectures qui attendent", async () => {
+  const file = creerFile({ attenteEnDernierMs: 5, attenteEnDernierMaxMs: 20 });
+  const parties: string[] = [];
+  const premiere = tacheTenue();
+  const tache = (nom: string) => async () => {
+    parties.push(nom);
+  };
+  const enCours = file.passer(() => premiere.promesse);
+  const rendus = [file.passer(tache("pastille"), null, RANG.enDernier), file.passer(tache("lettres")), file.passer(tache("garder"), null, RANG.geste)];
+  // La lecture en cours dure plus que l'attente maximale.
+  await new Promise((r) => setTimeout(r, 30));
+  premiere.reussir("fin");
+  await Promise.all([enCours, ...rendus]);
+  assert.deepEqual(parties, ["garder", "pastille", "lettres"]);
+});

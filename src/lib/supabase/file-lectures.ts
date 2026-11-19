@@ -28,6 +28,13 @@ export const PLACE_MAX_MS = 20_000;
  */
 export const ATTENTE_EN_DERNIER_MS = 300;
 
+/**
+ * Attente la plus longue d'une lecture « en dernier » : au-delà, elle passe à la prochaine place libre, devant les lectures de
+ * l'écran (un geste reste devant elle). Sans cette limite, un serveur qui reçoit sans cesse des lectures courtes ne la
+ * servirait jamais.
+ */
+export const ATTENTE_EN_DERNIER_MAX_MS = 10_000;
+
 /** Les rangs d'attente : un geste d'abord, puis les lectures de l'écran, puis les lectures « en dernier ». */
 export const RANG = { geste: 0, lecture: 1, enDernier: 2 } as const;
 export type Rang = (typeof RANG)[keyof typeof RANG];
@@ -47,7 +54,8 @@ export function creerFile({
   aLaFois = LECTURES_LOURDES_A_LA_FOIS,
   placeMaxMs = PLACE_MAX_MS,
   attenteEnDernierMs = ATTENTE_EN_DERNIER_MS,
-}: { aLaFois?: number; placeMaxMs?: number; attenteEnDernierMs?: number } = {}): FileDeLectures {
+  attenteEnDernierMaxMs = ATTENTE_EN_DERNIER_MAX_MS,
+}: { aLaFois?: number; placeMaxMs?: number; attenteEnDernierMs?: number; attenteEnDernierMaxMs?: number } = {}): FileDeLectures {
   const places = Math.max(1, Math.floor(aLaFois));
   let enCours = 0;
   const attentes: Array<Array<() => void>> = [[], [], []];
@@ -57,16 +65,19 @@ export function creerFile({
   // donc un court instant (attenteEnDernierMs) qu'aucune lecture de l'écran n'arrive ; ensuite, elles s'enchaînent sans attendre.
   let reveil: ReturnType<typeof setTimeout> | null = null;
   let apresEnDernier = false;
+  // L'heure d'arrivée de chaque lecture « en dernier » qui attend : passé attenteEnDernierMaxMs, elle n'attend plus les autres.
+  const arrivees = new Map<() => void, number>();
 
   const suivante = () => {
     while (enCours < places) {
-      // Un geste d'abord, puis une lecture de l'écran.
-      const pressee = attentes[RANG.geste].shift() ?? attentes[RANG.lecture].shift();
+      const dernieres = attentes[RANG.enDernier];
+      // Un geste d'abord ; puis une lecture « en dernier » qui a trop attendu ; puis une lecture de l'écran.
+      const enRetard = dernieres.length > 0 && Date.now() - (arrivees.get(dernieres[0]) ?? 0) >= attenteEnDernierMaxMs;
+      const pressee = attentes[RANG.geste].shift() ?? (enRetard ? dernieres.shift() : undefined) ?? attentes[RANG.lecture].shift();
       if (pressee) {
         pressee();
         continue;
       }
-      const dernieres = attentes[RANG.enDernier];
       if (dernieres.length === 0) {
         // Plus rien n'attend : la prochaine lecture « en dernier » attendra de nouveau son instant (un autre chargement commence).
         apresEnDernier = false;
@@ -124,15 +135,18 @@ export function creerFile({
     const rendu = new Promise<T>((resolve, reject) => {
       const tour = () => {
         signal?.removeEventListener("abort", annuler);
+        arrivees.delete(tour);
         lancer(tache, rang).then(resolve, reject);
       };
       // Annulée pendant l'attente : elle quitte la file sans jamais partir.
       const annuler = () => {
         const i = attente.indexOf(tour);
         if (i >= 0) attente.splice(i, 1);
+        arrivees.delete(tour);
         reject(signal!.reason);
       };
       signal?.addEventListener("abort", annuler, { once: true });
+      if (rang === RANG.enDernier) arrivees.set(tour, Date.now());
       attente.push(tour);
     });
     // « En dernier » avec une place libre : elle part après son instant d'attente (ou tout de suite à la suite d'une autre).
