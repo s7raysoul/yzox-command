@@ -17,7 +17,7 @@ import {
   VIDE_ETAPE,
   type AutreListe,
 } from "@/chantiers/chantiers";
-import { lancerChantiers, lireChiffresDuJour, lireJusqua, lireNouveauParEntreprise, NOMBRES_PAR_ENTREPRISE, type NouveauDUneEntreprise, type PageChantiers } from "@/chantiers/lecture";
+import { lancerChantiers, lireChiffresDuJour, lireJusqua, lireNouveauParEntreprise, type NouveauDUneEntreprise, type PageChantiers } from "@/chantiers/lecture";
 import { ETAPES, type Etape, type LigneChantier } from "@/chantiers/rail";
 import { entrepriseAffichee, entrepriseDuLien } from "@/companies/choix";
 import { getChoix, getLectureEntreprises } from "@/companies/choix-serveur";
@@ -203,8 +203,8 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
   const sansFiltreLu = !autre && noteMin ? lireChiffresDuJour(supabase, { entreprises: entreprisesLues }) : Promise.resolve(null);
   // Attendue juste après : une panne lève là (le .catch vide ne sert qu'à ne pas la signaler deux fois si Nouveau échoue avant).
   sansFiltreLu.catch(() => undefined);
-  // « Toutes » : Nouveau entreprise par entreprise (une lecture des nombres par entreprise), en dernier dans la file ; coupé
-  // pour l'instant (NOMBRES_PAR_ENTREPRISE).
+  // « Toutes » : Nouveau entreprise par entreprise (une seule lecture pour toutes les entreprises, chantiers_chiffres_par_
+  // entreprise), en dernier dans la file : elle ne retarde ni la liste Nouveau ni les étapes.
   const parEntrepriseLu = !idChoisi && surNouveau ? enDernier(() => lireNouveauParEntreprise(supabase, actives.map((e) => e.id))) : Promise.resolve([]);
   const luBrut = await Promise.all([etapesLues ? etapesLues.nouveau : lireJusqua(supabase, { entreprises: entreprisesLues, liste: autre, nombre: n }), sansFiltreLu])
     .then(([premiere, sansFiltre]) => ({ page: premiere, sansFiltre }))
@@ -421,7 +421,7 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
         <Bloc
           lecture={parEntrepriseLu}
           attente={
-            NOMBRES_PAR_ENTREPRISE && !idChoisi && surNouveau && actives.length > 1 ? (
+            !idChoisi && surNouveau && actives.length > 1 ? (
               <Attente className="hidden flex-col gap-1.5 px-1 sm:flex lg:max-w-[760px] lg:px-0 xl:max-w-none">
                 <span className="h-[19px] w-28 rounded-full bg-carte-2" />
                 <span className="grid grid-cols-3 gap-1.5 xl:grid-cols-5">

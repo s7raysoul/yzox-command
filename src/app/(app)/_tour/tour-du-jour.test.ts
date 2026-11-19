@@ -99,12 +99,11 @@ test("lot 6 : le bouton lit le total seul (douze au plus, le nombre que l'écran
 
 test("lot 6 : l'accueil revient à ses huit lignes et lit le nombre du tour en même temps que le reste", () => {
   const accueil = readFileSync("src/app/(app)/(coque)/page.tsx", "utf8");
-  assert.match(accueil, /lancerAujourdhui\(supabase, choix \? \[choix\.id\] : null\)/);
-  // Lancé avec les autres lectures, avant que la page n'attende sa première lecture (aucune attente ajoutée après coup) : le
-  // bouton arrive à sa place quand son nombre est lu (18.11.2026 : l'écran arrive morceau par morceau).
-  const lancement = accueil.indexOf("const tourLu = rail.listesLancees.then(() => nombreDuTour(supabase, entreprisesLues));");
-  assert.ok(lancement > 0 && lancement < accueil.indexOf("const [trier, sante, reglage] = await Promise.all(["));
-  assert.doesNotMatch(accueil, /await nombreDuTour\(/);
+  // 19.11.2026 : le nombre du tour vient de la lecture de l'accueil, la seule de l'écran (aucune attente ajoutée après coup) ;
+  // le bouton garde sa place réservée (dans le repli sur les lectures d'avant, il arrive à son tour).
+  assert.match(accueil, /const rail = await getAccueil\(\);/);
+  assert.match(accueil, /const tourLu = rail\.tour;/);
+  assert.doesNotMatch(accueil, /nombreDuTour\(|lireTourDuJour\(/);
   assert.match(accueil, /<Bloc\s+lecture=\{tourLu\}/);
   assert.match(accueil, /<BoutonTour nombre=\{nombreTour \?\? \{ bons: 0, malNotes: 0 \}\} jour=/);
   const tour = readFileSync("src/app/(app)/(plein-ecran)/tour/page.tsx", "utf8");
@@ -121,7 +120,10 @@ test("lot 6 : la fenêtre d'ici après-demain, la même pour la lecture, la suit
   const tour = readFileSync("src/app/(app)/_tour/tour-du-jour.ts", "utf8");
   const actions = readFileSync("src/app/(app)/_tour/actions.ts", "utf8");
   assert.match(tour, /lireTourDuJour\(client, \{ entreprises, jours: TOUR_JOURS_DEFAUT,/);
-  assert.match(tour, /lireNombresDuTour\(client, entreprises, TOUR_JOURS_DEFAUT\)/);
+  // Le nombre du bouton de l'accueil : lu avec la même fenêtre (lecture-tour.ts), et rendu avec elle par la lecture de l'accueil
+  // (la fonction accueil de la base appelle le tour pour 2 jours, sans ligne, 50 mal notés au plus).
+  assert.match(readFileSync("src/chantiers/lecture-tour.ts", "utf8"), /nombresDuBouton\(await lireNombresDuTour\(client, entreprises, TOUR_JOURS_DEFAUT\)\)/);
+  assert.match(readFileSync("supabase/migrations/20261119100000_lecture_de_l_accueil.sql", "utf8"), /v_tour := public\.tour_du_jour_sur\(v_rail, p_companies, 2, 0, 0, 50\);/);
   assert.match(actions, /ecarterLesMalNotes\(supabase, \{ entreprises: choix, jours: TOUR_JOURS_DEFAUT,/);
   assert.match(actions, /lireTourDuJour\(supabase, \{ entreprises: choix, jours: TOUR_JOURS_DEFAUT,/);
   // Aucun appel du tour sans sa fenêtre, passée en clair (tri_ecarter_mal_notes n'a pas de défaut).

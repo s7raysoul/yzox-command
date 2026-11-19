@@ -176,10 +176,12 @@ export function nomDeLaFonction(input: RequestInfo | URL): string | null {
  * gestes restent vifs ; une lecture oubliée ici passerait seulement plus tôt que les autres, toujours une à la fois.
  */
 export const FONCTIONS_QUI_LISENT: ReadonlySet<string> = new Set([
+  "accueil",
   "attestations_a_renouveler",
   "attestations_de",
   "attestations_demandees",
   "chantiers_chiffres",
+  "chantiers_chiffres_par_entreprise",
   "chantiers_page",
   "chiffrage_delai",
   "collecte_du_matin",
@@ -221,6 +223,15 @@ function rangEnCours(): AsyncLocalStorage<Rang> {
  */
 export function enDernier<T>(f: () => T): T {
   return rangEnCours().run(RANG.enDernier, f);
+}
+
+/**
+ * Les lectures lancées par `f` passent à leur tour, comme toute lecture de l'écran, même si `f` est appelée depuis un code
+ * qui a demandé « en dernier » : la lecture de l'accueil est partagée par la page et par la pastille de l'icône (qui est « en
+ * dernier ») ; qui que ce soit qui la lance le premier, elle reste une lecture de l'écran.
+ */
+export function aSonTour<T>(f: () => T): T {
+  return rangEnCours().run(RANG.lecture, f);
 }
 
 /**

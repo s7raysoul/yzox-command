@@ -79,6 +79,17 @@ async function lirePageEtNombres(
     // Le code de la base suit (22023 : une clé de suite illisible ou mal posée) : l'écran distingue une clé refusée d'une panne.
     throw Object.assign(new Error(`Lecture des chantiers impossible : ${error.message}`), { code: error.code ?? null, cleRefusee: Boolean(apresCle) && error.code === "22023" });
   }
+  return pageDeLaReponse(data, { liste, parPage, depart, apresCle });
+}
+
+/**
+ * Une page lue dans une réponse de chantiers_page avec les nombres (celle de l'appel, ou la même réponse rendue dans celle
+ * de l'accueil) : mêmes garde-fous partout (réponse incomplète, liste coupée).
+ */
+export function pageDeLaReponse(
+  data: unknown,
+  { liste, parPage, depart, apresCle = null }: { liste: Liste | null; parPage: number; depart: number; apresCle?: string | null },
+): { page: PageChantiers; chiffresBruts: unknown } {
   const page = (data ?? {}) as { jour?: unknown; chiffres?: unknown; total?: unknown; lignes?: unknown; suite?: unknown; suite_cle?: unknown };
   if (
     typeof page.jour !== "string" ||
@@ -135,6 +146,11 @@ export async function lireListe(
     p_chiffres: false,
   });
   if (error) throw new Error(`Lecture des chantiers impossible : ${error.message}`);
+  return listeDeLaReponse(data, { liste, parPage, depart });
+}
+
+/** Une liste lue dans une réponse de chantiers_page sans les nombres (celle de l'appel, ou la même rendue dans l'accueil). */
+export function listeDeLaReponse(data: unknown, { liste, parPage, depart }: { liste: Liste; parPage: number; depart: number }): ListeLue {
   const page = (data ?? {}) as { jour?: unknown; total?: unknown; lignes?: unknown; suite?: unknown };
   if (typeof page.jour !== "string" || typeof page.total !== "number" || !Array.isArray(page.lignes) || typeof page.suite !== "boolean") {
     throw new Error("Lecture des chantiers impossible : réponse incomplète.");
@@ -154,35 +170,41 @@ export async function lireChiffresDuJour(
   return lireChiffres(data);
 }
 
-/**
- * Les nombres de Nouveau entreprise par entreprise sont-ils lus ? Coupés le 18.11.2026 (urgence) : une lecture lourde par
- * entreprise (cinq chez le patron) sur une base de production qui en passe une à la fois, pour un bloc que le téléphone ne
- * montre pas. Coupés, rien n'est lu : la rangée « Par entreprise » est absente (comme quand sa lecture échoue), et le geste
- * « Écarter les avis notés 2 ou moins » demande de choisir l'entreprise en haut de l'écran. À remettre quand ces nombres
- * viendront d'une seule lecture, ou arriveront après le reste de l'écran.
- */
-export const NOMBRES_PAR_ENTREPRISE: boolean = false;
-
 /** Nouveau d'une entreprise : ses avis notés 5 et 4, et son total (chantiers_chiffres pour elle seule). */
 export type NouveauDUneEntreprise = { id: string; cinq: number; quatre: number; total: number; sousTrois: number };
 
 /**
- * Nouveau entreprise par entreprise (« Carrelage : 8 à 5/5 · 291 à 4/5 ») : une lecture de chantiers_chiffres par entreprise,
- * en parallèle (environ 230 ms chacune dans la base). Une lecture manquée laisse l'entreprise de côté (jamais un zéro inventé).
+ * Nouveau entreprise par entreprise à partir des nombres de chacune ({ "<id>": chiffres }, tels que la base les rend), dans
+ * l'ordre des entreprises données. Une entreprise absente ou aux nombres illisibles est laissée de côté (jamais un zéro inventé).
+ */
+export function nouveauParEntreprise(parEntreprise: unknown, ids: readonly string[]): NouveauDUneEntreprise[] {
+  const nombres = parEntreprise && typeof parEntreprise === "object" && !Array.isArray(parEntreprise) ? (parEntreprise as Record<string, unknown>) : {};
+  return ids.flatMap((id) => {
+    try {
+      const c = lireChiffres(nombres[id]);
+      const par = c.nouveauParNote;
+      return par ? [{ id, cinq: par["5"], quatre: par["4"], total: c.etapes.nouveau, sousTrois: par["0"] + par["1"] + par["2"] }] : [];
+    } catch {
+      return [];
+    }
+  });
+}
+
+/** PostgREST ne connaît pas la fonction appelée (pas encore en base, ou sa liste de fonctions pas encore relue). */
+export const FONCTION_ABSENTE = "PGRST202";
+
+/**
+ * Nouveau entreprise par entreprise (« Carrelage : 8 à 5/5 · 291 à 4/5 ») : une seule lecture pour toutes les entreprises
+ * actives (chantiers_chiffres_par_entreprise, 20261119100000 : le rail calculé une fois). Une lecture manquée, ou la fonction
+ * absente de la base, laisse la rangée de côté (jamais un zéro inventé) et se dit au journal du serveur.
  */
 export async function lireNouveauParEntreprise(client: Client, ids: readonly string[]): Promise<NouveauDUneEntreprise[]> {
-  if (!NOMBRES_PAR_ENTREPRISE) return [];
-  const lues = await Promise.all(
-    ids.map((id) =>
-      lireChiffresDuJour(client, { entreprises: [id] })
-        .then((c) => {
-          const par = c.nouveauParNote;
-          return par ? { id, cinq: par["5"], quatre: par["4"], total: c.etapes.nouveau, sousTrois: par["0"] + par["1"] + par["2"] } : null;
-        })
-        .catch(() => null),
-    ),
-  );
-  return lues.filter((l): l is NouveauDUneEntreprise => l !== null);
+  const { data, error } = await client.rpc("chantiers_chiffres_par_entreprise", {});
+  if (error) {
+    console.error("Nombres par entreprise : lecture impossible", { code: error.code ?? null, fonctionAbsente: error.code === FONCTION_ABSENTE });
+    return [];
+  }
+  return nouveauParEntreprise(data, ids);
 }
 
 /** Familles de la recherche générale, dans l'ordre où elle les rend. */

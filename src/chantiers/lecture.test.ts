@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
-import { chercher, lancerAujourdhui, lancerChantiers, lignesADecider, lireAujourdhui, lireChantier, lireChiffresDuJour, lireJusqua, lireNouveauParEntreprise, lirePage, NOMBRES_PAR_ENTREPRISE, rechercheValable } from "./lecture";
+import { chercher, lancerAujourdhui, lancerChantiers, lignesADecider, lireAujourdhui, lireChantier, lireChiffresDuJour, lireJusqua, lireNouveauParEntreprise, lirePage, nouveauParEntreprise, rechercheValable } from "./lecture";
 
 // Faux client : enregistre l'appel (fonction, arguments) et rend la réponse donnée.
 function fauxClient(reponse: { data: unknown; error: { message: string } | null }) {
@@ -319,11 +319,30 @@ test("lireAujourdhui : toutes les listes qui comptent des chantiers sont lues, d
   assert.equal(rien.appels.length, 1);
 });
 
-test("les nombres par entreprise sont coupés : aucune lecture, aucune ligne (le bloc est absent)", async () => {
-  const { client, appels } = fauxClient({ data: CHIFFRES, error: null });
-  assert.equal(NOMBRES_PAR_ENTREPRISE, false);
-  assert.deepEqual(await lireNouveauParEntreprise(client, ["a", "b", "c", "d", "e"]), []);
-  assert.equal(appels.length, 0);
+test("les nombres par entreprise : une seule lecture pour toutes les entreprises, dans l'ordre demandé", async () => {
+  const pour = (cinq: number, quatre: number, total: number) => ({ ...CHIFFRES, etapes: { ...CHIFFRES.etapes, nouveau: total }, nouveau_par_note: { "0": 1, "1": 2, "2": 3, "3": 0, "4": quatre, "5": cinq } });
+  const { client, appels } = fauxClient({ data: { b: pour(8, 291, 600), a: pour(0, 0, 12), illisible: null }, error: null });
+  assert.deepEqual(await lireNouveauParEntreprise(client, ["a", "b", "absente", "illisible"]), [
+    { id: "a", cinq: 0, quatre: 0, total: 12, sousTrois: 6 },
+    { id: "b", cinq: 8, quatre: 291, total: 600, sousTrois: 6 },
+  ]);
+  assert.deepEqual(appels.map((x) => x.fn), ["chantiers_chiffres_par_entreprise"]);
+  // Les mêmes nombres tirés de la réponse de l'accueil (par_entreprise) ; rien de rendu (une entreprise choisie) : aucune ligne.
+  assert.equal(nouveauParEntreprise({ a: pour(1, 2, 3) }, ["a"])[0].total, 3);
+  assert.deepEqual(nouveauParEntreprise(null, ["a"]), []);
+});
+
+test("les nombres par entreprise : la fonction absente de la base (ou une panne) laisse la rangée de côté, et le dit au journal", async () => {
+  const journal: unknown[][] = [];
+  const erreur = console.error;
+  console.error = (...args: unknown[]) => void journal.push(args);
+  try {
+    const absente = { rpc: async () => ({ data: null, error: { code: "PGRST202", message: "Could not find the function public.chantiers_chiffres_par_entreprise" } }) } as unknown as SupabaseClient<Database>;
+    assert.deepEqual(await lireNouveauParEntreprise(absente, ["a"]), []);
+    assert.deepEqual(journal[0], ["Nombres par entreprise : lecture impossible", { code: "PGRST202", fonctionAbsente: true }]);
+  } finally {
+    console.error = erreur;
+  }
 });
 
 test("lancerChantiers : Nouveau d'abord (la liste n'attend que lui), puis seulement les étapes que ses nombres disent non vides", async () => {

@@ -70,6 +70,14 @@ export async function computeDayCounts(client: Client, now = new Date(), entrepr
   const today = todayZurich(now);
   const { data, error } = await client.rpc("day_counts", { p_today: today, p_company: entreprise ?? undefined });
   fail("des décomptes", error);
+  return dayCountsDe(data, entreprise);
+}
+
+/**
+ * Les décomptes lus dans une réponse de day_counts (celle de l'appel, ou la même rendue dans celle de l'accueil), pour
+ * l'entreprise demandée (null : toutes).
+ */
+export function dayCountsDe(data: Json | null, entreprise: string | null): DayCounts {
   const toutes = record(data).toutes;
   return { ...readCounts(data), entreprise, toutes: entreprise && toutes !== undefined ? readCounts(toutes) : null };
 }
@@ -206,12 +214,17 @@ export async function computeRappels(
   counts: Promise<DayCounts>,
   companies: Promise<PlanCompanyRow[]>,
   entreprise: string | null,
+  /**
+   * Les choses à faire déjà lues, avec leur jour (l'accueil en une lecture rend day_gestures pour son jour et la même
+   * entreprise) : day_gestures n'est alors pas relu. Absent : lu ici.
+   */
+  lues?: { jour: string; lignes: Database["public"]["Functions"]["day_gestures"]["Returns"] },
 ): Promise<Geste[]> {
-  const today = todayZurich(now);
+  const today = lues?.jour ?? todayZurich(now);
   const sortes = new Set<string>(SORTES_RAPPELS);
   const [dayCounts, gestures, companyRows] = await Promise.all([
     counts,
-    client.rpc("day_gestures", { p_today: today, p_company: entreprise ?? undefined }),
+    lues ? { data: lues.lignes, error: null } : client.rpc("day_gestures", { p_today: today, p_company: entreprise ?? undefined }),
     companies,
   ]);
   fail("des choses à faire", gestures.error);

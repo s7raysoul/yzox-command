@@ -1,3 +1,4 @@
+import { pourLeJournal } from "@/lib/journal";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
 import { lireLigne, type LigneBrute, type LigneChantier } from "./rail";
@@ -112,6 +113,11 @@ export async function lireTourDuJour(
     p_limite_mal_notes: plafondMal,
   });
   if (error) throw new Error(`Lecture du tour impossible : ${error.message}`);
+  return tourDeLaReponse(data, { plafond, depuis, plafondMal });
+}
+
+/** Le tour lu dans une réponse de tour_du_jour (celle de l'appel, ou la même rendue dans celle de l'accueil) : mêmes garde-fous. */
+export function tourDeLaReponse(data: unknown, { plafond, depuis, plafondMal }: { plafond: number; depuis: number; plafondMal: number }): TourLu {
   const t = (data ?? {}) as Record<string, unknown>;
   const m = (t.mal_notes ?? {}) as Record<string, unknown>;
   if (
@@ -148,6 +154,24 @@ export async function lireNombreDuTour(client: Client, entreprises?: ChoixEntrep
 export async function lireNombresDuTour(client: Client, entreprises?: ChoixEntreprises, jours = TOUR_JOURS_DEFAUT): Promise<{ bons: number; malNotes: number }> {
   const lu = await lireTourDuJour(client, { entreprises, jours, limite: 0 });
   return { bons: lu.total, malNotes: lu.malNotes.total };
+}
+
+/** Les nombres du bouton tirés d'un tour lu : les bons, douze au plus (le nombre que le tour montrera), et les mal notés. */
+export function nombresDuBouton(n: { bons: number; malNotes: number }): { bons: number; malNotes: number } {
+  return { bons: Math.min(n.bons, TOUR_LIMITE_DEFAUT), malNotes: n.malNotes };
+}
+
+/**
+ * Les nombres du bouton de l'accueil (le total seul, aucune ligne) : les bons, douze au plus, et les mal notés (la carte
+ * groupée, en plus) ; null : lecture manquée (pas de bouton), dite au journal du serveur.
+ */
+export async function lireNombresDuBouton(client: Client, entreprises: ChoixEntreprises): Promise<{ bons: number; malNotes: number } | null> {
+  try {
+    return nombresDuBouton(await lireNombresDuTour(client, entreprises, TOUR_JOURS_DEFAUT));
+  } catch (error) {
+    console.error("Aujourd'hui : nombre du tour", pourLeJournal(error));
+    return null;
+  }
 }
 
 /** Le refus de la base quand la carte groupée n'est plus à jour (une décision prise ailleurs) : rien n'est écarté. */

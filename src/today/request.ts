@@ -1,9 +1,12 @@
+import { headers } from "next/headers";
 import { cache } from "react";
+import { lancerAccueil, type LecturesAccueil } from "@/chantiers/lecture-accueil";
 import { getChoix, getEntrepriseAppareil } from "@/companies/choix-serveur";
+import { ENTETE_ADRESSE } from "@/lib/apres-connexion";
 import { getProfile, requireUser } from "@/lib/auth";
-import { enDernier } from "@/lib/supabase/file-lectures";
+import { aSonTour, enDernier } from "@/lib/supabase/file-lectures";
 import { lireNombresDeLaPastilleEnCache, pastilleDuJour } from "./nombres-du-matin";
-import { computeDayCounts, computeRappels, readPlanCompanies } from "./plan";
+import { computeDayCounts, computeRappels, dayCountsDe, readPlanCompanies } from "./plan";
 import type { DayCounts } from "./types";
 
 // Décomptes et plan du jour de la requête en cours (pastilles de la mise en page, anciens écrans, et la partie « Aussi à faire »
@@ -11,12 +14,35 @@ import type { DayCounts } from "./types";
 // l'écran Aujourd'hui viennent, eux, de chantiers_page (src/chantiers/lecture.ts) : les deux sources ne se mélangent pas. Ses
 // nombres du matin aussi (nombresDesChiffres) : la lecture « À trier » les rend déjà, ils ne sont pas relus.
 
+/** La requête en cours est-elle celle de l'écran Aujourd'hui (l'adresse « / », posée par le proxy pour requireUser) ? */
+async function surLAccueil() {
+  const adresse = (await headers()).get(ENTETE_ADRESSE) ?? "";
+  return adresse.split("?")[0] === "/";
+}
+
 /**
- * Décomptes du choix de l'appareil. day_counts part sur le cookie brut (sans attendre la lecture des entreprises), en même
- * temps que getChoix() ; si le choix validé diffère (cookie abîmé, entreprise inactive, moins de 2 actives), la réponse
- * porte déjà « toutes » (égal à day_counts sans entreprise) : aucun aller-retour de plus.
+ * Les lectures de l'écran Aujourd'hui pour le choix de l'appareil : l'accueil en une lecture (src/chantiers/lecture-accueil.ts),
+ * lancée une fois par requête. La page en tire tous ses blocs ; la mise en page en tire les décomptes de la pastille
+ * (getDayCounts), sans relire day_counts. Toujours une lecture de l'écran, jamais « en dernier », qui que ce soit qui la
+ * demande le premier.
+ */
+export const getAccueil = cache(async (): Promise<LecturesAccueil> => {
+  const [{ supabase }, choix] = await Promise.all([requireUser(), getChoix()]);
+  return aSonTour(() => lancerAccueil(supabase, choix ? [choix.id] : null));
+});
+
+/**
+ * Décomptes du choix de l'appareil. Sur l'écran Aujourd'hui, ils viennent de la lecture de l'accueil (qui rend day_counts
+ * pour le jour et l'entreprise de l'écran) : pas de seconde lecture. Ailleurs (ou si l'accueil ne les a pas rendus : repli,
+ * échec) : day_counts part sur le cookie brut (sans attendre la lecture des entreprises), en même temps que getChoix() ; si
+ * le choix validé diffère (cookie abîmé, entreprise inactive, moins de 2 actives), la réponse porte déjà « toutes » (égal à
+ * day_counts sans entreprise) : aucun aller-retour de plus.
  */
 export const getDayCounts = cache(async (): Promise<DayCounts> => {
+  if (await surLAccueil()) {
+    const [duJour, choix] = await Promise.all([getAccueil().then((lectures) => lectures.duJour), getChoix()]);
+    if (duJour) return dayCountsDe(duJour.dayCounts, choix?.id ?? null);
+  }
   const [{ supabase }, brut] = await Promise.all([requireUser(), getEntrepriseAppareil()]);
   const [counts, choix] = await Promise.all([computeDayCounts(supabase, new Date(), brut), getChoix()]);
   if ((choix?.id ?? null) === counts.entreprise) return counts;
@@ -39,9 +65,19 @@ export const getPastille = cache(async () => {
 /** Entreprises du plan du jour, lues une fois par requête. */
 export const getPlanCompanies = cache(async () => readPlanCompanies((await requireUser()).supabase));
 
-/** Rappels de « Aussi à faire » (écran Aujourd'hui) du choix de l'appareil, avec les décomptes déjà lancés par la mise en page. */
+/**
+ * Rappels de « Aussi à faire » (écran Aujourd'hui) du choix de l'appareil. Les choses à faire et les décomptes viennent de la
+ * lecture de l'accueil quand elle les a rendus (aucune lecture lourde de plus) ; sinon (repli sur les lectures d'avant)
+ * day_gestures est lu ici, en dernier dans la file, avec les décomptes de la mise en page. null : l'accueil a échoué.
+ */
 export const getRappels = cache(async () => {
   const { supabase } = await requireUser();
-  const choix = await getChoix();
-  return computeRappels(supabase, new Date(), getDayCounts(), getPlanCompanies(), choix?.id ?? null);
+  const [choix, lectures] = await Promise.all([getChoix(), getAccueil()]);
+  const [duJour, repli] = await Promise.all([lectures.duJour, lectures.repli]);
+  const entreprise = choix?.id ?? null;
+  if (duJour) {
+    return computeRappels(supabase, new Date(), Promise.resolve(dayCountsDe(duJour.dayCounts, entreprise)), getPlanCompanies(), entreprise, { jour: duJour.jour, lignes: duJour.dayGestures });
+  }
+  if (!repli) return null;
+  return enDernier(() => computeRappels(supabase, new Date(), getDayCounts(), getPlanCompanies(), entreprise));
 });

@@ -3,7 +3,7 @@ import type { Database } from "@/lib/database.types";
 import type { ChoixEntreprises } from "@/chantiers/lecture";
 import {
   annulerLesEcarts,
-  lireNombresDuTour,
+  lireNombresDuBouton,
   lireTourDuJour,
   TOUR_JOURS_DEFAUT,
   TOUR_LIMITE_DEFAUT,
@@ -12,7 +12,6 @@ import {
   type LigneDuTour,
   type MalNotesLus,
 } from "@/chantiers/lecture-tour";
-import { pourLeJournal } from "@/lib/journal";
 
 // Le tour du jour (lot 6) : une seule source, la base (tour_du_jour, migration 20261117350000) : la règle (encore à décider,
 // celle de Nouveau), la fenêtre (d'ici après-demain : TOUR_JOURS_DEFAUT, la seule constante, celle de la base) et l'ordre (le jour d'échéance, puis la note) sont les siens. Le bouton de l'accueil lit son
@@ -63,13 +62,7 @@ export async function lireLeTour(client: Client, entreprises: ChoixEntreprises):
  * et les mal notés (la carte groupée, en plus) ; null : lecture manquée (pas de bouton).
  */
 export async function nombreDuTour(client: Client, entreprises: ChoixEntreprises): Promise<{ bons: number; malNotes: number } | null> {
-  try {
-    const n = await lireNombresDuTour(client, entreprises, TOUR_JOURS_DEFAUT);
-    return { bons: Math.min(n.bons, TOUR_LIMITE_DEFAUT), malNotes: n.malNotes };
-  } catch (error) {
-    console.error("Aujourd'hui : nombre du tour", pourLeJournal(error));
-    return null;
-  }
+  return lireNombresDuBouton(client, entreprises);
 }
 
 /** « Annuler » de l'écart groupé, avec les chantiers rendus à trier. */

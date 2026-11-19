@@ -13,13 +13,12 @@ import {
   montantProvisoire,
   rangerAujourdhui,
 } from "@/chantiers/aujourdhui";
-import { lancerAujourdhui, lignesADecider, lireNouveauParEntreprise, NOMBRES_PAR_ENTREPRISE } from "@/chantiers/lecture";
+import { lignesADecider, nouveauParEntreprise } from "@/chantiers/lecture";
 import { collectionHealth } from "@/collectors/health";
 import { getChoix, getLectureEntreprises } from "@/companies/choix-serveur";
 import { nomCourt } from "@/companies/nom-court";
 import { lireCollecteDuMatin } from "@/jobs/collecte-du-matin";
 import { requireUser } from "@/lib/auth";
-import { enDernier } from "@/lib/supabase/file-lectures";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { todayZurich } from "@/lib/format";
 import { BoutonLien } from "@/kit/bouton";
@@ -28,7 +27,7 @@ import { ColonnesEtapes } from "@/kit/colonnes-etapes";
 import { EtatVide } from "@/kit/etat-vide";
 import { Lueur } from "@/kit/lueur";
 import { nombresDesChiffres, type NombresDuMatin } from "@/today/nombres-du-matin";
-import { getRappels } from "@/today/request";
+import { getAccueil, getRappels } from "@/today/request";
 import { appartient } from "@/chantiers/rail";
 import { texteSigneVide } from "@/chantiers/chantiers";
 import { formatChf } from "@/offers/outcomes";
@@ -58,12 +57,10 @@ import { derniereReussie, instantDeLaRequete, raisonDeLEchec } from "@/today/col
 import { NouveauParEntreprise } from "./chantiers/par-entreprise";
 import { CarteVosLettres } from "./_aujourdhui/vos-lettres";
 import { LettresQuiSePreparent } from "./_aujourdhui/lettres-qui-se-preparent";
-import { lireAttestationsARenouveler, lireLettresEtOffres } from "@/lettres/lecture";
 import { nombresParFamille, texteAttestation } from "@/lettres/vos-lettres";
 import { Decisions, type EntrepriseCourte } from "../_decisions/decisions";
 import { NOUVEAU_DEVIS } from "../_coque/navigation";
 import { BoutonTour } from "../_tour/bouton-tour";
-import { nombreDuTour } from "../_tour/tour-du-jour";
 import { TOUR_LIMITE_DEFAUT } from "@/chantiers/lecture-tour";
 import { pourLeJournal } from "@/lib/journal";
 
@@ -80,12 +77,12 @@ export const metadata: Metadata = { title: { absolute: `Aujourd'hui — ${NOM_AP
  * les titres des cartes et les étapes ne peuvent pas se contredire). Le plan du jour (computeRappels, lu une fois) : « Aussi
  * à faire ». Chaque décision rafraîchit la page (actions du Tri) : tout suit.
  *
- * L'écran arrive morceau par morceau (18.11.2026 : la base de production fait passer les lectures lourdes une par une, src/
- * lib/supabase/file-lectures.ts). La page n'attend que la première lecture (« À trier » et les nombres du jour) : la date, la
- * collecte, « Nouveau », « Vos chantiers » et tous les nombres s'affichent alors ; chaque autre bloc n'attend que sa lecture,
- * sa place gardée en gris (Bloc). Les lectures sont lancées dans l'ordre de l'écran, celui où la file les fait passer : ce
- * que dit la phrase du haut d'abord (les lettres, les appels d'offres qui ferment, Gardé à Signé), puis « Faire le tour »,
- * « Aussi à faire », et en dernier les nombres par entreprise. Une fois tout arrivé, l'écran est le même qu'avant.
+ * Une seule lecture lourde (19.11.2026 : la fonction accueil de la base, src/chantiers/lecture-accueil.ts ; la base de
+ * production fait passer les lectures lourdes une par une, chaque lecture économisée compte en entier). La page attend cette
+ * lecture, puis tout l'écran arrive d'un bloc : pas de deuxième temps, il n'y a plus rien à attendre après elle. Chaque bloc
+ * garde pourtant sa place réservée (Bloc) : si la base ne connaît pas encore la fonction, l'écran retombe sur ses lectures
+ * d'avant, lancées dans l'ordre de l'écran, et chaque bloc arrive à son tour à sa place, gardée en gris ; et un bloc dont le
+ * rendu échoue ne retire jamais le reste de l'écran. Une fois tout arrivé, l'écran est le même dans les deux cas.
  */
 export default async function AujourdhuiPage() {
   const { supabase } = await requireUser();
@@ -114,13 +111,15 @@ export default async function AujourdhuiPage() {
     );
   }
 
-  const entreprisesLues = choix ? [choix.id] : null;
-  // ——— Les lectures, lancées dans l'ordre de l'écran : la file les fait passer une par une, dans cet ordre ———
-  // 1. « À trier » et les nombres du jour (le premier bloc) ; dès que les nombres sont là, les appels d'offres qui ferment
-  //    bientôt puis Gardé à Signé (lancerAujourdhui : une liste que les nombres disent vide n'est pas lue).
-  const rail = lancerAujourdhui(supabase, choix ? [choix.id] : null);
-  // 2. Lot 4 : « Vos lettres et offres » (une seule lecture : ses nombres et ceux de la phrase du haut).
-  const lettresLues = lireLettresEtOffres(supabase, entreprisesLues);
+  // ——— Les lectures ———
+  // L'accueil en UNE lecture (19.11.2026, fonction accueil de la base, src/chantiers/lecture-accueil.ts) : « À trier » et les
+  // nombres du jour, les appels d'offres qui ferment, Gardé à Signé, le nombre du tour, « Vos lettres et offres », les choses
+  // à faire et les attestations de « Aussi à faire », les décomptes, et les nombres de chaque entreprise. Lancée une fois par
+  // requête (getAccueil : la mise en page y prend aussi les décomptes de la pastille). Si la base ne connaît pas encore la
+  // fonction, les mêmes blocs viennent des lectures d'avant, lancées dans l'ordre de l'écran et affichées chacune à son tour.
+  const rail = await getAccueil();
+  // Lot 4 : « Vos lettres et offres » (ses nombres et ceux de la phrase du haut).
+  const lettresLues = rail.lettres;
   // Lectures de tables, légères : elles ne passent pas par la file. Lot 5 : « Vos devis », de la même lecture que l'étape Devis
   // de Chantiers (listes et nombres ensemble) ; la santé de la collecte ; son réglage, lu avec le client admin (table réservée
   // au serveur ; illisible, il compte comme « en marche »).
@@ -130,21 +129,21 @@ export default async function AujourdhuiPage() {
   });
   const santeLue = collectionHealth(supabase).catch(() => null);
   const reglageLu = lireCollecteDuMatin(createAdminClient());
-  // 3. Après les listes du rail : lot 6, le nombre de « Faire le tour » (tour_du_jour, le total seul), lancé avec le reste
-  //    (aucune attente ajoutée après coup).
-  const tourLu = rail.listesLancees.then(() => nombreDuTour(supabase, entreprisesLues));
-  // 4. En dernier dans la file (enDernier) : « Aussi à faire », en bas de l'écran (rappels, attestations à renouveler) ; et
-  //    « Toutes » : Nouveau entreprise par entreprise (une lecture par entreprise ; coupé pour l'instant : NOMBRES_PAR_ENTREPRISE).
-  const rappelsLus = enDernier(() =>
-    getRappels().catch((error: unknown) => {
-      console.error("Aujourd'hui : rappels", pourLeJournal(error));
-      return null;
-    }),
-  );
-  const attestationsLues = enDernier(() => lireAttestationsARenouveler(supabase, entreprisesLues));
-  const parEntrepriseLu = choix ? Promise.resolve([]) : enDernier(() => lireNouveauParEntreprise(supabase, actives.map((e) => e.id)));
+  // Lot 6 : le nombre de « Faire le tour » (tour_du_jour, le total seul), de la même lecture que le reste (aucune attente
+  // ajoutée après coup).
+  const tourLu = rail.tour;
+  // « Aussi à faire », en bas de l'écran : les rappels (les choses à faire et les décomptes de la lecture de l'accueil, puis le
+  // détail des devis et des envois qu'ils visent, lu dans les tables) et les attestations à renouveler.
+  const rappelsLus = getRappels().catch((error: unknown) => {
+    console.error("Aujourd'hui : rappels", pourLeJournal(error));
+    return null;
+  });
+  const attestationsLues = rail.attestations;
+  // « Toutes » : Nouveau entreprise par entreprise (les nombres de chaque entreprise, de la même lecture).
+  const parEntrepriseLu = choix ? Promise.resolve([]) : rail.parEntreprise.then((nombres) => nouveauParEntreprise(nombres, actives.map((e) => e.id)));
 
-  // La page n'attend que la première lecture (et deux lectures de tables) : tout le reste arrive à sa place.
+  // La page attend la lecture de l'accueil (et deux lectures de tables) : tout l'écran arrive alors d'un bloc ; dans le repli sur
+  // les lectures d'avant, elle n'attend que la première, et chaque bloc arrive à sa place.
   const [trier, sante, reglage] = await Promise.all([
     rail.trier.catch((error: unknown) => {
       console.error("Aujourd'hui : lecture des chantiers", pourLeJournal(error));
@@ -225,10 +224,13 @@ export default async function AujourdhuiPage() {
     </Bloc>
   );
 
-  // La première lecture a manqué : l'écran ne peut dire ni les nombres ni les chantiers, et le dit ; ce qui ne dépend pas d'elle
-  // (le tour, les devis, les lettres, « Aussi à faire ») reste, chacun à l'arrivée de sa lecture.
+  // La lecture a manqué : l'écran ne peut dire ni les nombres ni les chantiers, et le dit, avec « Réessayer ». « Vos devis » (lu
+  // à part, dans les tables) reste. Dans le repli sur les lectures d'avant, ce qui ne dépend pas de la première (le tour, les
+  // lettres, « Aussi à faire ») reste aussi, chacun à l'arrivée de sa lecture ; avec l'accueil en une lecture, tout cela a
+  // manqué avec elle : un seul message, pas quatre.
   if (!trier) {
     const jour = todayZurich();
+    const repli = await rail.repli;
     return (
       <Decisions key={choix?.id ?? "toutes"} jour={jour} entreprises={entreprises} entrepriseChoisie={entrepriseChoisie} idEntrepriseChoisie={choix?.id ?? null}>
         <div className="flex flex-col gap-3.5 lg:max-w-[640px] lg:gap-5">
@@ -236,11 +238,11 @@ export default async function AujourdhuiPage() {
             titre="Les chantiers n'ont pas pu être lus"
             texte="L'écran ne peut pas dire ce qui vous attend tant que la lecture n'a pas réussi. Rien n'est perdu : réessayez dans un instant."
           />
-          {boutonTour(0)}
-          {lettresQuiSePreparent}
+          {repli && boutonTour(0)}
+          {repli && lettresQuiSePreparent}
           {vosDevis(jour, false)}
-          {vosLettres(jour, 0)}
-          {aussiAFaire(jour, Promise.resolve(false))}
+          {repli && vosLettres(jour, 0)}
+          {repli && aussiAFaire(jour, Promise.resolve(false))}
         </div>
       </Decisions>
     );
@@ -499,7 +501,7 @@ export default async function AujourdhuiPage() {
             <Bloc
               lecture={parEntrepriseLu}
               attente={
-                NOMBRES_PAR_ENTREPRISE && !choix && actives.length > 1 ? (
+                !choix && actives.length > 1 ? (
                   <Attente className="hidden flex-col gap-1.5 px-1 sm:flex">
                     <span className="h-[19px] w-28 rounded-full bg-carte-2" />
                     <span className="grid grid-cols-3 gap-1.5">
