@@ -24,7 +24,9 @@ begin
   assert has_function_privilege('service_role', f, 'execute'), 'service_role exécute draft_readiness';
   assert (select not p.prosecdef and p.provolatile = 's' and p.proconfig @> array['search_path=""']
           from pg_proc p where p.oid = f), 'draft_readiness : stable, security invoker, search_path vide';
-  assert (select prosrc like '%plus_longue%' from pg_proc where oid = f), 'draft_readiness est la version 20261118200000';
+  -- 20261119100000 : la définition est dans draft_readiness_de, que draft_readiness lit.
+  assert (select prosrc like '%plus_longue%' from pg_proc where oid = to_regprocedure('public.draft_readiness_de(date, uuid[])'))
+    or (select prosrc like '%plus_longue%' from pg_proc where oid = f), 'draft_readiness est la version 20261118200000 ou plus récente';
 end;
 $$;
 
@@ -182,11 +184,12 @@ declare
   d uuid;
 begin
   foreach j in array array[(now() at time zone 'Europe/Zurich')::date, (now() at time zone 'Europe/Zurich')::date + 40] loop
-    -- Toutes les lettres d'un coup (ordre compris : on compare les lignes, puis leur rang).
+    -- Toutes les lettres d'un coup, lettre par lettre (draft_readiness n'a pas d'ordre ; 20261119100000 : sa définition est
+    -- dans draft_readiness_de, et le plan qui la lit peut rendre ses lignes dans un autre ordre).
     insert into t_ecarts
     select p_cas || ' toutes ' || j, coalesce(a.draft_id, b.draft_id)
-    from (select row_number() over () as n, r.* from public.draft_readiness(j) r) a
-    full join (select row_number() over () as n, r.* from pg_temp.draft_readiness_avant(j) r) b on b.n = a.n
+    from (select r.* from public.draft_readiness(j) r) a
+    full join (select r.* from pg_temp.draft_readiness_avant(j) r) b on b.draft_id = a.draft_id
     where row(a.*) is distinct from row(b.*);
     -- Lettre par lettre.
     for d in select id from public.offer_drafts order by id loop
