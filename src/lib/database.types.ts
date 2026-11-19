@@ -1559,7 +1559,7 @@ isOneToOne: true
 { Args: { "p_accepted_at": string,"p_chosen_options"?: Json,"p_consent_text": string,"p_gross": number,"p_ip_hash"?: string,"p_name": string,"p_net"?: number,"p_pdf_sha256"?: string,"p_quote_id": string,"p_quoted_at"?: string,"p_replied_at"?: string,"p_signature_png": string,"p_title": string,"p_token_hash": string,"p_user_agent_hash"?: string,"p_version": number }; Returns: string
                            },
 "accueil":
-{ Args: { "p_a_trier"?: number,"p_companies"?: (string)[],"p_depuis"?: string,"p_limite"?: number }; Returns: Json
+{ Args: { "p_a_trier"?: number,"p_companies"?: (string)[],"p_depuis"?: string,"p_limite"?: number,"p_par_entreprise"?: boolean }; Returns: Json
                            },
 "attestations_a_renouveler":
 { Args: { "p_companies"?: (string)[],"p_jour"?: string }; Returns: {

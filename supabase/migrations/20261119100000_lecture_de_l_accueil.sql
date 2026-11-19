@@ -16,7 +16,7 @@
 --    sont lus une fois ; les décisions et la file comparées par tables de hachage. chantiers_rail_partiel la lit.
 -- 5. chantiers_page_sur, tour_ensembles_sur, tour_du_jour_sur : les définitions de chantiers_page, tour_ensembles et
 --    tour_du_jour, qui savent partir d'un rail déjà calculé ; les trois fonctions d'avant les lisent (même signature).
--- 6. accueil(p_companies, p_a_trier, p_limite, p_depuis) et chantiers_chiffres_par_entreprise(p_note_min, p_depuis) : la
+-- 6. accueil(p_companies, p_a_trier, p_limite, p_depuis, p_par_entreprise) et chantiers_chiffres_par_entreprise(p_note_min, p_depuis) : la
 --    forme exacte de leur réponse est dite en tête de chacune.
 --
 -- Mêmes signatures et mêmes droits pour tout ce qui existait ; les fonctions nouvelles : security invoker, search_path
@@ -367,16 +367,17 @@ begin
     select l.project_id, l.company_id, l.decision, l.liasse, l.decided_at
     from lignes l
     where l.company_id is not null
-      -- 20261119100000 : les paires de la file lues par une table de hachage (not in, aucune clé nulle), et non une boucle
-      -- sur la file pour chaque décision : même règle que not exists.
-      and (l.project_id, l.company_id) not in (select f.project_id, f.company_id from file f)
+      -- 20261119100000 : anti-jointures (not exists) que la base fait par table de hachage, et qui restent bonnes quand la
+      -- liste ne tient plus en mémoire (un not in relirait alors toute la liste pour chaque ligne).
+      and not exists (select 1 from file f where f.project_id = l.project_id and f.company_id = l.company_id)
     union all
     select l.project_id, a.id, l.decision, l.liasse, l.decided_at
     from lignes l
     cross join actives a
     where l.company_id is null
-      and (l.project_id, a.id) not in (select o.project_id, o.company_id from lignes o where o.company_id is not null)
-      and (l.project_id, a.id) not in (select f.project_id, f.company_id from file f)
+      -- La ligne de l'entreprise, lue dans la table par son index (lignes ne garde que les avis de v_projets, comme l).
+      and not exists (select 1 from public.project_company_triage o where o.project_id = l.project_id and o.company_id = a.id)
+      and not exists (select 1 from file f where f.project_id = l.project_id and f.company_id = a.id)
       and case
         when l.decision <> 'garder' then true
         when cardinality(l.cochees) > 0 then a.id = any (l.cochees)
@@ -400,7 +401,7 @@ begin
     select r.* from public.draft_readiness_de(v_jour, array(
       select od.id from public.offer_drafts od
       where od.status in ('brouillon', 'pret') and od.depose_le is null
-        and (v_projets is null or od.project_id = any (v_projets))
+        -- Pas de filtre sur v_projets ici : les décisions ne portent déjà que sur v_projets (lignes).
         and exists (select 1 from decisions dg where dg.project_id = od.project_id and dg.company_id = od.company_id and dg.decision = 'garder'))) r
   ),
   -- 20261118210000 : les chantiers qui ont une lettre ouverte (brouillon ou prête, pas déposée) : ceux que draft_readiness
@@ -781,9 +782,9 @@ begin
       null, null, 0, 0, false, false, false, false, false, false, null, null, false, 0, null::integer
     from fermes f
     cross join actives x(cid)
-    -- 20261119100000 : décisions et file lues par une table de hachage (not in, aucune clé nulle).
-    where (f.id, x.cid) not in (select d.project_id, d.company_id from decisions d)
-      and (f.id, x.cid) not in (select fi.project_id, fi.company_id from file fi)
+    -- 20261119100000 : anti-jointures (not exists), bonnes aussi quand les décisions ne tiennent plus en mémoire.
+    where not exists (select 1 from decisions d where d.project_id = f.id and d.company_id = x.cid)
+      and not exists (select 1 from file fi where fi.project_id = f.id and fi.company_id = x.cid)
       and not exists (select 1 from public.project_contacts pc where pc.project_id = f.id and pc.status <> 'ignore'
                         and x.cid = any (pc.company_ids))
       and not exists (select 1 from public.offer_drafts d where d.project_id = f.id and d.company_id = x.cid and d.status = 'envoye')
@@ -1711,6 +1712,7 @@ CREATE OR REPLACE FUNCTION public.chantiers_page(p_companies uuid[] DEFAULT NULL
  LANGUAGE sql
  STABLE
  SET search_path TO ''
+ SET plan_cache_mode TO 'force_custom_plan'
 AS $function$
   -- 20261119100000 : la définition est dans chantiers_page_sur (qui sait aussi partir d'un rail déjà lu).
   select public.chantiers_page_sur(null, p_companies, p_liste, p_limite, p_apres, p_note_min, p_cle, p_chiffres, p_depuis, p_apres_cle, p_cles, p_commune, p_canton);
@@ -1914,7 +1916,7 @@ AS $function$
   select public.tour_du_jour_sur(null, p_companies, p_jours, p_limite, p_decalage, p_limite_mal_notes);
 $function$;
 create function public.accueil(p_companies uuid[] default null, p_a_trier integer default 8, p_limite integer default 500,
-  p_depuis timestamp with time zone default null)
+  p_depuis timestamp with time zone default null, p_par_entreprise boolean default true)
  RETURNS jsonb
  LANGUAGE plpgsql
  STABLE
@@ -1934,15 +1936,20 @@ AS $function$
 --                      lireAujourdhui, « une liste vide n'est pas lue »).
 --   tour               jsonb : tour_du_jour(p_companies, 2, 0, 0, 50) (les nombres du bouton, aucune ligne).
 --   par_entreprise     jsonb : { "<id de l'entreprise>": chantiers_chiffres(array[id], null, p_depuis), … } pour chaque
---                      entreprise active, quand p_companies est nul ; null sinon.
+--                      entreprise active, quand p_companies est nul et p_par_entreprise vrai ; null sinon. À faux, rien
+--                      n'est calculé pour lui (le rail n'est fait que pour le choix demandé) : la rangée se lit alors à
+--                      part, par chantiers_chiffres_par_entreprise.
 --   lettres_et_offres  jsonb (tableau) : les lignes de lettres_et_offres(p_companies), dans leur ordre, une ligne = un objet
 --                      (mêmes noms de colonnes que la réponse de l'appel).
---   day_counts         jsonb : day_counts(jour, e), e = la seule entreprise de p_companies (nul : toutes, ou plusieurs).
+--   day_counts         jsonb : day_counts(jour, e), e = la seule entreprise de p_companies, doublons ôtés (nul : toutes,
+--                      ou plusieurs).
 --   day_gestures       jsonb (tableau) : les lignes de day_gestures(jour, e), dans leur ordre.
 --   attestations_a_renouveler  jsonb (tableau) : les lignes de attestations_a_renouveler(p_companies), dans leur ordre.
 declare
   v_jour date := (now() at time zone 'Europe/Zurich')::date;
-  v_entreprise uuid := case when cardinality(p_companies) = 1 then p_companies[1] end;
+  -- Une seule entreprise choisie (un doublon array[c, c] compte pour une) : les décomptes et gestes du jour sont les siens.
+  v_entreprise uuid := (select case when count(distinct x) = 1 and count(*) = count(x) then min(x::text)::uuid end
+                        from unnest(p_companies) x);
   v_actives uuid[];
   v_n integer;
   v_rail public.ligne_du_rail[];
@@ -1953,7 +1960,7 @@ declare
   v_tour jsonb;
   v_par jsonb;
 begin
-  if p_companies is null then
+  if p_companies is null and coalesce(p_par_entreprise, true) then
     v_actives := array(select c.id from public.companies c where c.is_active order by c.id);
     v_par := '{}'::jsonb;
   end if;
@@ -2045,8 +2052,8 @@ revoke execute on function public.tour_ensembles_sur(public.ligne_du_rail[], uui
 grant execute on function public.tour_ensembles_sur(public.ligne_du_rail[], uuid[], integer) to authenticated, service_role;
 revoke execute on function public.tour_du_jour_sur(public.ligne_du_rail[], uuid[], integer, integer, integer, integer) from public, anon;
 grant execute on function public.tour_du_jour_sur(public.ligne_du_rail[], uuid[], integer, integer, integer, integer) to authenticated, service_role;
-revoke execute on function public.accueil(uuid[], integer, integer, timestamptz) from public, anon;
-grant execute on function public.accueil(uuid[], integer, integer, timestamptz) to authenticated, service_role;
+revoke execute on function public.accueil(uuid[], integer, integer, timestamptz, boolean) from public, anon;
+grant execute on function public.accueil(uuid[], integer, integer, timestamptz, boolean) to authenticated, service_role;
 revoke execute on function public.chantiers_chiffres_par_entreprise(integer, timestamptz) from public, anon;
 grant execute on function public.chantiers_chiffres_par_entreprise(integer, timestamptz) to authenticated, service_role;
 

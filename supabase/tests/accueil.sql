@@ -2,14 +2,15 @@
 -- dans une transaction annulée. Les définitions d'avant (base à 114 migrations, 20261118210000) des objets que la migration
 -- redéfinit ou dont elle change ce qu'ils lisent sont recopiées ci-dessous en objets temporaires qui s'appellent entre eux
 -- (nouveaux_par_entreprise, draft_readiness, chantiers_rail_partiel, chantiers_page, tour_ensembles, tour_du_jour,
--- lettres_et_offres, day_counts, day_gestures) : c'est l'essai croisé « tout avant contre tout après ». On compare, au
+-- lettres_et_offres, day_counts, day_gestures, map_points) : c'est l'essai croisé « tout avant contre tout après ». On compare, au
 -- caractère près et ordre compris (le rail, qui n'a pas d'ordre, chantier par chantier) :
 --   1. droits et réglages des fonctions nouvelles et des fonctions redéfinies ;
 --   2. chaque partie de accueil() à l'appel d'avant qu'elle remplace, pour toutes les entreprises, chacune, deux, une
---      inconnue et une liste vide, avec les réglages de l'accueil et d'autres (p_a_trier, p_limite, p_depuis) ;
+--      inconnue, une liste vide et un doublon (array[c, c]), avec les réglages de l'accueil et d'autres (p_a_trier, p_limite,
+--      p_depuis, p_par_entreprise à faux : par_entreprise nul) ;
 --      chantiers_chiffres_par_entreprise() aux nombres d'avant de chaque entreprise (sans note minimale, note 4, depuis) ;
 --   3. les fonctions redéfinies à leur définition d'avant (rail, pages et listes, un chantier, plusieurs, une commune,
---      nombres, tour avec ses lignes, lettres, décomptes et gestes du jour, état des lettres, vue Nouveau) ;
+--      nombres, tour avec ses lignes, lettres, décomptes et gestes du jour, carte, état des lettres, vue Nouveau) ;
 --   4. et 5. de même, dans la transaction seulement, avec des décisions sur la plupart des avis (garder, plus tard échu ou à
 --      venir, écarter, pour tout le chantier), puis avec une entreprise rendue inactive.
 --
@@ -25,7 +26,7 @@ declare
   f regprocedure;
 begin
   foreach f in array array[
-    to_regprocedure('public.accueil(uuid[], integer, integer, timestamptz)'),
+    to_regprocedure('public.accueil(uuid[], integer, integer, timestamptz, boolean)'),
     to_regprocedure('public.chantiers_chiffres_par_entreprise(integer, timestamptz)'),
     to_regprocedure('public.chantiers_rail_choix(boolean, uuid[], uuid[], uuid[], uuid, boolean, timestamptz)'),
     to_regprocedure('public.chantiers_page_sur(public.ligne_du_rail[], uuid[], text, integer, integer, integer, text, boolean, timestamptz, text, text[], text, text)'),
@@ -2379,12 +2380,81 @@ AS $function$
 $function$;
 
 
+create function pg_temp.map_points_avant(p_since date, p_companies uuid[], p_canton text DEFAULT NULL::text, p_kind text DEFAULT NULL::text, p_note_min integer DEFAULT NULL::integer, p_liste text DEFAULT NULL::text)
+ RETURNS TABLE(id uuid, lat double precision, lon double precision, commune text, canton text, kind text, note integer, etape text, hors_rail text, fin date)
+ LANGUAGE plpgsql
+ STABLE
+ SET search_path TO ''
+AS $function$
+#variable_conflict use_column
+declare
+  v_listes constant text[] := array[
+    'offres_a_rendre', 'offres_a_decider', 'a_trier', 'a_relire', 'questions_a_envoyer', 'en_attente_infos',
+    'devis_a_envoyer', 'devis_a_completer', 'relances', 'offres_gardees_a_rendre', 'messages_clients',
+    'nouveau', 'garde', 'contacte', 'devis', 'signe',
+    'perdu', 'delai_passe', 'mis_de_cote', 'ecarte', 'plus_tard', 'en_bloc', 'hors_metier', 'clos', 'reserve',
+    'encore_a_trier', 'fin_proche', 'nouveaux_du_matin'];
+  v_projets uuid[];
+begin
+  if p_since is null then
+    raise exception 'map_points : une date de départ' using errcode = '22023';
+  end if;
+  if p_note_min is not null and p_note_min not between 0 and 5 then
+    raise exception 'map_points : note minimale de 0 à 5' using errcode = '22023';
+  end if;
+  if p_liste is not null and not (p_liste = any (v_listes)) then
+    raise exception 'map_points : liste inconnue « % »', p_liste using errcode = '22023';
+  end if;
+  -- 20261117320000 : un tableau vide, c'est aucune entreprise : aucun point (null : toutes).
+  if p_companies is not null and cardinality(p_companies) = 0 then
+    return;
+  end if;
+  v_projets := array(
+    select p.id from public.projects p
+    where p.lat is not null and p.published_on >= p_since
+      and (p_canton is null or p.canton = p_canton)
+      and (p_kind is null or p.kind = p_kind));
+  return query
+  with
+  -- L'étape de chaque chantier pour les entreprises choisies (la même ligne que les listes).
+  rail as materialized (
+    select x.project_id, x.etape, x.hors_rail, x.listes, x.encore_a_trier, x.fin_proche, x.nouveau_du_matin
+    from pg_temp.rail_avant(p_companies, v_projets, null, false) x
+    where x.project_id is not null and x.cle like 'p:%'
+  ),
+  -- La meilleure note sur 5 parmi les entreprises choisies (notes_par_entreprise : entreprises actives).
+  notes as materialized (
+    select n.project_id, max(n.note)::integer as note
+    from public.notes_par_entreprise n
+    where n.project_id = any (v_projets) and (p_companies is null or n.company_id = any (p_companies))
+    group by n.project_id
+  )
+  select p.id, p.lat, p.lon, nullif(btrim(p.commune), ''), p.canton, p.kind, nt.note, rl.etape, rl.hors_rail,
+    case when p.kind = 'appel_offres' then (p.offer_deadline at time zone 'Europe/Zurich')::date else p.inquiry_end end
+  from public.projects p
+  left join notes nt on nt.project_id = p.id
+  left join rail rl on rl.project_id = p.id
+  where p.id = any (v_projets)
+    -- Un chantier pas encore lu par l'IA (sans note) reste, comme dans les listes. 20261117320000 : la note minimale ne
+    -- vaut, comme dans les listes, que pour un chantier Nouveau (ou sans étape) : gardé, contacté, en devis ou signé, il
+    -- reste quelle que soit sa note.
+    and (p_note_min is null or nt.note is null or nt.note >= p_note_min or coalesce(rl.etape, 'nouveau') <> 'nouveau')
+    and (p_liste is null or coalesce(case p_liste
+      when 'encore_a_trier' then rl.encore_a_trier
+      when 'fin_proche' then rl.fin_proche
+      when 'nouveaux_du_matin' then rl.nouveau_du_matin
+      else p_liste = any (rl.listes) end, false))
+  order by p.published_on desc, p.id;
+end;
+$function$;
+
 create temp table t_choix on commit drop as
   select 'toutes' as nom, null::uuid[] as ids
   union all select 'une ' || c.id, array[c.id] from public.companies c
   union all select 'deux', (select array_agg(id order by id) from (select id from public.companies where is_active order by id limit 2) x)
   union all select 'inconnue', array['00000000-0000-4000-8000-000000000000'::uuid]
-  union all select 'vide', '{}'::uuid[];
+  union all select 'vide', '{}'::uuid[]
+  union all select 'doublon', (select array[id, id] from public.companies where is_active order by id limit 1);
 create temp table t_ecarts (cas text, quoi text, choix text) on commit drop;
 
 create function pg_temp.comparer(p_cas text) returns void language plpgsql as $f$
@@ -2423,10 +2493,11 @@ begin
     order by md5(pr.id::text) limit 40) x);
 
   for c in select * from t_choix loop
-    e := case when cardinality(c.ids) = 1 then c.ids[1] end;
+    -- Une seule entreprise, doublons ôtés : ses décomptes et gestes du jour ; sinon toutes.
+    e := (select case when count(distinct x) = 1 and count(*) = count(x) then min(x::text)::uuid end from unnest(c.ids) x);
     -- 2. accueil, partie par partie, avec les réglages de l'accueil, puis d'autres.
-    for rv in select * from (values (8, 500, null::timestamptz), (3, 20, dep)) as v(a_trier, limite, depuis) loop
-      a := public.accueil(c.ids, rv.a_trier, rv.limite, rv.depuis);
+    for rv in select * from (values (8, 500, null::timestamptz, true), (3, 20, dep, true), (8, 500, null, false)) as v(a_trier, limite, depuis, par) loop
+      a := public.accueil(c.ids, rv.a_trier, rv.limite, rv.depuis, rv.par);
       attendu := pg_temp.page_avant(c.ids, 'a_trier', rv.a_trier, 0, p_depuis => rv.depuis);
       insert into t_ecarts select p_cas, 'accueil a_trier ' || rv.a_trier, c.nom where a -> 'a_trier' is distinct from attendu;
       foreach l in array array['offres_a_decider', 'garde', 'contacte', 'devis', 'signe'] loop
@@ -2439,7 +2510,7 @@ begin
       end loop;
       insert into t_ecarts select p_cas, 'accueil tour', c.nom where a -> 'tour' is distinct from pg_temp.tour_du_jour_avant(c.ids, 2, 0, 0, 50);
       insert into t_ecarts select p_cas, 'accueil par_entreprise', c.nom
-      where a -> 'par_entreprise' is distinct from case when c.ids is null then
+      where a -> 'par_entreprise' is distinct from case when c.ids is null and rv.par then
         (select coalesce(jsonb_object_agg(co.id::text, pg_temp.page_avant(array[co.id], null, 0, 0, null, null, true, rv.depuis) -> 'chiffres'), '{}'::jsonb)
          from public.companies co where co.is_active) else 'null'::jsonb end;
       insert into t_ecarts select p_cas, 'accueil lettres_et_offres', c.nom
@@ -2479,6 +2550,10 @@ begin
       ('lettres_et_offres', (select jsonb_agg(to_jsonb(x) - 'ordinality' order by x.ordinality) from public.lettres_et_offres(c.ids) with ordinality as x),
         (select jsonb_agg(to_jsonb(x) - 'ordinality' order by x.ordinality) from pg_temp.lettres_et_offres_avant(c.ids) with ordinality as x)),
       ('day_counts', public.day_counts(j, e), pg_temp.day_counts_avant(j, e)),
+      ('map_points', (select jsonb_agg(to_jsonb(x) - 'ordinality' order by x.ordinality) from public.map_points(j - 60, c.ids) with ordinality as x),
+        (select jsonb_agg(to_jsonb(x) - 'ordinality' order by x.ordinality) from pg_temp.map_points_avant(j - 60, c.ids) with ordinality as x)),
+      ('map_points note 4 garde', (select jsonb_agg(to_jsonb(x) - 'ordinality' order by x.ordinality) from public.map_points(j - 60, c.ids, p_note_min => 4, p_liste => 'garde') with ordinality as x),
+        (select jsonb_agg(to_jsonb(x) - 'ordinality' order by x.ordinality) from pg_temp.map_points_avant(j - 60, c.ids, p_note_min => 4, p_liste => 'garde') with ordinality as x)),
       ('day_gestures', (select jsonb_agg(to_jsonb(x) - 'ordinality' order by x.ordinality) from public.day_gestures(j, e) with ordinality as x),
         (select jsonb_agg(to_jsonb(x) - 'ordinality' order by x.ordinality) from pg_temp.day_gestures_avant(j, e) with ordinality as x))
     ) as x(quoi, apres, avant)
