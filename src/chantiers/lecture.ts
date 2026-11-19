@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
+import { todayZurich } from "@/lib/format";
 import { lireChiffres, lireLigne, lireLignes, type ChiffresDuJour, type LigneBrute, type LigneChantier, type Liste } from "./rail";
 
 // Lectures du rail des chantiers, des nombres du jour et de la recherche générale (fonctions SQL de la migration
@@ -175,11 +176,12 @@ export type NouveauDUneEntreprise = { id: string; cinq: number; quatre: number; 
 
 /**
  * Nouveau entreprise par entreprise à partir des nombres de chacune ({ "<id>": chiffres }, tels que la base les rend), dans
- * l'ordre des entreprises données. Une entreprise absente ou aux nombres illisibles est laissée de côté (jamais un zéro inventé).
+ * l'ordre des entreprises données. Une entreprise absente ou aux nombres illisibles est laissée de côté (jamais un zéro
+ * inventé). Aucune entreprise lisible alors qu'il y en a plusieurs : la rangée manquera, et le journal du serveur le dit.
  */
 export function nouveauParEntreprise(parEntreprise: unknown, ids: readonly string[]): NouveauDUneEntreprise[] {
   const nombres = parEntreprise && typeof parEntreprise === "object" && !Array.isArray(parEntreprise) ? (parEntreprise as Record<string, unknown>) : {};
-  return ids.flatMap((id) => {
+  const lues = ids.flatMap((id) => {
     try {
       const c = lireChiffres(nombres[id]);
       const par = c.nouveauParNote;
@@ -188,23 +190,72 @@ export function nouveauParEntreprise(parEntreprise: unknown, ids: readonly strin
       return [];
     }
   });
+  if (lues.length === 0 && ids.length > 1) {
+    console.error("Nombres par entreprise : aucune entreprise lisible dans la réponse, la rangée manque", { entreprises: ids.length, recues: Object.keys(nombres).length });
+  }
+  return lues;
 }
 
-/** PostgREST ne connaît pas la fonction appelée (pas encore en base, ou sa liste de fonctions pas encore relue). */
+/** PostgREST ne connaît pas la fonction appelée (pas encore en base, ou sa liste de fonctions pas encore relue), ou pas avec ces paramètres. */
 export const FONCTION_ABSENTE = "PGRST202";
+
+/** Les nombres de chaque entreprise active ({ "<id>": chiffres }), en une lecture (chantiers_chiffres_par_entreprise). Une erreur lève. */
+async function lireNombresParEntreprise(client: Client): Promise<unknown> {
+  const { data, error } = await client.rpc("chantiers_chiffres_par_entreprise", {});
+  if (error) throw Object.assign(new Error(`Lecture des nombres par entreprise impossible : ${error.message}`), { code: error.code ?? null });
+  return data;
+}
+
+/** Durée du cache des nombres par entreprise : ils se relisent au plus une fois par minute (par serveur). */
+export const PAR_ENTREPRISE_CACHE_MS = 60_000;
+
+const parEntrepriseEnCache = new Map<string, { jour: string; expire: number; valeur: Promise<unknown> }>();
+
+/**
+ * Les nombres de chaque entreprise, gardés une minute (19.11.2026). La rangée « Par entreprise » et les boutons du geste en
+ * bloc les demandent à chaque affichage de Chantiers et d'Aujourd'hui en « Toutes », donc après chaque décision : la lecture
+ * repartait à chaque fois, et retenait le geste suivant dans la file (une lecture partie n'est jamais coupée). Comme les
+ * nombres de la pastille (lireNombresDeLaPastilleEnCache) : le cache ne contient que des nombres communs à toute l'équipe
+ * (des comptes d'avis par entreprise et par note), sans nom, titre ni rien qui dépende de la personne connectée. Il ne se
+ * remplit qu'avec une lecture faite par un membre de l'équipe (un profil, comme is_team_member() dans la base) : la lecture
+ * d'un compte connecté qui n'en est pas un (RLS : il ne voit rien) n'est ni gardée ni servie depuis le cache. Il change avec
+ * le jour à Zurich, et une lecture manquée n'est pas gardée (la suivante réessaie). `cle` : une entrée par jeu de paramètres
+ * de la lecture (l'écran n'en passe aucun aujourd'hui).
+ */
+export function lireNombresParEntrepriseEnCache(client: Client, { membre, maintenant = new Date(), cle = "" }: { membre: boolean; maintenant?: Date; cle?: string }): Promise<unknown> {
+  if (!membre) return lireNombresParEntreprise(client);
+  const jour = todayZurich(maintenant);
+  const t = maintenant.getTime();
+  const garde = parEntrepriseEnCache.get(cle);
+  if (garde && garde.jour === jour && garde.expire > t) return garde.valeur;
+  const valeur = lireNombresParEntreprise(client);
+  const entree = { jour, expire: t + PAR_ENTREPRISE_CACHE_MS, valeur };
+  parEntrepriseEnCache.set(cle, entree);
+  valeur.catch(() => {
+    if (parEntrepriseEnCache.get(cle) === entree) parEntrepriseEnCache.delete(cle);
+  });
+  return valeur;
+}
+
+/** Vide le cache des nombres par entreprise (tests). */
+export function viderCacheParEntreprise() {
+  parEntrepriseEnCache.clear();
+}
 
 /**
  * Nouveau entreprise par entreprise (« Carrelage : 8 à 5/5 · 291 à 4/5 ») : une seule lecture pour toutes les entreprises
- * actives (chantiers_chiffres_par_entreprise, 20261119100000 : le rail calculé une fois). Une lecture manquée, ou la fonction
- * absente de la base, laisse la rangée de côté (jamais un zéro inventé) et se dit au journal du serveur.
+ * actives (chantiers_chiffres_par_entreprise, 20261119100000 : le rail calculé une fois), gardée une minute (membre : la
+ * personne connectée est de l'équipe). Une lecture manquée, ou la fonction absente de la base, laisse la rangée de côté
+ * (jamais un zéro inventé) et se dit au journal du serveur.
  */
-export async function lireNouveauParEntreprise(client: Client, ids: readonly string[]): Promise<NouveauDUneEntreprise[]> {
-  const { data, error } = await client.rpc("chantiers_chiffres_par_entreprise", {});
-  if (error) {
-    console.error("Nombres par entreprise : lecture impossible", { code: error.code ?? null, fonctionAbsente: error.code === FONCTION_ABSENTE });
+export async function lireNouveauParEntreprise(client: Client, ids: readonly string[], { membre, maintenant }: { membre: boolean; maintenant?: Date }): Promise<NouveauDUneEntreprise[]> {
+  try {
+    return nouveauParEntreprise(await lireNombresParEntrepriseEnCache(client, { membre, maintenant }), ids);
+  } catch (erreur) {
+    const code = (erreur as { code?: unknown } | null)?.code ?? null;
+    console.error("Nombres par entreprise : lecture impossible", { code, fonctionAbsente: code === FONCTION_ABSENTE });
     return [];
   }
-  return nouveauParEntreprise(data, ids);
 }
 
 /** Familles de la recherche générale, dans l'ordre où elle les rend. */

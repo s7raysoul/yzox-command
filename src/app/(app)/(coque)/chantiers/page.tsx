@@ -22,7 +22,7 @@ import { ETAPES, type Etape, type LigneChantier } from "@/chantiers/rail";
 import { entrepriseAffichee, entrepriseDuLien } from "@/companies/choix";
 import { getChoix, getLectureEntreprises } from "@/companies/choix-serveur";
 import { nomCourt } from "@/companies/nom-court";
-import { requireUser } from "@/lib/auth";
+import { getProfile, requireUser } from "@/lib/auth";
 import { enDernier } from "@/lib/supabase/file-lectures";
 import { BoutonLien } from "@/kit/bouton";
 import { Carte, LienCarte } from "@/kit/carte";
@@ -112,7 +112,7 @@ function nombreDemande(valeur: string | undefined) {
  */
 export default async function ChantiersPage({ searchParams }: { searchParams: Promise<Recherche> }) {
   const recherche = await searchParams;
-  const { supabase } = await requireUser();
+  const { supabase, user } = await requireUser();
   const [choix, lecture] = await Promise.all([getChoix(), getLectureEntreprises()]);
 
   if (!lecture.lu) {
@@ -204,8 +204,12 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
   // Attendue juste après : une panne lève là (le .catch vide ne sert qu'à ne pas la signaler deux fois si Nouveau échoue avant).
   sansFiltreLu.catch(() => undefined);
   // « Toutes » : Nouveau entreprise par entreprise (une seule lecture pour toutes les entreprises, chantiers_chiffres_par_
-  // entreprise), en dernier dans la file : elle ne retarde ni la liste Nouveau ni les étapes.
-  const parEntrepriseLu = !idChoisi && surNouveau ? enDernier(() => lireNouveauParEntreprise(supabase, actives.map((e) => e.id))) : Promise.resolve([]);
+  // entreprise), en dernier dans la file : elle ne retarde ni la liste Nouveau ni les étapes. Gardée une minute : elle ne
+  // repart pas après chaque décision (elle retenait le geste suivant dans la file).
+  const parEntrepriseLu =
+    !idChoisi && surNouveau
+      ? getProfile(supabase, user.id).then((profil) => enDernier(() => lireNouveauParEntreprise(supabase, actives.map((e) => e.id), { membre: Boolean(profil) })))
+      : Promise.resolve([]);
   const luBrut = await Promise.all([etapesLues ? etapesLues.nouveau : lireJusqua(supabase, { entreprises: entreprisesLues, liste: autre, nombre: n }), sansFiltreLu])
     .then(([premiere, sansFiltre]) => ({ page: premiere, sansFiltre }))
     .catch((error: unknown) => {

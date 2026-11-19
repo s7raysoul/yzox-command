@@ -13,12 +13,13 @@ import {
   montantProvisoire,
   rangerAujourdhui,
 } from "@/chantiers/aujourdhui";
-import { lignesADecider, nouveauParEntreprise } from "@/chantiers/lecture";
+import { lignesADecider, lireNouveauParEntreprise } from "@/chantiers/lecture";
 import { collectionHealth } from "@/collectors/health";
 import { getChoix, getLectureEntreprises } from "@/companies/choix-serveur";
 import { nomCourt } from "@/companies/nom-court";
 import { lireCollecteDuMatin } from "@/jobs/collecte-du-matin";
-import { requireUser } from "@/lib/auth";
+import { getProfile, requireUser } from "@/lib/auth";
+import { enDernier } from "@/lib/supabase/file-lectures";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { todayZurich } from "@/lib/format";
 import { BoutonLien } from "@/kit/bouton";
@@ -85,7 +86,7 @@ export const metadata: Metadata = { title: { absolute: `Aujourd'hui — ${NOM_AP
  * rendu échoue ne retire jamais le reste de l'écran. Une fois tout arrivé, l'écran est le même dans les deux cas.
  */
 export default async function AujourdhuiPage() {
-  const { supabase } = await requireUser();
+  const { supabase, user } = await requireUser();
   const [choix, lecture] = await Promise.all([getChoix(), getLectureEntreprises()]);
 
   // Lecture des entreprises manquée : ce n'est pas « aucune entreprise ».
@@ -114,7 +115,7 @@ export default async function AujourdhuiPage() {
   // ——— Les lectures ———
   // L'accueil en UNE lecture (19.11.2026, fonction accueil de la base, src/chantiers/lecture-accueil.ts) : « À trier » et les
   // nombres du jour, les appels d'offres qui ferment, Gardé à Signé, le nombre du tour, « Vos lettres et offres », les choses
-  // à faire et les attestations de « Aussi à faire », les décomptes, et les nombres de chaque entreprise. Lancée une fois par
+  // à faire et les attestations de « Aussi à faire », les décomptes. Lancée une fois par
   // requête (getAccueil : la mise en page y prend aussi les décomptes de la pastille). Si la base ne connaît pas encore la
   // fonction, les mêmes blocs viennent des lectures d'avant, lancées dans l'ordre de l'écran et affichées chacune à son tour.
   const rail = await getAccueil();
@@ -139,9 +140,6 @@ export default async function AujourdhuiPage() {
     return null;
   });
   const attestationsLues = rail.attestations;
-  // « Toutes » : Nouveau entreprise par entreprise (les nombres de chaque entreprise, de la même lecture).
-  const parEntrepriseLu = choix ? Promise.resolve([]) : rail.parEntreprise.then((nombres) => nouveauParEntreprise(nombres, actives.map((e) => e.id)));
-
   // La page attend la lecture de l'accueil (et deux lectures de tables) : tout l'écran arrive alors d'un bloc ; dans le repli sur
   // les lectures d'avant, elle n'attend que la première, et chaque bloc arrive à sa place.
   const [trier, sante, reglage] = await Promise.all([
@@ -239,7 +237,8 @@ export default async function AujourdhuiPage() {
             texte="L'écran ne peut pas dire ce qui vous attend tant que la lecture n'a pas réussi. Rien n'est perdu : réessayez dans un instant."
           />
           {repli && boutonTour(0)}
-          {repli && lettresQuiSePreparent}
+          {/* Une lettre qui se rédige après un « Garder » reste dite, même quand la lecture a manqué. */}
+          {lettresQuiSePreparent}
           {vosDevis(jour, false)}
           {repli && vosLettres(jour, 0)}
           {repli && aussiAFaire(jour, Promise.resolve(false))}
@@ -249,6 +248,13 @@ export default async function AujourdhuiPage() {
   }
 
   const { jour, chiffres: c } = trier;
+  // « Toutes » : Nouveau entreprise par entreprise. Sa propre lecture (une pour toutes les entreprises, gardée une minute), en
+  // dernier dans la file : la lecture de l'accueil ne calcule pas ces nombres, qui la ralentissaient pour une rangée que le
+  // téléphone et le grand écran ne montrent pas. La rangée arrive à sa place, gardée en gris. Lancée seulement ici, une fois
+  // l'accueil lu : rien ne part derrière une base qui ne répond pas.
+  const parEntrepriseLu = choix
+    ? Promise.resolve([])
+    : getProfile(supabase, user.id).then((profil) => enDernier(() => lireNouveauParEntreprise(supabase, actives.map((e) => e.id), { membre: Boolean(profil) })));
   // Les nombres du matin et l'état de la collecte (la même source que l'alerte et le récapitulatif) : ceux que la lecture
   // « À trier » a déjà rendus avec ses lignes (les nombres de chantiers_chiffres, pour les mêmes entreprises), sans les relire.
   let nombres: NombresDuMatin | null = null;
@@ -496,8 +502,9 @@ export default async function AujourdhuiPage() {
             </Bloc>
           </div>
           <div className="flex min-w-0 flex-col gap-3.5 lg:gap-5">
-            {/* « Toutes » : Nouveau entreprise par entreprise (un appui ouvre la liste de l'entreprise) ; lu en dernier, et montré
-                seulement à partir de la largeur d'une tablette : sa place y est gardée, une case par entreprise. */}
+            {/* « Toutes » : Nouveau entreprise par entreprise (un appui ouvre la liste de l'entreprise) ; sa lecture passe en dernier,
+                après tout le reste de l'écran. Montré seulement à partir de la largeur d'une tablette : sa place y est gardée
+                en gris, une case par entreprise. */}
             <Bloc
               lecture={parEntrepriseLu}
               attente={

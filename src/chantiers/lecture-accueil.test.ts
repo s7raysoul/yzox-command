@@ -82,7 +82,7 @@ const REPONSE = {
   a_trier: page("a_trier", "nouveau", true),
   listes: { offres_a_decider: page("offres_a_decider", "nouveau", false), garde: page("garde", "garde", false), contacte: null, devis: null, signe: null },
   tour: TOUR,
-  par_entreprise: { e1: CHIFFRES },
+  par_entreprise: null,
   lettres_et_offres: LETTRES,
   day_counts: { drafts_letters_ready: 2 },
   day_gestures: GESTES,
@@ -92,13 +92,15 @@ const REPONSE = {
 type Appel = { fn: string; args: Record<string, unknown> };
 
 /** Faux client : la fonction accueil répond (ou manque, ou tombe en panne) ; les lectures d'avant répondent comme la base. */
-function client(accueil: "repond" | "absente" | "panne") {
+function client(accueil: "repond" | "sans_parametre" | "absente" | "panne") {
   const appels: Appel[] = [];
   const c = {
     async rpc(fn: string, args: Record<string, unknown> = {}) {
       appels.push({ fn, args });
       if (fn === "accueil") {
-        if (accueil === "absente") return { data: null, error: { code: "PGRST202", message: "Could not find the function public.accueil in the schema cache" } };
+        if (accueil === "absente" || (accueil === "sans_parametre" && "p_par_entreprise" in args)) {
+          return { data: null, error: { code: "PGRST202", message: "Could not find the function public.accueil in the schema cache" } };
+        }
         if (accueil === "panne") return { data: null, error: { code: "57014", message: "canceling statement due to statement timeout" } };
         return { data: REPONSE, error: null };
       }
@@ -130,9 +132,10 @@ async function avecJournal<T>(f: () => Promise<T>): Promise<{ rendu: T; journal:
 test("l'accueil en UNE lecture : toutes les parties de l'écran en sont tirées, pour le choix d'entreprises demandé", async () => {
   const { client: c, appels } = client("repond");
   const lu = lancerAccueil(c, ["00000000-0000-4000-8000-0000000000e1"]);
-  const [trier, decider, tout, lettres, tour, attestations, parEntreprise, duJour, repli] = await Promise.all([lu.trier, lu.decider, lu.tout, lu.lettres, lu.tour, lu.attestations, lu.parEntreprise, lu.duJour, lu.repli]);
+  const [trier, decider, tout, lettres, tour, attestations, duJour, repli] = await Promise.all([lu.trier, lu.decider, lu.tout, lu.lettres, lu.tour, lu.attestations, lu.duJour, lu.repli]);
   await lu.listesLancees;
-  assert.deepEqual(appels, [{ fn: "accueil", args: { p_companies: ["00000000-0000-4000-8000-0000000000e1"], p_a_trier: 8, p_limite: 500 } }]);
+  // Une seule lecture, sans les nombres par entreprise (ils ont leur propre lecture, après le reste de l'écran).
+  assert.deepEqual(appels, [{ fn: "accueil", args: { p_companies: ["00000000-0000-4000-8000-0000000000e1"], p_a_trier: 8, p_limite: 500, p_par_entreprise: false } }]);
   assert.equal(repli, false);
   assert.equal(trier.jour, "2026-11-19");
   assert.equal(trier.chiffres.etapes.nouveau, 1247);
@@ -143,7 +146,6 @@ test("l'accueil en UNE lecture : toutes les parties de l'écran en sont tirées,
   assert.deepEqual(tour, { bons: 12, malNotes: 53 });
   assert.equal(lettres, LETTRES);
   assert.equal(attestations, ATTESTATIONS);
-  assert.deepEqual(parEntreprise, { e1: CHIFFRES });
   assert.deepEqual(duJour, { jour: "2026-11-19", dayCounts: { drafts_letters_ready: 2 }, dayGestures: GESTES });
   // « Toutes » : aucune entreprise passée à la base.
   const toutes = client("repond");
@@ -164,6 +166,9 @@ test("une réponse de l'accueil incomplète lève : jamais un écran rempli à m
   assert.throws(() => accueilDeLaReponse({ ...REPONSE, tour: null }, 8), /Lecture du tour impossible/);
   assert.throws(() => accueilDeLaReponse({ ...REPONSE, lettres_et_offres: null }, 8), /lettres et offres absent/);
   assert.throws(() => accueilDeLaReponse({ ...REPONSE, day_counts: null }, 8), /décomptes absents/);
+  // Le jour : AAAA-MM-JJ, comme pour une page.
+  assert.throws(() => accueilDeLaReponse({ ...REPONSE, jour: null }, 8), /jour absent ou illisible/);
+  assert.throws(() => accueilDeLaReponse({ ...REPONSE, jour: "19.11.2026" }, 8), /jour absent ou illisible/);
   // Un compte qui ne voit rien (pas membre de l'équipe) : tout à zéro, aucune liste, et la réponse se lit sans erreur.
   const zero = { ...CHIFFRES, offres_a_decider: 0, a_trier: 0, etapes: { nouveau: 0, garde: 0, contacte: 0, devis: 0, signe: 0 } };
   const vide = accueilDeLaReponse(
@@ -187,12 +192,13 @@ test("repli : la base ne connaît pas la fonction accueil (PGRST202) : les lectu
   const { client: c, appels } = client("absente");
   const { rendu, journal } = await avecJournal(async () => {
     const lu = lancerAccueil(c, null);
-    return Promise.all([lu.trier, lu.decider, lu.tout, lu.lettres, lu.tour, lu.attestations, lu.parEntreprise, lu.duJour, lu.repli, lu.listesLancees]);
+    return Promise.all([lu.trier, lu.decider, lu.tout, lu.lettres, lu.tour, lu.attestations, lu.duJour, lu.repli, lu.listesLancees]);
   });
-  const [trier, decider, tout, lettres, tour, attestations, parEntreprise, duJour, repli] = rendu;
+  const [trier, decider, tout, lettres, tour, attestations, duJour, repli] = rendu;
   assert.equal(repli, true);
   // Les lectures d'avant : « À trier » et les nombres d'abord, les lettres, puis les listes non vides, le tour, les attestations.
   assert.deepEqual(appels.map((a) => (a.fn === "chantiers_page" ? `chantiers_page:${a.args.p_liste}` : a.fn)).sort(), [
+    "accueil",
     "accueil",
     "attestations_a_renouveler",
     "chantiers_page:a_trier",
@@ -201,9 +207,9 @@ test("repli : la base ne connaît pas la fonction accueil (PGRST202) : les lectu
     "lettres_et_offres",
     "tour_du_jour",
   ]);
-  assert.equal(appels[0].fn, "accueil");
-  assert.equal(appels[1].args.p_liste, "a_trier", "la première lecture de l'écran d'abord");
-  assert.equal(appels.filter((a) => a.fn === "accueil").length, 1, "la fonction absente n'est demandée qu'une fois");
+  // La fonction est demandée avec le paramètre, puis sans lui, et pas une fois de plus.
+  assert.deepEqual(appels.slice(0, 2).map((a) => [a.fn, "p_par_entreprise" in a.args]), [["accueil", true], ["accueil", false]]);
+  assert.equal(appels[2].args.p_liste, "a_trier", "la première lecture de l'écran d'abord");
   // Les mêmes blocs qu'avec l'accueil.
   assert.deepEqual(tout, accueilDeLaReponse(REPONSE, 8).tout);
   assert.equal(trier.chiffres.etapes.nouveau, 1247);
@@ -211,8 +217,7 @@ test("repli : la base ne connaît pas la fonction accueil (PGRST202) : les lectu
   assert.deepEqual(tour, { bons: 12, malNotes: 53 });
   assert.equal(lettres, LETTRES);
   assert.equal(attestations, ATTESTATIONS);
-  // Les nombres par entreprise (même migration) et les choses à faire du jour ne viennent pas de l'accueil : absents, ou lus à part.
-  assert.equal(parEntreprise, null);
+  // Les choses à faire du jour ne viennent pas de l'accueil : lues à part.
   assert.equal(duJour, null);
   assert.equal(journal.length, 1, "dit une fois au journal du serveur");
   assert.match(journal[0], /la base ne connaît pas la fonction accueil, l'écran lit ses lectures d'avant/);
@@ -225,7 +230,7 @@ test("échec de l'accueil (autre que la fonction absente) : « À trier » lève
     await assert.rejects(lu.trier, /Lecture de l'accueil impossible : canceling statement/);
     await assert.rejects(lu.decider, /Lecture de l'accueil impossible/);
     await assert.rejects(lu.tout, /Lecture de l'accueil impossible/);
-    assert.deepEqual(await Promise.all([lu.lettres, lu.tour, lu.attestations, lu.parEntreprise, lu.duJour, lu.repli]), [null, null, null, null, null, false]);
+    assert.deepEqual(await Promise.all([lu.lettres, lu.tour, lu.attestations, lu.duJour, lu.repli]), [null, null, null, null, false]);
     await lu.listesLancees;
   });
   assert.deepEqual(appels.map((a) => a.fn), ["accueil"]);
@@ -233,4 +238,18 @@ test("échec de l'accueil (autre que la fonction absente) : « À trier » lève
   assert.equal(accueilAbsent(Object.assign(new Error("x"), { code: "PGRST202" })), true);
   assert.equal(accueilAbsent(Object.assign(new Error("x"), { code: "57014" })), false);
   assert.equal(accueilAbsent(null), false);
+});
+
+test("la base connaît la fonction accueil mais pas encore le paramètre p_par_entreprise : la même lecture, redemandée sans lui", async () => {
+  // PostgREST répond PGRST202 à un paramètre nommé inconnu (vérifié sur la base locale le 19.11.2026).
+  const { client: c, appels } = client("sans_parametre");
+  const { rendu, journal } = await avecJournal(async () => {
+    const lu = lancerAccueil(c, null);
+    return Promise.all([lu.tout, lu.tour, lu.repli]);
+  });
+  assert.deepEqual(appels.map((a) => [a.fn, a.args.p_par_entreprise]), [["accueil", false], ["accueil", undefined]]);
+  assert.deepEqual(rendu[0], accueilDeLaReponse(REPONSE, 8).tout);
+  assert.deepEqual(rendu[1], { bons: 12, malNotes: 53 });
+  assert.equal(rendu[2], false, "pas de repli sur les lectures d'avant : l'accueil a répondu");
+  assert.deepEqual(journal, []);
 });

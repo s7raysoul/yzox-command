@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
-import { chercher, lancerAujourdhui, lancerChantiers, lignesADecider, lireAujourdhui, lireChantier, lireChiffresDuJour, lireJusqua, lireNouveauParEntreprise, lirePage, nouveauParEntreprise, rechercheValable } from "./lecture";
+import { chercher, lancerAujourdhui, lancerChantiers, lignesADecider, lireAujourdhui, lireChantier, lireChiffresDuJour, lireJusqua, lireNouveauParEntreprise, lirePage, nouveauParEntreprise, PAR_ENTREPRISE_CACHE_MS, rechercheValable, viderCacheParEntreprise } from "./lecture";
 
 // Faux client : enregistre l'appel (fonction, arguments) et rend la réponse donnée.
 function fauxClient(reponse: { data: unknown; error: { message: string } | null }) {
@@ -319,30 +319,94 @@ test("lireAujourdhui : toutes les listes qui comptent des chantiers sont lues, d
   assert.equal(rien.appels.length, 1);
 });
 
-test("les nombres par entreprise : une seule lecture pour toutes les entreprises, dans l'ordre demandé", async () => {
-  const pour = (cinq: number, quatre: number, total: number) => ({ ...CHIFFRES, etapes: { ...CHIFFRES.etapes, nouveau: total }, nouveau_par_note: { "0": 1, "1": 2, "2": 3, "3": 0, "4": quatre, "5": cinq } });
-  const { client, appels } = fauxClient({ data: { b: pour(8, 291, 600), a: pour(0, 0, 12), illisible: null }, error: null });
-  assert.deepEqual(await lireNouveauParEntreprise(client, ["a", "b", "absente", "illisible"]), [
-    { id: "a", cinq: 0, quatre: 0, total: 12, sousTrois: 6 },
-    { id: "b", cinq: 8, quatre: 291, total: 600, sousTrois: 6 },
-  ]);
-  assert.deepEqual(appels.map((x) => x.fn), ["chantiers_chiffres_par_entreprise"]);
-  // Les mêmes nombres tirés de la réponse de l'accueil (par_entreprise) ; rien de rendu (une entreprise choisie) : aucune ligne.
-  assert.equal(nouveauParEntreprise({ a: pour(1, 2, 3) }, ["a"])[0].total, 3);
-  assert.deepEqual(nouveauParEntreprise(null, ["a"]), []);
-});
+const pourUneEntreprise = (cinq: number, quatre: number, total: number) => ({ ...CHIFFRES, etapes: { ...CHIFFRES.etapes, nouveau: total }, nouveau_par_note: { "0": 1, "1": 2, "2": 3, "3": 0, "4": quatre, "5": cinq } });
 
-test("les nombres par entreprise : la fonction absente de la base (ou une panne) laisse la rangée de côté, et le dit au journal", async () => {
+/** Le journal du serveur pendant un essai. */
+async function avecLeJournal<T>(f: () => Promise<T> | T): Promise<{ rendu: T; journal: unknown[][] }> {
   const journal: unknown[][] = [];
   const erreur = console.error;
   console.error = (...args: unknown[]) => void journal.push(args);
   try {
-    const absente = { rpc: async () => ({ data: null, error: { code: "PGRST202", message: "Could not find the function public.chantiers_chiffres_par_entreprise" } }) } as unknown as SupabaseClient<Database>;
-    assert.deepEqual(await lireNouveauParEntreprise(absente, ["a"]), []);
-    assert.deepEqual(journal[0], ["Nombres par entreprise : lecture impossible", { code: "PGRST202", fonctionAbsente: true }]);
+    return { rendu: await f(), journal };
   } finally {
     console.error = erreur;
   }
+}
+
+test("les nombres par entreprise : une seule lecture pour toutes les entreprises, dans l'ordre demandé", async () => {
+  viderCacheParEntreprise();
+  const { client, appels } = fauxClient({ data: { b: pourUneEntreprise(8, 291, 600), a: pourUneEntreprise(0, 0, 12), illisible: null }, error: null });
+  assert.deepEqual(await lireNouveauParEntreprise(client, ["a", "b", "absente", "illisible"], { membre: true }), [
+    { id: "a", cinq: 0, quatre: 0, total: 12, sousTrois: 6 },
+    { id: "b", cinq: 8, quatre: 291, total: 600, sousTrois: 6 },
+  ]);
+  assert.deepEqual(appels.map((x) => x.fn), ["chantiers_chiffres_par_entreprise"]);
+});
+
+test("les nombres par entreprise sont gardés une minute : la lecture ne repart pas après chaque décision", async () => {
+  viderCacheParEntreprise();
+  const t0 = new Date("2026-11-19T08:00:00Z");
+  const apres = (ms: number) => new Date(t0.getTime() + ms);
+  const { client, appels } = fauxClient({ data: { a: pourUneEntreprise(1, 2, 3), b: pourUneEntreprise(4, 5, 6) }, error: null });
+  const lire = (maintenant: Date, membre = true) => lireNouveauParEntreprise(client, ["a", "b"], { membre, maintenant });
+  const premiere = await lire(t0);
+  // Dans la minute (une décision vient d'être prise, l'écran se relit) : les mêmes nombres, sans lecture de plus.
+  assert.deepEqual(await lire(apres(30_000)), premiere);
+  assert.deepEqual(await lire(apres(PAR_ENTREPRISE_CACHE_MS - 1)), premiere);
+  assert.equal(appels.length, 1);
+  // Passé la minute : relus.
+  await lire(apres(PAR_ENTREPRISE_CACHE_MS));
+  assert.equal(appels.length, 2);
+  // Le jour change à Zurich (23 h UTC en hiver) : relus, même dans la minute.
+  const avantMinuit = new Date("2026-11-19T22:59:50Z");
+  await lire(avantMinuit);
+  await lire(new Date("2026-11-19T23:00:05Z"));
+  assert.equal(appels.length, 4);
+});
+
+test("les nombres par entreprise : jamais gardés ni servis pour un compte qui n'est pas de l'équipe ; une lecture manquée n'est pas gardée", async () => {
+  viderCacheParEntreprise();
+  const t0 = new Date("2026-11-19T08:00:00Z");
+  // Un compte connecté hors de l'équipe (RLS : il ne voit rien) : sa lecture ne remplit pas le cache…
+  const horsEquipe = fauxClient({ data: {}, error: null });
+  assert.deepEqual(await lireNouveauParEntreprise(horsEquipe.client, ["a"], { membre: false, maintenant: t0 }), []);
+  const equipe = fauxClient({ data: { a: pourUneEntreprise(1, 2, 3), b: pourUneEntreprise(4, 5, 6) }, error: null });
+  assert.equal((await lireNouveauParEntreprise(equipe.client, ["a", "b"], { membre: true, maintenant: t0 })).length, 2);
+  assert.equal(equipe.appels.length, 1, "la lecture du compte hors de l'équipe n'a pas été gardée");
+  // … et le cache rempli par l'équipe ne lui est jamais servi : il relit, sous ses propres droits.
+  assert.deepEqual(await lireNouveauParEntreprise(horsEquipe.client, ["a", "b"], { membre: false, maintenant: t0 }), []);
+  assert.equal(horsEquipe.appels.length, 2);
+  // Une lecture manquée n'est pas gardée : la suivante réessaie.
+  viderCacheParEntreprise();
+  let panne = true;
+  const appels: string[] = [];
+  const capricieux = {
+    rpc: async (fn: string) => (appels.push(fn), panne ? { data: null, error: { code: "57014", message: "délai dépassé" } } : { data: { a: pourUneEntreprise(1, 2, 3), b: pourUneEntreprise(4, 5, 6) }, error: null }),
+  } as unknown as SupabaseClient<Database>;
+  const { rendu, journal } = await avecLeJournal(() => lireNouveauParEntreprise(capricieux, ["a", "b"], { membre: true, maintenant: t0 }));
+  assert.deepEqual(rendu, []);
+  assert.deepEqual(journal[0], ["Nombres par entreprise : lecture impossible", { code: "57014", fonctionAbsente: false }]);
+  panne = false;
+  assert.equal((await lireNouveauParEntreprise(capricieux, ["a", "b"], { membre: true, maintenant: t0 })).length, 2);
+  assert.equal(appels.length, 2);
+});
+
+test("les nombres par entreprise : la fonction absente de la base laisse la rangée de côté ; une réponse sans aucune entreprise lisible se dit au journal", async () => {
+  viderCacheParEntreprise();
+  const absente = { rpc: async () => ({ data: null, error: { code: "PGRST202", message: "Could not find the function public.chantiers_chiffres_par_entreprise" } }) } as unknown as SupabaseClient<Database>;
+  const sans = await avecLeJournal(() => lireNouveauParEntreprise(absente, ["a", "b"], { membre: true }));
+  assert.deepEqual(sans.rendu, []);
+  assert.deepEqual(sans.journal[0], ["Nombres par entreprise : lecture impossible", { code: "PGRST202", fonctionAbsente: true }]);
+  // Plusieurs entreprises et aucune lisible (réponse vide ou mal formée) : la rangée manque, le journal le dit.
+  for (const reponse of [{}, null, [], { a: { etapes: "?" } }]) {
+    const { rendu, journal } = await avecLeJournal(() => nouveauParEntreprise(reponse, ["a", "b"]));
+    assert.deepEqual(rendu, []);
+    assert.equal(journal.length, 1);
+    assert.equal(journal[0][0], "Nombres par entreprise : aucune entreprise lisible dans la réponse, la rangée manque");
+  }
+  // Une seule entreprise (pas de rangée à montrer), ou une partie lisible : rien au journal.
+  assert.deepEqual((await avecLeJournal(() => nouveauParEntreprise({}, ["a"]))).journal, []);
+  assert.deepEqual((await avecLeJournal(() => nouveauParEntreprise({ a: pourUneEntreprise(1, 2, 3) }, ["a", "b"]))).journal, []);
 });
 
 test("lancerChantiers : Nouveau d'abord (la liste n'attend que lui), puis seulement les étapes que ses nombres disent non vides", async () => {

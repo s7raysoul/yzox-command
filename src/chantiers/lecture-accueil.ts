@@ -20,7 +20,7 @@ import type { Liste } from "./rail";
 
 // L'accueil en une seule lecture (fonction SQL accueil, migration 20261119100000) : tout ce que l'écran Aujourd'hui lisait en
 // huit à seize appels (« À trier » et les nombres, les listes, le tour, les lettres, les choses à faire, les attestations, les
-// décomptes, et les nombres par entreprise) vient d'un seul calcul du rail. La base de production fait passer les lectures
+// décomptes) vient d'un seul calcul du rail. Les nombres par entreprise (la rangée « Par entreprise ») ont leur propre lecture. La base de production fait passer les lectures
 // lourdes une par une : chaque lecture économisée compte en entier.
 //
 // Chaque partie de la réponse est ce que rendait l'appel qu'elle remplace : elle passe par le même lecteur, avec les mêmes
@@ -49,8 +49,6 @@ export type AccueilLu = {
   tout: PageChantiers & { chiffresBruts: unknown };
   /** Les nombres du bouton « Faire le tour » : les bons (douze au plus), les mal notés. */
   tour: { bons: number; malNotes: number };
-  /** Les nombres de chaque entreprise active ({ "<id>": chiffres }), en « Toutes » ; null avec une entreprise choisie. */
-  parEntreprise: unknown;
   lettres: LigneLettres[];
   attestations: AttestationARenouveler[];
   duJour: DuJour;
@@ -84,14 +82,14 @@ export function accueilDeLaReponse(data: unknown, aTrier: number): AccueilLu {
   const vues = new Set<string>();
   const lignes = [...trier.lignes, ...[decider, ...suivantes].flatMap((l) => l?.lignes ?? [])].filter((l) => !vues.has(l.cle) && vues.add(l.cle));
   const tour = tourDeLaReponse(a.tour, { plafond: 0, depuis: 0, plafondMal: TOUR_MAL_NOTES_DEFAUT });
-  if (typeof a.jour !== "string") throw new Error("Lecture de l'accueil impossible : jour absent de la réponse.");
+  // Le jour de Zurich du calcul, AAAA-MM-JJ : le même contrôle que pour une page (pageDeLaReponse).
+  if (typeof a.jour !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(a.jour)) throw new Error("Lecture de l'accueil impossible : jour absent ou illisible dans la réponse.");
   if (a.day_counts === null || typeof a.day_counts !== "object") throw new Error("Lecture de l'accueil impossible : décomptes absents de la réponse.");
   return {
     trier: { ...trier, chiffresBruts },
     decider,
     tout: { ...trier, liste: null, total: lignes.length, apres: 0, lignes, suite: true, chiffresBruts },
     tour: nombresDuBouton({ bons: tour.total, malNotes: tour.malNotes.total }),
-    parEntreprise: a.par_entreprise ?? null,
     // Les types générés disent toutes les colonnes non nulles : la ligne est relue telle que la base la rend (LigneLettres).
     lettres: tableau(a.lettres_et_offres, "lettres et offres") as LigneLettres[],
     attestations: tableau(a.attestations_a_renouveler, "attestations") as AttestationARenouveler[],
@@ -104,13 +102,23 @@ export function accueilAbsent(erreur: unknown): boolean {
   return Boolean(erreur && typeof erreur === "object" && (erreur as { code?: unknown }).code === FONCTION_ABSENTE);
 }
 
-/** L'accueil en une lecture, pour ces entreprises (null ou vide : toutes). Une erreur lève, avec le code de la base (PGRST202 : fonction absente). */
+/**
+ * L'accueil en une lecture, pour ces entreprises (null ou vide : toutes). Les nombres par entreprise ne sont pas demandés
+ * (p_par_entreprise => false) : en « Toutes », ils doublaient le temps de la lecture pour une rangée que le téléphone et le
+ * grand écran ne montrent pas ; la rangée a sa propre lecture, après le reste (lireNouveauParEntreprise). Si la base ne
+ * connaît pas encore ce paramètre (PGRST202), la même lecture est redemandée sans lui. Une erreur lève, avec le code de la
+ * base (PGRST202 : fonction absente).
+ */
 export async function lireAccueil(client: Client, entreprises: ChoixEntreprises, aTrier = 8): Promise<AccueilLu> {
-  const { data, error } = await client.rpc("accueil", {
+  const demande = {
     p_companies: entreprises && entreprises.length > 0 ? [...entreprises] : undefined,
     p_a_trier: aTrier,
     p_limite: LIGNES_MAX,
-  });
+  };
+  // p_par_entreprise : ajouté à la fonction après la génération des types (20261119, à false : par_entreprise = null).
+  const sansLesNombresParEntreprise = { ...demande, p_par_entreprise: false };
+  let { data, error } = await client.rpc("accueil", sansLesNombresParEntreprise);
+  if (error?.code === FONCTION_ABSENTE) ({ data, error } = await client.rpc("accueil", demande));
   if (error) throw Object.assign(new Error(`Lecture de l'accueil impossible : ${error.message}`), { code: error.code ?? null });
   return accueilDeLaReponse(data, aTrier);
 }
@@ -123,8 +131,6 @@ export type LecturesAccueil = LecturesAujourdhui & {
   tour: Promise<{ bons: number; malNotes: number } | null>;
   /** Les attestations à renouveler ; null : lecture manquée. */
   attestations: Promise<AttestationARenouveler[] | null>;
-  /** Les nombres de chaque entreprise ({ "<id>": chiffres }) ; null : non lus (une entreprise choisie, repli, lecture manquée). */
-  parEntreprise: Promise<unknown>;
   /** Les décomptes et les choses à faire du jour, quand l'accueil les a rendus ; null : à lire à part (repli) ou lecture manquée. */
   duJour: Promise<DuJour | null>;
   /** L'écran est-il retombé sur ses lectures d'avant (la base ne connaît pas la fonction accueil) ? */
@@ -193,8 +199,6 @@ export function lancerAccueil(client: Client, entreprises: ChoixEntreprises, aTr
     lettres: partieSure<LigneLettres[] | null>((a) => a.lettres, (l) => l.lettres, null),
     tour: partieSure<{ bons: number; malNotes: number } | null>((a) => a.tour, (l) => l.tour, null),
     attestations: partieSure<AttestationARenouveler[] | null>((a) => a.attestations, (l) => l.attestations, null),
-    // Sans la fonction accueil, celle des nombres par entreprise manque aussi (même migration) : la rangée est absente.
-    parEntreprise: partieSure<unknown>((a) => a.parEntreprise, () => Promise.resolve(null), null),
     duJour: partieSure<DuJour | null>((a) => a.duJour, () => Promise.resolve(null), null),
     repli: accueil.then(
       () => false,
