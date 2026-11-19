@@ -17,10 +17,12 @@ import { COLLECT_LOST_MS } from "@/push/send";
 type Admin = SupabaseClient<Database>;
 
 /**
- * Taille visée d'une tranche : environ 1 100 paires, à peu près 1,2 s en production (14,6 s pour 13 615 paires, mesure du
- * 19.11.2026), loin de la coupure à 8 s. À ajuster sur la mesure fine de notes_verifier_tranche.
+ * Taille visée d'une tranche : environ 600 paires, à peu près 0,5 s en production en moyenne et 0,8 s pour la plus grosse
+ * (les tranches varient d'environ ±25 %), 1,4 s si toutes ses paires sont à réparer : loin de la coupure à 8 s, même un jour
+ * chargé. Mesures du 19.11.2026 : 14,6 s pour les 13 615 paires en une fois en production, soit 1,07 ms par paire, 4,3 fois le
+ * temps du Mac (docs/deploiement.md, v4.0.3).
  */
-export const PAIRES_PAR_TRANCHE = 1_100;
+export const PAIRES_PAR_TRANCHE = 600;
 
 /** Jamais moins de tranches que cela, même avec peu de paires : une tranche reste courte si la table grossit d'un coup. */
 export const TRANCHES_MIN = 12;
@@ -29,7 +31,7 @@ export const TRANCHES_MIN = 12;
  * Pause entre deux appels : la base souffle, et les lectures des écrans (qui passent par d'autres processus) trouvent une
  * place entre deux tranches.
  */
-export const PAUSE_ENTRE_TRANCHES_MS = 1_000;
+export const PAUSE_ENTRE_TRANCHES_MS = 500;
 
 /**
  * Au-delà, on n'attend plus une réponse ; la base, elle, termine son travail. Le délai vaut pour chaque appel (le nombre de

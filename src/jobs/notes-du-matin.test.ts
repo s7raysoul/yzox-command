@@ -112,23 +112,24 @@ const lancer = (b: ReturnType<typeof base>, { delaiMs, pauses }: { delaiMs?: num
 const toutes = (n: number) => Array.from({ length: n }, (_, i) => `t${i}/${n}`);
 const notesGardees = (b: ReturnType<typeof base>) => (b.collecte.result as Record<string, unknown>).notes;
 
-test("le nombre de tranches : environ 1 100 paires chacune, jamais moins de 12", () => {
-  assert.equal(PAIRES_PAR_TRANCHE, 1_100);
+test("le nombre de tranches : environ 600 paires chacune, jamais moins de 12", () => {
+  assert.equal(PAIRES_PAR_TRANCHE, 600);
   assert.equal(TRANCHES_MIN, 12);
   assert.equal(nombreDeTranches(0), 12);
   assert.equal(nombreDeTranches(2_000), 12);
-  assert.equal(nombreDeTranches(13_200), 12);
-  assert.equal(nombreDeTranches(13_615), 13, "la production du 19.11.2026");
-  assert.equal(nombreDeTranches(30_000), 28);
+  assert.equal(nombreDeTranches(7_200), 12);
+  assert.equal(nombreDeTranches(7_201), 13);
+  assert.equal(nombreDeTranches(13_615), 23, "la production du 19.11.2026");
+  assert.equal(nombreDeTranches(30_000), 50);
 });
 
 test("toutes les tranches sans écart : chacune une fois, dans l'ordre, une pause entre deux, les paires additionnées, rien au journal", async () => {
   const b = base({ paires: 13_615 });
   const pauses: number[] = [];
   const { r, journal } = await lancer(b, { pauses });
-  assert.deepEqual(r, { etat: "sans_ecart", paires: 13_000, tranches: 13 });
-  assert.deepEqual(b.appels, toutes(13));
-  assert.deepEqual(pauses, Array(12).fill(7), "une pause avant chaque appel sauf le premier");
+  assert.deepEqual(r, { etat: "sans_ecart", paires: 23_000, tranches: 23 });
+  assert.deepEqual(b.appels, toutes(23));
+  assert.deepEqual(pauses, Array(22).fill(7), "une pause avant chaque appel sauf le premier");
   assert.deepEqual(b.collecte.result, { summaries: [{ source: "vd" }], analysis: null, notes: r });
   assert.equal((b.lot.payload as Record<string, unknown>).notes_par, COLLECTE, "la marque du lot");
   assert.deepEqual(journal, []);
