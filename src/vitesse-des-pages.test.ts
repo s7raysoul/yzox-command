@@ -60,3 +60,12 @@ test("décomptes du jour (la pastille, à chaque page) : day_counts seul, plus l
   assert.deepEqual(appels, ["day_counts"], "une seule lecture, même avec une entreprise choisie");
   assert.deepEqual([c.drafts_letters_ready, c.toutes?.drafts_letters_ready], [2, 5]);
 });
+
+// 19.11.2026 : chaque lecture lourde compte (la base de production les fait passer une par une).
+test("Statistiques : les affaires gagnées d'une année ne sont lues qu'une fois, même quand on regarde une année passée", () => {
+  const page = lire("src/app/(app)/(coque)/statistiques/page.tsx");
+  // Un seul endroit appelle won_wall : le lecteur partagé par l'année affichée et par les années passées.
+  assert.equal(page.match(/\.rpc\("won_wall"/g)?.length, 1);
+  assert.match(page, /if \(!lue\) lues\.set\(annee, \(lue = lire\(annee\)\)\);/);
+  assert.match(page, /lireGains\(supabase, annee, gagneesEn\),\n\s*entreprisesParAnnee\(passees, gagneesEn\),/);
+});

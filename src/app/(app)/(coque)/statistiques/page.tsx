@@ -58,9 +58,24 @@ type Supabase = Awaited<ReturnType<typeof requireUser>>["supabase"];
 // ligne), puis le chemin de l'envoi à la signature sur une période, et le détail replié. Tout suit l'entreprise choisie en haut,
 // sauf le détail, qui compare les entreprises et le dit.
 
+/**
+ * Les affaires gagnées (won_wall), lues une seule fois par année dans une même page : l'année affichée et les années
+ * passées (pour proposer celles qui ont des gains) se recoupent quand on regarde une année passée.
+ */
+function lecteurDesGains(supabase: Supabase) {
+  const lues = new Map<number, Promise<Awaited<ReturnType<typeof lire>>>>();
+  const lire = async (annee: number) => supabase.rpc("won_wall", { p_year: annee });
+  return (annee: number) => {
+    let lue = lues.get(annee);
+    if (!lue) lues.set(annee, (lue = lire(annee)));
+    return lue;
+  };
+}
+type LecteurDesGains = ReturnType<typeof lecteurDesGains>;
+
 /** Affaires gagnées d'une année (won_wall), titres des envois remis en titre de chantier. */
-async function lireGains(supabase: Supabase, annee: number): Promise<Gain[] | null> {
-  const { data, error } = await supabase.rpc("won_wall", { p_year: annee });
+async function lireGains(supabase: Supabase, annee: number, gains: LecteurDesGains): Promise<Gain[] | null> {
+  const { data, error } = await gains(annee);
   if (error) return null;
   const ids = [...new Set((data ?? []).filter((r) => r.kind === "envoi" && r.project_id).map((r) => r.project_id))];
   const envois = (data ?? []).filter((r) => r.kind === "envoi").map((r) => r.id);
@@ -92,8 +107,8 @@ function instantIlYA(jours: number) {
 }
 
 /** Les entreprises de chaque affaire gagnée, année par année (won_wall), pour proposer les années qui ont des gains. */
-async function entreprisesParAnnee(supabase: Supabase, annees: number[]): Promise<Map<number, string[]>> {
-  const lues = await Promise.all(annees.map((a) => supabase.rpc("won_wall", { p_year: a })));
+async function entreprisesParAnnee(annees: number[], gains: LecteurDesGains): Promise<Map<number, string[]>> {
+  const lues = await Promise.all(annees.map((a) => gains(a)));
   return new Map(annees.map((a, i) => [a, (lues[i].data ?? []).map((r) => r.company_id)]));
 }
 
@@ -114,13 +129,14 @@ export default async function StatistiquesPage({ searchParams }: { searchParams:
     supabase.from("companies").select("id, name, short_name, is_active").order("name"),
   ]);
   const entreprise = choix?.id ?? null;
+  const gagneesEn = lecteurDesGains(supabase);
   const [chiffres, gainsLus, gagneesParAnnee, envoi, communes, architectes] = await Promise.all([
     lireChiffresDuJour(supabase, { entreprises: entreprise ? [entreprise] : null }).catch((error: unknown) => {
       console.error("Statistiques : étapes", pourLeJournal(error));
       return null;
     }),
-    lireGains(supabase, annee),
-    entreprisesParAnnee(supabase, passees),
+    lireGains(supabase, annee, gagneesEn),
+    entreprisesParAnnee(passees, gagneesEn),
     supabase.rpc("outcome_stats", { p_since: depuis }),
     supabase.rpc("outcome_top", { p_since: depuis, p_dimension: "commune", p_limit: 10 }),
     supabase.rpc("outcome_top", { p_since: depuis, p_dimension: "architect", p_limit: 10 }),
