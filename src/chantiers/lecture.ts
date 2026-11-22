@@ -225,17 +225,33 @@ const parEntrepriseEnCache = new Map<string, { jour: string; expire: number; val
  */
 export function lireNombresParEntrepriseEnCache(client: Client, { membre, maintenant = new Date(), cle = "" }: { membre: boolean; maintenant?: Date; cle?: string }): Promise<unknown> {
   if (!membre) return lireNombresParEntreprise(client);
-  const jour = todayZurich(maintenant);
-  const t = maintenant.getTime();
-  const garde = parEntrepriseEnCache.get(cle);
-  if (garde && garde.jour === jour && garde.expire > t) return garde.valeur;
+  const garde = nombresParEntrepriseGardes({ maintenant, cle });
+  if (garde) return garde;
   const valeur = lireNombresParEntreprise(client);
-  const entree = { jour, expire: t + PAR_ENTREPRISE_CACHE_MS, valeur };
+  garderNombresParEntreprise(valeur, { maintenant, cle });
+  return valeur;
+}
+
+/**
+ * Les nombres par entreprise gardés et encore valables (même jour à Zurich, moins d'une minute), sans rien lire ; null : rien
+ * de gardé. À ne servir qu'à un membre de l'équipe (voir lireNombresParEntrepriseEnCache).
+ */
+export function nombresParEntrepriseGardes({ maintenant = new Date(), cle = "" }: { maintenant?: Date; cle?: string } = {}): Promise<unknown> | null {
+  const garde = parEntrepriseEnCache.get(cle);
+  return garde && garde.jour === todayZurich(maintenant) && garde.expire > maintenant.getTime() ? garde.valeur : null;
+}
+
+/**
+ * Garde une minute des nombres par entreprise lus par un membre de l'équipe : ceux de chantiers_chiffres_par_entreprise, ou
+ * les mêmes rendus par la lecture de l'écran Chantiers (chantiers_ecran, p_par_entreprise). Une lecture manquée n'est pas
+ * gardée (la suivante réessaie).
+ */
+export function garderNombresParEntreprise(valeur: Promise<unknown>, { maintenant = new Date(), cle = "" }: { maintenant?: Date; cle?: string } = {}) {
+  const entree = { jour: todayZurich(maintenant), expire: maintenant.getTime() + PAR_ENTREPRISE_CACHE_MS, valeur };
   parEntrepriseEnCache.set(cle, entree);
   valeur.catch(() => {
     if (parEntrepriseEnCache.get(cle) === entree) parEntrepriseEnCache.delete(cle);
   });
-  return valeur;
 }
 
 /** Vide le cache des nombres par entreprise (tests). */

@@ -17,13 +17,13 @@ import {
   VIDE_ETAPE,
   type AutreListe,
 } from "@/chantiers/chantiers";
-import { lancerChantiers, lireChiffresDuJour, lireJusqua, lireNouveauParEntreprise, type NouveauDUneEntreprise, type PageChantiers } from "@/chantiers/lecture";
+import { lireChiffresDuJour, lireJusqua, nombresParEntrepriseGardes, type NouveauDUneEntreprise, type PageChantiers } from "@/chantiers/lecture";
+import { lancerEcranChantiers, nouveauParEntrepriseDeLEcran } from "@/chantiers/lecture-ecran";
 import { ETAPES, type Etape, type LigneChantier } from "@/chantiers/rail";
 import { entrepriseAffichee, entrepriseDuLien } from "@/companies/choix";
 import { getChoix, getLectureEntreprises } from "@/companies/choix-serveur";
 import { nomCourt } from "@/companies/nom-court";
 import { getProfile, requireUser } from "@/lib/auth";
-import { enDernier } from "@/lib/supabase/file-lectures";
 import { BoutonLien } from "@/kit/bouton";
 import { Carte, LienCarte } from "@/kit/carte";
 import { ColonnesEtapes } from "@/kit/colonnes-etapes";
@@ -106,8 +106,8 @@ function nombreDemande(valeur: string | undefined) {
  * dessous, et les listes hors des étapes juste sous le rail (?liste=plus_tard…). Ordinateur large : les cinq étapes en
  * colonnes qui défilent chacune, avec les mêmes lignes.
  *
- * Une lecture par liste (lot 13) : Nouveau par pages de 50 avec les nombres du jour, chaque étape de Gardé à Signé à part
- * (300 lignes au plus) ; la liste demandée (lireJusqua, ?n= lignes) pour une liste hors des
+ * Une seule lecture lourde pour les étapes (chantiers_ecran, 22.11.2026) : Nouveau par pages de 50 avec les nombres du jour,
+ * chaque étape de Gardé à Signé (300 lignes au plus) ; la liste demandée (lireJusqua, ?n= lignes) pour une liste hors des
  * étapes. Le nombre d'une étape est chiffres.etapes[étape], et sa liste les lignes du rail à cette étape : la base compte
  * exactement ces lignes-là. Avec une entreprise choisie en haut, la lecture ne vise qu'elle : nombres et listes la suivent.
  */
@@ -184,10 +184,11 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
   // Avec un filtre, les nombres sans filtre en plus (« 418 avis sous la note 3 ne sont pas affichés »).
   //
   // L'écran arrive morceau par morceau (18.11.2026 : la base de production fait passer les lectures lourdes une par une). La
-  // page n'attend que sa première lecture : Nouveau et les nombres du jour (le titre, le sélecteur des étapes, les autres
-  // listes et la liste Nouveau s'affichent alors) ; ce qui dépend de Gardé à Signé (la liste d'une de ces étapes, le tableau de
-  // l'ordinateur large, les envois en suspens) arrive à sa place quand ces étapes sont lues. Une liste hors des étapes n'a
-  // qu'une lecture lourde : elle est attendue en entier, comme avant.
+  // page n'attend que Nouveau et les nombres du jour (le titre, le sélecteur des étapes, les autres listes et la liste Nouveau
+  // s'affichent alors) ; ce qui dépend de Gardé à Signé (la liste d'une de ces étapes, le tableau de l'ordinateur large, les
+  // envois en suspens) arrive à sa place, après les lectures légères qui en dépendent. Depuis le 22.11.2026, Nouveau et Gardé
+  // à Signé viennent de la même lecture (chantiers_ecran) ; sans elle (base sans la fonction), Gardé à Signé sont lus après
+  // Nouveau, comme avant. Une liste hors des étapes n'a qu'une lecture lourde : elle est attendue en entier, comme avant.
   //
   // Lot 5 : l'étape Devis est l'écran des devis, rangés par état, d'une seule lecture (listes et nombres ensemble). Lancée en même
   // temps que les listes (elle ne dépend que de l'entreprise montrée), attendue avec elles ; une panne lève là où elle est
@@ -197,20 +198,37 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
   // Sur Gardé, Contacté, Devis ou Signé, aucune ligne de Nouveau ne s'affiche (ni au téléphone, ni dans le tableau de
   // l'ordinateur large, qui montre Gardé à Signé) : seuls ses nombres servent (le sélecteur des étapes, les colonnes). La
   // même lecture, sans ligne : les mêmes nombres, sans trier ni écrire les avis de Nouveau. Une étape que ces nombres disent
-  // vide n'est pas lue (lancerChantiers).
+  // vide n'est pas lue.
+  //
+  // 22.11.2026 : tout cela en une seule lecture lourde (chantiers_ecran, lecture-ecran.ts) : Nouveau et les nombres du jour,
+  // Gardé à Signé, les nombres sans filtre (avec une note minimale) et, en « Toutes », les nombres par entreprise. Si la base
+  // ne connaît pas encore la fonction, les lectures d'avant, une par une.
+  //
+  // « Toutes » : Nouveau entreprise par entreprise (la rangée « Par entreprise »). Gardé une minute (il ne repart pas après
+  // chaque décision) : déjà gardé, il n'est pas redemandé ; sinon, il vient avec la lecture de l'écran, puis il est gardé.
+  const veutParEntreprise = !idChoisi && surNouveau;
+  const parEntrepriseGardes = veutParEntreprise ? nombresParEntrepriseGardes() : null;
   const etapesLues = autre
     ? null
-    : lancerChantiers(supabase, { entreprises: entreprisesLues, limite: surNouveau ? Math.min(n, NOUVEAU_MAX) : 0, apres: depart, apresCle, noteMin });
-  const sansFiltreLu = !autre && noteMin ? lireChiffresDuJour(supabase, { entreprises: entreprisesLues }) : Promise.resolve(null);
-  // Attendue juste après : une panne lève là (le .catch vide ne sert qu'à ne pas la signaler deux fois si Nouveau échoue avant).
-  sansFiltreLu.catch(() => undefined);
-  // « Toutes » : Nouveau entreprise par entreprise (une seule lecture pour toutes les entreprises, chantiers_chiffres_par_
-  // entreprise), en dernier dans la file : elle ne retarde ni la liste Nouveau ni les étapes. Gardée une minute : elle ne
-  // repart pas après chaque décision (elle retenait le geste suivant dans la file).
-  const parEntrepriseLu =
-    !idChoisi && surNouveau
-      ? getProfile(supabase, user.id).then((profil) => enDernier(() => lireNouveauParEntreprise(supabase, actives.map((e) => e.id), { membre: Boolean(profil) })))
-      : Promise.resolve([]);
+    : lancerEcranChantiers(supabase, {
+        entreprises: entreprisesLues,
+        limite: surNouveau ? Math.min(n, NOUVEAU_MAX) : 0,
+        apres: depart,
+        apresCle,
+        noteMin,
+        parEntreprise: veutParEntreprise && !parEntrepriseGardes,
+      });
+  // Attendue juste après Nouveau : une panne lève là.
+  const sansFiltreLu = etapesLues ? etapesLues.sansFiltre : Promise.resolve(null);
+  const parEntrepriseLu = veutParEntreprise
+    ? getProfile(supabase, user.id).then((profil) =>
+        nouveauParEntrepriseDeLEcran(
+          supabase,
+          actives.map((e) => e.id),
+          { membre: Boolean(profil), deLEcran: etapesLues?.parEntreprise ?? Promise.resolve({ etat: "a_lire" as const }), gardes: parEntrepriseGardes },
+        ),
+      )
+    : Promise.resolve([]);
   const luBrut = await Promise.all([etapesLues ? etapesLues.nouveau : lireJusqua(supabase, { entreprises: entreprisesLues, liste: autre, nombre: n }), sansFiltreLu])
     .then(([premiere, sansFiltre]) => ({ page: premiere, sansFiltre }))
     .catch((error: unknown) => {
