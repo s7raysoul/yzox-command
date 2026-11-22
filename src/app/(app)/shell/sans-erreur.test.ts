@@ -34,5 +34,5 @@ test("après « Réessayer », le bloc repart : un nouveau contenu efface l'éch
   assert.deepEqual(pose, { echec: false });
   // Chaque bloc d'Aujourd'hui et de Chantiers, et la pastille de l'icône, sont protégés.
   assert.match(readFileSync("src/app/(app)/(coque)/_aujourdhui/bloc.tsx", "utf8"), /<SansErreur secours=\{coupe\}>\s*<Suspense fallback=\{attente\}>/);
-  assert.match(readFileSync("src/app/(app)/layout.tsx", "utf8"), /<SansErreur>\s*<Suspense fallback=\{<AppBadge count=\{null\} \/>\}>\s*<Pastille \/>/);
+  assert.match(readFileSync("src/app/(app)/layout.tsx", "utf8"), /<SansErreur>\s*<Suspense key=\{cleDuRendu\(\)\} fallback=\{<AppBadge count=\{null\} \/>\}>\s*<Pastille \/>/);
 });

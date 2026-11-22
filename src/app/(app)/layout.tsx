@@ -8,6 +8,7 @@ import { Suspense } from "react";
 import { getPastille } from "@/today/request";
 import { COOKIE_AFFICHAGE, COOKIE_SOLEIL, lireAffichage, lireSoleil, themeColorDe } from "./shell/affichage";
 import { AppBadge } from "./shell/app-badge";
+import { cleDuRendu } from "./shell/cle-du-rendu";
 import { PaletteProvider } from "./shell/command-palette";
 import { EcranCoupe } from "./shell/ecran-coupe";
 import { SansErreur } from "./shell/sans-erreur";
@@ -78,9 +79,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <Suspense fallback={null}>
               <UneSeuleNavigation />
             </Suspense>
-            {/* Si la réponse est coupée avant la pastille, la page reste : seule la pastille manque (SansErreur). */}
+            {/* Si la réponse est coupée avant la pastille, la page reste : seule la pastille manque (SansErreur). Une clé neuve à
+                chaque rendu du serveur (cleDuRendu) : sans elle, après une action qui redessine la page (choix d'entreprise,
+                décision : refresh, revalidatePath), React garde l'écran d'avant tant que la pastille n'est pas lue (un Suspense
+                déjà affiché ne revient pas à son attente pendant une transition), et la page attendait ses lectures. */}
             <SansErreur>
-              <Suspense fallback={<AppBadge count={null} />}>
+              <Suspense key={cleDuRendu()} fallback={<AppBadge count={null} />}>
                 <Pastille />
               </Suspense>
             </SansErreur>
