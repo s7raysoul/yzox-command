@@ -44,7 +44,8 @@ test("page d'un chantier : réécritures, débuts des travaux et « Remettre à 
 
 test("Chantiers, Gardé à Signé : Nouveau n'est lu que pour ses nombres (aucune ligne), Nouveau lui-même garde ses lignes", () => {
   const page = lire("src/app/(app)/(coque)/chantiers/page.tsx");
-  assert.match(page, /lancerChantiers\(supabase, \{ entreprises: entreprisesLues, limite: surNouveau \? Math\.min\(n, NOUVEAU_MAX\) : 0,/);
+  // 22.11.2026 : par la lecture unique de l'écran (lancerEcranChantiers), avec les mêmes réglages.
+  assert.match(page, /lancerEcranChantiers\(supabase, \{\n\s*entreprises: entreprisesLues,\n\s*limite: surNouveau \? Math\.min\(n, NOUVEAU_MAX\) : 0,/);
   // Les colonnes de l'ordinateur large n'affichent pas Nouveau sur ces étapes (sansNouveau), et le téléphone n'en montre qu'une.
   assert.match(page, /<ColonnesEtapes\n\s*className="hidden xl:block"\n\s*defile\n\s*egales\n\s*sansNouveau/);
   // Le tableau n'est rendu que hors de Nouveau : Nouveau a sa propre branche, qui n'attend que la première lecture.
