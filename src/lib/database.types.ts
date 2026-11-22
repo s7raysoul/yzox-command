@@ -1588,6 +1588,9 @@ isOneToOne: true
 "chantiers_chiffres_par_entreprise":
 { Args: { "p_depuis"?: string,"p_note_min"?: number }; Returns: Json
                            },
+"chantiers_ecran":
+{ Args: { "p_apres"?: number,"p_apres_cle"?: string,"p_companies"?: (string)[],"p_decomptes"?: boolean,"p_decomptes_entreprise"?: string,"p_depuis"?: string,"p_limite"?: number,"p_limite_etapes"?: number,"p_note_min"?: number,"p_par_entreprise"?: boolean }; Returns: Json
+                           },
 "chantiers_page":
 { Args: { "p_apres"?: number,"p_apres_cle"?: string,"p_canton"?: string,"p_chiffres"?: boolean,"p_cle"?: string,"p_cles"?: (string)[],"p_commune"?: string,"p_companies"?: (string)[],"p_depuis"?: string,"p_limite"?: number,"p_liste"?: string,"p_note_min"?: number }; Returns: Json
                            },

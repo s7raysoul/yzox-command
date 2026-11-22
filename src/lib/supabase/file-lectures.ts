@@ -193,6 +193,7 @@ export const FONCTIONS_QUI_LISENT: ReadonlySet<string> = new Set([
   "attestations_demandees",
   "chantiers_chiffres",
   "chantiers_chiffres_par_entreprise",
+  "chantiers_ecran",
   "chantiers_page",
   "chiffrage_delai",
   "collecte_du_matin",
@@ -222,7 +223,7 @@ export const FONCTIONS_QUI_LISENT: ReadonlySet<string> = new Set([
 
 /**
  * Les fonctions que la base fait passer une par une pour tous les serveurs (file commune, public.file_commune(), migration
- * 20261119300000) : les plus lourdes seulement. Recopiées ici, et comparées à la plus récente migration qui définit la
+ * 20261119300000 ; chantiers_ecran ajoutée par 20261122100000) : les plus lourdes seulement. Recopiées ici, et comparées à la plus récente migration qui définit la
  * fonction (file-lectures.test.ts) : une fonction ajoutée d'un côté et pas de l'autre fait échouer les essais. Seules ces
  * fonctions peuvent recevoir « la base est occupée » (YZ503, base-occupee.ts).
  *
@@ -237,6 +238,7 @@ export const FONCTIONS_DE_LA_FILE_COMMUNE: ReadonlySet<string> = new Set([
   "attestations_a_renouveler",
   "chantiers_chiffres",
   "chantiers_chiffres_par_entreprise",
+  "chantiers_ecran",
   "chantiers_page",
   "day_counts",
   "day_gestures",

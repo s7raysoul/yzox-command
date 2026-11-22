@@ -25,9 +25,14 @@ else
   BASE="essai_file_commune_$$"
   echo "base jetable : $BASE"
   docker exec "$CONTENEUR" psql -U supabase_admin -d postgres -qAt -c "create database $BASE" -c "alter database $BASE owner to postgres" || exit 1
-  # Le crochet seul, tel que la migration le crée (sans le réglage du rôle authenticator, commun à tout le serveur).
-  sed -n '/^create function public.file_commune/,/^\$\$;/p;/^revoke all on function public.file_commune/p;/^grant execute on function public.file_commune/p' \
-    "$ICI/../migrations/20261119300000_file_commune.sql" | docker exec -i "$CONTENEUR" psql -U postgres -d "$BASE" -X -q -v ON_ERROR_STOP=1 || exit 1
+  # Le crochet seul, tel que la plus récente migration qui le définit le crée (20261122100000 : create or replace, avec
+  # chantiers_ecran dans sa liste), avec les droits posés par 20261119300000 (sans le réglage du rôle authenticator, commun
+  # à tout le serveur).
+  DERNIERE=$(grep -l -E '^create (or replace )?function public\.file_commune\(\)' "$ICI"/../migrations/*.sql | sort | tail -n 1)
+  echo "crochet tiré de $(basename "$DERNIERE")"
+  { sed -E -n '/^create (or replace )?function public\.file_commune\(\)/,/^\$\$;/p' "$DERNIERE"
+    sed -n '/^revoke all on function public.file_commune/p;/^grant execute on function public.file_commune/p' "$ICI/../migrations/20261119300000_file_commune.sql"
+  } | docker exec -i "$CONTENEUR" psql -U postgres -d "$BASE" -X -q -v ON_ERROR_STOP=1 || exit 1
   SUPPRIMER=1
 fi
 DIR=$(mktemp -d)
@@ -64,7 +69,9 @@ heure() { grep "^$1 $2 " "$3" | awk '{print $3}'; }
 requete authenticated /rpc/chantiers_page "select pg_sleep(2)" tenante > "$DIR/tenante" 2>&1 &
 sleep 0.4
 for n in 1 2 3 4 5 6; do
-  requete authenticated /rpc/accueil "select pg_sleep(0.05)" "l$n" > "$DIR/l$n" 2>&1 &
+  # 20261122100000 : la troisième est la lecture de l'écran Chantiers (chantiers_ecran) : elle attend son tour comme les autres.
+  CHEMIN=/rpc/accueil; [ "$n" = 3 ] && CHEMIN=/rpc/chantiers_ecran
+  requete authenticated "$CHEMIN" "select pg_sleep(0.05)" "l$n" > "$DIR/l$n" 2>&1 &
   sleep 0.1
 done
 requete authenticated /companies "select 1" table > "$DIR/table" 2>&1

@@ -65,7 +65,9 @@ declare
 begin
   assert v_liste is not null, '3 : liste introuvable dans le crochet';
   select array_agg(m[1]) into v_noms from regexp_matches(v_liste, '''([a-z_0-9]+)''', 'g') m;
-  assert cardinality(v_noms) = 17, format('3 : %s fonctions dans la liste (17 attendues)', cardinality(v_noms));
+  -- 20261122100000 : chantiers_ecran ajoutée (18).
+  assert cardinality(v_noms) = 18, format('3 : %s fonctions dans la liste (18 attendues)', cardinality(v_noms));
+  assert 'chantiers_ecran' = any (v_noms), '3 : chantiers_ecran dans la liste';
   select array_agg(n) into v_absents from unnest(v_noms) n
   where not exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = n);
   assert v_absents is null, format('3 : noms de la liste sans fonction : %s', v_absents);
@@ -105,6 +107,7 @@ begin
     ('authenticated', '/rpc/chantiers_page'),
     ('authenticated', '/rpc/accueil'),
     ('authenticated', '/rpc/chantiers_chiffres_par_entreprise'),
+    ('authenticated', '/rpc/chantiers_ecran'),
     ('authenticated', '/rest/v1/rpc/tour_du_jour'),
     ('service_role', '/rpc/notes_verifier_tranche'),
     ('service_role', '/rpc/day_counts')) v(role, chemin)
