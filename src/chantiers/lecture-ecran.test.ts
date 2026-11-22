@@ -219,6 +219,9 @@ test("une panne de la lecture : tout lève, rien n'est relu derrière ; la base 
   const occupee = lancerEcranChantiers(client("occupee").client, { limite: 50 });
   await assert.rejects(occupee.nouveau, (e: unknown) => estBaseOccupee(e));
   assert.equal(ecranAbsent({ code: "PGRST202" }), true);
+  // Fonction retirée de la base avant que PostgREST ait relu sa liste : même repli.
+  assert.equal(ecranAbsent({ code: "42883" }), true);
+  assert.equal(ecranAbsent(null), false);
   assert.equal(ecranAbsent({ code: "57014" }), false);
 });
 

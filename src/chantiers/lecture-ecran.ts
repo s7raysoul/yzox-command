@@ -122,9 +122,16 @@ function pageDeLEcran(data: unknown, nouveau: PageChantiers): PageChantiers {
   return { ...nouveau, liste: null, lignes: [...nouveau.lignes, ...suivantes.flatMap((l) => l?.lignes ?? [])], suite: suivantes.some((l) => l?.suite === true) };
 }
 
-/** L'erreur dit-elle que la base ne connaît pas la fonction chantiers_ecran ? */
+/**
+ * La même absence dite par Postgres lui-même (42883) : PostgREST croit encore la fonction là et la base ne l'a plus, le court
+ * instant où il n'a pas relu sa liste (la fonction vient d'être retirée par le script pour défaire, code encore en ligne).
+ */
+const FONCTION_ABSENTE_DANS_LA_BASE = "42883";
+
+/** L'erreur dit-elle que la base ne connaît pas la fonction chantiers_ecran (PGRST202, ou 42883 pendant ce court instant) ? */
 export function ecranAbsent(erreur: unknown): boolean {
-  return Boolean(erreur && typeof erreur === "object" && (erreur as { code?: unknown }).code === FONCTION_ABSENTE);
+  const code = erreur && typeof erreur === "object" ? (erreur as { code?: unknown }).code : null;
+  return code === FONCTION_ABSENTE || code === FONCTION_ABSENTE_DANS_LA_BASE;
 }
 
 /**
