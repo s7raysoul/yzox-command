@@ -28,7 +28,10 @@ const FENETRE_MS = 3 * 3600_000;
 /** Jusqu'où l'on cherche les collectes perdues : une semaine (celle du 24.11.2026 aussi, au premier passage après la mise en ligne). */
 const PERDUES_DEPUIS_MS = 7 * 24 * 3600_000;
 
-/** Le temps donné au contrôle des notes du rattrapage : la préparation des relances passe ensuite dans la même tâche. */
+/**
+ * Le temps donné au contrôle des notes du rattrapage, en tout (tous les lots ensemble) : la préparation des relances passe
+ * ensuite dans la même tâche, et son temps se compte depuis le début de la tâche (RELANCES_EN_COURS_MS, src/jobs/run.ts).
+ */
 export const NOTES_DU_RATTRAPAGE_MS = 2 * 60_000;
 
 const champs = (v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});

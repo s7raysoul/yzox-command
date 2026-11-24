@@ -17,6 +17,13 @@ type Admin = SupabaseClient<Database>;
 const CONCURRENCY = 3;
 
 /**
+ * Le temps de la préparation des relances, depuis le début de sa tâche : plus aucune décision vaudoise relue ni aucune relance
+ * commencée au-delà. Le reste (une relance en cours de rédaction, une lecture de décisions en cours) finit dans la marge avant
+ * la coupure de l'hébergeur à 15 minutes ; ce qui n'a pas été fait l'est le lendemain.
+ */
+export const RELANCES_DUREE_MS = 11 * 60_000;
+
+/**
  * repriseDe : la relance écartée (« Ne pas relancer ») à reprendre, parce que le patron a redemandé une relance en posant une
  * date de relance, arrivée depuis (repriseDemandee). Sans elle, une relance neuve.
  */
@@ -255,14 +262,20 @@ export async function runFollowUps(
     relireDecisions = refreshVaudDecisions,
     rediger = writeFollowUp,
     redigerDevis = writeQuoteFollowUp,
+    debut = Date.now(),
   }: {
     /** Les tests passent des faux : aucune lecture des décisions vaudoises, aucun appel à l'IA. */
     relireDecisions?: typeof refreshVaudDecisions;
     rediger?: typeof writeFollowUp;
     redigerDevis?: typeof writeQuoteFollowUp;
+    /**
+     * Le début de la tâche « followups » (src/jobs/run.ts) : le temps des relances se compte depuis lui, filet du matin et
+     * alerte compris, pour que la tâche finisse avant la coupure de l'hébergeur (15 minutes). Sans lui : maintenant.
+     */
+    debut?: number;
   } = {},
 ) {
-  const deadline = Date.now() + 11 * 60_000;
+  const deadline = debut + RELANCES_DUREE_MS;
   const decisions = await relireDecisions(admin, deadline);
   const errors = decisions.error ? [decisions.error] : [];
   const base = { checked: decisions.checked, granted: decisions.granted, unknown: decisions.unknown };

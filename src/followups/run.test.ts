@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { clientLot } from "@/offers/client-lot-essai";
-import { candidateIds, LIGNES_PAR_PAGE, lireParPages, PAGES_MAX, quoteCandidates, runFollowUps } from "./run";
+import { candidateIds, LIGNES_PAR_PAGE, lireParPages, PAGES_MAX, quoteCandidates, RELANCES_DUREE_MS, runFollowUps } from "./run";
 
 // La tâche du matin des relances (relecture du lot 8, A1) : aucune rédaction demandée pour une lettre dont le suivi est
 // terminé (gagnée, perdue) ou dont le chantier est écarté pour l'entreprise ; seule une relance vraiment écrite est comptée.
@@ -70,6 +70,22 @@ test("A1 : aucune rédaction demandée pour une lettre écartée, signée ou per
   assert.deepEqual(m.redigees, ["ok"], "l'IA n'est appelée que pour la lettre ordinaire");
   assert.ok("created" in r && r.created === 1);
   assert.deepEqual(c.tables.follow_ups.map((f) => f.draft_id), ["ok"]);
+});
+
+test("le temps des relances se compte depuis le début de la tâche : un filet du matin long ne les fait pas dépasser 15 minutes", async () => {
+  // La tâche a commencé il y a 11 minutes (filet et alerte longs) : plus aucune relance ne commence.
+  const c = monde([lettre("ok")], []);
+  const m = fauxMatin();
+  let echeance = 0;
+  const debut = Date.now() - RELANCES_DUREE_MS;
+  const r = await avecCle(() =>
+    runFollowUps(c as never, { ...m.deps, debut, relireDecisions: (async (_a: unknown, d: number) => ((echeance = d), { checked: 0, granted: 0, unknown: 0 })) as never }),
+  );
+  assert.equal(echeance, debut + RELANCES_DUREE_MS, "les décisions vaudoises ont la même heure de fin");
+  assert.deepEqual(m.redigees, []);
+  assert.ok("remaining" in r && r.remaining === 1, "la relance attend le lendemain");
+  // 11 minutes en tout, filet compris, laissent 4 minutes de marge avant la coupure de l'hébergeur.
+  assert.equal(RELANCES_DUREE_MS, 11 * 60_000);
 });
 
 test("A1 : une relance jetée par la base (écartée entre la lecture et l'écriture) n'est pas comptée", async () => {

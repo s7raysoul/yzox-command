@@ -237,8 +237,12 @@ async function retirerSiPlusGarde(supabase: ReturnType<typeof createAdminClient>
 }
 
 /**
- * Combien de temps une tâche « followups » (la préparation des relances) en tient une autre : sa durée la plus longue (onze
- * minutes, runFollowUps) plus une marge. Une tâche restée « en cours » (fonction arrêtée) ne bloque jamais plus longtemps.
+ * Combien de temps une tâche « followups » (la préparation des relances) en tient une autre : sa durée la plus longue plus une
+ * marge, soit la coupure de l'hébergeur. Le matin, la tâche fait d'abord le filet (collectes perdues, contrôle des notes :
+ * NOTES_DU_RATTRAPAGE_MS, deux minutes en tout) et l'alerte rattrapée, puis les relances ; le temps des relances
+ * (RELANCES_DUREE_MS, onze minutes) se compte depuis le début de la tâche, filet et alerte compris : plus rien ne commence après
+ * 11 minutes, et ce qui est en route (une rédaction, une lecture des décisions vaudoises) finit dans les 4 minutes de marge.
+ * Une tâche restée « en cours » (fonction arrêtée) ne bloque jamais plus longtemps.
  */
 export const RELANCES_EN_COURS_MS = 15 * 60_000;
 
@@ -298,6 +302,8 @@ export function executeJob(jobId: string, deps: DependancesDeLaTache = {}) {
 async function executerLaTache(jobId: string, deps: DependancesDeLaTache) {
   // Le début de la tâche, au plus près du lancement de la fonction d'arrière-plan : les heures de fin d'une collecte en partent.
   const debut = (deps.maintenant ?? Date.now)();
+  // Le même début sur l'horloge réelle : la préparation des relances compare ses heures à Date.now().
+  const debutReel = Date.now();
   const supabase = deps.supabase ?? createAdminClient();
   const lancer = deps.startJob ?? startJob;
   const { data: job } = await supabase.from("jobs").select("*").eq("id", jobId).maybeSingle();
@@ -441,7 +447,8 @@ async function executerLaTache(jobId: string, deps: DependancesDeLaTache) {
         }
         // Relances à valider : envois sans réponse et permis délivrés (Vaud). Rien n'est envoyé. Elles continuent même
         // collecte du matin arrêtée.
-        const followUps = await runFollowUps(supabase);
+        // Leur temps se compte depuis le début de la tâche, filet et alerte compris (RELANCES_EN_COURS_MS).
+        const followUps = await runFollowUps(supabase, { debut: debutReel });
         result = { ...followUps, ...duMatin };
         break;
       }
