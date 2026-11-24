@@ -25,7 +25,8 @@ function faux({ payload, reglage, erreurAlerte }: { payload: unknown; reglage: b
           then: (resoudre: (v: unknown) => void) => {
             if (valeurs) ecritures.push(valeurs);
             const erreur = valeurs && "alerted_at" in valeurs && erreurAlerte ? { message: erreurAlerte } : null;
-            resoudre({ error: erreur });
+            // Une écriture rend la ligne touchée (la prise conditionnelle du lot la relit).
+            resoudre({ error: erreur, data: valeurs && !erreur ? [{ id: JOB }] : null });
           },
         };
         return r;

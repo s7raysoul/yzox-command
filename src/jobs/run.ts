@@ -95,7 +95,20 @@ export async function startJob(type: JobType, payload: Payload, userId: string |
   // Un identifiant imposé déjà pris (clé primaire, 23505) : la tâche existe déjà (le lot du matin, src/jobs/lot-du-matin.ts).
   if (id && error?.code === "23505") throw new TacheDejaCreee(id);
   if (error || !job) throw new Error("Impossible de créer la tâche.");
+  await declencherLaTache(job.id, supabase);
+  return job.id;
+}
 
+/** Le début de l'erreur d'une tâche que la fonction d'arrière-plan n'a pas acceptée (jamais commencée) : elle peut se relancer. */
+export const DECLENCHEMENT_IMPOSSIBLE = "Déclenchement impossible";
+
+/**
+ * Lance une tâche déjà créée (en file). Sur Netlify : appel de la fonction d'arrière-plan ; une réponse autre que 202 met la
+ * tâche en erreur (« Déclenchement impossible (HTTP …) ») et lève ; une erreur réseau lève et laisse la tâche en file. En local :
+ * exécution dans le processus du serveur, sans attendre la fin. Relancer le lot du matin passe aussi par ici
+ * (src/jobs/lot-du-matin.ts).
+ */
+export async function declencherLaTache(jobId: string, supabase: ReturnType<typeof createAdminClient> = createAdminClient()) {
   // En production (APP_URL et JOB_SECRET définis sur Netlify) ; en local ces variables sont absentes.
   const siteUrl = process.env.APP_URL;
   if (siteUrl && process.env.JOB_SECRET) {
@@ -104,16 +117,15 @@ export async function startJob(type: JobType, payload: Payload, userId: string |
       method: "POST",
       redirect: "manual",
       headers: { "content-type": "application/json", "x-job-secret": process.env.JOB_SECRET ?? "" },
-      body: JSON.stringify({ jobId: job.id }),
+      body: JSON.stringify({ jobId }),
     });
     if (res.status !== 202) {
-      await supabase.from("jobs").update({ status: "error", error: `Déclenchement impossible (HTTP ${res.status}).` }).eq("id", job.id);
+      await supabase.from("jobs").update({ status: "error", error: `${DECLENCHEMENT_IMPOSSIBLE} (HTTP ${res.status}).` }).eq("id", jobId);
       throw new Error(`Déclenchement de la tâche impossible (${res.status}).`);
     }
   } else {
-    void executeJob(job.id);
+    void executeJob(jobId);
   }
-  return job.id;
 }
 
 /** Ce que le résultat d'une tâche du matin dit de l'interrupteur : arrêtée (skipped), ou réglage illisible (reglage). */
@@ -290,13 +302,21 @@ async function executerLaTache(jobId: string, deps: DependancesDeLaTache) {
   const lancer = deps.startJob ?? startJob;
   const { data: job } = await supabase.from("jobs").select("*").eq("id", jobId).maybeSingle();
   if (!job || job.status !== "queued") return;
+  // Prise de la tâche seulement si elle est encore en file : une seule exécution gagne.
+  const prendre = async () => {
+    const { data: prise } = await supabase.from("jobs").update({ status: "running", started_at: new Date().toISOString() }).eq("id", jobId).eq("status", "queued").select("id");
+    return Boolean(prise?.length);
+  };
   if (neeDUnGarder(job)) {
     // Les dix secondes d'« Annuler » d'abord ; puis la tâche se prend, seulement si elle est encore en file (« Annuler » l'a
     // peut-être retirée : rien n'est rédigé, rien n'est payé).
     const reste = Date.parse(job.created_at) + DELAI_AVANT_REDACTION_MS - (deps.maintenant ?? Date.now)();
     if (reste > 0) await (deps.attendre ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms))))(reste);
-    const { data: prise } = await supabase.from("jobs").update({ status: "running", started_at: new Date().toISOString() }).eq("id", jobId).eq("status", "queued").select("id");
-    if (!prise?.length) return;
+    if (!(await prendre())) return;
+  } else if (job.type === "daily") {
+    // Un lot relancé (src/jobs/lot-du-matin.ts) peut être déclenché deux fois : le premier déclenchement en retard et la
+    // relance. Un seul lance les collectes.
+    if (!(await prendre())) return;
   } else {
     await supabase.from("jobs").update({ status: "running", started_at: new Date().toISOString() }).eq("id", jobId);
   }
