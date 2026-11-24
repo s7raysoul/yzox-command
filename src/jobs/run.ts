@@ -72,18 +72,28 @@ type Payload = {
   matin?: boolean;
 };
 
+/** La tâche à l'identifiant imposé existe déjà : rien n'a été créé ni déclenché. */
+export class TacheDejaCreee extends Error {
+  constructor(readonly id: string) {
+    super("Cette tâche existe déjà.");
+    this.name = "TacheDejaCreee";
+  }
+}
+
 /**
- * Crée une tâche de fond et la déclenche.
+ * Crée une tâche de fond et la déclenche. `id` : un identifiant imposé (le lot du matin) ; déjà pris, TacheDejaCreee.
  * Sur Netlify : appel de la fonction d'arrière-plan (jusqu'à 15 minutes).
  * En local : exécution dans le processus du serveur, sans attendre la fin.
  */
-export async function startJob(type: JobType, payload: Payload, userId: string | null) {
+export async function startJob(type: JobType, payload: Payload, userId: string | null, { id }: { id?: string } = {}) {
   const supabase = createAdminClient();
   const { data: job, error } = await supabase
     .from("jobs")
-    .insert({ type, payload: payload as NonNullable<Json>, created_by: userId })
+    .insert({ ...(id ? { id } : {}), type, payload: payload as NonNullable<Json>, created_by: userId })
     .select("id")
     .single();
+  // Un identifiant imposé déjà pris (clé primaire, 23505) : la tâche existe déjà (le lot du matin, src/jobs/lot-du-matin.ts).
+  if (id && error?.code === "23505") throw new TacheDejaCreee(id);
   if (error || !job) throw new Error("Impossible de créer la tâche.");
 
   // En production (APP_URL et JOB_SECRET définis sur Netlify) ; en local ces variables sont absentes.

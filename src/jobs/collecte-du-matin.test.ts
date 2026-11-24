@@ -229,7 +229,9 @@ test("plus aucune tâche planifiée ne rédige de brouillons d'office", () => {
 });
 
 test("collecte, architectes et relances du matin sont marqués « matin » ; le récapitulatif lit l'interrupteur lui-même", () => {
-  assert.match(lire("daily.mts"), /startJob\("daily", \{ matin: true \}/);
+  // Le lot du matin passe par lancerLeLotDuMatin (une seule fois par jour), qui le crée marqué « matin ».
+  assert.match(lire("daily.mts"), /lancerLeLotDuMatin\(\)/);
+  assert.match(readFileSync(join(process.cwd(), "src/jobs/lot-du-matin.ts"), "utf8"), /lancer\("daily", \{ matin: true \}/);
   assert.match(lire("daily-architects.mts"), /startJob\("architects", \{ matin: true \}/);
   assert.match(lire("daily-followups.mts"), /startJob\("followups", \{ matin: true \}/);
   assert.match(lire("daily-digest.mts"), /startJob\("digest", \{\}/);
