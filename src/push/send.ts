@@ -121,7 +121,8 @@ const pluriel = (n: number, un: string, plusieurs: string) => `${n} ${n > 1 ? pl
  * Tri n'en fait plus partie : les nouveautés le remplacent) ; ouverte sur l'accueil ; sur l'icône, `badge` : la pastille du jour (pastilleDuJour,
  * depuis minuit, le même nombre que la mise en page). null : aucun nouvel avis, pas d'alerte de nouveautés. `incompletes` : les
  * sources du lot qui n'ont pas fini (sourcesIncompletesDe) ; la phrase vient en tête : « La collecte de Vaud n'a pas fini : la
- * suite viendra à la prochaine collecte. »
+ * suite viendra à la prochaine collecte. » Une source dont seules des communes manquent n'en fait pas partie : l'alerte n'en
+ * dit rien (tous ses avis sont là), les Réglages et l'accueil disent « Collecte partielle ».
  */
 export function alerteDuMatin(
   n: NombresDuMatin,

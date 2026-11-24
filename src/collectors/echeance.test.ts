@@ -104,10 +104,15 @@ test("communes : le temps passe en route (24.11.2026, service lent) — arrêt, 
   });
   assert.deepEqual(c, { trouvees: 23, manquantes: 19, arret: "temps" });
   assert.equal(n, 24, "aucune requête après la première refusée");
-  const p = collectePartielle(true, c)!;
-  assert.equal(p.raison, "temps");
+  // Les compléments (avis PDF) avaient fini : seules des communes manquent.
+  const p = collectePartielle(false, c)!;
+  assert.equal(p.raison, "communes");
   assert.equal(p.communes, 19);
-  assert.equal(p.detail, "Collecte partielle : le temps de la collecte est passé avant la fin des compléments (19 communes à retrouver) ; la suite sera reprise à la prochaine collecte.");
+  assert.equal(p.detail, "Collecte partielle : le temps de la collecte est passé pendant la recherche des communes (19 communes à retrouver) ; la suite sera reprise à la prochaine collecte.");
+  // Les compléments eux-mêmes coupés par l'échéance : « temps ».
+  const coupe = collectePartielle(true, c)!;
+  assert.equal(coupe.raison, "temps");
+  assert.equal(coupe.detail, "Collecte partielle : le temps de la collecte est passé avant la fin des compléments (19 communes à retrouver) ; la suite sera reprise à la prochaine collecte.");
 });
 
 test("communes : le service tombe — on cesse de l'interroger après quelques échecs de suite", async () => {

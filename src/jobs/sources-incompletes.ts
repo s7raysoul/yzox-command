@@ -26,8 +26,13 @@ export type CollecteDuLot = { payload: unknown; status: string; result: unknown 
 
 /**
  * Les sources d'un lot qui n'ont pas fini, dans l'ordre des sources : une collecte en échec (la source n'a pas répondu, ou la
- * tâche a été coupée et marquée par le rattrapage), ou finie avec un résultat « partielle » (temps écoulé, avis pas tous
- * triés). Pour une collecte finie, les sources de son résultat qui sont en échec ou partielles ; sinon toutes ses sources.
+ * tâche a été coupée et marquée par le rattrapage), ou finie avec une source en échec, des compléments (avis PDF) coupés par
+ * l'heure, ou des avis pas tous triés. Pour une collecte finie, les sources de son résultat en défaut ; le tri arrêté à
+ * l'heure, toutes ses sources.
+ *
+ * Une source dont seules des communes manquent (partielle « communes » : service des communes lent, ou l'heure passée pendant
+ * leur recherche) n'est pas nommée : tous ses avis sont lus, enregistrés et comptés, rien n'est à faire, et la commune est
+ * retrouvée à la prochaine collecte. Le panneau Sources des Réglages et l'accueil le disent (« Collecte partielle »).
  */
 export function sourcesIncompletesDe(collectes: readonly CollecteDuLot[]): string[] {
   const codes = new Set<string>();
@@ -40,10 +45,12 @@ export function sourcesIncompletesDe(collectes: readonly CollecteDuLot[]): strin
     if (c.status !== "done") continue;
     const r = champs(c.result);
     const summaries = Array.isArray(r.summaries) ? r.summaries.map(champs) : [];
-    const enDefaut = summaries.filter((s) => s.status === "error" || s.partielle).map((s) => String(s.source));
+    const enDefaut = summaries
+      .filter((s) => s.status === "error" || (s.partielle && champs(s.partielle).raison !== "communes"))
+      .map((s) => String(s.source));
     for (const s of enDefaut) codes.add(s);
     // Le tri arrêté à l'heure : toutes les sources de la collecte (une seule, le matin).
-    if (r.partielle === true && enDefaut.length === 0) for (const s of sources) codes.add(s);
+    if (champs(r.analysis).arrete === "temps" && enDefaut.length === 0) for (const s of sources) codes.add(s);
   }
   const ordre = SOURCES.map((s) => s.code as string);
   return [...codes].sort((a, b) => (ordre.indexOf(a) + 1 || 99) - (ordre.indexOf(b) + 1 || 99));

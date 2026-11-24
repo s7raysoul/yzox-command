@@ -12,7 +12,8 @@ const CHUNK = 200;
 /**
  * Une collecte enregistrée mais pas complète : le temps donné aux lectures chez la source est passé (TempsEcoule) pendant les
  * compléments (avis PDF, communes), ou le service des communes ne répondait plus. Tous les avis lus sont enregistrés ; ce qui
- * manque (communes, avis PDF) est repris au passage suivant, qui relit ces avis. detail : la phrase gardée dans le passage
+ * manque (communes, avis PDF) est repris au passage suivant, qui relit ces avis. raison : « temps », les compléments (avis PDF)
+ * ont été coupés ; « communes », seules des communes manquent. detail : la phrase gardée dans le passage
  * (collector_runs.error) et dans le résultat de la tâche.
  */
 export type CollectePartielle = { raison: "temps" | "communes"; communes: number; detail: string };
@@ -93,7 +94,7 @@ export async function runCollectors(sources: SourceCode[], { dryRun = false, log
         tempsEcoule = true;
       }
       const communes = await lire(() => fillCommunes(records, prefix));
-      const partielle = collectePartielle(tempsEcoule || communes.arret === "temps", communes);
+      const partielle = collectePartielle(tempsEcoule, communes);
       if (partielle) prefix(partielle.detail);
 
       for (let i = 0; i < records.length; i += CHUNK) {
@@ -235,10 +236,14 @@ export async function fillCommunes(
 
 const pluriel = (n: number, un: string, plusieurs: string) => `${n} ${n > 1 ? plusieurs : un}`;
 
-/** La collecte est-elle partielle, et que dit-on ? null : complète. */
-export function collectePartielle(tempsEcoule: boolean, communes: CommunesRetrouvees): CollectePartielle | null {
+/**
+ * La collecte est-elle partielle, et que dit-on ? null : complète. complementsCoupes : les compléments de la source (avis PDF)
+ * ont été coupés par l'échéance (raison « temps »). Sinon, seules des communes manquent (raison « communes ») : le service des
+ * communes ne répondait plus, ou l'échéance est passée pendant leur recherche ; tous les avis sont lus et enregistrés.
+ */
+export function collectePartielle(complementsCoupes: boolean, communes: CommunesRetrouvees): CollectePartielle | null {
   const reste = communes.manquantes > 0 ? ` (${pluriel(communes.manquantes, "commune à retrouver", "communes à retrouver")})` : "";
-  if (tempsEcoule) {
+  if (complementsCoupes) {
     return {
       raison: "temps",
       communes: communes.manquantes,
@@ -250,6 +255,13 @@ export function collectePartielle(tempsEcoule: boolean, communes: CommunesRetrou
       raison: "communes",
       communes: communes.manquantes,
       detail: `${PASSAGE_PARTIEL} : le service des communes ne répondait plus${reste} ; la suite sera reprise à la prochaine collecte.`,
+    };
+  }
+  if (communes.arret === "temps" && communes.manquantes > 0) {
+    return {
+      raison: "communes",
+      communes: communes.manquantes,
+      detail: `${PASSAGE_PARTIEL} : le temps de la collecte est passé pendant la recherche des communes${reste} ; la suite sera reprise à la prochaine collecte.`,
     };
   }
   return null;
