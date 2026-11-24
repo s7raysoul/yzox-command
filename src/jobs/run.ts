@@ -5,6 +5,7 @@ import { ACTIVE_SOURCES } from "@/collectors";
 import { runCollectors } from "@/collectors/run";
 import { decisionDuMatin, lireCollecteDuMatin, obeitALInterrupteur, type DecisionDuMatin } from "@/jobs/collecte-du-matin";
 import { controlerLesNotesDuLot } from "@/jobs/notes-du-matin";
+import { collecteIncomplete, heuresDeLaCollecte } from "@/jobs/budget-collecte";
 import type { SourceCode } from "@/collectors/types";
 import { runContactJob } from "@/contacts/job";
 import { runDigest } from "@/digest/send";
@@ -253,6 +254,9 @@ export type DependancesDeLaTache = {
     maintenant?: () => number;
     /** Le contrôle des notes de fin de lot (les tests le remplacent). */
     controlerLesNotes?: typeof controlerLesNotesDuLot;
+    /** La collecte et le tri d'une tâche « collect » (les tests passent des doublures : aucune source, aucune IA). */
+    collecter?: typeof runCollectors;
+    trier?: typeof analyzePending;
 };
 
 /**
@@ -267,6 +271,8 @@ export function executeJob(jobId: string, deps: DependancesDeLaTache = {}) {
 }
 
 async function executerLaTache(jobId: string, deps: DependancesDeLaTache) {
+  // Le début de la tâche, au plus près du lancement de la fonction d'arrière-plan : les heures de fin d'une collecte en partent.
+  const debut = (deps.maintenant ?? Date.now)();
   const supabase = deps.supabase ?? createAdminClient();
   const lancer = deps.startJob ?? startJob;
   const { data: job } = await supabase.from("jobs").select("*").eq("id", jobId).maybeSingle();
@@ -287,11 +293,14 @@ async function executerLaTache(jobId: string, deps: DependancesDeLaTache) {
     let result: unknown;
     switch (job.type as JobType) {
       case "collect": {
-        const summaries = await runCollectors(payload.sources ?? ACTIVE_SOURCES);
-        const analysis = process.env.ANTHROPIC_API_KEY
-          ? await analyzePending({ limit: 600, sources: payload.sources })
+        // Chaque étape a son heure de fin (src/jobs/budget-collecte.ts) : la tâche finit toujours avant la coupure de
+        // l'hébergeur, avec un résultat qui dit ce qui reste à faire (partielle), repris au passage suivant.
+        const heures = heuresDeLaCollecte(debut);
+        const summaries = await (deps.collecter ?? runCollectors)(payload.sources ?? ACTIVE_SOURCES, { fin: heures.lectures });
+        const analysis = (deps.trier ? true : Boolean(process.env.ANTHROPIC_API_KEY))
+          ? await (deps.trier ?? analyzePending)({ limit: 600, sources: payload.sources, debutMax: heures.dernierTri, fin: heures.tri })
           : null;
-        result = { summaries, analysis };
+        result = { summaries, analysis, ...collecteIncomplete(summaries, analysis) };
         break;
       }
       case "dossier":
@@ -454,6 +463,6 @@ async function executerLaTache(jobId: string, deps: DependancesDeLaTache) {
     await alertNewProjects(supabase, daily).catch((e) => console.error("Alerte des nouveaux projets impossible :", pourLeJournal(e)));
     // Après l'alerte (elle ne l'attend pas) : la dernière collecte du lot, la collecte et ses analyses finies, fait contrôler
     // les notes par la base, une fois par lot. Ne lève jamais : la tâche est déjà finie.
-    await (deps.controlerLesNotes ?? controlerLesNotesDuLot)(supabase, { collecte: jobId, lot: daily });
+    await (deps.controlerLesNotes ?? controlerLesNotesDuLot)(supabase, { collecte: jobId, lot: daily }, { fin: heuresDeLaCollecte(debut).notes });
   }
 }

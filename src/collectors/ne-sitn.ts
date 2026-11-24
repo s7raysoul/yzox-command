@@ -1,6 +1,6 @@
 import { XMLParser } from "fast-xml-parser";
 import { extractText, getDocumentProxy } from "unpdf";
-import { fetchBytes, fetchText, sleep } from "./http";
+import { TempsEcoule, fetchBytes, fetchText, sleep } from "./http";
 import type { Collector } from "./types";
 
 // WFS public du SITN (fair use : 20 requêtes/min, mention « © SITN »).
@@ -127,7 +127,9 @@ export const neSitn: Collector = {
         record.architect = avis.architect ?? "";
         record.parcel = avis.parcel ?? record.parcel ?? null;
         read++;
-      } catch {
+      } catch (e) {
+        // Le temps de la collecte est passé : on s'arrête là (les avis déjà lus gardent leurs noms), la collecte le dira.
+        if (e instanceof TempsEcoule) throw e;
         // PDF indisponible : on réessaiera au prochain passage.
       }
       await sleep(PDF_DELAY_MS);

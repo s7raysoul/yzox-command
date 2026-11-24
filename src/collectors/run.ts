@@ -2,12 +2,20 @@ import { linkProjectArchitects } from "@/architects/link";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { communeFromLv95 } from "./geo";
 import { COLLECTORS } from "./index";
-import { fixCp1252, sleep } from "./http";
+import { TempsEcoule, fixCp1252, sleep, sousEcheance } from "./http";
 import type { ProjectRecord, SourceCode } from "./types";
 
 const FIRST_RUN_DAYS = 30;
 const OVERLAP_DAYS = 2;
 const CHUNK = 200;
+
+/**
+ * Une collecte enregistrée mais pas complète : le temps donné aux lectures chez la source est passé (TempsEcoule) pendant les
+ * compléments (avis PDF, communes), ou le service des communes ne répondait plus. Tous les avis lus sont enregistrés ; ce qui
+ * manque (communes, avis PDF) est repris au passage suivant, qui relit ces avis. detail : la phrase gardée dans le passage
+ * (collector_runs.error) et dans le résultat de la tâche.
+ */
+export type CollectePartielle = { raison: "temps" | "communes"; communes: number; detail: string };
 
 export type RunSummary = {
   source: SourceCode;
@@ -15,12 +23,25 @@ export type RunSummary = {
   fetched: number;
   created: number;
   error?: string;
+  partielle?: CollectePartielle;
   sample?: ProjectRecord[];
 };
 
-type Options = { dryRun?: boolean; log?: (message: string) => void };
+/**
+ * fin : l'instant (en millisecondes) après lequel plus aucune requête ne part chez les sources (src/jobs/budget-collecte.ts) ;
+ * sans fin (pnpm collect), aucune limite.
+ */
+type Options = { dryRun?: boolean; log?: (message: string) => void; fin?: number };
 
-export async function runCollectors(sources: SourceCode[], { dryRun = false, log = () => {} }: Options = {}) {
+/** Ce que dit une source dont la lecture n'a pas fini à temps : rien n'est enregistré, tout est relu au passage suivant. */
+export const LECTURE_HORS_DELAI =
+  "La source n'a pas fini de répondre dans le temps de la collecte : rien n'a été enregistré, tout sera relu à la prochaine collecte.";
+
+/** Le début de la phrase gardée dans un passage partiel (collector_runs.error d'un passage « success »). */
+export const PASSAGE_PARTIEL = "Collecte partielle";
+
+export async function runCollectors(sources: SourceCode[], { dryRun = false, log = () => {}, fin }: Options = {}) {
+  const lire = <T>(fn: () => Promise<T>) => (fin === undefined ? fn() : sousEcheance(fin, fn));
   const supabase = createAdminClient();
   const summaries: RunSummary[] = [];
 
@@ -32,12 +53,14 @@ export async function runCollectors(sources: SourceCode[], { dryRun = false, log
     }
     const prefix = (message: string) => log(`[${source}] ${message}`);
 
-    // Reprend là où le dernier passage réussi s'était arrêté, avec une marge de sécurité.
+    // Reprend là où le dernier passage réussi et complet s'était arrêté, avec une marge de sécurité : un passage partiel (sa
+    // phrase dans error) n'avance pas le point de départ, pour que ses avis soient relus et complétés au passage suivant.
     const { data: lastRun } = await supabase
       .from("collector_runs")
       .select("started_at")
       .eq("source", source)
       .eq("status", "success")
+      .is("error", null)
       .order("started_at", { ascending: false })
       .limit(1)
       .maybeSingle();
@@ -52,7 +75,7 @@ export async function runCollectors(sources: SourceCode[], { dryRun = false, log
     }
 
     try {
-      const records = dedupe(await collector.collect({ since, log: prefix }));
+      const records = dedupe(await lire(() => collector.collect({ since, log: prefix })));
 
       if (dryRun) {
         summaries.push({ source, status: "success", fetched: records.length, created: 0, sample: records.slice(0, 3) });
@@ -61,8 +84,17 @@ export async function runCollectors(sources: SourceCode[], { dryRun = false, log
 
       const existing = await existingRows(supabase, source, records);
       keepKnownValues(records, existing);
-      await collector.enrich?.(records, { since, log: prefix });
-      await fillCommunes(records, prefix);
+      // Les compléments (avis PDF, communes) s'arrêtent à l'échéance : les avis lus sont enregistrés quand même.
+      let tempsEcoule = false;
+      try {
+        await lire(async () => collector.enrich?.(records, { since, log: prefix }));
+      } catch (e) {
+        if (!(e instanceof TempsEcoule)) throw e;
+        tempsEcoule = true;
+      }
+      const communes = await lire(() => fillCommunes(records, prefix));
+      const partielle = collectePartielle(tempsEcoule || communes.arret === "temps", communes);
+      if (partielle) prefix(partielle.detail);
 
       for (let i = 0; i < records.length; i += CHUNK) {
         const { error } = await supabase
@@ -75,11 +107,17 @@ export async function runCollectors(sources: SourceCode[], { dryRun = false, log
       prefix(`${records.length} projets enregistrés, dont ${created} nouveaux`);
       await supabase
         .from("collector_runs")
-        .update({ status: "success", finished_at: new Date().toISOString(), fetched_count: records.length, new_count: created })
+        .update({
+          status: "success",
+          finished_at: new Date().toISOString(),
+          fetched_count: records.length,
+          new_count: created,
+          ...(partielle ? { error: partielle.detail } : {}),
+        })
         .eq("id", runId!);
-      summaries.push({ source, status: "success", fetched: records.length, created });
+      summaries.push({ source, status: "success", fetched: records.length, created, ...(partielle ? { partielle } : {}) });
     } catch (e) {
-      const message = e instanceof Error ? e.message : String(e);
+      const message = e instanceof TempsEcoule ? LECTURE_HORS_DELAI : e instanceof Error ? e.message : String(e);
       prefix(`échec : ${message}`);
       if (runId) {
         await supabase
@@ -147,19 +185,72 @@ function keepKnownValues(records: ProjectRecord[], existing: Map<string, KnownVa
   }
 }
 
-/** Vaud et Genève ne donnent pas la commune : on la déduit des coordonnées, une seule fois par projet. */
-async function fillCommunes(records: ProjectRecord[], log: (m: string) => void) {
-  let lookups = 0;
+/**
+ * Au-delà de ce nombre d'échecs de suite, le service des communes (geo.admin.ch) est tenu pour indisponible ce matin-là : on
+ * cesse de l'interroger (chaque échec peut coûter jusqu'à trois tentatives de 30 secondes), les communes attendent le passage
+ * suivant.
+ */
+export const ECHECS_COMMUNES_MAX = 3;
+
+export type CommunesRetrouvees = { trouvees: number; manquantes: number; arret: "temps" | "service" | null };
+
+/**
+ * Vaud et Genève ne donnent pas la commune : on la déduit des coordonnées, une seule fois par projet. Une commune pas trouvée
+ * (échec, échéance) reste vide et sera cherchée au passage suivant (keepKnownValues ne garde que les valeurs connues). `chercher`
+ * et `pause` : remplacés seulement par les tests.
+ */
+export async function fillCommunes(
+  records: ProjectRecord[],
+  log: (m: string) => void,
+  { chercher = communeFromLv95, pause = () => sleep(100) }: { chercher?: typeof communeFromLv95; pause?: () => Promise<unknown> } = {},
+): Promise<CommunesRetrouvees> {
+  let trouvees = 0;
+  let echecsDeSuite = 0;
+  let arret: CommunesRetrouvees["arret"] = null;
   for (const record of records) {
     if (record.commune) continue;
     if (record.lv95_east == null || record.lv95_north == null) continue;
     try {
-      record.commune = await communeFromLv95(record.lv95_east, record.lv95_north);
-      lookups++;
-      await sleep(100);
-    } catch {
+      record.commune = await chercher(record.lv95_east, record.lv95_north);
+      trouvees++;
+      echecsDeSuite = 0;
+      await pause();
+    } catch (e) {
       // Commune facultative : on réessaiera au prochain passage.
+      if (e instanceof TempsEcoule) {
+        arret = "temps";
+        break;
+      }
+      if (++echecsDeSuite >= ECHECS_COMMUNES_MAX) {
+        arret = "service";
+        break;
+      }
     }
   }
-  if (lookups > 0) log(`${lookups} communes retrouvées par géolocalisation`);
+  const manquantes = records.filter((r) => !r.commune && r.lv95_east != null && r.lv95_north != null).length;
+  if (trouvees > 0) log(`${trouvees} communes retrouvées par géolocalisation`);
+  if (arret === "service") log(`service des communes indisponible : ${manquantes} communes à retrouver au prochain passage`);
+  return { trouvees, manquantes, arret };
+}
+
+const pluriel = (n: number, un: string, plusieurs: string) => `${n} ${n > 1 ? plusieurs : un}`;
+
+/** La collecte est-elle partielle, et que dit-on ? null : complète. */
+export function collectePartielle(tempsEcoule: boolean, communes: CommunesRetrouvees): CollectePartielle | null {
+  const reste = communes.manquantes > 0 ? ` (${pluriel(communes.manquantes, "commune à retrouver", "communes à retrouver")})` : "";
+  if (tempsEcoule) {
+    return {
+      raison: "temps",
+      communes: communes.manquantes,
+      detail: `${PASSAGE_PARTIEL} : le temps de la collecte est passé avant la fin des compléments${reste} ; la suite sera reprise à la prochaine collecte.`,
+    };
+  }
+  if (communes.arret === "service" && communes.manquantes > 0) {
+    return {
+      raison: "communes",
+      communes: communes.manquantes,
+      detail: `${PASSAGE_PARTIEL} : le service des communes ne répondait plus${reste} ; la suite sera reprise à la prochaine collecte.`,
+    };
+  }
+  return null;
 }

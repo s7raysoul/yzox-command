@@ -155,7 +155,14 @@ export async function controlerParTranches(appeler: AppelDeTranche, tranches: nu
   return { etat: "ecarts_restants", ecarts, restants, paires, tranches, reparees: aConfirmer.length };
 }
 
-type Reglages = { delaiMs?: number; maintenant?: () => number; pauseMs?: number; attendre?: (ms: number) => Promise<void> };
+/**
+ * fin : l'heure après laquelle plus aucun appel ne part (src/jobs/budget-collecte.ts, avant la coupure de l'hébergeur) ; chaque
+ * appel attend au plus jusqu'à elle. Passée, le contrôle s'arrête et se dit impossible (délai), jamais « rien à signaler ».
+ */
+type Reglages = { delaiMs?: number; maintenant?: () => number; pauseMs?: number; attendre?: (ms: number) => Promise<void>; fin?: number };
+
+/** Ce que dit un contrôle arrêté parce que le temps de la tâche est passé. */
+export const TEMPS_DE_LA_TACHE_PASSE = "le temps de la tâche est passé";
 
 const dormir = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -168,7 +175,7 @@ const dormir = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 export async function controlerLesNotesDuLot(
   admin: Admin,
   { collecte, lot }: { collecte: string; lot: string },
-  { delaiMs = DELAI_CONTROLE_NOTES_MS, maintenant = Date.now, pauseMs = PAUSE_ENTRE_TRANCHES_MS, attendre = dormir }: Reglages = {},
+  { delaiMs = DELAI_CONTROLE_NOTES_MS, maintenant = Date.now, pauseMs = PAUSE_ENTRE_TRANCHES_MS, attendre = dormir, fin }: Reglages = {},
 ): Promise<ControleDesNotes | null> {
   try {
     const { count, error } = await admin
@@ -196,7 +203,9 @@ export async function controlerLesNotesDuLot(
     if (prise) throw prise;
     if (!pris?.length) return null;
 
-    const controle = await controlerLesNotes(admin, { delaiMs, pause: () => attendre(pauseMs) });
+    // Le délai de chaque appel : DELAI_CONTROLE_NOTES_MS, ou moins si l'heure de fin est proche ; 0 : elle est passée.
+    const delai = () => (fin === undefined ? delaiMs : Math.max(0, Math.min(delaiMs, fin - maintenant())));
+    const controle = await controlerLesNotes(admin, { delai, pause: () => attendre(pauseMs) });
     // Les nombres seulement : la base a écrit le détail dans son propre journal.
     const ou = (c: ControleDesNotes) => ({ ...(c.tranches !== undefined ? { tranches: c.tranches } : {}), ...(c.repli ? { repli: true } : {}) });
     if (controle.etat === "repare") console.warn("Notes du matin : écarts trouvés et réparés (confirmé)", { ecarts: controle.ecarts, ...ou(controle) });
@@ -214,7 +223,8 @@ export async function controlerLesNotesDuLot(
  * Le contrôle lui-même : le nombre de paires (une lecture légère de la table), d'où le nombre de tranches ; les tranches une
  * par une ; si la base n'a pas encore la fonction par tranches, l'ancienne comparaison entière (repli).
  */
-async function controlerLesNotes(admin: Admin, { delaiMs, pause }: { delaiMs: number; pause: () => Promise<void> }): Promise<ControleDesNotes> {
+async function controlerLesNotes(admin: Admin, { delai, pause }: { delai: () => number; pause: () => Promise<void> }): Promise<ControleDesNotes> {
+  if (delai() <= 0) return { ...tempsPasse(), etape: "controle", passees: 0 };
   const compte = await borne(
     (async (): Promise<number | ControleImpossible> => {
       try {
@@ -225,18 +235,19 @@ async function controlerLesNotes(admin: Admin, { delaiMs, pause }: { delaiMs: nu
         return { etat: "impossible", raison: "erreur", detail: `nombre de paires illisible : ${pourLeJournal(e).message}` };
       }
     })(),
-    delaiMs,
+    delai(),
   );
   if (typeof compte !== "number") return { ...compte, etape: "controle", passees: 0 };
 
   const tranches = nombreDeTranches(compte);
-  const parTranches = await controlerParTranches((i, n) => appelerUneTranche(admin, delaiMs, i, n), tranches, pause);
+  const parTranches = await controlerParTranches((i, n) => appelerUneTranche(admin, delai(), i, n), tranches, pause);
   if (parTranches.etat !== "absente") return parTranches;
-  return { ...(await controler(() => appelerLEntier(admin, delaiMs))), repli: true };
+  return { ...(await controler(() => appelerLEntier(admin, delai()))), repli: true };
 }
 
 /** Une tranche, bornée par le délai : la fonction absente (PGRST202) se dit telle quelle ; toute autre erreur : impossible. */
 function appelerUneTranche(admin: Admin, delaiMs: number, p_tranche: number, p_tranches: number) {
+  if (delaiMs <= 0) return Promise.resolve(tempsPasse());
   return borne(
     (async (): Promise<ReponseDesNotes | ControleImpossible | FonctionAbsente> => {
       try {
@@ -251,8 +262,14 @@ function appelerUneTranche(admin: Admin, delaiMs: number, p_tranche: number, p_t
   );
 }
 
+/** L'heure de fin est passée : aucun appel ne part. */
+function tempsPasse(): ControleImpossible {
+  return { etat: "impossible", raison: "delai", detail: TEMPS_DE_LA_TACHE_PASSE };
+}
+
 /** L'ancienne comparaison entière (notes_verifier), bornée par le délai ; une erreur de l'appel : contrôle impossible. */
 function appelerLEntier(admin: Admin, delaiMs: number) {
+  if (delaiMs <= 0) return Promise.resolve(tempsPasse());
   return borne(
     (async (): Promise<ReponseDesNotes | ControleImpossible> => {
       try {

@@ -27,9 +27,15 @@ function condition(expr: string): Filtre {
 
 /** La valeur d'une colonne, ou d'un champ JSON lu en texte (« payload->>projectId »), comme PostgREST la compare. */
 function champ(l: Ligne, k: string): unknown {
-  const i = k.indexOf("->>");
   // Une ligne d'essai qui porte la clé telle quelle (« "payload->>projectId": … ») : prise comme elle est.
-  if (i < 0 || k in l) return l[k];
+  if (k in l) return l[k];
+  const i = k.indexOf("->>");
+  if (i < 0) {
+    // « payload->notes_par » : le champ JSON tel quel (nul s'il manque).
+    const j = k.indexOf("->");
+    if (j < 0) return l[k];
+    return (l[k.slice(0, j)] as Record<string, unknown> | null | undefined)?.[k.slice(j + 2)] ?? null;
+  }
   const v = (l[k.slice(0, i)] as Record<string, unknown> | null | undefined)?.[k.slice(i + 3)];
   return v === undefined || v === null ? null : String(v);
 }
@@ -101,6 +107,7 @@ export function clientLot(
         contains: (k: string, v: unknown[]) => (filtres.push((l) => v.every((x) => (l[k] as unknown[] | undefined)?.includes(x))), b),
         lte: (k: string, v: unknown) => (filtres.push((l) => l[k] != null && String(l[k]) <= String(v)), b),
         lt: (k: string, v: unknown) => (filtres.push((l) => l[k] != null && String(l[k]) < String(v)), b),
+        gt: (k: string, v: unknown) => (filtres.push((l) => champ(l, k) != null && String(champ(l, k)) > String(v)), b),
         range: (a: number, z: number) => ((debut = a), (max = z - a + 1), b),
         gte: (k: string, v: unknown) => (filtres.push((l) => champ(l, k) != null && String(champ(l, k)) >= String(v)), b),
         not: (k: string, op: string, v: unknown) => (filtres.push(condition(`${k}.not.${op}.${String(v)}`)), b),

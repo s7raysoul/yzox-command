@@ -23,10 +23,16 @@ export type AnalysisSummary = {
   inputTokens: number;
   outputTokens: number;
   estimatedCostUsd: number | null;
+  /**
+   * Le tri s'est arrêté à l'heure (src/jobs/budget-collecte.ts) avant d'avoir tout trié : restants, les avis lus pour ce passage
+   * et pas encore triés (au moins), repris au tri suivant (projects_to_analyze : tout avis sans analyse).
+   */
+  arrete?: "temps";
+  restants?: number;
 };
 
 /** Un appel à l'IA pour un projet ; n'écrit rien. Une réponse refusée ou incomplète revient avec error ; une panne lève. */
-export async function analyzeOne(client: Anthropic, project: Project) {
+export async function analyzeOne(client: Anthropic, project: Project, { signal }: { signal?: AbortSignal } = {}) {
   // Repli côté serveur en cas de refus (non disponible pour Haiku).
   const fallback = MODEL.startsWith("claude-haiku")
     ? {}
@@ -39,7 +45,7 @@ export async function analyzeOne(client: Anthropic, project: Project) {
     messages: [{ role: "user", content: describeProject(project) }],
     output_config: { effort: "low", format: { type: "json_schema", schema: OUTPUT_SCHEMA } },
     ...fallback,
-  });
+  }, signal ? { signal } : undefined);
 
   // input_tokens n'inclut pas la part du prompt écrite ou lue en cache : on les compte à part pour le coût.
   const usage = {
@@ -62,11 +68,18 @@ export async function analyzeOne(client: Anthropic, project: Project) {
 
 /** Analyse les projets qui n'ont encore jamais été analysés, du plus récent au plus ancien. */
 // sources : limite l'analyse à certaines sources (une tâche de collecte par source analyse seulement ses projets).
-type Options = { limit?: number; log?: (message: string) => void; sources?: string[] };
+// debutMax : après cet instant (millisecondes), aucun nouvel avis n'est envoyé à l'IA ; fin : un appel encore en cours est
+// interrompu (rien n'est enregistré pour lui, il est repris au tri suivant). Sans eux (pnpm analyze), aucune limite.
+type Options = { limit?: number; log?: (message: string) => void; sources?: string[]; debutMax?: number; fin?: number };
 
-export async function analyzePending({ limit = 200, log = () => {}, sources }: Options = {}): Promise<AnalysisSummary> {
+export async function analyzePending({ limit = 200, log = () => {}, sources, debutMax, fin }: Options = {}): Promise<AnalysisSummary> {
   const supabase = createAdminClient();
   const client = new Anthropic({ maxRetries: 4 });
+  // Une seule minuterie pour tous les appels : à `fin`, ceux qui tournent encore s'arrêtent.
+  const signal = fin === undefined ? undefined : AbortSignal.timeout(Math.max(0, fin - Date.now()));
+  const plusLeTemps = () => debutMax !== undefined && Date.now() >= debutMax;
+  let arrete = false;
+  let enregistresDuLot = 0;
 
   const summary: AnalysisSummary = { analyzed: 0, failed: 0, inputTokens: 0, outputTokens: 0, estimatedCostUsd: null };
   // Équivalent en tokens d'entrée plein tarif : écriture en cache ×1,25, lecture ×0,1.
@@ -76,9 +89,13 @@ export async function analyzePending({ limit = 200, log = () => {}, sources }: O
 
   async function worker() {
     while (next < projects.length) {
+      if (plusLeTemps() || signal?.aborted) {
+        arrete = true;
+        return;
+      }
       const project = projects[next++];
       try {
-        const result = await analyzeOne(client, project);
+        const result = await analyzeOne(client, project, { signal });
         const { input, cacheWrite, cacheRead, output } = result.usage;
         summary.inputTokens += input + cacheWrite + cacheRead;
         summary.outputTokens += output;
@@ -94,10 +111,12 @@ export async function analyzePending({ limit = 200, log = () => {}, sources }: O
           ...row,
         });
         if (saveError) throw new Error(saveError.message);
+        enregistresDuLot++;
         if (result.analysis) summary.analyzed++;
         else summary.failed++;
       } catch (e) {
-        // Erreur réseau ou API : rien n'est enregistré, le projet sera repris au prochain passage.
+        // Erreur réseau ou API, ou appel interrompu à l'heure : rien n'est enregistré, le projet sera repris au prochain passage.
+        if (signal?.aborted) arrete = true;
         summary.failed++;
         log(`échec pour ${project.source}/${project.source_ref} : ${e instanceof Error ? e.message : e}`);
       }
@@ -125,7 +144,15 @@ export async function analyzePending({ limit = 200, log = () => {}, sources }: O
     const before = summary.analyzed + summary.failed;
     const savedBefore = summary.analyzed;
     next = 0;
+    enregistresDuLot = 0;
     await Promise.all(Array.from({ length: CONCURRENCY }, worker));
+    if (arrete) {
+      // Les avis de ce lot sans analyse enregistrée : pas encore envoyés, ou interrompus. Repris au tri suivant.
+      summary.arrete = "temps";
+      summary.restants = projects.length - enregistresDuLot;
+      log(`temps du tri écoulé : ${summary.restants} projets repris au prochain passage`);
+      break;
+    }
     remaining -= summary.analyzed + summary.failed - before;
     // Si rien n'a pu être enregistré (API indisponible…), on s'arrête plutôt que de reprendre les mêmes projets.
     if (summary.analyzed === savedBefore) break;

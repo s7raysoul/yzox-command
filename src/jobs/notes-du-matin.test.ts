@@ -9,6 +9,7 @@ import {
   lireReponse,
   nombreDeTranches,
   PAIRES_PAR_TRANCHE,
+  TEMPS_DE_LA_TACHE_PASSE,
   TRANCHES_MIN,
   type ControleDesNotes,
 } from "./notes-du-matin";
@@ -259,7 +260,7 @@ test("lecture et issues, module pur", async () => {
 test("branché à la fin de chaque collecte d'un lot (tâche du matin et « Lancer la collecte »), après l'alerte, jamais sur un écran", () => {
   const run = readFileSync("src/jobs/run.ts", "utf8");
   const fin = run.slice(run.indexOf('if (job.type === "collect" && daily) {'));
-  assert.ok(fin.indexOf("alertNewProjects(") < fin.indexOf("controlerLesNotesDuLot)(supabase, { collecte: jobId, lot: daily })"));
+  assert.ok(fin.indexOf("alertNewProjects(") < fin.indexOf("controlerLesNotesDuLot)(supabase, { collecte: jobId, lot: daily }"));
   // Les seuls appels de notes_verifier et notes_verifier_tranche du code : ce module (clé de service, jamais une page ni une
   // action d'écran).
   const ou = execSync("grep -rl notes_verifier src netlify --include=*.ts --include=*.tsx --include=*.mts || true", { encoding: "utf8" })
@@ -267,4 +268,25 @@ test("branché à la fin de chaque collecte d'un lot (tâche du matin et « Lanc
     // file-lectures.ts ne fait que nommer ces fonctions (la liste de la file commune de la base), sans les appeler.
     .filter((f) => f && !f.includes(".test.") && !f.endsWith("database.types.ts") && f !== "src/lib/supabase/file-lectures.ts");
   assert.deepEqual(ou, ["src/jobs/notes-du-matin.ts"]);
+});
+
+test("heure de fin passée (la tâche de collecte arrive au bout de son temps) : aucun appel, contrôle impossible (délai), jamais « rien à signaler »", async () => {
+  const b = base({ paires: 13_615 });
+  const { r } = await sansBruit(() => controlerLesNotesDuLot(b.client, { collecte: COLLECTE, lot: LOT }, { pauseMs: 7, attendre: async () => {}, fin: Date.now() - 1 }));
+  assert.deepEqual(b.appels, []);
+  assert.deepEqual(r, { etat: "impossible", raison: "delai", detail: TEMPS_DE_LA_TACHE_PASSE, etape: "controle", passees: 0 });
+  assert.deepEqual(notesGardees(b), r);
+});
+
+test("heure de fin atteinte en route : la tranche suivante ne part pas, le contrôle s'arrête là et le dit", async () => {
+  let t = 0;
+  const b = base({ paires: 13_615 });
+  // Chaque pause avance la fausse horloge de 100 ms ; la fin tombe avant la quatrième tranche.
+  const { r } = await sansBruit(() =>
+    controlerLesNotesDuLot(b.client, { collecte: COLLECTE, lot: LOT }, { pauseMs: 7, attendre: async () => void (t += 100), maintenant: () => t, fin: 250 }),
+  );
+  assert.deepEqual(b.appels, ["t0/23", "t1/23", "t2/23"]);
+  assert.equal((r as { etat: string }).etat, "impossible");
+  assert.equal((r as { detail: string }).detail, TEMPS_DE_LA_TACHE_PASSE);
+  assert.equal((r as { tranche: number }).tranche, 3);
 });

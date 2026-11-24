@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { NOM_APPLICATION } from "@/brand/nom";
 
 /**
@@ -21,30 +22,63 @@ export function identification(contact = process.env.COLLECTE_CONTACT, avertir: 
 export const USER_AGENT = identification();
 
 const RETRY_DELAYS_MS = [2000, 6000];
+const REQUEST_TIMEOUT_MS = 30_000;
+
+// L'échéance d'une collecte (src/collectors/run.ts, sousEcheance) : l'heure après laquelle plus aucune requête ne part chez la
+// source, pour que la tâche de fond finisse avant d'être coupée par l'hébergeur (src/jobs/budget-collecte.ts). Portée par le
+// contexte de l'appel (AsyncLocalStorage) : les collecteurs n'ont rien à transmettre, et les autres usages de ce module
+// (architectes, relances, géocodage des entreprises), lancés hors d'une collecte, n'ont pas d'échéance.
+const echeances = new AsyncLocalStorage<{ fin: number }>();
+
+/** Une requête refusée ou interrompue parce que le temps donné à la collecte est passé (jamais une panne de la source). */
+export class TempsEcoule extends Error {
+  constructor(host: string) {
+    super(`Temps de collecte écoulé : ${host} n'a plus été interrogé.`);
+    this.name = "TempsEcoule";
+  }
+}
+
+/** Lance `fn` avec une échéance : après `fin` (instant en millisecondes), toute requête de ce module lève TempsEcoule. */
+export function sousEcheance<T>(fin: number, fn: () => Promise<T>): Promise<T> {
+  return echeances.run({ fin }, fn);
+}
+
+/** Le temps de l'échéance en cours, en millisecondes (Infinity hors d'une collecte bornée). */
+function resteAvantEcheance() {
+  const e = echeances.getStore();
+  return e ? e.fin - Date.now() : Infinity;
+}
 
 /**
  * Requête avec deux nouvelles tentatives en cas d'erreur passagère (réseau, délai dépassé, 429, 5xx).
- * Les autres erreurs (403, 404…) sont remontées tout de suite.
+ * Les autres erreurs (403, 404…) sont remontées tout de suite. Sous une échéance (sousEcheance) : la requête attend au plus
+ * jusqu'à l'échéance, et aucune requête ni nouvelle tentative ne part au-delà (TempsEcoule).
  */
 async function request(url: string): Promise<Response> {
+  const host = new URL(url).host;
   for (let attempt = 0; ; attempt++) {
+    const reste = resteAvantEcheance();
+    if (reste <= 0) throw new TempsEcoule(host);
     try {
       const res = await fetch(url, {
         headers: { "User-Agent": USER_AGENT },
-        signal: AbortSignal.timeout(30_000),
+        signal: AbortSignal.timeout(Math.min(REQUEST_TIMEOUT_MS, reste)),
         cache: "no-store",
       });
       if (res.ok) return res;
       const retryable = res.status === 429 || res.status >= 500;
       if (!retryable || attempt >= RETRY_DELAYS_MS.length) {
-        throw new Error(`HTTP ${res.status} sur ${new URL(url).host}`, { cause: "http" });
+        throw new Error(`HTTP ${res.status} sur ${host}`, { cause: "http" });
       }
     } catch (e) {
       const httpError = e instanceof Error && e.cause === "http";
+      // Coupée par l'échéance (et non par le délai ordinaire de la requête) : le temps est passé, pas la source en panne.
+      if (!httpError && resteAvantEcheance() <= 50) throw new TempsEcoule(host);
       if (httpError || attempt >= RETRY_DELAYS_MS.length) {
-        throw httpError ? e : new Error(`${new URL(url).host} injoignable : ${(e as Error).message}`);
+        throw httpError ? e : new Error(`${host} injoignable : ${(e as Error).message}`);
       }
     }
+    if (resteAvantEcheance() <= RETRY_DELAYS_MS[attempt]) throw new TempsEcoule(host);
     await sleep(RETRY_DELAYS_MS[attempt]);
   }
 }
