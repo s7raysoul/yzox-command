@@ -3,6 +3,7 @@ import { execSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
+  controleAReprendre,
   controler,
   controlerLesNotesDuLot,
   controlerParTranches,
@@ -10,6 +11,7 @@ import {
   nombreDeTranches,
   PAIRES_PAR_TRANCHE,
   TEMPS_DE_LA_TACHE_PASSE,
+  TEMPS_MIN_DU_CONTROLE_MS,
   TRANCHES_MIN,
   type ControleDesNotes,
 } from "./notes-du-matin";
@@ -270,12 +272,33 @@ test("branché à la fin de chaque collecte d'un lot (tâche du matin et « Lanc
   assert.deepEqual(ou, ["src/jobs/notes-du-matin.ts"]);
 });
 
-test("heure de fin passée (la tâche de collecte arrive au bout de son temps) : aucun appel, contrôle impossible (délai), jamais « rien à signaler »", async () => {
-  const b = base({ paires: 13_615 });
-  const { r } = await sansBruit(() => controlerLesNotesDuLot(b.client, { collecte: COLLECTE, lot: LOT }, { pauseMs: 7, attendre: async () => {}, fin: Date.now() - 1 }));
-  assert.deepEqual(b.appels, []);
-  assert.deepEqual(r, { etat: "impossible", raison: "delai", detail: TEMPS_DE_LA_TACHE_PASSE, etape: "controle", passees: 0 });
-  assert.deepEqual(notesGardees(b), r);
+test("heure de fin passée ou trop proche (la tâche de collecte arrive au bout de son temps) : ni appel ni marque, le filet du matin le fera", async () => {
+  for (const fin of [Date.now() - 1, Date.now() + TEMPS_MIN_DU_CONTROLE_MS - 1_000]) {
+    const b = base({ paires: 13_615 });
+    const { r, journal } = await sansBruit(() => controlerLesNotesDuLot(b.client, { collecte: COLLECTE, lot: LOT }, { pauseMs: 7, attendre: async () => {}, fin }));
+    assert.equal(r, null);
+    assert.deepEqual(b.appels, []);
+    assert.equal((b.lot.payload as Record<string, unknown>).notes_par, undefined, "pas de marque : le filet trouve le lot sans contrôle");
+    assert.equal(notesGardees(b), undefined);
+    assert.match(String(journal[0]?.[1]), /laissé au filet du matin/);
+  }
+});
+
+test("la marque porte son heure (notes_le) : le filet sait si un contrôle sans résultat peut encore tourner", async () => {
+  const b = base();
+  await lancer(b);
+  const p = b.lot.payload as Record<string, unknown>;
+  assert.equal(p.notes_par, COLLECTE);
+  assert.ok(Number.isFinite(Date.parse(String(p.notes_le))));
+  assert.equal(p.notes_reprise, undefined);
+});
+
+test("un contrôle à reprendre : seulement « impossible » faute de temps, jamais une erreur de la base ni une issue sûre", () => {
+  assert.equal(controleAReprendre({ etat: "impossible", raison: "delai", detail: TEMPS_DE_LA_TACHE_PASSE }), true);
+  assert.equal(controleAReprendre({ etat: "impossible", raison: "delai", detail: "pas de réponse en 30 s" }), true);
+  assert.equal(controleAReprendre({ etat: "impossible", raison: "erreur", detail: "connexion coupée" }), false);
+  assert.equal(controleAReprendre({ etat: "sans_ecart", paires: 3 }), false);
+  assert.equal(controleAReprendre(undefined), false);
 });
 
 test("heure de fin atteinte en route : la tranche suivante ne part pas, le contrôle s'arrête là et le dit", async () => {
@@ -283,7 +306,7 @@ test("heure de fin atteinte en route : la tranche suivante ne part pas, le contr
   const b = base({ paires: 13_615 });
   // Chaque pause avance la fausse horloge de 100 ms ; la fin tombe avant la quatrième tranche.
   const { r } = await sansBruit(() =>
-    controlerLesNotesDuLot(b.client, { collecte: COLLECTE, lot: LOT }, { pauseMs: 7, attendre: async () => void (t += 100), maintenant: () => t, fin: 250 }),
+    controlerLesNotesDuLot(b.client, { collecte: COLLECTE, lot: LOT }, { pauseMs: 7, attendre: async () => void (t += 100), maintenant: () => t, fin: 250, tempsMinMs: 0 }),
   );
   assert.deepEqual(b.appels, ["t0/23", "t1/23", "t2/23"]);
   assert.equal((r as { etat: string }).etat, "impossible");

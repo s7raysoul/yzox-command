@@ -2,7 +2,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
 import { pourLeJournal } from "@/lib/journal";
 import { COLLECT_LOST_MS } from "@/push/send";
-import { controlerLesNotesDuLot, type ControleDesNotes } from "./notes-du-matin";
+import { LIMITE_HEBERGEUR_MS } from "./budget-collecte";
+import { controleAReprendre, controlerLesNotesDuLot, type ControleDesNotes } from "./notes-du-matin";
 import { enumerer, nomDeSource, sourcesDe } from "./sources-incompletes";
 
 // Le filet du matin (lot « collecte-qui-deborde », après la panne du 24.11.2026). Le contrôle des notes et l'alerte d'un lot
@@ -12,8 +13,9 @@ import { enumerer, nomDeSource, sourcesDe } from "./sources-incompletes";
 // appelle donc d'abord ce rattrapage, puis le rattrapage des alertes (alertMissedBatches) :
 //   1. une collecte encore « en file » ou « en cours » plus de COLLECT_LOST_MS après sa création ne finira jamais : elle passe
 //      en échec, avec un message en mots simples, et le passage du collecteur resté « en cours » avec elle aussi ;
-//   2. un lot des 3 dernières heures dont les notes n'ont pas été contrôlées (pas de marque notes_par) les fait contrôler, une
-//      seule fois (la marque notes_par se pose par une écriture qui ne réussit qu'une fois, controlerLesNotesDuLot) ;
+//   2. un lot des 3 dernières heures dont les notes n'ont pas été contrôlées (pas de marque notes_par, ou un contrôle arrêté
+//      faute de temps) les fait contrôler, une seule fois (la marque notes_par se pose, ou se reprend, par une écriture qui ne
+//      réussit qu'une fois, controlerLesNotesDuLot) ;
 //   3. l'alerte suit (alertMissedBatches) : le lot n'a plus de collecte « en cours », elle part, une seule fois (alerted_at), et
 //      dit quelle source n'a pas fini.
 // Ce qui n'a pas été lu ou trié est repris par la collecte suivante de la source : elle relit les avis (Vaud et Neuchâtel :
@@ -94,8 +96,12 @@ export async function marquerLesCollectesPerdues(admin: Admin, maintenant = Date
 
 /**
  * Étape 2 : les lots des 3 dernières heures (plus anciens que COLLECT_LOST_MS) qui ont des collectes, toutes finies, et dont
- * les notes n'ont pas été contrôlées. Le résultat est gardé dans la collecte perdue du lot s'il y en a une, sinon dans sa
- * dernière collecte finie. controlerLesNotesDuLot pose la marque notes_par une seule fois et ne lève jamais.
+ * les notes n'ont pas été contrôlées : sans marque notes_par (la dernière collecte n'avait plus le temps de le commencer, ou a
+ * été coupée avant), ou dont le contrôle s'est arrêté faute de temps (son résultat gardé dit « impossible », raison « delai » :
+ * controleAReprendre), ou a été coupé net (marqué depuis plus de LIMITE_HEBERGEUR_MS, notes_le, sans résultat). Sans marque, le résultat est gardé dans la collecte perdue du lot s'il y en a une, sinon dans sa
+ * dernière collecte finie ; un contrôle repris, dans la collecte qui portait la marque (son résultat remplace l'ancien).
+ * controlerLesNotesDuLot pose la marque une seule fois (et la reprend une seule fois, notes_reprise) et ne lève jamais. Un
+ * contrôle repris avait fini (son résultat est là) : jamais deux contrôles en même temps.
  */
 export async function controlerLesNotesOubliees(
   admin: Admin,
@@ -109,12 +115,18 @@ export async function controlerLesNotesOubliees(
     .lt("created_at", new Date(maintenant - COLLECT_LOST_MS).toISOString())
     .gt("created_at", new Date(maintenant - FENETRE_MS).toISOString());
   if (error) throw new Error(`lots illisibles : ${error.message}`);
+  // Une seule heure de fin pour tous les lots (NOTES_DU_RATTRAPAGE_MS en tout, jamais par lot), sur l'horloge du contrôle.
+  const fin = Date.now() + NOTES_DU_RATTRAPAGE_MS;
   const faits: { lot: string; notes: ControleDesNotes | null }[] = [];
   for (const lot of lots ?? []) {
-    if (champs(lot.payload).notes_par) continue;
+    const p = champs(lot.payload);
+    // Déjà repris une fois : plus rien (le résultat de la reprise est gardé, quel qu'il soit).
+    if (p.notes_reprise) continue;
+    const marque = typeof p.notes_par === "string" ? p.notes_par : null;
+    if (p.notes_par && !marque) continue;
     const { data: collectes, error: lu } = await admin
       .from("jobs")
-      .select("id, status, finished_at")
+      .select("id, status, finished_at, result")
       .eq("type", "collect")
       .eq("payload->>daily", lot.id);
     if (lu) {
@@ -122,10 +134,21 @@ export async function controlerLesNotesOubliees(
       continue;
     }
     if (!collectes?.length || collectes.some((c) => c.status === "queued" || c.status === "running")) continue;
-    const perdue = perdues.find((p) => p.lot === lot.id);
+    // Marqué : repris seulement si le contrôle gardé s'est arrêté faute de temps, ou s'il a été coupé net (aucun résultat, et
+    // sa marque plus vieille que la vie d'une tâche de fond : il ne tourne plus).
+    if (marque) {
+      const notes = champs(collectes.find((c) => c.id === marque)?.result).notes;
+      const le = Date.parse(typeof p.notes_le === "string" ? p.notes_le : "");
+      const coupeNet = notes === undefined && Number.isFinite(le) && maintenant - le > LIMITE_HEBERGEUR_MS;
+      if (!controleAReprendre(notes) && !coupeNet) continue;
+    }
+    const perdue = perdues.find((x) => x.lot === lot.id);
     const derniere = [...collectes].sort((a, b) => Date.parse(b.finished_at ?? "") - Date.parse(a.finished_at ?? ""))[0];
-    const collecte = perdue?.id ?? derniere.id;
-    faits.push({ lot: lot.id, notes: await controler(admin, { collecte, lot: lot.id }, { fin: maintenant + NOTES_DU_RATTRAPAGE_MS }) });
+    const collecte = marque ?? perdue?.id ?? derniere.id;
+    faits.push({
+      lot: lot.id,
+      notes: await controler(admin, { collecte, lot: lot.id }, { fin, ...(marque ? { reprendre: marque } : {}) }),
+    });
   }
   return faits;
 }

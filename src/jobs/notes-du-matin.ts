@@ -157,12 +157,39 @@ export async function controlerParTranches(appeler: AppelDeTranche, tranches: nu
 
 /**
  * fin : l'heure après laquelle plus aucun appel ne part (src/jobs/budget-collecte.ts, avant la coupure de l'hébergeur) ; chaque
- * appel attend au plus jusqu'à elle. Passée, le contrôle s'arrête et se dit impossible (délai), jamais « rien à signaler ».
+ * appel attend au plus jusqu'à elle. Passée en route, le contrôle s'arrête et se dit impossible (délai), jamais « rien à
+ * signaler ». Moins de tempsMinMs avant elle au départ : le contrôle ne commence pas, et la marque n'est pas posée (le filet de
+ * 6 h 15 le fera). reprendre : la marque notes_par d'un contrôle arrêté faute de temps, que le filet reprend (une seule fois).
  */
-type Reglages = { delaiMs?: number; maintenant?: () => number; pauseMs?: number; attendre?: (ms: number) => Promise<void>; fin?: number };
+type Reglages = {
+  delaiMs?: number;
+  maintenant?: () => number;
+  pauseMs?: number;
+  attendre?: (ms: number) => Promise<void>;
+  fin?: number;
+  tempsMinMs?: number;
+  reprendre?: string;
+};
 
 /** Ce que dit un contrôle arrêté parce que le temps de la tâche est passé. */
 export const TEMPS_DE_LA_TACHE_PASSE = "le temps de la tâche est passé";
+
+/**
+ * Le temps qu'il faut laisser à un contrôle pour le commencer : celui d'un contrôle sans écart en production (23 tranches
+ * d'environ 0,5 s, une pause de 0,5 s entre deux, soit une vingtaine de secondes), plus une marge. En deçà, il serait coupé en
+ * route et la base ferait pour rien un travail que personne n'attend plus.
+ */
+export const TEMPS_MIN_DU_CONTROLE_MS = 30_000;
+
+/**
+ * Un contrôle que le filet du matin reprend : arrêté parce qu'une réponse n'est pas venue à temps ou que le temps de la tâche
+ * est passé (« impossible », raison « delai »). Une erreur de la base (« impossible », raison « erreur ») ne se reprend pas :
+ * elle se lit dans le journal, et la reprendre aussitôt redemanderait la même chose à une base en panne.
+ */
+export function controleAReprendre(notes: unknown): boolean {
+  const n = notes && typeof notes === "object" && !Array.isArray(notes) ? (notes as Record<string, unknown>) : {};
+  return n.etat === "impossible" && n.raison === "delai";
+}
 
 const dormir = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -170,12 +197,26 @@ const dormir = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
  * À la fin d'une collecte d'un lot (tâche du matin, ou « Lancer la collecte » des Réglages) : si c'est la dernière du lot (plus
  * aucune collecte du lot en file ou en cours), et qu'aucune autre collecte du lot ne l'a déjà pris (la marque notes_par posée
  * dans le payload du lot, par une écriture qui ne réussit qu'une fois), contrôle les notes par tranches et garde le résultat
- * dans cette collecte. Rend ce qui a été gardé, ou null (pas la dernière, déjà pris). Ne lève jamais.
+ * dans cette collecte. Rend ce qui a été gardé, ou null (pas la dernière, déjà pris, pas assez de temps). Ne lève jamais.
+ *
+ * Pas assez de temps avant `fin` (moins de TEMPS_MIN_DU_CONTROLE_MS) : rien n'est lancé ni marqué ; le filet de 6 h 15
+ * (src/jobs/rattrapage-du-matin.ts) trouve le lot sans marque et le contrôle. Avec `reprendre` (le filet seulement, pour un
+ * contrôle arrêté faute de temps) : la marque est reprise par une écriture qui ne réussit qu'une fois (notes_par vaut encore
+ * `reprendre`, notes_reprise pas encore posée) ; le premier contrôle avait fini (son résultat est gardé), il n'y en a jamais
+ * deux en même temps.
  */
 export async function controlerLesNotesDuLot(
   admin: Admin,
   { collecte, lot }: { collecte: string; lot: string },
-  { delaiMs = DELAI_CONTROLE_NOTES_MS, maintenant = Date.now, pauseMs = PAUSE_ENTRE_TRANCHES_MS, attendre = dormir, fin }: Reglages = {},
+  {
+    delaiMs = DELAI_CONTROLE_NOTES_MS,
+    maintenant = Date.now,
+    pauseMs = PAUSE_ENTRE_TRANCHES_MS,
+    attendre = dormir,
+    fin,
+    tempsMinMs = TEMPS_MIN_DU_CONTROLE_MS,
+    reprendre,
+  }: Reglages = {},
 ): Promise<ControleDesNotes | null> {
   try {
     const { count, error } = await admin
@@ -193,13 +234,22 @@ export async function controlerLesNotesDuLot(
     const { data: l, error: lu } = await admin.from("jobs").select("payload").eq("id", lot).maybeSingle();
     if (lu) throw lu;
     const payload = (l?.payload ?? null) as Record<string, unknown> | null;
-    if (!payload || typeof payload !== "object" || payload.notes_par) return null;
-    const { data: pris, error: prise } = await admin
-      .from("jobs")
-      .update({ payload: { ...payload, notes_par: collecte } as NonNullable<Json> })
-      .eq("id", lot)
-      .is("payload->notes_par", null)
-      .select("id");
+    if (!payload || typeof payload !== "object") return null;
+    if (reprendre === undefined ? payload.notes_par : payload.notes_par !== reprendre || payload.notes_reprise) return null;
+    // Trop tard pour un contrôle entier : ni marque ni appel, le filet du matin le fera.
+    if (fin !== undefined && fin - maintenant() < tempsMinMs) {
+      console.warn("Notes du matin : plus assez de temps dans la tâche, contrôle laissé au filet du matin", { lot });
+      return null;
+    }
+    // notes_le : l'heure de la marque. Un contrôle marqué sans résultat plus de LIMITE_HEBERGEUR_MS après elle a été coupé net
+    // (sa tâche ne vit pas plus longtemps) : le filet peut le reprendre sans risque d'en lancer un second en même temps.
+    const le = new Date(maintenant()).toISOString();
+    const marque = reprendre === undefined ? { notes_par: collecte, notes_le: le } : { notes_par: collecte, notes_le: le, notes_reprise: reprendre };
+    const ecriture = admin.from("jobs").update({ payload: { ...payload, ...marque } as NonNullable<Json> }).eq("id", lot);
+    const { data: pris, error: prise } = await (reprendre === undefined
+      ? ecriture.is("payload->notes_par", null)
+      : ecriture.eq("payload->>notes_par", reprendre).is("payload->notes_reprise", null)
+    ).select("id");
     if (prise) throw prise;
     if (!pris?.length) return null;
 

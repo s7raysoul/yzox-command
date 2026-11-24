@@ -4,7 +4,7 @@ import { clientLot } from "@/offers/client-lot-essai";
 import { COLLECT_LOST_MS } from "@/push/send";
 import { controlerLesNotesOubliees, marquerLesCollectesPerdues, messageCollectePerdue, PASSAGE_PERDU, rattraperLeMatin } from "./rattrapage-du-matin";
 import { executeJob, RELANCES_DEJA_EN_COURS } from "./run";
-import type { controlerLesNotesDuLot } from "./notes-du-matin";
+import { controlerLesNotesDuLot, TEMPS_DE_LA_TACHE_PASSE } from "./notes-du-matin";
 
 // Le filet de 6 h 15 (tâche « followups » du matin) sur le matin du 24.11.2026 rejoué en mémoire : faux client, aucune base,
 // aucune alerte envoyée, aucune IA.
@@ -133,6 +133,82 @@ test("notes oubliées : sans collecte perdue, le résultat va dans la dernière 
   const { appels, controler } = fauxControle(c.tables);
   await controlerLesNotesOubliees(c as never, [], { maintenant: M, controler });
   assert.deepEqual(appels.map((a) => [a.collecte, a.lot]), [["c-ge", LOT]]);
+});
+
+/** Le matin du 24 sans Vaud perdue : toutes les collectes du lot finies ; le vrai contrôle des notes répond « sans écart ». */
+function lotFini(marque: Record<string, unknown> = {}, notesDeGe?: unknown) {
+  const t = matinDu24();
+  t.jobs = t.jobs.filter((j) => j.id !== "c-vd" && j.id !== "c-recente");
+  Object.assign(t.jobs.find((j) => j.id === LOT)!.payload as Record<string, unknown>, marque);
+  if (notesDeGe !== undefined) (t.jobs.find((j) => j.id === "c-ge")!.result as Record<string, unknown>).notes = notesDeGe;
+  const c = clientLot(t, { rpc: (nom) => (nom === "notes_verifier_tranche" ? { data: { ecarts: 0, repare: false, paires: 50 }, error: null } : { data: null, error: null }) });
+  return { c, lot: () => t.jobs.find((j) => j.id === LOT)!.payload as Record<string, unknown>, notesDe: (id: string) => (t.jobs.find((j) => j.id === id)!.result as Record<string, unknown>).notes };
+}
+const tranches = (c: ReturnType<typeof clientLot>) => c.rpcs.filter((r) => r.nom === "notes_verifier_tranche").length;
+const silence = async <T>(f: () => Promise<T>) => {
+  const [e, w] = [console.error, console.warn];
+  console.error = console.warn = () => {};
+  try {
+    return await f();
+  } finally {
+    [console.error, console.warn] = [e, w];
+  }
+};
+const ARRETE_FAUTE_DE_TEMPS = { etat: "impossible", raison: "delai", detail: TEMPS_DE_LA_TACHE_PASSE, etape: "controle", passees: 0 };
+
+test("notes : la dernière collecte n'a plus le temps de commencer le contrôle — aucune marque, le filet de 6 h 15 le fait", async () => {
+  const { c, lot, notesDe } = lotFini();
+  // La dernière collecte du lot finit à 14 min moins 10 s : moins que le temps d'un contrôle.
+  const r = await silence(() => controlerLesNotesDuLot(c as never, { collecte: "c-ge", lot: LOT }, { fin: Date.now() + 10_000 }));
+  assert.equal(r, null);
+  assert.equal(lot().notes_par, undefined);
+  assert.equal(tranches(c), 0);
+  const faits = await silence(() => controlerLesNotesOubliees(c as never, [], { maintenant: M }));
+  assert.deepEqual(faits.map((f) => [f.lot, f.notes?.etat]), [[LOT, "sans_ecart"]]);
+  assert.equal(lot().notes_par, "c-ge");
+  assert.equal(tranches(c), 12, "un seul contrôle");
+  assert.equal((notesDe("c-ge") as { etat: string }).etat, "sans_ecart");
+});
+
+test("notes : un contrôle arrêté faute de temps (« impossible », délai) est repris une fois par le filet, dans la même collecte", async () => {
+  const { c, lot, notesDe } = lotFini({ notes_par: "c-ge", notes_le: iso("2026-11-24T05:14:50Z") }, ARRETE_FAUTE_DE_TEMPS);
+  const faits = await silence(() => controlerLesNotesOubliees(c as never, [], { maintenant: M }));
+  assert.deepEqual(faits.map((f) => [f.lot, f.notes?.etat]), [[LOT, "sans_ecart"]]);
+  assert.equal(lot().notes_par, "c-ge");
+  assert.equal(lot().notes_reprise, "c-ge", "la reprise est marquée");
+  assert.equal((notesDe("c-ge") as { etat: string }).etat, "sans_ecart", "le résultat de la reprise remplace l'ancien");
+  assert.equal(tranches(c), 12);
+  // Rejoué (un second filet le même matin) : plus rien.
+  assert.deepEqual(await silence(() => controlerLesNotesOubliees(c as never, [], { maintenant: M + 1000 })), []);
+  assert.equal(tranches(c), 12);
+});
+
+test("notes : deux filets en même temps sur un contrôle à reprendre — une seule reprise, un seul contrôle", async () => {
+  const { c } = lotFini({ notes_par: "c-ge", notes_le: iso("2026-11-24T05:14:50Z") }, { etat: "impossible", raison: "delai", detail: "pas de réponse en 30 s", etape: "controle", tranche: 4, tranches: 26, passees: 4 });
+  const [a, b] = await silence(() => Promise.all([controlerLesNotesOubliees(c as never, [], { maintenant: M }), controlerLesNotesOubliees(c as never, [], { maintenant: M })]));
+  assert.equal([...a, ...b].filter((f) => f.notes).length, 1);
+  assert.equal(tranches(c), 12);
+});
+
+test("notes : un contrôle marqué qui a abouti, ou en erreur de la base, ou peut-être encore en cours, n'est pas repris", async () => {
+  for (const notes of [{ etat: "sans_ecart", paires: 15_330, tranches: 26 }, { etat: "impossible", raison: "erreur", detail: "connexion coupée", etape: "controle", passees: 2 }]) {
+    const { c } = lotFini({ notes_par: "c-ge", notes_le: iso("2026-11-24T05:02:00Z") }, notes);
+    assert.deepEqual(await silence(() => controlerLesNotesOubliees(c as never, [], { maintenant: M })), []);
+    assert.equal(tranches(c), 0);
+  }
+  // Marqué il y a 5 minutes, sans résultat : il tourne peut-être encore (un autre filet, une collecte à la demande) ; laissé.
+  const recent = lotFini({ notes_par: "c-ge", notes_le: new Date(M - 5 * 60_000).toISOString() });
+  assert.deepEqual(await silence(() => controlerLesNotesOubliees(recent.c as never, [], { maintenant: M })), []);
+  // Une marque d'avant ce lot, sans heure : laissée aussi (on ne sait pas).
+  const ancienne = lotFini({ notes_par: "c-ge" });
+  assert.deepEqual(await silence(() => controlerLesNotesOubliees(ancienne.c as never, [], { maintenant: M })), []);
+});
+
+test("notes : un contrôle coupé net (marqué il y a plus de 15 minutes, aucun résultat) est repris une fois", async () => {
+  const { c, lot } = lotFini({ notes_par: "c-ge", notes_le: iso("2026-11-24T05:14:00Z") });
+  const faits = await silence(() => controlerLesNotesOubliees(c as never, [], { maintenant: M }));
+  assert.deepEqual(faits.map((f) => [f.lot, f.notes?.etat]), [[LOT, "sans_ecart"]]);
+  assert.equal(lot().notes_reprise, "c-ge");
 });
 
 test("rattraperLeMatin : collectes perdues puis notes ; le lot n'a plus de collecte en cours, l'alerte peut suivre", async () => {
