@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
-import { TempsEcoule, fetchText, sousEcheance } from "./http";
+import { TempsEcoule, fetchBytes, fetchText, sousEcheance } from "./http";
 import { collectePartielle, ECHECS_COMMUNES_MAX, fillCommunes } from "./run";
 import type { ProjectRecord } from "./types";
 
@@ -53,6 +53,31 @@ test("une erreur passagère trop près de l'échéance : pas de nouvelle tentati
 test("une erreur définitive (404) reste une erreur de la source, même sous échéance", async () => {
   doublure(async () => new Response("", { status: 404 }));
   await assert.rejects(sousEcheance(Date.now() + 60_000, () => fetchText("https://exemple.invalid/c")), /HTTP 404/);
+});
+
+/** Une réponse dont l'en-tête arrive, puis le contenu s'arrête : seule l'interruption de la requête met fin à la lecture. */
+const contenuQuiSArrete = (signal: AbortSignal | undefined) =>
+  new Response(
+    new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(new TextEncoder().encode("début"));
+        signal?.addEventListener("abort", () => c.error(signal.reason), { once: true });
+      },
+    }),
+  );
+
+test("un contenu qui n'arrive pas en entier : la lecture est coupée à l'échéance, TempsEcoule (jamais le message anglais)", async () => {
+  for (const lire of [fetchText, fetchBytes]) {
+    const appels = doublure(async (signal) => contenuQuiSArrete(signal));
+    const debut = Date.now();
+    await assert.rejects(sousEcheance(Date.now() + 150, () => lire("https://exemple.invalid/pdf")), (e: unknown) => {
+      assert.ok(e instanceof TempsEcoule, `TempsEcoule attendu, reçu : ${(e as Error)?.message}`);
+      assert.doesNotMatch((e as Error).message, /aborted/);
+      return true;
+    });
+    assert.ok(Date.now() - debut < 2_000, "coupée tout de suite après l'échéance");
+    assert.equal(appels.length, 1, "aucune nouvelle tentative après l'échéance");
+  }
 });
 
 const avis = (n: number, commune: string | null = null): ProjectRecord[] =>

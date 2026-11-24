@@ -52,9 +52,12 @@ function resteAvantEcheance() {
 /**
  * Requête avec deux nouvelles tentatives en cas d'erreur passagère (réseau, délai dépassé, 429, 5xx).
  * Les autres erreurs (403, 404…) sont remontées tout de suite. Sous une échéance (sousEcheance) : la requête attend au plus
- * jusqu'à l'échéance, et aucune requête ni nouvelle tentative ne part au-delà (TempsEcoule).
+ * jusqu'à l'échéance, et aucune requête ni nouvelle tentative ne part au-delà (TempsEcoule). `lire` : la lecture du contenu
+ * (texte, octets), faite ici, dans la même tentative : le délai de la requête coupe aussi la lecture, et une lecture coupée par
+ * l'échéance se dit TempsEcoule, jamais « The operation was aborted due to timeout » (une lecture coupée autrement est une
+ * erreur passagère, comme une requête coupée).
  */
-async function request(url: string): Promise<Response> {
+async function request<T>(url: string, lire: (res: Response) => Promise<T>): Promise<T> {
   const host = new URL(url).host;
   for (let attempt = 0; ; attempt++) {
     const reste = resteAvantEcheance();
@@ -65,7 +68,7 @@ async function request(url: string): Promise<Response> {
         signal: AbortSignal.timeout(Math.min(REQUEST_TIMEOUT_MS, reste)),
         cache: "no-store",
       });
-      if (res.ok) return res;
+      if (res.ok) return await lire(res);
       const retryable = res.status === 429 || res.status >= 500;
       if (!retryable || attempt >= RETRY_DELAYS_MS.length) {
         throw new Error(`HTTP ${res.status} sur ${host}`, { cause: "http" });
@@ -84,11 +87,11 @@ async function request(url: string): Promise<Response> {
 }
 
 export async function fetchText(url: string): Promise<string> {
-  return (await request(url)).text();
+  return request(url, (res) => res.text());
 }
 
 export async function fetchBytes(url: string): Promise<Uint8Array> {
-  return new Uint8Array(await (await request(url)).arrayBuffer());
+  return request(url, async (res) => new Uint8Array(await res.arrayBuffer()));
 }
 
 export async function fetchJson<T>(url: string): Promise<T> {
