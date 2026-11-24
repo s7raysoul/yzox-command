@@ -248,7 +248,7 @@ export function collectePartielle(complementsCoupes: boolean, communes: Communes
     return {
       raison: "temps",
       communes: communes.manquantes,
-      detail: `${PASSAGE_PARTIEL} : le temps de la collecte est passé avant la fin des compléments${reste} ; la suite sera reprise à la prochaine collecte.`,
+      detail: `${PASSAGE_PARTIEL} : le temps de la collecte est passé avant la fin de la lecture des avis PDF${reste} ; la suite sera reprise à la prochaine collecte.`,
     };
   }
   if (communes.arret === "service" && communes.manquantes > 0) {

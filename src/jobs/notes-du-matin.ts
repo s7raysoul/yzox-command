@@ -236,9 +236,11 @@ export async function controlerLesNotesDuLot(
     const payload = (l?.payload ?? null) as Record<string, unknown> | null;
     if (!payload || typeof payload !== "object") return null;
     if (reprendre === undefined ? payload.notes_par : payload.notes_par !== reprendre || payload.notes_reprise) return null;
-    // Trop tard pour un contrôle entier : ni marque ni appel, le filet du matin le fera.
+    // Trop tard pour un contrôle entier : ni marque ni appel. Pour un lot du matin, le filet de 6 h 15 le fera (s'il lui reste
+    // du temps à lui aussi) ; pour une collecte à la demande, le contrôle attend la collecte suivante. La table des notes reste
+    // tenue à jour par ses déclencheurs : seul ce contrôle de sûreté est remis.
     if (fin !== undefined && fin - maintenant() < tempsMinMs) {
-      console.warn("Notes du matin : plus assez de temps dans la tâche, contrôle laissé au filet du matin", { lot });
+      console.warn("Notes du matin : plus assez de temps dans la tâche, contrôle non lancé (repris par le filet du matin ou à la collecte suivante)", { lot });
       return null;
     }
     // notes_le : l'heure de la marque. Un contrôle marqué sans résultat plus de LIMITE_HEBERGEUR_MS après elle a été coupé net

@@ -10,7 +10,7 @@ import { executeJob } from "./run";
 type Client = NonNullable<NonNullable<Parameters<typeof executeJob>[1]>["supabase"]>;
 const JOB = "0b6c1f7e-2d3a-4e5f-8a9b-1c2d3e4f5a6b";
 
-function faux({ payload, reglage, erreurAlerte }: { payload: unknown; reglage: boolean | null; erreurAlerte?: string }) {
+function faux({ payload, reglage, erreurAlerte, prise }: { payload: unknown; reglage: boolean | null; erreurAlerte?: string; prise?: "refusee" | "erreur" }) {
   const ecritures: Record<string, unknown>[] = [];
   const reglagesLus: number[] = [];
   const client = {
@@ -25,6 +25,8 @@ function faux({ payload, reglage, erreurAlerte }: { payload: unknown; reglage: b
           then: (resoudre: (v: unknown) => void) => {
             if (valeurs) ecritures.push(valeurs);
             const erreur = valeurs && "alerted_at" in valeurs && erreurAlerte ? { message: erreurAlerte } : null;
+            // La prise du lot (status « running ») : refusée (0 ligne, un autre l'a pris) ou en échec (l'écriture n'a pas abouti).
+            if (valeurs?.status === "running" && prise) return resoudre(prise === "erreur" ? { error: { code: "08006", message: "coupure" }, data: null } : { error: null, data: [] });
             // Une écriture rend la ligne touchée (la prise conditionnelle du lot la relit).
             resoudre({ error: erreur, data: valeurs && !erreur ? [{ id: JOB }] : null });
           },
@@ -112,4 +114,25 @@ test("« Lancer la collecte » (sans marque du matin) : collecte toujours, sans 
   assert.equal(f.lances.length, ACTIVE_SOURCES.length);
   assert.equal(f.reglagesLus.length, 0);
   assert.equal(resultat(f.ecritures).skipped, undefined);
+});
+
+test("daily : un lot déjà pris par un autre ne lance aucune collecte et n'écrit aucun résultat", async () => {
+  const f = faux({ payload: { matin: true }, reglage: true, prise: "refusee" });
+  await executeJob(JOB, { supabase: f.client, startJob: f.startJob });
+  assert.deepEqual(f.lances, []);
+  assert.equal(f.ecritures.some((e) => e.status === "done" || e.status === "error"), false);
+});
+
+test("daily : si l'écriture de la prise échoue, les collectes du matin partent quand même et le journal le dit", async () => {
+  const f = faux({ payload: { matin: true }, reglage: true, prise: "erreur" });
+  const dits: unknown[][] = [];
+  const avant = console.error;
+  console.error = (...a: unknown[]) => void dits.push(a);
+  try {
+    await executeJob(JOB, { supabase: f.client, startJob: f.startJob });
+  } finally {
+    console.error = avant;
+  }
+  assert.equal(f.lances.filter((l) => l.type === "collect").length, ACTIVE_SOURCES.length);
+  assert.ok(dits.some((d) => String(d[0]).includes("la prise de la tâche a échoué")), "erreur dite au journal");
 });

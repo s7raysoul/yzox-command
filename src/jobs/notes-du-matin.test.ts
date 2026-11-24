@@ -280,7 +280,7 @@ test("heure de fin passée ou trop proche (la tâche de collecte arrive au bout 
     assert.deepEqual(b.appels, []);
     assert.equal((b.lot.payload as Record<string, unknown>).notes_par, undefined, "pas de marque : le filet trouve le lot sans contrôle");
     assert.equal(notesGardees(b), undefined);
-    assert.match(String(journal[0]?.[1]), /laissé au filet du matin/);
+    assert.match(String(journal[0]?.[1]), /contrôle non lancé \(repris par le filet du matin ou à la collecte suivante\)/);
   }
 });
 

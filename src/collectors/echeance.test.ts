@@ -113,7 +113,7 @@ test("communes : le temps passe en route (24.11.2026, service lent) — arrêt, 
   // Les compléments eux-mêmes coupés par l'échéance : « temps ».
   const coupe = collectePartielle(true, c)!;
   assert.equal(coupe.raison, "temps");
-  assert.equal(coupe.detail, "Collecte partielle : le temps de la collecte est passé avant la fin des compléments (19 communes à retrouver) ; la suite sera reprise à la prochaine collecte.");
+  assert.equal(coupe.detail, "Collecte partielle : le temps de la collecte est passé avant la fin de la lecture des avis PDF (19 communes à retrouver) ; la suite sera reprise à la prochaine collecte.");
 });
 
 test("communes : le service tombe — on cesse de l'interroger après quelques échecs de suite", async () => {

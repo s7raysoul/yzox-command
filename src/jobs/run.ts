@@ -309,20 +309,27 @@ async function executerLaTache(jobId: string, deps: DependancesDeLaTache) {
   const { data: job } = await supabase.from("jobs").select("*").eq("id", jobId).maybeSingle();
   if (!job || job.status !== "queued") return;
   // Prise de la tâche seulement si elle est encore en file : une seule exécution gagne.
-  const prendre = async () => {
-    const { data: prise } = await supabase.from("jobs").update({ status: "running", started_at: new Date().toISOString() }).eq("id", jobId).eq("status", "queued").select("id");
-    return Boolean(prise?.length);
+  // « erreur » : l'écriture elle-même a échoué (réseau, base) ; on ne sait pas si la tâche est prise.
+  const prendre = async (): Promise<"prise" | "refusee" | "erreur"> => {
+    const { data: prise, error } = await supabase.from("jobs").update({ status: "running", started_at: new Date().toISOString() }).eq("id", jobId).eq("status", "queued").select("id");
+    if (error) {
+      console.error("Tâche de fond : la prise de la tâche a échoué", { jobId, type: job.type, code: error.code, message: error.message });
+      return "erreur";
+    }
+    return prise?.length ? "prise" : "refusee";
   };
   if (neeDUnGarder(job)) {
     // Les dix secondes d'« Annuler » d'abord ; puis la tâche se prend, seulement si elle est encore en file (« Annuler » l'a
     // peut-être retirée : rien n'est rédigé, rien n'est payé).
     const reste = Date.parse(job.created_at) + DELAI_AVANT_REDACTION_MS - (deps.maintenant ?? Date.now)();
     if (reste > 0) await (deps.attendre ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms))))(reste);
-    if (!(await prendre())) return;
+    // Dans le doute (écriture en échec), rien n'est rédigé ni payé, comme avant.
+    if ((await prendre()) !== "prise") return;
   } else if (job.type === "daily") {
     // Un lot relancé (src/jobs/lot-du-matin.ts) peut être déclenché deux fois : le premier déclenchement en retard et la
-    // relance. Un seul lance les collectes.
-    if (!(await prendre())) return;
+    // relance. Un seul lance les collectes. Si l'écriture de la prise échoue (et non : refusée), les collectes partent quand
+    // même, comme avant cette règle : mieux vaut un matin collecté qu'un lot resté en file sans que personne le sache.
+    if ((await prendre()) === "refusee") return;
   } else {
     await supabase.from("jobs").update({ status: "running", started_at: new Date().toISOString() }).eq("id", jobId);
   }

@@ -33,7 +33,7 @@ test("collecte de Vaud lente : les heures de fin sont données à la collecte, a
         status: "success",
         fetched: 391,
         created: 42,
-        partielle: { raison: "temps", communes: 19, detail: "Collecte partielle : le temps de la collecte est passé avant la fin des compléments (19 communes à retrouver) ; la suite sera reprise à la prochaine collecte." },
+        partielle: { raison: "temps", communes: 19, detail: "Collecte partielle : le temps de la collecte est passé avant la fin de la lecture des avis PDF (19 communes à retrouver) ; la suite sera reprise à la prochaine collecte." },
       },
     ];
   }) as typeof runCollectors;
@@ -54,7 +54,7 @@ test("collecte de Vaud lente : les heures de fin sont données à la collecte, a
   const r = j.result as Record<string, unknown>;
   assert.equal(r.partielle, true);
   assert.deepEqual(r.reste, [
-    "vd_camac : Collecte partielle : le temps de la collecte est passé avant la fin des compléments (19 communes à retrouver) ; la suite sera reprise à la prochaine collecte.",
+    "vd_camac : Collecte partielle : le temps de la collecte est passé avant la fin de la lecture des avis PDF (19 communes à retrouver) ; la suite sera reprise à la prochaine collecte.",
     "tri : 13 avis pas encore triés, repris à la prochaine collecte",
   ]);
 });
