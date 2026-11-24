@@ -17,6 +17,7 @@ import { computeDayPlan } from "@/today/plan";
 import { alertLabels } from "@/today/rules";
 import type { DayPlan } from "@/today/types";
 import { pourLeJournal } from "@/lib/journal";
+import { phraseSourcesIncompletes, sourcesIncompletesDe, type CollecteDuLot } from "@/jobs/sources-incompletes";
 
 // Alertes (Web Push) : envoi côté serveur avec le client admin. Sans clés VAPID, rien n'est envoyé ni affiché.
 
@@ -118,18 +119,22 @@ const pluriel = (n: number, un: string, plusieurs: string) => `${n} ${n > 1 ? pl
  * avis depuis la collecte de 15 h, dont 1 noté 4 ou 5. » (collecte lancée à la main) en titre ; dans la phrase, les appels
  * d'offres notés 4 ou 5 qui finissent dans 7 jours sans décision, puis les deux premières choses à faire du plan (l'ancien
  * Tri n'en fait plus partie : les nouveautés le remplacent) ; ouverte sur l'accueil ; sur l'icône, `badge` : la pastille du jour (pastilleDuJour,
- * depuis minuit, le même nombre que la mise en page). null : aucun nouvel avis, pas d'alerte de nouveautés.
+ * depuis minuit, le même nombre que la mise en page). null : aucun nouvel avis, pas d'alerte de nouveautés. `incompletes` : les
+ * sources du lot qui n'ont pas fini (sourcesIncompletesDe) ; la phrase vient en tête : « La collecte de Vaud n'a pas fini : la
+ * suite viendra à la prochaine collecte. »
  */
 export function alerteDuMatin(
   n: NombresDuMatin,
   plan: Pick<DayPlan, "gestures" | "counts">,
   depuis: Depuis = DEPUIS_LA_COLLECTE_DU_MATIN,
   badge?: number,
+  incompletes: readonly string[] = [],
 ): PushMessage | null {
   const title = phraseNouveautes(n, depuis);
   if (!title) return null;
   const suite = alertLabels(plan.gestures, 0);
   const body = [
+    phraseSourcesIncompletes(incompletes),
     n.finProcheADecider > 0
       ? `${pluriel(n.finProcheADecider, "appel d'offres noté 4 ou 5 finit", "appels d'offres notés 4 ou 5 finissent")} dans 7 jours.`
       : null,
@@ -193,6 +198,7 @@ export async function alertNewProjects(admin: Admin, dailyJobId: string) {
   let nombres: NombresDuMatin;
   let plan: DayPlan | null = null;
   let badge: number | undefined;
+  let incompletes: string[] = [];
   try {
     nombres = await lireNombresDuMatin(admin, null, depuis);
     // Lot du matin : la marque « alertée » seulement pour une collecte faite ou en erreur (l'alerte dit alors quelque chose
@@ -207,6 +213,7 @@ export async function alertNewProjects(admin: Admin, dailyJobId: string) {
       const [p, pastille] = await Promise.all([computeDayPlan(admin), lireNombresDeLaPastille(admin)]);
       plan = p;
       badge = pastilleDuJour(p.counts, pastille);
+      incompletes = await sourcesIncompletesDuLot(admin, dailyJobId);
     }
   } catch (e) {
     await noterEchecAlerte(admin, dailyJobId, e as Error);
@@ -229,11 +236,32 @@ export async function alertNewProjects(admin: Admin, dailyJobId: string) {
   }
   if (!plan || nombres.nouveauxDuMatin === 0) return { count: 0 };
 
-  const message = alerteDuMatin(nombres, plan, depuis, badge);
+  const message = alerteDuMatin(nombres, plan, depuis, badge, incompletes);
   if (!message) return { count: 0 };
   const targets = await teamTargets(admin);
   const result = await sendPush(admin, targets, message);
-  return { count: nombres.nouveauxDuMatin, forts: nombres.nouveauxDuMatinForts, badge: message.badge, ...result };
+  return {
+    count: nombres.nouveauxDuMatin,
+    forts: nombres.nouveauxDuMatinForts,
+    badge: message.badge,
+    ...(incompletes.length > 0 ? { incompletes } : {}),
+    ...result,
+  };
+}
+
+/**
+ * Les sources du lot qui n'ont pas fini (collectes en échec ou partielles), pour la phrase de l'alerte : une lecture légère des
+ * collectes du lot. Illisible : aucune source nommée (l'alerte part quand même, l'erreur est écrite dans le journal du serveur).
+ */
+async function sourcesIncompletesDuLot(admin: Admin, dailyJobId: string): Promise<string[]> {
+  try {
+    const { data, error } = await admin.from("jobs").select("payload, status, result").eq("type", "collect").eq("payload->>daily", dailyJobId);
+    if (error) throw error;
+    return sourcesIncompletesDe((data ?? []) as CollecteDuLot[]);
+  } catch (e) {
+    console.error("Alerte du matin : collectes du lot illisibles", pourLeJournal(e));
+    return [];
+  }
 }
 
 /**

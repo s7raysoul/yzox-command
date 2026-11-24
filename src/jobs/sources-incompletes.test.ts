@@ -1,0 +1,34 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { phraseSourcesIncompletes, sourcesIncompletesDe, type CollecteDuLot } from "./sources-incompletes";
+
+// Les sources d'un lot qui n'ont pas fini, et la phrase de l'alerte (module pur).
+
+const collecte = (source: string, status: string, result: unknown = null): CollecteDuLot => ({ payload: { daily: "lot", sources: [source] }, status, result });
+const finie = (source: string, plus: Record<string, unknown> = {}, resultat: Record<string, unknown> = {}) =>
+  collecte(source, "done", { summaries: [{ source, status: "success", fetched: 3, created: 1, ...plus }], analysis: null, ...resultat });
+
+test("un lot complet : aucune source nommée", () => {
+  assert.deepEqual(sourcesIncompletesDe([finie("vd_camac"), finie("ge_sitg")]), []);
+  assert.equal(phraseSourcesIncompletes([]), null);
+});
+
+test("une collecte en échec (source injoignable, ou tâche coupée puis marquée par le rattrapage) : sa source", () => {
+  assert.deepEqual(sourcesIncompletesDe([finie("ge_sitg"), collecte("vd_camac", "error")]), ["vd_camac"]);
+  assert.deepEqual(sourcesIncompletesDe([collecte("vd_camac", "done", { summaries: [{ source: "vd_camac", status: "error", error: "HTTP 503" }], partielle: true })]), ["vd_camac"]);
+});
+
+test("une collecte partielle (temps écoulé, communes) ou un tri arrêté à l'heure : sa source", () => {
+  assert.deepEqual(sourcesIncompletesDe([finie("vd_camac", { partielle: { raison: "temps", communes: 18, detail: "…" } }, { partielle: true })]), ["vd_camac"]);
+  assert.deepEqual(sourcesIncompletesDe([finie("vd_camac", {}, { partielle: true, analysis: { arrete: "temps", restants: 13 } })]), ["vd_camac"]);
+});
+
+test("une collecte encore en cours n'est pas nommée (l'alerte l'attend), et l'ordre suit celui des sources", () => {
+  assert.deepEqual(sourcesIncompletesDe([collecte("fr_fo", "error"), collecte("simap", "running"), collecte("vd_camac", "error")]), ["vd_camac", "fr_fo"]);
+});
+
+test("la phrase de l'alerte, en mots simples", () => {
+  assert.equal(phraseSourcesIncompletes(["vd_camac"]), "La collecte de Vaud n'a pas fini : la suite viendra à la prochaine collecte.");
+  assert.equal(phraseSourcesIncompletes(["vd_camac", "ge_sitg"]), "Les collectes de Vaud et de Genève n'ont pas fini : la suite viendra à la prochaine collecte.");
+  assert.equal(phraseSourcesIncompletes(["simap", "vd_camac", "fr_fo"]), "Les collectes de simap.ch, de Vaud et de Fribourg n'ont pas fini : la suite viendra à la prochaine collecte.");
+});

@@ -6,6 +6,7 @@ import { runCollectors } from "@/collectors/run";
 import { decisionDuMatin, lireCollecteDuMatin, obeitALInterrupteur, type DecisionDuMatin } from "@/jobs/collecte-du-matin";
 import { controlerLesNotesDuLot } from "@/jobs/notes-du-matin";
 import { collecteIncomplete, heuresDeLaCollecte } from "@/jobs/budget-collecte";
+import { rattraperLeMatin } from "@/jobs/rattrapage-du-matin";
 import type { SourceCode } from "@/collectors/types";
 import { runContactJob } from "@/contacts/job";
 import { runDigest } from "@/digest/send";
@@ -257,6 +258,8 @@ export type DependancesDeLaTache = {
     /** La collecte et le tri d'une tâche « collect » (les tests passent des doublures : aucune source, aucune IA). */
     collecter?: typeof runCollectors;
     trier?: typeof analyzePending;
+    /** Le rattrapage du matin d'une tâche « followups » du matin (les tests le remplacent). */
+    rattraper?: typeof rattraperLeMatin;
 };
 
 /**
@@ -390,20 +393,26 @@ async function executerLaTache(jobId: string, deps: DependancesDeLaTache) {
         break;
       }
       case "followups": {
+        // Le matin, 75 minutes après la collecte, d'abord le filet du lot du matin (src/jobs/rattrapage-du-matin.ts) : les
+        // collectes coupées par l'hébergeur passent en échec, les notes oubliées sont contrôlées ; puis son alerte, si une
+        // collecte arrêtée en route l'a retenue (repris de l'ancienne tâche planifiée des brouillons). Avant la règle « une seule
+        // préparation des relances » : le filet ne rédige rien, et chacune de ses écritures ne réussit qu'une fois.
+        const rattrapage = payload.matin
+          ? await (deps.rattraper ?? rattraperLeMatin)(supabase).catch((e) => void console.error("Rattrapage du matin impossible :", pourLeJournal(e)))
+          : undefined;
+        const alerts = payload.matin
+          ? await alertMissedBatches(supabase).catch((e) => console.error("Rattrapage des alertes impossible :", pourLeJournal(e)))
+          : undefined;
+        const duMatin = { ...(alerts === undefined ? {} : { alerts }), ...(rattrapage ? { rattrapage } : {}) };
         // Une seule préparation des relances à la fois : la plus ancienne rédige, celle-ci s'arrête (rien n'est payé deux fois).
         if (await uneAutrePreparationDesRelances(supabase, { id: jobId, created_at: job.created_at }, (deps.maintenant ?? Date.now)())) {
-          result = { skipped: RELANCES_DEJA_EN_COURS };
+          result = { skipped: RELANCES_DEJA_EN_COURS, ...duMatin };
           break;
         }
         // Relances à valider : envois sans réponse et permis délivrés (Vaud). Rien n'est envoyé. Elles continuent même
         // collecte du matin arrêtée.
-        // Le matin, 75 minutes après la collecte : son alerte, si une collecte arrêtée en route l'a retenue (repris de
-        // l'ancienne tâche planifiée des brouillons).
-        const alerts = payload.matin
-          ? await alertMissedBatches(supabase).catch((e) => console.error("Rattrapage des alertes impossible :", pourLeJournal(e)))
-          : undefined;
         const followUps = await runFollowUps(supabase);
-        result = alerts === undefined ? followUps : { ...followUps, alerts };
+        result = { ...followUps, ...duMatin };
         break;
       }
       case "architects": {

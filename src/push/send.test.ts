@@ -141,6 +141,14 @@ test("alerte des nouveautés : « 37 nouveaux avis ce matin, dont 12 notés 4 ou
   assert.equal(alerteDuMatin({ ...nombres, nouveauxDuMatin: 0, nouveauxDuMatinForts: 0 }, { gestures: [lettres], counts: counts() }), null);
 });
 
+test("alerte du matin, une source n'a pas fini (24.11.2026) : la phrase vient en tête, le titre ne change pas", () => {
+  const message = alerteDuMatin(NOMBRES, { gestures: [lettres], counts: counts() }, undefined, undefined, ["vd_camac"])!;
+  assert.equal(message.title, "37 nouveaux avis ce matin, dont 12 notés 4 ou 5.");
+  assert.equal(message.body, "La collecte de Vaud n'a pas fini : la suite viendra à la prochaine collecte. Aussi : 2 lettres prêtes.");
+  // Sans source incomplète : rien d'ajouté.
+  assert.equal(alerteDuMatin(NOMBRES, { gestures: [lettres], counts: counts() }, undefined, undefined, [])!.body, "Aussi : 2 lettres prêtes.");
+});
+
 test("alerte du matin : une lecture des nombres manquée ne pose pas la marque « alertée » (le rattrapage la reprend) et laisse sa trace", async () => {
   const { alertNewProjects } = await import("./send");
   const avant = { pub: process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY, priv: process.env.VAPID_PRIVATE_KEY };
