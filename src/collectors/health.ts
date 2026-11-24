@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Tables } from "@/lib/database.types";
+import { todayZurich } from "@/lib/format";
 
 // État de la collecte, partagé par l'accueil (panneau « Sources ») et le tri des chantiers (avis « Dernière collecte le … »).
 
@@ -19,6 +20,36 @@ export type CollectionHealth = {
   /** Dernier passage de chaque source (réussi ou non), pour le détail par source. */
   lastRuns: Map<string, CollectorRun>;
 };
+
+/**
+ * Le début de la phrase gardée dans un passage partiel (collector_runs.error d'un passage « success », src/collectors/run.ts) :
+ * tous les avis lus sont enregistrés, il manque des communes ou des avis PDF, repris au passage suivant.
+ */
+export const PASSAGE_PARTIEL = "Collecte partielle";
+
+/**
+ * Un passage partiel : sa phrase en mots simples, sans le « Collecte partielle : » du début (« Le service des communes ne
+ * répondait plus (12 communes à retrouver) ; la suite sera reprise à la prochaine collecte. ») ; null pour tout autre passage
+ * (réussi sans réserve, en échec, en cours).
+ */
+export function phraseDuPassagePartiel(run: { status: string; error?: string | null }): string | null {
+  if (run.status !== "success" || !run.error?.startsWith(PASSAGE_PARTIEL)) return null;
+  const reste = run.error.slice(PASSAGE_PARTIEL.length).replace(/^\s*:\s*/, "").replace(/\s+/g, " ").trim();
+  return reste ? `${reste.charAt(0).toUpperCase()}${reste.slice(1)}` : "La suite sera reprise à la prochaine collecte.";
+}
+
+/**
+ * Les sources dont le dernier passage, commencé aujourd'hui (à Zurich), est partiel : l'accueil et le récapitulatif le disent
+ * (jamais « tout va bien » sans nuance, jamais « en échec »). Dans l'ordre des passages lus.
+ */
+export function sourcesPartiellesDuJour(derniers: Iterable<Pick<CollectorRun, "source" | "status" | "started_at" | "error">>, maintenant = Date.now()): string[] {
+  const jour = todayZurich(new Date(maintenant));
+  const codes: string[] = [];
+  for (const r of derniers) {
+    if (phraseDuPassagePartiel(r) && todayZurich(new Date(r.started_at)) === jour) codes.push(r.source);
+  }
+  return codes;
+}
 
 export async function collectionHealth(supabase: SupabaseClient<Database>, now = Date.now()): Promise<CollectionHealth> {
   const [runs, success] = await Promise.all([

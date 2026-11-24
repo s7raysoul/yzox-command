@@ -1,6 +1,7 @@
 import { linkProjectArchitects } from "@/architects/link";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { communeFromLv95 } from "./geo";
+import { PASSAGE_PARTIEL } from "./health";
 import { COLLECTORS } from "./index";
 import { TempsEcoule, fixCp1252, sleep, sousEcheance } from "./http";
 import type { ProjectRecord, SourceCode } from "./types";
@@ -38,8 +39,8 @@ type Options = { dryRun?: boolean; log?: (message: string) => void; fin?: number
 export const LECTURE_HORS_DELAI =
   "La source n'a pas fini de répondre dans le temps de la collecte : rien n'a été enregistré, tout sera relu à la prochaine collecte.";
 
-/** Le début de la phrase gardée dans un passage partiel (collector_runs.error d'un passage « success »). */
-export const PASSAGE_PARTIEL = "Collecte partielle";
+/** Le début de la phrase gardée dans un passage partiel (collector_runs.error d'un passage « success ») : src/collectors/health.ts. */
+export { PASSAGE_PARTIEL };
 
 export async function runCollectors(sources: SourceCode[], { dryRun = false, log = () => {}, fin }: Options = {}) {
   const lire = <T>(fn: () => Promise<T>) => (fin === undefined ? fn() : sousEcheance(fin, fn));

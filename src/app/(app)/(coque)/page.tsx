@@ -14,7 +14,7 @@ import {
   rangerAujourdhui,
 } from "@/chantiers/aujourdhui";
 import { lignesADecider, lireNouveauParEntreprise } from "@/chantiers/lecture";
-import { collectionHealth } from "@/collectors/health";
+import { collectionHealth, sourcesPartiellesDuJour } from "@/collectors/health";
 import { getChoix, getLectureEntreprises } from "@/companies/choix-serveur";
 import { nomCourt } from "@/companies/nom-court";
 import { lireCollecteDuMatin } from "@/jobs/collecte-du-matin";
@@ -457,6 +457,7 @@ export default async function AujourdhuiPage() {
                       active: reglage.active,
                       derniereReussie: derniereReussie(nombres.derniereCollecte, sante?.lastSuccessAt),
                       raisonEchec: sante ? raisonDeLEchec([...sante.lastRuns.values()], instant) : null,
+                      partielles: sante ? sourcesPartiellesDuJour(sante.lastRuns.values(), instant) : [],
                       changeeLe: reglage.changeeLe ?? null,
                     }}
                     maintenant={instant}

@@ -1,7 +1,7 @@
 import { ChevronRight, CloudOff, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { jourMois, jourZurich } from "@/chantiers/aujourdhui";
-import { COLLECTE_REPREND_DEMAIN, etatVuDeLaCollecte, phraseCollecteEnPanne } from "@/today/collecte-vue";
+import { COLLECTE_REPREND_DEMAIN, etatVuDeLaCollecte, phraseCollecteEnPanne, phraseCollectePartielle } from "@/today/collecte-vue";
 import { phraseCollecteDuMatin, phraseNouveautes, type NombresDuMatin } from "@/today/nombres-du-matin";
 
 // Sous la date d'Aujourd'hui : la collecte de ce matin et ce qu'elle a apporté, avec les phrases du développeur
@@ -25,7 +25,8 @@ export function Nouveautes({
   maintenant,
 }: {
   nombres: NombresDuMatin;
-  reglage?: { active: boolean; derniereReussie: string | null; raisonEchec: string | null; changeeLe?: string | null };
+  /** partielles : les sources dont le passage d'aujourd'hui est partiel (sourcesPartiellesDuJour). */
+  reglage?: { active: boolean; derniereReussie: string | null; raisonEchec: string | null; changeeLe?: string | null; partielles?: readonly string[] };
   /** L'instant de la requête (instantDeLaRequete), lu par la page. */
   maintenant: number;
 }) {
@@ -35,14 +36,32 @@ export function Nouveautes({
   if (etat === "arretee") return null;
   if (etat === "faite") {
     const phrase = phraseNouveautes(nombres);
-    if (!phrase) return <p className="mt-0.5 text-courant font-semibold text-encre-2">Aucun nouvel avis ce matin.</p>;
-    return (
-      <Link href={LIEN_ARRIVES} className="-mx-1 mt-0.5 flex min-h-12 items-center gap-2 rounded-tuile px-1 text-courant font-bold text-action-texte hover:bg-carte">
-        <Sparkles aria-hidden className="size-5 shrink-0 stroke-2" />
-        <span className="min-w-0 flex-1">{phrase}</span>
+    // Une source dont le passage de ce matin est partiel : dit en gris sous les nouveautés (ni « tout va bien », ni un échec).
+    const partielle = phraseCollectePartielle(reglage?.partielles ?? []);
+    const suitePartielle = partielle && (
+      <Link href="/parametres#collecte" className="-mx-1 flex min-h-12 items-center gap-2 rounded-tuile px-1 text-second font-semibold text-encre-2 hover:bg-carte">
+        <span className="min-w-0 flex-1">{partielle}</span>
         <ChevronRight aria-hidden className="size-5 shrink-0 stroke-2" />
-        <span className="sr-only"> : voir les avis arrivés ce matin</span>
+        <span className="sr-only"> : voir chaque source dans les Réglages</span>
       </Link>
+    );
+    if (!phrase)
+      return (
+        <>
+          <p className="mt-0.5 text-courant font-semibold text-encre-2">Aucun nouvel avis ce matin.</p>
+          {suitePartielle}
+        </>
+      );
+    return (
+      <>
+        <Link href={LIEN_ARRIVES} className="-mx-1 mt-0.5 flex min-h-12 items-center gap-2 rounded-tuile px-1 text-courant font-bold text-action-texte hover:bg-carte">
+          <Sparkles aria-hidden className="size-5 shrink-0 stroke-2" />
+          <span className="min-w-0 flex-1">{phrase}</span>
+          <ChevronRight aria-hidden className="size-5 shrink-0 stroke-2" />
+          <span className="sr-only"> : voir les avis arrivés ce matin</span>
+        </Link>
+        {suitePartielle}
+      </>
     );
   }
   // État inconnu ou absent : jamais « en cours » (rien ne dit qu'elle tourne) ; on dit qu'il n'a pas pu être lu, avec les Réglages.

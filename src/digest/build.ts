@@ -8,10 +8,10 @@ import type { Database } from "@/lib/database.types";
 import { escapeHtml } from "@/lib/escape-html";
 import { formatDate, todayZurich } from "@/lib/format";
 import { NOM_APPLICATION } from "@/brand/nom";
-import { collectionHealth } from "@/collectors/health";
+import { collectionHealth, sourcesPartiellesDuJour } from "@/collectors/health";
 import { lireCollecteDuMatin } from "@/jobs/collecte-du-matin";
 import { computeDayCounts } from "@/today/plan";
-import { derniereReussie, etatVuDeLaCollecte, phrasePanneDuRecap } from "@/today/collecte-vue";
+import { derniereReussie, etatVuDeLaCollecte, phraseCollectePartielle, phrasePanneDuRecap } from "@/today/collecte-vue";
 import {
   DEPUIS_LA_COLLECTE_DU_MATIN,
   detailDesNotes,
@@ -722,6 +722,28 @@ export function renderDigest({ heading, sections, footer }: { heading: string; s
 }
 
 /**
+ * Une collecte faite dont une source est partielle ce matin (sourcesPartiellesDuJour) : une ligne, la même phrase que l'accueil
+ * (« Collecte partielle pour Vaud : la suite sera reprise à la prochaine collecte. »). Elle ne fait jamais partir le
+ * récapitulatif à elle seule (recapVide ne la compte pas : tous les avis lus sont là, la suite se fait d'elle-même). null : aucune.
+ */
+export function sectionCollectePartielle(codes: readonly string[], link: (path: string) => string | undefined): DigestSection | null {
+  const phrase = phraseCollectePartielle(codes);
+  if (!phrase) return null;
+  return { title: "Collecte du matin", groups: [{ lines: [{ text: phrase, href: link("/parametres#collecte") }] }] };
+}
+
+/** Les sources partielles de ce matin, pour une collecte faite ; une lecture manquée : aucune (les mots d'avant). */
+async function partiellesDuMatin(admin: Admin, now: Date): Promise<string[]> {
+  try {
+    const sante = await collectionHealth(admin, now.getTime());
+    return sourcesPartiellesDuJour(sante.lastRuns.values(), now.getTime());
+  } catch (e) {
+    console.error("Récapitulatif : passages partiels non lus", { classe: (e as Error)?.name ?? null });
+    return [];
+  }
+}
+
+/**
  * Rien à signaler ce matin : aucun nombre (« dont notés 4 ou 5 » est une partie des nouveaux avis : il ne fait pas, seul, un
  * récapitulatif), et la collecte faite ou arrêtée. Une collecte en erreur, pas encore faite ou en panne, si : le patron doit le
  * savoir. Un devis rappelé (rappelsDevis) fait partir le récapitulatif à lui seul, comme les autres nombres.
@@ -786,12 +808,14 @@ export async function buildDigest(
   const collecte = avis.nombres.collecte;
   const panne = collecte === "pas_encore" ? await panneDuMatin(admin, avis.nombres.derniereCollecte, now) : null;
   const etatSection = collecte === "arretee" ? sectionCollecteArretee(link) : sectionCollecteManquee(collecte, link, panne);
+  // Collecte faite, une source partielle : une ligne en tête (les nouveaux avis restent dits, même aucun).
+  const partielleSection = collecte === "faite" ? sectionCollectePartielle(await partiellesDuMatin(admin, now), link) : null;
   const isEmpty = recapVide(counts, collecte);
   // Collecte pas faite et aucun nouvel avis : sa rubrique suffit (pas de « Aucun nouvel avis », qui ferait croire à une
   // collecte) ; pas terminée : ce qui est déjà arrivé est dit, même rien.
   const enCours = collecte === "en_cours" || collecte === null;
   const projectsSection = etatSection && counts.projects === 0 && !enCours ? null : avis.section;
-  const sections = [etatSection, projectsSection, avis.finProche.section, toValidate.section, deadlines.section, documents.section, actions.section].filter(
+  const sections = [etatSection, partielleSection, projectsSection, avis.finProche.section, toValidate.section, deadlines.section, documents.section, actions.section].filter(
     (s): s is DigestSection => s !== null,
   );
   const date = formatDate(now.toISOString());

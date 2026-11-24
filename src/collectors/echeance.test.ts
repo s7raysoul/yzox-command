@@ -67,7 +67,8 @@ const contenuQuiSArrete = (signal: AbortSignal | undefined) =>
   );
 
 test("un contenu qui n'arrive pas en entier : la lecture est coupée à l'échéance, TempsEcoule (jamais le message anglais)", async () => {
-  for (const lire of [fetchText, fetchBytes]) {
+  const lectures: ((url: string) => Promise<unknown>)[] = [fetchText, fetchBytes];
+  for (const lire of lectures) {
     const appels = doublure(async (signal) => contenuQuiSArrete(signal));
     const debut = Date.now();
     await assert.rejects(sousEcheance(Date.now() + 150, () => lire("https://exemple.invalid/pdf")), (e: unknown) => {

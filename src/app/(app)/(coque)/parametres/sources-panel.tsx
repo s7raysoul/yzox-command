@@ -1,19 +1,17 @@
-import { ChevronDown, CircleAlert, CircleCheck, CircleDashed, CircleOff, LoaderCircle, Pause, RefreshCw, TriangleAlert, type LucideIcon } from "lucide-react";
-import { STALE_MS, collectionHealth } from "@/collectors/health";
+import { ChevronDown, CircleAlert, CircleCheck, CircleDashed, CircleEllipsis, CircleOff, LoaderCircle, Pause, RefreshCw, TriangleAlert, type LucideIcon } from "lucide-react";
+import { collectionHealth } from "@/collectors/health";
+import { groupSummary, sourceHealth, type HealthState } from "@/collectors/etat-des-sources";
 import { formatCount } from "@/estimates/numbers";
 import { Carte } from "@/kit/carte";
 import { cn } from "@/kit/cn";
 import { PastilleRonde } from "@/kit/ligne";
 import { requireUser } from "@/lib/auth";
-import { relativeDateTime, todayZurich, zurichNowTime } from "@/lib/format";
+import { todayZurich } from "@/lib/format";
 import { SOURCE_LABELS, SOURCES } from "@/lib/referentiels";
 import { BoutonTache } from "@/app/(app)/_outils/bouton-tache";
 import { startCollect } from "../jobs-actions";
 
 type Supabase = Awaited<ReturnType<typeof requireUser>>["supabase"];
-
-// Heure suisse après laquelle la collecte du matin (5 h UTC) devrait être faite.
-const MORNING_DEADLINE = "08:00";
 
 function plural(count: number, one: string, many: string) {
   return count > 1 ? many : one;
@@ -34,12 +32,11 @@ async function loadSources(supabase: Supabase) {
   return { projectsTotal: projectsTotal.count ?? 0, lastRuns: collection.lastRuns, totals: new Map<string, number>(sourceCounts) };
 }
 
-// « arrete » : pas de collecte ce matin parce que la collecte automatique est arrêtée (attendu : ton neutre, sans alerte).
-type HealthState = "ok" | "old" | "arrete" | "error" | "running" | "idle" | "off";
-
-// L'icône porte le sens avec la couleur (jamais la couleur seule) : ✓ faite, ⚠ pas ce matin, ! échec, roue en cours, pause.
+// L'icône porte le sens avec la couleur (jamais la couleur seule) : ✓ faite, … partielle (la suite au passage suivant), ⚠ pas
+// ce matin, ! échec, roue en cours, pause. Les états et leurs mots : src/collectors/etat-des-sources.ts.
 const ETATS: Record<HealthState, { icone: LucideIcon; ton: "neutre" | "presse" | "document"; texte: string }> = {
   ok: { icone: CircleCheck, ton: "document", texte: "text-encre" },
+  partielle: { icone: CircleEllipsis, ton: "document", texte: "text-encre" },
   old: { icone: TriangleAlert, ton: "presse", texte: "text-presse" },
   arrete: { icone: Pause, ton: "neutre", texte: "text-encre-2" },
   error: { icone: CircleAlert, ton: "presse", texte: "text-erreur" },
@@ -48,53 +45,8 @@ const ETATS: Record<HealthState, { icone: LucideIcon; ton: "neutre" | "presse" |
   off: { icone: CircleOff, ton: "neutre", texte: "text-encre-2" },
 };
 
-/**
- * État d'une source, en mots. La collecte tourne vers 6–7 h : après 8 h, une dernière collecte d'un jour précédent
- * est signalée « à vérifier » (« Pas de collecte ce matin », triangle) ; collecte automatique arrêtée : le même texte, en
- * neutre (point gris), puisque c'est attendu.
- */
-function sourceHealth(
-  source: (typeof SOURCES)[number],
-  run: { status: string; finished_at: string | null; started_at: string } | undefined,
-  today: string,
-  arretee = false,
-): { state: HealthState; label: string; when?: string; at?: string } {
-  if (!source.authorized || !source.ready) return { state: "off", label: "Source désactivée" };
-  if (!run) return { state: "idle", label: "Jamais collectée" };
-  if (run.status === "running" || run.status === "queued") return { state: "running", label: "Collecte en cours…" };
-  const at = run.finished_at ?? run.started_at;
-  const when = relativeDateTime(at, today);
-  if (run.status === "error") return { state: "error", label: "Échec de la collecte", when, at };
-  const age = Date.now() - Date.parse(at);
-  const missedThisMorning = todayZurich(new Date(at)) < today && zurichNowTime() >= MORNING_DEADLINE;
-  if (age > STALE_MS || missedThisMorning) return { state: arretee ? "arrete" : "old", label: "Pas de collecte ce matin", when: `dernière ${when}`, at };
-  return { state: "ok", label: `Collecté ${when}`, at };
-}
-
 type SourceRun = { status: string; finished_at: string | null; started_at: string; new_count: number | null; error: string | null };
 type SourceLine = { source: (typeof SOURCES)[number]; run: SourceRun | undefined; total: number };
-
-/** Résumé d'un groupe de sources dans le même état (« Pas de collecte ce matin pour les 5 sources, dernière … »). */
-function groupSummary(state: HealthState, count: number, of: number, latest: string | undefined, today: string) {
-  const scope = count === of ? `les ${count} sources` : `${count} sources sur ${of}`;
-  const when = latest ? relativeDateTime(latest, today) : null;
-  switch (state) {
-    case "ok":
-      return `Collecte faite pour ${scope}${when ? `, la dernière ${when}` : ""}.`;
-    case "old":
-      return `Pas de collecte ce matin pour ${scope}${when ? `, dernière ${when}` : ""}.`;
-    case "arrete":
-      return `Pas de collecte ce matin pour ${scope} : la collecte automatique est arrêtée${when ? ` (dernière ${when})` : ""}.`;
-    case "error":
-      return `Échec de la collecte pour ${scope}${when ? `, ${when}` : ""}.`;
-    case "running":
-      return `Collecte en cours pour ${scope}…`;
-    case "idle":
-      return `Jamais collectées : ${scope}.`;
-    case "off":
-      return `Désactivées : ${scope}.`;
-  }
-}
 
 /**
  * Collecte des chantiers (Réglages, lot 7b) : quand plusieurs sources sont dans le même état, une seule ligne le dit ; seules
@@ -183,6 +135,12 @@ function SourceRow({ line }: { line: SourceLine & { health: ReturnType<typeof so
         {health.state === "error" && run?.error && (
           <p title={run.error} className="mt-0.5 line-clamp-2 text-second text-erreur">
             {run.error}
+          </p>
+        )}
+        {/* Passage partiel : ce qui manque et quand ce sera repris, en gris (ni succès sans nuance, ni échec). */}
+        {health.state === "partielle" && health.detail && (
+          <p title={health.detail} className="mt-0.5 line-clamp-2 text-second text-encre-2">
+            {health.detail}
           </p>
         )}
       </div>

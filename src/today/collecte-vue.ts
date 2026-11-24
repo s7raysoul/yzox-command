@@ -1,6 +1,7 @@
 import { jourMois, jourZurich } from "@/chantiers/aujourdhui";
 import { addDays } from "@/documents/status";
 import { todayZurich } from "@/lib/format";
+import { SOURCES } from "@/lib/referentiels";
 import type { EtatCollecte } from "./nombres-du-matin";
 
 // La collecte du matin telle que l'accueil la dit (module pur). La base dit l'état de ce matin (collecte_du_matin) : « pas
@@ -106,6 +107,21 @@ export function phrasePanneDuRecap(derniereReussie: string | null, maintenant: n
 export function derniereReussie(...instants: (string | null | undefined)[]): string | null {
   const lus = instants.filter((i): i is string => typeof i === "string" && Number.isFinite(Date.parse(i)));
   return lus.length ? lus.reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a)) : null;
+}
+
+/**
+ * Les sources dont le passage d'aujourd'hui est partiel (sourcesPartiellesDuJour, src/collectors/health.ts), dites par
+ * l'accueil et le récapitulatif sous une collecte faite : « Collecte partielle pour Vaud : la suite sera reprise à la prochaine
+ * collecte. » Jamais « en échec » (les avis lus sont enregistrés), jamais rien (ce n'est pas « tout va bien »). null : aucune.
+ */
+export function phraseCollectePartielle(codes: readonly string[]): string | null {
+  const ordre = SOURCES.map((s) => s.code as string);
+  const noms = [...new Set(codes)]
+    .sort((a, b) => (ordre.indexOf(a) + 1 || 99) - (ordre.indexOf(b) + 1 || 99))
+    .map((c) => SOURCES.find((s) => s.code === c)?.label ?? c);
+  if (noms.length === 0) return null;
+  const qui = noms.length === 1 ? noms[0] : `${noms.slice(0, -1).join(", ")} et ${noms[noms.length - 1]}`;
+  return `Collecte partielle pour ${qui} : la suite sera reprise à la prochaine collecte.`;
 }
 
 /**
