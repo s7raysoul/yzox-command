@@ -252,14 +252,21 @@ export function accrocheDeLaSaisie(portee: Portee): string {
 
 /** Ce que dit l'écran au-dessus de « Le faire sur tout le devis ». */
 export const DEPASSE_LE_POSTE = "Votre demande va au-delà de ce poste. L'IA peut la faire sur tout le devis : vous verrez d'abord les changements.";
+/** Sous une proposition prête : le geste la remplace, la phrase le dit. */
+export const PROPOSITION_REMPLACEE_PAR_TOUT_LE_DEVIS = "Cette proposition sera remplacée.";
+
+/** La phrase au-dessus de « Le faire sur tout le devis » : sur une proposition prête, elle dit que celle-ci sera remplacée. */
+export function phraseDuDepassement(etat: EtatConsigne): string {
+  return etat.etat === "prete" ? `${DEPASSE_LE_POSTE} ${PROPOSITION_REMPLACEE_PAR_TOUT_LE_DEVIS}` : DEPASSE_LE_POSTE;
+}
 
 /**
- * « Le faire sur tout le devis » s'offre : une demande sur un poste (ou d'ajout seulement, tâches d'avant) dont la réponse dit,
- * par un champ sûr posé par le serveur (depasseLaPortee), qu'elle allait au-delà : rien de fait, ou une proposition (qui vaut
- * encore) dont une partie n'a pas été faite pour cette raison. Jamais pour une demande sur tout le devis.
+ * « Le faire sur tout le devis » s'offre : une demande sur un poste dont la réponse dit, par un champ sûr posé par le serveur
+ * (depasseLaPortee), qu'elle allait au-delà : rien de fait, ou une proposition (qui vaut encore) dont une partie n'a pas été
+ * faite pour cette raison. Jamais pour une demande sur tout le devis, ni pour une tâche d'avant « ajout seulement ».
  */
 export function offreToutLeDevis(etat: EtatConsigne): boolean {
-  if (etat.etat === "aucune" || etat.portee.sorte === "devis") return false;
+  if (etat.etat === "aucune" || etat.portee.sorte !== "poste") return false;
   if (etat.etat === "sans_effet") return etat.depasseLaPortee === true;
   if (etat.etat === "prete") return !etat.devisChange && etat.proposition.depasseLaPortee === true;
   return false;

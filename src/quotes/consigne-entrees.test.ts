@@ -9,7 +9,6 @@ import {
   lireLIntention,
   messageDeLaConsigne,
   motsDuPatron,
-  parleDeLaPortee,
   REGLES_CONSIGNE,
   type ReponseLue,
 } from "./consigne";
@@ -44,37 +43,79 @@ const RESUME_DU_PATRON =
 const NON_FAIT_DU_PATRON =
   "Le passage de l'inox au zinc n'est pas fait, car il faut modifier des postes existants alors que la portée choisie ne permet que des ajouts. Relancez la consigne avec la portée « tout le devis » pour le faire.";
 
-test("filet des mots : une phrase sur la portée du logiciel est retirée, « consigne » devient « demande »", () => {
-  assert.equal(motsDuPatron(RESUME_DU_PATRON), "Vous demandez de passer en zinc les postes de ferblanterie actuellement en inox. Je ne propose donc aucun changement.");
-  // Toutes les phrases parlaient de la portée : rien ne reste (la ligne disparaît de l'écran).
-  assert.equal(motsDuPatron(NON_FAIT_DU_PATRON), "");
-  assert.equal(motsDuPatron("Consignes reçues."), "Demandes reçues.");
+// Les phrases de chantier relevées par la relecture adverse (la charpente : « portée » est un mot de tous les jours).
+const PHRASES_DE_CHANTIER = [
+  "Pas de poutre de cette portée dans votre bibliothèque : son prix est à donner.",
+  "Je n'ai pas changé les sablières : leur portée n'est pas indiquée dans le devis.",
+  "Pas d'article pour une poutre de portée env. 6 m : prix à donner.",
+  "Même portée que la poutre principale, même section.",
+  "Respectez la consigne de sécurité du chantier.",
+];
+
+test("filet des mots, réponse neuve : aucune phrase retirée ; « la consigne » devient « la demande » seulement quand c'est la demande", () => {
+  // Rien n'est retiré, même une tournure du logiciel : la consigne système fait le travail.
+  for (const p of [...PHRASES_DE_CHANTIER, "Ce changement sort de la portée du poste 4."]) assert.equal(motsDuPatron(p), p);
+  assert.equal(motsDuPatron(RESUME_DU_PATRON), RESUME_DU_PATRON.replace("La consigne demande", "Vous demandez"));
   assert.equal(motsDuPatron("Selon votre consigne, le zinc."), "Selon votre demande, le zinc.");
-  // « consigné », « consigner », « porte » : d'autres mots, inchangés.
+  assert.equal(motsDuPatron("La consigne vise-t-elle aussi les naissances ?"), "La demande vise-t-elle aussi les naissances ?");
+  assert.equal(motsDuPatron("Relancez cette consigne avec un autre poste."), "Relancez cette demande avec un autre poste.");
+  // Dans le doute, rien ne change : une consigne de chantier, un mot seul, une désignation entre guillemets.
+  assert.equal(motsDuPatron("La consigne bennes est comprise."), "La consigne bennes est comprise.");
+  assert.equal(motsDuPatron("Consignes reçues."), "Consignes reçues.");
+  assert.equal(motsDuPatron("Le poste « la consigne bennes, la consigne. » reste."), "Le poste « la consigne bennes, la consigne. » reste.");
   assert.equal(motsDuPatron("Le prix consigné reste. La porte est en chêne."), "Le prix consigné reste. La porte est en chêne.");
-  // La portée d'une poutre (un chiffre la suit, ou un adjectif la précède) : le sens du chantier, gardé.
-  assert.equal(parleDeLaPortee("La poutre passe à une portée de 6.50 m."), false);
-  assert.equal(parleDeLaPortee("Poutre lamellé-collé de grande portée."), false);
-  assert.equal(parleDeLaPortee("Hors de la portée de cette demande."), true);
-  assert.equal(parleDeLaPortee("La portee choisie ne permet pas."), true);
-  // La question ne disparaît jamais : toutes ses phrases retirées, elle reste entière, « consigne » remplacé.
-  assert.equal(motsDuPatron("Avec quelle portée ?", { garderSiVide: true }), "Avec quelle portée ?");
-  assert.equal(motsDuPatron("La portée est un poste. Le zinc naturel ?", { garderSiVide: true }), "Le zinc naturel ?");
-  // Un choix qui parle de la portée est écarté (2 valables au moins, sinon aucun).
-  assert.deepEqual(lireLesChoix(["Oui, le zinc", "Changer la portée", "Non, l'inox"]), ["Oui, le zinc", "Non, l'inox"]);
+  // Un choix n'est jamais écarté par le filet.
+  assert.deepEqual(lireLesChoix(["Oui, le zinc", "Même portée", "Non, l'inox"]), ["Oui, le zinc", "Même portée", "Non, l'inox"]);
 });
 
-test("filet des mots dans la réponse lue : résumé, question, choix, ce qui n'a pas été fait, raisons", () => {
+test("filet des mots, tâche d'avant : les tournures du logiciel réécrites ou retirées, jamais un résultat vide, les phrases de chantier entières", () => {
+  const ancienne = (t: string) => motsDuPatron(t, { ancienne: true });
+  assert.equal(
+    ancienne(RESUME_DU_PATRON),
+    "Vous demandez de passer en zinc les postes de ferblanterie actuellement en inox. Cette demande était limitée aux ajouts, sans modifier ceux qui existent. Je ne propose donc aucun changement.",
+  );
+  assert.equal(
+    ancienne(NON_FAIT_DU_PATRON),
+    "Le passage de l'inox au zinc n'est pas fait, car il faut modifier des postes existants alors que cette demande était limitée aux ajouts. Touchez « Changer la demande » : elle partira sur tout le devis pour le faire.",
+  );
+  assert.doesNotMatch(ancienne(RESUME_DU_PATRON) + ancienne(NON_FAIT_DU_PATRON), /consigne|port[ée]e/i);
+  // Une phrase avec une tournure du logiciel part ; seule, elle reste (jamais une ligne vidée : le patron croirait que c'est fait).
+  assert.equal(ancienne("Ce changement sort de la portée du poste 4. Le reste est fait."), "Le reste est fait.");
+  assert.equal(ancienne("Ce changement sort de la portée du poste 4."), "Ce changement sort de la portée du poste 4.");
+  assert.equal(ancienne("Hors portée. Avec la portée « un poste », rien."), "Hors portée. Avec la portée « un poste », rien.");
+  for (const p of PHRASES_DE_CHANTIER) assert.equal(ancienne(p), p);
+});
+
+test("la réponse lue : la raison d'un poste lié jamais filtrée (le bon changement reste), les messages du code et les désignations intacts", () => {
+  const BOIS = [article("poutre", "Poutre lamellé-collé", "m", 120), article("panne", "Panne sapin", "m", 40)];
+  const CHARPENTE = [poste("Poutre principale lamellé-collé", 6, BOIS[0]), poste("Panne de portée libre, sapin", 12, BOIS[1])];
   const lue = lireLaReponse(
-    { resume: RESUME_DU_PATRON, question: "", non_fait: [NON_FAIT_DU_PATRON, "Pas de naissance en zinc : son prix est à donner."], changements: [ch({ designation: "Descente en zinc Ø 100", article: "P2", raison: "Comme le dit la consigne. La portée le permet." })] },
-    DEVIS,
-    BIBLIOTHEQUE,
+    {
+      resume: "Je renforce la poutre et la panne.",
+      question: "",
+      non_fait: PHRASES_DE_CHANTIER.slice(0, 3),
+      changements: [
+        ch({ poste: 1, designation: "Poutre principale lamellé-collé renforcée", raison: "Plus forte." }),
+        ch({ poste: 2, designation: "Panne de portée libre, sapin renforcée", raison: "Même portée que la poutre principale, même section." }),
+      ],
+      depasse_la_portee: false,
+    },
+    CHARPENTE,
+    BOIS,
+    { sorte: "poste", rang: 0 },
   ) as ReponseLue;
-  assert.doesNotMatch(JSON.stringify([lue.resume, lue.nonFait, lue.changements]), /consigne|port[ée]e/i);
-  assert.deepEqual(lue.nonFait, ["Pas de naissance en zinc : son prix est à donner."]);
-  assert.equal(lue.changements[0].raison, "Comme le dit la demande.");
-  const question = lireLaReponse({ resume: "", question: "La consigne vise-t-elle aussi les naissances ?", choix: ["Oui", "Non"], non_fait: [], changements: [] }, DEVIS, BIBLIOTHEQUE) as ReponseLue;
-  assert.equal(question.question, "La demande vise-t-elle aussi les naissances ?");
+  assert.equal(lue.changements.length, 2);
+  const lie = lue.changements[1];
+  assert.ok(lie.sorte === "modifie" && lie.lie === true && lie.raison === "Même portée que la poutre principale, même section.");
+  assert.deepEqual(lue.nonFait, PHRASES_DE_CHANTIER.slice(0, 3));
+  // Un poste ajouté nommé « Consigne bennes de chantier », quantité inconnue : sa désignation et le message du code intacts.
+  const ajout = lireLaReponse(
+    { resume: "r", question: "", non_fait: [], changements: [{ ...ch({ poste: 2, designation: "Consigne bennes de chantier", unite: "pce", article: "aucun" }), action: "ajouter" }], depasse_la_portee: false },
+    CHARPENTE,
+    BOIS,
+  ) as ReponseLue;
+  assert.equal(ajout.changements[0].sorte === "ajoute" && ajout.changements[0].designation, "Consigne bennes de chantier");
+  assert.ok(ajout.nonFait.includes("Quantité de « Consigne bennes de chantier » inconnue : donnez-la avant d'appliquer."));
 });
 
 test("« Ajouter avec l'IA » : tout le devis, l'intention dite à l'IA comme simple indication ; une modification y est proposée", () => {

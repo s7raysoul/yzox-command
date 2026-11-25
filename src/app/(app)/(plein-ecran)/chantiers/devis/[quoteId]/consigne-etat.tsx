@@ -302,8 +302,10 @@ export function useConsigne(d: DependancesConsigne) {
           // La réponse à une question garde la portée (et le poste) de la demande qui l'a posée, comme le serveur, et sa demande
           // de départ (montrée au-dessus de la réponse).
           const avant = suiteDe && etat.etat !== "aucune" ? etat : null;
-          const porteeLancee = avant ? avant.portee : (envoi?.portee ?? TOUT_LE_DEVIS);
-          const intention = avant ? (avant.intention ?? null) : (envoi?.intention ?? null);
+          // Une question d'une tâche d'avant « ajout seulement » : la réponse part sur tout le devis, intention « ajout » (comme le serveur).
+          const suite = avant ? aEnvoyer(vueDeLaDemande(avant.portee, avant.intention)) : null;
+          const porteeLancee = suite ? suite.portee : (envoi?.portee ?? TOUT_LE_DEVIS);
+          const intention = suite ? suite.intention : (envoi?.intention ?? null);
           const posteVise = avant ? avant.posteVise : porteeLancee.sorte === "poste" ? d.designationAuRang(porteeLancee.rang) : null;
           const depart = avant ? (avant.depart ?? avant.consigne) : null;
           setEtat({ etat: "en_cours", jobId: r.jobId, consigne: lu, portee: porteeLancee, posteVise, depart, intention, depuis: new Date().toISOString() });
@@ -358,9 +360,13 @@ export function useConsigne(d: DependancesConsigne) {
    * même demande repart sur tout le devis, par un nouvel appel à l'IA, seulement sur ce geste du patron. Après une question,
    * la question et la demande de départ suivent (`reprise`).
    */
-  function toutLeDevis(apresRelecture = false) {
-    if (!offreToutLeDevis(etat) || etat.etat === "aucune") return;
-    const { consigne, jobId: reprise } = etat;
+  function toutLeDevis(apresRelecture = false, texteDeLaRelance?: string) {
+    // Pendant la relance qui suit une version dépassée, l'offre n'est pas recontrôlée : le geste est déjà fait, et la page
+    // relue peut montrer la proposition comme « le devis a changé » (offreToutLeDevis devient faux). Rien ne se perd sans le dire.
+    if (etat.etat === "aucune") return apresRelecture ? setErreur("La demande n'a pas pu repartir : redonnez-la.") : undefined;
+    if (!apresRelecture && !offreToutLeDevis(etat)) return;
+    const consigne = texteDeLaRelance ?? etat.consigne;
+    const reprise = etat.jobId;
     const depart = etat.depart ?? null;
     setErreur(null);
     d.apresEnregistrement(
@@ -394,7 +400,7 @@ export function useConsigne(d: DependancesConsigne) {
     setRelance(null);
     if (suite === "abandonner") return setErreur(DEVIS_PAS_RELU);
     if (relance.geste === "refaire") refaire(true);
-    else if (relance.geste === "toutLeDevis") toutLeDevis(true);
+    else if (relance.geste === "toutLeDevis") toutLeDevis(true, relance.texte);
     else if (relance.geste === "repondre") repondreLe(relance.texte, true);
     else lancerAvec(relance.texte, porteeSaisie, null, () => setTexte(""), true);
     // Les gestes sont ceux de ce rendu (l'état relu) ; l'effet ne repart que pour une autre relance ou une autre version.

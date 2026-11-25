@@ -171,9 +171,9 @@ export type Proposition = {
   consigne: string;
   portee: Portee;
   /**
-   * Portée « un poste » (ou « ajout », tâches d'avant) : une partie de la demande va au-delà, posé par le code (un changement
-   * écarté parce qu'il sortait de la portée) ou par l'IA (depasse_la_portee). L'écran offre « Le faire sur tout le devis ».
-   * Absent (tâches d'avant) : non.
+   * Portée « un poste » : une partie de la demande va au-delà, posé par le code (un changement écarté parce qu'il sortait de
+   * la portée) ou par l'IA (depasse_la_portee). L'écran offre « Le faire sur tout le devis ». Toujours posé (vrai ou faux)
+   * depuis le 25.11.2026 ; absent : une tâche d'avant (estUneTacheDAvant).
    */
   depasseLaPortee?: boolean;
   /** La version et l'empreinte des postes du devis lus pour la proposition : « Appliquer » ne vaut que pour eux. */
@@ -378,45 +378,72 @@ type Brut = Record<string, unknown>;
 
 const texte = (v: unknown, max: number) => (typeof v === "string" ? nettoyerTexteIA(v, max) : "");
 
-/** « portée », « portee », « portées » (jamais « porte »). */
-const PORTEE = /\bport[ée]es?\b/gi;
-/** Devant « portée », un adjectif de chantier : « grande portée », « faible portée » (la portée d'une poutre). */
-const ADJECTIF_DE_PORTEE = /\b(grandes?|petites?|faibles?|longues?|courtes?|fortes?|moyennes?)\s+$/i;
+// ——— Le filet des mots (motsDuPatron) ———
+//
+// La consigne système demande à l'IA les mots du patron ; le code ne garde qu'un filet de remplacements sûrs. « portée » est un
+// mot de tous les jours en charpente (la portée d'une poutre) : une phrase n'est jamais retirée d'une réponse neuve. Le retrait
+// ne vaut que pour l'affichage des tâches d'avant ce lot (`ancienne`), et seulement sur des tournures précises du logiciel.
 
-/**
- * Une phrase parle-t-elle de la « portée » au sens du logiciel (« la portée choisie ne permet que des ajouts ») ? Non quand le
- * mot a son sens de chantier : un chiffre le suit dans les 30 caractères (« portée de 6 m », « portée 4.50 m ») ou un adjectif
- * le précède (« grande portée »).
- */
-export function parleDeLaPortee(phrase: string): boolean {
-  for (const m of phrase.matchAll(PORTEE)) {
-    const i = m.index ?? 0;
-    const apres = phrase.slice(i + m[0].length, i + m[0].length + 30);
-    if (/\d/.test(apres) || ADJECTIF_DE_PORTEE.test(phrase.slice(0, i))) continue;
-    return true;
-  }
-  return false;
+/** Ce qui peut suivre « la consigne » quand elle désigne la demande du patron (« la consigne vise… », « votre consigne, »). */
+const SUITE_DE_LA_DEMANDE =
+  String.raw`(?=\s*$|\s*[.,;:!?…)]|\s+(?:vise|visait|porte|portait|est|était|ne|n['’]|dit|veut|voulait|parle|avec|pour|sur|a|avait|et|ou|qui|que|qu['’]|précédente)(?![\p{L}]))`;
+/** « la (votre, cette) consigne demande » : « vous demandez » (jamais « la demande demande »). */
+const CONSIGNE_DEMANDE = /(^|[^\p{L}])(la|votre|cette) consigne demande(?![\p{L}])/giu;
+/** « la (votre, cette) consigne », quand elle désigne la demande ; jamais « consigne de sécurité », « consigne bennes ». */
+const LA_CONSIGNE = new RegExp(String.raw`(^|[^\p{L}])(la|votre|cette) consigne${SUITE_DE_LA_DEMANDE}`, "giu");
+
+/** Tâches d'avant : les tournures du logiciel réécrites d'abord en mots simples (l'écran offre aujourd'hui ces gestes). */
+const REECRITURES_ANCIENNES: [RegExp, string][] = [
+  [/la portée choisie ne permet(?:tait)? que (?:d['’]ajouter des postes|des ajouts|les ajouts)/giu, "cette demande était limitée aux ajouts"],
+  [/relancez la consigne avec la portée « ?tout le devis ?»/giu, "touchez « Changer la demande » : elle partira sur tout le devis"],
+];
+/** Tâches d'avant : une phrase qui garde une de ces tournures du logiciel est retirée (jamais au point de tout vider). */
+const TOURNURES_DU_LOGICIEL = /portée choisie|la portée\s*«|avec la portée|hors (?:de (?:la )?)?portée|portée de la (?:consigne|demande)|relancez la consigne|sort(?:ent)? de la portée/iu;
+
+/** Applique `f` au texte hors des guillemets « … » : une désignation citée n'est jamais touchée. */
+function horsDesGuillemets(t: string, f: (x: string) => string): string {
+  return t
+    .split(/(«[^»]*»)/u)
+    .map((morceau, i) => (i % 2 === 1 ? morceau : f(morceau)))
+    .join("");
+}
+
+const avecLaCasse = (modele: string, texte: string) => (modele.charAt(0) === modele.charAt(0).toUpperCase() ? texte.charAt(0).toUpperCase() + texte.slice(1) : texte);
+
+/** Les seuls remplacements de mots, hors des guillemets : « la consigne demande » → « vous demandez », « la consigne » → « la demande ». */
+function remplacerLesMots(t: string): string {
+  return horsDesGuillemets(t, (x) =>
+    x
+      .replace(CONSIGNE_DEMANDE, (_m, avant: string, det: string) => `${avant}${avecLaCasse(det, "vous demandez")}`)
+      .replace(LA_CONSIGNE, (_m, avant: string, det: string) => `${avant}${det} demande`),
+  );
 }
 
 /**
- * Le filet sur les mots du fonctionnement, pour tout texte de l'IA lu par le patron (résumé, question, choix, « ce qui n'a pas
- * été fait », raisons). La règle exacte : le texte est coupé en phrases (après « . », « ! », « ? » ou « … ») ; chaque phrase
- * qui parle de la « portée » au sens du logiciel (parleDeLaPortee) est retirée ; puis « la (votre, cette) consigne demande »
- * devient « vous demandez », et tout autre « consigne » devient « demande » (« consignes » : « demandes », la majuscule
- * gardée ; « consigné », « consigner » ne changent pas). `garderSiVide` (la
- * question) : si toutes les phrases étaient retirées, le texte reste entier, seul « consigne » remplacé (une question ne
- * disparaît jamais).
+ * Le filet des mots, pour les textes que l'IA adresse au patron (résumé, question, choix, « ce que l'IA n'a pas fait » venu de
+ * l'IA ; jamais une raison de changement, une désignation, un message écrit par le code, ni un texte entre guillemets « … »).
+ * La règle exacte :
+ * - réponse neuve : aucun retrait ; seulement « la (votre, cette) consigne demande » → « vous demandez », et « la (votre,
+ *   cette) consigne » → « … demande » quand la suite montre qu'elle désigne la demande (fin de phrase, ponctuation, ou un mot
+ *   comme « vise », « porte », « est », « avec », « pour ») ; dans le doute (« consigne de sécurité », « consigne bennes »),
+ *   rien ne change ;
+ * - `ancienne` (tâche d'avant ce lot) : d'abord deux réécritures (« la portée choisie ne permet que d'ajouter des postes » →
+ *   « cette demande était limitée aux ajouts » ; « relancez la consigne avec la portée « tout le devis » » → « touchez
+ *   « Changer la demande » : elle partira sur tout le devis »), puis le retrait des phrases qui gardent une tournure du
+ *   logiciel (TOURNURES_DU_LOGICIEL), puis les remplacements. Jamais un résultat vide : si tout partirait, le texte reste,
+ *   avec les seuls remplacements.
  */
-export function motsDuPatron(t: string, { garderSiVide = false }: { garderSiVide?: boolean } = {}): string {
+export function motsDuPatron(t: string, { ancienne = false }: { ancienne?: boolean } = {}): string {
   if (!t) return t;
-  const remplacer = (x: string) =>
-    x
-      // « La consigne demande de… » : « Vous demandez de… » (jamais « la demande demande »).
-      .replace(/\b(la|votre|cette) consigne demande\b/gi, (m: string) => (m.charAt(0) === m.charAt(0).toUpperCase() ? "Vous demandez" : "vous demandez"))
-      .replace(/\b(c)onsigne(s?)\b/gi, (_, c: string, s: string) => `${c === "C" ? "D" : "d"}emande${s}`);
-  const gardees = t.split(/(?<=[.!?…])\s+/).filter((p) => !parleDeLaPortee(p));
-  const reste = gardees.join(" ").trim();
-  return remplacer(reste || !garderSiVide ? reste : t);
+  if (!ancienne) return remplacerLesMots(t);
+  let x = t;
+  for (const [motif, par] of REECRITURES_ANCIENNES) x = x.replace(motif, (m: string) => avecLaCasse(m, par));
+  const reste = x
+    .split(/(?<=[.!?…])\s+/)
+    .filter((p) => !TOURNURES_DU_LOGICIEL.test(p))
+    .join(" ")
+    .trim();
+  return remplacerLesMots(reste || x);
 }
 
 /** L'article d'un identifiant « P12 » de la liste envoyée ; null pour « aucun » ; undefined pour "" ; « inconnu » sinon. */
@@ -458,7 +485,7 @@ export function lireLesChoix(v: unknown): string[] {
   const vus = new Set<string>();
   const out: string[] = [];
   for (const brut of v) {
-    // Un choix qui parle de la portée du logiciel est écarté (motsDuPatron rend alors "") ; « consigne » y devient « demande ».
+    // Le filet des mots (motsDuPatron) : « la consigne » y devient « la demande » ; rien n'est retiré.
     const t = motsDuPatron(texte(brut, 200)).replace(/[.;,:]+$/, "");
     const cle = pourComparer(t);
     if (!t || !cle || t.length > CHOIX_LONGUEUR_MAX || MONTANT.test(t) || IDENTIFIANT.test(t) || /^autre\b/.test(cle) || vus.has(cle)) continue;
@@ -510,9 +537,10 @@ export function lireLaReponse(brut: unknown, positions: readonly QuotePosition[]
   const r = brut as Brut;
   if (!Array.isArray(r.changements) || typeof r.resume !== "string") return { error: REPONSE_ILLISIBLE };
   if (r.changements.length > MAX_CHANGEMENTS) return { error: TROP_DE_CHANGEMENTS };
-  // Ce que lit le patron passe par le filet des mots (motsDuPatron) : jamais « consigne » ni « portée » à l'écran.
+  // Les textes que l'IA adresse au patron passent par le filet des mots (motsDuPatron : des remplacements sûrs, aucun retrait).
+  // Les raisons des changements n'y passent pas (une raison vidée ferait écarter un bon poste lié), ni les messages du code.
   const resume = motsDuPatron(texte(r.resume, 600));
-  const question = motsDuPatron(texte(r.question, 300), { garderSiVide: true }) || null;
+  const question = motsDuPatron(texte(r.question, 300)) || null;
   const nonFait = (Array.isArray(r.non_fait) ? r.non_fait : []).map((t) => motsDuPatron(texte(t, 200))).filter(Boolean).slice(0, 10);
   if (question) return { resume, question, choix: lireLesChoix(r.choix), nonFait, changements: [] };
   // Une partie de la demande va au-delà de la portée (un poste, ou ajout seulement) : dit par l'IA, ou constaté ici quand un
@@ -536,7 +564,7 @@ export function lireLaReponse(brut: unknown, positions: readonly QuotePosition[]
     const x = c as Brut;
     const action = x.action;
     const poste = typeof x.poste === "number" && Number.isInteger(x.poste) ? x.poste : NaN;
-    const raison = motsDuPatron(texte(x.raison, 300));
+    const raison = texte(x.raison, 300);
     const vientDe = x.quantite_vient_de === "consigne" || x.quantite_vient_de === "postes" ? x.quantite_vient_de : null;
     if (action !== "retirer" && action !== "modifier" && action !== "ajouter") {
       ecarter("Un changement illisible a été écarté.");
@@ -719,7 +747,8 @@ export function lireLaReponse(brut: unknown, positions: readonly QuotePosition[]
   const gardes = changements.filter((c) => c.sorte !== "modifie" || Object.keys(c).some((k) => !["sorte", "rang", "raison", "lie"].includes(k)));
   // Portée « un poste » : le poste visé d'abord, puis ses postes liés dans l'ordre du devis (l'écran les montre ainsi).
   if (portee.sorte === "poste") gardes.sort((a, b) => Number(a.sorte === "modifie" && a.lie === true) - Number(b.sorte === "modifie" && b.lie === true));
-  const depasseLaPortee = portee.sorte !== "devis" && (horsPorteeEcarte || r.depasse_la_portee === true);
+  // Seulement pour un poste : la portée « ajout » n'est plus envoyée (une tâche d'avant n'offre pas « Le faire sur tout le devis »).
+  const depasseLaPortee = portee.sorte === "poste" && (horsPorteeEcarte || r.depasse_la_portee === true);
   return { resume, question: null, choix: [], nonFait: [...nonFait, ...ecartes], changements: gardes, depasseLaPortee };
 }
 
@@ -811,7 +840,7 @@ function totauxDe(positions: readonly QuotePosition[], remise: Remise): Totaux {
 /** Ce que devient une consigne une fois la réponse contrôlée : une proposition, une question, ou rien à changer. */
 export type IssueDeLaConsigne =
   | { etat: "prete"; proposition: Proposition }
-  | { etat: "question"; question: string; choix: string[]; resume: string; nonFait: string[] }
+  | { etat: "question"; question: string; choix: string[]; resume: string; nonFait: string[]; depasseLaPortee?: boolean }
   /** `depasseLaPortee` : comme Proposition.depasseLaPortee (rien de fait pour ce poste, la demande allait au-delà). */
   | { etat: "sans_effet"; resume: string; nonFait: string[]; depasseLaPortee?: boolean };
 
@@ -841,8 +870,10 @@ export function calculerLaProposition(
   base: { positions: readonly QuotePosition[]; version: number; empreinte: string; consigne: string; portee?: Portee; remise?: Remise },
   lue: ReponseLue,
 ): IssueDeLaConsigne {
-  if (lue.question) return { etat: "question", question: lue.question, choix: lue.choix ?? [], resume: lue.resume, nonFait: lue.nonFait };
+  // `depasseLaPortee` toujours posé (vrai ou faux) : il dit aussi qu'une tâche est écrite avec le filet des mots d'aujourd'hui
+  // (consigne-serveur.ts, filetDeLEtat ne nettoie que les tâches d'avant).
   const depasseLaPortee = lue.depasseLaPortee === true;
+  if (lue.question) return { etat: "question", question: lue.question, choix: lue.choix ?? [], resume: lue.resume, nonFait: lue.nonFait, depasseLaPortee: false };
   if (lue.changements.length === 0) return { etat: "sans_effet", resume: lue.resume, nonFait: lue.nonFait, depasseLaPortee };
   const remise = base.remise ?? SANS_REMISE;
   return {

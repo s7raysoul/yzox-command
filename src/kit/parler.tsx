@@ -40,7 +40,8 @@ export const ERREURS_DICTEE: Record<string, string> = {
   "not-allowed": "Micro refusé : autorisez le micro pour ce site dans les réglages du navigateur.",
   "service-not-allowed": "Dictée refusée par le navigateur : autorisez le micro pour ce site.",
   "audio-capture": "Aucun micro détecté : branchez-en un ou utilisez le micro du clavier.",
-  network: "La dictée de ce navigateur ne répond pas. Écrivez votre demande, ou dictez avec le micro de votre clavier.",
+  // Les mêmes mots sous une demande et sous la réponse à une question.
+  network: "La dictée de ce navigateur ne répond pas. Écrivez, ou dictez avec le micro de votre clavier.",
 };
 
 /** La phrase d'un refus du navigateur. */

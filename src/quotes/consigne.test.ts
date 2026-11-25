@@ -116,10 +116,10 @@ test("consigne ambiguë : une question, et aucun changement même si l'IA en a m
   const lue = lireLaReponse(reponse([changement({ article: "P4" })], { question: "Voulez-vous aussi les naissances en zinc ?" }), DEVIS, BIBLIOTHEQUE) as ReponseLue;
   assert.deepEqual(lue.changements, []);
   const issue = calculerLaProposition(base, lue);
-  assert.deepEqual(issue, { etat: "question", question: "Voulez-vous aussi les naissances en zinc ?", choix: [], resume: "Résumé.", nonFait: [] });
+  assert.deepEqual(issue, { etat: "question", question: "Voulez-vous aussi les naissances en zinc ?", choix: [], resume: "Résumé.", nonFait: [], depasseLaPortee: false });
   // Avec des réponses à toucher : gardées avec la question.
   const avecChoix = lireLaReponse(reponse([], { question: "Quel zinc voulez-vous ?", choix: ["Zinc-titane naturel", "Zinc prépatiné gris"] }), DEVIS, BIBLIOTHEQUE) as ReponseLue;
-  assert.deepEqual(calculerLaProposition(base, avecChoix), { etat: "question", question: "Quel zinc voulez-vous ?", choix: ["Zinc-titane naturel", "Zinc prépatiné gris"], resume: "Résumé.", nonFait: [] });
+  assert.deepEqual(calculerLaProposition(base, avecChoix), { etat: "question", question: "Quel zinc voulez-vous ?", choix: ["Zinc-titane naturel", "Zinc prépatiné gris"], resume: "Résumé.", nonFait: [], depasseLaPortee: false });
   // Sans question, les choix ne servent à rien : jamais gardés.
   assert.deepEqual((lireLaReponse(reponse([], { choix: ["Oui", "Non"] }), DEVIS, BIBLIOTHEQUE) as ReponseLue).choix, []);
 });

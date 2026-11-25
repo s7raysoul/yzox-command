@@ -155,6 +155,8 @@ test("« Le faire sur tout le devis » : seulement quand le serveur dit que la d
   assert.equal(offreToutLeDevis(sansEffet(POSTE, false)), false);
   assert.equal(offreToutLeDevis(sansEffet(POSTE)), false);
   assert.equal(offreToutLeDevis(sansEffet(DEVIS, true)), false);
+  // Une tâche d'avant « ajout seulement » : jamais « au-delà de ce poste » (il n'y a pas de poste).
+  assert.equal(offreToutLeDevis(sansEffet({ sorte: "ajout" }, true)), false);
   // Une proposition (le poste visé) dont un ajout a été écarté par le code : offert, tant qu'elle vaut.
   const partielle = proposition([MODIF, AJOUT], POSTE);
   assert.equal(partielle.depasseLaPortee, true);
@@ -171,6 +173,9 @@ test("« Le faire sur tout le devis » : seulement quand le serveur dit que la d
   // La relecture partielle : le bouton sous « Ce que l'IA n'a pas fait ».
   const relecture = texte(rendre(consigne(prete)));
   assert.match(relecture, /Ce que l'IA n'a pas fait .*La demande portait sur le poste 1 : un ajout ou un retrait de poste a été écarté\..*Le faire sur tout le devis/);
+  // Le geste remplace la proposition prête : la phrase le dit ; après « rien à changer », rien n'est remplacé.
+  assert.match(relecture, /vous verrez d'abord les changements\. Cette proposition sera remplacée\. Le faire sur tout le devis/);
+  assert.doesNotMatch(rienHtml, /sera remplacée/);
   assert.doesNotMatch(texte(rendre(consigne({ ...prete, proposition: proposition([MODIF], POSTE) }))), /Le faire sur tout le devis/);
 });
 

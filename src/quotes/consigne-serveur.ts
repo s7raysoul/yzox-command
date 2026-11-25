@@ -165,36 +165,35 @@ export function etatDeLaConsigne(t: Tache, devis: { version: number; positions: 
   // « Fermer » sur un échec ou « rien à changer » : vu, sur cet appareil comme sur les autres. Une proposition arrivée entre
   // temps (une tâche qu'on croyait interrompue) reste montrée.
   if (charge?.ecarteeLe && (etat.etat === "echec" || etat.etat === "sans_effet")) return { etat: "annulee", ...d };
-  return filetDeLEtat(etat);
+  return r && estUneTacheDAvant(r, portee) ? filetDeLEtat(etat) : etat;
 }
 
 /**
- * Les textes de l'IA tels que le patron les lit, passés au filet des mots (motsDuPatron) : aussi ceux des tâches d'avant,
- * écrits avant le filet (« La portée choisie ne permet que d'ajouter des postes… »). Pour l'écran seulement : « Appliquer »
- * rejoue la proposition gardée dans la tâche (resultatDe), jamais celle-ci.
+ * Une tâche écrite avant le filet des mots d'aujourd'hui (25.11.2026) : de portée « ajout », ou sans le champ
+ * `depasseLaPortee` que pose maintenant chaque réponse lue (calculerLaProposition).
+ */
+export function estUneTacheDAvant(r: Pick<ResultatConsigne, "depasseLaPortee" | "proposition">, portee: Portee): boolean {
+  if (portee.sorte === "ajout") return true;
+  return typeof r.depasseLaPortee !== "boolean" && typeof r.proposition?.depasseLaPortee !== "boolean";
+}
+
+/**
+ * Les textes de l'IA d'une tâche d'avant, tels que le patron les lit : passés au filet des mots des tâches d'avant
+ * (motsDuPatron, `ancienne`), sur le résumé, la question, ses choix et « ce que l'IA n'a pas fait » (les messages du code y
+ * citent les désignations entre guillemets, jamais touchées) ; jamais les raisons des changements ni les désignations. Pour
+ * l'écran seulement : « Appliquer » rejoue la proposition gardée dans la tâche (resultatDe), jamais celle-ci.
  */
 export function filetDeLEtat(etat: EtatConsigne): EtatConsigne {
-  const liste = (l: string[]) => l.map((t) => motsDuPatron(t)).filter(Boolean);
-  const proposition = (p: Proposition): Proposition => ({
-    ...p,
-    resume: motsDuPatron(p.resume ?? ""),
-    nonFait: liste(p.nonFait ?? []),
-    changements: (p.changements ?? []).map((c) => ({ ...c, raison: motsDuPatron(c.raison ?? "") })),
-  });
+  const mots = (t: string) => motsDuPatron(t, { ancienne: true });
+  const liste = (l: string[]) => l.map(mots).filter(Boolean);
   switch (etat.etat) {
     case "question":
-      return {
-        ...etat,
-        question: motsDuPatron(etat.question, { garderSiVide: true }),
-        choix: etat.choix.map((t) => motsDuPatron(t)).filter(Boolean),
-        resume: motsDuPatron(etat.resume),
-        nonFait: liste(etat.nonFait),
-      };
+      return { ...etat, question: mots(etat.question), choix: etat.choix.map(mots).filter(Boolean), resume: mots(etat.resume), nonFait: liste(etat.nonFait) };
     case "sans_effet":
-      return { ...etat, resume: motsDuPatron(etat.resume), nonFait: liste(etat.nonFait) };
+      return { ...etat, resume: mots(etat.resume), nonFait: liste(etat.nonFait) };
     case "prete":
     case "appliquee":
-      return { ...etat, proposition: proposition(etat.proposition) };
+      return { ...etat, proposition: { ...etat.proposition, resume: mots(etat.proposition.resume ?? ""), nonFait: liste(etat.proposition.nonFait ?? []) } };
     default:
       return etat;
   }
@@ -301,8 +300,10 @@ export async function demanderUneProposition(
     if (!tache || tache.id !== input.suiteDe || avant?.etat !== "question") return { error: QUESTION_INTROUVABLE };
     suite = { consigne: avant.consigne, question: avant.question };
     depart = avant.depart ?? avant.consigne;
-    // La réponse à une question garde la portée de la consigne qui l'a posée.
+    // La réponse à une question garde la portée de la consigne qui l'a posée ; une question d'une tâche d'avant « ajout
+    // seulement » : la réponse part sur tout le devis (avec l'intention « ajout », plus bas), sans l'ancienne limite.
     portee = chargeDe(tache)?.portee ?? portee;
+    if (portee.sorte === "ajout") portee = TOUT_LE_DEVIS;
     // Une question sur un poste : la réponse ne part que sur ce poste-là, toujours au même rang avec le même texte (un poste
     // retiré ou ajouté plus haut décale les rangs ; sans le texte d'alors, rien ne le prouve).
     if (portee.sorte === "poste") {
@@ -314,7 +315,9 @@ export async function demanderUneProposition(
   const posteVise = portee.sorte === "poste" ? positions[portee.rang]?.designation : undefined;
   // L'entrée « Ajouter avec l'IA » (une indication pour l'IA), seulement sur tout le devis ; une réponse à une question garde
   // celle de la demande qui l'a posée.
-  const intention = portee.sorte === "devis" ? (input.suiteDe && tache ? lireLIntention(chargeDe(tache)?.intention) : lireLIntention(input.intention)) : null;
+  const depuis = input.suiteDe && tache ? chargeDe(tache) : null;
+  const intention =
+    portee.sorte === "devis" ? (depuis ? (depuis.portee?.sorte === "ajout" ? "ajout" : lireLIntention(depuis.intention)) : lireLIntention(input.intention)) : null;
   // L'identifiant de la tâche est choisi ici : si le lancement échoue, la tâche (jamais commencée) se retrouve et se retire.
   const id = crypto.randomUUID();
   try {

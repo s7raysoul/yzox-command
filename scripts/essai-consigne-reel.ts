@@ -7,7 +7,8 @@
 // Ce qui est lu : la bibliothèque de prix d'une entreprise de la BASE LOCALE (lecture seule, jamais écrite). Ce qui est écrit :
 // seulement le REGISTRE (un fichier hors du dépôt : appels faits, jetons, coût cumulé). Aucun devis, aucune tâche, rien en
 // ligne. Premier lot : 8 appels, 0,63 $. Finitions (les choix d'une question, la question d'une demande dite à l'oral) : 3
-// appels, 0,23 $. Entrées (scénarios 8 et 9) : au plus 2 appels et 0,35 $ de plus. Avant chaque appel, son pire coût (jetons
+// appels, 0,23 $. Entrées (scénarios 8 et 9) : 2 appels, 0,17 $. Vérification de la règle « tout, partout » : 1 appel et
+// 0,25 $ au plus. Avant chaque appel, son pire coût (jetons
 // d'entrée comptés gratuitement, tous au prix de l'écriture du cache, plus le plafond de sortie entier) doit tenir dans ce qui
 // reste : le plafond de sortie baisse pour cela (jamais sous 2 000 jetons), sinon rien ne part.
 
@@ -25,14 +26,17 @@ const REGISTRE = process.env.REGISTRE ?? "";
 if (process.env.ESSAI_REEL !== "1" || !REGISTRE) throw new Error("Essai payant : ESSAI_REEL=1 et REGISTRE=<fichier> obligatoires.");
 if (!/^http:\/\/(127\.0\.0\.1|localhost):/.test(URL)) throw new Error("Base locale seulement.");
 
-/** 8 appels au premier lot, 3 de plus pour les finitions, 2 de plus pour les entrées (scénarios 8 et 9, 25.11.2026). */
-const MAX_APPELS = 13;
+/**
+ * 8 appels au premier lot, 3 de plus pour les finitions, 2 pour les entrées (scénarios 8 et 9), 1 pour vérifier la règle
+ * « tout, partout » (le scénario 8 rejoué, 25.11.2026).
+ */
+const MAX_APPELS = 14;
 
 /**
- * Ce que le registre avait dépensé après les finitions (11 appels), plus les 0,35 $ accordés à la vérification des entrées :
- * jamais dépassé (1,207 $ en tout, sous les 2 $ de l'accord).
+ * Ce que le registre avait dépensé après les entrées (13 appels), plus les 0,25 $ accordés au dernier appel : jamais dépassé
+ * (1,276 $ en tout, sous les 2 $ de l'accord).
  */
-const PLAFOND_USD = 0.857192 + 0.35;
+const PLAFOND_USD = 1.0257384 + 0.25;
 /** Plafond de jetons écrits par un essai (réflexion comprise) : borne d'avance le coût d'un appel. */
 const SORTIE_MAX = 5_000;
 /** Sous ce plafond de sortie, l'appel ne part pas : la réponse serait coupée (max_tokens) et l'argent perdu. */
@@ -183,16 +187,16 @@ async function main() {
   const lue = lireLaReponse(reponse.brut, positions, articles, s.portee);
   // Ce que le filet des mots (motsDuPatron) a changé ou retiré dans les textes de l'IA : avant / après.
   const b = (reponse.brut ?? {}) as { resume?: unknown; question?: unknown; choix?: unknown; non_fait?: unknown; changements?: { raison?: unknown }[]; depasse_la_portee?: unknown };
-  const textes: [string, unknown, boolean?][] = [
+  const textes: [string, unknown][] = [
     ["resume", b.resume],
-    ["question", b.question, true],
+    ["question", b.question],
     ...(Array.isArray(b.choix) ? b.choix.map((t, i): [string, unknown] => [`choix ${i + 1}`, t]) : []),
     ...(Array.isArray(b.non_fait) ? b.non_fait.map((t, i): [string, unknown] => [`non_fait ${i + 1}`, t]) : []),
     ...(Array.isArray(b.changements) ? b.changements.map((c, i): [string, unknown] => [`raison ${i + 1}`, c?.raison]) : []),
   ];
   const filet = textes
-    .filter((x): x is [string, string, boolean?] => typeof x[1] === "string" && x[1] !== "")
-    .map(([champ, avant, garder]) => ({ champ, avant, apres: motsDuPatron(avant.replace(/\s+/g, " ").trim(), { garderSiVide: garder === true }) }))
+    .filter((x): x is [string, string] => typeof x[1] === "string" && x[1] !== "")
+    .map(([champ, avant]) => ({ champ, avant, apres: motsDuPatron(avant.replace(/\s+/g, " ").trim()) }))
     .filter((x) => x.avant.replace(/\s+/g, " ").trim() !== x.apres);
   // Les mots qui ne devraient jamais être lus par le patron, cherchés dans les textes bruts de l'IA.
   const motsInterdits = textes.flatMap(([champ, t]) => (typeof t === "string" && /consigne|port[ée]e|\bP\d+\b|\bCFC\b/i.test(t) ? [{ champ, texte: t }] : []));

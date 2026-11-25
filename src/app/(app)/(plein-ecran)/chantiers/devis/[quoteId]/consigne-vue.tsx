@@ -30,6 +30,7 @@ import {
   phraseDeLApplication,
   phraseDeLEchec,
   phraseDOption,
+  phraseDuDepassement,
   prixADonner,
   prixEncoreADonner,
   prixObligatoire,
@@ -328,7 +329,7 @@ function ToutLeDevis({ c }: { c: Consigne }) {
   if (!c.offreToutLeDevis) return null;
   return (
     <div className="flex flex-col gap-2 rounded-tuile bg-carte-2 px-4 py-3">
-      <p className="text-courant font-semibold">{DEPASSE_LE_POSTE}</p>
+      <p className="text-courant font-semibold">{phraseDuDepassement(c.etat)}</p>
       <Bouton large variante="secondaire" enCours={c.enCours} onClick={c.toutLeDevis}>
         Le faire sur tout le devis
       </Bouton>

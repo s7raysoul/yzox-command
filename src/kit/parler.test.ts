@@ -24,7 +24,8 @@ function stockage(): Storage & { donnees: Map<string, string> } {
 }
 
 test("l'erreur « network » : la dictée du navigateur ne répond pas, jamais « sans connexion internet »", () => {
-  assert.equal(ERREURS_DICTEE.network, "La dictée de ce navigateur ne répond pas. Écrivez votre demande, ou dictez avec le micro de votre clavier.");
+  // Les mêmes mots sous une demande et sous la réponse à une question (jamais « votre demande » sous une réponse).
+  assert.equal(ERREURS_DICTEE.network, "La dictée de ce navigateur ne répond pas. Écrivez, ou dictez avec le micro de votre clavier.");
   assert.equal(phraseDeLErreur("network"), ERREURS_DICTEE.network);
   assert.doesNotMatch(phraseDeLErreur("network"), /connexion|internet/i);
   assert.equal(phraseDeLErreur("not-allowed"), ERREURS_DICTEE["not-allowed"]);
