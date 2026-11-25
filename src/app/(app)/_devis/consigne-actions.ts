@@ -15,7 +15,7 @@ import {
   type ChoixAAppliquer,
   type EtatConsigne,
 } from "@/quotes/consigne-serveur";
-import type { Portee } from "@/quotes/consigne";
+import type { Intention, Portee } from "@/quotes/consigne";
 import { doublureActive } from "@/quotes/consigne-doublure";
 import { lienDuDevis } from "@/quotes/lien-du-devis";
 import { DEVIS_CHANGE } from "@/quotes/postes";
@@ -26,7 +26,7 @@ import { DEVIS_CHANGE } from "@/quotes/postes";
 // de fond (l'IA peut écrire plusieurs milliers de jetons, plus que les 26 secondes d'une action chez l'hébergeur) : l'écran
 // relit lireLaConsigne jusqu'à ce qu'elle ne soit plus « en_cours ».
 
-export type { ChoixAAppliquer, EtatConsigne, Portee };
+export type { ChoixAAppliquer, EtatConsigne, Intention, Portee };
 
 /**
  * Comme ResultatDevis (actions.ts) ; `version` : celle écrite par « Appliquer » ou « Revenir en arrière » ; `versionDepassee` :
@@ -43,13 +43,15 @@ function rafraichir(quoteId: string) {
 /**
  * « Donner la consigne » : `version` est celle que l'écran a lue ; `consigne`, le texte tapé ou dicté (2 000 caractères au
  * plus) ; `portee`, ce que la consigne peut changer (absente : tout le devis ; { sorte: "poste", rang } : seulement ce poste,
- * rang 0 pour le premier ; { sorte: "ajout" } : seulement des postes ajoutés, depuis « Ajouter un poste ») ; `suiteDe`, la
+ * rang 0 pour le premier ; { sorte: "ajout" } : seulement des postes ajoutés, que l'écran n'envoie plus depuis le 25.11.2026) ;
+ * `intention`, « ajout » depuis « Ajouter avec l'IA » (tout le devis, dit à l'IA comme simple indication) ; `suiteDe`, la
  * tâche dont l'IA a posé une question, quand la consigne y répond (elle garde la portée de la question) ; `reprise`, la tâche
- * refaite par « Refaire avec la même demande » ou « Réessayer ». Rend `jobId` ; rien n'est écrit dans le devis.
+ * refaite par « Refaire avec la même demande », « Réessayer » ou « Le faire sur tout le devis ». Rend `jobId` ; rien n'est
+ * écrit dans le devis.
  */
 export async function donnerUneConsigne(
   quoteId: string,
-  input: { version: number; consigne: string; portee?: Portee | null; suiteDe?: string | null; reprise?: string | null },
+  input: { version: number; consigne: string; portee?: Portee | null; suiteDe?: string | null; reprise?: string | null; intention?: Intention | null },
 ): Promise<ResultatConsigne> {
   const { supabase, user } = await requireUser();
   // La doublure à réponses enregistrées (développement seulement, consigne-doublure.ts) se passe de la clé.

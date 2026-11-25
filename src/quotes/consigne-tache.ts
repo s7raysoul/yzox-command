@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { loadPriceItems } from "@/estimates/library";
 import type { Database } from "@/lib/database.types";
-import { articlesDeLaConsigne, calculerLaProposition, lireLaReponse, TOUT_LE_DEVIS, type Portee, type Proposition, type Selection, type SuiteDeConsigne } from "./consigne";
+import { articlesDeLaConsigne, calculerLaProposition, lireLaReponse, TOUT_LE_DEVIS, type Intention, type Portee, type Proposition, type Selection, type SuiteDeConsigne } from "./consigne";
 import type { demanderALIA, ReponseDeLIA } from "./consigne-ia";
 import { demandeDeLaConsigne } from "./consigne-doublure";
 import { empreinteDesPostes } from "./empreinte";
@@ -27,6 +27,8 @@ export type ChargeConsigne = {
   depart?: string;
   /** Ce que la consigne peut changer ; absente (tâches d'avant) : tout le devis. */
   portee?: Portee;
+  /** L'entrée d'où vient le patron (« Ajouter avec l'IA ») : une indication pour l'IA, jamais une limite. Absente : aucune. */
+  intention?: Intention;
   /** Portée « un poste » : sa désignation au moment de la consigne (« Réessayer » vérifie que le poste n'a pas bougé). */
   posteVise?: string;
   /** « Annuler » pendant la préparation : la proposition, quand elle arrivera, ne sera jamais montrée. */
@@ -48,6 +50,8 @@ export type ResultatConsigne = {
   choix?: string[];
   resume?: string;
   nonFait?: string[];
+  /** « Rien à changer » sur un poste : la demande allait au-delà (l'écran offre « Le faire sur tout le devis »). */
+  depasseLaPortee?: boolean;
   model?: string;
   usage?: ReponseDeLIA["usage"];
   /** « Appliquer » : quand, la version écrite, l'empreinte des postes écrits, et les postes d'avant (pour revenir en arrière). */
@@ -122,6 +126,7 @@ export async function runConsigne(
     consigne: consigne.texte,
     suite: consigne.suite ?? null,
     portee,
+    intention: consigne.intention === "ajout" ? "ajout" : null,
     deadline: maintenant() + DELAI_CONSIGNE_MS,
   });
   const lue = lireLaReponse(reponse.brut, positions, articles, portee);

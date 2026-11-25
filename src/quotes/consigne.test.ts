@@ -152,13 +152,14 @@ test("la consigne système : l'interprétation la plus probable dans la question
   assert.match(REGLES_CONSIGNE, /choix : avec une question, 2 à 4 réponses courtes/);
   assert.match(REGLES_CONSIGNE, /Jamais de prix ni de montant/);
   assert.match(REGLES_CONSIGNE, /pas de sigle ni de code repris des désignations \(« Q4 »/);
-  assert.deepEqual(SCHEMA_CONSIGNE.required, ["resume", "question", "choix", "non_fait", "changements"]);
+  assert.deepEqual(SCHEMA_CONSIGNE.required, ["resume", "question", "choix", "non_fait", "changements", "depasse_la_portee"]);
+  assert.deepEqual(SCHEMA_CONSIGNE.properties.depasse_la_portee, { type: "boolean" });
   assert.deepEqual(SCHEMA_CONSIGNE.properties.choix, { type: "array", items: { type: "string" } });
 });
 
 test("consigne sans effet : aucun changement, ou des changements qui ne changent rien", () => {
   const vide = lireLaReponse(reponse([], { resume: "Aucun poste en cuivre dans ce devis." }), DEVIS, BIBLIOTHEQUE) as ReponseLue;
-  assert.deepEqual(calculerLaProposition(base, vide), { etat: "sans_effet", resume: "Aucun poste en cuivre dans ce devis.", nonFait: [] });
+  assert.deepEqual(calculerLaProposition(base, vide), { etat: "sans_effet", resume: "Aucun poste en cuivre dans ce devis.", nonFait: [], depasseLaPortee: false });
   // Même désignation, même article, même quantité : rien ne change, rien n'est proposé.
   const pareil = lireLaReponse(reponse([changement({ poste: 3, designation: DEVIS[2].designation, article: "P5", quantite: 40 })]), DEVIS, BIBLIOTHEQUE) as ReponseLue;
   assert.equal(calculerLaProposition(base, pareil).etat, "sans_effet");
@@ -254,10 +255,14 @@ test("ce que l'IA reçoit : la bibliothèque avec ses références, les postes a
   assert.match(m, /^Entreprise : MS Charpente\nCodes CFC : 222/);
   assert.match(m, /\n1 \| 222 \| Descente d'eaux pluviales en inox, Ø 100 mm \| 12 m \| 80\.00 CHF \| P1 \| base\n/);
   assert.match(m, /\n5 \| - \| Plinthes \| 8 m \| 17\.00 CHF \(tapé par l'entreprise\) \| aucun \| option \| question en attente : Tout le tour \?\n/);
-  assert.match(m, /## Consigne de l'entreprise\nDu zinc\.\n/);
+  assert.match(m, /## Demande du patron\nDu zinc\.\n/);
+  // Le mot « consigne » ne figure plus dans le message (l'IA le reprenait dans ses phrases pour le patron) ; aucune indication
+  // d'entrée sans « Ajouter avec l'IA ».
+  assert.doesNotMatch(m, /consigne/i);
+  assert.doesNotMatch(m, /## Indication/);
   assert.match(texteDeLaBibliotheque(BIBLIOTHEQUE), /\nP4 \| 222 \| Descente EP zinc-titane, Ø 100 mm \| m \| 55\.00\n/);
   const suite = messageDeLaConsigne({ entreprise: { name: "X", cfc_codes: [], activity_description: null }, positions: DEVIS, articles: BIBLIOTHEQUE, consigne: "Oui, aussi.", suite: { consigne: "Du zinc.", question: "Les naissances aussi ?" } });
-  assert.match(suite, /Consigne : Du zinc\.\nTa question : Les naissances aussi \?\n\n## Réponse de l'entreprise, qui vaut consigne\nOui, aussi\./);
+  assert.match(suite, /Demande : Du zinc\.\nTa question : Les naissances aussi \?\n\n## Réponse du patron, qui vaut demande\nOui, aussi\./);
   assert.deepEqual(lireLaConsigne("   "), { error: "Écrivez ce que l'IA doit changer dans le devis." });
   assert.deepEqual(lireLaConsigne("x".repeat(2001)), { error: "La demande est trop longue : 2 000 caractères au plus." });
 });

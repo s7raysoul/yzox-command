@@ -10,10 +10,13 @@ import {
   erreurLisible,
   lireLaConsigne,
   lireLaPortee,
+  lireLIntention,
+  motsDuPatron,
   POSTE_CHANGE,
   postesApresLaSelection,
   prixToujoursLesMemes,
   type Changement,
+  type Intention,
   type Portee,
   type Proposition,
   type Selection,
@@ -83,6 +86,11 @@ export type DemandeDonnee = {
    * neuve, `consigne` est la demande.
    */
   depart?: string | null;
+  /**
+   * « ajout » : la demande vient de « Ajouter avec l'IA » (portée « tout le devis », l'IA le sait comme simple indication) ;
+   * l'écran garde le titre de cette entrée. Absent ou null : aucune.
+   */
+  intention?: Intention | null;
 };
 
 /** Où en est la consigne d'un devis (la dernière donnée), pour l'écran. */
@@ -93,7 +101,8 @@ export type EtatConsigne =
   | ({ etat: "prete"; proposition: Proposition; devisChange: boolean } & DemandeDonnee)
   /** `choix` : 2 à 4 réponses courtes à toucher (lireLesChoix) ; vide : la question se répond librement. */
   | ({ etat: "question"; question: string; choix: string[]; resume: string; nonFait: string[] } & DemandeDonnee)
-  | ({ etat: "sans_effet"; resume: string; nonFait: string[] } & DemandeDonnee)
+  /** `depasseLaPortee` : rien de fait sur ce poste, la demande allait au-delà (« Le faire sur tout le devis »). */
+  | ({ etat: "sans_effet"; resume: string; nonFait: string[]; depasseLaPortee?: boolean } & DemandeDonnee)
   | ({ etat: "echec"; erreur: string } & DemandeDonnee)
   /**
    * `defaisable` : rien n'a changé dans le devis depuis « Appliquer » ; « Revenir en arrière » est possible. `appliqueeLe` :
@@ -150,12 +159,45 @@ export function etatDeLaConsigne(t: Tache, devis: { version: number; positions: 
     portee,
     posteVise: portee.sorte === "poste" && typeof charge?.posteVise === "string" ? charge.posteVise : null,
     depart: departDe(charge),
+    intention: charge?.intention === "ajout" ? "ajout" : null,
   };
   const etat = etatSansLaMarque(t, r, d, devis, maintenant);
   // « Fermer » sur un échec ou « rien à changer » : vu, sur cet appareil comme sur les autres. Une proposition arrivée entre
   // temps (une tâche qu'on croyait interrompue) reste montrée.
   if (charge?.ecarteeLe && (etat.etat === "echec" || etat.etat === "sans_effet")) return { etat: "annulee", ...d };
-  return etat;
+  return filetDeLEtat(etat);
+}
+
+/**
+ * Les textes de l'IA tels que le patron les lit, passés au filet des mots (motsDuPatron) : aussi ceux des tâches d'avant,
+ * écrits avant le filet (« La portée choisie ne permet que d'ajouter des postes… »). Pour l'écran seulement : « Appliquer »
+ * rejoue la proposition gardée dans la tâche (resultatDe), jamais celle-ci.
+ */
+export function filetDeLEtat(etat: EtatConsigne): EtatConsigne {
+  const liste = (l: string[]) => l.map((t) => motsDuPatron(t)).filter(Boolean);
+  const proposition = (p: Proposition): Proposition => ({
+    ...p,
+    resume: motsDuPatron(p.resume ?? ""),
+    nonFait: liste(p.nonFait ?? []),
+    changements: (p.changements ?? []).map((c) => ({ ...c, raison: motsDuPatron(c.raison ?? "") })),
+  });
+  switch (etat.etat) {
+    case "question":
+      return {
+        ...etat,
+        question: motsDuPatron(etat.question, { garderSiVide: true }),
+        choix: etat.choix.map((t) => motsDuPatron(t)).filter(Boolean),
+        resume: motsDuPatron(etat.resume),
+        nonFait: liste(etat.nonFait),
+      };
+    case "sans_effet":
+      return { ...etat, resume: motsDuPatron(etat.resume), nonFait: liste(etat.nonFait) };
+    case "prete":
+    case "appliquee":
+      return { ...etat, proposition: proposition(etat.proposition) };
+    default:
+      return etat;
+  }
 }
 
 function etatSansLaMarque(t: Tache, r: ResultatConsigne | null, d: DemandeDonnee, devis: { version: number; positions: unknown } | null, maintenant: number): EtatConsigne {
@@ -192,7 +234,7 @@ function etatSansLaMarque(t: Tache, r: ResultatConsigne | null, d: DemandeDonnee
     const choix = Array.isArray(r.choix) ? r.choix.filter((c): c is string => typeof c === "string") : [];
     return { etat: "question", ...d, question: r.question ?? "", choix, resume: r.resume ?? "", nonFait: r.nonFait ?? [] };
   }
-  if (r?.etat === "sans_effet") return { etat: "sans_effet", ...d, resume: r.resume ?? "", nonFait: r.nonFait ?? [] };
+  if (r?.etat === "sans_effet") return { etat: "sans_effet", ...d, resume: r.resume ?? "", nonFait: r.nonFait ?? [], depasseLaPortee: r.depasseLaPortee === true };
   return { etat: "echec", ...d, erreur: "La proposition est illisible : redonnez la demande." };
 }
 
@@ -217,7 +259,7 @@ export async function demanderUneProposition(
   supabase: Client,
   userId: string,
   quoteId: string,
-  input: { version: number; consigne: string; suiteDe?: string | null; portee?: Portee | null; reprise?: string | null },
+  input: { version: number; consigne: string; suiteDe?: string | null; portee?: Portee | null; reprise?: string | null; intention?: Intention | null },
   lancer: (charge: { quoteId: string; consigne: ChargeConsigne }, id: string) => Promise<string>,
   { admin, maintenant = Date.now() }: { admin: Client; maintenant?: number },
 ): Promise<{ error: string } | { jobId: string; message: string }> {
@@ -270,6 +312,9 @@ export async function demanderUneProposition(
   }
   // Un poste : sa désignation telle que l'écran l'a vue (« Réessayer » vérifie qu'il est toujours à ce rang).
   const posteVise = portee.sorte === "poste" ? positions[portee.rang]?.designation : undefined;
+  // L'entrée « Ajouter avec l'IA » (une indication pour l'IA), seulement sur tout le devis ; une réponse à une question garde
+  // celle de la demande qui l'a posée.
+  const intention = portee.sorte === "devis" ? (input.suiteDe && tache ? lireLIntention(chargeDe(tache)?.intention) : lireLIntention(input.intention)) : null;
   // L'identifiant de la tâche est choisi ici : si le lancement échoue, la tâche (jamais commencée) se retrouve et se retire.
   const id = crypto.randomUUID();
   try {
@@ -282,6 +327,7 @@ export async function demanderUneProposition(
           empreinte: empreinteDesPostes(positions),
           portee,
           ...(posteVise !== undefined ? { posteVise } : {}),
+          ...(intention === "ajout" ? { intention } : {}),
           ...(suite ? { suite } : {}),
           ...(suite && depart ? { depart } : {}),
         },

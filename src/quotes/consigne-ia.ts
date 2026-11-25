@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { PriceItem } from "@/estimates/library";
-import { IA_NE_REPOND_PAS, messageDeLaConsigne, REGLES_CONSIGNE, SCHEMA_CONSIGNE, texteDeLaBibliotheque, type Portee, type SuiteDeConsigne } from "./consigne";
+import { IA_NE_REPOND_PAS, messageDeLaConsigne, REGLES_CONSIGNE, SCHEMA_CONSIGNE, texteDeLaBibliotheque, type Intention, type Portee, type SuiteDeConsigne } from "./consigne";
 import type { QuotePosition } from "./positions";
 import { QUOTE_MODEL } from "./read";
 
@@ -17,8 +17,10 @@ export type DemandeALIA = {
   articles: readonly PriceItem[];
   consigne: string;
   suite?: SuiteDeConsigne | null;
-  /** Tout le devis (absente), un poste, ou ajout seulement. */
+  /** Tout le devis (absente), un poste, ou ajout seulement (tâches d'avant). */
   portee?: Portee;
+  /** L'entrée « Ajouter avec l'IA » : une indication dans le message, jamais une limite. */
+  intention?: Intention | null;
   /** Heure limite (ms) : l'appel est coupé avant l'arrêt de la tâche de fond. */
   deadline: number;
   /**

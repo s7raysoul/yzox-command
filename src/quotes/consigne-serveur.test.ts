@@ -196,7 +196,7 @@ test("demander : la tâche porte la consigne, la version et l'empreinte ; rien n
   const charge = (m.tables.jobs[0].payload as { quoteId: string; consigne: { texte: string; version: number; empreinte: string } });
   assert.deepEqual([charge.quoteId, charge.consigne.texte, charge.consigne.version, charge.consigne.empreinte.length], [m.Q, "Du zinc, pas d'inox.", 3, 32]);
   assert.equal(m.base.ecritures.length, 0);
-  assert.deepEqual(await lireLaConsigneDuDevis(m.base.client, m.Q), { etat: "en_cours", jobId: r.jobId, consigne: "Du zinc, pas d'inox.", portee: { sorte: "devis" }, posteVise: null, depart: null, depuis: m.tables.jobs[0].created_at });
+  assert.deepEqual(await lireLaConsigneDuDevis(m.base.client, m.Q), { etat: "en_cours", jobId: r.jobId, consigne: "Du zinc, pas d'inox.", portee: { sorte: "devis" }, posteVise: null, depart: null, intention: null, depuis: m.tables.jobs[0].created_at });
   // Une seule consigne à la fois.
   assert.deepEqual(await demanderUneProposition(m.base.client, U, m.Q, { version: 3, consigne: "Autre" }, m.lancer, { admin: m.base.client }), { error: CONSIGNE_EN_COURS });
 });
@@ -854,5 +854,87 @@ test("après une question : la demande de départ gardée dans la tâche de suit
   assert.ok("jobId" in neuve);
   const charge4 = (m.tables.jobs[4].payload as { consigne: Record<string, unknown> }).consigne;
   assert.deepEqual([charge4.depart, charge4.suite], [undefined, undefined]);
+  assert.equal(m.devis().version, 3);
+});
+
+// ——— Corrections du 25.11.2026 : les entrées font ce que demande le patron ———
+
+test("« Ajouter avec l'IA » : la tâche part sur tout le devis avec l'intention « ajout » ; une modification y donne une proposition", async () => {
+  const m = monde();
+  const r = await demanderUneProposition(m.base.client, U, m.Q, { version: 3, consigne: "je veux tout en zinc et non en inox", portee: { sorte: "devis" }, intention: "ajout" }, m.lancer, { admin: m.base.client });
+  assert.ok("jobId" in r);
+  const charge = (m.tables.jobs[0].payload as { consigne: Record<string, unknown> }).consigne;
+  assert.deepEqual([charge.portee, charge.intention], [{ sorte: "devis" }, "ajout"]);
+  // L'IA reçoit tout le devis et l'indication (jamais une limite) ; sa modification est proposée.
+  const vu: { portee?: unknown; intention?: unknown }[] = [];
+  await executeJob(m.tables.jobs[0].id as string, {
+    supabase: m.base.client,
+    proposerConsigne: async (d) => {
+      vu.push({ portee: d.portee, intention: d.intention });
+      return { brut: ZINC, model: "claude-opus-5-5", usage: { input: 1, output: 1, cacheLu: 0, cacheEcrit: 0 } };
+    },
+  });
+  assert.deepEqual(vu, [{ portee: { sorte: "devis" }, intention: "ajout" }]);
+  const e = await lireLaConsigneDuDevis(m.base.client, m.Q);
+  assert.ok(!("error" in e) && e.etat === "prete");
+  assert.deepEqual([e.portee, e.intention, e.proposition.changements.map((c) => c.sorte)], [{ sorte: "devis" }, "ajout", ["modifie", "modifie"]]);
+  // Une intention sur un poste : rien n'est gardé.
+  const m2 = monde();
+  await demanderUneProposition(m2.base.client, U, m2.Q, { version: 3, consigne: "En zinc.", portee: { sorte: "poste", rang: 0 }, intention: "ajout" }, m2.lancer, { admin: m2.base.client });
+  assert.equal((m2.tables.jobs[0].payload as { consigne: Record<string, unknown> }).consigne.intention, undefined);
+});
+
+test("une ancienne tâche « ajout seulement » restée sans effet : elle se lit toujours, ses phrases passées au filet des mots", async () => {
+  const m = monde();
+  m.tables.jobs.push({
+    id: randomUUID(),
+    type: "quote",
+    status: "done",
+    payload: { quoteId: m.Q, consigne: { texte: "je veux tout en zinc et non en inox", version: 3, empreinte: "e", portee: { sorte: "ajout" } } },
+    result: {
+      consigne: true,
+      etat: "sans_effet",
+      resume:
+        "La consigne demande de passer en zinc les postes de ferblanterie actuellement en inox. La portée choisie ne permet que d'ajouter des postes, sans modifier ceux qui existent. Je ne propose donc aucun changement.",
+      nonFait: [
+        "Le passage de l'inox au zinc n'est pas fait, car il faut modifier des postes existants alors que la portée choisie ne permet que des ajouts. Relancez la consigne avec la portée « tout le devis » pour le faire.",
+      ],
+    },
+    error: null,
+    created_by: U,
+    created_at: new Date().toISOString(),
+    started_at: null,
+  });
+  const e = await lireLaConsigneDuDevis(m.base.client, m.Q);
+  assert.ok(!("error" in e) && e.etat === "sans_effet");
+  assert.deepEqual(e.portee, { sorte: "ajout" });
+  assert.equal(e.resume, "Vous demandez de passer en zinc les postes de ferblanterie actuellement en inox. Je ne propose donc aucun changement.");
+  assert.deepEqual(e.nonFait, []);
+  assert.equal(e.depasseLaPortee, false);
+  // « Changer la demande » repart sur tout le devis (l'écran l'envoie ainsi) : acceptée, sans la limite d'avant.
+  const r = await demanderUneProposition(m.base.client, U, m.Q, { version: 3, consigne: "je veux tout en zinc et non en inox", portee: { sorte: "devis" } }, m.lancer, { admin: m.base.client });
+  assert.ok("jobId" in r);
+  assert.deepEqual((m.tables.jobs[1].payload as { consigne: { portee: unknown } }).consigne.portee, { sorte: "devis" });
+});
+
+test("un poste : la demande va au-delà, « Le faire sur tout le devis » relance la même demande sur tout le devis", async () => {
+  const m = monde();
+  const r = await demanderUneProposition(m.base.client, U, m.Q, { version: 3, consigne: "Tout en zinc.", portee: { sorte: "poste", rang: 0 } }, m.lancer, { admin: m.base.client });
+  assert.ok("jobId" in r);
+  // L'IA ne fait rien sur ce poste et le dit par le champ prévu.
+  await preparer(m, { resume: "Votre demande vise tous les postes en inox.", question: "", non_fait: [], changements: [], depasse_la_portee: true });
+  const e = await lireLaConsigneDuDevis(m.base.client, m.Q);
+  assert.ok(!("error" in e) && e.etat === "sans_effet");
+  assert.equal(e.depasseLaPortee, true);
+  // Le geste du patron : la même demande, sur tout le devis (une nouvelle tâche ; aucune ne part toute seule).
+  assert.equal(m.tables.jobs.length, 1);
+  const tout = await demanderUneProposition(m.base.client, U, m.Q, { version: 3, consigne: "Tout en zinc.", portee: { sorte: "devis" }, reprise: r.jobId }, m.lancer, { admin: m.base.client });
+  assert.ok("jobId" in tout);
+  const charge = (m.tables.jobs[1].payload as { consigne: Record<string, unknown> }).consigne;
+  assert.deepEqual([charge.texte, charge.portee, charge.posteVise, charge.intention], ["Tout en zinc.", { sorte: "devis" }, undefined, undefined]);
+  await preparer(m);
+  const apres = await lireLaConsigneDuDevis(m.base.client, m.Q);
+  assert.ok(!("error" in apres) && apres.etat === "prete");
+  assert.equal(apres.proposition.changements.length, 2);
   assert.equal(m.devis().version, 3);
 });

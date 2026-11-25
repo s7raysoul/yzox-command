@@ -52,7 +52,7 @@ test("portée lue sur le devis de l'écran : tout le devis par défaut, un poste
   assert.deepEqual(lireLaPortee({ sorte: "tout" }, 3), { error: "Portée de la demande illisible : rechargez la page." });
   // L'IA reçoit tout le devis, et la portée en clair.
   const m = messageDeLaConsigne({ entreprise: { name: "X", cfc_codes: [], activity_description: null }, positions: DEVIS, articles: BIBLIOTHEQUE, consigne: "En zinc.", portee: { sorte: "poste", rang: 0 } });
-  assert.match(m, /## Portée\nUn seul poste : la consigne porte sur le poste 1 \(« Descente en inox Ø 100 »\).*aucun ajout, aucun retrait\./);
+  assert.match(m, /## Ce que la demande peut changer\nUn seul poste : la demande porte sur le poste 1 \(« Descente en inox Ø 100 »\).*aucun ajout, aucun retrait\. Si la demande va plus loin, depasse_la_portee vaut true\./);
   assert.match(m, /\n3 \| 222 \| Bandeau de rive \|/);
 });
 
