@@ -29,6 +29,12 @@ export const QUANTITE_MAX = 1_000_000_000;
 
 export const REPONSE_ILLISIBLE = "Réponse illisible de l'IA : réessayez.";
 export const TROP_DE_CHANGEMENTS = "L'IA a proposé trop de changements : donnez une consigne plus simple, ou en plusieurs fois.";
+/** Une option gardée sans prix : refusée à « Appliquer » (le client verrait une option sans montant). */
+export const OPTION_SANS_PRIX = "Une option a toujours un prix : donnez le sien, ou décochez ce changement.";
+/** La réponse à une question sur un poste, quand ce poste n'est plus à son rang ou a changé de texte. */
+export const POSTE_CHANGE = "Le poste a changé : redonnez votre demande.";
+/** Un second « Appliquer » sur une proposition déjà appliquée (le même appareil, ou un autre). */
+export const CHANGEMENTS_DEJA_APPLIQUES = "Ces changements sont déjà appliqués.";
 
 /**
  * Ce que la consigne peut changer. « devis » : tout le devis (modifier, retirer, ajouter) ; « poste » : seulement ce poste
@@ -531,10 +537,15 @@ export function lireLaReponse(brut: unknown, positions: readonly QuotePosition[]
         m.article = article;
         if (note) m.note = note;
       }
+      const prixApresLeChangement = m.article !== undefined ? (m.article?.unit_price ?? null) : p.unit_price;
       if (option !== undefined && option !== (p.option === true)) {
-        const prixApres = m.article !== undefined ? (m.article?.unit_price ?? null) : p.unit_price;
-        if (option && prixApres === null) ecarter(`Le poste ${poste} ne devient pas une option : une option a toujours un prix, donnez d'abord le sien.`);
+        if (option && prixApresLeChangement === null) ecarter(`Le poste ${poste} ne devient pas une option : une option a toujours un prix, donnez d'abord le sien.`);
         else m.option = option;
+      }
+      // Une option qui perd son prix (pas d'article valable pour la nouvelle matière, une autre unité) : elle reste une option,
+      // et son prix devra être donné avant « Appliquer » (postesApresLaSelection le refuse sinon).
+      if (p.option === true && m.option !== false && m.article !== undefined && prixApresLeChangement === null) {
+        ecarter(`Le poste ${poste} est une option : donnez son prix avant d'appliquer, ou décochez ce changement.`);
       }
       // Rien ne change vraiment : pas de changement.
       if (Object.keys(m).every((k) => k === "sorte" || k === "rang" || k === "raison")) continue;
@@ -833,7 +844,25 @@ export function postesApresLaSelection(positions: readonly QuotePosition[], chan
   if (apres.length > MAX_QUOTE_POSITIONS) return { error: `${MAX_QUOTE_POSITIONS} postes au plus par devis : écartez des ajouts.` };
   if (apres.filter((p) => p.option).length > MAX_QUOTE_OPTIONS) return { error: `${MAX_QUOTE_OPTIONS} options au plus par devis : écartez des options.` };
   if (apres.some((p) => !(p.quantity > 0))) return { error: "Un poste ajouté n'a pas de quantité : donnez-la avant d'appliquer." };
+  if (changements.some((c) => optionSansPrix(positions, c))) return { error: OPTION_SANS_PRIX };
   return { positions: apres };
+}
+
+/**
+ * Le poste changé ou ajouté par `c` est-il une option sans prix ? La garde d'envoi et la base ne regardent que le devis de
+ * base : une option sans prix partirait ainsi chez le client. Seuls les postes que la consigne touche sont regardés (un poste
+ * que le patron n'a pas fait changer reste son affaire). Un rang hors du devis : non (le changement est ignoré).
+ */
+export function optionSansPrix(positions: readonly QuotePosition[], c: Changement): boolean {
+  if (c.sorte === "retire") return false;
+  if (c.sorte === "ajoute") {
+    const p = posteAjoute(c);
+    return p.option === true && p.unit_price === null;
+  }
+  const avant = positions[c.rang];
+  if (!avant) return false;
+  const p = posteModifie(avant, c);
+  return p.option === true && p.unit_price === null;
 }
 
 /**

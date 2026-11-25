@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { calculerLaProposition, lireLaReponse, type Portee, type Proposition } from "@/quotes/consigne";
+import { calculerLaProposition, lireLaReponse, POSTE_CHANGE, type Portee, type Proposition } from "@/quotes/consigne";
 import type { EtatConsigne } from "@/quotes/consigne-serveur";
 import type { PriceItem } from "@/estimates/library";
 import {
@@ -24,7 +24,9 @@ import {
   porteeDeLEtat,
   positionsDeLaPage,
   posteToujoursEnPlace,
+  prixObligatoire,
   quantitesEncoreADonner,
+  refusDeLaReponse,
   RAISON_ENVOI,
   RAISON_LECTURE,
   resumeDesChangements,
@@ -273,4 +275,54 @@ test("relire pendant le travail de l'IA : un rythme calme, rien onglet caché, r
     n++;
   }
   assert.ok(n <= 80, `${n} relectures`);
+});
+
+test("une option qui perd son prix : le prix devient obligatoire dans la relecture ; décocher lève le blocage", () => {
+  // La plinthe est une option chiffrée ; l'IA n'a pas d'article pour la nouvelle matière.
+  const avecOption = [postes[0], { ...postes[1], option: true }];
+  const lue = lireLaReponse(
+    {
+      resume: "r",
+      question: "",
+      non_fait: [],
+      changements: [
+        { ...vide, action: "modifier", poste: 1, article: "P1", raison: "Pose seule." },
+        { ...vide, action: "modifier", poste: 2, designation: "Plinthe en pierre naturelle", article: "aucun", raison: "Pierre." },
+      ],
+    },
+    positionsDeLaPage(avecOption),
+    bibliotheque,
+  );
+  assert.ok(!("error" in lue));
+  const issue = calculerLaProposition({ positions: positionsDeLaPage(avecOption), version: 3, empreinte: "e", consigne: "Pierre" }, lue);
+  assert.ok(issue.etat === "prete");
+  const p = issue.proposition;
+  assert.deepEqual(p.changements.map(prixObligatoire), [false, true]);
+  const pages = positionsDeLaPage(avecOption);
+  // Rien tapé : « Appliquer » indisponible, avec sa raison.
+  const sans = etatDeLaRelecture(pages, p, CHOIX_VIDE);
+  assert.deepEqual([sans.bouton.disponible, sans.bouton.raison], [false, "Une option a toujours un prix : donnez celui de « Plinthe en pierre naturelle », ou décochez ce changement."]);
+  // Le prix tapé : « Appliquer » disponible, le prix part au serveur.
+  const avec = etatDeLaRelecture(pages, p, { ...CHOIX_VIDE, prix: { "1": "24.50" } });
+  assert.deepEqual([avec.bouton.disponible, avec.envoi.prix], [true, { "1": "24.50" }]);
+  // Un prix illisible : sa phrase, sans « le donner plus tard ».
+  const faux = etatDeLaRelecture(pages, p, { ...CHOIX_VIDE, prix: { "1": "beaucoup" } });
+  assert.deepEqual([faux.bouton.disponible, faux.bouton.raison], [false, "Prix invalide pour « Plinthe en pierre naturelle » : corrigez-le."]);
+  // Décoché : le blocage tombe, l'autre changement s'applique.
+  const ecarte = etatDeLaRelecture(pages, p, { ...CHOIX_VIDE, ecartes: [1] });
+  assert.deepEqual([ecarte.bouton.disponible, ecarte.envoi.gardes], [true, [0]]);
+  // Un poste du devis de base sans prix reste facultatif (« plus tard »).
+  assert.equal(prixObligatoire(quatre.changements[3]), false);
+  assert.equal(etatDeLaRelecture(positions, quatre, { ...CHOIX_VIDE, quantites: { "3": "12" } }).bouton.disponible, true);
+});
+
+test("répondre à une question sur un poste : seulement si le poste est toujours à sa place", () => {
+  const question: EtatConsigne = { etat: "question", jobId: "j", consigne: "En zinc", portee: { sorte: "poste", rang: 5 }, posteVise: "Chéneau en inox", question: "Naturel ou prépatiné ?", choix: [], resume: "", nonFait: [] };
+  assert.equal(refusDeLaReponse(question, (r) => (r === 5 ? "Chéneau en inox" : null)), null);
+  // Le poste 3 retiré et enregistré : au rang 6, l'ancien poste 7.
+  assert.equal(refusDeLaReponse(question, (r) => (r === 5 ? "Descente en inox" : null)), POSTE_CHANGE);
+  assert.equal(refusDeLaReponse(question, () => null), POSTE_CHANGE);
+  assert.equal(POSTE_CHANGE, "Le poste a changé : redonnez votre demande.");
+  // Une question sur tout le devis : rien à vérifier.
+  assert.equal(refusDeLaReponse({ ...question, portee: { sorte: "devis" }, posteVise: null }, () => null), null);
 });

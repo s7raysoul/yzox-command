@@ -1,6 +1,6 @@
 import { parseSwissNumber, PRIX_UNITAIRE_MAX, PRIX_UNITAIRE_MAX_TEXTE } from "@/estimates/numbers";
 import { relativeDateTime, todayZurich } from "@/lib/format";
-import { QUANTITE_MAX, RIEN_DE_GARDE, totauxDeLaSelection, type LigneChangee, type Portee, type Proposition, type Selection, type Totaux } from "@/quotes/consigne";
+import { POSTE_CHANGE, QUANTITE_MAX, RIEN_DE_GARDE, totauxDeLaSelection, type LigneChangee, type Portee, type Proposition, type Selection, type Totaux } from "@/quotes/consigne";
 import type { EtatConsigne } from "@/quotes/consigne-serveur";
 import type { EtatDuDevis } from "@/quotes/par-etat";
 import { quoteLineTotal, type QuotePosition } from "@/quotes/positions";
@@ -111,6 +111,16 @@ export function posteToujoursEnPlace(etat: EtatConsigne, designationAuRang: (ran
   if (etat.etat === "aucune" || etat.portee.sorte !== "poste") return true;
   const attendue = designationVisee(etat);
   return attendue !== null && designationAuRang(etat.portee.rang) === attendue;
+}
+
+/**
+ * Répondre à une question de l'IA sur un poste : seulement si ce poste est toujours à sa place (même rang, même désignation),
+ * comme « Réessayer » ; sinon la réponse viserait un autre poste. Rend la phrase du refus, ou null (la réponse peut partir).
+ * Le serveur fait le même contrôle (demanderUneProposition).
+ */
+export function refusDeLaReponse(etat: EtatConsigne, designationAuRang: (rang: number) => string | null): string | null {
+  if (etat.etat !== "question") return null;
+  return posteToujoursEnPlace(etat, designationAuRang) ? null : POSTE_CHANGE;
 }
 
 /** Les réponses à toucher d'une question de l'IA (2 à 4, contrôlées par le serveur) ; aucune : la question se répond librement. */
@@ -257,6 +267,15 @@ export function prixADonner(c: LigneChangee): boolean {
   return c.sorte !== "retire" && c.prix === "a_donner";
 }
 
+/**
+ * Le prix d'un changement doit se taper : un poste « prix à donner » qui reste (ou devient) une option. Une option a toujours un
+ * prix (le client la choisit sur son montant) : « Appliquer » attend ce prix, ou que le patron décoche le changement.
+ */
+export function prixObligatoire(c: LigneChangee): boolean {
+  if (!prixADonner(c)) return false;
+  return c.sorte === "modifie" ? c.apres.option : c.sorte === "ajoute" ? c.poste.option : false;
+}
+
 /** La quantité d'un changement doit se taper : un poste ajouté dont la quantité est inconnue. */
 export function quantiteADonner(c: LigneChangee): boolean {
   return c.sorte === "ajoute" && c.quantite === "a_donner";
@@ -293,7 +312,8 @@ export function messageApresApplication(gardes: readonly LigneChangee[]): string
 /**
  * La relecture d'après ce que le patron a coché et tapé : les numéros gardés, le total qui suit (totauxDeLaSelection, la règle
  * du serveur), et le bouton « Appliquer » : indisponible, avec sa raison, tant que rien n'est gardé, qu'un poste ajouté gardé
- * n'a pas sa quantité, ou qu'un nombre tapé n'est pas valable. Un poste décoché ne bloque rien.
+ * n'a pas sa quantité, qu'une option gardée n'a pas son prix (prixObligatoire), ou qu'un nombre tapé n'est pas valable. Un
+ * poste décoché ne bloque rien.
  */
 export function etatDeLaRelecture(positions: readonly QuotePosition[], proposition: Pick<Proposition, "portee" | "changements" | "detail" | "remise" | "totaux">, choix: Choix): EtatDeLaRelecture {
   const changements = proposition.changements;
@@ -319,9 +339,15 @@ export function etatDeLaRelecture(positions: readonly QuotePosition[], propositi
     }
     if (prixADonner(c)) {
       const p = prixTape(choix.prix[cle]);
-      if (p === "invalide" || p === "trop") {
+      const obligatoire = prixObligatoire(c);
+      if (p === "vide" && obligatoire) raisons.push(`Une option a toujours un prix : donnez celui de « ${court(designationDe(c), 40)} », ou décochez ce changement.`);
+      else if (p === "invalide" || p === "trop") {
         erreurs[`prix-${cle}`] = p === "trop" ? `Prix trop élevé : ${PRIX_UNITAIRE_MAX_TEXTE} au plus par unité.` : "Prix invalide : indiquez un montant en CHF, par exemple 45.50.";
-        raisons.push(`Prix invalide pour « ${court(designationDe(c), 40)} » : corrigez-le, ou videz le champ pour le donner plus tard.`);
+        raisons.push(
+          obligatoire
+            ? `Prix invalide pour « ${court(designationDe(c), 40)} » : corrigez-le.`
+            : `Prix invalide pour « ${court(designationDe(c), 40)} » : corrigez-le, ou videz le champ pour le donner plus tard.`,
+        );
       } else if (p !== "vide") {
         selection.prix![cle] = p;
         envoi.prix[cle] = choix.prix[cle].trim();

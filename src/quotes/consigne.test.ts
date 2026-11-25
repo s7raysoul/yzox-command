@@ -4,7 +4,11 @@ import type { PriceItem } from "@/estimates/library";
 import {
   appliquerLesChangements,
   calculerLaProposition,
+  choisirLesChangements,
   CHOIX_LONGUEUR_MAX,
+  OPTION_SANS_PRIX,
+  optionSansPrix,
+  postesApresLaSelection,
   lireLaConsigne,
   lireLaReponse,
   lireLesChoix,
@@ -298,4 +302,54 @@ test("l'appel à l'IA : sortie structurée, sans préremplissage ; refus, répon
   // Après un repli, seule la réponse qui suit le dernier bloc « fallback » compte.
   const repli = fauxClient({ stop_reason: "end_turn", model: "m", usage, content: [{ type: "text", text: "abandonné" }, { type: "fallback" }, { type: "text", text: JSON.stringify(reponse([], { resume: "Repli." })) }] });
   assert.equal(((await demanderALIA(demande, { client: repli.client })).brut as { resume: string }).resume, "Repli.");
+});
+
+test("une option chiffrée qui perd son prix (article « aucun », inconnu, autre unité) : « Appliquer » la refuse sans son prix", () => {
+  // Le chéneau inox est une option chiffrée ; « en zinc » sans chéneau en zinc dans la bibliothèque.
+  const avecOption = DEVIS.map((p, i) => (i === 1 ? { ...p, option: true } : p));
+  for (const [nom, plus] of [
+    ["article « aucun »", { article: "aucun" }],
+    ["article inconnu", { article: "P99" }],
+    ["autre unité", { article: "P3" }],
+    ["unité changée", { unite: "m2" }],
+  ] as const) {
+    const lue = lireLaReponse(reponse([changement({ poste: 2, designation: "Chéneau en zinc, développé 333 mm", raison: "Zinc.", ...plus })]), avecOption, BIBLIOTHEQUE) as ReponseLue;
+    assert.ok(!("error" in lue), nom);
+    const issue = calculerLaProposition({ ...base, positions: avecOption }, lue);
+    assert.ok(issue.etat === "prete", nom);
+    const ligne = issue.proposition.changements[0];
+    // Toujours une option, prix à donner : le patron le lit, et la raison est dans « ce que l'IA n'a pas fait ».
+    assert.ok(ligne.sorte === "modifie" && ligne.apres.option && ligne.apres.prix === null && ligne.prix === "a_donner", nom);
+    assert.ok(issue.proposition.nonFait.includes("Le poste 2 est une option : donnez son prix avant d'appliquer, ou décochez ce changement."), nom);
+    // Sans prix : refusé, avec la phrase.
+    const sans = choisirLesChangements(issue.proposition.detail, {});
+    assert.ok(!("error" in sans));
+    assert.ok(optionSansPrix(avecOption, sans.changements[0]), nom);
+    assert.deepEqual(postesApresLaSelection(avecOption, sans.changements), { error: OPTION_SANS_PRIX }, nom);
+    // Avec le prix donné par le patron : appliqué, l'option a son prix.
+    const avec = choisirLesChangements(issue.proposition.detail, { prix: { "0": 65 } });
+    assert.ok(!("error" in avec));
+    const ecrit = postesApresLaSelection(avecOption, avec.changements);
+    assert.ok(!("error" in ecrit), nom);
+    assert.deepEqual([ecrit.positions[1].option, ecrit.positions[1].unit_price, ecrit.positions[1].total], [true, 65, 1202.5], nom);
+  }
+  // Le même changement, l'option remise dans le devis de base (« non ») : plus d'option, le prix peut attendre.
+  const versLaBase = lireLaReponse(reponse([changement({ poste: 2, article: "aucun", option: "non", raison: "Zinc." })]), avecOption, BIBLIOTHEQUE) as ReponseLue;
+  const choisis = choisirLesChangements(versLaBase.changements, {});
+  assert.ok(!("error" in choisis));
+  assert.ok(!("error" in postesApresLaSelection(avecOption, choisis.changements)));
+  // Un poste ajouté en option sans article : il reste dans le devis de base (jamais une option sans prix).
+  const ajout = lireLaReponse(
+    reponse([changement({ action: "ajouter", poste: 2, designation: "Crochets de chéneau", quantite: 4, quantite_vient_de: "consigne", unite: "pce", article: "aucun", option: "oui", raison: "Manquent." })]),
+    DEVIS,
+    BIBLIOTHEQUE,
+    { sorte: "ajout" },
+  ) as ReponseLue;
+  assert.ok(!("error" in ajout));
+  assert.ok(ajout.changements[0].sorte === "ajoute" && ajout.changements[0].option === false);
+  assert.ok(!optionSansPrix(DEVIS, ajout.changements[0]));
+  // Un poste que la consigne ne touche pas (une option déjà sans prix dans le devis) ne bloque pas les autres changements.
+  const ancienne = avecOption.map((p, i) => (i === 1 ? { ...p, matched_item_id: null, item_label: null, unit_price: null, total: null } : p));
+  const autre = lireLaReponse(reponse([changement({ poste: 1, article: "P4", raison: "Zinc." })]), ancienne, BIBLIOTHEQUE) as ReponseLue;
+  assert.ok(!("error" in postesApresLaSelection(ancienne, autre.changements)));
 });

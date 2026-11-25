@@ -25,6 +25,7 @@ import {
   pastillesDeLaRelecture,
   phraseDeLApplication,
   prixADonner,
+  prixObligatoire,
   prixTape,
   quantiteADonner,
   quantitesEncoreADonner,
@@ -342,6 +343,8 @@ function CarteChangement({
   const apres = ligne.sorte === "ajoute" ? ligne.poste : ligne.sorte === "modifie" ? ligne.apres : null;
   const unite = apres?.unite ?? null;
   const aDonnerPrix = prixADonner(ligne);
+  // Une option sans prix : le prix se donne ici, avant « Appliquer » (une option a toujours un prix).
+  const prixDOption = prixObligatoire(ligne);
   const aDonnerQuantite = quantiteADonner(ligne);
   const qId = `consigne-quantite-${index}`;
   const pId = `consigne-prix-${index}`;
@@ -432,20 +435,30 @@ function CarteChangement({
             <div className="mt-1 flex flex-col gap-1.5">
               <p className="flex items-start gap-1.5 text-second font-semibold text-presse">
                 <CircleAlert aria-hidden className="mt-px size-4 shrink-0 stroke-2" />
-                <span>Pas de prix de votre bibliothèque pour ce poste : tapez-le ici, ou donnez-le plus tard dans le devis.</span>
+                <span>
+                  {prixDOption
+                    ? "Pas de prix de votre bibliothèque pour ce poste. C'est une option : son prix est obligatoire, tapez-le ici."
+                    : "Pas de prix de votre bibliothèque pour ce poste : tapez-le ici, ou donnez-le plus tard dans le devis."}
+                </span>
               </p>
               <label htmlFor={pId} className="mx-1 block text-second font-semibold text-encre-2">
-                Prix CHF{unite ? ` ${parUnite(unite)}` : ""} (facultatif)
+                Prix CHF{unite ? ` ${parUnite(unite)}` : ""}
+                {prixDOption ? "" : " (facultatif)"}
               </label>
               <input
                 id={pId}
                 inputMode="decimal"
                 value={choix.prix[cle] ?? ""}
                 onChange={(e) => onPrix(e.target.value)}
-                placeholder="Plus tard"
+                placeholder={prixDOption ? undefined : "Plus tard"}
+                required={prixDOption || undefined}
                 aria-invalid={erreurs[`prix-${cle}`] ? true : undefined}
                 aria-describedby={erreurs[`prix-${cle}`] ? `${pId}-erreur` : undefined}
-                className={cn(CHAMP_RELECTURE, "max-w-48", erreurs[`prix-${cle}`] ? "border-erreur" : "border-filet-fort")}
+                className={cn(
+                  CHAMP_RELECTURE,
+                  "max-w-48",
+                  erreurs[`prix-${cle}`] ? "border-erreur" : prixDOption && !(choix.prix[cle] ?? "").trim() ? "border-presse-point" : "border-filet-fort",
+                )}
               />
               {erreurs[`prix-${cle}`] && (
                 <p id={`${pId}-erreur`} className="mx-1 text-second font-semibold text-erreur">
