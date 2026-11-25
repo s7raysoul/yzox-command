@@ -6,7 +6,9 @@
 //
 // Ce qui est lu : la bibliothèque de prix d'une entreprise de la BASE LOCALE (lecture seule, jamais écrite). Ce qui est écrit :
 // seulement le REGISTRE (un fichier hors du dépôt : appels faits, jetons, coût cumulé). Aucun devis, aucune tâche, rien en
-// ligne. Le registre arrête tout au-delà de 8 appels ou quand le coût cumulé approche 2 $.
+// ligne. Premier lot : 8 appels, 0,63 $. Finitions (les choix d'une question, la question d'une demande dite à l'oral) : au
+// plus 3 appels et 0,40 $ de plus. Avant chaque appel, son pire coût (jetons d'entrée comptés gratuitement, tous au prix de
+// l'écriture du cache, plus le plafond de sortie entier) doit tenir dans ce qui reste : sinon rien ne part.
 
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { createClient } from "@supabase/supabase-js";
@@ -22,12 +24,15 @@ const REGISTRE = process.env.REGISTRE ?? "";
 if (process.env.ESSAI_REEL !== "1" || !REGISTRE) throw new Error("Essai payant : ESSAI_REEL=1 et REGISTRE=<fichier> obligatoires.");
 if (!/^http:\/\/(127\.0\.0\.1|localhost):/.test(URL)) throw new Error("Base locale seulement.");
 
-const MAX_APPELS = 8;
+/** 8 appels au premier lot, 3 de plus pour les finitions. */
+const MAX_APPELS = 11;
 
-/** Plafond accordé : 2 $ en tout. Arrêt avant un nouvel appel quand le total dépasse ceci (marge pour l'appel suivant). */
-const ARRET_USD = 1.6;
-/** Prix d'Opus 5.5 en $ par million de jetons : entrée, sortie, cache écrit (5 min, ×1,25), cache lu (pris haut : ×0,1). */
-const PRIX = { entree: 4, sortie: 20, cacheEcrit: 5, cacheLu: 0.4 };
+/** Ce que le registre a dépensé au premier lot, plus les 0,40 $ accordés aux finitions : jamais dépassé. */
+const PLAFOND_USD = 0.6302034 + 0.4;
+/** Plafond de jetons écrits par un essai (réflexion comprise) : borne d'avance le coût d'un appel. */
+const SORTIE_MAX = 5_000;
+/** Prix d'Opus 5.5 en $ par million de jetons : entrée, sortie, cache écrit (5 min, ×1,25), cache lu (0,20 $). */
+const PRIX = { entree: 4, sortie: 20, cacheEcrit: 5, cacheLu: 0.2 };
 
 /** La bibliothèque la plus fournie de la base locale : FS Plâtrerie et Peinture (229 articles). */
 const ENTREPRISE = "be3a8bb3-fef1-4d9b-9c30-4a367cd466dd";
@@ -35,7 +40,7 @@ const ENTREPRISE = "be3a8bb3-fef1-4d9b-9c30-4a367cd466dd";
 type Registre = { appels: { scenario: string; cout: number; quand: string }[]; total: number };
 const registre: Registre = existsSync(REGISTRE) ? JSON.parse(readFileSync(REGISTRE, "utf8")) : { appels: [], total: 0 };
 if (registre.appels.length >= MAX_APPELS) throw new Error(`Plafond atteint : ${registre.appels.length} appels.`);
-if (registre.total >= ARRET_USD) throw new Error(`Plafond presque atteint : ${registre.total.toFixed(3)} $ dépensés.`);
+if (registre.total >= PLAFOND_USD) throw new Error(`Plafond atteint : ${registre.total.toFixed(3)} $ dépensés.`);
 
 /** Le devis d'exemple : [extrait unique de la désignation de l'article, quantité, désignation montrée (sinon celle de l'article)]. */
 const INTERIEUR: [string, number, string?][] = [
@@ -130,19 +135,22 @@ async function main() {
       ]
     : [...INTERIEUR, ...FACADE].map(([e, q]) => poste(articles, e, q));
 
-  // « --sec » : le devis composé et son compte de jetons (count_tokens, gratuit), sans aucun appel payant.
+  // Le compte des jetons d'entrée (count_tokens, gratuit) : le pire coût de l'appel, à comparer à ce qui reste.
+  const { default: Anthropic } = await import("@anthropic-ai/sdk");
+  const { requeteDeLaConsigne } = await import("@/quotes/consigne-ia");
+  const n = await new Anthropic().messages.countTokens(requeteDeLaConsigne({ entreprise, positions, articles, consigne: s.consigne, portee: s.portee }));
+  const pire = (n.input_tokens * PRIX.cacheEcrit + SORTIE_MAX * PRIX.sortie) / 1_000_000;
+  // « --sec » : le devis composé et son compte de jetons, sans aucun appel payant.
   if (process.argv.includes("--sec")) {
-    const { default: Anthropic } = await import("@anthropic-ai/sdk");
-    const { requeteDeLaConsigne } = await import("@/quotes/consigne-ia");
-    const n = await new Anthropic().messages.countTokens(requeteDeLaConsigne({ entreprise, positions, articles, consigne: s.consigne, portee: s.portee }));
-    console.log(`${positions.length} postes, ${articles.length} articles, ${n.input_tokens} jetons en entrée (compte gratuit, aucun appel payant).`);
+    console.log(`${positions.length} postes, ${articles.length} articles, ${n.input_tokens} jetons en entrée ; pire coût ${pire.toFixed(3)} $ ; reste ${(PLAFOND_USD - registre.total).toFixed(3)} $ (aucun appel payant).`);
     return;
   }
+  if (registre.total + pire > PLAFOND_USD) throw new Error(`Refusé : pire coût ${pire.toFixed(3)} $, il reste ${(PLAFOND_USD - registre.total).toFixed(3)} $.`);
 
   const debut = Date.now();
   let reponse;
   try {
-    reponse = await demanderALIA({ entreprise, positions, articles, consigne: s.consigne, portee: s.portee, deadline: Date.now() + 10 * 60_000 });
+    reponse = await demanderALIA({ entreprise, positions, articles, consigne: s.consigne, portee: s.portee, deadline: Date.now() + 10 * 60_000, maxTokens: SORTIE_MAX });
   } catch (e) {
     // Un appel échoué peut avoir coûté : il compte comme un appel (son coût n'est pas connu ici), jamais relancé.
     registre.appels.push({ scenario: numero, cout: 0, quand: new Date().toISOString() });
@@ -172,7 +180,8 @@ async function main() {
       total_usd: Number(registre.total.toFixed(4)),
       appels: registre.appels.length,
       brut: reponse.brut,
-      controle: "error" in lue ? lue : { nonFait: lue.nonFait, question: lue.question, changements: lue.changements.length },
+      pire_cout_usd: Number(pire.toFixed(4)),
+      controle: "error" in lue ? lue : { nonFait: lue.nonFait, question: lue.question, choix: lue.choix, changements: lue.changements.length },
       proposition:
         issue?.etat === "prete"
           ? {
