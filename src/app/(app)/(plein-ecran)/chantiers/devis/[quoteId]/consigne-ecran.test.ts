@@ -236,6 +236,8 @@ test("la portée dans chaque état (même après un rechargement) ; le poste vis
   assert.equal(designationVisee(echec), "Plinthe carrelée");
   assert.equal(posteToujoursEnPlace(echec, (r) => (r === 5 ? "Plinthe carrelée" : null)), true);
   assert.equal(posteToujoursEnPlace(echec, (r) => (r === 5 ? "Carrelage" : null)), false);
+  // Une espace ou un retour à la ligne tapé en fin de désignation (l'enregistrement les retire) : c'est le même poste.
+  assert.equal(posteToujoursEnPlace(echec, (r) => (r === 5 ? "Plinthe carrelée \n" : null)), true);
   assert.equal(posteToujoursEnPlace({ ...echec, posteVise: null }, () => "Plinthe carrelée"), false, "désignation d'origine inconnue");
   assert.equal(posteToujoursEnPlace({ ...echec, portee: { sorte: "devis" }, posteVise: null }, () => null), true, "tout le devis");
   // Une proposition d'avant (sans posteVise) : la désignation d'avant du poste visé.
@@ -337,6 +339,7 @@ test("répondre à une question sur un poste : seulement si le poste est toujour
   assert.equal(refusDeLaReponse(question, (r) => (r === 5 ? "Chéneau en inox" : null)), null);
   // Le poste 3 retiré et enregistré : au rang 6, l'ancien poste 7.
   assert.equal(refusDeLaReponse(question, (r) => (r === 5 ? "Descente en inox" : null)), POSTE_CHANGE);
+  assert.equal(refusDeLaReponse(question, (r) => (r === 5 ? " Chéneau en inox  " : null)), null, "espaces des bords");
   assert.equal(refusDeLaReponse(question, () => null), POSTE_CHANGE);
   assert.equal(POSTE_CHANGE, "Le poste a changé : redonnez votre demande.");
   // Une question sur tout le devis : rien à vérifier.

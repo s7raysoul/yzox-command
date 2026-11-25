@@ -170,7 +170,9 @@ export function designationVisee(etat: EtatConsigne): string | null {
 export function posteToujoursEnPlace(etat: EtatConsigne, designationAuRang: (rang: number) => string | null): boolean {
   if (etat.etat === "aucune" || etat.portee.sorte !== "poste") return true;
   const attendue = designationVisee(etat);
-  return attendue !== null && designationAuRang(etat.portee.rang) === attendue;
+  // Sans les espaces des bords : le devis s'enregistre avec la désignation nettoyée, l'onglet garde le texte tapé tel quel ;
+  // une espace ou un retour à la ligne en fin de texte ne veut pas dire que le poste a changé.
+  return attendue !== null && (designationAuRang(etat.portee.rang) ?? "").trim() === attendue.trim() && attendue.trim() !== "";
 }
 
 /**

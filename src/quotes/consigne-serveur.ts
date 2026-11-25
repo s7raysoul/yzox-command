@@ -304,11 +304,14 @@ export async function demanderUneProposition(
 async function retirerLaTacheNonLancee(admin: Client, id: string): Promise<boolean> {
   try {
     const { data, error } = await admin.from("jobs").delete().eq("id", id).in("status", ["queued", "error"]).is("started_at", null).select("id");
-    if (error || data?.length) return true;
-    const { data: reste } = await admin.from("jobs").select("id").eq("id", id).maybeSingle();
-    return !reste;
+    if (!error && data?.length) return true;
+    // Rien de retiré, ou le retrait a échoué : la tâche est-elle encore là ? Dans le doute (lecture en échec aussi), on la
+    // tient pour partie : l'écran la suit et offre « Arrêter l'IA », au lieu de dire « réessayez » devant une tâche restée
+    // en file qui refuserait toute nouvelle demande.
+    const { data: reste, error: lecture } = await admin.from("jobs").select("id").eq("id", id).maybeSingle();
+    return !lecture && !reste;
   } catch {
-    return true;
+    return false;
   }
 }
 

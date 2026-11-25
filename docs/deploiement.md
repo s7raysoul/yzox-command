@@ -201,6 +201,38 @@ Ce qui change pour l'équipe dès le déploiement :
 
 **Défaire** : Netlify, **Deploys**, le dernier déploiement de la v3.5 (07.11.2026), **Publish deploy**. Rien à défaire dans la base. Le numéro de build de `/login` redevient celui noté à l'étape 1. Attention : après ce retour en arrière, `main` contient toujours le correctif, et la prochaine publication de `main` le remettrait en ligne ; si le correctif lui-même est en cause, il faut d'abord le corriger ou l'annuler dans `main` (et vérifier dans Netlify que la publication automatique n'est pas restée bloquée sur l'ancien déploiement).
 
+### Mise à jour v4.1 « modifier un devis avec l'IA » (prête le 26.11.2026, attend le « mets en ligne »)
+
+**Pourquoi.** Demande du patron (25.11.2026) : après la lecture des plans, pouvoir dire ou écrire à l'IA ce qu'il faut changer (« pas de chéneaux ni de descentes en inox, je les veux en zinc ») et qu'elle adapte tout le devis ; pouvoir aussi le faire poste par poste, lui faire ajouter des postes qui manquent, et rajouter des plans oubliés. Jusqu'ici le devis se corrigeait poste par poste : 100 à 150 gestes pour changer une matière sur dix postes (relevé de l'ergonome).
+
+**Le code seulement** : aucune migration, aucune nouvelle variable chez l'hébergeur, aucune donnée touchée. Branche `devis-ia` (depuis `cde61bf7`).
+- **Trois entrées, un seul panneau** sur l'écran d'un devis : « Modifier avec l'IA » (tout le devis ; carte Postes et menu « ⋯ » au téléphone, carte de la colonne de droite à l'ordinateur), « Changer ce poste avec l'IA » (panneau d'un poste ; l'IA propose aussi les postes liés, décision du patron), « Ajouter avec l'IA » (postes manquants). Il parle (`src/kit/parler.tsx`) ou il écrit ;
+- **L'IA montre d'abord, il applique** (décision du patron) : une tâche de fond prépare une proposition ; rien n'est écrit dans le devis. Il vérifie chaque changement (avant/après, « Garder ce changement », total qui suit), tape une quantité ou un prix qui manque, puis « Appliquer » ou « Annuler ». Une ligne « Revenir au devis d'avant les changements de l'IA » défait d'un pas, tant que rien d'autre n'a changé. Une demande pas claire : l'IA pose une question, avec des réponses à toucher ;
+- **Jamais de prix ni de quantité inventés** : un prix vient de la bibliothèque de l'entreprise du devis (relue au moment d'appliquer), sinon le poste est « prix à donner » ; une quantité inconnue se tape avant « Appliquer » ; **le prix d'une option est obligatoire** (une option part chez le client sans passer par la garde d'envoi des prix). `price_items` n'est jamais écrite ;
+- **Mêmes garde-fous que les corrections à la main** : « Appliquer » et le retour en arrière passent par `corrigerLesPostes` (version, devis signé refusé, envoi en suspens refusé, avertissement « ce devis est chez le client » puis « Corriger, puis le renvoyer ») ; refus pendant une lecture de plans ; ni le champ `lie` ni les raisons de l'IA ne vont chez le client ;
+- **Où vit la proposition** : dans une tâche `jobs` de type `quote` dont la charge porte `consigne` (`src/quotes/consigne-tache.ts`). Aucun autre code ne lit les tâches par devis : le ménage du matin, le suivi de lecture et l'accueil se fondent sur `quotes.status`, que la demande ne touche pas ;
+- **« Joindre des plans »** devient un vrai bouton sous « Ajouter un poste » (la fonction existait en lien dans une phrase grise) ; son comportement ne change pas : les postes déjà là restent, ceux des nouveaux plans s'ajoutent.
+
+**L'appel à l'IA** : modèle de la lecture des devis (`QUOTE_MODEL`), sortie structurée, toute la bibliothèque de l'entreprise envoyée (mise en cache), le nom et l'adresse du client ne partent pas. Mesuré sur 11 appels réels autorisés par le patron (devis d'exemple en mémoire, bibliothèque de 229 articles, 0,86 $ en tout) : 3 à 40 s par demande (d'où la tâche de fond : une action serveur est coupée vers 26 s), 0,03 à 0,17 $ par demande ; aucune proposition n'a contenu de prix hors bibliothèque ni de quantité devinée. Non mesuré : un devis de 300 postes, une bibliothèque de 3 000 articles (environ 200 000 jetons par demande), la production.
+
+**Lectures** : aucune lecture lourde (`rpc`) de plus. À l'ouverture d'un devis encore modifiable : deux lectures de tables (le devis, sa dernière tâche). Pendant le travail de l'IA : la même relecture toutes les 3 s, puis 5, 10 et 20 s ; arrêtée onglet caché, panneau fermé depuis 3 minutes, et après 16 minutes.
+
+**Marche à suivre** : hors de la chaîne du matin (05:00 à 07:00 UTC) et sans tâche en cours ; 1. `main` reçoit `devis-ia` (avance simple) ; 2. `pnpm build` et l'essai local des cinq fonctions de fond ; 3. `git push origin main` ; 4. attendre le déploiement « ready » ; 5. `/login` répond 200 ; 6. le journal des fonctions ne montre aucune erreur. **Contrôles au premier usage du patron** (lecture seule) : une tâche `quote` avec `payload.consigne`, finie `done` ; aucune `rpc` nouvelle au journal de la base ; la durée de la tâche ; `quotes.version` n'avance qu'à « Appliquer ».
+
+**Pour défaire** : Netlify, **Deploys**, le déploiement d'avant (`6b069c1e41328243de1203de`, code `28af27cf`), **Publish deploy** ; `main` contient toujours le code : l'annuler d'abord dans `main` s'il est en cause. Rien à défaire dans la base. **Attention** : ne revenir en arrière que lorsqu'aucune demande à l'IA n'est en file ou en cours (`select id from jobs where type = 'quote' and payload ? 'consigne' and status in ('queued','running');`) : le code d'avant traiterait cette tâche comme une lecture de plans. Les devis déjà modifiés restent modifiés (ce sont des corrections ordinaires).
+
+**À savoir** :
+- chaque demande est un appel payant à l'IA ; « Arrêter l'IA » empêche l'appel s'il n'est pas encore parti, sinon sa réponse est ignorée (l'appel est payé) ;
+- une réponse à une question de l'IA se touche d'un doigt et lance aussitôt un nouvel appel ;
+- sur ordinateur large, la liste des postes laisse sa place à la vérification tant qu'une proposition « tout le devis » attend (maquette acceptée) ;
+- si de nouveaux plans reprennent des éléments déjà chiffrés, la lecture peut ajouter des postes en double ; l'IA ne les retire pas seule ;
+- deux postes de même désignation : après le retrait d'un poste, une réponse à une question peut viser l'autre (rare ; l'avant/après le montre) ;
+- après une double panne (écriture du devis en échec, puis retrait de la marque en échec), l'écran peut dire « appliquée » alors que rien n'a été écrit : le retour en arrière est alors refusé, aucun ancien poste n'est réécrit ;
+- une frappe faite sur l'écran pendant une relecture automatique du devis (demande refusée pour version dépassée) peut être perdue ;
+- les réponses de l'IA varient d'un appel à l'autre sur les cas limites : c'est le patron qui garde ou écarte ;
+- essai au navigateur sans l'IA : `CONSIGNE_IA_DOUBLURE` (`docs/design.md`, § 5 bis), refusé chez l'hébergeur ; essai payant : `scripts/essai-consigne-reel.ts`, à la main seulement, avec l'accord du patron ;
+- non vu : la vraie dictée au micro, le clavier d'un vrai téléphone, un devis de plus de quarante postes à l'écran, un devis déjà chez le client.
+
 ### Mise à jour v4.0.6 « la collecte du matin va toujours au bout » (en ligne depuis le 25.11.2026)
 
 **Pourquoi.** Deux pannes de la chaîne du matin, relevées en lecture seule :
