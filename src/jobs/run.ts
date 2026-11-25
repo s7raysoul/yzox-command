@@ -26,6 +26,8 @@ import { alertMissedBatches, alertNewProjects } from "@/push/send";
 import { cleanupQuotes } from "@/quotes/cleanup";
 import { nettoyerFichiersOrphelins } from "@/companies/fichiers-orphelins";
 import { runQuote } from "@/quotes/run";
+import { runConsigne, type ChargeConsigne } from "@/quotes/consigne-tache";
+import type { demanderALIA } from "@/quotes/consigne-ia";
 import { pourLeJournal } from "@/lib/journal";
 
 export type JobType = "collect" | "dossier" | "draft" | "drafts" | "daily" | "followups" | "architects" | "digest" | "estimate" | "quote" | "contact";
@@ -46,6 +48,11 @@ type Payload = {
   quoteId?: string;
   /** « quote » : plans joints à un devis existant (ses postes restent, les nouveaux s'ajoutent). */
   ajout?: boolean;
+  /**
+   * « quote » d'une consigne pour tout le devis (src/quotes/consigne-tache.ts) : l'IA prépare une proposition, rendue dans le
+   * résultat de la tâche ; rien n'est écrit dans le devis. Une tâche « quote » sans migration : jobs_type_check reste la même.
+   */
+  consigne?: ChargeConsigne;
   test?: boolean;
   /**
    * « draft » lancée par « Garder » (une lettre par entreprise) : seulement si l'entreprise n'a encore aucun brouillon sur ce
@@ -286,6 +293,8 @@ export type DependancesDeLaTache = {
     trier?: typeof analyzePending;
     /** Le rattrapage du matin d'une tâche « followups » du matin (les tests le remplacent). */
     rattraper?: typeof rattraperLeMatin;
+    /** L'IA d'une consigne pour tout le devis (les tests passent une réponse enregistrée : aucun appel réel). */
+    proposerConsigne?: typeof demanderALIA;
 };
 
 /**
@@ -483,6 +492,11 @@ async function executerLaTache(jobId: string, deps: DependancesDeLaTache) {
         );
         break;
       case "quote":
+        // Une consigne pour tout le devis : la proposition de l'IA, rendue comme résultat ; le devis n'est pas écrit.
+        if (payload.consigne) {
+          result = await runConsigne(supabase, { quoteId: payload.quoteId!, consigne: payload.consigne }, deps.proposerConsigne ? { demander: deps.proposerConsigne } : {});
+          break;
+        }
         // Devis sur plans : postes et quantités lus sur les plans, prix repris de la bibliothèque de l'entreprise.
         result = await runQuote(supabase, { quoteId: payload.quoteId!, ajout: payload.ajout === true });
         break;

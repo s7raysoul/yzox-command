@@ -447,6 +447,8 @@ function describe(type: string, result: Record<string, unknown> | null) {
     return skipped ?? "Message commun prêt.";
   }
   if (type === "quote") {
+    // Une consigne pour tout le devis : sa proposition se lit par lireLaConsigne (consigne-actions.ts).
+    if ((result as { consigne?: unknown }).consigne === true) return "Proposition de l'IA prête : relisez-la avant de l'appliquer.";
     const { positions = 0, missing = 0, skipped } = result as { positions?: number; missing?: number; skipped?: string };
     if (skipped) return skipped;
     return `Devis prêt : ${positions} poste${positions > 1 ? "s" : ""}${missing > 0 ? `, dont ${missing} sans prix` : ""}.`;
