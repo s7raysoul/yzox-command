@@ -47,7 +47,8 @@ import type { DevisServeur, EnvoiServeur } from "./types";
 import type { EtatConsigne } from "@/quotes/consigne-serveur";
 import { disponibiliteIA } from "./consigne-ecran";
 import { BoutonIA, OptionIA } from "./bouton-ia";
-import { CarteConsigneColonne, CarteEtatConsigne, CarteRelectureColonne, LigneRevenir, PanneauConsigne, useConsigne, useEcranLarge } from "./consigne-vue";
+import { useConsigne, useEcranLarge } from "./consigne-etat";
+import { CarteConsigneColonne, CarteEtatConsigne, CarteRelectureColonne, LigneRevenir, PanneauConsigne } from "./consigne-vue";
 
 // La page d'un devis (lot 5, maquette écrans 11, 14, 14b, 15) : de haut en bas le client, l'état, les postes, ce que l'IA a
 // compris, le client et le chantier ; le total vit dans la barre du bas, à côté de « Envoyer au client ». Plus de bouton
@@ -838,12 +839,11 @@ export function EcranDevis({
             </div>
           )}
           <LigneRevenir c={ia} versionEcran={enr.version} />
+          {/* Sur ordinateur large, une demande sur tout le devis : ses changements à la place de la liste des postes. */}
+          <CarteRelectureColonne c={ia} />
         </div>
         <div className="empty:hidden max-xl:order-6 xl:contents">
-          {/* Sur ordinateur large, une demande sur tout le devis : ses changements à la place de la liste des postes. */}
-          {ia.dansLaColonne && ia.phase === "relecture" ? (
-            <CarteRelectureColonne c={ia} />
-          ) : (
+          {!(ia.dansLaColonne && ia.phase === "relecture") && (
           <Carte titre="Postes" compteur={postes.length || undefined} className="[&>[data-poste]+[data-poste]]:border-t [&>[data-poste]+[data-poste]]:border-filet">
             <BoutonIA dispo={dispoIA} onClick={modifierAvecLIA} className="px-3 pt-1 pb-2 xl:hidden">
               Modifier avec l&apos;IA

@@ -9,7 +9,7 @@ import type { Disponibilite } from "./consigne-ecran";
 // Les entrées de « Modifier avec l'IA » (carte Postes, menu « ⋯ », panneau d'un poste, sous « Ajouter un poste ») : la même pilule
 // partout, grisée avec sa raison dessous pendant une lecture des plans, absente pour un devis signé ou perdu.
 
-export function BoutonIA({ dispo, children, onClick, taille, className }: { dispo: Disponibilite; children: React.ReactNode; onClick: () => void; taille?: "compacte"; className?: string }) {
+export function BoutonIA({ dispo, children, onClick, taille, className }: { dispo: Disponibilite; children?: React.ReactNode; onClick: () => void; taille?: "compacte"; className?: string }) {
   if (dispo.sorte === "absente") return null;
   return (
     <div className={cn("flex flex-col gap-1", className)}>

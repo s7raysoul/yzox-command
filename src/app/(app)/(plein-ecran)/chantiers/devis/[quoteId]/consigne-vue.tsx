@@ -1,40 +1,27 @@
 "use client";
 
 import { Check, CircleAlert, Library, LoaderCircle, Plus, Sparkles, Undo2 } from "lucide-react";
-import { useEffect, useRef, useState, useSyncExternalStore, useTransition } from "react";
-import { annulerLaProposition, appliquerLaProposition, donnerUneConsigne, lireLaConsigne, revenirAvantLaConsigne, type ResultatConsigne } from "@/app/(app)/_devis/consigne-actions";
 import { formatAmount } from "@/estimates/numbers";
-import { auReseau } from "@/lib/au-reseau";
 import { Bouton } from "@/kit/bouton";
 import { Carte } from "@/kit/carte";
 import { ZoneTexte } from "@/kit/champ";
 import { cn } from "@/kit/cn";
-import { useMessage } from "@/kit/message";
 import { Panneau } from "@/kit/panneau";
 import { Pastille } from "@/kit/pastille";
 import { ajouterLaPhrase, BoutonParler } from "@/kit/parler";
-import { TOUT_LE_DEVIS, type Portee, type PosteResume, type Proposition } from "@/quotes/consigne";
-import type { EtatConsigne } from "@/quotes/consigne-serveur";
+import { TOUT_LE_DEVIS, type PosteResume, type Proposition } from "@/quotes/consigne";
 import { quoteLineTotal } from "@/quotes/positions";
 import {
-  attendQuelqueChose,
   avecCases,
   avecLExemple,
   carteDuHaut,
   ceQueLeTotalNeComptePas,
-  CHOIX_VIDE,
-  delaiDeRelecture,
   differenceDeMots,
-  etatDeLaRelecture,
   exemplesDeLaSaisie,
   groupesDeLaRelecture,
   introDeLaSaisie,
   libelleDeLaDemande,
-  messageApresApplication,
   pastillesDeLaRelecture,
-  phaseDeLaConsigne,
-  porteeDeLEtat,
-  positionsDeLaPage,
   prixADonner,
   prixTape,
   quantiteADonner,
@@ -46,11 +33,9 @@ import {
   titreDeLaSaisie,
   type Choix,
   type Ligne,
-  type Phase,
 } from "./consigne-ecran";
-import { parUnite } from "./panneau-poste";
-import type { Executer } from "./pour-ce-devis";
-import type { PosteServeur } from "./types";
+import type { useConsigne } from "./consigne-etat";
+import { parUnite } from "./postes";
 
 // « Modifier avec l'IA » (maquette acceptée le 25.11.2026) : trois entrées (tout le devis, un poste, des postes à ajouter), un
 // seul panneau, une seule relecture. Au téléphone, tout passe par un panneau qui monte du bas ; sur ordinateur large, la demande
@@ -58,373 +43,7 @@ import type { PosteServeur } from "./types";
 // Rien n'est écrit dans le devis avant « Appliquer » (src/quotes/consigne-serveur.ts) ; la logique de l'écran est dans
 // consigne-ecran.ts (testée).
 
-/** Ordinateur large (1280 px, « xl ») : la colonne de droite existe. Au rendu du serveur : non. */
-export function useEcranLarge(): boolean {
-  return useSyncExternalStore(
-    (rappel) => {
-      const m = window.matchMedia("(min-width: 1280px)");
-      m.addEventListener("change", rappel);
-      return () => m.removeEventListener("change", rappel);
-    },
-    () => window.matchMedia("(min-width: 1280px)").matches,
-    () => false,
-  );
-}
-
-const ECARTEE = (quoteId: string) => `yzox-consigne-ecartee:${quoteId}`;
-
-function lireEcartee(quoteId: string): string | null {
-  try {
-    return window.localStorage.getItem(ECARTEE(quoteId));
-  } catch {
-    return null;
-  }
-}
-
-function noterEcartee(quoteId: string, jobId: string) {
-  try {
-    window.localStorage.setItem(ECARTEE(quoteId), jobId);
-  } catch {
-    // Stockage refusé (navigation privée) : la carte reviendra au prochain chargement, rien de grave.
-  }
-}
-
-export type DependancesConsigne = {
-  quoteId: string;
-  /** L'état lu par la page (lireLaConsigneDuDevis : deux lectures de tables). */
-  initiale: EtatConsigne;
-  /** Les postes lus par la page : ceux de la proposition tant que le devis n'a pas changé (le total de la sélection). */
-  postes: PosteServeur[];
-  /** La version que l'écran a enregistrée (enr.version). */
-  version: () => number;
-  /** Tout enregistrer d'abord, puis le geste (la règle des autres actions de l'écran). */
-  apresEnregistrement: (geste: () => void) => void;
-  /** Une action qui écrit le devis : chez le client, « Corriger, puis le renvoyer » d'abord (aConfirmer). */
-  executer: Executer;
-  /** La page relue après une écriture (router.refresh). */
-  relire: () => void;
-  /** La correction d'un devis chez le client a déjà été acceptée sur cette page. */
-  correction: () => boolean;
-  /** Le rang d'un poste dans la version enregistrée (null : poste neuf, pas encore enregistré). */
-  rangDuPoste: (cle: string) => number | null;
-  /** La désignation d'un poste par son rang dans la version enregistrée. */
-  designationAuRang: (rang: number) => string | null;
-  /** Au téléphone et sur un ordinateur moyen, la demande vit dans un panneau ; sur ordinateur large, dans la colonne de droite. */
-  large: boolean;
-};
-
-/** L'entrée touchée : la portée, et pour un poste, sa clé à l'écran (son rang se relit après l'enregistrement). */
-export type Entree = { sorte: "devis" } | { sorte: "ajout" } | { sorte: "poste"; cle: string; rang: number; designation: string };
-
-/**
- * L'état de la demande à l'IA sur cet écran : lu par la page, relu à un rythme calme pendant que l'IA travaille
- * (delaiDeRelecture), et changé par les gestes. Rien d'autre n'est lu à l'ouverture de l'écran.
- */
-export function useConsigne(d: DependancesConsigne) {
-  const montrer = useMessage();
-  const [etat, setEtat] = useState<EtatConsigne>(d.initiale);
-  const [initialeVue, setInitialeVue] = useState(d.initiale);
-  const lancement = useRef(false);
-  // La page relue (après « Appliquer », un autre geste) : son état fait foi, sauf pendant le lancement d'une demande.
-  if (d.initiale !== initialeVue) {
-    setInitialeVue(d.initiale);
-    if (!lancement.current) setEtat(d.initiale);
-  }
-  const [ouvert, setOuvert] = useState(false);
-  const [nouvelle, setNouvelle] = useState(false);
-  const [entree, setEntree] = useState<Entree>({ sorte: "devis" });
-  const [texte, setTexte] = useState("");
-  const [reponse, setReponse] = useState("");
-  const [erreur, setErreur] = useState<string | null>(null);
-  const [choixPar, setChoixPar] = useState<{ jobId: string; choix: Choix } | null>(null);
-  const [lancees, setLancees] = useState<Map<string, Portee>>(() => new Map());
-  const [ecartee, setEcartee] = useState<string | null>(null);
-  const [enCours, demarrer] = useTransition();
-  // Relire l'état : la date où le panneau a été fermé pendant le travail, et un compteur pour relancer la relecture.
-  const fermeLe = useRef<number | null>(null);
-  const ouvertRef = useRef(false);
-  const [relancer, setRelancer] = useState(0);
-  const vuLe = useRef(new Map<string, number>());
-
-  useEffect(() => {
-    ouvertRef.current = ouvert;
-  }, [ouvert]);
-  useEffect(() => {
-    // Lu après l'hydratation : le stockage du navigateur n'existe pas au rendu du serveur.
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- une seule lecture, au montage
-    setEcartee(lireEcartee(d.quoteId));
-  }, [d.quoteId]);
-
-  const jobId = etat.etat === "aucune" ? null : etat.jobId;
-  const choix = choixPar && choixPar.jobId === jobId ? choixPar.choix : CHOIX_VIDE;
-  const setChoix = (f: (c: Choix) => Choix) => jobId && setChoixPar({ jobId, choix: f(choix) });
-
-  // Pendant que l'IA travaille : relire à un rythme calme, jamais onglet caché, plus du tout panneau fermé depuis longtemps.
-  const enAttente = etat.etat === "en_cours" ? etat.jobId : null;
-  useEffect(() => {
-    if (!enAttente) return;
-    if (!vuLe.current.has(enAttente)) vuLe.current.set(enAttente, Date.now());
-    const debut = vuLe.current.get(enAttente)!;
-    let fini = false;
-    let minuteur: ReturnType<typeof setTimeout> | undefined;
-    const planifier = () => {
-      clearTimeout(minuteur);
-      const delai = delaiDeRelecture({
-        ecouleMs: Date.now() - debut,
-        visible: document.visibilityState === "visible",
-        fermeDepuisMs: d.large || ouvertRef.current || fermeLe.current === null ? null : Date.now() - fermeLe.current,
-      });
-      if (delai !== null) minuteur = setTimeout(lire, delai);
-    };
-    const lire = async () => {
-      const r = await lireLaConsigne(d.quoteId).catch(() => null);
-      if (fini) return;
-      const lu = r?.consigne;
-      if (lu && !(lu.etat === "en_cours" && lu.jobId === enAttente)) {
-        setEtat(lu);
-        if (lu.etat !== "en_cours" && !ouvertRef.current && !d.large) {
-          const carte = carteDuHaut(lu);
-          // Court : la carte du haut dit le reste (le message ne la répète pas).
-          if (carte) montrer(lu.etat === "prete" && !lu.devisChange ? "Les changements de l'IA sont prêts." : "L'IA a répondu.", { action: { texte: "Voir", faire: () => voir() } });
-        }
-        return;
-      }
-      planifier();
-    };
-    const auRetour = () => {
-      if (document.visibilityState !== "visible") return clearTimeout(minuteur);
-      void lire();
-    };
-    planifier();
-    document.addEventListener("visibilitychange", auRetour);
-    return () => {
-      fini = true;
-      clearTimeout(minuteur);
-      document.removeEventListener("visibilitychange", auRetour);
-    };
-    // voir et montrer sont relus au rendu ; la relecture ne repart que pour une autre tâche ou sur demande.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enAttente, relancer, d.quoteId, d.large]);
-
-  const porteeSaisie: Portee = entree.sorte === "poste" ? { sorte: "poste", rang: entree.rang } : entree.sorte === "ajout" ? { sorte: "ajout" } : TOUT_LE_DEVIS;
-  const phase: Phase = phaseDeLaConsigne(etat, nouvelle);
-  const portee: Portee = phase === "saisie" ? porteeSaisie : (porteeDeLEtat(etat, lancees) ?? TOUT_LE_DEVIS);
-
-  function ouvrir(e: Entree) {
-    const attend = attendQuelqueChose(etat);
-    setNouvelle(!attend);
-    if (!attend) {
-      const memeEntree = e.sorte === entree.sorte && (e.sorte !== "poste" || (entree.sorte === "poste" && entree.cle === e.cle));
-      if (!memeEntree) setTexte("");
-      setEntree(e);
-    }
-    setErreur(null);
-    fermeLe.current = null;
-    setOuvert(true);
-  }
-
-  /** La carte du haut (ou le message) touchée : ce qui attend, et la relecture repart si l'IA travaille encore. */
-  function voir() {
-    setNouvelle(false);
-    setErreur(null);
-    fermeLe.current = null;
-    setOuvert(true);
-    setRelancer((n) => n + 1);
-  }
-
-  function fermer() {
-    setOuvert(false);
-    setErreur(null);
-    if (etat.etat === "en_cours") fermeLe.current = Date.now();
-    // Une demande sur un poste ou d'ajout, fermée sans être envoyée : la colonne de droite repart d'une demande sur tout le devis.
-    if (phase === "saisie" && entree.sorte !== "devis") {
-      setEntree({ sorte: "devis" });
-      setTexte("");
-    }
-  }
-
-  function lancerAvec(consigne: string, porteeVoulue: Portee | null, suiteDe: string | null, apres?: () => void) {
-    const lu = consigne.trim();
-    if (!lu) return setErreur(suiteDe ? "Écrivez ou dites votre réponse." : "Écrivez ou dites ce que l'IA doit changer.");
-    setErreur(null);
-    d.apresEnregistrement(() =>
-      demarrer(async () => {
-        // Le rang du poste relu après l'enregistrement (il a pu bouger) : un poste jamais enregistré ne se change pas avec l'IA.
-        let p = porteeVoulue;
-        if (p?.sorte === "poste" && entree.sorte === "poste" && !suiteDe) {
-          const rang = d.rangDuPoste(entree.cle);
-          if (rang === null) return setErreur("Ce poste n'est pas encore enregistré : complétez-le d'abord.");
-          p = { sorte: "poste", rang };
-        }
-        lancement.current = true;
-        const r: ResultatConsigne = await auReseau(() => donnerUneConsigne(d.quoteId, { version: d.version(), consigne: lu, portee: p, suiteDe }));
-        lancement.current = false;
-        if (r.error || !r.jobId) return setErreur(r.error ?? "La demande n'a pas pu partir : réessayez.");
-        const id = r.jobId;
-        const porteeLancee = suiteDe ? (lancees.get(suiteDe) ?? p ?? TOUT_LE_DEVIS) : (p ?? TOUT_LE_DEVIS);
-        setLancees((m) => new Map(m).set(id, porteeLancee));
-        setEtat({ etat: "en_cours", jobId: id, consigne: lu, depuis: new Date().toISOString() });
-        setNouvelle(false);
-        fermeLe.current = null;
-        apres?.();
-      }),
-    );
-  }
-
-  const lancer = () => lancerAvec(texte, porteeSaisie, null, () => setTexte(""));
-  const repondre = () => etat.etat === "question" && lancerAvec(reponse, null, etat.jobId, () => setReponse(""));
-
-  /** « Refaire avec la même demande » : la même demande et la même portée ; un poste qui a bougé fait repasser par la saisie. */
-  function refaire() {
-    if (etat.etat !== "prete" && etat.etat !== "echec") return;
-    const p = etat.etat === "prete" ? etat.proposition.portee : (lancees.get(etat.jobId) ?? null);
-    if (!p) return changerLaDemande();
-    if (p.sorte === "poste" && etat.etat === "prete") {
-      const vise = etat.proposition.changements.find((c) => c.sorte === "modifie" && c.rang === p.rang && !(c as Ligne).lie);
-      const avant = vise && vise.sorte === "modifie" ? vise.avant.designation : null;
-      if (avant !== null && d.designationAuRang(p.rang) !== avant) {
-        changerLaDemande();
-        return setErreur("Le poste a changé de place ou de texte : relisez la demande, puis préparez-la de nouveau.");
-      }
-    }
-    const consigne = etat.consigne;
-    d.apresEnregistrement(() =>
-      demarrer(async () => {
-        lancement.current = true;
-        const r: ResultatConsigne = await auReseau(() => donnerUneConsigne(d.quoteId, { version: d.version(), consigne, portee: p }));
-        lancement.current = false;
-        if (r.error || !r.jobId) return setErreur(r.error ?? "La demande n'a pas pu partir : réessayez.");
-        const id = r.jobId;
-        setLancees((m) => new Map(m).set(id, p));
-        setEtat({ etat: "en_cours", jobId: id, consigne, depuis: new Date().toISOString() });
-        setNouvelle(false);
-      }),
-    );
-  }
-
-  /** « Changer la demande » : la saisie, la demande d'avant déjà écrite. */
-  function changerLaDemande() {
-    if (etat.etat === "aucune") return;
-    const p = porteeDeLEtat(etat, lancees);
-    setTexte(etat.consigne);
-    if (p?.sorte === "ajout") setEntree({ sorte: "ajout" });
-    else if (p?.sorte !== "poste") setEntree({ sorte: "devis" });
-    setNouvelle(true);
-    setErreur(null);
-  }
-
-  /** « Annuler » (une proposition, une question) ou « Arrêter l'IA » (pendant le travail) : rien n'est écrit dans le devis. */
-  function annuler(arret = false) {
-    if (etat.etat === "aucune") return;
-    const { jobId: id, consigne } = etat;
-    demarrer(async () => {
-      const r = await auReseau(() => annulerLaProposition(d.quoteId, { jobId: id }));
-      if (r.error) return setErreur(r.error);
-      setEtat({ etat: "annulee", jobId: id, consigne });
-      setOuvert(false);
-      montrer(arret ? "IA arrêtée : le devis n'a pas changé." : (r.message ?? "Proposition annulée : le devis n'a pas changé."));
-    });
-  }
-
-  /** « Fermer » après « rien à changer » ou un échec : la carte du haut ne revient pas (ce navigateur s'en souvient). */
-  function ecarter() {
-    if (etat.etat !== "sans_effet" && etat.etat !== "echec") return fermer();
-    noterEcartee(d.quoteId, etat.jobId);
-    setEcartee(etat.jobId);
-    // « Rien à changer » se range aussi chez le serveur (annulée) ; un échec n'y laisse rien à ranger.
-    if (etat.etat === "sans_effet") void auReseau(() => annulerLaProposition(d.quoteId, { jobId: etat.jobId }));
-    setOuvert(false);
-  }
-
-  const positions = positionsDeLaPage(d.postes);
-  const relecture = etat.etat === "prete" ? etatDeLaRelecture(positions, etat.proposition, choix) : null;
-
-  /** « Revenir au devis d'avant les changements de l'IA » (la ligne, ou « Annuler » du message) : rien d'autre ne change. */
-  async function revenirSansDemander(id: string, consigne: string): Promise<{ error?: string } | void> {
-    const r = await auReseau(() => revenirAvantLaConsigne(d.quoteId, { jobId: id, confirmeCorrection: d.correction() }));
-    if (r.error) return { error: r.error };
-    setEtat({ etat: "defaite", jobId: id, consigne });
-    d.relire();
-  }
-
-  function revenir() {
-    if (etat.etat !== "appliquee") return;
-    const { jobId: id, consigne } = etat;
-    d.apresEnregistrement(() =>
-      demarrer(async () => {
-        const e = await d.executer(
-          (confirme) => auReseau(() => revenirAvantLaConsigne(d.quoteId, { jobId: id, confirmeCorrection: confirme })),
-          (r) => {
-            setEtat({ etat: "defaite", jobId: id, consigne });
-            montrer(r.message ?? "Le devis est revenu comme avant les changements de l'IA.", { suivre: true });
-            d.relire();
-          },
-        );
-        if (e) montrer(e);
-      }),
-    );
-  }
-
-  function appliquer() {
-    if (etat.etat !== "prete" || !relecture || !relecture.bouton.disponible) return;
-    const { jobId: id, consigne, proposition } = etat;
-    const envoi = relecture.envoi;
-    const gardees = envoi.gardes.map((i) => proposition.changements[i]);
-    setErreur(null);
-    d.apresEnregistrement(() =>
-      demarrer(async () => {
-        const e = await d.executer(
-          (confirme) => auReseau(() => appliquerLaProposition(d.quoteId, { jobId: id, gardes: envoi.gardes, quantites: envoi.quantites, prix: envoi.prix, confirmeCorrection: confirme })),
-          (r) => {
-            const version = (r as ResultatConsigne).version ?? d.version();
-            setEtat({ etat: "appliquee", jobId: id, consigne, proposition, version, defaisable: true });
-            setOuvert(false);
-            montrer(messageApresApplication(gardees), { annuler: () => revenirSansDemander(id, consigne) });
-            d.relire();
-          },
-        );
-        if (!e) return;
-        // Le devis ou les prix ont changé depuis la proposition : elle ne vaut plus, « Refaire avec la même demande ».
-        if (/depuis la proposition/.test(e)) setEtat({ ...etat, devisChange: true });
-        setErreur(e);
-      }),
-    );
-  }
-
-  return {
-    etat,
-    phase,
-    portee,
-    entree,
-    ouvert,
-    enCours,
-    erreur,
-    texte,
-    setTexte,
-    reponse,
-    setReponse,
-    choix,
-    setChoix,
-    relecture,
-    ecartee,
-    ouvrir,
-    voir,
-    fermer,
-    lancer,
-    repondre,
-    refaire,
-    changerLaDemande,
-    annuler,
-    ecarter,
-    appliquer,
-    revenir,
-    /** La portée de la demande en cours est connue (lancée sur cet écran, ou lue dans la proposition). */
-    porteeConnue: porteeDeLEtat(etat, lancees) !== null,
-    /** La demande vit dans la colonne de droite (ordinateur large, tout le devis), pas dans un panneau. */
-    dansLaColonne: d.large && portee.sorte === "devis",
-  };
-}
-
+/** L'état de la demande à l'IA et ses gestes (consigne-etat.ts, useConsigne). */
 export type Consigne = ReturnType<typeof useConsigne>;
 
 // ——— Ce qui attend, en haut du devis ———
@@ -478,11 +97,11 @@ export function LigneRevenir({ c, versionEcran }: { c: Consigne; versionEcran: n
 
 // ——— Les morceaux du panneau ———
 
-function BlocDemande({ libelle, texte }: { libelle: string; texte: string }) {
+function BlocDemande({ libelle, texte, lignes = 6 }: { libelle: string; texte: string; lignes?: 3 | 6 }) {
   return (
     <div className="rounded-tuile bg-carte-2 px-4 py-3">
       <p className="text-second font-semibold text-encre-2">{libelle}</p>
-      <p className="mt-0.5 line-clamp-6 text-courant [overflow-wrap:anywhere]">« {texte} »</p>
+      <p className={cn("mt-0.5 text-courant [overflow-wrap:anywhere]", lignes === 3 ? "line-clamp-3" : "line-clamp-6")}>« {texte} »</p>
     </div>
   );
 }
@@ -756,7 +375,7 @@ function CarteChangement({
           {/* Quantité inconnue d'un poste ajouté : elle se donne ici, avant « Appliquer » (le serveur n'écrit jamais un poste sans
               quantité). Décoché, le poste ne bloque plus rien. */}
           {ligne.sorte === "ajoute" && aDonnerQuantite && garde && (
-            <div className="mt-1 grid grid-cols-[minmax(0,1fr)_auto] items-end gap-3">
+            <div className="mt-1 grid max-w-md grid-cols-[minmax(0,1fr)_auto] items-end gap-3">
               <div>
                 <label htmlFor={qId} className="mx-1 mb-1 block text-second font-semibold text-presse">
                   Quantité{unite ? ` en ${uniteLue(unite)}` : ""}
@@ -879,11 +498,11 @@ export function ListeDesChangements({ c, proposition }: { c: Consigne; propositi
 }
 
 /** Le haut de la relecture : la demande, ce qui change en une phrase, les prix et quantités à donner, ce que l'IA n'a pas fait. */
-function EnTeteRelecture({ c, proposition }: { c: Consigne; proposition: Proposition }) {
+function EnTeteRelecture({ c, proposition, colonne = false }: { c: Consigne; proposition: Proposition; colonne?: boolean }) {
   const pastilles = pastillesDeLaRelecture(proposition.changements);
   return (
     <div className="flex flex-col gap-3">
-      <BlocDemande libelle={libelleDeLaDemande(proposition.portee)} texte={proposition.consigne} />
+      <BlocDemande libelle={libelleDeLaDemande(proposition.portee)} texte={proposition.consigne} lignes={colonne ? 3 : 6} />
       <div>
         <p className="mx-1 text-titre-carte font-bold">{resumeDesChangements(proposition.changements)}</p>
         {pastilles.length > 0 && (
@@ -897,17 +516,25 @@ function EnTeteRelecture({ c, proposition }: { c: Consigne; proposition: Proposi
         )}
         {avecCases(proposition.changements) && <p className="mx-1 mt-2 text-second text-encre-2">Décochez ce que vous ne voulez pas. Le total suit.</p>}
       </div>
-      {proposition.nonFait.length > 0 && (
-        <div className="rounded-tuile bg-carte-2 px-4 py-3">
-          <p className="text-second font-bold">Ce que l&apos;IA n&apos;a pas fait</p>
-          <ul className="mt-1 flex list-disc flex-col gap-1 pl-5 text-second text-encre-2">
-            {proposition.nonFait.map((t) => (
-              <li key={t}>{t}</li>
-            ))}
-          </ul>
-        </div>
-      )}
+      {/* La colonne de droite reste plus courte que l'écran (elle reste en place pendant le défilement) : ce que l'IA n'a pas
+          fait se lit en tête de la liste des changements, à gauche. */}
+      {!colonne && <NonFait liste={proposition.nonFait} />}
       <span className="sr-only">{c.enCours ? "Un instant…" : ""}</span>
+    </div>
+  );
+}
+
+/** Ce que l'IA n'a pas pu faire, et les changements écartés par le contrôle du serveur (une phrase chacun). */
+function NonFait({ liste }: { liste: string[] }) {
+  if (liste.length === 0) return null;
+  return (
+    <div className="rounded-tuile bg-carte-2 px-4 py-3">
+      <p className="text-second font-bold">Ce que l&apos;IA n&apos;a pas fait</p>
+      <ul className="mt-1 flex list-disc flex-col gap-1 pl-5 text-second text-encre-2">
+        {liste.map((t) => (
+          <li key={t}>{t}</li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -1114,7 +741,7 @@ export function CarteConsigneColonne({ c }: { c: Consigne }) {
           </>
         ) : c.phase === "relecture" && e.etat === "prete" ? (
           <>
-            <EnTeteRelecture c={c} proposition={e.proposition} />
+            <EnTeteRelecture c={c} proposition={e.proposition} colonne />
             <PiedRelecture c={c} proposition={e.proposition} />
           </>
         ) : saisieAilleurs ? (
@@ -1138,7 +765,8 @@ export function CarteRelectureColonne({ c }: { c: Consigne }) {
   return (
     <Carte titre="Ce que l'IA propose" compteur={`${n} ${n === 1 ? "changement" : "changements"}`}>
       <p className="px-[18px] pb-3 text-second text-encre-2">Rien ne change tant que vous n&apos;avez pas appliqué. Les postes du devis reviennent ici ensuite.</p>
-      <div className="px-3 pb-2">
+      <div className="flex flex-col gap-3 px-3 pb-2">
+        <NonFait liste={e.proposition.nonFait} />
         <ListeDesChangements c={c} proposition={e.proposition} />
       </div>
     </Carte>
