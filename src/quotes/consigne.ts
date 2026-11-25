@@ -80,6 +80,8 @@ export type Changement =
       /** Ce que dit le poste quand son article est écarté (unité différente, article inconnu). */
       note?: string;
       raison: string;
+      /** Portée « un poste » : un autre poste que le poste visé, changé parce qu'il en découle (toujours avec sa raison). */
+      lie?: boolean;
     }
   | {
       sorte: "ajoute";
@@ -124,7 +126,11 @@ export type OrigineDuPrix = "bibliotheque" | "inchange" | "a_donner";
  * numéro dans Proposition.changements est celui que l'écran renvoie pour la garder (Selection.gardes).
  */
 export type LigneChangee =
-  | { sorte: "modifie"; rang: number; avant: PosteResume; apres: PosteResume; raison: string; prix: OrigineDuPrix; quantite: OrigineDeLaQuantite }
+  /**
+   * `lie` : portée « un poste », un autre poste existant que le poste visé, proposé parce qu'il en découle (pièce assortie,
+   * même matière, même dimension) ; la raison le dit. Absent ailleurs. Le poste visé vient toujours en premier.
+   */
+  | { sorte: "modifie"; rang: number; avant: PosteResume; apres: PosteResume; raison: string; prix: OrigineDuPrix; quantite: OrigineDeLaQuantite; lie?: boolean }
   | { sorte: "ajoute"; apres: number; poste: PosteResume; raison: string; prix: Exclude<OrigineDuPrix, "inchange">; quantite: Exclude<OrigineDeLaQuantite, "inchangee"> }
   | { sorte: "retire"; rang: number; avant: PosteResume; raison: string };
 
@@ -191,8 +197,8 @@ export const SCHEMA_CONSIGNE = {
 export const REGLES_CONSIGNE = `Tu aides une entreprise de construction de Suisse romande à corriger un devis déjà établi. L'entreprise te donne une consigne, par exemple « je ne veux pas les descentes ni les chéneaux en inox, je les veux en zinc », « ce poste en zinc, diamètre 100 » ou « il manque les crochets de chéneau » : tu proposes les changements de postes qui l'appliquent. L'entreprise relit ta proposition, garde ou écarte chaque changement, puis l'applique ; rien n'est changé sans elle.
 
 Ce qu'il faut changer :
-- Seulement ce que la consigne demande et ce qui en découle vraiment : tous les postes qu'elle vise (par exemple toutes les descentes et tous les chéneaux, avec leurs accessoires du même matériau), et rien d'autre. Ne reformule pas les autres postes, ne corrige rien de ton propre chef.
-- Respecte la portée donnée avec la consigne (tout le devis, un seul poste, ou ajout seulement) : un changement hors de la portée sera écarté.
+- Seulement ce que la consigne demande et ce qui en découle vraiment : tous les postes qu'elle vise (par exemple toutes les descentes et tous les chéneaux), et les postes qui vont avec eux (pièces assorties, même matière, même diamètre ou même dimension : quand la descente passe en diamètre 120, ses coudes et ses colliers en diamètre 100 passent aussi en 120). Rien d'autre : ne reformule pas les autres postes, ne corrige rien de ton propre chef.
+- Respecte la portée donnée avec la consigne (tout le devis, un seul poste, ou ajout seulement) : un changement hors de la portée sera écarté. Pour un seul poste, tu peux aussi modifier les autres postes existants qui en découlent vraiment (postes liés), chacun avec sa raison (« assorti à la descente Ø 120 ») ; jamais d'ajout ni de retrait.
 - Une quantité ne change que si la consigne le demande, ou si elle découle d'un changement que la consigne demande.
 - Si rien dans le devis n'est visé par la consigne, ne propose aucun changement et explique-le dans resume.
 - Si la consigne est ambiguë (plusieurs lectures possibles, postes visés pas clairs), ne propose aucun changement et pose une seule question simple dans question, en français courant, comme à un artisan sur le chantier. Sinon, question vaut "".
@@ -259,7 +265,7 @@ export type SuiteDeConsigne = { consigne: string; question: string };
 export function phraseDeLaPortee(portee: Portee, positions: readonly QuotePosition[]): string {
   if (portee.sorte === "poste") {
     const p = positions[portee.rang];
-    return `Un seul poste : ne change que le poste ${portee.rang + 1} (« ${clip(p?.designation ?? "", 120)} ») : sa désignation, son unité, sa quantité, son article ou son option. Aucun autre poste, aucun ajout, aucun retrait ; les autres postes ne sont là que pour le contexte.`;
+    return `Un seul poste : la consigne porte sur le poste ${portee.rang + 1} (« ${clip(p?.designation ?? "", 120)} ») : sa désignation, son unité, sa quantité, son article ou son option. Tu peux aussi modifier les autres postes existants qui découlent vraiment de ce changement (pièces assorties, même matière, même dimension), chacun avec sa raison ; aucun autre poste, aucun ajout, aucun retrait.`;
   }
   if (portee.sorte === "ajout") return "Ajout seulement : ajoute les postes qui manquent, à leur place. Ne modifie ni ne retire aucun poste existant.";
   return "Tout le devis : tu peux modifier, retirer et ajouter des postes.";
@@ -351,7 +357,7 @@ export function resumeDuPoste(p: QuotePosition, quantiteADonner = false): PosteR
 /** Le refus d'un changement hors de la portée, dit au patron (dans nonFait). */
 function horsPortee(portee: Portee): string {
   return portee.sorte === "poste"
-    ? `La consigne visait seulement le poste ${portee.rang + 1} : un changement d'un autre poste, un ajout ou un retrait a été écarté.`
+    ? `La consigne portait sur le poste ${portee.rang + 1} : un ajout ou un retrait de poste a été écarté.`
     : "Cette consigne ajoute des postes seulement : un changement d'un poste existant a été écarté.";
 }
 
@@ -394,9 +400,15 @@ export function lireLaReponse(brut: unknown, positions: readonly QuotePosition[]
       ecarter("Un changement illisible a été écarté.");
       continue;
     }
-    // La portée d'abord : un seul poste, ou ajout seulement.
-    if ((portee.sorte === "poste" && (action !== "modifier" || poste !== portee.rang + 1)) || (portee.sorte === "ajout" && action !== "ajouter")) {
+    // La portée d'abord : un seul poste (et ses postes liés, modifiés seulement), ou ajout seulement.
+    if ((portee.sorte === "poste" && action !== "modifier") || (portee.sorte === "ajout" && action !== "ajouter")) {
       ecarter(horsPortee(portee));
+      continue;
+    }
+    // Un poste lié (portée « un poste », un autre poste que le poste visé) dit toujours pourquoi il change.
+    const lie = portee.sorte === "poste" && poste !== portee.rang + 1;
+    if (lie && poste >= 1 && poste <= n && !raison) {
+      ecarter(`Le poste ${poste} était proposé sans raison avec le poste ${portee.rang + 1} : ce changement a été écarté.`);
       continue;
     }
     if (action === "retirer" || action === "modifier") {
@@ -483,6 +495,7 @@ export function lireLaReponse(brut: unknown, positions: readonly QuotePosition[]
       }
       // Rien ne change vraiment : pas de changement.
       if (Object.keys(m).every((k) => k === "sorte" || k === "rang" || k === "raison")) continue;
+      if (lie) m.lie = true;
       touches.add(rang);
       changements.push(m);
       continue;
@@ -555,7 +568,9 @@ export function lireLaReponse(brut: unknown, positions: readonly QuotePosition[]
     else c.option = false;
     ecarter(`${MAX_QUOTE_OPTIONS} options au plus par devis : des postes restent dans le devis de base.`);
   }
-  const gardes = changements.filter((c) => c.sorte !== "modifie" || Object.keys(c).some((k) => !["sorte", "rang", "raison"].includes(k)));
+  const gardes = changements.filter((c) => c.sorte !== "modifie" || Object.keys(c).some((k) => !["sorte", "rang", "raison", "lie"].includes(k)));
+  // Portée « un poste » : le poste visé d'abord, puis ses postes liés dans l'ordre du devis (l'écran les montre ainsi).
+  if (portee.sorte === "poste") gardes.sort((a, b) => Number(a.sorte === "modifie" && a.lie === true) - Number(b.sorte === "modifie" && b.lie === true));
   return { resume, question: null, nonFait: [...nonFait, ...ecartes], changements: gardes };
 }
 
@@ -659,7 +674,16 @@ function ligneDe(positions: readonly QuotePosition[], c: Changement): LigneChang
   }
   const p = positions[c.rang];
   const prix: OrigineDuPrix = c.article === undefined ? "inchange" : prixVient;
-  return { sorte: "modifie", rang: c.rang, avant: resumeDuPoste(p), apres: resumeDuPoste(posteModifie(p, c)), raison: c.raison, prix, quantite: c.quantite === undefined ? "inchangee" : (c.origineQuantite ?? "consigne") };
+  return {
+    sorte: "modifie",
+    rang: c.rang,
+    avant: resumeDuPoste(p),
+    apres: resumeDuPoste(posteModifie(p, c)),
+    raison: c.raison,
+    prix,
+    quantite: c.quantite === undefined ? "inchangee" : (c.origineQuantite ?? "consigne"),
+    ...(c.lie ? { lie: true } : {}),
+  };
 }
 
 /** La proposition : avant/après par poste, totaux avant/après (quoteTotals, avec le rabais du devis). */

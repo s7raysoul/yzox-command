@@ -52,27 +52,46 @@ test("portée lue sur le devis de l'écran : tout le devis par défaut, un poste
   assert.deepEqual(lireLaPortee({ sorte: "tout" }, 3), { error: "Portée de la consigne illisible : rechargez la page." });
   // L'IA reçoit tout le devis, et la portée en clair.
   const m = messageDeLaConsigne({ entreprise: { name: "X", cfc_codes: [], activity_description: null }, positions: DEVIS, articles: BIBLIOTHEQUE, consigne: "En zinc.", portee: { sorte: "poste", rang: 0 } });
-  assert.match(m, /## Portée\nUn seul poste : ne change que le poste 1 \(« Descente en inox Ø 100 »\)/);
+  assert.match(m, /## Portée\nUn seul poste : la consigne porte sur le poste 1 \(« Descente en inox Ø 100 »\).*aucun ajout, aucun retrait\./);
   assert.match(m, /\n3 \| 222 \| Bandeau de rive \|/);
 });
 
-test("un seul poste : seul ce poste change ; un autre poste, un ajout ou un retrait sont écartés", () => {
+test("un seul poste : le poste visé d'abord, puis ses postes liés avec leur raison ; lié sans raison, ajout et retrait écartés", () => {
+  const devis = [...DEVIS, poste("Coudes de descente en inox Ø 100", 6, "pce", null)];
   const lue = lireLaReponse(
     reponse([
+      // Le poste lié vient avant dans la réponse : la proposition remet le poste visé en premier.
+      ch({ poste: 4, designation: "Coudes de descente en zinc Ø 100", article: "aucun", raison: "Assortis à la descente en zinc." }),
       ch({ poste: 1, designation: "Descente en zinc Ø 100", article: "P2", raison: "Zinc." }),
-      ch({ poste: 2, designation: "Chéneau en cuivre", article: "aucun" }),
-      { ...ch({ poste: 3 }), action: "retirer" },
-      { ...ch({ poste: 1, designation: "Crochets", quantite: 4, quantite_vient_de: "consigne", unite: "pce", article: "P3" }), action: "ajouter" },
+      ch({ poste: 2, designation: "Chéneau en cuivre", article: "aucun", raison: "" }),
+      { ...ch({ poste: 3, raison: "Plus utile." }), action: "retirer" },
+      { ...ch({ poste: 1, designation: "Crochets", quantite: 4, quantite_vient_de: "consigne", unite: "pce", article: "P3", raison: "Manquent." }), action: "ajouter" },
     ]),
-    DEVIS,
+    devis,
     BIBLIOTHEQUE,
     { sorte: "poste", rang: 0 },
   ) as ReponseLue;
-  assert.deepEqual(lue.changements.map((c) => [c.sorte, c.sorte === "ajoute" ? c.apres : c.rang]), [["modifie", 0]]);
-  assert.deepEqual(lue.nonFait, ["La consigne visait seulement le poste 1 : un changement d'un autre poste, un ajout ou un retrait a été écarté."]);
-  const apres = appliquerLesChangements(DEVIS, lue.changements);
+  assert.deepEqual(lue.changements.map((c) => [c.sorte, c.sorte === "ajoute" ? c.apres : c.rang, c.sorte === "modifie" ? (c.lie ?? false) : null]), [
+    ["modifie", 0, false],
+    ["modifie", 3, true],
+  ]);
+  assert.deepEqual(lue.nonFait, [
+    "Le poste 2 était proposé sans raison avec le poste 1 : ce changement a été écarté.",
+    "La consigne portait sur le poste 1 : un ajout ou un retrait de poste a été écarté.",
+  ]);
+  const issue = calculerLaProposition({ positions: devis, version: 1, empreinte: "e", consigne: "En zinc.", portee: { sorte: "poste", rang: 0 } }, lue);
+  assert.ok(issue.etat === "prete");
+  const lignes = (issue as { proposition: Proposition }).proposition.changements;
+  assert.deepEqual(lignes.map((l) => (l.sorte === "modifie" ? [l.rang, l.lie ?? false, l.raison] : null)), [
+    [0, false, "Zinc."],
+    [3, true, "Assortis à la descente en zinc."],
+  ]);
+  const apres = appliquerLesChangements(devis, lue.changements);
   assert.deepEqual([apres[0].designation, apres[0].unit_price], ["Descente en zinc Ø 100", 55]);
-  assert.deepEqual(apres.slice(1), DEVIS.slice(1));
+  assert.deepEqual([apres[3].designation, apres[3].unit_price], ["Coudes de descente en zinc Ø 100", null]);
+  assert.deepEqual(apres.slice(1, 3), devis.slice(1, 3));
+  // « lie » ne s'écrit jamais dans le devis.
+  assert.equal("lie" in apres[3], false);
 });
 
 test("ajout seulement : aucune modification ni aucun retrait des postes existants", () => {

@@ -150,7 +150,7 @@ function monde(plus: Ligne = {}) {
   // Le lancement : la tâche « quote » de la consigne, en file (startJob crée la même ligne ; jamais déclenchée ici).
   const lancer = async (charge: Ligne) => {
     const id = randomUUID();
-    tables.jobs.push({ id, type: "quote", status: "queued", payload: structuredClone(charge), result: null, error: null, created_by: U, created_at: `2026-11-25T10:00:${String(n++).padStart(2, "0")}Z`, started_at: null });
+    tables.jobs.push({ id, type: "quote", status: "queued", payload: structuredClone(charge), result: null, error: null, created_by: U, created_at: new Date(Date.now() - 60_000 + n++ * 1000).toISOString(), started_at: null });
     return id;
   };
   return { Q, tables, base, lancer, devis: () => tables.quotes[0] };
@@ -181,9 +181,9 @@ test("demander : la tâche porte la consigne, la version et l'empreinte ; rien n
   const charge = (m.tables.jobs[0].payload as { quoteId: string; consigne: { texte: string; version: number; empreinte: string } });
   assert.deepEqual([charge.quoteId, charge.consigne.texte, charge.consigne.version, charge.consigne.empreinte.length], [m.Q, "Du zinc, pas d'inox.", 3, 32]);
   assert.equal(m.base.ecritures.length, 0);
-  assert.deepEqual(await lireLaConsigneDuDevis(m.base.client, m.Q), { etat: "en_cours", jobId: r.jobId, consigne: "Du zinc, pas d'inox.", depuis: "2026-11-25T10:00:00Z" });
+  assert.deepEqual(await lireLaConsigneDuDevis(m.base.client, m.Q), { etat: "en_cours", jobId: r.jobId, consigne: "Du zinc, pas d'inox.", depuis: m.tables.jobs[0].created_at });
   // Une seule consigne à la fois.
-  assert.deepEqual(await demanderUneProposition(m.base.client, U, m.Q, { version: 3, consigne: "Autre" }, m.lancer, Date.parse("2026-11-25T10:01:00Z")), { error: CONSIGNE_EN_COURS });
+  assert.deepEqual(await demanderUneProposition(m.base.client, U, m.Q, { version: 3, consigne: "Autre" }, m.lancer), { error: CONSIGNE_EN_COURS });
 });
 
 test("demander : refusé pour un devis signé, en lecture de plans, vide, changé depuis l'écran, en envoi, ou hors de l'équipe", async () => {
@@ -388,13 +388,20 @@ test("portée : un poste qui existe, gardée par la tâche et par la réponse à
   const d = await demanderUneProposition(m.base.client, U, m.Q, { version: 3, consigne: "En zinc.", portee: { sorte: "poste", rang: 0 } }, m.lancer);
   assert.ok("jobId" in d);
   assert.deepEqual((m.tables.jobs[0].payload as { consigne: { portee: unknown } }).consigne.portee, { sorte: "poste", rang: 0 });
-  // L'IA change aussi le chéneau : hors de la portée, écarté ; seule la descente change.
-  await preparer(m);
+  // L'IA change aussi le chéneau, avec sa raison : un poste lié, proposé après la descente ; un ajout est écarté.
+  await preparer(m, {
+    ...ZINC,
+    changements: [
+      ...ZINC.changements,
+      { action: "ajouter", poste: 2, designation: "Crochets", quantite: 4, quantite_vient_de: "consigne", unite: "pce", cfc: "", article: "aucun", option: "inchange", raison: "Manquent." },
+    ],
+  });
   const lu = await lireLaConsigneDuDevis(m.base.client, m.Q);
   assert.ok(!("error" in lu) && lu.etat === "prete");
-  assert.equal(lu.proposition.changements.length, 1);
-  assert.ok(lu.proposition.nonFait.some((t) => t.startsWith("La consigne visait seulement le poste 1")));
-  await appliquerUneProposition(m.base.client, m.base.client, m.Q, { jobId: d.jobId });
+  assert.deepEqual(lu.proposition.changements.map((c) => (c.sorte === "modifie" ? [c.rang, c.lie ?? false] : c.sorte)), [[0, false], [1, true]]);
+  assert.ok(lu.proposition.nonFait.includes("La consigne portait sur le poste 1 : un ajout ou un retrait de poste a été écarté."));
+  // Le patron refuse le poste lié : seule la descente change.
+  await appliquerUneProposition(m.base.client, m.base.client, m.Q, { jobId: d.jobId, gardes: [0] });
   assert.deepEqual(readPositions(m.devis().positions).map((p) => p.designation), ["Descente en zinc", "Chéneau en inox"]);
 
   // La réponse à une question garde la portée de la consigne qui l'a posée.
