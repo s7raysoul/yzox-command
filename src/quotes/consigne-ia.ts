@@ -9,7 +9,7 @@ import { QUOTE_MODEL } from "./read";
 // tâche de fond (consigne-tache.ts) : jamais par une action, coupée par l'hébergeur vers 26 secondes. Aucun import de Next.
 
 /** Ce que rend l'IA, avant tout contrôle (consigne.ts, lireLaReponse), et ce qu'elle a coûté. */
-export type ReponseDeLIA = { brut: unknown; model: string; usage: { input: number; output: number; cacheLu: number; cacheEcrit: number } };
+export type ReponseDeLIA = { brut: unknown; model: string; stopReason?: string | null; usage: { input: number; output: number; cacheLu: number; cacheEcrit: number } };
 
 export type DemandeALIA = {
   entreprise: { name: string; cfc_codes: string[]; activity_description: string | null };
@@ -96,6 +96,7 @@ export async function demanderALIA(d: DemandeALIA, { client = new Anthropic({ ma
     return {
       brut,
       model: message.model,
+      stopReason: message.stop_reason,
       usage: { input: u.input_tokens, output: u.output_tokens, cacheLu: u.cache_read_input_tokens ?? 0, cacheEcrit: u.cache_creation_input_tokens ?? 0 },
     };
   } catch (e) {
