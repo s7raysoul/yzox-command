@@ -153,6 +153,12 @@ Fichiers : `chantiers/devis/[quoteId]/consigne-ecran.ts` (logique, testée), `co
 - **Lectures** : aucune fonction de la base à l'ouverture ; l'état se lit avec la page (deux lectures de tables), puis se relit
   pendant le travail de l'IA à un rythme calme (`delaiDeRelecture` : 3 s, puis 5, 10, 20 s ; jamais onglet caché ; plus rien
   panneau fermé depuis 3 minutes ni après 16 minutes).
+- **Question de l'IA** : 2 à 4 réponses à toucher quand elle en donne (une touche, la réponse part), puis « Autre chose » à
+  dire ou écrire. « Fermer » un échec ou « rien à changer » s'écrit chez le serveur : aucun appareil ne le remontre.
+- **Essai au navigateur sans l'IA** : `CONSIGNE_IA_DOUBLURE=<fichier.json> ANTHROPIC_API_KEY= pnpm dev --port <port>` fait lire
+  à la tâche des réponses enregistrées (`{ "reponses": [{ "si": "zinc", "portee": "poste", "attente_ms": 3000, "brut": {…} }] }`,
+  forme de `SCHEMA_CONSIGNE`, ou `"erreur"`) : aucune requête ne part, la clé reste vide. Refusée hors du poste de
+  développement (construction de production, variables de Netlify, base Supabase non locale : `src/quotes/consigne-doublure.ts`).
 
 ## 6. Ce qui reste de l'ancien kit (`src/components/ui`), et pour qui
 
