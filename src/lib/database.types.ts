@@ -1878,6 +1878,9 @@ isOneToOne: true
               "key": string,"replies": number,"won": number,"won_amount": number
             }[]
                            },
+"pastille":
+{ Args: { "p_decomptes"?: boolean,"p_jour"?: string }; Returns: Json
+                           },
 "place_nearby":
 { Args: { "p_project": string,"p_today": string }; Returns: Json
                            },
