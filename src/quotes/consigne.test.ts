@@ -340,6 +340,13 @@ test("une option chiffrée qui perd son prix (article « aucun », inconnu, autr
     assert.ok(!("error" in ecrit), nom);
     assert.deepEqual([ecrit.positions[1].option, ecrit.positions[1].unit_price, ecrit.positions[1].total], [true, 65, 1202.5], nom);
   }
+  // Un prix tapé à 4 décimales (petite fourniture à 0.0245 CHF) est gardé tel quel, comme partout ailleurs (prixExact).
+  const lue = lireLaReponse(reponse([changement({ poste: 2, designation: "Chéneau en zinc, développé 333 mm", raison: "Zinc.", article: "aucun" })]), avecOption, BIBLIOTHEQUE) as ReponseLue;
+  const fin = calculerLaProposition({ ...base, positions: avecOption }, lue);
+  assert.ok(fin.etat === "prete");
+  const precis = choisirLesChangements(fin.proposition.detail, { prix: { "0": 0.0245 } });
+  assert.ok(!("error" in precis));
+  assert.equal((precis.changements[0] as { prixSaisi?: number }).prixSaisi, 0.0245);
   // Le même changement, l'option remise dans le devis de base (« non ») : plus d'option, le prix peut attendre.
   const versLaBase = lireLaReponse(reponse([changement({ poste: 2, article: "aucun", option: "non", raison: "Zinc." })]), avecOption, BIBLIOTHEQUE) as ReponseLue;
   const choisis = choisirLesChangements(versLaBase.changements, {});

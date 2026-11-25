@@ -9,7 +9,7 @@ insert into public.companies (name, activity_description, cfc_codes) values
   ('Uniform',
    'Menuiserie intérieure (portes, armoires, agencements sur mesure) et cuisines.',
    '{273,258}'),
-  ('APS Concept Carrelage',
+  ('FS Carrelage',
    'Pose de carrelage sols et murs, faïence, salles de bains.',
    '{281.6,282.4}'),
   ('FS Plâtrerie et Peinture',

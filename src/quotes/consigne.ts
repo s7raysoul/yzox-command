@@ -1,5 +1,5 @@
 import type { PriceItem } from "@/estimates/library";
-import { normalizeUnit, round2 } from "@/estimates/numbers";
+import { normalizeUnit, prixExact, round2 } from "@/estimates/numbers";
 import { MAX_QUOTE_OPTIONS, MAX_QUOTE_POSITIONS, quoteLineTotal, quoteTotals, SANS_REMISE, type QuotePosition, type Remise } from "./positions";
 import { nettoyerTexteIA, QUOTE_UNITS } from "./texte-ia";
 
@@ -944,7 +944,8 @@ export function choisirLesChangements(
       const aDonner = c.sorte === "ajoute" ? !c.article : c.article === null;
       if (!aDonner) return { error: "Ce poste a déjà son prix de la bibliothèque : donnez un prix seulement à un poste « prix à donner »." };
       if (prix < 0) return { error: "Prix invalide : indiquez un montant en CHF, par exemple 45.50." };
-      choisi.prixSaisi = round2(prix);
+      // Jusqu'à 4 décimales, comme tout prix saisi ailleurs (prixExact) : jamais 0.0245 arrondi à 0.02.
+      choisi.prixSaisi = prixExact(prix);
     }
     if (!apercu && choisi.sorte === "ajoute" && choisi.quantite === null) return { error: `Donnez la quantité de « ${clip(choisi.designation, 60)} » avant d'appliquer, ou écartez ce poste.` };
     changements.push(choisi);

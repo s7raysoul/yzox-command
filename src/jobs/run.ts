@@ -5,13 +5,13 @@ import { ACTIVE_SOURCES } from "@/collectors";
 import { runCollectors } from "@/collectors/run";
 import { decisionDuMatin, lireCollecteDuMatin, obeitALInterrupteur, type DecisionDuMatin } from "@/jobs/collecte-du-matin";
 import { controlerLesNotesDuLot } from "@/jobs/notes-du-matin";
-import { collecteIncomplete, heuresDeLaCollecte } from "@/jobs/budget-collecte";
+import { LIMITE_HEBERGEUR_MS, collecteIncomplete, heuresDeLaCollecte } from "@/jobs/budget-collecte";
 import { rattraperLeMatin } from "@/jobs/rattrapage-du-matin";
 import type { SourceCode } from "@/collectors/types";
 import { runContactJob } from "@/contacts/job";
 import { runDigest } from "@/digest/send";
 import { cleanupDossierPlans } from "@/dossiers/plans";
-import { processDossier } from "@/dossiers/process";
+import { libererDossiersBloques, processDossier } from "@/dossiers/process";
 import { runEstimate } from "@/estimates/run";
 import { nettoyerSeries } from "@/estimates/series";
 import { runFollowUps } from "@/followups/run";
@@ -74,7 +74,8 @@ type Payload = {
   daily?: string;
   /**
    * Tâche lancée par une fonction planifiée du matin (netlify/functions) et non par un bouton : « daily » et « architects »
-   * obéissent alors à l'interrupteur de la collecte du matin (Réglages) ; « followups » rattrape les alertes du matin.
+   * obéissent alors à l'interrupteur de la collecte du matin (Réglages) ; « followups » rattrape les alertes du matin. Une
+   * « collect » lancée par le lot du matin la porte aussi : son tri ne cède jamais à une collecte à la demande.
    */
   matin?: boolean;
 };
@@ -273,6 +274,43 @@ export async function uneAutrePreparationDesRelances(
   );
 }
 
+/**
+ * Combien de temps une tâche « collect » en file ou en cours en tient une autre : sa durée la plus longue (la coupure de
+ * l'hébergeur, src/jobs/budget-collecte.ts) plus une minute. Une collecte restée « en cours » (fonction coupée) ne retient
+ * jamais le tri plus longtemps.
+ */
+export const COLLECTE_VIVANTE_MS = LIMITE_HEBERGEUR_MS + 60_000;
+
+/** Le tri sauté d'une collecte (une autre collecte de la même source s'en occupe) : ce que dit son résultat. */
+export const TRI_PAR_UNE_AUTRE_COLLECTE = "Le tri de ces avis est fait par une autre collecte de la même source, déjà en route : rien n'a été trié deux fois.";
+
+/**
+ * Une autre collecte vivante (en file ou en cours, commencée, sinon créée, il y a moins de COLLECTE_VIVANTE_MS) s'occupe-t-elle
+ * déjà du tri de ces sources ? Sans réservation des avis (projects_to_analyze), deux collectes de la même source en même temps
+ * (« Lancer la collecte » pendant celle du matin, deux appuis) trieraient et paieraient deux fois les mêmes avis.
+ *   - Une collecte du matin ne cède jamais : le matin est toujours trié.
+ *   - Une collecte à la demande cède à une collecte du matin de la même source, ou à une collecte à la demande plus ancienne
+ *     (même instant : le plus petit identifiant).
+ *   - Une collecte sans liste de sources les couvre toutes. Une lecture manquée : non (le tri part, rien n'est perdu).
+ */
+export async function uneAutreCollecteTrie(
+  supabase: ReturnType<typeof createAdminClient>,
+  moi: { id: string; created_at: string; sources?: readonly string[]; matin: boolean },
+  maintenant = Date.now(),
+): Promise<boolean> {
+  if (moi.matin) return false;
+  const { data, error } = await supabase.from("jobs").select("id, created_at, started_at, payload").eq("type", "collect").in("status", ["queued", "running"]).neq("id", moi.id);
+  if (error) return false;
+  const depuis = maintenant - COLLECTE_VIVANTE_MS;
+  return (data ?? []).some((j) => {
+    if (Date.parse(j.started_at ?? j.created_at) < depuis) return false;
+    const p = (j.payload ?? {}) as Payload;
+    const memeSource = !moi.sources || !p.sources || p.sources.some((s) => moi.sources!.includes(s));
+    if (!memeSource) return false;
+    return p.matin === true || j.created_at < moi.created_at || (j.created_at === moi.created_at && j.id < moi.id);
+  });
+}
+
 /** Une préparation des relances sautée (une autre tourne déjà) : ce que dit son résultat ; rien n'a été rédigé. */
 export const RELANCES_DEJA_EN_COURS = "Une préparation des relances est déjà en cours : rien de plus n'a été rédigé.";
 
@@ -297,6 +335,47 @@ export type DependancesDeLaTache = {
     proposerConsigne?: typeof demanderALIA;
 };
 
+/** Ce que dit une tâche qui n'a pas pu démarrer (la prise a échoué) : elle n'a rien fait, elle se relance. */
+export const TACHE_NON_DEMARREE = "La tâche n'a pas pu démarrer (base injoignable un instant) : rien n'a été fait, relancez-la.";
+
+type Prise = { etat: "prise" | "refusee" | "erreur"; startedAt: string };
+
+/**
+ * Prend la tâche seulement si elle est encore en file : une seule exécution gagne. « refusee » : une autre exécution l'a
+ * prise (0 ligne) ; « erreur » : l'écriture elle-même a échoué (réseau, base), on ne sait pas si la tâche est prise.
+ */
+async function prendreLaTache(supabase: ReturnType<typeof createAdminClient>, jobId: string, type: string): Promise<Prise> {
+  const startedAt = new Date().toISOString();
+  const { data, error } = await supabase.from("jobs").update({ status: "running", started_at: startedAt }).eq("id", jobId).eq("status", "queued").select("id");
+  if (error) {
+    console.error("Tâche de fond : la prise de la tâche a échoué", { jobId, type, code: error.code, message: error.message });
+    return { etat: "erreur", startedAt };
+  }
+  return { etat: data?.length ? "prise" : "refusee", startedAt };
+}
+
+/**
+ * Une prise en échec laisse-t-elle partir la tâche ? Seulement le lot du matin (« daily ») : il ne paie rien lui-même, ses
+ * collectes se prennent chacune à leur tour ; mieux vaut un matin collecté qu'un lot resté en file sans que personne le sache.
+ * Toutes les autres tâches paient l'IA ou envoient un e-mail (récapitulatif) : dans le doute, elles ne font rien.
+ */
+export function partMalgreLeDoute(type: string): boolean {
+  return type === "daily";
+}
+
+/**
+ * Une prise en échec : la tâche est marquée en échec (TACHE_NON_DEMARREE), qu'elle soit restée en file ou que l'écriture soit
+ * passée malgré l'erreur (en cours avec le début écrit par cette exécution) ; jamais une tâche prise par une autre exécution.
+ * Si cette écriture échoue aussi, la tâche reste en file ou en cours : chaque écran la tient pour interrompue passé son délai.
+ */
+async function marquerNonDemarree(supabase: ReturnType<typeof createAdminClient>, jobId: string, startedAt: string) {
+  const echec = { status: "error", error: TACHE_NON_DEMARREE, finished_at: new Date().toISOString() };
+  const enFile = await supabase.from("jobs").update(echec).eq("id", jobId).eq("status", "queued").select("id");
+  if (!enFile.error && enFile.data?.length) return;
+  const prise = await supabase.from("jobs").update(echec).eq("id", jobId).eq("status", "running").eq("started_at", startedAt).select("id");
+  if (enFile.error || prise.error) console.error("Tâche de fond : échec de la prise non marqué", { jobId, code: (enFile.error ?? prise.error)?.code ?? null });
+}
+
 /**
  * Une tâche de fond lit « en dernier » (src/lib/supabase/file-lectures.ts) : ses lectures lourdes passent une par une, après
  * celles d'un écran qui partage le processus (en local, les tâches tournent dans le serveur de Next). Ses gestes (fonctions
@@ -317,30 +396,22 @@ async function executerLaTache(jobId: string, deps: DependancesDeLaTache) {
   const lancer = deps.startJob ?? startJob;
   const { data: job } = await supabase.from("jobs").select("*").eq("id", jobId).maybeSingle();
   if (!job || job.status !== "queued") return;
-  // Prise de la tâche seulement si elle est encore en file : une seule exécution gagne.
-  // « erreur » : l'écriture elle-même a échoué (réseau, base) ; on ne sait pas si la tâche est prise.
-  const prendre = async (): Promise<"prise" | "refusee" | "erreur"> => {
-    const { data: prise, error } = await supabase.from("jobs").update({ status: "running", started_at: new Date().toISOString() }).eq("id", jobId).eq("status", "queued").select("id");
-    if (error) {
-      console.error("Tâche de fond : la prise de la tâche a échoué", { jobId, type: job.type, code: error.code, message: error.message });
-      return "erreur";
-    }
-    return prise?.length ? "prise" : "refusee";
-  };
   if (neeDUnGarder(job)) {
     // Les dix secondes d'« Annuler » d'abord ; puis la tâche se prend, seulement si elle est encore en file (« Annuler » l'a
     // peut-être retirée : rien n'est rédigé, rien n'est payé).
     const reste = Date.parse(job.created_at) + DELAI_AVANT_REDACTION_MS - (deps.maintenant ?? Date.now)();
     if (reste > 0) await (deps.attendre ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms))))(reste);
-    // Dans le doute (écriture en échec), rien n'est rédigé ni payé, comme avant.
-    if ((await prendre()) !== "prise") return;
-  } else if (job.type === "daily") {
-    // Un lot relancé (src/jobs/lot-du-matin.ts) peut être déclenché deux fois : le premier déclenchement en retard et la
-    // relance. Un seul lance les collectes. Si l'écriture de la prise échoue (et non : refusée), les collectes partent quand
-    // même, comme avant cette règle : mieux vaut un matin collecté qu'un lot resté en file sans que personne le sache.
-    if ((await prendre()) === "refusee") return;
-  } else {
-    await supabase.from("jobs").update({ status: "running", started_at: new Date().toISOString() }).eq("id", jobId);
+  }
+  // Toute tâche se prend par une écriture conditionnelle (encore en file) : si l'hébergeur lance deux fois la fonction de fond
+  // pour la même tâche, ou si deux appels arrivent ensemble, une seule exécution gagne ; l'autre s'arrête sans rien faire
+  // (rien n'est payé ni envoyé deux fois).
+  const prise = await prendreLaTache(supabase, jobId, job.type);
+  if (prise.etat === "refusee") return;
+  if (prise.etat === "erreur" && !partMalgreLeDoute(job.type)) {
+    // Dans le doute (l'écriture de la prise a échoué : on ne sait pas si elle est passée), une tâche qui paie l'IA ou envoie
+    // un e-mail ne fait rien : elle est marquée en échec, ce que l'écran montre, et se relance d'un geste.
+    await marquerNonDemarree(supabase, jobId, prise.startedAt);
+    return;
   }
 
   try {
@@ -352,10 +423,13 @@ async function executerLaTache(jobId: string, deps: DependancesDeLaTache) {
         // l'hébergeur, avec un résultat qui dit ce qui reste à faire (partielle), repris au passage suivant.
         const heures = heuresDeLaCollecte(debut);
         const summaries = await (deps.collecter ?? runCollectors)(payload.sources ?? ACTIVE_SOURCES, { fin: heures.lectures });
-        const analysis = (deps.trier ? true : Boolean(process.env.ANTHROPIC_API_KEY))
+        // Une autre collecte de la même source déjà en route (celle du matin, ou un appui plus ancien) trie ces avis : celle-ci
+        // ne les trie pas une seconde fois (ils restent pour l'autre, sinon pour la collecte suivante) et le dit.
+        const cede = await uneAutreCollecteTrie(supabase, { id: jobId, created_at: job.created_at, sources: payload.sources, matin: payload.matin === true }, (deps.maintenant ?? Date.now)());
+        const analysis = !cede && (deps.trier ? true : Boolean(process.env.ANTHROPIC_API_KEY))
           ? await (deps.trier ?? analyzePending)({ limit: 600, sources: payload.sources, debutMax: heures.dernierTri, fin: heures.tri })
           : null;
-        result = { summaries, analysis, ...collecteIncomplete(summaries, analysis) };
+        result = { summaries, analysis, ...(cede ? { triSaute: TRI_PAR_UNE_AUTRE_COLLECTE } : {}), ...collecteIncomplete(summaries, analysis) };
         break;
       }
       case "dossier":
@@ -418,8 +492,9 @@ async function executerLaTache(jobId: string, deps: DependancesDeLaTache) {
             alerte = `Marque « sans alerte » non posée : ${alerteError.message}`;
           }
         } else {
-          // Une tâche de collecte par source, pour rester sous les 15 minutes d'une tâche de fond.
-          started = await Promise.all(ACTIVE_SOURCES.map((s) => lancer("collect", { sources: [s], daily: jobId }, null)));
+          // Une tâche de collecte par source, pour rester sous les 15 minutes d'une tâche de fond. Celles du matin portent sa
+          // marque : leur tri ne cède jamais à une collecte à la demande (uneAutreCollecteTrie).
+          started = await Promise.all(ACTIVE_SOURCES.map((s) => lancer("collect", { sources: [s], daily: jobId, ...(payload.matin === true ? { matin: true } : {}) }, null)));
         }
         // Le ménage continue même collecte arrêtée : localités de base, devis interrompus, plans gardés trop longtemps.
         // Position des localités de base encore inconnues (rayon d'intervention), sans bloquer la collecte.
@@ -428,6 +503,8 @@ async function executerLaTache(jobId: string, deps: DependancesDeLaTache) {
         const quotes = await cleanupQuotes(supabase).catch(() => null);
         // Plans gardés des dossiers d'appel d'offres : supprimés après 120 jours, ou dès que leur projet n'existe plus.
         const dossierPlans = await cleanupDossierPlans(supabase).catch(() => null);
+        // Dossiers d'appel d'offres restés « en lecture » (tâche coupée) : passés en échec, l'écran dit de les redéposer.
+        const dossiersBloques = await libererDossiersBloques(supabase).catch((e) => (console.error("Rattrapage : dossiers en lecture", (e as Error).message), null));
         // Séries de prix gardées depuis plus de 120 jours (sauf celle d'une offre encore en préparation) : lignes puis fichiers.
         const series = await nettoyerSeries(supabase).catch(() => null);
         // Fichiers (documents, logos) d'une entreprise supprimée, restés quand sa fiche est partie.
@@ -439,6 +516,7 @@ async function executerLaTache(jobId: string, deps: DependancesDeLaTache) {
           geocoded: geocoded?.updated ?? null,
           quotes,
           dossierPlans,
+          dossiersBloques,
           series,
           fichiersOrphelins,
         };

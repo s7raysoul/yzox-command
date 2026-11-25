@@ -5,7 +5,7 @@ import { isEmail, UUID_RE } from "@/lib/validation";
 import { quoteDetail } from "./accept";
 import { dateDuDevis } from "./date-du-devis";
 import { quoteEmail } from "./email";
-import { refusEssaiDuDevis } from "./garde-envoi";
+import { COLONNES_D_ESSAI_DU_DEVIS, refusEssaiDuDevis } from "./garde-envoi";
 import { quoteOptions } from "./positions";
 import { derniersEnvois, renvoiCorrige } from "./renvoi-corrige";
 
@@ -38,7 +38,8 @@ export async function proposerEnvoi(supabase: Client, quoteId: string): Promise<
   const { data: q } = await supabase
     .from("quotes")
     .select(
-      "id, number, title, client_name, client_address, remarks, intro_text, terms_text, validity_days, status, version, positions, total, client_email, sent_to, sent_at, sent_version, sent_channel, accepted_at, accepted_version, accepted_net, accepted_gross, outcome_amount, discount_kind, discount_value, cash_discount_percent, cash_discount_days, companies(name, legal_name, signature, signatory_name, signatory_role, phone, website)",
+      // Les colonnes de la garde d'essai (COLONNES_D_ESSAI_DU_DEVIS), relues pour refusEssaiDuDevis.
+      `id, number, ${COLONNES_D_ESSAI_DU_DEVIS}, validity_days, status, version, total, sent_to, sent_at, sent_version, sent_channel, accepted_at, accepted_version, accepted_net, accepted_gross, outcome_amount, discount_kind, discount_value, cash_discount_percent, cash_discount_days, companies(name, legal_name, signature, signatory_name, signatory_role, phone, website)`,
     )
     .eq("id", quoteId)
     .maybeSingle();

@@ -74,23 +74,40 @@ function groupDocuments(documents: DossierDocument[]) {
   return groups;
 }
 
-async function requestExtraction(client: Anthropic, content: Anthropic.Beta.BetaContentBlockParam[], usage: Usage) {
+/** La lecture arrêtée à son heure de fin (avant la coupure de l'hébergeur) : ce que dit le dossier, passé en échec. */
+export const LECTURE_TROP_LONGUE =
+  "La lecture du dossier a pris trop de temps et a été arrêtée : aucune fiche n'a été enregistrée. Réessayez avec moins de fichiers à la fois.";
+
+/** L'heure de fin d'une lecture et son signal : un appel encore en cours à cette heure est interrompu. */
+type Fin = { deadline: number; signal: AbortSignal };
+
+async function requestExtraction(client: Anthropic, content: Anthropic.Beta.BetaContentBlockParam[], usage: Usage, fin?: Fin) {
   // Repli côté serveur en cas de refus (non disponible pour Haiku).
   const fallback = DOSSIER_MODEL.startsWith("claude-haiku")
     ? {}
     : { betas: ["server-side-fallback-2026-07-01" as const], fallbacks: "default" as const };
 
+  // Plus aucun appel ne part après l'heure de fin : il serait coupé par l'hébergeur sans rien écrire.
+  if (fin && (fin.signal.aborted || Date.now() >= fin.deadline)) throw new Error(LECTURE_TROP_LONGUE);
   // Streaming : un long dossier peut prendre plusieurs minutes.
   const message = await client.beta.messages
-    .stream({
-      model: DOSSIER_MODEL,
-      max_tokens: 16000,
-      system: SYSTEM_PROMPT,
-      messages: [{ role: "user", content }],
-      output_config: { effort: "medium", format: { type: "json_schema", schema: DOSSIER_SCHEMA } },
-      ...fallback,
-    })
-    .finalMessage();
+    .stream(
+      {
+        model: DOSSIER_MODEL,
+        max_tokens: 16000,
+        system: SYSTEM_PROMPT,
+        messages: [{ role: "user", content }],
+        output_config: { effort: "medium", format: { type: "json_schema", schema: DOSSIER_SCHEMA } },
+        ...fallback,
+      },
+      fin ? { signal: fin.signal, timeout: Math.max(1000, fin.deadline - Date.now()) } : undefined,
+    )
+    .finalMessage()
+    .catch((e: unknown) => {
+      // Interrompu à l'heure de fin : la phrase de l'échec, jamais l'erreur brute du service.
+      if (fin?.signal.aborted) throw new Error(LECTURE_TROP_LONGUE);
+      throw e;
+    });
 
   usage.input +=
     message.usage.input_tokens + (message.usage.cache_creation_input_tokens ?? 0) + (message.usage.cache_read_input_tokens ?? 0);
@@ -103,13 +120,28 @@ async function requestExtraction(client: Anthropic, content: Anthropic.Beta.Beta
   return { extraction: JSON.parse(block.text) as DossierExtraction, model: message.model };
 }
 
-/** Lit tout le dossier et produit une fiche unique (en plusieurs passes si le dossier est volumineux). */
+/**
+ * Lit tout le dossier et produit une fiche unique (en plusieurs passes si le dossier est volumineux). `deadline` : l'heure de
+ * fin (millisecondes) ; un appel encore en cours est interrompu et la lecture lève LECTURE_TROP_LONGUE. `client` : remplacé
+ * dans les tests (aucun appel réel).
+ */
 export async function extractDossier(
   documents: DossierDocument[],
   project: ProjectContext,
   companies: CompanyProfile[],
+  { deadline, client = new Anthropic({ maxRetries: 3, timeout: 15 * 60 * 1000 }) }: { deadline?: number; client?: Anthropic } = {},
 ) {
-  const client = new Anthropic({ maxRetries: 3, timeout: 15 * 60 * 1000 });
+  const controller = new AbortController();
+  const timer = deadline === undefined ? null : setTimeout(() => controller.abort(), Math.max(0, deadline - Date.now()));
+  const fin = deadline === undefined ? undefined : { deadline, signal: controller.signal };
+  try {
+    return await extraire(client, documents, project, companies, fin);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function extraire(client: Anthropic, documents: DossierDocument[], project: ProjectContext, companies: CompanyProfile[], fin: Fin | undefined) {
   const usage: Usage = { input: 0, output: 0 };
   const context = contextText(project, companies);
   const groups = groupDocuments(documents);
@@ -119,6 +151,7 @@ export async function extractDossier(
       client,
       [...documentBlocks(groups[0]), { type: "text", text: `${context}\n\nÉtablis la fiche de ce dossier d'appel d'offres.` }],
       usage,
+      fin,
     );
     return { ...result, usage };
   }
@@ -136,6 +169,7 @@ export async function extractDossier(
         },
       ],
       usage,
+      fin,
     );
     partials.push(result.extraction);
   }
@@ -148,6 +182,7 @@ export async function extractDossier(
       },
     ],
     usage,
+    fin,
   );
   return { ...merged, usage };
 }

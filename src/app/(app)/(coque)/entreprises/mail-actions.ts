@@ -7,6 +7,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { isEmail } from "@/lib/validation";
 import { RETAPER_MOT_DE_PASSE, accesReglagesEnvoi, memeConnexion } from "@/mail/reglages-acces";
 import { DEFAULT_SMTP, verifyCompanyMail } from "@/mail/send";
+import { phraseDEchecDeConnexion, portValide, refusDuServeurDEnvoi } from "@/mail/serveur-envoi";
 
 export type MailSettingsState = { error?: string; message?: string } | null;
 
@@ -24,7 +25,10 @@ export async function saveMailSettings(companyId: string, _prev: MailSettingsSta
   const fromName = String(formData.get("from_name") ?? "").trim() || null;
 
   if (!isEmail(smtpUser)) return { error: "Indiquez l'adresse e-mail complète d'envoi." };
-  if (!Number.isInteger(port) || port <= 0) return { error: "Port invalide." };
+  if (!portValide(port)) return { error: "Port invalide : un nombre de 1 à 65535 (465 en général)." };
+  // Jamais une adresse du réseau interne : un nom public, qui résout vers des adresses publiques.
+  const refusServeur = await refusDuServeurDEnvoi(host);
+  if (refusServeur) return { error: refusServeur };
 
   const { data: existing, error: lecture } = await admin
     .from("company_mail_settings")
@@ -56,8 +60,10 @@ export async function saveMailSettings(companyId: string, _prev: MailSettingsSta
   try {
     await verifyCompanyMail(companyId);
   } catch (e) {
+    // Le détail (réponse du serveur, adresse jointe) au journal seulement ; l'écran reçoit une phrase simple.
+    console.error("Réglages d'envoi : vérification de la connexion impossible", { companyId, code: (e as { code?: unknown })?.code ?? null, message: (e as Error)?.message });
     revalidatePath(`/entreprises/${companyId}`);
-    return { error: `Enregistré, mais la connexion au serveur a échoué : ${(e as Error).message}` };
+    return { error: phraseDEchecDeConnexion(e) };
   }
   revalidatePath(`/entreprises/${companyId}`);
   return { message: "Enregistré et connexion vérifiée." };

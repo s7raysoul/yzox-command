@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { digestSubject, sectionCollecteArretee } from "@/digest/build";
+import { ARCHITECTES_DU_MATIN, RECAPITULATIF_DU_MATIN, RELANCES_DU_MATIN } from "./tache-du-jour";
 import {
   COLLECTE_ARRETEE,
   REGLAGE_ILLISIBLE,
@@ -231,10 +232,16 @@ test("plus aucune tâche planifiée ne rédige de brouillons d'office", () => {
 test("collecte, architectes et relances du matin sont marqués « matin » ; le récapitulatif lit l'interrupteur lui-même", () => {
   // Le lot du matin passe par lancerLeLotDuMatin (une seule fois par jour), qui le crée marqué « matin ».
   assert.match(lire("daily.mts"), /lancerLeLotDuMatin\(\)/);
-  assert.match(readFileSync(join(process.cwd(), "src/jobs/lot-du-matin.ts"), "utf8"), /lancer\("daily", \{ matin: true \}/);
-  assert.match(lire("daily-architects.mts"), /startJob\("architects", \{ matin: true \}/);
-  assert.match(lire("daily-followups.mts"), /startJob\("followups", \{ matin: true \}/);
-  assert.match(lire("daily-digest.mts"), /startJob\("digest", \{\}/);
+  assert.match(readFileSync(join(process.cwd(), "src/jobs/lot-du-matin.ts"), "utf8"), /type: "daily", payload: \{ matin: true \}/);
+  // Les trois autres passent par la tâche du jour (src/jobs/tache-du-jour.ts), avec leur charge d'avant.
+  assert.match(lire("daily-architects.mts"), /lancerLaTacheDuJour\(ARCHITECTES_DU_MATIN\)/);
+  assert.match(lire("daily-followups.mts"), /lancerLaTacheDuJour\(RELANCES_DU_MATIN\)/);
+  assert.match(lire("daily-digest.mts"), /lancerLaTacheDuJour\(RECAPITULATIF_DU_MATIN\)/);
+  assert.deepEqual([ARCHITECTES_DU_MATIN, RELANCES_DU_MATIN, RECAPITULATIF_DU_MATIN].map((t) => [t.type, t.payload]), [
+    ["architects", { matin: true }],
+    ["followups", { matin: true }],
+    ["digest", {}],
+  ]);
   const run = readFileSync(join(process.cwd(), "src/jobs/run.ts"), "utf8");
   // Les relances ne lisent pas l'interrupteur : elles continuent quand la collecte est arrêtée.
   const relances = run.slice(run.indexOf('case "followups"'), run.indexOf('case "architects"'));

@@ -33,10 +33,20 @@ function fixZipName(name: string) {
   return decoded.includes("�") ? name : decoded;
 }
 
-/** Déplie les ZIP (un niveau d'imbrication) et ignore les fichiers système. */
-function expandZips(files: RawFile[], reports: FileReport[], depth = 0): RawFile[] {
+/** Ce qui reste à décompresser pour tout le dépôt, partagé entre les ZIP et leurs ZIP imbriqués. */
+type Budget = { reste: number };
+
+export const ZIP_TROP_GROS = "archive trop volumineuse une fois décompressée";
+
+/**
+ * Déplie les ZIP (un niveau d'imbrication) et ignore les fichiers système. Garde-fou contre les archives piégées : la taille
+ * décompressée annoncée de chaque fichier est comptée AVANT de le décompresser, sur un seul compteur pour tout le dépôt (ZIP
+ * imbriqués compris) ; dès que le total dépasse MAX_UNZIPPED_BYTES, l'archive s'arrête là. fflate décompresse chaque fichier
+ * dans un tampon de la taille annoncée, sans jamais l'agrandir : un fichier qui ment sur sa taille donne une erreur, jamais
+ * plus de mémoire.
+ */
+function expandZips(files: RawFile[], reports: FileReport[], depth: number, budget: Budget): RawFile[] {
   const out: RawFile[] = [];
-  let unzipped = 0;
   for (const file of files) {
     if (extension(file.name) !== "zip") {
       out.push(file);
@@ -48,14 +58,16 @@ function expandZips(files: RawFile[], reports: FileReport[], depth = 0): RawFile
     }
     try {
       const entries = unzipSync(file.data, {
-        filter: (f) => !f.name.endsWith("/") && !f.name.includes("__MACOSX") && !f.name.split("/").pop()!.startsWith("."),
+        filter: (f) => {
+          if (f.name.endsWith("/") || f.name.includes("__MACOSX") || f.name.split("/").pop()!.startsWith(".")) return false;
+          const taille = Math.max(f.size, f.originalSize);
+          if (taille > budget.reste) throw new Error(ZIP_TROP_GROS);
+          budget.reste -= taille;
+          return true;
+        },
       });
-      const inner = Object.entries(entries).map(([name, data]) => {
-        unzipped += data.length;
-        return { name: `${file.name} › ${fixZipName(name)}`, data };
-      });
-      if (unzipped > MAX_UNZIPPED_BYTES) throw new Error("archive trop volumineuse une fois décompressée");
-      out.push(...expandZips(inner, reports, depth + 1));
+      const inner = Object.entries(entries).map(([name, data]) => ({ name: `${file.name} › ${fixZipName(name)}`, data }));
+      out.push(...expandZips(inner, reports, depth + 1, budget));
     } catch (e) {
       reports.push({ name: file.name, size: file.data.length, used: false, note: `ZIP illisible : ${(e as Error).message}` });
     }
@@ -107,14 +119,14 @@ function truncate(text: string) {
  * Transforme les fichiers déposés en documents lisibles par l'IA, avec un compte rendu par fichier, et met de côté les
  * PDF et images (ZIP dépliés) pour les devis sur plans.
  */
-export async function prepareDocuments(uploads: RawFile[]) {
+export async function prepareDocuments(uploads: RawFile[], { maxDecompresse = MAX_UNZIPPED_BYTES }: { maxDecompresse?: number } = {}) {
   const reports: FileReport[] = [];
   const documents: DossierDocument[] = [];
   const plans: DossierPlanFile[] = [];
   // Les fichiers qui peuvent être une série de prix (gardés à part : src/estimates/series.ts).
   const series: RawFile[] = [];
 
-  for (const file of expandZips(uploads, reports)) {
+  for (const file of expandZips(uploads, reports, 0, { reste: maxDecompresse })) {
     const size = file.data.length;
     const ext = extension(file.name);
     let report: FileReport = { name: file.name, size, used: true };

@@ -6,6 +6,7 @@ import { UUID_RE } from "@/lib/validation";
 import { quoteDetail, readChosenOptions } from "@/quotes/accept";
 import { displayPositions, isAcceptedVersion } from "@/quotes/amounts";
 import { dateDuDevis } from "@/quotes/date-du-devis";
+import { COLONNES_D_ESSAI_DU_DEVIS } from "@/quotes/garde-envoi";
 import { QUOTE_COMPANY_COLUMNS, quoteDocument, quoteFileName, type QuoteDocument } from "@/quotes/document";
 import { loadLogo } from "@/quotes/logo";
 import { optionsNet } from "@/quotes/positions";
@@ -42,7 +43,8 @@ export async function readQuoteDocument(
   const { data: quote } = await supabase
     .from("quotes")
     .select(
-      `id, company_id, status, version, number, title, client_name, client_address, client_email, positions, total, created_at, discount_kind, discount_value, cash_discount_percent, cash_discount_days, intro_text, terms_text, validity_days, sent_at, sent_version, sent_channel, accept_token_hash, accept_until, outcome, outcome_amount, quoted_at, accepted_at, signed_on_paper_on, accepted_version, accepted_net, accepted_gross, companies(${QUOTE_COMPANY_COLUMNS}, signature)`,
+      // Les colonnes de la garde d'essai (COLONNES_D_ESSAI_DU_DEVIS) : l'envoi et le lien relisent ce devis avant refusAuDepart.
+      `id, company_id, status, version, number, ${COLONNES_D_ESSAI_DU_DEVIS}, total, created_at, discount_kind, discount_value, cash_discount_percent, cash_discount_days, validity_days, sent_at, sent_version, sent_channel, accept_token_hash, accept_until, outcome, outcome_amount, quoted_at, accepted_at, signed_on_paper_on, accepted_version, accepted_net, accepted_gross, companies(${QUOTE_COMPANY_COLUMNS}, signature)`,
     )
     .eq("id", quoteId)
     .maybeSingle();

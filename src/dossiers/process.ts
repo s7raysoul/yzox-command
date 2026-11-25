@@ -12,6 +12,32 @@ import { pourLeJournal } from "@/lib/journal";
 export const DOSSIER_BUCKET = "dossiers";
 export const MAX_DOSSIER_FILES = 100;
 
+// La fonction d'arrière-plan de l'hébergeur s'arrête à 15 minutes sans rien écrire : la lecture est interrompue avant, pour
+// enregistrer l'échec (LECTURE_TROP_LONGUE) et supprimer les fichiers déposés. La même heure que la lecture des plans d'un devis.
+export const DOSSIER_DEADLINE_MS = 11 * 60_000;
+
+/** Au-delà, un dossier encore « en lecture » ne l'est plus : sa tâche a été coupée (bien après son heure de fin). */
+export const DOSSIER_BLOQUE_MS = 20 * 60_000;
+
+export const LECTURE_INTERROMPUE = "La lecture du dossier a été interrompue avant la fin : aucune fiche n'a été enregistrée. Déposez à nouveau le dossier.";
+
+/**
+ * Ménage du matin : les dossiers restés « en lecture » depuis plus de DOSSIER_BLOQUE_MS (tâche coupée par l'hébergeur avant
+ * d'écrire son échec) passent en échec avec LECTURE_INTERROMPUE, par une écriture conditionnelle (toujours en lecture et pas
+ * touchés depuis) : un dossier qu'une nouvelle lecture vient de reprendre n'est jamais touché. Rend le nombre libéré.
+ */
+export async function libererDossiersBloques(admin: ReturnType<typeof createAdminClient>, maintenant = Date.now()): Promise<number> {
+  const limite = new Date(maintenant - DOSSIER_BLOQUE_MS).toISOString();
+  const { data, error } = await admin
+    .from("tender_dossiers")
+    .update({ status: "error", error: LECTURE_INTERROMPUE })
+    .eq("status", "processing")
+    .lt("updated_at", limite)
+    .select("project_id");
+  if (error) throw new Error(error.message);
+  return data?.length ?? 0;
+}
+
 /**
  * Fichier déposé par le navigateur pour ce projet : <projet>/<uuid>/<nom>. Tout autre chemin (plans gardés sous
  * dossier-plans/, dossier d'un autre projet) n'est jamais lu ni supprimé par le serveur.
@@ -40,6 +66,8 @@ export async function processDossier(
   /** Lance le chiffrage d'une offre (startJob « estimate ») ; absent : rien n'est lancé. */
   { chiffrer }: { chiffrer?: (payload: { projectId: string; companyId: string; serieId: string }) => Promise<unknown> } = {},
 ) {
+  // L'heure de fin de la lecture par l'IA, comptée depuis le début (téléchargement et préparation compris), comme runQuote.
+  const deadline = Date.now() + DOSSIER_DEADLINE_MS;
   const supabase = createAdminClient();
   const storage = supabase.storage.from(DOSSIER_BUCKET);
   // Contrôle refait ici : la suppression finale utilise la clé de service.
@@ -86,6 +114,7 @@ export async function processDossier(
         documents,
         { title: project.title ?? project.description, canton: project.canton, commune: project.commune },
         companies ?? [],
+        { deadline },
       );
       await supabase
         .from("tender_dossiers")
