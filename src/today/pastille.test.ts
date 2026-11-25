@@ -159,7 +159,7 @@ for (const [nom, base] of Object.entries(CAS)) {
         assert.deepEqual(nouveau.appels, [{ nom: "pastille", args: { p_jour: JOUR, p_decomptes: false } }]);
 
         viderCacheDeLaPastille();
-        const sans = client(base, { pastille: { code: "42883" } });
+        const sans = client(base, { pastille: { code: "42883", message: "function public.pastille(date, boolean) does not exist" } });
         const { valeur, journal } = await avecJournal(() => calculerPastille({ client: sans.client, membre, surLAccueil: true, decomptes: accueil, maintenant: MAINTENANT }));
         assert.equal(valeur, attendu);
         assert.equal(journal.length, 1, "le repli est dit une fois au journal");
@@ -217,7 +217,7 @@ test("ailleurs : toujours relue (les décomptes ne sont pas gardés), et elle re
 test("repli : la base sans la fonction (PGRST202 ou 42883), les lectures d'avant une fois, une ligne au journal", async () => {
   for (const code of ["PGRST202", "42883"]) {
     const base = CAS["avis forts du jour, dont un appel d'offres qui finit bientôt"];
-    const { client: c, appels } = client(base, { pastille: { code } });
+    const { client: c, appels } = client(base, { pastille: { code, message: code === "42883" ? "function public.pastille(date, boolean) does not exist" : "Could not find the function public.pastille in the schema cache" } });
     const { valeur, journal } = await avecJournal(() => calculerPastille({ client: c, membre: true, surLAccueil: false, decomptes: decomptesDeLaPage(c, null), maintenant: MAINTENANT }));
     assert.equal(valeur, 17);
     assert.deepEqual(noms(appels), ["pastille", "day_counts", "chantiers_chiffres", "chantiers_page"], `${code} : pastille une fois, puis les lectures d'avant`);
@@ -279,5 +279,9 @@ test("la réponse de pastille : un champ absent ou illisible lève, jamais un z�
   const panne = { rpc: async () => ({ data: null, error: { message: "Could not find the function", code: "PGRST202" } }) } as never;
   await assert.rejects(lirePastille(panne, { jour: JOUR, decomptes: true }), (e: unknown) => pastilleAbsente(e));
   assert.equal(pastilleAbsente({ code: "YZ503" }), false);
+  // 42883 : seulement quand c'est pastille qui manque, jamais pour une fonction qu'elle appelle.
+  assert.equal(pastilleAbsente({ code: "42883", message: "function public.pastille(date, boolean) does not exist" }), true);
+  assert.equal(pastilleAbsente({ code: "42883", message: "function public.jour_limite(timestamp with time zone) does not exist" }), false);
+  assert.equal(pastilleAbsente({ code: "42883" }), false);
   assert.equal(pastilleAbsente(null), false);
 });

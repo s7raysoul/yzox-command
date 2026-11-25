@@ -300,8 +300,13 @@ export async function lirePastille(client: Client, { jour, decomptes }: { jour: 
  * fonctions pas encore relue) ; 42883 (Postgres : PostgREST la croit encore là, le court instant après le script pour défaire).
  */
 export function pastilleAbsente(erreur: unknown): boolean {
-  const code = erreur && typeof erreur === "object" ? (erreur as { code?: unknown }).code : null;
-  return code === "PGRST202" || code === "42883";
+  if (!erreur || typeof erreur !== "object") return false;
+  const { code, message } = erreur as { code?: unknown; message?: unknown };
+  if (code === "PGRST202") return true;
+  // 42883 seulement quand c'est pastille elle-même qui manque (« function public.pastille(date, boolean) does not exist ») :
+  // le même code sort quand une fonction qu'elle appelle a disparu, et ce serait alors une vraie panne à voir, pas un repli
+  // silencieux sur les deux ou trois lectures lourdes d'avant à chaque page.
+  return code === "42883" && typeof message === "string" && /\bpastille\s*\(/i.test(message);
 }
 
 /** Durée du cache de la pastille : les nombres des avis se relisent au plus une fois par minute (par serveur). */
