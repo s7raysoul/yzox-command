@@ -494,7 +494,7 @@ async function executerLaTache(jobId: string, deps: DependancesDeLaTache) {
       case "quote":
         // Une consigne pour tout le devis : la proposition de l'IA, rendue comme résultat ; le devis n'est pas écrit.
         if (payload.consigne) {
-          result = await runConsigne(supabase, { quoteId: payload.quoteId!, consigne: payload.consigne }, deps.proposerConsigne ? { demander: deps.proposerConsigne } : {});
+          result = await runConsigne(supabase, { quoteId: payload.quoteId!, consigne: payload.consigne, jobId }, deps.proposerConsigne ? { demander: deps.proposerConsigne } : {});
           break;
         }
         // Devis sur plans : postes et quantités lus sur les plans, prix repris de la bibliothèque de l'entreprise.

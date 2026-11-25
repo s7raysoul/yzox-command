@@ -4,11 +4,12 @@ import { refusHorsEquipe } from "@/lib/equipe";
 import { UUID_RE } from "@/lib/validation";
 import { parseSwissNumber } from "@/estimates/numbers";
 import {
-  appliquerLesChangements,
   articlesDesChangements,
+  CHANGEMENTS_DEJA_APPLIQUES,
   choisirLesChangements,
   lireLaConsigne,
   lireLaPortee,
+  POSTE_CHANGE,
   postesApresLaSelection,
   prixToujoursLesMemes,
   type Changement,
@@ -49,7 +50,18 @@ export const RIEN_A_DEFAIRE = "Il n'y a rien à défaire : cette consigne n'a pa
 export const DEFAIRE_IMPOSSIBLE = "Le devis a changé depuis la consigne : ses changements ne peuvent plus être défaits d'un coup. Corrigez les postes un par un.";
 export const DEJA_DEFAITE = "Les changements de cette consigne sont déjà défaits.";
 export const QUESTION_INTROUVABLE = "Cette question de l'IA n'existe plus : redonnez votre consigne en entier.";
-export const NOTE_IMPOSSIBLE = "Le devis est écrit, mais la proposition n'a pas pu être notée appliquée : rechargez la page.";
+export const LANCEMENT_IMPOSSIBLE = "L'IA n'a pas pu démarrer : réessayez dans un instant. Votre demande est gardée.";
+/** « Arrêter l'IA » avant que la tâche ne commence : l'IA n'est jamais appelée (runConsigne relit la marque avant l'appel). */
+export const IA_ARRETEE = "IA arrêtée : le devis n'a pas changé.";
+/** « Arrêter l'IA » pendant le travail : l'appel est peut-être déjà parti ; sa réponse ne sera jamais montrée. */
+export const DEMANDE_ABANDONNEE = "Demande abandonnée : si l'IA avait déjà commencé, sa réponse sera ignorée. Le devis n'a pas changé.";
+export const PROPOSITION_ANNULEE_AILLEURS = "Cette proposition vient d'être annulée : le devis n'a pas changé.";
+export const DEJA_APPLIQUEE_A_DEFAIRE = "Cette proposition est déjà appliquée : pour l'enlever, revenez en arrière.";
+/** Une proposition notée appliquée dont le devis n'a jamais été écrit (écriture coupée, marque pas retirée). */
+export const PAS_ECRITE = "Les changements n'ont pas été écrits dans le devis : redonnez votre demande.";
+const PROPOSITION_CHANGEE = "La proposition vient de changer : rechargez la page.";
+/** Entre la marque « appliquée » et l'écriture du devis : au-delà, une marque sans écriture est dite « pas écrite ». */
+export const ECRITURE_EN_COURS_MS = 60_000;
 
 /** Une préparation plus longue que ceci (la tâche s'est arrêtée) est dite interrompue : la tâche de fond est coupée à 15 minutes. */
 export const CONSIGNE_PERIMEE_MS = 16 * 60_000;
@@ -126,6 +138,17 @@ export function etatDeLaConsigne(t: Tache, devis: { version: number; positions: 
 
 function etatSansLaMarque(t: Tache, r: ResultatConsigne | null, d: DemandeDonnee, devis: { version: number; positions: unknown } | null, maintenant: number): EtatConsigne {
   if (r?.etat === "appliquee" && r.proposition) {
+    // « Appliquer » note la proposition avant d'écrire le devis, et retire la marque si l'écriture échoue. Marque restée (retrait
+    // coupé) et devis tel qu'à la proposition, une minute après : rien n'a été écrit ; la phrase le dit, « Réessayer » et
+    // « Fermer » restent possibles (aucun blocage). Moins d'une minute : l'écriture est peut-être en train de se faire.
+    const jamaisEcrite =
+      devis !== null &&
+      r.empreinteEcrite !== r.proposition.empreinte &&
+      devis.version === r.proposition.version &&
+      empreinteDeLaConsigne(devis.positions) === r.proposition.empreinte &&
+      typeof r.appliqueeLe === "string" &&
+      maintenant - Date.parse(r.appliqueeLe) > ECRITURE_EN_COURS_MS;
+    if (jamaisEcrite) return { etat: "echec", ...d, erreur: PAS_ECRITE };
     const defaisable = Boolean(devis && devis.version === r.versionEcrite && empreinteDeLaConsigne(devis.positions) === r.empreinteEcrite && Array.isArray(r.avant));
     const gardes = r.selection?.gardes;
     const nombre = Array.isArray(gardes) ? gardes.length : Array.isArray(r.proposition.detail) ? r.proposition.detail.length : r.proposition.changements.length;
@@ -171,8 +194,8 @@ export async function demanderUneProposition(
   userId: string,
   quoteId: string,
   input: { version: number; consigne: string; suiteDe?: string | null; portee?: Portee | null },
-  lancer: (charge: { quoteId: string; consigne: ChargeConsigne }) => Promise<string>,
-  maintenant = Date.now(),
+  lancer: (charge: { quoteId: string; consigne: ChargeConsigne }, id: string) => Promise<string>,
+  { admin, maintenant = Date.now() }: { admin: Client; maintenant?: number },
 ): Promise<{ error: string } | { jobId: string; message: string }> {
   if (!UUID_RE.test(String(quoteId))) return { error: "Devis introuvable." };
   const refus = await refusHorsEquipe(supabase, userId);
@@ -202,17 +225,46 @@ export async function demanderUneProposition(
     suite = { consigne: avant.consigne, question: avant.question };
     // La réponse à une question garde la portée de la consigne qui l'a posée.
     portee = chargeDe(tache)?.portee ?? portee;
+    // Une question sur un poste : la réponse ne part que sur ce poste-là, toujours au même rang avec le même texte (un poste
+    // retiré ou ajouté plus haut décale les rangs ; sans le texte d'alors, rien ne le prouve).
+    if (portee.sorte === "poste") {
+      const vise = chargeDe(tache)?.posteVise;
+      if (typeof vise !== "string" || positions[portee.rang]?.designation !== vise) return { error: POSTE_CHANGE };
+    }
   }
   // Un poste : sa désignation telle que l'écran l'a vue (« Réessayer » vérifie qu'il est toujours à ce rang).
   const posteVise = portee.sorte === "poste" ? positions[portee.rang]?.designation : undefined;
+  // L'identifiant de la tâche est choisi ici : si le lancement échoue, la tâche (jamais commencée) se retrouve et se retire.
+  const id = crypto.randomUUID();
   try {
-    const jobId = await lancer({
-      quoteId,
-      consigne: { texte: lu.consigne, version: q.version, empreinte: empreinteDesPostes(positions), portee, ...(posteVise !== undefined ? { posteVise } : {}), ...(suite ? { suite } : {}) },
-    });
+    const jobId = await lancer(
+      {
+        quoteId,
+        consigne: { texte: lu.consigne, version: q.version, empreinte: empreinteDesPostes(positions), portee, ...(posteVise !== undefined ? { posteVise } : {}), ...(suite ? { suite } : {}) },
+      },
+      id,
+    );
     return { jobId, message: "L'IA prépare sa proposition. Rien ne change dans le devis tant que vous ne l'appliquez pas." };
   } catch (e) {
-    return { error: (e as Error).message || "La proposition n'a pas pu être lancée : réessayez." };
+    console.error("Consigne : la tâche n'a pas pu être lancée", { quoteId, jobId: id, message: (e as Error)?.message });
+    return (await retirerLaTacheNonLancee(admin, id)) ? { error: LANCEMENT_IMPOSSIBLE } : { jobId: id, message: "L'IA prépare sa proposition. Rien ne change dans le devis tant que vous ne l'appliquez pas." };
+  }
+}
+
+/**
+ * Le lancement a échoué (tâche pas créée, fonction de fond injoignable) : la tâche jamais commencée est retirée, pour qu'aucune
+ * préparation fantôme ne bloque le devis (« L'IA prépare déjà… » pendant 16 minutes) et que la consigne d'avant (une question
+ * de l'IA à laquelle le patron répondait) redevienne la dernière. Rend false seulement si la tâche a commencé malgré tout
+ * (la fonction de fond l'a prise) : la demande est alors partie, l'écran suit cette tâche.
+ */
+async function retirerLaTacheNonLancee(admin: Client, id: string): Promise<boolean> {
+  try {
+    const { data, error } = await admin.from("jobs").delete().eq("id", id).in("status", ["queued", "error"]).is("started_at", null).select("id");
+    if (error || data?.length) return true;
+    const { data: reste } = await admin.from("jobs").select("id").eq("id", id).maybeSingle();
+    return !reste;
+  } catch {
+    return true;
   }
 }
 
@@ -295,7 +347,8 @@ export async function appliquerUneProposition(
   const t = lu.tache;
   const r = resultatDe(t);
   const etat = etatDeLaConsigne(t, null);
-  if (etat.etat === "appliquee" || etat.etat === "defaite") return { error: PROPOSITION_DEJA_APPLIQUEE };
+  if (etat.etat === "appliquee") return { error: CHANGEMENTS_DEJA_APPLIQUES };
+  if (etat.etat === "defaite") return { error: PROPOSITION_DEJA_APPLIQUEE };
   if (etat.etat === "annulee") return { error: PROPOSITION_ANNULEE };
   if (!r || r.etat !== "prete" || !r.proposition || !Array.isArray(r.proposition.detail) || t.status !== "done") return { error: PROPOSITION_PAS_PRETE };
   const proposition = r.proposition;
@@ -313,8 +366,30 @@ export async function appliquerUneProposition(
     if (error || !relus) return { error: BIBLIOTHEQUE_ILLISIBLE };
     if (!prixToujoursLesMemes(attendus, relus)) return { error: PRIX_CHANGES };
   }
-  let avant: QuotePosition[] | null = null;
-  let apres: QuotePosition[] | null = null;
+  // La marque « appliquée » se pose d'abord, par une écriture qui ne réussit que si la proposition est encore « prête » : un
+  // « Annuler » ou un second « Appliquer » (un autre appareil) ne peut plus passer entre la marque et l'écriture du devis. Elle
+  // porte déjà ce qu'écrira le devis (la version suivante, l'empreinte des postes écrits, les postes d'avant), donc aucune
+  // seconde écriture après le devis. L'écriture du devis échoue ensuite : la marque est retirée (la proposition redevient
+  // prête) ; retrait coupé lui aussi : etatDeLaConsigne la dit « pas écrite » d'après le devis (aucun blocage).
+  let marque: ResultatConsigne | null = null;
+  const marquer = async (positionsAvant: QuotePosition[], positionsApres: QuotePosition[], versionEcrite: number): Promise<{ error: string } | null> => {
+    const suivant: ResultatConsigne = {
+      ...r,
+      etat: "appliquee",
+      appliqueeLe: new Date().toISOString(),
+      versionEcrite,
+      empreinteEcrite: empreinteDesPostes(positionsApres),
+      avant: positionsAvant,
+      selection,
+    };
+    if (await noter(admin, t.id, "prete", suivant)) {
+      marque = suivant;
+      return null;
+    }
+    return { error: await pourquoiPasAppliquee(supabase, quoteId, t.id) };
+  };
+  let avant: QuotePosition[] = [];
+  let apres: QuotePosition[] = [];
   const ecrit = await corrigerLesPostes(
     supabase,
     quoteId,
@@ -327,26 +402,44 @@ export async function appliquerUneProposition(
       apres = choisi.positions;
       return { positions: apres, message: changements.length === proposition.detail.length ? "Changements appliqués au devis." : "Changements gardés appliqués au devis." };
     },
-    { confirme: input?.confirmeCorrection === true },
+    // ecrireLeDevis écrit la version lue plus un, et ne lit que celle de la proposition.
+    { confirme: input?.confirmeCorrection === true, avantEcriture: () => marquer(avant, apres, proposition.version + 1) },
   );
-  if (ecrit.error) return ecrit.aConfirmer ? { error: ecrit.error, aConfirmer: true } : { error: ecrit.error === DEVIS_CHANGE ? DEVIS_CHANGE_DEPUIS : ecrit.error };
+  if (ecrit.error) {
+    if (marque) {
+      // La marque est posée, mais le devis n'est pas écrit : elle est retirée, la proposition redevient prête.
+      if (!(await noter(admin, t.id, "appliquee", r))) console.error("Consigne : marque « appliquée » pas retirée après un échec d'écriture", { jobId: t.id });
+      return { error: ecrit.error === DEVIS_CHANGE ? DEVIS_CHANGE_DEPUIS : ecrit.error };
+    }
+    if (ecrit.aConfirmer) return { error: ecrit.error, aConfirmer: true };
+    // Le devis a changé entre-temps : peut-être par un « Appliquer » sur un autre appareil (la proposition est alors appliquée).
+    if (ecrit.error === DEVIS_CHANGE || ecrit.error === DEVIS_CHANGE_DEPUIS) {
+      const pourquoi = await pourquoiPasAppliquee(supabase, quoteId, t.id);
+      return { error: pourquoi === PROPOSITION_CHANGEE ? DEVIS_CHANGE_DEPUIS : pourquoi };
+    }
+    return { error: ecrit.error };
+  }
   const version = ecrit.version ?? proposition.version;
-  const postesAvant = (avant as QuotePosition[] | null) ?? readPositions(q.positions);
-  const postesApres = (apres as QuotePosition[] | null) ?? appliquerLesChangements(postesAvant, changements);
-  const note = await noter(admin, t.id, "prete", {
-    ...r,
-    etat: "appliquee",
-    appliqueeLe: new Date().toISOString(),
-    versionEcrite: version,
-    empreinteEcrite: empreinteDesPostes(postesApres),
-    avant: postesAvant,
-    selection,
-  });
-  if (!note) {
-    console.error("Consigne appliquée, mais pas notée", { jobId: t.id });
-    return { message: NOTE_IMPOSSIBLE, version };
+  // Rien à écrire (les postes gardés sont déjà tels quels) : la marque se pose seule, le devis garde sa version.
+  if (!marque) {
+    const refus = await marquer(avant, apres, version);
+    if (refus) return refus;
   }
   return { message: ecrit.message ?? "Changements appliqués au devis.", version };
+}
+
+/**
+ * Pourquoi la marque « appliquée » n'a pas pu se poser (la proposition n'était plus « prête ») : la tâche relue (une lecture
+ * de table, seulement dans ce cas) dit si elle vient d'être appliquée, annulée, ou remplacée par une consigne plus récente.
+ */
+async function pourquoiPasAppliquee(supabase: Client, quoteId: string, jobId: string): Promise<string> {
+  const relu = await laTache(supabase, quoteId, jobId);
+  if ("error" in relu) return relu.error;
+  const etat = etatDeLaConsigne(relu.tache, null);
+  if (etat.etat === "appliquee") return CHANGEMENTS_DEJA_APPLIQUES;
+  if (etat.etat === "defaite") return PROPOSITION_DEJA_APPLIQUEE;
+  if (etat.etat === "annulee") return PROPOSITION_ANNULEE;
+  return PROPOSITION_CHANGEE;
 }
 
 /**
@@ -356,22 +449,37 @@ export async function appliquerUneProposition(
 export async function annulerUneProposition(supabase: Client, admin: Client, quoteId: string, input: { jobId: string }): Promise<{ error: string } | { message: string }> {
   const lu = await laTache(supabase, quoteId, input?.jobId);
   if ("error" in lu) return lu;
-  const t = lu.tache;
-  const etat = etatDeLaConsigne(t, null);
-  if (etat.etat === "appliquee") return { error: "Cette proposition est déjà appliquée : pour l'enlever, revenez en arrière." };
-  if (etat.etat === "annulee" || etat.etat === "defaite" || etat.etat === "echec") return { message: "Proposition annulée : le devis n'a pas changé." };
+  let t = lu.tache;
+  let etat = etatDeLaConsigne(t, null);
   const maintenant = new Date().toISOString();
-  const r = resultatDe(t);
-  if (etat.etat === "en_cours" || !r) {
+  if (etat.etat === "en_cours") {
     const charge = chargeDe(t);
     if (!charge) return { error: PROPOSITION_INTROUVABLE };
+    // La marque se pose seulement tant que la tâche n'a rien rendu : une proposition arrivée entre-temps (peut-être déjà
+    // appliquée sur un autre appareil) s'annule comme une proposition prête, plus bas.
     const payload = { ...(t.payload as Record<string, unknown>), consigne: { ...charge, annuleeLe: maintenant } };
-    const { error } = await admin.from("jobs").update({ payload: payload as unknown as NonNullable<Json> }).eq("id", t.id);
+    const { data, error } = await admin.from("jobs").update({ payload: payload as unknown as NonNullable<Json> }).eq("id", t.id).is("result", null).select("id");
     if (error) return { error: "Annulation impossible pour le moment : réessayez." };
-    return { message: "Proposition annulée : le devis n'a pas changé." };
+    // En file : la tâche n'a pas commencé, elle relira la marque avant d'appeler l'IA (runConsigne). Commencée : l'appel est
+    // peut-être parti ; sa réponse ne sera jamais montrée.
+    if (data?.length) return { message: t.status === "queued" ? IA_ARRETEE : DEMANDE_ABANDONNEE };
+    const relu = await laTache(supabase, quoteId, t.id);
+    if ("error" in relu) return relu;
+    t = relu.tache;
+    etat = etatDeLaConsigne(t, null);
   }
+  if (etat.etat === "appliquee") return { error: DEJA_APPLIQUEE_A_DEFAIRE };
+  if (etat.etat === "annulee" || etat.etat === "defaite" || etat.etat === "echec") return { message: "Proposition annulée : le devis n'a pas changé." };
+  const r = resultatDe(t);
+  if (!r) return { error: PROPOSITION_CHANGEE };
+  // Écriture conditionnelle : un « Appliquer » sur un autre appareil a pu passer d'abord ; la tâche relue dit lequel a gagné.
   if (!(await noter(admin, t.id, r.etat, { ...r, etat: "annulee", annuleeLe: maintenant }))) {
-    return { error: "La proposition vient de changer : rechargez la page." };
+    const relu = await laTache(supabase, quoteId, t.id);
+    if ("error" in relu) return relu;
+    const apres = etatDeLaConsigne(relu.tache, null);
+    if (apres.etat === "appliquee") return { error: DEJA_APPLIQUEE_A_DEFAIRE };
+    if (apres.etat === "annulee") return { message: PROPOSITION_ANNULEE_AILLEURS };
+    return { error: PROPOSITION_CHANGEE };
   }
   return { message: "Proposition annulée : le devis n'a pas changé." };
 }
@@ -392,7 +500,9 @@ export async function ecarterUneReponse(
   const lu = await laTache(supabase, quoteId, input?.jobId);
   if ("error" in lu) return lu;
   const t = lu.tache;
-  const etat = etatDeLaConsigne(t, null, maintenant);
+  // Une proposition notée appliquée mais jamais écrite se montre en échec d'après le devis : relu seulement dans ce cas.
+  const devis = resultatDe(t)?.etat === "appliquee" ? await lireLeDevis(supabase, quoteId) : null;
+  const etat = etatDeLaConsigne(t, devis, maintenant);
   if (etat.etat === "annulee" || etat.etat === "defaite") return { message: "Réponse fermée." };
   if (etat.etat !== "echec" && etat.etat !== "sans_effet") return { error: REPONSE_CHANGEE };
   const charge = chargeDe(t);

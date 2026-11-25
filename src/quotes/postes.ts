@@ -169,6 +169,7 @@ async function ecrireLeDevis(
   version: unknown,
   corriger: (quote: { positions: QuotePosition[] }) => Ecriture,
   confirme: boolean,
+  avantEcriture?: () => Promise<{ error: string } | null>,
 ): Promise<{ error?: string; message?: string; companyId?: string; aConfirmer?: boolean; inchange?: boolean; version?: number }> {
   if (!Number.isInteger(version)) return { error: "Devis illisible : rechargez la page." };
   const { data: quote } = await supabase
@@ -193,6 +194,11 @@ async function ecrireLeDevis(
   // l'écran et confirmé ici ; le lien reçu ne vaudra plus, le devis repartira avec le même numéro.
   const avertissement = avertissementCorrection(quote);
   if (avertissement && !confirme) return { error: avertissement, aConfirmer: true };
+  // Tout est contrôlé, rien n'est encore écrit : le dernier mot de l'appelant (« Appliquer » d'une consigne y pose sa marque).
+  if (avantEcriture) {
+    const refus = await avantEcriture();
+    if (refus) return refus;
+  }
   const positions = issue.positions ?? readPositions(quote.positions);
   const apres = { ...quote, ...(issue.colonnes ?? {}) } as Parameters<typeof remiseDuDevis>[0];
   const { data: saved, error } = await supabase
@@ -219,9 +225,9 @@ export function corrigerLesPostes(
   quoteId: string,
   version: unknown,
   corriger: (positions: QuotePosition[]) => Issue,
-  { confirme = false }: { confirme?: boolean } = {},
+  { confirme = false, avantEcriture }: { confirme?: boolean; avantEcriture?: () => Promise<{ error: string } | null> } = {},
 ) {
-  return ecrireLeDevis(supabase, quoteId, version, ({ positions }) => corriger(positions), confirme);
+  return ecrireLeDevis(supabase, quoteId, version, ({ positions }) => corriger(positions), confirme, avantEcriture);
 }
 
 /** « Pour ce devis » : rabais, escompte, introduction, conditions propres, validité (lirePourCeDevis) ; voir ecrireLeDevis. */

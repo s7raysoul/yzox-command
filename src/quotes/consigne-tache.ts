@@ -64,6 +64,19 @@ export function empreinteDeLaConsigne(positions: unknown): string {
 export const DEVIS_CHANGE_PENDANT = "Le devis a été modifié pendant la préparation de la proposition : redonnez la consigne.";
 export const LECTURE_EN_COURS = "L'IA lit les plans de ce devis : attendez la fin de la lecture, puis donnez votre consigne.";
 
+export const RELECTURE_IMPOSSIBLE = "La proposition n'a pas pu être préparée : réessayez.";
+
+/**
+ * La marque « Arrêter l'IA » de la tâche, relue (une lecture de la table des tâches, par sa clé ; aucune fonction de la base).
+ * Une lecture manquée lève : dans le doute, l'IA n'est pas appelée (le patron peut réessayer, rien n'est payé pour rien).
+ */
+async function annulationDeLaTache(admin: Admin, jobId: string): Promise<string | null> {
+  const { data, error } = await admin.from("jobs").select("payload").eq("id", jobId).maybeSingle();
+  if (error || !data) throw new Error(RELECTURE_IMPOSSIBLE);
+  const annuleeLe = (data.payload as { consigne?: { annuleeLe?: unknown } } | null)?.consigne?.annuleeLe;
+  return typeof annuleeLe === "string" && annuleeLe ? annuleeLe : null;
+}
+
 /**
  * Prépare la proposition d'une consigne. `demander` : l'appel à l'IA (les tests passent une réponse enregistrée, jamais un
  * appel réel) ; absent, l'IA, ou en développement la doublure à réponses enregistrées (consigne-doublure.ts). Lève avec une
@@ -71,9 +84,11 @@ export const LECTURE_EN_COURS = "L'IA lit les plans de ce devis : attendez la fi
  */
 export async function runConsigne(
   admin: Admin,
-  { quoteId, consigne }: { quoteId: string; consigne: ChargeConsigne },
+  { quoteId, consigne, jobId }: { quoteId: string; consigne: ChargeConsigne; jobId?: string },
   { demander = demandeDeLaConsigne(), maintenant = Date.now }: { demander?: typeof demanderALIA; maintenant?: () => number } = {},
 ): Promise<ResultatConsigne> {
+  // « Arrêter l'IA » avant même la prise de la tâche : rien n'est lu, rien n'est demandé à l'IA.
+  if (consigne.annuleeLe) return { consigne: true, etat: "annulee", annuleeLe: consigne.annuleeLe };
   const { data: quote } = await admin
     .from("quotes")
     .select("status, version, positions, company_id, discount_kind, discount_value, cash_discount_percent, cash_discount_days, companies(name, cfc_codes, activity_description)")
@@ -89,6 +104,12 @@ export async function runConsigne(
   if (portee.sorte === "poste" && !(Number.isInteger(portee.rang) && portee.rang >= 0 && portee.rang < positions.length)) throw new Error("Poste introuvable : redonnez la consigne.");
   // La bibliothèque de l'entreprise, lue seulement : price_items n'est jamais écrite.
   const articles = articlesDeLaConsigne(await loadPriceItems(admin, quote.company_id));
+  // « Arrêter l'IA » a pu passer pendant ces lectures : la marque relue juste avant l'appel (payant), qui ne part pas si elle
+  // est posée. Une marque posée après ce point ne l'arrête plus : sa réponse sera ignorée (etatDeLaConsigne), l'écran le dit.
+  if (jobId) {
+    const annuleeLe = await annulationDeLaTache(admin, jobId);
+    if (annuleeLe) return { consigne: true, etat: "annulee", annuleeLe };
+  }
   const reponse = await demander({
     entreprise: quote.companies,
     positions,

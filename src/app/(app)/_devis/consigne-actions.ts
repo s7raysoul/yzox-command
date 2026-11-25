@@ -50,7 +50,9 @@ export async function donnerUneConsigne(
   const { supabase, user } = await requireUser();
   // La doublure à réponses enregistrées (développement seulement, consigne-doublure.ts) se passe de la clé.
   if (!process.env.ANTHROPIC_API_KEY && !doublureActive()) return { error: IA_PAS_BRANCHEE };
-  const r = await demanderUneProposition(supabase, user.id, String(quoteId), input ?? { version: NaN, consigne: "" }, (charge) => startJob("quote", charge, user.id));
+  const r = await demanderUneProposition(supabase, user.id, String(quoteId), input ?? { version: NaN, consigne: "" }, (charge, id) => startJob("quote", charge, user.id, { id }), {
+    admin: createAdminClient(),
+  });
   return "error" in r ? { error: r.error } : { jobId: r.jobId, message: r.message };
 }
 
@@ -74,7 +76,10 @@ export async function appliquerLaProposition(quoteId: string, input: ChoixAAppli
   return { message: r.message, version: r.version };
 }
 
-/** « Annuler » : la proposition est jetée (aussi pendant sa préparation) ; le devis ne change pas. */
+/**
+ * « Annuler » : la proposition est jetée (aussi pendant sa préparation) ; le devis ne change pas. Le message dit ce qui s'est
+ * passé (IA arrêtée avant de commencer, ou demande abandonnée dont la réponse sera ignorée) : l'écran le montre tel quel.
+ */
 export async function annulerLaProposition(quoteId: string, input: { jobId: string }): Promise<ResultatConsigne> {
   const { supabase } = await requireUser();
   const r = await annulerUneProposition(supabase, createAdminClient(), String(quoteId), input ?? { jobId: "" });

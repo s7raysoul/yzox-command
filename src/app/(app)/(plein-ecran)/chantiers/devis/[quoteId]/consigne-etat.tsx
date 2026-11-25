@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, useTransition } from
 import { annulerLaProposition, appliquerLaProposition, donnerUneConsigne, fermerLaReponse, lireLaConsigne, revenirAvantLaConsigne, type ResultatConsigne } from "@/app/(app)/_devis/consigne-actions";
 import { auReseau } from "@/lib/au-reseau";
 import { useMessage } from "@/kit/message";
-import { TOUT_LE_DEVIS, type Portee } from "@/quotes/consigne";
+import { CHANGEMENTS_DEJA_APPLIQUES, TOUT_LE_DEVIS, type Portee } from "@/quotes/consigne";
 import type { DemandeDonnee, EtatConsigne } from "@/quotes/consigne-serveur";
 import {
   attendQuelqueChose,
@@ -18,6 +18,7 @@ import {
   porteeDeLEtat,
   positionsDeLaPage,
   posteToujoursEnPlace,
+  refusDeLaReponse,
   type Choix,
   type Phase,
 } from "./consigne-ecran";
@@ -205,6 +206,10 @@ export function useConsigne(d: DependancesConsigne) {
       demarrer(async () => {
         // Le rang du poste relu après l'enregistrement (il a pu bouger) : un poste jamais enregistré ne se change pas avec l'IA.
         let p = porteeVoulue;
+        // Une réponse à une question sur un poste : seulement si ce poste est toujours à sa place, relu après l'enregistrement
+        // (un poste retiré plus haut décale les rangs : la réponse viserait le poste suivant).
+        const refus = suiteDe ? refusDeLaReponse(etat, d.designationAuRang) : null;
+        if (refus) return setErreur(refus);
         if (p?.sorte === "poste" && entree.sorte === "poste" && !suiteDe) {
           const rang = d.rangDuPoste(entree.cle);
           if (rang === null) return setErreur("Ce poste n'est pas encore enregistré : complétez-le d'abord.");
@@ -276,10 +281,16 @@ export function useConsigne(d: DependancesConsigne) {
     const demande = demandeDe(etat);
     demarrer(async () => {
       const r = await auReseau(() => annulerLaProposition(d.quoteId, { jobId: demande.jobId }));
-      if (r.error) return setErreur(r.error);
+      if (r.error) {
+        // Appliquée entre-temps sur un autre appareil (ou changée) : la page relue montre l'état écrit, avec son retour en arrière.
+        setErreur(r.error);
+        d.relire();
+        return;
+      }
       setEtat({ etat: "annulee", ...demande });
       setOuvert(false);
-      montrer(arret ? "IA arrêtée : le devis n'a pas changé." : (r.message ?? "Proposition annulée : le devis n'a pas changé."));
+      // Le serveur dit ce qui s'est passé : IA arrêtée avant de commencer, ou demande abandonnée (l'appel était peut-être parti).
+      montrer(r.message ?? (arret ? "Demande abandonnée : sa réponse sera ignorée. Le devis n'a pas changé." : "Proposition annulée : le devis n'a pas changé."));
     });
   }
 
@@ -352,6 +363,12 @@ export function useConsigne(d: DependancesConsigne) {
           },
         );
         if (!e) return;
+        // Appliquée entre-temps (un autre appareil, un second appui) : la page relue montre l'état écrit.
+        if (e === CHANGEMENTS_DEJA_APPLIQUES) {
+          montrer(e);
+          d.relire();
+          return;
+        }
         // Le devis ou les prix ont changé depuis la proposition : elle ne vaut plus, « Refaire avec la même demande ».
         if (/depuis la proposition/.test(e)) setEtat({ ...etat, devisChange: true });
         setErreur(e);
