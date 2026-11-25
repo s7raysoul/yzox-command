@@ -99,7 +99,7 @@ test("daily du matin, collecte en marche : une collecte par source, rattachée a
     await executeJob(JOB, { supabase: f.client, startJob: f.startJob });
     assert.deepEqual(
       f.lances,
-      ACTIVE_SOURCES.map((s) => ({ type: "collect", payload: { sources: [s], daily: JOB } })),
+      ACTIVE_SOURCES.map((s) => ({ type: "collect", payload: { sources: [s], daily: JOB, matin: true } })),
     );
     assert.ok(!f.ecritures.some((e) => "alerted_at" in e));
     const r = resultat(f.ecritures);
@@ -112,6 +112,8 @@ test("« Lancer la collecte » (sans marque du matin) : collecte toujours, sans 
   const f = faux({ payload: {}, reglage: false });
   await executeJob(JOB, { supabase: f.client, startJob: f.startJob });
   assert.equal(f.lances.length, ACTIVE_SOURCES.length);
+  // Sans la marque du matin : leur tri cède à une collecte du matin de la même source (uneAutreCollecteTrie).
+  assert.ok(f.lances.every((l) => !("matin" in (l.payload as Record<string, unknown>))));
   assert.equal(f.reglagesLus.length, 0);
   assert.equal(resultat(f.ecritures).skipped, undefined);
 });

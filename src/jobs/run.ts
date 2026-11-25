@@ -5,7 +5,7 @@ import { ACTIVE_SOURCES } from "@/collectors";
 import { runCollectors } from "@/collectors/run";
 import { decisionDuMatin, lireCollecteDuMatin, obeitALInterrupteur, type DecisionDuMatin } from "@/jobs/collecte-du-matin";
 import { controlerLesNotesDuLot } from "@/jobs/notes-du-matin";
-import { collecteIncomplete, heuresDeLaCollecte } from "@/jobs/budget-collecte";
+import { LIMITE_HEBERGEUR_MS, collecteIncomplete, heuresDeLaCollecte } from "@/jobs/budget-collecte";
 import { rattraperLeMatin } from "@/jobs/rattrapage-du-matin";
 import type { SourceCode } from "@/collectors/types";
 import { runContactJob } from "@/contacts/job";
@@ -74,7 +74,8 @@ type Payload = {
   daily?: string;
   /**
    * Tâche lancée par une fonction planifiée du matin (netlify/functions) et non par un bouton : « daily » et « architects »
-   * obéissent alors à l'interrupteur de la collecte du matin (Réglages) ; « followups » rattrape les alertes du matin.
+   * obéissent alors à l'interrupteur de la collecte du matin (Réglages) ; « followups » rattrape les alertes du matin. Une
+   * « collect » lancée par le lot du matin la porte aussi : son tri ne cède jamais à une collecte à la demande.
    */
   matin?: boolean;
 };
@@ -273,6 +274,43 @@ export async function uneAutrePreparationDesRelances(
   );
 }
 
+/**
+ * Combien de temps une tâche « collect » en file ou en cours en tient une autre : sa durée la plus longue (la coupure de
+ * l'hébergeur, src/jobs/budget-collecte.ts) plus une minute. Une collecte restée « en cours » (fonction coupée) ne retient
+ * jamais le tri plus longtemps.
+ */
+export const COLLECTE_VIVANTE_MS = LIMITE_HEBERGEUR_MS + 60_000;
+
+/** Le tri sauté d'une collecte (une autre collecte de la même source s'en occupe) : ce que dit son résultat. */
+export const TRI_PAR_UNE_AUTRE_COLLECTE = "Le tri de ces avis est fait par une autre collecte de la même source, déjà en route : rien n'a été trié deux fois.";
+
+/**
+ * Une autre collecte vivante (en file ou en cours, commencée, sinon créée, il y a moins de COLLECTE_VIVANTE_MS) s'occupe-t-elle
+ * déjà du tri de ces sources ? Sans réservation des avis (projects_to_analyze), deux collectes de la même source en même temps
+ * (« Lancer la collecte » pendant celle du matin, deux appuis) trieraient et paieraient deux fois les mêmes avis.
+ *   - Une collecte du matin ne cède jamais : le matin est toujours trié.
+ *   - Une collecte à la demande cède à une collecte du matin de la même source, ou à une collecte à la demande plus ancienne
+ *     (même instant : le plus petit identifiant).
+ *   - Une collecte sans liste de sources les couvre toutes. Une lecture manquée : non (le tri part, rien n'est perdu).
+ */
+export async function uneAutreCollecteTrie(
+  supabase: ReturnType<typeof createAdminClient>,
+  moi: { id: string; created_at: string; sources?: readonly string[]; matin: boolean },
+  maintenant = Date.now(),
+): Promise<boolean> {
+  if (moi.matin) return false;
+  const { data, error } = await supabase.from("jobs").select("id, created_at, started_at, payload").eq("type", "collect").in("status", ["queued", "running"]).neq("id", moi.id);
+  if (error) return false;
+  const depuis = maintenant - COLLECTE_VIVANTE_MS;
+  return (data ?? []).some((j) => {
+    if (Date.parse(j.started_at ?? j.created_at) < depuis) return false;
+    const p = (j.payload ?? {}) as Payload;
+    const memeSource = !moi.sources || !p.sources || p.sources.some((s) => moi.sources!.includes(s));
+    if (!memeSource) return false;
+    return p.matin === true || j.created_at < moi.created_at || (j.created_at === moi.created_at && j.id < moi.id);
+  });
+}
+
 /** Une préparation des relances sautée (une autre tourne déjà) : ce que dit son résultat ; rien n'a été rédigé. */
 export const RELANCES_DEJA_EN_COURS = "Une préparation des relances est déjà en cours : rien de plus n'a été rédigé.";
 
@@ -385,10 +423,13 @@ async function executerLaTache(jobId: string, deps: DependancesDeLaTache) {
         // l'hébergeur, avec un résultat qui dit ce qui reste à faire (partielle), repris au passage suivant.
         const heures = heuresDeLaCollecte(debut);
         const summaries = await (deps.collecter ?? runCollectors)(payload.sources ?? ACTIVE_SOURCES, { fin: heures.lectures });
-        const analysis = (deps.trier ? true : Boolean(process.env.ANTHROPIC_API_KEY))
+        // Une autre collecte de la même source déjà en route (celle du matin, ou un appui plus ancien) trie ces avis : celle-ci
+        // ne les trie pas une seconde fois (ils restent pour l'autre, sinon pour la collecte suivante) et le dit.
+        const cede = await uneAutreCollecteTrie(supabase, { id: jobId, created_at: job.created_at, sources: payload.sources, matin: payload.matin === true }, (deps.maintenant ?? Date.now)());
+        const analysis = !cede && (deps.trier ? true : Boolean(process.env.ANTHROPIC_API_KEY))
           ? await (deps.trier ?? analyzePending)({ limit: 600, sources: payload.sources, debutMax: heures.dernierTri, fin: heures.tri })
           : null;
-        result = { summaries, analysis, ...collecteIncomplete(summaries, analysis) };
+        result = { summaries, analysis, ...(cede ? { triSaute: TRI_PAR_UNE_AUTRE_COLLECTE } : {}), ...collecteIncomplete(summaries, analysis) };
         break;
       }
       case "dossier":
@@ -451,8 +492,9 @@ async function executerLaTache(jobId: string, deps: DependancesDeLaTache) {
             alerte = `Marque « sans alerte » non posée : ${alerteError.message}`;
           }
         } else {
-          // Une tâche de collecte par source, pour rester sous les 15 minutes d'une tâche de fond.
-          started = await Promise.all(ACTIVE_SOURCES.map((s) => lancer("collect", { sources: [s], daily: jobId }, null)));
+          // Une tâche de collecte par source, pour rester sous les 15 minutes d'une tâche de fond. Celles du matin portent sa
+          // marque : leur tri ne cède jamais à une collecte à la demande (uneAutreCollecteTrie).
+          started = await Promise.all(ACTIVE_SOURCES.map((s) => lancer("collect", { sources: [s], daily: jobId, ...(payload.matin === true ? { matin: true } : {}) }, null)));
         }
         // Le ménage continue même collecte arrêtée : localités de base, devis interrompus, plans gardés trop longtemps.
         // Position des localités de base encore inconnues (rayon d'intervention), sans bloquer la collecte.

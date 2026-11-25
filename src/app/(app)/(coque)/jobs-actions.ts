@@ -348,6 +348,8 @@ function describe(type: string, result: Record<string, unknown> | null) {
     return [
       created > 0 ? `${created} nouveaux projets.` : "Aucun nouveau projet.",
       analyzed > 0 ? `${analyzed} analysés par l'IA.` : "",
+      // Une autre collecte de la même source fait le tri (uneAutreCollecteTrie, src/jobs/run.ts).
+      typeof result.triSaute === "string" ? result.triSaute : "",
       failed.length > 0 ? `Échec : ${failed.join(", ")}.` : "",
     ]
       .filter(Boolean)
