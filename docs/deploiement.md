@@ -201,7 +201,7 @@ Ce qui change pour l'équipe dès le déploiement :
 
 **Défaire** : Netlify, **Deploys**, le dernier déploiement de la v3.5 (07.11.2026), **Publish deploy**. Rien à défaire dans la base. Le numéro de build de `/login` redevient celui noté à l'étape 1. Attention : après ce retour en arrière, `main` contient toujours le correctif, et la prochaine publication de `main` le remettrait en ligne ; si le correctif lui-même est en cause, il faut d'abord le corriger ou l'annuler dans `main` (et vérifier dans Netlify que la publication automatique n'est pas restée bloquée sur l'ancien déploiement).
 
-### Mise à jour v4.1.1 « l'IA fait ce qu'on lui demande depuis n'importe quelle entrée » (prête le 25.11.2026, attend le « mets en ligne »)
+### Mise à jour v4.1.1 « l'IA fait ce qu'on lui demande depuis n'importe quelle entrée » (en ligne depuis le 25.11.2026)
 
 **Pourquoi.** Premier usage réel du patron, le 25.11.2026 à 16:09 et 16:10 UTC : depuis « Ajouter avec l'IA », « je veux tout en zinc et non en inox » a rendu « rien à changer », avec les mots « consigne » et « portée » (cette entrée n'autorisait que des ajouts) : deux appels payés pour rien (tâches de portée `ajout`, état `sans_effet`). Et « Parler » a répondu « Dictée impossible sans connexion internet » dans un navigateur qui ne fournit pas la reconnaissance vocale (erreur `network`), alors qu'il était connecté.
 
@@ -215,6 +215,8 @@ Ce qui change pour l'équipe dès le déploiement :
 **Vérifié par trois appels réels** (reste de l'accord du patron, 0,32 $ ; 1,18 $ en tout depuis le début, sur 2 $) : le cas du patron transposé (« je veux tout en silicate et non en acrylique » depuis « Ajouter ») rend 3 changements sans question ; une demande trop large depuis un poste traite le poste et offre « Le faire sur tout le devis » ; le schéma de sortie (un champ de plus) est accepté.
 
 **Marche à suivre** : hors de la chaîne du matin et sans demande à l'IA en file ou en cours ; 1. `main` reçoit `devis-ia-2` (avance simple) ; 2. `pnpm build` et l'essai local des cinq fonctions de fond ; 3. `git push origin main` ; 4. déploiement « ready » ; 5. `/login` 200 ; 6. aucune erreur au journal des fonctions. **Pour défaire** : Netlify, **Deploys**, le déploiement d'avant (`6b070749a3bbcf028f98b5eb`, code `4ec51669`), **Publish deploy** ; rien dans la base ; le code d'avant lit les tâches écrites par celui-ci (champs en plus ignorés).
+
+**Fait le 25.11.2026** (accord du patron : « Oui, mettez en ligne ») : à 20:51 UTC, aucune tâche ni demande à l'IA en cours ; `main` avancé à `776a53b7`, contrôles et cinq fonctions de fond essayés en local, `git push origin main`, déploiement prêt (voir Netlify, code `776a53b7`), `/login` 200, aucune erreur au journal de l'hébergeur. **Pas encore vu** : une vraie demande du patron depuis « Ajouter avec l'IA ».
 
 **À savoir** : la règle « tout, partout » n'est vérifiée que sur un appel ; sans retrait de phrases, une tournure du logiciel écrite malgré tout par l'IA s'afficherait (aucune sur les trois appels) ; la dictée reste celle du navigateur : dans Arc et d'autres navigateurs elle ne répond pas, une dictée qui marche partout demanderait un service de transcription (à décider par le patron).
 
