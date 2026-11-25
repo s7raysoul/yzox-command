@@ -172,9 +172,11 @@ function Saisie({ c, compacte = false }: { c: Consigne; compacte?: boolean }) {
   const id = compacte ? "consigne-colonne" : "consigne-panneau";
   // La dictée de ce navigateur n'a pas répondu pendant cette visite : le champ passe devant (et prend le focus du panneau).
   const muette = c.dicteeMuette;
-  const parler = <BoutonParler champ={id} coupee={c.enCours || (!c.ouvert && !compacte)} onTexte={(t) => c.setTexte((x) => ajouterLaPhrase(x, t))} />;
+  // Des clés : changer l'ordre déplace le champ et le bouton sans les recréer (le texte, l'erreur de la dictée restent).
+  const parler = <BoutonParler key="parler" champ={id} coupee={c.enCours || (!c.ouvert && !compacte)} onTexte={(t) => c.setTexte((x) => ajouterLaPhrase(x, t))} />;
   const champ = (
     <ZoneTexte
+      key="champ"
       id={id}
       label={muette ? "Écrivez votre demande" : "Ou écrivez"}
       value={c.texte}
@@ -188,17 +190,7 @@ function Saisie({ c, compacte = false }: { c: Consigne; compacte?: boolean }) {
   );
   return (
     <div className="flex flex-col gap-3.5">
-      {muette ? (
-        <>
-          {champ}
-          {parler}
-        </>
-      ) : (
-        <>
-          {parler}
-          {champ}
-        </>
-      )}
+      {muette ? [champ, parler] : [parler, champ]}
       <div>
         <p className="mx-1 mb-1.5 text-second font-semibold text-encre-2">Par exemple</p>
         {/* Une rangée qui défile au doigt : chaque exemple pose son début de phrase, le patron finit. Le bord droit s'efface en
@@ -250,9 +242,10 @@ function Question({ c }: { c: Consigne }) {
   if (c.etat.etat !== "question") return null;
   const muette = c.dicteeMuette;
   const choix = choixDeLaQuestion(c.etat);
-  const parler = <BoutonParler champ="consigne-reponse" coupee={c.enCours || !c.ouvert} onTexte={(t) => c.setReponse((x) => ajouterLaPhrase(x, t))} />;
+  const parler = <BoutonParler key="parler" champ="consigne-reponse" coupee={c.enCours || !c.ouvert} onTexte={(t) => c.setReponse((x) => ajouterLaPhrase(x, t))} />;
   const champ = (
     <ZoneTexte
+      key="champ"
       id="consigne-reponse"
       label={choix.length > 0 ? "Ou écrivez autre chose" : muette ? "Écrivez votre réponse" : "Ou écrivez votre réponse"}
       value={c.reponse}
@@ -287,17 +280,7 @@ function Question({ c }: { c: Consigne }) {
           <p className="mx-1 mt-1.5 text-second font-semibold text-encre-2">Autre chose : dites-le ou écrivez-le</p>
         </div>
       )}
-      {muette ? (
-        <>
-          {champ}
-          {parler}
-        </>
-      ) : (
-        <>
-          {parler}
-          {champ}
-        </>
-      )}
+      {muette ? [champ, parler] : [parler, champ]}
       <Messages c={c} />
     </div>
   );

@@ -235,7 +235,8 @@ export function useDictee(onTexte: (texte: string) => void, { coupee = false, on
  * l'erreur. L'écran met alors le champ avant le bouton.
  */
 export function BoutonParler({ onTexte, coupee = false, className, champ }: { onTexte: (texte: string) => void; coupee?: boolean; className?: string; champ?: string }) {
-  const d = useDictee(onTexte, { coupee, onMuette: () => (champ ? document.getElementById(champ)?.focus() : undefined) });
+  // Le focus va au champ après le rendu qui le passe devant le bouton (le déplacer plus tôt le lui ferait perdre).
+  const d = useDictee(onTexte, { coupee, onMuette: () => (champ ? void setTimeout(() => document.getElementById(champ)?.focus(), 50) : undefined) });
   const muette = useDicteeMuette();
   const presentation = presentationDeLaDictee({ possible: d.possible, muette });
   if (presentation === "rien") return null;
