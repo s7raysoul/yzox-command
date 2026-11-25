@@ -297,6 +297,47 @@ export type DependancesDeLaTache = {
     proposerConsigne?: typeof demanderALIA;
 };
 
+/** Ce que dit une tâche qui n'a pas pu démarrer (la prise a échoué) : elle n'a rien fait, elle se relance. */
+export const TACHE_NON_DEMARREE = "La tâche n'a pas pu démarrer (base injoignable un instant) : rien n'a été fait, relancez-la.";
+
+type Prise = { etat: "prise" | "refusee" | "erreur"; startedAt: string };
+
+/**
+ * Prend la tâche seulement si elle est encore en file : une seule exécution gagne. « refusee » : une autre exécution l'a
+ * prise (0 ligne) ; « erreur » : l'écriture elle-même a échoué (réseau, base), on ne sait pas si la tâche est prise.
+ */
+async function prendreLaTache(supabase: ReturnType<typeof createAdminClient>, jobId: string, type: string): Promise<Prise> {
+  const startedAt = new Date().toISOString();
+  const { data, error } = await supabase.from("jobs").update({ status: "running", started_at: startedAt }).eq("id", jobId).eq("status", "queued").select("id");
+  if (error) {
+    console.error("Tâche de fond : la prise de la tâche a échoué", { jobId, type, code: error.code, message: error.message });
+    return { etat: "erreur", startedAt };
+  }
+  return { etat: data?.length ? "prise" : "refusee", startedAt };
+}
+
+/**
+ * Une prise en échec laisse-t-elle partir la tâche ? Seulement le lot du matin (« daily ») : il ne paie rien lui-même, ses
+ * collectes se prennent chacune à leur tour ; mieux vaut un matin collecté qu'un lot resté en file sans que personne le sache.
+ * Toutes les autres tâches paient l'IA ou envoient un e-mail (récapitulatif) : dans le doute, elles ne font rien.
+ */
+export function partMalgreLeDoute(type: string): boolean {
+  return type === "daily";
+}
+
+/**
+ * Une prise en échec : la tâche est marquée en échec (TACHE_NON_DEMARREE), qu'elle soit restée en file ou que l'écriture soit
+ * passée malgré l'erreur (en cours avec le début écrit par cette exécution) ; jamais une tâche prise par une autre exécution.
+ * Si cette écriture échoue aussi, la tâche reste en file ou en cours : chaque écran la tient pour interrompue passé son délai.
+ */
+async function marquerNonDemarree(supabase: ReturnType<typeof createAdminClient>, jobId: string, startedAt: string) {
+  const echec = { status: "error", error: TACHE_NON_DEMARREE, finished_at: new Date().toISOString() };
+  const enFile = await supabase.from("jobs").update(echec).eq("id", jobId).eq("status", "queued").select("id");
+  if (!enFile.error && enFile.data?.length) return;
+  const prise = await supabase.from("jobs").update(echec).eq("id", jobId).eq("status", "running").eq("started_at", startedAt).select("id");
+  if (enFile.error || prise.error) console.error("Tâche de fond : échec de la prise non marqué", { jobId, code: (enFile.error ?? prise.error)?.code ?? null });
+}
+
 /**
  * Une tâche de fond lit « en dernier » (src/lib/supabase/file-lectures.ts) : ses lectures lourdes passent une par une, après
  * celles d'un écran qui partage le processus (en local, les tâches tournent dans le serveur de Next). Ses gestes (fonctions
@@ -317,30 +358,22 @@ async function executerLaTache(jobId: string, deps: DependancesDeLaTache) {
   const lancer = deps.startJob ?? startJob;
   const { data: job } = await supabase.from("jobs").select("*").eq("id", jobId).maybeSingle();
   if (!job || job.status !== "queued") return;
-  // Prise de la tâche seulement si elle est encore en file : une seule exécution gagne.
-  // « erreur » : l'écriture elle-même a échoué (réseau, base) ; on ne sait pas si la tâche est prise.
-  const prendre = async (): Promise<"prise" | "refusee" | "erreur"> => {
-    const { data: prise, error } = await supabase.from("jobs").update({ status: "running", started_at: new Date().toISOString() }).eq("id", jobId).eq("status", "queued").select("id");
-    if (error) {
-      console.error("Tâche de fond : la prise de la tâche a échoué", { jobId, type: job.type, code: error.code, message: error.message });
-      return "erreur";
-    }
-    return prise?.length ? "prise" : "refusee";
-  };
   if (neeDUnGarder(job)) {
     // Les dix secondes d'« Annuler » d'abord ; puis la tâche se prend, seulement si elle est encore en file (« Annuler » l'a
     // peut-être retirée : rien n'est rédigé, rien n'est payé).
     const reste = Date.parse(job.created_at) + DELAI_AVANT_REDACTION_MS - (deps.maintenant ?? Date.now)();
     if (reste > 0) await (deps.attendre ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms))))(reste);
-    // Dans le doute (écriture en échec), rien n'est rédigé ni payé, comme avant.
-    if ((await prendre()) !== "prise") return;
-  } else if (job.type === "daily") {
-    // Un lot relancé (src/jobs/lot-du-matin.ts) peut être déclenché deux fois : le premier déclenchement en retard et la
-    // relance. Un seul lance les collectes. Si l'écriture de la prise échoue (et non : refusée), les collectes partent quand
-    // même, comme avant cette règle : mieux vaut un matin collecté qu'un lot resté en file sans que personne le sache.
-    if ((await prendre()) === "refusee") return;
-  } else {
-    await supabase.from("jobs").update({ status: "running", started_at: new Date().toISOString() }).eq("id", jobId);
+  }
+  // Toute tâche se prend par une écriture conditionnelle (encore en file) : si l'hébergeur lance deux fois la fonction de fond
+  // pour la même tâche, ou si deux appels arrivent ensemble, une seule exécution gagne ; l'autre s'arrête sans rien faire
+  // (rien n'est payé ni envoyé deux fois).
+  const prise = await prendreLaTache(supabase, jobId, job.type);
+  if (prise.etat === "refusee") return;
+  if (prise.etat === "erreur" && !partMalgreLeDoute(job.type)) {
+    // Dans le doute (l'écriture de la prise a échoué : on ne sait pas si elle est passée), une tâche qui paie l'IA ou envoie
+    // un e-mail ne fait rien : elle est marquée en échec, ce que l'écran montre, et se relance d'un geste.
+    await marquerNonDemarree(supabase, jobId, prise.startedAt);
+    return;
   }
 
   try {
