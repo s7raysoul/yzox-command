@@ -38,7 +38,7 @@ import { annulerApresEnregistrement, LE_CLIENT_NE_LIRA_PAS, phraseRenvoi, LECTUR
 import { doitRelire, Enregistreur, type EtatEnregistrement } from "./enregistreur";
 import { depuisLaProposition, remplirLEmail, type Proposition, type SaisieEmail } from "./email-propose";
 import { PanneauPoste } from "./panneau-poste";
-import { aEnregistrer, depuisServeur, lu, photoInitiale, posteVide, probleme, questionOuverte, quantiteEnClair, totalLigne, totaux, type Client, type Poste } from "./postes";
+import { aEnregistrer, depuisServeur, lu, parUnite, photoInitiale, posteVide, probleme, questionOuverte, quantiteEnClair, totalLigne, totaux, type Client, type Poste } from "./postes";
 import { BandeauEnSuspens, CarteChezLeClient, PanneauRedonnerLien, PanneauEnvoi, PanneauPrixManquant, PanneauRelance, premierSansPrix, RAISONS_ABANDON, useAbandon } from "./envoi";
 import { PanneauRattacher } from "@/app/(app)/_carnet/rattacher";
 import { AutresEntreprises, DebutDesTravaux, LieuDesTravaux, PanneauJoindrePlans, PanneauSignePapier, RepliSuivi } from "./suivi";
@@ -513,9 +513,12 @@ export function EcranDevis({
     });
   };
 
-  /** Attend que tout soit enregistré, puis fait le geste ; sinon dit pourquoi (une écriture à part partirait d'une vieille version). */
-  const apresEnregistrement = (geste: () => void) =>
-    void enregistrerMaintenant().then((ok) => (ok ? geste() : pasEnregistre()));
+  /**
+   * Attend que tout soit enregistré, puis fait le geste ; sinon dit pourquoi (une écriture à part partirait d'une vieille
+   * version) : par un message, ou par `refus` (l'état de l'enregistrement), qui le dit là où le patron regarde (un panneau).
+   */
+  const apresEnregistrement = (geste: () => void, refus?: (e: EtatEnregistrement) => void) =>
+    void enregistrerMaintenant().then((ok) => (ok ? geste() : refus ? refus(enr.etat) : pasEnregistre()));
 
   // « Modifier avec l'IA » (maquette acceptée le 25.11.2026) : tout le devis, un poste, ou des postes à ajouter. Rien n'est écrit
   // avant « Appliquer » ; la demande part après l'enregistrement de ce qui ne l'est pas encore (apresEnregistrement).
@@ -532,6 +535,9 @@ export function EcranDevis({
     initiale: consigneLue,
     postes: devis.postes,
     version: () => enr.version,
+    // Lue au rendu : elle avance au rendu qui suit la relecture de la page (postes relus posés), ce qui relance une demande
+    // refusée parce que le devis avait été enregistré dans un autre onglet.
+    versionEcran: enr.version,
     apresEnregistrement,
     executer,
     relire: () => router.refresh(),
@@ -541,14 +547,26 @@ export function EcranDevis({
     cleAuRang: (rang) => etatRef.current.postes.find((x) => x.origin === rang)?.cle ?? null,
     large,
   });
+  /** La carte « Modifier avec l'IA » de la colonne de droite (ordinateur large), amenée en vue. */
+  const montrerLaColonne = () => {
+    const carte = document.getElementById("consigne-colonne-carte");
+    carte?.scrollIntoView({ block: "nearest", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  };
   /** « Modifier avec l'IA » (tout le devis) : le panneau ; sur ordinateur large, la carte de la colonne de droite. */
   const modifierAvecLIA = () => {
     ia.ouvrir({ sorte: "devis" });
     if (large) {
-      const carte = document.getElementById("consigne-colonne-carte");
-      carte?.scrollIntoView({ block: "nearest", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      montrerLaColonne();
       document.getElementById("consigne-colonne")?.focus({ preventScroll: true });
     }
+  };
+  /**
+   * « Ajouter avec l'IA », « Changer ce poste avec l'IA » : le panneau. Sur ordinateur large, une demande sur tout le devis qui
+   * attend vit dans la colonne de droite : on l'y montre, avec sa phrase (une proposition attend déjà…).
+   */
+  const ouvrirLIA = (e: Parameters<typeof ia.ouvrir>[0]) => {
+    const avis = ia.ouvrir(e);
+    if (large && avis && ia.etat.etat !== "aucune" && ia.etat.portee.sorte === "devis") montrerLaColonne();
   };
   // Le poste d'où l'on a ouvert « Changer ce poste avec l'IA » : « Revenir au poste » y ramène.
   const [posteDeLIA, setPosteDeLIA] = useState<string | null>(null);
@@ -862,7 +880,7 @@ export function EcranDevis({
                 <Bouton variante="secondaire" taille="compacte" icone={Plus} className="flex-1" onClick={ajouter}>
                   Ajouter un poste
                 </Bouton>
-                <BoutonIA dispo={dispoIA} taille="compacte" onClick={() => ia.ouvrir({ sorte: "ajout" })}>
+                <BoutonIA dispo={dispoIA} taille="compacte" onClick={() => ouvrirLIA({ sorte: "ajout" })}>
                   Ajouter avec l&apos;IA
                 </BoutonIA>
                 {/* Demande du patron (25.11.2026) : « rajouter des plans si j'ai oublié d'en mettre dès le début ». La fonction
@@ -1115,7 +1133,7 @@ export function EcranDevis({
                   const p = ouvertPoste;
                   fermerLePoste();
                   setPosteDeLIA(p.cle);
-                  ia.ouvrir({ sorte: "poste", cle: p.cle, rang: p.origin!, designation: p.designation });
+                  ouvrirLIA({ sorte: "poste", cle: p.cle, rang: p.origin!, designation: p.designation });
                 },
               }
             : null
@@ -1483,7 +1501,7 @@ function LignePoste({ poste, rang, verrouille, onOuvrir }: { poste: Poste; rang:
           onClick={() => onOuvrir(true)}
           className="absolute top-2.5 right-3 flex min-h-12 min-w-28 items-center justify-end rounded-champ border-2 border-presse-point bg-carte px-3 text-courant font-semibold text-encre-3"
         >
-          CHF{poste.unite ? ` le ${poste.unite.replace(/^m2$/i, "m²")}` : ""}
+          CHF{poste.unite ? ` ${parUnite(poste.unite)}` : ""}
         </button>
       )}
     </div>

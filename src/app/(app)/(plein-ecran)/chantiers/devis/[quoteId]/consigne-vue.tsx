@@ -17,16 +17,22 @@ import {
   carteDuHaut,
   ceQueLeTotalNeComptePas,
   choixDeLaQuestion,
+  demandeEtReponse,
   differenceDeMots,
   exemplesDeLaSaisie,
   groupesDeLaRelecture,
   introDeLaSaisie,
   libelleDeLaDemande,
+  OPTION_HORS_TOTAL,
   pastillesDeLaRelecture,
   phraseDeLApplication,
+  phraseDeLEchec,
+  phraseDOption,
   prixADonner,
+  prixEncoreADonner,
   prixObligatoire,
   prixTape,
+  PROPOSITION_PERIMEE,
   quantiteADonner,
   quantitesEncoreADonner,
   RAPPEL_SAISIE,
@@ -81,6 +87,7 @@ export function CarteEtatConsigne({ c }: { c: Consigne }) {
 export function LigneRevenir({ c, versionEcran }: { c: Consigne; versionEcran: number }) {
   const e = c.etat;
   if (e.etat !== "appliquee" || !e.defaisable || e.version !== versionEcran) return null;
+  const { demande, reponse } = demandeEtReponse(e);
   return (
     <button
       type="button"
@@ -92,7 +99,8 @@ export function LigneRevenir({ c, versionEcran }: { c: Consigne; versionEcran: n
       <span className="min-w-0 flex-1">
         <span className="block text-courant font-semibold">Revenir au devis d&apos;avant les changements de l&apos;IA</span>
         <span className="mt-0.5 block text-second text-encre-2">{phraseDeLApplication(e)}</span>
-        <span className="mt-0.5 line-clamp-2 text-second text-encre-2">Votre demande : « {e.consigne} »</span>
+        <span className="mt-0.5 line-clamp-2 text-second text-encre-2">Votre demande : « {demande} »</span>
+        {reponse !== null && <span className="mt-0.5 line-clamp-2 text-second text-encre-2">Votre réponse : « {reponse} »</span>}
       </span>
     </button>
   );
@@ -100,11 +108,23 @@ export function LigneRevenir({ c, versionEcran }: { c: Consigne; versionEcran: n
 
 // ——— Les morceaux du panneau ———
 
-function BlocDemande({ libelle, texte, lignes = 6 }: { libelle: string; texte: string; lignes?: 3 | 6 }) {
+/**
+ * La demande du patron : son texte ; après une question de l'IA, la demande de départ, puis sa réponse (`e.depart`, gardé
+ * par le serveur dans la tâche de suite).
+ */
+function BlocDemande({ libelle, e, lignes = 6 }: { libelle: string; e: { consigne: string; depart?: string | null }; lignes?: 3 | 6 }) {
+  const { demande, reponse } = demandeEtReponse(e);
+  const coupe = lignes === 3 ? "line-clamp-3" : "line-clamp-6";
   return (
     <div className="rounded-tuile bg-carte-2 px-4 py-3">
       <p className="text-second font-semibold text-encre-2">{libelle}</p>
-      <p className={cn("mt-0.5 text-courant [overflow-wrap:anywhere]", lignes === 3 ? "line-clamp-3" : "line-clamp-6")}>« {texte} »</p>
+      <p className={cn("mt-0.5 text-courant [overflow-wrap:anywhere]", coupe)}>« {demande} »</p>
+      {reponse !== null && (
+        <>
+          <p className="mt-2 text-second font-semibold text-encre-2">Votre réponse</p>
+          <p className={cn("mt-0.5 text-courant [overflow-wrap:anywhere]", lignes === 3 ? "line-clamp-2" : "line-clamp-3")}>« {reponse} »</p>
+        </>
+      )}
     </div>
   );
 }
@@ -115,6 +135,32 @@ function Erreur({ texte }: { texte: string | null }) {
     <p role="alert" className="flex items-start gap-1.5 text-second font-semibold text-erreur">
       <CircleAlert aria-hidden className="mt-px size-4 shrink-0 stroke-2" />
       {texte}
+    </p>
+  );
+}
+
+/** Ce que fait l'écran de lui-même (le devis se relit avant que la demande reparte), puis l'erreur s'il y en a une. */
+function Messages({ c }: { c: Consigne }) {
+  return (
+    <>
+      {c.statut && (
+        <p role="status" className="flex items-start gap-1.5 text-second font-semibold text-encre-2">
+          <LoaderCircle aria-hidden className="mt-px size-4 shrink-0 animate-spin stroke-2 motion-reduce:animate-none" />
+          {c.statut}
+        </p>
+      )}
+      <Erreur texte={c.erreur} />
+    </>
+  );
+}
+
+/** Une entrée a ouvert une autre demande qui attend : la phrase en tête, puis cette demande-là. */
+function Avis({ texte }: { texte: string | null }) {
+  if (!texte) return null;
+  return (
+    <p role="status" className="flex items-start gap-2.5 rounded-tuile bg-presse-fond px-4 py-3 text-courant font-semibold text-presse">
+      <CircleAlert aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2" />
+      <span>{texte}</span>
     </p>
   );
 }
@@ -136,8 +182,10 @@ function Saisie({ c, compacte = false }: { c: Consigne; compacte?: boolean }) {
       />
       <div>
         <p className="mx-1 mb-1.5 text-second font-semibold text-encre-2">Par exemple</p>
-        {/* Une rangée qui défile au doigt : chaque exemple pose son début de phrase, le patron finit. */}
-        <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none]">
+        {/* Une rangée qui défile au doigt : chaque exemple pose son début de phrase, le patron finit. Le bord droit s'efface en
+            fondu : un exemple qui dépasse se devine (jamais coupé net au milieu d'un mot) ; la marge de droite laisse le dernier
+            sortir entier du fondu une fois la rangée défilée. */}
+        <div className="-mx-1 flex gap-2 overflow-x-auto pr-10 pb-1 pl-1 [mask-image:linear-gradient(to_right,#000_calc(100%-2.5rem),transparent)] [scrollbar-width:none]">
           {exemplesDeLaSaisie(portee).map((ex) => (
             <button
               key={ex}
@@ -157,7 +205,7 @@ function Saisie({ c, compacte = false }: { c: Consigne; compacte?: boolean }) {
         <Check aria-hidden className="mt-px size-4 shrink-0 stroke-2 text-action-texte" />
         {RAPPEL_SAISIE}
       </p>
-      <Erreur texte={c.erreur} />
+      <Messages c={c} />
     </div>
   );
 }
@@ -165,7 +213,7 @@ function Saisie({ c, compacte = false }: { c: Consigne; compacte?: boolean }) {
 function Travail({ c }: { c: Consigne }) {
   return (
     <div className="flex flex-col gap-3.5">
-      {c.etat.etat !== "aucune" && <BlocDemande libelle={libelleDeLaDemande(c.portee)} texte={c.etat.consigne} />}
+      {c.etat.etat !== "aucune" && <BlocDemande libelle={libelleDeLaDemande(c.portee)} e={c.etat} />}
       <p role="status" className="flex items-center gap-2.5 text-courant font-semibold">
         <LoaderCircle aria-hidden className="size-5 shrink-0 animate-spin stroke-2 text-action-texte motion-reduce:animate-none" />
         L&apos;IA relit vos postes et cherche vos prix…
@@ -184,7 +232,7 @@ function Question({ c }: { c: Consigne }) {
   const choix = choixDeLaQuestion(c.etat);
   return (
     <div className="flex flex-col gap-3.5">
-      <BlocDemande libelle={libelleDeLaDemande(c.portee)} texte={c.etat.consigne} />
+      <BlocDemande libelle={libelleDeLaDemande(c.portee)} e={c.etat} />
       <div>
         <p className="mx-1 text-second font-semibold text-encre-2">L&apos;IA vous demande</p>
         <p className="mx-1 mt-0.5 text-titre-carte font-bold">{c.etat.question}</p>
@@ -208,7 +256,7 @@ function Question({ c }: { c: Consigne }) {
       )}
       <BoutonParler coupee={c.enCours || !c.ouvert} onTexte={(t) => c.setReponse((x) => ajouterLaPhrase(x, t))} />
       <ZoneTexte id="consigne-reponse" label={choix.length > 0 ? "Ou écrivez autre chose" : "Ou écrivez votre réponse"} value={c.reponse} maxLength={2000} rows={3} onChange={(e) => c.setReponse(e.target.value)} placeholder="Votre réponse" />
-      <Erreur texte={c.erreur} />
+      <Messages c={c} />
     </div>
   );
 }
@@ -217,11 +265,13 @@ function Perimee({ c }: { c: Consigne }) {
   if (c.etat.etat === "aucune") return null;
   return (
     <div className="flex flex-col gap-3.5">
-      <BlocDemande libelle={libelleDeLaDemande(c.portee)} texte={c.etat.consigne} />
+      <BlocDemande libelle={libelleDeLaDemande(c.portee)} e={c.etat} />
+      {/* Que le devis ait changé pendant le travail de l'IA ou après (dans cet onglet, un autre, un autre appareil). */}
       <p className="flex items-start gap-2.5 rounded-tuile bg-presse-fond px-4 py-3 text-courant text-presse">
         <CircleAlert aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2" />
-        <span>{c.erreur ?? "Le devis a changé pendant que l'IA travaillait : ses changements ne valent plus. Rien n'a été modifié."}</span>
+        <span>{PROPOSITION_PERIMEE} Rien n&apos;a été modifié.</span>
       </p>
+      <Messages c={c} />
     </div>
   );
 }
@@ -230,7 +280,7 @@ function SansEffet({ c }: { c: Consigne }) {
   if (c.etat.etat !== "sans_effet") return null;
   return (
     <div className="flex flex-col gap-3.5">
-      <BlocDemande libelle={libelleDeLaDemande(c.portee)} texte={c.etat.consigne} />
+      <BlocDemande libelle={libelleDeLaDemande(c.portee)} e={c.etat} />
       <div className="rounded-tuile bg-carte-2 px-4 py-3 text-courant">
         <p className="font-bold">L&apos;IA n&apos;a rien trouvé à changer.</p>
         {c.etat.resume && <p className="mt-1 text-encre-2">{c.etat.resume}</p>}
@@ -242,23 +292,24 @@ function SansEffet({ c }: { c: Consigne }) {
           </ul>
         )}
       </div>
-      <Erreur texte={c.erreur} />
+      <Messages c={c} />
     </div>
   );
 }
 
 function Echec({ c }: { c: Consigne }) {
   if (c.etat.etat !== "echec") return null;
+  const { titre, suite } = phraseDeLEchec(c.etat.erreur);
   return (
     <div className="flex flex-col gap-3.5">
-      <BlocDemande libelle={libelleDeLaDemande(c.portee)} texte={c.etat.consigne} />
+      <BlocDemande libelle={libelleDeLaDemande(c.portee)} e={c.etat} />
       <p className="flex items-start gap-2.5 rounded-tuile bg-presse-fond px-4 py-3 text-courant text-presse">
         <CircleAlert aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2" />
         <span>
-          <b>L&apos;IA n&apos;a pas pu préparer vos changements.</b> {c.etat.erreur} Rien n&apos;a été modifié.
+          <b>{titre}</b> {suite}
         </span>
       </p>
-      <Erreur texte={c.erreur} />
+      <Messages c={c} />
     </div>
   );
 }
@@ -382,9 +433,7 @@ function CarteChangement({
           {ligne.sorte === "ajoute" && <p className="text-second text-encre-2">{ligne.apres === 0 ? "Se place au début du devis" : `Se place après le poste ${ligne.apres}`}</p>}
 
           {ligne.sorte === "modifie" && <Calcul avant={ligne.avant} apres={ligne.apres} prixADonner={aDonnerPrix && garde} prixTape={prixValable} />}
-          {ligne.sorte === "modifie" && ligne.apres.option !== ligne.avant.option && (
-            <p className="text-second font-semibold text-encre">{ligne.apres.option ? "Devient une option : pas comptée dans le total." : "Revient dans le devis de base."}</p>
-          )}
+          {ligne.sorte === "modifie" && phraseDOption(ligne) && <p className="text-second font-semibold text-encre">{phraseDOption(ligne)}</p>}
           {ligne.sorte === "retire" && (
             <p className="text-courant text-encre-2">
               <del>
@@ -394,6 +443,7 @@ function CarteChangement({
             </p>
           )}
           {ligne.sorte === "ajoute" && !aDonnerQuantite && <Calcul avant={null} apres={ligne.poste} prixADonner={aDonnerPrix && garde} prixTape={prixValable} />}
+          {ligne.sorte === "ajoute" && phraseDOption(ligne) && <p className="text-second font-semibold text-encre">{phraseDOption(ligne)}</p>}
 
           {/* Quantité inconnue d'un poste ajouté : elle se donne ici, avant « Appliquer » (le serveur n'écrit jamais un poste sans
               quantité). Décoché, le poste ne bloque plus rien. */}
@@ -533,9 +583,12 @@ export function ListeDesChangements({ c, proposition }: { c: Consigne; propositi
 /** Le haut de la relecture : la demande, ce qui change en une phrase, les prix et quantités à donner, ce que l'IA n'a pas fait. */
 function EnTeteRelecture({ c, proposition, colonne = false }: { c: Consigne; proposition: Proposition; colonne?: boolean }) {
   const pastilles = pastillesDeLaRelecture(proposition.changements);
+  const { options } = prixEncoreADonner(proposition.changements);
+  // La demande telle que le patron l'a donnée (après une question : la demande de départ, puis sa réponse).
+  const demande = c.etat.etat === "prete" ? c.etat : { consigne: proposition.consigne };
   return (
     <div className="flex flex-col gap-3">
-      <BlocDemande libelle={libelleDeLaDemande(proposition.portee)} texte={proposition.consigne} lignes={colonne ? 3 : 6} />
+      <BlocDemande libelle={libelleDeLaDemande(proposition.portee)} e={demande} lignes={colonne ? 3 : 6} />
       <div>
         <p className="mx-1 text-titre-carte font-bold">{resumeDesChangements(proposition.changements)}</p>
         {pastilles.length > 0 && (
@@ -547,6 +600,7 @@ function EnTeteRelecture({ c, proposition, colonne = false }: { c: Consigne; pro
             ))}
           </div>
         )}
+        {options > 0 && <p className="mx-1 mt-2 text-second text-encre-2">{OPTION_HORS_TOTAL}</p>}
         {avecCases(proposition.changements) && <p className="mx-1 mt-2 text-second text-encre-2">Décochez ce que vous ne voulez pas. Le total suit.</p>}
       </div>
       {/* La colonne de droite reste plus courte que l'écran (elle reste en place pendant le défilement) : ce que l'IA n'a pas
@@ -576,31 +630,44 @@ function NonFait({ liste }: { liste: string[] }) {
 function PiedRelecture({ c, proposition }: { c: Consigne; proposition: Proposition }) {
   const r = c.relecture;
   if (!r) return null;
-  // Une quantité qui manque bloque déjà « Appliquer » (sa raison est dite juste dessous) : le total ne le répète pas.
-  const sans = ceQueLeTotalNeComptePas(r.totaux, r.bouton.disponible ? quantitesEncoreADonner(proposition.changements, c.choix) : 0);
+  // Une quantité qui manque bloque déjà « Appliquer » (sa raison est dite juste dessous) : le total ne le répète pas. Les prix
+  // à donner se comptent comme dans l'en-tête : ceux du devis de base (le total les attend) et ceux d'option, dits à part.
+  const sans = ceQueLeTotalNeComptePas(r.totaux, r.bouton.disponible ? quantitesEncoreADonner(proposition.changements, c.choix) : 0, prixEncoreADonner(proposition.changements, c.choix).options);
+  const raison = !r.bouton.disponible ? r.bouton.raison : null;
+  // Fenêtre basse (clavier ouvert sur Android, petit téléphone, fenêtre réduite) : le pied se resserre pour rendre la place à
+  // la liste des changements. « Nouveau total » et « TVA comprise » sur une ligne, la raison du blocage sur une ligne (le texte
+  // entier reste lu par le lecteur d'écran et au survol), « Annuler » à côté du bouton. Rien n'est retiré.
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-2 [@media(max-height:640px)]:gap-1.5">
       <div className="flex items-start justify-between gap-3 px-1">
         <div className="min-w-0">
-          <p className="text-titre-carte font-bold">Nouveau total</p>
-          <p className="text-second text-encre-2">TVA comprise</p>
-          {sans && <p className="text-second font-semibold text-presse">{sans}</p>}
+          <p className="text-titre-carte font-bold [@media(max-height:640px)]:inline [@media(max-height:640px)]:text-courant">Nouveau total</p>
+          <p className="text-second text-encre-2 [@media(max-height:640px)]:ml-1.5 [@media(max-height:640px)]:inline">TVA comprise</p>
+          {sans && <p className="text-second font-semibold text-presse [@media(max-height:640px)]:hidden">{sans}</p>}
         </div>
         <div className="shrink-0 text-right">
-          <p aria-live="polite" className="text-[22px] leading-tight font-extrabold whitespace-nowrap">
+          <p aria-live="polite" className="text-[22px] leading-tight font-extrabold whitespace-nowrap [@media(max-height:640px)]:text-[19px]">
             CHF {formatAmount(r.totaux.gross)}
           </p>
           <p className="text-second whitespace-nowrap text-encre-2">avant : {formatAmount(r.avant.gross)}</p>
         </div>
       </div>
-      {!r.bouton.disponible && r.bouton.raison && <p className="px-1 text-second font-semibold text-presse">{r.bouton.raison}</p>}
+      {/* Fenêtre basse : ce que le total ne compte pas, sur toute la largeur (une ligne au lieu de deux sous « Nouveau total »). */}
+      {sans && <p className="hidden px-1 text-second font-semibold text-presse [@media(max-height:640px)]:-mt-1 [@media(max-height:640px)]:block">{sans}</p>}
+      {raison && (
+        <p title={raison} className="px-1 text-second font-semibold text-presse [@media(max-height:640px)]:truncate">
+          {raison}
+        </p>
+      )}
       <Erreur texte={c.erreur} />
-      <Bouton large enCours={c.enCours} disabled={!r.bouton.disponible} onClick={c.appliquer}>
-        {r.bouton.texte}
-      </Bouton>
-      <Bouton large variante="discret" taille="compacte" disabled={c.enCours} onClick={() => c.annuler()}>
-        Annuler
-      </Bouton>
+      <div className="flex flex-col gap-2 [@media(max-height:640px)]:flex-row-reverse [@media(max-height:640px)]:items-center">
+        <Bouton large enCours={c.enCours} disabled={!r.bouton.disponible} onClick={c.appliquer} className="[@media(max-height:640px)]:min-h-12 [@media(max-height:640px)]:flex-1 [@media(max-height:640px)]:px-4 [@media(max-height:640px)]:text-courant">
+          {r.bouton.texte}
+        </Bouton>
+        <Bouton large variante="discret" taille="compacte" disabled={c.enCours} onClick={() => c.annuler()} className="[@media(max-height:640px)]:w-auto [@media(max-height:640px)]:px-3">
+          Annuler
+        </Bouton>
+      </div>
     </div>
   );
 }
@@ -743,7 +810,8 @@ export function PanneauConsigne({ c, ouvert, onRevenirAuPoste }: { c: Consigne; 
         </div>
       }
     >
-      <div className="pb-2">
+      <div className="flex flex-col gap-3.5 pb-2">
+        <Avis texte={c.avis} />
         <Corps c={c} />
       </div>
     </Panneau>
@@ -764,9 +832,11 @@ export function CarteConsigneColonne({ c }: { c: Consigne }) {
   return (
     <Carte titre="Modifier avec l'IA" id="consigne-colonne-carte" className="scroll-mt-4">
       <div className="flex flex-col gap-3.5 px-[18px] pt-1 pb-3">
+        {/* Une entrée (un poste, des ajouts) touchée pendant qu'une demande sur tout le devis attend ici : la phrase le dit. */}
+        {c.dansLaColonne && <Avis texte={c.avis} />}
         {ailleurs ? (
           <>
-            <BlocDemande libelle={libelleDeLaDemande(e.proposition.portee)} texte={e.proposition.consigne} />
+            <BlocDemande libelle={libelleDeLaDemande(e.proposition.portee)} e={e} />
             <p className="text-titre-carte font-bold">{resumeDesChangements(e.proposition.changements)}</p>
             <Bouton large onClick={c.voir}>
               Voir les changements

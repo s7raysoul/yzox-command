@@ -1,6 +1,6 @@
 import { parseSwissNumber, PRIX_UNITAIRE_MAX, PRIX_UNITAIRE_MAX_TEXTE } from "@/estimates/numbers";
 import { relativeDateTime, todayZurich } from "@/lib/format";
-import { POSTE_CHANGE, QUANTITE_MAX, RIEN_DE_GARDE, totauxDeLaSelection, type LigneChangee, type Portee, type Proposition, type Selection, type Totaux } from "@/quotes/consigne";
+import { IA_NE_REPOND_PAS, POSTE_CHANGE, QUANTITE_MAX, RIEN_DE_GARDE, totauxDeLaSelection, type LigneChangee, type Portee, type Proposition, type Selection, type Totaux } from "@/quotes/consigne";
 import type { EtatConsigne } from "@/quotes/consigne-serveur";
 import type { EtatDuDevis } from "@/quotes/par-etat";
 import { quoteLineTotal, type QuotePosition } from "@/quotes/positions";
@@ -66,23 +66,83 @@ export function phaseDeLaConsigne(etat: EtatConsigne, nouvelle: boolean): Phase 
  */
 export type CarteDuHaut = { sorte: "travail" | "prete" | "perimee" | "question" | "sans_effet" | "echec"; texte: string; bouton: string };
 
+/** Une proposition dont le devis a changé depuis (dans cet onglet, un autre, ou sur un autre appareil) : elle ne vaut plus. */
+export const PROPOSITION_PERIMEE = "Le devis a changé depuis cette proposition : elle ne vaut plus.";
+
+/** Pour quoi est la demande, quand elle ne porte pas sur tout le devis : « pour le poste 6 », « pour des postes à ajouter ». */
+export function pourQuoi(portee: Portee | null): string {
+  if (portee?.sorte === "poste") return `pour le poste ${portee.rang + 1}`;
+  if (portee?.sorte === "ajout") return "pour des postes à ajouter";
+  return "";
+}
+
 export function carteDuHaut(etat: EtatConsigne): CarteDuHaut | null {
+  const pq = etat.etat === "aucune" ? "" : pourQuoi(etat.portee);
+  const pour = pq ? ` ${pq}` : "";
+  // « Votre demande pour le poste 6 : … » : la portée dite d'abord quand elle ne vaut pas pour tout le devis.
+  const tete = pq ? `Votre demande ${pq} : ` : "";
+  const apresLaTete = (t: string) => (tete ? `${tete}${t.charAt(0).toLowerCase()}${t.slice(1)}` : t);
   switch (etat.etat) {
     case "en_cours":
-      return { sorte: "travail", texte: "L'IA prépare vos changements. Rien ne change dans le devis tant que vous n'avez pas dit oui.", bouton: "Voir où elle en est" };
+      return { sorte: "travail", texte: `L'IA prépare vos changements${pour}. Rien ne change dans le devis tant que vous n'avez pas dit oui.`, bouton: "Voir où elle en est" };
     case "prete":
       return etat.devisChange
-        ? { sorte: "perimee", texte: "Le devis a changé pendant que l'IA travaillait : ses changements ne valent plus.", bouton: "Voir" }
-        : { sorte: "prete", texte: `L'IA a préparé vos changements : ${resumeDesChangements(etat.proposition.changements).replace(/\.$/, "")}.`, bouton: "Voir les changements" };
+        ? { sorte: "perimee", texte: pq ? `Le devis a changé depuis cette proposition ${pq} : elle ne vaut plus.` : PROPOSITION_PERIMEE, bouton: "Voir" }
+        : { sorte: "prete", texte: `L'IA a préparé vos changements${pour} : ${resumeDesChangements(etat.proposition.changements).replace(/\.$/, "")}.`, bouton: "Voir les changements" };
     case "question":
-      return { sorte: "question", texte: "L'IA vous pose une question avant de changer le devis.", bouton: "Répondre" };
+      return { sorte: "question", texte: apresLaTete("L'IA vous pose une question avant de changer le devis."), bouton: "Répondre" };
     case "sans_effet":
-      return { sorte: "sans_effet", texte: "L'IA n'a rien trouvé à changer pour votre demande.", bouton: "Voir" };
+      return { sorte: "sans_effet", texte: apresLaTete("L'IA n'a rien trouvé à changer."), bouton: "Voir" };
     case "echec":
-      return { sorte: "echec", texte: "L'IA n'a pas pu préparer vos changements.", bouton: "Voir" };
+      return { sorte: "echec", texte: `L'IA n'a pas pu préparer vos changements${pour}.`, bouton: "Voir" };
     default:
       return null;
   }
+}
+
+/** Deux portées identiques (le même poste, par son rang ; l'ajout ; tout le devis). */
+export function memePortee(a: Portee, b: Portee): boolean {
+  if (a.sorte !== b.sorte) return false;
+  return a.sorte !== "poste" || (b.sorte === "poste" && a.rang === b.rang);
+}
+
+/**
+ * Une entrée touchée (« Ajouter avec l'IA », « Changer ce poste avec l'IA », « Modifier avec l'IA ») alors qu'une autre demande
+ * attend : le panneau montre celle qui attend (le serveur refuse deux demandes en même temps), et cette phrase le dit en tête.
+ * La même demande (même portée) : rien à dire. Rien n'attend : null.
+ */
+export function avisDeLEntree(etat: EtatConsigne, voulue: Portee): string | null {
+  if (!attendQuelqueChose(etat) || etat.etat === "aucune") return null;
+  if (memePortee(etat.portee, voulue)) return null;
+  switch (etat.etat) {
+    case "en_cours":
+      return "L'IA prépare déjà une autre demande. Attendez-la ou arrêtez-la d'abord.";
+    case "question":
+      return "Une question de l'IA attend déjà. Répondez-y ou annulez-la d'abord.";
+    case "prete":
+      return etat.devisChange ? "Une proposition attend déjà, mais elle ne vaut plus. Refaites-la ou annulez-la d'abord." : "Une proposition attend déjà. Appliquez-la ou annulez-la d'abord.";
+    default:
+      return null;
+  }
+}
+
+/**
+ * Ce que le patron a demandé, tel qu'il se montre : une demande neuve, ou, après une question de l'IA, la demande de départ
+ * puis sa réponse (« Votre demande : … » / « Votre réponse : … »).
+ */
+export function demandeEtReponse(e: { consigne: string; depart?: string | null }): { demande: string; reponse: string | null } {
+  return e.depart ? { demande: e.depart, reponse: e.consigne } : { demande: e.consigne, reponse: null };
+}
+
+/** « Changer la demande » : la demande d'avant déjà écrite ; après une question, la demande de départ puis la réponse. */
+export function demandeAReecrire(e: { consigne: string; depart?: string | null }): string {
+  return e.depart ? avecLExemple(e.depart, e.consigne) : e.consigne;
+}
+
+/** Un échec dit au patron : ce qui s'est passé, puis la suite (sans code technique, sans répéter « L'IA »). */
+export function phraseDeLEchec(erreur: string): { titre: string; suite: string } {
+  if (erreur === IA_NE_REPOND_PAS) return { titre: "L'IA ne répond pas pour le moment.", suite: "Votre demande est gardée : touchez « Réessayer ». Rien n'a été modifié." };
+  return { titre: "L'IA n'a pas pu préparer vos changements.", suite: `${erreur} Rien n'a été modifié.` };
 }
 
 /** La portée d'un état : le serveur la donne dans chacun (même après un rechargement) ; aucune demande : null. */
@@ -226,14 +286,54 @@ export function avecCases(changements: readonly LigneChangee[]): boolean {
   return changements.length > 1;
 }
 
-/** Les pastilles du haut : les prix et les quantités à donner de la proposition. */
+/**
+ * Les prix à donner des changements gardés (tous, sans `choix`), comptés une seule fois pour l'en-tête et le pied : `base`
+ * (des postes du devis de base : le total les attend), `options` (des options : une option n'entre jamais dans le total, son
+ * prix est à taper avant « Appliquer »). Avec `choix`, un poste décoché ou dont le prix est tapé (valable) ne compte plus.
+ */
+export function prixEncoreADonner(changements: readonly LigneChangee[], choix?: Choix): { base: number; options: number } {
+  const ecartes = new Set(choix?.ecartes ?? []);
+  let base = 0;
+  let options = 0;
+  changements.forEach((c, i) => {
+    if (ecartes.has(i) || !prixADonner(c)) return;
+    if (choix && typeof prixTape(choix.prix[String(i)]) === "number") return;
+    if (prixObligatoire(c)) options++;
+    else base++;
+  });
+  return { base, options };
+}
+
+/** « 2 prix à donner », « 2 prix à donner, dont 1 d'option » : un seul compte, l'option dite à part. */
+export function texteDesPrixADonner({ base, options }: { base: number; options: number }): string | null {
+  const n = base + options;
+  if (n === 0) return null;
+  if (options === 0) return `${n} prix à donner`;
+  return n === options ? `${n} prix d'option à donner` : `${n} prix à donner, dont ${options} d'option`;
+}
+
+/** Une option n'entre pas dans le total : la phrase sous le compte, en tête comme au pied. */
+export const OPTION_HORS_TOTAL = "Une option n'entre pas dans le total : son prix est à taper avant « Appliquer ».";
+
+/** Les pastilles du haut : les prix (dont ceux d'option) et les quantités à donner de la proposition. */
 export function pastillesDeLaRelecture(changements: readonly LigneChangee[]): string[] {
-  const prix = changements.filter((c) => c.sorte !== "retire" && c.prix === "a_donner").length;
+  const prix = texteDesPrixADonner(prixEncoreADonner(changements));
   const quantites = changements.filter((c) => c.sorte === "ajoute" && c.quantite === "a_donner").length;
   const out: string[] = [];
-  if (prix) out.push(`${prix} prix à donner`);
+  if (prix) out.push(prix);
   if (quantites) out.push(`${quantites} ${pluriel(quantites, "quantité", "quantités")} à donner`);
   return out;
+}
+
+/**
+ * Ce que la carte d'un changement dit de l'option : il le devient, il en sort, ou il en est une (et ne compte donc pas dans
+ * le total) ; null : un poste du devis de base, ou un retrait.
+ */
+export function phraseDOption(c: LigneChangee): string | null {
+  if (c.sorte === "retire") return null;
+  if (c.sorte === "ajoute") return c.poste.option ? "En option : pas compté dans le total." : null;
+  if (c.apres.option !== c.avant.option) return c.apres.option ? "Devient une option : pas comptée dans le total." : "Revient dans le devis de base.";
+  return c.apres.option ? "En option : pas compté dans le total." : null;
 }
 
 /** Ce que le patron a choisi dans la relecture : les numéros décochés, et ce qu'il a tapé (tel quel). */
@@ -368,10 +468,18 @@ export function etatDeLaRelecture(positions: readonly QuotePosition[], propositi
   };
 }
 
-/** « sans les 2 prix à donner », « sans le prix à donner » : ce que le nouveau total ne compte pas encore. */
-export function ceQueLeTotalNeComptePas(totaux: Totaux, quantitesManquantes: number): string | null {
+/**
+ * « sans les 2 prix à donner », « sans le prix à donner », « sans les 2 prix à donner, dont 1 d'option » : ce que le nouveau
+ * total ne compte pas encore. Les prix se comptent comme dans l'en-tête (prixEncoreADonner) : ceux du devis de base (le
+ * total les attend : `totaux.missing`, qui compte aussi un poste du devis resté sans prix) et ceux d'option (jamais dans le
+ * total, dits à part).
+ */
+export function ceQueLeTotalNeComptePas(totaux: Totaux, quantitesManquantes: number, optionsSansPrix = 0): string | null {
   const morceaux: string[] = [];
-  if (totaux.missing > 0) morceaux.push(totaux.missing === 1 ? "le prix à donner" : `les ${totaux.missing} prix à donner`);
+  const n = totaux.missing + optionsSansPrix;
+  if (n > 0 && optionsSansPrix === 0) morceaux.push(n === 1 ? "le prix à donner" : `les ${n} prix à donner`);
+  else if (n > 0 && optionsSansPrix === n) morceaux.push(n === 1 ? "le prix d'option à donner" : `les ${n} prix d'option à donner`);
+  else if (n > 0) morceaux.push(`les ${n} prix à donner, dont ${optionsSansPrix} d'option`);
   if (quantitesManquantes > 0) morceaux.push(quantitesManquantes === 1 ? "la quantité à donner" : `les ${quantitesManquantes} quantités à donner`);
   return morceaux.length ? `sans ${morceaux.join(" ni ")}` : null;
 }
@@ -440,6 +548,44 @@ export function differenceDeMots(avant: string, apres: string): Morceau[] {
     else out.push({ texte: m.mot, sorte: m.sorte });
   }
   return out;
+}
+
+// ——— Le devis changé dans un autre onglet ou sur un autre appareil ———
+
+/** Le temps laissé à la page pour se relire (router.refresh) avant de dire qu'elle n'y arrive pas. */
+export const RELECTURE_DU_DEVIS_MS = 12_000;
+export const DEVIS_RELU_ENCORE_CHANGE = "Le devis vient encore de changer sur un autre onglet ou un autre appareil : il est relu. Touchez de nouveau le bouton.";
+export const DEVIS_PAS_RELU = "Le devis a changé ailleurs et n'a pas pu être relu : rechargez la page, puis redonnez votre demande. Rien n'est parti.";
+/** Pendant que la page se relit, avant la relance : ce que dit le panneau. */
+export const DEVIS_SE_RELIT = "Le devis a changé sur un autre onglet ou un autre appareil : il se relit, puis votre demande part.";
+
+/**
+ * Une demande refusée parce que l'écran n'a pas la dernière version du devis (`versionDepassee`, l'action le dit) : la
+ * première fois, la page relit le devis, puis la même demande repart sur la version à jour ; refusée encore après cette
+ * relance, la phrase le dit (jamais de boucle). Tout autre refus se dit tel quel.
+ */
+export function suiteDuRefus(r: { error?: string; versionDepassee?: boolean }, apresRelecture: boolean): "relire" | "dire" {
+  return r.versionDepassee && !apresRelecture ? "relire" : "dire";
+}
+
+/**
+ * Pendant la relecture du devis : `relancer` dès que l'écran a pris une version plus récente que celle refusée ; `abandonner`
+ * si rien n'est venu au bout de RELECTURE_DU_DEVIS_MS ; sinon `attendre`.
+ */
+export function suiteDeLaRelecture(o: { versionRefusee: number; versionEcran: number; ecouleMs: number }): "relancer" | "attendre" | "abandonner" {
+  if (o.versionEcran > o.versionRefusee) return "relancer";
+  return o.ecouleMs >= RELECTURE_DU_DEVIS_MS ? "abandonner" : "attendre";
+}
+
+/**
+ * La demande ne part pas : le devis de cet onglet n'est pas enregistré (l'enregistrement se fait toujours avant, pour que la
+ * relecture n'efface jamais une saisie). La phrase dans le panneau, avec la marche à suivre ; rien n'est parti.
+ */
+export function refusAvantLaDemande(e: { sorte: string; texte?: string }): string {
+  if (e.sorte === "conflit")
+    return "Le devis a été changé sur un autre onglet ou un autre appareil, et des changements faits ici ne sont pas encore enregistrés. Fermez ce panneau, touchez « Recharger » en haut du devis (vos derniers changements ici seront perdus), puis redonnez votre demande.";
+  if (e.texte) return `${e.texte} Puis touchez de nouveau le bouton : rien n'est parti.`;
+  return "Un instant : le devis s'enregistre. Touchez de nouveau le bouton dans un moment.";
 }
 
 // ——— Relire l'état pendant que l'IA travaille ———
