@@ -1,0 +1,227 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { calculerLaProposition, lireLaReponse, type Portee, type Proposition } from "@/quotes/consigne";
+import type { EtatConsigne } from "@/quotes/consigne-serveur";
+import type { PriceItem } from "@/estimates/library";
+import {
+  avecCases,
+  avecLExemple,
+  carteDuHaut,
+  ceQueLeTotalNeComptePas,
+  CHOIX_VIDE,
+  delaiDeRelecture,
+  differenceDeMots,
+  disponibiliteIA,
+  etatDeLaRelecture,
+  groupesDeLaRelecture,
+  libelleDeLaDemande,
+  messageApresApplication,
+  pastillesDeLaRelecture,
+  phaseDeLaConsigne,
+  porteeDeLEtat,
+  positionsDeLaPage,
+  quantitesEncoreADonner,
+  RAISON_ENVOI,
+  RAISON_LECTURE,
+  resumeDesChangements,
+  texteDuBoutonAppliquer,
+  titreDeLaRelecture,
+  type Ligne,
+} from "./consigne-ecran";
+import type { PosteServeur } from "./types";
+
+// « Modifier avec l'IA » : ce que montre l'écran pour chaque état, le bouton « Appliquer » et sa raison, le total qui suit les
+// cases. Les propositions sont faites par les fonctions du serveur (lireLaReponse, calculerLaProposition), jamais à la main.
+
+const posteServeur = (plus: Partial<PosteServeur>): PosteServeur => ({
+  cfc: "281.6", designation: "Carrelage balcon", quantity: 20, unit: "m2", unitPrice: 50, option: false, ia: false, confiance: null, source: null, note: null, modifie: false, lie: false, prixBibliotheque: null, question: null, ...plus,
+});
+const postes = [
+  posteServeur({ designation: "Carrelage de balcon en grès cérame, fourni et posé", quantity: 20, unit: "m2", unitPrice: 50 }),
+  posteServeur({ designation: "Plinthe carrelée moyenne gamme", quantity: 8, unit: "m", unitPrice: 17.1 }),
+];
+const positions = positionsDeLaPage(postes);
+const article = (id: string, designation: string, unit: string, unit_price: number): PriceItem => ({ id, cfc: "281.6", designation, unit, unit_price }) as PriceItem;
+const bibliotheque = [article("a1", "Carrelage extérieur, pose seule", "m2", 61.7), article("a2", "Plinthe gamme supérieure", "m", 19.7), article("a3", "Étanchéité liquide", "m2", 40.25)];
+const vide = { designation: "", quantite: 0, quantite_vient_de: "aucune", unite: "", cfc: "", article: "", option: "inchange" };
+
+function proposer(changements: unknown[], portee: Portee = { sorte: "devis" }): Proposition {
+  const lue = lireLaReponse({ resume: "r", question: "", non_fait: [], changements }, positions, bibliotheque, portee);
+  if ("error" in lue) throw new Error(lue.error);
+  const issue = calculerLaProposition({ positions, version: 3, empreinte: "e", consigne: "En pose seule", portee }, lue);
+  if (issue.etat !== "prete") throw new Error(issue.etat);
+  return issue.proposition;
+}
+
+const quatre = proposer([
+  { ...vide, action: "modifier", poste: 1, designation: "Carrelage extérieur, pose seule", article: "P1", raison: "Pose seule." },
+  { ...vide, action: "modifier", poste: 2, article: "P2", raison: "Gamme supérieure." },
+  { ...vide, action: "ajouter", poste: 1, designation: "Étanchéité liquide", quantite: 20, quantite_vient_de: "postes", unite: "m2", article: "P3", option: "non", raison: "Même surface." },
+  { ...vide, action: "ajouter", poste: 2, designation: "Profilé de bord", quantite: 0, quantite_vient_de: "aucune", unite: "m", article: "aucun", option: "non", raison: "Longueur inconnue." },
+]);
+
+test("disponibilité : absent pour un devis signé, perdu, en échec ou vide ; grisé avec sa raison pendant une lecture ou un envoi en suspens", () => {
+  const base = { etat: "a_finir" as const, signe: false, status: "done" as const, enSuspens: false, nombrePostes: 2 };
+  assert.deepEqual(disponibiliteIA(base), { sorte: "prete" });
+  assert.deepEqual(disponibiliteIA({ ...base, etat: "signe" }), { sorte: "absente" });
+  assert.deepEqual(disponibiliteIA({ ...base, signe: true }), { sorte: "absente" });
+  assert.deepEqual(disponibiliteIA({ ...base, etat: "perdu" }), { sorte: "absente" });
+  assert.deepEqual(disponibiliteIA({ ...base, status: "error" }), { sorte: "absente" });
+  assert.deepEqual(disponibiliteIA({ ...base, nombrePostes: 0 }), { sorte: "absente" });
+  assert.deepEqual(disponibiliteIA({ ...base, status: "processing" }), { sorte: "grisee", raison: RAISON_LECTURE });
+  assert.deepEqual(disponibiliteIA({ ...base, enSuspens: true }), { sorte: "grisee", raison: RAISON_ENVOI });
+  // Envoyé (pas signé) : se modifie encore, le serveur demande « Corriger, puis le renvoyer » à l'application.
+  assert.deepEqual(disponibiliteIA({ ...base, etat: "envoye" }), { sorte: "prete" });
+});
+
+test("quel panneau pour quel état : travail, question, relecture, devis changé ; une entrée touchée ouvre la saisie sauf si quelque chose attend", () => {
+  const prete: EtatConsigne = { etat: "prete", jobId: "j", consigne: "x", proposition: quatre, devisChange: false };
+  assert.equal(phaseDeLaConsigne({ etat: "aucune" }, true), "saisie");
+  assert.equal(phaseDeLaConsigne({ etat: "en_cours", jobId: "j", consigne: "x", depuis: "" }, true), "travail");
+  assert.equal(phaseDeLaConsigne({ etat: "question", jobId: "j", consigne: "x", question: "?", resume: "", nonFait: [] }, true), "question");
+  assert.equal(phaseDeLaConsigne(prete, true), "relecture");
+  assert.equal(phaseDeLaConsigne({ ...prete, devisChange: true }, false), "perimee");
+  assert.equal(phaseDeLaConsigne({ etat: "sans_effet", jobId: "j", consigne: "x", resume: "", nonFait: [] }, false), "sans_effet");
+  assert.equal(phaseDeLaConsigne({ etat: "sans_effet", jobId: "j", consigne: "x", resume: "", nonFait: [] }, true), "saisie");
+  assert.equal(phaseDeLaConsigne({ etat: "echec", jobId: "j", consigne: "x", erreur: "e" }, false), "echec");
+  assert.equal(phaseDeLaConsigne({ etat: "appliquee", jobId: "j", consigne: "x", proposition: quatre, version: 4, defaisable: true }, false), "saisie");
+  assert.equal(phaseDeLaConsigne({ etat: "annulee", jobId: "j", consigne: "x" }, false), "saisie");
+});
+
+test("la carte du haut : ce qui attend le patron ; un échec ou « rien à changer » écartés ne reviennent pas", () => {
+  assert.equal(carteDuHaut({ etat: "aucune" }), null);
+  assert.equal(carteDuHaut({ etat: "en_cours", jobId: "j", consigne: "x", depuis: "" })?.sorte, "travail");
+  const prete = carteDuHaut({ etat: "prete", jobId: "j", consigne: "x", proposition: quatre, devisChange: false });
+  assert.equal(prete?.texte, "L'IA a préparé vos changements : 2 postes changent, 2 s'ajoutent.");
+  assert.equal(prete?.bouton, "Voir les changements");
+  assert.equal(carteDuHaut({ etat: "prete", jobId: "j", consigne: "x", proposition: quatre, devisChange: true })?.sorte, "perimee");
+  assert.equal(carteDuHaut({ etat: "question", jobId: "j", consigne: "x", question: "?", resume: "", nonFait: [] })?.bouton, "Répondre");
+  assert.equal(carteDuHaut({ etat: "echec", jobId: "j", consigne: "x", erreur: "e" })?.sorte, "echec");
+  assert.equal(carteDuHaut({ etat: "echec", jobId: "j", consigne: "x", erreur: "e" }, "j"), null);
+  assert.equal(carteDuHaut({ etat: "sans_effet", jobId: "j", consigne: "x", resume: "", nonFait: [] }, "j"), null);
+  assert.equal(carteDuHaut({ etat: "appliquee", jobId: "j", consigne: "x", proposition: quatre, version: 4, defaisable: true }), null);
+});
+
+test("les mots : résumé, titre, demande, boutons et message après « Appliquer »", () => {
+  assert.equal(resumeDesChangements(quatre.changements), "2 postes changent, 2 s'ajoutent.");
+  const ajouts = quatre.changements.filter((c) => c.sorte === "ajoute");
+  assert.equal(resumeDesChangements(ajouts), "2 postes s'ajoutent.");
+  assert.equal(resumeDesChangements([quatre.changements[0]]), "1 poste change.");
+  assert.equal(titreDeLaRelecture(quatre), "Vérifiez les changements");
+  assert.equal(titreDeLaRelecture({ portee: { sorte: "ajout" }, changements: ajouts }), "Vérifiez les ajouts");
+  assert.equal(titreDeLaRelecture({ portee: { sorte: "poste", rang: 0 }, changements: [quatre.changements[0]] }), "Vérifiez le changement");
+  assert.equal(libelleDeLaDemande({ sorte: "poste", rang: 5 }), "Votre demande pour le poste 6");
+  assert.equal(libelleDeLaDemande(null), "Votre demande");
+  assert.equal(texteDuBoutonAppliquer({ sorte: "devis" }, quatre.changements), "Appliquer les 4 changements");
+  assert.equal(texteDuBoutonAppliquer({ sorte: "devis" }, [quatre.changements[0]]), "Appliquer le changement");
+  assert.equal(texteDuBoutonAppliquer({ sorte: "poste", rang: 0 }, [quatre.changements[0]]), "Appliquer");
+  assert.equal(texteDuBoutonAppliquer({ sorte: "ajout" }, ajouts), "Appliquer les 2 ajouts");
+  assert.equal(texteDuBoutonAppliquer({ sorte: "ajout" }, [ajouts[0]]), "Appliquer l'ajout");
+  assert.equal(messageApresApplication(quatre.changements), "4 changements appliqués au devis.");
+  assert.equal(messageApresApplication([ajouts[0]]), "Ajout appliqué au devis.");
+  assert.deepEqual(pastillesDeLaRelecture(quatre.changements), ["1 prix à donner", "1 quantité à donner"]);
+  assert.equal(avecLExemple("", "Il manque "), "Il manque ");
+  assert.equal(avecLExemple("Plus de zinc", "Retirer "), "Plus de zinc. Retirer ");
+});
+
+test("« Appliquer » indisponible tant qu'un poste ajouté gardé n'a pas sa quantité ; décoché, le blocage tombe ; le total suit les cases", () => {
+  // Le poste « Profilé de bord » (numéro 3 dans la proposition) : quantité et prix à donner.
+  const iProfile = quatre.changements.findIndex((c) => c.sorte === "ajoute" && c.poste.designation === "Profilé de bord");
+  const tout = etatDeLaRelecture(positions, quatre, CHOIX_VIDE);
+  assert.equal(tout.bouton.disponible, false);
+  assert.equal(tout.bouton.raison, "Donnez la quantité de « Profilé de bord » ou décochez ce poste.");
+  assert.equal(tout.bouton.texte, "Appliquer les 4 changements");
+  assert.equal(quantitesEncoreADonner(quatre.changements, CHOIX_VIDE), 1);
+
+  // La quantité tapée (« 12,5 ») : le bouton se libère, la quantité part telle quelle au serveur.
+  const avecQuantite = etatDeLaRelecture(positions, quatre, { ...CHOIX_VIDE, quantites: { [iProfile]: "12,5" } });
+  assert.equal(avecQuantite.bouton.disponible, true);
+  assert.deepEqual(avecQuantite.envoi.quantites, { [iProfile]: "12,5" });
+  // Prix à donner : le total ne le compte pas encore.
+  assert.equal(ceQueLeTotalNeComptePas(avecQuantite.totaux, 0), "sans le prix à donner");
+  // Son prix tapé (facultatif) : compté dans le total, envoyé tel quel.
+  const avecPrix = etatDeLaRelecture(positions, quatre, { ...CHOIX_VIDE, quantites: { [iProfile]: "12.5" }, prix: { [iProfile]: "10" } });
+  assert.equal(avecPrix.totaux.missing, 0);
+  assert.ok(avecPrix.totaux.gross > avecQuantite.totaux.gross);
+  assert.deepEqual(avecPrix.envoi.prix, { [iProfile]: "10" });
+
+  // Décoché : plus de blocage, et la quantité ou le prix tapés ne partent pas (le serveur les refuserait).
+  const decoche = etatDeLaRelecture(positions, quatre, { ecartes: [iProfile], quantites: { [iProfile]: "abc" }, prix: { [iProfile]: "-3" } });
+  assert.equal(decoche.bouton.disponible, true);
+  assert.equal(decoche.bouton.texte, "Appliquer les 3 changements");
+  assert.deepEqual(decoche.envoi, { gardes: [0, 1, 2], quantites: {}, prix: {} });
+
+  // Tout décoché : « Appliquer » indisponible, le total revient à celui d'avant.
+  const rien = etatDeLaRelecture(positions, quatre, { ...CHOIX_VIDE, ecartes: [0, 1, 2, 3] });
+  assert.equal(rien.bouton.disponible, false);
+  assert.equal(rien.bouton.raison, "Gardez au moins un changement, ou annulez la proposition.");
+  assert.equal(rien.totaux.gross, quatre.totaux.avant.gross);
+
+  // Un seul changement décoché : le total suit (la plinthe reste à 17.10 au lieu de 19.70).
+  const sansPlinthe = etatDeLaRelecture(positions, quatre, { ecartes: [1, iProfile], quantites: {}, prix: {} });
+  const avecPlinthe = etatDeLaRelecture(positions, quatre, { ecartes: [iProfile], quantites: {}, prix: {} });
+  assert.equal(Math.round((avecPlinthe.totaux.travaux - sansPlinthe.totaux.travaux) * 100) / 100, Math.round(8 * (19.7 - 17.1) * 100) / 100);
+});
+
+test("un nombre tapé qui n'est pas valable : sa phrase sous le champ, et « Appliquer » attend", () => {
+  const i = quatre.changements.findIndex((c) => c.sorte === "ajoute" && c.quantite === "a_donner");
+  const q = etatDeLaRelecture(positions, quatre, { ...CHOIX_VIDE, quantites: { [i]: "0" } });
+  assert.equal(q.bouton.disponible, false);
+  assert.match(q.erreurs[String(i)], /Quantité invalide/);
+  const p = etatDeLaRelecture(positions, quatre, { ...CHOIX_VIDE, quantites: { [i]: "3" }, prix: { [i]: "beaucoup" } });
+  assert.equal(p.bouton.disponible, false);
+  assert.match(p.erreurs[`prix-${i}`], /Prix invalide/);
+  assert.match(p.bouton.raison!, /videz le champ pour le donner plus tard/);
+});
+
+test("un seul poste : le poste visé d'abord, puis les postes liés, chacun avec sa case ; un seul changement n'a pas de case", () => {
+  const seul = proposer([{ ...vide, action: "modifier", poste: 1, designation: "Carrelage extérieur, pose seule", article: "P1", raison: "Pose seule." }], { sorte: "poste", rang: 0 });
+  assert.equal(avecCases(seul.changements), false);
+  // `lie` arrive avec la version suivante du serveur : l'écran le lit s'il est là.
+  const lignes: Ligne[] = [{ ...quatre.changements[1] }, { ...quatre.changements[0], lie: false }];
+  (lignes[0] as Ligne).lie = true;
+  const g = groupesDeLaRelecture(lignes);
+  assert.deepEqual(g.principaux.map((x) => x.index), [1]);
+  assert.deepEqual(g.lies.map((x) => x.index), [0]);
+  assert.equal(avecCases(lignes), true);
+});
+
+test("la portée connue : celle de la proposition, sinon celle retenue au lancement", () => {
+  const lancees = new Map<string, Portee>([["j2", { sorte: "ajout" }]]);
+  assert.deepEqual(porteeDeLEtat({ etat: "prete", jobId: "j", consigne: "x", proposition: quatre, devisChange: false }, lancees), { sorte: "devis" });
+  assert.deepEqual(porteeDeLEtat({ etat: "en_cours", jobId: "j2", consigne: "x", depuis: "" }, lancees), { sorte: "ajout" });
+  assert.equal(porteeDeLEtat({ etat: "echec", jobId: "j3", consigne: "x", erreur: "e" }, lancees), null);
+});
+
+test("avant/après mot à mot : les mots retirés et ajoutés, le reste tel quel", () => {
+  assert.deepEqual(differenceDeMots("Chéneau demi-rond inox, développement 333 mm", "Chéneau demi-rond zinc-titane, développement 333 mm"), [
+    { texte: "Chéneau demi-rond", sorte: "pareil" },
+    { texte: "inox,", sorte: "retire" },
+    { texte: "zinc-titane,", sorte: "ajoute" },
+    { texte: "développement 333 mm", sorte: "pareil" },
+  ]);
+  assert.deepEqual(differenceDeMots("Plinthe", "Plinthe"), [{ texte: "Plinthe", sorte: "pareil" }]);
+  assert.deepEqual(differenceDeMots("", "Profilé"), [{ texte: "Profilé", sorte: "ajoute" }]);
+});
+
+test("relire pendant le travail de l'IA : un rythme calme, rien onglet caché, rien panneau fermé depuis longtemps, rien après 16 minutes", () => {
+  const r = (ecouleMs: number, visible = true, fermeDepuisMs: number | null = null) => delaiDeRelecture({ ecouleMs, visible, fermeDepuisMs });
+  assert.equal(r(0), 3000);
+  assert.equal(r(29_000), 3000);
+  assert.equal(r(60_000), 5000);
+  assert.equal(r(200_000), 10_000);
+  assert.equal(r(600_000), 20_000);
+  assert.equal(r(17 * 60_000), null);
+  assert.equal(r(10_000, false), null);
+  assert.equal(r(10_000, true, 60_000), 3000);
+  assert.equal(r(10_000, true, 4 * 60_000), null);
+  // Au plus : 10 + 18 + 18 + 33 relectures en 16 minutes.
+  let n = 0;
+  for (let t = 0; t <= 16 * 60_000; ) {
+    const d = r(t);
+    if (d === null) break;
+    t += d;
+    n++;
+  }
+  assert.ok(n <= 80, `${n} relectures`);
+});

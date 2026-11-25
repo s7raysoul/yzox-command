@@ -39,6 +39,7 @@ import { lireLeRappel } from "@/quotes/rappel";
 import { questionDuRappel } from "@/quotes/rappel-mots";
 import { quoteSendPending } from "@/quotes/send";
 import { reponsesOuvertes, avertissementRenvoiReponse, emailDeReponse } from "@/quotes/reponses";
+import { lireLaConsigneDuDevis, type EtatConsigne } from "@/quotes/consigne-serveur";
 
 // La page d'un devis (lot 5, maquette écrans 11, 14 à 16) : plein écran, sous Chantiers. Lue avec la session de l'équipe (RLS).
 
@@ -92,7 +93,7 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
   const envoisLus = q.sent_at ? derniersEnvois(supabase, q.id) : Promise.resolve(null);
   const rappelLance = q.sent_at ? lireLeRappel(supabase, { id: q.id, company_id: q.company_id }, todayZurich()) : Promise.resolve(null);
   // Lus après le contrôle d'accès (le devis a été lu par la session) : réglage d'envoi sans mot de passe, envoi en suspens.
-  const [prix, mail, enSuspens, { data: messages }, { data: relances }, { data: signature }, { data: reponses }, { data: autres }, journal, suivi, { data: original }, { data: preuves }, sansPrix, admin] = await Promise.all([
+  const [prix, mail, enSuspens, { data: messages }, { data: relances }, { data: signature }, { data: reponses }, { data: autres }, journal, suivi, { data: original }, { data: preuves }, sansPrix, admin, consigneLue] = await Promise.all([
     prixDesArticles(q.company_id, ids),
     q.status === "done" ? mailSettingsSummary(q.company_id) : null,
     q.status === "done" ? quoteSendPending(q.id).catch(() => null) : null,
@@ -121,7 +122,13 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
     entreprisesSansPrix(supabase, [q.company_id]).catch(() => ({ vides: [] as string[], illisibles: [] as string[] })),
     // La boîte d'envoi se règle par un administrateur (fiche de l'entreprise) : le lien « Régler l'envoi » ne va qu'à lui.
     isAdmin(supabase, user.id).catch(() => false),
+    // « Modifier avec l'IA » : la dernière demande de ce devis (deux lectures de tables, aucune fonction de la base), seulement
+    // pour un devis qui se modifie encore. Illisible : comme s'il n'y en avait pas (l'écran relira en cas de besoin).
+    q.status === "done" && !q.accepted_at && !q.signed_on_paper_on && q.outcome !== "perdu" && q.outcome !== "gagne"
+      ? lireLaConsigneDuDevis(supabase, q.id).catch(() => null)
+      : null,
   ]);
+  const consigne: EtatConsigne = consigneLue && !("error" in consigneLue) ? consigneLue : { etat: "aucune" };
   // La signature d'avance du patron figée avec l'envoi que le client a signé (clé de service, après le contrôle d'accès : le
   // devis a été lu par la session), comme l'ancienne page ; un renvoi après l'acceptation n'en montre aucune.
   const preuve = q.accepted_at ? (preuves ?? []).find((p) => p.quote_version === q.accepted_version) : undefined;
@@ -331,5 +338,5 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
   // copier) s'ouvre juste après la création du lien, et la page relue l'aurait refermé avant que le patron ait pu le partager.
   // Une version écrite par un autre geste, ou la bibliothèque mise à jour, est reprise par l'écran lui-même (EcranDevis, relire).
   const cle = cleDeLEcran({ client_id: q.client_id, outcome: q.outcome, accepted_at: q.accepted_at, statut: devis.status, enSuspens: enSuspens?.etat ?? null, relance: relance?.id ?? null });
-  return <EcranDevis key={cle} devis={devis} envoi={envoi} nouveau={recherche.nouveau === "1"} ouvrirRelance={recherche.relance === "1"} ouvrirPlans={recherche.plans === "1"} depuis={typeof recherche.depuis === "string" ? recherche.depuis : null} />;
+  return <EcranDevis key={cle} devis={devis} envoi={envoi} consigne={consigne} nouveau={recherche.nouveau === "1"} ouvrirRelance={recherche.relance === "1"} ouvrirPlans={recherche.plans === "1"} depuis={typeof recherche.depuis === "string" ? recherche.depuis : null} />;
 }

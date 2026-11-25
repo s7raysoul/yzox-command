@@ -13,6 +13,8 @@ import { Panneau } from "@/kit/panneau";
 import type { PrixPropose } from "@/quotes/propositions-prix";
 import { gesteBibliotheque, lu, refusDuPrix, probleme, quantiteEnClair, totalLigne, UNITES, type Poste } from "./postes";
 import { auReseau } from "@/lib/au-reseau";
+import type { Disponibilite } from "./consigne-ecran";
+import { BoutonIA } from "./bouton-ia";
 
 // Un poste du devis, en panneau (lot 5, maquette écrans 9 et 10) : la désignation sur plusieurs lignes, et pendant la frappe les
 // articles de la bibliothèque de l'entreprise (désignation, unité, prix) ; un appui remplit le poste. Quantité, prix, unité
@@ -53,6 +55,7 @@ export function PanneauPoste({
   onFermer,
   onSuivant,
   apresBibliotheque,
+  ia = null,
 }: {
   ouvert: boolean;
   poste: Poste | null;
@@ -72,6 +75,8 @@ export function PanneauPoste({
   onFermer: () => void;
   onSuivant: () => void;
   apresBibliotheque: (r: { version?: number; empreinte?: string }) => void;
+  /** « Changer ce poste avec l'IA » (un poste enregistré) : grisé avec sa raison pendant une lecture des plans ; null : absent. */
+  ia?: { dispo: Disponibilite; onChanger: () => void } | null;
 }) {
   const montrer = useMessage();
   const [propositions, setPropositions] = useState<PrixPropose[]>([]);
@@ -189,6 +194,8 @@ export function PanneauPoste({
     >
       {/* pb-8 : le dernier réglage (« En option », la bibliothèque) ne passe jamais sous le pied de la feuille à 390 px. */}
       <div className="flex flex-col gap-4 pb-8">
+        {/* Maquette, écran 7 : l'IA change ce poste (et propose les postes liés) ; rien n'est écrit avant « Appliquer ». */}
+        {ia && <BoutonIA dispo={ia.dispo} onClick={ia.onChanger}>Changer ce poste avec l&apos;IA</BoutonIA>}
         <div>
           <label htmlFor="poste-designation" className="mx-1 mb-1.5 block text-second font-semibold text-encre-2">
             Désignation

@@ -44,6 +44,10 @@ import { PanneauRattacher } from "@/app/(app)/_carnet/rattacher";
 import { AutresEntreprises, DebutDesTravaux, LieuDesTravaux, PanneauJoindrePlans, PanneauSignePapier, RepliSuivi } from "./suivi";
 import { CartePourCeDevis, PanneauPourCeDevis, type Executer, type PartiePourCeDevis } from "./pour-ce-devis";
 import type { DevisServeur, EnvoiServeur } from "./types";
+import type { EtatConsigne } from "@/quotes/consigne-serveur";
+import { disponibiliteIA } from "./consigne-ecran";
+import { BoutonIA, OptionIA } from "./bouton-ia";
+import { CarteConsigneColonne, CarteEtatConsigne, CarteRelectureColonne, LigneRevenir, PanneauConsigne, useConsigne, useEcranLarge } from "./consigne-vue";
 
 // La page d'un devis (lot 5, maquette écrans 11, 14, 14b, 15) : de haut en bas le client, l'état, les postes, ce que l'IA a
 // compris, le client et le chantier ; le total vit dans la barre du bas, à côté de « Envoyer au client ». Plus de bouton
@@ -81,6 +85,7 @@ function RailDevis({ etat, envoye }: { etat: EtatDevis; envoye: boolean }) {
 export function EcranDevis({
   devis,
   envoi,
+  consigne: consigneLue = { etat: "aucune" },
   nouveau,
   ouvrirRelance = false,
   ouvrirPlans = false,
@@ -88,6 +93,8 @@ export function EcranDevis({
 }: {
   devis: DevisServeur;
   envoi: EnvoiServeur;
+  /** « Modifier avec l'IA » : la dernière demande de ce devis, lue par la page (deux lectures de tables). */
+  consigne?: EtatConsigne;
   nouveau: boolean;
   ouvrirRelance?: boolean;
   /** « Joindre les plans à nouveau » après un échec : la feuille des plans s'ouvre (?plans=1). */
@@ -509,6 +516,41 @@ export function EcranDevis({
   const apresEnregistrement = (geste: () => void) =>
     void enregistrerMaintenant().then((ok) => (ok ? geste() : pasEnregistre()));
 
+  // « Modifier avec l'IA » (maquette acceptée le 25.11.2026) : tout le devis, un poste, ou des postes à ajouter. Rien n'est écrit
+  // avant « Appliquer » ; la demande part après l'enregistrement de ce qui ne l'est pas encore (apresEnregistrement).
+  const large = useEcranLarge();
+  const dispoIA = disponibiliteIA({
+    etat,
+    signe: devis.acceptedAt !== null || devis.signePapierLe !== null,
+    status: devis.status,
+    enSuspens: envoi.enSuspens !== null,
+    nombrePostes: postes.filter((p) => p.origin !== null).length,
+  });
+  const ia = useConsigne({
+    quoteId: devis.id,
+    initiale: consigneLue,
+    postes: devis.postes,
+    version: () => enr.version,
+    apresEnregistrement,
+    executer,
+    relire: () => router.refresh(),
+    correction: () => correctionRef.current,
+    rangDuPoste: (cle) => etatRef.current.postes.find((x) => x.cle === cle)?.origin ?? null,
+    designationAuRang: (rang) => etatRef.current.postes.find((x) => x.origin === rang)?.designation ?? null,
+    large,
+  });
+  /** « Modifier avec l'IA » (tout le devis) : le panneau ; sur ordinateur large, la carte de la colonne de droite. */
+  const modifierAvecLIA = () => {
+    ia.ouvrir({ sorte: "devis" });
+    if (large) {
+      const carte = document.getElementById("consigne-colonne-carte");
+      carte?.scrollIntoView({ block: "nearest", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      document.getElementById("consigne-colonne")?.focus({ preventScroll: true });
+    }
+  };
+  // Le poste d'où l'on a ouvert « Changer ce poste avec l'IA » : « Revenir au poste » y ramène.
+  const [posteDeLIA, setPosteDeLIA] = useState<string | null>(null);
+
   /**
    * « Envoyer au client » : chaque poste complet, tout enregistré (l'enregistrement part tout de suite), puis le prix manquant
    * d'abord, sinon la manière, avec l'e-mail refait du devis tel qu'il est maintenant (relecture B2).
@@ -789,7 +831,23 @@ export function EcranDevis({
           />
         </div>
         <div className="empty:hidden max-xl:order-6 xl:contents">
+          {/* Ce que l'IA attend (téléphone, panneau fermé), puis « Revenir au devis d'avant » après « Appliquer ». */}
+          {!ia.ouvert && dispoIA.sorte !== "absente" && (
+            <div className="empty:hidden xl:hidden">
+              <CarteEtatConsigne c={ia} />
+            </div>
+          )}
+          <LigneRevenir c={ia} versionEcran={enr.version} />
+        </div>
+        <div className="empty:hidden max-xl:order-6 xl:contents">
+          {/* Sur ordinateur large, une demande sur tout le devis : ses changements à la place de la liste des postes. */}
+          {ia.dansLaColonne && ia.phase === "relecture" ? (
+            <CarteRelectureColonne c={ia} />
+          ) : (
           <Carte titre="Postes" compteur={postes.length || undefined} className="[&>[data-poste]+[data-poste]]:border-t [&>[data-poste]+[data-poste]]:border-filet">
+            <BoutonIA dispo={dispoIA} onClick={modifierAvecLIA} className="px-3 pt-1 pb-2 xl:hidden">
+              Modifier avec l&apos;IA
+            </BoutonIA>
             {postes.length === 0 && devis.status === "done" && (
               <p className="px-[18px] pb-2 text-courant text-encre-2">Aucun poste. Tapez ou dictez le premier : vos prix de {devis.entreprise} vous sont proposés pendant la frappe.</p>
             )}
@@ -799,10 +857,13 @@ export function EcranDevis({
               <LignePoste key={p.cle} poste={p} rang={i + 1} verrouille={verrouille} onOuvrir={(prix) => (verrouille ? undefined : modifier(() => setOuvert({ cle: p.cle, prix })))} />
             ))}
             {!verrouille && (
-              <div className="flex gap-2 px-3 pt-2 pb-1">
+              <div className="flex flex-col gap-2 px-3 pt-2 pb-1">
                 <Bouton variante="secondaire" taille="compacte" icone={Plus} className="flex-1" onClick={ajouter}>
                   Ajouter un poste
                 </Bouton>
+                <BoutonIA dispo={dispoIA} taille="compacte" onClick={() => ia.ouvrir({ sorte: "ajout" })}>
+                  Ajouter avec l&apos;IA
+                </BoutonIA>
               </div>
             )}
             {/* Maquette, écran 8 : les plans sont une aide, jamais un passage obligé ; leurs postes s'ajoutent à ceux tapés. */}
@@ -819,6 +880,7 @@ export function EcranDevis({
               </p>
             )}
           </Carte>
+          )}
         </div>
         <div className="empty:hidden max-xl:order-7 xl:contents">
           {/* Écrans 14 et 15 : après les postes, une carte courte ; les questions (une par poste) s'ouvrent en panneau. */}
@@ -864,6 +926,13 @@ export function EcranDevis({
         </div>
         <div className="max-xl:contents xl:sticky xl:top-4 xl:flex xl:flex-col xl:gap-3.5">
           <div className="hidden xl:block">{totalEtAction("carte")}</div>
+          {/* Ordinateur large : la demande à l'IA sous le total (maquette, planche ordinateur). */}
+          {large && dispoIA.sorte === "prete" && <CarteConsigneColonne c={ia} />}
+          {large && dispoIA.sorte === "grisee" && (
+            <BoutonIA dispo={dispoIA} onClick={() => undefined} className="rounded-carte bg-carte p-3 shadow-carte">
+              Modifier avec l&apos;IA
+            </BoutonIA>
+          )}
         <div className="empty:hidden max-xl:order-4 xl:contents">
           <CarteChezLeClient
             onRedonnerLien={() => setPanneau("lien")}
@@ -1039,6 +1108,19 @@ export function EcranDevis({
           if (i >= 0 && i < postes.length - 1) setOuvert({ cle: postes[i + 1].cle, prix: lu(postes[i + 1]).prix === null });
           else ajouter();
         }}
+        ia={
+          ouvertPoste && ouvertPoste.origin !== null && dispoIA.sorte !== "absente"
+            ? {
+                dispo: dispoIA,
+                onChanger: () => {
+                  const p = ouvertPoste;
+                  fermerLePoste();
+                  setPosteDeLIA(p.cle);
+                  ia.ouvrir({ sorte: "poste", cle: p.cle, rang: p.origin!, designation: p.designation });
+                },
+              }
+            : null
+        }
         apresBibliotheque={(r) => {
           // Notre propre écriture : sa version et son empreinte, sinon le prochain enregistrement serait refusé en conflit.
           enr.ecritAilleurs(r);
@@ -1046,6 +1128,21 @@ export function EcranDevis({
           setOuvert(null);
           router.refresh();
         }}
+      />
+
+      {/* « Modifier avec l'IA » : un seul panneau pour les trois entrées (sur ordinateur large, tout le devis vit dans la colonne). */}
+      <PanneauConsigne
+        c={ia}
+        ouvert={ia.ouvert && !ia.dansLaColonne}
+        onRevenirAuPoste={
+          ia.entree.sorte === "poste" && posteDeLIA
+            ? () => {
+                const cle = posteDeLIA;
+                ia.fermer();
+                if (postes.some((p) => p.cle === cle)) setOuvert({ cle, prix: false });
+              }
+            : null
+        }
       />
 
       {/* Le client et le chantier. */}
@@ -1092,6 +1189,13 @@ export function EcranDevis({
       {/* « ⋯ » : ce qui sert moins souvent. */}
       <Panneau ouvert={panneau === "menu"} onFermer={() => setPanneau(null)} titre={`Devis ${devis.numero}`}>
         <div className="flex flex-col gap-1">
+          <OptionIA
+            dispo={dispoIA}
+            onClick={() => {
+              setPanneau(null);
+              modifierAvecLIA();
+            }}
+          />
           {devis.status === "done" && <OptionLien icone={Eye} titre="Voir comme le client" detail="Rien n'est envoyé, et votre visite ne compte pas comme une ouverture." href={`/apercu/devis/${devis.id}`} />}
           {devis.status === "done" && (
             <Option icone={FileDown} {...lignePdf(devis)} onClick={() => ouvrirApresEnregistrement(`/api/devis/${devis.id}/pdf`)} />
