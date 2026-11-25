@@ -234,6 +234,57 @@ begin
   update public.quotes set outcome_note = '[Essai]' where id = n;
 end;
 $$;
+-- 20261126100000 : sans changer la version non plus. Tout ce que portent le PDF et le journal des envois est figé pendant
+-- l'envoi (même code, même phrase) ; le suivi, l'affichage du lieu, le début des travaux restent permis.
+do $$
+declare
+  n constant uuid := '00000000-0000-4000-8000-0000000fd0b1';
+  ecriture text;
+begin
+  foreach ecriture in array array[
+    'positions = ''[{"unit_price": 1, "quantity": 2}]''', 'total = 1', 'title = ''[Essai] autre''',
+    'client_name = ''[Essai] Autre''', 'client_address = ''[Essai] Rue 1''', 'client_phone = ''021 000 00 01''',
+    'discount_kind = ''pourcent'', discount_value = 5', 'cash_discount_percent = 2, cash_discount_days = 10',
+    'intro_text = ''[Essai] intro''', 'terms_text = ''[Essai] conditions''', 'validity_days = 60',
+    'client_email = ''autre@exemple.local'''
+  ] loop
+    begin
+      execute format('update public.quotes set %s where id = %L', ecriture, n);
+      assert false, 'modifié pendant l''envoi, sans changer la version : ' || ecriture;
+    exception when sqlstate 'YZ013' then
+      assert sqlerrm = 'Un envoi de ce devis attend votre confirmation : il ne peut pas être modifié avant.', ecriture || ' : ' || sqlerrm; end;
+  end loop;
+  assert (select positions = '[{"unit_price": 50, "quantity": 2}, {"unit_price": null, "option": true}]' and total = 100
+            and title = '[Essai] prêt' and client_email is null and client_phone is null and intro_text is null
+          from public.quotes where id = n), 'le devis réservé n''a pas changé';
+  update public.quotes set outcome_note = '[Essai] pendant', next_action_on = (now() at time zone 'Europe/Zurich')::date + 7,
+    show_site = false, works_start_on = (now() at time zone 'Europe/Zurich')::date + 30 where id = n;
+  -- Une écriture qui remet la même valeur ne change rien : permise.
+  update public.quotes set total = total, positions = positions where id = n;
+end;
+$$;
+reset role;
+set local role service_role;
+select pg_temp.serveur() \g /dev/null
+do $$
+declare n constant uuid := '00000000-0000-4000-8000-0000000fd0b1';
+begin
+  -- Le serveur non plus ne change pas le contenu pendant l'envoi.
+  begin update public.quotes set positions = '[]' where id = n; assert false, 'serveur : postes pendant l''envoi';
+  exception when sqlstate 'YZ013' then null; end;
+  -- Ce que le serveur écrit pendant la réservation reste permis : l'e-mail du client vide qui devient l'adresse de l'envoi
+  -- réservé (recordSent), le lieu du chantier (resolveQuoteSite), l'erreur d'envoi, la description des plans.
+  update public.quotes set client_email = 'client@exemple.local' where id = n and client_email is null;
+  assert (select client_email = 'client@exemple.local' from public.quotes where id = n), 'e-mail du client posé';
+  update public.quotes set site_lat = 46.38, site_lon = 6.24, site_label = '[Essai] Nyon', site_located_at = now(),
+    send_error = null, description = '[Essai] plans' where id = n;
+  -- Puis l'e-mail ne change plus (ni vers une autre adresse, ni vers nul).
+  begin update public.quotes set client_email = 'autre@exemple.local' where id = n; assert false, 'e-mail changé';
+  exception when sqlstate 'YZ013' then null; end;
+  begin update public.quotes set client_email = null where id = n; assert false, 'e-mail effacé';
+  exception when sqlstate 'YZ013' then null; end;
+end;
+$$;
 reset role;
 set local role service_role;
 select pg_temp.serveur() \g /dev/null

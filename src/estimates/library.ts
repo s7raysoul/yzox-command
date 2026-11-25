@@ -99,10 +99,38 @@ function lineList(lines: number[]) {
   return `${lines.slice(0, 8).join(", ")}${lines.length > 8 ? "…" : ""}`;
 }
 
+/** Refus du remplacement par la base : rien n'a changé (une seule transaction). */
+export const REMPLACEMENT_IMPOSSIBLE = "Remplacement impossible : vos prix d'avant sont toujours là.";
+/**
+ * Réponse perdue (réseau coupé, passerelle) : la base a pu remplacer la bibliothèque juste avant. On ne dit pas « vos prix
+ * d'avant sont toujours là » sans le savoir.
+ */
+export const REMPLACEMENT_NON_CONFIRME = "Remplacement non confirmé (connexion coupée) : rechargez la page pour voir les prix en place.";
+
+/** La fonction n'existe pas encore dans la base (migration 20261126100000 pas appliquée) : PostgREST ou Postgres le disent. */
+function fonctionAbsente(error: { code?: string } | null) {
+  return error?.code === "PGRST202" || error?.code === "42883";
+}
+
+/**
+ * « Remplacer » en une transaction (fonction SQL bibliotheque_remplacer) : la suppression et toutes les insertions
+ * réussissent ensemble, ou rien ne change. Rend le nombre de lignes écrites, une erreur, ou null si la base n'a pas
+ * encore la fonction (l'appelant fait alors comme avant).
+ */
+async function remplacerEnUneFois(db: Client, companyId: string, items: PriceInput[]): Promise<{ inserted: number } | { error: string } | null> {
+  const lignes = items.map(({ cfc, designation, unit, unit_price, notes }) => ({ cfc, designation, unit, unit_price, notes }));
+  const { data, error } = await db.rpc("bibliotheque_remplacer", { p_company: companyId, p_lignes: lignes });
+  if (fonctionAbsente(error)) return null;
+  // Une erreur qui porte un code vient de la base ou de l'API : la transaction est annulée, rien n'a changé. Sans code,
+  // la réponse s'est perdue en route.
+  if (error) return { error: error.code ? REMPLACEMENT_IMPOSSIBLE : REMPLACEMENT_NON_CONFIRME };
+  return { inserted: typeof data === "number" ? data : items.length };
+}
+
 /**
  * Importe un fichier déposé dans le stockage (lu et supprimé avec la clé de service), puis écrit les articles
- * avec le client de l'utilisateur. « Remplacer » efface d'abord la bibliothèque ; sinon les lignes identiques
- * à un article existant ne sont pas ajoutées une deuxième fois.
+ * avec le client de l'utilisateur. « Remplacer » remplace toute la bibliothèque en une transaction : un échec laisse
+ * les prix d'avant. Sinon les lignes identiques à un article existant ne sont pas ajoutées une deuxième fois.
  */
 export async function importPriceFile(
   db: Client,
@@ -128,18 +156,28 @@ export async function importPriceFile(
     }
 
     let duplicates = 0;
+    // Les lignes déjà écrites (remplacement en une fois), sinon null : elles s'écrivent par paquets ci-dessous.
+    let written: number | null = null;
     if (replace) {
-      const { error } = await db.from("price_items").delete().eq("company_id", companyId);
-      if (error) return { error: "Remplacement de la bibliothèque impossible." };
+      const enUneFois = await remplacerEnUneFois(db, companyId, items);
+      if (enUneFois && "error" in enUneFois) return { error: enUneFois.error };
+      if (enUneFois) written = enUneFois.inserted;
+      else {
+        // Base sans la fonction (avant la migration) : le remplacement d'avant, suppression puis paquets.
+        const { error } = await db.from("price_items").delete().eq("company_id", companyId);
+        if (error) return { error: "Remplacement de la bibliothèque impossible." };
+      }
     } else {
+      // « Ajouter » ne supprime rien : un paquet refusé laisse les prix d'avant et les paquets déjà écrits ; le même
+      // fichier ajouté une seconde fois n'écrit que les lignes manquantes (les lignes identiques sont écartées).
       const existing = new Set((await loadPriceItems(db, companyId)).map(itemKey));
       const fresh = items.filter((i) => !existing.has(itemKey(i)));
       duplicates = items.length - fresh.length;
       items = fresh;
     }
 
-    let inserted = 0;
-    for (let i = 0; i < items.length; i += 500) {
+    let inserted = written ?? 0;
+    for (let i = 0; written === null && i < items.length; i += 500) {
       const chunk: TablesInsert<"price_items">[] = items.slice(i, i + 500).map((item) => ({ ...item, company_id: companyId }));
       const { error } = await db.from("price_items").insert(chunk);
       if (error) return { error: `Import interrompu : ${inserted} lignes importées sur ${items.length}.` };
