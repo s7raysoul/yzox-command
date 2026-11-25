@@ -5,6 +5,7 @@ import { supprimerDuStockage } from "@/lib/stockage";
 import { PRICE_BUCKET, checkPriceItem, importPriceFile } from "@/estimates/library";
 import { formatPercent, formatQuantity, parsePercent } from "@/estimates/numbers";
 import { requireUser } from "@/lib/auth";
+import { refusHorsEquipe } from "@/lib/equipe";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { UUID_RE } from "@/lib/validation";
 
@@ -60,7 +61,10 @@ export async function deletePriceItem(itemId: string): Promise<{ error?: string;
  * (prix/<entreprise>/<uuid>/<nom du fichier>) : le fichier ne transite jamais par cette action.
  */
 export async function importPriceItems(companyId: string, path: string, replace: boolean): Promise<{ error?: string; message?: string }> {
-  const { supabase } = await requireUser();
+  const { supabase, user } = await requireUser();
+  // Avant toute écriture par la clé de service (la suppression du fichier déposé) : un compte hors de l'équipe s'arrête ici.
+  const refus = await refusHorsEquipe(supabase, user.id);
+  if (refus) return { error: refus };
   const [root, folder, unique, name, ...rest] = String(path ?? "").split("/");
   const validPath =
     UUID_RE.test(companyId) &&
