@@ -6,15 +6,16 @@
 //
 // Ce qui est lu : la bibliothèque de prix d'une entreprise de la BASE LOCALE (lecture seule, jamais écrite). Ce qui est écrit :
 // seulement le REGISTRE (un fichier hors du dépôt : appels faits, jetons, coût cumulé). Aucun devis, aucune tâche, rien en
-// ligne. Premier lot : 8 appels, 0,63 $. Finitions (les choix d'une question, la question d'une demande dite à l'oral) : au
-// plus 3 appels et 0,40 $ de plus. Avant chaque appel, son pire coût (jetons d'entrée comptés gratuitement, tous au prix de
-// l'écriture du cache, plus le plafond de sortie entier) doit tenir dans ce qui reste : sinon rien ne part.
+// ligne. Premier lot : 8 appels, 0,63 $. Finitions (les choix d'une question, la question d'une demande dite à l'oral) : 3
+// appels, 0,23 $. Entrées (scénarios 8 et 9) : au plus 2 appels et 0,35 $ de plus. Avant chaque appel, son pire coût (jetons
+// d'entrée comptés gratuitement, tous au prix de l'écriture du cache, plus le plafond de sortie entier) doit tenir dans ce qui
+// reste : le plafond de sortie baisse pour cela (jamais sous 2 000 jetons), sinon rien ne part.
 
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { createClient } from "@supabase/supabase-js";
 import { loadPriceItems, type PriceItem } from "@/estimates/library";
 import type { Database } from "@/lib/database.types";
-import { articlesDeLaConsigne, calculerLaProposition, lireLaReponse, type Portee } from "@/quotes/consigne";
+import { articlesDeLaConsigne, calculerLaProposition, lireLaReponse, motsDuPatron, type Intention, type Portee } from "@/quotes/consigne";
 import { demanderALIA } from "@/quotes/consigne-ia";
 import { quoteLineTotal, type QuotePosition } from "@/quotes/positions";
 import { QUOTE_MODEL } from "@/quotes/read";
@@ -24,13 +25,18 @@ const REGISTRE = process.env.REGISTRE ?? "";
 if (process.env.ESSAI_REEL !== "1" || !REGISTRE) throw new Error("Essai payant : ESSAI_REEL=1 et REGISTRE=<fichier> obligatoires.");
 if (!/^http:\/\/(127\.0\.0\.1|localhost):/.test(URL)) throw new Error("Base locale seulement.");
 
-/** 8 appels au premier lot, 3 de plus pour les finitions. */
-const MAX_APPELS = 11;
+/** 8 appels au premier lot, 3 de plus pour les finitions, 2 de plus pour les entrées (scénarios 8 et 9, 25.11.2026). */
+const MAX_APPELS = 13;
 
-/** Ce que le registre a dépensé au premier lot, plus les 0,40 $ accordés aux finitions : jamais dépassé. */
-const PLAFOND_USD = 0.6302034 + 0.4;
+/**
+ * Ce que le registre avait dépensé après les finitions (11 appels), plus les 0,35 $ accordés à la vérification des entrées :
+ * jamais dépassé (1,207 $ en tout, sous les 2 $ de l'accord).
+ */
+const PLAFOND_USD = 0.857192 + 0.35;
 /** Plafond de jetons écrits par un essai (réflexion comprise) : borne d'avance le coût d'un appel. */
 const SORTIE_MAX = 5_000;
+/** Sous ce plafond de sortie, l'appel ne part pas : la réponse serait coupée (max_tokens) et l'argent perdu. */
+const SORTIE_MIN = 2_000;
 /** Prix d'Opus 5.5 en $ par million de jetons : entrée, sortie, cache écrit (5 min, ×1,25), cache lu (0,20 $). */
 const PRIX = { entree: 4, sortie: 20, cacheEcrit: 5, cacheLu: 0.2 };
 
@@ -109,7 +115,12 @@ function poste(articles: PriceItem[], extrait: string, quantite: number, prefixe
   };
 }
 
-const SCENARIOS: Record<string, { titre: string; consigne: string; portee: Portee; cent?: boolean }> = {
+const SCENARIOS: Record<string, { titre: string; consigne: string; portee: Portee; intention?: Intention; cent?: boolean }> = {
+  // Le cas du patron (25.11.2026), transposé : ce qu'envoie maintenant « Ajouter avec l'IA » (tout le devis, intention « ajout »),
+  // avec une demande de MODIFICATION.
+  "8": { titre: "« Ajouter avec l'IA » : une demande de modification", consigne: "je veux tout en silicate et non en acrylique", portee: { sorte: "devis" }, intention: "ajout" },
+  // Un poste de peinture (poste 21 : peinture dispersion des murs), une demande qui vise tout le devis.
+  "9": { titre: "Un poste : demande trop large", consigne: "passe toutes les peintures du devis en silicate", portee: { sorte: "poste", rang: 20 } },
   "1": { titre: "Tout le devis : changement de matière", consigne: "Je ne veux pas de peinture acrylique ni de dispersion sur la façade et sur les murs : je veux de la peinture minérale au silicate partout où c'est possible.", portee: { sorte: "devis" } },
   "2": { titre: "Un poste : changement de dimension, postes liés", consigne: "Celui-là, je le veux en EI 60, avec des plaques de 15.", portee: { sorte: "poste", rang: 6 } },
   "3": { titre: "Ajout de postes manquants", consigne: "Il manque la couche d'impression sous la peinture des plafonds, le nettoyage haute pression de la façade avant les travaux, et le traitement des fissures dans le crépi.", portee: { sorte: "ajout" } },
@@ -138,19 +149,24 @@ async function main() {
   // Le compte des jetons d'entrée (count_tokens, gratuit) : le pire coût de l'appel, à comparer à ce qui reste.
   const { default: Anthropic } = await import("@anthropic-ai/sdk");
   const { requeteDeLaConsigne } = await import("@/quotes/consigne-ia");
-  const n = await new Anthropic().messages.countTokens(requeteDeLaConsigne({ entreprise, positions, articles, consigne: s.consigne, portee: s.portee }));
-  const pire = (n.input_tokens * PRIX.cacheEcrit + SORTIE_MAX * PRIX.sortie) / 1_000_000;
+  const n = await new Anthropic().messages.countTokens(requeteDeLaConsigne({ entreprise, positions, articles, consigne: s.consigne, portee: s.portee, intention: s.intention ?? null }));
+  // Le plafond de sortie de cet appel : 5 000 jetons, ou moins pour que le pire coût tienne dans ce qui reste (jamais sous
+  // SORTIE_MIN : l'appel ne part pas).
+  const reste = PLAFOND_USD - registre.total;
+  const entreeAuPire = (n.input_tokens * PRIX.cacheEcrit) / 1_000_000;
+  const sortie = Math.min(SORTIE_MAX, Math.floor(((reste - entreeAuPire) * 1_000_000) / PRIX.sortie));
+  const pire = entreeAuPire + (Math.max(sortie, 0) * PRIX.sortie) / 1_000_000;
   // « --sec » : le devis composé et son compte de jetons, sans aucun appel payant.
   if (process.argv.includes("--sec")) {
-    console.log(`${positions.length} postes, ${articles.length} articles, ${n.input_tokens} jetons en entrée ; pire coût ${pire.toFixed(3)} $ ; reste ${(PLAFOND_USD - registre.total).toFixed(3)} $ (aucun appel payant).`);
+    console.log(`${positions.length} postes, ${articles.length} articles, ${n.input_tokens} jetons en entrée ; plafond de sortie ${sortie} ; pire coût ${pire.toFixed(3)} $ ; reste ${reste.toFixed(3)} $ (aucun appel payant).`);
     return;
   }
-  if (registre.total + pire > PLAFOND_USD) throw new Error(`Refusé : pire coût ${pire.toFixed(3)} $, il reste ${(PLAFOND_USD - registre.total).toFixed(3)} $.`);
+  if (sortie < SORTIE_MIN || registre.total + pire > PLAFOND_USD) throw new Error(`Refusé : plafond de sortie ${sortie} jetons, pire coût ${pire.toFixed(3)} $, il reste ${reste.toFixed(3)} $.`);
 
   const debut = Date.now();
   let reponse;
   try {
-    reponse = await demanderALIA({ entreprise, positions, articles, consigne: s.consigne, portee: s.portee, deadline: Date.now() + 10 * 60_000, maxTokens: SORTIE_MAX });
+    reponse = await demanderALIA({ entreprise, positions, articles, consigne: s.consigne, portee: s.portee, intention: s.intention ?? null, deadline: Date.now() + 10 * 60_000, maxTokens: sortie });
   } catch (e) {
     // Un appel échoué peut avoir coûté : il compte comme un appel (son coût n'est pas connu ici), jamais relancé.
     registre.appels.push({ scenario: numero, cout: 0, quand: new Date().toISOString() });
@@ -165,6 +181,21 @@ async function main() {
   writeFileSync(REGISTRE, JSON.stringify(registre, null, 2));
 
   const lue = lireLaReponse(reponse.brut, positions, articles, s.portee);
+  // Ce que le filet des mots (motsDuPatron) a changé ou retiré dans les textes de l'IA : avant / après.
+  const b = (reponse.brut ?? {}) as { resume?: unknown; question?: unknown; choix?: unknown; non_fait?: unknown; changements?: { raison?: unknown }[]; depasse_la_portee?: unknown };
+  const textes: [string, unknown, boolean?][] = [
+    ["resume", b.resume],
+    ["question", b.question, true],
+    ...(Array.isArray(b.choix) ? b.choix.map((t, i): [string, unknown] => [`choix ${i + 1}`, t]) : []),
+    ...(Array.isArray(b.non_fait) ? b.non_fait.map((t, i): [string, unknown] => [`non_fait ${i + 1}`, t]) : []),
+    ...(Array.isArray(b.changements) ? b.changements.map((c, i): [string, unknown] => [`raison ${i + 1}`, c?.raison]) : []),
+  ];
+  const filet = textes
+    .filter((x): x is [string, string, boolean?] => typeof x[1] === "string" && x[1] !== "")
+    .map(([champ, avant, garder]) => ({ champ, avant, apres: motsDuPatron(avant.replace(/\s+/g, " ").trim(), { garderSiVide: garder === true }) }))
+    .filter((x) => x.avant.replace(/\s+/g, " ").trim() !== x.apres);
+  // Les mots qui ne devraient jamais être lus par le patron, cherchés dans les textes bruts de l'IA.
+  const motsInterdits = textes.flatMap(([champ, t]) => (typeof t === "string" && /consigne|port[ée]e|\bP\d+\b|\bCFC\b/i.test(t) ? [{ champ, texte: t }] : []));
   const issue = "error" in lue ? null : calculerLaProposition({ positions, version: 1, empreinte: "essai", consigne: s.consigne, portee: s.portee }, lue);
   console.log(JSON.stringify(
     {
@@ -181,7 +212,13 @@ async function main() {
       appels: registre.appels.length,
       brut: reponse.brut,
       pire_cout_usd: Number(pire.toFixed(4)),
-      controle: "error" in lue ? lue : { nonFait: lue.nonFait, question: lue.question, choix: lue.choix, changements: lue.changements.length },
+      plafond_sortie: sortie,
+      intention: s.intention ?? null,
+      depasse_la_portee_brut: b.depasse_la_portee,
+      depasseLaPortee: "error" in lue ? null : lue.depasseLaPortee,
+      filet,
+      motsInterdits,
+      controle: "error" in lue ? lue : { resume: lue.resume, nonFait: lue.nonFait, question: lue.question, choix: lue.choix, changements: lue.changements.length },
       proposition:
         issue?.etat === "prete"
           ? {

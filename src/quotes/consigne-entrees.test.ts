@@ -123,6 +123,8 @@ test("la consigne système : parler au patron à la deuxième personne, sans les
   assert.match(REGLES_CONSIGNE, /« Changer la demande »/);
   assert.match(REGLES_CONSIGNE, /« Le faire sur tout le devis »/);
   assert.match(REGLES_CONSIGNE, /depasse_la_portee à true/);
+  // Essai réel du 25.11.2026 : « je veux tout en silicate et non en acrylique » avait donné une question au lieu des changements.
+  assert.match(REGLES_CONSIGNE, /« tout », « partout », « toutes les… » ne sont pas ambigus/);
   assert.match(REGLES_CONSIGNE, /ce n'est qu'une indication\. Fais toujours ce que sa demande dit, ajouts comme modifications\./);
   // Plus de « consigne » pour parler de la demande du patron (le seul reste : la valeur « consigne » du champ quantite_vient_de).
   assert.deepEqual(REGLES_CONSIGNE.match(/consigne/g)?.length, (REGLES_CONSIGNE.match(/« consigne »/g)?.length ?? 0));
