@@ -222,7 +222,7 @@ Aucune table, aucune donnée, aucune ligne de `price_items`, aucune note touché
 
 **Le code** :
 - **L'icône** (`src/today/pastille.ts`, `nombres-du-matin.ts`, `request.ts`) : hors de l'écran Aujourd'hui, un seul appel `pastille(todayZurich(), true)` au lieu de deux ou trois lectures ; sur Aujourd'hui, les décomptes de la lecture `accueil` et `pastille(…, false)` seulement si les nombres ne sont pas gardés depuis moins d'une minute. Toujours « en dernier » dans la file, toujours hors du chemin de l'écran. Même nombre qu'avant : 72 comparaisons sur la base locale, 0 écart. Mesuré en production en lecture seule (requête équivalente) : 0,35 s à froid et 0,15 s à chaud, contre environ 1,5 s et 0,8 s ;
-- **Tâches de fond** (`src/jobs/run.ts`) : toute tâche se prend par une écriture conditionnelle ; une seconde exécution s'arrête sans rien faire. Une prise en erreur lance quand même le lot du matin ; toute autre tâche se marque en échec avec « La tâche n'a pas pu démarrer… » ;
+- **Tâches de fond** (`src/jobs/run.ts`) : toute tâche se prend par une écriture conditionnelle ; une seconde exécution s'arrête sans rien faire. Une prise en erreur lance quand même le lot du matin et les collectes d'un lot (leur source, l'alerte et le contrôle des notes en dépendent) ; toute autre tâche se marque en échec avec « La tâche n'a pas pu démarrer… » ;
 - **Tâches planifiées** (`src/jobs/tache-du-jour.ts`) : récapitulatif, architectes et relances ont, comme le lot de la collecte, un identifiant tiré du jour à Zurich : un second déclenchement de l'hébergeur ne crée rien (plus de récapitulatif en double) ; les lancements depuis l'application gardent un identifiant au hasard ;
 - **Garde-fou « [Essai] »** : les trois lectures d'un devis avant envoi lisent toutes les colonnes que le garde-fou regarde (un devis d'essai marqué seulement dans sa description passait) ;
 - **Collecte à la demande** : elle ne trie pas une source dont une autre collecte vivante s'occupe déjà (`triSaute`) ; celle du matin trie toujours ;
@@ -249,7 +249,8 @@ Puis le code : 1. `main` reçoit `vitesse-icone` ; 2. `pnpm build` et l'essai lo
 - la règle de `pastille` recopie deux règles du rail (avis depuis minuit ; appel d'offres qui finit dans 7 jours) : tout changement du rail repasse `supabase/tests/pastille.sql` ;
 - deux cas rares de double tri restent entre une collecte à la demande et celle du matin (une collecte du matin qui démarre pendant un tri à la demande ; une collecte qui cède alors que l'autre a déjà fini) : les fermer demande une réservation des avis en base ;
 - « Chercher les architectes » lancé à la main pendant la tâche du matin peut encore payer deux fois les mêmes recherches ;
-- une collecte dont la prise échoue n'envoie pas l'alerte du lot : le filet de 06:15 la rattrape ;
+- une lecture de plans ou un dossier dont la tâche n'a pas pu démarrer reste affiché « en lecture » jusqu'à son propre délai (le devis) ou jusqu'au ménage du lendemain matin (le dossier) ;
+- « ajouter ce prix à la bibliothèque » depuis un devis dont un envoi attend sa confirmation est refusé, avec la phrase de l'envoi en attente ;
 - le serveur d'e-mails n'est contrôlé qu'à l'enregistrement de ses réglages ;
 - un import de 5 000 lignes en une requête n'a pas été mesuré en production (coupure à 8 s) ;
 - un dossier bloqué dans la journée reste « en lecture » jusqu'au ménage du lendemain matin.

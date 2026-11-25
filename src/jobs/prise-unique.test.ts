@@ -129,8 +129,12 @@ test("prise en échec mais écriture passée : rien n'est lancé, la tâche n'es
   assert.deepEqual([c.tables.jobs[0].status, c.tables.jobs[0].error], ["error", TACHE_NON_DEMARREE]);
 });
 
-test("seul le lot du matin part malgré le doute ; toute tâche qui paie l'IA ou envoie un e-mail, non", () => {
+test("le lot du matin et ses collectes partent malgré le doute ; toute autre tâche qui paie l'IA ou envoie un e-mail, non", () => {
   assert.equal(partMalgreLeDoute("daily"), true);
+  // La collecte d'un lot part aussi dans le doute : sa source serait sinon perdue ce jour-là, avec l'alerte et le contrôle des notes.
+  assert.equal(partMalgreLeDoute("collect", { daily: "lot", sources: ["vd_camac"] }), true);
+  assert.equal(partMalgreLeDoute("collect", { sources: ["vd_camac"] }), false, "collecte sans lot");
+  assert.equal(partMalgreLeDoute("collect"), false);
   for (const t of ["collect", "dossier", "draft", "drafts", "followups", "architects", "digest", "estimate", "quote", "contact"]) {
     assert.equal(partMalgreLeDoute(t), false, t);
   }

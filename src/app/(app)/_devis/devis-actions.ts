@@ -188,7 +188,8 @@ export async function savePriceToLibrary(
   if (error || !saved?.length) {
     // Poste non rattaché : l'article est retiré, pour ne pas le créer en double au prochain essai.
     await supabase.from("price_items").delete().eq("id", added.id);
-    return { error: error ? "Enregistrement impossible. Réessayez." : "Le devis a été modifié entre-temps par un autre membre de l'équipe : rechargez la page." };
+    // Un refus de la base dit sa raison (un envoi de ce devis attend sa confirmation : son contenu est figé).
+    return { error: error ? (refusDeLaBase(error) ?? "Enregistrement impossible. Réessayez.") : "Le devis a été modifié entre-temps par un autre membre de l'équipe : rechargez la page." };
   }
   for (const path of paths) revalidatePath(path);
   // La version et l'empreinte des postes après le rattachement : l'écran les garde pour son prochain enregistrement.

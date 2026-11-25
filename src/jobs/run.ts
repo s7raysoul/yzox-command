@@ -355,12 +355,17 @@ async function prendreLaTache(supabase: ReturnType<typeof createAdminClient>, jo
 }
 
 /**
- * Une prise en échec laisse-t-elle partir la tâche ? Seulement le lot du matin (« daily ») : il ne paie rien lui-même, ses
- * collectes se prennent chacune à leur tour ; mieux vaut un matin collecté qu'un lot resté en file sans que personne le sache.
+ * Une prise en échec laisse-t-elle partir la tâche ? Le lot du matin (« daily ») : il ne paie rien lui-même, ses collectes
+ * se prennent chacune à leur tour ; mieux vaut un matin collecté qu'un lot resté en file sans que personne le sache. Et la
+ * collecte d'un lot (« collect » avec `daily`) : c'est elle qui lit sa source, puis lance l'alerte et le contrôle des notes
+ * du lot quand elle finit la dernière ; arrêtée là, sa source ne serait pas lue ce jour-là et, pour une collecte lancée à la
+ * main, personne ne rattraperait l'alerte. Si une autre exécution l'avait prise malgré tout, son tri céderait déjà à l'autre
+ * (une source dont une collecte vivante s'occupe n'est pas triée deux fois) et l'alerte ne part qu'une fois (`alerted_at`).
  * Toutes les autres tâches paient l'IA ou envoient un e-mail (récapitulatif) : dans le doute, elles ne font rien.
  */
-export function partMalgreLeDoute(type: string): boolean {
-  return type === "daily";
+export function partMalgreLeDoute(type: string, payload?: unknown): boolean {
+  if (type === "daily") return true;
+  return type === "collect" && Boolean(payload && typeof payload === "object" && (payload as { daily?: unknown }).daily);
 }
 
 /**
@@ -407,9 +412,10 @@ async function executerLaTache(jobId: string, deps: DependancesDeLaTache) {
   // (rien n'est payé ni envoyé deux fois).
   const prise = await prendreLaTache(supabase, jobId, job.type);
   if (prise.etat === "refusee") return;
-  if (prise.etat === "erreur" && !partMalgreLeDoute(job.type)) {
+  if (prise.etat === "erreur" && !partMalgreLeDoute(job.type, job.payload)) {
     // Dans le doute (l'écriture de la prise a échoué : on ne sait pas si elle est passée), une tâche qui paie l'IA ou envoie
-    // un e-mail ne fait rien : elle est marquée en échec, ce que l'écran montre, et se relance d'un geste.
+    // un e-mail ne fait rien : la tâche est marquée en échec et se relance d'un geste. Ce qu'elle devait traiter (un devis
+    // en lecture de plans, un dossier) n'est pas marqué ici : son écran le tient pour interrompu passé son propre délai.
     await marquerNonDemarree(supabase, jobId, prise.startedAt);
     return;
   }
