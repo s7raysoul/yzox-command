@@ -201,7 +201,7 @@ Ce qui change pour l'équipe dès le déploiement :
 
 **Défaire** : Netlify, **Deploys**, le dernier déploiement de la v3.5 (07.11.2026), **Publish deploy**. Rien à défaire dans la base. Le numéro de build de `/login` redevient celui noté à l'étape 1. Attention : après ce retour en arrière, `main` contient toujours le correctif, et la prochaine publication de `main` le remettrait en ligne ; si le correctif lui-même est en cause, il faut d'abord le corriger ou l'annuler dans `main` (et vérifier dans Netlify que la publication automatique n'est pas restée bloquée sur l'ancien déploiement).
 
-### Mise à jour v4.1 « modifier un devis avec l'IA » (prête le 26.11.2026, attend le « mets en ligne »)
+### Mise à jour v4.1 « modifier un devis avec l'IA » (prête le 25.11.2026, attend le « mets en ligne »)
 
 **Pourquoi.** Demande du patron (25.11.2026) : après la lecture des plans, pouvoir dire ou écrire à l'IA ce qu'il faut changer (« pas de chéneaux ni de descentes en inox, je les veux en zinc ») et qu'elle adapte tout le devis ; pouvoir aussi le faire poste par poste, lui faire ajouter des postes qui manquent, et rajouter des plans oubliés. Jusqu'ici le devis se corrigeait poste par poste : 100 à 150 gestes pour changer une matière sur dix postes (relevé de l'ergonome).
 
