@@ -1,7 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { zurichToUtc } from "@/agenda/time";
-import type { Database } from "@/lib/database.types";
+import type { Database, Json } from "@/lib/database.types";
 import { todayZurich } from "@/lib/format";
+import { erreurDeLecture } from "@/lib/supabase/base-occupee";
 import { chosesHorsTri } from "./rules";
 import type { ComptesDuJour } from "./types";
 
@@ -254,31 +255,99 @@ export async function lireNombresDeLaPastille(client: Client, maintenant = new D
   return { nouveauxForts: n.nouveauxDuMatinForts, finProcheForts: n.finProcheADecider, finProcheFortsDuJour: communs };
 }
 
-/** Durée du cache de la pastille : la pastille se relit au plus une fois par minute (par serveur). */
+/**
+ * La pastille en une lecture (fonction SQL pastille, migration 20261125100000) : le jour, les trois nombres des avis (les mêmes
+ * que lireNombresDeLaPastille) et, demandés, les décomptes de toutes les entreprises (la réponse de day_counts(jour, nul), ce
+ * que la pastille lisait de getDayCounts : counts.toutes ?? counts) ; dayCounts null : pas demandés.
+ */
+export type PastilleLue = { jour: string; nombres: NombresDeLaPastille; dayCounts: Json | null };
+
+/** Un compte de la réponse : un entier positif ou nul ; absent ou illisible, lève (jamais un zéro inventé). */
+function compteDeLaPastille(v: unknown, quoi: string): number {
+  if (typeof v !== "number" || !Number.isInteger(v) || v < 0) throw new Error(`Lecture de la pastille impossible : ${quoi} absent ou illisible dans la réponse.`);
+  return v;
+}
+
+/** La réponse de la fonction pastille, lue champ par champ. Un champ absent ou illisible lève. */
+export function pastilleDeLaReponse(data: unknown, { jour, decomptes }: { jour: string; decomptes: boolean }): PastilleLue {
+  const p = data && typeof data === "object" && !Array.isArray(data) ? (data as Record<string, unknown>) : null;
+  if (!p) throw new Error("Lecture de la pastille impossible : réponse vide.");
+  if (p.jour !== jour) throw new Error(`Lecture de la pastille impossible : jour ${String(p.jour).slice(0, 12)} au lieu de ${jour}.`);
+  const nombres = {
+    nouveauxForts: compteDeLaPastille(p.nouveaux_forts, "nouveaux_forts"),
+    finProcheForts: compteDeLaPastille(p.fin_proche_forts, "fin_proche_forts"),
+    finProcheFortsDuJour: compteDeLaPastille(p.fin_proche_forts_du_jour, "fin_proche_forts_du_jour"),
+  };
+  if (decomptes && (p.day_counts === null || typeof p.day_counts !== "object" || Array.isArray(p.day_counts))) {
+    throw new Error("Lecture de la pastille impossible : décomptes absents de la réponse.");
+  }
+  return { jour, nombres, dayCounts: decomptes ? (p.day_counts as Json) : null };
+}
+
+/**
+ * La pastille en une lecture, pour ce jour de Zurich (todayZurich : le jour exact de la requête, même autour de minuit), avec
+ * ou sans les décomptes. Une erreur lève avec le code de la base (PGRST202, 42883 : fonction absente, voir pastilleAbsente ;
+ * YZ503 : base occupée).
+ */
+export async function lirePastille(client: Client, { jour, decomptes }: { jour: string; decomptes: boolean }): Promise<PastilleLue> {
+  const { data, error } = await client.rpc("pastille", { p_jour: jour, p_decomptes: decomptes });
+  if (error) throw erreurDeLecture("Lecture de la pastille impossible", error);
+  return pastilleDeLaReponse(data, { jour, decomptes });
+}
+
+/**
+ * L'erreur dit-elle que la base ne connaît pas la fonction pastille ? PGRST202 (PostgREST : pas encore en base, ou sa liste de
+ * fonctions pas encore relue) ; 42883 (Postgres : PostgREST la croit encore là, le court instant après le script pour défaire).
+ */
+export function pastilleAbsente(erreur: unknown): boolean {
+  const code = erreur && typeof erreur === "object" ? (erreur as { code?: unknown }).code : null;
+  return code === "PGRST202" || code === "42883";
+}
+
+/** Durée du cache de la pastille : les nombres des avis se relisent au plus une fois par minute (par serveur). */
 export const PASTILLE_CACHE_MS = 60_000;
 
 let pastilleEnCache: { jour: string; expire: number; valeur: Promise<NombresDeLaPastille> } | null = null;
 
 /**
- * Les nombres de la pastille, gardés une minute (la mise en page les demande à chaque page : la lecture complète prend environ
- * 0,2 seconde en local). Le cache ne contient que des nombres communs à toute l'équipe : trois comptes (nouveaux avis notés 4
- * ou 5 depuis minuit, appels d'offres notés 4 ou 5 qui finissent dans 7 jours, leur recoupement), pour toutes les entreprises,
- * sans aucun nom, titre ni identifiant ; rien qui dépende de la personne connectée. Il ne se remplit qu'avec une lecture faite
- * par un membre de l'équipe (membre : un profil, comme is_team_member() dans la base) : la lecture d'un compte connecté qui
- * n'en est pas un (RLS : il ne voit rien) n'est ni gardée ni servie depuis le cache. Il change avec le jour à Zurich, et une
- * lecture manquée n'est pas gardée (la suivante réessaie).
+ * Les nombres des avis gardés pour ce jour, s'ils ont moins d'une minute ; null sinon, ou pour un compte qui n'est pas de
+ * l'équipe (jamais servi depuis le cache).
  */
-export function lireNombresDeLaPastilleEnCache(client: Client, { membre, maintenant = new Date() }: { membre: boolean; maintenant?: Date }): Promise<NombresDeLaPastille> {
-  if (!membre) return lireNombresDeLaPastille(client, maintenant);
-  const jour = todayZurich(maintenant);
-  const t = maintenant.getTime();
-  if (pastilleEnCache && pastilleEnCache.jour === jour && pastilleEnCache.expire > t) return pastilleEnCache.valeur;
-  const valeur = lireNombresDeLaPastille(client, maintenant);
-  const entree = { jour, expire: t + PASTILLE_CACHE_MS, valeur };
+export function nombresDeLaPastilleGardes({ membre, maintenant = new Date() }: { membre: boolean; maintenant?: Date }): Promise<NombresDeLaPastille> | null {
+  if (!membre || !pastilleEnCache) return null;
+  return pastilleEnCache.jour === todayZurich(maintenant) && pastilleEnCache.expire > maintenant.getTime() ? pastilleEnCache.valeur : null;
+}
+
+/**
+ * Garde une lecture des nombres des avis (en cours ou faite) pour une minute : seulement celle d'un membre de l'équipe ; une
+ * lecture manquée est retirée dès qu'elle échoue (la suivante réessaie).
+ */
+export function garderNombresDeLaPastille(valeur: Promise<NombresDeLaPastille>, { membre, maintenant = new Date() }: { membre: boolean; maintenant?: Date }) {
+  if (!membre) return;
+  const entree = { jour: todayZurich(maintenant), expire: maintenant.getTime() + PASTILLE_CACHE_MS, valeur };
   pastilleEnCache = entree;
   valeur.catch(() => {
     if (pastilleEnCache === entree) pastilleEnCache = null;
   });
+}
+
+/**
+ * Les nombres de la pastille, gardés une minute (la mise en page les demande à chaque page). Le cache ne contient que des
+ * nombres communs à toute l'équipe : trois comptes (nouveaux avis notés 4 ou 5 depuis minuit, appels d'offres notés 4 ou 5 qui
+ * finissent dans 7 jours, leur recoupement), pour toutes les entreprises, sans aucun nom, titre ni identifiant ; rien qui
+ * dépende de la personne connectée. Il ne se remplit qu'avec une lecture faite par un membre de l'équipe (membre : un profil,
+ * comme is_team_member() dans la base) : la lecture d'un compte connecté qui n'en est pas un (RLS : il ne voit rien) n'est ni
+ * gardée ni servie depuis le cache. Il change avec le jour à Zurich, et une lecture manquée n'est pas gardée (la suivante
+ * réessaie). lire : la lecture à faire s'ils manquent (par défaut, les lectures d'avant la fonction pastille).
+ */
+export function lireNombresDeLaPastilleEnCache(
+  client: Client,
+  { membre, maintenant = new Date(), lire = () => lireNombresDeLaPastille(client, maintenant) }: { membre: boolean; maintenant?: Date; lire?: () => Promise<NombresDeLaPastille> },
+): Promise<NombresDeLaPastille> {
+  const gardes = nombresDeLaPastilleGardes({ membre, maintenant });
+  if (gardes) return gardes;
+  const valeur = lire();
+  garderNombresDeLaPastille(valeur, { membre, maintenant });
   return valeur;
 }
 

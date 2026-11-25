@@ -231,8 +231,13 @@ test("v3.5 n° 5 : l'icône de l'application compte toutes les entreprises", { s
   const badges = layout.match(/<AppBadge\b[^>]*\/>/g) ?? [];
   assert.ok(badges.every((b) => /count=\{(count|null)\}/.test(b)), `${badges.join(" ")} : seulement la pastille lue, ou null`);
   assert.ok(layout.includes("await getPastille()") || layout.includes("getPastille().catch"), "layout.tsx lit la pastille par getPastille");
-  assert.ok(request.includes("pastilleDuJour(counts.toutes ?? counts, nombres)"), "getPastille : les décomptes de toutes");
-  assert.ok(request.includes("lireNombresDeLaPastilleEnCache(supabase, { membre })"), "getPastille : les nombres de la pastille (toutes les entreprises)");
+  assert.ok(request.includes("enDernier(() => calculerPastille("), "getPastille : calculerPastille, en dernier dans la file");
+  // calculerPastille (20261125100000) : les décomptes de toutes, et les nombres de la pastille de toutes les entreprises,
+  // depuis la fonction pastille (day_counts(jour, nul)) ou, en repli, les lectures d'avant.
+  const pastille = read("src/today/pastille.ts");
+  assert.ok(pastille.includes("pastilleDuJour(dayCountsDe(l.dayCounts, null), l.nombres)"), "calculerPastille : les décomptes de toutes (pastille)");
+  assert.equal(pastille.split("pastilleDuJour(counts.toutes ?? counts, nombres)").length - 1, 2, "calculerPastille : les décomptes de toutes (accueil, repli)");
+  assert.ok(pastille.includes("lireNombresDeLaPastilleEnCache(client, { membre, maintenant })"), "calculerPastille : le repli lit les nombres d'avant (toutes les entreprises)");
   const alerte = read("src/push/send.ts");
   assert.ok(alerte.includes("lireNombresDeLaPastille(admin)") && alerte.includes("pastilleDuJour(p.counts, pastille)"), "l'alerte : la même pastille");
 });

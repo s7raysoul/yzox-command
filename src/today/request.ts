@@ -5,7 +5,7 @@ import { getChoix, getEntrepriseAppareil } from "@/companies/choix-serveur";
 import { ENTETE_ADRESSE } from "@/lib/apres-connexion";
 import { getProfile, requireUser } from "@/lib/auth";
 import { aSonTour, enDernier } from "@/lib/supabase/file-lectures";
-import { lireNombresDeLaPastilleEnCache, pastilleDuJour } from "./nombres-du-matin";
+import { calculerPastille } from "./pastille";
 import { computeDayCounts, computeRappels, dayCountsDe, readPlanCompanies } from "./plan";
 import type { DayCounts } from "./types";
 
@@ -53,18 +53,17 @@ export const getDayCounts = cache(async (): Promise<DayCounts> => {
 });
 
 /**
- * La pastille de l'icône : toutes les entreprises, depuis minuit à Zurich, comme l'alerte (pastilleDuJour). Les nombres des
- * avis sont gardés une minute (lireNombresDeLaPastilleEnCache) ; les décomptes du jour sont ceux de la page.
+ * La pastille de l'icône : toutes les entreprises, depuis minuit à Zurich, comme l'alerte (pastilleDuJour), en une lecture
+ * lourde (calculerPastille, src/today/pastille.ts). Sur l'écran Aujourd'hui, les décomptes sont ceux de la lecture de l'accueil
+ * et les nombres des avis sont gardés une minute ; ailleurs, la fonction pastille rend tout.
  */
 export const getPastille = cache(async () => {
-  const { supabase, user } = await requireUser();
+  const [{ supabase, user }, accueil] = await Promise.all([requireUser(), surLAccueil()]);
   // Le cache n'est rempli et servi que pour un membre de l'équipe (un profil, comme is_team_member() dans la base).
   const membre = Boolean(await getProfile(supabase, user.id));
   // En dernier dans la file des lectures lourdes : la pastille n'est sur aucun écran, elle ne passe devant aucune lecture de la
-  // page. Les décomptes d'abord : s'ils manquent (l'accueil a échoué), les nombres des avis ne sont pas lus non plus.
-  const counts = await enDernier(() => getDayCounts());
-  const nombres = await enDernier(() => lireNombresDeLaPastilleEnCache(supabase, { membre }));
-  return pastilleDuJour(counts.toutes ?? counts, nombres);
+  // page (la lecture de l'accueil, partagée, reste une lecture de l'écran : aSonTour).
+  return enDernier(() => calculerPastille({ client: supabase, membre, surLAccueil: accueil, decomptes: () => getDayCounts() }));
 });
 
 /** Entreprises du plan du jour, lues une fois par requête. */
