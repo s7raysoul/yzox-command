@@ -79,7 +79,8 @@ function fausseBase(tables: Tables) {
         eq: (k: string, v: unknown) => (filtres.push((l) => valeur(l, k) === v), b),
         neq: (k: string, v: unknown) => (filtres.push((l) => valeur(l, k) !== v), b),
         in: (k: string, vs: unknown[]) => (filtres.push((l) => vs.includes(valeur(l, k))), b),
-        not: (k: string, _op: string, _v: unknown) => (filtres.push((l) => valeur(l, k) !== null), b),
+        // Seule forme servie : not(cle, "is", null).
+        not: (k: string) => (filtres.push((l) => valeur(l, k) !== null), b),
         order: (cle: string, o?: { ascending?: boolean }) => ((ordre ??= { cle, montant: o?.ascending !== false }), b),
         limit: (n: number) => ((limite = n), b),
         range: (a: number, z: number) => ((plage = [a, z]), b),
@@ -377,4 +378,71 @@ test("consigne sans effet, réponse qui triche, refus de l'IA : rien à applique
   assert.ok(!("error" in refus) && refus.etat === "echec" && refus.erreur.startsWith("L'IA a refusé"));
   assert.equal(m.devis().version, 3);
   assert.ok(m.base.ecritures.every((e) => e.table !== "quotes" && e.table !== "price_items"));
+});
+
+test("portée : un poste qui existe, gardée par la tâche et par la réponse à une question ; un changement hors portée n'est jamais écrit", async () => {
+  const m = monde();
+  assert.deepEqual(await demanderUneProposition(m.base.client, U, m.Q, { version: 3, consigne: "En zinc.", portee: { sorte: "poste", rang: 5 } }, m.lancer), {
+    error: "Poste introuvable : rechargez la page.",
+  });
+  const d = await demanderUneProposition(m.base.client, U, m.Q, { version: 3, consigne: "En zinc.", portee: { sorte: "poste", rang: 0 } }, m.lancer);
+  assert.ok("jobId" in d);
+  assert.deepEqual((m.tables.jobs[0].payload as { consigne: { portee: unknown } }).consigne.portee, { sorte: "poste", rang: 0 });
+  // L'IA change aussi le chéneau : hors de la portée, écarté ; seule la descente change.
+  await preparer(m);
+  const lu = await lireLaConsigneDuDevis(m.base.client, m.Q);
+  assert.ok(!("error" in lu) && lu.etat === "prete");
+  assert.equal(lu.proposition.changements.length, 1);
+  assert.ok(lu.proposition.nonFait.some((t) => t.startsWith("La consigne visait seulement le poste 1")));
+  await appliquerUneProposition(m.base.client, m.base.client, m.Q, { jobId: d.jobId });
+  assert.deepEqual(readPositions(m.devis().positions).map((p) => p.designation), ["Descente en zinc", "Chéneau en inox"]);
+
+  // La réponse à une question garde la portée de la consigne qui l'a posée.
+  const q = monde();
+  const dq = await demanderUneProposition(q.base.client, U, q.Q, { version: 3, consigne: "Ajoute ce qui manque.", portee: { sorte: "ajout" } }, q.lancer);
+  assert.ok("jobId" in dq);
+  await preparer(q, { resume: "", question: "Quoi donc ?", non_fait: [], changements: [] });
+  await demanderUneProposition(q.base.client, U, q.Q, { version: 3, consigne: "Les crochets.", suiteDe: dq.jobId }, q.lancer);
+  assert.deepEqual((q.tables.jobs[1].payload as { consigne: { portee: unknown } }).consigne.portee, { sorte: "ajout" });
+});
+
+test("« Appliquer » avec les changements gardés, la quantité et le prix donnés par le patron ; « Revenir en arrière » rend tout", async () => {
+  const m = monde();
+  const avant = structuredClone(m.devis().positions);
+  const d = await demanderUneProposition(m.base.client, U, m.Q, { version: 3, consigne: "Du zinc, et ajoute l'échafaudage." }, m.lancer);
+  assert.ok("jobId" in d);
+  await preparer(m, {
+    ...ZINC,
+    changements: [
+      ...ZINC.changements,
+      { action: "ajouter", poste: 2, designation: "Échafaudage de façade", quantite: 0, quantite_vient_de: "aucune", unite: "m2", cfc: "", article: "aucun", option: "inchange", raison: "Demandé." },
+    ],
+  });
+  const lu = await lireLaConsigneDuDevis(m.base.client, m.Q);
+  assert.ok(!("error" in lu) && lu.etat === "prete");
+  assert.equal(lu.proposition.quantitesADonner, 1);
+  // Sans la quantité de l'échafaudage : refusé, rien d'écrit.
+  assert.deepEqual(await appliquerUneProposition(m.base.client, m.base.client, m.Q, { jobId: d.jobId }), {
+    error: "Donnez la quantité de « Échafaudage de façade » avant d'appliquer, ou écartez ce poste.",
+  });
+  assert.deepEqual(await appliquerUneProposition(m.base.client, m.base.client, m.Q, { jobId: d.jobId, gardes: [0, 2], quantites: { "2": "beaucoup" } }), {
+    error: "Quantité invalide : indiquez un nombre, par exemple 12.5.",
+  });
+  assert.equal(m.devis().version, 3);
+  // La descente en zinc et l'échafaudage (120 m2 à 14,50 tapés), le chéneau écarté.
+  const r = await appliquerUneProposition(m.base.client, m.base.client, m.Q, { jobId: d.jobId, gardes: [0, 2], quantites: { "2": "120" }, prix: { "2": "14,50" } });
+  assert.deepEqual(r, { message: "Changements gardés appliqués au devis.", version: 4 });
+  assert.deepEqual(
+    readPositions(m.devis().positions).map((p) => [p.designation, p.quantity, p.unit_price]),
+    [
+      ["Descente en zinc", 10, 55],
+      ["Chéneau en inox", 5, null],
+      ["Échafaudage de façade", 120, 14.5],
+    ],
+  );
+  assert.equal(m.devis().total, 550 + 1740);
+  assert.deepEqual((m.tables.jobs[0].result as { selection: unknown }).selection, { gardes: [0, 2], quantites: { "2": 120 }, prix: { "2": 14.5 } });
+  assert.deepEqual(await defaireUneProposition(m.base.client, m.base.client, m.Q, { jobId: d.jobId }), { message: "Le devis est revenu comme avant la consigne.", version: 5 });
+  assert.deepEqual(m.devis().positions, readPositions(avant));
+  assert.ok(m.base.ecritures.every((e) => e.table !== "price_items"));
 });

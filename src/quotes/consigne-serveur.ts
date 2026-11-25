@@ -2,12 +2,26 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/lib/database.types";
 import { refusHorsEquipe } from "@/lib/equipe";
 import { UUID_RE } from "@/lib/validation";
-import { appliquerLesChangements, articlesDesChangements, lireLaConsigne, prixToujoursLesMemes, type Proposition, type SuiteDeConsigne } from "./consigne";
+import { parseSwissNumber } from "@/estimates/numbers";
+import {
+  appliquerLesChangements,
+  articlesDesChangements,
+  choisirLesChangements,
+  lireLaConsigne,
+  lireLaPortee,
+  postesApresLaSelection,
+  prixToujoursLesMemes,
+  type Changement,
+  type Portee,
+  type Proposition,
+  type Selection,
+  type SuiteDeConsigne,
+} from "./consigne";
 import { empreinteDeLaConsigne, LECTURE_EN_COURS, type ChargeConsigne, type ResultatConsigne } from "./consigne-tache";
 import { empreinteDesPostes } from "./empreinte";
 import { DEVIS_SIGNE, estSigne } from "./garde-envoi";
 import { readPositions, type QuotePosition } from "./positions";
-import { corrigerLesPostes, DEVIS_CHANGE, ENVOI_A_CONFIRMER } from "./postes";
+import { corrigerLesPostes, DEVIS_CHANGE, ENVOI_A_CONFIRMER, lirePrix } from "./postes";
 
 // Une consigne pour tout le devis, côté serveur (sans Next) : demander une proposition (une tâche de fond), la lire, l'appliquer,
 // l'annuler, et revenir en arrière après « Appliquer ». Les actions (src/app/(app)/_devis/consigne-actions.ts) n'y ajoutent que
@@ -125,7 +139,7 @@ export async function demanderUneProposition(
   supabase: Client,
   userId: string,
   quoteId: string,
-  input: { version: number; consigne: string; suiteDe?: string | null },
+  input: { version: number; consigne: string; suiteDe?: string | null; portee?: Portee | null },
   lancer: (charge: { quoteId: string; consigne: ChargeConsigne }) => Promise<string>,
   maintenant = Date.now(),
 ): Promise<{ error: string } | { jobId: string; message: string }> {
@@ -149,13 +163,17 @@ export async function demanderUneProposition(
   if (error) return { error };
   const avant = tache ? etatDeLaConsigne(tache, q, maintenant) : null;
   if (avant?.etat === "en_cours") return { error: CONSIGNE_EN_COURS };
+  let portee = lireLaPortee(input.portee, positions.length);
+  if ("error" in portee) return portee;
   let suite: SuiteDeConsigne | null = null;
   if (input.suiteDe) {
     if (!tache || tache.id !== input.suiteDe || avant?.etat !== "question") return { error: QUESTION_INTROUVABLE };
     suite = { consigne: avant.consigne, question: avant.question };
+    // La réponse à une question garde la portée de la consigne qui l'a posée.
+    portee = chargeDe(tache)?.portee ?? portee;
   }
   try {
-    const jobId = await lancer({ quoteId, consigne: { texte: lu.consigne, version: q.version, empreinte: empreinteDesPostes(positions), ...(suite ? { suite } : {}) } });
+    const jobId = await lancer({ quoteId, consigne: { texte: lu.consigne, version: q.version, empreinte: empreinteDesPostes(positions), portee, ...(suite ? { suite } : {}) } });
     return { jobId, message: "L'IA prépare sa proposition. Rien ne change dans le devis tant que vous ne l'appliquez pas." };
   } catch (e) {
     return { error: (e as Error).message || "La proposition n'a pas pu être lancée : réessayez." };
@@ -189,6 +207,43 @@ async function noter(admin: Client, jobId: string, attendu: ResultatConsigne["et
 }
 
 /**
+ * Ce que l'écran envoie à « Appliquer » : la proposition (`jobId`), les changements gardés (`gardes` : leurs numéros dans
+ * proposition.changements ; absent : tous), les quantités données (poste ajouté dont la quantité est à donner) et les prix
+ * donnés (poste « prix à donner »), tels que tapés (« 12,5 », « 45.50 ») et rangés par numéro de changement.
+ */
+export type ChoixAAppliquer = {
+  jobId: string;
+  confirmeCorrection?: boolean;
+  gardes?: number[];
+  quantites?: Record<string, string | number>;
+  prix?: Record<string, string | number>;
+};
+
+/** Les quantités et les prix tapés par le patron, lus comme les autres saisies du devis ; le refus en clair sinon. */
+export function lireLaSelection(input: Pick<ChoixAAppliquer, "gardes" | "quantites" | "prix">): Selection | { error: string } {
+  const selection: Selection = {};
+  if (input?.gardes !== undefined) {
+    if (!Array.isArray(input.gardes) || input.gardes.length > 400) return { error: "Cette proposition a changé : rechargez la page." };
+    selection.gardes = input.gardes;
+  }
+  const quantites: Record<string, number> = {};
+  for (const [cle, v] of Object.entries(input?.quantites ?? {}).slice(0, 400)) {
+    const n = parseSwissNumber(typeof v === "number" ? v : String(v ?? ""));
+    if (n === null || !Number.isFinite(n) || n <= 0) return { error: "Quantité invalide : indiquez un nombre, par exemple 12.5." };
+    quantites[cle] = n;
+  }
+  const prix: Record<string, number> = {};
+  for (const [cle, v] of Object.entries(input?.prix ?? {}).slice(0, 400)) {
+    const lu = lirePrix(v);
+    if ("error" in lu) return lu;
+    prix[cle] = lu.prix;
+  }
+  if (Object.keys(quantites).length) selection.quantites = quantites;
+  if (Object.keys(prix).length) selection.prix = prix;
+  return selection;
+}
+
+/**
  * « Appliquer » : les changements de la proposition s'écrivent dans le devis, seulement s'il est tel que l'IA l'a lu (même
  * version, mêmes postes) et si chaque prix retenu est encore celui de la bibliothèque. La même écriture que toute correction ;
  * un devis chez le client demande `confirmeCorrection` (aConfirmer). Rend la version écrite.
@@ -197,7 +252,7 @@ export async function appliquerUneProposition(
   supabase: Client,
   admin: Client,
   quoteId: string,
-  input: { jobId: string; confirmeCorrection?: boolean },
+  input: ChoixAAppliquer,
 ): Promise<{ error: string; aConfirmer?: boolean } | { message: string; version: number }> {
   const lu = await laTache(supabase, quoteId, input?.jobId);
   if ("error" in lu) return lu;
@@ -206,9 +261,13 @@ export async function appliquerUneProposition(
   const etat = etatDeLaConsigne(t, null);
   if (etat.etat === "appliquee" || etat.etat === "defaite") return { error: PROPOSITION_DEJA_APPLIQUEE };
   if (etat.etat === "annulee") return { error: PROPOSITION_ANNULEE };
-  if (!r || r.etat !== "prete" || !r.proposition || !Array.isArray(r.changements) || t.status !== "done") return { error: PROPOSITION_PAS_PRETE };
+  if (!r || r.etat !== "prete" || !r.proposition || !Array.isArray(r.proposition.detail) || t.status !== "done") return { error: PROPOSITION_PAS_PRETE };
   const proposition = r.proposition;
-  const changements = r.changements;
+  const selection = lireLaSelection(input);
+  if ("error" in selection) return selection;
+  const choisis = choisirLesChangements(proposition.detail, selection);
+  if ("error" in choisis) return choisis;
+  const changements: Changement[] = choisis.changements;
   const q = await lireLeDevis(supabase, quoteId);
   if (!q) return { error: "Devis introuvable." };
   // Les prix retenus, relus dans la bibliothèque de l'entreprise du devis (lecture seule) : ce que le patron a vu s'écrit.
@@ -226,9 +285,11 @@ export async function appliquerUneProposition(
     proposition.version,
     (positions) => {
       if (empreinteDesPostes(positions) !== proposition.empreinte) return { error: DEVIS_CHANGE_DEPUIS };
+      const choisi = postesApresLaSelection(positions, changements);
+      if ("error" in choisi) return choisi;
       avant = positions;
-      apres = appliquerLesChangements(positions, changements);
-      return { positions: apres, message: "Changements appliqués au devis." };
+      apres = choisi.positions;
+      return { positions: apres, message: changements.length === proposition.detail.length ? "Changements appliqués au devis." : "Changements gardés appliqués au devis." };
     },
     { confirme: input?.confirmeCorrection === true },
   );
@@ -243,6 +304,7 @@ export async function appliquerUneProposition(
     versionEcrite: version,
     empreinteEcrite: empreinteDesPostes(postesApres),
     avant: postesAvant,
+    selection,
   });
   if (!note) {
     console.error("Consigne appliquée, mais pas notée", { jobId: t.id });

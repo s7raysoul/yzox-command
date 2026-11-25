@@ -11,16 +11,19 @@ import {
   defaireUneProposition,
   demanderUneProposition,
   lireLaConsigneDuDevis,
+  type ChoixAAppliquer,
   type EtatConsigne,
 } from "@/quotes/consigne-serveur";
+import type { Portee } from "@/quotes/consigne";
 import { lienDuDevis } from "@/quotes/lien-du-devis";
 
-// Une consigne pour tout le devis (demande du patron du 25.11.2026) : l'IA propose, le patron applique. Les actions ne font
+// Une consigne à l'IA sur un devis fait (demandes du patron du 25.11.2026) : tout le devis, un seul poste, ou des postes à
+// ajouter. L'IA propose, le patron garde ou écarte chaque changement, puis applique. Les actions ne font
 // qu'ajouter la session et le rafraîchissement des pages à src/quotes/consigne-serveur.ts. Une proposition se prépare en tâche
 // de fond (l'IA peut écrire plusieurs milliers de jetons, plus que les 26 secondes d'une action chez l'hébergeur) : l'écran
 // relit lireLaConsigne jusqu'à ce qu'elle ne soit plus « en_cours ».
 
-export type { EtatConsigne };
+export type { ChoixAAppliquer, EtatConsigne, Portee };
 
 /** Comme ResultatDevis (actions.ts) ; `version` : celle écrite par « Appliquer » ou « Revenir en arrière ». */
 export type ResultatConsigne = { error?: string; message?: string; aConfirmer?: boolean; version?: number; jobId?: string };
@@ -33,10 +36,15 @@ function rafraichir(quoteId: string) {
 
 /**
  * « Donner la consigne » : `version` est celle que l'écran a lue ; `consigne`, le texte tapé ou dicté (2 000 caractères au
- * plus) ; `suiteDe`, la tâche dont l'IA a posé une question, quand la consigne y répond. Rend `jobId` ; rien n'est écrit dans
- * le devis.
+ * plus) ; `portee`, ce que la consigne peut changer (absente : tout le devis ; { sorte: "poste", rang } : seulement ce poste,
+ * rang 0 pour le premier ; { sorte: "ajout" } : seulement des postes ajoutés, depuis « Ajouter un poste ») ; `suiteDe`, la
+ * tâche dont l'IA a posé une question, quand la consigne y répond (elle garde la portée de la question). Rend `jobId` ; rien
+ * n'est écrit dans le devis.
  */
-export async function donnerUneConsigne(quoteId: string, input: { version: number; consigne: string; suiteDe?: string | null }): Promise<ResultatConsigne> {
+export async function donnerUneConsigne(
+  quoteId: string,
+  input: { version: number; consigne: string; portee?: Portee | null; suiteDe?: string | null },
+): Promise<ResultatConsigne> {
   const { supabase, user } = await requireUser();
   if (!process.env.ANTHROPIC_API_KEY) return { error: IA_PAS_BRANCHEE };
   const r = await demanderUneProposition(supabase, user.id, String(quoteId), input ?? { version: NaN, consigne: "" }, (charge) => startJob("quote", charge, user.id));
@@ -50,8 +58,12 @@ export async function lireLaConsigne(quoteId: string): Promise<{ error?: string;
   return "error" in r ? { error: r.error } : { consigne: r };
 }
 
-/** « Appliquer » la proposition `jobId` ; devis chez le client : rappeler avec `confirmeCorrection: true` après l'avertissement. */
-export async function appliquerLaProposition(quoteId: string, input: { jobId: string; confirmeCorrection?: boolean }): Promise<ResultatConsigne> {
+/**
+ * « Appliquer » la proposition `jobId` : les changements gardés (`gardes`, numéros dans proposition.changements ; absent :
+ * tous), avec les quantités (`quantites`) et les prix (`prix`) donnés, rangés par numéro de changement. Devis chez le client :
+ * rappeler avec `confirmeCorrection: true` après l'avertissement.
+ */
+export async function appliquerLaProposition(quoteId: string, input: ChoixAAppliquer): Promise<ResultatConsigne> {
   const { supabase } = await requireUser();
   const r = await appliquerUneProposition(supabase, createAdminClient(), String(quoteId), input ?? { jobId: "" });
   if ("error" in r) return r.aConfirmer ? { error: r.error, aConfirmer: true } : { error: r.error };

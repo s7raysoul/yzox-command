@@ -1,12 +1,12 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { loadPriceItems } from "@/estimates/library";
 import type { Database } from "@/lib/database.types";
-import { articlesDeLaConsigne, calculerLaProposition, lireLaReponse, type Changement, type Proposition, type SuiteDeConsigne } from "./consigne";
+import { articlesDeLaConsigne, calculerLaProposition, lireLaReponse, TOUT_LE_DEVIS, type Portee, type Proposition, type Selection, type SuiteDeConsigne } from "./consigne";
 import { demanderALIA, type ReponseDeLIA } from "./consigne-ia";
 import { empreinteDesPostes } from "./empreinte";
 import { readPositions, remiseDuDevis, type QuotePosition } from "./positions";
 
-// La tâche de fond d'une consigne pour tout le devis : une tâche « quote » dont la charge porte `consigne` (sans migration :
+// La tâche de fond d'une consigne à l'IA sur un devis (tout le devis, un poste, ou ajout seulement) : une tâche « quote » dont la charge porte `consigne` (sans migration :
 // la contrainte jobs_type_check reste la même). Elle lit le devis et la bibliothèque (lecture seule, clé de service), demande
 // la proposition à l'IA, la contrôle, et la rend comme résultat de la tâche (jobs.result) : rien n'est écrit dans le devis.
 // Aucun import de Next (src/jobs/fonctions-sans-next.test.ts).
@@ -19,6 +19,8 @@ export type ChargeConsigne = {
   version: number;
   empreinte: string;
   suite?: SuiteDeConsigne | null;
+  /** Ce que la consigne peut changer ; absente (tâches d'avant) : tout le devis. */
+  portee?: Portee;
   /** « Annuler » pendant la préparation : la proposition, quand elle arrivera, ne sera jamais montrée. */
   annuleeLe?: string;
 };
@@ -31,7 +33,6 @@ export type ResultatConsigne = {
   consigne: true;
   etat: "prete" | "question" | "sans_effet" | "appliquee" | "annulee" | "defaite";
   proposition?: Proposition;
-  changements?: Changement[];
   question?: string;
   resume?: string;
   nonFait?: string[];
@@ -42,6 +43,8 @@ export type ResultatConsigne = {
   versionEcrite?: number;
   empreinteEcrite?: string;
   avant?: QuotePosition[];
+  /** Ce que le patron a gardé, et les quantités et prix qu'il a donnés, au geste « Appliquer ». */
+  selection?: Selection;
   annuleeLe?: string;
   defaiteLe?: string;
 };
@@ -73,6 +76,9 @@ export async function runConsigne(
   if (quote.status !== "done") throw new Error("Le devis n'est pas prêt.");
   const positions = readPositions(quote.positions);
   if (quote.version !== consigne.version || empreinteDesPostes(positions) !== consigne.empreinte) throw new Error(DEVIS_CHANGE_PENDANT);
+  const portee = consigne.portee ?? TOUT_LE_DEVIS;
+  // Un seul poste : son rang doit exister (le devis est celui de la consigne : même version, mêmes postes).
+  if (portee.sorte === "poste" && !(Number.isInteger(portee.rang) && portee.rang >= 0 && portee.rang < positions.length)) throw new Error("Poste introuvable : redonnez la consigne.");
   // La bibliothèque de l'entreprise, lue seulement : price_items n'est jamais écrite.
   const articles = articlesDeLaConsigne(await loadPriceItems(admin, quote.company_id));
   const reponse = await demander({
@@ -81,10 +87,11 @@ export async function runConsigne(
     articles,
     consigne: consigne.texte,
     suite: consigne.suite ?? null,
+    portee,
     deadline: maintenant() + DELAI_CONSIGNE_MS,
   });
-  const lue = lireLaReponse(reponse.brut, positions, articles);
+  const lue = lireLaReponse(reponse.brut, positions, articles, portee);
   if ("error" in lue) throw new Error(lue.error);
-  const issue = calculerLaProposition({ positions, version: quote.version, empreinte: consigne.empreinte, consigne: consigne.texte, remise: remiseDuDevis(quote) }, lue);
+  const issue = calculerLaProposition({ positions, version: quote.version, empreinte: consigne.empreinte, consigne: consigne.texte, portee, remise: remiseDuDevis(quote) }, lue);
   return { consigne: true, ...issue, model: reponse.model, usage: reponse.usage };
 }

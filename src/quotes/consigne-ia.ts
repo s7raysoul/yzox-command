@@ -1,10 +1,10 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { PriceItem } from "@/estimates/library";
-import { messageDeLaConsigne, REGLES_CONSIGNE, SCHEMA_CONSIGNE, texteDeLaBibliotheque, type SuiteDeConsigne } from "./consigne";
+import { messageDeLaConsigne, REGLES_CONSIGNE, SCHEMA_CONSIGNE, texteDeLaBibliotheque, type Portee, type SuiteDeConsigne } from "./consigne";
 import type { QuotePosition } from "./positions";
 import { QUOTE_MODEL } from "./read";
 
-// L'appel à l'IA d'une consigne pour tout le devis (consigne.ts) : le même modèle que la lecture des plans (QUOTE_MODEL),
+// L'appel à l'IA d'une consigne sur un devis (consigne.ts) : le même modèle que la lecture des plans (QUOTE_MODEL),
 // sortie structurée (output_config.format, sans préremplissage), repli côté serveur en cas de refus. Appelé seulement par la
 // tâche de fond (consigne-tache.ts) : jamais par une action, coupée par l'hébergeur vers 26 secondes. Aucun import de Next.
 
@@ -17,6 +17,8 @@ export type DemandeALIA = {
   articles: readonly PriceItem[];
   consigne: string;
   suite?: SuiteDeConsigne | null;
+  /** Tout le devis (absente), un poste, ou ajout seulement. */
+  portee?: Portee;
   /** Heure limite (ms) : l'appel est coupé avant l'arrêt de la tâche de fond. */
   deadline: number;
 };

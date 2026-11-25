@@ -3,12 +3,14 @@ import type { PriceItem } from "@/estimates/library";
 import { normalizeUnit, round2 } from "@/estimates/numbers";
 import type { Confidence } from "@/estimates/positions";
 import { MAX_QUOTE_POSITIONS, quoteLineTotal, type QuestionDuPoste, type QuotePosition } from "./positions";
+import { nettoyerTexteIA, QUOTE_UNITS } from "./texte-ia";
 
 // Modèle par défaut : Claude Opus 5.5 (lecture de dessins techniques : cotes, échelle, surfaces). QUOTE_MODEL permet d'en choisir un autre.
 export const QUOTE_MODEL = process.env.QUOTE_MODEL || "claude-opus-5-5";
 
 const MAX_LIBRARY = 3000;
-export const QUOTE_UNITS = ["m2", "m3", "m", "pce", "h", "fft", "kg", "t", "l", "j"] as const;
+// Unités et nettoyage des textes de l'IA : dans texte-ia.ts (sans le client de l'IA), repris ici pour les lecteurs d'avant.
+export { nettoyerTexteIA, QUOTE_UNITS };
 
 export type PlanFile = { name: string; mediaType: "application/pdf" | "image/jpeg" | "image/png" | "image/webp"; data: Uint8Array };
 export type QuoteCompany = { name: string; cfc_codes: string[]; activity_description: string | null };
@@ -218,14 +220,6 @@ export function lireQuestions(value: unknown, positions: QuotePosition[], rangs:
     nombre++;
   }
   return avecQuestion;
-}
-
-/**
- * Texte de l'IA sans ses restes techniques (« ```Wait``` », accents graves, espaces en trop), coupé à `max` caractères.
- * Appliqué à la réception (note, source, remarques, questions) ; l'affichage nettoie aussi les devis lus avant.
- */
-export function nettoyerTexteIA(text: string, max: number) {
-  return clip(text.replace(/```[\s\S]*?```/g, " ").replace(/`+/g, ""), max);
 }
 
 /** Message utile pour une erreur du service d'IA : réessayer ne sert à rien si les plans sont refusés ou le crédit épuisé. */

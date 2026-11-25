@@ -52,7 +52,7 @@ const DEVIS: QuotePosition[] = [
   poste("Naissance en inox", 4, "pce", BIBLIOTHEQUE[2]),
 ];
 
-const changement = (plus: Record<string, unknown>) => ({ action: "modifier", poste: 1, designation: "", quantite: 0, unite: "", cfc: "", article: "", option: "inchange", raison: "", ...plus });
+const changement = (plus: Record<string, unknown>) => ({ action: "modifier", poste: 1, designation: "", quantite: 0, quantite_vient_de: "aucune", unite: "", cfc: "", article: "", option: "inchange", raison: "", ...plus });
 const reponse = (changements: unknown[], plus: Record<string, unknown> = {}) => ({ resume: "Résumé.", question: "", non_fait: [], changements, ...plus });
 
 const base = { positions: DEVIS, version: 3, empreinte: "e1", consigne: "Je veux du zinc, pas de l'inox." };
@@ -90,7 +90,7 @@ test("inox → zinc sur plusieurs postes : prix de la bibliothèque, prix à don
   assert.deepEqual([premier.avant.total, premier.apres.total], [960, 660]);
   assert.deepEqual(p.nonFait, ["Pas de naissance en zinc dans votre bibliothèque : son prix est à donner."]);
 
-  const apres = appliquerLesChangements(DEVIS, issue.changements);
+  const apres = appliquerLesChangements(DEVIS, issue.proposition.detail);
   // Le carrelage n'est pas visé : il reste tel quel, à l'octet près.
   assert.deepEqual(apres[2], DEVIS[2]);
   assert.deepEqual([apres[0].edited, apres[0].matched_item_id, apres[0].unit_price, apres[0].quantity], [true, "a-desc-zinc", 55, 12]);
@@ -133,7 +133,7 @@ test("l'IA qui triche : prix inventé, poste inconnu, poste changé deux fois, q
       changement({ poste: 0, article: "P4" }),
       changement({ poste: 2, article: "P6" }),
       changement({ poste: 2, article: "P2" }),
-      changement({ poste: 3, quantite: 400_000 }),
+      changement({ poste: 3, quantite: 400_000, quantite_vient_de: "consigne" }),
       // Un article au mètre pour un poste à la pièce : son prix ne vaut pas, il reste à donner.
       changement({ poste: 4, article: "P4" }),
     ]),
@@ -164,11 +164,11 @@ test("l'IA qui triche : prix inventé, poste inconnu, poste changé deux fois, q
 test("ajouter, retirer, option : places, prix de la bibliothèque, option toujours chiffrée, au plus 300 postes", () => {
   const lue = lireLaReponse(
     reponse([
-      { action: "ajouter", poste: 0, designation: "Installation de chantier", quantite: 1, unite: "fft", cfc: "", article: "aucun", option: "oui", raison: "Demandé." },
-      { action: "ajouter", poste: 4, designation: "Chéneau zinc supplémentaire", quantite: 3, unite: "m", cfc: "", article: "P6", option: "oui", raison: "Demandé." },
+      { action: "ajouter", poste: 0, designation: "Installation de chantier", quantite: 1, quantite_vient_de: "consigne", unite: "fft", cfc: "", article: "aucun", option: "oui", raison: "Demandé." },
+      { action: "ajouter", poste: 4, designation: "Chéneau zinc supplémentaire", quantite: 3, quantite_vient_de: "consigne", unite: "m", cfc: "", article: "P6", option: "oui", raison: "Demandé." },
       { action: "retirer", poste: 3, designation: "", quantite: 0, unite: "", cfc: "", article: "", option: "inchange", raison: "Plus de carrelage." },
       changement({ poste: 4, option: "oui" }),
-      { action: "ajouter", poste: 2, designation: "", quantite: 2, unite: "m", cfc: "", article: "", option: "inchange", raison: "" },
+      { action: "ajouter", poste: 2, designation: "", quantite: 2, quantite_vient_de: "consigne", unite: "m", cfc: "", article: "", option: "inchange", raison: "" },
     ]),
     DEVIS,
     BIBLIOTHEQUE,
@@ -189,16 +189,16 @@ test("ajouter, retirer, option : places, prix de la bibliothèque, option toujou
   assert.ok(lue.nonFait.includes("Un poste à ajouter n'avait pas de désignation, de quantité ou d'unité valables : il a été écarté."));
   // Le devis plein : un ajout de plus est écarté.
   const plein = Array.from({ length: 300 }, (_, i) => poste(`Poste ${i + 1}`, 1, "pce", null));
-  const trop = lireLaReponse(reponse([{ action: "ajouter", poste: 300, designation: "Un de plus", quantite: 1, unite: "pce", cfc: "", article: "", option: "inchange", raison: "" }]), plein, BIBLIOTHEQUE) as ReponseLue;
+  const trop = lireLaReponse(reponse([{ action: "ajouter", poste: 300, designation: "Un de plus", quantite: 1, quantite_vient_de: "consigne", unite: "pce", cfc: "", article: "", option: "inchange", raison: "" }]), plein, BIBLIOTHEQUE) as ReponseLue;
   assert.deepEqual(trop.changements, []);
   assert.match(trop.nonFait[0], /ne peut pas dépasser 300 postes/);
 });
 
 test("changer d'unité sans changer d'article : le prix d'avant ne vaut plus, il est à donner", () => {
-  const lue = lireLaReponse(reponse([changement({ poste: 3, unite: "m", quantite: 25 })]), DEVIS, BIBLIOTHEQUE) as ReponseLue;
+  const lue = lireLaReponse(reponse([changement({ poste: 3, unite: "m", quantite: 25, quantite_vient_de: "consigne" })]), DEVIS, BIBLIOTHEQUE) as ReponseLue;
   const apres = appliquerLesChangements(DEVIS, lue.changements);
   assert.deepEqual([apres[2].unit, apres[2].quantity, apres[2].unit_price, apres[2].total], ["m", 25, null, null]);
-  assert.match(apres[2].source ?? "", /^Selon votre consigne/);
+  assert.match(apres[2].source ?? "", /^Quantité de votre consigne/);
 });
 
 test("ce que l'IA reçoit : la bibliothèque avec ses références, les postes avec prix, article, option et question", () => {

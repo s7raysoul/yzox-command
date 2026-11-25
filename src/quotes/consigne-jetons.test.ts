@@ -48,6 +48,7 @@ function reponseDe(n: number) {
       poste: i + 1,
       designation: "Descente d'eaux pluviales en zinc-titane, diamètre 100 mm, y compris colliers et coudes",
       quantite: 0,
+      quantite_vient_de: "aucune",
       unite: "",
       cfc: "",
       article: `P${i + 3}`,
