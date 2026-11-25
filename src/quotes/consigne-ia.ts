@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { PriceItem } from "@/estimates/library";
-import { messageDeLaConsigne, REGLES_CONSIGNE, SCHEMA_CONSIGNE, texteDeLaBibliotheque, type Portee, type SuiteDeConsigne } from "./consigne";
+import { IA_NE_REPOND_PAS, messageDeLaConsigne, REGLES_CONSIGNE, SCHEMA_CONSIGNE, texteDeLaBibliotheque, type Portee, type SuiteDeConsigne } from "./consigne";
 import type { QuotePosition } from "./positions";
 import { QUOTE_MODEL } from "./read";
 
@@ -57,17 +57,26 @@ export function requeteDeLaConsigne(d: Omit<DemandeALIA, "deadline" | "maxTokens
   };
 }
 
-/** Message utile pour une erreur du service d'IA (comme la lecture des plans). */
-function erreurDuService(e: InstanceType<typeof Anthropic.APIError>) {
+export { IA_NE_REPOND_PAS };
+/** Le service a refusé la requête elle-même (400) : réessayer peut suffire, sinon l'administrateur regarde le journal. */
+export const IA_REQUETE_REFUSEE = "L'IA n'a pas pu traiter cette demande. Votre demande est gardée : réessayez, et prévenez l'administrateur si cela revient.";
+export const IA_CREDIT_EPUISE = "Service d'IA indisponible (crédit épuisé) : prévenez l'administrateur.";
+
+/**
+ * La phrase pour le patron d'une erreur du service d'IA : jamais de code à l'écran ; le code et le message du service restent
+ * au journal du serveur (celui de la tâche de fond).
+ */
+export function erreurDuService(e: { status?: number | null; message?: string }) {
   const t = e.message ?? "";
-  if (/credit balance/i.test(t)) return new Error("Service d'IA indisponible (crédit épuisé) : prévenez l'administrateur.");
-  if (e.status === 400) return new Error("Erreur du service d'IA (400) : réessayez ou prévenez l'administrateur.");
-  return new Error(`Erreur du service d'IA (${e.status ?? "réseau"}) : réessayez.`);
+  console.error("Consigne : erreur du service d'IA", { status: e.status ?? "réseau", message: t.slice(0, 300) });
+  if (/credit balance/i.test(t)) return new Error(IA_CREDIT_EPUISE);
+  if (e.status === 400) return new Error(IA_REQUETE_REFUSEE);
+  return new Error(IA_NE_REPOND_PAS);
 }
 
-export const CONSIGNE_REFUSEE = "L'IA a refusé cette consigne : reformulez-la, puis réessayez.";
-export const REPONSE_TROP_LONGUE = "Réponse trop longue de l'IA : donnez une consigne plus courte, ou en plusieurs fois.";
-export const CONSIGNE_TROP_LONGUE_A_TRAITER = "La proposition a pris trop de temps : réessayez, si possible avec une consigne plus courte.";
+export const CONSIGNE_REFUSEE = "L'IA a refusé cette demande : reformulez-la, puis réessayez.";
+export const REPONSE_TROP_LONGUE = "Réponse trop longue de l'IA : donnez une demande plus courte, ou en plusieurs fois.";
+export const CONSIGNE_TROP_LONGUE_A_TRAITER = "La proposition a pris trop de temps : réessayez, si possible avec une demande plus courte.";
 
 /**
  * Demande la proposition à l'IA. Rend la réponse brute (le JSON de la sortie structurée) ; lève avec une phrase pour le

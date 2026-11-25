@@ -20,6 +20,11 @@ export type ChargeConsigne = {
   version: number;
   empreinte: string;
   suite?: SuiteDeConsigne | null;
+  /**
+   * Une réponse à une question de l'IA : la demande de départ du patron (la première de la suite, même après plusieurs
+   * questions), pour que l'écran montre « Votre demande » puis « Votre réponse ». Absente : une demande neuve.
+   */
+  depart?: string;
   /** Ce que la consigne peut changer ; absente (tâches d'avant) : tout le devis. */
   portee?: Portee;
   /** Portée « un poste » : sa désignation au moment de la consigne (« Réessayer » vérifie que le poste n'a pas bougé). */
@@ -61,8 +66,8 @@ export function empreinteDeLaConsigne(positions: unknown): string {
   return empreinteDesPostes(readPositions(positions));
 }
 
-export const DEVIS_CHANGE_PENDANT = "Le devis a été modifié pendant la préparation de la proposition : redonnez la consigne.";
-export const LECTURE_EN_COURS = "L'IA lit les plans de ce devis : attendez la fin de la lecture, puis donnez votre consigne.";
+export const DEVIS_CHANGE_PENDANT = "Le devis a été modifié pendant la préparation de la proposition : redonnez la demande.";
+export const LECTURE_EN_COURS = "L'IA lit les plans de ce devis : attendez la fin de la lecture, puis donnez votre demande.";
 
 export const RELECTURE_IMPOSSIBLE = "La proposition n'a pas pu être préparée : réessayez.";
 
@@ -101,7 +106,7 @@ export async function runConsigne(
   if (quote.version !== consigne.version || empreinteDesPostes(positions) !== consigne.empreinte) throw new Error(DEVIS_CHANGE_PENDANT);
   const portee = consigne.portee ?? TOUT_LE_DEVIS;
   // Un seul poste : son rang doit exister (le devis est celui de la consigne : même version, mêmes postes).
-  if (portee.sorte === "poste" && !(Number.isInteger(portee.rang) && portee.rang >= 0 && portee.rang < positions.length)) throw new Error("Poste introuvable : redonnez la consigne.");
+  if (portee.sorte === "poste" && !(Number.isInteger(portee.rang) && portee.rang >= 0 && portee.rang < positions.length)) throw new Error("Poste introuvable : redonnez la demande.");
   // La bibliothèque de l'entreprise, lue seulement : price_items n'est jamais écrite.
   const articles = articlesDeLaConsigne(await loadPriceItems(admin, quote.company_id));
   // « Arrêter l'IA » a pu passer pendant ces lectures : la marque relue juste avant l'appel (payant), qui ne part pas si elle

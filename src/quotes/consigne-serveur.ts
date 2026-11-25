@@ -7,6 +7,7 @@ import {
   articlesDesChangements,
   CHANGEMENTS_DEJA_APPLIQUES,
   choisirLesChangements,
+  erreurLisible,
   lireLaConsigne,
   lireLaPortee,
   POSTE_CHANGE,
@@ -38,18 +39,18 @@ type Client = SupabaseClient<Database>;
 
 export const DEVIS_VIDE = "Ce devis n'a encore aucun poste : l'IA n'a rien à modifier.";
 export const CONSIGNE_EN_COURS = "L'IA prépare déjà une proposition pour ce devis : attendez-la, ou annulez-la.";
-export const PROPOSITION_INTROUVABLE = "Cette proposition n'existe plus : redonnez votre consigne.";
-export const PROPOSITION_REMPLACEE = "Une consigne plus récente a été donnée pour ce devis : cette proposition ne vaut plus.";
-export const PROPOSITION_PAS_PRETE = "Cette proposition n'est pas prête : attendez-la, ou redonnez votre consigne.";
+export const PROPOSITION_INTROUVABLE = "Cette proposition n'existe plus : redonnez votre demande.";
+export const PROPOSITION_REMPLACEE = "Une demande plus récente a été donnée pour ce devis : cette proposition ne vaut plus.";
+export const PROPOSITION_PAS_PRETE = "Cette proposition n'est pas prête : attendez-la, ou redonnez votre demande.";
 export const PROPOSITION_DEJA_APPLIQUEE = "Cette proposition est déjà appliquée au devis.";
-export const PROPOSITION_ANNULEE = "Cette proposition a été annulée : redonnez votre consigne.";
-export const DEVIS_CHANGE_DEPUIS = "Le devis a été modifié depuis la proposition : redonnez la consigne. Rien n'a été changé.";
-export const PRIX_CHANGES = "Des prix de votre bibliothèque ont changé depuis la proposition : redonnez la consigne. Rien n'a été changé.";
+export const PROPOSITION_ANNULEE = "Cette proposition a été annulée : redonnez votre demande.";
+export const DEVIS_CHANGE_DEPUIS = "Le devis a été modifié depuis la proposition : redonnez la demande. Rien n'a été changé.";
+export const PRIX_CHANGES = "Des prix de votre bibliothèque ont changé depuis la proposition : redonnez la demande. Rien n'a été changé.";
 export const BIBLIOTHEQUE_ILLISIBLE = "La bibliothèque de prix n'a pas pu être lue : réessayez. Rien n'a été changé.";
-export const RIEN_A_DEFAIRE = "Il n'y a rien à défaire : cette consigne n'a pas été appliquée.";
-export const DEFAIRE_IMPOSSIBLE = "Le devis a changé depuis la consigne : ses changements ne peuvent plus être défaits d'un coup. Corrigez les postes un par un.";
-export const DEJA_DEFAITE = "Les changements de cette consigne sont déjà défaits.";
-export const QUESTION_INTROUVABLE = "Cette question de l'IA n'existe plus : redonnez votre consigne en entier.";
+export const RIEN_A_DEFAIRE = "Il n'y a rien à défaire : cette demande n'a pas été appliquée.";
+export const DEFAIRE_IMPOSSIBLE = "Le devis a changé depuis la demande : ses changements ne peuvent plus être défaits d'un coup. Corrigez les postes un par un.";
+export const DEJA_DEFAITE = "Les changements de cette demande sont déjà défaits.";
+export const QUESTION_INTROUVABLE = "Cette question de l'IA n'existe plus : redonnez votre demande en entier.";
 export const LANCEMENT_IMPOSSIBLE = "L'IA n'a pas pu démarrer : réessayez dans un instant. Votre demande est gardée.";
 /** « Arrêter l'IA » avant que la tâche ne commence : l'IA n'est jamais appelée (runConsigne relit la marque avant l'appel). */
 export const IA_ARRETEE = "IA arrêtée : le devis n'a pas changé.";
@@ -65,14 +66,24 @@ export const ECRITURE_EN_COURS_MS = 60_000;
 
 /** Une préparation plus longue que ceci (la tâche s'est arrêtée) est dite interrompue : la tâche de fond est coupée à 15 minutes. */
 export const CONSIGNE_PERIMEE_MS = 16 * 60_000;
-export const CONSIGNE_INTERROMPUE = "La préparation de la proposition a été interrompue : redonnez la consigne.";
+export const CONSIGNE_INTERROMPUE = "La préparation de la proposition a été interrompue : redonnez la demande.";
 
 /**
  * Ce que porte chaque état d'une consigne donnée : la tâche, le texte, la portée (tout le devis, le poste visé par son rang,
  * ou ajout seulement : même après un rechargement, l'écran dit « pour le poste 6 » et offre « Réessayer ») et, pour un poste,
  * sa désignation au moment de la consigne (null : tâche d'avant, ou une autre portée).
  */
-export type DemandeDonnee = { jobId: string; consigne: string; portee: Portee; posteVise: string | null };
+export type DemandeDonnee = {
+  jobId: string;
+  consigne: string;
+  portee: Portee;
+  posteVise: string | null;
+  /**
+   * Une réponse à une question de l'IA : la demande de départ (`consigne` est alors la réponse). Absent ou null : une demande
+   * neuve, `consigne` est la demande.
+   */
+  depart?: string | null;
+};
 
 /** Où en est la consigne d'un devis (la dernière donnée), pour l'écran. */
 export type EtatConsigne =
@@ -97,6 +108,16 @@ type Tache = { id: string; status: string; payload: Json; result: Json | null; e
 function chargeDe(t: Tache): ChargeConsigne | null {
   const p = t.payload as { consigne?: ChargeConsigne } | null;
   return p && p.consigne && typeof p.consigne.texte === "string" ? p.consigne : null;
+}
+
+/**
+ * La demande de départ d'une réponse à une question : gardée dans la charge ; une tâche d'avant n'a que la demande à laquelle
+ * elle répondait (suite.consigne). Une demande neuve : null.
+ */
+function departDe(charge: ChargeConsigne | null): string | null {
+  if (!charge?.suite) return null;
+  if (typeof charge.depart === "string" && charge.depart) return charge.depart;
+  return typeof charge.suite.consigne === "string" && charge.suite.consigne ? charge.suite.consigne : null;
 }
 
 function resultatDe(t: Tache): ResultatConsigne | null {
@@ -128,6 +149,7 @@ export function etatDeLaConsigne(t: Tache, devis: { version: number; positions: 
     consigne: charge?.texte ?? "",
     portee,
     posteVise: portee.sorte === "poste" && typeof charge?.posteVise === "string" ? charge.posteVise : null,
+    depart: departDe(charge),
   };
   const etat = etatSansLaMarque(t, r, d, devis, maintenant);
   // « Fermer » sur un échec ou « rien à changer » : vu, sur cet appareil comme sur les autres. Une proposition arrivée entre
@@ -161,7 +183,7 @@ function etatSansLaMarque(t: Tache, r: ResultatConsigne | null, d: DemandeDonnee
     if (maintenant - Date.parse(depuis) > CONSIGNE_PERIMEE_MS) return { etat: "echec", ...d, erreur: CONSIGNE_INTERROMPUE };
     return { etat: "en_cours", ...d, depuis };
   }
-  if (t.status === "error") return { etat: "echec", ...d, erreur: t.error ?? "La proposition n'a pas pu être préparée : réessayez." };
+  if (t.status === "error") return { etat: "echec", ...d, erreur: t.error ? erreurLisible(t.error) : "La proposition n'a pas pu être préparée : réessayez." };
   if (r?.etat === "prete" && r.proposition) {
     const devisChange = !devis || devis.version !== r.proposition.version || empreinteDeLaConsigne(devis.positions) !== r.proposition.empreinte;
     return { etat: "prete", ...d, proposition: r.proposition, devisChange };
@@ -171,7 +193,7 @@ function etatSansLaMarque(t: Tache, r: ResultatConsigne | null, d: DemandeDonnee
     return { etat: "question", ...d, question: r.question ?? "", choix, resume: r.resume ?? "", nonFait: r.nonFait ?? [] };
   }
   if (r?.etat === "sans_effet") return { etat: "sans_effet", ...d, resume: r.resume ?? "", nonFait: r.nonFait ?? [] };
-  return { etat: "echec", ...d, erreur: "La proposition est illisible : redonnez la consigne." };
+  return { etat: "echec", ...d, erreur: "La proposition est illisible : redonnez la demande." };
 }
 
 /** Le devis tel que le lit la session de l'équipe (null : introuvable, ou hors de ses droits). */
@@ -187,13 +209,15 @@ async function lireLeDevis(supabase: Client, quoteId: string) {
 /**
  * « Donner la consigne » : contrôle tout ce qui rendrait la proposition inutile (devis introuvable, signé, en lecture de plans,
  * vide, modifié depuis l'écran, envoi en suspens, autre consigne en préparation), puis lance la tâche de fond par `lancer`.
- * `suiteDe` : la tâche dont l'IA a posé une question, à laquelle cette consigne répond. Rien n'est écrit dans le devis.
+ * `suiteDe` : la tâche dont l'IA a posé une question, à laquelle cette consigne répond. `reprise` : « Refaire avec la même
+ * demande » (ou « Réessayer ») de cette tâche ; si elle répondait à une question, la question et la demande de départ suivent.
+ * Rien n'est écrit dans le devis.
  */
 export async function demanderUneProposition(
   supabase: Client,
   userId: string,
   quoteId: string,
-  input: { version: number; consigne: string; suiteDe?: string | null; portee?: Portee | null },
+  input: { version: number; consigne: string; suiteDe?: string | null; portee?: Portee | null; reprise?: string | null },
   lancer: (charge: { quoteId: string; consigne: ChargeConsigne }, id: string) => Promise<string>,
   { admin, maintenant = Date.now() }: { admin: Client; maintenant?: number },
 ): Promise<{ error: string } | { jobId: string; message: string }> {
@@ -220,9 +244,21 @@ export async function demanderUneProposition(
   let portee = lireLaPortee(input.portee, positions.length);
   if ("error" in portee) return portee;
   let suite: SuiteDeConsigne | null = null;
+  // La demande de départ d'une suite de questions : l'écran la montre au-dessus de la réponse.
+  let depart: string | null = null;
+  if (!input.suiteDe && input.reprise && tache && tache.id === input.reprise) {
+    // « Refaire avec la même demande » d'une réponse à une question : l'IA relit la même question et la même demande de
+    // départ (sinon elle ne recevrait que la réponse, « Les plinthes », sans rien autour).
+    const c = chargeDe(tache);
+    if (c?.suite && c.texte === lu.consigne) {
+      suite = c.suite;
+      depart = departDe(c);
+    }
+  }
   if (input.suiteDe) {
     if (!tache || tache.id !== input.suiteDe || avant?.etat !== "question") return { error: QUESTION_INTROUVABLE };
     suite = { consigne: avant.consigne, question: avant.question };
+    depart = avant.depart ?? avant.consigne;
     // La réponse à une question garde la portée de la consigne qui l'a posée.
     portee = chargeDe(tache)?.portee ?? portee;
     // Une question sur un poste : la réponse ne part que sur ce poste-là, toujours au même rang avec le même texte (un poste
@@ -240,7 +276,15 @@ export async function demanderUneProposition(
     const jobId = await lancer(
       {
         quoteId,
-        consigne: { texte: lu.consigne, version: q.version, empreinte: empreinteDesPostes(positions), portee, ...(posteVise !== undefined ? { posteVise } : {}), ...(suite ? { suite } : {}) },
+        consigne: {
+          texte: lu.consigne,
+          version: q.version,
+          empreinte: empreinteDesPostes(positions),
+          portee,
+          ...(posteVise !== undefined ? { posteVise } : {}),
+          ...(suite ? { suite } : {}),
+          ...(suite && depart ? { depart } : {}),
+        },
       },
       id,
     );
@@ -535,7 +579,7 @@ export async function defaireUneProposition(
     supabase,
     quoteId,
     r.versionEcrite,
-    (positions) => (empreinteDesPostes(positions) !== r.empreinteEcrite ? { error: DEFAIRE_IMPOSSIBLE } : { positions: avant, message: "Le devis est revenu comme avant la consigne." }),
+    (positions) => (empreinteDesPostes(positions) !== r.empreinteEcrite ? { error: DEFAIRE_IMPOSSIBLE } : { positions: avant, message: "Le devis est revenu comme avant votre demande." }),
     { confirme: input?.confirmeCorrection === true },
   );
   if (ecrit.error) return ecrit.aConfirmer ? { error: ecrit.error, aConfirmer: true } : { error: ecrit.error === DEVIS_CHANGE ? DEFAIRE_IMPOSSIBLE : ecrit.error };
@@ -543,5 +587,5 @@ export async function defaireUneProposition(
   if (!(await noter(admin, t.id, "appliquee", { ...r, etat: "defaite", defaiteLe: new Date().toISOString() }))) {
     console.error("Consigne défaite, mais pas notée", { jobId: t.id });
   }
-  return { message: ecrit.message ?? "Le devis est revenu comme avant la consigne.", version };
+  return { message: ecrit.message ?? "Le devis est revenu comme avant votre demande.", version };
 }

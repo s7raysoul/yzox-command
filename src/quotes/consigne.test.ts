@@ -6,6 +6,8 @@ import {
   calculerLaProposition,
   choisirLesChangements,
   CHOIX_LONGUEUR_MAX,
+  erreurLisible,
+  IA_NE_REPOND_PAS,
   OPTION_SANS_PRIX,
   optionSansPrix,
   postesApresLaSelection,
@@ -23,7 +25,7 @@ import {
   TROP_DE_CHANGEMENTS,
   type ReponseLue,
 } from "./consigne";
-import { CONSIGNE_REFUSEE, demanderALIA, reglageDeLaReflexion, REPONSE_TROP_LONGUE } from "./consigne-ia";
+import { CONSIGNE_REFUSEE, demanderALIA, erreurDuService, IA_CREDIT_EPUISE, IA_REQUETE_REFUSEE, reglageDeLaReflexion, REPONSE_TROP_LONGUE } from "./consigne-ia";
 import { quoteTotals, type QuotePosition } from "./positions";
 
 // Doublures seulement : aucun appel réel à l'IA, aucune base. Les articles et les postes sont fabriqués en mémoire.
@@ -243,7 +245,7 @@ test("changer d'unité sans changer d'article : le prix d'avant ne vaut plus, il
   const lue = lireLaReponse(reponse([changement({ poste: 3, unite: "m", quantite: 25, quantite_vient_de: "consigne" })]), DEVIS, BIBLIOTHEQUE) as ReponseLue;
   const apres = appliquerLesChangements(DEVIS, lue.changements);
   assert.deepEqual([apres[2].unit, apres[2].quantity, apres[2].unit_price, apres[2].total], ["m", 25, null, null]);
-  assert.match(apres[2].source ?? "", /^Quantité de votre consigne/);
+  assert.match(apres[2].source ?? "", /^Quantité de votre demande/);
 });
 
 test("ce que l'IA reçoit : la bibliothèque avec ses références, les postes avec prix, article, option et question", () => {
@@ -257,7 +259,7 @@ test("ce que l'IA reçoit : la bibliothèque avec ses références, les postes a
   const suite = messageDeLaConsigne({ entreprise: { name: "X", cfc_codes: [], activity_description: null }, positions: DEVIS, articles: BIBLIOTHEQUE, consigne: "Oui, aussi.", suite: { consigne: "Du zinc.", question: "Les naissances aussi ?" } });
   assert.match(suite, /Consigne : Du zinc\.\nTa question : Les naissances aussi \?\n\n## Réponse de l'entreprise, qui vaut consigne\nOui, aussi\./);
   assert.deepEqual(lireLaConsigne("   "), { error: "Écrivez ce que l'IA doit changer dans le devis." });
-  assert.deepEqual(lireLaConsigne("x".repeat(2001)), { error: "La consigne est trop longue : 2 000 caractères au plus." });
+  assert.deepEqual(lireLaConsigne("x".repeat(2001)), { error: "La demande est trop longue : 2 000 caractères au plus." });
 });
 
 test("« Appliquer » relit les prix : le même article au même prix, sinon refusé", () => {
@@ -352,4 +354,30 @@ test("une option chiffrée qui perd son prix (article « aucun », inconnu, autr
   const ancienne = avecOption.map((p, i) => (i === 1 ? { ...p, matched_item_id: null, item_label: null, unit_price: null, total: null } : p));
   const autre = lireLaReponse(reponse([changement({ poste: 1, article: "P4", raison: "Zinc." })]), ancienne, BIBLIOTHEQUE) as ReponseLue;
   assert.ok(!("error" in postesApresLaSelection(ancienne, autre.changements)));
+});
+
+test("une erreur du service d'IA : aucun code à l'écran, la demande gardée ; le code reste au journal", () => {
+  const journal: unknown[][] = [];
+  const avant = console.error;
+  console.error = (...a: unknown[]) => void journal.push(a);
+  try {
+    assert.equal(erreurDuService({ status: 500, message: "Internal server error" }).message, IA_NE_REPOND_PAS);
+    assert.equal(erreurDuService({ status: 529, message: "Overloaded" }).message, IA_NE_REPOND_PAS);
+    assert.equal(erreurDuService({ status: undefined, message: "fetch failed" }).message, IA_NE_REPOND_PAS);
+    assert.equal(erreurDuService({ status: 400, message: "bad request" }).message, IA_REQUETE_REFUSEE);
+    assert.equal(erreurDuService({ status: 400, message: "Your credit balance is too low" }).message, IA_CREDIT_EPUISE);
+  } finally {
+    console.error = avant;
+  }
+  for (const t of [IA_NE_REPOND_PAS, IA_REQUETE_REFUSEE]) assert.doesNotMatch(t, /\d/);
+  assert.equal(IA_NE_REPOND_PAS, "L'IA ne répond pas pour le moment. Votre demande est gardée.");
+  // Le code est au journal du serveur, pas dans la phrase.
+  assert.deepEqual(
+    journal.map((a) => (a[1] as { status: unknown }).status),
+    [500, 529, "réseau", 400, 400],
+  );
+  // Une tâche d'avant qui a gardé l'ancienne phrase : la nouvelle la remplace à l'écran ; toute autre erreur reste telle quelle.
+  assert.equal(erreurLisible("Erreur du service d'IA (500) : réessayez."), IA_NE_REPOND_PAS);
+  assert.equal(erreurLisible("Erreur du service d'IA (réseau) : réessayez."), IA_NE_REPOND_PAS);
+  assert.equal(erreurLisible("Réponse illisible de l'IA : réessayez."), "Réponse illisible de l'IA : réessayez.");
 });

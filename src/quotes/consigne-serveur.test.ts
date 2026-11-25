@@ -196,7 +196,7 @@ test("demander : la tâche porte la consigne, la version et l'empreinte ; rien n
   const charge = (m.tables.jobs[0].payload as { quoteId: string; consigne: { texte: string; version: number; empreinte: string } });
   assert.deepEqual([charge.quoteId, charge.consigne.texte, charge.consigne.version, charge.consigne.empreinte.length], [m.Q, "Du zinc, pas d'inox.", 3, 32]);
   assert.equal(m.base.ecritures.length, 0);
-  assert.deepEqual(await lireLaConsigneDuDevis(m.base.client, m.Q), { etat: "en_cours", jobId: r.jobId, consigne: "Du zinc, pas d'inox.", portee: { sorte: "devis" }, posteVise: null, depuis: m.tables.jobs[0].created_at });
+  assert.deepEqual(await lireLaConsigneDuDevis(m.base.client, m.Q), { etat: "en_cours", jobId: r.jobId, consigne: "Du zinc, pas d'inox.", portee: { sorte: "devis" }, posteVise: null, depart: null, depuis: m.tables.jobs[0].created_at });
   // Une seule consigne à la fois.
   assert.deepEqual(await demanderUneProposition(m.base.client, U, m.Q, { version: 3, consigne: "Autre" }, m.lancer, { admin: m.base.client }), { error: CONSIGNE_EN_COURS });
 });
@@ -242,7 +242,7 @@ test("proposer, appliquer, puis revenir en arrière : le devis change seulement 
   assert.ok(!("error" in apres) && apres.etat === "appliquee" && apres.defaisable && apres.version === 4);
 
   const defait = await defaireUneProposition(m.base.client, m.base.client, m.Q, { jobId: d.jobId });
-  assert.deepEqual(defait, { message: "Le devis est revenu comme avant la consigne.", version: 5 });
+  assert.deepEqual(defait, { message: "Le devis est revenu comme avant votre demande.", version: 5 });
   assert.deepEqual(m.devis().positions, readPositions(avant));
   assert.equal(m.devis().total, 800);
   const fin = await lireLaConsigneDuDevis(m.base.client, m.Q);
@@ -419,7 +419,7 @@ test("portée : un poste qui existe, gardée par la tâche et par la réponse à
   const lu = await lireLaConsigneDuDevis(m.base.client, m.Q);
   assert.ok(!("error" in lu) && lu.etat === "prete");
   assert.deepEqual(lu.proposition.changements.map((c) => (c.sorte === "modifie" ? [c.rang, c.lie ?? false] : c.sorte)), [[0, false], [1, true]]);
-  assert.ok(lu.proposition.nonFait.includes("La consigne portait sur le poste 1 : un ajout ou un retrait de poste a été écarté."));
+  assert.ok(lu.proposition.nonFait.includes("La demande portait sur le poste 1 : un ajout ou un retrait de poste a été écarté."));
   // Le patron refuse le poste lié : seule la descente change.
   await appliquerUneProposition(m.base.client, m.base.client, m.Q, { jobId: d.jobId, gardes: [0] });
   assert.deepEqual(readPositions(m.devis().positions).map((p) => p.designation), ["Descente en zinc", "Chéneau en inox"]);
@@ -469,7 +469,7 @@ test("« Appliquer » avec les changements gardés, la quantité et le prix donn
   );
   assert.equal(m.devis().total, 550 + 1740);
   assert.deepEqual((m.tables.jobs[0].result as { selection: unknown }).selection, { gardes: [0, 2], quantites: { "2": 120 }, prix: { "2": 14.5 } });
-  assert.deepEqual(await defaireUneProposition(m.base.client, m.base.client, m.Q, { jobId: d.jobId }), { message: "Le devis est revenu comme avant la consigne.", version: 5 });
+  assert.deepEqual(await defaireUneProposition(m.base.client, m.base.client, m.Q, { jobId: d.jobId }), { message: "Le devis est revenu comme avant votre demande.", version: 5 });
   assert.deepEqual(m.devis().positions, readPositions(avant));
   assert.ok(m.base.ecritures.every((e) => e.table !== "price_items"));
 });
@@ -812,4 +812,47 @@ test("l'écriture du devis échoue après la marque : la marque est retirée ; r
   assert.ok(!("error" in lu) && lu.etat === "echec" && lu.erreur === PAS_ECRITE);
   assert.deepEqual(await ecarterUneReponse(n.base.client, n.base.client, n.Q, { jobId: jn }, plusTard), { message: "Réponse fermée." });
   assert.ok("jobId" in (await demanderUneProposition(n.base.client, U, n.Q, { version: 3, consigne: "Du zinc." }, n.lancer, { admin: n.base.client, maintenant: plusTard })));
+});
+
+test("après une question : la demande de départ gardée dans la tâche de suite ; « Réessayer » garde la question et la demande de départ", async () => {
+  const m = monde();
+  const d = await demanderUneProposition(m.base.client, U, m.Q, { version: 3, consigne: "Retirez les plinthes en option." }, m.lancer, { admin: m.base.client });
+  assert.ok("jobId" in d);
+  await preparer(m, { resume: "", question: "Lesquelles ?", non_fait: [], changements: [] });
+  const suite = await demanderUneProposition(m.base.client, U, m.Q, { version: 3, consigne: "Les plinthes", suiteDe: d.jobId }, m.lancer, { admin: m.base.client });
+  assert.ok("jobId" in suite);
+  assert.equal((m.tables.jobs[1].payload as { consigne: { depart: string } }).consigne.depart, "Retirez les plinthes en option.");
+  // Lue par n'importe quel appareil : la demande de départ, puis la réponse.
+  const enCours = await lireLaConsigneDuDevis(m.base.client, m.Q);
+  assert.ok(!("error" in enCours) && enCours.etat === "en_cours");
+  assert.deepEqual([enCours.depart, enCours.consigne], ["Retirez les plinthes en option.", "Les plinthes"]);
+  // Une seconde question puis une seconde réponse : la demande de départ reste la première.
+  await preparer(m, { resume: "", question: "Toutes les pièces ?", non_fait: [], changements: [] });
+  const encore = await demanderUneProposition(m.base.client, U, m.Q, { version: 3, consigne: "Oui", suiteDe: suite.jobId }, m.lancer, { admin: m.base.client });
+  assert.ok("jobId" in encore);
+  const charge2 = (m.tables.jobs[2].payload as { consigne: { depart: string; suite: unknown } }).consigne;
+  assert.deepEqual([charge2.depart, charge2.suite], ["Retirez les plinthes en option.", { consigne: "Les plinthes", question: "Toutes les pièces ?" }]);
+  // L'IA tombe en panne (ancienne phrase avec son code) : l'écran lit la phrase sans code.
+  await executeJob(m.tables.jobs.at(-1)!.id as string, {
+    supabase: m.base.client,
+    proposerConsigne: async () => {
+      throw new Error("Erreur du service d'IA (500) : réessayez.");
+    },
+  });
+  const echec = await lireLaConsigneDuDevis(m.base.client, m.Q);
+  assert.ok(!("error" in echec) && echec.etat === "echec");
+  assert.equal(echec.erreur, "L'IA ne répond pas pour le moment. Votre demande est gardée.");
+  assert.equal(echec.depart, "Retirez les plinthes en option.");
+  // « Réessayer » (reprise) : la même question et la même demande de départ suivent ; l'IA ne reçoit jamais « Oui » seul.
+  const refait = await demanderUneProposition(m.base.client, U, m.Q, { version: 3, consigne: "Oui", reprise: encore.jobId }, m.lancer, { admin: m.base.client });
+  assert.ok("jobId" in refait);
+  const charge3 = (m.tables.jobs[3].payload as { consigne: { depart: string; suite: unknown } }).consigne;
+  assert.deepEqual([charge3.depart, charge3.suite], [charge2.depart, charge2.suite]);
+  // Une reprise avec un autre texte : une demande neuve, sans question ni demande de départ.
+  await executeJob(m.tables.jobs.at(-1)!.id as string, { supabase: m.base.client, proposerConsigne: reponseIA({ resume: "Rien.", question: "", non_fait: [], changements: [] }) });
+  const neuve = await demanderUneProposition(m.base.client, U, m.Q, { version: 3, consigne: "Autre chose", reprise: refait.jobId }, m.lancer, { admin: m.base.client });
+  assert.ok("jobId" in neuve);
+  const charge4 = (m.tables.jobs[4].payload as { consigne: Record<string, unknown> }).consigne;
+  assert.deepEqual([charge4.depart, charge4.suite], [undefined, undefined]);
+  assert.equal(m.devis().version, 3);
 });

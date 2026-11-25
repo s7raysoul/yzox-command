@@ -28,13 +28,23 @@ const FACTEUR_MAX = 1000;
 export const QUANTITE_MAX = 1_000_000_000;
 
 export const REPONSE_ILLISIBLE = "Réponse illisible de l'IA : réessayez.";
-export const TROP_DE_CHANGEMENTS = "L'IA a proposé trop de changements : donnez une consigne plus simple, ou en plusieurs fois.";
+export const TROP_DE_CHANGEMENTS = "L'IA a proposé trop de changements : donnez une demande plus simple, ou en plusieurs fois.";
 /** Une option gardée sans prix : refusée à « Appliquer » (le client verrait une option sans montant). */
 export const OPTION_SANS_PRIX = "Une option a toujours un prix : donnez le sien, ou décochez ce changement.";
 /** La réponse à une question sur un poste, quand ce poste n'est plus à son rang ou a changé de texte. */
 export const POSTE_CHANGE = "Le poste a changé : redonnez votre demande.";
 /** Un second « Appliquer » sur une proposition déjà appliquée (le même appareil, ou un autre). */
 export const CHANGEMENTS_DEJA_APPLIQUES = "Ces changements sont déjà appliqués.";
+/** Le service d'IA en panne, surchargé ou injoignable : aucun code à l'écran, la demande reste (« Réessayer »). */
+export const IA_NE_REPOND_PAS = "L'IA ne répond pas pour le moment. Votre demande est gardée.";
+
+/**
+ * L'erreur d'une tâche telle que le patron la lit : les tâches d'avant ont pu garder « Erreur du service d'IA (500) :
+ * réessayez. » ; aucun code ne s'affiche, la phrase d'aujourd'hui le remplace.
+ */
+export function erreurLisible(texte: string): string {
+  return /^Erreur du service d'IA \([^)]*\)/.test(texte) ? IA_NE_REPOND_PAS : texte;
+}
 
 /**
  * Ce que la consigne peut changer. « devis » : tout le devis (modifier, retirer, ajouter) ; « poste » : seulement ce poste
@@ -53,7 +63,7 @@ export function lireLaPortee(v: unknown, nombreDePostes: number): Portee | { err
   if (p.sorte === "poste") {
     return typeof p.rang === "number" && Number.isInteger(p.rang) && p.rang >= 0 && p.rang < nombreDePostes ? { sorte: "poste", rang: p.rang } : { error: "Poste introuvable : rechargez la page." };
   }
-  return { error: "Portée de la consigne illisible : rechargez la page." };
+  return { error: "Portée de la demande illisible : rechargez la page." };
 }
 
 /** Un article de la bibliothèque retenu pour un poste, tel qu'il était au moment de la proposition. */
@@ -323,7 +333,7 @@ export function messageDeLaConsigne(input: {
 export function lireLaConsigne(texte: unknown): { consigne: string } | { error: string } {
   const consigne = typeof texte === "string" ? texte.replace(/\r\n/g, "\n").trim() : "";
   if (!consigne) return { error: "Écrivez ce que l'IA doit changer dans le devis." };
-  if (consigne.length > CONSIGNE_MAX) return { error: "La consigne est trop longue : 2 000 caractères au plus." };
+  if (consigne.length > CONSIGNE_MAX) return { error: "La demande est trop longue : 2 000 caractères au plus." };
   return { consigne };
 }
 
@@ -406,8 +416,8 @@ export function resumeDuPoste(p: QuotePosition, quantiteADonner = false): PosteR
 /** Le refus d'un changement hors de la portée, dit au patron (dans nonFait). */
 function horsPortee(portee: Portee): string {
   return portee.sorte === "poste"
-    ? `La consigne portait sur le poste ${portee.rang + 1} : un ajout ou un retrait de poste a été écarté.`
-    : "Cette consigne ajoute des postes seulement : un changement d'un poste existant a été écarté.";
+    ? `La demande portait sur le poste ${portee.rang + 1} : un ajout ou un retrait de poste a été écarté.`
+    : "Cette demande ajoute des postes seulement : un changement d'un poste existant a été écarté.";
 }
 
 /**
@@ -488,7 +498,7 @@ export function lireLaReponse(brut: unknown, positions: readonly QuotePosition[]
       }
       // Une quantité nouvelle sans dire d'où elle vient n'est pas reprise : la quantité d'avant reste.
       if (q !== null && q !== p.quantity && !vientDe) {
-        ecarter(`La nouvelle quantité du poste ${poste} ne venait ni de la consigne ni du devis : la quantité d'avant reste.`);
+        ecarter(`La nouvelle quantité du poste ${poste} ne venait ni de la demande ni du devis : la quantité d'avant reste.`);
         q = null;
       }
       const unite = typeof x.unite === "string" && x.unite !== "" ? x.unite : null;
@@ -636,7 +646,7 @@ function prixApres(p: QuotePosition | null, c: Extract<Changement, { sorte: "mod
 }
 
 function sourceDeLaQuantite(origine: "consigne" | "postes", raison: string) {
-  return clip(`${origine === "consigne" ? "Quantité de votre consigne" : "Quantité reprise des postes du devis"} : ${raison || "changée"}`, 300);
+  return clip(`${origine === "consigne" ? "Quantité de votre demande" : "Quantité reprise des postes du devis"} : ${raison || "changée"}`, 300);
 }
 
 /** Le poste après un changement « modifier » : prix et total recalculés, marqué corrigé. */

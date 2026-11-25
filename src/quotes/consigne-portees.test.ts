@@ -49,7 +49,7 @@ test("portée lue sur le devis de l'écran : tout le devis par défaut, un poste
   assert.deepEqual(lireLaPortee({ sorte: "poste", rang: 2 }, 3), { sorte: "poste", rang: 2 });
   assert.deepEqual(lireLaPortee({ sorte: "poste", rang: 3 }, 3), { error: "Poste introuvable : rechargez la page." });
   assert.deepEqual(lireLaPortee({ sorte: "ajout" }, 3), { sorte: "ajout" });
-  assert.deepEqual(lireLaPortee({ sorte: "tout" }, 3), { error: "Portée de la consigne illisible : rechargez la page." });
+  assert.deepEqual(lireLaPortee({ sorte: "tout" }, 3), { error: "Portée de la demande illisible : rechargez la page." });
   // L'IA reçoit tout le devis, et la portée en clair.
   const m = messageDeLaConsigne({ entreprise: { name: "X", cfc_codes: [], activity_description: null }, positions: DEVIS, articles: BIBLIOTHEQUE, consigne: "En zinc.", portee: { sorte: "poste", rang: 0 } });
   assert.match(m, /## Portée\nUn seul poste : la consigne porte sur le poste 1 \(« Descente en inox Ø 100 »\).*aucun ajout, aucun retrait\./);
@@ -77,7 +77,7 @@ test("un seul poste : le poste visé d'abord, puis ses postes liés avec leur ra
   ]);
   assert.deepEqual(lue.nonFait, [
     "Le poste 2 était proposé sans raison avec le poste 1 : ce changement a été écarté.",
-    "La consigne portait sur le poste 1 : un ajout ou un retrait de poste a été écarté.",
+    "La demande portait sur le poste 1 : un ajout ou un retrait de poste a été écarté.",
   ]);
   const issue = calculerLaProposition({ positions: devis, version: 1, empreinte: "e", consigne: "En zinc.", portee: { sorte: "poste", rang: 0 } }, lue);
   assert.ok(issue.etat === "prete");
@@ -106,7 +106,7 @@ test("ajout seulement : aucune modification ni aucun retrait des postes existant
     { sorte: "ajout" },
   ) as ReponseLue;
   assert.deepEqual(lue.changements.map((c) => c.sorte), ["ajoute"]);
-  assert.deepEqual(lue.nonFait, ["Cette consigne ajoute des postes seulement : un changement d'un poste existant a été écarté."]);
+  assert.deepEqual(lue.nonFait, ["Cette demande ajoute des postes seulement : un changement d'un poste existant a été écarté."]);
   const apres = appliquerLesChangements(DEVIS, lue.changements);
   // Le poste ajouté se place après le chéneau (sa place logique, donnée par l'IA), les autres restent tels quels.
   assert.deepEqual(apres.map((p) => p.designation), ["Descente en inox Ø 100", "Chéneau en zinc dév. 333", "Crochets de chéneau en zinc", "Bandeau de rive"]);

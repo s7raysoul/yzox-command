@@ -18,6 +18,7 @@ import {
 import type { Portee } from "@/quotes/consigne";
 import { doublureActive } from "@/quotes/consigne-doublure";
 import { lienDuDevis } from "@/quotes/lien-du-devis";
+import { DEVIS_CHANGE } from "@/quotes/postes";
 
 // Une consigne à l'IA sur un devis fait (demandes du patron du 25.11.2026) : tout le devis, un seul poste, ou des postes à
 // ajouter. L'IA propose, le patron garde ou écarte chaque changement, puis applique. Les actions ne font
@@ -27,8 +28,11 @@ import { lienDuDevis } from "@/quotes/lien-du-devis";
 
 export type { ChoixAAppliquer, EtatConsigne, Portee };
 
-/** Comme ResultatDevis (actions.ts) ; `version` : celle écrite par « Appliquer » ou « Revenir en arrière ». */
-export type ResultatConsigne = { error?: string; message?: string; aConfirmer?: boolean; version?: number; jobId?: string };
+/**
+ * Comme ResultatDevis (actions.ts) ; `version` : celle écrite par « Appliquer » ou « Revenir en arrière » ; `versionDepassee` :
+ * la demande est refusée parce que l'écran n'a pas la dernière version du devis (rien n'est parti).
+ */
+export type ResultatConsigne = { error?: string; message?: string; aConfirmer?: boolean; version?: number; jobId?: string; versionDepassee?: boolean };
 
 function rafraichir(quoteId: string) {
   revalidatePath("/");
@@ -40,12 +44,12 @@ function rafraichir(quoteId: string) {
  * « Donner la consigne » : `version` est celle que l'écran a lue ; `consigne`, le texte tapé ou dicté (2 000 caractères au
  * plus) ; `portee`, ce que la consigne peut changer (absente : tout le devis ; { sorte: "poste", rang } : seulement ce poste,
  * rang 0 pour le premier ; { sorte: "ajout" } : seulement des postes ajoutés, depuis « Ajouter un poste ») ; `suiteDe`, la
- * tâche dont l'IA a posé une question, quand la consigne y répond (elle garde la portée de la question). Rend `jobId` ; rien
- * n'est écrit dans le devis.
+ * tâche dont l'IA a posé une question, quand la consigne y répond (elle garde la portée de la question) ; `reprise`, la tâche
+ * refaite par « Refaire avec la même demande » ou « Réessayer ». Rend `jobId` ; rien n'est écrit dans le devis.
  */
 export async function donnerUneConsigne(
   quoteId: string,
-  input: { version: number; consigne: string; portee?: Portee | null; suiteDe?: string | null },
+  input: { version: number; consigne: string; portee?: Portee | null; suiteDe?: string | null; reprise?: string | null },
 ): Promise<ResultatConsigne> {
   const { supabase, user } = await requireUser();
   // La doublure à réponses enregistrées (développement seulement, consigne-doublure.ts) se passe de la clé.
@@ -53,7 +57,10 @@ export async function donnerUneConsigne(
   const r = await demanderUneProposition(supabase, user.id, String(quoteId), input ?? { version: NaN, consigne: "" }, (charge, id) => startJob("quote", charge, user.id, { id }), {
     admin: createAdminClient(),
   });
-  return "error" in r ? { error: r.error } : { jobId: r.jobId, message: r.message };
+  // La version de l'écran est dépassée (le devis a été enregistré dans un autre onglet ou sur un autre appareil) : l'écran relit
+  // le devis, puis relance la même demande sur la version à jour (consigne-etat.tsx), au lieu de redire « rechargez la page ».
+  if ("error" in r) return r.error === DEVIS_CHANGE ? { error: r.error, versionDepassee: true } : { error: r.error };
+  return { jobId: r.jobId, message: r.message };
 }
 
 /** Où en est la dernière consigne du devis (l'écran la relit pendant la préparation). Deux lectures de tables, aucune fonction. */
