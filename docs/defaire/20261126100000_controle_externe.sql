@@ -1,0 +1,136 @@
+-- Défaire la migration 20261126100000_controle_externe, en une seule transaction :
+--   1. public.bibliotheque_remplacer est retirée (le code publié avec elle retombe alors sur l'import d'avant : la base
+--      répond « fonction introuvable », PGRST202 ou 42883, et le remplacement se fait en plusieurs requêtes, comme avant).
+--   2. public.quotes_signe_verrouille() reprend sa définition d'avant (20261117260000) : pendant un envoi réservé, seul un
+--      changement de version est refusé.
+--   3. Les droits d'avant : exécution par public et anon de devis_prix_manquants, devis_postes_de_base, set_updated_at,
+--      offer_drafts_ouverte_selon_canal ; set_updated_at sans search_path.
+--   4. La migration quitte supabase_migrations.schema_migrations.
+-- Rien n'est perdu : aucune table, aucune donnée ; aucune ligne de price_items n'est touchée.
+-- Ordre : à tout moment (le code publié avec la migration sait faire sans elle).
+--
+--   en ligne : SQL Editor de Supabase, le fichier entier, tel quel, en une seule exécution ; ou
+--              psql "<chaîne de connexion de la base>" -v ON_ERROR_STOP=1 -f docs/defaire/20261126100000_controle_externe.sql
+--   en local : docker exec -i supabase_db_yzox-command psql -U postgres -v ON_ERROR_STOP=1 < docs/defaire/20261126100000_controle_externe.sql
+--
+-- Aucune méta-commande psql. Une erreur annule tout ; passé une seconde fois, il ne change rien (la fonction et la ligne
+-- d'historique sont déjà absentes, la même définition et les mêmes droits sont reposés).
+
+begin;
+
+-- Attendre un verrou cinq secondes au plus, puis renoncer (rien n'est changé) plutôt que de bloquer les requêtes.
+set local lock_timeout = '5s';
+
+-- 1.
+drop function if exists public.bibliotheque_remplacer(uuid, jsonb);
+
+-- 2. La définition d'avant (20261117260000), telle quelle.
+CREATE OR REPLACE FUNCTION public.quotes_signe_verrouille()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+declare
+  v_r record;
+begin
+  if tg_op = 'DELETE' then
+    if old.accepted_at is not null or old.signed_on_paper_on is not null then
+      raise exception 'Ce devis est signé : il ne peut pas être supprimé.' using errcode = 'YZ010';
+    end if;
+    -- 20261117230000 : un devis noté gagné ne se supprime pas non plus.
+    if old.outcome = 'gagne' then
+      raise exception 'Ce devis est noté gagné : il ne peut pas être supprimé.' using errcode = 'YZ010';
+    end if;
+    if exists (select 1 from public.quote_send_reservations r where r.quote_id = old.id) then
+      raise exception 'Un envoi de ce devis attend votre confirmation : il ne peut pas être supprimé avant.' using errcode = 'YZ013';
+    end if;
+    -- 20261117250000 (décision du patron) : un devis parti chez le client ne se supprime plus, il s'abandonne ; on garde
+    -- ce que le client a reçu (le journal des envois et ses PDF). Seul un devis jamais envoyé se supprime.
+    if old.sent_at is not null or exists (select 1 from public.quote_envois e where e.quote_id = old.id) then
+      raise exception 'Ce devis est parti chez le client : abandonnez-le.' using errcode = 'YZ019';
+    end if;
+    return old;
+  end if;
+  if old.accepted_at is not null or old.signed_on_paper_on is not null then
+    -- 20261117260000 : un devis signé (en ligne dans la version envoyée, ou sur papier) n'a plus de relance à prévoir ;
+    -- la remettre à nul reste permis.
+    if new.next_action_on is not null and new.next_action_on is distinct from old.next_action_on
+       and (old.signed_on_paper_on is not null or old.accepted_version is not distinct from old.sent_version) then
+      raise exception 'Ce devis est signé : il n''y a plus de relance à prévoir.' using errcode = 'YZ010';
+    end if;
+    -- 20261117240000 : un devis signé garde « gagné » ; la note interne et le montant final restent modifiables.
+    if new.outcome is distinct from old.outcome and new.outcome is distinct from 'gagne' then
+      raise exception 'Ce devis est signé : son suivi reste « Gagné ».' using errcode = 'YZ010';
+    end if;
+    -- Le contenu, l'envoi et le lien du devis signé.
+    if (new.company_id, new.number, new.title, new.client_name, new.client_address, new.client_email, new.description,
+        new.files, new.positions, new.remarks, new.total, new.version, new.group_id, new.status, new.plans_folder,
+        new.error, new.model, new.input_tokens, new.output_tokens, new.created_at,
+        new.sent_at, new.sent_version, new.sent_channel, new.sent_to, new.sent_subject, new.sent_message_id,
+        new.accept_token_hash, new.accept_until, new.signed_on_paper_on)
+       is distinct from
+       (old.company_id, old.number, old.title, old.client_name, old.client_address, old.client_email, old.description,
+        old.files, old.positions, old.remarks, old.total, old.version, old.group_id, old.status, old.plans_folder,
+        old.error, old.model, old.input_tokens, old.output_tokens, old.created_at,
+        old.sent_at, old.sent_version, old.sent_channel, old.sent_to, old.sent_subject, old.sent_message_id,
+        old.accept_token_hash, old.accept_until, old.signed_on_paper_on)
+      -- 20261117210000 : ce que le devis a en propre (rabais, escompte, introduction, conditions, validité).
+      or (new.discount_kind, new.discount_value, new.cash_discount_percent, new.cash_discount_days, new.intro_text,
+          new.terms_text, new.validity_days)
+         is distinct from
+         (old.discount_kind, old.discount_value, old.cash_discount_percent, old.cash_discount_days, old.intro_text,
+          old.terms_text, old.validity_days)
+      -- 20261117210000 : la fiche du carnet : rattacher un devis signé (de nul vers une fiche) reste permis, pas en changer.
+      or (new.client_id is distinct from old.client_id and old.client_id is not null)
+      -- Un chantier, un devis d'origine ou un auteur supprimés détachent le devis (on delete set null) : seulement vers nul.
+      or (new.project_id is distinct from old.project_id and new.project_id is not null)
+      or (new.copied_from is distinct from old.copied_from and new.copied_from is not null)
+      or (new.created_by is distinct from old.created_by and new.created_by is not null)
+      or (new.signed_on_paper_by is distinct from old.signed_on_paper_by and new.signed_on_paper_by is not null)
+      -- La signature : elle ne s'efface ni ne se réécrit ; seule une signature plus récente de la version envoyée la
+      -- remplace (accept_quote_signed, sur un devis renvoyé dans une nouvelle version avant 20261117200000), et seulement
+      -- si l'ancienne avait une version (20261117230000 : une version nulle ne laisse plus passer de réécriture).
+      or ((new.accepted_at, new.accepted_name, new.accepted_version, new.accepted_title, new.accepted_gross, new.accepted_net)
+            is distinct from
+          (old.accepted_at, old.accepted_name, old.accepted_version, old.accepted_title, old.accepted_gross, old.accepted_net)
+          and not coalesce(new.accepted_at is not null and old.accepted_at is not null and old.accepted_version is not null
+                           and new.accepted_version > old.accepted_version
+                           and new.accepted_version = new.sent_version and new.accepted_version = new.version, false)) then
+      raise exception 'Ce devis est signé : il ne peut plus être modifié. Faites-en une copie pour le corriger.' using errcode = 'YZ010';
+    end if;
+    return new;
+  end if;
+  -- Un envoi réservé : la version qui part est figée jusqu'à la confirmation (ou « Non, il n'est pas parti »).
+  if new.version is distinct from old.version
+     and exists (select 1 from public.quote_send_reservations r where r.quote_id = old.id) then
+    raise exception 'Un envoi de ce devis attend votre confirmation : il ne peut pas être modifié avant.' using errcode = 'YZ013';
+  end if;
+  -- 20261117230000 : pendant une réservation, seul l'envoi réservé s'enregistre. Un e-mail : celui qui porte le jeton de la
+  -- réservation (le canal n'est pas lu : quotes_sent_channel le recalcule en « lien » quand un e-mail sans identifiant suit
+  -- un e-mail) ; un lien à partager ou une remise en main propre : un envoi de ce canal-là. La réservation n'est lue que si
+  -- un envoi change (seul le serveur écrit l'envoi).
+  if (new.sent_at, new.sent_version, new.sent_channel, new.accept_token_hash)
+       is distinct from (old.sent_at, old.sent_version, old.sent_channel, old.accept_token_hash) then
+    select r.channel, r.accept_token_hash into v_r from public.quote_send_reservations r where r.quote_id = old.id;
+    if found and not (case when v_r.channel = 'email' then new.accept_token_hash is not distinct from v_r.accept_token_hash
+                           else new.sent_channel is not distinct from v_r.channel end) then
+      raise exception 'Un envoi de ce devis par e-mail attend votre confirmation : rien d''autre ne part avant.' using errcode = 'YZ013';
+    end if;
+  end if;
+  return new;
+end;
+$function$;
+
+-- 3. Les droits d'avant.
+grant execute on function public.devis_prix_manquants(jsonb) to public, anon;
+grant execute on function public.devis_postes_de_base(jsonb) to public, anon;
+alter function public.set_updated_at() reset search_path;
+grant execute on function public.set_updated_at() to public, anon;
+grant execute on function public.offer_drafts_ouverte_selon_canal() to public, anon;
+
+-- 4.
+delete from supabase_migrations.schema_migrations where version = '20261126100000';
+
+notify pgrst, 'reload schema';
+
+commit;

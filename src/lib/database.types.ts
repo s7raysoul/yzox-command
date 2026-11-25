@@ -1576,6 +1576,9 @@ isOneToOne: true
               "libelle": string,"ordre": number,"sorte": string
             }[]
                            },
+"bibliotheque_remplacer":
+{ Args: { "p_company": string,"p_lignes": Json }; Returns: number
+                           },
 "bordereau_confirmer":
 { Args: { "p_empreinte": string,"p_estimate": string,"p_feuille": number,"p_lu"?: string,"p_reponse": string }; Returns: Json
                            },
