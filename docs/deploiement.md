@@ -201,7 +201,7 @@ Ce qui change pour l'équipe dès le déploiement :
 
 **Défaire** : Netlify, **Deploys**, le dernier déploiement de la v3.5 (07.11.2026), **Publish deploy**. Rien à défaire dans la base. Le numéro de build de `/login` redevient celui noté à l'étape 1. Attention : après ce retour en arrière, `main` contient toujours le correctif, et la prochaine publication de `main` le remettrait en ligne ; si le correctif lui-même est en cause, il faut d'abord le corriger ou l'annuler dans `main` (et vérifier dans Netlify que la publication automatique n'est pas restée bloquée sur l'ancien déploiement).
 
-### Mise à jour v4.1 « modifier un devis avec l'IA » (prête le 25.11.2026, attend le « mets en ligne »)
+### Mise à jour v4.1 « modifier un devis avec l'IA » (en ligne depuis le 25.11.2026)
 
 **Pourquoi.** Demande du patron (25.11.2026) : après la lecture des plans, pouvoir dire ou écrire à l'IA ce qu'il faut changer (« pas de chéneaux ni de descentes en inox, je les veux en zinc ») et qu'elle adapte tout le devis ; pouvoir aussi le faire poste par poste, lui faire ajouter des postes qui manquent, et rajouter des plans oubliés. Jusqu'ici le devis se corrigeait poste par poste : 100 à 150 gestes pour changer une matière sur dix postes (relevé de l'ergonome).
 
@@ -218,6 +218,8 @@ Ce qui change pour l'équipe dès le déploiement :
 **Lectures** : aucune lecture lourde (`rpc`) de plus. À l'ouverture d'un devis encore modifiable : deux lectures de tables (le devis, sa dernière tâche). Pendant le travail de l'IA : la même relecture toutes les 3 s, puis 5, 10 et 20 s ; arrêtée onglet caché, panneau fermé depuis 3 minutes, et après 16 minutes.
 
 **Marche à suivre** : hors de la chaîne du matin (05:00 à 07:00 UTC) et sans tâche en cours ; 1. `main` reçoit `devis-ia` (avance simple) ; 2. `pnpm build` et l'essai local des cinq fonctions de fond ; 3. `git push origin main` ; 4. attendre le déploiement « ready » ; 5. `/login` répond 200 ; 6. le journal des fonctions ne montre aucune erreur. **Contrôles au premier usage du patron** (lecture seule) : une tâche `quote` avec `payload.consigne`, finie `done` ; aucune `rpc` nouvelle au journal de la base ; la durée de la tâche ; `quotes.version` n'avance qu'à « Appliquer ».
+
+**Fait le 25.11.2026** (accord du patron : « Oui, mettez en ligne ») : à 16:05 UTC, aucune tâche en cours ni requête active ; `main` avancé à `4ec51669`, construction et cinq fonctions de fond essayées en local, `git push origin main`, déploiement `6b070749a3bbcf028f98b5eb` prêt à 16:07 UTC, `/login` 200, aucune erreur au journal de l'hébergeur. **Pas encore vu** : une vraie demande du patron en ligne (contrôles « au premier usage » ci-dessus), la dictée sur son téléphone.
 
 **Pour défaire** : Netlify, **Deploys**, le déploiement d'avant (`6b069c1e41328243de1203de`, code `28af27cf`), **Publish deploy** ; `main` contient toujours le code : l'annuler d'abord dans `main` s'il est en cause. Rien à défaire dans la base. **Attention** : ne revenir en arrière que lorsqu'aucune demande à l'IA n'est en file ou en cours (`select id from jobs where type = 'quote' and payload ? 'consigne' and status in ('queued','running');`) : le code d'avant traiterait cette tâche comme une lecture de plans. Les devis déjà modifiés restent modifiés (ce sont des corrections ordinaires).
 
