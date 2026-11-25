@@ -865,20 +865,18 @@ export function EcranDevis({
                 <BoutonIA dispo={dispoIA} taille="compacte" onClick={() => ia.ouvrir({ sorte: "ajout" })}>
                   Ajouter avec l&apos;IA
                 </BoutonIA>
+                {/* Demande du patron (25.11.2026) : « rajouter des plans si j'ai oublié d'en mettre dès le début ». La fonction
+                    existait, en lien dans une phrase grise : il ne la voyait pas. Un vrai bouton, à côté des deux autres ajouts. */}
+                {devis.status === "done" && (
+                  <Bouton variante="secondaire" taille="compacte" icone={FileUp} className="flex-1" onClick={() => apresEnregistrement(() => setPanneau("plans"))}>
+                    Joindre des plans
+                  </Bouton>
+                )}
               </div>
             )}
             {/* Maquette, écran 8 : les plans sont une aide, jamais un passage obligé ; leurs postes s'ajoutent à ceux tapés. */}
             {!verrouille && devis.status === "done" && (
-              <p className="px-[18px] pt-1 pb-2 text-second text-encre-2">
-                Des plans ? L&apos;IA peut les lire et proposer les postes, avec vos prix.{" "}
-                <button
-                  type="button"
-                  onClick={() => apresEnregistrement(() => setPanneau("plans"))}
-                  className="inline py-3 font-bold text-action-texte underline-offset-2 hover:underline"
-                >
-                  Joindre des plans
-                </button>
-              </p>
+              <p className="px-[18px] pt-1 pb-2 text-second text-encre-2">Plans oubliés ? L&apos;IA les lit et ajoute leurs postes, avec vos prix. Les postes déjà là restent.</p>
             )}
           </Carte>
           )}
