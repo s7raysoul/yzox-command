@@ -1,23 +1,24 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore, useTransition } from "react";
-import { annulerLaProposition, appliquerLaProposition, donnerUneConsigne, lireLaConsigne, revenirAvantLaConsigne, type ResultatConsigne } from "@/app/(app)/_devis/consigne-actions";
+import { annulerLaProposition, appliquerLaProposition, donnerUneConsigne, fermerLaReponse, lireLaConsigne, revenirAvantLaConsigne, type ResultatConsigne } from "@/app/(app)/_devis/consigne-actions";
 import { auReseau } from "@/lib/au-reseau";
 import { useMessage } from "@/kit/message";
 import { TOUT_LE_DEVIS, type Portee } from "@/quotes/consigne";
-import type { EtatConsigne } from "@/quotes/consigne-serveur";
+import type { DemandeDonnee, EtatConsigne } from "@/quotes/consigne-serveur";
 import {
   attendQuelqueChose,
   carteDuHaut,
   CHOIX_VIDE,
   delaiDeRelecture,
+  designationVisee,
   etatDeLaRelecture,
   messageApresApplication,
   phaseDeLaConsigne,
   porteeDeLEtat,
   positionsDeLaPage,
+  posteToujoursEnPlace,
   type Choix,
-  type Ligne,
   type Phase,
 } from "./consigne-ecran";
 import type { Executer } from "./pour-ce-devis";
@@ -39,22 +40,9 @@ export function useEcranLarge(): boolean {
   );
 }
 
-const ECARTEE = (quoteId: string) => `consigne-ecartee:${quoteId}`;
-
-function lireEcartee(quoteId: string): string | null {
-  try {
-    return window.localStorage.getItem(ECARTEE(quoteId));
-  } catch {
-    return null;
-  }
-}
-
-function noterEcartee(quoteId: string, jobId: string) {
-  try {
-    window.localStorage.setItem(ECARTEE(quoteId), jobId);
-  } catch {
-    // Stockage refusé (navigation privée) : la carte reviendra au prochain chargement, rien de grave.
-  }
+/** Ce que porte chaque état d'une demande (la tâche, le texte, la portée, le poste visé), pour passer d'un état à l'autre. */
+function demandeDe(e: Exclude<EtatConsigne, { etat: "aucune" }>): DemandeDonnee {
+  return { jobId: e.jobId, consigne: e.consigne, portee: e.portee, posteVise: e.posteVise };
 }
 
 export type DependancesConsigne = {
@@ -77,6 +65,8 @@ export type DependancesConsigne = {
   rangDuPoste: (cle: string) => number | null;
   /** La désignation d'un poste par son rang dans la version enregistrée. */
   designationAuRang: (rang: number) => string | null;
+  /** La clé à l'écran du poste de ce rang dans la version enregistrée (null : aucun). */
+  cleAuRang: (rang: number) => string | null;
   /** Au téléphone et sur un ordinateur moyen, la demande vit dans un panneau ; sur ordinateur large, dans la colonne de droite. */
   large: boolean;
 };
@@ -105,8 +95,6 @@ export function useConsigne(d: DependancesConsigne) {
   const [reponse, setReponse] = useState("");
   const [erreur, setErreur] = useState<string | null>(null);
   const [choixPar, setChoixPar] = useState<{ jobId: string; choix: Choix } | null>(null);
-  const [lancees, setLancees] = useState<Map<string, Portee>>(() => new Map());
-  const [ecartee, setEcartee] = useState<string | null>(null);
   const [enCours, demarrer] = useTransition();
   // Relire l'état : la date où le panneau a été fermé pendant le travail, et un compteur pour relancer la relecture.
   const fermeLe = useRef<number | null>(null);
@@ -117,11 +105,6 @@ export function useConsigne(d: DependancesConsigne) {
   useEffect(() => {
     ouvertRef.current = ouvert;
   }, [ouvert]);
-  useEffect(() => {
-    // Lu après l'hydratation : le stockage du navigateur n'existe pas au rendu du serveur.
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- une seule lecture, au montage
-    setEcartee(lireEcartee(d.quoteId));
-  }, [d.quoteId]);
 
   const jobId = etat.etat === "aucune" ? null : etat.jobId;
   const choix = choixPar && choixPar.jobId === jobId ? choixPar.choix : CHOIX_VIDE;
@@ -177,9 +160,9 @@ export function useConsigne(d: DependancesConsigne) {
   }, [enAttente, relancer, d.quoteId, d.large]);
 
   const porteeSaisie: Portee = entree.sorte === "poste" ? { sorte: "poste", rang: entree.rang } : entree.sorte === "ajout" ? { sorte: "ajout" } : TOUT_LE_DEVIS;
-  // Un échec ou « rien à changer » écartés : la saisie reprend sa place (la colonne de l'ordinateur, le panneau).
-  const phase: Phase = phaseDeLaConsigne(etat, nouvelle || (jobId !== null && ecartee === jobId));
-  const portee: Portee = phase === "saisie" ? porteeSaisie : (porteeDeLEtat(etat, lancees) ?? TOUT_LE_DEVIS);
+  // Un échec ou « rien à changer » fermés deviennent « annulée » (chez le serveur) : la saisie reprend sa place.
+  const phase: Phase = phaseDeLaConsigne(etat, nouvelle);
+  const portee: Portee = phase === "saisie" ? porteeSaisie : (porteeDeLEtat(etat) ?? TOUT_LE_DEVIS);
 
   function ouvrir(e: Entree) {
     const attend = attendQuelqueChose(etat);
@@ -231,10 +214,11 @@ export function useConsigne(d: DependancesConsigne) {
         const r: ResultatConsigne = await auReseau(() => donnerUneConsigne(d.quoteId, { version: d.version(), consigne: lu, portee: p, suiteDe }));
         lancement.current = false;
         if (r.error || !r.jobId) return setErreur(r.error ?? "La demande n'a pas pu partir : réessayez.");
-        const id = r.jobId;
-        const porteeLancee = suiteDe ? (lancees.get(suiteDe) ?? p ?? TOUT_LE_DEVIS) : (p ?? TOUT_LE_DEVIS);
-        setLancees((m) => new Map(m).set(id, porteeLancee));
-        setEtat({ etat: "en_cours", jobId: id, consigne: lu, depuis: new Date().toISOString() });
+        // La réponse à une question garde la portée (et le poste) de la demande qui l'a posée, comme le serveur.
+        const avant = suiteDe && etat.etat !== "aucune" ? etat : null;
+        const porteeLancee = avant ? avant.portee : (p ?? TOUT_LE_DEVIS);
+        const posteVise = avant ? avant.posteVise : porteeLancee.sorte === "poste" ? d.designationAuRang(porteeLancee.rang) : null;
+        setEtat({ etat: "en_cours", jobId: r.jobId, consigne: lu, portee: porteeLancee, posteVise, depuis: new Date().toISOString() });
         setNouvelle(false);
         fermeLe.current = null;
         apres?.();
@@ -244,91 +228,100 @@ export function useConsigne(d: DependancesConsigne) {
 
   const lancer = () => lancerAvec(texte, porteeSaisie, null, () => setTexte(""));
   const repondre = () => etat.etat === "question" && lancerAvec(reponse, null, etat.jobId, () => setReponse(""));
+  /** Une réponse à toucher (un choix proposé par l'IA) : elle part comme si le patron l'avait écrite. */
+  const repondreAvec = (choisi: string) => etat.etat === "question" && lancerAvec(choisi, null, etat.jobId, () => setReponse(""));
 
-  /** « Refaire avec la même demande » : la même demande et la même portée ; un poste qui a bougé fait repasser par la saisie. */
+  /** « Refaire avec la même demande » / « Réessayer » : la même demande et la même portée ; un poste qui a bougé fait repasser par la saisie. */
   function refaire() {
     if (etat.etat !== "prete" && etat.etat !== "echec") return;
-    const p = etat.etat === "prete" ? etat.proposition.portee : (lancees.get(etat.jobId) ?? null);
-    if (!p) return changerLaDemande();
-    if (p.sorte === "poste" && etat.etat === "prete") {
-      const vise = etat.proposition.changements.find((c) => c.sorte === "modifie" && c.rang === p.rang && !(c as Ligne).lie);
-      const avant = vise && vise.sorte === "modifie" ? vise.avant.designation : null;
-      if (avant !== null && d.designationAuRang(p.rang) !== avant) {
-        changerLaDemande();
-        return setErreur("Le poste a changé de place ou de texte : relisez la demande, puis préparez-la de nouveau.");
-      }
+    const p = etat.portee;
+    if (!posteToujoursEnPlace(etat, d.designationAuRang)) {
+      changerLaDemande();
+      return setErreur("Le poste a changé de place ou de texte : relisez la demande, puis préparez-la de nouveau.");
     }
-    const consigne = etat.consigne;
+    const { consigne, posteVise } = etat;
     d.apresEnregistrement(() =>
       demarrer(async () => {
         lancement.current = true;
         const r: ResultatConsigne = await auReseau(() => donnerUneConsigne(d.quoteId, { version: d.version(), consigne, portee: p }));
         lancement.current = false;
         if (r.error || !r.jobId) return setErreur(r.error ?? "La demande n'a pas pu partir : réessayez.");
-        const id = r.jobId;
-        setLancees((m) => new Map(m).set(id, p));
-        setEtat({ etat: "en_cours", jobId: id, consigne, depuis: new Date().toISOString() });
+        setEtat({ etat: "en_cours", jobId: r.jobId, consigne, portee: p, posteVise, depuis: new Date().toISOString() });
         setNouvelle(false);
       }),
     );
   }
 
-  /** « Changer la demande » : la saisie, la demande d'avant déjà écrite. */
+  /**
+   * « Changer la demande » : la saisie, la demande d'avant déjà écrite, avec sa portée (même après un rechargement). Un poste
+   * qui a changé de place ou de texte : la demande repasse sur tout le devis, et la phrase le dit.
+   */
   function changerLaDemande() {
     if (etat.etat === "aucune") return;
-    const p = porteeDeLEtat(etat, lancees);
+    const p = etat.portee;
     setTexte(etat.consigne);
-    if (p?.sorte === "ajout") setEntree({ sorte: "ajout" });
-    else if (p?.sorte !== "poste") setEntree({ sorte: "devis" });
     setNouvelle(true);
     setErreur(null);
+    if (p.sorte === "ajout") return setEntree({ sorte: "ajout" });
+    if (p.sorte === "devis") return setEntree({ sorte: "devis" });
+    const cle = d.cleAuRang(p.rang);
+    if (cle && posteToujoursEnPlace(etat, d.designationAuRang)) return setEntree({ sorte: "poste", cle, rang: p.rang, designation: designationVisee(etat) ?? "" });
+    setEntree({ sorte: "devis" });
+    setErreur(`Le poste ${p.rang + 1} a changé de place ou de texte : cette demande vaut maintenant pour tout le devis. Relisez-la.`);
   }
 
   /** « Annuler » (une proposition, une question) ou « Arrêter l'IA » (pendant le travail) : rien n'est écrit dans le devis. */
   function annuler(arret = false) {
     if (etat.etat === "aucune") return;
-    const { jobId: id, consigne } = etat;
+    const demande = demandeDe(etat);
     demarrer(async () => {
-      const r = await auReseau(() => annulerLaProposition(d.quoteId, { jobId: id }));
+      const r = await auReseau(() => annulerLaProposition(d.quoteId, { jobId: demande.jobId }));
       if (r.error) return setErreur(r.error);
-      setEtat({ etat: "annulee", jobId: id, consigne });
+      setEtat({ etat: "annulee", ...demande });
       setOuvert(false);
       montrer(arret ? "IA arrêtée : le devis n'a pas changé." : (r.message ?? "Proposition annulée : le devis n'a pas changé."));
     });
   }
 
-  /** « Fermer » après « rien à changer » ou un échec : la carte du haut ne revient pas (ce navigateur s'en souvient). */
+  /**
+   * « Fermer » après « rien à changer » ou un échec : la réponse est marquée vue chez le serveur (fermerLaReponse), pour que ni
+   * cet appareil ni un autre ne la remontre. Le panneau se ferme tout de suite ; un refus du serveur est dit en message.
+   */
   function ecarter() {
     if (etat.etat !== "sans_effet" && etat.etat !== "echec") return fermer();
-    noterEcartee(d.quoteId, etat.jobId);
-    setEcartee(etat.jobId);
+    const demande = demandeDe(etat);
+    setEtat({ etat: "annulee", ...demande });
     setTexte("");
     setEntree({ sorte: "devis" });
-    // « Rien à changer » se range aussi chez le serveur (annulée) ; un échec n'y laisse rien à ranger.
-    if (etat.etat === "sans_effet") void auReseau(() => annulerLaProposition(d.quoteId, { jobId: etat.jobId }));
     setOuvert(false);
+    void auReseau(() => fermerLaReponse(d.quoteId, { jobId: demande.jobId }))
+      .then((r) => {
+        if (r.error) montrer(`${r.error} La réponse de l'IA pourra revenir au prochain chargement.`);
+      })
+      .catch(() => montrer("Pas de réseau : la réponse de l'IA pourra revenir au prochain chargement."));
   }
 
   const positions = positionsDeLaPage(d.postes);
   const relecture = etat.etat === "prete" ? etatDeLaRelecture(positions, etat.proposition, choix) : null;
 
   /** « Revenir au devis d'avant les changements de l'IA » (la ligne, ou « Annuler » du message) : rien d'autre ne change. */
-  async function revenirSansDemander(id: string, consigne: string): Promise<{ error?: string } | void> {
-    const r = await auReseau(() => revenirAvantLaConsigne(d.quoteId, { jobId: id, confirmeCorrection: d.correction() }));
+  async function revenirSansDemander(demande: DemandeDonnee): Promise<{ error?: string } | void> {
+    const r = await auReseau(() => revenirAvantLaConsigne(d.quoteId, { jobId: demande.jobId, confirmeCorrection: d.correction() }));
     if (r.error) return { error: r.error };
-    setEtat({ etat: "defaite", jobId: id, consigne });
+    setEtat({ etat: "defaite", ...demande });
     d.relire();
   }
 
   function revenir() {
     if (etat.etat !== "appliquee") return;
-    const { jobId: id, consigne } = etat;
+    const demande = demandeDe(etat);
+    const id = demande.jobId;
     d.apresEnregistrement(() =>
       demarrer(async () => {
         const e = await d.executer(
           (confirme) => auReseau(() => revenirAvantLaConsigne(d.quoteId, { jobId: id, confirmeCorrection: confirme })),
           (r) => {
-            setEtat({ etat: "defaite", jobId: id, consigne });
+            setEtat({ etat: "defaite", ...demande });
             montrer(r.message ?? "Le devis est revenu comme avant les changements de l'IA.", { suivre: true });
             d.relire();
           },
@@ -340,7 +333,9 @@ export function useConsigne(d: DependancesConsigne) {
 
   function appliquer() {
     if (etat.etat !== "prete" || !relecture || !relecture.bouton.disponible) return;
-    const { jobId: id, consigne, proposition } = etat;
+    const { proposition } = etat;
+    const demande = demandeDe(etat);
+    const id = demande.jobId;
     const envoi = relecture.envoi;
     const gardees = envoi.gardes.map((i) => proposition.changements[i]);
     setErreur(null);
@@ -350,9 +345,9 @@ export function useConsigne(d: DependancesConsigne) {
           (confirme) => auReseau(() => appliquerLaProposition(d.quoteId, { jobId: id, gardes: envoi.gardes, quantites: envoi.quantites, prix: envoi.prix, confirmeCorrection: confirme })),
           (r) => {
             const version = (r as ResultatConsigne).version ?? d.version();
-            setEtat({ etat: "appliquee", jobId: id, consigne, proposition, version, defaisable: true });
+            setEtat({ etat: "appliquee", ...demande, proposition, version, defaisable: true, appliqueeLe: new Date().toISOString(), nombre: gardees.length });
             setOuvert(false);
-            montrer(messageApresApplication(gardees), { annuler: () => revenirSansDemander(id, consigne) });
+            montrer(messageApresApplication(gardees), { annuler: () => revenirSansDemander(demande) });
             d.relire();
           },
         );
@@ -379,20 +374,20 @@ export function useConsigne(d: DependancesConsigne) {
     choix,
     setChoix,
     relecture,
-    ecartee,
     ouvrir,
     voir,
     fermer,
     lancer,
     repondre,
+    repondreAvec,
     refaire,
     changerLaDemande,
     annuler,
     ecarter,
     appliquer,
     revenir,
-    /** La portée de la demande en cours est connue (lancée sur cet écran, ou lue dans la proposition). */
-    porteeConnue: porteeDeLEtat(etat, lancees) !== null,
+    /** La portée de la demande est connue : toujours, dès qu'il y a une demande (le serveur la donne dans chaque état). */
+    porteeConnue: porteeDeLEtat(etat) !== null,
     /** La demande vit dans la colonne de droite (ordinateur large, tout le devis), pas dans un panneau. */
     dansLaColonne: d.large && portee.sorte === "devis",
   };

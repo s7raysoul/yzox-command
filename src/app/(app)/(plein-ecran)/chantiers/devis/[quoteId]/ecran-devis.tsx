@@ -538,6 +538,7 @@ export function EcranDevis({
     correction: () => correctionRef.current,
     rangDuPoste: (cle) => etatRef.current.postes.find((x) => x.cle === cle)?.origin ?? null,
     designationAuRang: (rang) => etatRef.current.postes.find((x) => x.origin === rang)?.designation ?? null,
+    cleAuRang: (rang) => etatRef.current.postes.find((x) => x.origin === rang)?.cle ?? null,
     large,
   });
   /** « Modifier avec l'IA » (tout le devis) : le panneau ; sur ordinateur large, la carte de la colonne de droite. */

@@ -4,13 +4,17 @@ import type { PriceItem } from "@/estimates/library";
 import {
   appliquerLesChangements,
   calculerLaProposition,
+  CHOIX_LONGUEUR_MAX,
   lireLaConsigne,
   lireLaReponse,
+  lireLesChoix,
   MAX_CHANGEMENTS,
   messageDeLaConsigne,
   prixToujoursLesMemes,
   articlesDesChangements,
+  REGLES_CONSIGNE,
   REPONSE_ILLISIBLE,
+  SCHEMA_CONSIGNE,
   texteDeLaBibliotheque,
   TROP_DE_CHANGEMENTS,
   type ReponseLue,
@@ -106,7 +110,44 @@ test("consigne ambiguë : une question, et aucun changement même si l'IA en a m
   const lue = lireLaReponse(reponse([changement({ article: "P4" })], { question: "Voulez-vous aussi les naissances en zinc ?" }), DEVIS, BIBLIOTHEQUE) as ReponseLue;
   assert.deepEqual(lue.changements, []);
   const issue = calculerLaProposition(base, lue);
-  assert.deepEqual(issue, { etat: "question", question: "Voulez-vous aussi les naissances en zinc ?", resume: "Résumé.", nonFait: [] });
+  assert.deepEqual(issue, { etat: "question", question: "Voulez-vous aussi les naissances en zinc ?", choix: [], resume: "Résumé.", nonFait: [] });
+  // Avec des réponses à toucher : gardées avec la question.
+  const avecChoix = lireLaReponse(reponse([], { question: "Quel zinc voulez-vous ?", choix: ["Zinc-titane naturel", "Zinc prépatiné gris"] }), DEVIS, BIBLIOTHEQUE) as ReponseLue;
+  assert.deepEqual(calculerLaProposition(base, avecChoix), { etat: "question", question: "Quel zinc voulez-vous ?", choix: ["Zinc-titane naturel", "Zinc prépatiné gris"], resume: "Résumé.", nonFait: [] });
+  // Sans question, les choix ne servent à rien : jamais gardés.
+  assert.deepEqual((lireLaReponse(reponse([], { choix: ["Oui", "Non"] }), DEVIS, BIBLIOTHEQUE) as ReponseLue).choix, []);
+});
+
+test("les réponses à toucher : courtes, sans doublon, jamais un prix ni un identifiant d'article, 2 à 4", () => {
+  assert.deepEqual(lireLesChoix(["Oui, les plafonds", "Non, les murs"]), ["Oui, les plafonds", "Non, les murs"]);
+  // Doublons (casse, accents, ponctuation) : un seul ; « autre chose » : le champ libre le fait déjà.
+  assert.deepEqual(lireLesChoix(["Zinc prépatiné", "zinc prepatine.", "Zinc-titane", "Autre chose"]), ["Zinc prépatiné", "Zinc-titane"]);
+  // Un prix, sous toutes ses formes, ou un identifiant d'article : écarté.
+  for (const prix of ["Zinc à 62.00 le m", "Zinc, CHF 62", "Zinc 62 fr.", "Zinc 62.-", "Zinc 1'200 le lot", "Zinc à 62 francs", "Zinc (P12)"]) {
+    assert.deepEqual(lireLesChoix([prix, "Zinc-titane", "Cuivre"]), ["Zinc-titane", "Cuivre"], prix);
+  }
+  // Une dimension n'est pas un prix.
+  assert.deepEqual(lireLesChoix(["Descente Ø 100", "Descente Ø 120", "Plaques de 12.5 mm"]), ["Descente Ø 100", "Descente Ø 120", "Plaques de 12.5 mm"]);
+  // Trop long : écarté plutôt que coupé au milieu d'un mot.
+  assert.deepEqual(lireLesChoix(["x".repeat(CHOIX_LONGUEUR_MAX + 1), "Oui", "Non"]), ["Oui", "Non"]);
+  // 4 au plus ; moins de 2 valables : aucune (la question se répond librement) ; pas une liste : aucune.
+  assert.deepEqual(lireLesChoix(["A1", "B1", "C1", "D1", "E1"]), ["A1", "B1", "C1", "D1"]);
+  assert.deepEqual(lireLesChoix(["Oui", "CHF 12"]), []);
+  assert.deepEqual(lireLesChoix(["Oui", 3, null, ""]), []);
+  assert.deepEqual(lireLesChoix("Oui, non"), []);
+  // Les restes techniques de l'IA sont nettoyés comme ailleurs.
+  assert.deepEqual(lireLesChoix(["`Oui`", "Non  merci"]), ["Oui", "Non merci"]);
+});
+
+test("la consigne système : l'interprétation la plus probable dans la question, des réponses à toucher, pas de sigle", () => {
+  assert.match(REGLES_CONSIGNE, /dictée à voix haute/);
+  assert.match(REGLES_CONSIGNE, /propose l'interprétation la plus probable/);
+  assert.match(REGLES_CONSIGNE, /« Parlez-vous des plafonds suspendus \? »/);
+  assert.match(REGLES_CONSIGNE, /choix : avec une question, 2 à 4 réponses courtes/);
+  assert.match(REGLES_CONSIGNE, /Jamais de prix ni de montant/);
+  assert.match(REGLES_CONSIGNE, /pas de sigle ni de code repris des désignations \(« Q4 »/);
+  assert.deepEqual(SCHEMA_CONSIGNE.required, ["resume", "question", "choix", "non_fait", "changements"]);
+  assert.deepEqual(SCHEMA_CONSIGNE.properties.choix, { type: "array", items: { type: "string" } });
 });
 
 test("consigne sans effet : aucun changement, ou des changements qui ne changent rien", () => {

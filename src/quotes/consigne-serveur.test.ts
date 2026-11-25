@@ -13,12 +13,14 @@ import {
   demanderUneProposition,
   DEVIS_CHANGE_DEPUIS,
   DEVIS_VIDE,
+  ecarterUneReponse,
   lireLaConsigneDuDevis,
   PRIX_CHANGES,
   PROPOSITION_ANNULEE,
   PROPOSITION_DEJA_APPLIQUEE,
   PROPOSITION_REMPLACEE,
   QUESTION_INTROUVABLE,
+  REPONSE_CHANGEE,
 } from "./consigne-serveur";
 import { DEVIS_CHANGE_PENDANT, LECTURE_EN_COURS, runConsigne } from "./consigne-tache";
 import { DEVIS_SIGNE } from "./garde-envoi";
@@ -181,7 +183,7 @@ test("demander : la tâche porte la consigne, la version et l'empreinte ; rien n
   const charge = (m.tables.jobs[0].payload as { quoteId: string; consigne: { texte: string; version: number; empreinte: string } });
   assert.deepEqual([charge.quoteId, charge.consigne.texte, charge.consigne.version, charge.consigne.empreinte.length], [m.Q, "Du zinc, pas d'inox.", 3, 32]);
   assert.equal(m.base.ecritures.length, 0);
-  assert.deepEqual(await lireLaConsigneDuDevis(m.base.client, m.Q), { etat: "en_cours", jobId: r.jobId, consigne: "Du zinc, pas d'inox.", depuis: m.tables.jobs[0].created_at });
+  assert.deepEqual(await lireLaConsigneDuDevis(m.base.client, m.Q), { etat: "en_cours", jobId: r.jobId, consigne: "Du zinc, pas d'inox.", portee: { sorte: "devis" }, posteVise: null, depuis: m.tables.jobs[0].created_at });
   // Une seule consigne à la fois.
   assert.deepEqual(await demanderUneProposition(m.base.client, U, m.Q, { version: 3, consigne: "Autre" }, m.lancer), { error: CONSIGNE_EN_COURS });
 });
@@ -452,4 +454,104 @@ test("« Appliquer » avec les changements gardés, la quantité et le prix donn
   assert.deepEqual(await defaireUneProposition(m.base.client, m.base.client, m.Q, { jobId: d.jobId }), { message: "Le devis est revenu comme avant la consigne.", version: 5 });
   assert.deepEqual(m.devis().positions, readPositions(avant));
   assert.ok(m.base.ecritures.every((e) => e.table !== "price_items"));
+});
+
+test("la portée et le poste visé dans chaque état, même relus par un autre appareil : en cours, question (avec ses choix), échec", async () => {
+  const m = monde();
+  const d = await demanderUneProposition(m.base.client, U, m.Q, { version: 3, consigne: "En zinc.", portee: { sorte: "poste", rang: 1 } }, m.lancer);
+  assert.ok("jobId" in d);
+  assert.equal((m.tables.jobs[0].payload as { consigne: { posteVise: string } }).consigne.posteVise, "Chéneau en inox");
+  const pourLePoste = { portee: { sorte: "poste", rang: 1 }, posteVise: "Chéneau en inox" };
+  const enCours = await lireLaConsigneDuDevis(m.base.client, m.Q);
+  assert.ok(!("error" in enCours) && enCours.etat === "en_cours");
+  assert.deepEqual({ portee: enCours.portee, posteVise: enCours.posteVise }, pourLePoste);
+  await preparer(m, { resume: "", question: "Zinc naturel ou prépatiné ?", choix: ["Zinc naturel", "Zinc prépatiné", "zinc naturel", "Zinc à 62.00 le m"], non_fait: [], changements: [] });
+  const question = await lireLaConsigneDuDevis(m.base.client, m.Q);
+  assert.ok(!("error" in question) && question.etat === "question");
+  // Les choix contrôlés : sans le doublon, sans le prix.
+  assert.deepEqual([question.choix, question.portee, question.posteVise], [["Zinc naturel", "Zinc prépatiné"], pourLePoste.portee, pourLePoste.posteVise]);
+  // La réponse touchée garde la portée et le poste de la question.
+  const suite = await demanderUneProposition(m.base.client, U, m.Q, { version: 3, consigne: "Zinc naturel", suiteDe: d.jobId }, m.lancer);
+  assert.ok("jobId" in suite);
+  const charge = (m.tables.jobs[1].payload as { consigne: { portee: unknown; posteVise: unknown } }).consigne;
+  assert.deepEqual({ portee: charge.portee, posteVise: charge.posteVise }, pourLePoste);
+  const job = m.tables.jobs.at(-1)!;
+  await executeJob(job.id as string, {
+    supabase: m.base.client,
+    proposerConsigne: async () => {
+      throw new Error("Erreur du service d'IA (500) : réessayez.");
+    },
+  });
+  const echec = await lireLaConsigneDuDevis(m.base.client, m.Q);
+  assert.ok(!("error" in echec) && echec.etat === "echec");
+  assert.deepEqual({ portee: echec.portee, posteVise: echec.posteVise }, pourLePoste);
+  // Une tâche d'avant (sans portée ni poste visé) : tout le devis.
+  delete (m.tables.jobs[1].payload as { consigne: Record<string, unknown> }).consigne.portee;
+  const ancienne = await lireLaConsigneDuDevis(m.base.client, m.Q);
+  assert.ok(!("error" in ancienne) && ancienne.etat === "echec");
+  assert.deepEqual([ancienne.portee, ancienne.posteVise], [{ sorte: "devis" }, null]);
+});
+
+test("« Fermer » un échec ou « rien à changer » : écrit chez le serveur, aucun appareil ne le revoit ; jamais une proposition prête", async () => {
+  const m = monde();
+  await demanderUneProposition(m.base.client, U, m.Q, { version: 3, consigne: "Du zinc." }, m.lancer);
+  await preparer(m, { changements: "tout" });
+  const echec = await lireLaConsigneDuDevis(m.base.client, m.Q);
+  assert.ok(!("error" in echec) && echec.etat === "echec");
+  assert.deepEqual(await ecarterUneReponse(m.base.client, m.base.client, m.Q, { jobId: echec.jobId }), { message: "Réponse fermée." });
+  // Relu par un autre appareil (une autre lecture de la base) : plus d'échec à montrer.
+  const relu = await lireLaConsigneDuDevis(m.base.client, m.Q);
+  assert.ok(!("error" in relu) && relu.etat === "annulee" && relu.jobId === echec.jobId);
+  assert.equal(typeof (m.tables.jobs[0].payload as { consigne: { ecarteeLe?: string } }).consigne.ecarteeLe, "string");
+  // Deux fois : rien de plus à faire.
+  assert.deepEqual(await ecarterUneReponse(m.base.client, m.base.client, m.Q, { jobId: echec.jobId }), { message: "Réponse fermée." });
+
+  // « Rien à changer » : pareil.
+  await demanderUneProposition(m.base.client, U, m.Q, { version: 3, consigne: "Du cuivre." }, m.lancer);
+  await preparer(m, { resume: "Aucun poste en cuivre.", question: "", non_fait: [], changements: [] });
+  const rien = await lireLaConsigneDuDevis(m.base.client, m.Q);
+  assert.ok(!("error" in rien) && rien.etat === "sans_effet");
+  assert.deepEqual(await ecarterUneReponse(m.base.client, m.base.client, m.Q, { jobId: rien.jobId }), { message: "Réponse fermée." });
+  const rienRelu = await lireLaConsigneDuDevis(m.base.client, m.Q);
+  assert.ok(!("error" in rienRelu) && rienRelu.etat === "annulee");
+
+  // Une proposition prête ne se ferme pas ainsi (seul « Annuler » la jette) ; une ancienne tâche non plus.
+  const d = await demanderUneProposition(m.base.client, U, m.Q, { version: 3, consigne: "Du zinc." }, m.lancer);
+  assert.ok("jobId" in d);
+  await preparer(m);
+  assert.deepEqual(await ecarterUneReponse(m.base.client, m.base.client, m.Q, { jobId: d.jobId }), { error: REPONSE_CHANGEE });
+  assert.deepEqual(await ecarterUneReponse(m.base.client, m.base.client, m.Q, { jobId: rien.jobId }), { error: PROPOSITION_REMPLACEE });
+  const prete = await lireLaConsigneDuDevis(m.base.client, m.Q);
+  assert.ok(!("error" in prete) && prete.etat === "prete");
+
+  // Une préparation crue interrompue (plus de 16 minutes), fermée, dont la proposition arrive quand même : elle reste montrée.
+  const t = monde();
+  const dt = await demanderUneProposition(t.base.client, U, t.Q, { version: 3, consigne: "Du zinc." }, t.lancer);
+  assert.ok("jobId" in dt);
+  const plusTard = Date.now() + 20 * 60_000;
+  assert.equal(((await lireLaConsigneDuDevis(t.base.client, t.Q, plusTard)) as { etat: string }).etat, "echec");
+  assert.deepEqual(await ecarterUneReponse(t.base.client, t.base.client, t.Q, { jobId: dt.jobId }, plusTard), { message: "Réponse fermée." });
+  await preparer(t);
+  assert.equal(((await lireLaConsigneDuDevis(t.base.client, t.Q)) as { etat: string }).etat, "prete");
+  assert.ok(t.base.ecritures.every((e) => e.table !== "quotes" && e.table !== "price_items"));
+});
+
+test("après « Appliquer » : l'instant et le nombre des changements appliqués (ceux gardés)", async () => {
+  const m = monde();
+  const d = await demanderUneProposition(m.base.client, U, m.Q, { version: 3, consigne: "Du zinc." }, m.lancer);
+  assert.ok("jobId" in d);
+  await preparer(m);
+  const avant = Date.now();
+  await appliquerUneProposition(m.base.client, m.base.client, m.Q, { jobId: d.jobId, gardes: [0] });
+  const lu = await lireLaConsigneDuDevis(m.base.client, m.Q);
+  assert.ok(!("error" in lu) && lu.etat === "appliquee");
+  assert.equal(lu.nombre, 1);
+  assert.ok(lu.appliqueeLe !== null && Date.parse(lu.appliqueeLe) >= avant - 1000 && Date.parse(lu.appliqueeLe) <= Date.now());
+  // Une tâche appliquée d'avant (sans l'instant ni la sélection) : tous les changements, sans heure.
+  const r = m.tables.jobs[0].result as Record<string, unknown>;
+  delete r.appliqueeLe;
+  delete r.selection;
+  const ancienne = await lireLaConsigneDuDevis(m.base.client, m.Q);
+  assert.ok(!("error" in ancienne) && ancienne.etat === "appliquee");
+  assert.deepEqual([ancienne.nombre, ancienne.appliqueeLe], [2, null]);
 });

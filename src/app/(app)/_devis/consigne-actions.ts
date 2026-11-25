@@ -10,11 +10,13 @@ import {
   appliquerUneProposition,
   defaireUneProposition,
   demanderUneProposition,
+  ecarterUneReponse,
   lireLaConsigneDuDevis,
   type ChoixAAppliquer,
   type EtatConsigne,
 } from "@/quotes/consigne-serveur";
 import type { Portee } from "@/quotes/consigne";
+import { doublureActive } from "@/quotes/consigne-doublure";
 import { lienDuDevis } from "@/quotes/lien-du-devis";
 
 // Une consigne à l'IA sur un devis fait (demandes du patron du 25.11.2026) : tout le devis, un seul poste, ou des postes à
@@ -46,7 +48,8 @@ export async function donnerUneConsigne(
   input: { version: number; consigne: string; portee?: Portee | null; suiteDe?: string | null },
 ): Promise<ResultatConsigne> {
   const { supabase, user } = await requireUser();
-  if (!process.env.ANTHROPIC_API_KEY) return { error: IA_PAS_BRANCHEE };
+  // La doublure à réponses enregistrées (développement seulement, consigne-doublure.ts) se passe de la clé.
+  if (!process.env.ANTHROPIC_API_KEY && !doublureActive()) return { error: IA_PAS_BRANCHEE };
   const r = await demanderUneProposition(supabase, user.id, String(quoteId), input ?? { version: NaN, consigne: "" }, (charge) => startJob("quote", charge, user.id));
   return "error" in r ? { error: r.error } : { jobId: r.jobId, message: r.message };
 }
@@ -75,6 +78,13 @@ export async function appliquerLaProposition(quoteId: string, input: ChoixAAppli
 export async function annulerLaProposition(quoteId: string, input: { jobId: string }): Promise<ResultatConsigne> {
   const { supabase } = await requireUser();
   const r = await annulerUneProposition(supabase, createAdminClient(), String(quoteId), input ?? { jobId: "" });
+  return "error" in r ? { error: r.error } : { message: r.message };
+}
+
+/** « Fermer » sur un échec ou « rien à changer » : la réponse est marquée vue, aucun appareil ne la remontre ; le devis ne change pas. */
+export async function fermerLaReponse(quoteId: string, input: { jobId: string }): Promise<ResultatConsigne> {
+  const { supabase } = await requireUser();
+  const r = await ecarterUneReponse(supabase, createAdminClient(), String(quoteId), input ?? { jobId: "" });
   return "error" in r ? { error: r.error } : { message: r.message };
 }
 

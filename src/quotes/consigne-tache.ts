@@ -2,7 +2,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { loadPriceItems } from "@/estimates/library";
 import type { Database } from "@/lib/database.types";
 import { articlesDeLaConsigne, calculerLaProposition, lireLaReponse, TOUT_LE_DEVIS, type Portee, type Proposition, type Selection, type SuiteDeConsigne } from "./consigne";
-import { demanderALIA, type ReponseDeLIA } from "./consigne-ia";
+import type { demanderALIA, ReponseDeLIA } from "./consigne-ia";
+import { demandeDeLaConsigne } from "./consigne-doublure";
 import { empreinteDesPostes } from "./empreinte";
 import { readPositions, remiseDuDevis, type QuotePosition } from "./positions";
 
@@ -21,8 +22,12 @@ export type ChargeConsigne = {
   suite?: SuiteDeConsigne | null;
   /** Ce que la consigne peut changer ; absente (tâches d'avant) : tout le devis. */
   portee?: Portee;
+  /** Portée « un poste » : sa désignation au moment de la consigne (« Réessayer » vérifie que le poste n'a pas bougé). */
+  posteVise?: string;
   /** « Annuler » pendant la préparation : la proposition, quand elle arrivera, ne sera jamais montrée. */
   annuleeLe?: string;
+  /** « Fermer » sur un échec ou sur « rien à changer » : la réponse est vue, aucun appareil ne la remontre. */
+  ecarteeLe?: string;
 };
 
 /** Le temps laissé à l'IA : moins que les 15 minutes d'une tâche de fond (une réponse de 100 changements écrit environ 12 000 jetons, réflexion en plus). */
@@ -34,6 +39,8 @@ export type ResultatConsigne = {
   etat: "prete" | "question" | "sans_effet" | "appliquee" | "annulee" | "defaite";
   proposition?: Proposition;
   question?: string;
+  /** Les réponses à toucher de la question (lireLesChoix) ; absentes dans les tâches d'avant. */
+  choix?: string[];
   resume?: string;
   nonFait?: string[];
   model?: string;
@@ -59,12 +66,13 @@ export const LECTURE_EN_COURS = "L'IA lit les plans de ce devis : attendez la fi
 
 /**
  * Prépare la proposition d'une consigne. `demander` : l'appel à l'IA (les tests passent une réponse enregistrée, jamais un
- * appel réel). Lève avec une phrase pour le patron (la tâche passe en erreur, l'écran dit « échec »).
+ * appel réel) ; absent, l'IA, ou en développement la doublure à réponses enregistrées (consigne-doublure.ts). Lève avec une
+ * phrase pour le patron (la tâche passe en erreur, l'écran dit « échec »).
  */
 export async function runConsigne(
   admin: Admin,
   { quoteId, consigne }: { quoteId: string; consigne: ChargeConsigne },
-  { demander = demanderALIA, maintenant = Date.now }: { demander?: typeof demanderALIA; maintenant?: () => number } = {},
+  { demander = demandeDeLaConsigne(), maintenant = Date.now }: { demander?: typeof demanderALIA; maintenant?: () => number } = {},
 ): Promise<ResultatConsigne> {
   const { data: quote } = await admin
     .from("quotes")

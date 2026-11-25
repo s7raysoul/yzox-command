@@ -1,4 +1,5 @@
 import { parseSwissNumber, PRIX_UNITAIRE_MAX, PRIX_UNITAIRE_MAX_TEXTE } from "@/estimates/numbers";
+import { relativeDateTime, todayZurich } from "@/lib/format";
 import { QUANTITE_MAX, RIEN_DE_GARDE, totauxDeLaSelection, type LigneChangee, type Portee, type Proposition, type Selection, type Totaux } from "@/quotes/consigne";
 import type { EtatConsigne } from "@/quotes/consigne-serveur";
 import type { EtatDuDevis } from "@/quotes/par-etat";
@@ -8,9 +9,6 @@ import type { PosteServeur } from "./types";
 // « Modifier avec l'IA » sur l'écran du devis (maquette acceptée le 25.11.2026) : la logique de l'écran, sans React (module pur,
 // testé). Trois entrées (tout le devis, un poste, des postes à ajouter), un seul panneau et une seule relecture. Ce que fait le
 // serveur (src/quotes/consigne*.ts) fait foi : ce module ne décide que de ce qui se montre.
-
-/** Un changement tel que l'écran le lit. `lie` : portée « un poste », un autre poste proposé parce qu'il en découle (optionnel). */
-export type Ligne = LigneChangee & { lie?: boolean };
 
 // ——— Le bouton : présent, grisé avec sa raison, ou absent ———
 
@@ -62,10 +60,13 @@ export function phaseDeLaConsigne(etat: EtatConsigne, nouvelle: boolean): Phase 
   }
 }
 
-/** La carte en haut du devis (téléphone), quand le panneau est fermé : ce qui attend le patron. `ecarte` : écartée ici. */
+/**
+ * La carte en haut du devis (téléphone), quand le panneau est fermé : ce qui attend le patron. Un échec ou « rien à changer »
+ * fermés le sont chez le serveur (l'état devient « annulée ») : la carte ne revient sur aucun appareil.
+ */
 export type CarteDuHaut = { sorte: "travail" | "prete" | "perimee" | "question" | "sans_effet" | "echec"; texte: string; bouton: string };
 
-export function carteDuHaut(etat: EtatConsigne, ecarte: string | null = null): CarteDuHaut | null {
+export function carteDuHaut(etat: EtatConsigne): CarteDuHaut | null {
   switch (etat.etat) {
     case "en_cours":
       return { sorte: "travail", texte: "L'IA prépare vos changements. Rien ne change dans le devis tant que vous n'avez pas dit oui.", bouton: "Voir où elle en est" };
@@ -76,19 +77,56 @@ export function carteDuHaut(etat: EtatConsigne, ecarte: string | null = null): C
     case "question":
       return { sorte: "question", texte: "L'IA vous pose une question avant de changer le devis.", bouton: "Répondre" };
     case "sans_effet":
-      return ecarte === etat.jobId ? null : { sorte: "sans_effet", texte: "L'IA n'a rien trouvé à changer pour votre demande.", bouton: "Voir" };
+      return { sorte: "sans_effet", texte: "L'IA n'a rien trouvé à changer pour votre demande.", bouton: "Voir" };
     case "echec":
-      return ecarte === etat.jobId ? null : { sorte: "echec", texte: "L'IA n'a pas pu préparer vos changements.", bouton: "Voir" };
+      return { sorte: "echec", texte: "L'IA n'a pas pu préparer vos changements.", bouton: "Voir" };
     default:
       return null;
   }
 }
 
-/** La portée d'un état, quand on la connaît : celle de la proposition, sinon celle retenue au lancement (même tâche). */
-export function porteeDeLEtat(etat: EtatConsigne, lancees: ReadonlyMap<string, Portee>): Portee | null {
-  if (etat.etat === "prete" || etat.etat === "appliquee") return etat.proposition.portee;
-  if (etat.etat === "aucune") return null;
-  return lancees.get(etat.jobId) ?? null;
+/** La portée d'un état : le serveur la donne dans chacun (même après un rechargement) ; aucune demande : null. */
+export function porteeDeLEtat(etat: EtatConsigne): Portee | null {
+  return etat.etat === "aucune" ? null : etat.portee;
+}
+
+/**
+ * La désignation du poste visé au moment de la demande (portée « un poste ») : celle gardée par le serveur, sinon (tâches
+ * d'avant) celle du poste visé dans la proposition ; null : inconnue, ou une autre portée.
+ */
+export function designationVisee(etat: EtatConsigne): string | null {
+  if (etat.etat === "aucune" || etat.portee.sorte !== "poste") return null;
+  if (etat.posteVise !== null) return etat.posteVise;
+  if (etat.etat !== "prete" && etat.etat !== "appliquee") return null;
+  const rang = etat.portee.rang;
+  const vise = etat.proposition.changements.find((c) => c.sorte === "modifie" && c.rang === rang && !c.lie);
+  return vise?.sorte === "modifie" ? vise.avant.designation : null;
+}
+
+/**
+ * Le poste d'une demande « un poste » est-il toujours à sa place (même rang, même désignation) ? « Réessayer » et « Changer
+ * la demande » ne repartent sur ce poste que si oui ; désignation d'origine inconnue : non (le patron relit sa demande).
+ */
+export function posteToujoursEnPlace(etat: EtatConsigne, designationAuRang: (rang: number) => string | null): boolean {
+  if (etat.etat === "aucune" || etat.portee.sorte !== "poste") return true;
+  const attendue = designationVisee(etat);
+  return attendue !== null && designationAuRang(etat.portee.rang) === attendue;
+}
+
+/** Les réponses à toucher d'une question de l'IA (2 à 4, contrôlées par le serveur) ; aucune : la question se répond librement. */
+export function choixDeLaQuestion(etat: EtatConsigne): string[] {
+  return etat.etat === "question" ? etat.choix : [];
+}
+
+/**
+ * La ligne « Revenir au devis d'avant » : ce qui a été appliqué, et quand. « 11 postes changés aujourd'hui à 14 h 32 », « 1 poste
+ * changé hier à 9 h 05 », « 2 postes ajoutés le 23 novembre à 8 h » ; sans l'heure (tâches d'avant), le nombre seul.
+ */
+export function phraseDeLApplication(etat: Extract<EtatConsigne, { etat: "appliquee" }>, today = todayZurich()): string {
+  const n = etat.nombre;
+  const ajouts = etat.proposition.changements.length > 0 && etat.proposition.changements.every((c) => c.sorte === "ajoute");
+  const quoi = `${n} ${pluriel(n, "poste", "postes")} ${ajouts ? pluriel(n, "ajouté", "ajoutés") : pluriel(n, "changé", "changés")}`;
+  return etat.appliqueeLe ? `${quoi} ${relativeDateTime(etat.appliqueeLe, today)}` : quoi;
 }
 
 /** « Votre demande », « Votre demande pour le poste 6 », « Votre demande d'ajout ». */
@@ -167,9 +205,10 @@ export function titreDeLaRelecture(proposition: Pick<Proposition, "portee" | "ch
 }
 
 /** Le poste visé d'abord, puis les postes liés (portée « un poste ») ; ailleurs, tout dans le premier groupe. */
-export function groupesDeLaRelecture(changements: readonly Ligne[]): { principaux: { index: number; ligne: Ligne }[]; lies: { index: number; ligne: Ligne }[] } {
+export function groupesDeLaRelecture(changements: readonly LigneChangee[]): { principaux: { index: number; ligne: LigneChangee }[]; lies: { index: number; ligne: LigneChangee }[] } {
   const tous = changements.map((ligne, index) => ({ index, ligne }));
-  return { principaux: tous.filter((x) => !x.ligne.lie), lies: tous.filter((x) => x.ligne.lie) };
+  const lie = (l: LigneChangee) => l.sorte === "modifie" && l.lie === true;
+  return { principaux: tous.filter((x) => !lie(x.ligne)), lies: tous.filter((x) => lie(x.ligne)) };
 }
 
 /** Les cases à cocher n'ont de sens qu'avec plusieurs changements : un seul se garde ou s'annule en entier. */

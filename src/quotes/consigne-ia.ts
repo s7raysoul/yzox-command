@@ -21,6 +21,11 @@ export type DemandeALIA = {
   portee?: Portee;
   /** Heure limite (ms) : l'appel est coupé avant l'arrêt de la tâche de fond. */
   deadline: number;
+  /**
+   * Plafond de jetons écrits (réflexion comprise) ; absent : 64 000, comme dans l'application. Seul l'essai payant
+   * (scripts/essai-consigne-reel.ts) le baisse, pour borner d'avance le coût d'un appel.
+   */
+  maxTokens?: number;
 };
 
 /**
@@ -38,7 +43,7 @@ function repli(model: string) {
 }
 
 /** La requête entière (aussi pour compter ses jetons, count_tokens, sans rien payer). */
-export function requeteDeLaConsigne(d: Omit<DemandeALIA, "deadline">, model = QUOTE_MODEL) {
+export function requeteDeLaConsigne(d: Omit<DemandeALIA, "deadline" | "maxTokens">, model = QUOTE_MODEL) {
   return {
     model,
     system: [
@@ -76,7 +81,7 @@ export async function demanderALIA(d: DemandeALIA, { client = new Anthropic({ ma
     // En flux : une proposition sur un grand devis peut écrire plusieurs milliers de jetons.
     const message = await client.beta.messages
       .stream(
-        { ...requete, max_tokens: 64000, ...reglageDeLaReflexion(requete.model), ...repli(requete.model) },
+        { ...requete, max_tokens: d.maxTokens ?? 64000, ...reglageDeLaReflexion(requete.model), ...repli(requete.model) },
         { signal: controller.signal, timeout: Math.max(1000, d.deadline - Date.now()) },
       )
       .finalMessage();

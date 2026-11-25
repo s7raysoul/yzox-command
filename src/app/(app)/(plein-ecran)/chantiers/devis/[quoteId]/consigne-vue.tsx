@@ -9,19 +9,21 @@ import { cn } from "@/kit/cn";
 import { Panneau } from "@/kit/panneau";
 import { Pastille } from "@/kit/pastille";
 import { ajouterLaPhrase, BoutonParler } from "@/kit/parler";
-import { TOUT_LE_DEVIS, type PosteResume, type Proposition } from "@/quotes/consigne";
+import { TOUT_LE_DEVIS, type LigneChangee, type PosteResume, type Proposition } from "@/quotes/consigne";
 import { quoteLineTotal } from "@/quotes/positions";
 import {
   avecCases,
   avecLExemple,
   carteDuHaut,
   ceQueLeTotalNeComptePas,
+  choixDeLaQuestion,
   differenceDeMots,
   exemplesDeLaSaisie,
   groupesDeLaRelecture,
   introDeLaSaisie,
   libelleDeLaDemande,
   pastillesDeLaRelecture,
+  phraseDeLApplication,
   prixADonner,
   prixTape,
   quantiteADonner,
@@ -32,7 +34,6 @@ import {
   titreDeLaRelecture,
   titreDeLaSaisie,
   type Choix,
-  type Ligne,
 } from "./consigne-ecran";
 import type { useConsigne } from "./consigne-etat";
 import { parUnite } from "./postes";
@@ -50,7 +51,7 @@ export type Consigne = ReturnType<typeof useConsigne>;
 
 /** Au téléphone, panneau fermé : ce qui attend le patron (l'IA travaille, ses changements sont prêts, une question…). */
 export function CarteEtatConsigne({ c }: { c: Consigne }) {
-  const carte = carteDuHaut(c.etat, c.ecartee);
+  const carte = carteDuHaut(c.etat);
   if (!carte) return null;
   const doux = carte.sorte === "prete" || carte.sorte === "question";
   return (
@@ -89,6 +90,7 @@ export function LigneRevenir({ c, versionEcran }: { c: Consigne; versionEcran: n
       {c.enCours ? <LoaderCircle aria-hidden className="size-[22px] shrink-0 animate-spin stroke-2 text-encre-2 motion-reduce:animate-none" /> : <Undo2 aria-hidden className="size-[22px] shrink-0 stroke-2 text-encre-2" />}
       <span className="min-w-0 flex-1">
         <span className="block text-courant font-semibold">Revenir au devis d&apos;avant les changements de l&apos;IA</span>
+        <span className="mt-0.5 block text-second text-encre-2">{phraseDeLApplication(e)}</span>
         <span className="mt-0.5 line-clamp-2 text-second text-encre-2">Votre demande : « {e.consigne} »</span>
       </span>
     </button>
@@ -178,6 +180,7 @@ function Travail({ c }: { c: Consigne }) {
 
 function Question({ c }: { c: Consigne }) {
   if (c.etat.etat !== "question") return null;
+  const choix = choixDeLaQuestion(c.etat);
   return (
     <div className="flex flex-col gap-3.5">
       <BlocDemande libelle={libelleDeLaDemande(c.portee)} texte={c.etat.consigne} />
@@ -185,8 +188,25 @@ function Question({ c }: { c: Consigne }) {
         <p className="mx-1 text-second font-semibold text-encre-2">L&apos;IA vous demande</p>
         <p className="mx-1 mt-0.5 text-titre-carte font-bold">{c.etat.question}</p>
       </div>
+      {/* Des réponses à toucher (maquette m05) : une seule touche, et la réponse part comme si elle était écrite. */}
+      {choix.length > 0 && (
+        <div role="group" aria-label="Réponses proposées par l'IA" className="flex flex-col gap-2">
+          {choix.map((t) => (
+            <button
+              key={t}
+              type="button"
+              disabled={c.enCours}
+              onClick={() => c.repondreAvec(t)}
+              className="min-h-14 w-full rounded-tuile bg-carte px-4 py-3 text-left text-courant font-bold [overflow-wrap:anywhere] shadow-[inset_0_0_0_1.5px_var(--filet-fort)] hover:bg-carte-2 disabled:opacity-60"
+            >
+              {t}
+            </button>
+          ))}
+          <p className="mx-1 mt-1.5 text-second font-semibold text-encre-2">Autre chose : dites-le ou écrivez-le</p>
+        </div>
+      )}
       <BoutonParler coupee={c.enCours || !c.ouvert} onTexte={(t) => c.setReponse((x) => ajouterLaPhrase(x, t))} />
-      <ZoneTexte id="consigne-reponse" label="Ou écrivez votre réponse" value={c.reponse} maxLength={2000} rows={3} onChange={(e) => c.setReponse(e.target.value)} placeholder="Votre réponse" />
+      <ZoneTexte id="consigne-reponse" label={choix.length > 0 ? "Ou écrivez autre chose" : "Ou écrivez votre réponse"} value={c.reponse} maxLength={2000} rows={3} onChange={(e) => c.setReponse(e.target.value)} placeholder="Votre réponse" />
       <Erreur texte={c.erreur} />
     </div>
   );
@@ -309,7 +329,7 @@ function CarteChangement({
   onPrix,
 }: {
   index: number;
-  ligne: Ligne;
+  ligne: LigneChangee;
   garde: boolean;
   case: boolean;
   choix: Choix;
@@ -464,12 +484,12 @@ function CarteChangement({
 
 /** Les changements, chacun dans sa carte : le poste visé d'abord, puis les postes liés sous leur titre. */
 export function ListeDesChangements({ c, proposition }: { c: Consigne; proposition: Proposition }) {
-  const lignes = proposition.changements as Ligne[];
+  const lignes = proposition.changements;
   const { principaux, lies } = groupesDeLaRelecture(lignes);
   const cases = avecCases(lignes);
   const ecartes = new Set(c.choix.ecartes);
   const erreurs = c.relecture?.erreurs ?? {};
-  const carte = ({ index, ligne }: { index: number; ligne: Ligne }) => (
+  const carte = ({ index, ligne }: { index: number; ligne: LigneChangee }) => (
     <CarteChangement
       key={index}
       index={index}

@@ -22,6 +22,8 @@ const postes = [p({ designation: "Chéneau demi-rond inox, développement 333 mm
 const positions = positionsDeLaPage(postes);
 const bibliotheque = [{ id: "z1", cfc: "301", designation: "Chéneau demi-rond zinc dév. 333", unit: "m", unit_price: 68.5 }] as PriceItem[];
 const vide = { designation: "", quantite: 0, quantite_vient_de: "aucune", unite: "", cfc: "", article: "", option: "inchange" };
+/** Ce que porte chaque état (la portée, le poste visé) : une demande sur tout le devis. */
+const D = { portee: { sorte: "devis" } as const, posteVise: null };
 
 function proposition(): Proposition {
   const lue = lireLaReponse(
@@ -63,12 +65,12 @@ function consigne(etat: EtatConsigne, plus: Partial<Consigne> = {}, choix: Choix
     choix,
     setChoix: rien,
     relecture: etat.etat === "prete" ? etatDeLaRelecture(positions, etat.proposition, choix) : null,
-    ecartee: null,
     ouvrir: rien,
     voir: rien,
     fermer: rien,
     lancer: rien,
     repondre: rien,
+    repondreAvec: rien,
     refaire: rien,
     changerLaDemande: rien,
     annuler: rien,
@@ -85,7 +87,7 @@ const texte = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g,
 
 test("relecture : avant/après mot à mot, « Votre bibliothèque », prix et quantité à donner, une case « Garder » par changement", () => {
   const prop = proposition();
-  const html = renderToStaticMarkup(createElement(ListeDesChangements, { c: consigne({ etat: "prete", jobId: "j", consigne: "Tout en zinc", proposition: prop, devisChange: false }), proposition: prop }));
+  const html = renderToStaticMarkup(createElement(ListeDesChangements, { c: consigne({ etat: "prete", jobId: "j", ...D, consigne: "Tout en zinc", proposition: prop, devisChange: false }), proposition: prop }));
   const t = texte(html);
   assert.match(html, /<del[^>]*>.*inox,<\/del>/);
   assert.match(html, /<ins[^>]*>.*zinc-titane,<\/ins>/);
@@ -106,7 +108,7 @@ test("relecture : avant/après mot à mot, « Votre bibliothèque », prix et qu
 
 test("relecture décochée : la carte le dit, sans ses champs ; un prix tapé entre dans le calcul de la carte", () => {
   const prop = proposition();
-  const etat: EtatConsigne = { etat: "prete", jobId: "j", consigne: "Tout en zinc", proposition: prop, devisChange: false };
+  const etat: EtatConsigne = { etat: "prete", jobId: "j", ...D, consigne: "Tout en zinc", proposition: prop, devisChange: false };
   const decoche = texte(renderToStaticMarkup(createElement(ListeDesChangements, { c: consigne(etat, {}, { ...CHOIX_VIDE, ecartes: [2] }), proposition: prop })));
   assert.match(decoche, /Pas ajouté/);
   assert.doesNotMatch(decoche, /Quantité en pce/);
@@ -116,7 +118,7 @@ test("relecture décochée : la carte le dit, sans ses champs ; un prix tapé en
 
 test("le panneau de la relecture : son titre, le nouveau total et « avant », « Appliquer » indisponible avec sa raison", () => {
   const prop = proposition();
-  const etat: EtatConsigne = { etat: "prete", jobId: "j", consigne: "Tout en zinc", proposition: prop, devisChange: false };
+  const etat: EtatConsigne = { etat: "prete", jobId: "j", ...D, consigne: "Tout en zinc", proposition: prop, devisChange: false };
   const html = renderToStaticMarkup(createElement(PanneauConsigne, { c: consigne(etat), ouvert: true }));
   const t = texte(html);
   assert.match(t, /Vérifiez les changements/);
@@ -135,24 +137,24 @@ test("le panneau de la relecture : son titre, le nouveau total et « avant », �
 test("chaque état a son contenu et ses boutons : travail, question, devis changé, rien à changer, échec", () => {
   const prop = proposition();
   const rendre = (etat: EtatConsigne, plus: Partial<Consigne> = {}) => texte(renderToStaticMarkup(createElement(PanneauConsigne, { c: consigne(etat, plus), ouvert: true })));
-  const travail = rendre({ etat: "en_cours", jobId: "j", consigne: "Tout en zinc", depuis: "" });
+  const travail = rendre({ etat: "en_cours", jobId: "j", ...D, consigne: "Tout en zinc", depuis: "" });
   assert.match(travail, /L'IA relit vos postes et cherche vos prix…/);
   assert.match(travail, /Rien ne change tant que vous n'avez pas dit oui/);
   assert.match(travail, /Fermer, l'IA continue/);
   assert.match(travail, /Arrêter l'IA/);
-  const question = rendre({ etat: "question", jobId: "j", consigne: "Tout en zinc", question: "Zinc naturel ou prépatiné ?", resume: "", nonFait: [] }, { phase: "question" });
+  const question = rendre({ etat: "question", jobId: "j", ...D, consigne: "Tout en zinc", question: "Zinc naturel ou prépatiné ?", choix: [], resume: "", nonFait: [] }, { phase: "question" });
   assert.match(question, /L'IA vous demande Zinc naturel ou prépatiné \?/);
   assert.match(question, /Envoyer ma réponse/);
-  const perimee = rendre({ etat: "prete", jobId: "j", consigne: "Tout en zinc", proposition: prop, devisChange: true }, { phase: "perimee" });
+  const perimee = rendre({ etat: "prete", jobId: "j", ...D, consigne: "Tout en zinc", proposition: prop, devisChange: true }, { phase: "perimee" });
   assert.match(perimee, /Le devis a changé pendant que l'IA travaillait/);
   assert.match(perimee, /Refaire avec la même demande/);
-  const rien = rendre({ etat: "sans_effet", jobId: "j", consigne: "Tout en zinc", resume: "Aucun poste en inox.", nonFait: [] }, { phase: "sans_effet" });
+  const rien = rendre({ etat: "sans_effet", jobId: "j", ...D, consigne: "Tout en zinc", resume: "Aucun poste en inox.", nonFait: [] }, { phase: "sans_effet" });
   assert.match(rien, /L'IA n'a rien trouvé à changer\. Aucun poste en inox\./);
   assert.match(rien, /Changer la demande/);
-  const echec = rendre({ etat: "echec", jobId: "j", consigne: "Tout en zinc", erreur: "Erreur du service d'IA (500) : réessayez." }, { phase: "echec" });
+  const echec = rendre({ etat: "echec", jobId: "j", ...D, consigne: "Tout en zinc", erreur: "Erreur du service d'IA (500) : réessayez." }, { phase: "echec" });
   assert.match(echec, /L'IA n'a pas pu préparer vos changements\. Erreur du service d'IA \(500\) : réessayez\. Rien n'a été modifié\./);
   assert.match(echec, /Réessayer/);
-  assert.doesNotMatch(rendre({ etat: "echec", jobId: "j", consigne: "x", erreur: "e" }, { phase: "echec", porteeConnue: false }), /Réessayer/);
+  assert.doesNotMatch(rendre({ etat: "echec", jobId: "j", ...D, consigne: "x", erreur: "e" }, { phase: "echec", porteeConnue: false }), /Réessayer/);
   // La saisie : « Préparer les changements » indisponible tant que la demande est vide, et la phrase de rappel.
   const saisie = renderToStaticMarkup(createElement(PanneauConsigne, { c: consigne({ etat: "aucune" }), ouvert: true }));
   assert.match(saisie, /disabled=""[^>]*>Préparer les changements/);
@@ -160,16 +162,74 @@ test("chaque état a son contenu et ses boutons : travail, question, devis chang
   assert.match(texte(saisie), /sans prix connu, elle met « prix à donner »/);
 });
 
+test("une question avec des réponses à toucher : une touche par réponse, puis « autre chose » à dire ou écrire ; sans choix, comme avant", () => {
+  const etat: EtatConsigne = { etat: "question", jobId: "j", ...D, consigne: "euh les machins en haut", question: "Parlez-vous des plafonds suspendus ?", choix: ["Oui, les plafonds", "Non, les murs"], resume: "", nonFait: [] };
+  const touche: string[] = [];
+  const c = consigne(etat, { phase: "question", repondreAvec: (t: string) => void touche.push(t) });
+  const html = renderToStaticMarkup(createElement(PanneauConsigne, { c, ouvert: true }));
+  const t = texte(html);
+  assert.match(html, /role="group" aria-label="Réponses proposées par l&#x27;IA"/);
+  assert.match(t, /Parlez-vous des plafonds suspendus \? Oui, les plafonds Non, les murs Autre chose : dites-le ou écrivez-le/);
+  assert.equal((html.match(/<button type="button"[^>]*class="min-h-14 w-full rounded-tuile/g) ?? []).length, 2);
+  assert.match(t, /Ou écrivez autre chose/);
+  assert.match(t, /Envoyer ma réponse/);
+  const sans = texte(renderToStaticMarkup(createElement(PanneauConsigne, { c: consigne({ ...etat, choix: [] }, { phase: "question" }), ouvert: true })));
+  assert.doesNotMatch(sans, /Autre chose/);
+  assert.match(sans, /Ou écrivez votre réponse/);
+  // Le geste : la réponse touchée part par repondreAvec (la même demande que « Envoyer ma réponse »).
+  const vue = readFileSync(fileURLToPath(new URL("./consigne-vue.tsx", import.meta.url)), "utf8");
+  assert.match(vue, /onClick=\{\(\) => c\.repondreAvec\(t\)\}/);
+});
+
+test("un seul poste : le poste visé d'abord, puis « Postes liés » (le vrai champ `lie` du serveur) ; « pour le poste 6 » après un rechargement", () => {
+  const p6 = Array.from({ length: 6 }, (_, i) => p({ designation: `Poste ${i + 1}`, quantity: 2, unit: "m", unitPrice: 10 }));
+  const pos = positionsDeLaPage(p6);
+  const portee = { sorte: "poste" as const, rang: 5 };
+  const lue = lireLaReponse(
+    {
+      resume: "r",
+      question: "",
+      choix: [],
+      non_fait: [],
+      changements: [
+        { ...vide, action: "modifier", poste: 3, designation: "Poste 3 assorti", raison: "Assorti au poste 6." },
+        { ...vide, action: "modifier", poste: 6, designation: "Poste 6 en zinc", raison: "Demandé." },
+      ],
+    },
+    pos,
+    bibliotheque,
+    portee,
+  );
+  if ("error" in lue) throw new Error(lue.error);
+  const issue = calculerLaProposition({ positions: pos, version: 1, empreinte: "e", consigne: "En zinc", portee }, lue);
+  if (issue.etat !== "prete") throw new Error(issue.etat);
+  const html = texte(renderToStaticMarkup(createElement(ListeDesChangements, { c: consigne({ etat: "prete", jobId: "j", consigne: "En zinc", portee, posteVise: "Poste 6", proposition: issue.proposition, devisChange: false }), proposition: issue.proposition })));
+  assert.ok(html.indexOf("après : en zinc") >= 0 && html.indexOf("après : en zinc") < html.indexOf("Postes liés"), html);
+  assert.ok(html.indexOf("Postes liés") < html.indexOf("après : assorti"), html);
+  assert.match(html, /Lié/);
+  // Un échec relu après un rechargement sait toujours pour quel poste, et offre « Réessayer ».
+  const echec: EtatConsigne = { etat: "echec", jobId: "j", consigne: "En zinc", portee, posteVise: "Poste 6", erreur: "e" };
+  const t = texte(renderToStaticMarkup(createElement(PanneauConsigne, { c: consigne(echec, { phase: "echec", portee }), ouvert: true })));
+  assert.match(t, /Votre demande pour le poste 6 « En zinc »/);
+  assert.match(t, /Réessayer/);
+  // « Fermer » s'écrit chez le serveur : plus de souvenir gardé dans le navigateur.
+  const etat = readFileSync(fileURLToPath(new URL("./consigne-etat.tsx", import.meta.url)), "utf8");
+  assert.doesNotMatch(etat, /localStorage/);
+  assert.match(etat, /fermerLaReponse\(d\.quoteId, \{ jobId: demande\.jobId \}\)/);
+});
+
 test("la carte du haut, la ligne « Revenir » (tant que rien n'a changé depuis) et la carte de la colonne", () => {
   const prop = proposition();
-  const pret = texte(renderToStaticMarkup(createElement(CarteEtatConsigne, { c: consigne({ etat: "prete", jobId: "j", consigne: "x", proposition: prop, devisChange: false }) })));
+  const pret = texte(renderToStaticMarkup(createElement(CarteEtatConsigne, { c: consigne({ etat: "prete", jobId: "j", ...D, consigne: "x", proposition: prop, devisChange: false }) })));
   assert.match(pret, /L'IA a préparé vos changements : 2 postes changent, 1 s'ajoute\. Voir les changements/);
   assert.equal(renderToStaticMarkup(createElement(CarteEtatConsigne, { c: consigne({ etat: "aucune" }) })), "");
-  const appliquee: EtatConsigne = { etat: "appliquee", jobId: "j", consigne: "Tout en zinc", proposition: prop, version: 4, defaisable: true };
-  assert.match(texte(renderToStaticMarkup(createElement(LigneRevenir, { c: consigne(appliquee), versionEcran: 4 }))), /Revenir au devis d'avant les changements de l'IA/);
+  const appliquee: EtatConsigne = { etat: "appliquee", jobId: "j", ...D, consigne: "Tout en zinc", proposition: prop, version: 4, defaisable: true, appliqueeLe: null, nombre: 3 };
+  assert.match(texte(renderToStaticMarkup(createElement(LigneRevenir, { c: consigne(appliquee), versionEcran: 4 }))), /Revenir au devis d'avant les changements de l'IA 3 postes changés Votre demande : « Tout en zinc »/);
+  const aujourdhui = new Date().toISOString();
+  assert.match(texte(renderToStaticMarkup(createElement(LigneRevenir, { c: consigne({ ...appliquee, appliqueeLe: aujourdhui }), versionEcran: 4 }))).replace(/ /g, " "), /3 postes changés aujourd'hui à \d+ h/);
   assert.equal(renderToStaticMarkup(createElement(LigneRevenir, { c: consigne(appliquee), versionEcran: 5 })), "", "le devis a changé depuis");
   assert.equal(renderToStaticMarkup(createElement(LigneRevenir, { c: consigne({ ...appliquee, defaisable: false }), versionEcran: 4 })), "");
-  const colonne = texte(renderToStaticMarkup(createElement(CarteConsigneColonne, { c: consigne({ etat: "prete", jobId: "j", consigne: "Tout en zinc", proposition: prop, devisChange: false }, { dansLaColonne: true }) })));
+  const colonne = texte(renderToStaticMarkup(createElement(CarteConsigneColonne, { c: consigne({ etat: "prete", jobId: "j", ...D, consigne: "Tout en zinc", proposition: prop, devisChange: false }, { dansLaColonne: true }) })));
   assert.match(colonne, /Modifier avec l'IA/);
   assert.match(colonne, /Appliquer les 3 changements/);
   // Dans la colonne, ce que l'IA n'a pas fait se lit à gauche, avec les changements : la colonne reste courte.

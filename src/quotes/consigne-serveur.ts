@@ -16,6 +16,7 @@ import {
   type Proposition,
   type Selection,
   type SuiteDeConsigne,
+  TOUT_LE_DEVIS,
 } from "./consigne";
 import { empreinteDeLaConsigne, LECTURE_EN_COURS, type ChargeConsigne, type ResultatConsigne } from "./consigne-tache";
 import { empreinteDesPostes } from "./empreinte";
@@ -54,19 +55,30 @@ export const NOTE_IMPOSSIBLE = "Le devis est écrit, mais la proposition n'a pas
 export const CONSIGNE_PERIMEE_MS = 16 * 60_000;
 export const CONSIGNE_INTERROMPUE = "La préparation de la proposition a été interrompue : redonnez la consigne.";
 
+/**
+ * Ce que porte chaque état d'une consigne donnée : la tâche, le texte, la portée (tout le devis, le poste visé par son rang,
+ * ou ajout seulement : même après un rechargement, l'écran dit « pour le poste 6 » et offre « Réessayer ») et, pour un poste,
+ * sa désignation au moment de la consigne (null : tâche d'avant, ou une autre portée).
+ */
+export type DemandeDonnee = { jobId: string; consigne: string; portee: Portee; posteVise: string | null };
+
 /** Où en est la consigne d'un devis (la dernière donnée), pour l'écran. */
 export type EtatConsigne =
   | { etat: "aucune" }
-  | { etat: "en_cours"; jobId: string; consigne: string; depuis: string }
+  | ({ etat: "en_cours"; depuis: string } & DemandeDonnee)
   /** `devisChange` : le devis a changé depuis la proposition ; « Appliquer » sera refusé, l'écran le dit d'avance. */
-  | { etat: "prete"; jobId: string; consigne: string; proposition: Proposition; devisChange: boolean }
-  | { etat: "question"; jobId: string; consigne: string; question: string; resume: string; nonFait: string[] }
-  | { etat: "sans_effet"; jobId: string; consigne: string; resume: string; nonFait: string[] }
-  | { etat: "echec"; jobId: string; consigne: string; erreur: string }
-  /** `defaisable` : rien n'a changé dans le devis depuis « Appliquer » ; « Revenir en arrière » est possible. */
-  | { etat: "appliquee"; jobId: string; consigne: string; proposition: Proposition; version: number; defaisable: boolean }
-  | { etat: "annulee"; jobId: string; consigne: string }
-  | { etat: "defaite"; jobId: string; consigne: string };
+  | ({ etat: "prete"; proposition: Proposition; devisChange: boolean } & DemandeDonnee)
+  /** `choix` : 2 à 4 réponses courtes à toucher (lireLesChoix) ; vide : la question se répond librement. */
+  | ({ etat: "question"; question: string; choix: string[]; resume: string; nonFait: string[] } & DemandeDonnee)
+  | ({ etat: "sans_effet"; resume: string; nonFait: string[] } & DemandeDonnee)
+  | ({ etat: "echec"; erreur: string } & DemandeDonnee)
+  /**
+   * `defaisable` : rien n'a changé dans le devis depuis « Appliquer » ; « Revenir en arrière » est possible. `appliqueeLe` :
+   * l'instant de « Appliquer » (null : tâche d'avant) ; `nombre` : les changements appliqués (ceux gardés par le patron).
+   */
+  | ({ etat: "appliquee"; proposition: Proposition; version: number; defaisable: boolean; appliqueeLe: string | null; nombre: number } & DemandeDonnee)
+  | ({ etat: "annulee" } & DemandeDonnee)
+  | ({ etat: "defaite" } & DemandeDonnee);
 
 type Tache = { id: string; status: string; payload: Json; result: Json | null; error: string | null; created_at: string; started_at: string | null };
 
@@ -97,27 +109,46 @@ async function derniereConsigne(supabase: Client, quoteId: string): Promise<{ ta
 /** L'état d'une tâche de consigne (module pur ; `postes` et `version` : le devis tel qu'il est maintenant). */
 export function etatDeLaConsigne(t: Tache, devis: { version: number; positions: unknown } | null, maintenant = Date.now()): EtatConsigne {
   const charge = chargeDe(t);
-  const consigne = charge?.texte ?? "";
   const r = resultatDe(t);
+  const portee = r?.proposition?.portee ?? charge?.portee ?? TOUT_LE_DEVIS;
+  const d: DemandeDonnee = {
+    jobId: t.id,
+    consigne: charge?.texte ?? "",
+    portee,
+    posteVise: portee.sorte === "poste" && typeof charge?.posteVise === "string" ? charge.posteVise : null,
+  };
+  const etat = etatSansLaMarque(t, r, d, devis, maintenant);
+  // « Fermer » sur un échec ou « rien à changer » : vu, sur cet appareil comme sur les autres. Une proposition arrivée entre
+  // temps (une tâche qu'on croyait interrompue) reste montrée.
+  if (charge?.ecarteeLe && (etat.etat === "echec" || etat.etat === "sans_effet")) return { etat: "annulee", ...d };
+  return etat;
+}
+
+function etatSansLaMarque(t: Tache, r: ResultatConsigne | null, d: DemandeDonnee, devis: { version: number; positions: unknown } | null, maintenant: number): EtatConsigne {
   if (r?.etat === "appliquee" && r.proposition) {
     const defaisable = Boolean(devis && devis.version === r.versionEcrite && empreinteDeLaConsigne(devis.positions) === r.empreinteEcrite && Array.isArray(r.avant));
-    return { etat: "appliquee", jobId: t.id, consigne, proposition: r.proposition, version: r.versionEcrite ?? 0, defaisable };
+    const gardes = r.selection?.gardes;
+    const nombre = Array.isArray(gardes) ? gardes.length : Array.isArray(r.proposition.detail) ? r.proposition.detail.length : r.proposition.changements.length;
+    return { etat: "appliquee", ...d, proposition: r.proposition, version: r.versionEcrite ?? 0, defaisable, appliqueeLe: typeof r.appliqueeLe === "string" ? r.appliqueeLe : null, nombre };
   }
-  if (r?.etat === "defaite") return { etat: "defaite", jobId: t.id, consigne };
-  if (r?.etat === "annulee" || charge?.annuleeLe) return { etat: "annulee", jobId: t.id, consigne };
+  if (r?.etat === "defaite") return { etat: "defaite", ...d };
+  if (r?.etat === "annulee" || chargeDe(t)?.annuleeLe) return { etat: "annulee", ...d };
   if (t.status === "queued" || t.status === "running") {
     const depuis = t.started_at ?? t.created_at;
-    if (maintenant - Date.parse(depuis) > CONSIGNE_PERIMEE_MS) return { etat: "echec", jobId: t.id, consigne, erreur: CONSIGNE_INTERROMPUE };
-    return { etat: "en_cours", jobId: t.id, consigne, depuis };
+    if (maintenant - Date.parse(depuis) > CONSIGNE_PERIMEE_MS) return { etat: "echec", ...d, erreur: CONSIGNE_INTERROMPUE };
+    return { etat: "en_cours", ...d, depuis };
   }
-  if (t.status === "error") return { etat: "echec", jobId: t.id, consigne, erreur: t.error ?? "La proposition n'a pas pu être préparée : réessayez." };
+  if (t.status === "error") return { etat: "echec", ...d, erreur: t.error ?? "La proposition n'a pas pu être préparée : réessayez." };
   if (r?.etat === "prete" && r.proposition) {
     const devisChange = !devis || devis.version !== r.proposition.version || empreinteDeLaConsigne(devis.positions) !== r.proposition.empreinte;
-    return { etat: "prete", jobId: t.id, consigne, proposition: r.proposition, devisChange };
+    return { etat: "prete", ...d, proposition: r.proposition, devisChange };
   }
-  if (r?.etat === "question") return { etat: "question", jobId: t.id, consigne, question: r.question ?? "", resume: r.resume ?? "", nonFait: r.nonFait ?? [] };
-  if (r?.etat === "sans_effet") return { etat: "sans_effet", jobId: t.id, consigne, resume: r.resume ?? "", nonFait: r.nonFait ?? [] };
-  return { etat: "echec", jobId: t.id, consigne, erreur: "La proposition est illisible : redonnez la consigne." };
+  if (r?.etat === "question") {
+    const choix = Array.isArray(r.choix) ? r.choix.filter((c): c is string => typeof c === "string") : [];
+    return { etat: "question", ...d, question: r.question ?? "", choix, resume: r.resume ?? "", nonFait: r.nonFait ?? [] };
+  }
+  if (r?.etat === "sans_effet") return { etat: "sans_effet", ...d, resume: r.resume ?? "", nonFait: r.nonFait ?? [] };
+  return { etat: "echec", ...d, erreur: "La proposition est illisible : redonnez la consigne." };
 }
 
 /** Le devis tel que le lit la session de l'équipe (null : introuvable, ou hors de ses droits). */
@@ -172,8 +203,13 @@ export async function demanderUneProposition(
     // La réponse à une question garde la portée de la consigne qui l'a posée.
     portee = chargeDe(tache)?.portee ?? portee;
   }
+  // Un poste : sa désignation telle que l'écran l'a vue (« Réessayer » vérifie qu'il est toujours à ce rang).
+  const posteVise = portee.sorte === "poste" ? positions[portee.rang]?.designation : undefined;
   try {
-    const jobId = await lancer({ quoteId, consigne: { texte: lu.consigne, version: q.version, empreinte: empreinteDesPostes(positions), portee, ...(suite ? { suite } : {}) } });
+    const jobId = await lancer({
+      quoteId,
+      consigne: { texte: lu.consigne, version: q.version, empreinte: empreinteDesPostes(positions), portee, ...(posteVise !== undefined ? { posteVise } : {}), ...(suite ? { suite } : {}) },
+    });
     return { jobId, message: "L'IA prépare sa proposition. Rien ne change dans le devis tant que vous ne l'appliquez pas." };
   } catch (e) {
     return { error: (e as Error).message || "La proposition n'a pas pu être lancée : réessayez." };
@@ -338,6 +374,33 @@ export async function annulerUneProposition(supabase: Client, admin: Client, quo
     return { error: "La proposition vient de changer : rechargez la page." };
   }
   return { message: "Proposition annulée : le devis n'a pas changé." };
+}
+
+export const REPONSE_CHANGEE = "Cette réponse de l'IA a changé : rechargez la page.";
+
+/**
+ * « Fermer » sur un échec ou sur « rien à changer » : la réponse est marquée vue dans la tâche (sa charge porte `ecarteeLe`),
+ * pour que ni cet appareil ni un autre ne la remontre. Rien n'est écrit dans le devis. Une réponse déjà rangée : rien à faire.
+ */
+export async function ecarterUneReponse(
+  supabase: Client,
+  admin: Client,
+  quoteId: string,
+  input: { jobId: string },
+  maintenant = Date.now(),
+): Promise<{ error: string } | { message: string }> {
+  const lu = await laTache(supabase, quoteId, input?.jobId);
+  if ("error" in lu) return lu;
+  const t = lu.tache;
+  const etat = etatDeLaConsigne(t, null, maintenant);
+  if (etat.etat === "annulee" || etat.etat === "defaite") return { message: "Réponse fermée." };
+  if (etat.etat !== "echec" && etat.etat !== "sans_effet") return { error: REPONSE_CHANGEE };
+  const charge = chargeDe(t);
+  if (!charge) return { error: PROPOSITION_INTROUVABLE };
+  const payload = { ...(t.payload as Record<string, unknown>), consigne: { ...charge, ecarteeLe: new Date(maintenant).toISOString() } };
+  const { error } = await admin.from("jobs").update({ payload: payload as unknown as NonNullable<Json> }).eq("id", t.id);
+  if (error) return { error: "La réponse n'a pas pu être fermée pour le moment : réessayez." };
+  return { message: "Réponse fermée." };
 }
 
 /**

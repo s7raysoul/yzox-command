@@ -8,8 +8,10 @@ import {
   avecLExemple,
   carteDuHaut,
   ceQueLeTotalNeComptePas,
+  choixDeLaQuestion,
   CHOIX_VIDE,
   delaiDeRelecture,
+  designationVisee,
   differenceDeMots,
   disponibiliteIA,
   etatDeLaRelecture,
@@ -18,15 +20,16 @@ import {
   messageApresApplication,
   pastillesDeLaRelecture,
   phaseDeLaConsigne,
+  phraseDeLApplication,
   porteeDeLEtat,
   positionsDeLaPage,
+  posteToujoursEnPlace,
   quantitesEncoreADonner,
   RAISON_ENVOI,
   RAISON_LECTURE,
   resumeDesChangements,
   texteDuBoutonAppliquer,
   titreDeLaRelecture,
-  type Ligne,
 } from "./consigne-ecran";
 import type { PosteServeur } from "./types";
 
@@ -44,6 +47,8 @@ const positions = positionsDeLaPage(postes);
 const article = (id: string, designation: string, unit: string, unit_price: number): PriceItem => ({ id, cfc: "281.6", designation, unit, unit_price }) as PriceItem;
 const bibliotheque = [article("a1", "Carrelage extérieur, pose seule", "m2", 61.7), article("a2", "Plinthe gamme supérieure", "m", 19.7), article("a3", "Étanchéité liquide", "m2", 40.25)];
 const vide = { designation: "", quantite: 0, quantite_vient_de: "aucune", unite: "", cfc: "", article: "", option: "inchange" };
+/** Ce que porte chaque état (la portée, le poste visé) : une demande sur tout le devis. */
+const D = { portee: { sorte: "devis" } as Portee, posteVise: null };
 
 function proposer(changements: unknown[], portee: Portee = { sorte: "devis" }): Proposition {
   const lue = lireLaReponse({ resume: "r", question: "", non_fait: [], changements }, positions, bibliotheque, portee);
@@ -75,31 +80,32 @@ test("disponibilité : absent pour un devis signé, perdu, en échec ou vide ; g
 });
 
 test("quel panneau pour quel état : travail, question, relecture, devis changé ; une entrée touchée ouvre la saisie sauf si quelque chose attend", () => {
-  const prete: EtatConsigne = { etat: "prete", jobId: "j", consigne: "x", proposition: quatre, devisChange: false };
+  const prete: EtatConsigne = { etat: "prete", jobId: "j", ...D, consigne: "x", proposition: quatre, devisChange: false };
   assert.equal(phaseDeLaConsigne({ etat: "aucune" }, true), "saisie");
-  assert.equal(phaseDeLaConsigne({ etat: "en_cours", jobId: "j", consigne: "x", depuis: "" }, true), "travail");
-  assert.equal(phaseDeLaConsigne({ etat: "question", jobId: "j", consigne: "x", question: "?", resume: "", nonFait: [] }, true), "question");
+  assert.equal(phaseDeLaConsigne({ etat: "en_cours", jobId: "j", ...D, consigne: "x", depuis: "" }, true), "travail");
+  assert.equal(phaseDeLaConsigne({ etat: "question", jobId: "j", ...D, consigne: "x", question: "?", choix: [], resume: "", nonFait: [] }, true), "question");
   assert.equal(phaseDeLaConsigne(prete, true), "relecture");
   assert.equal(phaseDeLaConsigne({ ...prete, devisChange: true }, false), "perimee");
-  assert.equal(phaseDeLaConsigne({ etat: "sans_effet", jobId: "j", consigne: "x", resume: "", nonFait: [] }, false), "sans_effet");
-  assert.equal(phaseDeLaConsigne({ etat: "sans_effet", jobId: "j", consigne: "x", resume: "", nonFait: [] }, true), "saisie");
-  assert.equal(phaseDeLaConsigne({ etat: "echec", jobId: "j", consigne: "x", erreur: "e" }, false), "echec");
-  assert.equal(phaseDeLaConsigne({ etat: "appliquee", jobId: "j", consigne: "x", proposition: quatre, version: 4, defaisable: true }, false), "saisie");
-  assert.equal(phaseDeLaConsigne({ etat: "annulee", jobId: "j", consigne: "x" }, false), "saisie");
+  assert.equal(phaseDeLaConsigne({ etat: "sans_effet", jobId: "j", ...D, consigne: "x", resume: "", nonFait: [] }, false), "sans_effet");
+  assert.equal(phaseDeLaConsigne({ etat: "sans_effet", jobId: "j", ...D, consigne: "x", resume: "", nonFait: [] }, true), "saisie");
+  assert.equal(phaseDeLaConsigne({ etat: "echec", jobId: "j", ...D, consigne: "x", erreur: "e" }, false), "echec");
+  assert.equal(phaseDeLaConsigne({ etat: "appliquee", jobId: "j", ...D, consigne: "x", proposition: quatre, version: 4, defaisable: true, appliqueeLe: null, nombre: 3 }, false), "saisie");
+  assert.equal(phaseDeLaConsigne({ etat: "annulee", jobId: "j", ...D, consigne: "x" }, false), "saisie");
 });
 
-test("la carte du haut : ce qui attend le patron ; un échec ou « rien à changer » écartés ne reviennent pas", () => {
+test("la carte du haut : ce qui attend le patron ; un échec ou « rien à changer » fermés (annulés chez le serveur) ne reviennent pas", () => {
   assert.equal(carteDuHaut({ etat: "aucune" }), null);
-  assert.equal(carteDuHaut({ etat: "en_cours", jobId: "j", consigne: "x", depuis: "" })?.sorte, "travail");
-  const prete = carteDuHaut({ etat: "prete", jobId: "j", consigne: "x", proposition: quatre, devisChange: false });
+  assert.equal(carteDuHaut({ etat: "en_cours", jobId: "j", ...D, consigne: "x", depuis: "" })?.sorte, "travail");
+  const prete = carteDuHaut({ etat: "prete", jobId: "j", ...D, consigne: "x", proposition: quatre, devisChange: false });
   assert.equal(prete?.texte, "L'IA a préparé vos changements : 2 postes changent, 2 s'ajoutent.");
   assert.equal(prete?.bouton, "Voir les changements");
-  assert.equal(carteDuHaut({ etat: "prete", jobId: "j", consigne: "x", proposition: quatre, devisChange: true })?.sorte, "perimee");
-  assert.equal(carteDuHaut({ etat: "question", jobId: "j", consigne: "x", question: "?", resume: "", nonFait: [] })?.bouton, "Répondre");
-  assert.equal(carteDuHaut({ etat: "echec", jobId: "j", consigne: "x", erreur: "e" })?.sorte, "echec");
-  assert.equal(carteDuHaut({ etat: "echec", jobId: "j", consigne: "x", erreur: "e" }, "j"), null);
-  assert.equal(carteDuHaut({ etat: "sans_effet", jobId: "j", consigne: "x", resume: "", nonFait: [] }, "j"), null);
-  assert.equal(carteDuHaut({ etat: "appliquee", jobId: "j", consigne: "x", proposition: quatre, version: 4, defaisable: true }), null);
+  assert.equal(carteDuHaut({ etat: "prete", jobId: "j", ...D, consigne: "x", proposition: quatre, devisChange: true })?.sorte, "perimee");
+  assert.equal(carteDuHaut({ etat: "question", jobId: "j", ...D, consigne: "x", question: "?", choix: [], resume: "", nonFait: [] })?.bouton, "Répondre");
+  assert.equal(carteDuHaut({ etat: "echec", jobId: "j", ...D, consigne: "x", erreur: "e" })?.sorte, "echec");
+  assert.equal(carteDuHaut({ etat: "sans_effet", jobId: "j", ...D, consigne: "x", resume: "", nonFait: [] })?.sorte, "sans_effet");
+  // Fermés : le serveur les rend « annulée » (sur cet appareil comme sur les autres) ; plus de carte.
+  assert.equal(carteDuHaut({ etat: "annulee", jobId: "j", ...D, consigne: "x" }), null);
+  assert.equal(carteDuHaut({ etat: "appliquee", jobId: "j", ...D, consigne: "x", proposition: quatre, version: 4, defaisable: true, appliqueeLe: null, nombre: 3 }), null);
 });
 
 test("les mots : résumé, titre, demande, boutons et message après « Appliquer »", () => {
@@ -177,20 +183,63 @@ test("un nombre tapé qui n'est pas valable : sa phrase sous le champ, et « App
 test("un seul poste : le poste visé d'abord, puis les postes liés, chacun avec sa case ; un seul changement n'a pas de case", () => {
   const seul = proposer([{ ...vide, action: "modifier", poste: 1, designation: "Carrelage extérieur, pose seule", article: "P1", raison: "Pose seule." }], { sorte: "poste", rang: 0 });
   assert.equal(avecCases(seul.changements), false);
-  // `lie` arrive avec la version suivante du serveur : l'écran le lit s'il est là.
-  const lignes: Ligne[] = [{ ...quatre.changements[1] }, { ...quatre.changements[0], lie: false }];
-  (lignes[0] as Ligne).lie = true;
-  const g = groupesDeLaRelecture(lignes);
-  assert.deepEqual(g.principaux.map((x) => x.index), [1]);
-  assert.deepEqual(g.lies.map((x) => x.index), [0]);
-  assert.equal(avecCases(lignes), true);
+  // Le vrai champ `lie` du serveur : l'IA rend le poste lié en premier, le serveur remet le poste visé d'abord.
+  const avecLie = proposer(
+    [
+      { ...vide, action: "modifier", poste: 2, article: "P2", raison: "Assortie au carrelage." },
+      { ...vide, action: "modifier", poste: 1, designation: "Carrelage extérieur, pose seule", article: "P1", raison: "Pose seule." },
+    ],
+    { sorte: "poste", rang: 0 },
+  );
+  assert.deepEqual(
+    avecLie.changements.map((c) => (c.sorte === "modifie" ? [c.rang, c.lie ?? false] : null)),
+    [
+      [0, false],
+      [1, true],
+    ],
+  );
+  const g = groupesDeLaRelecture(avecLie.changements);
+  assert.deepEqual(g.principaux.map((x) => x.index), [0]);
+  assert.deepEqual(g.lies.map((x) => x.index), [1]);
+  assert.equal(avecCases(avecLie.changements), true);
+  // Tout le devis : aucun poste lié, tout dans le premier groupe.
+  assert.deepEqual(groupesDeLaRelecture(quatre.changements).lies, []);
 });
 
-test("la portée connue : celle de la proposition, sinon celle retenue au lancement", () => {
-  const lancees = new Map<string, Portee>([["j2", { sorte: "ajout" }]]);
-  assert.deepEqual(porteeDeLEtat({ etat: "prete", jobId: "j", consigne: "x", proposition: quatre, devisChange: false }, lancees), { sorte: "devis" });
-  assert.deepEqual(porteeDeLEtat({ etat: "en_cours", jobId: "j2", consigne: "x", depuis: "" }, lancees), { sorte: "ajout" });
-  assert.equal(porteeDeLEtat({ etat: "echec", jobId: "j3", consigne: "x", erreur: "e" }, lancees), null);
+test("la portée dans chaque état (même après un rechargement) ; le poste visé et sa place", () => {
+  const poste6: Portee = { sorte: "poste", rang: 5 };
+  assert.deepEqual(porteeDeLEtat({ etat: "prete", jobId: "j", ...D, consigne: "x", proposition: quatre, devisChange: false }), { sorte: "devis" });
+  assert.deepEqual(porteeDeLEtat({ etat: "en_cours", jobId: "j2", ...D, portee: { sorte: "ajout" }, consigne: "x", depuis: "" }), { sorte: "ajout" });
+  const echec: EtatConsigne = { etat: "echec", jobId: "j3", consigne: "x", portee: poste6, posteVise: "Plinthe carrelée", erreur: "e" };
+  assert.deepEqual(porteeDeLEtat(echec), poste6);
+  assert.equal(libelleDeLaDemande(porteeDeLEtat(echec)), "Votre demande pour le poste 6");
+  assert.equal(porteeDeLEtat({ etat: "aucune" }), null);
+  // « Réessayer » sur ce poste : seulement s'il est toujours au même rang, avec le même texte.
+  assert.equal(designationVisee(echec), "Plinthe carrelée");
+  assert.equal(posteToujoursEnPlace(echec, (r) => (r === 5 ? "Plinthe carrelée" : null)), true);
+  assert.equal(posteToujoursEnPlace(echec, (r) => (r === 5 ? "Carrelage" : null)), false);
+  assert.equal(posteToujoursEnPlace({ ...echec, posteVise: null }, () => "Plinthe carrelée"), false, "désignation d'origine inconnue");
+  assert.equal(posteToujoursEnPlace({ ...echec, portee: { sorte: "devis" }, posteVise: null }, () => null), true, "tout le devis");
+  // Une proposition d'avant (sans posteVise) : la désignation d'avant du poste visé.
+  const seul = proposer([{ ...vide, action: "modifier", poste: 2, article: "P2", raison: "Gamme supérieure." }], { sorte: "poste", rang: 1 });
+  assert.equal(designationVisee({ etat: "prete", jobId: "j", consigne: "x", portee: seul.portee, posteVise: null, proposition: seul, devisChange: false }), "Plinthe carrelée moyenne gamme");
+});
+
+test("les réponses à toucher d'une question ; « Revenir » dit combien et quand (heure de Zurich)", () => {
+  assert.deepEqual(choixDeLaQuestion({ etat: "question", jobId: "j", ...D, consigne: "x", question: "Lequel ?", choix: ["Les plafonds", "Les murs"], resume: "", nonFait: [] }), ["Les plafonds", "Les murs"]);
+  assert.deepEqual(choixDeLaQuestion({ etat: "question", jobId: "j", ...D, consigne: "x", question: "Lequel ?", choix: [], resume: "", nonFait: [] }), []);
+  assert.deepEqual(choixDeLaQuestion({ etat: "aucune" }), []);
+  const appliquee = { etat: "appliquee" as const, jobId: "j", ...D, consigne: "x", proposition: quatre, version: 4, defaisable: true, nombre: 11 };
+  // 13 h 32 UTC = 14 h 32 à Zurich en hiver ; 12 h 32 UTC = 14 h 32 en été.
+  assert.equal(phraseDeLApplication({ ...appliquee, appliqueeLe: "2026-11-25T13:32:00Z" }, "2026-11-25"), "11 postes changés aujourd'hui à 14 h 32");
+  assert.equal(phraseDeLApplication({ ...appliquee, appliqueeLe: "2026-07-01T12:32:00Z" }, "2026-07-01"), "11 postes changés aujourd'hui à 14 h 32");
+  assert.equal(phraseDeLApplication({ ...appliquee, nombre: 1, appliqueeLe: "2026-11-24T08:05:00Z" }, "2026-11-25"), "1 poste changé hier à 9 h 05");
+  // 23 h 30 UTC le 24 = 0 h 30 le 25 à Zurich : « aujourd'hui », pas « hier ».
+  assert.match(phraseDeLApplication({ ...appliquee, appliqueeLe: "2026-11-24T23:30:00Z" }, "2026-11-25"), /^11 postes changés aujourd'hui à/);
+  assert.equal(phraseDeLApplication({ ...appliquee, appliqueeLe: "2026-11-20T07:00:00Z" }, "2026-11-25"), "11 postes changés le 20 novembre à 8 h");
+  assert.equal(phraseDeLApplication({ ...appliquee, appliqueeLe: null }, "2026-11-25"), "11 postes changés");
+  const ajouts = { ...quatre, changements: quatre.changements.filter((c) => c.sorte === "ajoute") };
+  assert.equal(phraseDeLApplication({ ...appliquee, proposition: ajouts, nombre: 2, appliqueeLe: null }), "2 postes ajoutés");
 });
 
 test("avant/après mot à mot : les mots retirés et ajoutés, le reste tel quel", () => {
