@@ -53,8 +53,9 @@ test("devis d'essai : les trois façons de partir refusent avant toute écriture
   avant(email, "refusAuDepart(quote)", "envoyerReserve(");
   avant(corps("shareQuote"), "refusAuDepart(quote)", "prendreLeVerrou(");
   avant(corps("markQuoteSent"), "refusAuDepart(quote)", "prendreLeVerrou(");
-  // Les champs de la garde sont lus par chaque façon de partir.
-  assert.match(corps("markQuoteSent"), /client_name, client_address, client_email, title, intro_text, terms_text/);
+  // Les champs de la garde sont lus par chaque façon de partir : la liste commune (garde-essai-lectures.test.ts le vérifie
+  // colonne par colonne).
+  assert.match(corps("markQuoteSent"), /\$\{COLONNES_D_ESSAI_DU_DEVIS\}/);
   const lecture = readFileSync(new URL("../app/api/devis/[quoteId]/load.ts", import.meta.url), "utf8");
-  for (const c of ["title", "client_name", "client_address", "client_email", "intro_text", "terms_text", "positions"]) assert.match(lecture, new RegExp(`\\b${c}\\b`), c);
+  assert.match(lecture, /\$\{COLONNES_D_ESSAI_DU_DEVIS\}/);
 });

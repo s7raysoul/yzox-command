@@ -8,7 +8,7 @@ import { sendCompanyEmail } from "@/mail/send";
 import { CLOSED_OUTCOMES } from "@/offers/outcomes";
 import { adresseDuDevis, newAcceptToken, storeSentPdf } from "./accept";
 import { hasLiveLink, type SentChannel } from "./channel";
-import { DEVIS_SIGNE_ENVOI, estSigne, refusAuDepart, refusDeLaBase, refusDuMessage, type PosteSansPrix } from "./garde-envoi";
+import { COLONNES_D_ESSAI_DU_DEVIS, DEVIS_SIGNE_ENVOI, estSigne, refusAuDepart, refusDeLaBase, refusDuMessage, type PosteSansPrix } from "./garde-envoi";
 import {
   abandonnerEnvoi,
   confirmerEnvoi,
@@ -461,7 +461,8 @@ export async function shareQuote(
 export async function markQuoteSent(supabase: SupabaseClient<Database>, quoteId: string, version: number): Promise<Result> {
   const { data: quote } = await supabase
     .from("quotes")
-    .select("id, company_id, status, version, total, outcome_amount, positions, client_name, client_address, client_email, title, intro_text, terms_text, sent_at, sent_version, sent_channel, outcome, quoted_at, accepted_at, signed_on_paper_on, validity_days, companies(quote_validity_days)")
+    // Les colonnes de la garde d'essai (COLONNES_D_ESSAI_DU_DEVIS), relues pour refusAuDepart.
+    .select(`id, company_id, status, version, total, outcome_amount, ${COLONNES_D_ESSAI_DU_DEVIS}, sent_at, sent_version, sent_channel, outcome, quoted_at, accepted_at, signed_on_paper_on, validity_days, companies(quote_validity_days)`)
     .eq("id", quoteId)
     .maybeSingle();
   if (!quote || quote.status !== "done") return { error: "Devis introuvable." };
