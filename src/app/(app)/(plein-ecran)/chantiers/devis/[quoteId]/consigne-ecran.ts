@@ -1,0 +1,401 @@
+import { parseSwissNumber, PRIX_UNITAIRE_MAX, PRIX_UNITAIRE_MAX_TEXTE } from "@/estimates/numbers";
+import { QUANTITE_MAX, RIEN_DE_GARDE, totauxDeLaSelection, type LigneChangee, type Portee, type Proposition, type Selection, type Totaux } from "@/quotes/consigne";
+import type { EtatConsigne } from "@/quotes/consigne-serveur";
+import type { EtatDuDevis } from "@/quotes/par-etat";
+import { quoteLineTotal, type QuotePosition } from "@/quotes/positions";
+import type { PosteServeur } from "./types";
+
+// « Modifier avec l'IA » sur l'écran du devis (maquette acceptée le 25.11.2026) : la logique de l'écran, sans React (module pur,
+// testé). Trois entrées (tout le devis, un poste, des postes à ajouter), un seul panneau et une seule relecture. Ce que fait le
+// serveur (src/quotes/consigne*.ts) fait foi : ce module ne décide que de ce qui se montre.
+
+/** Un changement tel que l'écran le lit. `lie` : portée « un poste », un autre poste proposé parce qu'il en découle (optionnel). */
+export type Ligne = LigneChangee & { lie?: boolean };
+
+// ——— Le bouton : présent, grisé avec sa raison, ou absent ———
+
+export type Disponibilite = { sorte: "absente" } | { sorte: "grisee"; raison: string } | { sorte: "prete" };
+
+export const RAISON_LECTURE = "L'IA lit les plans de ce devis : attendez la fin de la lecture.";
+export const RAISON_ENVOI = "Un envoi attend votre réponse plus haut : rien ne change d'ici là.";
+
+/**
+ * Absent : devis signé ou perdu (il ne se modifie plus), lecture des plans en échec, aucun poste (rien à modifier). Grisé avec sa
+ * raison : pendant une lecture des plans, ou tant qu'un envoi attend sa réponse. Sinon prêt.
+ */
+export function disponibiliteIA(d: { etat: EtatDuDevis; signe: boolean; status: "processing" | "done" | "error"; enSuspens: boolean; nombrePostes: number }): Disponibilite {
+  if (d.signe || d.etat === "signe" || d.etat === "perdu") return { sorte: "absente" };
+  if (d.status === "error") return { sorte: "absente" };
+  if (d.nombrePostes === 0) return { sorte: "absente" };
+  if (d.status === "processing") return { sorte: "grisee", raison: RAISON_LECTURE };
+  if (d.enSuspens) return { sorte: "grisee", raison: RAISON_ENVOI };
+  return { sorte: "prete" };
+}
+
+// ——— Quel contenu montrer ———
+
+export type Phase = "saisie" | "travail" | "question" | "relecture" | "perimee" | "sans_effet" | "echec";
+
+/** Une proposition, une question ou un travail en cours attendent : une entrée les montre, plutôt qu'une demande neuve. */
+export function attendQuelqueChose(etat: EtatConsigne): boolean {
+  return etat.etat === "en_cours" || etat.etat === "question" || etat.etat === "prete";
+}
+
+/**
+ * Le contenu du panneau. `nouvelle` : le patron a touché une entrée (ou « Changer la demande ») : la saisie, sauf si un travail,
+ * une question ou une proposition attendent (le serveur refuse une deuxième demande en même temps).
+ */
+export function phaseDeLaConsigne(etat: EtatConsigne, nouvelle: boolean): Phase {
+  switch (etat.etat) {
+    case "en_cours":
+      return "travail";
+    case "question":
+      return "question";
+    case "prete":
+      return etat.devisChange ? "perimee" : "relecture";
+    case "sans_effet":
+      return nouvelle ? "saisie" : "sans_effet";
+    case "echec":
+      return nouvelle ? "saisie" : "echec";
+    default:
+      return "saisie";
+  }
+}
+
+/** La carte en haut du devis (téléphone), quand le panneau est fermé : ce qui attend le patron. `ecarte` : écartée ici. */
+export type CarteDuHaut = { sorte: "travail" | "prete" | "perimee" | "question" | "sans_effet" | "echec"; texte: string; bouton: string };
+
+export function carteDuHaut(etat: EtatConsigne, ecarte: string | null = null): CarteDuHaut | null {
+  switch (etat.etat) {
+    case "en_cours":
+      return { sorte: "travail", texte: "L'IA prépare vos changements. Rien ne change dans le devis tant que vous n'avez pas dit oui.", bouton: "Voir où elle en est" };
+    case "prete":
+      return etat.devisChange
+        ? { sorte: "perimee", texte: "Le devis a changé pendant que l'IA travaillait : ses changements ne valent plus.", bouton: "Voir" }
+        : { sorte: "prete", texte: `L'IA a préparé vos changements : ${resumeDesChangements(etat.proposition.changements).replace(/\.$/, "")}.`, bouton: "Voir les changements" };
+    case "question":
+      return { sorte: "question", texte: "L'IA vous pose une question avant de changer le devis.", bouton: "Répondre" };
+    case "sans_effet":
+      return ecarte === etat.jobId ? null : { sorte: "sans_effet", texte: "L'IA n'a rien trouvé à changer pour votre demande.", bouton: "Voir" };
+    case "echec":
+      return ecarte === etat.jobId ? null : { sorte: "echec", texte: "L'IA n'a pas pu préparer vos changements.", bouton: "Voir" };
+    default:
+      return null;
+  }
+}
+
+/** La portée d'un état, quand on la connaît : celle de la proposition, sinon celle retenue au lancement (même tâche). */
+export function porteeDeLEtat(etat: EtatConsigne, lancees: ReadonlyMap<string, Portee>): Portee | null {
+  if (etat.etat === "prete" || etat.etat === "appliquee") return etat.proposition.portee;
+  if (etat.etat === "aucune") return null;
+  return lancees.get(etat.jobId) ?? null;
+}
+
+/** « Votre demande », « Votre demande pour le poste 6 », « Votre demande d'ajout ». */
+export function libelleDeLaDemande(portee: Portee | null): string {
+  if (portee?.sorte === "poste") return `Votre demande pour le poste ${portee.rang + 1}`;
+  if (portee?.sorte === "ajout") return "Votre demande d'ajout";
+  return "Votre demande";
+}
+
+/** Le titre du panneau de saisie et son exemple de départ, selon l'entrée. */
+export function titreDeLaSaisie(portee: Portee): string {
+  if (portee.sorte === "poste") return `Changer le poste ${portee.rang + 1} avec l'IA`;
+  if (portee.sorte === "ajout") return "Ajouter avec l'IA";
+  return "Modifier avec l'IA";
+}
+
+export function introDeLaSaisie(portee: Portee): string {
+  if (portee.sorte === "ajout") return "Dites ce qui manque dans le devis, comme à un collègue.";
+  if (portee.sorte === "poste") return "Dites ce qu'il faut changer sur ce poste, comme à un collègue.";
+  return "Dites ce qu'il faut changer, comme à un collègue.";
+}
+
+/**
+ * Des débuts de phrase à toucher : ils posent le début dans le champ, le patron finit (aucun exemple qui ne vaudrait que pour un
+ * métier : le devis peut être de carrelage comme de charpente).
+ */
+export function exemplesDeLaSaisie(portee: Portee): string[] {
+  if (portee.sorte === "poste") return ["Plutôt en ", "La quantité est de ", "Le mettre en option", "Préciser : "];
+  if (portee.sorte === "ajout") return ["Il manque ", "Ajouter aussi ", "Ajouter en option "];
+  return ["Remplacer ", "Retirer ", "Il manque ", "Mettre en option "];
+}
+
+/** Un exemple touché : posé au début de la demande si elle est vide, sinon ajouté à la suite. */
+export function avecLExemple(texte: string, exemple: string): string {
+  const t = texte.trimEnd();
+  if (!t) return exemple;
+  return `${t}${/[.!?]$/.test(t) ? " " : ". "}${exemple}`;
+}
+
+export const RAPPEL_SAISIE = "L'IA vous montre d'abord ce qui change. Elle prend vos prix ; sans prix connu, elle met « prix à donner ».";
+
+/** Le bouton de la saisie : « Préparer les changements », ou « le changement » pour un seul poste. */
+export function texteDuBoutonPreparer(portee: Portee): string {
+  if (portee.sorte === "poste") return "Préparer le changement";
+  if (portee.sorte === "ajout") return "Préparer les ajouts";
+  return "Préparer les changements";
+}
+
+// ——— La relecture ———
+
+const pluriel = (n: number, un: string, plusieurs: string) => (n === 1 ? un : plusieurs);
+
+/** « 11 postes changent, 1 s'ajoute. », « 2 postes s'ajoutent. », « 1 poste change, 1 sort du devis. » */
+export function resumeDesChangements(changements: readonly LigneChangee[]): string {
+  const modifies = changements.filter((c) => c.sorte === "modifie").length;
+  const ajoutes = changements.filter((c) => c.sorte === "ajoute").length;
+  const retires = changements.filter((c) => c.sorte === "retire").length;
+  const morceaux: string[] = [];
+  const nom = (n: number) => `${n} ${pluriel(n, "poste", "postes")}`;
+  for (const [n, un, plusieurs] of [
+    [modifies, "change", "changent"],
+    [ajoutes, "s'ajoute", "s'ajoutent"],
+    [retires, "sort du devis", "sortent du devis"],
+  ] as const) {
+    if (n === 0) continue;
+    morceaux.push(`${morceaux.length === 0 ? nom(n) : n} ${pluriel(n, un, plusieurs)}`);
+  }
+  return morceaux.length ? `${morceaux.join(", ")}.` : "Aucun changement.";
+}
+
+/** Le titre de la relecture : « Vérifiez les changements », « Vérifiez le changement », « Vérifiez les ajouts ». */
+export function titreDeLaRelecture(proposition: Pick<Proposition, "portee" | "changements">): string {
+  const n = proposition.changements.length;
+  if (proposition.changements.every((c) => c.sorte === "ajoute")) return n === 1 ? "Vérifiez l'ajout" : "Vérifiez les ajouts";
+  return n === 1 ? "Vérifiez le changement" : "Vérifiez les changements";
+}
+
+/** Le poste visé d'abord, puis les postes liés (portée « un poste ») ; ailleurs, tout dans le premier groupe. */
+export function groupesDeLaRelecture(changements: readonly Ligne[]): { principaux: { index: number; ligne: Ligne }[]; lies: { index: number; ligne: Ligne }[] } {
+  const tous = changements.map((ligne, index) => ({ index, ligne }));
+  return { principaux: tous.filter((x) => !x.ligne.lie), lies: tous.filter((x) => x.ligne.lie) };
+}
+
+/** Les cases à cocher n'ont de sens qu'avec plusieurs changements : un seul se garde ou s'annule en entier. */
+export function avecCases(changements: readonly LigneChangee[]): boolean {
+  return changements.length > 1;
+}
+
+/** Les pastilles du haut : les prix et les quantités à donner de la proposition. */
+export function pastillesDeLaRelecture(changements: readonly LigneChangee[]): string[] {
+  const prix = changements.filter((c) => c.sorte !== "retire" && c.prix === "a_donner").length;
+  const quantites = changements.filter((c) => c.sorte === "ajoute" && c.quantite === "a_donner").length;
+  const out: string[] = [];
+  if (prix) out.push(`${prix} prix à donner`);
+  if (quantites) out.push(`${quantites} ${pluriel(quantites, "quantité", "quantités")} à donner`);
+  return out;
+}
+
+/** Ce que le patron a choisi dans la relecture : les numéros décochés, et ce qu'il a tapé (tel quel). */
+export type Choix = { ecartes: number[]; quantites: Record<string, string>; prix: Record<string, string> };
+export const CHOIX_VIDE: Choix = { ecartes: [], quantites: {}, prix: {} };
+
+/** Une quantité tapée : un nombre plus grand que zéro ; « vide » si rien n'est tapé. */
+export function quantiteTapee(texte: string | undefined): number | "vide" | "invalide" {
+  const t = (texte ?? "").trim();
+  if (!t) return "vide";
+  const n = parseSwissNumber(t);
+  if (n === null || !Number.isFinite(n) || n <= 0 || n > QUANTITE_MAX) return "invalide";
+  return n;
+}
+
+/** Un prix tapé (facultatif) : un montant de 0 à 10 000 000 CHF ; « vide » si rien n'est tapé. */
+export function prixTape(texte: string | undefined): number | "vide" | "invalide" | "trop" {
+  const t = (texte ?? "").trim();
+  if (!t) return "vide";
+  const n = parseSwissNumber(t);
+  if (n === null || !Number.isFinite(n) || n < 0) return "invalide";
+  if (n > PRIX_UNITAIRE_MAX) return "trop";
+  return n;
+}
+
+const court = (t: string, max = 60) => (t.length > max ? `${t.slice(0, max - 1)}…` : t);
+const designationDe = (c: LigneChangee) => (c.sorte === "ajoute" ? c.poste.designation : c.sorte === "modifie" ? c.apres.designation : c.avant.designation);
+
+/** Le prix d'un changement peut se taper : un poste « prix à donner » (aucun article de la bibliothèque). */
+export function prixADonner(c: LigneChangee): boolean {
+  return c.sorte !== "retire" && c.prix === "a_donner";
+}
+
+/** La quantité d'un changement doit se taper : un poste ajouté dont la quantité est inconnue. */
+export function quantiteADonner(c: LigneChangee): boolean {
+  return c.sorte === "ajoute" && c.quantite === "a_donner";
+}
+
+export type EtatDeLaRelecture = {
+  gardes: number[];
+  /** Ce qui part au serveur (« Appliquer ») : les numéros gardés, les quantités et les prix tapés, tels quels. */
+  envoi: { gardes: number[]; quantites: Record<string, string>; prix: Record<string, string> };
+  /** Les totaux du devis après les seuls changements gardés (les mêmes que ceux qu'écrira « Appliquer »). */
+  totaux: Totaux;
+  avant: Totaux;
+  bouton: { disponible: boolean; texte: string; raison: string | null };
+  /** Les erreurs sous les champs, par numéro de changement. */
+  erreurs: Record<string, string>;
+};
+
+/** Le texte du bouton : « Appliquer les 11 changements », « Appliquer le changement », « Appliquer les 2 ajouts », « Appliquer ». */
+export function texteDuBoutonAppliquer(portee: Portee, gardes: readonly LigneChangee[]): string {
+  const k = gardes.length;
+  if (k === 0) return "Appliquer";
+  if (gardes.every((c) => c.sorte === "ajoute")) return k === 1 ? "Appliquer l'ajout" : `Appliquer les ${k} ajouts`;
+  if (k === 1) return portee.sorte === "poste" ? "Appliquer" : "Appliquer le changement";
+  return `Appliquer les ${k} changements`;
+}
+
+/** Le message après « Appliquer » : avec le mot du geste. */
+export function messageApresApplication(gardes: readonly LigneChangee[]): string {
+  const k = gardes.length;
+  if (gardes.every((c) => c.sorte === "ajoute")) return k === 1 ? "Ajout appliqué au devis." : `${k} ajouts appliqués au devis.`;
+  return k === 1 ? "Changement appliqué au devis." : `${k} changements appliqués au devis.`;
+}
+
+/**
+ * La relecture d'après ce que le patron a coché et tapé : les numéros gardés, le total qui suit (totauxDeLaSelection, la règle
+ * du serveur), et le bouton « Appliquer » : indisponible, avec sa raison, tant que rien n'est gardé, qu'un poste ajouté gardé
+ * n'a pas sa quantité, ou qu'un nombre tapé n'est pas valable. Un poste décoché ne bloque rien.
+ */
+export function etatDeLaRelecture(positions: readonly QuotePosition[], proposition: Pick<Proposition, "portee" | "changements" | "detail" | "remise" | "totaux">, choix: Choix): EtatDeLaRelecture {
+  const changements = proposition.changements;
+  const ecartes = new Set(choix.ecartes);
+  const gardes = changements.map((_, i) => i).filter((i) => !ecartes.has(i));
+  const erreurs: Record<string, string> = {};
+  const raisons: string[] = [];
+  const selection: Selection = { gardes, quantites: {}, prix: {} };
+  const envoi = { gardes, quantites: {} as Record<string, string>, prix: {} as Record<string, string> };
+  for (const i of gardes) {
+    const c = changements[i];
+    const cle = String(i);
+    if (quantiteADonner(c)) {
+      const q = quantiteTapee(choix.quantites[cle]);
+      if (q === "vide") raisons.push(`Donnez la quantité de « ${court(designationDe(c), 40)} » ou décochez ce poste.`);
+      else if (q === "invalide") {
+        erreurs[cle] = "Quantité invalide : indiquez un nombre, par exemple 12.5.";
+        raisons.push(`Quantité invalide pour « ${court(designationDe(c), 40)} ».`);
+      } else {
+        selection.quantites![cle] = q;
+        envoi.quantites[cle] = choix.quantites[cle].trim();
+      }
+    }
+    if (prixADonner(c)) {
+      const p = prixTape(choix.prix[cle]);
+      if (p === "invalide" || p === "trop") {
+        erreurs[`prix-${cle}`] = p === "trop" ? `Prix trop élevé : ${PRIX_UNITAIRE_MAX_TEXTE} au plus par unité.` : "Prix invalide : indiquez un montant en CHF, par exemple 45.50.";
+        raisons.push(`Prix invalide pour « ${court(designationDe(c), 40)} » : corrigez-le, ou videz le champ pour le donner plus tard.`);
+      } else if (p !== "vide") {
+        selection.prix![cle] = p;
+        envoi.prix[cle] = choix.prix[cle].trim();
+      }
+    }
+  }
+  if (gardes.length === 0) raisons.unshift(RIEN_DE_GARDE);
+  const calcul = totauxDeLaSelection(positions, proposition, selection);
+  const totaux = "error" in calcul ? proposition.totaux.apres : calcul;
+  const gardees = gardes.map((i) => changements[i]);
+  return {
+    gardes,
+    envoi,
+    totaux,
+    avant: proposition.totaux.avant,
+    bouton: { disponible: raisons.length === 0, texte: texteDuBoutonAppliquer(proposition.portee, gardees), raison: raisons[0] ?? null },
+    erreurs,
+  };
+}
+
+/** « sans les 2 prix à donner », « sans le prix à donner » : ce que le nouveau total ne compte pas encore. */
+export function ceQueLeTotalNeComptePas(totaux: Totaux, quantitesManquantes: number): string | null {
+  const morceaux: string[] = [];
+  if (totaux.missing > 0) morceaux.push(totaux.missing === 1 ? "le prix à donner" : `les ${totaux.missing} prix à donner`);
+  if (quantitesManquantes > 0) morceaux.push(quantitesManquantes === 1 ? "la quantité à donner" : `les ${quantitesManquantes} quantités à donner`);
+  return morceaux.length ? `sans ${morceaux.join(" ni ")}` : null;
+}
+
+/** Les postes ajoutés gardés dont la quantité n'est pas encore tapée (comptés pour zéro dans le total). */
+export function quantitesEncoreADonner(changements: readonly LigneChangee[], choix: Choix): number {
+  const ecartes = new Set(choix.ecartes);
+  return changements.filter((c, i) => !ecartes.has(i) && quantiteADonner(c) && typeof quantiteTapee(choix.quantites[String(i)]) !== "number").length;
+}
+
+/**
+ * Les postes du devis tels que l'écran les a lus (la version de la proposition), sous la forme du serveur, pour le total de la
+ * sélection. Seuls la quantité, le prix et l'option comptent pour le total.
+ */
+export function positionsDeLaPage(postes: readonly PosteServeur[]): QuotePosition[] {
+  return postes.map((p) => ({
+    cfc: p.cfc,
+    designation: p.designation,
+    quantity: p.quantity,
+    unit: p.unit,
+    matched_item_id: null,
+    item_label: null,
+    unit_price: p.unitPrice,
+    total: quoteLineTotal(p.quantity, p.unitPrice),
+    confidence: null,
+    source: p.source,
+    note: p.note,
+    ...(p.option ? { option: true } : {}),
+  }));
+}
+
+// ——— L'avant/après d'une désignation, mot par mot ———
+
+export type Morceau = { texte: string; sorte: "pareil" | "retire" | "ajoute" };
+
+/**
+ * Les mots retirés et ajoutés d'une désignation (« Chéneau demi-rond ~~inox~~ **zinc-titane**, … ») : la plus longue suite de
+ * mots communs, les morceaux voisins de même sorte réunis. Une désignation très longue (plus de 150 mots) se montre entière :
+ * avant barré, après en gras.
+ */
+export function differenceDeMots(avant: string, apres: string): Morceau[] {
+  const a = avant.split(/\s+/).filter(Boolean);
+  const b = apres.split(/\s+/).filter(Boolean);
+  if (a.join(" ") === b.join(" ")) return b.length ? [{ texte: b.join(" "), sorte: "pareil" }] : [];
+  if (a.length > 150 || b.length > 150) return [...(a.length ? [{ texte: a.join(" "), sorte: "retire" as const }] : []), ...(b.length ? [{ texte: b.join(" "), sorte: "ajoute" as const }] : [])];
+  // Longueurs de la plus longue suite commune depuis la fin.
+  const l: number[][] = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
+  for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) l[i][j] = a[i] === b[j] ? l[i + 1][j + 1] + 1 : Math.max(l[i + 1][j], l[i][j + 1]);
+  const mots: { mot: string; sorte: Morceau["sorte"] }[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) {
+      mots.push({ mot: a[i], sorte: "pareil" });
+      i++;
+      j++;
+    } else if (l[i + 1][j] >= l[i][j + 1]) mots.push({ mot: a[i++], sorte: "retire" });
+    else mots.push({ mot: b[j++], sorte: "ajoute" });
+  }
+  while (i < a.length) mots.push({ mot: a[i++], sorte: "retire" });
+  while (j < b.length) mots.push({ mot: b[j++], sorte: "ajoute" });
+  const out: Morceau[] = [];
+  for (const m of mots) {
+    const dernier = out.at(-1);
+    if (dernier && dernier.sorte === m.sorte) dernier.texte += ` ${m.mot}`;
+    else out.push({ texte: m.mot, sorte: m.sorte });
+  }
+  return out;
+}
+
+// ——— Relire l'état pendant que l'IA travaille ———
+
+/** Au-delà, le serveur dit lui-même la préparation interrompue (CONSIGNE_PERIMEE_MS, 16 minutes) : on cesse de relire. */
+export const RELECTURE_FIN_MS = 16 * 60_000;
+/** Le panneau (ou la carte) fermé depuis plus longtemps : on cesse de relire ; un appui sur la carte relit une fois. */
+export const RELECTURE_FERME_MS = 3 * 60_000;
+
+/**
+ * Dans combien de temps relire l'état (lireLaConsigne, deux lectures de tables, aucune fonction de la base), ou null pour ne
+ * plus relire. Onglet caché : jamais (une relecture au retour). Un rythme calme qui ralentit : toutes les 3 s la première
+ * demi-minute, 5 s jusqu'à 2 minutes, 10 s jusqu'à 5 minutes, puis 20 s ; plus rien après 16 minutes, ni quand le panneau est
+ * fermé depuis plus de 3 minutes.
+ */
+export function delaiDeRelecture({ ecouleMs, visible, fermeDepuisMs }: { ecouleMs: number; visible: boolean; fermeDepuisMs: number | null }): number | null {
+  if (!visible) return null;
+  if (ecouleMs > RELECTURE_FIN_MS) return null;
+  if (fermeDepuisMs !== null && fermeDepuisMs > RELECTURE_FERME_MS) return null;
+  if (ecouleMs < 30_000) return 3_000;
+  if (ecouleMs < 120_000) return 5_000;
+  if (ecouleMs < 300_000) return 10_000;
+  return 20_000;
+}

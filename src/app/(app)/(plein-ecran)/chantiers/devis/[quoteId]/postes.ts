@@ -207,3 +207,16 @@ export function gesteBibliotheque(poste: Poste, enregistre: boolean): "maj" | "a
   if (poste.lie && poste.prixBibliotheque === prix) return null;
   return poste.lie && poste.prixBibliotheque !== null ? "maj" : "ajout";
 }
+
+/** « m² », « m³ » : l'unité écrite comme on la lit. */
+export function uniteEnClair(u: string | null) {
+  return (u ?? "").replace(/^m2$/i, "m²").replace(/^m3$/i, "m³");
+}
+
+/** « le m² », « la pièce », « l'heure » : l'unité dite comme on la dit (le libellé du prix, les prix proposés). */
+export function parUnite(u: string | null): string {
+  const clair = uniteEnClair(u).trim();
+  if (!clair) return "";
+  const dites: Record<string, string> = { pce: "la pièce", "pièce": "la pièce", pc: "la pièce", h: "l'heure", heure: "l'heure", forfait: "le forfait", jour: "le jour", j: "le jour" };
+  return dites[clair.toLowerCase()] ?? `le ${clair}`;
+}

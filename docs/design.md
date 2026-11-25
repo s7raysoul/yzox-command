@@ -124,10 +124,35 @@ v4 et ne charge pas Figtree.
 | `Trou` | mot à compléter dans un texte, surligné tant qu'il manque | le nom lu dit l'état, pas seulement la couleur |
 | `IconeEntreprise` | l'icône du métier, tirée des codes CFC | jamais une couleur d'entreprise (garde-fou v3.5 n° 6) |
 | `Notes` | voir § 3 | — |
+| `BoutonParler`, `useDictee` (`parler.tsx`) | la dictée v4 : gros bouton d'encre « Parler », « J'écoute… Touchez pour arrêter » pendant l'écoute ; rend chaque phrase à l'écran, qui la pose dans son champ (jamais ailleurs) | même moteur et mêmes messages que la dictée de l'ancien kit, qui reste figée avec l'espace du client (`garde-fous.test.ts`) ; sans dictée dans le navigateur, une phrase dit d'utiliser le micro du clavier |
 | `Lueur`, `BarreTour`, `MemoireListe` | décor du haut de page ; barre du tour guidé ; liste retrouvée au retour | `RetenirDefilement fenetre` : la liste Chantiers retrouve la ligne quittée au retour, même relue entre-temps (test « liste Chantiers : la position… ») |
 
 Pages d'erreur et d'attente en plein écran : en français, dans le style v4 (test « plein écran… »). La page des pièces
 (`/kit`) est introuvable en production.
+
+## 5 bis. Modifier un devis avec l'IA
+
+Fichiers : `chantiers/devis/[quoteId]/consigne-ecran.ts` (logique, testée), `consigne-etat.tsx` (état et gestes),
+`consigne-vue.tsx` (ce qui se montre), `bouton-ia.tsx` (les entrées). Le serveur fait foi (`src/quotes/consigne*.ts`).
+
+- **Trois entrées, un seul panneau, une seule relecture** : « Modifier avec l'IA » (carte Postes et première ligne du menu
+  « ⋯ »), « Changer ce poste avec l'IA » (panneau d'un poste enregistré), « Ajouter avec l'IA » (sous « Ajouter un poste »).
+  Absentes pour un devis signé, perdu, vide ou en échec de lecture ; grisées avec leur raison pendant une lecture des plans ou
+  un envoi en suspens (`disponibiliteIA`).
+- **Au téléphone** tout passe par le panneau ; panneau fermé, la carte en haut du devis dit ce qui attend (l'IA travaille, ses
+  changements sont prêts, une question, devis changé entre-temps, rien à changer, échec). **Sur ordinateur large**, la demande
+  vit dans une carte de la colonne de droite, sous le total, et les changements d'une demande sur tout le devis prennent la
+  place de la liste des postes ; un poste ou des ajouts gardent le panneau. La colonne reste plus courte que l'écran : « Ce que
+  l'IA n'a pas fait » se lit à gauche.
+- **La relecture** : une carte par changement (avant barré, après en gras, mot à mot ; « Votre bibliothèque : … » ; la raison),
+  une case « Garder » par changement dès qu'il y en a deux ; le poste visé d'abord, puis « Postes liés ». Une quantité inconnue
+  se tape dans la carte et bloque « Appliquer » (avec sa raison) tant que le poste est gardé ; un prix à donner peut s'y taper.
+  Le nouveau total suit les cases (`totauxDeLaSelection`, la règle du serveur), avec « avant » et ce qu'il ne compte pas.
+- **Mots** : « prix à donner », « quantité à donner », « Appliquer les N changements », « N changements appliqués au devis. »
+  (avec « Annuler »), « Revenir au devis d'avant les changements de l'IA » tant que rien n'a changé depuis.
+- **Lectures** : aucune fonction de la base à l'ouverture ; l'état se lit avec la page (deux lectures de tables), puis se relit
+  pendant le travail de l'IA à un rythme calme (`delaiDeRelecture` : 3 s, puis 5, 10, 20 s ; jamais onglet caché ; plus rien
+  panneau fermé depuis 3 minutes ni après 16 minutes).
 
 ## 6. Ce qui reste de l'ancien kit (`src/components/ui`), et pour qui
 

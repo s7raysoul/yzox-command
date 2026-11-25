@@ -406,7 +406,9 @@ test("retouches de l'ergonome : phrases du patron, 44 px, unité reprise dite, o
   assert.match(poste, /Reprise du poste précédent : \{uniteEnClair\(poste\.unite\)\}\./);
   assert.match(poste, /Pas comptée dans le total : le client la choisit s&apos;il la veut\. Elle doit avoir un prix\./);
   assert.match(poste, /Prix CHF\{poste\.unite \? ` \$\{parUnite\(poste\.unite\)\}` : ""\}/);
-  assert.match(poste, /pce: "la pièce"/);
+  // parUnite vit dans postes.ts (module pur, repris aussi par la relecture de « Modifier avec l'IA ») ; panneau-poste la reprend.
+  assert.match(lire("./postes.ts"), /pce: "la pièce"/);
+  assert.match(poste, /export \{ parUnite \};/);
   assert.match(envoi, /Remettez-le, puis touchez « Je l&apos;ai remis » : l&apos;application vous rappellera de le relancer\./);
   assert.match(envoi, /<Bouton large onClick=\{fermer\}>\n\s*Fermer/);
   assert.doesNotMatch(envoi, /C&apos;est envoyé/);
