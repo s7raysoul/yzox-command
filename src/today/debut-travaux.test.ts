@@ -87,7 +87,9 @@ test("une date effacée n'apparaît ni dans les Délais ni dans le calendrier ab
   // La base, elle, ne rend même pas la ligne : les deux lectures bornent la date (une date nulle ne passe pas un « >= »).
   const events = readFileSync(join(process.cwd(), "src/agenda/events.ts"), "utf8");
   assert.equal(events.match(/\.gte\("works_start_on", from\)/g)?.length, 2);
-  const ics = readFileSync(join(process.cwd(), "src/app/api/agenda.ics/route.ts"), "utf8");
+  // Le flux abonné (route agenda.ics → src/agenda/flux.ts) passe par les mêmes lectures.
+  assert.match(readFileSync(join(process.cwd(), "src/app/api/agenda.ics/route.ts"), "utf8"), /fluxDeLAgenda\(/);
+  const ics = readFileSync(join(process.cwd(), "src/agenda/flux.ts"), "utf8");
   assert.match(ics, /buildAgendaEvents\(/);
 });
 

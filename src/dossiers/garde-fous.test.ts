@@ -43,7 +43,7 @@ test("le compteur est commun au dépôt entier, ZIP imbriqués compris", async (
 });
 
 test("une archive ordinaire se déplie comme avant", async () => {
-  const zip = zipSync({ "cahier.txt": enc("Remise des offres : 2026-12-01"), "__MACOSX/._cahier.txt": enc("x"), "plans/": new Uint8Array(0) });
+  const zip = zipSync({ "cahier.txt": enc("Délai d'offre : 2026-12-01"), "__MACOSX/._cahier.txt": enc("x"), "plans/": new Uint8Array(0) });
   const { documents, reports } = await prepareDocuments([{ name: "ao.zip", data: zip }]);
   assert.deepEqual(documents.map((d) => d.name), ["ao.zip › cahier.txt"]);
   assert.ok(reports.every((r) => r.used));
