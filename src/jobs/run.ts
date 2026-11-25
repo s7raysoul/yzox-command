@@ -11,7 +11,7 @@ import type { SourceCode } from "@/collectors/types";
 import { runContactJob } from "@/contacts/job";
 import { runDigest } from "@/digest/send";
 import { cleanupDossierPlans } from "@/dossiers/plans";
-import { processDossier } from "@/dossiers/process";
+import { libererDossiersBloques, processDossier } from "@/dossiers/process";
 import { runEstimate } from "@/estimates/run";
 import { nettoyerSeries } from "@/estimates/series";
 import { runFollowUps } from "@/followups/run";
@@ -503,6 +503,8 @@ async function executerLaTache(jobId: string, deps: DependancesDeLaTache) {
         const quotes = await cleanupQuotes(supabase).catch(() => null);
         // Plans gardés des dossiers d'appel d'offres : supprimés après 120 jours, ou dès que leur projet n'existe plus.
         const dossierPlans = await cleanupDossierPlans(supabase).catch(() => null);
+        // Dossiers d'appel d'offres restés « en lecture » (tâche coupée) : passés en échec, l'écran dit de les redéposer.
+        const dossiersBloques = await libererDossiersBloques(supabase).catch((e) => (console.error("Rattrapage : dossiers en lecture", (e as Error).message), null));
         // Séries de prix gardées depuis plus de 120 jours (sauf celle d'une offre encore en préparation) : lignes puis fichiers.
         const series = await nettoyerSeries(supabase).catch(() => null);
         // Fichiers (documents, logos) d'une entreprise supprimée, restés quand sa fiche est partie.
@@ -514,6 +516,7 @@ async function executerLaTache(jobId: string, deps: DependancesDeLaTache) {
           geocoded: geocoded?.updated ?? null,
           quotes,
           dossierPlans,
+          dossiersBloques,
           series,
           fichiersOrphelins,
         };
