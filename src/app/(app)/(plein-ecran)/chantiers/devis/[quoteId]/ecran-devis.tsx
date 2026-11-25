@@ -45,7 +45,7 @@ import { AutresEntreprises, DebutDesTravaux, LieuDesTravaux, PanneauJoindrePlans
 import { CartePourCeDevis, PanneauPourCeDevis, type Executer, type PartiePourCeDevis } from "./pour-ce-devis";
 import type { DevisServeur, EnvoiServeur } from "./types";
 import type { EtatConsigne } from "@/quotes/consigne-serveur";
-import { disponibiliteIA } from "./consigne-ecran";
+import { disponibiliteIA, vueDeLEtat } from "./consigne-ecran";
 import { BoutonIA, OptionIA } from "./bouton-ia";
 import { useConsigne, useEcranLarge } from "./consigne-etat";
 import { CarteConsigneColonne, CarteEtatConsigne, CarteRelectureColonne, LigneRevenir, PanneauConsigne } from "./consigne-vue";
@@ -566,7 +566,8 @@ export function EcranDevis({
    */
   const ouvrirLIA = (e: Parameters<typeof ia.ouvrir>[0]) => {
     const avis = ia.ouvrir(e);
-    if (large && avis && ia.etat.etat !== "aucune" && ia.etat.portee.sorte === "devis") montrerLaColonne();
+    // La vue de la demande qui attend : une demande venue de « Ajouter avec l'IA » (tout le devis) vit dans le panneau.
+    if (large && avis && vueDeLEtat(ia.etat)?.sorte === "devis") montrerLaColonne();
   };
   // Le poste d'où l'on a ouvert « Changer ce poste avec l'IA » : « Revenir au poste » y ramène.
   const [posteDeLIA, setPosteDeLIA] = useState<string | null>(null);

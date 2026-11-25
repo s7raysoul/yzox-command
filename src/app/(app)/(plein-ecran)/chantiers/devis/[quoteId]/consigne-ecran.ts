@@ -1,6 +1,19 @@
 import { parseSwissNumber, PRIX_UNITAIRE_MAX, PRIX_UNITAIRE_MAX_TEXTE } from "@/estimates/numbers";
 import { relativeDateTime, todayZurich } from "@/lib/format";
-import { IA_NE_REPOND_PAS, POSTE_CHANGE, QUANTITE_MAX, RIEN_DE_GARDE, totauxDeLaSelection, type LigneChangee, type Portee, type Proposition, type Selection, type Totaux } from "@/quotes/consigne";
+import {
+  IA_NE_REPOND_PAS,
+  POSTE_CHANGE,
+  QUANTITE_MAX,
+  RIEN_DE_GARDE,
+  TOUT_LE_DEVIS,
+  totauxDeLaSelection,
+  type Intention,
+  type LigneChangee,
+  type Portee,
+  type Proposition,
+  type Selection,
+  type Totaux,
+} from "@/quotes/consigne";
 import type { EtatConsigne } from "@/quotes/consigne-serveur";
 import type { EtatDuDevis } from "@/quotes/par-etat";
 import { quoteLineTotal, type QuotePosition } from "@/quotes/positions";
@@ -106,14 +119,36 @@ export function memePortee(a: Portee, b: Portee): boolean {
   return a.sorte !== "poste" || (b.sorte === "poste" && a.rang === b.rang);
 }
 
+// ——— Ce que chaque entrée envoie, et ce que l'écran en montre ———
+//
+// L'écran parle de « vue » : l'entrée d'où vient la demande (« devis », « poste », « ajout »), qui donne le titre, les
+// exemples, l'accroche du champ et le lieu (panneau ou colonne). Ce qui part au serveur est la portée : « Ajouter avec l'IA »
+// envoie tout le devis, avec l'intention « ajout » (une indication pour l'IA, jamais une limite : le patron du 25.11.2026 y
+// avait écrit « je veux tout en zinc et non en inox », et l'IA, enfermée dans les ajouts, n'avait rien pu faire).
+
+/** Ce qui part au serveur pour une vue : « ajout » devient tout le devis avec l'intention « ajout » ; le reste, tel quel. */
+export function aEnvoyer(vue: Portee): { portee: Portee; intention: Intention | null } {
+  return vue.sorte === "ajout" ? { portee: TOUT_LE_DEVIS, intention: "ajout" } : { portee: vue, intention: null };
+}
+
+/** La vue d'une demande donnée : tout le devis venu de « Ajouter avec l'IA » se montre comme cette entrée. */
+export function vueDeLaDemande(portee: Portee, intention: Intention | null | undefined): Portee {
+  return portee.sorte === "devis" && intention === "ajout" ? { sorte: "ajout" } : portee;
+}
+
+/** La vue de l'état ; aucune demande : null. */
+export function vueDeLEtat(etat: EtatConsigne): Portee | null {
+  return etat.etat === "aucune" ? null : vueDeLaDemande(etat.portee, etat.intention);
+}
+
 /**
  * Une entrée touchée (« Ajouter avec l'IA », « Changer ce poste avec l'IA », « Modifier avec l'IA ») alors qu'une autre demande
  * attend : le panneau montre celle qui attend (le serveur refuse deux demandes en même temps), et cette phrase le dit en tête.
- * La même demande (même portée) : rien à dire. Rien n'attend : null.
+ * La même demande (même entrée) : rien à dire. Rien n'attend : null.
  */
 export function avisDeLEntree(etat: EtatConsigne, voulue: Portee): string | null {
   if (!attendQuelqueChose(etat) || etat.etat === "aucune") return null;
-  if (memePortee(etat.portee, voulue)) return null;
+  if (memePortee(vueDeLaDemande(etat.portee, etat.intention), voulue)) return null;
   switch (etat.etat) {
     case "en_cours":
       return "L'IA prépare déjà une autre demande. Attendez-la ou arrêtez-la d'abord.";
@@ -201,11 +236,44 @@ export function phraseDeLApplication(etat: Extract<EtatConsigne, { etat: "appliq
   return etat.appliqueeLe ? `${quoi} ${relativeDateTime(etat.appliqueeLe, today)}` : quoi;
 }
 
-/** « Votre demande », « Votre demande pour le poste 6 », « Votre demande d'ajout ». */
+/**
+ * « Votre demande », « Votre demande pour le poste 6 ». Depuis « Ajouter avec l'IA » aussi « Votre demande » : elle peut
+ * changer des postes existants (« je veux tout en zinc »).
+ */
 export function libelleDeLaDemande(portee: Portee | null): string {
   if (portee?.sorte === "poste") return `Votre demande pour le poste ${portee.rang + 1}`;
-  if (portee?.sorte === "ajout") return "Votre demande d'ajout";
   return "Votre demande";
+}
+
+/** L'accroche du champ de la saisie : « Ce qui manque » depuis « Ajouter avec l'IA », sinon « Ce qu'il faut changer ». */
+export function accrocheDeLaSaisie(portee: Portee): string {
+  return portee.sorte === "ajout" ? "Ce qui manque" : "Ce qu'il faut changer";
+}
+
+/** Ce que dit l'écran au-dessus de « Le faire sur tout le devis ». */
+export const DEPASSE_LE_POSTE = "Votre demande va au-delà de ce poste. L'IA peut la faire sur tout le devis : vous verrez d'abord les changements.";
+
+/**
+ * « Le faire sur tout le devis » s'offre : une demande sur un poste (ou d'ajout seulement, tâches d'avant) dont la réponse dit,
+ * par un champ sûr posé par le serveur (depasseLaPortee), qu'elle allait au-delà : rien de fait, ou une proposition (qui vaut
+ * encore) dont une partie n'a pas été faite pour cette raison. Jamais pour une demande sur tout le devis.
+ */
+export function offreToutLeDevis(etat: EtatConsigne): boolean {
+  if (etat.etat === "aucune" || etat.portee.sorte === "devis") return false;
+  if (etat.etat === "sans_effet") return etat.depasseLaPortee === true;
+  if (etat.etat === "prete") return !etat.devisChange && etat.proposition.depasseLaPortee === true;
+  return false;
+}
+
+/**
+ * « Changer la demande » : l'entrée où la demande se réécrit. Une ancienne demande « ajout seulement » repart sur tout le
+ * devis (« Modifier avec l'IA ») : c'est cette limite qui l'avait bloquée. Une demande venue de « Ajouter avec l'IA » (tout
+ * le devis, intention « ajout ») garde son entrée. Un poste : null (l'écran vérifie qu'il est toujours à sa place).
+ */
+export function entreeDeLaReecriture(etat: Exclude<EtatConsigne, { etat: "aucune" }>): "devis" | "ajout" | null {
+  if (etat.portee.sorte === "poste") return null;
+  if (etat.portee.sorte === "ajout") return "devis";
+  return etat.intention === "ajout" ? "ajout" : "devis";
 }
 
 /** Le titre du panneau de saisie et son exemple de départ, selon l'entrée. */
@@ -240,10 +308,12 @@ export function avecLExemple(texte: string, exemple: string): string {
 
 export const RAPPEL_SAISIE = "L'IA vous montre d'abord ce qui change. Elle prend vos prix ; sans prix connu, elle met « prix à donner ».";
 
-/** Le bouton de la saisie : « Préparer les changements », ou « le changement » pour un seul poste. */
+/**
+ * Le bouton de la saisie : « Préparer les changements », ou « le changement » pour un seul poste. Depuis « Ajouter avec l'IA »
+ * aussi « Préparer les changements » : la demande peut aussi changer des postes existants.
+ */
 export function texteDuBoutonPreparer(portee: Portee): string {
   if (portee.sorte === "poste") return "Préparer le changement";
-  if (portee.sorte === "ajout") return "Préparer les ajouts";
   return "Préparer les changements";
 }
 

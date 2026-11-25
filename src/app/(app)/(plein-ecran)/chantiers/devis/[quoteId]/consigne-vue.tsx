@@ -12,12 +12,14 @@ import { ajouterLaPhrase, BoutonParler } from "@/kit/parler";
 import { TOUT_LE_DEVIS, type LigneChangee, type PosteResume, type Proposition } from "@/quotes/consigne";
 import { quoteLineTotal } from "@/quotes/positions";
 import {
+  accrocheDeLaSaisie,
   avecCases,
   avecLExemple,
   carteDuHaut,
   ceQueLeTotalNeComptePas,
   choixDeLaQuestion,
   demandeEtReponse,
+  DEPASSE_LE_POSTE,
   differenceDeMots,
   exemplesDeLaSaisie,
   groupesDeLaRelecture,
@@ -167,19 +169,36 @@ function Avis({ texte }: { texte: string | null }) {
 
 function Saisie({ c, compacte = false }: { c: Consigne; compacte?: boolean }) {
   const portee = c.phase === "saisie" ? c.portee : TOUT_LE_DEVIS;
+  const id = compacte ? "consigne-colonne" : "consigne-panneau";
+  // La dictée de ce navigateur n'a pas répondu pendant cette visite : le champ passe devant (et prend le focus du panneau).
+  const muette = c.dicteeMuette;
+  const parler = <BoutonParler champ={id} coupee={c.enCours || (!c.ouvert && !compacte)} onTexte={(t) => c.setTexte((x) => ajouterLaPhrase(x, t))} />;
+  const champ = (
+    <ZoneTexte
+      id={id}
+      label={muette ? "Écrivez votre demande" : "Ou écrivez"}
+      value={c.texte}
+      maxLength={2000}
+      rows={compacte ? 3 : 4}
+      onChange={(e) => c.setTexte(e.target.value)}
+      placeholder={accrocheDeLaSaisie(portee)}
+      className={compacte ? "[&_textarea]:min-h-24" : undefined}
+      data-autofocus={muette && !compacte ? "" : undefined}
+    />
+  );
   return (
     <div className="flex flex-col gap-3.5">
-      <BoutonParler coupee={c.enCours || (!c.ouvert && !compacte)} onTexte={(t) => c.setTexte((x) => ajouterLaPhrase(x, t))} />
-      <ZoneTexte
-        id={compacte ? "consigne-colonne" : "consigne-panneau"}
-        label="Ou écrivez"
-        value={c.texte}
-        maxLength={2000}
-        rows={compacte ? 3 : 4}
-        onChange={(e) => c.setTexte(e.target.value)}
-        placeholder="Ce qu'il faut changer"
-        className={compacte ? "[&_textarea]:min-h-24" : undefined}
-      />
+      {muette ? (
+        <>
+          {champ}
+          {parler}
+        </>
+      ) : (
+        <>
+          {parler}
+          {champ}
+        </>
+      )}
       <div>
         <p className="mx-1 mb-1.5 text-second font-semibold text-encre-2">Par exemple</p>
         {/* Une rangée qui défile au doigt : chaque exemple pose son début de phrase, le patron finit. Le bord droit s'efface en
@@ -192,7 +211,7 @@ function Saisie({ c, compacte = false }: { c: Consigne; compacte?: boolean }) {
               type="button"
               onClick={() => {
                 c.setTexte((x) => avecLExemple(x, ex));
-                document.getElementById(compacte ? "consigne-colonne" : "consigne-panneau")?.focus();
+                document.getElementById(id)?.focus();
               }}
               className="min-h-12 shrink-0 rounded-full px-4 text-courant font-semibold whitespace-nowrap shadow-[inset_0_0_0_1.5px_var(--filet-fort)] hover:bg-carte-2"
             >
@@ -229,7 +248,21 @@ function Travail({ c }: { c: Consigne }) {
 
 function Question({ c }: { c: Consigne }) {
   if (c.etat.etat !== "question") return null;
+  const muette = c.dicteeMuette;
   const choix = choixDeLaQuestion(c.etat);
+  const parler = <BoutonParler champ="consigne-reponse" coupee={c.enCours || !c.ouvert} onTexte={(t) => c.setReponse((x) => ajouterLaPhrase(x, t))} />;
+  const champ = (
+    <ZoneTexte
+      id="consigne-reponse"
+      label={choix.length > 0 ? "Ou écrivez autre chose" : muette ? "Écrivez votre réponse" : "Ou écrivez votre réponse"}
+      value={c.reponse}
+      maxLength={2000}
+      rows={3}
+      onChange={(e) => c.setReponse(e.target.value)}
+      placeholder="Votre réponse"
+      data-autofocus={muette && choix.length === 0 ? "" : undefined}
+    />
+  );
   return (
     <div className="flex flex-col gap-3.5">
       <BlocDemande libelle={libelleDeLaDemande(c.portee)} e={c.etat} />
@@ -254,8 +287,17 @@ function Question({ c }: { c: Consigne }) {
           <p className="mx-1 mt-1.5 text-second font-semibold text-encre-2">Autre chose : dites-le ou écrivez-le</p>
         </div>
       )}
-      <BoutonParler coupee={c.enCours || !c.ouvert} onTexte={(t) => c.setReponse((x) => ajouterLaPhrase(x, t))} />
-      <ZoneTexte id="consigne-reponse" label={choix.length > 0 ? "Ou écrivez autre chose" : "Ou écrivez votre réponse"} value={c.reponse} maxLength={2000} rows={3} onChange={(e) => c.setReponse(e.target.value)} placeholder="Votre réponse" />
+      {muette ? (
+        <>
+          {champ}
+          {parler}
+        </>
+      ) : (
+        <>
+          {parler}
+          {champ}
+        </>
+      )}
       <Messages c={c} />
     </div>
   );
@@ -292,7 +334,21 @@ function SansEffet({ c }: { c: Consigne }) {
           </ul>
         )}
       </div>
+      {c.offreToutLeDevis && <p className="mx-1 text-courant font-semibold">{DEPASSE_LE_POSTE}</p>}
       <Messages c={c} />
+    </div>
+  );
+}
+
+/** Une demande sur un poste qui allait au-delà : la phrase, puis « Le faire sur tout le devis » (un nouvel appel, sur ce geste). */
+function ToutLeDevis({ c }: { c: Consigne }) {
+  if (!c.offreToutLeDevis) return null;
+  return (
+    <div className="flex flex-col gap-2 rounded-tuile bg-carte-2 px-4 py-3">
+      <p className="text-courant font-semibold">{DEPASSE_LE_POSTE}</p>
+      <Bouton large variante="secondaire" enCours={c.enCours} onClick={c.toutLeDevis}>
+        Le faire sur tout le devis
+      </Bouton>
     </div>
   );
 }
@@ -606,6 +662,8 @@ function EnTeteRelecture({ c, proposition, colonne = false }: { c: Consigne; pro
       {/* La colonne de droite reste plus courte que l'écran (elle reste en place pendant le défilement) : ce que l'IA n'a pas
           fait se lit en tête de la liste des changements, à gauche. */}
       {!colonne && <NonFait liste={proposition.nonFait} />}
+      {/* Une demande sur un poste dont une partie allait au-delà : la refaire sur tout le devis (remplace cette proposition). */}
+      {!colonne && <ToutLeDevis c={c} />}
       <span className="sr-only">{c.enCours ? "Un instant…" : ""}</span>
     </div>
   );
@@ -724,7 +782,13 @@ function Pied({ c, dansLaColonne }: { c: Consigne; dansLaColonne: boolean }) {
     case "sans_effet":
       return (
         <div className="flex flex-col gap-2">
-          <Bouton large onClick={c.changerLaDemande}>
+          {/* La demande sur un poste allait au-delà : « Le faire sur tout le devis » d'abord (un nouvel appel, sur ce geste). */}
+          {c.offreToutLeDevis && (
+            <Bouton large enCours={c.enCours} onClick={c.toutLeDevis}>
+              Le faire sur tout le devis
+            </Bouton>
+          )}
+          <Bouton large variante={c.offreToutLeDevis ? "secondaire" : "principal"} disabled={c.enCours} onClick={c.changerLaDemande}>
             Changer la demande
           </Bouton>
           <Bouton large variante="discret" taille="compacte" onClick={c.ecarter}>

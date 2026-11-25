@@ -4,9 +4,11 @@ import { useEffect, useRef, useState, useSyncExternalStore, useTransition } from
 import { annulerLaProposition, appliquerLaProposition, donnerUneConsigne, fermerLaReponse, lireLaConsigne, revenirAvantLaConsigne, type ResultatConsigne } from "@/app/(app)/_devis/consigne-actions";
 import { auReseau } from "@/lib/au-reseau";
 import { useMessage } from "@/kit/message";
+import { useDicteeMuette } from "@/kit/parler";
 import { CHANGEMENTS_DEJA_APPLIQUES, TOUT_LE_DEVIS, type Portee } from "@/quotes/consigne";
 import type { DemandeDonnee, EtatConsigne } from "@/quotes/consigne-serveur";
 import {
+  aEnvoyer,
   attendQuelqueChose,
   avisDeLEntree,
   carteDuHaut,
@@ -17,8 +19,10 @@ import {
   DEVIS_PAS_RELU,
   DEVIS_RELU_ENCORE_CHANGE,
   DEVIS_SE_RELIT,
+  entreeDeLaReecriture,
   etatDeLaRelecture,
   messageApresApplication,
+  offreToutLeDevis,
   phaseDeLaConsigne,
   porteeDeLEtat,
   positionsDeLaPage,
@@ -28,6 +32,8 @@ import {
   refusDeLaReponse,
   suiteDeLaRelecture,
   suiteDuRefus,
+  vueDeLaDemande,
+  vueDeLEtat,
   type Choix,
   type Phase,
 } from "./consigne-ecran";
@@ -53,10 +59,10 @@ export function useEcranLarge(): boolean {
 
 /** Ce que porte chaque état d'une demande (la tâche, le texte, la portée, le poste visé), pour passer d'un état à l'autre. */
 function demandeDe(e: Exclude<EtatConsigne, { etat: "aucune" }>): DemandeDonnee {
-  return { jobId: e.jobId, consigne: e.consigne, portee: e.portee, posteVise: e.posteVise, depart: e.depart ?? null };
+  return { jobId: e.jobId, consigne: e.consigne, portee: e.portee, posteVise: e.posteVise, depart: e.depart ?? null, intention: e.intention ?? null };
 }
 
-/** La portée d'une entrée touchée. */
+/** La vue d'une entrée touchée (« ajout » : l'entrée « Ajouter avec l'IA », qui envoie tout le devis, aEnvoyer). */
 function porteeDeLEntree(e: Entree): Portee {
   return e.sorte === "poste" ? { sorte: "poste", rang: e.rang } : e.sorte === "ajout" ? { sorte: "ajout" } : TOUT_LE_DEVIS;
 }
@@ -65,7 +71,7 @@ function porteeDeLEntree(e: Entree): Portee {
  * Une demande refusée pour une version dépassée, qui attend que la page ait relu le devis : le geste à refaire, son texte (la
  * demande ou la réponse), la version refusée et l'instant du refus.
  */
-type Relance = { geste: "lancer" | "repondre" | "refaire"; texte: string; versionRefusee: number; depuis: number };
+type Relance = { geste: "lancer" | "repondre" | "refaire" | "toutLeDevis"; texte: string; versionRefusee: number; depuis: number };
 
 export type DependancesConsigne = {
   quoteId: string;
@@ -110,6 +116,7 @@ export type Entree = { sorte: "devis" } | { sorte: "ajout" } | { sorte: "poste";
  */
 export function useConsigne(d: DependancesConsigne) {
   const montrer = useMessage();
+  const dicteeMuette = useDicteeMuette();
   const [etat, setEtat] = useState<EtatConsigne>(d.initiale);
   const [initialeVue, setInitialeVue] = useState(d.initiale);
   const lancement = useRef(false);
@@ -193,10 +200,12 @@ export function useConsigne(d: DependancesConsigne) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enAttente, relancer, d.quoteId, d.large]);
 
-  const porteeSaisie: Portee = entree.sorte === "poste" ? { sorte: "poste", rang: entree.rang } : entree.sorte === "ajout" ? { sorte: "ajout" } : TOUT_LE_DEVIS;
+  // La vue de la saisie (l'entrée touchée) : ce qui part au serveur se lit par aEnvoyer (« ajout » : tout le devis).
+  const porteeSaisie: Portee = porteeDeLEntree(entree);
   // Un échec ou « rien à changer » fermés deviennent « annulée » (chez le serveur) : la saisie reprend sa place.
   const phase: Phase = phaseDeLaConsigne(etat, nouvelle);
-  const portee: Portee = phase === "saisie" ? porteeSaisie : (porteeDeLEtat(etat) ?? TOUT_LE_DEVIS);
+  // Ce que l'écran montre : la vue (titre, exemples, panneau ou colonne), celle de l'entrée d'où vient la demande.
+  const portee: Portee = phase === "saisie" ? porteeSaisie : (vueDeLEtat(etat) ?? TOUT_LE_DEVIS);
 
   /**
    * Une entrée touchée : la saisie, ou ce qui attend déjà (le serveur refuse deux demandes en même temps). Une autre demande
@@ -283,17 +292,21 @@ export function useConsigne(d: DependancesConsigne) {
             p = { sorte: "poste", rang };
           }
           const version = d.version();
+          // « Ajouter avec l'IA » part sur tout le devis, avec l'intention « ajout » (aEnvoyer) ; une réponse garde la portée
+          // de la question (le serveur la relit).
+          const envoi = p ? aEnvoyer(p) : null;
           lancement.current = true;
-          const r: ResultatConsigne = await auReseau(() => donnerUneConsigne(d.quoteId, { version, consigne: lu, portee: p, suiteDe }));
+          const r: ResultatConsigne = await auReseau(() => donnerUneConsigne(d.quoteId, { version, consigne: lu, portee: envoi?.portee ?? null, intention: envoi?.intention ?? null, suiteDe }));
           lancement.current = false;
           if (r.error || !r.jobId) return apresLeRefus(r, suiteDe ? "repondre" : "lancer", lu, version, apresRelecture);
           // La réponse à une question garde la portée (et le poste) de la demande qui l'a posée, comme le serveur, et sa demande
           // de départ (montrée au-dessus de la réponse).
           const avant = suiteDe && etat.etat !== "aucune" ? etat : null;
-          const porteeLancee = avant ? avant.portee : (p ?? TOUT_LE_DEVIS);
+          const porteeLancee = avant ? avant.portee : (envoi?.portee ?? TOUT_LE_DEVIS);
+          const intention = avant ? (avant.intention ?? null) : (envoi?.intention ?? null);
           const posteVise = avant ? avant.posteVise : porteeLancee.sorte === "poste" ? d.designationAuRang(porteeLancee.rang) : null;
           const depart = avant ? (avant.depart ?? avant.consigne) : null;
-          setEtat({ etat: "en_cours", jobId: r.jobId, consigne: lu, portee: porteeLancee, posteVise, depart, depuis: new Date().toISOString() });
+          setEtat({ etat: "en_cours", jobId: r.jobId, consigne: lu, portee: porteeLancee, posteVise, depart, intention, depuis: new Date().toISOString() });
           setNouvelle(false);
           fermeLe.current = null;
           apres?.();
@@ -321,17 +334,46 @@ export function useConsigne(d: DependancesConsigne) {
     }
     const { consigne, posteVise, jobId: reprise } = etat;
     const depart = etat.depart ?? null;
+    // Une ancienne demande « ajout seulement » repart sur tout le devis, avec l'intention « ajout » (l'écran n'envoie plus
+    // cette portée) ; les autres, telles quelles.
+    const envoi = aEnvoyer(vueDeLaDemande(p, etat.intention));
     setErreur(null);
     d.apresEnregistrement(
       () =>
         demarrer(async () => {
           const version = d.version();
           lancement.current = true;
-          const r: ResultatConsigne = await auReseau(() => donnerUneConsigne(d.quoteId, { version, consigne, portee: p, reprise }));
+          const r: ResultatConsigne = await auReseau(() => donnerUneConsigne(d.quoteId, { version, consigne, portee: envoi.portee, intention: envoi.intention, reprise }));
           lancement.current = false;
           if (r.error || !r.jobId) return apresLeRefus(r, "refaire", consigne, version, apresRelecture);
-          setEtat({ etat: "en_cours", jobId: r.jobId, consigne, portee: p, posteVise, depart, depuis: new Date().toISOString() });
+          setEtat({ etat: "en_cours", jobId: r.jobId, consigne, portee: envoi.portee, posteVise: envoi.portee.sorte === "poste" ? posteVise : null, depart, intention: envoi.intention, depuis: new Date().toISOString() });
           setNouvelle(false);
+        }),
+      pasEnregistre,
+    );
+  }
+
+  /**
+   * « Le faire sur tout le devis » : la demande sur un poste allait au-delà (offreToutLeDevis, un champ sûr du serveur) ; la
+   * même demande repart sur tout le devis, par un nouvel appel à l'IA, seulement sur ce geste du patron. Après une question,
+   * la question et la demande de départ suivent (`reprise`).
+   */
+  function toutLeDevis(apresRelecture = false) {
+    if (!offreToutLeDevis(etat) || etat.etat === "aucune") return;
+    const { consigne, jobId: reprise } = etat;
+    const depart = etat.depart ?? null;
+    setErreur(null);
+    d.apresEnregistrement(
+      () =>
+        demarrer(async () => {
+          const version = d.version();
+          lancement.current = true;
+          const r: ResultatConsigne = await auReseau(() => donnerUneConsigne(d.quoteId, { version, consigne, portee: TOUT_LE_DEVIS, reprise }));
+          lancement.current = false;
+          if (r.error || !r.jobId) return apresLeRefus(r, "toutLeDevis", consigne, version, apresRelecture);
+          setEtat({ etat: "en_cours", jobId: r.jobId, consigne, portee: TOUT_LE_DEVIS, posteVise: null, depart, intention: null, depuis: new Date().toISOString() });
+          setNouvelle(false);
+          fermeLe.current = null;
         }),
       pasEnregistre,
     );
@@ -352,6 +394,7 @@ export function useConsigne(d: DependancesConsigne) {
     setRelance(null);
     if (suite === "abandonner") return setErreur(DEVIS_PAS_RELU);
     if (relance.geste === "refaire") refaire(true);
+    else if (relance.geste === "toutLeDevis") toutLeDevis(true);
     else if (relance.geste === "repondre") repondreLe(relance.texte, true);
     else lancerAvec(relance.texte, porteeSaisie, null, () => setTexte(""), true);
     // Les gestes sont ceux de ce rendu (l'état relu) ; l'effet ne repart que pour une autre relance ou une autre version.
@@ -361,7 +404,7 @@ export function useConsigne(d: DependancesConsigne) {
   /**
    * « Changer la demande » : la saisie, la demande d'avant déjà écrite (après une question : la demande de départ, puis la
    * réponse), avec sa portée (même après un rechargement). Un poste qui a changé de place ou de texte : la demande repasse sur
-   * tout le devis, et la phrase le dit.
+   * tout le devis, et la phrase le dit. Une ancienne demande « ajout seulement » repart sur tout le devis (entreeDeLaReecriture).
    */
   function changerLaDemande() {
     if (etat.etat === "aucune") return;
@@ -369,8 +412,9 @@ export function useConsigne(d: DependancesConsigne) {
     setTexte(demandeAReecrire(etat));
     setNouvelle(true);
     setErreur(null);
-    if (p.sorte === "ajout") return setEntree({ sorte: "ajout" });
-    if (p.sorte === "devis") return setEntree({ sorte: "devis" });
+    const reecrite = entreeDeLaReecriture(etat);
+    if (reecrite) return setEntree({ sorte: reecrite });
+    if (p.sorte !== "poste") return setEntree({ sorte: "devis" });
     const cle = d.cleAuRang(p.rang);
     if (cle && posteToujoursEnPlace(etat, d.designationAuRang)) return setEntree({ sorte: "poste", cle, rang: p.rang, designation: designationVisee(etat) ?? "" });
     setEntree({ sorte: "devis" });
@@ -514,11 +558,16 @@ export function useConsigne(d: DependancesConsigne) {
     repondre,
     repondreAvec,
     refaire: () => refaire(),
+    /** « Le faire sur tout le devis » s'offre (une demande sur un poste qui allait au-delà), et son geste. */
+    offreToutLeDevis: offreToutLeDevis(etat),
+    toutLeDevis: () => toutLeDevis(),
     changerLaDemande,
     annuler,
     ecarter,
     appliquer,
     revenir,
+    /** La dictée de ce navigateur n'a pas répondu pendant cette visite : le champ passe avant « Parler » (src/kit/parler.tsx). */
+    dicteeMuette,
     /** La portée de la demande est connue : toujours, dès qu'il y a une demande (le serveur la donne dans chaque état). */
     porteeConnue: porteeDeLEtat(etat) !== null,
     /** La demande vit dans la colonne de droite (ordinateur large, tout le devis), pas dans un panneau. */
