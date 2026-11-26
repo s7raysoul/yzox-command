@@ -1,6 +1,7 @@
 "use client";
 
 import { Plus, Search } from "lucide-react";
+import { usePathname } from "next/navigation";
 import { useSyncExternalStore } from "react";
 import { Marque } from "@/brand/marque";
 import { RondLien } from "@/kit/bouton";
@@ -10,6 +11,12 @@ import { ChoixEntreprise } from "./choix-entreprise";
 import { NOUVEAU_DEVIS } from "./navigation";
 
 const rien = () => () => {};
+
+/**
+ * Les pastilles d'entreprise ne servent à rien sur une page commune à tout le groupe (les prix d'achat) : elles n'y sont pas
+ * montrées (la page le dit : « Liste commune à tout le groupe »).
+ */
+export const pageDuGroupe = (chemin: string | null) => Boolean(chemin && (chemin === "/prix-achat" || chemin.startsWith("/prix-achat/")));
 
 /** ⌘ K sur Mac, Ctrl K ailleurs (Mac au rendu serveur). */
 function useRaccourci() {
@@ -25,6 +32,7 @@ function useRaccourci() {
  * Il défile avec la page ; seuls les onglets restent fixés en bas.
  */
 export function EnTeteTelephone() {
+  const duGroupe = pageDuGroupe(usePathname());
   return (
     <header className="pt-[env(safe-area-inset-top)] lg:hidden">
       <div className="flex items-center gap-2.5 pt-2 pr-[max(1rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))]">
@@ -32,7 +40,7 @@ export function EnTeteTelephone() {
         <span className="flex-1" />
         <RondLien href={NOUVEAU_DEVIS.href} icone={Plus} label={NOUVEAU_DEVIS.labelLong} variante="flottant" />
       </div>
-      <ChoixEntreprise className="px-4 pt-3.5 pb-2" />
+      {duGroupe ? <div className="pb-1" /> : <ChoixEntreprise className="px-4 pt-3.5 pb-2" />}
     </header>
   );
 }
@@ -41,9 +49,10 @@ export function EnTeteTelephone() {
 export function EnTeteOrdinateur() {
   const { openPalette } = usePalette();
   const raccourci = useRaccourci();
+  const duGroupe = pageDuGroupe(usePathname());
   return (
     <header className="hidden items-start justify-between gap-5 px-7 pt-[22px] lg:flex">
-      <ChoixEntreprise forme="ligne" className="min-w-0 flex-1 py-0.5" />
+      {duGroupe ? <span className="flex-1" /> : <ChoixEntreprise forme="ligne" className="min-w-0 flex-1 py-0.5" />}
       <button
         type="button"
         onClick={openPalette}

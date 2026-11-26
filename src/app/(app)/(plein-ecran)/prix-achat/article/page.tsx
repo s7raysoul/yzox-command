@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import { lireLignesArticle } from "@/achats/lecture";
 import {
+  adresseDuDocument,
   adressePrixAchat,
   cleArticleLue,
   montantEnClair,
@@ -166,6 +167,7 @@ function LigneDAchat({ l, unite, propose = false }: { l: LigneAchat; unite: stri
   const d = l.document;
   return (
     <Ligne
+      href={adresseDuDocument(d.id)}
       titre={d.date_document ? longDate(d.date_document) : "Sans date"}
       sousTitreEntier
       sousTitre={

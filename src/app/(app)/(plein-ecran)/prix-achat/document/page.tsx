@@ -3,15 +3,15 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { lireDocument, type LigneDuDocument } from "@/achats/lecture";
-import { etatDocument, fournisseurCourt, lignesAVoir, montantEnClair, nomDocument, noteDeLecture, parUnite, prixEnClair, quantiteEnMots, titreDuDocument } from "@/achats/prix-achat";
+import { aRegarder, etatDocument, fournisseurCourt, lignesAVoir, montantEnClair, nomDocument, noteDeLecture, parUnite, prixEnClair, quantiteEnMots, titreDuDocument } from "@/achats/prix-achat";
 import { requireUser } from "@/lib/auth";
-import { longDate } from "@/lib/format";
+import { longDate, shortDate, todayZurich } from "@/lib/format";
 import { UUID_RE } from "@/lib/validation";
 import { Carte } from "@/kit/carte";
 import { cn } from "@/kit/cn";
 import { EnTeteSousPage } from "@/kit/en-tete-sous-page";
 import { Ligne } from "@/kit/ligne";
-import { GesteLigneDeCote } from "../../../(coque)/prix-achat/a-voir";
+import { GesteLigneDeCote } from "../../../(coque)/prix-achat/a-regarder";
 import { GestesDuDocument } from "./gestes";
 
 // Un document déposé (lot « prix-achat », « Voir les lignes ») : son état en mots, ses lignes telles que la lecture les a
@@ -48,6 +48,14 @@ export default async function DocumentDepose({ searchParams }: { searchParams: P
   const etat = etatDocument(doc);
   const Icone = etat.ton === "juste" ? FileCheck2 : etat.ton === "ecart" ? FileWarning : FileX2;
   const deCote = lignesAVoir(doc);
+  const decidees = (doc.lignes_de_cote ?? []).filter((l) => l.etat !== "a_voir");
+  // Réglé (gardé, lignes décidées) : l'état se dit en neutre ; à regarder (un doute compris) : orangé.
+  const enAttente = aRegarder(doc);
+  const ton = enAttente ? (etat.ton === "juste" ? "ecart" : etat.ton) : etat.ton === "juste" ? "juste" : "regle";
+  const aujourdhui = todayZurich();
+  const gardeLe = doc.garde_le ? (shortDate(doc.garde_le.slice(0, 10), aujourdhui) ?? "").replaceAll(" ", " ") : null;
+  // Une ligne de rabais mise de côté (montant négatif) n'est pas déduite des prix par unité : la page le dit.
+  const rabaisDeCote = (doc.lignes_de_cote ?? []).some((l) => l.etat !== "saisie" && (l.montant ?? 0) < 0);
   // La note de la lecture redit les lignes de côté quand la base les garde avec leur texte (elles sont montrées plus bas).
   const note = etat.ton !== "juste" && !(doc.lignes_de_cote && doc.lignes_de_cote.length > 0) ? noteDeLecture(doc.explication) : null;
   // « Garder quand même » : un document dont les prix ne comptent pas encore (total différent ou rien de lu), pas encore gardé.
@@ -67,14 +75,29 @@ export default async function DocumentDepose({ searchParams }: { searchParams: P
         <Carte>
           <Ligne
             pastille={<Icone />}
-            tonPastille={etat.ton === "juste" ? "document" : etat.ton === "ecart" ? "presse" : "neutre"}
-            titre={<span className={cn(etat.ton === "juste" ? "text-action-texte" : etat.ton === "ecart" ? "text-presse" : "text-encre")}>{etat.titre}</span>}
+            tonPastille={ton === "juste" ? "document" : ton === "ecart" ? "presse" : "neutre"}
+            titre={<span className={cn(ton === "juste" ? "text-action-texte" : ton === "ecart" ? "text-presse" : "text-encre")}>{etat.titre}</span>}
+            titreEntier
             sousTitreEntier
             sousTitre={
               <>
                 {etat.detail && <span className="block">{etat.detail}</span>}
+                {doc.doute && <span className="block">{doc.doute}</span>}
                 {aGarder && <span className="block">Rien n&apos;est entré pour l&apos;instant : ses prix ne comptent pas.</span>}
-                {doc.garde_le && <span className="block">Gardé quand même : ses prix comptent.</span>}
+                {gardeLe && <span className="block">Gardée le {gardeLe} : ses prix comptent.</span>}
+                {decidees.length > 0 && (
+                  <span className="block">
+                    {[
+                      decidees.filter((l) => l.etat === "laissee").length > 0 ? lignesEnMots(decidees.filter((l) => l.etat === "laissee").length, "laissée") + " de côté" : null,
+                      decidees.filter((l) => l.etat === "saisie").length > 0 ? "prix tapé à la main" : null,
+                    ]
+                      .filter(Boolean)
+                      .join(", ")
+                      .replace(/^./, (c) => c.toUpperCase())}
+                    .
+                  </span>
+                )}
+                {rabaisDeCote && <span className="block">Une ligne de rabais est mise de côté : elle n&apos;est pas déduite des prix par unité.</span>}
                 {note && <span className="block [overflow-wrap:anywhere]">{note}</span>}
               </>
             }
@@ -89,7 +112,7 @@ export default async function DocumentDepose({ searchParams }: { searchParams: P
             <p className="px-[18px] pb-1 text-second text-encre-2">La lecture n&apos;a pas pu les lire : les voici telles qu&apos;imprimées, jamais devinées.</p>
             {deCote.map((l) => (
               <div key={l.rang} className="border-t border-filet px-[18px] py-3 first-of-type:border-t-0">
-                <GesteLigneDeCote documentId={doc.id} ligne={l} />
+                <GesteLigneDeCote documentId={doc.id} ligne={l} ecart={doc.ecart} />
               </div>
             ))}
           </Carte>
@@ -114,9 +137,15 @@ export default async function DocumentDepose({ searchParams }: { searchParams: P
             </p>
           )}
         </Carte>
+        <p className="px-2 text-second text-encre-2">Prix lus par l&apos;IA sur vos factures, recalculés ligne par ligne. En cas de doute, ouvrez la facture.</p>
       </div>
     </>
   );
+}
+
+/** « 1 ligne laissée », « 2 lignes laissées ». */
+function lignesEnMots(n: number, participe: string) {
+  return n === 1 ? `1 ligne ${participe}` : `${n} lignes ${participe}s`;
 }
 
 /** Une ligne lue : la désignation, la quantité et le prix net par unité ; à droite le montant. */

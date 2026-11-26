@@ -1,7 +1,7 @@
 import { md5 as empreinte } from "./md5";
 import { readFileSync } from "node:fs";
 import { doublureDemandee } from "@/quotes/consigne-doublure";
-import type { LectureBrute, lireFactureIA } from "./lecture-facture-ia";
+import { FACTURE_MODEL, type LectureBrute, type lireFactureIA } from "./lecture-facture-ia";
 
 // La doublure de l'IA pour la lecture des factures, en développement seulement : la tâche de fond lit des réponses
 // enregistrées (celles de l'essai payant du 26.11.2026, rejouées) au lieu d'appeler l'IA. Aucun client de l'IA n'est créé,
@@ -24,11 +24,12 @@ export function doublureAchatsDemandee(env: Env = process.env): { fichier: strin
   return doublureDemandee({ ...env, CONSIGNE_IA_DOUBLURE: env[VARIABLE_DOUBLURE_ACHATS] });
 }
 
-type Reponse = { brut?: unknown; attente_ms?: number; erreur?: string };
+/** `relecture` : ce que rend la seconde lecture (un autre modèle que la première), quand elle doit différer de la première. */
+type Reponse = { brut?: unknown; relecture?: unknown; attente_ms?: number; erreur?: string };
 
 /** La lecture par la doublure : la réponse enregistrée pour ce fichier (relue à chaque appel), jamais une requête. */
 export function lireParLaDoublure(fichier: string): typeof lireFactureIA {
-  return async ({ fichier: f }) => {
+  return async ({ fichier: f, modele }) => {
     let reponses: Record<string, Reponse>;
     try {
       const lu = JSON.parse(readFileSync(fichier, "utf8")) as { reponses?: Record<string, Reponse> };
@@ -41,7 +42,8 @@ export function lireParLaDoublure(fichier: string): typeof lireFactureIA {
     const attente = Math.min(10_000, Math.max(0, Number(r.attente_ms) || 0));
     if (attente) await new Promise((fin) => setTimeout(fin, attente));
     if (r.erreur) throw new Error(r.erreur);
-    const lecture: LectureBrute = { brut: r.brut ?? null, model: "doublure", stopReason: "end_turn", usage: { input: 0, output: 0, cacheEcrit: 0, cacheLu: 0 }, dureeMs: attente };
+    const seconde = Boolean(modele && modele !== FACTURE_MODEL && r.relecture !== undefined);
+    const lecture: LectureBrute = { brut: (seconde ? r.relecture : r.brut) ?? null, model: "doublure", stopReason: "end_turn", usage: { input: 0, output: 0, cacheEcrit: 0, cacheLu: 0 }, dureeMs: attente };
     return lecture;
   };
 }

@@ -119,7 +119,7 @@ export function retenir(g: LectureGardee, c: ChargeAchat, noms: readonly string[
   const autre = [a, b].find((l) => l && estAutre(l.entree));
   if (autre && !("erreur" in choisie.entree) && choisie.entree.document.type_document !== "autre") {
     const pourquoi = pourquoiPasUnAchat(autre.entree as Entree);
-    doute = `Une des deux lectures y voit autre chose qu'un achat${pourquoi ? ` : ${pourquoi.replace(/[.\s]+$/, "")}` : ""}.`.slice(0, 300);
+    doute = `Une des deux lectures y voit autre chose qu'un achat${pourquoi ? ` : ${pourquoi.replace(/[.\s]+$/, "")}` : ""}.`.slice(0, 200);
   }
   return { brut: choisie.brut, modele: choisie.modele, cout_usd: Math.round(cout * 1e6) / 1e6, lectures: g.seconde ? 2 : 1, doute };
 }

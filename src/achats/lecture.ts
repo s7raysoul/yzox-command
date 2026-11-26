@@ -36,7 +36,7 @@ export async function lireArticles(supabase: Client, sorte: Sorte, recherche: st
 
 /** Les colonnes d'un document, avec celles du dépôt (compte, garde_le, lignes_de_cote, a_regarder : tenue par la base). */
 const COLONNES_DOCUMENT =
-  "id, fournisseur, type_document, numero_document, version, date_document, monnaie, total_ht_imprime, somme_des_lignes, ecart, verdict, explication, nombre_lignes, lignes_non_lues, depose_le, compte, garde_le, lignes_de_cote, a_regarder";
+  "id, fournisseur, type_document, numero_document, version, date_document, monnaie, total_ht_imprime, somme_des_lignes, ecart, verdict, explication, nombre_lignes, lignes_non_lues, depose_le, compte, garde_le, lignes_de_cote, a_regarder, doute";
 
 type DocumentBrut = Omit<DocumentLu, "total_ht_imprime" | "somme_des_lignes" | "ecart"> & { total_ht_imprime: unknown; somme_des_lignes: unknown; ecart: unknown };
 
@@ -51,17 +51,16 @@ function documentDe(d: DocumentBrut): DocumentLu {
 }
 
 /**
- * Les documents déposés, pour la page Prix d'achat : combien (un compte, sans lire une ligne), et ceux qui attendent un choix
- * (« À vous de voir » : where a_regarder, la colonne tenue par la base, index à l'appui). Deux lectures de table légères ;
- * null si l'une échoue (la carte le dit).
+ * Le résumé des documents déposés, pour la page Prix d'achat : combien, et combien à regarder (a_regarder, la colonne tenue par
+ * la base, index à l'appui). Deux comptes, sans lire une ligne ; null si l'un échoue (la ligne le dit).
  */
-export async function lireDocumentsDuDepot(supabase: Client): Promise<{ n: number; aVoir: DocumentLu[] } | null> {
-  const [compte, aVoir] = await Promise.all([
+export async function lireResumeDuDepot(supabase: Client): Promise<{ n: number; aRegarder: number } | null> {
+  const [tous, aRegarder] = await Promise.all([
     supabase.from("prix_achat_documents").select("id", { count: "exact", head: true }),
-    supabase.from("prix_achat_documents").select(COLONNES_DOCUMENT).eq("a_regarder", true).order("depose_le", { ascending: false }).limit(200),
+    supabase.from("prix_achat_documents").select("id", { count: "exact", head: true }).eq("a_regarder", true),
   ]);
-  if (compte.error || compte.count === null || aVoir.error) return null;
-  return { n: compte.count, aVoir: (aVoir.data as unknown as DocumentBrut[]).map(documentDe) };
+  if (tous.error || tous.count === null || aRegarder.error || aRegarder.count === null) return null;
+  return { n: tous.count, aRegarder: aRegarder.count };
 }
 
 /** Un document et ses lignes (deux lectures de table) ; null s'il n'existe pas. */

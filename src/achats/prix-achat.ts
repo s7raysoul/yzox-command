@@ -299,10 +299,15 @@ export type DocumentLu = {
   garde_le?: string | null;
   lignes_de_cote?: LigneDeCote[] | null;
   a_regarder?: boolean | null;
+  /** Les deux lectures de l'IA ne s'accordent pas sur la nature du document : ses prix ne comptent qu'après « Garder ». */
+  doute?: string | null;
 };
 
-/** Une ligne mise de côté à la lecture, telle qu'imprimée : à voir, laissée de côté, ou saisie par le patron. */
-export type LigneDeCote = { rang: number; texte: string; raison: string; etat: "a_voir" | "laissee" | "saisie" };
+/**
+ * Une ligne mise de côté à la lecture, telle qu'imprimée : à voir, laissée de côté, ou saisie par le patron ; `montant` : son
+ * montant imprimé, quand la lecture l'a lu sans ambiguïté.
+ */
+export type LigneDeCote = { rang: number; texte: string; raison: string; etat: "a_voir" | "laissee" | "saisie"; montant?: number };
 
 export type EtatDocument = {
   ton: "juste" | "ecart" | "non-lu";
@@ -408,3 +413,47 @@ export const adresseDuDocument = (id: string) => `/prix-achat/document?id=${enco
 /** Le document en mots, pour une ligne : « Würth, facture 4062710872 ». */
 export const titreDuDocument = (d: Pick<DocumentLu, "fournisseur" | "type_document" | "numero_document" | "version">) =>
   `${fournisseurCourt(d.fournisseur)}, ${nomDocument(d).replace(/^./, (c) => c.toLowerCase())}`;
+
+/** Ce qu'on pré-remplit pour « Taper le prix » : des textes, tels qu'imprimés. */
+export type ChampsTapes = { designation: string; quantite: string; unite: string; prix: string; prixPour: string; montant: string };
+
+const NOMBRE_IMPRIME = /^[-−]?[\d'’ ]*\d(?:[.,]\d+)?-?$/;
+
+/**
+ * Ce qui est imprimé sur une ligne mise de côté, pour pré-remplir « Taper le prix » : le montant gardé par la base, et, quand
+ * le texte suit la forme qu'écrit la lecture (« position | article | désignation | complément | quantité unité | prix | pour N
+ * | montant »), la désignation, la quantité, l'unité, le prix et le « prix pour ». Rien n'est deviné : ce qui ne se reconnaît
+ * pas reste vide (une ligne illisible recopiée librement ne donne que son montant). La désignation n'est jamais la ligne brute.
+ */
+export function champsImprimes(texte: string, montant?: number): ChampsTapes {
+  const champs: ChampsTapes = { designation: "", quantite: "", unite: "", prix: "", prixPour: "", montant: montant !== undefined ? String(montant) : "" };
+  const parts = texte.split(" | ").map((p) => p.trim()).filter(Boolean);
+  if (parts.length < 3) return champs;
+  let fin = parts.length;
+  if (NOMBRE_IMPRIME.test(parts[fin - 1])) {
+    if (!champs.montant) champs.montant = parts[fin - 1];
+    fin--;
+  }
+  const pour = parts.slice(0, fin).findIndex((p) => /^pour \d+$/.test(p));
+  if (pour >= 0) {
+    champs.prixPour = parts[pour].slice(5);
+    fin = pour;
+  }
+  // Le prix : le dernier nombre de la partie des prix (« 12.30 -5 % 11.69 » : 11.69).
+  const prixPart = parts[fin - 1] ?? "";
+  const nombres = prixPart.match(/[-−]?[\d'’]*\d(?:[.,]\d+)?-?(?! ?%)/g);
+  if (nombres && !/[a-zA-Zà-ü]{2,}/.test(prixPart.replace(/%/g, ""))) {
+    champs.prix = nombres[nombres.length - 1];
+    fin--;
+  }
+  // La quantité et son unité : « 225 PCE », « 0.468 M3 », « 1 ».
+  const q = (parts[fin - 1] ?? "").match(/^([-−]?[\d'’]*\d(?:[.,]\d+)?-?)(?: (\S{1,8}))?$/);
+  if (q) {
+    champs.quantite = q[1];
+    champs.unite = q[2] ?? "";
+    fin--;
+  }
+  // La désignation : la première partie qui a des lettres (ni position, ni numéro d'article).
+  champs.designation = parts.slice(0, fin).find((p) => /[a-zA-Zà-üÀ-Ü]{2,}/.test(p)) ?? "";
+  return champs;
+}

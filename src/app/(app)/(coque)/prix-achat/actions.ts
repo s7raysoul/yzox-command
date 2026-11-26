@@ -73,7 +73,7 @@ export async function preparerLeDepot(fichiers: { md5: string; ext: string; nom:
  * Après l'envoi : une lecture par fichier (tâche « achats »), toutes en file ; quatre au plus partent tout de suite (moins si
  * d'autres lisent déjà), les autres sont prises une à une par les lectures qui finissent. Rend les lectures créées.
  */
-export async function lancerLesLectures(fichiers: { md5: string; ext: string; nom: string }[]): Promise<{ taches: TacheLue[] } | Erreur> {
+export async function lancerLesLectures(fichiers: { md5: string; ext: string; nom: string }[]): Promise<{ taches: TacheLue[]; plafond?: string } | Erreur> {
   const moi = await equipe();
   if ("error" in moi) return moi;
   if (!iaBranchee()) return { error: IA_PAS_BRANCHEE };

@@ -1,15 +1,13 @@
-import { Copy, FileCheck2, FileQuestion, FileWarning, FileX2, ReceiptSwissFranc, SearchX, Store } from "lucide-react";
+import { FileCheck2, FileWarning, ReceiptSwissFranc, SearchX, Store } from "lucide-react";
 import type { Metadata } from "next";
-import { phraseDuResultat, repartirLesLectures, type ResultatAchat, type TacheLue } from "@/achats/depot";
-import { ARTICLES_MAX, lireArticles, lireDocumentsDuDepot, lireLecturesRecentes } from "@/achats/lecture";
+import { repartirLesLectures } from "@/achats/depot";
+import { ARTICLES_MAX, lireArticles, lireLecturesRecentes, lireResumeDuDepot } from "@/achats/lecture";
 import {
   adresseArticle,
-  adresseDuDocument,
   adressePrixAchat,
   cleDe,
   fournisseurCourt,
   fournisseursDe,
-  montantEnClair,
   parUnite,
   pastilleProposee,
   prixEnClair,
@@ -31,24 +29,24 @@ import { Bascule, FiltreLien, Filtres } from "@/kit/filtres";
 import { Ligne } from "@/kit/ligne";
 import { Pastille } from "@/kit/pastille";
 import { ChampChercher } from "../chercher/champ-chercher";
-import { AVousDeVoir } from "./a-voir";
 import { DepotFactures } from "./depot";
 
 export const metadata: Metadata = { title: "Prix d'achat" };
 
 // Prix d'achat fournisseurs (lot « prix-achat ») : ce que le groupe a payé à ses fournisseurs, lu sur leurs factures. On y vient
-// retrouver un prix : un champ (désignation, numéro d'article, fournisseur), « Payés » ou « Proposés » (offres et confirmations
-// de commande, jamais mêlées aux prix payés), un fournisseur au besoin ; une ligne par article, le dernier prix à droite. Un
-// appui ouvre sa fiche, en lecture (un prix d'achat est un fait tiré d'une facture). Rien ici ne touche aux prix posés des
-// entreprises (leur bibliothèque, Entreprises et prix), ni à ce que voit un client.
+// d'abord retrouver un prix : le champ (désignation, numéro d'article, fournisseur) est juste sous le titre, puis « Payés » ou
+// « Proposés » (offres et confirmations de commande, jamais mêlées aux prix payés), un fournisseur au besoin ; une ligne par
+// article, le dernier prix à droite. Un appui ouvre sa fiche, en lecture. Rien ici ne touche aux prix posés des entreprises
+// (leur bibliothèque, Entreprises et prix), ni à ce que voit un client.
 //
-// En tête, le dépôt de nouvelles factures (maquette validée le 26.11.2026) : « Déposer des factures », « Factures en lecture »,
-// puis « À vous de voir » (seulement ce qui attend un choix) et « Le reste, sans geste à faire ».
+// Le dépôt (maquette validée le 26.11.2026, corrigée après le parcours de l'ergonome) : « Déposer des factures » compact,
+// « Factures en lecture » pendant la lecture, et une seule ligne « N factures à regarder » qui mène à Factures déposées, où
+// vivent les cartes et leurs gestes. Téléphone : sous le champ ; ordinateur : dans la colonne de droite.
 //
 // Lectures : un seul appel de prix_achat_articles par chargement (la recherche et la sorte y sont faites par la base ; le
-// filtre par fournisseur sur ce qu'elle rend), plus deux lectures de table légères : les documents (leur état, pour la carte
-// et « À vous de voir ») et les lectures de factures des dernières 24 heures (jobs). Pendant une lecture, l'écran pose une
-// question légère toutes les cinq secondes (une lecture de table) et ne se relit que quand une lecture de plus est finie.
+// filtre par fournisseur sur ce qu'elle rend), plus trois lectures de table légères : deux comptes des documents (sans lire
+// une ligne) et les lectures de factures des dernières 24 heures (jobs). Pendant une lecture, l'écran pose une question légère
+// toutes les cinq secondes (une lecture de table) et ne se relit que quand une lecture de plus est finie.
 
 type Params = { q?: string | string[]; sorte?: string | string[]; f?: string | string[] };
 
@@ -58,7 +56,7 @@ export default async function PrixAchatPage({ searchParams }: { searchParams: Pr
   const sorte = sorteLue(p.sorte);
   const f = texteLu(p.f, 200);
   const { supabase } = await requireUser();
-  const [lu, depot, lectures] = await Promise.all([
+  const [lu, resume, lectures] = await Promise.all([
     lireArticles(supabase, sorte, q).then(
       (r) => ({ ok: true as const, ...r }),
       (erreur: unknown) => {
@@ -66,40 +64,45 @@ export default async function PrixAchatPage({ searchParams }: { searchParams: Pr
         return { ok: false as const, erreur };
       },
     ),
-    lireDocumentsDuDepot(supabase),
+    lireResumeDuDepot(supabase),
     lireLecturesRecentes(supabase),
   ]);
-  const resume = depot ? { n: depot.n, aRegarder: depot.aVoir.length } : null;
-  const { recentes, echecs, reste } = repartirLesLectures(lectures ?? []);
+  const { recentes, echecs } = repartirLesLectures(lectures ?? []);
+  const aRegarder = resume ? resume.aRegarder + echecs.length : null;
 
   return (
-    // Ordinateur : la liste à gauche, les documents à droite (jamais étirée sur toute la largeur).
-    <div className="lg:grid lg:max-w-[1120px] lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start lg:gap-6">
-      <div className="min-w-0 space-y-3.5 lg:space-y-5">
-        <div className="px-1 pt-1 lg:pt-0">
-          <h1 className="text-titre">Prix d&apos;achat fournisseurs</h1>
-          <p className="mt-1.5 max-w-[60ch] text-courant text-encre-2">
-            Le matériel payé aux fournisseurs, lu sur leurs factures, pour tout le groupe. Prix nets par unité, rabais déduits, hors TVA.
-          </p>
-        </div>
+    // Ordinateur : la liste à gauche, le dépôt et les documents à droite (jamais étirée sur toute la largeur). Téléphone : le
+    // titre, le champ, le dépôt, la ligne « à regarder », puis la liste.
+    <div className="space-y-3.5 lg:grid lg:max-w-[1120px] lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start lg:gap-x-6 lg:space-y-0 lg:gap-y-5">
+      <div className="px-1 pt-1 lg:col-start-1 lg:pt-0">
+        <h1 className="text-titre">Prix d&apos;achat fournisseurs</h1>
+        <p className="mt-1.5 max-w-[62ch] text-courant text-encre-2">
+          Le matériel payé aux fournisseurs, lu sur leurs factures. Liste commune à tout le groupe. Prix nets par unité, rabais de ligne déduits, hors TVA.
+        </p>
+      </div>
 
+      <ChampChercher
+        depart={q}
+        chemin="/prix-achat"
+        garder={{ sorte: sorte === "offres" ? "offres" : "", f }}
+        label="Chercher un prix d'achat par désignation, numéro d'article ou fournisseur"
+        placeholder="Désignation, n° d'article, fournisseur"
+        className="lg:col-start-1 lg:max-w-[640px]"
+      />
+
+      <aside className="space-y-3.5 lg:col-start-2 lg:row-span-6 lg:row-start-1 lg:space-y-5">
         <DepotFactures recentes={recentes} />
-        <AVousDeVoir docs={depot?.aVoir ?? []} echecs={echecs} />
-        <LeReste taches={reste} aujourdhui={todayZurich()} />
+        <LigneARegarder n={resume?.n ?? null} aRegarder={aRegarder} />
+        <Carte className="hidden lg:block" titre="À ne pas confondre">
+          <p className="px-[18px] pb-2 text-courant text-encre-2">
+            Ici, ce que le matériel vous a coûté. Les prix posés de chaque entreprise, ceux qui chiffrent les devis, sont dans Entreprises et prix.
+          </p>
+          <Ligne href="/entreprises" pastille={<Store />} titre="Entreprises et prix" sousTitre="Coordonnées, métiers, prix posés" sousTitreEntier fleche />
+        </Carte>
+      </aside>
 
-        {/* Téléphone : les documents en tête (ce qui est à regarder se voit d'abord) ; ordinateur : dans la colonne de droite. */}
-        <CarteDocuments resume={resume} className="lg:hidden" />
-
-        <ChampChercher
-          depart={q}
-          chemin="/prix-achat"
-          garder={{ sorte: sorte === "offres" ? "offres" : "", f }}
-          label="Chercher un prix d'achat par désignation, numéro d'article ou fournisseur"
-          placeholder="Désignation, n° d'article, fournisseur"
-          className="lg:max-w-[640px]"
-        />
-
-        {/* Deux natures de prix, jamais mêlées : ce qui a été payé (factures), ce qui a été proposé (offres, commandes). */}
+      {/* Deux natures de prix, jamais mêlées : ce qui a été payé (factures), ce qui a été proposé (offres, commandes). */}
+      <div className="lg:col-start-1">
         <Bascule
           label="Prix payés ou proposés"
           choix={[
@@ -107,7 +110,9 @@ export default async function PrixAchatPage({ searchParams }: { searchParams: Pr
             { href: adressePrixAchat({ q, f, sorte: "offres" }), texte: "Proposés", pris: sorte === "offres" },
           ]}
         />
+      </div>
 
+      <div className="space-y-3.5 lg:col-start-1 lg:space-y-5">
         {lu.ok ? (
           <Liste articles={lu.articles} total={lu.total} q={q} sorte={sorte} f={f} />
         ) : (
@@ -125,74 +130,32 @@ export default async function PrixAchatPage({ searchParams }: { searchParams: Pr
             </EtatVide>
           </Carte>
         )}
+        <p className="px-1 text-second text-encre-2">Prix lus par l&apos;IA sur vos factures, recalculés ligne par ligne. En cas de doute, ouvrez la facture.</p>
       </div>
 
-      <aside className="hidden space-y-5 lg:sticky lg:top-6 lg:block">
-        <CarteDocuments resume={resume} />
-        <Carte titre="À ne pas confondre">
-          <p className="px-[18px] pb-2 text-courant text-encre-2">
-            Ici, ce que le matériel vous a coûté. Les prix posés de chaque entreprise, ceux qui chiffrent les devis, sont dans Entreprises et prix.
-          </p>
-          <Ligne href="/entreprises" pastille={<Store />} titre="Entreprises et prix" sousTitre="Coordonnées, métiers, prix posés" sousTitreEntier fleche />
-        </Carte>
-      </aside>
+      {/* Téléphone : le rappel en une ligne, en bas. */}
+      <Carte className="lg:hidden">
+        <Ligne href="/entreprises" pastille={<Store />} titre="Les prix posés des entreprises" sousTitre="Ceux qui chiffrent les devis : Entreprises et prix" sousTitreEntier fleche />
+      </Carte>
     </div>
   );
 }
 
-const ICONES_DU_RESTE = { lue: FileCheck2, deja: Copy, pas_facture: FileQuestion, illisible: FileX2 } as const;
-
-/** « Le reste, sans geste à faire » : les lectures finies sans choix à faire (lue et juste, déjà connue, pas une facture, illisible). */
-function LeReste({ taches, aujourdhui }: { taches: TacheLue[]; aujourdhui: string }) {
-  if (taches.length === 0) return null;
+/**
+ * La seule ligne du dépôt sur cette page : « 4 factures à regarder », qui mène à Factures déposées (les cartes et leurs gestes
+ * y vivent) ; sans rien à regarder, les documents déposés.
+ */
+function LigneARegarder({ n, aRegarder }: { n: number | null; aRegarder: number | null }) {
+  const titre = aRegarder ? `${aRegarder} facture${aRegarder > 1 ? "s" : ""} à regarder` : "Factures déposées";
+  const sousTitre =
+    n === null ? "Le nombre n'a pas pu être lu" : n === 0 ? "Aucun document pour l'instant" : `${n} document${n > 1 ? "s" : ""} déposé${n > 1 ? "s" : ""}${aRegarder ? "" : ", rien à regarder"}`;
   return (
-    <Carte titre="Le reste, sans geste à faire" compteur={taches.length}>
-      {taches.map((t) => {
-        const r = t.resultat as ResultatAchat;
-        const phrase = phraseDuResultat(r, (iso) => `le ${(shortDate(iso.slice(0, 10), aujourdhui) ?? "").replaceAll(" ", " ")}`);
-        if (!phrase) return null;
-        const Icone = ICONES_DU_RESTE[r.issue as keyof typeof ICONES_DU_RESTE] ?? FileCheck2;
-        const lue = r.issue === "lue" ? r : null;
-        return (
-          <Ligne
-            key={t.id}
-            href={lue ? adresseDuDocument(lue.documentId) : undefined}
-            pastille={<Icone />}
-            tonPastille={lue ? "document" : undefined}
-            titre={lue ? `${fournisseurCourt(lue.fournisseur)}, ${lue.type}${lue.numero ? ` ${lue.numero}` : ""}` : t.nom}
-            titreSurDeuxLignes
-            sousTitreEntier
-            sousTitre={
-              <>
-                <span className={lue ? "block font-semibold text-action-texte" : "block font-semibold text-encre"}>{phrase.titre}</span>
-                <span className="block">{phrase.detail}</span>
-              </>
-            }
-            chiffre={lue && lue.total !== null ? <span className="tabular-nums">{montantEnClair(lue.total)}</span> : undefined}
-            sousChiffre={lue && lue.total !== null ? `${lue.monnaie} hors TVA` : undefined}
-          />
-        );
-      })}
-    </Carte>
-  );
-}
-
-/** Le résumé des documents déposés, qui mène à leur liste ; ce qui est à regarder (total différent, lignes de côté) se dit. */
-function CarteDocuments({ resume, className }: { resume: { n: number; aRegarder: number } | null; className?: string }) {
-  const n = resume?.n ?? 0;
-  const aRegarder = resume?.aRegarder ?? 0;
-  const sousTitre = !resume
-    ? "Le nombre n'a pas pu être lu"
-    : n === 0
-      ? "Aucun document pour l'instant"
-      : [`${n} document${n > 1 ? "s" : ""}`, aRegarder > 0 ? `${aRegarder} à regarder` : "tous les totaux justes"].join(", ");
-  return (
-    <Carte className={className}>
+    <Carte>
       <Ligne
         href="/prix-achat/factures"
-        pastille={aRegarder > 0 ? <FileWarning /> : <FileCheck2 />}
-        tonPastille={aRegarder > 0 ? "presse" : "document"}
-        titre="Factures déposées"
+        pastille={aRegarder ? <FileWarning /> : <FileCheck2 />}
+        tonPastille={aRegarder ? "presse" : "document"}
+        titre={titre}
         sousTitre={sousTitre}
         fleche
       />

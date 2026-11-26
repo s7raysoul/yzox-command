@@ -203,19 +203,25 @@ Fichiers : `src/achats/prix-achat.ts` (mots, nombres, adresses ; testé), `src/a
   d'origine du fichier ne va jamais dans les tables des prix : il vit dans la tâche, puis le ménage du matin l'efface après
   un jour. Les acheteurs du groupe (une facture émise par l'un d'eux est une vente) : les entreprises de l'application, plus
   `ACHETEURS_HORS_APPLICATION` (`src/achats/acheteurs.ts` : APS Concept Sàrl).
-- **Les mots** : « Factures en lecture » (« En file », « Se lit… », « Lue », jamais un pourcentage), « Vous pouvez quitter
-  cette page : la lecture continue. » ; « À vous de voir » (seulement ce qui attend un choix : total différent → « Voir les
-  lignes », « Garder quand même » ; ligne mise de côté, telle qu'imprimée → « Taper le prix », « Laisser de côté » ; lecture
-  en échec → « Relancer ») ; « Le reste, sans geste à faire » (« Lue, total juste », « Déjà connue », « Pas une facture »,
-  « Illisible »). Le document (`(plein-ecran)/prix-achat/document`) : ses lignes, ses lignes de côté, « Voir la facture » (lien
-  signé d'une minute, `src/app/api/achats/[id]/fichier`), « Garder quand même », « Retirer ce document ».
+- **La page Prix d'achat** (après le parcours de l'ergonome) : le champ de recherche juste sous le titre (l'usage principal) ;
+  le dépôt compact et une seule ligne « N factures à regarder → » (téléphone : sous le champ ; ordinateur : la colonne de
+  droite) ; les pastilles d'entreprise sont cachées (liste commune à tout le groupe). Chercher et ⌘ K proposent « Chercher « … »
+  dans les prix d'achat », sans lecture de plus.
+- **Les mots** : « Factures en lecture » (les fichiers de ce dépôt, le plus récent en haut ; « En file », « Se lit… », puis le
+  verdict : Lue, Déjà connue, Pas une facture, Illisible, À regarder, Pas lue ; jamais un pourcentage ; la carte reste jusqu'à
+  « OK »), « Vous pouvez quitter cette page : la lecture continue. » Dans Factures déposées : « À regarder » (total différent ou
+  doute → « Voir les lignes », « Garder quand même » ; ligne mise de côté, telle qu'imprimée → « Taper le prix », pré-rempli de
+  ce qui est imprimé, « Laisser de côté » ; lecture en échec → « Relancer », « Laisser tomber ce fichier ») ; après un geste,
+  un court message et la carte reste à sa place, réglée, en neutre ; puis « Le reste, sans geste à faire ». Le document : ses
+  lignes, ses lignes de côté, « Voir la facture » (lien signé d'une minute, `src/app/api/achats/[id]/fichier` ; sans fichier
+  gardé : « La facture d'origine n'est pas gardée ici. »), « Garder quand même », « Retirer ce document » (en rouge, avec
+  confirmation). « Prix lus par l'IA sur vos factures, recalculés ligne par ligne. En cas de doute, ouvrez la facture. »
 - **Essais sans payer** : `ACHATS_IA_DOUBLURE=<fichier.json>` (développement seulement, `src/achats/doublure.ts`) rejoue des
-  réponses enregistrées par empreinte du fichier.
+  réponses enregistrées par empreinte du fichier (`relecture` : une seconde lecture différente).
 - **Lectures** : la liste, un appel de `prix_achat_articles` (classée parmi les lectures, `file-lectures.ts`) et trois lectures
-  de table légères (le compte des documents, ceux à regarder, les lectures de factures des dernières 24 heures) ; pendant une
-  lecture, une question légère toutes les cinq secondes (une lecture de table) et une relecture de l'écran au plus toutes les
-  quinze secondes quand une lecture de plus est finie ; la fiche et les factures, une lecture de table chacune ; le document,
-  deux.
+  de table légères (deux comptes des documents, les lectures de factures des dernières 24 heures) ; pendant une lecture, une
+  question légère toutes les cinq secondes (une lecture de table) et une relecture de l'écran au plus toutes les quinze
+  secondes quand une lecture de plus est finie ; Factures déposées, deux lectures de table ; la fiche, une ; le document, deux.
 
 ## 6. Ce qui reste de l'ancien kit (`src/components/ui`), et pour qui
 

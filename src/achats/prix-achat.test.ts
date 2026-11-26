@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { sansCommentaires } from "@/outils-de-test/sans-commentaires";
 import {
   aRegarder,
+  champsImprimes,
   adresseArticle,
   adressePrixAchat,
   cleArticleLue,
@@ -220,4 +221,33 @@ test("prix d'achat : rien de ce que voit un client ne lit les prix d'achat", () 
   for (const f of ["src/quotes/pdf.tsx", "src/quotes/email.ts", "src/quotes/email-html.ts", "src/quotes/xlsx.ts", "src/app/devis/accepter/[token]/vitrine-kit.tsx"]) {
     assert.doesNotMatch(readFileSync(f, "utf8"), /achats|prix_achat/, f);
   }
+});
+
+test("« Taper le prix » pré-rempli de ce qui est imprimé ; jamais la ligne brute comme désignation ; rien de deviné", () => {
+  assert.deepEqual(champsImprimes("2 | 0100000002 | Action d'été | 998001 | 1 | -247.15 | pour 1 | -247.23", -247.23), {
+    designation: "Action d'été",
+    quantite: "1",
+    unite: "",
+    prix: "-247.15",
+    prixPour: "1",
+    montant: "-247.23",
+  });
+  assert.deepEqual(champsImprimes("10 | 123 | Vis d'essai | 28 PCE | 12.30 -5 % 11.69 | 327.18"), {
+    designation: "Vis d'essai",
+    quantite: "28",
+    unite: "PCE",
+    prix: "11.69",
+    prixPour: "",
+    montant: "327.18",
+  });
+  // Une ligne illisible recopiée librement : seulement le montant que la base a gardé.
+  assert.deepEqual(champsImprimes("0996890001 090 1 2 1 -247.15 1 -247.23", -247.23), { designation: "", quantite: "", unite: "", prix: "", prixPour: "", montant: "-247.23" });
+});
+
+test("à regarder : un doute ou un écart non gardé, une ligne de côté à voir ; réglé une fois gardé ou décidé", () => {
+  const base = { verdict: "juste", lignes_non_lues: 0 } as const;
+  assert.equal(aRegarder({ ...base, a_regarder: true }), true);
+  assert.equal(aRegarder({ ...base, compte: false, garde_le: null }), true);
+  assert.equal(aRegarder({ ...base, compte: true, lignes_de_cote: [{ rang: 1, texte: "x", raison: "y", etat: "laissee" }] }), false);
+  assert.equal(aRegarder({ ...base, compte: true, lignes_de_cote: [{ rang: 1, texte: "x", raison: "y", etat: "a_voir" }] }), true);
 });
