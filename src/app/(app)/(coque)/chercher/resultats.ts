@@ -24,6 +24,16 @@ export function adresseChercher(texte: string, plus = false): string {
   return `/chercher?${params.toString()}`;
 }
 
+/** Le même champ sur une autre page (Prix d'achat) : son adresse avec le texte (q), et ce qu'elle garde de son adresse (filtres). */
+export function adresseAvecTexte(chemin: string, texte: string, garder: Record<string, string> = {}): string {
+  const params = new URLSearchParams();
+  const q = texte.replace(/\s+/g, " ").trim();
+  if (q) params.set("q", q);
+  for (const [cle, valeur] of Object.entries(garder)) if (valeur && cle !== "q") params.set(cle, valeur);
+  const s = params.toString();
+  return s ? `${chemin}?${s}` : chemin;
+}
+
 /** Titres des familles, dans l'ordre où la base les rend. */
 export const TITRES: Record<Famille, string> = {
   chantier: "Chantiers",

@@ -7,6 +7,7 @@ import {
   Mail,
   Map as MapIcon,
   Printer,
+  ReceiptSwissFranc,
   SearchX,
   Settings,
   Store,
@@ -71,6 +72,8 @@ const OUTILS: Outil[] = [
   { href: "/carte", titre: "Carte des chantiers", detail: "Vaud, Fribourg, Genève, Neuchâtel", icone: MapIcon },
   { href: "/statistiques", titre: "Statistiques", detail: "Gardés, contactés, signés", icone: ChartColumn },
   { href: "/entreprises", titre: "Entreprises et prix", detail: "Coordonnées, métiers, listes de prix", icone: Store },
+  // Lot « prix-achat » : juste sous les prix des entreprises, à part (jamais mêlés).
+  { href: "/prix-achat", titre: "Prix d'achat", detail: "Matériel payé aux fournisseurs, pour tout le groupe", icone: ReceiptSwissFranc },
   { href: "/parametres", titre: "Réglages", detail: "Mon compte, alertes, affichage", icone: Settings },
 ];
 

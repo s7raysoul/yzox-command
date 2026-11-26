@@ -9,10 +9,11 @@ PDF, e-mails, exports) : il est figé (voir « L'espace du client »).
 Fichier : `src/app/(app)/_coque/navigation.ts`.
 
 - **Au téléphone**, trois onglets en bas : **Aujourd'hui** (`/`), **Chantiers** (`/chantiers`), **Chercher** (`/chercher`).
-  L'onglet Chercher s'allume aussi sur les outils (Délais, Architectes, Clients, Carte, Statistiques, Entreprises, Équipe,
-  Réglages).
+  L'onglet Chercher s'allume aussi sur les outils (Délais, Architectes, Clients, Carte, Statistiques, Entreprises, Prix
+  d'achat, Équipe, Réglages). Pas de quatrième onglet : Prix d'achat est une ligne de Chercher, juste sous « Entreprises et
+  prix ».
 - **Sur ordinateur**, un menu à gauche : les mêmes trois, puis les outils **Délais** (`/agenda`), **Architectes**,
-  **Clients**, **Carte**, **Statistiques**, **Réglages** (`/parametres`).
+  **Clients**, **Carte**, **Statistiques**, **Prix d'achat** (`/prix-achat`), **Réglages** (`/parametres`).
 - Une seule entrée s'allume à la fois : celle dont l'adresse est le plus long début de la page (`entreeActive`). L'onglet
   Chantiers s'allume aussi sur `/projets/{id}/contact`, le message commun, seule ancienne adresse encore vivante.
 - Le raccourci **Nouveau devis** mène à `/chantiers/devis/nouveau` (`NOUVEAU_DEVIS`).
@@ -116,6 +117,8 @@ v4 et ne charge pas Figtree.
 | `BarreActions` | barre fixée en bas : un bouton principal large, jusqu'à deux ronds | sa place est mesurée (`--barre-actions-h`), 6rem seulement avant la mesure |
 | `Message` (`message.tsx`) | bande en bas de l'écran, au-dessus des onglets | avec « Annuler » : au moins 10 s, puis le premier appui ailleurs, 30 s au plus ; un message tenu ignore le survol ; avec une action (« Annuler », « Réessayer »), il n'est jamais caché par le panneau qui découle de son geste : il nomme ce panneau (`accueil`), qui l'accueille en tête (`Panneau accueille`), atteint au clavier, lu une seule fois (règle 6) ; seuls « Changer » et la carte au « Garder » accueillent ; tout autre panneau le laisse derrière, inerte, comme avant ; un « Garder » annulé de là ferme la carte et « Changer » de cette ligne |
 | `Pastille` | petite étiquette qui ne se touche pas | — |
+| `Filtres`, `FiltreLien` (`filtres.tsx`) | rangée de pilules-liens de 48 px (pleine à l'encre : prise ; contour fin : les autres), chacune avec son nombre ; `defile` : la rangée défile de côté au téléphone (les fournisseurs) | même allure que le filtre de note de Nouveau ; l'adresse garde le choix |
+| `Bascule` (`filtres.tsx`) | deux ou trois vues d'une même liste dans une piste grise, la vue prise posée en blanc avec un filet (« Payés », « Proposés ») : la liste change de nature, ce n'est pas un filtre de plus | liens de 44 px dans une piste de 52 px |
 | `Tuile`, `ColonnesEtapes` | un chantier dans une colonne d'étape (ordinateur) | colonnes à largeur minimale |
 | `RailEtapes`, `ProgressionChantier` (`etapes.tsx`) | voir § 2 | voir § 2 |
 | `EtatVide` | un rond, une phrase en gras, ce qui viendra ici | — |
@@ -159,6 +162,32 @@ Fichiers : `chantiers/devis/[quoteId]/consigne-ecran.ts` (logique, testée), `co
   à la tâche des réponses enregistrées (`{ "reponses": [{ "si": "zinc", "portee": "poste", "attente_ms": 3000, "brut": {…} }] }`,
   forme de `SCHEMA_CONSIGNE`, ou `"erreur"`) : aucune requête ne part, la clé reste vide. Refusée hors du poste de
   développement (construction de production, variables de Netlify, base Supabase non locale : `src/quotes/consigne-doublure.ts`).
+
+## 5 ter. Prix d'achat fournisseurs
+
+Fichiers : `src/achats/prix-achat.ts` (mots, nombres, adresses ; testé), `src/achats/lecture.ts` (lectures),
+`(coque)/prix-achat/page.tsx` (la liste), `(plein-ecran)/prix-achat/article` (la fiche), `(plein-ecran)/prix-achat/factures`.
+
+- **Une liste à part, pour tout le groupe**, jamais mêlée aux prix des entreprises (`price_items`) : aucun écran ne lit ni
+  n'écrit la bibliothèque de prix, aucun ne propose « l'ajouter à ma bibliothèque », rien n'atteint l'espace du client
+  (`src/achats/prix-achat.test.ts`, dernier test).
+- **La liste** : le titre « Prix d'achat fournisseurs », la carte « Factures déposées » (combien, combien à regarder), un
+  champ (désignation, n° d'article, fournisseur : le champ de Chercher, `chemin`), la bascule « Payés / Proposés », les
+  fournisseurs en filtres. Une ligne par article : la désignation sur deux lignes au plus, le complément (les mesures) sur deux
+  lignes au plus, puis « Würth, n° 019014580, payé le 6 nov. » ; à droite le dernier prix et « CHF la pièce ». Un prix
+  proposé porte une pastille « Offre » (ou « Commande » pour une confirmation de commande) ; un prix payé n'en a pas.
+- **La fiche** s'ouvre en lecture : le dernier prix payé en grand, le plus bas, le plus haut, le nombre d'achats, puis
+  chaque achat (date, document, quantité, montant) ; les prix proposés à part, avec leur pastille. Ni « Modifier » ni
+  suppression.
+- **Les nombres** : un prix au centime dès 1 franc, jusqu'à 4 décimales en dessous (« 0.0579 ») ; l'unité en mots (« la
+  pièce », « le m² », « la tonne ») ; une unité inconnue telle qu'imprimée (« CHF / BOU ») ; le fournisseur sans sa forme
+  juridique dans les lignes (« Würth »), en entier dans la fiche. Les dates suivent la règle de l'écran (`shortDate`,
+  `longDate`), jamais « 12.10.2026 ».
+- **Les factures déposées** : l'état de chaque document en mots, jamais son code : « Lue, total juste » (vert), « Total
+  différent de 0.01 CHF » avec les deux nombres (orangé), « N lignes mises de côté », « Pas lue ». Ce qui est à regarder
+  d'abord, puis tous les documents par mois.
+- **Lectures** : la liste, un appel de `prix_achat_articles` (classée parmi les lectures, `file-lectures.ts`) et une lecture
+  de table de deux colonnes ; la fiche et les factures, une lecture de table chacune.
 
 ## 6. Ce qui reste de l'ancien kit (`src/components/ui`), et pour qui
 

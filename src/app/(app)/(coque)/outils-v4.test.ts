@@ -10,7 +10,8 @@ import { sansCommentaires } from "@/outils-de-test/sans-commentaires";
 // Aujourd'hui (src/kit/kit.test.ts). Ce garde-fou est à part pour ne pas toucher au fichier commun du kit.
 
 const ICI = fileURLToPath(new URL(".", import.meta.url));
-const ECRANS = ["chercher", "agenda", "carte", "statistiques"];
+// Lot « prix-achat » : la liste des prix d'achat, mêmes règles (sa fiche et ses factures : src/achats/prix-achat.test.ts).
+const ECRANS = ["chercher", "agenda", "carte", "statistiques", "prix-achat"];
 const sources = ECRANS.flatMap((dir) =>
   readdirSync(join(ICI, dir))
     .filter((f) => /\.(tsx?|css)$/.test(f) && !f.endsWith(".test.ts"))

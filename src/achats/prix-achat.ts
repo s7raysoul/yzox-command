@@ -1,0 +1,377 @@
+import { formatAmount, formatQuantity } from "@/estimates/numbers";
+
+// Prix d'achat fournisseurs (lot « prix-achat », écrans) : ce que les écrans font des lignes lues dans la base (la fonction
+// prix_achat_articles pour la liste, les tables prix_achat_documents et prix_achat_lignes pour la fiche d'un article et les
+// factures déposées). Module pur : des mots, des nombres écrits à la suisse, des adresses. Aucun prix n'y est deviné : un prix
+// d'achat est un fait lu sur un document, il se montre tel qu'il a été lu.
+//
+// Jamais mélangé à la bibliothèque de prix (les prix posés de chaque entreprise, price_items) : rien ici ne la lit ni ne l'écrit.
+
+export type Sorte = "factures" | "offres";
+
+/** La sorte lue dans l'adresse : « offres » (prix proposés) seulement si elle est dite, sinon les prix payés. */
+export function sorteLue(valeur: string | string[] | undefined): Sorte {
+  return (Array.isArray(valeur) ? valeur[0] : valeur) === "offres" ? "offres" : "factures";
+}
+
+/** Un texte court lu dans l'adresse : une seule valeur, sans espaces de trop, 100 caractères au plus. */
+export function texteLu(valeur: string | string[] | undefined, max = 100): string {
+  const brut = Array.isArray(valeur) ? valeur[0] : valeur;
+  return (brut ?? "").slice(0, max).replace(/\s+/g, " ").trim();
+}
+
+/** L'adresse de la liste : texte cherché, sorte (payés par défaut), fournisseur choisi (sa clé). */
+export function adressePrixAchat({ q = "", sorte = "factures", f = "" }: { q?: string; sorte?: Sorte; f?: string } = {}): string {
+  const p = new URLSearchParams();
+  if (q.trim()) p.set("q", q.trim());
+  if (sorte === "offres") p.set("sorte", "offres");
+  if (f) p.set("f", f);
+  const s = p.toString();
+  return s ? `/prix-achat?${s}` : "/prix-achat";
+}
+
+/** Ce qui désigne un article, comme la base le regroupe : fournisseur, article (numéro ou désignation), unité, monnaie. */
+export type CleArticle = { f: string; a: string; u: string; m: string };
+
+/** L'adresse de la fiche d'un article ; sorte : la liste d'où l'on vient (le retour y mène). */
+export function adresseArticle(cle: CleArticle, sorte: Sorte, q = ""): string {
+  const p = new URLSearchParams({ f: cle.f, a: cle.a, u: cle.u, m: cle.m });
+  if (sorte === "offres") p.set("sorte", "offres");
+  if (q.trim()) p.set("q", q.trim());
+  return `/prix-achat/article?${p.toString()}`;
+}
+
+/** La clé d'un article lue dans l'adresse, ou null si elle est incomplète ou illisible (la page dit alors « introuvable »). */
+export function cleArticleLue(params: Record<string, string | string[] | undefined>): CleArticle | null {
+  const f = texteLu(params.f, 200);
+  const a = (Array.isArray(params.a) ? params.a[0] : params.a ?? "").slice(0, 600);
+  const u = texteLu(params.u, 20);
+  const m = texteLu(params.m, 3);
+  if (!f || !/^[nd]:/.test(a) || !/^[A-Z]{3}$/.test(m)) return null;
+  return { f, a, u, m };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// Mots et nombres.
+
+/** Le nom d'un fournisseur sans sa forme juridique (« Würth AG » : « Würth » ; « Roulin Frères SA » : « Roulin Frères »). */
+export function fournisseurCourt(nom: string): string {
+  const court = nom
+    .replace(/\s*\([^)]*\)\s*$/, "")
+    .replace(/[\s,]+(SA|AG|S\.A\.|Sàrl|SARL|Sarl|GmbH|Ltd|Limited|Company Limited|SNC|Gmbh)\.?$/i, "")
+    .trim();
+  return court || nom.trim();
+}
+
+/** Les unités connues : comment dire « le prix pour une » (« la pièce ») et une quantité (« 1 pièce », « 1'200 pièces »). */
+const UNITES: { re: RegExp; par: string; un: string; plusieurs: string }[] = [
+  { re: /^(p|pc|pce|pces|pièce|pièces|piece|pieces|st|stk|stück|u|un|unité|unite)$/, par: "la pièce", un: "pièce", plusieurs: "pièces" },
+  { re: /^(m2|m²|qm)$/, par: "le m²", un: "m²", plusieurs: "m²" },
+  { re: /^(m3|m³)$/, par: "le m³", un: "m³", plusieurs: "m³" },
+  { re: /^(m|ml|m1|lm|mètre|metre)$/, par: "le mètre", un: "m", plusieurs: "m" },
+  { re: /^(kg|kilo)$/, par: "le kilo", un: "kg", plusieurs: "kg" },
+  { re: /^(t|to|tonne)$/, par: "la tonne", un: "t", plusieurs: "t" },
+  { re: /^(l|lt|litre)$/, par: "le litre", un: "l", plusieurs: "l" },
+  { re: /^(h|heure)$/, par: "l'heure", un: "h", plusieurs: "h" },
+  { re: /^(j|jour)$/, par: "le jour", un: "jour", plusieurs: "jours" },
+  { re: /^(pqt|paq|pq|paquet)$/, par: "le paquet", un: "paquet", plusieurs: "paquets" },
+  { re: /^(rl|rouleau)$/, par: "le rouleau", un: "rouleau", plusieurs: "rouleaux" },
+  { re: /^(pair|paire|pr)$/, par: "la paire", un: "paire", plusieurs: "paires" },
+  { re: /^(car|carton)$/, par: "le carton", un: "carton", plusieurs: "cartons" },
+  { re: /^(bnd|botte)$/, par: "la botte", un: "botte", plusieurs: "bottes" },
+  { re: /^(fft|ft|forfait|gl)$/, par: "le forfait", un: "forfait", plusieurs: "forfaits" },
+  { re: /^(période|periode)$/, par: "la période", un: "période", plusieurs: "périodes" },
+  { re: /^(sac)$/, par: "le sac", un: "sac", plusieurs: "sacs" },
+];
+
+const uniteConnue = (unite: string) => UNITES.find((u) => u.re.test(unite.trim().toLowerCase())) ?? null;
+
+/** « CHF la pièce », « CHF le m² » ; une unité inconnue se dit telle qu'imprimée (« CHF / BOU ») ; sans unité : « CHF ». */
+export function parUnite(unite: string | null | undefined, monnaie = "CHF"): string {
+  const u = (unite ?? "").trim();
+  if (!u) return monnaie;
+  const connue = uniteConnue(u);
+  return connue ? `${monnaie} ${connue.par}` : `${monnaie} / ${u}`;
+}
+
+/** Une quantité et son unité, en mots : « 1'200 pièces », « 6.474 m³ », « 1 rouleau », « 8.09 t » ; inconnue : telle qu'imprimée. */
+export function quantiteEnMots(quantite: number, unite: string | null | undefined): string {
+  const q = formatQuantity(quantite);
+  const u = (unite ?? "").trim();
+  if (!u) return q;
+  const connue = uniteConnue(u);
+  if (!connue) return `${q} ${u}`;
+  return `${q} ${Math.abs(quantite) < 2 ? connue.un : connue.plusieurs}`;
+}
+
+/**
+ * Un prix d'achat par unité, écrit à la suisse : au centime dès 1 franc (« 723.00 », « 1'342.70 »), jusqu'à 4 décimales en
+ * dessous (« 0.0579 » la vis, « 0.935 » le mètre de latte), comme la base le tient. Jamais arrondi à zéro.
+ */
+export function prixEnClair(prix: number): string {
+  if (Math.abs(prix) >= 1) return formatAmount(prix);
+  const [ent, dec = ""] = prix.toFixed(4).split(".");
+  return `${ent}.${dec.replace(/0+$/, "").padEnd(2, "0")}`;
+}
+
+/** Un montant (total d'une facture) : « 1'234.50 ». */
+export const montantEnClair = formatAmount;
+
+/** Le type d'un document, en mots, avec sa majuscule (« Facture », « Confirmation de commande »). */
+export function typeEnMots(type: string): string {
+  switch (type) {
+    case "facture":
+      return "Facture";
+    case "avoir":
+      return "Avoir";
+    case "offre":
+      return "Offre";
+    case "confirmation de commande":
+      return "Confirmation de commande";
+    default:
+      return "Document";
+  }
+}
+
+/** La pastille d'un prix proposé : « Offre », ou « Commande » pour une confirmation de commande (pas encore facturée). */
+export function pastilleProposee(type: string | null | undefined): "Offre" | "Commande" {
+  return type === "confirmation de commande" ? "Commande" : "Offre";
+}
+
+/** Le verbe d'une date de prix : payé le (facture), proposé le (offre), confirmé le (confirmation de commande). */
+export function verbeDuPrix(type: string | null | undefined): string {
+  return type === "facture" ? "payé le" : type === "confirmation de commande" ? "confirmé le" : "proposé le";
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// La liste : une ligne par article, et les fournisseurs pour le filtre.
+
+/** Une ligne rendue par prix_achat_articles (les colonnes dont les écrans se servent). */
+export type ArticleLu = {
+  cle_fournisseur: string;
+  cle_article: string;
+  cle_unite: string;
+  fournisseur: string;
+  article: string | null;
+  designation: string | null;
+  complement: string | null;
+  unite: string | null;
+  monnaie: string;
+  dernier_prix: number;
+  dernier_le: string | null;
+  dernier_type: string | null;
+  dernier_numero: string | null;
+  prix_min: number;
+  prix_max: number;
+  achats: number;
+  total: number;
+};
+
+export function cleDe(a: Pick<ArticleLu, "cle_fournisseur" | "cle_article" | "cle_unite" | "monnaie">): CleArticle {
+  return { f: a.cle_fournisseur, a: a.cle_article, u: a.cle_unite, m: a.monnaie };
+}
+
+/** Le titre d'un article : sa désignation ; à défaut son numéro (« Article 0170766120 »). */
+export function titreArticle(a: Pick<ArticleLu, "designation" | "article">): string {
+  return a.designation?.trim() || (a.article ? `Article ${a.article}` : "Article sans nom");
+}
+
+/** Les fournisseurs présents dans la liste, du plus fourni au moins fourni, puis par nom ; chacun avec son nombre d'articles. */
+export function fournisseursDe(articles: readonly Pick<ArticleLu, "cle_fournisseur" | "fournisseur">[]): { cle: string; nom: string; n: number }[] {
+  const par = new Map<string, { cle: string; nom: string; n: number }>();
+  for (const a of articles) {
+    const f = par.get(a.cle_fournisseur);
+    if (f) f.n += 1;
+    else par.set(a.cle_fournisseur, { cle: a.cle_fournisseur, nom: fournisseurCourt(a.fournisseur), n: 1 });
+  }
+  return [...par.values()].sort((x, y) => y.n - x.n || x.nom.localeCompare(y.nom, "fr"));
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// La fiche d'un article : ses lignes d'achat, payées et proposées.
+
+export type LigneAchat = {
+  id: string;
+  rang: number;
+  article: string | null;
+  designation: string | null;
+  complement: string | null;
+  quantite: number;
+  unite: string | null;
+  prix_net_unitaire: number;
+  montant: number;
+  hors_total: boolean;
+  nature: string;
+  controle: string;
+  explication: string | null;
+  document: {
+    id: string;
+    fournisseur: string;
+    type_document: string;
+    numero_document: string | null;
+    version: string | null;
+    date_document: string | null;
+    monnaie: string;
+    depose_le: string;
+  };
+};
+
+/** Même règle que prix_achat_articles : unité comparée sans majuscules ni espaces autour. */
+export const cleUnite = (unite: string | null | undefined) => (unite ?? "").trim().toLowerCase();
+
+/** Une ligne compte pour un prix payé : facture, article, quantité et prix positifs, hors variantes (prix_achat_articles). */
+export function estPayee(l: Pick<LigneAchat, "nature" | "quantite" | "prix_net_unitaire" | "hors_total" | "document">): boolean {
+  return l.document.type_document === "facture" && l.nature === "article" && l.quantite > 0 && l.prix_net_unitaire > 0 && !l.hors_total;
+}
+
+/** Une ligne compte pour un prix proposé : offre ou confirmation de commande, article, quantité et prix positifs (variantes comprises). */
+export function estProposee(l: Pick<LigneAchat, "nature" | "quantite" | "prix_net_unitaire" | "document">): boolean {
+  return ["offre", "confirmation de commande"].includes(l.document.type_document) && l.nature === "article" && l.quantite > 0 && l.prix_net_unitaire > 0;
+}
+
+/** Le plus récent d'abord : date du document, puis dépôt, puis rang (l'ordre de prix_achat_articles). */
+function plusRecentDAbord(x: LigneAchat, y: LigneAchat): number {
+  const dx = x.document.date_document ?? "";
+  const dy = y.document.date_document ?? "";
+  if (dx !== dy) return dx < dy ? 1 : -1;
+  if (x.document.depose_le !== y.document.depose_le) return x.document.depose_le < y.document.depose_le ? 1 : -1;
+  return y.rang - x.rang;
+}
+
+export type Releve = {
+  lignes: LigneAchat[];
+  dernier: LigneAchat;
+  plusBas: number;
+  plusHaut: number;
+  /** Documents distincts (deux lignes d'une même facture font un achat). */
+  achats: number;
+  quantite: number;
+};
+
+function releve(lignes: LigneAchat[]): Releve | null {
+  if (lignes.length === 0) return null;
+  const tri = [...lignes].sort(plusRecentDAbord);
+  const prix = tri.map((l) => l.prix_net_unitaire);
+  return {
+    lignes: tri,
+    dernier: tri[0],
+    plusBas: Math.min(...prix),
+    plusHaut: Math.max(...prix),
+    achats: new Set(tri.map((l) => l.document.id)).size,
+    quantite: tri.reduce((t, l) => t + l.quantite, 0),
+  };
+}
+
+/**
+ * Les lignes d'un article, rangées comme la liste les compte : les prix payés (factures) et les prix proposés (offres,
+ * confirmations), chacun avec son dernier prix, le plus bas, le plus haut. Seules les lignes de cette unité (même règle que la
+ * base). Un prix proposé ne remplace jamais le dernier prix payé : ce sont deux relevés à part.
+ */
+export function releverArticle(lignes: readonly LigneAchat[], unite: string): { payes: Releve | null; proposes: Releve | null } {
+  const ici = lignes.filter((l) => cleUnite(l.unite) === unite);
+  return { payes: releve(ici.filter(estPayee)), proposes: releve(ici.filter(estProposee)) };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// Les factures déposées : l'état de chaque document, en mots.
+
+export type DocumentLu = {
+  id: string;
+  fournisseur: string;
+  type_document: string;
+  numero_document: string | null;
+  version: string | null;
+  date_document: string | null;
+  monnaie: string;
+  total_ht_imprime: number | null;
+  somme_des_lignes: number;
+  ecart: number | null;
+  verdict: string;
+  explication: string | null;
+  nombre_lignes: number;
+  lignes_non_lues: number;
+  depose_le: string;
+};
+
+export type EtatDocument = {
+  ton: "juste" | "ecart" | "non-lu";
+  /** « Lue, total juste », « Total différent », « Pas lue ». */
+  titre: string;
+  /** Ce qui précise : l'écart et les deux nombres, les lignes mises de côté. */
+  detail: string | null;
+};
+
+/** Un document à regarder : son total ne tombe pas juste, ou des lignes n'ont pas pu être lues. */
+export const aRegarder = (d: Pick<DocumentLu, "verdict" | "lignes_non_lues">) => d.verdict !== "juste" || d.lignes_non_lues > 0;
+
+/**
+ * La note laissée par la lecture, sans redire ce que l'écran dit déjà : « écart de -0.01 : toutes les lignes sont lues… » se
+ * lit « Toutes les lignes sont lues… » (l'écart est dans le titre) ; « lignes non lues : 0996… » se lit « Telle qu'imprimée :
+ * 0996… » (la ligne mise de côté, jamais devinée).
+ */
+export function noteDeLecture(explication: string | null | undefined): string | null {
+  const t = (explication ?? "").trim();
+  if (!t) return null;
+  const sansEcart = t.replace(/^écart de [-+−]?[\d'.,]+\s*(CHF|EUR)?\s*:\s*/i, "");
+  const ligne = sansEcart.match(/^lignes? non lues?\s*:\s*([\s\S]+)$/i);
+  const phrase = ligne ? `Telle qu'imprimée : ${ligne[1]}` : sansEcart;
+  return `${phrase.charAt(0).toUpperCase()}${phrase.slice(1)}${/[.!?]$/.test(phrase) ? "" : "."}`;
+}
+
+/** « Lue » ou « Lu » selon le document (une facture, une offre, une confirmation ; un avoir, un document). */
+function lu(type: string): string {
+  return type === "avoir" || type === "autre" ? "Lu" : "Lue";
+}
+
+/** L'état d'un document en mots : jamais un code (juste, écart, non lu). */
+export function etatDocument(d: Pick<DocumentLu, "type_document" | "verdict" | "total_ht_imprime" | "somme_des_lignes" | "ecart" | "lignes_non_lues" | "monnaie">): EtatDocument {
+  const deCote = d.lignes_non_lues > 0 ? `${d.lignes_non_lues} ligne${d.lignes_non_lues > 1 ? "s" : ""} mise${d.lignes_non_lues > 1 ? "s" : ""} de côté` : null;
+  if (d.verdict === "juste") {
+    return { ton: "juste", titre: `${lu(d.type_document)}, total juste`, detail: deCote };
+  }
+  if (d.verdict === "écart" && d.total_ht_imprime !== null) {
+    const ecart = d.ecart ?? d.total_ht_imprime - d.somme_des_lignes;
+    const phrase = `Les lignes font ${montantEnClair(d.somme_des_lignes)}, le document dit ${montantEnClair(d.total_ht_imprime)}`;
+    return {
+      ton: "ecart",
+      // Le montant et sa monnaie restent ensemble (espace insécable).
+      titre: `Total différent de ${montantEnClair(Math.abs(ecart))} ${d.monnaie}`,
+      detail: [phrase, deCote].filter(Boolean).join(". ") + ".",
+    };
+  }
+  return { ton: "non-lu", titre: d.type_document === "avoir" ? "Pas lu" : "Pas lue", detail: deCote };
+}
+
+/** Le nom d'un document : « Facture 28620361 », « Offre 1234, version 2 », « Avoir » sans numéro. */
+export function nomDocument(d: Pick<DocumentLu, "type_document" | "numero_document" | "version">): string {
+  const n = d.numero_document ? ` ${d.numero_document}` : "";
+  return `${typeEnMots(d.type_document)}${n}${d.version ? `, version ${d.version}` : ""}`;
+}
+
+/** Les documents par mois du document (« novembre 2026 »), le plus récent d'abord ; sans date : à la fin. */
+export function parMois<T extends Pick<DocumentLu, "date_document">>(docs: readonly T[]): { cle: string; docs: T[] }[] {
+  const groupes = new Map<string, T[]>();
+  for (const d of docs) {
+    const cle = d.date_document ? d.date_document.slice(0, 7) : "";
+    groupes.set(cle, [...(groupes.get(cle) ?? []), d]);
+  }
+  return [...groupes.entries()].sort(([x], [y]) => (x === "" ? 1 : y === "" ? -1 : x < y ? 1 : -1)).map(([cle, docs]) => ({ cle, docs }));
+}
+
+/** « 88 documents : 61 factures, 13 offres, 12 confirmations de commande et 2 avoirs. » */
+export function phraseDocuments(docs: readonly Pick<DocumentLu, "type_document">[]): string {
+  if (docs.length === 0) return "Aucun document déposé pour l'instant.";
+  const noms: [string, string, string][] = [
+    ["facture", "facture", "factures"],
+    ["offre", "offre", "offres"],
+    ["confirmation de commande", "confirmation de commande", "confirmations de commande"],
+    ["avoir", "avoir", "avoirs"],
+    ["autre", "autre document", "autres documents"],
+  ];
+  const parties = noms.flatMap(([type, un, plusieurs]) => {
+    const n = docs.filter((d) => d.type_document === type).length;
+    return n > 0 ? [`${n} ${n > 1 ? plusieurs : un}`] : [];
+  });
+  const liste = parties.length > 1 ? `${parties.slice(0, -1).join(", ")} et ${parties.at(-1)}` : parties[0];
+  return `${docs.length} document${docs.length > 1 ? "s" : ""} : ${liste}.`;
+}

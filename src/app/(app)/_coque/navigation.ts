@@ -1,7 +1,7 @@
-import { Building2, CalendarDays, ChartColumn, Contact, Layers2, Map as MapIcon, Search, Settings, Sun, type LucideIcon } from "lucide-react";
+import { Building2, CalendarDays, ChartColumn, Contact, Layers2, Map as MapIcon, ReceiptSwissFranc, Search, Settings, Sun, type LucideIcon } from "lucide-react";
 
 // Navigation de la coque v4 (maquette D) : trois onglets au téléphone (Aujourd'hui, Chantiers, Chercher) ; sur ordinateur, les
-// mêmes trois puis les outils (Délais, Architectes, Carte, Statistiques, Réglages). Chantiers mène à la liste par étape (lot 3).
+// mêmes trois puis les outils (Délais, Architectes, Clients, Carte, Statistiques, Prix d'achat, Réglages). Chantiers mène à la liste par étape (lot 3).
 
 export type EntreeNav = {
   href: string;
@@ -12,7 +12,7 @@ export type EntreeNav = {
 };
 
 /** Adresses des outils rangés sous « Chercher » au téléphone. */
-const OUTILS = ["/agenda", "/architectes", "/clients", "/carte", "/statistiques", "/entreprises", "/equipe", "/parametres", "/mot-de-passe"];
+const OUTILS = ["/agenda", "/architectes", "/clients", "/carte", "/statistiques", "/entreprises", "/prix-achat", "/equipe", "/parametres", "/mot-de-passe"];
 
 export const ONGLETS: readonly EntreeNav[] = [
   { href: "/", label: "Aujourd'hui", icone: Sun },
@@ -34,6 +34,8 @@ export const OUTILS_MENU: readonly EntreeNav[] = [
   { href: "/clients", label: "Clients", icone: Contact },
   { href: "/carte", label: "Carte", icone: MapIcon },
   { href: "/statistiques", label: "Statistiques", icone: ChartColumn },
+  // Lot « prix-achat » : ce que le groupe paie à ses fournisseurs, pour tout le groupe (jamais les prix posés des entreprises).
+  { href: "/prix-achat", label: "Prix d'achat", icone: ReceiptSwissFranc },
   { href: "/parametres", label: "Réglages", icone: Settings, aussi: ["/mot-de-passe"] },
 ];
 
