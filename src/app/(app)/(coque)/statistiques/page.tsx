@@ -123,11 +123,10 @@ export default async function StatistiquesPage({ searchParams }: { searchParams:
   const passees = Array.from({ length: Math.max(0, anneeEnCours - PREMIERE_ANNEE) }, (_, i) => anneeEnCours - 1 - i);
   const depuis = instantIlYA(jours);
 
-  const [choix, lecture, { data: entreprisesToutes }] = await Promise.all([
-    getChoix(),
-    getLectureEntreprises(),
-    supabase.from("companies").select("id, name, short_name, is_active").order("name"),
-  ]);
+  const [choix, lecture] = await Promise.all([getChoix(), getLectureEntreprises()]);
+  // Toutes les entreprises, inactives comprises, par nom : la lecture déjà faite pour le choix d'entreprise de cette requête
+  // (mêmes colonnes, même ordre ; vide si elle a manqué, comme une lecture manquée ici), sans relire la table.
+  const entreprisesToutes = lecture.toutes;
   const entreprise = choix?.id ?? null;
   const gagneesEn = lecteurDesGains(supabase);
   const [chiffres, gainsLus, gagneesParAnnee, envoi, communes, architectes] = await Promise.all([
@@ -142,7 +141,7 @@ export default async function StatistiquesPage({ searchParams }: { searchParams:
     supabase.rpc("outcome_top", { p_since: depuis, p_dimension: "architect", p_limit: 10 }),
   ]);
 
-  const noms = new Map((entreprisesToutes ?? []).map((e) => [e.id, nomCourt({ name: e.name, short_name: e.short_name })]));
+  const noms = new Map(entreprisesToutes.map((e) => [e.id, nomCourt({ name: e.name, short_name: e.short_name })]));
   const nomChoisi = choix ? (lecture.actives.find((e) => e.id === choix.id)?.name ?? choix.name) : null;
   const gains = gainsLus ? gainsDe(gainsLus, entreprise) : [];
   const total = totalGains(gains);
@@ -221,7 +220,7 @@ export default async function StatistiquesPage({ searchParams }: { searchParams:
           <>
             <p className="px-[18px] pt-2 pb-1 text-courant font-semibold text-encre">{phraseGains(total.nombre, total.montant, annee, annee === anneeEnCours)}</p>
             {!entreprise && total.nombre > 0 && (
-              <BarresEntreprises lignes={parEntreprise(gains, (entreprisesToutes ?? []).map((e) => ({ id: e.id, nom: noms.get(e.id) ?? e.name, active: e.is_active })))} />
+              <BarresEntreprises lignes={parEntreprise(gains, entreprisesToutes.map((e) => ({ id: e.id, nom: noms.get(e.id) ?? e.name, active: e.is_active })))} />
             )}
             {gains.slice(0, GAINS_MONTRES).map((g) => (
               <LigneGain key={`${g.kind}:${g.id}`} g={g} aujourdhui={aujourdhui} entreprise={entreprise ? null : (noms.get(g.companyId) ?? null)} />

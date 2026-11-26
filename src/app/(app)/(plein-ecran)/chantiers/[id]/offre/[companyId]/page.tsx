@@ -23,6 +23,7 @@ import { lireLettresEtOffres } from "@/lettres/lecture";
 import { deNom } from "@/lettres/mots";
 import { nomRetour, retourSur } from "@/lettres/retour";
 import { postesVus, resumeBordereau } from "@/offres/bordereau";
+import { ligneAPreparerPossible } from "@/offres/ligne-a-preparer";
 import { echecDuChiffrage, etatDuChiffrage, lireDelaiDuChiffrage, texteDuChiffrage } from "@/estimates/reservation";
 import { DossierFiche } from "@/app/(app)/_offre/dossier-fiche";
 import { manquesDuSoumissionnaire } from "@/offers/bidder";
@@ -106,8 +107,11 @@ export default async function OffrePage({ params, searchParams }: Params) {
   const today = todayZurich();
   const court = nomCourt({ name: company.name, short_name: company.short_name });
   const remiseJour = project.offer_deadline ? todayZurich(new Date(project.offer_deadline)) : null;
+  // La ligne « offres à préparer » n'existe que pour une offre ni écartée ni déposée, avant la remise (ligneAPreparerPossible,
+  // la règle de la base) : sinon, la lecture lourde de toutes les lettres de l'entreprise ne se fait pas (rien à y trouver).
+  const lireLaLigne = ligneAPreparerPossible(draft, project.offer_deadline, company.is_active);
   const [lignes, { data: dossier }, { data: estimations }, attestationsLues, { data: references }, reglage, { data: series }, { data: choix }, delaiLu] = await Promise.all([
-    lireLettresEtOffres(supabase, [companyId]),
+    lireLaLigne ? lireLettresEtOffres(supabase, [companyId]) : null,
     supabase.from("tender_dossiers").select("*").eq("project_id", id).maybeSingle(),
     supabase.from("estimates").select("*").eq("project_id", id).eq("company_id", companyId).order("updated_at", { ascending: false }).limit(1),
     supabase.rpc("attestations_de", { p_entreprise: companyId, ...(remiseJour ? { p_date: remiseJour } : {}) }),
