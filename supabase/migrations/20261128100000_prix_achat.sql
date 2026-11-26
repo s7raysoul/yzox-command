@@ -5,14 +5,19 @@
 -- 1. public.prix_achat_documents : un document d'un fournisseur (facture, avoir, offre, confirmation de commande, autre),
 --    tel qu'il a été déposé : fournisseur, type, numéro, version, date, monnaie, total hors TVA imprimé ; la somme des
 --    lignes, l'écart et le verdict, calculés par la base ; l'explication (pourquoi « non lu », d'où vient un écart) ;
---    l'empreinte du fichier, son nom d'origine, son chemin dans le stockage ; qui l'a déposé et quand. Pas de company_id
---    obligatoire (les prix valent pour tout le groupe) ; l'entreprise acheteuse peut être notée.
---    Deux clés d'unicité, parce que les vraies données (dossier du 26.11.2026) en ont besoin :
+--    l'empreinte du fichier et son chemin dans le stockage ; qui l'a déposé et quand. Jamais le nom d'origine du fichier :
+--    il porte souvent le nom d'un chantier ou d'un client, et toute l'équipe lit cette table (« nom_fichier » envoyé à la
+--    fonction est ignoré). Pas de company_id obligatoire (les prix valent pour tout le groupe) ; l'entreprise acheteuse
+--    peut être notée.
+--    Trois règles d'unicité, parce que les vraies données (dossier du 26.11.2026) en ont besoin :
 --      - l'empreinte du fichier (md5 ou sha-256) : un même fichier n'entre qu'une fois ; redéposé, il remplace sa lecture ;
 --      - la clé du contenu (fournisseur, type, numéro, version, date, monnaie, total imprimé et lignes) : un autre fichier
---        au même contenu (téléchargé deux fois, « … (1).pdf ») n'est pas compté deux fois. Le numéro seul ne suffit pas :
---        le dossier contient des offres et des confirmations de même numéro, même date et sans version, au contenu
---        différent (une offre revue, une confirmation refaite) ; ce sont deux documents, gardés tous les deux.
+--        au même contenu (téléchargé deux fois, « … (1).pdf ») n'est pas compté deux fois ;
+--      - pour une facture ou un avoir, le fournisseur (sans accents ni majuscules), le type et le numéro, quand le numéro
+--        existe : une même facture lue deux fois un peu différemment (une désignation, un complément) n'est pas comptée
+--        deux fois. Les offres et les confirmations n'ont pas cette règle : le dossier en contient de même numéro, même
+--        date et sans version, au contenu différent (une offre revue, une confirmation refaite) ; ce sont deux documents,
+--        gardés tous les deux.
 -- 2. public.prix_achat_lignes : les lignes d'un document (cascade : le document retiré emporte ses lignes), dans l'ordre
 --    du document (rang). Le contrôle de chaque ligne est enregistré avec elle : « exact », « écart expliqué », « sans objet »
 --    (acompte : son montant est une part d'une base, pas quantité × prix).
@@ -23,12 +28,19 @@
 --        sans explication fait refuser tout le document (22023, la ligne et les deux nombres dans le message) ; avec une
 --        explication (par exemple « quantité imprimée arrondie »), elle entre marquée « écart expliqué », et son écart est
 --        gardé (colonne ecart). Rien n'entre en silence.
+--      - chaque ligne qui donne un prix net : prix net par unité × « prix pour » (1, 100, 1000) = prix net, à 1 % près
+--        (1 centime au moins). Sinon la ligne est refusée, sans explication possible : c'est un « prix pour 100 » mal
+--        divisé, le prix par unité serait faux d'un facteur 100. Aucune des 468 lignes du dossier n'est refusée.
+--      - les pourcentages : un rabais s'écrit toujours négatif (-25 pour 25 % de moins), une majoration toujours
+--        positive ; un rabais positif ou une majoration négative est refusé (toutes les lignes du dossier suivent cette
+--        convention : 132 rabais négatifs, 47 majorations positives).
 --      - le document : la somme des lignes comptées (hors variantes, hors_total) contre le total imprimé donne le verdict :
 --        « juste » au centime près, ou en francs quand la somme arrondie aux 5 centimes égale le total (arrondi suisse,
 --        sur trois factures du dossier) ; sinon « écart » ; « non lu » sans total imprimé ou sans ligne.
 --      - rejouée avec le même fichier (même empreinte) : le document garde son identifiant, ses lignes sont remplacées ;
---        avec un autre fichier au même contenu : rien n'est écrit, elle répond « double » et l'identifiant du document
---        déjà là.
+--        avec un autre fichier au même contenu, ou une facture (un avoir) du même fournisseur au même numéro : rien
+--        n'est écrit, elle répond « double » et l'identifiant du document déjà là. Une relecture du même fichier qui le
+--        ferait rejoindre un autre document (même contenu, ou même numéro de facture) est refusée (23505).
 --    Rend un jsonb : id, action (« cree », « remplace », « double »), verdict, somme_des_lignes, ecart, nombre_lignes,
 --    lignes_expliquees.
 -- 4. public.prix_achat_retirer(p_document uuid) : retire un document déposé par erreur, et ses lignes. Rend le chemin du
@@ -37,13 +49,16 @@
 -- 5. public.prix_achat_articles(p_recherche, p_sorte, p_limite, p_decalage) : la lecture de l'écran. Une ligne par article
 --    (fournisseur + numéro d'article, ou à défaut la désignation + unité + monnaie) : dernier prix net par unité, sa date
 --    et son document, prix le plus bas et le plus haut vus, nombre d'achats (documents), de lignes, quantité totale,
---    lignes à écart expliqué. p_sorte « factures » (prix payés : factures, nature « article », hors variantes) ou « offres »
+--    lignes à écart expliqué. Le « dernier » est celui de la date de document la plus récente (sans date : en dernier),
+--    puis du dépôt le plus récent, puis du numéro, de la version et de l'identifiant du document les plus grands, puis
+--    de la dernière ligne du document : toujours le même, même pour des documents déposés à la même heure.
+--    p_sorte « factures » (prix payés : factures, nature « article », hors variantes) ou « offres »
 --    (prix proposés : offres et confirmations de commande, variantes comprises). Seules les lignes de quantité et de prix
 --    positifs comptent (un rabais, un retour, une correction comptent dans le total du document, pas dans le prix d'un
 --    article). Recherche par mots (désignation, complément, numéro d'article, fournisseur ; sans accents ni majuscules,
 --    public.cle_texte comme la recherche générale) : un article est trouvé si l'une de ses lignes contient tous les mots.
 --    Légère : toutes les lignes d'achat sont lues et regroupées en une instruction ; quelques millisecondes pour quelques
---    milliers de lignes (sur le Mac : 2,5 ms pour les 451 lignes du dossier, 35 ms pour 5000 ; supabase/tests/prix_achat.sql,
+--    milliers de lignes (sur le Mac : 2,5 ms pour les 468 lignes du dossier, 35 ms pour 5000 ; supabase/tests/prix_achat.sql,
 --    partie 8). Elle n'entre pas dans public.file_commune(), qui ne change pas.
 -- 6. Le stockage : un seau privé « achats » pour les fichiers déposés (PDF ou image, 20 Mo au plus). Chemin :
 --    « <empreinte du fichier>.<extension> », sans nom de personne ni de chantier. Règles réservées à l'équipe
@@ -97,7 +112,6 @@ create table public.prix_achat_documents (
   -- md5 du contenu lu (fournisseur, type, numéro, version, date, monnaie, total, lignes), posée par la fonction.
   cle_contenu text not null constraint prix_achat_documents_cle_contenu check (cle_contenu ~ '^[0-9a-f]{32}$'),
   cle_fournisseur text generated always as (coalesce(public.cle_texte(fournisseur), '')) stored,
-  nom_fichier text constraint prix_achat_documents_nom_fichier check (char_length(nom_fichier) <= 300),
   -- Dans le seau « achats » : <empreinte>.<extension>, rien d'autre (aucun nom de personne dans le chemin).
   chemin_fichier text
     constraint prix_achat_documents_chemin check (chemin_fichier ~ ('^' || empreinte_fichier || '\.(pdf|jpg|jpeg|png|webp|heic)$')),
@@ -111,6 +125,9 @@ create table public.prix_achat_documents (
 -- Un même contenu, une fois (sans numéro, deux documents illisibles auraient le même contenu vide : la règle ne vaut pas).
 create unique index prix_achat_documents_contenu_unique on public.prix_achat_documents (cle_contenu)
   where numero_document is not null;
+-- Une facture (un avoir) par fournisseur et numéro.
+create unique index prix_achat_documents_numero_unique on public.prix_achat_documents (cle_fournisseur, type_document, numero_document)
+  where numero_document is not null and type_document in ('facture', 'avoir');
 create index prix_achat_documents_company_idx on public.prix_achat_documents (company_id) where company_id is not null;
 create index prix_achat_documents_depose_par_idx on public.prix_achat_documents (depose_par) where depose_par is not null;
 
@@ -148,8 +165,9 @@ create table public.prix_achat_lignes (
   quantite numeric not null,
   unite text constraint prix_achat_lignes_unite check (char_length(unite) <= 20),
   prix_brut numeric,
-  rabais_pct numeric,
-  majoration_pct numeric,
+  -- Un rabais toujours négatif (-25 : 25 % de moins), une majoration toujours positive.
+  rabais_pct numeric constraint prix_achat_lignes_rabais check (rabais_pct <= 0),
+  majoration_pct numeric constraint prix_achat_lignes_majoration check (majoration_pct >= 0),
   prix_net numeric,
   -- Le prix net est donné pour 1, 100 ou 1000 unités ; prix_net_unitaire est le prix pour une.
   prix_pour numeric not null default 1 constraint prix_achat_lignes_prix_pour check (prix_pour > 0),
@@ -172,6 +190,8 @@ create table public.prix_achat_lignes (
   constraint prix_achat_lignes_ecart_explique check (controle <> 'écart expliqué' or nullif(btrim(explication), '') is not null)
 );
 
+-- La fiche d'un article (src/achats/lecture.ts, lireLignesArticle) lit ses lignes par cle_article : le plan passe par cet
+-- index (mesuré sur les 468 lignes du dossier et sur 5000 lignes ; sans lui, toutes les lignes sont lues).
 create index prix_achat_lignes_cle_article_idx on public.prix_achat_lignes (cle_article);
 
 alter table public.prix_achat_lignes enable row level security;
@@ -198,11 +218,12 @@ set lock_timeout = '5s'
 as $$
 -- p_document : { fournisseur, type_document, numero_document, version, date_document (AAAA-MM-JJ), monnaie, total_ht_imprime,
 --   explication, empreinte_fichier, nom_fichier, chemin_fichier, lignes_non_lues, company_id } (ces clés seulement ;
---   fournisseur, type_document et empreinte_fichier obligatoires).
+--   fournisseur, type_document et empreinte_fichier obligatoires ; nom_fichier est accepté et ignoré, jamais gardé).
 -- p_lignes : un tableau (vide permis : document non lu) d'objets { rubrique, commande, position, article, designation,
 --   complement, quantite, unite, prix_brut, rabais_pct, majoration_pct, prix_net, prix_pour, prix_net_unitaire, montant,
 --   hors_total, nature, explication } (ces clés seulement ; quantite, prix_net_unitaire, montant et nature obligatoires ;
---   designation ou article).
+--   designation ou article ; rabais_pct négatif, majoration_pct positive ; si prix_net est donné, prix_net_unitaire ×
+--   prix_pour = prix_net à 1 % près).
 declare
   v_type text;
   v_cle text;
@@ -218,7 +239,12 @@ declare
   v_empreinte text;
   v_chemin text;
   v_company uuid;
+  v_non_lues_n numeric;
   v_non_lues integer;
+  v_cle_fournisseur text;
+  v_meme_numero public.prix_achat_documents;
+  v_pn numeric;
+  v_pp numeric;
   v_somme numeric;
   v_verdict text;
   v_contenu text;
@@ -247,7 +273,7 @@ begin
   for v_cle, v_max in
     select * from (values ('fournisseur', 200), ('type_document', 30), ('numero_document', 60), ('version', 20),
                           ('date_document', 10), ('monnaie', 3), ('explication', 2000), ('empreinte_fichier', 64),
-                          ('nom_fichier', 300), ('chemin_fichier', 80), ('company_id', 36)) t(k, m)
+                          ('chemin_fichier', 80), ('company_id', 36)) t(k, m)
   loop
     if coalesce(jsonb_typeof(p_document -> v_cle), 'null') not in ('null', 'string') then
       raise exception 'Document : « % » doit être un texte.', v_cle using errcode = '22023';
@@ -295,10 +321,13 @@ begin
   if coalesce(jsonb_typeof(p_document -> 'lignes_non_lues'), 'null') not in ('null', 'number') then
     raise exception 'Document : « lignes_non_lues » doit être un nombre.' using errcode = '22023';
   end if;
-  v_non_lues := coalesce((p_document ->> 'lignes_non_lues')::numeric, 0);
-  if v_non_lues < 0 or v_non_lues <> trunc(v_non_lues) or v_non_lues > 10000 then
-    raise exception 'Document : « lignes_non_lues » doit être un entier positif.' using errcode = '22023';
+  -- Contrôlé en nombre, avant d'être rangé dans un entier (qui arrondirait 1,5 en 2, ou déborderait sans message clair).
+  v_non_lues_n := coalesce((p_document ->> 'lignes_non_lues')::numeric, 0);
+  if v_non_lues_n < 0 or v_non_lues_n <> trunc(v_non_lues_n) or v_non_lues_n > 10000 then
+    raise exception 'Document : « lignes_non_lues » doit être un nombre entier de 0 à 10000 (reçu : %).', v_non_lues_n
+      using errcode = '22023';
   end if;
+  v_non_lues := v_non_lues_n::integer;
   if p_document ->> 'company_id' is not null then
     begin
       v_company := (p_document ->> 'company_id')::uuid;
@@ -368,8 +397,23 @@ begin
     if scale(v_m) > 2 then
       raise exception 'Ligne % : montant % illisible (centimes au plus).', v_rang, v_m using errcode = '22023';
     end if;
-    if (e ->> 'prix_pour')::numeric <= 0 then
+    v_pp := coalesce((e ->> 'prix_pour')::numeric, 1);
+    if v_pp <= 0 then
       raise exception 'Ligne % : « prix_pour » doit être positif (1, 100, 1000).', v_rang using errcode = '22023';
+    end if;
+    -- Le prix net et le prix par unité vont ensemble : un « prix pour 100 » mal divisé ne s'explique pas, il se corrige.
+    v_pn := (e ->> 'prix_net')::numeric;
+    if v_pn is not null and abs(v_pnu * v_pp - v_pn) > greatest(0.01, abs(v_pn) * 0.01) then
+      raise exception 'Ligne % : prix net par unité % × prix pour % = % ≠ prix net %. Corriger la ligne (un prix pour 100 ou pour 1000 mal divisé ?).',
+        v_rang, v_pnu, v_pp, round(v_pnu * v_pp, 4), v_pn using errcode = '22023';
+    end if;
+    if (e ->> 'rabais_pct')::numeric > 0 then
+      raise exception 'Ligne % : rabais % : un rabais s''écrit négatif (-25 pour 25 %% de moins).', v_rang, e ->> 'rabais_pct'
+        using errcode = '22023';
+    end if;
+    if (e ->> 'majoration_pct')::numeric < 0 then
+      raise exception 'Ligne % : majoration % : une majoration s''écrit positive (un rabais va dans rabais_pct).', v_rang,
+        e ->> 'majoration_pct' using errcode = '22023';
     end if;
     -- Le contrôle : quantité × prix net par unité = montant, à un demi-centime près, plus un demi-dix-millième par unité
     -- de quantité (le prix par unité est tenu à 4 décimales). L'acompte n'y est pas soumis (une part d'une base).
@@ -415,8 +459,19 @@ begin
     where d.cle_contenu = v_contenu and d.numero_document is not null;
   end if;
 
-  if v_meme_fichier.id is null and v_meme_contenu.id is not null then
-    -- Un autre fichier au même contenu : déjà enregistré, rien n'est écrit.
+  -- Une facture ou un avoir : un seul document par fournisseur et numéro (même clé que l'index unique).
+  v_cle_fournisseur := coalesce(public.cle_texte(btrim(p_document ->> 'fournisseur')), '');
+  if v_type in ('facture', 'avoir') and nullif(btrim(p_document ->> 'numero_document'), '') is not null then
+    select * into v_meme_numero from public.prix_achat_documents d
+    where d.cle_fournisseur = v_cle_fournisseur and d.type_document = v_type
+      and d.numero_document = btrim(p_document ->> 'numero_document');
+  end if;
+
+  if v_meme_fichier.id is null and coalesce(v_meme_contenu.id, v_meme_numero.id) is not null then
+    -- Un autre fichier au même contenu, ou la même facture lue autrement : déjà enregistré, rien n'est écrit.
+    if v_meme_contenu.id is null then
+      v_meme_contenu := v_meme_numero;
+    end if;
     return jsonb_build_object('id', v_meme_contenu.id, 'action', 'double', 'verdict', v_meme_contenu.verdict,
       'somme_des_lignes', v_meme_contenu.somme_des_lignes, 'ecart', v_meme_contenu.ecart,
       'nombre_lignes', v_meme_contenu.nombre_lignes,
@@ -426,6 +481,10 @@ begin
   if v_meme_fichier.id is not null and v_meme_contenu.id is not null and v_meme_contenu.id <> v_meme_fichier.id then
     raise exception 'Cette nouvelle lecture du fichier a le même contenu qu''un autre document déjà enregistré (%) : retirer l''un des deux d''abord.',
       v_meme_contenu.id using errcode = '23505';
+  end if;
+  if v_meme_fichier.id is not null and v_meme_numero.id is not null and v_meme_numero.id <> v_meme_fichier.id then
+    raise exception 'Cette nouvelle lecture du fichier porte le numéro d''une autre % du même fournisseur, déjà enregistrée (%) : retirer l''une des deux d''abord.',
+      v_type, v_meme_numero.id using errcode = '23505';
   end if;
 
   if v_meme_fichier.id is not null then
@@ -446,7 +505,6 @@ begin
       verdict = v_verdict,
       explication = nullif(btrim(p_document ->> 'explication'), ''),
       cle_contenu = v_contenu,
-      nom_fichier = coalesce(nullif(btrim(p_document ->> 'nom_fichier'), ''), d.nom_fichier),
       -- Un chemin déjà connu n'est jamais perdu (le fichier resterait dans le seau sans document).
       chemin_fichier = coalesce(v_chemin, d.chemin_fichier),
       company_id = coalesce(v_company, d.company_id),
@@ -456,11 +514,11 @@ begin
     v_action := 'cree';
     insert into public.prix_achat_documents (fournisseur, type_document, numero_document, version, date_document, monnaie,
       total_ht_imprime, somme_des_lignes, nombre_lignes, lignes_non_lues, verdict, explication, empreinte_fichier,
-      cle_contenu, nom_fichier, chemin_fichier, company_id, depose_par)
+      cle_contenu, chemin_fichier, company_id, depose_par)
     values (btrim(p_document ->> 'fournisseur'), v_type, nullif(btrim(p_document ->> 'numero_document'), ''),
       nullif(btrim(p_document ->> 'version'), ''), v_date, coalesce(p_document ->> 'monnaie', 'CHF'), v_total, v_somme, v_n,
       v_non_lues, v_verdict, nullif(btrim(p_document ->> 'explication'), ''), v_empreinte, v_contenu,
-      nullif(btrim(p_document ->> 'nom_fichier'), ''), v_chemin, v_company, (select auth.uid()))
+      v_chemin, v_company, (select auth.uid()))
     returning id into v_id;
   end if;
 
@@ -493,7 +551,7 @@ revoke all on function public.prix_achat_enregistrer(jsonb, jsonb) from public, 
 grant execute on function public.prix_achat_enregistrer(jsonb, jsonb) to authenticated, service_role;
 
 comment on function public.prix_achat_enregistrer(jsonb, jsonb) is
-  'Prix d''achat fournisseurs : la seule porte d''écriture. Contrôle le document et chaque ligne (quantité × prix net par unité = montant à l''arrondi près ; sinon refus, ou « écart expliqué » avec une explication), calcule la somme et le verdict, écrit le tout en une transaction ; même fichier : remplacé ; autre fichier au même contenu : « double », rien d''écrit. L''équipe ou le serveur (20261128100000).';
+  'Prix d''achat fournisseurs : la seule porte d''écriture. Contrôle le document et chaque ligne (quantité × prix net par unité = montant à l''arrondi près ; sinon refus, ou « écart expliqué » avec une explication ; prix net par unité × prix pour = prix net à 1 % près ; rabais négatif, majoration positive), calcule la somme et le verdict, écrit le tout en une transaction ; même fichier : remplacé ; autre fichier au même contenu, ou facture (avoir) du même fournisseur au même numéro : « double », rien d''écrit. L''équipe ou le serveur (20261128100000).';
 
 -- =====================================================================================================================
 -- 4. Retirer un document déposé par erreur.
@@ -596,7 +654,8 @@ begin
       li.cle_recherche || ' ' || d.cle_fournisseur as texte,
       row_number() over (
         partition by d.cle_fournisseur, li.cle_article, lower(coalesce(btrim(li.unite), '')), d.monnaie
-        order by d.date_document desc nulls last, d.depose_le desc, li.rang desc) as r
+        order by d.date_document desc nulls last, d.depose_le desc, d.numero_document desc nulls last,
+                 d.version desc nulls last, d.id desc, li.rang desc) as r
     from public.prix_achat_lignes li
     join public.prix_achat_documents d on d.id = li.document_id
     where li.nature = 'article' and li.quantite > 0 and li.prix_net_unitaire > 0
