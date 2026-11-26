@@ -358,6 +358,49 @@ export async function reprendreLesLectures(
   return { interrompues, relancees };
 }
 
+/**
+ * Le fichier d'une lecture laissée tombée quitte le seau, seulement si plus rien ne s'en sert : aucun document (le même
+ * fichier déjà enregistré) et aucune autre lecture de ce fichier en file ou en cours (redéposé entre-temps). Dans le doute
+ * (une lecture manquée), il reste : le ménage du matin le reprendra. Rend vrai s'il a été retiré.
+ */
+export async function retirerLeFichierLaisseTombe(admin: Admin, c: Pick<ChargeAchat, "md5" | "ext">, jobId: string): Promise<boolean> {
+  const chemin = cheminDuFichier(c);
+  const [doc, autres] = await Promise.all([
+    admin.from("prix_achat_documents").select("id").eq("chemin_fichier", chemin).limit(1),
+    admin.from("jobs").select("id").eq("type", "achats").in("status", ["queued", "running"]).eq("payload->>md5", c.md5).neq("id", jobId).limit(1),
+  ]);
+  if (doc.error || autres.error || (doc.data ?? []).length > 0 || (autres.data ?? []).length > 0) return false;
+  return (await supprimerDuStockage(admin.storage.from(SEAU_ACHATS), [chemin], "lecture laissée tomber")).supprimes > 0;
+}
+
+/** Ce que le lot du matin donne au rattrapage des lectures, au plus, avant de lancer ses collectes. */
+export const REPRISE_AVANT_COLLECTE_MS = 10_000;
+
+/**
+ * Le rattrapage des lectures en tête du lot du matin, avant les collectes : jamais d'exception (un échec rend null, noté au
+ * journal), jamais plus de REPRISE_AVANT_COLLECTE_MS d'attente (passé ce temps, la collecte part ; le rattrapage finit de son
+ * côté). `reprendre` : la fonction (les tests la remplacent).
+ */
+export async function reprendreAvantLaCollecte(
+  admin: Admin,
+  declencher: (id: string) => Promise<unknown>,
+  { delaiMs = REPRISE_AVANT_COLLECTE_MS, reprendre = reprendreLesLectures }: { delaiMs?: number; reprendre?: typeof reprendreLesLectures } = {},
+): Promise<Awaited<ReturnType<typeof reprendreLesLectures>> | "trop long" | null> {
+  const essai = reprendre(admin, declencher).catch((e) => {
+    console.error("Rattrapage : lectures de factures", (e as Error).message);
+    return null;
+  });
+  let minuteur: ReturnType<typeof setTimeout> | undefined;
+  const delai = new Promise<"trop long">((fin) => {
+    minuteur = setTimeout(() => fin("trop long"), delaiMs);
+  });
+  try {
+    return await Promise.race([essai, delai]);
+  } finally {
+    clearTimeout(minuteur);
+  }
+}
+
 /** Un nom d'origine se garde un jour, le temps de voir le résultat ; ensuite, il est effacé de la tâche. */
 export const NOM_GARDE_MS = 24 * 3600_000;
 

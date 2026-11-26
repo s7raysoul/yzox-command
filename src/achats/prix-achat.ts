@@ -328,6 +328,13 @@ export const aRegarder = (d: Pick<DocumentLu, "verdict" | "lignes_non_lues"> & P
   return d.verdict !== "juste" || d.lignes_non_lues > 0;
 };
 
+/**
+ * Les gestes sur les lignes mises de côté (« Taper le prix », « Laisser de côté ») sont-ils proposés ? Pas tant qu'un doute
+ * sur la nature du document n'est pas levé par « Garder quand même » : il faut d'abord décider si c'est un achat (le garder,
+ * ou retirer le document).
+ */
+export const gestesDesLignesPermis = (d: Partial<Pick<DocumentLu, "doute" | "compte">>) => !(d.doute && !d.compte);
+
 /** Les lignes mises de côté encore à voir. */
 export const lignesAVoir = (d: Partial<Pick<DocumentLu, "lignes_de_cote">>) => (d.lignes_de_cote ?? []).filter((l) => l?.etat === "a_voir");
 

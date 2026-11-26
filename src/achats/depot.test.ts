@@ -25,7 +25,9 @@ import { aRedessiner, dimensionsReduites, formatDuFichier } from "./fichier-navi
 import { fabriquerEntree, lireReponseIA, type LectureIA } from "./lecture-facture";
 import type { LectureBrute } from "./lecture-facture-ia";
 import { md5 } from "./md5";
-import { MODELE_RELECTURE, chaineOuverte, enchainer, retenir, runAchat, sansDonneesPersonnelles } from "./tache";
+import { MODELE_RELECTURE, chaineOuverte, enchainer, reprendreAvantLaCollecte, retenir, retirerLeFichierLaisseTombe, runAchat, sansDonneesPersonnelles } from "./tache";
+import { gestesDesLignesPermis } from "./prix-achat";
+import { readFileSync } from "node:fs";
 
 // Déposer des factures : la partie pure du dépôt, et la tâche de lecture avec une fausse IA et une fausse base (aucun appel
 // réel : l'essai payant est clos).
@@ -391,4 +393,68 @@ test("plafond du jour : minuit à Zurich, en hiver comme en été", () => {
   assert.equal(debutDuJourAZurich(new Date("2026-07-01T10:00:00Z")), "2026-06-30T22:00:00.000Z");
   assert.equal(debutDuJourAZurich(new Date("2026-11-26T23:30:00Z")), "2026-11-26T23:00:00.000Z");
   assert.match(PLAFOND_DU_JOUR, new RegExp(`${LECTURES_PAR_JOUR} factures`));
+});
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// Seconde relecture (26.11.2026).
+
+test("un document marqué d'un doute : aucun geste sur ses lignes de côté tant que « Garder quand même » ne l'a pas levé", () => {
+  assert.equal(gestesDesLignesPermis({ doute: "Une des deux lectures y voit autre chose qu'un achat.", compte: false }), false);
+  assert.equal(gestesDesLignesPermis({ doute: "Une des deux lectures y voit autre chose qu'un achat.", compte: true }), true, "gardé : le doute reste comme trace");
+  assert.equal(gestesDesLignesPermis({ doute: null, compte: false }), true);
+  // La page du document s'en sert pour cacher « Taper le prix » et « Laisser de côté ».
+  const page = readFileSync("src/app/(app)/(plein-ecran)/prix-achat/document/page.tsx", "utf8");
+  assert.match(page, /gestesDesLignesPermis\(doc\) \? \(\s*<GesteLigneDeCote/);
+});
+
+test("lot du matin : le rattrapage des lectures passe avant les collectes, sans jamais les faire tomber ni attendre longtemps", async () => {
+  const run = readFileSync("src/jobs/run.ts", "utf8");
+  const lot = run.slice(run.indexOf('case "daily"'), run.indexOf('case "followups"'));
+  assert.ok(lot.indexOf("reprendreAvantLaCollecte(") >= 0 && lot.indexOf("reprendreAvantLaCollecte(") < lot.indexOf('lancer("collect"'), "avant les collectes");
+  assert.doesNotMatch(lot, /reprendreLesLectures\(/, "une seule reprise, en tête");
+  const admin = {} as Parameters<typeof reprendreAvantLaCollecte>[0];
+  // Une panne : rien ne lève, la collecte part.
+  assert.equal(await reprendreAvantLaCollecte(admin, async () => undefined, { reprendre: async () => Promise.reject(new Error("base injoignable")) }), null);
+  // Une lenteur : la collecte n'attend pas plus que le délai.
+  const debut = Date.now();
+  const lent = await reprendreAvantLaCollecte(admin, async () => undefined, { delaiMs: 50, reprendre: () => new Promise((fin) => setTimeout(() => fin({ interrompues: 0, relancees: 0 }), 2_000)) });
+  assert.equal(lent, "trop long");
+  assert.ok(Date.now() - debut < 1_000);
+  assert.deepEqual(await reprendreAvantLaCollecte(admin, async () => undefined, { reprendre: async () => ({ interrompues: 1, relancees: 2 }) }), { interrompues: 1, relancees: 2 });
+});
+
+test("« Laisser tomber ce fichier » : le fichier ne quitte le seau que si aucune autre lecture ni aucun document ne s'en sert", async () => {
+  const c = { md5: "d".repeat(32), ext: "pdf" as const };
+  const fausse = (docs: unknown[], autres: unknown[]) => {
+    const retires: string[] = [];
+    const filtres: unknown[][] = [];
+    const admin = {
+      from: (table: string) => {
+        const chaine = {
+          select: () => chaine,
+          eq: (...a: unknown[]) => (filtres.push([table, "eq", ...a]), chaine),
+          in: (...a: unknown[]) => (filtres.push([table, "in", ...a]), chaine),
+          neq: (...a: unknown[]) => (filtres.push([table, "neq", ...a]), chaine),
+          limit: async () => ({ data: table === "jobs" ? autres : docs, error: null }),
+        };
+        return chaine;
+      },
+      storage: { from: () => ({ remove: async (p: string[]) => (retires.push(...p), { data: p.map((name) => ({ name })), error: null }) }) },
+    } as unknown as Parameters<typeof retirerLeFichierLaisseTombe>[0];
+    return { admin, retires, filtres };
+  };
+  // Le même fichier redéposé : la lecture B est en file → le fichier reste (B le lira).
+  const avecB = fausse([], [{ id: "B" }]);
+  assert.equal(await retirerLeFichierLaisseTombe(avecB.admin, c, "A"), false);
+  assert.deepEqual(avecB.retires, []);
+  assert.ok(avecB.filtres.some((f) => f[0] === "jobs" && f[1] === "neq" && f[3] === "A"), "la lecture laissée tombée n'est pas comptée");
+  assert.ok(avecB.filtres.some((f) => f[0] === "jobs" && f[1] === "in" && JSON.stringify(f[3]) === JSON.stringify(["queued", "running"])));
+  // Un document s'en sert : il reste.
+  const avecDoc = fausse([{ id: "doc" }], []);
+  assert.equal(await retirerLeFichierLaisseTombe(avecDoc.admin, c, "A"), false);
+  assert.deepEqual(avecDoc.retires, []);
+  // Plus rien ne s'en sert : il part.
+  const seul = fausse([], []);
+  assert.equal(await retirerLeFichierLaisseTombe(seul.admin, c, "A"), true);
+  assert.deepEqual(seul.retires, [`${"d".repeat(32)}.pdf`]);
 });

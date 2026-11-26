@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { lireDocument, type LigneDuDocument } from "@/achats/lecture";
-import { aRegarder, etatDocument, fournisseurCourt, lignesAVoir, montantEnClair, nomDocument, noteDeLecture, parUnite, prixEnClair, quantiteEnMots, titreDuDocument } from "@/achats/prix-achat";
+import { aRegarder, etatDocument, fournisseurCourt, gestesDesLignesPermis, lignesAVoir, montantEnClair, nomDocument, noteDeLecture, parUnite, prixEnClair, quantiteEnMots, titreDuDocument } from "@/achats/prix-achat";
 import { requireUser } from "@/lib/auth";
 import { longDate, shortDate, todayZurich } from "@/lib/format";
 import { UUID_RE } from "@/lib/validation";
@@ -110,9 +110,20 @@ export default async function DocumentDepose({ searchParams }: { searchParams: P
         {deCote.length > 0 && (
           <Carte titre="Mises de côté" compteur={deCote.length}>
             <p className="px-[18px] pb-1 text-second text-encre-2">La lecture n&apos;a pas pu les lire : les voici telles qu&apos;imprimées, jamais devinées.</p>
+            {/* Un doute sur la nature du document : d'abord décider si c'est un achat (« Garder quand même » ou « Retirer ce
+                document ») ; les lignes se montrent, sans geste. */}
+            {!gestesDesLignesPermis(doc) && (
+              <p className="px-[18px] pb-1 text-second font-semibold text-encre">
+                D&apos;abord, décidez si c&apos;est un achat : « Garder quand même » ou « Retirer ce document ».
+              </p>
+            )}
             {deCote.map((l) => (
               <div key={l.rang} className="border-t border-filet px-[18px] py-3 first-of-type:border-t-0">
-                <GesteLigneDeCote documentId={doc.id} ligne={l} ecart={doc.ecart} />
+                {gestesDesLignesPermis(doc) ? (
+                  <GesteLigneDeCote documentId={doc.id} ligne={l} ecart={doc.ecart} />
+                ) : (
+                  <p className="rounded-tuile bg-carte-2 px-3.5 py-2.5 text-second text-encre [overflow-wrap:anywhere]">{l.texte}</p>
+                )}
               </div>
             ))}
           </Carte>

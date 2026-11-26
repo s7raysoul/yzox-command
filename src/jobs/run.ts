@@ -29,7 +29,7 @@ import { runQuote } from "@/quotes/run";
 import { runConsigne, type ChargeConsigne } from "@/quotes/consigne-tache";
 import type { demanderALIA } from "@/quotes/consigne-ia";
 import { pourLeJournal } from "@/lib/journal";
-import { chaineOuverte, effacerNomsDesFichiers, enchainer, nettoyerLeSeau, prochaineEnFile, reprendreLesLectures, runAchat, type DependancesAchat } from "@/achats/tache";
+import { chaineOuverte, effacerNomsDesFichiers, enchainer, nettoyerLeSeau, prochaineEnFile, reprendreAvantLaCollecte, runAchat, type DependancesAchat } from "@/achats/tache";
 
 /**
  * « achats » : la lecture d'une facture déposée (src/achats/tache.ts), une par fichier ; jobs_type_check l'accepte depuis la
@@ -562,6 +562,10 @@ async function executerLaTache(jobId: string, deps: DependancesDeLaTache) {
         // Le matin (fonction planifiée), l'interrupteur des Réglages décide ; « Lancer la collecte » collecte toujours. Un
         // réglage illisible ne l'arrête pas : la collecte part, et le résultat le dit.
         const decision = decisionDuMatin(job, obeitALInterrupteur(job) ? await lireCollecteDuMatin(supabase) : null);
+        // Factures déposées, en tête du lot : avant que les collectes partent (sinon le rattrapage voit toujours une collecte
+        // en cours et n'ose rien relancer). Lectures coupées passées en échec, lectures restées en file redéclenchées. Borné :
+        // un échec ou une lenteur ne fait jamais tomber ni attendre la collecte plus de quelques secondes.
+        const lectures = await reprendreAvantLaCollecte(supabase, (id) => declencherLaTache(id, supabase));
         let started: string[] = [];
         let alerte: string | null = null;
         if (!decision.part) {
@@ -590,9 +594,8 @@ async function executerLaTache(jobId: string, deps: DependancesDeLaTache) {
         const series = await nettoyerSeries(supabase).catch(() => null);
         // Fichiers (documents, logos) d'une entreprise supprimée, restés quand sa fiche est partie.
         const fichiersOrphelins = await nettoyerFichiersOrphelins(supabase).catch((e) => (console.error("Rattrapage : fichiers orphelins", (e as Error).message), null));
-        // Factures déposées : lectures coupées passées en échec (à relancer), lectures restées en file redéclenchées, noms
-        // d'origine effacés des tâches après un jour, fichiers sans document ni lecture récente retirés du seau.
-        const lectures = await reprendreLesLectures(supabase, (id) => declencherLaTache(id, supabase)).catch((e) => (console.error("Rattrapage : lectures de factures", (e as Error).message), null));
+        // Factures déposées : noms d'origine effacés des tâches après un jour, fichiers sans document ni lecture récente
+        // retirés du seau (la reprise des lectures est faite en tête du lot).
         const nomsEffaces = await effacerNomsDesFichiers(supabase).catch((e) => (console.error("Rattrapage : noms des fichiers déposés", (e as Error).message), null));
         const seauAchats = await nettoyerLeSeau(supabase).catch((e) => (console.error("Rattrapage : seau des factures", (e as Error).message), null));
         result = {

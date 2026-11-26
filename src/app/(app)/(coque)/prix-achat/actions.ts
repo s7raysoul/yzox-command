@@ -1,11 +1,11 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { SEAU_ACHATS, DEPOT_MAX_FICHIERS, LECTURE_BLOQUEE_MS, LECTURE_EN_ATTENTE_MS, LECTURES_PAR_JOUR, PLAFOND_DU_JOUR, chargeLue, cheminDuFichier, debutDuJourAZurich, type ChargeAchat, type TacheLue } from "@/achats/depot";
+import { SEAU_ACHATS, DEPOT_MAX_FICHIERS, LECTURE_BLOQUEE_MS, LECTURE_EN_ATTENTE_MS, LECTURES_PAR_JOUR, PLAFOND_DU_JOUR, chargeLue, debutDuJourAZurich, type ChargeAchat, type TacheLue } from "@/achats/depot";
 import { doublureAchatsDemandee } from "@/achats/doublure";
 import { COLONNES_TACHE, tacheDe } from "@/achats/lecture";
 import { verifierLigne, type LigneImprimee } from "@/achats/lecture-facture";
-import { placesLibres } from "@/achats/tache";
+import { placesLibres, retirerLeFichierLaisseTombe } from "@/achats/tache";
 import { requireUser } from "@/lib/auth";
 import { refusHorsEquipe } from "@/lib/equipe";
 import { supprimerDuStockage } from "@/lib/stockage";
@@ -177,9 +177,8 @@ export async function laisserTomberLaLecture(jobId: string): Promise<{ ok: true 
   if (enCours) return { error: "Cette lecture n'est pas en échec : rien à laisser tomber." };
   const { data, error } = await admin.from("jobs").delete().eq("id", jobId).eq("status", t.status).select("id");
   if (error || !data?.length) return { error: "La lecture n'a pas pu être retirée : réessayez." };
-  const chemin = cheminDuFichier(c);
-  const { data: doc } = await admin.from("prix_achat_documents").select("id").eq("chemin_fichier", chemin).maybeSingle();
-  if (!doc) await supprimerDuStockage(admin.storage.from(SEAU_ACHATS), [chemin], "lecture laissée tomber");
+  // Le fichier part seulement si plus rien ne s'en sert (aucun document, aucune autre lecture de ce fichier en cours).
+  await retirerLeFichierLaisseTombe(admin, c, jobId);
   revalidatePath("/prix-achat");
   revalidatePath("/prix-achat/factures");
   return { ok: true };
