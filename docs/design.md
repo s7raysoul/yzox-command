@@ -75,6 +75,9 @@ Tenus par des tests (`src/garde-fous.test.ts`, `src/kit/kit.test.ts`) :
   … », bouton du bas, message du « Garder », accueil, tour) ; « à préparer » ne se dit que s'il faut un geste du patron
   (`chantiers/[id]/redactions.test.ts`). La liste des chantiers tire son mot de la base, qui ne lit pas les tâches : pendant la
   rédaction d'une lettre née d'un « Garder », elle dit encore « Lettre à préparer ».
+- « **Prix posés** » : les prix de chaque entreprise (sa bibliothèque, qui chiffre les devis) ; « **Prix d'achat** » : ce que
+  le groupe paie à ses fournisseurs. Les deux mots ne se croisent jamais (Chercher, page d'une entreprise, ses prix, page des
+  prix d'achat). Proposé au patron le 26.11.2026, à confirmer.
 - Le **message de retour** dit ce qui vient de se passer avec les mots du geste (« Fribourg écarté ») (`src/kit/message.tsx`).
 
 ## 4. Les jetons v4

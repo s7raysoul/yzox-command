@@ -114,9 +114,9 @@ export default async function PrixAchatPage({ searchParams }: { searchParams: Pr
         <CarteDocuments resume={resume} />
         <Carte titre="À ne pas confondre">
           <p className="px-[18px] pb-2 text-courant text-encre-2">
-            Ici, ce que le matériel vous a coûté. Les prix de chaque entreprise, ceux qui chiffrent les devis, sont dans Entreprises et prix.
+            Ici, ce que le matériel vous a coûté. Les prix posés de chaque entreprise, ceux qui chiffrent les devis, sont dans Entreprises et prix.
           </p>
-          <Ligne href="/entreprises" pastille={<Store />} titre="Entreprises et prix" sousTitre="Coordonnées, métiers, listes de prix" sousTitreEntier fleche />
+          <Ligne href="/entreprises" pastille={<Store />} titre="Entreprises et prix" sousTitre="Coordonnées, métiers, prix posés" sousTitreEntier fleche />
         </Carte>
       </aside>
     </div>
