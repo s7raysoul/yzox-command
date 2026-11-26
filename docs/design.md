@@ -189,8 +189,33 @@ Fichiers : `src/achats/prix-achat.ts` (mots, nombres, adresses ; testé), `src/a
 - **Les factures déposées** : l'état de chaque document en mots, jamais son code : « Lue, total juste » (vert), « Total
   différent de 0.01 CHF » avec les deux nombres (orangé), « N lignes mises de côté », « Pas lue ». Ce qui est à regarder
   d'abord, puis tous les documents par mois.
-- **Lectures** : la liste, un appel de `prix_achat_articles` (classée parmi les lectures, `file-lectures.ts`) et une lecture
-  de table de deux colonnes ; la fiche et les factures, une lecture de table chacune.
+- **Déposer des factures** (maquette validée le 26.11.2026) : en tête de la liste, « Déposer des factures » (PDF ou photos,
+  plusieurs à la fois ; sur ordinateur, glisser les fichiers sur la carte). Chaque fichier est préparé dans le navigateur
+  (`src/achats/fichier-navigateur.ts` : format, photo HEIC convertie en JPEG si le navigateur la lit, sinon refusée avec une
+  phrase ; photo réduite au plus long côté de 2576 px et sous 5 Mo ; empreinte md5, `src/achats/md5.ts`), puis envoyé par le
+  navigateur lui-même dans le seau privé `achats` sous `<md5>.<extension>` : jamais par le serveur. Un fichier déjà connu
+  (même empreinte) n'est pas envoyé et répond « Déjà connue » sans rien lire.
+- **La lecture** : une tâche `achats` par fichier (`src/achats/tache.ts`, lancée par `src/jobs/run.ts`) : Haiku 5.5 à l'effort
+  « low », une seconde lecture par Sonnet 5.5 si le document n'est pas rendu juste, la meilleure gardée (toutes deux contrôlées
+  par `lecture-facture.ts`), puis `prix_achat_enregistrer`. Quatre lectures à la fois au plus (le dépôt en déclenche quatre,
+  chaque lecture finie prend la suivante en file). La lecture payée est gardée dans la tâche : relancée, elle ne paie pas deux
+  fois. « Pas une facture », illisible ou « double » : le fichier quitte le seau ; « Retirer ce document » aussi. Le nom
+  d'origine du fichier ne va jamais dans les tables des prix : il vit dans la tâche, puis le ménage du matin l'efface après
+  un jour. Les acheteurs du groupe (une facture émise par l'un d'eux est une vente) : les entreprises de l'application, plus
+  `ACHETEURS_HORS_APPLICATION` (`src/achats/acheteurs.ts` : APS Concept Sàrl).
+- **Les mots** : « Factures en lecture » (« En file », « Se lit… », « Lue », jamais un pourcentage), « Vous pouvez quitter
+  cette page : la lecture continue. » ; « À vous de voir » (seulement ce qui attend un choix : total différent → « Voir les
+  lignes », « Garder quand même » ; ligne mise de côté, telle qu'imprimée → « Taper le prix », « Laisser de côté » ; lecture
+  en échec → « Relancer ») ; « Le reste, sans geste à faire » (« Lue, total juste », « Déjà connue », « Pas une facture »,
+  « Illisible »). Le document (`(plein-ecran)/prix-achat/document`) : ses lignes, ses lignes de côté, « Voir la facture » (lien
+  signé d'une minute, `src/app/api/achats/[id]/fichier`), « Garder quand même », « Retirer ce document ».
+- **Essais sans payer** : `ACHATS_IA_DOUBLURE=<fichier.json>` (développement seulement, `src/achats/doublure.ts`) rejoue des
+  réponses enregistrées par empreinte du fichier.
+- **Lectures** : la liste, un appel de `prix_achat_articles` (classée parmi les lectures, `file-lectures.ts`) et trois lectures
+  de table légères (le compte des documents, ceux à regarder, les lectures de factures des dernières 24 heures) ; pendant une
+  lecture, une question légère toutes les cinq secondes (une lecture de table) et une relecture de l'écran au plus toutes les
+  quinze secondes quand une lecture de plus est finie ; la fiche et les factures, une lecture de table chacune ; le document,
+  deux.
 
 ## 6. Ce qui reste de l'ancien kit (`src/components/ui`), et pour qui
 

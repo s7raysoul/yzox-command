@@ -1,12 +1,15 @@
-import { FileCheck2, FileWarning, ReceiptSwissFranc, SearchX, Store } from "lucide-react";
+import { Copy, FileCheck2, FileQuestion, FileWarning, FileX2, ReceiptSwissFranc, SearchX, Store } from "lucide-react";
 import type { Metadata } from "next";
-import { ARTICLES_MAX, lireArticles, lireResumeDocuments } from "@/achats/lecture";
+import { phraseDuResultat, repartirLesLectures, type ResultatAchat, type TacheLue } from "@/achats/depot";
+import { ARTICLES_MAX, lireArticles, lireDocumentsDuDepot, lireLecturesRecentes } from "@/achats/lecture";
 import {
   adresseArticle,
+  adresseDuDocument,
   adressePrixAchat,
   cleDe,
   fournisseurCourt,
   fournisseursDe,
+  montantEnClair,
   parUnite,
   pastilleProposee,
   prixEnClair,
@@ -28,6 +31,8 @@ import { Bascule, FiltreLien, Filtres } from "@/kit/filtres";
 import { Ligne } from "@/kit/ligne";
 import { Pastille } from "@/kit/pastille";
 import { ChampChercher } from "../chercher/champ-chercher";
+import { AVousDeVoir } from "./a-voir";
+import { DepotFactures } from "./depot";
 
 export const metadata: Metadata = { title: "Prix d'achat" };
 
@@ -37,8 +42,13 @@ export const metadata: Metadata = { title: "Prix d'achat" };
 // appui ouvre sa fiche, en lecture (un prix d'achat est un fait tiré d'une facture). Rien ici ne touche aux prix posés des
 // entreprises (leur bibliothèque, Entreprises et prix), ni à ce que voit un client.
 //
+// En tête, le dépôt de nouvelles factures (maquette validée le 26.11.2026) : « Déposer des factures », « Factures en lecture »,
+// puis « À vous de voir » (seulement ce qui attend un choix) et « Le reste, sans geste à faire ».
+//
 // Lectures : un seul appel de prix_achat_articles par chargement (la recherche et la sorte y sont faites par la base ; le
-// filtre par fournisseur sur ce qu'elle rend), plus le résumé des documents (une lecture de table, deux colonnes).
+// filtre par fournisseur sur ce qu'elle rend), plus deux lectures de table légères : les documents (leur état, pour la carte
+// et « À vous de voir ») et les lectures de factures des dernières 24 heures (jobs). Pendant une lecture, l'écran pose une
+// question légère toutes les cinq secondes (une lecture de table) et ne se relit que quand une lecture de plus est finie.
 
 type Params = { q?: string | string[]; sorte?: string | string[]; f?: string | string[] };
 
@@ -48,7 +58,7 @@ export default async function PrixAchatPage({ searchParams }: { searchParams: Pr
   const sorte = sorteLue(p.sorte);
   const f = texteLu(p.f, 200);
   const { supabase } = await requireUser();
-  const [lu, resume] = await Promise.all([
+  const [lu, depot, lectures] = await Promise.all([
     lireArticles(supabase, sorte, q).then(
       (r) => ({ ok: true as const, ...r }),
       (erreur: unknown) => {
@@ -56,8 +66,11 @@ export default async function PrixAchatPage({ searchParams }: { searchParams: Pr
         return { ok: false as const, erreur };
       },
     ),
-    lireResumeDocuments(supabase),
+    lireDocumentsDuDepot(supabase),
+    lireLecturesRecentes(supabase),
   ]);
+  const resume = depot ? { n: depot.n, aRegarder: depot.aVoir.length } : null;
+  const { recentes, echecs, reste } = repartirLesLectures(lectures ?? []);
 
   return (
     // Ordinateur : la liste à gauche, les documents à droite (jamais étirée sur toute la largeur).
@@ -69,6 +82,10 @@ export default async function PrixAchatPage({ searchParams }: { searchParams: Pr
             Le matériel payé aux fournisseurs, lu sur leurs factures, pour tout le groupe. Prix nets par unité, rabais déduits, hors TVA.
           </p>
         </div>
+
+        <DepotFactures recentes={recentes} />
+        <AVousDeVoir docs={depot?.aVoir ?? []} echecs={echecs} />
+        <LeReste taches={reste} aujourdhui={todayZurich()} />
 
         {/* Téléphone : les documents en tête (ce qui est à regarder se voit d'abord) ; ordinateur : dans la colonne de droite. */}
         <CarteDocuments resume={resume} className="lg:hidden" />
@@ -120,6 +137,43 @@ export default async function PrixAchatPage({ searchParams }: { searchParams: Pr
         </Carte>
       </aside>
     </div>
+  );
+}
+
+const ICONES_DU_RESTE = { lue: FileCheck2, deja: Copy, pas_facture: FileQuestion, illisible: FileX2 } as const;
+
+/** « Le reste, sans geste à faire » : les lectures finies sans choix à faire (lue et juste, déjà connue, pas une facture, illisible). */
+function LeReste({ taches, aujourdhui }: { taches: TacheLue[]; aujourdhui: string }) {
+  if (taches.length === 0) return null;
+  return (
+    <Carte titre="Le reste, sans geste à faire" compteur={taches.length}>
+      {taches.map((t) => {
+        const r = t.resultat as ResultatAchat;
+        const phrase = phraseDuResultat(r, (iso) => `le ${(shortDate(iso.slice(0, 10), aujourdhui) ?? "").replaceAll(" ", " ")}`);
+        if (!phrase) return null;
+        const Icone = ICONES_DU_RESTE[r.issue as keyof typeof ICONES_DU_RESTE] ?? FileCheck2;
+        const lue = r.issue === "lue" ? r : null;
+        return (
+          <Ligne
+            key={t.id}
+            href={lue ? adresseDuDocument(lue.documentId) : undefined}
+            pastille={<Icone />}
+            tonPastille={lue ? "document" : undefined}
+            titre={lue ? `${fournisseurCourt(lue.fournisseur)}, ${lue.type}${lue.numero ? ` ${lue.numero}` : ""}` : t.nom}
+            titreSurDeuxLignes
+            sousTitreEntier
+            sousTitre={
+              <>
+                <span className={lue ? "block font-semibold text-action-texte" : "block font-semibold text-encre"}>{phrase.titre}</span>
+                <span className="block">{phrase.detail}</span>
+              </>
+            }
+            chiffre={lue && lue.total !== null ? <span className="tabular-nums">{montantEnClair(lue.total)}</span> : undefined}
+            sousChiffre={lue && lue.total !== null ? `${lue.monnaie} hors TVA` : undefined}
+          />
+        );
+      })}
+    </Carte>
   );
 }
 

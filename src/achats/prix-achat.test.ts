@@ -177,7 +177,10 @@ test("documents : nom, mois, phrase du haut", () => {
 // Les pièges relevés par l'ergonome : un prix d'achat ne prend jamais l'allure d'un prix posé, et rien ne le fait entrer dans
 // la bibliothèque de prix (price_items) ni dans ce que voit un client.
 test("prix d'achat : aucun écran n'écrit, ne lit price_items, ni ne propose « l'ajouter à ma bibliothèque »", () => {
-  const racines = ["src/achats", "src/app/(app)/(coque)/prix-achat", "src/app/(app)/(plein-ecran)/prix-achat"];
+  const racines = ["src/achats", "src/app/(app)/(coque)/prix-achat", "src/app/(app)/(plein-ecran)/prix-achat", "src/app/api/achats"];
+  // Les seuls fichiers qui écrivent (dépôt des factures) : la tâche de lecture et les gestes de l'écran. Ils n'écrivent les
+  // prix d'achat que par les fonctions de la base (jamais une table des prix directement) ; ailleurs, rien n'écrit.
+  const ecrivent = new Set(["src/achats/tache.ts", "src/app/(app)/(coque)/prix-achat/actions.ts"]);
   const lister = (dir: string): string[] =>
     readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
       e.isDirectory() ? lister(join(dir, e.name)) : /\.tsx?$/.test(e.name) && !e.name.endsWith(".test.ts") ? [join(dir, e.name)] : [],
@@ -188,12 +191,33 @@ test("prix d'achat : aucun écran n'écrit, ne lit price_items, ni ne propose «
     const code = sansCommentaires(f, readFileSync(f, "utf8"));
     assert.doesNotMatch(code, /price_items/, `${f} : la bibliothèque de prix`);
     assert.doesNotMatch(code, /ma bibliothèque|Ajouter à (mes|vos) prix/i, `${f} : proposer de l'ajouter`);
-    assert.doesNotMatch(code, /\.(insert|update|upsert|delete)\(|prix_achat_(enregistrer|retirer)/, `${f} : une écriture`);
+    if (!ecrivent.has(f)) assert.doesNotMatch(code, /\.(insert|update|upsert|delete)\(|prix_achat_(enregistrer|retirer|garder|ligne_de_cote)/, `${f} : une écriture`);
+    assert.doesNotMatch(code, /from\("prix_achat_(documents|lignes)"\)\s*\.(insert|update|upsert|delete)\(/, `${f} : une écriture directe dans une table des prix d'achat`);
     assert.doesNotMatch(code, /vitrine/, `${f} : l'espace du client`);
     // Mêmes règles que le kit v4 (src/kit/kit.test.ts) : ni couleur en dur, ni variante sombre, ni texte sous 14 px, ni ancien kit.
     assert.doesNotMatch(code, /#[0-9a-fA-F]{6}\b|\b(rgb|hsl)a?\(/, `${f} : couleur en dur`);
     assert.doesNotMatch(code, /(^|[^A-Za-z0-9_-])dar[k]:/, `${f} : variante sombre`);
     assert.doesNotMatch(code, /text-(xs|micro|small)\b|text-\[1[0-3]px\]/, `${f} : texte sous 14 px`);
     assert.doesNotMatch(code, /from\s+["']@\/components\/ui/, `${f} : ancien kit`);
+  }
+  for (const f of ecrivent) assert.ok(fichiers.includes(f), `${f} est bien contrôlé`);
+});
+
+// Aucun prix d'achat n'atteint ce que voit un client (pages de la vitrine, PDF, e-mails, exports Excel et Word) : hors du
+// module et de ses écrans, seuls la tâche de fond (qui lance la lecture) et le classement des lectures le nomment.
+test("prix d'achat : rien de ce que voit un client ne lit les prix d'achat", () => {
+  const lister = (dir: string): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+      e.isDirectory() ? lister(join(dir, e.name)) : /\.(tsx?|mts)$/.test(e.name) && !/\.test\.tsx?$/.test(e.name) ? [join(dir, e.name)] : [],
+    );
+  const permis = ["src/achats/", "src/app/(app)/(coque)/prix-achat/", "src/app/(app)/(plein-ecran)/prix-achat/", "src/app/api/achats/"];
+  const exceptions = new Set(["src/jobs/run.ts", "src/lib/supabase/file-lectures.ts", "src/lib/database.types.ts"]);
+  const fautes = lister("src")
+    .filter((f) => !permis.some((p) => f.startsWith(p)) && !exceptions.has(f))
+    .filter((f) => /@\/achats|prix_achat|SEAU_ACHATS|from\(["']achats["']\)/.test(sansCommentaires(f, readFileSync(f, "utf8"))));
+  assert.deepEqual(fautes, [], "un fichier hors du module lit les prix d'achat");
+  // Et en particulier, les pièces que voit le client : aucune ne vient du module.
+  for (const f of ["src/quotes/pdf.tsx", "src/quotes/email.ts", "src/quotes/email-html.ts", "src/quotes/xlsx.ts", "src/app/devis/accepter/[token]/vitrine-kit.tsx"]) {
+    assert.doesNotMatch(readFileSync(f, "utf8"), /achats|prix_achat/, f);
   }
 });

@@ -1,7 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
 import { erreurDeLecture } from "@/lib/supabase/base-occupee";
-import { aRegarder, type ArticleLu, type CleArticle, type DocumentLu, type LigneAchat, type Sorte } from "./prix-achat";
+import { nomMontre, resultatLu, type TacheLue } from "./depot";
+import type { ArticleLu, CleArticle, DocumentLu, LigneAchat, Sorte } from "./prix-achat";
 
 // Prix d'achat fournisseurs : les lectures des écrans, avec la session de l'équipe (les règles des tables s'appliquent). Trois
 // lectures, une par écran, toutes légères :
@@ -33,11 +34,117 @@ export async function lireArticles(supabase: Client, sorte: Sorte, recherche: st
   return { articles, total: articles[0]?.total ?? 0 };
 }
 
-/** Le résumé des documents déposés : leur état seulement (une lecture de table) ; null si elle échoue (la carte le dit). */
-export async function lireResumeDocuments(supabase: Client): Promise<{ n: number; aRegarder: number } | null> {
-  const { data, error } = await supabase.from("prix_achat_documents").select("verdict, lignes_non_lues").limit(10_000);
+/** Les colonnes d'un document, avec celles du dépôt (compte, garde_le, lignes_de_cote, a_regarder : tenue par la base). */
+const COLONNES_DOCUMENT =
+  "id, fournisseur, type_document, numero_document, version, date_document, monnaie, total_ht_imprime, somme_des_lignes, ecart, verdict, explication, nombre_lignes, lignes_non_lues, depose_le, compte, garde_le, lignes_de_cote, a_regarder";
+
+type DocumentBrut = Omit<DocumentLu, "total_ht_imprime" | "somme_des_lignes" | "ecart"> & { total_ht_imprime: unknown; somme_des_lignes: unknown; ecart: unknown };
+
+function documentDe(d: DocumentBrut): DocumentLu {
+  return {
+    ...d,
+    total_ht_imprime: d.total_ht_imprime === null ? null : Number(d.total_ht_imprime),
+    somme_des_lignes: Number(d.somme_des_lignes),
+    ecart: d.ecart === null ? null : Number(d.ecart),
+    lignes_de_cote: Array.isArray(d.lignes_de_cote) ? d.lignes_de_cote : null,
+  };
+}
+
+/**
+ * Les documents déposés, pour la page Prix d'achat : combien (un compte, sans lire une ligne), et ceux qui attendent un choix
+ * (« À vous de voir » : where a_regarder, la colonne tenue par la base, index à l'appui). Deux lectures de table légères ;
+ * null si l'une échoue (la carte le dit).
+ */
+export async function lireDocumentsDuDepot(supabase: Client): Promise<{ n: number; aVoir: DocumentLu[] } | null> {
+  const [compte, aVoir] = await Promise.all([
+    supabase.from("prix_achat_documents").select("id", { count: "exact", head: true }),
+    supabase.from("prix_achat_documents").select(COLONNES_DOCUMENT).eq("a_regarder", true).order("depose_le", { ascending: false }).limit(200),
+  ]);
+  if (compte.error || compte.count === null || aVoir.error) return null;
+  return { n: compte.count, aVoir: (aVoir.data as unknown as DocumentBrut[]).map(documentDe) };
+}
+
+/** Un document et ses lignes (deux lectures de table) ; null s'il n'existe pas. */
+export async function lireDocument(supabase: Client, id: string): Promise<{ doc: DocumentLu & { chemin_fichier: string | null }; lignes: LigneDuDocument[] } | null> {
+  const d = await supabase.from("prix_achat_documents").select(`${COLONNES_DOCUMENT}, chemin_fichier`).eq("id", id).maybeSingle();
+  if (d.error) throw erreurDeLecture("Prix d'achat, document", d.error);
+  if (!d.data) return null;
+  const { data, error } = await supabase
+    .from("prix_achat_lignes")
+    .select("id, rang, rubrique, commande, position, article, designation, complement, quantite, unite, prix_net, prix_pour, prix_net_unitaire, montant, hors_total, nature, controle, explication, saisie_main")
+    .eq("document_id", id)
+    .order("rang")
+    .limit(2000);
+  if (error) throw erreurDeLecture("Prix d'achat, lignes du document", error);
+  const brut = d.data as unknown as DocumentBrut & { chemin_fichier: string | null };
+  return {
+    doc: { ...documentDe(brut), chemin_fichier: brut.chemin_fichier },
+    lignes: (data ?? []).map((l) => ({
+      ...l,
+      quantite: Number(l.quantite),
+      prix_net: l.prix_net === null ? null : Number(l.prix_net),
+      prix_pour: Number(l.prix_pour),
+      prix_net_unitaire: Number(l.prix_net_unitaire),
+      montant: Number(l.montant),
+    })),
+  };
+}
+
+export type LigneDuDocument = {
+  id: string;
+  rang: number;
+  rubrique: string | null;
+  commande: string | null;
+  position: string | null;
+  article: string | null;
+  designation: string | null;
+  complement: string | null;
+  quantite: number;
+  unite: string | null;
+  prix_net: number | null;
+  prix_pour: number;
+  prix_net_unitaire: number;
+  montant: number;
+  hors_total: boolean;
+  nature: string;
+  controle: string;
+  explication: string | null;
+  saisie_main: boolean;
+};
+
+/** Les lectures de factures des dernières 24 heures, la plus récente d'abord (une lecture de table, 60 au plus). */
+export async function lireLecturesRecentes(supabase: Client, maintenant = Date.now()): Promise<TacheLue[] | null> {
+  const { data, error } = await supabase
+    .from("jobs")
+    .select(
+      "id, status, created_at, started_at, error, nom:payload->>nom, issue:result->>issue, documentId:result->>documentId, fournisseur:result->>fournisseur, type:result->>type, numero:result->>numero, monnaie:result->>monnaie, total:result->>total, lignes:result->>lignes, deposeLe:result->>deposeLe, pourquoi:result->>pourquoi",
+    )
+    .eq("type", "achats")
+    .gte("created_at", new Date(maintenant - 24 * 3600_000).toISOString())
+    .order("created_at", { ascending: false })
+    .limit(60);
   if (error) return null;
-  return { n: data.length, aRegarder: data.filter(aRegarder).length };
+  return (data as unknown as Record<string, string | null>[]).map(tacheDe);
+}
+
+/** Une tâche lue (colonnes à plat) → ce que l'écran en montre. */
+export function tacheDe(t: Record<string, string | null>): TacheLue {
+  const resultat = t.issue
+    ? resultatLu({
+        issue: t.issue,
+        nom: t.nom,
+        documentId: t.documentId,
+        fournisseur: t.fournisseur ?? "",
+        type: t.type ?? "",
+        numero: t.numero,
+        monnaie: t.monnaie ?? "CHF",
+        total: t.total === null || t.total === undefined ? null : Number(t.total),
+        lignes: Number(t.lignes ?? 0),
+        deposeLe: t.deposeLe,
+        pourquoi: t.pourquoi ?? "",
+      })
+    : null;
+  return { id: String(t.id), status: String(t.status), created_at: String(t.created_at), started_at: t.started_at, error: t.error, nom: nomMontre(t.nom), resultat };
 }
 
 /**
@@ -68,19 +175,12 @@ export async function lireLignesArticle(supabase: Client, cle: CleArticle): Prom
 
 /** Tous les documents déposés, le plus récent d'abord (date du document, puis dépôt). Une lecture de table. */
 export async function lireDocuments(supabase: Client): Promise<DocumentLu[]> {
-  const { data, error } = await supabase
+  const r = await supabase
     .from("prix_achat_documents")
-    .select(
-      "id, fournisseur, type_document, numero_document, version, date_document, monnaie, total_ht_imprime, somme_des_lignes, ecart, verdict, explication, nombre_lignes, lignes_non_lues, depose_le",
-    )
+    .select(COLONNES_DOCUMENT)
     .order("date_document", { ascending: false, nullsFirst: false })
     .order("depose_le", { ascending: false })
     .limit(5000);
-  if (error) throw erreurDeLecture("Prix d'achat, documents", error);
-  return (data ?? []).map((d) => ({
-    ...d,
-    total_ht_imprime: d.total_ht_imprime === null ? null : Number(d.total_ht_imprime),
-    somme_des_lignes: Number(d.somme_des_lignes),
-    ecart: d.ecart === null ? null : Number(d.ecart),
-  }));
+  if (r.error) throw erreurDeLecture("Prix d'achat, documents", r.error);
+  return ((r.data ?? []) as unknown as DocumentBrut[]).map(documentDe);
 }

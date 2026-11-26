@@ -291,7 +291,18 @@ export type DocumentLu = {
   nombre_lignes: number;
   lignes_non_lues: number;
   depose_le: string;
+  /**
+   * Partie base du dépôt (contrat du 26.11.2026) : les prix comptent (verdict juste, ou lignes mises de côté, ou gardé quand
+   * même) ; absents tant que la base n'a pas sa migration (la règle d'avant s'applique alors).
+   */
+  compte?: boolean | null;
+  garde_le?: string | null;
+  lignes_de_cote?: LigneDeCote[] | null;
+  a_regarder?: boolean | null;
 };
+
+/** Une ligne mise de côté à la lecture, telle qu'imprimée : à voir, laissée de côté, ou saisie par le patron. */
+export type LigneDeCote = { rang: number; texte: string; raison: string; etat: "a_voir" | "laissee" | "saisie" };
 
 export type EtatDocument = {
   ton: "juste" | "ecart" | "non-lu";
@@ -301,8 +312,19 @@ export type EtatDocument = {
   detail: string | null;
 };
 
-/** Un document à regarder : son total ne tombe pas juste, ou des lignes n'ont pas pu être lues. */
-export const aRegarder = (d: Pick<DocumentLu, "verdict" | "lignes_non_lues">) => d.verdict !== "juste" || d.lignes_non_lues > 0;
+/**
+ * Un document à regarder, qui attend un choix du patron. Avec la partie base du dépôt : un total différent (ou rien de lu) qu'il
+ * n'a pas gardé quand même (`compte` faux), ou une ligne mise de côté encore à voir ; la colonne `a_regarder` de la base, si
+ * elle existe, l'emporte. Sans elle (base d'avant) : un total qui ne tombe pas juste, ou des lignes non lues.
+ */
+export const aRegarder = (d: Pick<DocumentLu, "verdict" | "lignes_non_lues"> & Partial<Pick<DocumentLu, "compte" | "garde_le" | "lignes_de_cote" | "a_regarder">>) => {
+  if (typeof d.a_regarder === "boolean") return d.a_regarder;
+  if (typeof d.compte === "boolean") return (!d.compte && !d.garde_le) || (d.lignes_de_cote ?? []).some((l) => l?.etat === "a_voir");
+  return d.verdict !== "juste" || d.lignes_non_lues > 0;
+};
+
+/** Les lignes mises de côté encore à voir. */
+export const lignesAVoir = (d: Partial<Pick<DocumentLu, "lignes_de_cote">>) => (d.lignes_de_cote ?? []).filter((l) => l?.etat === "a_voir");
 
 /**
  * La note laissée par la lecture, sans redire ce que l'écran dit déjà : « écart de -0.01 : toutes les lignes sont lues… » se
@@ -324,8 +346,12 @@ function lu(type: string): string {
 }
 
 /** L'état d'un document en mots : jamais un code (juste, écart, non lu). */
-export function etatDocument(d: Pick<DocumentLu, "type_document" | "verdict" | "total_ht_imprime" | "somme_des_lignes" | "ecart" | "lignes_non_lues" | "monnaie">): EtatDocument {
-  const deCote = d.lignes_non_lues > 0 ? `${d.lignes_non_lues} ligne${d.lignes_non_lues > 1 ? "s" : ""} mise${d.lignes_non_lues > 1 ? "s" : ""} de côté` : null;
+export function etatDocument(
+  d: Pick<DocumentLu, "type_document" | "verdict" | "total_ht_imprime" | "somme_des_lignes" | "ecart" | "lignes_non_lues" | "monnaie"> & Partial<Pick<DocumentLu, "lignes_de_cote">>,
+): EtatDocument {
+  // Les lignes de côté gardées avec leur texte (dépôt) : seulement celles encore à voir ; sinon (documents d'avant), le nombre.
+  const n = d.lignes_de_cote && d.lignes_de_cote.length > 0 ? lignesAVoir(d).length : d.lignes_non_lues;
+  const deCote = n > 0 ? `${n} ligne${n > 1 ? "s" : ""} mise${n > 1 ? "s" : ""} de côté` : null;
   if (d.verdict === "juste") {
     return { ton: "juste", titre: `${lu(d.type_document)}, total juste`, detail: deCote };
   }
@@ -375,3 +401,10 @@ export function phraseDocuments(docs: readonly Pick<DocumentLu, "type_document">
   const liste = parties.length > 1 ? `${parties.slice(0, -1).join(", ")} et ${parties.at(-1)}` : parties[0];
   return `${docs.length} document${docs.length > 1 ? "s" : ""} : ${liste}.`;
 }
+
+/** L'adresse d'un document déposé (ses lignes, ses gestes, son fichier). */
+export const adresseDuDocument = (id: string) => `/prix-achat/document?id=${encodeURIComponent(id)}`;
+
+/** Le document en mots, pour une ligne : « Würth, facture 4062710872 ». */
+export const titreDuDocument = (d: Pick<DocumentLu, "fournisseur" | "type_document" | "numero_document" | "version">) =>
+  `${fournisseurCourt(d.fournisseur)}, ${nomDocument(d).replace(/^./, (c) => c.toLowerCase())}`;

@@ -1,7 +1,7 @@
 import { FileCheck2, FileWarning, FileX2, ReceiptSwissFranc } from "lucide-react";
 import type { Metadata } from "next";
 import { lireDocuments } from "@/achats/lecture";
-import { aRegarder, etatDocument, fournisseurCourt, montantEnClair, noteDeLecture, nomDocument, parMois, phraseDocuments, type DocumentLu } from "@/achats/prix-achat";
+import { aRegarder, adresseDuDocument, etatDocument, fournisseurCourt, montantEnClair, noteDeLecture, nomDocument, parMois, phraseDocuments, type DocumentLu } from "@/achats/prix-achat";
 import { requireUser } from "@/lib/auth";
 import { MONTHS, shortDate, todayZurich } from "@/lib/format";
 import { Carte } from "@/kit/carte";
@@ -16,7 +16,7 @@ export const metadata: Metadata = { title: "Factures déposées" };
 // Les factures déposées (lot « prix-achat ») : une ligne par document lu (facture, avoir, offre, confirmation de commande),
 // avec son fournisseur, son numéro, sa date, son total hors TVA et son état en mots : « Lue, total juste » (ses prix sont
 // entrés), « Total différent » avec l'écart et les deux nombres, les lignes mises de côté. Ce qui est à regarder vient
-// d'abord ; puis tous les documents, par mois. En lecture : rien ne se retire ni ne se corrige d'ici pour l'instant.
+// d'abord ; puis tous les documents, par mois. Un appui ouvre le document (ses lignes, ses gestes, son fichier).
 //
 // Lecture : une lecture de table (les documents), aucune fonction de la base.
 
@@ -54,7 +54,7 @@ export default async function FacturesDeposees() {
           <>
             {regarder.length > 0 && (
               <Carte titre="À regarder" compteur={regarder.length}>
-                <p className="px-[18px] pb-1 text-second text-encre-2">Le total imprimé ne correspond pas aux lignes lues, ou des lignes n&apos;ont pas pu être lues.</p>
+                <p className="px-[18px] pb-1 text-second text-encre-2">Un total qui ne tombe pas juste, pas encore gardé, ou une ligne mise de côté qui attend votre choix.</p>
                 {regarder.map((d) => (
                   <LigneDocument key={d.id} d={d} aujourdhui={aujourdhui} />
                 ))}
@@ -90,6 +90,7 @@ function LigneDocument({ d, aujourdhui }: { d: DocumentLu; aujourdhui: string })
   const note = etat.ton !== "juste" ? noteDeLecture(d.explication) : null;
   return (
     <Ligne
+      href={adresseDuDocument(d.id)}
       pastille={<Icone />}
       tonPastille={TONS[etat.ton]}
       titre={fournisseurCourt(d.fournisseur)}
