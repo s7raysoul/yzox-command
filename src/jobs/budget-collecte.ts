@@ -9,7 +9,8 @@ import type { AnalysisSummary } from "@/analysis/analyze";
 //   0 → 8 min    lectures chez la source (avis, avis PDF, communes) ; à 8 min plus aucune requête ne part. Les avis déjà lus
 //                sont enregistrés ; une source qui n'a pas fini de répondre n'enregistre rien et sera relue en entier.
 //   → 11 min     tri par l'IA : plus aucun nouvel avis envoyé après 11 min ;
-//   → 12 min     un appel encore en cours est interrompu (rien d'enregistré pour lui : il reste dans projects_to_analyze).
+//   → 12 min     un appel encore en cours est interrompu (rien d'enregistré pour lui : il reste dans projects_to_analyze, sa
+//                réservation est rendue à la fin du tri, analyse_rendre).
 //   → 14 min     écriture du résultat, alerte du lot (quelques secondes), contrôle des notes (une trentaine de secondes en
 //                production) : aucune tranche ne commence après 14 min.
 //   15 min       la coupure de l'hébergeur : une minute de marge.
@@ -47,8 +48,19 @@ export function collecteIncomplete(summaries: readonly Pick<RunSummary, "source"
     if (s.status === "error") reste.push(`${s.source} : ${s.error ?? "échec"}`);
     else if (s.partielle) reste.push(`${s.source} : ${(s.partielle as CollectePartielle).detail}`);
   }
+  const pasTries = pluriel(analysis?.restants ?? 0, "avis pas encore trié", "avis pas encore triés");
   if (analysis?.arrete === "temps") {
-    reste.push(`tri : ${pluriel(analysis.restants ?? 0, "avis pas encore trié", "avis pas encore triés")}, repris à la prochaine collecte`);
+    reste.push(`tri : ${pasTries}, repris à la prochaine collecte`);
+  } else if (analysis?.arrete === "base") {
+    // La base n'a pas pu réserver les avis suivants (analyse_reserver : occupée, ou une erreur en route) : le tri s'est arrêté.
+    reste.push(`tri : arrêté, la base ne répondait pas ; ${pasTries}, repris à la prochaine collecte`);
+  } else if (analysis?.arrete === "ia") {
+    // Un lot entier d'appels de suite sans rien d'enregistré : le service d'IA ne répondait plus.
+    reste.push(`tri : arrêté, le service d'IA ne répondait pas ; ${pasTries}, repris à la prochaine collecte`);
+  } else if (analysis?.arrete === "autre") {
+    // L'heure atteinte alors qu'une autre collecte tenait encore des avis de la source : c'est elle qui les trie.
+    const n = analysis.restants ?? 0;
+    reste.push(`tri : ${n} avis ${n > 1 ? "sont" : "est"} encore en cours de tri par une autre collecte`);
   }
   return reste.length > 0 ? { partielle: true, reste } : null;
 }

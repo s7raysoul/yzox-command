@@ -456,7 +456,7 @@ test("toute fonction appelée par l'application est classée : celles qui lisent
   const appelees = new Set<string>();
   for (const f of fichiers("src")) for (const m of readFileSync(f, "utf8").matchAll(/\.rpc\(\s*"([a-z_0-9]+)"/g)) appelees.add(m[1]);
   const GESTES = [
-    "accept_quote_signed", "bibliotheque_remplacer", "bordereau_confirmer", "bordereau_telecharge", "chiffrage_reserver", "devis_annuler_laisser", "devis_laisser", "index_price_items",
+    "accept_quote_signed", "analyse_rendre", "analyse_reserver", "bibliotheque_remplacer", "bordereau_confirmer", "bordereau_telecharge", "chiffrage_reserver", "devis_annuler_laisser", "devis_laisser", "index_price_items",
     "lettre_exportee", "lettre_exportee_remettre", "lettre_imprimee", "lettre_ouverte_messagerie", "notes_verifier", "notes_verifier_tranche", "offre_deposer", "offre_retirer_depot",
     "record_quote_signal", "regler_collecte_du_matin", "relance_ecarter", "relance_postale_imprimee", "relance_postale_modifier", "relance_postale_postee",
     "relance_postale_preparer", "relance_postale_retirer", "reserver_envoi_devis", "rouvrir_question", "serie_choisir", "tri_annuler_geste", "tri_annuler_gestes",

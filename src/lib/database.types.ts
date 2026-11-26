@@ -23,7 +23,45 @@ export type Database = {
           }
         },"public": {
           Tables: {
-            "app_settings": {
+            "analyse_reservations": {
+                  Row: {
+                    "expire_le": string,"prise_le": string,"project_id": string,"tache": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "expire_le": string,"prise_le": string,"project_id": string,"tache": string
+                  }
+                  Update: {
+                    "expire_le"?: string,"prise_le"?: string,"project_id"?: string,"tache"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "analyse_reservations_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: true
+      referencedRelation: "notes_par_entreprise_calcul"
+      referencedColumns: ["project_id"]
+    },{
+      foreignKeyName: "analyse_reservations_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: true
+      referencedRelation: "projects"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "analyse_reservations_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: true
+      referencedRelation: "projects_to_analyze"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "analyse_reservations_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: true
+      referencedRelation: "triage_candidates"
+      referencedColumns: ["project_id"]
+    }
+                  ]
+                },"app_settings": {
                   Row: {
                     "calendar_token": string | null,"daily_collect_changed_at": string | null,"daily_collect_changed_by": string | null,"daily_collect_enabled": boolean,"digest_enabled": boolean,"digest_last_sent_at": string | null,"digest_recipients": (string)[],"digest_sender_company_id": string | null,"id": boolean,"updated_at": string
                   }
@@ -1561,6 +1599,53 @@ isOneToOne: true
 "accueil":
 { Args: { "p_a_trier"?: number,"p_companies"?: (string)[],"p_depuis"?: string,"p_limite"?: number,"p_par_entreprise"?: boolean }; Returns: Json
                            },
+"analyse_rendre":
+{ Args: { "p_projets"?: (string)[],"p_tache": string }; Returns: number
+                           },
+"analyse_reserver":
+{ Args: { "p_limite": number,"p_sources"?: (string)[],"p_tache": string }; Returns: {
+              "address": string | null,
+"applicant": string | null,
+"architect": string | null,
+"architect_contact": string | null,
+"architect_id": string | null,
+"canton": string,
+"cle_recherche": string | null,
+"commune": string | null,
+"contact_email": string | null,
+"contracting_authority": string | null,
+"created_at": string,
+"decision": string | null,
+"decision_checked_at": string | null,
+"decision_on": string | null,
+"description": string | null,
+"id": string,
+"inquiry_end": string | null,
+"inquiry_start": string | null,
+"kind": string,
+"lat": number | null,
+"lon": number | null,
+"lots_cfc": (string)[] | null,
+"lv95_east": number | null,
+"lv95_north": number | null,
+"nature": string | null,
+"offer_deadline": string | null,
+"official_url": string | null,
+"owner": string | null,
+"parcel": string | null,
+"published_on": string | null,
+"raw": Json | null,
+"source": string,
+"source_ref": string,
+"title": string | null,
+"updated_at": string
+            }[]
+                          SetofOptions: {
+        from: "*"
+        to: "projects"
+        isOneToOne: false
+        isSetofReturn: true
+      } },
 "attestations_a_renouveler":
 { Args: { "p_companies"?: (string)[],"p_jour"?: string }; Returns: {
               "document_id": string,"entreprise": string,"jours": number,"libelle": string,"nom_court": string,"offre_project_id": string,"offre_remise": string,"raison": string,"sorte": string,"valable_jusquau": string
