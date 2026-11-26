@@ -306,11 +306,12 @@ export async function analyzePending(options: Options = {}, deps: DependancesDuT
   /**
    * Rend à la base des avis que ce passage tient (null : tout ce qu'il tient encore) et les retire de ce qu'il tient : un avis
    * rendu en route (un échec avant son nouvel essai, un avis en trop d'une prise) peut être pris par une autre exécution de la
-   * même tâche ; la fin de ce passage ne doit jamais effacer sa réservation pendant que l'autre l'envoie. Une erreur ici se note
-   * au journal (les réservations expirent seules après 15 minutes).
+   * même tâche ; ni la fin de ce passage ni un second rendu du même avis (un échec que le rattrapage n'a pas repris, parce que
+   * l'autre le tient) ne doivent effacer sa réservation pendant que l'autre l'envoie : on ne rend jamais ce qu'on ne tient
+   * plus. Une erreur ici se note au journal (les réservations expirent seules après 15 minutes).
    */
   async function rendre(ids: readonly string[] | null) {
-    const liste = ids ? [...ids] : [...recus];
+    const liste = ids ? ids.filter((id) => recus.has(id)) : [...recus];
     if (liste.length === 0) return;
     for (const id of liste) recus.delete(id);
     try {

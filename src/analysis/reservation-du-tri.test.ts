@@ -478,3 +478,65 @@ test("collecte d'un lot : la limite atteinte pendant l'attente finit comme dans 
   assert.deepEqual([ia.envoyes.length, s.analyzed, s.arrete, attentes], [25, 25, undefined, 1]);
   assert.equal(base.reservations.size, 0, "les avis pris en trop sont rendus");
 });
+
+// Troisième relecture : deux exécutions de la même tâche (même identifiant). L'échec de A, rendu pour son rattrapage, est pris
+// par B ; le rattrapage de A ne le reprend donc pas, mais il restait dans ses échecs : en les écartant avant d'attendre, A le
+// rendait une seconde fois et effaçait la réservation de B pendant son appel ; une troisième collecte le payait à nouveau.
+test("même tâche, un échec repris par l'autre exécution : la première ne rend pas ce qu'elle ne tient plus", { timeout: 10_000 }, async () => {
+  const base = fausseBase(avis(10));
+  let ouvrirA!: () => void;
+  const porteA = new Promise<void>((r) => (ouvrirA = r));
+  let aLaPorte!: () => void;
+  const atteint = new Promise<void>((r) => (aLaPorte = r));
+  let prisesDeA = 0;
+  const clientA = {
+    ...base.client,
+    from: base.client.from.bind(base.client),
+    rpc: async (nom: string, args: Record<string, unknown>) => {
+      // La deuxième prise de A (celle du rattrapage) attend que B tienne p003 et l'ait en vol.
+      if (nom === "analyse_reserver" && ++prisesDeA === 2) {
+        aLaPorte();
+        await porteA;
+      }
+      return base.client.rpc(nom, args);
+    },
+  };
+  const iaA = fausseIA({ echoue: (id) => id === "p003" });
+  let t = 0;
+  const pA = analyzePending(
+    { limit: 600, tache: "U", debutMax: 11 * 60_000, attendreLesAutres: true },
+    { supabase: clientA as never, analyser: iaA.analyser, maintenant: () => t, attendre: async (ms) => void (t += ms) },
+  );
+  await atteint;
+  let liberer!: () => void;
+  const bloque = new Promise<void>((r) => (liberer = r));
+  let tient!: () => void;
+  const bTient = new Promise<void>((r) => (tient = r));
+  const iaB = fausseIA();
+  const envoyesB: string[] = [];
+  const pB = analyzePending(
+    { limit: 600, tache: "U" },
+    {
+      supabase: base.client as never,
+      analyser: (async (p: { id: string }, o: never) => {
+        envoyesB.push(p.id);
+        if (p.id === "p003") {
+          tient();
+          await bloque;
+        }
+        return iaB.analyser(p as never, o);
+      }) as never,
+    },
+  );
+  await bTient;
+  ouvrirA();
+  await sansJournal(() => pA);
+  assert.equal(base.reservations.get("p003"), "U", "la réservation de B tient après la fin de A");
+  // Une troisième collecte (autre tâche) pendant l'appel de B : elle ne reçoit pas p003.
+  const iaC = fausseIA();
+  await analyzePending({ limit: 600, tache: "C" }, { supabase: base.client as never, analyser: iaC.analyser });
+  assert.ok(!iaC.envoyes.includes("p003"), "p003 n'est pas payé une seconde fois");
+  liberer();
+  await pB;
+  assert.deepEqual(envoyesB.filter((id) => id === "p003"), ["p003"], "B l'envoie une fois");
+});
