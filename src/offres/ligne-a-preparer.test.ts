@@ -51,3 +51,30 @@ test("pas d'offre, une lettre de prise de contact, une entreprise désactivée :
   assert.equal(ligneAPreparerPossible(offre({ kind: "prise_de_contact" }), DANS_DIX_JOURS, true, MAINTENANT), false);
   assert.equal(ligneAPreparerPossible(offre(), DANS_DIX_JOURS, false, MAINTENANT), false);
 });
+
+// La règle d'ici recopie une condition de la base. Ce test lit la dernière migration qui définit lettres_et_offres : si la
+// condition de la famille « offres à préparer » change un jour, il échoue et oblige à revoir ligneAPreparerPossible (sinon
+// l'écran de l'offre cesserait de lire une ligne que la base rend, sans que rien le signale).
+test("la condition de la base est toujours celle que la règle recopie", async () => {
+  const { readdirSync, readFileSync } = await import("node:fs");
+  const dossier = "supabase/migrations";
+  const definitions = readdirSync(dossier)
+    .filter((f) => f.endsWith(".sql"))
+    .sort()
+    .map((f) => ({ f, sql: readFileSync(`${dossier}/${f}`, "utf8") }))
+    .filter(({ sql }) => /create (or replace )?function public\.lettres_et_offres\(/i.test(sql));
+  const derniere = definitions.at(-1);
+  assert.ok(derniere, "aucune migration ne définit lettres_et_offres");
+  const debut = derniere.sql.search(/create (or replace )?function public\.lettres_et_offres\(/i);
+  const corps = derniere.sql.slice(debut, derniere.sql.indexOf("$function$;", debut));
+  const famille = corps.indexOf("select 'offres_a_preparer'");
+  assert.ok(famille >= 0, `${derniere.f} : famille offres_a_preparer absente`);
+  const condition = corps.slice(famille, corps.indexOf("union all", famille)).replace(/\s+/g, " ");
+  assert.ok(
+    condition.includes("from d where d.kind = 'offre' and d.status <> 'ignore' and d.depose_le is null and d.offer_deadline > now() and d.garde "),
+    `${derniere.f} : la condition des offres à préparer a changé — revoir ligneAPreparerPossible. Lu : ${condition}`,
+  );
+  // d.offer_deadline est le délai du chantier (projects), et seules les entreprises actives entrent.
+  assert.ok(/select o\.\*,[^;]*?p\.offer_deadline,/.test(corps), `${derniere.f} : d.offer_deadline ne vient plus de projects`);
+  assert.ok(corps.includes("where c.is_active and"), `${derniere.f} : la condition « entreprise active » a changé`);
+});
