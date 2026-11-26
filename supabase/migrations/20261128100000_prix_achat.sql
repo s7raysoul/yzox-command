@@ -64,7 +64,7 @@
 -- 3c. public.prix_achat_garder(p_document uuid) : « Garder quand même » ; rend { action : garde | deja | absent }.
 -- 3d. public.prix_achat_ligne_de_cote(p_document, p_rang, p_action, p_ligne) : « Laisser de côté » (laisser) ou « Taper le
 --    prix » (saisir : la ligne tapée entre avec les mêmes contrôles, somme, écart et verdict recalculés, compte jamais remis
---    à faux) ; refus si la ligne n'existe pas ou est déjà décidée ; rend { action : laissee | saisie, verdict, ecart }.
+--    à faux, vrai si le total devient juste et qu'il n'y a pas de doute) ; refus si la ligne n'existe pas ou est déjà décidée ; rend { action : laissee | saisie, verdict, ecart }.
 -- 4. public.prix_achat_retirer(p_document uuid) : retire un document déposé par erreur, et ses lignes. Rend le chemin du
 --    fichier dans le stockage (l'application le supprime ensuite par l'API du stockage : la base ne peut pas le faire), ou
 --    null si le document n'existe pas (déjà retiré : sans effet).
@@ -796,7 +796,7 @@ as $$
 -- p_action « laisser » : la ligne de côté devient « laissee ». « saisir » : p_ligne (mêmes clés et mêmes contrôles qu'une
 -- ligne de prix_achat_enregistrer) est ajoutée au document (saisie_main, au rang suivant), la ligne de côté devient
 -- « saisie », la somme, l'écart et le verdict sont recalculés ; « compte » ne repasse jamais à faux (il devient vrai si le
--- total est désormais juste). La clé du contenu ne change pas : elle dit ce qui a été lu du fichier, pas ce qui a été tapé.
+-- total est désormais juste, sauf doute de la lecture : seul prix_achat_garder lève un doute). La clé du contenu ne change pas : elle dit ce qui a été lu du fichier, pas ce qui a été tapé.
 -- Rend { action : laissee, saisie ; verdict ; ecart }.
 declare
   d public.prix_achat_documents;
@@ -859,7 +859,8 @@ begin
     somme_des_lignes = v_somme,
     nombre_lignes = v_n,
     verdict = v_verdict,
-    compte = x.compte or v_verdict = 'juste'
+    -- Un doute ne se lève que par « Garder quand même » (prix_achat_garder), jamais par un total devenu juste.
+    compte = x.compte or (v_verdict = 'juste' and x.doute is null)
   where x.id = d.id
   returning x.ecart into v_ecart;
 
