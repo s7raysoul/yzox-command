@@ -19,13 +19,18 @@
 --        date et sans version, au contenu différent (une offre revue, une confirmation refaite) ; ce sont deux documents,
 --        gardés tous les deux.
 --    Ce que l'écran « Déposer des factures » demande (maquette validée par le patron le 26.11.2026) :
---      - compte : les prix du document comptent-ils ? Vrai d'eux-mêmes si le total est juste, ou si des lignes ont été mises
---        de côté (l'écart leur revient, chaque ligne lue étant vérifiée une à une) ; faux pour un écart sans ligne de côté
---        ou un document non lu, jusqu'à « Garder quand même » (garde_par, garde_le). prix_achat_articles ne lit que les
---        documents qui comptent.
+--      - compte : les prix du document comptent-ils ? Vrai d'eux-mêmes si le total est juste ; ou si le total diffère
+--        mais que l'écart est expliqué par les lignes mises de côté : il y en a, chacune porte son montant imprimé, et
+--        l'écart du document (total imprimé − somme des lignes lues) égale la somme de ces montants à 0,05 près. Faux dans
+--        tous les autres cas (un écart que rien n'explique, une ligne de côté sans montant, un document non lu, un doute de
+--        la lecture), jusqu'à « Garder quand même » (garde_par, garde_le). prix_achat_articles ne lit que les documents qui
+--        comptent. (Une ligne de côté ne suffit pas : sinon une seule ligne illisible couperait le contrôle du total.)
 --      - lignes_de_cote : les lignes mises de côté (illisibles ou incohérentes, jamais devinées), telles qu'imprimées :
---        [{ rang, texte, raison, etat : a_voir | laissee | saisie }] ; lignes_non_lues en est le nombre (pour les documents
---        chargés avant l'écran, le nombre seul, sans le texte).
+--        [{ rang, texte, raison, montant (s'il se lit), etat : a_voir | laissee | saisie }] ; lignes_non_lues en est le
+--        nombre (pour un document chargé avec le nombre seul, sans les lignes : rien n'explique l'écart).
+--      - doute : quand les deux lectures de l'IA ne s'accordent pas sur la nature du document (une vente, autre chose qu'un
+--        achat…), le texte du doute ; les prix ne comptent pas d'office, quel que soit le verdict, jusqu'à « Garder quand
+--        même » ; le doute reste ensuite comme trace.
 --      - a_regarder, tenue par la base : compte faux, ou une ligne de côté encore « a_voir ». L'écran lit les documents à
 --        regarder par une lecture simple de la table (where a_regarder), index à l'appui.
 -- 2. public.prix_achat_lignes : les lignes d'un document (cascade : le document retiré emporte ses lignes), dans l'ordre
@@ -83,7 +88,15 @@
 -- 7. Les tâches de fond : le type « achats » (une tâche par fichier déposé, qui le lit) entre dans jobs_type_check. C'est
 --    la seule énumération des types en base ; la prise d'une tâche (une seule fois, update … where status = 'queued'), le
 --    filet du matin et le choix du traitement sont dans le code (src/jobs/run.ts, JobType). Rien d'autre ne change pour
---    les autres types.
+--    les autres types. Un même fichier n'est lu que par une tâche à la fois : index unique partiel sur l'empreinte
+--    (payload ->> 'md5') des tâches « achats » en file ou en cours ; un second dépôt au même instant est refusé par la
+--    base (23505, unique_violation), l'application le dit « déjà en lecture ». Une tâche finie (done, error) ne gêne pas
+--    une nouvelle lecture.
+--    Les verrous sur jobs, en dernier dans la migration pour être tenus le moins longtemps (jusqu'à la fin de la
+--    transaction) : ACCESS EXCLUSIVE (la contrainte remplacée, qui relit la table), puis SHARE (l'index). Quelques
+--    millisecondes pour quelques milliers de tâches ; une tâche qui écrit dans jobs à ce moment-là attend jusque-là. Si
+--    jobs est tenue par une autre transaction, la migration attend 5 s au plus (lock_timeout), puis renonce sans rien
+--    changer.
 --
 -- Les droits : lecture des deux tables pour l'équipe (authenticated, règle is_team_member(), comme price_items) et pour
 -- le serveur (service_role) ; aucune écriture directe, pour personne (ni l'équipe, ni la clé de service) : les deux
@@ -135,6 +148,8 @@ create table public.prix_achat_documents (
   lignes_de_cote jsonb not null default '[]'::jsonb
     constraint prix_achat_documents_lignes_de_cote check (jsonb_typeof(lignes_de_cote) = 'array'),
   a_regarder boolean generated always as (not compte or lignes_de_cote @> '[{"etat": "a_voir"}]'::jsonb) stored,
+  -- Le doute de la lecture (les deux lectures ne s'accordent pas sur la nature du document) : compte faux d'office.
+  doute text constraint prix_achat_documents_doute check (btrim(doute) <> '' and char_length(doute) <= 200),
   explication text constraint prix_achat_documents_explication check (char_length(explication) <= 2000),
   -- md5 (32) ou sha-256 (64) du fichier, en hexadécimal minuscule.
   empreinte_fichier text not null
@@ -183,9 +198,11 @@ comment on column public.prix_achat_documents.empreinte_fichier is
 comment on column public.prix_achat_documents.cle_contenu is
   'md5 du contenu lu : un autre fichier au même contenu (même numéro) n''est pas compté deux fois.';
 comment on column public.prix_achat_documents.compte is
-  'Les prix du document comptent : vrai si le total est juste, ou si des lignes ont été mises de côté ; sinon après « Garder quand même » (garde_par, garde_le).';
+  'Les prix du document comptent : vrai si le total est juste, ou si l''écart égale (à 0,05 près) la somme des montants des lignes mises de côté, chacune avec son montant ; jamais d''office s''il y a un doute ; sinon après « Garder quand même » (garde_par, garde_le).';
+comment on column public.prix_achat_documents.doute is
+  'Le doute de la lecture sur la nature du document (200 caractères au plus) : les prix ne comptent pas d''office ; gardé comme trace après « Garder quand même ».';
 comment on column public.prix_achat_documents.lignes_de_cote is
-  'Les lignes mises de côté, telles qu''imprimées : [{ rang, texte, raison, etat : a_voir | laissee | saisie }].';
+  'Les lignes mises de côté, telles qu''imprimées : [{ rang, texte, raison, montant (s''il se lit), etat : a_voir | laissee | saisie }].';
 comment on column public.prix_achat_documents.a_regarder is
   'Tenue par la base : les prix ne comptent pas encore, ou une ligne mise de côté attend une décision.';
 comment on column public.prix_achat_documents.chemin_fichier is
@@ -421,9 +438,10 @@ set search_path = ''
 set lock_timeout = '5s'
 as $$
 -- p_document : { fournisseur, type_document, numero_document, version, date_document (AAAA-MM-JJ), monnaie, total_ht_imprime,
---   explication, empreinte_fichier, nom_fichier, chemin_fichier, lignes_non_lues, lignes_de_cote, company_id } (ces clés
---   seulement ; fournisseur, type_document et empreinte_fichier obligatoires ; nom_fichier est accepté et ignoré, jamais
---   gardé ; lignes_de_cote : un tableau d'objets { texte, raison }, les lignes mises de côté telles qu'imprimées).
+--   explication, empreinte_fichier, nom_fichier, chemin_fichier, lignes_non_lues, lignes_de_cote, doute, company_id } (ces
+--   clés seulement ; fournisseur, type_document et empreinte_fichier obligatoires ; nom_fichier est accepté et ignoré,
+--   jamais gardé ; lignes_de_cote : un tableau d'objets { texte, raison, montant (facultatif) }, les lignes mises de côté
+--   telles qu'imprimées ; doute : texte facultatif, 200 caractères au plus).
 -- p_lignes : un tableau (vide permis : document non lu) de lignes (clés et règles : prix_achat_ligne_controler).
 -- Rend { id, action (cree, remplace, double), verdict, compte, somme_des_lignes, ecart, nombre_lignes, lignes_expliquees }.
 declare
@@ -442,6 +460,9 @@ declare
   v_non_lues integer;
   v_de_cote jsonb := '[]'::jsonb;
   v_compte boolean;
+  v_doute text;
+  v_montants numeric;
+  v_sans_montant integer;
   v_cle_fournisseur text;
   v_meme_numero public.prix_achat_documents;
   v_somme numeric;
@@ -464,7 +485,7 @@ begin
   select k into v_cle from jsonb_object_keys(p_document) k
   where k not in ('fournisseur', 'type_document', 'numero_document', 'version', 'date_document', 'monnaie',
                   'total_ht_imprime', 'explication', 'empreinte_fichier', 'nom_fichier', 'chemin_fichier',
-                  'lignes_non_lues', 'lignes_de_cote', 'company_id')
+                  'lignes_non_lues', 'lignes_de_cote', 'doute', 'company_id')
   limit 1;
   if v_cle is not null then
     raise exception 'Document : clé inconnue « % ».', v_cle using errcode = '22023';
@@ -472,7 +493,7 @@ begin
   for v_cle, v_max in
     select * from (values ('fournisseur', 200), ('type_document', 30), ('numero_document', 60), ('version', 20),
                           ('date_document', 10), ('monnaie', 3), ('explication', 2000), ('empreinte_fichier', 64),
-                          ('chemin_fichier', 80), ('company_id', 36)) t(k, m)
+                          ('chemin_fichier', 80), ('doute', 200), ('company_id', 36)) t(k, m)
   loop
     if coalesce(jsonb_typeof(p_document -> v_cle), 'null') not in ('null', 'string') then
       raise exception 'Document : « % » doit être un texte.', v_cle using errcode = '22023';
@@ -527,6 +548,7 @@ begin
       using errcode = '22023';
   end if;
   v_non_lues := v_non_lues_n::integer;
+  v_doute := nullif(btrim(p_document ->> 'doute'), '');
 
   -- Les lignes mises de côté (illisibles ou incohérentes, jamais devinées) : la base les numérote et les pose « a_voir ».
   if coalesce(jsonb_typeof(p_document -> 'lignes_de_cote'), 'null') not in ('null', 'array') then
@@ -540,9 +562,15 @@ begin
       if jsonb_typeof(e) <> 'object' then
         raise exception 'Ligne de côté % : illisible.', v_rang using errcode = '22023';
       end if;
-      select k into v_cle from jsonb_object_keys(e) k where k not in ('texte', 'raison') limit 1;
+      select k into v_cle from jsonb_object_keys(e) k where k not in ('texte', 'raison', 'montant') limit 1;
       if v_cle is not null then
-        raise exception 'Ligne de côté % : clé inconnue « % » (texte, raison).', v_rang, v_cle using errcode = '22023';
+        raise exception 'Ligne de côté % : clé inconnue « % » (texte, raison, montant).', v_rang, v_cle using errcode = '22023';
+      end if;
+      if coalesce(jsonb_typeof(e -> 'montant'), 'null') not in ('null', 'number') then
+        raise exception 'Ligne de côté % : le montant doit être un nombre.', v_rang using errcode = '22023';
+      end if;
+      if scale((e ->> 'montant')::numeric) > 2 or abs((e ->> 'montant')::numeric) >= 1e10 then
+        raise exception 'Ligne de côté % : montant % illisible (centimes au plus).', v_rang, e ->> 'montant' using errcode = '22023';
       end if;
       if coalesce(jsonb_typeof(e -> 'texte'), 'null') <> 'string' or btrim(e ->> 'texte') = '' or char_length(e ->> 'texte') > 1000 then
         raise exception 'Ligne de côté % : le texte (la ligne telle qu''imprimée, 1000 caractères au plus) est obligatoire.', v_rang
@@ -552,8 +580,12 @@ begin
         raise exception 'Ligne de côté % : la raison (200 caractères au plus) est obligatoire.', v_rang using errcode = '22023';
       end if;
     end loop;
+    -- Le montant n'est gardé que s'il a été lu (absent ou nul : pas de clé).
     select coalesce(jsonb_agg(jsonb_build_object('rang', t.o, 'texte', btrim(t.e ->> 'texte'), 'raison', btrim(t.e ->> 'raison'),
-                                                 'etat', 'a_voir') order by t.o), '[]'::jsonb)
+                                                 'etat', 'a_voir')
+                              || case when jsonb_typeof(t.e -> 'montant') = 'number'
+                                      then jsonb_build_object('montant', (t.e ->> 'montant')::numeric) else '{}'::jsonb end
+                              order by t.o), '[]'::jsonb)
     into v_de_cote
     from jsonb_array_elements(p_document -> 'lignes_de_cote') with ordinality t(e, o);
     if coalesce(jsonb_typeof(p_document -> 'lignes_non_lues'), 'null') <> 'null'
@@ -592,10 +624,17 @@ begin
   into v_somme, v_n
   from jsonb_array_elements(p_lignes) t(e);
   v_verdict := public.prix_achat_verdict(v_total, v_somme, v_n, coalesce(p_document ->> 'monnaie', 'CHF'));
-  -- Les prix comptent d'eux-mêmes si le total est juste, ou si des lignes ont été mises de côté (l'écart leur revient ;
-  -- chaque ligne lue a été vérifiée une à une). Un écart sans ligne de côté, ou un document non lu, attend « Garder
-  -- quand même » (prix_achat_garder).
-  v_compte := v_verdict = 'juste' or (v_verdict = 'écart' and v_non_lues > 0);
+  -- Les prix comptent d'eux-mêmes si le total est juste ; ou si l'écart est expliqué par les lignes mises de côté : il y
+  -- en a, chacune porte son montant, et l'écart (total imprimé − somme des lignes lues) égale leur somme à 0,05 près.
+  -- Sinon (écart que rien n'explique, ligne de côté sans montant, non lu), et toujours en cas de doute : « Garder quand
+  -- même » (prix_achat_garder).
+  select coalesce(sum((x.e ->> 'montant')::numeric), 0), count(*) filter (where x.e -> 'montant' is null)
+  into v_montants, v_sans_montant
+  from jsonb_array_elements(v_de_cote) x(e);
+  v_compte := v_doute is null and (
+    v_verdict = 'juste'
+    or (v_verdict = 'écart' and jsonb_array_length(v_de_cote) > 0 and v_sans_montant = 0
+        and abs((v_total - v_somme) - v_montants) <= 0.05));
   v_contenu := md5(jsonb_build_array(
     coalesce(public.cle_texte(p_document ->> 'fournisseur'), ''), v_type,
     nullif(btrim(p_document ->> 'numero_document'), ''), nullif(btrim(p_document ->> 'version'), ''), v_date,
@@ -647,8 +686,8 @@ begin
   end if;
 
   if v_meme_fichier.id is not null then
-    -- Une nouvelle lecture du même fichier repart de zéro : ses lignes, ses lignes de côté, son « compte » ; un « Garder
-    -- quand même » donné à l'ancienne lecture ne vaut pas pour la nouvelle.
+    -- Une nouvelle lecture du même fichier repart de zéro : ses lignes, ses lignes de côté, son doute, son « compte » ; un
+    -- « Garder quand même » donné à l'ancienne lecture ne vaut pas pour la nouvelle.
     v_id := v_meme_fichier.id;
     v_action := 'remplace';
     delete from public.prix_achat_lignes l where l.document_id = v_id;
@@ -666,6 +705,7 @@ begin
       lignes_de_cote = v_de_cote,
       verdict = v_verdict,
       compte = v_compte,
+      doute = v_doute,
       garde_par = null,
       garde_le = null,
       explication = nullif(btrim(p_document ->> 'explication'), ''),
@@ -678,11 +718,11 @@ begin
   else
     v_action := 'cree';
     insert into public.prix_achat_documents (fournisseur, type_document, numero_document, version, date_document, monnaie,
-      total_ht_imprime, somme_des_lignes, nombre_lignes, lignes_non_lues, lignes_de_cote, verdict, compte, explication,
+      total_ht_imprime, somme_des_lignes, nombre_lignes, lignes_non_lues, lignes_de_cote, verdict, compte, doute, explication,
       empreinte_fichier, cle_contenu, chemin_fichier, company_id, depose_par)
     values (btrim(p_document ->> 'fournisseur'), v_type, nullif(btrim(p_document ->> 'numero_document'), ''),
       nullif(btrim(p_document ->> 'version'), ''), v_date, coalesce(p_document ->> 'monnaie', 'CHF'), v_total, v_somme, v_n,
-      v_non_lues, v_de_cote, v_verdict, v_compte, nullif(btrim(p_document ->> 'explication'), ''), v_empreinte, v_contenu,
+      v_non_lues, v_de_cote, v_verdict, v_compte, v_doute, nullif(btrim(p_document ->> 'explication'), ''), v_empreinte, v_contenu,
       v_chemin, v_company, (select auth.uid()))
     returning id into v_id;
   end if;
@@ -701,9 +741,9 @@ revoke all on function public.prix_achat_enregistrer(jsonb, jsonb) from public, 
 grant execute on function public.prix_achat_enregistrer(jsonb, jsonb) to authenticated, service_role;
 
 comment on function public.prix_achat_enregistrer(jsonb, jsonb) is
-  'Prix d''achat fournisseurs : la seule porte d''écriture d''un document. Contrôle le document et chaque ligne (prix_achat_ligne_controler), range les lignes mises de côté (« a_voir »), calcule la somme, le verdict et « compte » (juste, ou écart avec lignes de côté), écrit le tout en une transaction ; même fichier : remplacé (lecture neuve) ; autre fichier au même contenu, ou facture (avoir) du même fournisseur au même numéro : « double », rien d''écrit. L''équipe ou le serveur (20261128100000).';
+  'Prix d''achat fournisseurs : la seule porte d''écriture d''un document. Contrôle le document et chaque ligne (prix_achat_ligne_controler), range les lignes mises de côté (« a_voir »), calcule la somme, le verdict et « compte » (juste, ou écart égal aux montants des lignes de côté à 0,05 près ; jamais d''office en cas de doute), écrit le tout en une transaction ; même fichier : remplacé (lecture neuve) ; autre fichier au même contenu, ou facture (avoir) du même fournisseur au même numéro : « double », rien d''écrit. L''équipe ou le serveur (20261128100000).';
 
--- 3c. « Garder quand même » : les prix d'un document à écart (ou non lu) comptent.
+-- 3c. « Garder quand même » : les prix d'un document à écart, non lu ou douteux comptent (le doute reste comme trace).
 
 create function public.prix_achat_garder(p_document uuid)
 returns jsonb
@@ -1003,3 +1043,9 @@ create policy "Équipe : suppression des pièces d'achat" on storage.objects
 alter table public.jobs drop constraint jobs_type_check;
 alter table public.jobs
   add constraint jobs_type_check check (type in ('collect','dossier','draft','drafts','daily','followups','architects','digest','estimate','quote','contact','achats'));
+
+-- Un même fichier, une lecture à la fois.
+create unique index jobs_achats_un_fichier_unique on public.jobs ((payload ->> 'md5'))
+  where type = 'achats' and status in ('queued', 'running');
+comment on index public.jobs_achats_un_fichier_unique is
+  'Une seule tâche « achats » en file ou en cours par fichier (empreinte md5) : un second dépôt simultané reçoit 23505 (20261128100000).';
