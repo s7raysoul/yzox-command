@@ -112,13 +112,15 @@ export type LigneDuDocument = {
   saisie_main: boolean;
 };
 
+/** Ce qu'on lit d'une lecture de facture (à plat) : jamais la lecture brute de l'IA gardée dans son résultat. */
+export const COLONNES_TACHE =
+  "id, status, created_at, started_at, error, nom:payload->>nom, issue:result->>issue, documentId:result->>documentId, fournisseur:result->>fournisseur, type:result->>type, numero:result->>numero, monnaie:result->>monnaie, total:result->>total, lignes:result->>lignes, deCote:result->>deCote, compte:result->>compte, deposeLe:result->>deposeLe, pourquoi:result->>pourquoi";
+
 /** Les lectures de factures des dernières 24 heures, la plus récente d'abord (une lecture de table, 60 au plus). */
 export async function lireLecturesRecentes(supabase: Client, maintenant = Date.now()): Promise<TacheLue[] | null> {
   const { data, error } = await supabase
     .from("jobs")
-    .select(
-      "id, status, created_at, started_at, error, nom:payload->>nom, issue:result->>issue, documentId:result->>documentId, fournisseur:result->>fournisseur, type:result->>type, numero:result->>numero, monnaie:result->>monnaie, total:result->>total, lignes:result->>lignes, deposeLe:result->>deposeLe, pourquoi:result->>pourquoi",
-    )
+    .select(COLONNES_TACHE)
     .eq("type", "achats")
     .gte("created_at", new Date(maintenant - 24 * 3600_000).toISOString())
     .order("created_at", { ascending: false })
@@ -140,6 +142,8 @@ export function tacheDe(t: Record<string, string | null>): TacheLue {
         monnaie: t.monnaie ?? "CHF",
         total: t.total === null || t.total === undefined ? null : Number(t.total),
         lignes: Number(t.lignes ?? 0),
+        deCote: Number(t.deCote ?? 0),
+        compte: t.compte === "true",
         deposeLe: t.deposeLe,
         pourquoi: t.pourquoi ?? "",
       })
@@ -160,6 +164,8 @@ export async function lireLignesArticle(supabase: Client, cle: CleArticle): Prom
     .eq("cle_article", cle.a)
     .eq("document.cle_fournisseur", cle.f)
     .eq("document.monnaie", cle.m)
+    // Seulement les documents dont les prix comptent (comme la liste, prix_achat_articles).
+    .eq("document.compte", true)
     .eq("nature", "article")
     .gt("quantite", 0)
     .gt("prix_net_unitaire", 0)

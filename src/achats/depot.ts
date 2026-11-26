@@ -29,7 +29,29 @@ export const LECTURE_BLOQUEE_MS = 15 * 60_000;
 /** Une lecture « en file » depuis plus longtemps n'a pas été déclenchée : elle peut se relancer. */
 export const LECTURE_EN_ATTENTE_MS = 5 * 60_000;
 /** Une chaîne de lectures (une fonction de fond qui prend les suivantes) s'arrête de prendre passé ce temps. */
-export const CHAINE_MAX_MS = 10 * 60_000;
+export const CHAINE_MAX_MS = 8 * 60_000;
+/**
+ * Un appel à l'IA est coupé passé ce temps (une lecture d'ordinaire en prend moins d'une minute) : une lecture prise juste
+ * avant la fin de la chaîne (deux appels au plus) finit encore avant les 15 minutes de la fonction de fond.
+ */
+export const LECTURE_IA_MAX_MS = 3 * 60_000;
+/** Fichiers lus par jour, au plus, pour toute l'équipe : au-delà, rien n'est payé et l'écran le dit. */
+export const LECTURES_PAR_JOUR = 200;
+/** Minuit, aujourd'hui à Zurich, en heure universelle (le début du plafond du jour). */
+export function debutDuJourAZurich(maintenant = new Date()): string {
+  const parties = (d: Date) =>
+    Object.fromEntries(
+      new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Zurich", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hourCycle: "h23" })
+        .formatToParts(d)
+        .map((p) => [p.type, p.value]),
+    );
+  const p = parties(maintenant);
+  const jour = `${p.year}-${p.month}-${p.day}`;
+  // Le décalage de Zurich ce jour-là (+1 h ou +2 h), lu à midi (aucun changement d'heure ne tombe à midi).
+  const heure = Number(parties(new Date(`${jour}T12:00:00Z`)).hour);
+  return new Date(Date.parse(`${jour}T00:00:00Z`) - (heure - 12) * 3600_000).toISOString();
+}
+export const PLAFOND_DU_JOUR =`Plus de ${LECTURES_PAR_JOUR} factures lues aujourd'hui pour toute l'équipe : la suite pourra être déposée demain. Rien n'est payé au-delà.`;
 
 const MD5 = /^[0-9a-f]{32}$/;
 
@@ -114,19 +136,34 @@ export type IssueAchat =
   | ({ issue: "lue"; lignes: number } & DocumentRendu)
   /** Total différent : rien n'est entré tant que le patron n'a pas choisi. */
   | ({ issue: "ecart"; lignes: number; somme: number; ecart: number } & DocumentRendu)
-  /** Des lignes mises de côté : les autres sont entrées. */
-  | ({ issue: "de_cote"; lignes: number; deCote: number } & DocumentRendu)
+  /**
+   * Des lignes mises de côté : `compte` vrai, les autres sont entrées (les lignes de côté expliquent l'écart) ; faux, rien
+   * n'est entré tant que le patron n'a pas choisi.
+   */
+  | ({ issue: "de_cote"; lignes: number; deCote: number; compte: boolean } & DocumentRendu)
   /** Ni total ni ligne lisible : le document est gardé, à regarder. */
   | ({ issue: "non_lu" } & DocumentRendu)
+  /** Lu juste par une lecture, mais l'autre y voit autre chose qu'un achat : rien n'est entré, à regarder. */
+  | ({ issue: "doute"; pourquoi: string } & DocumentRendu)
   /** Déjà là (même fichier, même contenu, ou même numéro de facture) : rien n'est fait. */
-  | { issue: "deja"; documentId: string | null; deposeLe: string | null }
+  | { issue: "deja"; documentId: string | null; deposeLe: string | null; fournisseur?: string; type?: string; numero?: string | null }
   /** Pas un document d'achat (bon de livraison sans prix, facture de vente, note d'honoraires…) : rien n'est entré. */
   | { issue: "pas_facture"; pourquoi: string }
   /** Illisible : rien n'a pu être lu (photo floue, page vide). */
   | { issue: "illisible"; pourquoi: string };
 
-/** La lecture gardée dans la tâche dès qu'elle est payée : une tâche relancée la reprend, sans payer une seconde fois. */
-export type LectureGardee = { md5: string; brut: unknown; modele: string; cout_usd: number; lectures: number; secondeBrut?: unknown; secondeModele?: string };
+/** Une lecture payée de l'IA, telle qu'elle a répondu. */
+export type LecturePayee = { brut: unknown; modele: string; cout_usd: number };
+
+/**
+ * Les lectures gardées dans la tâche, chacune dès qu'elle est payée (la première avant d'appeler la seconde) : une tâche
+ * relancée, ou une fonction coupée entre les deux, les reprend sans payer une seconde fois. `seconde` null : la seconde
+ * lecture a échoué (la première reste).
+ */
+export type LectureGardee = { md5: string; premiere: LecturePayee; seconde?: LecturePayee | null };
+
+/** Ce que les lectures gardées donnent : la lecture retenue, le coût total, et le doute quand les deux ne s'accordent pas. */
+export type Retenue = { brut: unknown; modele: string; cout_usd: number; lectures: number; doute: string | null };
 
 export type ResultatAchat = IssueAchat & { nom: string; cout_usd?: number; modeles?: string[] };
 
@@ -143,9 +180,15 @@ export function documentRendu(e: Entree, documentId: string): DocumentRendu {
 }
 
 /** L'issue d'un document enregistré (action « cree » ou « remplace ») : selon le verdict de la base et les lignes de côté. */
-export function issueEnregistree(e: Entree, rendu: { id: string; verdict: string; ecart: number | null; somme: number }, deCote: readonly MiseDeCote[]): IssueAchat {
+export function issueEnregistree(
+  e: Entree,
+  rendu: { id: string; verdict: string; ecart: number | null; somme: number; compte?: boolean },
+  deCote: readonly MiseDeCote[],
+  doute: string | null = null,
+): IssueAchat {
   const doc = documentRendu(e, rendu.id);
-  if (deCote.length > 0) return { issue: "de_cote", lignes: e.lignes.length, deCote: deCote.length, ...doc };
+  if (doute && rendu.compte !== true) return { issue: "doute", pourquoi: doute, ...doc };
+  if (deCote.length > 0) return { issue: "de_cote", lignes: e.lignes.length, deCote: deCote.length, compte: rendu.compte === true, ...doc };
   if (rendu.verdict === "juste") return { issue: "lue", lignes: e.lignes.length, ...doc };
   if (rendu.verdict === "écart") return { issue: "ecart", lignes: e.lignes.length, somme: rendu.somme, ecart: rendu.ecart ?? 0, ...doc };
   return { issue: "non_lu", ...doc };
@@ -155,7 +198,7 @@ export function issueEnregistree(e: Entree, rendu: { id: string; verdict: string
 export function resultatLu(v: unknown): ResultatAchat | null {
   if (!v || typeof v !== "object") return null;
   const r = v as Record<string, unknown>;
-  if (typeof r.issue !== "string" || !["lue", "ecart", "de_cote", "non_lu", "deja", "pas_facture", "illisible"].includes(r.issue)) return null;
+  if (typeof r.issue !== "string" || !["lue", "ecart", "de_cote", "non_lu", "doute", "deja", "pas_facture", "illisible"].includes(r.issue)) return null;
   return { ...(r as unknown as ResultatAchat), nom: nomMontre(r.nom) };
 }
 

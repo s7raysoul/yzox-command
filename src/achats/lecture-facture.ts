@@ -413,7 +413,11 @@ export type LigneEntree = {
   explication?: string;
 };
 
-export type MiseDeCote = { texte: string; raison: string };
+/**
+ * Une ligne mise de côté, telle qu'imprimée, avec la raison ; `montant` : son montant imprimé, quand il se lit sans ambiguïté
+ * (la base s'en sert pour savoir si les lignes de côté expliquent l'écart du total).
+ */
+export type MiseDeCote = { texte: string; raison: string; montant?: number };
 
 export type IssueLigne =
   | { sorte: "lue"; ligne: LigneEntree; controle: "exact" | "écart expliqué" | "sans objet" }
@@ -460,7 +464,10 @@ const demiDerniere = (n: NombreLu): Dec => ({ v: B5, e: n.decimales + 1 });
  */
 export function verifierLigne(l: LigneImprimee): IssueLigne {
   const texte = texteDeLaLigne(l);
-  const deCote = (raison: string): IssueLigne => ({ sorte: "de côté", miseDeCote: { texte, raison } });
+  // Le montant imprimé d'une ligne mise de côté, seulement s'il se lit sans ambiguïté (un nombre, deux décimales au plus).
+  const montantLu = nombreImprime(l.montant);
+  const montantDeCote = montantLu && reduire(montantLu.d).e <= 2 ? enNombre(montantLu.d) : undefined;
+  const deCote = (raison: string): IssueLigne => ({ sorte: "de côté", miseDeCote: { texte, raison, ...(montantDeCote !== undefined ? { montant: montantDeCote } : {}) } });
   const champs = { quantite: l.quantite, prix_brut: l.prix_brut, rabais: l.rabais, majoration: l.majoration, prix_net: l.prix_net, prix_pour: l.prix_pour, montant: l.montant };
   const lus: Record<string, NombreLu | undefined> = {};
   for (const [cle, valeur] of Object.entries(champs)) {
@@ -625,18 +632,26 @@ export type Entree = {
 /** Le nom d'une entreprise sans accents, majuscules, ponctuation ni forme juridique (« Würth AG » : « wurth »). */
 export function nomSimple(nom: string): string {
   return nom
+    // Ce qui suit une virgule (« APS Concept Sàrl, Lausanne ») et ce qui est entre parenthèses ne nomme pas l'entreprise.
+    .split(",")[0]
+    .replace(/\([^)]*\)/g, " ")
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
+    // « A.P.S. » : « aps » ; « S.A. » : « sa » (forme juridique, retirée ensuite).
+    .replace(/\./g, "")
     .replace(/[^a-z0-9]+/g, " ")
-    .replace(/\b(sa|ag|sarl|gmbh|snc|ltd|limited|company|s a|sa r l)\b/g, " ")
+    // « & » et « et » ne distinguent pas deux entreprises (« Plâtrerie & Peinture », « Charpente-Couverture »).
+    .replace(/\b(et|and|und)\b/g, " ")
+    .replace(/\b(sa|ag|sarl|sagl|gmbh|snc|ltd|limited|company|inc|cie)\b/g, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
 
 /**
- * Deux noms pour la même entreprise : égaux une fois simplifiés. Pas plus large : « Uniform » ne doit pas reconnaître un
- * fournisseur « Uniform Bau AG ».
+ * Deux noms pour la même entreprise : les mêmes mots une fois simplifiés (sans accents, majuscules, ponctuation, « & » ni
+ * « et », forme juridique, ni ce qui suit une virgule ou est entre parenthèses). Pas plus large : tous les mots comptent, si
+ * bien que « Uniform » ne reconnaît pas un fournisseur « Uniform Bau AG ».
  */
 export function memeEntreprise(a: string, b: string): boolean {
   const x = nomSimple(a);
@@ -721,6 +736,9 @@ export function fabriquerEntree(
       lignes.forEach((l, i) => {
         // Une ligne à 0 (des frais offerts) garde sa quantité : il n'y a rien à rendre.
         if (l.montant !== 0) lignes[i] = { ...l, quantite: -l.quantite, montant: -l.montant };
+      });
+      misesDeCote.forEach((m, i) => {
+        if (m.montant) misesDeCote[i] = { ...m, montant: -m.montant };
       });
     }
     if (total && signe(total) > 0) total = oppose(total);

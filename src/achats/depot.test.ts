@@ -16,13 +16,16 @@ import {
   repartirLesLectures,
   resultatLu,
   type TacheLue,
+  LECTURES_PAR_JOUR,
+  PLAFOND_DU_JOUR,
+  debutDuJourAZurich,
 } from "./depot";
 import { doublureAchatsDemandee } from "./doublure";
 import { aRedessiner, dimensionsReduites, formatDuFichier } from "./fichier-navigateur";
 import { fabriquerEntree, lireReponseIA, type LectureIA } from "./lecture-facture";
 import type { LectureBrute } from "./lecture-facture-ia";
 import { md5 } from "./md5";
-import { MODELE_RELECTURE, runAchat } from "./tache";
+import { MODELE_RELECTURE, chaineOuverte, enchainer, retenir, runAchat, sansDonneesPersonnelles } from "./tache";
 
 // Déposer des factures : la partie pure du dépôt, et la tâche de lecture avec une fausse IA et une fausse base (aucun appel
 // réel : l'essai payant est clos).
@@ -163,7 +166,7 @@ test("les lectures réparties : en lecture tant qu'une se lit, échecs à relanc
 
 type Appels = { ia: string[]; rpc: { fn: string; args: Record<string, unknown> }[]; retires: string[]; jobs: unknown[] };
 
-function monde(options: { deja?: boolean; rpc?: { data?: unknown; error?: { code: string; message: string } }; bruts?: unknown[] } = {}) {
+function monde(options: { deja?: boolean; rpc?: { data?: unknown; error?: { code: string; message: string } }; bruts?: unknown[]; panneSeconde?: boolean } = {}) {
   const octets = new TextEncoder().encode("une facture d'essai");
   const empreinte = createHash("md5").update(octets).digest("hex");
   const appels: Appels = { ia: [], rpc: [], retires: [], jobs: [] };
@@ -205,8 +208,10 @@ function monde(options: { deja?: boolean; rpc?: { data?: unknown; error?: { code
       return options.rpc ?? { data: { id: "doc-1", action: "cree", verdict: "juste", ecart: 0, somme_des_lignes: 100, nombre_lignes: 1 }, error: null };
     },
   };
-  const lire = async ({ modele = "" }: { modele?: string }): Promise<LectureBrute> => {
+  const lire = async ({ modele = "" }: { modele?: string }, o?: { signal?: AbortSignal }): Promise<LectureBrute> => {
     appels.ia.push(modele);
+    if (!o?.signal) throw new Error("appel à l'IA sans limite de temps");
+    if (options.panneSeconde && appels.ia.length === 2) throw new Error("coupure");
     return { brut: bruts.shift() ?? null, model: modele, stopReason: "end_turn", usage: { input: 10_000, output: 2_000, cacheEcrit: 0, cacheLu: 0 }, dureeMs: 1 };
   };
   const payload = { md5: empreinte, ext: "pdf", nom: "Facture chantier Dupont.pdf" };
@@ -295,4 +300,95 @@ test("tâche : relancée, elle reprend la lecture déjà payée (aucun appel à 
   const refus = monde({ rpc: { error: { code: "23505", message: "porte le numéro d'une autre facture" } } });
   await assert.rejects(refus.lancer(), /numéro d'une autre facture du même fournisseur/);
   assert.deepEqual(refus.appels.retires, [], "le fichier reste : la lecture se relance");
+});
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// Corrections après la relecture adverse (26.11.2026).
+
+test("chaîne : prend les lectures une à une ; course perdue → la suivante ; en fin de temps, déclenche une nouvelle fonction", async () => {
+  // Quarante factures en file : la chaîne en lit tant que son temps le permet, puis passe la main (jamais « En attente »).
+  const file = Array.from({ length: 40 }, (_, i) => `t${i + 1}`);
+  const lues: string[] = [];
+  const declenchees: string[] = [];
+  let horloge = 0;
+  const r = await enchainer({
+    prochaine: async () => file[0] ?? null,
+    executer: async (id) => {
+      file.shift();
+      // t3 est prise par une autre fonction (course perdue) : rien n'est lu ici, la chaîne passe à la suivante.
+      if (id === "t3") return false;
+      lues.push(id);
+      horloge += 60_000;
+      return true;
+    },
+    declencher: async (id) => declenchees.push(id),
+    ouverte: () => chaineOuverte(0, horloge),
+  });
+  assert.deepEqual(lues, ["t1", "t2", "t4", "t5", "t6", "t7", "t8", "t9"], "huit minutes de lectures");
+  assert.equal(r.declenchee, "t10", "la suivante part dans une nouvelle fonction de fond");
+  assert.deepEqual(declenchees, ["t10"]);
+  // File vide : rien n'est déclenché.
+  assert.deepEqual(await enchainer({ prochaine: async () => null, executer: async () => true, declencher: async () => assert.fail(), ouverte: () => true }), { lues: 0, declenchee: null });
+  // Des courses perdues de suite : la chaîne laisse la file aux autres fonctions, qui lisent (elle ne tourne pas sans fin).
+  let tours = 0;
+  const perdue = await enchainer({ prochaine: async () => "x", executer: async () => (tours++, false), declencher: async () => assert.fail(), ouverte: () => true, coursesMax: 3 });
+  assert.equal(tours, 3);
+  assert.equal(perdue.lues, 0);
+});
+
+test("deux lectures en désaccord : l'une y voit une vente, l'autre lit juste → le document entre avec un doute, rien ne compte d'office", async () => {
+  const c = { md5: "c".repeat(32), ext: "pdf" as const, nom: "x.pdf" };
+  const vente = { ...brut({ type: "autre", lignes: [] }), document: { ...brut().document, type_document: "autre", pourquoi_autre: "facture émise par l'acheteur à son client" } };
+  const r = retenir({ md5: c.md5, premiere: { brut: vente, modele: "haiku", cout_usd: 0.002 }, seconde: { brut: brut(), modele: "sonnet", cout_usd: 0.03 } }, c, []);
+  assert.equal(r.modele, "sonnet");
+  assert.match(r.doute ?? "", /Une des deux lectures y voit autre chose qu'un achat : facture émise par l'acheteur à son client\./);
+  assert.equal(r.cout_usd, 0.032);
+  assert.equal(retenir({ md5: c.md5, premiere: { brut: brut(), modele: "haiku", cout_usd: 0.002 } }, c, []).doute, null);
+  // Dans la tâche : le doute part à la base avec le document.
+  const m = monde({ bruts: [vente, brut()], rpc: { data: { id: "doc-3", action: "cree", verdict: "juste", compte: false, ecart: 0, somme_des_lignes: 100 } } });
+  const fini = await m.lancer();
+  assert.equal(fini.issue, "doute");
+  assert.match(String((m.appels.rpc[0].args.p_document as Record<string, unknown>).doute), /autre chose qu'un achat/);
+});
+
+test("coût : la lecture de Haiku est gardée avant d'appeler Sonnet ; une seconde lecture en panne laisse la première ; chaque appel a sa limite de temps", async () => {
+  const m = monde({ bruts: [brut({ total: "120.00" }), brut()] });
+  await m.lancer();
+  const gardes = m.appels.jobs as { result: { lecture: { premiere?: unknown; seconde?: unknown } } }[];
+  assert.equal(gardes.length, 2);
+  assert.ok(gardes[0].result.lecture.premiere && gardes[0].result.lecture.seconde === undefined, "Haiku gardé seul d'abord");
+  assert.ok(gardes[1].result.lecture.seconde, "puis Sonnet");
+  // Fonction coupée après Haiku : la relance reprend Haiku et ne paie que Sonnet.
+  const reprise = monde({ bruts: [brut()] });
+  const r = await reprise.lancer({ lecture: gardes[0].result.lecture });
+  assert.deepEqual(reprise.appels.ia, [MODELE_RELECTURE]);
+  assert.equal(r.issue, "lue");
+  const panne = monde({ bruts: [brut({ total: "120.00" })], panneSeconde: true, rpc: { data: { id: "d", action: "cree", verdict: "écart", compte: false, ecart: 20, somme_des_lignes: 100 } } });
+  assert.equal((await panne.lancer()).issue, "ecart");
+});
+
+test("lignes mises de côté : leur montant imprimé part à la base quand il se lit sans ambiguïté, jamais deviné", async () => {
+  const deCote = brut({ total: "52.77", lignes: [{ quantite: "10", prix_net: "10.00", montant: "100.00" }, { quantite: "1", prix_net: "-47.15", montant: "-47.23" }] });
+  const m = monde({ bruts: [deCote, deCote], rpc: { data: { id: "doc-4", action: "cree", verdict: "écart", compte: true, ecart: 0, somme_des_lignes: 100 } } });
+  const r = await m.lancer();
+  assert.equal(r.issue, "de_cote");
+  assert.equal((r as { compte: boolean }).compte, true);
+  const envoyees = (m.appels.rpc[0].args.p_document as { lignes_de_cote: { montant?: number }[] }).lignes_de_cote;
+  assert.equal(envoyees[0].montant, -47.23);
+  const illisible = monde({ bruts: [brut({ illisibles: [{ texte: "2 | Clou ?? | 9.10", raison: "taché" }] })], rpc: { data: { id: "d", action: "cree", verdict: "écart", compte: false } } });
+  await illisible.lancer();
+  assert.equal("montant" in (illisible.appels.rpc[0].args.p_document as { lignes_de_cote: object[] }).lignes_de_cote[0], false, "une ligne illisible n'a pas de montant");
+});
+
+test("après un jour : le nom d'origine, la lecture brute de l'IA et la raison sont effacés de la tâche", () => {
+  const propre = sansDonneesPersonnelles({ md5: "a", ext: "pdf", nom: "Chantier Dupont.pdf" }, { issue: "pas_facture", nom: "Chantier Dupont.pdf", pourquoi: "facture de M. Dupont", lecture: { premiere: {} } });
+  assert.deepEqual(propre.payload, { md5: "a", ext: "pdf" });
+  assert.deepEqual(propre.result, { issue: "pas_facture" });
+});
+
+test("plafond du jour : minuit à Zurich, en hiver comme en été", () => {
+  assert.equal(debutDuJourAZurich(new Date("2026-11-26T10:00:00Z")), "2026-11-25T23:00:00.000Z");
+  assert.equal(debutDuJourAZurich(new Date("2026-07-01T10:00:00Z")), "2026-06-30T22:00:00.000Z");
+  assert.equal(debutDuJourAZurich(new Date("2026-11-26T23:30:00Z")), "2026-11-26T23:00:00.000Z");
+  assert.match(PLAFOND_DU_JOUR, new RegExp(`${LECTURES_PAR_JOUR} factures`));
 });

@@ -216,6 +216,13 @@ test("un document émis par une entreprise du groupe n'est jamais un achat, mêm
   assert.equal(voisin.document.type_document, "facture");
   assert.equal(nomSimple("Würth AG"), "wurth");
   assert.equal(memeEntreprise("Bâti Exemple, Sàrl", "Bati exemple Sarl"), true);
+  // Relecture adverse : « & » pour « et », points, tirets, forme juridique, ce qui suit une virgule.
+  assert.equal(memeEntreprise("FS Plâtrerie & Peinture Sàrl", "FS Plâtrerie et Peinture"), true);
+  assert.equal(memeEntreprise("APS Concept Sàrl, Lausanne", "APS Concept Sàrl"), true);
+  assert.equal(memeEntreprise("A.P.S. Concept Sàrl", "APS Concept Sàrl"), true);
+  assert.equal(memeEntreprise("MS Charpente-Couverture SA", "MS Charpente et Couverture"), true);
+  assert.equal(memeEntreprise("Uniform Bau AG", "Uniform"), false);
+  assert.equal(memeEntreprise("FS Carrelage", "FS Plâtrerie et Peinture"), false);
 });
 
 test("réponse de l'IA : forme contrôlée, type inconnu refusé", () => {

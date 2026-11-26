@@ -29,7 +29,7 @@ import { runQuote } from "@/quotes/run";
 import { runConsigne, type ChargeConsigne } from "@/quotes/consigne-tache";
 import type { demanderALIA } from "@/quotes/consigne-ia";
 import { pourLeJournal } from "@/lib/journal";
-import { chaineOuverte, effacerNomsDesFichiers, nettoyerLeSeau, prochaineEnFile, reprendreLesLectures, runAchat, type DependancesAchat } from "@/achats/tache";
+import { chaineOuverte, effacerNomsDesFichiers, enchainer, nettoyerLeSeau, prochaineEnFile, reprendreLesLectures, runAchat, type DependancesAchat } from "@/achats/tache";
 
 /**
  * « achats » : la lecture d'une facture déposée (src/achats/tache.ts), une par fichier ; jobs_type_check l'accepte depuis la
@@ -389,6 +389,10 @@ export type DependancesDeLaTache = {
      * son temps le permet, CHAINE_MAX_MS) ; absent, la chaîne commence avec cette tâche.
      */
     debutDeLaChaine?: number;
+    /** « achats » : la lecture est prise par une chaîne, qui continue elle-même (aucune chaîne de plus). */
+    dansLaChaine?: boolean;
+    /** « achats » : le déclenchement d'une nouvelle fonction de fond en fin de chaîne (les tests le remplacent). */
+    declencher?: (id: string) => Promise<unknown>;
 };
 
 /** Ce que dit une tâche qui n'a pas pu démarrer (la prise a échoué) : elle n'a rien fait, elle se relance. */
@@ -701,13 +705,19 @@ async function executerLaTache(jobId: string, deps: DependancesDeLaTache) {
   // Une lecture de facture finie (ou en échec) : la fonction prend la suivante en file, tant que son temps le permet. Trois
   // ou quatre lectures à la fois au plus pour tout le groupe : le dépôt n'en déclenche que ce nombre, les autres attendent
   // ici qu'une place se libère. Deux chaînes qui visent la même tâche : la prise n'en laisse partir qu'une.
+  // Une course perdue passe à la suivante ; à la fin de son temps, la chaîne déclenche une nouvelle fonction de fond pour la
+  // suivante (enchainer, src/achats/tache.ts) : un gros dépôt est lu jusqu'au bout. Une lecture prise par la chaîne ne
+  // relance pas sa propre chaîne (dansLaChaine) : c'est la boucle d'ici qui continue.
   if (job.type === "achats") {
+    if (deps.dansLaChaine) return true;
     const debutDeLaChaine = deps.debutDeLaChaine ?? debut;
-    if (chaineOuverte(debutDeLaChaine, (deps.maintenant ?? Date.now)())) {
-      const suivante = await prochaineEnFile(supabase);
-      if (suivante) await executerLaTache(suivante, { ...deps, debutDeLaChaine });
-    }
-    return;
+    await enchainer({
+      prochaine: () => prochaineEnFile(supabase),
+      executer: async (id) => Boolean(await executerLaTache(id, { ...deps, debutDeLaChaine, dansLaChaine: true })),
+      declencher: (id) => (deps.declencher ?? ((x: string) => declencherLaTache(x, supabase)))(id),
+      ouverte: () => chaineOuverte(debutDeLaChaine, (deps.maintenant ?? Date.now)()),
+    });
+    return true;
   }
 
   // Après l'enregistrement du statut, pour que la dernière collecte du lot se sache la dernière. Une alerte qui échoue

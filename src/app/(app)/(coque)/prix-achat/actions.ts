@@ -1,9 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { SEAU_ACHATS, DEPOT_MAX_FICHIERS, LECTURE_BLOQUEE_MS, LECTURE_EN_ATTENTE_MS, chargeLue, type ChargeAchat, type TacheLue } from "@/achats/depot";
+import { SEAU_ACHATS, DEPOT_MAX_FICHIERS, LECTURE_BLOQUEE_MS, LECTURE_EN_ATTENTE_MS, LECTURES_PAR_JOUR, PLAFOND_DU_JOUR, chargeLue, cheminDuFichier, debutDuJourAZurich, type ChargeAchat, type TacheLue } from "@/achats/depot";
 import { doublureAchatsDemandee } from "@/achats/doublure";
-import { tacheDe } from "@/achats/lecture";
+import { COLONNES_TACHE, tacheDe } from "@/achats/lecture";
 import { verifierLigne, type LigneImprimee } from "@/achats/lecture-facture";
 import { placesLibres } from "@/achats/tache";
 import { requireUser } from "@/lib/auth";
@@ -85,17 +85,29 @@ export async function lancerLesLectures(fichiers: { md5: string; ext: string; no
   const dejaEnLecture = new Set(((enCours ?? []) as unknown as { md5: string }[]).map((t) => t.md5));
   const aLire = charges.filter((c, i) => !dejaEnLecture.has(c.md5) && charges.findIndex((x) => x.md5 === c.md5) === i);
   if (aLire.length === 0) return { taches: [] };
-  const { data, error } = await admin
-    .from("jobs")
-    .insert(aLire.map((c) => ({ type: "achats", payload: { md5: c.md5, ext: c.ext, nom: c.nom } as unknown as NonNullable<Json>, created_by: moi.userId })))
-    .select("id, status, created_at, started_at, error, payload");
-  if (error || !data) return { error: "Les lectures n'ont pas pu être créées : les fichiers sont déposés, réessayez." };
+  // Le plafond du jour (LECTURES_PAR_JOUR fichiers pour toute l'équipe, depuis minuit à Zurich) : au-delà, rien n'est créé ni payé.
+  const { count: duJour, error: e } = await admin.from("jobs").select("id", { count: "exact", head: true }).eq("type", "achats").gte("created_at", debutDuJourAZurich());
+  if (e || duJour === null) return { error: "Le nombre de lectures du jour n'a pas pu être lu : rien n'est lancé, réessayez." };
+  const reste = Math.max(0, LECTURES_PAR_JOUR - duJour);
+  if (reste === 0) return { error: PLAFOND_DU_JOUR };
+  // Une à une : un fichier déjà en lecture (index unique de la base, 23505, deux onglets à la fois) n'empêche pas les autres.
+  const creees: TacheLue[] = [];
+  for (const c of aLire.slice(0, reste)) {
+    const { data, error } = await admin
+      .from("jobs")
+      .insert({ type: "achats", payload: { md5: c.md5, ext: c.ext, nom: c.nom } as unknown as NonNullable<Json>, created_by: moi.userId })
+      .select("id, status, created_at, started_at, error")
+      .single();
+    if (error?.code === "23505") continue;
+    if (error || !data) return { error: "Les lectures n'ont pas pu être créées : les fichiers sont déposés, réessayez." };
+    creees.push(tacheDe({ ...data, nom: c.nom } as unknown as Record<string, string | null>));
+  }
   const places = await placesLibres(admin);
-  for (const t of data.slice(0, places)) {
-    await declencherLaTache(t.id, admin).catch((e) => console.error("Dépôt des factures : déclenchement impossible", (e as Error).message));
+  for (const t of creees.slice(0, places)) {
+    await declencherLaTache(t.id, admin).catch((err) => console.error("Dépôt des factures : déclenchement impossible", (err as Error).message));
   }
   revalidatePath("/prix-achat");
-  return { taches: data.map((t) => tacheDe({ ...t, nom: (t.payload as { nom?: string } | null)?.nom ?? null } as unknown as Record<string, string | null>)) };
+  return { taches: creees, ...(aLire.length > reste ? { plafond: PLAFOND_DU_JOUR } : {}) };
 }
 
 /** Où en sont ces lectures : une lecture de table légère (le suivi de l'écran, une question toutes les cinq secondes). */
@@ -105,7 +117,7 @@ export async function etatDesLectures(ids: string[]): Promise<TacheLue[] | null>
   if (valides.length === 0) return [];
   const { data, error } = await supabase
     .from("jobs")
-    .select("id, status, created_at, started_at, error, nom:payload->>nom, issue:result->>issue")
+    .select(COLONNES_TACHE)
     .eq("type", "achats")
     .in("id", valides);
   if (error) return null;
@@ -136,9 +148,40 @@ export async function relancerLaLecture(jobId: string): Promise<{ ok: true } | E
     .eq("id", jobId)
     .eq("status", t.status)
     .select("id");
+  // Une autre lecture du même fichier est déjà en file ou en cours (index unique de la base) : rien de plus.
+  if (error?.code === "23505") return { error: "Ce fichier se lit déjà : attendez la fin de sa lecture." };
   if (error || !data?.length) return { error: "La lecture n'a pas pu être relancée : réessayez." };
   if ((await placesLibres(admin)) > 0) await declencherLaTache(jobId, admin).catch(() => undefined);
   revalidatePath("/prix-achat");
+  revalidatePath("/prix-achat/factures");
+  return { ok: true };
+}
+
+/**
+ * « Laisser tomber ce fichier » : une lecture en échec (ou interrompue, ou restée en file) part de l'écran, et son fichier
+ * quitte le seau, sauf si un document s'en sert. Rien n'est lu ni payé.
+ */
+export async function laisserTomberLaLecture(jobId: string): Promise<{ ok: true } | Erreur> {
+  const moi = await equipe();
+  if ("error" in moi) return moi;
+  if (!UUID_RE.test(String(jobId))) return { error: "Lecture introuvable." };
+  const admin = createAdminClient();
+  const { data: t } = await admin.from("jobs").select("id, status, created_at, started_at, payload").eq("id", jobId).eq("type", "achats").maybeSingle();
+  const c = t ? chargeLue(t.payload) : null;
+  if (!t || !c) return { error: "Lecture introuvable." };
+  const maintenant = Date.now();
+  const enCours =
+    (t.status === "running" && maintenant - Date.parse(t.started_at ?? t.created_at) <= LECTURE_BLOQUEE_MS) ||
+    (t.status === "queued" && maintenant - Date.parse(t.created_at) <= LECTURE_EN_ATTENTE_MS) ||
+    t.status === "done";
+  if (enCours) return { error: "Cette lecture n'est pas en échec : rien à laisser tomber." };
+  const { data, error } = await admin.from("jobs").delete().eq("id", jobId).eq("status", t.status).select("id");
+  if (error || !data?.length) return { error: "La lecture n'a pas pu être retirée : réessayez." };
+  const chemin = cheminDuFichier(c);
+  const { data: doc } = await admin.from("prix_achat_documents").select("id").eq("chemin_fichier", chemin).maybeSingle();
+  if (!doc) await supprimerDuStockage(admin.storage.from(SEAU_ACHATS), [chemin], "lecture laissée tomber");
+  revalidatePath("/prix-achat");
+  revalidatePath("/prix-achat/factures");
   return { ok: true };
 }
 
