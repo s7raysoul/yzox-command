@@ -75,7 +75,8 @@ type Payload = {
   /**
    * Tâche lancée par une fonction planifiée du matin (netlify/functions) et non par un bouton : « daily » et « architects »
    * obéissent alors à l'interrupteur de la collecte du matin (Réglages) ; « followups » rattrape les alertes du matin. Une
-   * « collect » lancée par le lot du matin la porte aussi : son tri ne cède jamais à une collecte à la demande.
+   * « collect » lancée par le lot du matin la porte aussi : sur l'ancien chemin du tri (sans réservation des avis), son tri ne
+   * cède jamais à une collecte à la demande.
    */
   matin?: boolean;
 };
@@ -286,8 +287,10 @@ export const TRI_PAR_UNE_AUTRE_COLLECTE = "Le tri de ces avis est fait par une a
 
 /**
  * Une autre collecte vivante (en file ou en cours, commencée, sinon créée, il y a moins de COLLECTE_VIVANTE_MS) s'occupe-t-elle
- * déjà du tri de ces sources ? Sans réservation des avis (projects_to_analyze), deux collectes de la même source en même temps
- * (« Lancer la collecte » pendant celle du matin, deux appuis) trieraient et paieraient deux fois les mêmes avis.
+ * déjà du tri de ces sources ? Sert seulement à l'ancien chemin du tri (la base ne connaît pas encore la réservation des avis,
+ * analyse_reserver : analyzePending la demande alors avant de trier). Sans réservation (projects_to_analyze), deux collectes de
+ * la même source en même temps (« Lancer la collecte » pendant celle du matin, deux appuis) trieraient et paieraient deux fois
+ * les mêmes avis.
  *   - Une collecte du matin ne cède jamais : le matin est toujours trié.
  *   - Une collecte à la demande cède à une collecte du matin de la même source, ou à une collecte à la demande plus ancienne
  *     (même instant : le plus petit identifiant).
@@ -308,6 +311,47 @@ export async function uneAutreCollecteTrie(
     const memeSource = !moi.sources || !p.sources || p.sources.some((s) => moi.sources!.includes(s));
     if (!memeSource) return false;
     return p.matin === true || j.created_at < moi.created_at || (j.created_at === moi.created_at && j.id < moi.id);
+  });
+}
+
+/**
+ * Combien de temps une tâche « architects » en cours (la recherche des e-mails des bureaux) en tient une autre, depuis son
+ * début : sa durée la plus longue (11 minutes de recherche, runArchitectsJob) plus une marge, soit la coupure de l'hébergeur ;
+ * une tâche restée « en cours » (fonction arrêtée) ne bloque jamais plus longtemps.
+ */
+export const ARCHITECTES_EN_COURS_MS = 15 * 60_000;
+
+/** Une recherche des architectes sautée (une autre tourne déjà) : ce que dit son résultat ; rien n'a été cherché. */
+export const ARCHITECTES_DEJA_EN_COURS = "Une recherche des architectes est déjà en cours : rien de plus n'a été cherché.";
+
+/**
+ * Une autre recherche des architectes (tâche « architects » sans architectId) en cours, commencée il y a moins de
+ * ARCHITECTES_EN_COURS_MS et avant celle-ci (même début : le plus petit identifiant continue) : celle-ci s'arrête sans rien
+ * chercher. Deux recherches en même temps (la tâche du matin et un appui sur « Chercher les e-mails maintenant ») chercheraient
+ * les mêmes bureaux et paieraient deux fois les mêmes recherches.
+ *   - Lue après la prise de la tâche (moi.started_at : son début écrit par la prise) : deux tâches prises au même moment se
+ *     voient l'une l'autre, et exactement une continue ; celle qui lit avant que l'autre soit prise continue, et l'autre, en
+ *     lisant, la voit en cours et cède.
+ *   - Une tâche encore en file n'arrête personne (un déclenchement raté ne retient rien) : quand elle démarre, c'est elle qui
+ *     voit l'autre en cours et cède.
+ *   - Départagées par leur début, pas leur création : une tâche créée avant mais partie après cède à celle qui tourne déjà.
+ *   - La recherche d'un seul bureau (bouton « Chercher l'e-mail », architectId) ne compte pas. Une lecture manquée : non (la
+ *     recherche part).
+ */
+export async function uneAutreRechercheDesArchitectes(
+  supabase: ReturnType<typeof createAdminClient>,
+  moi: { id: string; started_at: string },
+  maintenant = Date.now(),
+): Promise<boolean> {
+  const { data, error } = await supabase.from("jobs").select("id, status, created_at, started_at, payload").eq("type", "architects").eq("status", "running").neq("id", moi.id);
+  if (error) return false;
+  const monDebut = Date.parse(moi.started_at);
+  return (data ?? []).some((j) => {
+    if (((j.payload ?? {}) as Payload).architectId) return false;
+    // Les dates de la base et celle de la prise ne s'écrivent pas pareil (« +00:00 », « Z ») : comparées en millisecondes.
+    const debut = Date.parse(j.started_at ?? j.created_at);
+    if (!(debut >= maintenant - ARCHITECTES_EN_COURS_MS)) return false;
+    return debut < monDebut || (debut === monDebut && j.id < moi.id);
   });
 }
 
@@ -359,8 +403,10 @@ async function prendreLaTache(supabase: ReturnType<typeof createAdminClient>, jo
  * se prennent chacune à leur tour ; mieux vaut un matin collecté qu'un lot resté en file sans que personne le sache. Et la
  * collecte d'un lot (« collect » avec `daily`) : c'est elle qui lit sa source, puis lance l'alerte et le contrôle des notes
  * du lot quand elle finit la dernière ; arrêtée là, sa source ne serait pas lue ce jour-là et, pour une collecte lancée à la
- * main, personne ne rattraperait l'alerte. Si une autre exécution l'avait prise malgré tout, son tri céderait déjà à l'autre
- * (une source dont une collecte vivante s'occupe n'est pas triée deux fois) et l'alerte ne part qu'une fois (`alerted_at`).
+ * main, personne ne rattraperait l'alerte. Si une autre exécution l'avait prise malgré tout, les deux trient sous le même
+ * identifiant de tâche : la réservation ne rend jamais à une tâche un avis qu'elle tient, et chacune ne rend que ce qu'elle
+ * tient encore (un avis qu'elle a rendu en route, l'autre peut le tenir : elle ne le rend pas une seconde fois à la fin) ; sur
+ * l'ancien chemin, son tri céderait à l'autre ; l'alerte ne part qu'une fois (`alerted_at`).
  * Toutes les autres tâches paient l'IA ou envoient un e-mail (récapitulatif) : dans le doute, elles ne font rien.
  */
 export function partMalgreLeDoute(type: string, payload?: unknown): boolean {
@@ -429,12 +475,25 @@ async function executerLaTache(jobId: string, deps: DependancesDeLaTache) {
         // l'hébergeur, avec un résultat qui dit ce qui reste à faire (partielle), repris au passage suivant.
         const heures = heuresDeLaCollecte(debut);
         const summaries = await (deps.collecter ?? runCollectors)(payload.sources ?? ACTIVE_SOURCES, { fin: heures.lectures });
-        // Une autre collecte de la même source déjà en route (celle du matin, ou un appui plus ancien) trie ces avis : celle-ci
-        // ne les trie pas une seconde fois (ils restent pour l'autre, sinon pour la collecte suivante) et le dit.
-        const cede = await uneAutreCollecteTrie(supabase, { id: jobId, created_at: job.created_at, sources: payload.sources, matin: payload.matin === true }, (deps.maintenant ?? Date.now)());
-        const analysis = !cede && (deps.trier ? true : Boolean(process.env.ANTHROPIC_API_KEY))
-          ? await (deps.trier ?? analyzePending)({ limit: 600, sources: payload.sources, debutMax: heures.dernierTri, fin: heures.tri })
+        // Le tri réserve chaque avis pour cette tâche avant l'appel à l'IA (analyse_reserver) : deux collectes de la même source
+        // en même temps (celle du matin, un appui sur « Lancer la collecte ») trient toutes deux et se partagent les avis, aucun
+        // n'est payé deux fois. Seulement si la base ne connaît pas encore la réservation (ancien chemin), une autre collecte de
+        // la même source déjà en route trie ces avis : celle-ci ne les trie pas une seconde fois et le dit (uneAutreCollecteTrie).
+        const tri = (deps.trier ? true : Boolean(process.env.ANTHROPIC_API_KEY))
+          ? await (deps.trier ?? analyzePending)({
+              limit: 600,
+              sources: payload.sources,
+              debutMax: heures.dernierTri,
+              fin: heures.tri,
+              tache: jobId,
+              // La collecte d'un lot lance l'alerte et le contrôle des notes quand elle finit : elle ne finit pas tant qu'une
+              // autre collecte tient encore des avis de sa source (jusqu'à l'heure du dernier envoi).
+              attendreLesAutres: Boolean(payload.daily),
+              ceder: () => uneAutreCollecteTrie(supabase, { id: jobId, created_at: job.created_at, sources: payload.sources, matin: payload.matin === true }, (deps.maintenant ?? Date.now)()),
+            })
           : null;
+        const cede = tri?.cede === true;
+        const analysis = cede ? null : tri;
         result = { summaries, analysis, ...(cede ? { triSaute: TRI_PAR_UNE_AUTRE_COLLECTE } : {}), ...collecteIncomplete(summaries, analysis) };
         break;
       }
@@ -499,7 +558,7 @@ async function executerLaTache(jobId: string, deps: DependancesDeLaTache) {
           }
         } else {
           // Une tâche de collecte par source, pour rester sous les 15 minutes d'une tâche de fond. Celles du matin portent sa
-          // marque : leur tri ne cède jamais à une collecte à la demande (uneAutreCollecteTrie).
+          // marque : sur l'ancien chemin du tri, leur tri ne cède jamais à une collecte à la demande (uneAutreCollecteTrie).
           started = await Promise.all(ACTIVE_SOURCES.map((s) => lancer("collect", { sources: [s], daily: jobId, ...(payload.matin === true ? { matin: true } : {}) }, null)));
         }
         // Le ménage continue même collecte arrêtée : localités de base, devis interrompus, plans gardés trop longtemps.
@@ -558,6 +617,13 @@ async function executerLaTache(jobId: string, deps: DependancesDeLaTache) {
         const decision = decisionDuMatin(job, obeitALInterrupteur(job) ? await lireCollecteDuMatin(supabase) : null);
         if (!decision.part) {
           result = traceDuMatin(decision);
+          break;
+        }
+        // Une seule recherche des architectes à la fois (la tâche du matin et « Chercher les e-mails maintenant ») : celle qui a
+        // commencé la première cherche, celle-ci s'arrête sans rien chercher ni payer. Lue après la prise de la tâche (son début
+        // est écrit). La recherche d'un seul bureau (architectId) passe.
+        if (!payload.architectId && (await uneAutreRechercheDesArchitectes(supabase, { id: jobId, started_at: prise.startedAt }, (deps.maintenant ?? Date.now)()))) {
+          result = { skipped: ARCHITECTES_DEJA_EN_COURS, ...traceDuMatin(decision) };
           break;
         }
         result = { ...(await runArchitectsJob(supabase, payload)), ...traceDuMatin(decision) };

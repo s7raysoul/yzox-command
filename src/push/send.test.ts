@@ -149,6 +149,12 @@ test("alerte du matin, une source n'a pas fini (24.11.2026) : la phrase vient en
   assert.equal(alerteDuMatin(NOMBRES, { gestures: [lettres], counts: counts() }, undefined, undefined, [])!.body, "Aussi : 2 lettres prêtes.");
 });
 
+test("alerte du matin, des avis encore en cours de tri par une autre collecte : leur phrase juste, le reste ne change pas", () => {
+  const message = alerteDuMatin(NOMBRES, { gestures: [lettres], counts: counts() }, undefined, undefined, [], ["vd_camac"])!;
+  assert.equal(message.title, "37 nouveaux avis ce matin, dont 12 notés 4 ou 5.");
+  assert.equal(message.body, "Vaud : des avis sont encore en cours de tri par une autre collecte. Aussi : 2 lettres prêtes.");
+});
+
 test("alerte du matin : une lecture des nombres manquée ne pose pas la marque « alertée » (le rattrapage la reprend) et laisse sa trace", async () => {
   const { alertNewProjects } = await import("./send");
   const avant = { pub: process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY, priv: process.env.VAPID_PRIVATE_KEY };
