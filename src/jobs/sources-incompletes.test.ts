@@ -21,6 +21,8 @@ test("une collecte en échec (source injoignable, ou tâche coupée puis marqué
 test("une collecte partielle (compléments coupés par l'heure) ou un tri arrêté à l'heure : sa source", () => {
   assert.deepEqual(sourcesIncompletesDe([finie("vd_camac", { partielle: { raison: "temps", communes: 18, detail: "…" } }, { partielle: true })]), ["vd_camac"]);
   assert.deepEqual(sourcesIncompletesDe([finie("vd_camac", {}, { partielle: true, analysis: { arrete: "temps", restants: 13 } })]), ["vd_camac"]);
+  // La base occupée n'a pas pu réserver les avis suivants (analyse_reserver) : le tri n'a pas fini non plus.
+  assert.deepEqual(sourcesIncompletesDe([finie("vd_camac", {}, { partielle: true, analysis: { arrete: "base", restants: 4 } })]), ["vd_camac"]);
 });
 
 test("seules des communes manquent (service lent, ou l'heure passée pendant leur recherche) : la source n'est pas nommée", () => {

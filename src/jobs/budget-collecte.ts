@@ -9,7 +9,8 @@ import type { AnalysisSummary } from "@/analysis/analyze";
 //   0 → 8 min    lectures chez la source (avis, avis PDF, communes) ; à 8 min plus aucune requête ne part. Les avis déjà lus
 //                sont enregistrés ; une source qui n'a pas fini de répondre n'enregistre rien et sera relue en entier.
 //   → 11 min     tri par l'IA : plus aucun nouvel avis envoyé après 11 min ;
-//   → 12 min     un appel encore en cours est interrompu (rien d'enregistré pour lui : il reste dans projects_to_analyze).
+//   → 12 min     un appel encore en cours est interrompu (rien d'enregistré pour lui : il reste dans projects_to_analyze, sa
+//                réservation est rendue à la fin du tri, analyse_rendre).
 //   → 14 min     écriture du résultat, alerte du lot (quelques secondes), contrôle des notes (une trentaine de secondes en
 //                production) : aucune tranche ne commence après 14 min.
 //   15 min       la coupure de l'hébergeur : une minute de marge.
@@ -49,6 +50,9 @@ export function collecteIncomplete(summaries: readonly Pick<RunSummary, "source"
   }
   if (analysis?.arrete === "temps") {
     reste.push(`tri : ${pluriel(analysis.restants ?? 0, "avis pas encore trié", "avis pas encore triés")}, repris à la prochaine collecte`);
+  } else if (analysis?.arrete === "base") {
+    // La base occupée n'a pas pu réserver les avis suivants (analyse_reserver, 55P03 deux fois) : le tri s'est arrêté.
+    reste.push(`tri : arrêté, la base était occupée ; ${pluriel(analysis.restants ?? 0, "avis pas encore trié", "avis pas encore triés")}, repris à la prochaine collecte`);
   }
   return reste.length > 0 ? { partielle: true, reste } : null;
 }

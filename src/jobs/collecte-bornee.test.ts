@@ -77,3 +77,10 @@ test("collecteIncomplete : une source en échec compte, avec son message", () =>
   });
   assert.equal(collecteIncomplete([{ source: "vd_camac", status: "success" }], { arrete: undefined }), null);
 });
+
+test("collecteIncomplete : le tri arrêté par la base occupée le dit, avec les avis qui restent", () => {
+  assert.deepEqual(collecteIncomplete([{ source: "vd_camac", status: "success" }], { arrete: "base", restants: 1 }), {
+    partielle: true,
+    reste: ["tri : arrêté, la base était occupée ; 1 avis pas encore trié, repris à la prochaine collecte"],
+  });
+});
