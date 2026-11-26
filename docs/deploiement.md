@@ -201,6 +201,54 @@ Ce qui change pour l'équipe dès le déploiement :
 
 **Défaire** : Netlify, **Deploys**, le dernier déploiement de la v3.5 (07.11.2026), **Publish deploy**. Rien à défaire dans la base. Le numéro de build de `/login` redevient celui noté à l'étape 1. Attention : après ce retour en arrière, `main` contient toujours le correctif, et la prochaine publication de `main` le remettrait en ligne ; si le correctif lui-même est en cause, il faut d'abord le corriger ou l'annuler dans `main` (et vérifier dans Netlify que la publication automatique n'est pas restée bloquée sur l'ancien déploiement).
 
+### Mise à jour v4.3 « un avis n'est jamais trié deux fois, l'offre et Statistiques plus légers » (prête, attend le « mets en ligne »)
+
+**Pourquoi.** Trois lots réunis en une seule mise en ligne (branche `integration-v43`).
+- **Le tri payé deux fois.** Il restait, après la v4.2, deux cas rares où l'IA triait deux fois les mêmes avis (une collecte du matin qui démarre pendant le tri d'une collecte à la demande ; une collecte qui cède le tri à une autre déjà finie), et « Chercher les architectes » lancé à la main pendant la tâche du matin. La règle « qui cède à qui » se décidait par tâche ; la réservation se fait maintenant par avis, dans la base.
+- **L'écran de l'offre et Statistiques.** Compte des lectures du 26.11.2026 : l'écran d'une offre lisait toutes les lettres de l'entreprise (`lettres_et_offres`, lecture lourde de la file commune) pour n'en garder qu'une ligne, même quand cette ligne ne peut pas exister ; Statistiques lisait deux fois la table `companies`.
+- **Next.js.** Aucune mise à jour à faire (voir la v4.2) ; seul reste l'abaissement de la taille des requêtes que le proxy garde en mémoire.
+
+**Une migration, puis le code.** La migration marche avec le code déjà en ligne (elle n'est appelée par personne, la vue `projects_to_analyze` ne change pas) ; le code marche sans elle (repli sur l'ancien tri si la fonction manque : `PGRST202`, ou `42883` qui nomme `analyse_reserver(`). Ordre : migration, contrôles, code.
+
+`20261127100000_reservation_du_tri` :
+- ajoute la table `analyse_reservations` (un avis, une tâche au plus : clé primaire sur l'avis ; RLS sans règle, la clé de service seule, `truncate` retiré ; la suppression d'un avis emporte sa réservation) ;
+- ajoute deux fonctions de la clé de service, security invoker, `search_path` vide, `lock_timeout` 5 s : `analyse_reserver(p_tache uuid, p_limite integer, p_sources text[])` rend et réserve pour 15 minutes les avis sans analyse que personne ne tient, dans l'ordre de `projects_to_analyze`, un appel à la fois (verrou consultatif 7322, 1) ; `analyse_rendre(p_tache uuid, p_projets uuid[])` rend ce que la tâche n'a pas trié. Erreurs : `22023` paramètre refusé, `55P03` attente de plus de 5 s (rien n'est réservé), `42501` sans la clé de service ;
+- 15 minutes : la coupure d'une fonction de fond chez l'hébergeur. Une tâche coupée ne retient ses avis que jusque-là, jamais pour toujours ; tant qu'elle vit (tri borné à 12 minutes), ses réservations tiennent ;
+- hors de la file commune : des écritures de quelques millisecondes (2 à 6 ms pour 50 à 1 000 avis sur le Mac, 2 152 avis ; la production en a environ 3 100). Le crochet `file_commune` n'est pas touché (empreinte `700dce7b…`).
+
+Aucune donnée, aucune ligne de `price_items`, aucune note touchée : pas de recalcul.
+
+**Le code** :
+- **Le tri** (`src/analysis/analyze.ts`) : les avis se prennent par `analyse_reserver`, 25 à la fois, juste avant l'appel à l'IA ; seuls les avis rendus par la réservation partent à l'IA ; à la fin (fini, à court de temps, en échec), la tâche rend ce qu'elle a reçu (`analyse_rendre`, dans un `finally`). La limite (600), l'ordre et les heures de fin ne changent pas. Une collecte ne cède plus le tri (`uneAutreCollecteTrie` ne sert plus qu'au repli) : toutes trient et se partagent les avis ;
+- **Les pannes** : `55P03` est réessayé une fois ; après une première prise réussie, toute erreur d'une prise suivante arrête le tri proprement en gardant ce qui est acquis (« base occupée ») ; un avis en échec est retenté une fois dans le même passage, puis attend la collecte suivante ; 25 échecs de suite arrêtent le tri en le disant (« le service d'IA ne répondait pas ») ; un refus de l'IA enregistré n'est pas un échec ;
+- **Le matin attend l'autre** : une collecte d'un lot (le matin, « Lancer la collecte ») dont la source est vidée, mais dont des avis sont encore tenus par une autre collecte, attend par pas de 25 secondes, reprend ce qui se libère, et s'arrête au plus tard à son heure de fin ; elle dit alors « N avis sont encore en cours de tri par une autre collecte » et l'alerte nomme la source ;
+- **« Chercher les architectes »** (`src/jobs/run.ts`) : une seule recherche complète à la fois ; la plus récente s'arrête avec « Une recherche des architectes est déjà en cours : rien de plus n'a été cherché. ». Une tâche en file ne compte que 2 minutes, une tâche en cours 15 minutes. « Chercher l'e-mail » d'un seul bureau n'est pas concerné ;
+- **L'écran de l'offre** : `lettres_et_offres` n'est plus lue quand la ligne « offres à préparer » ne peut pas exister (offre déposée ou écartée, remise passée ou inconnue, entreprise désactivée, lettre qui n'est pas une offre). La règle (`src/offres/ligne-a-preparer.ts`) est celle de la base, en plus prudent (5 minutes de marge d'horloge ; dans le doute, on lit) ; un test lit la migration et échoue si la condition de la base change. Mesuré en local : offre dont la remise est passée, 21 appels dont 4 lourds avant, 20 dont 3 lourds après ; offre ouverte avec remise à venir, inchangé ;
+- **Statistiques** : la liste des entreprises vient de la lecture déjà faite pour la requête (11 appels avant, 10 après ; lectures lourdes inchangées) ;
+- **`next.config.ts`** : `experimental.proxyClientMaxBodySize` passe de 60 Mo à 2 Mo. Aucun fichier ne traverse le serveur (les plans, dossiers et listes de prix vont du navigateur au stockage) ; vérifié dans le code, sans dépôt réel.
+
+**Appels à la base par passage de tri** (légers, hors file commune) : avant, 3 (une lecture de `jobs`, deux de la vue) ; après, une prise par 25 avis, plus `analyse_rendre` (3 pour 40 avis, 25 pour 600), plus un compte de la vue par pas d'attente quand une autre collecte tient des avis.
+
+**Marche à suivre** : hors de la chaîne du matin (05:00 à 07:00 UTC), **aucune collecte ni recherche des architectes en cours** (une fonction de l'ancien code encore en route ne voit pas les réservations : un double tri resterait possible pendant ce court moment), aucune requête active. Relever avant : 120 migrations (dernière `20261126100000`), 190 fonctions, empreinte de `file_commune`, réglages d'`authenticator`, nombre et empreinte de `price_items`, nombre d'avis et de paires. `db push --dry-run` liste ce fichier et lui seul ; `db push --yes` ; `notify pgrst, 'reload schema';`. Contrôles :
+1. 121 migrations, la dernière `20261127100000` ; 192 fonctions ;
+2. empreintes (`md5(prosrc)`) égales à la base locale essayée : `analyse_reserver` `3e914057…`, `analyse_rendre` `f8cc4ba1…` ; `file_commune` `700dce7b…` inchangée ;
+3. les deux fonctions fermées à `anon` et `authenticated`, ouvertes à `service_role` ; `analyse_reservations` vide, RLS active, aucune règle ;
+4. réglages d'`authenticator` inchangés ; l'API répond comme avant aux mêmes requêtes anonymes ;
+5. `price_items` : même nombre et même empreinte ; avis et paires inchangés.
+Puis le code : 1. `main` reçoit `integration-v43` ; 2. `pnpm build` et l'essai local des cinq fonctions de fond ; 3. `git push origin main` ; 4. déploiement « ready » ; 5. `/login` 200 avec ses en-têtes de sécurité ; 6. aucune erreur au journal des fonctions. Au matin suivant : chaque collecte porte `analysis.chemin = "reservation"` ; `analyse_reservations` vide après la chaîne ; alerte et contrôle des notes comme d'habitude ; aucun avis avec deux analyses (une analyse par avis : clé de `project_analyses`).
+
+**Ce qui change pour l'équipe** : rien à l'écran, sauf une phrase sous « Chercher les e-mails maintenant » quand une recherche tourne déjà, et, dans de rares cas, une collecte lancée à la main qui reste « en cours » plus longtemps parce qu'elle attend celle du matin. Une collecte lancée à la main pendant celle du matin partage le tri au lieu de risquer de le payer deux fois.
+
+**Pour défaire** : d'abord le code (Netlify, **Deploys**, le déploiement d'avant, code `3ceaec52`, **Publish deploy** ; l'annuler dans `main` s'il est en cause). Le code d'avant marche avec la migration en place : défaire la base n'est jamais obligatoire. Si elle est en cause, hors d'une collecte, dans **SQL Editor**, le fichier entier `docs/defaire/20261127100000_reservation_du_tri.sql` : il retire les deux fonctions, la table (elle ne porte que des réservations en cours) et la ligne d'historique ; passé une seconde fois, il ne change rien.
+
+**À savoir** :
+- si l'IA a répondu mais que l'écriture de l'analyse échoue, ou si un appel est coupé à l'heure de fin, l'avis est repayé au passage suivant (déjà vrai avant ce lot) ;
+- « N avis pas encore triés » compte aussi ceux qu'une autre collecte trie au même moment : le nombre peut être un peu haut ;
+- `pnpm analyze` (script local) n'a pas d'heure de fin : un appel de plus de 15 minutes laisserait expirer sa réservation ;
+- les gardes des rédactions et des relances comptent encore une tâche restée en file pendant tout leur délai (20 et 15 minutes) : même schéma que celui corrigé ici pour les architectes, à reprendre ;
+- l'écran de l'offre lit encore `lettres_et_offres` pour une offre ouverte que l'entreprise n'a pas « gardée » (la base ne rendra rien) et `draft_holes` pour une offre ouverte dont la remise est passée : le lot suivant (`offre_ecran`, une seule lecture) les reprend ;
+- l'en-tête `Referrer-Policy` de `/devis/accepter/…` reste à vérifier sur une vraie page de devis.
+
 ### Mise à jour v4.2 « l'icône en une lecture, corrections du contrôle externe » (en ligne depuis le 25.11.2026)
 
 **Pourquoi.** Deux choses, réunies en une seule mise en ligne.
