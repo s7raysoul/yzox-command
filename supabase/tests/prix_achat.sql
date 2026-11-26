@@ -14,13 +14,17 @@
 --   4. Rejouer : même fichier, remplacé sans doublon ; autre fichier au même contenu, « double » ; même facture au même
 --      numéro lue autrement, « double » ; même numéro d'offre au contenu différent, deux documents ; une relecture qui
 --      rejoint un autre document (contenu ou numéro de facture), refusée.
---   5. La lecture par article : factures et offres à part, dernier prix (départagé même à date et heure égales), plus
+--   4b. Garder quand même : un document à écart ne compte pas, puis compte ; sans effet la seconde fois ; une relecture du
+--      fichier repart de zéro.
+--   5. La lecture par article (seulement les documents qui comptent) : factures et offres à part, dernier prix (départagé même à date et heure égales), plus
 --      bas, plus haut, achats, lignes, quantité, rabais, avoirs et variantes laissés de côté, regroupement sans numéro d'article, recherche par mots, pages,
 --      paramètres refusés.
+--   5b. Les lignes mises de côté : rangées et numérotées, « a_voir » ; laisser, taper le prix (mêmes contrôles), refus d'une
+--      ligne absente ou déjà décidée ; somme, écart, verdict recalculés ; « compte » jamais remis à faux ; a_regarder.
 --   6. Les droits sous les rôles de l'API : hors équipe, anon, écritures directes ; le stockage.
 --   7. Retirer : le chemin rendu, les lignes emportées, sans effet la seconde fois.
 --   8. La charge : 5000 lignes, la lecture en quelques millisecondes.
---   9. price_items n'a pas bougé.
+--   9. price_items n'a pas bougé ; le type de tâche « achats » existe, les autres sont gardés.
 --
 --   docker exec -i supabase_db_yzox-command psql -U postgres -v ON_ERROR_STOP=1 < supabase/tests/prix_achat.sql
 
@@ -72,16 +76,33 @@ begin
   end loop;
 
   for f in
-    select p.oid::regprocedure::text as nom, p.prosecdef, p.proconfig, p.provolatile
+    select p.oid::regprocedure::text as nom, p.proname, p.prosecdef, p.proconfig, p.provolatile
     from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'prix_achat%'
   loop
     assert f.proconfig @> array['search_path=""'], f.nom || ' : search_path vide';
     assert not has_function_privilege('anon', f.nom, 'execute'), f.nom || ' : anon refusé';
-    assert has_function_privilege('authenticated', f.nom, 'execute') and has_function_privilege('service_role', f.nom, 'execute'),
-      f.nom || ' : équipe et serveur';
-    assert (f.nom like 'prix_achat_articles%') = not f.prosecdef, f.nom || ' : definer pour écrire, invoker pour lire';
+    if f.proname in ('prix_achat_ligne_controler', 'prix_achat_ligne_ecrire', 'prix_achat_verdict') then
+      -- Les aides privées : personne ne les appelle, et elles n'écrivent qu'à l'intérieur des fonctions d'écriture.
+      assert not has_function_privilege('authenticated', f.nom, 'execute') and not has_function_privilege('service_role', f.nom, 'execute')
+         and not f.prosecdef, f.nom || ' : aide privée';
+    else
+      assert has_function_privilege('authenticated', f.nom, 'execute') and has_function_privilege('service_role', f.nom, 'execute'),
+        f.nom || ' : équipe et serveur';
+      assert (f.proname = 'prix_achat_articles') = not f.prosecdef, f.nom || ' : definer pour écrire, invoker pour lire';
+    end if;
   end loop;
-  assert (select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname like 'prix_achat%') = 3, 'trois fonctions';
+  assert (select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname like 'prix_achat%') = 8,
+    'huit fonctions (cinq de l''équipe, trois aides privées)';
+  assert to_regprocedure('public.prix_achat_garder(uuid)') is not null
+     and to_regprocedure('public.prix_achat_ligne_de_cote(uuid,integer,text,jsonb)') is not null, 'les fonctions de l''écran';
+  assert (select pg_get_expr(adbin, adrelid) from pg_attrdef where adrelid = 'public.prix_achat_documents'::regclass
+          and adnum = (select attnum from pg_attribute where attrelid = 'public.prix_achat_documents'::regclass and attname = 'lignes_de_cote')) = '''[]''::jsonb',
+    'lignes_de_cote : [] par défaut';
+  assert (select attgenerated = 's' from pg_attribute where attrelid = 'public.prix_achat_documents'::regclass and attname = 'a_regarder'),
+    'a_regarder tenue par la base';
+  assert to_regclass('public.prix_achat_documents_a_regarder_idx') is not null, 'index des documents à regarder';
+  assert (select attnotnull and atthasdef from pg_attribute where attrelid = 'public.prix_achat_lignes'::regclass and attname = 'saisie_main'),
+    'saisie_main';
   assert (select provolatile from pg_proc where oid = 'public.prix_achat_articles(text,text,integer,integer)'::regprocedure) = 's', 'lecture stable';
   assert position('prix_achat' in pg_get_functiondef('public.file_commune()'::regprocedure)) = 0, 'hors de la file commune';
 
@@ -121,7 +142,7 @@ begin
       {"designation":"Frais de port","quantite":1,"prix_net":12,"majoration_pct":20,"prix_net_unitaire":12,"montant":12.00,"nature":"frais"},
       {"article":"998001","designation":"Rabais","quantite":1,"prix_net_unitaire":-19.89,"montant":-19.89,"nature":"article"},
       {"designation":"Échantillon","quantite":1,"prix_net_unitaire":0,"montant":0,"nature":"gratuit"}]');
-  assert j ->> 'action' = 'cree' and j ->> 'verdict' = 'juste', 'F1 : ' || j::text;
+  assert j ->> 'action' = 'cree' and j ->> 'verdict' = 'juste' and (j ->> 'compte')::boolean, 'F1 : ' || j::text;
   assert (j ->> 'somme_des_lignes')::numeric = 300 and (j ->> 'ecart')::numeric = 0 and (j ->> 'nombre_lignes')::int = 5
      and (j ->> 'lignes_expliquees')::int = 1, 'F1 : somme, écart, lignes';
   insert into t_ids values ('F1', (j ->> 'id')::uuid);
@@ -166,7 +187,8 @@ begin
   j := public.prix_achat_enregistrer(
     '{"fournisseur":"[Essai] Bois du Jorat SA","type_document":"facture","explication":"[Essai] image sans texte",
       "empreinte_fichier":"e5a00000000000000000000000000000e5a00000000000000000000000000005"}', '[]');
-  assert j ->> 'verdict' = 'non lu' and (j ->> 'nombre_lignes')::int = 0, 'non lu : ' || j::text;
+  assert j ->> 'verdict' = 'non lu' and (j ->> 'nombre_lignes')::int = 0 and not (j ->> 'compte')::boolean, 'non lu : ' || j::text;
+  assert (select a_regarder from public.prix_achat_documents where id = (j ->> 'id')::uuid), 'non lu : à regarder';
   assert (select explication from public.prix_achat_documents where id = (j ->> 'id')::uuid) = '[Essai] image sans texte', 'explication';
   -- Un second illisible, autre fichier : pas pris pour un double (sans numéro, la clé du contenu ne vaut pas).
   j := public.prix_achat_enregistrer(
@@ -183,12 +205,17 @@ begin
     '{"fournisseur":"[Essai] Quincaillerie de l''Écluse","type_document":"facture","numero_document":"Q-2","date_document":"2026-07-20",
       "monnaie":"EUR","total_ht_imprime":10.05,"empreinte_fichier":"e5a00000000000000000000000000008"}',
     '[{"designation":"Colle PU 310 ml","quantite":2,"unite":"PCE","prix_net_unitaire":5.015,"montant":10.03,"nature":"article"}]');
-  assert j ->> 'verdict' = 'écart', 'euros, pas d''arrondi : ' || j::text;
+  assert j ->> 'verdict' = 'écart' and not (j ->> 'compte')::boolean, 'euros, pas d''arrondi : ' || j::text;
+  insert into t_ids values ('Q2', (j ->> 'id')::uuid);
   j := public.prix_achat_enregistrer(
     '{"fournisseur":"[Essai] Quincaillerie de l''Écluse","type_document":"facture","numero_document":"Q-3","date_document":"2026-07-25",
       "total_ht_imprime":10.04,"lignes_non_lues":1,"explication":"[Essai] une ligne non lue","empreinte_fichier":"e5a00000000000000000000000000009"}',
     '[{"designation":"Colle PU 310 ml","quantite":1,"unite":"Pce ","prix_net_unitaire":10.03,"montant":10.03,"nature":"article"}]');
   assert j ->> 'verdict' = 'écart' and (j ->> 'ecart')::numeric = 0.01, 'un centime : ' || j::text;
+  -- Une ligne mise de côté (chargement d'avant l'écran : le nombre seul) : l'écart lui revient, les prix comptent.
+  assert (j ->> 'compte')::boolean, 'écart avec une ligne de côté : compte';
+  assert (select not a_regarder and lignes_de_cote = '[]'::jsonb from public.prix_achat_documents where id = (j ->> 'id')::uuid),
+    'le nombre seul : rien à décider';
   assert (select lignes_non_lues from public.prix_achat_documents where id = (j ->> 'id')::uuid) = 1, 'lignes non lues';
 end;
 $$;
@@ -384,6 +411,36 @@ end;
 $$;
 
 -- =====================================================================================================================
+-- 4b. Garder quand même.
+do $$
+declare
+  q2 uuid := (select id from t_ids where cle = 'Q2');
+  j jsonb;
+begin
+  assert (select not compte and a_regarder and garde_le is null from public.prix_achat_documents where id = q2), 'Q-2 : ne compte pas';
+  assert not exists (select 1 from public.prix_achat_articles(null, 'factures', 1000, 0) x
+                     where x.fournisseur like '[Essai]%' and x.monnaie = 'EUR'), 'ses prix ne sont pas lus';
+  assert public.prix_achat_garder(q2) = '{"action": "garde"}', 'gardé';
+  assert (select compte and not a_regarder and garde_par = 'e5a00000-0000-4000-8000-00000000a001' and garde_le is not null
+          from public.prix_achat_documents where id = q2), 'qui et quand';
+  assert exists (select 1 from public.prix_achat_articles(null, 'factures', 1000, 0) x
+                 where x.fournisseur like '[Essai]%' and x.monnaie = 'EUR'), 'ses prix sont lus';
+  assert public.prix_achat_garder(q2) = '{"action": "deja"}', 'deux fois : sans effet';
+  assert public.prix_achat_garder('00000000-0000-4000-8000-0000000a0fff') = '{"action": "absent"}', 'absent';
+  assert pg_temp.erreur($q$select public.prix_achat_garder(null)$q$) like '22023%', 'document obligatoire';
+  -- Une relecture du même fichier repart de zéro : le « Garder » de l'ancienne lecture ne vaut plus.
+  j := public.prix_achat_enregistrer(
+    '{"fournisseur":"[Essai] Quincaillerie de l''Écluse","type_document":"facture","numero_document":"Q-2","date_document":"2026-07-20",
+      "monnaie":"EUR","total_ht_imprime":10.05,"empreinte_fichier":"e5a00000000000000000000000000008"}',
+    '[{"designation":"Colle PU 310 ml","quantite":2,"unite":"PCE","prix_net_unitaire":5.015,"montant":10.03,"nature":"article"}]');
+  assert j ->> 'action' = 'remplace' and not (j ->> 'compte')::boolean, 'relu : ' || j::text;
+  assert (select not compte and garde_par is null and garde_le is null and a_regarder from public.prix_achat_documents where id = q2),
+    'relu : à regarder de nouveau';
+  assert public.prix_achat_garder(q2) ->> 'action' = 'garde', 'gardé de nouveau';
+end;
+$$;
+
+-- =====================================================================================================================
 -- 5. La lecture par article.
 do $$
 declare
@@ -452,6 +509,102 @@ end;
 $$;
 
 -- =====================================================================================================================
+-- 5b. Les lignes mises de côté.
+do $$
+declare
+  doc constant text := '{"fournisseur":"[Essai] Scierie de la Broye","type_document":"facture","numero_document":"B-1","date_document":"2026-11-02",
+    "total_ht_imprime":100.00,"empreinte_fichier":"e5a00000000000000000000000000021",
+    "lignes_de_cote":[{"texte":"[Essai] 0996890001 090 1 2 1 -247.15","raison":"montant ≠ quantité × prix"},
+                      {"texte":"[Essai] Planche ch?ne 27 mm","raison":"prix illisible"}]}';
+  lignes constant text := '[{"article":"BR-5","designation":"Liteau sapin","quantite":1,"unite":"PCE","prix_net_unitaire":60,"montant":60.00,"nature":"article"}]';
+  n_docs bigint := (select count(*) from public.prix_achat_documents);
+  b1 uuid;
+  j jsonb;
+  r text;
+begin
+  -- Les refus : rien n'est écrit.
+  assert pg_temp.erreur(format($q$select public.prix_achat_enregistrer(%L, %L)$q$, replace(doc, '"lignes_de_cote"', '"lignes_non_lues":3,"lignes_de_cote"'), lignes))
+    like '22023 Document : « lignes_non_lues » (3) ne s''accorde pas avec les 2 ligne(s) mise(s) de côté%', 'nombre qui ne s''accorde pas';
+  assert pg_temp.erreur(format($q$select public.prix_achat_enregistrer(%L, %L)$q$,
+    '{"fournisseur":"[Essai] Scierie de la Broye","type_document":"facture","total_ht_imprime":1,"empreinte_fichier":"e5a00000000000000000000000000022","lignes_non_lues":1,"lignes_de_cote":[]}', lignes))
+    like '22023 Document : « lignes_non_lues » (1) ne s''accorde pas avec les 0%', 'tableau vide et un nombre';
+  assert pg_temp.erreur(format($q$select public.prix_achat_enregistrer(%L, %L)$q$, replace(doc, '"raison":"prix illisible"', '"raison":"  "'), lignes))
+    like '22023 Ligne de côté 2 : la raison%', 'raison vide';
+  assert pg_temp.erreur(format($q$select public.prix_achat_enregistrer(%L, %L)$q$, replace(doc, '"texte":"[Essai] Planche ch?ne 27 mm"', '"texte":""'), lignes))
+    like '22023 Ligne de côté 2 : le texte%', 'texte vide';
+  assert pg_temp.erreur(format($q$select public.prix_achat_enregistrer(%L, %L)$q$, replace(doc, '"raison":"prix illisible"', '"raison":"x","etat":"saisie"'), lignes))
+    like '22023 Ligne de côté 2 : clé inconnue « etat »%', 'l''état est posé par la base';
+  assert pg_temp.erreur(format($q$select public.prix_achat_enregistrer(%L, %L)$q$,
+    '{"fournisseur":"[Essai] Scierie de la Broye","type_document":"facture","empreinte_fichier":"e5a00000000000000000000000000022","lignes_de_cote":"une ligne"}', '[]'))
+    like '22023 Document : « lignes_de_cote » doit être un tableau%', 'pas un tableau';
+  assert (select count(*) from public.prix_achat_documents) = n_docs, 'refus : rien d''écrit';
+
+  -- Enregistré : les lignes lues entrent, l'écart revient aux lignes de côté, les prix comptent ; à regarder.
+  j := public.prix_achat_enregistrer(doc::jsonb, lignes::jsonb);
+  assert j ->> 'verdict' = 'écart' and (j ->> 'compte')::boolean and (j ->> 'ecart')::numeric = 40, 'B-1 : ' || j::text;
+  b1 := (j ->> 'id')::uuid;
+  insert into t_ids values ('B1', b1);
+  assert (select lignes_non_lues = 2 and a_regarder and lignes_de_cote =
+            '[{"rang":1,"texte":"[Essai] 0996890001 090 1 2 1 -247.15","raison":"montant ≠ quantité × prix","etat":"a_voir"},
+              {"rang":2,"texte":"[Essai] Planche ch?ne 27 mm","raison":"prix illisible","etat":"a_voir"}]'::jsonb
+          from public.prix_achat_documents where id = b1), 'B-1 : lignes de côté numérotées, à voir';
+  assert exists (select 1 from public.prix_achat_articles('broye liteau', 'factures', 1000, 0) x where x.dernier_prix = 60), 'les autres lignes entrent';
+
+  -- Les refus de la décision : rien ne change.
+  assert pg_temp.erreur(format($q$select public.prix_achat_ligne_de_cote(%L, 1, 'oublier')$q$, b1)) like '22023 Action « oublier » inconnue%', 'action';
+  assert pg_temp.erreur(format($q$select public.prix_achat_ligne_de_cote(%L, 9, 'laisser')$q$, b1)) like '22023 Ligne mise de côté n° 9 introuvable%', 'rang absent';
+  assert pg_temp.erreur($q$select public.prix_achat_ligne_de_cote('00000000-0000-4000-8000-0000000a0fff', 1, 'laisser')$q$)
+    like '22023 Document introuvable%', 'document absent';
+  assert pg_temp.erreur(format($q$select public.prix_achat_ligne_de_cote(%L, null, 'laisser')$q$, b1)) like '22023%', 'rang obligatoire';
+  assert pg_temp.erreur(format($q$select public.prix_achat_ligne_de_cote(%L, 1, 'laisser', '{}')$q$, b1)) like '22023 Laisser de côté : aucune ligne%', 'laisser sans ligne';
+  assert pg_temp.erreur(format($q$select public.prix_achat_ligne_de_cote(%L, 2, 'saisir')$q$, b1)) like '22023 Taper le prix : la ligne tapée est obligatoire%', 'saisir sans ligne';
+  -- La ligne tapée passe les mêmes contrôles qu'une ligne lue.
+  assert pg_temp.erreur(format($q$select public.prix_achat_ligne_de_cote(%L, 2, 'saisir', %L)$q$, b1,
+    '{"designation":"Planche chêne 27 mm","quantite":2,"prix_net_unitaire":20,"montant":45.00,"nature":"article"}'))
+    like '22023 Ligne saisie : quantité × prix net par unité = 40.0000 ≠ montant 45.00%', 'saisie fausse';
+  assert pg_temp.erreur(format($q$select public.prix_achat_ligne_de_cote(%L, 2, 'saisir', %L)$q$, b1,
+    '{"designation":"Planche","quantite":2,"prix_net_unitaire":20,"montant":40.00,"nature":"article","prix":1}'))
+    like '22023 Ligne saisie : clé inconnue « prix »%', 'saisie : clé';
+  assert (select nombre_lignes = 1 and lignes_de_cote @> '[{"rang":2,"etat":"a_voir"}]' from public.prix_achat_documents where id = b1),
+    'refus : rien de changé';
+
+  -- Laisser de côté la première.
+  j := public.prix_achat_ligne_de_cote(b1, 1, 'laisser');
+  assert j = '{"action": "laissee", "verdict": "écart", "ecart": 40.00}', 'laissée : ' || j::text;
+  assert pg_temp.erreur(format($q$select public.prix_achat_ligne_de_cote(%L, 1, 'saisir', %L)$q$, b1,
+    '{"designation":"x","quantite":1,"prix_net_unitaire":1,"montant":1,"nature":"article"}'))
+    like '22023 Ligne mise de côté n° 1 : déjà décidée (laissée de côté)%', 'déjà décidée';
+  assert (select a_regarder from public.prix_achat_documents where id = b1), 'encore une ligne à voir';
+
+  -- Taper le prix de la seconde : la ligne entre, le total devient juste, plus rien à regarder.
+  j := public.prix_achat_ligne_de_cote(b1, 2, 'saisir',
+    '{"article":"BR-6","designation":"Planche chêne 27 mm","quantite":2,"unite":"PCE","prix_net_unitaire":20,"montant":40.00,"nature":"article"}');
+  assert j = '{"action": "saisie", "verdict": "juste", "ecart": 0.00}', 'saisie : ' || j::text;
+  assert (select compte and not a_regarder and verdict = 'juste' and somme_des_lignes = 100 and nombre_lignes = 2
+                 and lignes_de_cote @> '[{"rang":1,"etat":"laissee"},{"rang":2,"etat":"saisie"}]'
+          from public.prix_achat_documents where id = b1), 'B-1 : juste, rien à regarder';
+  assert (select saisie_main and rang = 2 and controle = 'exact' from public.prix_achat_lignes where document_id = b1 and article = 'BR-6'),
+    'la ligne tapée, marquée';
+  assert not (select saisie_main from public.prix_achat_lignes where document_id = b1 and rang = 1), 'la ligne lue, non marquée';
+  assert pg_temp.erreur(format($q$select public.prix_achat_ligne_de_cote(%L, 2, 'laisser')$q$, b1))
+    like '22023 Ligne mise de côté n° 2 : déjà décidée (prix tapé)%', 'déjà tapée';
+  assert exists (select 1 from public.prix_achat_articles('broye chene', 'factures', 1000, 0) x where x.dernier_prix = 20), 'le prix tapé compte';
+
+  -- Sans lignes_non_lues : il vaut le nombre de lignes de côté. Une saisie qui laisse un écart ne remet pas compte à faux.
+  j := public.prix_achat_enregistrer(
+    '{"fournisseur":"[Essai] Scierie de la Broye","type_document":"facture","numero_document":"B-2","total_ht_imprime":50.00,
+      "empreinte_fichier":"e5a00000000000000000000000000023","lignes_de_cote":[{"texte":"[Essai] ???","raison":"illisible"}]}',
+    '[{"designation":"Liteau sapin","quantite":1,"prix_net_unitaire":30,"montant":30.00,"nature":"article"}]');
+  assert (select lignes_non_lues = 1 and compte from public.prix_achat_documents where id = (j ->> 'id')::uuid), 'B-2 : un, compte';
+  j := public.prix_achat_ligne_de_cote((j ->> 'id')::uuid, 1, 'saisir',
+    '{"designation":"Liteau","quantite":1,"prix_net_unitaire":15,"montant":15.00,"nature":"article"}');
+  assert j ->> 'verdict' = 'écart' and (j ->> 'ecart')::numeric = 5, 'B-2 : écart restant ' || j::text;
+  assert (select compte from public.prix_achat_documents where numero_document = 'B-2' and fournisseur = '[Essai] Scierie de la Broye'),
+    'compte jamais remis à faux';
+end;
+$$;
+
+-- =====================================================================================================================
 -- 6. Les droits sous les rôles de l'API.
 -- L'équipe n'écrit pas directement.
 do $$
@@ -481,6 +634,10 @@ begin
   assert pg_temp.erreur($q$select public.prix_achat_enregistrer('{"fournisseur":"[Essai] x","type_document":"facture","empreinte_fichier":"e5a000000000000000000000000000ab"}', '[]')$q$)
     like '42501%', 'hors équipe : enregistrer refusé';
   assert pg_temp.erreur(format($q$select public.prix_achat_retirer(%L)$q$, (select id from t_ids where cle = 'F1'))) like '42501%', 'hors équipe : retirer refusé';
+  assert pg_temp.erreur(format($q$select public.prix_achat_garder(%L)$q$, (select id from t_ids where cle = 'F1'))) like '42501%', 'hors équipe : garder refusé';
+  assert pg_temp.erreur(format($q$select public.prix_achat_ligne_de_cote(%L, 1, 'laisser')$q$, (select id from t_ids where cle = 'B1'))) like '42501%',
+    'hors équipe : ligne de côté refusée';
+  assert pg_temp.erreur($q$select public.prix_achat_verdict(1, 1, 1, 'CHF')$q$) like '42501%', 'hors équipe : aide privée';
   assert pg_temp.erreur($q$insert into storage.objects (bucket_id, name) values ('achats', 'e5a00000000000000000000000000002.pdf')$q$) like '42501%',
     'hors équipe : pas de dépôt';
 end;
@@ -497,6 +654,9 @@ begin
   assert pg_temp.erreur($q$select * from public.prix_achat_articles()$q$) like '42501%', 'anon : lecture';
   assert pg_temp.erreur($q$select public.prix_achat_enregistrer('{}', '[]')$q$) like '42501%', 'anon : enregistrer';
   assert pg_temp.erreur($q$select public.prix_achat_retirer(gen_random_uuid())$q$) like '42501%', 'anon : retirer';
+  assert pg_temp.erreur($q$select public.prix_achat_garder(gen_random_uuid())$q$) like '42501%', 'anon : garder';
+  assert pg_temp.erreur($q$select public.prix_achat_ligne_de_cote(gen_random_uuid(), 1, 'laisser')$q$) like '42501%', 'anon : ligne de côté';
+  assert pg_temp.erreur($q$select public.prix_achat_ligne_controler('{}', 'x')$q$) like '42501%', 'anon : aide privée';
   assert (select count(*) from storage.objects where bucket_id = 'achats' and name = 'e5a00000000000000000000000000001.pdf') = 0,
     'anon : aucun fichier';
 end;
@@ -512,6 +672,8 @@ declare
 begin
   assert (select count(*) from public.prix_achat_documents) >= 10, 'serveur : lecture';
   assert pg_temp.erreur($q$delete from public.prix_achat_lignes$q$) like '42501%', 'serveur : pas de delete direct';
+  assert pg_temp.erreur($q$select public.prix_achat_ligne_ecrire(gen_random_uuid(), 1, '{}', true)$q$) like '42501%', 'serveur : aide privée';
+  assert public.prix_achat_garder(gen_random_uuid()) ->> 'action' = 'absent', 'serveur : garder';
   assert pg_temp.erreur($q$insert into public.prix_achat_lignes (document_id, rang, designation, quantite, prix_net_unitaire, montant, nature, controle)
     select id, 99, '[Essai] x', 1, 1, 1, 'article', 'exact' from public.prix_achat_documents limit 1$q$) like '42501%', 'serveur : pas d''insert direct';
   j := public.prix_achat_enregistrer(
@@ -599,6 +761,21 @@ begin
              and empreinte = (select md5(coalesce(string_agg(p::text, '|' order by p.id), '')) from public.price_items p)
           from t_prix), 'price_items inchangée';
   assert not exists (select 1 from pg_trigger where tgrelid = 'public.price_items'::regclass and tgname like '%achat%'), 'aucun déclencheur ajouté';
+end;
+$$;
+
+-- Le type de tâche « achats » : accepté, et chacun des types d'avant aussi ; un type inconnu, refusé.
+do $$
+declare
+  t text;
+  r text;
+begin
+  foreach t in array array['collect','dossier','draft','drafts','daily','followups','architects','digest','estimate','quote','contact','achats'] loop
+    r := pg_temp.erreur(format($q$insert into public.jobs (type, status, payload) values (%L, 'done', '{"essai":"[Essai]"}')$q$, t));
+    assert r = '', 'type de tâche ' || t || ' : ' || r;
+  end loop;
+  assert pg_temp.erreur($q$insert into public.jobs (type) values ('achat')$q$) like '23514%', 'type inconnu refusé';
+  delete from public.jobs where payload ->> 'essai' = '[Essai]';
 end;
 $$;
 

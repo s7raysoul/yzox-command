@@ -18,9 +18,20 @@
 --        deux fois. Les offres et les confirmations n'ont pas cette règle : le dossier en contient de même numéro, même
 --        date et sans version, au contenu différent (une offre revue, une confirmation refaite) ; ce sont deux documents,
 --        gardés tous les deux.
+--    Ce que l'écran « Déposer des factures » demande (maquette validée par le patron le 26.11.2026) :
+--      - compte : les prix du document comptent-ils ? Vrai d'eux-mêmes si le total est juste, ou si des lignes ont été mises
+--        de côté (l'écart leur revient, chaque ligne lue étant vérifiée une à une) ; faux pour un écart sans ligne de côté
+--        ou un document non lu, jusqu'à « Garder quand même » (garde_par, garde_le). prix_achat_articles ne lit que les
+--        documents qui comptent.
+--      - lignes_de_cote : les lignes mises de côté (illisibles ou incohérentes, jamais devinées), telles qu'imprimées :
+--        [{ rang, texte, raison, etat : a_voir | laissee | saisie }] ; lignes_non_lues en est le nombre (pour les documents
+--        chargés avant l'écran, le nombre seul, sans le texte).
+--      - a_regarder, tenue par la base : compte faux, ou une ligne de côté encore « a_voir ». L'écran lit les documents à
+--        regarder par une lecture simple de la table (where a_regarder), index à l'appui.
 -- 2. public.prix_achat_lignes : les lignes d'un document (cascade : le document retiré emporte ses lignes), dans l'ordre
 --    du document (rang). Le contrôle de chaque ligne est enregistré avec elle : « exact », « écart expliqué », « sans objet »
---    (acompte : son montant est une part d'une base, pas quantité × prix).
+--    (acompte : son montant est une part d'une base, pas quantité × prix). saisie_main : une ligne tapée par l'équipe à la
+--    place d'une ligne mise de côté.
 -- 3. public.prix_achat_enregistrer(p_document jsonb, p_lignes jsonb) : la seule porte d'écriture. Contrôle tout, puis écrit
 --    le document et ses lignes dans la même transaction (une erreur : rien n'est écrit) :
 --      - chaque ligne : montant = quantité × prix net par unité, à la tolérance d'arrondi près (un demi-centime, plus un
@@ -41,15 +52,21 @@
 --        avec un autre fichier au même contenu, ou une facture (un avoir) du même fournisseur au même numéro : rien
 --        n'est écrit, elle répond « double » et l'identifiant du document déjà là. Une relecture du même fichier qui le
 --        ferait rejoindre un autre document (même contenu, ou même numéro de facture) est refusée (23505).
---    Rend un jsonb : id, action (« cree », « remplace », « double »), verdict, somme_des_lignes, ecart, nombre_lignes,
+--    Rend un jsonb : id, action (« cree », « remplace », « double »), verdict, compte, somme_des_lignes, ecart, nombre_lignes,
 --    lignes_expliquees.
+--    Contrôle, écriture et verdict passent par trois aides privées (prix_achat_ligne_controler, prix_achat_ligne_ecrire,
+--    prix_achat_verdict), que personne ne peut appeler : la saisie d'une ligne de côté suit exactement les mêmes règles.
+-- 3c. public.prix_achat_garder(p_document uuid) : « Garder quand même » ; rend { action : garde | deja | absent }.
+-- 3d. public.prix_achat_ligne_de_cote(p_document, p_rang, p_action, p_ligne) : « Laisser de côté » (laisser) ou « Taper le
+--    prix » (saisir : la ligne tapée entre avec les mêmes contrôles, somme, écart et verdict recalculés, compte jamais remis
+--    à faux) ; refus si la ligne n'existe pas ou est déjà décidée ; rend { action : laissee | saisie, verdict, ecart }.
 -- 4. public.prix_achat_retirer(p_document uuid) : retire un document déposé par erreur, et ses lignes. Rend le chemin du
 --    fichier dans le stockage (l'application le supprime ensuite par l'API du stockage : la base ne peut pas le faire), ou
 --    null si le document n'existe pas (déjà retiré : sans effet).
 -- 5. public.prix_achat_articles(p_recherche, p_sorte, p_limite, p_decalage) : la lecture de l'écran. Une ligne par article
 --    (fournisseur + numéro d'article, ou à défaut la désignation + unité + monnaie) : dernier prix net par unité, sa date
 --    et son document, prix le plus bas et le plus haut vus, nombre d'achats (documents), de lignes, quantité totale,
---    lignes à écart expliqué. Le « dernier » est celui de la date de document la plus récente (sans date : en dernier),
+--    lignes à écart expliqué ; seulement les documents qui comptent (compte). Le « dernier » est celui de la date de document la plus récente (sans date : en dernier),
 --    puis du dépôt le plus récent, puis du numéro, de la version et de l'identifiant du document les plus grands, puis
 --    de la dernière ligne du document : toujours le même, même pour des documents déposés à la même heure.
 --    p_sorte « factures » (prix payés : factures, nature « article », hors variantes) ou « offres »
@@ -63,6 +80,10 @@
 -- 6. Le stockage : un seau privé « achats » pour les fichiers déposés (PDF ou image, 20 Mo au plus). Chemin :
 --    « <empreinte du fichier>.<extension> », sans nom de personne ni de chantier. Règles réservées à l'équipe
 --    (is_team_member()) : dépôt, lecture, suppression ; jamais de remplacement (update), rien pour anon, rien de public.
+-- 7. Les tâches de fond : le type « achats » (une tâche par fichier déposé, qui le lit) entre dans jobs_type_check. C'est
+--    la seule énumération des types en base ; la prise d'une tâche (une seule fois, update … where status = 'queued'), le
+--    filet du matin et le choix du traitement sont dans le code (src/jobs/run.ts, JobType). Rien d'autre ne change pour
+--    les autres types.
 --
 -- Les droits : lecture des deux tables pour l'équipe (authenticated, règle is_team_member(), comme price_items) et pour
 -- le serveur (service_role) ; aucune écriture directe, pour personne (ni l'équipe, ni la clé de service) : les deux
@@ -74,7 +95,8 @@
 -- Écritures en file : verrou consultatif de la transaction (7323, 1) ; la file commune tient 7320, la bibliothèque de prix
 -- 7321, le tri 7322.
 --
--- Compatible avec le code déjà en ligne : il ne connaît ni ces tables, ni ces fonctions, ni ce seau. Aucune donnée écrite
+-- Compatible avec le code déjà en ligne : il ne connaît ni ces tables, ni ces fonctions, ni ce seau, ni le type « achats »
+-- (la contrainte des tâches ne fait qu'accepter un type de plus). Aucune donnée écrite
 -- (les prix du dossier seront chargés à part, après relecture), aucune fonction de note touchée : pas de recalcul.
 -- Essais : supabase/tests/prix_achat.sql. Défaire : docs/defaire/20261128100000_prix_achat.sql.
 
@@ -105,6 +127,14 @@ create table public.prix_achat_documents (
   lignes_non_lues integer not null default 0 constraint prix_achat_documents_lignes_non_lues check (lignes_non_lues >= 0),
   verdict text not null
     constraint prix_achat_documents_verdict check (verdict in ('juste', 'écart', 'non lu')),
+  -- Les prix du document comptent-ils (prix_achat_articles) ? Posé par prix_achat_enregistrer, puis prix_achat_garder.
+  compte boolean not null,
+  garde_par uuid references auth.users (id) on delete set null,
+  garde_le timestamptz,
+  -- [{ rang, texte, raison, etat : a_voir | laissee | saisie }], tenu par prix_achat_enregistrer et prix_achat_ligne_de_cote.
+  lignes_de_cote jsonb not null default '[]'::jsonb
+    constraint prix_achat_documents_lignes_de_cote check (jsonb_typeof(lignes_de_cote) = 'array'),
+  a_regarder boolean generated always as (not compte or lignes_de_cote @> '[{"etat": "a_voir"}]'::jsonb) stored,
   explication text constraint prix_achat_documents_explication check (char_length(explication) <= 2000),
   -- md5 (32) ou sha-256 (64) du fichier, en hexadécimal minuscule.
   empreinte_fichier text not null
@@ -119,7 +149,10 @@ create table public.prix_achat_documents (
   depose_par uuid references auth.users (id) on delete set null,
   depose_le timestamptz not null default now(),
   remplace_le timestamptz,
-  constraint prix_achat_documents_empreinte_unique unique (empreinte_fichier)
+  constraint prix_achat_documents_empreinte_unique unique (empreinte_fichier),
+  constraint prix_achat_documents_garde check (garde_le is null or compte),
+  constraint prix_achat_documents_de_cote_nombre check (
+    jsonb_array_length(lignes_de_cote) = 0 or jsonb_array_length(lignes_de_cote) = lignes_non_lues)
 );
 
 -- Un même contenu, une fois (sans numéro, deux documents illisibles auraient le même contenu vide : la règle ne vaut pas).
@@ -130,6 +163,10 @@ create unique index prix_achat_documents_numero_unique on public.prix_achat_docu
   where numero_document is not null and type_document in ('facture', 'avoir');
 create index prix_achat_documents_company_idx on public.prix_achat_documents (company_id) where company_id is not null;
 create index prix_achat_documents_depose_par_idx on public.prix_achat_documents (depose_par) where depose_par is not null;
+create index prix_achat_documents_garde_par_idx on public.prix_achat_documents (garde_par) where garde_par is not null;
+-- Les documents à regarder (l'écran : where a_regarder, du plus récent au plus ancien).
+create index prix_achat_documents_a_regarder_idx on public.prix_achat_documents (date_document desc nulls last, depose_le desc)
+  where a_regarder;
 
 alter table public.prix_achat_documents enable row level security;
 revoke all on public.prix_achat_documents from public, anon, authenticated, service_role;
@@ -145,6 +182,12 @@ comment on column public.prix_achat_documents.empreinte_fichier is
   'md5 ou sha-256 du fichier (hexadécimal) : un fichier, un document ; redéposé, il remplace sa lecture.';
 comment on column public.prix_achat_documents.cle_contenu is
   'md5 du contenu lu : un autre fichier au même contenu (même numéro) n''est pas compté deux fois.';
+comment on column public.prix_achat_documents.compte is
+  'Les prix du document comptent : vrai si le total est juste, ou si des lignes ont été mises de côté ; sinon après « Garder quand même » (garde_par, garde_le).';
+comment on column public.prix_achat_documents.lignes_de_cote is
+  'Les lignes mises de côté, telles qu''imprimées : [{ rang, texte, raison, etat : a_voir | laissee | saisie }].';
+comment on column public.prix_achat_documents.a_regarder is
+  'Tenue par la base : les prix ne comptent pas encore, ou une ligne mise de côté attend une décision.';
 comment on column public.prix_achat_documents.chemin_fichier is
   'Chemin dans le seau privé « achats » : <empreinte>.<extension>.';
 
@@ -178,6 +221,8 @@ create table public.prix_achat_lignes (
   controle text not null
     constraint prix_achat_lignes_controle check (controle in ('exact', 'écart expliqué', 'sans objet')),
   explication text constraint prix_achat_lignes_explication check (char_length(explication) <= 500),
+  -- Tapée par l'équipe à la place d'une ligne mise de côté (prix_achat_ligne_de_cote, « saisir »).
+  saisie_main boolean not null default false,
   ecart numeric generated always as (montant - quantite * prix_net_unitaire) stored,
   -- Regroupement par article : le numéro d'article, à défaut la désignation sans accents ni majuscules.
   cle_article text generated always as (
@@ -208,6 +253,165 @@ comment on column public.prix_achat_lignes.controle is
 -- =====================================================================================================================
 -- 3. Enregistrer un document et ses lignes.
 
+-- 3a. Trois aides privées : personne ne peut les appeler (aucun droit d'exécution) ; seules les fonctions d'écriture
+--     ci-dessous s'en servent, sous leur propriétaire. Elles font que l'enregistrement d'un document et la saisie d'une
+--     ligne mise de côté contrôlent, écrivent et jugent exactement de la même façon.
+
+create function public.prix_achat_ligne_controler(p_ligne jsonb, p_libelle text)
+returns text
+language plpgsql
+immutable
+set search_path = ''
+as $$
+-- p_ligne : { rubrique, commande, position, article, designation, complement, quantite, unite, prix_brut, rabais_pct,
+--   majoration_pct, prix_net, prix_pour, prix_net_unitaire, montant, hors_total, nature, explication } (ces clés seulement ;
+--   quantite, prix_net_unitaire, montant et nature obligatoires ; designation ou article ; rabais_pct négatif,
+--   majoration_pct positive ; si prix_net est donné, prix_net_unitaire × prix_pour = prix_net à 1 % près).
+-- Rend le contrôle de la ligne (« exact », « écart expliqué », « sans objet ») ou la refuse (22023 ; le message commence
+-- par p_libelle : « Ligne 3 », « Ligne saisie »).
+declare
+  e jsonb := p_ligne;
+  v_cle text;
+  v_max integer;
+  v_q numeric;
+  v_pnu numeric;
+  v_m numeric;
+  v_pn numeric;
+  v_pp numeric;
+begin
+  if e is null or jsonb_typeof(e) <> 'object' then
+    raise exception '% : illisible.', p_libelle using errcode = '22023';
+  end if;
+  select k into v_cle from jsonb_object_keys(e) k
+  where k not in ('rubrique', 'commande', 'position', 'article', 'designation', 'complement', 'quantite', 'unite',
+                  'prix_brut', 'rabais_pct', 'majoration_pct', 'prix_net', 'prix_pour', 'prix_net_unitaire', 'montant',
+                  'hors_total', 'nature', 'explication')
+  limit 1;
+  if v_cle is not null then
+    raise exception '% : clé inconnue « % ».', p_libelle, v_cle using errcode = '22023';
+  end if;
+  for v_cle, v_max in
+    select * from (values ('rubrique', 100), ('commande', 40), ('position', 20), ('article', 60), ('designation', 500),
+                          ('complement', 2000), ('unite', 20), ('nature', 10), ('explication', 500)) t(k, m)
+  loop
+    if coalesce(jsonb_typeof(e -> v_cle), 'null') not in ('null', 'string') then
+      raise exception '% : « % » doit être un texte.', p_libelle, v_cle using errcode = '22023';
+    end if;
+    if char_length(e ->> v_cle) > v_max then
+      raise exception '% : « % » dépasse % caractères.', p_libelle, v_cle, v_max using errcode = '22023';
+    end if;
+  end loop;
+  for v_cle in select unnest(array['quantite', 'prix_net_unitaire', 'montant', 'prix_brut', 'rabais_pct',
+                                   'majoration_pct', 'prix_net', 'prix_pour']) loop
+    if coalesce(jsonb_typeof(e -> v_cle), 'null') not in ('null', 'number') then
+      raise exception '% : « % » doit être un nombre.', p_libelle, v_cle using errcode = '22023';
+    end if;
+    if abs((e ->> v_cle)::numeric) >= 1e10 then
+      raise exception '% : « % » hors des bornes.', p_libelle, v_cle using errcode = '22023';
+    end if;
+  end loop;
+  if coalesce(jsonb_typeof(e -> 'hors_total'), 'null') not in ('null', 'boolean') then
+    raise exception '% : « hors_total » doit être vrai ou faux.', p_libelle using errcode = '22023';
+  end if;
+  if coalesce(e ->> 'nature', '') not in ('article', 'frais', 'gratuit', 'acompte') then
+    raise exception '% : nature « % » inconnue (article, frais, gratuit, acompte).', p_libelle, e ->> 'nature'
+      using errcode = '22023';
+  end if;
+  if nullif(btrim(e ->> 'designation'), '') is null and nullif(btrim(e ->> 'article'), '') is null then
+    raise exception '% : il faut une désignation ou un numéro d''article.', p_libelle using errcode = '22023';
+  end if;
+  v_q := (e ->> 'quantite')::numeric;
+  v_pnu := (e ->> 'prix_net_unitaire')::numeric;
+  v_m := (e ->> 'montant')::numeric;
+  if v_q is null or v_pnu is null or v_m is null then
+    raise exception '% : quantité, prix net par unité et montant sont obligatoires.', p_libelle using errcode = '22023';
+  end if;
+  if scale(v_m) > 2 then
+    raise exception '% : montant % illisible (centimes au plus).', p_libelle, v_m using errcode = '22023';
+  end if;
+  v_pp := coalesce((e ->> 'prix_pour')::numeric, 1);
+  if v_pp <= 0 then
+    raise exception '% : « prix_pour » doit être positif (1, 100, 1000).', p_libelle using errcode = '22023';
+  end if;
+  -- Le prix net et le prix par unité vont ensemble : un « prix pour 100 » mal divisé ne s'explique pas, il se corrige.
+  v_pn := (e ->> 'prix_net')::numeric;
+  if v_pn is not null and abs(v_pnu * v_pp - v_pn) > greatest(0.01, abs(v_pn) * 0.01) then
+    raise exception '% : prix net par unité % × prix pour % = % ≠ prix net %. Corriger la ligne (un prix pour 100 ou pour 1000 mal divisé ?).',
+      p_libelle, v_pnu, v_pp, round(v_pnu * v_pp, 4), v_pn using errcode = '22023';
+  end if;
+  if (e ->> 'rabais_pct')::numeric > 0 then
+    raise exception '% : rabais % : un rabais s''écrit négatif (-25 pour 25 %% de moins).', p_libelle, e ->> 'rabais_pct'
+      using errcode = '22023';
+  end if;
+  if (e ->> 'majoration_pct')::numeric < 0 then
+    raise exception '% : majoration % : une majoration s''écrit positive (un rabais va dans rabais_pct).', p_libelle,
+      e ->> 'majoration_pct' using errcode = '22023';
+  end if;
+  -- Le contrôle : quantité × prix net par unité = montant, à un demi-centime près, plus un demi-dix-millième par unité
+  -- de quantité (le prix par unité est tenu à 4 décimales). L'acompte n'y est pas soumis (une part d'une base).
+  if e ->> 'nature' = 'acompte' then
+    return 'sans objet';
+  end if;
+  if abs(v_m - v_q * v_pnu) <= 0.005 + abs(v_q) * 0.00005 then
+    return 'exact';
+  end if;
+  if nullif(btrim(e ->> 'explication'), '') is null then
+    raise exception '% : quantité × prix net par unité = % ≠ montant %. Corriger la ligne, ou dire pourquoi (explication).',
+      p_libelle, round(v_q * v_pnu, 4), v_m using errcode = '22023';
+  end if;
+  return 'écart expliqué';
+end;
+$$;
+revoke all on function public.prix_achat_ligne_controler(jsonb, text) from public, anon, authenticated, service_role;
+comment on function public.prix_achat_ligne_controler(jsonb, text) is
+  'Prix d''achat fournisseurs, aide privée : contrôle une ligne et rend son contrôle, ou la refuse (22023). Personne ne l''appelle directement (20261128100000).';
+
+create function public.prix_achat_ligne_ecrire(p_document uuid, p_rang integer, p_ligne jsonb, p_saisie_main boolean)
+returns void
+language plpgsql
+volatile
+set search_path = ''
+as $$
+-- Écrit une ligne déjà contrôlée (le contrôle est refait ici : la même règle, jamais une autre).
+begin
+  insert into public.prix_achat_lignes (document_id, rang, rubrique, commande, position, article, designation, complement,
+    quantite, unite, prix_brut, rabais_pct, majoration_pct, prix_net, prix_pour, prix_net_unitaire, montant, hors_total,
+    nature, controle, explication, saisie_main)
+  values (p_document, p_rang,
+    nullif(btrim(p_ligne ->> 'rubrique'), ''), nullif(btrim(p_ligne ->> 'commande'), ''), nullif(btrim(p_ligne ->> 'position'), ''),
+    nullif(btrim(p_ligne ->> 'article'), ''), nullif(btrim(p_ligne ->> 'designation'), ''), nullif(btrim(p_ligne ->> 'complement'), ''),
+    (p_ligne ->> 'quantite')::numeric, nullif(btrim(p_ligne ->> 'unite'), ''),
+    (p_ligne ->> 'prix_brut')::numeric, (p_ligne ->> 'rabais_pct')::numeric, (p_ligne ->> 'majoration_pct')::numeric,
+    (p_ligne ->> 'prix_net')::numeric, coalesce((p_ligne ->> 'prix_pour')::numeric, 1), (p_ligne ->> 'prix_net_unitaire')::numeric,
+    (p_ligne ->> 'montant')::numeric, coalesce((p_ligne ->> 'hors_total')::boolean, false), p_ligne ->> 'nature',
+    public.prix_achat_ligne_controler(p_ligne, 'Ligne ' || p_rang), nullif(btrim(p_ligne ->> 'explication'), ''),
+    coalesce(p_saisie_main, false));
+end;
+$$;
+revoke all on function public.prix_achat_ligne_ecrire(uuid, integer, jsonb, boolean) from public, anon, authenticated, service_role;
+comment on function public.prix_achat_ligne_ecrire(uuid, integer, jsonb, boolean) is
+  'Prix d''achat fournisseurs, aide privée : écrit une ligne contrôlée. Personne ne l''appelle directement (20261128100000).';
+
+create function public.prix_achat_verdict(p_total numeric, p_somme numeric, p_lignes integer, p_monnaie text)
+returns text
+language sql
+immutable
+set search_path = ''
+as $$
+  -- « juste » : au centime ; ou, en francs, la somme arrondie aux 5 centimes égale le total (l'arrondi suisse, imprimé
+  -- par plusieurs fournisseurs du dossier). Un écart d'un centime qui n'est pas cet arrondi reste un « écart ».
+  select case
+    when p_total is null or coalesce(p_lignes, 0) = 0 then 'non lu'
+    when p_somme = p_total then 'juste'
+    when p_monnaie = 'CHF' and round(p_somme * 20) / 20 = p_total then 'juste'
+    else 'écart' end;
+$$;
+revoke all on function public.prix_achat_verdict(numeric, numeric, integer, text) from public, anon, authenticated, service_role;
+comment on function public.prix_achat_verdict(numeric, numeric, integer, text) is
+  'Prix d''achat fournisseurs, aide privée : le verdict d''un document (juste, écart, non lu). Personne ne l''appelle directement (20261128100000).';
+
+-- 3b. Enregistrer.
+
 create function public.prix_achat_enregistrer(p_document jsonb, p_lignes jsonb)
 returns jsonb
 language plpgsql
@@ -217,13 +421,11 @@ set search_path = ''
 set lock_timeout = '5s'
 as $$
 -- p_document : { fournisseur, type_document, numero_document, version, date_document (AAAA-MM-JJ), monnaie, total_ht_imprime,
---   explication, empreinte_fichier, nom_fichier, chemin_fichier, lignes_non_lues, company_id } (ces clés seulement ;
---   fournisseur, type_document et empreinte_fichier obligatoires ; nom_fichier est accepté et ignoré, jamais gardé).
--- p_lignes : un tableau (vide permis : document non lu) d'objets { rubrique, commande, position, article, designation,
---   complement, quantite, unite, prix_brut, rabais_pct, majoration_pct, prix_net, prix_pour, prix_net_unitaire, montant,
---   hors_total, nature, explication } (ces clés seulement ; quantite, prix_net_unitaire, montant et nature obligatoires ;
---   designation ou article ; rabais_pct négatif, majoration_pct positive ; si prix_net est donné, prix_net_unitaire ×
---   prix_pour = prix_net à 1 % près).
+--   explication, empreinte_fichier, nom_fichier, chemin_fichier, lignes_non_lues, lignes_de_cote, company_id } (ces clés
+--   seulement ; fournisseur, type_document et empreinte_fichier obligatoires ; nom_fichier est accepté et ignoré, jamais
+--   gardé ; lignes_de_cote : un tableau d'objets { texte, raison }, les lignes mises de côté telles qu'imprimées).
+-- p_lignes : un tableau (vide permis : document non lu) de lignes (clés et règles : prix_achat_ligne_controler).
+-- Rend { id, action (cree, remplace, double), verdict, compte, somme_des_lignes, ecart, nombre_lignes, lignes_expliquees }.
 declare
   v_type text;
   v_cle text;
@@ -231,9 +433,6 @@ declare
   e jsonb;
   v_rang bigint;
   v_n integer;
-  v_q numeric;
-  v_pnu numeric;
-  v_m numeric;
   v_date date;
   v_total numeric;
   v_empreinte text;
@@ -241,10 +440,10 @@ declare
   v_company uuid;
   v_non_lues_n numeric;
   v_non_lues integer;
+  v_de_cote jsonb := '[]'::jsonb;
+  v_compte boolean;
   v_cle_fournisseur text;
   v_meme_numero public.prix_achat_documents;
-  v_pn numeric;
-  v_pp numeric;
   v_somme numeric;
   v_verdict text;
   v_contenu text;
@@ -265,7 +464,7 @@ begin
   select k into v_cle from jsonb_object_keys(p_document) k
   where k not in ('fournisseur', 'type_document', 'numero_document', 'version', 'date_document', 'monnaie',
                   'total_ht_imprime', 'explication', 'empreinte_fichier', 'nom_fichier', 'chemin_fichier',
-                  'lignes_non_lues', 'company_id')
+                  'lignes_non_lues', 'lignes_de_cote', 'company_id')
   limit 1;
   if v_cle is not null then
     raise exception 'Document : clé inconnue « % ».', v_cle using errcode = '22023';
@@ -328,6 +527,43 @@ begin
       using errcode = '22023';
   end if;
   v_non_lues := v_non_lues_n::integer;
+
+  -- Les lignes mises de côté (illisibles ou incohérentes, jamais devinées) : la base les numérote et les pose « a_voir ».
+  if coalesce(jsonb_typeof(p_document -> 'lignes_de_cote'), 'null') not in ('null', 'array') then
+    raise exception 'Document : « lignes_de_cote » doit être un tableau.' using errcode = '22023';
+  end if;
+  if jsonb_typeof(p_document -> 'lignes_de_cote') = 'array' then
+    if jsonb_array_length(p_document -> 'lignes_de_cote') > 500 then
+      raise exception 'Document : 500 lignes mises de côté au plus.' using errcode = '22023';
+    end if;
+    for e, v_rang in select t.e, t.o from jsonb_array_elements(p_document -> 'lignes_de_cote') with ordinality t(e, o) loop
+      if jsonb_typeof(e) <> 'object' then
+        raise exception 'Ligne de côté % : illisible.', v_rang using errcode = '22023';
+      end if;
+      select k into v_cle from jsonb_object_keys(e) k where k not in ('texte', 'raison') limit 1;
+      if v_cle is not null then
+        raise exception 'Ligne de côté % : clé inconnue « % » (texte, raison).', v_rang, v_cle using errcode = '22023';
+      end if;
+      if coalesce(jsonb_typeof(e -> 'texte'), 'null') <> 'string' or btrim(e ->> 'texte') = '' or char_length(e ->> 'texte') > 1000 then
+        raise exception 'Ligne de côté % : le texte (la ligne telle qu''imprimée, 1000 caractères au plus) est obligatoire.', v_rang
+          using errcode = '22023';
+      end if;
+      if coalesce(jsonb_typeof(e -> 'raison'), 'null') <> 'string' or btrim(e ->> 'raison') = '' or char_length(e ->> 'raison') > 200 then
+        raise exception 'Ligne de côté % : la raison (200 caractères au plus) est obligatoire.', v_rang using errcode = '22023';
+      end if;
+    end loop;
+    select coalesce(jsonb_agg(jsonb_build_object('rang', t.o, 'texte', btrim(t.e ->> 'texte'), 'raison', btrim(t.e ->> 'raison'),
+                                                 'etat', 'a_voir') order by t.o), '[]'::jsonb)
+    into v_de_cote
+    from jsonb_array_elements(p_document -> 'lignes_de_cote') with ordinality t(e, o);
+    if coalesce(jsonb_typeof(p_document -> 'lignes_non_lues'), 'null') <> 'null'
+       and v_non_lues <> jsonb_array_length(v_de_cote) then
+      raise exception 'Document : « lignes_non_lues » (%) ne s''accorde pas avec les % ligne(s) mise(s) de côté envoyée(s).',
+        v_non_lues, jsonb_array_length(v_de_cote) using errcode = '22023';
+    end if;
+    v_non_lues := jsonb_array_length(v_de_cote);
+  end if;
+
   if p_document ->> 'company_id' is not null then
     begin
       v_company := (p_document ->> 'company_id')::uuid;
@@ -347,96 +583,19 @@ begin
     raise exception 'Trop de lignes : 2000 au plus par document.' using errcode = '22023';
   end if;
   for e, v_rang in select t.e, t.o from jsonb_array_elements(p_lignes) with ordinality t(e, o) loop
-    if jsonb_typeof(e) <> 'object' then
-      raise exception 'Ligne % : illisible.', v_rang using errcode = '22023';
-    end if;
-    select k into v_cle from jsonb_object_keys(e) k
-    where k not in ('rubrique', 'commande', 'position', 'article', 'designation', 'complement', 'quantite', 'unite',
-                    'prix_brut', 'rabais_pct', 'majoration_pct', 'prix_net', 'prix_pour', 'prix_net_unitaire', 'montant',
-                    'hors_total', 'nature', 'explication')
-    limit 1;
-    if v_cle is not null then
-      raise exception 'Ligne % : clé inconnue « % ».', v_rang, v_cle using errcode = '22023';
-    end if;
-    for v_cle, v_max in
-      select * from (values ('rubrique', 100), ('commande', 40), ('position', 20), ('article', 60), ('designation', 500),
-                            ('complement', 2000), ('unite', 20), ('nature', 10), ('explication', 500)) t(k, m)
-    loop
-      if coalesce(jsonb_typeof(e -> v_cle), 'null') not in ('null', 'string') then
-        raise exception 'Ligne % : « % » doit être un texte.', v_rang, v_cle using errcode = '22023';
-      end if;
-      if char_length(e ->> v_cle) > v_max then
-        raise exception 'Ligne % : « % » dépasse % caractères.', v_rang, v_cle, v_max using errcode = '22023';
-      end if;
-    end loop;
-    for v_cle in select unnest(array['quantite', 'prix_net_unitaire', 'montant', 'prix_brut', 'rabais_pct',
-                                     'majoration_pct', 'prix_net', 'prix_pour']) loop
-      if coalesce(jsonb_typeof(e -> v_cle), 'null') not in ('null', 'number') then
-        raise exception 'Ligne % : « % » doit être un nombre.', v_rang, v_cle using errcode = '22023';
-      end if;
-      if abs((e ->> v_cle)::numeric) >= 1e10 then
-        raise exception 'Ligne % : « % » hors des bornes.', v_rang, v_cle using errcode = '22023';
-      end if;
-    end loop;
-    if coalesce(jsonb_typeof(e -> 'hors_total'), 'null') not in ('null', 'boolean') then
-      raise exception 'Ligne % : « hors_total » doit être vrai ou faux.', v_rang using errcode = '22023';
-    end if;
-    if coalesce(e ->> 'nature', '') not in ('article', 'frais', 'gratuit', 'acompte') then
-      raise exception 'Ligne % : nature « % » inconnue (article, frais, gratuit, acompte).', v_rang, e ->> 'nature'
-        using errcode = '22023';
-    end if;
-    if nullif(btrim(e ->> 'designation'), '') is null and nullif(btrim(e ->> 'article'), '') is null then
-      raise exception 'Ligne % : il faut une désignation ou un numéro d''article.', v_rang using errcode = '22023';
-    end if;
-    v_q := (e ->> 'quantite')::numeric;
-    v_pnu := (e ->> 'prix_net_unitaire')::numeric;
-    v_m := (e ->> 'montant')::numeric;
-    if v_q is null or v_pnu is null or v_m is null then
-      raise exception 'Ligne % : quantité, prix net par unité et montant sont obligatoires.', v_rang using errcode = '22023';
-    end if;
-    if scale(v_m) > 2 then
-      raise exception 'Ligne % : montant % illisible (centimes au plus).', v_rang, v_m using errcode = '22023';
-    end if;
-    v_pp := coalesce((e ->> 'prix_pour')::numeric, 1);
-    if v_pp <= 0 then
-      raise exception 'Ligne % : « prix_pour » doit être positif (1, 100, 1000).', v_rang using errcode = '22023';
-    end if;
-    -- Le prix net et le prix par unité vont ensemble : un « prix pour 100 » mal divisé ne s'explique pas, il se corrige.
-    v_pn := (e ->> 'prix_net')::numeric;
-    if v_pn is not null and abs(v_pnu * v_pp - v_pn) > greatest(0.01, abs(v_pn) * 0.01) then
-      raise exception 'Ligne % : prix net par unité % × prix pour % = % ≠ prix net %. Corriger la ligne (un prix pour 100 ou pour 1000 mal divisé ?).',
-        v_rang, v_pnu, v_pp, round(v_pnu * v_pp, 4), v_pn using errcode = '22023';
-    end if;
-    if (e ->> 'rabais_pct')::numeric > 0 then
-      raise exception 'Ligne % : rabais % : un rabais s''écrit négatif (-25 pour 25 %% de moins).', v_rang, e ->> 'rabais_pct'
-        using errcode = '22023';
-    end if;
-    if (e ->> 'majoration_pct')::numeric < 0 then
-      raise exception 'Ligne % : majoration % : une majoration s''écrit positive (un rabais va dans rabais_pct).', v_rang,
-        e ->> 'majoration_pct' using errcode = '22023';
-    end if;
-    -- Le contrôle : quantité × prix net par unité = montant, à un demi-centime près, plus un demi-dix-millième par unité
-    -- de quantité (le prix par unité est tenu à 4 décimales). L'acompte n'y est pas soumis (une part d'une base).
-    if e ->> 'nature' <> 'acompte'
-       and abs(v_m - v_q * v_pnu) > 0.005 + abs(v_q) * 0.00005
-       and nullif(btrim(e ->> 'explication'), '') is null then
-      raise exception 'Ligne % : quantité × prix net par unité = % ≠ montant %. Corriger la ligne, ou dire pourquoi (explication).',
-        v_rang, round(v_q * v_pnu, 4), v_m using errcode = '22023';
-    end if;
+    perform public.prix_achat_ligne_controler(e, 'Ligne ' || v_rang);
   end loop;
 
-  -- ---- Le calcul : somme des lignes comptées, verdict, clé du contenu.
+  -- ---- Le calcul : somme des lignes comptées, verdict, compte, clé du contenu.
   select coalesce(sum((t.e ->> 'montant')::numeric) filter (where not coalesce((t.e ->> 'hors_total')::boolean, false)), 0),
          count(*)::integer
   into v_somme, v_n
   from jsonb_array_elements(p_lignes) t(e);
-  -- « juste » : au centime ; ou, en francs, la somme arrondie aux 5 centimes égale le total (l'arrondi suisse, imprimé
-  -- par plusieurs fournisseurs du dossier). Un écart d'un centime qui n'est pas cet arrondi reste un « écart ».
-  v_verdict := case
-    when v_total is null or v_n = 0 then 'non lu'
-    when v_somme = v_total then 'juste'
-    when coalesce(p_document ->> 'monnaie', 'CHF') = 'CHF' and round(v_somme * 20) / 20 = v_total then 'juste'
-    else 'écart' end;
+  v_verdict := public.prix_achat_verdict(v_total, v_somme, v_n, coalesce(p_document ->> 'monnaie', 'CHF'));
+  -- Les prix comptent d'eux-mêmes si le total est juste, ou si des lignes ont été mises de côté (l'écart leur revient ;
+  -- chaque ligne lue a été vérifiée une à une). Un écart sans ligne de côté, ou un document non lu, attend « Garder
+  -- quand même » (prix_achat_garder).
+  v_compte := v_verdict = 'juste' or (v_verdict = 'écart' and v_non_lues > 0);
   v_contenu := md5(jsonb_build_array(
     coalesce(public.cle_texte(p_document ->> 'fournisseur'), ''), v_type,
     nullif(btrim(p_document ->> 'numero_document'), ''), nullif(btrim(p_document ->> 'version'), ''), v_date,
@@ -473,7 +632,7 @@ begin
       v_meme_contenu := v_meme_numero;
     end if;
     return jsonb_build_object('id', v_meme_contenu.id, 'action', 'double', 'verdict', v_meme_contenu.verdict,
-      'somme_des_lignes', v_meme_contenu.somme_des_lignes, 'ecart', v_meme_contenu.ecart,
+      'compte', v_meme_contenu.compte, 'somme_des_lignes', v_meme_contenu.somme_des_lignes, 'ecart', v_meme_contenu.ecart,
       'nombre_lignes', v_meme_contenu.nombre_lignes,
       'lignes_expliquees', (select count(*) from public.prix_achat_lignes l
                             where l.document_id = v_meme_contenu.id and l.controle = 'écart expliqué'));
@@ -488,6 +647,8 @@ begin
   end if;
 
   if v_meme_fichier.id is not null then
+    -- Une nouvelle lecture du même fichier repart de zéro : ses lignes, ses lignes de côté, son « compte » ; un « Garder
+    -- quand même » donné à l'ancienne lecture ne vaut pas pour la nouvelle.
     v_id := v_meme_fichier.id;
     v_action := 'remplace';
     delete from public.prix_achat_lignes l where l.document_id = v_id;
@@ -502,7 +663,11 @@ begin
       somme_des_lignes = v_somme,
       nombre_lignes = v_n,
       lignes_non_lues = v_non_lues,
+      lignes_de_cote = v_de_cote,
       verdict = v_verdict,
+      compte = v_compte,
+      garde_par = null,
+      garde_le = null,
       explication = nullif(btrim(p_document ->> 'explication'), ''),
       cle_contenu = v_contenu,
       -- Un chemin déjà connu n'est jamais perdu (le fichier resterait dans le seau sans document).
@@ -513,37 +678,22 @@ begin
   else
     v_action := 'cree';
     insert into public.prix_achat_documents (fournisseur, type_document, numero_document, version, date_document, monnaie,
-      total_ht_imprime, somme_des_lignes, nombre_lignes, lignes_non_lues, verdict, explication, empreinte_fichier,
-      cle_contenu, chemin_fichier, company_id, depose_par)
+      total_ht_imprime, somme_des_lignes, nombre_lignes, lignes_non_lues, lignes_de_cote, verdict, compte, explication,
+      empreinte_fichier, cle_contenu, chemin_fichier, company_id, depose_par)
     values (btrim(p_document ->> 'fournisseur'), v_type, nullif(btrim(p_document ->> 'numero_document'), ''),
       nullif(btrim(p_document ->> 'version'), ''), v_date, coalesce(p_document ->> 'monnaie', 'CHF'), v_total, v_somme, v_n,
-      v_non_lues, v_verdict, nullif(btrim(p_document ->> 'explication'), ''), v_empreinte, v_contenu,
+      v_non_lues, v_de_cote, v_verdict, v_compte, nullif(btrim(p_document ->> 'explication'), ''), v_empreinte, v_contenu,
       v_chemin, v_company, (select auth.uid()))
     returning id into v_id;
   end if;
 
-  insert into public.prix_achat_lignes (document_id, rang, rubrique, commande, position, article, designation, complement,
-    quantite, unite, prix_brut, rabais_pct, majoration_pct, prix_net, prix_pour, prix_net_unitaire, montant, hors_total,
-    nature, controle, explication)
-  select v_id, t.o,
-    nullif(btrim(t.e ->> 'rubrique'), ''), nullif(btrim(t.e ->> 'commande'), ''), nullif(btrim(t.e ->> 'position'), ''),
-    nullif(btrim(t.e ->> 'article'), ''), nullif(btrim(t.e ->> 'designation'), ''), nullif(btrim(t.e ->> 'complement'), ''),
-    x.q, nullif(btrim(t.e ->> 'unite'), ''),
-    (t.e ->> 'prix_brut')::numeric, (t.e ->> 'rabais_pct')::numeric, (t.e ->> 'majoration_pct')::numeric,
-    (t.e ->> 'prix_net')::numeric, coalesce((t.e ->> 'prix_pour')::numeric, 1), x.pnu, x.m,
-    coalesce((t.e ->> 'hors_total')::boolean, false), t.e ->> 'nature',
-    case
-      when t.e ->> 'nature' = 'acompte' then 'sans objet'
-      when abs(x.m - x.q * x.pnu) <= 0.005 + abs(x.q) * 0.00005 then 'exact'
-      else 'écart expliqué' end,
-    nullif(btrim(t.e ->> 'explication'), '')
-  from jsonb_array_elements(p_lignes) with ordinality t(e, o)
-  cross join lateral (select (t.e ->> 'quantite')::numeric as q, (t.e ->> 'prix_net_unitaire')::numeric as pnu,
-                             (t.e ->> 'montant')::numeric as m) x;
+  for e, v_rang in select t.e, t.o from jsonb_array_elements(p_lignes) with ordinality t(e, o) loop
+    perform public.prix_achat_ligne_ecrire(v_id, v_rang::integer, e, false);
+  end loop;
 
   select count(*) into v_expliquees from public.prix_achat_lignes l where l.document_id = v_id and l.controle = 'écart expliqué';
-  return jsonb_build_object('id', v_id, 'action', v_action, 'verdict', v_verdict, 'somme_des_lignes', v_somme,
-    'ecart', v_total - v_somme, 'nombre_lignes', v_n, 'lignes_expliquees', v_expliquees);
+  return jsonb_build_object('id', v_id, 'action', v_action, 'verdict', v_verdict, 'compte', v_compte,
+    'somme_des_lignes', v_somme, 'ecart', v_total - v_somme, 'nombre_lignes', v_n, 'lignes_expliquees', v_expliquees);
 end;
 $$;
 
@@ -551,7 +701,138 @@ revoke all on function public.prix_achat_enregistrer(jsonb, jsonb) from public, 
 grant execute on function public.prix_achat_enregistrer(jsonb, jsonb) to authenticated, service_role;
 
 comment on function public.prix_achat_enregistrer(jsonb, jsonb) is
-  'Prix d''achat fournisseurs : la seule porte d''écriture. Contrôle le document et chaque ligne (quantité × prix net par unité = montant à l''arrondi près ; sinon refus, ou « écart expliqué » avec une explication ; prix net par unité × prix pour = prix net à 1 % près ; rabais négatif, majoration positive), calcule la somme et le verdict, écrit le tout en une transaction ; même fichier : remplacé ; autre fichier au même contenu, ou facture (avoir) du même fournisseur au même numéro : « double », rien d''écrit. L''équipe ou le serveur (20261128100000).';
+  'Prix d''achat fournisseurs : la seule porte d''écriture d''un document. Contrôle le document et chaque ligne (prix_achat_ligne_controler), range les lignes mises de côté (« a_voir »), calcule la somme, le verdict et « compte » (juste, ou écart avec lignes de côté), écrit le tout en une transaction ; même fichier : remplacé (lecture neuve) ; autre fichier au même contenu, ou facture (avoir) du même fournisseur au même numéro : « double », rien d''écrit. L''équipe ou le serveur (20261128100000).';
+
+-- 3c. « Garder quand même » : les prix d'un document à écart (ou non lu) comptent.
+
+create function public.prix_achat_garder(p_document uuid)
+returns jsonb
+language plpgsql
+volatile
+security definer
+set search_path = ''
+set lock_timeout = '5s'
+as $$
+declare
+  v_compte boolean;
+begin
+  if not (coalesce((select public.is_team_member()), false) or (select auth.role()) = 'service_role') then
+    raise exception 'Réservé à l''équipe.' using errcode = '42501';
+  end if;
+  if p_document is null then
+    raise exception 'Document obligatoire.' using errcode = '22023';
+  end if;
+  perform pg_advisory_xact_lock(7323, 1);
+  select d.compte into v_compte from public.prix_achat_documents d where d.id = p_document;
+  if not found then
+    return jsonb_build_object('action', 'absent');
+  end if;
+  if v_compte then
+    return jsonb_build_object('action', 'deja');
+  end if;
+  update public.prix_achat_documents d
+  set compte = true, garde_par = (select auth.uid()), garde_le = now()
+  where d.id = p_document;
+  return jsonb_build_object('action', 'garde');
+end;
+$$;
+
+revoke all on function public.prix_achat_garder(uuid) from public, anon, authenticated, service_role;
+grant execute on function public.prix_achat_garder(uuid) to authenticated, service_role;
+
+comment on function public.prix_achat_garder(uuid) is
+  'Prix d''achat fournisseurs : « Garder quand même ». Les prix du document comptent (compte, garde_par, garde_le) ; sans effet si déjà vrai. Rend { action : garde, deja, absent }. L''équipe ou le serveur (20261128100000).';
+
+-- 3d. Décider d'une ligne mise de côté : « Laisser de côté » ou « Taper le prix ».
+
+create function public.prix_achat_ligne_de_cote(p_document uuid, p_rang integer, p_action text, p_ligne jsonb default null)
+returns jsonb
+language plpgsql
+volatile
+security definer
+set search_path = ''
+set lock_timeout = '5s'
+as $$
+-- p_action « laisser » : la ligne de côté devient « laissee ». « saisir » : p_ligne (mêmes clés et mêmes contrôles qu'une
+-- ligne de prix_achat_enregistrer) est ajoutée au document (saisie_main, au rang suivant), la ligne de côté devient
+-- « saisie », la somme, l'écart et le verdict sont recalculés ; « compte » ne repasse jamais à faux (il devient vrai si le
+-- total est désormais juste). La clé du contenu ne change pas : elle dit ce qui a été lu du fichier, pas ce qui a été tapé.
+-- Rend { action : laissee, saisie ; verdict ; ecart }.
+declare
+  d public.prix_achat_documents;
+  v_ligne jsonb;
+  v_rang_ligne integer;
+  v_somme numeric;
+  v_n integer;
+  v_verdict text;
+  v_etat text;
+  v_ecart numeric;
+begin
+  if not (coalesce((select public.is_team_member()), false) or (select auth.role()) = 'service_role') then
+    raise exception 'Réservé à l''équipe.' using errcode = '42501';
+  end if;
+  if p_action is null or p_action not in ('laisser', 'saisir') then
+    raise exception 'Action « % » inconnue (laisser, saisir).', p_action using errcode = '22023';
+  end if;
+  if p_document is null or p_rang is null then
+    raise exception 'Le document et le numéro de la ligne mise de côté sont obligatoires.' using errcode = '22023';
+  end if;
+  if p_action = 'laisser' and p_ligne is not null then
+    raise exception 'Laisser de côté : aucune ligne à taper.' using errcode = '22023';
+  end if;
+  if p_action = 'saisir' and p_ligne is null then
+    raise exception 'Taper le prix : la ligne tapée est obligatoire.' using errcode = '22023';
+  end if;
+  perform pg_advisory_xact_lock(7323, 1);
+  select * into d from public.prix_achat_documents x where x.id = p_document;
+  if not found then
+    raise exception 'Document introuvable (déjà retiré ?).' using errcode = '22023';
+  end if;
+  select t.e into v_ligne from jsonb_array_elements(d.lignes_de_cote) t(e) where (t.e ->> 'rang')::integer = p_rang;
+  if v_ligne is null then
+    raise exception 'Ligne mise de côté n° % introuvable sur ce document.', p_rang using errcode = '22023';
+  end if;
+  if v_ligne ->> 'etat' <> 'a_voir' then
+    raise exception 'Ligne mise de côté n° % : déjà décidée (%).', p_rang,
+      case v_ligne ->> 'etat' when 'laissee' then 'laissée de côté' when 'saisie' then 'prix tapé' else v_ligne ->> 'etat' end
+      using errcode = '22023';
+  end if;
+
+  if p_action = 'saisir' then
+    perform public.prix_achat_ligne_controler(p_ligne, 'Ligne saisie');
+    select coalesce(max(l.rang), 0) + 1 into v_rang_ligne from public.prix_achat_lignes l where l.document_id = d.id;
+    perform public.prix_achat_ligne_ecrire(d.id, v_rang_ligne, p_ligne, true);
+    v_etat := 'saisie';
+  else
+    v_etat := 'laissee';
+  end if;
+
+  select coalesce(sum(l.montant) filter (where not l.hors_total), 0), count(*)::integer into v_somme, v_n
+  from public.prix_achat_lignes l where l.document_id = d.id;
+  v_verdict := public.prix_achat_verdict(d.total_ht_imprime, v_somme, v_n, d.monnaie);
+
+  update public.prix_achat_documents x set
+    lignes_de_cote = (
+      select jsonb_agg(case when (t.e ->> 'rang')::integer = p_rang then t.e || jsonb_build_object('etat', v_etat) else t.e end
+                       order by t.o)
+      from jsonb_array_elements(x.lignes_de_cote) with ordinality t(e, o)),
+    somme_des_lignes = v_somme,
+    nombre_lignes = v_n,
+    verdict = v_verdict,
+    compte = x.compte or v_verdict = 'juste'
+  where x.id = d.id
+  returning x.ecart into v_ecart;
+
+  return jsonb_build_object('action', case v_etat when 'saisie' then 'saisie' else 'laissee' end,
+    'verdict', v_verdict, 'ecart', v_ecart);
+end;
+$$;
+
+revoke all on function public.prix_achat_ligne_de_cote(uuid, integer, text, jsonb) from public, anon, authenticated, service_role;
+grant execute on function public.prix_achat_ligne_de_cote(uuid, integer, text, jsonb) to authenticated, service_role;
+
+comment on function public.prix_achat_ligne_de_cote(uuid, integer, text, jsonb) is
+  'Prix d''achat fournisseurs : décide d''une ligne mise de côté. « laisser » : laissée ; « saisir » : la ligne tapée (mêmes contrôles) est ajoutée, somme, écart et verdict recalculés, « compte » jamais remis à faux. Refus si la ligne n''existe pas ou est déjà décidée. L''équipe ou le serveur (20261128100000).';
 
 -- =====================================================================================================================
 -- 4. Retirer un document déposé par erreur.
@@ -658,7 +939,7 @@ begin
                  d.version desc nulls last, d.id desc, li.rang desc) as r
     from public.prix_achat_lignes li
     join public.prix_achat_documents d on d.id = li.document_id
-    where li.nature = 'article' and li.quantite > 0 and li.prix_net_unitaire > 0
+    where d.compte and li.nature = 'article' and li.quantite > 0 and li.prix_net_unitaire > 0
       and case p_sorte
             when 'factures' then d.type_document = 'facture' and not li.hors_total
             else d.type_document in ('offre', 'confirmation de commande') end
@@ -695,7 +976,7 @@ revoke all on function public.prix_achat_articles(text, text, integer, integer) 
 grant execute on function public.prix_achat_articles(text, text, integer, integer) to authenticated, service_role;
 
 comment on function public.prix_achat_articles(text, text, integer, integer) is
-  'Prix d''achat fournisseurs, par article (fournisseur + numéro d''article ou désignation + unité + monnaie) : dernier prix net par unité, sa date et son document, plus bas et plus haut, achats, lignes, quantité totale. p_sorte : « factures » (prix payés) ou « offres » (offres et confirmations). Recherche par mots. Légère, hors de la file commune (20261128100000).';
+  'Prix d''achat fournisseurs, par article (fournisseur + numéro d''article ou désignation + unité + monnaie), seulement les documents qui comptent : dernier prix net par unité, sa date et son document, plus bas et plus haut, achats, lignes, quantité totale. p_sorte : « factures » (prix payés) ou « offres » (offres et confirmations). Recherche par mots. Légère, hors de la file commune (20261128100000).';
 
 -- =====================================================================================================================
 -- 6. Le seau des fichiers déposés : privé, réservé à l'équipe.
@@ -715,3 +996,10 @@ create policy "Équipe : lecture des pièces d'achat" on storage.objects
   for select to authenticated using (bucket_id = 'achats' and (select public.is_team_member()));
 create policy "Équipe : suppression des pièces d'achat" on storage.objects
   for delete to authenticated using (bucket_id = 'achats' and (select public.is_team_member()));
+
+-- =====================================================================================================================
+-- 7. Le type de tâche « achats » : la lecture d'un fichier déposé (une tâche par fichier). Les autres types, inchangés.
+
+alter table public.jobs drop constraint jobs_type_check;
+alter table public.jobs
+  add constraint jobs_type_check check (type in ('collect','dossier','draft','drafts','daily','followups','architects','digest','estimate','quote','contact','achats'));
