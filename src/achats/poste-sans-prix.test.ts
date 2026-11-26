@@ -1,0 +1,238 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  arrondi5,
+  famillesDe,
+  garder,
+  lireCotes,
+  memeGamme,
+  partieDe,
+  plaquesParUnite,
+  prixComparables,
+  proposerPrix,
+  trouverMateriel,
+  uniteCanonique,
+  voisins,
+  type ArticleAchat,
+  type PosteBiblio,
+} from "./poste-sans-prix";
+
+// Des désignations telles qu'on les lit dans la bibliothèque de référence et sur les factures (textes réels), des prix
+// arrondis : rien de ce fichier ne va en base.
+
+const AUJ = "2026-11-26";
+
+function article(p: Partial<ArticleAchat> & Pick<ArticleAchat, "cle" | "designation" | "unite" | "dernier_prix">): ArticleAchat {
+  return {
+    fournisseur: "Gétaz-Miauton SA",
+    complement: null,
+    monnaie: "CHF",
+    dernier_le: "2026-08-19",
+    prix_min: p.dernier_prix,
+    prix_max: p.dernier_prix,
+    achats: 2,
+    sorte: "paye",
+    ...p,
+  };
+}
+
+const PBM60 = article({ cle: "pbm60", designation: "PBM 030 ép. 60 mm panneau", complement: "125x60 cm Isover 80PAN", unite: "M2", dernier_prix: 11.35, lignes: [{ prix: 11.35, rabais_pct: -52, le: "2026-08-19" }] });
+const PBM140 = article({ cle: "pbm140", designation: "PBM 030 ép. 140 mm panneau", complement: "125x60 cm Isover 8PAN", unite: "M2", dernier_prix: 25.63, lignes: [{ prix: 25.63, rabais_pct: -52, le: "2026-08-19" }] });
+const PBM200 = article({ cle: "pbm200", designation: "PBM 030 ép. 200 mm panneau", complement: "125x60 cm Isover", unite: "M2", dernier_prix: 36.22, lignes: [{ prix: 36.22, rabais_pct: -52, le: "2026-08-19" }] });
+const UNIROLL200 = article({ cle: "uni200", designation: "Uniroll 034 EP 200 mm Rl", complement: "2,20x1,20 m Isover", unite: "M2", dernier_prix: 18.28, lignes: [{ prix: 18.28, rabais_pct: -52, le: "2026-08-19" }] });
+const OSB15 = article({ cle: "osb15", designation: "OSB-3 PP R+C EGGER NON PONCE", complement: "S/FORMALDEHIDE 15MM 2500X675MM 72PAN", unite: "M2", dernier_prix: 11.38, achats: 1, lignes: [{ prix: 11.38, rabais_pct: -65, le: "2026-09-02" }] });
+const OSB25 = article({ cle: "osb25", designation: "OSB-3 PP R+C EGGER NON PONCE", complement: "S/FORMALDEHIDE 25MM 2500X675MM 95PAN", unite: "M2", dernier_prix: 12.17, achats: 1, lignes: [{ prix: 12.17, rabais_pct: -78, le: "2026-07-27" }] });
+const FERMA125 = article({ cle: "f125", designation: "Fermacell 12,5mm Art 71324", complement: "avec bordure TB 1000x1250mm 200PAN", unite: "M2", dernier_prix: 11.8, achats: 1, lignes: [{ prix: 11.8, rabais_pct: -26, le: "2026-08-19" }] });
+const FERMA15 = article({
+  cle: "f15",
+  designation: "FERMACELL 15MM ART 72101",
+  complement: "1500X1000MM 100PAN",
+  unite: "M2",
+  dernier_prix: 20.75,
+  dernier_le: "2026-10-14",
+  prix_min: 13.49,
+  prix_max: 20.75,
+  lignes: [
+    { prix: 20.75, rabais_pct: null, le: "2026-10-14" },
+    { prix: 13.49, rabais_pct: -35, le: "2026-07-29" },
+  ],
+});
+const EPS_FACADE = article({ cle: "eps60", designation: "Isolant ITE Eps 20 Façade ép. 60 mm", complement: "panneau 1000 x 500 mm", unite: "M2", dernier_prix: 9.7, dernier_le: "2026-11-04" });
+const EPS_PERIM = article({ cle: "eps160", designation: "Isolant ITE EPS périmétrique bleu", complement: "ép. 160 mm 1250 x 600 mm", unite: "M2", dernier_prix: 27, dernier_le: "2026-11-04" });
+const DUO_VISIBLE = article({ cle: "duo", designation: "DUO/TRIO EPICEA VISIBLE", complement: "140X200X13000MM 2PCE", unite: "M3", dernier_prix: 891 });
+const DUO_NON_VISIBLE = article({ cle: "duonv", designation: "DUO/TRIO NON-VISIBLE EPICEA C24", complement: "3PC100x200x13000mm", unite: "M3", dernier_prix: 545 });
+const LATTE = article({ cle: "latte", designation: "Latte brute sèche à l'air sapin/épicéa", complement: "CH 27x60 mm long. 5000 mm 110PCE", unite: "ML", dernier_prix: 0.935 });
+const TUILE = article({ cle: "tuile", designation: "Tuile Joran MO anthracite", complement: "301004009", unite: "PCE", dernier_prix: 2.88 });
+
+const LAINE = (ep: number) =>
+  `Isolation thermique entre chevrons ou montants d'ossature, panneaux/feutres de laine minérale autoserrants, lambda D max. 0.036 W/mK, RF1, épaisseur ${ep} mm, y compris coupes et ajustements`;
+const CLOISON = (ep: string) =>
+  `Cloison en plaques fibres-gypse ${ep} mm (type fermacell / Rigidur), ossature CW 75 / UW 75, 1 plaque par face, laine minérale 60 mm, joints collés/enduits Q2, hauteur jusqu'à 3.00 m`;
+const poste = (id: string, designation: string, unit: string, unit_price: number | null): PosteBiblio => ({ id, designation, unit, unit_price });
+
+test("unités : les écritures des factures et de la bibliothèque se ramènent à une forme", () => {
+  assert.equal(uniteCanonique("M2"), "m2");
+  assert.equal(uniteCanonique("m²"), "m2");
+  assert.equal(uniteCanonique("ML"), "m");
+  assert.equal(uniteCanonique("M3"), "m3");
+  assert.equal(uniteCanonique("PCE"), "pce");
+  assert.equal(uniteCanonique("RL"), null);
+  assert.equal(uniteCanonique("PQT"), null);
+});
+
+test("familles : la première matière nommée, pas le lieu ni les accessoires", () => {
+  assert.equal(famillesDe(LAINE(140))[0], "laine");
+  assert.equal(famillesDe("Lattage épicéa/sapin 24x48 mm pour tuiles à emboîtement en terre cuite")[0], "latte");
+  assert.deepEqual(famillesDe("Garniture ronde en acier inox CrNi pour sortie de ventilation sur couverture en tuiles"), []);
+  assert.deepEqual(famillesDe("Fenêtre de toit à rotation 55x70 cm (VELUX GGL CK01) y compris cadre de raccordement et collerette de sous-toiture"), []);
+  assert.deepEqual(famillesDe("Démontage de charpente existante (chevrons, pannes, solives), y compris lattage"), []);
+  assert.equal(famillesDe("Panneaux isolants de sous-couverture en fibres de bois 60 mm rainés-crêtés")[0], "fibres-bois");
+  assert.equal(famillesDe("Bavette (tôle d'égout) en acier inox, jusqu'à 3 plis")[0], undefined);
+  assert.deepEqual(famillesDe(CLOISON("12.5")).slice(0, 2), ["fibres-gypse", "laine"]);
+});
+
+test("cotes : épaisseur, couches, section, format, λ, aspect, classe d'EPS", () => {
+  assert.deepEqual(lireCotes(LAINE(200)).epaisseurs, [200]);
+  assert.deepEqual(lireCotes(LAINE(200)).lambda, { valeur: 0.036, max: true });
+  assert.deepEqual(lireCotes("FERMACELL 12,5MM ART 71002 1500X1000MM").epaisseurs, [12.5]);
+  assert.deepEqual(lireCotes("FERMACELL 12,5MM ART 71002 1500X1000MM").formats, [[1000, 1500]]);
+  const eps = lireCotes("Isolation de toiture plate en panneaux EPS (qualité de base type EPS 20) 2 couches 2x150 mm (300 mm), pose libre");
+  assert.equal(eps.couches, 2);
+  assert.deepEqual(eps.epaisseurs, [150]);
+  assert.equal(eps.classeEps, 20);
+  const duo = lireCotes("DUO/TRIO EPICEA NON VISIBLE 60X100X13000MM 6PCE");
+  assert.deepEqual(duo.sections, [[60, 100]]);
+  assert.equal(duo.aspect, "non-visible");
+  assert.equal(lireCotes("Chevrons en bois massif C24 apparents rabotés, section 100x200 mm").aspect, "visible");
+  assert.deepEqual(lireCotes("PBM 030 ép. 140 mm panneau 125x60 cm").lambda, { valeur: 0.03, max: false });
+  // Les fourchettes et les cotes qui ne sont pas des épaisseurs ne comptent pas.
+  assert.deepEqual(lireCotes("Lambris en lames épicéa, épaisseur env. 20 mm, largeur 90 à 115 mm").epaisseurs, [20]);
+  assert.deepEqual(lireCotes("Contre-lattage 45x50 mm, entraxe 600 à 700 mm").epaisseurs, []);
+});
+
+test("une cloison : la partie qui parle de la plaque, et le nombre de plaques écrit", () => {
+  assert.deepEqual(lireCotes(partieDe(CLOISON("12.5"), "fibres-gypse")).epaisseurs, [12.5]);
+  assert.equal(plaquesParUnite(CLOISON("12.5")), 2);
+  assert.equal(plaquesParUnite("Cloison légère sur ossature CW 50, 2 x 2 plaques standard 12.5 mm par face, laine minérale 40 mm"), 4);
+  assert.equal(plaquesParUnite("Contre-cloison (doublage) sur ossature CW 50, 2 plaques standard 12.5 mm, laine minérale 40 mm"), 2);
+  assert.equal(plaquesParUnite("Contre-cloison sur ossature CW 50, 1 plaque standard 12.5 mm"), 1);
+});
+
+test("matériel : mêmes cotes, même unité, sinon rien ; plusieurs prix possibles : à choisir", () => {
+  const a = [PBM60, PBM140, PBM200, UNIROLL200, OSB15, OSB25, LATTE, TUILE, EPS_FACADE];
+  const t = trouverMateriel({ texte: LAINE(140), unit: "m2" }, a);
+  assert.ok(t.trouve && t.materiel.article.cle === "pbm140");
+  // 200 mm : deux articles, 18.28 et 36.22 : aucun n'est choisi.
+  const amb = trouverMateriel({ texte: LAINE(200), unit: "m2" }, a);
+  assert.ok(!amb.trouve && /2 articles possibles/.test(amb.raison));
+  // OSB 12 : pas d'article de 12 mm.
+  assert.ok(!trouverMateriel({ texte: "Panneaux OSB/3 épaisseur 12 mm, posés cloués", unit: "m2" }, a).trouve);
+  // Un lattage au m² ne prend pas un prix de latte au mètre (combien de mètres par m² ? pas écrit).
+  assert.ok(!trouverMateriel({ texte: "Contre-lattage épicéa/sapin 27x60 mm, entraxe 600 à 700 mm", unit: "m2" }, a).trouve);
+  // Une couverture au m² ne prend pas un prix de tuile à la pièce.
+  assert.ok(!trouverMateriel({ texte: "Couverture complète en tuiles Joran anthracite", unit: "m2" }, a).trouve);
+  // La classe d'EPS dite doit être la même.
+  assert.ok(!trouverMateriel({ texte: "Isolation en panneaux EPS (type EPS 30) ép. 60 mm", unit: "m2" }, a).trouve);
+  // Un prix proposé n'est pas un prix payé.
+  assert.ok(!trouverMateriel({ texte: LAINE(140), unit: "m2" }, a, "propose").trouve);
+});
+
+test("matériel : un bois au mètre depuis un prix au m³, par sa section écrite ; aspect visible exigé", () => {
+  const t = trouverMateriel({ texte: "Chevrons, solives ou pannes en bois massif C24 apparents rabotés, section 140x200 mm", unit: "m" }, [DUO_VISIBLE, DUO_NON_VISIBLE]);
+  assert.ok(t.trouve);
+  assert.equal(Number(t.materiel.prix_par_unite.toFixed(2)), 24.95);
+  assert.equal(t.materiel.facteur, 0.028);
+  const nv = trouverMateriel({ texte: "Chevrons, solives ou pannes en bois massif C24 apparents rabotés, section 100x200 mm", unit: "m" }, [DUO_NON_VISIBLE]);
+  assert.ok(!nv.trouve);
+});
+
+test("voisins : même unité, même famille, mots proches, quelque chose qui change", () => {
+  const biblio = [poste("100", LAINE(100), "m2", 28.75), poste("140", LAINE(140), "m2", 32), poste("osb", "Panneaux OSB/3 épaisseur 15 mm, posés", "m2", 32.2), poste("m", LAINE(140), "m", 5)];
+  const v = voisins({ designation: LAINE(200), unit: "m2" }, biblio);
+  assert.deepEqual(v.map((x) => x.poste.id), ["100", "140"]);
+  assert.match(v[0].change, /épaisseur 100 → 200 mm/);
+  // Le même poste écrit deux fois n'est pas un voisin.
+  assert.deepEqual(voisins({ designation: LAINE(140), unit: "m2" }, [poste("140", LAINE(140), "m2", 32)]), []);
+});
+
+test("gamme : mêmes mots chez le même fournisseur, seules les cotes changent", () => {
+  assert.ok(memeGamme(PBM60, PBM200));
+  assert.ok(memeGamme(OSB15, OSB25));
+  assert.ok(!memeGamme(PBM200, UNIROLL200));
+  assert.ok(!memeGamme(FERMA125, FERMA15));
+  assert.ok(!memeGamme(OSB15, { ...OSB25, fournisseur: "Debrunner Acifer AG" }));
+});
+
+test("prix comparables : la paire de lignes au rabais le plus proche, pas forcément le dernier prix", () => {
+  const c = prixComparables(FERMA125, FERMA15, AUJ);
+  assert.equal(c.n.prix, 13.49);
+  assert.equal(c.ecartRabais, 9);
+  const osb = prixComparables(OSB15, OSB25, AUJ);
+  assert.equal(osb.ecartRabais, 13);
+});
+
+test("calcul : voisin − son matériel + le nouveau, dans la même gamme", () => {
+  const biblio = [poste("140", LAINE(140), "m2", 32), poste("200", LAINE(200), "m2", 36.95)];
+  const r = proposerPrix({ poste: { designation: LAINE(60), unit: "m2" }, bibliotheque: biblio, articles: [PBM60, PBM140, PBM200, UNIROLL200], aujourdhui: AUJ });
+  assert.ok(r.propose);
+  // Le voisin 140 mm d'abord (plus proche en mots, à égalité : le premier) ; 200 mm a un matériel à 98 % de son prix.
+  assert.equal(r.voisin.poste.id, "140");
+  assert.equal(r.prix, arrondi5(32 - 25.63 + 11.35));
+  assert.equal(r.confiance, "à vérifier");
+  assert.deepEqual(r.lignes.map((l) => l.montant), [32, -25.63, 11.35]);
+  assert.ok(r.remarques.some((x) => /80 % de son prix posé/.test(x)));
+});
+
+test("calcul : le voisin dont le matériel ambigu se tranche par la gamme du nouveau matériel", () => {
+  // Poste 140 sans prix, seul voisin 200 mm : PBM 030 200 (même gamme que PBM 030 140) est retenu, pas Uniroll ;
+  // puis le garde-fou refuse : le matériel ferait 98 % du prix posé du voisin.
+  const r = proposerPrix({ poste: { designation: LAINE(140), unit: "m2" }, bibliotheque: [poste("200", LAINE(200), "m2", 36.95)], articles: [PBM140, PBM200, UNIROLL200], aujourdhui: AUJ });
+  assert.ok(!r.propose);
+  assert.match(r.raison, /98 % de son prix posé/);
+  assert.equal(r.materiel?.article.cle, "pbm140");
+});
+
+test("calcul : une cloison, deux plaques par m², prix au même niveau de rabais", () => {
+  const r = proposerPrix({ poste: { designation: CLOISON("15"), unit: "m2" }, bibliotheque: [poste("c125", CLOISON("12.5"), "m2", 94.05)], articles: [FERMA125, FERMA15], aujourdhui: AUJ });
+  assert.ok(r.propose);
+  assert.equal(r.prix, arrondi5(94.05 - 2 * 11.8 + 2 * 13.49));
+  assert.equal(r.confiance, "à vérifier");
+  assert.ok(r.remarques.some((x) => /même gamme/.test(x)));
+  assert.ok(r.remarques.some((x) => /pas le dernier \(20.75\)/.test(x)));
+});
+
+test("garde-fous : rabais trop différents, gammes différentes et prix trop éloignés, fournisseurs, ancienneté", () => {
+  const biblio = [poste("o15", "Panneaux OSB/3 épaisseur 15 mm, posés cloués/vissés sur ossature", "m2", 32.2)];
+  const osb = proposerPrix({ poste: { designation: "Panneaux OSB/3 épaisseur 25 mm, posés cloués/vissés sur ossature", unit: "m2" }, bibliotheque: biblio, articles: [OSB15, OSB25], aujourdhui: AUJ });
+  assert.ok(!osb.propose && /même rabais \(-65 % et -78 %\)/.test(osb.raison));
+
+  const epsBiblio = [poste("e160", "Isolation thermique de toiture plate en panneaux EPS (qualité de base type EPS 20) ép. 160 mm, 1 couche, pose libre", "m2", 37.55)];
+  const eps = proposerPrix({ poste: { designation: "Isolation thermique de toiture plate en panneaux EPS (qualité de base type EPS 20) ép. 60 mm, 1 couche, pose libre", unit: "m2" }, bibliotheque: epsBiblio, articles: [EPS_FACADE, EPS_PERIM], aujourdhui: AUJ });
+  assert.ok(!eps.propose && /pas de la même gamme/.test(eps.raison));
+  // Le matériel trouvé reste montré (il ne remplit pas la case).
+  assert.equal(eps.materiel?.article.cle, "eps60");
+
+  const v = { poste: biblio[0], score: 1, change: "" };
+  const m = (a: ArticleAchat) => ({ article: a, famille: "osb", prix_par_unite: a.dernier_prix, facteur: 1, conversion: null });
+  const autre = garder({ voisin: v, ancien: m(OSB15), nouveau: m({ ...OSB25, fournisseur: "Debrunner Acifer AG", lignes: [{ prix: 12.17, rabais_pct: -65, le: "2026-07-27" }] }), aujourdhui: AUJ });
+  assert.ok(!autre.ok && /même fournisseur/.test(autre.raison));
+  const vieux = garder({ voisin: v, ancien: m({ ...OSB15, dernier_le: "2025-06-01" }), nouveau: m(OSB25), aujourdhui: AUJ });
+  assert.ok(!vieux.ok && /plus d'un an/.test(vieux.raison));
+  const offre = garder({ voisin: v, ancien: m(OSB15), nouveau: m({ ...OSB25, sorte: "propose" }), aujourdhui: AUJ });
+  assert.ok(!offre.ok && /payé et un prix proposé/.test(offre.raison));
+});
+
+test("rien n'est proposé sans voisin, sans matériel, ou pour un ouvrage sans matériel", () => {
+  const a = [PBM60, PBM140];
+  assert.match((proposerPrix({ poste: { designation: LAINE(60), unit: "m2" }, bibliotheque: [], articles: a, aujourdhui: AUJ }) as { raison: string }).raison, /Aucun poste voisin/);
+  const sansMat = proposerPrix({ poste: { designation: LAINE(100), unit: "m2" }, bibliotheque: [poste("140", LAINE(140), "m2", 32)], articles: a, aujourdhui: AUJ });
+  assert.ok(!sansMat.propose && /Matériel du poste/.test(sansMat.raison));
+  const regie = proposerPrix({ poste: { designation: "Régie charpentier: chef d'équipe", unit: "h" }, bibliotheque: [poste("r", "Régie charpentier: aide / manoeuvre", "h", 93)], articles: a, aujourdhui: AUJ });
+  assert.ok(!regie.propose && /ne nomme pas de matériel/.test(regie.raison));
+});
+
+test("arrondi aux 5 centimes", () => {
+  assert.equal(arrondi5(17.72), 17.7);
+  assert.equal(arrondi5(97.425), 97.45);
+  assert.equal(arrondi5(42.6), 42.6);
+});

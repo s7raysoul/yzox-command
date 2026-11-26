@@ -1,0 +1,635 @@
+// « L'aide devant un poste de devis sans prix » (étude du 26.11.2026, branche poste-sans-prix) : la partie pure, sans réseau
+// ni base. Le calcul voulu par le patron (25.11.2026, maquette validée le 26.11.2026) :
+//   prix posé du POSTE VOISIN de sa bibliothèque (même ouvrage, autre matière ou autre dimension)
+//   − prix d'achat du matériel de ce poste voisin
+//   + prix d'achat du nouveau matériel
+//   = le prix proposé, qu'il prend ou non. Le prix d'achat seul ne remplit jamais la case.
+// Rien n'est inventé : sans poste voisin, sans matériel sûr pour l'un des deux postes, ou si un garde-fou refuse, rien n'est
+// proposé, et l'écran dit pourquoi. Toutes les règles sont déterministes (mots, cotes, unités) : aucune IA ici.
+//
+// Lecture seule des deux sources : la bibliothèque de prix (price_items, jamais écrite) et les prix d'achat lus sur les
+// factures (prix_achat_articles). Les prix d'achat sont des données internes : rien de ce module ne doit aller dans la
+// désignation d'un poste, ni dans ce que voit le client (PDF, e-mail, Excel, page du devis).
+
+// ——— Textes et unités ———
+
+/** Minuscules, sans accents, « × » et « X » entre deux nombres écrits « x », virgule décimale en point, espaces unifiés. */
+export function normaliser(t: string): string {
+  return t
+    .normalize("NFKD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/[‘’ʼ´`]/g, "'")
+    .replace(/[‐-―−]/g, "-")
+    .replace(/(\d)\s*[×*]\s*(?=\d)/g, "$1x")
+    .replace(/(\d),(\d)/g, "$1.$2")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export type Unite = "m2" | "m" | "m3" | "pce" | "kg" | "t" | "h" | "fft";
+
+/** L'unité ramenée à une forme : m², m, m³, pièce, kg, t, heure, forfait ; null si elle n'est pas reconnue (ROULEAU, PQT…). */
+export function uniteCanonique(u: string | null | undefined): Unite | null {
+  const x = normaliser(u ?? "").replace(/\.$/, "");
+  if (/^(m2|m²|qm)$/.test(x)) return "m2";
+  if (/^(m3|m³)$/.test(x)) return "m3";
+  if (/^(m|ml|m1|lm|m'|mct|metre)$/.test(x)) return "m";
+  if (/^(p|pc|pce|pces|piece|pieces|st|stk|stuck|u|un|unite)$/.test(x)) return "pce";
+  if (/^(kg|kilo)$/.test(x)) return "kg";
+  if (/^(t|to|tonne)$/.test(x)) return "t";
+  if (/^(h|heure)$/.test(x)) return "h";
+  if (/^(fft|ft|forfait|gl)$/.test(x)) return "fft";
+  return null;
+}
+
+// ——— Familles de matériel ———
+
+/**
+ * Les familles reconnues. La famille principale d'un texte est celle nommée en premier (« Lattage 24x48 mm pour tuiles » :
+ * des lattes ; « Isolation entre chevrons, laine minérale » : de la laine). Un mot qui dit où l'on pose (« pour tuiles »,
+ * « sur couverture en tuiles ») ne compte pas. Une famille sans article d'achat possible n'est pas listée (régie, appareils
+ * sanitaires, cuisines…) : le poste n'a alors pas de matériel.
+ */
+export const FAMILLES: readonly { nom: string; motif: RegExp; cotes: "epaisseur" | "section" | "format" | "diametre" | "aucune" }[] = [
+  { nom: "fibres-gypse", motif: /\b(fermacell|fibres?-gypse|rigidur)\b/, cotes: "epaisseur" },
+  { nom: "plaque-platre", motif: /\b(plaques? (de )?platre|plaques? (standard|hydrofuges?|coupe-feu|acoustiques?|perforees?|haute durete)|[1-3]\s*(x\s*[1-3]\s*)?plaques? \d|gkb|gkf|placo)\b/, cotes: "epaisseur" },
+  { nom: "osb", motif: /\bosb\b/, cotes: "epaisseur" },
+  { nom: "trois-plis", motif: /\b(3|trois)[ -]plis (epicea|sapin|meleze|douglas)|\bpanneaux? (3|trois)[ -]plis\b/, cotes: "epaisseur" },
+  { nom: "panneau-coffrage", motif: /\bpanneaux? de coffrage\b/, cotes: "epaisseur" },
+  { nom: "fibres-bois", motif: /\b(fibres? de bois|gutex|pavatex|steico|pavaflex)\b/, cotes: "epaisseur" },
+  { nom: "laine", motif: /\b(laine (minerale|de verre|de roche|de pierre)|isover|pbm|uniroll|isorigid|flumroc|knauf insulation)\b/, cotes: "epaisseur" },
+  { nom: "xps", motif: /\bxps\b/, cotes: "epaisseur" },
+  { nom: "pir", motif: /\b(pir|pur)\b/, cotes: "epaisseur" },
+  { nom: "eps", motif: /\b(eps|polystyrene expanse)\b/, cotes: "epaisseur" },
+  { nom: "fibres-ciment", motif: /\b(ardoises?|fibres-ciment|swisspearl|eternit)\b/, cotes: "format" },
+  { nom: "tuile-faitiere", motif: /\bfaitier(e|es)\b/, cotes: "aucune" },
+  { nom: "tuile-virevent", motif: /\bvirevents?\b/, cotes: "aucune" },
+  { nom: "tuile", motif: /\btuiles?\b/, cotes: "aucune" },
+  { nom: "lames-bois", motif: /\b(lambris\w*|bardage|lames? (d'|de )?avant-toit)\b/, cotes: "epaisseur" },
+  { nom: "latte", motif: /\b(lattes?|lattage|contre-latt\w*|chanlattes?)\b/, cotes: "section" },
+  { nom: "carrelet", motif: /\bcarrelets?\b/, cotes: "section" },
+  { nom: "lamelle-colle", motif: /\b(lamelle-colle|blc|gl2[48]h?)\b/, cotes: "section" },
+  { nom: "bois-massif", motif: /\b(bois (de construction )?massif|kvh|duo\/trio|duo trio|c24)\b/, cotes: "section" },
+  { nom: "carrelage", motif: /\b(gres cerame|carrelage|faience|mosaique)\b/, cotes: "format" },
+  { nom: "tuyau-pvc", motif: /\b(tuyau|conduite|canalisation)s?\b.*\bpvc\b|\bpvc\b.*\b(tuyau|conduite|canalisation)s?\b/, cotes: "diametre" },
+  { nom: "pare-vapeur", motif: /\b(pare-vapeur|frein-vapeur)\b/, cotes: "aucune" },
+  { nom: "sous-toiture", motif: /\b(sous-toiture|sous-couverture)\b/, cotes: "aucune" },
+];
+
+/** Un ouvrage sans matériel à acheter : dépose, démontage, nettoyage, plus-value, régie… */
+const SANS_MATERIEL = /^(demontage|depose|evacuation|nettoyage|plus-value|reparation|traitement|travaux en regie|regie|forfait|entretien|mise en service|detartrage|rincage|vidange|controle)\b/;
+
+/** Où se pose l'ouvrage, pas ce qu'il est : « pour tuiles », « sur couverture en tuiles », « dans cloison ». */
+const LIEU = /\b(pour|sur|sous|entre|dans|derriere|contre|avec) ((la |le |les |une |un )?(couverture|toiture|charpente|cloison|contre-cloison|plafond|ossature|facade|support)s? (complete )?(en |de |d')?)?$/;
+
+/** Les familles nommées dans un texte, de la première nommée à la dernière ; la première est la famille principale. */
+export function famillesDe(texte: string): string[] {
+  // Ce qui suit « y compris » est un accessoire de l'ouvrage (la collerette d'une fenêtre de toit), pas l'ouvrage.
+  const t = normaliser(texte).split(/\by (compris|c\.)\s/)[0];
+  if (SANS_MATERIEL.test(t)) return [];
+  const vues: { nom: string; pos: number }[] = [];
+  for (const f of FAMILLES) {
+    for (const m of t.matchAll(new RegExp(f.motif.source, "g"))) {
+      if (LIEU.test(t.slice(Math.max(0, m.index - 40), m.index))) continue;
+      vues.push({ nom: f.nom, pos: m.index });
+      break;
+    }
+  }
+  // Une matière (plaque, laine, EPS…) passe avant un usage (sous-couverture, pare-vapeur) : « Panneaux isolants de
+  // sous-couverture en fibres de bois » sont des panneaux de fibres de bois.
+  return vues.sort((a, b) => Number(FAMILLES_MATIERE.has(b.nom)) - Number(FAMILLES_MATIERE.has(a.nom)) || a.pos - b.pos).map((v) => v.nom);
+}
+
+/**
+ * La partie du texte qui parle de cette famille : du premier segment qui la nomme (segments coupés aux virgules, « + » et
+ * parenthèses) jusqu'au segment qui nomme une autre famille. Dans une cloison : « 1 plaque standard 12.5 mm par face », sans
+ * la laine de 60 mm qui suit.
+ */
+export function partieDe(texte: string, famille: string): string {
+  const t = normaliser(texte);
+  const def = FAMILLES.find((f) => f.nom === famille);
+  const segments = t.split(/[,;+()]/);
+  const debut = def ? segments.findIndex((s) => def.motif.test(s)) : -1;
+  if (debut < 0) return t;
+  const partie = [segments[debut]];
+  for (const s of segments.slice(debut + 1)) {
+    if (FAMILLES.some((f) => f.nom !== famille && f.motif.test(s))) break;
+    partie.push(s);
+  }
+  return partie.join(",");
+}
+
+/** Familles de matière (pas de structure) : deux d'entre elles dans un même poste en font un poste composé (cloison…). */
+const FAMILLES_MATIERE = new Set(["fibres-gypse", "plaque-platre", "osb", "trois-plis", "fibres-bois", "laine", "xps", "pir", "eps"]);
+
+// ——— Cotes ———
+
+export type Cotes = {
+  /** Épaisseurs en mm (panneaux, isolants, lames). */
+  epaisseurs: number[];
+  /** Nombre de couches dit (« 2 couches 2x150 mm ») : 1 sinon. */
+  couches: number;
+  /** Sections de bois en mm, petite cote d'abord. */
+  sections: [number, number][];
+  /** Formats de panneau ou de carreau en mm, petite cote d'abord. */
+  formats: [number, number][];
+  /** Diamètres en mm (« d 160 mm », « DN 100 »). */
+  diametres: number[];
+  /** Conductivité thermique dite (λ en W/mK) et si c'est un maximum. */
+  lambda: { valeur: number; max: boolean } | null;
+  /** Qualité d'aspect du bois : visible (apparent, raboté visible) ou non visible ; null si rien n'est dit. */
+  aspect: "visible" | "non-visible" | null;
+  /** Classe d'un polystyrène expansé (« EPS 20 », « EPS 15 ») ; null si elle n'est pas dite. */
+  classeEps: number | null;
+};
+
+/**
+ * Le nombre de plaques par m² d'ouvrage, quand il est écrit : « 2 x 2 plaques … par face » d'une cloison (4), « 1 plaque par
+ * face » d'une cloison (2), « 2 plaques » d'une contre-cloison (2). Rien d'écrit : 1.
+ */
+export function plaquesParUnite(texte: string): number {
+  const t = normaliser(texte);
+  const double = t.match(/\b([1-3])\s*x\s*([1-3])\s*plaques?\b/);
+  const simple = t.match(/\b([1-3])\s*plaques?\b/);
+  const n = double ? Number(double[1]) * Number(double[2]) : simple ? Number(simple[1]) : 1;
+  const deuxFaces = /^cloison\b/.test(t) && /\bpar face\b/.test(t);
+  return double ? n : deuxFaces ? n * 2 : n;
+}
+
+const enMm = (n: number, unite: string | undefined) => (unite === "cm" ? n * 10 : unite === "m" ? n * 1000 : n);
+const paire = (a: number, b: number): [number, number] => (a <= b ? [a, b] : [b, a]);
+
+/** Les cotes lues dans une désignation (et son complément) : rien n'est deviné, une cote absente reste absente. */
+export function lireCotes(texte: string): Cotes {
+  let t = normaliser(texte);
+  const cotes: Cotes = { epaisseurs: [], couches: 1, sections: [], formats: [], diametres: [], lambda: null, aspect: null, classeEps: null };
+  const eps = t.match(/\beps\s*(1[05]|20|25|30)\b/);
+  if (eps) cotes.classeEps = Number(eps[1]);
+  t = t.replace(/\beps\s*(1[05]|20|25|30)\b/g, "eps");
+  // λ : « λD 0.036 », « lambda D max. 0.036 », « λ 0.030 » ; codes Isover et swisspor (« PBM 030 », « Uniroll 034 »,
+  // « swissporLAMBDA 030 »).
+  const l = t.match(/(?:λ|lambda)\s*d?\s*(max\.?\s*)?(0\.0\d\d)/);
+  if (l) cotes.lambda = { valeur: Number(l[2]), max: Boolean(l[1]) };
+  else {
+    const code = t.match(/\b(?:pbm|uniroll|isorigid|swissporlambda|lambda)\s*(0[23]\d)\b/);
+    if (code) cotes.lambda = { valeur: Number(code[1]) / 1000, max: false };
+  }
+  if (/\bnon[- ]?(visible|apparente?s?)\b|\bnsi\b/.test(t)) cotes.aspect = "non-visible";
+  else if (/\b(visible|apparente?s?)\b/.test(t)) cotes.aspect = "visible";
+  // Diamètres.
+  for (const m of t.matchAll(/\b(?:dn|d|ø|diametre)\s*(\d{2,4})(?:\s*mm)?\b/g)) cotes.diametres.push(Number(m[1]));
+  t = t.replace(/\b(?:dn|d|ø|diametre)\s*\d{2,4}(?:\s*mm)?\b/g, " ");
+  // Couches : « 2 couches 2x150 mm », « 2x120 mm (240 mm) ».
+  const couches = t.match(/\b([2-4])\s*x\s*(\d{2,3})\s*mm\b/);
+  if (couches) {
+    cotes.couches = Number(couches[1]);
+    cotes.epaisseurs.push(Number(couches[2]));
+    t = t.replace(couches[0], " ").replace(/\(\s*\d+\s*mm\s*\)/, " ");
+  }
+  // Trois cotes : section et longueur de bois (60x100x13000 mm), ou format et épaisseur de panneau (1000x500x25 mm).
+  for (const m of t.matchAll(/\b(\d+(?:\.\d+)?)\s*x\s*(\d+(?:\.\d+)?)\s*x\s*(\d+(?:\.\d+)?)\s*(mm|cm|m)?\b/g)) {
+    const [a, b, c] = [m[1], m[2], m[3]].map((n) => enMm(Number(n), m[4])).sort((x, y) => x - y);
+    if (a < 40 && b >= 400) {
+      cotes.epaisseurs.push(a);
+      cotes.formats.push(paire(b, c));
+    } else cotes.sections.push(paire(a, b));
+  }
+  t = t.replace(/\b\d+(?:\.\d+)?\s*x\s*\d+(?:\.\d+)?\s*x\s*\d+(?:\.\d+)?\s*(mm|cm|m)?\b/g, " ");
+  // Deux cotes : une section (60x60 mm) ou un format (1500x1000 mm, 30x60 cm). « 2 x 2 plaques » n'est pas une cote.
+  for (const m of t.matchAll(/\b(\d+(?:\.\d+)?)\s*x\s*(\d+(?:\.\d+)?)(?:\/\d+)?\s*(mm|cm|m)?\b/g)) {
+    if (!m[3] && (Number(m[1]) < 10 || Number(m[2]) < 10)) continue;
+    const [a, b] = paire(enMm(Number(m[1]), m[3]), enMm(Number(m[2]), m[3]));
+    if (a >= 250) cotes.formats.push([a, b]);
+    else cotes.sections.push([a, b]);
+  }
+  t = t.replace(/\b\d+(?:\.\d+)?\s*x\s*\d+(?:\.\d+)?(?:\/\d+)?\s*(mm|cm|m)?\b/g, " ");
+  // Les fourchettes (« 90 à 115 mm », « 400-450 mm ») et les cotes qui ne sont pas des épaisseurs ne comptent pas.
+  t = t.replace(/\b\d+(?:\.\d+)?\s*(?:a|-)\s*\d+(?:\.\d+)?\s*(mm|cm)\b/g, " ");
+  t = t.replace(/\b(largeur|hauteur|longueur|long\.?|lg|l=|entraxe|grain|agrafe|developpement|jusqu'a|pourtour|prof\.?|h)\s*(env\.?\s*)?\d+(?:\.\d+)?\s*(mm|cm|m)\b/g, " ");
+  // Épaisseur dite (« ép. 60 mm », « épaisseur env. 20 mm »), ou cote seule en mm (« 15MM », « 12.5 mm »).
+  for (const m of t.matchAll(/\b(?:ep\.?|epaisseur)\s*(?:env\.?\s*)?(\d+(?:\.\d+)?)\s*(mm|cm)\b/g)) cotes.epaisseurs.push(enMm(Number(m[1]), m[2]));
+  t = t.replace(/\b(?:ep\.?|epaisseur)\s*(?:env\.?\s*)?\d+(?:\.\d+)?\s*(mm|cm)\b/g, " ");
+  for (const m of t.matchAll(/\b(\d+(?:\.\d+)?)\s*mm\b/g)) {
+    const n = Number(m[1]);
+    if (n > 0 && n <= 400) cotes.epaisseurs.push(n);
+  }
+  cotes.epaisseurs = [...new Set(cotes.epaisseurs)];
+  return cotes;
+}
+
+// ——— Les mots d'un ouvrage ———
+
+const MOTS_VIDES = new Set(
+  (
+    "de du des la le les l d en et ou a au aux pour avec sans sur sous par y compris dans un une env type art pce pces pan pqt rl " +
+    "fourni fournie fournis fourniture pose posee posees poses fourni-pose mm cm m m2 m3 ml ep epaisseur jusqu qualite " +
+    "conso delai jrs articles stock conditions emb crt bou bid sac paquet"
+  ).split(" "),
+);
+
+/** Les mots d'un texte, sans cotes, sans nombres, sans mots vides, au singulier approché. */
+export function mots(texte: string): string[] {
+  return normaliser(texte)
+    .replace(/[^a-z0-9' ]/g, " ")
+    .split(/[ ']/)
+    .filter((m) => m.length >= 3 && !/\d/.test(m) && !MOTS_VIDES.has(m))
+    .map((m) => m.replace(/(s|x)$/, ""));
+}
+
+function jaccard(a: Iterable<string>, b: Iterable<string>): number {
+  const x = new Set(a);
+  const y = new Set(b);
+  if (x.size === 0 && y.size === 0) return 1;
+  let communs = 0;
+  for (const m of x) if (y.has(m)) communs++;
+  return communs / (x.size + y.size - communs);
+}
+
+// ——— Les deux sources ———
+
+/** Un poste de la bibliothèque (price_items) : lu, jamais écrit. */
+export type PosteBiblio = { id: string; designation: string; unit: string | null; unit_price: number | null };
+
+/** Un prix d'une ligne d'achat : prix net par unité d'achat, rabais imprimé sur la ligne (négatif) ou null, date du document. */
+export type PrixLu = { prix: number; rabais_pct: number | null; le: string | null };
+
+/** Un article d'achat (une ligne de prix_achat_articles, sorte « factures » ou « offres »). */
+export type ArticleAchat = {
+  cle: string;
+  fournisseur: string;
+  designation: string | null;
+  complement: string | null;
+  unite: string | null;
+  monnaie: string;
+  /** Dernier prix net par unité d'achat, hors TVA. */
+  dernier_prix: number;
+  dernier_le: string | null;
+  prix_min: number;
+  prix_max: number;
+  /** Nombre de documents où l'article figure. */
+  achats: number;
+  /** « paye » : facture ; « propose » : offre ou confirmation de commande. Jamais mélangés dans un calcul. */
+  sorte: "paye" | "propose";
+  /**
+   * Les prix lus ligne par ligne (prix_achat_lignes), du plus récent au plus ancien, quand on les a : ils servent à comparer
+   * deux matériels au même niveau de rabais. Absents : seul le dernier prix compte (rabais inconnu).
+   */
+  lignes?: PrixLu[];
+};
+
+/** Le texte d'un article : désignation et complément (le complément porte souvent l'épaisseur, la section, le format). */
+export const texteArticle = (a: Pick<ArticleAchat, "designation" | "complement">) => `${a.designation ?? ""} ${a.complement ?? ""}`;
+
+/** La gamme d'un article : les mots de sa désignation et du complément, sans cotes ni numéros (OSB-3 EGGER 15 et 25 mm). */
+export function gamme(a: Pick<ArticleAchat, "designation" | "complement">): string[] {
+  return [...new Set(mots(texteArticle(a)))];
+}
+
+/** Même gamme : même fournisseur, mêmes mots à 70 % au moins (Jaccard), seules les cotes changent. */
+export function memeGamme(a: ArticleAchat, b: ArticleAchat): boolean {
+  return normaliser(a.fournisseur) === normaliser(b.fournisseur) && jaccard(gamme(a), gamme(b)) >= 0.7;
+}
+
+// ——— Le matériel d'un poste ———
+
+export type Materiel = {
+  article: ArticleAchat;
+  famille: string;
+  /** Prix d'achat ramené à l'unité du poste (CHF hors TVA) : le dernier prix × facteur. */
+  prix_par_unite: number;
+  /** Quantité de matériel par unité de poste, quand elle est écrite (couches, plaques, section) : 1 sinon. */
+  facteur: number;
+  /** Comment l'unité a été convertie, en mots (« 0.0200 m³ par mètre : section 100x200 mm »), ou null. */
+  conversion: string | null;
+};
+
+export type MaterielTrouve =
+  | { trouve: true; materiel: Materiel; autres: ArticleAchat[]; remarques: string[] }
+  | { trouve: false; raison: string; candidats: Materiel[] };
+
+/** Écart relatif au-delà duquel deux articles candidats au même poste ne sont pas « le même prix ». */
+export const ECART_CANDIDATS_MAX = 0.1;
+
+function memesCotes(x: number[], y: number[]): boolean {
+  return x.length === y.length && x.every((v) => y.some((w) => Math.abs(v - w) < 0.01));
+}
+
+const memeSection = (x: [number, number], y: [number, number]) => x[0] === y[0] && x[1] === y[1];
+
+/**
+ * Les articles d'achat qui peuvent être le matériel de ce poste : même famille, même épaisseur, section, format ou diamètre,
+ * même aspect du bois, λ et classe d'EPS compatibles, unité identique ou convertible sans supposition (m de bois depuis un
+ * prix au m³ par sa section écrite ; couches et plaques écrites). Une seule sorte de prix à la fois (payé ou proposé).
+ */
+export function materielsPossibles(
+  poste: { texte: string; unit: string | null; famille?: string },
+  articles: readonly ArticleAchat[],
+  sorte: ArticleAchat["sorte"] = "paye",
+): { famille: string | null; unite: Unite | null; memeFamille: number; possibles: Materiel[] } {
+  const famille = poste.famille ?? famillesDe(poste.texte)[0] ?? null;
+  const unite = uniteCanonique(poste.unit);
+  if (!famille || !unite) return { famille, unite, memeFamille: 0, possibles: [] };
+  const def = FAMILLES.find((f) => f.nom === famille)!;
+  // Les cotes de la partie du poste qui parle de ce matériel (une cloison a une plaque de 12.5 mm et une laine de 60 mm).
+  const cp = lireCotes(partieDe(poste.texte, famille));
+  const plaques = famille === "fibres-gypse" || famille === "plaque-platre" ? plaquesParUnite(poste.texte) : 1;
+  const memeFamille = articles.filter((a) => a.sorte === sorte && a.monnaie === "CHF" && a.dernier_prix > 0 && famillesDe(texteArticle(a))[0] === famille);
+  const possibles: Materiel[] = [];
+  for (const a of memeFamille) {
+    const ca = lireCotes(texteArticle(a));
+    const ua = uniteCanonique(a.unite);
+    if (!ua) continue;
+    if (def.cotes === "epaisseur" && (cp.epaisseurs.length !== 1 || !memesCotes(cp.epaisseurs, ca.epaisseurs))) continue;
+    if (def.cotes === "section" && (cp.sections.length !== 1 || !ca.sections.some((s) => memeSection(s, cp.sections[0])))) continue;
+    if (def.cotes === "format" && (cp.formats.length !== 1 || !ca.formats.some((s) => memeSection(s, cp.formats[0])))) continue;
+    if (def.cotes === "diametre" && (cp.diametres.length !== 1 || !memesCotes(cp.diametres, ca.diametres))) continue;
+    if (cp.aspect && ca.aspect && cp.aspect !== ca.aspect) continue;
+    if (cp.aspect === "visible" && ca.aspect !== "visible") continue;
+    if (cp.lambda && ca.lambda && (cp.lambda.max ? ca.lambda.valeur > cp.lambda.valeur + 1e-9 : Math.abs(ca.lambda.valeur - cp.lambda.valeur) > 0.0015)) continue;
+    if (cp.classeEps != null && ca.classeEps != null && cp.classeEps !== ca.classeEps) continue;
+    let facteur = cp.couches * plaques;
+    let conversion: string | null = cp.couches > 1 ? `${cp.couches} couches` : plaques > 1 ? `${plaques} plaques par m²` : null;
+    if (ua !== unite) {
+      if (unite === "m" && ua === "m3" && cp.sections.length === 1) {
+        const s = cp.sections[0];
+        facteur = (s[0] * s[1]) / 1e6;
+        conversion = `${facteur.toFixed(4)} m³ par mètre : section ${s[0]}x${s[1]} mm`;
+      } else continue;
+    }
+    possibles.push({ article: a, famille, prix_par_unite: a.dernier_prix * facteur, facteur, conversion });
+  }
+  return { famille, unite, memeFamille: memeFamille.length, possibles };
+}
+
+/**
+ * L'unique article d'achat qui est le matériel de ce poste (voir materielsPossibles). Plusieurs articles possibles à des prix
+ * différents de plus de 10 % : aucun n'est choisi (le patron, ou une aide à choisir, tranche) ; au même prix : le plus récent.
+ */
+export function trouverMateriel(
+  poste: { texte: string; unit: string | null; famille?: string },
+  articles: readonly ArticleAchat[],
+  sorte: ArticleAchat["sorte"] = "paye",
+): MaterielTrouve {
+  const { famille, unite, memeFamille, possibles } = materielsPossibles(poste, articles, sorte);
+  if (!famille) return { trouve: false, raison: "Le poste ne nomme pas de matériel reconnu.", candidats: [] };
+  if (!unite) return { trouve: false, raison: "Unité du poste non reconnue.", candidats: [] };
+  if (possibles.length === 0) {
+    const raison =
+      memeFamille === 0
+        ? `Aucun prix d'achat ${sorte === "paye" ? "payé" : "proposé"} pour cette famille (${famille}).`
+        : `Des articles de la famille ${famille} existent, mais aucun aux mêmes cotes ni dans une unité convertible sans supposition.`;
+    return { trouve: false, raison, candidats: [] };
+  }
+  const prix = possibles.map((c) => c.prix_par_unite);
+  const [bas, haut] = [Math.min(...prix), Math.max(...prix)];
+  if (haut > bas * (1 + ECART_CANDIDATS_MAX)) {
+    return { trouve: false, raison: `${possibles.length} articles possibles à des prix différents (${bas.toFixed(2)} à ${haut.toFixed(2)}) : à choisir.`, candidats: possibles };
+  }
+  const tri = [...possibles].sort((x, y) => (y.article.dernier_le ?? "").localeCompare(x.article.dernier_le ?? "") || y.article.achats - x.article.achats);
+  const [m, ...autres] = tri;
+  const remarques: string[] = [];
+  const familles = famillesDe(poste.texte);
+  if (FAMILLES_MATIERE.has(m.famille) && familles.filter((f) => FAMILLES_MATIERE.has(f)).length > 1) remarques.push("Poste composé de plusieurs matériaux : cet article n'en est qu'une partie.");
+  if (autres.length > 0) remarques.push(`${autres.length + 1} articles proches au même prix : le plus récent est retenu.`);
+  return { trouve: true, materiel: m, autres: autres.map((x) => x.article), remarques };
+}
+
+// ——— Le poste voisin ———
+
+export type Voisin = { poste: PosteBiblio; score: number; change: string };
+
+/** Ressemblance minimale des mots (hors cotes) entre le poste sans prix et son voisin. */
+export const SCORE_VOISIN_MIN = 0.7;
+
+function signatureCotes(c: Cotes): string {
+  return JSON.stringify([[...c.epaisseurs].sort(), c.couches, c.sections, c.formats, c.diametres, c.lambda?.valeur ?? null, c.aspect, c.classeEps]);
+}
+
+/** Ce qui change d'un poste à l'autre, en mots courts (« épaisseur 15 → 25 mm »). */
+export function ceQuiChange(de: string, vers: string): string {
+  const a = lireCotes(de);
+  const b = lireCotes(vers);
+  const parts: string[] = [];
+  if (!memesCotes(a.epaisseurs, b.epaisseurs)) parts.push(`épaisseur ${a.epaisseurs.join("+") || "?"} → ${b.epaisseurs.join("+") || "?"} mm`);
+  if (a.couches !== b.couches) parts.push(`${a.couches} → ${b.couches} couches`);
+  const s = (c: Cotes) => c.sections.map((x) => x.join("x")).join(", ");
+  if (s(a) !== s(b)) parts.push(`section ${s(a) || "?"} → ${s(b) || "?"} mm`);
+  const f = (c: Cotes) => c.formats.map((x) => x.join("x")).join(", ");
+  if (f(a) !== f(b)) parts.push(`format ${f(a) || "?"} → ${f(b) || "?"}`);
+  if ((a.lambda?.valeur ?? null) !== (b.lambda?.valeur ?? null)) parts.push(`λ ${a.lambda?.valeur ?? "?"} → ${b.lambda?.valeur ?? "?"}`);
+  const ma = new Set(mots(de));
+  const mb = new Set(mots(vers));
+  const moins = [...ma].filter((m) => !mb.has(m));
+  const plus = [...mb].filter((m) => !ma.has(m));
+  if (moins.length + plus.length > 0) parts.push(`mots ${moins.join(" ") || "-"} → ${plus.join(" ") || "-"}`);
+  return parts.join(" ; ") || "rien";
+}
+
+/**
+ * Les postes voisins d'un poste sans prix dans la bibliothèque de la même entreprise, du plus proche au moins proche : même
+ * unité, même famille principale quand les deux en nomment une, mots (hors cotes) communs à 70 % au moins, un prix, et
+ * quelque chose qui change (une cote ou un mot). Le même poste écrit deux fois n'est pas un voisin : c'est le même prix.
+ */
+export function voisins(poste: { designation: string; unit: string | null }, bibliotheque: readonly PosteBiblio[]): Voisin[] {
+  const unite = uniteCanonique(poste.unit);
+  if (!unite) return [];
+  const famille = famillesDe(poste.designation)[0] ?? null;
+  const mp = mots(poste.designation);
+  const sp = signatureCotes(lireCotes(poste.designation));
+  return bibliotheque
+    .filter((v) => v.unit_price != null && Number(v.unit_price) > 0 && uniteCanonique(v.unit) === unite && (famillesDe(v.designation)[0] ?? null) === famille)
+    .map((v) => ({ v, score: jaccard(mp, mots(v.designation)), memeCotes: signatureCotes(lireCotes(v.designation)) === sp }))
+    .filter((x) => x.score >= SCORE_VOISIN_MIN && !(x.memeCotes && x.score === 1))
+    .sort((x, y) => y.score - x.score)
+    .map((x) => ({ poste: x.v, score: Number(x.score.toFixed(2)), change: ceQuiChange(x.v.designation, poste.designation) }));
+}
+
+// ——— Le calcul et ses garde-fous ———
+
+/** Écart de prix au-delà duquel deux matériels de la même gamme ne sont pas comparés (erreur d'unité ou d'article probable). */
+export const FACTEUR_MAX = 3;
+/**
+ * Deux matériels de gammes différentes (Fermacell à bord droit et à bordure TB ; EPS de façade et EPS périmétrique) ne se
+ * comparent que s'ils coûtent à peu près la même chose : au-delà de cet écart, ce ne sont sans doute pas les mêmes produits.
+ */
+export const FACTEUR_MAX_AUTRE_GAMME = 1.5;
+/** Au-delà de cette part du prix posé du voisin, son matériel est « à vérifier » (la pose restante devient mince). */
+export const PART_MATERIEL_ALERTE = 0.6;
+/** Part du prix posé du voisin que son matériel ne peut dépasser : au-delà, la pose restante est invraisemblable. */
+export const PART_MATERIEL_MAX = 0.85;
+/** Le prix proposé ne s'écarte pas de plus de la moitié du prix du voisin : au-delà, ce n'est plus « le même ouvrage ». */
+export const ECART_AU_VOISIN_MAX = 0.5;
+/** Un prix d'achat plus vieux que cela (en jours) n'est pas utilisé. */
+export const AGE_MAX_JOURS = 365;
+/** Deux prix d'achat lus à plus de cet écart (en jours) : à vérifier (les prix ont pu bouger entre-temps). */
+export const ECART_DATES_MAX_JOURS = 180;
+/** Un article payé à des prix qui varient de plus de cela (plus bas → plus haut) : à vérifier. */
+export const VARIATION_MAX = 0.15;
+/** Deux rabais qui diffèrent de plus de cela (en points) : la différence des deux matériels n'est pas sûre, rien n'est proposé. */
+export const ECART_RABAIS_MAX = 10;
+
+export function arrondi5(x: number): number {
+  return Math.round(Number((x * 20).toPrecision(15))) / 20;
+}
+
+const jours = (de: string, a: string) => (Date.parse(a) - Date.parse(de)) / 86_400_000;
+
+/**
+ * Les deux prix à comparer, un par matériel, au même niveau de rabais : parmi les lignes de chaque article (de moins d'un an),
+ * la paire dont les rabais sont les plus proches, puis la plus récente. Sans lignes : les derniers prix, rabais inconnu.
+ */
+export function prixComparables(a: ArticleAchat, n: ArticleAchat, aujourdhui: string): { a: PrixLu; n: PrixLu; ecartRabais: number | null } {
+  const recents = (x: ArticleAchat) =>
+    (x.lignes && x.lignes.length > 0 ? x.lignes : [{ prix: x.dernier_prix, rabais_pct: null, le: x.dernier_le }]).filter((l) => l.prix > 0 && (!l.le || jours(l.le, aujourdhui) <= AGE_MAX_JOURS));
+  // Une ligne sans rabais imprimé compte pour 0 % ; deux lignes sans rabais : écart inconnu (null).
+  const paires = recents(a).flatMap((la) =>
+    recents(n).map((ln) => ({
+      a: la,
+      n: ln,
+      ecartRabais: la.rabais_pct == null && ln.rabais_pct == null ? null : Math.abs((la.rabais_pct ?? 0) - (ln.rabais_pct ?? 0)),
+      // La plus ancienne des deux dates : une paire récente des deux côtés passe avant.
+      date: [la.le ?? "", ln.le ?? ""].sort()[0],
+    })),
+  );
+  paires.sort((x, y) => (x.ecartRabais ?? 0) - (y.ecartRabais ?? 0) || y.date.localeCompare(x.date));
+  const p = paires[0];
+  return p ? { a: p.a, n: p.n, ecartRabais: p.ecartRabais } : { a: { prix: a.dernier_prix, rabais_pct: null, le: a.dernier_le }, n: { prix: n.dernier_prix, rabais_pct: null, le: n.dernier_le }, ecartRabais: null };
+}
+
+export type Confiance = "proche" | "à vérifier";
+
+export type Proposition =
+  | {
+      propose: true;
+      prix: number;
+      confiance: Confiance;
+      voisin: Voisin;
+      ancien: Materiel;
+      nouveau: Materiel;
+      /** Le calcul ligne par ligne, tel que l'écran le montre (jamais au client). */
+      lignes: { libelle: string; montant: number; detail: string }[];
+      remarques: string[];
+    }
+  | {
+      propose: false;
+      raison: string;
+      /** Le matériel du poste, s'il est trouvé : l'écran peut le montrer (« Matériel : 20.75 CHF le m² »), sans remplir la case. */
+      materiel: Materiel | null;
+      voisin: Voisin | null;
+    };
+
+type Verdict = { ok: true; a: number; n: number; prixA: PrixLu; prixN: PrixLu; remarques: string[] } | { ok: false; raison: string };
+
+/** Les garde-fous d'un calcul : refus net (rien n'est proposé) ou remarques (proposé, « à vérifier »). */
+export function garder(d: { voisin: Voisin; ancien: Materiel; nouveau: Materiel; aujourdhui: string }): Verdict {
+  const { ancien, nouveau, aujourdhui } = d;
+  const pv = Number(d.voisin.poste.unit_price);
+  const A = ancien.article;
+  const N = nouveau.article;
+  if (A.cle === N.cle) return { ok: false, raison: "Le voisin et le poste ont le même article : rien ne change dans le matériel." };
+  if (A.sorte !== N.sorte) return { ok: false, raison: "Un prix payé et un prix proposé ne se comparent pas." };
+  if (normaliser(A.fournisseur) !== normaliser(N.fournisseur)) return { ok: false, raison: `Les deux matériels ne viennent pas du même fournisseur (${A.fournisseur}, ${N.fournisseur}) : leurs rabais ne se comparent pas.` };
+  if (A.monnaie !== "CHF" || N.monnaie !== "CHF") return { ok: false, raison: "Seuls les prix en francs suisses sont comparés." };
+  for (const x of [A, N]) {
+    if (!x.dernier_le) return { ok: false, raison: `Le prix de « ${x.designation} » n'a pas de date.` };
+    if (jours(x.dernier_le, aujourdhui) > AGE_MAX_JOURS) return { ok: false, raison: `Le prix de « ${x.designation} » a plus d'un an.` };
+  }
+  const c = prixComparables(A, N, aujourdhui);
+  if (c.ecartRabais != null && c.ecartRabais > ECART_RABAIS_MAX) {
+    return { ok: false, raison: `Les deux matériels n'ont pas été payés au même rabais (${c.a.rabais_pct ?? 0} % et ${c.n.rabais_pct ?? 0} %) : leur différence de prix n'est pas sûre.` };
+  }
+  const a = c.a.prix * ancien.facteur;
+  const n = c.n.prix * nouveau.facteur;
+  if (a >= pv * PART_MATERIEL_MAX) return { ok: false, raison: `Le matériel du voisin (${a.toFixed(2)}) fait ${Math.round((a / pv) * 100)} % de son prix posé (${pv.toFixed(2)}) : ce n'est sans doute pas son matériel, ou il en faut plus d'un par unité.` };
+  const gammeCommune = memeGamme(A, N);
+  const facteurMax = gammeCommune ? FACTEUR_MAX : FACTEUR_MAX_AUTRE_GAMME;
+  if (n / a > facteurMax || a / n > facteurMax) {
+    return {
+      ok: false,
+      raison: gammeCommune
+        ? `Les deux matériels diffèrent de plus d'un facteur ${FACTEUR_MAX} : article ou unité probablement différents.`
+        : `Les deux matériels ne sont pas de la même gamme et leurs prix diffèrent de plus de moitié (${a.toFixed(2)} et ${n.toFixed(2)}) : ce ne sont sans doute pas les mêmes produits.`,
+    };
+  }
+  const prix = pv - a + n;
+  if (Math.abs(prix - pv) > ECART_AU_VOISIN_MAX * pv) return { ok: false, raison: `Le prix calculé (${prix.toFixed(2)}) s'écarte de plus de ${ECART_AU_VOISIN_MAX * 100} % du voisin (${pv.toFixed(2)}) : ce n'est plus le même ouvrage.` };
+  if (n >= prix * PART_MATERIEL_MAX) return { ok: false, raison: `Le nouveau matériel (${n.toFixed(2)}) ferait ${Math.round((n / prix) * 100)} % du prix calculé (${prix.toFixed(2)}) : il ne resterait presque rien pour la pose.` };
+  const remarques: string[] = [];
+  if (!gammeCommune) remarques.push(`Les deux matériels ne sont pas de la même gamme chez le fournisseur (« ${A.designation} », « ${N.designation} »).`);
+  if (a > pv * PART_MATERIEL_ALERTE) remarques.push(`Le matériel du voisin fait ${Math.round((a / pv) * 100)} % de son prix posé : est-ce bien celui que vous posez ?`);
+  if (n > prix * PART_MATERIEL_ALERTE) remarques.push(`Le nouveau matériel fait ${Math.round((n / prix) * 100)} % du prix proposé : la pose restante est mince.`);
+  if (c.a.le && c.n.le && Math.abs(jours(c.a.le, c.n.le)) > ECART_DATES_MAX_JOURS) remarques.push("Les deux prix d'achat ont plus de six mois d'écart.");
+  for (const [x, p] of [[A, c.a], [N, c.n]] as const) {
+    if (p.prix !== x.dernier_prix) remarques.push(`« ${x.designation} » : prix du ${p.le ?? "?"} retenu (${p.prix}, même niveau de rabais), pas le dernier (${x.dernier_prix}).`);
+    if (x.prix_max > x.prix_min * (1 + VARIATION_MAX)) remarques.push(`« ${x.designation} » a été payé de ${x.prix_min} à ${x.prix_max}.`);
+    else if (x.achats < 2) remarques.push(`« ${x.designation} » n'a été payé qu'une fois.`);
+  }
+  if (c.ecartRabais == null) remarques.push("Rabais des deux factures inconnus.");
+  return { ok: true, a, n, prixA: c.a, prixN: c.n, remarques };
+}
+
+/**
+ * Le prix proposé pour un poste sans prix. Les voisins sont essayés du plus proche au moins proche ; pour chacun, les paires
+ * (matériel du voisin, matériel du poste) possibles : une paire de la même gamme chez le fournisseur l'emporte (PBM 030 de
+ * 140 et de 200 mm plutôt qu'un rouleau Uniroll) ; plusieurs paires possibles sans gamme commune : rien (à choisir). Le premier
+ * calcul que les garde-fous laissent passer est proposé ; sinon rien, avec la dernière raison.
+ */
+export function proposerPrix(d: {
+  poste: { designation: string; unit: string | null };
+  bibliotheque: readonly PosteBiblio[];
+  articles: readonly ArticleAchat[];
+  aujourdhui: string;
+}): Proposition {
+  const { poste, bibliotheque, articles, aujourdhui } = d;
+  const tous = voisins(poste, bibliotheque);
+  const famille = famillesDe(poste.designation)[0];
+  const seul = trouverMateriel({ texte: poste.designation, unit: poste.unit }, articles);
+  const materiel = seul.trouve ? seul.materiel : null;
+  if (!famille) return { propose: false, raison: "Le poste ne nomme pas de matériel reconnu.", materiel: null, voisin: tous[0] ?? null };
+  if (tous.length === 0) return { propose: false, raison: "Aucun poste voisin dans votre bibliothèque (même ouvrage, même unité).", materiel, voisin: null };
+  const nouveaux = materielsPossibles({ texte: poste.designation, unit: poste.unit, famille }, articles).possibles;
+  if (nouveaux.length === 0) return { propose: false, raison: `Matériel du poste : ${seul.trouve ? "" : seul.raison}`, materiel: null, voisin: tous[0] };
+  // La raison dite à l'écran : celle d'un garde-fou si l'un a refusé un calcul, sinon la première rencontrée.
+  let derniere = "";
+  let refusGardeFou = "";
+  for (const v of tous) {
+    const anciens = materielsPossibles({ texte: v.poste.designation, unit: v.poste.unit, famille }, articles).possibles;
+    if (anciens.length === 0) {
+      derniere ||= `Aucun prix d'achat pour le matériel des postes voisins (le plus proche : « ${v.poste.designation.slice(0, 60)}… »).`;
+      continue;
+    }
+    const paires = anciens.flatMap((a) => nouveaux.filter((n) => n.article.cle !== a.article.cle).map((n) => ({ a, n, gamme: memeGamme(a.article, n.article) })));
+    const memeG = paires.filter((p) => p.gamme);
+    const choix = memeG.length === 1 ? memeG[0] : memeG.length === 0 && paires.length === 1 ? paires[0] : null;
+    if (!choix) {
+      derniere ||= paires.length === 0 ? "Le voisin et le poste ont le même article." : `${paires.length} façons d'apparier les matériels du voisin et du poste : à choisir.`;
+      continue;
+    }
+    const verdict = garder({ voisin: v, ancien: choix.a, nouveau: choix.n, aujourdhui });
+    if (!verdict.ok) {
+      refusGardeFou ||= verdict.raison;
+      continue;
+    }
+    const remarques = [...verdict.remarques];
+    if (FAMILLES_MATIERE.has(famille) && famillesDe(poste.designation).filter((f) => FAMILLES_MATIERE.has(f)).length > 1) remarques.push("Poste composé : seul ce matériel change, le reste est repris du voisin.");
+    if (v.score < 0.85) remarques.push(`Le voisin ne ressemble au poste qu'à ${Math.round(v.score * 100)} % (mots).`);
+    const pv = Number(v.poste.unit_price);
+    const fois = (m: Materiel) => (m.facteur !== 1 ? ` × ${Number(m.facteur.toFixed(4))}` : "");
+    return {
+      propose: true,
+      prix: arrondi5(pv - verdict.a + verdict.n),
+      confiance: remarques.length === 0 ? "proche" : "à vérifier",
+      voisin: v,
+      ancien: choix.a,
+      nouveau: choix.n,
+      lignes: [
+        { libelle: "Prix posé du poste voisin", montant: pv, detail: v.poste.designation },
+        { libelle: "− son matériel", montant: -verdict.a, detail: `${choix.a.article.designation ?? ""} ${verdict.prixA.prix}${fois(choix.a)} (${verdict.prixA.le ?? "?"})` },
+        { libelle: "+ le nouveau matériel", montant: verdict.n, detail: `${choix.n.article.designation ?? ""} ${verdict.prixN.prix}${fois(choix.n)} (${verdict.prixN.le ?? "?"})` },
+      ],
+      remarques,
+    };
+  }
+  return { propose: false, raison: refusGardeFou || derniere, materiel, voisin: tous[0] };
+}
