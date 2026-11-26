@@ -20,9 +20,12 @@ const ordre = (a: Ligne, b: Ligne) => String(b.published_on).localeCompare(Strin
 
 /**
  * La fausse base. reponses : pour le n-ième appel à analyse_reserver (à partir de 1), une erreur à rendre à la place ;
- * toutes : la même erreur à chaque appel. rendreEnErreur : analyse_rendre échoue.
+ * toutes : la même erreur à chaque appel. rendreEnErreur : analyse_rendre échoue. compteEnErreur : le compte de la vue échoue.
  */
-export function fausseBase(projets: Ligne[], { reponses = {} as Record<number, Erreur | undefined>, toutes = undefined as Erreur | undefined, rendreEnErreur = false } = {}) {
+export function fausseBase(
+  projets: Ligne[],
+  { reponses = {} as Record<number, Erreur | undefined>, toutes = undefined as Erreur | undefined, rendreEnErreur = false, compteEnErreur = false } = {},
+) {
   const analyses = new Map<string, Ligne>();
   const reservations = new Map<string, string>();
   const appels: { nom: string; args: Ligne }[] = [];
@@ -60,6 +63,7 @@ export function fausseBase(projets: Ligne[], { reponses = {} as Record<number, E
     },
     from(table: string) {
       let sources: unknown;
+      let sauf: string[] = [];
       let max = Infinity;
       let tete = false;
       let ligne: Ligne | null = null;
@@ -68,6 +72,12 @@ export function fausseBase(projets: Ligne[], { reponses = {} as Record<number, E
         order: () => b,
         limit: (n: number) => ((max = n), b),
         in: (_k: string, v: unknown[]) => ((sources = v), b),
+        // « id not in (a,b) », comme PostgREST le reçoit.
+        not: (k: string, op: string, v: string) => {
+          if (k !== "id" || op !== "in") throw new Error(`filtre inconnu : ${k} not ${op}`);
+          sauf = v.replace(/[()]/g, "").split(",");
+          return b;
+        },
         upsert: (v: Ligne) => ((ligne = v), b),
         then: (resoudre: (x: unknown) => unknown) => {
           if (table === "project_analyses") {
@@ -75,7 +85,8 @@ export function fausseBase(projets: Ligne[], { reponses = {} as Record<number, E
             return Promise.resolve({ data: null, error: null }).then(resoudre);
           }
           if (table !== "projects_to_analyze") throw new Error(`table inconnue : ${table}`);
-          const lignes = sansAnalyse(sources);
+          const lignes = sansAnalyse(sources).filter((p) => !sauf.includes(String(p.id)));
+          if (tete && compteEnErreur) return Promise.resolve({ data: null, error: { code: "57014", message: "délai dépassé" }, count: null }).then(resoudre);
           if (tete) return Promise.resolve({ data: null, error: null, count: lignes.length }).then(resoudre);
           lecturesDeLaVue.push(String(max));
           return Promise.resolve({ data: lignes.slice(0, max).map((p) => ({ ...p })), error: null }).then(resoudre);

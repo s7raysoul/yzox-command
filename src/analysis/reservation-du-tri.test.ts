@@ -351,3 +351,130 @@ test("reservationAbsente : PGRST202, ou 42883 qui nomme analyse_reserver ; rien 
   assert.equal(reservationAbsente({ code: "55P03", message: "analyse_reserver(" }), false);
   assert.equal(reservationAbsente(null), false);
 });
+
+// Rejoué par le relecteur (seconde relecture) : deux exécutions de la même tâche (prise en doute), et un échec chez la première.
+test("même tâche deux fois + un échec : un avis rendu en route n'est jamais rendu une seconde fois sous l'autre exécution", { timeout: 10_000 }, async () => {
+  const base = fausseBase(avis(200));
+  let ouvrirA!: () => void;
+  const porteA = new Promise<void>((r) => (ouvrirA = r));
+  let rattrapageAtteint!: () => void;
+  const aLaPorte = new Promise<void>((r) => (rattrapageAtteint = r));
+  let nA = 0;
+  // A : sa deuxième prise (celle du rattrapage) attend, après avoir rendu p003.
+  const clientA = {
+    ...base.client,
+    from: base.client.from.bind(base.client),
+    rpc: async (nom: string, args: Record<string, unknown>) => {
+      if (nom === "analyse_reserver" && ++nA === 2) {
+        rattrapageAtteint();
+        await porteA;
+      }
+      return base.client.rpc(nom, args);
+    },
+  };
+  let essais = 0;
+  const iaA = fausseIA({ echoue: (id) => id === "p003" && ++essais === 1 });
+  const pA = analyzePending({ limit: 25, tache: "U" }, { supabase: clientA as never, analyser: iaA.analyser });
+  await aLaPorte;
+  // B, sous le même identifiant, prend p003 et l'envoie ; son appel reste en route pendant que A finit.
+  let libererP003!: () => void;
+  const p003Bloque = new Promise<void>((r) => (libererP003 = r));
+  let bTientP003!: () => void;
+  const bTient = new Promise<void>((r) => (bTientP003 = r));
+  const iaB = fausseIA();
+  const envoyesB: string[] = [];
+  const analyserB = async (p: { id: string }, o: { signal?: AbortSignal }) => {
+    envoyesB.push(p.id);
+    if (p.id === "p003" && envoyesB.filter((x) => x === "p003").length === 1) {
+      bTientP003();
+      await p003Bloque;
+    }
+    return iaB.analyser(p as never, o);
+  };
+  const pB = analyzePending({ limit: 600, tache: "U" }, { supabase: base.client as never, analyser: analyserB as never });
+  await bTient;
+  ouvrirA();
+  await pA;
+  assert.equal(base.reservations.get("p003"), "U", "la fin de A n'efface pas la réservation que B tient pendant son appel");
+  setTimeout(libererP003, 20);
+  await pB;
+  const fois = envoyesB.filter((x) => x === "p003").length + iaA.envoyes.filter((x) => x === "p003").length;
+  assert.equal(fois, 2, "un échec chez A, un envoi chez B : jamais un troisième");
+  const tous = [...iaA.envoyes, ...envoyesB].filter((x) => x !== "p003");
+  assert.equal(new Set(tous).size, tous.length, "aucun autre avis envoyé deux fois");
+  assert.equal(base.reservations.size, 0);
+});
+
+test("collecte d'un lot : ses propres échecs, plus récents, n'empêchent pas de reprendre ce que l'autre a rendu", { timeout: 10_000 }, async () => {
+  const base = fausseBase(avis(200));
+  const tenusParA = avis(200).slice(190).map((p) => p.id);
+  for (const id of tenusParA) base.reservations.set(id, "A");
+  let t = 0;
+  let attentes = 0;
+  const attendre = async (ms: number) => {
+    t += ms;
+    if (++attentes === 1) for (const id of tenusParA) base.reservations.delete(id);
+  };
+  // Une trentaine d'échecs qui durent parmi les plus récents (plus de 25 : chaque prise de 25 n'en serait faite que d'eux).
+  const vus = new Map<string, number>();
+  const echoue = (id: string) => {
+    const n = Number(id.slice(1));
+    const k = (vus.get(id) ?? 0) + 1;
+    vus.set(id, k);
+    if (n >= 100 || n % 2) return false;
+    return k === 1 ? true : n % 4 === 0;
+  };
+  const ia = fausseIA({ echoue });
+  const s = await analyzePending(
+    { limit: 600, tache: "B", debutMax: 11 * 60_000, attendreLesAutres: true },
+    { supabase: base.client as never, analyser: ia.analyser, maintenant: () => t, attendre },
+  );
+  assert.deepEqual(ia.envoyes.filter((id) => tenusParA.includes(id)).sort(), tenusParA, "les avis rendus par A sont triés ici");
+  assert.deepEqual([attentes, s.arrete], [1, undefined]);
+  assert.equal(base.reservations.size, 0);
+});
+
+test("collecte d'un lot : le compte exclut exactement ses échecs, même si une autre tâche en a trié un", async () => {
+  const base = fausseBase(avis(12));
+  base.reservations.set("p011", "A");
+  let t = 0;
+  const attendre = async (ms: number) => {
+    t += ms;
+    // L'autre tâche a repris et trié p000, l'échec de celle-ci : la soustraction (1 - 1) dirait à tort « plus rien ».
+    base.analyses.set("p000", { project_id: "p000" });
+  };
+  const s = await analyzePending(
+    { limit: 600, tache: "B", debutMax: 100_000, attendreLesAutres: true },
+    { supabase: base.client as never, analyser: fausseIA({ echoue: (id) => id === "p000" }).analyser, maintenant: () => t, attendre },
+  );
+  assert.deepEqual([s.arrete, s.restants], ["autre", 1], "p011, que l'autre tient encore");
+  assert.ok(base.appels.length > 0);
+});
+
+test("collecte d'un lot : le compte illisible ne finit pas « complète » en silence", async () => {
+  const base = fausseBase(avis(5), { compteEnErreur: true });
+  let attentes = 0;
+  const s = await analyzePending(
+    { limit: 600, tache: "B", debutMax: 11 * 60_000, attendreLesAutres: true },
+    { supabase: base.client as never, analyser: fausseIA().analyser, maintenant: () => 0, attendre: async () => void attentes++ },
+  );
+  assert.deepEqual([s.analyzed, s.arrete, attentes], [5, "base", 0]);
+});
+
+test("collecte d'un lot : la limite atteinte pendant l'attente finit comme dans la boucle principale", async () => {
+  const base = fausseBase(avis(30));
+  for (const p of avis(10)) base.reservations.set(p.id, "A");
+  let t = 0;
+  let attentes = 0;
+  const attendre = async (ms: number) => {
+    t += ms;
+    if (++attentes === 1) for (const p of avis(10)) base.reservations.delete(p.id);
+  };
+  const ia = fausseIA();
+  const s = await analyzePending(
+    { limit: 25, tache: "B", debutMax: 11 * 60_000, attendreLesAutres: true },
+    { supabase: base.client as never, analyser: ia.analyser, maintenant: () => t, attendre },
+  );
+  assert.deepEqual([ia.envoyes.length, s.analyzed, s.arrete, attentes], [25, 25, undefined, 1]);
+  assert.equal(base.reservations.size, 0, "les avis pris en trop sont rendus");
+});
