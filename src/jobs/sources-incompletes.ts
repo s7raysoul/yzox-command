@@ -28,7 +28,7 @@ export type CollecteDuLot = { payload: unknown; status: string; result: unknown 
  * Les sources d'un lot qui n'ont pas fini, dans l'ordre des sources : une collecte en échec (la source n'a pas répondu, ou la
  * tâche a été coupée et marquée par le rattrapage), ou finie avec une source en échec, des compléments (avis PDF) coupés par
  * l'heure, ou des avis pas tous triés. Pour une collecte finie, les sources de son résultat en défaut ; le tri arrêté en route
- * (à l'heure, ou la base occupée), toutes ses sources.
+ * (l'heure, la base ou l'IA qui ne répondaient pas, des avis encore tenus par une autre collecte), toutes ses sources.
  *
  * Une source dont seules des communes manquent (partielle « communes » : service des communes lent, ou l'heure passée pendant
  * leur recherche) n'est pas nommée : tous ses avis sont lus, enregistrés et comptés, rien n'est à faire, et la commune est
@@ -49,9 +49,10 @@ export function sourcesIncompletesDe(collectes: readonly CollecteDuLot[]): strin
       .filter((s) => s.status === "error" || (s.partielle && champs(s.partielle).raison !== "communes"))
       .map((s) => String(s.source));
     for (const s of enDefaut) codes.add(s);
-    // Le tri arrêté en route (à l'heure, ou la base occupée) : toutes les sources de la collecte (une seule, le matin).
+    // Le tri arrêté en route (à l'heure, la base ou l'IA qui ne répondaient pas, des avis encore tenus par une autre collecte) :
+    // toutes les sources de la collecte (une seule, le matin).
     const arrete = champs(r.analysis).arrete;
-    if ((arrete === "temps" || arrete === "base") && enDefaut.length === 0) for (const s of sources) codes.add(s);
+    if (typeof arrete === "string" && ["temps", "base", "ia", "autre"].includes(arrete) && enDefaut.length === 0) for (const s of sources) codes.add(s);
   }
   const ordre = SOURCES.map((s) => s.code as string);
   return [...codes].sort((a, b) => (ordre.indexOf(a) + 1 || 99) - (ordre.indexOf(b) + 1 || 99));

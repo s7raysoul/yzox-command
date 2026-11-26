@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { clientLot } from "@/offers/client-lot-essai";
-import { ARCHITECTES_DEJA_EN_COURS, ARCHITECTES_EN_COURS_MS, executeJob, uneAutreRechercheDesArchitectes } from "./run";
+import { ARCHITECTES_DEJA_EN_COURS, ARCHITECTES_EN_COURS_MS, ARCHITECTES_EN_FILE_MS, executeJob, uneAutreRechercheDesArchitectes } from "./run";
 
 // Deux recherches des architectes en même temps (la tâche du matin et « Chercher les e-mails maintenant ») : une seule
 // cherche. La recherche d'un seul bureau (« Chercher l'e-mail ») n'est jamais retenue. Faux client, aucune base, aucune
@@ -12,13 +12,16 @@ const tache = (id: string, created_at: string, plus: Record<string, unknown> = {
 const enCours = (id: string, created_at: string, plus: Record<string, unknown> = {}) => tache(id, created_at, { status: "running", started_at: created_at, ...plus });
 
 test("la plus ancienne en file ou en cours continue ; la plus récente s'arrête", async () => {
-  const moi = { id: "b", created_at: "2026-11-26T05:15:00Z" };
+  const moi = { id: "b", created_at: "2026-11-26T05:19:30Z" };
   const avec = (...jobs: Record<string, unknown>[]) => uneAutreRechercheDesArchitectes(clientLot({ jobs }) as never, moi, M);
   assert.equal(await avec(enCours("a", "2026-11-26T05:10:00Z", { payload: { matin: true } })), true, "celle du matin tourne : l'appui s'arrête");
-  assert.equal(await avec(tache("a", "2026-11-26T05:14:00Z")), true, "en file, pas encore prise : elle passe d'abord");
-  assert.equal(await avec(enCours("c", "2026-11-26T05:16:00Z")), false, "plus récente : c'est elle qui s'arrête");
-  assert.equal(await avec(tache("a", "2026-11-26T05:15:00Z")), true, "même instant : le plus petit identifiant");
-  assert.equal(await avec(tache("c", "2026-11-26T05:15:00Z")), false, "même instant, identifiant plus grand");
+  assert.equal(await avec(tache("a", "2026-11-26T05:19:00Z")), true, "en file depuis une minute, pas encore prise : elle passe d'abord");
+  assert.equal(await avec(enCours("c", "2026-11-26T05:19:40Z")), false, "plus récente : c'est elle qui s'arrête");
+  assert.equal(await avec(enCours("a", "2026-11-26T05:19:30Z")), true, "même instant : le plus petit identifiant");
+  assert.equal(await avec(enCours("c", "2026-11-26T05:19:30Z")), false, "même instant, identifiant plus grand");
+  assert.equal(await avec(tache("a", new Date(M - ARCHITECTES_EN_FILE_MS - 1).toISOString())), false, "restée en file plus de deux minutes (déclenchement raté) : ne bloque pas");
+  assert.equal(await avec(tache("a", new Date(M - ARCHITECTES_EN_FILE_MS + 1_000).toISOString())), true, "en file depuis moins de deux minutes : elle va partir");
+  assert.equal(await avec(enCours("a", "2026-11-26T05:00:00Z", { created_at: "2026-11-26T04:50:00Z", started_at: "2026-11-26T05:06:00Z" })), true, "en cours : compté depuis son début, pas sa création");
   assert.equal(await avec(tache("a", "2026-11-26T05:00:00Z", { status: "done" })), false, "finie");
   const vieille = new Date(M - ARCHITECTES_EN_COURS_MS - 1).toISOString();
   assert.equal(await avec(enCours("a", vieille)), false, "restée « en cours » depuis plus d'un quart d'heure : ne bloque pas");
@@ -66,6 +69,12 @@ test("la plus ancienne continue : elle relie et cherche comme avant", async () =
   assert.equal(ligne.status, "done");
   assert.notEqual((ligne.result as Record<string, unknown>).skipped, ARCHITECTES_DEJA_EN_COURS);
   assert.ok("linked" in (ligne.result as Record<string, unknown>), "les projets ont été reliés à leurs bureaux");
+});
+
+test("une tâche restée en file (déclenchement raté) ne fait pas sauter la recherche du matin", async () => {
+  const { ligne } = await executer([tache("a", "2026-11-26T05:10:00Z"), tache("b", "2026-11-26T05:19:00Z")], "b");
+  assert.equal(ligne.status, "done");
+  assert.notEqual((ligne.result as Record<string, unknown>).skipped, ARCHITECTES_DEJA_EN_COURS);
 });
 
 test("la recherche d'un seul bureau n'est jamais retenue par une recherche en cours", async () => {

@@ -16,7 +16,8 @@ async function main() {
   }
   const s = await analyzePending({ limit, log: console.log, tache: randomUUID() });
   console.log("");
-  console.log(`✓ ${s.analyzed} analysés, ${s.failed} en échec${s.arrete === "base" ? " (arrêté : la base était occupée)" : ""}`);
+  const pourquoi = { temps: "l'heure", base: "la base ne répondait pas", ia: "le service d'IA ne répondait pas", autre: "avis tenus par une autre collecte" };
+  console.log(`✓ ${s.analyzed} analysés, ${s.failed} en échec${s.arrete ? ` (arrêté : ${pourquoi[s.arrete]} ; ${s.restants ?? 0} restants)` : ""}`);
   console.log(`  Tokens : ${s.inputTokens} en entrée, ${s.outputTokens} en sortie`);
   if (s.estimatedCostUsd != null) console.log(`  Coût estimé : ${s.estimatedCostUsd.toFixed(3)} USD`);
   process.exit(s.failed > 0 && s.analyzed === 0 ? 1 : 0);

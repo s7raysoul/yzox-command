@@ -315,19 +315,22 @@ export async function uneAutreCollecteTrie(
 }
 
 /**
- * Combien de temps une tâche « architects » (la recherche des e-mails des bureaux) en tient une autre : sa durée la plus longue
- * (11 minutes de recherche, runArchitectsJob) plus une marge, soit la coupure de l'hébergeur. Une tâche restée « en cours »
- * (fonction arrêtée) ne bloque jamais plus longtemps.
+ * Combien de temps une tâche « architects » (la recherche des e-mails des bureaux) en tient une autre. En cours : sa durée la
+ * plus longue (11 minutes de recherche, runArchitectsJob) plus une marge, soit la coupure de l'hébergeur, depuis son début ;
+ * une tâche restée « en cours » (fonction arrêtée) ne bloque jamais plus longtemps. En file : deux minutes après sa création
+ * seulement (une tâche déclenchée part en quelques secondes ; une tâche dont le déclenchement a raté ne retient pas la
+ * recherche d'un appui, ni celle du matin, pendant un quart d'heure).
  */
 export const ARCHITECTES_EN_COURS_MS = 15 * 60_000;
+export const ARCHITECTES_EN_FILE_MS = 2 * 60_000;
 
 /** Une recherche des architectes sautée (une autre tourne déjà) : ce que dit son résultat ; rien n'a été cherché. */
 export const ARCHITECTES_DEJA_EN_COURS = "Une recherche des architectes est déjà en cours : rien de plus n'a été cherché.";
 
 /**
  * Une autre recherche des architectes (tâche « architects » sans architectId), plus ancienne que celle-ci (même instant : le
- * plus petit identifiant), en file ou en cours, commencée (sinon créée) il y a moins de ARCHITECTES_EN_COURS_MS : celle-ci
- * s'arrête sans rien chercher. Deux recherches en même temps (la tâche du matin et un appui sur « Chercher les e-mails
+ * plus petit identifiant), en cours depuis moins de ARCHITECTES_EN_COURS_MS ou en file depuis moins de ARCHITECTES_EN_FILE_MS
+ * : celle-ci s'arrête sans rien chercher. Deux recherches en même temps (la tâche du matin et un appui sur « Chercher les e-mails
  * maintenant ») chercheraient les mêmes bureaux et paieraient deux fois les mêmes recherches. La recherche d'un seul bureau
  * (bouton « Chercher l'e-mail », architectId) ne compte pas. Une lecture manquée : non (la recherche part).
  */
@@ -336,13 +339,16 @@ export async function uneAutreRechercheDesArchitectes(
   moi: { id: string; created_at: string },
   maintenant = Date.now(),
 ): Promise<boolean> {
-  const { data, error } = await supabase.from("jobs").select("id, created_at, started_at, payload").eq("type", "architects").in("status", ["queued", "running"]).neq("id", moi.id);
+  const { data, error } = await supabase.from("jobs").select("id, status, created_at, started_at, payload").eq("type", "architects").in("status", ["queued", "running"]).neq("id", moi.id);
   if (error) return false;
-  const depuis = maintenant - ARCHITECTES_EN_COURS_MS;
+  const vivante = (j: { status: string; created_at: string; started_at: string | null }) =>
+    j.status === "running"
+      ? Date.parse(j.started_at ?? j.created_at) >= maintenant - ARCHITECTES_EN_COURS_MS
+      : Date.parse(j.created_at) >= maintenant - ARCHITECTES_EN_FILE_MS;
   return (data ?? []).some(
     (j) =>
       !((j.payload ?? {}) as Payload).architectId &&
-      Date.parse(j.started_at ?? j.created_at) >= depuis &&
+      vivante(j) &&
       (j.created_at < moi.created_at || (j.created_at === moi.created_at && j.id < moi.id)),
   );
 }
@@ -477,6 +483,9 @@ async function executerLaTache(jobId: string, deps: DependancesDeLaTache) {
               debutMax: heures.dernierTri,
               fin: heures.tri,
               tache: jobId,
+              // La collecte d'un lot lance l'alerte et le contrôle des notes quand elle finit : elle ne finit pas tant qu'une
+              // autre collecte tient encore des avis de sa source (jusqu'à l'heure du dernier envoi).
+              attendreLesAutres: Boolean(payload.daily),
               ceder: () => uneAutreCollecteTrie(supabase, { id: jobId, created_at: job.created_at, sources: payload.sources, matin: payload.matin === true }, (deps.maintenant ?? Date.now)()),
             })
           : null;

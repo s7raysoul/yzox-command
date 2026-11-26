@@ -87,14 +87,18 @@ export function fausseBase(projets: Ligne[], { reponses = {} as Record<number, E
   return { client, analyses, reservations, appels, lecturesDeLaVue, reservees: () => appels.filter((a) => a.nom === "analyse_reserver").map((a) => a.args.p_limite) };
 }
 
-/** La fausse IA : note chaque avis envoyé, répond une analyse après un tour de boucle (echoue : une panne pour cet avis). */
-export function fausseIA({ echoue, avant = () => {} }: { echoue?: (id: string) => boolean; avant?: () => void } = {}) {
+/**
+ * La fausse IA : note chaque avis envoyé, répond une analyse après un tour de boucle. echoue : une panne pour cet avis (rien
+ * d'enregistré) ; refuse : un refus du modèle (enregistré avec son erreur, comme analyzeOne).
+ */
+export function fausseIA({ echoue, refuse, avant = () => {} }: { echoue?: (id: string) => boolean; refuse?: (id: string) => boolean; avant?: () => void } = {}) {
   const envoyes: string[] = [];
   const analyser: NonNullable<DependancesDuTri["analyser"]> = async (p) => {
     envoyes.push(p.id);
     avant();
     await new Promise((r) => setImmediate(r));
     if (echoue?.(p.id)) throw new Error("service indisponible");
+    if (refuse?.(p.id)) return { error: "Analyse refusée par le modèle", usage: { input: 10, cacheWrite: 0, cacheRead: 0, output: 1 }, model: "claude-opus-5-5" };
     return {
       analysis: { summary: "Villa", work_type: "neuf", size: "moyen", is_relevant_work: true, trades: [] } as never,
       usage: { input: 10, cacheWrite: 0, cacheRead: 0, output: 5 },

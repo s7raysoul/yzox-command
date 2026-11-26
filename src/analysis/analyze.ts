@@ -33,11 +33,13 @@ export type AnalysisSummary = {
   outputTokens: number;
   estimatedCostUsd: number | null;
   /**
-   * Le tri s'est arrêté avant d'avoir tout trié : à l'heure (« temps », src/jobs/budget-collecte.ts), ou parce que la base
-   * était occupée et n'a pas pu réserver les avis suivants (« base »). restants : les avis de ces sources encore sans analyse
-   * (au moins), repris au tri suivant.
+   * Le tri s'est arrêté avant d'avoir tout trié : à l'heure (« temps », src/jobs/budget-collecte.ts) ; la base n'a pas pu
+   * réserver les avis suivants (« base » : occupée, ou une erreur après la première prise) ; le service d'IA n'a rien rendu sur
+   * un lot entier d'appels de suite (« ia ») ; l'heure atteinte alors qu'une autre collecte tenait encore des avis de la source
+   * (« autre », collecte d'un lot seulement). restants : les avis de ces sources encore sans analyse (au moins) ; pour
+   * « autre », ceux encore tenus par l'autre collecte.
    */
-  arrete?: "temps" | "base";
+  arrete?: "temps" | "base" | "ia" | "autre";
   restants?: number;
   /**
    * Le chemin du passage : « reservation », les avis réservés par lots avant l'appel à l'IA (analyse_reserver) ; « ancien », la
@@ -101,15 +103,28 @@ export function reservationAbsente(erreur: unknown): boolean {
  * lecture de table, légère, seulement quand le tri s'arrête ; manquée, le nombre reçu et pas trié (au moins).
  */
 async function compterLesRestants(supabase: Admin, sources: string[] | undefined, auMoins: number): Promise<number> {
+  const compte = await compterSansAnalyse(supabase, sources);
+  return compte === null ? auMoins : Math.max(compte, auMoins);
+}
+
+/** Combien d'avis de ces sources sont encore sans analyse (la vue, un compte seulement) ; null si la lecture échoue. */
+async function compterSansAnalyse(supabase: Admin, sources: string[] | undefined): Promise<number | null> {
   try {
     let query = supabase.from("projects_to_analyze").select("id", { count: "exact", head: true });
     if (sources) query = query.in("source", sources);
     const { count, error } = await query;
-    return error || count == null ? auMoins : Math.max(count, auMoins);
+    return error || count == null ? null : count;
   } catch {
-    return auMoins;
+    return null;
   }
 }
+
+/** Collecte d'un lot : l'attente avant de reprendre les avis qu'une autre collecte tenait encore, et le nombre de tours au plus. */
+export const ATTENTE_DES_AUTRES_MS = 25_000;
+export const TOURS_D_ATTENTE_MAX = 40;
+
+export const PRISE_EN_ECHEC_AU_JOURNAL = "Tri : une prise d'avis a échoué, le tri s'arrête avec ce qui est déjà trié";
+export const RENDU_EN_ECHEC_AU_JOURNAL = "Tri : réservations non rendues (elles expirent seules après 15 minutes)";
 
 /** Erreur de la base : un autre appel de réservation l'a retenue plus de 5 secondes, rien n'a été réservé (lock_timeout). */
 const BASE_OCCUPEE = "55P03";
@@ -132,6 +147,8 @@ type Options = {
   fin?: number;
   tache?: string;
   ceder?: () => Promise<boolean>;
+  /** Collecte d'un lot (marque daily) : ne pas finir tant qu'une autre tâche tient encore des avis de la source. */
+  attendreLesAutres?: boolean;
 };
 
 /** Ce que les tests remplacent : la base, l'IA (jamais appelée en essai), l'horloge. */
@@ -139,6 +156,8 @@ export type DependancesDuTri = {
   supabase?: Admin;
   analyser?: (project: Project, options: { signal?: AbortSignal }) => ReturnType<typeof analyzeOne>;
   maintenant?: () => number;
+  /** L'attente entre deux prises quand une autre collecte tient encore des avis (les tests n'attendent pas). */
+  attendre?: (ms: number) => Promise<void>;
 };
 
 /**
@@ -146,11 +165,14 @@ export type DependancesDuTri = {
  *
  * Chemin de la réservation : chaque avis est réservé pour cette tâche (analyse_reserver, migration 20261127100000) juste
  * avant l'appel à l'IA, par lots de LOT_RESERVE ; deux collectes qui trient en même temps se partagent les avis, aucun n'est
- * envoyé (ni payé) deux fois. Seuls les avis que la réservation a rendus partent à l'IA. Une tâche reçoit chaque avis une fois
- * au plus : un avis dont l'appel a échoué est repris au passage suivant. À la fin (fini, à court de temps ou en échec), la
- * tâche rend ce qu'elle a reçu (analyse_rendre) ; sinon les réservations expirent seules après 15 minutes. Une base occupée
- * (55P03) : un nouvel essai, puis le tri s'arrête (les avis restent pour la collecte suivante). Toute autre erreur de la base
- * lève, comme avant.
+ * envoyé (ni payé) deux fois. Seuls les avis que la réservation a rendus partent à l'IA.
+ *   1. La boucle principale : jusqu'à la limite, la source vidée ou l'heure.
+ *   2. Le rattrapage, une fois : les avis en échec (rien d'enregistré) sont rendus, repris par une seule prise et retentés.
+ *   3. Collecte d'un lot seulement (attendreLesAutres) : tant qu'une autre tâche tient des avis de la source, attente et
+ *      nouvelle prise, jusqu'à l'heure du dernier envoi.
+ * À la fin (fini, à court de temps ou en échec), la tâche rend tout ce qu'elle a reçu, et seulement cela (analyse_rendre) ;
+ * sinon les réservations expirent seules après 15 minutes. La première prise lève sur une erreur de la base (sauf 55P03 :
+ * un nouvel essai) ; après elle, toute erreur de prise arrête le tri proprement (« base ») avec ce qui est déjà trié.
  *
  * Ancien chemin : quand la base ne connaît pas encore analyse_reserver (première réponse PGRST202, ou 42883 qui la nomme),
  * tout le passage lit la vue projects_to_analyze comme avant, après avoir demandé `ceder`.
@@ -215,18 +237,32 @@ export async function analyzePending(options: Options = {}, deps: DependancesDuT
   if (limit <= 0) return finir();
 
   /**
-   * Réserve au plus n avis pour cette tâche. « absente » : la base ne connaît pas la fonction (premier appel seulement) ;
-   * « occupee » : 55P03 deux fois de suite, rien n'est réservé. Toute autre erreur lève.
+   * Réserve au plus n avis pour cette tâche. « absente » : la base ne connaît pas la fonction (première prise seulement) ;
+   * « arret » : rien n'est réservé et le tri s'arrête (55P03 deux fois de suite ; ou, après la première prise, toute autre
+   * erreur : le tri garde ce qu'il a déjà fait, le code va au journal). La première prise lève sur toute autre erreur.
    */
-  async function reserver(n: number, premier: boolean): Promise<Project[] | "absente" | "occupee"> {
+  async function reserver(n: number, premier: boolean): Promise<Project[] | "absente" | "arret"> {
     for (let essai = 1; essai <= 2; essai++) {
-      const { data, error } = await supabase.rpc("analyse_reserver", { p_tache: tache, p_limite: n, ...(sources ? { p_sources: sources } : {}) });
+      let reponse: { data: unknown; error: { code?: string; message: string } | null };
+      try {
+        reponse = await supabase.rpc("analyse_reserver", { p_tache: tache, p_limite: n, ...(sources ? { p_sources: sources } : {}) });
+      } catch (e) {
+        if (premier) throw e;
+        console.error(PRISE_EN_ECHEC_AU_JOURNAL, { tache, code: null, message: e instanceof Error ? e.message : String(e) });
+        return "arret";
+      }
+      const { data, error } = reponse;
       if (!error) return (data ?? []) as Project[];
       if (premier && reservationAbsente(error)) return "absente";
-      if (error.code !== BASE_OCCUPEE) throw new Error(error.message);
-      log(essai === 1 ? "réservation des avis : la base est occupée, nouvel essai" : "réservation des avis : la base est encore occupée, le tri s'arrête");
+      if (error.code === BASE_OCCUPEE) {
+        log(essai === 1 ? "réservation des avis : la base est occupée, nouvel essai" : "réservation des avis : la base est encore occupée, le tri s'arrête");
+        continue;
+      }
+      if (premier) throw new Error(error.message);
+      console.error(PRISE_EN_ECHEC_AU_JOURNAL, { tache, code: error.code ?? null });
+      return "arret";
     }
-    return "occupee";
+    return "arret";
   }
 
   const premier = await reserver(Math.min(LOT_RESERVE, limit), true);
@@ -243,107 +279,215 @@ export async function analyzePending(options: Options = {}, deps: DependancesDuT
   }
   summary.chemin = "reservation";
 
-  // Les avis reçus par ce passage (rendus à la fin), ceux pas encore envoyés, et ce qui arrête le passage.
-  const recus: string[] = [];
+  // Tout ce que ce passage a reçu de la réservation (et lui seul : rendu à la fin), les avis reçus pour être envoyés (comptés
+  // dans la limite), ceux pas encore envoyés, ceux enregistrés, ceux en échec (rien d'enregistré) et ceux à ne plus envoyer dans
+  // ce passage (en échec après le rattrapage : pour la collecte suivante).
+  const recus = new Set<string>();
+  const envoyesUneFois = new Set<string>();
   const file: Project[] = [];
+  const enregistres = new Set<string>();
+  const enEchec = new Set<string>();
+  const exclus = new Set<string>();
   // Ce qui arrête le passage (lu après les appels : un objet, pas des variables que les appels changent en route).
-  const arret = { arrete: undefined as AnalysisSummary["arrete"], erreur: null as unknown };
-  // Plus rien à réserver : la limite atteinte, la source vidée, la base occupée, une erreur, ou trop d'échecs de suite.
+  const arret: { arrete: AnalysisSummary["arrete"]; restants?: number } = { arrete: undefined };
+  // Plus rien à réserver dans la boucle principale : la limite atteinte, la source vidée (videe), la base, ou l'IA.
   let plusRien = false;
-  // Des appels de suite sans aucune analyse (API indisponible…) : au bout d'un lot entier, on s'arrête plutôt que de vider la
-  // source en échecs (l'ancien chemin s'arrêtait de même après un lot sans aucune analyse).
+  let videe = false;
+  // Des appels de suite sans rien d'enregistré (API indisponible…) : au bout d'un lot entier, on s'arrête et on le dit plutôt
+  // que de vider la source en échecs. Un refus de l'IA, enregistré, n'en est pas un.
   let echecsDeSuite = 0;
-  let enregistres = 0;
 
-  const recevoir = (lot: Project[], n: number) => {
-    recus.push(...lot.map((p) => p.id));
-    file.push(...lot);
-    if (lot.length < n) plusRien = true;
-  };
-  if (premier === "occupee") {
+  /** Rend à la base des avis que ce passage tient (null : tout ce qu'il a reçu) ; une erreur ici se note au journal. */
+  async function rendre(ids: readonly string[] | null) {
+    if (ids !== null && ids.length === 0) return;
+    try {
+      const { error } = await supabase.rpc("analyse_rendre", { p_tache: tache, p_projets: ids ? [...ids] : [...recus] });
+      if (error) console.error(RENDU_EN_ECHEC_AU_JOURNAL, { tache, code: error.code ?? null });
+    } catch (e) {
+      console.error(RENDU_EN_ECHEC_AU_JOURNAL, { tache, message: e instanceof Error ? e.message : String(e) });
+    }
+  }
+
+  /** Les avis d'une prise : notés reçus ; ceux à ne plus envoyer dans ce passage sont rendus tout de suite. */
+  async function accueillir(lot: Project[]) {
+    for (const p of lot) recus.add(p.id);
+    const envoyables = lot.filter((p) => !exclus.has(p.id));
+    // Comptés dans la limite une fois chacun, quand ils sont reçus pour être envoyés (un avis neuf que le rattrapage a reçu et
+    // rendu sans l'envoyer n'y compte pas).
+    for (const p of envoyables) envoyesUneFois.add(p.id);
+    await rendre(lot.filter((p) => exclus.has(p.id)).map((p) => p.id));
+    return { lot: envoyables, recus: lot.length };
+  }
+
+  /** Une prise après la première ; null : le tri s'arrête (« base »). */
+  async function prendre(n: number): Promise<{ lot: Project[]; recus: number } | null> {
+    const lot = await reserver(n, false);
+    if (lot === "arret" || lot === "absente") {
+      arret.arrete ??= "base";
+      return null;
+    }
+    return accueillir(lot);
+  }
+
+  if (premier === "arret") {
     arret.arrete = "base";
     plusRien = true;
   } else {
-    recevoir(premier, Math.min(LOT_RESERVE, limit));
+    const { lot, recus: n } = await accueillir(premier);
+    file.push(...lot);
+    if (n < Math.min(LOT_RESERVE, limit)) plusRien = videe = true;
   }
-  if (recus.length > 0) log(`${recus.length} projets réservés pour l'analyse avec ${MODEL}`);
+  if (recus.size > 0) log(`${recus.size} projets réservés pour l'analyse avec ${MODEL}`);
 
-  // Une seule réservation à la fois : le premier appel à l'IA qui trouve la file vide la remplit, les autres l'attendent.
+  // Boucle principale : une seule prise à la fois ; le premier appel à l'IA qui trouve la file vide la remplit.
   let prise: Promise<void> | null = null;
   async function reserverLaSuite() {
-    const n = Math.min(LOT_RESERVE, limit - recus.length);
-    if (n <= 0 || echecsDeSuite >= LOT_RESERVE) {
+    const n = Math.min(LOT_RESERVE, limit - envoyesUneFois.size);
+    if (n <= 0) {
       plusRien = true;
       return;
     }
     // L'heure passée : rien de plus n'est réservé (les appels s'arrêtent d'eux-mêmes).
     if (plusLeTemps() || signal?.aborted) return;
-    try {
-      const lot = await reserver(n, false);
-      if (lot === "occupee") {
-        arret.arrete ??= "base";
-        plusRien = true;
-        return;
-      }
-      // Jamais rendu après le premier appel (reserver lève alors) : seulement pour les types.
-      if (lot === "absente") throw new Error("analyse_reserver introuvable en cours de tri.");
-      recevoir(lot, n);
-    } catch (e) {
-      arret.erreur = e;
+    const r = await prendre(n);
+    if (!r) {
       plusRien = true;
+      return;
     }
+    file.push(...r.lot);
+    if (r.recus < n) plusRien = videe = true;
   }
   const laSuite = () => (prise ??= reserverLaSuite().finally(() => (prise = null)));
 
-  async function appels() {
+  /** Un des cinq appels à l'IA en parallèle ; remplir : la file se remplit par de nouvelles prises (boucle principale). */
+  async function appels(remplir: boolean) {
     for (;;) {
       if (plusLeTemps() || signal?.aborted) {
         arret.arrete ??= "temps";
         return;
       }
-      if (arret.erreur || echecsDeSuite >= LOT_RESERVE) return;
+      if (arret.arrete === "ia") return;
       const project = file.shift();
       if (!project) {
-        if (plusRien) return;
+        if (!remplir || plusRien) return;
         await laSuite();
         continue;
       }
       const issue = await trierUnAvis(project);
-      if (issue === "analyse") echecsDeSuite = 0;
-      else echecsDeSuite++;
-      if (issue !== "echec") enregistres++;
-      else if (signal?.aborted) {
+      if (issue !== "echec") {
+        echecsDeSuite = 0;
+        enEchec.delete(project.id);
+        enregistres.add(project.id);
+        continue;
+      }
+      enEchec.add(project.id);
+      if (signal?.aborted) {
         arret.arrete ??= "temps";
+        return;
+      }
+      if (++echecsDeSuite >= LOT_RESERVE) {
+        arret.arrete ??= "ia";
+        plusRien = true;
         return;
       }
     }
   }
+  const envoyer = (remplir: boolean) => Promise.all(Array.from({ length: CONCURRENCY }, () => appels(remplir)));
 
-  try {
-    await Promise.all(Array.from({ length: CONCURRENCY }, appels));
-  } finally {
-    // Ce que ce passage a reçu, rendu tout de suite : les avis pas triés se reprennent sans attendre l'expiration. Seulement les
-    // siens (jamais ceux d'une autre exécution de la même tâche, encore en route) ; une erreur ici se note au journal.
-    if (recus.length > 0) {
-      try {
-        const { error } = await supabase.rpc("analyse_rendre", { p_tache: tache, p_projets: recus });
-        if (error) console.error("Tri : réservations non rendues (elles expirent seules après 15 minutes)", { tache, code: error.code ?? null });
-      } catch (e) {
-        console.error("Tri : réservations non rendues (elles expirent seules après 15 minutes)", { tache, message: e instanceof Error ? e.message : String(e) });
+  /** Les avis en échec ne sont plus envoyés dans ce passage : rendus tout de suite, ils attendent la collecte suivante. */
+  async function exclureLesEchecs() {
+    const ids = [...enEchec];
+    enEchec.clear();
+    for (const id of ids) exclus.add(id);
+    await rendre(ids);
+  }
+
+  /**
+   * Le rattrapage, une fois par passage : s'il reste du temps, les avis en échec sont rendus, repris par une seule prise et
+   * retentés. Ce que cette prise rend d'autre (un avis neuf devant eux dans l'ordre) est rendu aussitôt, sans être envoyé.
+   * Une prise en échec ici : pas de rattrapage, les avis attendent la collecte suivante (comme sans rattrapage).
+   */
+  async function rattraper() {
+    const aRetenter = [...enEchec];
+    if (aRetenter.length === 0 || plusLeTemps() || signal?.aborted) return;
+    log(`${aRetenter.length} projets en échec : un nouvel essai`);
+    await rendre(aRetenter);
+    const lot = await reserver(Math.min(1000, aRetenter.length + LOT_RESERVE), false);
+    if (lot === "arret" || lot === "absente") return;
+    for (const p of lot) recus.add(p.id);
+    const voulus = lot.filter((p) => enEchec.has(p.id));
+    await rendre(lot.filter((p) => !enEchec.has(p.id)).map((p) => p.id));
+    // Comptés en échec une première fois : comptés de nouveau selon ce nouvel essai.
+    summary.failed -= voulus.length;
+    file.push(...voulus);
+    echecsDeSuite = 0;
+    await envoyer(false);
+  }
+
+  /**
+   * Une collecte d'un lot (le matin, ou « Lancer la collecte ») ne finit pas « complète » tant qu'une autre tâche tient encore
+   * des avis de sa source : l'alerte et le contrôle des notes du lot partent quand elle finit. La source vidée, elle compte ce
+   * qui reste sans analyse (hors ses propres échecs) ; s'il en reste, elle attend ATTENTE_DES_AUTRES_MS, reprend ce qui s'est
+   * libéré, et recommence, jusqu'à ce qu'il n'en reste plus ou que l'heure du dernier envoi approche (jamais d'attente qui la
+   * dépasse). L'heure atteinte, le résultat le dit (« autre », restants). Au plus TOURS_D_ATTENTE_MAX tours. Un avis repris
+   * ici qui échoue n'est pas retenté (le rattrapage est déjà passé) : il attend la collecte suivante.
+   */
+  async function attendreLesAutres() {
+    if (debutMax === undefined) return;
+    const attendre = deps.attendre ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+    for (let tour = 0; ; tour++) {
+      const compte = await compterSansAnalyse(supabase, sources);
+      if (compte === null) return;
+      // Ses propres échecs (rendus, pour la collecte suivante) ne la retiennent pas.
+      const reste = Math.max(0, compte - exclus.size);
+      if (reste === 0) return;
+      // Le plafond des tours : comme l'heure atteinte.
+      if (tour >= TOURS_D_ATTENTE_MAX) {
+        arret.arrete = "autre";
+        arret.restants = reste;
+        return;
       }
+      const n = Math.min(LOT_RESERVE, limit - envoyesUneFois.size);
+      if (n <= 0) return;
+      if (maintenant() + ATTENTE_DES_AUTRES_MS >= debutMax) {
+        arret.arrete = "autre";
+        arret.restants = reste;
+        return;
+      }
+      log(`${reste} projets encore tenus par une autre collecte : nouvel essai dans ${ATTENTE_DES_AUTRES_MS / 1000} s`);
+      await attendre(ATTENTE_DES_AUTRES_MS);
+      if (plusLeTemps() || signal?.aborted) {
+        arret.arrete = "autre";
+        arret.restants = reste;
+        return;
+      }
+      const r = await prendre(Math.min(LOT_RESERVE, limit - envoyesUneFois.size));
+      if (!r) return;
+      file.push(...r.lot);
+      await envoyer(false);
+      if (arret.arrete) return;
+      await exclureLesEchecs();
     }
   }
-  if (arret.erreur) throw arret.erreur;
+
+  try {
+    await envoyer(true);
+    if (!arret.arrete) await rattraper();
+    if (!arret.arrete && options.attendreLesAutres && videe) {
+      await exclureLesEchecs();
+      await attendreLesAutres();
+    }
+  } finally {
+    // Ce que ce passage a reçu, rendu tout de suite : les avis pas triés se reprennent sans attendre l'expiration. Seulement les
+    // siens (jamais ceux d'une autre exécution de la même tâche, encore en route).
+    if (recus.size > 0) await rendre(null);
+  }
 
   const arrete = arret.arrete;
   if (arrete) {
     summary.arrete = arrete;
-    summary.restants = await compterLesRestants(supabase, sources, recus.length - enregistres);
-    log(
-      arrete === "temps"
-        ? `temps du tri écoulé : ${summary.restants} projets repris au prochain passage`
-        : `base occupée : ${summary.restants} projets repris au prochain passage`,
-    );
+    summary.restants = arret.restants ?? (await compterLesRestants(supabase, sources, recus.size - enregistres.size));
+    log(`tri arrêté (${arrete}) : ${summary.restants} projets repris au prochain passage`);
   }
   return finir();
 

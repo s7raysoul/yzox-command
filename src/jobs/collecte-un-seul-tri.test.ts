@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { analyzePending } from "@/analysis/analyze";
 import { avis, fausseBase, fausseIA } from "@/analysis/tri-essai";
 import { clientLot } from "@/offers/client-lot-essai";
+import { DERNIER_TRI_MS } from "./budget-collecte";
 import { COLLECTE_VIVANTE_MS, executeJob, TRI_PAR_UNE_AUTRE_COLLECTE, uneAutreCollecteTrie } from "./run";
 
 // Deux collectes de la même source en même temps (« Lancer la collecte » pendant celle du matin) : aucun avis trié ni payé deux
@@ -31,10 +32,14 @@ async function lancer(moi: Record<string, unknown>, autres: Record<string, unkno
   const c = clientLot({ jobs: [{ ...moi, status: "queued", started_at: null }, ...autres] });
   const ia = fausseIA();
   let lectures = 0;
+  // L'horloge du tri : elle n'avance que pendant les attentes (aucune vraie attente).
+  let t = M;
+  const attentes: number[] = [];
   const deps: Partial<Deps> = {
     maintenant: () => M,
     collecter: (async () => (lectures++, [])) as unknown as Deps["collecter"],
-    trier: (o) => analyzePending(o, { supabase: base.client as never, analyser: ia.analyser, maintenant: () => M }),
+    trier: (o) =>
+      analyzePending(o, { supabase: base.client as never, analyser: ia.analyser, maintenant: () => t, attendre: async (ms) => void (attentes.push(ms), (t += ms)) }),
   };
   const avant = console.warn;
   console.warn = () => {};
@@ -44,7 +49,7 @@ async function lancer(moi: Record<string, unknown>, autres: Record<string, unkno
     console.warn = avant;
   }
   const ligne = c.tables.jobs.find((j) => j.id === moi.id)!;
-  return { envoyes: ia.envoyes, lectures, ligne, base, result: ligne.result as Record<string, unknown> };
+  return { envoyes: ia.envoyes, lectures, ligne, base, attentes, fin: t, result: ligne.result as Record<string, unknown> };
 }
 
 const aLaDemande = () => collecte("b", { created_at: il(10_000), payload: { sources: ["vd-camac"], daily: "lot-a-la-main" } });
@@ -61,12 +66,24 @@ test("avec la réservation : une collecte à la demande pendant celle du matin t
   assert.ok(reserver.every((a) => a.args.p_tache === "b" && JSON.stringify(a.args.p_sources) === '["vd-camac"]'), "la tâche réserve sous son identifiant, pour sa source");
 });
 
-test("avec la réservation : ce qu'une autre collecte tient n'est pas trié ici (le matin qui démarre pendant un tri à la demande)", async () => {
+test("avec la réservation : ce qu'une autre collecte tient n'est pas trié ici ; la collecte du matin l'attend jusqu'à l'heure, puis le dit", async () => {
   const base = fausseBase(avis(30));
   for (const p of avis(10)) base.reservations.set(p.id, "a");
   const r = await lancer(collecte("b", { created_at: il(10_000), payload: { sources: ["vd-camac"], daily: "lot-du-matin", matin: true } }), [collecte("a", { created_at: il(300_000) })], base);
   assert.deepEqual(r.envoyes, avis(30).slice(10).map((p) => p.id));
   assert.equal(r.result.triSaute, undefined);
+  assert.ok(r.attentes.length > 0, "elle a attendu l'autre");
+  assert.ok(r.fin < M + DERNIER_TRI_MS, "sans dépasser l'heure du dernier envoi");
+  assert.equal(r.ligne.status, "done");
+  assert.equal(r.result.partielle, true, "pas « complète » : l'alerte du lot le dira");
+  assert.deepEqual(r.result.reste, ["tri : 10 avis sont encore en cours de tri par une autre collecte"]);
+});
+
+test("avec la réservation : une collecte à la demande hors d'un lot n'attend pas l'autre", async () => {
+  const base = fausseBase(avis(30));
+  for (const p of avis(10)) base.reservations.set(p.id, "a");
+  const r = await lancer(collecte("b", { created_at: il(10_000), payload: { sources: ["vd-camac"] } }), [collecte("a", { created_at: il(300_000) })], base);
+  assert.deepEqual([r.envoyes.length, r.attentes.length, r.result.partielle], [20, 0, undefined]);
 });
 
 test("ancien chemin (la base sans réservation) : la collecte à la demande cède à celle du matin, collecte, ne trie pas, et le dit", async () => {

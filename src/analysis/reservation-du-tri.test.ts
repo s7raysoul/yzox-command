@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { analyzePending, LOT_RESERVE, RESERVATION_ABSENTE_AU_JOURNAL, reservationAbsente } from "./analyze";
+import { collecteIncomplete } from "@/jobs/budget-collecte";
+import {
+  analyzePending,
+  ATTENTE_DES_AUTRES_MS,
+  LOT_RESERVE,
+  PRISE_EN_ECHEC_AU_JOURNAL,
+  RESERVATION_ABSENTE_AU_JOURNAL,
+  reservationAbsente,
+  TOURS_D_ATTENTE_MAX,
+} from "./analyze";
 import { avis, fausseBase, fausseIA } from "./tri-essai";
 
 // Le tri par l'IA avec la réservation des avis (analyse_reserver, migration 20261127100000). Une fausse base imite les deux
@@ -134,12 +143,24 @@ test("toute autre erreur n'est pas un repli : elle lève, sans lire la vue ni ap
   }
 });
 
-test("une erreur en route : les appels en cours finissent, ce qui a été reçu est rendu, puis l'erreur lève", async () => {
-  const base = fausseBase(avis(40), { reponses: { 2: { code: "XX000", message: "panne de la base" } } });
-  const ia = fausseIA();
-  await assert.rejects(analyzePending({ limit: 600, tache: "t1" }, { supabase: base.client as never, analyser: ia.analyser }), /panne de la base/);
-  assert.equal(base.analyses.size, 25, "le premier lot est trié et enregistré");
-  assert.equal(base.reservations.size, 0, "rendu avant l'erreur");
+test("une erreur de la base après la première prise : le tri s'arrête proprement, garde ce qu'il a fait, et le code va au journal", async () => {
+  for (const code of ["XX000", "PGRST003", "57014", "40P01"]) {
+    const base = fausseBase(avis(40), { reponses: { 2: { code, message: "panne passagère" } } });
+    const ia = fausseIA();
+    const { r: s, dits } = await sansJournal(() => analyzePending({ limit: 600, tache: "t1" }, { supabase: base.client as never, analyser: ia.analyser }));
+    assert.deepEqual([s.analyzed, s.arrete, s.restants], [25, "base", 15], code);
+    assert.ok(s.estimatedCostUsd! > 0, "le coût du travail déjà fait reste dans le résultat");
+    assert.equal(base.reservations.size, 0, "rendu");
+    assert.deepEqual(dits, [[PRISE_EN_ECHEC_AU_JOURNAL, { tache: "t1", code }]]);
+  }
+});
+
+test("collecteIncomplete dit pourquoi le tri s'est arrêté", () => {
+  const r = (arrete: "base" | "ia" | "autre", restants: number) => collecteIncomplete([], { arrete, restants })?.reste;
+  assert.deepEqual(r("base", 15), ["tri : arrêté, la base ne répondait pas ; 15 avis pas encore triés, repris à la prochaine collecte"]);
+  assert.deepEqual(r("ia", 175), ["tri : arrêté, le service d'IA ne répondait pas ; 175 avis pas encore triés, repris à la prochaine collecte"]);
+  assert.deepEqual(r("autre", 10), ["tri : 10 avis sont encore en cours de tri par une autre collecte"]);
+  assert.deepEqual(r("autre", 1), ["tri : 1 avis est encore en cours de tri par une autre collecte"]);
 });
 
 test("un retour des réservations en échec se note au journal, sans changer le tri", async () => {
@@ -151,20 +172,154 @@ test("un retour des réservations en échec se note au journal, sans changer le 
   assert.match(String(dits[0][0]), /réservations non rendues/);
 });
 
-test("un avis en échec n'est pas repris dans le même passage ; l'IA indisponible arrête le passage après un lot", async () => {
+test("un avis en échec est retenté une fois dans le même passage, et une seule", async () => {
+  // Une panne passagère : réussi au second essai.
   const base = fausseBase(avis(3));
-  const ia = fausseIA({ echoue: (id) => id === "p001" });
+  let essais = 0;
+  const ia = fausseIA({ echoue: (id) => id === "p001" && ++essais === 1 });
   const s = await analyzePending({ limit: 600, tache: "t1" }, { supabase: base.client as never, analyser: ia.analyser });
-  assert.deepEqual(ia.envoyes, ["p000", "p001", "p002"], "une seule fois");
-  assert.deepEqual([s.analyzed, s.failed], [2, 1]);
-  assert.equal(base.reservations.size, 0, "p001 rendu : repris au passage suivant");
+  assert.deepEqual(ia.envoyes, ["p000", "p001", "p002", "p001"]);
+  assert.deepEqual([s.analyzed, s.failed, s.arrete], [3, 0, undefined]);
+  const rendus = base.appels.filter((a) => a.nom === "analyse_rendre").map((a) => a.args.p_projets);
+  assert.deepEqual(rendus[0], ["p001"], "rendu avant la nouvelle prise");
+  assert.deepEqual(base.reservees(), [25, 26], "une seule prise de plus");
 
+  // Une panne qui dure : deux envois en tout, puis l'avis attend la collecte suivante.
+  const b2 = fausseBase(avis(3));
+  const ia2 = fausseIA({ echoue: (id) => id === "p001" });
+  const s2 = await analyzePending({ limit: 600, tache: "t2" }, { supabase: b2.client as never, analyser: ia2.analyser });
+  assert.deepEqual(ia2.envoyes, ["p000", "p001", "p002", "p001"]);
+  assert.deepEqual([s2.analyzed, s2.failed], [2, 1], "compté une fois en échec");
+  assert.equal(b2.reservations.size, 0);
+});
+
+test("le rattrapage n'envoie que les avis en échec : ce que la prise rend d'autre est rendu sans être envoyé (limite atteinte)", async () => {
+  const base = fausseBase(avis(30));
+  let essais = 0;
+  const ia = fausseIA({ echoue: (id) => id === "p003" && ++essais === 1 });
+  const s = await analyzePending({ limit: 25, tache: "t1" }, { supabase: base.client as never, analyser: ia.analyser });
+  assert.equal(ia.envoyes.length, 26, "25 neufs, plus p003 une seconde fois");
+  assert.deepEqual(ia.envoyes.filter((id) => id === "p003").length, 2);
+  assert.ok(!ia.envoyes.some((id) => ["p025", "p026", "p027", "p028", "p029"].includes(id)), "la limite tient");
+  assert.equal(s.analyzed, 25);
+  assert.equal(base.reservations.size, 0);
+});
+
+test("pas de rattrapage quand l'heure est passée", async () => {
+  const base = fausseBase(avis(10));
+  let t = 0;
+  const ia = fausseIA({ echoue: (id) => id === "p000", avant: () => void (t += 60_000) });
+  const s = await analyzePending({ limit: 600, tache: "t1", debutMax: 3 * 60_000 }, { supabase: base.client as never, analyser: ia.analyser, maintenant: () => t });
+  assert.equal(s.arrete, "temps");
+  assert.equal(new Set(ia.envoyes).size, ia.envoyes.length, "aucun avis envoyé deux fois");
+});
+
+test("un refus de l'IA, enregistré, ne compte pas comme un échec : le tri continue", async () => {
+  const base = fausseBase(avis(60));
+  const ia = fausseIA({ refuse: () => true });
+  const s = await analyzePending({ limit: 600, tache: "t1" }, { supabase: base.client as never, analyser: ia.analyser });
+  assert.equal(ia.envoyes.length, 60);
+  assert.deepEqual([s.analyzed, s.failed, s.arrete], [0, 60, undefined]);
+});
+
+test("l'IA indisponible : arrêt après un lot entier d'échecs de suite, et le résultat le dit", async () => {
   const panne = fausseBase(avis(200));
-  const ia2 = fausseIA({ echoue: () => true });
-  const s2 = await analyzePending({ limit: 600, tache: "t2" }, { supabase: panne.client as never, analyser: ia2.analyser });
-  assert.ok(ia2.envoyes.length <= LOT_RESERVE + 4, `${ia2.envoyes.length} envoyés`);
-  assert.ok(panne.reservees().length <= 2);
-  assert.equal(s2.analyzed, 0);
+  const ia = fausseIA({ echoue: () => true });
+  const s = await analyzePending({ limit: 600, tache: "t2" }, { supabase: panne.client as never, analyser: ia.analyser });
+  assert.ok(ia.envoyes.length <= LOT_RESERVE + 4, `${ia.envoyes.length} envoyés`);
+  assert.ok(panne.reservees().length <= 2, "pas de rattrapage");
+  assert.deepEqual([s.analyzed, s.arrete, s.restants], [0, "ia", 200]);
+  assert.equal(panne.reservations.size, 0);
+});
+
+/** Une collecte d'un lot (attendreLesAutres) pendant qu'une autre tâche « A » tient les dix premiers avis. */
+function avecUneAutre({ liberer }: { liberer: boolean }) {
+  const base = fausseBase(avis(30));
+  for (const p of avis(10)) base.reservations.set(p.id, "A");
+  let t = 0;
+  const attentes: number[] = [];
+  const attendre = async (ms: number) => {
+    attentes.push(ms);
+    t += ms;
+    // Pendant la première attente, A finit : cinq avis triés, cinq rendus sans analyse (ses échecs).
+    if (liberer && attentes.length === 1) {
+      for (const p of avis(5)) base.analyses.set(p.id, { project_id: p.id });
+      for (const p of avis(10)) base.reservations.delete(p.id);
+    }
+  };
+  return { base, attentes, attendre, maintenant: () => t };
+}
+
+test("collecte d'un lot : elle ne finit pas tant qu'une autre tient des avis de sa source, et reprend ce qui s'est libéré", async () => {
+  const f = avecUneAutre({ liberer: true });
+  const ia = fausseIA();
+  const s = await analyzePending(
+    { limit: 600, tache: "B", debutMax: 11 * 60_000, attendreLesAutres: true },
+    { supabase: f.base.client as never, analyser: ia.analyser, maintenant: f.maintenant, attendre: f.attendre },
+  );
+  assert.deepEqual(f.attentes, [ATTENTE_DES_AUTRES_MS], "une attente");
+  assert.deepEqual(ia.envoyes.slice(20).sort(), ["p005", "p006", "p007", "p008", "p009"], "les avis rendus par A, triés ici");
+  assert.deepEqual([s.analyzed, s.arrete], [25, undefined]);
+  assert.equal(f.base.reservations.size, 0);
+});
+
+test("collecte d'un lot : l'heure atteinte avec des avis encore tenus par une autre, elle le dit, sans dépasser l'heure", async () => {
+  const f = avecUneAutre({ liberer: false });
+  const ia = fausseIA();
+  const debutMax = 100_000;
+  const s = await analyzePending(
+    { limit: 600, tache: "B", debutMax, attendreLesAutres: true },
+    { supabase: f.base.client as never, analyser: ia.analyser, maintenant: f.maintenant, attendre: f.attendre },
+  );
+  assert.deepEqual([s.arrete, s.restants], ["autre", 10]);
+  assert.equal(f.attentes.length, 3, "25 s, 50 s, 75 s : la suivante dépasserait l'heure");
+  assert.ok(f.maintenant() < debutMax);
+  assert.equal(ia.envoyes.length, 20);
+  assert.equal([...f.base.reservations.values()].filter((t) => t === "A").length, 10, "ceux de A restent à A");
+});
+
+test("collecte d'un lot : plafond des tours, même avec une horloge qui n'avance pas", async () => {
+  const f = avecUneAutre({ liberer: false });
+  let attentes = 0;
+  const s = await analyzePending(
+    { limit: 600, tache: "B", debutMax: 11 * 60_000, attendreLesAutres: true },
+    { supabase: f.base.client as never, analyser: fausseIA().analyser, maintenant: () => 0, attendre: async () => void attentes++ },
+  );
+  assert.equal(attentes, TOURS_D_ATTENTE_MAX);
+  assert.deepEqual([s.arrete, s.restants], ["autre", 10]);
+});
+
+test("sans la marque d'un lot, ou pour ses propres échecs, la collecte n'attend pas", async () => {
+  const f = avecUneAutre({ liberer: false });
+  const s = await analyzePending({ limit: 600, tache: "B", debutMax: 11 * 60_000 }, { supabase: f.base.client as never, analyser: fausseIA().analyser, maintenant: f.maintenant, attendre: f.attendre });
+  assert.deepEqual([f.attentes.length, s.arrete], [0, undefined]);
+
+  const base = fausseBase(avis(5));
+  let attentes = 0;
+  const s2 = await analyzePending(
+    { limit: 600, tache: "B", debutMax: 11 * 60_000, attendreLesAutres: true },
+    { supabase: base.client as never, analyser: fausseIA({ echoue: (id) => id === "p002" }).analyser, maintenant: () => 0, attendre: async () => void attentes++ },
+  );
+  assert.deepEqual([attentes, s2.arrete, s2.failed], [0, undefined, 1], "p002, en échec deux fois, attend la collecte suivante");
+  assert.equal(base.reservations.size, 0);
+});
+
+test("deux collectes d'un lot en même temps, chacune avec un échec : aucune n'attend l'autre jusqu'à l'heure", async () => {
+  const base = fausseBase(avis(60));
+  let t = 0;
+  let attentes = 0;
+  const deps = (echoue: string) => ({
+    supabase: base.client as never,
+    analyser: fausseIA({ echoue: (id) => id === echoue }).analyser,
+    maintenant: () => t,
+    attendre: async (ms: number) => void ((t += ms), attentes++),
+  });
+  const opts = (tache: string) => ({ limit: 600, tache, debutMax: 11 * 60_000, attendreLesAutres: true });
+  const [a, b] = await Promise.all([analyzePending(opts("A"), deps("p001")), analyzePending(opts("B"), deps("p002"))]);
+  assert.ok(t < 11 * 60_000 - ATTENTE_DES_AUTRES_MS, `horloge à ${t} ms`);
+  assert.ok(attentes <= 4, `${attentes} attentes`);
+  assert.ok(a.arrete === undefined && b.arrete === undefined);
+  assert.equal(base.reservations.size, 0);
 });
 
 test("deux passages en même temps ne reçoivent jamais le même avis, et trient tout à eux deux", async () => {

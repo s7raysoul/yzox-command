@@ -48,11 +48,19 @@ export function collecteIncomplete(summaries: readonly Pick<RunSummary, "source"
     if (s.status === "error") reste.push(`${s.source} : ${s.error ?? "échec"}`);
     else if (s.partielle) reste.push(`${s.source} : ${(s.partielle as CollectePartielle).detail}`);
   }
+  const pasTries = pluriel(analysis?.restants ?? 0, "avis pas encore trié", "avis pas encore triés");
   if (analysis?.arrete === "temps") {
-    reste.push(`tri : ${pluriel(analysis.restants ?? 0, "avis pas encore trié", "avis pas encore triés")}, repris à la prochaine collecte`);
+    reste.push(`tri : ${pasTries}, repris à la prochaine collecte`);
   } else if (analysis?.arrete === "base") {
-    // La base occupée n'a pas pu réserver les avis suivants (analyse_reserver, 55P03 deux fois) : le tri s'est arrêté.
-    reste.push(`tri : arrêté, la base était occupée ; ${pluriel(analysis.restants ?? 0, "avis pas encore trié", "avis pas encore triés")}, repris à la prochaine collecte`);
+    // La base n'a pas pu réserver les avis suivants (analyse_reserver : occupée, ou une erreur en route) : le tri s'est arrêté.
+    reste.push(`tri : arrêté, la base ne répondait pas ; ${pasTries}, repris à la prochaine collecte`);
+  } else if (analysis?.arrete === "ia") {
+    // Un lot entier d'appels de suite sans rien d'enregistré : le service d'IA ne répondait plus.
+    reste.push(`tri : arrêté, le service d'IA ne répondait pas ; ${pasTries}, repris à la prochaine collecte`);
+  } else if (analysis?.arrete === "autre") {
+    // L'heure atteinte alors qu'une autre collecte tenait encore des avis de la source : c'est elle qui les trie.
+    const n = analysis.restants ?? 0;
+    reste.push(`tri : ${n} avis ${n > 1 ? "sont" : "est"} encore en cours de tri par une autre collecte`);
   }
   return reste.length > 0 ? { partielle: true, reste } : null;
 }
