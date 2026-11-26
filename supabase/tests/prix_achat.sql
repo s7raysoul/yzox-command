@@ -1,0 +1,520 @@
+-- Essais de la migration 20261128100000 (« prix d'achat fournisseurs ») sur la base locale, sans rien y laisser : tout
+-- tourne dans une transaction annulée ; un membre, des fournisseurs, des documents et des lignes « [Essai] », des empreintes
+-- factices. Aucune ligne réelle du dossier des factures n'y figure.
+--   1. La forme : tables, RLS, droits (lecture pour l'équipe et le serveur, aucune écriture directe, rien pour anon) ;
+--      fonctions (definer pour l'écriture, invoker pour la lecture, search_path vide, rien pour anon) ; hors de la file
+--      commune ; le seau privé « achats » et ses trois règles.
+--   2. Enregistrer : le contrôle de chaque ligne (exact, écart expliqué, sans objet), la somme et le verdict (juste au
+--      centime, arrondi aux 5 centimes en francs seulement, écart, non lu), qui a déposé.
+--   3. Les refus : une ligne fausse sans explication, les clés, natures, nombres, dates, empreintes et chemins illisibles ;
+--      rien n'est écrit.
+--   4. Rejouer : même fichier, remplacé sans doublon ; autre fichier au même contenu, « double », rien d'écrit ; même
+--      numéro au contenu différent, deux documents ; une relecture qui rejoint un autre document, refusée.
+--   5. La lecture par article : factures et offres à part, dernier prix, plus bas, plus haut, achats, lignes, quantité,
+--      rabais, avoirs et variantes laissés de côté, regroupement sans numéro d'article, recherche par mots, pages,
+--      paramètres refusés.
+--   6. Les droits sous les rôles de l'API : hors équipe, anon, écritures directes ; le stockage.
+--   7. Retirer : le chemin rendu, les lignes emportées, sans effet la seconde fois.
+--   8. La charge : 5000 lignes, la lecture en quelques millisecondes.
+--   9. price_items n'a pas bougé.
+--
+--   docker exec -i supabase_db_yzox-command psql -U postgres -v ON_ERROR_STOP=1 < supabase/tests/prix_achat.sql
+
+\set ON_ERROR_STOP on
+begin;
+set local client_min_messages = warning;
+
+create function pg_temp.erreur(q text) returns text language plpgsql as $f$
+begin
+  execute q;
+  return '';
+exception when others then
+  return sqlstate || ' ' || sqlerrm;
+end;
+$f$;
+
+-- La bibliothèque de prix, avant : elle ne doit pas bouger.
+create temp table t_prix on commit drop as
+  select count(*) as n, md5(coalesce(string_agg(p::text, '|' order by p.id), '')) as empreinte from public.price_items p;
+
+create temp table t_ids (cle text primary key, id uuid) on commit drop;
+grant select, insert, update on t_ids to authenticated, service_role, anon;
+
+insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data) values
+  ('e5a00000-0000-4000-8000-00000000a001', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated',
+   'essai-prix-achat@exemple.local', '{"full_name":"[Essai] Acheteur"}');
+
+-- =====================================================================================================================
+-- 1. La forme.
+do $$
+declare
+  t text;
+  f record;
+begin
+  foreach t in array array['public.prix_achat_documents', 'public.prix_achat_lignes'] loop
+    assert (select relrowsecurity from pg_class where oid = t::regclass), t || ' : RLS';
+    assert has_table_privilege('authenticated', t, 'select') and has_table_privilege('service_role', t, 'select'), t || ' : lecture';
+    assert not has_table_privilege('anon', t, 'select'), t || ' : anon ne lit pas';
+    assert not (has_table_privilege('anon', t, 'insert') or has_table_privilege('anon', t, 'update')
+             or has_table_privilege('anon', t, 'delete') or has_table_privilege('anon', t, 'truncate')), t || ' : anon n''écrit pas';
+    assert not (has_table_privilege('authenticated', t, 'insert') or has_table_privilege('authenticated', t, 'update')
+             or has_table_privilege('authenticated', t, 'delete') or has_table_privilege('authenticated', t, 'truncate')),
+      t || ' : l''équipe n''écrit pas directement';
+    assert not (has_table_privilege('service_role', t, 'insert') or has_table_privilege('service_role', t, 'update')
+             or has_table_privilege('service_role', t, 'delete') or has_table_privilege('service_role', t, 'truncate')),
+      t || ' : le serveur n''écrit pas directement';
+    assert (select count(*) from pg_policy where polrelid = t::regclass) = 1
+       and (select polcmd from pg_policy where polrelid = t::regclass) = 'r', t || ' : une seule règle, de lecture';
+  end loop;
+
+  for f in
+    select p.oid::regprocedure::text as nom, p.prosecdef, p.proconfig, p.provolatile
+    from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'prix_achat%'
+  loop
+    assert f.proconfig @> array['search_path=""'], f.nom || ' : search_path vide';
+    assert not has_function_privilege('anon', f.nom, 'execute'), f.nom || ' : anon refusé';
+    assert has_function_privilege('authenticated', f.nom, 'execute') and has_function_privilege('service_role', f.nom, 'execute'),
+      f.nom || ' : équipe et serveur';
+    assert (f.nom like 'prix_achat_articles%') = not f.prosecdef, f.nom || ' : definer pour écrire, invoker pour lire';
+  end loop;
+  assert (select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname like 'prix_achat%') = 3, 'trois fonctions';
+  assert (select provolatile from pg_proc where oid = 'public.prix_achat_articles(text,text,integer,integer)'::regprocedure) = 's', 'lecture stable';
+  assert position('prix_achat' in pg_get_functiondef('public.file_commune()'::regprocedure)) = 0, 'hors de la file commune';
+
+  assert (select not public and file_size_limit = 20971520 from storage.buckets where id = 'achats'), 'seau privé, 20 Mo';
+  assert (select count(*) from pg_policy where polrelid = 'storage.objects'::regclass and polname like '%pièces d''achat%') = 3,
+    'trois règles du seau';
+  assert not exists (select 1 from pg_policy where polrelid = 'storage.objects'::regclass and polname like '%pièces d''achat%'
+                     and polcmd = 'w'), 'pas de remplacement de fichier';
+  assert not exists (select 1 from pg_policy where polrelid = 'storage.objects'::regclass and polname like '%pièces d''achat%'
+                     and polroles <> array['authenticated'::regrole::oid]), 'règles pour l''équipe seulement';
+end;
+$$;
+
+-- =====================================================================================================================
+-- 2. Enregistrer, en membre de l'équipe.
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"e5a00000-0000-4000-8000-00000000a001","role":"authenticated"}', true) \g /dev/null
+
+do $$
+declare
+  j jsonb;
+  d public.prix_achat_documents;
+begin
+  -- Une facture juste : un article à 4 décimales (prix pour 100), un écart expliqué, des frais, un rabais, un gratuit.
+  j := public.prix_achat_enregistrer(
+    '{"fournisseur":"[Essai] Bois du Jorat SA","type_document":"facture","numero_document":"E-1001","date_document":"2026-07-01",
+      "monnaie":"CHF","total_ht_imprime":300.00,"empreinte_fichier":"E5A00000000000000000000000000001",
+      "chemin_fichier":"e5a00000000000000000000000000001.pdf","nom_fichier":"[Essai] facture 1.pdf"}',
+    '[{"article":"ART-1","designation":"Vis à bois fraisée","complement":"tête Torx","quantite":1000,"unite":"PCE",
+       "prix_net":11.32,"prix_pour":100,"prix_net_unitaire":0.1132,"montant":113.20,"nature":"article"},
+      {"article":"ART-2","designation":"Équerre renforcée","quantite":0.374,"unite":"KG","prix_net_unitaire":520.0,
+       "montant":194.69,"nature":"article","explication":"quantité imprimée arrondie"},
+      {"designation":"Frais de port","quantite":1,"prix_net_unitaire":12,"montant":12.00,"nature":"frais"},
+      {"article":"998001","designation":"Rabais","quantite":1,"prix_net_unitaire":-19.89,"montant":-19.89,"nature":"article"},
+      {"designation":"Échantillon","quantite":1,"prix_net_unitaire":0,"montant":0,"nature":"gratuit"}]');
+  assert j ->> 'action' = 'cree' and j ->> 'verdict' = 'juste', 'F1 : ' || j::text;
+  assert (j ->> 'somme_des_lignes')::numeric = 300 and (j ->> 'ecart')::numeric = 0 and (j ->> 'nombre_lignes')::int = 5
+     and (j ->> 'lignes_expliquees')::int = 1, 'F1 : somme, écart, lignes';
+  insert into t_ids values ('F1', (j ->> 'id')::uuid);
+  select * into d from public.prix_achat_documents where id = (j ->> 'id')::uuid;
+  assert d.empreinte_fichier = 'e5a00000000000000000000000000001', 'empreinte en minuscules';
+  assert d.depose_par = 'e5a00000-0000-4000-8000-00000000a001' and d.remplace_le is null, 'déposé par le membre';
+  assert d.cle_fournisseur = 'essai bois du jorat sa' or d.cle_fournisseur like '%bois du jorat sa', 'clé du fournisseur : ' || d.cle_fournisseur;
+  assert (select string_agg(controle, ',' order by rang) from public.prix_achat_lignes where document_id = d.id)
+       = 'exact,écart expliqué,exact,exact,exact', 'contrôle des lignes';
+  assert (select ecart from public.prix_achat_lignes where document_id = d.id and rang = 2) = 194.69 - 0.374 * 520, 'écart gardé';
+  assert (select cle_article from public.prix_achat_lignes where document_id = d.id and rang = 3) = 'd:frais de port', 'clé sans numéro';
+
+  -- Une deuxième facture du même article, plus tard ; l'article deux fois sur la facture ; un acompte (sans objet).
+  j := public.prix_achat_enregistrer(
+    '{"fournisseur":"[Essai] Bois du Jorat SA","type_document":"facture","numero_document":"E-1002","date_document":"2026-08-01",
+      "total_ht_imprime":120.00,"empreinte_fichier":"e5a00000000000000000000000000002"}',
+    '[{"article":"ART-1","designation":"Vis à bois fraisée","complement":"tête Torx","quantite":500,"unite":"PCE","prix_net_unitaire":0.12,"montant":60.00,"nature":"article"},
+      {"article":"ART-1","designation":"Vis à bois fraisée","quantite":500,"unite":"PCE","prix_net_unitaire":0.1,"montant":50.00,"nature":"article"},
+      {"designation":"Acompte 1 %","quantite":1,"prix_net_unitaire":1000,"montant":10.00,"nature":"acompte"}]');
+  assert j ->> 'action' = 'cree' and j ->> 'verdict' = 'juste', 'F2 : ' || j::text;
+  insert into t_ids values ('F2', (j ->> 'id')::uuid);
+  assert (select controle from public.prix_achat_lignes where document_id = (j ->> 'id')::uuid and rang = 3) = 'sans objet', 'acompte';
+
+  -- Une offre : une variante hors total (comptée dans les prix proposés, pas dans la somme).
+  j := public.prix_achat_enregistrer(
+    '{"fournisseur":"[Essai] Bois du Jorat SA","type_document":"offre","numero_document":"O-77","version":"1","date_document":"2026-09-01",
+      "total_ht_imprime":100.00,"empreinte_fichier":"e5a00000000000000000000000000003"}',
+    '[{"article":"ART-1","designation":"Vis à bois fraisée","quantite":100,"unite":"PCE","prix_net_unitaire":0.09,"montant":9.00,"nature":"article"},
+      {"article":"ART-3","designation":"Variante mélèze","quantite":10,"unite":"M2","prix_net_unitaire":9.1,"montant":91.00,"nature":"article","hors_total":true},
+      {"article":"ART-4","designation":"Lame sapin","quantite":1,"unite":"M2","prix_net_unitaire":91,"montant":91.00,"nature":"article"}]');
+  assert j ->> 'verdict' = 'juste' and (j ->> 'somme_des_lignes')::numeric = 100, 'offre : variante hors somme ' || j::text;
+  insert into t_ids values ('O1', (j ->> 'id')::uuid);
+
+  -- Un avoir : un retour de l'article (ni prix payé, ni prix proposé).
+  j := public.prix_achat_enregistrer(
+    '{"fournisseur":"[Essai] Bois du Jorat SA","type_document":"avoir","numero_document":"A-5","date_document":"2026-09-15",
+      "total_ht_imprime":-11.32,"empreinte_fichier":"e5a00000000000000000000000000004"}',
+    '[{"article":"ART-1","designation":"Vis à bois fraisée","quantite":-100,"unite":"PCE","prix_net_unitaire":0.1132,"montant":-11.32,"nature":"article"}]');
+  assert j ->> 'verdict' = 'juste', 'avoir : ' || j::text;
+
+  -- Non lu : sans numéro, sans total, sans ligne ; l'explication est gardée.
+  j := public.prix_achat_enregistrer(
+    '{"fournisseur":"[Essai] Bois du Jorat SA","type_document":"facture","explication":"[Essai] image sans texte",
+      "empreinte_fichier":"e5a00000000000000000000000000000e5a00000000000000000000000000005"}', '[]');
+  assert j ->> 'verdict' = 'non lu' and (j ->> 'nombre_lignes')::int = 0, 'non lu : ' || j::text;
+  assert (select explication from public.prix_achat_documents where id = (j ->> 'id')::uuid) = '[Essai] image sans texte', 'explication';
+  -- Un second illisible, autre fichier : pas pris pour un double (sans numéro, la clé du contenu ne vaut pas).
+  j := public.prix_achat_enregistrer(
+    '{"fournisseur":"[Essai] Bois du Jorat SA","type_document":"facture","empreinte_fichier":"e5a00000000000000000000000000006"}', '[]');
+  assert j ->> 'action' = 'cree', 'deux illisibles : ' || j::text;
+
+  -- En francs, l'arrondi aux 5 centimes est juste ; en euros, c'est un écart ; un centime sans arrondi, un écart.
+  j := public.prix_achat_enregistrer(
+    '{"fournisseur":"[Essai] Quincaillerie de l''Écluse","type_document":"facture","numero_document":"Q-1","date_document":"2026-07-10",
+      "total_ht_imprime":10.05,"empreinte_fichier":"e5a00000000000000000000000000007"}',
+    '[{"designation":"Colle PU 310 ml","quantite":1,"unite":"pce","prix_net_unitaire":10.03,"montant":10.03,"nature":"article"}]');
+  assert j ->> 'verdict' = 'juste' and (j ->> 'ecart')::numeric = 0.02, 'arrondi suisse : ' || j::text;
+  j := public.prix_achat_enregistrer(
+    '{"fournisseur":"[Essai] Quincaillerie de l''Écluse","type_document":"facture","numero_document":"Q-2","date_document":"2026-07-20",
+      "monnaie":"EUR","total_ht_imprime":10.05,"empreinte_fichier":"e5a00000000000000000000000000008"}',
+    '[{"designation":"Colle PU 310 ml","quantite":2,"unite":"PCE","prix_net_unitaire":5.015,"montant":10.03,"nature":"article"}]');
+  assert j ->> 'verdict' = 'écart', 'euros, pas d''arrondi : ' || j::text;
+  j := public.prix_achat_enregistrer(
+    '{"fournisseur":"[Essai] Quincaillerie de l''Écluse","type_document":"facture","numero_document":"Q-3","date_document":"2026-07-25",
+      "total_ht_imprime":10.04,"lignes_non_lues":1,"explication":"[Essai] une ligne non lue","empreinte_fichier":"e5a00000000000000000000000000009"}',
+    '[{"designation":"Colle PU 310 ml","quantite":1,"unite":"Pce ","prix_net_unitaire":10.03,"montant":10.03,"nature":"article"}]');
+  assert j ->> 'verdict' = 'écart' and (j ->> 'ecart')::numeric = 0.01, 'un centime : ' || j::text;
+  assert (select lignes_non_lues from public.prix_achat_documents where id = (j ->> 'id')::uuid) = 1, 'lignes non lues';
+end;
+$$;
+
+-- =====================================================================================================================
+-- 3. Les refus : rien n'est écrit.
+do $$
+declare
+  n_docs bigint := (select count(*) from public.prix_achat_documents);
+  n_lignes bigint := (select count(*) from public.prix_achat_lignes);
+  doc constant text := '{"fournisseur":"[Essai] Bois du Jorat SA","type_document":"facture","numero_document":"E-9","total_ht_imprime":529.98,"empreinte_fichier":"e5a000000000000000000000000000ff"}';
+  r text;
+begin
+  -- La ligne fausse, sans explication : tout le document est refusé, la ligne et les deux nombres sont dits.
+  r := pg_temp.erreur(format($q$select public.prix_achat_enregistrer(%L, %L)$q$, doc,
+    '[{"designation":"Poutre","quantite":1.019,"prix_net_unitaire":520,"montant":529.98,"nature":"article"}]'));
+  assert r like '22023 Ligne 1 : quantité × prix net par unité = 529.8800 ≠ montant 529.98%', 'ligne fausse : ' || r;
+  -- Une deuxième ligne fausse après une juste : c'est la ligne 2 qui est dite.
+  r := pg_temp.erreur(format($q$select public.prix_achat_enregistrer(%L, %L)$q$, doc,
+    '[{"designation":"Poutre","quantite":1,"prix_net_unitaire":500,"montant":500,"nature":"article"},
+      {"designation":"Liteau","quantite":3,"prix_net_unitaire":10,"montant":29.98,"nature":"frais"}]'));
+  assert r like '22023 Ligne 2 :%', 'ligne 2 : ' || r;
+  -- Une explication vide ne compte pas.
+  r := pg_temp.erreur(format($q$select public.prix_achat_enregistrer(%L, %L)$q$, doc,
+    '[{"designation":"Poutre","quantite":1.019,"prix_net_unitaire":520,"montant":529.98,"nature":"article","explication":"  "}]'));
+  assert r like '22023 Ligne 1 :%', 'explication vide : ' || r;
+  -- La tolérance : 0,005 + 0,00005 par unité de quantité (ici 150.48 × 18.282 = 2751.07536 ; écart 0.00536 < 0.0125).
+  r := pg_temp.erreur(format($q$select public.prix_achat_enregistrer(%L, %L)$q$,
+    replace(replace(doc, '529.98', '2751.07'), 'ff"', 'fe"'),
+    '[{"designation":"Lambris","quantite":150.48,"prix_net_unitaire":18.282,"montant":2751.07,"nature":"article"}]'));
+  assert r = '', 'dans la tolérance : ' || r;
+  perform public.prix_achat_retirer((select id from public.prix_achat_documents where empreinte_fichier = 'e5a000000000000000000000000000fe'));
+
+  assert pg_temp.erreur(format($q$select public.prix_achat_enregistrer(%L, %L)$q$, doc,
+    '[{"designation":"Poutre","quantite":1,"prix_net_unitaire":529.98,"montant":529.98,"nature":"article","prix":1}]')) like '22023 Ligne 1 : clé inconnue « prix »%', 'clé de ligne';
+  assert pg_temp.erreur(format($q$select public.prix_achat_enregistrer(%L, '[]')$q$, replace(doc, '"fournisseur"', '"fournisseur_nom"')))
+    like '22023 Document : clé inconnue%', 'clé du document';
+  assert pg_temp.erreur(format($q$select public.prix_achat_enregistrer(%L, %L)$q$, doc,
+    '[{"designation":"Poutre","quantite":1,"prix_net_unitaire":529.98,"montant":529.98,"nature":"remise"}]')) like '22023 Ligne 1 : nature%', 'nature';
+  assert pg_temp.erreur(format($q$select public.prix_achat_enregistrer(%L, %L)$q$, doc,
+    '[{"designation":"Poutre","quantite":1,"prix_net_unitaire":529.985,"montant":529.985,"nature":"article"}]')) like '22023 Ligne 1 : montant%', 'centimes';
+  assert pg_temp.erreur(format($q$select public.prix_achat_enregistrer(%L, %L)$q$, doc,
+    '[{"designation":"Poutre","quantite":"1","prix_net_unitaire":529.98,"montant":529.98,"nature":"article"}]')) like '22023 Ligne 1 : « quantite » doit être un nombre%', 'nombre en texte';
+  assert pg_temp.erreur(format($q$select public.prix_achat_enregistrer(%L, %L)$q$, doc,
+    '[{"designation":"Poutre","prix_net_unitaire":529.98,"montant":529.98,"nature":"article"}]')) like '22023 Ligne 1 : quantité, prix%', 'quantité absente';
+  assert pg_temp.erreur(format($q$select public.prix_achat_enregistrer(%L, %L)$q$, doc,
+    '[{"designation":"  ","quantite":1,"prix_net_unitaire":529.98,"montant":529.98,"nature":"article"}]')) like '22023 Ligne 1 : il faut une désignation%', 'désignation';
+  assert pg_temp.erreur(format($q$select public.prix_achat_enregistrer(%L, %L)$q$, doc,
+    '[{"designation":"Poutre","quantite":1,"prix_net_unitaire":529.98,"montant":529.98,"nature":"article","prix_pour":0}]')) like '22023 Ligne 1 : « prix_pour »%', 'prix pour';
+  assert pg_temp.erreur(format($q$select public.prix_achat_enregistrer(%L, %L)$q$, doc, '{"lignes":[]}')) like '22023 Lignes illisibles%', 'pas un tableau';
+  assert pg_temp.erreur(format($q$select public.prix_achat_enregistrer(%L, '[]')$q$, replace(doc, '"empreinte_fichier":"e5a000000000000000000000000000ff"', '"empreinte_fichier":"facture.pdf"')))
+    like '22023 Document : l''empreinte%', 'empreinte illisible';
+  assert pg_temp.erreur(format($q$select public.prix_achat_enregistrer(%L, '[]')$q$, replace(doc, ',"empreinte_fichier":"e5a000000000000000000000000000ff"', '')))
+    like '22023 Document : l''empreinte%', 'empreinte absente';
+  assert pg_temp.erreur(format($q$select public.prix_achat_enregistrer(%L, '[]')$q$, replace(doc, '}', ',"chemin_fichier":"Facture Dupont.pdf"}')))
+    like '22023 Document : le chemin%', 'chemin avec un nom';
+  assert pg_temp.erreur(format($q$select public.prix_achat_enregistrer(%L, '[]')$q$, replace(doc, '}', ',"chemin_fichier":"e5a000000000000000000000000000aa.pdf"}')))
+    like '22023 Document : le chemin%', 'chemin d''un autre fichier';
+  assert pg_temp.erreur(format($q$select public.prix_achat_enregistrer(%L, '[]')$q$, replace(doc, '}', ',"date_document":"31.07.2026"}')))
+    like '22023 Document : date%', 'date suisse';
+  assert pg_temp.erreur(format($q$select public.prix_achat_enregistrer(%L, '[]')$q$, replace(doc, '}', ',"date_document":"2026-02-30"}')))
+    like '22023 Document : date « 2026-02-30 » impossible%', 'date impossible';
+  assert pg_temp.erreur(format($q$select public.prix_achat_enregistrer(%L, '[]')$q$, replace(doc, '"facture"', '"bon"')))
+    like '22023 Document : type%', 'type';
+  assert pg_temp.erreur(format($q$select public.prix_achat_enregistrer(%L, '[]')$q$, replace(doc, '}', ',"monnaie":"chf"}')))
+    like '22023 Document : monnaie%', 'monnaie';
+  assert pg_temp.erreur(format($q$select public.prix_achat_enregistrer(%L, '[]')$q$, replace(doc, '}', ',"company_id":"00000000-0000-4000-8000-0000000a0fff"}')))
+    like '22023 Document : entreprise introuvable%', 'entreprise';
+  assert pg_temp.erreur(format($q$select public.prix_achat_enregistrer(%L, '[]')$q$, replace(doc, '"[Essai] Bois du Jorat SA"', '" "')))
+    like '22023 Document : le fournisseur%', 'fournisseur';
+  assert pg_temp.erreur($q$select public.prix_achat_enregistrer(null, '[]')$q$) like '22023 Document illisible%', 'document nul';
+
+  assert (select count(*) from public.prix_achat_documents) = n_docs and (select count(*) from public.prix_achat_lignes) = n_lignes,
+    'rien n''est écrit par un refus';
+end;
+$$;
+
+-- =====================================================================================================================
+-- 4. Rejouer.
+do $$
+declare
+  f1 uuid := (select id from t_ids where cle = 'F1');
+  n_docs bigint := (select count(*) from public.prix_achat_documents);
+  j jsonb;
+  r text;
+begin
+  -- Même fichier, relu : même identifiant, lignes remplacées, aucun doublon ; le chemin connu est gardé.
+  j := public.prix_achat_enregistrer(
+    '{"fournisseur":"[Essai] Bois du Jorat SA","type_document":"facture","numero_document":"E-1001","date_document":"2026-07-01",
+      "total_ht_imprime":301.80,"empreinte_fichier":"e5a00000000000000000000000000001"}',
+    '[{"article":"ART-1","designation":"Vis à bois fraisée","quantite":1000,"unite":"PCE","prix_net_unitaire":0.115,"montant":115.00,"nature":"article"},
+      {"article":"ART-2","designation":"Équerre renforcée","quantite":0.374,"unite":"KG","prix_net_unitaire":520.0,"montant":194.69,"nature":"article","explication":"quantité imprimée arrondie"},
+      {"designation":"Frais de port","quantite":1,"prix_net_unitaire":12,"montant":12.00,"nature":"frais"},
+      {"article":"998001","designation":"Rabais","quantite":1,"prix_net_unitaire":-19.89,"montant":-19.89,"nature":"article"}]');
+  assert j ->> 'action' = 'remplace' and (j ->> 'id')::uuid = f1 and j ->> 'verdict' = 'juste', 'remplacé : ' || j::text;
+  assert (select count(*) from public.prix_achat_documents) = n_docs, 'aucun doublon';
+  assert (select count(*) from public.prix_achat_lignes where document_id = f1) = 4, 'lignes remplacées';
+  assert (select prix_net_unitaire from public.prix_achat_lignes where document_id = f1 and rang = 1) = 0.115, 'nouvelle lecture';
+  assert (select chemin_fichier = 'e5a00000000000000000000000000001.pdf' and nom_fichier = '[Essai] facture 1.pdf'
+                 and remplace_le is not null and depose_par = 'e5a00000-0000-4000-8000-00000000a001'
+          from public.prix_achat_documents where id = f1), 'chemin, nom et dépôt gardés';
+
+  -- Un autre fichier au même contenu : « double », rien n'est écrit.
+  j := public.prix_achat_enregistrer(
+    '{"fournisseur":"[ESSAI] bois du jorat sa ","type_document":"facture","numero_document":"E-1001","date_document":"2026-07-01",
+      "total_ht_imprime":301.8,"empreinte_fichier":"e5a00000000000000000000000000011","nom_fichier":"[Essai] facture 1 (1).pdf"}',
+    '[{"article":"ART-1","designation":"Vis a bois fraisee","complement":"autre complément","quantite":1000.0,"unite":"PCE","prix_net_unitaire":0.1150,"montant":115,"nature":"article"},
+      {"article":"ART-2","designation":"Équerre renforcée","quantite":0.374,"unite":"KG","prix_net_unitaire":520,"montant":194.69,"nature":"article","explication":"quantité imprimée arrondie"},
+      {"designation":"Frais de port","quantite":1,"prix_net_unitaire":12,"montant":12,"nature":"frais"},
+      {"article":"998001","designation":"Rabais","quantite":1,"prix_net_unitaire":-19.89,"montant":-19.89,"nature":"article"}]');
+  assert j ->> 'action' = 'double' and (j ->> 'id')::uuid = f1, 'double : ' || j::text;
+  assert (select count(*) from public.prix_achat_documents) = n_docs
+     and not exists (select 1 from public.prix_achat_documents where empreinte_fichier = 'e5a00000000000000000000000000011'), 'double : rien d''écrit';
+
+  -- Même numéro, même date, contenu différent (une facture refaite) : un second document.
+  j := public.prix_achat_enregistrer(
+    '{"fournisseur":"[Essai] Bois du Jorat SA","type_document":"facture","numero_document":"E-1001","date_document":"2026-07-01",
+      "total_ht_imprime":12.00,"empreinte_fichier":"e5a00000000000000000000000000012"}',
+    '[{"designation":"Frais de port","quantite":1,"prix_net_unitaire":12,"montant":12.00,"nature":"frais"}]');
+  assert j ->> 'action' = 'cree' and (j ->> 'id')::uuid <> f1, 'contenu différent : ' || j::text;
+  insert into t_ids values ('F1b', (j ->> 'id')::uuid);
+
+  -- Ce second fichier, relu avec le contenu du premier : refusé (il faut d'abord retirer l'un des deux).
+  r := pg_temp.erreur($q$select public.prix_achat_enregistrer(
+    '{"fournisseur":"[Essai] Bois du Jorat SA","type_document":"facture","numero_document":"E-1001","date_document":"2026-07-01",
+      "total_ht_imprime":301.80,"empreinte_fichier":"e5a00000000000000000000000000012"}',
+    '[{"article":"ART-1","designation":"Vis à bois fraisée","quantite":1000,"unite":"PCE","prix_net_unitaire":0.115,"montant":115.00,"nature":"article"},
+      {"article":"ART-2","designation":"Équerre renforcée","quantite":0.374,"unite":"KG","prix_net_unitaire":520.0,"montant":194.69,"nature":"article","explication":"quantité imprimée arrondie"},
+      {"designation":"Frais de port","quantite":1,"prix_net_unitaire":12,"montant":12.00,"nature":"frais"},
+      {"article":"998001","designation":"Rabais","quantite":1,"prix_net_unitaire":-19.89,"montant":-19.89,"nature":"article"}]')$q$);
+  assert r like '23505 Cette nouvelle lecture du fichier a le même contenu%', 'relecture qui rejoint un autre : ' || r;
+  assert (select total_ht_imprime from public.prix_achat_documents where id = (select id from t_ids where cle = 'F1b')) = 12, 'rien de changé';
+end;
+$$;
+
+-- =====================================================================================================================
+-- 5. La lecture par article.
+do $$
+declare
+  a record;
+  n integer;
+begin
+  -- Prix payés : factures, nature article, quantité et prix positifs, hors variantes.
+  select * into a from public.prix_achat_articles(null, 'factures', 200, 0) x where x.cle_article = 'n:ART-1';
+  -- F1 (relue) : 0.115 × 1000 le 1.7 ; F2 : 0.12 × 500 et 0.10 × 500 le 1.8 ; l'avoir et l'offre ne comptent pas.
+  assert a.dernier_prix = 0.1 and a.dernier_le = '2026-08-01' and a.dernier_document_id = (select id from t_ids where cle = 'F2')
+     and a.dernier_type = 'facture' and a.dernier_numero = 'E-1002', 'ART-1 : dernier prix ' || row(a)::text;
+  assert a.prix_min = 0.1 and a.prix_max = 0.12 and a.achats = 2 and a.lignes = 3 and a.quantite_totale = 2000,
+    'ART-1 : plus bas, plus haut, achats ' || row(a)::text;
+  assert a.fournisseur = '[Essai] Bois du Jorat SA' and a.unite = 'PCE' and a.cle_unite = 'pce' and a.monnaie = 'CHF', 'ART-1 : libellés';
+  assert not exists (select 1 from public.prix_achat_articles(null, 'factures', 200, 0) x where x.article = '998001'), 'le rabais n''est pas un prix';
+  assert not exists (select 1 from public.prix_achat_articles(null, 'factures', 200, 0) x where x.cle_article = 'd:frais de port'), 'les frais non plus';
+  select * into a from public.prix_achat_articles(null, 'factures', 200, 0) x where x.cle_article = 'n:ART-2';
+  assert a.lignes_expliquees = 1 and a.dernier_prix = 520, 'ART-2 : écart expliqué signalé';
+  -- Sans numéro d'article : la désignation ; « pce », « PCE », « Pce  » ensemble ; francs et euros à part.
+  assert (select lignes from public.prix_achat_articles(null, 'factures', 200, 0) x
+          where x.cle_article = 'd:colle pu 310 ml' and x.monnaie = 'CHF') = 2, 'colle en francs, deux lignes';
+  assert (select dernier_prix from public.prix_achat_articles(null, 'factures', 200, 0) x
+          where x.cle_article = 'd:colle pu 310 ml' and x.monnaie = 'EUR') = 5.015, 'colle en euros à part';
+
+  -- Prix proposés : offres et confirmations, variantes comprises.
+  assert (select string_agg(x.article || '=' || x.dernier_prix, ',' order by x.article)
+          from public.prix_achat_articles(null, 'offres', 200, 0) x) = 'ART-1=0.09,ART-3=9.1,ART-4=91', 'offres';
+
+  -- Recherche par mots : sans accents ni majuscules, dans le désordre, le fournisseur compris ; tous les mots.
+  assert (select count(*) from public.prix_achat_articles('VIS fraisee', 'factures', 200, 0)) = 1, 'recherche : vis';
+  assert (select count(*) from public.prix_achat_articles('torx', 'factures', 200, 0)) = 1, 'recherche : complément d''une ligne ancienne';
+  assert (select count(*) from public.prix_achat_articles('écluse colle', 'factures', 200, 0)) = 2, 'recherche : fournisseur et mot';
+  assert (select count(*) from public.prix_achat_articles('jorat', 'factures', 200, 0)) = 2, 'recherche : un fournisseur';
+  assert (select count(*) from public.prix_achat_articles('vis colle', 'factures', 200, 0)) = 0, 'recherche : tous les mots';
+  assert (select count(*) from public.prix_achat_articles('100%', 'factures', 200, 0)) = 0, '% pris tel quel';
+  assert (select count(*) from public.prix_achat_articles('   ', 'factures', 200, 0)) = 4, 'recherche vide : tout';
+
+  -- Pages : le total ne dépend pas de la page.
+  select count(*) into n from public.prix_achat_articles(null, 'factures', 2, 0) x;
+  assert n = 2, 'page de 2';
+  assert (select max(x.total) from public.prix_achat_articles(null, 'factures', 2, 2) x) = 4
+     and (select count(*) from public.prix_achat_articles(null, 'factures', 2, 2)) = 2
+     and (select count(*) from public.prix_achat_articles(null, 'factures', 2, 4)) = 0, 'pages et total';
+
+  assert pg_temp.erreur($q$select * from public.prix_achat_articles(null, 'devis', 10, 0)$q$) like '22023%', 'sorte';
+  assert pg_temp.erreur($q$select * from public.prix_achat_articles(null, 'factures', 0, 0)$q$) like '22023%', 'limite 0';
+  assert pg_temp.erreur($q$select * from public.prix_achat_articles(null, 'factures', 1001, 0)$q$) like '22023%', 'limite 1001';
+  assert pg_temp.erreur($q$select * from public.prix_achat_articles(null, 'factures', 10, -1)$q$) like '22023%', 'décalage';
+  assert (select count(*) from public.prix_achat_articles()) = 4, 'valeurs par défaut';
+end;
+$$;
+
+-- =====================================================================================================================
+-- 6. Les droits sous les rôles de l'API.
+-- L'équipe n'écrit pas directement.
+do $$
+begin
+  assert pg_temp.erreur($q$insert into public.prix_achat_documents (fournisseur, type_document, verdict, empreinte_fichier, cle_contenu)
+    values ('[Essai] x', 'facture', 'juste', 'e5a000000000000000000000000000aa', 'e5a000000000000000000000000000aa')$q$) like '42501%', 'équipe : insert';
+  assert pg_temp.erreur($q$update public.prix_achat_lignes set montant = 0$q$) like '42501%', 'équipe : update';
+  assert pg_temp.erreur($q$delete from public.prix_achat_documents$q$) like '42501%', 'équipe : delete';
+  -- Le stockage : un fichier nommé par son empreinte, oui ; un nom de personne, non.
+  assert pg_temp.erreur($q$insert into storage.objects (bucket_id, name) values ('achats', 'e5a00000000000000000000000000001.pdf')$q$) = '',
+    'stockage : dépôt';
+  assert pg_temp.erreur($q$insert into storage.objects (bucket_id, name) values ('achats', 'Facture Dupont.pdf')$q$) like '42501%',
+    'stockage : nom refusé';
+  assert (select count(*) from storage.objects where bucket_id = 'achats') = 1, 'stockage : lecture';
+end;
+$$;
+
+-- Hors de l'équipe (connecté, sans profil) : rien à lire, rien à écrire.
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000a00ff","role":"authenticated"}', true) \g /dev/null
+do $$
+begin
+  assert not exists (select 1 from public.prix_achat_documents) and not exists (select 1 from public.prix_achat_lignes), 'hors équipe : rien à lire';
+  assert (select count(*) from public.prix_achat_articles()) = 0, 'hors équipe : lecture vide';
+  assert (select count(*) from storage.objects where bucket_id = 'achats') = 0, 'hors équipe : aucun fichier';
+  assert pg_temp.erreur($q$select public.prix_achat_enregistrer('{"fournisseur":"[Essai] x","type_document":"facture","empreinte_fichier":"e5a000000000000000000000000000ab"}', '[]')$q$)
+    like '42501%', 'hors équipe : enregistrer refusé';
+  assert pg_temp.erreur(format($q$select public.prix_achat_retirer(%L)$q$, (select id from t_ids where cle = 'F1'))) like '42501%', 'hors équipe : retirer refusé';
+  assert pg_temp.erreur($q$insert into storage.objects (bucket_id, name) values ('achats', 'e5a00000000000000000000000000002.pdf')$q$) like '42501%',
+    'hors équipe : pas de dépôt';
+end;
+$$;
+reset role;
+
+-- anon : rien.
+set local role anon;
+select set_config('request.jwt.claims', '{"role":"anon"}', true) \g /dev/null
+do $$
+begin
+  assert pg_temp.erreur($q$select count(*) from public.prix_achat_documents$q$) like '42501%', 'anon : documents';
+  assert pg_temp.erreur($q$select count(*) from public.prix_achat_lignes$q$) like '42501%', 'anon : lignes';
+  assert pg_temp.erreur($q$select * from public.prix_achat_articles()$q$) like '42501%', 'anon : lecture';
+  assert pg_temp.erreur($q$select public.prix_achat_enregistrer('{}', '[]')$q$) like '42501%', 'anon : enregistrer';
+  assert pg_temp.erreur($q$select public.prix_achat_retirer(gen_random_uuid())$q$) like '42501%', 'anon : retirer';
+  assert (select count(*) from storage.objects where bucket_id = 'achats') = 0, 'anon : aucun fichier';
+end;
+$$;
+reset role;
+
+-- Le serveur : lit et passe par la fonction (sans auteur), jamais d'écriture directe.
+set local role service_role;
+select set_config('request.jwt.claims', '{"role":"service_role"}', true) \g /dev/null
+do $$
+declare
+  j jsonb;
+begin
+  assert (select count(*) from public.prix_achat_documents) >= 10, 'serveur : lecture';
+  assert pg_temp.erreur($q$delete from public.prix_achat_lignes$q$) like '42501%', 'serveur : pas de delete direct';
+  assert pg_temp.erreur($q$insert into public.prix_achat_lignes (document_id, rang, designation, quantite, prix_net_unitaire, montant, nature, controle)
+    select id, 99, '[Essai] x', 1, 1, 1, 'article', 'exact' from public.prix_achat_documents limit 1$q$) like '42501%', 'serveur : pas d''insert direct';
+  j := public.prix_achat_enregistrer(
+    '{"fournisseur":"[Essai] Transports du Gros-de-Vaud","type_document":"confirmation de commande","numero_document":"C-1",
+      "date_document":"2026-10-01","total_ht_imprime":270,"empreinte_fichier":"e5a00000000000000000000000000013"}',
+    '[{"designation":"Benne 10 m3","quantite":1,"unite":"PCE","prix_net_unitaire":270,"montant":270,"nature":"article"}]');
+  assert j ->> 'action' = 'cree' and (select depose_par is null from public.prix_achat_documents where id = (j ->> 'id')::uuid), 'serveur : enregistré, sans auteur';
+  assert exists (select 1 from public.prix_achat_articles(null, 'offres', 200, 0) x where x.dernier_type = 'confirmation de commande'), 'confirmation : prix proposé';
+end;
+$$;
+reset role;
+
+-- =====================================================================================================================
+-- 7. Retirer, en membre de l'équipe.
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"e5a00000-0000-4000-8000-00000000a001","role":"authenticated"}', true) \g /dev/null
+do $$
+declare
+  f1 uuid := (select id from t_ids where cle = 'F1');
+  f2 uuid := (select id from t_ids where cle = 'F2');
+begin
+  assert public.prix_achat_retirer(f1) = 'e5a00000000000000000000000000001.pdf', 'retirer : le chemin rendu';
+  assert public.prix_achat_retirer(f2) = '', 'retirer : sans fichier';
+  assert not exists (select 1 from public.prix_achat_documents where id in (f1, f2)), 'documents retirés';
+  assert not exists (select 1 from public.prix_achat_lignes where document_id in (f1, f2)), 'lignes emportées';
+  assert public.prix_achat_retirer(f1) is null, 'retirer deux fois : sans effet';
+  assert pg_temp.erreur($q$select public.prix_achat_retirer(null)$q$) like '22023%', 'retirer : document obligatoire';
+  -- Le fichier du seau reste : l'application le supprime par l'API du stockage (la base ne le peut pas).
+  assert (select count(*) from storage.objects where bucket_id = 'achats' and name = 'e5a00000000000000000000000000001.pdf') = 1, 'fichier encore là';
+  -- Après le retrait, ART-1 n'a plus que l'offre et les lignes F2 sont parties : plus de prix payé.
+  assert not exists (select 1 from public.prix_achat_articles(null, 'factures', 200, 0) x where x.cle_article = 'n:ART-1'), 'ART-1 : plus de facture';
+end;
+$$;
+reset role;
+
+-- =====================================================================================================================
+-- 8. La charge : 250 documents de 20 lignes (5000 lignes, environ dix fois le dossier), par la fonction.
+set local role service_role;
+select set_config('request.jwt.claims', '{"role":"service_role"}', true) \g /dev/null
+do $$
+declare
+  i integer;
+  t0 timestamptz;
+  ms_tout numeric;
+  ms_mot numeric;
+  ms_offres numeric;
+begin
+  t0 := clock_timestamp();
+  for i in 1 .. 250 loop
+    perform public.prix_achat_enregistrer(
+      jsonb_build_object('fournisseur', '[Essai] Fournisseur ' || (i % 8), 'type_document', case when i % 5 = 0 then 'offre' else 'facture' end,
+        'numero_document', 'CH-' || i, 'date_document', (date '2026-01-01' + i)::text, 'total_ht_imprime', 20 * 12.5,
+        'empreinte_fichier', md5('[Essai] charge ' || i)),
+      (select jsonb_agg(jsonb_build_object('article', 'K-' || ((i * 7 + k) % 600), 'designation', '[Essai] article ' || ((i * 7 + k) % 600) || ' sapin raboté',
+         'quantite', 5, 'unite', 'PCE', 'prix_net_unitaire', 2.5, 'montant', 12.5, 'nature', 'article'))
+       from generate_series(1, 20) k));
+  end loop;
+  raise warning 'charge : 250 documents enregistrés en % ms', round(extract(epoch from clock_timestamp() - t0) * 1000);
+  assert (select count(*) from public.prix_achat_lignes) >= 5000, '5000 lignes';
+
+  t0 := clock_timestamp();
+  perform count(*) from public.prix_achat_articles(null, 'factures', 1000, 0);
+  ms_tout := round(extract(epoch from clock_timestamp() - t0) * 1000, 1);
+  t0 := clock_timestamp();
+  perform count(*) from public.prix_achat_articles('sapin rabote 12', 'factures', 200, 0);
+  ms_mot := round(extract(epoch from clock_timestamp() - t0) * 1000, 1);
+  t0 := clock_timestamp();
+  perform count(*) from public.prix_achat_articles(null, 'offres', 200, 0);
+  ms_offres := round(extract(epoch from clock_timestamp() - t0) * 1000, 1);
+  raise warning 'charge : lecture de 5000 lignes : tout % ms, recherche % ms, offres % ms', ms_tout, ms_mot, ms_offres;
+  -- Large marge (sur le Mac quelques dizaines de ms au plus ; la production est environ quatre fois plus lente).
+  assert ms_tout < 500 and ms_mot < 500 and ms_offres < 500, 'lecture légère';
+  raise warning 'charge : % articles payés', (select max(total) from public.prix_achat_articles(null, 'factures', 1000, 0));
+end;
+$$;
+reset role;
+
+-- =====================================================================================================================
+-- 9. La bibliothèque de prix n'a pas bougé.
+do $$
+begin
+  assert (select n = (select count(*) from public.price_items)
+             and empreinte = (select md5(coalesce(string_agg(p::text, '|' order by p.id), '')) from public.price_items p)
+          from t_prix), 'price_items inchangée';
+  assert not exists (select 1 from pg_trigger where tgrelid = 'public.price_items'::regclass and tgname like '%achat%'), 'aucun déclencheur ajouté';
+end;
+$$;
+
+rollback;
+
+\echo 'prix_achat : tous les essais passent'
