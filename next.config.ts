@@ -44,8 +44,12 @@ const nextConfig: NextConfig = {
     ];
   },
   experimental: {
-    // Le proxy (session) met en mémoire le corps des requêtes : il doit accepter les dossiers d'appel d'offres (50 Mo max).
-    proxyClientMaxBodySize: "60mb",
+    // Le proxy (session) garde en mémoire le corps de chaque requête, jusqu'à cette taille, avant même de vérifier la session.
+    // Aucun fichier ne passe par le serveur : dossiers, plans, listes de prix, attestations et logos partent du navigateur
+    // droit dans le stockage Supabase, seul leur chemin suit. Le plus gros corps qui traverse le proxy est celui d'une action
+    // serveur, que Next refuse au-delà de 1 Mo (serverActions.bodySizeLimit, non réglé) ; 2 Mo laisse de la marge sans
+    // tronquer une action. Au-delà, le proxy ne garde que le début et Next l'écrit au journal.
+    proxyClientMaxBodySize: "2mb",
     // Pas de cache Turbopack entre deux builds : restauré par Netlify, il a rendu la feuille de style d'une version
     // précédente (le chargeur @tailwindcss/turbopack ne l'invalidait pas quand globals.css changeait).
     turbopackFileSystemCacheForBuild: false,
