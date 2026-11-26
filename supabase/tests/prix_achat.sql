@@ -15,16 +15,20 @@
 --      numéro lue autrement, « double » ; même numéro d'offre au contenu différent, deux documents ; une relecture qui
 --      rejoint un autre document (contenu ou numéro de facture), refusée.
 --   4b. Garder quand même : un document à écart ne compte pas, puis compte ; sans effet la seconde fois ; une relecture du
---      fichier repart de zéro.
+--      fichier repart de zéro. Le doute de la lecture : ne compte pas d'office, se lève par « Garder », reste comme trace.
 --   5. La lecture par article (seulement les documents qui comptent) : factures et offres à part, dernier prix (départagé même à date et heure égales), plus
 --      bas, plus haut, achats, lignes, quantité, rabais, avoirs et variantes laissés de côté, regroupement sans numéro d'article, recherche par mots, pages,
 --      paramètres refusés.
---   5b. Les lignes mises de côté : rangées et numérotées, « a_voir » ; laisser, taper le prix (mêmes contrôles), refus d'une
---      ligne absente ou déjà décidée ; somme, écart, verdict recalculés ; « compte » jamais remis à faux ; a_regarder.
+--   5b. Les lignes mises de côté : rangées et numérotées, « a_voir », avec leur montant s'il se lit ; elles ne font compter
+--      les prix que si chacune a son montant et que l'écart égale leur somme à 0,05 près (les deux défauts relevés à la
+--      relecture : un total de 10 000 pour 150 lus et 2 de côté ; un total de 10 pour 1 000 lus) ; laisser, taper le prix
+--      (mêmes contrôles), refus d'une ligne absente ou déjà décidée ; somme, écart, verdict recalculés ; « compte » jamais
+--      remis à faux, vrai dès que le total devient juste ; a_regarder.
 --   6. Les droits sous les rôles de l'API : hors équipe, anon, écritures directes ; le stockage.
 --   7. Retirer : le chemin rendu, les lignes emportées, sans effet la seconde fois.
 --   8. La charge : 5000 lignes, la lecture en quelques millisecondes.
---   9. price_items n'a pas bougé ; le type de tâche « achats » existe, les autres sont gardés.
+--   9. price_items n'a pas bougé ; le type de tâche « achats » existe, les autres sont gardés ; un fichier n'est lu que par
+--      une tâche à la fois (23505 pour la seconde).
 --
 --   docker exec -i supabase_db_yzox-command psql -U postgres -v ON_ERROR_STOP=1 < supabase/tests/prix_achat.sql
 
@@ -101,6 +105,8 @@ begin
   assert (select attgenerated = 's' from pg_attribute where attrelid = 'public.prix_achat_documents'::regclass and attname = 'a_regarder'),
     'a_regarder tenue par la base';
   assert to_regclass('public.prix_achat_documents_a_regarder_idx') is not null, 'index des documents à regarder';
+  assert (select indisunique and pg_get_expr(indpred, indrelid) like '%achats%queued%running%'
+          from pg_index where indexrelid = 'public.jobs_achats_un_fichier_unique'::regclass), 'un fichier, une lecture à la fois';
   assert (select attnotnull and atthasdef from pg_attribute where attrelid = 'public.prix_achat_lignes'::regclass and attname = 'saisie_main'),
     'saisie_main';
   assert (select provolatile from pg_proc where oid = 'public.prix_achat_articles(text,text,integer,integer)'::regprocedure) = 's', 'lecture stable';
@@ -212,10 +218,12 @@ begin
       "total_ht_imprime":10.04,"lignes_non_lues":1,"explication":"[Essai] une ligne non lue","empreinte_fichier":"e5a00000000000000000000000000009"}',
     '[{"designation":"Colle PU 310 ml","quantite":1,"unite":"Pce ","prix_net_unitaire":10.03,"montant":10.03,"nature":"article"}]');
   assert j ->> 'verdict' = 'écart' and (j ->> 'ecart')::numeric = 0.01, 'un centime : ' || j::text;
-  -- Une ligne mise de côté (chargement d'avant l'écran : le nombre seul) : l'écart lui revient, les prix comptent.
-  assert (j ->> 'compte')::boolean, 'écart avec une ligne de côté : compte';
-  assert (select not a_regarder and lignes_de_cote = '[]'::jsonb from public.prix_achat_documents where id = (j ->> 'id')::uuid),
-    'le nombre seul : rien à décider';
+  -- Une ligne mise de côté donnée par son nombre seul (sans la ligne, donc sans montant) : rien n'explique l'écart, les
+  -- prix ne comptent pas d'office.
+  assert not (j ->> 'compte')::boolean, 'le nombre seul : ne compte pas';
+  assert (select a_regarder and lignes_de_cote = '[]'::jsonb from public.prix_achat_documents where id = (j ->> 'id')::uuid),
+    'le nombre seul : à regarder';
+  insert into t_ids values ('Q3', (j ->> 'id')::uuid);
   assert (select lignes_non_lues from public.prix_achat_documents where id = (j ->> 'id')::uuid) = 1, 'lignes non lues';
 end;
 $$;
@@ -437,6 +445,39 @@ begin
   assert (select not compte and garde_par is null and garde_le is null and a_regarder from public.prix_achat_documents where id = q2),
     'relu : à regarder de nouveau';
   assert public.prix_achat_garder(q2) ->> 'action' = 'garde', 'gardé de nouveau';
+  assert public.prix_achat_garder((select id from t_ids where cle = 'Q3')) ->> 'action' = 'garde', 'Q-3 gardé';
+
+  -- Le doute de la lecture : un total juste ne suffit pas ; « Garder » le lève, le texte reste.
+  j := public.prix_achat_enregistrer(
+    '{"fournisseur":"[Essai] Quincaillerie de l''Écluse","type_document":"facture","numero_document":"Q-9","date_document":"2026-07-21",
+      "total_ht_imprime":8.00,"doute":"  [Essai] une lecture y voit une vente  ","empreinte_fichier":"e5a00000000000000000000000000031"}',
+    '[{"designation":"Mastic acrylique","quantite":1,"prix_net_unitaire":8,"montant":8.00,"nature":"article"}]');
+  assert j ->> 'verdict' = 'juste' and not (j ->> 'compte')::boolean, 'doute : juste mais ne compte pas ' || j::text;
+  assert (select doute = '[Essai] une lecture y voit une vente' and a_regarder from public.prix_achat_documents where id = (j ->> 'id')::uuid),
+    'doute gardé, à regarder';
+  assert not exists (select 1 from public.prix_achat_articles('ecluse mastic', 'factures', 1000, 0)), 'doute : prix non lus';
+  assert public.prix_achat_garder((j ->> 'id')::uuid) ->> 'action' = 'garde', 'doute levé';
+  assert (select compte and not a_regarder and doute is not null and garde_le is not null
+          from public.prix_achat_documents where id = (j ->> 'id')::uuid), 'doute : trace gardée';
+  assert exists (select 1 from public.prix_achat_articles('ecluse mastic', 'factures', 1000, 0)), 'doute levé : prix lus';
+  -- Relu sans doute : repart de zéro (plus de doute, plus de « Garder », compte selon le verdict).
+  j := public.prix_achat_enregistrer(
+    '{"fournisseur":"[Essai] Quincaillerie de l''Écluse","type_document":"facture","numero_document":"Q-9","date_document":"2026-07-21",
+      "total_ht_imprime":8.00,"empreinte_fichier":"e5a00000000000000000000000000031"}',
+    '[{"designation":"Mastic acrylique","quantite":1,"prix_net_unitaire":8,"montant":8.00,"nature":"article"}]');
+  assert j ->> 'action' = 'remplace' and (j ->> 'compte')::boolean, 'relu sans doute : ' || j::text;
+  assert (select doute is null and garde_le is null from public.prix_achat_documents where id = (j ->> 'id')::uuid), 'relu : le doute est levé par la lecture';
+  -- Un doute vide ne compte pas ; trop long ou pas un texte : refusé.
+  j := public.prix_achat_enregistrer(
+    '{"fournisseur":"[Essai] Quincaillerie de l''Écluse","type_document":"facture","numero_document":"Q-9","date_document":"2026-07-21",
+      "total_ht_imprime":8.00,"doute":"   ","empreinte_fichier":"e5a00000000000000000000000000031"}',
+    '[{"designation":"Mastic acrylique","quantite":1,"prix_net_unitaire":8,"montant":8.00,"nature":"article"}]');
+  assert (j ->> 'compte')::boolean, 'doute vide : ignoré';
+  assert pg_temp.erreur(format($q$select public.prix_achat_enregistrer(%L, '[]')$q$,
+    '{"fournisseur":"[Essai] x","type_document":"facture","empreinte_fichier":"e5a00000000000000000000000000032","doute":"' || repeat('d', 201) || '"}'))
+    like '22023 Document : « doute » dépasse 200 caractères%', 'doute trop long';
+  assert pg_temp.erreur($q$select public.prix_achat_enregistrer('{"fournisseur":"[Essai] x","type_document":"facture","empreinte_fichier":"e5a00000000000000000000000000032","doute":true}', '[]')$q$)
+    like '22023 Document : « doute » doit être un texte%', 'doute : un texte';
 end;
 $$;
 
@@ -469,7 +510,7 @@ begin
   -- Sans numéro d'article : la désignation ; « pce », « PCE », « Pce  » ensemble ; francs et euros à part.
   assert (select lignes from t_fact x where x.cle_article = 'd:colle pu 310 ml' and x.monnaie = 'CHF') = 2, 'colle en francs, deux lignes';
   assert (select dernier_prix from t_fact x where x.cle_article = 'd:colle pu 310 ml' and x.monnaie = 'EUR') = 5.015, 'colle en euros à part';
-  assert (select count(*) from t_fact) = 5, 'cinq articles payés d''essai : ' || (select string_agg(cle_article, ', ') from t_fact);
+  assert (select count(*) from t_fact) = 6, 'six articles payés d''essai (le mastic de la partie 4b compris) : ' || (select string_agg(cle_article, ', ') from t_fact);
 
   -- Prix proposés : offres et confirmations, variantes comprises ; l'offre revue (O-77, même jour) donne ART-4 à 12 ou 91 :
   -- le départage la prend par l'identifiant, le même à chaque lecture.
@@ -514,8 +555,8 @@ do $$
 declare
   doc constant text := '{"fournisseur":"[Essai] Scierie de la Broye","type_document":"facture","numero_document":"B-1","date_document":"2026-11-02",
     "total_ht_imprime":100.00,"empreinte_fichier":"e5a00000000000000000000000000021",
-    "lignes_de_cote":[{"texte":"[Essai] 0996890001 090 1 2 1 -247.15","raison":"montant ≠ quantité × prix"},
-                      {"texte":"[Essai] Planche ch?ne 27 mm","raison":"prix illisible"}]}';
+    "lignes_de_cote":[{"texte":"[Essai] 0996890001 090 1 2 1 -247.15","raison":"montant ≠ quantité × prix","montant":25.00},
+                      {"texte":"[Essai] Planche ch?ne 27 mm","raison":"prix illisible","montant":15}]}';
   lignes constant text := '[{"article":"BR-5","designation":"Liteau sapin","quantite":1,"unite":"PCE","prix_net_unitaire":60,"montant":60.00,"nature":"article"}]';
   n_docs bigint := (select count(*) from public.prix_achat_documents);
   b1 uuid;
@@ -534,20 +575,25 @@ begin
     like '22023 Ligne de côté 2 : le texte%', 'texte vide';
   assert pg_temp.erreur(format($q$select public.prix_achat_enregistrer(%L, %L)$q$, replace(doc, '"raison":"prix illisible"', '"raison":"x","etat":"saisie"'), lignes))
     like '22023 Ligne de côté 2 : clé inconnue « etat »%', 'l''état est posé par la base';
+  assert pg_temp.erreur(format($q$select public.prix_achat_enregistrer(%L, %L)$q$, replace(doc, '"montant":15}', '"montant":"15"}'), lignes))
+    like '22023 Ligne de côté 2 : le montant doit être un nombre%', 'montant en texte';
+  assert pg_temp.erreur(format($q$select public.prix_achat_enregistrer(%L, %L)$q$, replace(doc, '"montant":15}', '"montant":15.001}'), lignes))
+    like '22023 Ligne de côté 2 : montant 15.001 illisible%', 'montant aux millièmes';
   assert pg_temp.erreur(format($q$select public.prix_achat_enregistrer(%L, %L)$q$,
     '{"fournisseur":"[Essai] Scierie de la Broye","type_document":"facture","empreinte_fichier":"e5a00000000000000000000000000022","lignes_de_cote":"une ligne"}', '[]'))
     like '22023 Document : « lignes_de_cote » doit être un tableau%', 'pas un tableau';
   assert (select count(*) from public.prix_achat_documents) = n_docs, 'refus : rien d''écrit';
 
-  -- Enregistré : les lignes lues entrent, l'écart revient aux lignes de côté, les prix comptent ; à regarder.
+  -- Enregistré : les lignes lues entrent ; l'écart (40) égale les montants des lignes de côté (25 + 15) : les prix
+  -- comptent ; à regarder (deux lignes à voir).
   j := public.prix_achat_enregistrer(doc::jsonb, lignes::jsonb);
   assert j ->> 'verdict' = 'écart' and (j ->> 'compte')::boolean and (j ->> 'ecart')::numeric = 40, 'B-1 : ' || j::text;
   b1 := (j ->> 'id')::uuid;
   insert into t_ids values ('B1', b1);
   assert (select lignes_non_lues = 2 and a_regarder and lignes_de_cote =
-            '[{"rang":1,"texte":"[Essai] 0996890001 090 1 2 1 -247.15","raison":"montant ≠ quantité × prix","etat":"a_voir"},
-              {"rang":2,"texte":"[Essai] Planche ch?ne 27 mm","raison":"prix illisible","etat":"a_voir"}]'::jsonb
-          from public.prix_achat_documents where id = b1), 'B-1 : lignes de côté numérotées, à voir';
+            '[{"rang":1,"texte":"[Essai] 0996890001 090 1 2 1 -247.15","raison":"montant ≠ quantité × prix","montant":25.00,"etat":"a_voir"},
+              {"rang":2,"texte":"[Essai] Planche ch?ne 27 mm","raison":"prix illisible","montant":15,"etat":"a_voir"}]'::jsonb
+          from public.prix_achat_documents where id = b1), 'B-1 : lignes de côté numérotées, avec leur montant, à voir';
   assert exists (select 1 from public.prix_achat_articles('broye liteau', 'factures', 1000, 0) x where x.dernier_prix = 60), 'les autres lignes entrent';
 
   -- Les refus de la décision : rien ne change.
@@ -593,7 +639,7 @@ begin
   -- Sans lignes_non_lues : il vaut le nombre de lignes de côté. Une saisie qui laisse un écart ne remet pas compte à faux.
   j := public.prix_achat_enregistrer(
     '{"fournisseur":"[Essai] Scierie de la Broye","type_document":"facture","numero_document":"B-2","total_ht_imprime":50.00,
-      "empreinte_fichier":"e5a00000000000000000000000000023","lignes_de_cote":[{"texte":"[Essai] ???","raison":"illisible"}]}',
+      "empreinte_fichier":"e5a00000000000000000000000000023","lignes_de_cote":[{"texte":"[Essai] ???","raison":"illisible","montant":20}]}',
     '[{"designation":"Liteau sapin","quantite":1,"prix_net_unitaire":30,"montant":30.00,"nature":"article"}]');
   assert (select lignes_non_lues = 1 and compte from public.prix_achat_documents where id = (j ->> 'id')::uuid), 'B-2 : un, compte';
   j := public.prix_achat_ligne_de_cote((j ->> 'id')::uuid, 1, 'saisir',
@@ -601,6 +647,52 @@ begin
   assert j ->> 'verdict' = 'écart' and (j ->> 'ecart')::numeric = 5, 'B-2 : écart restant ' || j::text;
   assert (select compte from public.prix_achat_documents where numero_document = 'B-2' and fournisseur = '[Essai] Scierie de la Broye'),
     'compte jamais remis à faux';
+
+  -- Les deux défauts relevés à la relecture : une ligne de côté ne suffit pas à faire compter les prix.
+  -- Total 10 000, deux lignes lues (150), une ligne de côté de 2 : l'écart (9 850) n'est pas expliqué.
+  j := public.prix_achat_enregistrer(
+    '{"fournisseur":"[Essai] Scierie de la Broye","type_document":"facture","numero_document":"B-3","total_ht_imprime":10000.00,
+      "empreinte_fichier":"e5a00000000000000000000000000024","lignes_de_cote":[{"texte":"[Essai] Vis 2.-","raison":"illisible","montant":2}]}',
+    '[{"designation":"Liteau sapin","quantite":1,"prix_net_unitaire":100,"montant":100.00,"nature":"article"},
+      {"designation":"Planche","quantite":1,"prix_net_unitaire":50,"montant":50.00,"nature":"article"}]');
+  assert j ->> 'verdict' = 'écart' and not (j ->> 'compte')::boolean, 'défaut 1 : ne compte pas ' || j::text;
+  -- Total 10, une ligne lue de 1 000, une ligne de côté (sans montant, puis avec un montant) : ne compte pas.
+  j := public.prix_achat_enregistrer(
+    '{"fournisseur":"[Essai] Scierie de la Broye","type_document":"facture","numero_document":"B-4","total_ht_imprime":10.00,
+      "empreinte_fichier":"e5a00000000000000000000000000025","lignes_de_cote":[{"texte":"[Essai] ???","raison":"illisible"}]}',
+    '[{"designation":"Poutre","quantite":1,"prix_net_unitaire":1000,"montant":1000.00,"nature":"article"}]');
+  assert j ->> 'verdict' = 'écart' and not (j ->> 'compte')::boolean, 'défaut 2, sans montant : ' || j::text;
+  assert (select lignes_de_cote = '[{"rang":1,"texte":"[Essai] ???","raison":"illisible","etat":"a_voir"}]'::jsonb
+          from public.prix_achat_documents where id = (j ->> 'id')::uuid), 'sans montant : pas de clé montant';
+  j := public.prix_achat_enregistrer(
+    '{"fournisseur":"[Essai] Scierie de la Broye","type_document":"facture","numero_document":"B-4","total_ht_imprime":10.00,
+      "empreinte_fichier":"e5a00000000000000000000000000025","lignes_de_cote":[{"texte":"[Essai] ???","raison":"illisible","montant":5}]}',
+    '[{"designation":"Poutre","quantite":1,"prix_net_unitaire":1000,"montant":1000.00,"nature":"article"}]');
+  assert j ->> 'action' = 'remplace' and not (j ->> 'compte')::boolean, 'défaut 2, avec un montant : ' || j::text;
+  assert not exists (select 1 from public.prix_achat_articles('broye poutre', 'factures', 1000, 0)), 'défaut 2 : prix non lus';
+  -- À 0,05 près : 40 d'écart pour 39,95 de lignes de côté, compte ; pour 39,94, ne compte pas.
+  j := public.prix_achat_enregistrer(
+    '{"fournisseur":"[Essai] Scierie de la Broye","type_document":"facture","numero_document":"B-5","total_ht_imprime":100.00,
+      "empreinte_fichier":"e5a00000000000000000000000000026","lignes_de_cote":[{"texte":"[Essai] a","raison":"r","montant":20},{"texte":"[Essai] b","raison":"r","montant":19.95}]}',
+    '[{"designation":"Liteau","quantite":1,"prix_net_unitaire":60,"montant":60.00,"nature":"article"}]');
+  assert (j ->> 'compte')::boolean, 'à 0,05 près : compte';
+  j := public.prix_achat_enregistrer(
+    '{"fournisseur":"[Essai] Scierie de la Broye","type_document":"facture","numero_document":"B-6","total_ht_imprime":100.00,
+      "empreinte_fichier":"e5a00000000000000000000000000027","lignes_de_cote":[{"texte":"[Essai] a","raison":"r","montant":20},{"texte":"[Essai] b","raison":"r","montant":19.94}]}',
+    '[{"designation":"Liteau","quantite":1,"prix_net_unitaire":60,"montant":60.00,"nature":"article"}]');
+  assert not (j ->> 'compte')::boolean, 'à 0,06 : ne compte pas';
+  -- Une ligne de côté sur deux sans montant : ne compte pas, même si l'autre explique tout l'écart.
+  j := public.prix_achat_enregistrer(
+    '{"fournisseur":"[Essai] Scierie de la Broye","type_document":"facture","numero_document":"B-7","total_ht_imprime":100.00,
+      "empreinte_fichier":"e5a00000000000000000000000000028","lignes_de_cote":[{"texte":"[Essai] a","raison":"r","montant":40},{"texte":"[Essai] b","raison":"r"}]}',
+    '[{"designation":"Liteau","quantite":1,"prix_net_unitaire":60,"montant":60.00,"nature":"article"}]');
+  assert not (j ->> 'compte')::boolean, 'un montant manquant : ne compte pas';
+  -- Taper le prix de la ligne qui manquait : le total devient juste, compte passe à vrai.
+  j := public.prix_achat_ligne_de_cote((j ->> 'id')::uuid, 2, 'saisir',
+    '{"designation":"Liteau b","quantite":1,"prix_net_unitaire":40,"montant":40.00,"nature":"article"}');
+  assert j ->> 'verdict' = 'juste', 'B-7 : juste ' || j::text;
+  assert (select compte and a_regarder from public.prix_achat_documents where numero_document = 'B-7' and fournisseur = '[Essai] Scierie de la Broye'),
+    'B-7 : compte ; la ligne 1 reste à voir';
 end;
 $$;
 
@@ -775,6 +867,20 @@ begin
     assert r = '', 'type de tâche ' || t || ' : ' || r;
   end loop;
   assert pg_temp.erreur($q$insert into public.jobs (type) values ('achat')$q$) like '23514%', 'type inconnu refusé';
+  -- Un même fichier : une tâche en file ; la seconde est refusée (23505) tant que la première est en file ou en cours.
+  insert into public.jobs (type, status, payload) values ('achats', 'queued', '{"essai":"[Essai]","md5":"e5a000000000000000000000000000f1","ext":"pdf","nom":"[Essai] f.pdf"}');
+  r := pg_temp.erreur($q$insert into public.jobs (type, payload) values ('achats', '{"essai":"[Essai]","md5":"e5a000000000000000000000000000f1","ext":"pdf","nom":"[Essai] f (1).pdf"}')$q$);
+  assert r like '23505%jobs_achats_un_fichier_unique%', 'second dépôt du même fichier : ' || r;
+  update public.jobs set status = 'running' where payload ->> 'md5' = 'e5a000000000000000000000000000f1';
+  assert pg_temp.erreur($q$insert into public.jobs (type, payload) values ('achats', '{"essai":"[Essai]","md5":"e5a000000000000000000000000000f1"}')$q$) like '23505%',
+    'en cours : refusé aussi';
+  -- Un autre fichier, oui ; et le même une fois la lecture finie (faite ou en échec).
+  assert pg_temp.erreur($q$insert into public.jobs (type, payload) values ('achats', '{"essai":"[Essai]","md5":"e5a000000000000000000000000000f2"}')$q$) = '', 'autre fichier';
+  update public.jobs set status = 'error' where payload ->> 'md5' = 'e5a000000000000000000000000000f1';
+  assert pg_temp.erreur($q$insert into public.jobs (type, payload) values ('achats', '{"essai":"[Essai]","md5":"e5a000000000000000000000000000f1"}')$q$) = '', 'relu après un échec';
+  -- Les autres types ne sont pas concernés, même avec une clé md5.
+  assert pg_temp.erreur($q$insert into public.jobs (type, payload) values ('collect', '{"essai":"[Essai]","md5":"e5a000000000000000000000000000f1"}')$q$) = ''
+     and pg_temp.erreur($q$insert into public.jobs (type, payload) values ('collect', '{"essai":"[Essai]","md5":"e5a000000000000000000000000000f1"}')$q$) = '', 'autres types';
   delete from public.jobs where payload ->> 'essai' = '[Essai]';
 end;
 $$;

@@ -10,7 +10,8 @@
 --   4. Les tables prix_achat_lignes puis prix_achat_documents sont retirées, AVEC LEURS LIGNES : les prix d'achat
 --      chargés sont perdus. Ils se rechargent depuis la sauvegarde du dossier (prix-fournisseurs-20261126, hors dépôt) ou
 --      en redéposant les factures. Rien d'autre n'y vit.
---   5. Les tâches de fond « achats » (la lecture des fichiers déposés) sont effacées, puis la contrainte des types de tâche
+--   5. L'index « un fichier, une lecture à la fois » (jobs_achats_un_fichier_unique) est retiré ; les tâches de fond
+--      « achats » (la lecture des fichiers déposés) sont effacées, puis la contrainte des types de tâche
 --      reprend sa liste d'avant (sans « achats ») ; les tâches des autres types ne sont pas touchées. Une tâche « achats »
 --      en cours à ce moment-là finit sans pouvoir écrire son résultat (sa ligne n'est plus là).
 --   6. La migration quitte supabase_migrations.schema_migrations.
@@ -71,6 +72,7 @@ drop table if exists public.prix_achat_lignes;
 drop table if exists public.prix_achat_documents;
 
 -- 5.
+drop index if exists public.jobs_achats_un_fichier_unique;
 delete from public.jobs where type = 'achats';
 alter table public.jobs drop constraint if exists jobs_type_check;
 alter table public.jobs
