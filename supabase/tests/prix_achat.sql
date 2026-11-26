@@ -693,6 +693,25 @@ begin
   assert j ->> 'verdict' = 'juste', 'B-7 : juste ' || j::text;
   assert (select compte and a_regarder from public.prix_achat_documents where numero_document = 'B-7' and fournisseur = '[Essai] Scierie de la Broye'),
     'B-7 : compte ; la ligne 1 reste à voir';
+
+  -- Un doute ne se lève que par « Garder quand même » : un total devenu juste par une ligne tapée n'y suffit pas
+  -- (rejeu de la seconde relecture : total 150, une ligne lue de 100, une ligne de côté ; on tape 5 × 10 = 50).
+  j := public.prix_achat_enregistrer(
+    '{"fournisseur":"[Essai] Scierie de la Broye","type_document":"facture","numero_document":"B-8","total_ht_imprime":150.00,
+      "doute":"[Essai] une lecture y voit une vente","empreinte_fichier":"e5a00000000000000000000000000029",
+      "lignes_de_cote":[{"texte":"[Essai] Lambourde 5 x 10.-","raison":"illisible"}]}',
+    '[{"designation":"Lambourde mélèze","quantite":1,"prix_net_unitaire":100,"montant":100.00,"nature":"article"}]');
+  assert not (j ->> 'compte')::boolean, 'B-8 : doute, ne compte pas';
+  b1 := (j ->> 'id')::uuid;
+  j := public.prix_achat_ligne_de_cote(b1, 1, 'saisir',
+    '{"designation":"Lambourde mélèze 5","quantite":5,"prix_net_unitaire":10,"montant":50.00,"nature":"article"}');
+  assert j ->> 'verdict' = 'juste', 'B-8 : juste ' || j::text;
+  assert (select not compte and a_regarder and doute is not null from public.prix_achat_documents where id = b1),
+    'B-8 : juste, mais le doute tient : ne compte pas, à regarder';
+  assert not exists (select 1 from public.prix_achat_articles('broye lambourde', 'factures', 1000, 0)), 'B-8 : prix non lus';
+  assert public.prix_achat_garder(b1) ->> 'action' = 'garde', 'B-8 : gardé';
+  assert (select compte and not a_regarder and doute is not null from public.prix_achat_documents where id = b1), 'B-8 : doute levé, trace gardée';
+  assert (select count(*) from public.prix_achat_articles('broye lambourde', 'factures', 1000, 0)) = 2, 'B-8 : prix lus';
 end;
 $$;
 
@@ -878,6 +897,15 @@ begin
   assert pg_temp.erreur($q$insert into public.jobs (type, payload) values ('achats', '{"essai":"[Essai]","md5":"e5a000000000000000000000000000f2"}')$q$) = '', 'autre fichier';
   update public.jobs set status = 'error' where payload ->> 'md5' = 'e5a000000000000000000000000000f1';
   assert pg_temp.erreur($q$insert into public.jobs (type, payload) values ('achats', '{"essai":"[Essai]","md5":"e5a000000000000000000000000000f1"}')$q$) = '', 'relu après un échec';
+  -- Et après une lecture faite (done) : la tâche relancée est en file ; une troisième, refusée ; la première finie, une
+  -- nouvelle entre.
+  assert pg_temp.erreur($q$insert into public.jobs (type, status, payload) values ('achats', 'queued', '{"essai":"[Essai]","md5":"e5a000000000000000000000000000f1"}')$q$)
+    like '23505%', 'une seule en file';
+  update public.jobs set status = 'done' where payload ->> 'md5' = 'e5a000000000000000000000000000f1' and status = 'queued';
+  assert pg_temp.erreur($q$insert into public.jobs (type, payload) values ('achats', '{"essai":"[Essai]","md5":"e5a000000000000000000000000000f1"}')$q$) = '', 'relu après une lecture faite';
+  assert (select count(*) from public.jobs where payload ->> 'md5' = 'e5a000000000000000000000000000f1' and type = 'achats') = 3
+     and (select count(*) from public.jobs where payload ->> 'md5' = 'e5a000000000000000000000000000f1' and type = 'achats'
+          and status in ('queued', 'running')) = 1, 'trois lectures du fichier, une seule en file';
   -- Les autres types ne sont pas concernés, même avec une clé md5.
   assert pg_temp.erreur($q$insert into public.jobs (type, payload) values ('collect', '{"essai":"[Essai]","md5":"e5a000000000000000000000000000f1"}')$q$) = ''
      and pg_temp.erreur($q$insert into public.jobs (type, payload) values ('collect', '{"essai":"[Essai]","md5":"e5a000000000000000000000000000f1"}')$q$) = '', 'autres types';
