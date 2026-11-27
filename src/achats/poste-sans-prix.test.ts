@@ -325,7 +325,7 @@ test("calcul avec les liens : le matériel du voisin vient du lien (quantité 2)
   // Deux résultats (décision du 27.11.2026) : 97.40 au même rabais, 111.95 avec le dernier prix payé (94.05 − 2 × 11.803 + 2 × 20.75).
   assert.equal(r.avecDernier?.prix, 111.95);
   assert.equal(r.avecDernier?.prixN.prix, 20.75);
-  assert.ok(r.remarques.some((x) => /avec 13.49 \(au même rabais que le matériel du voisin\), ou avec le dernier prix payé, 20.75/.test(x)));
+  assert.ok(r.remarques.some((x) => /avec 13.49 \(au rabais le plus proche de celui du matériel du voisin\), ou avec le dernier prix payé, 20.75/.test(x)));
   assert.ok(r.remarques.every((x) => !/\d{4}-\d{2}-\d{2}/.test(x)));
 
   const osb = calculer({

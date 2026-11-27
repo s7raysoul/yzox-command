@@ -647,7 +647,7 @@ function LeCalcul({
       )}
       {/* Un bouton par prix proposé ; un résultat périmé les éteint tous. Chacun écrit le prix comme une frappe. */}
       <div className={cn("mt-3.5 flex gap-2", second && "flex-wrap")}>
-        <Bouton taille="compacte" className="flex-1" disabled={perime} onClick={() => !perime && onPrendre(prix, second ? "avec le prix au même rabais que son matériel" : null)}>
+        <Bouton taille="compacte" className="flex-1" disabled={perime} onClick={() => !perime && onPrendre(prix, second ? "avec le prix au rabais le plus proche de celui de son matériel" : null)}>
           {`Prendre ${prix}`}
         </Bouton>
         {second && prixSecond && (

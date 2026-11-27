@@ -782,7 +782,7 @@ export function calculer(d: {
         .filter((x) => !x.texte.startsWith(`« ${N.designation} » : calculé avec`) && !x.texte.startsWith(`« ${N.designation} » a été payé de`))
         .concat({
           poids: 8,
-          texte: `« ${N.designation} » a été payé à des prix qui varient : avec ${prixEnClair(verdict.prixN.prix)} (au même rabais que le matériel du voisin), ou avec le dernier prix payé, ${prixEnClair(avecDernier.prixN.prix)}. Deux prix sont proposés.`,
+          texte: `« ${N.designation} » a été payé à des prix qui varient : avec ${prixEnClair(verdict.prixN.prix)} (au rabais le plus proche de celui du matériel du voisin), ou avec le dernier prix payé, ${prixEnClair(avecDernier.prixN.prix)}. Deux prix sont proposés.`,
         })
     : r;
   const remarques = enOrdre(rr);
@@ -866,9 +866,11 @@ export function ressemblance(poste: { designation: string }, candidat: { designa
  * pas une), jamais plusieurs valeurs ni des couches (« 2x120 mm (240 mm) ») : dans le doute, rien. Rien d'inventé.
  */
 export function coteDistinctive(poste: { designation: string }, candidat: { designation: string }): string | null {
-  const famille = famillesDe(candidat.designation)[0] ?? famillesDe(poste.designation)[0];
+  // La matière du poste proposé lui-même, et seulement si c'est aussi celle du poste à chiffrer : sinon un nombre lu dans
+  // sa désignation (une vis de 35 mm, une bande de 100 mm) serait étiqueté « Épaisseur » sans en être une.
+  const famille = famillesDe(candidat.designation)[0];
   const dim = dimensionDe(famille);
-  if (!famille || !dim) return null;
+  if (!famille || !dim || !famillesDe(poste.designation).includes(famille)) return null;
   const c = lireCotes(partieDe(candidat.designation, famille));
   const p = lireCotes(partieDe(poste.designation, famille));
   if (c.couches !== 1) return null;

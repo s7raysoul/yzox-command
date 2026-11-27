@@ -248,7 +248,7 @@ Fichiers : `src/app/(app)/_poste-materiel/` (les écrans), `src/achats/poste-san
   diffère de ce que l'écran aurait pris sans lui (1 dans la même unité), et sous les raisons qui touchent le prix ; sinon 1
   dans la même unité, sinon elle est demandée. Le matériel choisi est oublié dès que la désignation ou l'unité change. La
   ligne « Pour ce poste » ne dit jamais un autre prix que celui du calcul sans le dire ; payé à des prix qui varient, elle
-  dit les deux coûts (« 4 m² × de 13.49 à 20.75 = de 53.95 à 83.00 CHF par m² »).
+  dit les deux coûts (« 4 m² × de 13.49 à 20.75 = de 53.96 à 83.00 CHF par m² »).
 - **Proposer un prix** : le poste voisin trouvé tout seul seulement par la règle stricte ; sinon, d'un appui, jusqu'à trois
   postes du même ouvrage seulement (même matière principale, un contre-lattage n'est pas un lattage), rangés par la dimension
   la plus proche (épaisseur d'un panneau, section d'une latte), puis les mots communs, ceux au matériel retenu d'abord à

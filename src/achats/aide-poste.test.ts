@@ -244,6 +244,10 @@ test("d : sous un poste proposé, ce qui le distingue (une seule épaisseur lue)
   assert.equal(coteDistinctive({ designation: LAINE(60) }, { designation: LAINE(140) }), "Épaisseur 140 mm (ce poste : 60 mm)");
   assert.equal(coteDistinctive({ designation: "Isolation laine 60 mm" }, { designation: "Isolation thermique en panneaux EPS λD 0.036, 2 couches 2x120 mm (240 mm), pose libre" }), null);
   assert.equal(coteDistinctive({ designation: "Travaux en régie" }, { designation: "Régie charpentier" }), null);
+  // Un poste sans matière reconnue, ou d'une autre matière : son nombre n'est pas une épaisseur du poste à chiffrer.
+  for (const autre of ["Fixation des plaques, vis 35 mm", "Bande de raccord 100 mm", "Joint silicone 10 mm", "Cloison en plaques fibres-gypse 12.5 mm"]) {
+    assert.equal(coteDistinctive({ designation: "Isolation laine minérale épaisseur 200 mm" }, { designation: autre }), null, autre);
+  }
   const { liste } = choisirVoisin({ designation: "Isolation laine minérale 60 mm", unit: "m2" }, BIBLIO);
   assert.ok(liste.some((p) => p.cote === "Épaisseur 140 mm (ce poste : 60 mm)"));
 });
