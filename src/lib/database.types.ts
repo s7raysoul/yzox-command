@@ -671,6 +671,38 @@ isOneToOne: false
       referencedColumns: ["project_id"]
     }
                   ]
+                },"poste_materiel_liens": {
+                  Row: {
+                    "article_complement": string | null,"article_designation": string | null,"article_fournisseur": string,"article_numero": string | null,"article_unite": string | null,"cle_article": string,"cle_fournisseur": string,"cle_unite": string,"company_id": string,"confirme_le": string,"confirme_par": string | null,"id": string,"monnaie": string,"poste_cle_designation": string | null,"poste_cle_unite": string | null,"poste_designation": string,"poste_id": string | null,"poste_unite": string,"quantite_par_unite": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "article_complement"?: string | null,"article_designation"?: string | null,"article_fournisseur": string,"article_numero"?: string | null,"article_unite"?: string | null,"cle_article": string,"cle_fournisseur": string,"cle_unite": string,"company_id": string,"confirme_le"?: string,"confirme_par"?: string | null,"id"?: string,"monnaie": string,"poste_cle_designation"?: never,"poste_cle_unite"?: never,"poste_designation": string,"poste_id"?: string | null,"poste_unite": string,"quantite_par_unite"?: number
+                  }
+                  Update: {
+                    "article_complement"?: string | null,"article_designation"?: string | null,"article_fournisseur"?: string,"article_numero"?: string | null,"article_unite"?: string | null,"cle_article"?: string,"cle_fournisseur"?: string,"cle_unite"?: string,"company_id"?: string,"confirme_le"?: string,"confirme_par"?: string | null,"id"?: string,"monnaie"?: string,"poste_cle_designation"?: never,"poste_cle_unite"?: never,"poste_designation"?: string,"poste_id"?: string | null,"poste_unite"?: string,"quantite_par_unite"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "poste_materiel_liens_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "poste_materiel_liens_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "notes_par_entreprise_calcul"
+      referencedColumns: ["company_id"]
+    },{
+      foreignKeyName: "poste_materiel_liens_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "project_matches"
+      referencedColumns: ["company_id"]
+    }
+                  ]
                 },"price_items": {
                   Row: {
                     "cfc": string | null,"company_id": string,"created_at": string,"designation": string,"id": string,"notes": string | null,"unit": string | null,"unit_price": number,"updated_at": string
@@ -2023,6 +2055,32 @@ isOneToOne: true
                            },
 "place_nearby":
 { Args: { "p_project": string,"p_today": string }; Returns: Json
+                           },
+"poste_materiel_de_article":
+{ Args: { "p_cle_article": string,"p_cle_fournisseur": string,"p_cle_unite": string,"p_monnaie": string }; Returns: {
+              "company_id": string,"confirme_le": string,"confirme_par": string,"entreprise": string,"etat": string,"lien_designation": string,"lien_id": string,"lien_unite": string,"poste_designation": string,"poste_id": string,"poste_prix": number,"poste_unite": string,"quantite_par_unite": number
+            }[]
+                           },
+"poste_materiel_de_entreprise":
+{ Args: { "p_company": string,"p_poste"?: string }; Returns: {
+              "article_complement": string,"article_designation": string,"article_etat": string,"article_fournisseur": string,"article_numero": string,"article_unite": string,"cle_article": string,"cle_fournisseur": string,"cle_unite": string,"confirme_le": string,"confirme_par": string,"dernier_paye_le": string,"dernier_prix_paye": number,"etat": string,"lien_designation": string,"lien_id": string,"lien_unite": string,"monnaie": string,"poste_cfc": string,"poste_designation": string,"poste_id": string,"poste_prix": number,"poste_unite": string,"quantite_par_unite": number
+            }[]
+                           },
+"poste_materiel_delier":
+{ Args: { "p_lien": string }; Returns: Json
+                           },
+"poste_materiel_lier":
+{ Args: { "p_cle_article": string,"p_cle_fournisseur": string,"p_cle_unite": string,"p_monnaie": string,"p_poste": string,"p_quantite_par_unite"?: number }; Returns: Json
+                           },
+"poste_materiel_prix_payes":
+{ Args: { "p_articles": Json }; Returns: {
+              "achats": number,"article": string,"cle_article": string,"cle_fournisseur": string,"cle_unite": string,"complement": string,"controle": string,"date_document": string,"depose_le": string,"designation": string,"document_id": string,"fournisseur": string,"ligne_id": string,"lignes": number,"majoration_pct": number,"monnaie": string,"montant": number,"numero_document": string,"prix_brut": number,"prix_max": number,"prix_min": number,"prix_net": number,"prix_net_unitaire": number,"prix_pour": number,"quantite": number,"rabais_pct": number,"recent": number,"unite": string
+            }[]
+                           },
+"poste_materiel_rattachement":
+{ Args: { "p_company": string }; Returns: {
+              "etat": string,"lien_id": string,"poste_id": string
+            }[]
                            },
 "prix_achat_articles":
 { Args: { "p_decalage"?: number,"p_limite"?: number,"p_recherche"?: string,"p_sorte"?: string }; Returns: {
