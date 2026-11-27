@@ -1,6 +1,5 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/auth";
 import { todayZurich } from "@/lib/format";
 import { UUID_RE } from "@/lib/validation";
@@ -84,11 +83,9 @@ export async function proposerUnPrix(input: {
   }
 }
 
-/** Les écrans qui montrent les liens : la fiche d'un article et les prix posés se relisent à la prochaine visite. */
-function rafraichir() {
-  revalidatePath("/prix-achat/article");
-  revalidatePath("/entreprises/[id]/prix", "page");
-}
+// Aucune revalidation ici : les écrans qui montrent les liens (fiche d'un article, prix posés) sont rendus à chaque visite
+// (session), et se relisent eux-mêmes après un geste (router.refresh). Une revalidation relirait aussi l'écran d'où vient le
+// geste : le panneau du poste d'un devis se refermerait au milieu de « Proposer un prix ».
 
 /**
  * « Retenir » : ce poste de la bibliothèque utilise cet article, avec cette quantité par unité. avant : ce que « Annuler »
@@ -105,7 +102,6 @@ export async function retenirLeMateriel(input: { posteId: string; k: CleArticle;
   if (!supabase) return refusSession;
   const r = await lier(supabase, { poste: posteId, k, quantite }).catch(() => ({ error: "Retenir ce matériel impossible pour le moment. Réessayez." }));
   if ("error" in r) return r;
-  rafraichir();
   return {
     message: "C'est retenu pour la prochaine fois. Votre prix posé ne change pas.",
     lienId: r.lienId,
@@ -131,7 +127,6 @@ export async function annulerRetenir(input: { posteId: string; lienId: string; a
     const r = await delier(supabase, lienId);
     if ("error" in r) return r;
   }
-  rafraichir();
   return {};
 }
 
@@ -143,7 +138,6 @@ export async function defaireLeLien(lienId: string): Promise<{ error: string } |
   if (!supabase) return refusSession;
   const r = await delier(supabase, id).catch(() => ({ error: "Défaire le lien impossible pour le moment. Réessayez." }));
   if ("error" in r) return r;
-  rafraichir();
   return { message: r.action === "absent" ? "Ce lien était déjà défait." : "Lien défait. Aucun prix ne change.", refaire: r.refaire };
 }
 
@@ -157,6 +151,5 @@ export async function refaireLeLien(refaire: Refaire): Promise<{ error?: string 
   if (!supabase) return refusSession;
   const r = await lier(supabase, { poste: posteId, k, quantite });
   if ("error" in r) return r;
-  rafraichir();
   return {};
 }

@@ -168,10 +168,14 @@ export function Panneau({
       aria-labelledby={titreId}
       aria-describedby={intro ? introId : undefined}
       data-panneau
+      // Un panneau ouvert par-dessus un autre (la recherche du matériel sur le panneau d'un poste) est son enfant dans l'arbre de
+      // React, qui y fait remonter « close » et « cancel » : seuls ceux de ce panneau-ci comptent.
       onCancel={(event) => {
+        if (event.target !== event.currentTarget) return;
         if (verrouille) event.preventDefault();
       }}
       onClose={(event) => {
+        if (event.target !== event.currentTarget) return;
         if (fermeParParent.current) {
           fermeParParent.current = false;
           return;
