@@ -744,6 +744,28 @@ export function calculer(d: { poste: { designation: string; unit: string | null 
   };
 }
 
+/**
+ * À quel point un poste de la bibliothèque ressemble à un poste sans prix, pour ranger la liste « Choisir le poste voisin »
+ * (jamais pour choisir tout seul : voisins() reste strict). La matière d'abord (même matière principale, matières communes),
+ * puis la même épaisseur (ou la plus proche), puis les mots communs. Plus haut : plus ressemblant.
+ */
+export function ressemblance(poste: { designation: string }, candidat: { designation: string }): number {
+  const fp = famillesDe(poste.designation);
+  const fc = famillesDe(candidat.designation);
+  let s = 0;
+  if (fp[0] && fp[0] === fc[0]) s += 4;
+  s += fp.filter((f) => fc.includes(f)).length;
+  if (fp[0] && fp[0] === fc[0]) {
+    const ep = lireCotes(partieDe(poste.designation, fp[0])).epaisseurs;
+    const ec = lireCotes(partieDe(candidat.designation, fp[0])).epaisseurs;
+    if (ep.length === 1 && ec.length >= 1) {
+      const ecart = Math.min(...ec.map((e) => Math.abs(e - ep[0])));
+      s += ecart < 0.01 ? 2 : 1 - Math.min(1, ecart / Math.max(ep[0], 1));
+    }
+  }
+  return s + jaccard(mots(poste.designation), mots(candidat.designation));
+}
+
 /** Le voisin d'un poste, choisi par le patron dans sa bibliothèque : sa ressemblance (mots) et ce qui change, comme voisins(). */
 export function voisinChoisi(poste: { designation: string }, choisi: PosteBiblio): Voisin {
   return { poste: choisi, score: Number(jaccard(mots(poste.designation), mots(choisi.designation)).toFixed(2)), change: ceQuiChange(choisi.designation, poste.designation) };

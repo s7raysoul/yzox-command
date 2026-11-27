@@ -1,6 +1,6 @@
 "use client";
 
-import { Check } from "lucide-react";
+import { Check, ReceiptSwissFranc } from "lucide-react";
 import { useState } from "react";
 import type { PosteVoisinVu } from "@/achats/aide-poste";
 import { normaliser } from "@/achats/poste-sans-prix";
@@ -9,10 +9,12 @@ import { cn } from "@/kit/cn";
 import { ChampRecherche } from "@/kit/champ";
 import { Panneau } from "@/kit/panneau";
 import { SousTitreGroupe } from "@/kit/tuile";
+import { coupe } from "./pieces";
 
 // « Choisir le poste voisin » : un poste de la bibliothèque de l'entreprise, de même unité, qui sert de départ au calcul. Les
-// postes proches (même ouvrage, mots proches) d'abord, puis tous les autres de même unité, filtrés par un mot. Le pris est coché.
-// Aucune lecture : la liste vient de la réponse de « Proposer un prix ».
+// postes sûrement du même ouvrage (règle stricte) d'abord, puis tous les autres de même unité, rangés par ressemblance (même
+// matière, même épaisseur, mots communs ; à égalité, ceux dont le matériel est retenu), jamais par l'alphabet. Un mot filtre la
+// liste. Le pris est coché. Aucune lecture : la liste vient de la réponse de « Proposer un prix ».
 
 export function FeuilleVoisins({
   ouvert,
@@ -37,6 +39,17 @@ export function FeuilleVoisins({
   );
 }
 
+/** Sous un poste de la bibliothèque : son matériel s'il est retenu (au reçu, en couleur, d'un coup d'œil), sinon « pas encore dit ». */
+export function MaterielDuVoisin({ voisin }: { voisin: PosteVoisinVu }) {
+  if (!voisin.lien) return <span className="mt-0.5 block text-second text-encre-2">Matériel pas encore dit</span>;
+  return (
+    <span className={cn("mt-0.5 flex items-start gap-1.5 text-second font-semibold", voisin.lien.etat === "lie" ? "text-action-texte" : "text-presse")}>
+      <ReceiptSwissFranc aria-hidden className="mt-px size-4 shrink-0 stroke-2" />
+      {voisin.lien.etat === "lie" ? `Matériel retenu : ${coupe(voisin.lien.designation ?? "un article", 60)}` : "Matériel à reconfirmer : le poste a changé"}
+    </span>
+  );
+}
+
 function Contenu({ liste, pris, parUnite, onChoisir }: { liste: readonly PosteVoisinVu[]; pris: string | null; parUnite: string; onChoisir: (id: string) => void }) {
   const [q, setQ] = useState("");
   const mots = normaliser(q).split(" ").filter(Boolean);
@@ -45,11 +58,6 @@ function Contenu({ liste, pris, parUnite, onChoisir }: { liste: readonly PosteVo
   const autres = vus.filter((p) => !p.proche);
   const ligne = (p: PosteVoisinVu) => {
     const choisi = p.id === pris;
-    const materiel = !p.lien
-      ? "Matériel pas encore dit"
-      : p.lien.etat === "a_confirmer"
-        ? "Matériel à reconfirmer : le poste a changé"
-        : `Matériel retenu : ${p.lien.designation ?? "un article"}`;
     return (
       <li key={p.id} className="border-t border-filet first:border-t-0">
         <button type="button" role="radio" aria-checked={choisi} onClick={() => onChoisir(p.id)} className="flex min-h-15 w-full items-start gap-3 px-4 py-3 text-left hover:bg-carte-2">
@@ -58,7 +66,7 @@ function Contenu({ liste, pris, parUnite, onChoisir }: { liste: readonly PosteVo
           </span>
           <span className="min-w-0 flex-1">
             <span className="line-clamp-3 text-courant leading-snug font-semibold">{p.designation}</span>
-            <span className="mt-0.5 block text-second text-encre-2">{materiel}</span>
+            <MaterielDuVoisin voisin={p} />
           </span>
           <span className="shrink-0 text-right text-courant font-bold tabular-nums">
             {formatAmount(p.prix)}
@@ -74,13 +82,13 @@ function Contenu({ liste, pris, parUnite, onChoisir }: { liste: readonly PosteVo
       <div role="radiogroup" aria-label="Postes voisins" className="overflow-hidden rounded-tuile bg-carte shadow-[inset_0_0_0_1.5px_var(--filet)]">
         {proches.length > 0 && (
           <>
-            <SousTitreGroupe className="pt-3">Les plus proches</SousTitreGroupe>
+            <SousTitreGroupe className="pt-3">Le même ouvrage</SousTitreGroupe>
             <ul>{proches.map(ligne)}</ul>
           </>
         )}
         {autres.length > 0 && (
           <>
-            <SousTitreGroupe className="pt-3">{proches.length > 0 ? "Les autres, même unité" : "Vos postes de même unité"}</SousTitreGroupe>
+            <SousTitreGroupe className="pt-3">{proches.length > 0 ? "Les autres, du plus ressemblant au moins ressemblant" : "Du plus ressemblant au moins ressemblant"}</SousTitreGroupe>
             <ul>{autres.slice(0, 80).map(ligne)}</ul>
           </>
         )}

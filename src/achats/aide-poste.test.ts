@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { articleDuVoisin, choisirVoisin, etatDuCalcul, memeUnite, quantiteValable } from "./aide-poste";
+import { annulationPossible, articleDuVoisin, choisirVoisin, cleDeCalcul, etatDuCalcul, memeUnite, quantiteDuPoste, quantiteValable } from "./aide-poste";
 import type { ArticleVu, LienVu, PosteAvecLien } from "./poste-materiel";
 
 // Des désignations telles qu'on les lit dans la bibliothèque de référence et sur les factures, des prix arrondis : rien de ce
@@ -75,7 +75,7 @@ test("voisins : même unité et un prix ; les proches d'abord, puis les autres d
 });
 
 test("où en est le calcul : sans voisin, à relier, à confirmer, sans prix payé, puis le calcul", () => {
-  const nouveau = { article: PBM60, quantite: 1 };
+  const nouveau = { article: PBM60, quantite: { nombre: 1, origine: "regles" as const } };
   const prix = new Map([[PBM140.cle, PBM140], [PBM60.cle, PBM60]]);
   const auj = "2026-11-27";
   assert.equal(etatDuCalcul({ poste: POSTE, choisi: null, nouveau, prixPayes: prix, aujourdhui: auj }).sorte, "sans_voisin");
@@ -111,4 +111,66 @@ test("quantité tapée : de plus de 0 à 1000, 6 décimales au plus, virgule per
   assert.equal(quantiteValable("-1"), null);
   assert.equal(quantiteValable("deux"), null);
   assert.equal(quantiteValable(""), null);
+});
+
+// ——— Corrections après relecture (A1, A5, B1, C6, C7) ———
+
+test("A1, A5 : la quantité du poste — celle du patron, sinon celle du voisin (même sorte de matériel), sinon la désignation, sinon 1 dans la même unité, sinon rien", () => {
+  const vous = { nombre: 3, origine: "vous" as const };
+  const regles = (n: number | null) => ({ nombre: n, origine: "regles" as const });
+  const voisin = { quantite: 2, uniteArticle: "M2" };
+  assert.deepEqual(quantiteDuPoste({ demandee: vous, uniteArticle: "M2", unitePoste: "m2", voisin }), { nombre: 3, origine: "vous" });
+  // Le voisin compte 2 m² de plaque par m², l'article du poste se compte aussi au m² : 2, comme lui.
+  assert.deepEqual(quantiteDuPoste({ demandee: regles(1), uniteArticle: "m²", unitePoste: "m2", voisin }), { nombre: 2, origine: "voisin" });
+  // Le voisin compte au mètre, l'article du poste au m² : pas la même sorte, la désignation compte.
+  assert.deepEqual(quantiteDuPoste({ demandee: regles(2), uniteArticle: "M2", unitePoste: "m2", voisin: { quantite: 2.9, uniteArticle: "ML" } }), { nombre: 2, origine: "designation" });
+  assert.deepEqual(quantiteDuPoste({ demandee: regles(null), uniteArticle: "M2", unitePoste: "m2", voisin: null }), { nombre: 1, origine: "defaut" });
+  // Une latte au mètre pour un poste au m², rien de dit, pas de voisin de même sorte : on demande, on ne devine pas.
+  assert.equal(quantiteDuPoste({ demandee: regles(null), uniteArticle: "ML", unitePoste: "m2", voisin: { quantite: 1, uniteArticle: "M2" } }), null);
+  assert.equal(quantiteDuPoste({ demandee: regles(null), uniteArticle: "PCE", unitePoste: "m2", voisin: null }), null);
+  // Et le calcul le dit : « quantite_a_dire » plutôt qu'un 1 inventé.
+  const latte = { ...PBM60, k: k("latte"), cle: "latte", unite: "ML" };
+  const prix = new Map([[PBM140.cle, PBM140]]);
+  const c140 = choisirVoisin(POSTE, BIBLIO, "p140").choisi;
+  assert.deepEqual(etatDuCalcul({ poste: POSTE, choisi: c140, nouveau: { article: latte, quantite: regles(null) }, prixPayes: prix, aujourdhui: "2026-11-27" }), { sorte: "quantite_a_dire", voisin: "p140" });
+});
+
+test("B1 : la liste des voisins se range par ressemblance (matière, épaisseur), les postes au matériel retenu d'abord à égalité, jamais par l'alphabet", () => {
+  const biblio = [
+    poste("bardage", "Bardage bois épicéa ajouré, lames 27 mm, y compris lattage", "m2", 85),
+    poste("osb12", "Panneaux OSB/3 épaisseur 12 mm, posés cloués/vissés sur ossature, chevrons ou solivage, y compris coupes et fixations", "m2", 30.6),
+    poste("osb25", "Panneaux OSB/3 épaisseur 25 mm rainés-crêtés (plancher), posés cloués/vissés sur ossature, chevrons ou solivage, y compris coupes et fixations", "m2", 36.9),
+    poste("osb15", "Panneaux OSB/3 épaisseur 15 mm, posés cloués/vissés sur ossature, chevrons ou solivage, y compris coupes et fixations", "m2", 32.2),
+    poste("3plis", "Panneaux 3 plis épicéa 19 mm rainés-crêtés, posés vissés sur ossature ou solivage, y compris coupes et fixations", "m2", 55.2),
+  ];
+  const { liste, choisi } = choisirVoisin({ designation: "OSB 25 mm sur solivage", unit: "m2" }, biblio);
+  // Le choix tout seul reste strict : aucun voisin pour une désignation si courte.
+  assert.equal(choisi, null);
+  assert.deepEqual(liste.slice(0, 3).map((p) => p.id), ["osb25", "osb15", "osb12"]);
+  assert.notEqual(liste[0].id, "bardage");
+  // À ressemblance égale, le poste au matériel déjà retenu passe devant.
+  const deux = [poste("a", "Panneaux OSB/3 épaisseur 18 mm, posés", "m2", 33), poste("b", "Panneaux OSB/3 épaisseur 18 mm, posés", "m2", 33, lien(PBM140))];
+  assert.deepEqual(choisirVoisin({ designation: "OSB 18 mm", unit: "m2" }, deux).liste.map((p) => p.id), ["b", "a"]);
+  // Fermacell : la cloison fibres-gypse passe devant les autres cloisons.
+  const cloisons = [
+    poste("platre", "Cloison légère type 100 mm sur ossature CW 75 / UW 75, 1 plaque standard 12.5 mm par face, laine minérale 60 mm, joints Q2", "m2", 80.6),
+    poste("fg", "Cloison en plaques fibres-gypse 12.5 mm (type fermacell / Rigidur), ossature CW 75 / UW 75, 1 plaque par face, laine minérale 60 mm", "m2", 94.05),
+  ];
+  assert.equal(choisirVoisin({ designation: "Cloison Fermacell 15 mm", unit: "m2" }, cloisons).liste[0].id, "fg");
+});
+
+test("C6 : un résultat calculé pour une ancienne saisie a une autre clé (il ne se prend pas)", () => {
+  const base = { companyId: "c", designation: "Cloison Fermacell 15 mm", unite: "m2", k: k("15"), quantite: { nombre: 2, origine: "vous" as const }, voisinId: null };
+  const cle = cleDeCalcul(base);
+  assert.equal(cleDeCalcul({ ...base }), cle);
+  assert.notEqual(cleDeCalcul({ ...base, designation: "Cloison Fermacell 18 mm" }), cle);
+  assert.notEqual(cleDeCalcul({ ...base, quantite: { nombre: 1, origine: "vous" } }), cle);
+  assert.notEqual(cleDeCalcul({ ...base, k: k("18") }), cle);
+  assert.notEqual(cleDeCalcul({ ...base, voisinId: "v" }), cle);
+});
+
+test("C7 : « Annuler » après « Retenir » ne se propose que s'il remet exactement l'état d'avant", () => {
+  assert.equal(annulationPossible(null), true, "un lien nouveau : on le retire");
+  assert.equal(annulationPossible({ etat: "lie" }), true, "un lien remplacé : on le remet");
+  assert.equal(annulationPossible({ etat: "a_confirmer" }), false, "un lien « à confirmer » repris : la base l'a effacé");
 });

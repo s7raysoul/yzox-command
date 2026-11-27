@@ -255,8 +255,26 @@ test("prix d'achat : rien de ce que voit un client ne lit les prix d'achat", () 
     .filter((f) => !permis.some((p) => f.startsWith(p)) && !exceptions.has(f) && !panneaux.has(f))
     .filter((f) => /@\/achats|prix_achat|poste_materiel|_poste-materiel|SEAU_ACHATS|from\(["']achats["']\)/.test(sansCommentaires(f, readFileSync(f, "utf8"))));
   assert.deepEqual(fautes, [], "un fichier hors du module lit les prix d'achat");
-  // Les panneaux permis : rien de plus que l'aide (aucune lecture directe des tables des prix d'achat).
+  // Les panneaux permis : rien de plus que l'aide (aucune lecture directe des tables des prix d'achat), et de @/achats ou de
+  // l'aide, exactement ces imports-là (un nouvel import, même d'un type, fait échouer l'essai : à décider en connaissance de cause).
   for (const f of panneaux) assert.doesNotMatch(sansCommentaires(f, readFileSync(f, "utf8")), /prix_achat|SEAU_ACHATS/, f);
+  const importsPermis: Record<string, string[]> = {
+    "src/app/(app)/(plein-ecran)/chantiers/devis/[quoteId]/panneau-poste.tsx": ['import { ACCUEIL_POSTE, AideMateriel } from "@/app/(app)/_poste-materiel/aide";'],
+    "src/app/(app)/_offre/postes-sans-prix.tsx": ['import { AideMateriel } from "@/app/(app)/_poste-materiel/aide";'],
+    "src/app/(app)/(plein-ecran)/entreprises/[id]/prix/liste-prix.tsx": [
+      'import type { LienVu } from "@/achats/poste-materiel";',
+      'import { ACCUEIL_PRIX, MaterielDuPrixPose } from "@/app/(app)/_poste-materiel/materiel-du-prix";',
+    ],
+    "src/app/(app)/(plein-ecran)/entreprises/[id]/prix/page.tsx": ['import { lireBibliotheque, type LienVu } from "@/achats/poste-materiel";'],
+  };
+  assert.deepEqual(Object.keys(importsPermis).sort(), [...panneaux].sort());
+  for (const f of panneaux) {
+    const lus = sansCommentaires(f, readFileSync(f, "utf8"))
+      .split("\n")
+      .filter((l) => /^import .* from "@\/(achats\/|app\/\(app\)\/_poste-materiel\/)/.test(l.trim()))
+      .map((l) => l.trim());
+    assert.deepEqual(lus, importsPermis[f], f);
+  }
   // Et en particulier, les pièces que voit le client : aucune ne vient du module.
   for (const f of ["src/quotes/pdf.tsx", "src/quotes/email.ts", "src/quotes/email-html.ts", "src/quotes/xlsx.ts", "src/app/devis/accepter/[token]/vitrine-kit.tsx"]) {
     assert.doesNotMatch(readFileSync(f, "utf8"), /achats|prix_achat|poste_materiel|poste-materiel/, f);
@@ -276,6 +294,11 @@ test("prix d'achat : ni le PDF, ni l'Excel, ni les e-mails, ni la page du client
     "src/offers/docx.ts",
     "src/contacts/letters.tsx",
     "src/dossiers/files.ts",
+    // Les envois et la lecture d'un devis par le client.
+    "src/quotes/send.ts",
+    "src/mail/send.ts",
+    "src/offers/send.ts",
+    "src/quotes/read.ts",
     ...lister("src/app/devis"),
     ...lister("src/app/apercu"),
     ...lister("src/app/api/devis"),

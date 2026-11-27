@@ -107,9 +107,18 @@ export function PanneauPoste({
     const t = setTimeout(() => (cible === "prix" ? prixRef.current : designationRef.current)?.focus(), 80);
     return () => clearTimeout(t);
   }, [ouvert, cle, cible]);
+  // « Changer ce poste avec l'IA » se décide à l'ouverture du poste : un poste neuf qui s'enregistre pendant qu'on le tape ne
+  // fait pas surgir le bouton en haut du panneau (tout sautait d'un cran sous le doigt). Il sera là à la prochaine ouverture.
+  const [iaAuDepart, setIaAuDepart] = useState(Boolean(ia));
+  const [ouvertPrecedent, setOuvertPrecedent] = useState(ouvert);
+  if (ouvert !== ouvertPrecedent) {
+    setOuvertPrecedent(ouvert);
+    if (ouvert) setIaAuDepart(Boolean(ia));
+  }
   const [clePrecedente, setClePrecedente] = useState(cle);
   if (cle !== clePrecedente) {
     setClePrecedente(cle);
+    setIaAuDepart(Boolean(ia));
     setPropositions([]);
     setFrappe(false);
     setConfirmer(false);
@@ -188,7 +197,7 @@ export function PanneauPoste({
       {/* pb-8 : le dernier réglage (« En option », la bibliothèque) ne passe jamais sous le pied de la feuille à 390 px. */}
       <div className="flex flex-col gap-4 pb-8">
         {/* Maquette, écran 7 : l'IA change ce poste (et propose les postes liés) ; rien n'est écrit avant « Appliquer ». */}
-        {ia && <BoutonIA dispo={ia.dispo} onClick={ia.onChanger}>Changer ce poste avec l&apos;IA</BoutonIA>}
+        {ia && iaAuDepart && <BoutonIA dispo={ia.dispo} onClick={ia.onChanger}>Changer ce poste avec l&apos;IA</BoutonIA>}
         <div>
           <label htmlFor="poste-designation" className="mx-1 mb-1.5 block text-second font-semibold text-encre-2">
             Désignation

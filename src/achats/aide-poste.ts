@@ -1,11 +1,23 @@
 import type { ArticleVu, LienVu, PosteAvecLien } from "./poste-materiel";
-import { calculer, materielDuLien, uniteCanonique, voisinChoisi, voisins, type Materiel, type PosteBiblio, type Proposition, type Voisin } from "./poste-sans-prix";
+import {
+  calculer,
+  materielDuLien,
+  ressemblance,
+  uniteCanonique,
+  unitesEgales,
+  voisinChoisi,
+  voisins,
+  type Materiel,
+  type PosteBiblio,
+  type Proposition,
+  type Voisin,
+} from "./poste-sans-prix";
 import type { CleArticle } from "./prix-achat";
 
 // « Proposer un prix » devant un poste de devis sans prix (lot « poste-materiel », écrans) : la partie pure qui choisit le
-// poste voisin dans la bibliothèque de l'entreprise, dit où en est son matériel (le lien confirmé par le patron), et fait le
-// calcul quand tout est là (calculer de poste-sans-prix.ts, ses garde-fous intacts). Aucune lecture ici : l'action serveur lit
-// la bibliothèque et les prix payés, puis appelle ces fonctions.
+// poste voisin dans la bibliothèque de l'entreprise, dit où en est son matériel (le lien confirmé par le patron), décide de la
+// quantité de matériel du poste, et fait le calcul quand tout est là (calculer de poste-sans-prix.ts, ses garde-fous intacts).
+// Aucune lecture ici : l'action serveur lit la bibliothèque et les prix payés, puis appelle ces fonctions.
 
 /** Un poste de la bibliothèque tel que l'écran le montre (la feuille « Choisir le poste voisin », la tête du calcul). */
 export type PosteVoisinVu = {
@@ -13,10 +25,16 @@ export type PosteVoisinVu = {
   designation: string;
   unite: string | null;
   prix: number;
-  /** Trouvé par la règle des voisins (même ouvrage, même unité, mots proches) ; sinon un autre poste de même unité. */
+  /** Trouvé par la règle stricte des voisins (même ouvrage, même unité, mots proches) : il peut être choisi tout seul. */
   proche: boolean;
-  lien: { etat: LienVu["etat"]; designation: string | null; complement: string | null; quantite: number } | null;
+  lien: { etat: LienVu["etat"]; designation: string | null; complement: string | null; quantite: number; unite: string | null } | null;
 };
+
+/** D'où vient la quantité de matériel du poste : du patron, du voisin (même sorte de matériel), de la désignation, ou 1 par défaut. */
+export type OrigineQuantite = "vous" | "voisin" | "designation" | "defaut";
+
+/** La quantité de matériel du poste telle que l'écran l'envoie : choisie par le patron, ou trouvée par les règles (ou rien). */
+export type QuantiteDemandee = { nombre: number | null; origine: "vous" | "regles" };
 
 /** Où en est le calcul pour le voisin choisi. */
 export type EtatProposition =
@@ -27,7 +45,9 @@ export type EtatProposition =
   | { sorte: "a_confirmer"; voisin: string; lien: LienVu }
   /** Le matériel du voisin n'a plus de prix payé (document retiré, ou seulement des offres) : pas de calcul. */
   | { sorte: "sans_prix"; voisin: string; lien: LienVu }
-  | { sorte: "calcul"; voisin: string; proposition: Proposition };
+  /** La quantité du poste ne se devine pas (l'article ne se compte pas dans l'unité du poste) : on la demande. */
+  | { sorte: "quantite_a_dire"; voisin: string }
+  | { sorte: "calcul"; voisin: string; proposition: Proposition; quantite: number; origine: OrigineQuantite };
 
 /** Les postes d'une entreprise avec un prix et la même unité que le poste : les seuls qui peuvent servir de voisin. */
 export function memeUnite(poste: { unit: string | null }, bibliotheque: readonly PosteAvecLien[]): PosteAvecLien[] {
@@ -40,7 +60,9 @@ const enBiblio = (p: PosteAvecLien): PosteBiblio => ({ id: p.id, designation: p.
 
 /**
  * Le voisin du calcul : celui que le patron a choisi (voisinId, un poste de même unité de la bibliothèque), sinon le plus
- * proche selon voisins(). Rend aussi la liste à montrer : les voisins proches d'abord, puis les autres postes de même unité.
+ * proche selon voisins() (strict : jamais relâché pour choisir tout seul). Rend aussi la liste à montrer : les voisins de la
+ * règle stricte d'abord, puis tous les autres postes de même unité, rangés par ressemblance (matière, épaisseur, mots) ; à
+ * ressemblance égale, ceux dont le matériel est déjà retenu d'abord.
  */
 export function choisirVoisin(
   poste: { designation: string; unit: string | null },
@@ -56,10 +78,16 @@ export function choisirVoisin(
     unite: p.unite,
     prix: p.prix!,
     proche,
-    lien: p.lien ? { etat: p.lien.etat, designation: p.lien.article.designation, complement: p.lien.article.complement, quantite: p.lien.quantite } : null,
+    lien: p.lien ? { etat: p.lien.etat, designation: p.lien.article.designation, complement: p.lien.article.complement, quantite: p.lien.quantite, unite: p.lien.article.unite } : null,
   });
   const idsProches = new Set(proches.map((v) => v.poste.id));
-  const liste = [...proches.map((v) => vu(parId.get(v.poste.id)!, true)), ...candidats.filter((p) => !idsProches.has(p.id)).map((p) => vu(p, false))];
+  const retenu = (p: PosteAvecLien) => (p.lien?.etat === "lie" ? 1 : 0);
+  const autres = candidats
+    .filter((p) => !idsProches.has(p.id))
+    .map((p) => ({ p, s: Number(ressemblance(poste, p).toFixed(3)) }))
+    .sort((x, y) => y.s - x.s || retenu(y.p) - retenu(x.p) || x.p.designation.localeCompare(y.p.designation, "fr"))
+    .map((x) => vu(x.p, false));
+  const liste = [...proches.map((v) => vu(parId.get(v.poste.id)!, true)), ...autres];
   const pris = voisinId ? parId.get(voisinId) : undefined;
   if (pris) return { liste, choisi: { poste: pris, voisin: proches.find((v) => v.poste.id === pris.id) ?? voisinChoisi(poste, enBiblio(pris)) } };
   const premier = proches[0];
@@ -73,13 +101,33 @@ export function articleDuVoisin(choisi: { poste: PosteAvecLien } | null): CleArt
 }
 
 /**
+ * La quantité de matériel du poste, par unité du poste : celle que le patron a dite ; sinon celle du voisin quand son article
+ * se compte dans la même unité que celui du poste (même sorte de matériel) ; sinon ce que dit la désignation (règles) ; sinon
+ * 1 quand l'article se compte dans l'unité du poste ; sinon rien : on la demande, on ne la devine pas.
+ */
+export function quantiteDuPoste(d: {
+  demandee: QuantiteDemandee;
+  uniteArticle: string | null;
+  unitePoste: string | null;
+  voisin: { quantite: number; uniteArticle: string | null } | null;
+}): { nombre: number; origine: OrigineQuantite } | null {
+  const { demandee, uniteArticle, unitePoste, voisin } = d;
+  if (demandee.origine === "vous" && demandee.nombre != null) return { nombre: demandee.nombre, origine: "vous" };
+  if (voisin && unitesEgales(voisin.uniteArticle, uniteArticle)) return { nombre: voisin.quantite, origine: "voisin" };
+  if (demandee.nombre != null && unitesEgales(uniteArticle, unitePoste)) return { nombre: demandee.nombre, origine: demandee.nombre !== 1 ? "designation" : "defaut" };
+  if (demandee.nombre != null) return { nombre: demandee.nombre, origine: "designation" };
+  if (unitesEgales(uniteArticle, unitePoste)) return { nombre: 1, origine: "defaut" };
+  return null;
+}
+
+/**
  * Où en est le calcul, et le calcul lui-même quand tout est là : le voisin choisi, son lien « lie » avec un prix payé, le
- * matériel du poste. prixPayes : les articles lus (poste_materiel_prix_payes), avec leurs lignes.
+ * matériel du poste et sa quantité. prixPayes : les articles lus (poste_materiel_prix_payes), avec leurs lignes.
  */
 export function etatDuCalcul(d: {
   poste: { designation: string; unit: string | null };
   choisi: { poste: PosteAvecLien; voisin: Voisin } | null;
-  nouveau: { article: ArticleVu; quantite: number };
+  nouveau: { article: ArticleVu; quantite: QuantiteDemandee };
   prixPayes: ReadonlyMap<string, ArticleVu>;
   aujourdhui: string;
 }): EtatProposition {
@@ -91,9 +139,11 @@ export function etatDuCalcul(d: {
   if (l.etat === "a_confirmer") return { sorte: "a_confirmer", voisin: id, lien: l };
   const ancienArticle = l.articleEtat === "paye" ? [...prixPayes.values()].find((a) => sameCle(a.k, l.k)) : undefined;
   if (l.etat !== "lie" || !ancienArticle) return { sorte: "sans_prix", voisin: id, lien: l };
+  const q = quantiteDuPoste({ demandee: nouveau.quantite, uniteArticle: nouveau.article.unite, unitePoste: poste.unit, voisin: { quantite: l.quantite, uniteArticle: ancienArticle.unite } });
+  if (!q) return { sorte: "quantite_a_dire", voisin: id };
   const ancien: Materiel = materielDuLien(ancienArticle, l.quantite);
-  const n: Materiel = materielDuLien(nouveau.article, nouveau.quantite);
-  return { sorte: "calcul", voisin: id, proposition: calculer({ poste, voisin: choisi.voisin, ancien, nouveau: n, aujourdhui }) };
+  const n: Materiel = materielDuLien(nouveau.article, q.nombre);
+  return { sorte: "calcul", voisin: id, proposition: calculer({ poste, voisin: choisi.voisin, ancien, nouveau: n, aujourdhui }), quantite: q.nombre, origine: q.origine };
 }
 
 /** Une quantité par unité tapée : un nombre de plus de 0 à 1000, 6 décimales au plus (la règle de la base) ; null sinon. */
@@ -104,4 +154,22 @@ export function quantiteValable(texte: string): number | null {
   return n > 0 && n <= 1000 ? n : null;
 }
 
-export const sameCle =(x: CleArticle, y: CleArticle) => x.f === y.f && x.a === y.a && x.u === y.u && x.m === y.m;
+export const sameCle = (x: CleArticle, y: CleArticle) => x.f === y.f && x.a === y.a && x.u === y.u && x.m === y.m;
+
+/**
+ * La clé d'une demande de calcul : tout ce dont le prix proposé dépend à l'écran. Un résultat ne se « prend » que si sa clé est
+ * celle de la saisie d'aujourd'hui (un calcul fait pour une ancienne désignation, un autre matériel ou une autre quantité ne
+ * peut jamais finir dans la case).
+ */
+export function cleDeCalcul(d: { companyId: string; designation: string; unite: string; k: CleArticle; quantite: QuantiteDemandee; voisinId: string | null }): string {
+  return JSON.stringify([d.companyId, d.designation.trim(), d.unite.trim(), d.k.f, d.k.a, d.k.u, d.k.m, d.quantite.nombre, d.quantite.origine, d.voisinId]);
+}
+
+/**
+ * « Annuler » après « Retenir » : remettre exactement l'état d'avant. Possible quand le lien était nouveau (on le retire) ou
+ * remplaçait un lien qui valait (on le remet). Pas quand « Retenir » a repris un lien « à confirmer » (poste modifié) : la base
+ * l'a effacé, et rien ne permet de le recréer à l'identique sans changer la base ; « Annuler » n'est alors pas proposé.
+ */
+export function annulationPossible(avant: { etat: string } | null): boolean {
+  return avant === null || avant.etat === "lie";
+}

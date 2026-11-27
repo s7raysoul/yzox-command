@@ -3,7 +3,7 @@
 import { requireUser } from "@/lib/auth";
 import { todayZurich } from "@/lib/format";
 import { UUID_RE } from "@/lib/validation";
-import { articleDuVoisin, choisirVoisin, etatDuCalcul, type EtatProposition, type PosteVoisinVu } from "./aide-poste";
+import { annulationPossible, articleDuVoisin, choisirVoisin, cleDeCalcul, etatDuCalcul, type EtatProposition, type PosteVoisinVu, type QuantiteDemandee } from "./aide-poste";
 import { delier, lier, lireArticlesPayes, lireBibliotheque, lirePrixPayes, cleEnTexte, type ArticleVu, type Refaire } from "./poste-materiel";
 import type { CleArticle } from "./prix-achat";
 
@@ -42,26 +42,34 @@ export async function lireLeMateriel(): Promise<{ error: string } | { articles: 
   }
 }
 
-export type ReponseProposition = { aujourdhui: string; liste: PosteVoisinVu[]; etat: EtatProposition };
+/** cle : la clé de la demande (cleDeCalcul) ; l'écran ne laisse « Prendre » que si elle est celle de la saisie d'aujourd'hui. */
+export type ReponseProposition = { cle: string; aujourdhui: string; liste: PosteVoisinVu[]; etat: EtatProposition };
 
 /**
  * « Proposer un prix » : le poste voisin (choisi, ou le plus proche), où en est son matériel, et le calcul quand tout est là.
- * nouveau : le matériel du poste sans prix (sa clé et sa quantité par unité), choisi à l'écran ; ses prix sont relus ici.
+ * nouveau : le matériel du poste sans prix (sa clé) et sa quantité par unité (dite par le patron, ou trouvée par les règles,
+ * ou rien) ; ses prix sont relus ici.
  */
 export async function proposerUnPrix(input: {
   companyId: string;
   designation: string;
   unite: string;
-  nouveau: { k: CleArticle; quantite: number };
+  nouveau: { k: CleArticle; quantite: QuantiteDemandee };
   voisinId?: string | null;
 }): Promise<{ error: string } | ReponseProposition> {
   const companyId = String(input?.companyId ?? "");
-  const designation = String(input?.designation ?? "").trim().slice(0, 500);
-  const unite = String(input?.unite ?? "").trim().slice(0, 20);
+  const designationBrute = String(input?.designation ?? "");
+  const uniteBrute = String(input?.unite ?? "");
+  const designation = designationBrute.trim().slice(0, 500);
+  const unite = uniteBrute.trim().slice(0, 20);
   const k = cleLue(input?.nouveau?.k);
-  const quantite = quantiteLue(input?.nouveau?.quantite);
+  const q = input?.nouveau?.quantite;
+  const quantite: QuantiteDemandee | null =
+    q && (q.origine === "vous" || q.origine === "regles") && (q.nombre === null || quantiteLue(q.nombre) !== null) ? { nombre: q.nombre === null ? null : quantiteLue(q.nombre), origine: q.origine } : null;
   const voisinId = input?.voisinId && UUID_RE.test(String(input.voisinId)) ? String(input.voisinId) : null;
-  if (!UUID_RE.test(companyId) || !designation || !k || quantite === null) return { error: "Ce poste ne se calcule pas : désignation, unité ou matériel illisible." };
+  if (!UUID_RE.test(companyId) || !designation || !k || !quantite) return { error: "Ce poste ne se calcule pas : désignation, unité ou matériel illisible." };
+  // La clé de ce qui a été demandé, telle que l'écran la calcule (sans couper la saisie : elle doit être la même des deux côtés).
+  const cle = cleDeCalcul({ companyId, designation: designationBrute, unite: uniteBrute, k: input.nouveau.k, quantite: input.nouveau.quantite, voisinId: input.voisinId ?? null });
   const { supabase } = await requireUser().catch(() => ({ supabase: null }));
   if (!supabase) return refusSession;
   try {
@@ -72,12 +80,12 @@ export async function proposerUnPrix(input: {
     const aujourdhui = todayZurich();
     // Rien à lire de plus sans voisin relié : la question se pose d'abord.
     if (!choisi || !ancien) {
-      return { aujourdhui, liste, etat: etatDuCalcul({ poste, choisi, nouveau: { article: { k } as ArticleVu, quantite }, prixPayes: new Map(), aujourdhui }) };
+      return { cle, aujourdhui, liste, etat: etatDuCalcul({ poste, choisi, nouveau: { article: { k } as ArticleVu, quantite }, prixPayes: new Map(), aujourdhui }) };
     }
     const prix = await lirePrixPayes(supabase, [ancien, k]);
     const article = prix.get(cleEnTexte(k));
     if (!article) return { error: "Le matériel de ce poste n'a plus de prix payé : choisissez-en un autre, ou tapez votre prix." };
-    return { aujourdhui, liste, etat: etatDuCalcul({ poste, choisi, nouveau: { article, quantite }, prixPayes: prix, aujourdhui }) };
+    return { cle, aujourdhui, liste, etat: etatDuCalcul({ poste, choisi, nouveau: { article, quantite }, prixPayes: prix, aujourdhui }) };
   } catch {
     return { error: "Le calcul ne se fait pas pour le moment. Vous pouvez taper votre prix." };
   }
@@ -92,7 +100,7 @@ export async function proposerUnPrix(input: {
  * remet (le lien remplacé), ou null.
  */
 export async function retenirLeMateriel(input: { posteId: string; k: CleArticle; quantite: number }): Promise<
-  { error: string } | { message: string; lienId: string; avant: { k: CleArticle; quantite: number } | null }
+  { error: string } | { message: string; lienId: string; annulation: Annulation | null }
 > {
   const posteId = String(input?.posteId ?? "");
   const k = cleLue(input?.k);
@@ -102,23 +110,32 @@ export async function retenirLeMateriel(input: { posteId: string; k: CleArticle;
   if (!supabase) return refusSession;
   const r = await lier(supabase, { poste: posteId, k, quantite }).catch(() => ({ error: "Retenir ce matériel impossible pour le moment. Réessayez." }));
   if ("error" in r) return r;
-  return {
-    message: "C'est retenu pour la prochaine fois. Votre prix posé ne change pas.",
-    lienId: r.lienId,
-    // Seul un lien remplacé qui valait (« lie ») se remet tel quel ; un lien « à confirmer » repris ne se remet pas.
-    avant: r.action === "remplace" && r.avant ? { k: r.avant.k, quantite: r.avant.quantite } : null,
-  };
+  return { message: "C'est retenu pour la prochaine fois. Votre prix posé ne change pas.", lienId: r.lienId, annulation: annulationDe(r) };
 }
 
-/** « Annuler » après « Retenir » : le lien retenu part ; le lien remplacé, s'il y en avait un, revient. */
-export async function annulerRetenir(input: { posteId: string; lienId: string; avant: { k: CleArticle; quantite: number } | null }): Promise<{ error?: string }> {
+/**
+ * Ce que « Annuler » fait après « Retenir », pour remettre exactement l'état d'avant : retirer le lien créé, ou remettre le
+ * lien remplacé. null : rien à défaire (le même lien, inchangé), ou impossible sans changer la base (un lien « à confirmer »
+ * repris : la base l'a effacé) ; l'écran ne propose alors pas « Annuler ».
+ */
+export type Annulation = { sorte: "retirer" } | { sorte: "remettre"; k: CleArticle; quantite: number };
+
+function annulationDe(r: { action: "cree" | "remplace" | "inchange"; avant: { k: CleArticle; quantite: number; etat: string } | null }): Annulation | null {
+  if (r.action === "inchange" || !annulationPossible(r.avant)) return null;
+  if (r.action === "remplace" && r.avant) return { sorte: "remettre", k: r.avant.k, quantite: r.avant.quantite };
+  return r.action === "cree" ? { sorte: "retirer" } : null;
+}
+
+/** « Annuler » après « Retenir » : le lien retenu part, ou le lien remplacé revient. */
+export async function annulerRetenir(input: { posteId: string; lienId: string; annulation: Annulation }): Promise<{ error?: string }> {
   const posteId = String(input?.posteId ?? "");
   const lienId = String(input?.lienId ?? "");
   if (!UUID_RE.test(posteId) || !UUID_RE.test(lienId)) return { error: "Annulation impossible." };
   const { supabase } = await requireUser().catch(() => ({ supabase: null }));
   if (!supabase) return refusSession;
-  const avant = input?.avant ? { k: cleLue(input.avant.k), quantite: quantiteLue(input.avant.quantite) } : null;
-  if (avant && (!avant.k || avant.quantite === null)) return { error: "Annulation impossible." };
+  const a = input?.annulation;
+  const avant = a?.sorte === "remettre" ? { k: cleLue(a.k), quantite: quantiteLue(a.quantite) } : null;
+  if (a?.sorte !== "retirer" && (!avant || !avant.k || avant.quantite === null)) return { error: "Annulation impossible." };
   if (avant) {
     // Le lien remplacé revient sur le même poste (le même lien, réécrit) : un seul geste.
     const r = await lier(supabase, { poste: posteId, k: avant.k!, quantite: avant.quantite! });

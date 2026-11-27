@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Link2Off, Search } from "lucide-react";
+import { Check, CircleAlert, Link2Off, Search } from "lucide-react";
 import { useState } from "react";
 import type { LienVu } from "@/achats/poste-materiel";
 import { defaireLeLien, refaireLeLien, retenirLeMateriel, annulerRetenir } from "@/achats/poste-materiel-actions";
@@ -10,7 +10,7 @@ import { NOM_APPLICATION } from "@/brand/nom";
 import { useMessage } from "@/kit/message";
 import { useMateriels } from "./articles";
 import { FeuilleMateriel } from "./feuille-materiel";
-import { quantiteParUnite, Recu } from "./pieces";
+import { coupe, quantiteParUnite, Recu } from "./pieces";
 
 // Le matériel d'un prix posé (lot « poste-materiel ») : dans le panneau d'un prix de la bibliothèque, à part et en gris, sous
 // les champs du prix. « Matériel relié » et « Défaire le lien » (avec « Annuler » dans le message, qui le refait) ; un poste
@@ -40,13 +40,16 @@ export function MaterielDuPrixPose({
   const montrer = useMessage();
   const [feuille, setFeuille] = useState(false);
   const [enCours, setEnCours] = useState(false);
+  // Un échec (hors ligne, refus de la base) se dit ici, dans le panneau ouvert ou la feuille ouverte, jamais derrière.
+  const [erreur, setErreur] = useState<string | null>(null);
   const m = useMateriels(feuille);
 
   async function defaire(l: LienVu) {
     setEnCours(true);
+    setErreur(null);
     const r = await defaireLeLien(l.id).catch(() => ({ error: "Pas de réseau : le lien n'est pas défait. Réessayez." }));
     setEnCours(false);
-    if ("error" in r) return montrer(r.error);
+    if ("error" in r) return setErreur(r.error);
     onChange();
     const refaire = r.refaire;
     montrer(
@@ -66,19 +69,27 @@ export function MaterielDuPrixPose({
 
   async function retenir(k: LienVu["k"], quantite: number) {
     setEnCours(true);
+    setErreur(null);
     const r = await retenirLeMateriel({ posteId, k, quantite }).catch(() => ({ error: "Pas de réseau : rien n'est retenu. Réessayez." }));
     setEnCours(false);
-    if ("error" in r) return montrer(r.error);
+    if ("error" in r) return setErreur(r.error);
     setFeuille(false);
     onChange();
-    montrer(r.message, {
-      annuler: async () => {
-        const a = await annulerRetenir({ posteId, lienId: r.lienId, avant: r.avant });
-        onChange();
-        return a;
-      },
-      accueil: ACCUEIL_PRIX,
-    });
+    const annulation = r.annulation;
+    // « Annuler » seulement s'il remet exactement l'état d'avant (pas après avoir gardé un lien « à confirmer »).
+    montrer(
+      r.message,
+      annulation
+        ? {
+            annuler: async () => {
+              const a = await annulerRetenir({ posteId, lienId: r.lienId, annulation });
+              onChange();
+              return a;
+            },
+            accueil: ACCUEIL_PRIX,
+          }
+        : undefined,
+    );
   }
 
   return (
@@ -101,7 +112,7 @@ export function MaterielDuPrixPose({
             </span>
           </p>
           {lien.etat === "a_confirmer" && (
-            <p className="mt-2 text-second font-semibold text-presse">{`Ce prix posé a changé depuis le lien (il était « ${lien.designationConfirmee.slice(0, 100)} ») : le matériel ne sert plus au calcul tant que vous ne le gardez pas.`}</p>
+            <p className="mt-2 text-second font-semibold text-presse">{`Ce prix posé a changé depuis le lien (il était « ${coupe(lien.designationConfirmee, 100)} ») : le matériel ne sert plus au calcul tant que vous ne le gardez pas.`}</p>
           )}
           <div className="mt-1 flex flex-wrap gap-x-5 pl-6">
             {lien.etat === "a_confirmer" && (
@@ -130,11 +141,21 @@ export function MaterielDuPrixPose({
           </button>
         </div>
       )}
+      {erreur && !feuille && (
+        <p role="alert" className="mt-1.5 flex items-start gap-1.5 rounded-[14px] bg-carte px-3.5 py-2.5 text-second font-semibold text-erreur">
+          <CircleAlert aria-hidden className="mt-px size-4 shrink-0 stroke-2" />
+          {erreur}
+        </p>
+      )}
       <p className="mt-1 text-second text-encre-2">Il sert seulement à proposer un prix quand un poste de devis n&apos;en a pas. Ce prix posé ne change pas.</p>
       {m.sorte === "erreur" && feuille && <p className="mt-1 text-second font-semibold text-erreur">{m.message}</p>}
       <FeuilleMateriel
         ouvert={feuille && m.sorte === "pret"}
-        onFermer={() => setFeuille(false)}
+        erreur={erreur}
+        onFermer={() => {
+          setFeuille(false);
+          setErreur(null);
+        }}
         titre="Le matériel de ce poste"
         intro={`Ce prix posé utilise quel matériel ? ${NOM_APPLICATION} s'en sert pour proposer un prix voisin. Ce prix posé ne change pas.`}
         poste={{ designation, unite }}

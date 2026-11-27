@@ -158,6 +158,12 @@ export async function lirePrixPayes(supabase: Client, cles: readonly CleArticle[
       lignes: [ligne],
     });
   }
+  // Une ligne payée sans date ne sert pas de « dernier prix » : le dernier, c'est la plus récente des lignes datées.
+  for (const a of rendu.values()) {
+    const datee = a.lignes!.find((l) => l.le != null);
+    a.dernier_prix = datee ? datee.prix : a.dernier_prix;
+    a.dernier_le = datee ? datee.le : null;
+  }
   return rendu;
 }
 
