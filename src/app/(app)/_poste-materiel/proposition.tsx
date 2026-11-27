@@ -16,7 +16,7 @@ import { useMessage } from "@/kit/message";
 import { Pastille } from "@/kit/pastille";
 import { FeuilleMateriel } from "./feuille-materiel";
 import { FeuilleVoisins } from "./feuille-voisins";
-import { fois, LIEN_GRIS, nomArticle, Recu } from "./pieces";
+import { fois, LIEN_GRIS, Recu } from "./pieces";
 
 // « Proposer un prix » (étape 3 de l'aide) : le poste voisin de la bibliothèque (le plus proche, ou celui que le patron
 // choisit), son matériel (le lien confirmé une fois ; demandé s'il n'y en a pas), le calcul posé comme une addition, la
@@ -27,6 +27,12 @@ import { fois, LIEN_GRIS, nomArticle, Recu } from "./pieces";
 type Nouveau = { article: ArticleVu; quantite: number; lu: string | null };
 
 const deux = (n: number) => n.toFixed(2);
+
+/** Le nom d'un article et le début de son complément, qui porte souvent les cotes (« OSB-3 …, S/FORMALDEHIDE 25MM … »). */
+function avecCotes(designation: string | null, complement: string | null) {
+  const c = (complement ?? "").split(/\s*\|\s*/)[0].trim();
+  return `${designation ?? "un article"}${c ? `, ${c}` : ""}`;
+}
 
 export function PropositionDePrix({
   companyId,
@@ -330,13 +336,13 @@ function LeCalcul({
             {voisin.lien && (
               <li className="flex items-start gap-1.5">
                 <Recu className="mt-px" />
-                <span>{`Son matériel : ${fois(voisin.lien.quantite)}${voisin.lien.designation ?? "un article"}`}</span>
+                <span className="[overflow-wrap:anywhere]">{`Son matériel : ${fois(voisin.lien.quantite)}${avecCotes(voisin.lien.designation, voisin.lien.complement)}`}</span>
               </li>
             )}
             {calcul.materiel && (
               <li className="flex items-start gap-1.5">
                 <Recu className="mt-px" />
-                <span>{`Le matériel de ce poste : ${fois(calcul.materiel.facteur)}${nomArticle({ designation: calcul.materiel.article.designation, numero: null })}`}</span>
+                <span className="[overflow-wrap:anywhere]">{`Le matériel de ce poste : ${fois(calcul.materiel.facteur)}${avecCotes(calcul.materiel.article.designation, calcul.materiel.article.complement)}`}</span>
               </li>
             )}
           </ul>

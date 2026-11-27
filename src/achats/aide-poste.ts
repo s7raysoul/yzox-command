@@ -15,7 +15,7 @@ export type PosteVoisinVu = {
   prix: number;
   /** Trouvé par la règle des voisins (même ouvrage, même unité, mots proches) ; sinon un autre poste de même unité. */
   proche: boolean;
-  lien: { etat: LienVu["etat"]; designation: string | null; quantite: number } | null;
+  lien: { etat: LienVu["etat"]; designation: string | null; complement: string | null; quantite: number } | null;
 };
 
 /** Où en est le calcul pour le voisin choisi. */
@@ -56,7 +56,7 @@ export function choisirVoisin(
     unite: p.unite,
     prix: p.prix!,
     proche,
-    lien: p.lien ? { etat: p.lien.etat, designation: p.lien.article.designation, quantite: p.lien.quantite } : null,
+    lien: p.lien ? { etat: p.lien.etat, designation: p.lien.article.designation, complement: p.lien.article.complement, quantite: p.lien.quantite } : null,
   });
   const idsProches = new Set(proches.map((v) => v.poste.id));
   const liste = [...proches.map((v) => vu(parId.get(v.poste.id)!, true)), ...candidats.filter((p) => !idsProches.has(p.id)).map((p) => vu(p, false))];
