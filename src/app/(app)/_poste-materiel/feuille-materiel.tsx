@@ -284,7 +284,7 @@ function Quantite({
           aria-label={`${uArticleDes} par ${uPoste}`}
           inputMode="decimal"
           value={texte}
-          placeholder={memeUnite ? undefined : "ex. 0.5"}
+          placeholder={memeUnite ? undefined : "Quantité"}
           onChange={(e) => setTexte(e.target.value)}
           className={cn(
             "rounded-champ text-center text-[44px] leading-none font-extrabold tabular-nums placeholder:text-[24px] placeholder:font-semibold placeholder:text-encre-3 focus-visible:outline-none",
