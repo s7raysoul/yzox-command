@@ -486,6 +486,14 @@ export const ECART_DATES_MAX_JOURS = 180;
 export const VARIATION_MAX = 0.15;
 /** Deux rabais qui diffèrent de plus de cela (en points) : la différence des deux matériels n'est pas sûre, rien n'est proposé. */
 export const ECART_RABAIS_MAX = 10;
+/**
+ * Deux rabais qui diffèrent de plus de cela (en points) : « À vérifier ». Sur les rabais lus (de 25 à 80 %), un point de rabais
+ * change à lui seul le prix net de 1.5 à 5 % : au-delà d'un point, la différence des deux prix ne mesure plus seulement la
+ * différence des deux matériels. En dessous, les rabais sont dits « très proches », jamais « les mêmes ».
+ */
+export const ECART_RABAIS_ALERTE = 1;
+/** Deux rabais sont « les mêmes » à l'arrondi près de l'impression (−52 % et −52.0 %). */
+export const MEME_RABAIS = 0.05;
 
 export function arrondi5(x: number): number {
   return Math.round(Number((x * 20).toPrecision(15))) / 20;
@@ -494,26 +502,72 @@ export function arrondi5(x: number): number {
 const jours = (de: string, a: string) => (Date.parse(a) - Date.parse(de)) / 86_400_000;
 
 /**
- * Les deux prix à comparer, un par matériel, au même niveau de rabais : parmi les lignes de chaque article (de moins d'un an),
- * la paire dont les rabais sont les plus proches, puis la plus récente. Sans lignes : les derniers prix, rabais inconnu.
+ * Les prix d'achat qui peuvent servir : de moins d'un an, avec une date. Une ligne payée sans date ne sert jamais (ni de
+ * « dernier prix », ni dans un calcul) : on ne sait pas de quand elle est.
+ */
+function prixRecents(x: ArticleAchat, aujourdhui: string): PrixLu[] {
+  const lignes = x.lignes && x.lignes.length > 0 ? x.lignes : [{ prix: x.dernier_prix, rabais_pct: null, le: x.dernier_le }];
+  return lignes.filter((l) => l.prix > 0 && l.le != null && jours(l.le, aujourdhui) <= AGE_MAX_JOURS);
+}
+
+/**
+ * Les deux prix à comparer, un par matériel, au rabais le plus proche : parmi les lignes de chaque article (datées, de moins
+ * d'un an), la paire dont les deux rabais sont connus et les plus proches, puis la plus récente. Un rabais qui n'est pas
+ * imprimé d'un côté n'est jamais « le même » : écart inconnu (null), une telle paire ne vient qu'en dernier. Le même article
+ * des deux côtés : la même ligne (la plus récente), écart nul. Sans lignes : les derniers prix, rabais inconnu.
  */
 export function prixComparables(a: ArticleAchat, n: ArticleAchat, aujourdhui: string): { a: PrixLu; n: PrixLu; ecartRabais: number | null } {
-  const recents = (x: ArticleAchat) =>
-    (x.lignes && x.lignes.length > 0 ? x.lignes : [{ prix: x.dernier_prix, rabais_pct: null, le: x.dernier_le }]).filter((l) => l.prix > 0 && (!l.le || jours(l.le, aujourdhui) <= AGE_MAX_JOURS));
-  // Une ligne sans rabais imprimé compte pour 0 % ; deux lignes sans rabais : écart inconnu (null).
-  const paires = recents(a).flatMap((la) =>
-    recents(n).map((ln) => ({
+  const ra = prixRecents(a, aujourdhui);
+  if (a.cle === n.cle && ra[0]) return { a: ra[0], n: ra[0], ecartRabais: ra[0].rabais_pct == null ? null : 0 };
+  const paires = ra.flatMap((la) =>
+    prixRecents(n, aujourdhui).map((ln) => ({
       a: la,
       n: ln,
-      ecartRabais: la.rabais_pct == null && ln.rabais_pct == null ? null : Math.abs((la.rabais_pct ?? 0) - (ln.rabais_pct ?? 0)),
+      ecartRabais: la.rabais_pct == null || ln.rabais_pct == null ? null : Math.abs(la.rabais_pct - ln.rabais_pct),
       // La plus ancienne des deux dates : une paire récente des deux côtés passe avant.
       date: [la.le ?? "", ln.le ?? ""].sort()[0],
     })),
   );
-  paires.sort((x, y) => (x.ecartRabais ?? 0) - (y.ecartRabais ?? 0) || y.date.localeCompare(x.date));
+  paires.sort((x, y) => Number(x.ecartRabais == null) - Number(y.ecartRabais == null) || (x.ecartRabais ?? 0) - (y.ecartRabais ?? 0) || y.date.localeCompare(x.date));
   const p = paires[0];
   return p ? { a: p.a, n: p.n, ecartRabais: p.ecartRabais } : { a: { prix: a.dernier_prix, rabais_pct: null, le: a.dernier_le }, n: { prix: n.dernier_prix, rabais_pct: null, le: n.dernier_le }, ecartRabais: null };
 }
+
+// ——— Les unités dites en mots (raisons et questions) ———
+
+const UNITES_DITES: Readonly<Record<Unite, { au: string; un: string; des: string }>> = {
+  m2: { au: "au m²", un: "m²", des: "m²" },
+  m: { au: "au mètre", un: "mètre", des: "mètres" },
+  m3: { au: "au m³", un: "m³", des: "m³" },
+  pce: { au: "à la pièce", un: "pièce", des: "pièces" },
+  kg: { au: "au kilo", un: "kilo", des: "kilos" },
+  t: { au: "à la tonne", un: "tonne", des: "tonnes" },
+  h: { au: "à l'heure", un: "heure", des: "heures" },
+  fft: { au: "au forfait", un: "forfait", des: "forfaits" },
+};
+
+/** Une unité en mots : « m² », « mètre » ou « mètres » (pluriel), « pièces » ; inconnue : telle qu'imprimée, en minuscules. */
+export function uniteDite(u: string | null | undefined, pluriel = false): string {
+  const c = uniteCanonique(u);
+  if (c) return pluriel ? UNITES_DITES[c].des : UNITES_DITES[c].un;
+  return (u ?? "").trim().toLowerCase() || "unité";
+}
+
+/** « au mètre », « à la pièce » ; inconnue : « par rl ». */
+export function uniteAu(u: string | null | undefined): string {
+  const c = uniteCanonique(u);
+  return c ? UNITES_DITES[c].au : `par ${uniteDite(u)}`;
+}
+
+/** Deux écritures de la même unité (« m² », « m2 », « M2 », « qm ») ; deux unités inconnues : la même écriture. */
+export function unitesEgales(a: string | null | undefined, b: string | null | undefined): boolean {
+  const ca = uniteCanonique(a);
+  const cb = uniteCanonique(b);
+  if (ca || cb) return ca === cb;
+  return normaliser(a ?? "") === normaliser(b ?? "") && normaliser(a ?? "") !== "";
+}
+
+const nb = (q: number) => String(Number(q.toFixed(6)));
 
 export type Confiance = "proche" | "à vérifier";
 
@@ -528,11 +582,13 @@ export type Proposition =
       voisin: Voisin;
       ancien: Materiel;
       nouveau: Materiel;
-      /** Les deux matériels par unité du poste (prix retenus × quantité), et les prix retenus (même niveau de rabais). */
+      /** Les deux matériels par unité du poste (prix retenus × quantité), et les prix retenus (au rabais le plus proche). */
       a: number;
       n: number;
       prixA: PrixLu;
       prixN: PrixLu;
+      /** Le poste et son voisin ont le même article à la même quantité : le prix posé du voisin, tel quel. */
+      memeMateriel: boolean;
       /** Le calcul ligne par ligne, tel que l'écran le montre (jamais au client). */
       lignes: { libelle: string; montant: number; detail: string }[];
       remarques: string[];
@@ -545,77 +601,132 @@ export type Proposition =
       voisin: Voisin | null;
     };
 
-type Verdict = { ok: true; a: number; n: number; prixA: PrixLu; prixN: PrixLu; remarques: string[] } | { ok: false; raison: string };
+type Verdict = { ok: true; a: number; n: number; prixA: PrixLu; prixN: PrixLu; remarques: Remarque[]; memeMateriel: boolean } | { ok: false; raison: string };
 
-/** Les garde-fous d'un calcul : refus net (rien n'est proposé) ou remarques (proposé, « à vérifier »). */
-export function garder(d: { voisin: Voisin; ancien: Materiel; nouveau: Materiel; aujourdhui: string }): Verdict {
+/**
+ * Une raison de « À vérifier », en mots du métier, et son poids : l'écran montre la plus lourde, les autres repliées. Les poids,
+ * du plus lourd au plus léger : une quantité d'une unité à l'autre, les rabais, le dernier prix plus haut que celui du calcul, deux
+ * produits différents, le matériel qui pèse trop, les dates, les prix qui varient, un seul achat, le poste composé, un voisin
+ * peu ressemblant.
+ */
+type Remarque = { poids: number; texte: string };
+
+const enOrdre = (r: readonly Remarque[]) => [...r].sort((x, y) => y.poids - x.poids).map((x) => x.texte);
+
+/** « 2 m² par m² », « 2.9 mètres par m² » : une quantité de matériel par unité du poste. */
+const parUniteDuPoste = (q: number, uniteArticle: string | null, unitePoste: string | null) => `${nb(q)} ${uniteDite(uniteArticle, q >= 2)} par ${uniteDite(unitePoste)}`;
+
+/**
+ * Les garde-fous d'un calcul : refus net (rien n'est proposé) ou remarques (proposé, « à vérifier »). unitePoste : l'unité du
+ * poste sans prix (celle du voisin est la même, voisins() et le choix du patron l'exigent).
+ */
+export function garder(d: { voisin: Voisin; ancien: Materiel; nouveau: Materiel; aujourdhui: string; unitePoste?: string | null }): Verdict {
   const { ancien, nouveau, aujourdhui } = d;
   const pv = Number(d.voisin.poste.unit_price);
+  const uv = d.voisin.poste.unit;
+  const up = d.unitePoste === undefined ? uv : d.unitePoste;
   const A = ancien.article;
   const N = nouveau.article;
-  if (A.cle === N.cle) return { ok: false, raison: "Le voisin et le poste ont le même article : rien ne change dans le matériel." };
+  const memeArticle = A.cle === N.cle;
+  // Le même article à la même quantité : le prix posé du voisin tel quel (les autres garde-fous s'appliquent).
+  const memeMateriel = memeArticle && Math.abs(ancien.facteur - nouveau.facteur) < 1e-9;
   if (A.sorte !== N.sorte) return { ok: false, raison: "Un prix payé et un prix proposé ne se comparent pas." };
-  if (normaliser(A.fournisseur) !== normaliser(N.fournisseur)) return { ok: false, raison: `Les deux matériels ne viennent pas du même fournisseur (${A.fournisseur}, ${N.fournisseur}) : leurs rabais ne se comparent pas.` };
-  if (A.monnaie !== "CHF" || N.monnaie !== "CHF") return { ok: false, raison: "Seuls les prix en francs suisses sont comparés." };
-  for (const x of [A, N]) {
+  if (normaliser(A.fournisseur) !== normaliser(N.fournisseur)) return { ok: false, raison: `Pas le même fournisseur (${A.fournisseur}, ${N.fournisseur}) : leurs prix ne se comparent pas.` };
+  if (A.monnaie !== "CHF" || N.monnaie !== "CHF") return { ok: false, raison: "Seuls les prix en francs suisses se comparent." };
+  for (const x of memeArticle ? [A] : [A, N]) {
     if (!x.dernier_le) return { ok: false, raison: `Le prix de « ${x.designation} » n'a pas de date.` };
     if (jours(x.dernier_le, aujourdhui) > AGE_MAX_JOURS) return { ok: false, raison: `Le prix de « ${x.designation} » a plus d'un an.` };
   }
   const c = prixComparables(A, N, aujourdhui);
+  const rabais = (p: PrixLu) => (p.rabais_pct == null ? "rabais non imprimé" : `${p.rabais_pct} %`);
   if (c.ecartRabais != null && c.ecartRabais > ECART_RABAIS_MAX) {
-    return { ok: false, raison: `Les deux matériels n'ont pas été payés au même rabais (${c.a.rabais_pct ?? 0} % et ${c.n.rabais_pct ?? 0} %) : leur différence de prix n'est pas sûre.` };
+    return { ok: false, raison: `Les deux matériels n'ont pas été payés au même rabais (${rabais(c.a)} et ${rabais(c.n)}) : leur différence de prix n'est pas sûre.` };
   }
   const a = c.a.prix * ancien.facteur;
   const n = c.n.prix * nouveau.facteur;
-  if (a >= pv * PART_MATERIEL_MAX) return { ok: false, raison: `Le matériel du voisin (${a.toFixed(2)}) fait ${Math.round((a / pv) * 100)} % de son prix posé (${pv.toFixed(2)}) : ce n'est sans doute pas son matériel, ou il en faut plus d'un par unité.` };
-  const gammeCommune = memeGamme(A, N);
+  if (a >= pv * PART_MATERIEL_MAX) return { ok: false, raison: `Le matériel de votre poste voisin (${a.toFixed(2)}) ferait ${Math.round((a / pv) * 100)} % de son prix posé (${pv.toFixed(2)}) : ce n'est sans doute pas son matériel, ou pas cette quantité.` };
+  const gammeCommune = memeArticle || memeGamme(A, N);
   const facteurMax = gammeCommune ? FACTEUR_MAX : FACTEUR_MAX_AUTRE_GAMME;
   if (n / a > facteurMax || a / n > facteurMax) {
+    // La vraie cause est la quantité quand les deux prix d'achat, seuls, se ressemblent : on le dit.
+    const brutA = c.a.prix;
+    const brutN = c.n.prix;
+    const quantites = Math.abs(ancien.facteur - nouveau.facteur) > 1e-9 && brutN / brutA <= facteurMax && brutA / brutN <= facteurMax;
     return {
       ok: false,
-      raison: gammeCommune
-        ? `Les deux matériels diffèrent de plus d'un facteur ${FACTEUR_MAX} : article ou unité probablement différents.`
-        : `Les deux matériels ne sont pas de la même gamme et leurs prix diffèrent de plus de moitié (${a.toFixed(2)} et ${n.toFixed(2)}) : ce ne sont sans doute pas les mêmes produits.`,
+      raison: quantites
+        ? `Votre poste voisin compte ${parUniteDuPoste(ancien.facteur, A.unite, uv)}, ce poste ${parUniteDuPoste(nouveau.facteur, N.unite, up)} : vérifiez la quantité de ce poste.`
+        : gammeCommune
+          ? `Les deux matériels coûtent plus de ${FACTEUR_MAX} fois l'un l'autre : pas le même article, ou pas la même unité.`
+          : `Ce ne sont sans doute pas les mêmes produits : par ${uniteDite(up)}, l'un coûte ${a.toFixed(2)}, l'autre ${n.toFixed(2)}.`,
     };
   }
   const prix = pv - a + n;
-  if (Math.abs(prix - pv) > ECART_AU_VOISIN_MAX * pv) return { ok: false, raison: `Le prix calculé (${prix.toFixed(2)}) s'écarte de plus de ${ECART_AU_VOISIN_MAX * 100} % du voisin (${pv.toFixed(2)}) : ce n'est plus le même ouvrage.` };
-  if (n >= prix * PART_MATERIEL_MAX) return { ok: false, raison: `Le nouveau matériel (${n.toFixed(2)}) ferait ${Math.round((n / prix) * 100)} % du prix calculé (${prix.toFixed(2)}) : il ne resterait presque rien pour la pose.` };
-  const remarques: string[] = [];
+  if (Math.abs(prix - pv) > ECART_AU_VOISIN_MAX * pv) return { ok: false, raison: `Le prix calculé (${prix.toFixed(2)}) s'écarte de plus de ${ECART_AU_VOISIN_MAX * 100} % du prix posé du voisin (${pv.toFixed(2)}) : ce n'est plus le même ouvrage.` };
+  if (n >= prix * PART_MATERIEL_MAX) return { ok: false, raison: `Le matériel ferait ${Math.round((n / prix) * 100)} % du prix calculé (${prix.toFixed(2)}) : il ne resterait presque rien pour la pose.` };
+  const r: Remarque[] = [];
   const le = (iso: string | null) => (iso ? (shortDate(iso, aujourdhui) ?? iso) : "?");
-  if (!gammeCommune) remarques.push(`Les deux matériels ne sont pas de la même gamme chez le fournisseur (« ${A.designation} », « ${N.designation} »).`);
-  if (a > pv * PART_MATERIEL_ALERTE) remarques.push(`Le matériel du voisin fait ${Math.round((a / pv) * 100)} % de son prix posé : est-ce bien celui que vous posez ?`);
-  if (n > prix * PART_MATERIEL_ALERTE) remarques.push(`Le nouveau matériel fait ${Math.round((n / prix) * 100)} % du prix proposé : la pose restante est mince.`);
-  if (c.a.le && c.n.le && Math.abs(jours(c.a.le, c.n.le)) > ECART_DATES_MAX_JOURS) remarques.push("Les deux prix d'achat ont plus de six mois d'écart.");
-  for (const [x, p] of [[A, c.a], [N, c.n]] as const) {
-    if (p.prix !== x.dernier_prix) remarques.push(`« ${x.designation} » : le prix du ${le(p.le)} compte (${prixEnClair(p.prix)}, au même niveau de rabais que l'autre matériel), pas le dernier (${prixEnClair(x.dernier_prix)}).`);
-    if (x.prix_max > x.prix_min * (1 + VARIATION_MAX)) remarques.push(`« ${x.designation} » a été payé de ${prixEnClair(x.prix_min)} à ${prixEnClair(x.prix_max)}.`);
-    else if (x.achats < 2) remarques.push(`« ${x.designation} » n'a été payé qu'une fois.`);
+  // Les rabais : « les mêmes » seulement à l'arrondi près ; un rabais non imprimé n'est jamais « le même ».
+  if (!memeArticle) {
+    if (c.ecartRabais == null) {
+      const inconnus = [c.a, c.n].filter((p) => p.rabais_pct == null).length;
+      r.push({ poids: 9, texte: inconnus === 2 ? "Les rabais des deux factures ne sont pas imprimés : on ne sait pas s'ils sont les mêmes." : "Le rabais d'une des deux factures n'est pas imprimé : on ne sait pas si les deux matériels ont été payés au même rabais." });
+    } else if (c.ecartRabais > ECART_RABAIS_ALERTE) {
+      r.push({ poids: 9, texte: `Les deux matériels n'ont pas été payés au même rabais (${rabais(c.a)} et ${rabais(c.n)}) : la différence de prix n'est pas sûre.` });
+    }
   }
-  if (c.ecartRabais == null) remarques.push("Rabais des deux factures inconnus.");
-  return { ok: true, a, n, prixA: c.a, prixN: c.n, remarques };
+  if (!gammeCommune) r.push({ poids: 7, texte: `Pas le même produit chez le fournisseur : « ${A.designation} » et « ${N.designation} ».` });
+  if (a > pv * PART_MATERIEL_ALERTE) r.push({ poids: 6, texte: `Le matériel fait ${Math.round((a / pv) * 100)} % du prix posé de votre poste voisin : est-ce bien le matériel de ce poste ?` });
+  if (n > prix * PART_MATERIEL_ALERTE) r.push({ poids: 6, texte: `Le matériel ferait ${Math.round((n / prix) * 100)} % du prix proposé : il reste peu pour la pose.` });
+  if (c.a.le && c.n.le && Math.abs(jours(c.a.le, c.n.le)) > ECART_DATES_MAX_JOURS) r.push({ poids: 5, texte: "Les deux prix d'achat ont été payés à plus de six mois d'écart." });
+  for (const [x, p] of (memeArticle ? [[A, c.a]] : [[A, c.a], [N, c.n]]) as [ArticleAchat, PrixLu][]) {
+    // Le calcul ne prend pas le dernier prix payé (rabais le plus proche) : on dit lequel, et le dernier.
+    if (Math.abs(p.prix - x.dernier_prix) > 1e-9) {
+      r.push({
+        poids: x.dernier_prix > p.prix ? 8 : 4,
+        texte: `« ${x.designation} » : calculé avec ${prixEnClair(p.prix)} (facture du ${le(p.le)}) ; le dernier prix payé est ${prixEnClair(x.dernier_prix)} (${le(x.dernier_le)}).`,
+      });
+    }
+    if (x.prix_max > x.prix_min * (1 + VARIATION_MAX)) r.push({ poids: 3, texte: `« ${x.designation} » a été payé de ${prixEnClair(x.prix_min)} à ${prixEnClair(x.prix_max)}.` });
+    else if (x.achats < 2) r.push({ poids: 2, texte: `« ${x.designation} » n'a été payé qu'une fois.` });
+  }
+  return { ok: true, a, n, prixA: c.a, prixN: c.n, remarques: r, memeMateriel };
 }
 
 /**
  * Le calcul d'une paire déjà connue : le poste voisin (choisi par le patron ou trouvé par voisins()), son matériel (le lien
  * confirmé, materielDuLien) et le matériel du poste (règles strictes ou choix du patron). Les mêmes garde-fous que
- * proposerPrix (garder) : rien n'est affaibli, un refus dit pourquoi.
+ * proposerPrix (garder) : rien n'est affaibli, un refus dit pourquoi. Une quantité qui passe d'une unité à l'autre (des mètres
+ * de latte par m² de lattage) n'est jamais « Proche » : elle vient d'une estimation, on ne la devine pas.
  */
 export function calculer(d: { poste: { designation: string; unit: string | null }; voisin: Voisin; ancien: Materiel; nouveau: Materiel; aujourdhui: string }): Proposition {
   const { poste, voisin: v, ancien, nouveau, aujourdhui } = d;
-  const verdict = garder({ voisin: v, ancien, nouveau, aujourdhui });
+  const verdict = garder({ voisin: v, ancien, nouveau, aujourdhui, unitePoste: poste.unit });
   if (!verdict.ok) return { propose: false, raison: verdict.raison, materiel: nouveau, voisin: v };
   const famille = famillesDe(poste.designation)[0] ?? nouveau.famille;
-  const remarques = [...verdict.remarques];
-  if (FAMILLES_MATIERE.has(famille) && famillesDe(poste.designation).filter((f) => FAMILLES_MATIERE.has(f)).length > 1) remarques.push("Poste composé : seul ce matériel change, le reste est repris du voisin.");
-  if (v.score < 0.85) remarques.push(`Le voisin ne ressemble au poste qu'à ${Math.round(v.score * 100)} % (mots).`);
+  const r: Remarque[] = [...verdict.remarques];
+  for (const [m, unitePoste, de] of [
+    [ancien, v.poste.unit, "votre poste voisin"],
+    [nouveau, poste.unit, "ce poste"],
+  ] as const) {
+    if (!unitesEgales(m.article.unite, unitePoste)) {
+      r.push({
+        poids: 10,
+        texte: `Le matériel de ${de} est payé ${uniteAu(m.article.unite)}, le poste se compte ${uniteAu(unitePoste)} : la quantité (${parUniteDuPoste(m.facteur, m.article.unite, unitePoste)}) est une estimation, vérifiez-la.`,
+      });
+    }
+  }
+  if (FAMILLES_MATIERE.has(famille) && famillesDe(poste.designation).filter((f) => FAMILLES_MATIERE.has(f)).length > 1) r.push({ poids: 1, texte: "Ce poste a plusieurs matériaux : seul celui-ci change, les autres sont repris du voisin." });
+  if (v.score < 0.85) r.push({ poids: 1, texte: "Votre poste voisin n'est pas tout à fait le même ouvrage : vérifiez qu'il se pose de la même façon." });
+  const remarques = enOrdre(r);
   const pv = Number(v.poste.unit_price);
   const fois = (m: Materiel) => (m.facteur !== 1 ? ` × ${Number(m.facteur.toFixed(4))}` : "");
-  const brut = pv - verdict.a + verdict.n;
+  const brut = verdict.memeMateriel ? pv : pv - verdict.a + verdict.n;
   return {
     propose: true,
     prix: arrondi5(brut),
     brut,
+    memeMateriel: verdict.memeMateriel,
     confiance: remarques.length === 0 ? "proche" : "à vérifier",
     voisin: v,
     ancien,

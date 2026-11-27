@@ -10,6 +10,9 @@ import {
   quantiteLue,
   rechercheDuPoste,
   sansMateriel,
+  uniteAu,
+  uniteDite,
+  unitesEgales,
   voisinChoisi,
   famillesDe,
   garder,
@@ -189,7 +192,7 @@ test("calcul : voisin − son matériel + le nouveau, dans la même gamme", () =
   assert.equal(r.prix, arrondi5(32 - 25.63 + 11.35));
   assert.equal(r.confiance, "à vérifier");
   assert.deepEqual(r.lignes.map((l) => l.montant), [32, -25.63, 11.35]);
-  assert.ok(r.remarques.some((x) => /80 % de son prix posé/.test(x)));
+  assert.ok(r.remarques.some((x) => /80 % du prix posé de votre poste voisin/.test(x)));
 });
 
 test("calcul : le voisin dont le matériel ambigu se tranche par la gamme du nouveau matériel", () => {
@@ -206,8 +209,8 @@ test("calcul : une cloison, deux plaques par m², prix au même niveau de rabais
   assert.ok(r.propose);
   assert.equal(r.prix, arrondi5(94.05 - 2 * 11.8 + 2 * 13.49));
   assert.equal(r.confiance, "à vérifier");
-  assert.ok(r.remarques.some((x) => /même gamme/.test(x)));
-  assert.ok(r.remarques.some((x) => /pas le dernier \(20.75\)/.test(x)));
+  assert.ok(r.remarques.some((x) => /Pas le même produit/.test(x)));
+  assert.ok(r.remarques.some((x) => /le dernier prix payé est 20.75/.test(x)));
 });
 
 test("garde-fous : rabais trop différents, gammes différentes et prix trop éloignés, fournisseurs, ancienneté", () => {
@@ -217,7 +220,7 @@ test("garde-fous : rabais trop différents, gammes différentes et prix trop él
 
   const epsBiblio = [poste("e160", "Isolation thermique de toiture plate en panneaux EPS (qualité de base type EPS 20) ép. 160 mm, 1 couche, pose libre", "m2", 37.55)];
   const eps = proposerPrix({ poste: { designation: "Isolation thermique de toiture plate en panneaux EPS (qualité de base type EPS 20) ép. 60 mm, 1 couche, pose libre", unit: "m2" }, bibliotheque: epsBiblio, articles: [EPS_FACADE, EPS_PERIM], aujourdhui: AUJ });
-  assert.ok(!eps.propose && /pas de la même gamme/.test(eps.raison));
+  assert.ok(!eps.propose && /pas les mêmes produits/.test(eps.raison));
   // Le matériel trouvé reste montré (il ne remplit pas la case).
   assert.equal(eps.materiel?.article.cle, "eps60");
 
@@ -316,9 +319,9 @@ test("calcul avec les liens : le matériel du voisin vient du lien (quantité 2)
   assert.equal(Number(r.brut.toFixed(2)), 97.42);
   assert.equal(r.confiance, "à vérifier");
   assert.equal(r.prixN.prix, 13.4875, "le prix payé au même niveau de rabais, pas le dernier");
-  assert.match(r.remarques[0], /pas de la même gamme/);
+  assert.match(r.remarques[0], /pas été payés au même rabais \(-26 % et -35 %\)/);
   // Les dates des remarques sont dites comme à l'écran, jamais en AAAA-MM-JJ.
-  assert.ok(r.remarques.some((x) => /le prix du 29 juil\. compte/.test(x)));
+  assert.ok(r.remarques.some((x) => /calculé avec 13.49 \(facture du 29 juil\.\) ; le dernier prix payé est 20.75/.test(x)));
   assert.ok(r.remarques.every((x) => !/\d{4}-\d{2}-\d{2}/.test(x)));
 
   const osb = calculer({
@@ -332,8 +335,78 @@ test("calcul avec les liens : le matériel du voisin vient du lien (quantité 2)
   // Laine 60 depuis le voisin 140 relié : 32.00 − 25.63 + 11.35 = 17.72, arrondi à 17.70, à vérifier (80 % du prix posé).
   const laine = calculer({ poste: { designation: LAINE(60), unit: "m2" }, voisin: { poste: poste("140", LAINE(140), "m2", 32), score: 1, change: "" }, ancien: materielDuLien(PBM140, 1), nouveau: materielDuLien(PBM60, 1), aujourdhui: AUJ });
   assert.ok(laine.propose && laine.prix === 17.7 && laine.confiance === "à vérifier");
-  // Le même article des deux côtés : rien.
-  assert.ok(!calculer({ poste: { designation: LAINE(60), unit: "m2" }, voisin: { poste: poste("140", LAINE(140), "m2", 32), score: 1, change: "" }, ancien: materielDuLien(PBM60, 1), nouveau: materielDuLien(PBM60, 1), aujourdhui: AUJ }).propose);
+});
+
+// ——— Corrections après relecture (A1 à A5, C9) ———
+
+const V140 = { poste: poste("140", LAINE(140), "m2", 32), score: 1, change: "" };
+const LATTE_M = article({ cle: "latte-m", designation: "Latte brute sèche à l'air sapin/épicéa", complement: "CH 27x60 mm", unite: "ML", dernier_prix: 0.935, lignes: [{ prix: 0.935, rabais_pct: -30, le: "2026-08-19" }] });
+const LATTE_M2 = article({ cle: "latte-m-2", designation: "Latte brute sèche à l'air sapin/épicéa", complement: "CH 24x48 mm", unite: "ML", dernier_prix: 0.85, lignes: [{ prix: 0.85, rabais_pct: -30, le: "2026-08-19" }] });
+const LATTAGE = (s: string) => `Lattage sapin ${s} mm pour tuiles, entraxe selon tuile, y compris fixations`;
+
+test("A1 : une quantité d'une unité à l'autre (des mètres de latte par m²) n'est jamais « Proche », et la raison le dit", () => {
+  // Les deux lattages au m², les deux lattes au mètre : les mêmes garde-fous, mais la quantité est une estimation.
+  const voisin = { poste: poste("l2448", LATTAGE("24x48"), "m2", 18), score: 1, change: "" };
+  const r = calculer({ poste: { designation: LATTAGE("27x60"), unit: "m2" }, voisin, ancien: materielDuLien(LATTE_M2, 2.9), nouveau: materielDuLien(LATTE_M, 2.9), aujourdhui: AUJ });
+  assert.ok(r.propose);
+  assert.equal(r.confiance, "à vérifier");
+  assert.match(r.remarques[0], /payé au mètre, le poste se compte au m² : la quantité \(2\.9 mètres par m²\) est une estimation/);
+  // m², m2, M2, qm : la même unité ; ML et m aussi ; rien n'est « différent » pour une simple écriture.
+  assert.ok(unitesEgales("m²", "M2") && unitesEgales("qm", "m2") && unitesEgales("ML", "m") && !unitesEgales("ML", "m2") && !unitesEgales("RL", "m2"));
+  const laine = calculer({ poste: { designation: LAINE(60), unit: "m²" }, voisin: V140, ancien: materielDuLien(PBM140, 1), nouveau: materielDuLien(PBM60, 1), aujourdhui: AUJ });
+  assert.ok(laine.propose && laine.remarques.every((x) => !/estimation/.test(x)));
+  // Les mots : « mètres » au pluriel, « pièces », « à la tonne ».
+  assert.equal(uniteDite("ML", true), "mètres");
+  assert.equal(uniteDite("PCE", true), "pièces");
+  assert.equal(uniteDite("pce"), "pièce");
+  assert.equal(uniteAu("t"), "à la tonne");
+  assert.equal(uniteAu("RL"), "par rl");
+});
+
+test("A2 : « même rabais » seulement si c'est vrai ; au-delà d'un point, à vérifier ; un rabais non imprimé n'est jamais le même", () => {
+  const avec = (x: ArticleAchat, rabais: number | null) => ({ ...x, lignes: [{ prix: x.dernier_prix, rabais_pct: rabais, le: x.dernier_le }] });
+  const calc = (r140: number | null, r60: number | null) =>
+    calculer({ poste: { designation: LAINE(60), unit: "m2" }, voisin: { ...V140, poste: poste("140", LAINE(140), "m2", 60) }, ancien: materielDuLien(avec({ ...PBM140, achats: 3 }, r140), 1), nouveau: materielDuLien(avec({ ...PBM60, achats: 3 }, r60), 1), aujourdhui: AUJ });
+  // Même rabais, rien d'autre à redire : « Proche ».
+  const meme = calc(-52, -52);
+  assert.ok(meme.propose && meme.confiance === "proche", JSON.stringify(meme));
+  // Un demi-point : encore proche, jamais dit « le même ».
+  const demi = calc(-52, -52.5);
+  assert.ok(demi.propose && demi.confiance === "proche");
+  // Deux points : à vérifier, avec la raison.
+  const deux = calc(-52, -50);
+  assert.ok(deux.propose && deux.confiance === "à vérifier" && /pas été payés au même rabais \(-52 % et -50 %\)/.test(deux.remarques[0]));
+  // Un rabais non imprimé d'un côté : à vérifier, jamais « le même ».
+  const inconnu = calc(-52, null);
+  assert.ok(inconnu.propose && inconnu.confiance === "à vérifier" && /n'est pas imprimé/.test(inconnu.remarques[0]));
+  assert.equal(prixComparables(avec(PBM140, -52), avec(PBM60, null), AUJ).ecartRabais, null);
+  // Une paire aux deux rabais connus passe avant une paire au rabais inconnu.
+  const deuxLignes = { ...PBM60, lignes: [{ prix: 12, rabais_pct: null, le: "2026-09-01" }, { prix: 11.35, rabais_pct: -52, le: "2026-08-19" }] };
+  assert.equal(prixComparables(avec(PBM140, -52), deuxLignes, AUJ).n.prix, 11.35);
+});
+
+test("A4 : le même article à la même quantité : le prix posé du voisin tel quel ; à une autre quantité : le calcul ordinaire", () => {
+  const voisin = { poste: poste("c125", CLOISON("12.5"), "m2", 94.05), score: 1, change: "" };
+  const r = calculer({ poste: { designation: CLOISON("15"), unit: "m2" }, voisin, ancien: materielDuLien(FERMA15_REEL, 2), nouveau: materielDuLien(FERMA15_REEL, 2), aujourdhui: AUJ });
+  assert.ok(r.propose && r.memeMateriel && r.prix === 94.05);
+  // Jamais mieux que ce que disent les autres garde-fous : payé à deux prix très différents, à vérifier.
+  assert.equal(r.confiance, "à vérifier");
+  const autreQuantite = calculer({ poste: { designation: CLOISON("15"), unit: "m2" }, voisin, ancien: materielDuLien(FERMA125_REEL, 2), nouveau: materielDuLien(FERMA125_REEL, 4), aujourdhui: AUJ });
+  assert.ok(autreQuantite.propose && !autreQuantite.memeMateriel);
+  assert.equal(Number(autreQuantite.brut.toFixed(3)), Number((94.05 + 2 * 11.803).toFixed(3)));
+});
+
+test("A5 : quand c'est la quantité qui cloche (2 plaques contre 1), le refus dit la quantité, pas « pas le même produit »", () => {
+  const voisin = { poste: poste("c125", CLOISON("12.5"), "m2", 94.05), score: 1, change: "" };
+  const memeRabais = { ...FERMA15_REEL, cle: "f15b", lignes: [{ prix: 13.4875, rabais_pct: -26, le: "2026-07-29" }], prix_min: 13.4875, prix_max: 13.4875, dernier_prix: 13.4875, dernier_le: "2026-07-29" };
+  const r = calculer({ poste: { designation: CLOISON("15"), unit: "m2" }, voisin, ancien: materielDuLien(FERMA125_REEL, 4), nouveau: materielDuLien(memeRabais, 1), aujourdhui: AUJ });
+  assert.ok(!r.propose);
+  assert.match(r.raison, /Votre poste voisin compte 4 m² par m², ce poste 1 m² par m² : vérifiez la quantité de ce poste/);
+});
+
+test("C9 : une ligne payée sans date ne sert ni de dernier prix ni dans un calcul", () => {
+  const sansDate = { ...PBM60, lignes: [{ prix: 9, rabais_pct: -52, le: null }, { prix: 11.35, rabais_pct: -52, le: "2026-08-19" }] };
+  assert.equal(prixComparables(PBM140, sansDate, AUJ).n.prix, 11.35);
 });
 
 test("voisin choisi par le patron : sa ressemblance compte (moins de 85 % : à vérifier)", () => {
