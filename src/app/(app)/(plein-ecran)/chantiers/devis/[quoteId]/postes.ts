@@ -93,6 +93,20 @@ export function posteVide(): Poste {
   };
 }
 
+/** Le changement d'un poste quand on tape son prix dans la case : le prix, et il ne vient plus de la bibliothèque. */
+export function prixTape(texte: string): Pick<Poste, "prix" | "depuisBibliotheque"> {
+  return { prix: texte, depuisBibliotheque: null };
+}
+
+/**
+ * « Prendre 97.40 » (l'aide devant un poste sans prix, lot « poste-materiel ») : exactement une frappe du prix dans la case
+ * (prixTape), rien d'autre. Ni la désignation, ni les notes, ni l'origine du prix : le devis, le PDF, l'Excel et la page du
+ * client ne peuvent pas distinguer un prix pris d'un prix tapé (postes.test.ts).
+ */
+export function prixPris(prix: string): Pick<Poste, "prix" | "depuisBibliotheque"> {
+  return prixTape(prix);
+}
+
 /** Quantité et prix lus ; NaN : illisible ; null : vide. */
 export function lu(p: Pick<Poste, "quantite" | "prix">) {
   return { quantite: parseSwissNumber(p.quantite), prix: parseSwissNumber(p.prix) };

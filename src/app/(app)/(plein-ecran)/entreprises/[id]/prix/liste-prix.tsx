@@ -1,6 +1,8 @@
 "use client";
 
-import { ChevronDown, Pencil, Trash2 } from "lucide-react";
+import { ChevronDown, Pencil, ReceiptSwissFranc, Trash2 } from "lucide-react";
+import type { LienVu } from "@/achats/poste-materiel";
+import { MaterielDuPrixPose } from "@/app/(app)/_poste-materiel/materiel-du-prix";
 import { useRouter } from "next/navigation";
 import { startTransition, useActionState, useId, useState, useTransition } from "react";
 import { formatAmount } from "@/estimates/numbers";
@@ -47,6 +49,20 @@ export function ChampsPrix({ prix }: { prix?: Prix }) {
   );
 }
 
+/** Sous la désignation : le code et les notes, puis le matériel relié, au reçu (« Matériel : Fermacell 12,5mm Art 71324 »). */
+function sousTitrePrix(texte: string | undefined, lien: LienVu | undefined): React.ReactNode {
+  if (!lien) return texte;
+  return (
+    <>
+      {texte && <span className="block">{texte}</span>}
+      <span className="inline-flex items-center gap-1.5">
+        <ReceiptSwissFranc aria-hidden className="size-4 shrink-0 stroke-2" />
+        {`Matériel : ${lien.article.designation ?? "un article"}${lien.etat === "a_confirmer" ? " (à reconfirmer)" : ""}`}
+      </span>
+    </>
+  );
+}
+
 /** Le prix d'une ligne : « 45.50 » et « CHF le m2 ». */
 function sousLePrix(unite: string | null) {
   return unite ? `CHF le ${unite}` : "CHF";
@@ -57,7 +73,7 @@ function sousLePrix(unite: string | null) {
  * appui ouvre le prix dans un panneau, pour le modifier ou le supprimer : savePriceItem et deletePriceItem, telles quelles
  * (une confirmation avant de supprimer, comme avant). Un seul panneau pour toute la liste.
  */
-export function ListePrix({ groupes, replie = false }: { groupes: GroupePrix[]; replie?: boolean }) {
+export function ListePrix({ groupes, replie = false, liens = {} }: { groupes: GroupePrix[]; replie?: boolean; liens?: Readonly<Record<string, LienVu>> }) {
   const [ouvert, setOuvert] = useState<Prix | null>(null);
   // Chapitres ouverts (liste repliée) : tous fermés à l'arrivée, chacun s'ouvre et se ferme d'un appui.
   const [ouverts, setOuverts] = useState<ReadonlySet<string>>(() => new Set());
@@ -110,8 +126,9 @@ export function ListePrix({ groupes, replie = false }: { groupes: GroupePrix[]; 
         }}
         titre={p.designation}
         titreSurDeuxLignes
-        // Le code n'est redit que s'il précise celui du chapitre (« 227.1 » sous « 227 Peinture extérieure »).
-        sousTitre={[p.cfc && p.cfc.trim() !== g.cle && `CFC ${p.cfc}`, p.notes].filter(Boolean).join(", ") || undefined}
+        // Le code n'est redit que s'il précise celui du chapitre (« 227.1 » sous « 227 Peinture extérieure »). Un prix relié à son
+        // matériel (lot « poste-materiel ») le dit sur une ligne au reçu.
+        sousTitre={sousTitrePrix([p.cfc && p.cfc.trim() !== g.cle && `CFC ${p.cfc}`, p.notes].filter(Boolean).join(", ") || undefined, liens[p.id])}
         chiffre={formatAmount(Number(p.unit_price))}
         sousChiffre={sousLePrix(p.unit)}
       />
@@ -169,6 +186,8 @@ export function ListePrix({ groupes, replie = false }: { groupes: GroupePrix[]; 
             className="space-y-4"
           >
             <ChampsPrix prix={ouvert} />
+            {/* Son matériel, pris dans les prix d'achat : gris et à part, jamais dans les champs du prix. */}
+            <MaterielDuPrixPose posteId={ouvert.id} designation={ouvert.designation} unite={ouvert.unit} lien={liens[ouvert.id] ?? null} onChange={() => router.refresh()} />
             {etat?.error && !enCours && <Avis ton="erreur">{etat.error}</Avis>}
             {erreurSuppression && !suppression && <Avis ton="erreur">{erreurSuppression}</Avis>}
             <Bouton type="submit" large icone={Pencil} enCours={enCours} disabled={suppression}>

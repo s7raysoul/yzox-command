@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { sansCommentaires } from "@/outils-de-test/sans-commentaires";
 import {
@@ -206,21 +206,98 @@ test("prix d'achat : aucun écran n'écrit, ne lit price_items, ni ne propose «
 
 // Aucun prix d'achat n'atteint ce que voit un client (pages de la vitrine, PDF, e-mails, exports Excel et Word) : hors du
 // module et de ses écrans, seuls la tâche de fond (qui lance la lecture) et le classement des lectures le nomment.
+const lister = (dir: string): string[] =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? lister(join(dir, e.name)) : /\.(tsx?|mts)$/.test(e.name) && !/\.test\.tsx?$/.test(e.name) ? [join(dir, e.name)] : [],
+  );
+
+/** Ce que lit un fichier (import, export … from, import()), résolu en fichiers de src ; les paquets sont laissés de côté. */
+function importsDe(fichier: string): string[] {
+  const texte = sansCommentaires(fichier, readFileSync(fichier, "utf8"));
+  const specs = [...texte.matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|^\s*import\s*)["']([^"']+)["']/gm)].map((m) => m[1]);
+  return specs.flatMap((s) => {
+    const base = s.startsWith("@/") ? join("src", s.slice(2)) : s.startsWith(".") ? join(dirname(fichier), s) : null;
+    if (!base) return [];
+    const trouve = [base, `${base}.ts`, `${base}.tsx`, `${base}.mts`, join(base, "index.ts"), join(base, "index.tsx")].find((c) => existsSync(c) && statSync(c).isFile());
+    return trouve ? [trouve] : [];
+  });
+}
+
+/** Tous les fichiers de src qu'un fichier charge, de proche en proche (lui compris) ; les imports des `arrets` ne sont pas suivis. */
+function charge(depart: string, arrets: ReadonlySet<string> = new Set()): Set<string> {
+  const vus = new Set<string>();
+  const pile = [depart];
+  while (pile.length) {
+    const f = pile.pop()!;
+    if (vus.has(f)) continue;
+    vus.add(f);
+    if (!arrets.has(f)) pile.push(...importsDe(f));
+  }
+  return vus;
+}
+
+/** L'aide devant un poste sans prix : ses écrans, ses lectures, son calcul. */
+const AIDE = (f: string) => f.startsWith("src/app/(app)/_poste-materiel/") || /^src\/achats\/(poste-materiel|poste-materiel-actions|aide-poste|poste-sans-prix)\.ts$/.test(f);
+
 test("prix d'achat : rien de ce que voit un client ne lit les prix d'achat", () => {
-  const lister = (dir: string): string[] =>
-    readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
-      e.isDirectory() ? lister(join(dir, e.name)) : /\.(tsx?|mts)$/.test(e.name) && !/\.test\.tsx?$/.test(e.name) ? [join(dir, e.name)] : [],
-    );
-  const permis = ["src/achats/", "src/app/(app)/(coque)/prix-achat/", "src/app/(app)/(plein-ecran)/prix-achat/", "src/app/api/achats/"];
+  // Le module des achats, ses écrans, et l'aide devant un poste sans prix (lot « poste-materiel », _poste-materiel).
+  const permis = ["src/achats/", "src/app/(app)/(coque)/prix-achat/", "src/app/(app)/(plein-ecran)/prix-achat/", "src/app/api/achats/", "src/app/(app)/_poste-materiel/"];
+  // Les seuls fichiers du reste de l'application qui y touchent (lot « poste-materiel ») : le panneau d'un poste du devis, les
+  // postes à chiffrer d'une offre, et le panneau d'un prix posé (la liste et sa page, qui lit les liens). Rien d'autre.
+  const panneaux = new Set([
+    "src/app/(app)/(plein-ecran)/chantiers/devis/[quoteId]/panneau-poste.tsx",
+    "src/app/(app)/_offre/postes-sans-prix.tsx",
+    "src/app/(app)/(plein-ecran)/entreprises/[id]/prix/liste-prix.tsx",
+    "src/app/(app)/(plein-ecran)/entreprises/[id]/prix/page.tsx",
+  ]);
   const exceptions = new Set(["src/jobs/run.ts", "src/lib/supabase/file-lectures.ts", "src/lib/database.types.ts"]);
   const fautes = lister("src")
-    .filter((f) => !permis.some((p) => f.startsWith(p)) && !exceptions.has(f))
-    .filter((f) => /@\/achats|prix_achat|SEAU_ACHATS|from\(["']achats["']\)/.test(sansCommentaires(f, readFileSync(f, "utf8"))));
+    .filter((f) => !permis.some((p) => f.startsWith(p)) && !exceptions.has(f) && !panneaux.has(f))
+    .filter((f) => /@\/achats|prix_achat|poste_materiel|_poste-materiel|SEAU_ACHATS|from\(["']achats["']\)/.test(sansCommentaires(f, readFileSync(f, "utf8"))));
   assert.deepEqual(fautes, [], "un fichier hors du module lit les prix d'achat");
+  // Les panneaux permis : rien de plus que l'aide (aucune lecture directe des tables des prix d'achat).
+  for (const f of panneaux) assert.doesNotMatch(sansCommentaires(f, readFileSync(f, "utf8")), /prix_achat|SEAU_ACHATS/, f);
   // Et en particulier, les pièces que voit le client : aucune ne vient du module.
   for (const f of ["src/quotes/pdf.tsx", "src/quotes/email.ts", "src/quotes/email-html.ts", "src/quotes/xlsx.ts", "src/app/devis/accepter/[token]/vitrine-kit.tsx"]) {
-    assert.doesNotMatch(readFileSync(f, "utf8"), /achats|prix_achat/, f);
+    assert.doesNotMatch(readFileSync(f, "utf8"), /achats|prix_achat|poste_materiel|poste-materiel/, f);
   }
+});
+
+test("prix d'achat : ni le PDF, ni l'Excel, ni les e-mails, ni la page du client, ni les exports, ni l'IA du devis ne chargent l'aide, même de loin", () => {
+  // De proche en proche (imports résolus) : aucun de ces fichiers ne charge le module des achats ni l'aide d'un poste.
+  const departs = [
+    "src/quotes/pdf.tsx",
+    "src/quotes/email.ts",
+    "src/quotes/email-html.ts",
+    "src/quotes/xlsx.ts",
+    "src/quotes/accept.ts",
+    "src/estimates/xlsx.ts",
+    "src/estimates/sheet.ts",
+    "src/offers/docx.ts",
+    "src/contacts/letters.tsx",
+    "src/dossiers/files.ts",
+    ...lister("src/app/devis"),
+    ...lister("src/app/apercu"),
+    ...lister("src/app/api/devis"),
+    ...lister("src/app/api/offres"),
+    ...lister("src/app/api/estimations"),
+    ...lister("src/app/api/courrier"),
+    ...lister("src/app/(app)/(plein-ecran)/entreprises/[id]").filter((f) => /vitrine/.test(f)),
+    "src/app/(app)/(coque)/entreprises/vitrine-actions.ts",
+    // « Modifier un devis avec l'IA » : la consigne part du texte du patron et du devis enregistré, rien de l'aide.
+    "src/app/(app)/_devis/consigne-actions.ts",
+    ...lister("src/quotes").filter((f) => /\/(consigne|texte-ia)/.test(f)),
+  ];
+  assert.ok(departs.length > 25, "les pièces du client sont bien listées");
+  // src/jobs/run.ts lance les tâches de fond, dont la lecture d'une facture (src/achats/tache.ts, exception du test d'avant) :
+  // ses imports ne sont pas suivis ici, mais il ne charge rien de l'aide (vérifié juste après).
+  const arrets = new Set(["src/jobs/run.ts"]);
+  const interdits = (f: string) => f.startsWith("src/achats/") || f.startsWith("src/app/(app)/_poste-materiel/");
+  const fautes = departs.flatMap((d) => [...charge(d, arrets)].filter(interdits).map((f) => `${d} → ${f}`));
+  assert.deepEqual(fautes, []);
+  assert.deepEqual([...charge("src/jobs/run.ts")].filter(AIDE), [], "les tâches de fond ne chargent rien de l'aide");
+  // Et le contraire : le panneau du poste charge bien l'aide (le test voit les imports).
+  assert.ok([...charge("src/app/(app)/(plein-ecran)/chantiers/devis/[quoteId]/panneau-poste.tsx")].some(AIDE));
 });
 
 test("« Taper le prix » pré-rempli de ce qui est imprimé ; jamais la ligne brute comme désignation ; rien de deviné", () => {

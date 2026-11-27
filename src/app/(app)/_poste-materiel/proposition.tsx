@@ -1,0 +1,455 @@
+"use client";
+
+import { Calculator, Check, CircleSlash, Eye, Search } from "lucide-react";
+import { useEffect, useState } from "react";
+import type { EtatProposition, PosteVoisinVu } from "@/achats/aide-poste";
+import type { ArticleVu, LienVu } from "@/achats/poste-materiel";
+import { annulerRetenir, proposerUnPrix, retenirLeMateriel, type ReponseProposition } from "@/achats/poste-materiel-actions";
+import type { Proposition as Calcul } from "@/achats/poste-sans-prix";
+import { prixEnClair } from "@/achats/prix-achat";
+import { formatAmount } from "@/estimates/numbers";
+import { shortDate } from "@/lib/format";
+import { NOM_APPLICATION } from "@/brand/nom";
+import { Bouton } from "@/kit/bouton";
+import { cn } from "@/kit/cn";
+import { useMessage } from "@/kit/message";
+import { Pastille } from "@/kit/pastille";
+import { FeuilleMateriel } from "./feuille-materiel";
+import { FeuilleVoisins } from "./feuille-voisins";
+import { fois, LIEN_GRIS, nomArticle, Recu } from "./pieces";
+
+// « Proposer un prix » (étape 3 de l'aide) : le poste voisin de la bibliothèque (le plus proche, ou celui que le patron
+// choisit), son matériel (le lien confirmé une fois ; demandé s'il n'y en a pas), le calcul posé comme une addition, la
+// confiance en mots, puis « Prendre » ou « Non ». Seul « Prendre » met un prix dans la case, par onPrendre (comme une frappe).
+// Lectures : proposerUnPrix à l'ouverture et à chaque changement de voisin (2 lectures légères, 1 sans voisin relié) ;
+// « Retenir » : une écriture (poste_materiel_lier), puis proposerUnPrix.
+
+type Nouveau = { article: ArticleVu; quantite: number; lu: string | null };
+
+const deux = (n: number) => n.toFixed(2);
+
+export function PropositionDePrix({
+  companyId,
+  entreprise,
+  poste,
+  nouveau,
+  articles,
+  aujourdhui,
+  onPrendre,
+  onNon,
+  onTaperPrix,
+}: {
+  companyId: string;
+  entreprise?: string;
+  poste: { designation: string; unite: string };
+  nouveau: Nouveau;
+  articles: readonly ArticleVu[];
+  aujourdhui: string;
+  onPrendre: (prix: string) => void;
+  onNon: () => void;
+  onTaperPrix: () => void;
+}) {
+  const montrer = useMessage();
+  const [voisinId, setVoisinId] = useState<string | null>(null);
+  const [tour, setTour] = useState(0);
+  const [reponse, setReponse] = useState<ReponseProposition | null>(null);
+  const [erreur, setErreur] = useState<string | null>(null);
+  const [feuille, setFeuille] = useState<null | "voisin" | "voisins">(null);
+  const [enCours, setEnCours] = useState(false);
+  const parUnite = `CHF ${uniteDite(poste.unite)}`;
+  const k = nouveau.article.k;
+  const cleNouveau = `${nouveau.article.cle}|${nouveau.quantite}`;
+
+  useEffect(() => {
+    let vivant = true;
+    void proposerUnPrix({ companyId, designation: poste.designation, unite: poste.unite, nouveau: { k, quantite: nouveau.quantite }, voisinId })
+      .catch(() => ({ error: "Pas de réseau : le calcul ne se fait pas. Vous pouvez taper votre prix." }))
+      .then((r) => {
+        if (!vivant) return;
+        if ("error" in r) {
+          setErreur(r.error);
+          setReponse(null);
+        } else {
+          setErreur(null);
+          setReponse(r);
+        }
+      });
+    return () => {
+      vivant = false;
+    };
+    // cleNouveau porte k et la quantité ; tour relance après « Retenir ».
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [companyId, poste.designation, poste.unite, cleNouveau, voisinId, tour]);
+
+  const etat = reponse?.etat ?? null;
+  const voisin = etat && etat.sorte !== "sans_voisin" ? (reponse!.liste.find((p) => p.id === etat.voisin) ?? null) : null;
+
+  async function retenir(a: ArticleVu, quantite: number) {
+    if (!voisin) return;
+    setEnCours(true);
+    const r = await retenirLeMateriel({ posteId: voisin.id, k: a.k, quantite }).catch(() => ({ error: "Pas de réseau : rien n'est retenu. Réessayez." }));
+    setEnCours(false);
+    if ("error" in r) return montrer(r.error);
+    setFeuille(null);
+    setTour((t) => t + 1);
+    const posteId = voisin.id;
+    montrer(r.message, {
+      annuler: async () => {
+        const a2 = await annulerRetenir({ posteId, lienId: r.lienId, avant: r.avant });
+        setTour((t) => t + 1);
+        return a2;
+      },
+    });
+  }
+
+  return (
+    <section aria-label="Prix tiré d'un poste voisin" aria-busy={!reponse && !erreur} className="rounded-tuile bg-carte-2 px-4 pt-3 pb-4">
+      <h3 className="flex items-center gap-2 text-second font-bold text-encre-2">
+        <Calculator aria-hidden className="size-4 stroke-2" />
+        Prix tiré d&apos;un poste voisin
+      </h3>
+
+      {erreur ? (
+        <div className="mt-2.5">
+          <p className="text-courant">{erreur}</p>
+          <SortiesSansCalcul onTaperPrix={onTaperPrix} onNon={onNon} />
+        </div>
+      ) : !etat ? (
+        <p className="mt-2.5 text-second text-encre-2" role="status">
+          Recherche du poste voisin dans votre bibliothèque…
+        </p>
+      ) : etat.sorte === "sans_voisin" ? (
+        <div className="mt-2.5">
+          <p className="text-courant">Aucun poste voisin dans votre bibliothèque (même ouvrage, même unité) : pas de calcul.</p>
+          <div className="mt-3 flex flex-col gap-1">
+            {reponse!.liste.length > 0 && (
+              <Bouton taille="compacte" large variante="secondaire" className="bg-carte! hover:bg-filet!" onClick={() => setFeuille("voisins")}>
+                Choisir un poste de ma bibliothèque
+              </Bouton>
+            )}
+            <Bouton taille="compacte" large onClick={onTaperPrix}>
+              Taper mon prix
+            </Bouton>
+          </div>
+        </div>
+      ) : (
+        <>
+          {voisin && etat.sorte !== "calcul" && <CarteVoisin voisin={voisin} entreprise={entreprise} parUnite={parUnite} onAutre={() => setFeuille("voisins")} />}
+          {etat.sorte === "a_relier" && <QuestionMateriel onChoisir={() => setFeuille("voisin")} onPlusTard={onNon} />}
+          {etat.sorte === "a_confirmer" && voisin && (
+            <AConfirmer lien={etat.lien} enCours={enCours} onGarder={() => retenirDuLien(etat.lien)} onChoisir={() => setFeuille("voisin")} onPlusTard={onNon} />
+          )}
+          {etat.sorte === "sans_prix" && <SansPrix lien={etat.lien} onChoisir={() => setFeuille("voisin")} onTaperPrix={onTaperPrix} />}
+          {etat.sorte === "calcul" && voisin && (
+            <LeCalcul
+              calcul={etat.proposition}
+              voisin={voisin}
+              entreprise={entreprise}
+              parUnite={parUnite}
+              lu={nouveau.lu}
+              aujourdhui={aujourdhui}
+              onAutre={() => setFeuille("voisins")}
+              onPrendre={onPrendre}
+              onNon={onNon}
+              onTaperPrix={onTaperPrix}
+            />
+          )}
+        </>
+      )}
+
+      {voisin && (
+        <FeuilleMateriel
+          ouvert={feuille === "voisin"}
+          onFermer={() => setFeuille(null)}
+          titre="Le matériel de votre poste"
+          intro={`Ce poste de votre bibliothèque utilise quel matériel ? ${NOM_APPLICATION} le retient pour la prochaine fois. Votre prix posé ne change pas.`}
+          poste={{ designation: voisin.designation, unite: voisin.unite }}
+          articles={articles}
+          aujourdhui={aujourdhui}
+          enCours={enCours}
+          onChoisir={(a, q) => void retenir(a, q)}
+        />
+      )}
+      {reponse && (
+        <FeuilleVoisins
+          ouvert={feuille === "voisins"}
+          onFermer={() => setFeuille(null)}
+          liste={reponse.liste}
+          pris={voisin?.id ?? null}
+          parUnite={parUnite}
+          onChoisir={(id) => {
+            setFeuille(null);
+            setReponse(null);
+            setVoisinId(id);
+          }}
+        />
+      )}
+    </section>
+  );
+
+  /** « Oui, toujours le même » : le lien d'avant la modification du poste, reconfirmé tel quel (même article, même quantité). */
+  function retenirDuLien(l: LienVu) {
+    void retenir({ k: l.k } as ArticleVu, l.quantite);
+  }
+}
+
+/** « le m² », « la pièce », « l'heure » : comme le libellé du prix du devis. */
+function uniteDite(u: string): string {
+  const clair = u.trim().replace(/^m2$/i, "m²").replace(/^m3$/i, "m³");
+  if (!clair) return "";
+  const dites: Record<string, string> = { pce: "la pièce", pièce: "la pièce", pc: "la pièce", h: "l'heure", heure: "l'heure", forfait: "le forfait", jour: "le jour", j: "le jour" };
+  return dites[clair.toLowerCase()] ?? `le ${clair}`;
+}
+
+function CarteVoisin({ voisin, entreprise, parUnite, onAutre }: { voisin: PosteVoisinVu; entreprise?: string; parUnite: string; onAutre: () => void }) {
+  return (
+    <div className="mt-2.5 rounded-[14px] bg-carte px-3.5 pt-2.5 pb-1.5">
+      <p className="text-second font-semibold text-encre-2">{entreprise ? `Votre poste voisin, ${entreprise}` : "Votre poste voisin"}</p>
+      <p className="mt-0.5 line-clamp-2 text-courant leading-snug font-semibold">{voisin.designation}</p>
+      <p className="mt-1 flex flex-wrap items-center justify-between gap-x-3 text-second text-encre-2">
+        <span>
+          Prix posé <b className="font-bold text-encre tabular-nums">{`${formatAmount(voisin.prix)} ${parUnite}`}</b>
+        </span>
+        <button type="button" onClick={onAutre} className={LIEN_GRIS}>
+          Autre poste voisin
+        </button>
+      </p>
+    </div>
+  );
+}
+
+function QuestionMateriel({ onChoisir, onPlusTard }: { onChoisir: () => void; onPlusTard: () => void }) {
+  return (
+    <div className="mt-3">
+      <p className="text-courant font-bold">Ce poste de votre bibliothèque utilise quel matériel ?</p>
+      <p className="mt-0.5 text-second text-encre-2">À dire une seule fois : {NOM_APPLICATION} le retient pour les prochains devis.</p>
+      <div className="mt-3 flex flex-col gap-1">
+        <Bouton taille="compacte" large icone={Search} onClick={onChoisir}>
+          Choisir son matériel
+        </Bouton>
+        <Bouton variante="discret" taille="compacte" large onClick={onPlusTard}>
+          Plus tard
+        </Bouton>
+      </div>
+    </div>
+  );
+}
+
+function AConfirmer({ lien, enCours, onGarder, onChoisir, onPlusTard }: { lien: LienVu; enCours: boolean; onGarder: () => void; onChoisir: () => void; onPlusTard: () => void }) {
+  return (
+    <div className="mt-3">
+      <p className="text-courant font-bold">Ce poste a changé depuis que vous avez dit son matériel.</p>
+      <p className="mt-0.5 text-second text-encre-2">
+        {`Il était « ${lien.designationConfirmee.slice(0, 120)} ». Utilise-t-il toujours ${fois(lien.quantite)}« ${lien.article.designation ?? "cet article"} » ?`}
+      </p>
+      <div className="mt-3 flex flex-col gap-1">
+        <Bouton taille="compacte" large icone={Check} enCours={enCours} onClick={onGarder}>
+          Oui, toujours le même
+        </Bouton>
+        <Bouton variante="secondaire" taille="compacte" large className="bg-carte! hover:bg-filet!" disabled={enCours} onClick={onChoisir}>
+          Choisir son matériel
+        </Bouton>
+        <Bouton variante="discret" taille="compacte" large disabled={enCours} onClick={onPlusTard}>
+          Plus tard
+        </Bouton>
+      </div>
+    </div>
+  );
+}
+
+function SansPrix({ lien, onChoisir, onTaperPrix }: { lien: LienVu; onChoisir: () => void; onTaperPrix: () => void }) {
+  return (
+    <div className="mt-3">
+      <p className="flex items-start gap-2 text-courant font-bold">
+        <CircleSlash aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2 text-encre-2" />
+        Pas de prix proposé
+      </p>
+      <p className="mt-1 text-courant">
+        {`Le matériel de votre poste voisin (« ${lien.article.designation ?? "son article"} ») n'a plus de prix payé : le document a été retiré, ou il n'y a que des offres.`}
+      </p>
+      <div className="mt-3.5 flex flex-col gap-1">
+        <Bouton taille="compacte" large onClick={onTaperPrix}>
+          Taper mon prix
+        </Bouton>
+        <Bouton variante="discret" taille="compacte" large onClick={onChoisir}>
+          Choisir un autre matériel pour ce voisin
+        </Bouton>
+      </div>
+    </div>
+  );
+}
+
+function SortiesSansCalcul({ onTaperPrix, onNon }: { onTaperPrix: () => void; onNon: () => void }) {
+  return (
+    <div className="mt-3 flex flex-col gap-1">
+      <Bouton taille="compacte" large onClick={onTaperPrix}>
+        Taper mon prix
+      </Bouton>
+      <Bouton variante="discret" taille="compacte" large onClick={onNon}>
+        Fermer
+      </Bouton>
+    </div>
+  );
+}
+
+/** Le calcul posé, ou le refus qui dit pourquoi. */
+function LeCalcul({
+  calcul,
+  voisin,
+  entreprise,
+  parUnite,
+  lu,
+  aujourdhui,
+  onAutre,
+  onPrendre,
+  onNon,
+  onTaperPrix,
+}: {
+  calcul: Calcul;
+  voisin: PosteVoisinVu;
+  entreprise?: string;
+  parUnite: string;
+  lu: string | null;
+  aujourdhui: string;
+  onAutre: () => void;
+  onPrendre: (prix: string) => void;
+  onNon: () => void;
+  onTaperPrix: () => void;
+}) {
+  if (!calcul.propose) {
+    return (
+      <>
+        <CarteVoisin voisin={voisin} entreprise={entreprise} parUnite={parUnite} onAutre={onAutre} />
+        <div className="mt-3">
+          <p className="flex items-start gap-2 text-courant font-bold">
+            <CircleSlash aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2 text-encre-2" />
+            Pas de prix proposé
+          </p>
+          <p className="mt-1 text-courant">{calcul.raison}</p>
+          <ul className="mt-2 space-y-1 text-second text-encre-2">
+            {voisin.lien && (
+              <li className="flex items-start gap-1.5">
+                <Recu className="mt-px" />
+                <span>{`Son matériel : ${fois(voisin.lien.quantite)}${voisin.lien.designation ?? "un article"}`}</span>
+              </li>
+            )}
+            {calcul.materiel && (
+              <li className="flex items-start gap-1.5">
+                <Recu className="mt-px" />
+                <span>{`Le matériel de ce poste : ${fois(calcul.materiel.facteur)}${nomArticle({ designation: calcul.materiel.article.designation, numero: null })}`}</span>
+              </li>
+            )}
+          </ul>
+          <div className="mt-3.5 flex flex-col gap-1">
+            <Bouton taille="compacte" large onClick={onTaperPrix}>
+              Taper mon prix
+            </Bouton>
+            <Bouton variante="discret" taille="compacte" large onClick={onAutre}>
+              Essayer un autre poste voisin
+            </Bouton>
+          </div>
+        </div>
+      </>
+    );
+  }
+  const prix = deux(calcul.prix);
+  const ligneAchat = (signe: "−" | "+", titre: string, quantite: number, designation: string | null, p: { prix: number; le: string | null }, montant: number, enPlus?: string | null) => (
+    <>
+      <dt className="col-start-1 row-span-2 pt-px text-bouton font-bold text-encre-2" aria-hidden>
+        {signe}
+      </dt>
+      <dd className="col-start-2 min-w-0">
+        <span className="sr-only">{signe === "−" ? "moins " : "plus "}</span>
+        <span className="font-semibold">{titre}</span>
+        <span className="mt-0.5 flex items-start gap-1.5 text-second text-encre-2">
+          <Recu className="mt-px" />
+          <span className="min-w-0 [overflow-wrap:anywhere]">
+            {`${fois(quantite)}${designation ?? "article"}, ${prixEnClair(p.prix)}${p.le ? ` payé le ${shortDate(p.le, aujourdhui)}` : ""}`}
+            {enPlus && quantite !== 1 ? ` (${enPlus})` : ""}
+          </span>
+        </span>
+      </dd>
+      <dd className="col-start-3 text-right font-semibold text-encre-2 tabular-nums">{deux(montant)}</dd>
+    </>
+  );
+  // L'arrondi aux 5 centimes se dit quand il change le montant au centime.
+  const arrondiChange = Math.abs(Math.round(calcul.brut * 100) / 100 - calcul.prix) > 0.001;
+  return (
+    <>
+      <dl className="mt-3 grid grid-cols-[1.25rem_minmax(0,1fr)_auto] gap-x-2 gap-y-2.5 text-courant">
+        <dt className="col-start-1" aria-hidden />
+        <dd className="col-start-2 min-w-0">
+          <span className="font-semibold">{entreprise ? `Votre poste voisin, ${entreprise}` : "Votre poste voisin"}</span>
+          <span className="mt-0.5 line-clamp-2 text-second text-encre-2">{voisin.designation}</span>
+          <button type="button" onClick={onAutre} className={cn(LIEN_GRIS, "text-second")}>
+            Autre poste voisin
+          </button>
+        </dd>
+        <dd className="col-start-3 text-right font-bold tabular-nums">
+          {deux(Number(calcul.voisin.poste.unit_price))}
+          <span className="mt-0.5 block text-second font-semibold text-encre-2">prix posé</span>
+        </dd>
+        {ligneAchat("−", "Son matériel", calcul.ancien.facteur, calcul.ancien.article.designation, calcul.prixA, calcul.a)}
+        {ligneAchat("+", "Le matériel de ce poste", calcul.nouveau.facteur, calcul.nouveau.article.designation, calcul.prixN, calcul.n, lu)}
+        <div aria-hidden className="col-span-3 h-0.5 rounded-full bg-encre" />
+        <dt className="col-start-1 text-bouton font-bold" aria-hidden>
+          =
+        </dt>
+        <dd className="col-start-2 min-w-0 font-bold">
+          Prix proposé
+          {arrondiChange && <span className="block text-second font-normal text-encre-2">{`${deux(calcul.brut)}, arrondi aux 5 centimes`}</span>}
+        </dd>
+        <dd className="col-start-3 text-right">
+          <span className="block text-[26px] leading-none font-extrabold tracking-[-0.01em] tabular-nums">{prix}</span>
+          <span className="mt-1 block text-second font-semibold text-encre-2">{parUnite}</span>
+        </dd>
+      </dl>
+      <Confiance calcul={calcul} />
+      <div className="mt-3.5 flex gap-2">
+        <Bouton taille="compacte" className="flex-1" onClick={() => onPrendre(prix)}>
+          {`Prendre ${prix}`}
+        </Bouton>
+        <Bouton variante="secondaire" taille="compacte" className="flex-1 bg-carte! hover:bg-filet!" onClick={onNon}>
+          Non
+        </Bouton>
+      </div>
+    </>
+  );
+}
+
+/** La confiance en mots : « Proche » (rien à redire) ou « À vérifier » et sa première raison ; les autres points repliés. */
+function Confiance({ calcul }: { calcul: Extract<Calcul, { propose: true }> }) {
+  const [tout, setTout] = useState(false);
+  const proche = calcul.confiance === "proche";
+  const [raison, ...autres] = proche ? ["Même fournisseur, même niveau de rabais, prix payés il y a moins d'un an."] : calcul.remarques;
+  return (
+    <div className={cn("mt-3.5 rounded-[14px] px-3.5 py-2.5", proche ? "bg-action-douce" : "bg-presse-fond")}>
+      <p className="text-second">
+        {proche ? (
+          <Pastille ton="action" icone={Check} className="bg-carte py-0.5">
+            Proche
+          </Pastille>
+        ) : (
+          <Pastille ton="presse" icone={Eye} className="bg-carte py-0.5">
+            À vérifier
+          </Pastille>
+        )}
+        <span className={cn("mt-1.5 block font-semibold", proche ? "text-action-texte" : "text-presse")}>{raison}</span>
+      </p>
+      {autres.length > 0 &&
+        (tout ? (
+          <ul className="mt-2 list-disc space-y-1 pl-5 text-second text-presse">
+            {autres.map((x) => (
+              <li key={x}>{x}</li>
+            ))}
+          </ul>
+        ) : (
+          <button type="button" aria-expanded={false} onClick={() => setTout(true)} className="-mb-2 inline-flex min-h-11 items-center text-second font-bold text-presse underline underline-offset-4">
+            {autres.length === 1 ? "Voir l'autre point" : `Voir les ${autres.length} autres points`}
+          </button>
+        ))}
+    </div>
+  );
+}
+
+export type { EtatProposition };

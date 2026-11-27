@@ -11,7 +11,8 @@ import { cn } from "@/kit/cn";
 import { useMessage } from "@/kit/message";
 import { Panneau } from "@/kit/panneau";
 import type { PrixPropose } from "@/quotes/propositions-prix";
-import { gesteBibliotheque, lu, parUnite, refusDuPrix, probleme, quantiteEnClair, totalLigne, uniteEnClair, UNITES, type Poste } from "./postes";
+import { gesteBibliotheque, lu, parUnite, prixPris, prixTape, refusDuPrix, probleme, quantiteEnClair, totalLigne, uniteEnClair, UNITES, type Poste } from "./postes";
+import { AideMateriel } from "@/app/(app)/_poste-materiel/aide";
 
 export { parUnite };
 import { auReseau } from "@/lib/au-reseau";
@@ -285,7 +286,7 @@ export function PanneauPoste({
               ref={prixRef}
               inputMode="decimal"
               value={poste.prix}
-              onChange={(e) => onChanger({ prix: e.target.value, depuisBibliotheque: null })}
+              onChange={(e) => onChanger(prixTape(e.target.value))}
               enterKeyHint="next"
               onKeyDown={(e) => {
                 // Entrée : le poste suivant (ou un nouveau), comme le bouton du bas.
@@ -304,6 +305,20 @@ export function PanneauPoste({
               </p>
             )}
           </div>
+        </div>
+        {/* L'aide devant un poste sans prix (lot « poste-materiel ») : juste sous la case, au-dessus du clavier des chiffres.
+            Elle ne remplit jamais la case ; seul « Prendre » y met un prix, comme une frappe (prixPris). */}
+        <div className="-mt-2 empty:hidden">
+          <AideMateriel
+            key={poste.cle}
+            companyId={companyId}
+            entreprise={entreprise}
+            designation={poste.designation}
+            unite={poste.unite}
+            prix={poste.prix}
+            onPrendre={(p) => onChanger(prixPris(p))}
+            onTaperPrix={() => setTimeout(() => prixRef.current?.focus(), 30)}
+          />
         </div>
         <p className="-mt-2 mx-1 text-second text-encre-2">
           {total !== null ? (

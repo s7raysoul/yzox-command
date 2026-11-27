@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { aEnregistrer, depuisServeur, gesteBibliotheque, photoInitiale, posteVide, probleme, quantiteEnClair, refusDuPrix, totaux } from "./postes";
+import { aEnregistrer, depuisServeur, gesteBibliotheque, photoInitiale, posteVide, prixPris, prixTape, probleme, quantiteEnClair, refusDuPrix, totaux } from "./postes";
 
 // Le devis 2026-001 de la base locale (lecture seule) : 2 postes, le premier sans prix, la plinthe à 17.10 × 8 m.
 const SERVEUR = [
@@ -75,4 +75,23 @@ test("prix par unité : au-delà de 10 000 000 CHF, la phrase du serveur sous le
   // Un poste enregistré devenu trop cher bloque l'enregistrement au lieu d'être refusé par le serveur ; ni la bibliothèque.
   assert.ok(aEnregistrer([trop], { nom: "", adresse: "", email: "", telephone: "" }, "Balcons").bloquant);
   assert.equal(gesteBibliotheque(trop, true), null);
+});
+
+test("« Prendre 97.40 » (l'aide devant un poste sans prix) : exactement une frappe ; ce qui part au serveur, donc le PDF, l'Excel et la page du client, est le même", () => {
+  // Le PDF, l'Excel, l'e-mail et la page du client lisent les postes enregistrés par saveQuote (aEnregistrer) : si ce qui part
+  // est identique, ce qu'ils montrent l'est aussi. Ni l'origine du prix, ni un prix d'achat, ni un mot de l'aide.
+  assert.deepEqual(Object.keys(prixPris("97.40")).sort(), ["depuisBibliotheque", "prix"]);
+  assert.deepEqual(prixPris("97.40"), prixTape("97.40"));
+  const avant = depuisServeur(SERVEUR);
+  const tape = avant.map((p, i) => (i === 0 ? { ...p, ...prixTape("97.40") } : p));
+  const pris = avant.map((p, i) => (i === 0 ? { ...p, ...prixPris("97.40") } : p));
+  const a = aEnregistrer(tape, CLIENT, "Balcons");
+  const b = aEnregistrer(pris, CLIENT, "Balcons");
+  assert.deepEqual(b.positions, a.positions);
+  assert.equal(b.photo, a.photo);
+  assert.deepEqual(totaux(pris), totaux(tape));
+  // La désignation et les notes restent celles du poste.
+  assert.equal(pris[0].designation, avant[0].designation);
+  assert.equal(pris[0].note, avant[0].note);
+  assert.equal(b.positions[0].unit_price, "97.40");
 });
