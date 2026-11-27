@@ -1,6 +1,6 @@
 "use client";
 
-import { CircleAlert, Minus, Plus, SearchX } from "lucide-react";
+import { Check, CircleAlert, Minus, Plus, SearchX } from "lucide-react";
 import { useState } from "react";
 import { quantiteValable } from "@/achats/aide-poste";
 import { articlesPourLePoste, famillesDe, quantiteLue, rechercheDuPoste, unitesEgales } from "@/achats/poste-sans-prix";
@@ -240,7 +240,7 @@ function Quantite({
   return (
     <div className="flex flex-col gap-4">
       {onRetour && <p className="mx-1 text-titre-carte font-bold">Combien en faut-il ?</p>}
-      <p className="mx-1 text-courant">{`Combien de ${uArticleDes} de ce matériel pour 1 ${uPoste} de « ${coupe(poste.designation, 70)} » ?`}</p>
+      <p className="mx-1 text-courant">{`Combien de ${uArticleDes} de ce matériel pour 1 ${uPoste} de « ${coupe(poste.designation, 70)} » ?`}</p>
       <p className="flex items-start gap-1.5 rounded-[14px] bg-carte-2 px-3.5 py-2.5 text-second text-encre-2">
         <Recu className="mt-px" />
         <span className="min-w-0 [overflow-wrap:anywhere]">
@@ -281,9 +281,13 @@ function Quantite({
         )}
       </div>
       {/* Les suggestions, d'un appui : jamais posées d'office au-delà de la plus sûre. */}
-      {proposees
-        .filter((s) => s.nombre !== n)
-        .map((s) => (
+      {proposees.map((s) =>
+        s.nombre === n ? (
+          <p key={s.texte} className="mx-auto inline-flex items-center gap-1.5 text-courant font-semibold text-action-texte">
+            <Check aria-hidden className="size-4 stroke-[2.6]" />
+            {`${s.texte} : ${nombre(s.nombre)}`}
+          </p>
+        ) : (
           <button
             key={s.texte}
             type="button"
@@ -292,7 +296,8 @@ function Quantite({
           >
             {`${s.texte} : ${nombre(s.nombre)}`}
           </button>
-        ))}
+        ),
+      )}
       {cout && <p className="text-center text-second text-encre-2">{cout}</p>}
       {texte.trim() !== "" && n === null && <p className="text-center text-second font-semibold text-erreur">Un nombre de plus de 0 à 1000, par exemple 2 ou 0.5.</p>}
       {memeUnite && plaques && <p className="text-center text-second text-encre-2">Une cloison avec une plaque de chaque côté en compte 2.</p>}

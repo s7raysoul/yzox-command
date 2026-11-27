@@ -163,7 +163,7 @@ export function PropositionDePrix({
         Prix tiré d&apos;un poste voisin
       </h3>
 
-      <div ref={resultatRef} className="scroll-mb-4">
+      <div>
         {erreurGeste && feuille === null && <ErreurGeste texte={erreurGeste} />}
         {erreur ? (
           <div className="mt-2.5">
@@ -207,6 +207,8 @@ export function PropositionDePrix({
           </>
         )}
       </div>
+      {/* Le bas du résultat (« Prendre », « Taper mon prix ») : c'est lui qu'on amène à la vue, au-dessus de la barre du bas. */}
+      <div ref={resultatRef} aria-hidden className="h-px scroll-mb-3" />
 
       {voisin && (
         <FeuilleMateriel
