@@ -227,6 +227,13 @@ test("quantité reprise du voisin quand les deux désignations sont muettes : to
   assert.equal(muet.quantite, 2);
   assert.equal(muet.proposition.confiance, "à vérifier");
   assert.ok(muet.proposition.remarques.some((r) => /Quantité reprise de votre poste voisin/.test(r)));
+  // Le poste ne dit rien, le voisin dit « une plaque par face » (2) : la quantité du voisin, à vérifier, jamais « Proche ».
+  const court = calcul("Cloison Fermacell 15 mm", P15, 1, VOISIN_125("Cloison fibres-gypse 12.5 mm, une plaque par face", 2));
+  assert.ok(court.sorte === "calcul" && court.proposition.propose);
+  assert.equal(court.origine, "voisin");
+  assert.equal(court.quantite, 2);
+  assert.equal(court.proposition.confiance, "à vérifier");
+  assert.ok(court.proposition.remarques.some((r) => /Quantité reprise de votre poste voisin/.test(r)));
   const dits = calcul("Cloison fibres-gypse 15 mm, une plaque par face", P15, 2, VOISIN_125("Cloison fibres-gypse 12.5 mm, une plaque par face", 2));
   assert.ok(dits.sorte === "calcul" && dits.proposition.propose);
   assert.equal(dits.origine, "voisin");

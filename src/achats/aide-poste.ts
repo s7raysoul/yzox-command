@@ -109,8 +109,9 @@ export function articleDuVoisin(choisi: { poste: PosteAvecLien } | null): CleArt
  * La quantité de matériel du poste, par unité du poste :
  *   1. celle que le patron a dite ;
  *   2. celle du voisin, seulement si son article se compte dans la même unité que celui du poste (même sorte de matériel) ET
- *      si les deux désignations disent la même chose de leur quantité (la même, ou rien toutes les deux : quantiteDite) ;
- *      reprise alors que la désignation du poste ne dit rien : « reprise du voisin », à vérifier ;
+ *      si la désignation du poste ne la contredit pas : elle dit la même quantité que celle du voisin, ou elle n'en dit rien
+ *      (quantiteDite). Une désignation courte (« Cloison Fermacell 15 mm ») reprend donc la quantité de son voisin, que
+ *      celui-ci la dise ou non ; reprise alors que la désignation du poste ne dit rien : « reprise du voisin », à vérifier ;
  *   3. sinon ce que dit la désignation du poste (règles) : « 2 plaques par face » d'une cloison vaut 4, même si le voisin
  *      (« 1 plaque par face ») en compte 2 ;
  *   4. sinon 1 quand l'article se compte dans l'unité du poste ; sinon rien : on la demande, on ne la devine pas.
@@ -126,7 +127,7 @@ export function quantiteDuPoste(d: {
   const { demandee, uniteArticle, unitePoste, voisin } = d;
   const ditePoste = d.ditePoste ?? null;
   if (demandee.origine === "vous" && demandee.nombre != null) return { nombre: demandee.nombre, origine: "vous" };
-  if (voisin && unitesEgales(voisin.uniteArticle, uniteArticle) && ditePoste === (voisin.dite ?? null)) return { nombre: voisin.quantite, origine: "voisin" };
+  if (voisin && unitesEgales(voisin.uniteArticle, uniteArticle) && (ditePoste === null || ditePoste === (voisin.dite ?? null))) return { nombre: voisin.quantite, origine: "voisin" };
   if (demandee.nombre == null && ditePoste != null && unitesEgales(uniteArticle, unitePoste)) return { nombre: ditePoste, origine: "designation" };
   if (demandee.nombre != null && unitesEgales(uniteArticle, unitePoste)) return { nombre: demandee.nombre, origine: demandee.nombre !== 1 ? "designation" : "defaut" };
   if (demandee.nombre != null) return { nombre: demandee.nombre, origine: "designation" };
