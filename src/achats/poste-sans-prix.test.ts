@@ -2,6 +2,15 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   arrondi5,
+  articlesPourLePoste,
+  bornesDuPrix,
+  calculer,
+  chercherArticles,
+  materielDuLien,
+  quantiteLue,
+  rechercheDuPoste,
+  sansMateriel,
+  voisinChoisi,
   famillesDe,
   garder,
   lireCotes,
@@ -235,4 +244,104 @@ test("arrondi aux 5 centimes", () => {
   assert.equal(arrondi5(17.72), 17.7);
   assert.equal(arrondi5(97.425), 97.45);
   assert.equal(arrondi5(42.6), 42.6);
+});
+
+// ——— Écrans (lot « poste-materiel ») ———
+
+// Les prix exacts lus sur les factures locales (27.11.2026), pour retrouver les nombres de l'écran.
+const FERMA125_REEL = { ...FERMA125, dernier_prix: 11.803, prix_min: 11.803, prix_max: 11.803, lignes: [{ prix: 11.803, rabais_pct: -26, le: "2026-08-19" }] };
+const FERMA15_REEL = {
+  ...FERMA15,
+  prix_min: 13.4875,
+  lignes: [
+    { prix: 20.75, rabais_pct: null, le: "2026-10-14" },
+    { prix: 13.4875, rabais_pct: -35, le: "2026-07-29" },
+  ],
+};
+
+test("sans matériel : régie, heures, dépose, désignation vide ; un ouvrage qui nomme un matériel n'en est pas", () => {
+  assert.equal(sansMateriel("Travaux en régie, ouvrier qualifié", "h"), true);
+  assert.equal(sansMateriel("Chef d'équipe", "h"), true);
+  assert.equal(sansMateriel("Dépose de l'ancien carrelage", "m2"), true);
+  assert.equal(sansMateriel("Heures de régie charpentier", "pce"), true);
+  assert.equal(sansMateriel("  ", "m2"), true);
+  assert.equal(sansMateriel(LAINE(60), "m2"), false);
+  // Un ouvrage sans famille reconnue n'est pas « sans matériel » : l'écran propose de le chercher.
+  assert.equal(sansMateriel("Fenêtre de toit 78x118 cm, y compris raccord", "pce"), false);
+});
+
+test("quantité lue : « 1 plaque par face » d'une cloison fait 2, « 2 x 2 plaques » 4, les couches ; rien d'écrit : rien", () => {
+  assert.deepEqual(quantiteLue(CLOISON("15")), { texte: "1 plaque par face", nombre: 2 });
+  assert.deepEqual(quantiteLue("Cloison légère type 125 mm, 2 x 2 plaques standard 12.5 mm par face, laine minérale 75 mm"), { texte: "2 x 2 plaques par face", nombre: 4 });
+  assert.deepEqual(quantiteLue("Isolation laine minérale 2 couches 2x120 mm (240 mm)"), { texte: "2 couches", nombre: 2 });
+  assert.equal(quantiteLue(LAINE(140)), null);
+  assert.equal(quantiteLue("Panneaux OSB/3 épaisseur 15 mm"), null);
+});
+
+test("recherche du matériel : préremplie par la famille et la cote ; la famille compte comme un mot ; un nombre entier", () => {
+  assert.equal(rechercheDuPoste("Isolation en laine minérale 200 mm posée en nappe sur plafond suspendu"), "laine 200");
+  assert.equal(rechercheDuPoste(CLOISON("12.5")), "fibres-gypse 12.5");
+  assert.equal(rechercheDuPoste("Panneaux 3 plis épicéa 27 mm, posés vissés"), "3 plis 27");
+  assert.equal(rechercheDuPoste("Travaux en régie"), "");
+  const tous = [PBM60, PBM140, PBM200, UNIROLL200, OSB15, OSB25, FERMA125, FERMA15, LATTE, TUILE];
+  // « laine minérale 200 mm » : la famille trouve PBM 030 ép. 200 mm et Uniroll 200 mm, qui ne disent pas « laine ».
+  assert.deepEqual(chercherArticles("laine 200", tous).map((a) => a.cle), ["pbm200", "uni200"]);
+  assert.deepEqual(chercherArticles("laine minérale 200", tous).map((a) => a.cle), ["pbm200", "uni200"]);
+  // « 15 » trouve « 15MM », jamais « 1500X1000MM » ; « 12,5 » et « 12.5 » se valent.
+  assert.deepEqual(chercherArticles("fermacell 15", tous).map((a) => a.cle), ["f15"]);
+  assert.deepEqual(chercherArticles("fermacell 12,5", tous).map((a) => a.cle), ["f125"]);
+  assert.deepEqual(chercherArticles("egger 25", tous).map((a) => a.cle), ["osb25"]);
+  assert.deepEqual(chercherArticles("", tous), []);
+  // Les articles retenus par les règles strictes d'abord (mêmes cotes), puis le reste ; sans texte : eux seuls.
+  const r = articlesPourLePoste({ designation: LAINE(60), unit: "m2" }, tous, "laine");
+  assert.equal(r.articles[0].cle, "pbm60");
+  assert.deepEqual([...r.pourLePoste], ["pbm60"]);
+  assert.deepEqual(articlesPourLePoste({ designation: LAINE(60), unit: "m2" }, tous, "").articles.map((a) => a.cle), ["pbm60"]);
+  // Jamais un prix proposé.
+  assert.deepEqual(articlesPourLePoste({ designation: LAINE(60), unit: "m2" }, [{ ...PBM60, sorte: "propose" }], "laine").articles, []);
+});
+
+test("bornes : payé à des prix qui varient de plus de 15 %, les deux bornes ; sinon un seul prix", () => {
+  assert.deepEqual(bornesDuPrix(FERMA15_REEL), [13.4875, 20.75]);
+  assert.equal(bornesDuPrix(PBM60), null);
+  assert.equal(bornesDuPrix({ prix_min: 10, prix_max: 11.5 }), null);
+});
+
+test("calcul avec les liens : le matériel du voisin vient du lien (quantité 2), 97.40 à vérifier ; refus des rabais trop différents", () => {
+  const voisin = { poste: poste("c125", CLOISON("12.5"), "m2", 94.05), score: 1, change: "" };
+  const r = calculer({ poste: { designation: CLOISON("15"), unit: "m2" }, voisin, ancien: materielDuLien(FERMA125_REEL, 2), nouveau: materielDuLien(FERMA15_REEL, 2), aujourdhui: "2026-11-27" });
+  assert.ok(r.propose);
+  // 94.05 − 2 × 11.803 + 2 × 13.4875 = 97.419, arrondi à 97.40 (l'écran dit « 97.42, arrondi aux 5 centimes »).
+  assert.equal(r.prix, 97.4);
+  assert.equal(Number(r.brut.toFixed(2)), 97.42);
+  assert.equal(r.confiance, "à vérifier");
+  assert.equal(r.prixN.prix, 13.4875, "le prix payé au même niveau de rabais, pas le dernier");
+  assert.match(r.remarques[0], /pas de la même gamme/);
+  // Les dates des remarques sont dites comme à l'écran, jamais en AAAA-MM-JJ.
+  assert.ok(r.remarques.some((x) => /le prix du 29 juil\. compte/.test(x)));
+  assert.ok(r.remarques.every((x) => !/\d{4}-\d{2}-\d{2}/.test(x)));
+
+  const osb = calculer({
+    poste: { designation: "Panneaux OSB/3 épaisseur 25 mm, posés cloués/vissés sur ossature", unit: "m2" },
+    voisin: { poste: poste("o15", "Panneaux OSB/3 épaisseur 15 mm, posés cloués/vissés sur ossature", "m2", 32.2), score: 1, change: "" },
+    ancien: materielDuLien(OSB15, 1),
+    nouveau: materielDuLien(OSB25, 1),
+    aujourdhui: AUJ,
+  });
+  assert.ok(!osb.propose && /-65 % et -78 %/.test(osb.raison));
+  // Laine 60 depuis le voisin 140 relié : 32.00 − 25.63 + 11.35 = 17.72, arrondi à 17.70, à vérifier (80 % du prix posé).
+  const laine = calculer({ poste: { designation: LAINE(60), unit: "m2" }, voisin: { poste: poste("140", LAINE(140), "m2", 32), score: 1, change: "" }, ancien: materielDuLien(PBM140, 1), nouveau: materielDuLien(PBM60, 1), aujourdhui: AUJ });
+  assert.ok(laine.propose && laine.prix === 17.7 && laine.confiance === "à vérifier");
+  // Le même article des deux côtés : rien.
+  assert.ok(!calculer({ poste: { designation: LAINE(60), unit: "m2" }, voisin: { poste: poste("140", LAINE(140), "m2", 32), score: 1, change: "" }, ancien: materielDuLien(PBM60, 1), nouveau: materielDuLien(PBM60, 1), aujourdhui: AUJ }).propose);
+});
+
+test("voisin choisi par le patron : sa ressemblance compte (moins de 85 % : à vérifier)", () => {
+  const v = voisinChoisi({ designation: LAINE(60) }, poste("osb", "Panneaux OSB/3 épaisseur 15 mm, posés", "m2", 32.2));
+  assert.ok(v.score < 0.85);
+  assert.match(v.change, /épaisseur 15 → 60 mm/);
+  const m = materielDuLien(PBM60, 1.5);
+  assert.equal(m.facteur, 1.5);
+  assert.equal(Number(m.prix_par_unite.toFixed(3)), 17.025);
+  assert.equal(m.famille, "laine");
 });

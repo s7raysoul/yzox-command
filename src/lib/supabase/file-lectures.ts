@@ -211,6 +211,10 @@ export const FONCTIONS_QUI_LISENT: ReadonlySet<string> = new Set([
   "outcome_top",
   "pastille",
   "place_nearby",
+  // Le matériel des postes (20261129100000) : STABLE, légères, hors de la file commune.
+  "poste_materiel_de_article",
+  "poste_materiel_de_entreprise",
+  "poste_materiel_prix_payes",
   // Prix d'achat fournisseurs (20261128100000) : STABLE, légère, hors de la file commune.
   "prix_achat_articles",
   "project_overview",

@@ -458,6 +458,7 @@ test("toute fonction appelée par l'application est classée : celles qui lisent
   const GESTES = [
     "accept_quote_signed", "analyse_rendre", "analyse_reserver", "bibliotheque_remplacer", "bordereau_confirmer", "bordereau_telecharge", "chiffrage_reserver", "devis_annuler_laisser", "devis_laisser", "index_price_items",
     "lettre_exportee", "lettre_exportee_remettre", "lettre_imprimee", "lettre_ouverte_messagerie", "notes_verifier", "notes_verifier_tranche", "offre_deposer", "offre_retirer_depot",
+    "poste_materiel_delier", "poste_materiel_lier",
     "prix_achat_enregistrer", "prix_achat_garder", "prix_achat_ligne_de_cote", "prix_achat_retirer",
     "record_quote_signal", "regler_collecte_du_matin", "relance_ecarter", "relance_postale_imprimee", "relance_postale_modifier", "relance_postale_postee",
     "relance_postale_preparer", "relance_postale_retirer", "reserver_envoi_devis", "rouvrir_question", "serie_choisir", "tri_annuler_geste", "tri_annuler_gestes",
