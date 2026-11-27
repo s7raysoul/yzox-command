@@ -12,7 +12,7 @@ import { useMessage } from "@/kit/message";
 import { Panneau } from "@/kit/panneau";
 import type { PrixPropose } from "@/quotes/propositions-prix";
 import { gesteBibliotheque, lu, parUnite, prixPris, prixTape, refusDuPrix, probleme, quantiteEnClair, totalLigne, uniteEnClair, UNITES, type Poste } from "./postes";
-import { AideMateriel } from "@/app/(app)/_poste-materiel/aide";
+import { ACCUEIL_POSTE, AideMateriel } from "@/app/(app)/_poste-materiel/aide";
 
 export { parUnite };
 import { auReseau } from "@/lib/au-reseau";
@@ -166,6 +166,8 @@ export function PanneauPoste({
         onFermer();
       }}
       titre={`Poste ${rang}`}
+      // Les messages de l'aide devant un poste sans prix (« Annuler » d'un matériel retenu) se posent ici, pas derrière.
+      accueille={ACCUEIL_POSTE}
       pied={
         <div className="flex flex-col gap-2">
           {souci && (

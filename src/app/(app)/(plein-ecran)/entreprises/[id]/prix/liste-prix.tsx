@@ -2,7 +2,7 @@
 
 import { ChevronDown, Pencil, ReceiptSwissFranc, Trash2 } from "lucide-react";
 import type { LienVu } from "@/achats/poste-materiel";
-import { MaterielDuPrixPose } from "@/app/(app)/_poste-materiel/materiel-du-prix";
+import { ACCUEIL_PRIX, MaterielDuPrixPose } from "@/app/(app)/_poste-materiel/materiel-du-prix";
 import { useRouter } from "next/navigation";
 import { startTransition, useActionState, useId, useState, useTransition } from "react";
 import { formatAmount } from "@/estimates/numbers";
@@ -172,7 +172,7 @@ export function ListePrix({ groupes, replie = false, liens = {} }: { groupes: Gr
             </section>
           ))}
 
-      <Panneau ouvert={ouvert !== null} onFermer={() => setOuvert(null)} verrouille={enCours || suppression} titre="Modifier le prix">
+      <Panneau ouvert={ouvert !== null} onFermer={() => setOuvert(null)} verrouille={enCours || suppression} titre="Modifier le prix" accueille={ACCUEIL_PRIX}>
         {ouvert && (
           <form
             key={cle}

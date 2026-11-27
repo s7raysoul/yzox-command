@@ -25,6 +25,9 @@ import { PropositionDePrix } from "./proposition";
 
 type Choix = { article: ArticleVu; quantite: number; lu: string | null };
 
+/** Le nom du panneau d'un poste (devis, offre) qui accueille les messages de l'aide (règle 6 du message). */
+export const ACCUEIL_POSTE = "materiel-du-poste";
+
 /** Le matériel du poste : celui que le patron a choisi, sinon celui que les règles strictes trouvent (sûr), sinon rien. */
 function useMaterielDuPoste(designation: string, unite: string, articles: readonly ArticleVu[] | null, choix: Choix | null): Choix | null {
   return useMemo(() => {
@@ -47,7 +50,10 @@ export function AideMateriel({
   titre,
   onPrendre,
   onTaperPrix,
+  accueil = ACCUEIL_POSTE,
 }: {
+  /** Le nom du panneau du poste qui accueille les messages de l'aide et leur « Annuler » (Panneau accueille). */
+  accueil?: string;
   companyId: string;
   entreprise?: string;
   designation: string;
@@ -98,7 +104,7 @@ export function AideMateriel({
     const avant = choix;
     setChoix({ article, quantite, lu: quantite !== 1 ? (quantiteLue(designation)?.texte ?? null) : null });
     setFeuille(false);
-    montrer("Matériel retenu pour ce poste. Aucun prix n'est mis dans le devis.", { annuler: () => setChoix(avant) });
+    montrer("Matériel retenu pour ce poste. Aucun prix n'est mis dans le devis.", { annuler: () => setChoix(avant), accueil });
   };
 
   const proposition = materiel && (
@@ -112,6 +118,7 @@ export function AideMateriel({
       onPrendre={prendre}
       onNon={() => setOuvert(false)}
       onTaperPrix={taper}
+      accueil={accueil}
     />
   );
   const ligneMateriel = materiel && (
@@ -158,7 +165,7 @@ export function AideMateriel({
             Trouver le matériel
           </button>
         )}
-        <Panneau ouvert={ouvert && materiel !== null} onFermer={() => setOuvert(false)} titre={titre ?? "Poste"} intro={designation}>
+        <Panneau ouvert={ouvert && materiel !== null} onFermer={() => setOuvert(false)} titre={titre ?? "Poste"} intro={designation} accueille={accueil}>
           {materiel && ouvert && (
             <div className="flex flex-col gap-3">
               <div className="mx-1 text-second text-encre-2">

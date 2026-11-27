@@ -18,7 +18,10 @@ import { quantiteParUnite, Recu } from "./pieces";
 // posé, ni le prix d'achat. Lectures : aucune à l'ouverture (le lien vient de la page) ; les articles payés seulement si l'on
 // ouvre « Choisir son matériel ».
 
-const BOUTON = "inline-flex min-h-11 items-center gap-1.5 text-second font-bold";
+/** Le nom du panneau d'un prix posé, qui accueille le message du geste et son « Annuler » (Panneau accueille). */
+export const ACCUEIL_PRIX = "materiel-du-prix";
+
+const BOUTON ="inline-flex min-h-11 items-center gap-1.5 text-second font-bold";
 
 export function MaterielDuPrixPose({
   posteId,
@@ -46,11 +49,19 @@ export function MaterielDuPrixPose({
     if ("error" in r) return montrer(r.error);
     onChange();
     const refaire = r.refaire;
-    montrer(r.message, refaire ? { annuler: async () => {
-      const a = await refaireLeLien(refaire);
-      onChange();
-      return a;
-    } } : undefined);
+    montrer(
+      r.message,
+      refaire
+        ? {
+            annuler: async () => {
+              const a = await refaireLeLien(refaire);
+              onChange();
+              return a;
+            },
+            accueil: ACCUEIL_PRIX,
+          }
+        : undefined,
+    );
   }
 
   async function retenir(k: LienVu["k"], quantite: number) {
@@ -66,6 +77,7 @@ export function MaterielDuPrixPose({
         onChange();
         return a;
       },
+      accueil: ACCUEIL_PRIX,
     });
   }
 

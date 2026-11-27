@@ -44,6 +44,7 @@ export function PropositionDePrix({
   onPrendre,
   onNon,
   onTaperPrix,
+  accueil,
 }: {
   companyId: string;
   entreprise?: string;
@@ -54,6 +55,8 @@ export function PropositionDePrix({
   onPrendre: (prix: string) => void;
   onNon: () => void;
   onTaperPrix: () => void;
+  /** Le nom du panneau qui accueille le message et son « Annuler » (règle 6 du message), sinon il resterait derrière. */
+  accueil?: string;
 }) {
   const montrer = useMessage();
   const [voisinId, setVoisinId] = useState<string | null>(null);
@@ -105,6 +108,7 @@ export function PropositionDePrix({
         setTour((t) => t + 1);
         return a2;
       },
+      accueil,
     });
   }
 
