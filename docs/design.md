@@ -223,6 +223,35 @@ Fichiers : `src/achats/prix-achat.ts` (mots, nombres, adresses ; testé), `src/a
   question légère toutes les cinq secondes (une lecture de table) et une relecture de l'écran au plus toutes les quinze
   secondes quand une lecture de plus est finie ; Factures déposées, deux lectures de table ; la fiche, une ; le document, deux.
 
+## 5 quater. L'aide devant un poste sans prix (maquette validée le 27.11.2026)
+
+Fichiers : `src/app/(app)/_poste-materiel/` (les écrans), `src/achats/poste-sans-prix.ts` (règles et calcul, testés),
+`src/achats/aide-poste.ts` (voisin, état du calcul), `src/achats/poste-materiel.ts` (lectures), `src/achats/poste-materiel-actions.ts`.
+
+- **Où** : sous la case Prix du panneau d'un poste de devis (juste sous la case, au-dessus du clavier des chiffres) ; une
+  ligne sous la quantité dans les postes à chiffrer d'une offre, qui ouvre le panneau du poste ; « Utilisé par ces postes » sur
+  la fiche d'un article des prix d'achat ; « Matériel relié » dans le panneau d'un prix posé (et une ligne au reçu dans la liste).
+- **Le prix d'achat** a son allure : l'icône du reçu, en gris, dans une phrase ; jamais dans une case ni dans la colonne des
+  prix. « Matériel : … , 27.42 CHF le m² (payé le 16 sept.) » ; payé à des prix qui varient de plus de 15 % : « de 13.49 à
+  20.75 CHF le m² (2 factures, la dernière le 14 oct.) ». Pas sûr du matériel : « Trouver le matériel dans les prix d'achat ».
+  Main-d'œuvre, régie, poste à l'heure : rien du tout.
+- **La recherche du matériel** est un second panneau par-dessus : préremplie (« laine 200 »), les articles aux mêmes cotes
+  d'abord (« Mêmes cotes que le poste »), puis la recherche libre. Une question de quantité seulement si la désignation en dit
+  une (« La désignation dit « 1 plaque par face » : 2 », d'un appui, jamais d'office) ou si les unités diffèrent.
+- **Proposer un prix** : le poste voisin (« Autre poste voisin » : les proches, puis tous ceux de même unité), son matériel
+  demandé une fois (« Ce poste de votre bibliothèque utilise quel matériel ? »), le calcul en addition (signes en colonne,
+  montants à droite, « 97.42, arrondi aux 5 centimes »), « Proche » ou « À vérifier » avec une phrase (les autres points
+  repliés), ou « Pas de prix proposé » et pourquoi, avec « Taper mon prix » et « Essayer un autre poste voisin ». Seul
+  « Prendre 97.40 » écrit la case, comme une frappe ; ensuite « 97.40 vient du calcul sur votre poste voisin. Vous pouvez le
+  changer. »
+- **Les messages** des gestes (matériel retenu, lien défait) se posent dans le panneau ouvert, avec « Annuler ».
+- **Le client ne voit jamais un prix d'achat** : `src/achats/prix-achat.test.ts` suit les imports de proche en proche depuis
+  le PDF, l'Excel, les e-mails, la page du client, les exports et l'IA du devis.
+- **Lectures** : rien de plus à l'ouverture d'un devis ou d'une offre. Le panneau d'un poste sans prix qui nomme un matériel :
+  un appel de `prix_achat_articles`, gardé cinq minutes pour tout l'écran (les autres postes, la recherche) ; « Proposer un
+  prix » : `poste_materiel_de_entreprise` puis `poste_materiel_prix_payes` ; la fiche d'un article et la page des prix posés :
+  un compte de table, et une lecture légère de plus seulement s'il y a des liens.
+
 ## 6. Ce qui reste de l'ancien kit (`src/components/ui`), et pour qui
 
 À ne pas employer dans un écran neuf : le kit v4 le remplace. Ce qui reste sert encore à ces pages.
