@@ -88,6 +88,8 @@ export function AideMateriel({
   const materiel = useMaterielDuPoste(designation, unite, articles, choix);
   const [ouvert, setOuvert] = useState(false);
   const [pris, setPris] = useState<string | null>(null);
+  // Le prix d’achat que prend le calcul ouvert dessous : la ligne « Pour ce poste » le dit, jamais un autre sans le dire.
+  const [prixDuCalcul, setPrixDuCalcul] = useState<{ prix: number; quantite: number } | null>(null);
 
   // Un prix venu de « Prendre », encore tel quel dans la case : d'où il vient, une ligne.
   if (pris && prix === pris) {
@@ -139,10 +141,13 @@ export function AideMateriel({
       onNon={() => setOuvert(false)}
       onTaperPrix={taper}
       onQuantite={(n) => choisir(materiel.article, n, "Quantité retenue pour ce poste. Aucun prix n'est mis dans le devis.")}
+      onPrixDuCalcul={setPrixDuCalcul}
       accueil={accueil}
     />
   );
-  const cout = materiel && q !== null ? coutParUnite(materiel.article, q, unite || null) : null;
+  const duCalcul = ouvert ? prixDuCalcul : null;
+  const qLigne = duCalcul?.quantite ?? q;
+  const cout = materiel && qLigne !== null ? coutParUnite(materiel.article, qLigne, unite || null, duCalcul?.prix ?? null) : null;
   const ligneMateriel = materiel && (
     <div className="flex items-start gap-1.5">
       <Recu className="mt-px" />
@@ -150,7 +155,7 @@ export function AideMateriel({
         <p>
           Matériel : {nomArticle(materiel.article)}, <PrixDuMateriel a={materiel.article} aujourdhui={m.aujourdhui} />
         </p>
-        {q !== null && cout && <p className="mt-0.5">{`Pour ce poste : ${cout}`}</p>}
+        {cout && <p className="mt-0.5">{`Pour ce poste : ${cout}`}</p>}
         {q === null && !unitesEgales(materiel.article.unite, unite) && <p className="mt-0.5 font-semibold text-presse">Quantité par unité du poste à dire : le matériel ne se compte pas dans l&apos;unité du poste.</p>}
       </div>
     </div>

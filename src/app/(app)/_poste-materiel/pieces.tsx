@@ -1,5 +1,5 @@
 import { ReceiptSwissFranc } from "lucide-react";
-import { bornesDuPrix, uniteDite, unitesEgales } from "@/achats/poste-sans-prix";
+import { bornesDuPrix, uniteDite } from "@/achats/poste-sans-prix";
 import { parUnite, prixEnClair, titreArticle } from "@/achats/prix-achat";
 import type { ArticleVu } from "@/achats/poste-materiel";
 import { shortDate } from "@/lib/format";
@@ -41,14 +41,8 @@ export function coupe(t: string, max: number): string {
   return `${(espace > max / 2 ? debut.slice(0, espace) : debut).replace(/[\s,;:(]+$/, "")}…`;
 }
 
-/**
- * Ce que coûte le matériel par unité du poste, quand la quantité n'est pas 1 ou que les unités diffèrent : « 2.9 mètres ×
- * 0.935 = 2.71 CHF par m² ». null sinon (le prix de l'article le dit déjà).
- */
-export function coutParUnite(a: Pick<ArticleVu, "dernier_prix" | "unite" | "monnaie">, quantite: number, unitePoste: string | null): string | null {
-  if (quantite === 1 && unitesEgales(a.unite, unitePoste)) return null;
-  return `${nombre(quantite)} ${uniteEnMots(a.unite, quantite >= 2)} × ${prixEnClair(a.dernier_prix)} = ${prixEnClair(quantite * a.dernier_prix)} ${a.monnaie} par ${uniteEnMots(unitePoste)}`;
-}
+/** Ce que coûte le matériel par unité du poste (la règle, testée, vit dans src/achats/aide-poste.ts). */
+export { coutParUnite } from "@/achats/aide-poste";
 
 /**
  * « 27.42 CHF le m² (payé le 16 sept.) » ; payé à des prix très différents (plus de 15 %) : les deux bornes, « de 13.49 à

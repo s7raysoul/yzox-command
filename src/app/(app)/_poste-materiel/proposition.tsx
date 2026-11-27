@@ -58,6 +58,7 @@ export function PropositionDePrix({
   onNon,
   onTaperPrix,
   onQuantite,
+  onPrixDuCalcul,
   accueil,
 }: {
   companyId: string;
@@ -71,6 +72,8 @@ export function PropositionDePrix({
   onTaperPrix: () => void;
   /** La quantité de matériel de ce poste, dite par le patron (« Changer la quantité », « Dire la quantité »). */
   onQuantite: (n: number) => void;
+  /** Le prix d'achat et la quantité que prend le calcul montré (null sans calcul) : la ligne « Pour ce poste » les reprend. */
+  onPrixDuCalcul?: (p: { prix: number; quantite: number } | null) => void;
   /** Le nom du panneau qui accueille le message et son « Annuler » (règle 6 du message), sinon il resterait derrière. */
   accueil?: string;
 }) {
@@ -129,6 +132,13 @@ export function PropositionDePrix({
   }, [cleVue]);
 
   const etat = reponse?.etat ?? null;
+  const prixUtilise = etat?.sorte === "calcul" && etat.proposition.propose ? etat.proposition.prixN.prix : null;
+  const quantiteUtilisee = etat?.sorte === "calcul" ? etat.quantite : null;
+  useEffect(() => {
+    onPrixDuCalcul?.(prixUtilise !== null && quantiteUtilisee !== null ? { prix: prixUtilise, quantite: quantiteUtilisee } : null);
+    return () => onPrixDuCalcul?.(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prixUtilise, quantiteUtilisee]);
   // Un résultat calculé pour une autre saisie (une lettre tapée depuis) ne se prend jamais.
   const perime = reponse !== null && reponse.cle !== cle;
   const voisin = etat && etat.sorte !== "sans_voisin" ? (reponse!.liste.find((p) => p.id === etat.voisin) ?? null) : null;
@@ -241,6 +251,17 @@ export function PropositionDePrix({
           aujourdhui={aujourdhui}
           enCours={enCours}
           erreur={erreurGeste}
+          // Le matériel du voisin n'a jamais été acheté : d'autres sorties que « Laisser ».
+          sorties={[
+            { texte: "Autre poste voisin", faire: () => setFeuille("voisins") },
+            {
+              texte: "Taper mon prix",
+              faire: () => {
+                setFeuille(null);
+                onTaperPrix();
+              },
+            },
+          ]}
           onChoisir={(a, q) => void retenir(a.k, q)}
         />
       )}
@@ -625,18 +646,21 @@ function Confiance({ calcul }: { calcul: Extract<Calcul, { propose: true }> }) {
         )}
         <span className={cn("mt-1.5 block font-semibold", proche ? "text-action-texte" : "text-presse")}>{raison}</span>
       </p>
-      {autres.length > 0 &&
-        (tout ? (
-          <ul className="mt-2 list-disc space-y-1 pl-5 text-second text-presse">
-            {autres.map((x) => (
-              <li key={x}>{x}</li>
-            ))}
-          </ul>
-        ) : (
-          <button type="button" aria-expanded={false} onClick={() => setTout(true)} className="-mb-2 inline-flex min-h-11 items-center text-second font-bold text-presse underline underline-offset-4">
-            {autres.length === 1 ? "Voir l'autre point" : `Voir les ${autres.length} autres points`}
+      {autres.length > 0 && (
+        <>
+          {tout && (
+            <ul className="mt-2 list-disc space-y-1 pl-5 text-second text-presse">
+              {autres.map((x) => (
+                <li key={x}>{x}</li>
+              ))}
+            </ul>
+          )}
+          {/* Les autres points se déplient et se replient d'un appui. */}
+          <button type="button" aria-expanded={tout} onClick={() => setTout((t) => !t)} className="-mb-2 inline-flex min-h-11 items-center text-second font-bold text-presse underline underline-offset-4">
+            {tout ? "Replier" : autres.length === 1 ? "Voir l'autre point" : `Voir les ${autres.length} autres points`}
           </button>
-        ))}
+        </>
+      )}
     </div>
   );
 }

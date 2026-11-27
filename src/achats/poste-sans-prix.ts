@@ -533,6 +533,27 @@ export function prixComparables(a: ArticleAchat, n: ArticleAchat, aujourdhui: st
   return p ? { a: p.a, n: p.n, ecartRabais: p.ecartRabais } : { a: { prix: a.dernier_prix, rabais_pct: null, le: a.dernier_le }, n: { prix: n.dernier_prix, rabais_pct: null, le: n.dernier_le }, ecartRabais: null };
 }
 
+/**
+ * LE choix du prix d'achat que prend le calcul, en un seul endroit (question posée au patron le 27.11.2026) :
+ *   « meme_rabais » (aujourd'hui) : pour chaque matériel, la ligne au rabais le plus proche de l'autre (prixComparables) ;
+ *   « dernier » : le dernier prix payé daté de chaque matériel (dernierPrixDate), rabais tels qu'imprimés.
+ * Les garde-fous (rabais trop différents, ancienneté, parts, écarts) s'appliquent pareil aux deux. Afficher deux résultats
+ * demanderait de calculer deux fois (calculer) avec chacun : rien d'autre à changer ici.
+ */
+export const PRIX_DU_CALCUL: "meme_rabais" | "dernier" = "meme_rabais";
+
+/** Le dernier prix payé daté de chaque article (sans lignes : le dernier prix), avec l'écart de leurs rabais. */
+export function dernierPrixDate(a: ArticleAchat, n: ArticleAchat, aujourdhui: string): { a: PrixLu; n: PrixLu; ecartRabais: number | null } {
+  const pa = prixRecents(a, aujourdhui)[0] ?? { prix: a.dernier_prix, rabais_pct: null, le: a.dernier_le };
+  const pn = prixRecents(n, aujourdhui)[0] ?? { prix: n.dernier_prix, rabais_pct: null, le: n.dernier_le };
+  return { a: pa, n: pn, ecartRabais: pa.rabais_pct == null || pn.rabais_pct == null ? null : Math.abs(pa.rabais_pct - pn.rabais_pct) };
+}
+
+/** Les deux prix que prend le calcul, selon PRIX_DU_CALCUL. */
+export function prixDuCalcul(a: ArticleAchat, n: ArticleAchat, aujourdhui: string): { a: PrixLu; n: PrixLu; ecartRabais: number | null } {
+  return PRIX_DU_CALCUL === "dernier" ? dernierPrixDate(a, n, aujourdhui) : prixComparables(a, n, aujourdhui);
+}
+
 // ——— Les unités dites en mots (raisons et questions) ———
 
 const UNITES_DITES: Readonly<Record<Unite, { au: string; un: string; des: string }>> = {
@@ -637,7 +658,7 @@ export function garder(d: { voisin: Voisin; ancien: Materiel; nouveau: Materiel;
     if (!x.dernier_le) return { ok: false, raison: `Le prix de « ${x.designation} » n'a pas de date.` };
     if (jours(x.dernier_le, aujourdhui) > AGE_MAX_JOURS) return { ok: false, raison: `Le prix de « ${x.designation} » a plus d'un an.` };
   }
-  const c = prixComparables(A, N, aujourdhui);
+  const c = prixDuCalcul(A, N, aujourdhui);
   const rabais = (p: PrixLu) => (p.rabais_pct == null ? "rabais non imprimé" : `${p.rabais_pct} %`);
   if (c.ecartRabais != null && c.ecartRabais > ECART_RABAIS_MAX) {
     return { ok: false, raison: `Les deux matériels n'ont pas été payés au même rabais (${rabais(c.a)} et ${rabais(c.n)}) : leur différence de prix n'est pas sûre.` };
@@ -752,48 +773,81 @@ export function calculer(d: {
   };
 }
 
+/** La dimension qui compte pour une famille : l'épaisseur (panneaux, isolants), la section (lattes, bois), sinon aucune. */
+function dimensionDe(famille: string | undefined): "epaisseur" | "section" | null {
+  const c = FAMILLES.find((f) => f.nom === famille)?.cotes;
+  return c === "epaisseur" ? "epaisseur" : c === "section" ? "section" : null;
+}
+
+/** Un contre-lattage n'est pas un lattage : le rôle dit par le mot, quand il est dit. */
+const estContre = (t: string) => /\bcontre-?latt/.test(normaliser(t));
+
+/**
+ * Un poste de la bibliothèque est-il du même ouvrage que le poste sans prix (pour le proposer d'un appui) : même matière
+ * principale, et pas un contre-lattage pour un lattage (ni l'inverse). Sans matière reconnue : des mots communs à moitié.
+ */
+export function memeOuvrage(poste: { designation: string }, candidat: { designation: string }): boolean {
+  const fp = famillesDe(poste.designation)[0];
+  const fc = famillesDe(candidat.designation)[0];
+  if (!fp) return jaccard(mots(poste.designation), mots(candidat.designation)) >= 0.5;
+  return fp === fc && estContre(poste.designation) === estContre(candidat.designation);
+}
+
 /**
  * À quel point un poste de la bibliothèque ressemble à un poste sans prix, pour ranger la liste « Choisir le poste voisin »
- * (jamais pour choisir tout seul : voisins() reste strict). La matière d'abord (même matière principale, matières communes),
- * puis la même épaisseur (ou la plus proche), puis les mots communs. Plus haut : plus ressemblant.
+ * (jamais pour choisir tout seul : voisins() reste strict). Le même ouvrage d'abord (même matière principale, pas un
+ * contre-lattage pour un lattage), puis les matières communes, puis la dimension qui compte pour la famille, la plus proche
+ * d'abord (l'épaisseur d'un panneau, la section d'une latte), puis les mots communs. Plus haut : plus ressemblant.
  */
 export function ressemblance(poste: { designation: string }, candidat: { designation: string }): number {
   const fp = famillesDe(poste.designation);
   const fc = famillesDe(candidat.designation);
   let s = 0;
-  if (fp[0] && fp[0] === fc[0]) s += 4;
+  if (memeOuvrage(poste, candidat)) s += 4;
+  else if (fp[0] && fp[0] === fc[0]) s += 2;
   s += fp.filter((f) => fc.includes(f)).length;
   if (fp[0] && fp[0] === fc[0]) {
-    const ep = lireCotes(partieDe(poste.designation, fp[0])).epaisseurs;
-    const ec = lireCotes(partieDe(candidat.designation, fp[0])).epaisseurs;
-    if (ep.length === 1 && ec.length >= 1) {
-      const ecart = Math.min(...ec.map((e) => Math.abs(e - ep[0])));
-      s += ecart < 0.01 ? 2 : 1 - Math.min(1, ecart / Math.max(ep[0], 1));
+    const dim = dimensionDe(fp[0]);
+    const cp = lireCotes(partieDe(poste.designation, fp[0]));
+    const cc = lireCotes(partieDe(candidat.designation, fp[0]));
+    if (dim === "epaisseur" && cp.epaisseurs.length === 1 && cc.epaisseurs.length >= 1) {
+      const ecart = Math.min(...cc.epaisseurs.map((e) => Math.abs(e - cp.epaisseurs[0])));
+      s += ecart < 0.01 ? 2 : 1 - Math.min(1, ecart / Math.max(cp.epaisseurs[0], 1));
+    }
+    if (dim === "section" && cp.sections.length === 1 && cc.sections.length >= 1) {
+      const [a, b] = cp.sections[0];
+      const ecart = Math.min(...cc.sections.map(([x, y]) => Math.abs(x - a) + Math.abs(y - b)));
+      s += ecart < 0.01 ? 2 : 1 - Math.min(1, ecart / Math.max(a + b, 1));
     }
   }
   return s + jaccard(mots(poste.designation), mots(candidat.designation));
 }
 
 /**
- * Ce qui distingue un poste de la bibliothèque, à montrer sous sa désignation coupée : son épaisseur (ou sa section) lue dans
- * la partie qui parle de la matière, avec celle du poste quand elle est lue aussi (« Épaisseur 140 mm (ce poste : 60 mm) »).
- * Seulement une valeur lue sans doute : plusieurs épaisseurs, ou des couches (« 2x120 mm (240 mm) ») : rien. Rien d'inventé.
+ * Ce qui distingue un poste de la bibliothèque, à montrer sous sa désignation coupée : la dimension qui compte pour sa famille,
+ * lue dans la partie qui parle de la matière, avec celle du poste : « Épaisseur 140 mm (ce poste : 60 mm) », « Même épaisseur
+ * (25 mm) », « Section 45x50 mm (ce poste : 27x60 mm) ». Jamais une épaisseur pour une latte (un entraxe de 240 mm n'en est
+ * pas une), jamais plusieurs valeurs ni des couches (« 2x120 mm (240 mm) ») : dans le doute, rien. Rien d'inventé.
  */
 export function coteDistinctive(poste: { designation: string }, candidat: { designation: string }): string | null {
   const famille = famillesDe(candidat.designation)[0] ?? famillesDe(poste.designation)[0];
-  if (!famille) return null;
+  const dim = dimensionDe(famille);
+  if (!famille || !dim) return null;
   const c = lireCotes(partieDe(candidat.designation, famille));
   const p = lireCotes(partieDe(poste.designation, famille));
   if (c.couches !== 1) return null;
-  if (c.epaisseurs.length === 1) {
-    const ici = p.couches === 1 && p.epaisseurs.length === 1 ? ` (ce poste : ${enNombre(p.epaisseurs[0])} mm)` : "";
-    return `Épaisseur ${enNombre(c.epaisseurs[0])} mm${ici}`;
+  if (dim === "epaisseur") {
+    if (c.epaisseurs.length !== 1) return null;
+    const ec = enNombre(c.epaisseurs[0]);
+    const lue = p.couches === 1 && p.epaisseurs.length === 1 ? enNombre(p.epaisseurs[0]) : null;
+    if (lue === ec) return `Même épaisseur (${ec} mm)`;
+    return `Épaisseur ${ec} mm${lue ? ` (ce poste : ${lue} mm)` : ""}`;
   }
-  if (c.epaisseurs.length === 0 && c.sections.length === 1) {
-    const ici = p.sections.length === 1 ? ` (ce poste : ${p.sections[0].join("x")} mm)` : "";
-    return `Section ${c.sections[0].join("x")} mm${ici}`;
-  }
-  return null;
+  if (c.sections.length !== 1) return null;
+  const sc = c.sections[0].join("x");
+  const sp = p.sections.length === 1 ? p.sections[0].join("x") : null;
+  if (sp === sc) return `Même section (${sc} mm)`;
+  return `Section ${sc} mm${sp ? ` (ce poste : ${sp} mm)` : ""}`;
 }
 
 /** Le voisin d'un poste, choisi par le patron dans sa bibliothèque : sa ressemblance (mots) et ce qui change, comme voisins(). */

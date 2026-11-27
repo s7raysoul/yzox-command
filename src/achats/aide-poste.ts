@@ -2,10 +2,13 @@ import type { ArticleVu, LienVu, PosteAvecLien } from "./poste-materiel";
 import {
   calculer,
   coteDistinctive,
+  memeOuvrage,
   materielDuLien,
   quantiteDite,
   ressemblance,
   uniteCanonique,
+  bornesDuPrix,
+  uniteDite,
   unitesEgales,
   voisinChoisi,
   voisins,
@@ -14,7 +17,7 @@ import {
   type Proposition,
   type Voisin,
 } from "./poste-sans-prix";
-import type { CleArticle } from "./prix-achat";
+import { prixEnClair, type CleArticle } from "./prix-achat";
 
 // « Proposer un prix » devant un poste de devis sans prix (lot « poste-materiel », écrans) : la partie pure qui choisit le
 // poste voisin dans la bibliothèque de l'entreprise, dit où en est son matériel (le lien confirmé par le patron), décide de la
@@ -31,6 +34,8 @@ export type PosteVoisinVu = {
   proche: boolean;
   /** Ce qui le distingue, sous sa désignation coupée (« Épaisseur 140 mm (ce poste : 60 mm) ») ; null si rien de sûr n'est lu. */
   cote: string | null;
+  /** Du même ouvrage (même matière principale, pas un contre-lattage pour un lattage) : seul un tel poste se propose d'un appui. */
+  memeOuvrage: boolean;
   lien:{ etat: LienVu["etat"]; designation: string | null; complement: string | null; quantite: number; unite: string | null } | null;
 };
 
@@ -83,6 +88,7 @@ export function choisirVoisin(
     prix: p.prix!,
     proche,
     cote: coteDistinctive(poste, p),
+    memeOuvrage: memeOuvrage(poste, p),
     lien: p.lien ? { etat: p.lien.etat, designation: p.lien.article.designation, complement: p.lien.article.complement, quantite: p.lien.quantite, unite: p.lien.article.unite } : null,
   });
   const idsProches = new Set(proches.map((v) => v.poste.id));
@@ -165,12 +171,42 @@ export function etatDuCalcul(d: {
   if (!q) return { sorte: "quantite_a_dire", voisin: id };
   const ancien: Materiel = materielDuLien(ancienArticle, l.quantite);
   const n: Materiel = materielDuLien(nouveau.article, q.nombre);
-  // Reprise du voisin alors que la désignation de ce poste ne dit rien de sa quantité : jamais « Proche » pour autant.
-  const enPlus = q.origine === "voisin" && ditePoste === null ? [{ poids: 8, texte: `Quantité reprise de votre poste voisin (${nombreDit(q.nombre)} par unité) : la désignation de ce poste n'en dit rien, vérifiez-la.` }] : [];
+  // Reprise du voisin alors que la désignation de ce poste ne dit rien de sa quantité, ET différente de ce que l'écran aurait
+  // pris sans voisin (1 dans la même unité, ou ce que disent les règles) : « À vérifier », mais sous les raisons qui touchent le
+  // prix lui-même (rabais 9, part du matériel 6, dates 5). La même valeur que sans voisin : rien à redire.
+  const sansVoisin = quantiteDuPoste({ demandee: nouveau.quantite, uniteArticle: nouveau.article.unite, unitePoste: poste.unit, ditePoste, voisin: null });
+  const reprise = q.origine === "voisin" && ditePoste === null && (sansVoisin === null || Math.abs(sansVoisin.nombre - q.nombre) > 1e-9);
+  const enPlus = reprise ? [{ poids: POIDS_QUANTITE_REPRISE, texte: `Quantité reprise de votre poste voisin (${nombreDit(q.nombre)} par unité) : la désignation de ce poste n'en dit rien, vérifiez-la.` }] : [];
   return { sorte: "calcul", voisin: id, proposition: calculer({ poste, voisin: choisi.voisin, ancien, nouveau: n, aujourdhui, enPlus }), quantite: q.nombre, origine: q.origine };
 }
 
-/** Une quantité par unité tapée : un nombre de plus de 0 à 1000, 6 décimales au plus (la règle de la base) ; null sinon. */
+/**
+ * Ce que coûte le matériel par unité du poste (la ligne « Pour ce poste »), quand la quantité n'est pas 1, que les unités
+ * diffèrent, ou que le calcul prend un autre prix que le dernier payé. Elle ne dit jamais un autre prix que celui du calcul
+ * sans le dire :
+ *   - payé à des prix qui varient (les deux bornes) : les deux coûts, « 4 m² × de 13.49 à 20.75 = de 53.96 à 83.00 CHF par m² » ;
+ *   - sinon, si le calcul prend un autre prix que le dernier : « 4 m² × 13.49 = 53.96 CHF par m² (le prix du calcul ; dernier
+ *     prix payé : 14.10) » ;
+ *   - sinon le dernier prix : « 2.9 mètres × 0.935 = 2.71 CHF par m² ».
+ * null quand il n'y a rien à dire de plus que le prix de l'article.
+ */
+export function coutParUnite(
+  a: Pick<ArticleVu, "dernier_prix" | "prix_min" | "prix_max" | "unite" | "monnaie">,
+  quantite: number,
+  unitePoste: string | null,
+  prixDuCalcul: number | null = null,
+): string | null {
+  const autrePrix = prixDuCalcul !== null && Math.abs(prixDuCalcul - a.dernier_prix) > 1e-9;
+  const bornes = bornesDuPrix(a);
+  if (quantite === 1 && unitesEgales(a.unite, unitePoste) && !autrePrix && !(bornes && prixDuCalcul !== null)) return null;
+  const q = `${nombreDit(quantite)} ${uniteDite(a.unite, quantite >= 2)}`;
+  const par = `${a.monnaie} par ${uniteDite(unitePoste)}`;
+  if (bornes) return `${q} × de ${prixEnClair(bornes[0])} à ${prixEnClair(bornes[1])} = de ${prixEnClair(quantite * bornes[0])} à ${prixEnClair(quantite * bornes[1])} ${par}`;
+  if (autrePrix) return `${q} × ${prixEnClair(prixDuCalcul!)} = ${prixEnClair(quantite * prixDuCalcul!)} ${par} (le prix du calcul ; dernier prix payé : ${prixEnClair(a.dernier_prix)})`;
+  return `${q} × ${prixEnClair(a.dernier_prix)} = ${prixEnClair(quantite * a.dernier_prix)} ${par}`;
+}
+
+/** Une quantité par unité tapée :un nombre de plus de 0 à 1000, 6 décimales au plus (la règle de la base) ; null sinon. */
 export function quantiteValable(texte: string): number | null {
   const t = texte.trim().replace(",", ".");
   if (!/^\d+(\.\d{1,6})?$/.test(t)) return null;
@@ -179,6 +215,9 @@ export function quantiteValable(texte: string): number | null {
 }
 
 const nombreDit = (q: number) => String(Number(q.toFixed(6)));
+
+/** Le poids de « Quantité reprise de votre poste voisin » : sous les raisons qui touchent le prix (dates 5, part 6, rabais 9). */
+export const POIDS_QUANTITE_REPRISE = 4.5;
 
 export const sameCle =(x: CleArticle, y: CleArticle) => x.f === y.f && x.a === y.a && x.u === y.u && x.m === y.m;
 

@@ -41,6 +41,7 @@ export function FeuilleMateriel({
   erreur = null,
   suggestions = [],
   articleDeDepart = null,
+  sorties = [],
   quantiteDeDepart = null,
   onChoisir,
 }: {
@@ -62,6 +63,8 @@ export function FeuilleMateriel({
   articleDeDepart?: ArticleVu | null;
   /** La quantité déjà dite pour cet article. */
   quantiteDeDepart?: number | null;
+  /** Quand la recherche ne trouve rien : d'autres sorties que « Laisser » (« Autre poste voisin », « Taper mon prix »). */
+  sorties?: readonly { texte: string; faire: () => void }[];
   onChoisir: (a: ArticleVu, quantite: number) => void;
 }) {
   return (
@@ -83,6 +86,7 @@ export function FeuilleMateriel({
             erreur={erreur}
             suggestions={suggestions}
             articleDeDepart={articleDeDepart}
+            sorties={sorties}
             quantiteDeDepart={quantiteDeDepart}
             onFermer={onFermer}
             onChoisir={onChoisir}
@@ -102,6 +106,7 @@ function Contenu({
   erreur,
   suggestions,
   articleDeDepart,
+  sorties,
   quantiteDeDepart,
   onFermer,
   onChoisir,
@@ -114,6 +119,7 @@ function Contenu({
   erreur: string | null;
   suggestions: readonly Suggestion[];
   articleDeDepart: ArticleVu | null;
+  sorties: readonly { texte: string; faire: () => void }[];
   quantiteDeDepart: number | null;
   onFermer: () => void;
   onChoisir: (a: ArticleVu, quantite: number) => void;
@@ -182,9 +188,16 @@ function Contenu({
           titre={q.trim() ? `Rien pour « ${q.trim()} »` : "Tapez un mot du matériel"}
           className="pt-4"
           action={
-            <Bouton variante="secondaire" taille="compacte" onClick={onFermer}>
-              Laisser
-            </Bouton>
+            <div className="flex flex-col items-center gap-1">
+              {sorties.map((s, i) => (
+                <Bouton key={s.texte} variante={i === 0 ? "secondaire" : "discret"} taille="compacte" onClick={s.faire}>
+                  {s.texte}
+                </Bouton>
+              ))}
+              <Bouton variante={sorties.length ? "discret" : "secondaire"} taille="compacte" onClick={onFermer}>
+                Laisser
+              </Bouton>
+            </div>
           }
         >
           Ce matériel n&apos;a pas encore été payé, ou il porte un autre nom. Vous pourrez toujours taper votre prix.
