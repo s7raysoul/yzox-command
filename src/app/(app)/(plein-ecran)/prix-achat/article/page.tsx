@@ -3,6 +3,8 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { lireLignesArticle } from "@/achats/lecture";
+import { lireLiensDeLArticle, type PosteDeLArticle } from "@/achats/poste-materiel";
+import { PostesDeLArticle } from "@/app/(app)/_poste-materiel/postes-de-l-article";
 import {
   adresseDuDocument,
   adressePrixAchat,
@@ -44,6 +46,23 @@ const lire = cache(async (cle: CleArticle) => {
   return lireLignesArticle(supabase, cle);
 });
 
+/**
+ * Les postes qui utilisent cet article (lot « poste-materiel ») : un compte des liens vers l'article (lecture de table) ; une
+ * lecture légère de plus (poste_materiel_de_article) seulement s'il y en a. Une lecture qui échoue n'empêche pas la fiche.
+ */
+async function lirePostes(cle: CleArticle): Promise<PosteDeLArticle[]> {
+  const { supabase } = await requireUser();
+  const { count, error } = await supabase
+    .from("poste_materiel_liens")
+    .select("id", { count: "exact", head: true })
+    .eq("cle_article", cle.a)
+    .eq("cle_fournisseur", cle.f)
+    .eq("cle_unite", cle.u)
+    .eq("monnaie", cle.m);
+  if (error || !count) return [];
+  return lireLiensDeLArticle(supabase, cle).catch(() => []);
+}
+
 export async function generateMetadata({ searchParams }: { searchParams: Promise<Params> }): Promise<Metadata> {
   const cle = cleArticleLue(await searchParams);
   if (!cle) return { title: "Prix d'achat introuvable" };
@@ -77,6 +96,7 @@ export default async function FichePrixAchat({ searchParams }: { searchParams: P
     );
   }
 
+  const postes = await lirePostes(cle);
   const complement = (reference.complement ?? "").split(/\s*\|\s*/).filter(Boolean);
   const unite = parUnite(reference.unite, cle.m);
 
@@ -103,6 +123,9 @@ export default async function FichePrixAchat({ searchParams }: { searchParams: P
       <div className="flex flex-col gap-3 px-3 pt-4 lg:gap-4">
         {payes ? <DernierPrix releve={payes} unite={unite} titre="Dernier prix payé" /> : proposes && <DernierPrix releve={proposes} unite={unite} titre="Dernier prix proposé" propose />}
         <p className="px-3 text-second text-encre-2">Prix net pour une unité, rabais déduits, hors TVA, tel qu&apos;il est imprimé sur le document du fournisseur.</p>
+
+        {/* Les postes des prix posés qui utilisent cet article (lot « poste-materiel »), et « Défaire le lien ». */}
+        {(postes.length > 0 || payes) && <PostesDeLArticle postes={postes} uniteArticle={reference.unite} />}
 
         {payes && (
           <Carte titre="Achats" compteur={payes.lignes.length}>

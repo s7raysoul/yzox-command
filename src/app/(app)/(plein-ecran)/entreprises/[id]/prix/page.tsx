@@ -1,4 +1,5 @@
 import { Receipt, SearchX } from "lucide-react";
+import { lireBibliotheque, type LienVu } from "@/achats/poste-materiel";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { cache } from "react";
@@ -33,6 +34,18 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   const company = await loadCompany((await params).id);
   // « Prix posés » : jamais confondus avec les prix d'achat des fournisseurs (/prix-achat).
   return { title: company ? `Prix posés ${deNom(nomCourt(company))}` : "Page introuvable" };
+}
+
+/** Les liens « ce prix posé utilise cet article », par prix posé ; vide sans lien, ou si la lecture échoue. */
+async function lireLiens(supabase: Awaited<ReturnType<typeof requireUser>>["supabase"], companyId: string): Promise<Record<string, LienVu>> {
+  const { count, error } = await supabase.from("poste_materiel_liens").select("id", { count: "exact", head: true }).eq("company_id", companyId);
+  if (error || !count) return {};
+  try {
+    const { postes } = await lireBibliotheque(supabase, companyId);
+    return Object.fromEntries(postes.filter((p) => p.lien).map((p) => [p.id, p.lien!]));
+  } catch {
+    return {};
+  }
 }
 
 /**
@@ -77,6 +90,10 @@ export default async function PriceLibraryPage({ params, searchParams }: { param
     .order("designation")
     .order("id")
     .limit(1);
+
+  // Le matériel relié à chaque prix (lot « poste-materiel ») : un compte des liens de l'entreprise (lecture de table) ; une
+  // lecture légère de plus (poste_materiel_de_entreprise) seulement s'il y en a. Une lecture qui échoue n'empêche pas la page.
+  const liens = await lireLiens(supabase, company.id);
 
   const groupes = grouperPrix(items);
   const nombre = total ?? items.length;
@@ -123,7 +140,7 @@ export default async function PriceLibraryPage({ params, searchParams }: { param
             )
           ) : (
             // Sans recherche, une longue liste se range en chapitres repliés (un par code CFC) : on ouvre celui qu'on cherche.
-            <ListePrix groupes={groupes} replie={!search && groupes.length > 1 && items.length > CHAPITRES_DES} />
+            <ListePrix groupes={groupes} replie={!search && groupes.length > 1 && items.length > CHAPITRES_DES} liens={liens} />
           )}
           {total != null && total > items.length && (
             <p className="px-[18px] pt-2 pb-2 text-second text-encre-2">

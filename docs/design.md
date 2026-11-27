@@ -223,6 +223,63 @@ Fichiers : `src/achats/prix-achat.ts` (mots, nombres, adresses ; testé), `src/a
   question légère toutes les cinq secondes (une lecture de table) et une relecture de l'écran au plus toutes les quinze
   secondes quand une lecture de plus est finie ; Factures déposées, deux lectures de table ; la fiche, une ; le document, deux.
 
+## 5 quater. L'aide devant un poste sans prix (maquette validée le 27.11.2026)
+
+Fichiers : `src/app/(app)/_poste-materiel/` (les écrans), `src/achats/poste-sans-prix.ts` (règles et calcul, testés),
+`src/achats/aide-poste.ts` (voisin, état du calcul), `src/achats/poste-materiel.ts` (lectures), `src/achats/poste-materiel-actions.ts`.
+
+- **Où** : sous la case Prix du panneau d'un poste de devis (juste sous la case, au-dessus du clavier des chiffres) ; une
+  ligne sous la quantité dans les postes à chiffrer d'une offre, qui ouvre le panneau du poste ; « Utilisé par ces postes » sur
+  la fiche d'un article des prix d'achat ; « Matériel relié » dans le panneau d'un prix posé (et une ligne au reçu dans la liste).
+- **Le prix d'achat** a son allure : l'icône du reçu, en gris, dans une phrase ; jamais dans une case ni dans la colonne des
+  prix. « Matériel : … , 27.42 CHF le m² (payé le 16 sept.) » ; payé à des prix qui varient de plus de 15 % : « de 13.49 à
+  20.75 CHF le m² (2 factures, la dernière le 14 oct.) ». Pas sûr du matériel : « Trouver le matériel dans les prix d'achat ».
+  Main-d'œuvre, régie, poste à l'heure : rien du tout.
+- **La recherche du matériel** est un second panneau par-dessus : préremplie (« laine 200 »), les articles à la même
+  épaisseur d'abord (« Même épaisseur que le poste »), puis la recherche libre. Un appui choisit, puis « Combien en faut-il ? »
+  toujours : même unité, la suggestion la plus sûre déjà choisie (« Comme votre poste voisin », puis « La désignation dit
+  « 1 plaque par face » : 2 »), sinon 1, avec − et + ; unités différentes (des mètres de latte pour un m²), le champ part vide,
+  sans − ni +, sans exemple chiffré, « Retenir » reste éteint tant que rien n'est tapé, et rien n'est deviné. Ce que dit la
+  désignation du poste est la suggestion choisie d'avance, « Comme votre poste voisin » vient ensuite. Rien trouvé pour le
+  matériel d'un voisin : « Autre poste voisin », « Taper mon prix » et « Laisser ».
+- **La quantité du poste** se voit (« Pour ce poste : 2 m² × 20.75 = 41.50 CHF par m² ») et se change (« Changer la
+  quantité ») : ce que dit la désignation du poste (« 2 plaques par face » : 4) l'emporte toujours ; une désignation qui n'en
+  dit rien reprend celle du voisin (même unité d'article), signalée « Quantité reprise de votre poste voisin » seulement si elle
+  diffère de ce que l'écran aurait pris sans lui (1 dans la même unité), et sous les raisons qui touchent le prix ; sinon 1
+  dans la même unité, sinon elle est demandée. Le matériel choisi est oublié dès que la désignation ou l'unité change. La
+  ligne « Pour ce poste » ne dit jamais un autre prix que celui du calcul sans le dire ; payé à des prix qui varient, elle
+  dit les deux coûts (« 4 m² × de 13.49 à 20.75 = de 53.96 à 83.00 CHF par m² »).
+- **Proposer un prix** : le poste voisin trouvé tout seul seulement par la règle stricte ; sinon, d'un appui, jusqu'à trois
+  postes du même ouvrage seulement (même matière principale, un contre-lattage n'est pas un lattage), rangés par la dimension
+  la plus proche (épaisseur d'un panneau, section d'une latte), puis les mots communs, ceux au matériel retenu d'abord à
+  égalité (en vert au reçu), avec ce qui les distingue (« Épaisseur 140 mm (ce poste : 60 mm) », « Même épaisseur (25 mm) »,
+  « Section 45x50 mm (ce poste : 27x60 mm) », rien dans le doute) ; et « Voir tous mes postes », jamais par l'alphabet. Son
+  matériel demandé une fois (« Ce poste de votre bibliothèque utilise quel matériel ? »), le calcul en addition (signes en
+  colonne, montants à droite, « calculé avec 13.49 CHF, facture du 29 juil. », « Dernier prix payé : 20.75 » quand il est
+  plus haut, « 97.42, arrondi aux 5 centimes »). **Deux résultats** (décision du patron, 27.11.2026) : quand le matériel du
+  poste a été payé à des prix qui varient et que son dernier prix payé est plus haut que celui du calcul, l'écran montre aussi
+  le même calcul avec ce dernier prix (seul le prix du matériel du poste change), avec un bouton « Prendre » par prix, et la
+  pastille reste « À vérifier ». Le prix que prend le calcul se choisit en un seul endroit (`PRIX_DU_CALCUL`,
+  `src/achats/poste-sans-prix.ts`). « Proche » ou
+  « À vérifier » avec la raison la plus importante en mots du métier (les autres repliées), ou « Pas de prix proposé » et la
+  vraie cause (« Votre poste voisin compte 2 m² par m², ce poste 1 m² par m² : vérifiez la quantité »), avec « Taper mon prix »
+  et « Essayer un autre poste voisin ». Le même article à la même quantité : « Même matériel que ce poste de vos prix : son
+  prix posé. » Le résultat est amené à la vue. Le calcul attend la fin de la frappe ; un résultat calculé pour une ancienne
+  saisie ne se prend pas (« Le poste a changé : nouveau calcul en cours… »). Seul « Prendre 97.40 » écrit la case, comme une
+  frappe ; ensuite « 97.40 vient du calcul sur votre poste voisin. Vous pouvez le changer. »
+- **Un échec** (hors ligne, refus de la base) se dit là où l'on a appuyé : dans la feuille ouverte, la carte du calcul, la
+  section « Matériel relié » ou sous le poste de la fiche d'un article ; jamais derrière un panneau.
+- **Les messages** des gestes (matériel retenu, lien défait) se posent dans le panneau ouvert, avec « Annuler » quand il remet
+  exactement l'état d'avant (pas après « Oui, toujours le même » sur un lien à reconfirmer : la base l'a effacé). Sur la fiche
+  d'un article, « Défaire le lien » en toutes lettres, et chaque poste mène à son prix posé.
+- **Le client ne voit jamais un prix d'achat** : `src/achats/prix-achat.test.ts` suit les imports de proche en proche depuis
+  le PDF, l'Excel, les e-mails, la page du client, les exports et l'IA du devis.
+- **Lectures** : rien de plus à l'ouverture d'un devis ou d'une offre. Le panneau d'un poste sans prix qui nomme un matériel
+  reconnu (rien pour la régie, les heures, ni un poste sans matériel reconnu, tant qu'on n'ouvre pas la recherche) :
+  un appel de `prix_achat_articles`, gardé cinq minutes pour tout l'écran (les autres postes, la recherche) ; « Proposer un
+  prix » : `poste_materiel_de_entreprise` puis `poste_materiel_prix_payes` ; la fiche d'un article et la page des prix posés :
+  un compte de table, et une lecture légère de plus seulement s'il y a des liens.
+
 ## 6. Ce qui reste de l'ancien kit (`src/components/ui`), et pour qui
 
 À ne pas employer dans un écran neuf : le kit v4 le remplace. Ce qui reste sert encore à ces pages.

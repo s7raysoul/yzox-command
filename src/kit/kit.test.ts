@@ -330,9 +330,24 @@ test("message, règle 6 : seul le panneau qui découle du geste accueille son me
   assert.match(dec, /numero: \(d\?\.numero \?\? 0\) \+ 1, accueil: accueilGarder\(ligne\.cle\)/);
   assert.match(read("app/(app)/_carte/cartes-au-garder.tsx"), /setAccueil\(demande\.accueil\);[\s\S]*accueille=\{accueil\}/);
   assert.match(read("app/(app)/_carte/panneau-carte.tsx"), /ouvert=\{carte !== null\}\s*accueille=\{accueille\}/);
+  // L'aide devant un poste sans prix (lot « poste-materiel ») : le panneau du poste (devis, offre) et celui d'un prix posé
+  // accueillent les messages de leurs gestes (matériel retenu, lien défait), qui les nomment.
+  assert.match(read("app/(app)/(plein-ecran)/chantiers/devis/[quoteId]/panneau-poste.tsx"), /accueille=\{ACCUEIL_POSTE\}/);
+  assert.match(read("app/(app)/_poste-materiel/aide.tsx"), /accueille=\{accueil\}/);
+  assert.match(read("app/(app)/_poste-materiel/aide.tsx"), /annuler: \(\) => setChoix\(avant\), accueil \}/);
+  assert.match(read("app/(app)/_poste-materiel/proposition.tsx"), /annulerRetenir\(\{ posteId, lienId: r.lienId, annulation \}\)[\s\S]*?accueil,\n\s*\}/);
+  assert.match(read("app/(app)/(plein-ecran)/entreprises/[id]/prix/liste-prix.tsx"), /accueille=\{ACCUEIL_PRIX\}/);
+  assert.equal(read("app/(app)/_poste-materiel/materiel-du-prix.tsx").match(/accueil: ACCUEIL_PRIX/g)?.length, 2);
   // Aucun autre panneau du code ne demande la place.
   const demandeurs = sources("app").filter((p) => /\baccueille=\{/.test(read(p)));
-  assert.deepEqual(demandeurs.sort(), ["app/(app)/_carte/cartes-au-garder.tsx", "app/(app)/_carte/panneau-carte.tsx", "app/(app)/_decisions/decisions.tsx"]);
+  assert.deepEqual(demandeurs.sort(), [
+    "app/(app)/(plein-ecran)/chantiers/devis/[quoteId]/panneau-poste.tsx",
+    "app/(app)/(plein-ecran)/entreprises/[id]/prix/liste-prix.tsx",
+    "app/(app)/_carte/cartes-au-garder.tsx",
+    "app/(app)/_carte/panneau-carte.tsx",
+    "app/(app)/_decisions/decisions.tsx",
+    "app/(app)/_poste-materiel/aide.tsx",
+  ]);
   assert.match(message, /\{message && !dansPanneau && bande\(message, false\)\}/);
   // Le même « Annuler » (la même action), pas une copie ; « Changer » n'ouvre pas un second panneau par-dessus.
   assert.match(message, /onAnnuler=\{m\.annuler \? \(\) => void annuler\(m\) : undefined\}/);

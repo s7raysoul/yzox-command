@@ -47,7 +47,7 @@ export default async function PostesAChiffrerPage({ params }: { params: Promise<
       </div>
       <div className="px-3 pt-3">
         {/* Toujours là pour un chiffrage terminé : un prix gardé relit la page, et la liste de l'arrivée reste à l'écran. */}
-        {estimation?.status === "done" && !fige && <PostesSansPrix estimateId={estimation.id} lu={estimation.updated_at} postes={sansPrix} compteRenduHref={`/chantiers/${id}/offre/${companyId}/bordereau-rempli`} />}
+        {estimation?.status === "done" && !fige && <PostesSansPrix companyId={companyId} estimateId={estimation.id} lu={estimation.updated_at} postes={sansPrix} compteRenduHref={`/chantiers/${id}/offre/${companyId}/bordereau-rempli`} />}
         {/* Plus rien à chiffrer : la page ne s'arrête pas sur un titre seul (vu au navigateur, étape 15), elle mène à tous les
             postes, où un prix se change, et à l'offre. */}
         {estimation?.status === "done" && sansPrix.length === 0 && (

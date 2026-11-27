@@ -11,7 +11,8 @@ import { cn } from "@/kit/cn";
 import { useMessage } from "@/kit/message";
 import { Panneau } from "@/kit/panneau";
 import type { PrixPropose } from "@/quotes/propositions-prix";
-import { gesteBibliotheque, lu, parUnite, refusDuPrix, probleme, quantiteEnClair, totalLigne, uniteEnClair, UNITES, type Poste } from "./postes";
+import { gesteBibliotheque, lu, parUnite, prixPris, prixTape, refusDuPrix, probleme, quantiteEnClair, totalLigne, uniteEnClair, UNITES, type Poste } from "./postes";
+import { ACCUEIL_POSTE, AideMateriel } from "@/app/(app)/_poste-materiel/aide";
 
 export { parUnite };
 import { auReseau } from "@/lib/au-reseau";
@@ -106,9 +107,18 @@ export function PanneauPoste({
     const t = setTimeout(() => (cible === "prix" ? prixRef.current : designationRef.current)?.focus(), 80);
     return () => clearTimeout(t);
   }, [ouvert, cle, cible]);
+  // « Changer ce poste avec l'IA » se décide à l'ouverture du poste : un poste neuf qui s'enregistre pendant qu'on le tape ne
+  // fait pas surgir le bouton en haut du panneau (tout sautait d'un cran sous le doigt). Il sera là à la prochaine ouverture.
+  const [iaAuDepart, setIaAuDepart] = useState(Boolean(ia));
+  const [ouvertPrecedent, setOuvertPrecedent] = useState(ouvert);
+  if (ouvert !== ouvertPrecedent) {
+    setOuvertPrecedent(ouvert);
+    if (ouvert) setIaAuDepart(Boolean(ia));
+  }
   const [clePrecedente, setClePrecedente] = useState(cle);
   if (cle !== clePrecedente) {
     setClePrecedente(cle);
+    setIaAuDepart(Boolean(ia));
     setPropositions([]);
     setFrappe(false);
     setConfirmer(false);
@@ -165,6 +175,8 @@ export function PanneauPoste({
         onFermer();
       }}
       titre={`Poste ${rang}`}
+      // Les messages de l'aide devant un poste sans prix (« Annuler » d'un matériel retenu) se posent ici, pas derrière.
+      accueille={ACCUEIL_POSTE}
       pied={
         <div className="flex flex-col gap-2">
           {souci && (
@@ -185,7 +197,7 @@ export function PanneauPoste({
       {/* pb-8 : le dernier réglage (« En option », la bibliothèque) ne passe jamais sous le pied de la feuille à 390 px. */}
       <div className="flex flex-col gap-4 pb-8">
         {/* Maquette, écran 7 : l'IA change ce poste (et propose les postes liés) ; rien n'est écrit avant « Appliquer ». */}
-        {ia && <BoutonIA dispo={ia.dispo} onClick={ia.onChanger}>Changer ce poste avec l&apos;IA</BoutonIA>}
+        {ia && iaAuDepart && <BoutonIA dispo={ia.dispo} onClick={ia.onChanger}>Changer ce poste avec l&apos;IA</BoutonIA>}
         <div>
           <label htmlFor="poste-designation" className="mx-1 mb-1.5 block text-second font-semibold text-encre-2">
             Désignation
@@ -285,7 +297,7 @@ export function PanneauPoste({
               ref={prixRef}
               inputMode="decimal"
               value={poste.prix}
-              onChange={(e) => onChanger({ prix: e.target.value, depuisBibliotheque: null })}
+              onChange={(e) => onChanger(prixTape(e.target.value))}
               enterKeyHint="next"
               onKeyDown={(e) => {
                 // Entrée : le poste suivant (ou un nouveau), comme le bouton du bas.
@@ -304,6 +316,20 @@ export function PanneauPoste({
               </p>
             )}
           </div>
+        </div>
+        {/* L'aide devant un poste sans prix (lot « poste-materiel ») : juste sous la case, au-dessus du clavier des chiffres.
+            Elle ne remplit jamais la case ; seul « Prendre » y met un prix, comme une frappe (prixPris). */}
+        <div className="-mt-2 empty:hidden">
+          <AideMateriel
+            key={poste.cle}
+            companyId={companyId}
+            entreprise={entreprise}
+            designation={poste.designation}
+            unite={poste.unite}
+            prix={poste.prix}
+            onPrendre={(p) => onChanger(prixPris(p))}
+            onTaperPrix={() => setTimeout(() => prixRef.current?.focus(), 30)}
+          />
         </div>
         <p className="-mt-2 mx-1 text-second text-encre-2">
           {total !== null ? (

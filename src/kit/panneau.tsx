@@ -76,6 +76,14 @@ export function Panneau({
 
   // Clavier ouvert au téléphone : le pied défile avec le contenu ; piedEnVue retire la pastille quand on l'a atteint.
   const [court, setCourt] = useState(false);
+  // Le contenu a-t-il défilé ? Le titre prend alors un filet (le texte ne semble plus passer dessous).
+  const [contenuDefile, setContenuDefile] = useState(false);
+  // Fermé : le filet part avec lui (il ne doit pas réapparaître à la réouverture, contenu revenu en haut).
+  const [ouvertAvant, setOuvertAvant] = useState(ouvert);
+  if (ouvert !== ouvertAvant) {
+    setOuvertAvant(ouvert);
+    if (!ouvert) setContenuDefile(false);
+  }
   const [piedEnVue, setPiedEnVue] = useState(true);
   const defile = useRef<HTMLDivElement>(null);
   const piedRef = useRef<HTMLDivElement>(null);
@@ -168,10 +176,14 @@ export function Panneau({
       aria-labelledby={titreId}
       aria-describedby={intro ? introId : undefined}
       data-panneau
+      // Un panneau ouvert par-dessus un autre (la recherche du matériel sur le panneau d'un poste) est son enfant dans l'arbre de
+      // React, qui y fait remonter « close » et « cancel » : seuls ceux de ce panneau-ci comptent.
       onCancel={(event) => {
+        if (event.target !== event.currentTarget) return;
         if (verrouille) event.preventDefault();
       }}
       onClose={(event) => {
+        if (event.target !== event.currentTarget) return;
         if (fermeParParent.current) {
           fermeParParent.current = false;
           return;
@@ -203,7 +215,13 @@ export function Panneau({
             ouvert ; aucune place sans nom. Zone polie, mise en silence si le message a déjà été lu. Avant « Fermer » : Maj+Tab y
             mène. */}
         {accueille && <div ref={emplacement} role="status" aria-live="polite" data-emplacement-message className="shrink-0 px-3 pt-3 empty:p-0 lg:px-4 lg:pt-4" />}
-        <div className="relative shrink-0 pt-2.5 pr-[max(1.25rem,env(safe-area-inset-right))] pl-[max(1.25rem,env(safe-area-inset-left))] lg:px-5 lg:pt-6">
+        {/* Quand le contenu a défilé, un filet sous le titre : le texte qui remonte ne semble plus passer sous le titre. */}
+        <div
+          className={cn(
+            "relative z-10 shrink-0 pt-2.5 pr-[max(1.25rem,env(safe-area-inset-right))] pl-[max(1.25rem,env(safe-area-inset-left))] transition-shadow lg:px-5 lg:pt-6",
+            contenuDefile && "shadow-[0_1px_0_var(--filet)]",
+          )}
+        >
           <span aria-hidden className="mx-auto mb-3.5 block h-[5px] w-10 rounded-full bg-filet lg:hidden" />
           <button
             type="button"
@@ -227,6 +245,7 @@ export function Panneau({
           )}
         </div>
         <div
+          onScroll={(e) => setContenuDefile(e.currentTarget.scrollTop > 2)}
           className={cn(
             piedQuiDefile ? "shrink-0" : "min-h-0 overflow-y-auto",
             "pt-4 pr-[max(1rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))] lg:px-5",
