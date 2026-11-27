@@ -23,6 +23,10 @@ export const uniteEnMots = (u: string | null | undefined) => quantiteEnMots(1, u
 /** Le nom d'un article dans une phrase : sa désignation, à défaut son numéro. */
 export const nomArticle = (a: Pick<ArticleVu, "designation" | "numero">) => titreArticle({ designation: a.designation, article: a.numero });
 
+/** « 2 m² par m² », « 0.028 m³ par m » : la quantité de matériel d'un lien, par unité du poste. */
+export const quantiteParUnite = (q: number, uniteArticle: string | null | undefined, unitePoste: string | null | undefined) =>
+  `${String(Number(q.toFixed(6)))} ${uniteEnMots(uniteArticle)} par ${uniteEnMots(unitePoste)}`;
+
 /** « 2 × », la quantité par unité du poste quand elle n'est pas 1. */
 export const fois = (q: number) => (q !== 1 ? `${Number(q.toFixed(6))} × ` : "");
 

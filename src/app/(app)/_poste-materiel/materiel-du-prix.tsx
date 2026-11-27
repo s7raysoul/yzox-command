@@ -10,7 +10,7 @@ import { NOM_APPLICATION } from "@/brand/nom";
 import { useMessage } from "@/kit/message";
 import { useMateriels } from "./articles";
 import { FeuilleMateriel } from "./feuille-materiel";
-import { fois, Recu, uniteEnMots } from "./pieces";
+import { quantiteParUnite, Recu } from "./pieces";
 
 // Le matériel d'un prix posé (lot « poste-materiel ») : dans le panneau d'un prix de la bibliothèque, à part et en gris, sous
 // les champs du prix. « Matériel relié » et « Défaire le lien » (avec « Annuler » dans le message, qui le refait) ; un poste
@@ -79,7 +79,7 @@ export function MaterielDuPrixPose({
             <span className="min-w-0 [overflow-wrap:anywhere]">
               <b className="font-semibold">{lien.article.designation ?? (lien.article.numero ? `Article ${lien.article.numero}` : "Article sans nom")}</b>
               <span className="block text-second text-encre-2">
-                {`${fois(lien.quantite)}${uniteEnMots(lien.article.unite)} par ${uniteEnMots(unite)}`}
+                {quantiteParUnite(lien.quantite, lien.article.unite, unite)}
                 {lien.dernierPrix !== null
                   ? `, ${prixEnClair(lien.dernierPrix)} ${parUnite(lien.article.unite, lien.k.m)}${lien.dernierLe ? ` payé le ${shortDate(lien.dernierLe)}` : ""}`
                   : lien.articleEtat === "propose"

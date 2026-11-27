@@ -9,7 +9,7 @@ import { NOM_APPLICATION } from "@/brand/nom";
 import { Carte } from "@/kit/carte";
 import { Ligne } from "@/kit/ligne";
 import { useMessage } from "@/kit/message";
-import { fois, uniteEnMots } from "./pieces";
+import { quantiteParUnite } from "./pieces";
 
 // La fiche d'un article des prix d'achat (lot « poste-materiel ») : les postes des bibliothèques qui l'utilisent. Le rond
 // défait le lien, « Annuler » dans le message le refait ; aucun prix ne change, ni le prix posé ni le prix d'achat. Un poste
@@ -57,7 +57,7 @@ export function PostesDeLArticle({ postes, uniteArticle }: { postes: readonly Po
               titreSurDeuxLignes
               sousTitre={[
                 p.entreprise,
-                `${fois(p.quantite)}${uniteEnMots(uniteArticle)} par ${uniteEnMots(p.unite)}`,
+                quantiteParUnite(p.quantite, uniteArticle, p.unite),
                 p.etat === "a_confirmer" ? "le poste a changé depuis : à reconfirmer" : p.etat === "absent" ? "n'est plus dans vos prix posés" : null,
               ]
                 .filter(Boolean)
