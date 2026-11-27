@@ -194,11 +194,15 @@ function Contenu({
   );
 }
 
-/** La première suggestion qui vaut pour cet article (même unité d'article), puis celle de la désignation (même unité que le poste). */
+/**
+ * Les quantités à reprendre d'un appui, la première choisie d'avance : ce que dit la désignation du poste d'abord (même unité
+ * que le poste), puis celles données par l'écran (celle du voisin, même unité d'article), sans doublon.
+ */
 export function suggestionsPour(article: Pick<ArticleVu, "unite">, poste: { designation: string; unite: string | null }, suggestions: readonly Suggestion[]): Suggestion[] {
-  const rendu = suggestions.filter((s) => unitesEgales(s.uniteArticle, article.unite));
+  const rendu: Suggestion[] = [];
   const lu = quantiteLue(poste.designation);
-  if (lu && unitesEgales(article.unite, poste.unite) && !rendu.some((s) => s.nombre === lu.nombre)) rendu.push({ texte: `La désignation dit « ${lu.texte} »`, nombre: lu.nombre, uniteArticle: article.unite });
+  if (lu && unitesEgales(article.unite, poste.unite)) rendu.push({ texte: `La désignation dit « ${lu.texte} »`, nombre: lu.nombre, uniteArticle: article.unite });
+  for (const s of suggestions) if (unitesEgales(s.uniteArticle, article.unite) && !rendu.some((x) => x.nombre === s.nombre)) rendu.push(s);
   return rendu;
 }
 

@@ -56,10 +56,11 @@ export function MaterielDuPrixPose({
       r.message,
       refaire
         ? {
+            // Une annulation refusée se dit ici, dans le panneau ouvert, pas derrière lui.
             annuler: async () => {
-              const a = await refaireLeLien(refaire);
+              const a = await refaireLeLien(refaire).catch(() => ({ error: "pas de réseau, réessayez." }));
+              if (a.error) setErreur(`Annulation impossible : ${a.error}`);
               onChange();
-              return a;
             },
             accueil: ACCUEIL_PRIX,
           }
@@ -82,9 +83,9 @@ export function MaterielDuPrixPose({
       annulation
         ? {
             annuler: async () => {
-              const a = await annulerRetenir({ posteId, lienId: r.lienId, annulation });
+              const a = await annulerRetenir({ posteId, lienId: r.lienId, annulation }).catch(() => ({ error: "pas de réseau, réessayez." }));
+              if (a.error) setErreur(`Annulation impossible : ${a.error}`);
               onChange();
-              return a;
             },
             accueil: ACCUEIL_PRIX,
           }

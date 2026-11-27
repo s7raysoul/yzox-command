@@ -66,6 +66,7 @@ function Contenu({ liste, pris, parUnite, onChoisir }: { liste: readonly PosteVo
           </span>
           <span className="min-w-0 flex-1">
             <span className="line-clamp-3 text-courant leading-snug font-semibold">{p.designation}</span>
+            {p.cote && <span className="mt-0.5 block text-second font-semibold text-encre">{p.cote}</span>}
             <MaterielDuVoisin voisin={p} />
           </span>
           <span className="shrink-0 text-right text-courant font-bold tabular-nums">

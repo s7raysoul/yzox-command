@@ -335,7 +335,7 @@ test("message, règle 6 : seul le panneau qui découle du geste accueille son me
   assert.match(read("app/(app)/(plein-ecran)/chantiers/devis/[quoteId]/panneau-poste.tsx"), /accueille=\{ACCUEIL_POSTE\}/);
   assert.match(read("app/(app)/_poste-materiel/aide.tsx"), /accueille=\{accueil\}/);
   assert.match(read("app/(app)/_poste-materiel/aide.tsx"), /annuler: \(\) => setChoix\(avant\), accueil \}/);
-  assert.match(read("app/(app)/_poste-materiel/proposition.tsx"), /annulerRetenir\(\{ posteId, lienId: r.lienId, annulation \}\);[\s\S]*?accueil,\n\s*\}/);
+  assert.match(read("app/(app)/_poste-materiel/proposition.tsx"), /annulerRetenir\(\{ posteId, lienId: r.lienId, annulation \}\)[\s\S]*?accueil,\n\s*\}/);
   assert.match(read("app/(app)/(plein-ecran)/entreprises/[id]/prix/liste-prix.tsx"), /accueille=\{ACCUEIL_PRIX\}/);
   assert.equal(read("app/(app)/_poste-materiel/materiel-du-prix.tsx").match(/accueil: ACCUEIL_PRIX/g)?.length, 2);
   // Aucun autre panneau du code ne demande la place.

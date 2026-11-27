@@ -78,6 +78,12 @@ export function Panneau({
   const [court, setCourt] = useState(false);
   // Le contenu a-t-il défilé ? Le titre prend alors un filet (le texte ne semble plus passer dessous).
   const [contenuDefile, setContenuDefile] = useState(false);
+  // Fermé : le filet part avec lui (il ne doit pas réapparaître à la réouverture, contenu revenu en haut).
+  const [ouvertAvant, setOuvertAvant] = useState(ouvert);
+  if (ouvert !== ouvertAvant) {
+    setOuvertAvant(ouvert);
+    if (!ouvert) setContenuDefile(false);
+  }
   const [piedEnVue, setPiedEnVue] = useState(true);
   const defile = useRef<HTMLDivElement>(null);
   const piedRef = useRef<HTMLDivElement>(null);

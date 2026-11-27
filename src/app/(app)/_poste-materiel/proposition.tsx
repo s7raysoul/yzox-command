@@ -115,10 +115,17 @@ export function PropositionDePrix({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cle, tour]);
 
-  // Le résultat arrivé est amené à la vue (au téléphone, il tombait sous la barre du bas).
+  // Le résultat arrivé est amené à la vue (au téléphone, il tombait sous la barre du bas), mais seulement après un appui
+  // (« Proposer un prix », un voisin, « Retenir », une quantité) : jamais après une pause de frappe, ni pendant qu'un champ
+  // du panneau a le curseur (la désignation qu'on tape ne sort pas de la vue).
+  const amener = useRef(true);
   const cleVue = reponse ? `${reponse.cle}|${reponse.etat.sorte}` : null;
   useEffect(() => {
-    if (cleVue) resultatRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    if (!cleVue || !amener.current) return;
+    amener.current = false;
+    const actif = document.activeElement;
+    if (actif instanceof HTMLInputElement || actif instanceof HTMLTextAreaElement) return;
+    resultatRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }, [cleVue]);
 
   const etat = reponse?.etat ?? null;
@@ -134,6 +141,7 @@ export function PropositionDePrix({
     setEnCours(false);
     if ("error" in r) return setErreurGeste(r.error);
     setFeuille(null);
+    amener.current = true;
     setTour((t) => t + 1);
     const posteId = voisin.id;
     const annulation = r.annulation;
@@ -141,16 +149,25 @@ export function PropositionDePrix({
       r.message,
       annulation
         ? {
+            // Une annulation refusée se dit ici, dans le panneau ouvert (le message commun d'échec, sans action, resterait
+            // derrière) : rien n'est rendu au message, qui ne dit donc rien de plus.
             annuler: async () => {
-              const a2 = await annulerRetenir({ posteId, lienId: r.lienId, annulation });
+              const a2 = await annulerRetenir({ posteId, lienId: r.lienId, annulation }).catch(() => ({ error: "pas de réseau, réessayez." }));
+              if (a2.error) setErreurGeste(`Annulation impossible : ${a2.error}`);
+              amener.current = true;
               setTour((t) => t + 1);
-              return a2;
             },
             accueil,
           }
         : undefined,
     );
   }
+
+  const choisirVoisin = (id: string) => {
+    amener.current = true;
+    setFeuille(null);
+    setVoisinId(id);
+  };
 
   /** Les quantités à reprendre d'un appui pour le matériel de ce poste : celle du voisin (même sorte de matériel) d'abord. */
   const suggestionsDuPoste: Suggestion[] = voisin?.lien ? [{ texte: "Comme votre poste voisin", nombre: voisin.lien.quantite, uniteArticle: voisin.lien.unite }] : [];
@@ -175,7 +192,7 @@ export function PropositionDePrix({
             Recherche du poste voisin dans votre bibliothèque…
           </p>
         ) : etat.sorte === "sans_voisin" ? (
-          <SansVoisin liste={reponse!.liste} parUnite={parUnite} onChoisir={(id) => setVoisinId(id)} onTous={() => setFeuille("voisins")} onTaperPrix={onTaperPrix} />
+          <SansVoisin liste={reponse!.liste} parUnite={parUnite} onChoisir={choisirVoisin} onTous={() => setFeuille("voisins")} onTaperPrix={onTaperPrix} />
         ) : (
           <>
             {voisin && etat.sorte !== "calcul" && <CarteVoisin voisin={voisin} entreprise={entreprise} parUnite={parUnite} onAutre={() => setFeuille("voisins")} />}
@@ -241,6 +258,7 @@ export function PropositionDePrix({
         quantiteDeDepart={quantiteActuelle}
         onChoisir={(_, q) => {
           setFeuille(null);
+          amener.current = true;
           onQuantite(q);
         }}
       />
@@ -251,10 +269,7 @@ export function PropositionDePrix({
           liste={reponse.liste}
           pris={voisin?.id ?? null}
           parUnite={parUnite}
-          onChoisir={(id) => {
-            setFeuille(null);
-            setVoisinId(id);
-          }}
+          onChoisir={choisirVoisin}
         />
       )}
     </section>
@@ -303,6 +318,7 @@ function SansVoisin({ liste, parUnite, onChoisir, onTous, onTaperPrix }: { liste
               <button type="button" onClick={() => onChoisir(p.id)} className="flex min-h-15 w-full items-start gap-3 px-3.5 py-2.5 text-left hover:bg-carte-2">
                 <span className="min-w-0 flex-1">
                   <span className="line-clamp-2 text-courant leading-snug font-semibold">{p.designation}</span>
+                  {p.cote && <span className="mt-0.5 block text-second font-semibold text-encre">{p.cote}</span>}
                   <MaterielDuVoisin voisin={p} />
                 </span>
                 <span className="shrink-0 text-right text-courant font-bold tabular-nums">

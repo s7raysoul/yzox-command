@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { annulationPossible, articleDuVoisin, choisirVoisin, cleDeCalcul, etatDuCalcul, memeUnite, quantiteDuPoste, quantiteValable } from "./aide-poste";
 import type { ArticleVu, LienVu, PosteAvecLien } from "./poste-materiel";
+import { coteDistinctive, quantiteDite } from "./poste-sans-prix";
 
 // Des désignations telles qu'on les lit dans la bibliothèque de référence et sur les factures, des prix arrondis : rien de ce
 // fichier ne va en base.
@@ -173,4 +174,69 @@ test("C7 : « Annuler » après « Retenir » ne se propose que s'il remet exact
   assert.equal(annulationPossible(null), true, "un lien nouveau : on le retire");
   assert.equal(annulationPossible({ etat: "lie" }), true, "un lien remplacé : on le remet");
   assert.equal(annulationPossible({ etat: "a_confirmer" }), false, "un lien « à confirmer » repris : la base l'a effacé");
+});
+
+// ——— Seconde relecture : la quantité du voisin n'écrase jamais ce que dit la désignation du poste ———
+
+function plaque(id: string, designation: string, prix: number): ArticleVu {
+  return { ...article(id, designation, prix, -30), complement: null, achats: 3, dernier_le: "2026-10-01", lignes: [{ prix, rabais_pct: -30, le: "2026-10-01" }] };
+}
+const P125 = plaque("p125", "Fermacell plaque 12.5 mm", 12);
+const P15 = plaque("p15", "Fermacell plaque 15 mm", 14);
+const LIEN_P125 = (quantite: number) => lien(P125, { quantite, designationConfirmee: "Cloison fibres-gypse 12.5 mm, une plaque par face" });
+const VOISIN_125 = (designation: string, quantite: number) => [poste("v", designation, "m2", 70, LIEN_P125(quantite))];
+const calcul = (posteDesignation: string, nouveau: ArticleVu, quantiteRegles: number | null, biblio: PosteAvecLien[]) => {
+  const p = { designation: posteDesignation, unit: "m2" };
+  const { choisi } = choisirVoisin(p, biblio, "v");
+  return etatDuCalcul({ poste: p, choisi, nouveau: { article: nouveau, quantite: { nombre: quantiteRegles, origine: "regles" } }, prixPayes: new Map([[P125.cle, P125], [P15.cle, P15]]), aujourdhui: "2026-11-27" });
+};
+
+test("rejeu 1 : « 2 plaques par face » (4) contre un voisin à « une plaque par face » (2) : la désignation du poste l'emporte, 102.00, pas 74.00 « Proche »", () => {
+  assert.equal(quantiteDite("Cloison fibres-gypse 15 mm, 2 plaques par face"), 4);
+  assert.equal(quantiteDite("Cloison fibres-gypse 12.5 mm, une plaque par face"), 2);
+  assert.equal(quantiteDite("Cloison Fermacell 15 mm"), null);
+  const e = calcul("Cloison fibres-gypse 15 mm, 2 plaques par face", P15, 4, VOISIN_125("Cloison fibres-gypse 12.5 mm, une plaque par face", 2));
+  assert.ok(e.sorte === "calcul" && e.proposition.propose);
+  assert.equal(e.quantite, 4);
+  assert.equal(e.origine, "designation");
+  // 70 − 2 × 12 + 4 × 14 = 102.
+  assert.equal(e.proposition.prix, 102);
+});
+
+test("rejeu 2 : le même article, mais 2 plaques par face (4) contre une (2) : le calcul ordinaire (94), jamais le prix du voisin tel quel", () => {
+  const e = calcul("Cloison fibres-gypse 12.5 mm, 2 plaques par face", P125, 4, VOISIN_125("Cloison fibres-gypse 12.5 mm, une plaque par face", 2));
+  assert.ok(e.sorte === "calcul" && e.proposition.propose);
+  assert.equal(e.proposition.memeMateriel, false);
+  assert.equal(e.quantite, 4);
+  // 70 − 2 × 12 + 4 × 12 = 94.
+  assert.equal(e.proposition.prix, 94);
+});
+
+test("rejeu 3 : un doublage (1 plaque) contre une cloison (une plaque par face, 2) : la quantité du voisin n'est pas reprise", () => {
+  assert.equal(quantiteDite("Doublage fibres-gypse 15 mm, 1 plaque, sur ossature"), 1);
+  const e = calcul("Doublage fibres-gypse 15 mm, 1 plaque, sur ossature", P15, 1, VOISIN_125("Cloison fibres-gypse 12.5 mm, une plaque par face", 2));
+  assert.ok(e.sorte === "calcul");
+  assert.equal(e.quantite, 1);
+  assert.notEqual(e.origine, "voisin");
+});
+
+test("quantité reprise du voisin quand les deux désignations sont muettes : toujours « À vérifier », avec la raison ; dite par les deux et égale : pas de remarque", () => {
+  const muet = calcul("Cloison Fermacell 15 mm", P15, 1, VOISIN_125("Cloison Fermacell 12.5 mm", 2));
+  assert.ok(muet.sorte === "calcul" && muet.proposition.propose);
+  assert.equal(muet.origine, "voisin");
+  assert.equal(muet.quantite, 2);
+  assert.equal(muet.proposition.confiance, "à vérifier");
+  assert.ok(muet.proposition.remarques.some((r) => /Quantité reprise de votre poste voisin/.test(r)));
+  const dits = calcul("Cloison fibres-gypse 15 mm, une plaque par face", P15, 2, VOISIN_125("Cloison fibres-gypse 12.5 mm, une plaque par face", 2));
+  assert.ok(dits.sorte === "calcul" && dits.proposition.propose);
+  assert.equal(dits.origine, "voisin");
+  assert.ok(dits.proposition.remarques.every((r) => !/Quantité reprise/.test(r)));
+});
+
+test("d : sous un poste proposé, ce qui le distingue (une seule épaisseur lue), jamais deux valeurs", () => {
+  assert.equal(coteDistinctive({ designation: LAINE(60) }, { designation: LAINE(140) }), "Épaisseur 140 mm (ce poste : 60 mm)");
+  assert.equal(coteDistinctive({ designation: "Isolation laine 60 mm" }, { designation: "Isolation thermique en panneaux EPS λD 0.036, 2 couches 2x120 mm (240 mm), pose libre" }), null);
+  assert.equal(coteDistinctive({ designation: "Travaux en régie" }, { designation: "Régie charpentier" }), null);
+  const { liste } = choisirVoisin({ designation: "Isolation laine minérale 60 mm", unit: "m2" }, BIBLIO);
+  assert.ok(liste.some((p) => p.cote === "Épaisseur 140 mm (ce poste : 60 mm)"));
 });

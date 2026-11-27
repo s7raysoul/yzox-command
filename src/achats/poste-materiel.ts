@@ -163,6 +163,12 @@ export async function lirePrixPayes(supabase: Client, cles: readonly CleArticle[
     const datee = a.lignes!.find((l) => l.le != null);
     a.dernier_prix = datee ? datee.prix : a.dernier_prix;
     a.dernier_le = datee ? datee.le : null;
+    // Les bornes (« payé de … à … ») sans les lignes sans date, comme le dernier prix ; la base les compte encore.
+    const datees = a.lignes!.filter((l) => l.le != null).map((l) => l.prix);
+    if (datees.length > 0) {
+      a.prix_min = Math.min(...datees);
+      a.prix_max = Math.max(...datees);
+    }
   }
   return rendu;
 }

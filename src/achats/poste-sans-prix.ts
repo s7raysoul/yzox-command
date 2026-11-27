@@ -609,7 +609,7 @@ type Verdict = { ok: true; a: number; n: number; prixA: PrixLu; prixN: PrixLu; r
  * produits différents, le matériel qui pèse trop, les dates, les prix qui varient, un seul achat, le poste composé, un voisin
  * peu ressemblant.
  */
-type Remarque = { poids: number; texte: string };
+export type Remarque = { poids: number; texte: string };
 
 const enOrdre = (r: readonly Remarque[]) => [...r].sort((x, y) => y.poids - x.poids).map((x) => x.texte);
 
@@ -699,12 +699,20 @@ export function garder(d: { voisin: Voisin; ancien: Materiel; nouveau: Materiel;
  * proposerPrix (garder) : rien n'est affaibli, un refus dit pourquoi. Une quantité qui passe d'une unité à l'autre (des mètres
  * de latte par m² de lattage) n'est jamais « Proche » : elle vient d'une estimation, on ne la devine pas.
  */
-export function calculer(d: { poste: { designation: string; unit: string | null }; voisin: Voisin; ancien: Materiel; nouveau: Materiel; aujourdhui: string }): Proposition {
+export function calculer(d: {
+  poste: { designation: string; unit: string | null };
+  voisin: Voisin;
+  ancien: Materiel;
+  nouveau: Materiel;
+  aujourdhui: string;
+  /** Des raisons de plus, venues de qui appelle (la quantité reprise du voisin) : jamais moins que les garde-fous. */
+  enPlus?: readonly Remarque[];
+}): Proposition {
   const { poste, voisin: v, ancien, nouveau, aujourdhui } = d;
   const verdict = garder({ voisin: v, ancien, nouveau, aujourdhui, unitePoste: poste.unit });
   if (!verdict.ok) return { propose: false, raison: verdict.raison, materiel: nouveau, voisin: v };
   const famille = famillesDe(poste.designation)[0] ?? nouveau.famille;
-  const r: Remarque[] = [...verdict.remarques];
+  const r: Remarque[] = [...verdict.remarques, ...(d.enPlus ?? [])];
   for (const [m, unitePoste, de] of [
     [ancien, v.poste.unit, "votre poste voisin"],
     [nouveau, poste.unit, "ce poste"],
@@ -766,6 +774,28 @@ export function ressemblance(poste: { designation: string }, candidat: { designa
   return s + jaccard(mots(poste.designation), mots(candidat.designation));
 }
 
+/**
+ * Ce qui distingue un poste de la bibliothèque, à montrer sous sa désignation coupée : son épaisseur (ou sa section) lue dans
+ * la partie qui parle de la matière, avec celle du poste quand elle est lue aussi (« Épaisseur 140 mm (ce poste : 60 mm) »).
+ * Seulement une valeur lue sans doute : plusieurs épaisseurs, ou des couches (« 2x120 mm (240 mm) ») : rien. Rien d'inventé.
+ */
+export function coteDistinctive(poste: { designation: string }, candidat: { designation: string }): string | null {
+  const famille = famillesDe(candidat.designation)[0] ?? famillesDe(poste.designation)[0];
+  if (!famille) return null;
+  const c = lireCotes(partieDe(candidat.designation, famille));
+  const p = lireCotes(partieDe(poste.designation, famille));
+  if (c.couches !== 1) return null;
+  if (c.epaisseurs.length === 1) {
+    const ici = p.couches === 1 && p.epaisseurs.length === 1 ? ` (ce poste : ${enNombre(p.epaisseurs[0])} mm)` : "";
+    return `Épaisseur ${enNombre(c.epaisseurs[0])} mm${ici}`;
+  }
+  if (c.epaisseurs.length === 0 && c.sections.length === 1) {
+    const ici = p.sections.length === 1 ? ` (ce poste : ${p.sections[0].join("x")} mm)` : "";
+    return `Section ${c.sections[0].join("x")} mm${ici}`;
+  }
+  return null;
+}
+
 /** Le voisin d'un poste, choisi par le patron dans sa bibliothèque : sa ressemblance (mots) et ce qui change, comme voisins(). */
 export function voisinChoisi(poste: { designation: string }, choisi: PosteBiblio): Voisin {
   return { poste: choisi, score: Number(jaccard(mots(poste.designation), mots(choisi.designation)).toFixed(2)), change: ceQuiChange(choisi.designation, poste.designation) };
@@ -783,6 +813,22 @@ export function materielDuLien(article: ArticleAchat, quantite: number, famille?
     facteur: quantite,
     conversion: quantite !== 1 ? `${Number(quantite.toFixed(6))} par unité du poste` : null,
   };
+}
+
+/**
+ * La quantité de matériel par unité que la désignation DIT, 1 compris : « 1 plaque » d'un doublage : 1 ; « 1 plaque par face »
+ * ou « une plaque par face » d'une cloison : 2 ; « 2 plaques par face » : 4 ; « 2 couches » : 2. Rien d'écrit (« Cloison
+ * Fermacell 15 mm ») : null, la désignation est muette. Sert à savoir si deux postes disent la même chose de leur quantité.
+ */
+export function quantiteDite(designation: string): number | null {
+  const famille = famillesDe(designation)[0];
+  const t = normaliser(designation);
+  if (famille === "fibres-gypse" || famille === "plaque-platre") {
+    return /\b[1-3]\s*(x\s*[1-3]\s*)?plaques?\b|\bpar face\b/.test(t) ? plaquesParUnite(designation) : null;
+  }
+  if (!famille) return null;
+  const c = lireCotes(partieDe(designation, famille));
+  return c.couches > 1 ? c.couches : null;
 }
 
 /**

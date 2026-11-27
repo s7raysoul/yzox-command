@@ -1,7 +1,9 @@
 import type { ArticleVu, LienVu, PosteAvecLien } from "./poste-materiel";
 import {
   calculer,
+  coteDistinctive,
   materielDuLien,
+  quantiteDite,
   ressemblance,
   uniteCanonique,
   unitesEgales,
@@ -27,7 +29,9 @@ export type PosteVoisinVu = {
   prix: number;
   /** Trouvé par la règle stricte des voisins (même ouvrage, même unité, mots proches) : il peut être choisi tout seul. */
   proche: boolean;
-  lien: { etat: LienVu["etat"]; designation: string | null; complement: string | null; quantite: number; unite: string | null } | null;
+  /** Ce qui le distingue, sous sa désignation coupée (« Épaisseur 140 mm (ce poste : 60 mm) ») ; null si rien de sûr n'est lu. */
+  cote: string | null;
+  lien:{ etat: LienVu["etat"]; designation: string | null; complement: string | null; quantite: number; unite: string | null } | null;
 };
 
 /** D'où vient la quantité de matériel du poste : du patron, du voisin (même sorte de matériel), de la désignation, ou 1 par défaut. */
@@ -78,6 +82,7 @@ export function choisirVoisin(
     unite: p.unite,
     prix: p.prix!,
     proche,
+    cote: coteDistinctive(poste, p),
     lien: p.lien ? { etat: p.lien.etat, designation: p.lien.article.designation, complement: p.lien.article.complement, quantite: p.lien.quantite, unite: p.lien.article.unite } : null,
   });
   const idsProches = new Set(proches.map((v) => v.poste.id));
@@ -101,19 +106,28 @@ export function articleDuVoisin(choisi: { poste: PosteAvecLien } | null): CleArt
 }
 
 /**
- * La quantité de matériel du poste, par unité du poste : celle que le patron a dite ; sinon celle du voisin quand son article
- * se compte dans la même unité que celui du poste (même sorte de matériel) ; sinon ce que dit la désignation (règles) ; sinon
- * 1 quand l'article se compte dans l'unité du poste ; sinon rien : on la demande, on ne la devine pas.
+ * La quantité de matériel du poste, par unité du poste :
+ *   1. celle que le patron a dite ;
+ *   2. celle du voisin, seulement si son article se compte dans la même unité que celui du poste (même sorte de matériel) ET
+ *      si les deux désignations disent la même chose de leur quantité (la même, ou rien toutes les deux : quantiteDite) ;
+ *      reprise alors que la désignation du poste ne dit rien : « reprise du voisin », à vérifier ;
+ *   3. sinon ce que dit la désignation du poste (règles) : « 2 plaques par face » d'une cloison vaut 4, même si le voisin
+ *      (« 1 plaque par face ») en compte 2 ;
+ *   4. sinon 1 quand l'article se compte dans l'unité du poste ; sinon rien : on la demande, on ne la devine pas.
  */
 export function quantiteDuPoste(d: {
   demandee: QuantiteDemandee;
   uniteArticle: string | null;
   unitePoste: string | null;
-  voisin: { quantite: number; uniteArticle: string | null } | null;
+  /** Ce que la désignation du poste dit de sa quantité (quantiteDite), null si elle n'en dit rien. */
+  ditePoste?: number | null;
+  voisin: { quantite: number; uniteArticle: string | null; dite?: number | null } | null;
 }): { nombre: number; origine: OrigineQuantite } | null {
   const { demandee, uniteArticle, unitePoste, voisin } = d;
+  const ditePoste = d.ditePoste ?? null;
   if (demandee.origine === "vous" && demandee.nombre != null) return { nombre: demandee.nombre, origine: "vous" };
-  if (voisin && unitesEgales(voisin.uniteArticle, uniteArticle)) return { nombre: voisin.quantite, origine: "voisin" };
+  if (voisin && unitesEgales(voisin.uniteArticle, uniteArticle) && ditePoste === (voisin.dite ?? null)) return { nombre: voisin.quantite, origine: "voisin" };
+  if (demandee.nombre == null && ditePoste != null && unitesEgales(uniteArticle, unitePoste)) return { nombre: ditePoste, origine: "designation" };
   if (demandee.nombre != null && unitesEgales(uniteArticle, unitePoste)) return { nombre: demandee.nombre, origine: demandee.nombre !== 1 ? "designation" : "defaut" };
   if (demandee.nombre != null) return { nombre: demandee.nombre, origine: "designation" };
   if (unitesEgales(uniteArticle, unitePoste)) return { nombre: 1, origine: "defaut" };
@@ -139,11 +153,20 @@ export function etatDuCalcul(d: {
   if (l.etat === "a_confirmer") return { sorte: "a_confirmer", voisin: id, lien: l };
   const ancienArticle = l.articleEtat === "paye" ? [...prixPayes.values()].find((a) => sameCle(a.k, l.k)) : undefined;
   if (l.etat !== "lie" || !ancienArticle) return { sorte: "sans_prix", voisin: id, lien: l };
-  const q = quantiteDuPoste({ demandee: nouveau.quantite, uniteArticle: nouveau.article.unite, unitePoste: poste.unit, voisin: { quantite: l.quantite, uniteArticle: ancienArticle.unite } });
+  const ditePoste = quantiteDite(poste.designation);
+  const q = quantiteDuPoste({
+    demandee: nouveau.quantite,
+    uniteArticle: nouveau.article.unite,
+    unitePoste: poste.unit,
+    ditePoste,
+    voisin: { quantite: l.quantite, uniteArticle: ancienArticle.unite, dite: quantiteDite(choisi.poste.designation) },
+  });
   if (!q) return { sorte: "quantite_a_dire", voisin: id };
   const ancien: Materiel = materielDuLien(ancienArticle, l.quantite);
   const n: Materiel = materielDuLien(nouveau.article, q.nombre);
-  return { sorte: "calcul", voisin: id, proposition: calculer({ poste, voisin: choisi.voisin, ancien, nouveau: n, aujourdhui }), quantite: q.nombre, origine: q.origine };
+  // Reprise du voisin alors que la désignation de ce poste ne dit rien de sa quantité : jamais « Proche » pour autant.
+  const enPlus = q.origine === "voisin" && ditePoste === null ? [{ poids: 8, texte: `Quantité reprise de votre poste voisin (${nombreDit(q.nombre)} par unité) : la désignation de ce poste n'en dit rien, vérifiez-la.` }] : [];
+  return { sorte: "calcul", voisin: id, proposition: calculer({ poste, voisin: choisi.voisin, ancien, nouveau: n, aujourdhui, enPlus }), quantite: q.nombre, origine: q.origine };
 }
 
 /** Une quantité par unité tapée : un nombre de plus de 0 à 1000, 6 décimales au plus (la règle de la base) ; null sinon. */
@@ -154,7 +177,9 @@ export function quantiteValable(texte: string): number | null {
   return n > 0 && n <= 1000 ? n : null;
 }
 
-export const sameCle = (x: CleArticle, y: CleArticle) => x.f === y.f && x.a === y.a && x.u === y.u && x.m === y.m;
+const nombreDit = (q: number) => String(Number(q.toFixed(6)));
+
+export const sameCle =(x: CleArticle, y: CleArticle) => x.f === y.f && x.a === y.a && x.u === y.u && x.m === y.m;
 
 /**
  * La clé d'une demande de calcul : tout ce dont le prix proposé dépend à l'écran. Un résultat ne se « prend » que si sa clé est
