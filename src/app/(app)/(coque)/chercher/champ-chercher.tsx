@@ -4,7 +4,7 @@ import { LoaderCircle, Search, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { cn } from "@/kit/cn";
-import { adresseChercher, frappeEnvoyee, suivreAdresse, type SuiviAdresse } from "./resultats";
+import { adresseAvecTexte, adresseChercher, frappeEnvoyee, suivreAdresse, type SuiviAdresse } from "./resultats";
 
 const ATTENTE_MS = 300;
 
@@ -13,7 +13,22 @@ const ATTENTE_MS = 300;
  * d'un chantier retrouve). Entrée cherche tout de suite et range le clavier du téléphone ; la croix vide le champ et ramène les
  * outils. La roue tourne le temps que la page réponde.
  */
-export function ChampChercher({ depart, className }: { depart: string; className?: string }) {
+export function ChampChercher({
+  depart,
+  className,
+  chemin,
+  garder,
+  label = "Chercher un chantier, une commune, un architecte, un client ou un devis",
+  placeholder = "Commune, architecte, client, devis",
+}: {
+  depart: string;
+  className?: string;
+  /** Une autre page qui cherche avec ce champ (Prix d'achat) : son adresse, et ce qu'elle garde de son adresse (ses filtres). */
+  chemin?: string;
+  garder?: Record<string, string>;
+  label?: string;
+  placeholder?: string;
+}) {
   const router = useRouter();
   const minuteur = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [texte, setTexte] = useState(depart);
@@ -42,7 +57,7 @@ export function ChampChercher({ depart, className }: { depart: string; className
   function aller(valeur: string) {
     clearTimeout(minuteur.current);
     setSuivi((s) => frappeEnvoyee(s, valeur));
-    startTransition(() => router.replace(adresseChercher(valeur), { scroll: false }));
+    startTransition(() => router.replace(chemin ? adresseAvecTexte(chemin, valeur, garder) : adresseChercher(valeur), { scroll: false }));
   }
 
   function changer(valeur: string) {
@@ -71,8 +86,8 @@ export function ChampChercher({ depart, className }: { depart: string; className
         name="q"
         value={texte}
         onChange={(event) => changer(event.target.value)}
-        aria-label="Chercher un chantier, une commune, un architecte, un client ou un devis"
-        placeholder="Commune, architecte, client, devis"
+        aria-label={label}
+        placeholder={placeholder}
         autoComplete="off"
         spellCheck={false}
         enterKeyHint="search"

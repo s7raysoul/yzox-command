@@ -31,7 +31,8 @@ const loadCompany = cache(async (id: string) => {
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const company = await loadCompany((await params).id);
-  return { title: company ? `Prix ${deNom(nomCourt(company))}` : "Page introuvable" };
+  // « Prix posés » : jamais confondus avec les prix d'achat des fournisseurs (/prix-achat).
+  return { title: company ? `Prix posés ${deNom(nomCourt(company))}` : "Page introuvable" };
 }
 
 /**
@@ -84,7 +85,7 @@ export default async function PriceLibraryPage({ params, searchParams }: { param
     <>
       <EnTeteSousPage retour={{ href: `/entreprises/${company.id}`, label: court, arriere: true }} titre={court} />
       <div className="px-5 pt-2.5">
-        <h1 className="text-titre">{`Prix ${deNom(court)}`}</h1>
+        <h1 className="text-titre">{`Prix posés ${deNom(court)}`}</h1>
         <p className="mt-1.5 text-second text-encre-2">
           {search
             ? `${formatCount(nombre)} prix pour « ${search} ».`

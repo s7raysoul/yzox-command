@@ -703,6 +703,58 @@ isOneToOne: false
       referencedColumns: ["company_id"]
     }
                   ]
+                },"prix_achat_documents": {
+                  Row: {
+                    "a_regarder": boolean | null,"chemin_fichier": string | null,"cle_contenu": string,"cle_fournisseur": string | null,"company_id": string | null,"compte": boolean,"date_document": string | null,"depose_le": string,"depose_par": string | null,"doute": string | null,"ecart": number | null,"empreinte_fichier": string,"explication": string | null,"fournisseur": string,"garde_le": string | null,"garde_par": string | null,"id": string,"lignes_de_cote": NonNullable<Json>,"lignes_non_lues": number,"monnaie": string,"nombre_lignes": number,"numero_document": string | null,"remplace_le": string | null,"somme_des_lignes": number,"total_ht_imprime": number | null,"type_document": string,"verdict": string,"version": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "a_regarder"?: never,"chemin_fichier"?: string | null,"cle_contenu": string,"cle_fournisseur"?: never,"company_id"?: string | null,"compte": boolean,"date_document"?: string | null,"depose_le"?: string,"depose_par"?: string | null,"doute"?: string | null,"ecart"?: never,"empreinte_fichier": string,"explication"?: string | null,"fournisseur": string,"garde_le"?: string | null,"garde_par"?: string | null,"id"?: string,"lignes_de_cote"?: NonNullable<Json>,"lignes_non_lues"?: number,"monnaie"?: string,"nombre_lignes"?: number,"numero_document"?: string | null,"remplace_le"?: string | null,"somme_des_lignes"?: number,"total_ht_imprime"?: number | null,"type_document": string,"verdict": string,"version"?: string | null
+                  }
+                  Update: {
+                    "a_regarder"?: never,"chemin_fichier"?: string | null,"cle_contenu"?: string,"cle_fournisseur"?: never,"company_id"?: string | null,"compte"?: boolean,"date_document"?: string | null,"depose_le"?: string,"depose_par"?: string | null,"doute"?: string | null,"ecart"?: never,"empreinte_fichier"?: string,"explication"?: string | null,"fournisseur"?: string,"garde_le"?: string | null,"garde_par"?: string | null,"id"?: string,"lignes_de_cote"?: NonNullable<Json>,"lignes_non_lues"?: number,"monnaie"?: string,"nombre_lignes"?: number,"numero_document"?: string | null,"remplace_le"?: string | null,"somme_des_lignes"?: number,"total_ht_imprime"?: number | null,"type_document"?: string,"verdict"?: string,"version"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "prix_achat_documents_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "prix_achat_documents_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "notes_par_entreprise_calcul"
+      referencedColumns: ["company_id"]
+    },{
+      foreignKeyName: "prix_achat_documents_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "project_matches"
+      referencedColumns: ["company_id"]
+    }
+                  ]
+                },"prix_achat_lignes": {
+                  Row: {
+                    "article": string | null,"cle_article": string | null,"cle_recherche": string | null,"commande": string | null,"complement": string | null,"controle": string,"designation": string | null,"document_id": string,"ecart": number | null,"explication": string | null,"hors_total": boolean,"id": string,"majoration_pct": number | null,"montant": number,"nature": string,"position": string | null,"prix_brut": number | null,"prix_net": number | null,"prix_net_unitaire": number,"prix_pour": number,"quantite": number,"rabais_pct": number | null,"rang": number,"rubrique": string | null,"saisie_main": boolean,"unite": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "article"?: string | null,"cle_article"?: never,"cle_recherche"?: never,"commande"?: string | null,"complement"?: string | null,"controle": string,"designation"?: string | null,"document_id": string,"ecart"?: never,"explication"?: string | null,"hors_total"?: boolean,"id"?: string,"majoration_pct"?: number | null,"montant": number,"nature": string,"position"?: string | null,"prix_brut"?: number | null,"prix_net"?: number | null,"prix_net_unitaire": number,"prix_pour"?: number,"quantite": number,"rabais_pct"?: number | null,"rang": number,"rubrique"?: string | null,"saisie_main"?: boolean,"unite"?: string | null
+                  }
+                  Update: {
+                    "article"?: string | null,"cle_article"?: never,"cle_recherche"?: never,"commande"?: string | null,"complement"?: string | null,"controle"?: string,"designation"?: string | null,"document_id"?: string,"ecart"?: never,"explication"?: string | null,"hors_total"?: boolean,"id"?: string,"majoration_pct"?: number | null,"montant"?: number,"nature"?: string,"position"?: string | null,"prix_brut"?: number | null,"prix_net"?: number | null,"prix_net_unitaire"?: number,"prix_pour"?: number,"quantite"?: number,"rabais_pct"?: number | null,"rang"?: number,"rubrique"?: string | null,"saisie_main"?: boolean,"unite"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "prix_achat_lignes_document_id_fkey"
+      columns: ["document_id"]
+isOneToOne: false
+      referencedRelation: "prix_achat_documents"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"profiles": {
                   Row: {
                     "created_at": string,"full_name": string | null,"id": string,"role": string
@@ -1971,6 +2023,32 @@ isOneToOne: true
                            },
 "place_nearby":
 { Args: { "p_project": string,"p_today": string }; Returns: Json
+                           },
+"prix_achat_articles":
+{ Args: { "p_decalage"?: number,"p_limite"?: number,"p_recherche"?: string,"p_sorte"?: string }; Returns: {
+              "achats": number,"article": string,"cle_article": string,"cle_fournisseur": string,"cle_unite": string,"complement": string,"dernier_document_id": string,"dernier_le": string,"dernier_numero": string,"dernier_prix": number,"dernier_type": string,"designation": string,"fournisseur": string,"lignes": number,"lignes_expliquees": number,"monnaie": string,"prix_max": number,"prix_min": number,"quantite_totale": number,"total": number,"unite": string
+            }[]
+                           },
+"prix_achat_enregistrer":
+{ Args: { "p_document": Json,"p_lignes": Json }; Returns: Json
+                           },
+"prix_achat_garder":
+{ Args: { "p_document": string }; Returns: Json
+                           },
+"prix_achat_ligne_controler":
+{ Args: { "p_libelle": string,"p_ligne": Json }; Returns: string
+                           },
+"prix_achat_ligne_de_cote":
+{ Args: { "p_action": string,"p_document": string,"p_ligne"?: Json,"p_rang": number }; Returns: Json
+                           },
+"prix_achat_ligne_ecrire":
+{ Args: { "p_document": string,"p_ligne": Json,"p_rang": number,"p_saisie_main": boolean }; Returns: undefined
+                           },
+"prix_achat_retirer":
+{ Args: { "p_document": string }; Returns: string
+                           },
+"prix_achat_verdict":
+{ Args: { "p_lignes": number,"p_monnaie": string,"p_somme": number,"p_total": number }; Returns: string
                            },
 "project_overview":
 { Args: { "p_canton"?: string,"p_commune"?: string,"p_company"?: string,"p_etat"?: string,"p_kind"?: string,"p_limit"?: number,"p_q"?: string,"p_registre"?: boolean,"p_today": string,"p_view"?: string }; Returns: Json

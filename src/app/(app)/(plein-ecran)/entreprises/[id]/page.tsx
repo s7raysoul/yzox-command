@@ -147,7 +147,7 @@ export default async function EditCompanyPage({
           <Ligne
             href={`/entreprises/${company.id}/prix`}
             pastille={<Calculator />}
-            titre="Prix"
+            titre="Prix posés"
             sousTitre={priceCount ? "Pour chiffrer les séries de prix et les devis" : "Pas encore de prix : importez votre liste"}
             sousTitreLong
             chiffre={priceCount ? formatCount(priceCount) : undefined}

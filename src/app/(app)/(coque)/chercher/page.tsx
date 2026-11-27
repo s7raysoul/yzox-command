@@ -7,6 +7,7 @@ import {
   Mail,
   Map as MapIcon,
   Printer,
+  ReceiptSwissFranc,
   SearchX,
   Settings,
   Store,
@@ -70,7 +71,9 @@ const OUTILS: Outil[] = [
   { href: "/clients", titre: "Clients", detail: "Vos clients et leurs devis", icone: Contact },
   { href: "/carte", titre: "Carte des chantiers", detail: "Vaud, Fribourg, Genève, Neuchâtel", icone: MapIcon },
   { href: "/statistiques", titre: "Statistiques", detail: "Gardés, contactés, signés", icone: ChartColumn },
-  { href: "/entreprises", titre: "Entreprises et prix", detail: "Coordonnées, métiers, listes de prix", icone: Store },
+  { href: "/entreprises", titre: "Entreprises et prix", detail: "Coordonnées, métiers, prix posés", icone: Store },
+  // Lot « prix-achat » : juste sous les prix des entreprises, à part (jamais mêlés).
+  { href: "/prix-achat", titre: "Prix d'achat", detail: "Matériel payé aux fournisseurs, pour tout le groupe", icone: ReceiptSwissFranc },
   { href: "/parametres", titre: "Réglages", detail: "Mon compte, alertes, affichage", icone: Settings },
 ];
 
@@ -197,6 +200,7 @@ async function Resultats({ texte, plus }: { texte: string; plus: boolean }) {
   const { groupes } = lu;
   if (rienTrouve(groupes)) {
     return (
+      <div className="space-y-3.5 lg:space-y-5">
       <Carte className="lg:max-w-[640px]">
         {/* Espaces insécables dans les guillemets : « Toutes » ne se coupe jamais en fin de ligne. */}
         <EtatVide icone={SearchX} titre={`Rien pour « ${texte} »`}>
@@ -205,6 +209,9 @@ async function Resultats({ texte, plus }: { texte: string; plus: boolean }) {
             : "Essayez une commune, le nom d'un bureau ou d'un client, ou un numéro de devis."}
         </EtatVide>
       </Carte>
+      {/* Les prix d'achat ne sont pas cherchés ici : la ligne qui y mène, avec le même texte. */}
+      <ChercherDansLesPrixDAchat texte={texte} />
+      </div>
     );
   }
 
@@ -265,7 +272,19 @@ async function Resultats({ texte, plus }: { texte: string; plus: boolean }) {
           </LienCarte>
         </Carte>
       )}
+      <ChercherDansLesPrixDAchat texte={texte} />
     </div>
+  );
+}
+
+/**
+ * Les prix d'achat ne sont pas lus ici (aucune lecture lourde de plus) : une ligne mène à leur liste, avec la même recherche.
+ */
+function ChercherDansLesPrixDAchat({ texte }: { texte: string }) {
+  return (
+    <Carte className="lg:max-w-[640px]">
+      <Ligne href={`/prix-achat?q=${encodeURIComponent(texte)}`} pastille={<ReceiptSwissFranc />} titre={`Chercher « ${texte} » dans les prix d'achat`} titreSurDeuxLignes fleche />
+    </Carte>
   );
 }
 

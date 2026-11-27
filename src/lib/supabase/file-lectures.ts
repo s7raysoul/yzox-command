@@ -211,6 +211,8 @@ export const FONCTIONS_QUI_LISENT: ReadonlySet<string> = new Set([
   "outcome_top",
   "pastille",
   "place_nearby",
+  // Prix d'achat fournisseurs (20261128100000) : STABLE, légère, hors de la file commune.
+  "prix_achat_articles",
   "project_overview",
   "recherche_generale",
   "relance_postale_trous",

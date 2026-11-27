@@ -9,10 +9,11 @@ PDF, e-mails, exports) : il est figé (voir « L'espace du client »).
 Fichier : `src/app/(app)/_coque/navigation.ts`.
 
 - **Au téléphone**, trois onglets en bas : **Aujourd'hui** (`/`), **Chantiers** (`/chantiers`), **Chercher** (`/chercher`).
-  L'onglet Chercher s'allume aussi sur les outils (Délais, Architectes, Clients, Carte, Statistiques, Entreprises, Équipe,
-  Réglages).
+  L'onglet Chercher s'allume aussi sur les outils (Délais, Architectes, Clients, Carte, Statistiques, Entreprises, Prix
+  d'achat, Équipe, Réglages). Pas de quatrième onglet : Prix d'achat est une ligne de Chercher, juste sous « Entreprises et
+  prix ».
 - **Sur ordinateur**, un menu à gauche : les mêmes trois, puis les outils **Délais** (`/agenda`), **Architectes**,
-  **Clients**, **Carte**, **Statistiques**, **Réglages** (`/parametres`).
+  **Clients**, **Carte**, **Statistiques**, **Prix d'achat** (`/prix-achat`), **Réglages** (`/parametres`).
 - Une seule entrée s'allume à la fois : celle dont l'adresse est le plus long début de la page (`entreeActive`). L'onglet
   Chantiers s'allume aussi sur `/projets/{id}/contact`, le message commun, seule ancienne adresse encore vivante.
 - Le raccourci **Nouveau devis** mène à `/chantiers/devis/nouveau` (`NOUVEAU_DEVIS`).
@@ -74,6 +75,9 @@ Tenus par des tests (`src/garde-fous.test.ts`, `src/kit/kit.test.ts`) :
   … », bouton du bas, message du « Garder », accueil, tour) ; « à préparer » ne se dit que s'il faut un geste du patron
   (`chantiers/[id]/redactions.test.ts`). La liste des chantiers tire son mot de la base, qui ne lit pas les tâches : pendant la
   rédaction d'une lettre née d'un « Garder », elle dit encore « Lettre à préparer ».
+- « **Prix posés** » : les prix de chaque entreprise (sa bibliothèque, qui chiffre les devis) ; « **Prix d'achat** » : ce que
+  le groupe paie à ses fournisseurs. Les deux mots ne se croisent jamais (Chercher, page d'une entreprise, ses prix, page des
+  prix d'achat). Proposé au patron le 26.11.2026, à confirmer.
 - Le **message de retour** dit ce qui vient de se passer avec les mots du geste (« Fribourg écarté ») (`src/kit/message.tsx`).
 
 ## 4. Les jetons v4
@@ -116,6 +120,8 @@ v4 et ne charge pas Figtree.
 | `BarreActions` | barre fixée en bas : un bouton principal large, jusqu'à deux ronds | sa place est mesurée (`--barre-actions-h`), 6rem seulement avant la mesure |
 | `Message` (`message.tsx`) | bande en bas de l'écran, au-dessus des onglets | avec « Annuler » : au moins 10 s, puis le premier appui ailleurs, 30 s au plus ; un message tenu ignore le survol ; avec une action (« Annuler », « Réessayer »), il n'est jamais caché par le panneau qui découle de son geste : il nomme ce panneau (`accueil`), qui l'accueille en tête (`Panneau accueille`), atteint au clavier, lu une seule fois (règle 6) ; seuls « Changer » et la carte au « Garder » accueillent ; tout autre panneau le laisse derrière, inerte, comme avant ; un « Garder » annulé de là ferme la carte et « Changer » de cette ligne |
 | `Pastille` | petite étiquette qui ne se touche pas | — |
+| `Filtres`, `FiltreLien` (`filtres.tsx`) | rangée de pilules-liens de 48 px (pleine à l'encre : prise ; contour fin : les autres), chacune avec son nombre ; `defile` : la rangée défile de côté au téléphone (les fournisseurs) | même allure que le filtre de note de Nouveau ; l'adresse garde le choix |
+| `Bascule` (`filtres.tsx`) | deux ou trois vues d'une même liste dans une piste grise, la vue prise posée en blanc avec un filet (« Payés », « Proposés ») : la liste change de nature, ce n'est pas un filtre de plus | liens de 44 px dans une piste de 52 px |
 | `Tuile`, `ColonnesEtapes` | un chantier dans une colonne d'étape (ordinateur) | colonnes à largeur minimale |
 | `RailEtapes`, `ProgressionChantier` (`etapes.tsx`) | voir § 2 | voir § 2 |
 | `EtatVide` | un rond, une phrase en gras, ce qui viendra ici | — |
@@ -159,6 +165,63 @@ Fichiers : `chantiers/devis/[quoteId]/consigne-ecran.ts` (logique, testée), `co
   à la tâche des réponses enregistrées (`{ "reponses": [{ "si": "zinc", "portee": "poste", "attente_ms": 3000, "brut": {…} }] }`,
   forme de `SCHEMA_CONSIGNE`, ou `"erreur"`) : aucune requête ne part, la clé reste vide. Refusée hors du poste de
   développement (construction de production, variables de Netlify, base Supabase non locale : `src/quotes/consigne-doublure.ts`).
+
+## 5 ter. Prix d'achat fournisseurs
+
+Fichiers : `src/achats/prix-achat.ts` (mots, nombres, adresses ; testé), `src/achats/lecture.ts` (lectures),
+`(coque)/prix-achat/page.tsx` (la liste), `(plein-ecran)/prix-achat/article` (la fiche), `(plein-ecran)/prix-achat/factures`.
+
+- **Une liste à part, pour tout le groupe**, jamais mêlée aux prix des entreprises (`price_items`) : aucun écran ne lit ni
+  n'écrit la bibliothèque de prix, aucun ne propose « l'ajouter à ma bibliothèque », rien n'atteint l'espace du client
+  (`src/achats/prix-achat.test.ts`, dernier test).
+- **La liste** : le titre « Prix d'achat fournisseurs », la carte « Factures déposées » (combien, combien à regarder), un
+  champ (désignation, n° d'article, fournisseur : le champ de Chercher, `chemin`), la bascule « Payés / Proposés », les
+  fournisseurs en filtres. Une ligne par article : la désignation sur deux lignes au plus, le complément (les mesures) sur deux
+  lignes au plus, puis « Würth, n° 019014580, payé le 6 nov. » ; à droite le dernier prix et « CHF la pièce ». Un prix
+  proposé porte une pastille « Offre » (ou « Commande » pour une confirmation de commande) ; un prix payé n'en a pas.
+- **La fiche** s'ouvre en lecture : le dernier prix payé en grand, le plus bas, le plus haut, le nombre d'achats, puis
+  chaque achat (date, document, quantité, montant) ; les prix proposés à part, avec leur pastille. Ni « Modifier » ni
+  suppression.
+- **Les nombres** : un prix au centime dès 1 franc, jusqu'à 4 décimales en dessous (« 0.0579 ») ; l'unité en mots (« la
+  pièce », « le m² », « la tonne ») ; une unité inconnue telle qu'imprimée (« CHF / BOU ») ; le fournisseur sans sa forme
+  juridique dans les lignes (« Würth »), en entier dans la fiche. Les dates suivent la règle de l'écran (`shortDate`,
+  `longDate`), jamais « 12.10.2026 ».
+- **Les factures déposées** : l'état de chaque document en mots, jamais son code : « Lue, total juste » (vert), « Total
+  différent de 0.01 CHF » avec les deux nombres (orangé), « N lignes mises de côté », « Pas lue ». Ce qui est à regarder
+  d'abord, puis tous les documents par mois.
+- **Déposer des factures** (maquette validée le 26.11.2026) : en tête de la liste, « Déposer des factures » (PDF ou photos,
+  plusieurs à la fois ; sur ordinateur, glisser les fichiers sur la carte). Chaque fichier est préparé dans le navigateur
+  (`src/achats/fichier-navigateur.ts` : format, photo HEIC convertie en JPEG si le navigateur la lit, sinon refusée avec une
+  phrase ; photo réduite au plus long côté de 2576 px et sous 5 Mo ; empreinte md5, `src/achats/md5.ts`), puis envoyé par le
+  navigateur lui-même dans le seau privé `achats` sous `<md5>.<extension>` : jamais par le serveur. Un fichier déjà connu
+  (même empreinte) n'est pas envoyé et répond « Déjà connue » sans rien lire.
+- **La lecture** : une tâche `achats` par fichier (`src/achats/tache.ts`, lancée par `src/jobs/run.ts`) : Haiku 5.5 à l'effort
+  « low », une seconde lecture par Sonnet 5.5 si le document n'est pas rendu juste, la meilleure gardée (toutes deux contrôlées
+  par `lecture-facture.ts`), puis `prix_achat_enregistrer`. Quatre lectures à la fois au plus (le dépôt en déclenche quatre,
+  chaque lecture finie prend la suivante en file). La lecture payée est gardée dans la tâche : relancée, elle ne paie pas deux
+  fois. « Pas une facture », illisible ou « double » : le fichier quitte le seau ; « Retirer ce document » aussi. Le nom
+  d'origine du fichier ne va jamais dans les tables des prix : il vit dans la tâche, puis le ménage du matin l'efface après
+  un jour. Les acheteurs du groupe (une facture émise par l'un d'eux est une vente) : les entreprises de l'application, plus
+  `ACHETEURS_HORS_APPLICATION` (`src/achats/acheteurs.ts` : APS Concept Sàrl).
+- **La page Prix d'achat** (après le parcours de l'ergonome) : le champ de recherche juste sous le titre (l'usage principal) ;
+  le dépôt compact et une seule ligne « N factures à regarder → » (téléphone : sous le champ ; ordinateur : la colonne de
+  droite) ; les pastilles d'entreprise sont cachées (liste commune à tout le groupe). Chercher et ⌘ K proposent « Chercher « … »
+  dans les prix d'achat », sans lecture de plus.
+- **Les mots** : « Factures en lecture » (les fichiers de ce dépôt, le plus récent en haut ; « En file », « Se lit… », puis le
+  verdict : Lue, Déjà connue, Pas une facture, Illisible, À regarder, Pas lue ; jamais un pourcentage ; la carte reste jusqu'à
+  « OK »), « Vous pouvez quitter cette page : la lecture continue. » Dans Factures déposées : « À regarder » (total différent ou
+  doute → « Voir les lignes », « Garder quand même » ; ligne mise de côté, telle qu'imprimée → « Taper le prix », pré-rempli de
+  ce qui est imprimé, « Laisser de côté » ; lecture en échec → « Relancer », « Laisser tomber ce fichier ») ; après un geste,
+  un court message et la carte reste à sa place, réglée, en neutre ; puis « Le reste, sans geste à faire ». Le document : ses
+  lignes, ses lignes de côté, « Voir la facture » (lien signé d'une minute, `src/app/api/achats/[id]/fichier` ; sans fichier
+  gardé : « La facture d'origine n'est pas gardée ici. »), « Garder quand même », « Retirer ce document » (en rouge, avec
+  confirmation). « Prix lus par l'IA sur vos factures, recalculés ligne par ligne. En cas de doute, ouvrez la facture. »
+- **Essais sans payer** : `ACHATS_IA_DOUBLURE=<fichier.json>` (développement seulement, `src/achats/doublure.ts`) rejoue des
+  réponses enregistrées par empreinte du fichier (`relecture` : une seconde lecture différente).
+- **Lectures** : la liste, un appel de `prix_achat_articles` (classée parmi les lectures, `file-lectures.ts`) et trois lectures
+  de table légères (deux comptes des documents, les lectures de factures des dernières 24 heures) ; pendant une lecture, une
+  question légère toutes les cinq secondes (une lecture de table) et une relecture de l'écran au plus toutes les quinze
+  secondes quand une lecture de plus est finie ; Factures déposées, deux lectures de table ; la fiche, une ; le document, deux.
 
 ## 6. Ce qui reste de l'ancien kit (`src/components/ui`), et pour qui
 

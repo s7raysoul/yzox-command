@@ -29,8 +29,13 @@ import { runQuote } from "@/quotes/run";
 import { runConsigne, type ChargeConsigne } from "@/quotes/consigne-tache";
 import type { demanderALIA } from "@/quotes/consigne-ia";
 import { pourLeJournal } from "@/lib/journal";
+import { chaineOuverte, effacerNomsDesFichiers, enchainer, nettoyerLeSeau, prochaineEnFile, reprendreAvantLaCollecte, runAchat, type DependancesAchat } from "@/achats/tache";
 
-export type JobType = "collect" | "dossier" | "draft" | "drafts" | "daily" | "followups" | "architects" | "digest" | "estimate" | "quote" | "contact";
+/**
+ * « achats » : la lecture d'une facture déposée (src/achats/tache.ts), une par fichier ; jobs_type_check l'accepte depuis la
+ * migration de la partie base du dépôt des factures.
+ */
+export type JobType = "collect" | "dossier" | "draft" | "drafts" | "daily" | "followups" | "architects" | "digest" | "estimate" | "quote" | "contact" | "achats";
 
 type Payload = {
   projectId?: string;
@@ -377,6 +382,17 @@ export type DependancesDeLaTache = {
     rattraper?: typeof rattraperLeMatin;
     /** L'IA d'une consigne pour tout le devis (les tests passent une réponse enregistrée : aucun appel réel). */
     proposerConsigne?: typeof demanderALIA;
+    /** La lecture d'une facture déposée (les tests passent une fausse IA et les noms des entreprises). */
+    achats?: DependancesAchat;
+    /**
+     * « achats » : le début de la chaîne de lectures de cette fonction de fond (elle prend les suivantes en file tant que
+     * son temps le permet, CHAINE_MAX_MS) ; absent, la chaîne commence avec cette tâche.
+     */
+    debutDeLaChaine?: number;
+    /** « achats » : la lecture est prise par une chaîne, qui continue elle-même (aucune chaîne de plus). */
+    dansLaChaine?: boolean;
+    /** « achats » : le déclenchement d'une nouvelle fonction de fond en fin de chaîne (les tests le remplacent). */
+    declencher?: (id: string) => Promise<unknown>;
 };
 
 /** Ce que dit une tâche qui n'a pas pu démarrer (la prise a échoué) : elle n'a rien fait, elle se relance. */
@@ -546,6 +562,10 @@ async function executerLaTache(jobId: string, deps: DependancesDeLaTache) {
         // Le matin (fonction planifiée), l'interrupteur des Réglages décide ; « Lancer la collecte » collecte toujours. Un
         // réglage illisible ne l'arrête pas : la collecte part, et le résultat le dit.
         const decision = decisionDuMatin(job, obeitALInterrupteur(job) ? await lireCollecteDuMatin(supabase) : null);
+        // Factures déposées, en tête du lot : avant que les collectes partent (sinon le rattrapage voit toujours une collecte
+        // en cours et n'ose rien relancer). Lectures coupées passées en échec, lectures restées en file redéclenchées. Borné :
+        // un échec ou une lenteur ne fait jamais tomber ni attendre la collecte plus de quelques secondes.
+        const lectures = await reprendreAvantLaCollecte(supabase, (id) => declencherLaTache(id, supabase));
         let started: string[] = [];
         let alerte: string | null = null;
         if (!decision.part) {
@@ -574,6 +594,10 @@ async function executerLaTache(jobId: string, deps: DependancesDeLaTache) {
         const series = await nettoyerSeries(supabase).catch(() => null);
         // Fichiers (documents, logos) d'une entreprise supprimée, restés quand sa fiche est partie.
         const fichiersOrphelins = await nettoyerFichiersOrphelins(supabase).catch((e) => (console.error("Rattrapage : fichiers orphelins", (e as Error).message), null));
+        // Factures déposées : noms d'origine effacés des tâches après un jour, fichiers sans document ni lecture récente
+        // retirés du seau (la reprise des lectures est faite en tête du lot).
+        const nomsEffaces = await effacerNomsDesFichiers(supabase).catch((e) => (console.error("Rattrapage : noms des fichiers déposés", (e as Error).message), null));
+        const seauAchats = await nettoyerLeSeau(supabase).catch((e) => (console.error("Rattrapage : seau des factures", (e as Error).message), null));
         result = {
           ...traceDuMatin(decision),
           ...(alerte ? { alerte } : {}),
@@ -584,6 +608,9 @@ async function executerLaTache(jobId: string, deps: DependancesDeLaTache) {
           dossiersBloques,
           series,
           fichiersOrphelins,
+          lectures,
+          nomsEffaces,
+          seauAchats,
         };
         break;
       }
@@ -654,6 +681,11 @@ async function executerLaTache(jobId: string, deps: DependancesDeLaTache) {
         // Tri des chantiers : message commun d'un projet gardé, rédigé (ou repris d'un brouillon). Rien n'est envoyé.
         result = await runContactJob(supabase, payload.projectId!);
         break;
+      case "achats":
+        // Une facture déposée : lue par l'IA, contrôlée par le code, enregistrée par prix_achat_enregistrer. Le résultat déjà
+        // écrit (une relance) porte la lecture déjà payée : elle est reprise, l'IA n'est pas payée deux fois.
+        result = await runAchat(supabase, { jobId, payload: job.payload, avant: job.result }, deps.achats);
+        break;
     }
     await supabase
       .from("jobs")
@@ -671,6 +703,24 @@ async function executerLaTache(jobId: string, deps: DependancesDeLaTache) {
       .from("jobs")
       .update({ status: "error", error: (e as Error).message, finished_at: new Date().toISOString() })
       .eq("id", jobId);
+  }
+
+  // Une lecture de facture finie (ou en échec) : la fonction prend la suivante en file, tant que son temps le permet. Trois
+  // ou quatre lectures à la fois au plus pour tout le groupe : le dépôt n'en déclenche que ce nombre, les autres attendent
+  // ici qu'une place se libère. Deux chaînes qui visent la même tâche : la prise n'en laisse partir qu'une.
+  // Une course perdue passe à la suivante ; à la fin de son temps, la chaîne déclenche une nouvelle fonction de fond pour la
+  // suivante (enchainer, src/achats/tache.ts) : un gros dépôt est lu jusqu'au bout. Une lecture prise par la chaîne ne
+  // relance pas sa propre chaîne (dansLaChaine) : c'est la boucle d'ici qui continue.
+  if (job.type === "achats") {
+    if (deps.dansLaChaine) return true;
+    const debutDeLaChaine = deps.debutDeLaChaine ?? debut;
+    await enchainer({
+      prochaine: () => prochaineEnFile(supabase),
+      executer: async (id) => Boolean(await executerLaTache(id, { ...deps, debutDeLaChaine, dansLaChaine: true })),
+      declencher: (id) => (deps.declencher ?? ((x: string) => declencherLaTache(x, supabase)))(id),
+      ouverte: () => chaineOuverte(debutDeLaChaine, (deps.maintenant ?? Date.now)()),
+    });
+    return true;
   }
 
   // Après l'enregistrement du statut, pour que la dernière collecte du lot se sache la dernière. Une alerte qui échoue

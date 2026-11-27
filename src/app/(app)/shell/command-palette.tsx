@@ -1,6 +1,6 @@
 "use client";
 
-import { CornerDownLeft, FileText, LayoutList, ListFilter, LoaderCircle, MapPin, Search } from "lucide-react";
+import { CornerDownLeft, FileText, LayoutList, ListFilter, LoaderCircle, MapPin, ReceiptSwissFranc, Search } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
@@ -127,6 +127,7 @@ type Option =
   | { id: string; href: string; kind: "quote"; quote: QuoteHit }
   | { id: string; href: string; kind: "project"; project: ProjectHit }
   | { id: string; href: string; kind: "all-projects" }
+  | { id: string; href: string; kind: "prix-achat" }
   // Geste du choix d'entreprise de l'appareil (pas un lien) : entrepriseId null, « toutes les entreprises ».
   | { id: string; kind: "entreprise"; entrepriseId: string | null; label: string };
 
@@ -217,6 +218,7 @@ function PaletteBody({ onDone, depart = "" }: { onDone: () => void; depart?: str
     ...quotes.map((quote) => ({ id: `${baseId}-d-${quote.id}`, href: lienDuDevis(quote.id, "recherche"), kind: "quote" as const, quote })),
     ...projects.map((project) => ({ id: `${baseId}-r-${project.id}`, href: `/chantiers/${project.id}?depuis=recherche`, kind: "project" as const, project })),
     ...(showAllProjects ? [{ id: `${baseId}-all`, href: allProjectsHref(term), kind: "all-projects" as const }] : []),
+    ...(term.length >= 2 ? [{ id: `${baseId}-prix-achat`, href: `/prix-achat?q=${encodeURIComponent(term)}`, kind: "prix-achat" as const }] : []),
     // En dernier, après les résultats : changer le filtre de tout l'appareil n'est jamais l'effet d'Entrée sur une recherche.
     ...choixEntreprise.map(({ entrepriseId, label }) => ({ id: `${baseId}-e-${entrepriseId ?? "toutes"}`, kind: "entreprise" as const, entrepriseId, label })),
   ];
@@ -290,6 +292,7 @@ function PaletteBody({ onDone, depart = "" }: { onDone: () => void; depart?: str
   const quoteOptions = options.filter((o) => o.kind === "quote");
   const projectOptions = options.filter((o) => o.kind === "project");
   const allProjectsOption = options.find((o) => o.kind === "all-projects");
+  const prixAchatOption = options.find((o) => o.kind === "prix-achat");
 
   function pageRows(list: Option[]) {
     return list.map((option) => {
@@ -408,6 +411,18 @@ function PaletteBody({ onDone, depart = "" }: { onDone: () => void; depart?: str
               >
                 <LayoutList className="text-muted" aria-hidden />
                 <span className="min-w-0 flex-1 truncate">Voir tous les résultats</span>
+              </OptionRow>
+            )}
+            {/* Les prix d'achat ne sont pas cherchés ici (aucune lecture de plus) : la ligne qui mène à leur liste, même texte. */}
+            {prixAchatOption && (
+              <OptionRow
+                option={prixAchatOption}
+                selected={options.indexOf(prixAchatOption) === current}
+                onHover={() => setActive(options.indexOf(prixAchatOption))}
+                onPick={onDone}
+              >
+                <ReceiptSwissFranc className="text-muted" aria-hidden />
+                <span className="min-w-0 flex-1 truncate">{`Chercher « ${term} » dans les prix d'achat`}</span>
               </OptionRow>
             )}
           </Group>
