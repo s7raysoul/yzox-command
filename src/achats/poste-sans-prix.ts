@@ -610,6 +610,11 @@ export type Proposition =
       prixN: PrixLu;
       /** Le poste et son voisin ont le même article à la même quantité : le prix posé du voisin, tel quel. */
       memeMateriel: boolean;
+      /**
+       * Le second résultat, avec le dernier prix payé du matériel du poste (secondResultat) ; null : un seul résultat. Montré, il
+       * rend toujours le calcul « À vérifier ».
+       */
+      avecDernier: { prix: number; brut: number; n: number; prixN: PrixLu } | null;
       /** Le calcul ligne par ligne, tel que l'écran le montre (jamais au client). */
       lignes: { libelle: string; montant: number; detail: string }[];
       remarques: string[];
@@ -715,6 +720,25 @@ export function garder(d: { voisin: Voisin; ancien: Materiel; nouveau: Materiel;
 }
 
 /**
+ * Le second résultat (décision du patron du 27.11.2026, « les deux résultats ») : quand le matériel du poste a été payé à des
+ * prix qui varient (les deux bornes, lignes datées) et que son dernier prix payé est plus haut que celui que le calcul prend,
+ * le même calcul avec ce dernier prix. Seul le prix du matériel du poste change : le matériel du voisin reste celui du premier
+ * calcul. Les garde-fous qui jugent le résultat s'appliquent (écart au prix du voisin, part du matériel) ; pas celui qui juge
+ * si les deux matériels sont les mêmes produits (déjà jugé au premier calcul : c'est le même article, à un autre prix). null
+ * sinon : un seul résultat.
+ */
+function secondResultat(d: { pv: number; a: number; prixN: PrixLu; nouveau: Materiel; aujourdhui: string }): { prix: number; brut: number; n: number; prixN: PrixLu } | null {
+  const N = d.nouveau.article;
+  if (!bornesDuPrix(N)) return null;
+  const dernier = prixRecents(N, d.aujourdhui)[0];
+  if (!dernier || dernier.prix <= d.prixN.prix + 1e-9) return null;
+  const n = dernier.prix * d.nouveau.facteur;
+  const brut = d.pv - d.a + n;
+  if (Math.abs(brut - d.pv) > ECART_AU_VOISIN_MAX * d.pv || n >= brut * PART_MATERIEL_MAX) return null;
+  return { prix: arrondi5(brut), brut, n, prixN: dernier };
+}
+
+/**
  * Le calcul d'une paire déjà connue : le poste voisin (choisi par le patron ou trouvé par voisins()), son matériel (le lien
  * confirmé, materielDuLien) et le matériel du poste (règles strictes ou choix du patron). Les mêmes garde-fous que
  * proposerPrix (garder) : rien n'est affaibli, un refus dit pourquoi. Une quantité qui passe d'une unité à l'autre (des mètres
@@ -747,14 +771,26 @@ export function calculer(d: {
   }
   if (FAMILLES_MATIERE.has(famille) && famillesDe(poste.designation).filter((f) => FAMILLES_MATIERE.has(f)).length > 1) r.push({ poids: 1, texte: "Ce poste a plusieurs matériaux : seul celui-ci change, les autres sont repris du voisin." });
   if (v.score < 0.85) r.push({ poids: 1, texte: "Votre poste voisin n'est pas tout à fait le même ouvrage : vérifiez qu'il se pose de la même façon." });
-  const remarques = enOrdre(r);
   const pv = Number(v.poste.unit_price);
   const fois = (m: Materiel) => (m.facteur !== 1 ? ` × ${Number(m.facteur.toFixed(4))}` : "");
   const brut = verdict.memeMateriel ? pv : pv - verdict.a + verdict.n;
+  const avecDernier = verdict.memeMateriel ? null : secondResultat({ pv, a: verdict.a, prixN: verdict.prixN, nouveau, aujourdhui });
+  // Les deux résultats montrés : la raison « calculé avec … ; le dernier prix payé est … » se dit autrement, une fois.
+  const N = nouveau.article;
+  const rr = avecDernier
+    ? r
+        .filter((x) => !x.texte.startsWith(`« ${N.designation} » : calculé avec`) && !x.texte.startsWith(`« ${N.designation} » a été payé de`))
+        .concat({
+          poids: 8,
+          texte: `« ${N.designation} » a été payé à des prix qui varient : avec ${prixEnClair(verdict.prixN.prix)} (au même rabais que le matériel du voisin), ou avec le dernier prix payé, ${prixEnClair(avecDernier.prixN.prix)}. Deux prix sont proposés.`,
+        })
+    : r;
+  const remarques = enOrdre(rr);
   return {
     propose: true,
     prix: arrondi5(brut),
     brut,
+    avecDernier,
     memeMateriel: verdict.memeMateriel,
     confiance: remarques.length === 0 ? "proche" : "à vérifier",
     voisin: v,

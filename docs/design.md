@@ -239,15 +239,28 @@ Fichiers : `src/app/(app)/_poste-materiel/` (les écrans), `src/achats/poste-san
   épaisseur d'abord (« Même épaisseur que le poste »), puis la recherche libre. Un appui choisit, puis « Combien en faut-il ? »
   toujours : même unité, la suggestion la plus sûre déjà choisie (« Comme votre poste voisin », puis « La désignation dit
   « 1 plaque par face » : 2 »), sinon 1, avec − et + ; unités différentes (des mètres de latte pour un m²), le champ part vide,
-  sans − ni +, « Retenir » reste éteint tant que rien n'est tapé, et rien n'est deviné.
+  sans − ni +, sans exemple chiffré, « Retenir » reste éteint tant que rien n'est tapé, et rien n'est deviné. Ce que dit la
+  désignation du poste est la suggestion choisie d'avance, « Comme votre poste voisin » vient ensuite. Rien trouvé pour le
+  matériel d'un voisin : « Autre poste voisin », « Taper mon prix » et « Laisser ».
 - **La quantité du poste** se voit (« Pour ce poste : 2 m² × 20.75 = 41.50 CHF par m² ») et se change (« Changer la
-  quantité ») ; elle part de celle du voisin quand son article se compte dans la même unité, sinon de la désignation, sinon 1
-  dans la même unité, sinon elle est demandée. Le matériel choisi est oublié dès que la désignation ou l'unité change.
-- **Proposer un prix** : le poste voisin trouvé tout seul seulement par la règle stricte ; sinon les trois postes les plus
-  ressemblants d'un appui (même matière, même épaisseur, mots communs ; ceux au matériel retenu d'abord à égalité, en vert au
-  reçu) et « Voir tous mes postes », jamais par l'alphabet. Son matériel demandé une fois (« Ce poste de votre bibliothèque
-  utilise quel matériel ? »), le calcul en addition (signes en colonne, montants à droite, « calculé avec 13.49 CHF, facture
-  du 29 juil. », « Dernier prix payé : 20.75 » quand il est plus haut, « 97.42, arrondi aux 5 centimes »), « Proche » ou
+  quantité ») : ce que dit la désignation du poste (« 2 plaques par face » : 4) l'emporte toujours ; une désignation qui n'en
+  dit rien reprend celle du voisin (même unité d'article), signalée « Quantité reprise de votre poste voisin » seulement si elle
+  diffère de ce que l'écran aurait pris sans lui (1 dans la même unité), et sous les raisons qui touchent le prix ; sinon 1
+  dans la même unité, sinon elle est demandée. Le matériel choisi est oublié dès que la désignation ou l'unité change. La
+  ligne « Pour ce poste » ne dit jamais un autre prix que celui du calcul sans le dire ; payé à des prix qui varient, elle
+  dit les deux coûts (« 4 m² × de 13.49 à 20.75 = de 53.95 à 83.00 CHF par m² »).
+- **Proposer un prix** : le poste voisin trouvé tout seul seulement par la règle stricte ; sinon, d'un appui, jusqu'à trois
+  postes du même ouvrage seulement (même matière principale, un contre-lattage n'est pas un lattage), rangés par la dimension
+  la plus proche (épaisseur d'un panneau, section d'une latte), puis les mots communs, ceux au matériel retenu d'abord à
+  égalité (en vert au reçu), avec ce qui les distingue (« Épaisseur 140 mm (ce poste : 60 mm) », « Même épaisseur (25 mm) »,
+  « Section 45x50 mm (ce poste : 27x60 mm) », rien dans le doute) ; et « Voir tous mes postes », jamais par l'alphabet. Son
+  matériel demandé une fois (« Ce poste de votre bibliothèque utilise quel matériel ? »), le calcul en addition (signes en
+  colonne, montants à droite, « calculé avec 13.49 CHF, facture du 29 juil. », « Dernier prix payé : 20.75 » quand il est
+  plus haut, « 97.42, arrondi aux 5 centimes »). **Deux résultats** (décision du patron, 27.11.2026) : quand le matériel du
+  poste a été payé à des prix qui varient et que son dernier prix payé est plus haut que celui du calcul, l'écran montre aussi
+  le même calcul avec ce dernier prix (seul le prix du matériel du poste change), avec un bouton « Prendre » par prix, et la
+  pastille reste « À vérifier ». Le prix que prend le calcul se choisit en un seul endroit (`PRIX_DU_CALCUL`,
+  `src/achats/poste-sans-prix.ts`). « Proche » ou
   « À vérifier » avec la raison la plus importante en mots du métier (les autres repliées), ou « Pas de prix proposé » et la
   vraie cause (« Votre poste voisin compte 2 m² par m², ce poste 1 m² par m² : vérifiez la quantité »), avec « Taper mon prix »
   et « Essayer un autre poste voisin ». Le même article à la même quantité : « Même matériel que ce poste de vos prix : son

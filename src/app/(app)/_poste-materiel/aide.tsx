@@ -88,6 +88,8 @@ export function AideMateriel({
   const materiel = useMaterielDuPoste(designation, unite, articles, choix);
   const [ouvert, setOuvert] = useState(false);
   const [pris, setPris] = useState<string | null>(null);
+  // Lequel des deux prix proposés a été pris, quand il y en avait deux.
+  const [originePrise, setOriginePrise] = useState<string | null>(null);
   // Le prix d’achat que prend le calcul ouvert dessous : la ligne « Pour ce poste » le dit, jamais un autre sans le dire.
   const [prixDuCalcul, setPrixDuCalcul] = useState<{ prix: number; quantite: number } | null>(null);
 
@@ -96,7 +98,7 @@ export function AideMateriel({
     return (
       <p className="mx-1 flex items-start gap-1.5 text-second text-encre-2">
         <Check aria-hidden className="mt-px size-4 shrink-0 stroke-[2.6] text-action-texte" />
-        <span>{`${pris} vient du calcul sur votre poste voisin. Vous pouvez le changer.`}</span>
+        <span>{`${pris} vient du calcul sur votre poste voisin${originePrise ? `, ${originePrise}` : ""}. Vous pouvez le changer.`}</span>
       </p>
     );
   }
@@ -112,7 +114,8 @@ export function AideMateriel({
   // Rien n'est encore lu (poste sans matériel reconnu, ou lecture en route) : seulement « Trouver le matériel ».
   if (m.sorte === "attente") return famillesDe(designation).length > 0 ? null : lienTrouver(compact);
 
-  const prendre = (p: string) => {
+  const prendre = (p: string, origine?: string | null) => {
+    setOriginePrise(origine ?? null);
     setPris(p);
     setOuvert(false);
     onPrendre(p);

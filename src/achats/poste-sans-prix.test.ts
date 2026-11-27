@@ -210,7 +210,8 @@ test("calcul : une cloison, deux plaques par m², prix au même niveau de rabais
   assert.equal(r.prix, arrondi5(94.05 - 2 * 11.8 + 2 * 13.49));
   assert.equal(r.confiance, "à vérifier");
   assert.ok(r.remarques.some((x) => /Pas le même produit/.test(x)));
-  assert.ok(r.remarques.some((x) => /le dernier prix payé est 20.75/.test(x)));
+  // Payé à 13.49 et 20.75 : deux résultats, et la raison le dit une fois.
+  assert.ok(r.propose && r.avecDernier && r.remarques.some((x) => /Deux prix sont proposés/.test(x)));
 });
 
 test("garde-fous : rabais trop différents, gammes différentes et prix trop éloignés, fournisseurs, ancienneté", () => {
@@ -321,7 +322,10 @@ test("calcul avec les liens : le matériel du voisin vient du lien (quantité 2)
   assert.equal(r.prixN.prix, 13.4875, "le prix payé au même niveau de rabais, pas le dernier");
   assert.match(r.remarques[0], /pas été payés au même rabais \(-26 % et -35 %\)/);
   // Les dates des remarques sont dites comme à l'écran, jamais en AAAA-MM-JJ.
-  assert.ok(r.remarques.some((x) => /calculé avec 13.49 \(facture du 29 juil\.\) ; le dernier prix payé est 20.75/.test(x)));
+  // Deux résultats (décision du 27.11.2026) : 97.40 au même rabais, 111.95 avec le dernier prix payé (94.05 − 2 × 11.803 + 2 × 20.75).
+  assert.equal(r.avecDernier?.prix, 111.95);
+  assert.equal(r.avecDernier?.prixN.prix, 20.75);
+  assert.ok(r.remarques.some((x) => /avec 13.49 \(au même rabais que le matériel du voisin\), ou avec le dernier prix payé, 20.75/.test(x)));
   assert.ok(r.remarques.every((x) => !/\d{4}-\d{2}-\d{2}/.test(x)));
 
   const osb = calculer({

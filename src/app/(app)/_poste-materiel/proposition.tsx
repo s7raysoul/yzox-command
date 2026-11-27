@@ -67,7 +67,7 @@ export function PropositionDePrix({
   nouveau: Nouveau;
   articles: readonly ArticleVu[];
   aujourdhui: string;
-  onPrendre: (prix: string) => void;
+  onPrendre: (prix: string, origine?: string | null) => void;
   onNon: () => void;
   onTaperPrix: () => void;
   /** La quantité de matériel de ce poste, dite par le patron (« Changer la quantité », « Dire la quantité »). */
@@ -328,10 +328,16 @@ function CarteVoisin({ voisin, entreprise, parUnite, onAutre }: { voisin: PosteV
  * « Voir tous mes postes » ouvre la liste entière, rangée de la même façon. C'est toujours le patron qui choisit.
  */
 function SansVoisin({ liste, parUnite, onChoisir, onTous, onTaperPrix }: { liste: readonly PosteVoisinVu[]; parUnite: string; onChoisir: (id: string) => void; onTous: () => void; onTaperPrix: () => void }) {
-  const premiers = liste.slice(0, 3);
+  // D'un appui, seulement des postes du même ouvrage (même matière, pas un contre-lattage pour un lattage) : trois au plus,
+  // moins s'il y en a moins ; les autres restent dans « Voir tous mes postes ».
+  const premiers = liste.filter((p) => p.memeOuvrage).slice(0, 3);
   return (
     <div className="mt-2.5">
-      <p className="text-courant">Aucun poste de votre bibliothèque n&apos;est sûrement le même ouvrage. Choisissez-en un qui ressemble :</p>
+      <p className="text-courant">
+        {premiers.length > 0
+          ? "Aucun poste de votre bibliothèque n'est sûrement le même ouvrage. Choisissez-en un qui ressemble :"
+          : "Aucun poste de votre bibliothèque n'est du même ouvrage. Vous pouvez en choisir un parmi tous vos postes, ou taper votre prix."}
+      </p>
       {premiers.length > 0 && (
         <ul className="mt-2.5 overflow-hidden rounded-[14px] bg-carte shadow-[inset_0_0_0_1.5px_var(--filet)]">
           {premiers.map((p) => (
@@ -489,7 +495,7 @@ function LeCalcul({
   perime: boolean;
   onAutre: () => void;
   onChangerQuantite: () => void;
-  onPrendre: (prix: string) => void;
+  onPrendre: (prix: string, origine?: string | null) => void;
   onNon: () => void;
   onTaperPrix: () => void;
 }) {
@@ -541,7 +547,9 @@ function LeCalcul({
     );
   }
   const prix = deux(calcul.prix);
-  const ligneAchat = (signe: "−" | "+", titre: string, quantiteLigne: number, art: ArticleAchat, p: { prix: number; le: string | null }, montant: number, enPlus?: React.ReactNode) => (
+  const second = calcul.avecDernier;
+  const prixSecond = second ? deux(second.prix) : null;
+  const ligneAchat =(signe: "−" | "+", titre: string, quantiteLigne: number, art: ArticleAchat, p: { prix: number; le: string | null }, montant: number, enPlus?: React.ReactNode) => (
     <>
       <dt className="col-start-1 row-span-2 pt-px text-bouton font-bold text-encre-2" aria-hidden>
         {signe}
@@ -553,7 +561,10 @@ function LeCalcul({
           <Recu className="mt-px" />
           <span className="min-w-0 [overflow-wrap:anywhere]">
             {`${fois(quantiteLigne)}${art.designation ?? "article"}, calculé avec ${prixEnClair(p.prix)} ${art.monnaie}${p.le ? `, facture du ${le(p.le)}` : ""}`}
-            {art.dernier_prix > p.prix + 1e-9 && <b className="block font-semibold text-presse">{`Dernier prix payé : ${prixEnClair(art.dernier_prix)}${art.dernier_le ? ` (${le(art.dernier_le)})` : ""}`}</b>}
+            {/* Le dernier prix payé plus haut : dit ici, sauf quand le second résultat le montre déjà (pas deux fois la même chose). */}
+            {art.dernier_prix > p.prix + 1e-9 && !(signe === "+" && calcul.avecDernier) && (
+              <b className="block font-semibold text-presse">{`Dernier prix payé : ${prixEnClair(art.dernier_prix)}${art.dernier_le ? ` (${le(art.dernier_le)})` : ""}`}</b>
+            )}
           </span>
         </span>
         {enPlus}
@@ -601,12 +612,32 @@ function LeCalcul({
         </dt>
         <dd className="col-start-2 min-w-0 font-bold">
           Prix proposé
+          {second && <span className="block text-second font-normal text-encre-2">{`avec ${prixEnClair(calcul.prixN.prix)} CHF${calcul.prixN.le ? `, facture du ${le(calcul.prixN.le)}` : ""}`}</span>}
           {arrondiChange && <span className="block text-second font-normal text-encre-2">{`${deux(calcul.brut)}, arrondi aux 5 centimes`}</span>}
         </dd>
         <dd className="col-start-3 text-right">
           <span className="block text-[26px] leading-none font-extrabold tracking-[-0.01em] tabular-nums">{prix}</span>
           <span className="mt-1 block text-second font-semibold text-encre-2">{parUnite}</span>
         </dd>
+        {/* Le second résultat (décision du patron, 27.11.2026) : le même calcul avec le dernier prix payé du matériel du poste. */}
+        {second && (
+          <>
+            <dt className="col-start-1 text-bouton font-bold" aria-hidden>
+              =
+            </dt>
+            <dd className="col-start-2 min-w-0 font-bold">
+              Ou, avec le dernier prix payé
+              <span className="block text-second font-normal text-encre-2">
+                {`${prixEnClair(second.prixN.prix)} CHF${second.prixN.le ? `, facture du ${le(second.prixN.le)}` : ""} : ${deux(Number(calcul.voisin.poste.unit_price))} − ${deux(calcul.a)} + ${deux(second.n)}`}
+                {Math.abs(Math.round(second.brut * 100) / 100 - second.prix) > 0.001 ? ` = ${deux(second.brut)}, arrondi aux 5 centimes` : ""}
+              </span>
+            </dd>
+            <dd className="col-start-3 text-right">
+              <span className="block text-[26px] leading-none font-extrabold tracking-[-0.01em] tabular-nums">{prixSecond}</span>
+              <span className="mt-1 block text-second font-semibold text-encre-2">{parUnite}</span>
+            </dd>
+          </>
+        )}
       </dl>
       <Confiance calcul={calcul} />
       {perime && (
@@ -614,11 +645,17 @@ function LeCalcul({
           Le poste a changé : nouveau calcul en cours…
         </p>
       )}
-      <div className="mt-3.5 flex gap-2">
-        <Bouton taille="compacte" className="flex-1" disabled={perime} onClick={() => !perime && onPrendre(prix)}>
+      {/* Un bouton par prix proposé ; un résultat périmé les éteint tous. Chacun écrit le prix comme une frappe. */}
+      <div className={cn("mt-3.5 flex gap-2", second && "flex-wrap")}>
+        <Bouton taille="compacte" className="flex-1" disabled={perime} onClick={() => !perime && onPrendre(prix, second ? "avec le prix au même rabais que son matériel" : null)}>
           {`Prendre ${prix}`}
         </Bouton>
-        <Bouton variante="secondaire" taille="compacte" className="flex-1 bg-carte! hover:bg-filet!" onClick={onNon}>
+        {second && prixSecond && (
+          <Bouton taille="compacte" className="flex-1" disabled={perime} onClick={() => !perime && onPrendre(prixSecond, "avec le dernier prix payé du matériel")}>
+            {`Prendre ${prixSecond}`}
+          </Bouton>
+        )}
+        <Bouton variante="secondaire" taille="compacte" className={cn("flex-1 bg-carte! hover:bg-filet!", second && "basis-full")} onClick={onNon}>
           Non
         </Bouton>
       </div>

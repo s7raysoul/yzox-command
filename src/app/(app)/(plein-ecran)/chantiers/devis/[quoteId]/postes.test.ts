@@ -95,3 +95,13 @@ test("« Prendre 97.40 » (l'aide devant un poste sans prix) : exactement une fr
   assert.equal(pris[0].note, avant[0].note);
   assert.equal(b.positions[0].unit_price, "97.40");
 });
+
+test("deux prix proposés : « Prendre 97.40 » et « Prendre 111.95 » écrivent chacun exactement une frappe de leur prix", () => {
+  for (const p of ["97.40", "111.95"]) {
+    const avant = depuisServeur(SERVEUR);
+    const tape = aEnregistrer(avant.map((x, i) => (i === 0 ? { ...x, ...prixTape(p) } : x)), CLIENT, "Balcons");
+    const pris = aEnregistrer(avant.map((x, i) => (i === 0 ? { ...x, ...prixPris(p) } : x)), CLIENT, "Balcons");
+    assert.deepEqual(pris.positions, tape.positions);
+    assert.equal(pris.positions[0].unit_price, p);
+  }
+});

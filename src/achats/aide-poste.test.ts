@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { annulationPossible, articleDuVoisin, choisirVoisin, cleDeCalcul, etatDuCalcul, memeUnite, quantiteDuPoste, quantiteValable } from "./aide-poste";
+import { annulationPossible, articleDuVoisin, choisirVoisin, cleDeCalcul, coutParUnite, etatDuCalcul, memeUnite, quantiteDuPoste, quantiteValable } from "./aide-poste";
 import type { ArticleVu, LienVu, PosteAvecLien } from "./poste-materiel";
 import { coteDistinctive, quantiteDite } from "./poste-sans-prix";
 
@@ -246,4 +246,84 @@ test("d : sous un poste proposé, ce qui le distingue (une seule épaisseur lue)
   assert.equal(coteDistinctive({ designation: "Travaux en régie" }, { designation: "Régie charpentier" }), null);
   const { liste } = choisirVoisin({ designation: "Isolation laine minérale 60 mm", unit: "m2" }, BIBLIO);
   assert.ok(liste.some((p) => p.cote === "Épaisseur 140 mm (ce poste : 60 mm)"));
+});
+
+// ——— Troisième passe ———
+
+const OSB = (ep: number) => `Panneaux OSB/3 épaisseur ${ep} mm, posés cloués/vissés sur ossature`;
+function panneau(id: string, designation: string, prix: number): ArticleVu {
+  return { ...article(id, designation, prix, -40), complement: null, achats: 3, dernier_le: "2026-10-01", lignes: [{ prix, rabais_pct: -40, le: "2026-10-01" }] };
+}
+const O18 = panneau("o18", "OSB-3 EGGER 18 mm", 13);
+const O25 = panneau("o25", "OSB-3 EGGER 25 mm", 16);
+const calculOsb = (quantiteLien: number) => {
+  const p = { designation: OSB(25), unit: "m2" };
+  const biblio = [poste("v", OSB(18), "m2", 33.6, lien(O18, { quantite: quantiteLien }))];
+  const { choisi } = choisirVoisin(p, biblio, "v");
+  return etatDuCalcul({ poste: p, choisi, nouveau: { article: O25, quantite: { nombre: 1, origine: "regles" } }, prixPayes: new Map([[O18.cle, O18], [O25.cle, O25]]), aujourdhui: "2026-11-27" });
+};
+
+test("1 : la quantité reprise du voisin n'est signalée que si elle diffère de ce que l'écran aurait pris sans lui ; « Proche » redevient possible", () => {
+  // OSB 25 mm (muet) depuis l'OSB 18 mm (muet) relié à 1 m² par m² : 1, comme sans voisin, pas de remarque, rien d'autre ne cloche.
+  const un = calculOsb(1);
+  assert.ok(un.sorte === "calcul" && un.proposition.propose);
+  assert.equal(un.origine, "voisin");
+  assert.ok(un.proposition.remarques.every((r) => !/Quantité reprise/.test(r)), JSON.stringify(un.proposition.remarques));
+  assert.equal(un.proposition.confiance, "proche");
+  // Relié à 2 : la quantité reprise diffère, « À vérifier », mais la raison n'est pas la première quand une raison de prix existe.
+  const deux = calculOsb(2);
+  assert.ok(deux.sorte === "calcul" && deux.proposition.propose);
+  assert.equal(deux.proposition.confiance, "à vérifier");
+  assert.ok(deux.proposition.remarques.some((r) => /Quantité reprise/.test(r)));
+  const avecPrix = calcul("Cloison Fermacell 15 mm", { ...P15, lignes: [{ prix: 14, rabais_pct: -20, le: "2026-10-01" }] }, 1, VOISIN_125("Cloison Fermacell 12.5 mm", 2));
+  assert.ok(avecPrix.sorte === "calcul" && avecPrix.proposition.propose);
+  assert.match(avecPrix.proposition.remarques[0], /pas été payés au même rabais/);
+  assert.ok(avecPrix.proposition.remarques.slice(1).some((r) => /Quantité reprise/.test(r)));
+});
+
+test("2 : la ligne « Pour ce poste » dit les deux coûts quand le prix a varié, et jamais un autre prix que celui du calcul sans le dire", () => {
+  const varie = { dernier_prix: 20.75, prix_min: 13.4875, prix_max: 20.75, unite: "M2", monnaie: "CHF" };
+  assert.equal(coutParUnite(varie, 4, "m2"), "4 m² × de 13.49 à 20.75 = de 53.95 à 83.00 CHF par m²");
+  assert.equal(coutParUnite(varie, 4, "m2", 13.4875), "4 m² × de 13.49 à 20.75 = de 53.95 à 83.00 CHF par m²");
+  const stable = { dernier_prix: 14.1, prix_min: 13.5, prix_max: 14.1, unite: "M2", monnaie: "CHF" };
+  assert.equal(coutParUnite(stable, 2, "m2"), "2 m² × 14.10 = 28.20 CHF par m²");
+  assert.equal(coutParUnite(stable, 2, "m2", 13.5), "2 m² × 13.50 = 27.00 CHF par m² (le prix du calcul ; dernier prix payé : 14.10)");
+  assert.equal(coutParUnite(stable, 1, "m2"), null);
+  assert.equal(coutParUnite(stable, 1, "m2", 13.5), "1 m² × 13.50 = 13.50 CHF par m² (le prix du calcul ; dernier prix payé : 14.10)");
+});
+
+test("4 : un lattage d'abord parmi les lattages, au plus près de sa section ; seuls les postes du même ouvrage se proposent d'un appui", () => {
+  const biblio = [
+    poste("c1", "Contre-lattage épicéa/sapin 45x50 mm, entraxe 600 à 700 mm, cloué sur bois", "m2", 13),
+    poste("c2", "Contre-lattage épicéa/sapin 50x80 mm (lame d'air renforcée), entraxe 600 à 700 mm", "m2", 15.15),
+    poste("l1", "Lattage épicéa/sapin 24x48 mm pour tuiles à emboîtement en terre cuite, entraxe 341 à 370 mm", "m2", 10.05),
+  ];
+  const { liste } = choisirVoisin({ designation: "Lattage 27/60 mm pour tuiles", unit: "m2" }, biblio);
+  assert.equal(liste[0].id, "l1");
+  assert.deepEqual(liste.filter((p) => p.memeOuvrage).map((p) => p.id), ["l1"]);
+  const cloisons = [
+    poste("fg", "Cloison en plaques fibres-gypse 12.5 mm (type fermacell / Rigidur), 1 plaque par face, laine minérale 60 mm", "m2", 94.05),
+    poste("iso", "Isolation en laine minérale 60 mm posée dans cloison ou contre-cloison sur ossature métallique", "m2", 10.85),
+  ];
+  const c = choisirVoisin({ designation: "Cloison Fermacell 15 mm", unit: "m2" }, cloisons).liste;
+  assert.deepEqual(c.filter((p) => p.memeOuvrage).map((p) => p.id), ["fg"]);
+});
+
+test("5 : « Même épaisseur (25 mm) », la section pour une latte (jamais un entraxe pris pour une épaisseur), rien dans le doute", () => {
+  assert.equal(coteDistinctive({ designation: "OSB 25 mm sur solivage" }, { designation: OSB(25) }), "Même épaisseur (25 mm)");
+  assert.equal(
+    coteDistinctive({ designation: "Lattage 27x60 mm pour tuiles" }, { designation: "Lattage épicéa/sapin 24x48 mm pour ardoises fibres-ciment en pose double, entraxe des lattes 240 mm, cloué sur bois" }),
+    "Section 24x48 mm (ce poste : 27x60 mm)",
+  );
+  assert.equal(coteDistinctive({ designation: "Lattage 27x60 mm" }, { designation: "Lattage 27x60 mm, entraxe 350 mm" }), "Même section (27x60 mm)");
+  assert.equal(coteDistinctive({ designation: "Lattage pour tuiles" }, { designation: "Lattage pour ardoises, entraxe des lattes 240 mm" }), null);
+});
+
+test("deux résultats : un seul quand le prix n'a pas varié, ou que le dernier prix payé n'est pas plus haut", () => {
+  const un = calculOsb(1);
+  assert.ok(un.sorte === "calcul" && un.proposition.propose && un.proposition.avecDernier === null);
+  const plusBas = { ...P15, dernier_prix: 10, prix_min: 10, prix_max: 14, lignes: [{ prix: 10, rabais_pct: null, le: "2026-11-01" }, { prix: 14, rabais_pct: -30, le: "2026-10-01" }] };
+  const e = calcul("Cloison fibres-gypse 15 mm, une plaque par face", plusBas, 2, VOISIN_125("Cloison fibres-gypse 12.5 mm, une plaque par face", 2));
+  assert.ok(e.sorte === "calcul" && e.proposition.propose);
+  assert.equal(e.proposition.avecDernier, null);
 });
