@@ -1,3 +1,4 @@
+import { refusEnvoiNePlusContacter } from "@/architects/ne-plus-contacter";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { addDays } from "@/documents/status";
 import type { Database, Json } from "@/lib/database.types";
@@ -91,7 +92,7 @@ export async function sendContact(
 
   const { data: contact } = await supabase
     .from("project_contacts")
-    .select("id, project_id, lead_company_id, company_ids, recipient_email, content, status, projects(kind, inquiry_end, offer_deadline)")
+    .select("id, project_id, lead_company_id, company_ids, recipient_email, recipient_kind, content, status, projects(kind, inquiry_end, offer_deadline)")
     .eq("id", contactId)
     .maybeSingle();
   if (!contact?.projects) return { error: "Message introuvable." };
@@ -99,6 +100,10 @@ export async function sendContact(
   if (contact.status === "preparation") return { error: "Le message est encore en préparation." };
   if (contact.status === "ignore") return { error: "Ce message a été écarté." };
   if (contact.status === "erreur") return { error: "La rédaction a échoué : régénérez le message ou écrivez-le." };
+
+  // « Ne plus contacter » : ni e-mail, ni lettre, ni appel à un architecte marqué (adressé avant la marque, il garde son adresse).
+  const marque = await refusEnvoiNePlusContacter(supabase, { projectId: contact.project_id, kind: "prise_de_contact", recipientKind: contact.recipient_kind, email: contact.recipient_email });
+  if (marque) return { error: marque };
 
   const content = readContactContent(contact.content);
   const texts = sentTexts(via, content);

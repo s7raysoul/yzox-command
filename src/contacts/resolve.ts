@@ -24,8 +24,11 @@ export type RecipientInput = {
   architectContact: string | null;
   applicant: string | null;
   owner: string | null;
-  architectRecord: { email: string | null; phone: string | null; address: string | null } | null;
+  architectRecord: { email: string | null; phone: string | null; address: string | null; ne_plus_contacter?: boolean | null } | null;
 };
+
+/** Ce que dit « Qui contacter » quand l'architecte du chantier a demandé à ne plus être contacté. */
+export const ARCHITECTE_NE_PLUS_CONTACTER = "L'architecte a demandé à ne plus être contacté.";
 
 /** Valeurs de project_contacts.recipient_source. */
 export const RECIPIENT_SOURCES = {
@@ -79,6 +82,9 @@ function missingReason(source: string) {
 /** Destinataire à joindre, dans l'ordre : e-mail du bureau, téléphone, courrier à l'architecte, courrier au requérant (FR, NE). */
 export function resolveRecipient(input: RecipientInput): ResolvedRecipient {
   const record = input.architectRecord;
+  // « Ne plus contacter » (20261207100000) : ni e-mail, ni téléphone, ni courrier à l'architecte ; le requérant ou le
+  // propriétaire (FR, NE) restent possibles, sinon personne.
+  const exclu = record?.ne_plus_contacter === true;
   const architect = clean(input.architect);
   // Neuchâtel publie « Bureau SA, rue 1, 2000 Neuchâtel » dans le nom de l'architecte, sans adresse à part.
   const architectOwn = nameAndAddress(architect);
@@ -90,15 +96,15 @@ export function resolveRecipient(input: RecipientInput): ResolvedRecipient {
   const addressSource = !contactLines && recordLines ? RECIPIENT_SOURCES.record : noticeSource(input.source);
   const base = { kind: "architecte" as const, name: architectName, addressLines: architectAddress ?? [], missing: null };
 
-  const email = clean(record?.email);
+  const email = exclu ? null : clean(record?.email);
   if (isEmail(email)) {
     return { ...base, channel: "email", email, phone: clean(record?.phone), source: RECIPIENT_SOURCES.record };
   }
-  const phone = clean(record?.phone);
+  const phone = exclu ? null : clean(record?.phone);
   if (phone) {
     return { ...base, channel: "telephone", email: null, phone, source: RECIPIENT_SOURCES.record };
   }
-  if (architectName && architectAddress) {
+  if (!exclu && architectName && architectAddress) {
     return { ...base, channel: "courrier", email: null, phone: null, source: addressSource };
   }
 
@@ -127,12 +133,12 @@ export function resolveRecipient(input: RecipientInput): ResolvedRecipient {
 
   return {
     channel: null,
-    kind: architectName ? "architecte" : null,
-    name: architectName,
+    kind: architectName && !exclu ? "architecte" : null,
+    name: exclu ? null : architectName,
     email: null,
     phone: null,
     addressLines: [],
     source: "",
-    missing: missingReason(input.source),
+    missing: exclu ? ARCHITECTE_NE_PLUS_CONTACTER : missingReason(input.source),
   };
 }

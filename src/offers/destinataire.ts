@@ -1,3 +1,4 @@
+import { refusNePlusContacter } from "@/architects/ne-plus-contacter";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { formuleDAppel } from "@/contacts/mise-en-page";
 import { postalLines } from "@/contacts/resolve";
@@ -147,7 +148,8 @@ export async function corrigerDestinataire(
     .in("status", ["brouillon", "pret"])
     .is("sent_at", null)
     .select("id");
-  if (ecritError) return { error: "Enregistrement impossible : réessayez." };
+  // Un destinataire marqué « ne plus contacter » : le message de la base, tel quel (YZ020).
+  if (ecritError) return { error: refusNePlusContacter(ecritError) ?? "Enregistrement impossible : réessayez." };
   if (!ecrit?.length) return { error: "La lettre a changé entre-temps : rechargez la page." };
   return {
     ...formuleApres(),

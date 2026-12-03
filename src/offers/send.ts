@@ -1,3 +1,4 @@
+import { refusEnvoiNePlusContacter } from "@/architects/ne-plus-contacter";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
 import { shortDate, todayZurich } from "@/lib/format";
@@ -81,7 +82,8 @@ export async function draftSendBlocker(supabase: SupabaseClient<Database>, draft
     if (first) return `${cetteLettre(row.kind)} ne peut plus partir : ${blockerText(first, row)}`;
     // Prise de contact à l'e-mail complet dont le courrier garde un trou : sendable est faux sans cause d'envoi.
     if (!row.sendable) return `${cetteLettre(row.kind)} ne peut plus partir : ${trousQuiRetiennent(row) > 0 ? holesText(trousQuiRetiennent(row)) : "elle n'est pas prête."}`;
-    return null;
+    // « Ne plus contacter » : une lettre adressée avant la marque garde son adresse ; elle ne part pas (ni e-mail, ni messagerie).
+    return refusNePlusContacterDuBrouillon(supabase, draftId);
   }
   // Aucune ligne : le brouillon n'est plus ouvert (draft_readiness ne lit que « brouillon » et « prêt »).
   // Une offre déposée (offre_deposer) n'y est plus non plus : elle n'est pas écartée.
@@ -89,6 +91,14 @@ export async function draftSendBlocker(supabase: SupabaseClient<Database>, draft
   if (!draft) return "Lettre ou offre introuvable : rechargez la page.";
   if (draft.depose_le) return "Cette offre est déposée.";
   return `${cetteLettre(draft.kind)} ${draft.status === "envoye" ? "est déjà partie." : "a été mise de côté."}`;
+}
+
+/** Le refus d'envoi d'une lettre ou d'une offre qui viserait une fiche d'architecte marquée « ne plus contacter » ; null sinon. */
+export async function refusNePlusContacterDuBrouillon(supabase: SupabaseClient<Database>, draftId: string): Promise<string | null> {
+  const { data: d, error } = await supabase.from("offer_drafts").select("kind, project_id, recipient_kind, recipient_email").eq("id", draftId).maybeSingle();
+  if (error) return "Vérification impossible : réessayez.";
+  if (!d) return null;
+  return refusEnvoiNePlusContacter(supabase, { projectId: d.project_id, kind: d.kind, recipientKind: d.recipient_kind, email: d.recipient_email });
 }
 
 /**
@@ -188,7 +198,9 @@ export async function sendSavedDraft(
   }
   // Un envoi encore en cours (réservé il y a moins de cinq minutes) ne se renvoie pas : ce serait un second e-mail.
   if (renvoi && etatEnvoi(draft) === "en_cours") return { error: "Un envoi de cette offre est en cours : attendez quelques minutes avant de renvoyer. Rien n'est reparti." };
-  const blocker = renvoi ? await commonMessageBlocker(supabase, draft.project_id, draft.company_id) : await draftSendBlocker(supabase, draftId);
+  const blocker = renvoi
+    ? ((await commonMessageBlocker(supabase, draft.project_id, draft.company_id)) ?? (await refusNePlusContacterDuBrouillon(supabase, draftId)))
+    : await draftSendBlocker(supabase, draftId);
   if (blocker) return { error: blocker };
   if (!draft.recipient_email) return { error: "Indiquez l'adresse du destinataire." };
 

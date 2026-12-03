@@ -3,6 +3,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { revalidatePath } from "next/cache";
 import { phraseCorriges, reporterLEmail } from "@/architects/recipients";
+import { refusNePlusContacter } from "@/architects/ne-plus-contacter";
 import { PLACEHOLDER_ERROR, hasPlaceholder, readContactContent, type ContactContent } from "@/contacts/content";
 import { RECIPIENT_SOURCES, postalLines } from "@/contacts/resolve";
 import { CALL_RESPONSES, callFollowUp, sendContact, type CallResponse } from "@/contacts/send";
@@ -177,7 +178,8 @@ export async function saveContact(contactId: string, _prev: ContactActionState, 
     .eq("id", contactId)
     .eq("status", contact.status)
     .select("id");
-  if (error) return { error: "Enregistrement impossible." };
+  // Un destinataire marqué « ne plus contacter » : le message de la base, tel quel (YZ020).
+  if (error) return { error: refusNePlusContacter(error) ?? "Enregistrement impossible." };
   if (!saved?.length) return { error: "Le message a changé entre-temps : rechargez la page." };
 
   // Coordonnées reportées dans la fiche du bureau (RLS de l'équipe), comme depuis la page de l'architecte.
@@ -188,7 +190,8 @@ export async function saveContact(contactId: string, _prev: ContactActionState, 
     const emailChanged = Boolean(email) && email!.toLowerCase() !== (current?.email ?? "");
     const update = {
       ...(emailChanged ? { email: email!.toLowerCase(), email_source_url: null, email_confidence: "manuel" } : {}),
-      ...(phone && phone !== current?.phone ? { phone } : {}),
+      // Un numéro saisi par un membre : « manuel », jamais remplacé par la recherche des coordonnées.
+      ...(phone && phone !== current?.phone ? { phone, phone_source_url: null, phone_confidence: "manuel" } : {}),
     };
     if (current && Object.keys(update).length > 0) {
       const { error: architectError } = await supabase.from("architects").update(update).eq("id", architectId);

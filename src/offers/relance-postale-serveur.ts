@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { refusEnvoiNePlusContacter } from "@/architects/ne-plus-contacter";
 import type { Database, Tables } from "@/lib/database.types";
 import { avecLaCivilite, formulesAuDepart } from "@/contacts/mise-en-page";
 import { todayZurich } from "@/lib/format";
@@ -103,7 +104,7 @@ async function refusDe(supabase: Client, e: Erreur, relanceId: string, siPostee:
 export async function preparerDeuxiemeLettre(supabase: Client, draftId: string, maintenant = new Date()): Promise<{ id: string; rang: number; libelle: string } | { error: string }> {
   const { data: d, error } = await supabase
     .from("offer_drafts")
-    .select("kind, status, sent_via, sent_at, outcome, project_id, company_id, content, projects(commune)")
+    .select("kind, status, sent_via, sent_at, outcome, project_id, company_id, content, recipient_kind, projects(commune)")
     .eq("id", draftId)
     .maybeSingle();
   if (error) return { error: "Lecture de la lettre impossible : réessayez." };
@@ -113,6 +114,9 @@ export async function preparerDeuxiemeLettre(supabase: Client, draftId: string, 
   // Une deuxième lettre pose une date de relance : pas sur un chantier signé, perdu ou écarté pour l'entreprise.
   const termine = await suiviTermine(supabase, d);
   if (termine) return { error: termine };
+  // « Ne plus contacter » : pas de deuxième lettre à un architecte marqué.
+  const marque = await refusEnvoiNePlusContacter(supabase, { projectId: d.project_id, kind: d.kind, recipientKind: d.recipient_kind, email: null });
+  if (marque) return { error: marque };
   const lettre = (d.content as { cover_letter?: unknown } | null)?.cover_letter;
   // « Nous vous avons écrit le … » : la date de la DERNIÈRE lettre partie — la dernière relance postée (sa date_lettre), sinon
   // la première lettre (depart_date_lettre, le jour de son impression ; avant ce code, le jour de son départ).
@@ -270,7 +274,7 @@ export async function relancesDuPdf(
   if (ids.length === 0) return { lettres: [], refusees: [] };
   const { data, error } = await supabase
     .from("relances_postales")
-    .select(`${COLONNES}, offer_drafts(project_id, content, recipient_name, recipient_address, projects(commune), ${SOCIETE})`)
+    .select(`${COLONNES}, offer_drafts(project_id, content, recipient_kind, recipient_name, recipient_address, projects(commune), ${SOCIETE})`)
     .in("id", [...ids]);
   if (error) {
     if (traduire(error) === BASE_PAS_A_JOUR) return { lettres: [], refusees: ids.map((id) => ({ id, raison: BASE_PAS_A_JOUR })) };
@@ -296,6 +300,13 @@ export async function relancesDuPdf(
     const crochets = refusEssai(r as unknown as LigneEssai) ?? refusDesCrochets([r.objet, r.texte]);
     if (crochets) {
       refusees.push({ id, raison: crochets });
+      continue;
+    }
+    // « Ne plus contacter » : une relance préparée avant la marque ne s'imprime pas.
+    const lettreDeLaRelance = r.offer_drafts as { project_id?: string; recipient_kind?: string | null } | null | undefined;
+    const marque = await refusEnvoiNePlusContacter(supabase, { projectId: lettreDeLaRelance?.project_id ?? null, kind: "prise_de_contact", recipientKind: lettreDeLaRelance?.recipient_kind ?? null, email: null });
+    if (marque) {
+      refusees.push({ id, raison: marque });
       continue;
     }
     // En préparation : ce qui retiendrait l'impression (la base le redira en la notant imprimée).

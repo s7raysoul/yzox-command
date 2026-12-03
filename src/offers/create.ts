@@ -1,4 +1,5 @@
 import { AU_COURRIER, refusDeRefaire } from "./refaire";
+import { refusNePlusContacter } from "@/architects/ne-plus-contacter";
 import Anthropic from "@anthropic-ai/sdk";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { validDocuments } from "@/documents/expiring";
@@ -14,9 +15,11 @@ import { ENVOI_EN_COURS, etatEnvoi } from "./texte-envoi";
 /** Destinataire proposé : l'adjudicateur pour une offre, l'e-mail connu de l'architecte pour une prise de contact. */
 export function recipientFor(
   kind: OfferKind,
-  project: { contact_email: string | null; architects: { email: string | null } | null },
+  project: { contact_email: string | null; architects: { email: string | null; ne_plus_contacter?: boolean | null } | null },
 ) {
-  return kind === "offre" ? project.contact_email : (project.architects?.email ?? null);
+  if (kind === "offre") return project.contact_email;
+  // « Ne plus contacter » : jamais l'e-mail d'un architecte marqué (la base refuserait la lettre : YZ020).
+  return project.architects?.ne_plus_contacter === true ? null : (project.architects?.email ?? null);
 }
 
 type DraftOptions = {
@@ -96,7 +99,7 @@ export async function createDraft(
   if (existing?.kind === "prise_de_contact" && existing.channel === "courrier" && existing.status === "pret" && !existing.sent_at) return { error: AU_COURRIER };
 
   const [{ data: project }, { data: company }, { data: analysis }, { data: match }, { data: dossier }, documents] = await Promise.all([
-    supabase.from("projects").select("*, architects(email, phone, address)").eq("id", projectId).maybeSingle(),
+    supabase.from("projects").select("*, architects(email, phone, address, ne_plus_contacter)").eq("id", projectId).maybeSingle(),
     supabase.from("companies").select("*").eq("id", companyId).maybeSingle(),
     supabase.from("project_analyses").select("summary").eq("project_id", projectId).maybeSingle(),
     supabase.from("project_matches").select("reason").eq("project_id", projectId).eq("company_id", companyId).maybeSingle(),
@@ -206,7 +209,7 @@ export async function createDraft(
         return remplace.select("id");
       };
       let { data: remplacee, error } = await ecrireSur(existing);
-      if (error) return { error: "Enregistrement de la lettre impossible : réessayez." };
+      if (error) return { error: refusNePlusContacter(error) ?? "Enregistrement de la lettre impossible : réessayez." };
       if (!remplacee?.length && reecrire) return { skipped: true };
       if (!remplacee?.length) {
         // Elle a changé pendant la rédaction : relue. Son texte retouché par le patron n'est jamais remplacé en silence ; son
@@ -223,7 +226,7 @@ export async function createDraft(
         }
         if (!memeTexte(relue.content, existing.content)) return { error: TEXTE_RETOUCHE };
         ({ data: remplacee, error } = await ecrireSur(relue));
-        if (error) return { error: "Enregistrement de la lettre impossible : réessayez." };
+        if (error) return { error: refusNePlusContacter(error) ?? "Enregistrement de la lettre impossible : réessayez." };
         if (!remplacee?.length) return { error: CHANGEE };
       }
       // Un brouillon régénéré n'a plus été envoyé : ses relances sont caduques.
@@ -238,7 +241,7 @@ export async function createDraft(
       .from("offer_drafts")
       .upsert({ ...ligne, ...destinataire }, { onConflict: "project_id,company_id", ignoreDuplicates: true })
       .select("id");
-    if (error) return { error: "Enregistrement de la lettre impossible : réessayez." };
+    if (error) return { error: refusNePlusContacter(error) ?? "Enregistrement de la lettre impossible : réessayez." };
     if (!cree?.length) return onlyNew ? { skipped: true } : { error: "Une lettre a été créée entre-temps pour cette entreprise : rien n'est remplacé. Rechargez la page." };
     // Lettre de « Garder » : un « Annuler » a pu passer entre la vérification et l'écriture. Plus gardé pour l'entreprise :
     // la lettre qu'on vient d'écrire (elle seule, jamais retouchée ni partie) est retirée.
