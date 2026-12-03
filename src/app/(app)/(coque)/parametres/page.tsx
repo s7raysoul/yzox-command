@@ -1,6 +1,7 @@
 import { CalendarClock, FileWarning, Inbox, SquareKanban, Target, type LucideIcon } from "lucide-react";
 import type { Metadata } from "next";
 import { Repli } from "@/kit/repli";
+import { lireEtatRecherche } from "@/architects/reglages";
 import { getAppSettings } from "@/digest/settings";
 import { lireCollecteDuMatin } from "@/jobs/collecte-du-matin";
 import { lireEchecsDuMatin, texteEchecRecap } from "@/jobs/echecs-du-matin";
@@ -16,6 +17,7 @@ import { CetAppareil } from "./cet-appareil";
 import { ChaqueMatin } from "./chaque-matin";
 import { DigestForm } from "./digest-form";
 import { MonCompte } from "./mon-compte";
+import { RechercheCoordonnees } from "./recherche-coordonnees";
 import { SourcesPanel } from "./sources-panel";
 import { TestDigestButton } from "./test-digest-button";
 
@@ -40,7 +42,7 @@ export default async function SettingsPage() {
   // Alertes masquées tant que les clés VAPID ne sont pas configurées.
   const alerts = pushConfigured();
   const admin = createAdminClient();
-  const [settings, withMail, { data: companies }, canEdit, { data: subscriptions }, profile, collecte, echecs] = await Promise.all([
+  const [settings, withMail, { data: companies }, canEdit, { data: subscriptions }, profile, collecte, echecs, coordonnees] = await Promise.all([
     // Réglages lus avec le client admin (table réservée au serveur).
     getAppSettings(admin),
     companiesWithMail(),
@@ -51,6 +53,8 @@ export default async function SettingsPage() {
     lireCollecteDuMatin(admin),
     // Le récapitulatif en erreur, l'alerte du matin pas partie (dernières 24 heures).
     lireEchecsDuMatin(supabase),
+    // La recherche des coordonnées des architectes : une lecture lourde (le plafond), un compte et huit lignes du registre.
+    lireEtatRecherche(supabase),
   ]);
   // « Arrêtée le … par … » : le nom de la personne qui l'a arrêtée (compte supprimé : la date seule).
   const { data: auteur } =
@@ -118,6 +122,7 @@ export default async function SettingsPage() {
               </div>
             )}
           </Repli>
+          <RechercheCoordonnees etat={coordonnees} peutChanger={canEdit} />
           <SourcesPanel arretee={!collecte.active} />
         </div>
       </div>
