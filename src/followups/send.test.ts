@@ -18,6 +18,8 @@ function fauxClient(
     refusBase = null as null | ((valeurs: Ligne) => { code: string; message: string } | null),
     /** Un geste qui arrive entre la lecture de la relance et son écriture (appelé à la lecture du Tri, juste après). */
     entreDeux = null as null | (() => void | Promise<void>),
+    /** Les fiches d'architectes (« ne plus contacter »). */
+    architectes = [] as Ligne[],
   } = {},
 ) {
   return {
@@ -32,9 +34,10 @@ function fauxClient(
     from(table: string) {
       const filtres: ((l: Ligne) => boolean)[] = [];
       let valeurs: Ligne | null = null;
-      const vises = () => (table === "follow_ups" ? lignes : table === "offer_drafts" ? lettres : []).filter((l) => filtres.every((f) => f(l)));
+      const vises = () => (table === "follow_ups" ? lignes : table === "offer_drafts" ? lettres : table === "architects" ? architectes : []).filter((l) => filtres.every((f) => f(l)));
       const b = {
         select: () => b,
+        limit: () => b,
         update: (v: Ligne) => ((valeurs = v), b),
         eq: (k: string, v: unknown) => (filtres.push((l) => l[k] === v), b),
         // « outcome.is.null,outcome.not.in.(gagne,perdu) » : pas encore de résultat clos.
@@ -341,4 +344,28 @@ test("relance d'un devis ou d'une lettre d'essai : ni envoyée, ni notée partie
   // « (Essai) » entre parenthèses n'est pas la marque : la relance ordinaire part toujours.
   assert.equal(refusEssaiDeLaRelance(relance({ draft_id: null, quote_id: "q1", offer_drafts: null, quotes: devis("Balcons (Essai)") }) as never), null);
   assert.equal(refusEssaiDeLaRelance(relance() as never), null);
+});
+
+test("« ne plus contacter » : une relance à une fiche marquée ne part pas et n'est pas notée partie (adressée avant la marque) ; le refus YZ020 de la base est dit tel quel", async () => {
+  const marquee = [{ id: "a1", email: "bureau@example.invalid", ne_plus_contacter: true }];
+  const lignes = [relance()];
+  let envois = 0;
+  const transport = (async () => {
+    envois++;
+  }) as never;
+  const r = await sendFollowUp(fauxClient(lignes, { architectes: marquee }), "f1", { envoyer: transport });
+  assert.match(r.error ?? "", /ne plus être contacté/);
+  assert.equal(envois, 0);
+  assert.equal(lignes[0].status, "a_valider");
+  const n = await recordFollowUpSent(fauxClient(lignes, { architectes: marquee }), "f1");
+  assert.match(n.error ?? "", /ne plus être contacté/);
+  assert.equal(lignes[0].status, "a_valider");
+  // Une autre adresse (pas marquée) : la relance part comme avant.
+  const ok = await sendFollowUp(fauxClient([relance({ recipient_email: "autre@example.invalid" })], { architectes: marquee }), "f1", { envoyer: transport });
+  assert.equal(ok.error, undefined);
+  assert.equal(envois, 1);
+  // « Enregistrer » avec une adresse marquée : la base refuse (YZ020), son message est rendu tel quel.
+  const message = "Ce destinataire a demandé à ne plus être contacté (fiche d'architecte marquée « ne plus contacter »).";
+  const c = await corrigerUneRelance(fauxClient([relance()], { refusBase: () => ({ code: "YZ020", message }) }), "f1", { subject: "s", body: "b", recipient_email: "bureau@example.invalid" });
+  assert.deepEqual(c, { error: message });
 });

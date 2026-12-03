@@ -3,6 +3,7 @@ import type { Database } from "@/lib/database.types";
 import { jamaisTouchee, reecritureEnFile, type LettreLue } from "@/offers/reecriture";
 import { decisionPour, lireLignesTri } from "@/triage/decisions-lues";
 import { isEmail } from "@/lib/validation";
+import { refusNePlusContacter } from "./ne-plus-contacter";
 
 const CHUNK = 200;
 
@@ -39,9 +40,10 @@ export async function reporterDansLesLettres(
     max?: number;
   } = {},
 ): Promise<{ filled: number; corriges: number }> {
-  const { data: architect } = await client.from("architects").select("email").eq("id", architectId).maybeSingle();
+  const { data: architect } = await client.from("architects").select("email, ne_plus_contacter").eq("id", architectId).maybeSingle();
   const email = architect?.email;
-  if (!isEmail(email)) return { filled: 0, corriges: 0 };
+  // « Ne plus contacter » : son e-mail n'est jamais reporté dans une lettre (la base le refuserait d'ailleurs : YZ020).
+  if (!isEmail(email) || architect?.ne_plus_contacter === true) return { filled: 0, corriges: 0 };
 
   const { data: projects, error } = await client.from("projects").select("id").eq("architect_id", architectId).limit(1000);
   if (error) throw new Error(error.message);
@@ -87,6 +89,9 @@ export async function reporterDansLesLettres(
         .in("id", ids.slice(j, j + IDS_PAR_ECRITURE));
       // Une correction à la main arrivée entre la lecture et l'écriture garde aussi la lettre telle quelle.
       const { data, error: updateError } = await ecriture.is("destinataire_corrige_le", null).select("id");
+      // Fiche marquée entre la lecture et l'écriture : la base refuse (YZ020) ; rien de plus n'est écrit, sans faire échouer
+      // le reste (le passage du matin continue avec les autres bureaux).
+      if (refusNePlusContacter(updateError)) return { filled, corriges };
       if (updateError) throw new Error(updateError.message);
       filled += data?.length ?? 0;
     }

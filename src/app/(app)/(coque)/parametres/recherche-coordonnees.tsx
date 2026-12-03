@@ -1,0 +1,74 @@
+import { RESULTATS, type EtatRecherche } from "@/architects/reglages";
+import { dollars } from "@/architects/phrases";
+import { formatCount } from "@/estimates/numbers";
+import { Repli } from "@/kit/repli";
+import { relativeDateTime } from "@/lib/format";
+import { Avis } from "@/app/(app)/_outils/avis";
+import { PlafondForm } from "./plafond-form";
+
+/**
+ * « Coordonnées des architectes » (Réglages) : la recherche de l'e-mail et du téléphone des fiches qui n'en ont pas, chaque
+ * matin et au bouton des architectes, payée au service d'IA. Le plafond du mois, ce qui a été dépensé et ce qui reste, les
+ * fiches en attente, les dernières recherches (sans autre détail que le nom de la fiche, que l'équipe voit déjà).
+ */
+export function RechercheCoordonnees({ etat, peutChanger }: { etat: EtatRecherche; peutChanger: boolean }) {
+  const { budget, enAttente, dernieres } = etat;
+  const aZero = budget !== null && budget.budget_usd <= 0;
+  const apercu = budget === null ? "—" : aZero ? "Arrêtée" : `${dollars(budget.reste_usd)} restants`;
+  return (
+    <Repli id="coordonnees" titre="Coordonnées des architectes" apercu={apercu}>
+      <p className="px-[18px] pb-2 text-second text-encre-2">
+        Chaque matin, l&apos;IA cherche sur le web l&apos;e-mail et le téléphone des bureaux et des architectes qui n&apos;en ont pas. Rien
+        n&apos;est deviné : une coordonnée n&apos;est gardée que si elle figure sur une page relue par l&apos;application.
+      </p>
+      {budget === null ? (
+        <div className="px-[18px] pb-2">
+          <Avis ton="erreur">Le plafond n&apos;a pas pu être lu : dans le doute, aucune recherche ne part.</Avis>
+        </div>
+      ) : (
+        <dl className="mx-[18px] mb-2 grid grid-cols-3 gap-2 text-center">
+          {[
+            ["Plafond du mois", dollars(budget.budget_usd)],
+            ["Dépensé", dollars(budget.depense_usd)],
+            ["Reste", dollars(budget.reste_usd)],
+          ].map(([titre, valeur]) => (
+            <div key={titre} className="rounded-tuile bg-carte-2 px-2 py-2.5">
+              <dt className="text-second text-encre-2">{titre}</dt>
+              <dd className="text-courant font-bold text-encre tabular-nums">{valeur}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {aZero && (
+        <p className="px-[18px] pb-2 text-second font-semibold text-presse">Plafond à 0 $ : aucune recherche ne part tant qu&apos;il n&apos;est pas réglé.</p>
+      )}
+      <p className="px-[18px] pb-2 text-second text-encre-2">
+        {enAttente === null
+          ? "Le nombre de fiches en attente n'a pas pu être lu."
+          : enAttente === 0
+            ? "Aucune fiche n'attend de recherche."
+            : `${formatCount(enAttente)} fiche${enAttente > 1 ? "s" : ""} en attente d'une recherche (30 au plus par passage).`}
+      </p>
+      <PlafondForm plafond={budget?.budget_usd ?? null} readOnly={!peutChanger} />
+      <div className="border-t border-filet px-[18px] pt-3 pb-2">
+        <h3 className="text-courant font-bold">Dernières recherches</h3>
+        {dernieres.length === 0 ? (
+          <p className="mt-1.5 text-second text-encre-2">Aucune recherche pour l&apos;instant.</p>
+        ) : (
+          <ul className="mt-2 divide-y divide-filet">
+            {dernieres.map((r) => (
+              <li key={r.id} className="flex items-baseline gap-3 py-2 text-second">
+                <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                  <span className="font-semibold text-encre">{r.fiche ?? "Fiche retirée"}</span>
+                  <span className="block text-encre-2">{relativeDateTime(r.le)}</span>
+                </span>
+                <span className={r.resultat === "echec" ? "font-semibold text-erreur" : "text-encre-2"}>{RESULTATS[r.resultat] ?? r.resultat}</span>
+                <span className="w-16 shrink-0 text-right text-encre-2 tabular-nums">{dollars(r.coutUsd)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </Repli>
+  );
+}

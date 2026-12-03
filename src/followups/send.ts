@@ -11,6 +11,7 @@ import { followUpAcceptUrl } from "@/quotes/signals";
 import { ENVOI_EN_COURS, etatEnvoi } from "@/offers/texte-envoi";
 import { COLONNES_D_ESSAI_DU_DEVIS, RELANCE_CADUQUE, refusEssaiDuDevis, signePourLaRelance, type ChampsDEssai } from "@/quotes/garde-envoi";
 import { APRES_COUP } from "./apres-coup";
+import { refusEnvoiNePlusContacter, refusNePlusContacter } from "@/architects/ne-plus-contacter";
 
 /** Jours entre une relance envoyée et la prochaine action de son envoi ou de son devis. */
 const AFTER_FOLLOWUP_DAYS = 7;
@@ -71,7 +72,7 @@ async function lireLaRelance(supabase: SupabaseClient<Database>, followUpId: str
   const { data } = await supabase
     .from("follow_ups")
     .select(
-      `status, sent_at, send_error, updated_at, subject, body, recipient_email, draft_id, quote_id, offer_drafts(kind, status, channel, sent_via, outcome, project_id, company_id, content, recipient_name, recipient_address, companies(*)), quotes(sent_at, outcome, replied_at, version, sent_version, accepted_at, accepted_version, signed_on_paper_on, ${COLONNES_D_ESSAI_DU_DEVIS}, companies(*))`,
+      `status, sent_at, send_error, updated_at, subject, body, recipient_email, draft_id, quote_id, offer_drafts(kind, status, channel, sent_via, outcome, project_id, company_id, content, recipient_kind, recipient_name, recipient_address, companies(*)), quotes(sent_at, outcome, replied_at, version, sent_version, accepted_at, accepted_version, signed_on_paper_on, ${COLONNES_D_ESSAI_DU_DEVIS}, companies(*))`,
     )
     .eq("id", followUpId)
     .maybeSingle();
@@ -92,9 +93,24 @@ export const RELANCE_SIGNEE = "Ce chantier est signé : il n'y a plus de relance
 export const RELANCE_PERDUE = "Ce chantier est perdu : il n'y a plus de relance à prévoir.";
 export const RELANCE_ECARTEE = "Ce chantier est écarté : il n'y a plus de relance à prévoir.";
 
-/** Un refus de la base qui a sa phrase (55000 : suivi terminé, chantier écarté) : la phrase, telle quelle ; sinon null. */
+/**
+ * Un refus de la base qui a sa phrase (55000 : suivi terminé, chantier écarté ; YZ020 : destinataire marqué « ne plus
+ * contacter ») : la phrase, telle quelle ; sinon null.
+ */
 export function refusLisible(e: { code?: string | null; message?: string | null } | null | undefined): string | null {
-  return e?.code === "55000" && e.message ? e.message : null;
+  return refusNePlusContacter(e) ?? (e?.code === "55000" && e.message ? e.message : null);
+}
+
+/**
+ * « Ne plus contacter » : une relance à une fiche d'architecte marquée ne part pas (adressée avant la marque, elle garde son
+ * adresse ; la base ne refuse que de la poser). Une relance de devis va au client : seule son adresse compte.
+ */
+async function refusMarqueDeLaRelance(supabase: SupabaseClient<Database>, f: NonNullable<Awaited<ReturnType<typeof readFollowUp>>>) {
+  const d = f.offer_drafts as { kind?: string; project_id?: string; recipient_kind?: string | null } | null;
+  return refusEnvoiNePlusContacter(
+    supabase,
+    d ? { projectId: d.project_id, kind: d.kind, recipientKind: d.recipient_kind ?? null, email: f.recipient_email } : { kind: "offre", email: f.recipient_email },
+  );
 }
 
 /** Refus de « Enregistrer » une relance qui n'est plus à valider : partie (ou en train de partir), son texte gardé est celui reçu. */
@@ -252,6 +268,8 @@ export async function sendFollowUp(
   // Un devis ou une lettre d'essai : sa relance ne part pas, même sans la marque dans son propre texte.
   const essai = refusEssaiDeLaRelance(followUp);
   if (essai) return { error: essai };
+  const marque = await refusMarqueDeLaRelance(supabase, followUp);
+  if (marque) return { error: marque };
   // Aucun crochet dans ce qui partirait, sur le texte qui vient d'être lu (« [lien d'acceptation] » seulement pour un devis).
   const crochets = refusCrochetsDeRelance(followUp, signatureBlock(company));
   if (crochets) return { error: crochets };
@@ -338,6 +356,8 @@ export async function recordFollowUpSent(
   // Un devis ou une lettre d'essai : rien n'est noté parti.
   const essai = refusEssaiDeLaRelance(followUp);
   if (essai) return { error: essai };
+  const marque = await refusMarqueDeLaRelance(supabase, followUp);
+  if (marque) return { error: marque };
   const nextActionOn = await recordSent(supabase, followUpId, followUp);
   if (nextActionOn && typeof nextActionOn === "object") return { error: nextActionOn.refus };
   if (!nextActionOn) return { error: await refusApresCoup(supabase, followUpId, APRES_COUP.dejaNoteePartie) };
