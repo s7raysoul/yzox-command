@@ -201,6 +201,22 @@ Ce qui change pour l'équipe dès le déploiement :
 
 **Défaire** : Netlify, **Deploys**, le dernier déploiement de la v3.5 (07.11.2026), **Publish deploy**. Rien à défaire dans la base. Le numéro de build de `/login` redevient celui noté à l'étape 1. Attention : après ce retour en arrière, `main` contient toujours le correctif, et la prochaine publication de `main` le remettrait en ligne ; si le correctif lui-même est en cause, il faut d'abord le corriger ou l'annuler dans `main` (et vérifier dans Netlify que la publication automatique n'est pas restée bloquée sur l'ancien déploiement).
 
+### Mise à jour v4.7 « un accès direct aux alertes sur l'accueil du téléphone » (prête, attend l'accord du patron)
+
+Demande du patron (3.12.2026) : il n'a pas trouvé les Réglages sur son iPhone pour activer les alertes ; « oui, mets un accès direct sur la page d'accueil ». Branche `alertes-accueil` (copie `/Users/fabricesousa/.t3/worktrees/Erigo/t3-fdd36eb0-8a09740dc31fa840`, dernier commit `0715cdea`). **Code seulement : aucune migration, aucune variable à poser.**
+
+**Ce qui change** : au téléphone, sur « Aujourd'hui », une carte « Recevoir les alertes » tant qu'elles ne sont pas actives sur l'appareil (bouton « Activer les alertes » qui active sur place ; sur un iPhone sans l'icône installée, la marche à suivre ; alertes bloquées : où les réautoriser ; « Pas sur cet appareil », avec « Annuler »). Cachée sur ordinateur. La logique des alertes est partagée avec les Réglages (`src/app/(app)/_alertes/`), qui restent identiques à l'écran. Un cookie `alertes-accueil`, posé par la route `/api/alertes-accueil` (sans lecture de la base), retient l'état de l'appareil pour que la page ne saute pas. Aucune lecture ajoutée au chargement de l'accueil (1 lecture lourde avant, 1 après).
+
+**Contrôles avant** : vérificateur (première version : 2597 tests, 0 échec) ; deux relectures (dix points corrigés par le designer, puis un par l'orchestrateur : un abonnement expiré est défait sur l'appareil) ; sur le dernier commit : 2612 tests, 2607 réussis, 0 échec, 5 sautés (voulus), construction réussie, les cinq fonctions de fond se chargent.
+
+**Ordre** : après la collecte du matin, aucune tâche en cours ; fusionner `alertes-accueil` dans `main`, contrôles sur `main`, `git push origin main`, déploiement prêt ; `/login` 200 sur `https://www.erigo.ch` et sur `https://yzoxcommand.netlify.app` (sans `Location`) ; `POST https://www.erigo.ch/api/alertes-accueil` sans session : renvoi à la connexion (aucun cookie posé) ; journal des fonctions sans erreur.
+
+**Ce que seul le patron peut voir** (il a activé ses alertes le 3.12.2026 par les Réglages, un abonnement Apple en base) : sur son iPhone, à la première ouverture, une place vide se referme une fois (0,16 de saut mesuré), puis plus rien ; ses alertes restent actives ; sur un autre appareil, la carte et l'activation sur place. Jamais essayé : une vraie activation depuis la carte (ni iPhone, ni navigateur d'essai, pour ne rien écrire en base).
+
+**Limite connue, dite au patron** : l'accueil ne regarde que l'appareil ; un abonnement que le serveur a retiré (expiré à l'envoi du matin) n'y fait pas revenir la carte ; les Réglages font foi.
+
+**Pour défaire** : `git revert` de la fusion, `git push` ; le cookie resté sur les appareils est sans effet.
+
 ### Mise à jour v4.6 « l'application sur erigo.ch » (en ligne depuis le 3.12.2026)
 
 Demande du patron (3.12.2026) : « j'aimerais que tu utilises mon nom de domaine erigo.ch maintenant pour l'app », puis « vas-y pour erigo.ch ». Sa règle reste entière : « Erigo » ne doit jamais apparaître chez un client. Donc : `erigo.ch` sert à l'équipe pour ouvrir l'application ; les liens de devis d'une entreprise sans domaine restent sur l'adresse du site chez l'hébergeur (`https://yzoxcommand.netlify.app`), qui reste en service, sans redirection (les liens déjà envoyés aussi).
