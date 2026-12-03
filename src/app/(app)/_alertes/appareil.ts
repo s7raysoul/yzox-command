@@ -2,35 +2,26 @@
 
 import { useEffect, useState } from "react";
 import { deletePushSubscription, savePushSubscription, sendTestAlert } from "@/app/(app)/(coque)/parametres/alert-actions";
-import { COOKIE_ALERTES_ACCUEIL, estIOS, statutAppareil, type MemoireAccueil, type Permission, type StatutAppareil } from "./etat";
+import { estIOS, type MemoireAccueil, type Permission, type StatutAppareil } from "./etat";
+import { activerAppareil, desactiverAppareil, lireAppareil, testerAppareil, type Abonnements, type Navigateur, type Resultat, type Retour } from "./gestes";
 
-// Alertes de cet appareil, côté navigateur : lire l'état, activer, désactiver, envoyer une alerte de test. Une seule logique
-// pour les Réglages (PushAlerts) et pour le bloc de l'accueil.
+// Alertes de cet appareil, côté navigateur : l'état et les gestes (gestes.ts) branchés sur le vrai navigateur et sur les
+// actions serveur. Une seule logique pour les Réglages (PushAlerts) et pour la carte de l'accueil.
 
-export type Retour = { error?: string; message?: string } | null;
+export const CHEMIN_MEMOIRE = "/api/alertes-accueil";
 
-/** Clé publique VAPID (base64 URL) en octets, la forme qu'attend le navigateur. */
-function keyBytes(base64Url: string) {
-  const base64 = (base64Url + "=".repeat((4 - (base64Url.length % 4)) % 4)).replace(/-/g, "+").replace(/_/g, "/");
-  const raw = atob(base64);
-  const bytes = new Uint8Array(raw.length);
-  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
-  return bytes;
-}
-
-function sameKey(current: ArrayBuffer | null, expected: Uint8Array) {
-  if (!current || current.byteLength !== expected.length) return false;
-  const bytes = new Uint8Array(current);
-  return bytes.every((b, i) => b === expected[i]);
-}
-
-function supportsPush() {
-  return "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
-}
-
-async function currentSubscription() {
-  const registration = await navigator.serviceWorker.getRegistration("/");
-  return (await registration?.pushManager.getSubscription()) ?? null;
+function navigateurReel(): Navigateur {
+  const pushPossible = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+  return {
+    pushPossible,
+    permission: () => (pushPossible ? (Notification.permission as Permission) : null),
+    demanderPermission: async () => (await Notification.requestPermission()) as Permission,
+    inscrits: async () => ((await navigator.serviceWorker.getRegistration("/"))?.pushManager as Abonnements | undefined) ?? null,
+    inscrire: async () => {
+      await navigator.serviceWorker.register("/sw.js", { scope: "/", updateViaCache: "none" });
+      return (await navigator.serviceWorker.ready).pushManager as Abonnements;
+    },
+  };
 }
 
 /** Application ouverte depuis son icône (écran d'accueil), pas dans un onglet du navigateur. */
@@ -42,15 +33,20 @@ function installee() {
   }
 }
 
-/** Mémoire du bloc de l'accueil (cookie de cet appareil) ; sans cookie possible, la page s'affiche juste quand même. */
+/**
+ * Mémoire de la carte de l'accueil : un cookie posé par le serveur (un cookie écrit par la page ne tient que 7 jours dans
+ * Safari), sans lecture de la base ni relecture de la page. En cas d'échec, la carte se redécidera à la visite suivante.
+ */
 export function ecrireMemoireAccueil(valeur: MemoireAccueil | null) {
   try {
-    document.cookie =
-      valeur === null
-        ? `${COOKIE_ALERTES_ACCUEIL}=; Path=/; Max-Age=0; SameSite=Lax`
-        : `${COOKIE_ALERTES_ACCUEIL}=${valeur}; Path=/; Max-Age=34560000; SameSite=Lax`;
+    void fetch(CHEMIN_MEMOIRE, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ valeur }),
+      keepalive: true,
+    }).catch(() => undefined);
   } catch {
-    // Cookies refusés : le bloc se redécidera à chaque visite.
+    // Pas de réseau : rien de grave, voir plus haut.
   }
 }
 
@@ -63,99 +59,52 @@ export function useAlertesAppareil({ publicKey, connus }: { publicKey: string; c
   const [endpoint, setEndpoint] = useState<string | null>(null);
   const [appareil, setAppareil] = useState({ iOS: false, iPad: false, installee: false });
   const [pending, setPending] = useState<"on" | "off" | "test" | null>(null);
-  const [feedback, setFeedback] = useState<Retour>(null);
+  const [feedback, setFeedback] = useState<Retour | null>(null);
   const known = connus?.join("\n");
 
   useEffect(() => {
     let cancelled = false;
     async function detect() {
-      const pushPossible = supportsPush();
-      const permission = pushPossible ? (Notification.permission as Permission) : null;
-      const found = pushPossible && permission !== "denied" ? ((await currentSubscription().catch(() => null))?.endpoint ?? null) : null;
-      const next = statutAppareil({ pushPossible, permission, abonnement: found, connus: known === undefined ? undefined : known.split("\n") });
+      const lu = await lireAppareil(navigateurReel(), publicKey, known === undefined ? undefined : known.split("\n"));
       if (cancelled) return;
       const iOS = estIOS(navigator.userAgent, navigator.maxTouchPoints ?? 0);
       setAppareil({ iOS, iPad: iOS && !/iPhone|iPod/.test(navigator.userAgent), installee: installee() });
-      setStatus(next);
-      setEndpoint(next === "denied" || next === "unsupported" ? null : found);
+      setStatus(lu.statut);
+      setEndpoint(lu.endpoint);
     }
     void detect();
     return () => {
       cancelled = true;
     };
-  }, [known]);
+  }, [known, publicKey]);
+
+  function appliquer(r: Resultat) {
+    setFeedback(r.retour);
+    if (r.statut) setStatus(r.statut);
+    if (r.endpoint !== undefined) setEndpoint(r.endpoint);
+    if (r.memoire !== undefined) ecrireMemoireAccueil(r.memoire);
+  }
 
   async function activer() {
     setPending("on");
     setFeedback(null);
-    try {
-      // En premier, pendant le geste de l'utilisateur : Safari refuse la demande d'autorisation autrement.
-      const permission = await Notification.requestPermission();
-      if (permission !== "granted") {
-        setStatus(permission === "denied" ? "denied" : "off");
-        if (permission !== "denied") setFeedback({ error: "Les alertes n'ont pas été autorisées." });
-        return;
-      }
-      await navigator.serviceWorker.register("/sw.js", { scope: "/", updateViaCache: "none" });
-      const registration = await navigator.serviceWorker.ready;
-      const key = keyBytes(publicKey);
-      let subscription = await registration.pushManager.getSubscription();
-      // Abonnement créé avec d'anciennes clés : le navigateur refuse d'en créer un autre tant qu'il existe.
-      if (subscription && !sameKey(subscription.options.applicationServerKey, key)) {
-        await subscription.unsubscribe();
-        subscription = null;
-      }
-      subscription ??= await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
-      const result = await savePushSubscription(subscription.toJSON());
-      setFeedback(result);
-      if (!result.error) {
-        setStatus("on");
-        setEndpoint(subscription.endpoint);
-        ecrireMemoireAccueil("actives");
-      }
-    } catch {
-      setFeedback({ error: "Activation impossible sur ce navigateur. Réessayez." });
-    } finally {
-      setPending(null);
-    }
+    appliquer(await activerAppareil(navigateurReel(), publicKey, savePushSubscription));
+    setPending(null);
   }
 
   async function desactiver() {
     setPending("off");
     setFeedback(null);
-    try {
-      const subscription = await currentSubscription();
-      const target = subscription?.endpoint ?? endpoint;
-      await subscription?.unsubscribe();
-      const result = target ? await deletePushSubscription(target) : { message: "Alertes désactivées sur cet appareil." };
-      setFeedback(result);
-      setStatus("off");
-      setEndpoint(null);
-      // Désactivées exprès dans les Réglages : l'accueil ne les repropose pas sur cet appareil.
-      ecrireMemoireAccueil("range");
-    } catch {
-      setFeedback({ error: "Désactivation impossible. Réessayez." });
-    } finally {
-      setPending(null);
-    }
+    appliquer(await desactiverAppareil(navigateurReel(), endpoint, deletePushSubscription));
+    setPending(null);
   }
 
   async function tester() {
     if (!endpoint) return;
     setPending("test");
     setFeedback(null);
-    try {
-      const result = await sendTestAlert(endpoint);
-      setFeedback(result);
-      if (result.error && /expiré|plus abonné/.test(result.error)) {
-        setStatus("off");
-        ecrireMemoireAccueil(null);
-      }
-    } catch {
-      setFeedback({ error: "Envoi impossible. Réessayez." });
-    } finally {
-      setPending(null);
-    }
+    appliquer(await testerAppareil(endpoint, sendTestAlert));
+    setPending(null);
   }
 
   return { status, endpoint, appareil, pending, feedback, activer, desactiver, tester };

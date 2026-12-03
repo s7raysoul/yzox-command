@@ -274,8 +274,10 @@ export default async function AujourdhuiPage() {
     console.error("Aujourd'hui : nombres du matin", pourLeJournal(error));
   }
   const collecteArretee = !reglage.active || nombres?.collecte === "arretee";
-  // Alertes de cet appareil (téléphone) : un cookie de l'appareil, aucune lecture de la base ; rangé, le bloc ne monte pas.
-  const memoireAlertes = pushConfigured() ? lireMemoireAccueil((await cookies()).get(COOKIE_ALERTES_ACCUEIL)?.value) : "range";
+  // Alertes de cet appareil (téléphone) : un cookie de l'appareil, aucune lecture de la base. Rangée, la carte reste montée
+  // (sans rien montrer) : une relecture de la page après « Pas sur cet appareil » ne retire pas la ligne « Annuler ».
+  const alertesConfigurees = pushConfigured();
+  const memoireAlertes = alertesConfigurees ? lireMemoireAccueil((await cookies()).get(COOKIE_ALERTES_ACCUEIL)?.value) : null;
 
   // ——— Le rail entier (les appels d'offres qui ferment, Gardé à Signé), rangé comme avant ; null : une liste n'a pas pu être lue ———
   // L'erreur gardée à part : « La base est occupée » si la file commune a refusé la lecture.
@@ -508,7 +510,7 @@ export default async function AujourdhuiPage() {
         </div>
 
         {/* Téléphone : l'accès direct aux alertes, tant qu'elles ne sont pas actives ici (sous la phrase, avant les cartes). */}
-        {memoireAlertes !== "range" && <AlertesAccueil publicKey={process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? ""} memoire={memoireAlertes} />}
+        {alertesConfigurees && <AlertesAccueil publicKey={process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? ""} memoire={memoireAlertes} />}
 
         {/* Téléphone (une colonne) et ordinateur moyen (deux colonnes). */}
         <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-3.5 lg:grid-cols-2 lg:gap-5 xl:hidden">

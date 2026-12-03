@@ -282,18 +282,26 @@ Fichiers : `src/app/(app)/_poste-materiel/` (les écrans), `src/achats/poste-san
 
 ## 5 quinquies. Les alertes sur l'accueil du téléphone (3.12.2026)
 
-Fichiers : `src/app/(app)/_alertes/etat.ts` (décisions pures, testées), `_alertes/appareil.ts` (lire l'état, activer,
-désactiver, tester : la même logique pour les Réglages et l'accueil), `(coque)/_aujourdhui/alertes-accueil.tsx`.
+Fichiers : `src/app/(app)/_alertes/etat.ts` (décisions pures), `_alertes/gestes.ts` (lire, activer, désactiver, tester, essayés
+avec un faux navigateur), `_alertes/appareil.ts` (branchement sur le navigateur, commun aux Réglages et à l'accueil),
+`(coque)/_aujourdhui/alertes-accueil.tsx`, `src/app/api/alertes-accueil/route.ts` (la mémoire).
 
 - **Téléphone seulement** (caché à partir de `lg`, là où le menu de gauche montre « Réglages ») : une carte sobre sous la
   phrase du matin et « Faire le tour », avant les cartes, tant que les alertes ne sont pas actives sur cet appareil.
-- Trois formes : **pas activées** (une phrase, « Activer les alertes » qui active sur place, puis la confirmation et
-  « Envoyer une alerte de test ») ; **iPhone dans Safari** (la marche à suivre en trois étapes : Partager, « Sur l'écran
-  d'accueil », ouvrir depuis l'icône) ; **bloquées** (où les réautoriser). Toutes ont « Pas sur cet appareil ».
-- **Aucune lecture de la base** : l'état vient du navigateur. Un cookie de l'appareil (`alertes-accueil` : `actives`,
-  `impossible`, `range`) dit au serveur s'il faut garder la place du bloc, pour que rien ne saute quand l'état arrive.
-  Désactiver dans les Réglages range aussi le bloc de l'accueil.
-- Les annonces (activées, test, rangé) passent par une zone `role="status"` hors du flux.
+- Formes : **pas activées** (une phrase, « Activer les alertes » sur place, puis la confirmation et « Envoyer une alerte de
+  test ») ; **iPhone dans le navigateur** (ouvrir depuis l'icône si elle existe, sinon trois étapes : Partager, « Sur l'écran
+  d'accueil », ouvrir depuis l'icône) ; **bloquées** (où les réautoriser : Réglages de l'iPhone pour l'application installée,
+  sinon le navigateur). Toutes ont « Pas sur cet appareil », grisé pendant une action.
+- « **Pas sur cet appareil** » remplace la carte, pour cette visite, par une ligne : « C'est noté. Pour les activer plus tard :
+  Chercher, puis Réglages. », avec « Annuler » (le focus y va) et « Ouvrir les Réglages ». Ensuite, plus rien sur cet appareil.
+- **Aucune lecture de la base** : l'état vient du navigateur ; un abonnement fait avec une autre clé que la clé actuelle compte
+  comme « pas activées ». Un abonnement retiré par le serveur reste invisible à l'accueil (les Réglages le voient).
+- **Mémoire** : un cookie de l'appareil (`alertes-accueil`), posé par le serveur pour tenir 400 jours (`/api/alertes-accueil`,
+  sans lecture de la base) : la forme montrée la dernière fois, `actives`, `impossible` ou `range`. Le rendu garde la place de
+  la forme retenue (la carte « Activer » sans mémoire) : rien ne saute dès la deuxième visite. Seule la mémoire du premier
+  rendu de la visite compte (`placeDuBloc`) : une relecture de la page ne fait pas disparaître la confirmation.
+- Activer écrit `actives` ; un abonnement créé par le geste et refusé par le serveur est défait. Désactiver (Réglages) et un
+  abonnement expiré à l'essai effacent la mémoire : la carte revient.
 
 ## 6. Ce qui reste de l'ancien kit (`src/components/ui`), et pour qui
 

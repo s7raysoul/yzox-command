@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { blocAccueil, estIOS, lireMemoireAccueil, memoireApres, statutAppareil } from "./etat";
+import { abonnementCompte, blocAccueil, estIOS, keyBytes, lireMemoireAccueil, memoireApres, placeDuBloc, statutAppareil } from "./etat";
 
 const ABO = "https://web.push.apple.com/[Essai]";
 
@@ -35,7 +35,8 @@ test("accueil : pas encore lu, on attend ; actives, rien à montrer", () => {
 test("accueil : pas activées, le bouton ; bloquées, où les réautoriser", () => {
   assert.equal(blocAccueil({ statut: "off", iOS: true, installee: true, range: false }), "activer");
   assert.equal(blocAccueil({ statut: "off", iOS: false, installee: false, range: false }), "activer");
-  assert.equal(blocAccueil({ statut: "denied", iOS: true, installee: true, range: false }), "bloquees");
+  assert.equal(blocAccueil({ statut: "denied", iOS: true, installee: true, range: false }), "bloquees-ios");
+  assert.equal(blocAccueil({ statut: "denied", iOS: true, installee: false, range: false }), "bloquees");
   assert.equal(blocAccueil({ statut: "denied", iOS: false, installee: false, range: false }), "bloquees");
 });
 
@@ -52,23 +53,62 @@ test("accueil : rangé (« Pas sur cet appareil »), plus rien, quel que soit l'
   }
 });
 
-test("mémoire : seules trois valeurs sont lues, le reste ne vaut rien (la place du bloc est gardée)", () => {
-  assert.equal(lireMemoireAccueil("actives"), "actives");
-  assert.equal(lireMemoireAccueil("impossible"), "impossible");
-  assert.equal(lireMemoireAccueil("range"), "range");
+test("mémoire : seules les valeurs connues sont lues, le reste ne vaut rien (la place de la carte « Activer » est gardée)", () => {
+  for (const m of ["actives", "impossible", "range", "activer", "installer", "bloquees", "bloquees-ios"]) assert.equal(lireMemoireAccueil(m), m);
   assert.equal(lireMemoireAccueil(undefined), null);
+  assert.equal(lireMemoireAccueil(null), null);
   assert.equal(lireMemoireAccueil("oui"), null);
+  assert.equal(lireMemoireAccueil("attente"), null);
 });
 
-test("mémoire après lecture : actives et impossible retenues, un bloc à montrer l'efface, rangé ne bouge jamais", () => {
+test("place, avant la lecture : la forme retenue (même hauteur), « Activer » sans mémoire, rien pour actives, impossible, rangé", () => {
+  assert.equal(placeDuBloc(null, null), "activer");
+  assert.equal(placeDuBloc("attente", null), "activer");
+  assert.equal(placeDuBloc(null, "installer"), "installer");
+  assert.equal(placeDuBloc(null, "bloquees-ios"), "bloquees-ios");
+  assert.equal(placeDuBloc(null, "actives"), null);
+  assert.equal(placeDuBloc(null, "impossible"), null);
+  assert.equal(placeDuBloc(null, "range"), null);
+});
+
+test("place, après la lecture : la forme lue si la place était gardée ; sinon rien sur cette visite", () => {
+  assert.equal(placeDuBloc("activer", null), "activer");
+  assert.equal(placeDuBloc("bloquees", "activer"), "bloquees");
+  assert.equal(placeDuBloc("installer", "installer"), "installer");
+  assert.equal(placeDuBloc("actives", null), null);
+  assert.equal(placeDuBloc("rien", "activer"), null);
+  // Rien n'apparaît sous les yeux : un état changé depuis « actives » ne se montre qu'à la visite suivante.
+  assert.equal(placeDuBloc("activer", "actives"), null);
+  assert.equal(placeDuBloc("activer", "range"), null);
+});
+
+test("place : la mémoire du premier rendu fait foi, pas celle d'une relecture après l'activation", () => {
+  // Premier rendu sans mémoire, premier état « activer » : la place reste, la confirmation se montre.
+  assert.equal(placeDuBloc("activer", null), "activer");
+  // Si la relecture (mémoire « actives ») décidait, la confirmation disparaîtrait sous les yeux.
+  assert.equal(placeDuBloc("activer", "actives"), null);
+  // Et la mémoire d'après se calcule sur la mémoire du premier rendu : déjà écrite, rien à réécrire, rien à effacer.
+  assert.equal(memoireApres("activer", "activer"), undefined);
+});
+
+test("mémoire après lecture : la forme montrée, actives et impossible retenues ; rangé ne bouge jamais", () => {
   assert.equal(memoireApres("actives", null), "actives");
   assert.equal(memoireApres("rien", null), "impossible");
-  assert.equal(memoireApres("activer", "actives"), null);
-  assert.equal(memoireApres("bloquees", "impossible"), null);
-  assert.equal(memoireApres("installer", null), undefined);
+  assert.equal(memoireApres("activer", null), "activer");
+  assert.equal(memoireApres("installer", "activer"), "installer");
+  assert.equal(memoireApres("bloquees-ios", "actives"), "bloquees-ios");
   assert.equal(memoireApres("actives", "actives"), undefined);
   assert.equal(memoireApres("attente", null), undefined);
+  assert.equal(memoireApres(null, null), undefined);
   assert.equal(memoireApres("activer", "range"), undefined);
+});
+
+test("clé de l'abonnement : une autre clé ne compte pas ; une clé que le navigateur ne dit pas compte", () => {
+  const cle = keyBytes("AQIDBA");
+  assert.equal(abonnementCompte(new Uint8Array([1, 2, 3, 4]).buffer, cle), true);
+  assert.equal(abonnementCompte(new Uint8Array([1, 2, 3, 5]).buffer, cle), false);
+  assert.equal(abonnementCompte(new Uint8Array([1, 2, 3]).buffer, cle), false);
+  assert.equal(abonnementCompte(null, cle), true);
 });
 
 test("iPhone, iPad (même quand il se dit Macintosh), et pas un Mac ni un Android", () => {
