@@ -1,7 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { queryArcgis } from "@/collectors/arcgis";
 import { sleep, swissDateToIso } from "@/collectors/http";
-import { VD_CAMAC_LAYER } from "@/collectors/vd-camac";
+import { PAUSE_AVANT_SECOURS_MS, lireLaCoucheVd } from "@/collectors/vd-wms";
 import type { Database } from "@/lib/database.types";
 
 type Admin = SupabaseClient<Database>;
@@ -88,8 +87,9 @@ async function watchedVaudProjectIds(admin: Admin) {
 /**
  * Relit dans la couche CAMAC la décision des projets vaudois suivis (envoi ou report au permis) dont la décision n'est pas
  * encore connue. Écrit sur les projets : passe obligatoirement par la clé de service (projets en lecture seule pour l'équipe).
+ * `lireCouche` : lireLaCoucheVd (adresse habituelle, ou le service de carte en secours), remplacée par les tests.
  */
-export async function refreshVaudDecisions(admin: Admin, deadline: number) {
+export async function refreshVaudDecisions(admin: Admin, deadline: number, lireCouche: typeof lireLaCoucheVd = lireLaCoucheVd) {
   const cutoff = Date.now() - RECHECK_MS;
   const projectIds = await watchedVaudProjectIds(admin);
   const todo: { id: string; source_ref: string }[] = [];
@@ -111,17 +111,26 @@ export async function refreshVaudDecisions(admin: Admin, deadline: number) {
   let granted = 0;
   const unknown = new Set<string>();
   let error: string | undefined;
+  // Adresse habituelle de la couche d'abord ; en panne, le service de carte (src/collectors/vd-wms.ts), et les tranches
+  // suivantes y vont tout droit.
+  let restEnPanne = false;
+  let secours = false;
   for (let i = 0; i < projects.length && Date.now() < deadline; i += CHUNK) {
     const chunk = projects.slice(i, i + CHUNK);
     let features: { attributes: DecisionAttributes }[];
     try {
-      features = await queryArcgis<DecisionAttributes>(VD_CAMAC_LAYER, {
-        where: `NO_CAMAC IN (${chunk.map((p) => p.source_ref).join(",")})`,
-        outFields: "NO_CAMAC,DECISION_COMMUNALE,DATE_DECISION,ETAT",
-        returnGeometry: "false",
+      const lue = await lireCouche(`NO_CAMAC IN (${chunk.map((p) => p.source_ref).join(",")})`, ["NO_CAMAC", "DECISION_COMMUNALE", "DATE_DECISION", "ETAT"], {
+        // Un objet par n° CAMAC : le double de la tranche laisse de la marge sans jamais couper la réponse.
+        max: 2 * CHUNK + 1,
+        // Le suivi ne lit pas la position : un ancien dossier sans point ne bloque pas sa tranche.
+        point: false,
+        rest: { returnGeometry: "false" },
+        essayerRest: !restEnPanne,
       });
+      features = lue.features;
+      if (lue.chemin === "wms") restEnPanne = secours = true;
     } catch (e) {
-      // Service indisponible : on réessaiera au prochain passage.
+      // Service indisponible (adresse habituelle et service de carte) : on réessaiera au prochain passage.
       error = `Couche CAMAC : ${(e as Error).message}`;
       break;
     }
@@ -150,7 +159,7 @@ export async function refreshVaudDecisions(admin: Admin, deadline: number) {
       if (updateError) throw new Error(updateError.message);
     }
     checked += chunk.length;
-    await sleep(300);
+    await sleep(secours ? PAUSE_AVANT_SECOURS_MS : 300);
   }
-  return { checked, granted, unknown: [...unknown], error };
+  return { checked, granted, unknown: [...unknown], error, ...(secours ? { secours: "lu par le service de carte de l'État de Vaud (adresse habituelle en panne)" } : {}) };
 }

@@ -1,5 +1,5 @@
 import { relativeDateTime, todayZurich, zurichNowTime } from "@/lib/format";
-import { STALE_MS, phraseDuPassagePartiel } from "./health";
+import { STALE_MS, phraseDuPassagePartiel, phraseDuSecours } from "./health";
 
 // L'état de chaque source dans le panneau « Collecte des chantiers » des Réglages (module pur, lu par
 // src/app/(app)/(coque)/parametres/sources-panel.tsx) : le mot de l'état, la date, et pour un passage partiel la phrase gardée
@@ -12,8 +12,10 @@ export const MORNING_DEADLINE = "08:00";
  * « arrete » : pas de collecte ce matin parce que la collecte automatique est arrêtée (attendu : ton neutre, sans alerte).
  * « partielle » : collectée, tous les avis lus enregistrés, mais quelque chose manque (communes, avis PDF) : repris au passage
  * suivant. Ni un succès sans nuance, ni un échec.
+ * « secours » : collectée en entier, mais par un chemin de secours parce que l'adresse habituelle de la source est en panne
+ * (Vaud depuis le 1.12.2026 : le service de carte de l'État). Pas un échec : la phrase dit ce qui s'est passé.
  */
-export type HealthState = "ok" | "partielle" | "old" | "arrete" | "error" | "running" | "idle" | "off";
+export type HealthState = "ok" | "secours" | "partielle" | "old" | "arrete" | "error" | "running" | "idle" | "off";
 
 export type PassageDeLaSource = { status: string; finished_at: string | null; started_at: string; error?: string | null };
 
@@ -43,6 +45,8 @@ export function sourceHealth(
   if (age > STALE_MS || missedThisMorning) return { state: arretee ? "arrete" : "old", label: "Pas de collecte ce matin", when: `dernière ${when}`, at };
   const partiel = phraseDuPassagePartiel(run);
   if (partiel) return { state: "partielle", label: `Collecte partielle ${when}`, at, detail: partiel };
+  const secours = phraseDuSecours(run);
+  if (secours) return { state: "secours", label: `Collecté ${when}, par un chemin de secours`, at, detail: secours };
   return { state: "ok", label: `Collecté ${when}`, at };
 }
 
@@ -53,6 +57,8 @@ export function groupSummary(state: HealthState, count: number, of: number, late
   switch (state) {
     case "ok":
       return `Collecte faite pour ${scope}${when ? `, la dernière ${when}` : ""}.`;
+    case "secours":
+      return `Collecte faite pour ${scope} par un chemin de secours${when ? `, la dernière ${when}` : ""} : leur adresse habituelle est en panne.`;
     case "partielle":
       return `Collecte partielle pour ${scope}${when ? `, la dernière ${when}` : ""} : la suite sera reprise à la prochaine collecte.`;
     case "old":

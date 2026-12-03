@@ -1,7 +1,7 @@
 import { linkProjectArchitects } from "@/architects/link";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { communeFromLv95 } from "./geo";
-import { PASSAGE_PARTIEL } from "./health";
+import { CHEMIN_DE_SECOURS, PASSAGE_PARTIEL } from "./health";
 import { COLLECTORS } from "./index";
 import { TempsEcoule, fixCp1252, sleep, sousEcheance } from "./http";
 import type { ProjectRecord, SourceCode } from "./types";
@@ -26,6 +26,8 @@ export type RunSummary = {
   created: number;
   error?: string;
   partielle?: CollectePartielle;
+  /** Lue par un chemin de secours (l'adresse habituelle de la source est en panne) : la phrase gardée avec le passage. */
+  secours?: string;
   sample?: ProjectRecord[];
 };
 
@@ -39,8 +41,24 @@ type Options = { dryRun?: boolean; log?: (message: string) => void; fin?: number
 export const LECTURE_HORS_DELAI =
   "La source n'a pas fini de répondre dans le temps de la collecte : rien n'a été enregistré, tout sera relu à la prochaine collecte.";
 
-/** Le début de la phrase gardée dans un passage partiel (collector_runs.error d'un passage « success ») : src/collectors/health.ts. */
-export { PASSAGE_PARTIEL };
+/** Le début de la phrase gardée dans un passage partiel ou lu par un secours (collector_runs.error d'un passage « success ») : src/collectors/health.ts. */
+export { CHEMIN_DE_SECOURS, PASSAGE_PARTIEL };
+
+type PassageLu = { started_at: string; error: string | null };
+
+/**
+ * Le dernier passage réussi et complet, d'où repart la collecte suivante (les passages sont donnés du plus récent au plus
+ * ancien) : sans phrase, ou lu par un chemin de secours (complet lui aussi). Un passage partiel est sauté : ses avis seront relus.
+ */
+export function dernierPassageComplet<T extends PassageLu>(passages: readonly T[]): T | null {
+  return passages.find((p) => p.error === null || p.error.startsWith(CHEMIN_DE_SECOURS)) ?? null;
+}
+
+/** La phrase gardée avec un passage réussi : la collecte partielle d'abord (elle retient le point de départ), sinon le secours. */
+export function phraseDuPassage(partielle: CollectePartielle | null, secours: string | null): string | null {
+  if (partielle) return partielle.detail;
+  return secours ? `${CHEMIN_DE_SECOURS} : ${secours}` : null;
+}
 
 export async function runCollectors(sources: SourceCode[], { dryRun = false, log = () => {}, fin }: Options = {}) {
   const lire = <T>(fn: () => Promise<T>) => (fin === undefined ? fn() : sousEcheance(fin, fn));
@@ -57,15 +75,15 @@ export async function runCollectors(sources: SourceCode[], { dryRun = false, log
 
     // Reprend là où le dernier passage réussi et complet s'était arrêté, avec une marge de sécurité : un passage partiel (sa
     // phrase dans error) n'avance pas le point de départ, pour que ses avis soient relus et complétés au passage suivant.
-    const { data: lastRun } = await supabase
+    // Un passage lu par un chemin de secours est complet, lui aussi (dernierPassageComplet).
+    const { data: passages } = await supabase
       .from("collector_runs")
-      .select("started_at")
+      .select("started_at, error")
       .eq("source", source)
       .eq("status", "success")
-      .is("error", null)
       .order("started_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
+      .limit(60);
+    const lastRun = dernierPassageComplet(passages ?? []);
     const since = lastRun
       ? new Date(new Date(lastRun.started_at).getTime() - OVERLAP_DAYS * 86_400_000)
       : new Date(Date.now() - FIRST_RUN_DAYS * 86_400_000);
@@ -77,10 +95,12 @@ export async function runCollectors(sources: SourceCode[], { dryRun = false, log
     }
 
     try {
-      const records = dedupe(await lire(() => collector.collect({ since, log: prefix })));
+      let secours: string | null = null;
+      const records = dedupe(await lire(() => collector.collect({ since, log: prefix, secours: (phrase) => (secours = phrase) })));
+      const lueParSecours = secours as string | null;
 
       if (dryRun) {
-        summaries.push({ source, status: "success", fetched: records.length, created: 0, sample: records.slice(0, 3) });
+        summaries.push({ source, status: "success", fetched: records.length, created: 0, sample: records.slice(0, 3), ...(lueParSecours ? { secours: lueParSecours } : {}) });
         continue;
       }
 
@@ -97,6 +117,7 @@ export async function runCollectors(sources: SourceCode[], { dryRun = false, log
       const communes = await lire(() => fillCommunes(records, prefix));
       const partielle = collectePartielle(tempsEcoule, communes);
       if (partielle) prefix(partielle.detail);
+      const phrase = phraseDuPassage(partielle, lueParSecours);
 
       for (let i = 0; i < records.length; i += CHUNK) {
         const { error } = await supabase
@@ -114,10 +135,10 @@ export async function runCollectors(sources: SourceCode[], { dryRun = false, log
           finished_at: new Date().toISOString(),
           fetched_count: records.length,
           new_count: created,
-          ...(partielle ? { error: partielle.detail } : {}),
+          ...(phrase ? { error: phrase } : {}),
         })
         .eq("id", runId!);
-      summaries.push({ source, status: "success", fetched: records.length, created, ...(partielle ? { partielle } : {}) });
+      summaries.push({ source, status: "success", fetched: records.length, created, ...(partielle ? { partielle } : {}), ...(lueParSecours ? { secours: lueParSecours } : {}) });
     } catch (e) {
       const message = e instanceof TempsEcoule ? LECTURE_HORS_DELAI : e instanceof Error ? e.message : String(e);
       prefix(`échec : ${message}`);
