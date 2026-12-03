@@ -96,3 +96,21 @@ Périmètre : **Vaud, Fribourg, Valais, Genève, Neuchâtel**, plus les marchés
 - **Ne jamais contourner** un CAPTCHA (FAO GE), un login (eConstruction VS, documents simap) ou un paywall (FAO VD).
 - **Mentions de source** affichées dans l'application : simap (phrase officielle), « Données SITG », « © Etat de Fribourg », « © SITN ».
 - **Protection des données (LPD)** : les noms de particuliers sont des données personnelles. On stocke le minimum, on purge les projets anciens, et on contacte en priorité l'architecte ou le mandataire (un contact professionnel).
+
+## Annuaire des architectes par canton (recherche du 4.12.2026)
+
+Demande du patron : chercher tous les architectes par canton. Aucune liste officielle ne donne à la fois le bureau, l'adresse et l'e-mail. Relevé complet dans la conversation de l'orchestrateur du 4.12.2026 ; l'essentiel :
+
+| Source | Ce qu'elle contient | Conditions | Verdict |
+|---|---|---|---|
+| **Registre du commerce ouvert** (`https://lindas.admin.ch/query`, graphe `https://lindas.admin.ch/foj/zefix` ; Office fédéral du registre du commerce) | **Entreprises actives** : raison sociale, forme, n° IDE, but, rue, code postal, localité, canton. Ni téléphone, ni e-mail, ni site. VD/FR/GE/NE : 1 622 dont le nom dit « archit… » (VD 740, GE 526, FR 266, NE 90) ; 4 424 en comptant le but | opendata.swiss : « Utilisation libre. Obligation d'indiquer la source. […] à des fins commerciales » | **La base de l'annuaire.** Afficher « Source : Zefix, Office fédéral du registre du commerce » |
+| Genève : tableau des mandataires professionnellement qualifiés (ge.ch, PDF) | **Personnes** (environ 1 345 architectes) avec leur entreprise ; ni adresse, ni téléphone, ni e-mail | ge.ch : usage commercial « soumis à autorisation écrite préalable de l'État de Genève » | Complément possible **après accord écrit** (cai.secretariat@etat.ge.ch) |
+| Neuchâtel : registre des architectes et ingénieurs (ne.ch, PDF) | **Personnes** avec la localité de leur **domicile** ; ni bureau, ni coordonnées | « Les données officielles peuvent être obtenues exclusivement auprès du service des bâtiments. » | **Ne pas importer** sans accord écrit (service.batiments@ne.ch) |
+| Vaud : liste des mandataires qualifiés de la CAMAC | Supprimée fin juin 2024 (la Chambre des architectes renvoie au REG) | — | N'existe plus |
+| Fribourg | Aucune liste cantonale publiée trouvée | — | Les avis de la Feuille officielle restent la meilleure source |
+| UPIAV (Vaud), annuaire des membres | 141 **bureaux** avec adresse, téléphone, **e-mail**, site | Rien n'est dit sur la réutilisation | Seule source avec e-mails : **accord écrit à demander** |
+| REG, annuaire SIA, FAS | Personnes ou bureaux, par recherche | Rien sur l'extraction ; à demander | Consultation à la main ; pas d'import sans réponse écrite |
+| architectes.ch, local.ch / search.ch | Bureaux | Reproduction ou collecte automatique interdite | **À écarter** |
+| OpenStreetMap | 71 bureaux sur les quatre cantons | ODbL | Trop incomplet |
+
+Droit (textes lus, pas un avis de juriste) : la loi sur la protection des données ne protège que les personnes physiques (un nom de personne reste une donnée personnelle, même dans une raison individuelle) ; devoir d'informer (art. 19), droit de s'opposer (art. 30 : prévoir une marque « ne plus contacter » par fiche). Loi contre la concurrence déloyale, art. 3 al. 1 let. o : pas de publicité de masse par e-mail sans consentement. L'annuaire sert donc à **retrouver un bureau et lui écrire un par un, avec validation humaine**, jamais à lancer une campagne à tout un canton. Manquent au registre du commerce : les architectes indépendants qui n'y sont pas inscrits (d'où l'ajout à la main).
