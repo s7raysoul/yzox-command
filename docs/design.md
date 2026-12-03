@@ -280,6 +280,21 @@ Fichiers : `src/app/(app)/_poste-materiel/` (les écrans), `src/achats/poste-san
   prix » : `poste_materiel_de_entreprise` puis `poste_materiel_prix_payes` ; la fiche d'un article et la page des prix posés :
   un compte de table, et une lecture légère de plus seulement s'il y a des liens.
 
+## 5 quinquies. Les alertes sur l'accueil du téléphone (3.12.2026)
+
+Fichiers : `src/app/(app)/_alertes/etat.ts` (décisions pures, testées), `_alertes/appareil.ts` (lire l'état, activer,
+désactiver, tester : la même logique pour les Réglages et l'accueil), `(coque)/_aujourdhui/alertes-accueil.tsx`.
+
+- **Téléphone seulement** (caché à partir de `lg`, là où le menu de gauche montre « Réglages ») : une carte sobre sous la
+  phrase du matin et « Faire le tour », avant les cartes, tant que les alertes ne sont pas actives sur cet appareil.
+- Trois formes : **pas activées** (une phrase, « Activer les alertes » qui active sur place, puis la confirmation et
+  « Envoyer une alerte de test ») ; **iPhone dans Safari** (la marche à suivre en trois étapes : Partager, « Sur l'écran
+  d'accueil », ouvrir depuis l'icône) ; **bloquées** (où les réautoriser). Toutes ont « Pas sur cet appareil ».
+- **Aucune lecture de la base** : l'état vient du navigateur. Un cookie de l'appareil (`alertes-accueil` : `actives`,
+  `impossible`, `range`) dit au serveur s'il faut garder la place du bloc, pour que rien ne saute quand l'état arrive.
+  Désactiver dans les Réglages range aussi le bloc de l'accueil.
+- Les annonces (activées, test, rangé) passent par une zone `role="status"` hors du flux.
+
 ## 6. Ce qui reste de l'ancien kit (`src/components/ui`), et pour qui
 
 À ne pas employer dans un écran neuf : le kit v4 le remplace. Ce qui reste sert encore à ces pages.
