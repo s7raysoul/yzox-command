@@ -1780,6 +1780,9 @@ isOneToOne: true
 "canton_de_adresse":
 { Args: { "p_adresse": string }; Returns: string
                            },
+"canton_de_adresse_detail":
+{ Args: { "p_adresse": string }; Returns: Json
+                           },
 "cantons_suisses":
 { Args: Record<PropertyKey, never>; Returns: (string)[]
                            },

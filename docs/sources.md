@@ -97,7 +97,12 @@ Sert à une seule chose : donner le canton d'un bureau d'architectes à partir d
   > « Une indication de la source est obligatoire. »
 - **Mention** à afficher là où le canton déduit est montré (et en cas de transmission) : « Office fédéral de topographie swisstopo » (ou « ©swisstopo »).
 - **Ce qu'on en garde** : numéro postal, localité, canton, part des adresses (4233 lignes). Pas les communes, ni les coordonnées. Les 20 lignes du Liechtenstein (canton vide) sont laissées de côté.
-- **Ce qu'on ne devine pas** : un numéro postal de plusieurs cantons (170) ne donne un canton que si la localité n'est que dans un canton. Les localités qu'une commune d'un autre canton touche par un bout (2525 Le Landeron : 98 % NE, 2 % BE) restent sans canton. Les numéros de cases postales d'entreprise (2001 Neuchâtel, 1708 Fribourg) ne sont pas dans le répertoire.
+- **Ce qu'on lit, sans rien deviner** (`canton_de_adresse_detail` dit la raison) :
+  - un numéro postal d'un seul canton donne ce canton ; un numéro de plusieurs cantons (170) donne celui de la localité, si elle n'est que dans un canton ;
+  - une localité à cheval sur deux cantons (une commune voisine la touche par un bout) prend le canton qui porte **au moins 95 % de ses adresses** (Domdidier FR 99,9 %, Le Landeron NE 98,1 %) ; en dessous, aucun canton (Couvet NE 94,5 %). Règle de l'orchestrateur, 4.12.2026 ;
+  - une localité écrite avec une précision entre parenthèses dans le répertoire (« Chapelle (Glâne) ») se compare aussi sans elle, seulement s'il ne reste qu'une localité possible pour le numéro ;
+  - « 1000 Lausanne 12 » se lit tel quel : le répertoire nomme ces localités « Lausanne 12 ».
+  - Les numéros de cases postales d'entreprise (2001 Neuchâtel, 1708 Fribourg, 1211 Genève) ne sont pas dans le répertoire : aucun canton.
 
 ## Plan B payant
 

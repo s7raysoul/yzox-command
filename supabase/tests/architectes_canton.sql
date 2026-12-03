@@ -124,7 +124,7 @@ begin
   -- Les fonctions.
   for f in select p.oid::regprocedure::text as nom, p.proname, p.prosecdef, p.proconfig, p.provolatile
            from pg_proc p where p.pronamespace = 'public'::regnamespace
-             and p.proname in ('cantons_suisses', 'canton_de_adresse', 'architecte_ajouter', 'architectes_chercher',
+             and p.proname in ('cantons_suisses', 'canton_de_adresse', 'canton_de_adresse_detail', 'architecte_ajouter', 'architectes_chercher',
                                'architectes_canton_recalculer', 'architects_canton', 'architects_origine') loop
     assert f.proconfig @> array['search_path=""'], f.nom || ' : search_path vide';
     if f.proname = 'architectes_chercher' then
@@ -163,7 +163,11 @@ insert into public.npa_localites (npa, localite, canton, source) values
   (1595, 'Faoug', 'VD', '[Essai]'),
   (1595, 'Clavaleyres', 'BE', '[Essai]'),
   (1595, 'Ambigu', 'VD', '[Essai]'),
-  (1595, 'Ambigu', 'BE', '[Essai]');
+  (1595, 'Ambigu', 'BE', '[Essai]'),
+  -- Deux localités qui, sans leur parenthèse, s'écrivent pareil : aucune ne l'emporte (20261206100000).
+  (1595, 'Pont (Haut)', 'VD', '[Essai]'),
+  (1595, 'Pont (Bas)', 'BE', '[Essai]'),
+  (1595, 'Seul (Lac)', 'BE', '[Essai]');
 
 do $$
 begin
@@ -177,7 +181,13 @@ begin
   assert public.canton_de_adresse('Bahnhofstrasse 1, 8001 Zürich') is null, 'numéro postal inconnu';
   assert public.canton_de_adresse('Fribourg') is null and public.canton_de_adresse(null) is null and public.canton_de_adresse('') is null,
     'sans numéro postal';
-  assert public.canton_de_adresse('Avenue 12, 1000 Lausanne 12') is null, 'chiffre après la localité : non lu (jamais deviné)';
+  -- Depuis 20261206100000 : « 1000 Lausanne 12 » se lit (case postale ; ici le numéro n'est que dans VD).
+  assert public.canton_de_adresse('Avenue 12, 1000 Lausanne 12') = 'VD', 'case postale : 1000 Lausanne 12';
+  assert public.canton_de_adresse('Route 1, 1595 Seul') = 'BE', 'sans la parenthèse : une seule localité possible';
+  assert public.canton_de_adresse('Route 1, 1595 Pont') is null
+     and public.canton_de_adresse_detail('Route 1, 1595 Pont') ->> 'raison' = 'localite_inconnue', 'sans la parenthèse : deux localités, aucun canton';
+  -- Ambigu : à cheval, sans part connue : aucun canton.
+  assert public.canton_de_adresse_detail('Dorf 5, 1595 Ambigu') @> '{"raison": "localite_partagee", "a_cheval": true, "canton": null}', 'à cheval sans part';
 end;
 $$;
 
@@ -458,7 +468,7 @@ begin
   assert pg_temp.erreur($q$select public.architectes_canton_recalculer()$q$) like '42501 %', 'membre : recalcul refusé';
   assert pg_temp.erreur($q$insert into public.npa_localites (npa, localite, canton, source) values (1234, 'X', 'VD', '[Essai]')$q$) like '42501 %',
     'membre : localités non écrites';
-  assert (select count(*) from public.npa_localites) = 9, 'membre : lit les localités';
+  assert (select count(*) from public.npa_localites) = 12, 'membre : lit les localités';
 end;
 $$;
 reset role;
