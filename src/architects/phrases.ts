@@ -1,0 +1,62 @@
+// Ce que dit l'écran à la fin d'une recherche des coordonnées (module pur) : le bouton d'une fiche, ou un passage entier
+// (« Chercher les e-mails maintenant », la tâche du matin). Des mots simples, des nombres justes.
+
+const s = (n: number, un: string, plusieurs: string) => (n > 1 ? plusieurs : un);
+export const dollars = (n: number) => `${n.toFixed(2).replace(".", ",")} $`;
+
+export type ResultatUneFiche = {
+  found: boolean;
+  foundPhone?: boolean;
+  email?: string | null;
+  phone?: string | null;
+  filled?: number;
+  note?: string;
+  skipped?: string;
+  coutUsd?: number;
+};
+
+/** La recherche d'une seule fiche. */
+export function phraseRechercheUneFiche(r: ResultatUneFiche): string {
+  if (r.skipped) return r.skipped;
+  const trouves = [r.found && r.email ? `e-mail ${r.email}` : null, r.foundPhone && r.phone ? `téléphone ${r.phone}` : null].filter(Boolean);
+  const filled = r.filled ?? 0;
+  const lettres = filled > 0 ? ` ${filled} ${s(filled, "lettre complétée", "lettres complétées")}.` : "";
+  if (trouves.length === 0) return `Aucune coordonnée officielle trouvée.${r.note ? ` ${r.note}` : ""}`;
+  return `Trouvé : ${trouves.join(", ")}.${lettres}`;
+}
+
+export type ResultatPassage = {
+  searched?: number;
+  found?: number;
+  foundPhone?: number;
+  nothing?: number;
+  failed?: number;
+  filled?: number;
+  remaining?: number;
+  linked?: number;
+  spentUsd?: number;
+  resteUsd?: number | null;
+  arret?: string;
+  errors?: string[];
+  skipped?: string;
+};
+
+/** Un passage entier. */
+export function phrasePassageArchitectes(r: ResultatPassage): string {
+  if (r.skipped) return r.skipped;
+  const { searched = 0, found = 0, foundPhone = 0, nothing = 0, failed = 0, filled = 0, remaining = 0, linked = 0, errors = [] } = r;
+  if (searched === 0) {
+    if (r.arret) return r.arret;
+    if (errors.length > 0) return `Aucune recherche aboutie : ${errors[0]}`;
+    return linked > 0 ? `${linked} projets reliés à leur architecte ; aucune coordonnée à chercher.` : "Aucune coordonnée à chercher.";
+  }
+  return [
+    `${searched} ${s(searched, "fiche cherchée", "fiches cherchées")} : ${found} ${s(found, "e-mail trouvé", "e-mails trouvés")}, ${foundPhone} ${s(foundPhone, "téléphone trouvé", "téléphones trouvés")}, ${nothing} sans rien${failed > 0 ? `, ${failed} ${s(failed, "échec", "échecs")}` : ""}.`,
+    filled > 0 ? `${filled} ${s(filled, "lettre complétée", "lettres complétées")}.` : "",
+    `Dépensé : ${dollars(r.spentUsd ?? 0)}${typeof r.resteUsd === "number" ? ` ; reste du plafond : ${dollars(r.resteUsd)}` : ""}.`,
+    r.arret ?? "",
+    remaining > 0 ? `${remaining} ${s(remaining, "fiche encore en attente", "fiches encore en attente")}.` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}

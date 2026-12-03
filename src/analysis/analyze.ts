@@ -16,12 +16,9 @@ const BATCH = 500;
  */
 export const LOT_RESERVE = 25;
 
-// Prix publics par million de tokens (entrée, sortie), pour estimer le coût d'un passage.
-export const PRICES: Record<string, [number, number]> = {
-  "claude-opus-5-5": [4, 20],
-  "claude-sonnet-5-5": [2, 10],
-  "claude-haiku-5-5": [0.1, 0.5],
-};
+// Prix publics par million de tokens (entrée, sortie), pour estimer le coût d'un passage : src/lib/tarifs-ia.ts (source citée).
+export { PRICES } from "@/lib/tarifs-ia";
+import { PRICES } from "@/lib/tarifs-ia";
 
 type Project = Tables<"projects">;
 type Admin = SupabaseClient<Database>;

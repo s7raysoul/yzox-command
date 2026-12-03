@@ -25,6 +25,7 @@ import { isPlanFolder, listPlans, removePlanFolder } from "@/quotes/storage";
 import { retirerPlansRates } from "@/quotes/plans-rates";
 import { UUID_RE, isEmail } from "@/lib/validation";
 import { IA_PAS_BRANCHEE } from "@/lib/ia";
+import { phrasePassageArchitectes, phraseRechercheUneFiche } from "@/architects/phrases";
 
 export type JobStart = { jobId?: string; error?: string };
 /**
@@ -384,40 +385,12 @@ function describe(type: string, result: Record<string, unknown> | null) {
       .filter(Boolean)
       .join(" ");
   }
-  if (type === "architects" && typeof result.found === "boolean") {
-    // Recherche d'un seul bureau (bouton « Chercher l'e-mail »).
-    const { found, email, filled = 0, note, skipped } = result as {
-      found: boolean;
-      email?: string | null;
-      filled?: number;
-      note?: string;
-      skipped?: string;
-    };
-    if (skipped) return skipped;
-    if (!found) return `Aucun e-mail officiel trouvé.${note ? ` ${note}` : ""}`;
-    return `E-mail trouvé : ${email}.${filled > 0 ? ` ${filled} lettre${filled > 1 ? "s" : ""} complétée${filled > 1 ? "s" : ""}.` : ""}`;
+  if (type === "architects" && typeof result.found === "boolean" && result.searched === undefined) {
+    // Recherche d'une seule fiche (bouton de la fiche) : l'e-mail et le téléphone qui lui manquaient.
+    return phraseRechercheUneFiche(result as Parameters<typeof phraseRechercheUneFiche>[0]);
   }
   if (type === "architects") {
-    const { searched = 0, found = 0, filled = 0, remaining = 0, linked = 0, errors = [], skipped } = result as {
-      searched?: number;
-      found?: number;
-      filled?: number;
-      remaining?: number;
-      linked?: number;
-      errors?: string[];
-      skipped?: string;
-    };
-    if (skipped) return skipped;
-    if (searched === 0) {
-      if (errors.length > 0) return `Aucune recherche aboutie : ${errors[0]}`;
-      return linked > 0 ? `${linked} projets reliés à leur architecte ; aucun e-mail à chercher.` : "Aucun e-mail à chercher.";
-    }
-    return [
-      `${found} e-mail${found > 1 ? "s" : ""} trouvé${found > 1 ? "s" : ""} sur ${searched} bureau${searched > 1 ? "x" : ""} ; ${filled} lettre${filled > 1 ? "s" : ""} complétée${filled > 1 ? "s" : ""}.`,
-      remaining > 0 ? `${remaining} autres au prochain clic.` : "",
-    ]
-      .filter(Boolean)
-      .join(" ");
+    return phrasePassageArchitectes(result as Parameters<typeof phrasePassageArchitectes>[0]);
   }
   if (type === "digest") {
     const { sent = 0, test, skipped } = result as { sent?: number; test?: boolean; skipped?: string };
