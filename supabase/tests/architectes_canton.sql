@@ -2,7 +2,8 @@
 -- dans une transaction annulée ; deux comptes, des localités et des bureaux « [Essai] ». L'essai passe sur une base vide comme
 -- sur une base où les vrais bureaux sont chargés : chaque vérification ne regarde que les lignes d'essai ; les vrais bureaux
 -- sont relevés au début et comparés à la fin.
---   1. La forme : colonnes, contrôles, index, déclencheurs ; npa_localites (vide, RLS, lecture équipe, écriture clé de
+--   1. La forme : colonnes, contrôles, index, déclencheurs ; npa_localites (seulement le répertoire officiel, mis de côté
+--      pendant l'essai ; RLS, lecture équipe, écriture clé de
 --      service) ; fonctions (invoker, search_path vide, rien pour anon, recalcul pour la clé de service seule, hors de la file
 --      commune) ; les droits de l'équipe sur architects n'ont pas changé ; l'existant est « avis », sans canton.
 --   2. Le canton d'une adresse : numéro postal d'un seul canton, de deux cantons (la localité tranche, ou non), inconnu,
@@ -42,8 +43,13 @@ create temp table t_avant on commit drop as
          (select md5(coalesce(string_agg(a::text, '|' order by a.id), '')) from public.architects a) as empreinte,
          (select md5(coalesce(string_agg((to_jsonb(a) - 'canton' - 'canton_source' - 'updated_at')::text, '|' order by a.id), ''))
           from public.architects a) as empreinte_sans_canton,
-         (select count(*) from public.npa_localites) as n_localites;
+         (select count(*) from public.npa_localites) as n_localites,
+         (select count(*) from public.npa_localites where source not like 'swisstopo, Répertoire officiel des localités%') as n_localites_autres;
 grant select on t_avant to authenticated, service_role, anon;
+
+-- Le répertoire officiel (chargé par 20261205100000) est mis de côté le temps de l'essai, qui pose ses propres localités ;
+-- l'annulation finale le rend tel quel.
+delete from public.npa_localites;
 
 insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data) values
   ('e5c00000-0000-4000-8000-00000000a001', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated',
@@ -113,7 +119,7 @@ begin
               or has_table_privilege('authenticated', 'public.npa_localites', 'delete')), 'localités : l''équipe n''écrit pas';
   assert has_table_privilege('service_role', 'public.npa_localites', 'insert') and has_table_privilege('service_role', 'public.npa_localites', 'delete'), 'localités : le serveur écrit';
   assert not (has_table_privilege('anon', 'public.npa_localites', 'select') or has_table_privilege('anon', 'public.npa_localites', 'insert')), 'localités : rien pour anon';
-  assert (select n_localites from t_avant) = 0, 'localités : vide (aucune table écrite à la main)';
+  assert (select n_localites_autres from t_avant) = 0, 'localités : seulement le répertoire officiel (aucune ligne écrite à la main)';
 
   -- Les fonctions.
   for f in select p.oid::regprocedure::text as nom, p.proname, p.prosecdef, p.proconfig, p.provolatile
@@ -140,9 +146,9 @@ begin
   assert to_regprocedure('public.architecte_ajouter(text,text,text,text,text,text,text,text)') is not null
      and to_regprocedure('public.architectes_chercher(text,text,text,text,integer,integer)') is not null, 'signatures';
 
-  -- L'existant : tout vient des avis ; sans localités, aucun canton.
-  assert not exists (select 1 from public.architects where origine <> 'avis' or canton is not null or ajoute_le is not null),
-    'l''existant : « avis », sans canton';
+  -- L'existant : tout vient des avis ; aucun canton donné à la main.
+  assert not exists (select 1 from public.architects where origine <> 'avis' or canton_source = 'main' or ajoute_le is not null),
+    'l''existant : « avis », pas de canton « main »';
 end;
 $$;
 

@@ -605,14 +605,14 @@ isOneToOne: false
                   ]
                 },"npa_localites": {
                   Row: {
-                    "canton": string,"localite": string,"localite_cle": string | null,"npa": number,"source": string
+                    "canton": string,"etat_du": string | null,"localite": string,"localite_cle": string | null,"npa": number,"part_adresses": number | null,"source": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "canton": string,"localite": string,"localite_cle"?: never,"npa": number,"source": string
+                    "canton": string,"etat_du"?: string | null,"localite": string,"localite_cle"?: never,"npa": number,"part_adresses"?: number | null,"source": string
                   }
                   Update: {
-                    "canton"?: string,"localite"?: string,"localite_cle"?: never,"npa"?: number,"source"?: string
+                    "canton"?: string,"etat_du"?: string | null,"localite"?: string,"localite_cle"?: never,"npa"?: number,"part_adresses"?: number | null,"source"?: string
                   }
                   Relationships: [
                     

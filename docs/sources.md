@@ -85,6 +85,20 @@ Périmètre : **Vaud, Fribourg, Valais, Genève, Neuchâtel**, plus les marchés
   - Les documents d'appel d'offres exigent un compte simap ; c'est l'utilisateur qui les télécharge.
   - Les marchés de gré à gré et sur invitation n'y figurent généralement pas.
 
+## Répertoire officiel des localités (swisstopo) — le canton des bureaux d'architectes
+
+Sert à une seule chose : donner le canton d'un bureau d'architectes à partir du numéro postal et de la localité de son adresse (table `npa_localites`, fonction `canton_de_adresse`). Vérifié et chargé le 4.12.2026 (migration `20261205100000_repertoire_des_localites`).
+
+- **Jeu de données** : « Répertoire officiel des localités » (Amtliches Ortschaftenverzeichnis mit Postleitzahl und Perimeter), Office fédéral de topographie swisstopo. Page : https://www.swisstopo.admin.ch/fr/repertoire-officiel-des-localites
+- **Fichier** : `https://data.geo.admin.ch/ch.swisstopo-vd.ortschaftenverzeichnis_plz/ortschaftenverzeichnis_plz/ortschaftenverzeichnis_plz_2056.csv.zip` (trouvé par l'API STAC `https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo-vd.ortschaftenverzeichnis_plz/items`). CSV de 5719 lignes, séparateur `;`, colonnes `Ortschaftsname;PLZ4;Zusatzziffer;ZIP_ID;Gemeindename;BFS-Nr;Kantonskürzel;Adressenanteil;E;N;Sprache;Validity`. État chargé : 1.12.2026.
+- **Mise à jour** : « Une version actualisée est publiée le premier jour de chaque mois. » La base garde l'état chargé ; pour le renouveler, une nouvelle migration remplace les lignes de l'ancienne source, puis `select public.architectes_canton_recalculer();`.
+- **Licence** : conditions d'utilisation des géodonnées et géoservices gratuits (OGD) de swisstopo, version du 1.3.2021, https://www.swisstopo.admin.ch/fr/conditions-utilisation-geodonnees-et-geoservices-gratuit :
+  > « Les géodonnées et les géoservices gratuits de swisstopo peuvent être utilisés, distribués et rendus accessibles. En outre, ils peuvent être enrichis et transformés et être également utilisés à des fins commerciales. »
+  > « Une indication de la source est obligatoire. »
+- **Mention** à afficher là où le canton déduit est montré (et en cas de transmission) : « Office fédéral de topographie swisstopo » (ou « ©swisstopo »).
+- **Ce qu'on en garde** : numéro postal, localité, canton, part des adresses (4233 lignes). Pas les communes, ni les coordonnées. Les 20 lignes du Liechtenstein (canton vide) sont laissées de côté.
+- **Ce qu'on ne devine pas** : un numéro postal de plusieurs cantons (170) ne donne un canton que si la localité n'est que dans un canton. Les localités qu'une commune d'un autre canton touche par un bout (2525 Le Landeron : 98 % NE, 2 % BE) restent sans canton. Les numéros de cases postales d'entreprise (2001 Neuchâtel, 1708 Fribourg) ne sont pas dans le répertoire.
+
 ## Plan B payant
 
 - **Batimag** (version romande de Baublatt, Infopro Digital) : 55 CHF/mois pour les permis de toute la Suisse sur 30 jours, avec export CSV ; option appels d'offres à +15 CHF/mois. L'offre Xplorer annonce des « interfaces API », sans prix public. Utile en complément si un canton refuse.
@@ -94,5 +108,5 @@ Périmètre : **Vaud, Fribourg, Valais, Genève, Neuchâtel**, plus les marchés
 - **Cadence** : un passage par jour, ou le vendredi pour VS, FR et NE ; moins de 20 requêtes par minute ; mise en cache.
 - **Identification** : un User-Agent honnête qui nomme l'application et donne un contact. Ne jamais se faire passer pour un navigateur.
 - **Ne jamais contourner** un CAPTCHA (FAO GE), un login (eConstruction VS, documents simap) ou un paywall (FAO VD).
-- **Mentions de source** affichées dans l'application : simap (phrase officielle), « Données SITG », « © Etat de Fribourg », « © SITN ».
+- **Mentions de source** affichées dans l'application : simap (phrase officielle), « Données SITG », « © Etat de Fribourg », « © SITN », « Office fédéral de topographie swisstopo » (canton des architectes).
 - **Protection des données (LPD)** : les noms de particuliers sont des données personnelles. On stocke le minimum, on purge les projets anciens, et on contacte en priorité l'architecte ou le mandataire (un contact professionnel).
