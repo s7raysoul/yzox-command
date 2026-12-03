@@ -9,7 +9,7 @@ Périmètre : **Vaud, Fribourg, Valais, Genève, Neuchâtel**, plus les marchés
 |---|---|---|---|---|---|
 | **Valais** | Bulletin officiel sur amtsblattportal.ch, rubrique BA-VS05 | API XML gratuite, sans clé | ✅ oui, avec propriétaire, parcelle et coordonnées | ~112 / semaine (~76 en français) | ⚠️ API déclarée « libre », mais robots.txt l'interdit : confirmation à demander |
 | **Fribourg** | Feuille officielle en ligne (fo.fr.ch) | Pages HTML gratuites, chaque vendredi | ✅ oui, avec propriétaire, coordonnées et n° FRIAC | 60–80 / semaine | ⚠️ aucune CGU, et les robots d'IA sont bloqués : autorisation à demander |
-| **Vaud** | CAMAC | Application de consultation et couche géo quotidienne | ⏳ à confirmer dans l'application CAMAC | ~75 / semaine | ✅ autorisation écrite InfoCamac (toutes les données, toutes les entreprises) |
+| **Vaud** | CAMAC | Application de consultation et couche géo quotidienne (en secours depuis le 1.12.2026 : son service de carte WMS, autorisé par l'État le 3.12.2026) | ⏳ à confirmer dans l'application CAMAC | ~75 / semaine | ✅ autorisation écrite InfoCamac (toutes les données, toutes les entreprises) |
 | **Genève** | SITG, jeu de données ouvert SIT_AUTOR_DOSSIER | API gratuite, usage commercial autorisé | ❌ non : type, description, statut et point seulement | ~35 demandes DD/DP/M + ~110 APA / semaine | ✅ licence ouverte, avec la mention « Données SITG » |
 | **Neuchâtel** | SITN : WFS et PDF d'avis SATAC | WFS gratuit, sans login | ✅ dans le PDF d'avis (requérant, auteur des plans) | ~34 / semaine | ⚠️ fair use de 20 requêtes/min ; un contact préalable « peut être nécessaire » |
 | **Marchés publics** | simap.ch | API officielle gratuite | ✅ pouvoir adjudicateur et son e-mail | ~150 appels d'offres construction / 30 jours sur les 5 cantons | ✅ usage commercial autorisé, mention obligatoire |
@@ -45,6 +45,13 @@ Périmètre : **Vaud, Fribourg, Valais, Genève, Neuchâtel**, plus les marchés
 - **Couche géo quotidienne** : `https://www.ogc.vd.ch/public/rest/services/OGC/wmsVD/MapServer/537/query`, sans authentification, 2000 résultats par requête.
   - Champs : NO_CAMAC, NO_FAO, DATE_ENQUETE, NATURE, DESCRIPTION, DECISION_COMMUNALE, DATE_DECISION, ETAT, point (EPSG:2056).
   - Cette couche est diffusée par la DCG : vérifier que l'autorisation CAMAC la couvre, sinon écrire à info.diffusion@vd.ch.
+  - **En panne depuis le 1.12.2026** (« HTTP 404 sur www.ogc.vd.ch » ; `/query` répondait 403). La collecte l'essaie quand même en premier à chaque passage (une requête) : quand elle reviendra, tout repartira seul.
+- **Service de carte (WMS) de la même couche, en secours** : `https://www.ogc.vd.ch/public/services/OGC/wmsVD/MapServer/WMSServer`, couche `vd.demande_permis_construire` (WMS 1.3.0).
+  - **Autorisation** : réponse de l'État de Vaud au patron, 3.12.2026 : problème de serveur, le WMS peut être utilisé sans autre (texte rangé dans `docs/autorisations/`).
+  - **Ce qu'on lit** : une requête `GetFeatureInfo` sur tout le canton (image de 3 × 3 pixels, interrogée en son centre), au format `application/vnd.esri.wms_raw_xml` (le seul qui donne le point : `application/geo+json` ne le donne pas), filtrée par le paramètre propre à ArcGIS `LAYERDEFS` sur `ETAT = 'Enquête publique en cours'`, plafond `FEATURE_COUNT` de 1500. Essai du 3.12.2026 : 377 enquêtes en cours en une requête de 4 secondes (environ 850 Ko). Mêmes champs et même point exact que la couche REST : sur les 71 projets déjà connus de la base locale, positions et dates identiques. La commune se déduit donc du point comme avant.
+  - Le suivi des décisions de permis passe par le même secours : `LAYERDEFS` sur `NO_CAMAC IN (…)`, par tranches de 100 n° CAMAC.
+  - **Ce qu'on ne fait pas** : lire la couche sans filtre (plus de 150 000 objets depuis 2001), découper le canton en emprises, appeler `GetCapabilities` (1,4 Mo) à chaque passage.
+  - **Charge** : un matin normal, 1 requête à la couche REST (en panne, elle répond tout de suite) puis 1 requête au WMS après une pause de 1,5 seconde ; pour les décisions, de même, une requête par tranche de 100 projets suivis, une à la fois. Code : `src/collectors/vd-wms.ts`. Les Réglages disent « Collecté …, par un chemin de secours » avec la raison, jamais « Échec de la collecte ».
 - **FAO vaudoise** (faovd.ch, éditeur Impactmédias) : avis complets avec propriétaire et auteur des plans, mais l'abonnement coûte 89 CHF/an et les CGU limitent l'usage au cadre personnel. **L'autorisation CAMAC ne couvre pas la FAO.** On ne l'utilise que si la CAMAC ne fournit pas les noms.
 
 ## Genève

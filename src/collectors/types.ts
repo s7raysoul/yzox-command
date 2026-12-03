@@ -10,6 +10,12 @@ export type CollectContext = {
   /** Date à partir de laquelle chercher les nouvelles publications. */
   since: Date;
   log: (message: string) => void;
+  /**
+   * La source a été lue par un chemin de secours (son adresse habituelle est en panne) : la phrase, en mots simples, est gardée
+   * avec le passage et montrée dans les Réglages (src/collectors/run.ts, CHEMIN_DE_SECOURS). Les avis enregistrés sont les
+   * mêmes que par l'adresse habituelle.
+   */
+  secours?: (phrase: string) => void;
 };
 
 export type Collector = {

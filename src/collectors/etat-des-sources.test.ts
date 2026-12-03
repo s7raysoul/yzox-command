@@ -8,7 +8,7 @@ import { relativeDateTime } from "@/lib/format";
 import { phraseCollectePartielle } from "@/today/collecte-vue";
 import type { NombresDuMatin } from "@/today/nombres-du-matin";
 import { groupSummary, sourceHealth } from "./etat-des-sources";
-import { phraseDuPassagePartiel, sourcesPartiellesDuJour } from "./health";
+import { phraseDuPassagePartiel, phraseDuSecours, sourcesPartiellesDuJour } from "./health";
 
 // Une collecte partielle (lot « collecte-qui-deborde ») : enregistrée « success » avec sa phrase dans collector_runs.error. Le
 // panneau Sources, l'accueil et le récapitulatif la disent « partielle » : jamais « tout va bien » sans nuance, jamais un échec.
@@ -101,4 +101,29 @@ test("le récapitulatif : une ligne « Collecte du matin » pour un passage part
     title: "Collecte du matin",
     groups: [{ lines: [{ text: "Collecte partielle pour Vaud : la suite sera reprise à la prochaine collecte.", href: "https://exemple.invalid/parametres#collecte" }] }],
   });
+});
+
+// Vaud lu par le service de carte de l'État, parce que son adresse habituelle est en panne (1.12.2026) : collecté en entier,
+// jamais « Échec de la collecte », et la phrase dit pourquoi.
+const SECOURS = "Chemin de secours : lu par le service de carte de l'État de Vaud, parce que son adresse habituelle est en panne. Les avis sont les mêmes ; l'adresse habituelle est réessayée à chaque collecte.";
+
+test("la phrase d'un passage lu par un chemin de secours ; ni un échec, ni une collecte partielle", () => {
+  assert.equal(phraseDuSecours(passage({ error: SECOURS })), "Lu par le service de carte de l'État de Vaud, parce que son adresse habituelle est en panne. Les avis sont les mêmes ; l'adresse habituelle est réessayée à chaque collecte.");
+  assert.equal(phraseDuSecours(passage()), null);
+  assert.equal(phraseDuSecours(passage({ status: "error", error: SECOURS })), null, "un échec reste un échec");
+  assert.equal(phraseDuPassagePartiel(passage({ error: SECOURS })), null, "pas une collecte partielle");
+  assert.deepEqual(sourcesPartiellesDuJour([passage({ error: SECOURS })], MAINTENANT), []);
+});
+
+test("panneau Sources : Vaud lu par le secours, « Collecté … par un chemin de secours », avec la phrase", () => {
+  assert.deepEqual(sourceHealth(SOURCE, passage({ error: SECOURS }), JOUR, false, MAINTENANT), {
+    state: "secours",
+    label: `Collecté ${QUAND}, par un chemin de secours`,
+    at: "2026-11-24T05:04:00Z",
+    detail: "Lu par le service de carte de l'État de Vaud, parce que son adresse habituelle est en panne. Les avis sont les mêmes ; l'adresse habituelle est réessayée à chaque collecte.",
+  });
+  assert.equal(
+    groupSummary("secours", 2, 5, "2026-11-24T05:04:00Z", JOUR),
+    `Collecte faite pour 2 sources sur 5 par un chemin de secours, la dernière ${QUAND} : leur adresse habituelle est en panne.`,
+  );
 });

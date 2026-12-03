@@ -32,10 +32,11 @@ async function loadSources(supabase: Supabase) {
   return { projectsTotal: projectsTotal.count ?? 0, lastRuns: collection.lastRuns, totals: new Map<string, number>(sourceCounts) };
 }
 
-// L'icône porte le sens avec la couleur (jamais la couleur seule) : ✓ faite, … partielle (la suite au passage suivant), ⚠ pas
+// L'icône porte le sens avec la couleur (jamais la couleur seule) : ✓ faite (aussi par un chemin de secours, avec sa phrase), … partielle (la suite au passage suivant), ⚠ pas
 // ce matin, ! échec, roue en cours, pause. Les états et leurs mots : src/collectors/etat-des-sources.ts.
 const ETATS: Record<HealthState, { icone: LucideIcon; ton: "neutre" | "presse" | "document"; texte: string }> = {
   ok: { icone: CircleCheck, ton: "document", texte: "text-encre" },
+  secours: { icone: CircleCheck, ton: "document", texte: "text-encre" },
   partielle: { icone: CircleEllipsis, ton: "document", texte: "text-encre" },
   old: { icone: TriangleAlert, ton: "presse", texte: "text-presse" },
   arrete: { icone: Pause, ton: "neutre", texte: "text-encre-2" },
@@ -137,8 +138,9 @@ function SourceRow({ line }: { line: SourceLine & { health: ReturnType<typeof so
             {run.error}
           </p>
         )}
-        {/* Passage partiel : ce qui manque et quand ce sera repris, en gris (ni succès sans nuance, ni échec). */}
-        {health.state === "partielle" && health.detail && (
+        {/* Passage partiel (ce qui manque et quand ce sera repris) ou lu par un chemin de secours (pourquoi) : en gris, ni succès sans
+            nuance, ni échec. */}
+        {(health.state === "partielle" || health.state === "secours") && health.detail && (
           <p title={health.detail} className="mt-0.5 line-clamp-2 text-second text-encre-2">
             {health.detail}
           </p>

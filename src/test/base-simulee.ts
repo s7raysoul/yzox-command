@@ -1,6 +1,7 @@
 // Base simulée en mémoire pour les tests (jamais importée par l'application) : chaque requête PostgREST faite par
 // supabase-js est interceptée (globalThis.fetch), rien ne sort de la machine, rien n'est écrit dans une vraie base.
 // Filtres compris : eq, neq, is.null, not.is.null, in.(…), gte, lte ; « or » est ignoré (rien n'est filtré par lui).
+// « on_conflict » (upsert) est ignoré lui aussi : l'écriture est seulement notée.
 
 export const URL_SIMULEE = "http://base-simulee.invalid";
 
@@ -31,7 +32,7 @@ function garde(ligne: Ligne, cle: string, valeur: string): boolean {
 }
 
 function filtrer(lignes: Ligne[], params: URLSearchParams) {
-  return lignes.filter((ligne) => [...params].every(([cle, valeur]) => ["select", "limit", "order", "or", "offset", "columns"].includes(cle) || garde(ligne, cle, valeur)));
+  return lignes.filter((ligne) => [...params].every(([cle, valeur]) => ["select", "limit", "order", "or", "offset", "columns", "on_conflict"].includes(cle) || garde(ligne, cle, valeur)));
 }
 
 /** Colonnes demandées par « select=a, b, c(x, y) » : seulement le premier niveau. */

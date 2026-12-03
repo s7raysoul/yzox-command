@@ -28,6 +28,20 @@ export type CollectionHealth = {
 export const PASSAGE_PARTIEL = "Collecte partielle";
 
 /**
+ * Le début de la phrase gardée dans un passage lu par un chemin de secours (collector_runs.error d'un passage « success »,
+ * src/collectors/run.ts) : l'adresse habituelle de la source est en panne, les avis ont été lus autrement, tous enregistrés.
+ * Un tel passage est complet : la collecte suivante repart de lui, comme d'un passage sans phrase.
+ */
+export const CHEMIN_DE_SECOURS = "Chemin de secours";
+
+/** Un passage lu par un chemin de secours : sa phrase, sans le « Chemin de secours : » du début ; null pour tout autre passage. */
+export function phraseDuSecours(run: { status: string; error?: string | null }): string | null {
+  if (run.status !== "success" || !run.error?.startsWith(CHEMIN_DE_SECOURS)) return null;
+  const reste = run.error.slice(CHEMIN_DE_SECOURS.length).replace(/^\s*:\s*/, "").replace(/\s+/g, " ").trim();
+  return reste ? `${reste.charAt(0).toUpperCase()}${reste.slice(1)}` : "Lu par un chemin de secours : l'adresse habituelle est en panne.";
+}
+
+/**
  * Un passage partiel : sa phrase en mots simples, sans le « Collecte partielle : » du début (« Le service des communes ne
  * répondait plus (12 communes à retrouver) ; la suite sera reprise à la prochaine collecte. ») ; null pour tout autre passage
  * (réussi sans réserve, en échec, en cours).
