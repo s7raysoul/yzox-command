@@ -201,6 +201,24 @@ Ce qui change pour l'équipe dès le déploiement :
 
 **Défaire** : Netlify, **Deploys**, le dernier déploiement de la v3.5 (07.11.2026), **Publish deploy**. Rien à défaire dans la base. Le numéro de build de `/login` redevient celui noté à l'étape 1. Attention : après ce retour en arrière, `main` contient toujours le correctif, et la prochaine publication de `main` le remettrait en ligne ; si le correctif lui-même est en cause, il faut d'abord le corriger ou l'annuler dans `main` (et vérifier dans Netlify que la publication automatique n'est pas restée bloquée sur l'ancien déploiement).
 
+### Mise à jour v4.8 « Vaud se collecte de nouveau, par le service de carte de l'État » (prête, attend l'accord du patron)
+
+Depuis le 1.12.2026, la collecte vaudoise échoue à chaque passage (« HTTP 404 sur www.ogc.vd.ch ») : l'adresse REST de l'État de Vaud est en panne. Le patron a écrit à l'État le 3.12.2026 ; réponse le soir même : « nous avons des problème avec le serveur et pouvez donc utiliser sans autres le wms » (`docs/autorisations/2026-12-03-etat-de-vaud-wms.md`). Branche `vaud-wms` (copie `/Users/fabricesousa/.t3/worktrees/Erigo/t3-cf5c7e95-940b13e49e64c94c`, dernier commit `e07ab5c2`). **Code seulement : aucune migration, aucune variable.**
+
+**Ce qui change** : le collecteur `vd_camac` essaie d'abord l'adresse habituelle (une requête) ; si elle est en panne, il attend 1,5 s puis lit les enquêtes en cours par le WMS de l'État (`src/collectors/vd-wms.ts` : une requête `GetFeatureInfo` sur tout le canton, filtre `LAYERDEFS` sur le statut, format `application/vnd.esri.wms_raw_xml`, qui porte le point). Mêmes champs, même point LV95, même `raw`, même référence (n° CAMAC) : 377 enquêtes lues à sec le 3.12.2026, positions identiques à la base locale sur les 70 projets communs encore en enquête. Le suivi des décisions de permis (`src/followups/camac.ts`) passe par le même secours, par tranches de 100 n° CAMAC. Les Réglages disent « Collecté …, par un chemin de secours » avec sa phrase, au lieu de « Échec de la collecte ». Quand l'adresse habituelle reviendra, elle sera reprise seule.
+
+**Gardes** (rien n'est enregistré dans ces cas, le passage est en erreur et l'alerte du matin le dit) : réponse vide du service de carte ; un objet d'un autre statut (filtre ignoré) ; 1500 objets ou plus (liste peut-être coupée) ; un objet sans l'un des champs lus ou sans point lisible (réponse changée de forme) ; réponse qui n'est pas celle attendue.
+
+**Charge chez l'État, par matin** : 2 requêtes pour la collecte (environ 850 Ko), puis pour les décisions 2 requêtes pour la première tranche de 100 projets suivis et 1 par tranche suivante. Même nom de collecte (`Erigo/0.1`).
+
+**Contrôles avant** : vérificateur (2604 tests, 0 échec ; `notes_en_table.sql` passe) ; relecteur (deux gardes ajoutées par l'orchestrateur : réponse vide, champs et point exigés) ; la vraie réponse enregistrée le 3.12 passe par le lecteur durci (377 objets, 377 points, un seul statut) ; sur le dernier commit : 2606 tests, 2601 réussis, 0 échec, 5 sautés (voulus), construction réussie, les cinq fonctions de fond se chargent. En production (lecture seule, 3.12.2026) : 730 projets `vd_camac`, aucun sans point ni hors de l'emprise demandée au WMS, 353 encore en enquête, dernier créé le 27.11.2026.
+
+**Ordre** : aucune tâche en cours ; fusionner `vaud-wms` dans `main`, contrôles sur `main`, `git push origin main`, déploiement prêt ; `/login` 200 sur les deux adresses ; journal des fonctions sans erreur. Puis la première collecte (celle du matin, ou « Relancer » par le patron depuis les Réglages) : `collector_runs` de `vd_camac` en `success` avec la phrase de secours, `fetched_count` de l'ordre de 350 à 400, les nouveaux avis créés (ceux publiés depuis le 27.11), triés par l'IA comme chaque matin (coût habituel du tri), contrôle des notes `sans_ecart`.
+
+**À savoir** : au premier passage par le WMS, une quarantaine de descriptions vaudoises perdent un espace de fin (le REST le gardait) : leurs notes sont recalculées, à l'identique. **Pas encore prouvé** : une vraie collecte en production par ce chemin.
+
+**Pour défaire** : `git revert` de la fusion, `git push`. Vaud retombe alors en « Échec de la collecte » tant que l'adresse habituelle est en panne ; rien n'est à défaire en base.
+
 ### Mise à jour v4.7 « un accès direct aux alertes sur l'accueil du téléphone » (prête, attend l'accord du patron)
 
 Demande du patron (3.12.2026) : il n'a pas trouvé les Réglages sur son iPhone pour activer les alertes ; « oui, mets un accès direct sur la page d'accueil ». Branche `alertes-accueil` (copie `/Users/fabricesousa/.t3/worktrees/Erigo/t3-fdd36eb0-8a09740dc31fa840`, dernier commit `0715cdea`). **Code seulement : aucune migration, aucune variable à poser.**
