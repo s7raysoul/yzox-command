@@ -13,10 +13,24 @@ import { updateArchitect } from "@/app/(app)/(coque)/architectes/actions";
 type Etat = { error?: string; message?: string } | null;
 
 /**
- * « Modifier » les coordonnées d'un bureau : un panneau avec l'e-mail, le site et le téléphone (updateArchitect, telle quelle :
+ * « Modifier » les coordonnées d'un bureau : un panneau avec l'e-mail, le site, le téléphone et l'adresse (updateArchitect, telle quelle :
  * un e-mail saisi complète aussi les lettres sans destinataire). Enregistré : le panneau se ferme et le message le dit.
  */
-export function ContactForm({ architectId, nom, email, website, phone }: { architectId: string; nom: string; email: string | null; website: string | null; phone: string | null }) {
+export function ContactForm({
+  architectId,
+  nom,
+  email,
+  website,
+  phone,
+  address,
+}: {
+  architectId: string;
+  nom: string;
+  email: string | null;
+  website: string | null;
+  phone: string | null;
+  address: string | null;
+}) {
   const [ouvert, setOuvert] = useState(false);
   const [cle, setCle] = useState(0);
   const router = useRouter();
@@ -62,6 +76,15 @@ export function ContactForm({ architectId, nom, email, website, phone }: { archi
           <Champ label="E-mail" name="email" type="email" inputMode="email" autoComplete="off" defaultValue={email ?? ""} placeholder="info@bureau.ch" data-autofocus />
           <Champ label="Site web" name="website" inputMode="url" autoComplete="off" defaultValue={website ?? ""} placeholder="www.bureau.ch" />
           <Champ label="Téléphone" name="phone" type="tel" maxLength={40} autoComplete="off" defaultValue={phone ?? ""} />
+          <Champ
+            label="Adresse"
+            name="address"
+            maxLength={300}
+            autoComplete="off"
+            defaultValue={address ?? ""}
+            placeholder="Rue du Lac 3, 1003 Lausanne"
+            aide="Le canton se déduit de l'adresse, sauf si vous l'avez choisi."
+          />
           {state?.error && !pending && <Avis ton="erreur">{state.error}</Avis>}
           <Bouton type="submit" large enCours={pending}>
             {pending ? "Enregistrement…" : "Enregistrer"}

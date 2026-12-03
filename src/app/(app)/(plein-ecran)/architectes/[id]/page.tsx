@@ -1,4 +1,4 @@
-import { FileText, Globe, Mail, MapPin, Phone, Send } from "lucide-react";
+import { FileText, Globe, Mail, MapPin, Phone, Send, UserPlus } from "lucide-react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { cache } from "react";
@@ -10,13 +10,14 @@ import { EtatVide } from "@/kit/etat-vide";
 import { Ligne } from "@/kit/ligne";
 import { Pastille, type TonPastille } from "@/kit/pastille";
 import { requireUser } from "@/lib/auth";
-import { relativeDateTime, shortDate } from "@/lib/format";
+import { longDate, relativeDateTime, shortDate } from "@/lib/format";
 import { withOrigin } from "@/lib/origins";
 import { lienDeLaLettre } from "@/lettres/lien-de-la-lettre";
 import { displayHeading } from "@/lib/sentence-case";
 import { UUID_RE } from "@/lib/validation";
 import { OUTCOMES, type OutcomeCode } from "@/offers/outcomes";
 import { domaine, ligneEnvoi, phraseChantiersArchitecte, siteSur } from "@/app/(app)/_outils/textes";
+import { CantonDuBureau } from "./canton-du-bureau";
 import { ContactForm } from "./contact-form";
 import { FindButton } from "./find-button";
 import { NotesForm } from "./notes-form";
@@ -49,6 +50,22 @@ const loadArchitect = cache(async (id: string) => {
   return data;
 });
 
+/**
+ * Le canton du bureau et son origine (colonnes de 20261204100000, absentes de architect_overview, figée à sa création) : une
+ * lecture légère de la table ; le nom du membre qui l'a ajouté, une de plus, seulement pour un bureau ajouté à la main.
+ */
+async function loadCanton(id: string) {
+  const { supabase } = await requireUser();
+  const { data } = await supabase.from("architects").select("canton, canton_source, origine, ajoute_le, ajoute_par").eq("id", id).maybeSingle();
+  if (!data) return null;
+  let ajoutePar: string | null = null;
+  if (data.origine === "main" && data.ajoute_par) {
+    const { data: profil } = await supabase.from("profiles").select("full_name").eq("id", data.ajoute_par).maybeSingle();
+    ajoutePar = profil?.full_name ?? null;
+  }
+  return { ...data, ajoutePar };
+}
+
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const architect = await loadArchitect((await params).id);
   return { title: architect?.name ?? "Page introuvable" };
@@ -63,7 +80,7 @@ export default async function ArchitectPage({ params }: { params: Promise<{ id: 
   if (!UUID_RE.test(id)) notFound();
   const { supabase } = await requireUser();
 
-  const [architect, { data: projects, count: nbProjets }, { data: sent, count: nbEnvois }, marks] = await Promise.all([
+  const [architect, { data: projects, count: nbProjets }, { data: sent, count: nbEnvois }, marks, lieu] = await Promise.all([
     loadArchitect(id),
     supabase
       .from("projects")
@@ -81,6 +98,7 @@ export default async function ArchitectPage({ params }: { params: Promise<{ id: 
       .order("sent_at", { ascending: false, nullsFirst: false })
       .limit(100),
     getCompanyMarks(),
+    loadCanton(id),
   ]);
   if (!architect) notFound();
 
@@ -106,6 +124,16 @@ export default async function ArchitectPage({ params }: { params: Promise<{ id: 
             <span className="min-w-0">{architect.address}</span>
           </p>
         )}
+        {lieu?.origine === "main" && (
+          <p className="mt-1.5 flex items-start gap-1.5 text-second text-encre-2">
+            <UserPlus aria-hidden className="mt-px size-4 shrink-0 stroke-2" />
+            <span className="min-w-0">
+              Ajouté {lieu.ajoutePar ? `par ${lieu.ajoutePar} ` : "à la main "}
+              {lieu.ajoute_le ? `le ${longDate(lieu.ajoute_le)}` : ""}
+            </span>
+          </p>
+        )}
+        <CantonDuBureau architectId={architect.id} nom={architect.name} canton={lieu?.canton ?? null} source={lieu?.canton_source ?? null} />
       </div>
 
       <div className="flex flex-col gap-3 px-3 pt-4">
@@ -140,7 +168,7 @@ export default async function ArchitectPage({ params }: { params: Promise<{ id: 
           )}
           <div className="flex flex-col gap-2.5 border-t border-filet px-[18px] pt-3 pb-2 sm:flex-row sm:flex-wrap sm:items-start">
             <FindButton architectId={architect.id} hasEmail={Boolean(architect.email)} />
-            <ContactForm architectId={architect.id} nom={architect.name} email={architect.email} website={architect.website} phone={architect.phone} />
+            <ContactForm architectId={architect.id} nom={architect.name} email={architect.email} website={architect.website} phone={architect.phone} address={architect.address} />
           </div>
           {architect.email && architect.email_checked_at && (
             <p className="px-[18px] pb-2 text-second text-encre-2">Dernière recherche de l&apos;e-mail {relativeDateTime(architect.email_checked_at)}.</p>

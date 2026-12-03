@@ -12,6 +12,8 @@ Fichier : `src/app/(app)/_coque/navigation.ts`.
   L'onglet Chercher s'allume aussi sur les outils (Délais, Architectes, Clients, Carte, Statistiques, Entreprises, Prix
   d'achat, Équipe, Réglages). Pas de quatrième onglet : Prix d'achat est une ligne de Chercher, juste sous « Entreprises et
   prix ».
+- Les pastilles d'entreprise du haut sont cachées sur les pages communes au groupe : Prix d'achat et Architectes
+  (`pageDuGroupe`, `_coque/en-tete.tsx`).
 - **Sur ordinateur**, un menu à gauche : les mêmes trois, puis les outils **Délais** (`/agenda`), **Architectes**,
   **Clients**, **Carte**, **Statistiques**, **Prix d'achat** (`/prix-achat`), **Réglages** (`/parametres`).
 - Une seule entrée s'allume à la fois : celle dont l'adresse est le plus long début de la page (`entreeActive`). L'onglet
@@ -302,6 +304,41 @@ avec un faux navigateur), `_alertes/appareil.ts` (branchement sur le navigateur,
   rendu de la visite compte (`placeDuBloc`) : une relecture de la page ne fait pas disparaître la confirmation.
 - Activer écrit `actives` ; un abonnement créé par le geste et refusé par le serveur est défait. Désactiver (Réglages) et un
   abonnement expiré à l'essai effacent la mémoire : la carte revient.
+
+## 5 sexies. Le carnet des architectes, par canton (4.12.2026)
+
+Fichiers : `src/architects/carnet.ts` (adresse de la page → appel, réponse, pastilles, phrases ; testé), `src/architects/ajout.ts`
+(vérification avant l'appel, lecture de la réponse ; testé), `src/architects/cantons.ts` (les 26 cantons, tenus égaux à
+`public.cantons_suisses()` par `carnet.test.ts`), `(coque)/architectes/page.tsx`, `(plein-ecran)/architectes/ajouter`,
+`(plein-ecran)/architectes/[id]/canton-du-bureau.tsx`.
+
+- **La liste** : le titre et une phrase (« 40 bureaux dans le canton de Vaud, dont 0 avec e-mail. »), **« Ajouter un
+  architecte »** (vert, toute la largeur au téléphone, à droite du titre sur ordinateur), la recherche par nom, puis les
+  **cantons** en pastilles avec leur nombre : « Tous », Vaud, Fribourg, Genève, Neuchâtel (toujours, même à zéro), les autres
+  cantons qui ont des bureaux (ordre officiel), « Sans canton » s'il en reste. Au téléphone la rangée défile de côté et se pose
+  sur la pastille prise. Dessous, deux pastilles qui s'allument d'un appui : « Ajoutés à la main », « De A à Z » (sinon : les
+  plus actifs d'abord). Tout le choix est dans l'adresse (`canton`, `q`, `origine=main`, `tri=nom`). Les pastilles d'entreprise
+  du haut sont cachées (`pageDuGroupe`) : le carnet est le même pour tout le groupe.
+- **Une ligne** : le canton dans la pastille (l'icône du bureau sans canton), le nom sur deux lignes, « Bulle · 6 chantiers pour
+  vous en 3 mois · ajouté à la main », et à droite un rond vert par moyen connu (e-mail, téléphone), lus par le lecteur d'écran.
+- **Par pages** : 50 bureaux, puis « Voir la suite » (50 de plus, sans recharger ; le focus va sur le premier ajouté) et
+  « 100 sur 255 montrés. ».
+- **Vide** : la raison et « Ajouter « nom cherché » » (prérempli avec le canton choisi et le nom) ; un canton vide dit combien de
+  bureaux n'ont pas encore de canton. « Sans canton » n'est pas une erreur : une phrase dit que la fiche permet de le choisir.
+- **Ajouter un architecte** est une page (sept champs au téléphone) : nom (obligatoire), canton (liste : les quatre de
+  l'application, puis les autres ; « Je ne sais pas »), adresse, e-mail, téléphone, site, note. Chaque erreur sous son champ,
+  le focus sur le premier à corriger ; les refus de la base (22023) vont près de leur champ. Doublon : « Ce bureau est déjà dans
+  le carnet. Rien n'a été ajouté. » et « Ouvrir sa fiche ». Ajouté : « Bureau ajouté. » et sa fiche s'ouvre.
+- **La fiche** : « Ajouté par … le … » pour un bureau ajouté à la main ; une tuile « Canton : Fribourg » avec d'où il vient
+  (« Déduit de l'adresse (répertoire officiel des localités, swisstopo). » ou « Choisi à la main : il ne change plus avec
+  l'adresse. ») et « Changer » ; sans canton, « Canton pas connu » et « Choisir le canton » (vert). Le panneau : les quatre
+  cantons d'un appui, « Un autre canton » dans une liste, « Laisser l'adresse décider » pour un canton choisi. « Modifier » les
+  coordonnées a maintenant l'adresse. Le téléphone s'appelle (`tel:`), l'e-mail s'écrit (`mailto:`) d'un appui, comme avant.
+- **La source** (licence swisstopo) : en bas du carnet, « Cantons d'après le répertoire officiel des localités : Office fédéral
+  de topographie swisstopo. » ; en court sur la fiche à côté d'un canton déduit.
+- **Lectures** : la liste, une seule (`architectes_chercher`, au lieu de deux lectures de `architect_overview`) ; « Voir la
+  suite », une par appui. La fiche : une lecture de table de plus (le canton et l'origine, absents de `architect_overview`), et
+  une autre pour le nom de qui l'a ajouté (bureau ajouté à la main seulement). Le formulaire d'ajout : aucune.
 
 ## 6. Ce qui reste de l'ancien kit (`src/components/ui`), et pour qui
 
