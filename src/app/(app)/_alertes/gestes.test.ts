@@ -121,11 +121,40 @@ test("désactiver : mémoire effacée (la carte revient tant que les alertes son
   assert.equal(await accueil(nav), "activer");
 });
 
-test("tester : abonnement expiré, mémoire effacée ; envoyé, rien ne change", async () => {
-  const expire = await testerAppareil("x", async (): Promise<Retour> => ({ error: "Cet abonnement a expiré : activez de nouveau les alertes." }));
+test("tester : abonnement expiré, il est défait dans le navigateur et la carte « Activer » revient ; envoyé, rien ne change", async () => {
+  const EXPIRE = "https://web.push.apple.com/[Essai]-expire";
+  const { nav, etat } = fauxNavigateur({ permission: "granted", existant: EXPIRE });
+  assert.equal(await accueil(nav), "actives");
+  const expire = await testerAppareil(nav, EXPIRE, async (): Promise<Retour> => ({ error: "Cet abonnement a expiré : activez de nouveau les alertes." }));
   assert.equal(expire.statut, "off");
+  assert.equal(expire.endpoint, null);
   assert.equal(expire.memoire, null);
-  const envoye = await testerAppareil("x", async () => ({ message: "Alerte de test envoyée : elle arrive dans quelques secondes." }));
+  // Le navigateur ne garde pas l'abonnement mort : à la visite suivante, l'accueil propose de nouveau d'activer.
+  assert.equal(etat.abonnement, null);
+  assert.equal(await accueil(nav), "activer");
+  // Activer de nouveau crée un abonnement neuf, pas le même abonnement mort.
+  const r = await activerAppareil(nav, CLE, async () => ({ message: "Alertes activées sur cet appareil." }));
+  assert.equal(r.statut, "on");
+  assert.notEqual(r.endpoint, EXPIRE);
+
+  // Envoyé : rien ne change, l'abonnement reste.
+  const autre = fauxNavigateur({ permission: "granted", existant: "https://web.push.apple.com/[Essai]-bon" });
+  const envoye = await testerAppareil(autre.nav, "https://web.push.apple.com/[Essai]-bon", async () => ({ message: "Alerte de test envoyée : elle arrive dans quelques secondes." }));
   assert.equal(envoye.statut, undefined);
   assert.equal(envoye.memoire, undefined);
+  assert.equal(autre.etat.desabonnements, 0);
+});
+
+test("tester : expiré pour un autre abonnement que celui du navigateur, celui du navigateur n'est pas touché", async () => {
+  const { nav, etat } = fauxNavigateur({ permission: "granted", existant: "https://web.push.apple.com/[Essai]-actuel" });
+  const r = await testerAppareil(nav, "https://web.push.apple.com/[Essai]-ancien", async (): Promise<Retour> => ({ error: "Cet appareil n'est plus abonné." }));
+  assert.equal(r.statut, "off");
+  assert.equal(etat.desabonnements, 0);
+  assert.notEqual(etat.abonnement, null);
+});
+
+test("lire : une clé publique illisible ne bloque pas l'état, l'abonnement compte", async () => {
+  const { nav } = fauxNavigateur({ permission: "granted", existant: "https://web.push.apple.com/[Essai]-bon" });
+  const lu = await lireAppareil(nav, "%%% pas une clé %%%");
+  assert.equal(lu.statut, "on");
 });

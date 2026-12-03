@@ -37,17 +37,23 @@ function installee() {
  * Mémoire de la carte de l'accueil : un cookie posé par le serveur (un cookie écrit par la page ne tient que 7 jours dans
  * Safari), sans lecture de la base ni relecture de la page. En cas d'échec, la carte se redécidera à la visite suivante.
  */
+/** La dernière écriture en cours : la suivante attend sa fin, pour que deux appuis rapprochés arrivent dans l'ordre. */
+let ecritureEnCours: Promise<unknown> = Promise.resolve();
+
 export function ecrireMemoireAccueil(valeur: MemoireAccueil | null) {
-  try {
-    void fetch(CHEMIN_MEMOIRE, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ valeur }),
-      keepalive: true,
-    }).catch(() => undefined);
-  } catch {
-    // Pas de réseau : rien de grave, voir plus haut.
-  }
+  ecritureEnCours = ecritureEnCours.then(() => {
+    try {
+      return fetch(CHEMIN_MEMOIRE, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ valeur }),
+        keepalive: true,
+      }).catch(() => undefined);
+    } catch {
+      // Pas de réseau : rien de grave, voir plus haut.
+      return undefined;
+    }
+  });
 }
 
 /**
@@ -103,7 +109,7 @@ export function useAlertesAppareil({ publicKey, connus }: { publicKey: string; c
     if (!endpoint) return;
     setPending("test");
     setFeedback(null);
-    appliquer(await testerAppareil(endpoint, sendTestAlert));
+    appliquer(await testerAppareil(navigateurReel(), endpoint, sendTestAlert));
     setPending(null);
   }
 

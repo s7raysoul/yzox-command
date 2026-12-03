@@ -43,7 +43,17 @@ export async function lireAppareil(nav: Navigateur, publicKey: string, connus?: 
       .inscrits()
       .then((a) => a?.getSubscription() ?? null)
       .catch(() => null);
-    if (trouve && abonnementCompte(trouve.options.applicationServerKey, keyBytes(publicKey))) abonnement = trouve.endpoint;
+    if (trouve) {
+      // Une clé publique abîmée ou un navigateur qui ne dit pas la clé de l'abonnement : l'abonnement compte, comme avant ce
+      // contrôle (sans cela, l'état resterait sur « Vérification de cet appareil… »).
+      let compte = true;
+      try {
+        compte = abonnementCompte(trouve.options.applicationServerKey, keyBytes(publicKey));
+      } catch {
+        compte = true;
+      }
+      if (compte) abonnement = trouve.endpoint;
+    }
   }
   const statut = statutAppareil({ pushPossible: nav.pushPossible, permission, abonnement, connus });
   return { statut, endpoint: statut === "denied" || statut === "unsupported" ? null : abonnement };
@@ -105,11 +115,22 @@ export async function desactiverAppareil(nav: Navigateur, endpoint: string | nul
   }
 }
 
-/** Alerte de test ; un abonnement expiré compte comme désactivé (la carte de l'accueil revient). */
-export async function testerAppareil(endpoint: string, envoyer: (endpoint: string) => Promise<Retour>): Promise<Resultat> {
+/**
+ * Alerte de test ; un abonnement expiré compte comme désactivé (la carte de l'accueil revient). Le navigateur garde encore
+ * cet abonnement mort : il est défait ici, sinon l'accueil, qui ne regarde que le navigateur, croirait les alertes actives,
+ * et « Activer » réenregistrerait le même abonnement mort.
+ */
+export async function testerAppareil(nav: Navigateur, endpoint: string, envoyer: (endpoint: string) => Promise<Retour>): Promise<Resultat> {
   try {
     const retour = await envoyer(endpoint);
-    if (retour.error && /expiré|plus abonné/.test(retour.error)) return { statut: "off", retour, memoire: null };
+    if (retour.error && /expiré|plus abonné/.test(retour.error)) {
+      const reste = await nav
+        .inscrits()
+        .then((a) => a?.getSubscription() ?? null)
+        .catch(() => null);
+      if (reste?.endpoint === endpoint) await reste.unsubscribe().catch(() => false);
+      return { statut: "off", endpoint: null, retour, memoire: null };
+    }
     return { retour };
   } catch {
     return { retour: { error: "Envoi impossible. Réessayez." } };
