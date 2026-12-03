@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { lireFormulaireAjout, lireReponseAjout, validerAjout, type ErreursAjout } from "@/architects/ajout";
 import { estUnCanton, nomDuCanton } from "@/architects/cantons";
-import { argumentsDeRecherche, lireFiltres, lireReponseChercher, type Bureau, type Filtres } from "@/architects/carnet";
+import { adresseDuCarnet, argumentsDeRecherche, lieuDeLaFiche, lireFiltres, lireReponseChercher, type Fiche, type Filtres } from "@/architects/carnet";
+import { searchKey } from "@/architects/normalize";
 import { REPORT_RATE, phraseCorriges, reporterLEmail } from "@/architects/recipients";
 import { isSafePublicUrl } from "@/architects/safe-url";
 import { requireUser } from "@/lib/auth";
@@ -11,7 +12,11 @@ import { UUID_RE, isEmail } from "@/lib/validation";
 
 type FormState = { error?: string; message?: string } | null;
 
-/** Corrige à la main l'e-mail, le site et le téléphone d'un architecte, puis complète ses brouillons sans destinataire. */
+/**
+ * Corrige à la main l'e-mail, le site, le téléphone et l'adresse d'une fiche, puis complète ses brouillons sans destinataire
+ * (jamais pour une fiche « ne plus contacter »). Un e-mail ou un téléphone saisi à la main remplace la source trouvée par la
+ * recherche (confiance « manuel », plus de page source).
+ */
 export async function updateArchitect(architectId: string, _prev: FormState, formData: FormData): Promise<FormState> {
   const { supabase } = await requireUser();
   if (!UUID_RE.test(architectId)) return { error: "Architecte introuvable." };
@@ -29,7 +34,7 @@ export async function updateArchitect(architectId: string, _prev: FormState, for
   const address = String(formData.get("address") ?? "").replace(/\s+/g, " ").trim();
   if (address.length > 300) return { error: "L'adresse est trop longue (300 caractères au maximum)." };
 
-  const { data: current } = await supabase.from("architects").select("email").eq("id", architectId).maybeSingle();
+  const { data: current } = await supabase.from("architects").select("email, phone, ne_plus_contacter").eq("id", architectId).maybeSingle();
   if (!current) return { error: "Architecte introuvable." };
 
   const { error } = await supabase
@@ -41,12 +46,13 @@ export async function updateArchitect(architectId: string, _prev: FormState, for
       ...(avecAdresse ? { address: address || null } : {}),
       // Un e-mail saisi à la main remplace la source trouvée par la recherche.
       ...(email !== (current.email ?? "") ? { email_source_url: null, email_confidence: email ? "manuel" : null } : {}),
+      ...(phone !== (current.phone ?? "") ? { phone_source_url: null, phone_confidence: phone ? "manuel" : null } : {}),
     })
     .eq("id", architectId);
   if (error) return { error: "Enregistrement impossible." };
 
   // L'e-mail est enregistré : un report raté dans les lettres ne fait pas planter la page, il est dit (refait au matin).
-  const { filled, corriges, rate } = email ? await reporterLEmail(supabase, architectId) : { filled: 0, corriges: 0, rate: false };
+  const { filled, corriges, rate } = email && !current.ne_plus_contacter ? await reporterLEmail(supabase, architectId) : { filled: 0, corriges: 0, rate: false };
   revalidatePath(`/architectes/${architectId}`);
   revalidatePath("/architectes");
   // Les lettres complétées : « Vos lettres et offres » et le compte de l'accueil.
@@ -80,13 +86,42 @@ export async function saveArchitectNotes(architectId: string, _prev: FormState, 
  * « Voir la suite » du carnet : la page suivante des bureaux, pour les mêmes filtres (une lecture, architectes_chercher). Les
  * filtres reçus du navigateur sont relus comme ceux de l'adresse : une valeur inconnue est ignorée.
  */
-export async function bureauxSuivants(filtres: Filtres, apres: number): Promise<{ bureaux: Bureau[]; total: number } | { error: string }> {
+export async function fichesSuivantes(filtres: Filtres, apres: number): Promise<{ fiches: Fiche[]; total: number } | { error: string }> {
   const { supabase } = await requireUser();
-  const f = lireFiltres({ canton: filtres?.canton ?? "", q: String(filtres?.q ?? ""), origine: filtres?.aLaMain ? "main" : "", tri: filtres?.tri ?? "" });
+  // Relus par l'adresse qu'ils donneraient : une valeur inconnue venue du navigateur est ignorée.
+  const f = lireFiltres(Object.fromEntries(new URL(adresseDuCarnet(filtresSurs(filtres)), "http://x").searchParams));
   const { data, error } = await supabase.rpc("architectes_chercher", argumentsDeRecherche(f, Number(apres) || 0));
   if (error) return { error: "La suite n'a pas pu se charger. Réessayez." };
   const r = lireReponseChercher(data);
-  return { bureaux: r.bureaux, total: r.total };
+  return { fiches: r.fiches, total: r.total };
+}
+
+/** Des filtres reçus du navigateur, ramenés à leur forme (les valeurs sont ensuite relues comme celles de l'adresse). */
+function filtresSurs(f: Partial<Filtres> | null | undefined): Filtres {
+  const sur = lireFiltres({});
+  return {
+    canton: typeof f?.canton === "string" ? (f.canton as Filtres["canton"]) : sur.canton,
+    q: typeof f?.q === "string" ? f.q : "",
+    nature: f?.nature === "bureau" || f?.nature === "personne" || f?.nature === "inconnue" ? f.nature : null,
+    aLaMain: f?.aLaMain === true,
+    nePlusContacter: f?.nePlusContacter === true,
+    tri: f?.tri === "nom" ? "nom" : "activite",
+  };
+}
+
+export type BureauTrouve = { id: string; nom: string; lieu: string | null };
+
+/**
+ * « Son bureau » : les bureaux du carnet dont le nom contient ce qui est tapé (8 au plus, de A à Z). Une lecture par
+ * recherche, jamais au chargement ; rien sous deux lettres.
+ */
+export async function chercherBureaux(texte: string): Promise<BureauTrouve[] | { error: string }> {
+  const cle = searchKey(String(texte ?? "").slice(0, 100));
+  if (cle.length < 2) return [];
+  const { supabase } = await requireUser();
+  const { data, error } = await supabase.rpc("architectes_chercher", { p_nature: "bureau", p_cle: cle, p_tri: "nom", p_limite: 8 });
+  if (error) return { error: "La recherche n'a pas pu se faire. Réessayez." };
+  return lireReponseChercher(data).fiches.map((b) => ({ id: b.id, nom: b.name, lieu: lieuDeLaFiche(b) }));
 }
 
 export type EtatAjout = {
@@ -110,6 +145,10 @@ export async function ajouterArchitecte(_prev: EtatAjout, formData: FormData): P
   if (r.etat === "refus") return r.champ ? { erreurs: { [r.champ]: r.message } } : { error: r.message };
   if (r.etat === "echec") return { error: r.message };
   if (r.etat === "existe") return { existe: { id: r.id, message: r.message } };
+  // Le téléphone saisi ici l'est à la main (architecte_ajouter ne le note pas, comme il le fait pour l'e-mail).
+  if (verifie.args.p_telephone) {
+    await supabase.from("architects").update({ phone_confidence: "manuel", phone_source_url: null }).eq("id", r.id);
+  }
   revalidatePath("/architectes");
   return { cree: { id: r.id, message: r.message } };
 }
@@ -129,4 +168,59 @@ export async function changerCanton(architectId: string, canton: string): Promis
   revalidatePath("/architectes");
   if (sigle) return { message: `Canton enregistré : ${nomDuCanton(sigle)}.` };
   return { message: data.canton ? `Le canton suit l'adresse : ${nomDuCanton(data.canton)}.` : "Canton retiré." };
+}
+
+/** La nature d'une fiche : « bureau », « personne », ou vide (pas encore classée). Un bureau qui a des personnes reste bureau. */
+export async function changerNature(architectId: string, nature: string): Promise<FormState> {
+  const { supabase } = await requireUser();
+  if (!UUID_RE.test(architectId)) return { error: "Fiche introuvable." };
+  const n = nature === "bureau" || nature === "personne" ? nature : null;
+  if (nature && !n) return { error: "Choisissez « bureau » ou « personne »." };
+  // Une fiche qui n'est plus une personne quitte son bureau (seule une personne s'y rattache).
+  const { data, error } = await supabase
+    .from("architects")
+    .update({ nature: n, ...(n === "personne" ? {} : { bureau_id: null }) })
+    .eq("id", architectId)
+    .select("id")
+    .maybeSingle();
+  if (error) return { error: error.code === "22023" ? error.message : "Enregistrement impossible. Réessayez." };
+  if (!data) return { error: "Fiche introuvable." };
+  revalidatePath(`/architectes/${architectId}`);
+  revalidatePath("/architectes");
+  return { message: n === "bureau" ? "C'est noté : un bureau." : n === "personne" ? "C'est noté : une personne." : "Fiche remise à classer." };
+}
+
+/** Le bureau d'une personne (une fiche « bureau » du carnet), ou aucun. */
+export async function rattacherBureau(personneId: string, bureauId: string | null): Promise<FormState> {
+  const { supabase } = await requireUser();
+  if (!UUID_RE.test(personneId) || (bureauId !== null && !UUID_RE.test(bureauId))) return { error: "Fiche introuvable." };
+  const { data, error } = await supabase.from("architects").update({ bureau_id: bureauId }).eq("id", personneId).select("id").maybeSingle();
+  if (error) return { error: error.code === "22023" ? error.message : "Enregistrement impossible. Réessayez." };
+  if (!data) return { error: "Fiche introuvable." };
+  revalidatePath(`/architectes/${personneId}`);
+  if (bureauId) revalidatePath(`/architectes/${bureauId}`);
+  revalidatePath("/architectes");
+  return { message: bureauId ? "Bureau enregistré." : "Plus de bureau pour cette personne." };
+}
+
+/**
+ * « Ne plus contacter » (loi sur la protection des données) : la marque, avec une raison courte facultative ; ou son retrait.
+ * La date et l'auteur sont posés par la base ; la raison s'efface avec la marque.
+ */
+export async function marquerNePlusContacter(architectId: string, marquer: boolean, raison: string): Promise<FormState> {
+  const { supabase } = await requireUser();
+  if (!UUID_RE.test(architectId)) return { error: "Fiche introuvable." };
+  const r = String(raison ?? "").replace(/\s+/g, " ").trim();
+  if (r.length > 300) return { error: "La raison est trop longue (300 caractères au maximum)." };
+  const { data, error } = await supabase
+    .from("architects")
+    .update(marquer ? { ne_plus_contacter: true, ne_plus_contacter_raison: r || null } : { ne_plus_contacter: false, ne_plus_contacter_raison: null })
+    .eq("id", architectId)
+    .select("id")
+    .maybeSingle();
+  if (error) return { error: error.code === "22023" ? error.message : "Enregistrement impossible. Réessayez." };
+  if (!data) return { error: "Fiche introuvable." };
+  revalidatePath(`/architectes/${architectId}`);
+  revalidatePath("/architectes");
+  return { message: marquer ? "C'est noté : plus de contact." : "Marque retirée : le contact est de nouveau possible." };
 }

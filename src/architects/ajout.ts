@@ -2,12 +2,12 @@
 // sa réponse (« cree », « existe », refus de code 22023). Fonctions pures (ajout.test.ts). Côté serveur seulement : la
 // vérification du site passe par isSafePublicUrl (safe-url.ts, qui charge node:dns).
 
-import { isEmail } from "@/lib/validation";
+import { isEmail, UUID_RE } from "@/lib/validation";
 import { estUnCanton } from "./cantons";
 import { architectNameKey } from "./normalize";
 import { isSafePublicUrl } from "./safe-url";
 
-export const CHAMPS_AJOUT = ["nom", "canton", "adresse", "email", "telephone", "site", "note"] as const;
+export const CHAMPS_AJOUT = ["nature", "nom", "bureau", "canton", "adresse", "email", "telephone", "site", "note"] as const;
 export type ChampAjout = (typeof CHAMPS_AJOUT)[number];
 export type ErreursAjout = Partial<Record<ChampAjout, string>>;
 
@@ -20,6 +20,8 @@ export type ArgumentsAjout = {
   p_telephone: string | undefined;
   p_site: string | undefined;
   p_notes: string | undefined;
+  p_nature: "bureau" | "personne" | undefined;
+  p_bureau_id: string | undefined;
 };
 
 const espaces = (v: string) => v.replace(/\s+/g, " ").trim();
@@ -35,11 +37,17 @@ export function lireFormulaireAjout(formData: FormData): Record<ChampAjout, stri
  */
 export function validerAjout(v: Record<ChampAjout, string>): { ok: true; args: ArgumentsAjout } | { ok: false; erreurs: ErreursAjout } {
   const erreurs: ErreursAjout = {};
+  const nature = v.nature === "bureau" || v.nature === "personne" ? v.nature : undefined;
+  if (v.nature && !nature) erreurs.nature = "Choisissez « Un bureau » ou « Une personne ».";
   const nom = espaces(v.nom);
   const cle = nom ? architectNameKey(nom) : null;
-  if (!nom) erreurs.nom = "Donnez le nom du bureau ou de la personne.";
+  if (!nom) erreurs.nom = nature === "personne" ? "Donnez le prénom et le nom." : nature === "bureau" ? "Donnez le nom du bureau." : "Donnez le nom du bureau ou de la personne.";
   else if (nom.length > 200) erreurs.nom = "Le nom est trop long (200 caractères au maximum).";
   else if (!cle) erreurs.nom = "Donnez le nom complet (au moins trois lettres, sans compter « SA » ou « Sàrl »).";
+
+  // Son bureau : pour une personne seulement (le choix d'un bureau du carnet, jamais un texte libre).
+  const bureau = nature === "personne" ? v.bureau.trim() : "";
+  if (bureau && !UUID_RE.test(bureau)) erreurs.bureau = "Choisissez son bureau dans la liste, ou laissez vide.";
 
   const canton = v.canton.trim().toUpperCase();
   if (canton && !estUnCanton(canton)) erreurs.canton = "Choisissez un canton dans la liste.";
@@ -74,6 +82,8 @@ export function validerAjout(v: Record<ChampAjout, string>): { ok: true; args: A
       p_telephone: telephone || undefined,
       p_site: site || undefined,
       p_notes: note || undefined,
+      p_nature: nature,
+      p_bureau_id: bureau || undefined,
     },
   };
 }
@@ -89,6 +99,8 @@ export const ECHEC_AJOUT = "L'ajout n'a pas pu se faire. Vérifiez la connexion 
 /** Le champ que vise un refus de la base, d'après son message (architecte_ajouter, code 22023). */
 export function champDuRefus(message: string): ChampAjout | null {
   const m = message.toLowerCase();
+  if (m.includes("rattach")) return "bureau";
+  if (m.includes("nature")) return "nature";
   if (m.includes("e-mail")) return "email";
   if (m.includes("téléphone")) return "telephone";
   if (m.includes("site")) return "site";
@@ -109,7 +121,7 @@ export function lireReponseAjout(data: unknown, error: { code?: string; message?
   const d = (data && typeof data === "object" ? data : {}) as { action?: unknown; message?: unknown; bureau?: { id?: unknown } };
   const id = typeof d.bureau?.id === "string" ? d.bureau.id : null;
   if (!id) return { etat: "echec", message: ECHEC_AJOUT };
-  if (d.action === "cree") return { etat: "cree", id, message: typeof d.message === "string" ? d.message : "Bureau ajouté." };
-  if (d.action === "existe") return { etat: "existe", id, message: typeof d.message === "string" ? d.message : "Ce bureau est déjà dans le carnet." };
+  if (d.action === "cree") return { etat: "cree", id, message: typeof d.message === "string" ? d.message : "Fiche ajoutée." };
+  if (d.action === "existe") return { etat: "existe", id, message: typeof d.message === "string" ? d.message : "Cette fiche est déjà dans le carnet." };
   return { etat: "echec", message: ECHEC_AJOUT };
 }

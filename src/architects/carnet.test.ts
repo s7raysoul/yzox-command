@@ -3,7 +3,18 @@ import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { champDuRefus, lireReponseAjout, validerAjout, type ChampAjout } from "./ajout";
 import { CANTONS, cantonsPourChoisir, nomDuCanton } from "./cantons";
-import { adresseDuCarnet, argumentsDeRecherche, lireFiltres, lireReponseChercher, pastillesDesCantons, phraseDeLaSuite, phraseDuCarnet, SANS_FILTRE, sousTitreBureau } from "./carnet";
+import {
+  adresseDuCarnet,
+  argumentsDeRecherche,
+  lireFiltres,
+  lireReponseChercher,
+  pastillesDesCantons,
+  phraseDeLaSuite,
+  phraseDuCarnet,
+  SANS_FILTRE,
+  sousTitreFiche,
+  titreDeLaListe,
+} from "./carnet";
 
 // ——— Les cantons ———
 
@@ -30,33 +41,56 @@ test("cantons : les quatre de l'application d'abord, puis les autres par nom", (
 
 test("filtres : lus dans l'adresse, une valeur inconnue est ignorée", () => {
   assert.deepEqual(lireFiltres({}), SANS_FILTRE);
-  assert.deepEqual(lireFiltres({ canton: "vd", q: "  Dupont ", origine: "main", tri: "nom" }), { canton: "VD", q: "Dupont", aLaMain: true, tri: "nom" });
+  assert.deepEqual(lireFiltres({ canton: "vd", q: "  Dupont ", origine: "main", tri: "nom", nature: "personnes", contacter: "non" }), {
+    canton: "VD",
+    q: "Dupont",
+    nature: "personne",
+    aLaMain: true,
+    nePlusContacter: true,
+    tri: "nom",
+  });
   assert.equal(lireFiltres({ canton: "sans" }).canton, "sans");
   assert.equal(lireFiltres({ canton: "XX" }).canton, null);
   assert.equal(lireFiltres({ canton: ["FR", "VD"] }).canton, "FR");
   assert.equal(lireFiltres({ origine: "avis", tri: "autre" }).aLaMain, false);
   assert.equal(lireFiltres({ q: "a".repeat(300) }).q.length, 100);
+  assert.equal(lireFiltres({ nature: "a-classer" }).nature, "inconnue");
+  assert.equal(lireFiltres({ nature: "bureaux" }).nature, "bureau");
+  assert.equal(lireFiltres({ nature: "inconnue" }).nature, null);
+  assert.equal(lireFiltres({ contacter: "oui" }).nePlusContacter, false);
 });
 
 test("adresse : les valeurs par défaut ne s'écrivent pas, l'aller-retour garde tout", () => {
   assert.equal(adresseDuCarnet(SANS_FILTRE), "/architectes");
-  const f = { canton: "GE" as const, q: "Müller & fils", aLaMain: true, tri: "nom" as const };
+  const f = { canton: "GE" as const, q: "Müller & fils", nature: "inconnue" as const, aLaMain: true, nePlusContacter: true, tri: "nom" as const };
   const href = adresseDuCarnet(f);
-  assert.equal(href, "/architectes?canton=GE&q=M%C3%BCller+%26+fils&origine=main&tri=nom");
+  assert.equal(href, "/architectes?canton=GE&q=M%C3%BCller+%26+fils&nature=a-classer&origine=main&contacter=non&tri=nom");
   assert.deepEqual(lireFiltres(Object.fromEntries(new URL(href, "http://x").searchParams)), f);
-  assert.equal(adresseDuCarnet(f, { canton: null }), "/architectes?q=M%C3%BCller+%26+fils&origine=main&tri=nom");
+  assert.equal(adresseDuCarnet(f, { canton: null, nature: null, nePlusContacter: false }), "/architectes?q=M%C3%BCller+%26+fils&origine=main&tri=nom");
 });
 
-test("appel : le canton, la clé de recherche (searchKey), l'origine, l'ordre et la page", () => {
-  assert.deepEqual(argumentsDeRecherche(SANS_FILTRE), { p_canton: undefined, p_cle: undefined, p_origine: undefined, p_tri: "activite", p_limite: 50, p_apres: 0 });
-  assert.deepEqual(argumentsDeRecherche({ canton: "sans", q: "Müller SA", aLaMain: true, tri: "nom" }, 50), {
+test("appel : le canton, la clé de recherche (searchKey), la nature, l'origine, la marque, l'ordre et la page", () => {
+  assert.deepEqual(argumentsDeRecherche(SANS_FILTRE), {
+    p_canton: undefined,
+    p_cle: undefined,
+    p_origine: undefined,
+    p_tri: "activite",
+    p_limite: 50,
+    p_apres: 0,
+    p_nature: undefined,
+    p_ne_plus_contacter: undefined,
+  });
+  assert.deepEqual(argumentsDeRecherche({ canton: "sans", q: "Müller SA", nature: "personne", aLaMain: true, nePlusContacter: true, tri: "nom" }, 50), {
     p_canton: "inconnu",
     p_cle: "muller",
     p_origine: "main",
     p_tri: "nom",
     p_limite: 50,
     p_apres: 50,
+    p_nature: "personne",
+    p_ne_plus_contacter: true,
   });
+  assert.equal(argumentsDeRecherche({ ...SANS_FILTRE, nature: "inconnue" }).p_nature, "inconnue");
   // Une recherche qui ne garde rien (« SA ») ne filtre pas ; les limites de la base sont tenues.
   assert.equal(argumentsDeRecherche({ ...SANS_FILTRE, q: "SA" }).p_cle, undefined);
   assert.equal(argumentsDeRecherche(SANS_FILTRE, -3, 900).p_limite, 200);
@@ -66,54 +100,82 @@ test("appel : le canton, la clé de recherche (searchKey), l'origine, l'ordre et
 // ——— La réponse et les pastilles ———
 
 test("réponse : lue sans confiance aveugle", () => {
-  assert.deepEqual(lireReponseChercher(null), { total: 0, avecEmail: 0, parCanton: [], bureaux: [] });
+  assert.deepEqual(lireReponseChercher(null), { total: 0, avecEmail: 0, parCanton: [], fiches: [] });
   const r = lireReponseChercher({
     total: 2,
     avec_email: 1,
     par_canton: [{ canton: "FR", n: 1 }, { canton: null, n: 1 }],
-    bureaux: [{ id: "a", name: "Atelier", canton: "FR", origine: "main", projects_total: 3, relevant_90d: 1, cantons_chantiers: ["FR", 4] }, { name: "sans id" }],
+    bureaux: [
+      { id: "a", name: "Atelier", canton: "FR", origine: "main", projects_total: 3, relevant_90d: 1, cantons_chantiers: ["FR", 4], nature: "bureau", personnes: 2 },
+      { id: "b", name: "Marie Dupont", nature: "personne", bureau_id: "a", bureau_nom: "Atelier", ne_plus_contacter: true, ne_plus_contacter_le: "2026-12-04T10:00:00Z" },
+      { id: "c", name: "?", nature: "chose" },
+      { name: "sans id" },
+    ],
   });
-  assert.equal(r.bureaux.length, 1);
-  assert.deepEqual(r.bureaux[0].cantons_chantiers, ["FR"]);
-  assert.equal(r.bureaux[0].email, null);
+  assert.equal(r.fiches.length, 3);
+  assert.deepEqual(r.fiches[0].cantons_chantiers, ["FR"]);
+  assert.equal(r.fiches[0].email, null);
+  assert.equal(r.fiches[0].personnes, 2);
+  assert.equal(r.fiches[1].ne_plus_contacter, true);
+  assert.equal(r.fiches[1].bureau_nom, "Atelier");
+  assert.equal(r.fiches[2].nature, null, "une nature inconnue n'est jamais devinée");
   assert.deepEqual(r.parCanton, [{ canton: "FR", n: 1 }, { canton: null, n: 1 }]);
 });
 
 test("pastilles : Tous, les quatre cantons même à zéro, les autres présents, puis Sans canton", () => {
-  // Aujourd'hui : tout est sans canton.
   assert.deepEqual(
     pastillesDesCantons([{ canton: null, n: 416 }], null).map((p) => `${p.label} ${p.n}${p.pris ? " *" : ""}`),
     ["Tous 416 *", "Vaud 0", "Fribourg 0", "Genève 0", "Neuchâtel 0", "Sans canton 416"],
   );
-  // Demain : presque tout rangé ; Berne a des bureaux, Sans canton reste pour les autres.
   const p = pastillesDesCantons([{ canton: "BE", n: 4 }, { canton: "FR", n: 220 }, { canton: "NE", n: 180 }, { canton: null, n: 12 }], "FR");
   assert.deepEqual(p.map((x) => x.label), ["Tous", "Vaud", "Fribourg", "Genève", "Neuchâtel", "Berne", "Sans canton"]);
   assert.equal(p[0].n, 416);
   assert.deepEqual(p.filter((x) => x.pris).map((x) => x.cle), ["FR"]);
-  // Plus aucun bureau sans canton : la pastille s'en va, sauf si elle est prise (le lien partagé reste lisible).
   assert.equal(pastillesDesCantons([{ canton: "FR", n: 3 }], null).some((x) => x.cle === "sans"), false);
   assert.equal(pastillesDesCantons([{ canton: "FR", n: 3 }], "sans").at(-1)?.pris, true);
   assert.equal(pastillesDesCantons([], "ZH").at(-1)?.label, "Zurich");
 });
 
-test("phrases : le choix se lit en mots", () => {
-  assert.equal(phraseDuCarnet({ total: 416, avecEmail: 2 }, SANS_FILTRE), "416 bureaux, dont 2 avec e-mail.");
-  assert.equal(phraseDuCarnet({ total: 1, avecEmail: 0 }, { ...SANS_FILTRE, canton: "VS" }), "1 bureau dans le canton du Valais, dont 0 avec e-mail.");
-  assert.equal(phraseDuCarnet({ total: 3, avecEmail: 1 }, { ...SANS_FILTRE, canton: "GE", q: "dupont" }), "3 bureaux dans le canton de Genève pour «\u00a0dupont\u00a0», dont 1 avec e-mail.");
-  assert.equal(phraseDuCarnet({ total: 0, avecEmail: 0 }, { ...SANS_FILTRE, canton: "sans", aLaMain: true }), "Aucun bureau ajouté à la main sans canton.");
-  assert.equal(phraseDuCarnet({ total: 0, avecEmail: 0 }, SANS_FILTRE), "Aucun bureau pour l'instant.");
+test("phrases : le choix se lit en mots, sans dire « bureaux » d'une liste qui contient des personnes", () => {
+  assert.equal(phraseDuCarnet({ total: 416, avecEmail: 2 }, SANS_FILTRE), "416 architectes, dont 2 avec e-mail.");
+  assert.equal(phraseDuCarnet({ total: 287, avecEmail: 2 }, { ...SANS_FILTRE, nature: "bureau" }), "287 bureaux, dont 2 avec e-mail.");
+  assert.equal(phraseDuCarnet({ total: 1, avecEmail: 0 }, { ...SANS_FILTRE, nature: "personne", aLaMain: true }), "1 personne ajoutée à la main, dont 0 avec e-mail.");
+  assert.equal(phraseDuCarnet({ total: 129, avecEmail: 0 }, { ...SANS_FILTRE, nature: "inconnue" }), "129 fiches à classer, dont 0 avec e-mail.");
+  assert.equal(phraseDuCarnet({ total: 1, avecEmail: 0 }, { ...SANS_FILTRE, canton: "VS" }), "1 architecte dans le canton du Valais, dont 0 avec e-mail.");
+  assert.equal(
+    phraseDuCarnet({ total: 3, avecEmail: 1 }, { ...SANS_FILTRE, canton: "GE", q: "dupont" }),
+    "3 architectes dans le canton de Genève pour « dupont », dont 1 avec e-mail.",
+  );
+  assert.equal(phraseDuCarnet({ total: 0, avecEmail: 0 }, { ...SANS_FILTRE, canton: "sans", aLaMain: true }), "Aucun architecte ajouté à la main sans canton.");
+  assert.equal(phraseDuCarnet({ total: 0, avecEmail: 0 }, { ...SANS_FILTRE, nature: "personne" }), "Aucune personne.");
+  assert.equal(phraseDuCarnet({ total: 0, avecEmail: 0 }, { ...SANS_FILTRE, nePlusContacter: true }), "Aucun architecte à ne plus contacter.");
+  assert.equal(phraseDuCarnet({ total: 0, avecEmail: 0 }, SANS_FILTRE), "Aucun architecte pour l'instant.");
   assert.equal(phraseDeLaSuite(50, 416), "50 sur 416 montrés.");
   assert.equal(phraseDeLaSuite(16, 16), null);
+  assert.equal(titreDeLaListe(SANS_FILTRE), "Architectes");
+  assert.equal(titreDeLaListe({ ...SANS_FILTRE, nature: "inconnue" }), "À classer");
+  assert.equal(titreDeLaListe({ ...SANS_FILTRE, nature: "personne", canton: "FR" }), "Fribourg");
+});
+
+test("ligne d'une fiche : le bureau d'une personne, le lieu, les personnes d'un bureau, les chantiers, ajouté à la main", () => {
+  const base = { address: "Rue du Lac 3, 1630 Bulle", canton: "FR", relevant_90d: 6, origine: "avis", nature: "bureau" as const, bureau_nom: null, personnes: 2 };
+  assert.equal(sousTitreFiche(base), "Bulle, FR · 2 personnes · 6 chantiers pour vous en 3 mois");
+  assert.equal(
+    sousTitreFiche({ ...base, nature: "personne", bureau_nom: "Atelier Dupont", address: null, relevant_90d: 1, origine: "main", personnes: 0 }),
+    "Atelier Dupont · FR · 1 chantier pour vous en 3 mois · ajoutée à la main",
+  );
+  assert.equal(sousTitreFiche({ ...base, nature: null, address: null, canton: null, relevant_90d: 0, personnes: 3 }), null);
 });
 
 // ——— Ajouter un architecte ———
 
-const vide: Record<ChampAjout, string> = { nom: "", canton: "", adresse: "", email: "", telephone: "", site: "", note: "" };
+const vide: Record<ChampAjout, string> = { nature: "", nom: "", bureau: "", canton: "", adresse: "", email: "", telephone: "", site: "", note: "" };
 
-test("ajout : le nom est obligatoire et doit désigner un bureau (architectNameKey)", () => {
+test("ajout : le nom est obligatoire et doit désigner quelqu'un (architectNameKey) ; les mots suivent la nature", () => {
   const r1 = validerAjout(vide);
-  assert.equal(r1.ok, false);
-  assert.match(!r1.ok ? (r1.erreurs.nom ?? "") : "", /nom du bureau/);
+  assert.match(!r1.ok ? (r1.erreurs.nom ?? "") : "", /nom du bureau ou de la personne/);
+  const r1b = validerAjout({ ...vide, nature: "personne" });
+  assert.match(!r1b.ok ? (r1b.erreurs.nom ?? "") : "", /prénom et le nom/);
   const r2 = validerAjout({ ...vide, nom: "SA" });
   assert.match(!r2.ok ? (r2.erreurs.nom ?? "") : "", /nom complet/);
   const r3 = validerAjout({ ...vide, nom: "  Atelier   Dupont Sàrl " });
@@ -127,7 +189,21 @@ test("ajout : le nom est obligatoire et doit désigner un bureau (architectNameK
     p_telephone: undefined,
     p_site: undefined,
     p_notes: undefined,
+    p_nature: undefined,
+    p_bureau_id: undefined,
   });
+});
+
+test("ajout : une personne et son bureau ; un bureau n'a pas de bureau", () => {
+  const id = "0b9f2c1e-1d2a-4c3b-9e8f-123456789abc";
+  const p = validerAjout({ ...vide, nature: "personne", nom: "Marie Dupont", bureau: id });
+  assert.ok(p.ok && p.args.p_nature === "personne" && p.args.p_bureau_id === id);
+  const b = validerAjout({ ...vide, nature: "bureau", nom: "Atelier Dupont", bureau: id });
+  assert.ok(b.ok && b.args.p_nature === "bureau" && b.args.p_bureau_id === undefined);
+  const faux = validerAjout({ ...vide, nature: "personne", nom: "Marie Dupont", bureau: "Atelier X" });
+  assert.equal(!faux.ok && faux.erreurs.bureau !== undefined, true);
+  const nature = validerAjout({ ...vide, nature: "chose", nom: "Marie Dupont" });
+  assert.equal(!nature.ok && nature.erreurs.nature !== undefined, true);
 });
 
 test("ajout : chaque champ faux a son message, rien ne part", () => {
@@ -148,7 +224,7 @@ test("ajout : les valeurs sont nettoyées (canton en sigle, e-mail en minuscules
 });
 
 test("ajout : la réponse de la base (cree, existe, refus 22023, autre erreur)", () => {
-  assert.deepEqual(lireReponseAjout({ action: "cree", message: "Bureau ajouté.", bureau: { id: "u1" } }, null), { etat: "cree", id: "u1", message: "Bureau ajouté." });
+  assert.deepEqual(lireReponseAjout({ action: "cree", message: "Personne ajoutée.", bureau: { id: "u1" } }, null), { etat: "cree", id: "u1", message: "Personne ajoutée." });
   assert.deepEqual(lireReponseAjout({ action: "existe", message: "Ce bureau est déjà dans le carnet.", bureau: { id: "u2" } }, null), {
     etat: "existe",
     id: "u2",
@@ -160,26 +236,24 @@ test("ajout : la réponse de la base (cree, existe, refus 22023, autre erreur)",
 });
 
 test("ajout : chaque refus de la base va près de son champ", () => {
-  // Les messages de architecte_ajouter (migration 20261204100000), mot pour mot.
+  // Les messages de architecte_ajouter (dernière version : migration 20261207100000), mot pour mot.
   const attendus: [string, ChampAjout | null][] = [
-    ["Le nom du bureau est obligatoire.", "nom"],
-    ["Le nom du bureau est trop long (200 caractères au maximum).", "nom"],
-    ["Ce nom ne désigne pas un bureau : donnez son nom complet (au moins trois lettres hors forme juridique).", "nom"],
+    ["Le nom est obligatoire.", "nom"],
+    ["Le nom est trop long (200 caractères au maximum).", "nom"],
+    ["Le nom contient des caractères illisibles.", "nom"],
+    ["Ce nom ne désigne personne : donnez le nom complet (au moins trois lettres hors forme juridique).", "nom"],
     ["Canton inconnu : choisissez un canton suisse (sigle de deux lettres, par exemple VD).", "canton"],
     ["L'adresse est trop longue (300 caractères au maximum).", "adresse"],
     ["L'adresse e-mail n'est pas valide.", "email"],
     ["Le numéro de téléphone est trop long (40 caractères au maximum).", "telephone"],
     ["Le site web doit être une adresse internet valide (https://…).", "site"],
     ["Les notes sont trop longues (5000 caractères au maximum).", "note"],
+    ["Nature inconnue : « bureau » ou « personne ».", "nature"],
+    ["Seule une personne se rattache à un bureau.", "bureau"],
+    ["Le bureau de rattachement doit être une fiche « bureau ».", "bureau"],
     ["Réservé à l'équipe.", null],
   ];
   for (const [message, champ] of attendus) assert.equal(champDuRefus(message), champ, message);
-  const sql = readFileSync("supabase/migrations/20261204100000_architectes_canton.sql", "utf8");
+  const sql = readFileSync("supabase/migrations/20261207100000_architectes_personnes.sql", "utf8");
   for (const [message] of attendus) assert.ok(sql.includes(message.replace(/'/g, "''")), `message de la base : ${message}`);
-});
-
-test("ligne d'un bureau : la localité, ses chantiers pour vous, ajouté à la main", () => {
-  assert.equal(sousTitreBureau({ address: "Rue du Lac 3, 1630 Bulle", relevant_90d: 6, origine: "avis" }), "Bulle · 6 chantiers pour vous en 3 mois");
-  assert.equal(sousTitreBureau({ address: null, relevant_90d: 1, origine: "main" }), "1 chantier pour vous en 3 mois · ajouté à la main");
-  assert.equal(sousTitreBureau({ address: null, relevant_90d: 0, origine: "avis" }), null);
 });

@@ -2,19 +2,19 @@
 
 import { ChevronDown } from "lucide-react";
 import { useRef, useState, useTransition } from "react";
-import { phraseDeLaSuite, type Bureau, type Filtres } from "@/architects/carnet";
+import { phraseDeLaSuite, type Fiche, type Filtres } from "@/architects/carnet";
 import { Bouton } from "@/kit/bouton";
 import { Avis } from "@/app/(app)/_outils/avis";
-import { bureauxSuivants } from "./actions";
-import { LigneBureau } from "./ligne-bureau";
+import { fichesSuivantes } from "./actions";
+import { LigneFiche } from "./ligne-fiche";
 
 /**
- * « Voir la suite » : la page suivante des bureaux s'ajoute sous la liste, sans recharger l'écran ni lire plus que ce qu'on
- * demande (une lecture par appui). Le focus va sur le premier bureau ajouté (clavier, lecteur d'écran). Les filtres changent :
+ * « Voir la suite » : la page suivante des fiches s'ajoute sous la liste, sans recharger l'écran ni lire plus que ce qu'on
+ * demande (une lecture par appui). Le focus va sur la première fiche ajoutée (clavier, lecteur d'écran). Les filtres changent :
  * la page est relue, et ce composant repart de zéro (clé posée par la page).
  */
-export function SuiteDesBureaux({ filtres, dejaMontres, total }: { filtres: Filtres; dejaMontres: number; total: number }) {
-  const [ajoutes, setAjoutes] = useState<Bureau[]>([]);
+export function SuiteDesFiches({ filtres, dejaMontres, total }: { filtres: Filtres; dejaMontres: number; total: number }) {
+  const [ajoutes, setAjoutes] = useState<Fiche[]>([]);
   const [totalLu, setTotalLu] = useState(total);
   const [erreur, setErreur] = useState<string | null>(null);
   const [enCours, demarrer] = useTransition();
@@ -25,12 +25,12 @@ export function SuiteDesBureaux({ filtres, dejaMontres, total }: { filtres: Filt
   const charger = () =>
     demarrer(async () => {
       setErreur(null);
-      const r = await bureauxSuivants(filtres, montres);
+      const r = await fichesSuivantes(filtres, montres);
       if ("error" in r) return setErreur(r.error);
       const premier = ajoutes.length;
-      setAjoutes((a) => [...a, ...r.bureaux.filter((b) => !a.some((x) => x.id === b.id))]);
+      setAjoutes((a) => [...a, ...r.fiches.filter((b) => !a.some((x) => x.id === b.id))]);
       setTotalLu(r.total);
-      // Après le rendu : le premier bureau ajouté prend le focus.
+      // Après le rendu : la première fiche ajoutée prend le focus.
       requestAnimationFrame(() => liste.current?.querySelectorAll<HTMLElement>("[data-ouvre]")[premier]?.focus({ preventScroll: true }));
     });
 
@@ -39,7 +39,7 @@ export function SuiteDesBureaux({ filtres, dejaMontres, total }: { filtres: Filt
       {ajoutes.length > 0 && (
         <div ref={liste} className="lg:grid lg:grid-cols-2">
           {ajoutes.map((b) => (
-            <LigneBureau key={b.id} bureau={b} />
+            <LigneFiche key={b.id} fiche={b} />
           ))}
         </div>
       )}

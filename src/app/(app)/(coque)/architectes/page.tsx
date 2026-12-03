@@ -1,7 +1,19 @@
-import { Building2, MailSearch, MapPin, Plus, SearchX, UserPlus } from "lucide-react";
+import { Building2, CircleHelp, MailSearch, MailX, MapPin, Plus, SearchX, UserPlus, UserRound } from "lucide-react";
 import type { Metadata } from "next";
 import { nomDuCanton, SOURCE_DES_CANTONS } from "@/architects/cantons";
-import { adresseDuCarnet, argumentsDeRecherche, lireFiltres, lireReponseChercher, ouDansLeCanton, pastillesDesCantons, phraseDuCarnet, type Filtres } from "@/architects/carnet";
+import {
+  adresseDuCarnet,
+  argumentsDeRecherche,
+  lireFiltres,
+  lireReponseChercher,
+  motDuCompte,
+  ouDansLeCanton,
+  pastillesDesCantons,
+  phraseDuCarnet,
+  titreDeLaListe,
+  type FiltreNature,
+  type Filtres,
+} from "@/architects/carnet";
 import { formatCount } from "@/estimates/numbers";
 import { BoutonLien } from "@/kit/bouton";
 import { Carte } from "@/kit/carte";
@@ -12,26 +24,35 @@ import { requireUser } from "@/lib/auth";
 import { Avis } from "@/app/(app)/_outils/avis";
 import { BoutonTache } from "@/app/(app)/_outils/bouton-tache";
 import { startArchitects } from "../jobs-actions";
-import { LigneBureau } from "./ligne-bureau";
+import { LigneFiche } from "./ligne-fiche";
 import { PastillePriseVisible } from "./pastille-visible";
-import { SuiteDesBureaux } from "./suite";
+import { SuiteDesFiches } from "./suite";
 
 export const metadata: Metadata = { title: "Architectes" };
 
-/** « Ajouter un architecte », prérempli avec le canton choisi et le nom cherché. */
+/** « Ajouter un architecte », prérempli avec le canton choisi, le nom cherché, et la nature si l'on regarde bureaux ou personnes. */
 function adresseAjout(f: Filtres) {
   const p = new URLSearchParams();
+  if (f.nature === "personne" || f.nature === "bureau") p.set("nature", f.nature);
   if (f.canton && f.canton !== "sans") p.set("canton", f.canton);
   if (f.q) p.set("nom", f.q);
   const s = p.toString();
   return s ? `/architectes/ajouter?${s}` : "/architectes/ajouter";
 }
 
+// Les pastilles de nature : bureaux, personnes, et les fiches que la base n'a pas su classer (elle ne devine jamais une personne).
+const NATURES: { cle: FiltreNature; label: string; icone: typeof Building2 }[] = [
+  { cle: "bureau", label: "Bureaux", icone: Building2 },
+  { cle: "personne", label: "Personnes", icone: UserRound },
+  { cle: "inconnue", label: "À classer", icone: CircleHelp },
+];
+
 /**
- * Architectes (4.12.2026) : le carnet des bureaux, par canton. On y vient retrouver un bureau, ou ajouter un architecte qu'on
- * connaît. En haut : « Ajouter un architecte », la recherche par nom, les cantons (avec leur nombre), puis « Ajoutés à la main » et
- * « De A à Z ». Tout le choix est dans l'adresse (retour et lien partagé). Une seule lecture par chargement
- * (architectes_chercher : la page, le total, ceux avec e-mail, le nombre par canton) ; « Voir la suite » en fait une par appui.
+ * Architectes (4.12.2026) : le carnet des bureaux ET des personnes, par canton. On y vient retrouver un architecte, ou en
+ * ajouter un qu'on connaît. En haut : « Ajouter un architecte », la recherche par nom, les cantons (avec leur nombre), puis
+ * une rangée qui s'allume d'un appui : Bureaux, Personnes, À classer | Ajoutés à la main, Ne plus contacter, De A à Z. Tout le
+ * choix est dans l'adresse (retour et lien partagé). Une seule lecture par chargement (architectes_chercher : la page, le
+ * total, ceux avec e-mail, le nombre par canton) ; « Voir la suite » en fait une par appui.
  */
 export default async function ArchitectsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const f = lireFiltres(await searchParams);
@@ -41,8 +62,8 @@ export default async function ArchitectsPage({ searchParams }: { searchParams: P
   const r = lireReponseChercher(data);
   const pastilles = pastillesDesCantons(r.parCanton, f.canton);
   const sansCanton = r.parCanton.find((x) => x.canton === null)?.n ?? 0;
-  const filtre = Boolean(f.q || f.canton || f.aLaMain);
-  const titreCarte = f.canton === "sans" ? "Sans canton" : f.canton ? nomDuCanton(f.canton) : f.q ? "Résultats" : "Bureaux";
+  // La recherche par nom garde tout le reste du choix (champs cachés tirés de l'adresse, sans le nom).
+  const garder = [...new URL(adresseDuCarnet(f, { q: "" }), "http://x").searchParams];
 
   return (
     <div className="space-y-3.5 lg:max-w-[1040px] lg:space-y-5">
@@ -56,67 +77,85 @@ export default async function ArchitectsPage({ searchParams }: { searchParams: P
         </BoutonLien>
       </div>
 
-      {/* Formulaire GET : la recherche part à la touche Entrée, l'adresse la garde avec le canton, l'ordre et l'origine choisis. */}
+      {/* Formulaire GET : la recherche part à la touche Entrée, l'adresse la garde avec le reste du choix. */}
       <form role="search" action="/architectes" className="lg:max-w-[560px]">
-        {f.canton && <input type="hidden" name="canton" value={f.canton} />}
-        {f.aLaMain && <input type="hidden" name="origine" value="main" />}
-        {f.tri === "nom" && <input type="hidden" name="tri" value="nom" />}
+        {garder.map(([k, v]) => (
+          <input key={k} type="hidden" name={k} value={v} />
+        ))}
         <ChampRecherche
-          label={f.canton && f.canton !== "sans" ? `Chercher un bureau par son nom, ${ouDansLeCanton(f.canton)}` : "Chercher un bureau par son nom"}
+          label={f.canton && f.canton !== "sans" ? `Chercher par le nom, ${ouDansLeCanton(f.canton)}` : "Chercher par le nom"}
           name="q"
           defaultValue={f.q}
-          placeholder={f.canton && f.canton !== "sans" ? `Nom du bureau, ${nomDuCanton(f.canton)}` : "Nom du bureau ou de la personne"}
+          placeholder={f.canton && f.canton !== "sans" ? `Nom, ${nomDuCanton(f.canton)}` : "Nom du bureau ou de la personne"}
           enterKeyHint="search"
         />
       </form>
 
       <RangeeFiltres label="Canton" defile>
         {pastilles.map((p) => (
-          <FiltreLien
-            key={p.cle ?? "tous"}
-            href={adresseDuCarnet(f, { canton: p.cle })}
-            pris={p.pris}
-            compteur={p.n}
-            labelLu={`${p.label} : ${formatCount(p.n)} ${p.n > 1 ? "bureaux" : "bureau"}`}
-          >
+          <FiltreLien key={p.cle ?? "tous"} href={adresseDuCarnet(f, { canton: p.cle })} pris={p.pris} compteur={p.n} labelLu={`${p.label} : ${formatCount(p.n)}`}>
             {p.label}
           </FiltreLien>
         ))}
       </RangeeFiltres>
       <PastillePriseVisible rangee="Canton" cle={f.canton ?? "tous"} />
 
-      {/* Deux choix qui s'allument et s'éteignent d'un appui : seulement ceux ajoutés à la main ; de A à Z au lieu des plus actifs. */}
-      <RangeeFiltres label="Affichage">
+      {/* Chaque pastille s'allume et s'éteint d'un appui. Les trois premières se remplacent (une nature à la fois). */}
+      <RangeeFiltres label="Affichage" defile>
+        {NATURES.map((n) => (
+          <FiltreLien key={n.cle} href={adresseDuCarnet(f, { nature: f.nature === n.cle ? null : n.cle })} pris={f.nature === n.cle}>
+            <n.icone aria-hidden className="size-[18px] stroke-2" />
+            {n.label}
+          </FiltreLien>
+        ))}
+        <li aria-hidden className="mx-1 h-7 w-px shrink-0 bg-filet-fort" />
         <FiltreLien href={adresseDuCarnet(f, { aLaMain: !f.aLaMain })} pris={f.aLaMain}>
           Ajoutés à la main
+        </FiltreLien>
+        <FiltreLien href={adresseDuCarnet(f, { nePlusContacter: !f.nePlusContacter })} pris={f.nePlusContacter}>
+          <MailX aria-hidden className="size-[18px] stroke-2" />
+          Ne plus contacter
         </FiltreLien>
         <FiltreLien href={adresseDuCarnet(f, { tri: f.tri === "nom" ? "activite" : "nom" })} pris={f.tri === "nom"}>
           De A à Z
         </FiltreLien>
       </RangeeFiltres>
+      <PastillePriseVisible rangee="Affichage" cle={`${f.nature}-${f.aLaMain}-${f.nePlusContacter}-${f.tri}`} />
 
       {f.canton === "sans" && r.total > 0 && (
         <Avis ton="neutre" annonce={false}>
-          Le canton se déduit de l&apos;adresse. Quand elle manque ou ne suffit pas, ouvrez le bureau et choisissez son canton.
+          Le canton se déduit de l&apos;adresse. Quand elle manque ou ne suffit pas, ouvrez la fiche et choisissez son canton.
+        </Avis>
+      )}
+      {f.nature === "inconnue" && r.total > 0 && (
+        <Avis ton="neutre" annonce={false}>
+          Le carnet n&apos;a pas su dire si ce sont des bureaux ou des personnes. Ouvrez une fiche : un appui suffit pour la classer.
+        </Avis>
+      )}
+      {f.nePlusContacter && r.total > 0 && (
+        <Avis ton="neutre" annonce={false}>
+          Ils ont demandé à ne plus être contactés : aucune lettre ni relance ne part vers eux, et leurs coordonnées ne sont plus cherchées.
         </Avis>
       )}
 
-      <Carte titre={titreCarte} compteur={r.total > 0 ? r.total : undefined}>
-        {r.bureaux.length === 0 ? (
-          <Vide f={f} sansCanton={sansCanton} filtre={filtre} />
+      <Carte titre={titreDeLaListe(f)} compteur={r.total > 0 ? r.total : undefined}>
+        {r.fiches.length === 0 ? (
+          <Vide f={f} sansCanton={sansCanton} />
         ) : (
           <>
             {/* Ordinateur : deux colonnes de lignes. */}
             <div className="lg:grid lg:grid-cols-2">
-              {r.bureaux.map((b) => (
-                <LigneBureau key={b.id} bureau={b} />
+              {r.fiches.map((fiche) => (
+                <LigneFiche key={fiche.id} fiche={fiche} />
               ))}
             </div>
-            <SuiteDesBureaux key={adresseDuCarnet(f)} filtres={f} dejaMontres={r.bureaux.length} total={r.total} />
+            <SuiteDesFiches key={adresseDuCarnet(f)} filtres={f} dejaMontres={r.fiches.length} total={r.total} />
           </>
         )}
       </Carte>
 
+      {/* La place de la recherche des coordonnées de toutes les fiches (lot en cours chez le développeur) : le bouton
+          d'aujourd'hui reste ici, tel quel. */}
       <Carte titre="E-mails qui manquent">
         <div className="space-y-3 px-[18px] pb-3">
           <p className="text-courant text-encre-2">
@@ -133,14 +172,14 @@ export default async function ArchitectsPage({ searchParams }: { searchParams: P
   );
 }
 
-/** La liste est vide : dire pourquoi, et proposer d'ajouter le bureau qu'on cherchait. */
-function Vide({ f, sansCanton, filtre }: { f: Filtres; sansCanton: number; filtre: boolean }) {
+/** La liste est vide : dire pourquoi, et proposer d'ajouter celui qu'on cherchait. */
+function Vide({ f, sansCanton }: { f: Filtres; sansCanton: number }) {
   const ajouter = (
     <BoutonLien href={adresseAjout(f)} variante="secondaire" taille="compacte" icone={Plus}>
-      {f.q ? `Ajouter «\u00a0${f.q}\u00a0»` : "Ajouter un architecte"}
+      {f.q ? `Ajouter « ${f.q} »` : "Ajouter un architecte"}
     </BoutonLien>
   );
-  if (!filtre) {
+  if (!(f.q || f.canton || f.aLaMain || f.nature || f.nePlusContacter)) {
     return (
       <EtatVide icone={Building2} titre="Pas encore d'architecte" action={ajouter}>
         Les bureaux cités dans les avis de Fribourg et de Neuchâtel s&apos;ajoutent ici à chaque collecte. Vous pouvez aussi en ajouter un.
@@ -149,23 +188,44 @@ function Vide({ f, sansCanton, filtre }: { f: Filtres; sansCanton: number; filtr
   }
   if (f.q) {
     return (
-      <EtatVide icone={SearchX} titre="Aucun bureau ne correspond" action={ajouter}>
-        Essayez une partie du nom seulement{f.canton ? ", ou tous les cantons" : ""}. S&apos;il n&apos;est pas dans le carnet, ajoutez-le.
+      <EtatVide icone={SearchX} titre="Rien ne correspond" action={ajouter}>
+        Essayez une partie du nom seulement{f.canton || f.nature ? ", ou retirez un filtre" : ""}. S&apos;il n&apos;est pas dans le carnet, ajoutez-le.
+      </EtatVide>
+    );
+  }
+  if (f.nePlusContacter) {
+    return (
+      <EtatVide icone={MailX} titre="Aucune fiche à ne plus contacter">
+        Quand quelqu&apos;un demande à ne plus être contacté, marquez-le sur sa fiche : il se retrouvera ici.
+      </EtatVide>
+    );
+  }
+  if (f.nature === "personne") {
+    return (
+      <EtatVide icone={UserRound} titre="Aucune personne pour l'instant" action={ajouter}>
+        Les architectes que vous connaissez : ajoutez-les, avec leur bureau s&apos;il est dans le carnet.
+      </EtatVide>
+    );
+  }
+  if (f.nature === "inconnue") {
+    return (
+      <EtatVide icone={CircleHelp} titre="Tout est classé">
+        Chaque fiche est un bureau ou une personne.
       </EtatVide>
     );
   }
   if (f.aLaMain) {
     return (
-      <EtatVide icone={UserPlus} titre="Aucun bureau ajouté à la main" action={ajouter}>
+      <EtatVide icone={UserPlus} titre="Rien d'ajouté à la main" action={ajouter}>
         Les architectes que vous ajoutez vous-même se retrouvent ici.
       </EtatVide>
     );
   }
   return (
-    <EtatVide icone={MapPin} titre={`Aucun bureau ${ouDansLeCanton(f.canton)}`} action={ajouter}>
+    <EtatVide icone={MapPin} titre={`Aucun ${motDuCompte(1, f.nature)} ${ouDansLeCanton(f.canton)}`} action={ajouter}>
       {sansCanton > 0 && f.canton !== "sans"
-        ? `${formatCount(sansCanton)} ${sansCanton > 1 ? "bureaux n'ont" : "bureau n'a"} pas encore de canton : voyez « Sans canton ».`
-        : "Ajoutez les bureaux que vous connaissez."}
+        ? `${formatCount(sansCanton)} ${sansCanton > 1 ? "fiches n'ont" : "fiche n'a"} pas encore de canton : voyez « Sans canton ».`
+        : "Ajoutez ceux que vous connaissez."}
     </EtatVide>
   );
 }
