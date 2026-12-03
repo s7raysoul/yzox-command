@@ -143,8 +143,8 @@ begin
         f.nom || ' : équipe et serveur';
     end if;
   end loop;
-  assert to_regprocedure('public.architecte_ajouter(text,text,text,text,text,text,text,text)') is not null
-     and to_regprocedure('public.architectes_chercher(text,text,text,text,integer,integer)') is not null, 'signatures';
+  assert to_regprocedure('public.architecte_ajouter(text,text,text,text,text,text,text,text,text,uuid)') is not null
+     and to_regprocedure('public.architectes_chercher(text,text,text,text,integer,integer,text,boolean)') is not null, 'signatures';
 
   -- L'existant : tout vient des avis ; aucun canton donné à la main.
   assert not exists (select 1 from public.architects where origine <> 'avis' or canton_source = 'main' or ajoute_le is not null),
@@ -253,13 +253,13 @@ begin
   assert (select count(*) from public.architects) = n + 2, 'deux bureaux créés, pas trois';
 
   -- Les refus : un message lisible, rien n'est écrit.
-  assert pg_temp.erreur($q$select public.architecte_ajouter('', 'essai x y z')$q$) = '22023 Le nom du bureau est obligatoire.', 'nom vide';
-  assert pg_temp.erreur($q$select public.architecte_ajouter(null, null)$q$) = '22023 Le nom du bureau est obligatoire.', 'nom nul';
-  assert pg_temp.erreur(format('select public.architecte_ajouter(%L, %L)', repeat('a', 201), 'essai long')) like '22023 Le nom du bureau est trop long%', 'nom trop long';
-  assert pg_temp.erreur(format('select public.architecte_ajouter(%L, %L)', '[Essai] Nom' || chr(7), 'essai nom')) like '22023 Le nom du bureau contient%', 'nom illisible';
-  assert pg_temp.erreur($q$select public.architecte_ajouter('[Essai] SA', 'sa')$q$) like '22023 Ce nom ne désigne pas un bureau%', 'clé trop courte';
-  assert pg_temp.erreur($q$select public.architecte_ajouter('[Essai] Bureau', 'Essai Bureau')$q$) like '22023 Ce nom ne désigne pas un bureau%', 'clé en majuscules';
-  assert pg_temp.erreur($q$select public.architecte_ajouter('[Essai] Bureau', 'essai  bureau')$q$) like '22023 Ce nom ne désigne pas un bureau%', 'clé à double espace';
+  assert pg_temp.erreur($q$select public.architecte_ajouter('', 'essai x y z')$q$) = '22023 Le nom est obligatoire.', 'nom vide';
+  assert pg_temp.erreur($q$select public.architecte_ajouter(null, null)$q$) = '22023 Le nom est obligatoire.', 'nom nul';
+  assert pg_temp.erreur(format('select public.architecte_ajouter(%L, %L)', repeat('a', 201), 'essai long')) like '22023 Le nom est trop long%', 'nom trop long';
+  assert pg_temp.erreur(format('select public.architecte_ajouter(%L, %L)', '[Essai] Nom' || chr(7), 'essai nom')) like '22023 Le nom contient%', 'nom illisible';
+  assert pg_temp.erreur($q$select public.architecte_ajouter('[Essai] SA', 'sa')$q$) like '22023 Ce nom ne désigne personne%', 'clé trop courte';
+  assert pg_temp.erreur($q$select public.architecte_ajouter('[Essai] Bureau', 'Essai Bureau')$q$) like '22023 Ce nom ne désigne personne%', 'clé en majuscules';
+  assert pg_temp.erreur($q$select public.architecte_ajouter('[Essai] Bureau', 'essai  bureau')$q$) like '22023 Ce nom ne désigne personne%', 'clé à double espace';
   assert pg_temp.erreur($q$select public.architecte_ajouter('[Essai] Bureau', 'essai bureau', 'XX')$q$) like '22023 Canton inconnu%', 'canton inconnu';
   assert pg_temp.erreur($q$select public.architecte_ajouter('[Essai] Bureau', 'essai bureau', 'Vaud')$q$) like '22023 Canton inconnu%', 'canton en toutes lettres';
   assert pg_temp.erreur($q$select public.architecte_ajouter('[Essai] Bureau', 'essai bureau', null, null, 'pas-un-email')$q$) = '22023 L''adresse e-mail n''est pas valide.', 'e-mail';
@@ -428,7 +428,7 @@ begin
 
   -- Les refus.
   assert pg_temp.erreur($q$select public.architectes_chercher('XX')$q$) like '22023 Canton inconnu%', 'canton inconnu';
-  assert pg_temp.erreur($q$select public.architectes_chercher(null, null, 'annuaire')$q$) like '22023 Origine inconnue%', 'origine inconnue';
+  assert pg_temp.erreur($q$select public.architectes_chercher(null, null, 'ailleurs')$q$) like '22023 Origine inconnue%', 'origine inconnue';
   assert pg_temp.erreur($q$select public.architectes_chercher(null, null, null, 'hasard')$q$) like '22023 Tri inconnu%', 'tri inconnu';
   assert pg_temp.erreur($q$select public.architectes_chercher(null, null, null, 'nom', 0)$q$) like '22023 Page demandée%', 'limite 0';
   assert pg_temp.erreur($q$select public.architectes_chercher(null, null, null, 'nom', 201)$q$) like '22023 Page demandée%', 'limite 201';
