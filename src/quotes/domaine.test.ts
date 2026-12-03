@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { adresseDesLiens, domaineBranche, etatDeLAdresse, nettoyerDomaine } from "./domaine";
+import { adresseDesLiens, adresseNeutreDesLiens, domaineBranche, etatDeLAdresse, nettoyerDomaine } from "./domaine";
 
 test("domaine saisi : nettoyé (minuscules, sans https:// ni chemin ni point final, accents en xn--)", () => {
   const juste = (saisie: string, attendu: string) => assert.deepEqual(nettoyerDomaine(saisie), { domaine: attendu }, saisie);
@@ -101,4 +101,24 @@ test("M4 : sans APP_URL, aucun lien ne part avec le domaine d'une entreprise, et
     assert.match(etat.phrase, /APP_URL\) n'est pas réglée sur le serveur/);
   }
   assert.equal(adresseDesLiens(verifie, "https://app.netlify.app", ENV), "https://devis.exemple.ch");
+});
+
+test("liens sans domaine : LIENS_CLIENTS_URL n'est retenue qu'en https et sur une adresse de l'application", () => {
+  // L'équipe ouvre l'application par son nom de domaine ; l'adresse du site chez l'hébergeur reste une adresse de l'application.
+  const env = { APP_URL: "https://www.exemple-app.ch", APP_HOSTS: "exemple-app.ch,mon-site.netlify.app", NODE_ENV: "production" };
+  assert.equal(adresseNeutreDesLiens("https://mon-site.netlify.app", env), "https://mon-site.netlify.app");
+  // Écrite avec une barre, un chemin ou des majuscules : la même adresse, sans chemin.
+  assert.equal(adresseNeutreDesLiens(" HTTPS://Mon-Site.netlify.app/devis/ ", env), "https://mon-site.netlify.app");
+  // Le nom Netlify du site, reconnu par SITE_NAME sans être dans APP_HOSTS.
+  assert.equal(adresseNeutreDesLiens("https://mon-site.netlify.app", { APP_URL: "https://www.exemple-app.ch", SITE_NAME: "mon-site" }), "https://mon-site.netlify.app");
+  // Vide, sans https, illisible : rien.
+  for (const vide of [undefined, null, "", "   ", "mon-site.netlify.app", "http://mon-site.netlify.app", "https://", "https://[bad"]) {
+    assert.equal(adresseNeutreDesLiens(vide, env), null, String(vide));
+  }
+  // Une adresse qui n'est pas à l'application : la page du devis ne s'y ouvrirait pas, le lien serait mort chez le client.
+  for (const ailleurs of ["https://autre-site.netlify.app", "https://devis.entreprise-a.ch", "https://mon-site.netlify.app.evil.ch", "https://localhost"]) {
+    assert.equal(adresseNeutreDesLiens(ailleurs, env), null, ailleurs);
+  }
+  // Sans APP_URL ni autre adresse connue, aucune adresse n'est reconnue.
+  assert.equal(adresseNeutreDesLiens("https://mon-site.netlify.app", {}), null);
 });

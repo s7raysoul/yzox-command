@@ -4,7 +4,7 @@ import { todayZurich } from "@/lib/format";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { hoteDeLAppUrl } from "@/lib/hotes";
 import { UUID_RE } from "@/lib/validation";
-import { adresseDeLApplication, devisOuvertsDepuis } from "./adresse-des-devis";
+import { adresseDesLiensSansDomaine, devisOuvertsDepuis } from "./adresse-des-devis";
 import { adresseDesLiens, domaineBranche, etatDeLAdresse, nettoyerDomaine, SANS_APP_URL, type ColonnesDomaine, type EtatAdresse } from "./domaine";
 import { appelHttps, messageDEchec, verifierDomaine, type Appeleur } from "./verification-domaine";
 
@@ -15,8 +15,8 @@ import { appelHttps, messageDEchec, verifierDomaine, type Appeleur } from "./ver
 // date de vérification avec la clé de service seulement, après une vérification réussie.
 
 /**
- * Ce que l'action sait de celui qui la lance. `adresseDeLApplication` : lue dans la requête par défaut (APP_URL, sinon
- * l'adresse de la requête) ; donnée dans les tests.
+ * Ce que l'action sait de celui qui la lance. `adresseDeLApplication` : l'adresse des liens d'une entreprise sans domaine,
+ * lue par défaut dans les variables (LIENS_CLIENTS_URL, sinon APP_URL, sinon l'adresse de la requête) ; donnée dans les tests.
  */
 export type Contexte = { supabase: SupabaseClient<Database>; estAdmin: boolean; adresseDeLApplication?: () => Promise<string> };
 
@@ -71,7 +71,7 @@ const ILLISIBLE = "L'adresse des devis n'a pas pu être lue. Réessayez.";
 async function decrire(ctx: Contexte, ligne: ColonnesDomaine): Promise<AdresseDesDevis> {
   return {
     ...etatDeLAdresse(ligne),
-    adresseDesLiens: adresseDesLiens(ligne, await (ctx.adresseDeLApplication ?? adresseDeLApplication)()),
+    adresseDesLiens: adresseDesLiens(ligne, await (ctx.adresseDeLApplication ?? adresseDesLiensSansDomaine)()),
     verifieeLe: domaineBranche(ligne) ? ligne.quote_domain_verified_at : null,
     peutModifier: ctx.estAdmin,
     phraseDroits: ctx.estAdmin ? null : ADMIN_SEULEMENT,

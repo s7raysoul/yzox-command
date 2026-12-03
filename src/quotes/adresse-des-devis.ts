@@ -4,7 +4,7 @@
 import { espaceDesEntetes, type EspaceDeLHote } from "@/lib/hotes";
 import { siteUrl } from "@/lib/site-url";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { adresseDesLiens, nettoyerDomaine } from "./domaine";
+import { adresseDesLiens, adresseNeutreDesLiens, nettoyerDomaine } from "./domaine";
 import { pourLeJournal } from "@/lib/journal";
 
 // Adresse des devis d'une entreprise, côté serveur : début des liens envoyés au client, et contrôle de l'hôte sur la page du
@@ -18,11 +18,26 @@ export async function adresseDeLApplication() {
 }
 
 /**
- * Début des liens d'un devis de cette entreprise pour le client : https://<son domaine> s'il est vérifié, sinon l'adresse de
- * l'application. Les liens pour l'équipe (e-mails internes, alertes, résumé) restent sur l'adresse de l'application.
+ * Adresse des liens du client quand son entreprise n'a pas de domaine vérifié : LIENS_CLIENTS_URL si elle est réglée et
+ * désigne une adresse de l'application (src/quotes/domaine.ts, adresseNeutreDesLiens), sinon l'adresse de l'application.
+ * Une valeur réglée mais refusée se dit au journal : les liens partent alors avec l'adresse de l'application.
+ */
+export async function adresseDesLiensSansDomaine() {
+  const reglee = process.env.LIENS_CLIENTS_URL?.trim();
+  if (!reglee) return adresseDeLApplication();
+  const neutre = adresseNeutreDesLiens(reglee);
+  if (neutre) return neutre;
+  console.error("LIENS_CLIENTS_URL n'est pas une adresse de l'application en https : les liens des clients partent avec l'adresse de l'application");
+  return adresseDeLApplication();
+}
+
+/**
+ * Début des liens d'un devis de cette entreprise pour le client : https://<son domaine> s'il est vérifié, sinon l'adresse
+ * des liens sans domaine (LIENS_CLIENTS_URL, à défaut l'adresse de l'application). Les liens pour l'équipe (e-mails
+ * internes, alertes, résumé) restent sur l'adresse de l'application.
  */
 export async function debutDesLiensClient(companyId: string) {
-  const repli = await adresseDeLApplication();
+  const repli = await adresseDesLiensSansDomaine();
   try {
     const { data, error } = await createAdminClient().from("companies").select("quote_domain, quote_domain_verified_at").eq("id", companyId).maybeSingle();
     if (error) {

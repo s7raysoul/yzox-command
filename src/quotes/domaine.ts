@@ -1,6 +1,6 @@
 import { domainToASCII, domainToUnicode } from "node:url";
 import { NOM_APPLICATION } from "@/brand/nom";
-import { estHoteDeLApplication, hoteDeLAppUrl, variablesDesHotes, type VariablesHotes } from "@/lib/hotes";
+import { estHoteDeLApplication, hoteDeLAppUrl, hoteDUneAdresse, variablesDesHotes, type VariablesHotes } from "@/lib/hotes";
 
 // Adresse des devis d'une entreprise (companies.quote_domain) : nettoyage de la saisie, adresse des liens envoyés au client
 // et état en mots simples. Module pur (aucune lecture), testé dans domaine.test.ts.
@@ -80,6 +80,20 @@ export function domaineBranche(ligne: ColonnesDomaine | null | undefined, env: V
 export function adresseDesLiens(ligne: ColonnesDomaine | null | undefined, repli: string, env: VariablesHotes = variablesDesHotes()) {
   const domaine = domaineBranche(ligne, env);
   return domaine ? `https://${domaine}` : repli;
+}
+
+/**
+ * Adresse des liens du client pour une entreprise sans domaine vérifié, telle que la règle LIENS_CLIENTS_URL :
+ * « https://<hôte> », sans chemin. Elle sert à garder ces liens sur une adresse neutre quand l'équipe ouvre l'application
+ * par une adresse à son nom. null si la variable est vide, n'est pas en https, ou ne désigne pas une adresse de
+ * l'application : sur toute autre adresse, la page du devis ne s'ouvrirait pas et le lien serait mort chez le client.
+ * L'appelant prend alors l'adresse de l'application, comme avant.
+ */
+export function adresseNeutreDesLiens(valeur: string | null | undefined, env: VariablesHotes = variablesDesHotes()): string | null {
+  const texte = valeur?.trim();
+  if (!texte || !/^https:\/\//i.test(texte)) return null;
+  const hote = hoteDUneAdresse(texte);
+  return hote && estHoteDeLApplication(hote, env) ? `https://${hote}` : null;
 }
 
 export type EtatAdresse = "sans-domaine" | "en-attente" | "branche";
