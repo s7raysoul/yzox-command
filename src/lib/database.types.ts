@@ -95,14 +95,14 @@ isOneToOne: false
                   ]
                 },"architects": {
                   Row: {
-                    "address": string | null,"created_at": string,"email": string | null,"email_checked_at": string | null,"email_confidence": string | null,"email_search_failed_at": string | null,"email_source_url": string | null,"id": string,"name": string,"name_key": string,"notes": string | null,"phone": string | null,"updated_at": string,"website": string | null
+                    "address": string | null,"ajoute_le": string | null,"ajoute_par": string | null,"canton": string | null,"canton_source": string | null,"created_at": string,"email": string | null,"email_checked_at": string | null,"email_confidence": string | null,"email_search_failed_at": string | null,"email_source_url": string | null,"id": string,"name": string,"name_key": string,"notes": string | null,"origine": string,"phone": string | null,"updated_at": string,"website": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "address"?: string | null,"created_at"?: string,"email"?: string | null,"email_checked_at"?: string | null,"email_confidence"?: string | null,"email_search_failed_at"?: string | null,"email_source_url"?: string | null,"id"?: string,"name": string,"name_key": string,"notes"?: string | null,"phone"?: string | null,"updated_at"?: string,"website"?: string | null
+                    "address"?: string | null,"ajoute_le"?: string | null,"ajoute_par"?: string | null,"canton"?: string | null,"canton_source"?: string | null,"created_at"?: string,"email"?: string | null,"email_checked_at"?: string | null,"email_confidence"?: string | null,"email_search_failed_at"?: string | null,"email_source_url"?: string | null,"id"?: string,"name": string,"name_key": string,"notes"?: string | null,"origine"?: string,"phone"?: string | null,"updated_at"?: string,"website"?: string | null
                   }
                   Update: {
-                    "address"?: string | null,"created_at"?: string,"email"?: string | null,"email_checked_at"?: string | null,"email_confidence"?: string | null,"email_search_failed_at"?: string | null,"email_source_url"?: string | null,"id"?: string,"name"?: string,"name_key"?: string,"notes"?: string | null,"phone"?: string | null,"updated_at"?: string,"website"?: string | null
+                    "address"?: string | null,"ajoute_le"?: string | null,"ajoute_par"?: string | null,"canton"?: string | null,"canton_source"?: string | null,"created_at"?: string,"email"?: string | null,"email_checked_at"?: string | null,"email_confidence"?: string | null,"email_search_failed_at"?: string | null,"email_source_url"?: string | null,"id"?: string,"name"?: string,"name_key"?: string,"notes"?: string | null,"origine"?: string,"phone"?: string | null,"updated_at"?: string,"website"?: string | null
                   }
                   Relationships: [
                     
@@ -602,6 +602,20 @@ isOneToOne: false
       referencedRelation: "triage_candidates"
       referencedColumns: ["project_id"]
     }
+                  ]
+                },"npa_localites": {
+                  Row: {
+                    "canton": string,"localite": string,"localite_cle": string | null,"npa": number,"source": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "canton": string,"localite": string,"localite_cle"?: never,"npa": number,"source": string
+                  }
+                  Update: {
+                    "canton"?: string,"localite"?: string,"localite_cle"?: never,"npa"?: number,"source"?: string
+                  }
+                  Relationships: [
+                    
                   ]
                 },"offer_drafts": {
                   Row: {
@@ -1730,6 +1744,15 @@ isOneToOne: true
         isOneToOne: false
         isSetofReturn: true
       } },
+"architecte_ajouter":
+{ Args: { "p_adresse"?: string,"p_canton"?: string,"p_cle": string,"p_email"?: string,"p_nom": string,"p_notes"?: string,"p_site"?: string,"p_telephone"?: string }; Returns: Json
+                           },
+"architectes_canton_recalculer":
+{ Args: Record<PropertyKey, never>; Returns: number
+                           },
+"architectes_chercher":
+{ Args: { "p_apres"?: number,"p_canton"?: string,"p_cle"?: string,"p_limite"?: number,"p_origine"?: string,"p_tri"?: string }; Returns: Json
+                           },
 "attestations_a_renouveler":
 { Args: { "p_companies"?: (string)[],"p_jour"?: string }; Returns: {
               "document_id": string,"entreprise": string,"jours": number,"libelle": string,"nom_court": string,"offre_project_id": string,"offre_remise": string,"raison": string,"sorte": string,"valable_jusquau": string
@@ -1753,6 +1776,12 @@ isOneToOne: true
                            },
 "bordereau_telecharge":
 { Args: { "p_estimate": string,"p_prix": number,"p_version"?: number }; Returns: Json
+                           },
+"canton_de_adresse":
+{ Args: { "p_adresse": string }; Returns: string
+                           },
+"cantons_suisses":
+{ Args: Record<PropertyKey, never>; Returns: (string)[]
                            },
 "chantiers_chiffres":
 { Args: { "p_companies"?: (string)[],"p_depuis"?: string,"p_note_min"?: number }; Returns: Json
