@@ -1,3 +1,4 @@
+import type { queryArcgis } from "./arcgis";
 import { swissDateToIso } from "./http";
 import type { Collector, ProjectRecord } from "./types";
 import { lireLaCoucheVd, type VdFeature, type VdAttributes } from "./vd-wms";
@@ -43,12 +44,25 @@ export const vdCamac: Collector = {
   // Toutes les enquêtes en cours sont relues à chaque passage (quelques centaines) : pas besoin de « since ». Adresse
   // habituelle d'abord (une requête) ; en panne, le service de carte (une requête) : src/collectors/vd-wms.ts.
   async collect({ log, secours }) {
-    const lue = await lireLaCoucheVd("ETAT = 'Enquête publique en cours'", CHAMPS, { max: ENQUETES_MAX });
-    if (lue.chemin === "wms") {
-      log(`adresse habituelle en panne (${lue.panne}) : lu par le service de carte`);
-      secours?.(PHRASE_DU_SECOURS_VD);
-    }
-    log(`${lue.features.length} enquêtes en cours`);
-    return lue.features.map(projetVaudois);
+    return collecteVaudoise(log, secours);
   },
 };
+
+const EN_COURS = "Enquête publique en cours";
+
+type Lectures = { lireRest?: typeof queryArcgis; lireWms?: (url: string) => Promise<string>; pause?: () => Promise<unknown> };
+
+/** La collecte vaudoise. `lectures` : les lectures chez l'État, remplacées par les tests. */
+export async function collecteVaudoise(log: (m: string) => void, secours?: (phrase: string) => void, lectures: Lectures = {}) {
+  const lue = await lireLaCoucheVd(`ETAT = '${EN_COURS}'`, CHAMPS, { max: ENQUETES_MAX, ...lectures });
+  // Le filtre du service de carte (LAYERDEFS) est propre à ArcGIS : s'il était un jour ignoré, des dossiers d'autres statuts
+  // arriveraient. Ils ne sont jamais enregistrés comme des enquêtes en cours : erreur claire, rien d'enregistré.
+  const autres = lue.features.filter((f) => f.attributes.ETAT !== EN_COURS).length;
+  if (autres > 0) throw new Error(`Couche vaudoise : ${autres} dossiers qui ne sont pas en enquête publique ; le filtre n'a pas été appliqué, rien n'est enregistré.`);
+  if (lue.chemin === "wms") {
+    log(`adresse habituelle en panne (${lue.panne}) : lu par le service de carte`);
+    secours?.(PHRASE_DU_SECOURS_VD);
+  }
+  log(`${lue.features.length} enquêtes en cours`);
+  return lue.features.map(projetVaudois);
+}

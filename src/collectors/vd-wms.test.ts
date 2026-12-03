@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { TempsEcoule } from "./http";
-import { PHRASE_DU_SECOURS_VD, projetVaudois, vdCamac } from "./vd-camac";
+import { PHRASE_DU_SECOURS_VD, collecteVaudoise, projetVaudois, vdCamac } from "./vd-camac";
 import { ReponseWmsChangee, VD_CAMAC_LAYER, VD_WMS, adresseWms, interrogerLeWms, lireLaCoucheVd, lireReponseWms } from "./vd-wms";
 
 // Secours de la couche vaudoise par le service de carte (WMS) : lecture de la réponse, choix du chemin, et le même projet
@@ -225,4 +225,24 @@ test("collecteur vaudois : sa phrase de secours dit la vérité en mots simples"
   assert.equal(vdCamac.source, "vd_camac");
   assert.match(PHRASE_DU_SECOURS_VD, /^lu par le service de carte de l'État de Vaud, parce que son adresse habituelle est en panne\./);
   assert.doesNotMatch(PHRASE_DU_SECOURS_VD, /HTTP|WMS|REST/);
+});
+
+test("collecteur vaudois : par le secours, la phrase est donnée ; un dossier d'un autre statut (filtre ignoré) arrête tout", async () => {
+  const panne = (async () => {
+    throw new Error("HTTP 404 sur www.ogc.vd.ch");
+  }) as never;
+  const phrases: string[] = [];
+  const projets = await collecteVaudoise(() => {}, (p) => phrases.push(p), { lireRest: panne, lireWms: async () => reponse(ACCORDE, EN_COURS), pause: rien });
+  assert.deepEqual(projets.map((p) => p.source_ref), ["254477", "253449"]);
+  assert.deepEqual(phrases, [PHRASE_DU_SECOURS_VD]);
+
+  const REALISE = objet({ "N° CAMAC": "195022", "Statut demande": "Réalisé" }, "2537900,1151940");
+  await assert.rejects(
+    collecteVaudoise(() => {}, undefined, { lireRest: panne, lireWms: async () => reponse(EN_COURS, REALISE), pause: rien }),
+    /1 dossiers qui ne sont pas en enquête publique ; le filtre n'a pas été appliqué, rien n'est enregistré/,
+  );
+
+  const sansSecours: string[] = [];
+  await collecteVaudoise(() => {}, (p) => sansSecours.push(p), { lireRest: (async () => []) as never, pause: rien });
+  assert.deepEqual(sansSecours, [], "adresse habituelle : aucune phrase");
 });
