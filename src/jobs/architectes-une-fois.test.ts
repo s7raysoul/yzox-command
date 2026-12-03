@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { clientLot } from "@/offers/client-lot-essai";
 import { ARCHITECTES_DEJA_EN_COURS, ARCHITECTES_EN_COURS_MS, executeJob, uneAutreRechercheDesArchitectes } from "./run";
 
-// Deux recherches des architectes en même temps (la tâche du matin et « Chercher les e-mails maintenant ») : une seule
+// Deux recherches des architectes en même temps (la tâche du matin et « Chercher les coordonnées maintenant ») : une seule
 // cherche. Seules les tâches en cours comptent, départagées par leur début. La recherche d'un seul bureau (« Chercher
 // l'e-mail ») n'est jamais retenue. Faux client, aucune base, aucune recherche sur le web.
 //

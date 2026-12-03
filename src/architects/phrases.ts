@@ -1,5 +1,5 @@
 // Ce que dit l'écran à la fin d'une recherche des coordonnées (module pur) : le bouton d'une fiche, ou un passage entier
-// (« Chercher les e-mails maintenant », la tâche du matin). Des mots simples, des nombres justes.
+// (« Chercher les coordonnées maintenant », la tâche du matin). Des mots simples, des nombres justes.
 
 const s = (n: number, un: string, plusieurs: string) => (n > 1 ? plusieurs : un);
 export const dollars = (n: number) => `${n.toFixed(2).replace(".", ",")} $`;

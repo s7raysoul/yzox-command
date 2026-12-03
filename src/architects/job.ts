@@ -20,7 +20,7 @@ import { fillDraftRecipients } from "./recipients";
 
 type Admin = SupabaseClient<Database>;
 
-/** Au plus, par passage (le matin, ou « Chercher les e-mails maintenant ») : des fiches cherchées. */
+/** Au plus, par passage (le matin, ou « Chercher les coordonnées maintenant ») : des fiches cherchées. */
 export const MAX_PER_RUN = 30;
 const CONCURRENCY = 3;
 const CHUNK = 200;
@@ -215,7 +215,7 @@ export async function chercherLaFile(
  * Tâche « architects ».
  * - Avec `architectId` (bouton de la fiche) : une recherche des coordonnées pour cette fiche seulement, réservée sur le
  *   plafond comme les autres.
- * - Sinon (chaque matin, ou « Chercher les e-mails maintenant ») : relie les projets à leurs architectes, reporte les e-mails
+ * - Sinon (chaque matin, ou « Chercher les coordonnées maintenant ») : relie les projets à leurs architectes, reporte les e-mails
  *   connus dans les lettres en attente, puis cherche l'e-mail et le téléphone des fiches à qui il en manque
  *   (coordonnees_a_chercher : 30 fiches par passage, trois à la fois, 11 minutes au plus), sans dépasser le plafond du mois.
  */

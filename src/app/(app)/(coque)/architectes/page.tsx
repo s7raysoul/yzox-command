@@ -154,15 +154,16 @@ export default async function ArchitectsPage({ searchParams }: { searchParams: P
         )}
       </Carte>
 
-      {/* La place de la recherche des coordonnées de toutes les fiches (lot en cours chez le développeur) : le bouton
-          d'aujourd'hui reste ici, tel quel. */}
-      <Carte titre="E-mails qui manquent">
+      {/* La recherche des coordonnées de toutes les fiches (src/architects/job.ts) : le plafond et le détail des recherches
+          sont dans les Réglages. */}
+      <Carte titre="Coordonnées qui manquent">
         <div className="space-y-3 px-[18px] pb-3">
           <p className="text-courant text-encre-2">
-            L&apos;IA cherche l&apos;e-mail des bureaux à qui une lettre est prête, sur leur site ou dans un annuaire professionnel, et le vérifie sur la page
-            d&apos;où il vient. Elle le fait chaque matin ; vous pouvez aussi la lancer maintenant.
+            L&apos;IA cherche l&apos;e-mail et le téléphone des bureaux et des personnes à qui il en manque, sur leur site ou dans un annuaire professionnel,
+            et vérifie chaque coordonnée sur la page d&apos;où elle vient. Elle le fait chaque matin, dans la limite du plafond fixé dans les Réglages ; vous
+            pouvez aussi la lancer maintenant.
           </p>
-          <BoutonTache start={startArchitects} label="Chercher les e-mails maintenant" enCoursLabel="Recherche sur le web…" aide="En arrière-plan : quelques minutes." icone={<MailSearch aria-hidden />} />
+          <BoutonTache start={startArchitects} label="Chercher les coordonnées maintenant" enCoursLabel="Recherche sur le web…" aide="En arrière-plan : quelques minutes." icone={<MailSearch aria-hidden />} />
           <p className="text-second text-encre-2">Deux bureaux au même nom dans des localités différentes partagent une page : corrigez-la au besoin.</p>
         </div>
       </Carte>
