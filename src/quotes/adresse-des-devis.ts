@@ -31,20 +31,20 @@ export async function adresseDesLiensSansDomaine() {
 
 /**
  * Début des liens d'un devis de cette entreprise pour le client : https://<son domaine> s'il est vérifié, sinon l'adresse
- * des liens sans domaine (LIENS_CLIENTS_URL, à défaut l'adresse de l'application). Les liens pour l'équipe (e-mails
- * internes, alertes, résumé) restent sur l'adresse de l'application.
+ * des liens sans domaine (LIENS_CLIENTS_URL, à défaut l'adresse du site chez l'hébergeur, à défaut l'adresse de
+ * l'application). Les liens pour l'équipe (e-mails internes, alertes, résumé) restent sur l'adresse de l'application.
  */
 export async function debutDesLiensClient(companyId: string) {
   const repli = await adresseDesLiensSansDomaine();
   try {
     const { data, error } = await createAdminClient().from("companies").select("quote_domain, quote_domain_verified_at").eq("id", companyId).maybeSingle();
     if (error) {
-      console.error(`Entreprise ${companyId} : adresse des devis non lue, lien sur l'adresse de l'application`, error.message);
+      console.error(`Entreprise ${companyId} : adresse des devis non lue, lien sur l'adresse des liens sans domaine`, error.message);
       return repli;
     }
     return adresseDesLiens(data, repli);
   } catch (e) {
-    console.error(`Entreprise ${companyId} : adresse des devis non lue, lien sur l'adresse de l'application`, pourLeJournal(e));
+    console.error(`Entreprise ${companyId} : adresse des devis non lue, lien sur l'adresse des liens sans domaine`, pourLeJournal(e));
     return repli;
   }
 }

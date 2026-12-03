@@ -141,8 +141,8 @@ test("liens sans domaine : jamais une adresse au nom de l'application, jamais l'
 test("adresse du site chez l'hébergeur : connue par SITE_NAME, en production réglée seulement", () => {
   assert.equal(adresseDuSiteChezLHebergeur({ APP_URL: "https://www.erigo.ch", SITE_NAME: "mon-site" }), "https://mon-site.netlify.app");
   assert.equal(adresseDuSiteChezLHebergeur({ APP_URL: "https://mon-site.netlify.app", SITE_NAME: " Mon-Site " }), "https://mon-site.netlify.app");
-  // Sans APP_URL (en local), sans SITE_NAME, ou avec un nom illisible : inconnue.
-  for (const env of [{ SITE_NAME: "mon-site" }, { APP_URL: "https://www.erigo.ch" }, { APP_URL: "https://www.erigo.ch", SITE_NAME: "" }, { APP_URL: "https://www.erigo.ch", SITE_NAME: "mon site" }, { APP_URL: "https://www.erigo.ch", SITE_NAME: "a--b" }, { APP_URL: "https://www.erigo.ch", SITE_NAME: "x.evil.ch/" }]) {
+  // Sans APP_URL ou avec une APP_URL locale (même si SITE_NAME est là), sans SITE_NAME, ou avec un nom illisible : inconnue.
+  for (const env of [{ SITE_NAME: "mon-site" }, { APP_URL: "http://localhost:3001", SITE_NAME: "mon-site" }, { APP_URL: "localhost:3001", SITE_NAME: "mon-site" }, { APP_URL: "https://www.erigo.ch" }, { APP_URL: "https://www.erigo.ch", SITE_NAME: "" }, { APP_URL: "https://www.erigo.ch", SITE_NAME: "mon site" }, { APP_URL: "https://www.erigo.ch", SITE_NAME: "a--b" }, { APP_URL: "https://www.erigo.ch", SITE_NAME: "x.evil.ch/" }]) {
     assert.equal(adresseDuSiteChezLHebergeur(env), null, JSON.stringify(env));
   }
   // Un site dont le nom porte celui de l'application : pas mieux que l'adresse de l'application.

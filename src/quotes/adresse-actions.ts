@@ -16,7 +16,8 @@ import { appelHttps, messageDEchec, verifierDomaine, type Appeleur } from "./ver
 
 /**
  * Ce que l'action sait de celui qui la lance. `adresseDeLApplication` : l'adresse des liens d'une entreprise sans domaine,
- * lue par défaut dans les variables (LIENS_CLIENTS_URL, sinon APP_URL, sinon l'adresse de la requête) ; donnée dans les tests.
+ * lue par défaut dans les variables (LIENS_CLIENTS_URL, sinon l'adresse du site chez l'hébergeur, sinon APP_URL, sinon
+ * l'adresse de la requête) ; donnée dans les tests.
  */
 export type Contexte = { supabase: SupabaseClient<Database>; estAdmin: boolean; adresseDeLApplication?: () => Promise<string> };
 

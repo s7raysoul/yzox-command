@@ -110,12 +110,14 @@ export function adresseNeutreDesLiens(valeur: string | null | undefined, env: Va
 
 /**
  * Adresse du site chez l'hébergeur (« https://<SITE_NAME>.netlify.app »), quand elle est connue : une adresse de
- * l'application qui ne dépend d'aucun nom de domaine. null hors production réglée (sans APP_URL), si SITE_NAME manque ou
- * est illisible, ou si ce nom porte celui de l'application.
+ * l'application qui ne dépend d'aucun nom de domaine. null hors production réglée (APP_URL absente ou pas en https : en
+ * local, même avec SITE_NAME, un lien ne part jamais vers le site en ligne, où son jeton n'existe pas), si SITE_NAME manque
+ * ou est illisible, ou si ce nom porte celui de l'application.
  */
 export function adresseDuSiteChezLHebergeur(env: VariablesHotes = variablesDesHotes()): string | null {
   const site = env.SITE_NAME?.trim().toLowerCase();
-  if (!hoteDeLAppUrl(env) || !site || !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(site) || site.includes("--")) return null;
+  const enLigne = Boolean(hoteDeLAppUrl(env)) && /^https:\/\//i.test(env.APP_URL?.trim() ?? "");
+  if (!enLigne || !site || !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(site) || site.includes("--")) return null;
   const hote = `${site}.netlify.app`;
   return porteLeNom(hote) ? null : `https://${hote}`;
 }
