@@ -2,6 +2,7 @@ import { lireLesDevisParEtat } from "@/quotes/par-etat";
 import { NOM_APPLICATION } from "@/brand/nom";
 import { Building2, Plus } from "lucide-react";
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import {
   ajouterJours,
   donneesPhrase,
@@ -65,6 +66,9 @@ import { BoutonTour } from "../_tour/bouton-tour";
 import { TOUR_LIMITE_DEFAUT } from "@/chantiers/lecture-tour";
 import { pourLeJournal } from "@/lib/journal";
 import { texteDeLecture } from "@/lib/supabase/base-occupee";
+import { pushConfigured } from "@/push/send";
+import { COOKIE_ALERTES_ACCUEIL, lireMemoireAccueil } from "../_alertes/etat";
+import { AlertesAccueil } from "./_aujourdhui/alertes-accueil";
 
 // Le modèle « %s — nom de l'application » de la mise en page ne s'applique pas à la page de son propre segment : titre entier.
 export const metadata: Metadata = { title: { absolute: `Aujourd'hui — ${NOM_APPLICATION}` } };
@@ -270,6 +274,10 @@ export default async function AujourdhuiPage() {
     console.error("Aujourd'hui : nombres du matin", pourLeJournal(error));
   }
   const collecteArretee = !reglage.active || nombres?.collecte === "arretee";
+  // Alertes de cet appareil (téléphone) : un cookie de l'appareil, aucune lecture de la base. Rangée, la carte reste montée
+  // (sans rien montrer) : une relecture de la page après « Pas sur cet appareil » ne retire pas la ligne « Annuler ».
+  const alertesConfigurees = pushConfigured();
+  const memoireAlertes = alertesConfigurees ? lireMemoireAccueil((await cookies()).get(COOKIE_ALERTES_ACCUEIL)?.value) : null;
 
   // ——— Le rail entier (les appels d'offres qui ferment, Gardé à Signé), rangé comme avant ; null : une liste n'a pas pu être lue ———
   // L'erreur gardée à part : « La base est occupée » si la file commune a refusé la lecture.
@@ -500,6 +508,9 @@ export default async function AujourdhuiPage() {
             {carteARendre}
           </div>
         </div>
+
+        {/* Téléphone : l'accès direct aux alertes, tant qu'elles ne sont pas actives ici (sous la phrase, avant les cartes). */}
+        {alertesConfigurees && <AlertesAccueil publicKey={process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? ""} memoire={memoireAlertes} />}
 
         {/* Téléphone (une colonne) et ordinateur moyen (deux colonnes). */}
         <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-3.5 lg:grid-cols-2 lg:gap-5 xl:hidden">
