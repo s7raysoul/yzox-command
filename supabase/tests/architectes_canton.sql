@@ -2,7 +2,8 @@
 -- dans une transaction annulée ; deux comptes, des localités et des bureaux « [Essai] ». L'essai passe sur une base vide comme
 -- sur une base où les vrais bureaux sont chargés : chaque vérification ne regarde que les lignes d'essai ; les vrais bureaux
 -- sont relevés au début et comparés à la fin.
---   1. La forme : colonnes, contrôles, index, déclencheurs ; npa_localites (vide, RLS, lecture équipe, écriture clé de
+--   1. La forme : colonnes, contrôles, index, déclencheurs ; npa_localites (seulement le répertoire officiel, mis de côté
+--      pendant l'essai ; RLS, lecture équipe, écriture clé de
 --      service) ; fonctions (invoker, search_path vide, rien pour anon, recalcul pour la clé de service seule, hors de la file
 --      commune) ; les droits de l'équipe sur architects n'ont pas changé ; l'existant est « avis », sans canton.
 --   2. Le canton d'une adresse : numéro postal d'un seul canton, de deux cantons (la localité tranche, ou non), inconnu,
@@ -42,8 +43,13 @@ create temp table t_avant on commit drop as
          (select md5(coalesce(string_agg(a::text, '|' order by a.id), '')) from public.architects a) as empreinte,
          (select md5(coalesce(string_agg((to_jsonb(a) - 'canton' - 'canton_source' - 'updated_at')::text, '|' order by a.id), ''))
           from public.architects a) as empreinte_sans_canton,
-         (select count(*) from public.npa_localites) as n_localites;
+         (select count(*) from public.npa_localites) as n_localites,
+         (select count(*) from public.npa_localites where source not like 'swisstopo, Répertoire officiel des localités%') as n_localites_autres;
 grant select on t_avant to authenticated, service_role, anon;
+
+-- Le répertoire officiel (chargé par 20261205100000) est mis de côté le temps de l'essai, qui pose ses propres localités ;
+-- l'annulation finale le rend tel quel.
+delete from public.npa_localites;
 
 insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data) values
   ('e5c00000-0000-4000-8000-00000000a001', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated',
@@ -113,12 +119,12 @@ begin
               or has_table_privilege('authenticated', 'public.npa_localites', 'delete')), 'localités : l''équipe n''écrit pas';
   assert has_table_privilege('service_role', 'public.npa_localites', 'insert') and has_table_privilege('service_role', 'public.npa_localites', 'delete'), 'localités : le serveur écrit';
   assert not (has_table_privilege('anon', 'public.npa_localites', 'select') or has_table_privilege('anon', 'public.npa_localites', 'insert')), 'localités : rien pour anon';
-  assert (select n_localites from t_avant) = 0, 'localités : vide (aucune table écrite à la main)';
+  assert (select n_localites_autres from t_avant) = 0, 'localités : seulement le répertoire officiel (aucune ligne écrite à la main)';
 
   -- Les fonctions.
   for f in select p.oid::regprocedure::text as nom, p.proname, p.prosecdef, p.proconfig, p.provolatile
            from pg_proc p where p.pronamespace = 'public'::regnamespace
-             and p.proname in ('cantons_suisses', 'canton_de_adresse', 'architecte_ajouter', 'architectes_chercher',
+             and p.proname in ('cantons_suisses', 'canton_de_adresse', 'canton_de_adresse_detail', 'architecte_ajouter', 'architectes_chercher',
                                'architectes_canton_recalculer', 'architects_canton', 'architects_origine') loop
     assert f.proconfig @> array['search_path=""'], f.nom || ' : search_path vide';
     if f.proname = 'architectes_chercher' then
@@ -137,12 +143,12 @@ begin
         f.nom || ' : équipe et serveur';
     end if;
   end loop;
-  assert to_regprocedure('public.architecte_ajouter(text,text,text,text,text,text,text,text)') is not null
-     and to_regprocedure('public.architectes_chercher(text,text,text,text,integer,integer)') is not null, 'signatures';
+  assert to_regprocedure('public.architecte_ajouter(text,text,text,text,text,text,text,text,text,uuid)') is not null
+     and to_regprocedure('public.architectes_chercher(text,text,text,text,integer,integer,text,boolean)') is not null, 'signatures';
 
-  -- L'existant : tout vient des avis ; sans localités, aucun canton.
-  assert not exists (select 1 from public.architects where origine <> 'avis' or canton is not null or ajoute_le is not null),
-    'l''existant : « avis », sans canton';
+  -- L'existant : tout vient des avis ; aucun canton donné à la main.
+  assert not exists (select 1 from public.architects where origine <> 'avis' or canton_source = 'main' or ajoute_le is not null),
+    'l''existant : « avis », pas de canton « main »';
 end;
 $$;
 
@@ -157,7 +163,11 @@ insert into public.npa_localites (npa, localite, canton, source) values
   (1595, 'Faoug', 'VD', '[Essai]'),
   (1595, 'Clavaleyres', 'BE', '[Essai]'),
   (1595, 'Ambigu', 'VD', '[Essai]'),
-  (1595, 'Ambigu', 'BE', '[Essai]');
+  (1595, 'Ambigu', 'BE', '[Essai]'),
+  -- Deux localités qui, sans leur parenthèse, s'écrivent pareil : aucune ne l'emporte (20261206100000).
+  (1595, 'Pont (Haut)', 'VD', '[Essai]'),
+  (1595, 'Pont (Bas)', 'BE', '[Essai]'),
+  (1595, 'Seul (Lac)', 'BE', '[Essai]');
 
 do $$
 begin
@@ -171,7 +181,13 @@ begin
   assert public.canton_de_adresse('Bahnhofstrasse 1, 8001 Zürich') is null, 'numéro postal inconnu';
   assert public.canton_de_adresse('Fribourg') is null and public.canton_de_adresse(null) is null and public.canton_de_adresse('') is null,
     'sans numéro postal';
-  assert public.canton_de_adresse('Avenue 12, 1000 Lausanne 12') is null, 'chiffre après la localité : non lu (jamais deviné)';
+  -- Depuis 20261206100000 : « 1000 Lausanne 12 » se lit (case postale ; ici le numéro n'est que dans VD).
+  assert public.canton_de_adresse('Avenue 12, 1000 Lausanne 12') = 'VD', 'case postale : 1000 Lausanne 12';
+  assert public.canton_de_adresse('Route 1, 1595 Seul') = 'BE', 'sans la parenthèse : une seule localité possible';
+  assert public.canton_de_adresse('Route 1, 1595 Pont') is null
+     and public.canton_de_adresse_detail('Route 1, 1595 Pont') ->> 'raison' = 'localite_inconnue', 'sans la parenthèse : deux localités, aucun canton';
+  -- Ambigu : à cheval, sans part connue : aucun canton.
+  assert public.canton_de_adresse_detail('Dorf 5, 1595 Ambigu') @> '{"raison": "localite_partagee", "a_cheval": true, "canton": null}', 'à cheval sans part';
 end;
 $$;
 
@@ -237,13 +253,13 @@ begin
   assert (select count(*) from public.architects) = n + 2, 'deux bureaux créés, pas trois';
 
   -- Les refus : un message lisible, rien n'est écrit.
-  assert pg_temp.erreur($q$select public.architecte_ajouter('', 'essai x y z')$q$) = '22023 Le nom du bureau est obligatoire.', 'nom vide';
-  assert pg_temp.erreur($q$select public.architecte_ajouter(null, null)$q$) = '22023 Le nom du bureau est obligatoire.', 'nom nul';
-  assert pg_temp.erreur(format('select public.architecte_ajouter(%L, %L)', repeat('a', 201), 'essai long')) like '22023 Le nom du bureau est trop long%', 'nom trop long';
-  assert pg_temp.erreur(format('select public.architecte_ajouter(%L, %L)', '[Essai] Nom' || chr(7), 'essai nom')) like '22023 Le nom du bureau contient%', 'nom illisible';
-  assert pg_temp.erreur($q$select public.architecte_ajouter('[Essai] SA', 'sa')$q$) like '22023 Ce nom ne désigne pas un bureau%', 'clé trop courte';
-  assert pg_temp.erreur($q$select public.architecte_ajouter('[Essai] Bureau', 'Essai Bureau')$q$) like '22023 Ce nom ne désigne pas un bureau%', 'clé en majuscules';
-  assert pg_temp.erreur($q$select public.architecte_ajouter('[Essai] Bureau', 'essai  bureau')$q$) like '22023 Ce nom ne désigne pas un bureau%', 'clé à double espace';
+  assert pg_temp.erreur($q$select public.architecte_ajouter('', 'essai x y z')$q$) = '22023 Le nom est obligatoire.', 'nom vide';
+  assert pg_temp.erreur($q$select public.architecte_ajouter(null, null)$q$) = '22023 Le nom est obligatoire.', 'nom nul';
+  assert pg_temp.erreur(format('select public.architecte_ajouter(%L, %L)', repeat('a', 201), 'essai long')) like '22023 Le nom est trop long%', 'nom trop long';
+  assert pg_temp.erreur(format('select public.architecte_ajouter(%L, %L)', '[Essai] Nom' || chr(7), 'essai nom')) like '22023 Le nom contient%', 'nom illisible';
+  assert pg_temp.erreur($q$select public.architecte_ajouter('[Essai] SA', 'sa')$q$) like '22023 Ce nom ne désigne personne%', 'clé trop courte';
+  assert pg_temp.erreur($q$select public.architecte_ajouter('[Essai] Bureau', 'Essai Bureau')$q$) like '22023 Ce nom ne désigne personne%', 'clé en majuscules';
+  assert pg_temp.erreur($q$select public.architecte_ajouter('[Essai] Bureau', 'essai  bureau')$q$) like '22023 Ce nom ne désigne personne%', 'clé à double espace';
   assert pg_temp.erreur($q$select public.architecte_ajouter('[Essai] Bureau', 'essai bureau', 'XX')$q$) like '22023 Canton inconnu%', 'canton inconnu';
   assert pg_temp.erreur($q$select public.architecte_ajouter('[Essai] Bureau', 'essai bureau', 'Vaud')$q$) like '22023 Canton inconnu%', 'canton en toutes lettres';
   assert pg_temp.erreur($q$select public.architecte_ajouter('[Essai] Bureau', 'essai bureau', null, null, 'pas-un-email')$q$) = '22023 L''adresse e-mail n''est pas valide.', 'e-mail';
@@ -412,7 +428,7 @@ begin
 
   -- Les refus.
   assert pg_temp.erreur($q$select public.architectes_chercher('XX')$q$) like '22023 Canton inconnu%', 'canton inconnu';
-  assert pg_temp.erreur($q$select public.architectes_chercher(null, null, 'annuaire')$q$) like '22023 Origine inconnue%', 'origine inconnue';
+  assert pg_temp.erreur($q$select public.architectes_chercher(null, null, 'ailleurs')$q$) like '22023 Origine inconnue%', 'origine inconnue';
   assert pg_temp.erreur($q$select public.architectes_chercher(null, null, null, 'hasard')$q$) like '22023 Tri inconnu%', 'tri inconnu';
   assert pg_temp.erreur($q$select public.architectes_chercher(null, null, null, 'nom', 0)$q$) like '22023 Page demandée%', 'limite 0';
   assert pg_temp.erreur($q$select public.architectes_chercher(null, null, null, 'nom', 201)$q$) like '22023 Page demandée%', 'limite 201';
@@ -452,7 +468,7 @@ begin
   assert pg_temp.erreur($q$select public.architectes_canton_recalculer()$q$) like '42501 %', 'membre : recalcul refusé';
   assert pg_temp.erreur($q$insert into public.npa_localites (npa, localite, canton, source) values (1234, 'X', 'VD', '[Essai]')$q$) like '42501 %',
     'membre : localités non écrites';
-  assert (select count(*) from public.npa_localites) = 9, 'membre : lit les localités';
+  assert (select count(*) from public.npa_localites) = 12, 'membre : lit les localités';
 end;
 $$;
 reset role;
