@@ -272,7 +272,7 @@ Voir `.env.example`. En plus de Supabase (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBL
 | `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | aucune (alertes masquées) | Alertes Web Push : `npx web-push generate-vapid-keys`, une fois pour toutes (de nouvelles clés obligent chacun à réactiver les alertes) |
 | `VAPID_SUBJECT` | `APP_URL` en https, sinon une adresse neutre | Contact donné aux services d'envoi des alertes (`mailto:…` ou `https://…`) |
 | `APP_HOSTS` | aucune | Autres adresses de l'application, séparées par des virgules, en plus d'`APP_URL` et des adresses Netlify du site ; jamais le domaine des devis d'une entreprise |
-| `LIENS_CLIENTS_URL` | aucune | Adresse des liens de devis d'une entreprise sans domaine vérifié (https, une adresse de l'application) ; vide ou refusée : `APP_URL` |
+| `LIENS_CLIENTS_URL` | aucune | Adresse des liens de devis d'une entreprise sans domaine vérifié (https, une adresse de l'application, jamais à son nom) ; vide ou refusée : l'adresse du site chez l'hébergeur si `SITE_NAME` est connue, sinon `APP_URL` |
 | `TACHES_URL` | aucune | Adresse par laquelle les tâches de fond sont lancées (https, une adresse de l'application : celle du site chez l'hébergeur) ; vide ou refusée : `APP_URL` |
 | `SITE_NAME` | fournie par Netlify | Nom Netlify du site (`<nom>.netlify.app` et ses aperçus `*--<nom>.netlify.app`, reconnus comme adresses de l'application) ; à régler à la main seulement hors de Netlify |
 | `REPONSES_AUX_CLIENTS` | éteinte | Réponse par e-mail à la question d'un client sur son devis : seule la valeur exacte `1` l'allume (portée Functions sur Netlify) ; sinon la réponse est gardée et ne part pas |

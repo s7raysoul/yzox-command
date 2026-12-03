@@ -46,6 +46,7 @@ beforeEach(() => {
   process.env.APP_URL = APP;
   delete process.env.APP_HOSTS;
   delete process.env.LIENS_CLIENTS_URL;
+  delete process.env.SITE_NAME;
   base = ouvrirBaseSimulee({
     quotes: [devis("qa", A, JETON_A, "Entreprise A"), devis("qb", B, JETON_B, "Entreprise B")],
     companies: [
@@ -149,10 +150,32 @@ test("LIENS_CLIENTS_URL refusée (pas une adresse de l'application, pas en https
     console.error = avant;
   }
   assert.equal(erreurs.length, 6);
-  assert.ok(erreurs.every((e) => /LIENS_CLIENTS_URL n'est pas une adresse de l'application/.test(e)));
+  assert.ok(erreurs.every((e) => /LIENS_CLIENTS_URL n'est pas retenue/.test(e) && e.endsWith(APP)));
   // Vide : comme si elle n'était pas réglée, sans rien au journal.
   process.env.LIENS_CLIENTS_URL = "  ";
   assert.equal(await adresseDesLiensSansDomaine(), APP);
+});
+
+test("l'équipe ouvre l'application par une adresse à son nom : sans LIENS_CLIENTS_URL, le lien d'un client reste sur le site chez l'hébergeur", async () => {
+  process.env.APP_URL = "https://www.erigo.ch";
+  process.env.SITE_NAME = "mon-site";
+  try {
+    // Variable oubliée, puis écrite au nom de l'application : jamais « erigo » dans le lien du client.
+    assert.equal(await adresseDuDevis(B, JETON_B), `https://mon-site.netlify.app/devis/accepter/${JETON_B}`);
+    const avant = console.error;
+    console.error = () => {};
+    try {
+      process.env.LIENS_CLIENTS_URL = "https://www.erigo.ch";
+      assert.equal(await adresseDuDevis(B, JETON_B), `https://mon-site.netlify.app/devis/accepter/${JETON_B}`);
+    } finally {
+      console.error = avant;
+    }
+    // Le domaine vérifié d'une entreprise passe toujours d'abord ; les liens de l'équipe sont sur l'application.
+    assert.equal(await adresseDuDevis(A, JETON_A), `https://devis.entreprise-a.ch/devis/accepter/${JETON_A}`);
+    assert.equal(await adresseDeLApplication(), "https://www.erigo.ch");
+  } finally {
+    delete process.env.SITE_NAME;
+  }
 });
 
 test("sans APP_URL : tout hôte est l'application, comme avant", () => {

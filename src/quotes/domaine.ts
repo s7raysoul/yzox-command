@@ -82,18 +82,58 @@ export function adresseDesLiens(ligne: ColonnesDomaine | null | undefined, repli
   return domaine ? `https://${domaine}` : repli;
 }
 
+/** Le nom de l'application est-il lisible dans cet hôte ? Un tel hôte ne va jamais dans le lien d'un client. */
+function porteLeNom(hote: string) {
+  return hote.includes(NOM_APPLICATION.toLowerCase());
+}
+
+/** Adresse d'un seul déploiement chez l'hébergeur (« <quelque-chose>--<site>.netlify.app ») : figée, jamais dans un lien. */
+function dUnSeulDeploiement(hote: string) {
+  return hote.endsWith(".netlify.app") && hote.includes("--");
+}
+
 /**
  * Adresse des liens du client pour une entreprise sans domaine vérifié, telle que la règle LIENS_CLIENTS_URL :
  * « https://<hôte> », sans chemin. Elle sert à garder ces liens sur une adresse neutre quand l'équipe ouvre l'application
- * par une adresse à son nom. null si la variable est vide, n'est pas en https, ou ne désigne pas une adresse de
- * l'application : sur toute autre adresse, la page du devis ne s'ouvrirait pas et le lien serait mort chez le client.
- * L'appelant prend alors l'adresse de l'application, comme avant.
+ * par une adresse à son nom. null si la variable est vide, écrite avec un autre protocole que https (sans protocole, https
+ * est sous-entendu), ou si elle ne désigne pas une adresse de l'application : sur toute autre adresse, la page du devis ne
+ * s'ouvrirait pas et le lien serait mort chez le client. null aussi pour une adresse qui porte le nom de l'application
+ * (elle ne doit jamais se lire chez un client) et pour l'adresse d'un seul déploiement.
  */
 export function adresseNeutreDesLiens(valeur: string | null | undefined, env: VariablesHotes = variablesDesHotes()): string | null {
   const texte = valeur?.trim();
-  if (!texte || !/^https:\/\//i.test(texte)) return null;
+  if (!texte || (texte.includes("://") && !/^https:\/\//i.test(texte))) return null;
   const hote = hoteDUneAdresse(texte);
-  return hote && estHoteDeLApplication(hote, env) ? `https://${hote}` : null;
+  if (!hote || !estHoteDeLApplication(hote, env) || porteLeNom(hote) || dUnSeulDeploiement(hote)) return null;
+  return `https://${hote}`;
+}
+
+/**
+ * Adresse du site chez l'hébergeur (« https://<SITE_NAME>.netlify.app »), quand elle est connue : une adresse de
+ * l'application qui ne dépend d'aucun nom de domaine. null hors production réglée (sans APP_URL), si SITE_NAME manque ou
+ * est illisible, ou si ce nom porte celui de l'application.
+ */
+export function adresseDuSiteChezLHebergeur(env: VariablesHotes = variablesDesHotes()): string | null {
+  const site = env.SITE_NAME?.trim().toLowerCase();
+  if (!hoteDeLAppUrl(env) || !site || !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(site) || site.includes("--")) return null;
+  const hote = `${site}.netlify.app`;
+  return porteLeNom(hote) ? null : `https://${hote}`;
+}
+
+/**
+ * Adresse des liens d'une entreprise sans domaine vérifié, dans l'ordre : LIENS_CLIENTS_URL si elle est retenue ; sinon
+ * l'adresse du site chez l'hébergeur si elle est connue (une variable oubliée ou mal écrite ne met donc pas le nom de
+ * l'application dans le lien d'un client) ; sinon `repli`, l'adresse de l'application. `refusee` : la variable est réglée
+ * mais n'a pas été retenue (à dire au journal).
+ */
+export function adresseDesLiensSansDomaineDe(
+  reglee: string | null | undefined,
+  repli: string,
+  env: VariablesHotes = variablesDesHotes(),
+): { adresse: string; refusee: boolean } {
+  const neutre = adresseNeutreDesLiens(reglee, env);
+  if (neutre) return { adresse: neutre, refusee: false };
+  return { adresse: adresseDuSiteChezLHebergeur(env) ?? repli, refusee: Boolean(reglee?.trim()) };
 }
 
 export type EtatAdresse = "sans-domaine" | "en-attente" | "branche";

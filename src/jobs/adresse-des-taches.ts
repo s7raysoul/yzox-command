@@ -10,14 +10,15 @@ export type VariablesDesTaches = VariablesHotes & { TACHES_URL?: string };
  * Début de l'adresse de la fonction d'arrière-plan, sans barre finale ; undefined hors production (aucune adresse réglée).
  * TACHES_URL passe d'abord : c'est l'adresse du site chez l'hébergeur, qui ne dépend d'aucun nom de domaine, pour que la
  * collecte du matin parte même si le domaine de l'application ne répond plus. Elle n'est retenue que si elle est en https
- * et désigne une adresse de l'application : l'appel porte le secret des tâches, qui ne doit partir nulle part ailleurs.
- * Sinon APP_URL, comme avant.
+ * (sous-entendu sans protocole), désigne une adresse de l'application (l'appel porte le secret des tâches, qui ne doit
+ * partir nulle part ailleurs) et n'est pas l'adresse d'un seul déploiement. Sinon APP_URL, comme avant, et le journal le dit.
  */
 export function adresseDesTaches(env: VariablesDesTaches = { ...variablesDesHotes(), APP_URL: process.env.APP_URL, TACHES_URL: process.env.TACHES_URL }): string | undefined {
+  const repli = env.APP_URL?.trim().replace(/\/+$/, "") || undefined;
   const interne = env.TACHES_URL?.trim();
-  if (interne && /^https:\/\//i.test(interne)) {
-    const hote = hoteDUneAdresse(interne);
-    if (hote && estHoteDeLApplication(hote, env)) return `https://${hote}`;
-  }
-  return env.APP_URL?.trim().replace(/\/+$/, "") || undefined;
+  if (!interne) return repli;
+  const hote = interne.includes("://") && !/^https:\/\//i.test(interne) ? null : hoteDUneAdresse(interne);
+  if (hote && estHoteDeLApplication(hote, env) && !(hote.endsWith(".netlify.app") && hote.includes("--"))) return `https://${hote}`;
+  console.error("TACHES_URL n'est pas retenue (il faut une adresse de l'application, en https) : les tâches partent par APP_URL");
+  return repli;
 }

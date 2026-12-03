@@ -5,7 +5,7 @@ import { isEmail } from "@/lib/validation";
 import { mailSettingsSummary, sendCompanyEmail } from "@/mail/send";
 import { alertTeam } from "@/push/send";
 import { ACCEPT_LINK_INVALID, quoteByToken, replacedQuoteByToken, usableQuote, type TokenQuote } from "./accept";
-import { adresseDeLApplication, devisPermisIci } from "./adresse-des-devis";
+import { adresseDesLiensSansDomaine, devisPermisIci } from "./adresse-des-devis";
 import { MESSAGE_MAX, PHONE_MAX } from "./client-space-rules";
 import { lienDuDevis } from "./lien-du-devis";
 import { pourLeJournal } from "@/lib/journal";
@@ -124,8 +124,10 @@ async function notifyCompany(quote: TokenQuote, kind: ClientMessageKind, body: s
       kind === "question"
         ? `${client} pose une question sur le devis n° ${quote.number} (${quote.title}), le ${formatDateTime(at)} :`
         : `${client} demande une nouvelle version du devis n° ${quote.number} (${quote.title}), le ${formatDateTime(at)} : le lien reçu n'est plus valable.`;
-    // Lien pour l'équipe : toujours l'adresse de l'application, même quand le client écrit depuis l'adresse de son entreprise.
-    const link = `${await adresseDeLApplication()}${lienDuDevis(quote.id)}`;
+    // Lien pour l'équipe : toujours une adresse de l'application, même quand le client écrit depuis l'adresse de son entreprise.
+    // « Répondre » écrit au client, et sa messagerie recopie cet e-mail sous la réponse : le lien part donc sur l'adresse
+    // neutre des liens (celle du site chez l'hébergeur), jamais sur une adresse au nom de l'application.
+    const link = `${await adresseDesLiensSansDomaine()}${lienDuDevis(quote.id)}`;
     await sendCompanyEmail(quote.company_id, {
       to: mail.smtp_user,
       replyTo,

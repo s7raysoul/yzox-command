@@ -4,7 +4,7 @@
 import { espaceDesEntetes, type EspaceDeLHote } from "@/lib/hotes";
 import { siteUrl } from "@/lib/site-url";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { adresseDesLiens, adresseNeutreDesLiens, nettoyerDomaine } from "./domaine";
+import { adresseDesLiens, adresseDesLiensSansDomaineDe, nettoyerDomaine } from "./domaine";
 import { pourLeJournal } from "@/lib/journal";
 
 // Adresse des devis d'une entreprise, côté serveur : début des liens envoyés au client, et contrôle de l'hôte sur la page du
@@ -18,17 +18,15 @@ export async function adresseDeLApplication() {
 }
 
 /**
- * Adresse des liens du client quand son entreprise n'a pas de domaine vérifié : LIENS_CLIENTS_URL si elle est réglée et
- * désigne une adresse de l'application (src/quotes/domaine.ts, adresseNeutreDesLiens), sinon l'adresse de l'application.
- * Une valeur réglée mais refusée se dit au journal : les liens partent alors avec l'adresse de l'application.
+ * Adresse des liens quand l'entreprise n'a pas de domaine vérifié (src/quotes/domaine.ts, adresseDesLiensSansDomaineDe) :
+ * LIENS_CLIENTS_URL si elle est retenue, sinon l'adresse du site chez l'hébergeur si elle est connue, sinon l'adresse de
+ * l'application. Une valeur réglée mais refusée se dit au journal. Sert aux liens du client, et au lien pour l'équipe d'un
+ * e-mail dont la réponse part chez le client (src/quotes/client-messages.ts).
  */
 export async function adresseDesLiensSansDomaine() {
-  const reglee = process.env.LIENS_CLIENTS_URL?.trim();
-  if (!reglee) return adresseDeLApplication();
-  const neutre = adresseNeutreDesLiens(reglee);
-  if (neutre) return neutre;
-  console.error("LIENS_CLIENTS_URL n'est pas une adresse de l'application en https : les liens des clients partent avec l'adresse de l'application");
-  return adresseDeLApplication();
+  const { adresse, refusee } = adresseDesLiensSansDomaineDe(process.env.LIENS_CLIENTS_URL, await adresseDeLApplication());
+  if (refusee) console.error(`LIENS_CLIENTS_URL n'est pas retenue (il faut une adresse de l'application, en https, sans son nom) : les liens des clients partent avec ${adresse}`);
+  return adresse;
 }
 
 /**
