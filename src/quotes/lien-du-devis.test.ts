@@ -25,10 +25,10 @@ test("alertes, récapitulatif, agenda, recherche rapide, Suivi, À valider, page
     assert.equal(/href: `\/entreprises\/\$\{[^}]+\}\/devis\/|url: `\/entreprises\/\$\{[^}]+\}\/devis\/|= `\/entreprises\/\$\{[^}]+\}\/devis\/\$\{/.test(texte), false, f);
     assert.match(texte, /lienDuDevis\(/, f);
   }
-  // Les liens pour l'équipe dans ses e-mails : l'adresse de l'application, jamais celle d'une entreprise.
-  for (const f of ["src/quotes/client-messages.ts", "src/quotes/accept.ts"]) {
-    assert.match(readFileSync(join(process.cwd(), f), "utf8"), /\$\{await adresseDeLApplication\(\)\}\$\{lienDuDevis\(quote\.id\)\}/, f);
-  }
+  // Les liens pour l'équipe dans ses e-mails : une adresse de l'application, jamais celle d'une entreprise.
+  assert.match(readFileSync(join(process.cwd(), "src/quotes/accept.ts"), "utf8"), /\$\{await adresseDeLApplication\(\)\}\$\{lienDuDevis\(quote\.id\)\}/);
+  // La question d'un client : « Répondre » lui écrit et recopie l'e-mail, donc l'adresse neutre des liens, sans le nom de l'application.
+  assert.match(readFileSync(join(process.cwd(), "src/quotes/client-messages.ts"), "utf8"), /\$\{await adresseDesLiensSansDomaine\(\)\}\$\{lienDuDevis\(quote\.id\)\}/);
 });
 
 test("accueil, chantiers, plan du jour : plus aucune adresse de devis fabriquée à la main, plus de repli vers l'ancien suivi", () => {

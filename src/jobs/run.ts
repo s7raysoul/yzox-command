@@ -3,6 +3,7 @@ import { analyzePending } from "@/analysis/analyze";
 import { runArchitectsJob } from "@/architects/job";
 import { ACTIVE_SOURCES } from "@/collectors";
 import { runCollectors } from "@/collectors/run";
+import { adresseDesTaches } from "@/jobs/adresse-des-taches";
 import { decisionDuMatin, lireCollecteDuMatin, obeitALInterrupteur, type DecisionDuMatin } from "@/jobs/collecte-du-matin";
 import { controlerLesNotesDuLot } from "@/jobs/notes-du-matin";
 import { LIMITE_HEBERGEUR_MS, collecteIncomplete, heuresDeLaCollecte } from "@/jobs/budget-collecte";
@@ -123,8 +124,9 @@ export const DECLENCHEMENT_IMPOSSIBLE = "Déclenchement impossible";
  * (src/jobs/lot-du-matin.ts).
  */
 export async function declencherLaTache(jobId: string, supabase: ReturnType<typeof createAdminClient> = createAdminClient()) {
-  // En production (APP_URL et JOB_SECRET définis sur Netlify) ; en local ces variables sont absentes.
-  const siteUrl = process.env.APP_URL;
+  // En production (APP_URL et JOB_SECRET définis sur Netlify) ; en local ces variables sont absentes. L'adresse : TACHES_URL
+  // si elle est réglée, sinon APP_URL (src/jobs/adresse-des-taches.ts).
+  const siteUrl = adresseDesTaches();
   if (siteUrl && process.env.JOB_SECRET) {
     // Une fonction d'arrière-plan répond toujours 202 ; toute autre réponse (redirection, erreur) signale un problème.
     const res = await fetch(`${siteUrl}/.netlify/functions/jobs-background`, {

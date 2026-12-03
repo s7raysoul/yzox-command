@@ -4,7 +4,7 @@
 import { espaceDesEntetes, type EspaceDeLHote } from "@/lib/hotes";
 import { siteUrl } from "@/lib/site-url";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { adresseDesLiens, nettoyerDomaine } from "./domaine";
+import { adresseDesLiens, adresseDesLiensSansDomaineDe, nettoyerDomaine } from "./domaine";
 import { pourLeJournal } from "@/lib/journal";
 
 // Adresse des devis d'une entreprise, côté serveur : début des liens envoyés au client, et contrôle de l'hôte sur la page du
@@ -18,20 +18,33 @@ export async function adresseDeLApplication() {
 }
 
 /**
- * Début des liens d'un devis de cette entreprise pour le client : https://<son domaine> s'il est vérifié, sinon l'adresse de
- * l'application. Les liens pour l'équipe (e-mails internes, alertes, résumé) restent sur l'adresse de l'application.
+ * Adresse des liens quand l'entreprise n'a pas de domaine vérifié (src/quotes/domaine.ts, adresseDesLiensSansDomaineDe) :
+ * LIENS_CLIENTS_URL si elle est retenue, sinon l'adresse du site chez l'hébergeur si elle est connue, sinon l'adresse de
+ * l'application. Une valeur réglée mais refusée se dit au journal. Sert aux liens du client, et au lien pour l'équipe d'un
+ * e-mail dont la réponse part chez le client (src/quotes/client-messages.ts).
+ */
+export async function adresseDesLiensSansDomaine() {
+  const { adresse, refusee } = adresseDesLiensSansDomaineDe(process.env.LIENS_CLIENTS_URL, await adresseDeLApplication());
+  if (refusee) console.error(`LIENS_CLIENTS_URL n'est pas retenue (il faut une adresse de l'application, en https, sans son nom) : les liens des clients partent avec ${adresse}`);
+  return adresse;
+}
+
+/**
+ * Début des liens d'un devis de cette entreprise pour le client : https://<son domaine> s'il est vérifié, sinon l'adresse
+ * des liens sans domaine (LIENS_CLIENTS_URL, à défaut l'adresse du site chez l'hébergeur, à défaut l'adresse de
+ * l'application). Les liens pour l'équipe (e-mails internes, alertes, résumé) restent sur l'adresse de l'application.
  */
 export async function debutDesLiensClient(companyId: string) {
-  const repli = await adresseDeLApplication();
+  const repli = await adresseDesLiensSansDomaine();
   try {
     const { data, error } = await createAdminClient().from("companies").select("quote_domain, quote_domain_verified_at").eq("id", companyId).maybeSingle();
     if (error) {
-      console.error(`Entreprise ${companyId} : adresse des devis non lue, lien sur l'adresse de l'application`, error.message);
+      console.error(`Entreprise ${companyId} : adresse des devis non lue, lien sur l'adresse des liens sans domaine`, error.message);
       return repli;
     }
     return adresseDesLiens(data, repli);
   } catch (e) {
-    console.error(`Entreprise ${companyId} : adresse des devis non lue, lien sur l'adresse de l'application`, pourLeJournal(e));
+    console.error(`Entreprise ${companyId} : adresse des devis non lue, lien sur l'adresse des liens sans domaine`, pourLeJournal(e));
     return repli;
   }
 }

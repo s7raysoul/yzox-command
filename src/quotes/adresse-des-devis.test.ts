@@ -3,7 +3,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import { ouvrirBaseSimulee, URL_SIMULEE, type BaseSimulee } from "@/test/base-simulee";
 import { espaceDeLHote, type EspaceDeLHote } from "@/lib/hotes";
 import { ACCEPT_LINK_INVALID, acceptQuote, acceptView, adresseDuDevis, hashAcceptToken, sentPdf } from "./accept";
-import { debutDesLiensClient, devisPermisIci, entrepriseDuDomaine } from "./adresse-des-devis";
+import { adresseDeLApplication, adresseDesLiensSansDomaine, debutDesLiensClient, devisPermisIci, entrepriseDuDomaine } from "./adresse-des-devis";
 
 // Page du client et liens du devis selon l'hôte, avec une base simulée en mémoire (src/test/base-simulee.ts) : rien ne sort
 // de la machine, rien n'est écrit nulle part.
@@ -45,6 +45,8 @@ beforeEach(() => {
   process.env.SUPABASE_SECRET_KEY = "cle-simulee";
   process.env.APP_URL = APP;
   delete process.env.APP_HOSTS;
+  delete process.env.LIENS_CLIENTS_URL;
+  delete process.env.SITE_NAME;
   base = ouvrirBaseSimulee({
     quotes: [devis("qa", A, JETON_A, "Entreprise A"), devis("qb", B, JETON_B, "Entreprise B")],
     companies: [
@@ -114,6 +116,66 @@ test("adresse du lien : domaine vérifié, sinon l'adresse de l'application (dom
   assert.equal(await debutDesLiensClient("inconnue"), APP);
   base.absentes = ["quote_domain"];
   assert.equal(await adresseDuDevis(A, JETON_A), `${APP}/devis/accepter/${JETON_A}`);
+});
+
+test("LIENS_CLIENTS_URL : les liens d'une entreprise sans domaine partent avec l'adresse neutre, ceux de l'équipe restent sur l'application", async () => {
+  const NEUTRE = "https://mon-site.netlify.app";
+  process.env.APP_HOSTS = "mon-site.netlify.app";
+  process.env.LIENS_CLIENTS_URL = `${NEUTRE}/`;
+  // Domaine vérifié : il passe toujours d'abord.
+  assert.equal(await adresseDuDevis(A, JETON_A), `https://devis.entreprise-a.ch/devis/accepter/${JETON_A}`);
+  // Domaine en attente, aucun domaine, entreprise inconnue, colonnes absentes : l'adresse neutre.
+  assert.equal(await adresseDuDevis(B, JETON_B), `${NEUTRE}/devis/accepter/${JETON_B}`);
+  assert.equal(await debutDesLiensClient("inconnue"), NEUTRE);
+  base.absentes = ["quote_domain"];
+  assert.equal(await adresseDuDevis(A, JETON_A), `${NEUTRE}/devis/accepter/${JETON_A}`);
+  base.absentes = [];
+  // Le lien s'ouvre bien sur cette adresse : c'est une adresse de l'application.
+  assert.equal((await acceptView(JETON_B, espaceDeLHote("mon-site.netlify.app", { APP_URL: APP, APP_HOSTS: "mon-site.netlify.app" }))).state, "open");
+  // Les liens pour l'équipe ne changent pas.
+  assert.equal(await adresseDeLApplication(), APP);
+});
+
+test("LIENS_CLIENTS_URL refusée (pas une adresse de l'application, pas en https) : les liens partent avec l'adresse de l'application, et le journal le dit", async () => {
+  const erreurs: string[] = [];
+  const avant = console.error;
+  console.error = (...args: unknown[]) => void erreurs.push(args.join(" "));
+  try {
+    for (const refusee of ["https://mon-site.netlify.app", "http://app.exemple.ch", "devis.entreprise-a.ch"]) {
+      process.env.LIENS_CLIENTS_URL = refusee;
+      assert.equal(await adresseDesLiensSansDomaine(), APP, refusee);
+      assert.equal(await adresseDuDevis(B, JETON_B), `${APP}/devis/accepter/${JETON_B}`, refusee);
+    }
+  } finally {
+    console.error = avant;
+  }
+  assert.equal(erreurs.length, 6);
+  assert.ok(erreurs.every((e) => /LIENS_CLIENTS_URL n'est pas retenue/.test(e) && e.endsWith(APP)));
+  // Vide : comme si elle n'était pas réglée, sans rien au journal.
+  process.env.LIENS_CLIENTS_URL = "  ";
+  assert.equal(await adresseDesLiensSansDomaine(), APP);
+});
+
+test("l'équipe ouvre l'application par une adresse à son nom : sans LIENS_CLIENTS_URL, le lien d'un client reste sur le site chez l'hébergeur", async () => {
+  process.env.APP_URL = "https://www.erigo.ch";
+  process.env.SITE_NAME = "mon-site";
+  try {
+    // Variable oubliée, puis écrite au nom de l'application : jamais « erigo » dans le lien du client.
+    assert.equal(await adresseDuDevis(B, JETON_B), `https://mon-site.netlify.app/devis/accepter/${JETON_B}`);
+    const avant = console.error;
+    console.error = () => {};
+    try {
+      process.env.LIENS_CLIENTS_URL = "https://www.erigo.ch";
+      assert.equal(await adresseDuDevis(B, JETON_B), `https://mon-site.netlify.app/devis/accepter/${JETON_B}`);
+    } finally {
+      console.error = avant;
+    }
+    // Le domaine vérifié d'une entreprise passe toujours d'abord ; les liens de l'équipe sont sur l'application.
+    assert.equal(await adresseDuDevis(A, JETON_A), `https://devis.entreprise-a.ch/devis/accepter/${JETON_A}`);
+    assert.equal(await adresseDeLApplication(), "https://www.erigo.ch");
+  } finally {
+    delete process.env.SITE_NAME;
+  }
 });
 
 test("sans APP_URL : tout hôte est l'application, comme avant", () => {
