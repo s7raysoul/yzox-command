@@ -61,8 +61,11 @@ const cdata = (s: string) => {
 /**
  * Lit une réponse GetFeatureInfo au format `application/vnd.esri.wms_raw_xml` : un objet par <FeatureInfo>, ses champs sous
  * les noms du service REST, et son point (LV95). « Null » et le vide valent null.
+ * Chaque objet doit porter tous les champs lus (même vides) et, sauf `point: false`, son point : le WMS nomme les champs par
+ * leurs titres d'affichage, plus fragiles que les noms du service REST. Un titre renommé ou un point écrit autrement ne doit
+ * jamais effacer en silence les dates ou la position des projets déjà en base : la réponse est refusée, rien n'est enregistré.
  */
-export function lireReponseWms(xml: string): VdFeature<VdAttributes>[] {
+export function lireReponseWms(xml: string, { point: exigerLePoint = true }: { point?: boolean } = {}): VdFeature<VdAttributes>[] {
   if (/<ServiceException/i.test(xml)) {
     const message = xml.match(/<ServiceException(?!Report)[^>]*>([\s\S]*?)<\/ServiceException>/i)?.[1];
     throw new Error(`Service de carte vaudois : ${message ? cdata(message).replace(/\s+/g, " ") : "erreur sans message"}`);
@@ -80,7 +83,10 @@ export function lireReponseWms(xml: string): VdFeature<VdAttributes>[] {
     }
     const camac = valeurs.NO_CAMAC;
     if (!camac || !/^\d+$/.test(camac)) throw new ReponseWmsChangee("un objet sans n° CAMAC lisible");
+    const manquant = Object.entries(CHAMPS_DU_WMS).find(([, nom]) => !(nom in valeurs))?.[0];
+    if (manquant) throw new ReponseWmsChangee(`l'objet ${camac} n'a plus le champ « ${manquant} »`);
     const point = bloc.match(/<esri_wms:Point>\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*<\/esri_wms:Point>/);
+    if (!point && exigerLePoint) throw new ReponseWmsChangee(`l'objet ${camac} n'a pas de point lisible`);
     objets.push({
       attributes: {
         NO_CAMAC: Number(camac),
@@ -128,8 +134,8 @@ export function adresseWms(where: string, max: number) {
  * Les objets de la couche qui répondent à `where`, lus par le WMS en une requête. `max` : le plafond demandé au service ; une
  * réponse qui l'atteint est peut-être coupée : erreur claire plutôt qu'une liste incomplète présentée comme entière.
  */
-export async function interrogerLeWms(where: string, max: number, lire: (url: string) => Promise<string> = fetchText) {
-  const objets = lireReponseWms(await lire(adresseWms(where, max)));
+export async function interrogerLeWms(where: string, max: number, lire: (url: string) => Promise<string> = fetchText, lecture: { point?: boolean } = {}) {
+  const objets = lireReponseWms(await lire(adresseWms(where, max)), lecture);
   if (objets.length >= max) {
     throw new Error(`Service de carte vaudois : ${objets.length} objets, le plafond de ${max} est atteint ; la liste est peut-être incomplète (plafond à revoir dans src/collectors/vd-wms.ts).`);
   }
@@ -152,6 +158,8 @@ export type LectureVd<A> = {
 type Secours = {
   /** Plafond d'objets pour le WMS. */
   max: number;
+  /** false : le point n'est pas exigé dans la réponse du WMS (suivi des décisions, qui ne le lit pas). Par défaut, il l'est. */
+  point?: boolean;
   /** Paramètres de plus pour l'adresse habituelle (returnGeometry…). */
   rest?: Record<string, string>;
   /** false : l'adresse habituelle vient d'échouer pour la même tâche, on va droit au secours (une requête de moins). */
@@ -169,7 +177,7 @@ type Secours = {
 export async function lireLaCoucheVd<K extends keyof VdAttributes>(
   where: string,
   champs: readonly K[],
-  { max, rest = {}, essayerRest = true, lireRest = queryArcgis, lireWms = fetchText, pause = () => sleep(PAUSE_AVANT_SECOURS_MS) }: Secours,
+  { max, point = true, rest = {}, essayerRest = true, lireRest = queryArcgis, lireWms = fetchText, pause = () => sleep(PAUSE_AVANT_SECOURS_MS) }: Secours,
 ): Promise<LectureVd<Pick<VdAttributes, K>>> {
   try {
     if (!essayerRest) throw new Error(ADRESSE_DEJA_EN_PANNE);
@@ -181,7 +189,7 @@ export async function lireLaCoucheVd<K extends keyof VdAttributes>(
     if (essayerRest) await pause();
     let objets: VdFeature<VdAttributes>[];
     try {
-      objets = await interrogerLeWms(where, max, lireWms);
+      objets = await interrogerLeWms(where, max, lireWms, { point });
     } catch (f) {
       if (f instanceof TempsEcoule) throw f;
       throw new Error(`Adresse habituelle de l'État : ${panne} ; service de carte : ${f instanceof Error ? f.message : String(f)}`);

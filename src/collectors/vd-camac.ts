@@ -58,7 +58,15 @@ export async function collecteVaudoise(log: (m: string) => void, secours?: (phra
   // Le filtre du service de carte (LAYERDEFS) est propre à ArcGIS : s'il était un jour ignoré, des dossiers d'autres statuts
   // arriveraient. Ils ne sont jamais enregistrés comme des enquêtes en cours : erreur claire, rien d'enregistré.
   const autres = lue.features.filter((f) => f.attributes.ETAT !== EN_COURS).length;
-  if (autres > 0) throw new Error(`Couche vaudoise : ${autres} dossiers qui ne sont pas en enquête publique ; le filtre n'a pas été appliqué, rien n'est enregistré.`);
+  if (autres > 0) {
+    throw new Error(`Couche vaudoise : ${autres === 1 ? "1 dossier qui n'est pas" : `${autres} dossiers qui ne sont pas`} en enquête publique ; le filtre n'a pas été appliqué, rien n'est enregistré.`);
+  }
+  // Vaud compte toujours des centaines d'enquêtes en cours. Une réponse vide du service de carte (filtre devenu invalide,
+  // couche qui ne s'affiche plus à cette échelle) ne doit pas passer pour une collecte réussie « sans nouveauté » : la panne
+  // resterait invisible. Par l'adresse habituelle, un filtre invalide donne déjà une erreur.
+  if (lue.chemin === "wms" && lue.features.length === 0) {
+    throw new Error("Service de carte vaudois : aucune enquête en cours dans la réponse, ce qui n'arrive jamais ; réponse suspecte, rien n'est enregistré.");
+  }
   if (lue.chemin === "wms") {
     log(`adresse habituelle en panne (${lue.panne}) : lu par le service de carte`);
     secours?.(PHRASE_DU_SECOURS_VD);

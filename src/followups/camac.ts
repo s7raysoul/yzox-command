@@ -122,6 +122,8 @@ export async function refreshVaudDecisions(admin: Admin, deadline: number, lireC
       const lue = await lireCouche(`NO_CAMAC IN (${chunk.map((p) => p.source_ref).join(",")})`, ["NO_CAMAC", "DECISION_COMMUNALE", "DATE_DECISION", "ETAT"], {
         // Un objet par n° CAMAC : le double de la tranche laisse de la marge sans jamais couper la réponse.
         max: 2 * CHUNK + 1,
+        // Le suivi ne lit pas la position : un ancien dossier sans point ne bloque pas sa tranche.
+        point: false,
         rest: { returnGeometry: "false" },
         essayerRest: !restEnPanne,
       });

@@ -97,11 +97,25 @@ test("WMS : chaque objet sous les noms du service REST, « Null » vaut null, le
   ]);
 });
 
-test("WMS : réponse vide, objet sans point, erreur du service, réponse changée de forme", () => {
+/** Un objet complet (tous les champs lus), aux valeurs vides sauf celles données. */
+const complet = (valeurs: Record<string, string>, point: string | null) =>
+  objet(
+    {
+      "N° CAMAC": "1",
+      "N° FAO": "Null",
+      "Date enquête": "Null",
+      Nature: "Null",
+      Description: "Null",
+      "Décision communale": "Null",
+      "Date décision": "Null",
+      "Statut demande": "Null",
+      ...valeurs,
+    },
+    point,
+  );
+
+test("WMS : réponse vide, erreur du service, réponse changée de forme", () => {
   assert.deepEqual(lireReponseWms(reponse()), []);
-  const sansPoint = lireReponseWms(reponse(objet({ "N° CAMAC": "1", Nature: "Adjonction" }, null)));
-  assert.equal(sansPoint[0].geometry, undefined);
-  assert.equal(sansPoint[0].attributes.DESCRIPTION, null);
   assert.throws(
     () => lireReponseWms(`<?xml version="1.0"?><ServiceExceptionReport><ServiceException code="LayerNotDefined">Couche inconnue</ServiceException></ServiceExceptionReport>`),
     /Service de carte vaudois : Couche inconnue/,
@@ -236,13 +250,47 @@ test("collecteur vaudois : par le secours, la phrase est donnée ; un dossier d'
   assert.deepEqual(projets.map((p) => p.source_ref), ["254477", "253449"]);
   assert.deepEqual(phrases, [PHRASE_DU_SECOURS_VD]);
 
-  const REALISE = objet({ "N° CAMAC": "195022", "Statut demande": "Réalisé" }, "2537900,1151940");
+  const REALISE = complet({ "N° CAMAC": "195022", "Statut demande": "Réalisé" }, "2537900,1151940");
   await assert.rejects(
     collecteVaudoise(() => {}, undefined, { lireRest: panne, lireWms: async () => reponse(EN_COURS, REALISE), pause: rien }),
-    /1 dossiers qui ne sont pas en enquête publique ; le filtre n'a pas été appliqué, rien n'est enregistré/,
+    /1 dossier qui n'est pas en enquête publique ; le filtre n'a pas été appliqué, rien n'est enregistré/,
   );
 
   const sansSecours: string[] = [];
   await collecteVaudoise(() => {}, (p) => sansSecours.push(p), { lireRest: (async () => []) as never, pause: rien });
   assert.deepEqual(sansSecours, [], "adresse habituelle : aucune phrase");
+});
+
+
+test("WMS : un champ renommé ou un point illisible refuse la réponse (rien n'efface les dates ni la position en base)", () => {
+  // Tous les champs lus sont exigés, même vides : « Null » vaut null, un champ absent est une réponse changée.
+  const vide = lireReponseWms(reponse(complet({ Nature: "Adjonction" }, "2537900,1151940")));
+  assert.equal(vide[0].attributes.NATURE, "Adjonction");
+  assert.equal(vide[0].attributes.DATE_ENQUETE, null);
+  assert.deepEqual(vide[0].geometry, { x: 2537900, y: 1151940 });
+  // L'État renomme « Date enquête » : sans cette garde, les dates de tous les projets vaudois passeraient à vide.
+  const renomme = objet(
+    { "N° CAMAC": "254477", "N° FAO": "x", "Date d'enquête": "Du 04.11.2026 au 03.12.2026", Nature: "x", Description: "x", "Décision communale": "Null", "Date décision": "Null", "Statut demande": "Enquête publique en cours" },
+    "2570337,1134147",
+  );
+  assert.throws(() => lireReponseWms(reponse(EN_COURS, renomme)), /l'objet 254477 n'a plus le champ « Date enquête »/);
+  assert.throws(() => lireReponseWms(reponse(objet({ "N° CAMAC": "1", Nature: "Adjonction" }, "1,2"))), ReponseWmsChangee);
+  // Le point : exigé pour la collecte (la commune et les notes en dépendent), pas pour le suivi des décisions.
+  assert.throws(() => lireReponseWms(reponse(complet({}, null))), /l'objet 1 n'a pas de point lisible/);
+  assert.throws(() => lireReponseWms(reponse(complet({}, "2 537 900 ; 1 151 940"))), /n'a pas de point lisible/);
+  const sansPoint = lireReponseWms(reponse(complet({}, null)), { point: false });
+  assert.equal(sansPoint[0].geometry, undefined);
+  assert.equal(sansPoint[0].attributes.NO_CAMAC, 1);
+});
+
+test("collecteur vaudois : une réponse vide du service de carte est une erreur, jamais une collecte réussie sans nouveauté", async () => {
+  const panne = (async () => {
+    throw new Error("HTTP 404 sur www.ogc.vd.ch");
+  }) as never;
+  const phrases: string[] = [];
+  await assert.rejects(
+    collecteVaudoise(() => {}, (p) => phrases.push(p), { lireRest: panne, lireWms: async () => reponse(), pause: rien }),
+    /aucune enquête en cours dans la réponse.*rien n'est enregistré/,
+  );
+  assert.deepEqual(phrases, [], "pas de phrase de secours pour une lecture refusée");
 });
