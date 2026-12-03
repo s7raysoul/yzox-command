@@ -201,7 +201,9 @@ Ce qui change pour l'équipe dès le déploiement :
 
 **Défaire** : Netlify, **Deploys**, le dernier déploiement de la v3.5 (07.11.2026), **Publish deploy**. Rien à défaire dans la base. Le numéro de build de `/login` redevient celui noté à l'étape 1. Attention : après ce retour en arrière, `main` contient toujours le correctif, et la prochaine publication de `main` le remettrait en ligne ; si le correctif lui-même est en cause, il faut d'abord le corriger ou l'annuler dans `main` (et vérifier dans Netlify que la publication automatique n'est pas restée bloquée sur l'ancien déploiement).
 
-### Mise à jour v4.8 « Vaud se collecte de nouveau, par le service de carte de l'État » (prête, attend l'accord du patron)
+### Mise à jour v4.8 « Vaud se collecte de nouveau, par le service de carte de l'État » (en ligne depuis le 3.12.2026)
+
+**Fait le 3.12.2026 avec la v4.7** (accord du patron : « mets en ligne les deux »). Avant : aucune tâche en cours ni en file, 498 tâches, 730 projets `vd_camac`, 1 appareil abonné. Fusion des deux branches dans `main` (`a240ccfb` puis `c9d58e68`) ; sur `main` : 2632 tests, 2627 réussis, 0 échec, 5 sautés (voulus), construction réussie, les cinq fonctions de fond se chargent. `git push origin main`, déploiement `6b11e3cf9c7ca4188500eba5` prêt à 21:51 UTC. Après : `https://www.erigo.ch/login` 200, `https://erigo.ch/login` 301 vers `www`, `https://yzoxcommand.netlify.app/login` 200 sans `Location` ; `/`, `/chantiers`, `/parametres` renvoient à la connexion sans session sur les deux adresses ; `POST /api/alertes-accueil` sans session : renvoi à la connexion, aucun cookie posé ; page du client « Votre devis », sans le mot « erigo » ; journal des fonctions sans erreur. **Pas encore prouvé** : la première vraie collecte vaudoise par le secours (celle du 4.12 au matin ; contrôle programmé à 07:15 UTC), et l'écran sur le téléphone du patron.
 
 Depuis le 1.12.2026, la collecte vaudoise échoue à chaque passage (« HTTP 404 sur www.ogc.vd.ch ») : l'adresse REST de l'État de Vaud est en panne. Le patron a écrit à l'État le 3.12.2026 ; réponse le soir même : « nous avons des problème avec le serveur et pouvez donc utiliser sans autres le wms » (`docs/autorisations/2026-12-03-etat-de-vaud-wms.md`). Branche `vaud-wms` (copie `/Users/fabricesousa/.t3/worktrees/Erigo/t3-cf5c7e95-940b13e49e64c94c`, dernier commit `e07ab5c2`). **Code seulement : aucune migration, aucune variable.**
 
@@ -219,7 +221,9 @@ Depuis le 1.12.2026, la collecte vaudoise échoue à chaque passage (« HTTP 404
 
 **Pour défaire** : `git revert` de la fusion, `git push`. Vaud retombe alors en « Échec de la collecte » tant que l'adresse habituelle est en panne ; rien n'est à défaire en base.
 
-### Mise à jour v4.7 « un accès direct aux alertes sur l'accueil du téléphone » (prête, attend l'accord du patron)
+### Mise à jour v4.7 « un accès direct aux alertes sur l'accueil du téléphone » (en ligne depuis le 3.12.2026)
+
+**Fait le 3.12.2026 avec la v4.8** : voir le relevé de la v4.8 ci-dessus.
 
 Demande du patron (3.12.2026) : il n'a pas trouvé les Réglages sur son iPhone pour activer les alertes ; « oui, mets un accès direct sur la page d'accueil ». Branche `alertes-accueil` (copie `/Users/fabricesousa/.t3/worktrees/Erigo/t3-fdd36eb0-8a09740dc31fa840`, dernier commit `0715cdea`). **Code seulement : aucune migration, aucune variable à poser.**
 
