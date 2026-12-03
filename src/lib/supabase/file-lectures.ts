@@ -188,6 +188,8 @@ export function nomDeLaFonction(input: RequestInfo | URL): string | null {
  */
 export const FONCTIONS_QUI_LISENT: ReadonlySet<string> = new Set([
   "accueil",
+  // Le carnet des architectes (20261204100000) : STABLE, légère, hors de la file commune.
+  "architectes_chercher",
   "attestations_a_renouveler",
   "attestations_de",
   "attestations_demandees",

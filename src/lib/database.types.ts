@@ -63,14 +63,14 @@ isOneToOne: true
                   ]
                 },"app_settings": {
                   Row: {
-                    "calendar_token": string | null,"daily_collect_changed_at": string | null,"daily_collect_changed_by": string | null,"daily_collect_enabled": boolean,"digest_enabled": boolean,"digest_last_sent_at": string | null,"digest_recipients": (string)[],"digest_sender_company_id": string | null,"id": boolean,"updated_at": string
+                    "calendar_token": string | null,"coordonnees_budget_change_le": string | null,"coordonnees_budget_change_par": string | null,"coordonnees_budget_usd": number,"daily_collect_changed_at": string | null,"daily_collect_changed_by": string | null,"daily_collect_enabled": boolean,"digest_enabled": boolean,"digest_last_sent_at": string | null,"digest_recipients": (string)[],"digest_sender_company_id": string | null,"id": boolean,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "calendar_token"?: string | null,"daily_collect_changed_at"?: string | null,"daily_collect_changed_by"?: string | null,"daily_collect_enabled"?: boolean,"digest_enabled"?: boolean,"digest_last_sent_at"?: string | null,"digest_recipients"?: (string)[],"digest_sender_company_id"?: string | null,"id"?: boolean,"updated_at"?: string
+                    "calendar_token"?: string | null,"coordonnees_budget_change_le"?: string | null,"coordonnees_budget_change_par"?: string | null,"coordonnees_budget_usd"?: number,"daily_collect_changed_at"?: string | null,"daily_collect_changed_by"?: string | null,"daily_collect_enabled"?: boolean,"digest_enabled"?: boolean,"digest_last_sent_at"?: string | null,"digest_recipients"?: (string)[],"digest_sender_company_id"?: string | null,"id"?: boolean,"updated_at"?: string
                   }
                   Update: {
-                    "calendar_token"?: string | null,"daily_collect_changed_at"?: string | null,"daily_collect_changed_by"?: string | null,"daily_collect_enabled"?: boolean,"digest_enabled"?: boolean,"digest_last_sent_at"?: string | null,"digest_recipients"?: (string)[],"digest_sender_company_id"?: string | null,"id"?: boolean,"updated_at"?: string
+                    "calendar_token"?: string | null,"coordonnees_budget_change_le"?: string | null,"coordonnees_budget_change_par"?: string | null,"coordonnees_budget_usd"?: number,"daily_collect_changed_at"?: string | null,"daily_collect_changed_by"?: string | null,"daily_collect_enabled"?: boolean,"digest_enabled"?: boolean,"digest_last_sent_at"?: string | null,"digest_recipients"?: (string)[],"digest_sender_company_id"?: string | null,"id"?: boolean,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -93,19 +93,57 @@ isOneToOne: false
       referencedColumns: ["company_id"]
     }
                   ]
-                },"architects": {
+                },"architectes_recherches": {
                   Row: {
-                    "address": string | null,"created_at": string,"email": string | null,"email_checked_at": string | null,"email_confidence": string | null,"email_search_failed_at": string | null,"email_source_url": string | null,"id": string,"name": string,"name_key": string,"notes": string | null,"phone": string | null,"updated_at": string,"website": string | null
+                    "architect_id": string | null,"cherche_le": string,"cout_usd": number,"declenchee_par": string,"demande": (string)[],"email_trouve": boolean,"erreur": string | null,"id": string,"jetons_entree": number,"jetons_sortie": number,"modele": string | null,"recherches_web": number,"resultat": string,"site_trouve": boolean,"telephone_trouve": boolean
                   }
                   ComputedFields: never
                   Insert: {
-                    "address"?: string | null,"created_at"?: string,"email"?: string | null,"email_checked_at"?: string | null,"email_confidence"?: string | null,"email_search_failed_at"?: string | null,"email_source_url"?: string | null,"id"?: string,"name": string,"name_key": string,"notes"?: string | null,"phone"?: string | null,"updated_at"?: string,"website"?: string | null
+                    "architect_id"?: string | null,"cherche_le"?: string,"cout_usd"?: number,"declenchee_par"?: string,"demande": (string)[],"email_trouve"?: boolean,"erreur"?: string | null,"id"?: string,"jetons_entree"?: number,"jetons_sortie"?: number,"modele"?: string | null,"recherches_web"?: number,"resultat": string,"site_trouve"?: boolean,"telephone_trouve"?: boolean
                   }
                   Update: {
-                    "address"?: string | null,"created_at"?: string,"email"?: string | null,"email_checked_at"?: string | null,"email_confidence"?: string | null,"email_search_failed_at"?: string | null,"email_source_url"?: string | null,"id"?: string,"name"?: string,"name_key"?: string,"notes"?: string | null,"phone"?: string | null,"updated_at"?: string,"website"?: string | null
+                    "architect_id"?: string | null,"cherche_le"?: string,"cout_usd"?: number,"declenchee_par"?: string,"demande"?: (string)[],"email_trouve"?: boolean,"erreur"?: string | null,"id"?: string,"jetons_entree"?: number,"jetons_sortie"?: number,"modele"?: string | null,"recherches_web"?: number,"resultat"?: string,"site_trouve"?: boolean,"telephone_trouve"?: boolean
                   }
                   Relationships: [
-                    
+                    {
+      foreignKeyName: "architectes_recherches_architect_id_fkey"
+      columns: ["architect_id"]
+isOneToOne: false
+      referencedRelation: "architect_overview"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "architectes_recherches_architect_id_fkey"
+      columns: ["architect_id"]
+isOneToOne: false
+      referencedRelation: "architects"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"architects": {
+                  Row: {
+                    "address": string | null,"ajoute_le": string | null,"ajoute_par": string | null,"bureau_id": string | null,"canton": string | null,"canton_source": string | null,"created_at": string,"email": string | null,"email_checked_at": string | null,"email_confidence": string | null,"email_search_failed_at": string | null,"email_source_url": string | null,"id": string,"name": string,"name_key": string,"nature": string | null,"ne_plus_contacter": boolean,"ne_plus_contacter_le": string | null,"ne_plus_contacter_par": string | null,"ne_plus_contacter_raison": string | null,"notes": string | null,"origine": string,"phone": string | null,"phone_confidence": string | null,"phone_source_url": string | null,"source_id": string | null,"source_lu_le": string | null,"source_nom": string | null,"source_url": string | null,"updated_at": string,"website": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "address"?: string | null,"ajoute_le"?: string | null,"ajoute_par"?: string | null,"bureau_id"?: string | null,"canton"?: string | null,"canton_source"?: string | null,"created_at"?: string,"email"?: string | null,"email_checked_at"?: string | null,"email_confidence"?: string | null,"email_search_failed_at"?: string | null,"email_source_url"?: string | null,"id"?: string,"name": string,"name_key": string,"nature"?: string | null,"ne_plus_contacter"?: boolean,"ne_plus_contacter_le"?: string | null,"ne_plus_contacter_par"?: string | null,"ne_plus_contacter_raison"?: string | null,"notes"?: string | null,"origine"?: string,"phone"?: string | null,"phone_confidence"?: string | null,"phone_source_url"?: string | null,"source_id"?: string | null,"source_lu_le"?: string | null,"source_nom"?: string | null,"source_url"?: string | null,"updated_at"?: string,"website"?: string | null
+                  }
+                  Update: {
+                    "address"?: string | null,"ajoute_le"?: string | null,"ajoute_par"?: string | null,"bureau_id"?: string | null,"canton"?: string | null,"canton_source"?: string | null,"created_at"?: string,"email"?: string | null,"email_checked_at"?: string | null,"email_confidence"?: string | null,"email_search_failed_at"?: string | null,"email_source_url"?: string | null,"id"?: string,"name"?: string,"name_key"?: string,"nature"?: string | null,"ne_plus_contacter"?: boolean,"ne_plus_contacter_le"?: string | null,"ne_plus_contacter_par"?: string | null,"ne_plus_contacter_raison"?: string | null,"notes"?: string | null,"origine"?: string,"phone"?: string | null,"phone_confidence"?: string | null,"phone_source_url"?: string | null,"source_id"?: string | null,"source_lu_le"?: string | null,"source_nom"?: string | null,"source_url"?: string | null,"updated_at"?: string,"website"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "architects_bureau_id_fkey"
+      columns: ["bureau_id"]
+isOneToOne: false
+      referencedRelation: "architect_overview"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "architects_bureau_id_fkey"
+      columns: ["bureau_id"]
+isOneToOne: false
+      referencedRelation: "architects"
+      referencedColumns: ["id"]
+    }
                   ]
                 },"clients": {
                   Row: {
@@ -602,6 +640,20 @@ isOneToOne: false
       referencedRelation: "triage_candidates"
       referencedColumns: ["project_id"]
     }
+                  ]
+                },"npa_localites": {
+                  Row: {
+                    "canton": string,"etat_du": string | null,"localite": string,"localite_cle": string | null,"npa": number,"part_adresses": number | null,"source": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "canton": string,"etat_du"?: string | null,"localite": string,"localite_cle"?: never,"npa": number,"part_adresses"?: number | null,"source": string
+                  }
+                  Update: {
+                    "canton"?: string,"etat_du"?: string | null,"localite"?: string,"localite_cle"?: never,"npa"?: number,"part_adresses"?: number | null,"source"?: string
+                  }
+                  Relationships: [
+                    
                   ]
                 },"offer_drafts": {
                   Row: {
@@ -1730,6 +1782,15 @@ isOneToOne: true
         isOneToOne: false
         isSetofReturn: true
       } },
+"architecte_ajouter":
+{ Args: { "p_adresse"?: string,"p_bureau_id"?: string,"p_canton"?: string,"p_cle": string,"p_email"?: string,"p_nature"?: string,"p_nom": string,"p_notes"?: string,"p_site"?: string,"p_telephone"?: string }; Returns: Json
+                           },
+"architectes_canton_recalculer":
+{ Args: Record<PropertyKey, never>; Returns: number
+                           },
+"architectes_chercher":
+{ Args: { "p_apres"?: number,"p_canton"?: string,"p_cle"?: string,"p_limite"?: number,"p_nature"?: string,"p_ne_plus_contacter"?: boolean,"p_origine"?: string,"p_tri"?: string }; Returns: Json
+                           },
 "attestations_a_renouveler":
 { Args: { "p_companies"?: (string)[],"p_jour"?: string }; Returns: {
               "document_id": string,"entreprise": string,"jours": number,"libelle": string,"nom_court": string,"offre_project_id": string,"offre_remise": string,"raison": string,"sorte": string,"valable_jusquau": string
@@ -1753,6 +1814,15 @@ isOneToOne: true
                            },
 "bordereau_telecharge":
 { Args: { "p_estimate": string,"p_prix": number,"p_version"?: number }; Returns: Json
+                           },
+"canton_de_adresse":
+{ Args: { "p_adresse": string }; Returns: string
+                           },
+"canton_de_adresse_detail":
+{ Args: { "p_adresse": string }; Returns: Json
+                           },
+"cantons_suisses":
+{ Args: Record<PropertyKey, never>; Returns: (string)[]
                            },
 "chantiers_chiffres":
 { Args: { "p_companies"?: (string)[],"p_depuis"?: string,"p_note_min"?: number }; Returns: Json
@@ -1813,6 +1883,12 @@ isOneToOne: true
 { Args: { "p_canal"?: string,"p_content": Json,"p_kind": string }; Returns: {
               "champ": string,"indice": number,"ord_champ": number,"texte": string
             }[]
+                           },
+"coordonnees_a_chercher":
+{ Args: { "p_limite"?: number,"p_reessai_jours"?: number,"p_revoir_jours"?: number }; Returns: Json
+                           },
+"coordonnees_budget":
+{ Args: Record<PropertyKey, never>; Returns: Json
                            },
 "day_counts":
 { Args: { "p_company"?: string,"p_today": string }; Returns: Json
@@ -1960,6 +2036,9 @@ isOneToOne: true
 { Args: { "p_canton"?: string,"p_company"?: string,"p_kind"?: string,"p_limit"?: number,"p_min_score"?: number,"p_since": string }; Returns: {
               "canton": string,"commune": string,"heading": string,"id": string,"kind": string,"lat": number,"lon": number,"score": number,"window_end": string
             }[]
+                           },
+"nature_de_nom":
+{ Args: { "p_nom": string }; Returns: string
                            },
 "note_code_batiment":
 { Args: { "p_lot": string }; Returns: string
@@ -2132,6 +2211,9 @@ isOneToOne: true
                            },
 "refuser":
 { Args: { "p_code": string,"p_message": string,"p_statut": number }; Returns: undefined
+                           },
+"regler_budget_coordonnees":
+{ Args: { "p_auteur"?: string,"p_budget_usd": number }; Returns: Json
                            },
 "regler_collecte_du_matin":
 { Args: { "p_active": boolean,"p_auteur": string }; Returns: Json

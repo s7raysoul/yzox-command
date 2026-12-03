@@ -12,6 +12,8 @@ Fichier : `src/app/(app)/_coque/navigation.ts`.
   L'onglet Chercher s'allume aussi sur les outils (Délais, Architectes, Clients, Carte, Statistiques, Entreprises, Prix
   d'achat, Équipe, Réglages). Pas de quatrième onglet : Prix d'achat est une ligne de Chercher, juste sous « Entreprises et
   prix ».
+- Les pastilles d'entreprise du haut sont cachées sur les pages communes au groupe : Prix d'achat et Architectes
+  (`pageDuGroupe`, `_coque/en-tete.tsx`).
 - **Sur ordinateur**, un menu à gauche : les mêmes trois, puis les outils **Délais** (`/agenda`), **Architectes**,
   **Clients**, **Carte**, **Statistiques**, **Prix d'achat** (`/prix-achat`), **Réglages** (`/parametres`).
 - Une seule entrée s'allume à la fois : celle dont l'adresse est le plus long début de la page (`entreeActive`). L'onglet
@@ -302,6 +304,50 @@ avec un faux navigateur), `_alertes/appareil.ts` (branchement sur le navigateur,
   rendu de la visite compte (`placeDuBloc`) : une relecture de la page ne fait pas disparaître la confirmation.
 - Activer écrit `actives` ; un abonnement créé par le geste et refusé par le serveur est défait. Désactiver (Réglages) et un
   abonnement expiré à l'essai effacent la mémoire : la carte revient.
+
+## 5 sexies. Le carnet des architectes : bureaux et personnes, par canton (4.12.2026)
+
+Fichiers : `src/architects/carnet.ts` (adresse de la page → appel, réponse, pastilles, mots ; testé), `src/architects/ajout.ts`
+(vérification avant l'appel, lecture de la réponse ; testé), `src/architects/cantons.ts` (les 26 cantons, tenus égaux à
+`public.cantons_suisses()` par `carnet.test.ts`), `(coque)/architectes/` (liste, ligne, suite), `(plein-ecran)/architectes/ajouter`,
+`(plein-ecran)/architectes/[id]/` (fiche : canton, nature, bureau d'une personne, « ne plus contacter »), `choix-du-bureau.tsx`.
+
+- **Une fiche** est un bureau, une personne, ou « à classer » (la base ne devine jamais une personne). Les mots suivent : la
+  liste compte des « architectes » (jamais « bureaux » quand elle peut contenir des personnes), « bureaux », « personnes » ou
+  « fiches à classer » selon le filtre.
+- **La liste** : le titre et une phrase (« 40 architectes dans le canton de Vaud, dont 0 avec e-mail. »), **« Ajouter un
+  architecte »** (vert, toute la largeur au téléphone), la recherche par nom, les **cantons** en pastilles avec leur nombre
+  (Tous, Vaud, Fribourg, Genève, Neuchâtel toujours, les autres présents, « Sans canton »), puis une rangée qui s'allume d'un
+  appui : **Bureaux, Personnes, À classer** (une à la fois) | **Ajoutés à la main, Ne plus contacter, De A à Z**. Au téléphone
+  les deux rangées défilent de côté et se posent sur la pastille prise. Tout le choix est dans l'adresse (`canton`, `q`,
+  `nature=bureaux|personnes|a-classer`, `origine=main`, `contacter=non`, `tri=nom`). Les pastilles d'entreprise du haut sont
+  cachées (`PAGES_DU_GROUPE`, `_coque/en-tete.tsx` : une entrée à retirer pour les remettre).
+- **Une ligne** : la pastille dit la nature (immeuble : bureau ; silhouette : personne ; point d'interrogation : à classer) ;
+  dessous, le bureau d'une personne, le lieu (« Bulle, FR »), les personnes d'un bureau, les chantiers pour vous, « ajouté à la
+  main » ; à droite un rond vert par moyen connu (e-mail, téléphone). Marquée : « Ne plus contacter » en gris (sous le texte au
+  téléphone, à droite sur un écran plus large), à la place des ronds.
+- **Par pages** : 50 fiches, « Voir la suite », « 100 sur 255 montrés. ». **Vide** : la raison, et « Ajouter « nom » ».
+- **Ajouter un architecte** (une page) : en tête « Un bureau » / « Une personne » ; les mots suivent (« Nom du bureau » ou
+  « Prénom et nom ») ; pour une personne, « Son bureau (facultatif) » cherche parmi les bureaux du carnet quand on tape (deux
+  lettres, après un court arrêt ; rien au chargement). Les exemples grisés sont des formes (« Prénom Nom », « nom@exemple.ch »,
+  « 000 000 00 00 »), jamais de fausses coordonnées. Erreurs sous leur champ ; doublon : « Ce bureau / Cette personne est déjà
+  dans le carnet. Rien n'a été ajouté. » et « Ouvrir sa fiche ». Depuis la fiche d'un bureau : « Ajouter une personne à ce
+  bureau » préremplit le bureau et le canton.
+- **La fiche** : sous le nom, « Bureau » ou « Personne » et « Changer » ; à classer, une tuile « Bureau ou personne ? » répond
+  d'un appui. Une personne : « Travaille chez … » (lien) et « Changer ». Un bureau : la carte « Personnes de ce bureau » et
+  « Ajouter une personne à ce bureau ». Le canton (déduit, avec swisstopo, ou choisi à la main) et « Changer ».
+- **Ne plus contacter** : en bas de la fiche, une carte sobre dit ce que fait la marque (« Plus aucune lettre ni relance ne
+  partira vers cette adresse, et ses coordonnées ne seront plus cherchées. ») ; le panneau demande une raison facultative.
+  Marquée : une tuile grise en haut (« Ne plus contacter, depuis le …, noté par … », la raison) et « Retirer la marque » ;
+  l'e-mail et le téléphone se lisent mais ne s'ouvrent plus d'un appui ; « Chercher son e-mail » disparaît ; un e-mail saisi
+  ne complète plus les lettres.
+- **Saisi à la main** : un e-mail ou un téléphone saisi (fiche ou formulaire) passe en confiance « manuel », sans page source ;
+  la fiche dit « Téléphone saisi à la main ».
+- **La source** (licence swisstopo) : en bas du carnet, et en court sur la fiche à côté d'un canton déduit.
+- **Lectures** : la liste, une seule (`architectes_chercher`) ; « Voir la suite », une par appui ; « Son bureau », une par
+  recherche. La fiche : aucune lecture lourde ; les lectures de table d'avant, plus la fiche (canton, nature, marque) et ses
+  personnes, puis au besoin les noms de qui l'a ajoutée ou marquée et le bureau d'une personne. Le formulaire : aucune (une
+  légère pour le nom du bureau quand on vient de sa fiche).
 
 ## 6. Ce qui reste de l'ancien kit (`src/components/ui`), et pour qui
 
