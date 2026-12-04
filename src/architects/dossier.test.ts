@@ -335,3 +335,40 @@ test("deux recherches complètes en même temps sur la même fiche : la seconde 
   assert.equal(n, 1);
   assert.equal(b.tables.architectes_recherches.filter((l) => l.declenchee_par === "complete").length, 1);
 });
+
+// Essai payant du 4.12.2026 : le service refuse (400) un outil strict qui a plus de 16 champs « ou null » ; le rapport de la
+// recherche complète en avait 18. On compte donc les unions du schéma envoyé, pour ne plus le découvrir en production.
+test("le rapport strict de la recherche complète reste sous la limite des champs « ou null » du service (16)", async () => {
+  const { OUTIL_DOSSIER } = await import("./dossier");
+  const unions = (n: unknown): number => {
+    if (Array.isArray(n)) return n.reduce((s: number, x) => s + unions(x), 0);
+    if (!n || typeof n !== "object") return 0;
+    const o = n as Record<string, unknown>;
+    const ici = Array.isArray(o.anyOf) || Array.isArray(o.type) ? 1 : 0;
+    return ici + Object.entries(o).reduce((s, [k, v]) => s + (k === "anyOf" ? 0 : unions(v)), 0);
+  };
+  const n = unions(OUTIL_DOSSIER.input_schema);
+  assert.ok(n <= 16, `${n} champs « ou null » dans le rapport : le service en accepte 16 au plus`);
+});
+
+test("un texte vide du rapport (parts, signature, taille, lieu, année) vaut « inconnu », comme null", () => {
+  const brut = {
+    coordonnees: { email: null, email_source_url: null, email_source_type: null, email_confidence: "faible", telephone: null, telephone_source_url: null, telephone_source_type: null, telephone_confidence: "faible", website: null, coordonnees_privees: false },
+    registre: { forme: "Sàrl", capital: null, date_inscription: null, siege: "Bulle", source_url: "https://www.exemple-registre.ch/fiche", personnes: [{ nom: "Camille Essai", fonction: "associée gérante", parts: "", signature: "", source_url: "https://www.exemple-registre.ch/fiche" }] },
+    bureau: { taille: "", specialites: [], source_url: "https://www.exemple-bureau.ch/", realisations: [{ titre: "Halle d'essai", lieu: "", annee: "", source_url: "https://www.exemple-bureau.ch/projets" }] },
+    non_trouve: [],
+    note: "Essai.",
+  };
+  const v = validerDossier(brut, { bureau: true });
+  assert.ok("dossier" in v);
+  if (!("dossier" in v)) return;
+  assert.equal(v.dossier.bureau.taille, null);
+  const p = v.dossier.registre.personnes[0];
+  assert.ok(p);
+  assert.equal(p?.parts ?? null, null);
+  assert.equal(p?.signature ?? null, null);
+  const r = v.dossier.bureau.realisations[0];
+  assert.ok(r);
+  assert.equal(r?.lieu ?? null, null);
+  assert.equal(r?.annee ?? null, null);
+});

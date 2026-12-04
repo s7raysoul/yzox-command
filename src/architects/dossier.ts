@@ -104,7 +104,12 @@ const texteOuNull = { anyOf: [{ type: "string" }, { type: "null" }] };
 const typeSource = { anyOf: [{ type: "string", enum: ["site_du_bureau", "annuaire_professionnel", "autre"] }, { type: "null" }] };
 const confiance = { type: "string", enum: ["haute", "moyenne", "faible"] };
 
-/** Le rapport strict de la recherche complète (le modèle l'appelle une fois, à la fin). */
+/**
+ * Le rapport strict de la recherche complète (le modèle l'appelle une fois, à la fin). Le service refuse un schéma strict qui a
+ * plus de 16 champs « ou null » (essai payant du 4.12.2026 : 18 champs, erreur 400 avant tout calcul) : les champs secondaires
+ * (parts, signature, taille, lieu, année) sont donc des textes, vides quand l'information manque ; la validation rend null pour
+ * un texte vide (court). Un essai compte ces champs (dossier.test.ts).
+ */
 export const OUTIL_DOSSIER = {
   name: "report_bureau",
   description: "Rapporte tout ce qui a été trouvé sur le bureau ou la personne. À appeler une seule fois, à la fin, même quand presque rien n'a été trouvé.",
@@ -151,8 +156,8 @@ export const OUTIL_DOSSIER = {
               properties: {
                 nom: { type: "string", description: "Prénom et nom, sans domicile ni lieu d'origine." },
                 fonction: { type: "string", description: "Associé, associé gérant, gérant, administrateur, président…" },
-                parts: { ...texteOuNull, description: "Parts sociales publiées (« 10 parts de CHF 1'000 »), sinon null." },
-                signature: { ...texteOuNull, description: "Signature individuelle, collective à deux…, sinon null." },
+                parts: { type: "string", description: "Parts sociales publiées (« 10 parts de CHF 1'000 »), sinon une chaîne vide." },
+                signature: { type: "string", description: "Signature individuelle, collective à deux…, sinon une chaîne vide." },
                 source_url: { type: "string" },
               },
             },
@@ -164,7 +169,7 @@ export const OUTIL_DOSSIER = {
         additionalProperties: false,
         required: ["taille", "specialites", "source_url", "realisations"],
         properties: {
-          taille: { ...texteOuNull, description: "Taille du bureau (nombre de collaborateurs) si elle est publiée." },
+          taille: { type: "string", description: "Taille du bureau (nombre de collaborateurs) si elle est publiée, sinon une chaîne vide." },
           specialites: { type: "array", items: { type: "string" } },
           source_url: texteOuNull,
           realisations: {
@@ -174,7 +179,7 @@ export const OUTIL_DOSSIER = {
               type: "object",
               additionalProperties: false,
               required: ["titre", "lieu", "annee", "source_url"],
-              properties: { titre: { type: "string" }, lieu: texteOuNull, annee: texteOuNull, source_url: { type: "string" } },
+              properties: { titre: { type: "string" }, lieu: { type: "string", description: "Lieu, sinon une chaîne vide." }, annee: { type: "string", description: "Année, sinon une chaîne vide." }, source_url: { type: "string" } },
             },
           },
         },
