@@ -196,16 +196,35 @@ export type Declencheur = "matin" | "bouton" | "essai";
 export const consommationVide = (modele = MODELE): Consommation => ({ entree: 0, cacheEcrit: 0, cacheLu: 0, sortie: 0, recherchesWeb: 0, pagesLues: 0, modele });
 
 /** Le coût d'un appel au pire, au tarif du modèle (jetons seulement) ; modèle inconnu : au tarif le plus cher. */
-export function coutTourAuPire(modele = MODELE, entree = ENTREE_AU_PIRE_PAR_TOUR) {
-  return coutBorne(modele, { entree, sortie: SORTIE_MAX_PAR_TOUR }).usd;
+export function coutTourAuPire(modele = MODELE, entree = ENTREE_AU_PIRE_PAR_TOUR, sortie = SORTIE_MAX_PAR_TOUR) {
+  return coutBorne(modele, { entree, sortie }).usd;
 }
 
 /**
- * Le coût au pire d'une recherche : TOURS_MAX appels pleins et RECHERCHES_WEB_MAX recherches web (1,35 $ pour Sonnet 5.5 depuis
+ * Les bornes d'une recherche par l'IA (sa « portée ») : la recherche légère (coordonnées : PORTEE_LEGERE) ou la recherche
+ * complète d'un bureau (src/architects/dossier.ts). L'outil est le rapport strict que le modèle doit rendre.
+ */
+export type Portee = {
+  tours: number;
+  recherches: number;
+  pages: number;
+  contenuPage: number;
+  sortie: number;
+  entree: number;
+  outil: Anthropic.Tool;
+};
+
+/** Le coût au pire d'une recherche de cette portée : tous ses appels pleins et toutes ses recherches web. */
+export function coutAuPireDe(p: Portee, modele = MODELE): number {
+  return p.tours * coutTourAuPire(modele, p.entree, p.sortie) + p.recherches * RECHERCHE_WEB_USD;
+}
+
+/**
+ * Le coût au pire d'une recherche légère : TOURS_MAX appels pleins et RECHERCHES_WEB_MAX recherches web (1,35 $ pour Sonnet 5.5 depuis
  * la v4.13 : 3 × (200 000 × 2 $ + 4 000 × 10 $) / 1 000 000 + 3 × 0,01 $ ; 0,75 $ avant). La lecture de page ne coûte que ses jetons.
  */
 export function coutAuPire(modele = MODELE): number {
-  return TOURS_MAX * coutTourAuPire(modele) + RECHERCHES_WEB_MAX * RECHERCHE_WEB_USD;
+  return coutAuPireDe(PORTEE_LEGERE, modele);
 }
 
 /**
@@ -257,6 +276,17 @@ const OUTIL_RAPPORT = {
       note: { type: "string", description: "Une phrase : où les coordonnées ont été trouvées, ou pourquoi il n'y en a pas." },
     },
   },
+};
+
+/** La recherche légère (coordonnées seulement) : le matin, l'ajout d'un bureau, l'essai. */
+export const PORTEE_LEGERE: Portee = {
+  tours: TOURS_MAX,
+  recherches: RECHERCHES_WEB_MAX,
+  pages: PAGES_LUES_MAX,
+  contenuPage: CONTENU_PAGE_MAX,
+  sortie: SORTIE_MAX_PAR_TOUR,
+  entree: ENTREE_AU_PIRE_PAR_TOUR,
+  outil: OUTIL_RAPPORT as unknown as Anthropic.Tool,
 };
 
 export const CONSIGNE_SYSTEME = `Tu cherches les coordonnées professionnelles officielles d'un bureau d'architecture, d'un architecte ou d'un mandataire (auteur des plans d'un projet de construction) en Suisse. Une entreprise de construction souhaite le contacter au sujet d'un projet.
@@ -337,20 +367,29 @@ function appelerLeService(): Appeler {
 }
 
 export async function demanderAuService(consigne: string, systeme: string, signal?: AbortSignal, appeler: Appeler = appelerLeService()): Promise<Reponse> {
-  const reserve = coutAuPire(MODELE);
+  const r = await demanderAvecPortee(consigne, systeme, PORTEE_LEGERE, signal, appeler);
+  return { rapport: r.rapport as Rapport, consomme: r.consomme };
+}
+
+/** Ce que rend le service pour une portée donnée : le rapport tel quel (à valider par l'appelant) et la consommation. */
+export type ReponseBrute = { rapport: unknown; consomme: Consommation };
+
+/** L'appel au service avec les bornes d'une portée (voir demanderAuService pour les règles). */
+export async function demanderAvecPortee(consigne: string, systeme: string, portee: Portee, signal?: AbortSignal, appeler: Appeler = appelerLeService()): Promise<ReponseBrute> {
+  const reserve = coutAuPireDe(portee, MODELE);
   const messages: Anthropic.MessageParam[] = [{ role: "user", content: consigne }];
   const consomme = consommationVide();
   let relance = false;
   let entreeDernierTour = 0;
   let sortieDernierTour = 0;
-  for (let tour = 0; tour < TOURS_MAX; tour++) {
-    const restantes = RECHERCHES_WEB_MAX - consomme.recherchesWeb;
+  for (let tour = 0; tour < portee.tours; tour++) {
+    const restantes = portee.recherches - consomme.recherchesWeb;
     if (tour > 0) {
       // Trois recherches web faites sans résultat rendu : pas d'appel de plus (il pourrait en lancer une quatrième).
-      if (restantes <= 0) throw new RechercheEchouee("Le modèle n'a pas rendu de résultat après trois recherches web.", consomme);
+      if (restantes <= 0) throw new RechercheEchouee(`Le modèle n'a pas rendu de résultat après ${portee.recherches} recherches web.`, consomme);
       // Le prochain appel relit toute la conversation : au moins l'entrée et la sortie du tour d'avant, plus de nouveaux résultats.
       const deja = coutDe(consomme);
-      const prochain = coutTourAuPire(MODELE, entreeDernierTour + sortieDernierTour + ENTREE_AU_PIRE_PAR_TOUR) + restantes * RECHERCHE_WEB_USD;
+      const prochain = coutTourAuPire(MODELE, entreeDernierTour + sortieDernierTour + portee.entree, portee.sortie) + restantes * RECHERCHE_WEB_USD;
       if (deja + prochain > reserve) throw new RechercheEchouee("Recherche trop longue : arrêtée pour tenir le plafond.", consomme);
     }
     let message: Anthropic.Message;
@@ -360,7 +399,7 @@ export async function demanderAuService(consigne: string, systeme: string, signa
       message = await appeler(
         {
           model: MODELE,
-          max_tokens: SORTIE_MAX_PAR_TOUR,
+          max_tokens: portee.sortie,
           system: systeme,
           messages,
           tools: [
@@ -376,12 +415,12 @@ export async function demanderAuService(consigne: string, systeme: string, signa
               // modèle lit le texte de la page tel qu'il est écrit) ; le service n'accepte pas max_uses = 0 (voir les bornes).
               type: "web_fetch_20260318",
               name: "web_fetch",
-              max_uses: Math.max(1, PAGES_LUES_MAX - (consomme.pagesLues ?? 0)),
+              max_uses: Math.max(1, portee.pages - (consomme.pagesLues ?? 0)),
               blocked_domains: [...SITES_INTERDITS],
-              max_content_tokens: CONTENU_PAGE_MAX,
+              max_content_tokens: portee.contenuPage,
               allowed_callers: ["direct"],
             },
-            OUTIL_RAPPORT,
+            portee.outil,
           ],
           output_config: { effort: "low" },
         },
@@ -421,15 +460,15 @@ export async function demanderAuService(consigne: string, systeme: string, signa
     if (message.stop_reason === "refusal") throw new RechercheEchouee("Recherche refusée par le modèle.", consomme);
     // Un appel coupé par max_tokens peut sembler complet : on ne s'y fie pas.
     if (message.stop_reason === "max_tokens") throw new RechercheEchouee("Réponse coupée : recherche trop longue.", consomme);
-    const appel = message.content.find((b) => b.type === "tool_use" && b.name === "report_contact");
-    if (appel && appel.type === "tool_use") return { rapport: appel.input as Rapport, consomme };
+    const appel = message.content.find((b) => b.type === "tool_use" && b.name === portee.outil.name);
+    if (appel && appel.type === "tool_use") return { rapport: appel.input, consomme };
 
     messages.push({ role: "assistant", content: message.content });
     // Recherche interrompue côté serveur : la conversation est renvoyée telle quelle pour qu'elle reprenne.
     if (message.stop_reason === "pause_turn") continue;
     if (relance) break;
     relance = true;
-    messages.push({ role: "user", content: "Sans nouvelle recherche ni nouvelle page, appelez report_contact avec votre résultat." });
+    messages.push({ role: "user", content: `Sans nouvelle recherche ni nouvelle page, appelez ${portee.outil.name} avec votre résultat.` });
   }
   throw new RechercheEchouee("Le modèle n'a pas rendu de résultat.", consomme);
 }

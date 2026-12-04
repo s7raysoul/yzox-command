@@ -645,7 +645,7 @@ test("boucle : trois recherches faites sans rÃ©sultat, pas d'appel de plus ; coÃ
   const a = appelsSuccessifs([message([texte], { stop: "pause_turn", recherches: 3 })]);
   const e1 = await demanderAuService("c", "s", undefined, a.appeler).catch((x) => x);
   assert.ok(e1 instanceof RechercheEchouee);
-  assert.match(e1.message, /trois recherches web/);
+  assert.match(e1.message, /3 recherches web/);
   assert.equal(a.vus.length, 1);
   assert.equal(e1.consomme.recherchesWeb, 3);
 
