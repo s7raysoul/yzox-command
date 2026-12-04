@@ -11,7 +11,8 @@ const PRIVE: RegExp[] = [
   /\bn[ée]e?\s+(?:le|en)\b/i,
   /\bgeboren\b/i,
   /(?<!\d)\d{1,2}\s*[./]\s*\d{1,2}\s*[./]\s*(?:19|20)\d{2}(?!\d)/,
-  /(?<![\d'’]|CHF\s?|Fr\.\s?)[1-9]\d{3}\s+[A-ZÀ-Ü][a-zà-ü][A-Za-zÀ-ü-]+/,
+  // Pas des parts (« mit 2000 Stammanteilen », « 1000 Namenaktien ») : un numéro postal est suivi d'une localité.
+  /(?<![\d'’]|CHF\s?|Fr\.\s?)[1-9]\d{3}\s+(?!Stamm|Aktie|Namen|Inhaber|Anteil|Partizipation|Quot|Azion)[A-ZÀ-Ü][a-zà-ü][A-Za-zÀ-ü-]+/,
   /(?:\+|00)\s*41[\s\d.()-]{8,}|(?<!\d)0\d{2}[\s./-]?\d{3}[\s./-]?\d{2}[\s./-]?\d{2}(?!\d)/,
   /@/,
   /domicil|originaire|ressortissant|heimat|wohnhaft|wohnort|b[uü]rgerort|staatsangeh/i,

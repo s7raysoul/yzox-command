@@ -22,6 +22,7 @@
 
 import { XMLParser } from "fast-xml-parser";
 import { USER_AGENT } from "@/collectors/http";
+import { phraseSansLieux } from "./personnes-registre";
 import { textePrive } from "./texte-prive";
 
 export const FOSC_API = "https://amtsblattportal.ch/api/v1/publications";
@@ -63,41 +64,28 @@ export function ideFosc(uid: string | null | undefined): string | null {
   return m ? `CHE-${m[1]}.${m[2]}.${m[3]}` : null;
 }
 
-/** Les morceaux entre virgules qui disent un lieu d'origine, un domicile, une nationalité ou une naissance. */
-const MORCEAU_PRIVE =
-  /^(?:(?:de|du|des|à|a|von|vom|in|aus|da|di|nun in|neu in|bisher in|maintenant à|actuellement à|n[ée]e? (?:le|en))\s|d['’]\s?\p{L}|(?:domicili|originaire|ressortissant|citoyen|nationalit|geb\.|geboren|heimat|wohnhaft|staatsangeh|cittadin|attinente))/iu;
-/** Un nombre de quatre chiffres suivi d'une localité (un numéro postal) : une adresse. */
-const NUMERO_POSTAL = /^[1-9]\d{3}\s+\p{L}/u;
-/** Une nationalité écrite seule (« ressortissant français », « deutscher Staatsangehöriger », « cittadino italiano »). */
-const NATIONALITE = /\b(?:ressortissante?|citoyenne?|staatsangehörige?r?|cittadin[oa])\b/i;
-
 /**
- * Le texte d'une publication sans rien de privé : chaque phrase est coupée en morceaux entre virgules ; un morceau qui dit
- * l'origine, le domicile, une nationalité, une naissance ou une adresse est retiré ; une phrase où il reste un texte privé
- * est retirée entière. Le but de l'entreprise (déjà lu au registre ouvert) est retiré aussi, pour faire court.
+ * Le texte d'une publication sans rien de privé : chaque phrase passe par phraseSansLieux (personnes-registre.ts : seuls le
+ * nom, le prénom, la fonction, les parts et la signature restent) ; une phrase où il reste un texte privé est retirée entière.
+ * Le but de l'entreprise (déjà lu au registre ouvert) est retiré aussi, pour faire court.
  */
 export function texteFoscSansPrive(brut: string): string {
-  const texte = brut.replace(/<[^>]*>/g, " ").replace(/[\u0000-\u001f\u007f​-‏‪-‮⁦-⁩]/g, " ").replace(/\s+/g, " ").trim();
-  // Les phrases : coupées sur « . » suivi d'un espace et d'une majuscule (pas dans « CHF 20'000.00 » ni « S.A. »).
-  const phrases = texte.split(/(?<=[.;])\s+(?=[A-ZÀ-ÜÉ])/u);
+  const texte = brut.replace(/<[^>]*>/g, " ").replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, " ").replace(/\s+/g, " ").trim();
+  // Les phrases : coupées sur « . » ou « ; » suivi d'un espace et d'une majuscule, jamais après une abréviation (« St. Gallen »,
+  // « Ste. Croix », « S. Antonino », « Dr. ») ; pas dans « CHF 20'000.00 » ni « S.A. ».
+  const brutes = texte.split(/(?<=[.;])\s+(?=[A-ZÀ-ÜÉ])/u);
+  const phrases: string[] = [];
+  for (const b of brutes) {
+    const avant = phrases[phrases.length - 1];
+    if (avant !== undefined && /(?:^|[\s(,])(?:St|Ste|Sta|S|Sto|Dr|Prof|Me|Mme|Mlle|M|Hr|Fr)\.$/.test(avant)) phrases[phrases.length - 1] = `${avant} ${b}`;
+    else phrases.push(b);
+  }
   const gardees: string[] = [];
   for (const phrase of phrases) {
     if (/^(?:But|Zweck|Scopo)\s*:/i.test(phrase)) continue;
-    const morceaux = phrase
-      .split(/,\s+/)
-      .map((m) => m.trim())
-      .filter((m, i) => {
-        if (!m) return false;
-        // « Associés-gérants: Dupont Jean » : le morceau commence après les deux-points.
-        const nu = m.replace(/^[^:]{1,60}:\s*/, "");
-        if (i > 0 && MORCEAU_PRIVE.test(nu)) return false;
-        if (NUMERO_POSTAL.test(nu) || NATIONALITE.test(nu)) return false;
-        if (i > 0 && /^(?:rue|route|rte|chemin|ch\.|avenue|av\.|place|impasse|quai|boulevard|bd|all[ée]e|sentier|c\/o)\b/i.test(nu)) return false;
-        return true;
-      });
-    const propre = morceaux.join(", ").replace(/\s+([.;])$/, "$1");
+    const propre = phraseSansLieux(phrase).replace(/\s+([.;])$/, "$1");
     if (!propre || textePrive(propre)) continue;
-    gardees.push(propre);
+    gardees.push(/[.;]$/.test(propre) ? propre : `${propre}.`);
   }
   return gardees.join(" ").slice(0, FOSC_TEXTE_MAX).trim();
 }

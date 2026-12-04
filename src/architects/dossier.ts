@@ -68,6 +68,7 @@ import { FORME_INDIVIDUELLE, adresseDeLEntreprise, butParUid, chercherAuRegistre
 import { isSafePublicUrl } from "./safe-url";
 import { sourceInterdite } from "./sites-interdits";
 import { lireLaFosc, type LectureFosc } from "./fosc";
+import { morceauxDeFonction, nomDePersonne } from "./personnes-registre";
 import { textePrive } from "./texte-prive";
 
 export { textePrive };
@@ -312,7 +313,7 @@ export function sourceSure(v: unknown): string | null {
  * Arx », « Jan van Dijk » : les particules font partie du nom).
  */
 export function sansFormeDuRegistre(t: string): string {
-  return t.replace(/,\s*(?:de|d'|d’|du|des|à|a|von|in|aus|originaire|domicili|ressortissant)\b[\s\S]*$/i, "").trim();
+  return t.replace(/,\s*(?:(?:de|du|des|à|a|au|aux|von|vom|in|aus|da|di|dal|dalla|della|del|dei|degli)\s|d['’]|originaire|domicili|ressortissant)[\s\S]*$/iu, "").trim();
 }
 
 /** Le nom d'une personne sans la forme du registre (voir sansFormeDuRegistre). */
@@ -322,17 +323,19 @@ export function nomSansLieux(nom: string): string {
 
 /**
  * Une personne du registre, gardée seulement avec prénom et nom, fonction, parts et mode de signature, sans rien de privé :
- * chaque champ est coupé à la forme du registre ; s'il reste un texte privé, la personne est écartée.
+ * le nom réduit à « Nom, Prénom », les autres champs à leurs morceaux utiles ; s'il reste un texte privé, la personne est écartée.
  */
 export function personneSure(q: Record<string, unknown>, sourceDe: (v: unknown) => string | null, cleSource: string): PersonneDuRegistre | null {
-  const propre = (v: unknown, max: number) => {
-    const t = court(v, max);
-    return t ? sansFormeDuRegistre(t) || null : null;
+  // Le nom : « Nom, Prénom » au plus ; fonction, parts, signature : seulement les morceaux qui en sont (personnes-registre.ts).
+  const nomBrut = court(q.nom, 120);
+  const nom = nomBrut ? nomDePersonne(sansFormeDuRegistre(nomBrut)) || null : null;
+  const champ = (v: unknown) => {
+    const t = court(v, 80);
+    return t ? morceauxDeFonction(t) || null : null;
   };
-  const nom = propre(q.nom, 120);
-  const fonction = propre(q.fonction, 80);
-  const parts = propre(q.parts, 80);
-  const signature = propre(q.signature, 80);
+  const fonction = champ(q.fonction);
+  const parts = champ(q.parts);
+  const signature = champ(q.signature);
   const source = sourceDe(q[cleSource]);
   if (!nom || !fonction || !source) return null;
   if ([nom, fonction, parts, signature].some((t) => textePrive(t))) return null;
