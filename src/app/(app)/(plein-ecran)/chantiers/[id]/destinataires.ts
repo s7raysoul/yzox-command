@@ -72,3 +72,11 @@ export function coordonneesAMontrer(c: {
   // Le message va au requérant ou au propriétaire : ses coordonnées à lui, et la phrase ne s'attache pas à son nom.
   return { email: tiers?.recipient_email ?? null, tel: tiers?.recipient_phone ?? null, adresse: tiers?.recipient_address ?? null, nePlusContacter: !tiers };
 }
+
+/**
+ * Une lettre (ou un appel) qui va à l'architecte marqué « ne plus contacter » du chantier : adressée à l'architecte, ou sans
+ * sorte connue (une lettre d'avant la v4.0). Ses liens « Appeler » et « Ouvrir dans ma messagerie » ne se montrent pas.
+ */
+export function versArchitecteMarque(marque: boolean | null | undefined, recipientKind: string | null | undefined): boolean {
+  return marque === true && (recipientKind === "architecte" || !recipientKind);
+}

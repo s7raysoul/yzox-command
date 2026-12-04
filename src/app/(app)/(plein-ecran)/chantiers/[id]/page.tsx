@@ -71,7 +71,7 @@ import { EnvoiNonConfirme } from "@/app/(app)/_lettres/envoi-non-confirme";
 import { OuvrirAncre } from "./ancre";
 import { lireReprises } from "@/app/(app)/_decisions/reprise-lecture";
 import { etatRedactions, type EtatRedactions } from "./redactions";
-import { ARCHITECTE_NE_PLUS_CONTACTER_ECRAN, commentPart, coordonneesAMontrer } from "./destinataires";
+import { ARCHITECTE_NE_PLUS_CONTACTER_ECRAN, commentPart, coordonneesAMontrer, versArchitecteMarque } from "./destinataires";
 import { repriseDe, type Reprise } from "@/app/(app)/_decisions/reprise";
 import { decisionDuChantier, decisionPour, decisionsParEntreprise, texteDecision, type DecisionDuChantier } from "@/app/(app)/_decisions/decision-entreprise";
 import { pourLeJournal } from "@/lib/journal";
@@ -361,7 +361,9 @@ export default async function ChantierPage({ params, searchParams }: Params) {
     : offreDeposeeVue && (!action || action.sorte === "ouvrir")
       ? { sorte: "ouvrir", libelle: "Ouvrir l'offre", href: lienOffre(offreDeposeeVue.company_id), icone: "offre" }
     : appelAFaire && action?.sorte === "ouvrir"
-      ? appelAFaire.outcome === "pas_joint" && appelAFaire.recipient_phone?.trim()
+      ? versArchitecteMarque(fiche.architecte?.ne_plus_contacter, appelAFaire.recipient_kind)
+        ? { sorte: "ouvrir", libelle: "Ouvrir la lettre", href: lienOffre(appelAFaire.company_id), icone: "lettre" }
+        : appelAFaire.outcome === "pas_joint" && appelAFaire.recipient_phone?.trim()
         ? { sorte: "ouvrir", libelle: `Rappeler le ${appelAFaire.recipient_phone.trim()}`, href: `tel:${appelAFaire.recipient_phone.replace(/[^\d+]/g, "")}`, icone: "appel" }
         : { sorte: "ouvrir", libelle: "Préparer l'appel", href: lienOffre(appelAFaire.company_id), icone: "appel" }
       : action?.sorte === "ouvrir" && action.icone !== "relance"

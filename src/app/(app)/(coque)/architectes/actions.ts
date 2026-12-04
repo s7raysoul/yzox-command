@@ -212,6 +212,24 @@ export async function rattacherBureau(personneId: string, bureauId: string | nul
  * « Ne plus contacter » (loi sur la protection des données) : la marque, avec une raison courte facultative ; ou son retrait.
  * La date et l'auteur sont posés par la base ; la raison s'efface avec la marque.
  */
+/**
+ * À l'ouverture du panneau « Ne plus contacter » (une lecture légère, seulement à ce moment) : les autres fiches qui ont la même
+ * adresse e-mail (même comparaison que la base : sans majuscules, sans espaces autour). Les marquer bloquerait aussi les
+ * lettres vers elles : le panneau le dit avant de confirmer. Rend leurs noms (trois au plus) et leur nombre.
+ */
+export async function autresFichesMemeAdresse(architectId: string): Promise<{ noms: string[]; total: number }> {
+  const { supabase } = await requireUser();
+  if (!UUID_RE.test(architectId)) return { noms: [], total: 0 };
+  const { data: fiche } = await supabase.from("architects").select("email").eq("id", architectId).maybeSingle();
+  const email = fiche?.email?.trim().toLowerCase();
+  if (!email) return { noms: [], total: 0 };
+  // ilike sans joker : « _ » et « % » de l'adresse sont échappés ; la comparaison exacte se refait ici.
+  const motif = email.replace(/[\\%_]/g, (c) => `\\${c}`);
+  const { data } = await supabase.from("architects").select("id, name, email").ilike("email", motif).neq("id", architectId).limit(20);
+  const memes = (data ?? []).filter((a) => a.email?.trim().toLowerCase() === email);
+  return { noms: memes.slice(0, 3).map((a) => a.name), total: memes.length };
+}
+
 export async function marquerNePlusContacter(architectId: string, marquer: boolean, raison: string): Promise<FormState> {
   const { supabase } = await requireUser();
   if (!UUID_RE.test(architectId)) return { error: "Fiche introuvable." };

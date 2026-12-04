@@ -94,3 +94,12 @@ test("début des travaux : pas de lien « Prévenir l'architecte » vers un arch
   assert.equal(debutVuDeLEnvoi(envoi(true), "2026-12-04")?.prevenir, null);
   assert.ok(debutVuDeLEnvoi(envoi(false), "2026-12-04")?.prevenir);
 });
+
+test("liens d'appel et de messagerie : masqués pour une lettre à l'architecte marqué, gardés pour le requérant", async () => {
+  const { versArchitecteMarque } = await import("@/app/(app)/(plein-ecran)/chantiers/[id]/destinataires");
+  assert.equal(versArchitecteMarque(true, "architecte"), true);
+  assert.equal(versArchitecteMarque(true, null), true, "une lettre d'avant la v4.0, sans sorte");
+  assert.equal(versArchitecteMarque(true, "requerant"), false);
+  assert.equal(versArchitecteMarque(false, "architecte"), false);
+  assert.equal(versArchitecteMarque(null, "architecte"), false);
+});

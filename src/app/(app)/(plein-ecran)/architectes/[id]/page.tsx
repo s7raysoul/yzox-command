@@ -106,12 +106,13 @@ export default async function ArchitectPage({ params, searchParams }: { params: 
     supabase.from("architects").select("id, name, email, phone, ne_plus_contacter").eq("bureau_id", id).order("name").limit(100),
     // L'historique de « ne plus contacter » (20261209100000) : la fiche ne garde rien d'une marque retirée, il faut donc le lire
     // pour toute fiche (une lecture légère, par l'index de la fiche) ; vide pour presque toutes.
-    supabase.from("architectes_ne_plus_contacter_journal").select("n, action, le, par, raison").eq("architect_id", id).order("n").limit(20),
+    // Les 20 DERNIÈRES lignes (remises dans l'ordre plus bas) : une fiche marquée et démarquée souvent garde son état récent.
+    supabase.from("architectes_ne_plus_contacter_journal").select("n, action, le, par, raison").eq("architect_id", id).order("n", { ascending: false }).limit(20),
   ]);
   if (!architect) notFound();
 
   // Ensuite, seulement si la fiche en a besoin : les noms de qui l'a ajoutée ou marquée (une lecture), le bureau d'une personne (une).
-  const lignesJournal = journal ?? [];
+  const lignesJournal = [...(journal ?? [])].reverse();
   const qui = [
     ...new Set([lieu?.origine === "main" ? lieu.ajoute_par : null, lieu?.ne_plus_contacter ? lieu.ne_plus_contacter_par : null, ...lignesJournal.map((l) => l.par)].filter((x): x is string => Boolean(x))),
   ];

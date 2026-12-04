@@ -31,7 +31,8 @@ export function SuiteDesFiches({ filtres, dejaMontres, total }: { filtres: Filtr
   // d'une liste encore courte).
   const [yRetenu] = useState(() => (typeof window === "undefined" ? null : positionRetenue("architectes")));
   useEffect(() => {
-    const voulu = lireNombreMontre(Object.fromEntries(new URLSearchParams(window.location.search)));
+    // Borné au total lu par la page : une liste devenue plus courte que `n` ne relit rien pour rien.
+    const voulu = Math.min(lireNombreMontre(Object.fromEntries(new URLSearchParams(window.location.search))), total);
     if (voulu <= dejaMontres) return;
     let fini = false;
     fichesSuivantes(filtres, dejaMontres, voulu - dejaMontres)

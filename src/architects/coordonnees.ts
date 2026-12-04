@@ -6,7 +6,8 @@ import { IA_PAS_BRANCHEE, RECHERCHE_WEB_PAS_ACTIVEE } from "@/lib/ia";
 import { MODELE_LE_PLUS_CHER, RECHERCHE_WEB_USD, coutBorne, tarifDu } from "@/lib/tarifs-ia";
 import { isEmail } from "@/lib/validation";
 import { RECHERCHE_NE_PLUS_CONTACTER } from "./ne-plus-contacter";
-import { coordonneeVerifiee, estLeSiteDuBureau } from "./page";
+import { localityOf } from "./normalize";
+import { coordonneeVerifiee, estLeSiteDuBureau, formesDeLocalite } from "./page";
 import { fillDraftRecipients } from "./recipients";
 import { isSafePublicUrl, isSafeToFetch } from "./safe-url";
 import { estUnMobile, telephoneEnregistre } from "./telephone";
@@ -128,7 +129,40 @@ export type Reponse = { rapport: Rapport; consomme: Consommation };
 export type Dependances = {
   demander?: (consigne: string, systeme: string, signal?: AbortSignal) => Promise<Reponse>;
   lirePage?: (url: string) => Promise<string>;
+  /** La pause entre deux essais du solde (les essais la remplacent : aucune attente). */
+  attendre?: (ms: number) => Promise<void>;
+  /** Les localités suisses (formes à plat) ; sans elles, lues une fois par processus dans npa_localites. */
+  localites?: ReadonlySet<string>;
 };
+
+/** Les pauses avant le 2e et le 3e essai du solde (base occupée, réseau). */
+export const PAUSES_SOLDE_MS = [1_000, 3_000];
+
+let localitesLues: Promise<ReadonlySet<string>> | null = null;
+
+/**
+ * Les localités suisses (npa_localites, 20261204100000), à plat, pour reconnaître un nom de commune dans un nom de domaine :
+ * lues UNE fois par processus (quatre lectures de table de 1 000 lignes, hors de la file des lectures lourdes), puis gardées.
+ * Une lecture impossible : un ensemble vide (la courte liste de secours de page.ts et la localité de la fiche jouent encore),
+ * et un nouvel essai au passage suivant.
+ */
+export function localitesSuisses(admin: SupabaseClient<Database>): Promise<ReadonlySet<string>> {
+  localitesLues ??= (async () => {
+    const formes = new Set<string>();
+    for (let de = 0; de < 20_000; de += 1000) {
+      const { data, error } = await admin.from("npa_localites").select("localite").order("npa").range(de, de + 999);
+      if (error) throw new Error(error.message);
+      for (const l of data ?? []) for (const f of formesDeLocalite(l.localite)) formes.add(f);
+      if (!data || data.length < 1000) break;
+    }
+    return formes;
+  })().catch((e) => {
+    console.warn("Recherche des coordonnées : les localités n'ont pas pu être lues", { erreur: (e as Error).message });
+    localitesLues = null;
+    return new Set<string>();
+  });
+  return localitesLues;
+}
 
 export type Declencheur = "matin" | "bouton" | "essai";
 
@@ -394,6 +428,9 @@ export function consignePour(
   return [
     `${personne ? "Personne (architecte)" : f.nature === "bureau" ? "Bureau" : "Bureau ou personne"} : ${f.name}`,
     personne && extras.bureau ? `Travaille au bureau : ${extras.bureau}` : "",
+    personne && extras.bureau
+      ? "Pour l'e-mail de cette personne, seulement son adresse à elle : jamais l'adresse générale de son bureau (elle est déjà sur la fiche du bureau)."
+      : "",
     `Adresse ou localité : ${f.address ?? "inconnue"}`,
     f.canton ? `Canton : ${f.canton}` : "",
     extras.cantonsDesChantiers?.length ? `Projets dans le canton de : ${extras.cantonsDesChantiers.join(", ")}` : "",
@@ -455,12 +492,12 @@ type Solde = {
 };
 
 /** Le solde d'une réservation (coordonnees_solder) ; une erreur : SoldeError, journalisée (la ligne reste comptée au pire). */
-async function solder(admin: Admin, rechercheId: string, coutReserve: number, s: Solde): Promise<number> {
+async function solder(admin: Admin, rechercheId: string, coutReserve: number, s: Solde, attendre: (ms: number) => Promise<void>): Promise<number> {
   const cout = coutDe(s.consomme);
   if (cout > coutReserve) {
     console.warn("Recherche des coordonnées : coût réel au-dessus du coût au pire réservé", { rechercheId, coutUsd: cout, reserveUsd: coutReserve });
   }
-  const { error } = await admin.rpc("coordonnees_solder", {
+  const parametres = {
     p_recherche: rechercheId,
     p_resultat: s.resultat,
     p_cout_usd: Math.min(100, cout),
@@ -472,15 +509,30 @@ async function solder(admin: Admin, rechercheId: string, coutReserve: number, s:
     p_email_trouve: s.email ?? false,
     p_telephone_trouve: s.telephone ?? false,
     p_site_trouve: s.site ?? false,
-  });
-  if (error) {
-    console.error("Recherche des coordonnées : la réservation n'a pas pu être soldée ; elle reste comptée à son coût au pire", {
-      rechercheId,
-      code: error.code ?? null,
-    });
-    throw new SoldeError("Le coût d'une recherche n'a pas pu être enregistré : le passage s'arrête (la recherche reste comptée au pire).");
+  };
+  // Trois essais espacés (base occupée, réseau) ; « déjà soldée » (55000) est un succès : la base a pu la solder d'office.
+  let erreur: { code?: string | null } | null = null;
+  for (let essai = 0; essai <= PAUSES_SOLDE_MS.length; essai++) {
+    if (essai > 0) await attendre(PAUSES_SOLDE_MS[essai - 1]);
+    let r: { error: { code?: string | null } | null };
+    try {
+      r = await admin.rpc("coordonnees_solder", parametres);
+    } catch (e) {
+      r = { error: { code: (e as { code?: string })?.code ?? "reseau" } };
+    }
+    if (!r.error || r.error.code === "55000") {
+      if (r.error) console.warn("Recherche des coordonnées : la réservation était déjà soldée (d'office par la base)", { rechercheId });
+      return cout;
+    }
+    erreur = r.error;
+    // Une erreur qui ne passera pas en réessayant (paramètre refusé, ligne introuvable) : pas d'autre essai.
+    if (erreur.code === "22023" || erreur.code === "P0002" || erreur.code === "42501") break;
   }
-  return cout;
+  console.error("Recherche des coordonnées : la réservation n'a pas pu être soldée ; elle reste comptée à son coût au pire", {
+    rechercheId,
+    code: erreur?.code ?? null,
+  });
+  throw new SoldeError("Le coût d'une recherche n'a pas pu être enregistré : le passage s'arrête (la recherche reste comptée au pire).");
 }
 
 /**
@@ -515,10 +567,12 @@ export async function chercherCoordonnees(
   if (manque.length === 0) return { ...RIEN, skipped: "L'e-mail et le téléphone sont déjà connus : rien à chercher." };
   if (!deps.demander && !process.env.ANTHROPIC_API_KEY) return { ...RIEN, skipped: IA_PAS_BRANCHEE };
 
-  const [bureau, chantiers] = await Promise.all([
-    f.nature === "personne" && f.bureau_id ? admin.from("architects").select("name").eq("id", f.bureau_id).maybeSingle() : Promise.resolve({ data: null }),
+  const [bureau, chantiers, localites] = await Promise.all([
+    f.nature === "personne" && f.bureau_id ? admin.from("architects").select("name, email").eq("id", f.bureau_id).maybeSingle() : Promise.resolve({ data: null }),
     admin.from("projects").select("canton").eq("architect_id", architectId).limit(20),
+    deps.localites ? Promise.resolve(deps.localites) : localitesSuisses(admin),
   ]);
+  const emailDuBureau = ((bureau.data as { email?: string | null } | null)?.email ?? "").trim().toLowerCase() || null;
   const consigne = consignePour(f, manque, {
     bureau: (bureau.data as { name?: string } | null)?.name ?? null,
     cantonsDesChantiers: [...new Set((chantiers.data ?? []).map((p) => p.canton).filter(Boolean) as string[])],
@@ -543,6 +597,10 @@ export async function chercherCoordonnees(
 
   let solde: Solde | null = null;
   let consomme: Consommation | null = null;
+  // Ce qui a vraiment été écrit sur la fiche, même si une erreur arrive après : le solde le dit.
+  let siteEcrit = false;
+  let emailEcrit = false;
+  let telEcrit = false;
   let resultatFinal: ResultatRecherche | null = null;
   let echec: unknown = null;
   try {
@@ -559,7 +617,7 @@ export async function chercherCoordonnees(
     const verifier = async (sorte: "email" | "telephone", valeur: string, url: string | null, type: TypeDeSource | null, conf: Confiance) => {
       if (!isSafePublicUrl(url) || sourceInterdite(url) || conf === "faible") return null;
       if (type !== "site_du_bureau" && type !== "annuaire_professionnel") return null;
-      const site = estLeSiteDuBureau(url, f.name, f.website);
+      const site = estLeSiteDuBureau(url, f.name, f.website, { bureau: f.nature === "bureau", localites, localiteDeLaFiche: localityOf(f.address) });
       const page = await lire(url);
       if (!page || !coordonneeVerifiee({ html: page, nom: f.name, sorte, valeur, siteDuBureau: site })) return null;
       return { url, type: (site ? "site_du_bureau" : "annuaire_professionnel") as TypeDeSource, confiance: site ? "haute" : "moyenne" };
@@ -567,7 +625,10 @@ export async function chercherCoordonnees(
 
     const candidatEmail = rapport.email?.trim().toLowerCase() || null;
     let email: { valeur: string; url: string; type: TypeDeSource; confiance: string } | null = null;
-    if (manque.includes("email") && candidatEmail && isEmail(candidatEmail) && !(pasUnBureau && rapport.coordonnees_privees)) {
+    // Une personne rattachée à un bureau : jamais l'adresse de son bureau comme la sienne (la marquer « ne plus contacter »
+    // bloquerait alors toute lettre au bureau ; l'adresse est déjà sur la fiche du bureau).
+    const adresseDuBureau = candidatEmail !== null && candidatEmail === emailDuBureau;
+    if (manque.includes("email") && candidatEmail && isEmail(candidatEmail) && !adresseDuBureau && !(pasUnBureau && rapport.coordonnees_privees)) {
       const v = await verifier("email", candidatEmail, rapport.email_source_url, rapport.email_source_type, rapport.email_confidence);
       if (v) email = { valeur: candidatEmail, ...v };
     }
@@ -586,12 +647,10 @@ export async function chercherCoordonnees(
     const maintenant = new Date().toISOString();
     const { error: e1 } = await admin.from("architects").update({ email_checked_at: maintenant, email_search_failed_at: null }).eq("id", architectId);
     if (e1) throw new Error("Enregistrement de la recherche impossible.");
-    let siteEcrit = false;
     if (website) {
       const { data } = await admin.from("architects").update({ website }).eq("id", architectId).is("website", null).select("id");
       siteEcrit = (data ?? []).length > 0;
     }
-    let emailEcrit = false;
     if (email) {
       const { data } = await admin
         .from("architects")
@@ -602,7 +661,6 @@ export async function chercherCoordonnees(
         .select("id");
       emailEcrit = (data ?? []).length > 0;
     }
-    let telEcrit = false;
     if (phone) {
       const { data } = await admin
         .from("architects")
@@ -617,7 +675,13 @@ export async function chercherCoordonnees(
     const resultat = manque.every((m) => (m === "email" ? emailEcrit : telEcrit)) ? "trouve" : emailEcrit || telEcrit ? "partiel" : "rien";
     solde = { resultat, consomme, email: emailEcrit, telephone: telEcrit, site: siteEcrit };
     // Jamais une lettre au destinataire corrigé à la main, jamais pour une fiche marquée (recipients.ts le vérifie aussi).
-    const filled = emailEcrit ? await fillDraftRecipients(admin, architectId).catch(() => 0) : 0;
+    const filled = emailEcrit
+      ? await fillDraftRecipients(admin, architectId).catch((e) => {
+          // L'e-mail est enregistré ; le report dans les lettres sera refait au passage du matin.
+          console.error("Recherche des coordonnées : le report de l'e-mail dans les lettres a échoué", { architectId, classe: (e as Error)?.name ?? null });
+          return 0;
+        })
+      : 0;
     resultatFinal = {
       found: emailEcrit,
       foundPhone: telEcrit,
@@ -641,7 +705,7 @@ export async function chercherCoordonnees(
     // La consommation : celle de l'échec (ce qui a été facturé jusque-là), sinon celle d'une réponse déjà reçue ; sinon le
     // service a été appelé sans réponse connue : un appel au pire.
     const c = e instanceof RechercheEchouee ? e.consomme : (consomme ?? { ...consommationVide(), appelsSansUsage: e instanceof SearchUnavailableError ? 0 : 1 });
-    solde = { resultat: "echec", consomme: c, erreur: (e as Error)?.message || "Erreur inconnue." };
+    solde = { resultat: "echec", consomme: c, erreur: (e as Error)?.message || "Erreur inconnue.", email: emailEcrit, telephone: telEcrit, site: siteEcrit };
     // Échec noté sur la fiche : le passage du matin ne relance pas chaque jour une recherche payante vouée à l'échec.
     if (!(e instanceof SearchUnavailableError)) {
       await admin.from("architects").update({ email_search_failed_at: new Date().toISOString() }).eq("id", architectId);
@@ -649,7 +713,7 @@ export async function chercherCoordonnees(
   } finally {
     // Dans tous les cas, une seule fois : le coût réel (ou au pire quand il n'est pas connu) remplace la réservation.
     const s = solde ?? { resultat: "echec" as const, consomme: { ...consommationVide(), appelsSansUsage: 1 }, erreur: "Recherche interrompue." };
-    const cout = await solder(admin, rechercheId, coutReserve, s);
+    const cout = await solder(admin, rechercheId, coutReserve, s, deps.attendre ?? ((ms) => new Promise((r) => setTimeout(r, ms))));
     if (echec) {
       if (echec instanceof SearchUnavailableError) throw echec;
       throw new EchecPaye((echec as Error)?.message || "Erreur inconnue.", cout, echec);
