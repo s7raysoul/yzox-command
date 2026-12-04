@@ -177,17 +177,26 @@ test("tout chercher, plafond insuffisant : l'IA ne part pas, l'étape gratuite s
   assert.equal(d.appels(), 0);
   assert.equal(r.refus, "plafond_atteint");
   assert.match(r.iaPasPartie ?? "", /1,64 \$/);
-  assert.equal((b.tables.architectes_dossiers ?? []).length, 0);
+  // Le dossier gratuit est gardé (registre lu par le code, lecture du site), sans rien de l'IA ; l'essai sans IA est noté.
+  const gratuit = dossierLu(b.tables.architectes_dossiers?.[0]?.rapport);
+  assert.equal(gratuit?.complet, false);
+  assert.equal(gratuit?.registre.officiel?.ide, "CHE-123.456.789");
+  assert.ok(gratuit?.lectureGratuite);
+  assert.equal(b.tables.architectes_recherches[0].declenchee_par, "sans_ia");
   assert.equal(b.tables.architects[0].email_checked_at, null);
 });
 
-test("tout chercher : un rapport mal formé est un échec payé (soldé au coût réel), sans dossier ni écriture", async () => {
+test("tout chercher : un rapport mal formé est un échec payé (soldé au coût réel), sans rien de l'IA (le dossier gratuit seul)", async () => {
   const b = fauxClient({ architects: [fiche()] }, { budgetUsd: 5 });
   await assert.rejects(chercherToutSurLeBureau(b.client, "a1", deps("pas un objet")), EchecPaye);
   const l = b.tables.architectes_recherches[0];
   assert.equal(l.resultat, "echec");
   assert.ok(Number(l.cout_usd) > 0 && Number(l.cout_usd) < coutAuPireComplet());
-  assert.equal((b.tables.architectes_dossiers ?? []).length, 0);
+  // Seulement le dossier gratuit (le registre lu par le code n'est pas jeté), rien de l'IA.
+  const garde = (b.tables.architectes_dossiers ?? []).map((x) => dossierLu(x.rapport));
+  assert.equal(garde.length, 1);
+  assert.equal(garde[0]?.complet, false);
+  assert.equal(garde[0]?.registre.capital, null);
   const e = fauxClient({ architects: [fiche()] }, { budgetUsd: 5 });
   const dep = deps(rapport());
   dep.demanderComplet = async () => Promise.reject(new RechercheEchouee("coupée", consomme()));

@@ -39,6 +39,7 @@ import {
   demanderAvecPortee,
   ecrireSurLaFiche,
   enregistrerPropositions,
+  enregistrerSansIA,
   fusionner,
   lirePageAvecAdresseParDefaut,
   preparerLaFiche,
@@ -51,6 +52,7 @@ import {
   type Consommation,
   type Dependances,
   type Ecrit,
+  type Essais,
   type FichePrete,
   type Portee,
   type RaisonRefus,
@@ -60,6 +62,7 @@ import {
   type Verification,
 } from "./coordonnees";
 import { code } from "./motifs";
+import { phraseDesEssais } from "./phrases";
 import { localityOf, searchKey } from "./normalize";
 import { FORME_INDIVIDUELLE, adresseDeLEntreprise, butParUid, chercherAuRegistre, entrepriseParUid, nomSansMention, uidLisible, type Dependances as DependancesRegistre } from "./registre";
 import { isSafePublicUrl } from "./safe-url";
@@ -235,6 +238,10 @@ export type Dossier = {
   bureau: { taille: string | null; specialites: string[]; source: string | null; realisations: Realisation[] };
   nonTrouve: string[];
   note: string | null;
+  /** La recherche complète par l'IA a eu lieu (false : seulement le registre lu par le code et la lecture gratuite). */
+  complet?: boolean;
+  /** Ce que la lecture gratuite du site a fait (une ligne), ou null. */
+  lectureGratuite?: string | null;
 };
 
 export const LIMITES = { personnes: 15, realisations: 8, specialites: 8, nonTrouve: 10 };
@@ -437,6 +444,32 @@ export async function registreParLeCode(
   }
 }
 
+/** Le dossier gratuit : le registre lu par le code et la lecture du site, sans rien de l'IA. */
+export function dossierSansIA(officiel: Dossier["registre"]["officiel"], lectureGratuite: string | null): Dossier {
+  return {
+    version: 1,
+    registre: { officiel, forme: null, capital: null, dateInscription: null, siege: null, source: null, personnes: [] },
+    bureau: { taille: null, specialites: [], source: null, realisations: [] },
+    nonTrouve: [],
+    note: null,
+    complet: false,
+    lectureGratuite,
+  };
+}
+
+/** Garde un dossier (architectes_dossiers) ; une erreur est journalisée, jamais levée. Rend vrai s'il a été gardé. */
+export async function garderDossier(admin: Admin, architectId: string, rechercheId: string | null, coutUsd: number, dossier: Dossier, coordonnees?: Rapport): Promise<boolean> {
+  const { error } = await admin.from("architectes_dossiers").insert({
+    architect_id: architectId,
+    recherche_id: rechercheId,
+    cout_usd: Math.min(100, Math.max(0, coutUsd)),
+    rapport: dossier as never,
+    sources: sourcesDuDossier(dossier, coordonnees),
+  });
+  if (error) console.error("Recherche complète : le dossier n'a pas pu être gardé", { architectId, code: error.code ?? null });
+  return !error;
+}
+
 // ——— Le déroulé ———
 
 export type ResultatComplet = ResultatRecherche & { complete: true; dossierGarde?: boolean };
@@ -448,14 +481,16 @@ export type DependancesCompletes = Dependances & {
 };
 
 /** La consigne de la recherche complète : la fiche, ce qui est déjà connu (registre lu par le code, étape sans IA). */
-export function consigneComplete(p: FichePrete, officiel: Dossier["registre"]["officiel"], sansIA: ResultatSansIA | null): string {
-  const base = consignePour(p.f, p.manque.length ? p.manque : ["email", "telephone"], { ...(p.extras ?? {}), ...(sansIA ? { sansIA } : {}) });
+export function consigneComplete(p: FichePrete, restant: ("email" | "telephone")[], officiel: Dossier["registre"]["officiel"], sansIA: ResultatSansIA | null): string {
+  // Ce que l'étape gratuite a déjà trouvé n'est pas redemandé (relecture) : la consigne ne demande que ce qui manque encore.
+  const base = consignePour(p.f, restant.length ? restant : ["email", "telephone"], { ...(p.extras ?? {}), ...(sansIA ? { sansIA } : {}) });
+  const dejaTrouve = restant.length === 0 ? "Les coordonnées sont déjà connues : ne les cherche pas ; rapporte-les à null dans « coordonnees »." : "";
   const connu = [
     p.f.email ? `E-mail déjà connu : ${p.f.email}` : "",
     p.f.phone ? `Téléphone déjà connu : ${p.f.phone}` : "",
     officiel ? `Registre du commerce (déjà lu) : ${[officiel.raison, officiel.forme, officiel.ide ? `IDE ${officiel.ide}` : "", officiel.adresse].filter(Boolean).join(", ")}` : "",
   ].filter(Boolean);
-  return [base, ...connu, "Recherche complète demandée : coordonnées, registre du commerce (capital, inscription, personnes et parts), bureau (taille, spécialités, réalisations récentes en Suisse romande)."].join("\n");
+  return [base, dejaTrouve, ...connu, "Recherche complète demandée : coordonnées, registre du commerce (capital, inscription, personnes et parts), bureau (taille, spécialités, réalisations récentes en Suisse romande)."].filter(Boolean).join("\n");
 }
 
 /**
@@ -489,23 +524,34 @@ export async function chercherToutSurLeBureau(admin: Admin, architectId: string,
   const { data: source } = await admin.from("architects").select("source_nom, source_id").eq("id", architectId).maybeSingle();
   const officiel = await (deps.registre ?? registreParLeCode)({ name: p.f.name, canton: p.f.canton, address: p.f.address, source_nom: source?.source_nom ?? null, source_id: source?.source_id ?? null }).catch(() => null);
 
-  // Sans IA possible : l'étape gratuite est écrite (sans marquer la fiche « cherchée » s'il manque encore quelque chose).
+  const essais: Essais = {
+    sitesEssayes: sansIA?.essayes ?? [],
+    site: sansIA?.site ?? null,
+    pagesLues: sansIA?.pagesLues.length ?? 0,
+    ...(sansIA?.siteAVerifier ? { siteAVerifier: sansIA.siteAVerifier } : {}),
+    ...(sansIA?.sansEssai ? { sansEssai: sansIA.sansEssai } : {}),
+  };
+  // Ce que la lecture gratuite a fait, en une ligne durable pour la carte (« Site lu sans IA le … : … »).
+  const trouvesSansIA = [vSansIA.email ? "e-mail" : null, vSansIA.phone ? "téléphone" : null].filter(Boolean);
+  const lectureGratuite =
+    p.manque.length === 0
+      ? null
+      : [phraseDesEssais(essais) || "Aucun site essayé.", trouvesSansIA.length ? `Trouvé : ${trouvesSansIA.join(" et ")}.` : "Rien de vérifié sur le site."].join(" ").slice(0, 300);
+
+  /** Le dossier gratuit (le registre lu par le code, la lecture du site), gardé quand l'IA ne part pas ou échoue. */
+  const garderDossierGratuit = async (rechercheId: string | null) => {
+    if (!officiel && !lectureGratuite) return;
+    await garderDossier(admin, architectId, rechercheId, 0, dossierSansIA(officiel, lectureGratuite));
+  };
+
+  // Sans IA possible : l'étape gratuite est écrite avec sa ligne « sans_ia » (sans marquer la fiche « cherchée » s'il manque
+  // encore quelque chose), et le dossier gratuit est gardé.
   const ecrireSansIA = async (raison: string, refus?: { refus: RaisonRefus; resteUsd?: number }): Promise<ResultatComplet> => {
-    const ecrit: Ecrit = { site: false, email: false, telephone: false };
-    if (vSansIA.email || vSansIA.phone || vSansIA.website) await ecrireSurLaFiche(admin, architectId, vSansIA, ecrit, { marquerCherchee: restant.length === 0 });
-    const propositions = await enregistrerPropositions(admin, architectId, null, vSansIA.refusees);
-    return {
-      ...RIEN,
-      found: ecrit.email,
-      foundPhone: ecrit.telephone,
-      email: ecrit.email ? vSansIA.email!.valeur : null,
-      phone: ecrit.telephone ? vSansIA.phone!.valeur : null,
-      iaPasPartie: raison,
-      propositions,
-      essais: { sitesEssayes: sansIA?.essayes ?? [], site: sansIA?.site ?? null, pagesLues: sansIA?.pagesLues.length ?? 0, ...(sansIA?.siteAVerifier ? { siteAVerifier: sansIA.siteAVerifier } : {}), ...(sansIA?.sansEssai ? { sansEssai: sansIA.sansEssai } : {}) },
-      complete: true,
-      ...(refus ?? {}),
-    };
+    const fait = p.manque.length
+      ? await enregistrerSansIA(admin, p, vSansIA, essais, deps, { iaPasPartie: raison }, { marquerCherchee: restant.length === 0 })
+      : { ...RIEN, iaPasPartie: raison };
+    await garderDossierGratuit(null);
+    return { ...fait, iaPasPartie: raison, essais, complete: true, ...(refus ?? {}) };
   };
   if (!deps.demanderComplet && !process.env.ANTHROPIC_API_KEY) return ecrireSansIA(IA_PAS_BRANCHEE);
 
@@ -532,7 +578,7 @@ export async function chercherToutSurLeBureau(admin: Admin, architectId: string,
   let echec: unknown = null;
   try {
     const signal = AbortSignal.timeout(DELAI_SERVICE_MS);
-    const reponse = await (deps.demanderComplet ?? ((c, s, sig) => demanderAvecPortee(c, s, PORTEE_COMPLETE, sig)))(consigneComplete(p, officiel, sansIA), CONSIGNE_COMPLETE, signal);
+    const reponse = await (deps.demanderComplet ?? ((c, s, sig) => demanderAvecPortee(c, s, PORTEE_COMPLETE, sig)))(consigneComplete(p, restant, officiel, sansIA), CONSIGNE_COMPLETE, signal);
     consomme = reponse.consomme;
     const valide = validerDossier(reponse.rapport, { bureau });
     if ("erreur" in valide) throw new RechercheEchouee(`Rapport refusé : ${valide.erreur}.`, consomme);
@@ -543,16 +589,10 @@ export async function chercherToutSurLeBureau(admin: Admin, architectId: string,
     await ecrireSurLaFiche(admin, architectId, v, ecrit, { marquerCherchee: true });
     const propositions = await enregistrerPropositions(admin, architectId, rechercheId, v.refusees);
     // 6. Le dossier.
-    const dossier: Dossier = { ...valide.dossier, registre: { ...valide.dossier.registre, officiel } };
+    const dossier: Dossier = { ...valide.dossier, registre: { ...valide.dossier.registre, officiel }, complet: true, lectureGratuite };
     const cout = coutDe(consomme);
-    const { error: e } = await admin.from("architectes_dossiers").insert({
-      architect_id: architectId,
-      recherche_id: rechercheId,
-      cout_usd: Math.min(100, cout),
-      rapport: dossier as never,
-      sources: sourcesDuDossier(dossier, valide.coordonnees),
-    });
-    if (e) console.error("Recherche complète : le dossier n'a pas pu être gardé", { architectId, code: e.code ?? null });
+    const garde = await garderDossier(admin, architectId, rechercheId, cout, dossier, valide.coordonnees);
+    const e = garde ? null : { code: "ecriture" };
     const res = resultatDe(p.manque, ecrit.email, ecrit.telephone);
     solde = { resultat: p.manque.length === 0 ? "trouve" : res, consomme, email: ecrit.email, telephone: ecrit.telephone, site: ecrit.site, motifs: [...v.motifs] };
     const filled = ecrit.email ? await completerLesLettres(admin, architectId) : 0;
@@ -582,6 +622,12 @@ export async function chercherToutSurLeBureau(admin: Admin, architectId: string,
     const s = solde ?? { resultat: "echec" as const, consomme: { ...consommationVide(), appelsSansUsage: 1 }, erreur: "Recherche interrompue." };
     const cout = await solder(admin, rechercheId, coutReserve, s, deps.attendre ?? attendreParDefaut);
     if (echec) {
+      // L'IA a échoué : l'étape gratuite est écrite quand même, avec sa ligne « sans_ia », sans marquer la fiche « cherchée » ;
+      // le registre lu par le code n'est pas jeté (dossier gratuit).
+      if (!ecrit.email && !ecrit.telephone && !ecrit.site && p.manque.length) {
+        await enregistrerSansIA(admin, p, vSansIA, essais, deps, { iaPasPartie: "L'IA a échoué." }, { marquerCherchee: false }).catch(() => undefined);
+      }
+      await garderDossierGratuit(null).catch(() => undefined);
       if (echec instanceof SearchUnavailableError) throw echec;
       throw new EchecPaye((echec as Error)?.message || "Erreur inconnue.", cout, echec);
     }
@@ -640,6 +686,8 @@ export function dossierLu(json: unknown): Dossier | null {
       .filter((s): s is string => Boolean(s))
       .slice(0, LIMITES.nonTrouve),
     note: libre(d.note, 300),
+    complet: d.complet !== false,
+    lectureGratuite: libre(d.lectureGratuite, 300),
   };
 }
 

@@ -1064,7 +1064,7 @@ function lecteurAvecAdresse(deps: Dependances): (url: string) => Promise<PageLue
  * l'étape a vérifié, garde les propositions, solde à 0 $ dans tous les cas. Une réservation refusée (déjà en cours, « ne
  * plus contacter ») : rien n'est écrit, la raison est rendue.
  */
-async function enregistrerSansIA(
+export async function enregistrerSansIA(
   admin: Admin,
   p: FichePrete,
   v: Verification,
@@ -1280,15 +1280,6 @@ export async function chercherCoordonnees(
     };
   } catch (e) {
     echec = e;
-    // L'IA a échoué, mais l'étape sans IA avait vérifié quelque chose : c'est écrit quand même (rien ne l'a encore été).
-    if ((vSansIA.email || vSansIA.phone || vSansIA.website) && !ecrit.email && !ecrit.telephone && !ecrit.site) {
-      try {
-        await ecrireSurLaFiche(admin, architectId, vSansIA, ecrit);
-        await enregistrerPropositions(admin, architectId, rechercheId, vSansIA.refusees);
-      } catch {
-        // Déjà en échec : le solde le dit ; ce qui a pu être écrit est compté (ecrit).
-      }
-    }
     // La consommation : celle de l'échec (ce qui a été facturé jusque-là), sinon celle d'une réponse déjà reçue ; sinon le
     // service a été appelé sans réponse connue : un appel au pire.
     const c = e instanceof RechercheEchouee ? e.consomme : (consomme ?? { ...consommationVide(), appelsSansUsage: e instanceof SearchUnavailableError ? 0 : 1 });
@@ -1302,6 +1293,12 @@ export async function chercherCoordonnees(
     const s = solde ?? { resultat: "echec" as const, consomme: { ...consommationVide(), appelsSansUsage: 1 }, erreur: "Recherche interrompue." };
     const cout = await solder(admin, rechercheId, coutReserve, s, deps.attendre ?? attendreParDefaut);
     if (echec) {
+      // L'IA a échoué : ce que l'étape sans IA a fait est écrit quand même, avec sa ligne « sans_ia » au registre, SANS marquer
+      // la fiche « cherchée » (relecture : elle revient après le délai d'un échec, pas après 90 jours).
+      if (!deja.enregistre && !ecrit.email && !ecrit.telephone && !ecrit.site) {
+        deja.enregistre = true;
+        await enregistrerSansIA(admin, p, vSansIA, essais, deps, { iaPasPartie: "L'IA a échoué." }, { marquerCherchee: false }).catch(() => undefined);
+      }
       if (echec instanceof SearchUnavailableError) throw echec;
       throw new EchecPaye((echec as Error)?.message || "Erreur inconnue.", cout, echec);
     }

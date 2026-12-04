@@ -455,7 +455,9 @@ test("double appui sur le bouton : la seconde recherche est refusée par la base
   liberer();
   assert.ok((await premiere) instanceof EchecPaye);
   assert.equal(s.appels(), 1);
-  assert.equal(b.tables.architectes_recherches.length, 1);
+  // Une seule recherche payante ; après son échec, l'essai sans IA est noté à 0 $.
+  assert.deepEqual(b.tables.architectes_recherches.map((l) => l.declenchee_par), ["bouton", "sans_ia"]);
+  assert.equal(b.tables.architectes_recherches[1].cout_usd, 0);
 });
 
 test("échec avec consommation connue : soldé « echec » au coût réel ; la date d'échec est posée ; EchecPaye porte le coût", async () => {
@@ -995,4 +997,17 @@ test("relecture 5 : l'outil de lecture de page refusé par le compte arrête le 
     }),
     (e) => e instanceof SearchUnavailableError && /lire les pages web/.test((e as Error).message),
   );
+});
+
+test("relecture I4 : trouvaille partielle sans IA, puis échec de l'IA : écrite avec sa ligne « sans IA », sans marquer la fiche pour 90 jours", async () => {
+  const b = fauxClient({ architects: [fiche()] });
+  const contactSansEmail = CONTACT_ESSAI.replace(/<a href="mailto:[^<]+<\/a>/, "");
+  const s = avecSiteDevine(rapport(), { "https://www.atelier-essai.ch/": ACCUEIL_ESSAI, "https://www.atelier-essai.ch/contact": contactSansEmail });
+  s.deps.demander = async () => Promise.reject(new RechercheEchouee("coupée", consomme()));
+  await assert.rejects(chercherCoordonnees(b.client, "a1", { declencheePar: "bouton", force: true, deps: s.deps }), EchecPaye);
+  const f = b.tables.architects[0];
+  assert.equal(f.phone, "026 000 12 34", "écrit malgré l'échec de l'IA");
+  assert.equal(f.email_checked_at, null, "pas marquée pour 90 jours");
+  assert.ok(f.email_search_failed_at, "reprise après le délai d'un échec");
+  assert.deepEqual(b.tables.architectes_recherches.map((l) => [l.declenchee_par, l.resultat]), [["bouton", "echec"], ["sans_ia", "partiel"]]);
 });

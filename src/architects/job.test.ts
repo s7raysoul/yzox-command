@@ -141,7 +141,11 @@ test("les échecs comptent dans le bilan : leur coût est dépensé", async () =
   assert.equal(r.searched, 3);
   assert.equal(Math.round(r.spentUsd * 100) / 100, 0.6);
   assert.ok(toutesSoldees(b.tables));
-  assert.equal(b.tables.architectes_recherches.every((l) => l.resultat === "echec"), true);
+  const payantes = b.tables.architectes_recherches.filter((l) => l.declenchee_par === "matin");
+  assert.equal(payantes.length, 3);
+  assert.equal(payantes.every((l) => l.resultat === "echec"), true);
+  // Après chaque échec, l'essai sans IA est noté à 0 $ (la fiche n'est pas marquée « cherchée »).
+  assert.equal(b.tables.architectes_recherches.filter((l) => l.declenchee_par === "sans_ia" && l.cout_usd === 0).length, 3);
 });
 
 test("un solde impossible arrête le passage ; la ligne reste comptée au pire", async () => {
