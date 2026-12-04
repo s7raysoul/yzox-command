@@ -4,16 +4,21 @@ import {
   PHRASES_PAS_DE_RECHERCHE,
   adresseApresAjout,
   ajouterDepuisLeRegistre,
+  HOMONYME_EXPLICATION,
+  MOTS_DE_BUREAU_POUR_ESSAI,
   complementDepuisLeRegistre,
-  ficheCorrespondante,
+  estIndividuelle,
   filtreDuCarnet,
+  natureDuNom,
+  rapprochement,
   lancerApresAjout,
   lireRaison,
   raisonDuPlafond,
   raisonSurLaFiche,
 } from "./annuaire";
 import { coutAuPire } from "./coordonnees";
-import { enqueteEnCours, phraseSansEnqueteEnCours } from "./fiche";
+import { readFileSync } from "node:fs";
+import { enqueteEnCours, jourAZurich, phraseSansEnqueteEnCours } from "./fiche";
 import { PLAFOND_ATTEINT, PLAFOND_A_ZERO, type Budget } from "./plafond";
 import type { EntrepriseRegistre } from "./registre";
 
@@ -33,6 +38,8 @@ const entreprise = (o: Partial<EntrepriseRegistre> = {}): EntrepriseRegistre => 
   localite: "Fribourg",
   canton: "FR",
   enLiquidation: false,
+  succursale: false,
+  architecture: true,
   ...o,
 });
 
@@ -70,23 +77,26 @@ function fausseBase(lignes: Ligne[]) {
               if (lignes.some((l) => l.name_key === v.name_key || (v.source_id && l.source_nom === v.source_nom && l.source_id === v.source_id))) {
                 return { data: null, error: { code: "23505", message: "doublon" } };
               }
-              const l = { id: `n${lignes.length + 1}`, address: null, canton: null, source_nom: null, source_id: null, ...v };
+              // La base pose la nature par nature_de_nom (même règle que natureDuNom).
+              const l = { id: `n${lignes.length + 1}`, address: null, canton: null, source_nom: null, source_id: null, nature: natureDuNom(String(v.name)), ...v };
               lignes.push(l);
-              return { data: { id: l.id }, error: null };
+              return { data: { id: l.id, nature: l.nature }, error: null };
             },
           }),
         }),
         update: (v: Ligne) => {
           const filtres: Record<string, unknown> = {};
+          const appliquer = () => {
+            ecritures.push({ op: "update", valeurs: v, filtres });
+            const cibles = lignes.filter((l) => l.id === filtres.id && Object.entries(filtres).every(([k, x]) => !k.endsWith(" is") || l[k.slice(0, -3)] === x));
+            for (const l of cibles) Object.assign(l, v);
+            return cibles;
+          };
           const b = {
             eq: (k: string, x: unknown) => ((filtres[k] = x), b),
             is: (k: string, x: unknown) => ((filtres[`${k} is`] = x), b),
-            select: async () => {
-              ecritures.push({ op: "update", valeurs: v, filtres });
-              const cibles = lignes.filter((l) => l.id === filtres.id && Object.entries(filtres).every(([k, x]) => !k.endsWith(" is") || l[k.slice(0, -3)] === x));
-              for (const l of cibles) Object.assign(l, v);
-              return { data: cibles.map((l) => ({ id: l.id })), error: null };
-            },
+            then: (ok: (r: unknown) => void) => ok({ data: null, error: (appliquer(), null) }),
+            select: async () => ({ data: appliquer().map((l) => ({ id: l.id })), error: null }),
           };
           return b;
         },
@@ -104,20 +114,24 @@ test("filtreDuCarnet : nom normalisé ou numéro IDE déjà pris ; rien d'autre 
   assert.equal(filtreDuCarnet([entreprise({ nom: "SA", uid: "pas un numéro" })]), null);
 });
 
-test("ficheCorrespondante : le numéro IDE d'abord, puis le nom normalisé", () => {
-  const fiches = [
-    { id: "a", name_key: "atelier essai zorglub", source_nom: null, source_id: null },
-    { id: "b", name_key: "autre nom", source_nom: "zefix", source_id: "CHE100000001" },
-  ];
-  assert.equal(ficheCorrespondante(entreprise(), fiches)?.id, "b");
-  assert.equal(ficheCorrespondante(entreprise({ uid: "CHE100000009" }), fiches)?.id, "a");
-  assert.equal(ficheCorrespondante(entreprise({ nom: "Inconnu Essai", uid: "CHE100000009" }), fiches), null);
+test("rapprochement : même numéro IDE ; même nom et même canton (ou canton vide) ; homonyme d'un autre canton ; autre numéro IDE déjà posé", () => {
+  const f = (o: Record<string, unknown>) => ({ id: "x", name_key: "atelier essai zorglub", source_nom: null, source_id: null, canton: null, ...o }) as { id: string; name_key: string; source_nom: string | null; source_id: string | null; canton: string | null };
+  assert.equal(rapprochement(entreprise(), [f({ id: "b", name_key: "autre nom", source_nom: "zefix", source_id: "CHE100000001" })])?.sorte, "meme");
+  assert.equal(rapprochement(entreprise(), [f({ canton: "FR" })])?.sorte, "meme");
+  assert.equal(rapprochement(entreprise(), [f({ canton: null })])?.sorte, "meme");
+  assert.equal(rapprochement(entreprise({ canton: "VD" }), [f({ canton: "GE" })])?.sorte, "autre-canton");
+  assert.equal(rapprochement(entreprise(), [f({ canton: "FR", source_nom: "zefix", source_id: "CHE100000999" })])?.sorte, "autre-entreprise");
+  assert.equal(rapprochement(entreprise({ nom: "Inconnu Essai", uid: "CHE100000009" }), [f({})]), null);
+  // « SA » et « Sàrl » donnent la même clé : c'est bien un homonyme, pas la même fiche.
+  assert.equal(rapprochement(entreprise({ nom: "Atelier Essai Zorglub SA", canton: "GE" }), [f({ canton: "VD" })])?.sorte, "autre-canton");
+  // « en liquidation » ne change pas la clé.
+  assert.equal(rapprochement(entreprise({ nom: "Atelier Essai Zorglub Sàrl en liquidation", uid: "CHE100000005" }), [f({ canton: "FR" })])?.sorte, "meme");
 });
 
 test("ajout depuis le registre : fiche « annuaire » créée avec sa source, son adresse et son canton", async () => {
   const base = fausseBase([]);
   const r = await ajouterDepuisLeRegistre(base.client, entreprise(), "2026-12-04T10:00:00.000Z");
-  assert.deepEqual(r, { etat: "cree", id: "n1", complete: false });
+  assert.deepEqual(r, { etat: "cree", id: "n1", nature: "bureau" });
   assert.deepEqual(base.ecritures[0].valeurs, {
     name: "Atelier Essai Zorglub Sàrl",
     name_key: "atelier essai zorglub",
@@ -135,9 +149,9 @@ test("ajout depuis le registre : fiche « annuaire » créée avec sa source, so
 });
 
 test("déjà dans le carnet (fiche des avis, même nom) : aucune seconde fiche ; adresse, canton et source complétés seulement s'ils manquent", async () => {
-  const base = fausseBase([{ id: "a1", name_key: "atelier essai zorglub", origine: "avis", address: null, canton: null, source_nom: null, source_id: null }]);
+  const base = fausseBase([{ id: "a1", name_key: "atelier essai zorglub", origine: "avis", nature: "bureau", address: null, canton: null, source_nom: null, source_id: null }]);
   const r = await ajouterDepuisLeRegistre(base.client, entreprise(), "2026-12-04T10:00:00.000Z");
-  assert.deepEqual(r, { etat: "existe", id: "a1", complete: true });
+  assert.deepEqual(r, { etat: "existe", id: "a1", complete: true, pasComplete: null });
   assert.equal(base.ecritures.filter((e) => e.op === "insert").length, 0);
   const maj = base.ecritures.find((e) => e.op === "update")!;
   assert.deepEqual(maj.valeurs, {
@@ -154,23 +168,25 @@ test("déjà dans le carnet (fiche des avis, même nom) : aucune seconde fiche ;
 });
 
 test("déjà dans le carnet, adresse saisie à la main : rien n'est écrasé", async () => {
-  const base = fausseBase([{ id: "m1", name_key: "atelier essai zorglub", origine: "main", address: "Adresse saisie à la main", canton: "VD", source_nom: null, source_id: null }]);
+  const base = fausseBase([{ id: "m1", name_key: "atelier essai zorglub", origine: "main", nature: "bureau", address: "Adresse saisie à la main", canton: "FR", source_nom: null, source_id: null }]);
   const r = await ajouterDepuisLeRegistre(base.client, entreprise(), "2026-12-04T10:00:00.000Z");
   assert.equal(r.etat, "existe");
   const maj = base.ecritures.find((e) => e.op === "update")!;
   assert.ok(!("address" in maj.valeurs) && !("canton" in maj.valeurs));
   assert.equal(base.lignes[0].address, "Adresse saisie à la main");
-  assert.equal(base.lignes[0].canton, "VD");
+  assert.equal(base.lignes[0].canton, "FR");
 });
 
 test("déjà prise au registre (même numéro IDE) et complète : ouverte telle quelle, aucune écriture", async () => {
   const base = fausseBase([{ id: "z1", name_key: "ancien nom", origine: "annuaire", address: "Rue 1, 1700 Fribourg", canton: "FR", source_nom: "zefix", source_id: "CHE100000001" }]);
-  assert.deepEqual(await ajouterDepuisLeRegistre(base.client, entreprise()), { etat: "existe", id: "z1", complete: false });
+  assert.deepEqual(await ajouterDepuisLeRegistre(base.client, entreprise()), { etat: "existe", id: "z1", complete: false, pasComplete: null });
   assert.equal(base.ecritures.length, 0);
 });
 
 test("complementDepuisLeRegistre : rien quand tout est rempli", () => {
-  assert.deepEqual(complementDepuisLeRegistre({ address: "x", canton: "FR", source_nom: "zefix" }, entreprise(), "t"), {});
+  assert.deepEqual(complementDepuisLeRegistre({ address: "x", canton: "FR", source_nom: "zefix", nature: "bureau" }, entreprise(), "t"), {});
+  // Autre canton : jamais rien.
+  assert.deepEqual(complementDepuisLeRegistre({ address: null, canton: "GE", source_nom: null, nature: "bureau" }, entreprise(), "t"), {});
 });
 
 test("nom trop court pour une fiche : refus, rien d'écrit", async () => {
@@ -193,16 +209,20 @@ test("raisonDuPlafond : à 0, épuisé (moins qu'une recherche au pire), illisib
 });
 
 test("raisonSurLaFiche : « ne plus contacter », collectivité, déjà connues, IA pas branchée", () => {
-  const f = { name: "Atelier Essai Zorglub", email: null, phone: null, ne_plus_contacter: false };
+  const f = { name: "Atelier Essai Zorglub", email: null, phone: null, ne_plus_contacter: false, nature: "bureau" };
   assert.equal(raisonSurLaFiche({ ...f, ne_plus_contacter: true }, true), "ne-plus-contacter");
   assert.equal(raisonSurLaFiche({ ...f, name: "Commune de Zorglub" }, true), "collectivite");
   assert.equal(raisonSurLaFiche({ ...f, email: "a@b.ch", phone: "000" }, true), "deja-connues");
   assert.equal(raisonSurLaFiche(f, false), "ia");
   assert.equal(raisonSurLaFiche({ ...f, email: "a@b.ch" }, true), null);
+  // Choix du 4.12.2026 : seulement un bureau, jamais une entreprise en liquidation.
+  assert.equal(raisonSurLaFiche({ ...f, nature: "personne" }, true), "pas-un-bureau");
+  assert.equal(raisonSurLaFiche({ ...f, nature: null }, true), "pas-un-bureau");
+  assert.equal(raisonSurLaFiche(f, true, { enLiquidation: true }), "liquidation");
 });
 
 test("lancerApresAjout : plafond à 0 → la fiche reste créée, aucune tâche, la raison va dans l'adresse", async () => {
-  const base = fausseBase([{ id: "n1", name: "Atelier Essai Zorglub", email: null, phone: null, ne_plus_contacter: false }]);
+  const base = fausseBase([{ id: "n1", name: "Atelier Essai Zorglub", email: null, phone: null, ne_plus_contacter: false, nature: "bureau" }]);
   let taches = 0;
   const l = await lancerApresAjout(base.client, "n1", {
     iaBranchee: true,
@@ -215,7 +235,7 @@ test("lancerApresAjout : plafond à 0 → la fiche reste créée, aucune tâche,
 });
 
 test("lancerApresAjout : plafond suffisant → la tâche de la fiche part (une seule)", async () => {
-  const base = fausseBase([{ id: "n1", name: "Atelier Essai Zorglub", email: null, phone: null, ne_plus_contacter: false }]);
+  const base = fausseBase([{ id: "n1", name: "Atelier Essai Zorglub", email: null, phone: null, ne_plus_contacter: false, nature: "bureau" }]);
   const lancees: string[] = [];
   const l = await lancerApresAjout(base.client, "n1", { iaBranchee: true, lireLeBudget: async () => budget({}), lancer: async (id) => (lancees.push(id), { jobId: "j1" }) });
   assert.deepEqual(l, { lancee: true, jobId: "j1" });
@@ -226,9 +246,9 @@ test("lancerApresAjout : plafond suffisant → la tâche de la fiche part (une s
 test("lancerApresAjout : « ne plus contacter » ou rien à chercher → le plafond n'est même pas lu", async () => {
   let lectures = 0;
   const lire = async () => (lectures++, budget({}));
-  const marquee = fausseBase([{ id: "n1", name: "Atelier Essai Zorglub", email: null, phone: null, ne_plus_contacter: true }]);
+  const marquee = fausseBase([{ id: "n1", name: "Atelier Essai Zorglub", email: null, phone: null, ne_plus_contacter: true, nature: "bureau" }]);
   assert.deepEqual(await lancerApresAjout(marquee.client, "n1", { iaBranchee: true, lireLeBudget: lire, lancer: async () => ({ jobId: "x" }) }), { lancee: false, raison: "ne-plus-contacter" });
-  const complete = fausseBase([{ id: "n1", name: "Atelier Essai Zorglub", email: "a@b.ch", phone: "000", ne_plus_contacter: false }]);
+  const complete = fausseBase([{ id: "n1", name: "Atelier Essai Zorglub", email: "a@b.ch", phone: "000", ne_plus_contacter: false, nature: "bureau" }]);
   const l = await lancerApresAjout(complete.client, "n1", { iaBranchee: true, lireLeBudget: lire, lancer: async () => ({ jobId: "x" }) });
   assert.deepEqual(l, { lancee: false, raison: "deja-connues" });
   assert.equal(adresseApresAjout("n1", l), "/architectes/n1");
@@ -236,7 +256,7 @@ test("lancerApresAjout : « ne plus contacter » ou rien à chercher → le plaf
 });
 
 test("lancerApresAjout : la tâche refuse de partir → « echec », sans exception", async () => {
-  const base = fausseBase([{ id: "n1", name: "Atelier Essai Zorglub", email: null, phone: null, ne_plus_contacter: false }]);
+  const base = fausseBase([{ id: "n1", name: "Atelier Essai Zorglub", email: null, phone: null, ne_plus_contacter: false, nature: "bureau" }]);
   assert.deepEqual(await lancerApresAjout(base.client, "n1", { iaBranchee: true, lireLeBudget: async () => budget({}), lancer: async () => ({ error: "non" }) }), { lancee: false, raison: "echec" });
   assert.deepEqual(
     await lancerApresAjout(base.client, "n1", { iaBranchee: true, lireLeBudget: async () => budget({}), lancer: () => Promise.reject(new Error("réseau")) }),
@@ -257,4 +277,84 @@ test("enqueteEnCours : fin d'enquête aujourd'hui ou plus tard ; sans elle, le d
   assert.equal(enqueteEnCours({ inquiry_end: null, offer_deadline: "2026-12-20T12:00:00+01:00" }, "2026-12-04"), true);
   assert.equal(enqueteEnCours({ inquiry_end: null, offer_deadline: null }, "2026-12-04"), false);
   assert.match(phraseSansEnqueteEnCours(true), /Vaud et de Genève/);
+});
+
+test("homonyme d'un autre canton : rien n'est écrit, et le message dit comment ajouter le second", async () => {
+  const base = fausseBase([{ id: "g1", name_key: "atelier essai zorglub", origine: "avis", nature: "bureau", address: "Rue 1, 1200 Genève", canton: "GE", source_nom: null, source_id: null }]);
+  const r = await ajouterDepuisLeRegistre(base.client, entreprise({ nom: "Atelier Essai Zorglub SA", canton: "VD" }));
+  assert.equal(r.etat, "homonyme");
+  assert.ok(r.etat === "homonyme" && r.message.includes("autre canton") && r.message.includes(HOMONYME_EXPLICATION));
+  assert.equal(base.ecritures.length, 0);
+  assert.equal(base.lignes[0].address, "Rue 1, 1200 Genève");
+});
+
+test("même nom, autre numéro IDE déjà posé : rien n'est écrit, même dans le même canton", async () => {
+  const base = fausseBase([{ id: "z1", name_key: "atelier essai zorglub", origine: "annuaire", nature: "bureau", address: "Rue 1, 1700 Fribourg", canton: "FR", source_nom: "zefix", source_id: "CHE100000999" }]);
+  const r = await ajouterDepuisLeRegistre(base.client, entreprise());
+  assert.equal(r.etat, "homonyme");
+  assert.equal(base.ecritures.length, 0);
+  assert.equal(base.lignes[0].source_id, "CHE100000999");
+});
+
+test("complément refusé par la base (numéro déjà sur une autre fiche) : la raison est dite", async () => {
+  const base = fausseBase([{ id: "a1", name_key: "atelier essai zorglub", origine: "avis", nature: "bureau", address: null, canton: "FR", source_nom: null, source_id: null }]);
+  const client = base.client as unknown as { from: (t: string) => Record<string, unknown> };
+  const from = client.from;
+  client.from = (t: string) => {
+    const q = from(t) as { update: (v: unknown) => unknown };
+    return { ...q, update: () => ({ eq: function () { return this; }, is: function () { return this; }, select: async () => ({ data: null, error: { code: "23505", message: "doublon" } }) }) };
+  };
+  const r = await ajouterDepuisLeRegistre(base.client, entreprise());
+  assert.deepEqual(r, { etat: "existe", id: "a1", complete: false, pasComplete: "Sa fiche n'a pas été complétée : ce numéro IDE est déjà sur une autre fiche du carnet." });
+});
+
+test("raison individuelle : la fiche ne garde que le code postal et la localité (ni rue, ni « c/o »)", async () => {
+  const base = fausseBase([]);
+  const e = entreprise({ nom: "Zorglub Essai", forme: "Entreprise individuelle", rue: "c/o Essai, Chemin de l'Essai 2", uid: "CHE100000007" });
+  assert.equal(estIndividuelle(e), true);
+  const r = await ajouterDepuisLeRegistre(base.client, e);
+  assert.equal(r.etat, "cree");
+  assert.equal(base.lignes[0].address, "1700 Fribourg");
+  assert.equal(base.lignes[0].nature, null);
+  // Une personne qui porte « Architectes » dans sa raison individuelle : prudence, la rue n'est pas gardée non plus.
+  assert.equal(estIndividuelle(entreprise({ nom: "Zorglub Essai Architectes", forme: "Entreprise individuelle" })), true);
+  assert.equal(estIndividuelle(entreprise()), false);
+});
+
+test("complément d'une fiche qui n'est pas un bureau : seulement le code postal et la localité", () => {
+  const c = complementDepuisLeRegistre({ address: null, canton: null, source_nom: null, nature: "personne" }, entreprise(), "t");
+  assert.equal(c.address, "1700 Fribourg");
+});
+
+test("natureDuNom suit les mots de public.nature_de_nom (texte de la migration)", () => {
+  const sql = readFileSync("supabase/migrations/20261207100000_architectes_personnes.sql", "utf8");
+  const mots = sql.match(/~ ' \(([^)]*)\) '/)?.[1].split("|");
+  assert.deepEqual(mots, MOTS_DE_BUREAU_POUR_ESSAI);
+  assert.equal(natureDuNom("Atelier Essai Zorglub Sàrl"), "bureau");
+  assert.equal(natureDuNom("Zorglub & Cie"), "bureau");
+  assert.equal(natureDuNom("Zorglub Essai"), null);
+});
+
+test("lancerApresAjout : une personne ou une fiche à classer → la recherche ne part pas toute seule (le plafond n'est pas lu)", async () => {
+  let lectures = 0;
+  const base = fausseBase([{ id: "n1", name: "Zorglub Essai", email: null, phone: null, ne_plus_contacter: false, nature: null }]);
+  const l = await lancerApresAjout(base.client, "n1", { iaBranchee: true, lireLeBudget: async () => (lectures++, budget({})), lancer: async () => ({ jobId: "x" }) });
+  assert.deepEqual(l, { lancee: false, raison: "pas-un-bureau" });
+  assert.equal(adresseApresAjout("n1", l), "/architectes/n1?recherche=pas-un-bureau");
+  assert.equal(lectures, 0);
+});
+
+test("lancerApresAjout : une entreprise en liquidation → la recherche ne part pas toute seule", async () => {
+  const base = fausseBase([{ id: "n1", name: "Atelier Essai Zorglub SA en liquidation", email: null, phone: null, ne_plus_contacter: false, nature: "bureau" }]);
+  const l = await lancerApresAjout(base.client, "n1", { iaBranchee: true, enLiquidation: true, lireLeBudget: async () => budget({}), lancer: async () => ({ jobId: "x" }) });
+  assert.deepEqual(l, { lancee: false, raison: "liquidation" });
+});
+
+test("jourAZurich : un délai entre minuit et 2 h à Zurich compte pour le bon jour (pas celui de Greenwich)", () => {
+  // 4.12 à 23 h 30 à Greenwich = 5.12 à 0 h 30 à Zurich.
+  assert.equal(jourAZurich("2026-12-04T23:30:00+00:00"), "2026-12-05");
+  assert.equal(jourAZurich("2026-12-04"), "2026-12-04");
+  // Délai le 5.12 à 1 h 30 (heure de Zurich), lu le 5.12 : encore en cours ; le 6.12 : passé.
+  assert.equal(enqueteEnCours({ inquiry_end: null, offer_deadline: "2026-12-05T00:30:00Z" }, "2026-12-05"), true);
+  assert.equal(enqueteEnCours({ inquiry_end: null, offer_deadline: "2026-12-05T00:30:00Z" }, "2026-12-06"), false);
 });

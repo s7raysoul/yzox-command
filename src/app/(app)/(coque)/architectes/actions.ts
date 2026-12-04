@@ -150,8 +150,9 @@ export type EtatAjout = {
 } | null;
 
 /** Après un ajout : la recherche de l'e-mail et du téléphone part toute seule, sous le plafond (src/architects/annuaire.ts). */
-async function lancerLaRecherche(supabase: Awaited<ReturnType<typeof requireUser>>["supabase"], id: string): Promise<Lancement> {
+async function lancerLaRecherche(supabase: Awaited<ReturnType<typeof requireUser>>["supabase"], id: string, enLiquidation = false): Promise<Lancement> {
   return lancerApresAjout(supabase, id, {
+    enLiquidation,
     iaBranchee: Boolean(process.env.ANTHROPIC_API_KEY),
     lireLeBudget: () => lireBudget(supabase),
     lancer: (fiche) => startArchitectSearch(fiche),
@@ -197,12 +198,16 @@ export async function ajouterDuRegistre(uid: string): Promise<EtatRegistre> {
   if (!e) return { error: "Cette entreprise n'est plus au registre du commerce : rien n'est ajouté." };
   const r = await ajouterDepuisLeRegistre(createAdminClient(), e);
   if (r.etat === "refus") return { error: r.message };
+  // Le nom est au carnet pour une autre entreprise : rien n'est écrit, l'écran le dit (sans ouvrir la fiche de l'autre).
+  if (r.etat === "homonyme") return { error: r.message };
   revalidatePath("/architectes");
   revalidatePath(`/architectes/${r.id}`);
   if (r.etat === "existe") {
-    return { id: r.id, adresse: `/architectes/${r.id}`, message: r.complete ? "Déjà dans votre carnet : fiche complétée avec le registre." : "Déjà dans votre carnet." };
+    const message = r.complete ? "Déjà dans votre carnet : fiche complétée avec le registre." : r.pasComplete ? `Déjà dans votre carnet. ${r.pasComplete}` : "Déjà dans votre carnet.";
+    return { id: r.id, adresse: `/architectes/${r.id}`, message };
   }
-  const lancement = await lancerLaRecherche(supabase, r.id);
+  // Seulement un bureau, et jamais une entreprise en liquidation : la recherche payante part toute seule (annuaire.ts).
+  const lancement = await lancerLaRecherche(supabase, r.id, e.enLiquidation);
   return { id: r.id, adresse: adresseApresAjout(r.id, lancement), message: `Fiche ajoutée depuis le registre du commerce.${lancement.lancee ? MESSAGE_RECHERCHE : ""}` };
 }
 

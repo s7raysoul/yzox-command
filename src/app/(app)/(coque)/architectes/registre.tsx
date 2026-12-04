@@ -1,6 +1,6 @@
 import { ArrowRight, Building2, Landmark, Plus, SearchX } from "lucide-react";
 import { nomDuCanton, type SigleCanton } from "@/architects/cantons";
-import { COLONNES_CARNET, ficheCorrespondante, filtreDuCarnet, type FicheDuCarnet } from "@/architects/annuaire";
+import { COLONNES_CARNET, HOMONYME_EXPLICATION, estIndividuelle, filtreDuCarnet, rapprochement, type FicheDuCarnet, type Rapprochement } from "@/architects/annuaire";
 import {
   REGISTRE_LIEN,
   REGISTRE_MAX,
@@ -47,7 +47,7 @@ export function RegistreEnAttente() {
 
 /**
  * « Dans le registre du commerce » (lot « recherche-par-nom ») : les entreprises inscrites dont le nom correspond, lues en
- * direct (une requête par recherche envoyée, mémoire de dix minutes ; src/architects/registre.ts), puis UNE lecture légère du
+ * direct (une requête par affichage avec un nom cherché ; src/architects/registre.ts), puis UNE lecture légère du
  * carnet (la table, pas de fonction de la base) pour dire « Déjà dans votre carnet ». Rendue en flux sous le carnet : elle ne
  * le retarde jamais, et un registre muet ne le cache pas.
  */
@@ -73,11 +73,14 @@ export async function PartieRegistre({ q, portee, adresseReste, adresseAjout }: 
   }
 
   // « Déjà dans votre carnet » : une lecture légère de la table (même nom normalisé, ou même numéro IDE déjà pris au registre).
+  // Si elle échoue, l'écran ne sait pas qui y est déjà : il le dit, et ne propose aucun ajout.
   let fiches: FicheDuCarnet[] = [];
+  let carnetLu = true;
   const filtre = filtreDuCarnet(r.entreprises);
   if (filtre) {
     const { supabase } = await requireUser();
-    const { data } = await supabase.from("architects").select(COLONNES_CARNET).or(filtre).limit(REGISTRE_MAX * 2);
+    const { data, error } = await supabase.from("architects").select(COLONNES_CARNET).or(filtre).limit(REGISTRE_MAX * 2);
+    carnetLu = !error;
     fiches = data ?? [];
   }
 
@@ -98,12 +101,20 @@ export async function PartieRegistre({ q, portee, adresseReste, adresseAjout }: 
       ) : (
         <>
           <p className="px-[18px] pb-1 text-second text-encre-2">
-            {`Entreprises actives ${ouLaPortee(portee)}.`}
+            {`Entreprises inscrites ${ouLaPortee(portee)}, les architectes d'abord.`}
             {r.plus ? ` Les ${REGISTRE_MAX} premières : précisez le nom pour en voir d'autres.` : ""}
           </p>
+          {!carnetLu && (
+            <div className="px-[18px] pb-2">
+              <Avis ton="attention" annonce={false}>
+                Votre carnet n&apos;a pas pu être lu : impossible de dire lesquelles y sont déjà. Rien ne peut être ajouté pour l&apos;instant ; réessayez dans
+                un moment.
+              </Avis>
+            </div>
+          )}
           <ul className="lg:grid lg:grid-cols-2">
             {r.entreprises.map((e) => (
-              <EntrepriseDuRegistre key={e.uid} e={e} fiche={ficheCorrespondante(e, fiches)} />
+              <EntrepriseDuRegistre key={e.uid} e={e} lien={carnetLu ? rapprochement(e, fiches) : null} carnetLu={carnetLu} />
             ))}
           </ul>
         </>
@@ -126,23 +137,38 @@ export async function PartieRegistre({ q, portee, adresseReste, adresseAjout }: 
   );
 }
 
-function EntrepriseDuRegistre({ e, fiche }: { e: EntrepriseRegistre; fiche: FicheDuCarnet | null }) {
+function EntrepriseDuRegistre({ e, lien, carnetLu }: { e: EntrepriseRegistre; lien: Rapprochement<FicheDuCarnet> | null; carnetLu: boolean }) {
   const lieu = [e.localite, e.canton].filter(Boolean).join(", ");
-  // Déjà au carnet, mais sans adresse ou sans source : un appui l'ouvre en la complétant (rien n'est écrasé).
-  const aCompleter = fiche && (!fiche.address || !fiche.source_nom || !fiche.canton);
+  const fiche = lien?.fiche ?? null;
+  // La même fiche, sans adresse, sans canton ou sans source : un appui l'ouvre en la complétant (rien n'est écrasé).
+  const aCompleter = lien?.sorte === "meme" && (!lien.fiche.address || !lien.fiche.source_nom || !lien.fiche.canton);
   return (
     <li className="flex gap-3 border-t border-filet px-[18px] py-3 first:border-t-0 lg:[&:nth-child(2)]:border-t-0">
-      <PastilleRonde>{fiche ? <Building2 /> : <Landmark />}</PastilleRonde>
+      <PastilleRonde>{lien?.sorte === "meme" ? <Building2 /> : <Landmark />}</PastilleRonde>
       <div className="min-w-0 flex-1 space-y-1.5">
         <p className="text-courant font-semibold [overflow-wrap:anywhere]">{e.nom}</p>
         <p className="text-second text-encre-2">
           {[e.forme, lieu].filter(Boolean).join(" · ") || "Lieu pas connu"}
           <span className="sr-only">{`. Numéro IDE ${uidLisible(e.uid)}.`}</span>
         </p>
-        {e.enLiquidation && (
-          <Pastille ton="neutre">En liquidation</Pastille>
+        {(e.enLiquidation || !e.architecture) && (
+          <p className="flex flex-wrap gap-1.5">
+            {e.enLiquidation && <Pastille ton="neutre">En liquidation</Pastille>}
+            {/* Ni le nom ni le but ne disent « architecte » : une autre activité qui porte le même nom. */}
+            {!e.architecture && <Pastille ton="neutre">Autre activité</Pastille>}
+          </p>
         )}
-        {fiche ? (
+        {lien && fiche && lien.sorte !== "meme" ? (
+          <div className="flex flex-col items-start gap-1.5 pt-0.5">
+            <p className="text-second font-semibold text-encre-2">
+              {lien.sorte === "autre-canton" ? "Même nom dans votre carnet, autre canton" : "Même nom dans votre carnet, autre entreprise"}
+            </p>
+            <BoutonLien href={`/architectes/${fiche.id}`} variante="secondaire" taille="compacte" icone={ArrowRight} className="max-sm:w-full">
+              Ouvrir la fiche
+            </BoutonLien>
+            <p className="text-second text-encre-2">{HOMONYME_EXPLICATION}</p>
+          </div>
+        ) : fiche ? (
           <div className="flex flex-col items-start gap-1.5 pt-0.5">
             <p className="text-second font-semibold text-action-texte">Déjà dans votre carnet</p>
             {aCompleter ? (
@@ -153,11 +179,11 @@ function EntrepriseDuRegistre({ e, fiche }: { e: EntrepriseRegistre; fiche: Fich
               </BoutonLien>
             )}
           </div>
-        ) : (
+        ) : carnetLu ? (
           <div className="pt-0.5">
-            <AjouterDuRegistre uid={e.uid} nom={e.nom} />
+            <AjouterDuRegistre uid={e.uid} nom={e.nom} chercher={!estIndividuelle(e) && !e.enLiquidation} />
           </div>
-        )}
+        ) : null}
       </div>
     </li>
   );

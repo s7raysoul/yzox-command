@@ -100,8 +100,20 @@ export function phraseDuJournal(lignes: LigneJournal[], nomDe: (id: string | nul
  * d'enquête (un appel d'offres), le délai de l'offre (offer_deadline). Sans aucune de ces dates : pas « en cours ».
  */
 export function enqueteEnCours(p: { inquiry_end: string | null; offer_deadline?: string | null }, aujourdhui: string): boolean {
-  if (p.inquiry_end) return p.inquiry_end.slice(0, 10) >= aujourdhui;
-  return Boolean(p.offer_deadline && p.offer_deadline.slice(0, 10) >= aujourdhui);
+  if (p.inquiry_end) return jourAZurich(p.inquiry_end) >= aujourdhui;
+  return Boolean(p.offer_deadline && jourAZurich(p.offer_deadline) >= aujourdhui);
+}
+
+const JOUR_ZURICH = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", timeZone: "Europe/Zurich" });
+
+/**
+ * Le jour (AAAA-MM-JJ) d'une date de la base, lu à Zurich : une date seule telle quelle ; une heure (« 2026-12-04T23:30:00Z »,
+ * soit le 5 à 0 h 30 à Zurich) ramenée au jour de Zurich, pas à celui de Greenwich.
+ */
+export function jourAZurich(valeur: string): string {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(valeur)) return valeur;
+  const d = new Date(valeur);
+  return Number.isNaN(d.getTime()) ? valeur.slice(0, 10) : JOUR_ZURICH.format(d);
 }
 
 /**

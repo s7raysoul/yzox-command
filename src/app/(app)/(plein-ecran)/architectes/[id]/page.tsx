@@ -32,6 +32,7 @@ import { NatureDeLaFiche } from "./nature-de-la-fiche";
 import { NePlusContacter } from "./ne-plus-contacter";
 import { NotesForm } from "./notes-form";
 import { RechercheEnCours } from "./recherche-en-cours";
+import { EN_FILE_RECENTE_MS, SUIVI_MAX_MS } from "@/architects/suivi";
 
 
 // Où en est une lettre ou une offre envoyée : vert pour ce qui avance, neutre pour le reste.
@@ -71,18 +72,21 @@ async function loadFiche(id: string) {
 }
 
 /**
- * Une recherche des coordonnées de cette fiche qui tourne (lancée à l'ajout ou par le bouton) : une lecture légère des tâches
- * de la dernière demi-heure (une recherche dure 6 minutes au plus).
+ * Une recherche des coordonnées de cette fiche qui tourne (lancée à l'ajout ou par le bouton) : une lecture légère des tâches.
+ * Une tâche commencée compte si elle a moins de SUIVI_MAX_MS ; une tâche encore « en file » seulement si elle a moins de deux
+ * minutes (au-delà, son déclenchement a échoué : elle ne partira plus, la fiche remontre le bouton).
  */
 async function rechercheQuiTourne(id: string) {
   const { supabase } = await requireUser();
+  const maintenant = Date.now();
+  const enFile = new Date(maintenant - EN_FILE_RECENTE_MS).toISOString();
   return supabase
     .from("jobs")
     .select("id")
     .eq("type", "architects")
-    .in("status", ["queued", "running"])
     .eq("payload->>architectId", id)
-    .gte("created_at", new Date(Date.now() - 30 * 60_000).toISOString())
+    .gte("created_at", new Date(maintenant - SUIVI_MAX_MS).toISOString())
+    .or(`status.eq.running,and(status.eq.queued,created_at.gte.${enFile})`)
     .order("created_at", { ascending: false })
     .limit(1);
 }
@@ -176,7 +180,8 @@ export default async function ArchitectPage({
   const aujourdhui = todayZurich();
   const enCours = projets.filter((p) => enqueteEnCours(p, aujourdhui));
   const autres = projets.filter((p) => !enqueteEnCours(p, aujourdhui));
-  const rechercheEnCours = taches?.[0]?.id ?? null;
+  // L'adresse dit « echec » (la tâche n'a pas pu partir) : la phrase d'échec et le bouton se montrent toujours.
+  const rechercheEnCours = pasDeRecherche === "echec" ? null : (taches?.[0]?.id ?? null);
   const duRegistre = lieu?.source_nom === REGISTRE_SOURCE_NOM;
   const envois = sent ?? [];
   // Les chantiers se comptent sous « Ses chantiers » (la liste, et ceux pour vos métiers, nommés) ; ici, ce qu'ont donné les envois.
@@ -221,8 +226,8 @@ export default async function ArchitectPage({
 
       <div className="flex flex-col gap-3 px-3 pt-4">
         {/* Juste après un ajout : la recherche des coordonnées tourne, ou la fiche dit pourquoi elle n'est pas partie. */}
-        {!marque && rechercheEnCours && <RechercheEnCours key={rechercheEnCours} jobId={rechercheEnCours} />}
-        {!rechercheEnCours && pasDeRecherche && pasDeRecherche !== "deja-connues" && !architect.email_checked_at && (
+        {!marque && rechercheEnCours && <RechercheEnCours key={rechercheEnCours} jobId={rechercheEnCours} architectId={architect.id} hasEmail={Boolean(architect.email)} />}
+        {!rechercheEnCours && pasDeRecherche && pasDeRecherche !== "deja-connues" && (pasDeRecherche === "echec" || !architect.email_checked_at) && (
           <Avis ton="attention" annonce={false}>
             {PHRASES_PAS_DE_RECHERCHE[pasDeRecherche].phrase}
             {PHRASES_PAS_DE_RECHERCHE[pasDeRecherche].reglages && (
@@ -409,6 +414,8 @@ function LigneChantier({ p, depuis, enCours = false }: { p: Chantier; depuis: st
       pastille={p.canton ?? <FileText />}
       titre={displayHeading(p)}
       titreSurDeuxLignes
+      // En cours : la date de fin se lit en entier (retour à la ligne plutôt que points de suspension).
+      sousTitreEntier={enCours}
       sousTitre={[p.commune, enCours && fin ? `${p.inquiry_end ? "enquête" : "offre"} jusqu'au ${shortDate(fin)}` : p.published_on && `publié le ${shortDate(p.published_on)}`].filter(Boolean).join(", ")}
       fleche
     />

@@ -1,33 +1,67 @@
 // Une fiche née du registre du commerce (origine « annuaire », lot « recherche-par-nom », 4.12.2026), et la règle qui dit si
-// la recherche de l'e-mail et du téléphone peut partir tout de suite après un ajout (depuis le registre ou à la main).
+// la recherche de l'e-mail et du téléphone part toute seule après un ajout (depuis le registre ou à la main).
 //
 // Écriture par la clé de service, après que l'action serveur a vérifié la session du membre (en-tête de la migration
 // 20261204100000) : seule la clé de service peut poser l'origine « annuaire » (déclencheur architects_origine) et la source.
 // Aucune migration : les colonnes de source (source_nom, source_id, source_url, source_lu_le) et l'origine « annuaire »
 // existent depuis 20261207100000.
 //
-// Une seule fiche par nom (name_key reste unique) : si le nom normalisé est déjà au carnet (fiche venue des avis, ajoutée à
-// la main, ou déjà prise au registre), rien n'est créé ; la fiche existante est seulement complétée là où elle est vide
-// (adresse, canton, source), jamais écrasée. La nature suit les règles de la base (nature_de_nom : « bureau » pour une forme
-// juridique ou un mot sans ambiguïté, sinon « à classer », jamais « personne » devinée) ; « ne plus contacter » reste vrai.
+// Une seule fiche par nom normalisé (name_key est unique en base) : « Atelier X SA » et « Atelier X Sàrl » ont la même clé.
+// Le rapprochement d'une entreprise du registre avec une fiche du carnet (rapprochement) est donc prudent :
+//   - même numéro IDE déjà posé sur la fiche : c'est elle ;
+//   - même nom, mais la fiche porte un AUTRE numéro IDE du registre : une autre entreprise (rien n'est écrit) ;
+//   - même nom, la fiche a un canton et ce n'est pas celui du registre : un homonyme d'un autre canton (rien n'est écrit) ;
+//   - même nom, canton vide ou égal : c'est elle, complétée là où elle est vide (adresse, canton, source), jamais écrasée.
+// La nature suit les règles de la base (nature_de_nom : « bureau » pour une forme juridique ou un mot sans ambiguïté, sinon
+// « à classer », jamais « personne » devinée) ; « ne plus contacter » reste vrai. Une raison individuelle, ou une fiche qui
+// n'est pas un bureau, ne garde que le code postal et la localité (la rue est souvent un domicile).
 // Sans Next (essais : annuaire.test.ts).
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
 import { coutAuPire, nomDeCollectivite } from "./coordonnees";
-import { architectNameKey } from "./normalize";
+import { architectNameKey, plain } from "./normalize";
 import { PLAFOND_ATTEINT, PLAFOND_A_ZERO, type Budget } from "./plafond";
-import { adresseDeLEntreprise, REGISTRE_SOURCE_NOM, type EntrepriseRegistre } from "./registre";
+import { adresseCourte, adresseDeLEntreprise, FORME_INDIVIDUELLE, nomSansMention, REGISTRE_SOURCE_NOM, type EntrepriseRegistre } from "./registre";
 
 type Client = SupabaseClient<Database>;
 
-export type FicheDuCarnet = { id: string; name_key: string; source_nom: string | null; source_id: string | null; address: string | null; canton: string | null };
+export type FicheDuCarnet = {
+  id: string;
+  name_key: string;
+  nature: string | null;
+  source_nom: string | null;
+  source_id: string | null;
+  address: string | null;
+  canton: string | null;
+};
 
 /** Les colonnes lues pour reconnaître une entreprise du registre déjà au carnet (une lecture légère de la table). */
-export const COLONNES_CARNET = "id, name_key, source_nom, source_id, address, canton";
+export const COLONNES_CARNET = "id, name_key, nature, source_nom, source_id, address, canton";
 
-/** La clé d'une entreprise du registre dans le carnet (null : nom trop court pour une fiche). */
-export const cleDuRegistre = (e: Pick<EntrepriseRegistre, "nom">) => architectNameKey(e.nom);
+/** La clé d'une entreprise du registre dans le carnet, sans « en liquidation » ni « succursale de … » (null : trop court). */
+export const cleDuRegistre = (e: Pick<EntrepriseRegistre, "nom">) => architectNameKey(nomSansMention(e.nom));
+
+/**
+ * La nature que la base donnera à ce nom (même règle que public.nature_de_nom, migration 20261207100000 ; annuaire.test.ts
+ * compare la liste des mots au texte de la migration) : « bureau » ou null.
+ */
+const MOTS_DE_BUREAU = ["s a r l", "s a", "et cie", "sarl", "sa", "gmbh", "ag", "sagl", "snc", "cie", "ltd", "architectes", "architekten", "architecture", "architektur", "atelier", "ateliers", "bureau", "studio", "associes", "partenaires", "partner", "partners"];
+export const MOTS_DE_BUREAU_POUR_ESSAI = MOTS_DE_BUREAU;
+export function natureDuNom(nom: string): "bureau" | null {
+  const t = ` ${plain(nom)} `;
+  return MOTS_DE_BUREAU.some((m) => t.includes(` ${m} `)) ? "bureau" : null;
+}
+
+/** L'entreprise est-elle celle d'une personne (raison individuelle, ou nom qui ne dit pas un bureau) ? */
+export function estIndividuelle(e: Pick<EntrepriseRegistre, "nom" | "forme">): boolean {
+  return e.forme === FORME_INDIVIDUELLE || natureDuNom(nomSansMention(e.nom)) !== "bureau";
+}
+
+/** L'adresse gardée pour cette entreprise : complète pour un bureau, code postal et localité pour une personne. */
+export function adresseGardee(e: EntrepriseRegistre, individuelle = estIndividuelle(e)): string | null {
+  return individuelle ? adresseCourte(e) : adresseDeLEntreprise(e);
+}
 
 /**
  * Le filtre « or » de PostgREST qui retrouve au carnet les entreprises d'une liste : même nom normalisé, ou même numéro IDE
@@ -44,17 +78,36 @@ export function filtreDuCarnet(entreprises: Pick<EntrepriseRegistre, "nom" | "ui
   return parties.length ? parties.join(",") : null;
 }
 
-/** La fiche du carnet qui correspond à une entreprise du registre : d'abord par numéro IDE, sinon par nom normalisé. */
-export function ficheCorrespondante<F extends Pick<FicheDuCarnet, "name_key" | "source_nom" | "source_id">>(e: Pick<EntrepriseRegistre, "nom" | "uid">, fiches: F[]): F | null {
+/** Comment une entreprise du registre se rapproche d'une fiche du carnet. */
+export type Rapprochement<F> =
+  | { sorte: "meme"; fiche: F }
+  /** Même nom, mais la fiche est déjà une autre entreprise du registre (autre numéro IDE). */
+  | { sorte: "autre-entreprise"; fiche: F }
+  /** Même nom, autre canton. */
+  | { sorte: "autre-canton"; fiche: F };
+
+/** Le rapprochement prudent (voir l'en-tête) ; null : aucune fiche ne porte ce nom ni ce numéro. */
+export function rapprochement<F extends Pick<FicheDuCarnet, "name_key" | "source_nom" | "source_id" | "canton">>(
+  e: Pick<EntrepriseRegistre, "nom" | "uid" | "canton">,
+  fiches: F[],
+): Rapprochement<F> | null {
   const parUid = fiches.find((f) => f.source_nom === REGISTRE_SOURCE_NOM && f.source_id === e.uid);
-  if (parUid) return parUid;
+  if (parUid) return { sorte: "meme", fiche: parUid };
   const cle = cleDuRegistre(e);
-  return (cle && fiches.find((f) => f.name_key === cle)) || null;
+  const parNom = cle ? fiches.find((f) => f.name_key === cle) : undefined;
+  if (!parNom) return null;
+  if (parNom.source_nom === REGISTRE_SOURCE_NOM && parNom.source_id && parNom.source_id !== e.uid) return { sorte: "autre-entreprise", fiche: parNom };
+  if (parNom.canton && e.canton && parNom.canton !== e.canton) return { sorte: "autre-canton", fiche: parNom };
+  return { sorte: "meme", fiche: parNom };
 }
 
-/** Ce qu'il manque à une fiche existante et que le registre peut donner, sans rien écraser. Vide : rien à écrire. */
-export function complementDepuisLeRegistre(f: Pick<FicheDuCarnet, "address" | "canton" | "source_nom">, e: EntrepriseRegistre, maintenant: string) {
-  const adresse = adresseDeLEntreprise(e);
+/**
+ * Ce qu'il manque à la MÊME fiche (rapprochement « meme ») et que le registre peut donner, sans rien écraser. Une fiche qui
+ * n'est pas un bureau, ou une raison individuelle, ne reçoit que le code postal et la localité. Vide : rien à écrire.
+ */
+export function complementDepuisLeRegistre(f: Pick<FicheDuCarnet, "address" | "canton" | "source_nom" | "nature">, e: EntrepriseRegistre, maintenant: string) {
+  if (f.canton && e.canton && f.canton !== e.canton) return {};
+  const adresse = adresseGardee(e, f.nature !== "bureau" || estIndividuelle(e));
   return {
     ...(!f.address && adresse ? { address: adresse } : {}),
     ...(!f.canton && e.canton ? { canton: e.canton, canton_source: "annuaire" } : {}),
@@ -62,11 +115,22 @@ export function complementDepuisLeRegistre(f: Pick<FicheDuCarnet, "address" | "c
   };
 }
 
-export type ResultatAjoutRegistre = { etat: "cree" | "existe"; id: string; complete: boolean } | { etat: "refus"; message: string };
+/**
+ * Ce que dit l'écran quand le patron veut ajouter une entreprise dont le nom est déjà au carnet pour une AUTRE entreprise :
+ * vrai et faisable aujourd'hui (le carnet garde une fiche par nom, sans « SA » ni « Sàrl »).
+ */
+export const HOMONYME_EXPLICATION =
+  "Votre carnet garde une seule fiche par nom (sans « SA » ni « Sàrl »). Pour ajouter aussi celle-ci, ajoutez-la à la main avec sa localité dans le nom.";
+
+export type ResultatAjoutRegistre =
+  | { etat: "cree"; id: string; nature: string | null }
+  | { etat: "existe"; id: string; complete: boolean; pasComplete: string | null }
+  | { etat: "homonyme"; id: string; message: string }
+  | { etat: "refus"; message: string };
 
 /**
- * Crée la fiche d'une entreprise du registre, ou rend celle du carnet qui porte déjà son nom (complétée là où elle est vide).
- * `admin` : la clé de service (l'action a vérifié la session du membre avant).
+ * Crée la fiche d'une entreprise du registre, ou rend la même fiche du carnet (complétée là où elle est vide), ou refuse
+ * d'écrire sur l'homonyme d'une autre entreprise. `admin` : la clé de service (l'action a vérifié la session avant).
  */
 export async function ajouterDepuisLeRegistre(admin: Client, e: EntrepriseRegistre, maintenant = new Date().toISOString()): Promise<ResultatAjoutRegistre> {
   const cle = cleDuRegistre(e);
@@ -75,15 +139,16 @@ export async function ajouterDepuisLeRegistre(admin: Client, e: EntrepriseRegist
   const lire = () => admin.from("architects").select(COLONNES_CARNET).or(filtre!).limit(5);
   const { data: existantes, error } = await lire();
   if (error) return { etat: "refus", message: "Le carnet n'a pas pu être lu. Réessayez." };
-  const existante = ficheCorrespondante(e, existantes ?? []);
-  if (existante) return completer(admin, existante, e, maintenant);
+  const r = rapprochement(e, existantes ?? []);
+  if (r) return suite(admin, r, e, maintenant);
 
+  const individuelle = estIndividuelle(e);
   const { data: creee, error: erreurCreation } = await admin
     .from("architects")
     .insert({
       name: e.nom,
       name_key: cle,
-      address: adresseDeLEntreprise(e),
+      address: adresseGardee(e, individuelle),
       // Le canton du registre (« annuaire ») : la base le garde tant qu'un membre n'en choisit pas un autre.
       ...(e.canton ? { canton: e.canton, canton_source: "annuaire" } : {}),
       origine: "annuaire",
@@ -92,36 +157,62 @@ export async function ajouterDepuisLeRegistre(admin: Client, e: EntrepriseRegist
       source_url: e.iri,
       source_lu_le: maintenant,
     })
-    .select("id")
+    .select("id, nature")
     .maybeSingle();
-  if (creee) return { etat: "cree", id: creee.id, complete: false };
-  // Créée entre-temps par un autre geste (même nom ou même numéro, 23505) : celle-là.
+  if (creee) {
+    // Filet : la base n'a pas fait un bureau de ce nom alors que la rue a été gardée : seule la localité reste.
+    if (creee.nature !== "bureau" && !individuelle) await admin.from("architects").update({ address: adresseCourte(e) }).eq("id", creee.id);
+    return { etat: "cree", id: creee.id, nature: creee.nature };
+  }
+  // Créée entre-temps par un autre geste (même nom ou même numéro, 23505) : on la relit.
   if (erreurCreation?.code === "23505") {
     const { data: apres } = await lire();
-    const deja = ficheCorrespondante(e, apres ?? []);
-    if (deja) return completer(admin, deja, e, maintenant);
+    const deja = rapprochement(e, apres ?? []);
+    if (deja) return suite(admin, deja, e, maintenant);
   }
   return { etat: "refus", message: "La fiche n'a pas pu être créée. Réessayez." };
 }
 
+async function suite(admin: Client, r: Rapprochement<FicheDuCarnet>, e: EntrepriseRegistre, maintenant: string): Promise<ResultatAjoutRegistre> {
+  if (r.sorte !== "meme") {
+    const qui = r.sorte === "autre-canton" ? "une entreprise d'un autre canton" : "une autre entreprise du registre";
+    return { etat: "homonyme", id: r.fiche.id, message: `Ce nom est déjà dans votre carnet pour ${qui} : rien n'a été écrit sur sa fiche. ${HOMONYME_EXPLICATION}` };
+  }
+  return completer(admin, r.fiche, e, maintenant);
+}
+
 async function completer(admin: Client, f: FicheDuCarnet, e: EntrepriseRegistre, maintenant: string): Promise<ResultatAjoutRegistre> {
   const complement = complementDepuisLeRegistre(f, e, maintenant);
-  if (Object.keys(complement).length === 0) return { etat: "existe", id: f.id, complete: false };
+  if (Object.keys(complement).length === 0) return { etat: "existe", id: f.id, complete: false, pasComplete: null };
   // Chaque champ seulement s'il est encore vide au moment d'écrire (un membre a pu le remplir entre-temps).
   let q = admin.from("architects").update(complement).eq("id", f.id);
   if ("address" in complement) q = q.is("address", null);
   if ("canton" in complement) q = q.is("canton", null);
   if ("source_nom" in complement) q = q.is("source_nom", null);
   const { data, error } = await q.select("id");
-  // Un complément refusé (même numéro IDE déjà sur une autre fiche, champ rempli entre-temps) n'empêche pas d'ouvrir la fiche.
-  return { etat: "existe", id: f.id, complete: !error && (data ?? []).length > 0 };
+  if (error) {
+    const pourquoi = error.code === "23505" ? "ce numéro IDE est déjà sur une autre fiche du carnet" : "l'enregistrement a échoué";
+    return { etat: "existe", id: f.id, complete: false, pasComplete: `Sa fiche n'a pas été complétée : ${pourquoi}.` };
+  }
+  if ((data ?? []).length === 0) return { etat: "existe", id: f.id, complete: false, pasComplete: "Sa fiche n'a pas été complétée : elle a été modifiée entre-temps." };
+  return { etat: "existe", id: f.id, complete: true, pasComplete: null };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
 // La recherche des coordonnées juste après un ajout.
 
 /** Pourquoi la recherche n'est pas partie : un code court, qui va dans l'adresse de la fiche (`?recherche=…`). */
-export type RaisonPasDeRecherche = "plafond-zero" | "plafond-atteint" | "plafond-illisible" | "ia" | "ne-plus-contacter" | "collectivite" | "deja-connues" | "echec";
+export type RaisonPasDeRecherche =
+  | "plafond-zero"
+  | "plafond-atteint"
+  | "plafond-illisible"
+  | "ia"
+  | "ne-plus-contacter"
+  | "collectivite"
+  | "deja-connues"
+  | "pas-un-bureau"
+  | "liquidation"
+  | "echec";
 
 /** La phrase de chaque raison (une phrase fixe : rien de l'adresse ne s'affiche tel quel). `reglages` : lien vers le plafond. */
 export const PHRASES_PAS_DE_RECHERCHE: Record<RaisonPasDeRecherche, { phrase: string; reglages: boolean }> = {
@@ -132,6 +223,14 @@ export const PHRASES_PAS_DE_RECHERCHE: Record<RaisonPasDeRecherche, { phrase: st
   "ne-plus-contacter": { phrase: "Cette fiche est marquée « ne plus contacter » : ses coordonnées ne sont pas cherchées.", reglages: false },
   collectivite: { phrase: "Une collectivité (commune, ville, canton) : ses coordonnées ne sont pas cherchées.", reglages: false },
   "deja-connues": { phrase: "L'e-mail et le téléphone sont déjà connus : rien à chercher.", reglages: false },
+  "pas-un-bureau": {
+    phrase: "Ce n'est pas un bureau : la recherche de l'e-mail et du téléphone ne part pas toute seule. Si vous la voulez, appuyez sur « Chercher son e-mail et son téléphone ».",
+    reglages: false,
+  },
+  liquidation: {
+    phrase: "Cette entreprise est en liquidation : la recherche de l'e-mail et du téléphone ne part pas toute seule. Si vous la voulez, appuyez sur « Chercher son e-mail et son téléphone ».",
+    reglages: false,
+  },
   echec: { phrase: "La recherche de l'e-mail et du téléphone n'a pas pu partir. Réessayez avec le bouton ci-dessous.", reglages: false },
 };
 
@@ -139,13 +238,19 @@ export function lireRaison(v: unknown): RaisonPasDeRecherche | null {
   return typeof v === "string" && Object.hasOwn(PHRASES_PAS_DE_RECHERCHE, v) ? (v as RaisonPasDeRecherche) : null;
 }
 
-export type FichePourRecherche = { name: string; email: string | null; phone: string | null; ne_plus_contacter: boolean };
+export type FichePourRecherche = { name: string; email: string | null; phone: string | null; ne_plus_contacter: boolean; nature: string | null };
 
-/** Ce que la fiche seule dit (avant de lire le plafond) : null si rien ne l'empêche. Mêmes règles que chercherCoordonnees. */
-export function raisonSurLaFiche(fiche: FichePourRecherche, iaBranchee: boolean): RaisonPasDeRecherche | null {
+/**
+ * Ce que la fiche seule dit (avant de lire le plafond) : null si rien ne l'empêche. Mêmes règles que chercherCoordonnees, plus
+ * deux règles de prudence pour le départ automatique (choix du 4.12.2026) : seulement pour un bureau, jamais pour une
+ * entreprise en liquidation. Le bouton de la fiche reste dans tous les cas.
+ */
+export function raisonSurLaFiche(fiche: FichePourRecherche, iaBranchee: boolean, { enLiquidation = false }: { enLiquidation?: boolean } = {}): RaisonPasDeRecherche | null {
   if (fiche.ne_plus_contacter) return "ne-plus-contacter";
   if (nomDeCollectivite(fiche.name)) return "collectivite";
   if (fiche.email && fiche.phone) return "deja-connues";
+  if (fiche.nature !== "bureau") return "pas-un-bureau";
+  if (enLiquidation) return "liquidation";
   if (!iaBranchee) return "ia";
   return null;
 }
@@ -170,12 +275,17 @@ export type Lancement = { lancee: true; jobId: string } | { lancee: false; raiso
 export async function lancerApresAjout(
   client: Client,
   id: string,
-  { lireLeBudget, lancer, iaBranchee }: { lireLeBudget: () => Promise<Budget | null>; lancer: (id: string) => Promise<{ jobId?: string; error?: string }>; iaBranchee: boolean },
+  {
+    lireLeBudget,
+    lancer,
+    iaBranchee,
+    enLiquidation = false,
+  }: { lireLeBudget: () => Promise<Budget | null>; lancer: (id: string) => Promise<{ jobId?: string; error?: string }>; iaBranchee: boolean; enLiquidation?: boolean },
 ): Promise<Lancement> {
-  const { data: fiche } = await client.from("architects").select("name, email, phone, ne_plus_contacter").eq("id", id).maybeSingle();
+  const { data: fiche } = await client.from("architects").select("name, email, phone, ne_plus_contacter, nature").eq("id", id).maybeSingle();
   if (!fiche) return { lancee: false, raison: "echec" };
-  // Rien à chercher : le plafond n'est même pas lu.
-  const raison = raisonSurLaFiche(fiche, iaBranchee) ?? raisonDuPlafond(await lireLeBudget());
+  // Rien à chercher tout seul : le plafond n'est même pas lu.
+  const raison = raisonSurLaFiche(fiche, iaBranchee, { enLiquidation }) ?? raisonDuPlafond(await lireLeBudget());
   if (raison) return { lancee: false, raison };
   const r = await lancer(id).catch(() => ({ error: "échec" }) as { jobId?: string; error?: string });
   return r.jobId ? { lancee: true, jobId: r.jobId } : { lancee: false, raison: "echec" };

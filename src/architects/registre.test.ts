@@ -11,6 +11,8 @@ import {
   entrepriseParUid,
   lireReponseRegistre,
   motifDuMot,
+  motsEnDebut,
+  nomSansMention,
   motsDuNom,
   oublierLeRegistre,
   requeteParUid,
@@ -96,6 +98,8 @@ test("lireReponseRegistre : une entreprise par numéro IDE, adresse sur une lign
     localite: "Lausanne",
     canton: "VD",
     enLiquidation: false,
+    succursale: false,
+    architecture: false,
   });
   assert.equal(lues[1].enLiquidation, true);
   assert.equal(lues[2].canton, null);
@@ -110,7 +114,7 @@ test("adresseDeLEntreprise et uidLisible : la forme du carnet et la forme offici
   assert.equal(uidLisible("CHE106457290"), "CHE-106.457.290");
 });
 
-test("classerEntreprises : nom exact, puis actives, puis Vaud, Fribourg, Genève, Neuchâtel, puis les autres, puis de A à Z", () => {
+test("classerEntreprises : nom exact (sans la mention de liquidation), actives d'abord, puis Vaud, Fribourg, Genève, Neuchâtel, puis les autres, puis de A à Z", () => {
   const e = (nom: string, canton: EntrepriseRegistre["canton"], enLiquidation = false): EntrepriseRegistre => ({
     uid: `CHE${String(Math.abs([...nom].reduce((h, c) => h * 31 + c.charCodeAt(0), 7)) % 1e9).padStart(9, "0")}`,
     iri: IRI(9),
@@ -121,12 +125,15 @@ test("classerEntreprises : nom exact, puis actives, puis Vaud, Fribourg, Genève
     localite: null,
     canton,
     enLiquidation,
+    succursale: false,
+    architecture: true,
   });
   const ordre = classerEntreprises(
     [e("Zorglub Bâtiments AG", "ZH"), e("Zorglub Essai Sàrl", "NE"), e("Atelier Zorglub", "GE"), e("Zorglub SA en liquidation", "VD", true), e("Zorglub", "TI"), e("Bureau Zorglub", "VD")],
     "Zorglub",
   ).map((x) => x.nom);
-  assert.deepEqual(ordre, ["Zorglub", "Bureau Zorglub", "Atelier Zorglub", "Zorglub Essai Sàrl", "Zorglub Bâtiments AG", "Zorglub SA en liquidation"]);
+  // « Zorglub SA en liquidation » a la même clé que le nom tapé (la mention est retirée) : elle suit le nom exact actif.
+  assert.deepEqual(ordre, ["Zorglub", "Zorglub SA en liquidation", "Bureau Zorglub", "Atelier Zorglub", "Zorglub Essai Sàrl", "Zorglub Bâtiments AG"]);
 });
 
 type Appel = { url: string; init: RequestInit };
@@ -199,4 +206,42 @@ test("entrepriseParUid : relue par son numéro ; introuvable, muet, ou numéro m
   const rien = doublure(() => new Response("{}"));
   assert.equal(await entrepriseParUid('CHE1" }', { fetch: rien.f }), null);
   assert.equal(rien.appels.length, 0);
+});
+
+test("nomSansMention : « en liquidation », « in Liquidation », « succursale de … », « Zweigniederlassung … » retirés", () => {
+  assert.equal(nomSansMention("Atelier Essai Zorglub SA en liquidation"), "Atelier Essai Zorglub SA");
+  assert.equal(nomSansMention("Zorglub Essai AG in Liquidation"), "Zorglub Essai AG");
+  assert.equal(nomSansMention("Atelier Essai Zorglub SA, succursale de Genève"), "Atelier Essai Zorglub SA");
+  assert.equal(nomSansMention("Zorglub Essai AG, Zweigniederlassung Bern"), "Zorglub Essai AG");
+  assert.equal(nomSansMention("Succursale"), "Succursale");
+});
+
+test("lireReponseRegistre : l'activité « archit… » vient du nom ou du but rendu par le service ; la succursale est repérée", () => {
+  const lues = lireReponseRegistre(
+    reponse([
+      { e: IRI(1), nom: "Zorglub Essai SA", uid: "CHE100000001", archit: "true" },
+      { e: IRI(2), nom: "Zorglub Essai Architecture Sàrl", uid: "CHE100000002", archit: "false" },
+      { e: IRI(3), nom: "Zorglub Essai Garage SA, succursale de Bulle", uid: "CHE100000003", archit: "false" },
+    ]),
+  )!;
+  assert.deepEqual(lues.map((e) => [e.architecture, e.succursale]), [[true, false], [true, false], [false, true]]);
+});
+
+test("requeteRegistre : le but n'est jamais rapatrié, seul « archit » vrai ou faux revient", () => {
+  const q = requeteRegistre(["zorglub"], { canton: "VD" });
+  assert.match(q, /SELECT \?e \?nom \?canton \?localite \?cp \?rue \?uid \?forme \?archit WHERE/);
+  assert.match(q, /BIND\(COALESCE\(REGEX\(\?but, "archit", "i"\), false\) AS \?archit\)/);
+});
+
+test("classerEntreprises : architectes d'abord, puis le mot tapé en début de mot avant le morceau de mot (« Itten » avant « Schmitten »)", () => {
+  const e = (nom: string, architecture: boolean, uid: string): EntrepriseRegistre => ({
+    uid, iri: IRI(1), nom, forme: null, rue: null, codePostal: null, localite: null, canton: "FR", enLiquidation: false, succursale: false, architecture,
+  });
+  const ordre = classerEntreprises(
+    [e("Schmitten Essai Garage AG", false, "CHE100000001"), e("Itten Essai Boulangerie", false, "CHE100000002"), e("Bureau Schmitten Essai Architektur", true, "CHE100000003"), e("Atelier Itten Essai Architecture", true, "CHE100000004")],
+    "itten",
+  ).map((x) => x.nom);
+  assert.deepEqual(ordre, ["Atelier Itten Essai Architecture", "Bureau Schmitten Essai Architektur", "Itten Essai Boulangerie", "Schmitten Essai Garage AG"]);
+  assert.equal(motsEnDebut("Schmitten", ["itten"]), 0);
+  assert.equal(motsEnDebut("L'Itten", ["itten"]), 1);
 });

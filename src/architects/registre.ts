@@ -4,7 +4,7 @@
 // téléphone, ni e-mail, ni site). Conditions lues le 4.12.2026 (docs/sources.md, « Registre du commerce : recherche par
 // nom ») : « Utilisation libre. Obligation d'indiquer la source », usage commercial permis ; aucune limite chiffrée publiée.
 //
-// Usage sobre : une requête par recherche envoyée (jamais à chaque lettre), trois lettres au moins, 20 entreprises au plus,
+// Usage sobre : une requête par affichage de la page avec un nom cherché (jamais à chaque lettre), trois lettres au moins, 20 entreprises au plus,
 // un délai court ; rien ne lève : un registre muet ou une réponse illisible est une valeur (« muet ») que l'écran dit.
 //
 // Le nom tapé ne va JAMAIS tel quel dans la requête : il est réduit à des mots de lettres sans accents et de chiffres
@@ -14,7 +14,7 @@
 
 import { USER_AGENT } from "@/collectors/http";
 import { CANTONS, CANTONS_DE_L_APPLICATION, estUnCanton, type SigleCanton } from "./cantons";
-import { architectNameKey, searchKey } from "./normalize";
+import { architectNameKey, plain, searchKey } from "./normalize";
 
 export const REGISTRE_URL = "https://lindas.admin.ch/query";
 export const REGISTRE_GRAPHE = "https://lindas.admin.ch/foj/zefix";
@@ -46,9 +46,29 @@ export type EntrepriseRegistre = {
   codePostal: string | null;
   localite: string | null;
   canton: SigleCanton | null;
-  /** « … en liquidation » dans la raison sociale. */
+  /** « … en liquidation » (ou « in Liquidation ») dans la raison sociale. */
   enLiquidation: boolean;
+  /** « …, succursale de … » (ou « Zweigniederlassung », « filiale ») dans la raison sociale. */
+  succursale: boolean;
+  /** Le nom ou le but de l'entreprise dit « archit… » (architecte, architecture, Architektur…). */
+  architecture: boolean;
 };
+
+/** La forme juridique d'une raison individuelle (souvent le nom et le domicile d'une personne). */
+export const FORME_INDIVIDUELLE = "Entreprise individuelle";
+
+// Les mentions que le registre ajoute à la raison sociale et qui ne font pas partie du nom (à retirer avant la clé).
+const LIQUIDATION = /\s*\b(?:en|in)\s+liquidation\b/gi;
+const SUCCURSALE = /(?<=\S)\s*[,;(]?\s*\b(?:succursale|zweigniederlassung)\b.*$/i;
+
+/**
+ * Le nom sans « en liquidation » ni « succursale de … » : celui qui sert à rapprocher l'entreprise d'une fiche du carnet
+ * (« Atelier Essai SA en liquidation » et « Atelier Essai SA, succursale de Genève » → « Atelier Essai SA »).
+ */
+export function nomSansMention(nom: string): string {
+  const net = nom.replace(SUCCURSALE, "").replace(LIQUIDATION, "").replace(/\s+/g, " ").trim();
+  return net || nom.trim();
+}
 
 export type ReponseRegistre =
   | { etat: "ok"; entreprises: EntrepriseRegistre[]; plus: boolean }
@@ -106,6 +126,13 @@ export function cantonsDeLaPortee(p: Portee): SigleCanton[] {
 }
 
 /**
+ * Le but de l'entreprise dit-il « archit… » ? Calculé par le service (seul un vrai ou faux revient, pas le texte du but) :
+ * mesuré le 4.12.2026, sans effet sensible sur la durée (±0,1 s).
+ */
+const BUT_ARCHITECTURE = `OPTIONAL { ?e schema:description ?but }
+  BIND(COALESCE(REGEX(?but, "archit", "i"), false) AS ?archit)`;
+
+/**
  * La requête SPARQL : les entreprises dont la raison sociale contient chaque mot (dans n'importe quel ordre), dans les cantons
  * de la portée. Le canton est lu d'abord (l'index du service le permet : un canton se parcourt en une seconde), puis le nom.
  * Ni tri ni regroupement côté service (ils l'obligent à tout lire) : les doublons de lignes sont retirés ici.
@@ -118,12 +145,13 @@ export function requeteRegistre(mots: string[], portee: Portee): string {
     .join(" ");
   return `PREFIX schema: <http://schema.org/>
 PREFIX admin: <https://schema.ld.admin.ch/>
-SELECT ?e ?nom ?canton ?localite ?cp ?rue ?uid ?forme WHERE { GRAPH <${REGISTRE_GRAPHE}> {
+SELECT ?e ?nom ?canton ?localite ?cp ?rue ?uid ?forme ?archit WHERE { GRAPH <${REGISTRE_GRAPHE}> {
   VALUES ?canton { ${cantons} }
   ?a schema:addressRegion ?canton .
   ?e schema:address ?a ; schema:name ?nom .
   FILTER(${filtres})
   ?e a admin:ZefixOrganisation .
+  ${BUT_ARCHITECTURE}
   OPTIONAL { ?a schema:addressLocality ?localite }
   OPTIONAL { ?a schema:postalCode ?cp }
   OPTIONAL { ?a schema:streetAddress ?rue }
@@ -139,9 +167,10 @@ export function requeteParUid(uid: string): string {
   if (!UID_RE.test(uid)) throw new Error("Numéro IDE refusé pour le registre.");
   return `PREFIX schema: <http://schema.org/>
 PREFIX admin: <https://schema.ld.admin.ch/>
-SELECT ?e ?nom ?canton ?localite ?cp ?rue ?uid ?forme WHERE { GRAPH <${REGISTRE_GRAPHE}> {
+SELECT ?e ?nom ?canton ?localite ?cp ?rue ?uid ?forme ?archit WHERE { GRAPH <${REGISTRE_GRAPHE}> {
   ?idn schema:value "${uid}" ; schema:name "CompanyUID" .
   ?e schema:identifier ?idn ; schema:name ?nom ; a admin:ZefixOrganisation .
+  ${BUT_ARCHITECTURE}
   BIND("${uid}" AS ?uid)
   OPTIONAL {
     ?e schema:address ?a .
@@ -183,7 +212,9 @@ export function lireReponseRegistre(json: unknown): EntrepriseRegistre[] | null 
       codePostal: texte(l.cp, 10),
       localite: texte(l.localite, 100),
       canton: estUnCanton(canton) ? canton : null,
-      enLiquidation: /\ben liquidation\b/i.test(nom),
+      enLiquidation: /\b(?:en|in)\s+liquidation\b/i.test(nom),
+      succursale: SUCCURSALE.test(nom),
+      architecture: l.archit?.value === "true" || /archit/i.test(nom),
     });
   }
   return [...parUid.values()];
@@ -202,19 +233,36 @@ export function adresseDeLEntreprise(e: Pick<EntrepriseRegistre, "rue" | "codePo
   return a ? a.slice(0, 300) : null;
 }
 
+/** Combien des mots cherchés commencent un mot du nom (« itten » commence « Itten », pas « Schmitten »). */
+export function motsEnDebut(nom: string, mots: string[]): number {
+  const texte = ` ${plain(nom)} `;
+  return mots.filter((m) => texte.includes(` ${m}`)).length;
+}
+
+/** L'adresse réduite au code postal et à la localité (une raison individuelle : la rue est souvent un domicile). */
+export function adresseCourte(e: Pick<EntrepriseRegistre, "codePostal" | "localite">): string | null {
+  return adresseDeLEntreprise({ rue: null, codePostal: e.codePostal, localite: e.localite });
+}
+
 /**
- * L'ordre d'affichage : le nom exact d'abord (même clé que le carnet), puis les entreprises actives avant celles en
- * liquidation, puis Vaud, Fribourg, Genève, Neuchâtel, puis les autres cantons, puis de A à Z.
+ * L'ordre d'affichage : le nom exact d'abord (même clé que le carnet, sans « en liquidation » ni « succursale »), puis les
+ * entreprises dont le nom ou le but dit « archit… », puis celles où les mots tapés commencent un mot du nom (avant celles où
+ * ils n'en sont qu'un morceau), puis les actives avant celles en liquidation, puis Vaud, Fribourg, Genève, Neuchâtel, puis
+ * les autres cantons, puis de A à Z. Le tri se fait ici, parmi les réponses reçues (un tri par le service le ralentit trop).
  */
 export function classerEntreprises(liste: EntrepriseRegistre[], texteCherche: string): EntrepriseRegistre[] {
   const cle = architectNameKey(texteCherche);
+  const mots = motsDuNom(texteCherche) ?? [];
   const rangCanton = (c: SigleCanton | null) => {
     const i = c ? ORDRE_ROMANDIE.indexOf(c) : -1;
     return i >= 0 ? i : ORDRE_ROMANDIE.length;
   };
+  const exact = (e: EntrepriseRegistre) => Number(cle !== null && architectNameKey(nomSansMention(e.nom)) === cle);
   return [...liste].sort(
     (a, b) =>
-      Number(architectNameKey(b.nom) === cle) - Number(architectNameKey(a.nom) === cle) ||
+      exact(b) - exact(a) ||
+      Number(b.architecture) - Number(a.architecture) ||
+      motsEnDebut(b.nom, mots) - motsEnDebut(a.nom, mots) ||
       Number(a.enLiquidation) - Number(b.enLiquidation) ||
       rangCanton(a.canton) - rangCanton(b.canton) ||
       a.nom.localeCompare(b.nom, "fr"),
@@ -223,8 +271,9 @@ export function classerEntreprises(liste: EntrepriseRegistre[], texteCherche: st
 
 export type Dependances = { fetch?: typeof fetch; maintenant?: () => number };
 
-// Une petite mémoire par processus : la même recherche relue (retour sur la page, rafraîchissement après une tâche) ne
-// repart pas au registre pendant dix minutes. Trente recherches au plus.
+// Une petite mémoire par processus : la même recherche relue dans le MÊME processus ne repart pas au registre pendant dix
+// minutes (trente recherches au plus). Sur le Mac, cela couvre le retour sur la page ; chez l'hébergeur, chaque requête a son
+// propre processus : il faut y compter une requête au registre par affichage de la page avec un nom cherché.
 const MEMOIRE_MS = 10 * 60_000;
 const MEMOIRE_MAX = 30;
 const memoire = new Map<string, { le: number; reponse: ReponseRegistre }>();
