@@ -15,6 +15,7 @@ export function FindButton({
   secondaire = false,
   ceci = "ce bureau",
   dejaCherche = false,
+  pasUnBureau = false,
 }: {
   architectId: string;
   hasEmail: boolean;
@@ -22,6 +23,8 @@ export function FindButton({
   ceci?: string;
   /** Un dossier existe déjà : le bouton dit « Mettre à jour ». */
   dejaCherche?: boolean;
+  /** Une personne ou une fiche « à classer » : la recherche légère des coordonnées professionnelles (jamais la complète). */
+  pasUnBureau?: boolean;
   /** Relancée après « La recherche ne répond pas » : le suivi s'espace et s'arrête toujours. */
   borne?: boolean;
   /** Le plafond ne couvre pas une recherche : le bouton plein est « Régler le plafond », celui-ci passe en secondaire. */
@@ -30,7 +33,7 @@ export function FindButton({
   return (
     <BoutonTache
       start={() => startToutChercher(architectId)}
-      label={dejaCherche ? "Mettre à jour" : `Tout chercher sur ${ceci}`}
+      label={pasUnBureau ? "Chercher ses coordonnées professionnelles" : dejaCherche ? "Mettre à jour" : `Tout chercher sur ${ceci}`}
       enCoursLabel="Recherche en cours…"
       aide="Quelques minutes au plus."
       icone={<Search aria-hidden />}

@@ -21,6 +21,10 @@ export type ResultatUneFiche = {
   iaPasPartie?: string;
   /** La recherche complète (« Tout chercher sur ce bureau », v4.13). */
   complete?: boolean;
+  /** Le dossier de la recherche complète a été gardé et n'est pas vide. */
+  dossierGarde?: boolean;
+  /** Le bouton d'une fiche qui n'est pas un bureau : la recherche légère des coordonnées professionnelles. */
+  pasUnBureau?: boolean;
 };
 
 /** Le domaine d'une adresse, sans « www. » ; l'adresse telle quelle si elle est illisible. */
@@ -39,6 +43,7 @@ export function phraseDesEssais(e: ResultatUneFiche["essais"]): string {
   const pages = e.pagesLues ?? 0;
   if (e.site) morceaux.push(`Site lu : ${domaineDe(e.site)}, ${pages} ${s(pages, "page", "pages")}.`);
   else if (e.siteAVerifier) morceaux.push(`Site trouvé d'après le nom : ${domaineDe(e.siteAVerifier)} (${pages} ${s(pages, "page lue", "pages lues")}), sans la rue de la fiche : à vérifier.`);
+  else if (e.sansEssai === "personne") morceaux.push("Aucune adresse de site devinée : ce n'est pas un bureau (une personne, ou une fiche « à classer »).");
   else if (e.sansEssai === "nom") morceaux.push("Aucune adresse de site n'a pu être tirée du nom (trop court, ou fait de chiffres et de mots du métier).");
   else if (e.sitesEssayes?.length) {
     const n = e.sitesEssayes.length;
@@ -56,6 +61,9 @@ export function phraseDesPropositions(n: number | undefined): string {
 
 /** La recherche d'une seule fiche : ce qui a été trouvé, sinon ce qui a été essayé et ce qui reste à vérifier. */
 export function phraseRechercheUneFiche(r: ResultatUneFiche): string {
+  if (r.pasUnBureau) {
+    return `Ce n'est pas un bureau : seules ses coordonnées professionnelles ont été cherchées. ${phraseRechercheUneFiche({ ...r, pasUnBureau: false })}`;
+  }
   const essais = phraseDesEssais(r.essais);
   const propositions = phraseDesPropositions(r.propositions);
   const google = "Vous pouvez aussi la chercher vous-même : « Voir sur Google » sur la fiche.";
@@ -71,7 +79,7 @@ export function phraseRechercheUneFiche(r: ResultatUneFiche): string {
   const lettres = filled > 0 ? `${filled} ${s(filled, "lettre complétée", "lettres complétées")}.` : "";
   if (r.complete) {
     return [
-      "Recherche complète faite : le registre du commerce et le bureau sont sur la fiche.",
+      r.dossierGarde ? "Recherche complète faite : ce qu'elle a appris est sur la fiche." : "Recherche complète faite : rien de plus sur le registre du commerce ni sur le bureau.",
       trouves.length ? `Trouvé : ${trouves.join(", ")}.` : "",
       lettres,
       propositions,

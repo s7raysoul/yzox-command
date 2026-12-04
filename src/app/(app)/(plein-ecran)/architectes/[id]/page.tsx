@@ -240,7 +240,7 @@ export default async function ArchitectPage({
   const dossier = dossierBrut ? dossierLu(dossierBrut.rapport) : null;
   const pireComplet = coutAuPireComplet();
   // Le plafond réglé ne couvre pas une recherche complète au pire : seule la lecture gratuite du site se fera.
-  const plafondCourt = plafond !== null && plafond > 0 && plafond < pireComplet;
+  const plafondCourt = nature === "bureau" && plafond !== null && plafond > 0 && plafond < pireComplet;
   const plafondAZero = plafond !== null && plafond <= 0;
   const admin = plafondAZero ? await isAdmin(supabase, (await requireUser()).user.id) : false;
   const reglerLePlafond = `/parametres?retour=${encodeURIComponent(`/architectes/${id}`)}#coordonnees`;
@@ -372,7 +372,7 @@ export default async function ArchitectPage({
           )}
           <div className="flex flex-col gap-2.5 border-t border-filet px-[18px] pt-3 pb-2 sm:flex-row sm:flex-wrap sm:items-start">
             {/* Marquée : ses coordonnées ne se cherchent plus. Le seul bouton de recherche : « Tout chercher » (v4.13). */}
-            {!marque && !rechercheEnCours && <FindButton architectId={architect.id} hasEmail={Boolean(architect.email)} secondaire={plafondAZero} ceci={ceci} dejaCherche={Boolean(dossierBrut)} />}
+            {!marque && !rechercheEnCours && <FindButton architectId={architect.id} hasEmail={Boolean(architect.email)} secondaire={plafondAZero} ceci={ceci} dejaCherche={Boolean(dossierBrut)} pasUnBureau={nature !== "bureau"} />}
             <ContactForm architectId={architect.id} nom={architect.name} email={architect.email} website={architect.website} phone={architect.phone} address={architect.address} />
             {/* Chercher soi-même : une recherche Google ouverte dans votre navigateur (l'application n'interroge pas Google). */}
             {!marque && (

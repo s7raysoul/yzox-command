@@ -23,6 +23,7 @@ import { IA_PAS_BRANCHEE } from "@/lib/ia";
 import { chercherSansIA, type ResultatSansIA } from "./adresse-evidente";
 import {
   CONSIGNE_SYSTEME,
+  chercherCoordonnees,
   DELAI_SERVICE_MS,
   EchecPaye,
   MODELE,
@@ -59,7 +60,7 @@ import {
   type Verification,
 } from "./coordonnees";
 import { code } from "./motifs";
-import { searchKey } from "./normalize";
+import { localityOf, searchKey } from "./normalize";
 import { FORME_INDIVIDUELLE, adresseDeLEntreprise, butParUid, chercherAuRegistre, entrepriseParUid, nomSansMention, uidLisible, type Dependances as DependancesRegistre } from "./registre";
 import { isSafePublicUrl } from "./safe-url";
 import { sourceInterdite } from "./sites-interdits";
@@ -371,17 +372,20 @@ export function sourcesDuDossier(d: Dossier, coordonnees?: Rapport): string[] {
 
 /** Le registre ouvert, lu par le code : par le n° IDE de la fiche, sinon par son nom s'il ne désigne qu'une entreprise du canton. */
 export async function registreParLeCode(
-  f: { name: string; canton: string | null; source_nom?: string | null; source_id?: string | null },
+  f: { name: string; canton: string | null; address?: string | null; source_nom?: string | null; source_id?: string | null },
   deps: DependancesRegistre = {},
 ): Promise<Dossier["registre"]["officiel"]> {
   try {
     let uid = f.source_nom === "zefix" && f.source_id && /^CHE\d{9}$/.test(f.source_id) ? f.source_id : null;
     let e = uid ? await entrepriseParUid(uid, deps) : null;
-    if (!uid && f.canton && /^[A-Z]{2}$/.test(f.canton)) {
+    // Par le nom : seulement si le nom ne désigne qu'une entreprise du canton ET que sa localité est celle de la fiche (sinon :
+    // par le n° IDE seulement).
+    const localiteFiche = searchKey(localityOf(f.address ?? null) ?? "");
+    if (!uid && f.canton && /^[A-Z]{2}$/.test(f.canton) && localiteFiche) {
       const r = await chercherAuRegistre(f.name, { canton: f.canton as never }, deps);
       const lues = r.etat === "ok" ? r.entreprises : [];
       const cle = searchKey(nomSansMention(f.name));
-      const memes = lues.filter((x) => searchKey(nomSansMention(x.nom)) === cle);
+      const memes = lues.filter((x) => searchKey(nomSansMention(x.nom)) === cle && searchKey(x.localite ?? "") === localiteFiche);
       if (memes.length === 1) {
         uid = memes[0].uid;
         e = await entrepriseParUid(uid, deps);
@@ -406,7 +410,7 @@ export type ResultatComplet = ResultatRecherche & { complete: true; dossierGarde
 /** Les dépendances de la recherche complète : celles de la recherche légère, le service pour la portée complète, le registre. */
 export type DependancesCompletes = Dependances & {
   demanderComplet?: (consigne: string, systeme: string, signal?: AbortSignal) => Promise<{ rapport: unknown; consomme: Consommation }>;
-  registre?: (f: { name: string; canton: string | null; source_nom?: string | null; source_id?: string | null }) => Promise<Dossier["registre"]["officiel"]>;
+  registre?: (f: { name: string; canton: string | null; address?: string | null; source_nom?: string | null; source_id?: string | null }) => Promise<Dossier["registre"]["officiel"]>;
 };
 
 /** La consigne de la recherche complète : la fiche, ce qui est déjà connu (registre lu par le code, étape sans IA). */
@@ -424,10 +428,16 @@ export function consigneComplete(p: FichePrete, officiel: Dossier["registre"]["o
  * « Tout chercher sur ce bureau » : voir l'en-tête. Le solde se fait dans tous les cas (bloc finally). Lève
  * SearchUnavailableError (outil serveur refusé), EchecPaye (partie puis en échec : son coût).
  */
-export async function chercherToutSurLeBureau(admin: Admin, architectId: string, deps: DependancesCompletes = {}): Promise<ResultatComplet> {
+export async function chercherToutSurLeBureau(admin: Admin, architectId: string, deps: DependancesCompletes = {}): Promise<ResultatComplet | (ResultatRecherche & { pasUnBureau: true })> {
   const p = await preparerLaFiche(admin, architectId, { force: true, deps, complet: true });
   if ("skipped" in p) return { ...RIEN, skipped: p.skipped, complete: true };
-  const bureau = p.f.nature === "bureau";
+  // Hors d'un bureau (personne, fiche « à classer ») : jamais la recherche complète (ni registre par le nom, ni « Le bureau »,
+  // ni sa réserve) : la recherche LÉGÈRE des coordonnées professionnelles, avec les règles des personnes. Tenu ici, par le code.
+  if (p.f.nature !== "bureau") {
+    const r = await chercherCoordonnees(admin, architectId, { force: true, declencheePar: "bouton", deps });
+    return { ...r, pasUnBureau: true };
+  }
+  const bureau = true;
 
   // 1. Sans IA, s'il manque une coordonnée (une erreur imprévue : comme si rien n'était trouvé).
   let sansIA: ResultatSansIA | null = null;
@@ -443,7 +453,7 @@ export async function chercherToutSurLeBureau(admin: Admin, architectId: string,
 
   // 2. Le registre ouvert, lu par le code (gratuit).
   const { data: source } = await admin.from("architects").select("source_nom, source_id").eq("id", architectId).maybeSingle();
-  const officiel = await (deps.registre ?? registreParLeCode)({ name: p.f.name, canton: p.f.canton, source_nom: source?.source_nom ?? null, source_id: source?.source_id ?? null }).catch(() => null);
+  const officiel = await (deps.registre ?? registreParLeCode)({ name: p.f.name, canton: p.f.canton, address: p.f.address, source_nom: source?.source_nom ?? null, source_id: source?.source_id ?? null }).catch(() => null);
 
   // Sans IA possible : l'étape gratuite est écrite (sans marquer la fiche « cherchée » s'il manque encore quelque chose).
   const ecrireSansIA = async (raison: string, refus?: { refus: RaisonRefus; resteUsd?: number }): Promise<ResultatComplet> => {
@@ -528,7 +538,7 @@ export async function chercherToutSurLeBureau(admin: Admin, architectId: string,
       essais: { sitesEssayes: sansIA?.essayes ?? [], site: sansIA?.site ?? null, pagesLues: sansIA?.pagesLues.length ?? 0, ia: { recherches: consomme.recherchesWeb, pages: consomme.pagesLues ?? 0 } },
       propositions,
       complete: true,
-      dossierGarde: !e,
+      dossierGarde: !e && !dossierVide(dossier),
     };
   } catch (err) {
     echec = err;

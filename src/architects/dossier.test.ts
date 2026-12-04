@@ -191,11 +191,12 @@ test("tout chercher : un rapport mal formé est un échec payé (soldé au coût
   await assert.rejects(chercherToutSurLeBureau(e.client, "a1", dep), EchecPaye);
 });
 
-test("tout chercher, une personne : seulement l'activité professionnelle ; aucune personne du registre gardée", async () => {
+test("tout chercher, une personne : aucun dossier (la recherche légère seulement)", async () => {
   const b = fauxClient({ architects: [fiche({ nature: "personne", name: "Zorglub Pierre" })] }, { budgetUsd: 5 });
-  await chercherToutSurLeBureau(b.client, "a1", deps(rapport()));
-  const lu = dossierLu(b.tables.architectes_dossiers?.[0]?.rapport);
-  assert.equal(lu?.registre.personnes.length, 0);
+  const d = deps(rapport());
+  d.demander = async () => ({ rapport: { ...rapport().coordonnees, note: "" } as never, consomme: consomme() });
+  await chercherToutSurLeBureau(b.client, "a1", d);
+  assert.equal((b.tables.architectes_dossiers ?? []).length, 0);
 });
 
 test("la carte : avec un dossier (texte échappé, liens sûrs) ; un dossier hostile relu de la base est nettoyé ; vide : rien à montrer", () => {
@@ -239,4 +240,41 @@ test("texte privé : naissance, adresse, numéro postal et localité, téléphon
   assert.deepEqual(v.dossier.bureau.realisations, []);
   assert.deepEqual(v.dossier.nonTrouve, ["le capital"]);
   assert.equal(v.dossier.note, null);
+});
+
+test("hors d'un bureau (personne, à classer) : le bouton fait la recherche LÉGÈRE (ligne « bouton », réserve légère), jamais la complète ; le message dit pourquoi", async () => {
+  for (const nature of ["personne", null]) {
+    const b = fauxClient({ architects: [fiche({ nature, name: "Zorglub Pierre" })] }, { budgetUsd: 5 });
+    const d = deps(rapport());
+    let legere = 0;
+    d.demander = async () => {
+      legere++;
+      return { rapport: { ...rapport().coordonnees, note: "" } as never, consomme: consomme() };
+    };
+    let registreLu = 0;
+    d.registre = async () => {
+      registreLu++;
+      return null;
+    };
+    const r = await chercherToutSurLeBureau(b.client, "a1", d);
+    assert.equal(d.appels(), 0, "jamais la recherche complète");
+    assert.equal(legere, 1, "la légère");
+    assert.equal(registreLu, 0, "pas de registre par le nom");
+    assert.equal(b.tables.architectes_recherches[0].declenchee_par, "bouton");
+    assert.equal(b.tables.architectes_recherches[0].cout_reserve_usd, Math.round(coutAuPire() * 1e6) / 1e6);
+    assert.equal((b.tables.architectes_dossiers ?? []).length, 0);
+    assert.match(phraseRechercheUneFiche(r), /^Ce n'est pas un bureau : seules ses coordonnées professionnelles/);
+  }
+});
+
+test("registre par le nom : un bureau seulement, et seulement si la localité du registre est celle de la fiche", async () => {
+  const { registreParLeCode } = await import("./dossier");
+  const reponse = (localite: string) => ({
+    results: { bindings: [{ e: { value: "https://register.ld.admin.ch/zefix/company/1" }, nom: { value: "Zorglub Architectes Sàrl" }, canton: { value: "FR" }, localite: { value: localite }, cp: { value: "1700" }, rue: { value: "Rue de l'Essai 1" }, uid: { value: "CHE123456789" }, forme: { value: "Société à responsabilité limitée" } }] },
+  });
+  const fausseLecture = (localite: string) => (async () => new Response(JSON.stringify(reponse(localite)), { status: 200, headers: { "content-type": "application/sparql-results+json" } })) as unknown as typeof fetch;
+  const ok = await registreParLeCode({ name: "Zorglub Architectes Sàrl", canton: "FR", address: "Rue de l'Essai 1, 1700 Fribourg" }, { fetch: fausseLecture("Fribourg") });
+  assert.equal(ok?.ide, "CHE-123.456.789");
+  const ailleurs = await registreParLeCode({ name: "Zorglub Architectes Sàrl", canton: "FR", address: "Rue de l'Essai 1, 1630 Bulle" }, { fetch: fausseLecture("Fribourg") });
+  assert.equal(ailleurs, null, "une autre localité : pas par le nom");
 });
