@@ -421,6 +421,7 @@ export async function chercherToutSurLeBureau(admin: Admin, architectId: string,
       phone: ecrit.telephone ? vSansIA.phone!.valeur : null,
       iaPasPartie: raison,
       propositions,
+      essais: { sitesEssayes: sansIA?.essayes ?? [], site: sansIA?.site ?? null, pagesLues: sansIA?.pagesLues.length ?? 0, ...(sansIA?.siteAVerifier ? { siteAVerifier: sansIA.siteAVerifier } : {}), ...(sansIA?.sansEssai ? { sansEssai: sansIA.sansEssai } : {}) },
       complete: true,
       ...(refus ?? {}),
     };
@@ -437,7 +438,7 @@ export async function chercherToutSurLeBureau(admin: Admin, architectId: string,
   if (!r.accorde || !r.recherche_id) {
     const refus = { refus: r.raison ?? ("plafond_atteint" as RaisonRefus), ...(Number.isFinite(resteUsd) ? { resteUsd } : {}) };
     if (r.raison === "plafond_a_zero" || r.raison === "plafond_atteint") {
-      return ecrireSansIA(`La recherche complète demande jusqu'à ${coutReserve.toFixed(2).replace(".", ",")} $ du plafond : ${r.message ?? "le plafond ne la couvre pas."}`, refus);
+      return ecrireSansIA(`L'IA n'est pas partie : la recherche complète demande jusqu'à ${coutReserve.toFixed(2).replace(".", ",")} $ du plafond, qui ne les couvre pas.`, refus);
     }
     return { ...RIEN, skipped: r.message || "La recherche n'a pas été accordée.", ...refus, complete: true };
   }
