@@ -27,8 +27,8 @@ test("une réservation pas soldée : « en cours » avant 20 minutes, « interro
 test("le coût moyen constaté : les recherches soldées seulement (le dépensé moins les réservations en cours)", async () => {
   const { coutMoyenConstate } = await import("./reglages");
   assert.equal(coutMoyenConstate(null), null);
-  assert.deepEqual(coutMoyenConstate({ budget_usd: 4, depense_usd: 2.82, reste_usd: 1.18, recherches: 29, en_cours: 1, en_cours_usd: 0.75 }), { usd: (2.82 - 0.75) / 28, n: 28 });
-  assert.equal(coutMoyenConstate({ budget_usd: 4, depense_usd: 0.75, reste_usd: 3.25, recherches: 1, en_cours: 1, en_cours_usd: 0.75 }), null);
+  assert.deepEqual(coutMoyenConstate({ budget_usd: 4, depense_usd: 2.82, reste_usd: 1.18, recherches: 29, recherches_session: 0, en_cours: 1, en_cours_usd: 0.75 }), { usd: (2.82 - 0.75) / 28, n: 28 });
+  assert.equal(coutMoyenConstate({ budget_usd: 4, depense_usd: 0.75, reste_usd: 3.25, recherches: 1, recherches_session: 0, en_cours: 1, en_cours_usd: 0.75 }), null);
 });
 
 test("retourVersUneFiche : seulement « /architectes/<uuid> », jamais une adresse libre", async () => {

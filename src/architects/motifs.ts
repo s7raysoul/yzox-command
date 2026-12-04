@@ -8,11 +8,12 @@ export type Sorte = "email" | "telephone" | "site" | "service";
 
 /** Chaque motif, avec sa phrase (sans la sorte). */
 export const MOTIFS = {
-  // Ce que le modèle a rendu.
-  modele_rien_rendu: "le modèle n'a rien trouvé",
-  invalide: "ce que le modèle a rendu n'est pas valable (adresse mal formée, numéro qui n'est pas suisse)",
-  confiance_faible: "le modèle lui-même n'en était pas sûr",
-  type_autre: "le modèle dit que la page n'est ni le site du bureau ni un annuaire professionnel",
+  // Ce que la recherche a rendu (l'IA payante, ou la session de travail : src/architects/session.ts). Les codes gardent
+  // « modele » (ils sont au registre) ; les phrases valent pour les deux.
+  modele_rien_rendu: "la recherche n'a rien trouvé",
+  invalide: "ce que la recherche a rendu n'est pas valable (adresse mal formée, numéro qui n'est pas suisse)",
+  confiance_faible: "la recherche elle-même n'en était pas sûre",
+  type_autre: "selon la recherche, la page n'est ni le site du bureau ni un annuaire professionnel",
   privee: "elle semble privée (fiche qui n'est pas un bureau)",
   adresse_du_bureau: "c'est l'adresse générale du bureau de cette personne (déjà sur la fiche du bureau)",
   mobile_hors_site: "un mobile d'une personne, trouvé ailleurs que sur le site de son bureau",

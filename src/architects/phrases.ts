@@ -61,3 +61,20 @@ export function phrasePassageArchitectes(r: ResultatPassage): string {
     .filter(Boolean)
     .join(" ");
 }
+
+/**
+ * Qui a lancé une recherche (architectes_recherches.declenchee_par) : le mot court des Réglages, et la fin de phrase de la
+ * fiche. « session » (20261212100000) : le rapport rendu par la session de travail, vérifié par l'application, sans coût.
+ */
+export const DECLENCHEURS: Record<string, { court: string; phrase: string }> = {
+  matin: { court: "Matin", phrase: "par la recherche du matin" },
+  bouton: { court: "Bouton", phrase: "au bouton de la fiche" },
+  essai: { court: "Essai", phrase: "pendant un essai" },
+  session: { court: "Session (sans coût)", phrase: "depuis la session de travail (sans coût)" },
+};
+
+/** « Dernière recherche il y a 2 h, depuis la session de travail (sans coût) » ; déclencheur inconnu : sans la fin. */
+export function phraseDerniereRecherche(quand: string, declencheePar: string | null | undefined, debut = "Dernière recherche"): string {
+  const par = declencheePar ? DECLENCHEURS[declencheePar]?.phrase : undefined;
+  return `${debut} ${quand}${par ? `, ${par}` : ""}`;
+}

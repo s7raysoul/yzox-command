@@ -1910,6 +1910,9 @@ isOneToOne: true
 "coordonnees_reserver":
 { Args: { "p_cout_au_pire": number,"p_declenchee_par": string,"p_demande"?: (string)[],"p_fiche": string,"p_modele": string }; Returns: Json
                            },
+"coordonnees_reserver_session":
+{ Args: { "p_demande"?: (string)[],"p_fiche": string }; Returns: Json
+                           },
 "coordonnees_solder":
 { Args: { "p_cout_usd": number,"p_email_trouve"?: boolean,"p_erreur"?: string,"p_jetons_entree"?: number,"p_jetons_sortie"?: number,"p_modele"?: string,"p_motifs"?: (string)[],"p_recherche": string,"p_recherches_web"?: number,"p_resultat": string,"p_site_trouve"?: boolean,"p_telephone_trouve"?: boolean }; Returns: Json
                            },

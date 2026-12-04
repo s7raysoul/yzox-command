@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { lieuDeLaFiche, natureLue, retourVersLaListe } from "@/architects/carnet";
+import { phraseDerniereRecherche } from "@/architects/phrases";
 import { phrasePlafondAZero, plafondDuMois } from "@/architects/plafond";
 import { isAdmin } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -129,7 +130,7 @@ export default async function ArchitectPage({
   if (!UUID_RE.test(id)) notFound();
   const { supabase } = await requireUser();
 
-  const [architect, { data: projects, count: nbProjets }, { data: sent, count: nbEnvois }, marks, lieu, { data: membres }, { data: journal }, { data: taches }] = await Promise.all([
+  const [architect, { data: projects, count: nbProjets }, { data: sent, count: nbEnvois }, marks, lieu, { data: membres }, { data: journal }, { data: taches }, { data: derniere }] = await Promise.all([
     loadArchitect(id),
     supabase
       .from("projects")
@@ -155,6 +156,9 @@ export default async function ArchitectPage({
     // Les 20 DERNIÈRES lignes (remises dans l'ordre plus bas) : une fiche marquée et démarquée souvent garde son état récent.
     supabase.from("architectes_ne_plus_contacter_journal").select("n, action, le, par, raison").eq("architect_id", id).order("n", { ascending: false }).limit(20),
     rechercheQuiTourne(id),
+    // Qui a fait la dernière recherche aboutie des coordonnées (celle qui a posé email_checked_at : matin, bouton, session de travail…) : une lecture légère, par l'index
+    // de la fiche dans le registre (20261208100000).
+    supabase.from("architectes_recherches").select("declenchee_par").eq("architect_id", id).eq("etat", "solde").neq("resultat", "echec").order("cherche_le", { ascending: false }).limit(1),
   ]);
   if (!architect) notFound();
 
@@ -190,6 +194,7 @@ export default async function ArchitectPage({
   const enCours = projets.filter((p) => enqueteEnCours(p, aujourdhui));
   const autres = projets.filter((p) => !enqueteEnCours(p, aujourdhui));
   // L'adresse dit « echec » (la tâche n'a pas pu partir) : la phrase d'échec et le bouton se montrent toujours.
+  const parQui = derniere?.[0]?.declenchee_par ?? null;
   const tache = pasDeRecherche === "echec" ? null : (taches?.[0] ?? null);
   const rechercheEnCours = tache?.id ?? null;
   // Le plafond réel, lu au chargement (pas dans l'adresse), seulement si la fiche a encore quelque chose à chercher : une
@@ -274,7 +279,7 @@ export default async function ArchitectPage({
               sousTitre={marque ? "E-mail : ne plus contacter" : provenance ? `E-mail ${provenance}` : "E-mail"}
             />
           ) : (
-            <Ligne pastille={<Mail />} titre="E-mail pas connu" sousTitre={architect.email_checked_at ? `Dernière recherche ${relativeDateTime(architect.email_checked_at)}` : "Jamais cherché"} />
+            <Ligne pastille={<Mail />} titre="E-mail pas connu" sousTitre={architect.email_checked_at ? phraseDerniereRecherche(relativeDateTime(architect.email_checked_at), parQui) : "Jamais cherché"} />
           )}
           {architect.phone && (
             <Ligne
@@ -307,7 +312,7 @@ export default async function ArchitectPage({
             <ContactForm architectId={architect.id} nom={architect.name} email={architect.email} website={architect.website} phone={architect.phone} address={architect.address} />
           </div>
           {architect.email && architect.email_checked_at && (
-            <p className="px-[18px] pb-2 text-second text-encre-2">Dernière recherche de l&apos;e-mail {relativeDateTime(architect.email_checked_at)}.</p>
+            <p className="px-[18px] pb-2 text-second text-encre-2">{phraseDerniereRecherche(relativeDateTime(architect.email_checked_at), parQui, "Dernière recherche de l’e-mail")}.</p>
           )}
         </Carte>
 

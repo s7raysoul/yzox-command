@@ -1,6 +1,6 @@
 import { coutAuPire } from "@/architects/coordonnees";
 import { RESULTATS, coutMoyenConstate, phraseDesDollars, type EtatRecherche } from "@/architects/reglages";
-import { dollars } from "@/architects/phrases";
+import { DECLENCHEURS, dollars } from "@/architects/phrases";
 import { formatCount } from "@/estimates/numbers";
 import { Repli } from "@/kit/repli";
 import { relativeDateTime } from "@/lib/format";
@@ -51,6 +51,12 @@ export function RechercheCoordonnees({ etat, peutChanger, retour = null }: { eta
       {aZero && (
         <p className="px-[18px] pb-2 text-second font-semibold text-presse">Plafond à 0 $ : aucune recherche ne part tant qu&apos;il n&apos;est pas réglé.</p>
       )}
+      {budget !== null && budget.recherches_session > 0 && (
+        <p className="px-[18px] pb-2 text-second text-encre-2">
+          Ce mois, {formatCount(budget.recherches_session)} recherche{budget.recherches_session > 1 ? "s" : ""} faite{budget.recherches_session > 1 ? "s" : ""} depuis la session de
+          travail, vérifiée{budget.recherches_session > 1 ? "s" : ""} de la même façon, sans coût et hors plafond.
+        </p>
+      )}
       <p className="px-[18px] pb-2 text-second text-encre-2">
         {enAttente === null
           ? "Le nombre de fiches en attente n'a pas pu être lu."
@@ -74,7 +80,10 @@ export function RechercheCoordonnees({ etat, peutChanger, retour = null }: { eta
               <li key={r.id} className="flex items-baseline gap-3 py-2 text-second">
                 <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                   <span className="font-semibold text-encre">{r.fiche ?? "Fiche retirée"}</span>
-                  <span className="block text-encre-2">{relativeDateTime(r.le)}</span>
+                  <span className="block text-encre-2">
+                    {relativeDateTime(r.le)}
+                    {DECLENCHEURS[r.declencheePar] ? ` · ${DECLENCHEURS[r.declencheePar].court}` : ""}
+                  </span>
                   {/* Pourquoi rien (ou pas tout) n'a été gardé : une phrase par motif. */}
                   {r.resultat !== "trouve" && r.motifs.length > 0 && (
                     <span className="mt-1 block space-y-0.5 text-encre-2">
