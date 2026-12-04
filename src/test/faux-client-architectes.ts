@@ -133,7 +133,7 @@ export function fauxClient(tables: Record<string, Ligne[]>, { budgetUsd = 5, fil
       if (nom === "coordonnees_a_chercher") {
         const fiches = (tables.architects ?? [])
           .filter((a) => (a.email == null || a.phone == null) && !a.ne_plus_contacter && a.email_checked_at == null && !enCours().some((r) => r.architect_id === a.id))
-          .map((a) => ({ id: a.id, name: a.name, nature: a.nature ?? null, manque: [a.email == null ? "email" : null, a.phone == null ? "telephone" : null].filter(Boolean), rang: "activite", lettres_en_attente: 0 }));
+          .map((a) => ({ id: a.id, name: a.name, nature: a.nature ?? null, manque: [a.email == null ? "email" : null, a.phone == null ? "telephone" : null].filter(Boolean), rang: "activite", lettres_en_attente: 0, origine: a.origine ?? "avis", chantiers: (tables.projects ?? []).filter((p) => p.architect_id === a.id).length }));
         return { data: { total: fileTotal ?? fiches.length, fiches: fiches.slice(0, Number(args.p_limite ?? 30)) }, error: null };
       }
       throw new Error(`fonction non simulée : ${nom}`);

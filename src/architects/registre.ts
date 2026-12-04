@@ -301,7 +301,7 @@ export function oublierLeRegistre() {
   memoire.clear();
 }
 
-async function interroger(requete: string, delaiMs: number, deps: Dependances): Promise<{ ok: true; json: unknown } | { ok: false; raison: "delai" | "reseau" | "reponse" }> {
+export async function interroger(requete: string, delaiMs: number, deps: Dependances): Promise<{ ok: true; json: unknown } | { ok: false; raison: "delai" | "reseau" | "reponse" }> {
   const f = deps.fetch ?? fetch;
   try {
     const res = await f(REGISTRE_URL, {

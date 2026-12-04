@@ -24,13 +24,15 @@ export type Filtres = {
   nature: FiltreNature | null;
   /** Seulement les fiches ajoutées à la main. */
   aLaMain: boolean;
+  /** Seulement les fiches venues du registre du commerce (origine « annuaire »). Jamais avec aLaMain : une origine à la fois. */
+  duRegistre: boolean;
   /** Seulement les fiches marquées « ne plus contacter ». */
   nePlusContacter: boolean;
   /** « activite » : les plus actifs d'abord ; « nom » : de A à Z. */
   tri: "activite" | "nom";
 };
 
-export const SANS_FILTRE: Filtres = { canton: null, q: "", nature: null, aLaMain: false, nePlusContacter: false, tri: "activite" };
+export const SANS_FILTRE: Filtres = { canton: null, q: "", nature: null, aLaMain: false, duRegistre: false, nePlusContacter: false, tri: "activite" };
 
 type Parametres = Record<string, string | string[] | undefined>;
 
@@ -49,6 +51,7 @@ export function lireFiltres(p: Parametres): Filtres {
     q: premier(p.q).trim().slice(0, 100),
     nature: (Object.keys(NATURE_DANS_L_ADRESSE) as FiltreNature[]).find((n) => NATURE_DANS_L_ADRESSE[n] === nature) ?? null,
     aLaMain: premier(p.origine) === "main",
+    duRegistre: premier(p.origine) === "registre",
     nePlusContacter: premier(p.contacter) === "non",
     tri: premier(p.tri) === "nom" ? "nom" : "activite",
   };
@@ -62,6 +65,7 @@ export function adresseDuCarnet(f: Filtres, change: Partial<Filtres> = {}): stri
   if (g.q) p.set("q", g.q);
   if (g.nature) p.set("nature", NATURE_DANS_L_ADRESSE[g.nature]);
   if (g.aLaMain) p.set("origine", "main");
+  else if (g.duRegistre) p.set("origine", "registre");
   if (g.nePlusContacter) p.set("contacter", "non");
   if (g.tri === "nom") p.set("tri", "nom");
   const s = p.toString();
@@ -85,7 +89,7 @@ export function argumentsDeRecherche(f: Filtres, apres = 0, limite = FICHES_PAR_
   return {
     p_canton: f.canton === "sans" ? "inconnu" : (f.canton ?? undefined),
     p_cle: cle || undefined,
-    p_origine: f.aLaMain ? "main" : undefined,
+    p_origine: f.aLaMain ? "main" : f.duRegistre ? "annuaire" : undefined,
     p_tri: f.tri,
     p_limite: Math.min(200, Math.max(1, Math.floor(limite))),
     p_apres: Math.max(0, Math.floor(apres)),
@@ -234,11 +238,11 @@ export function phraseDuCarnet(r: Pick<ReponseChercher, "total" | "avecEmail">, 
   // « ajouté » s'accorde : au féminin pour les personnes et les fiches à classer.
   const feminin = f.nature === "personne" || f.nature === "inconnue";
   const ajoute = `ajouté${feminin ? "e" : ""}${pluriel ? "s" : ""} à la main`;
-  const precisions = [f.aLaMain ? ajoute : "", f.nePlusContacter ? "à ne plus contacter" : "", ouDansLeCanton(f.canton), f.q ? `pour «\u00a0${f.q}\u00a0»` : ""]
+  const precisions = [f.aLaMain ? ajoute : f.duRegistre ? "du registre du commerce" : "", f.nePlusContacter ? "à ne plus contacter" : "", ouDansLeCanton(f.canton), f.q ? `pour «\u00a0${f.q}\u00a0»` : ""]
     .filter(Boolean)
     .join(" ");
   if (r.total === 0) {
-    if (!(f.q || f.canton || f.aLaMain || f.nature || f.nePlusContacter)) return "Aucun architecte pour l'instant.";
+    if (!(f.q || f.canton || f.aLaMain || f.duRegistre || f.nature || f.nePlusContacter)) return "Aucun architecte pour l'instant.";
     // Un nom cherché : le carnet n'a rien, mais le registre du commerce, plus bas, peut l'avoir (ne pas dire « aucun » tout court).
     if (f.q) return `Rien dans votre carnet ${precisions}. Regardez dans le registre du commerce, plus bas.`;
     return `${[feminin ? "Aucune" : "Aucun", motDuCompte(1, f.nature), precisions].filter(Boolean).join(" ")}.`;

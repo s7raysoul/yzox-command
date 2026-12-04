@@ -49,9 +49,13 @@ test("filtres : lus dans l'adresse, une valeur inconnue est ignorée", () => {
     q: "Dupont",
     nature: "personne",
     aLaMain: true,
+    duRegistre: false,
     nePlusContacter: true,
     tri: "nom",
   });
+  assert.equal(lireFiltres({ origine: "registre" }).duRegistre, true);
+  assert.equal(lireFiltres({ origine: "registre" }).aLaMain, false);
+  assert.equal(lireFiltres({ origine: "annuaire" }).duRegistre, false);
   assert.equal(lireFiltres({ canton: "sans" }).canton, "sans");
   assert.equal(lireFiltres({ canton: "XX" }).canton, null);
   assert.equal(lireFiltres({ canton: ["FR", "VD"] }).canton, "FR");
@@ -65,11 +69,14 @@ test("filtres : lus dans l'adresse, une valeur inconnue est ignorée", () => {
 
 test("adresse : les valeurs par défaut ne s'écrivent pas, l'aller-retour garde tout", () => {
   assert.equal(adresseDuCarnet(SANS_FILTRE), "/architectes");
-  const f = { canton: "GE" as const, q: "Müller & fils", nature: "inconnue" as const, aLaMain: true, nePlusContacter: true, tri: "nom" as const };
+  const f = { canton: "GE" as const, q: "Müller & fils", nature: "inconnue" as const, aLaMain: true, duRegistre: false, nePlusContacter: true, tri: "nom" as const };
   const href = adresseDuCarnet(f);
   assert.equal(href, "/architectes?canton=GE&q=M%C3%BCller+%26+fils&nature=a-classer&origine=main&contacter=non&tri=nom");
   assert.deepEqual(lireFiltres(Object.fromEntries(new URL(href, "http://x").searchParams)), f);
   assert.equal(adresseDuCarnet(f, { canton: null, nature: null, nePlusContacter: false }), "/architectes?q=M%C3%BCller+%26+fils&origine=main&tri=nom");
+  // « Du registre du commerce » : une origine à la fois.
+  assert.equal(adresseDuCarnet(SANS_FILTRE, { duRegistre: true }), "/architectes?origine=registre");
+  assert.deepEqual(lireFiltres({ origine: "registre" }), { ...SANS_FILTRE, duRegistre: true });
 });
 
 test("appel : le canton, la clé de recherche (searchKey), la nature, l'origine, la marque, l'ordre et la page", () => {
@@ -83,7 +90,7 @@ test("appel : le canton, la clé de recherche (searchKey), la nature, l'origine,
     p_nature: undefined,
     p_ne_plus_contacter: undefined,
   });
-  assert.deepEqual(argumentsDeRecherche({ canton: "sans", q: "Müller SA", nature: "personne", aLaMain: true, nePlusContacter: true, tri: "nom" }, 50), {
+  assert.deepEqual(argumentsDeRecherche({ canton: "sans", q: "Müller SA", nature: "personne", aLaMain: true, duRegistre: false, nePlusContacter: true, tri: "nom" }, 50), {
     p_canton: "inconnu",
     p_cle: "muller",
     p_origine: "main",
@@ -94,6 +101,7 @@ test("appel : le canton, la clé de recherche (searchKey), la nature, l'origine,
     p_ne_plus_contacter: true,
   });
   assert.equal(argumentsDeRecherche({ ...SANS_FILTRE, nature: "inconnue" }).p_nature, "inconnue");
+  assert.equal(argumentsDeRecherche({ ...SANS_FILTRE, duRegistre: true }).p_origine, "annuaire");
   // Une recherche qui ne garde rien (« SA ») ne filtre pas ; les limites de la base sont tenues.
   assert.equal(argumentsDeRecherche({ ...SANS_FILTRE, q: "SA" }).p_cle, undefined);
   assert.equal(argumentsDeRecherche(SANS_FILTRE, -3, 900).p_limite, 200);
@@ -153,6 +161,7 @@ test("phrases : le choix se lit en mots, sans dire « bureaux » d'une liste qui
   assert.equal(phraseDuCarnet({ total: 0, avecEmail: 0 }, { ...SANS_FILTRE, nature: "personne" }), "Aucune personne.");
   assert.equal(phraseDuCarnet({ total: 0, avecEmail: 0 }, { ...SANS_FILTRE, nePlusContacter: true }), "Aucun architecte à ne plus contacter.");
   assert.equal(phraseDuCarnet({ total: 0, avecEmail: 0 }, SANS_FILTRE), "Aucun architecte pour l'instant.");
+  assert.equal(phraseDuCarnet({ total: 690, avecEmail: 0 }, { ...SANS_FILTRE, duRegistre: true, canton: "VD" }), "690 architectes du registre du commerce dans le canton de Vaud, dont 0 avec e-mail.");
   assert.equal(phraseDeLaSuite(50, 416), "50 sur 416 montrés.");
   assert.equal(phraseDeLaSuite(16, 16), null);
   assert.equal(titreDeLaListe(SANS_FILTRE), "Architectes");

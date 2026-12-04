@@ -23,6 +23,8 @@ export function RechercheCoordonnees({ etat, peutChanger, retour = null }: { eta
       <p className="px-[18px] pb-2 text-second text-encre-2">
         Chaque matin, l&apos;IA cherche sur le web l&apos;e-mail et le téléphone des bureaux et des architectes qui n&apos;en ont pas. Rien
         n&apos;est deviné : une coordonnée n&apos;est gardée que si elle figure sur une page relue par l&apos;application.
+        Une fiche venue du registre du commerce n&apos;est cherchée le matin que si un chantier la cite : sinon, le bouton de sa fiche le fait quand
+        vous le voulez.
       </p>
       {budget === null ? (
         <div className="px-[18px] pb-2">
