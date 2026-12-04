@@ -17,7 +17,7 @@ export function quiEst(nature: Nature | null): { le: string; ce: string } {
 export function phraseDuCanton(canton: string | null, source: string | null, nature: Nature | null): string {
   if (!canton) return `Choisissez-le : ${quiEst(nature).le} se retrouvera dans son canton.`;
   if (source === "main") return "Choisi à la main : il ne change plus avec l'adresse.";
-  if (source === "annuaire") return "D'après l'annuaire.";
+  if (source === "annuaire") return "D'après le registre du commerce.";
   if (source === "adresse") return `Déduit de l'adresse (${SOURCE_COURTE}).`;
   return "D'où il vient : pas connu.";
 }
@@ -93,4 +93,45 @@ export function phraseDuJournal(lignes: LigneJournal[], nomDe: (id: string | nul
   if (morceaux.length === 0) return null;
   const phrase = morceaux.join(", ");
   return `${phrase.charAt(0).toUpperCase()}${phrase.slice(1)}.`;
+}
+
+/**
+ * Un chantier dont l'enquête n'est pas close : sa fin d'enquête (inquiry_end) est aujourd'hui ou plus tard ; sans date
+ * d'enquête (un appel d'offres), le délai de l'offre (offer_deadline). Sans aucune de ces dates : pas « en cours ».
+ */
+export function enqueteEnCours(p: { inquiry_end: string | null; offer_deadline?: string | null }, aujourdhui: string): boolean {
+  if (p.inquiry_end) return jourAZurich(p.inquiry_end) >= aujourdhui;
+  return Boolean(p.offer_deadline && jourAZurich(p.offer_deadline) >= aujourdhui);
+}
+
+const JOUR_ZURICH = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", timeZone: "Europe/Zurich" });
+
+/**
+ * Le jour (AAAA-MM-JJ) d'une date de la base, lu à Zurich : une date seule telle quelle ; une heure (« 2026-12-04T23:30:00Z »,
+ * soit le 5 à 0 h 30 à Zurich) ramenée au jour de Zurich, pas à celui de Greenwich.
+ */
+export function jourAZurich(valeur: string): string {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(valeur)) return valeur;
+  const d = new Date(valeur);
+  return Number.isNaN(d.getTime()) ? valeur.slice(0, 10) : JOUR_ZURICH.format(d);
+}
+
+/**
+ * La fiche n'a aucune mise à l'enquête en cours : le dire, avec la raison la plus fréquente (les avis de Vaud et de Genève ne
+ * nomment pas l'architecte : seuls ceux de Fribourg et de Neuchâtel relient un chantier à sa fiche).
+ */
+export function phraseSansEnqueteEnCours(aDesChantiers: boolean): string {
+  const debut = aDesChantiers ? "Aucune mise à l'enquête en cours pour l'instant." : "Aucune mise à l'enquête connue pour l'instant.";
+  return `${debut} Seuls les avis de Fribourg et de Neuchâtel nomment l'architecte : ceux de Vaud et de Genève ne s'y retrouvent pas.`;
+}
+
+/**
+ * La fiche n'a aucun chantier relié : une seule phrase. Pour un bureau de Vaud ou de Genève, la vraie raison (les avis de ces
+ * cantons ne donnent pas le nom de l'architecte) ; sinon, ce qui arrivera.
+ */
+export function phraseSansChantier(canton: string | null, ceci: string): string {
+  if (canton === "VD" || canton === "GE") {
+    return "Pour un bureau de Vaud ou de Genève, l'application ne peut pas encore montrer ses mises à l'enquête : les avis de ces cantons ne donnent pas le nom de l'architecte.";
+  }
+  return `Pas encore de chantier relié. Les avis de Fribourg et de Neuchâtel qui citent ${ceci} s'ajoutent ici à chaque collecte ; ceux de Vaud et de Genève ne donnent pas le nom de l'architecte.`;
 }

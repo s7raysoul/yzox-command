@@ -309,3 +309,23 @@ test("ajout : le doublon dit ce qu'est la fiche existante, avec le conseil de la
   const sql = readFileSync("supabase/migrations/20261209100000_plafond_reserve.sql", "utf8");
   for (const m of ["Un bureau porte déjà ce nom.", "Une personne porte déjà ce nom.", "Une fiche porte déjà ce nom."]) assert.ok(sql.includes(m), m);
 });
+
+test("ficheDepuisLaListe et retourVersLaListe : la recherche d'où l'on vient suit la fiche, relue comme une adresse du carnet", async () => {
+  const { ficheDepuisLaListe, retourVersLaListe, requeteDeLaListe, lireFiltres } = await import("./carnet");
+  const id = "0b0e2a54-3d2f-4c1e-9a7b-1c2d3e4f5a6b";
+  const liste = requeteDeLaListe(lireFiltres({ q: "zorglub", canton: "FR" }));
+  const adresse = ficheDepuisLaListe(id, liste);
+  assert.equal(adresse, `/architectes/${id}?liste=${encodeURIComponent("canton=FR&q=zorglub")}`);
+  assert.equal(retourVersLaListe(new URL(adresse, "http://x").searchParams.get("liste")), "/architectes?canton=FR&q=zorglub");
+  // Avec une adresse qui en a déjà une partie (« ?recherche=… »).
+  assert.equal(ficheDepuisLaListe(id, "q=zorglub", `/architectes/${id}?recherche=pas-un-bureau`), `/architectes/${id}?recherche=pas-un-bureau&liste=q%3Dzorglub`);
+  // La liste entière, ou n'importe quoi : rien n'est ajouté, et jamais une adresse libre.
+  assert.equal(ficheDepuisLaListe(id, ""), `/architectes/${id}`);
+  assert.equal(retourVersLaListe("https://exemple.invalid"), null);
+  assert.equal(retourVersLaListe("canton=XX&pirate=1"), null);
+});
+
+test("phraseDuCarnet : un nom cherché sans fiche ne dit pas « aucun » tout court, il renvoie au registre", async () => {
+  const { phraseDuCarnet, lireFiltres } = await import("./carnet");
+  assert.match(phraseDuCarnet({ total: 0, avecEmail: 0 }, lireFiltres({ q: "zorglub" })), /^Rien dans votre carnet pour .{1,2}zorglub.{1,2}\. Regardez dans le registre du commerce, plus bas\.$/);
+});

@@ -11,8 +11,8 @@ const NOT_A_NAME = /^(?:l[ea]s?\s+)?requ[ée]rante?s?$|^idem$/i;
 const ADDRESS_SEGMENT =
   /\d|^(?:rue|route|rte|chemin|ch\.|avenue|av\.|place|pl\.|quai|boulevard|bd|impasse|all[ée]e|sentier|passage|faubourg|fbg|grand-rue|ruelle|promenade|esplanade|case postale|cp|zi)\b|(?:strasse|str\.|weg|gasse|platz)\b/i;
 
-/** Minuscules, sans accents ni ponctuation, espaces simples. */
-function plain(text: string) {
+/** Minuscules, sans accents ni ponctuation, « & » en « et », espaces simples. */
+export function plain(text: string) {
   return text
     .normalize("NFD")
     .replace(/[̀-ͯ]/g, "")

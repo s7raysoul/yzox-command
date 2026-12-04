@@ -42,8 +42,9 @@ export function FormulaireAjout({ nom, canton: canton0, nature: natureDonnee, bu
   const [etat, envoyer, enCours] = useActionState<EtatAjout, FormData>(async (prev, formData) => {
     const rendu = await ajouterArchitecte(prev, formData);
     if (rendu?.cree) {
-      montrer(rendu.cree.message);
-      router.push(`/architectes/${rendu.cree.id}`);
+      // La fiche s'ouvre ; la recherche de ses coordonnées est déjà partie (ou la fiche dit pourquoi elle ne l'est pas).
+      montrer(rendu.cree.message, { suivre: true });
+      router.push(rendu.cree.adresse);
     }
     return rendu;
   }, null);
@@ -166,6 +167,9 @@ export function FormulaireAjout({ nom, canton: canton0, nature: natureDonnee, bu
       <Bouton type="submit" large icone={UserPlus} enCours={enCours || Boolean(etat?.cree)}>
         {enCours || etat?.cree ? "Ajout…" : "Ajouter au carnet"}
       </Bouton>
+      <p className="text-second text-encre-2">
+        Pour un bureau sans e-mail ou sans téléphone, l&apos;application les cherche ensuite toute seule, dans la limite du plafond réglé dans les Réglages. Pour une personne, rien ne part : le bouton de sa fiche le fait si vous le voulez.
+      </p>
     </form>
   );
 }

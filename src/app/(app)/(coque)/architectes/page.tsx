@@ -1,10 +1,12 @@
 import { Building2, CircleHelp, MailSearch, MailX, MapPin, Plus, SearchX, UserPlus, UserRound } from "lucide-react";
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import { nomDuCanton, SOURCE_DES_CANTONS } from "@/architects/cantons";
 import {
   adresseDuCarnet,
   ajoutPropose,
   argumentsDeRecherche,
+  requeteDeLaListe,
   lireNombreMontre,
   lireFiltres,
   lireReponseChercher,
@@ -27,9 +29,11 @@ import { RetenirDefilement } from "@/kit/memoire-liste";
 import { requireUser } from "@/lib/auth";
 import { Avis } from "@/app/(app)/_outils/avis";
 import { BoutonTache } from "@/app/(app)/_outils/bouton-tache";
+import { SansErreur } from "@/app/(app)/shell/sans-erreur";
 import { startArchitects } from "../jobs-actions";
 import { LigneFiche } from "./ligne-fiche";
 import { PastillePriseVisible } from "./pastille-visible";
+import { PartieRegistre, RegistreEnAttente, porteeDuRegistre } from "./registre";
 import { SuiteDesFiches } from "./suite";
 
 export const metadata: Metadata = { title: "Architectes" };
@@ -61,6 +65,8 @@ const NATURES: { cle: FiltreNature; label: string; icone: typeof Building2 }[] =
  * une rangée qui s'allume d'un appui : Bureaux, Personnes, À classer | Ajoutés à la main, Ne plus contacter, De A à Z. Tout le
  * choix est dans l'adresse (retour et lien partagé). Une seule lecture par chargement (architectes_chercher : la page, le
  * total, ceux avec e-mail, le nombre par canton) ; « Voir la suite » en fait une par appui.
+ * Avec un nom cherché, dessous, « Dans le registre du commerce » (registre.tsx) : rendu en flux, il n'attend que le registre
+ * (une requête par recherche envoyée) et une lecture légère du carnet ; le carnet s'affiche sans l'attendre.
  */
 export default async function ArchitectsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const parametres = await searchParams;
@@ -75,6 +81,8 @@ export default async function ArchitectsPage({ searchParams }: { searchParams: P
   const sansCanton = r.parCanton.find((x) => x.canton === null)?.n ?? 0;
   // La recherche par nom garde tout le reste du choix (champs cachés tirés de l'adresse, sans le nom).
   const garder = [...new URL(adresseDuCarnet(f, { q: "" }), "http://x").searchParams];
+  // Le registre du commerce : le canton choisi, sinon Vaud, Fribourg, Genève, Neuchâtel ; le reste de la Suisse sur demande.
+  const portee = porteeDuRegistre(f.canton, (Array.isArray(parametres.registre) ? parametres.registre[0] : parametres.registre) === "suisse");
 
   return (
     <div className="space-y-3.5 lg:max-w-[1040px] lg:space-y-5">
@@ -157,7 +165,7 @@ export default async function ArchitectsPage({ searchParams }: { searchParams: P
             {/* Ordinateur : deux colonnes de lignes. */}
             <div className="lg:grid lg:grid-cols-2">
               {r.fiches.map((fiche) => (
-                <LigneFiche key={fiche.id} fiche={fiche} />
+                <LigneFiche key={fiche.id} fiche={fiche} liste={requeteDeLaListe(f)} />
               ))}
             </div>
             <SuiteDesFiches key={adresseDuCarnet(f)} filtres={f} dejaMontres={r.fiches.length} total={r.total} />
@@ -166,6 +174,21 @@ export default async function ArchitectsPage({ searchParams }: { searchParams: P
           </>
         )}
       </Carte>
+
+      {f.q && (
+        <SansErreur secours={null}>
+          <Suspense key={`${f.q}|${JSON.stringify(portee)}`} fallback={<RegistreEnAttente reste={"reste" in portee} />}>
+            <PartieRegistre
+              q={f.q}
+              portee={portee}
+              adresseReste={"romandie" in portee ? `${adresseDuCarnet(f)}&registre=suisse` : null}
+              adresseAjout={adresseAjout(f)}
+              liste={requeteDeLaListe(f)}
+              dejaMontres={r.fiches.map((x) => x.id)}
+            />
+          </Suspense>
+        </SansErreur>
+      )}
 
       {/* La recherche des coordonnées de toutes les fiches (src/architects/job.ts) : le plafond et le détail des recherches
           sont dans les Réglages. */}
@@ -201,11 +224,13 @@ function Vide({ f, sansCanton }: { f: Filtres; sansCanton: number }) {
     );
   }
   if (f.q) {
+    // Un nom cherché : une seule ligne, sans bouton. Le registre du commerce, juste dessous, doit rester dans le premier écran
+    // du téléphone ; « Ajouter « … » » n'est proposé qu'en bas du registre (rien trouvé, ou registre muet).
     return (
-      <EtatVide icone={SearchX} titre="Rien ne correspond" action={ajouter}>
-        Essayez une partie du nom seulement{f.canton || f.nature || f.aLaMain || f.nePlusContacter ? ", ou retirez un filtre" : ""}.
-        {ajouter ? " S'il n'est pas dans le carnet, ajoutez-le." : ""}
-      </EtatVide>
+      <p className="flex items-center gap-2.5 px-[18px] pb-3 text-courant text-encre-2">
+        <SearchX aria-hidden className="size-5 shrink-0 stroke-2" />
+        {f.canton || f.nature || f.aLaMain || f.nePlusContacter ? "Pas dans votre carnet avec ces filtres." : "Pas encore dans votre carnet."}
+      </p>
     );
   }
   if (f.nePlusContacter) {

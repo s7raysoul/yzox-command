@@ -101,3 +101,25 @@ export function coutMoyenConstate(b: Budget | null): { usd: number; n: number } 
   if (n <= 0) return null;
   return { usd: Math.max(0, b.depense_usd - b.en_cours_usd) / n, n };
 }
+
+/** Le retour vers une fiche d'architecte (« Revenir à la fiche ») : exactement « /architectes/<uuid> », sinon rien. */
+export function retourVersUneFiche(v: unknown): string | null {
+  return typeof v === "string" && /^\/architectes\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v) ? v : null;
+}
+
+/**
+ * Pourquoi le plafond est en dollars, et un repère vrai : l'IA est facturée en dollars ; chaque recherche réserve son coût au
+ * pire avant de partir ; le coût moyen constaté ce mois, s'il y en a un, sinon celui de l'essai du 4.12.2026 (28 fiches,
+ * 2,08 $). Jamais un nombre exact de recherches promis.
+ */
+export function phraseDesDollars(auPire: number, moyenne: { usd: number; n: number } | null): string {
+  const f = (n: number) => `${n.toFixed(2).replace(".", ",")} $`;
+  const repere = moyenne
+    ? `ce mois, une recherche a coûté ${f(moyenne.usd)} en moyenne`
+    : `lors de l'essai du 4 décembre 2026, une recherche a coûté environ ${f(ESSAI_USD / ESSAI_FICHES)} en moyenne (${ESSAI_FICHES} fiches pour ${f(ESSAI_USD)})`;
+  return `Le plafond est en dollars parce que l'IA est facturée en dollars. Une recherche ne part que s'il reste au moins ${f(auPire)} (son coût au pire, réservé avant de partir) ; elle ne paie ensuite que ce qu'elle a coûté : ${repere}. Le nombre de recherches possibles varie d'une fiche à l'autre.`;
+}
+
+/** L'essai payant du 4.12.2026 (docs/deploiement.md, v4.9) : 28 fiches, 2,08 $. */
+export const ESSAI_FICHES = 28;
+export const ESSAI_USD = 2.08;

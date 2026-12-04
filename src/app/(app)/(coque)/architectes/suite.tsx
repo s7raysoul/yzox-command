@@ -2,7 +2,7 @@
 
 import { ChevronDown } from "lucide-react";
 import { useEffect, useRef, useState, useTransition } from "react";
-import { adresseAvecNombre, lireNombreMontre, phraseDeLaSuite, type Fiche, type Filtres } from "@/architects/carnet";
+import { adresseAvecNombre, lireNombreMontre, phraseDeLaSuite, requeteDeLaListe, type Fiche, type Filtres } from "@/architects/carnet";
 import { positionRetenue } from "@/kit/memoire-liste";
 import { Bouton } from "@/kit/bouton";
 import { Avis } from "@/app/(app)/_outils/avis";
@@ -78,7 +78,7 @@ export function SuiteDesFiches({ filtres, dejaMontres, total }: { filtres: Filtr
       {ajoutes.length > 0 && (
         <div ref={liste} className="lg:grid lg:grid-cols-2">
           {ajoutes.map((b) => (
-            <LigneFiche key={b.id} fiche={b} />
+            <LigneFiche key={b.id} fiche={b} liste={requeteDeLaListe(filtres)} />
           ))}
         </div>
       )}

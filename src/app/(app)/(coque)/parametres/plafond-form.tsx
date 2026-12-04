@@ -1,8 +1,8 @@
 "use client";
 
-import { Lock } from "lucide-react";
+import { ArrowLeft, Lock } from "lucide-react";
 import { startTransition, useActionState } from "react";
-import { Bouton } from "@/kit/bouton";
+import { Bouton, BoutonLien } from "@/kit/bouton";
 import { Champ } from "@/kit/champ";
 import { RetourAction } from "@/app/(app)/_outils/avis";
 import { reglerPlafondCoordonnees } from "./coordonnees-actions";
@@ -11,7 +11,7 @@ import { reglerPlafondCoordonnees } from "./coordonnees-actions";
  * Le plafond mensuel de la recherche des coordonnées : un champ en dollars, comme les autres réglages de l'équipe (réservé aux
  * administrateurs côté serveur). readOnly : un membre voit le plafond sans pouvoir le changer, et une phrase le dit.
  */
-export function PlafondForm({ plafond, readOnly }: { plafond: number | null; readOnly: boolean }) {
+export function PlafondForm({ plafond, readOnly, retour = null }: { plafond: number | null; readOnly: boolean; retour?: string | null }) {
   const [etat, action, enCours] = useActionState(reglerPlafondCoordonnees, null);
   return (
     <form
@@ -47,6 +47,12 @@ export function PlafondForm({ plafond, readOnly }: { plafond: number | null; rea
             {enCours ? "Enregistrement…" : "Enregistrer"}
           </Bouton>
         </>
+      )}
+      {/* Venu d'une fiche (chemin interne validé par la page) : y revenir d'un appui. */}
+      {retour && (
+        <BoutonLien href={retour} variante="secondaire" icone={ArrowLeft} large className="sm:w-auto">
+          Revenir à la fiche
+        </BoutonLien>
       )}
     </form>
   );

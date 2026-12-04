@@ -37,3 +37,21 @@ export async function lireBudget(client: SupabaseClient<Database>): Promise<Budg
   };
   return Object.values(b).every(Number.isFinite) ? b : null;
 }
+
+/** La phrase du plafond à 0 : « Réglez-le » pour un administrateur, « Un administrateur le règle » pour les autres membres. */
+export function phrasePlafondAZero(administrateur: boolean): string {
+  return administrateur
+    ? "Le plafond de la recherche des coordonnées est à 0 $ : aucune recherche ne part. Réglez-le dans les Réglages."
+    : PLAFOND_A_ZERO;
+}
+
+/**
+ * Le plafond du mois tel qu'il est réglé (dollars), lu par une lecture légère de app_settings (clé de service : la table est
+ * fermée à l'équipe) ; null si illisible. Ne dit pas ce qui reste (pour cela : coordonnees_budget, une lecture lourde).
+ */
+export async function plafondDuMois(admin: SupabaseClient<Database>): Promise<number | null> {
+  const { data, error } = await admin.from("app_settings").select("coordonnees_budget_usd").limit(1).maybeSingle();
+  if (error || !data) return null;
+  const n = Number((data as { coordonnees_budget_usd?: unknown }).coordonnees_budget_usd ?? 0);
+  return Number.isFinite(n) ? n : null;
+}

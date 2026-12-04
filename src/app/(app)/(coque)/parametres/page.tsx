@@ -1,7 +1,7 @@
 import { CalendarClock, FileWarning, Inbox, SquareKanban, Target, type LucideIcon } from "lucide-react";
 import type { Metadata } from "next";
 import { Repli } from "@/kit/repli";
-import { lireEtatRecherche } from "@/architects/reglages";
+import { lireEtatRecherche, retourVersUneFiche } from "@/architects/reglages";
 import { getAppSettings } from "@/digest/settings";
 import { lireCollecteDuMatin } from "@/jobs/collecte-du-matin";
 import { lireEchecsDuMatin, texteEchecRecap } from "@/jobs/echecs-du-matin";
@@ -37,7 +37,11 @@ const DIGEST_CONTENTS: { icon: LucideIcon; text: string }[] = [
  * compte et cet appareil ; le récapitulatif du matin et l'état des sources viennent ensuite, le récapitulatif replié. Les
  * ancres des autres écrans restent : #collecte-du-matin, #compte, #recapitulatif, #collecte.
  */
-export default async function SettingsPage() {
+export default async function SettingsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  // Venu d'une fiche d'architecte (« Régler le plafond ») : « Revenir à la fiche » sous « Enregistrer ». Seulement un chemin
+  // interne /architectes/<uuid>, jamais une adresse libre.
+  const retourBrut = (await searchParams).retour;
+  const retour = retourVersUneFiche(Array.isArray(retourBrut) ? retourBrut[0] : retourBrut);
   const { supabase, user } = await requireUser();
   // Alertes masquées tant que les clés VAPID ne sont pas configurées.
   const alerts = pushConfigured();
@@ -122,7 +126,7 @@ export default async function SettingsPage() {
               </div>
             )}
           </Repli>
-          <RechercheCoordonnees etat={coordonnees} peutChanger={canEdit} />
+          <RechercheCoordonnees etat={coordonnees} peutChanger={canEdit} retour={retour} />
           <SourcesPanel arretee={!collecte.active} />
         </div>
       </div>
