@@ -6,8 +6,9 @@ import { IA_PAS_BRANCHEE, RECHERCHE_WEB_PAS_ACTIVEE } from "@/lib/ia";
 import { MODELE_LE_PLUS_CHER, RECHERCHE_WEB_USD, coutBorne, tarifDu } from "@/lib/tarifs-ia";
 import { isEmail } from "@/lib/validation";
 import { RECHERCHE_NE_PLUS_CONTACTER } from "./ne-plus-contacter";
+import { code, motifsAEcrire, type Motif } from "./motifs";
 import { localityOf } from "./normalize";
-import { confianceSurLaPage, domaineDUnAutreMetier, estLeSiteDuBureau, formesDeLocalite, localiteSurLaPage, nomSurLaPage, texteDeLaPage, type OptionsSite } from "./page";
+import { adresseDuDomaineDuBureau, domaineDUnAutreMetier, estLeSiteDuBureau, examinerLaPage, formesDeLocalite, localiteSurLaPage, nomSurLaPage, texteDeLaPage, type OptionsSite } from "./page";
 import { fillDraftRecipients } from "./recipients";
 import { isSafePublicUrl, isSafeToFetch } from "./safe-url";
 import { estUnMobile, telephoneEnregistre } from "./telephone";
@@ -50,13 +51,15 @@ export const RETRY_FAILED_DAYS = 7;
 // PAS garantie : la taille de ce que rend la recherche web. La même page ne donne aucun paramètre pour la borner
 // (« Each web search counts as one use, regardless of the number of results returned ») ; les résultats comptent comme des
 // jetons d'entrée et sont relus tant que le modèle continue. ENTREE_AU_PIRE_PAR_TOUR est donc une MARGE, pas une borne :
-// 150 000 jetons par appel (la consigne et la fiche, quelques milliers ; trois recherches filtrées relues plusieurs fois).
+// 100 000 jetons par appel (la consigne et la fiche, quelques milliers ; trois recherches filtrées relues plusieurs fois).
+// Mesuré à l'essai payant du 4.12.2026 (28 fiches) : 61 176 jetons d'entrée au plus pour TOUTE une recherche ; la marge par
+// appel reste donc large, et le contrôle entre deux appels arrête une recherche qui s'emballerait.
 // Un coût réel au-dessus du coût au pire est soldé tel quel (c'est la vérité) et journalisé.
 
 export const TOURS_MAX = 3;
 export const RECHERCHES_WEB_MAX = 3;
 export const SORTIE_MAX_PAR_TOUR = 4000;
-export const ENTREE_AU_PIRE_PAR_TOUR = 150_000;
+export const ENTREE_AU_PIRE_PAR_TOUR = 100_000;
 
 // ——— Les bornes de temps ———
 /** Délai d'un appel au service avant de l'abandonner. */
@@ -106,6 +109,8 @@ export class RechercheEchouee extends Error {
 }
 
 export type TypeDeSource = "site_du_bureau" | "annuaire_professionnel" | "autre";
+/** Le type de la page d'une coordonnée gardée, décidé par l'application : son site confirmé, son site non confirmé, un annuaire, autre. */
+export type TypeDePageGardee = TypeDeSource | "site_non_confirme";
 type Confiance = "haute" | "moyenne" | "faible";
 
 export type Rapport = {
@@ -173,7 +178,7 @@ export function coutTourAuPire(modele = MODELE, entree = ENTREE_AU_PIRE_PAR_TOUR
   return coutBorne(modele, { entree, sortie: SORTIE_MAX_PAR_TOUR }).usd;
 }
 
-/** Le coût au pire d'une recherche : TOURS_MAX appels pleins et RECHERCHES_WEB_MAX recherches web (1,05 $ pour Sonnet 5.5). */
+/** Le coût au pire d'une recherche : TOURS_MAX appels pleins et RECHERCHES_WEB_MAX recherches web (0,75 $ pour Sonnet 5.5). */
 export function coutAuPire(modele = MODELE): number {
   return TOURS_MAX * coutTourAuPire(modele) + RECHERCHES_WEB_MAX * RECHERCHE_WEB_USD;
 }
@@ -413,6 +418,7 @@ type Fiche = {
   email: string | null;
   phone: string | null;
   website: string | null;
+  website_provenance: string | null;
   email_checked_at: string | null;
   ne_plus_contacter: boolean;
 };
@@ -443,7 +449,7 @@ export function consignePour(
 }
 
 /** Pour l'essai : d'où vient une coordonnée gardée (sans nom : le type de page, la confiance, le domaine de la page). */
-export type SourceGardee = { type: TypeDeSource; confiance: string; domaine: string | null };
+export type SourceGardee = { type: TypeDePageGardee; confiance: string; domaine: string | null };
 
 /** Le domaine d'une adresse (« www.sia.ch » → « sia.ch ») ; null si illisible. */
 function domaineDe(url: string): string | null {
@@ -473,6 +479,8 @@ export type ResultatRecherche = {
   jetonsEntree?: number;
   /** Servie par un autre modèle que celui demandé. */
   autreModele?: boolean;
+  /** Le reste du plafond rendu par la base à la réservation (après elle si accordée, avant si refusée). */
+  resteUsd?: number;
   note?: string;
   model?: string;
   /** Pour l'essai : le type de page de chaque coordonnée gardée, et sa confiance. */
@@ -501,6 +509,8 @@ type Solde = {
   email?: boolean;
   telephone?: boolean;
   site?: boolean;
+  /** Les codes de ce qui a été refusé ou manqué (src/architects/motifs.ts). */
+  motifs?: string[];
 };
 
 /** Le solde d'une réservation (coordonnees_solder) ; une erreur : SoldeError, journalisée (la ligne reste comptée au pire). */
@@ -521,6 +531,7 @@ async function solder(admin: Admin, rechercheId: string, coutReserve: number, s:
     p_email_trouve: s.email ?? false,
     p_telephone_trouve: s.telephone ?? false,
     p_site_trouve: s.site ?? false,
+    p_motifs: motifsAEcrire(s.motifs ?? []),
   };
   // Trois essais espacés (base occupée, réseau) ; « déjà soldée » (55000) est un succès : la base a pu la solder d'office.
   let erreur: { code?: string | null } | null = null;
@@ -562,7 +573,7 @@ export async function chercherCoordonnees(
 ): Promise<ResultatRecherche> {
   const { data: fiche, error } = await admin
     .from("architects")
-    .select("id, name, nature, bureau_id, address, canton, email, phone, website, email_checked_at, ne_plus_contacter")
+    .select("id, name, nature, bureau_id, address, canton, email, phone, website, website_provenance, email_checked_at, ne_plus_contacter")
     .eq("id", architectId)
     .maybeSingle();
   if (error) throw new Error(error.message);
@@ -601,13 +612,16 @@ export async function chercherCoordonnees(
     p_demande: demande,
   });
   if (erreurReserve) throw new Error("La réservation sur le plafond a échoué : aucune recherche n'est partie.");
-  const r = (reservee ?? {}) as { accorde?: boolean; raison?: RaisonRefus; message?: string; recherche_id?: string };
+  const r = (reservee ?? {}) as { accorde?: boolean; raison?: RaisonRefus; message?: string; recherche_id?: string; reste_usd?: number | string };
+  const resteUsd = Number(r.reste_usd ?? NaN);
   if (!r.accorde || !r.recherche_id) {
-    return { ...RIEN, skipped: r.message || "La recherche n'a pas été accordée.", refus: r.raison ?? "plafond_atteint" };
+    return { ...RIEN, skipped: r.message || "La recherche n'a pas été accordée.", refus: r.raison ?? "plafond_atteint", ...(Number.isFinite(resteUsd) ? { resteUsd } : {}) };
   }
   const rechercheId = r.recherche_id;
 
   let solde: Solde | null = null;
+  // Ce qui a été refusé ou manqué, pour l'e-mail, le téléphone et le site (écrit au registre avec le solde).
+  const motifs: string[] = [];
   let consomme: Consommation | null = null;
   // Ce qui a vraiment été écrit sur la fiche, même si une erreur arrive après : le solde le dit.
   let siteEcrit = false;
@@ -629,10 +643,10 @@ export async function chercherCoordonnees(
     const optionsSite: OptionsSite = { bureau: f.nature === "bureau", localites, localiteDeLaFiche: localityOf(f.address), adresse: f.address };
 
     /**
-     * Le site du bureau, VÉRIFIÉ dans cette recherche : aucune colonne ne dit d'où vient le site déjà sur la fiche (saisi ou
-     * rendu par une recherche d'avant sans vérification), il n'est donc jamais cru d'office. Un site (celui de la fiche, puis
-     * celui rendu par le modèle) est vérifié quand sa page d'accueil, relue ici, porte le nom de la fiche et sa localité (ou
-     * son numéro postal), et que son domaine passe la règle du site du bureau (une fiche qui n'est pas un bureau : jamais).
+     * Le site du bureau. Un site « manuel » (saisi par un membre) ou « verifie » (vérifié par une recherche d'avant) est cru,
+     * pour toute fiche (website_provenance, 20261211100000). Un site sans provenance, ou rendu par le modèle, n'est cru que
+     * VÉRIFIÉ dans cette recherche : sa page d'accueil, relue ici, porte le nom de la fiche et sa localité, et son domaine passe
+     * la règle du site du bureau (une fiche qui n'est pas un bureau : jamais).
      */
     const verifierSite = async (adresseDuSite: string | null | undefined): Promise<string | null> => {
       if (!isSafePublicUrl(adresseDuSite) || sourceInterdite(adresseDuSite)) return null;
@@ -648,40 +662,78 @@ export async function chercherCoordonnees(
       const texte = texteDeLaPage(page);
       return nomSurLaPage(texte, f.name) && localiteSurLaPage(texte, f.address) ? accueil : null;
     };
-    const siteDeLaFiche = await verifierSite(f.website);
+    const siteCru = f.website && (f.website_provenance === "manuel" || f.website_provenance === "verifie") ? f.website : null;
+    const siteDeLaFiche = siteCru ?? (await verifierSite(f.website));
     const siteTrouve = siteDeLaFiche ? null : await verifierSite(rapport.website);
     const siteVerifie = siteDeLaFiche ?? siteTrouve;
+    if (!f.website && rapport.website && !siteTrouve) motifs.push(code("site", "non_verifie"));
 
-    /** La coordonnée, vérifiée sur sa page ; la confiance est décidée ici (confianceSurLaPage), jamais par le modèle. */
-    const verifier = async (sorte: "email" | "telephone", valeur: string, url: string | null, type: TypeDeSource | null, conf: Confiance) => {
-      if (!isSafePublicUrl(url) || sourceInterdite(url) || conf === "faible") return null;
-      if (type !== "site_du_bureau" && type !== "annuaire_professionnel") return null;
+    /**
+     * La coordonnée, vérifiée sur sa page ; la confiance et le type de page sont décidés ici (examinerLaPage), jamais par le
+     * modèle. Refusée : le motif.
+     */
+    const verifier = async (
+      sorte: "email" | "telephone",
+      valeur: string,
+      url: string | null,
+      type: TypeDeSource | null,
+      conf: Confiance,
+    ): Promise<{ url: string; type: TypeDePageGardee; confiance: "haute" | "moyenne" } | { motif: Motif }> => {
+      if (!isSafePublicUrl(url)) return { motif: "url_invalide" };
+      if (sourceInterdite(url)) return { motif: "site_interdit" };
+      if (conf === "faible") return { motif: "confiance_faible" };
+      if (type !== "site_du_bureau" && type !== "annuaire_professionnel") return { motif: "type_autre" };
       // Le site d'une autre entreprise (promotion, artisan) : jamais une source pour l'architecte.
-      if (domaineDUnAutreMetier(url, f.name)) return null;
+      if (domaineDUnAutreMetier(url, f.name)) return { motif: "autre_metier" };
       const site = estLeSiteDuBureau(url, f.name, siteVerifie, optionsSite);
       const page = await lire(url);
-      if (!page) return null;
-      const confiance = confianceSurLaPage({ html: page, nom: f.name, sorte, valeur, siteDuBureau: site, adresse: f.address });
-      if (!confiance) return null;
-      return { url, type: (confiance === "haute" ? "site_du_bureau" : "annuaire_professionnel") as TypeDeSource, confiance };
+      if (!page) return { motif: "page_illisible" };
+      const r = examinerLaPage({
+        html: page,
+        nom: f.name,
+        sorte,
+        valeur,
+        siteDuBureau: site,
+        adresse: f.address,
+        adresseDuDomaineDuBureau: sorte === "email" && adresseDuDomaineDuBureau(valeur, f.name, optionsSite),
+      });
+      if ("refus" in r) return { motif: r.refus };
+      // Le type de page dit la vérité : le site du bureau confirmé (« haute »), son site non confirmé (localité absente,
+      // plusieurs numéros…), un annuaire professionnel (d'après le modèle), ou autre.
+      const typeVrai: TypeDePageGardee = r.confiance === "haute" ? "site_du_bureau" : site ? "site_non_confirme" : type === "annuaire_professionnel" ? "annuaire_professionnel" : "autre";
+      return { url, type: typeVrai, confiance: r.confiance };
     };
 
     const candidatEmail = rapport.email?.trim().toLowerCase() || null;
-    let email: { valeur: string; url: string; type: TypeDeSource; confiance: string } | null = null;
+    let email: { valeur: string; url: string; type: TypeDePageGardee; confiance: string } | null = null;
     // Une personne rattachée à un bureau : jamais l'adresse de son bureau comme la sienne (la marquer « ne plus contacter »
     // bloquerait alors toute lettre au bureau ; l'adresse est déjà sur la fiche du bureau).
     const adresseDuBureau = candidatEmail !== null && candidatEmail === emailDuBureau;
-    if (manque.includes("email") && candidatEmail && isEmail(candidatEmail) && !adresseDuBureau && !(pasUnBureau && rapport.coordonnees_privees)) {
-      const v = await verifier("email", candidatEmail, rapport.email_source_url, rapport.email_source_type, rapport.email_confidence);
-      if (v) email = { valeur: candidatEmail, ...v };
+    if (manque.includes("email")) {
+      if (!candidatEmail) motifs.push(code("email", "modele_rien_rendu"));
+      else if (!isEmail(candidatEmail)) motifs.push(code("email", "invalide"));
+      else if (adresseDuBureau) motifs.push(code("email", "adresse_du_bureau"));
+      else if (pasUnBureau && rapport.coordonnees_privees) motifs.push(code("email", "privee"));
+      else {
+        const v = await verifier("email", candidatEmail, rapport.email_source_url, rapport.email_source_type, rapport.email_confidence);
+        if ("motif" in v) motifs.push(code("email", v.motif));
+        else email = { valeur: candidatEmail, ...v };
+      }
     }
 
     const candidatTel = telephoneEnregistre(rapport.telephone);
-    let phone: { valeur: string; url: string; type: TypeDeSource; confiance: string } | null = null;
-    if (manque.includes("telephone") && candidatTel && !(pasUnBureau && rapport.coordonnees_privees)) {
-      const v = await verifier("telephone", candidatTel, rapport.telephone_source_url, rapport.telephone_source_type, rapport.telephone_confidence);
-      // Hors d'un bureau, un mobile n'est gardé que sur le site de son bureau (sinon il peut être privé).
-      if (v && !(pasUnBureau && estUnMobile(candidatTel) && v.type !== "site_du_bureau")) phone = { valeur: candidatTel, ...v };
+    let phone: { valeur: string; url: string; type: TypeDePageGardee; confiance: string } | null = null;
+    if (manque.includes("telephone")) {
+      if (!rapport.telephone?.trim()) motifs.push(code("telephone", "modele_rien_rendu"));
+      else if (!candidatTel) motifs.push(code("telephone", "invalide"));
+      else if (pasUnBureau && rapport.coordonnees_privees) motifs.push(code("telephone", "privee"));
+      else {
+        const v = await verifier("telephone", candidatTel, rapport.telephone_source_url, rapport.telephone_source_type, rapport.telephone_confidence);
+        if ("motif" in v) motifs.push(code("telephone", v.motif));
+        // Hors d'un bureau, un mobile n'est gardé que sur le site de son bureau (sinon il peut être privé).
+        else if (pasUnBureau && estUnMobile(candidatTel) && v.type !== "site_du_bureau") motifs.push(code("telephone", "mobile_hors_site"));
+        else phone = { valeur: candidatTel, ...v };
+      }
     }
 
     // Le site n'est écrit que vérifié (page d'accueil relue : nom, localité, domaine du bureau), et jamais par-dessus un site.
@@ -692,7 +744,7 @@ export async function chercherCoordonnees(
     const { error: e1 } = await admin.from("architects").update({ email_checked_at: maintenant, email_search_failed_at: null }).eq("id", architectId);
     if (e1) throw new Error("Enregistrement de la recherche impossible.");
     if (website) {
-      const { data } = await admin.from("architects").update({ website }).eq("id", architectId).is("website", null).select("id");
+      const { data } = await admin.from("architects").update({ website, website_provenance: "verifie" }).eq("id", architectId).is("website", null).select("id");
       siteEcrit = (data ?? []).length > 0;
     }
     if (email) {
@@ -704,6 +756,7 @@ export async function chercherCoordonnees(
         .eq("ne_plus_contacter", false)
         .select("id");
       emailEcrit = (data ?? []).length > 0;
+      if (!emailEcrit) motifs.push(code("email", "ecrite_entre_temps"));
     }
     if (phone) {
       const { data } = await admin
@@ -714,10 +767,11 @@ export async function chercherCoordonnees(
         .eq("ne_plus_contacter", false)
         .select("id");
       telEcrit = (data ?? []).length > 0;
+      if (!telEcrit) motifs.push(code("telephone", "ecrite_entre_temps"));
     }
 
     const resultat = manque.every((m) => (m === "email" ? emailEcrit : telEcrit)) ? "trouve" : emailEcrit || telEcrit ? "partiel" : "rien";
-    solde = { resultat, consomme, email: emailEcrit, telephone: telEcrit, site: siteEcrit };
+    solde = { resultat, consomme, email: emailEcrit, telephone: telEcrit, site: siteEcrit, motifs };
     // Jamais une lettre au destinataire corrigé à la main, jamais pour une fiche marquée (recipients.ts le vérifie aussi).
     const filled = emailEcrit
       ? await fillDraftRecipients(admin, architectId).catch((e) => {
@@ -737,6 +791,7 @@ export async function chercherCoordonnees(
       coutUsd: coutDe(consomme),
       jetonsEntree: consomme.entree + consomme.cacheEcrit + consomme.cacheLu,
       autreModele: consomme.autreModele === true,
+      ...(Number.isFinite(resteUsd) ? { resteUsd } : {}),
       note: rapport.note.slice(0, 300),
       model: consomme.modele,
       sources: {
@@ -749,7 +804,7 @@ export async function chercherCoordonnees(
     // La consommation : celle de l'échec (ce qui a été facturé jusque-là), sinon celle d'une réponse déjà reçue ; sinon le
     // service a été appelé sans réponse connue : un appel au pire.
     const c = e instanceof RechercheEchouee ? e.consomme : (consomme ?? { ...consommationVide(), appelsSansUsage: e instanceof SearchUnavailableError ? 0 : 1 });
-    solde = { resultat: "echec", consomme: c, erreur: (e as Error)?.message || "Erreur inconnue.", email: emailEcrit, telephone: telEcrit, site: siteEcrit };
+    solde = { resultat: "echec", consomme: c, erreur: (e as Error)?.message || "Erreur inconnue.", email: emailEcrit, telephone: telEcrit, site: siteEcrit, motifs: [...motifs, code("service", "echec")] };
     // Échec noté sur la fiche : le passage du matin ne relance pas chaque jour une recherche payante vouée à l'échec.
     if (!(e instanceof SearchUnavailableError)) {
       await admin.from("architects").update({ email_search_failed_at: new Date().toISOString() }).eq("id", architectId);

@@ -29,7 +29,25 @@ export function motsSignificatifs(nom: string): string[] {
     .filter((m) => m.length >= 3 && !MOTS_COMMUNS.has(m));
 }
 
-const ENTITES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", commat: "@", period: ".", plus: "+" };
+/** Les entités HTML nommées autres que les lettres accentuées (celles-là se composent : voir decoderEntite). */
+const ENTITES: Record<string, string> = {
+  amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", ensp: " ", emsp: " ", thinsp: " ", shy: "", zwnj: "", zwj: "",
+  commat: "@", period: ".", plus: "+", comma: ",", colon: ":", semi: ";", sol: "/", lpar: "(", rpar: ")", num: "#", excl: "!",
+  rsquo: "'", lsquo: "'", sbquo: "'", rdquo: '"', ldquo: '"', bdquo: '"', laquo: '"', raquo: '"', lsaquo: '"', rsaquo: '"',
+  ndash: "–", mdash: "—", minus: "-", hyphen: "-", dash: "-", hellip: "…", middot: "·", bull: "•", copy: "©", reg: "®",
+  trade: "™", euro: "€", deg: "°", times: "×", szlig: "ss", aelig: "ae", AElig: "AE", oelig: "oe", OElig: "OE", oslash: "o",
+  Oslash: "O", eth: "d", thorn: "th", iexcl: "¡", iquest: "¿", sect: "§", para: "¶", brvbar: "|", vert: "|", ast: "*",
+};
+/** Les accents des entités HTML (« &eacute; », « &uuml; », « &ccedil; »…) : la lettre et son signe, composés. */
+const ACCENTS: Record<string, string> = { acute: "\u0301", grave: "\u0300", circ: "\u0302", uml: "\u0308", tilde: "\u0303", cedil: "\u0327", ring: "\u030A", caron: "\u030C" };
+
+/** Une entité HTML nommée, décodée ; inconnue : telle quelle. */
+function decoderEntite(entite: string, nom: string): string {
+  if (nom in ENTITES) return ENTITES[nom];
+  if (nom.toLowerCase() in ENTITES) return ENTITES[nom.toLowerCase()];
+  const a = /^([a-zA-Z])(acute|grave|circ|uml|tilde|cedil|ring|caron)$/.exec(nom);
+  return a ? (a[1] + ACCENTS[a[2]]).normalize("NFC") : entite;
+}
 
 function decoderCfEmail(hex: string) {
   const cle = parseInt(hex.slice(0, 2), 16);
@@ -62,8 +80,14 @@ function marqueDe(balise: string): string {
   if (fermeture) return ["li", "tr", "ul", "ol", "table", "article", "dl"].includes(t) ? ` ${M_FIN} ` : " ";
   if (t === "footer") return ` ${M_PIED} `;
   if (/^h[1-6]$/.test(t)) return ` ${M_TITRE} `;
+  // Un bloc de contact : address, ou un ÉLÉMENT DE BLOC (div, section, aside, ul, p) dont la classe ou l'identifiant parle de
+  // contact. Jamais un lien, un mot (a, span, strong) ni la page entière (body, main, html) : « <a class="contact-phone"> »
+  // n'ouvre pas de bloc, « <body class="page-contact"> » ne met pas tout le site « dans le contact ».
+  if (t === "address") return ` ${M_CONTACT} `;
+  if (["div", "section", "aside", "ul", "p"].includes(t) && /\b(?:class|id)\s*=\s*["'][^"']*(?:contact|coordonn|kontakt|impressum)/i.test(attributs)) return ` ${M_CONTACT} `;
   if (["li", "tr", "dt", "article", "hr", "header", "nav", "aside"].includes(t)) return ` ${M_ENTREE} `;
-  if (t === "address" || /\b(?:class|id)\s*=\s*["'][^"']*(?:contact|coordonn|kontakt|impressum)/i.test(attributs)) return ` ${M_CONTACT} `;
+  // Une liste faite de div : un div dont la classe dit une entrée (item, card, entry, member, result, teaser, col-…).
+  if (t === "div" && /\bclass\s*=\s*["'][^"']*\b(?:[a-z0-9_-]*-)?(?:item|card|entry|member|result|teaser|col-[a-z0-9-]+)\b/i.test(attributs)) return ` ${M_ENTREE} `;
   if (t === "section") return ` ${M_BLOC} `;
   return " ";
 }
@@ -88,7 +112,7 @@ export function texteDeLaPage(html: string): string {
     })
     .replace(/&#x([0-9a-f]+);/gi, (_, h: string) => String.fromCodePoint(parseInt(h, 16)))
     .replace(/&#(\d+);/g, (_, d: string) => String.fromCodePoint(Number(d)))
-    .replace(/&([a-z]+);/gi, (m, n: string) => ENTITES[n.toLowerCase()] ?? m)
+    .replace(/&([a-z]+);/gi, (m, n: string) => decoderEntite(m, n))
     .replace(/[äÄ]/g, "ae")
     .replace(/[öÖ]/g, "oe")
     .replace(/[üÜ]/g, "ue")
@@ -118,15 +142,22 @@ const echapper = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** Une forme juridique écrite après un nom (« SA », « S.A. », « Sàrl », « GmbH »…), dans le texte à plat. */
 const FORME_JURIDIQUE = String.raw`(?:s\.? ?a\.? ?r\.? ?l\.?|sarl|s\.? ?a\.?|gmbh|ag|sagl|snc|ltd|et cie|cie)`;
 
+/** Les mots de liaison d'un nom (« Schütz & Péclard », « Müller und Partner ») : « et », « & », « + », « und », « and », ou rien. */
+const LIAISONS = new Set(["et", "und", "and"]);
+/** Entre deux mots du nom : une séparation, avec ou sans mot de liaison (« & » et « + » sont déjà des séparations). */
+const ENTRE_DEUX_MOTS = "(?:[^a-z0-9]+(?:et|und|and)(?![a-z0-9]))?[^a-z0-9]+";
+
 /**
- * Où le nom de la fiche figure dans le texte : ses mots (sans forme juridique) dans l'ordre, séparés par autre chose que des
- * lettres ; la fin compte la forme juridique écrite juste après (« Atelier Dupont SA, »).
+ * Où le nom de la fiche figure dans le texte : ses mots (sans forme juridique, sans mot de liaison) dans l'ordre, séparés par
+ * autre chose que des lettres, avec ou sans « et », « & », « + », « und », « and » ; la fin compte la forme juridique écrite
+ * juste après (« Atelier Dupont SA, »).
  */
 export function mentionsDuNom(texte: string, nom: string): { debut: number; fin: number }[] {
   const trouvees: { debut: number; fin: number }[] = [];
-  for (const mots of formesDuNom(nom)) {
+  for (const forme of formesDuNom(nom)) {
+    const mots = forme.filter((m) => !LIAISONS.has(m));
     if (mots.length === 0) continue;
-    const re = new RegExp(`(?<![a-z0-9])${mots.map(echapper).join("[^a-z0-9]+")}(?:[^a-z0-9]{1,3}${FORME_JURIDIQUE})*(?![a-z0-9])`, "g");
+    const re = new RegExp(`(?<![a-z0-9])${mots.map(echapper).join(ENTRE_DEUX_MOTS)}(?:[^a-z0-9]{1,3}${FORME_JURIDIQUE})*(?![a-z0-9])`, "g");
     for (const m of texte.matchAll(re)) if (!trouvees.some((t) => t.debut === m.index)) trouvees.push({ debut: m.index, fin: m.index + m[0].length });
   }
   return trouvees.sort((a, b) => a.debut - b.debut);
@@ -141,7 +172,7 @@ export function positionsDuNom(texte: string, nom: string): number[] {
 export function nomSurLaPage(texte: string, nom: string): boolean {
   if (positionsDuNom(texte, nom).length > 0) return true;
   return [nom, avecTrema(nom)].some((n) => {
-    const mots = motsSignificatifs(n);
+    const mots = motsSignificatifs(n).filter((m) => !LIAISONS.has(m));
     return mots.length >= 2 && mots.every((m) => new RegExp(`(?<![a-z0-9])${echapper(m)}(?![a-z0-9])`).test(texte));
   });
 }
@@ -375,35 +406,81 @@ const AUTRE_NOM = new RegExp(`(?<![a-z0-9])${FORME_JURIDIQUE}(?![a-z0-9])\\s*[,;
  */
 const ETIQUETTE_DU_SUIVANT = new RegExp(`^\\s*[—–:-]\\s*[^@,;|0-9\\uE000-\\uE005]{2,60}?(?<![a-z0-9])${FORME_JURIDIQUE}(?![a-z0-9])`);
 
-/** Entre la fin du nom et la coordonnée : un autre nom de bureau, ou une autre coordonnée de la même sorte ? */
-function quelqueChoseEntre(entre: string, sorte: "email" | "telephone", valeur: string): boolean {
+/** Une étiquette de coordonnée au début d'une entrée (« Tél. : », « Fax », « E-mail », « Courriel »…). */
+const ETIQUETTE_DE_COORDONNEE = /^[\s\uE000-\uE005]*(?:t[eé]l[eé]?(?:phone)?|tel|phone|mobile|natel|portable|fax|t[eé]l[eé]copie|e-?mail|mail|courriel|contact)\b/;
+
+/**
+ * Le numéro à cette position est-il un fax ? L'étiquette juste avant lui (au plus 30 caractères, sans traverser un autre
+ * numéro ni une marque de structure) dit « fax », « téléfax » ou « télécopie », sans dire aussi « tél. » (« Tél./Fax » : le
+ * même numéro pour les deux, gardé comme téléphone).
+ */
+function estUnFax(texte: string, p: number): boolean {
+  let debut = Math.max(0, p - 30);
+  for (let i = p - 1; i >= debut; i--) {
+    if (/\d/.test(texte[i]) || (texte[i] >= "\uE000" && texte[i] <= "\uE005")) {
+      debut = i + 1;
+      break;
+    }
+  }
+  const etiquette = texte.slice(debut, p);
+  if (!/fax|telecopie/.test(etiquette)) return false;
+  return !/(?<![a-z])tel(?:ephone)?(?![a-z])/.test(etiquette.replace(/telefax|telecopie/g, ""));
+}
+
+/** Entre la fin du nom et la coordonnée : un autre nom de bureau, ou une autre coordonnée de la même sorte (un fax ne compte pas) ? */
+function quelqueChoseEntre(texte: string, fin: number, p: number, sorte: "email" | "telephone", valeur: string): boolean {
+  const entre = texte.slice(fin, p);
   if (AUTRE_NOM.test(entre)) return true;
   if (sorte === "email") return [...entre.matchAll(EMAIL)].some((m) => m[0].replace(/\.$/, "") !== valeur.toLowerCase());
   const cherche = telephoneSuisse(valeur);
   for (const m of entre.matchAll(SUITE)) {
     const n = telephoneSuisse(m[0]);
-    if (n && n !== cherche) return true;
+    if (n && n !== cherche && !estUnFax(texte, fin + m.index)) return true;
   }
   return false;
 }
 
-/** La dernière marque de structure avant la position (null : aucune). */
+/** La dernière marque de structure avant la position, et où elle est (−1 : aucune). */
+function derniereMarque(texte: string, position: number): { marque: string | null; ou: number } {
+  for (let i = position - 1; i >= 0; i--) if (texte[i] >= "\uE000" && texte[i] <= "\uE005") return { marque: texte[i], ou: i };
+  return { marque: null, ou: -1 };
+}
 function marqueAvant(texte: string, position: number): string | null {
-  for (let i = position - 1; i >= 0; i--) if (texte[i] >= "\uE000" && texte[i] <= "\uE005") return texte[i];
-  return null;
+  return derniereMarque(texte, position).marque;
+}
+
+/** Le bloc qui contient la position : de la dernière marque avant elle à la première marque après elle. */
+function blocDe(texte: string, p: number): string {
+  const debut = derniereMarque(texte, p).ou + 1;
+  let fin = texte.length;
+  for (let i = p; i < texte.length; i++) {
+    if (texte[i] >= "\uE000" && texte[i] <= "\uE005") {
+      fin = i;
+      break;
+    }
+  }
+  return texte.slice(debut, fin);
 }
 
 /**
  * La règle de coupure : entre la fin du nom et la coordonnée, AUCUNE marque de structure (nouvelle entrée de liste, nouvelle
- * ligne de tableau, fin de liste, nouveau titre, pied de page, section, bloc de contact)… sauf quand le nom est lui-même dans un
- * TITRE (la dernière marque avant lui est un titre) et que les marques entre les deux ne sont que des sections ou des blocs de
- * contact : « <li><h3>Nom</h3><div class="contact">Tél…</div></li> » est une seule entrée.
+ * ligne de tableau, fin de liste, nouveau titre, pied de page, section, bloc de contact), sauf :
+ *   - le nom est dans un TITRE (la dernière marque avant lui) : toute marque est permise tant qu'aucun autre titre ni pied de
+ *     page ne vient entre les deux (« <h1>Nom</h1><ul><li>Rue…<li>Tél… » et « <li><h3>Nom</h3><div class="contact">… ») ;
+ *   - une seule ligne ou entrée plus loin, qui COMMENCE par une étiquette de coordonnée (« Tél. : », « E-mail »…) : la ligne
+ *     « Tél. » sous la ligne du nom dans un tableau à deux colonnes, l'entrée « Tél. » d'une liste de définitions.
  */
-function coupe(texte: string, debut: number, entre: string): boolean {
+function coupe(texte: string, debut: number, fin: number, p: number): boolean {
+  const entre = texte.slice(fin, p);
   const marques = entre.match(MARQUES) ?? [];
   if (marques.length === 0) return false;
-  const sousUnTitre = marqueAvant(texte, debut) === M_TITRE;
-  return !(sousUnTitre && marques.every((m) => m === M_CONTACT || m === M_BLOC));
+  if (marqueAvant(texte, debut) === M_TITRE && !marques.some((m) => m === M_TITRE || m === M_PIED)) return false;
+  const entrees = marques.filter((m) => m === M_ENTREE).length;
+  if (entrees === 1 && marques.every((m) => m === M_ENTREE || m === M_FIN)) {
+    const ouverture = fin + entre.lastIndexOf(M_ENTREE);
+    if (ETIQUETTE_DE_COORDONNEE.test(texte.slice(ouverture + 1, p))) return false;
+  }
+  return true;
 }
 
 /** La coordonnée est-elle dans le pied de page ou un bloc de contact (la dernière marque avant elle) ? */
@@ -412,46 +489,116 @@ function dansLeContact(texte: string, p: number): boolean {
   return m === M_PIED || m === M_CONTACT;
 }
 
-/** Les numéros suisses distincts d'un texte. */
+/** Les numéros suisses distincts d'un texte (sans les fax). */
 function numerosDistincts(texte: string): Set<string> {
   const n = new Set<string>();
   for (const m of texte.matchAll(SUITE)) {
     const t = telephoneSuisse(m[0]);
-    if (t) n.add(t);
+    if (t && !estUnFax(texte, m.index)) n.add(t);
   }
   return n;
 }
 
-/** La localité ou le numéro postal de la fiche figure-t-il sur la page ? */
-export function localiteSurLaPage(texte: string, adresse: string | null | undefined): boolean {
-  if (!adresse) return false;
-  const npa = /\b(?:CH-)?([1-9]\d{3})\b/.exec(adresse)?.[1];
-  if (npa && new RegExp(`(?<![0-9])${npa}(?![0-9])`).test(texte)) return true;
-  const localite = localityOf(adresse);
-  if (!localite) return false;
-  // Les deux formes (« zurich », « zuerich ») : le texte de la page écrit le tréma à l'allemande.
-  return [searchKey(localite), searchKey(avecTrema(localite))].some((k) => {
-    const mots = k.split(" ").filter((m) => m && !/^\d+$/.test(m));
-    return mots.length > 0 && new RegExp(`(?<![a-z0-9])${mots.map(echapper).join("[^a-z0-9]+")}(?![a-z0-9])`).test(texte);
-  });
+/**
+ * Les lieux distincts qui portent un téléphone : pour chaque numéro (sans les fax), le numéro postal suivi d'un nom de
+ * localité écrit dans le même bloc. Une page à plusieurs succursales en a plusieurs ; la page d'un bureau qui cite les
+ * localités de ses projets, non (ces localités n'ont pas de numéro à côté).
+ */
+function lieuxDistincts(texte: string): number {
+  const lieux = new Set<string>();
+  for (const m of texte.matchAll(SUITE)) {
+    if (!telephoneSuisse(m[0]) || estUnFax(texte, m.index)) continue;
+    for (const l of blocDe(texte, m.index).matchAll(/(?<![0-9])(?:ch-)?([1-9]\d{3})[^a-z0-9]{1,3}[a-z]{3,}/g)) lieux.add(l[1]);
+  }
+  return lieux.size;
 }
 
+/** Mots qui disent qu'un nom est cité dans l'entrée d'un AUTRE (« successeur de … », « en collaboration avec … »). */
+const CITATION = /(?:successeur|succede|repris(?:e)?|anciennement|ex-|collaboration avec|partenaire de|associe a|avec le bureau|par le bureau|fusion avec|nachfolger|ehemals)[^a-z0-9]{0,3}(?:de|d'|du|par|avec|a|au)?[^a-z0-9]{0,3}$/;
+
 /**
- * La coordonnée est-elle vérifiée sur la page, et avec quelle confiance ? null : non.
- *   - Le nom de la fiche doit être sur la page.
- *   - « haute » : la page est le site du bureau ET la localité ou le numéro postal de la fiche y figure ; pour un téléphone,
- *     quand la page porte plus d'un numéro, il doit être dans le pied de page ou le bloc de contact, ou passer la proximité.
- *   - « moyenne » : sinon, la règle de proximité — la coordonnée vient APRÈS une mention du nom, à FENETRE caractères au plus
- *     de sa fin, sans coupure de structure (voir coupe), sans autre nom de bureau ni autre coordonnée de la même sorte entre
- *     les deux, et sans être l'étiquette du nom suivant.
+ * Cette mention du nom est-elle une simple citation dans l'entrée d'un voisin ? Elle suit un mot de citation (« successeur
+ * de »), ou l'entrée qui la contient a un titre qui n'est pas ce nom (« <li><h3>Voisin SA</h3><p>… Atelier Dupont …</p> »).
  */
-export function confianceSurLaPage({
+function estUneCitation(texte: string, debut: number, nom: string): boolean {
+  if (CITATION.test(texte.slice(Math.max(0, debut - 40), debut))) return true;
+  const { marque, ou } = derniereMarque(texte, debut);
+  if (marque === M_TITRE) return false;
+  // Remonte jusqu'à l'ouverture de l'entrée ; un titre rencontré en chemin, s'il ne porte pas ce nom : une citation.
+  for (let i = ou; i >= 0 && debut - i < 600; i--) {
+    const c = texte[i];
+    if (c === M_ENTREE) return false;
+    if (c === M_TITRE) {
+      let finTitre = texte.length;
+      for (let j = i + 1; j < texte.length; j++) {
+        if (texte[j] >= "\uE000" && texte[j] <= "\uE005") {
+          finTitre = j;
+          break;
+        }
+      }
+      return mentionsDuNom(texte.slice(i + 1, finTitre), nom).length === 0;
+    }
+  }
+  return false;
+}
+
+/** Les noms de canton (et de ville-canton) : seuls, ils ne disent pas la localité (« Fribourg » est aussi le canton). */
+const NOMS_DE_CANTON = new Set([
+  "fribourg", "freiburg", "neuchatel", "geneve", "genf", "vaud", "valais", "wallis", "jura", "berne", "bern", "zurich", "zuerich",
+  "bale", "basel", "lucerne", "luzern", "tessin", "ticino", "argovie", "aargau", "soleure", "solothurn", "thurgovie", "grisons",
+  "schwyz", "glaris", "glarus", "zoug", "zug", "uri", "obwald", "nidwald", "appenzell", "schaffhouse", "schaffhausen",
+]);
+
+/**
+ * La localité de la fiche est-elle dans ce texte ? Le numéro postal SUIVI du nom de la localité (ou d'un de ses mots) ; à
+ * défaut, le nom de la localité seul, s'il fait au moins cinq lettres et n'est pas un nom de canton. Jamais le numéro postal
+ * seul (« © 2024 », « 1752.- ») ni une localité courte (« Rue », « Bex ») seule.
+ */
+export function localiteDansLeTexte(texte: string, adresse: string | null | undefined): boolean {
+  if (!adresse) return false;
+  const localite = localityOf(adresse);
+  if (!localite) return false;
+  const npa = /\b(?:CH-)?([1-9]\d{3})\b/.exec(adresse)?.[1];
+  // Les deux formes (« zurich », « zuerich ») : le texte de la page écrit le tréma à l'allemande.
+  for (const k of [searchKey(localite), searchKey(avecTrema(localite))]) {
+    const mots = k.split(" ").filter((m) => m && !/^\d+$/.test(m));
+    if (mots.length === 0) continue;
+    const entiere = mots.map(echapper).join("[^a-z0-9]+");
+    const unMot = mots.filter((m) => m.length >= 3).map(echapper).join("|") || entiere;
+    if (npa && new RegExp(`(?<![0-9])(?:ch-)?${npa}[^a-z0-9]{1,3}(?:${entiere}|${unMot})(?![a-z0-9])`).test(texte)) return true;
+    const seule = mots.join("");
+    if (seule.length >= 5 && !NOMS_DE_CANTON.has(seule) && new RegExp(`(?<![a-z0-9])${entiere}(?![a-z0-9])`).test(texte)) return true;
+  }
+  return false;
+}
+
+/** La localité de la fiche figure-t-elle sur la page (voir localiteDansLeTexte) ? */
+export function localiteSurLaPage(texte: string, adresse: string | null | undefined): boolean {
+  return localiteDansLeTexte(texte, adresse);
+}
+
+/** Pourquoi une coordonnée n'est pas gardée d'après la page (les codes de src/architects/motifs.ts, sans la sorte). */
+export type RefusPage = "nom_absent" | "absente" | "fax" | "trop_loin" | "coupure" | "autre_entre" | "etiquette_suivant" | "citation" | "lieu_absent" | "plusieurs_numeros";
+
+/**
+ * La coordonnée est-elle vérifiée sur la page, et avec quelle confiance ? Sinon, pourquoi.
+ *   - Le nom de la fiche doit être sur la page ; la coordonnée aussi (un numéro précédé de « Fax » n'est jamais gardé).
+ *   - « haute » : la page est le site du bureau ET la localité de la fiche y figure (numéro postal suivi de la localité) ;
+ *     quand la page porte plus d'un numéro, ou plusieurs lieux (succursales), le téléphone doit être dans le pied de page ou un
+ *     bloc de contact (avec la localité de la fiche dans ce bloc s'il y a plusieurs lieux), ou passer la proximité.
+ *   - « moyenne » : sinon, la règle de proximité — la coordonnée vient APRÈS une mention du nom (pas une simple citation dans
+ *     l'entrée d'un voisin), à FENETRE caractères au plus, sans coupure de structure (voir coupe), sans autre nom de bureau ni
+ *     autre coordonnée de la même sorte entre les deux, sans être l'étiquette du nom suivant ; et quand le nom figure plusieurs
+ *     fois ou que la page porte plusieurs lieux, avec la localité de la fiche entre le nom et la coordonnée ou dans son bloc.
+ */
+export function examinerLaPage({
   html,
   nom,
   sorte,
   valeur,
   siteDuBureau,
   adresse,
+  adresseDuDomaineDuBureau = false,
 }: {
   html: string;
   nom: string;
@@ -459,29 +606,77 @@ export function confianceSurLaPage({
   valeur: string;
   siteDuBureau: boolean;
   adresse?: string | null;
-}): "haute" | "moyenne" | null {
+  /**
+   * Un e-mail dont le domaine est celui du bureau (d'après la règle du site du bureau : « info@dupont-archi.ch » pour
+   * « Dupont Architectes SA ») : il désigne ce bureau par lui-même ; un nom répété sur la page n'exige alors pas la localité à
+   * côté (la proximité et la coupure restent exigées).
+   */
+  adresseDuDomaineDuBureau?: boolean;
+}): { confiance: "haute" | "moyenne" } | { refus: RefusPage } {
   const texte = texteDeLaPage(html);
-  if (!nomSurLaPage(texte, nom)) return null;
-  const ici = sorte === "email" ? positionsDeLEmail(texte, valeur) : positionsDuTelephone(texte, valeur);
-  if (ici.length === 0) return null;
+  if (!nomSurLaPage(texte, nom)) return { refus: "nom_absent" };
+  const trouvees = sorte === "email" ? positionsDeLEmail(texte, valeur) : positionsDuTelephone(texte, valeur);
+  if (trouvees.length === 0) return { refus: "absente" };
+  const ici = sorte === "telephone" ? trouvees.filter((p) => !estUnFax(texte, p)) : trouvees;
+  if (ici.length === 0) return { refus: "fax" };
   const longueur = (p: number) => {
     if (sorte === "email") return valeur.length;
     const suite = /^(?:\+|00)?[\d\s.\-/()]*\d/.exec(texte.slice(p));
     return suite ? suite[0].length : 0;
   };
-  const noms = mentionsDuNom(texte, nom);
-  const proche = (p: number) =>
-    !ETIQUETTE_DU_SUIVANT.test(texte.slice(p + longueur(p), p + longueur(p) + 80)) &&
-    noms.some(({ debut, fin }) => p >= fin && p - fin <= FENETRE && !coupe(texte, debut, texte.slice(fin, p)) && !quelqueChoseEntre(texte.slice(fin, p), sorte, valeur));
+  const noms = mentionsDuNom(texte, nom).filter((m) => !estUneCitation(texte, m.debut, nom));
+  // Plusieurs lieux sur la page (succursales, annuaire) : la localité de la fiche doit être près de la coordonnée. Hors du site
+  // du bureau, un nom qui figure plusieurs fois l'exige aussi (sur son propre site, le nom revient en tête et en pied de page).
+  const plusieursLieux = lieuxDistincts(texte) > 1;
+  const exigerLeLieu = plusieursLieux || (mentionsDuNom(texte, nom).length > 1 && !(sorte === "email" && adresseDuDomaineDuBureau));
+  const lieuProche = (fin: number | null, p: number) => (fin !== null && localiteDansLeTexte(texte.slice(fin, p), adresse)) || localiteDansLeTexte(blocDe(texte, p), adresse);
+
+  /** Le motif du refus de proximité pour cette position, ou null si elle passe. */
+  const proximite = (p: number, exiger = exigerLeLieu): RefusPage | null => {
+    if (ETIQUETTE_DU_SUIVANT.test(texte.slice(p + longueur(p), p + longueur(p) + 80))) return "etiquette_suivant";
+    const avant = noms.filter(({ fin }) => p >= fin && p - fin <= FENETRE);
+    if (avant.length === 0) return mentionsDuNom(texte, nom).some(({ fin }) => p >= fin && p - fin <= FENETRE) ? "citation" : "trop_loin";
+    let motif: RefusPage = "coupure";
+    for (const { debut, fin } of avant) {
+      if (coupe(texte, debut, fin, p)) continue;
+      if (quelqueChoseEntre(texte, fin, p, sorte, valeur)) {
+        motif = "autre_entre";
+        continue;
+      }
+      if (exiger && !lieuProche(fin, p)) {
+        motif = "lieu_absent";
+        continue;
+      }
+      return null;
+    }
+    return motif;
+  };
+
   if (siteDuBureau && localiteSurLaPage(texte, adresse)) {
-    if (sorte === "email") return "haute";
-    if (numerosDistincts(texte).size <= 1 || ici.some((p) => dansLeContact(texte, p) || proche(p))) return "haute";
-    return null;
+    const plusieurs = sorte === "telephone" ? numerosDistincts(texte).size > 1 : false;
+    if (!plusieurs && !plusieursLieux) return { confiance: "haute" };
+    if (ici.some((p) => dansLeContact(texte, p) && (!plusieursLieux || lieuProche(null, p)))) return { confiance: "haute" };
+    if (ici.some((p) => proximite(p, plusieursLieux) === null)) return { confiance: "haute" };
+    return { refus: plusieursLieux ? "lieu_absent" : "plusieurs_numeros" };
   }
-  return ici.some(proche) ? "moyenne" : null;
+  const motifs = ici.map((p) => proximite(p));
+  if (motifs.some((m) => m === null)) return { confiance: "moyenne" };
+  return { refus: motifs[0] ?? "trop_loin" };
+}
+
+/** La confiance, ou null (voir examinerLaPage). */
+export function confianceSurLaPage(o: Parameters<typeof examinerLaPage>[0]): "haute" | "moyenne" | null {
+  const r = examinerLaPage(o);
+  return "confiance" in r ? r.confiance : null;
 }
 
 /** La coordonnée est-elle vérifiée sur la page (« haute » ou « moyenne ») ? */
-export function coordonneeVerifiee(o: Parameters<typeof confianceSurLaPage>[0]): boolean {
+export function coordonneeVerifiee(o: Parameters<typeof examinerLaPage>[0]): boolean {
   return confianceSurLaPage(o) !== null;
+}
+
+/** Le domaine de l'e-mail est-il celui du bureau (la règle du site du bureau appliquée à « https://domaine/ ») ? */
+export function adresseDuDomaineDuBureau(email: string, nom: string, o: OptionsSite): boolean {
+  const domaine = email.split("@")[1];
+  return Boolean(domaine) && o.bureau && estLeSiteDuBureau(`https://${domaine}/`, nom, null, o);
 }

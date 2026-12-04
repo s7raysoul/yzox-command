@@ -5,6 +5,7 @@ import { IA_PAS_BRANCHEE } from "@/lib/ia";
 import {
   DUREE_MAX_RECHERCHE_MS,
   EchecPaye,
+  coutAuPire,
   RECHECK_DAYS,
   RETRY_FAILED_DAYS,
   SearchUnavailableError,
@@ -166,42 +167,59 @@ export async function chercherLaFile(
     bilan.arret ??= raison;
     file.length = 0;
   };
-  // Les recherches de ce passage en cours : quand la base refuse faute de reste, on attend qu'elles soient soldées (leur coût
-  // réel rend le reste de leur coût au pire), puis on réessaie une fois.
+  // Le plafond dans la pratique (essai payant du 4.12.2026 : arrêté avec 1,92 $ de reste, trois réservations refusées ensemble) :
+  //   - quand la base refuse faute de reste alors que d'autres recherches de ce passage tournent, on attend que l'UNE d'elles
+  //     soit soldée (son coût réel rend le reste de son coût au pire), et on réessaie, autant de fois qu'il le faut ;
+  //   - quand le reste passe sous trois fois le coût au pire, le passage continue avec UNE seule recherche à la fois ;
+  //   - le passage ne s'arrête au plafond que lorsqu'une réservation SEULE (rien d'autre en cours) est refusée.
+  const pire = coutAuPire();
   let enCours = 0;
+  let actifs = Math.max(1, CONCURRENCY);
+  let uneParUne = false;
   let attentes: (() => void)[] = [];
-  const quandLibre = () => (enCours === 0 ? Promise.resolve() : new Promise<void>((r) => attentes.push(r)));
+  const uneDeMoins = () => (enCours === 0 ? Promise.resolve() : new Promise<void>((r) => attentes.push(r)));
+  const noterLeReste = (reste: number | undefined) => {
+    if (reste !== undefined && Number.isFinite(reste) && reste < 3 * pire) uneParUne = true;
+  };
   const chercher = async (id: string) => {
     enCours++;
     try {
       return await chercherCoordonnees(admin, id, { declencheePar, deps });
     } finally {
       enCours--;
-      if (enCours === 0) {
-        const a = attentes;
-        attentes = [];
-        for (const r of a) r();
-      }
+      const a = attentes;
+      attentes = [];
+      for (const r of a) r();
     }
   };
+  const tempsEcoule = () => {
+    if (Date.now() < dernierDepart) return false;
+    arreter("Le temps du passage est écoulé : la suite au prochain passage.");
+    return true;
+  };
   await Promise.all(
-    Array.from({ length: Math.max(1, CONCURRENCY) }, async () => {
+    Array.from({ length: actifs }, async () => {
       while (file.length > 0) {
-        if (Date.now() >= dernierDepart) {
-          arreter("Le temps du passage est écoulé : la suite au prochain passage.");
+        // Une par une : les autres « ouvriers » s'arrêtent, un seul continue.
+        if (uneParUne && actifs > 1) {
+          actifs--;
           break;
         }
+        if (tempsEcoule()) break;
         const id = file.shift()!;
         let r: ResultatRecherche;
         try {
           r = await chercher(id);
-          if (r.refus === "plafond_atteint" && enCours > 0) {
-            await quandLibre();
-            if (Date.now() >= dernierDepart) {
-              arreter("Le temps du passage est écoulé : la suite au prochain passage.");
-              break;
-            }
+          while (r.refus === "plafond_atteint" && enCours > 0) {
+            uneParUne = true;
+            await uneDeMoins();
+            if (tempsEcoule()) break;
             r = await chercher(id);
+          }
+          noterLeReste(r.resteUsd);
+          if (bilan.arret) {
+            // Le temps s'est écoulé pendant l'attente : la fiche n'a pas été cherchée.
+            if (r.refus) break;
           }
         } catch (e) {
           const message = (e as Error).message;

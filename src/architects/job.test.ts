@@ -185,3 +185,21 @@ test("les phrases s'accordent au singulier", () => {
   assert.equal(phrasePassageArchitectes({ searched: 0, linked: 3 }), "3 projets reliés à leur architecte ; aucune coordonnée à chercher.");
   assert.match(phrasePassageArchitectes({ searched: 1, found: 1, foundPhone: 1, nothing: 0, failed: 1, filled: 1, remaining: 1, spentUsd: 0.1 }), /^1 fiche cherchée : 1 e-mail trouvé, 1 téléphone trouvé, 0 sans rien, 1 échec\. 1 lettre complétée\..*1 fiche encore en attente\.$/);
 });
+
+test("le plafond dans la pratique : le cas de l'essai (4 $, 0,074 $ par fiche) va au bout ; sous trois fois le coût au pire, une recherche à la fois", async () => {
+  // L'essai du 4.12.2026 s'était arrêté avec 1,92 $ de reste : trois réservations refusées ensemble.
+  const b = fauxClient({ architects: fiches(30) }, { budgetUsd: 4 });
+  const s = service(0.074);
+  const r = (await runArchitectsJob(b.client, {}, { deps: s.deps, pause: 0 })) as unknown as Record<string, unknown>;
+  assert.equal(s.appels(), 30);
+  assert.equal(r.arret, undefined);
+  // Un plafond court : le passage finit une par une et ne s'arrête que sur un refus seul ; jamais au-delà du plafond.
+  const c = fauxClient({ architects: fiches(30) }, { budgetUsd: 3 });
+  const sc = service(0.5);
+  const rc = (await runArchitectsJob(c.client, {}, { deps: sc.deps, pause: 0 })) as unknown as Record<string, unknown>;
+  assert.ok(depense(c.tables) <= 3 + 1e-9);
+  // 3 $ : une recherche part tant qu'il reste 0,75 $ ; à 0,50 $ chacune, 5 recherches (2,50 $), puis 0,50 $ de reste : refus seul.
+  assert.equal(sc.appels(), 5);
+  assert.equal(rc.arret, PLAFOND_ATTEINT);
+  assert.ok(sc.auPlus() <= 3);
+});

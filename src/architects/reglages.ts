@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
 import { RECHECK_DAYS, RETRY_FAILED_DAYS } from "./coordonnees";
+import { phraseDuMotif } from "./motifs";
 import { lireBudget, type Budget } from "./plafond";
 
 // Le bloc « Recherche des coordonnées des architectes » des Réglages : le plafond du mois, ce qui a été dépensé, les fiches en
@@ -9,7 +10,16 @@ import { lireBudget, type Budget } from "./plafond";
 
 type Client = SupabaseClient<Database>;
 
-export type DerniereRecherche = { id: string; le: string; fiche: string | null; resultat: string; coutUsd: number; declencheePar: string };
+export type DerniereRecherche = {
+  id: string;
+  le: string;
+  fiche: string | null;
+  resultat: string;
+  coutUsd: number;
+  declencheePar: string;
+  /** Les phrases des motifs (pourquoi rien, ou pas tout, n'a été gardé) : src/architects/motifs.ts. */
+  motifs: string[];
+};
 
 export type EtatRecherche = { budget: Budget | null; enAttente: number | null; dernieres: DerniereRecherche[] };
 
@@ -46,7 +56,7 @@ export async function lireEtatRecherche(supabase: Client): Promise<EtatRecherche
     compterEnAttente(supabase),
     supabase
       .from("architectes_recherches")
-      .select("id, cherche_le, resultat, cout_usd, declenchee_par, architects(name)")
+      .select("id, cherche_le, resultat, cout_usd, declenchee_par, motifs, architects(name)")
       .order("cherche_le", { ascending: false })
       .limit(8),
   ]);
@@ -60,6 +70,7 @@ export async function lireEtatRecherche(supabase: Client): Promise<EtatRecherche
       resultat: resultatAffiche(r.resultat, r.cherche_le),
       coutUsd: Number(r.cout_usd),
       declencheePar: r.declenchee_par,
+      motifs: (r.motifs ?? []).map(phraseDuMotif),
     })),
   };
 }
@@ -79,3 +90,14 @@ export function lirePlafondSaisi(texte: unknown): { usd: number } | { error: str
 
 // « en_cours » : une recherche réservée (coordonnees_reserver, 20261209100000) pas encore soldée ; comptée à son coût au pire.
 export const RESULTATS: Record<string, string> = { trouve: "Trouvé", partiel: "En partie", rien: "Rien", echec: "Échec", en_cours: "En cours (comptée au pire)", interrompue: "Interrompue (comptée au pire)" };
+
+/**
+ * Le coût moyen constaté ce mois : les recherches soldées (le dépensé moins les réservations en cours, comptées au pire,
+ * divisé par leur nombre), d'après coordonnees_budget ; null tant qu'aucune n'est soldée.
+ */
+export function coutMoyenConstate(b: Budget | null): { usd: number; n: number } | null {
+  if (!b) return null;
+  const n = b.recherches - b.en_cours;
+  if (n <= 0) return null;
+  return { usd: Math.max(0, b.depense_usd - b.en_cours_usd) / n, n };
+}

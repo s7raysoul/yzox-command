@@ -105,14 +105,14 @@ const personne = { bureau: false, localites: LOCALITES };
 
 // ——— Les bornes et le coût au pire ———
 
-test("le coût au pire : trois appels pleins (marge de 150 000 jetons d'entrée, 4 000 de sortie) et trois recherches web", () => {
+test("le coût au pire : trois appels pleins (marge de 100 000 jetons d'entrée, 4 000 de sortie) et trois recherches web", () => {
   assert.equal(TOURS_MAX, 3);
   assert.equal(RECHERCHES_WEB_MAX, 3);
   assert.equal(SORTIE_MAX_PAR_TOUR, 4000);
-  assert.equal(ENTREE_AU_PIRE_PAR_TOUR, 150_000);
-  // Sonnet 5.5 : un appel 150 000 × 2 $ + 4 000 × 10 $ = 0,34 $ ; trois appels 1,02 $ ; trois recherches web 0,03 $.
-  assert.equal(Math.round(coutTourAuPire("claude-sonnet-5-5") * 1e6) / 1e6, 0.34);
-  assert.equal(Math.round(coutAuPire("claude-sonnet-5-5") * 1e6) / 1e6, 1.05);
+  assert.equal(ENTREE_AU_PIRE_PAR_TOUR, 100_000);
+  // Sonnet 5.5 : un appel 100 000 × 2 $ + 4 000 × 10 $ = 0,24 $ ; trois appels 0,72 $ ; trois recherches web 0,03 $.
+  assert.equal(Math.round(coutTourAuPire("claude-sonnet-5-5") * 1e6) / 1e6, 0.24);
+  assert.equal(Math.round(coutAuPire("claude-sonnet-5-5") * 1e6) / 1e6, 0.75);
   assert.equal(RECHERCHES_WEB_MAX * RECHERCHE_WEB_USD, 0.03);
 });
 
@@ -125,7 +125,7 @@ test("tarifs : un modèle inconnu est compté au tarif le plus cher de la table,
   assert.equal(coutEstime("claude-sonnet-5-5", { entree: 0, cacheEcrit: 1_000_000, sortie: 0 }), 2.5);
   assert.equal(coutEstime("claude-sonnet-5", { entree: 1_000_000, sortie: 0 }), 2, "« claude-sonnet-5 » n'est pas pris pour « claude-sonnet-5-5 »");
   // Un appel parti sans consommation connue : un appel au pire de plus.
-  assert.equal(coutDe({ ...consomme({ entree: 0, sortie: 0, recherchesWeb: 0 }), appelsSansUsage: 1 }), 0.34);
+  assert.equal(coutDe({ ...consomme({ entree: 0, sortie: 0, recherchesWeb: 0 }), appelsSansUsage: 1 }), 0.24);
   const avant = console.warn;
   console.warn = () => undefined;
   try {
@@ -280,7 +280,7 @@ test("trouvé : e-mail et téléphone vérifiés sur le site du bureau ; réserv
   assert.equal(b.tables.architectes_recherches.length, 1);
   const l = ligne(b);
   assert.equal(l.etat, "solde");
-  assert.equal(l.cout_reserve_usd, 1.05);
+  assert.equal(l.cout_reserve_usd, 0.75);
   assert.deepEqual(l.demande, ["email", "telephone", "site"]);
   assert.equal(l.declenchee_par, "matin");
   assert.equal(l.resultat, "trouve");
@@ -300,7 +300,7 @@ test("le modèle dit « site du bureau » pour un annuaire : la confiance n'est 
   const r = await chercherCoordonnees(b.client, "a1", { declencheePar: "matin", deps: s.deps });
   assert.equal(r.foundPhone, true);
   assert.equal(b.tables.architects[0].phone_confidence, "moyenne");
-  assert.equal(r.sources?.telephone?.type, "annuaire_professionnel");
+  assert.equal(r.sources?.telephone?.type, "autre", "ni le site du bureau, ni un annuaire selon le modèle : « autre »");
 });
 
 test("rien n'est deviné : absente de la page, source « autre » ou « faible » : rien ; soldé « rien »", async () => {
@@ -384,7 +384,7 @@ test("la base refuse la réservation (plafond à 0, atteint, déjà en cours) : 
   const r = await chercherCoordonnees(zero.client, "a1", { declencheePar: "matin", deps: s.deps });
   assert.equal(r.refus, "plafond_a_zero");
   assert.match(r.skipped ?? "", /0 \$/);
-  const court = fauxClient({ architects: [fiche()] }, { budgetUsd: 1 });
+  const court = fauxClient({ architects: [fiche()] }, { budgetUsd: 0.5 });
   assert.equal((await chercherCoordonnees(court.client, "a1", { declencheePar: "matin", deps: s.deps })).refus, "plafond_atteint");
   assert.equal(s.appels(), 0);
   assert.equal(zero.tables.architectes_recherches.length + court.tables.architectes_recherches.length, 0);
@@ -433,7 +433,7 @@ test("exception sans consommation connue (réseau coupé après l'envoi) : sold�
   };
   await assert.rejects(chercherCoordonnees(b.client, "a1", { declencheePar: "matin", deps }), EchecPaye);
   assert.equal(ligne(b).resultat, "echec");
-  assert.equal(ligne(b).cout_usd, 0.34);
+  assert.equal(ligne(b).cout_usd, 0.24);
 });
 
 test("une exception APRÈS la réponse (écriture de la fiche impossible) : soldée au coût réel de la réponse", async () => {
@@ -511,7 +511,7 @@ test("le solde échoue trois fois : SoldeError, journalisée ; la ligne reste «
     console.error = avant;
   }
   assert.equal(ligne(b).etat, "en_cours");
-  assert.equal(ligne(b).cout_usd, 1.05);
+  assert.equal(ligne(b).cout_usd, 0.75);
   assert.equal(essais, 3, "trois essais");
   assert.equal(journal.length, 1);
 });
@@ -709,4 +709,39 @@ test("le site n'est jamais cru d'office : celui de la fiche est revérifié, cel
   const b3 = fauxClient({ architects: [fiche({ name: "Jeanne Essai", nature: "personne" })] });
   await chercherCoordonnees(b3.client, "a1", { declencheePar: "matin", deps: service(rapport({ website: "https://www.jeanne-essai.ch" })).deps });
   assert.equal(b3.tables.architects[0].website, null);
+});
+
+test("provenance du site : un site « manuel » ou « verifie » est cru (personne comprise) ; un site écrit par la recherche est « verifie »", async () => {
+  // Une personne dont le site a été saisi à la main : sa page, avec sa localité, donne la confiance « haute ».
+  const site = "https://www.jeanne-essai.ch";
+  const page = `<h1>Jeanne Essai</h1><p>Rue de l'Essai 1, 1700 Fribourg</p><p>Tél. 026 000 12 34</p>`;
+  const b = fauxClient({ architects: [fiche({ name: "Jeanne Essai", nature: "personne", website: site, website_provenance: "manuel" })] });
+  const s = service(rapport({ email: null, email_source_url: null, email_source_type: null, telephone_source_url: `${site}/`, website: null }), consomme(), { [`${site}/`]: page });
+  const r = await chercherCoordonnees(b.client, "a1", { declencheePar: "matin", deps: s.deps });
+  assert.equal(r.foundPhone, true);
+  assert.equal(b.tables.architects[0].phone_confidence, "haute");
+  // Sans provenance, le même site n'est pas cru pour une personne : la confiance reste « moyenne ».
+  const b2 = fauxClient({ architects: [fiche({ name: "Jeanne Essai", nature: "personne", website: site, website_provenance: null })] });
+  await chercherCoordonnees(b2.client, "a1", { declencheePar: "matin", deps: s.deps });
+  assert.equal(b2.tables.architects[0].phone_confidence, "moyenne");
+  // Un site trouvé et vérifié est écrit « verifie ».
+  const b3 = fauxClient({ architects: [fiche()] });
+  await chercherCoordonnees(b3.client, "a1", { declencheePar: "matin", deps: service(rapport()).deps });
+  assert.equal(b3.tables.architects[0].website_provenance, "verifie");
+});
+
+test("les motifs : chaque refus est écrit au registre, pour l'e-mail et le téléphone séparément", async () => {
+  const b = fauxClient({ architects: [fiche()] });
+  await chercherCoordonnees(b.client, "a1", {
+    declencheePar: "matin",
+    deps: service(rapport({ email: null, email_source_url: null, email_source_type: null, telephone: "026 000 99 99", website: "https://annuaire.example.org/essai" })).deps,
+  });
+  assert.deepEqual(ligne(b).motifs, ["site:non_verifie", "email:modele_rien_rendu", "telephone:absente"]);
+  const c = fauxClient({ architects: [fiche()] });
+  await chercherCoordonnees(c.client, "a1", { declencheePar: "matin", deps: service(rapport({ email_source_url: "https://www.local.ch/x", telephone_confidence: "faible" })).deps });
+  assert.deepEqual(ligne(c).motifs, ["email:site_interdit", "telephone:confiance_faible"]);
+  // Un échec : le motif du service.
+  const d = fauxClient({ architects: [fiche()] });
+  await chercherCoordonnees(d.client, "a1", { declencheePar: "matin", deps: { demander: async () => Promise.reject(new RechercheEchouee("coupée", consomme())) } }).catch(() => undefined);
+  assert.deepEqual(ligne(d).motifs, ["service:echec"]);
 });
