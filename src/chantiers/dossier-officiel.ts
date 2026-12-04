@@ -98,6 +98,12 @@ function champ(raw: unknown, nom: string): string | null {
   return typeof v === "string" ? v : typeof v === "number" ? String(v) : null;
 }
 
+/** « de Valbroye », « d'Aubonne », « d'Yverdon-les-Bains » ; sans commune : « de la commune ». */
+function deCommune(commune: string | null) {
+  if (!commune) return "de la commune";
+  return /^[aeiouyàâéèêîôûAEIOUYÀÂÉÈÊÎÔÛ]/.test(commune) ? `d'${commune}` : `de ${commune}`;
+}
+
 function communeLisible(commune: string | null) {
   const c = commune?.replace(/\s+/g, " ").trim();
   return c && c.length <= 60 ? c : null;
@@ -160,11 +166,15 @@ function geneve(projet: ProjetPourDossier): DossierOfficiel | null {
 
 function vaud(projet: ProjetPourDossier, jour: string): DossierOfficiel | null {
   const commune = communeLisible(projet.commune);
-  const auGreffe = `À Vaud, le dossier se consulte au greffe ${commune ? `de ${commune}` : "de la commune"} pendant l'enquête.`;
+  const auGreffe = `À Vaud, le dossier se consulte au greffe ${deCommune(commune)} pendant l'enquête.`;
   const camac = projet.source_ref.trim();
   if (!communeCartobroye(projet.commune) || !CHIFFRES_RE.test(camac)) return { adresse: null, libelle: LIBELLE, aide: auGreffe };
   if (finie(projet, jour)) {
-    return { adresse: null, libelle: LIBELLE, aide: `L'enquête est finie depuis le ${jourMois(projet.inquiry_end)} : les plans ne sont plus en ligne. ${auGreffe}` };
+    return {
+      adresse: null,
+      libelle: LIBELLE,
+      aide: `L'enquête est finie depuis le ${jourMois(projet.inquiry_end)} : les plans ne sont plus en ligne. Le dossier se demande au greffe ${deCommune(commune)}.`,
+    };
   }
   return {
     adresse: `${CARTOBROYE_PDC}/${camac}_arch.pdf`,

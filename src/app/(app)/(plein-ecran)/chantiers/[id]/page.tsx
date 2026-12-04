@@ -61,6 +61,7 @@ import { BarreChantier, PreparerPour, RemettreATrier } from "./barre";
 import { LaLettre } from "./la-lettre";
 import { montantDeLaLigne, sansDevisPerduEnSigne } from "@/chantiers/montant-ligne";
 import { DossierAppelOffres } from "./dossier-ao";
+import { DepotVersDevis } from "./depot-vers-devis";
 import { entreprisesPourLeChiffrage } from "./chiffrage-pour";
 import { phraseResultat } from "@/app/(app)/_offre/resultat";
 import { phraseSigne } from "@/offers/signe";
@@ -1068,17 +1069,9 @@ function LeDossierOfficiel({ fiche, jour, projectId, entreprise }: { fiche: Fich
             Déposer d&apos;autres plans pour un nouveau devis
           </Link>
         ) : (
-          // Le même cadre pointillé que le dépôt de la feuille du devis : un appui l'ouvre, prêt à recevoir les plans.
-          <Link
-            href={deposer}
-            className="flex min-h-16 w-full items-center gap-3 rounded-champ border-2 border-dashed border-filet-fort px-4 py-3 text-left transition-colors hover:bg-carte-2"
-          >
-            <FileUp aria-hidden className="size-6 shrink-0 stroke-2 text-action-texte" />
-            <span className="min-w-0">
-              <span className="block text-courant font-bold">Déposez ici les plans téléchargés</span>
-              <span className="block text-second text-encre-2">Le devis se prépare tout seul : l&apos;IA lit les plans et propose les postes.</span>
-            </span>
-          </Link>
+          // Le même cadre pointillé que le dépôt de la feuille du devis : un appui l'ouvre, prêt à recevoir les plans ; sur
+          // ordinateur, les plans lâchés ici y sont repris.
+          <DepotVersDevis href={deposer} projet={projectId} />
         )}
       </div>
     </Carte>

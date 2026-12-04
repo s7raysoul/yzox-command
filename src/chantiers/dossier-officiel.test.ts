@@ -82,14 +82,14 @@ test("Vaud, Broye : le plan public de Cartobroye pendant l'enquête", () => {
 test("Vaud, Broye : enquête finie, plus de plan en ligne", () => {
   const d = dossierOfficiel(p({ source: "vd_camac", source_ref: "252432", commune: "Valbroye", inquiry_end: "2026-11-26" }), jour);
   assert.equal(d?.adresse, null);
-  assert.match(d?.aide ?? "", /plus en ligne/);
+  assert.equal(d?.aide, "L'enquête est finie depuis le 26 novembre : les plans ne sont plus en ligne. Le dossier se demande au greffe de Valbroye.");
 });
 
 test("Vaud : ailleurs, ni Lausanne ni prestations.vd.ch, seulement le greffe", () => {
-  for (const commune of ["Lausanne", "Savigny"]) {
+  for (const [commune, de] of [["Lausanne", "de Lausanne"], ["Savigny", "de Savigny"], ["Aubonne", "d'Aubonne"], [null, "de la commune"]] as const) {
     const d = dossierOfficiel(p({ source: "vd_camac", source_ref: "253643", commune, inquiry_end: "2026-12-06", raw: { NO_CAMAC: 253643 } }), jour);
     assert.equal(d?.adresse, null);
-    assert.equal(d?.aide, `À Vaud, le dossier se consulte au greffe de ${commune} pendant l'enquête.`);
+    assert.equal(d?.aide, `À Vaud, le dossier se consulte au greffe ${de} pendant l'enquête.`);
   }
 });
 
