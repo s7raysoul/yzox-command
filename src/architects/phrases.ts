@@ -13,16 +13,53 @@ export type ResultatUneFiche = {
   note?: string;
   skipped?: string;
   coutUsd?: number;
+  /** Tout trouvé sans IA (l'adresse du site) : aucun coût. */
+  sansIA?: boolean;
+  essais?: { sitesEssayes?: string[]; site?: string | null; pagesLues?: number; ia?: { recherches: number; pages: number } };
+  propositions?: number;
 };
 
-/** La recherche d'une seule fiche. */
+/** Le domaine d'une adresse, sans « www. » ; l'adresse telle quelle si elle est illisible. */
+function domaineDe(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return url;
+  }
+}
+
+/** Ce qui a été essayé, en une phrase (« Site lu : dupont.ch, 3 pages. L'IA a cherché : 2 recherches web, 1 page ouverte. »). */
+export function phraseDesEssais(e: ResultatUneFiche["essais"]): string {
+  if (!e) return "";
+  const morceaux: string[] = [];
+  const pages = e.pagesLues ?? 0;
+  if (e.site) morceaux.push(`Site lu : ${domaineDe(e.site)}, ${pages} ${s(pages, "page", "pages")}.`);
+  else if (e.sitesEssayes?.length) {
+    const n = e.sitesEssayes.length;
+    morceaux.push(`${s(n, "Adresse du site essayée", "Adresses du site essayées")} : ${e.sitesEssayes.slice(0, 4).join(", ")}${n > 4 ? "…" : ""} (${s(n, "elle ne porte", "aucune ne porte")} pas le nom et la localité).`);
+  }
+  if (e.ia) morceaux.push(`L'IA a cherché : ${e.ia.recherches} ${s(e.ia.recherches, "recherche web", "recherches web")}, ${e.ia.pages} ${s(e.ia.pages, "page ouverte", "pages ouvertes")}.`);
+  return morceaux.join(" ");
+}
+
+/** « 2 coordonnées trouvées à vérifier sur la fiche. » ; rien : « ». */
+export function phraseDesPropositions(n: number | undefined): string {
+  if (!n) return "";
+  return `${n} ${s(n, "coordonnée trouvée", "coordonnées trouvées")}, à vérifier sur la fiche.`;
+}
+
+/** La recherche d'une seule fiche : ce qui a été trouvé, sinon ce qui a été essayé et ce qui reste à vérifier. */
 export function phraseRechercheUneFiche(r: ResultatUneFiche): string {
-  if (r.skipped) return r.skipped;
+  const essais = phraseDesEssais(r.essais);
+  const propositions = phraseDesPropositions(r.propositions);
+  if (r.skipped) return [r.skipped, essais, propositions].filter(Boolean).join(" ");
   const trouves = [r.found && r.email ? `e-mail ${r.email}` : null, r.foundPhone && r.phone ? `téléphone ${r.phone}` : null].filter(Boolean);
   const filled = r.filled ?? 0;
-  const lettres = filled > 0 ? ` ${filled} ${s(filled, "lettre complétée", "lettres complétées")}.` : "";
-  if (trouves.length === 0) return `Aucune coordonnée officielle trouvée.${r.note ? ` ${r.note}` : ""}`;
-  return `Trouvé : ${trouves.join(", ")}.${lettres}`;
+  const lettres = filled > 0 ? `${filled} ${s(filled, "lettre complétée", "lettres complétées")}.` : "";
+  if (trouves.length === 0) {
+    return ["Aucune coordonnée vérifiée.", essais, propositions, "Vous pouvez aussi la chercher vous-même : « Voir sur Google » sur la fiche."].filter(Boolean).join(" ");
+  }
+  return [`Trouvé : ${trouves.join(", ")}.`, r.sansIA ? "Lu sur le site du bureau, sans IA ni coût." : "", lettres, propositions].filter(Boolean).join(" ");
 }
 
 export type ResultatPassage = {
@@ -71,6 +108,7 @@ export const DECLENCHEURS: Record<string, { court: string; phrase: string }> = {
   bouton: { court: "Bouton", phrase: "au bouton de la fiche" },
   essai: { court: "Essai", phrase: "pendant un essai" },
   session: { court: "Session (sans coût)", phrase: "depuis la session de travail (sans coût)" },
+  sans_ia: { court: "Sans IA (sans coût)", phrase: "sur le site du bureau, sans IA (sans coût)" },
 };
 
 /** « Dernière recherche il y a 2 h, depuis la session de travail (sans coût) » ; déclencheur inconnu : sans la fin. */

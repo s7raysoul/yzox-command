@@ -1,7 +1,8 @@
 // Un faux client de la base pour les essais de la recherche des coordonnées (jamais importé par l'application) : des tables en
 // mémoire, les filtres simples (eq, is, in, not.is, limit), insert et update notés, et les fonctions de la base simulées
-// avec leurs règles (coordonnees_reserver, coordonnees_reserver_session, coordonnees_solder, coordonnees_budget,
-// coordonnees_a_chercher). Aucun appel réseau.
+// avec leurs règles (coordonnees_reserver, coordonnees_reserver_session, coordonnees_reserver_sans_ia, coordonnees_solder,
+// coordonnees_budget, coordonnees_a_chercher), et l'insertion des propositions (20261213100000 : une même coordonnée une
+// fois, rien pour une fiche « ne plus contacter » ni pour une sorte que la fiche a déjà). Aucun appel réseau.
 
 type Ligne = Record<string, unknown>;
 
@@ -43,7 +44,7 @@ export function fauxClient(tables: Record<string, Ligne[]>, { budgetUsd = 5, fil
             depense_usd: depense(),
             reste_usd: Math.max(0, etat.budget.usd - depense()),
             // 20261212100000 : les recherches « session » à part.
-            recherches: registre.filter((r) => r.declenchee_par !== "session").length,
+            recherches: registre.filter((r) => r.declenchee_par !== "session" && r.declenchee_par !== "sans_ia").length,
             recherches_session: registre.filter((r) => r.declenchee_par === "session").length,
             en_cours: enCours().filter((r) => r.declenchee_par !== "session").length,
             en_cours_usd: enCours().filter((r) => r.declenchee_par !== "session").reduce((s, r) => s + Number(r.cout_usd), 0),
@@ -89,6 +90,22 @@ export function fauxClient(tables: Record<string, Ligne[]>, { budgetUsd = 5, fil
         });
         return { data: { accorde: true, raison: null, message: "Recherche réservée.", recherche_id: id, reste_usd: reste - cout }, error: null };
       }
+      if (nom === "coordonnees_reserver_sans_ia") {
+        // Les règles de la base (20261213100000) : coût 0, hors plafond ; « ne plus contacter » et « déjà en cours » gardés.
+        const refusForce = etat.refuserRpc(nom, args);
+        if (refusForce) return { data: null, error: refusForce };
+        const fiche = (tables.architects ?? []).find((a) => a.id === args.p_fiche);
+        if (!fiche) return { data: null, error: { code: "P0002", message: "Fiche introuvable." } };
+        const raison = fiche.ne_plus_contacter ? "ne_plus_contacter" : enCours().some((r) => r.architect_id === fiche.id) ? "deja_en_cours" : null;
+        if (raison)
+          return {
+            data: { accorde: false, raison, message: raison === "ne_plus_contacter" ? "Cette fiche est marquée « ne plus contacter » : ses coordonnées ne sont pas cherchées." : "Une recherche est déjà en cours pour cette fiche.", recherche_id: null },
+            error: null,
+          };
+        const id = `r${registre.length + 1}`;
+        registre.push({ id, architect_id: fiche.id, declenchee_par: "sans_ia", demande: args.p_demande, etat: "en_cours", resultat: null, cout_usd: 0, cout_reserve_usd: 0, modele: "adresse du site (sans IA)" });
+        return { data: { accorde: true, raison: null, message: "Recherche réservée (sans IA, sans coût).", recherche_id: id }, error: null };
+      }
       if (nom === "coordonnees_reserver_session") {
         // Les règles de la base (20261212100000) : coût 0, hors plafond ; « ne plus contacter » et « déjà en cours » gardés.
         const refusForce = etat.refuserRpc(nom, args);
@@ -112,7 +129,7 @@ export function fauxClient(tables: Record<string, Ligne[]>, { budgetUsd = 5, fil
         if (!ligne) return { data: null, error: { code: "P0002", message: "Recherche introuvable." } };
         if (ligne.etat !== "en_cours") return { data: null, error: { code: "55000", message: "Cette recherche est déjà soldée." } };
         if ((args.p_resultat === "echec") !== Boolean(String(args.p_erreur ?? "").trim())) return { data: null, error: { code: "22023", message: "erreur" } };
-        if (ligne.declenchee_par === "session" && (Number(args.p_cout_usd) !== 0 || Number(args.p_jetons_entree ?? 0) !== 0 || Number(args.p_jetons_sortie ?? 0) !== 0))
+        if ((ligne.declenchee_par === "session" || ligne.declenchee_par === "sans_ia") && (Number(args.p_cout_usd) !== 0 || Number(args.p_jetons_entree ?? 0) !== 0 || Number(args.p_jetons_sortie ?? 0) !== 0))
           return { data: null, error: { code: "22023", message: "Une recherche depuis la session de travail ne coûte rien : coût 0, aucun jeton." } };
         Object.assign(ligne, {
           etat: "solde",
@@ -142,10 +159,28 @@ export function fauxClient(tables: Record<string, Ligne[]>, { budgetUsd = 5, fil
       const filtres: ((l: Ligne) => boolean)[] = [];
       let valeurs: Ligne | null = null;
       let insertion: Ligne | null = null;
+      let enPaquet: Ligne[] | null = null;
       let limite = Number.POSITIVE_INFINITY;
       const lignes = () => (tables[table] ??= []);
       const vises = () => lignes().filter((l) => filtres.every((f) => f(l))).slice(0, limite);
       const resultat = () => {
+        if (enPaquet) {
+          // L'insertion des propositions « on conflict do nothing » (20261213100000), avec le déclencheur de la base.
+          const creees: Ligne[] = [];
+          for (const v of enPaquet) {
+            const refus = etat.refuser(table, v);
+            if (refus) return { data: null, error: refus };
+            const f = (tables.architects ?? []).find((a) => a.id === v.architect_id);
+            const champ = v.sorte === "email" ? "email" : v.sorte === "telephone" ? "phone" : "website";
+            if (!f || f.ne_plus_contacter || f[champ] != null) continue;
+            const cle = String(v.sorte === "telephone" ? String(v.valeur).replace(/\D/g, "") : String(v.valeur).toLowerCase());
+            if (lignes().some((l) => l.architect_id === v.architect_id && l.sorte === v.sorte && l.valeur_cle === cle)) continue;
+            const l = { id: `p${lignes().length + 1}`, etat: "a_verifier", ...v, valeur_cle: cle };
+            lignes().push(l);
+            creees.push({ id: l.id });
+          }
+          return { data: creees, error: null };
+        }
         if (insertion) {
           const refus = etat.refuser(table, insertion);
           if (refus) return { data: null, error: refus };
@@ -167,6 +202,7 @@ export function fauxClient(tables: Record<string, Ligne[]>, { budgetUsd = 5, fil
         range: () => b,
         limit: (n: number) => ((limite = n), b),
         insert: (v: Ligne) => ((insertion = v), b),
+        upsert: (v: Ligne | Ligne[]) => ((enPaquet = Array.isArray(v) ? v : [v]), b),
         update: (v: Ligne) => ((valeurs = v), b),
         eq: (k: string, v: unknown) => (filtres.push((l) => (l[k] ?? null) === v), b),
         is: (k: string, v: unknown) => (filtres.push((l) => (l[k] ?? null) === v), b),

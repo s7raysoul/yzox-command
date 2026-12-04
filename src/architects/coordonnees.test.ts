@@ -13,6 +13,8 @@ import {
   SearchUnavailableError,
   SoldeError,
   TOURS_MAX,
+  PAGES_LUES_MAX,
+  CONTENU_PAGE_MAX,
   chercherCoordonnees,
   consignePour,
   coutAuPire,
@@ -92,6 +94,11 @@ function service(r: Rapport | (() => Rapport | Promise<never>), c = consomme(), 
       if (url.startsWith(`${SITE}/`)) return PAGE;
       throw new Error("page introuvable");
     },
+    // L'étape sans IA (adresse évidente du site) ne trouve rien dans ces essais : ils portent sur la recherche payante. Elle a
+    // ses propres essais (adresse-evidente.test.ts, et plus bas « sans IA »).
+    lirePageAvecAdresse: async () => {
+      throw new Error("aucun site deviné dans cet essai");
+    },
   };
   return { deps, appels: () => appels, consigne: () => consigneVue };
 }
@@ -105,14 +112,17 @@ const personne = { bureau: false, localites: LOCALITES };
 
 // ——— Les bornes et le coût au pire ———
 
-test("le coût au pire : trois appels pleins (marge de 100 000 jetons d'entrée, 4 000 de sortie) et trois recherches web", () => {
+test("le coût au pire : trois appels pleins (marge de 200 000 jetons d'entrée, 4 000 de sortie) et trois recherches web ; quatre pages", () => {
   assert.equal(TOURS_MAX, 3);
   assert.equal(RECHERCHES_WEB_MAX, 3);
   assert.equal(SORTIE_MAX_PAR_TOUR, 4000);
-  assert.equal(ENTREE_AU_PIRE_PAR_TOUR, 100_000);
-  // Sonnet 5.5 : un appel 100 000 × 2 $ + 4 000 × 10 $ = 0,24 $ ; trois appels 0,72 $ ; trois recherches web 0,03 $.
-  assert.equal(Math.round(coutTourAuPire("claude-sonnet-5-5") * 1e6) / 1e6, 0.24);
-  assert.equal(Math.round(coutAuPire("claude-sonnet-5-5") * 1e6) / 1e6, 0.75);
+  assert.equal(ENTREE_AU_PIRE_PAR_TOUR, 200_000);
+  assert.equal(PAGES_LUES_MAX, 4);
+  assert.equal(CONTENU_PAGE_MAX, 10_000);
+  // Sonnet 5.5 : un appel 200 000 × 2 $ + 4 000 × 10 $ = 0,44 $ ; trois appels 1,32 $ ; trois recherches web 0,03 $ ; la
+  // lecture de page ne coûte que ses jetons (dans la marge).
+  assert.equal(Math.round(coutTourAuPire("claude-sonnet-5-5") * 1e6) / 1e6, 0.44);
+  assert.equal(Math.round(coutAuPire("claude-sonnet-5-5") * 1e6) / 1e6, 1.35);
   assert.equal(RECHERCHES_WEB_MAX * RECHERCHE_WEB_USD, 0.03);
 });
 
@@ -125,7 +135,7 @@ test("tarifs : un modèle inconnu est compté au tarif le plus cher de la table,
   assert.equal(coutEstime("claude-sonnet-5-5", { entree: 0, cacheEcrit: 1_000_000, sortie: 0 }), 2.5);
   assert.equal(coutEstime("claude-sonnet-5", { entree: 1_000_000, sortie: 0 }), 2, "« claude-sonnet-5 » n'est pas pris pour « claude-sonnet-5-5 »");
   // Un appel parti sans consommation connue : un appel au pire de plus.
-  assert.equal(coutDe({ ...consomme({ entree: 0, sortie: 0, recherchesWeb: 0 }), appelsSansUsage: 1 }), 0.24);
+  assert.equal(coutDe({ ...consomme({ entree: 0, sortie: 0, recherchesWeb: 0 }), appelsSansUsage: 1 }), 0.44);
   const avant = console.warn;
   console.warn = () => undefined;
   try {
@@ -320,7 +330,7 @@ test("trouvé : e-mail et téléphone vérifiés sur le site du bureau ; réserv
   assert.equal(b.tables.architectes_recherches.length, 1);
   const l = ligne(b);
   assert.equal(l.etat, "solde");
-  assert.equal(l.cout_reserve_usd, 0.75);
+  assert.equal(l.cout_reserve_usd, 1.35);
   assert.deepEqual(l.demande, ["email", "telephone", "site"]);
   assert.equal(l.declenchee_par, "matin");
   assert.equal(l.resultat, "trouve");
@@ -473,7 +483,7 @@ test("exception sans consommation connue (réseau coupé après l'envoi) : sold�
   };
   await assert.rejects(chercherCoordonnees(b.client, "a1", { declencheePar: "matin", deps }), EchecPaye);
   assert.equal(ligne(b).resultat, "echec");
-  assert.equal(ligne(b).cout_usd, 0.24);
+  assert.equal(ligne(b).cout_usd, 0.44);
 });
 
 test("une exception APRÈS la réponse (écriture de la fiche impossible) : soldée au coût réel de la réponse", async () => {
@@ -551,7 +561,7 @@ test("le solde échoue trois fois : SoldeError, journalisée ; la ligne reste «
     console.error = avant;
   }
   assert.equal(ligne(b).etat, "en_cours");
-  assert.equal(ligne(b).cout_usd, 0.75);
+  assert.equal(ligne(b).cout_usd, 1.35);
   assert.equal(essais, 3, "trois essais");
   assert.equal(journal.length, 1);
 });
@@ -619,7 +629,7 @@ function appelsSuccessifs(reponses: (Anthropic.Message | Error)[]) {
 test("boucle : le coût est lu dans chaque réponse ; max_uses = ce qui reste ; pas de paramètre de repli", async () => {
   const { appeler, vus } = appelsSuccessifs([message([texte], { stop: "pause_turn", recherches: 2, entree: 30_000, sortie: 700 }), message([rapportBloc], { recherches: 1, entree: 40_000, sortie: 900 })]);
   const r = await demanderAuService("consigne", "système", undefined, appeler);
-  assert.deepEqual(r.consomme, { entree: 70_000, cacheEcrit: 0, cacheLu: 0, sortie: 1600, recherchesWeb: 3, modele: "claude-sonnet-5-5" });
+  assert.deepEqual(r.consomme, { entree: 70_000, cacheEcrit: 0, cacheLu: 0, sortie: 1600, recherchesWeb: 3, pagesLues: 0, modele: "claude-sonnet-5-5" });
   const outils = (p: Anthropic.MessageCreateParamsNonStreaming) => p.tools as unknown as { name: string; max_uses?: number; blocked_domains?: string[] }[];
   assert.equal(outils(vus[0])[0].max_uses, 3);
   assert.equal(outils(vus[1])[0].max_uses, 1);
@@ -776,12 +786,13 @@ test("les motifs : chaque refus est écrit au registre, pour l'e-mail et le tél
     declencheePar: "matin",
     deps: service(rapport({ email: null, email_source_url: null, email_source_type: null, telephone: "026 000 99 99", website: "https://annuaire.example.org/essai" })).deps,
   });
-  assert.deepEqual(ligne(b).motifs, ["site:non_verifie", "email:modele_rien_rendu", "telephone:absente"]);
+  // L'étape sans IA a essayé l'adresse évidente du site, sans succès (évident_rien), avant l'IA.
+  assert.deepEqual(ligne(b).motifs, ["site:evident_rien", "site:non_verifie", "email:modele_rien_rendu", "telephone:absente"]);
   const c = fauxClient({ architects: [fiche()] });
   await chercherCoordonnees(c.client, "a1", { declencheePar: "matin", deps: service(rapport({ email_source_url: "https://www.local.ch/x", telephone_confidence: "faible" })).deps });
-  assert.deepEqual(ligne(c).motifs, ["email:site_interdit", "telephone:confiance_faible"]);
+  assert.deepEqual(ligne(c).motifs, ["site:evident_rien", "email:site_interdit", "telephone:confiance_faible"]);
   // Un échec : le motif du service.
   const d = fauxClient({ architects: [fiche()] });
   await chercherCoordonnees(d.client, "a1", { declencheePar: "matin", deps: { demander: async () => Promise.reject(new RechercheEchouee("coupée", consomme())) } }).catch(() => undefined);
-  assert.deepEqual(ligne(d).motifs, ["service:echec"]);
+  assert.deepEqual(ligne(d).motifs, ["site:evident_rien", "service:echec"]);
 });

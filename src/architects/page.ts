@@ -365,21 +365,41 @@ export type OptionsSite = {
  * Dans le doute : non. Reconnu, ce n'est encore qu'une condition de la confiance « haute » (voir coordonneeVerifiee : la
  * localité ou le numéro postal de la fiche doit être sur la page).
  */
+/** Un nom de domaine qui est une localité (forme à plat), d'après la table, la liste de secours ou la localité de la fiche. */
+function localiteDe(o: OptionsSite) {
+  return (m: string) =>
+    (o.localites?.has(m) ?? false) || LOCALITES_DE_SECOURS.includes(m) || (o.localiteDeLaFiche ? formesDeLocalite(o.localiteDeLaFiche).includes(m) : false);
+}
+
+/**
+ * La règle 1 de estLeSiteDuBureau : une adresse qui n'est JAMAIS le site d'un bureau (annuaire, réseau, journal, immobilier,
+ * sous-domaine d'hébergeur, Confédération ou canton, commune, localité, domaine national étranger pour une fiche en Suisse).
+ * Une adresse illisible : vrai.
+ */
+export function jamaisLeSite(url: string | null | undefined, o: OptionsSite): boolean {
+  const h = hote(url);
+  if (!h) return true;
+  const etiquettes = h.split(".");
+  const suffixe = etiquettes[etiquettes.length - 1] ?? "";
+  const principal = etiquettes.length >= 2 ? etiquettes[etiquettes.length - 2] : "";
+  const estLocalite = localiteDe(o);
+  if (JAMAIS_LE_SITE.some((d) => sous(h, d)) || HEBERGEURS.some((d) => sous(h, d))) return true;
+  if (sous(h, "admin.ch") || CANTONS.some((c) => sous(h, `${c}.ch`))) return true;
+  if (etiquettes.slice(0, -1).flatMap((e) => e.split("-")).some((m) => ["ville", "commune", "gemeinde", "stadt", "etat", "canton"].includes(m))) return true;
+  if (principal && (estLocalite(principal) || estLocalite(principal.replace(/-/g, "")))) return true;
+  if (!SUFFIXES_NEUTRES.includes(suffixe) && !adresseEtrangere(o.adresse)) return true;
+  return false;
+}
+
 export function estLeSiteDuBureau(url: string | null | undefined, nom: string, siteVerifie: string | null | undefined, o: OptionsSite): boolean {
   const h = hote(url);
   if (!h) return false;
   const etiquettes = h.split(".");
-  const suffixe = etiquettes[etiquettes.length - 1] ?? "";
   const principal = etiquettes.length >= 2 ? etiquettes[etiquettes.length - 2] : "";
   const morceaux = principal.split("-").filter(Boolean);
-  const estLocalite = (m: string) =>
-    (o.localites?.has(m) ?? false) || LOCALITES_DE_SECOURS.includes(m) || (o.localiteDeLaFiche ? formesDeLocalite(o.localiteDeLaFiche).includes(m) : false);
+  const estLocalite = localiteDe(o);
   // 1. Jamais.
-  if (JAMAIS_LE_SITE.some((d) => sous(h, d)) || HEBERGEURS.some((d) => sous(h, d))) return false;
-  if (sous(h, "admin.ch") || CANTONS.some((c) => sous(h, `${c}.ch`))) return false;
-  if (etiquettes.slice(0, -1).flatMap((e) => e.split("-")).some((m) => ["ville", "commune", "gemeinde", "stadt", "etat", "canton"].includes(m))) return false;
-  if (principal && (estLocalite(principal) || estLocalite(principal.replace(/-/g, "")))) return false;
-  if (!SUFFIXES_NEUTRES.includes(suffixe) && !adresseEtrangere(o.adresse)) return false;
+  if (jamaisLeSite(url, o)) return false;
   // 2. Un site vérifié.
   const verifie = hote(siteVerifie);
   if (verifie && sous(h, verifie)) return true;

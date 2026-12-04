@@ -320,3 +320,50 @@ export async function marquerNePlusContacter(architectId: string, marquer: boole
   revalidatePath("/architectes");
   return { message: marquer ? "C'est noté : plus de contact." : "Marque retirée : le contact est de nouveau possible." };
 }
+
+/**
+ * « Garder » une coordonnée trouvée mais pas vérifiée (« Trouvé, à vérifier », 20261213100000) : la base l'écrit sur la fiche
+ * (si elle n'en a pas et n'est pas « ne plus contacter ») et garde qui et quand ; un e-mail gardé complète ensuite les lettres
+ * sans destinataire, comme un e-mail saisi à la main.
+ */
+export async function garderProposition(propositionId: string): Promise<{ error?: string; message?: string }> {
+  if (!UUID_RE.test(propositionId)) return { error: "Proposition introuvable." };
+  const { supabase } = await requireUser();
+  const { data, error } = await supabase.rpc("architectes_proposition_garder", { p_proposition: propositionId });
+  if (error) {
+    if (error.code === "55000") return { error: "Cette coordonnée a déjà été gardée ou écartée." };
+    if (error.code === "22023") return { error: error.message || "Rien n'a été écrit." };
+    if (error.code === "42501") return { error: "Réservé à l'équipe." };
+    return { error: "Rien n'a été écrit : réessayez." };
+  }
+  const r = (data ?? {}) as { sorte?: string; fiche?: string };
+  const fiche = typeof r.fiche === "string" && UUID_RE.test(r.fiche) ? r.fiche : null;
+  let message = r.sorte === "email" ? "E-mail gardé." : r.sorte === "telephone" ? "Téléphone gardé." : "Site gardé.";
+  if (fiche && r.sorte === "email") {
+    const { filled, corriges, rate } = await reporterLEmail(supabase, fiche);
+    if (rate) message = REPORT_RATE;
+    else message = [message, filled > 0 ? `${filled} lettre${filled > 1 ? "s" : ""} complétée${filled > 1 ? "s" : ""}.` : null, phraseCorriges(corriges)].filter(Boolean).join(" ");
+    if (filled > 0) for (const path of ["/lettres-et-offres", "/"]) revalidatePath(path);
+  }
+  if (fiche) revalidatePath(`/architectes/${fiche}`);
+  revalidatePath("/architectes");
+  revalidatePath("/architectes/a-verifier");
+  return { message };
+}
+
+/** « Écarter » une coordonnée trouvée mais pas vérifiée : elle ne revient plus. */
+export async function ecarterProposition(propositionId: string): Promise<{ error?: string; message?: string }> {
+  if (!UUID_RE.test(propositionId)) return { error: "Proposition introuvable." };
+  const { supabase } = await requireUser();
+  const { data, error } = await supabase.rpc("architectes_proposition_ecarter", { p_proposition: propositionId });
+  if (error) {
+    if (error.code === "55000") return { error: "Cette coordonnée a déjà été gardée ou écartée." };
+    if (error.code === "42501") return { error: "Réservé à l'équipe." };
+    return { error: "Rien n'a changé : réessayez." };
+  }
+  const fiche = (data as { fiche?: string } | null)?.fiche;
+  if (typeof fiche === "string" && UUID_RE.test(fiche)) revalidatePath(`/architectes/${fiche}`);
+  revalidatePath("/architectes");
+  revalidatePath("/architectes/a-verifier");
+  return { message: "Écartée : elle ne reviendra plus." };
+}

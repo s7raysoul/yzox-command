@@ -1,0 +1,313 @@
+// L'étape sans IA de la recherche des coordonnées (demande du patron, 4.12.2026 : « sur une recherche Google je le trouve tout
+// de suite ») : avant tout appel payant, l'application essaie elle-même l'adresse évidente du site du bureau, tirée de son nom
+// (« https://www.dupont-architectes.ch/ »), lit sa page d'accueil et ses pages « contact », « impressum », « à propos »,
+// « bureau », et en tire l'e-mail et le téléphone avec les règles de vérification de toujours (src/architects/page.ts).
+//
+// Règles :
+//   - un site deviné n'est retenu que si sa page d'accueil porte le nom de la fiche ET sa localité, et que son domaine passe
+//     la règle du site du bureau (estLeSiteDuBureau, sur l'adresse essayée et sur l'adresse finale après redirection) ;
+//   - jamais d'adresse devinée pour une fiche qui n'est pas un bureau (personne, ou nature inconnue) : seulement le site déjà
+//     connu et cru de la fiche (« manuel », « verifie ») ou vérifié comme dans la recherche payante ;
+//   - une coordonnée n'est jamais devinée : elle est lue sur la page ; un e-mail sur un autre domaine que le site (une agence
+//     web dans le pied de page) n'est pas gardé, il est proposé (« Trouvé, à vérifier ») ;
+//   - jamais un site interdit (sites-interdits.ts), jamais une adresse privée (le lecteur prudent de coordonnees.ts) ;
+//   - bornes : ADRESSES_MAX adresses essayées, PAGES_MAX pages lues sur le site (accueil compris), DELAI_ESSAI_MS par page,
+//     ETAPE_SANS_IA_MS en tout ; un site à la fois, une pause entre deux pages du même site ;
+//   - n'écrit rien : rend ce qui a été trouvé ; l'appelant (chercherCoordonnees) décide.
+
+import { isEmail } from "@/lib/validation";
+import type { CoordonneeGardee, FichePrete, Refusee } from "./coordonnees";
+import { code } from "./motifs";
+import { localityOf, searchKey } from "./normalize";
+import { adresseDuDomaineDuBureau, estLeSiteDuBureau, examinerLaPage, localiteSurLaPage, motsSignificatifs, nomSurLaPage, texteDeLaPage, type OptionsSite } from "./page";
+import { isSafePublicUrl } from "./safe-url";
+import { sourceInterdite } from "./sites-interdits";
+import { estUnMobile, telephoneEnregistre, telephoneSuisse } from "./telephone";
+
+/** Adresses évidentes essayées au plus par fiche. */
+export const ADRESSES_MAX = 8;
+/** Pages lues au plus sur le site retenu, accueil compris. */
+export const PAGES_MAX = 4;
+/** Le délai d'une page (adresse essayée ou page du site), redirections comprises. */
+export const DELAI_ESSAI_MS = 10_000;
+/** Toute l'étape, au plus : au-delà, plus aucune page ne part (une page en cours a encore DELAI_ESSAI_MS). */
+export const ETAPE_SANS_IA_MS = 60_000;
+/** La pause entre deux pages du même site. */
+export const PAUSE_MEME_SITE_MS = 500;
+/** Propositions au plus par sorte et par passage de l'étape (le reste serait du bruit : numéros de collaborateurs…). */
+const PROPOSITIONS_PAR_SORTE = 2;
+
+/** Une page lue : son texte (HTML) et l'adresse où elle a vraiment été lue (après redirection). */
+export type PageLue = { html: string; url: string };
+
+export type DependancesSansIA = {
+  /** Lit une page ; null si elle ne se lit pas (erreur, délai, adresse refusée). */
+  lire: (url: string) => Promise<PageLue | null>;
+  attendre?: (ms: number) => Promise<void>;
+  maintenant?: () => number;
+};
+
+export type ResultatSansIA = {
+  /** Les domaines essayés (adresses évidentes), dans l'ordre. */
+  essayes: string[];
+  /** L'accueil du site retenu (vérifié), ou null. */
+  site: string | null;
+  /** Le site a été trouvé par son adresse évidente (la fiche n'en avait pas de cru). */
+  siteDevine: boolean;
+  /** Les pages lues sur le site retenu. */
+  pagesLues: string[];
+  email: CoordonneeGardee | null;
+  phone: CoordonneeGardee | null;
+  /** Les coordonnées vues sur le site mais refusées : des propositions. */
+  refusees: Refusee[];
+  motifs: string[];
+};
+
+const LIAISONS = new Set(["et", "und", "and"]);
+const ETIQUETTE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+
+/**
+ * Les adresses évidentes du site d'un bureau, tirées de son nom (sans forme juridique) : ses mots collés, puis séparés par des
+ * tirets, puis ses mots distinctifs (sans « architectes », « atelier »…) collés et séparés, puis son premier mot distinctif ;
+ * en « .ch » d'abord, puis en « .com ». Seulement celles dont le domaine passe la règle du site du bureau (jamais un
+ * annuaire, une commune, une localité, un mot d'un autre métier ; toujours un mot distinctif du nom) et qui ne sont pas un
+ * site interdit. ADRESSES_MAX au plus. Une fiche qui n'est pas un bureau : aucune.
+ */
+export function adressesEvidentes(nom: string, o: OptionsSite): string[] {
+  if (!o.bureau) return [];
+  const mots = searchKey(nom)
+    .split(" ")
+    .filter((m) => m && !LIAISONS.has(m));
+  const distinctifs = motsSignificatifs(nom).filter((m) => !LIAISONS.has(m));
+  const etiquettes = [mots.join(""), mots.join("-"), distinctifs.join(""), distinctifs.join("-"), distinctifs.find((m) => m.length >= 4) ?? ""];
+  const vues = new Set<string>();
+  const uniques = etiquettes.filter((e) => e.length >= 3 && ETIQUETTE.test(e) && !vues.has(e) && vues.add(e));
+  const adresses: string[] = [];
+  for (const suffixe of ["ch", "com"]) {
+    for (const e of uniques) {
+      const url = `https://www.${e}.${suffixe}/`;
+      if (!isSafePublicUrl(url) || sourceInterdite(url)) continue;
+      if (!estLeSiteDuBureau(url, nom, null, o)) continue;
+      adresses.push(url);
+    }
+  }
+  return adresses.slice(0, ADRESSES_MAX);
+}
+
+/** L'hôte sans « www. », en minuscules ; null si illisible. */
+function hoteDe(url: string): string | null {
+  try {
+    return new URL(url).hostname.toLowerCase().replace(/\.$/, "").replace(/^www\./, "");
+  } catch {
+    return null;
+  }
+}
+
+/** Les mots d'un lien qui disent une page de coordonnées, par ordre de préférence. */
+const PAGES_UTILES: RegExp[] = [
+  /contact|kontakt|coordonn|nous-joindre|joindre/,
+  /impressum|mentions|legal|imprint/,
+  /a-propos|apropos|about|qui-sommes|ueber-uns|uber-uns|bureau|atelier|equipe|team/,
+];
+
+/**
+ * Les pages utiles du site, d'après les liens de sa page d'accueil : même site (l'hôte, avec ou sans « www. »), http(s), pas
+ * un fichier (pdf, image), pas l'accueil lui-même ; rangées « contact » d'abord, puis « impressum », puis « à propos ».
+ */
+export function pagesUtiles(html: string, accueil: string, max = PAGES_MAX - 1): string[] {
+  const hote = hoteDe(accueil);
+  if (!hote) return [];
+  const trouvees: { url: string; rang: number; ordre: number }[] = [];
+  let ordre = 0;
+  for (const m of html.matchAll(/<a\b([^>]*)>([\s\S]{0,400}?)<\/a\s*>/gi)) {
+    const href = /\bhref\s*=\s*["']([^"']+)["']/i.exec(m[1])?.[1]?.trim();
+    if (!href || /^(?:mailto|tel|javascript|data):/i.test(href) || href.startsWith("#")) continue;
+    let u: URL;
+    try {
+      u = new URL(href.replace(/&amp;/g, "&"), accueil);
+    } catch {
+      continue;
+    }
+    if (u.protocol !== "http:" && u.protocol !== "https:") continue;
+    if (hoteDe(u.href) !== hote) continue;
+    if (/\.(?:pdf|jpe?g|png|gif|svg|webp|zip|docx?|xlsx?|mp4)$/i.test(u.pathname)) continue;
+    u.hash = "";
+    if (u.pathname === "/" && !u.search) continue;
+    const quoi = `${decodeURIComponent(u.pathname).toLowerCase()} ${texteDeLaPage(m[2])}`
+      .normalize("NFD")
+      .replace(/\p{M}/gu, "")
+      .replace(/\s+/g, "-");
+    const rang = PAGES_UTILES.findIndex((re) => re.test(quoi));
+    if (rang < 0) continue;
+    if (trouvees.some((t) => t.url === u.href)) continue;
+    trouvees.push({ url: u.href, rang, ordre: ordre++ });
+  }
+  return trouvees
+    .sort((a, b) => a.rang - b.rang || a.ordre - b.ordre)
+    .slice(0, max)
+    .map((t) => t.url);
+}
+
+/** Les adresses e-mail d'un texte de page (texteDeLaPage : « [at] » et entités déjà remis). */
+const EMAIL = /(?<![a-z0-9._%+-])[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?![a-z0-9-])/g;
+/** Les suites qui ressemblent à un numéro (comme page.ts). */
+const SUITE = /(?:\+|00)?\d[\d\s.\-/()]*\d/g;
+/** Les messageries publiques : une adresse là n'est pas « sur un autre domaine que le site » (petits bureaux). */
+const MESSAGERIES = new Set([
+  "gmail.com", "bluewin.ch", "hispeed.ch", "sunrise.ch", "gmx.ch", "gmx.net", "gmx.com", "outlook.com", "hotmail.com", "hotmail.ch",
+  "yahoo.com", "yahoo.fr", "icloud.com", "me.com", "protonmail.com", "proton.me", "netplus.ch", "vtxnet.ch", "swissonline.ch",
+]);
+/** Les parties d'adresse qui disent l'adresse générale du bureau : préférées. */
+const GENERALE = /^(?:info|contact|bureau|office|mail|hello|bonjour|admin|secretariat|atelier|architecture|archi|accueil)$/;
+/** Ce qui n'est pas une adresse de contact (images « @2x », adresses d'exemple ou de services techniques). */
+const PAS_UNE_ADRESSE = /\.(?:png|jpe?g|gif|svg|webp)$|@(?:\d+x|example\.|domain\.|sentry|wixpress|.*\.wix\.)/;
+
+/** Les e-mails et les numéros d'une page, sans doublon, dans l'ordre de la page. */
+export function coordonneesDeLaPage(html: string): { emails: string[]; telephones: string[] } {
+  const texte = texteDeLaPage(html);
+  const emails = [...new Set([...texte.matchAll(EMAIL)].map((m) => m[0].replace(/\.$/, "")))].filter((e) => isEmail(e) && !PAS_UNE_ADRESSE.test(e));
+  const telephones = [...new Set([...texte.matchAll(SUITE)].map((m) => telephoneEnregistre(m[0])).filter((t): t is string => t !== null))];
+  return { emails, telephones };
+}
+
+const attendreParDefaut = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/**
+ * L'étape sans IA pour une fiche prête (preparerLaFiche) : trouve le site (celui de la fiche, ou son adresse évidente pour un
+ * bureau), lit ses pages utiles et rend ce qui est vérifié, ce qui est proposé, et ce qui a été essayé. N'écrit rien.
+ */
+export async function chercherSansIA(p: FichePrete, deps: DependancesSansIA): Promise<ResultatSansIA> {
+  const { f, manque, emailDuBureau, localites } = p;
+  const maintenant = deps.maintenant ?? Date.now;
+  const attendre = deps.attendre ?? attendreParDefaut;
+  const fin = maintenant() + ETAPE_SANS_IA_MS;
+  const bureau = f.nature === "bureau";
+  const pasUnBureau = !bureau;
+  const o: OptionsSite = { bureau, localites, localiteDeLaFiche: localityOf(f.address), adresse: f.address };
+  const r: ResultatSansIA = { essayes: [], site: null, siteDevine: false, pagesLues: [], email: null, phone: null, refusees: [], motifs: [] };
+  const lire = async (url: string): Promise<PageLue | null> => {
+    if (maintenant() >= fin) return null;
+    let minuterie: ReturnType<typeof setTimeout> | undefined;
+    const delai = new Promise<null>((res) => (minuterie = setTimeout(() => res(null), DELAI_ESSAI_MS)));
+    try {
+      return await Promise.race([deps.lire(url).catch(() => null), delai]);
+    } finally {
+      clearTimeout(minuterie);
+    }
+  };
+
+  /** L'accueil porte le nom et la localité de la fiche, et l'adresse finale passe encore la règle du site. */
+  const accueilVerifie = (page: PageLue, essai: string, siteCru: string | null): string | null => {
+    if (sourceInterdite(page.url) || !isSafePublicUrl(page.url)) return null;
+    const final = new URL(page.url).origin + "/";
+    if (!estLeSiteDuBureau(final, f.name, siteCru ?? essai, o) && !(siteCru && hoteDe(final) === hoteDe(siteCru))) return null;
+    const texte = texteDeLaPage(page.html);
+    return nomSurLaPage(texte, f.name, bureau) && localiteSurLaPage(texte, f.address) ? final : null;
+  };
+
+  // 1. Le site : celui de la fiche (cru, ou vérifié ici), sinon l'adresse évidente (un bureau seulement).
+  let accueil: PageLue | null = null;
+  const siteCru = f.website && (f.website_provenance === "manuel" || f.website_provenance === "verifie") && isSafePublicUrl(f.website) && !sourceInterdite(f.website) ? f.website : null;
+  if (f.website && isSafePublicUrl(f.website) && !sourceInterdite(f.website)) {
+    const origine = new URL(f.website).origin + "/";
+    // Un site sans provenance, pour un bureau : il doit passer la règle du site comme dans la recherche payante.
+    if (siteCru || estLeSiteDuBureau(origine, f.name, null, o)) {
+      const page = await lire(origine);
+      const ok = page ? accueilVerifie(page, origine, siteCru ? origine : null) : null;
+      if (page && ok) {
+        accueil = page;
+        r.site = ok;
+      }
+    }
+  } else if (!f.website) {
+    for (const essai of adressesEvidentes(f.name, o)) {
+      if (maintenant() >= fin) break;
+      r.essayes.push(hoteDe(essai) ?? essai);
+      const page = await lire(essai);
+      const ok = page ? accueilVerifie(page, essai, null) : null;
+      if (page && ok) {
+        accueil = page;
+        r.site = ok;
+        r.siteDevine = true;
+        r.motifs.push(code("site", "evident_verifie"));
+        break;
+      }
+    }
+    if (!r.site && r.essayes.length > 0) r.motifs.push(code("site", "evident_rien"));
+  }
+  if (!accueil || !r.site) return r;
+
+  // 2. Les pages : l'accueil, puis les pages utiles qu'il montre.
+  const pages: PageLue[] = [accueil];
+  r.pagesLues.push(accueil.url);
+  for (const url of pagesUtiles(accueil.html, accueil.url)) {
+    if (pages.length >= PAGES_MAX || maintenant() >= fin) break;
+    await attendre(PAUSE_MEME_SITE_MS);
+    const page = await lire(url);
+    if (!page || hoteDe(page.url) !== hoteDe(r.site) || sourceInterdite(page.url)) continue;
+    pages.push(page);
+    r.pagesLues.push(page.url);
+  }
+
+  // 3. Les coordonnées, page par page, vérifiées sur la page où elles sont écrites (le site est vérifié : siteDuBureau).
+  const domaineDuSite = hoteDe(r.site);
+  const proposer = (sorte: "email" | "telephone", valeur: string, url: string, motif: string) => {
+    if (r.refusees.filter((x) => x.sorte === sorte).length >= PROPOSITIONS_PAR_SORTE) return;
+    if (r.refusees.some((x) => x.sorte === sorte && x.valeur === valeur)) return;
+    r.refusees.push({ sorte, valeur, url, motif });
+  };
+  const candidatsEmail: { valeur: string; page: PageLue }[] = [];
+  const candidatsTel: { valeur: string; page: PageLue }[] = [];
+  for (const page of pages) {
+    const { emails, telephones } = coordonneesDeLaPage(page.html);
+    for (const e of emails) if (!candidatsEmail.some((c) => c.valeur === e)) candidatsEmail.push({ valeur: e, page });
+    for (const t of telephones) if (!candidatsTel.some((c) => c.valeur === t)) candidatsTel.push({ valeur: t, page });
+  }
+
+  if (manque.includes("email")) {
+    // L'adresse générale du bureau d'abord, puis celles du domaine du site, puis les autres.
+    const rang = (e: string) => {
+      const [local, domaine] = e.split("@");
+      const duSite = domaine === domaineDuSite || (domaineDuSite !== null && domaine.endsWith(`.${domaineDuSite}`));
+      return (GENERALE.test(local) ? 0 : 2) + (duSite ? 0 : 1);
+    };
+    for (const { valeur, page } of [...candidatsEmail].sort((a, b) => rang(a.valeur) - rang(b.valeur))) {
+      // Une personne : jamais l'adresse générale de son bureau (déjà sur la fiche du bureau) ; ni gardée ni proposée.
+      if (valeur === emailDuBureau) continue;
+      const domaine = valeur.split("@")[1];
+      const duBureau = adresseDuDomaineDuBureau(valeur, f.name, o);
+      const duSite = domaine === domaineDuSite || (domaineDuSite !== null && domaine.endsWith(`.${domaineDuSite}`)) || duBureau;
+      const ex = examinerLaPage({ html: page.html, nom: f.name, sorte: "email", valeur, siteDuBureau: true, adresse: f.address, adresseDuDomaineDuBureau: duBureau, bureau });
+      if ("refus" in ex) {
+        if (ex.refus !== "absente" && ex.refus !== "fax") proposer("email", valeur, page.url, ex.refus);
+        continue;
+      }
+      if (!duSite && !MESSAGERIES.has(domaine)) {
+        proposer("email", valeur, page.url, "autre_domaine");
+        continue;
+      }
+      if (!r.email) r.email = { valeur, url: page.url, type: ex.confiance === "haute" ? "site_du_bureau" : "site_non_confirme", confiance: ex.confiance };
+      break;
+    }
+  }
+
+  if (manque.includes("telephone")) {
+    // Le numéro fixe d'abord, dans l'ordre des pages (contact avant le reste).
+    const tries = [...candidatsTel].sort((a, b) => Number(estUnMobile(a.valeur)) - Number(estUnMobile(b.valeur)));
+    for (const { valeur, page } of tries) {
+      if (!telephoneSuisse(valeur)) continue;
+      const ex = examinerLaPage({ html: page.html, nom: f.name, sorte: "telephone", valeur, siteDuBureau: true, adresse: f.address, bureau });
+      // Hors d'un bureau, un mobile n'est gardé que confirmé sur le site (« haute ») ; sinon ni gardé ni proposé (il peut être privé).
+      if (pasUnBureau && estUnMobile(valeur) && ("refus" in ex || ex.confiance !== "haute")) continue;
+      if ("refus" in ex) {
+        if (ex.refus !== "absente" && ex.refus !== "fax") proposer("telephone", valeur, page.url, ex.refus);
+        continue;
+      }
+      r.phone = { valeur, url: page.url, type: ex.confiance === "haute" ? "site_du_bureau" : "site_non_confirme", confiance: ex.confiance };
+      break;
+    }
+  }
+  // Ce qui a été gardé ne se propose pas (un même numéro refusé sur une page, gardé sur une autre).
+  r.refusees = r.refusees.filter((x) => !(x.sorte === "email" && x.valeur === r.email?.valeur) && !(x.sorte === "telephone" && x.valeur === r.phone?.valeur));
+  return r;
+}
