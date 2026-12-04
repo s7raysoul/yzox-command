@@ -280,3 +280,35 @@ test("preuve de la rue : les formes du vérificateur (« ZI » / « Z.I. », abr
   assert.equal(preuveDeLaRue(t("Arsenaux 6 · 1003 Lausanne"), "Route des Arsenaux 6, 1700 Fribourg"), false);
   assert.equal(preuveDeLaRue(t("Arsenaux, 1700 Fribourg"), "Route des Arsenaux 6, 1700 Fribourg"), false, "sans le numéro");
 });
+
+test("rues : Grand-Rue, Cours, Clos, Square, Promenade, Esplanade ; numéros « 12-14 » et « 12a »", async () => {
+  const { preuveDeLaRue, rueDeLaFiche } = await import("./adresse-evidente");
+  const { texteDeLaPage } = await import("./page");
+  for (const rue of ["Grand-Rue 1", "Cours de Rive 12", "Clos des Vignes 3", "Square du Château 4", "Promenade du Lac 5", "Esplanade des Nations 6"]) {
+    assert.ok(rueDeLaFiche(`${rue}, 1003 Lausanne`), rue);
+  }
+  assert.equal(preuveDeLaRue(texteDeLaPage("Zorglub SA, Grand-Rue 1, 1003 Lausanne"), "Grand-Rue 1, 1003 Lausanne"), true);
+  assert.equal(preuveDeLaRue(texteDeLaPage("Zorglub SA, Cours de Rive 12, 1003 Lausanne"), "Cours de Rive 12, 1003 Lausanne"), true);
+  // « 12-14 » : le premier numéro ; la page peut écrire « 12-14 » ou « 12 ».
+  assert.equal(rueDeLaFiche("Rue de la Gare 12-14, 1003 Lausanne")?.numero, "12");
+  assert.deepEqual(rueDeLaFiche("Rue de la Gare 12-14, 1003 Lausanne")?.nom, ["gare"]);
+  assert.equal(preuveDeLaRue(texteDeLaPage("Rue de la Gare 12-14, 1003 Lausanne"), "Rue de la Gare 12-14, 1003 Lausanne"), true);
+  // « 12a » : écrit « 12a » ou « 12 a » ; pas « 12b ».
+  assert.equal(rueDeLaFiche("Rue de la Gare 12a, 1003 Lausanne")?.numero, "12a");
+  assert.equal(preuveDeLaRue(texteDeLaPage("Rue de la Gare 12 a, 1003 Lausanne"), "Rue de la Gare 12a, 1003 Lausanne"), true);
+  assert.equal(preuveDeLaRue(texteDeLaPage("Rue de la Gare 12b, 1003 Lausanne"), "Rue de la Gare 12a, 1003 Lausanne"), false);
+});
+
+test("adresses évidentes : jamais faites du seul nom d'une personne ; le prénom est retiré, le nom de la société gardé", () => {
+  const a = adressesEvidentes("Pierre Zorglub Bâtisseurs Sàrl", bureau);
+  assert.ok(a.length > 0);
+  for (const u of a) {
+    assert.ok(!u.includes("pierre"), u);
+    assert.notEqual(u, "https://www.zorglub.ch/", "pas le seul nom de la personne");
+  }
+  assert.ok(a.includes("https://www.zorglub-batisseurs.ch/") || a.includes("https://www.zorglubbatisseurs.ch/"));
+  // Seulement un prénom et un nom : aucune adresse.
+  assert.deepEqual(adressesEvidentes("Pierre Zorglub", bureau), []);
+  // Un prénom en dernier mot est un nom de famille (« Atelier Martin ») : gardé.
+  assert.ok(adressesEvidentes("Zorglub Martin Sàrl", bureau).some((u) => u.includes("martin")));
+});

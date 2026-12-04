@@ -249,7 +249,7 @@ const NON_DISTINCTIFS = new Set([
 ]);
 
 /** Prénoms fréquents (relevés dans les noms réels du carnet, et les plus courants de Suisse romande) : jamais distinctifs. */
-const PRENOMS = new Set([
+export const PRENOMS = new Set([
   "jean", "pierre", "marc", "daniel", "laurent", "michel", "francois", "julien", "pascal", "fabrice", "peter", "michael", "christian",
   "philippe", "nicolas", "olivier", "patrick", "alain", "andre", "eric", "david", "thomas", "stephane", "christophe", "frederic",
   "yves", "luc", "paul", "jacques", "claude", "bernard", "denis", "gerard", "sylvain", "vincent", "sebastien", "alexandre", "antoine",

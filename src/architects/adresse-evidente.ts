@@ -23,7 +23,7 @@ import { isEmail } from "@/lib/validation";
 import type { CoordonneeGardee, FichePrete, Refusee } from "./coordonnees";
 import { code } from "./motifs";
 import { localityOf, searchKey } from "./normalize";
-import { adresseDuDomaineDuBureau, estLeSiteDuBureau, examinerLaPage, localiteSurLaPage, motsSignificatifs, nomSurLaPage, texteDeLaPage, type OptionsSite } from "./page";
+import { PRENOMS, adresseDuDomaineDuBureau, estLeSiteDuBureau, examinerLaPage, localiteSurLaPage, motsSignificatifs, nomSurLaPage, texteDeLaPage, type OptionsSite } from "./page";
 import { isSafePublicUrl } from "./safe-url";
 import { sourceInterdite } from "./sites-interdits";
 import { estUnMobile, telephoneEnregistre, telephoneSuisse } from "./telephone";
@@ -91,6 +91,9 @@ const TYPES_DE_VOIE: { mots: RegExp; page: string }[] = [
   { mots: /^(?:promenade|prom)$/, page: "promenade|prom\\.?" },
   { mots: /^(?:faubourg|fbg)$/, page: "faubourg|fbg\\.?" },
   { mots: /^esplanade$/, page: "esplanade" },
+  { mots: /^cours$/, page: "cours" },
+  { mots: /^clos$/, page: "clos" },
+  { mots: /^square$/, page: "square" },
   { mots: /^(?:zi|zone)$/, page: "z[^a-z0-9]{0,2}i\\.?|zone(?:[^a-z0-9]+industrielle)?" },
 ];
 const TOUS_LES_TYPES = TYPES_DE_VOIE.map((x) => x.page).join("|");
@@ -121,11 +124,16 @@ export function rueDeLaFiche(adresse: string | null | undefined): RueDeLaFiche |
     const t = texteDeLaPage(segment).trim();
     if (!/[a-z]/.test(t) || /^(?:ch-)?\d{4}\b/.test(t) || /^(?:case postale|cp|postfach|c\.? ?p\.?)\b/.test(t)) continue;
     if (localite && t === localite) continue;
-    const mots = [...t.matchAll(/[a-z0-9]+/g)].map((m) => m[0]);
-    const numeroMot = mots.length > 1 && /^\d+[a-z]?$|^\d+bis$/.test(mots[mots.length - 1]) ? mots[mots.length - 1] : null;
-    const sansNumero = numeroMot ? mots.slice(0, -1) : mots;
+    // Le numéro de maison en fin de segment : « 12 », « 12a », « 12 a », « 12bis », « 12-14 » (le premier numéro compte).
+    const fin = /(?:^|[^a-z0-9])(\d+)(?:\s?([a-z]|bis))?(?:\s*-\s*\d+(?:\s?[a-z])?)?\s*$/.exec(t);
+    const avantNumero = fin ? t.slice(0, fin.index + (fin[0].length - fin[0].trimStart().length)) : t;
+    const motsAvant = [...avantNumero.matchAll(/[a-z0-9]+/g)].map((m) => m[0]);
+    const numeroMot = fin && motsAvant.length > 0 ? `${fin[1]}${fin[2] ?? ""}` : null;
+    const sansNumero = numeroMot ? motsAvant : [...t.matchAll(/[a-z0-9]+/g)].map((m) => m[0]);
     // « Z.I. » → « z i » à plat : recollé.
     const tete = sansNumero[0] === "z" && sansNumero[1] === "i" ? ["zi", ...sansNumero.slice(2)] : sansNumero;
+    // « Grand-Rue » : la voie n'a pas d'autre nom que le sien ; elle s'écrit sans type, nom « grand rue ».
+    if (tete.length === 2 && tete[0] === "grand" && tete[1] === "rue") return { typePage: null, nom: tete, numero: numeroMot, npa, localite };
     const type = TYPES_DE_VOIE.find((x) => x.mots.test(tete[0] ?? ""));
     if (type) {
       const nom = tete.slice(1).filter((m) => !PARTICULES.has(m));
@@ -140,7 +148,12 @@ export function rueDeLaFiche(adresse: string | null | undefined): RueDeLaFiche |
 }
 
 /** Ce qui suit un nom de voie sur la page : le numéro de maison de la fiche (« 12 », « 12a », « n° 12 »). */
-const apresLeNumero = (numero: string) => `[^a-z0-9]{0,3}(?:n[o°]\\s*)?${echapper(numero)}(?![0-9a-z])`;
+const apresLeNumero = (numero: string) => {
+  // « 12a » s'écrit aussi « 12 a » ; « 12 » est suivi de rien, d'un tiret (« 12-14 ») ou d'un autre signe.
+  const m = /^(\d+)([a-z]|bis)?$/.exec(numero);
+  const n = m ? `${m[1]}${m[2] ? `\\s?${m[2]}` : ""}` : echapper(numero);
+  return `[^a-z0-9]{0,3}(?:n[o°]\\s*)?${n}(?![0-9a-z])`;
+};
 
 /**
  * La PREUVE FORTE qu'un site deviné est celui de la fiche (relecture du 4.12.2026), sur un même texte de page :
@@ -199,11 +212,30 @@ const ETIQUETTE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
  */
 export function adressesEvidentes(nom: string, o: OptionsSite): string[] {
   if (!o.bureau) return [];
-  const mots = searchKey(nom)
+  const tous = searchKey(nom)
     .split(" ")
     .filter((m) => m && !LIAISONS.has(m));
-  const distinctifs = motsSignificatifs(nom).filter((m) => !LIAISONS.has(m));
-  const etiquettes = [mots.join(""), mots.join("-"), distinctifs.join(""), distinctifs.join("-"), distinctifs.find((m) => m.length >= 4) ?? ""];
+  // Le nom d'une personne dans le nom du bureau (« Prénom Nom Société ») : le prénom est retiré de toutes les étiquettes, et
+  // aucune adresse n'est faite seulement du nom de la personne (« prenom.ch », « prenomnom.ch », « nom.ch »). Un prénom en
+  // dernier mot (« Atelier Martin ») est un nom de famille : gardé.
+  const prenoms = new Set<string>();
+  const personne = new Set<string>();
+  tous.forEach((m, i) => {
+    if (PRENOMS.has(m) && i < tous.length - 1) {
+      prenoms.add(m);
+      personne.add(tous[i + 1]);
+    }
+  });
+  const mots = tous.filter((m) => !prenoms.has(m));
+  const distinctifs = motsSignificatifs(nom).filter((m) => !LIAISONS.has(m) && !prenoms.has(m));
+  const queLaPersonne = (ms: string[]) => ms.length === 0 || ms.every((m) => personne.has(m));
+  const etiquettes = [
+    queLaPersonne(mots) ? "" : mots.join(""),
+    queLaPersonne(mots) ? "" : mots.join("-"),
+    queLaPersonne(distinctifs) ? "" : distinctifs.join(""),
+    queLaPersonne(distinctifs) ? "" : distinctifs.join("-"),
+    distinctifs.find((m) => m.length >= 4 && !personne.has(m)) ?? "",
+  ];
   const vues = new Set<string>();
   const uniques = etiquettes.filter((e) => e.length >= 3 && ETIQUETTE.test(e) && !vues.has(e) && vues.add(e));
   const adresses: string[] = [];
