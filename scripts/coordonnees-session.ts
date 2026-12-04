@@ -3,14 +3,14 @@
 // plafond. Chaque fichier .jsonl : une ligne par fiche, {"fiche_id", "rapport" (le schéma de report_contact), et facultatifs
 // "recherches_web", "pages_ouvertes"} (TOUT.jsonl, le fichier rassemblé, ne les a pas : lu tel quel).
 //
-// Usage : pnpm coordonnees:session <fichiers.jsonl…> [--a-blanc] [--refaire] [--attendu <début de l'adresse de la base>]
+// Usage : pnpm coordonnees:session <fichiers.jsonl…> [--a-blanc] [--refaire] [--attendu <hôte de la base>]
 //   --a-blanc  toutes les vérifications, lecture des pages comprise, sans réserver ni rien écrire ; le même tableau ;
 //   --refaire  refait aussi les fiches qui ont déjà une ligne « session » au registre, et celles cherchées il y a moins de
 //              90 jours (sinon : reprise, elles sont passées) ;
-//   --attendu  garde-fou contre une erreur de cible : le script refuse de tourner si l'adresse de la base ne commence pas
-//              par cette valeur. Obligatoire pour toute base qui n'est pas la base locale.
+//   --attendu  garde-fou contre une erreur de cible : le script refuse de tourner si l'hôte de la base n'est pas exactement
+//              celui-ci (« <projet>.supabase.co »). Obligatoire pour toute base qui n'est pas la base locale.
 // Fichier d'environnement : .env.local par défaut (package.json) ; pour une autre base :
-//   pnpm exec tsx --env-file=<fichier> scripts/coordonnees-session.ts <fichiers…> --attendu https://<projet>.supabase.co
+//   pnpm exec tsx --env-file=<fichier> scripts/coordonnees-session.ts <fichiers…> --attendu <projet>.supabase.co
 //
 // Une fiche à la fois ; une pause polie entre deux lectures de pages du même site. Le tableau des résultats est écrit À CÔTÉ
 // du premier fichier d'entrée (hors du dépôt) : par fiche, l'e-mail et le téléphone gardés ou refusés avec leur motif, le
@@ -19,7 +19,7 @@
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { sleep } from "@/collectors/http";
-import { lirePageParDefaut, SoldeError } from "@/architects/coordonnees";
+import { DELAI_PAGE_MS, lirePageParDefaut, SoldeError } from "@/architects/coordonnees";
 import { appliquerRapportSession, cibleAcceptee, fichesDejaTraitees, lireLigne, type LigneSession, type ResultatSession, type Verdict } from "@/architects/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { enTacheDeFond } from "@/lib/supabase/base-occupee-reprise";
@@ -37,7 +37,7 @@ function lireOptions(args: string[]): Options {
     else if (a === "--refaire") o.refaire = true;
     else if (a === "--attendu") {
       o.attendu = args[++i] ?? "";
-      if (!o.attendu) throw new Error("--attendu : donnez le début de l'adresse de la base.");
+      if (!o.attendu) throw new Error("--attendu : donnez l'hôte de la base (<projet>.supabase.co).");
     } else if (a.startsWith("--")) throw new Error(`Option inconnue : ${a}`);
     else o.fichiers.push(a);
   }
@@ -57,7 +57,8 @@ function lecteurPoli() {
       } catch {
         // Adresse illisible : le lecteur prudent la refusera.
       }
-      const attente = (derniere.get(hote) ?? 0) + PAUSE_MEME_SITE_MS - Date.now();
+      // La pause, jamais plus longue que le délai d'une page (la vérification abandonne une page au-delà).
+      const attente = Math.min(DELAI_PAGE_MS - 1_000, (derniere.get(hote) ?? 0) + PAUSE_MEME_SITE_MS - Date.now());
       if (attente > 0) await sleep(attente);
       try {
         return await lirePageParDefaut(url);
@@ -65,11 +66,14 @@ function lecteurPoli() {
         derniere.set(hote, Date.now());
       }
     });
-    // Une lecture à la fois ; une erreur ne bloque pas la suivante.
-    file = tour.then(
+    // Une lecture à la fois ; une erreur ne bloque pas la suivante, et une lecture qui traîne ne la retient pas plus que le
+    // délai d'une page (la vérification l'a déjà abandonnée).
+    const fini = tour.then(
       () => undefined,
       () => undefined,
     );
+    let minuterie: ReturnType<typeof setTimeout> | undefined;
+    file = Promise.race([fini, new Promise<void>((r) => (minuterie = setTimeout(r, DELAI_PAGE_MS)))]).finally(() => clearTimeout(minuterie));
     return tour;
   };
 }

@@ -259,12 +259,26 @@ export async function appliquerRapportSession(
  */
 export function cibleAcceptee(url: string, attendu: string | null): string | null {
   const locale = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/?$/.test(url);
-  if (attendu !== null && !url.startsWith(attendu)) return `L'adresse de la base ne commence pas par « ${attendu} » : rien n'est fait.`;
-  if (attendu === null && !locale) return "Ce n'est pas la base locale : relancez avec --attendu <début de l'adresse> pour confirmer la cible.";
+  if (attendu === null) return locale ? null : "Ce n'est pas la base locale : relancez avec --attendu <hôte de la base> pour confirmer la cible.";
+  // L'hôte entier, jamais un début d'adresse (« https:// » ne suffit pas) : « rfpyxplthdvhybsecnfl.supabase.co », avec ou sans
+  // « https:// » devant.
+  const hoteDe = (t: string) => {
+    try {
+      return new URL(/^[a-z]+:\/\//i.test(t) ? t : `https://${t}`).hostname.toLowerCase();
+    } catch {
+      return "";
+    }
+  };
+  const voulu = hoteDe(attendu.trim());
+  if (!voulu || !voulu.includes(".") && voulu !== "localhost") return `--attendu : donnez l'hôte entier de la base (par exemple <projet>.supabase.co), pas « ${attendu} ».`;
+  if (hoteDe(url) !== voulu) return `L'hôte de la base n'est pas « ${voulu} » : rien n'est fait.`;
   return null;
 }
 
-/** Les fiches qui ont déjà une recherche « session » au registre (pour la reprise), parmi celles données. */
+/**
+ * Les fiches déjà faites par la session (pour la reprise), parmi celles données : une ligne « session » SOLDÉE qui n'est pas
+ * un échec. Une ligne restée en cours, soldée d'office ou en échec : la fiche est reprise.
+ */
 export async function fichesDejaTraitees(admin: Admin, ids: readonly string[]): Promise<Set<string>> {
   const faites = new Set<string>();
   for (let i = 0; i < ids.length; i += 200) {
@@ -272,6 +286,8 @@ export async function fichesDejaTraitees(admin: Admin, ids: readonly string[]): 
       .from("architectes_recherches")
       .select("architect_id")
       .eq("declenchee_par", "session")
+      .eq("etat", "solde")
+      .neq("resultat", "echec")
       .in("architect_id", ids.slice(i, i + 200));
     if (error) throw new Error(error.message);
     for (const l of data ?? []) if (l.architect_id) faites.add(l.architect_id);

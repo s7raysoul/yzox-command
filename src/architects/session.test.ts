@@ -216,10 +216,16 @@ test("une erreur pendant l'écriture : soldée « echec » à 0 $ ; une ligne «
   assert.equal(error?.code, "22023");
 });
 
-test("la reprise : les fiches qui ont déjà une ligne « session » au registre", async () => {
+test("la reprise : déjà faite = une ligne « session » soldée qui n'est pas un échec ; en cours, soldée d'office ou en échec : reprise", async () => {
   const b = fauxClient({ architects: [fiche()] });
-  b.tables.architectes_recherches.push({ id: "s1", architect_id: ID, declenchee_par: "session", etat: "solde" }, { id: "m1", architect_id: "autre", declenchee_par: "matin", etat: "solde" });
-  assert.deepEqual([...(await fichesDejaTraitees(b.client, [ID, "autre"]))], [ID]);
+  b.tables.architectes_recherches.push(
+    { id: "s1", architect_id: ID, declenchee_par: "session", etat: "solde", resultat: "rien" },
+    { id: "m1", architect_id: "matin", declenchee_par: "matin", etat: "solde", resultat: "trouve" },
+    { id: "s2", architect_id: "en-cours", declenchee_par: "session", etat: "en_cours", resultat: null },
+    { id: "s3", architect_id: "echec", declenchee_par: "session", etat: "solde", resultat: "echec" },
+    { id: "s4", architect_id: "partiel", declenchee_par: "session", etat: "solde", resultat: "partiel" },
+  );
+  assert.deepEqual([...(await fichesDejaTraitees(b.client, [ID, "matin", "en-cours", "echec", "partiel"]))].sort(), [ID, "partiel"].sort());
 });
 
 // ——— Le chemin « session » reste à part ———
@@ -251,10 +257,17 @@ test("seul le script de la session utilise ce chemin : l'application en ligne ne
   assert.doesNotMatch(readFileSync(join(racine, "src/architects/coordonnees.ts"), "utf8"), /coordonnees_reserver_session/);
 });
 
-test("la cible : la base locale sans option ; toute autre seulement si --attendu la confirme", () => {
+test("la cible : la base locale sans option ; toute autre seulement si --attendu donne son hôte entier", () => {
   assert.equal(cibleAcceptee("http://127.0.0.1:54321", null), null);
+  assert.equal(cibleAcceptee("http://localhost:54321/", null), null);
   assert.match(cibleAcceptee("https://exemple-projet.supabase.co", null) ?? "", /--attendu/);
-  assert.equal(cibleAcceptee("https://exemple-projet.supabase.co", "https://exemple-projet."), null);
-  assert.match(cibleAcceptee("https://autre-projet.supabase.co", "https://exemple-projet.") ?? "", /ne commence pas/);
-  assert.match(cibleAcceptee("http://127.0.0.1:54321", "https://exemple-projet.") ?? "", /ne commence pas/);
+  assert.equal(cibleAcceptee("https://exemple-projet.supabase.co", "exemple-projet.supabase.co"), null);
+  assert.equal(cibleAcceptee("https://exemple-projet.supabase.co", "https://exemple-projet.supabase.co"), null);
+  assert.equal(cibleAcceptee("https://exemple-projet.supabase.co/", "HTTPS://Exemple-Projet.supabase.co/"), null);
+  // Un début d'adresse ne suffit plus.
+  for (const a of ["https://", "https", "https://exemple-projet.", "exemple-projet", "supabase.co", ""])
+    assert.notEqual(cibleAcceptee("https://exemple-projet.supabase.co", a), null, `« ${a} » ne suffit pas`);
+  assert.notEqual(cibleAcceptee("https://autre-projet.supabase.co", "exemple-projet.supabase.co"), null);
+  assert.notEqual(cibleAcceptee("https://exemple-projet.supabase.co.piege.example", "exemple-projet.supabase.co"), null);
+  assert.notEqual(cibleAcceptee("http://127.0.0.1:54321", "exemple-projet.supabase.co"), null);
 });

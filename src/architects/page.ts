@@ -399,11 +399,13 @@ export function estLeSiteDuBureau(url: string | null | undefined, nom: string, s
       }
     }
     // Le domaine coupé de tirets, recollé (« oc-sa » pour « OCSA ») : un mot distinctif du nom, ou le nom entier en forme
-    // compacte (20261212100000 ; « atelier78 » pour « Atelier 78 »). Une égalité, jamais une inclusion.
+    // compacte À CONDITION qu'un de ses mots soit distinctif (20261212100000 ; relecture : « atelier3.ch », « studio12.ch »,
+    // « bureauab.ch » seraient sinon le site d'un commerce homonyme). Une égalité, jamais une inclusion.
     const recolle = morceaux.join("");
     if (morceaux.length > 1 && distinctif(recolle) && mots.includes(recolle)) return true;
-    const compacte = formeCompacte(mots.filter((m) => !LIAISONS.has(m)));
-    if (compacte && recolle === compacte) return true;
+    const sansLiaisons = mots.filter((m) => !LIAISONS.has(m));
+    const compacte = formeCompacte(sansLiaisons);
+    if (compacte && recolle === compacte && sansLiaisons.some(distinctif)) return true;
     // Le sigle : le domaine entier (sans tiret) est un mot de 2 ou 3 lettres du nom, ou les initiales de ses mots.
     const sigles = new Set([...mots.filter((m) => m.length >= 2 && m.length <= 3 && !NON_DISTINCTIFS.has(m)), mots.length >= 2 ? mots.map((m) => m[0]).join("") : ""]);
     if (morceaux.length === 1 && sigles.has(principal)) return true;

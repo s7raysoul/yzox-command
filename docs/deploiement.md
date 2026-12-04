@@ -226,13 +226,25 @@ Branche `coordonnees-session` (partie de `recherche-par-nom`, à mettre en ligne
 1. Relevé avant, en lecture seule : aucune tâche en cours ni en file ; nombre de fiches `architects`, avec e-mail, avec téléphone, avec site ; lignes de `architectes_recherches` par déclencheur ; `price_items` nombre et empreinte.
 2. `supabase db push --dry-run` : seulement `20261212100000_recherches_par_session` ; puis `supabase db push`. Contrôle : `select public.coordonnees_budget();` rend `recherches_session = 0` et les mêmes nombres qu'avant.
 3. Fusion dans `main`, contrôles sur `main`, `git push origin main` ; après le déploiement, `/login` 200, Réglages et une fiche s'ouvrent.
-4. **À blanc d'abord**, depuis la copie principale, avec le fichier d'environnement de la production (jamais commité) et le garde-fou de la cible :
-   `pnpm exec tsx --env-file=.env.production.local scripts/coordonnees-session.ts <dossier>/TOUT.jsonl --a-blanc --attendu https://rfpyxplthdvhybsecnfl.`
+4. **Condition à vérifier avant le passage** : la recherche payante du matin ne tourne pas en même temps. `select coordonnees_budget_usd from public.app_settings;` doit rendre 0 (c'est le cas en production le 4.12.2026) et aucune tâche `architects` n'est en cours ni en file. Sinon, attendre la fin de la tâche ou demander au patron de remettre le plafond à 0 le temps du passage.
+   **À blanc d'abord**, depuis la copie principale, avec le fichier d'environnement de la production (jamais commité) et le garde-fou de la cible (l'hôte entier ; un début d'adresse est refusé) :
+   `pnpm exec tsx --env-file=.env.production.local scripts/coordonnees-session.ts <dossier>/TOUT.jsonl --a-blanc --attendu rfpyxplthdvhybsecnfl.supabase.co`
    Le tableau s'écrit à côté du fichier (`resultats-session-…-a-blanc.tsv`) : gardés, refusés et motifs. Le montrer au patron.
-5. Puis pour de vrai, la même commande sans `--a-blanc` ; ensuite les fichiers des autres fiches (`autres-*.jsonl`, les règles de vie privée s'y appliquent telles quelles). Une coupure : relancer la même commande, les fiches déjà passées (ligne « session » au registre) sont sautées ; `--refaire` seulement pour les refaire exprès.
+5. Puis pour de vrai, la même commande sans `--a-blanc` ; ensuite les fichiers des autres fiches (`autres-*.jsonl`, les règles de vie privée s'y appliquent telles quelles). Une coupure : relancer la même commande, les fiches déjà passées (ligne « session » au registre) sont sautées (une ligne « session » soldée sans échec ; une ligne restée en cours, soldée d'office ou en échec est reprise) ; `--refaire` seulement pour les refaire exprès.
 6. Contrôle : `select declenchee_par, resultat, count(*), sum(cout_usd) from public.architectes_recherches group by 1, 2;` (« session » : somme 0) ; fiches avec e-mail, téléphone, site après ; `coordonnees_budget()` (le dépensé du mois n'a pas bougé) ; aucune ligne « session » restée « en_cours ».
+7. **Une fois le contrôle fait, effacer les fichiers de la session** : ils contiennent des coordonnées. Les `.jsonl` et `.tsv` de `hors-depot/coordonnees-session/` et du dossier temporaire de la session (`/private/tmp/claude-501/…/scratchpad/coordonnees-session/`, et les tableaux `resultats-session-*.tsv` écrits à côté). Garder seulement les totaux dans ce document.
 
-**Pour défaire** : remettre d'abord le code d'avant (`git revert` de la fusion, `git push`), puis `docs/defaire/20261212100000_recherches_par_session.sql` (SQL Editor, en une fois). Il efface les lignes « session » du registre (PERDU : leur trace, qui valait 0 $) ; les coordonnées écrites sur les fiches restent, avec leur page source. Pour retirer aussi ces coordonnées, il faudrait les repérer par le registre AVANT de défaire (`architect_id` des lignes « session » avec `email_trouve` / `telephone_trouve` / `site_trouve`) : à décider avec le patron.
+**Pour défaire** : remettre d'abord le code d'avant (`git revert` de la fusion, `git push`), puis `docs/defaire/20261212100000_recherches_par_session.sql` (SQL Editor, en une fois). Il efface les lignes « session » du registre (PERDU : leur trace, qui valait 0 $) ; les coordonnées écrites sur les fiches restent, avec leur page source.
+**Avant de défaire**, relever les fiches dont une coordonnée vient de la session (le registre est la seule preuve, et le script pour défaire l'efface) ; garder le résultat hors du dépôt, puis décider avec le patron de les retirer ou non :
+```sql
+select r.architect_id, r.solde_le, r.email_trouve, r.telephone_trouve, r.site_trouve,
+       a.updated_at, a.email_source_url, a.phone_source_url, a.website_provenance
+from public.architectes_recherches r
+join public.architects a on a.id = r.architect_id
+where r.declenchee_par = 'session' and r.etat = 'solde' and (r.email_trouve or r.telephone_trouve or r.site_trouve)
+order by r.solde_le;
+```
+Une coordonnée n'est à retirer que si la fiche n'a pas été modifiée depuis (`a.updated_at <= r.solde_le`) : sinon un membre a pu la confirmer ou la changer.
 
 **Mesure à blanc** (base locale, 4.12.2026, pages lues pour de vrai) sur `TOUT.jsonl` rapproché par le nom : 285 fiches (277 vérifiées, 8 qui avaient déjà tout), les mêmes rapports avec les règles d'avant puis d'après :
 

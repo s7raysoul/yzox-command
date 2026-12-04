@@ -269,7 +269,18 @@ test("sites interdits (correction de la v4.11) : le site lui-même, ses sous-dom
     "https://essai-architectes.ch/equipe?ref=architectes-associes.ch",
     "https://www.bureau-local-essai.ch/",
     "https://architectes.example.com/",
+    // Les paramètres de suivi sur le propre site d'un bureau (relecture) : pas un relais.
+    "https://pero-architectes.ch/contact?utm_source=local.ch&utm_medium=annuaire",
+    "https://www.essai-bureau.ch/?ref=search.ch",
+    "https://www.essai-bureau.ch/?utm_campaign=architectes.ch&lang=fr",
   ]) assert.equal(sourceInterdite(u), false, u);
+  // Un vrai relais reste refusé, même dans un paramètre de suivi s'il porte une adresse complète.
+  for (const u of [
+    "https://relais.example.com/?url=https://www.local.ch/fr/x",
+    "https://relais.example.com/?ref=https%3A%2F%2Fwww.local.ch%2Ffr",
+    "https://relais.example.com/?utm_source=x&page=search.ch/tel",
+    "https://relais.example.com/www.architectes.ch/fr",
+  ]) assert.equal(sourceInterdite(u), true, u);
 });
 
 test("sites interdits, leurs sous-domaines et leurs relais (traducteur, adresse en paramètre) ; collectivités : la liste courte", () => {

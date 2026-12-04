@@ -270,6 +270,9 @@ function hoteOuRelaisInterdit(hote: string): boolean {
   return hote.split(".").some((e) => e.includes("-") && hoteInterdit(etiquetteDeRelais(e)));
 }
 
+/** Les paramètres de suivi d'une adresse (provenance d'une visite, jamais une page relayée). */
+const PARAMETRES_DE_SUIVI = /^(?:utm_[a-z_]+|ref|referrer|referer|source|src|fbclid|gclid|msclkid|mc_cid|mc_eid)$/i;
+
 /** Les noms d'hôte écrits dans un texte (chemin, paramètres d'une adresse). */
 const NOM_D_HOTE = /[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+/g;
 
@@ -293,6 +296,13 @@ export function sourceInterdite(url: string | null | undefined): boolean {
     return true;
   }
   if (hoteOuRelaisInterdit(u.hostname)) return true;
+  // Les paramètres de suivi (« ?utm_source=local.ch », « ?ref=search.ch ») ne sont pas un relais : retirés avant de juger,
+  // sauf s'ils portent une adresse complète (« ?ref=https://www.local.ch/… » est jugé comme un relais).
+  for (const cle of [...u.searchParams.keys()]) {
+    if (!PARAMETRES_DE_SUIVI.test(cle)) continue;
+    if (u.searchParams.getAll(cle).some((v) => /:\/\/|%3a%2f%2f/i.test(v))) continue;
+    u.searchParams.delete(cle);
+  }
   // Le chemin, les paramètres et l'ancre, décodés (trois fois au plus : une adresse encodée deux fois dans un relais).
   let reste = `${u.pathname}${u.search}${u.hash}`.toLowerCase();
   for (let i = 0; i < 3; i++) {

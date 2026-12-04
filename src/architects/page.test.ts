@@ -169,6 +169,17 @@ test("v4.11 : le domaine coupé de tirets se recolle (« qx-sa.ch » pour « QXS
   assert.equal(estLeSiteDuBureau("https://ess7.ch/", "Ess 7", null, bureauEssai), false, "nom court");
   assert.equal(estLeSiteDuBureau("https://qx-sa.ch/", "QXSA q essai architectes SA", null, { bureau: false, localites: LOCALITES_ESSAI }), false, "pas un bureau");
   assert.equal(estLeSiteDuBureau("https://bureau-architecture.ch/", "Bureau Architecture SA", null, bureauEssai), false, "que des mots communs");
+  // Relecture : le nom compact n'est un site que s'il a un mot distinctif ; sinon un commerce homonyme serait pris pour le bureau.
+  for (const [u, n] of [
+    ["https://atelier3.ch/", "Atelier 3 SA"],
+    ["https://studio12.ch/", "Studio 12 Sàrl"],
+    ["https://atelier-du-lac.ch/", "Atelier du Lac SA"],
+    ["https://bureauab.ch/", "Bureau AB SA"],
+    ["https://espace3d.ch/", "Espace 3D SA"],
+    ["https://atelier78.ch/", "Atelier 78 Sàrl"],
+  ]) assert.equal(estLeSiteDuBureau(u, n, null, bureauEssai), false, `${u} : pas de mot distinctif`);
+  // Le nom sur la page, lui, reste reconnu sous sa forme compacte.
+  assert.equal(nomSurLaPage(texteDeLaPage("<header>atelier78</header>"), "Atelier 78 Sàrl", true), true);
 });
 
 test("v4.11 : un bureau à succursales, sur son site : le bloc de la succursale de la fiche suffit ; pas un autre bloc, pas un mobile, seulement le premier numéro du bloc", () => {

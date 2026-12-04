@@ -57,6 +57,8 @@ export async function lireEtatRecherche(supabase: Client): Promise<EtatRecherche
     supabase
       .from("architectes_recherches")
       .select("id, cherche_le, resultat, cout_usd, declenchee_par, motifs, architects(name)")
+      // Les recherches payantes seulement : celles de la session de travail (0 $) sont comptées au-dessus (20261212100000).
+      .neq("declenchee_par", "session")
       .order("cherche_le", { ascending: false })
       .limit(8),
   ]);
