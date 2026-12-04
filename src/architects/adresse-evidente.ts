@@ -71,62 +71,120 @@ export type ResultatSansIA = {
   sansEssai?: "nom" | "personne";
 };
 
-/** Les types de voie et leurs abréviations, dans le texte à plat (texteDeLaPage). */
-const TYPES_DE_VOIE: [string, string][] = [
-  ["rue", "rue|r\\.?"],
-  ["route", "route|rte\\.?"],
-  ["chemin", "chemin|ch\\.?"],
-  ["avenue", "avenue|av\\.?|ave\\.?"],
-  ["place", "place|pl\\.?"],
-  ["boulevard", "boulevard|bd\\.?|boul\\.?"],
-  ["impasse", "impasse|imp\\.?"],
-  ["quai", "quai"],
-  ["allee", "allee"],
-  ["sentier", "sentier|sent\\.?"],
-  ["passage", "passage"],
-  ["promenade", "promenade|prom\\.?"],
-  ["faubourg", "faubourg|fbg\\.?"],
-  ["ruelle", "ruelle"],
-  ["esplanade", "esplanade"],
-  ["grand", "grand"],
+/**
+ * Les types de voie : le mot de l'adresse de la fiche (à plat) et ses écritures sur une page (texteDeLaPage). « ZI » et
+ * « Z.I. » se valent ; « zone » aussi (« Zone industrielle »).
+ */
+const TYPES_DE_VOIE: { mots: RegExp; page: string }[] = [
+  { mots: /^(?:rue|r)$/, page: "rue|r\\." },
+  { mots: /^(?:route|rte)$/, page: "route|rte\\.?" },
+  { mots: /^(?:chemin|ch|chem)$/, page: "chemin|ch\\.?|chem\\.?" },
+  { mots: /^(?:avenue|av|ave)$/, page: "avenue|av\\.?|ave\\.?" },
+  { mots: /^(?:place|pl)$/, page: "place|pl\\.?" },
+  { mots: /^(?:boulevard|bd|boul)$/, page: "boulevard|bd\\.?|boul\\.?" },
+  { mots: /^(?:impasse|imp)$/, page: "impasse|imp\\.?" },
+  { mots: /^quai$/, page: "quai" },
+  { mots: /^allee$/, page: "allee" },
+  { mots: /^(?:sentier|sent)$/, page: "sentier|sent\\.?" },
+  { mots: /^passage$/, page: "passage" },
+  { mots: /^ruelle$/, page: "ruelle" },
+  { mots: /^(?:promenade|prom)$/, page: "promenade|prom\\.?" },
+  { mots: /^(?:faubourg|fbg)$/, page: "faubourg|fbg\\.?" },
+  { mots: /^esplanade$/, page: "esplanade" },
+  { mots: /^(?:zi|zone)$/, page: "z[^a-z0-9]{0,2}i\\.?|zone(?:[^a-z0-9]+industrielle)?" },
 ];
+const TOUS_LES_TYPES = TYPES_DE_VOIE.map((x) => x.page).join("|");
+/** Les articles d'un nom de voie : interchangeables (« Route de » / « Route du »), jamais un mot du nom. */
 const PARTICULES = new Set(["de", "du", "des", "la", "le", "les", "l", "d", "da", "del", "di"]);
 const ENTRE = "[^a-z0-9]+(?:(?:de|du|des|la|le|les|l|d|da|del|di)[^a-z0-9]+)*";
+/** Un suffixe alémanique de nom de voie (« Bahnhofstrasse », « Sägeweg », « Marktgasse », « Bahnhofplatz »). */
+const SUFFIXE_DE_VOIE = /(?:strasse|str|weg|gasse|platz)$/;
+const echapper = (m: string) => m.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** La rue d'une fiche, analysée : son type (null : nom alémanique), les mots propres de son nom, son numéro, NPA et localité. */
+export type RueDeLaFiche = { typePage: string | null; nom: string[]; numero: string | null; npa: string | null; localite: string | null };
 
 /**
- * La rue de l'adresse d'une fiche, en expression à chercher dans le texte d'une page (texteDeLaPage), ou null s'il n'y en a
- * pas (adresse vide, numéro postal et localité seulement, case postale). « Route de Cully 35 » : « route » ou « rte. », puis
- * « de » facultatif, puis « cully » ; « Bahnhofstrasse 5 » : « bahnhofstrasse » ou « bahnhofstr. ». Le numéro n'est pas exigé.
+ * La rue de l'adresse d'une fiche, si c'est un VRAI nom de voie (relecture du 4.12.2026) : un segment qui commence par un type
+ * de voie (rue, route, chemin, avenue, place, impasse, quai, boulevard, ruelle, sentier, passage, allée, ZI, zone…) ou qui finit
+ * par « strasse », « weg », « gasse », « platz » ; jamais un segment égal à la localité ; jamais une case postale. null : pas de
+ * rue (une fiche sans rue n'écrit jamais rien d'un site deviné).
  */
-export function rueDeLAdresse(adresse: string | null | undefined): RegExp | null {
+export function rueDeLaFiche(adresse: string | null | undefined): RueDeLaFiche | null {
   if (!adresse) return null;
-  for (const segment of adresse.split(/\s*,\s*/)) {
+  const segments = adresse.split(/\s*,\s*/).filter(Boolean);
+  const dernier = segments[segments.length - 1] ?? "";
+  const lieu = /^(?:ch-)?(\d{4})\s+(.+)$/i.exec(dernier.trim());
+  const npa = lieu?.[1] ?? null;
+  const localite = lieu ? texteDeLaPage(lieu[2]).trim() : null;
+  for (const segment of segments) {
     const t = texteDeLaPage(segment).trim();
-    if (!/[a-z]/.test(t) || /^(?:ch-)?\d{4}\b/.test(t) || /^(?:case postale|cp|postfach|c\.p\.)\b/.test(t)) continue;
-    const mots = [...t.matchAll(/[a-z0-9]+/g)].map((m) => m[0]).filter((m) => !/^\d+[a-z]?$|^\d+bis$/.test(m));
-    if (mots.length === 0) continue;
-    const type = TYPES_DE_VOIE.find(([nom, alt]) => (nom === "grand" ? mots[0] === "grand" && mots[1] === "rue" : new RegExp(`^(?:${alt})$`).test(mots[0])));
-    const echapper = (m: string) => m.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (!/[a-z]/.test(t) || /^(?:ch-)?\d{4}\b/.test(t) || /^(?:case postale|cp|postfach|c\.? ?p\.?)\b/.test(t)) continue;
+    if (localite && t === localite) continue;
+    const mots = [...t.matchAll(/[a-z0-9]+/g)].map((m) => m[0]);
+    const numeroMot = mots.length > 1 && /^\d+[a-z]?$|^\d+bis$/.test(mots[mots.length - 1]) ? mots[mots.length - 1] : null;
+    const sansNumero = numeroMot ? mots.slice(0, -1) : mots;
+    // « Z.I. » → « z i » à plat : recollé.
+    const tete = sansNumero[0] === "z" && sansNumero[1] === "i" ? ["zi", ...sansNumero.slice(2)] : sansNumero;
+    const type = TYPES_DE_VOIE.find((x) => x.mots.test(tete[0] ?? ""));
     if (type) {
-      const nom = mots.slice(1).filter((m) => !PARTICULES.has(m));
-      if (nom.length === 0 || !nom.some((m) => m.length >= 3)) continue;
-      const voie = type[0] === "grand" ? "grand[^a-z0-9]*rue" : `(?:${type[1]})`;
-      const reste = type[0] === "grand" ? nom.filter((m) => m !== "rue") : nom;
-      const corps = reste.map(echapper).join(ENTRE);
-      return new RegExp(`(?<![a-z0-9])${voie}${reste.length ? ENTRE + corps : ""}(?![a-z0-9])`);
+      const nom = tete.slice(1).filter((m) => !PARTICULES.has(m));
+      if (!nom.some((m) => m.length >= 3)) continue;
+      return { typePage: type.page, nom, numero: numeroMot, npa, localite };
     }
-    // Sans type de voie en tête (« Bahnhofstrasse 5 », « Grand-Places 3 ») : les mots de la rue, « strasse » abrégé ou non.
-    if (!mots.some((m) => m.length >= 4)) continue;
-    const corps = mots.map((m) => echapper(m).replace(/(strasse|str)$/, "(?:strasse|str\\.?)")).join(ENTRE);
-    return new RegExp(`(?<![a-z0-9])${corps}(?![a-z0-9])`);
+    if (tete.length >= 1 && SUFFIXE_DE_VOIE.test(tete[tete.length - 1]) && tete.join("").length >= 6) {
+      return { typePage: null, nom: tete, numero: numeroMot, npa, localite };
+    }
   }
   return null;
 }
 
-/** La rue de la fiche est-elle écrite dans ce texte de page (texteDeLaPage) ? Sans rue connue : non. */
+/** Ce qui suit un nom de voie sur la page : le numéro de maison de la fiche (« 12 », « 12a », « n° 12 »). */
+const apresLeNumero = (numero: string) => `[^a-z0-9]{0,3}(?:n[o°]\\s*)?${echapper(numero)}(?![0-9a-z])`;
+
+/**
+ * La PREUVE FORTE qu'un site deviné est celui de la fiche (relecture du 4.12.2026), sur un même texte de page :
+ *   1. la rue de la fiche est un vrai nom de voie (rueDeLaFiche) ;
+ *   2. elle est écrite à côté (80 caractères) du numéro postal de la fiche (ou de sa localité si la fiche n'a pas de numéro
+ *      postal) : « nous intervenons à Lausanne » ailleurs sur la page ne suffit pas ;
+ *   3. si la fiche a un numéro de maison, il suit la rue ;
+ *   4. une rue écrite sans son type (« Arsenaux 6 ») compte si son nom propre, le numéro de maison et le numéro postal de la
+ *      fiche sont ensemble.
+ * Les articles se valent (« Route de » / « Route du »), les abréviations aussi (« Rte », « Ch. », « Av. », « Str. »), mais pas
+ * un mot de plus (« Route de Moncor » n'est pas « Route du Petit-Moncor »).
+ */
+export function preuveDeLaRue(texte: string, adresse: string | null | undefined): boolean {
+  const r = rueDeLaFiche(adresse);
+  if (!r) return false;
+  const corps = r.nom.map((m) => echapper(m).replace(/(strasse|str)$/, "(?:strasse|str\\.?)")).join(ENTRE);
+  const proche = (debut: number, fin: number) => {
+    const autour = texte.slice(Math.max(0, debut - 80), fin + 80);
+    if (r.npa) return new RegExp(`(?<![0-9])${r.npa}(?![0-9])`).test(autour);
+    return r.localite !== null && r.localite.length >= 3 && new RegExp(`(?<![a-z0-9])${echapper(r.localite).replace(/ /g, "[^a-z0-9]+")}(?![a-z0-9])`).test(autour);
+  };
+  const essayer = (motif: string, sansType = false) => {
+    for (const m of texte.matchAll(new RegExp(motif, "g"))) {
+      // Sans son type : jamais au bout d'une autre voie (« Route du Petit-Moncor 15 » n'est pas « Moncor 15 ») : ni collé par
+      // un trait d'union, ni un type de voie dans les mots juste avant.
+      if (sansType) {
+        const avant = texte.slice(Math.max(0, m.index - 30), m.index);
+        if (/-\s*$/.test(avant) || new RegExp(`(?:^|[^a-z0-9])(?:${TOUS_LES_TYPES})(?:[^a-z0-9]+[a-z0-9]+){0,3}[^a-z0-9]*$`).test(avant)) continue;
+      }
+      if (proche(m.index, m.index + m[0].length)) return true;
+    }
+    return false;
+  };
+  const numero = r.numero ? apresLeNumero(r.numero) : "";
+  const avecType = r.typePage ? `(?<![a-z0-9])(?:${r.typePage})${ENTRE}${corps}(?![a-z0-9])${numero}` : `(?<![a-z0-9])${corps}(?![a-z0-9])${numero}`;
+  if (essayer(avecType)) return true;
+  // 4. Sans son type : le nom propre, le numéro de maison et le numéro postal ensemble.
+  if (r.typePage && r.numero && r.npa) return essayer(`(?<![a-z0-9])${corps}${apresLeNumero(r.numero)}`, true);
+  return false;
+}
+
+/** La rue de la fiche est-elle prouvée sur ce texte de page ? (voir preuveDeLaRue) */
 export function rueSurLaPage(texte: string, adresse: string | null | undefined): boolean {
-  const re = rueDeLAdresse(adresse);
-  return re !== null && re.test(texte);
+  return preuveDeLaRue(texte, adresse);
 }
 
 const LIAISONS = new Set(["et", "und", "and"]);

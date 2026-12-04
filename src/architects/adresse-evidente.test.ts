@@ -172,10 +172,12 @@ test("rue de l'adresse : abréviations, particules, avec ou sans numéro ; pas d
   const { rueSurLaPage } = await import("./adresse-evidente");
   const { texteDeLaPage } = await import("./page");
   const sur = (adresse: string, html: string) => rueSurLaPage(texteDeLaPage(html), adresse);
-  assert.ok(sur("Route de l'Essai 35, 1000 Lausanne", "<p>Rte de l'Essai<br>1000 Lausanne</p>"));
-  assert.ok(sur("Ch. des Essais 3, 1000 Lausanne", "Chemin des Essais 3"));
-  assert.ok(sur("Essaistrasse 5, 3000 Bern", "Essaistr. 5"));
-  assert.ok(!sur("Avenue de l'Essai 4, 1950 Sion", "Avenue de la Gare 4"));
+  assert.ok(sur("Route de l'Essai 35, 1000 Lausanne", "<p>Rte de l'Essai 35<br>1000 Lausanne</p>"));
+  assert.ok(!sur("Route de l'Essai 35, 1000 Lausanne", "<p>Rte de l'Essai<br>1000 Lausanne</p>"), "le numéro de maison de la fiche doit suivre la rue");
+  assert.ok(sur("Ch. des Essais 3, 1000 Lausanne", "Chemin des Essais 3, 1000 Lausanne"));
+  assert.ok(!sur("Ch. des Essais 3, 1000 Lausanne", "Chemin des Essais 3"), "sans le numéro postal à côté : non");
+  assert.ok(sur("Essaistrasse 5, 3000 Bern", "Essaistr. 5, 3000 Bern"));
+  assert.ok(!sur("Avenue de l'Essai 4, 1950 Sion", "Avenue de la Gare 4, 1950 Sion"));
   assert.ok(!sur("1700 Fribourg", "1700 Fribourg"));
   assert.ok(!sur("Case postale 12, 1700 Fribourg", "Case postale 12"));
 });
@@ -234,4 +236,47 @@ test("sans IA : un nom qui ne donne aucune adresse (chiffres et mots du métier)
   const r = await chercherSansIA(prete(fiche({ name: "3B Architecture SA" })), { lire: lecteur({}).lire, attendre: async () => undefined });
   assert.deepEqual(r.essayes, []);
   assert.equal(r.sansEssai, "nom");
+});
+
+// ——— Second passage : la preuve de la rue ne se contourne plus ———
+
+test("preuve de la rue : l'homonyme d'une autre ville qui « intervient à Lausanne » ne prouve rien", async () => {
+  const { preuveDeLaRue } = await import("./adresse-evidente");
+  const { texteDeLaPage } = await import("./page");
+  const fiche = "Rue de la Gare 12, 1003 Lausanne";
+  const homonyme = texteDeLaPage("<h1>Zorglub SA</h1><p>Rue de la Gare 5, 1110 Morges</p><p>Nous intervenons à Lausanne et environs.</p>");
+  assert.equal(preuveDeLaRue(homonyme, fiche), false);
+  // Une liste de chantiers d'un homonyme : « Rue de la Gare, Lausanne » dans ses références.
+  const references = texteDeLaPage("<h2>Références</h2><ul><li>Transformation, Rue de la Gare, Lausanne</li><li>Villa, Morges</li></ul><p>Rue du Lac 3, 1110 Morges</p>");
+  assert.equal(preuveDeLaRue(references, fiche), false);
+  // Le bon bureau : rue, numéro et numéro postal ensemble.
+  assert.equal(preuveDeLaRue(texteDeLaPage("<address>Zorglub SA<br>Rue de la Gare 12<br>1003 Lausanne</address>"), fiche), true);
+  // Le bon numéro de rue mais un autre numéro postal : non.
+  assert.equal(preuveDeLaRue(texteDeLaPage("Rue de la Gare 12, 1110 Morges"), fiche), false);
+});
+
+test("preuve de la rue : une fiche sans vraie rue (localité seule, case postale) n'a jamais de preuve", async () => {
+  const { preuveDeLaRue, rueDeLaFiche } = await import("./adresse-evidente");
+  const { texteDeLaPage } = await import("./page");
+  assert.equal(rueDeLaFiche("1003 Lausanne"), null);
+  assert.equal(rueDeLaFiche("Lausanne"), null);
+  assert.equal(rueDeLaFiche("Grandvaux, 1091 Grandvaux"), null);
+  assert.equal(rueDeLaFiche("Case postale 12, 1700 Fribourg"), null);
+  assert.equal(preuveDeLaRue(texteDeLaPage("Lausanne, 1003 Lausanne"), "Lausanne, 1003 Lausanne"), false);
+});
+
+test("preuve de la rue : les formes du vérificateur (« ZI » / « Z.I. », abréviations, articles, rue sans son type)", async () => {
+  const { preuveDeLaRue } = await import("./adresse-evidente");
+  const { texteDeLaPage } = await import("./page");
+  const t = (h: string) => texteDeLaPage(h);
+  assert.equal(preuveDeLaRue(t("Z.I. d'In-Riaux 12, 1728 Rossens"), "ZI d'In-Riaux 12, 1728 Rossens"), true);
+  assert.equal(preuveDeLaRue(t("ZI d'In-Riaux 12<br>1728 Rossens"), "Z.I. d'In-Riaux 12, 1728 Rossens"), true);
+  assert.equal(preuveDeLaRue(t("Rte de Moncor 15 – 1752 Villars-sur-Glâne"), "Route du Moncor 15, 1752 Villars-sur-Glâne"), true, "articles et abréviation");
+  assert.equal(preuveDeLaRue(t("Route du Petit-Moncor 15, 1752 Villars-sur-Glâne"), "Route de Moncor 15, 1752 Villars-sur-Glâne"), false, "un mot de plus");
+  assert.equal(preuveDeLaRue(t("Ch. des Vignes 3, 1000 Lausanne"), "Chemin des Vignes 3, 1000 Lausanne"), true);
+  assert.equal(preuveDeLaRue(t("Av. de la Gare 4, 1950 Sion"), "Avenue de la Gare 4, 1950 Sion"), true);
+  assert.equal(preuveDeLaRue(t("Bahnhofstr. 5, 3000 Bern"), "Bahnhofstrasse 5, 3000 Bern"), true);
+  assert.equal(preuveDeLaRue(t("Arsenaux 6 · 1700 Fribourg"), "Route des Arsenaux 6, 1700 Fribourg"), true, "sans son type : nom, numéro et numéro postal");
+  assert.equal(preuveDeLaRue(t("Arsenaux 6 · 1003 Lausanne"), "Route des Arsenaux 6, 1700 Fribourg"), false);
+  assert.equal(preuveDeLaRue(t("Arsenaux, 1700 Fribourg"), "Route des Arsenaux 6, 1700 Fribourg"), false, "sans le numéro");
 });
