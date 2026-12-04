@@ -26,12 +26,12 @@ import {
   type Dependances,
   type Rapport,
 } from "./coordonnees";
-import { coordonneeVerifiee, estLeSiteDuBureau, motsSignificatifs, positionsDeLEmail, positionsDuTelephone, texteDeLaPage } from "./page";
+import { confianceSurLaPage, coordonneeVerifiee, estLeSiteDuBureau, motsSignificatifs, positionsDeLEmail, positionsDuTelephone, texteDeLaPage } from "./page";
 import { estUnMobile, telephoneEnregistre, telephoneSuisse } from "./telephone";
 
 // La recherche des coordonnées, sans aucun appel réel : le service d'IA (demander, ou l'appel au service) et les pages
 // (lirePage) sont remplacés ; la base est en mémoire, avec les règles de coordonnees_reserver et coordonnees_solder.
-// Fiches, adresses et numéros inventés (adresses e-mail en .invalid, pages en example.com, numéros d'essai).
+// Fiches, adresses et numéros inventés (adresses e-mail en .invalid, pages en example.com ou atelier-essai.ch, numéros d'essai).
 
 type Ligne = Record<string, unknown>;
 
@@ -55,7 +55,7 @@ const fiche = (plus: Ligne = {}): Ligne => ({
 
 const consomme = (plus: Partial<Consommation> = {}): Consommation => ({ entree: 20_000, cacheEcrit: 0, cacheLu: 0, sortie: 800, recherchesWeb: 2, modele: "claude-sonnet-5-5", ...plus });
 
-const SITE = "https://essai.example.com";
+const SITE = "https://www.atelier-essai.ch";
 const rapport = (plus: Partial<Rapport> = {}): Rapport => ({
   email: "info@essai.invalid",
   email_source_url: `${SITE}/contact`,
@@ -71,7 +71,7 @@ const rapport = (plus: Partial<Rapport> = {}): Rapport => ({
   ...plus,
 });
 
-const PAGE = `<html><body><h1>Atelier Essai SA</h1><p>Contact : <a href="mailto:info@essai.invalid">info@essai.invalid</a></p>
+const PAGE = `<html><body><h1>Atelier Essai SA</h1><p>Rue de l'Essai 1, 1700 Fribourg</p><p>Contact : <a href="mailto:info@essai.invalid">info@essai.invalid</a></p>
 <p>Tél. <a href="tel:+41260001234">026 000 12 34</a></p></body></html>`;
 
 /** Un service remplacé : rend ce rapport, compte ses appels. */
@@ -219,8 +219,8 @@ test("page : une coordonnée prise à un voisin d'annuaire est refusée ; à cô
   // Le nom absent de la page : rien, même sur le site du bureau.
   assert.equal(coordonneeVerifiee({ html: "<p>Contact : 026 000 12 34</p>", nom: "Atelier Essai SA", sorte: "telephone", valeur: "026 000 12 34", siteDuBureau: true }), false);
   // Sur le site du bureau, la coordonnée peut être loin du nom.
-  const site = `<h1>Atelier Essai</h1>${"<p>Texte de présentation.</p>".repeat(40)}<footer>026 000 12 34</footer>`;
-  assert.equal(coordonneeVerifiee({ html: site, nom: "Atelier Essai SA", sorte: "telephone", valeur: "026 000 12 34", siteDuBureau: true }), true);
+  const site = `<h1>Atelier Essai</h1><p>1700 Fribourg</p>${"<p>Texte de présentation.</p>".repeat(40)}<footer>026 000 12 34</footer>`;
+  assert.equal(coordonneeVerifiee({ html: site, nom: "Atelier Essai SA", sorte: "telephone", valeur: "026 000 12 34", siteDuBureau: true, adresse: "Rue 1, 1700 Fribourg" }), true);
 });
 
 test("proximité : dans une liste compacte, les coordonnées d'Alpha ne passent pas pour Beta, ni celles de Beta pour Alpha ; un nom qui suit la coordonnée ne compte pas", () => {
@@ -276,7 +276,7 @@ test("trouvé : e-mail et téléphone vérifiés sur le site du bureau ; réserv
   assert.equal(a.phone, "026 000 12 34");
   assert.equal(a.phone_source_url, `${SITE}/contact`);
   assert.equal(a.phone_confidence, "haute");
-  assert.equal(a.website, SITE);
+  assert.equal(a.website, `${SITE}/`, "le site vérifié (sa page d'accueil)");
   assert.equal(b.tables.architectes_recherches.length, 1);
   const l = ligne(b);
   assert.equal(l.etat, "solde");
@@ -620,4 +620,93 @@ test("boucle : un autre modèle servi est compté à son tarif et noté ; un app
   assert.equal(e.consomme.appelsSansUsage, 2, "l'appel et sa reprise possible par le SDK");
   const c = appelsSuccessifs([message([texte], { stop: "refusal" })]);
   assert.match((await demanderAuService("c", "s", undefined, c.appeler).catch((x) => x)).message, /refusée/);
+});
+
+// ——— Troisième relecture : la coupure par la structure, le site du bureau, la confiance « haute » ———
+
+const v = (html: string, valeur: string, sorte: "email" | "telephone" = "telephone", nom = "Atelier Essai SA") =>
+  coordonneeVerifiee({ html, nom, sorte, valeur, siteDuBureau: false });
+
+test("coupure : les quatre cas du relecteur sont refusés", () => {
+  // Une liste <li><h3> dont les noms n'ont pas de forme juridique.
+  assert.equal(v(`<ul><li><h3>Atelier Essai</h3><p>Rue A 1</p></li><li><h3>Bureau Voisin</h3><p>Tél. 021 111 11 11</p></li></ul>`, "021 111 11 11"), false);
+  // « SA » suivi d'une balise, sans ponctuation.
+  assert.equal(v(`<ul><li><b>Atelier Essai SA</b></li><li><b>Voisin SA</b> 021 111 11 11</li></ul>`, "021 111 11 11"), false);
+  // Un tableau : l'e-mail de la ligne suivante.
+  assert.equal(v(`<table><tr><td>Atelier Essai SA</td><td>026 000 12 34</td><td></td></tr><tr><td>Voisin SA</td><td>021 111 11 11</td><td>voisin@voisin.invalid</td></tr></table>`, "voisin@voisin.invalid", "email"), false);
+  // Le pied de page de l'association après la dernière fiche.
+  const pied = `<ul><li><h3>Atelier Essai SA</h3><p>Rue A 1, 1700 Fribourg</p></li></ul><footer>Association Essai, tél. 021 999 99 99, info@asso.invalid</footer>`;
+  assert.equal(v(pied, "021 999 99 99"), false);
+  assert.equal(v(pied, "info@asso.invalid", "email"), false);
+});
+
+test("coupure : les formes légitimes courantes passent", () => {
+  // Une entrée de liste avec son titre, puis ses coordonnées (dans un bloc de contact).
+  assert.equal(v(`<ul><li><h3>Atelier Essai SA</h3><div class="contact">Tél. 026 000 12 34<br>info@essai.invalid</div></li><li><h3>Voisin SA</h3></li></ul>`, "026 000 12 34"), true);
+  assert.equal(v(`<ul><li><h3>Atelier Essai SA</h3><p>Rue A 1</p><p>Tél. 026 000 12 34</p></li></ul>`, "026 000 12 34"), true);
+  // Une ligne de tableau : nom, téléphone, e-mail.
+  const ligneTableau = `<table><tr><td>Atelier Essai SA</td><td>026 000 12 34</td><td>info@essai.invalid</td></tr><tr><td>Voisin SA</td><td>021 111 11 11</td><td>voisin@voisin.invalid</td></tr></table>`;
+  assert.equal(v(ligneTableau, "026 000 12 34"), true);
+  assert.equal(v(ligneTableau, "info@essai.invalid", "email"), true);
+  // La fiche d'un seul bureau sur une page d'annuaire.
+  const seul = `<header>Annuaire</header><main><h1>Atelier Essai SA</h1><p>Rue A 1, 1700 Fribourg</p><p>Tél. 026 000 12 34</p><p>info@essai.invalid</p></main>`;
+  assert.equal(v(seul, "026 000 12 34"), true);
+  assert.equal(v(seul, "info@essai.invalid", "email"), true);
+});
+
+test("site du bureau : les faux positifs de la troisième relecture sont refusés", () => {
+  const non: [string, string, string | null][] = [
+    ["https://www.residence-horizon.ch/", "Atelier Horizon SA", null],
+    ["https://horizon-promotion.ch/", "Atelier Horizon SA", null],
+    ["https://esquisse-immobilier.ch/", "Esquisse Architectes SA", null],
+    ["https://www.dupont-fils-menuiserie.ch/", "Dupont Architectes SA", null],
+    ["https://dupont-immobilier.ch/", "Dupont Architectes SA", null],
+    ["https://www.dupont-architectes.fr/", "Dupont Architectes SA", "Rue A 1, 1700 Fribourg"],
+    ["https://dupont.be/", "Dupont Architectes SA", null],
+    ["https://dupont.archilovers.com/", "Dupont Architectes SA", null],
+    ["https://dupont.wixsite.com/archi", "Dupont Architectes SA", null],
+    ["https://dupont.blogspot.com/", "Dupont Architectes SA", null],
+    ["https://dupont.essai.example.com/", "Dupont Architectes SA", null],
+  ];
+  for (const [url, nom, adresse] of non) assert.equal(estLeSiteDuBureau(url, nom, null, { bureau: true, localites: LOCALITES, adresse }), false, `${url} pour « ${nom} »`);
+});
+
+test("site du bureau : le bon site reste reconnu, tréma et sigle compris ; un domaine étranger pour un bureau à l'étranger", () => {
+  assert.equal(estLeSiteDuBureau("https://www.atelier-horizon.ch/", "Atelier Horizon SA", null, bureau), true);
+  assert.equal(estLeSiteDuBureau("https://brauenwaelchli.ch/", "Brauen Wälchli Architectes SA", null, bureau), true, "tréma à l'allemande");
+  assert.equal(estLeSiteDuBureau("https://www.lrs.ch/", "LRS Architectes SA", null, bureau), true, "sigle du nom");
+  assert.equal(estLeSiteDuBureau("https://www.amr.ch/", "Atelier Martin Rochat", null, bureau), true, "initiales du nom");
+  assert.equal(estLeSiteDuBureau("https://www.dupont-architectes.fr/", "Dupont Architectes SA", null, { ...bureau, adresse: "12 rue de la Paix, 75002 Paris, France" }), true);
+  assert.equal(estLeSiteDuBureau("https://horizon-promotion.ch/", "Horizon Promotion Architecture SA", null, bureau), true, "le mot du métier fait partie du nom");
+});
+
+test("confiance « haute » : site du bureau ET localité de la fiche sur la page ; plusieurs numéros : seul celui du pied de page ou proche du nom", () => {
+  const adresse = "Rue A 1, 1700 Fribourg";
+  const c = (html: string, valeur: string, sorte: "email" | "telephone" = "telephone") => confianceSurLaPage({ html, nom: "Atelier Essai SA", sorte, valeur, siteDuBureau: true, adresse });
+  // Sans la localité : pas « haute » ; la proximité joue (le numéro suit le nom : « moyenne »).
+  assert.equal(c(`<h1>Atelier Essai SA</h1><p>Tél. 026 000 12 34</p>`, "026 000 12 34"), "moyenne");
+  assert.equal(c(`<h1>Atelier Essai SA</h1><p>1700 Fribourg</p><p>Tél. 026 000 12 34</p>`, "026 000 12 34"), "haute");
+  // Une page qui cite d'autres entreprises : leur numéro ne passe pas ; celui du pied de page, oui.
+  const projet = `<h1>Atelier Essai SA</h1><p>1700 Fribourg</p>${"<p>Présentation du projet.</p>".repeat(15)}<p>Promoteur : Horizon Promotion SA, tél. 021 555 55 55</p><footer>Atelier Essai SA — 026 000 12 34</footer>`;
+  assert.equal(c(projet, "021 555 55 55"), null);
+  assert.equal(c(projet, "026 000 12 34"), "haute");
+});
+
+test("le site n'est jamais cru d'office : celui de la fiche est revérifié, celui du modèle n'est écrit que vérifié", async () => {
+  // Le site déjà sur la fiche est une promotion qui cite l'architecte : pas le site du bureau, rien en « haute ».
+  const promo = "https://www.residence-horizon.ch";
+  const pagePromo = `<h1>Résidence Horizon</h1><p>Architecte : Atelier Horizon SA</p><p>Ventes : 021 555 55 55</p><p>1700 Fribourg</p>`;
+  const b = fauxClient({ architects: [fiche({ name: "Atelier Horizon SA", website: promo })] });
+  const s = service(rapport({ email: null, email_source_url: null, email_source_type: null, telephone: "021 555 55 55", telephone_source_url: `${promo}/`, website: null }), consomme(), { [`${promo}/`]: pagePromo });
+  const r = await chercherCoordonnees(b.client, "a1", { declencheePar: "matin", deps: s.deps });
+  assert.equal(r.foundPhone, false, "le numéro du promoteur n'est pas gardé");
+  // Le site rendu par le modèle ne passe pas la règle : il n'est pas écrit.
+  const b2 = fauxClient({ architects: [fiche()] });
+  const s2 = service(rapport({ website: "https://annuaire.example.org/essai" }));
+  await chercherCoordonnees(b2.client, "a1", { declencheePar: "matin", deps: s2.deps });
+  assert.equal(b2.tables.architects[0].website, null);
+  // Une personne : jamais de site écrit d'après le nom de domaine.
+  const b3 = fauxClient({ architects: [fiche({ name: "Jeanne Essai", nature: "personne" })] });
+  await chercherCoordonnees(b3.client, "a1", { declencheePar: "matin", deps: service(rapport({ website: "https://www.jeanne-essai.ch" })).deps });
+  assert.equal(b3.tables.architects[0].website, null);
 });

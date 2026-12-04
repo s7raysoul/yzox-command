@@ -108,13 +108,22 @@ async function main() {
   if (!process.env.ANTHROPIC_API_KEY) throw new Error("ANTHROPIC_API_KEY manque dans .env.local.");
 
   const debutEssai = new Date().toISOString();
-  // Ctrl-C : les réservations de l'essai restées en cours sont soldées au coût réservé avant de quitter.
-  process.once("SIGINT", () => {
-    console.log("\nInterruption : les réservations restées en cours sont soldées au coût réservé…");
+  // Ctrl-C, arrêt demandé (SIGTERM) ou terminal fermé (SIGHUP) : les réservations de l'essai restées en cours sont soldées
+  // au coût réservé avant de quitter (une seule fois, même si plusieurs signaux arrivent).
+  let interrompu = false;
+  const interrompre = (signal: NodeJS.Signals, code: number) => () => {
+    if (interrompu) return;
+    interrompu = true;
+    console.log(`\nInterruption (${signal}) : les réservations restées en cours sont soldées au coût réservé…`);
     solderLesRestes(admin, debutEssai)
       .then((n) => console.log(`${n} réservation${n > 1 ? "s" : ""} soldée${n > 1 ? "s" : ""} au coût réservé.`))
-      .finally(() => process.exit(130));
-  });
+      .finally(() => process.exit(code));
+  };
+  process.once("SIGINT", interrompre("SIGINT", 130));
+  process.once("SIGTERM", interrompre("SIGTERM", 143));
+  process.once("SIGHUP", interrompre("SIGHUP", 129));
+  const natureDe = new Map(choisies.map((f) => [f.id, f.nature ?? "inconnue"]));
+  const coordonneesGardees: { nature: string; sorte: string; confiance: string; type: string; domaine: string }[] = [];
   const resultats: (ResultatRecherche | { erreur: string; coutUsd: number })[] = [];
   const bilan = await chercherLaFile(
     admin,
@@ -123,8 +132,13 @@ async function main() {
       declencheePar: "essai",
       // Pas de coupure d'hébergeur ici : le plafond seul arrête l'essai (une heure au plus).
       dernierDepart: Date.now() + 60 * 60_000,
-      surResultat: (_id, r) => {
+      surResultat: (id, r) => {
         resultats.push(r);
+        if (!("erreur" in r) && !r.skipped) {
+          for (const [sorte, src] of [["e-mail", r.sources?.email], ["téléphone", r.sources?.telephone]] as const) {
+            if (src) coordonneesGardees.push({ nature: natureDe.get(id) ?? "inconnue", sorte, confiance: src.confiance, type: src.type, domaine: src.domaine ?? "?" });
+          }
+        }
         const n = resultats.length;
         const quoi = "erreur" in r ? `échec (${r.erreur}) — ${usd(r.coutUsd)}` : r.skipped ? `pas cherchée : ${r.skipped}` : `${r.resultat} — ${usd(r.coutUsd)}`;
         console.log(`  ${n}. ${quoi}`);
@@ -136,14 +150,13 @@ async function main() {
   // Le registre de cet essai (échecs compris) : jetons, coûts, modèle servi.
   const { data: lignes } = await admin
     .from("architectes_recherches")
-    .select("jetons_entree, cout_usd, modele, etat")
+    .select("jetons_entree, cout_usd, modele, etat, resultat, email_trouve, telephone_trouve, recherches_web")
     .eq("declenchee_par", "essai")
     .gte("cherche_le", debutEssai);
   const registre = lignes ?? [];
   const jetons = registre.map((l) => Number(l.jetons_entree));
 
   const abouties = resultats.filter((r): r is ResultatRecherche => !("erreur" in r) && !r.skipped);
-  const compte = (pred: (r: ResultatRecherche) => boolean) => abouties.filter(pred).length;
   const confiance: Record<string, number> = {};
   const types: Record<string, number> = {};
   for (const r of abouties) {
@@ -155,27 +168,37 @@ async function main() {
     }
   }
   const apres = await lireBudget(admin);
-  console.log("\nBilan de l'essai (aucun nom) :");
+  // Le bilan est CELUI DU REGISTRE (relu ici) : un solde « déjà soldée » (d'office par la base) garde le coût réservé, que
+  // le registre dit et que le résultat de la recherche ne sait pas.
+  const n = registre.length;
+  const coutRegistre = registre.reduce((t, l) => t + Number(l.cout_usd), 0);
+  const avec = (pred: (l: (typeof registre)[number]) => boolean) => registre.filter(pred).length;
+  // Un autre modèle : pas le nom demandé, ni ce nom suivi d'une date (« claude-sonnet-5-5-20261101 » est le même modèle).
+  const autreModele = (m: string | null) => Boolean(m) && m !== MODELE && !m!.startsWith(`${MODELE}-`);
+  console.log("\nBilan de l'essai, lu au registre (aucun nom) :");
   console.table({
-    "fiches cherchées": bilan.searched,
-    "e-mails trouvés": bilan.found,
-    "téléphones trouvés": bilan.foundPhone,
-    "rien trouvé": bilan.nothing,
-    "échecs": bilan.failed,
-    "recherches web": bilan.searches,
-    "coût total": usd(bilan.spentUsd),
-    "coût moyen par fiche": bilan.searched > 0 ? usd(bilan.spentUsd / bilan.searched) : "—",
-    "part avec au moins une coordonnée": pct(compte((r) => r.found || r.foundPhone), bilan.searched),
-    "part avec l'e-mail": pct(bilan.found, bilan.searched),
-    "part avec le téléphone": pct(bilan.foundPhone, bilan.searched),
+    "fiches cherchées": n,
+    "e-mails trouvés": avec((l) => l.email_trouve),
+    "téléphones trouvés": avec((l) => l.telephone_trouve),
+    "rien trouvé": avec((l) => l.resultat === "rien"),
+    "échecs": avec((l) => l.resultat === "echec"),
+    "recherches web": registre.reduce((t, l) => t + Number(l.recherches_web), 0),
+    "coût total": usd(coutRegistre),
+    "coût moyen par fiche": n > 0 ? usd(coutRegistre / n) : "—",
+    "part avec au moins une coordonnée": pct(avec((l) => l.email_trouve || l.telephone_trouve), n),
+    "part avec l'e-mail": pct(avec((l) => l.email_trouve), n),
+    "part avec le téléphone": pct(avec((l) => l.telephone_trouve), n),
     "jetons d'entrée par recherche (maximum)": Math.max(0, ...jetons),
     "jetons d'entrée par recherche (médiane)": mediane(jetons),
     "coût maximal d'une recherche": usd(Math.max(0, ...registre.map((l) => Number(l.cout_usd)))),
     "coût au pire réservé par recherche": usd(pire),
-    "recherches servies par un autre modèle (repli)": registre.filter((l) => l.modele && l.modele !== MODELE).length,
-    "réservations restées en cours": registre.filter((l) => l.etat === "en_cours").length,
+    "recherches servies par un autre modèle (repli)": avec((l) => autreModele(l.modele)),
+    "réservations restées en cours": avec((l) => l.etat === "en_cours"),
     "reste du plafond local": apres ? usd(apres.reste_usd) : "—",
   });
+  if (Math.abs(coutRegistre - bilan.spentUsd) > 1e-6) console.log(`(Le passage avait compté ${usd(bilan.spentUsd)} ; le registre fait foi.)`);
+  console.log("Chaque coordonnée gardée (sans nom : la nature de la fiche, la sorte, la confiance, le domaine de la page source) :");
+  console.table(coordonneesGardees.map((g, i) => ({ "#": i + 1, nature: g.nature, sorte: g.sorte, confiance: g.confiance, page: g.type, domaine: g.domaine })));
   console.log("Coordonnées gardées par niveau de confiance :");
   console.table(confiance);
   console.log("Coordonnées gardées par type de page source :");
