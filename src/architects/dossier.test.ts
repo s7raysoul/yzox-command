@@ -5,7 +5,21 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { fauxClient } from "@/test/faux-client-architectes";
 import { CeQuOnSait } from "@/app/(app)/(plein-ecran)/architectes/[id]/ce-qu-on-sait";
 import { EchecPaye, RechercheEchouee, coutAuPire, type Consommation } from "./coordonnees";
-import { PORTEE_COMPLETE, chercherToutSurLeBureau, coutAuPireComplet, dossierLu, dossierVide, nomSansLieux, validerDossier, type DependancesCompletes, type Dossier } from "./dossier";
+import {
+  CONSIGNE_COMPLETE,
+  EXTRAIT_VAUDOIS_PAS_OUVERT,
+  PORTEE_COMPLETE,
+  chercherToutSurLeBureau,
+  coutAuPireComplet,
+  dossierLu,
+  dossierVide,
+  nomSansLieux,
+  validerDossier,
+  type DependancesCompletes,
+  type Dossier,
+} from "./dossier";
+import { texteFoscSansPrive, type LectureFosc } from "./fosc";
+import { SITES_INTERDITS } from "./sites-interdits";
 import { phraseRechercheUneFiche } from "./phrases";
 
 // La recherche complète d'un bureau (« Tout chercher sur ce bureau », v4.13), sans aucun appel réel : le service, les pages et
@@ -89,13 +103,16 @@ function deps(r: unknown, c = consomme()): DependancesCompletes & { appels: () =
   return d;
 }
 
-test("coût : la recherche complète réserve 1,64 $ au pire, relecture du premier appel comprise ; 3 au pire avec un plafond de 5 $", () => {
-  assert.deepEqual([PORTEE_COMPLETE.tours, PORTEE_COMPLETE.recherches, PORTEE_COMPLETE.pages, PORTEE_COMPLETE.contenuPage, PORTEE_COMPLETE.sortie], [3, 4, 4, 6_000, 8_000]);
-  // Premier appel : 9 étapes, contextes 10k, 20k, 30k, 40k, 50k, 56k, 62k, 68k, 74k (410 000) + la sortie relue (32 000).
-  assert.equal(PORTEE_COMPLETE.entreePremier, 442_000);
-  assert.equal(PORTEE_COMPLETE.entree, 120_000);
-  assert.equal(Math.round(coutAuPireComplet("claude-sonnet-5-5") * 1e6) / 1e6, 1.644);
-  assert.equal(Math.floor(5 / coutAuPireComplet("claude-sonnet-5-5")), 3);
+test("coût : la recherche complète (effort medium) réserve 2,48 $ au pire, relecture du premier appel comprise ; 2 au pire avec un plafond de 5 $", () => {
+  assert.deepEqual([PORTEE_COMPLETE.tours, PORTEE_COMPLETE.recherches, PORTEE_COMPLETE.pages, PORTEE_COMPLETE.contenuPage, PORTEE_COMPLETE.sortie], [3, 4, 4, 6_000, 16_000]);
+  assert.equal(PORTEE_COMPLETE.effort, "medium");
+  // Premier appel : 9 étapes, contextes 16k, 31k, 46k, 61k, 76k, 82k, 88k, 94k, 100k (594 000) + la sortie relue (64 000).
+  assert.equal(PORTEE_COMPLETE.entreePremier, 658_000);
+  assert.equal(PORTEE_COMPLETE.entree, 162_000);
+  assert.equal(Math.round(coutAuPireComplet("claude-sonnet-5-5") * 1e6) / 1e6, 2.484);
+  assert.equal(Math.floor(5 / coutAuPireComplet("claude-sonnet-5-5")), 2);
+  // Le reste de l'essai payant (2,89 $) couvre une recherche complète entière.
+  assert.ok(coutAuPireComplet("claude-sonnet-5-5") <= 2.89);
   assert.ok(coutAuPireComplet() > coutAuPire(), "plus chère que la légère");
 });
 
@@ -176,7 +193,7 @@ test("tout chercher, plafond insuffisant : l'IA ne part pas, l'étape gratuite s
   const r = await chercherToutSurLeBureau(b.client, "a1", d);
   assert.equal(d.appels(), 0);
   assert.equal(r.refus, "plafond_atteint");
-  assert.match(r.iaPasPartie ?? "", /1,64 \$/);
+  assert.match(r.iaPasPartie ?? "", /2,48 \$/);
   // Le dossier gratuit est gardé (registre lu par le code, lecture du site), sans rien de l'IA ; l'essai sans IA est noté.
   const gratuit = dossierLu(b.tables.architectes_dossiers?.[0]?.rapport);
   assert.equal(gratuit?.complet, false);
@@ -371,4 +388,126 @@ test("un texte vide du rapport (parts, signature, taille, lieu, année) vaut « 
   assert.ok(r);
   assert.equal(r?.lieu ?? null, null);
   assert.equal(r?.annee ?? null, null);
+});
+
+// ——— Les étapes obligatoires, la Feuille officielle, Vaud (lot « recherche qui trouve », après l'essai payant) ———
+
+/** Le service remplacé, qui garde la consigne et le système reçus. */
+function depsQuiNote(r: unknown, plus: Partial<DependancesCompletes> = {}) {
+  const recu: { consigne: string; systeme: string }[] = [];
+  const d: DependancesCompletes = {
+    ...deps(r),
+    demanderComplet: async (consigne, systeme) => {
+      recu.push({ consigne, systeme });
+      return { rapport: r, consomme: consomme() };
+    },
+    ...plus,
+  };
+  return { d, recu };
+}
+
+const FOSC_ESSAI: LectureFosc = {
+  capital: "CHF 20 000",
+  dateInscription: "2019-03-05",
+  publications: [
+    { date: "2024-05-02", genre: "modification", texte: "Essai Anne, associée-gérante, avec signature individuelle.", url: "https://amtsblattportal.ch/api/v1/publications/11111111-1111-4111-8111-111111111111/xml" },
+  ],
+};
+
+test("étapes obligatoires : registre et bureau demandés même quand les coordonnées sont déjà connues ; les bornes sont dites", async () => {
+  const b = fauxClient({ architects: [fiche({ email: "info@zorglub-architectes.ch", phone: "026 000 12 34", website: SITE })] }, { budgetUsd: 5 });
+  const { d, recu } = depsQuiNote(rapport());
+  await chercherToutSurLeBureau(b.client, "a1", d);
+  assert.equal(recu.length, 1);
+  const { consigne, systeme } = recu[0];
+  assert.equal(systeme, CONSIGNE_COMPLETE);
+  assert.match(systeme, /Étapes OBLIGATOIRES/);
+  assert.match(systeme, /2\. Registre du commerce, TOUJOURS/);
+  assert.match(systeme, /3\. Le bureau, TOUJOURS/);
+  assert.match(systeme, /4 recherches web \(web_search\) et 4 pages ouvertes \(web_fetch\) au plus\. Utilise-les/);
+  assert.match(systeme, /Ne rends jamais le rapport sans avoir fait les étapes 2 et 3/);
+  assert.match(consigne, /Les coordonnées sont déjà connues : saute l'étape 1/);
+  assert.match(consigne, /Les étapes 2 \(registre\) et 3 \(le bureau\) restent obligatoires/);
+  assert.match(consigne, /fais les étapes 1 à 4/);
+  // Les annuaires dont les conditions l'interdisent ne sont pas proposés comme source.
+  assert.doesNotMatch(systeme, /Lis-le sur une page publique \(Zefix, Feuille officielle suisse du commerce, moneyhouse/);
+  for (const s of ["moneyhouse.ch", "help.ch", "northdata.com", "easymonitoring.ch", "business-monitor.ch", "prestations.vd.ch"]) assert.ok((SITES_INTERDITS as readonly string[]).includes(s), s);
+});
+
+test("Feuille officielle : lue par le code par le n° IDE, transmise à l'IA ; capital et inscription gardés avec la publication", async () => {
+  const b = fauxClient({ architects: [fiche()] }, { budgetUsd: 5 });
+  const lues: string[] = [];
+  const { d, recu } = depsQuiNote(rapport({ registre: { ...rapport().registre, capital: null, date_inscription: null } }), {
+    feuilleOfficielle: async (ide) => {
+      lues.push(ide);
+      return FOSC_ESSAI;
+    },
+  });
+  await chercherToutSurLeBureau(b.client, "a1", d);
+  assert.deepEqual(lues, ["CHE-123.456.789"]);
+  const { consigne } = recu[0];
+  assert.match(consigne, /Feuille officielle suisse du commerce \(lue par l'application ; origine, domicile et adresses retirés\)/);
+  assert.match(consigne, /Capital : CHF 20 000/);
+  assert.match(consigne, /Inscription au registre : 2019-03-05/);
+  assert.match(consigne, /source https:\/\/amtsblattportal\.ch\/api\/v1\/publications\/1111.*Essai Anne, associée-gérante, avec signature individuelle/);
+  const lu = dossierLu(b.tables.architectes_dossiers?.[0]?.rapport);
+  assert.equal(lu?.registre.officiel?.capital, "CHF 20 000");
+  assert.equal(lu?.registre.officiel?.dateInscription, "2019-03-05");
+  assert.equal(lu?.registre.officiel?.feuilleOfficielle, FOSC_ESSAI.publications[0].url);
+  assert.ok((b.tables.architectes_dossiers?.[0]?.sources as string[]).includes(FOSC_ESSAI.publications[0].url));
+  // La carte le montre, avec la source.
+  const html = renderToStaticMarkup(createElement(CeQuOnSait, { complet: { dossier: lu!, le: "2026-12-04T10:00:00Z", coutUsd: 0.4 }, gratuit: null }));
+  assert.match(html, /Capital : <\/dt><dd class="inline">CHF 20 000/);
+  assert.match(html, /vu dans la Feuille officielle suisse du commerce/);
+});
+
+test("Feuille officielle : rien de publié depuis 2018 : la consigne le dit, l'étape 2 reste à faire par l'IA", async () => {
+  const b = fauxClient({ architects: [fiche()] }, { budgetUsd: 5 });
+  const { d, recu } = depsQuiNote(rapport(), { feuilleOfficielle: async () => null });
+  await chercherToutSurLeBureau(b.client, "a1", d);
+  assert.match(recu[0].consigne, /aucune publication pour l'IDE CHE-123\.456\.789 depuis septembre 2018/);
+  assert.match(recu[0].systeme, /Sinon, cherche la publication sur la Feuille officielle suisse du commerce/);
+});
+
+test("un bureau vaudois : l'extrait cantonal n'est jamais ouvert ; « Pas trouvé » le dit ; prestations.vd.ch bloqué pour l'IA", async () => {
+  const b = fauxClient({ architects: [fiche({ canton: "VD", address: "Chemin de l'Essai 2, 1000 Lausanne" })] }, { budgetUsd: 5 });
+  const { d, recu } = depsQuiNote(rapport(), { localites: new Set(["lausanne"]), feuilleOfficielle: async () => FOSC_ESSAI });
+  await chercherToutSurLeBureau(b.client, "a1", d);
+  assert.match(recu[0].consigne, /Bureau vaudois : l'extrait cantonal du registre \(prestations\.vd\.ch\) n'est jamais ouvert/);
+  assert.ok(!/prestations\.vd\.ch\/pub/.test(recu[0].consigne), "aucune adresse d'extrait vaudois");
+  const lu = dossierLu(b.tables.architectes_dossiers?.[0]?.rapport);
+  assert.equal(lu?.nonTrouve[0], EXTRAIT_VAUDOIS_PAS_OUVERT);
+  // Un bureau fribourgeois n'a pas cette ligne.
+  const b2 = fauxClient({ architects: [fiche()] }, { budgetUsd: 5 });
+  await chercherToutSurLeBureau(b2.client, "a1", depsQuiNote(rapport()).d);
+  assert.ok(!dossierLu(b2.tables.architectes_dossiers?.[0]?.rapport)?.nonTrouve.includes(EXTRAIT_VAUDOIS_PAS_OUVERT));
+});
+
+test("Feuille officielle : les données privées d'une publication ne vont ni à l'IA ni dans la base", async () => {
+  const b = fauxClient({ architects: [fiche()] }, { budgetUsd: 5 });
+  const brut = "Associés-gérants: Zorglub Pierre, de Bulle, à Marly, né le 01.02.1980, pour 100 parts de CHF 100, avec signature individuelle.";
+  const { d, recu } = depsQuiNote(rapport(), {
+    feuilleOfficielle: async () => ({ ...FOSC_ESSAI, publications: [{ ...FOSC_ESSAI.publications[0], texte: texteFoscSansPrive(brut) }] }),
+  });
+  await chercherToutSurLeBureau(b.client, "a1", d);
+  for (const prive of ["Bulle", "Marly", "1980", "né le"]) assert.ok(!recu[0].consigne.includes(prive), prive);
+  assert.match(recu[0].consigne, /Zorglub Pierre, pour 100 parts de CHF 100, avec signature individuelle/);
+  const json = JSON.stringify(b.tables.architectes_dossiers?.[0]?.rapport);
+  for (const prive of ["Bulle", "Marly", "1980"]) assert.ok(!json.includes(prive), prive);
+});
+
+test("Feuille officielle : un essai (registre remplacé) ne la lit jamais pour de vrai", async () => {
+  const b = fauxClient({ architects: [fiche()] }, { budgetUsd: 5 });
+  const vraiFetch = globalThis.fetch;
+  let appels = 0;
+  globalThis.fetch = (async () => {
+    appels++;
+    return new Response("", { status: 500 });
+  }) as typeof fetch;
+  try {
+    await chercherToutSurLeBureau(b.client, "a1", deps(rapport()));
+  } finally {
+    globalThis.fetch = vraiFetch;
+  }
+  assert.equal(appels, 0);
 });

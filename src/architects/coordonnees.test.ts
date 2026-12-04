@@ -21,6 +21,7 @@ import {
   coutDe,
   coutTourAuPire,
   demanderAuService,
+  demanderAvecPortee,
   nomDeCollectivite,
   sourceInterdite,
   type Appeler,
@@ -30,6 +31,8 @@ import {
 } from "./coordonnees";
 import { confianceSurLaPage, coordonneeVerifiee, estLeSiteDuBureau, motsSignificatifs, positionsDeLEmail, positionsDuTelephone, texteDeLaPage } from "./page";
 import { estUnMobile, telephoneEnregistre, telephoneSuisse } from "./telephone";
+import { SITES_INTERDITS } from "./sites-interdits";
+import { PORTEE_COMPLETE } from "./dossier";
 
 // La recherche des coordonnées, sans aucun appel réel : le service d'IA (demander, ou l'appel au service) et les pages
 // (lirePage) sont remplacés ; la base est en mémoire, avec les règles de coordonnees_reserver et coordonnees_solder.
@@ -638,9 +641,20 @@ test("boucle : le coût est lu dans chaque réponse ; max_uses = ce qui reste ; 
   const outils = (p: Anthropic.MessageCreateParamsNonStreaming) => p.tools as unknown as { name: string; max_uses?: number; blocked_domains?: string[] }[];
   assert.equal(outils(vus[0])[0].max_uses, 3);
   assert.equal(outils(vus[1])[0].max_uses, 1);
-  assert.deepEqual(outils(vus[0])[0].blocked_domains, ["local.ch", "search.ch", "architectes.ch", "prestations.vd.ch"]);
+  assert.deepEqual(outils(vus[0])[0].blocked_domains, [...SITES_INTERDITS]);
   assert.equal(vus[0].max_tokens, SORTIE_MAX_PAR_TOUR);
   assert.ok(!("fallbacks" in vus[0]) && !("betas" in vus[0]), "aucun repli demandé");
+});
+
+test("effort : la recherche légère reste à « low » ; la recherche complète demande « medium » avec une sortie de 16 000 jetons", async () => {
+  const legere = appelsSuccessifs([message([rapportBloc])]);
+  await demanderAuService("consigne", "système", undefined, legere.appeler);
+  assert.deepEqual(legere.vus[0].output_config, { effort: "low" });
+  const complete = appelsSuccessifs([message([{ type: "tool_use", id: "t", name: "report_bureau", input: {} } as unknown as Bloc])]);
+  await demanderAvecPortee("consigne", "système", PORTEE_COMPLETE, undefined, complete.appeler);
+  assert.deepEqual(complete.vus[0].output_config, { effort: "medium" });
+  assert.equal(complete.vus[0].max_tokens, 16_000);
+  assert.ok(!("thinking" in complete.vus[0]), "la réflexion reste celle du modèle (adaptative par défaut)");
 });
 
 test("boucle : trois recherches faites sans résultat, pas d'appel de plus ; coût trop proche du pire, arrêt entre deux appels", async () => {
@@ -908,7 +922,7 @@ test("l'outil de lecture de page : web_fetch_20260318, appels directs, sites int
   assert.equal(lecture.max_uses, PAGES_LUES_MAX);
   assert.equal(lecture.max_content_tokens, CONTENU_PAGE_MAX);
   assert.deepEqual(lecture.allowed_callers, ["direct"]);
-  assert.deepEqual(lecture.blocked_domains, ["local.ch", "search.ch", "architectes.ch", "prestations.vd.ch"]);
+  assert.deepEqual(lecture.blocked_domains, [...SITES_INTERDITS]);
   assert.match(CONSIGNE_SYSTEME, /ouvre au plus quatre pages/);
   assert.match(CONSIGNE_SYSTEME, /N'ouvre jamais une page de résultats d'un moteur de recherche/);
 });

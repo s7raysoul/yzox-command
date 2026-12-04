@@ -215,6 +215,12 @@ export type Portee = {
   /** La marge d'entrée du PREMIER appel, quand elle est calculée (relecture comprise : voir dossier.ts). */
   entreePremier?: number;
   outil: Anthropic.Tool;
+  /**
+   * L'effort demandé au modèle (output_config.effort ; Sonnet 5.5 : low, medium, high, xhigh, max ; high par défaut). La
+   * recherche légère reste à « low » ; la recherche complète passe à « medium » (le conseil de la documentation pour un travail
+   * en plusieurs étapes avec des outils). La réflexion compte dans la sortie : la borne « sortie » la couvre.
+   */
+  effort?: "low" | "medium";
 };
 
 /** Le coût au pire d'une recherche de cette portée : tous ses appels pleins et toutes ses recherches web. */
@@ -426,7 +432,7 @@ export async function demanderAvecPortee(consigne: string, systeme: string, port
             },
             portee.outil,
           ],
-          output_config: { effort: "low" },
+          output_config: { effort: portee.effort ?? "low" },
         },
         { signal },
       );

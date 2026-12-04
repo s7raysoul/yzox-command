@@ -53,7 +53,8 @@ export type DossierAffiche = { dossier: Dossier; le: string; coutUsd: number | n
 
 /**
  * Ce que l'application sait de ce bureau, sous les coordonnées de la carte « Ce qu'on sait de ce bureau » (v4.13) :
- *   - « Registre du commerce » : ce que l'application a lu elle-même au registre ouvert (raison, IDE, forme, adresse, but),
+ *   - « Registre du commerce » : ce que l'application a lu elle-même au registre ouvert (raison, IDE, forme, adresse, but) et
+ *     dans la Feuille officielle suisse du commerce (capital, inscription),
  *     puis ce que la recherche complète a trouvé (capital, inscription, siège, associés et gérants avec leurs parts, un par
  *     ligne ; jamais pour une fiche « ne plus contacter ») ;
  *   - « Le bureau » : spécialités, réalisations ;
@@ -86,8 +87,9 @@ export function CeQuOnSait({
   const champsIA: [string, string | null | undefined][] = r
     ? [
         ["Forme", r.forme],
-        ["Capital", r.capital],
-        ["Inscription", r.dateInscription],
+        // Le capital et l'inscription lus par le code dans la Feuille officielle passent avant ceux de l'IA.
+        ["Capital", o?.capital ? null : r.capital],
+        ["Inscription", o?.dateInscription ? null : r.dateInscription],
         ["Siège", r.siege],
       ]
     : [];
@@ -107,6 +109,17 @@ export function CeQuOnSait({
                 ]}
               />
               <VuSur url={o.source} libelle="vu au registre du commerce ouvert :" />
+              {(o.capital || o.dateInscription) && (
+                <>
+                  <Lignes
+                    lignes={[
+                      ["Capital", o.capital],
+                      ["Inscription", o.dateInscription ? longDate(o.dateInscription) : null],
+                    ]}
+                  />
+                  <VuSur url={o.feuilleOfficielle ?? null} libelle="vu dans la Feuille officielle suisse du commerce :" />
+                </>
+              )}
             </>
           )}
           {champsIA.some((c) => c[1]) && (

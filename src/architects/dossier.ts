@@ -67,22 +67,28 @@ import { localityOf, searchKey } from "./normalize";
 import { FORME_INDIVIDUELLE, adresseDeLEntreprise, butParUid, chercherAuRegistre, entrepriseParUid, nomSansMention, uidLisible, type Dependances as DependancesRegistre } from "./registre";
 import { isSafePublicUrl } from "./safe-url";
 import { sourceInterdite } from "./sites-interdits";
+import { lireLaFosc, type LectureFosc } from "./fosc";
+import { textePrive } from "./texte-prive";
+
+export { textePrive };
 
 // ——— Les bornes de la recherche complète et son coût au pire ———
 // Les mêmes règles que la recherche légère (coordonnees.ts : le contrôle entre deux appels, aucune réponse de repli, la
 // lecture de page sans coût en plus des jetons). Bornes (relecture du 4.12.2026) : 4 recherches web, 4 pages de 6 000 jetons
-// au plus, une sortie de 8 000 jetons, 3 appels au plus.
+// au plus, une sortie de 16 000 jetons (effort « medium » : la réflexion compte dans la sortie), 3 appels au plus.
 // La réserve compte la RELECTURE : dans un même appel, le modèle relit tout ce qui précède à chaque étape (une étape par
 // recherche ou page, plus la dernière). Au pire, le premier appel fait ses 8 outils dans l'ordre le plus cher (les
-// recherches d'abord), avec une consigne de 10 000 jetons et des résultats de recherche de 10 000 jetons chacun (filtrés par le
-// service : une hypothèse, pas une borne publiée) : entreeAuPirePremierAppel. Les appels suivants (reprise, relance) relisent
+// recherches d'abord), avec une consigne de 16 000 jetons et des résultats de recherche de 15 000 jetons chacun :
+// entreeAuPirePremierAppel. Mesuré à l'essai payant du 4.12.2026 : un appel sans outil a lu 10 670 jetons (consigne, fiche et
+// définitions des outils), un appel avec une recherche 34 321 (soit un résultat d'environ 13 000 jetons) ; la consigne a
+// grandi depuis (étapes obligatoires, publications de la Feuille officielle). Ce sont des mesures, pas des bornes publiées. Les appels suivants (reprise, relance) relisent
 // toute la conversation une fois de plus : la marge « entree ».
-// Coût au pire (Sonnet 5.5), voir coutAuPireComplet : 1,64 $ : (442 000 × 2 $ + 8 000 × 10 $) + 2 × (120 000 × 2 $ + 8 000 × 10 $),
-// divisé par 1 000 000, + 4 × 0,01 $ (dossier.test.ts).
+// Coût au pire (Sonnet 5.5), voir coutAuPireComplet : 2,48 $ : (658 000 × 2 $ + 16 000 × 10 $) + 2 × (162 000 × 2 $ + 16 000 × 10 $),
+// divisé par 1 000 000, + 4 × 0,01 $ (dossier.test.ts). 1,64 $ avant (effort « low », consigne et résultats estimés à 10 000).
 
 /** La consigne (système et fiche), et un résultat de recherche web au plus (hypothèse : filtré par le service). */
-export const CONSIGNE_AU_PIRE = 10_000;
-export const RECHERCHE_AU_PIRE = 10_000;
+export const CONSIGNE_AU_PIRE = 16_000;
+export const RECHERCHE_AU_PIRE = 15_000;
 
 /**
  * L'entrée au pire du premier appel, relecture comprise : la somme des contextes relus à chaque étape, les recherches d'abord
@@ -193,7 +199,9 @@ export const OUTIL_DOSSIER = {
 const RECHERCHES_COMPLETE = 4;
 const PAGES_COMPLETE = 4;
 const CONTENU_PAGE_COMPLETE = 6_000;
-const SORTIE_COMPLETE = 8_000;
+// Effort « medium » (v4.13, après l'essai payant) : la réflexion compte dans la sortie ; 16 000 jetons par appel au plus (8 000
+// à l'effort « low »), pour que le rapport ne soit pas coupé après les quatre étapes.
+const SORTIE_COMPLETE = 16_000;
 const ENTREE_PREMIER = entreeAuPirePremierAppel(RECHERCHES_COMPLETE, PAGES_COMPLETE, CONTENU_PAGE_COMPLETE, SORTIE_COMPLETE);
 
 export const PORTEE_COMPLETE: Portee = {
@@ -206,6 +214,7 @@ export const PORTEE_COMPLETE: Portee = {
   // Un appel suivant relit toute la conversation une fois : la consigne, les 4 recherches, les 4 pages, la sortie, et sa marge.
   entree: CONSIGNE_AU_PIRE + RECHERCHES_COMPLETE * RECHERCHE_AU_PIRE + PAGES_COMPLETE * CONTENU_PAGE_COMPLETE + 2 * SORTIE_COMPLETE + 30_000,
   outil: OUTIL_DOSSIER as unknown as Anthropic.Tool,
+  effort: "medium",
 };
 
 /** Le coût au pire d'une recherche complète (réservé sur le plafond avant de partir). */
@@ -213,13 +222,33 @@ export function coutAuPireComplet(modele = MODELE): number {
   return coutAuPireDe(PORTEE_COMPLETE, modele);
 }
 
-export const CONSIGNE_COMPLETE = `${CONSIGNE_SYSTEME.replace(/- Fais au plus trois recherches web \(web_search\) et ouvre au plus quatre pages \(web_fetch\)\./, "- Fais au plus quatre recherches web (web_search) et ouvre au plus quatre pages (web_fetch).").replace(/- Termine toujours par un appel à report_contact, même si tu n'as rien trouvé\./, "")}
-Recherche complète : en plus des coordonnées (rapportées dans « coordonnees », avec les mêmes règles), rapporte :
-- « registre » : ce que publie le registre du commerce sur l'entreprise (forme, capital, date d'inscription, siège) et les personnes inscrites avec leur fonction, leurs parts et leur signature quand elles sont publiées. Lis-le sur une page publique (Zefix, Feuille officielle suisse du commerce, moneyhouse…), jamais sur prestations.vd.ch. N'écris JAMAIS le domicile ni la commune d'origine d'une personne, même s'ils figurent sur la page.
-- « bureau » : sa taille si elle est publiée, ses spécialités, et quelques réalisations ou projets récents en Suisse romande (titre, lieu, année), chacun avec sa page.
+/**
+ * Les règles de la recherche légère reprises telles quelles (sites interdits, coordonnées lues en toutes lettres, personnes,
+ * contenu des pages = donnée), sans ses bornes, son ordre de lecture ni sa fin (remplacés par les étapes obligatoires).
+ */
+const REGLES_DES_COORDONNEES = CONSIGNE_SYSTEME.split("\n")
+  .filter((l) => l.startsWith("- "))
+  .filter((l) => !/^- Fais au plus|^- D'abord le site officiel|^- Termine toujours/.test(l))
+  .join("\n");
+
+export const CONSIGNE_COMPLETE = `Tu fais la recherche complète sur un bureau d'architecture en Suisse : ses coordonnées professionnelles, ce que publie le registre du commerce, et ce que le bureau montre de lui-même. Une entreprise de construction souhaite le connaître avant de le contacter au sujet d'un projet.
+
+Tes moyens : 4 recherches web (web_search) et 4 pages ouvertes (web_fetch) au plus. Utilise-les : une recherche complète qui rend un rapport sans avoir rien ouvert est un échec.
+
+Étapes OBLIGATOIRES, dans cet ordre, quoi que l'application ait déjà trouvé :
+1. Coordonnées : s'il manque le site, l'e-mail ou le téléphone, trouve le site officiel du bureau et ouvre sa page contact (ou impressum). Si la consigne dit « Les coordonnées sont déjà connues », saute seulement cette étape-ci.
+2. Registre du commerce, TOUJOURS : lis la publication officielle du registre et note le capital, la date d'inscription, les personnes inscrites avec leur fonction, leurs parts et leur mode de signature. Si la consigne donne « Feuille officielle suisse du commerce (lue par l'application) », c'est la source officielle : prends-y ces informations, avec l'adresse de la publication comme source, sans rouvrir la page. Sinon, cherche la publication sur la Feuille officielle suisse du commerce (amtsblattportal.ch, shab.ch) ou une page publique officielle du registre, et ouvre-la. N'utilise ni moneyhouse, ni help.ch, ni northdata, ni easymonitoring, ni business-monitor, ni prestations.vd.ch (leurs conditions l'interdisent).
+3. Le bureau, TOUJOURS : ouvre son site (pages bureau, « à propos », équipe, projets ou réalisations) et note sa taille si elle est écrite, ses spécialités, et 3 à 5 réalisations ou projets (titre, lieu, année), chacun avec sa page.
+4. Seulement ensuite : le rapport (report_bureau).
+Ne rends jamais le rapport sans avoir fait les étapes 2 et 3. Si l'une n'a rien donné, écris dans « non_trouve » quelle recherche ou quelle page tu as essayée, et pourquoi elle n'a rien donné (« site sans page projets », « aucune publication trouvée sur la Feuille officielle »).
+
+Règles :
+${REGLES_DES_COORDONNEES}
+- Les coordonnées vont dans « coordonnees », avec ces règles ; une coordonnée déjà connue est rapportée à null.
+- Registre : n'écris JAMAIS le domicile, la commune d'origine, la nationalité ni la date de naissance d'une personne, même s'ils figurent sur la page (« Dupont Jean, de Bulle, à Pully » s'écrit « Dupont Jean »). Seulement les personnes encore inscrites (pas celles dont la signature est radiée).
 - Pour une personne (pas un bureau) : seulement son activité professionnelle (son bureau, ses coordonnées professionnelles) ; « registre.personnes » reste vide ; rien sur sa vie privée.
 - Chaque information a l'adresse de la page où tu l'as lue ; « non_trouve » dit nettement ce que tu n'as pas trouvé : ne devine jamais.
-- Termine toujours par un appel à report_bureau, même si presque rien n'a été trouvé.`;
+- Termine toujours par un appel à report_bureau.`;
 
 // ——— Le dossier validé ———
 
@@ -230,8 +259,21 @@ export type Realisation = { titre: string; lieu: string | null; annee: string | 
 export type Dossier = {
   version: 1;
   registre: {
-    /** Lu par le code dans le registre ouvert (LINDAS), gratuitement. */
-    officiel: { ide: string | null; raison: string | null; forme: string | null; adresse: string | null; but: string | null; source: string | null } | null;
+    /**
+     * Lu par le code dans le registre ouvert (LINDAS), gratuitement ; capital et inscription lus par le code dans la Feuille
+     * officielle suisse du commerce (fosc.ts), avec l'adresse de la dernière publication.
+     */
+    officiel: {
+      ide: string | null;
+      raison: string | null;
+      forme: string | null;
+      adresse: string | null;
+      but: string | null;
+      source: string | null;
+      capital?: string | null;
+      dateInscription?: string | null;
+      feuilleOfficielle?: string | null;
+    } | null;
     /** Rendu par l'IA, avec sa page. */
     forme: string | null;
     capital: string | null;
@@ -262,27 +304,6 @@ function court(v: unknown, max: number): string | null {
 export function sourceSure(v: unknown): string | null {
   const u = court(v, 500);
   return u && /^https?:\/\//i.test(u) && isSafePublicUrl(u) && !sourceInterdite(u) ? u : null;
-}
-
-/**
- * Un texte PRIVÉ (relecture du 4.12.2026) : une date de naissance (« né le », « née en », une date complète), un numéro postal
- * suivi d'une localité, un numéro de téléphone, un e-mail, « domicil… », « originaire », « ressortissant » (et leurs équivalents
- * allemands), une adresse de rue. Un tel texte n'est jamais gardé dans le dossier : il est coupé à la forme du registre
- * (« , de X, à Y »), sinon écarté.
- */
-const PRIVE: RegExp[] = [
-  /\bn[ée]e?\s+(?:le|en)\b/i,
-  /\bgeboren\b/i,
-  /(?<!\d)\d{1,2}\s*[./]\s*\d{1,2}\s*[./]\s*(?:19|20)\d{2}(?!\d)/,
-  /(?<![\d'’]|CHF\s?|Fr\.\s?)[1-9]\d{3}\s+[A-ZÀ-Ü][a-zà-ü][A-Za-zÀ-ü-]+/,
-  /(?:\+|00)\s*41[\s\d.()-]{8,}|(?<!\d)0\d{2}[\s./-]?\d{3}[\s./-]?\d{2}[\s./-]?\d{2}(?!\d)/,
-  /@/,
-  /domicil|originaire|ressortissant|heimat|wohnhaft|wohnort|b[uü]rgerort|staatsangeh/i,
-  /\b(?:rue|route|rte|chemin|ch\.|avenue|av\.|place|impasse|quai|boulevard|bd|all[ée]e|sentier)\b[^,;]{1,40}\d/i,
-  /\b[a-zäöü]+(?:strasse|str\.|weg|gasse|platz)\s*\d/i,
-];
-export function textePrive(t: string | null | undefined): boolean {
-  return Boolean(t) && PRIVE.some((re) => re.test(t!));
 }
 
 /**
@@ -404,6 +425,7 @@ export function validerDossier(x: unknown, { bureau }: { bureau: boolean }): { c
 export function sourcesDuDossier(d: Dossier, coordonnees?: Rapport): string[] {
   const s = [
     d.registre.officiel?.source,
+    d.registre.officiel?.feuilleOfficielle,
     d.registre.source,
     ...d.registre.personnes.map((p) => p.source),
     d.bureau.source,
@@ -483,19 +505,46 @@ export type ResultatComplet = ResultatRecherche & { complete: true; dossierGarde
 export type DependancesCompletes = Dependances & {
   demanderComplet?: (consigne: string, systeme: string, signal?: AbortSignal) => Promise<{ rapport: unknown; consomme: Consommation }>;
   registre?: (f: { name: string; canton: string | null; address?: string | null; source_nom?: string | null; source_id?: string | null }) => Promise<Dossier["registre"]["officiel"]>;
+  /** La Feuille officielle suisse du commerce par n° IDE (fosc.ts). Dans un essai (registre ou service remplacés) : rien. */
+  feuilleOfficielle?: (ide: string) => Promise<LectureFosc | null>;
 };
 
+/** Pour un bureau vaudois : l'extrait cantonal n'est pas ouvert (prestations.vd.ch : on n'y touche jamais). */
+export const EXTRAIT_VAUDOIS_PAS_OUVERT = "Extrait cantonal vaudois du registre : pas ouvert (prestations.vd.ch n'est jamais lu).";
+
+/** Ce que la Feuille officielle a donné, pour la consigne (textes déjà sans origine ni domicile). */
+function lignesDeLaFosc(fosc: LectureFosc | null, ide: string | null | undefined): string[] {
+  if (!fosc) return ide ? [`Feuille officielle suisse du commerce : l'application n'y a trouvé aucune publication pour l'IDE ${ide} depuis septembre 2018.`] : [];
+  return [
+    "Feuille officielle suisse du commerce (lue par l'application ; origine, domicile et adresses retirés) :",
+    fosc.capital ? `- Capital : ${fosc.capital}` : "",
+    fosc.dateInscription ? `- Inscription au registre : ${fosc.dateInscription}` : "",
+    ...fosc.publications.map((x) => `- Publication du ${x.date} (${x.genre}), source ${x.url} : ${x.texte || "(texte retiré : données privées)"}`),
+  ].filter(Boolean);
+}
+
 /** La consigne de la recherche complète : la fiche, ce qui est déjà connu (registre lu par le code, étape sans IA). */
-export function consigneComplete(p: FichePrete, restant: ("email" | "telephone")[], officiel: Dossier["registre"]["officiel"], sansIA: ResultatSansIA | null): string {
+export function consigneComplete(
+  p: FichePrete,
+  restant: ("email" | "telephone")[],
+  officiel: Dossier["registre"]["officiel"],
+  sansIA: ResultatSansIA | null,
+  fosc: LectureFosc | null = null,
+): string {
   // Ce que l'étape gratuite a déjà trouvé n'est pas redemandé (relecture) : la consigne ne demande que ce qui manque encore.
   const base = consignePour(p.f, restant.length ? restant : ["email", "telephone"], { ...(p.extras ?? {}), ...(sansIA ? { sansIA } : {}) });
-  const dejaTrouve = restant.length === 0 ? "Les coordonnées sont déjà connues : ne les cherche pas ; rapporte-les à null dans « coordonnees »." : "";
+  const dejaTrouve =
+    restant.length === 0
+      ? "Les coordonnées sont déjà connues : saute l'étape 1 et rapporte-les à null dans « coordonnees ». Les étapes 2 (registre) et 3 (le bureau) restent obligatoires."
+      : "";
   const connu = [
     p.f.email ? `E-mail déjà connu : ${p.f.email}` : "",
     p.f.phone ? `Téléphone déjà connu : ${p.f.phone}` : "",
     officiel ? `Registre du commerce (déjà lu) : ${[officiel.raison, officiel.forme, officiel.ide ? `IDE ${officiel.ide}` : "", officiel.adresse].filter(Boolean).join(", ")}` : "",
+    ...lignesDeLaFosc(fosc, officiel?.ide),
+    p.f.canton === "VD" ? "Bureau vaudois : l'extrait cantonal du registre (prestations.vd.ch) n'est jamais ouvert ; n'y va pas." : "",
   ].filter(Boolean);
-  return [base, dejaTrouve, ...connu, "Recherche complète demandée : coordonnées, registre du commerce (capital, inscription, personnes et parts), bureau (taille, spécialités, réalisations récentes en Suisse romande)."].filter(Boolean).join("\n");
+  return [base, dejaTrouve, ...connu, "Recherche complète demandée : fais les étapes 1 à 4 de tes règles, dans l'ordre (étape 1 seulement s'il manque une coordonnée ; étapes 2 et 3 toujours)."].filter(Boolean).join("\n");
 }
 
 /**
@@ -527,7 +576,14 @@ export async function chercherToutSurLeBureau(admin: Admin, architectId: string,
 
   // 2. Le registre ouvert, lu par le code (gratuit).
   const { data: source } = await admin.from("architects").select("source_nom, source_id").eq("id", architectId).maybeSingle();
-  const officiel = await (deps.registre ?? registreParLeCode)({ name: p.f.name, canton: p.f.canton, address: p.f.address, source_nom: source?.source_nom ?? null, source_id: source?.source_id ?? null }).catch(() => null);
+  const lu = await (deps.registre ?? registreParLeCode)({ name: p.f.name, canton: p.f.canton, address: p.f.address, source_nom: source?.source_nom ?? null, source_id: source?.source_id ?? null }).catch(() => null);
+  // La Feuille officielle suisse du commerce, par le n° IDE (gratuite) : capital, inscription, et les publications nettoyées
+  // pour la consigne. Dans un essai (registre ou service remplacés), seulement si elle est remplacée aussi : aucune lecture réelle.
+  const lireFosc = deps.feuilleOfficielle ?? (deps.registre || deps.demanderComplet ? async () => null : (ide: string) => lireLaFosc(ide));
+  const fosc = lu?.ide ? await lireFosc(lu.ide).catch(() => null) : null;
+  const officiel: Dossier["registre"]["officiel"] = lu
+    ? { ...lu, capital: fosc?.capital ?? null, dateInscription: fosc?.dateInscription ?? null, feuilleOfficielle: fosc?.publications[0]?.url ?? null }
+    : null;
 
   const essais: Essais = {
     sitesEssayes: sansIA?.essayes ?? [],
@@ -583,7 +639,7 @@ export async function chercherToutSurLeBureau(admin: Admin, architectId: string,
   let echec: unknown = null;
   try {
     const signal = AbortSignal.timeout(DELAI_SERVICE_MS);
-    const reponse = await (deps.demanderComplet ?? ((c, s, sig) => demanderAvecPortee(c, s, PORTEE_COMPLETE, sig)))(consigneComplete(p, restant, officiel, sansIA), CONSIGNE_COMPLETE, signal);
+    const reponse = await (deps.demanderComplet ?? ((c, s, sig) => demanderAvecPortee(c, s, PORTEE_COMPLETE, sig)))(consigneComplete(p, restant, officiel, sansIA, fosc), CONSIGNE_COMPLETE, signal);
     consomme = reponse.consomme;
     const valide = validerDossier(reponse.rapport, { bureau });
     if ("erreur" in valide) throw new RechercheEchouee(`Rapport refusé : ${valide.erreur}.`, consomme);
@@ -594,7 +650,8 @@ export async function chercherToutSurLeBureau(admin: Admin, architectId: string,
     await ecrireSurLaFiche(admin, architectId, v, ecrit, { marquerCherchee: true });
     const propositions = await enregistrerPropositions(admin, architectId, rechercheId, v.refusees);
     // 6. Le dossier.
-    const dossier: Dossier = { ...valide.dossier, registre: { ...valide.dossier.registre, officiel }, complet: true, lectureGratuite };
+    const nonTrouve = p.f.canton === "VD" ? [EXTRAIT_VAUDOIS_PAS_OUVERT, ...valide.dossier.nonTrouve].slice(0, LIMITES.nonTrouve) : valide.dossier.nonTrouve;
+    const dossier: Dossier = { ...valide.dossier, nonTrouve, registre: { ...valide.dossier.registre, officiel }, complet: true, lectureGratuite };
     const cout = coutDe(consomme);
     const garde = await garderDossier(admin, architectId, rechercheId, cout, dossier, valide.coordonnees);
     const e = garde ? null : { code: "ecriture" };
@@ -656,7 +713,17 @@ export function dossierLu(json: unknown): Dossier | null {
     version: 1,
     registre: {
       officiel: off
-        ? { ide: court(off.ide, 20), raison: court(off.raison, 200), forme: court(off.forme, 80), adresse: court(off.adresse, 300), but: court(off.but, 1500), source: sourceSure(off.source) }
+        ? {
+            ide: court(off.ide, 20),
+            raison: court(off.raison, 200),
+            forme: court(off.forme, 80),
+            adresse: court(off.adresse, 300),
+            but: court(off.but, 1500),
+            source: sourceSure(off.source),
+            capital: libre(off.capital, 80),
+            dateInscription: typeof off.dateInscription === "string" && /^\d{4}-\d{2}-\d{2}$/.test(off.dateInscription) ? off.dateInscription : null,
+            feuilleOfficielle: sourceSure(off.feuilleOfficielle),
+          }
         : null,
       forme: court(reg.forme, 80),
       capital: court(reg.capital, 80),

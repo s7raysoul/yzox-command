@@ -2,8 +2,28 @@
 // conditions interdisent les robots (docs/sources.md). Partagé par la recherche payante (src/architects/coordonnees.ts) et
 // l'étape sans IA (src/architects/adresse-evidente.ts).
 
-/** Sites dont les conditions interdisent les robots (docs/sources.md), et le guichet de l'État de Vaud (prestations.vd.ch : on n'y touche jamais) : jamais cherchés, jamais lus, jamais acceptés comme source. */
-export const SITES_INTERDITS = ["local.ch", "search.ch", "architectes.ch", "prestations.vd.ch"] as const;
+/**
+ * Sites dont les conditions interdisent les robots (docs/sources.md), et le guichet de l'État de Vaud (prestations.vd.ch : on n'y
+ * touche jamais) : jamais cherchés, jamais lus, jamais acceptés comme source.
+ * Annuaires d'entreprises (conditions lues le 4.12.2026, lot « recherche qui trouve ») : moneyhouse.ch (« utilisation
+ * personnelle et non commerciale », extension à d'autres systèmes sur accord exprès), help.ch (robots et moissonnage
+ * interdits), northdata (lecture par scripts interdite) ; easymonitoring.ch et business-monitor.ch (conditions illisibles :
+ * refus du serveur ; exclus par prudence). Le registre se lit à la source officielle (Feuille officielle suisse du commerce,
+ * src/architects/fosc.ts).
+ */
+export const SITES_INTERDITS = [
+  "local.ch",
+  "search.ch",
+  "architectes.ch",
+  "prestations.vd.ch",
+  "moneyhouse.ch",
+  "help.ch",
+  "northdata.com",
+  "northdata.ch",
+  "northdata.de",
+  "easymonitoring.ch",
+  "business-monitor.ch",
+] as const;
 
 /** Un nom d'hôte interdit : un site interdit lui-même, ou un de ses sous-domaines (« www.architectes.ch », « fr.local.ch »). */
 function hoteInterdit(hote: string): boolean {
