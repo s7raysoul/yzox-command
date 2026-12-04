@@ -88,8 +88,11 @@ test("FOSC : lue par le code, à la seule adresse du service : capital, inscript
   });
   const r = await lireLaFosc("CHE123456789", { fetch: s.fetch });
   assert.ok(r);
-  assert.equal(r.capital, "CHF 20 000");
-  assert.equal(r.dateInscription, "2019-03-05");
+  assert.equal(r.etat, "lue");
+  assert.deepEqual(r.capital, { valeur: "CHF 20 000", date: "2024-05-02", url: `${FOSC_API}/${ID_MODIF}/xml` });
+  assert.deepEqual(r.inscription, { date: "2019-03-08", journal: "2019-03-05", url: `${FOSC_API}/${ID_INSCR}/xml` });
+  assert.equal(r.radiation, null);
+  assert.equal(r.faillite, null);
   assert.deepEqual(r.publications.map((p) => [p.date, p.genre]), [["2024-05-02", "modification"], ["2019-03-08", "inscription"]]);
   assert.equal(r.publications[0].url, `${FOSC_API}/${ID_MODIF}/xml`);
   assert.ok(s.vues.every((u) => u.startsWith(`${FOSC_API}/`)), "seulement la Feuille officielle");
@@ -97,14 +100,43 @@ test("FOSC : lue par le code, à la seule adresse du service : capital, inscript
   assert.ok(r.publications.every((p) => !/Bulle|Marly|Tafers|1980/.test(p.texte)));
 });
 
-test("FOSC : rien de publié, service muet ou n° IDE illisible : null, sans lever", async () => {
+test("FOSC : « aucune » (le service répond, rien depuis 2018) se distingue de « muette » (pas de réponse) ; n° IDE illisible : rien demandé", async () => {
   const vide = service({ [`${FOSC_API}/xml?`]: liste([]) });
-  assert.equal(await lireLaFosc(IDE, { fetch: vide.fetch }), null);
+  assert.equal((await lireLaFosc(IDE, { fetch: vide.fetch }))?.etat, "aucune");
   const muet = service({});
-  assert.equal(await lireLaFosc(IDE, { fetch: muet.fetch }), null);
+  assert.equal((await lireLaFosc(IDE, { fetch: muet.fetch }))?.etat, "muette");
   const casse = { fetch: (async () => Promise.reject(new Error("réseau"))) as typeof fetch };
-  assert.equal(await lireLaFosc(IDE, casse), null);
+  assert.equal((await lireLaFosc(IDE, casse))?.etat, "muette");
+  // La liste répond, aucune publication ne répond : muette ; elles répondent mais concernent une autre entreprise : aucune.
+  const listeSeule = service({ [`${FOSC_API}/xml?`]: liste([{ id: ID_AUTRE, sous: "HR02", date: "2024-01-01" }]) });
+  assert.equal((await lireLaFosc(IDE, { fetch: listeSeule.fetch }))?.etat, "muette");
+  const autre = service({
+    [`${FOSC_API}/xml?`]: liste([{ id: ID_AUTRE, sous: "HR02", date: "2024-01-01" }]),
+    [`${FOSC_API}/${ID_AUTRE}/xml`]: publication({ id: ID_AUTRE, sous: "HR02", date: "2024-01-01", journal: "2023-12-28", uid: "CHE-999.999.999", texte: "Fusion." }),
+  });
+  assert.equal((await lireLaFosc(IDE, { fetch: autre.fetch }))?.etat, "aucune");
   const jamais = service({});
   assert.equal(await lireLaFosc("pas un IDE", { fetch: jamais.fetch }), null);
   assert.equal(jamais.vues.length, 0);
 });
+
+test("FOSC : radiation et faillite repérées (une révocation plus récente lève la faillite)", async () => {
+  const ID_RAD = "44444444-4444-4444-8444-444444444444";
+  const faillite = (id: string, date: string, champ: string) =>
+    publication({ id, sous: "HR02", date, journal: date, texte: "Zorglub Architectes Sàrl, à Fribourg." }).replace("</content>", `<transaction><update><changements><statusChanged><bankruptcy><${champ}>true</${champ}></bankruptcy></statusChanged></changements></update></transaction></content>`);
+  const s = service({
+    [`${FOSC_API}/xml?`]: liste([{ id: ID_RAD, sous: "HR03", date: "2025-06-01" }, { id: ID_MODIF, sous: "HR02", date: "2024-05-02" }]),
+    [`${FOSC_API}/${ID_RAD}/xml`]: publication({ id: ID_RAD, sous: "HR03", date: "2025-06-01", journal: "2025-05-28", texte: "Zorglub Architectes Sàrl, à Fribourg. Radiation." }),
+    [`${FOSC_API}/${ID_MODIF}/xml`]: faillite(ID_MODIF, "2024-05-02", "dissolution"),
+  });
+  const r = await lireLaFosc(IDE, { fetch: s.fetch });
+  assert.deepEqual(r?.radiation, { date: "2025-06-01", url: `${FOSC_API}/${ID_RAD}/xml` });
+  assert.deepEqual(r?.faillite, { date: "2024-05-02", url: `${FOSC_API}/${ID_MODIF}/xml` });
+  const levee = service({
+    [`${FOSC_API}/xml?`]: liste([{ id: ID_INSCR, sous: "HR02", date: "2025-01-10" }, { id: ID_MODIF, sous: "HR02", date: "2024-05-02" }]),
+    [`${FOSC_API}/${ID_INSCR}/xml`]: faillite(ID_INSCR, "2025-01-10", "revocation"),
+    [`${FOSC_API}/${ID_MODIF}/xml`]: faillite(ID_MODIF, "2024-05-02", "dissolution"),
+  });
+  assert.equal((await lireLaFosc(IDE, { fetch: levee.fetch }))?.faillite, null);
+});
+

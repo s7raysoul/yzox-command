@@ -229,8 +229,13 @@ export function coutAuPireComplet(modele = MODELE): number {
  */
 const REGLES_DES_COORDONNEES = CONSIGNE_SYSTEME.split("\n")
   .filter((l) => l.startsWith("- "))
-  .filter((l) => !/^- Fais au plus|^- D'abord le site officiel|^- Termine toujours/.test(l))
+  .filter((l) => !/^- Fais au plus|^- D'abord le site officiel|^- Ensuite seulement|^- Termine toujours/.test(l))
   .join("\n");
+
+/** Les sujets d'une ligne « Pas trouvé » (« Sujet : phrase »), dans l'ordre d'affichage. */
+export const SUJETS_NON_TROUVE = ["E-mail", "Téléphone", "Site", "Registre du commerce", "Associés et parts", "Taille", "Spécialités", "Réalisations"] as const;
+/** Une ligne « Pas trouvé » : 140 caractères au plus. */
+export const NON_TROUVE_MAX = 140;
 
 export const CONSIGNE_COMPLETE = `Tu fais la recherche complète sur un bureau d'architecture en Suisse : ses coordonnées professionnelles, ce que publie le registre du commerce, et ce que le bureau montre de lui-même. Une entreprise de construction souhaite le connaître avant de le contacter au sujet d'un projet.
 
@@ -238,17 +243,20 @@ Tes moyens : 4 recherches web (web_search) et 4 pages ouvertes (web_fetch) au pl
 
 Étapes OBLIGATOIRES, dans cet ordre, quoi que l'application ait déjà trouvé :
 1. Coordonnées : s'il manque le site, l'e-mail ou le téléphone, trouve le site officiel du bureau et ouvre sa page contact (ou impressum). Si la consigne dit « Les coordonnées sont déjà connues », saute seulement cette étape-ci.
-2. Registre du commerce, TOUJOURS : lis la publication officielle du registre et note le capital, la date d'inscription, les personnes inscrites avec leur fonction, leurs parts et leur mode de signature. Si la consigne donne « Feuille officielle suisse du commerce (lue par l'application) », c'est la source officielle : prends-y ces informations, avec l'adresse de la publication comme source, sans rouvrir la page. Sinon, cherche la publication sur la Feuille officielle suisse du commerce (amtsblattportal.ch, shab.ch) ou une page publique officielle du registre, et ouvre-la. N'utilise ni moneyhouse, ni help.ch, ni northdata, ni easymonitoring, ni business-monitor, ni prestations.vd.ch (leurs conditions l'interdisent).
+2. Registre du commerce, TOUJOURS : lis la publication officielle du registre et note le capital, la date d'inscription, les personnes inscrites avec leur fonction, leurs parts et leur mode de signature. Si la consigne donne « Feuille officielle suisse du commerce (lue par l'application) », c'est la source officielle : prends-y ces informations, avec l'adresse de la publication comme source, sans rouvrir la page. Sinon, cherche la publication sur la Feuille officielle suisse du commerce (shab.ch, amtsblattportal.ch) et ouvre-la ; n'ouvre aucune autre page du registre (les extraits cantonaux et Zefix sont des pages vides pour toi). N'utilise ni moneyhouse, ni help.ch, ni northdata, ni easymonitoring, ni business-monitor, ni prestations.vd.ch (leurs conditions l'interdisent).
 3. Le bureau, TOUJOURS : ouvre son site (pages bureau, « à propos », équipe, projets ou réalisations) et note sa taille si elle est écrite, ses spécialités, et 3 à 5 réalisations ou projets (titre, lieu, année), chacun avec sa page.
 4. Seulement ensuite : le rapport (report_bureau).
-Ne rends jamais le rapport sans avoir fait les étapes 2 et 3. Si l'une n'a rien donné, écris dans « non_trouve » quelle recherche ou quelle page tu as essayée, et pourquoi elle n'a rien donné (« site sans page projets », « aucune publication trouvée sur la Feuille officielle »).
+Ne rends jamais le rapport sans avoir fait les étapes 2 et 3. Si l'une n'a rien donné, dis-le dans « non_trouve ».
+
+« non_trouve » : une ligne courte par sujet, au format « Sujet : phrase », le sujet parmi ${SUJETS_NON_TROUVE.join(", ")} ; une phrase simple, à la troisième personne, 140 caractères au plus ; dis soit que l'information n'est pas publiée, soit quelle page n'a pas pu être ouverte, sans mélanger. Exemples : « Réalisations : pas de page projets sur le site du bureau » ; « Registre du commerce : aucune publication à la Feuille officielle depuis 2018 » ; « Téléphone : la page contact n'a pas pu être ouverte ».
 
 Règles :
 ${REGLES_DES_COORDONNEES}
+- Pour les coordonnées, après le site du bureau seulement : les annuaires professionnels (SIA, REG, associations cantonales d'architectes) et les pages publiques professionnelles.
 - Les coordonnées vont dans « coordonnees », avec ces règles ; une coordonnée déjà connue est rapportée à null.
 - Registre : n'écris JAMAIS le domicile, la commune d'origine, la nationalité ni la date de naissance d'une personne, même s'ils figurent sur la page (« Dupont Jean, de Bulle, à Pully » s'écrit « Dupont Jean »). Seulement les personnes encore inscrites (pas celles dont la signature est radiée).
 - Pour une personne (pas un bureau) : seulement son activité professionnelle (son bureau, ses coordonnées professionnelles) ; « registre.personnes » reste vide ; rien sur sa vie privée.
-- Chaque information a l'adresse de la page où tu l'as lue ; « non_trouve » dit nettement ce que tu n'as pas trouvé : ne devine jamais.
+- Chaque information a l'adresse de la page où tu l'as lue ; ne devine jamais.
 - Termine toujours par un appel à report_bureau.`;
 
 // ——— Le dossier validé ———
@@ -271,9 +279,8 @@ export type Dossier = {
       adresse: string | null;
       but: string | null;
       source: string | null;
-      capital?: string | null;
-      dateInscription?: string | null;
-      feuilleOfficielle?: string | null;
+      /** Lu par le code dans la Feuille officielle : chaque information avec SA publication. */
+      feuille?: FeuilleDuDossier | null;
     } | null;
     /** Rendu par l'IA, avec sa page. */
     forme: string | null;
@@ -290,7 +297,23 @@ export type Dossier = {
   complet?: boolean;
   /** Ce que la lecture gratuite du site a fait (une ligne), ou null. */
   lectureGratuite?: string | null;
+  /** Ce que l'application a essayé au registre (la carte le dit). */
+  essaye?: EssaisDuRegistre | null;
 };
+
+/** Ce que la Feuille officielle a donné, chaque information avec la publication d'où elle vient. */
+export type FeuilleDuDossier = {
+  capital: { valeur: string; date: string; url: string } | null;
+  inscription: { date: string; journal: string; url: string } | null;
+  radiation: { date: string; url: string } | null;
+  faillite: { date: string; url: string } | null;
+};
+
+/**
+ * Ce que l'application a essayé au registre : « lu » ou « absent » (pas d'entrée à ce nom au registre ouvert) ; la Feuille
+ * officielle « lue » (N publications), « aucune » (rien depuis 2018), « muette » (n'a pas répondu), « pas_lue » (pas de n° IDE).
+ */
+export type EssaisDuRegistre = { registre: "lu" | "absent"; feuille: "lue" | "aucune" | "muette" | "pas_lue"; publications: number };
 
 export const LIMITES = { personnes: 15, realisations: 8, specialites: 8, nonTrouve: 10 };
 
@@ -415,10 +438,7 @@ export function validerDossier(x: unknown, { bureau }: { bureau: boolean }): { c
         source: sourceBureau,
         realisations,
       },
-      nonTrouve: liste(o.non_trouve)
-        .map((s) => libre(s, 160))
-        .filter((s): s is string => Boolean(s))
-        .slice(0, LIMITES.nonTrouve),
+      nonTrouve: lignesNonTrouve(liste(o.non_trouve)),
       note: libre(o.note, 300),
     },
   };
@@ -428,7 +448,10 @@ export function validerDossier(x: unknown, { bureau }: { bureau: boolean }): { c
 export function sourcesDuDossier(d: Dossier, coordonnees?: Rapport): string[] {
   const s = [
     d.registre.officiel?.source,
-    d.registre.officiel?.feuilleOfficielle,
+    d.registre.officiel?.feuille?.capital?.url,
+    d.registre.officiel?.feuille?.inscription?.url,
+    d.registre.officiel?.feuille?.radiation?.url,
+    d.registre.officiel?.feuille?.faillite?.url,
     d.registre.source,
     ...d.registre.personnes.map((p) => p.source),
     d.bureau.source,
@@ -474,8 +497,31 @@ export async function registreParLeCode(
   }
 }
 
+/**
+ * Les lignes « Pas trouvé », validées : « Sujet : phrase » (sujet reconnu, écrit comme dans SUJETS_NON_TROUVE), une ligne par
+ * sujet, 140 caractères au plus (coupée au dernier mot), rien de privé. Une ligne sans sujet reconnu reste, coupée de même.
+ */
+export function lignesNonTrouve(brutes: unknown[]): string[] {
+  const vus = new Set<string>();
+  const lignes: string[] = [];
+  for (const b of brutes) {
+    const t = libre(b, 400);
+    if (!t) continue;
+    const m = /^([^:]{2,30}?)\s*:\s*(.+)$/.exec(t);
+    const sujet = m ? SUJETS_NON_TROUVE.find((x) => searchKey(x) === searchKey(m[1])) : undefined;
+    const cle = sujet ?? searchKey(t);
+    if (vus.has(cle)) continue;
+    vus.add(cle);
+    let ligne = sujet ? `${sujet} : ${m![2]}` : t;
+    if (ligne.length > NON_TROUVE_MAX) ligne = `${ligne.slice(0, NON_TROUVE_MAX - 1).replace(/\s+\S*$/, "")}…`;
+    lignes.push(ligne);
+    if (lignes.length >= LIMITES.nonTrouve) break;
+  }
+  return lignes;
+}
+
 /** Le dossier gratuit : le registre lu par le code et la lecture du site, sans rien de l'IA. */
-export function dossierSansIA(officiel: Dossier["registre"]["officiel"], lectureGratuite: string | null): Dossier {
+export function dossierSansIA(officiel: Dossier["registre"]["officiel"], lectureGratuite: string | null, essaye: EssaisDuRegistre | null = null): Dossier {
   return {
     version: 1,
     registre: { officiel, forme: null, capital: null, dateInscription: null, siege: null, source: null, personnes: [] },
@@ -484,6 +530,7 @@ export function dossierSansIA(officiel: Dossier["registre"]["officiel"], lecture
     note: null,
     complet: false,
     lectureGratuite,
+    essaye,
   };
 }
 
@@ -513,15 +560,19 @@ export type DependancesCompletes = Dependances & {
 };
 
 /** Pour un bureau vaudois : l'extrait cantonal n'est pas ouvert (prestations.vd.ch : on n'y touche jamais). */
-export const EXTRAIT_VAUDOIS_PAS_OUVERT = "Extrait cantonal vaudois du registre : pas ouvert (prestations.vd.ch n'est jamais lu).";
+export const EXTRAIT_VAUDOIS_PAS_OUVERT = "Registre du commerce : l'extrait cantonal vaudois n'est pas ouvert (prestations.vd.ch n'est jamais lu).";
 
 /** Ce que la Feuille officielle a donné, pour la consigne (textes déjà sans origine ni domicile). */
 function lignesDeLaFosc(fosc: LectureFosc | null, ide: string | null | undefined): string[] {
-  if (!fosc) return ide ? [`Feuille officielle suisse du commerce : l'application n'y a trouvé aucune publication pour l'IDE ${ide} depuis septembre 2018.`] : [];
+  if (!fosc || !ide) return [];
+  if (fosc.etat === "aucune") return [`Feuille officielle suisse du commerce : l'application n'y a trouvé aucune publication pour l'IDE ${ide} depuis septembre 2018.`];
+  if (fosc.etat === "muette") return [`Feuille officielle suisse du commerce : le service n'a pas répondu à l'application ; cherche toi-même la publication pour l'IDE ${ide}.`];
   return [
     "Feuille officielle suisse du commerce (lue par l'application ; origine, domicile et adresses retirés) :",
-    fosc.capital ? `- Capital : ${fosc.capital}` : "",
-    fosc.dateInscription ? `- Inscription au registre : ${fosc.dateInscription}` : "",
+    fosc.capital ? `- Capital : ${fosc.capital.valeur} (publication du ${fosc.capital.date})` : "",
+    fosc.inscription ? `- Inscription au registre : ${fosc.inscription.journal}` : "",
+    fosc.radiation ? `- Radiée : publication du ${fosc.radiation.date}` : "",
+    fosc.faillite ? `- En faillite : publication du ${fosc.faillite.date}` : "",
     ...fosc.publications.map((x) => `- Publication du ${x.date} (${x.genre}), source ${x.url} : ${x.texte || "(texte retiré : données privées)"}`),
   ].filter(Boolean);
 }
@@ -548,6 +599,28 @@ export function consigneComplete(
     p.f.canton === "VD" ? "Bureau vaudois : l'extrait cantonal du registre (prestations.vd.ch) n'est jamais ouvert ; n'y va pas." : "",
   ].filter(Boolean);
   return [base, dejaTrouve, ...connu, "Recherche complète demandée : fais les étapes 1 à 4 de tes règles, dans l'ordre (étape 1 seulement s'il manque une coordonnée ; étapes 2 et 3 toujours)."].filter(Boolean).join("\n");
+}
+
+/** Le domaine d'une adresse de site, sans « www. ». */
+function domaineDe(url: string): string {
+  try {
+    return new URL(/^https?:\/\//i.test(url) ? url : `https://${url}`).hostname.replace(/^www\./, "");
+  } catch {
+    return url;
+  }
+}
+
+/** Un montant « 2,48 $ ». */
+const usd = (n: number) => `${(Math.round(n * 100) / 100).toFixed(2).replace(".", ",")} $`;
+
+/**
+ * Ce que le plafond permet pour une recherche complète, en une phrase (fiche, avant l'appui ; message après un refus) :
+ *   - plafond à 0 : « Le plafond du mois est à 0 $ : la recherche complète par l'IA demande jusqu'à 2,48 $. » ;
+ *   - reste insuffisant : « Il reste 1,20 $ ce mois sur un plafond de 5,00 $ : la recherche complète demande jusqu'à 2,48 $. »
+ */
+export function phrasePlafondComplet({ resteUsd, plafondUsd, reserveUsd }: { resteUsd: number; plafondUsd: number; reserveUsd: number }): string {
+  if (!(plafondUsd > 0)) return `le plafond du mois est à 0 $ ; la recherche complète par l'IA demande jusqu'à ${usd(reserveUsd)}.`;
+  return `il reste ${usd(Math.max(0, resteUsd))} ce mois sur un plafond de ${usd(plafondUsd)} : la recherche complète demande jusqu'à ${usd(reserveUsd)}.`;
 }
 
 /**
@@ -583,10 +656,15 @@ export async function chercherToutSurLeBureau(admin: Admin, architectId: string,
   // La Feuille officielle suisse du commerce, par le n° IDE (gratuite) : capital, inscription, et les publications nettoyées
   // pour la consigne. Dans un essai (registre ou service remplacés), seulement si elle est remplacée aussi : aucune lecture réelle.
   const lireFosc = deps.feuilleOfficielle ?? (deps.registre || deps.demanderComplet ? async () => null : (ide: string) => lireLaFosc(ide));
-  const fosc = lu?.ide ? await lireFosc(lu.ide).catch(() => null) : null;
-  const officiel: Dossier["registre"]["officiel"] = lu
-    ? { ...lu, capital: fosc?.capital ?? null, dateInscription: fosc?.dateInscription ?? null, feuilleOfficielle: fosc?.publications[0]?.url ?? null }
-    : null;
+  const fosc = lu?.ide ? await lireFosc(lu.ide).catch((): LectureFosc => ({ etat: "muette", capital: null, inscription: null, radiation: null, faillite: null, publications: [] })) : null;
+  const feuille: FeuilleDuDossier | null =
+    fosc?.etat === "lue" ? { capital: fosc.capital, inscription: fosc.inscription, radiation: fosc.radiation, faillite: fosc.faillite } : null;
+  const officiel: Dossier["registre"]["officiel"] = lu ? { ...lu, feuille } : null;
+  const essaye: EssaisDuRegistre = {
+    registre: lu ? "lu" : "absent",
+    feuille: fosc ? fosc.etat : "pas_lue",
+    publications: fosc?.publications.length ?? 0,
+  };
 
   const essais: Essais = {
     sitesEssayes: sansIA?.essayes ?? [],
@@ -600,12 +678,22 @@ export async function chercherToutSurLeBureau(admin: Admin, architectId: string,
   const lectureGratuite =
     p.manque.length === 0
       ? null
-      : [phraseDesEssais(essais) || "Aucun site essayé.", trouvesSansIA.length ? `Trouvé : ${trouvesSansIA.join(" et ")}.` : "Rien de vérifié sur le site."].join(" ").slice(0, 300);
+      : [phraseDesEssais(essais) || (p.f.website ? `Site déjà connu : ${domaineDe(p.f.website)}.` : "Aucun site essayé."), trouvesSansIA.length ? `Trouvé : ${trouvesSansIA.join(" et ")}.` : "Rien de vérifié sur le site."].join(" ").slice(0, 300);
 
   /** Le dossier gratuit (le registre lu par le code, la lecture du site), gardé quand l'IA ne part pas ou échoue. */
   const garderDossierGratuit = async (rechercheId: string | null) => {
-    if (!officiel && !lectureGratuite) return;
-    await garderDossier(admin, architectId, rechercheId, 0, dossierSansIA(officiel, lectureGratuite));
+    const gratuit = dossierSansIA(officiel, lectureGratuite, essaye);
+    // Le même dossier gratuit que le dernier : rien de nouveau n'est écrit (cinq appuis refusés n'empilent pas cinq dossiers).
+    const { data: dernier } = await admin
+      .from("architectes_dossiers")
+      .select("rapport")
+      .eq("architect_id", architectId)
+      .is("recherche_id", null)
+      .order("cherche_le", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (dernier && JSON.stringify(dossierLu(dernier.rapport)) === JSON.stringify(dossierLu(gratuit))) return;
+    await garderDossier(admin, architectId, rechercheId, 0, gratuit);
   };
 
   // Sans IA possible : l'étape gratuite est écrite avec sa ligne « sans_ia » (sans marquer la fiche « cherchée » s'il manque
@@ -624,12 +712,12 @@ export async function chercherToutSurLeBureau(admin: Admin, architectId: string,
   const demande = restant.length ? [...restant, ...(p.f.website || sansIA?.site ? [] : ["site" as const])] : (["email", "telephone"] as const);
   const { data: reservee, error: erreurReserve } = await admin.rpc("coordonnees_reserver", { p_fiche: architectId, p_cout_au_pire: coutReserve, p_declenchee_par: "complete", p_modele: MODELE, p_demande: [...demande] });
   if (erreurReserve) throw new Error("La réservation sur le plafond a échoué : aucune recherche n'est partie.");
-  const r = (reservee ?? {}) as { accorde?: boolean; raison?: RaisonRefus; message?: string; recherche_id?: string; reste_usd?: number | string };
+  const r = (reservee ?? {}) as { accorde?: boolean; raison?: RaisonRefus; message?: string; recherche_id?: string; reste_usd?: number | string; budget_usd?: number | string };
   const resteUsd = Number(r.reste_usd ?? NaN);
   if (!r.accorde || !r.recherche_id) {
     const refus = { refus: r.raison ?? ("plafond_atteint" as RaisonRefus), ...(Number.isFinite(resteUsd) ? { resteUsd } : {}) };
     if (r.raison === "plafond_a_zero" || r.raison === "plafond_atteint") {
-      return ecrireSansIA(`L'IA n'est pas partie : la recherche complète demande jusqu'à ${coutReserve.toFixed(2).replace(".", ",")} $ du plafond, qui ne les couvre pas.`, refus);
+      return ecrireSansIA(`L'IA n'est pas partie : ${phrasePlafondComplet({ resteUsd: Number.isFinite(resteUsd) ? resteUsd : 0, plafondUsd: Number(r.budget_usd ?? 0), reserveUsd: coutReserve })}`, refus);
     }
     return { ...RIEN, skipped: r.message || "La recherche n'a pas été accordée.", ...refus, complete: true };
   }
@@ -654,7 +742,7 @@ export async function chercherToutSurLeBureau(admin: Admin, architectId: string,
     const propositions = await enregistrerPropositions(admin, architectId, rechercheId, v.refusees);
     // 6. Le dossier.
     const nonTrouve = p.f.canton === "VD" ? [EXTRAIT_VAUDOIS_PAS_OUVERT, ...valide.dossier.nonTrouve].slice(0, LIMITES.nonTrouve) : valide.dossier.nonTrouve;
-    const dossier: Dossier = { ...valide.dossier, nonTrouve, registre: { ...valide.dossier.registre, officiel }, complet: true, lectureGratuite };
+    const dossier: Dossier = { ...valide.dossier, nonTrouve, registre: { ...valide.dossier.registre, officiel }, complet: true, lectureGratuite, essaye };
     const cout = coutDe(consomme);
     const garde = await garderDossier(admin, architectId, rechercheId, cout, dossier, valide.coordonnees);
     const e = garde ? null : { code: "ecriture" };
@@ -723,9 +811,7 @@ export function dossierLu(json: unknown): Dossier | null {
             adresse: court(off.adresse, 300),
             but: court(off.but, 1500),
             source: sourceSure(off.source),
-            capital: libre(off.capital, 80),
-            dateInscription: typeof off.dateInscription === "string" && /^\d{4}-\d{2}-\d{2}$/.test(off.dateInscription) ? off.dateInscription : null,
-            feuilleOfficielle: sourceSure(off.feuilleOfficielle),
+            feuille: feuilleLue(off.feuille),
           }
         : null,
       forme: court(reg.forme, 80),
@@ -756,14 +842,49 @@ export function dossierLu(json: unknown): Dossier | null {
         .filter((r): r is Realisation => r !== null)
         .slice(0, LIMITES.realisations),
     },
-    nonTrouve: liste(d.nonTrouve)
-      .map((s) => libre(s, 160))
-      .filter((s): s is string => Boolean(s))
-      .slice(0, LIMITES.nonTrouve),
+    nonTrouve: lignesNonTrouve(liste(d.nonTrouve)),
     note: libre(d.note, 300),
     complet: d.complet !== false,
     lectureGratuite: libre(d.lectureGratuite, 300),
+    essaye: essaisLus(d.essaye),
   };
+}
+
+const DATE_ISO = /^\d{4}-\d{2}-\d{2}$/;
+const dateIso = (v: unknown): string | null => (typeof v === "string" && DATE_ISO.test(v) ? v : null);
+
+/** La Feuille officielle d'un dossier relu : chaque information avec une date et une adresse sûres, sinon retirée. */
+function feuilleLue(v: unknown): FeuilleDuDossier | null {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const f = v as Record<string, unknown>;
+  const ref = (x: unknown) => {
+    const o = x && typeof x === "object" ? (x as Record<string, unknown>) : null;
+    const date = dateIso(o?.date);
+    const url = sourceSure(o?.url);
+    return o && date && url ? { o, date, url } : null;
+  };
+  const c = ref(f.capital);
+  const valeur = c ? libre(c.o.valeur, 40) : null;
+  const i = ref(f.inscription);
+  const r = ref(f.radiation);
+  const fa = ref(f.faillite);
+  return {
+    capital: c && valeur ? { valeur, date: c.date, url: c.url } : null,
+    inscription: i ? { date: i.date, journal: dateIso(i.o.journal) ?? i.date, url: i.url } : null,
+    radiation: r ? { date: r.date, url: r.url } : null,
+    faillite: fa ? { date: fa.date, url: fa.url } : null,
+  };
+}
+
+/** Ce qui a été essayé au registre, relu : des valeurs connues seulement. */
+function essaisLus(v: unknown): EssaisDuRegistre | null {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const e = v as Record<string, unknown>;
+  const registre = e.registre === "lu" || e.registre === "absent" ? e.registre : null;
+  const feuille = e.feuille === "lue" || e.feuille === "aucune" || e.feuille === "muette" || e.feuille === "pas_lue" ? e.feuille : null;
+  if (!registre || !feuille) return null;
+  const n = Number(e.publications);
+  return { registre, feuille, publications: Number.isInteger(n) && n >= 0 && n <= 20 ? n : 0 };
 }
 
 /** Le dossier a-t-il quelque chose à montrer ? */

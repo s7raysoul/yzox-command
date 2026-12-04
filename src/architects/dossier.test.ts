@@ -8,6 +8,9 @@ import { EchecPaye, RechercheEchouee, coutAuPire, type Consommation } from "./co
 import {
   CONSIGNE_COMPLETE,
   EXTRAIT_VAUDOIS_PAS_OUVERT,
+  NON_TROUVE_MAX,
+  lignesNonTrouve,
+  phrasePlafondComplet,
   PORTEE_COMPLETE,
   chercherToutSurLeBureau,
   coutAuPireComplet,
@@ -407,9 +410,13 @@ function depsQuiNote(r: unknown, plus: Partial<DependancesCompletes> = {}) {
   return { d, recu };
 }
 
+const U_INSCR = "https://amtsblattportal.ch/api/v1/publications/22222222-2222-4222-8222-222222222222/xml";
 const FOSC_ESSAI: LectureFosc = {
-  capital: "CHF 20 000",
-  dateInscription: "2019-03-05",
+  etat: "lue",
+  capital: { valeur: "CHF 20 000", date: "2024-05-02", url: "https://amtsblattportal.ch/api/v1/publications/11111111-1111-4111-8111-111111111111/xml" },
+  inscription: { date: "2019-03-08", journal: "2019-03-05", url: U_INSCR },
+  radiation: null,
+  faillite: null,
   publications: [
     { date: "2024-05-02", genre: "modification", texte: "Essai Anne, associée-gérante, avec signature individuelle.", url: "https://amtsblattportal.ch/api/v1/publications/11111111-1111-4111-8111-111111111111/xml" },
   ],
@@ -448,25 +455,29 @@ test("Feuille officielle : lue par le code par le n° IDE, transmise à l'IA ; c
   assert.deepEqual(lues, ["CHE-123.456.789"]);
   const { consigne } = recu[0];
   assert.match(consigne, /Feuille officielle suisse du commerce \(lue par l'application ; origine, domicile et adresses retirés\)/);
-  assert.match(consigne, /Capital : CHF 20 000/);
+  assert.match(consigne, /Capital : CHF 20 000 \(publication du 2024-05-02\)/);
   assert.match(consigne, /Inscription au registre : 2019-03-05/);
   assert.match(consigne, /source https:\/\/amtsblattportal\.ch\/api\/v1\/publications\/1111.*Essai Anne, associée-gérante, avec signature individuelle/);
   const lu = dossierLu(b.tables.architectes_dossiers?.[0]?.rapport);
-  assert.equal(lu?.registre.officiel?.capital, "CHF 20 000");
-  assert.equal(lu?.registre.officiel?.dateInscription, "2019-03-05");
-  assert.equal(lu?.registre.officiel?.feuilleOfficielle, FOSC_ESSAI.publications[0].url);
-  assert.ok((b.tables.architectes_dossiers?.[0]?.sources as string[]).includes(FOSC_ESSAI.publications[0].url));
-  // La carte le montre, avec la source.
+  assert.deepEqual(lu?.registre.officiel?.feuille?.capital, FOSC_ESSAI.capital);
+  assert.deepEqual(lu?.registre.officiel?.feuille?.inscription, FOSC_ESSAI.inscription);
+  assert.deepEqual(lu?.essaye, { registre: "lu", feuille: "lue", publications: 1 });
+  const sources = b.tables.architectes_dossiers?.[0]?.sources as string[];
+  assert.ok(sources.includes(FOSC_ESSAI.capital!.url) && sources.includes(U_INSCR));
+  // La carte le montre, chaque information avec le lien de SA publication, et ce qui a été essayé.
   const html = renderToStaticMarkup(createElement(CeQuOnSait, { complet: { dossier: lu!, le: "2026-12-04T10:00:00Z", coutUsd: 0.4 }, gratuit: null }));
-  assert.match(html, /Capital : <\/dt><dd class="inline">CHF 20 000/);
-  assert.match(html, /vu dans la Feuille officielle suisse du commerce/);
+  assert.match(html, /Capital : <\/span><span>CHF 20 000<\/span><p[^>]*><a href="https:\/\/amtsblattportal\.ch\/api\/v1\/publications\/1111[^"]*"[^>]*>publication du 2 mai 2024<\/a>/);
+  assert.match(html, /Inscription : <\/span><span>5 mars 2019<\/span><p[^>]*><a href="https:\/\/amtsblattportal\.ch\/api\/v1\/publications\/2222[^"]*"[^>]*>publication du 8 mars 2019/);
+  assert.match(html, /Registre du commerce : lu\./);
+  assert.match(html, /Feuille officielle : 1 publication lue\./);
 });
 
 test("Feuille officielle : rien de publié depuis 2018 : la consigne le dit, l'étape 2 reste à faire par l'IA", async () => {
   const b = fauxClient({ architects: [fiche()] }, { budgetUsd: 5 });
-  const { d, recu } = depsQuiNote(rapport(), { feuilleOfficielle: async () => null });
+  const { d, recu } = depsQuiNote(rapport(), { feuilleOfficielle: async () => ({ ...FOSC_ESSAI, etat: "aucune", capital: null, inscription: null, publications: [] }) });
   await chercherToutSurLeBureau(b.client, "a1", d);
   assert.match(recu[0].consigne, /aucune publication pour l'IDE CHE-123\.456\.789 depuis septembre 2018/);
+  assert.equal(dossierLu(b.tables.architectes_dossiers?.[0]?.rapport)?.essaye?.feuille, "aucune");
   assert.match(recu[0].systeme, /Sinon, cherche la publication sur la Feuille officielle suisse du commerce/);
 });
 
@@ -511,4 +522,79 @@ test("Feuille officielle : un essai (registre remplacé) ne la lit jamais pour d
     globalThis.fetch = vraiFetch;
   }
   assert.equal(appels, 0);
+});
+
+// ——— Troisième relecture : « Pas trouvé » en lignes courtes, le plafond du mois, le chemin gratuit, le site déjà connu ———
+
+test("« Pas trouvé » : une ligne par sujet, « Sujet : phrase », 140 caractères au plus ; la consigne le demande", () => {
+  const long = `Réalisations : ${"pas de page projets sur le site du bureau, ".repeat(6)}`;
+  const l = lignesNonTrouve(["réalisations: la page projets est vide", long, "Téléphone : pas publié sur le site du bureau", "Une phrase sans sujet", "  ", 42, "Taille : né le 01.02.1980"]);
+  assert.deepEqual(l.slice(0, 3), ["Réalisations : la page projets est vide", "Téléphone : pas publié sur le site du bureau", "Une phrase sans sujet"]);
+  assert.equal(l.length, 3, "un sujet en double, un texte privé, un vide et un nombre sont écartés");
+  const coupe = lignesNonTrouve([`Site : ${"mot ".repeat(60)}`])[0];
+  assert.ok(coupe.length <= NON_TROUVE_MAX && coupe.endsWith("…"));
+  assert.match(CONSIGNE_COMPLETE, /une ligne courte par sujet, au format « Sujet : phrase », le sujet parmi E-mail, Téléphone, Site, Registre du commerce, Associés et parts, Taille, Spécialités, Réalisations/);
+  assert.match(CONSIGNE_COMPLETE, /140 caractères au plus/);
+  // Relu de la base : la même validation.
+  assert.deepEqual(dossierLu({ version: 1, registre: {}, bureau: {}, nonTrouve: [long] })?.nonTrouve.map((x) => x.length <= NON_TROUVE_MAX), [true]);
+  const html = renderToStaticMarkup(
+    createElement(CeQuOnSait, { complet: { dossier: dossierLu({ version: 1, registre: {}, bureau: {}, nonTrouve: ["Taille : pas publiée sur le site du bureau"] })!, le: "2026-12-04T10:00:00Z", coutUsd: 0.3 }, gratuit: null }),
+  );
+  assert.match(html, /<span class="font-semibold">Taille : <\/span>pas publiée sur le site du bureau/);
+});
+
+test("consigne : la Feuille officielle seule comme source officielle du registre ; plus de règle orpheline", () => {
+  assert.doesNotMatch(CONSIGNE_COMPLETE, /ou une page publique officielle du registre/);
+  assert.match(CONSIGNE_COMPLETE, /n'ouvre aucune autre page du registre \(les extraits cantonaux et Zefix sont des pages vides pour toi\)/);
+  assert.doesNotMatch(CONSIGNE_COMPLETE, /^- Ensuite seulement/m);
+  assert.match(CONSIGNE_COMPLETE, /Pour les coordonnées, après le site du bureau seulement : les annuaires professionnels/);
+});
+
+test("plafond : la phrase dit ce qui reste ce mois, pas le plafond réglé ; à 0, elle ne parle pas de « votre plafond »", () => {
+  assert.equal(phrasePlafondComplet({ resteUsd: 1.2, plafondUsd: 5, reserveUsd: 2.484 }), "il reste 1,20 $ ce mois sur un plafond de 5,00 $ : la recherche complète demande jusqu'à 2,48 $.");
+  assert.equal(phrasePlafondComplet({ resteUsd: 0, plafondUsd: 0, reserveUsd: 2.484 }), "le plafond du mois est à 0 $ ; la recherche complète par l'IA demande jusqu'à 2,48 $.");
+});
+
+test("plafond réglé mais reste du mois insuffisant : le message dit le reste et le plafond", async () => {
+  const b = fauxClient({ architects: [fiche()] }, { budgetUsd: 3 });
+  b.tables.architectes_recherches = [{ id: "r0", architect_id: "a9", declenchee_par: "bouton", etat: "solde", cout_usd: 1.5, cherche_le: new Date().toISOString() }];
+  const r = await chercherToutSurLeBureau(b.client, "a1", deps(rapport()));
+  assert.equal(r.refus, "plafond_atteint");
+  assert.match(r.iaPasPartie ?? "", /il reste 1,50 \$ ce mois sur un plafond de 3,00 \$ : la recherche complète demande jusqu'à 2,48 \$/);
+});
+
+test("chemin gratuit (plafond à 0) : la Feuille officielle est lue quand même ; le dossier gratuit dit ce qui a été essayé", async () => {
+  const b = fauxClient({ architects: [fiche()] }, { budgetUsd: 0 });
+  let lues = 0;
+  const d = { ...deps(rapport()), feuilleOfficielle: async () => (lues++, FOSC_ESSAI) };
+  const r = await chercherToutSurLeBureau(b.client, "a1", d);
+  assert.equal(r.refus, "plafond_a_zero");
+  assert.match(r.iaPasPartie ?? "", /le plafond du mois est à 0 \$/);
+  assert.equal(lues, 1);
+  const gratuit = dossierLu(b.tables.architectes_dossiers?.[0]?.rapport);
+  assert.equal(gratuit?.complet, false);
+  assert.equal(gratuit?.registre.officiel?.feuille?.capital?.valeur, "CHF 20 000");
+  assert.deepEqual(gratuit?.essaye, { registre: "lu", feuille: "lue", publications: 1 });
+  // Un second appui refusé, rien de nouveau : pas de second dossier gratuit identique.
+  await chercherToutSurLeBureau(b.client, "a1", d);
+  assert.equal(b.tables.architectes_dossiers?.length, 1);
+});
+
+test("registre sans entrée : « pas d'entrée à ce nom », la Feuille n'est pas demandée", async () => {
+  const b = fauxClient({ architects: [fiche()] }, { budgetUsd: 0 });
+  let lues = 0;
+  await chercherToutSurLeBureau(b.client, "a1", { ...deps(rapport()), registre: async () => null, feuilleOfficielle: async () => (lues++, FOSC_ESSAI) });
+  assert.equal(lues, 0);
+  const g = dossierLu(b.tables.architectes_dossiers?.[0]?.rapport);
+  assert.deepEqual(g?.essaye, { registre: "absent", feuille: "pas_lue", publications: 0 });
+  const html = renderToStaticMarkup(createElement(CeQuOnSait, { complet: null, gratuit: { dossier: g!, le: "2026-12-04T10:00:00Z", coutUsd: 0 } }));
+  assert.match(html, /Registre du commerce : pas d&#x27;entrée à ce nom\./);
+  assert.doesNotMatch(html, /Feuille officielle :/);
+});
+
+test("une société qui a déjà un site : « Site déjà connu : <domaine> » au lieu de « Aucun site essayé »", async () => {
+  const b = fauxClient({ architects: [fiche({ website: SITE })] }, { budgetUsd: 0 });
+  await chercherToutSurLeBureau(b.client, "a1", { ...deps(rapport()), lirePage: async () => Promise.reject(new Error("hors ligne")) });
+  const g = dossierLu(b.tables.architectes_dossiers?.[0]?.rapport);
+  assert.equal(g?.lectureGratuite, "Site déjà connu : zorglub-architectes.ch. Rien de vérifié sur le site.");
 });

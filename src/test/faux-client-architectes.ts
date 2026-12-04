@@ -76,7 +76,7 @@ export function fauxClient(tables: Record<string, Ligne[]>, { budgetUsd = 5, fil
           plafond_a_zero: "Le plafond de la recherche des coordonnées est à 0 $ : rien ne part.",
           plafond_atteint: "Le plafond du mois ne couvre pas une recherche de plus.",
         };
-        if (raison) return { data: { accorde: false, raison, message: messages[raison], recherche_id: null, reste_usd: reste }, error: null };
+        if (raison) return { data: { accorde: false, raison, message: messages[raison], recherche_id: null, budget_usd: etat.budget.usd, reste_usd: reste }, error: null };
         const id = `r${registre.length + 1}`;
         registre.push({
           id,

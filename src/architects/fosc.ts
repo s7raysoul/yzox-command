@@ -45,14 +45,29 @@ export type PublicationFosc = {
   url: string;
 };
 
+/** Une information tirée d'une publication : sa date de publication et son adresse. */
+export type ReferenceFosc = { date: string; url: string };
+
 export type LectureFosc = {
-  /** « CHF 20 000 » (le capital nominal de la publication la plus récente qui le donne), ou null. */
-  capital: string | null;
-  /** La date d'inscription au registre (journal de l'inscription), si l'inscription date d'après septembre 2018 ; ou null. */
-  dateInscription: string | null;
+  /**
+   * « lue » : au moins une publication lue pour ce n° IDE ; « aucune » : le service a répondu, rien depuis septembre 2018 ;
+   * « muette » : le service n'a pas répondu (erreur, délai, réponse illisible).
+   */
+  etat: "lue" | "aucune" | "muette";
+  /** Le capital nominal (« CHF 20 000 ») de la publication la plus récente qui le donne, avec cette publication ; ou null. */
+  capital: (ReferenceFosc & { valeur: string }) | null;
+  /** L'inscription (sa publication ; « journal » : la date d'inscription au registre), si elle date d'après septembre 2018. */
+  inscription: (ReferenceFosc & { journal: string }) | null;
+  /** Une radiation publiée, ou null. */
+  radiation: ReferenceFosc | null;
+  /** Une faillite prononcée et pas révoquée depuis, ou null. */
+  faillite: ReferenceFosc | null;
   /** Les publications, la plus récente d'abord. */
   publications: PublicationFosc[];
 };
+
+const MUETTE: LectureFosc = { etat: "muette", capital: null, inscription: null, radiation: null, faillite: null, publications: [] };
+const AUCUNE: LectureFosc = { ...MUETTE, etat: "aucune" };
 
 export type DependancesFosc = { fetch?: typeof fetch };
 
@@ -136,7 +151,22 @@ const GENRES: Record<string, PublicationFosc["genre"]> = { HR01: "inscription", 
  * Une publication lue : seulement si elle concerne CE n° IDE (une fusion peut citer une autre entreprise). Rend le texte
  * nettoyé, le capital (structuré) et la date du journal.
  */
-export function publicationLue(xml: string, ide: string, url: string): (PublicationFosc & { capital: string | null; journal: string | null }) | null {
+type PublicationLue = PublicationFosc & { capital: string | null; journal: string | null; faillite: "prononcee" | "levee" | null };
+
+/** La faillite d'une publication : prononcée (dissolution), levée (révocation, suspension, clôture), ou rien. */
+function failliteDe(contenu: Record<string, unknown>, brut: string): PublicationLue["faillite"] {
+  const b = objet(objet(objet(objet(objet(contenu.transaction).update).changements).statusChanged).bankruptcy);
+  const vrai = (v: unknown) => texteDe(v) === "true";
+  if (vrai(b.revocation) || vrai(b.cancellation) || vrai(b.dismissal)) return "levee";
+  if (vrai(b.dissolution) || /\b(?:faillite|Konkurs|fallimento)\b[^.]{0,80}\b(?:prononc|ouvert|er[öo]ffnet|dichiarat|aperto)/i.test(brut)) return "prononcee";
+  return null;
+}
+
+/**
+ * Une publication lue : seulement si elle concerne CE n° IDE (une fusion peut citer une autre entreprise). Rend le texte
+ * nettoyé, le capital (structuré), la date du journal et une faillite.
+ */
+export function publicationLue(xml: string, ide: string, url: string): PublicationLue | null {
   const racine = objet(objet(parser.parse(xml)).publication);
   const meta = objet(racine.meta);
   const contenu = objet(racine.content);
@@ -155,10 +185,14 @@ export function publicationLue(xml: string, ide: string, url: string): (Publicat
     url,
     capital: capitalNoeud ? capitalLisible(capitalNoeud.nominal, brut) : null,
     journal: /^\d{4}-\d{2}-\d{2}$/.test(journal) ? journal : null,
+    faillite: failliteDe(contenu, brut),
   };
 }
 
-/** La FOSC pour ce n° IDE (voir l'en-tête) ; rien de publié depuis 2018, n° IDE illisible ou service muet : null. */
+/**
+ * La FOSC pour ce n° IDE (voir l'en-tête) : « lue », « aucune » (rien depuis 2018) ou « muette » (le service n'a pas répondu) ;
+ * null seulement pour un n° IDE illisible (rien n'est demandé).
+ */
 export async function lireLaFosc(uid: string | null | undefined, deps: DependancesFosc = {}): Promise<LectureFosc | null> {
   const ide = ideFosc(uid);
   if (!ide) return null;
@@ -170,38 +204,47 @@ export async function lireLaFosc(uid: string | null | undefined, deps: Dependanc
     "pageRequest.sortOrders": "column:PUBLICATION_DATE|direction:DESC",
   });
   const xmlListe = await lire(`${FOSC_API}/xml?${params}`, deps);
-  if (!xmlListe) return null;
+  if (!xmlListe) return MUETTE;
   let toutes: ReturnType<typeof publicationsDeLaListe>;
   try {
     toutes = publicationsDeLaListe(xmlListe);
   } catch {
-    return null;
+    return MUETTE;
   }
-  if (toutes.length === 0) return null;
+  if (toutes.length === 0) return /<total>\s*0\s*<\/total>/.test(xmlListe) ? AUCUNE : MUETTE;
   // Les plus récentes, et l'inscription (HR01) si elle est plus ancienne.
   const choisies = toutes.slice(0, FOSC_PUBLICATIONS_MAX - 1);
   const inscription = toutes.find((p) => p.sousRubrique === "HR01");
   if (inscription && !choisies.includes(inscription)) choisies.push(inscription);
   else if (toutes[FOSC_PUBLICATIONS_MAX - 1]) choisies.push(toutes[FOSC_PUBLICATIONS_MAX - 1]);
 
-  const lues: NonNullable<ReturnType<typeof publicationLue>>[] = [];
+  const lues: PublicationLue[] = [];
+  let repondu = 0;
   for (const p of choisies) {
     const url = `${FOSC_API}/${p.id}/xml`;
     const xml = await lire(url, deps);
     if (!xml) continue;
     try {
       const l = publicationLue(xml, ide, url);
+      repondu++;
       if (l) lues.push(l);
     } catch {
       // Une publication illisible : les autres restent.
     }
   }
-  if (lues.length === 0) return null;
+  if (lues.length === 0) return repondu > 0 ? AUCUNE : MUETTE;
   lues.sort((a, b) => b.date.localeCompare(a.date));
   const inscrite = lues.find((l) => l.genre === "inscription");
+  const avecCapital = lues.find((l) => l.capital);
+  const radiee = lues.find((l) => l.genre === "radiation");
+  // La faillite : le dernier événement de faillite, s'il la prononce (une révocation plus récente la lève).
+  const evenement = lues.find((l) => l.faillite);
   return {
-    capital: lues.find((l) => l.capital)?.capital ?? null,
-    dateInscription: inscrite ? (inscrite.journal ?? inscrite.date) : null,
+    etat: "lue",
+    capital: avecCapital ? { valeur: avecCapital.capital!, date: avecCapital.date, url: avecCapital.url } : null,
+    inscription: inscrite ? { date: inscrite.date, url: inscrite.url, journal: inscrite.journal ?? inscrite.date } : null,
+    radiation: radiee ? { date: radiee.date, url: radiee.url } : null,
+    faillite: evenement?.faillite === "prononcee" ? { date: evenement.date, url: evenement.url } : null,
     publications: lues.map(({ date, genre, texte, url }) => ({ date, genre, texte, url })),
   };
 }

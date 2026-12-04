@@ -25,6 +25,7 @@ export function FindButton({
   completRecente = false,
   reserve = null,
   pasUnBureau = false,
+  plafond = "ok",
 }: {
   architectId: string;
   hasEmail: boolean;
@@ -42,11 +43,17 @@ export function FindButton({
   reserve?: number | null;
   /** Une personne ou une fiche « à classer » : la recherche légère des coordonnées professionnelles (jamais la complète). */
   pasUnBureau?: boolean;
+  /** Le plafond du mois : réglé et suffisant (« ok »), à 0 (« zero »), ou ce qui reste ne couvre pas une recherche complète (« court »). */
+  plafond?: "ok" | "zero" | "court";
 }) {
   const [arme, setArme] = useState(false);
   const aide = pasUnBureau
     ? "Lecture de son site connu : gratuite ; recherche par l'IA : payante, sous votre plafond."
-    : `Lecture du site et du registre : gratuite ; recherche complète par l'IA : payante, jusqu'à ${reserve !== null ? dollars(reserve) : "quelques dollars"} de votre plafond.`;
+    : plafond === "zero"
+      ? "Lecture du site et du registre : gratuite ; la recherche complète par l'IA attend que le plafond soit réglé."
+      : plafond === "court"
+        ? "Lecture du site et du registre : gratuite ; la recherche complète par l'IA ne partira pas : il ne reste pas assez de plafond ce mois."
+        : `Lecture du site et du registre : gratuite ; recherche complète par l'IA : payante, jusqu'à ${reserve !== null ? dollars(reserve) : "quelques dollars"} de votre plafond.`;
   const variante = hasEmail || secondaire || dejaCherche || pasUnBureau ? "secondaire" : "principal";
   // Une recherche complète récente : le premier appui arme le bouton, sans rien lancer.
   if (!pasUnBureau && completRecente && !arme) {

@@ -62,3 +62,26 @@ export async function plafondDuMois(admin: SupabaseClient<Database>): Promise<nu
   const n = Number((data as { coordonnees_budget_usd?: unknown }).coordonnees_budget_usd ?? 0);
   return Number.isFinite(n) ? n : null;
 }
+
+/** Le début du mois civil à l'heure de Zurich (minuit du 1er), comme coordonnees_budget(). */
+export function debutDuMoisAZurich(maintenant = new Date()): Date {
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Zurich", year: "numeric", month: "2-digit" }).formatToParts(maintenant);
+  const an = Number(parts.find((p) => p.type === "year")?.value);
+  const mois = Number(parts.find((p) => p.type === "month")?.value);
+  const minuitUtc = Date.UTC(an, mois - 1, 1);
+  // Le décalage de Zurich à cet instant (1 h en hiver, 2 h en été ; jamais de changement d'heure le 1er à minuit).
+  const heure = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Zurich", hour: "2-digit", hourCycle: "h23" }).format(new Date(minuitUtc)));
+  return new Date(minuitUtc - heure * 3_600_000);
+}
+
+/**
+ * Ce qui reste du plafond ce mois (dollars), par une lecture LÉGÈRE (clé de service, index sur la date) : la somme des coûts
+ * du registre des recherches depuis le début du mois, réservations en cours comprises, comme coordonnees_budget() (qui est une
+ * lecture lourde). null si illisible.
+ */
+export async function resteDuMois(admin: SupabaseClient<Database>, plafondUsd: number, maintenant = new Date()): Promise<number | null> {
+  const { data, error } = await admin.from("architectes_recherches").select("cout_usd").gte("cherche_le", debutDuMoisAZurich(maintenant).toISOString()).limit(5000);
+  if (error || !data) return null;
+  const depense = data.reduce((s, r) => s + (Number((r as { cout_usd?: unknown }).cout_usd) || 0), 0);
+  return Math.max(0, Math.round((plafondUsd - depense) * 1e4) / 1e4);
+}

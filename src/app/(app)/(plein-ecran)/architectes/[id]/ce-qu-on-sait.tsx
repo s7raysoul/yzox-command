@@ -1,4 +1,4 @@
-import type { Dossier } from "@/architects/dossier";
+import { SUJETS_NON_TROUVE, type Dossier, type EssaisDuRegistre, type FeuilleDuDossier } from "@/architects/dossier";
 import { dollars } from "@/architects/phrases";
 import { longDate } from "@/lib/format";
 
@@ -49,6 +49,61 @@ function Lignes({ lignes }: { lignes: [string, string | null | undefined][] }) {
   );
 }
 
+/** Une ligne de la Feuille officielle : « libellé : valeur », puis « voir la publication du … » (le lien de CETTE publication). */
+function LigneFeuille({ libelle, valeur, date, url }: { libelle: string; valeur: string; date: string; url: string }) {
+  return (
+    <div className="text-courant text-encre [overflow-wrap:anywhere]">
+      <span className="font-semibold">{libelle} : </span>
+      <span>{valeur}</span>
+      <p className="text-second text-encre-2">
+        <a href={url} target="_blank" rel="noopener noreferrer" className="font-semibold text-action-texte underline">
+          publication du {longDate(date)}
+        </a>{" "}
+        dans la Feuille officielle suisse du commerce
+      </p>
+    </div>
+  );
+}
+
+/** Ce que la Feuille officielle a donné : radiation, faillite, capital, inscription, chacun avec sa publication. */
+function Feuille({ f }: { f: FeuilleDuDossier }) {
+  const lignes = [
+    f.radiation && <LigneFeuille key="r" libelle="Radiée" valeur={`le ${longDate(f.radiation.date)}`} date={f.radiation.date} url={f.radiation.url} />,
+    f.faillite && <LigneFeuille key="f" libelle="En faillite" valeur={`depuis le ${longDate(f.faillite.date)}`} date={f.faillite.date} url={f.faillite.url} />,
+    f.capital && <LigneFeuille key="c" libelle="Capital" valeur={f.capital.valeur} date={f.capital.date} url={f.capital.url} />,
+    f.inscription && <LigneFeuille key="i" libelle="Inscription" valeur={longDate(f.inscription.journal) ?? f.inscription.journal} date={f.inscription.date} url={f.inscription.url} />,
+  ].filter(Boolean);
+  return lignes.length ? <div className="space-y-1.5">{lignes}</div> : null;
+}
+
+/** Ce que l'application a essayé au registre, en mots simples. */
+export function phrasesDesEssais(e: EssaisDuRegistre | null | undefined): string[] {
+  if (!e) return [];
+  const registre = e.registre === "lu" ? "Registre du commerce : lu." : "Registre du commerce : pas d'entrée à ce nom.";
+  const feuille =
+    e.feuille === "lue"
+      ? `Feuille officielle : ${e.publications} publication${e.publications > 1 ? "s" : ""} lue${e.publications > 1 ? "s" : ""}.`
+      : e.feuille === "aucune"
+        ? "Feuille officielle : aucune publication depuis 2018."
+        : e.feuille === "muette"
+          ? "Feuille officielle : n'a pas répondu."
+          : null;
+  return [registre, feuille].filter((x): x is string => Boolean(x));
+}
+
+/** Une ligne « Pas trouvé » : le sujet en gras s'il est reconnu (« Réalisations : pas de page projets »). */
+function LigneNonTrouve({ t }: { t: string }) {
+  const i = t.indexOf(" : ");
+  const sujet = i > 0 ? t.slice(0, i) : "";
+  if (!(SUJETS_NON_TROUVE as readonly string[]).includes(sujet)) return <li className="text-courant text-encre [overflow-wrap:anywhere]">{t}</li>;
+  return (
+    <li className="text-courant text-encre [overflow-wrap:anywhere]">
+      <span className="font-semibold">{sujet} : </span>
+      {t.slice(i + 3)}
+    </li>
+  );
+}
+
 export type DossierAffiche = { dossier: Dossier; le: string; coutUsd: number | null };
 
 /**
@@ -79,17 +134,19 @@ export function CeQuOnSait({
   const d = complet?.dossier ?? gratuit?.dossier;
   if (!d) return null;
   const r = complet?.dossier.registre ?? null;
-  const o = complet?.dossier.registre.officiel ?? gratuit?.dossier.registre.officiel ?? null;
+  const o = gratuit?.dossier.registre.officiel ?? complet?.dossier.registre.officiel ?? null;
   const b = complet?.dossier.bureau ?? null;
   const personnes = masquerPersonnes ? [] : (r?.personnes ?? []);
   const lecture = gratuit?.dossier.lectureGratuite ?? complet?.dossier.lectureGratuite ?? null;
   const leLecture = gratuit?.dossier.lectureGratuite ? gratuit.le : complet?.le;
+  const f = o?.feuille ?? null;
+  const essais = phrasesDesEssais(gratuit?.dossier.essaye ?? complet?.dossier.essaye);
   const champsIA: [string, string | null | undefined][] = r
     ? [
         ["Forme", r.forme],
         // Le capital et l'inscription lus par le code dans la Feuille officielle passent avant ceux de l'IA.
-        ["Capital", o?.capital ? null : r.capital],
-        ["Inscription", o?.dateInscription ? null : r.dateInscription],
+        ["Capital", f?.capital ? null : r.capital],
+        ["Inscription", f?.inscription ? null : r.dateInscription],
         ["Siège", r.siege],
       ]
     : [];
@@ -109,17 +166,7 @@ export function CeQuOnSait({
                 ]}
               />
               <VuSur url={o.source} libelle="vu au registre du commerce ouvert :" />
-              {(o.capital || o.dateInscription) && (
-                <>
-                  <Lignes
-                    lignes={[
-                      ["Capital", o.capital],
-                      ["Inscription", o.dateInscription ? longDate(o.dateInscription) : null],
-                    ]}
-                  />
-                  <VuSur url={o.feuilleOfficielle ?? null} libelle="vu dans la Feuille officielle suisse du commerce :" />
-                </>
-              )}
+              {f && <Feuille f={f} />}
             </>
           )}
           {champsIA.some((c) => c[1]) && (
@@ -166,14 +213,15 @@ export function CeQuOnSait({
         <Rubrique titre="Pas trouvé">
           <ul className="space-y-1">
             {complet.dossier.nonTrouve.map((t, i) => (
-              <li key={i} className="text-courant text-encre [overflow-wrap:anywhere]">
-                {t}
-              </li>
+              <LigneNonTrouve key={i} t={t} />
             ))}
           </ul>
         </Rubrique>
       )}
       <div className="space-y-1 border-t border-filet px-[18px] py-3 text-second text-encre-2">
+        {essais.map((e) => (
+          <p key={e}>{e}</p>
+        ))}
         {lecture && leLecture && (
           <p className="[overflow-wrap:anywhere]">
             Site lu sans IA le {longDate(leLecture)} : {lecture}
