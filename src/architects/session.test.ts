@@ -231,7 +231,8 @@ test("seul le script de la session utilise ce chemin : l'application en ligne ne
   const racine = process.cwd();
   const tous = [...fichiers(join(racine, "src")), ...fichiers(join(racine, "netlify")), ...fichiers(join(racine, "scripts"))];
   const utilisateurs = tous
-    .filter((p) => !p.endsWith("session.test.ts") && !p.endsWith("database.types.ts") && !p.endsWith("faux-client-architectes.ts"))
+    // Hors essais (ils n'entrent pas dans l'application), types générés et faux client des essais.
+    .filter((p) => !p.includes(".test.") && !p.endsWith("database.types.ts") && !p.endsWith("faux-client-architectes.ts"))
     .filter((p) => {
       const t = readFileSync(p, "utf8");
       return /coordonnees_reserver_session|architects\/session["']|\.\/session["']/.test(t) && !p.endsWith(join("architects", "session.ts"));
