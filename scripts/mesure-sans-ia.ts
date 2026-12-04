@@ -41,9 +41,9 @@ async function main() {
   const fiches = ((data ?? []) as Fiche[]).filter((f) => !nomDeCollectivite(f.name)).slice(0, nombre);
   const localites = await localitesSuisses(admin);
   const fichier = join(resolve(sortie), `mesure-sans-ia-${new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19)}.tsv`);
-  const colonnes = ["fiche_id", "site_connu", "adresses_essayees", "site", "devine", "pages", "email", "telephone", "propositions", "secondes"];
+  const colonnes = ["fiche_id", "site_connu", "adresses_essayees", "site", "devine", "site_a_verifier", "pages", "email", "telephone", "propositions", "secondes"];
   writeFileSync(fichier, colonnes.join("\t") + "\n");
-  const t = { fiches: 0, sitesConnus: 0, sites: 0, devines: 0, emails: 0, telephones: 0, lesDeux: 0, auMoinsUn: 0, propositions: 0, pages: 0, essais: 0, secondes: 0 };
+  const t = { fiches: 0, sitesConnus: 0, sites: 0, devines: 0, aVerifier: 0, emailsAVerifier: 0, telsAVerifier: 0, sansEssaiNom: 0, emails: 0, telephones: 0, lesDeux: 0, auMoinsUn: 0, propositions: 0, pages: 0, essais: 0, secondes: 0 };
   const raisons = new Map<string, number>();
   console.log(`${fiches.length} bureaux sans e-mail ni téléphone ; base ${new URL(url).host} ; rien n'est écrit en base. Tableau : ${fichier}`);
   for (const [i, f] of fiches.entries()) {
@@ -54,6 +54,10 @@ async function main() {
     if (f.website) t.sitesConnus++;
     if (r.site) t.sites++;
     if (r.siteDevine) t.devines++;
+    if (r.siteAVerifier) t.aVerifier++;
+    if (r.refusees.some((x) => x.sorte === "email" && x.motif === "devine_a_verifier")) t.emailsAVerifier++;
+    if (r.refusees.some((x) => x.sorte === "telephone" && x.motif === "devine_a_verifier")) t.telsAVerifier++;
+    if (r.sansEssai === "nom") t.sansEssaiNom++;
     if (r.email) t.emails++;
     if (r.phone) t.telephones++;
     if (r.email && r.phone) t.lesDeux++;
@@ -65,7 +69,7 @@ async function main() {
     for (const x of r.refusees) raisons.set(`${x.sorte}:${x.motif}`, (raisons.get(`${x.sorte}:${x.motif}`) ?? 0) + 1);
     appendFileSync(
       fichier,
-      [f.id, f.website ? "oui" : "non", r.essayes.length, r.site ? "oui" : "non", r.siteDevine ? "oui" : "non", r.pagesLues.length, r.email ? r.email.confiance : "", r.phone ? r.phone.confiance : "", r.refusees.map((x) => `${x.sorte}:${x.motif}`).join(", "), s.toFixed(1)].join("\t") + "\n",
+      [f.id, f.website ? "oui" : "non", r.essayes.length, r.site ? "oui" : "non", r.siteDevine ? "oui" : "non", r.siteAVerifier ? "oui" : "non", r.pagesLues.length, r.email ? r.email.confiance : "", r.phone ? r.phone.confiance : "", r.refusees.map((x) => `${x.sorte}:${x.motif}`).join(", "), s.toFixed(1)].join("\t") + "\n",
     );
     if ((i + 1) % 10 === 0) console.log(`  ${i + 1}/${fiches.length}…`);
   }
@@ -74,8 +78,11 @@ async function main() {
     `Mesure de l'étape sans IA (${new Date().toISOString().slice(0, 10)}, aucun appel payant, rien écrit en base)`,
     `  bureaux : ${t.fiches} (dont ${t.sitesConnus} avec un site déjà sur la fiche)`,
     `  adresses évidentes essayées : ${t.essais} (${(t.essais / Math.max(1, t.fiches)).toFixed(1)} par fiche)`,
-    `  sites retenus : ${t.sites} (dont ${t.devines} trouvés par l'adresse évidente) ; pages lues sur ces sites : ${t.pages}`,
-    `  e-mails vérifiés : ${t.emails} ; téléphones vérifiés : ${t.telephones} ; les deux : ${t.lesDeux} ; au moins un : ${t.auMoinsUn}`,
+    `  noms qui ne donnent aucune adresse : ${t.sansEssaiNom}`,
+    `  sites ÉCRITS (preuve forte : la rue de la fiche sur une page) : ${t.sites} (dont ${t.devines} trouvés par l'adresse évidente)`,
+    `  sites trouvés d'après le nom SANS la rue : ${t.aVerifier}, proposés seulement (e-mail proposé : ${t.emailsAVerifier} ; téléphone proposé : ${t.telsAVerifier})`,
+    `  pages lues : ${t.pages}`,
+    `  e-mails écrits : ${t.emails} ; téléphones écrits : ${t.telephones} ; les deux : ${t.lesDeux} ; au moins un : ${t.auMoinsUn}`,
     `  bureaux pour qui l'IA ne partirait pas (les deux trouvés) : ${t.lesDeux}`,
     `  propositions (vues, pas vérifiées) : ${t.propositions}${[...raisons].map(([k, n]) => `\n    ${n} × ${k}`).join("")}`,
     `  temps : ${Math.round(t.secondes)} s en tout, ${(t.secondes / Math.max(1, t.fiches)).toFixed(1)} s par fiche en moyenne`,
