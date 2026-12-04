@@ -62,3 +62,33 @@ export async function refusEnvoiNePlusContacter(
   if (versLArchitecte && (await architecteDuChantierMarque(client, l.projectId))) return ENVOI_NE_PLUS_CONTACTER;
   return null;
 }
+
+/** Les adresses des fiches marquées, à plat (sans majuscules, sans espaces autour) ; une lecture impossible : null. */
+export async function adressesMarquees(client: Client): Promise<Set<string> | null> {
+  const { data, error } = await client.from("architects").select("email").eq("ne_plus_contacter", true);
+  if (error) return null;
+  return new Set((data ?? []).flatMap((a) => (a.email ? [String(a.email).trim().toLowerCase()] : [])));
+}
+
+/** Ce qui remplace, dans une ligne lue (la recherche générale), l'adresse d'une fiche marquée. */
+export const ADRESSE_MASQUEE = "ne plus contacter";
+
+/** Le texte, sans les adresses des fiches marquées (remplacées par « ne plus contacter »). */
+export function masquerLesAdresses(texte: string | null, marquees: ReadonlySet<string>): string | null {
+  if (!texte || marquees.size === 0) return texte;
+  return texte.replace(/[^\s@·,;]+@[^\s@·,;]+/g, (e) => (marquees.has(e.trim().toLowerCase()) ? ADRESSE_MASQUEE : e));
+}
+
+/**
+ * Les lignes de la recherche générale, sans l'adresse d'une fiche marquée dans leur détail (la base l'écrit : l'adresse d'un
+ * architecte, le destinataire d'une lettre). Une lecture légère, seulement si une ligne porte une adresse ; illisible : les
+ * adresses sont toutes retirées (dans le doute, rien en clair).
+ */
+export async function sansAdressesMarquees<T extends { detail: string | null }>(client: Client, lignes: T[]): Promise<T[]> {
+  if (!lignes.some((l) => l.detail?.includes("@"))) return lignes;
+  const marquees = await adressesMarquees(client);
+  return lignes.map((l) => ({
+    ...l,
+    detail: marquees ? masquerLesAdresses(l.detail, marquees) : (l.detail ?? "").replace(/[^\s@·,;]+@[^\s@·,;]+/g, "").replace(/(?:\s*·\s*)+$/, "") || null,
+  }));
+}

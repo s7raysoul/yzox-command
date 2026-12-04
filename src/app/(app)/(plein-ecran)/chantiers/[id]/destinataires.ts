@@ -30,11 +30,20 @@ const QUI: Record<string, string> = { architecte: "Architecte", requerant: "Requ
 
 const propre = (v: string | null) => (v ?? "").replace(/\s+/g, " ").trim() || null;
 
-/** Comment part la lettre ; null si elle est mise de côté ou n'a encore ni canal ni destinataire. */
-export function commentPart(l: LettreDestinataire): CommentPart | null {
+/** Ce que dit « Qui contacter » d'une lettre adressée à un architecte marqué « ne plus contacter » (aucune coordonnée). */
+export const LETTRE_ARCHITECTE_MARQUE = "Lettre à l'architecte : il a demandé à ne plus être contacté";
+
+/**
+ * Comment part la lettre ; null si elle est mise de côté ou n'a encore ni canal ni destinataire. architecteMarque : l'architecte
+ * du chantier est marqué « ne plus contacter » ; une lettre (ou un appel) qui va à lui ne montre alors aucune coordonnée.
+ */
+export function commentPart(l: LettreDestinataire, { architecteMarque = false }: { architecteMarque?: boolean | null } = {}): CommentPart | null {
   if (l.status === "ignore") return null;
   const qui = l.recipient_kind ? (QUI[l.recipient_kind] ?? null) : null;
   const tiers = l.recipient_kind === "requerant" || l.recipient_kind === "proprietaire";
+  if (versArchitecteMarque(architecteMarque, l.recipient_kind) && (l.channel || propre(l.recipient_email))) {
+    return { canal: l.channel === "courrier" || l.channel === "telephone" || l.channel === "email" ? l.channel : "inconnu", texte: LETTRE_ARCHITECTE_MARQUE, detail: null, qui, tiers: false };
+  }
   const nom = propre(l.recipient_name);
   const email = propre(l.recipient_email);
   const tel = propre(l.recipient_phone);

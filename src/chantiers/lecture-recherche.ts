@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { sansAdressesMarquees } from "@/architects/ne-plus-contacter";
 import type { Database } from "@/lib/database.types";
 import { erreurDeLecture } from "@/lib/supabase/base-occupee";
 import { FAMILLES, LIGNES_MAX, rechercheValable, RECHERCHE_MAX, type ChoixEntreprises, type Famille, type ResultatRecherche } from "./lecture";
@@ -89,7 +90,8 @@ export async function chercherPour(client: Client, texte: string, limite: number
     p_companies: companies(entreprises),
   });
   if (error) throw erreurDeLecture("Recherche impossible", error);
-  return rangerResultats((data ?? []) as unknown as Brut[]);
+  // « Ne plus contacter » : l'adresse d'une fiche marquée ne s'écrit pas dans le détail d'un résultat.
+  return rangerResultats(await sansAdressesMarquees(client, (data ?? []) as unknown as Brut[]));
 }
 
 /** La ligne d'un chantier pour le choix demandé ; horsChoix : il ne concerne pas l'entreprise choisie (lu pour toutes). */
