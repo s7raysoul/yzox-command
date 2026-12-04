@@ -993,6 +993,6 @@ test("relecture 5 : l'outil de lecture de page refusé par le compte arrête le 
     demanderAuService("consigne", "système", undefined, async () => {
       throw refus;
     }),
-    (e) => e instanceof SearchUnavailableError && /lecture de pages web/.test((e as Error).message),
+    (e) => e instanceof SearchUnavailableError && /lire les pages web/.test((e as Error).message),
   );
 });
