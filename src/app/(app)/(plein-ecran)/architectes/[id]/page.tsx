@@ -160,7 +160,7 @@ export default async function ArchitectPage({
     rechercheQuiTourne(id),
     // Qui a fait la dernière recherche aboutie des coordonnées (celle qui a posé email_checked_at : matin, bouton, session de travail…) : une lecture légère, par l'index
     // de la fiche dans le registre (20261208100000).
-    supabase.from("architectes_recherches").select("declenchee_par").eq("architect_id", id).eq("etat", "solde").neq("resultat", "echec").order("cherche_le", { ascending: false }).limit(1),
+    supabase.from("architectes_recherches").select("declenchee_par, cherche_le, resultat").eq("architect_id", id).eq("etat", "solde").neq("resultat", "echec").order("cherche_le", { ascending: false }).limit(1),
     // « Trouvé, à vérifier » (20261213100000) et qui a gardé une coordonnée : une lecture légère, par l'index de la fiche.
     supabase.from("architectes_propositions").select("id, sorte, valeur, source_url, raison, etat, decide_par, decide_le").eq("architect_id", id).in("etat", ["a_verifier", "gardee"]).order("cree_le").limit(30),
   ]);
@@ -218,6 +218,11 @@ export default async function ArchitectPage({
   const autres = projets.filter((p) => !enqueteEnCours(p, aujourdhui));
   // L'adresse dit « echec » (la tâche n'a pas pu partir) : la phrase d'échec et le bouton se montrent toujours.
   const parQui = derniere?.[0]?.declenchee_par ?? null;
+  // Un essai sans IA (v4.13) qui n'a pas marqué la fiche « cherchée » (l'IA n'est pas partie) : la fiche le dit, sans « Jamais cherché ».
+  const essaiSansIA =
+    !architect.email_checked_at && derniere?.[0]?.declenchee_par === "sans_ia" && derniere[0].cherche_le
+      ? `Dernier essai sans IA ${relativeDateTime(derniere[0].cherche_le)} : ${derniere[0].resultat === "rien" ? "rien trouvé" : "une partie trouvée"}`
+      : null;
   const tache = pasDeRecherche === "echec" ? null : (taches?.[0] ?? null);
   const rechercheEnCours = tache?.id ?? null;
   // Le plafond réel, lu au chargement (pas dans l'adresse), seulement si la fiche a encore quelque chose à chercher : une
@@ -304,7 +309,11 @@ export default async function ArchitectPage({
               sousTitre={marque ? "E-mail : ne plus contacter" : parQuiGardee("email", architect.email) ? `E-mail ${parQuiGardee("email", architect.email)}` : provenance ? `E-mail ${provenance}` : "E-mail"}
             />
           ) : (
-            <Ligne pastille={<Mail />} titre="E-mail pas connu" sousTitre={architect.email_checked_at ? phraseDerniereRecherche(relativeDateTime(architect.email_checked_at), parQui) : "Jamais cherché"} />
+            <Ligne
+              pastille={<Mail />}
+              titre="E-mail pas connu"
+              sousTitre={architect.email_checked_at ? phraseDerniereRecherche(relativeDateTime(architect.email_checked_at), parQui) : (essaiSansIA ?? "Jamais cherché")}
+            />
           )}
           {architect.phone && (
             <Ligne
