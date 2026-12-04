@@ -305,3 +305,12 @@ test("les phrases d'une fiche (v4.13) : ce qui a été essayé, les propositions
   );
   assert.equal(phraseRechercheUneFiche({ found: false, skipped: "Recherche déjà faite il y a moins de 90 jours." }), "Recherche déjà faite il y a moins de 90 jours.");
 });
+
+test("bilan du matin : une fiche refusée une fois par le plafond (pendant qu'une autre tourne), puis cherchée par l'IA, compte une seule fois", async () => {
+  // Reste pour une seule recherche à la fois : la seconde fiche est d'abord refusée (son étape sans IA notée), puis reprise.
+  const b = fauxClient({ architects: fiches(2) }, { budgetUsd: 2 });
+  const s = service(0.3);
+  const r = (await runArchitectsJob(b.client, {}, { deps: s.deps, pause: 0 })) as unknown as Record<string, number>;
+  assert.equal(r.searched, 2, "deux fiches, comptées une fois chacune");
+  assert.equal(r.searched, s.appels() + r.sansIA);
+});

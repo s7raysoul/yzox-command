@@ -304,3 +304,34 @@ test("registre par le nom : un bureau seulement, et seulement si la localité du
   const ailleurs = await registreParLeCode({ name: "Zorglub Architectes Sàrl", canton: "FR", address: "Rue de l'Essai 1, 1630 Bulle" }, { fetch: fausseLecture("Fribourg") });
   assert.equal(ailleurs, null, "une autre localité : pas par le nom");
 });
+
+test("le matin ne lance jamais la recherche complète (ni la tâche « Chercher les coordonnées maintenant »)", async () => {
+  const { runArchitectsJob } = await import("./job");
+  const b = fauxClient({ architects: [fiche(), fiche({ id: "a2", name: "Autre Essai Sàrl" })] }, { budgetUsd: 5 });
+  const d = deps(rapport());
+  d.demander = async () => ({ rapport: { ...rapport().coordonnees, note: "" } as never, consomme: consomme() });
+  await runArchitectsJob(b.client, {}, { deps: d, pause: 0 });
+  assert.equal(d.appels(), 0, "la recherche complète n'est jamais appelée");
+  assert.ok(b.tables.architectes_recherches.every((l) => l.declenchee_par !== "complete"));
+  assert.equal((b.tables.architectes_dossiers ?? []).length, 0);
+});
+
+test("deux recherches complètes en même temps sur la même fiche : la seconde est refusée (« déjà en cours »), une seule part", async () => {
+  const b = fauxClient({ architects: [fiche()] }, { budgetUsd: 5 });
+  let liberer: () => void = () => undefined;
+  const d = deps(rapport());
+  let n = 0;
+  d.demanderComplet = () =>
+    new Promise((ok) => {
+      n++;
+      liberer = () => ok({ rapport: rapport(), consomme: consomme() });
+    });
+  const premiere = chercherToutSurLeBureau(b.client, "a1", d);
+  await new Promise((r) => setTimeout(r, 5));
+  const seconde = await chercherToutSurLeBureau(b.client, "a1", d);
+  assert.equal(seconde.refus, "deja_en_cours");
+  liberer();
+  await premiere;
+  assert.equal(n, 1);
+  assert.equal(b.tables.architectes_recherches.filter((l) => l.declenchee_par === "complete").length, 1);
+});
