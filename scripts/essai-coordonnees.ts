@@ -1,12 +1,15 @@
 // L'essai payant de la recherche des coordonnées des architectes (accordé par le patron le 4.12.2026 : 30 fiches, 5 dollars au
 // plus), sur la BASE LOCALE seulement. Lancé par l'orchestrateur, jamais par un essai automatique.
 //
-// Usage : pnpm essai:coordonnees --a-blanc          → les fiches qui seraient cherchées et le coût au pire, sans rien appeler
-//         pnpm essai:coordonnees                    → 30 fiches de la file, « essai » au registre
-//         pnpm essai:coordonnees --nombre 10        → 10 fiches
+// v4.13 : À BLANC PAR DÉFAUT ; l'essai payant ne part qu'avec --pour-de-vrai, sous un plafond local de 3 $ au plus. Chaque
+// fiche passe d'abord par l'étape sans IA (adresse évidente du site, gratuite) : celles trouvées ainsi ne coûtent rien et sont
+// comptées à part (« sans_ia » au registre).
+// Usage : pnpm essai:coordonnees                    → à blanc : les fiches qui seraient cherchées et le coût au pire, sans rien appeler
+//         pnpm essai:coordonnees --pour-de-vrai     → 30 fiches de la file, « essai » au registre (payant)
+//         pnpm essai:coordonnees --pour-de-vrai --nombre 10 → 10 fiches
 //
 // Le plafond est celui de la base locale (coordonnees_budget) : à 0, l'essai refuse de partir. Pour l'essai accordé, le régler
-// d'abord à 5 dollars dans les Réglages locaux (administrateur), ou : select public.regler_budget_coordonnees(5, '<id admin>');
+// d'abord à 3 dollars au plus (v4.13) dans les Réglages locaux (administrateur), ou : select public.regler_budget_coordonnees(3, '<id admin>');
 // avec la clé de service. Chaque recherche est réservée sur le plafond avant de partir (src/architects/plafond.ts) : l'essai
 // s'arrête au plafond sans le dépasser.
 //
@@ -19,13 +22,14 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { enTacheDeFond } from "@/lib/supabase/base-occupee-reprise";
 
 const args = process.argv.slice(2);
-const aBlanc = args.includes("--a-blanc");
+// À blanc sauf --pour-de-vrai (--a-blanc reste accepté).
+const aBlanc = !args.includes("--pour-de-vrai") || args.includes("--a-blanc");
 const iNombre = args.indexOf("--nombre");
 const nombre = iNombre >= 0 ? Number(args[iNombre + 1]) : 30;
 
 const usd = (n: number) => `${n.toFixed(4)} $`;
-/** Le plafond de l'essai accordé par le patron (4.12.2026) : l'essai refuse un plafond local plus haut. */
-const PLAFOND_ACCORDE_USD = 5;
+/** Le plafond dur de l'essai (v4.13, à faire accorder par le patron) : l'essai refuse un plafond local plus haut. */
+const PLAFOND_ACCORDE_USD = 3;
 const mediane = (v: number[]) => {
   if (v.length === 0) return 0;
   const t = [...v].sort((a, b) => a - b);
@@ -60,6 +64,11 @@ async function solderLesRestes(admin: Admin, debutEssai: string): Promise<number
   return n;
 }
 
+/** Les pages ouvertes par l'IA (outil de lecture de page), d'après les résultats. */
+function abouties0(resultats: (ResultatRecherche | { erreur: string; coutUsd: number })[]): number {
+  return resultats.reduce((t, r) => t + ("erreur" in r ? 0 : (r.essais?.ia?.pages ?? 0)), 0);
+}
+
 async function main() {
   if (!Number.isInteger(nombre) || nombre < 1 || nombre > 200) throw new Error("--nombre : de 1 à 200.");
   // La base locale seulement : jamais la production (CLAUDE.md, règle 3).
@@ -92,7 +101,7 @@ async function main() {
     );
     const auPire = choisies.length * pire;
     console.log(`Coût au pire de ces ${choisies.length} recherches : ${usd(auPire)}.`);
-    if (budget.budget_usd <= 0) console.log("Plafond local à 0 $ : l'essai réel refuserait de partir. Réglez-le d'abord (5 $ pour l'essai accordé).");
+    if (budget.budget_usd <= 0) console.log("Plafond local à 0 $ : l'essai réel refuserait de partir. Réglez-le d'abord (3 $ au plus pour cet essai).");
     else if (budget.budget_usd > PLAFOND_ACCORDE_USD) console.log(`Plafond local au-dessus des ${PLAFOND_ACCORDE_USD} $ accordés : l'essai réel refuserait de partir.`);
     else if (auPire > budget.reste_usd) {
       console.log(
@@ -103,7 +112,7 @@ async function main() {
     return;
   }
 
-  if (budget.budget_usd <= 0) throw new Error("Le plafond local est à 0 $ : l'essai ne part pas. Réglez-le d'abord (5 $ pour l'essai accordé).");
+  if (budget.budget_usd <= 0) throw new Error("Le plafond local est à 0 $ : l'essai ne part pas. Réglez-le d'abord (3 $ au plus pour cet essai).");
   if (budget.budget_usd > PLAFOND_ACCORDE_USD) throw new Error(`Le plafond local (${usd(budget.budget_usd)}) dépasse les ${PLAFOND_ACCORDE_USD} $ accordés pour l'essai : l'essai ne part pas.`);
   if (!process.env.ANTHROPIC_API_KEY) throw new Error("ANTHROPIC_API_KEY manque dans .env.local.");
 
@@ -154,6 +163,9 @@ async function main() {
     .eq("declenchee_par", "essai")
     .gte("cherche_le", debutEssai);
   const registre = lignes ?? [];
+  // Les fiches trouvées sans IA (étape gratuite) pendant l'essai : comptées à part, à 0 $.
+  const { count: sansIA } = await admin.from("architectes_recherches").select("id", { count: "exact", head: true }).eq("declenchee_par", "sans_ia").gte("cherche_le", debutEssai);
+  const pagesIA = abouties0(resultats);
   const jetons = registre.map((l) => Number(l.jetons_entree));
 
   const abouties = resultats.filter((r): r is ResultatRecherche => !("erreur" in r) && !r.skipped);
@@ -183,6 +195,8 @@ async function main() {
     "rien trouvé": avec((l) => l.resultat === "rien"),
     "échecs": avec((l) => l.resultat === "echec"),
     "recherches web": registre.reduce((t, l) => t + Number(l.recherches_web), 0),
+    "pages ouvertes par l'IA": pagesIA,
+    "fiches trouvées sans IA (0 $)": sansIA ?? 0,
     "coût total": usd(coutRegistre),
     "coût moyen par fiche": n > 0 ? usd(coutRegistre / n) : "—",
     "part avec au moins une coordonnée": pct(avec((l) => l.email_trouve || l.telephone_trouve), n),
