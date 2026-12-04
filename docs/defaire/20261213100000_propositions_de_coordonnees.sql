@@ -1,8 +1,7 @@
 -- Défaire la migration 20261213100000_propositions_de_coordonnees, en une seule transaction. À passer EN PREMIER (avant celui
 -- de 20261212100000).
 --   0. Remettre d'abord le code qui ne connaît ni « sans_ia » ni les propositions.
---   1. Les gestes « Garder » et « Écarter », le déclencheur des fiches, la table des propositions et celle des réponses
---      collées d'un assistant sont retirés (PERDU : les réponses collées, et les
+--   1. Les gestes « Garder » et « Écarter », le déclencheur des fiches et la table des propositions sont retirés (PERDU : les
 --      propositions « à vérifier », gardées et écartées ; les coordonnées déjà GARDÉES restent sur les fiches, leur
 --      confiance « gardee » devient « manuel » : saisie par un membre). Le nombre effacé est dit.
 --   2. coordonnees_reserver_sans_ia est retirée.
@@ -39,7 +38,6 @@ drop function if exists public.architects_propositions_apres();
 drop function if exists public.architectes_proposition_garder(uuid);
 drop function if exists public.architectes_proposition_ecarter(uuid);
 drop table if exists public.architectes_propositions;
-drop table if exists public.architectes_reponses_assistant;
 drop function if exists public.architectes_propositions_avant();
 update public.architects set email_confidence = 'manuel' where email_confidence = 'gardee';
 update public.architects set phone_confidence = 'manuel' where phone_confidence = 'gardee';

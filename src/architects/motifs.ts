@@ -43,7 +43,6 @@ export const MOTIFS = {
   evident_a_verifier: "un site a été trouvé d'après le nom, sans la rue de la fiche : proposé, rien n'est écrit",
   devine_a_verifier: "site trouvé d'après le nom du bureau, sans la rue de la fiche",
   autre_domaine: "l'adresse e-mail est sur un autre domaine que le site du bureau",
-  assistant: "donnée par l'assistant du patron (réponse collée sur la fiche)",
   // Le service.
   echec: "la recherche a échoué (voir l'erreur)",
 } as const;
@@ -94,7 +93,6 @@ export const DOUTES: Partial<Record<Motif, string>> = {
   non_verifie: "le nom ou la localité de la fiche ne sont pas sur la page d'accueil de ce site",
   autre_domaine: "l'adresse e-mail est sur un autre domaine que le site du bureau",
   devine_a_verifier: "site trouvé d'après le nom du bureau : vérifiez que c'est bien lui",
-  assistant: "donné par votre assistant : à vérifier",
 };
 
 /** Le motif fait-il une proposition ? (Les règles de vie privée sont appliquées avant : un motif « privee » n'arrive jamais ici.) */

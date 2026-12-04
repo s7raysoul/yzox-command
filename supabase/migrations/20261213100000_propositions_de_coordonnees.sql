@@ -32,9 +32,6 @@
 --    a pas déjà une et n'est pas « ne plus contacter » ; la proposition garde qui l'a gardée et quand. « Écarter » la marque
 --    écartée : elle ne revient plus.
 --    architects.phone_confidence accepte « gardee » (une coordonnée trouvée, gardée par un membre).
--- 7. architectes_reponses_assistant : les réponses d'un assistant (ChatGPT, Claude…) collées sur la fiche par un membre
---    (texte brut borné ; lecture par l'équipe, écriture par le serveur). Une proposition tirée d'une telle réponse peut
---    n'avoir aucune page source (raison « assistant » seulement).
 --
 -- Compatible avec le code déjà en ligne : il ne lit ni n'écrit « sans_ia » ni la nouvelle table ; ses appels de
 -- coordonnees_reserver, coordonnees_reserver_session, coordonnees_solder et coordonnees_budget se comportent comme avant
@@ -293,8 +290,7 @@ create table public.architectes_propositions (
       when 'telephone' then regexp_replace(regexp_replace(regexp_replace(valeur, '\(\s*0\s*\)', '', 'g'), '\D', '', 'g'), '^(00)?41', '0')
       else lower(regexp_replace(regexp_replace(btrim(valeur), '^https?://(www\.)?', '', 'i'), '[/?#:].*$', ''))
     end) stored,
-  -- La page où la coordonnée a été vue ; null pour une coordonnée tirée d'une réponse collée qui ne cite aucune page.
-  source_url text,
+  source_url text not null,
   raison text not null,
   etat text not null default 'a_verifier',
   cree_le timestamptz not null default now(),
@@ -308,10 +304,8 @@ create table public.architectes_propositions (
       else char_length(valeur) <= 300 and valeur ~* '^https?://[^\s/]+\.[^\s/]+'
     end),
   constraint architectes_propositions_source check (
-    source_url is null
-    or (char_length(source_url) <= 500 and source_url ~* '^https?://[^\s/]+\.[^\s/]+'
-        and source_url !~* '^https?://([^/?#]*\.)?(local|search|architectes)\.ch\.?([:/?#]|$)')),
-  constraint architectes_propositions_source_ou_assistant check (source_url is not null or raison = 'assistant'),
+    char_length(source_url) <= 500 and source_url ~* '^https?://[^\s/]+\.[^\s/]+'
+    and source_url !~* '^https?://([^/?#]*\.)?(local|search|architectes)\.ch\.?([:/?#]|$)'),
   constraint architectes_propositions_site_interdit check (
     sorte <> 'site' or valeur !~* '^https?://([^/?#]*\.)?(local|search|architectes)\.ch\.?([:/?#]|$)'),
   constraint architectes_propositions_raison check (raison ~ '^[a-z_]{1,60}$'),
@@ -400,36 +394,6 @@ create trigger architects_propositions_apres
         or (new.phone is not null and old.phone is null)
         or (new.website is not null and old.website is null))
   execute function public.architects_propositions_apres();
-
--- =====================================================================================================================
--- 5 bis. Les réponses collées d'un assistant (« Demander à ChatGPT / à Claude », v4.13) : le patron pose la question dans SON
--- assistant et colle la réponse sur la fiche. Gardée telle quelle, en texte brut (jamais interprétée), bornée ; lecture par
--- l'équipe, écriture par le serveur (après vérification de l'équipe) ; rien pour anon. Ses e-mails, numéros et sites
--- deviennent des propositions (raison « assistant »), jamais des coordonnées de la fiche.
-
-create table public.architectes_reponses_assistant (
-  id uuid primary key default gen_random_uuid(),
-  architect_id uuid not null references public.architects (id) on delete cascade,
-  texte text not null,
-  colle_le timestamptz not null default now(),
-  colle_par uuid references auth.users (id) on delete set null,
-  constraint architectes_reponses_assistant_texte check (char_length(btrim(texte)) between 1 and 20000)
-);
-
-comment on table public.architectes_reponses_assistant is
-  'Les réponses d''un assistant (ChatGPT, Claude…) collées sur la fiche par un membre : texte brut, borné, jamais interprété. Écriture par le serveur (20261213100000).';
-
-create index architectes_reponses_assistant_fiche_idx on public.architectes_reponses_assistant (architect_id, colle_le desc);
-create index architectes_reponses_assistant_colle_par_idx on public.architectes_reponses_assistant (colle_par) where colle_par is not null;
-
-alter table public.architectes_reponses_assistant enable row level security;
-
-create policy "Équipe : lecture des réponses d'assistant" on public.architectes_reponses_assistant
-  for select to authenticated using ((select public.is_team_member()));
-
-revoke all on table public.architectes_reponses_assistant from public, anon, authenticated;
-grant select on table public.architectes_reponses_assistant to authenticated;
-grant select, insert, delete on table public.architectes_reponses_assistant to service_role;
 
 -- =====================================================================================================================
 -- 6. Les gestes d'un membre.

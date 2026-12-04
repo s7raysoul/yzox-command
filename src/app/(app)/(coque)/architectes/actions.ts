@@ -5,8 +5,6 @@ import { lireFormulaireAjout, lireReponseAjout, validerAjout, type ErreursAjout,
 import { estUnCanton, nomDuCanton } from "@/architects/cantons";
 import { adresseDuCarnet, argumentsDeRecherche, ficheDepuisLaListe, lieuDeLaFiche, lireFiltres, lireReponseChercher, type Fiche, type Filtres } from "@/architects/carnet";
 import { searchKey } from "@/architects/normalize";
-import { enregistrerPropositions, localitesSuisses } from "@/architects/coordonnees";
-import { REPONSE_MAX, propositionsDuTexte, texteColle } from "@/architects/reponse-assistant";
 import { REPORT_RATE, phraseCorriges, reporterLEmail } from "@/architects/recipients";
 import { isSafePublicUrl } from "@/architects/safe-url";
 import { adresseApresAjout, ajouterDepuisLeRegistre, cleDuRegistre, lancerApresAjout, raisonDuRegistre, type Lancement, type RaisonPasDeRecherche } from "@/architects/annuaire";
@@ -369,36 +367,4 @@ export async function ecarterProposition(propositionId: string): Promise<{ error
   revalidatePath("/architectes");
   revalidatePath("/architectes/a-verifier");
   return { message: "Écartée : elle ne reviendra plus." };
-}
-
-/**
- * « Coller la réponse » de l'assistant du patron (ChatGPT, Claude…), v4.13. Sans aucun appel à l'IA : le texte est gardé tel
- * quel sur la fiche (note datée, texte brut, borné), et ses e-mails, numéros suisses et sites deviennent des propositions
- * (« Trouvé, à vérifier », raison « assistant ») ; jamais écrits seuls sur la fiche. Une fiche qui n'est pas un bureau, ou
- * « ne plus contacter » : la note seule.
- */
-export async function collerReponseAssistant(architectId: string, _prev: FormState, formData: FormData): Promise<FormState> {
-  const { supabase, user } = await requireUser();
-  if (!UUID_RE.test(architectId)) return { error: "Architecte introuvable." };
-  const refus = await refusHorsEquipe(supabase, user.id);
-  if (refus) return { error: refus };
-  const brut = formData.get("reponse");
-  if (typeof brut === "string" && brut.length > REPONSE_MAX * 2) return { error: "Le texte est trop long (20 000 caractères au plus)." };
-  const texte = texteColle(brut);
-  if (!texte) return { error: "Collez d'abord la réponse de votre assistant." };
-  if (typeof brut === "string" && brut.trim().length > REPONSE_MAX) return { error: "Le texte est trop long (20 000 caractères au plus)." };
-  const admin = createAdminClient();
-  // La fiche relue avec les droits de l'utilisateur (un compte hors de l'équipe ne la lit pas).
-  const { data: fiche } = await supabase.from("architects").select("id, name, nature, address, ne_plus_contacter").eq("id", architectId).maybeSingle();
-  if (!fiche) return { error: "Architecte introuvable." };
-  const { error } = await admin.from("architectes_reponses_assistant").insert({ architect_id: fiche.id, texte, colle_par: user.id });
-  if (error) return { error: "Enregistrement impossible : réessayez." };
-  const refusees = fiche.ne_plus_contacter ? [] : propositionsDuTexte(texte, fiche, { localites: await localitesSuisses(admin) });
-  const n = refusees.length ? await enregistrerPropositions(admin, fiche.id, null, refusees) : 0;
-  revalidatePath(`/architectes/${fiche.id}`);
-  if (n > 0) {
-    revalidatePath("/architectes");
-    revalidatePath("/architectes/a-verifier");
-  }
-  return { message: n > 0 ? `Réponse gardée. ${n} coordonnée${n > 1 ? "s" : ""} à vérifier, plus bas.` : "Réponse gardée sur la fiche." };
 }
