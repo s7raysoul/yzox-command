@@ -201,7 +201,9 @@ Ce qui change pour l'équipe dès le déploiement :
 
 **Défaire** : Netlify, **Deploys**, le dernier déploiement de la v3.5 (07.11.2026), **Publish deploy**. Rien à défaire dans la base. Le numéro de build de `/login` redevient celui noté à l'étape 1. Attention : après ce retour en arrière, `main` contient toujours le correctif, et la prochaine publication de `main` le remettrait en ligne ; si le correctif lui-même est en cause, il faut d'abord le corriger ou l'annuler dans `main` (et vérifier dans Netlify que la publication automatique n'est pas restée bloquée sur l'ancien déploiement).
 
-### Mise à jour v4.10 « chercher un architecte par son nom, dans le registre du commerce » (en préparation, pas en ligne)
+### Mise à jour v4.10 « chercher un architecte par son nom, dans le registre du commerce » (en ligne depuis le 4.12.2026)
+
+**Fait le 4.12.2026** (accord du patron : « mets en ligne la recherche par nom »). Avant, en lecture seule : aucune tâche en cours ni en file depuis deux jours, 519 tâches, 131 migrations, 662 fiches (aucune d'origine « annuaire », 2 e-mails), registre des recherches vide, plafond à 0,00 $. Fusion de `recherche-par-nom` dans `main` (`197823e1`) ; sur `main` : types 0, style 0, 2 791 tests, 2 786 réussis, 0 échec, 5 sautés (voulus), construction réussie, les cinq fonctions de fond se chargent ; aucun fichier sous `supabase/` dans la fusion ; aucun fichier vu par un client (devis, vitrine, e-mails, PDF, exports, manifest, icône) parmi les 33 fichiers de code changés. `git push origin main`, déploiement `6b128c0d026f78d27f5fe2a0` prêt : `/login` 200 sur `https://www.erigo.ch` et sur `https://yzoxcommand.netlify.app` (sans `Location`), `https://erigo.ch/login` 301 vers `www` ; `/architectes`, `/architectes?q=…`, `/chercher`, `/parametres` renvoient à la connexion sans session ; journal des fonctions sans erreur ni « n'est pas retenue ».
 
 Branche `recherche-par-nom`. **Code seulement : aucune migration, aucune variable nouvelle.** La base a déjà l'origine « annuaire » et les colonnes de source (v4.9).
 
