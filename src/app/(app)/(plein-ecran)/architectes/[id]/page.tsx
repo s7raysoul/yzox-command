@@ -4,6 +4,8 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import { lieuDeLaFiche, natureLue, retourVersLaListe } from "@/architects/carnet";
 import { localityOf } from "@/architects/normalize";
+import { coutAuPireComplet, dossierLu, dossierVide } from "@/architects/dossier";
+import { dollars } from "@/architects/phrases";
 import { phraseDerniereRecherche } from "@/architects/phrases";
 import { phrasePlafondAZero, plafondDuMois } from "@/architects/plafond";
 import { isAdmin } from "@/lib/auth";
@@ -35,6 +37,7 @@ import { FindButton } from "./find-button";
 import { NatureDeLaFiche } from "./nature-de-la-fiche";
 import { NePlusContacter } from "./ne-plus-contacter";
 import { NotesForm } from "./notes-form";
+import { CeQuOnSait } from "./ce-qu-on-sait";
 import { Propositions, type Proposition } from "./propositions";
 import { RechercheEnCours } from "./recherche-en-cours";
 import { EN_FILE_RECENTE_MS, SUIVI_MAX_MS } from "@/architects/suivi";
@@ -132,7 +135,7 @@ export default async function ArchitectPage({
   if (!UUID_RE.test(id)) notFound();
   const { supabase } = await requireUser();
 
-  const [architect, { data: projects, count: nbProjets }, { data: sent, count: nbEnvois }, marks, lieu, { data: membres }, { data: journal }, { data: taches }, { data: derniere }, { data: propositionsLues }] = await Promise.all([
+  const [architect, { data: projects, count: nbProjets }, { data: sent, count: nbEnvois }, marks, lieu, { data: membres }, { data: journal }, { data: taches }, { data: derniere }, { data: propositionsLues }, { data: dossiers }] = await Promise.all([
     loadArchitect(id),
     supabase
       .from("projects")
@@ -163,6 +166,8 @@ export default async function ArchitectPage({
     supabase.from("architectes_recherches").select("declenchee_par, cherche_le, resultat").eq("architect_id", id).eq("etat", "solde").neq("resultat", "echec").order("cherche_le", { ascending: false }).limit(1),
     // « Trouvé, à vérifier » (20261213100000) et qui a gardé une coordonnée : une lecture légère, par l'index de la fiche.
     supabase.from("architectes_propositions").select("id, sorte, valeur, source_url, raison, etat, decide_par, decide_le").eq("architect_id", id).in("etat", ["a_verifier", "gardee"]).order("cree_le").limit(30),
+    // Le dernier dossier de la recherche complète (v4.13) : une lecture légère, par l'index de la fiche.
+    supabase.from("architectes_dossiers").select("rapport, cherche_le, cout_usd").eq("architect_id", id).order("cherche_le", { ascending: false }).limit(1),
   ]);
   if (!architect) notFound();
 
@@ -228,8 +233,14 @@ export default async function ArchitectPage({
   // Le plafond réel, lu au chargement (pas dans l'adresse), seulement si la fiche a encore quelque chose à chercher : une
   // lecture légère de app_settings par la clé de service (fermée à l'équipe ; coordonnees_budget, elle, est une lecture
   // lourde). Il ne dit que « à 0 » ; un plafond épuisé se dit au moment de chercher (la base refuse, le bouton le dit).
-  const aChercher = !lieu?.ne_plus_contacter && !(architect.email && architect.phone);
+  // La recherche complète part même quand l'e-mail et le téléphone sont connus : le plafond se lit pour toute fiche non marquée.
+  const aChercher = !lieu?.ne_plus_contacter;
   const plafond = aChercher && !rechercheEnCours ? await plafondDuMois(createAdminClient()) : null;
+  const dossierBrut = dossiers?.[0] ?? null;
+  const dossier = dossierBrut ? dossierLu(dossierBrut.rapport) : null;
+  const pireComplet = coutAuPireComplet();
+  // Le plafond réglé ne couvre pas une recherche complète au pire : seule la lecture gratuite du site se fera.
+  const plafondCourt = plafond !== null && plafond > 0 && plafond < pireComplet;
   const plafondAZero = plafond !== null && plafond <= 0;
   const admin = plafondAZero ? await isAdmin(supabase, (await requireUser()).user.id) : false;
   const reglerLePlafond = `/parametres?retour=${encodeURIComponent(`/architectes/${id}`)}#coordonnees`;
@@ -296,7 +307,7 @@ export default async function ArchitectPage({
             </BoutonLien>
           </div>
         )}
-        <Carte titre="Pour le joindre">
+        <Carte titre={`Ce qu'on sait de ${ceci}`}>
           {architect.email ? (
             <Ligne
               // Marquée « ne plus contacter » : l'adresse se lit, mais ne s'ouvre plus d'un appui.
@@ -341,9 +352,27 @@ export default async function ArchitectPage({
               Voir la page d&apos;où vient l&apos;e-mail
             </a>
           )}
+          {dossier && dossierBrut && !dossierVide(dossier) && <CeQuOnSait dossier={dossier} le={dossierBrut.cherche_le} coutUsd={Number(dossierBrut.cout_usd)} />}
+          {dossier && dossierBrut && dossierVide(dossier) && (
+            <p className="border-t border-filet px-[18px] py-3 text-second text-encre-2">
+              Recherche complète du {longDate(dossierBrut.cherche_le)} : rien de plus trouvé sur le registre du commerce ni sur le bureau.
+              {dossier.nonTrouve.length ? ` ${dossier.nonTrouve.join(" · ")}` : ""}
+            </p>
+          )}
+          {!marque && !rechercheEnCours && plafondCourt && (
+            <div className="space-y-2 border-t border-filet px-[18px] py-3">
+              <p className="text-second text-encre-2">
+                La recherche complète demande jusqu&apos;à {dollars(pireComplet)} du plafond ; il est réglé à {dollars(plafond ?? 0)} par mois : seule la lecture gratuite du site se
+                fera.
+              </p>
+              <BoutonLien href={reglerLePlafond} variante="secondaire" taille="compacte">
+                Régler le plafond
+              </BoutonLien>
+            </div>
+          )}
           <div className="flex flex-col gap-2.5 border-t border-filet px-[18px] pt-3 pb-2 sm:flex-row sm:flex-wrap sm:items-start">
-            {/* Marquée : ses coordonnées ne se cherchent plus. */}
-            {!marque && !rechercheEnCours && <FindButton architectId={architect.id} hasEmail={Boolean(architect.email)} secondaire={plafondAZero} />}
+            {/* Marquée : ses coordonnées ne se cherchent plus. Le seul bouton de recherche : « Tout chercher » (v4.13). */}
+            {!marque && !rechercheEnCours && <FindButton architectId={architect.id} hasEmail={Boolean(architect.email)} secondaire={plafondAZero} ceci={ceci} dejaCherche={Boolean(dossierBrut)} />}
             <ContactForm architectId={architect.id} nom={architect.name} email={architect.email} website={architect.website} phone={architect.phone} address={architect.address} />
             {/* Chercher soi-même : une recherche Google ouverte dans votre navigateur (l'application n'interroge pas Google). */}
             {!marque && (

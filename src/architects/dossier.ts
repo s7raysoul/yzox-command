@@ -1,0 +1,573 @@
+// La recherche complète d'un bureau (« Tout chercher sur ce bureau », v4.13 ; demande du patron : « quand je clique, ça
+// lance une recherche […] toutes les informations sur le bureau : les parts sociales, les projets en cours, le numéro de
+// téléphone, le mail ») : un seul geste, tout se remplit.
+//
+// Déroulé (chercherToutSurLeBureau) :
+//   1. l'étape sans IA (src/architects/adresse-evidente.ts), gratuite, s'il manque une coordonnée ;
+//   2. le registre du commerce ouvert (LINDAS, src/architects/registre.ts), lu par le CODE, gratuitement : raison sociale,
+//      forme, adresse, but (par le n° IDE de la fiche, sinon par son nom s'il ne désigne qu'une entreprise) ;
+//   3. la recherche complète par l'IA (recherche web + lecture de page, PORTEE_COMPLETE), réservée sur le plafond (ligne
+//      « complete » au registre des recherches), qui rend un rapport strict (report_bureau) : coordonnées, registre (capital,
+//      date d'inscription, personnes avec leur fonction et leurs parts), bureau (taille, spécialités, réalisations), non trouvé ;
+//      chaque information avec la page où elle a été lue ;
+//   4. le rapport est validé strictement (donnée hostile possible : formes, longueurs, adresses http(s) publiques, sites
+//      interdits écartés ; JAMAIS le domicile ni la commune d'origine d'une personne) ;
+//   5. ses coordonnées passent par la vérification de toujours (verifierLeRapport) : écrites si vérifiées, sinon proposées ;
+//   6. le dossier est gardé (architectes_dossiers) avec ses sources, sa date et son coût ; le solde dit le coût réel.
+// Une fiche qui n'est pas un bureau : seulement l'activité professionnelle (son bureau, ses coordonnées professionnelles) ;
+// aucune personne du registre n'est gardée. Les associés et gérants d'un bureau viennent du registre public, s'affichent avec
+// leur source, ne créent aucune fiche et ne sont pas cherchés à leur tour.
+
+import type Anthropic from "@anthropic-ai/sdk";
+import { IA_PAS_BRANCHEE } from "@/lib/ia";
+import { chercherSansIA, type ResultatSansIA } from "./adresse-evidente";
+import {
+  CONSIGNE_SYSTEME,
+  DELAI_SERVICE_MS,
+  EchecPaye,
+  MODELE,
+  RIEN,
+  RechercheEchouee,
+  SearchUnavailableError,
+  attendreParDefaut,
+  completerLesLettres,
+  consignePour,
+  consommationVide,
+  coutAuPireDe,
+  coutDe,
+  demanderAvecPortee,
+  ecrireSurLaFiche,
+  enregistrerPropositions,
+  fusionner,
+  lirePageAvecAdresseParDefaut,
+  preparerLaFiche,
+  resultatDe,
+  solder,
+  sourcesEcrites,
+  verificationSansIA,
+  verifierLeRapport,
+  type Admin,
+  type Consommation,
+  type Dependances,
+  type Ecrit,
+  type FichePrete,
+  type Portee,
+  type RaisonRefus,
+  type Rapport,
+  type ResultatRecherche,
+  type Solde,
+  type Verification,
+} from "./coordonnees";
+import { code } from "./motifs";
+import { searchKey } from "./normalize";
+import { FORME_INDIVIDUELLE, adresseDeLEntreprise, butParUid, chercherAuRegistre, entrepriseParUid, nomSansMention, uidLisible, type Dependances as DependancesRegistre } from "./registre";
+import { isSafePublicUrl } from "./safe-url";
+import { sourceInterdite } from "./sites-interdits";
+
+// ——— Les bornes de la recherche complète et son coût au pire ———
+// Les mêmes règles que la recherche légère (coordonnees.ts : le contrôle entre deux appels, aucune réponse de repli, la
+// lecture de page sans coût en plus des jetons), avec plus de place : 5 recherches web, 6 pages, une sortie de 8 000 jetons
+// (le rapport est plus long), une marge d'entrée de 250 000 jetons par appel (une réserve, pas une borne : voir coordonnees.ts).
+// Coût au pire (Sonnet 5.5) : 3 × (250 000 × 2 $ + 8 000 × 10 $) / 1 000 000 + 5 × 0,01 $ = 1,79 $.
+
+const texteOuNull = { anyOf: [{ type: "string" }, { type: "null" }] };
+const typeSource = { anyOf: [{ type: "string", enum: ["site_du_bureau", "annuaire_professionnel", "autre"] }, { type: "null" }] };
+const confiance = { type: "string", enum: ["haute", "moyenne", "faible"] };
+
+/** Le rapport strict de la recherche complète (le modèle l'appelle une fois, à la fin). */
+export const OUTIL_DOSSIER = {
+  name: "report_bureau",
+  description: "Rapporte tout ce qui a été trouvé sur le bureau ou la personne. À appeler une seule fois, à la fin, même quand presque rien n'a été trouvé.",
+  strict: true,
+  input_schema: {
+    type: "object" as const,
+    additionalProperties: false,
+    required: ["coordonnees", "registre", "bureau", "non_trouve", "note"],
+    properties: {
+      coordonnees: {
+        type: "object",
+        additionalProperties: false,
+        required: ["email", "email_source_url", "email_source_type", "email_confidence", "telephone", "telephone_source_url", "telephone_source_type", "telephone_confidence", "website", "coordonnees_privees"],
+        properties: {
+          email: { ...texteOuNull, description: "E-mail professionnel lu tel quel sur une page, sinon null." },
+          email_source_url: texteOuNull,
+          email_source_type: typeSource,
+          email_confidence: confiance,
+          telephone: { ...texteOuNull, description: "Téléphone professionnel lu tel quel sur une page, sinon null." },
+          telephone_source_url: texteOuNull,
+          telephone_source_type: typeSource,
+          telephone_confidence: confiance,
+          website: { ...texteOuNull, description: "Page d'accueil officielle, sinon null." },
+          coordonnees_privees: { type: "boolean" },
+        },
+      },
+      registre: {
+        type: "object",
+        additionalProperties: false,
+        required: ["forme", "capital", "date_inscription", "siege", "source_url", "personnes"],
+        properties: {
+          forme: { ...texteOuNull, description: "Forme juridique (Sàrl, SA, raison individuelle…)." },
+          capital: { ...texteOuNull, description: "Capital social tel qu'écrit (« CHF 20'000 »), sinon null." },
+          date_inscription: { ...texteOuNull, description: "Date d'inscription au registre du commerce, sinon null." },
+          siege: { ...texteOuNull, description: "Commune du siège." },
+          source_url: { ...texteOuNull, description: "Page où ces informations du registre ont été lues." },
+          personnes: {
+            type: "array",
+            description: "Personnes inscrites au registre du commerce pour cette entreprise : nom et fonction seulement. JAMAIS le domicile ni la commune d'origine.",
+            items: {
+              type: "object",
+              additionalProperties: false,
+              required: ["nom", "fonction", "parts", "signature", "source_url"],
+              properties: {
+                nom: { type: "string", description: "Prénom et nom, sans domicile ni lieu d'origine." },
+                fonction: { type: "string", description: "Associé, associé gérant, gérant, administrateur, président…" },
+                parts: { ...texteOuNull, description: "Parts sociales publiées (« 10 parts de CHF 1'000 »), sinon null." },
+                signature: { ...texteOuNull, description: "Signature individuelle, collective à deux…, sinon null." },
+                source_url: { type: "string" },
+              },
+            },
+          },
+        },
+      },
+      bureau: {
+        type: "object",
+        additionalProperties: false,
+        required: ["taille", "specialites", "source_url", "realisations"],
+        properties: {
+          taille: { ...texteOuNull, description: "Taille du bureau (nombre de collaborateurs) si elle est publiée." },
+          specialites: { type: "array", items: { type: "string" } },
+          source_url: texteOuNull,
+          realisations: {
+            type: "array",
+            description: "Quelques réalisations ou projets récents en Suisse romande.",
+            items: {
+              type: "object",
+              additionalProperties: false,
+              required: ["titre", "lieu", "annee", "source_url"],
+              properties: { titre: { type: "string" }, lieu: texteOuNull, annee: texteOuNull, source_url: { type: "string" } },
+            },
+          },
+        },
+      },
+      non_trouve: { type: "array", items: { type: "string" }, description: "Ce qui n'a pas été trouvé (phrases courtes)." },
+      note: { type: "string", description: "Une phrase : où les informations ont été trouvées." },
+    },
+  },
+};
+
+export const PORTEE_COMPLETE: Portee = {
+  tours: 3,
+  recherches: 5,
+  pages: 6,
+  contenuPage: 10_000,
+  sortie: 8_000,
+  entree: 250_000,
+  outil: OUTIL_DOSSIER as unknown as Anthropic.Tool,
+};
+
+/** Le coût au pire d'une recherche complète (réservé sur le plafond avant de partir). */
+export function coutAuPireComplet(modele = MODELE): number {
+  return coutAuPireDe(PORTEE_COMPLETE, modele);
+}
+
+export const CONSIGNE_COMPLETE = `${CONSIGNE_SYSTEME.replace(/- Fais au plus trois recherches web \(web_search\) et ouvre au plus quatre pages \(web_fetch\)\./, "- Fais au plus cinq recherches web (web_search) et ouvre au plus six pages (web_fetch).").replace(/- Termine toujours par un appel à report_contact, même si tu n'as rien trouvé\./, "")}
+Recherche complète : en plus des coordonnées (rapportées dans « coordonnees », avec les mêmes règles), rapporte :
+- « registre » : ce que publie le registre du commerce sur l'entreprise (forme, capital, date d'inscription, siège) et les personnes inscrites avec leur fonction, leurs parts et leur signature quand elles sont publiées. Lis-le sur une page publique (Zefix, Feuille officielle suisse du commerce, moneyhouse…), jamais sur prestations.vd.ch. N'écris JAMAIS le domicile ni la commune d'origine d'une personne, même s'ils figurent sur la page.
+- « bureau » : sa taille si elle est publiée, ses spécialités, et quelques réalisations ou projets récents en Suisse romande (titre, lieu, année), chacun avec sa page.
+- Pour une personne (pas un bureau) : seulement son activité professionnelle (son bureau, ses coordonnées professionnelles) ; « registre.personnes » reste vide ; rien sur sa vie privée.
+- Chaque information a l'adresse de la page où tu l'as lue ; « non_trouve » dit nettement ce que tu n'as pas trouvé : ne devine jamais.
+- Termine toujours par un appel à report_bureau, même si presque rien n'a été trouvé.`;
+
+// ——— Le dossier validé ———
+
+export type PersonneDuRegistre = { nom: string; fonction: string; parts: string | null; signature: string | null; source: string };
+export type Realisation = { titre: string; lieu: string | null; annee: string | null; source: string };
+
+/** Le dossier gardé (architectes_dossiers.rapport) : seulement des valeurs validées, chacune avec sa source. */
+export type Dossier = {
+  version: 1;
+  registre: {
+    /** Lu par le code dans le registre ouvert (LINDAS), gratuitement. */
+    officiel: { ide: string | null; raison: string | null; forme: string | null; adresse: string | null; but: string | null; source: string | null } | null;
+    /** Rendu par l'IA, avec sa page. */
+    forme: string | null;
+    capital: string | null;
+    dateInscription: string | null;
+    siege: string | null;
+    source: string | null;
+    personnes: PersonneDuRegistre[];
+  };
+  bureau: { taille: string | null; specialites: string[]; source: string | null; realisations: Realisation[] };
+  nonTrouve: string[];
+  note: string | null;
+};
+
+export const LIMITES = { personnes: 15, realisations: 8, specialites: 8, nonTrouve: 10 };
+
+const CONTROLE = /[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g;
+/** Un texte du rapport, propre et borné ; vide ou pas une chaîne : null. */
+function court(v: unknown, max: number): string | null {
+  if (typeof v !== "string") return null;
+  const t = v.replace(CONTROLE, " ").replace(/\s+/g, " ").trim();
+  return t ? t.slice(0, max) : null;
+}
+/** Une page source sûre : http(s), publique, jamais un site interdit ; sinon null. */
+export function sourceSure(v: unknown): string | null {
+  const u = court(v, 500);
+  return u && /^https?:\/\//i.test(u) && isSafePublicUrl(u) && !sourceInterdite(u) ? u : null;
+}
+
+/** Ce qui dit un domicile ou un lieu d'origine (jamais gardé, où que ce soit dans les textes d'une personne). */
+const DOMICILE = /domicil|originaire|lieu d'origine|commune d'origine|heimat|wohnhaft|wohnort|b[uü]rgerort|von\s+[A-ZÄÖÜ][a-zäöü]+\s+in\s+/i;
+/**
+ * Le nom d'une personne sans ce que la Feuille officielle écrit après lui (« Dupont, Jean, de Bulle, à Lausanne » → « Dupont,
+ * Jean ») : les morceaux qui commencent par « de », « d' », « à », « von », « in », « aus » sont retirés.
+ */
+export function nomSansLieux(nom: string): string {
+  const morceaux = nom.split(",").map((m) => m.trim()).filter(Boolean);
+  const gardes: string[] = [];
+  for (const m of morceaux) {
+    if (/^(?:de|d'|d’|à|a|von|in|aus|originaire|domicili)\b/i.test(m) && gardes.length > 0) break;
+    gardes.push(m);
+  }
+  return gardes.join(", ").replace(/\s+(?:de|à|von|in)\s+[A-ZÄÖÜÉ][^,]*$/u, "").trim();
+}
+
+/** Le rapport de l'IA, validé strictement : les coordonnées (au format de la recherche légère) et le dossier ; ou le défaut. */
+export function validerDossier(x: unknown, { bureau }: { bureau: boolean }): { coordonnees: Rapport; dossier: Omit<Dossier, "registre"> & { registre: Omit<Dossier["registre"], "officiel"> } } | { erreur: string } {
+  if (typeof x !== "object" || x === null || Array.isArray(x)) return { erreur: "le rapport n'est pas un objet" };
+  const o = x as Record<string, unknown>;
+  const c = (o.coordonnees ?? {}) as Record<string, unknown>;
+  const reg = (o.registre ?? {}) as Record<string, unknown>;
+  const bur = (o.bureau ?? {}) as Record<string, unknown>;
+  if (typeof c !== "object" || typeof reg !== "object" || typeof bur !== "object") return { erreur: "rapport mal formé" };
+  const type = (v: unknown) => (v === "site_du_bureau" || v === "annuaire_professionnel" || v === "autre" ? v : null);
+  const conf = (v: unknown) => (v === "haute" || v === "moyenne" ? v : "faible");
+  const coordonnees: Rapport = {
+    email: court(c.email, 254),
+    email_source_url: sourceSure(c.email_source_url),
+    email_source_type: type(c.email_source_type),
+    email_confidence: conf(c.email_confidence),
+    telephone: court(c.telephone, 40),
+    telephone_source_url: sourceSure(c.telephone_source_url),
+    telephone_source_type: type(c.telephone_source_type),
+    telephone_confidence: conf(c.telephone_confidence),
+    website: sourceSure(c.website),
+    coordonnees_privees: c.coordonnees_privees === true,
+    note: court(o.note, 300) ?? "",
+  };
+  const liste = (v: unknown) => (Array.isArray(v) ? v : []);
+  // Les personnes du registre : un bureau seulement ; nom sans lieux, jamais un texte qui dit un domicile ou une origine.
+  const personnes: PersonneDuRegistre[] = bureau
+    ? liste(reg.personnes)
+        .map((p) => {
+          const q = (p ?? {}) as Record<string, unknown>;
+          const nom = court(q.nom, 120);
+          const fonction = court(q.fonction, 80);
+          const source = sourceSure(q.source_url);
+          if (!nom || !fonction || !source) return null;
+          const textes = [nom, fonction, court(q.parts, 80), court(q.signature, 80)];
+          if (textes.some((t) => t && DOMICILE.test(t))) return null;
+          return { nom: nomSansLieux(nom), fonction, parts: court(q.parts, 80), signature: court(q.signature, 80), source };
+        })
+        .filter((p): p is PersonneDuRegistre => p !== null && p.nom.length > 0)
+        .slice(0, LIMITES.personnes)
+    : [];
+  const realisations: Realisation[] = liste(bur.realisations)
+    .map((r) => {
+      const q = (r ?? {}) as Record<string, unknown>;
+      const titre = court(q.titre, 200);
+      const source = sourceSure(q.source_url);
+      return titre && source ? { titre, lieu: court(q.lieu, 80), annee: court(q.annee, 20), source } : null;
+    })
+    .filter((r): r is Realisation => r !== null)
+    .slice(0, LIMITES.realisations);
+  const specialites = liste(bur.specialites)
+    .map((s) => court(s, 80))
+    .filter((s): s is string => Boolean(s))
+    .slice(0, LIMITES.specialites);
+  const sourceRegistre = sourceSure(reg.source_url);
+  const sourceBureau = sourceSure(bur.source_url);
+  return {
+    coordonnees,
+    dossier: {
+      version: 1,
+      registre: {
+        // Une information du registre sans page sûre n'est pas gardée.
+        forme: sourceRegistre ? court(reg.forme, 80) : null,
+        capital: sourceRegistre ? court(reg.capital, 80) : null,
+        dateInscription: sourceRegistre ? court(reg.date_inscription, 40) : null,
+        siege: sourceRegistre ? court(reg.siege, 80) : null,
+        source: sourceRegistre,
+        personnes,
+      },
+      bureau: {
+        taille: sourceBureau ? court(bur.taille, 80) : null,
+        specialites: sourceBureau ? specialites : [],
+        source: sourceBureau,
+        realisations,
+      },
+      nonTrouve: liste(o.non_trouve)
+        .map((s) => court(s, 160))
+        .filter((s): s is string => Boolean(s))
+        .slice(0, LIMITES.nonTrouve),
+      note: court(o.note, 300),
+    },
+  };
+}
+
+/** Toutes les pages sources d'un dossier (pour la colonne sources), sans doublon. */
+export function sourcesDuDossier(d: Dossier, coordonnees?: Rapport): string[] {
+  const s = [
+    d.registre.officiel?.source,
+    d.registre.source,
+    ...d.registre.personnes.map((p) => p.source),
+    d.bureau.source,
+    ...d.bureau.realisations.map((r) => r.source),
+    coordonnees?.email_source_url,
+    coordonnees?.telephone_source_url,
+  ].filter((x): x is string => Boolean(x));
+  return [...new Set(s)].slice(0, 80);
+}
+
+// ——— Le registre lu par le code ———
+
+/** Le registre ouvert, lu par le code : par le n° IDE de la fiche, sinon par son nom s'il ne désigne qu'une entreprise du canton. */
+export async function registreParLeCode(
+  f: { name: string; canton: string | null; source_nom?: string | null; source_id?: string | null },
+  deps: DependancesRegistre = {},
+): Promise<Dossier["registre"]["officiel"]> {
+  try {
+    let uid = f.source_nom === "zefix" && f.source_id && /^CHE\d{9}$/.test(f.source_id) ? f.source_id : null;
+    let e = uid ? await entrepriseParUid(uid, deps) : null;
+    if (!uid && f.canton && /^[A-Z]{2}$/.test(f.canton)) {
+      const r = await chercherAuRegistre(f.name, { canton: f.canton as never }, deps);
+      const lues = r.etat === "ok" ? r.entreprises : [];
+      const cle = searchKey(nomSansMention(f.name));
+      const memes = lues.filter((x) => searchKey(nomSansMention(x.nom)) === cle);
+      if (memes.length === 1) {
+        uid = memes[0].uid;
+        e = await entrepriseParUid(uid, deps);
+      }
+    }
+    if (!uid || !e || e === "muet") return null;
+    const but = await butParUid(uid, deps);
+    // Une raison individuelle : son adresse peut être le domicile d'une personne ; elle n'est pas gardée (la localité seule).
+    const individuelle = e.forme === FORME_INDIVIDUELLE;
+    const adresse = individuelle ? (e.localite ?? null) : adresseDeLEntreprise(e);
+    const source = /^https:\/\/register\.ld\.admin\.ch\//.test(e.iri) ? e.iri : null;
+    return { ide: uidLisible(uid), raison: e.nom, forme: e.forme ?? null, adresse, but, source };
+  } catch {
+    return null;
+  }
+}
+
+// ——— Le déroulé ———
+
+export type ResultatComplet = ResultatRecherche & { complete: true; dossierGarde?: boolean };
+
+/** Les dépendances de la recherche complète : celles de la recherche légère, le service pour la portée complète, le registre. */
+export type DependancesCompletes = Dependances & {
+  demanderComplet?: (consigne: string, systeme: string, signal?: AbortSignal) => Promise<{ rapport: unknown; consomme: Consommation }>;
+  registre?: (f: { name: string; canton: string | null; source_nom?: string | null; source_id?: string | null }) => Promise<Dossier["registre"]["officiel"]>;
+};
+
+/** La consigne de la recherche complète : la fiche, ce qui est déjà connu (registre lu par le code, étape sans IA). */
+export function consigneComplete(p: FichePrete, officiel: Dossier["registre"]["officiel"], sansIA: ResultatSansIA | null): string {
+  const base = consignePour(p.f, p.manque.length ? p.manque : ["email", "telephone"], { ...(p.extras ?? {}), ...(sansIA ? { sansIA } : {}) });
+  const connu = [
+    p.f.email ? `E-mail déjà connu : ${p.f.email}` : "",
+    p.f.phone ? `Téléphone déjà connu : ${p.f.phone}` : "",
+    officiel ? `Registre du commerce (déjà lu) : ${[officiel.raison, officiel.forme, officiel.ide ? `IDE ${officiel.ide}` : "", officiel.adresse].filter(Boolean).join(", ")}` : "",
+  ].filter(Boolean);
+  return [base, ...connu, "Recherche complète demandée : coordonnées, registre du commerce (capital, inscription, personnes et parts), bureau (taille, spécialités, réalisations récentes en Suisse romande)."].join("\n");
+}
+
+/**
+ * « Tout chercher sur ce bureau » : voir l'en-tête. Le solde se fait dans tous les cas (bloc finally). Lève
+ * SearchUnavailableError (outil serveur refusé), EchecPaye (partie puis en échec : son coût).
+ */
+export async function chercherToutSurLeBureau(admin: Admin, architectId: string, deps: DependancesCompletes = {}): Promise<ResultatComplet> {
+  const p = await preparerLaFiche(admin, architectId, { force: true, deps, complet: true });
+  if ("skipped" in p) return { ...RIEN, skipped: p.skipped, complete: true };
+  const bureau = p.f.nature === "bureau";
+
+  // 1. Sans IA, s'il manque une coordonnée (une erreur imprévue : comme si rien n'était trouvé).
+  let sansIA: ResultatSansIA | null = null;
+  if (p.manque.length > 0) {
+    try {
+      sansIA = await chercherSansIA(p, { lire: deps.lirePageAvecAdresse ?? (deps.lirePage ? async (u) => ({ html: await deps.lirePage!(u), url: u }) : deps.demanderComplet ? async () => Promise.reject(new Error("aucune page réelle dans un essai")) : lirePageAvecAdresseParDefaut), attendre: deps.attendre });
+    } catch {
+      sansIA = null;
+    }
+  }
+  const vSansIA: Verification = sansIA ? verificationSansIA(p, sansIA) : { email: null, phone: null, website: null, siteVerifie: null, motifs: [], refusees: [] };
+  const restant = p.manque.filter((m) => (m === "email" ? !vSansIA.email : !vSansIA.phone));
+
+  // 2. Le registre ouvert, lu par le code (gratuit).
+  const { data: source } = await admin.from("architects").select("source_nom, source_id").eq("id", architectId).maybeSingle();
+  const officiel = await (deps.registre ?? registreParLeCode)({ name: p.f.name, canton: p.f.canton, source_nom: source?.source_nom ?? null, source_id: source?.source_id ?? null }).catch(() => null);
+
+  // Sans IA possible : l'étape gratuite est écrite (sans marquer la fiche « cherchée » s'il manque encore quelque chose).
+  const ecrireSansIA = async (raison: string, refus?: { refus: RaisonRefus; resteUsd?: number }): Promise<ResultatComplet> => {
+    const ecrit: Ecrit = { site: false, email: false, telephone: false };
+    if (vSansIA.email || vSansIA.phone || vSansIA.website) await ecrireSurLaFiche(admin, architectId, vSansIA, ecrit, { marquerCherchee: restant.length === 0 });
+    const propositions = await enregistrerPropositions(admin, architectId, null, vSansIA.refusees);
+    return {
+      ...RIEN,
+      found: ecrit.email,
+      foundPhone: ecrit.telephone,
+      email: ecrit.email ? vSansIA.email!.valeur : null,
+      phone: ecrit.telephone ? vSansIA.phone!.valeur : null,
+      iaPasPartie: raison,
+      propositions,
+      complete: true,
+      ...(refus ?? {}),
+    };
+  };
+  if (!deps.demanderComplet && !process.env.ANTHROPIC_API_KEY) return ecrireSansIA(IA_PAS_BRANCHEE);
+
+  // 3. La réservation de la recherche complète (ligne « complete »).
+  const coutReserve = Math.round(coutAuPireComplet() * 1e6) / 1e6;
+  const demande = restant.length ? [...restant, ...(p.f.website || sansIA?.site ? [] : ["site" as const])] : (["email", "telephone"] as const);
+  const { data: reservee, error: erreurReserve } = await admin.rpc("coordonnees_reserver", { p_fiche: architectId, p_cout_au_pire: coutReserve, p_declenchee_par: "complete", p_modele: MODELE, p_demande: [...demande] });
+  if (erreurReserve) throw new Error("La réservation sur le plafond a échoué : aucune recherche n'est partie.");
+  const r = (reservee ?? {}) as { accorde?: boolean; raison?: RaisonRefus; message?: string; recherche_id?: string; reste_usd?: number | string };
+  const resteUsd = Number(r.reste_usd ?? NaN);
+  if (!r.accorde || !r.recherche_id) {
+    const refus = { refus: r.raison ?? ("plafond_atteint" as RaisonRefus), ...(Number.isFinite(resteUsd) ? { resteUsd } : {}) };
+    if (r.raison === "plafond_a_zero" || r.raison === "plafond_atteint") {
+      return ecrireSansIA(`La recherche complète demande jusqu'à ${coutReserve.toFixed(2).replace(".", ",")} $ du plafond : ${r.message ?? "le plafond ne la couvre pas."}`, refus);
+    }
+    return { ...RIEN, skipped: r.message || "La recherche n'a pas été accordée.", ...refus, complete: true };
+  }
+  const rechercheId = r.recherche_id;
+
+  let solde: Solde | null = null;
+  let consomme: Consommation | null = null;
+  const ecrit: Ecrit = { site: false, email: false, telephone: false };
+  let resultat: ResultatComplet | null = null;
+  let echec: unknown = null;
+  try {
+    const signal = AbortSignal.timeout(DELAI_SERVICE_MS);
+    const reponse = await (deps.demanderComplet ?? ((c, s, sig) => demanderAvecPortee(c, s, PORTEE_COMPLETE, sig)))(consigneComplete(p, officiel, sansIA), CONSIGNE_COMPLETE, signal);
+    consomme = reponse.consomme;
+    const valide = validerDossier(reponse.rapport, { bureau });
+    if ("erreur" in valide) throw new RechercheEchouee(`Rapport refusé : ${valide.erreur}.`, consomme);
+    // 5. Les coordonnées : la vérification de toujours, pour ce qui manque encore (et le site, si la fiche n'en a pas).
+    const pIA: FichePrete = { ...p, manque: restant };
+    const vIA = restant.length > 0 || !p.f.website ? await verifierLeRapport(pIA, valide.coordonnees, deps.lirePage, { siteDejaVerifie: sansIA?.site ?? null }) : null;
+    const v = vIA ? fusionner(vSansIA, vIA) : vSansIA;
+    await ecrireSurLaFiche(admin, architectId, v, ecrit, { marquerCherchee: true });
+    const propositions = await enregistrerPropositions(admin, architectId, rechercheId, v.refusees);
+    // 6. Le dossier.
+    const dossier: Dossier = { ...valide.dossier, registre: { ...valide.dossier.registre, officiel } };
+    const cout = coutDe(consomme);
+    const { error: e } = await admin.from("architectes_dossiers").insert({
+      architect_id: architectId,
+      recherche_id: rechercheId,
+      cout_usd: Math.min(100, cout),
+      rapport: dossier as never,
+      sources: sourcesDuDossier(dossier, valide.coordonnees),
+    });
+    if (e) console.error("Recherche complète : le dossier n'a pas pu être gardé", { architectId, code: e.code ?? null });
+    const res = resultatDe(p.manque, ecrit.email, ecrit.telephone);
+    solde = { resultat: p.manque.length === 0 ? "trouve" : res, consomme, email: ecrit.email, telephone: ecrit.telephone, site: ecrit.site, motifs: [...v.motifs] };
+    const filled = ecrit.email ? await completerLesLettres(admin, architectId) : 0;
+    resultat = {
+      ...RIEN,
+      found: ecrit.email,
+      foundPhone: ecrit.telephone,
+      email: ecrit.email ? v.email!.valeur : null,
+      phone: ecrit.telephone ? v.phone!.valeur : null,
+      resultat: solde.resultat,
+      searches: consomme.recherchesWeb,
+      filled,
+      coutUsd: cout,
+      model: consomme.modele,
+      note: valide.coordonnees.note,
+      sources: sourcesEcrites(v, ecrit),
+      essais: { sitesEssayes: sansIA?.essayes ?? [], site: sansIA?.site ?? null, pagesLues: sansIA?.pagesLues.length ?? 0, ia: { recherches: consomme.recherchesWeb, pages: consomme.pagesLues ?? 0 } },
+      propositions,
+      complete: true,
+      dossierGarde: !e,
+    };
+  } catch (err) {
+    echec = err;
+    const c = err instanceof RechercheEchouee ? err.consomme : (consomme ?? { ...consommationVide(), appelsSansUsage: err instanceof SearchUnavailableError ? 0 : 1 });
+    solde = { resultat: "echec", consomme: c, erreur: (err as Error)?.message || "Erreur inconnue.", email: ecrit.email, telephone: ecrit.telephone, site: ecrit.site, motifs: [code("service", "echec")] };
+  } finally {
+    const s = solde ?? { resultat: "echec" as const, consomme: { ...consommationVide(), appelsSansUsage: 1 }, erreur: "Recherche interrompue." };
+    const cout = await solder(admin, rechercheId, coutReserve, s, deps.attendre ?? attendreParDefaut);
+    if (echec) {
+      if (echec instanceof SearchUnavailableError) throw echec;
+      throw new EchecPaye((echec as Error)?.message || "Erreur inconnue.", cout, echec);
+    }
+  }
+  return resultat!;
+}
+
+/**
+ * Un dossier relu de la base (architectes_dossiers.rapport), revalidé avant l'affichage : seulement les champs attendus, des
+ * textes bornés, des sources sûres. Mal formé : null (la carte n'affiche alors que les coordonnées).
+ */
+export function dossierLu(json: unknown): Dossier | null {
+  if (typeof json !== "object" || json === null || Array.isArray(json)) return null;
+  const d = json as Record<string, unknown>;
+  if (d.version !== 1) return null;
+  const reg = (d.registre ?? {}) as Record<string, unknown>;
+  const bur = (d.bureau ?? {}) as Record<string, unknown>;
+  const liste = (v: unknown) => (Array.isArray(v) ? v : []);
+  const off = reg.officiel && typeof reg.officiel === "object" ? (reg.officiel as Record<string, unknown>) : null;
+  return {
+    version: 1,
+    registre: {
+      officiel: off
+        ? { ide: court(off.ide, 20), raison: court(off.raison, 200), forme: court(off.forme, 80), adresse: court(off.adresse, 300), but: court(off.but, 1500), source: sourceSure(off.source) }
+        : null,
+      forme: court(reg.forme, 80),
+      capital: court(reg.capital, 80),
+      dateInscription: court(reg.dateInscription, 40),
+      siege: court(reg.siege, 80),
+      source: sourceSure(reg.source),
+      personnes: liste(reg.personnes)
+        .map((p) => {
+          const q = (p ?? {}) as Record<string, unknown>;
+          const nom = court(q.nom, 120);
+          const fonction = court(q.fonction, 80);
+          const source = sourceSure(q.source);
+          return nom && fonction && source ? { nom, fonction, parts: court(q.parts, 80), signature: court(q.signature, 80), source } : null;
+        })
+        .filter((p): p is PersonneDuRegistre => p !== null)
+        .slice(0, LIMITES.personnes),
+    },
+    bureau: {
+      taille: court(bur.taille, 80),
+      specialites: liste(bur.specialites)
+        .map((s) => court(s, 80))
+        .filter((s): s is string => Boolean(s))
+        .slice(0, LIMITES.specialites),
+      source: sourceSure(bur.source),
+      realisations: liste(bur.realisations)
+        .map((r) => {
+          const q = (r ?? {}) as Record<string, unknown>;
+          const titre = court(q.titre, 200);
+          const source = sourceSure(q.source);
+          return titre && source ? { titre, lieu: court(q.lieu, 80), annee: court(q.annee, 20), source } : null;
+        })
+        .filter((r): r is Realisation => r !== null)
+        .slice(0, LIMITES.realisations),
+    },
+    nonTrouve: liste(d.nonTrouve)
+      .map((s) => court(s, 160))
+      .filter((s): s is string => Boolean(s))
+      .slice(0, LIMITES.nonTrouve),
+    note: court(d.note, 300),
+  };
+}
+
+/** Le dossier a-t-il quelque chose à montrer ? */
+export function dossierVide(d: Dossier): boolean {
+  const r = d.registre;
+  return !r.officiel && !r.forme && !r.capital && !r.dateInscription && !r.siege && r.personnes.length === 0 && !d.bureau.taille && d.bureau.specialites.length === 0 && d.bureau.realisations.length === 0;
+}

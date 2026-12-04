@@ -1,0 +1,209 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { fauxClient } from "@/test/faux-client-architectes";
+import { CeQuOnSait } from "@/app/(app)/(plein-ecran)/architectes/[id]/ce-qu-on-sait";
+import { EchecPaye, RechercheEchouee, coutAuPire, type Consommation } from "./coordonnees";
+import { PORTEE_COMPLETE, chercherToutSurLeBureau, coutAuPireComplet, dossierLu, dossierVide, nomSansLieux, validerDossier, type DependancesCompletes, type Dossier } from "./dossier";
+import { phraseRechercheUneFiche } from "./phrases";
+
+// La recherche complète d'un bureau (« Tout chercher sur ce bureau », v4.13), sans aucun appel réel : le service, les pages et
+// le registre sont remplacés ; la base est en mémoire. Noms, adresses et numéros inventés.
+
+type Ligne = Record<string, unknown>;
+const fiche = (plus: Ligne = {}): Ligne => ({
+  id: "a1",
+  name: "Zorglub Architectes Sàrl",
+  nature: "bureau",
+  bureau_id: null,
+  address: "Rue de l'Essai 1, 1700 Fribourg",
+  canton: "FR",
+  email: null,
+  phone: null,
+  website: null,
+  website_provenance: null,
+  email_checked_at: null,
+  ne_plus_contacter: false,
+  ...plus,
+});
+const SITE = "https://www.zorglub-architectes.ch";
+const PAGE = `<html><body><h1>Zorglub Architectes Sàrl</h1><p>Rue de l'Essai 1, 1700 Fribourg</p><p><a href="mailto:info@zorglub-architectes.ch">info@zorglub-architectes.ch</a></p><p>Tél. 026 000 12 34</p></body></html>`;
+
+const rapport = (plus: Record<string, unknown> = {}) => ({
+  coordonnees: {
+    email: "info@zorglub-architectes.ch",
+    email_source_url: `${SITE}/contact`,
+    email_source_type: "site_du_bureau",
+    email_confidence: "haute",
+    telephone: "026 000 12 34",
+    telephone_source_url: `${SITE}/contact`,
+    telephone_source_type: "site_du_bureau",
+    telephone_confidence: "haute",
+    website: SITE,
+    coordonnees_privees: false,
+  },
+  registre: {
+    forme: "Sàrl",
+    capital: "CHF 20'000",
+    date_inscription: "12.03.2015",
+    siege: "Fribourg",
+    source_url: "https://www.zefix.ch/fr/search/entity/list/firm/1",
+    personnes: [
+      { nom: "Zorglub, Pierre, de Bulle, à Fribourg", fonction: "associé gérant", parts: "10 parts de CHF 1'000", signature: "signature individuelle", source_url: "https://www.zefix.ch/fr/search/entity/list/firm/1" },
+      { nom: "Essai Anne", fonction: "associée, domiciliée à Marly", parts: null, signature: null, source_url: "https://www.zefix.ch/fr/search/entity/list/firm/1" },
+      { nom: "Autre Nom", fonction: "gérant", parts: null, signature: null, source_url: "https://prestations.vd.ch/x" },
+    ],
+  },
+  bureau: {
+    taille: "8 collaborateurs",
+    specialites: ["logement", "rénovation"],
+    source_url: `${SITE}/bureau`,
+    realisations: [
+      { titre: "Immeuble de logements", lieu: "Fribourg", annee: "2025", source_url: `${SITE}/projets` },
+      { titre: "Villa vue sur local.ch", lieu: null, annee: null, source_url: "https://www.local.ch/fr/x" },
+      { titre: "Lien piégé", lieu: null, annee: null, source_url: "javascript:alert(1)" },
+    ],
+  },
+  non_trouve: ["le nombre exact de collaborateurs"],
+  note: "Site du bureau et registre du commerce.",
+  ...plus,
+});
+
+const consomme = (plus: Partial<Consommation> = {}): Consommation => ({ entree: 60_000, cacheEcrit: 0, cacheLu: 0, sortie: 3000, recherchesWeb: 3, pagesLues: 4, modele: "claude-sonnet-5-5", ...plus });
+
+function deps(r: unknown, c = consomme()): DependancesCompletes & { appels: () => number } {
+  let n = 0;
+  const d: DependancesCompletes & { appels: () => number } = {
+    attendre: async () => undefined,
+    localites: new Set(["fribourg"]),
+    lirePage: async (url) => (url.startsWith(`${SITE}/`) ? PAGE : Promise.reject(new Error("introuvable"))),
+    lirePageAvecAdresse: async () => Promise.reject(new Error("aucun site deviné")),
+    registre: async () => ({ ide: "CHE-123.456.789", raison: "Zorglub Architectes Sàrl", forme: "Société à responsabilité limitée", adresse: "Rue de l'Essai 1, 1700 Fribourg", but: "Bureau d'architecture.", source: "https://register.ld.admin.ch/zefix/company/1" }),
+    demanderComplet: async () => {
+      n++;
+      return { rapport: r, consomme: c };
+    },
+    appels: () => n,
+  };
+  return d;
+}
+
+test("coût : la recherche complète réserve 1,79 $ au pire (3 appels × (250 000 × 2 $ + 8 000 × 10 $) + 5 recherches) ; 2 au pire avec un plafond de 5 $", () => {
+  assert.equal(Math.round(coutAuPireComplet("claude-sonnet-5-5") * 1e6) / 1e6, 1.79);
+  assert.equal(Math.floor(5 / coutAuPireComplet("claude-sonnet-5-5")), 2);
+  assert.deepEqual([PORTEE_COMPLETE.tours, PORTEE_COMPLETE.recherches, PORTEE_COMPLETE.pages, PORTEE_COMPLETE.contenuPage, PORTEE_COMPLETE.sortie], [3, 5, 6, 10_000, 8_000]);
+  assert.ok(coutAuPireComplet() > coutAuPire(), "plus chère que la légère");
+});
+
+test("validation : jamais le domicile ni l'origine ; jamais un site interdit (local.ch, prestations.vd.ch) ni un lien qui n'est pas http(s)", () => {
+  const v = validerDossier(rapport(), { bureau: true });
+  assert.ok(!("erreur" in v));
+  if ("erreur" in v) return;
+  assert.deepEqual(
+    v.dossier.registre.personnes.map((p) => [p.nom, p.fonction]),
+    [["Zorglub, Pierre", "associé gérant"]],
+    "le domicile et l'origine retirés du nom ; une fonction qui dit un domicile : la personne écartée ; une source interdite : écartée",
+  );
+  assert.deepEqual(v.dossier.bureau.realisations.map((r) => r.titre), ["Immeuble de logements"]);
+  assert.equal(v.dossier.registre.capital, "CHF 20'000");
+  assert.equal(nomSansLieux("Essai, Anne, von Bern, in Zürich"), "Essai, Anne");
+  assert.equal(nomSansLieux("Essai Anne"), "Essai Anne");
+});
+
+test("validation : une fiche qui n'est pas un bureau n'a aucune personne du registre ; un rapport mal formé est refusé ; tout est borné", () => {
+  const v = validerDossier(rapport(), { bureau: false });
+  assert.ok(!("erreur" in v) && v.dossier.registre.personnes.length === 0);
+  assert.ok("erreur" in validerDossier("texte", { bureau: true }));
+  assert.ok("erreur" in validerDossier(null, { bureau: true }));
+  const long = validerDossier(
+    rapport({ non_trouve: Array.from({ length: 50 }, (_, i) => `x${i}`), bureau: { taille: "x".repeat(5000), specialites: Array.from({ length: 30 }, () => "s"), source_url: `${SITE}/b`, realisations: [] } }),
+    { bureau: true },
+  );
+  assert.ok(!("erreur" in long));
+  if ("erreur" in long) return;
+  assert.equal(long.dossier.nonTrouve.length, 10);
+  assert.equal(long.dossier.bureau.specialites.length, 8);
+  assert.ok((long.dossier.bureau.taille ?? "").length <= 80);
+  // Une information du registre sans page sûre n'est pas gardée.
+  const sansSource = validerDossier(rapport({ registre: { ...rapport().registre, source_url: "https://www.local.ch/x" } }), { bureau: true });
+  assert.ok(!("erreur" in sansSource) && sansSource.dossier.registre.capital === null);
+});
+
+test("tout chercher : registre lu par le code, recherche « complete » réservée au pire puis soldée au coût réel ; coordonnées vérifiées écrites ; dossier gardé", async () => {
+  const b = fauxClient({ architects: [fiche()] }, { budgetUsd: 5 });
+  const d = deps(rapport());
+  const r = await chercherToutSurLeBureau(b.client, "a1", d);
+  assert.equal(d.appels(), 1);
+  const l = b.tables.architectes_recherches[0];
+  assert.equal(l.declenchee_par, "complete");
+  assert.equal(l.cout_reserve_usd, 1.79);
+  assert.equal(l.etat, "solde");
+  assert.equal(l.cout_usd, r.coutUsd);
+  assert.ok(r.coutUsd < 1.79);
+  const f = b.tables.architects[0];
+  assert.equal(f.email, "info@zorglub-architectes.ch");
+  assert.equal(f.phone, "026 000 12 34");
+  const dossier = b.tables.architectes_dossiers?.[0];
+  assert.ok(dossier, "dossier gardé");
+  const lu = dossierLu(dossier.rapport);
+  assert.equal(lu?.registre.officiel?.ide, "CHE-123.456.789");
+  assert.equal(lu?.registre.personnes.length, 1);
+  assert.ok((dossier.sources as string[]).every((s) => /^https:\/\//.test(s) && !/local\.ch|prestations\.vd\.ch/.test(s)));
+  assert.match(phraseRechercheUneFiche(r), /^Recherche complète faite/);
+});
+
+test("tout chercher : l'e-mail et le téléphone déjà connus n'empêchent pas la recherche complète (le registre et le bureau)", async () => {
+  const b = fauxClient({ architects: [fiche({ email: "deja@zorglub-architectes.ch", phone: "026 000 99 99", website: SITE, website_provenance: "manuel" })] }, { budgetUsd: 5 });
+  const d = deps(rapport());
+  await chercherToutSurLeBureau(b.client, "a1", d);
+  assert.equal(d.appels(), 1);
+  assert.equal(b.tables.architects[0].email, "deja@zorglub-architectes.ch", "jamais par-dessus une coordonnée connue");
+  assert.equal(b.tables.architectes_dossiers?.length, 1);
+});
+
+test("tout chercher, plafond insuffisant : l'IA ne part pas, l'étape gratuite se fait, la raison dit le coût de la recherche complète", async () => {
+  const b = fauxClient({ architects: [fiche()] }, { budgetUsd: 1 });
+  const d = deps(rapport());
+  const r = await chercherToutSurLeBureau(b.client, "a1", d);
+  assert.equal(d.appels(), 0);
+  assert.equal(r.refus, "plafond_atteint");
+  assert.match(r.iaPasPartie ?? "", /1,79 \$/);
+  assert.equal((b.tables.architectes_dossiers ?? []).length, 0);
+  assert.equal(b.tables.architects[0].email_checked_at, null);
+});
+
+test("tout chercher : un rapport mal formé est un échec payé (soldé au coût réel), sans dossier ni écriture", async () => {
+  const b = fauxClient({ architects: [fiche()] }, { budgetUsd: 5 });
+  await assert.rejects(chercherToutSurLeBureau(b.client, "a1", deps("pas un objet")), EchecPaye);
+  const l = b.tables.architectes_recherches[0];
+  assert.equal(l.resultat, "echec");
+  assert.ok(Number(l.cout_usd) > 0 && Number(l.cout_usd) < 1.79);
+  assert.equal((b.tables.architectes_dossiers ?? []).length, 0);
+  const e = fauxClient({ architects: [fiche()] }, { budgetUsd: 5 });
+  const dep = deps(rapport());
+  dep.demanderComplet = async () => Promise.reject(new RechercheEchouee("coupée", consomme()));
+  await assert.rejects(chercherToutSurLeBureau(e.client, "a1", dep), EchecPaye);
+});
+
+test("tout chercher, une personne : seulement l'activité professionnelle ; aucune personne du registre gardée", async () => {
+  const b = fauxClient({ architects: [fiche({ nature: "personne", name: "Zorglub Pierre" })] }, { budgetUsd: 5 });
+  await chercherToutSurLeBureau(b.client, "a1", deps(rapport()));
+  const lu = dossierLu(b.tables.architectes_dossiers?.[0]?.rapport);
+  assert.equal(lu?.registre.personnes.length, 0);
+});
+
+test("la carte : avec un dossier (texte échappé, liens sûrs) ; un dossier hostile relu de la base est nettoyé ; vide : rien à montrer", () => {
+  const v = validerDossier(rapport({ bureau: { taille: "<script>alert(1)</script>", specialites: [], source_url: `${SITE}/b`, realisations: [] } }), { bureau: true });
+  assert.ok(!("erreur" in v));
+  if ("erreur" in v) return;
+  const dossier: Dossier = { ...v.dossier, registre: { ...v.dossier.registre, officiel: null } };
+  const html = renderToStaticMarkup(createElement(CeQuOnSait, { dossier, le: "2026-12-04T10:00:00Z", coutUsd: 0.42 }));
+  assert.ok(html.includes("&lt;script&gt;") && !html.includes("<script>"), "échappé");
+  assert.ok(html.includes("Zorglub, Pierre") && html.includes("CHF 20&#x27;000"));
+  assert.ok(/rel="noopener noreferrer"/.test(html));
+  assert.ok(!html.includes("javascript:"));
+  const hostile = dossierLu({ version: 1, registre: { personnes: [{ nom: "X", fonction: "Y", source: "javascript:alert(1)" }] }, bureau: { realisations: [{ titre: "T", source: "https://www.local.ch/x" }] } });
+  assert.ok(hostile && hostile.registre.personnes.length === 0 && hostile.bureau.realisations.length === 0 && dossierVide(hostile));
+  assert.equal(dossierLu({ version: 2 }), null);
+});

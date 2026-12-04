@@ -636,7 +636,7 @@ test("boucle : le coût est lu dans chaque réponse ; max_uses = ce qui reste ; 
   const outils = (p: Anthropic.MessageCreateParamsNonStreaming) => p.tools as unknown as { name: string; max_uses?: number; blocked_domains?: string[] }[];
   assert.equal(outils(vus[0])[0].max_uses, 3);
   assert.equal(outils(vus[1])[0].max_uses, 1);
-  assert.deepEqual(outils(vus[0])[0].blocked_domains, ["local.ch", "search.ch", "architectes.ch"]);
+  assert.deepEqual(outils(vus[0])[0].blocked_domains, ["local.ch", "search.ch", "architectes.ch", "prestations.vd.ch"]);
   assert.equal(vus[0].max_tokens, SORTIE_MAX_PAR_TOUR);
   assert.ok(!("fallbacks" in vus[0]) && !("betas" in vus[0]), "aucun repli demandé");
 });
@@ -906,7 +906,7 @@ test("l'outil de lecture de page : web_fetch_20260318, appels directs, sites int
   assert.equal(lecture.max_uses, PAGES_LUES_MAX);
   assert.equal(lecture.max_content_tokens, CONTENU_PAGE_MAX);
   assert.deepEqual(lecture.allowed_callers, ["direct"]);
-  assert.deepEqual(lecture.blocked_domains, ["local.ch", "search.ch", "architectes.ch"]);
+  assert.deepEqual(lecture.blocked_domains, ["local.ch", "search.ch", "architectes.ch", "prestations.vd.ch"]);
   assert.match(CONSIGNE_SYSTEME, /ouvre au plus quatre pages/);
   assert.match(CONSIGNE_SYSTEME, /N'ouvre jamais une page de résultats d'un moteur de recherche/);
 });

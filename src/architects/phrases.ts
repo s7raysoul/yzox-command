@@ -19,6 +19,8 @@ export type ResultatUneFiche = {
   propositions?: number;
   /** L'étape sans IA a été faite, l'IA n'est pas partie : pourquoi. */
   iaPasPartie?: string;
+  /** La recherche complète (« Tout chercher sur ce bureau », v4.13). */
+  complete?: boolean;
 };
 
 /** Le domaine d'une adresse, sans « www. » ; l'adresse telle quelle si elle est illisible. */
@@ -67,6 +69,17 @@ export function phraseRechercheUneFiche(r: ResultatUneFiche): string {
   const trouves = [r.found && r.email ? `e-mail ${r.email}` : null, r.foundPhone && r.phone ? `téléphone ${r.phone}` : null].filter(Boolean);
   const filled = r.filled ?? 0;
   const lettres = filled > 0 ? `${filled} ${s(filled, "lettre complétée", "lettres complétées")}.` : "";
+  if (r.complete) {
+    return [
+      "Recherche complète faite : le registre du commerce et le bureau sont sur la fiche.",
+      trouves.length ? `Trouvé : ${trouves.join(", ")}.` : "",
+      lettres,
+      propositions,
+      typeof r.coutUsd === "number" && r.coutUsd > 0 ? `Coût : ${dollars(r.coutUsd)}.` : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+  }
   if (trouves.length === 0) {
     return ["Aucune coordonnée vérifiée.", essais, propositions, google].filter(Boolean).join(" ");
   }
@@ -122,6 +135,7 @@ export const DECLENCHEURS: Record<string, { court: string; phrase: string }> = {
   essai: { court: "Essai", phrase: "pendant un essai" },
   session: { court: "Session (sans coût)", phrase: "depuis la session de travail (sans coût)" },
   sans_ia: { court: "Sans IA (sans coût)", phrase: "sur le site du bureau, sans IA (sans coût)" },
+  complete: { court: "Complète", phrase: "par la recherche complète (« Tout chercher »)" },
 };
 
 /** « Dernière recherche il y a 2 h, depuis la session de travail (sans coût) » ; déclencheur inconnu : sans la fin. */

@@ -2,17 +2,26 @@
 
 import { Search } from "lucide-react";
 import { BoutonTache } from "@/app/(app)/_outils/bouton-tache";
-import { startArchitectSearch } from "@/app/(app)/(coque)/jobs-actions";
+import { startToutChercher } from "@/app/(app)/(coque)/jobs-actions";
 
-/** Recherche sur le web de l'e-mail et du téléphone de cette fiche (tâche de fond, environ 30 secondes, par l'IA). */
+/**
+ * « Tout chercher sur ce bureau » (v4.13) : le seul bouton de recherche de la fiche. Il enchaîne la lecture gratuite du site, le
+ * registre du commerce, puis la recherche complète par l'IA sous le plafond (tâche de fond, quelques minutes au plus).
+ */
 export function FindButton({
   architectId,
   hasEmail,
   borne = false,
   secondaire = false,
+  ceci = "ce bureau",
+  dejaCherche = false,
 }: {
   architectId: string;
   hasEmail: boolean;
+  /** « ce bureau », « cette personne », « cette fiche ». */
+  ceci?: string;
+  /** Un dossier existe déjà : le bouton dit « Mettre à jour ». */
+  dejaCherche?: boolean;
   /** Relancée après « La recherche ne répond pas » : le suivi s'espace et s'arrête toujours. */
   borne?: boolean;
   /** Le plafond ne couvre pas une recherche : le bouton plein est « Régler le plafond », celui-ci passe en secondaire. */
@@ -20,12 +29,12 @@ export function FindButton({
 }) {
   return (
     <BoutonTache
-      start={() => startArchitectSearch(architectId)}
-      label={hasEmail ? "Chercher à nouveau ses coordonnées" : "Chercher son e-mail et son téléphone"}
-      enCoursLabel="Recherche sur le web…"
+      start={() => startToutChercher(architectId)}
+      label={dejaCherche ? "Mettre à jour" : `Tout chercher sur ${ceci}`}
+      enCoursLabel="Recherche en cours…"
       aide="Quelques minutes au plus."
       icone={<Search aria-hidden />}
-      variante={hasEmail || secondaire ? "secondaire" : "principal"}
+      variante={hasEmail || secondaire || dejaCherche ? "secondaire" : "principal"}
       suiviBorne={borne}
       large
       className="sm:[&>button]:w-auto"

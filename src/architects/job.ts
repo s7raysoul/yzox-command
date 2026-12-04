@@ -18,6 +18,7 @@ import {
   type Dependances,
   type ResultatRecherche,
 } from "./coordonnees";
+import { chercherToutSurLeBureau, type DependancesCompletes } from "./dossier";
 import { linkProjectArchitects } from "./link";
 import { PLAFOND_ATTEINT, PLAFOND_A_ZERO, lireBudget, type Budget } from "./plafond";
 import { fillDraftRecipients } from "./recipients";
@@ -349,9 +350,18 @@ export async function chercherLaFile(
  */
 export async function runArchitectsJob(
   admin: Admin,
-  { architectId }: { architectId?: string },
-  options: { deps?: Dependances; pause?: number; maintenant?: () => number } = {},
+  { architectId, complet = false }: { architectId?: string; complet?: boolean },
+  options: { deps?: DependancesCompletes; pause?: number; maintenant?: () => number } = {},
 ) {
+  // « Tout chercher sur ce bureau » (v4.13) : la recherche complète, seulement par ce bouton.
+  if (architectId && complet) {
+    try {
+      return await chercherToutSurLeBureau(admin, architectId, options.deps);
+    } catch (e) {
+      if (e instanceof EchecPaye) return { found: false, foundPhone: false, searches: 0, filled: 0, coutUsd: e.coutUsd, complete: true, skipped: `La recherche a échoué : ${e.message}` };
+      throw e;
+    }
+  }
   if (architectId) {
     try {
       return await chercherCoordonnees(admin, architectId, { force: true, declencheePar: "bouton", deps: options.deps });

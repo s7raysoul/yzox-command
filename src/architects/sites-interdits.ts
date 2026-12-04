@@ -2,8 +2,8 @@
 // conditions interdisent les robots (docs/sources.md). Partagé par la recherche payante (src/architects/coordonnees.ts) et
 // l'étape sans IA (src/architects/adresse-evidente.ts).
 
-/** Sites dont les conditions interdisent les robots (docs/sources.md) : jamais cherchés, jamais acceptés comme source. */
-export const SITES_INTERDITS = ["local.ch", "search.ch", "architectes.ch"] as const;
+/** Sites dont les conditions interdisent les robots (docs/sources.md), et le guichet de l'État de Vaud (prestations.vd.ch : on n'y touche jamais) : jamais cherchés, jamais lus, jamais acceptés comme source. */
+export const SITES_INTERDITS = ["local.ch", "search.ch", "architectes.ch", "prestations.vd.ch"] as const;
 
 /** Un nom d'hôte interdit : un site interdit lui-même, ou un de ses sous-domaines (« www.architectes.ch », « fr.local.ch »). */
 function hoteInterdit(hote: string): boolean {

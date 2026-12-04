@@ -707,7 +707,7 @@ export type FichePrete = {
 export async function preparerLaFiche(
   admin: Admin,
   architectId: string,
-  { force = false, avecConsigne = true, deps = {} }: { force?: boolean; avecConsigne?: boolean; deps?: Dependances },
+  { force = false, avecConsigne = true, deps = {}, complet = false }: { force?: boolean; avecConsigne?: boolean; deps?: Dependances; complet?: boolean },
 ): Promise<FichePrete | { skipped: string }> {
   const { data: fiche, error } = await admin
     .from("architects")
@@ -725,7 +725,8 @@ export async function preparerLaFiche(
   const manque: ("email" | "telephone")[] = [];
   if (!f.email) manque.push("email");
   if (!f.phone) manque.push("telephone");
-  if (manque.length === 0) return { skipped: "L'e-mail et le téléphone sont déjà connus : rien à chercher." };
+  // La recherche complète (« Tout chercher sur ce bureau ») part même quand l'e-mail et le téléphone sont connus.
+  if (manque.length === 0 && !complet) return { skipped: "L'e-mail et le téléphone sont déjà connus : rien à chercher." };
 
   const [bureau, chantiers, localites] = await Promise.all([
     f.nature === "personne" && f.bureau_id ? admin.from("architects").select("name, email").eq("id", f.bureau_id).maybeSingle() : Promise.resolve({ data: null }),
