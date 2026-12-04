@@ -152,25 +152,50 @@ const ENTRE_DEUX_MOTS = "(?:[^a-z0-9]+(?:et|und|and)(?![a-z0-9]))?[^a-z0-9]+";
  * autre chose que des lettres, avec ou sans « et », « & », « + », « und », « and » ; la fin compte la forme juridique écrite
  * juste après (« Atelier Dupont SA, »).
  */
-export function mentionsDuNom(texte: string, nom: string): { debut: number; fin: number }[] {
+export function mentionsDuNom(texte: string, nom: string, bureau = false): { debut: number; fin: number }[] {
   const trouvees: { debut: number; fin: number }[] = [];
+  const ajouter = (re: RegExp) => {
+    for (const m of texte.matchAll(re)) if (!trouvees.some((t) => t.debut === m.index)) trouvees.push({ debut: m.index, fin: m.index + m[0].length });
+  };
   for (const forme of formesDuNom(nom)) {
     const mots = forme.filter((m) => !LIAISONS.has(m));
     if (mots.length === 0) continue;
-    const re = new RegExp(`(?<![a-z0-9])${mots.map(echapper).join(ENTRE_DEUX_MOTS)}(?:[^a-z0-9]{1,3}${FORME_JURIDIQUE})*(?![a-z0-9])`, "g");
-    for (const m of texte.matchAll(re)) if (!trouvees.some((t) => t.debut === m.index)) trouvees.push({ debut: m.index, fin: m.index + m[0].length });
+    ajouter(new RegExp(`(?<![a-z0-9])${mots.map(echapper).join(ENTRE_DEUX_MOTS)}(?:[^a-z0-9]{1,3}${FORME_JURIDIQUE})*(?![a-z0-9])`, "g"));
+    // Un bureau, son nom écrit d'un seul tenant (« atelier78 » pour « Atelier 78 ») : voir formeCompacte.
+    const compacte = bureau ? formeCompacte(mots) : null;
+    if (compacte) ajouter(new RegExp(`(?<![a-z0-9@.])${echapper(compacte)}(?:[^a-z0-9]{1,3}${FORME_JURIDIQUE})*(?![a-z0-9@]|\\.[a-z0-9])`, "g"));
   }
   return trouvees.sort((a, b) => a.debut - b.debut);
 }
 
-/** Où le nom de la fiche commence dans le texte. */
-export function positionsDuNom(texte: string, nom: string): number[] {
-  return mentionsDuNom(texte, nom).map((m) => m.debut);
+/** La forme compacte la plus courte acceptée (en dessous, la règle des mots reste seule). */
+export const COMPACTE_MIN = 6;
+
+/**
+ * La forme compacte d'un nom de bureau (20261212100000) : ses mots collés, sans espaces, tirets, points ni apostrophes
+ * (« Atelier 78 » → « atelier78 »), seulement s'il a au moins deux mots, au moins COMPACTE_MIN caractères, et un mot qui
+ * n'est pas un mot commun du métier (« Bureau d'architecture » n'en a pas). Dans le texte, elle doit être un mot entier : ni
+ * collée à une lettre ou un chiffre (« superatelier78 » n'est pas « atelier78 »), ni la partie d'une adresse e-mail ou d'un
+ * nom de domaine. Jamais pour une fiche qui n'est pas un bureau.
+ */
+export function formeCompacte(mots: readonly string[]): string | null {
+  if (mots.length < 2) return null;
+  const c = mots.join("");
+  if (c.length < COMPACTE_MIN || mots.every((m) => NON_DISTINCTIFS.has(m))) return null;
+  return c;
 }
 
-/** Le nom de la fiche est-il sur la page ? Dans l'ordre, ou tous ses mots significatifs (deux au moins) présents. */
-export function nomSurLaPage(texte: string, nom: string): boolean {
-  if (positionsDuNom(texte, nom).length > 0) return true;
+/** Où le nom de la fiche commence dans le texte. */
+export function positionsDuNom(texte: string, nom: string, bureau = false): number[] {
+  return mentionsDuNom(texte, nom, bureau).map((m) => m.debut);
+}
+
+/**
+ * Le nom de la fiche est-il sur la page ? Dans l'ordre, ou tous ses mots significatifs (deux au moins) présents ; pour un
+ * bureau, aussi sa forme compacte (formeCompacte).
+ */
+export function nomSurLaPage(texte: string, nom: string, bureau = false): boolean {
+  if (positionsDuNom(texte, nom, bureau).length > 0) return true;
   return [nom, avecTrema(nom)].some((n) => {
     const mots = motsSignificatifs(n).filter((m) => !LIAISONS.has(m));
     return mots.length >= 2 && mots.every((m) => new RegExp(`(?<![a-z0-9])${echapper(m)}(?![a-z0-9])`).test(texte));
@@ -373,6 +398,12 @@ export function estLeSiteDuBureau(url: string | null | undefined, nom: string, s
         if (suite.some(distinctif) && morceaux.includes(suite.join(""))) return true;
       }
     }
+    // Le domaine coupé de tirets, recollé (« oc-sa » pour « OCSA ») : un mot distinctif du nom, ou le nom entier en forme
+    // compacte (20261212100000 ; « atelier78 » pour « Atelier 78 »). Une égalité, jamais une inclusion.
+    const recolle = morceaux.join("");
+    if (morceaux.length > 1 && distinctif(recolle) && mots.includes(recolle)) return true;
+    const compacte = formeCompacte(mots.filter((m) => !LIAISONS.has(m)));
+    if (compacte && recolle === compacte) return true;
     // Le sigle : le domaine entier (sans tiret) est un mot de 2 ou 3 lettres du nom, ou les initiales de ses mots.
     const sigles = new Set([...mots.filter((m) => m.length >= 2 && m.length <= 3 && !NON_DISTINCTIFS.has(m)), mots.length >= 2 ? mots.map((m) => m[0]).join("") : ""]);
     if (morceaux.length === 1 && sigles.has(principal)) return true;
@@ -492,6 +523,23 @@ function coupe(texte: string, debut: number, fin: number, p: number): boolean {
   return true;
 }
 
+/**
+ * Le bloc de la coordonnée est-il celui d'une seule succursale, celle de la fiche ? La localité de la fiche y figure (numéro
+ * postal suivi de la localité, ou la localité seule de cinq lettres au moins), le bloc ne porte qu'un numéro postal suivi d'un
+ * nom de lieu et, pour un téléphone, c'est le premier numéro du bloc.
+ */
+function blocDUneSuccursale(texte: string, p: number, adresse: string | null | undefined, sorte: "email" | "telephone"): boolean {
+  const bloc = blocDe(texte, p);
+  if (!localiteDansLeTexte(bloc, adresse)) return false;
+  const lieux = new Set([...bloc.matchAll(/(?<![0-9])(?:ch-)?([1-9]\d{3})[^a-z0-9]{1,3}[a-z]{3,}/g)].map((l) => l[1]));
+  if (lieux.size !== 1) return false;
+  if (sorte === "email") return true;
+  // Le téléphone : le PREMIER numéro du bloc, le numéro principal de la succursale (« T 026… F 026… » : le fax écrit « F » n'est
+  // pas reconnu comme fax ; un numéro direct listé après le principal ne passe pas par ici).
+  const premier = [...bloc.matchAll(SUITE)].map((m) => telephoneSuisse(m[0])).find(Boolean);
+  return premier !== undefined && premier === telephoneSuisse(texte.slice(p, p + 30).match(/^(?:\+|00)?[\d\s.\-/()]*\d/)?.[0] ?? "");
+}
+
 /** La coordonnée est-elle dans le pied de page ou un bloc de contact (la dernière marque avant elle) ? */
 function dansLeContact(texte: string, p: number): boolean {
   const m = marqueAvant(texte, p);
@@ -529,7 +577,7 @@ const CITATION = /(?:successeur|succede|repris(?:e)?|anciennement|ex-|collaborat
  * Cette mention du nom est-elle une simple citation dans l'entrée d'un voisin ? Elle suit un mot de citation (« successeur
  * de »), ou l'entrée qui la contient a un titre qui n'est pas ce nom (« <li><h3>Voisin SA</h3><p>… Atelier Dupont …</p> »).
  */
-function estUneCitation(texte: string, debut: number, nom: string): boolean {
+function estUneCitation(texte: string, debut: number, nom: string, bureau = false): boolean {
   if (CITATION.test(texte.slice(Math.max(0, debut - 40), debut))) return true;
   const { marque, ou } = derniereMarque(texte, debut);
   if (marque === M_TITRE) return false;
@@ -545,7 +593,7 @@ function estUneCitation(texte: string, debut: number, nom: string): boolean {
           break;
         }
       }
-      return mentionsDuNom(texte.slice(i + 1, finTitre), nom).length === 0;
+      return mentionsDuNom(texte.slice(i + 1, finTitre), nom, bureau).length === 0;
     }
   }
   return false;
@@ -608,6 +656,7 @@ export function examinerLaPage({
   siteDuBureau,
   adresse,
   adresseDuDomaineDuBureau = false,
+  bureau = false,
 }: {
   html: string;
   nom: string;
@@ -621,9 +670,11 @@ export function examinerLaPage({
    * côté (la proximité et la coupure restent exigées).
    */
   adresseDuDomaineDuBureau?: boolean;
+  /** La fiche est un bureau : son nom compte aussi sous sa forme compacte (formeCompacte). */
+  bureau?: boolean;
 }): { confiance: "haute" | "moyenne" } | { refus: RefusPage } {
   const texte = texteDeLaPage(html);
-  if (!nomSurLaPage(texte, nom)) return { refus: "nom_absent" };
+  if (!nomSurLaPage(texte, nom, bureau)) return { refus: "nom_absent" };
   const trouvees = sorte === "email" ? positionsDeLEmail(texte, valeur) : positionsDuTelephone(texte, valeur);
   if (trouvees.length === 0) return { refus: "absente" };
   const ici = sorte === "telephone" ? trouvees.filter((p) => !estUnFax(texte, p)) : trouvees;
@@ -633,18 +684,18 @@ export function examinerLaPage({
     const suite = /^(?:\+|00)?[\d\s.\-/()]*\d/.exec(texte.slice(p));
     return suite ? suite[0].length : 0;
   };
-  const noms = mentionsDuNom(texte, nom).filter((m) => !estUneCitation(texte, m.debut, nom));
+  const noms = mentionsDuNom(texte, nom, bureau).filter((m) => !estUneCitation(texte, m.debut, nom, bureau));
   // Plusieurs lieux sur la page (succursales, annuaire) : la localité de la fiche doit être près de la coordonnée. Hors du site
   // du bureau, un nom qui figure plusieurs fois l'exige aussi (sur son propre site, le nom revient en tête et en pied de page).
   const plusieursLieux = lieuxDistincts(texte) > 1;
-  const exigerLeLieu = plusieursLieux || (mentionsDuNom(texte, nom).length > 1 && !(sorte === "email" && adresseDuDomaineDuBureau));
+  const exigerLeLieu = plusieursLieux || (mentionsDuNom(texte, nom, bureau).length > 1 && !(sorte === "email" && adresseDuDomaineDuBureau));
   const lieuProche = (fin: number | null, p: number) => (fin !== null && localiteDansLeTexte(texte.slice(fin, p), adresse)) || localiteDansLeTexte(blocDe(texte, p), adresse);
 
   /** Le motif du refus de proximité pour cette position, ou null si elle passe. */
   const proximite = (p: number, exiger = exigerLeLieu): RefusPage | null => {
     if (ETIQUETTE_DU_SUIVANT.test(texte.slice(p + longueur(p), p + longueur(p) + 80))) return "etiquette_suivant";
     const avant = noms.filter(({ fin }) => p >= fin && p - fin <= FENETRE);
-    if (avant.length === 0) return mentionsDuNom(texte, nom).some(({ fin }) => p >= fin && p - fin <= FENETRE) ? "citation" : "trop_loin";
+    if (avant.length === 0) return mentionsDuNom(texte, nom, bureau).some(({ fin }) => p >= fin && p - fin <= FENETRE) ? "citation" : "trop_loin";
     let motif: RefusPage = "coupure";
     for (const { debut, fin } of avant) {
       if (coupe(texte, debut, fin, p)) continue;
@@ -669,6 +720,9 @@ export function examinerLaPage({
     const mobile = sorte === "telephone" && /^(?:0041|41|0)7[5-9]\d{7}$/.test(valeur.replace(/\D/g, ""));
     if (!plusieurs && !plusieursLieux && !mobile) return { confiance: "haute" };
     if (ici.some((p) => dansLeContact(texte, p) && (!plusieursLieux || lieuProche(null, p)))) return { confiance: "haute" };
+    // Un bureau à succursales, sur son propre site (20261212100000) : le bloc de la coordonnée porte la localité de la fiche,
+    // un seul lieu et, pour un téléphone, c'est le premier numéro du bloc : c'est la succursale de la fiche. Jamais un mobile.
+    if (plusieursLieux && !mobile && ici.some((p) => blocDUneSuccursale(texte, p, adresse, sorte))) return { confiance: "haute" };
     const proches = ici.map((p) => proximite(p, plusieursLieux));
     if (proches.some((m) => m === null)) return { confiance: "haute" };
     return { refus: plusieursLieux ? "lieu_absent" : plusieurs ? "plusieurs_numeros" : (proches[0] ?? "coupure") };

@@ -250,9 +250,39 @@ Règles :
 - confidence : haute si la coordonnée figure sur le site du bureau, moyenne si elle vient d'un annuaire professionnel, faible en cas de doute ou pour une autre page.
 - Termine toujours par un appel à report_contact, même si tu n'as rien trouvé.`;
 
+/** Un nom d'hôte interdit : un site interdit lui-même, ou un de ses sous-domaines (« www.architectes.ch », « fr.local.ch »). */
+function hoteInterdit(hote: string): boolean {
+  const h = hote.toLowerCase().replace(/\.$/, "");
+  return SITES_INTERDITS.some((s) => h === s || h.endsWith(`.${s}`));
+}
+
 /**
- * Une page source refusée : un site interdit, un de ses sous-domaines, ou un relais qui y mène (traducteur
- * « local-ch.translate.goog », cache, adresse passée en paramètre). Une adresse illisible compte comme interdite.
+ * Une étiquette de nom d'hôte écrite à la manière d'un relais (traducteur « www-local-ch.translate.goog ») : les points
+ * deviennent des tirets, les tirets d'origine sont doublés. Décodée : « www.local.ch ».
+ */
+function etiquetteDeRelais(etiquette: string): string {
+  return etiquette.replace(/--/g, "\u0000").replace(/-/g, ".").replace(/\u0000/g, "-");
+}
+
+/** Un nom d'hôte qui est un site interdit, ou qui en porte un sous la forme d'un relais (une de ses étiquettes). */
+function hoteOuRelaisInterdit(hote: string): boolean {
+  if (hoteInterdit(hote)) return true;
+  return hote.split(".").some((e) => e.includes("-") && hoteInterdit(etiquetteDeRelais(e)));
+}
+
+/** Les noms d'hôte écrits dans un texte (chemin, paramètres d'une adresse). */
+const NOM_D_HOTE = /[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+/g;
+
+/**
+ * Une page source refusée (20261212100000, correction du défaut de la v4.9) :
+ *   - un site interdit lui-même ou un de ses sous-domaines (« local.ch », « www.architectes.ch », « tel.search.ch ») ;
+ *   - un relais qui y mène : un traducteur (« local-ch.translate.goog », « www-architectes-ch.translate.goog »), ou une adresse
+ *     interdite écrite dans le chemin ou les paramètres (cache, « ?u=https://www.local.ch/… », « /https://local.ch/… ») ;
+ *   - une adresse illisible.
+ * Le propre site d'un bureau dont le NOM contient un de ces mots n'est pas interdit : « atelier-architectes.ch »,
+ * « architectes-associes.ch », « monsearch.ch », « glocal.ch ». Jusqu'à la v4.11, tout caractère autre qu'une lettre ou un
+ * chiffre devant le nom interdit suffisait, tiret compris : « pero-architectes.ch » était refusé, comme source et comme page
+ * à lire, dans la recherche payante aussi.
  */
 export function sourceInterdite(url: string | null | undefined): boolean {
   if (!url) return false;
@@ -262,14 +292,20 @@ export function sourceInterdite(url: string | null | undefined): boolean {
   } catch {
     return true;
   }
-  let complet = `${u.hostname}${u.pathname}${u.search}`.toLowerCase();
-  try {
-    complet = decodeURIComponent(complet);
-  } catch {
-    // Une adresse mal encodée : lue telle quelle.
+  if (hoteOuRelaisInterdit(u.hostname)) return true;
+  // Le chemin, les paramètres et l'ancre, décodés (trois fois au plus : une adresse encodée deux fois dans un relais).
+  let reste = `${u.pathname}${u.search}${u.hash}`.toLowerCase();
+  for (let i = 0; i < 3; i++) {
+    let d: string;
+    try {
+      d = decodeURIComponent(reste);
+    } catch {
+      break;
+    }
+    if (d === reste) break;
+    reste = d.toLowerCase();
   }
-  // « local.ch », « local-ch » (traducteur Google), avec n'importe quoi autour sauf une lettre ou un chiffre collé devant.
-  return SITES_INTERDITS.some((s) => new RegExp(`(^|[^a-z0-9])${s.replace(".", "[.-]")}([^a-z0-9]|$)`).test(complet));
+  return [...reste.matchAll(NOM_D_HOTE)].some((m) => hoteOuRelaisInterdit(m[0]));
 }
 
 /** Les fiches qui ne sont ni un bureau ni une personne du métier : « Commune de … », « Ville de … », « État de … », « Canton de … ». */
@@ -670,7 +706,7 @@ export async function verifierLeRapport(p: FichePrete, rapport: Rapport, lirePag
     const page = await lire(accueil);
     if (!page) return null;
     const texte = texteDeLaPage(page);
-    return nomSurLaPage(texte, f.name) && localiteSurLaPage(texte, f.address) ? accueil : null;
+    return nomSurLaPage(texte, f.name, f.nature === "bureau") && localiteSurLaPage(texte, f.address) ? accueil : null;
   };
   const siteCru = f.website && (f.website_provenance === "manuel" || f.website_provenance === "verifie") ? f.website : null;
   const siteDeLaFiche = siteCru ?? (await verifierSite(f.website));
@@ -706,6 +742,7 @@ export async function verifierLeRapport(p: FichePrete, rapport: Rapport, lirePag
       siteDuBureau: site,
       adresse: f.address,
       adresseDuDomaineDuBureau: sorte === "email" && adresseDuDomaineDuBureau(valeur, f.name, optionsSite),
+      bureau: f.nature === "bureau",
     });
     if ("refus" in r) return { motif: r.refus };
     // Le type de page dit la vérité : le site du bureau confirmé (« haute »), son site non confirmé (localité absente,
