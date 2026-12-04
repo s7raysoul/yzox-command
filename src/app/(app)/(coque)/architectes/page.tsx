@@ -202,7 +202,7 @@ export default async function ArchitectsPage({ searchParams }: { searchParams: P
           <p className="text-courant text-encre-2">
             L&apos;IA cherche l&apos;e-mail et le téléphone des bureaux et des personnes à qui il en manque, sur leur site ou dans un annuaire professionnel,
             et vérifie chaque coordonnée sur la page d&apos;où elle vient. Elle le fait chaque matin, dans la limite du plafond fixé dans les Réglages ; vous
-            pouvez aussi la lancer maintenant.
+            pouvez aussi la lancer maintenant. Une fiche venue du registre du commerce n&apos;est cherchée que si un chantier la cite : sinon, utilisez le bouton de sa fiche.
           </p>
           <BoutonTache start={startArchitects} label="Chercher les coordonnées maintenant" enCoursLabel="Recherche sur le web…" aide="En arrière-plan : quelques minutes." icone={<MailSearch aria-hidden />} />
           <p className="text-second text-encre-2">Deux bureaux au même nom dans des localités différentes partagent une page : corrigez-la au besoin.</p>
