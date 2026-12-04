@@ -217,21 +217,65 @@ export function sourceSure(v: unknown): string | null {
   return u && /^https?:\/\//i.test(u) && isSafePublicUrl(u) && !sourceInterdite(u) ? u : null;
 }
 
-/** Ce qui dit un domicile ou un lieu d'origine (jamais gardé, où que ce soit dans les textes d'une personne). */
-const DOMICILE = /domicil|originaire|lieu d'origine|commune d'origine|heimat|wohnhaft|wohnort|b[uü]rgerort|von\s+[A-ZÄÖÜ][a-zäöü]+\s+in\s+/i;
 /**
- * Le nom d'une personne sans ce que la Feuille officielle écrit après lui (« Dupont, Jean, de Bulle, à Lausanne » → « Dupont,
- * Jean ») : les morceaux qui commencent par « de », « d' », « à », « von », « in », « aus » sont retirés.
+ * Un texte PRIVÉ (relecture du 4.12.2026) : une date de naissance (« né le », « née en », une date complète), un numéro postal
+ * suivi d'une localité, un numéro de téléphone, un e-mail, « domicil… », « originaire », « ressortissant » (et leurs équivalents
+ * allemands), une adresse de rue. Un tel texte n'est jamais gardé dans le dossier : il est coupé à la forme du registre
+ * (« , de X, à Y »), sinon écarté.
  */
-export function nomSansLieux(nom: string): string {
-  const morceaux = nom.split(",").map((m) => m.trim()).filter(Boolean);
-  const gardes: string[] = [];
-  for (const m of morceaux) {
-    if (/^(?:de|d'|d’|à|a|von|in|aus|originaire|domicili)\b/i.test(m) && gardes.length > 0) break;
-    gardes.push(m);
-  }
-  return gardes.join(", ").replace(/\s+(?:de|à|von|in)\s+[A-ZÄÖÜÉ][^,]*$/u, "").trim();
+const PRIVE: RegExp[] = [
+  /\bn[ée]e?\s+(?:le|en)\b/i,
+  /\bgeboren\b/i,
+  /(?<!\d)\d{1,2}\s*[./]\s*\d{1,2}\s*[./]\s*(?:19|20)\d{2}(?!\d)/,
+  /(?<![\d'’]|CHF\s?|Fr\.\s?)[1-9]\d{3}\s+[A-ZÀ-Ü][a-zà-ü][A-Za-zÀ-ü-]+/,
+  /(?:\+|00)\s*41[\s\d.()-]{8,}|(?<!\d)0\d{2}[\s./-]?\d{3}[\s./-]?\d{2}[\s./-]?\d{2}(?!\d)/,
+  /@/,
+  /domicil|originaire|ressortissant|heimat|wohnhaft|wohnort|b[uü]rgerort|staatsangeh/i,
+  /\b(?:rue|route|rte|chemin|ch\.|avenue|av\.|place|impasse|quai|boulevard|bd|all[ée]e|sentier)\b[^,;]{1,40}\d/i,
+  /\b[a-zäöü]+(?:strasse|str\.|weg|gasse|platz)\s*\d/i,
+];
+export function textePrive(t: string | null | undefined): boolean {
+  return Boolean(t) && PRIVE.some((re) => re.test(t!));
 }
+
+/**
+ * La forme du registre (« Dupont, Jean, de Bulle, à Pully », « associé gérant, de Bulle, à Pully ») : ce qui suit la virgule
+ * d'un lieu d'origine ou de domicile est retiré. Un nom sans virgule n'est jamais coupé (« Pierre de Meuron », « Anna von
+ * Arx », « Jan van Dijk » : les particules font partie du nom).
+ */
+export function sansFormeDuRegistre(t: string): string {
+  return t.replace(/,\s*(?:de|d'|d’|du|des|à|a|von|in|aus|originaire|domicili|ressortissant)\b[\s\S]*$/i, "").trim();
+}
+
+/** Le nom d'une personne sans la forme du registre (voir sansFormeDuRegistre). */
+export function nomSansLieux(nom: string): string {
+  return sansFormeDuRegistre(nom);
+}
+
+/**
+ * Une personne du registre, gardée seulement avec prénom et nom, fonction, parts et mode de signature, sans rien de privé :
+ * chaque champ est coupé à la forme du registre ; s'il reste un texte privé, la personne est écartée.
+ */
+export function personneSure(q: Record<string, unknown>, sourceDe: (v: unknown) => string | null, cleSource: string): PersonneDuRegistre | null {
+  const propre = (v: unknown, max: number) => {
+    const t = court(v, max);
+    return t ? sansFormeDuRegistre(t) || null : null;
+  };
+  const nom = propre(q.nom, 120);
+  const fonction = propre(q.fonction, 80);
+  const parts = propre(q.parts, 80);
+  const signature = propre(q.signature, 80);
+  const source = sourceDe(q[cleSource]);
+  if (!nom || !fonction || !source) return null;
+  if ([nom, fonction, parts, signature].some((t) => textePrive(t))) return null;
+  return { nom, fonction, parts, signature, source };
+}
+
+/** Un texte libre du dossier (spécialité, réalisation, taille, « pas trouvé », note) : écarté s'il est privé. */
+const libre = (v: unknown, max: number): string | null => {
+  const t = court(v, max);
+  return t && !textePrive(t) ? t : null;
+};
 
 /** Le rapport de l'IA, validé strictement : les coordonnées (au format de la recherche légère) et le dossier ; ou le défaut. */
 export function validerDossier(x: unknown, { bureau }: { bureau: boolean }): { coordonnees: Rapport; dossier: Omit<Dossier, "registre"> & { registre: Omit<Dossier["registre"], "officiel"> } } | { erreur: string } {
@@ -260,30 +304,23 @@ export function validerDossier(x: unknown, { bureau }: { bureau: boolean }): { c
   // Les personnes du registre : un bureau seulement ; nom sans lieux, jamais un texte qui dit un domicile ou une origine.
   const personnes: PersonneDuRegistre[] = bureau
     ? liste(reg.personnes)
-        .map((p) => {
-          const q = (p ?? {}) as Record<string, unknown>;
-          const nom = court(q.nom, 120);
-          const fonction = court(q.fonction, 80);
-          const source = sourceSure(q.source_url);
-          if (!nom || !fonction || !source) return null;
-          const textes = [nom, fonction, court(q.parts, 80), court(q.signature, 80)];
-          if (textes.some((t) => t && DOMICILE.test(t))) return null;
-          return { nom: nomSansLieux(nom), fonction, parts: court(q.parts, 80), signature: court(q.signature, 80), source };
-        })
-        .filter((p): p is PersonneDuRegistre => p !== null && p.nom.length > 0)
+        .map((p) => personneSure((p ?? {}) as Record<string, unknown>, sourceSure, "source_url"))
+        .filter((p): p is PersonneDuRegistre => p !== null)
         .slice(0, LIMITES.personnes)
     : [];
   const realisations: Realisation[] = liste(bur.realisations)
     .map((r) => {
       const q = (r ?? {}) as Record<string, unknown>;
-      const titre = court(q.titre, 200);
+      const titre = libre(q.titre, 200);
       const source = sourceSure(q.source_url);
+      // Une réalisation dont un champ est privé : écartée.
+      if (textePrive(court(q.lieu, 80)) || textePrive(court(q.annee, 20))) return null;
       return titre && source ? { titre, lieu: court(q.lieu, 80), annee: court(q.annee, 20), source } : null;
     })
     .filter((r): r is Realisation => r !== null)
     .slice(0, LIMITES.realisations);
   const specialites = liste(bur.specialites)
-    .map((s) => court(s, 80))
+    .map((s) => libre(s, 80))
     .filter((s): s is string => Boolean(s))
     .slice(0, LIMITES.specialites);
   const sourceRegistre = sourceSure(reg.source_url);
@@ -302,16 +339,16 @@ export function validerDossier(x: unknown, { bureau }: { bureau: boolean }): { c
         personnes,
       },
       bureau: {
-        taille: sourceBureau ? court(bur.taille, 80) : null,
+        taille: sourceBureau ? libre(bur.taille, 80) : null,
         specialites: sourceBureau ? specialites : [],
         source: sourceBureau,
         realisations,
       },
       nonTrouve: liste(o.non_trouve)
-        .map((s) => court(s, 160))
+        .map((s) => libre(s, 160))
         .filter((s): s is string => Boolean(s))
         .slice(0, LIMITES.nonTrouve),
-      note: court(o.note, 300),
+      note: libre(o.note, 300),
     },
   };
 }
@@ -532,38 +569,33 @@ export function dossierLu(json: unknown): Dossier | null {
       siege: court(reg.siege, 80),
       source: sourceSure(reg.source),
       personnes: liste(reg.personnes)
-        .map((p) => {
-          const q = (p ?? {}) as Record<string, unknown>;
-          const nom = court(q.nom, 120);
-          const fonction = court(q.fonction, 80);
-          const source = sourceSure(q.source);
-          return nom && fonction && source ? { nom, fonction, parts: court(q.parts, 80), signature: court(q.signature, 80), source } : null;
-        })
+        .map((p) => personneSure((p ?? {}) as Record<string, unknown>, sourceSure, "source"))
         .filter((p): p is PersonneDuRegistre => p !== null)
         .slice(0, LIMITES.personnes),
     },
     bureau: {
-      taille: court(bur.taille, 80),
+      taille: libre(bur.taille, 80),
       specialites: liste(bur.specialites)
-        .map((s) => court(s, 80))
+        .map((s) => libre(s, 80))
         .filter((s): s is string => Boolean(s))
         .slice(0, LIMITES.specialites),
       source: sourceSure(bur.source),
       realisations: liste(bur.realisations)
         .map((r) => {
           const q = (r ?? {}) as Record<string, unknown>;
-          const titre = court(q.titre, 200);
+          const titre = libre(q.titre, 200);
           const source = sourceSure(q.source);
+          if (textePrive(court(q.lieu, 80)) || textePrive(court(q.annee, 20))) return null;
           return titre && source ? { titre, lieu: court(q.lieu, 80), annee: court(q.annee, 20), source } : null;
         })
         .filter((r): r is Realisation => r !== null)
         .slice(0, LIMITES.realisations),
     },
     nonTrouve: liste(d.nonTrouve)
-      .map((s) => court(s, 160))
+      .map((s) => libre(s, 160))
       .filter((s): s is string => Boolean(s))
       .slice(0, LIMITES.nonTrouve),
-    note: court(d.note, 300),
+    note: libre(d.note, 300),
   };
 }
 

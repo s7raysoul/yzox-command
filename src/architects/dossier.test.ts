@@ -102,13 +102,18 @@ test("validation : jamais le domicile ni l'origine ; jamais un site interdit (lo
   if ("erreur" in v) return;
   assert.deepEqual(
     v.dossier.registre.personnes.map((p) => [p.nom, p.fonction]),
-    [["Zorglub, Pierre", "associé gérant"]],
-    "le domicile et l'origine retirés du nom ; une fonction qui dit un domicile : la personne écartée ; une source interdite : écartée",
+    [
+      ["Zorglub, Pierre", "associé gérant"],
+      ["Essai Anne", "associée"],
+    ],
+    "la forme du registre (« , de X, à Y », « , domiciliée à … ») coupée ; une source interdite : la personne écartée",
   );
   assert.deepEqual(v.dossier.bureau.realisations.map((r) => r.titre), ["Immeuble de logements"]);
   assert.equal(v.dossier.registre.capital, "CHF 20'000");
   assert.equal(nomSansLieux("Essai, Anne, von Bern, in Zürich"), "Essai, Anne");
   assert.equal(nomSansLieux("Essai Anne"), "Essai Anne");
+  assert.equal(nomSansLieux("Pierre de Meuron"), "Pierre de Meuron", "une particule sans virgule fait partie du nom");
+  assert.equal(nomSansLieux("Anna von Arx"), "Anna von Arx");
 });
 
 test("validation : une fiche qui n'est pas un bureau n'a aucune personne du registre ; un rapport mal formé est refusé ; tout est borné", () => {
@@ -148,7 +153,7 @@ test("tout chercher : registre lu par le code, recherche « complete » réserv�
   assert.ok(dossier, "dossier gardé");
   const lu = dossierLu(dossier.rapport);
   assert.equal(lu?.registre.officiel?.ide, "CHE-123.456.789");
-  assert.equal(lu?.registre.personnes.length, 1);
+  assert.equal(lu?.registre.personnes.length, 2);
   assert.ok((dossier.sources as string[]).every((s) => /^https:\/\//.test(s) && !/local\.ch|prestations\.vd\.ch/.test(s)));
   assert.match(phraseRechercheUneFiche(r), /^Recherche complète faite/);
 });
@@ -206,4 +211,32 @@ test("la carte : avec un dossier (texte échappé, liens sûrs) ; un dossier hos
   const hostile = dossierLu({ version: 1, registre: { personnes: [{ nom: "X", fonction: "Y", source: "javascript:alert(1)" }] }, bureau: { realisations: [{ titre: "T", source: "https://www.local.ch/x" }] } });
   assert.ok(hostile && hostile.registre.personnes.length === 0 && hostile.bureau.realisations.length === 0 && dossierVide(hostile));
   assert.equal(dossierLu({ version: 2 }), null);
+});
+
+test("texte privé : naissance, adresse, numéro postal et localité, téléphone, e-mail, domicile, origine — coupé à la forme du registre, sinon écarté", async () => {
+  const { textePrive, personneSure, sourceSure } = await import("./dossier");
+  const src = "https://www.zefix.ch/fr/x";
+  const p = (q: Record<string, unknown>) => personneSure({ source_url: src, ...q }, sourceSure, "source_url");
+  assert.deepEqual(p({ nom: "Zorglub, Pierre", fonction: "associé gérant, de Bulle, à Pully", parts: null, signature: null }), { nom: "Zorglub, Pierre", fonction: "associé gérant", parts: null, signature: null, source: src });
+  assert.equal(p({ nom: "Paul Y, né le 1.1.1960, Chemin des Roses 3, 1009 Pully, 079 000 12 34", fonction: "gérant", parts: null, signature: null }), null);
+  assert.equal(p({ nom: "Paul Y", fonction: "gérant", parts: null, signature: "écrire à paul@exemple.invalid" }), null);
+  assert.equal(p({ nom: "Paul Y", fonction: "gérant ressortissant suisse", parts: null, signature: null }), null);
+  assert.deepEqual(p({ nom: "Pierre de Meuron", fonction: "associé", parts: "10 parts de CHF 1000 chacune", signature: "signature collective à deux" })?.nom, "Pierre de Meuron");
+  for (const t of ["née en 1970", "geboren 1960", "1009 Pully", "Chemin des Roses 3", "Rosenweg 3", "+41 79 000 12 34", "originaire de Bulle", "domicilié à Pully"]) assert.ok(textePrive(t), t);
+  for (const t of ["CHF 20'000", "associé gérant", "10 parts de CHF 1000 chacune", "logement", "signature individuelle"]) assert.ok(!textePrive(t), t);
+  // Les textes libres : la ligne fautive écartée.
+  const v = validerDossier(
+    rapport({
+      bureau: { taille: "8 collaborateurs", specialites: ["logement", "contact : 079 000 12 34"], source_url: `${SITE}/b`, realisations: [{ titre: "Villa privée, Chemin des Roses 3", lieu: null, annee: null, source_url: `${SITE}/p` }] },
+      non_trouve: ["le capital", "le domicile de l'associé, à Pully"],
+      note: "Écrire à info@exemple.invalid",
+    }),
+    { bureau: true },
+  );
+  assert.ok(!("erreur" in v));
+  if ("erreur" in v) return;
+  assert.deepEqual(v.dossier.bureau.specialites, ["logement"]);
+  assert.deepEqual(v.dossier.bureau.realisations, []);
+  assert.deepEqual(v.dossier.nonTrouve, ["le capital"]);
+  assert.equal(v.dossier.note, null);
 });
