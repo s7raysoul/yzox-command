@@ -201,6 +201,43 @@ Ce qui change pour l'équipe dès le déploiement :
 
 **Défaire** : Netlify, **Deploys**, le dernier déploiement de la v3.5 (07.11.2026), **Publish deploy**. Rien à défaire dans la base. Le numéro de build de `/login` redevient celui noté à l'étape 1. Attention : après ce retour en arrière, `main` contient toujours le correctif, et la prochaine publication de `main` le remettrait en ligne ; si le correctif lui-même est en cause, il faut d'abord le corriger ou l'annuler dans `main` (et vérifier dans Netlify que la publication automatique n'est pas restée bloquée sur l'ancien déploiement).
 
+### Mise à jour v4.12 « tous les architectes du registre du commerce, d'un coup, dans les quatre cantons » (en préparation, pas en ligne)
+
+Branche `import-annuaire` (partie de `coordonnees-session`, à mettre en ligne après la v4.11). Étape 2 de « tous les architectes par canton » : les entreprises du registre du commerce dont le nom dit « archit… » (architecte, architecture, Architektur, Architetto), à Vaud, Fribourg, Genève et Neuchâtel, entrent au carnet d'un coup, par un script lancé depuis la copie principale. **Aucune migration.** Aucune recherche payante, aucune tâche : seulement des fiches (origine « annuaire », source `zefix`, n° IDE, date de lecture).
+
+**Décisions** (patron et orchestrateur, 4.12.2026) : les entreprises en liquidation ne sont pas importées ; une raison individuelle ne garde que le code postal et la localité ; une fiche « ne plus contacter » n'est jamais touchée ; une fiche existante n'est que complétée là où elle est vide (adresse, canton, source), jamais écrasée, son origine ne change pas. Rien n'est écrit, et la ligne va dans « à voir à la main », pour : un homonyme d'un autre canton, une fiche qui porte déjà un autre n° IDE, plusieurs entreprises du registre au même nom. Deux homonymes nouveaux : le premier est créé (les sièges avant les succursales, puis VD, FR, GE, NE), le second va dans « à voir » (une succursale d'une entreprise créée : raison « succursale »). Une fiche sans canton n'est complétée que si une seule entreprise des quatre cantons porte ce nom (seulement quand les quatre cantons sont lus).
+
+**Ce qui change pour le patron.** Le carnet passe d'environ 420 à environ 1 900 fiches. Écran Architectes : une pastille de plus dans « Affichage », **« Du registre du commerce »** (une origine à la fois avec « Ajoutés à la main ») ; la phrase dit « 690 architectes du registre du commerce dans le canton de Vaud… ». Les fiches importées n'ont ni e-mail ni téléphone : ils seront cherchés ensuite, autrement (hors de cette mise à jour).
+
+**Charge.** Écran Architectes : 1 lecture lourde par chargement avant, 1 après (`architectes_chercher`). Sur la base locale, la lecture passe de 64 à environ 80 ms (1 885 fiches) ; la part de la table des architectes y pèse environ 3 ms, le reste est la vue des chantiers pertinents, qui ne change pas. Aucun index ne manque (plan d'exécution relevé). Le script : 4 requêtes au registre (une par canton, une seconde après l'autre), une lecture légère de la table `architects` par tranches de 1 000, puis des insertions de 50 fiches au plus (environ 30 paquets, 300 ms entre deux), puis environ 60 mises à jour une par une. **Aucun appel de fonction de la base.** À l'insertion tournent seulement les déclencheurs légers de la table (`architects_canton`, `architects_nature`, `architects_origine`, `architects_ne_plus_contacter` et son journal) ; aucun déclencheur de notes, pas de recalcul.
+
+**Ordre de mise en ligne** (seulement après le « mets en ligne » du patron, et après la v4.11) :
+1. Relevé avant, en lecture seule : `select count(*), origine from public.architects group by 2;` et `select count(*) from public.architects where source_nom = 'zefix';` ; `price_items` nombre et empreinte.
+2. Fusion dans `main`, contrôles sur `main`, `git push origin main` ; après le déploiement, `/login` 200, l'écran Architectes s'ouvre, la pastille « Du registre du commerce » est là (vide).
+3. **À blanc d'abord**, depuis la copie principale, avec le fichier d'environnement de la production (jamais commité), le garde-fou de la cible (l'hôte entier) et un dossier de sortie hors du dépôt :
+   `pnpm exec tsx --env-file=.env.production.local scripts/annuaire-importer.ts --sortie <dossier hors dépôt> --a-blanc --attendu rfpyxplthdvhybsecnfl.supabase.co`
+   Deux tableaux : `bilan-…-a-blanc.tsv` (par canton : à créer, à compléter, déjà là, en liquidation, à voir) et `a-voir-…-a-blanc.tsv` (n° IDE, canton, forme, raison, fiche du carnet concernée ; aucun nom). Les montrer au patron.
+4. Puis pour de vrai, la même commande sans `--a-blanc`. Un troisième fichier, `journal-<date>.jsonl`, s'écrit au fil de l'eau : **le garder** (il sert à défaire). Une coupure : relancer la même commande ; les fiches déjà créées sont reconnues par leur n° IDE (aucun doublon). Un registre qui ne répond pas : rien n'est écrit, relancer plus tard.
+5. Contrôle : relancer la même commande ; le bilan doit dire 0 à créer et 0 à compléter. `select count(*), origine from public.architects group by 2;` (l'origine « annuaire » vaut le nombre de fiches créées) ; l'écran Architectes s'ouvre, avec ses compteurs par canton ; `analyze public.architects;` n'est pas nécessaire (la table est petite, l'analyse automatique suit).
+
+**Pour défaire** : depuis la copie principale, avec tous les journaux du ou des lancements :
+`pnpm exec tsx --env-file=.env.production.local scripts/annuaire-importer.ts --defaire <dossier>/journal-*.jsonl --attendu rfpyxplthdvhybsecnfl.supabase.co` (d'abord avec `--a-blanc`).
+Il supprime les fiches créées par l'import **encore intactes** (jamais modifiées depuis, aucun chantier, client, recherche ni personne rattachés, pas « ne plus contacter ») ; il remet à vide les champs complétés **si la fiche porte encore exactement ce que l'import y a écrit**. Ce qu'il garde, il le dit dans `defaire-<date>.tsv` avec la raison (à décider avec le patron). Les fiches créées par un lancement coupé avant d'écrire sa ligne de journal sont retrouvées par leur date de lecture au registre. Un journal écrit pour une autre base est refusé. Relancé, il ne fait plus rien. Puis, si le code est en cause, `git revert` de la fusion et `git push` (le code seul : la pastille disparaît, rien dans la base).
+
+**Mesure sur la base locale** (4.12.2026, import réel puis défait) : registre lu en 3 s (VD 740, FR 266, GE 526, NE 90 entreprises) ; import en 17 s.
+
+| canton | créées | complétées | déjà là | en liquidation | à voir |
+|---|---|---|---|---|---|
+| VD | 690 | 8 | 0 | 26 | 16 |
+| FR | 199 | 44 | 0 | 9 | 14 |
+| GE | 502 | 0 | 0 | 18 | 6 |
+| NE | 78 | 8 | 0 | 3 | 1 |
+| total | 1 469 | 60 | 0 | 56 | 37 |
+
+Fiches créées : 1 284 « bureau », 185 « à classer » (aucune devinée « personne ») ; 372 avec le code postal et la localité seulement. Compléments : 58 la source seule (n° IDE), 2 l'adresse, le canton et la source. À voir : 26 succursales d'une entreprise créée, 5 homonymes d'une entreprise créée, 4 homonymes d'un autre canton au carnet, 4 noms portés par plusieurs entreprises. Relancé : 0 créée, 0 complétée, 1 529 déjà là. Défait : 1 469 supprimées, 60 remises à vide ; la base revenue à 416 fiches, même empreinte des fiches hors leur date de modification (60 fiches gardent la date de la remise à vide).
+
+**Pas encore prouvé** : l'import en production ; la durée du registre un autre jour (une fois, Fribourg a mis plus de 30 s : le script réessaie une fois après 10 s, sinon s'arrête sans rien écrire).
+
 ### Mise à jour v4.11 « les coordonnées cherchées depuis la session de travail, sans coût » (en préparation, pas en ligne)
 
 Branche `coordonnees-session` (partie de `recherche-par-nom`, à mettre en ligne avec ou après la v4.10). Décision du patron (4.12.2026) : les recherches en masse ne passent plus par la clé payante ; la session de travail (son abonnement) rend pour chaque fiche le même rapport que l'IA payante, et l'application le vérifie exactement comme une recherche payante. La clé payante ne sert plus que par le bouton d'une fiche (et le matin, sous le plafond).

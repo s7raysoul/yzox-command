@@ -110,6 +110,7 @@ function filtresSurs(f: Partial<Filtres> | null | undefined): Filtres {
     q: typeof f?.q === "string" ? f.q : "",
     nature: f?.nature === "bureau" || f?.nature === "personne" || f?.nature === "inconnue" ? f.nature : null,
     aLaMain: f?.aLaMain === true,
+    duRegistre: f?.aLaMain !== true && f?.duRegistre === true,
     nePlusContacter: f?.nePlusContacter === true,
     tri: f?.tri === "nom" ? "nom" : "activite",
   };

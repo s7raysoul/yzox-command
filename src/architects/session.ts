@@ -253,27 +253,8 @@ export async function appliquerRapportSession(
   return resultat;
 }
 
-/**
- * La cible du script : la base locale, ou celle que --attendu annonce (garde-fou contre une erreur de cible). Rend le refus,
- * ou null si la cible est acceptée.
- */
-export function cibleAcceptee(url: string, attendu: string | null): string | null {
-  const locale = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/?$/.test(url);
-  if (attendu === null) return locale ? null : "Ce n'est pas la base locale : relancez avec --attendu <hôte de la base> pour confirmer la cible.";
-  // L'hôte entier, jamais un début d'adresse (« https:// » ne suffit pas) : « rfpyxplthdvhybsecnfl.supabase.co », avec ou sans
-  // « https:// » devant.
-  const hoteDe = (t: string) => {
-    try {
-      return new URL(/^[a-z]+:\/\//i.test(t) ? t : `https://${t}`).hostname.toLowerCase();
-    } catch {
-      return "";
-    }
-  };
-  const voulu = hoteDe(attendu.trim());
-  if (!voulu || !voulu.includes(".") && voulu !== "localhost") return `--attendu : donnez l'hôte entier de la base (par exemple <projet>.supabase.co), pas « ${attendu} ».`;
-  if (hoteDe(url) !== voulu) return `L'hôte de la base n'est pas « ${voulu} » : rien n'est fait.`;
-  return null;
-}
+// Le garde-fou de cible vit dans cible.ts (partagé avec l'import du registre) ; réexporté ici pour le script de la session.
+export { cibleAcceptee } from "./cible";
 
 /**
  * Les fiches déjà faites par la session (pour la reprise), parmi celles données : une ligne « session » SOLDÉE qui n'est pas

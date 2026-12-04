@@ -62,7 +62,8 @@ const NATURES: { cle: FiltreNature; label: string; icone: typeof Building2 }[] =
 /**
  * Architectes (4.12.2026) : le carnet des bureaux ET des personnes, par canton. On y vient retrouver un architecte, ou en
  * ajouter un qu'on connaît. En haut : « Ajouter un architecte », la recherche par nom, les cantons (avec leur nombre), puis
- * une rangée qui s'allume d'un appui : Bureaux, Personnes, À classer | Ajoutés à la main, Ne plus contacter, De A à Z. Tout le
+ * une rangée qui s'allume d'un appui : Bureaux, Personnes, À classer | Ajoutés à la main, Du registre du commerce, Ne plus contacter,
+ * De A à Z. Tout le
  * choix est dans l'adresse (retour et lien partagé). Une seule lecture par chargement (architectes_chercher : la page, le
  * total, ceux avec e-mail, le nombre par canton) ; « Voir la suite » en fait une par appui.
  * Avec un nom cherché, dessous, « Dans le registre du commerce » (registre.tsx) : rendu en flux, il n'attend que le registre
@@ -128,8 +129,12 @@ export default async function ArchitectsPage({ searchParams }: { searchParams: P
           </FiltreBascule>
         ))}
         <li aria-hidden className="mx-1 h-7 w-px shrink-0 bg-filet-fort" />
-        <FiltreBascule href={adresseDuCarnet(f, { aLaMain: !f.aLaMain })} allume={f.aLaMain}>
+        {/* Une origine à la fois : allumer l'une éteint l'autre. */}
+        <FiltreBascule href={adresseDuCarnet(f, { aLaMain: !f.aLaMain, duRegistre: false })} allume={f.aLaMain}>
           Ajoutés à la main
+        </FiltreBascule>
+        <FiltreBascule href={adresseDuCarnet(f, { duRegistre: !f.duRegistre, aLaMain: false })} allume={f.duRegistre}>
+          Du registre du commerce
         </FiltreBascule>
         <FiltreBascule href={adresseDuCarnet(f, { nePlusContacter: !f.nePlusContacter })} allume={f.nePlusContacter}>
           <MailX aria-hidden className="size-[18px] stroke-2" />
@@ -139,7 +144,7 @@ export default async function ArchitectsPage({ searchParams }: { searchParams: P
           De A à Z
         </FiltreBascule>
       </RangeeFiltres>
-      <PastillePriseVisible rangee="Affichage" cle={`${f.nature}-${f.aLaMain}-${f.nePlusContacter}-${f.tri}`} />
+      <PastillePriseVisible rangee="Affichage" cle={`${f.nature}-${f.aLaMain}-${f.duRegistre}-${f.nePlusContacter}-${f.tri}`} />
 
       {f.canton === "sans" && r.total > 0 && (
         <Avis ton="neutre" annonce={false}>
@@ -216,7 +221,7 @@ function Vide({ f, sansCanton }: { f: Filtres; sansCanton: number }) {
       {f.q ? `Ajouter « ${f.q} »` : "Ajouter un architecte"}
     </BoutonLien>
   );
-  if (!(f.q || f.canton || f.aLaMain || f.nature || f.nePlusContacter)) {
+  if (!(f.q || f.canton || f.aLaMain || f.duRegistre || f.nature || f.nePlusContacter)) {
     return (
       <EtatVide icone={Building2} titre="Pas encore d'architecte" action={ajouter}>
         Les bureaux cités dans les avis de Fribourg et de Neuchâtel s&apos;ajoutent ici à chaque collecte. Vous pouvez aussi en ajouter un.
@@ -229,7 +234,7 @@ function Vide({ f, sansCanton }: { f: Filtres; sansCanton: number }) {
     return (
       <p className="flex items-center gap-2.5 px-[18px] pb-3 text-courant text-encre-2">
         <SearchX aria-hidden className="size-5 shrink-0 stroke-2" />
-        {f.canton || f.nature || f.aLaMain || f.nePlusContacter ? "Pas dans votre carnet avec ces filtres." : "Pas encore dans votre carnet."}
+        {f.canton || f.nature || f.aLaMain || f.duRegistre || f.nePlusContacter ? "Pas dans votre carnet avec ces filtres." : "Pas encore dans votre carnet."}
       </p>
     );
   }
@@ -258,6 +263,13 @@ function Vide({ f, sansCanton }: { f: Filtres; sansCanton: number }) {
     return (
       <EtatVide icone={UserPlus} titre="Rien d'ajouté à la main" action={ajouter}>
         Les architectes que vous ajoutez vous-même se retrouvent ici.
+      </EtatVide>
+    );
+  }
+  if (f.duRegistre) {
+    return (
+      <EtatVide icone={Building2} titre="Rien du registre du commerce">
+        Les entreprises que vous ajoutez depuis le registre du commerce (cherchez un nom ci-dessus) se retrouvent ici.
       </EtatVide>
     );
   }
