@@ -50,12 +50,19 @@ export function ChoixDuBureau({
     if (t.length < 2) {
       setTrouves(null);
       setCherche(false);
+      setProbleme(null);
       return;
     }
     minuteur.current = setTimeout(async () => {
       setCherche(true);
-      const r = await chercherBureaux(t);
-      // Une réponse plus ancienne que la dernière frappe ne s'affiche pas.
+      let r: Awaited<ReturnType<typeof chercherBureaux>>;
+      try {
+        r = await chercherBureaux(t);
+      } catch {
+        // Réseau coupé, serveur injoignable : « Recherche… » ne reste jamais affiché.
+        r = { error: "La recherche n'a pas pu se faire (connexion ?). Réessayez." };
+      }
+      // Une réponse plus ancienne que la dernière frappe est ignorée (une nouvelle recherche est déjà partie, ou plus rien).
       if (n !== tour.current) return;
       setCherche(false);
       if ("error" in r) {
@@ -70,6 +77,7 @@ export function ChoixDuBureau({
 
   const choisir = (b: BureauTrouve | null) => {
     setChoisi(b);
+    setProbleme(null);
     taper("");
     onChoisir?.(b);
     if (!b) requestAnimationFrame(() => champ.current?.focus());

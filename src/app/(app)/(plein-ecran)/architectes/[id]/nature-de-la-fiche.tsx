@@ -4,6 +4,7 @@ import { Building2, CircleHelp, UserRound } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import type { Nature } from "@/architects/carnet";
+import { detacherAvant } from "@/architects/fiche";
 import { Bouton } from "@/kit/bouton";
 import { useMessage } from "@/kit/message";
 import { Option, Panneau } from "@/kit/panneau";
@@ -73,11 +74,11 @@ export function NatureDeLaFiche({ architectId, nature, personnes }: { architectI
       </p>
       <Panneau ouvert={ouvert} onFermer={() => setOuvert(false)} verrouille={enCours} titre="Bureau ou personne ?">
         <div className="space-y-2">
-          <Option icone={Building2} titre="Un bureau" detail={nature === "bureau" ? "Ce qu'elle est aujourd'hui" : undefined} disabled={enCours} onClick={() => choisir("bureau")} />
+          <Option icone={Building2} titre="Un bureau" detail={nature === "bureau" ? "Le choix actuel" : undefined} disabled={enCours} onClick={() => choisir("bureau")} />
           <Option
             icone={UserRound}
             titre="Une personne"
-            detail={nature === "personne" ? "Ce qu'elle est aujourd'hui" : personnes > 0 ? `D'abord détacher ses ${personnes} personnes` : undefined}
+            detail={nature === "personne" ? "Le choix actuel" : detacherAvant(personnes)}
             disabled={enCours}
             onClick={() => choisir("personne")}
           />

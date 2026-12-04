@@ -66,6 +66,19 @@ export function useDepliee(nom: string, paquet: number): [number, () => void] {
 }
 
 /**
+ * La position retenue par RetenirDefilement pour cette adresse (même nom), ou null : pour une liste qui se complète après
+ * l'affichage (le routeur a resservi une page plus courte) et doit se reposer ensuite au même endroit.
+ */
+export function positionRetenue(nom: string): number | null {
+  try {
+    const y = Number(sessionStorage.getItem(cleDe(`defilement:${nom}`)));
+    return Number.isFinite(y) && y > 0 ? y : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Dans une colonne qui défile seule (tableau de l'ordinateur) : retient où elle était descendue, et l'y remet au retour par
  * l'historique. Posé dans la colonne ; ne dessine rien.
  *

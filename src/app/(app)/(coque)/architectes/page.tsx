@@ -3,7 +3,9 @@ import type { Metadata } from "next";
 import { nomDuCanton, SOURCE_DES_CANTONS } from "@/architects/cantons";
 import {
   adresseDuCarnet,
+  ajoutPropose,
   argumentsDeRecherche,
+  lireNombreMontre,
   lireFiltres,
   lireReponseChercher,
   motDuCompte,
@@ -19,7 +21,9 @@ import { BoutonLien } from "@/kit/bouton";
 import { Carte } from "@/kit/carte";
 import { ChampRecherche } from "@/kit/champ";
 import { EtatVide } from "@/kit/etat-vide";
+import { FiltreBascule } from "@/kit/filtre-bascule";
 import { FiltreLien, Filtres as RangeeFiltres } from "@/kit/filtres";
+import { RetenirDefilement } from "@/kit/memoire-liste";
 import { requireUser } from "@/lib/auth";
 import { Avis } from "@/app/(app)/_outils/avis";
 import { BoutonTache } from "@/app/(app)/_outils/bouton-tache";
@@ -30,12 +34,16 @@ import { SuiteDesFiches } from "./suite";
 
 export const metadata: Metadata = { title: "Architectes" };
 
-/** « Ajouter un architecte », prérempli avec le canton choisi, le nom cherché, et la nature si l'on regarde bureaux ou personnes. */
+/**
+ * « Ajouter un architecte », prérempli avec le canton choisi et la nature si l'on regarde bureaux ou personnes ; le nom cherché
+ * seulement s'il ressemble à un nom entier (ajoutPropose).
+ */
 function adresseAjout(f: Filtres) {
   const p = new URLSearchParams();
   if (f.nature === "personne" || f.nature === "bureau") p.set("nature", f.nature);
   if (f.canton && f.canton !== "sans") p.set("canton", f.canton);
-  if (f.q) p.set("nom", f.q);
+  const nom = ajoutPropose(f)?.nom;
+  if (nom) p.set("nom", nom);
   const s = p.toString();
   return s ? `/architectes/ajouter?${s}` : "/architectes/ajouter";
 }
@@ -55,9 +63,12 @@ const NATURES: { cle: FiltreNature; label: string; icone: typeof Building2 }[] =
  * total, ceux avec e-mail, le nombre par canton) ; « Voir la suite » en fait une par appui.
  */
 export default async function ArchitectsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const f = lireFiltres(await searchParams);
+  const parametres = await searchParams;
+  const f = lireFiltres(parametres);
+  // Au retour d'une fiche, l'adresse dit combien de fiches étaient montrées (« Voir la suite ») : une seule lecture les relit.
+  const montres = lireNombreMontre(parametres);
   const { supabase } = await requireUser();
-  const { data, error } = await supabase.rpc("architectes_chercher", argumentsDeRecherche(f));
+  const { data, error } = await supabase.rpc("architectes_chercher", argumentsDeRecherche(f, 0, montres));
   if (error) throw new Error(`Architectes : lecture impossible : ${error.message}`);
   const r = lireReponseChercher(data);
   const pastilles = pastillesDesCantons(r.parCanton, f.canton);
@@ -103,22 +114,22 @@ export default async function ArchitectsPage({ searchParams }: { searchParams: P
       {/* Chaque pastille s'allume et s'éteint d'un appui. Les trois premières se remplacent (une nature à la fois). */}
       <RangeeFiltres label="Affichage" defile>
         {NATURES.map((n) => (
-          <FiltreLien key={n.cle} href={adresseDuCarnet(f, { nature: f.nature === n.cle ? null : n.cle })} pris={f.nature === n.cle}>
+          <FiltreBascule key={n.cle} href={adresseDuCarnet(f, { nature: f.nature === n.cle ? null : n.cle })} allume={f.nature === n.cle}>
             <n.icone aria-hidden className="size-[18px] stroke-2" />
             {n.label}
-          </FiltreLien>
+          </FiltreBascule>
         ))}
         <li aria-hidden className="mx-1 h-7 w-px shrink-0 bg-filet-fort" />
-        <FiltreLien href={adresseDuCarnet(f, { aLaMain: !f.aLaMain })} pris={f.aLaMain}>
+        <FiltreBascule href={adresseDuCarnet(f, { aLaMain: !f.aLaMain })} allume={f.aLaMain}>
           Ajoutés à la main
-        </FiltreLien>
-        <FiltreLien href={adresseDuCarnet(f, { nePlusContacter: !f.nePlusContacter })} pris={f.nePlusContacter}>
+        </FiltreBascule>
+        <FiltreBascule href={adresseDuCarnet(f, { nePlusContacter: !f.nePlusContacter })} allume={f.nePlusContacter}>
           <MailX aria-hidden className="size-[18px] stroke-2" />
           Ne plus contacter
-        </FiltreLien>
-        <FiltreLien href={adresseDuCarnet(f, { tri: f.tri === "nom" ? "activite" : "nom" })} pris={f.tri === "nom"}>
+        </FiltreBascule>
+        <FiltreBascule href={adresseDuCarnet(f, { tri: f.tri === "nom" ? "activite" : "nom" })} allume={f.tri === "nom"}>
           De A à Z
-        </FiltreLien>
+        </FiltreBascule>
       </RangeeFiltres>
       <PastillePriseVisible rangee="Affichage" cle={`${f.nature}-${f.aLaMain}-${f.nePlusContacter}-${f.tri}`} />
 
@@ -150,6 +161,8 @@ export default async function ArchitectsPage({ searchParams }: { searchParams: P
               ))}
             </div>
             <SuiteDesFiches key={adresseDuCarnet(f)} filtres={f} dejaMontres={r.fiches.length} total={r.total} />
+            {/* Le retour depuis une fiche retrouve la ligne quittée (avec ?n=…, la liste est déjà assez longue). */}
+            <RetenirDefilement nom="architectes" fenetre />
           </>
         )}
       </Carte>
@@ -190,7 +203,8 @@ function Vide({ f, sansCanton }: { f: Filtres; sansCanton: number }) {
   if (f.q) {
     return (
       <EtatVide icone={SearchX} titre="Rien ne correspond" action={ajouter}>
-        Essayez une partie du nom seulement{f.canton || f.nature ? ", ou retirez un filtre" : ""}. S&apos;il n&apos;est pas dans le carnet, ajoutez-le.
+        Essayez une partie du nom seulement{f.canton || f.nature || f.aLaMain || f.nePlusContacter ? ", ou retirez un filtre" : ""}.
+        {ajouter ? " S'il n'est pas dans le carnet, ajoutez-le." : ""}
       </EtatVide>
     );
   }

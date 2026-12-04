@@ -46,7 +46,7 @@ export async function lireEtatRecherche(supabase: Client): Promise<EtatRecherche
       id: r.id,
       le: r.cherche_le,
       fiche: (r.architects as { name?: string } | null)?.name ?? null,
-      resultat: r.resultat,
+      resultat: r.resultat ?? "en_cours",
       coutUsd: Number(r.cout_usd),
       declencheePar: r.declenchee_par,
     })),
@@ -62,4 +62,5 @@ export function lirePlafondSaisi(texte: unknown): { usd: number } | { error: str
   return { usd };
 }
 
-export const RESULTATS: Record<string, string> = { trouve: "Trouvé", partiel: "En partie", rien: "Rien", echec: "Échec" };
+// « en_cours » : une recherche réservée (coordonnees_reserver, 20261209100000) pas encore soldée ; comptée à son coût au pire.
+export const RESULTATS: Record<string, string> = { trouve: "Trouvé", partiel: "En partie", rien: "Rien", echec: "Échec", en_cours: "En cours (comptée au pire)" };

@@ -349,6 +349,26 @@ Fichiers : `src/architects/carnet.ts` (adresse de la page → appel, réponse, p
   personnes, puis au besoin les noms de qui l'a ajoutée ou marquée et le bureau d'une personne. Le formulaire : aucune (une
   légère pour le nom du bureau quand on vient de sa fiche).
 
+- **Retouches après relecture (4.12.2026)** :
+  - « Retirer la marque » se confirme dans un panneau (« Retirer la marque de … ? Les lettres et relances pourront de nouveau
+    partir, et ses coordonnées seront de nouveau cherchées. », « Garder la marque »). L'historique (journal de la base :
+    « Marquée le … par …, retirée le … par … ») se lit sous la marque ou dans la carte du bas, dès qu'il y a eu un retrait.
+  - Le doublon dit ce que dit la base (« Un bureau porte déjà ce nom. »), montre la fiche existante (nom, nature, lieu),
+    « Ouvrir sa fiche » et le conseil de la base.
+  - Une personne qui choisit son bureau sans canton reprend le canton du bureau (« Repris de son bureau (…). Vous pouvez le
+    changer. »).
+  - « Voir la suite » écrit `n` dans l'adresse (remplacée, pas empilée) : le retour d'une fiche relit la liste jusque-là en une
+    lecture (200 au plus) et revient à la position quittée ; si le routeur ressert l'ancienne page, la liste se complète en
+    une lecture puis se repose. Le retour depuis un bureau ouvert à partir d'une personne ramène à la personne
+    (`?depuis=architecte:<id>`).
+  - La rangée « Affichage » est faite de bascules (`FiltreBascule`, `aria-pressed`) ; la phrase sous le titre dit tous les
+    filtres et l'ordre (« De A à Z. »).
+  - L'ajout n'est proposé sur une liste vide que quand il a du sens : jamais pour « Ne plus contacter » ni « À classer » ; le
+    nom cherché ne préremplit le formulaire que s'il a au moins deux mots.
+  - Le lien `mailto:` ne se fait que pour une adresse simple (rien après elle) ; le lien `tel:` ne garde que les chiffres.
+  - Les mots suivent la nature de la fiche (`src/architects/fiche.ts`) ; une source de canton « annuaire » se dit « D'après
+    l'annuaire. ».
+
 ## 6. Ce qui reste de l'ancien kit (`src/components/ui`), et pour qui
 
 À ne pas employer dans un écran neuf : le kit v4 le remplace. Ce qui reste sert encore à ces pages.

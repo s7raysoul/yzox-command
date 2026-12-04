@@ -72,9 +72,10 @@ begin
      and not has_table_privilege('authenticated', 'public.architectes_recherches', 'insert')
      and not has_table_privilege('authenticated', 'public.architectes_recherches', 'update')
      and not has_table_privilege('authenticated', 'public.architectes_recherches', 'delete'), 'registre : l''équipe lit seulement';
-  assert has_table_privilege('service_role', 'public.architectes_recherches', 'insert')
+  -- Depuis 20261209100000 : plus d'écriture directe, même pour le serveur (coordonnees_reserver, coordonnees_solder).
+  assert not has_table_privilege('service_role', 'public.architectes_recherches', 'insert')
      and not has_table_privilege('service_role', 'public.architectes_recherches', 'update')
-     and not has_table_privilege('service_role', 'public.architectes_recherches', 'delete'), 'registre : le serveur ajoute, ne modifie ni n''efface';
+     and not has_table_privilege('service_role', 'public.architectes_recherches', 'delete'), 'registre : le serveur n''écrit qu''par les fonctions';
   assert not has_table_privilege('anon', 'public.architectes_recherches', 'select'), 'registre : rien pour anon';
   assert (select column_default = '0' and is_nullable = 'NO' from information_schema.columns
           where table_name = 'app_settings' and column_name = 'coordonnees_budget_usd'), 'plafond : 0 par défaut';
@@ -137,16 +138,26 @@ end;
 $$;
 
 -- =====================================================================================================================
--- 3. Le registre (le serveur écrit).
+-- 3. Le registre. Depuis 20261209100000, seules coordonnees_reserver et coordonnees_solder l'écrivent (essais :
+--    plafond_reserve.sql) ; ici, des lignes déjà soldées sont posées en direct par le propriétaire (postgres), comme ces
+--    fonctions les laisseraient.
+reset role;
 insert into public.architects (name, name_key) values ('[Essai] Registre Cible SA', 'essai registre cible');
 insert into public.architectes_recherches (architect_id, declenchee_par, demande, resultat, email_trouve, recherches_web, jetons_entree, jetons_sortie, cout_usd, modele)
   values (pg_temp.id('essai registre cible'), 'essai', '{email,telephone}', 'partiel', true, 2, 12000, 800, 1.2, '[Essai] modèle'),
          (pg_temp.id('essai registre cible'), 'matin', '{email,telephone}', 'rien', false, 1, 5000, 300, 0.3, '[Essai] modèle'),
          (pg_temp.id('essai registre cible'), 'matin', '{email}', 'trouve', true, 1, 5000, 300, 9.0, '[Essai] modèle');
--- La troisième date du mois d'avant (écriture directe, hors API) : elle ne compte pas.
-reset role;
+-- La troisième date du mois d'avant : elle ne compte pas.
 update public.architectes_recherches set cherche_le = (date_trunc('month', now() at time zone 'Europe/Zurich') at time zone 'Europe/Zurich') - interval '1 second'
   where cout_usd = 9.0 and modele = '[Essai] modèle';
+do $$
+begin
+  assert pg_temp.erreur($q$insert into public.architectes_recherches (demande, resultat) values ('{email}', 'echec')$q$) like '23514 %architectes_recherches_echec%', 'échec sans erreur';
+  assert pg_temp.erreur($q$insert into public.architectes_recherches (demande, resultat, erreur) values ('{email}', 'rien', 'x')$q$) like '23514 %architectes_recherches_echec%', 'erreur sans échec';
+  assert pg_temp.erreur($q$insert into public.architectes_recherches (demande, resultat) values ('{fax}', 'rien')$q$) like '23514 %architectes_recherches_demande%', 'demande inconnue';
+  assert pg_temp.erreur($q$insert into public.architectes_recherches (demande, resultat, cout_usd) values ('{email}', 'rien', -1)$q$) like '23514 %architectes_recherches_cout%', 'coût négatif';
+end;
+$$;
 set local role service_role;
 select pg_temp.serveur() \g /dev/null
 do $$
@@ -159,14 +170,17 @@ begin
     'dépensé : le mois en cours seulement';
   assert (select n_recherches from t_avant) > 0 or ((j ->> 'depense_usd')::numeric = 1.5 and (j ->> 'reste_usd')::numeric = 3.5 and (j ->> 'recherches')::integer = 2),
     'dépensé 1,5, reste 3,5 : ' || j::text;
-  assert pg_temp.erreur($q$insert into public.architectes_recherches (demande, resultat) values ('{email}', 'echec')$q$) like '23514 %architectes_recherches_echec%', 'échec sans erreur';
-  assert pg_temp.erreur($q$insert into public.architectes_recherches (demande, resultat, erreur) values ('{email}', 'rien', 'x')$q$) like '23514 %architectes_recherches_echec%', 'erreur sans échec';
-  assert pg_temp.erreur($q$insert into public.architectes_recherches (demande, resultat) values ('{fax}', 'rien')$q$) like '23514 %architectes_recherches_demande%', 'demande inconnue';
-  assert pg_temp.erreur($q$insert into public.architectes_recherches (demande, resultat, cout_usd) values ('{email}', 'rien', -1)$q$) like '23514 %architectes_recherches_cout%', 'coût négatif';
+  assert pg_temp.erreur($q$insert into public.architectes_recherches (demande, resultat) values ('{email}', 'rien')$q$) like '42501 %', 'serveur : n''écrit plus en direct';
   assert pg_temp.erreur($q$update public.architectes_recherches set cout_usd = 0$q$) like '42501 %', 'serveur : ne modifie pas';
   assert pg_temp.erreur($q$delete from public.architectes_recherches$q$) like '42501 %', 'serveur : n''efface pas';
-  -- Le dépassement se voit : reste à 0, jamais négatif.
-  insert into public.architectes_recherches (demande, resultat, cout_usd, modele) values ('{email}', 'rien', 4.0, '[Essai] modèle');
+end;
+$$;
+reset role;
+-- Le dépassement se voit : reste à 0, jamais négatif.
+insert into public.architectes_recherches (demande, resultat, cout_usd, modele) values ('{email}', 'rien', 4.0, '[Essai] modèle');
+set local role service_role;
+do $$
+begin
   assert (public.coordonnees_budget() ->> 'reste_usd')::numeric = 0, 'dépassé : reste 0';
 end;
 $$;

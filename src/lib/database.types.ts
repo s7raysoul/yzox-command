@@ -93,16 +93,30 @@ isOneToOne: false
       referencedColumns: ["company_id"]
     }
                   ]
-                },"architectes_recherches": {
+                },"architectes_ne_plus_contacter_journal": {
                   Row: {
-                    "architect_id": string | null,"cherche_le": string,"cout_usd": number,"declenchee_par": string,"demande": (string)[],"email_trouve": boolean,"erreur": string | null,"id": string,"jetons_entree": number,"jetons_sortie": number,"modele": string | null,"recherches_web": number,"resultat": string,"site_trouve": boolean,"telephone_trouve": boolean
+                    "action": string,"architect_id": string,"id": string,"le": string,"n": number,"nom": string,"par": string | null,"raison": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "architect_id"?: string | null,"cherche_le"?: string,"cout_usd"?: number,"declenchee_par"?: string,"demande": (string)[],"email_trouve"?: boolean,"erreur"?: string | null,"id"?: string,"jetons_entree"?: number,"jetons_sortie"?: number,"modele"?: string | null,"recherches_web"?: number,"resultat": string,"site_trouve"?: boolean,"telephone_trouve"?: boolean
+                    "action": string,"architect_id": string,"id"?: string,"le"?: string,"n"?: never,"nom": string,"par"?: string | null,"raison"?: string | null
                   }
                   Update: {
-                    "architect_id"?: string | null,"cherche_le"?: string,"cout_usd"?: number,"declenchee_par"?: string,"demande"?: (string)[],"email_trouve"?: boolean,"erreur"?: string | null,"id"?: string,"jetons_entree"?: number,"jetons_sortie"?: number,"modele"?: string | null,"recherches_web"?: number,"resultat"?: string,"site_trouve"?: boolean,"telephone_trouve"?: boolean
+                    "action"?: string,"architect_id"?: string,"id"?: string,"le"?: string,"n"?: never,"nom"?: string,"par"?: string | null,"raison"?: string | null
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"architectes_recherches": {
+                  Row: {
+                    "architect_id": string | null,"cherche_le": string,"cout_reserve_usd": number | null,"cout_usd": number,"declenchee_par": string,"demande": (string)[],"email_trouve": boolean,"erreur": string | null,"etat": string,"id": string,"jetons_entree": number,"jetons_sortie": number,"modele": string | null,"recherches_web": number,"resultat": string | null,"site_trouve": boolean,"solde_le": string | null,"telephone_trouve": boolean
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "architect_id"?: string | null,"cherche_le"?: string,"cout_reserve_usd"?: number | null,"cout_usd"?: number,"declenchee_par"?: string,"demande": (string)[],"email_trouve"?: boolean,"erreur"?: string | null,"etat"?: string,"id"?: string,"jetons_entree"?: number,"jetons_sortie"?: number,"modele"?: string | null,"recherches_web"?: number,"resultat"?: string | null,"site_trouve"?: boolean,"solde_le"?: string | null,"telephone_trouve"?: boolean
+                  }
+                  Update: {
+                    "architect_id"?: string | null,"cherche_le"?: string,"cout_reserve_usd"?: number | null,"cout_usd"?: number,"declenchee_par"?: string,"demande"?: (string)[],"email_trouve"?: boolean,"erreur"?: string | null,"etat"?: string,"id"?: string,"jetons_entree"?: number,"jetons_sortie"?: number,"modele"?: string | null,"recherches_web"?: number,"resultat"?: string | null,"site_trouve"?: boolean,"solde_le"?: string | null,"telephone_trouve"?: boolean
                   }
                   Relationships: [
                     {
@@ -1889,6 +1903,12 @@ isOneToOne: true
                            },
 "coordonnees_budget":
 { Args: Record<PropertyKey, never>; Returns: Json
+                           },
+"coordonnees_reserver":
+{ Args: { "p_cout_au_pire": number,"p_declenchee_par": string,"p_demande"?: (string)[],"p_fiche": string,"p_modele": string }; Returns: Json
+                           },
+"coordonnees_solder":
+{ Args: { "p_cout_usd": number,"p_email_trouve"?: boolean,"p_erreur"?: string,"p_jetons_entree"?: number,"p_jetons_sortie"?: number,"p_modele"?: string,"p_recherche": string,"p_recherches_web"?: number,"p_resultat": string,"p_site_trouve"?: boolean,"p_telephone_trouve"?: boolean }; Returns: Json
                            },
 "day_counts":
 { Args: { "p_company"?: string,"p_today": string }; Returns: Json
