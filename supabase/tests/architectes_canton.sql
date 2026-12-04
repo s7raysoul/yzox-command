@@ -247,7 +247,7 @@ begin
   -- Doublon (même nom normalisé, ici un bureau venu des avis) : rien n'est écrit, le bureau existant est rendu.
   j := public.architecte_ajouter('[Essai] ATELIER DU LAC', 'essai atelier du lac', 'GE', null, 'autre@essai.example');
   a := pg_temp.bureau('essai atelier du lac');
-  assert j ->> 'action' = 'existe' and j ->> 'message' = 'Ce bureau est déjà dans le carnet.' and (j -> 'bureau' ->> 'id')::uuid = a.id
+  assert j ->> 'action' = 'existe' and j ->> 'message' = 'Un bureau porte déjà ce nom.' and (j -> 'bureau' ->> 'id')::uuid = a.id
      and j -> 'bureau' ->> 'origine' = 'avis', 'doublon : ' || j::text;
   assert a.canton = 'FR' and a.email is null and a.name = '[Essai] Atelier du Lac SA', 'doublon : rien d''écrasé';
   assert (select count(*) from public.architects) = n + 2, 'deux bureaux créés, pas trois';

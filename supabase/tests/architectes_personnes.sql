@@ -156,9 +156,9 @@ begin
   assert j -> 'bureau' -> 'nature' = 'null'::jsonb, 'sans nature : inconnue';
   -- Doublon : la fiche existante, avec le bon message.
   j := public.architecte_ajouter('[Essai] CLAIRE ESSAI', 'essai claire essai');
-  assert j ->> 'action' = 'existe' and j ->> 'message' = 'Cette personne est déjà dans le carnet.', 'doublon personne';
+  assert j ->> 'action' = 'existe' and j ->> 'message' = 'Une personne porte déjà ce nom.', 'doublon personne';
   j := public.architecte_ajouter('[Essai] Atelier Personnes', 'essai atelier personnes');
-  assert j ->> 'action' = 'existe' and j ->> 'message' = 'Ce bureau est déjà dans le carnet.', 'doublon bureau';
+  assert j ->> 'action' = 'existe' and j ->> 'message' = 'Un bureau porte déjà ce nom.', 'doublon bureau';
   -- Les refus.
   assert pg_temp.erreur($q$select public.architecte_ajouter('[Essai] X', 'essai x y', p_nature => 'chose')$q$) like '22023 Nature inconnue%', 'nature inconnue';
   assert pg_temp.erreur(format('select public.architecte_ajouter(%L, %L, p_bureau_id => %L)', '[Essai] X', 'essai x y', pg_temp.id('essai paul essai')))

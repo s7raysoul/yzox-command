@@ -1,8 +1,12 @@
 -- Défaire la migration 20261207100000_architectes_personnes, en une seule transaction. À passer APRÈS
--- docs/defaire/20261208100000_coordonnees_architectes.sql (si 20261208100000 est appliquée).
---   0. Refus, sans rien changer, s'il existe des fiches d'origine « annuaire » ou des cantons de source « annuaire » : les
---      règles d'avant ne les connaissent pas ; les traiter d'abord (les supprimer, ou passer leur origine à « avis » et leur
---      canton à « main »), en connaissance de cause.
+-- docs/defaire/20261209100000_plafond_reserve.sql puis docs/defaire/20261208100000_coordonnees_architectes.sql (si elles
+-- sont appliquées).
+--   0. Refus, sans rien changer :
+--      - s'il existe des fiches d'origine « annuaire » ou des cantons de source « annuaire » : les règles d'avant ne les
+--        connaissent pas ; les traiter d'abord (les supprimer, ou passer leur origine à « avis » et leur canton à « main »),
+--        en connaissance de cause ;
+--      - s'il existe une marque « ne plus contacter », ou une ligne du journal de 20261209100000 : la preuve d'une demande
+--        ne se jette pas ; la relever et la garder ailleurs d'abord.
 --   1. La garde « ne plus contacter » (déclencheurs sur offer_drafts, project_contacts, follow_ups) est retirée.
 --   2. architecte_ajouter et architectes_chercher reprennent leur version de 20261204100000 (corps recopiés tels quels) :
 --      l'appel avec p_nature, p_bureau_id, p_ne_plus_contacter ne marche plus ; les appels d'avant, si.
@@ -35,9 +39,20 @@ set local lock_timeout = '5s';
 -- 0.
 do $$
 begin
-  if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'architects' and column_name = 'nature')
-     and exists (select 1 from public.architects where origine = 'annuaire' or canton_source = 'annuaire') then
-    raise exception 'Défaire 20261207100000 : des fiches viennent de l''annuaire (origine ou canton « annuaire »). Les traiter d''abord ; rien n''a changé.';
+  if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'architects' and column_name = 'nature') then
+    if exists (select 1 from public.architects where origine = 'annuaire' or canton_source = 'annuaire') then
+      raise exception 'Défaire 20261207100000 : des fiches viennent de l''annuaire (origine ou canton « annuaire »). Les traiter d''abord ; rien n''a changé.';
+    end if;
+    -- Une marque « ne plus contacter » est une demande reçue (loi sur la protection des données) : elle ne se jette pas.
+    if exists (select 1 from public.architects where ne_plus_contacter) then
+      raise exception 'Défaire 20261207100000 : des fiches sont marquées « ne plus contacter ». Relever les marques et les garder ailleurs d''abord ; rien n''a changé.';
+    end if;
+  end if;
+  -- Le journal (20261209100000), s'il est encore là : sa preuve ne se jette pas non plus.
+  if to_regclass('public.architectes_ne_plus_contacter_journal') is not null then
+    if exists (select 1 from public.architectes_ne_plus_contacter_journal) then
+      raise exception 'Défaire 20261207100000 : le journal de « ne plus contacter » n''est pas vide. Le relever et le garder d''abord ; rien n''a changé.';
+    end if;
   end if;
 end;
 $$;
