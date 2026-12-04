@@ -10,7 +10,7 @@ import { ZoneTexte } from "@/kit/champ";
 import { useMessage } from "@/kit/message";
 import { Panneau } from "@/kit/panneau";
 import { Avis } from "@/app/(app)/_outils/avis";
-import { marquerNePlusContacter } from "@/app/(app)/(coque)/architectes/actions";
+import { autresFichesMemeAdresse, marquerNePlusContacter } from "@/app/(app)/(coque)/architectes/actions";
 
 /** Ce que fait la marque, dit pareil partout (la fiche, le panneau, la liste). */
 export const CE_QUE_FAIT_LA_MARQUE = "Plus aucune lettre ni relance ne partira vers cette adresse, et ses coordonnées ne seront plus cherchées.";
@@ -53,10 +53,18 @@ export function NePlusContacter({
       if (r?.message) montrer(r.message);
       router.refresh();
     });
+  // L'adresse partagée avec d'autres fiches (lue à l'ouverture du panneau, seulement pour poser la marque).
+  const [partage, setPartage] = useState<{ noms: string[]; total: number } | null>(null);
   const ouvrir = () => {
     setRaison("");
     setErreur(null);
+    setPartage(null);
     setOuvert(true);
+    if (!marque) {
+      autresFichesMemeAdresse(architectId)
+        .then((r) => setPartage(r.total > 0 ? r : null))
+        .catch(() => setPartage(null));
+    }
   };
 
   const ligneHistorique = historique && (
@@ -122,6 +130,11 @@ export function NePlusContacter({
             placeholder="Demandé par téléphone, par e-mail…"
             aide="Toute l'équipe la lit. 300 caractères au plus."
           />
+          {partage && (
+            <Avis ton="attention">
+              {`Cette adresse est aussi celle de ${partage.noms.join(", ")}${partage.total > partage.noms.length ? ` et de ${partage.total - partage.noms.length} autre${partage.total - partage.noms.length > 1 ? "s" : ""}` : ""} : les lettres vers elle seront bloquées aussi.`}
+            </Avis>
+          )}
           {erreur && !enCours && <Avis ton="erreur">{erreur}</Avis>}
           <Bouton large variante="encre" icone={MailX} enCours={enCours} onClick={() => changer(true)}>
             Ne plus contacter

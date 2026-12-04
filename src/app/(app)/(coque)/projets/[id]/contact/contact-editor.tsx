@@ -101,7 +101,7 @@ export function ContactEditor({
   today: string;
   contact: EditorContact;
   companies: EditorCompany[];
-  architect: { id: string; name: string } | null;
+  architect: { id: string; name: string; ne_plus_contacter?: boolean | null } | null;
 }) {
   const formRef = useRef<HTMLFormElement>(null);
   const sendRef = useRef<HTMLButtonElement>(null);
@@ -274,6 +274,15 @@ export function ContactEditor({
           Appeler
         </a>
       );
+  }
+
+  // « Ne plus contacter » : ni messagerie, ni appel vers un architecte marqué (l'envoi est aussi refusé par le serveur).
+  if (architect?.ne_plus_contacter && !requester && primary !== null && channel !== "courrier") {
+    primary = (
+      <Button variant="primary" icon={channel === "telephone" ? <Phone aria-hidden /> : <Mail aria-hidden />} disabled className="max-sm:order-first max-sm:w-full">
+        L&apos;architecte a demandé à ne plus être contacté
+      </Button>
+    );
   }
 
   // Pendant un enregistrement, l'ancien résultat s'efface : la zone annonce le nouveau.

@@ -96,7 +96,7 @@ export default async function ContactPage({
   const [{ data: companies }, mail, architect, sent] = await Promise.all([
     supabase.from("companies").select("*").in("id", candidateIds),
     companiesWithMail(),
-    project.architect_id ? supabase.from("architects").select("id, name").eq("id", project.architect_id).maybeSingle() : Promise.resolve({ data: null }),
+    project.architect_id ? supabase.from("architects").select("id, name, ne_plus_contacter").eq("id", project.architect_id).maybeSingle() : Promise.resolve({ data: null }),
     contact.status === "envoye"
       ? supabase.from("offer_drafts").select("next_action_on").eq("contact_id", contact.id).eq("group_member", false).maybeSingle()
       : Promise.resolve({ data: null }),

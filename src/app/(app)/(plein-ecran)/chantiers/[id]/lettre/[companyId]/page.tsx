@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { refusEnvoiNePlusContacter } from "@/architects/ne-plus-contacter";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { communePropre } from "@/chantiers/chantiers";
@@ -151,13 +152,16 @@ export default async function LettrePage({ params, searchParams }: Params) {
   // La date que porte la lettre partie : celle gardée au départ (depart_date_lettre, le jour de l'impression), sinon sent_at.
   const postale = letterDocument(company, { name: draft.recipient_name, address: draft.recipient_address }, contenu.cover_letter, null, draft.sent_at ? dateDeLaLettre({ posteeLe: dateDeDepart(draft) }, new Date()) : new Date());
   const enSuspens = etatEnvoi(draft);
+  // « Ne plus contacter » : une lettre à l'architecte marqué du chantier (ou à une adresse marquée) ne propose ni « Appeler »,
+  // ni « Ouvrir dans ma messagerie », ni le téléphone ; la raison est dite (l'envoi est aussi refusé par le serveur).
+  const nePlusContacter = await refusEnvoiNePlusContacter(supabase, { projectId: project.id, kind: draft.kind, recipientKind: draft.recipient_kind, email: draft.recipient_email });
   const destinataireEmail = draft.recipient_email?.trim() || null;
-  const tel = canal === "telephone" ? gesteHorsEmail(draft, ici) : null;
+  const tel = canal === "telephone" && !nePlusContacter ? gesteHorsEmail(draft, ici) : null;
   const parEmail = canal === "email" || canal === null;
   const envoiDirect = parEmail && reglage && destinataireEmail ? { de: reglage.smtp_user ?? null } : null;
   // Le lien de messagerie, fabriqué par le serveur (lienDeMessagerieLettre) seulement quand la base dit que la lettre peut
   // partir ; il refuse tant qu'un crochet reste dans ce qui part : sa phrase est dite à l'écran.
-  const lien = ouverte && parEmail && !envoiDirect && destinataireEmail && readiness?.sendable ? await lienDeMessagerieLettre(draft.id) : null;
+  const lien = ouverte && parEmail && !envoiDirect && destinataireEmail && readiness?.sendable && !nePlusContacter ? await lienDeMessagerieLettre(draft.id) : null;
   // La relance proposée d'une lettre partie par e-mail (relancerLettre, sans geste) : son texte et sa date ; elle se relit,
   // part ou s'écarte sur cet écran (relance-proposee.tsx).
   // Une lettre de l'ancien format dont la carte a rempli la signature en fin de texte : elle apparaît deux fois (étapes 7 et
@@ -261,7 +265,7 @@ export default async function LettrePage({ params, searchParams }: Params) {
       nom: draft.recipient_name?.trim() || project.architect?.trim() || null,
       role: draft.recipient_kind === "architecte" || (!draft.recipient_kind && project.architect) ? "Architecte, auteur des plans" : draft.recipient_kind === "requerant" ? "Requérant" : draft.recipient_kind === "proprietaire" ? "Propriétaire" : null,
       email: destinataireEmail,
-      telephone: draft.recipient_phone?.trim() || null,
+      telephone: nePlusContacter ? null : draft.recipient_phone?.trim() || null,
       adresse: (draft.recipient_address ?? "").split("\n").map((l) => l.trim()).filter(Boolean),
     },
     // L'aperçu « telle qu'elle partira » applique la civilité choisie (« Madame Dupont, », la politesse suit) : la mise en page
@@ -280,7 +284,7 @@ export default async function LettrePage({ params, searchParams }: Params) {
     aCompleter: ouverte ? trousDepart : 0,
     aCompleterLettre: ouverte ? trousLettre : null,
     pret: Boolean(readiness?.sendable),
-    bloquee: ouverte ? raisonBloquee(readiness, canal) : null,
+    bloquee: ouverte ? (nePlusContacter ? { texte: nePlusContacter, geste: null } : raisonBloquee(readiness, canal)) : null,
     envoiDirect,
     mailto: lien && "href" in lien ? lien.href : null,
     copyText: lien && "href" in lien ? lien.copyText : null,
