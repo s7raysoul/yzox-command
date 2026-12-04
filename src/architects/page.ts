@@ -8,7 +8,7 @@
 // Le site du bureau (confiance « haute ») : voir estLeSiteDuBureau. Ce n'est jamais le modèle qui en décide ; dans le doute,
 // ce n'est pas le site du bureau (la règle de proximité s'applique alors, et la confiance est au plus « moyenne »).
 
-import { searchKey } from "./normalize";
+import { localityOf, searchKey } from "./normalize";
 import { telephoneSuisse } from "./telephone";
 
 /** Distance au plus, en caractères du texte de la page, entre la fin du nom de la fiche et la coordonnée qui le suit. */
@@ -38,9 +38,40 @@ function decoderCfEmail(hex: string) {
   return email;
 }
 
+// Les marques de structure, gardées dans le texte à plat (des caractères privés : ni lettre, ni chiffre, ni espace).
+/** Ouverture d'une entrée : li, tr, dt, article, hr, header, nav, aside. */
+export const M_ENTREE = "\uE000";
+/** Ouverture d'un titre : h1 à h6. */
+export const M_TITRE = "\uE001";
+/** Ouverture d'un pied de page : footer. */
+export const M_PIED = "\uE002";
+/** Ouverture d'un bloc de contact : address, ou un élément dont la classe ou l'identifiant parle de contact. */
+export const M_CONTACT = "\uE003";
+/** Ouverture d'une section. */
+export const M_BLOC = "\uE004";
+/** Fermeture d'une entrée ou d'une liste : /li, /tr, /ul, /ol, /table, /article, /dl. */
+export const M_FIN = "\uE005";
+const MARQUES = /[\uE000-\uE005]/g;
+
+/** La marque d'une balise, ou « » (une espace) pour toute autre. */
+function marqueDe(balise: string): string {
+  const m = /^<\s*(\/)?\s*([a-z][a-z0-9]*)\b([^>]*)>/i.exec(balise);
+  if (!m) return " ";
+  const [, fermeture, nomBalise, attributs] = m;
+  const t = nomBalise.toLowerCase();
+  if (fermeture) return ["li", "tr", "ul", "ol", "table", "article", "dl"].includes(t) ? ` ${M_FIN} ` : " ";
+  if (t === "footer") return ` ${M_PIED} `;
+  if (/^h[1-6]$/.test(t)) return ` ${M_TITRE} `;
+  if (["li", "tr", "dt", "article", "hr", "header", "nav", "aside"].includes(t)) return ` ${M_ENTREE} `;
+  if (t === "address" || /\b(?:class|id)\s*=\s*["'][^"']*(?:contact|coordonn|kontakt|impressum)/i.test(attributs)) return ` ${M_CONTACT} `;
+  if (t === "section") return ` ${M_BLOC} `;
+  return " ";
+}
+
 /**
- * Le texte de la page, à plat : balises retirées (les cibles « mailto: » et « tel: » gardées), entités décodées, adresses
- * protégées remises (Cloudflare, « [at] », « (point) »), minuscules, sans accents, espaces simples.
+ * Le texte de la page, à plat : balises retirées (les cibles « mailto: » et « tel: » gardées ; les balises de structure
+ * laissent une marque, voir M_ENTREE…), entités décodées, adresses protégées remises (Cloudflare, « [at] », « (point) »),
+ * minuscules, sans accents, espaces simples.
  */
 export function texteDeLaPage(html: string): string {
   return html
@@ -48,16 +79,19 @@ export function texteDeLaPage(html: string): string {
     .replace(/data-cfemail="([0-9a-f]+)"[^>]*>/gi, (_, hex: string) => `> ${decoderCfEmail(hex)} `)
     .replace(/<[^>]*>/g, (balise) => {
       const cible = /href\s*=\s*["']?(?:mailto|tel):([^"'\s>?]+)/i.exec(balise);
-      if (!cible) return " ";
+      if (!cible) return marqueDe(balise);
       try {
-        return ` ${decodeURIComponent(cible[1])} `;
+        return `${marqueDe(balise)}${decodeURIComponent(cible[1])} `;
       } catch {
-        return ` ${cible[1]} `;
+        return `${marqueDe(balise)}${cible[1]} `;
       }
     })
     .replace(/&#x([0-9a-f]+);/gi, (_, h: string) => String.fromCodePoint(parseInt(h, 16)))
     .replace(/&#(\d+);/g, (_, d: string) => String.fromCodePoint(Number(d)))
     .replace(/&([a-z]+);/gi, (m, n: string) => ENTITES[n.toLowerCase()] ?? m)
+    .replace(/[äÄ]/g, "ae")
+    .replace(/[öÖ]/g, "oe")
+    .replace(/[üÜ]/g, "ue")
     .normalize("NFD")
     .replace(/\p{M}/gu, "")
     .toLowerCase()
@@ -66,6 +100,17 @@ export function texteDeLaPage(html: string): string {
     .replace(/\s*[[(]\s*(?:dot|point)\s*[\])]\s*/g, ".")
     .replace(/\s*@\s*/g, "@")
     .replace(/\s+/g, " ");
+}
+
+/** Le tréma à l'allemande (« Wälchli » → « waelchli ») : une seconde forme du nom, comme l'écrivent les domaines et des pages. */
+function avecTrema(nom: string) {
+  return nom.replace(/[äÄ]/g, "ae").replace(/[öÖ]/g, "oe").replace(/[üÜ]/g, "ue");
+}
+
+/** Les mots du nom, sous ses deux formes (sans accents ; tréma à l'allemande), sans forme juridique. */
+function formesDuNom(nom: string): string[][] {
+  const formes = [searchKey(nom), searchKey(avecTrema(nom))].map((k) => k.split(" ").filter(Boolean));
+  return formes[0].join(" ") === formes[1].join(" ") ? [formes[0]] : formes;
 }
 
 const echapper = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -78,10 +123,13 @@ const FORME_JURIDIQUE = String.raw`(?:s\.? ?a\.? ?r\.? ?l\.?|sarl|s\.? ?a\.?|gmb
  * lettres ; la fin compte la forme juridique écrite juste après (« Atelier Dupont SA, »).
  */
 export function mentionsDuNom(texte: string, nom: string): { debut: number; fin: number }[] {
-  const mots = searchKey(nom).split(" ").filter(Boolean);
-  if (mots.length === 0) return [];
-  const re = new RegExp(`(?<![a-z0-9])${mots.map(echapper).join("[^a-z0-9]+")}(?:[^a-z0-9]{1,3}${FORME_JURIDIQUE})*(?![a-z0-9])`, "g");
-  return [...texte.matchAll(re)].map((m) => ({ debut: m.index, fin: m.index + m[0].length }));
+  const trouvees: { debut: number; fin: number }[] = [];
+  for (const mots of formesDuNom(nom)) {
+    if (mots.length === 0) continue;
+    const re = new RegExp(`(?<![a-z0-9])${mots.map(echapper).join("[^a-z0-9]+")}(?:[^a-z0-9]{1,3}${FORME_JURIDIQUE})*(?![a-z0-9])`, "g");
+    for (const m of texte.matchAll(re)) if (!trouvees.some((t) => t.debut === m.index)) trouvees.push({ debut: m.index, fin: m.index + m[0].length });
+  }
+  return trouvees.sort((a, b) => a.debut - b.debut);
 }
 
 /** Où le nom de la fiche commence dans le texte. */
@@ -92,8 +140,10 @@ export function positionsDuNom(texte: string, nom: string): number[] {
 /** Le nom de la fiche est-il sur la page ? Dans l'ordre, ou tous ses mots significatifs (deux au moins) présents. */
 export function nomSurLaPage(texte: string, nom: string): boolean {
   if (positionsDuNom(texte, nom).length > 0) return true;
-  const mots = motsSignificatifs(nom);
-  return mots.length >= 2 && mots.every((m) => new RegExp(`(?<![a-z0-9])${echapper(m)}(?![a-z0-9])`).test(texte));
+  return [nom, avecTrema(nom)].some((n) => {
+    const mots = motsSignificatifs(n);
+    return mots.length >= 2 && mots.every((m) => new RegExp(`(?<![a-z0-9])${echapper(m)}(?![a-z0-9])`).test(texte));
+  });
 }
 
 /** Où l'e-mail figure, avec ses limites : ni lettre, chiffre, point, tiret ou « _ » collés devant, ni domaine prolongé derrière. */
@@ -171,17 +221,48 @@ export function formesDeLocalite(localite: string): string[] {
 /** Les sites qui ne sont jamais « le site du bureau » : annuaires, réseaux, journaux, immobilier, plateformes. */
 const JAMAIS_LE_SITE = [
   "sia.ch", "reg.ch", "swiss-architects.com", "espazium.ch", "archdaily.com", "archello.com", "designboom.com", "dezeen.com",
-  "divisare.com", "detail.de", "competitions.espazium.ch", "linkedin.com", "facebook.com", "instagram.com", "twitter.com", "x.com",
-  "youtube.com", "pinterest.com", "pinterest.ch", "tiktok.com", "xing.com", "moneyhouse.ch", "zefix.ch", "zefix.admin.ch",
-  "houzz.ch", "houzz.com", "houzz.fr", "google.com", "google.ch", "yelp.ch", "yelp.com", "firmenwissen.ch", "easymonitoring.ch",
-  "help.ch", "monetas.ch", "homegate.ch", "immobilier.ch", "immoscout24.ch", "comparis.ch", "anibis.ch", "tutti.ch", "ricardo.ch",
-  "swissinfo.ch", "rts.ch", "24heures.ch", "tdg.ch", "laliberte.ch", "lematin.ch", "letemps.ch", "arcinfo.ch", "lenouvelliste.ch",
-  "lacote.ch", "20min.ch", "blick.ch", "nzz.ch", "watson.ch", "srf.ch", "rtn.ch", "lfm.ch", "wikipedia.org", "simap.ch",
-  "batimag.ch", "batiweb.com", "construction.ch", "baublatt.ch", "renovero.ch", "swisscom.ch",
+  "divisare.com", "detail.de", "linkedin.com", "facebook.com", "instagram.com", "twitter.com", "x.com", "youtube.com",
+  "pinterest.com", "pinterest.ch", "tiktok.com", "xing.com", "moneyhouse.ch", "zefix.ch", "houzz.ch", "houzz.com", "houzz.fr",
+  "google.com", "google.ch", "yelp.ch", "yelp.com", "firmenwissen.ch", "easymonitoring.ch", "help.ch", "monetas.ch",
+  "homegate.ch", "immobilier.ch", "immoscout24.ch", "comparis.ch", "anibis.ch", "tutti.ch", "ricardo.ch", "swissinfo.ch",
+  "rts.ch", "24heures.ch", "tdg.ch", "laliberte.ch", "lematin.ch", "letemps.ch", "arcinfo.ch", "lenouvelliste.ch", "lacote.ch",
+  "20min.ch", "blick.ch", "nzz.ch", "watson.ch", "srf.ch", "rtn.ch", "lfm.ch", "wikipedia.org", "simap.ch", "batimag.ch",
+  "batiweb.com", "construction.ch", "baublatt.ch", "renovero.ch", "swisscom.ch", "archilovers.com",
+];
+
+/**
+ * Hébergeurs de sous-domaines (« dupont.wixsite.com », « dupont.blogspot.com ») : un sous-domaine chez eux n'est jamais « le
+ * site du bureau » (n'importe qui peut le prendre).
+ */
+const HEBERGEURS = [
+  "wixsite.com", "wix.com", "blogspot.com", "blogspot.ch", "wordpress.com", "jimdo.com", "jimdofree.com", "jimdosite.com",
+  "webnode.ch", "webnode.fr", "webnode.com", "weebly.com", "squarespace.com", "github.io", "netlify.app", "vercel.app",
+  "business.site", "site123.me", "strikingly.com", "carrd.co", "godaddysites.com", "myportfolio.com", "format.com",
+  "cargo.site", "tumblr.com", "over-blog.com", "e-monsite.com", "archilovers.com", "behance.net", "issuu.com", "canva.site",
 ];
 
 /** Les sites de la Confédération et des cantons (« vd.ch », « fr.ch », « geoportail.vd.ch », « …admin.ch »). */
 const CANTONS = ["ag", "ai", "ar", "be", "bl", "bs", "fr", "ge", "gl", "gr", "ju", "lu", "ne", "nw", "ow", "sg", "sh", "so", "sz", "tg", "ti", "ur", "vd", "vs", "zg", "zh"];
+
+/** Les suffixes qui ne disent pas un pays étranger. */
+const SUFFIXES_NEUTRES = ["ch", "li", "swiss", "com", "net", "org", "info", "biz", "io", "archi", "design", "studio", "art", "eu"];
+
+/**
+ * Mots d'un autre métier ou de l'immobilier : un domaine qui en porte un n'est pas le site d'un bureau d'architecte (une
+ * promotion qui cite l'architecte, un menuisier homonyme), sauf si ce mot fait partie du nom de la fiche.
+ */
+const AUTRES_METIERS = new Set([
+  "immobilier", "immobiliere", "immobilien", "immo", "promotion", "promotions", "promoteur", "promo", "residence", "residences",
+  "residenz", "lotissement", "quartier", "appartements", "appartement", "logements", "logement", "villas", "location", "gerance",
+  "regie", "fiduciaire", "notaire", "notariat", "avocat", "avocats", "menuiserie", "menuisier", "ebenisterie", "charpente",
+  "charpentier", "construction", "constructions", "entreprise", "entreprises", "bau", "bauunternehmung", "holzbau", "ingenierie",
+  "ingenieur", "ingenieurs", "engineering", "geometre", "geometres", "energie", "energy", "solaire", "solar", "chauffage",
+  "sanitaire", "electricite", "electricien", "peinture", "platrerie", "gypserie", "maconnerie", "toiture", "ferblanterie",
+  "couverture", "carrelage", "cuisine", "cuisines", "decoration", "deco", "jardin", "jardins", "jardinier", "paysagiste", "paysage",
+  "terrassement", "transport", "transports", "garage", "hotel", "restaurant", "metal", "metallerie", "serrurerie", "beton",
+  "facades", "fenetres", "stores", "vitrerie", "nettoyage", "demenagement", "expertise", "expertises", "renovation", "renovations",
+  "chantier", "materiaux", "bois", "piscine", "piscines",
+]);
 
 /** L'hôte d'une adresse, sans « www. » ; null si illisible. */
 function hote(url: string | null | undefined): string | null {
@@ -195,53 +276,91 @@ function hote(url: string | null | undefined): string | null {
 
 const sous = (h: string, domaine: string) => h === domaine || h.endsWith(`.${domaine}`);
 
+/** Une adresse à l'étranger (un pays nommé, ou « F-74000 »…). */
+function adresseEtrangere(adresse: string | null | undefined): boolean {
+  if (!adresse) return false;
+  return /\b(?:france|deutschland|allemagne|italie|italia|belgique|belgie|autriche|osterreich|espagne|luxembourg)\b/.test(searchKey(adresse)) || /\b[FDI]-\d{4,5}\b/.test(adresse);
+}
+
+export type OptionsSite = {
+  /** La fiche est un bureau (une personne ou une fiche sans nature n'a de site que celui déjà vérifié). */
+  bureau: boolean;
+  /** Les localités suisses, à plat (npa_localites). */
+  localites?: ReadonlySet<string>;
+  /** La localité de la fiche (tirée de son adresse). */
+  localiteDeLaFiche?: string | null;
+  /** L'adresse de la fiche (pour un bureau à l'étranger). */
+  adresse?: string | null;
+};
+
 /**
- * La page est-elle sur le site du bureau ? Règle (deuxième relecture, 4.12.2026) :
- *   1. jamais un annuaire, un réseau, un journal, un site immobilier (JAMAIS_LE_SITE), ni un site de la Confédération ou d'un
- *      canton (« admin.ch », « vd.ch » et leurs sous-domaines), ni une commune (un domaine dont un morceau est un nom de
- *      localité, ou « ville », « commune ») ;
- *   2. le site déjà connu de la fiche (saisi ou trouvé avant) : oui, pour toute fiche ;
- *   3. une fiche qui n'est PAS un bureau (personne, ou nature inconnue) : rien d'autre ; jamais d'après le nom de domaine ;
- *   4. un bureau : un morceau ENTIER du domaine (coupé aux points et aux tirets, sans le suffixe « .ch ») égal à un mot
- *      vraiment distinctif du nom (quatre lettres au moins, ni mot commun du métier ou de la toile, ni prénom, ni localité),
- *      ou égal à plusieurs mots voisins du nom collés (« dupontarchitectes ») dont un distinctif. Jamais par simple inclusion.
- * Dans le doute : non.
+ * La page est-elle sur le site du bureau ? Règle (troisième relecture, 4.12.2026) :
+ *   1. jamais un annuaire, un réseau, un journal, un site immobilier (JAMAIS_LE_SITE), un sous-domaine d'hébergeur
+ *      (HEBERGEURS), un site de la Confédération ou d'un canton, une commune (un morceau « ville », « commune »…, ou un domaine
+ *      principal qui est une localité), ni un domaine national étranger quand la fiche est en Suisse ;
+ *   2. un site déjà VÉRIFIÉ pour la fiche (siteVerifie : vérifié dans la même recherche ; aucune colonne ne garde encore
+ *      d'où vient le site d'une fiche) : oui, pour toute fiche ;
+ *   3. une fiche qui n'est pas un bureau : rien d'autre ;
+ *   4. un bureau : seul le DOMAINE ENREGISTRÉ compte (le nom juste avant le suffixe, coupé aux tirets) ; aucun de ses morceaux
+ *      n'est un mot d'un autre métier ou de l'immobilier (AUTRES_METIERS) absent du nom ; et un morceau est égal à un mot
+ *      vraiment distinctif du nom (4 lettres au moins, ni mot commun, ni prénom, ni localité), ou à des mots voisins du nom
+ *      collés dont un distinctif, ou le domaine entier est le sigle du nom (ses initiales, 2 lettres au moins, ou un mot de 2
+ *      ou 3 lettres du nom, comme « lrs ») ; tréma à l'allemande compris (« brauenwaelchli »). Jamais par inclusion.
+ * Dans le doute : non. Reconnu, ce n'est encore qu'une condition de la confiance « haute » (voir coordonneeVerifiee : la
+ * localité ou le numéro postal de la fiche doit être sur la page).
  */
-export function estLeSiteDuBureau(
-  url: string | null | undefined,
-  nom: string,
-  siteConnu: string | null | undefined,
-  { bureau, localites, localiteDeLaFiche }: { bureau: boolean; localites?: ReadonlySet<string>; localiteDeLaFiche?: string | null },
-): boolean {
+export function estLeSiteDuBureau(url: string | null | undefined, nom: string, siteVerifie: string | null | undefined, o: OptionsSite): boolean {
   const h = hote(url);
   if (!h) return false;
   const etiquettes = h.split(".");
-  const morceaux = etiquettes.slice(0, -1).flatMap((e) => e.split("-")).filter((m) => m && m !== "www");
-  const estLocalite = (m: string) =>
-    (localites?.has(m) ?? false) || LOCALITES_DE_SECOURS.includes(m) || (localiteDeLaFiche ? formesDeLocalite(localiteDeLaFiche).includes(m) : false);
-  // 1. Jamais.
-  if (JAMAIS_LE_SITE.some((d) => sous(h, d))) return false;
-  if (sous(h, "admin.ch") || CANTONS.some((c) => sous(h, `${c}.ch`))) return false;
-  if (morceaux.some((m) => m === "ville" || m === "commune" || m === "gemeinde" || m === "stadt" || m === "etat" || m === "canton")) return false;
+  const suffixe = etiquettes[etiquettes.length - 1] ?? "";
   const principal = etiquettes.length >= 2 ? etiquettes[etiquettes.length - 2] : "";
+  const morceaux = principal.split("-").filter(Boolean);
+  const estLocalite = (m: string) =>
+    (o.localites?.has(m) ?? false) || LOCALITES_DE_SECOURS.includes(m) || (o.localiteDeLaFiche ? formesDeLocalite(o.localiteDeLaFiche).includes(m) : false);
+  // 1. Jamais.
+  if (JAMAIS_LE_SITE.some((d) => sous(h, d)) || HEBERGEURS.some((d) => sous(h, d))) return false;
+  if (sous(h, "admin.ch") || CANTONS.some((c) => sous(h, `${c}.ch`))) return false;
+  if (etiquettes.slice(0, -1).flatMap((e) => e.split("-")).some((m) => ["ville", "commune", "gemeinde", "stadt", "etat", "canton"].includes(m))) return false;
   if (principal && (estLocalite(principal) || estLocalite(principal.replace(/-/g, "")))) return false;
-  // 2. Le site connu.
-  const connu = hote(siteConnu);
-  if (connu && sous(h, connu)) return true;
-  // 3. Pas un bureau : seulement le site connu.
-  if (!bureau) return false;
-  // 4. Un mot vraiment distinctif, en morceau entier.
-  const mots = searchKey(nom).split(" ").filter(Boolean);
+  if (!SUFFIXES_NEUTRES.includes(suffixe) && !adresseEtrangere(o.adresse)) return false;
+  // 2. Un site vérifié.
+  const verifie = hote(siteVerifie);
+  if (verifie && sous(h, verifie)) return true;
+  // 3. Pas un bureau : seulement le site vérifié.
+  if (!o.bureau) return false;
+  // 4. Le domaine enregistré, sans mot d'un autre métier, avec un mot distinctif du nom.
+  const formes = formesDuNom(nom);
+  const tousLesMots = new Set(formes.flat());
+  if (morceaux.some((m) => AUTRES_METIERS.has(m) && !tousLesMots.has(m))) return false;
   const distinctif = (m: string) => m.length >= 4 && !NON_DISTINCTIFS.has(m) && !PRENOMS.has(m) && !estLocalite(m);
-  if (!mots.some(distinctif)) return false;
-  const colles = new Set<string>();
-  for (let i = 0; i < mots.length; i++) {
-    for (let j = i + 1; j < mots.length && j < i + 4; j++) {
-      const suite = mots.slice(i, j + 1);
-      if (suite.some(distinctif)) colles.add(suite.join(""));
+  for (const mots of formes) {
+    if (morceaux.some((m) => distinctif(m) && mots.includes(m))) return true;
+    for (let i = 0; i < mots.length; i++) {
+      for (let j = i + 1; j < mots.length && j < i + 4; j++) {
+        const suite = mots.slice(i, j + 1);
+        if (suite.some(distinctif) && morceaux.includes(suite.join(""))) return true;
+      }
     }
+    // Le sigle : le domaine entier (sans tiret) est un mot de 2 ou 3 lettres du nom, ou les initiales de ses mots.
+    const sigles = new Set([...mots.filter((m) => m.length >= 2 && m.length <= 3 && !NON_DISTINCTIFS.has(m)), mots.length >= 2 ? mots.map((m) => m[0]).join("") : ""]);
+    if (morceaux.length === 1 && sigles.has(principal)) return true;
   }
-  return morceaux.some((m) => (distinctif(m) && mots.includes(m)) || colles.has(m));
+  return false;
+}
+
+/**
+ * La page est sur le site d'une autre entreprise : son domaine enregistré porte un mot d'un autre métier ou de l'immobilier
+ * absent du nom de la fiche (« residence-horizon.ch », « dupont-menuiserie.ch »). Un numéro écrit près du nom de l'architecte
+ * y est le plus souvent celui de cette entreprise (le promoteur, l'artisan) : une telle page n'est jamais une source.
+ */
+export function domaineDUnAutreMetier(url: string | null | undefined, nom: string): boolean {
+  const h = hote(url);
+  if (!h) return false;
+  const etiquettes = h.split(".");
+  const principal = etiquettes.length >= 2 ? etiquettes[etiquettes.length - 2] : "";
+  const mots = new Set(formesDuNom(nom).flat());
+  return principal.split("-").some((m) => AUTRES_METIERS.has(m) && !mots.has(m));
 }
 
 /** Les adresses e-mail d'un texte (pour savoir si une autre se trouve entre le nom et celle qu'on vérifie). */
@@ -254,7 +373,7 @@ const AUTRE_NOM = new RegExp(`(?<![a-z0-9])${FORME_JURIDIQUE}(?![a-z0-9])\\s*[,;
  * Juste après la coordonnée, un tiret puis un autre nom de bureau (« 021 444 44 44 — Bureau Delta SA ») : dans cette liste, la
  * coordonnée est l'étiquette du nom qui la SUIT, pas de celui qui la précède.
  */
-const ETIQUETTE_DU_SUIVANT = new RegExp(`^\\s*[—–:-]\\s*[^@,;|0-9]{2,60}?(?<![a-z0-9])${FORME_JURIDIQUE}(?![a-z0-9])`);
+const ETIQUETTE_DU_SUIVANT = new RegExp(`^\\s*[—–:-]\\s*[^@,;|0-9\\uE000-\\uE005]{2,60}?(?<![a-z0-9])${FORME_JURIDIQUE}(?![a-z0-9])`);
 
 /** Entre la fin du nom et la coordonnée : un autre nom de bureau, ou une autre coordonnée de la même sorte ? */
 function quelqueChoseEntre(entre: string, sorte: "email" | "telephone", valeur: string): boolean {
@@ -268,39 +387,101 @@ function quelqueChoseEntre(entre: string, sorte: "email" | "telephone", valeur: 
   return false;
 }
 
+/** La dernière marque de structure avant la position (null : aucune). */
+function marqueAvant(texte: string, position: number): string | null {
+  for (let i = position - 1; i >= 0; i--) if (texte[i] >= "\uE000" && texte[i] <= "\uE005") return texte[i];
+  return null;
+}
+
 /**
- * La coordonnée est-elle vérifiée sur la page ? Le nom de la fiche y figure ; sur le site du bureau, la coordonnée y figure ;
- * ailleurs, elle vient APRÈS une mention du nom, à FENETRE caractères au plus de sa fin, sans autre nom de bureau ni autre
- * coordonnée de la même sorte entre les deux.
+ * La règle de coupure : entre la fin du nom et la coordonnée, AUCUNE marque de structure (nouvelle entrée de liste, nouvelle
+ * ligne de tableau, fin de liste, nouveau titre, pied de page, section, bloc de contact)… sauf quand le nom est lui-même dans un
+ * TITRE (la dernière marque avant lui est un titre) et que les marques entre les deux ne sont que des sections ou des blocs de
+ * contact : « <li><h3>Nom</h3><div class="contact">Tél…</div></li> » est une seule entrée.
  */
-export function coordonneeVerifiee({
+function coupe(texte: string, debut: number, entre: string): boolean {
+  const marques = entre.match(MARQUES) ?? [];
+  if (marques.length === 0) return false;
+  const sousUnTitre = marqueAvant(texte, debut) === M_TITRE;
+  return !(sousUnTitre && marques.every((m) => m === M_CONTACT || m === M_BLOC));
+}
+
+/** La coordonnée est-elle dans le pied de page ou un bloc de contact (la dernière marque avant elle) ? */
+function dansLeContact(texte: string, p: number): boolean {
+  const m = marqueAvant(texte, p);
+  return m === M_PIED || m === M_CONTACT;
+}
+
+/** Les numéros suisses distincts d'un texte. */
+function numerosDistincts(texte: string): Set<string> {
+  const n = new Set<string>();
+  for (const m of texte.matchAll(SUITE)) {
+    const t = telephoneSuisse(m[0]);
+    if (t) n.add(t);
+  }
+  return n;
+}
+
+/** La localité ou le numéro postal de la fiche figure-t-il sur la page ? */
+export function localiteSurLaPage(texte: string, adresse: string | null | undefined): boolean {
+  if (!adresse) return false;
+  const npa = /\b(?:CH-)?([1-9]\d{3})\b/.exec(adresse)?.[1];
+  if (npa && new RegExp(`(?<![0-9])${npa}(?![0-9])`).test(texte)) return true;
+  const localite = localityOf(adresse);
+  if (!localite) return false;
+  // Les deux formes (« zurich », « zuerich ») : le texte de la page écrit le tréma à l'allemande.
+  return [searchKey(localite), searchKey(avecTrema(localite))].some((k) => {
+    const mots = k.split(" ").filter((m) => m && !/^\d+$/.test(m));
+    return mots.length > 0 && new RegExp(`(?<![a-z0-9])${mots.map(echapper).join("[^a-z0-9]+")}(?![a-z0-9])`).test(texte);
+  });
+}
+
+/**
+ * La coordonnée est-elle vérifiée sur la page, et avec quelle confiance ? null : non.
+ *   - Le nom de la fiche doit être sur la page.
+ *   - « haute » : la page est le site du bureau ET la localité ou le numéro postal de la fiche y figure ; pour un téléphone,
+ *     quand la page porte plus d'un numéro, il doit être dans le pied de page ou le bloc de contact, ou passer la proximité.
+ *   - « moyenne » : sinon, la règle de proximité — la coordonnée vient APRÈS une mention du nom, à FENETRE caractères au plus
+ *     de sa fin, sans coupure de structure (voir coupe), sans autre nom de bureau ni autre coordonnée de la même sorte entre
+ *     les deux, et sans être l'étiquette du nom suivant.
+ */
+export function confianceSurLaPage({
   html,
   nom,
   sorte,
   valeur,
   siteDuBureau,
+  adresse,
 }: {
   html: string;
   nom: string;
   sorte: "email" | "telephone";
   valeur: string;
   siteDuBureau: boolean;
-}): boolean {
+  adresse?: string | null;
+}): "haute" | "moyenne" | null {
   const texte = texteDeLaPage(html);
-  if (!nomSurLaPage(texte, nom)) return false;
+  if (!nomSurLaPage(texte, nom)) return null;
   const ici = sorte === "email" ? positionsDeLEmail(texte, valeur) : positionsDuTelephone(texte, valeur);
-  if (ici.length === 0) return false;
-  if (siteDuBureau) return true;
-  const noms = mentionsDuNom(texte, nom);
+  if (ici.length === 0) return null;
   const longueur = (p: number) => {
-    // La fin de la coordonnée dans le texte : l'e-mail tel quel, le numéro jusqu'au bout de sa suite de chiffres.
     if (sorte === "email") return valeur.length;
     const suite = /^(?:\+|00)?[\d\s.\-/()]*\d/.exec(texte.slice(p));
     return suite ? suite[0].length : 0;
   };
-  return ici.some(
-    (p) =>
-      !ETIQUETTE_DU_SUIVANT.test(texte.slice(p + longueur(p), p + longueur(p) + 80)) &&
-      noms.some(({ fin }) => p >= fin && p - fin <= FENETRE && !quelqueChoseEntre(texte.slice(fin, p), sorte, valeur)),
-  );
+  const noms = mentionsDuNom(texte, nom);
+  const proche = (p: number) =>
+    !ETIQUETTE_DU_SUIVANT.test(texte.slice(p + longueur(p), p + longueur(p) + 80)) &&
+    noms.some(({ debut, fin }) => p >= fin && p - fin <= FENETRE && !coupe(texte, debut, texte.slice(fin, p)) && !quelqueChoseEntre(texte.slice(fin, p), sorte, valeur));
+  if (siteDuBureau && localiteSurLaPage(texte, adresse)) {
+    if (sorte === "email") return "haute";
+    if (numerosDistincts(texte).size <= 1 || ici.some((p) => dansLeContact(texte, p) || proche(p))) return "haute";
+    return null;
+  }
+  return ici.some(proche) ? "moyenne" : null;
+}
+
+/** La coordonnée est-elle vérifiée sur la page (« haute » ou « moyenne ») ? */
+export function coordonneeVerifiee(o: Parameters<typeof confianceSurLaPage>[0]): boolean {
+  return confianceSurLaPage(o) !== null;
 }

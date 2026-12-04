@@ -7,7 +7,7 @@ import { MODELE_LE_PLUS_CHER, RECHERCHE_WEB_USD, coutBorne, tarifDu } from "@/li
 import { isEmail } from "@/lib/validation";
 import { RECHERCHE_NE_PLUS_CONTACTER } from "./ne-plus-contacter";
 import { localityOf } from "./normalize";
-import { coordonneeVerifiee, estLeSiteDuBureau, formesDeLocalite } from "./page";
+import { confianceSurLaPage, domaineDUnAutreMetier, estLeSiteDuBureau, formesDeLocalite, localiteSurLaPage, nomSurLaPage, texteDeLaPage, type OptionsSite } from "./page";
 import { fillDraftRecipients } from "./recipients";
 import { isSafePublicUrl, isSafeToFetch } from "./safe-url";
 import { estUnMobile, telephoneEnregistre } from "./telephone";
@@ -150,7 +150,7 @@ export function localitesSuisses(admin: SupabaseClient<Database>): Promise<Reado
   localitesLues ??= (async () => {
     const formes = new Set<string>();
     for (let de = 0; de < 20_000; de += 1000) {
-      const { data, error } = await admin.from("npa_localites").select("localite").order("npa").range(de, de + 999);
+      const { data, error } = await admin.from("npa_localites").select("localite").order("npa").order("localite").range(de, de + 999);
       if (error) throw new Error(error.message);
       for (const l of data ?? []) for (const f of formesDeLocalite(l.localite)) formes.add(f);
       if (!data || data.length < 1000) break;
@@ -442,6 +442,18 @@ export function consignePour(
     .join("\n");
 }
 
+/** Pour l'essai : d'où vient une coordonnée gardée (sans nom : le type de page, la confiance, le domaine de la page). */
+export type SourceGardee = { type: TypeDeSource; confiance: string; domaine: string | null };
+
+/** Le domaine d'une adresse (« www.sia.ch » → « sia.ch ») ; null si illisible. */
+function domaineDe(url: string): string | null {
+  try {
+    return new URL(url).hostname.toLowerCase().replace(/^www\./, "");
+  } catch {
+    return null;
+  }
+}
+
 export type RaisonRefus = "ne_plus_contacter" | "deja_en_cours" | "plafond_a_zero" | "plafond_atteint";
 
 export type ResultatRecherche = {
@@ -464,7 +476,7 @@ export type ResultatRecherche = {
   note?: string;
   model?: string;
   /** Pour l'essai : le type de page de chaque coordonnée gardée, et sa confiance. */
-  sources?: { email?: { type: TypeDeSource; confiance: string }; telephone?: { type: TypeDeSource; confiance: string } };
+  sources?: { email?: SourceGardee; telephone?: SourceGardee };
 };
 
 const RIEN: Omit<ResultatRecherche, "skipped"> = { found: false, foundPhone: false, searches: 0, filled: 0, coutUsd: 0 };
@@ -614,13 +626,44 @@ export async function chercherCoordonnees(
     const pasUnBureau = f.nature !== "bureau";
 
     /** La coordonnée, vérifiée sur sa page ; la confiance « haute » seulement sur le site du bureau (décidé ici, pas par le modèle). */
+    const optionsSite: OptionsSite = { bureau: f.nature === "bureau", localites, localiteDeLaFiche: localityOf(f.address), adresse: f.address };
+
+    /**
+     * Le site du bureau, VÉRIFIÉ dans cette recherche : aucune colonne ne dit d'où vient le site déjà sur la fiche (saisi ou
+     * rendu par une recherche d'avant sans vérification), il n'est donc jamais cru d'office. Un site (celui de la fiche, puis
+     * celui rendu par le modèle) est vérifié quand sa page d'accueil, relue ici, porte le nom de la fiche et sa localité (ou
+     * son numéro postal), et que son domaine passe la règle du site du bureau (une fiche qui n'est pas un bureau : jamais).
+     */
+    const verifierSite = async (adresseDuSite: string | null | undefined): Promise<string | null> => {
+      if (!isSafePublicUrl(adresseDuSite) || sourceInterdite(adresseDuSite)) return null;
+      if (!estLeSiteDuBureau(adresseDuSite, f.name, null, optionsSite)) return null;
+      let accueil: string;
+      try {
+        accueil = new URL(adresseDuSite).origin + "/";
+      } catch {
+        return null;
+      }
+      const page = await lire(accueil);
+      if (!page) return null;
+      const texte = texteDeLaPage(page);
+      return nomSurLaPage(texte, f.name) && localiteSurLaPage(texte, f.address) ? accueil : null;
+    };
+    const siteDeLaFiche = await verifierSite(f.website);
+    const siteTrouve = siteDeLaFiche ? null : await verifierSite(rapport.website);
+    const siteVerifie = siteDeLaFiche ?? siteTrouve;
+
+    /** La coordonnée, vérifiée sur sa page ; la confiance est décidée ici (confianceSurLaPage), jamais par le modèle. */
     const verifier = async (sorte: "email" | "telephone", valeur: string, url: string | null, type: TypeDeSource | null, conf: Confiance) => {
       if (!isSafePublicUrl(url) || sourceInterdite(url) || conf === "faible") return null;
       if (type !== "site_du_bureau" && type !== "annuaire_professionnel") return null;
-      const site = estLeSiteDuBureau(url, f.name, f.website, { bureau: f.nature === "bureau", localites, localiteDeLaFiche: localityOf(f.address) });
+      // Le site d'une autre entreprise (promotion, artisan) : jamais une source pour l'architecte.
+      if (domaineDUnAutreMetier(url, f.name)) return null;
+      const site = estLeSiteDuBureau(url, f.name, siteVerifie, optionsSite);
       const page = await lire(url);
-      if (!page || !coordonneeVerifiee({ html: page, nom: f.name, sorte, valeur, siteDuBureau: site })) return null;
-      return { url, type: (site ? "site_du_bureau" : "annuaire_professionnel") as TypeDeSource, confiance: site ? "haute" : "moyenne" };
+      if (!page) return null;
+      const confiance = confianceSurLaPage({ html: page, nom: f.name, sorte, valeur, siteDuBureau: site, adresse: f.address });
+      if (!confiance) return null;
+      return { url, type: (confiance === "haute" ? "site_du_bureau" : "annuaire_professionnel") as TypeDeSource, confiance };
     };
 
     const candidatEmail = rapport.email?.trim().toLowerCase() || null;
@@ -641,7 +684,8 @@ export async function chercherCoordonnees(
       if (v && !(pasUnBureau && estUnMobile(candidatTel) && v.type !== "site_du_bureau")) phone = { valeur: candidatTel, ...v };
     }
 
-    const website = !f.website && isSafePublicUrl(rapport.website) && !sourceInterdite(rapport.website) ? rapport.website : null;
+    // Le site n'est écrit que vérifié (page d'accueil relue : nom, localité, domaine du bureau), et jamais par-dessus un site.
+    const website = !f.website && siteTrouve ? siteTrouve : null;
 
     // La fiche : chaque écriture seulement si elle est toujours vraie (pas de coordonnée saisie entre-temps, pas marquée).
     const maintenant = new Date().toISOString();
@@ -696,8 +740,8 @@ export async function chercherCoordonnees(
       note: rapport.note.slice(0, 300),
       model: consomme.modele,
       sources: {
-        ...(emailEcrit ? { email: { type: email!.type, confiance: email!.confiance } } : {}),
-        ...(telEcrit ? { telephone: { type: phone!.type, confiance: phone!.confiance } } : {}),
+        ...(emailEcrit ? { email: { type: email!.type, confiance: email!.confiance, domaine: domaineDe(email!.url) } } : {}),
+        ...(telEcrit ? { telephone: { type: phone!.type, confiance: phone!.confiance, domaine: domaineDe(phone!.url) } } : {}),
       },
     };
   } catch (e) {

@@ -103,3 +103,27 @@ test("liens d'appel et de messagerie : masqués pour une lettre à l'architecte 
   assert.equal(versArchitecteMarque(false, "architecte"), false);
   assert.equal(versArchitecteMarque(null, "architecte"), false);
 });
+
+test("« Qui contacter » : une lettre ou un appel vers l'architecte marqué ne montre plus son numéro ni son adresse", async () => {
+  const { commentPart, LETTRE_ARCHITECTE_MARQUE } = await import("@/app/(app)/(plein-ecran)/chantiers/[id]/destinataires");
+  const appel = { company_id: "c1", status: "envoye", channel: "telephone", recipient_kind: "architecte", recipient_name: "Atelier Essai SA", recipient_address: null, recipient_phone: "026 000 12 34", recipient_email: null };
+  const r = commentPart(appel, { architecteMarque: true });
+  assert.equal(r?.texte, LETTRE_ARCHITECTE_MARQUE);
+  assert.equal(r?.detail, null);
+  assert.doesNotMatch(JSON.stringify(r), /026|essai\.invalid/);
+  const mail = { ...appel, channel: "email", recipient_phone: null, recipient_email: "info@essai.invalid" };
+  assert.equal(commentPart(mail, { architecteMarque: true })?.texte, LETTRE_ARCHITECTE_MARQUE);
+  // Pas marqué : comme avant ; au requérant : comme avant.
+  assert.equal(commentPart(appel)?.texte, "Par téléphone : 026 000 12 34");
+  assert.equal(commentPart({ ...appel, recipient_kind: "requerant" }, { architecteMarque: true })?.texte, "Par téléphone : 026 000 12 34");
+});
+
+test("recherche générale : l'adresse d'une fiche marquée ne s'écrit pas dans le détail d'un résultat", async () => {
+  const { sansAdressesMarquees, masquerLesAdresses, ADRESSE_MASQUEE } = await import("./ne-plus-contacter");
+  const marquees = new Set(["marque@bureau.invalid"]);
+  assert.equal(masquerLesAdresses("Rue A 1, 1700 Fribourg · Marque@Bureau.invalid", marquees), `Rue A 1, 1700 Fribourg · ${ADRESSE_MASQUEE}`);
+  assert.equal(masquerLesAdresses("Fribourg · libre@bureau.invalid", marquees), "Fribourg · libre@bureau.invalid");
+  const { client } = base();
+  const lignes = await sansAdressesMarquees(client, [{ detail: "Marly · marque@bureau.invalid" }, { detail: "Marly · libre@bureau.invalid" }, { detail: null }]);
+  assert.deepEqual(lignes.map((l) => l.detail), [`Marly · ${ADRESSE_MASQUEE}`, "Marly · libre@bureau.invalid", null]);
+});

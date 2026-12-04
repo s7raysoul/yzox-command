@@ -757,7 +757,7 @@ function QuiContacter({
   const lettres = fiche.brouillons
     .filter((d) => !entreprise || d.company_id === entreprise)
     .flatMap((d) => {
-      const c = commentPart(d);
+      const c = commentPart(d, { architecteMarque: !offre && architecte?.ne_plus_contacter === true });
       return c ? [{ id: d.id, entreprise: d.company_id, ...c }] : [];
     });
   const plusieurs = new Set(lettres.map((x) => x.entreprise)).size > 1 || !entreprise;

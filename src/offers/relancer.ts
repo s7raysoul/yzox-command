@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { refusEnvoiNePlusContacter } from "@/architects/ne-plus-contacter";
 import { contactMailto } from "@/contacts/content";
 import { confirmFollowUpSent, refusCrochetsDeRelance, sendFollowUp } from "@/followups/send";
 import type { Database } from "@/lib/database.types";
@@ -46,7 +47,7 @@ export const PAS_PAR_EMAIL_RELANCE = "Cette lettre est partie par la poste ou pa
 
 /** La relance proposée pour cette lettre, et si elle peut partir par e-mail (envoiRegle : l'envoi est réglé pour l'entreprise). */
 export async function relanceDeLaLettre(supabase: Client, draftId: string, envoiRegle: (companyId: string) => boolean): Promise<EtatRelance | { error: string }> {
-  const { data: d } = await supabase.from("offer_drafts").select("id, status, channel, sent_via, next_action_on, company_id, content, recipient_name, recipient_address, companies(*)").eq("id", draftId).maybeSingle();
+  const { data: d } = await supabase.from("offer_drafts").select("id, kind, status, channel, sent_via, next_action_on, project_id, company_id, content, recipient_kind, recipient_name, recipient_address, companies(*)").eq("id", draftId).maybeSingle();
   if (!d) return { error: "Lettre introuvable." };
   if (d.status !== "envoye") return { error: "Cette lettre n'est pas encore partie : rien à relancer." };
   const parEmail = (!d.channel || d.channel === "email") && d.sent_via !== "courrier" && d.sent_via !== "telephone";
@@ -59,6 +60,9 @@ export async function relanceDeLaLettre(supabase: Client, draftId: string, envoi
     .limit(1)
     .maybeSingle();
   if (error) return { error: "Lecture de la relance impossible : réessayez." };
+  // « Ne plus contacter » : une relance préparée avant la marque ne se montre pas (ni son adresse, ni son lien) ; la raison est dite.
+  const marque = f ? await refusEnvoiNePlusContacter(supabase, { projectId: d.project_id, kind: d.kind, recipientKind: d.recipient_kind, email: f.recipient_email }) : null;
+  if (marque) return { relance: null, relanceLe: d.next_action_on, parEmail, raison: marque, lienMessagerie: null, envoiEnSuspens: null };
   const relance = f ? { id: f.id, objet: f.subject, texte: f.body, destinataire: f.recipient_email, raison: f.reason, proposeeLe: f.created_at } : null;
   let lienMessagerie: EtatRelance["lienMessagerie"] = null;
   // Une lettre d'essai (refusEssaiDeLaLettre) : sa relance ne part pas, aucun lien de messagerie n'est proposé.

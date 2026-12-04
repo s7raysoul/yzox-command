@@ -264,7 +264,7 @@ export default async function LettrePage({ params, searchParams }: Params) {
     destinataire: {
       nom: draft.recipient_name?.trim() || project.architect?.trim() || null,
       role: draft.recipient_kind === "architecte" || (!draft.recipient_kind && project.architect) ? "Architecte, auteur des plans" : draft.recipient_kind === "requerant" ? "Requérant" : draft.recipient_kind === "proprietaire" ? "Propriétaire" : null,
-      email: destinataireEmail,
+      email: nePlusContacter ? null : destinataireEmail,
       telephone: nePlusContacter ? null : draft.recipient_phone?.trim() || null,
       adresse: (draft.recipient_address ?? "").split("\n").map((l) => l.trim()).filter(Boolean),
     },

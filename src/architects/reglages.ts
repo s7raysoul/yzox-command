@@ -29,6 +29,17 @@ export async function compterEnAttente(supabase: Client, maintenant = Date.now()
   return error ? null : (count ?? 0);
 }
 
+/**
+ * Une réservation pas encore soldée : « en_cours » tant qu'elle a moins de 20 minutes (le délai de la base,
+ * coordonnees_delai_perime, 20261210100000), « interrompue » au-delà (la base la soldera d'office à la prochaine
+ * réservation ; elle reste comptée au pire).
+ */
+export const DELAI_PERIME_MS = 20 * 60_000;
+export function resultatAffiche(resultat: string | null, chercheLe: string, maintenant = Date.now()): string {
+  if (resultat) return resultat;
+  return maintenant - new Date(chercheLe).getTime() >= DELAI_PERIME_MS ? "interrompue" : "en_cours";
+}
+
 export async function lireEtatRecherche(supabase: Client): Promise<EtatRecherche> {
   const [budget, enAttente, { data }] = await Promise.all([
     lireBudget(supabase),
@@ -46,7 +57,7 @@ export async function lireEtatRecherche(supabase: Client): Promise<EtatRecherche
       id: r.id,
       le: r.cherche_le,
       fiche: (r.architects as { name?: string } | null)?.name ?? null,
-      resultat: r.resultat ?? "en_cours",
+      resultat: resultatAffiche(r.resultat, r.cherche_le),
       coutUsd: Number(r.cout_usd),
       declencheePar: r.declenchee_par,
     })),
@@ -67,4 +78,4 @@ export function lirePlafondSaisi(texte: unknown): { usd: number } | { error: str
 }
 
 // « en_cours » : une recherche réservée (coordonnees_reserver, 20261209100000) pas encore soldée ; comptée à son coût au pire.
-export const RESULTATS: Record<string, string> = { trouve: "Trouvé", partiel: "En partie", rien: "Rien", echec: "Échec", en_cours: "En cours (comptée au pire)" };
+export const RESULTATS: Record<string, string> = { trouve: "Trouvé", partiel: "En partie", rien: "Rien", echec: "Échec", en_cours: "En cours (comptée au pire)", interrompue: "Interrompue (comptée au pire)" };

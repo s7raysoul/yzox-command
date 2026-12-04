@@ -14,3 +14,12 @@ test("le plafond saisi : « 5 », « 12,50 », « 1'000 », « 5.- », « 0 » ;
   assert.deepEqual(lirePlafondSaisi("0"), { usd: 0 });
   for (const t of ["", "cinq", "-5", "5.555", "20000"]) assert.ok("error" in lirePlafondSaisi(t), t);
 });
+
+test("une réservation pas soldée : « en cours » avant 20 minutes, « interrompue » après ; une ligne soldée garde son résultat", async () => {
+  const { resultatAffiche, RESULTATS } = await import("./reglages");
+  const maintenant = Date.parse("2026-12-04T12:00:00Z");
+  assert.equal(resultatAffiche(null, "2026-12-04T11:50:00Z", maintenant), "en_cours");
+  assert.equal(resultatAffiche(null, "2026-12-04T11:39:00Z", maintenant), "interrompue");
+  assert.equal(resultatAffiche("trouve", "2026-12-04T10:00:00Z", maintenant), "trouve");
+  assert.equal(RESULTATS.interrompue, "Interrompue (comptée au pire)");
+});

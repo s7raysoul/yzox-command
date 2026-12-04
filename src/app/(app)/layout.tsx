@@ -23,7 +23,14 @@ import { pourLeJournal } from "@/lib/journal";
 
 // Un titre d'onglet par page (« Tri des chantiers — Erigo ») ; l'accueil, du même segment que cette mise en page, pose le sien
 // en entier (le modèle ne s'applique qu'aux segments enfants).
-export const metadata: Metadata = { ...METADONNEES_OUTIL, title: { template: `%s — ${NOM_APPLICATION}`, default: NOM_APPLICATION } };
+// formatDetection : Safari (iPhone) ne transforme plus un numéro écrit en lien d'appel dans l'application de l'équipe (un
+// architecte marqué « ne plus contacter » garde son numéro écrit sur sa fiche) ; les liens « tel: » explicites marchent
+// toujours. Les pages que voit un client (/devis, hors de ce groupe) ne changent pas.
+export const metadata: Metadata = {
+  ...METADONNEES_OUTIL,
+  title: { template: `%s — ${NOM_APPLICATION}`, default: NOM_APPLICATION },
+  formatDetection: { telephone: false },
+};
 
 /** Réglage d'Affichage de cet appareil (cookies) ; jamais lu par les pages du client, qui n'ont pas de coque. */
 async function reglage() {
