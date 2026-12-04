@@ -51,7 +51,7 @@ export function RechercheCoordonnees({ etat, peutChanger, retour = null }: { eta
         </p>
       )}
       {aZero && (
-        <p className="px-[18px] pb-2 text-second font-semibold text-presse">Plafond à 0 $ : aucune recherche ne part tant qu&apos;il n&apos;est pas réglé.</p>
+        <p className="px-[18px] pb-2 text-second font-semibold text-presse">Plafond à 0 $ : aucune recherche payante ne part tant qu&apos;il n&apos;est pas réglé (le site du bureau est quand même lu, sans IA ni coût).</p>
       )}
       {budget !== null && budget.recherches_session > 0 && (
         <p className="px-[18px] pb-2 text-second text-encre-2">

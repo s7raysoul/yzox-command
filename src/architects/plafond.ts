@@ -21,7 +21,7 @@ export type Budget = {
 };
 
 export const PLAFOND_A_ZERO =
-  "Le plafond de la recherche des coordonnées est à 0 $ : aucune recherche n'est partie. Un administrateur le règle dans les Réglages.";
+  "Le plafond de la recherche des coordonnées est à 0 $ : aucune recherche payante n'est partie. Un administrateur le règle dans les Réglages.";
 export const PLAFOND_ATTEINT = "Le plafond du mois est atteint : aucune recherche de plus n'est partie. Il se règle dans les Réglages ; ensuite, relancez la recherche par le bouton de la fiche.";
 
 /** Le plafond du mois, lu dans la base (clé de service ou membre de l'équipe) ; null si illisible. */
@@ -45,7 +45,7 @@ export async function lireBudget(client: SupabaseClient<Database>): Promise<Budg
 /** La phrase du plafond à 0 : « Réglez-le » pour un administrateur, « Un administrateur le règle » pour les autres membres. */
 export function phrasePlafondAZero(administrateur: boolean): string {
   return administrateur
-    ? "Le plafond de la recherche des coordonnées est à 0 $ : aucune recherche ne part. Réglez-le dans les Réglages."
+    ? "Le plafond de la recherche des coordonnées est à 0 $ : aucune recherche payante ne part (le site du bureau est quand même lu, sans IA ni coût). Réglez-le dans les Réglages."
     : PLAFOND_A_ZERO;
 }
 
