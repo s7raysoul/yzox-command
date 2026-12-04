@@ -1,5 +1,5 @@
-// Les téléphones des fiches d'architectes (module pur) : une forme unique pour comparer, une forme lisible pour enregistrer,
-// et la vérification qu'un numéro figure bien sur une page. Seuls les numéros suisses sont gardés : la recherche porte sur
+// Les téléphones des fiches d'architectes (module pur) : une forme unique pour comparer, une forme lisible pour enregistrer
+// (la vérification sur une page : src/architects/page.ts). Seuls les numéros suisses sont gardés : la recherche porte sur
 // des bureaux et des personnes de Suisse romande ; un numéro étranger se saisit à la main.
 
 /**
@@ -30,42 +30,4 @@ export function telephoneEnregistre(texte: string | null | undefined): string | 
 export function estUnMobile(texte: string | null | undefined): boolean {
   const c = telephoneSuisse(texte);
   return c !== null && /^07[5-9]/.test(c);
-}
-
-/** Les suites qui ressemblent à un numéro de téléphone dans un texte (chiffres, espaces, points, tirets, barres, parenthèses). */
-const SUITE = /(?:\+|00)?\d[\d\s.\-/()\u00a0\u202f]*\d/g;
-
-/** Le texte d'une page ramené à une forme simple pour y lire les numéros (entités HTML, espaces insécables, liens « tel: »). */
-function texteDePage(html: string) {
-  return html
-    .replace(/&nbsp;|&#0*160;|&#x0*a0;/gi, " ")
-    .replace(/&#0*43;|&#x0*2b;|&plus;/gi, "+")
-    .replace(/&#0*40;/g, "(")
-    .replace(/&#0*41;/g, ")")
-    .replace(/%2B/gi, "+")
-    .replace(/%20/g, " ")
-    // Les balises coupent les suites (« <span>021</span> <span>312 45 67</span> » reste lisible après leur retrait).
-    .replace(/<[^>]*>/g, (balise) => {
-      const tel = /href\s*=\s*["']?tel:([^"'\s>]+)/i.exec(balise);
-      return tel ? ` ${tel[1]} ` : "";
-    });
-}
-
-/** Le numéro (déjà ramené à sa forme nationale) figure-t-il sur la page, sous une écriture ou une autre ? */
-export function pageMontreLeTelephone(html: string, numero: string): boolean {
-  const cherche = telephoneSuisse(numero);
-  if (!cherche) return false;
-  for (const m of texteDePage(html).matchAll(SUITE)) {
-    // Une suite peut coller deux numéros (« 021 312 45 67 / 079 123 45 67 ») : chaque enchaînement de groupes de chiffres
-    // voisins est essayé, avec le « + » ou le « (0) » qui le précède.
-    const groupes = [...m[0].matchAll(/(\+|00)?\s*(\(\s*0\s*\)\s*)?\d+/g)].map((g) => g[0]);
-    for (let i = 0; i < groupes.length; i++) {
-      let essai = "";
-      for (let j = i; j < groupes.length && j < i + 6; j++) {
-        essai += ` ${groupes[j]}`;
-        if (telephoneSuisse(essai.trim()) === cherche) return true;
-      }
-    }
-  }
-  return false;
 }

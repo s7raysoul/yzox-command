@@ -14,7 +14,7 @@
 // trouvée, niveaux de confiance, types de page source.
 import { chercherLaFile, fileDesCoordonnees, sansCollectivites } from "@/architects/job";
 import { MODELE, coutAuPire, type ResultatRecherche } from "@/architects/coordonnees";
-import { Plafond, lireBudget } from "@/architects/plafond";
+import { lireBudget } from "@/architects/plafond";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 const args = process.argv.slice(2);
@@ -23,6 +23,13 @@ const iNombre = args.indexOf("--nombre");
 const nombre = iNombre >= 0 ? Number(args[iNombre + 1]) : 30;
 
 const usd = (n: number) => `${n.toFixed(4)} $`;
+/** Le plafond de l'essai accordé par le patron (4.12.2026) : l'essai refuse un plafond local plus haut. */
+const PLAFOND_ACCORDE_USD = 5;
+const mediane = (v: number[]) => {
+  if (v.length === 0) return 0;
+  const t = [...v].sort((a, b) => a - b);
+  return t.length % 2 ? t[(t.length - 1) / 2] : (t[t.length / 2 - 1] + t[t.length / 2]) / 2;
+};
 const pct = (n: number, sur: number) => (sur > 0 ? `${Math.round((100 * n) / sur)} %` : "—");
 
 async function main() {
@@ -58,6 +65,7 @@ async function main() {
     const auPire = choisies.length * pire;
     console.log(`Coût au pire de ces ${choisies.length} recherches : ${usd(auPire)}.`);
     if (budget.budget_usd <= 0) console.log("Plafond local à 0 $ : l'essai réel refuserait de partir. Réglez-le d'abord (5 $ pour l'essai accordé).");
+    else if (budget.budget_usd > PLAFOND_ACCORDE_USD) console.log(`Plafond local au-dessus des ${PLAFOND_ACCORDE_USD} $ accordés : l'essai réel refuserait de partir.`);
     else if (auPire > budget.reste_usd) {
       console.log(
         `Le reste du plafond (${usd(budget.reste_usd)}) ne couvre pas tout au pire : chaque recherche ne part que si le reste couvre encore ${usd(pire)} ; ` +
@@ -68,25 +76,34 @@ async function main() {
   }
 
   if (budget.budget_usd <= 0) throw new Error("Le plafond local est à 0 $ : l'essai ne part pas. Réglez-le d'abord (5 $ pour l'essai accordé).");
+  if (budget.budget_usd > PLAFOND_ACCORDE_USD) throw new Error(`Le plafond local (${usd(budget.budget_usd)}) dépasse les ${PLAFOND_ACCORDE_USD} $ accordés pour l'essai : l'essai ne part pas.`);
   if (!process.env.ANTHROPIC_API_KEY) throw new Error("ANTHROPIC_API_KEY manque dans .env.local.");
 
-  const resultats: (ResultatRecherche | { erreur: string })[] = [];
-  const plafond = new Plafond(pire, () => lireBudget(admin));
+  const debutEssai = new Date().toISOString();
+  const resultats: (ResultatRecherche | { erreur: string; coutUsd: number })[] = [];
   const bilan = await chercherLaFile(
     admin,
     choisies.map((f) => f.id),
     {
       declencheePar: "essai",
-      plafond,
-      finA: Date.now() + 60 * 60_000,
+      // Pas de coupure d'hébergeur ici : le plafond seul arrête l'essai (une heure au plus).
+      dernierDepart: Date.now() + 60 * 60_000,
       surResultat: (_id, r) => {
         resultats.push(r);
         const n = resultats.length;
-        const quoi = "erreur" in r ? `échec (${r.erreur})` : r.skipped ? `pas cherchée : ${r.skipped}` : `${r.resultat} — ${usd(r.coutUsd)}`;
+        const quoi = "erreur" in r ? `échec (${r.erreur}) — ${usd(r.coutUsd)}` : r.skipped ? `pas cherchée : ${r.skipped}` : `${r.resultat} — ${usd(r.coutUsd)}`;
         console.log(`  ${n}. ${quoi}`);
       },
     },
   );
+  // Le registre de cet essai (échecs compris) : jetons, coûts, modèle servi.
+  const { data: lignes } = await admin
+    .from("architectes_recherches")
+    .select("jetons_entree, cout_usd, modele, etat")
+    .eq("declenchee_par", "essai")
+    .gte("cherche_le", debutEssai);
+  const registre = lignes ?? [];
+  const jetons = registre.map((l) => Number(l.jetons_entree));
 
   const abouties = resultats.filter((r): r is ResultatRecherche => !("erreur" in r) && !r.skipped);
   const compte = (pred: (r: ResultatRecherche) => boolean) => abouties.filter(pred).length;
@@ -114,6 +131,12 @@ async function main() {
     "part avec au moins une coordonnée": pct(compte((r) => r.found || r.foundPhone), bilan.searched),
     "part avec l'e-mail": pct(bilan.found, bilan.searched),
     "part avec le téléphone": pct(bilan.foundPhone, bilan.searched),
+    "jetons d'entrée par recherche (maximum)": Math.max(0, ...jetons),
+    "jetons d'entrée par recherche (médiane)": mediane(jetons),
+    "coût maximal d'une recherche": usd(Math.max(0, ...registre.map((l) => Number(l.cout_usd)))),
+    "coût au pire réservé par recherche": usd(pire),
+    "recherches servies par un autre modèle (repli)": registre.filter((l) => l.modele && l.modele !== MODELE).length,
+    "réservations restées en cours": registre.filter((l) => l.etat === "en_cours").length,
     "reste du plafond local": apres ? usd(apres.reste_usd) : "—",
   });
   console.log("Coordonnées gardées par niveau de confiance :");

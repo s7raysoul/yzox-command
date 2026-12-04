@@ -3,19 +3,20 @@ import { sleep } from "@/collectors/http";
 import type { Database } from "@/lib/database.types";
 import { IA_PAS_BRANCHEE } from "@/lib/ia";
 import {
+  DUREE_MAX_RECHERCHE_MS,
+  EchecPaye,
   RECHECK_DAYS,
   RETRY_FAILED_DAYS,
-  RegistreError,
   SearchUnavailableError,
+  SoldeError,
   chercherCoordonnees,
-  coutAuPire,
   nomDeCollectivite,
   type Declencheur,
   type Dependances,
   type ResultatRecherche,
 } from "./coordonnees";
 import { linkProjectArchitects } from "./link";
-import { Plafond, lireBudget, type Budget } from "./plafond";
+import { PLAFOND_ATTEINT, PLAFOND_A_ZERO, lireBudget, type Budget } from "./plafond";
 import { fillDraftRecipients } from "./recipients";
 
 type Admin = SupabaseClient<Database>;
@@ -26,8 +27,15 @@ const CONCURRENCY = 3;
 const CHUNK = 200;
 /** Fiches demandées à la file : de quoi en garder MAX_PER_RUN après avoir écarté les collectivités. */
 const FILE_DEMANDEE = 200;
-/** Temps de recherche que s'autorise un passage (la tâche de fond est coupée à 15 minutes : src/jobs/run.ts). */
-const TEMPS_DE_RECHERCHE_MS = 11 * 60_000;
+/**
+ * Le temps d'un passage. L'hébergeur coupe une tâche de fond à 15 minutes (src/jobs/run.ts, ARCHITECTES_EN_COURS_MS) ; une
+ * minute est gardée pour ce qui précède et suit ce passage (la prise de la tâche, l'écriture de son résultat). Une recherche
+ * dure au plus DUREE_MAX_RECHERCHE_MS (6 minutes, de la réservation au solde, src/architects/coordonnees.ts) : la dernière
+ * recherche part au plus tard 15 − 1 − 6 = 8 minutes après le début du passage, pour être soldée avant la coupure.
+ */
+export const COUPURE_MS = 15 * 60_000;
+export const MARGE_MS = 60_000;
+export const DERNIER_DEPART_MS = COUPURE_MS - MARGE_MS - DUREE_MAX_RECHERCHE_MS;
 
 export type FicheEnFile = {
   id: string;
@@ -98,7 +106,7 @@ const MAX_REPORTS_PAR_MATIN = 200;
 export const MAX_LETTRES_PAR_MATIN = 300;
 
 export type BilanRecherches = {
-  /** Fiches dont la recherche est partie (payée). */
+  /** Fiches dont la recherche est partie (réservée et payée), échecs compris. */
   searched: number;
   /** E-mails trouvés et enregistrés. */
   found: number;
@@ -112,7 +120,7 @@ export type BilanRecherches = {
   filled: number;
   /** Recherches web faites. */
   searches: number;
-  /** Dépensé par ce passage, en dollars (estimé). */
+  /** Dépensé par ce passage, en dollars (estimé), échecs compris. */
   spentUsd: number;
   /** Le plafond du mois et ce qui reste après ce passage (null : pas lu). */
   budgetUsd: number | null;
@@ -121,32 +129,35 @@ export type BilanRecherches = {
   remaining: number;
   /** Collectivités écartées de la recherche dans la file lue. */
   ecartees: number;
-  /** Pourquoi le passage s'est arrêté avant la fin (plafond, temps, registre, recherche web), en mots simples. */
+  /** Pourquoi le passage s'est arrêté avant la fin (plafond, temps, solde, recherche web), en mots simples. */
   arret?: string;
   errors: string[];
 };
 
+/** Le refus de la base qui arrête tout le passage (le plafond) ; « déjà en cours » et « ne plus contacter » ne valent que pour la fiche. */
+const refusDuPlafond = (r: ResultatRecherche) => r.refus === "plafond_a_zero" || r.refus === "plafond_atteint";
+
 /**
- * Les recherches d'une liste de fiches, trois à la fois, chacune réservée sur le plafond avant de partir. S'arrête au plafond
- * (sans le dépasser), au temps donné, ou si le registre ne peut pas être écrit.
+ * Les recherches d'une liste de fiches, trois à la fois ; chacune est réservée par la base avant de partir et soldée après.
+ * S'arrête au plafond (la base refuse : jamais de dépassement), quand il ne reste plus le temps d'en solder une avant la
+ * coupure (dernierDepart), ou si un solde échoue.
  */
 export async function chercherLaFile(
   admin: Admin,
   ids: string[],
   {
     declencheePar,
-    plafond,
-    finA,
+    dernierDepart,
     deps,
     pause = 500,
     surResultat,
   }: {
     declencheePar: Declencheur;
-    plafond: Plafond;
-    finA: number;
+    /** Heure (ms) après laquelle plus aucune recherche ne part. */
+    dernierDepart: number;
     deps?: Dependances;
     pause?: number;
-    surResultat?: (id: string, r: ResultatRecherche | { erreur: string }) => void;
+    surResultat?: (id: string, r: ResultatRecherche | { erreur: string; coutUsd: number }) => void;
   },
 ): Promise<Omit<BilanRecherches, "budgetUsd" | "resteUsd" | "remaining" | "ecartees"> & { tentees: number }> {
   const file = [...ids];
@@ -155,43 +166,65 @@ export async function chercherLaFile(
     bilan.arret ??= raison;
     file.length = 0;
   };
+  // Les recherches de ce passage en cours : quand la base refuse faute de reste, on attend qu'elles soient soldées (leur coût
+  // réel rend le reste de leur coût au pire), puis on réessaie une fois.
+  let enCours = 0;
+  let attentes: (() => void)[] = [];
+  const quandLibre = () => (enCours === 0 ? Promise.resolve() : new Promise<void>((r) => attentes.push(r)));
+  const chercher = async (id: string) => {
+    enCours++;
+    try {
+      return await chercherCoordonnees(admin, id, { declencheePar, deps });
+    } finally {
+      enCours--;
+      if (enCours === 0) {
+        const a = attentes;
+        attentes = [];
+        for (const r of a) r();
+      }
+    }
+  };
   await Promise.all(
-    Array.from({ length: CONCURRENCY }, async () => {
+    Array.from({ length: Math.max(1, CONCURRENCY) }, async () => {
       while (file.length > 0) {
-        if (Date.now() >= finA) {
+        if (Date.now() >= dernierDepart) {
           arreter("Le temps du passage est écoulé : la suite au prochain passage.");
           break;
         }
         const id = file.shift()!;
         let r: ResultatRecherche;
         try {
-          r = await chercherCoordonnees(admin, id, { declencheePar, reserver: plafond.reserver, deps });
-          // Plafond trop court pour une recherche de plus pendant que d'autres tournent : on attend qu'elles finissent (leur
-          // coût réel est souvent bien plus bas que le coût au pire réservé), puis on réessaie une fois, seule.
-          if (r.plafond && plafond.occupees > 0) {
-            await plafond.quandLibre();
-            r = await chercherCoordonnees(admin, id, { declencheePar, reserver: plafond.reserver, deps });
+          r = await chercher(id);
+          if (r.refus === "plafond_atteint" && enCours > 0) {
+            await quandLibre();
+            if (Date.now() >= dernierDepart) {
+              arreter("Le temps du passage est écoulé : la suite au prochain passage.");
+              break;
+            }
+            r = await chercher(id);
           }
         } catch (e) {
           const message = (e as Error).message;
-          bilan.tentees++;
-          bilan.searched++;
-          bilan.failed++;
           bilan.errors.push(message);
-          surResultat?.(id, { erreur: message });
-          // Recherche web non activée : les fiches suivantes échoueraient de la même façon.
-          if (e instanceof SearchUnavailableError) arreter(message);
-          if (e instanceof RegistreError) {
-            bilan.searched--;
-            plafond.bloquer(message);
-            arreter(message);
+          if (e instanceof EchecPaye) {
+            // Partie, payée, puis en échec : comptée, avec son coût.
+            bilan.tentees++;
+            bilan.searched++;
+            bilan.failed++;
+            bilan.spentUsd += e.coutUsd;
+            surResultat?.(id, { erreur: message, coutUsd: e.coutUsd });
+          } else {
+            surResultat?.(id, { erreur: message, coutUsd: 0 });
           }
+          // Recherche web non activée : les fiches suivantes échoueraient de la même façon. Solde impossible : on s'arrête
+          // (la réservation reste comptée au pire, c'est sûr).
+          if (e instanceof SearchUnavailableError || e instanceof SoldeError) arreter(message);
           continue;
         }
         surResultat?.(id, r);
-        if (r.plafond) {
+        if (refusDuPlafond(r)) {
           // Le plafond refuse : la fiche n'a pas été cherchée, elle reste en tête de file pour le prochain passage.
-          arreter(r.skipped ?? "Plafond atteint.");
+          arreter(r.refus === "plafond_a_zero" ? PLAFOND_A_ZERO : PLAFOND_ATTEINT);
           break;
         }
         bilan.tentees++;
@@ -213,31 +246,36 @@ export async function chercherLaFile(
 
 /**
  * Tâche « architects ».
- * - Avec `architectId` (bouton de la fiche) : une recherche des coordonnées pour cette fiche seulement, réservée sur le
- *   plafond comme les autres.
- * - Sinon (chaque matin, ou « Chercher les coordonnées maintenant ») : relie les projets à leurs architectes, reporte les e-mails
- *   connus dans les lettres en attente, puis cherche l'e-mail et le téléphone des fiches à qui il en manque
- *   (coordonnees_a_chercher : 30 fiches par passage, trois à la fois, 11 minutes au plus), sans dépasser le plafond du mois.
+ * - Avec `architectId` (bouton de la fiche) : une recherche des coordonnées pour cette fiche seulement, réservée par la base
+ *   comme les autres (un double appui est refusé : « déjà en cours »).
+ * - Sinon (chaque matin, ou « Chercher les coordonnées maintenant ») : relie les projets à leurs architectes, reporte les
+ *   e-mails connus dans les lettres en attente, puis cherche l'e-mail et le téléphone des fiches à qui il en manque
+ *   (coordonnees_a_chercher : 30 fiches par passage, trois à la fois, dernier départ à 8 minutes), sans dépasser le plafond.
  */
 export async function runArchitectsJob(
   admin: Admin,
   { architectId }: { architectId?: string },
-  options: { deps?: Dependances; lireLeBudget?: () => Promise<Budget | null>; pause?: number } = {},
+  options: { deps?: Dependances; pause?: number; maintenant?: () => number } = {},
 ) {
-  const lire = options.lireLeBudget ?? (() => lireBudget(admin));
   if (architectId) {
-    const plafond = new Plafond(coutAuPire(), lire);
-    return chercherCoordonnees(admin, architectId, { force: true, declencheePar: "bouton", reserver: plafond.reserver, deps: options.deps });
+    try {
+      return await chercherCoordonnees(admin, architectId, { force: true, declencheePar: "bouton", deps: options.deps });
+    } catch (e) {
+      // Partie puis en échec : le bouton le dit simplement (le coût est au registre).
+      if (e instanceof EchecPaye) return { found: false, foundPhone: false, searches: 0, filled: 0, coutUsd: e.coutUsd, skipped: `La recherche a échoué : ${e.message}` };
+      throw e;
+    }
   }
 
-  const finA = Date.now() + TEMPS_DE_RECHERCHE_MS;
+  const debut = (options.maintenant ?? Date.now)();
+  const dernierDepart = debut + DERNIER_DEPART_MS;
   const { linked, created } = await linkProjectArchitects(admin);
   // D'abord, sans l'IA : l'e-mail déjà connu, reporté dans les lettres encore sans destinataire ; jamais dans une lettre dont
   // le patron a corrigé le destinataire à la main, jamais pour une fiche marquée « ne plus contacter ».
   let reportes = 0;
   const reportsRates: string[] = [];
   for (const id of (await architectesAvecEmailEnAttente(admin)).slice(0, MAX_REPORTS_PAR_MATIN)) {
-    if (Date.now() >= finA || reportes >= MAX_LETTRES_PAR_MATIN) break;
+    if (Date.now() >= dernierDepart || reportes >= MAX_LETTRES_PAR_MATIN) break;
     try {
       reportes += await fillDraftRecipients(admin, id, { max: MAX_LETTRES_PAR_MATIN - reportes });
     } catch (e) {
@@ -248,13 +286,12 @@ export async function runArchitectsJob(
 
   const { total, fiches } = await fileDesCoordonnees(admin);
   const { gardees, ecartees } = sansCollectivites(fiches);
-  const plafond = new Plafond(coutAuPire(), lire);
   const r = await chercherLaFile(
     admin,
     gardees.slice(0, MAX_PER_RUN).map((f) => f.id),
-    { declencheePar: "matin", plafond, finA, deps: options.deps, pause: options.pause },
+    { declencheePar: "matin", dernierDepart, deps: options.deps, pause: options.pause },
   );
-  const apres = await lire();
+  const apres: Budget | null = await lireBudget(admin);
   const bilan: BilanRecherches = {
     searched: r.searched,
     found: r.found,
@@ -264,8 +301,8 @@ export async function runArchitectsJob(
     filled: r.filled,
     searches: r.searches,
     spentUsd: r.spentUsd,
-    budgetUsd: (apres ?? plafond.dernier)?.budget_usd ?? null,
-    resteUsd: (apres ?? plafond.dernier)?.reste_usd ?? null,
+    budgetUsd: apres?.budget_usd ?? null,
+    resteUsd: apres?.reste_usd ?? null,
     // Les collectivités restent dans la file de la base : elles ne comptent pas comme « en attente ».
     remaining: Math.max(0, total - ecartees - r.tentees),
     ecartees,
