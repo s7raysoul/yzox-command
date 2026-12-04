@@ -12,7 +12,7 @@ import { MAX_PLAN_BYTES, MAX_PLANS } from "@/quotes/limits";
 import { BOUTON_BLOQUE, CREATION_INCERTAINE, messageApresCreation, DEVIS_TROUVES, estDepotDejaServi, phraseDeReverification, issueDeLaCreation, RIEN_N_A_ETE_CREE, VERIFICATION_EN_COURS, VERIFICATION_IMPOSSIBLE, verifierLaCreation, ajouterDesPlans, cheminDuPlan, dossierDuDepot, refusDuDepot, typeDuPlan, UnSeulDepart, estRefusDesTravaux } from "./plans";
 import { AnnonceDuDepot, DepotDesPlans, DevisDuDepotListe, SansPrix, type PlanDuDossier } from "./plans-vue";
 import type { DevisDuDepot } from "@/quotes/depot-plans";
-import { oublierLesPlans, voirLesPlans } from "@/quotes/plans-en-attente";
+import { oublierLesPlans, plansRepris } from "@/quotes/plans-en-attente";
 import type { ArchitecteConnu, FicheDuCarnet } from "@/quotes/carnet";
 import { Bouton } from "@/kit/bouton";
 import { Champ } from "@/kit/champ";
@@ -39,6 +39,7 @@ export function FormulaireNouveauDevis({
   architecte,
   fiche,
   plans,
+  membre = null,
 }: {
   entreprises: Entreprise[];
   cochee: string | null;
@@ -52,6 +53,8 @@ export function FormulaireNouveauDevis({
   fiche: FicheChoisie | null;
   /** « Partir des plans » : ouvert d'office (?plans=1), le plan publié du chantier, les plans de son dossier, les travaux. */
   plans?: { ouvert: boolean; publie: boolean; dossier: PlanDuDossier[]; description: string; sansPrix?: string[] };
+  /** Le membre connecté : les plans lâchés sur la page du chantier ne sont repris que par lui (plans-en-attente). */
+  membre?: string | null;
 }) {
   const router = useRouter();
   const montrer = useMessage();
@@ -74,9 +77,7 @@ export function FormulaireNouveauDevis({
   const [avecPlans, setAvecPlans] = useState(Boolean(plans?.ouvert));
   // Les plans lâchés sur la page du chantier (ordinateur, plans-en-attente) : ajoutés par le même chemin qu'un choix de fichiers.
   const [lachesSurLeChantier] = useState(() =>
-    plans?.ouvert
-      ? ajouterDesPlans([], voirLesPlans(projet?.id), MAX_PLANS - (plans.publie ? 1 : 0) - plans.dossier.filter((p) => p.coche).length)
-      : { fichiers: [] as File[], refus: null },
+    plansRepris(Boolean(plans?.ouvert), projet?.id, membre, MAX_PLANS - (plans?.publie ? 1 : 0) - (plans?.dossier ?? []).filter((p) => p.coche).length),
   );
   const [fichiers, setFichiers] = useState<File[]>(lachesSurLeChantier.fichiers);
   const [description, setDescription] = useState(plans?.description ?? "");

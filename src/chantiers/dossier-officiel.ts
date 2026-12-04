@@ -24,6 +24,10 @@ export type DossierOfficiel = {
   libelle: string;
   /** Ce que la personne trouvera, en une phrase honnête. */
   aide: string;
+  /** Une mise en garde sur l'usage des plans (cartouche qui interdit l'IA, reproduction soumise à autorisation). */
+  prudence?: string;
+  /** Le bouton mène à des plans que la personne peut télécharger elle-même (le cadre de dépôt le dit). */
+  plansEnLigne: boolean;
   /** Un numéro à copier quand la page ne se remplit pas d'elle-même. */
   numeroACopier?: string;
 };
@@ -34,6 +38,8 @@ export type ProjetPourDossier = {
   commune: string | null;
   inquiry_end: string | null;
   raw: unknown;
+  /** Le lien « Avis officiel » déjà montré par la page : pas de second bouton vers la même fiche (Genève). */
+  official_url?: string | null;
 };
 
 const LIBELLE = "Ouvrir le dossier officiel";
@@ -104,6 +110,18 @@ function deCommune(commune: string | null) {
   return /^[aeiouyàâéèêîôûAEIOUYÀÂÉÈÊÎÔÛ]/.test(commune) ? `d'${commune}` : `de ${commune}`;
 }
 
+/** Deux adresses qui mènent à la même page (même hôte, même chemin, sans tenir compte d'une barre finale ni de la casse de l'hôte). */
+function memeAdresse(a: string | null | undefined, b: string) {
+  if (!a) return false;
+  try {
+    const x = new URL(a);
+    const y = new URL(b);
+    return x.protocol === y.protocol && x.host === y.host && decodeURI(x.pathname).replace(/\/+$/, "") === decodeURI(y.pathname).replace(/\/+$/, "");
+  } catch {
+    return false;
+  }
+}
+
 function communeLisible(commune: string | null) {
   const c = commune?.replace(/\s+/g, " ").trim();
   return c && c.length <= 60 ? c : null;
@@ -115,17 +133,24 @@ function fribourg(projet: ProjetPourDossier, jour: string): DossierOfficiel | nu
       adresse: null,
       libelle: LIBELLE,
       aide: `L'enquête est finie depuis le ${jourMois(projet.inquiry_end)} : Fribourg ne montre plus le dossier en ligne. Il se demande à la commune.`,
+      plansEnLigne: false,
     };
   }
   const aide = "Le dossier complet, plans compris, pendant la durée de l'enquête. Fribourg demande une vérification avant d'ouvrir la fiche.";
+  // Mentions légales de fr.ch : « Toute reproduction est subordonnée à l'autorisation écrite préalable du détenteur des droits. »
+  const prudence = "Les plans téléchargés servent à préparer votre propre devis : ne les transmettez pas à d'autres (fr.ch soumet toute reproduction à une autorisation).";
   const friac = projet.source_ref.trim().match(FRIAC_RE) ? projet.source_ref.trim() : (champ(projet.raw, "friac")?.trim().match(FRIAC_RE)?.[0] ?? null);
-  if (friac) return { adresse: `${FR_ENQUETES}?${new URLSearchParams({ dossier_number: friac })}`, libelle: LIBELLE, aide };
+  if (friac) return { adresse: `${FR_ENQUETES}?${new URLSearchParams({ dossier_number: friac })}`, libelle: LIBELLE, aide, prudence, plansEnLigne: true };
   // Un avis sans n° FRIAC (référence de secours « FO-… ») : la liste de la commune, où le dossier se reconnaît à son objet.
+  // ?commune=<nom> vérifié sur la page publique le 4.12.2026 : un nom de la liste se remplit et la recherche part ; un nom
+  // inconnu est ignoré (champ vide, rien cherché) : la phrase nomme donc toujours la commune à chercher.
   const commune = communeLisible(projet.commune);
   return {
     adresse: commune ? `${FR_ENQUETES}?${new URLSearchParams({ commune })}` : FR_ENQUETES,
     libelle: LIBELLE,
-    aide: `${commune ? `La liste des enquêtes de ${commune}` : "La liste des enquêtes du canton"} : l'avis n'a pas de n° FRIAC, le dossier se reconnaît à son objet. ${aide}`,
+    aide: `${commune ? `Cherchez la commune « ${commune} »` : "Cherchez la commune du chantier"} : l'avis n'a pas de n° FRIAC, le dossier se reconnaît à son objet. ${aide}`,
+    prudence,
+    plansEnLigne: true,
   };
 }
 
@@ -137,6 +162,7 @@ function neuchatel(projet: ProjetPourDossier, jour: string): DossierOfficiel | n
       adresse: null,
       libelle: LIBELLE,
       aide: `L'enquête est finie depuis le ${jourMois(projet.inquiry_end)} : le dossier n'est plus en ligne. Les plans se consultent à la commune.`,
+      plansEnLigne: false,
     };
   }
   const adresse = `${SITN_GEOPORTAIL}?${new URLSearchParams({
@@ -151,35 +177,41 @@ function neuchatel(projet: ProjetPourDossier, jour: string): DossierOfficiel | n
     : planSituation
       ? "Le plan de situation et l'avis, dans la fiche qui s'ouvre. Les plans de l'architecte se consultent à la commune."
       : "L'avis, dans la fiche qui s'ouvre, sans les plans : ils se consultent à la commune.";
-  return { adresse, libelle: LIBELLE, aide };
+  return { adresse, libelle: LIBELLE, aide, plansEnLigne: dossierVille };
 }
 
 function geneve(projet: ProjetPourDossier): DossierOfficiel | null {
   const m = projet.source_ref.replace(/\s+/g, " ").trim().match(DOSSIER_GE_RE);
   if (!m) return null;
-  return {
-    adresse: `${SAD_CONSULT}/${m[1]}/${m[2]}/${m[3]}`,
-    libelle: LIBELLE,
-    aide: "La fiche du dossier, sans les plans. À Genève, les plans se consultent à l'Office des autorisations de construire.",
-  };
+  const adresse = `${SAD_CONSULT}/${m[1]}/${m[2]}/${m[3]}`;
+  const surLOAC = "À Genève, les plans se consultent à l'Office des autorisations de construire.";
+  // Le lien « Avis officiel » de la page (en-tête et « Détails de l'avis ») mène déjà à cette fiche : pas de second bouton.
+  if (memeAdresse(projet.official_url, adresse)) {
+    return { adresse: null, libelle: LIBELLE, aide: `La fiche du dossier, sans les plans, s'ouvre par « Avis officiel » (en haut à droite). ${surLOAC}`, plansEnLigne: false };
+  }
+  return { adresse, libelle: LIBELLE, aide: `La fiche du dossier, sans les plans. ${surLOAC}`, plansEnLigne: false };
 }
 
 function vaud(projet: ProjetPourDossier, jour: string): DossierOfficiel | null {
   const commune = communeLisible(projet.commune);
-  const auGreffe = `À Vaud, le dossier se consulte au greffe ${deCommune(commune)} pendant l'enquête.`;
   const camac = projet.source_ref.trim();
-  if (!communeCartobroye(projet.commune) || !CHIFFRES_RE.test(camac)) return { adresse: null, libelle: LIBELLE, aide: auGreffe };
+  const broye = communeCartobroye(projet.commune) && CHIFFRES_RE.test(camac);
   if (finie(projet, jour)) {
     return {
       adresse: null,
       libelle: LIBELLE,
-      aide: `L'enquête est finie depuis le ${jourMois(projet.inquiry_end)} : les plans ne sont plus en ligne. Le dossier se demande au greffe ${deCommune(commune)}.`,
+      aide: `L'enquête est finie depuis le ${jourMois(projet.inquiry_end)}${broye ? " : les plans ne sont plus en ligne" : ""}. Le dossier se demande au greffe ${deCommune(commune)}.`,
+      plansEnLigne: false,
     };
   }
+  if (!broye) return { adresse: null, libelle: LIBELLE, aide: `À Vaud, le dossier se consulte au greffe ${deCommune(commune)} pendant l'enquête.`, plansEnLigne: false };
   return {
     adresse: `${CARTOBROYE_PDC}/${camac}_arch.pdf`,
     libelle: "Ouvrir les plans de l'enquête",
     aide: "Les plans de l'architecte, publiés par le guichet de la Broye (Cartobroye) pendant la durée de l'enquête.",
+    // Un plan de l'essai du 4.12.2026 portait « L'utilisation d'application avec IA sur ce document est interdite ».
+    prudence: "Regardez le cartouche du plan : s'il interdit l'usage de l'intelligence artificielle, ne le déposez pas ici ; saisissez les postes vous-même.",
+    plansEnLigne: true,
   };
 }
 

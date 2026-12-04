@@ -1,6 +1,6 @@
 import { lienDuDevis } from "@/quotes/lien-du-devis";
 import { adresseNouveauDevis, motDuDevisDeChantier } from "@/quotes/etat-devis";
-import { Building2, CalendarClock, CalendarDays, ExternalLink, FilePlus2, FileText, FileUp, Hammer, Mail, MapPin, Phone, Send, UserRound, Users } from "lucide-react";
+import { Building2, CalendarClock, CalendarDays, ExternalLink, FilePlus2, FileText, Hammer, Mail, MapPin, Phone, Send, UserRound, Users } from "lucide-react";
 import { dossierOfficiel } from "@/chantiers/dossier-officiel";
 import { deNom, phraseEnRedaction } from "@/lettres/mots";
 import { phraseHorsListe } from "@/chantiers/hors-liste";
@@ -61,7 +61,7 @@ import { BarreChantier, PreparerPour, RemettreATrier } from "./barre";
 import { LaLettre } from "./la-lettre";
 import { montantDeLaLigne, sansDevisPerduEnSigne } from "@/chantiers/montant-ligne";
 import { DossierAppelOffres } from "./dossier-ao";
-import { DepotVersDevis } from "./depot-vers-devis";
+import { DepotVersDevis, LienDepotVersDevis, SansOuvrirLesFichiers } from "./depot-vers-devis";
 import { entreprisesPourLeChiffrage } from "./chiffrage-pour";
 import { phraseResultat } from "@/app/(app)/_offre/resultat";
 import { phraseSigne } from "@/offers/signe";
@@ -1053,28 +1053,29 @@ function LeDossierOfficiel({ fiche, jour, projectId, entreprise }: { fiche: Fich
   const avecPlans = fiche.devis.some((q) => q.plans_folder);
   const deposer = adresseNouveauDevis({ projet: projectId, entreprise, plans: true });
   return (
-    <Carte titre="Le dossier officiel" id="dossier-officiel" className="scroll-mt-20">
-      <div className="flex flex-col gap-3 px-[18px] pb-2">
-        {dossier.adresse && (
-          <a href={dossier.adresse} target="_blank" rel="noopener noreferrer" className={boutonClass({ variante: "secondaire", large: true })}>
-            <ExternalLink aria-hidden />
-            {dossier.libelle}
-            <span className="sr-only"> (nouvel onglet)</span>
-          </a>
-        )}
-        <p className="text-second text-encre-2 text-pretty">{dossier.aide}</p>
-        {avecPlans ? (
-          <Link href={deposer} className="inline-flex min-h-12 items-center gap-2 text-courant font-bold text-action-texte hover:underline">
-            <FileUp aria-hidden className="size-5 stroke-2" />
-            Déposer d&apos;autres plans pour un nouveau devis
-          </Link>
-        ) : (
-          // Le même cadre pointillé que le dépôt de la feuille du devis : un appui l'ouvre, prêt à recevoir les plans ; sur
-          // ordinateur, les plans lâchés ici y sont repris.
-          <DepotVersDevis href={deposer} projet={projectId} />
-        )}
-      </div>
-    </Carte>
+    // Un fichier lâché à côté du cadre n'est jamais ouvert par le navigateur à la place de l'application.
+    <SansOuvrirLesFichiers>
+      <Carte titre="Le dossier officiel" id="dossier-officiel" className="scroll-mt-20">
+        <div className="flex flex-col gap-3 px-[18px] pb-2">
+          {dossier.adresse && (
+            <a href={dossier.adresse} target="_blank" rel="noopener noreferrer" className={boutonClass({ variante: "secondaire", large: true })}>
+              <ExternalLink aria-hidden />
+              {dossier.libelle}
+              <span className="sr-only"> (nouvel onglet)</span>
+            </a>
+          )}
+          <p className="text-second text-encre-2 text-pretty">{dossier.aide}</p>
+          {dossier.prudence && <p className="text-second font-semibold text-encre text-pretty">{dossier.prudence}</p>}
+          {avecPlans ? (
+            <LienDepotVersDevis href={deposer} projet={projectId} membre={fiche.userId} />
+          ) : (
+            // Le même cadre pointillé que le dépôt de la feuille du devis : un appui l'ouvre, prêt à recevoir les plans ; sur
+            // ordinateur, les plans lâchés ici y sont repris.
+            <DepotVersDevis href={deposer} projet={projectId} membre={fiche.userId} plansEnLigne={dossier.plansEnLigne} />
+          )}
+        </div>
+      </Carte>
+    </SansOuvrirLesFichiers>
   );
 }
 
