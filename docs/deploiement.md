@@ -207,6 +207,12 @@ Branche `coordonnees-session` (partie de `recherche-par-nom`, à mettre en ligne
 
 **Ce qui change pour le patron.** Rien à faire de son côté. Les fiches reçoivent l'e-mail, le téléphone et le site qui passent la vérification (page relue, nom à côté, site du bureau, sites interdits, vie privée pour ce qui n'est pas un bureau), avec leur page source. Réglages, bloc « Coordonnées des architectes » : « Ce mois, N recherches faites depuis la session de travail… sans coût et hors plafond », et « Session (sans coût) » à côté de chacune dans « Dernières recherches ». Sur une fiche : « Dernière recherche il y a …, depuis la session de travail (sans coût) ». Le coût moyen constaté ne compte que les recherches payantes.
 
+**Trois corrections des règles de vérification** (elles valent pour la recherche payante aussi) :
+- **Sites interdits** : un site interdit est désormais `local.ch`, `search.ch` ou `architectes.ch` lui-même ou un de ses sous-domaines, un relais qui y mène (traducteur `local-ch.translate.goog`, cache, adresse interdite dans le chemin ou les paramètres) ou une adresse illisible. **Défaut présent depuis la v4.9** : tout caractère autre qu'une lettre ou un chiffre devant le nom interdit suffisait, tiret compris ; le propre site d'un bureau en `xxx-architectes.ch` était refusé comme source, comme page à lire et comme site, par la recherche payante comme par la session.
+- **Nom écrit d'un seul tenant** : pour un bureau seulement, le nom compte aussi collé (« atelier78 » pour « Atelier 78 »), si la forme compacte fait six caractères au moins et a un mot qui n'est pas un mot commun du métier ; un mot entier, jamais au milieu d'un autre mot, d'une adresse e-mail ou d'un nom de domaine. Un domaine coupé d'un tiret se recolle (« oc-sa.ch » pour « OCSA ») : égal à un mot distinctif du nom, ou au nom compact entier.
+- **Bureau à succursales**, sur son propre site : le bloc de la coordonnée qui porte la localité de la fiche et un seul lieu suffit ; pour un téléphone, le premier numéro du bloc ; jamais un mobile.
+- Rien d'autre ne change (mobiles, coupure, personnes, confiance faible, fax).
+
 **La migration** : `20261212100000_recherches_par_session` (une seule) :
 - `architectes_recherches.declenchee_par` accepte « session » ; un contrôle de la table interdit à une ligne « session » tout coût et tout jeton ;
 - `coordonnees_reserver_session(p_fiche, p_demande)` : la réservation « session », à 0 $, hors plafond, mais « ne plus contacter », « déjà en cours » et « réservé au serveur » gardés (clé de service seulement). `coordonnees_reserver` ne change pas : elle refuse toujours « session » et un coût de 0 ;
@@ -228,7 +234,17 @@ Branche `coordonnees-session` (partie de `recherche-par-nom`, à mettre en ligne
 
 **Pour défaire** : remettre d'abord le code d'avant (`git revert` de la fusion, `git push`), puis `docs/defaire/20261212100000_recherches_par_session.sql` (SQL Editor, en une fois). Il efface les lignes « session » du registre (PERDU : leur trace, qui valait 0 $) ; les coordonnées écrites sur les fiches restent, avec leur page source. Pour retirer aussi ces coordonnées, il faudrait les repérer par le registre AVANT de défaire (`architect_id` des lignes « session » avec `email_trouve` / `telephone_trouve` / `site_trouve`) : à décider avec le patron.
 
-**Pas encore prouvé** : une écriture réelle en production ; les écrans en ligne. La mesure à blanc sur la base locale (251 fiches des lots, rapprochées par le nom) : 157 e-mails proposés, 87 gardés ; 168 téléphones proposés, 80 gardés ; 173 sites proposés, 78 vérifiés.
+**Mesure à blanc** (base locale, 4.12.2026, pages lues pour de vrai) sur `TOUT.jsonl` rapproché par le nom : 285 fiches (277 vérifiées, 8 qui avaient déjà tout), les mêmes rapports avec les règles d'avant puis d'après :
+
+| | proposés | gardés avant | gardés après |
+|---|---|---|---|
+| e-mails | 178 | 97 | 111 |
+| téléphones | 189 | 89 | 108 |
+| sites (fiche sans site) | 197 | 86 | 99 |
+
+46 coordonnées ou sites nouvellement gardés, aucun perdu. Refus restants, les plus nombreux : site non vérifié 98, nom absent 49 (surtout des fiches dont le nom colle une personne devant le bureau), confiance faible 25, trop loin 24, coupure 19. `AUTRES.jsonl` (fiches qui ne sont pas des bureaux, 131 rapprochées) : 5 e-mails et 8 téléphones proposés, 1 et 1 gardés (confiance « moyenne »), les règles de vie privée telles quelles.
+
+**Pas encore prouvé** : une écriture réelle en production ; les écrans en ligne.
 
 ### Mise à jour v4.10 « chercher un architecte par son nom, dans le registre du commerce » (en préparation, pas en ligne)
 
