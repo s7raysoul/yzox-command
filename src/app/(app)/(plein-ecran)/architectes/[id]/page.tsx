@@ -328,6 +328,7 @@ export default async function ArchitectPage({
             <Ligne
               pastille={<Mail />}
               titre="E-mail pas connu"
+              sousTitreEntier
               sousTitre={architect.email_checked_at ? phraseDerniereRecherche(relativeDateTime(architect.email_checked_at), parQui) : (essaiSansIA ?? "Jamais cherché")}
             />
           )}
