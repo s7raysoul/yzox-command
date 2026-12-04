@@ -111,7 +111,7 @@ async function main() {
     const auPire = choisies.length * pire;
     console.log(`Coût au pire de ces ${choisies.length} recherches : ${usd(auPire)}.`);
     if (budget.budget_usd <= 0) console.log("Plafond local à 0 $ : l'essai réel refuserait de partir. Réglez-le d'abord (3 $ au plus pour cet essai).");
-    else if (budget.budget_usd > PLAFOND_ACCORDE_USD) console.log(`Plafond local au-dessus des ${PLAFOND_ACCORDE_USD} $ accordés : l'essai réel refuserait de partir.`);
+    else if (budget.reste_usd > PLAFOND_ACCORDE_USD) console.log(`Reste du plafond local au-dessus des ${PLAFOND_ACCORDE_USD} $ accordés : l'essai réel refuserait de partir.`);
     else if (auPire > budget.reste_usd) {
       console.log(
         `Le reste du plafond (${usd(budget.reste_usd)}) ne couvre pas tout au pire : chaque recherche ne part que si le reste couvre encore ${usd(pire)} ; ` +
@@ -122,7 +122,8 @@ async function main() {
   }
 
   if (budget.budget_usd <= 0) throw new Error("Le plafond local est à 0 $ : l'essai ne part pas. Réglez-le d'abord (3 $ au plus pour cet essai).");
-  if (budget.budget_usd > PLAFOND_ACCORDE_USD) throw new Error(`Le plafond local (${usd(budget.budget_usd)}) dépasse les ${PLAFOND_ACCORDE_USD} $ accordés pour l'essai : l'essai ne part pas.`);
+  // Ce qui compte est ce qui peut encore être dépensé : le RESTE du plafond (la base locale peut déjà porter la dépense d'un essai du même mois).
+  if (budget.reste_usd > PLAFOND_ACCORDE_USD) throw new Error(`Le reste du plafond local (${usd(budget.reste_usd)}) dépasse les ${PLAFOND_ACCORDE_USD} $ accordés pour l'essai : l'essai ne part pas.`);
   if (!process.env.ANTHROPIC_API_KEY) throw new Error("ANTHROPIC_API_KEY manque dans .env.local.");
 
   const debutEssai = new Date().toISOString();
