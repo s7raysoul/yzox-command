@@ -248,6 +248,56 @@ begin
 end $$;
 
 -- =====================================================================================================================
+-- 4 ter. La recherche complète : « complete » réservée sur le plafond comme une recherche payante ; le dossier par fiche.
+reset role;
+update public.app_settings set coordonnees_budget_usd = 5 where id;
+insert into public.architects (name, name_key, address, nature) values ('[Essai] Complet', 'essai complet', '1700 Fribourg', 'bureau');
+set local role service_role;
+select pg_temp.serveur();
+create temp table t_c on commit drop as select public.coordonnees_reserver(pg_temp.id('essai complet'), 1.79, 'complete', '[Essai] modèle', array['email', 'telephone']) as r;
+do $$
+declare
+  v jsonb := (select r from t_c);
+  l public.architectes_recherches;
+begin
+  assert (v->>'accorde')::boolean, 'complete accordée : ' || v::text;
+  select * into l from public.architectes_recherches where id = (v->>'recherche_id')::uuid;
+  assert l.declenchee_par = 'complete' and l.cout_reserve_usd = 1.79;
+  assert pg_temp.erreur($q$select public.coordonnees_reserver(pg_temp.id('essai complet'), 1, 'inconnu', 'x', array['email'])$q$) like '22023%', 'un déclencheur inconnu refusé';
+  -- Le solde : coût réel, plus bas que la réserve ; la ligne compte comme une recherche payante dans le plafond.
+  perform public.coordonnees_solder(l.id, 'trouve', 0.42, 60000, 3000, 3, null, null, true, true, false, null);
+  assert (select cout_usd from public.architectes_recherches where id = l.id) = 0.42;
+  assert (public.coordonnees_budget()->>'recherches')::int >= 1;
+  insert into public.architectes_dossiers (architect_id, recherche_id, cout_usd, rapport, sources)
+    values (pg_temp.id('essai complet'), l.id, 0.42, '{"version": 1, "registre": {}, "bureau": {}}'::jsonb, array['https://www.exemple.example/']);
+  assert pg_temp.erreur($q$insert into public.architectes_dossiers (architect_id, rapport) values (pg_temp.id('essai complet'), '[1]'::jsonb)$q$) like '23514%', 'un rapport qui n''est pas un objet refusé';
+  assert pg_temp.erreur($q$insert into public.architectes_dossiers (architect_id, rapport, cout_usd) values (pg_temp.id('essai complet'), '{}'::jsonb, 101)$q$) like '23514%', 'un coût hors bornes refusé';
+end $$;
+reset role;
+do $$
+begin
+  assert (select relrowsecurity from pg_class where oid = 'public.architectes_dossiers'::regclass), 'RLS';
+  assert not has_table_privilege('anon', 'public.architectes_dossiers', 'select'), 'rien pour anon';
+  assert has_table_privilege('authenticated', 'public.architectes_dossiers', 'select');
+  assert not has_table_privilege('authenticated', 'public.architectes_dossiers', 'insert'), 'l''équipe n''écrit pas la table';
+end $$;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"role":"authenticated","sub":"00000000-0000-4000-8000-0000000000e1"}', true);
+do $$
+begin
+  assert (select count(*) from public.architectes_dossiers where architect_id = pg_temp.id('essai complet')) = 1, 'le membre lit';
+  assert pg_temp.erreur($q$insert into public.architectes_dossiers (architect_id, rapport) values (pg_temp.id('essai complet'), '{}'::jsonb)$q$) like '42501%';
+end $$;
+reset role;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"role":"authenticated","sub":"00000000-0000-4000-8000-0000000000e2"}', true);
+do $$
+begin
+  assert (select count(*) from public.architectes_dossiers) = 0, 'hors équipe : rien';
+end $$;
+reset role;
+
+-- =====================================================================================================================
 -- 5. Les vraies fiches.
 delete from public.architects where name_key like 'essai %';
 do $$

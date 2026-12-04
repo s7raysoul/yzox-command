@@ -7,6 +7,8 @@
 // Usage : pnpm essai:coordonnees                    → à blanc : les fiches qui seraient cherchées et le coût au pire, sans rien appeler
 //         pnpm essai:coordonnees --pour-de-vrai     → 30 fiches de la file, « essai » au registre (payant)
 //         pnpm essai:coordonnees --pour-de-vrai --nombre 10 → 10 fiches
+//         pnpm essai:coordonnees --complete [--pour-de-vrai] [--nombre 2] → la recherche complète (« Tout chercher sur ce bureau »)
+//                                                    sur 2 bureaux (3 au plus), une à la fois ; le vrai coût de chacune, lu au registre
 //
 // Le plafond est celui de la base locale (coordonnees_budget) : à 0, l'essai refuse de partir. Pour l'essai accordé, le régler
 // d'abord à 3 dollars au plus (v4.13) dans les Réglages locaux (administrateur), ou : select public.regler_budget_coordonnees(3, '<id admin>');
@@ -16,7 +18,9 @@
 // La fin imprime un tableau SANS NOM de bureau ni de personne : cherchées, e-mails, téléphones, rien, échecs, coût, part
 // trouvée, niveaux de confiance, types de page source.
 import { chercherLaFile, fileDesCoordonnees, sansCollectivites } from "@/architects/job";
-import { MODELE, coutAuPire, type ResultatRecherche } from "@/architects/coordonnees";
+import { EchecPaye, MODELE, coutAuPire, type ResultatRecherche } from "@/architects/coordonnees";
+import { chercherToutSurLeBureau, coutAuPireComplet } from "@/architects/dossier";
+import { phraseRechercheUneFiche } from "@/architects/phrases";
 import { lireBudget } from "@/architects/plafond";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { enTacheDeFond } from "@/lib/supabase/base-occupee-reprise";
@@ -25,7 +29,8 @@ const args = process.argv.slice(2);
 // À blanc sauf --pour-de-vrai (--a-blanc reste accepté).
 const aBlanc = !args.includes("--pour-de-vrai") || args.includes("--a-blanc");
 const iNombre = args.indexOf("--nombre");
-const nombre = iNombre >= 0 ? Number(args[iNombre + 1]) : 30;
+const complete = args.includes("--complete");
+const nombre = iNombre >= 0 ? Number(args[iNombre + 1]) : complete ? 2 : 30;
 
 const usd = (n: number) => `${n.toFixed(4)} $`;
 /** Le plafond dur de l'essai (v4.13, à faire accorder par le patron) : l'essai refuse un plafond local plus haut. */
@@ -71,6 +76,7 @@ function abouties0(resultats: (ResultatRecherche | { erreur: string; coutUsd: nu
 
 async function main() {
   if (!Number.isInteger(nombre) || nombre < 1 || nombre > 200) throw new Error("--nombre : de 1 à 200.");
+  if (complete && nombre > 3) throw new Error("--complete : 3 bureaux au plus.");
   // La base locale seulement : jamais la production (CLAUDE.md, règle 3).
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
   if (!/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/?$/.test(url)) throw new Error("Cet essai ne tourne que sur la base locale (NEXT_PUBLIC_SUPABASE_URL doit être 127.0.0.1 ou localhost).");
@@ -78,7 +84,7 @@ async function main() {
 
   const budget = await lireBudget(admin);
   if (!budget) throw new Error("Le plafond local n'a pas pu être lu (migration 20261208100000 appliquée ?).");
-  const pire = coutAuPire();
+  const pire = complete ? coutAuPireComplet() : coutAuPire();
   const { total, fiches } = await fileDesCoordonnees(admin, Math.min(500, nombre + 100));
   const { gardees, ecartees } = sansCollectivites(fiches);
   const choisies = gardees.slice(0, nombre);
@@ -117,6 +123,7 @@ async function main() {
   if (!process.env.ANTHROPIC_API_KEY) throw new Error("ANTHROPIC_API_KEY manque dans .env.local.");
 
   const debutEssai = new Date().toISOString();
+  if (complete) return essaiComplet(admin, choisies.filter((f) => f.nature === "bureau").map((f) => f.id), debutEssai, pire);
   // Ctrl-C, arrêt demandé (SIGTERM) ou terminal fermé (SIGHUP) : les réservations de l'essai restées en cours sont soldées
   // au coût réservé avant de quitter (une seule fois, même si plusieurs signaux arrivent).
   let interrompu = false;
@@ -229,3 +236,30 @@ enTacheDeFond(main).then(
     process.exit(1);
   },
 );
+
+/** L'essai de la recherche complète : une fiche à la fois, sous le plafond local ; le vrai coût de chacune, lu au registre. */
+async function essaiComplet(admin: Admin, ids: string[], debutEssai: string, pire: number) {
+  console.log(`Recherche complète sur ${ids.length} bureau(x), une à la fois ; coût au pire réservé : ${usd(pire)} chacune.`);
+  for (const [i, id] of ids.entries()) {
+    try {
+      const r = await chercherToutSurLeBureau(admin, id);
+      console.log(`  ${i + 1}. ${r.refus ? `pas partie (${r.refus})` : `${usd(r.coutUsd)}`} — ${phraseRechercheUneFiche(r).replace(/[^ ]+@[^ ]+|0\d{2} \d{3} \d{2} \d{2}/g, "…")}`);
+      if (r.refus === "plafond_atteint" || r.refus === "plafond_a_zero") break;
+    } catch (e) {
+      console.log(`  ${i + 1}. échec — ${(e as Error).message}${e instanceof EchecPaye ? ` (${usd(e.coutUsd)})` : ""}`);
+    }
+  }
+  const { data } = await admin.from("architectes_recherches").select("cout_usd, cout_reserve_usd, jetons_entree, recherches_web, etat").eq("declenchee_par", "complete").gte("cherche_le", debutEssai);
+  const lignes = data ?? [];
+  const couts = lignes.map((l) => Number(l.cout_usd));
+  console.table({
+    "recherches complètes": lignes.length,
+    "coût total": usd(couts.reduce((a, b) => a + b, 0)),
+    "coût moyen": lignes.length ? usd(couts.reduce((a, b) => a + b, 0) / lignes.length) : "—",
+    "coût maximal": usd(Math.max(0, ...couts)),
+    "réserve par recherche": usd(pire),
+    "écart au pire (maximal / réserve)": lignes.length ? pct(Math.max(0, ...couts), pire) : "—",
+    "jetons d'entrée (maximum)": Math.max(0, ...lignes.map((l) => Number(l.jetons_entree))),
+    "restées en cours": lignes.filter((l) => l.etat === "en_cours").length,
+  });
+}
