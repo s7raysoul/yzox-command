@@ -295,7 +295,7 @@ export async function runFollowUps(
   const [{ data: drafts, error }, { data: quotes, error: quotesError }] = await Promise.all([
     admin
       .from("offer_drafts")
-      .select("id, kind, content, sent_at, recipient_email, projects(*), companies(*)")
+      .select("id, kind, content, sent_at, recipient_email, recipient_kind, projects(*, architects(ne_plus_contacter)), companies(*)")
       .in("id", draftIds),
     admin
       .from("quotes")
@@ -306,6 +306,23 @@ export async function runFollowUps(
   if (quotesError) throw new Error(quotesError.message);
   const byId = new Map((drafts ?? []).map((d) => [d.id, d]));
   const quotesById = new Map((quotes ?? []).map((q) => [q.id, q]));
+  // « Ne plus contacter » (20261207100000) : les relances vers une fiche d'architecte marquée sont écartées AVANT la rédaction
+  // (sinon l'IA serait payée pour une relance que la base refusera de poser, YZ020). Les adresses marquées, lues une fois.
+  const adresses = [...new Set([...(drafts ?? []).map((d) => d.recipient_email), ...(quotes ?? []).map((q) => q.sent_to)].map((e) => e?.trim().toLowerCase()).filter(Boolean) as string[])];
+  // La même comparaison que la base (lower(btrim(…))) : les adresses des fiches marquées, peu nombreuses, lues une fois.
+  const marquees = new Set<string>();
+  if (adresses.length > 0) {
+    const { data, error: lecture } = await admin.from("architects").select("email").eq("ne_plus_contacter", true);
+    if (lecture) throw new Error(lecture.message);
+    for (const a of data ?? []) if (a.email) marquees.add(a.email.trim().toLowerCase());
+  }
+  const adresseMarquee = (e: string | null | undefined) => Boolean(e && marquees.has(e.trim().toLowerCase()));
+  const lettreMarquee = (d: NonNullable<ReturnType<typeof byId.get>>) => {
+    if (adresseMarquee(d.recipient_email)) return true;
+    const architecte = (d.projects as { architects?: { ne_plus_contacter?: boolean } | null } | null)?.architects;
+    return d.kind !== "offre" && architecte?.ne_plus_contacter === true && (d.recipient_kind === "architecte" || !d.recipient_kind);
+  };
+  let ecarteesNePlusContacter = 0;
 
   let created = 0;
   let createdGranted = 0;
@@ -323,6 +340,10 @@ export async function runFollowUps(
           if ("quoteId" in candidate) {
             const quote = quotesById.get(candidate.quoteId);
             if (!quote?.companies) continue;
+            if (adresseMarquee(quote.sent_to)) {
+              ecarteesNePlusContacter++;
+              continue;
+            }
             const text = await redigerDevis({ quote, company: quote.companies });
             // Lien du devis en ligne remis au client, tant qu'il permet de l'accepter (revérifié à l'envoi).
             const body = (await canRemindAcceptLink(admin, quote.id)) ? withAcceptLinkLine(text.body) : text.body;
@@ -342,6 +363,10 @@ export async function runFollowUps(
           } else {
             const draft = byId.get(candidate.draftId);
             if (!draft?.projects || !draft.companies) continue;
+            if (lettreMarquee(draft)) {
+              ecarteesNePlusContacter++;
+              continue;
+            }
             const text = await rediger({ reason, draft, project: draft.projects, company: draft.companies });
             const { data: ecrite, error: insertError } = candidate.repriseDe
               ? await reprendreLaRelance(admin, candidate.repriseDe, { ...text, recipient_email: draft.recipient_email })
@@ -365,5 +390,12 @@ export async function runFollowUps(
     }),
   );
 
-  return { created, createdGranted, ...base, errors: errors.slice(0, 5), remaining: todo.length - attempted };
+  return {
+    created,
+    createdGranted,
+    ...base,
+    ...(ecarteesNePlusContacter > 0 ? { ecarteesNePlusContacter } : {}),
+    errors: errors.slice(0, 5),
+    remaining: todo.length - attempted,
+  };
 }

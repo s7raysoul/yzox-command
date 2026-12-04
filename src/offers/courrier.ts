@@ -1,3 +1,4 @@
+import { refusEnvoiNePlusContacter } from "@/architects/ne-plus-contacter";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
 import { shortDate, todayZurich } from "@/lib/format";
@@ -18,13 +19,15 @@ import { commonMessageBlocker } from "./send";
 
 type Client = SupabaseClient<Database>;
 
-const COLONNES = "id, kind, status, channel, recipient_name, recipient_address, recipient_email, sent_at, send_error, content, project_id, company_id";
+const COLONNES = "id, kind, status, channel, recipient_kind, recipient_name, recipient_address, recipient_email, sent_at, send_error, content, project_id, company_id";
 
 type LettreLue = {
   id: string;
   kind: string;
   status: string;
   channel: string | null;
+  /** « architecte », « requerant », « proprietaire » ; absent d'une lecture ancienne : la lettre compte comme adressée à l'architecte. */
+  recipient_kind?: string | null;
   recipient_name: string | null;
   recipient_address: string | null;
   recipient_email: string | null;
@@ -91,6 +94,9 @@ export async function refusDuCourrier(supabase: Client, l: LettreLue | null): Pr
   if (carte) return carte;
   const fenetre = await refusFenetre(supabase, l.id);
   if (fenetre) return fenetre;
+  // « Ne plus contacter » : pas de lettre par la poste à un architecte marqué (une lettre au requérant, elle, part).
+  const marque = await refusEnvoiNePlusContacter(supabase, { projectId: l.project_id, kind: l.kind, recipientKind: l.recipient_kind, email: l.recipient_email });
+  if (marque) return marque;
   return commonMessageBlocker(supabase, l.project_id, l.company_id);
 }
 

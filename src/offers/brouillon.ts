@@ -1,3 +1,4 @@
+import { refusNePlusContacter } from "@/architects/ne-plus-contacter";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/lib/database.types";
 import { UUID_RE, isEmail } from "@/lib/validation";
@@ -175,7 +176,8 @@ export async function enregistrerBrouillon(
     // Jamais sur une offre marquée entre la lecture et l'écriture (un envoi parti d'ailleurs).
     .or(`send_error.is.null,send_error.neq."${ENVOI_EN_COURS}"`)
     .select("id, status, sent_at");
-  if (error) return { resultat: { error: "Enregistrement impossible." }, projectId: null };
+  // Un destinataire marqué « ne plus contacter » : le message de la base, tel quel (YZ020).
+  if (error) return { resultat: { error: refusNePlusContacter(error) ?? "Enregistrement impossible." }, projectId: null };
   if (!ecrit?.length) return { resultat: { error: await pourquoiRien(supabase, draftId, CHANGEE) }, projectId: draft.project_id };
   // Le nouvel état écrit par cet onglet (son statut a pu changer : Brouillon ↔ Prêt ; son texte, son destinataire) : l'éditeur
   // le renverra ensuite.

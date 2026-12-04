@@ -1,27 +1,71 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sleep } from "@/collectors/http";
 import type { Database } from "@/lib/database.types";
-import { RECHECK_DAYS, RETRY_FAILED_DAYS, SearchUnavailableError, findArchitectEmail } from "./find-email";
-import { linkProjectArchitects } from "./link";
-import { fillDraftRecipients } from "./recipients";
 import { IA_PAS_BRANCHEE } from "@/lib/ia";
+import {
+  DUREE_MAX_RECHERCHE_MS,
+  EchecPaye,
+  coutAuPire,
+  RECHECK_DAYS,
+  RETRY_FAILED_DAYS,
+  SearchUnavailableError,
+  SoldeError,
+  chercherCoordonnees,
+  nomDeCollectivite,
+  type Declencheur,
+  type Dependances,
+  type ResultatRecherche,
+} from "./coordonnees";
+import { linkProjectArchitects } from "./link";
+import { PLAFOND_ATTEINT, PLAFOND_A_ZERO, lireBudget, type Budget } from "./plafond";
+import { fillDraftRecipients } from "./recipients";
 
 type Admin = SupabaseClient<Database>;
 
-const MAX_PER_RUN = 30;
+/** Au plus, par passage (le matin, ou « Chercher les coordonnées maintenant ») : des fiches cherchées. */
+export const MAX_PER_RUN = 30;
 const CONCURRENCY = 3;
 const CHUNK = 200;
+/** Fiches demandées à la file : de quoi en garder MAX_PER_RUN après avoir écarté les collectivités. */
+const FILE_DEMANDEE = 200;
+/**
+ * Le temps d'un passage. L'hébergeur coupe une tâche de fond à 15 minutes (src/jobs/run.ts, ARCHITECTES_EN_COURS_MS) ; une
+ * minute est gardée pour ce qui précède et suit ce passage (la prise de la tâche, l'écriture de son résultat). Une recherche
+ * dure au plus DUREE_MAX_RECHERCHE_MS (6 minutes, de la réservation au solde, src/architects/coordonnees.ts) : la dernière
+ * recherche part au plus tard 15 − 1 − 6 = 8 minutes après le début du passage, pour être soldée avant la coupure.
+ */
+export const COUPURE_MS = 15 * 60_000;
+export const MARGE_MS = 60_000;
+export const DERNIER_DEPART_MS = COUPURE_MS - MARGE_MS - DUREE_MAX_RECHERCHE_MS;
+
+export type FicheEnFile = {
+  id: string;
+  name: string;
+  nature: string | null;
+  manque: string[];
+  rang: string;
+  lettres_en_attente: number;
+};
+
+/** Les prochaines fiches à chercher (coordonnees_a_chercher : lettre en attente, puis ajoutées à la main, puis par activité). */
+export async function fileDesCoordonnees(admin: Admin, limite = FILE_DEMANDEE): Promise<{ total: number; fiches: FicheEnFile[] }> {
+  const { data, error } = await admin.rpc("coordonnees_a_chercher", { p_limite: limite, p_revoir_jours: RECHECK_DAYS, p_reessai_jours: RETRY_FAILED_DAYS });
+  if (error) throw new Error(`Lecture des fiches à chercher impossible : ${error.message}`);
+  const d = (data ?? {}) as { total?: number; fiches?: FicheEnFile[] };
+  return { total: d.total ?? 0, fiches: d.fiches ?? [] };
+}
+
+/** La file, sans les collectivités (« Commune de … ») : celles-là ne se cherchent pas. */
+export function sansCollectivites(fiches: FicheEnFile[]) {
+  const gardees = fiches.filter((f) => !nomDeCollectivite(f.name));
+  return { gardees, ecartees: fiches.length - gardees.length };
+}
 
 /**
- * Architectes à rechercher : ceux des projets dont une prise de contact à valider n'a pas de destinataire,
- * sans e-mail, pas vérifiés depuis 90 jours ni en échec depuis 7 jours. Les bureaux qui ont le plus de brouillons en attente d'abord.
+ * Les bureaux à l'e-mail déjà connu, pas marqués « ne plus contacter », dont une prise de contact à valider attend un
+ * destinataire (un report raté la veille, une lettre qui attendait sa réécriture au « Garder ») : le matin reporte leur e-mail.
  */
-/**
- * Les bureaux des projets dont une prise de contact à valider n'a pas de destinataire : ceux à rechercher (sans e-mail, pas
- * vérifiés depuis 90 jours ni en échec depuis 7 jours, les plus attendus d'abord), et ceux dont l'e-mail est déjà connu (le
- * report dans les lettres a échoué, ou une lettre attendait sa réécriture au « Garder ») : le matin reporte leur e-mail.
- */
-async function architectesEnAttente(admin: Admin) {
+async function architectesAvecEmailEnAttente(admin: Admin) {
   const draftsByProject = new Map<string, number>();
   for (let from = 0; ; from += 1000) {
     const { data, error } = await admin
@@ -36,106 +80,260 @@ async function architectesEnAttente(admin: Admin) {
     for (const d of data ?? []) draftsByProject.set(d.project_id, (draftsByProject.get(d.project_id) ?? 0) + 1);
     if (!data || data.length < 1000) break;
   }
-
   const draftsByArchitect = new Map<string, number>();
   const projectIds = [...draftsByProject.keys()];
   for (let i = 0; i < projectIds.length; i += CHUNK) {
-    const { data, error } = await admin
-      .from("projects")
-      .select("id, architect_id")
-      .in("id", projectIds.slice(i, i + CHUNK))
-      .not("architect_id", "is", null);
+    const { data, error } = await admin.from("projects").select("id, architect_id").in("id", projectIds.slice(i, i + CHUNK)).not("architect_id", "is", null);
     if (error) throw new Error(error.message);
-    for (const p of data ?? []) {
-      draftsByArchitect.set(p.architect_id!, (draftsByArchitect.get(p.architect_id!) ?? 0) + (draftsByProject.get(p.id) ?? 0));
-    }
+    for (const p of data ?? []) draftsByArchitect.set(p.architect_id!, (draftsByArchitect.get(p.architect_id!) ?? 0) + (draftsByProject.get(p.id) ?? 0));
   }
-
-  const since = new Date(Date.now() - RECHECK_DAYS * 86_400_000).toISOString();
-  const failedSince = new Date(Date.now() - RETRY_FAILED_DAYS * 86_400_000).toISOString();
   const architectIds = [...draftsByArchitect.keys()];
-  const todo: string[] = [];
+  const avecEmail: string[] = [];
   for (let i = 0; i < architectIds.length; i += CHUNK) {
     const { data, error } = await admin
       .from("architects")
       .select("id")
       .in("id", architectIds.slice(i, i + CHUNK))
-      .is("email", null)
-      .or(`email_checked_at.is.null,email_checked_at.lt.${since}`)
-      .or(`email_search_failed_at.is.null,email_search_failed_at.lt.${failedSince}`);
-    if (error) throw new Error(error.message);
-    todo.push(...(data ?? []).map((a) => a.id));
-  }
-  const avecEmail: string[] = [];
-  for (let i = 0; i < architectIds.length; i += CHUNK) {
-    const { data, error } = await admin.from("architects").select("id").in("id", architectIds.slice(i, i + CHUNK)).not("email", "is", null);
+      .not("email", "is", null)
+      .eq("ne_plus_contacter", false);
     if (error) throw new Error(error.message);
     avecEmail.push(...(data ?? []).map((a) => a.id));
   }
-  const parAttente = (a: string, b: string) => (draftsByArchitect.get(b) ?? 0) - (draftsByArchitect.get(a) ?? 0);
-  return { sansEmail: todo.sort(parAttente), avecEmail: avecEmail.sort(parAttente) };
+  return avecEmail.sort((a, b) => (draftsByArchitect.get(b) ?? 0) - (draftsByArchitect.get(a) ?? 0));
 }
 
 /** Au plus, par matin : les bureaux à l'e-mail connu, et les lettres où leur e-mail est reporté. */
 const MAX_REPORTS_PAR_MATIN = 200;
 export const MAX_LETTRES_PAR_MATIN = 300;
 
+export type BilanRecherches = {
+  /** Fiches dont la recherche est partie (réservée et payée), échecs compris. */
+  searched: number;
+  /** E-mails trouvés et enregistrés. */
+  found: number;
+  /** Téléphones trouvés et enregistrés. */
+  foundPhone: number;
+  /** Recherches abouties sans rien de gardé. */
+  nothing: number;
+  /** Recherches en échec (payées jusqu'à l'erreur). */
+  failed: number;
+  /** Lettres complétées par un e-mail trouvé. */
+  filled: number;
+  /** Recherches web faites. */
+  searches: number;
+  /** Dépensé par ce passage, en dollars (estimé), échecs compris. */
+  spentUsd: number;
+  /** Le plafond du mois et ce qui reste après ce passage (null : pas lu). */
+  budgetUsd: number | null;
+  resteUsd: number | null;
+  /** Fiches encore en attente après ce passage. */
+  remaining: number;
+  /** Collectivités écartées de la recherche dans la file lue. */
+  ecartees: number;
+  /** Pourquoi le passage s'est arrêté avant la fin (plafond, temps, solde, recherche web), en mots simples. */
+  arret?: string;
+  errors: string[];
+};
+
+/** Le refus de la base qui arrête tout le passage (le plafond) ; « déjà en cours » et « ne plus contacter » ne valent que pour la fiche. */
+const refusDuPlafond = (r: ResultatRecherche) => r.refus === "plafond_a_zero" || r.refus === "plafond_atteint";
+
+/**
+ * Les recherches d'une liste de fiches, trois à la fois ; chacune est réservée par la base avant de partir et soldée après.
+ * S'arrête au plafond (la base refuse : jamais de dépassement), quand il ne reste plus le temps d'en solder une avant la
+ * coupure (dernierDepart), ou si un solde échoue.
+ */
+export async function chercherLaFile(
+  admin: Admin,
+  ids: string[],
+  {
+    declencheePar,
+    dernierDepart,
+    deps,
+    pause = 500,
+    surResultat,
+  }: {
+    declencheePar: Declencheur;
+    /** Heure (ms) après laquelle plus aucune recherche ne part. */
+    dernierDepart: number;
+    deps?: Dependances;
+    pause?: number;
+    surResultat?: (id: string, r: ResultatRecherche | { erreur: string; coutUsd: number }) => void;
+  },
+): Promise<Omit<BilanRecherches, "budgetUsd" | "resteUsd" | "remaining" | "ecartees"> & { tentees: number }> {
+  const file = [...ids];
+  const bilan = { searched: 0, found: 0, foundPhone: 0, nothing: 0, failed: 0, filled: 0, searches: 0, spentUsd: 0, tentees: 0, errors: [] as string[], arret: undefined as string | undefined };
+  const arreter = (raison: string) => {
+    bilan.arret ??= raison;
+    file.length = 0;
+  };
+  // Le plafond dans la pratique (essai payant du 4.12.2026 : arrêté avec 1,92 $ de reste, trois réservations refusées ensemble) :
+  //   - quand la base refuse faute de reste alors que d'autres recherches de ce passage tournent, on attend que l'UNE d'elles
+  //     soit soldée (son coût réel rend le reste de son coût au pire), et on réessaie, autant de fois qu'il le faut ;
+  //   - quand le reste passe sous trois fois le coût au pire, le passage continue avec UNE seule recherche à la fois ;
+  //   - le passage ne s'arrête au plafond que lorsqu'une réservation SEULE (rien d'autre en cours) est refusée.
+  const pire = coutAuPire();
+  let enCours = 0;
+  let actifs = Math.max(1, CONCURRENCY);
+  let uneParUne = false;
+  let attentes: (() => void)[] = [];
+  const uneDeMoins = () => (enCours === 0 ? Promise.resolve() : new Promise<void>((r) => attentes.push(r)));
+  const noterLeReste = (reste: number | undefined) => {
+    if (reste !== undefined && Number.isFinite(reste) && reste < 3 * pire) uneParUne = true;
+  };
+  const chercher = async (id: string) => {
+    enCours++;
+    // Une réservation refusée ne réveille pas les autres attentes (sauf s'il ne reste plus rien en cours) : sinon deux
+    // réservations refusées se relancent l'une l'autre sans pause tant qu'une vraie recherche tourne, à trois requêtes par
+    // tour sur le petit serveur (relecture du 4.12.2026). Seule la fin d'une recherche réellement réservée libère du reste.
+    let refusee = false;
+    try {
+      const r = await chercherCoordonnees(admin, id, { declencheePar, deps });
+      refusee = Boolean(r.refus);
+      return r;
+    } finally {
+      enCours--;
+      if (!refusee || enCours === 0) {
+        const a = attentes;
+        attentes = [];
+        for (const r of a) r();
+      }
+    }
+  };
+  const tempsEcoule = () => {
+    if (Date.now() < dernierDepart) return false;
+    arreter("Le temps du passage est écoulé : la suite au prochain passage.");
+    return true;
+  };
+  await Promise.all(
+    Array.from({ length: actifs }, async () => {
+      while (file.length > 0) {
+        // Une par une : les autres « ouvriers » s'arrêtent, un seul continue.
+        if (uneParUne && actifs > 1) {
+          actifs--;
+          break;
+        }
+        if (tempsEcoule()) break;
+        const id = file.shift()!;
+        let r: ResultatRecherche;
+        try {
+          r = await chercher(id);
+          while (r.refus === "plafond_atteint" && enCours > 0) {
+            uneParUne = true;
+            await uneDeMoins();
+            if (tempsEcoule()) break;
+            r = await chercher(id);
+          }
+          noterLeReste(r.resteUsd);
+          if (bilan.arret) {
+            // Le temps s'est écoulé pendant l'attente : la fiche n'a pas été cherchée.
+            if (r.refus) break;
+          }
+        } catch (e) {
+          const message = (e as Error).message;
+          bilan.errors.push(message);
+          if (e instanceof EchecPaye) {
+            // Partie, payée, puis en échec : comptée, avec son coût.
+            bilan.tentees++;
+            bilan.searched++;
+            bilan.failed++;
+            bilan.spentUsd += e.coutUsd;
+            surResultat?.(id, { erreur: message, coutUsd: e.coutUsd });
+          } else {
+            surResultat?.(id, { erreur: message, coutUsd: 0 });
+          }
+          // Recherche web non activée : les fiches suivantes échoueraient de la même façon. Solde impossible : on s'arrête
+          // (la réservation reste comptée au pire, c'est sûr).
+          if (e instanceof SearchUnavailableError || e instanceof SoldeError) arreter(message);
+          continue;
+        }
+        surResultat?.(id, r);
+        if (refusDuPlafond(r)) {
+          // Le plafond refuse : la fiche n'a pas été cherchée, elle reste en tête de file pour le prochain passage.
+          arreter(r.refus === "plafond_a_zero" ? PLAFOND_A_ZERO : PLAFOND_ATTEINT);
+          break;
+        }
+        bilan.tentees++;
+        if (r.skipped) continue;
+        bilan.searched++;
+        bilan.spentUsd += r.coutUsd;
+        bilan.searches += r.searches;
+        bilan.filled += r.filled;
+        if (r.found) bilan.found++;
+        if (r.foundPhone) bilan.foundPhone++;
+        if (!r.found && !r.foundPhone) bilan.nothing++;
+        if (pause > 0) await sleep(pause);
+      }
+    }),
+  );
+  bilan.spentUsd = Math.round(bilan.spentUsd * 1e6) / 1e6;
+  return bilan;
+}
+
 /**
  * Tâche « architects ».
- * - Avec `architectId` (bouton « Chercher l'e-mail ») : nouvelle recherche pour ce bureau seulement.
- * - Sinon (chaque matin) : relie les projets à leurs architectes, puis cherche les e-mails qui manquent aux
- *   prises de contact à valider (30 bureaux par passage, budget de 11 minutes) et complète les destinataires.
+ * - Avec `architectId` (bouton de la fiche) : une recherche des coordonnées pour cette fiche seulement, réservée par la base
+ *   comme les autres (un double appui est refusé : « déjà en cours »).
+ * - Sinon (chaque matin, ou « Chercher les coordonnées maintenant ») : relie les projets à leurs architectes, reporte les
+ *   e-mails connus dans les lettres en attente, puis cherche l'e-mail et le téléphone des fiches à qui il en manque
+ *   (coordonnees_a_chercher : 30 fiches par passage, trois à la fois, dernier départ à 8 minutes), sans dépasser le plafond.
  */
-export async function runArchitectsJob(admin: Admin, { architectId }: { architectId?: string }) {
-  if (architectId) return findArchitectEmail(admin, architectId, { force: true });
+export async function runArchitectsJob(
+  admin: Admin,
+  { architectId }: { architectId?: string },
+  options: { deps?: Dependances; pause?: number; maintenant?: () => number } = {},
+) {
+  if (architectId) {
+    try {
+      return await chercherCoordonnees(admin, architectId, { force: true, declencheePar: "bouton", deps: options.deps });
+    } catch (e) {
+      // Partie puis en échec : le bouton le dit simplement (le coût est au registre).
+      if (e instanceof EchecPaye) return { found: false, foundPhone: false, searches: 0, filled: 0, coutUsd: e.coutUsd, skipped: `La recherche a échoué : ${e.message}` };
+      throw e;
+    }
+  }
 
-  const deadline = Date.now() + 11 * 60_000;
+  const debut = (options.maintenant ?? Date.now)();
+  const dernierDepart = debut + DERNIER_DEPART_MS;
   const { linked, created } = await linkProjectArchitects(admin);
-  // D'abord, sans l'IA : l'e-mail déjà connu, reporté dans les lettres encore sans destinataire (un report raté hier, une
-  // lettre qui attendait sa réécriture au « Garder ») ; jamais dans une lettre dont le patron a corrigé le destinataire.
-  const enAttente = await architectesEnAttente(admin);
+  // D'abord, sans l'IA : l'e-mail déjà connu, reporté dans les lettres encore sans destinataire ; jamais dans une lettre dont
+  // le patron a corrigé le destinataire à la main, jamais pour une fiche marquée « ne plus contacter ».
   let reportes = 0;
   const reportsRates: string[] = [];
-  for (const id of enAttente.avecEmail.slice(0, MAX_REPORTS_PAR_MATIN)) {
-    if (Date.now() >= deadline || reportes >= MAX_LETTRES_PAR_MATIN) break;
+  for (const id of (await architectesAvecEmailEnAttente(admin)).slice(0, MAX_REPORTS_PAR_MATIN)) {
+    if (Date.now() >= dernierDepart || reportes >= MAX_LETTRES_PAR_MATIN) break;
     try {
-      // Jamais une lettre au destinataire corrigé à la main (une adresse effacée ne revient pas), au plus
-      // MAX_LETTRES_PAR_MATIN par passage.
       reportes += await fillDraftRecipients(admin, id, { max: MAX_LETTRES_PAR_MATIN - reportes });
     } catch (e) {
       reportsRates.push((e as Error).message);
     }
   }
-  if (!process.env.ANTHROPIC_API_KEY) return { skipped: IA_PAS_BRANCHEE, linked, created, reportes };
+  if (!options.deps?.demander && !process.env.ANTHROPIC_API_KEY) return { skipped: IA_PAS_BRANCHEE, linked, created, reportes };
 
-  const todo = enAttente.sansEmail;
-  const queue = todo.slice(0, MAX_PER_RUN);
-  let attempted = 0;
-  let searched = 0;
-  let found = 0;
-  let filled = 0;
-  let searches = 0;
-  const errors: string[] = [];
-  await Promise.all(
-    Array.from({ length: CONCURRENCY }, async () => {
-      while (queue.length > 0 && Date.now() < deadline) {
-        const id = queue.shift()!;
-        attempted++;
-        try {
-          const result = await findArchitectEmail(admin, id);
-          if (!result.skipped) searched++;
-          if (result.found) found++;
-          filled += result.filled;
-          searches += result.searches;
-        } catch (e) {
-          errors.push((e as Error).message);
-          // Recherche web non activée : les bureaux suivants échoueraient de la même façon.
-          if (e instanceof SearchUnavailableError) queue.length = 0;
-        }
-        await sleep(500);
-      }
-    }),
+  const { total, fiches } = await fileDesCoordonnees(admin);
+  const { gardees, ecartees } = sansCollectivites(fiches);
+  const r = await chercherLaFile(
+    admin,
+    gardees.slice(0, MAX_PER_RUN).map((f) => f.id),
+    { declencheePar: "matin", dernierDepart, deps: options.deps, pause: options.pause },
   );
-
-  return { linked, created, reportes, searched, found, filled, searches, remaining: todo.length - attempted, errors: [...reportsRates, ...errors].slice(0, 5) };
+  const apres: Budget | null = await lireBudget(admin);
+  const bilan: BilanRecherches = {
+    searched: r.searched,
+    found: r.found,
+    foundPhone: r.foundPhone,
+    nothing: r.nothing,
+    failed: r.failed,
+    filled: r.filled,
+    searches: r.searches,
+    spentUsd: r.spentUsd,
+    budgetUsd: apres?.budget_usd ?? null,
+    resteUsd: apres?.reste_usd ?? null,
+    // Les collectivités restent dans la file de la base : elles ne comptent pas comme « en attente ».
+    remaining: Math.max(0, total - ecartees - r.tentees),
+    ecartees,
+    ...(r.arret ? { arret: r.arret } : {}),
+    errors: [...reportsRates, ...r.errors].slice(0, 5),
+  };
+  return { linked, created, reportes, ...bilan };
 }

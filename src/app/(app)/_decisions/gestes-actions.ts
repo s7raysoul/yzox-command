@@ -213,7 +213,7 @@ export async function keepProject(projectId: string, companyIds: string[], optio
   const [{ data: brouillons, error: brouillonsError }, { data: message, error: messageError }, architecte] = await Promise.all([
     supabase.from("offer_drafts").select("id, company_id, kind, status, sent_at").eq("project_id", projectId).in("company_id", ids),
     supabase.from("project_contacts").select("company_ids, status").eq("project_id", projectId).maybeSingle(),
-    project.architect_id ? supabase.from("architects").select("email").eq("id", project.architect_id).maybeSingle() : Promise.resolve({ data: null }),
+    project.architect_id ? supabase.from("architects").select("email, ne_plus_contacter").eq("id", project.architect_id).maybeSingle() : Promise.resolve({ data: null }),
   ]);
   if (brouillonsError || messageError) {
     // Gardé, mais on ne sait pas quelles lettres existent : rien n'est lancé à l'aveugle (pas de seconde lettre).
@@ -267,7 +267,7 @@ export async function keepProject(projectId: string, companyIds: string[], optio
   // Une lettre jamais modifiée de l'ancienne version, déjà là pour l'entreprise : réécrite une fois avec la consigne actuelle
   // (décision du patron du 16.11.2026), par la même tâche de rédaction ; une lettre touchée n'est jamais réécrite.
   const reecrites = await reecrireLesJamaisModifiees(supabase, projectId, entreprisesAReecrire(ids, plan, redigees, r.inchange), user.id);
-  const resume = suiteDesLettres(resumeLettres(plan, lancees, echecs, Boolean(architecte.data?.email)));
+  const resume = suiteDesLettres(resumeLettres(plan, lancees, echecs, Boolean(architecte.data?.email) && architecte.data?.ne_plus_contacter !== true));
   const suite: SuiteGarde = reecrites > 0 && resume === "existe" ? "reecrite" : resume;
   revalidateTriage(projectId);
   return { undo, ...portee, suite, message: notice ?? `Gardé. ${texteSuiteGarde(suite)}` };

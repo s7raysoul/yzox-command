@@ -1,3 +1,4 @@
+import { ENVOI_NE_PLUS_CONTACTER, refusEnvoiNePlusContacter } from "@/architects/ne-plus-contacter";
 import { dateDeRelanceAEcrire } from "@/followups/send";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { callFollowUp, type CallResponse } from "@/contacts/send";
@@ -63,7 +64,7 @@ export async function noterAppel(
   const suivi = callFollowUp(REPONSE[resultat as ResultatAppel], typeof date === "string" ? date : null, aujourdhui);
   if ("error" in suivi) return { error: suivi.error };
 
-  const { data: d } = await supabase.from("offer_drafts").select("id, kind, channel, status, sent_at, send_error, project_id, company_id").eq("id", draftId).maybeSingle();
+  const { data: d } = await supabase.from("offer_drafts").select("id, kind, channel, status, sent_at, send_error, project_id, company_id, recipient_kind").eq("id", draftId).maybeSingle();
   if (!d || d.kind !== "prise_de_contact") return { error: "Lettre introuvable." };
   if (d.channel !== "telephone") return { error: "Cette lettre ne part pas par téléphone." };
   if (d.sent_at || d.status === "envoye" || d.send_error === ENVOI_EN_COURS) return { error: "L'appel de cette lettre est déjà noté." };
@@ -74,6 +75,9 @@ export async function noterAppel(
   if (bloque) return { error: bloque.cause === "fenetre" ? "L'enquête est close : l'appel n'est plus à faire." : "Un message commun part déjà pour ce chantier." };
   const commun = await commonMessageBlocker(supabase, d.project_id, d.company_id);
   if (commun) return { error: commun };
+  // « Ne plus contacter » : pas d'appel à un architecte marqué.
+  const marque = await refusEnvoiNePlusContacter(supabase, { projectId: d.project_id, kind: d.kind, recipientKind: d.recipient_kind, email: null });
+  if (marque) return { error: marque };
 
   const now = new Date().toISOString();
   // Une date proposée (pas choisie) ne tombe pas un samedi ni un dimanche : au lundi (src/offers/relance.ts).
@@ -138,12 +142,15 @@ export async function lireAppelDeRelance(
 ): Promise<{ error: string } | { aideMemoire: { points: string[]; question: string } | null; telephone: string | null; nom: string | null }> {
   const { data: d } = await supabase
     .from("offer_drafts")
-    .select("id, kind, status, sent_at, content, recipient_name, recipient_phone, projects(architects(phone))")
+    .select("id, kind, status, sent_at, content, recipient_kind, recipient_name, recipient_phone, projects(architects(phone, ne_plus_contacter))")
     .eq("id", draftId)
     .maybeSingle();
   if (!d || d.kind !== "prise_de_contact") return { error: "Lettre introuvable." };
   if (!d.sent_at && d.status !== "envoye") return { error: "Cette lettre n'est pas encore partie : rien à relancer." };
-  const architecte = (d.projects as { architects?: { phone?: string | null } | null } | null)?.architects?.phone ?? null;
+  const fiche = (d.projects as { architects?: { phone?: string | null; ne_plus_contacter?: boolean } | null } | null)?.architects;
+  // « Ne plus contacter » : ni numéro ni appel de relance vers un architecte marqué (la lettre au requérant, elle, se relance).
+  if (fiche?.ne_plus_contacter === true && (d.recipient_kind === "architecte" || !d.recipient_kind)) return { error: ENVOI_NE_PLUS_CONTACTER };
+  const architecte = fiche?.ne_plus_contacter === true ? null : (fiche?.phone ?? null);
   return {
     aideMemoire: aideMemoireDe(d.content as unknown as Record<string, unknown>),
     telephone: d.recipient_phone?.trim() || architecte?.trim() || null,

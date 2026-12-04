@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { sansAdressesMarquees } from "@/architects/ne-plus-contacter";
 import type { Database } from "@/lib/database.types";
 import { erreurDeLecture } from "@/lib/supabase/base-occupee";
 import { todayZurich } from "@/lib/format";
@@ -324,7 +325,8 @@ export async function chercher(client: Client, texte: string, limite = 5): Promi
   if (!rechercheValable(texte)) return groupes;
   const { data, error } = await client.rpc("recherche_generale", { p_q: texte.slice(0, RECHERCHE_MAX), p_limite: limite });
   if (error) throw erreurDeLecture("Recherche impossible", error);
-  for (const row of (data ?? []) as unknown as ResultatBrut[]) {
+  // « Ne plus contacter » : l'adresse d'une fiche marquée ne s'écrit pas dans le détail d'un résultat.
+  for (const row of await sansAdressesMarquees(client, (data ?? []) as unknown as ResultatBrut[])) {
     if (!(FAMILLES as readonly string[]).includes(row.famille)) continue;
     groupes[row.famille as Famille].push({
       famille: row.famille as Famille,

@@ -13,10 +13,11 @@ import { NOUVEAU_DEVIS } from "./navigation";
 const rien = () => () => {};
 
 /**
- * Les pastilles d'entreprise ne servent à rien sur une page commune à tout le groupe (les prix d'achat) : elles n'y sont pas
- * montrées (la page le dit : « Liste commune à tout le groupe »).
+ * Les pastilles d'entreprise ne servent à rien sur une page commune à tout le groupe (les prix d'achat, le carnet des
+ * architectes : le même pour toutes les entreprises) : elles n'y sont pas montrées.
  */
-export const pageDuGroupe = (chemin: string | null) => Boolean(chemin && (chemin === "/prix-achat" || chemin.startsWith("/prix-achat/")));
+const PAGES_DU_GROUPE = ["/prix-achat", "/architectes"];
+export const pageDuGroupe = (chemin: string | null) => Boolean(chemin && PAGES_DU_GROUPE.some((p) => chemin === p || chemin.startsWith(`${p}/`)));
 
 /** ⌘ K sur Mac, Ctrl K ailleurs (Mac au rendu serveur). */
 function useRaccourci() {

@@ -1,0 +1,39 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@/lib/database.types";
+
+// Le plafond mensuel de la recherche des coordonnées : la base est le seul juge (20261209100000). Chaque recherche réserve son
+// coût au pire par coordonnees_reserver (sous verrou, tous processus confondus) et le remplace par son coût réel par
+// coordonnees_solder (src/architects/coordonnees.ts). Ici, seulement la lecture de l'état du mois (coordonnees_budget()) :
+// pour les Réglages, l'essai et le résultat d'un passage. Les réservations en cours sont comprises dans le dépensé, à leur coût
+// au pire, et montrées à part.
+
+export type Budget = {
+  budget_usd: number;
+  depense_usd: number;
+  reste_usd: number;
+  recherches: number;
+  /** Réservations en cours (pas encore soldées), comptées à leur coût au pire. */
+  en_cours: number;
+  en_cours_usd: number;
+};
+
+export const PLAFOND_A_ZERO =
+  "Le plafond de la recherche des coordonnées est à 0 $ : aucune recherche n'est partie. Un administrateur le règle dans les Réglages.";
+export const PLAFOND_ATTEINT = "Le plafond du mois est atteint : aucune recherche de plus n'est partie. Il se règle dans les Réglages.";
+
+/** Le plafond du mois, lu dans la base (clé de service ou membre de l'équipe) ; null si illisible. */
+export async function lireBudget(client: SupabaseClient<Database>): Promise<Budget | null> {
+  const { data, error } = await client.rpc("coordonnees_budget");
+  if (error || !data || typeof data !== "object") return null;
+  const d = data as Record<string, unknown>;
+  const n = (v: unknown) => (typeof v === "number" ? v : Number(v ?? NaN));
+  const b = {
+    budget_usd: n(d.budget_usd),
+    depense_usd: n(d.depense_usd),
+    reste_usd: n(d.reste_usd),
+    recherches: n(d.recherches),
+    en_cours: n(d.en_cours ?? 0),
+    en_cours_usd: n(d.en_cours_usd ?? 0),
+  };
+  return Object.values(b).every(Number.isFinite) ? b : null;
+}

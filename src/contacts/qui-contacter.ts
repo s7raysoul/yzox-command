@@ -27,7 +27,7 @@ export type QuiContacter = {
   manque: string | null;
 };
 
-const COLONNES = "source, architect, architect_contact, applicant, owner, architects(email, phone, address)";
+const COLONNES = "source, architect, architect_contact, applicant, owner, architects(email, phone, address, ne_plus_contacter)";
 
 /** La lecture (module pur) : resolveRecipient sur les colonnes du chantier. */
 export function quiContacterDe(p: {
@@ -36,7 +36,7 @@ export function quiContacterDe(p: {
   architect_contact: string | null;
   applicant: string | null;
   owner: string | null;
-  architects: { email: string | null; phone: string | null; address: string | null } | null;
+  architects: { email: string | null; phone: string | null; address: string | null; ne_plus_contacter?: boolean | null } | null;
 }): QuiContacter {
   const r = resolveRecipient({
     source: p.source,

@@ -22,29 +22,6 @@ export function siteSur(url: string | null | undefined): string | null {
   return url && /^https?:\/\//i.test(url) ? url : null;
 }
 
-/**
- * Phrase sous le titre des Architectes. total : bureaux de la lecture (avec la recherche) ; avecEmail : ceux d'entre eux qui ont
- * un e-mail (même lecture, même recherche).
- */
-export function phraseArchitectes(total: number, avecEmail: number, recherche: string): string {
-  if (recherche) return total === 0 ? `Aucun bureau pour « ${recherche} ».` : `${compte(total, "bureau", "bureaux")} pour « ${recherche} », ${formatCount(avecEmail)} avec e-mail.`;
-  if (total === 0) return "Aucun bureau pour l'instant.";
-  return `${compte(total, "bureau", "bureaux")}, dont ${formatCount(avecEmail)} avec e-mail.`;
-}
-
-/**
- * Sous le nom d'un bureau : sa localité, et son e-mail quand on le connaît. L'e-mail manque pour presque tous les bureaux : le
- * redire sur chaque ligne noierait les rares qui l'ont (le total « dont 2 avec e-mail » est dit en tête). null : rien à dire.
- */
-export function ligneArchitecte(localite: string | null, email: string | null): string | null {
-  return [localite, email].filter(Boolean).join(", ") || null;
-}
-
-/** « Les 200 premiers sur 416 » quand la liste est coupée ; null sinon. */
-export function phraseCoupee(montres: number, total: number, quoi: string): string | null {
-  return total > montres ? `Les ${formatCount(montres)} premiers ${quoi} sur ${formatCount(total)}. Cherchez un nom pour trouver les autres.` : null;
-}
-
 /** Initiales d'une personne (« Marie-Claire Dubois » → « MD ») pour la pastille ronde ; « ? » sans nom. */
 export function initiales(nom: string): string {
   const mots = nom

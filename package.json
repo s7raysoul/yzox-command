@@ -14,6 +14,8 @@
     "collect": "tsx --env-file=.env.local scripts/collect.ts",
     "analyze": "tsx --env-file=.env.local scripts/analyze.ts",
     "reanalyze": "tsx --env-file=.env.local scripts/reanalyze.ts",
+    "essai:coordonnees": "tsx --env-file=.env.local scripts/essai-coordonnees.ts",
+    "rejeu:coordonnees": "tsx --env-file=.env.local scripts/rejeu-coordonnees.ts",
     "collect:prod": "tsx --env-file=.env.production.local scripts/collect.ts",
     "analyze:prod": "tsx --env-file=.env.production.local scripts/analyze.ts",
     "reanalyze:prod": "tsx --env-file=.env.production.local scripts/reanalyze.ts",

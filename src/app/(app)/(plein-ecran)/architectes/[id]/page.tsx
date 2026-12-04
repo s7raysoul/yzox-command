@@ -1,33 +1,33 @@
-import { FileText, Globe, Mail, MapPin, Phone, Send } from "lucide-react";
+import { FileText, Globe, Mail, MapPin, Phone, Send, UserPlus, UserRound } from "lucide-react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { cache } from "react";
+import { lieuDeLaFiche, natureLue } from "@/architects/carnet";
+import { mailtoSur, phraseDuJournal, provenance as provenanceDe, telSur } from "@/architects/fiche";
 import { getCompanyMarks } from "@/brand/company-marks";
 import { formatCount } from "@/estimates/numbers";
 import { Carte } from "@/kit/carte";
 import { EnTeteSousPage } from "@/kit/en-tete-sous-page";
 import { EtatVide } from "@/kit/etat-vide";
+import { BoutonLien } from "@/kit/bouton";
 import { Ligne } from "@/kit/ligne";
 import { Pastille, type TonPastille } from "@/kit/pastille";
 import { requireUser } from "@/lib/auth";
-import { relativeDateTime, shortDate } from "@/lib/format";
-import { withOrigin } from "@/lib/origins";
+import { longDate, relativeDateTime, shortDate } from "@/lib/format";
+import { originHref, withOrigin } from "@/lib/origins";
 import { lienDeLaLettre } from "@/lettres/lien-de-la-lettre";
 import { displayHeading } from "@/lib/sentence-case";
 import { UUID_RE } from "@/lib/validation";
 import { OUTCOMES, type OutcomeCode } from "@/offers/outcomes";
 import { domaine, ligneEnvoi, phraseChantiersArchitecte, siteSur } from "@/app/(app)/_outils/textes";
+import { CantonDuBureau } from "./canton-du-bureau";
+import { BureauDeLaPersonne } from "./bureau-de-la-personne";
 import { ContactForm } from "./contact-form";
 import { FindButton } from "./find-button";
+import { NatureDeLaFiche } from "./nature-de-la-fiche";
+import { NePlusContacter } from "./ne-plus-contacter";
 import { NotesForm } from "./notes-form";
 
-// D'où vient l'e-mail, en mots (la recherche le note) ; « Incertaine » se dit, le reste reste neutre.
-const PROVENANCE: Record<string, string> = {
-  haute: "trouvé sur le site du bureau",
-  moyenne: "trouvé dans un annuaire professionnel",
-  faible: "trouvé, à vérifier",
-  manuel: "saisi à la main",
-};
 
 // Où en est une lettre ou une offre envoyée : vert pour ce qui avance, neutre pour le reste.
 const TON_RESULTAT: Record<OutcomeCode, TonPastille> = {
@@ -49,21 +49,41 @@ const loadArchitect = cache(async (id: string) => {
   return data;
 });
 
+/**
+ * Ce que architect_overview n'a pas (figée à sa création) : le canton, l'origine, la nature, le bureau d'une personne, la
+ * marque « ne plus contacter », la provenance du téléphone. Une lecture légère de la table.
+ */
+async function loadFiche(id: string) {
+  const { supabase } = await requireUser();
+  const { data } = await supabase
+    .from("architects")
+    .select("canton, canton_source, origine, ajoute_le, ajoute_par, nature, bureau_id, ne_plus_contacter, ne_plus_contacter_le, ne_plus_contacter_par, ne_plus_contacter_raison, phone_confidence, phone_source_url")
+    .eq("id", id)
+    .maybeSingle();
+  return data;
+}
+
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const architect = await loadArchitect((await params).id);
   return { title: architect?.name ?? "Page introuvable" };
 }
 
 /**
- * La page d'un bureau d'architecte (lot 7b) : comment le joindre d'abord (e-mail, téléphone, site, « Modifier », « Chercher son
- * e-mail »), puis ses chantiers, ce qui lui a été envoyé, quelques chiffres et les notes de l'équipe. Mêmes lectures qu'avant.
+ * La fiche d'un architecte, bureau ou personne : son nom, bureau ou personne (une tuile pour le dire quand le carnet ne le sait
+ * pas), le bureau d'une personne, l'adresse, la marque « ne plus contacter » quand elle est posée, le canton ; puis comment le
+ * joindre, les personnes d'un bureau, ce qu'ont donné les envois, ses chantiers, ce qui lui a été envoyé, les notes de l'équipe,
+ * et en bas « Ne plus contacter ».
  */
-export default async function ArchitectPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function ArchitectPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ depuis?: string | string[] }> }) {
   const { id } = await params;
+  // Venu d'une autre fiche (une personne → son bureau, un bureau → une personne) : le rond retour y ramène, pas à la liste.
+  const depuis = (await searchParams).depuis;
+  const origine = originHref(typeof depuis === "string" ? depuis : null);
+  const retour = origine?.origin === "architecte" && origine.href !== "/architectes" ? { href: origine.href, label: "la fiche précédente" } : { href: "/architectes", label: "Architectes" };
   if (!UUID_RE.test(id)) notFound();
   const { supabase } = await requireUser();
 
-  const [architect, { data: projects, count: nbProjets }, { data: sent, count: nbEnvois }, marks] = await Promise.all([
+  const [architect, { data: projects, count: nbProjets }, { data: sent, count: nbEnvois }, marks, lieu, { data: membres }, { data: journal }] = await Promise.all([
     loadArchitect(id),
     supabase
       .from("projects")
@@ -81,12 +101,42 @@ export default async function ArchitectPage({ params }: { params: Promise<{ id: 
       .order("sent_at", { ascending: false, nullsFirst: false })
       .limit(100),
     getCompanyMarks(),
+    loadFiche(id),
+    // Les personnes rattachées à ce bureau (vide pour une personne ou une fiche à classer) : une lecture légère.
+    supabase.from("architects").select("id, name, email, phone, ne_plus_contacter").eq("bureau_id", id).order("name").limit(100),
+    // L'historique de « ne plus contacter » (20261209100000) : la fiche ne garde rien d'une marque retirée, il faut donc le lire
+    // pour toute fiche (une lecture légère, par l'index de la fiche) ; vide pour presque toutes.
+    // Les 20 DERNIÈRES lignes (remises dans l'ordre plus bas) : une fiche marquée et démarquée souvent garde son état récent.
+    supabase.from("architectes_ne_plus_contacter_journal").select("n, action, le, par, raison").eq("architect_id", id).order("n", { ascending: false }).limit(20),
   ]);
   if (!architect) notFound();
 
+  // Ensuite, seulement si la fiche en a besoin : les noms de qui l'a ajoutée ou marquée (une lecture), le bureau d'une personne (une).
+  const lignesJournal = [...(journal ?? [])].reverse();
+  const qui = [
+    ...new Set([lieu?.origine === "main" ? lieu.ajoute_par : null, lieu?.ne_plus_contacter ? lieu.ne_plus_contacter_par : null, ...lignesJournal.map((l) => l.par)].filter((x): x is string => Boolean(x))),
+  ];
+  const [{ data: profils }, { data: bureauLu }] = await Promise.all([
+    qui.length ? supabase.from("profiles").select("id, full_name").in("id", qui) : Promise.resolve({ data: [] as { id: string; full_name: string | null }[] }),
+    lieu?.bureau_id ? supabase.from("architects").select("id, name, address, canton").eq("id", lieu.bureau_id).maybeSingle() : Promise.resolve({ data: null }),
+  ]);
+  const nomDe = (uid: string | null | undefined) => (uid ? (profils ?? []).find((p) => p.id === uid)?.full_name ?? null : null);
+  const nature = natureLue(lieu?.nature);
+  const personnes = membres ?? [];
+  const bureau = bureauLu ? { id: bureauLu.id, nom: bureauLu.name, lieu: lieuDeLaFiche(bureauLu), canton: bureauLu.canton } : null;
+  const marque = lieu?.ne_plus_contacter && lieu.ne_plus_contacter_le ? { depuis: longDate(lieu.ne_plus_contacter_le) ?? "", par: nomDe(lieu.ne_plus_contacter_par), raison: lieu.ne_plus_contacter_raison } : null;
+  const ajoutePar = nomDe(lieu?.ajoute_par);
+  const feminin = nature === "personne";
+  const provenanceTel = provenanceDe(lieu?.phone_confidence, nature);
+  // L'historique ne se montre que s'il dit plus que la marque en cours (au moins un retrait ou une raison changée).
+  const historique = lignesJournal.some((l) => l.action !== "pose") ? phraseDuJournal(lignesJournal, nomDe) : null;
+  const mailto = mailtoSur(architect.email);
+  const tel = telSur(architect.phone);
+  const ceci = nature === "personne" ? "cette personne" : nature === "bureau" ? "ce bureau" : "cette fiche";
+
   const website = siteSur(architect.website);
   const sourceUrl = siteSur(architect.email_source_url);
-  const provenance = PROVENANCE[architect.email_confidence ?? ""];
+  const provenance = provenanceDe(architect.email_confidence, nature);
   const projets = projects ?? [];
   const envois = sent ?? [];
   // Les chantiers se comptent sous « Ses chantiers » (la liste, et ceux pour vos métiers, nommés) ; ici, ce qu'ont donné les envois.
@@ -97,30 +147,52 @@ export default async function ArchitectPage({ params }: { params: Promise<{ id: 
 
   return (
     <>
-      <EnTeteSousPage retour={{ href: "/architectes", label: "Architectes", arriere: true }} titre="Architecte" />
+      <EnTeteSousPage retour={{ ...retour, arriere: true }} titre="Architecte" />
       <div className="px-5 pt-2.5">
         <h1 className="text-titre [overflow-wrap:anywhere]">{architect.name}</h1>
+        <NatureDeLaFiche architectId={architect.id} nature={nature} personnes={personnes.length} />
+        {nature === "personne" && <BureauDeLaPersonne personneId={architect.id} bureau={bureau} />}
         {architect.address && (
           <p className="mt-1.5 flex items-start gap-1.5 text-second text-encre-2">
             <MapPin aria-hidden className="mt-px size-4 shrink-0 stroke-2" />
             <span className="min-w-0">{architect.address}</span>
           </p>
         )}
+        {lieu?.origine === "main" && (
+          <p className="mt-1.5 flex items-start gap-1.5 text-second text-encre-2">
+            <UserPlus aria-hidden className="mt-px size-4 shrink-0 stroke-2" />
+            <span className="min-w-0">
+              {feminin ? "Ajoutée" : "Ajouté"} {ajoutePar ? `par ${ajoutePar} ` : "à la main "}
+              {lieu.ajoute_le ? `le ${longDate(lieu.ajoute_le)}` : ""}
+            </span>
+          </p>
+        )}
+        {marque && <NePlusContacter architectId={architect.id} nom={architect.name} nature={nature} marque={marque} historique={historique} />}
+        <CantonDuBureau architectId={architect.id} nom={architect.name} nature={nature} canton={lieu?.canton ?? null} source={lieu?.canton_source ?? null} />
       </div>
 
       <div className="flex flex-col gap-3 px-3 pt-4">
         <Carte titre="Pour le joindre">
           {architect.email ? (
             <Ligne
-              href={`mailto:${architect.email}`}
+              // Marquée « ne plus contacter » : l'adresse se lit, mais ne s'ouvre plus d'un appui.
+              // Un lien seulement pour une adresse simple (rien après elle : pas de copie ni d'objet préremplis).
+              href={marque || !mailto ? undefined : mailto}
               pastille={<Mail />}
               titre={architect.email}
-              sousTitre={provenance ? `E-mail ${provenance}` : "E-mail"}
+              sousTitre={marque ? "E-mail : ne plus contacter" : provenance ? `E-mail ${provenance}` : "E-mail"}
             />
           ) : (
             <Ligne pastille={<Mail />} titre="E-mail pas connu" sousTitre={architect.email_checked_at ? `Dernière recherche ${relativeDateTime(architect.email_checked_at)}` : "Jamais cherché"} />
           )}
-          {architect.phone && <Ligne href={`tel:${architect.phone.replace(/[^\d+]/g, "")}`} pastille={<Phone />} titre={architect.phone} sousTitre="Téléphone" />}
+          {architect.phone && (
+            <Ligne
+              href={marque || !tel ? undefined : tel}
+              pastille={<Phone />}
+              titre={architect.phone}
+              sousTitre={marque ? "Téléphone : ne plus contacter" : provenanceTel ? `Téléphone ${provenanceTel}` : "Téléphone"}
+            />
+          )}
           {website && (
             <Ligne
               pastille={<Globe />}
@@ -139,13 +211,35 @@ export default async function ArchitectPage({ params }: { params: Promise<{ id: 
             </a>
           )}
           <div className="flex flex-col gap-2.5 border-t border-filet px-[18px] pt-3 pb-2 sm:flex-row sm:flex-wrap sm:items-start">
-            <FindButton architectId={architect.id} hasEmail={Boolean(architect.email)} />
-            <ContactForm architectId={architect.id} nom={architect.name} email={architect.email} website={architect.website} phone={architect.phone} />
+            {/* Marquée : ses coordonnées ne se cherchent plus. */}
+            {!marque && <FindButton architectId={architect.id} hasEmail={Boolean(architect.email)} />}
+            <ContactForm architectId={architect.id} nom={architect.name} email={architect.email} website={architect.website} phone={architect.phone} address={architect.address} />
           </div>
           {architect.email && architect.email_checked_at && (
             <p className="px-[18px] pb-2 text-second text-encre-2">Dernière recherche de l&apos;e-mail {relativeDateTime(architect.email_checked_at)}.</p>
           )}
         </Carte>
+
+        {nature === "bureau" && (
+          <Carte titre="Personnes de ce bureau" compteur={personnes.length || undefined}>
+            {personnes.map((p) => (
+              <Ligne
+                key={p.id}
+                href={withOrigin(`/architectes/${p.id}`, "architecte", id)}
+                pastille={<UserRound />}
+                titre={p.name}
+                sousTitre={p.ne_plus_contacter ? "Ne plus contacter" : [p.email ? "e-mail connu" : null, p.phone ? "téléphone connu" : null].filter(Boolean).join(", ") || "Coordonnées pas connues"}
+                fleche
+              />
+            ))}
+            {personnes.length === 0 && <p className="px-[18px] pb-1 text-second text-encre-2">Aucune personne rattachée pour l&apos;instant.</p>}
+            <div className="px-[18px] pt-2 pb-2">
+              <BoutonLien href={`/architectes/ajouter?bureau=${architect.id}${lieu?.canton ? `&canton=${lieu.canton}` : ""}`} variante="secondaire" taille="compacte" icone={UserPlus}>
+                Ajouter une personne à ce bureau
+              </BoutonLien>
+            </div>
+          </Carte>
+        )}
 
         <Carte titre="Ce qu'ont donné les envois">
           <dl className="grid grid-cols-2 gap-2 px-3.5 pb-2">
@@ -166,7 +260,7 @@ export default async function ArchitectPage({ params }: { params: Promise<{ id: 
           )}
           {projets.length === 0 ? (
             <EtatVide icone={FileText} titre="Pas encore de chantier relié">
-              Les avis qui citent ce bureau s&apos;ajoutent ici à chaque collecte.
+              Les avis qui citent {ceci} s&apos;ajoutent ici à chaque collecte.
             </EtatVide>
           ) : (
             <>
@@ -189,7 +283,7 @@ export default async function ArchitectPage({ params }: { params: Promise<{ id: 
 
         <Carte titre="Lettres et offres envoyées" compteur={nbEnvois || undefined}>
           {envois.length === 0 ? (
-            <EtatVide icone={Send} titre="Rien d'envoyé à ce bureau">
+            <EtatVide icone={Send} titre={`Rien d'envoyé à ${ceci}`}>
               Les lettres et les offres envoyées pour ses chantiers apparaîtront ici.
             </EtatVide>
           ) : (
@@ -215,6 +309,12 @@ export default async function ArchitectPage({ params }: { params: Promise<{ id: 
         <Carte titre="Notes de l'équipe">
           <NotesForm architectId={architect.id} notes={architect.notes} />
         </Carte>
+
+        {!marque && (
+          <Carte titre="Ne plus contacter">
+            <NePlusContacter architectId={architect.id} nom={architect.name} nature={nature} marque={null} historique={historique} />
+          </Carte>
+        )}
       </div>
     </>
   );

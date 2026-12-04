@@ -28,9 +28,10 @@ const champ = (l: Ligne, k: string) => {
   return m ? (l[m[1]] as Ligne | null)?.[m[2]] : l[k];
 };
 
-function fauxClient(brouillons: Ligne[], tri: Ligne[], jobs: Ligne[] = []) {
+function fauxClient(brouillons: Ligne[], tri: Ligne[], jobs: Ligne[] = [], fiche: Ligne = {}) {
   const ecritures: string[][] = [];
   let panne = false;
+  let refus: { code: string; message: string } | null = null;
   const client = {
     from(table: string) {
       const filtres: ((l: Ligne) => boolean)[] = [];
@@ -51,12 +52,13 @@ function fauxClient(brouillons: Ligne[], tri: Ligne[], jobs: Ligne[] = []) {
           filtres.push((l) => ok.some((f) => f(l)));
           return b;
         },
-        maybeSingle: async () => ({ data: table === "architects" ? { email: "bureau@example.invalid" } : null, error: null }),
+        maybeSingle: async () => ({ data: table === "architects" ? { email: "bureau@example.invalid", ne_plus_contacter: false, ...fiche } : null, error: null }),
         then: (resoudre: (r: unknown) => unknown) => {
           if (table === "projects") return Promise.resolve({ data: [{ id: "p1" }, { id: "p2" }], error: null }).then(resoudre);
           const lignes = table === "project_company_triage" ? tri : table === "jobs" ? jobs : brouillons;
           const vises = lignes.filter((l) => filtres.every((f) => f(l)));
           if (valeurs && panne) return Promise.resolve({ data: null, error: { code: "57014", message: "délai" } }).then(resoudre);
+          if (valeurs && refus) return Promise.resolve({ data: null, error: refus }).then(resoudre);
           if (valeurs) {
             for (const l of vises) Object.assign(l, valeurs);
             ecritures.push(vises.map((l) => l.id as string));
@@ -67,7 +69,7 @@ function fauxClient(brouillons: Ligne[], tri: Ligne[], jobs: Ligne[] = []) {
       return b;
     },
   };
-  return { client: client as never, ecritures, enPanne: () => (panne = true) };
+  return { client: client as never, ecritures, enPanne: () => (panne = true), refuse: (r: { code: string; message: string }) => (refus = r) };
 }
 
 test("fillDraftRecipients : seulement les lettres par e-mail ou sans canal, jamais celles par la poste ou par téléphone", async () => {
@@ -177,4 +179,18 @@ test("point 5 / tour 12 : les lettres au destinataire corrigé à la main ne son
   const beaucoup = Array.from({ length: 12 }, (_, i) => lettre(`m${i}`, { content: actuelle }));
   assert.equal(await fillDraftRecipients(fauxClient(beaucoup, tri).client, "arch1", { max: 5 }), 5);
   assert.equal(beaucoup.filter((l) => l.recipient_email).length, 5);
+});
+
+test("« ne plus contacter » : rien n'est reporté pour une fiche marquée ; un refus YZ020 de la base arrête le report sans faire échouer le reste", async () => {
+  const brouillons = [lettre("a", {}), lettre("b", { channel: "email" })];
+  const marquee = fauxClient(brouillons, [], [], { ne_plus_contacter: true });
+  assert.equal(await fillDraftRecipients(marquee.client, "arch1"), 0);
+  assert.deepEqual(marquee.ecritures, [], "aucune écriture");
+  assert.deepEqual(brouillons.map((l) => l.recipient_email), [null, null]);
+  // Marquée entre la lecture et l'écriture : la base refuse (YZ020) ; pas d'erreur levée, rien d'écrit.
+  const course = fauxClient(brouillons, []);
+  course.refuse({ code: "YZ020", message: "Ce destinataire a demandé à ne plus être contacté (fiche d'architecte marquée « ne plus contacter »)." });
+  assert.equal(await fillDraftRecipients(course.client, "arch1"), 0);
+  assert.deepEqual(await reporterLEmail(course.client, "arch1"), { filled: 0, corriges: 0, rate: false });
+  assert.deepEqual(brouillons.map((l) => l.recipient_email), [null, null]);
 });

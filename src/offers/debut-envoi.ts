@@ -26,7 +26,15 @@ export type EnvoiPourLeDebut = {
   works_start_on: string | null;
   recipient_email: string | null;
   recipient_kind?: string | null;
-  projects: { architect?: string | null; title?: string | null; description?: string | null; nature?: string | null; project_analyses?: { summary: string | null } | { summary: string | null }[] | null } | null;
+  projects: {
+    architect?: string | null;
+    title?: string | null;
+    description?: string | null;
+    nature?: string | null;
+    project_analyses?: { summary: string | null } | { summary: string | null }[] | null;
+    /** La fiche de l'architecte du chantier : marquée « ne plus contacter », on ne la prévient pas. */
+    architects?: { ne_plus_contacter?: boolean | null } | null;
+  } | null;
   companies: { name: string; signatory_name: string | null } | null;
   project_contacts: { recipient_email: string | null; recipient_kind?: string | null } | null;
 };
@@ -50,17 +58,20 @@ export function debutVuDeLEnvoi(d: EnvoiPourLeDebut | null, aujourdhui: string, 
   // Un devis gagné de l'entreprise sur ce chantier porte le début des travaux : pas de carte sur la lettre ni sur l'offre.
   if (!d?.companies || !porteLeDebutDesTravaux(d, { devisGagne })) return null;
   const email = d.project_contacts?.recipient_email?.trim() || d.recipient_email?.trim() || null;
-  const prevenir = d.works_start_on
+  const qui = prevenuDeLEnvoi(d);
+  // « Ne plus contacter » : pas de lien pour prévenir un architecte marqué.
+  const marque = qui === "architecte" && d.projects?.architects?.ne_plus_contacter === true;
+  const prevenir = d.works_start_on && !marque
     ? lienPrevenirLeClient(email, { titre: projectHeading(d.projects, "Projet"), debut: d.works_start_on, aujourdhui, entreprise: d.companies })
     : null;
-  return { debut: d.works_start_on, prevenir, choix: startChoices(aujourdhui), qui: prevenuDeLEnvoi(d) };
+  return { debut: d.works_start_on, prevenir, choix: startChoices(aujourdhui), qui };
 }
 
 /** La même chose, lue pour un envoi ; null si la lecture manque (l'écran ne propose alors rien). */
 export async function lireDebutDeLEnvoi(supabase: Client, draftId: string, aujourdhui: string): Promise<DebutVu | null> {
   const { data, error } = await supabase
     .from("offer_drafts")
-    .select("kind, status, depose_le, group_member, outcome, works_start_on, project_id, company_id, recipient_email, recipient_kind, projects(architect, title, description, nature, project_analyses(summary)), companies(name, signatory_name), project_contacts(recipient_email, recipient_kind)")
+    .select("kind, status, depose_le, group_member, outcome, works_start_on, project_id, company_id, recipient_email, recipient_kind, projects(architect, title, description, nature, project_analyses(summary), architects(ne_plus_contacter)), companies(name, signatory_name), project_contacts(recipient_email, recipient_kind)")
     .eq("id", draftId)
     .maybeSingle();
   if (error) return null;

@@ -334,7 +334,7 @@ export const ARCHITECTES_DEJA_EN_COURS = "Une recherche des architectes est déj
 /**
  * Une autre recherche des architectes (tâche « architects » sans architectId) en cours, commencée il y a moins de
  * ARCHITECTES_EN_COURS_MS et avant celle-ci (même début : le plus petit identifiant continue) : celle-ci s'arrête sans rien
- * chercher. Deux recherches en même temps (la tâche du matin et un appui sur « Chercher les e-mails maintenant ») chercheraient
+ * chercher. Deux recherches en même temps (la tâche du matin et un appui sur « Chercher les coordonnées maintenant ») chercheraient
  * les mêmes bureaux et paieraient deux fois les mêmes recherches.
  *   - Lue après la prise de la tâche (moi.started_at : son début écrit par la prise) : deux tâches prises au même moment se
  *     voient l'une l'autre, et exactement une continue ; celle qui lit avant que l'autre soit prise continue, et l'autre, en
@@ -648,7 +648,7 @@ async function executerLaTache(jobId: string, deps: DependancesDeLaTache) {
           result = traceDuMatin(decision);
           break;
         }
-        // Une seule recherche des architectes à la fois (la tâche du matin et « Chercher les e-mails maintenant ») : celle qui a
+        // Une seule recherche des architectes à la fois (la tâche du matin et « Chercher les coordonnées maintenant ») : celle qui a
         // commencé la première cherche, celle-ci s'arrête sans rien chercher ni payer. Lue après la prise de la tâche (son début
         // est écrit). La recherche d'un seul bureau (architectId) passe.
         if (!payload.architectId && (await uneAutreRechercheDesArchitectes(supabase, { id: jobId, started_at: prise.startedAt }, (deps.maintenant ?? Date.now)()))) {
