@@ -473,7 +473,7 @@ function blocDe(texte: string, p: number): string {
  */
 function coupe(texte: string, debut: number, fin: number, p: number): boolean {
   const entre = texte.slice(fin, p);
-  const marques = entre.match(MARQUES) ?? [];
+  const marques: string[] = entre.match(MARQUES) ?? [];
   if (marques.length === 0) return false;
   if (marqueAvant(texte, debut) === M_TITRE && !marques.some((m) => m === M_TITRE || m === M_PIED)) {
     // Sous un titre qui porte le nom, des sections et des blocs de contact peuvent s'intercaler librement. Une entrée de
