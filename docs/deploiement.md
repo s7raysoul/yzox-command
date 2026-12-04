@@ -201,6 +201,28 @@ Ce qui change pour l'équipe dès le déploiement :
 
 **Défaire** : Netlify, **Deploys**, le dernier déploiement de la v3.5 (07.11.2026), **Publish deploy**. Rien à défaire dans la base. Le numéro de build de `/login` redevient celui noté à l'étape 1. Attention : après ce retour en arrière, `main` contient toujours le correctif, et la prochaine publication de `main` le remettrait en ligne ; si le correctif lui-même est en cause, il faut d'abord le corriger ou l'annuler dans `main` (et vérifier dans Netlify que la publication automatique n'est pas restée bloquée sur l'ancien déploiement).
 
+### Mise à jour v4.14 « ouvrir le dossier officiel, puis déposer les plans » (pas encore en ligne)
+
+Demande du patron (4.12.2026) : que l'application aille chercher les plans de chaque mise à l'enquête. Impossible sans l'accord de ceux qui publient (`docs/sources.md`, recherches du 4.12.2026). En attendant : l'application met le patron à un geste du dossier officiel ; il l'ouvre, passe lui-même la vérification anti-robot s'il y en a une, télécharge les plans et les dépose ; le devis se prépare comme avant. Branche `dossier-officiel`. **Code seulement : aucune migration, aucune variable à poser, aucune requête du serveur vers ces sites.**
+
+**Ce qui change** : sur la page d'un chantier (mise à l'enquête), une carte « Le dossier officiel » juste sous « Le chantier » :
+- un bouton « Ouvrir le dossier officiel » (nouvel onglet, `rel="noopener noreferrer"`), adresse construite par `src/chantiers/dossier-officiel.ts` à partir d'un hôte fixe et d'un numéro vérifié :
+  - **Fribourg** : la liste des mises à l'enquête du SeCA sur fr.ch, recherche par n° FRIAC déjà remplie (`?dossier_number=…`, la page cherche d'elle-même) ; sans n° FRIAC, la liste de la commune (`?commune=…`) ;
+  - **Neuchâtel** : le géoportail du SITN sur l'enquête (`?wfs_layer=at034_autorisation_construire_pendant&wfs_instance_id=<n° SATAC>`), qui ouvre la fiche du jour (avis, plan de situation, « Dossier de sanction » de la Ville de Neuchâtel). Les liens enregistrés à la collecte ne servent pas : le SITN change ses identifiants chaque jour (un lien du 6.11 répond 404 le 4.12) ;
+  - **Genève** : la fiche SAD Consult ;
+  - **Vaud** : pour les 15 communes de Cartobroye, le plan public `https://map.cartobroye.ch/PDC/<n° CAMAC>_arch.pdf` pendant l'enquête ; ailleurs, aucun lien (jamais la Ville de Lausanne ni `prestations.vd.ch`), la phrase dit que le dossier se consulte au greffe ;
+  - **simap, Valais** : pas de carte, le lien « Avis officiel » existant reste ;
+- sous le bouton, une phrase qui dit ce qu'on trouvera (« Le dossier complet, plans compris, pendant la durée de l'enquête », « Le plan de situation et l'avis… », « La fiche du dossier, sans les plans. À Genève, les plans se consultent à l'Office des autorisations de construire. ») ; enquête finie : pas de bouton, la phrase le dit ;
+- tant qu'aucun devis du chantier n'a reçu de plans (`quotes.plans_folder`), un cadre « Déposez ici les plans téléchargés » : un appui ouvre la feuille du nouveau devis avec le dépôt des plans ouvert (`?plans=1`), qui vient à l'écran au téléphone ; sur ordinateur, les plans lâchés sur le cadre y sont repris (`src/quotes/plans-en-attente.ts`, mêmes vérifications qu'un choix de fichiers). Ensuite, un lien discret « Déposer d'autres plans pour un nouveau devis ». Le dépôt et la création du devis ne changent pas.
+
+**Charge** : écran du chantier, 3 lectures lourdes avant (`chantiers_page`, `place_nearby`, `pastille`), 3 après ; 12 lectures de tables avant, 12 après (la colonne `plans_folder` s'ajoute à la lecture des devis déjà faite).
+
+**Contrôles avant** : `pnpm typecheck` 0, `pnpm lint` 0, `env -u ANTHROPIC_API_KEY pnpm test` 0 (2838 tests, 2833 réussis, 0 échec, 5 sautés), `pnpm build` 0. Aucun test SQL : la base n'est pas touchée.
+
+**Ordre** : après la collecte du matin ; fusionner `dossier-officiel` dans `main`, contrôles sur `main`, `git push origin main`, déploiement prêt ; `/login` 200 sur `https://www.erigo.ch` ; ouvrir un chantier fribourgeois à l'enquête : le bouton ouvre fr.ch avec le n° FRIAC rempli et une ligne trouvée ; un chantier neuchâtelois : le géoportail s'ouvre sur l'enquête avec sa fiche ; un chantier genevois : la fiche SAD ; journal des fonctions sans erreur.
+
+**Pour défaire** : `git revert` de la fusion, `git push` ; rien en base.
+
 ### Mise à jour v4.12 « tous les architectes du registre du commerce, d'un coup, dans les quatre cantons » (en ligne depuis le 4.12.2026)
 
 **Fait le 4.12.2026** (accord du patron : « Oui, importez »). Avant, en lecture seule (11:18 UTC, hors de l'heure du matin) : 663 fiches (662 « avis », 1 « annuaire » ajoutée par le patron), aucune « ne plus contacter », aucune tâche en cours, 520 tâches, 650 recherches au registre, `price_items` 589 lignes. Fusion de `import-annuaire` dans `main` (`b563c96d`) ; sur `main` : types 0, style 0, 2 822 tests, 2 817 réussis, 0 échec, 5 sautés (voulus), construction réussie, les cinq fonctions de fond se chargent ; aucune migration. `git push origin main`, déploiement `6b12a20054adcd575919276a` prêt (la règle du matin est donc en ligne avant l'import) : `/login` 200 sur les deux adresses, `/architectes` et `/parametres` renvoient à la connexion sans session.
