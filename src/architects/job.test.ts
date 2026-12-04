@@ -272,3 +272,19 @@ test("deux réservations refusées ne se relancent pas l'une l'autre pendant qu'
   assert.ok(reservations <= appels * 3 + 6, `${reservations} réservations pour ${appels} recherches`);
   assert.ok(toutesSoldees(b.tables));
 });
+
+test("les phrases d'une fiche (v4.13) : ce qui a été essayé, les propositions, « Voir sur Google »", () => {
+  assert.equal(
+    phraseRechercheUneFiche({ found: false, essais: { sitesEssayes: ["zorglub.ch", "zorglub-sa.ch"], site: null, pagesLues: 0, ia: { recherches: 2, pages: 1 } }, propositions: 2 }),
+    "Aucune coordonnée vérifiée. Adresses du site essayées : zorglub.ch, zorglub-sa.ch (aucune ne porte le nom et la localité). L'IA a cherché : 2 recherches web, 1 page ouverte. 2 coordonnées trouvées, à vérifier sur la fiche. Vous pouvez aussi la chercher vous-même : « Voir sur Google » sur la fiche.",
+  );
+  assert.equal(
+    phraseRechercheUneFiche({ found: true, email: "info@zorglub.invalid", foundPhone: true, phone: "026 000 12 34", sansIA: true }),
+    "Trouvé : e-mail info@zorglub.invalid, téléphone 026 000 12 34. Lu sur le site du bureau, sans IA ni coût.",
+  );
+  assert.equal(
+    phraseRechercheUneFiche({ found: false, skipped: "Le plafond est à 0 $ : rien ne part.", essais: { sitesEssayes: ["zorglub.ch"], site: null, pagesLues: 0 } }),
+    "Le plafond est à 0 $ : rien ne part. Adresse du site essayée : zorglub.ch (elle ne porte pas le nom et la localité). Vous pouvez aussi la chercher vous-même : « Voir sur Google » sur la fiche.",
+  );
+  assert.equal(phraseRechercheUneFiche({ found: false, skipped: "Recherche déjà faite il y a moins de 90 jours." }), "Recherche déjà faite il y a moins de 90 jours.");
+});

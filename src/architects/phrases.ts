@@ -52,12 +52,14 @@ export function phraseDesPropositions(n: number | undefined): string {
 export function phraseRechercheUneFiche(r: ResultatUneFiche): string {
   const essais = phraseDesEssais(r.essais);
   const propositions = phraseDesPropositions(r.propositions);
-  if (r.skipped) return [r.skipped, essais, propositions].filter(Boolean).join(" ");
+  const google = "Vous pouvez aussi la chercher vous-même : « Voir sur Google » sur la fiche.";
+  // Pas partie (plafond, déjà en cours…) après l'étape sans IA : ce qui a été essayé, et chercher soi-même.
+  if (r.skipped) return [r.skipped, essais, propositions, r.essais && !r.found && !r.foundPhone ? google : ""].filter(Boolean).join(" ");
   const trouves = [r.found && r.email ? `e-mail ${r.email}` : null, r.foundPhone && r.phone ? `téléphone ${r.phone}` : null].filter(Boolean);
   const filled = r.filled ?? 0;
   const lettres = filled > 0 ? `${filled} ${s(filled, "lettre complétée", "lettres complétées")}.` : "";
   if (trouves.length === 0) {
-    return ["Aucune coordonnée vérifiée.", essais, propositions, "Vous pouvez aussi la chercher vous-même : « Voir sur Google » sur la fiche."].filter(Boolean).join(" ");
+    return ["Aucune coordonnée vérifiée.", essais, propositions, google].filter(Boolean).join(" ");
   }
   return [`Trouvé : ${trouves.join(", ")}.`, r.sansIA ? "Lu sur le site du bureau, sans IA ni coût." : "", lettres, propositions].filter(Boolean).join(" ");
 }
