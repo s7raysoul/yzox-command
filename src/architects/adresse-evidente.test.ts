@@ -160,3 +160,78 @@ test("sans IA : seule une adresse d'un autre domaine que le site : pas gardée, 
   assert.deepEqual(r.refusees, [{ sorte: "email", valeur: "hello@agence-web.example.org", url: "https://www.zorglub-architectes.ch/contact/", motif: "autre_domaine" }]);
   assert.equal(r.phone?.valeur, "026 000 12 34");
 });
+
+// ——— Relecture : la preuve forte d'un site deviné (la rue de la fiche) ———
+
+const ACCUEIL_HOMONYME = `<html><body><h1>Zorglub Électricité SA</h1><p>Zorglub, votre électricien</p><p>Avenue des Fils 9, 1700 Fribourg</p>
+<a href="/contact">Contact</a></body></html>`;
+const CONTACT_HOMONYME = `<html><body><h1>Zorglub Électricité SA</h1><address>Avenue des Fils 9<br>1700 Fribourg<br>Tél. 026 000 99 99<br>
+<a href="mailto:info@zorglub.ch">info@zorglub.ch</a></address></body></html>`;
+
+test("rue de l'adresse : abréviations, particules, avec ou sans numéro ; pas de rue (numéro postal seulement, case postale) : rien", async () => {
+  const { rueSurLaPage } = await import("./adresse-evidente");
+  const { texteDeLaPage } = await import("./page");
+  const sur = (adresse: string, html: string) => rueSurLaPage(texteDeLaPage(html), adresse);
+  assert.ok(sur("Route de l'Essai 35, 1000 Lausanne", "<p>Rte de l'Essai<br>1000 Lausanne</p>"));
+  assert.ok(sur("Ch. des Essais 3, 1000 Lausanne", "Chemin des Essais 3"));
+  assert.ok(sur("Essaistrasse 5, 3000 Bern", "Essaistr. 5"));
+  assert.ok(!sur("Avenue de l'Essai 4, 1950 Sion", "Avenue de la Gare 4"));
+  assert.ok(!sur("1700 Fribourg", "1700 Fribourg"));
+  assert.ok(!sur("Case postale 12, 1700 Fribourg", "Case postale 12"));
+});
+
+test("sans IA : l'homonyme d'une autre rue de la même ville (« Zorglub SA », électricien) : rien gardé, tout proposé « site deviné »", async () => {
+  const f = fiche({ name: "Zorglub SA", address: "Rue de l'Essai 1, 1700 Fribourg" });
+  const l = lecteur({ "https://www.zorglub.ch/": ACCUEIL_HOMONYME, "https://www.zorglub.ch/contact": CONTACT_HOMONYME });
+  const r = await chercherSansIA(prete(f), { lire: l.lire, attendre: async () => undefined });
+  assert.equal(r.site, null);
+  assert.equal(r.email, null);
+  assert.equal(r.phone, null);
+  assert.equal(r.siteAVerifier, "https://www.zorglub.ch/");
+  assert.deepEqual(
+    r.refusees.map((x) => [x.sorte, x.valeur, x.motif]),
+    [
+      ["site", "https://www.zorglub.ch/", "devine_a_verifier"],
+      ["email", "info@zorglub.ch", "devine_a_verifier"],
+      ["telephone", "026 000 99 99", "devine_a_verifier"],
+    ],
+  );
+  assert.ok(r.motifs.includes("site:evident_a_verifier") && !r.motifs.includes("site:evident_verifie"));
+});
+
+test("sans IA : le bon bureau, sa rue écrite sur la page contact : écrit (preuve forte)", async () => {
+  const f = fiche({ name: "Zorglub SA", address: "Avenue des Fils 9, 1700 Fribourg" });
+  const l = lecteur({ "https://www.zorglub.ch/": ACCUEIL_HOMONYME.replace("Avenue des Fils 9, ", ""), "https://www.zorglub.ch/contact": CONTACT_HOMONYME });
+  const r = await chercherSansIA(prete(f), { lire: l.lire, attendre: async () => undefined });
+  assert.equal(r.site, "https://www.zorglub.ch/");
+  assert.equal(r.email?.valeur, "info@zorglub.ch");
+  assert.equal(r.phone?.valeur, "026 000 99 99");
+  assert.equal(r.siteAVerifier, null);
+});
+
+test("sans IA : une fiche sans rue (numéro postal et localité seulement) : jamais écrit, proposé", async () => {
+  const f = fiche({ name: "Zorglub SA", address: "1700 Fribourg" });
+  const l = lecteur({ "https://www.zorglub.ch/": ACCUEIL_HOMONYME, "https://www.zorglub.ch/contact": CONTACT_HOMONYME });
+  const r = await chercherSansIA(prete(f), { lire: l.lire, attendre: async () => undefined });
+  assert.equal(r.email, null);
+  assert.equal(r.siteAVerifier, "https://www.zorglub.ch/");
+  assert.ok(r.refusees.some((x) => x.sorte === "email" && x.motif === "devine_a_verifier"));
+});
+
+test("sans IA : un site déjà connu de la fiche (« manuel ») garde le comportement d'avant, sans exiger la rue", async () => {
+  const f = fiche({ name: "Zorglub SA", address: "1700 Fribourg", website: "https://www.zorglub.ch/", website_provenance: "manuel" });
+  const l = lecteur({ "https://www.zorglub.ch/": ACCUEIL_HOMONYME, "https://www.zorglub.ch/contact": CONTACT_HOMONYME });
+  const r = await chercherSansIA(prete(f), { lire: l.lire, attendre: async () => undefined });
+  assert.equal(r.email?.valeur, "info@zorglub.ch");
+});
+
+test("pages utiles : un lien mal encodé (« /offre-100%-sur-mesure ») ne fait jamais d'erreur", () => {
+  const p = pagesUtiles(`<a href="/offre-100%-sur-mesure">Offre</a><a href="/contact-100%">Contact</a>`, "https://www.zorglub.ch/");
+  assert.deepEqual(p, ["https://www.zorglub.ch/contact-100%"]);
+});
+
+test("sans IA : un nom qui ne donne aucune adresse (chiffres et mots du métier) le dit", async () => {
+  const r = await chercherSansIA(prete(fiche({ name: "3B Architecture SA" })), { lire: lecteur({}).lire, attendre: async () => undefined });
+  assert.deepEqual(r.essayes, []);
+  assert.equal(r.sansEssai, "nom");
+});

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fauxClient } from "@/test/faux-client-architectes";
 import type { Rapport } from "./coordonnees";
-import { appliquerRapportSession, cibleAcceptee, fichesDejaTraitees, lireLigne, validerRapport, type LigneSession } from "./session";
+import { appliquerRapportSession, cibleAcceptee, fichesDejaTraitees, lireLigne, proposerDepuisLeRapport, validerRapport, type LigneSession } from "./session";
 
 // Les rapports rendus par la session de travail : validés strictement, puis les MÊMES vérifications que la recherche payante,
 // à 0 $, hors plafond. Aucun appel réel : la base est en mémoire (src/test/faux-client-architectes.ts), les pages sont
@@ -270,4 +270,24 @@ test("la cible : la base locale sans option ; toute autre seulement si --attendu
   assert.notEqual(cibleAcceptee("https://autre-projet.supabase.co", "exemple-projet.supabase.co"), null);
   assert.notEqual(cibleAcceptee("https://exemple-projet.supabase.co.piege.example", "exemple-projet.supabase.co"), null);
   assert.notEqual(cibleAcceptee("http://127.0.0.1:54321", "exemple-projet.supabase.co"), null);
+});
+
+// ——— --propositions (v4.13) ———
+
+test("--propositions : rien n'est écrit sur la fiche ni au registre ; repassé, rien de plus ; une personne n'a que des pages de bureau ou d'annuaire", async () => {
+  const autre = `<html><body><h1>Un autre nom</h1><p>info@essai.invalid</p><p>026 000 12 34</p></body></html>`;
+  const lecteur = { ...pages().deps, lirePage: async (url: string) => (url === "https://annuaire.example.org/x" ? autre : Promise.reject(new Error("introuvable"))) };
+  const annuaire = { email_source_url: "https://annuaire.example.org/x", telephone_source_url: "https://annuaire.example.org/x", email_source_type: "annuaire_professionnel" as const, telephone_source_type: "annuaire_professionnel" as const, email_confidence: "moyenne" as const, telephone_confidence: "moyenne" as const, website: null };
+  const b = fauxClient({ architects: [fiche()] });
+  const r = await proposerDepuisLeRapport(b.client, ligneDe(rapport(annuaire)), { deps: lecteur });
+  assert.equal(r.creees, 2);
+  assert.equal(b.tables.architects[0].email, null);
+  assert.equal(b.tables.architects[0].email_checked_at, null);
+  assert.equal(b.tables.architectes_recherches.length, 0);
+  assert.equal((await proposerDepuisLeRapport(b.client, ligneDe(rapport(annuaire)), { deps: lecteur })).creees, 0, "repassé : rien de plus");
+  // Une personne : une page « autre » ou un doute de la recherche ne se proposent jamais.
+  const p = fauxClient({ architects: [fiche({ nature: "personne", name: "Essai Personne" })] });
+  const rp = await proposerDepuisLeRapport(p.client, ligneDe(rapport({ ...annuaire, email_source_type: "autre", telephone_confidence: "faible" })), { deps: lecteur });
+  assert.deepEqual(rp.propositions, []);
+  assert.equal((p.tables.architectes_propositions ?? []).length, 0);
 });

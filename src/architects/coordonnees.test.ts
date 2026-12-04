@@ -910,3 +910,89 @@ test("l'outil de lecture de page : web_fetch_20260318, appels directs, sites int
   assert.match(CONSIGNE_SYSTEME, /ouvre au plus quatre pages/);
   assert.match(CONSIGNE_SYSTEME, /N'ouvre jamais une page de résultats d'un moteur de recherche/);
 });
+
+// ——— Relecture du lot v4.13 ———
+
+const ACCUEIL_HOMONYME = `<html><body><h1>Atelier Essai</h1><p>Atelier Essai, électricité générale</p><p>Avenue des Fils 9, 1700 Fribourg</p><a href="/contact">Contact</a></body></html>`;
+const CONTACT_HOMONYME = `<html><body><h1>Atelier Essai</h1><address>Avenue des Fils 9<br>1700 Fribourg<br>Tél. 026 000 99 99<br><a href="mailto:info@atelier-essai.ch">info@atelier-essai.ch</a></address></body></html>`;
+
+test("relecture 1 : un site deviné sans la rue de la fiche n'écrit rien ; site, e-mail, téléphone proposés ; l'IA part comme si rien n'était trouvé", async () => {
+  const b = fauxClient({ architects: [fiche()] });
+  const s = avecSiteDevine(rapport({ email: null, email_source_url: null, email_source_type: null, telephone: null, telephone_source_url: null, telephone_source_type: null, website: null }), {
+    "https://www.atelier-essai.ch/": ACCUEIL_HOMONYME,
+    "https://www.atelier-essai.ch/contact": CONTACT_HOMONYME,
+  });
+  const r = await chercherCoordonnees(b.client, "a1", { declencheePar: "bouton", force: true, deps: s.deps });
+  assert.equal(s.appels(), 1, "l'IA part");
+  assert.ok(!/Site trouvé par l'application/.test(s.consigne()) && !/Pages déjà lues/.test(s.consigne()), "comme si rien n'avait été trouvé");
+  assert.match(s.consigne(), /Trouvez l'adresse e-mail professionnelle et le numéro de téléphone professionnel, et le site web officiel/);
+  const f = b.tables.architects[0];
+  assert.equal(f.email, null);
+  assert.equal(f.phone, null);
+  assert.equal(f.website, null);
+  const p = (b.tables.architectes_propositions ?? []).map((x) => [x.sorte, x.valeur, x.raison]);
+  assert.deepEqual(p, [
+    ["site", "https://www.atelier-essai.ch/", "devine_a_verifier"],
+    ["email", "info@atelier-essai.ch", "devine_a_verifier"],
+    ["telephone", "026 000 99 99", "devine_a_verifier"],
+  ]);
+  assert.equal(r.essais?.siteAVerifier, "https://www.atelier-essai.ch/");
+});
+
+test("relecture 2 : trouvaille partielle sans IA, plafond refusé : écrite, sans marquer la fiche « cherchée » ; la suite pour l'IA", async () => {
+  const b = fauxClient({ architects: [fiche()] }, { budgetUsd: 0.5 });
+  const contactSansEmail = CONTACT_ESSAI.replace(/<a href="mailto:[^<]+<\/a>/, "");
+  const s = avecSiteDevine(rapport(), { "https://www.atelier-essai.ch/": ACCUEIL_ESSAI, "https://www.atelier-essai.ch/contact": contactSansEmail });
+  const r = await chercherCoordonnees(b.client, "a1", { declencheePar: "matin", deps: s.deps });
+  assert.equal(r.refus, "plafond_atteint");
+  assert.equal(r.foundPhone, true);
+  const f = b.tables.architects[0];
+  assert.equal(f.phone, "026 000 12 34");
+  assert.equal(f.email_checked_at, null, "la fiche reste à chercher par l'IA pour l'e-mail");
+  assert.equal(ligne(b).declenchee_par, "sans_ia");
+});
+
+test("relecture 3 : l'étape sans IA plante : l'IA prend le relais, sans erreur pour la fiche", async () => {
+  const b = fauxClient({ architects: [fiche()] });
+  const s = service(rapport());
+  s.deps.lirePageAvecAdresse = async (url) =>
+    ({
+      url,
+      get html(): string {
+        throw new Error("page imprévue");
+      },
+    }) as never;
+  const avant = console.warn;
+  console.warn = () => undefined;
+  try {
+    const r = await chercherCoordonnees(b.client, "a1", { declencheePar: "bouton", force: true, deps: s.deps });
+    assert.equal(s.appels(), 1);
+    assert.equal(r.found, true);
+  } finally {
+    console.warn = avant;
+  }
+});
+
+test("relecture 4 : une fiche qui n'est pas un bureau : seulement le site d'un bureau ou un annuaire professionnel ; jamais « autre », jamais « la recherche doutait »", async () => {
+  const page = `<html><body><h1>Un autre nom</h1><p>info@essai.invalid</p><p>026 000 12 34</p></body></html>`;
+  const essai = async (plus: Partial<Rapport>) => {
+    const b = fauxClient({ architects: [fiche({ nature: "personne", name: "Essai Personne" })] });
+    const s = service(rapport({ website: null, ...plus }), consomme(), { "https://annuaire.example.org/x": page });
+    await chercherCoordonnees(b.client, "a1", { declencheePar: "matin", deps: s.deps });
+    return (b.tables.architectes_propositions ?? []).map((x) => [x.sorte, x.raison]);
+  };
+  const annuaire = { email_source_url: "https://annuaire.example.org/x", telephone_source_url: "https://annuaire.example.org/x", email_source_type: "annuaire_professionnel" as const, telephone_source_type: "annuaire_professionnel" as const, email_confidence: "moyenne" as const, telephone_confidence: "moyenne" as const };
+  assert.deepEqual(await essai(annuaire), [["email", "nom_absent"], ["telephone", "nom_absent"]]);
+  assert.deepEqual(await essai({ ...annuaire, email_source_type: "autre", telephone_source_type: "autre" }), [], "page « autre » : rien");
+  assert.deepEqual(await essai({ ...annuaire, email_confidence: "faible", telephone_confidence: "faible" }), [], "la recherche doutait : rien");
+});
+
+test("relecture 5 : l'outil de lecture de page refusé par le compte arrête le passage (SearchUnavailableError)", async () => {
+  const refus = Anthropic.APIError.generate(400, { type: "error", error: { type: "invalid_request_error", message: "web_fetch tool is not enabled for this organization" } }, undefined, new Headers());
+  await assert.rejects(
+    demanderAuService("consigne", "système", undefined, async () => {
+      throw refus;
+    }),
+    (e) => e instanceof SearchUnavailableError && /lecture de pages web/.test((e as Error).message),
+  );
+});
