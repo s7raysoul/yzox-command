@@ -16,6 +16,7 @@ import { chercherLaFile, fileDesCoordonnees, sansCollectivites } from "@/archite
 import { MODELE, coutAuPire, type ResultatRecherche } from "@/architects/coordonnees";
 import { lireBudget } from "@/architects/plafond";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { enTacheDeFond } from "@/lib/supabase/base-occupee-reprise";
 
 const args = process.argv.slice(2);
 const aBlanc = args.includes("--a-blanc");
@@ -31,6 +32,33 @@ const mediane = (v: number[]) => {
   return t.length % 2 ? t[(t.length - 1) / 2] : (t[t.length / 2 - 1] + t[t.length / 2]) / 2;
 };
 const pct = (n: number, sur: number) => (sur > 0 ? `${Math.round((100 * n) / sur)} %` : "—");
+
+type Admin = ReturnType<typeof createAdminClient>;
+
+/**
+ * Les réservations de cet essai restées « en cours » (une coupure, un solde impossible) : soldées en « echec » à leur coût
+ * réservé (le coût au pire : prudent). Une recherche encore en vol qui soldera ensuite reçoit « déjà soldée », un succès.
+ * Rend combien ont été soldées ainsi.
+ */
+async function solderLesRestes(admin: Admin, debutEssai: string): Promise<number> {
+  const { data } = await admin
+    .from("architectes_recherches")
+    .select("id, cout_reserve_usd")
+    .eq("declenchee_par", "essai")
+    .eq("etat", "en_cours")
+    .gte("cherche_le", debutEssai);
+  let n = 0;
+  for (const l of data ?? []) {
+    const { error } = await admin.rpc("coordonnees_solder", {
+      p_recherche: l.id,
+      p_resultat: "echec",
+      p_cout_usd: Number(l.cout_reserve_usd ?? 0),
+      p_erreur: "Essai interrompu : soldé au coût réservé.",
+    });
+    if (!error) n++;
+  }
+  return n;
+}
 
 async function main() {
   if (!Number.isInteger(nombre) || nombre < 1 || nombre > 200) throw new Error("--nombre : de 1 à 200.");
@@ -80,6 +108,13 @@ async function main() {
   if (!process.env.ANTHROPIC_API_KEY) throw new Error("ANTHROPIC_API_KEY manque dans .env.local.");
 
   const debutEssai = new Date().toISOString();
+  // Ctrl-C : les réservations de l'essai restées en cours sont soldées au coût réservé avant de quitter.
+  process.once("SIGINT", () => {
+    console.log("\nInterruption : les réservations restées en cours sont soldées au coût réservé…");
+    solderLesRestes(admin, debutEssai)
+      .then((n) => console.log(`${n} réservation${n > 1 ? "s" : ""} soldée${n > 1 ? "s" : ""} au coût réservé.`))
+      .finally(() => process.exit(130));
+  });
   const resultats: (ResultatRecherche | { erreur: string; coutUsd: number })[] = [];
   const bilan = await chercherLaFile(
     admin,
@@ -96,6 +131,8 @@ async function main() {
       },
     },
   );
+  const restes = await solderLesRestes(admin, debutEssai);
+  console.log(`Réservations restées en cours, soldées au coût réservé : ${restes}.`);
   // Le registre de cet essai (échecs compris) : jetons, coûts, modèle servi.
   const { data: lignes } = await admin
     .from("architectes_recherches")
@@ -147,7 +184,8 @@ async function main() {
   if (bilan.errors.length > 0) console.log(`Erreurs (5 au plus) :\n- ${bilan.errors.join("\n- ")}`);
 }
 
-main().then(
+// Une tâche de fond : un appel refusé par la file commune de la base (« base occupée ») a sa seconde chance, comme le reste.
+enTacheDeFond(main).then(
   () => process.exit(0),
   (e) => {
     console.error((e as Error).message);

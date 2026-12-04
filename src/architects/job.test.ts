@@ -48,6 +48,8 @@ function service(coutUsd: number, { echoue = false } = {}) {
   let auPlus = 0;
   const consomme = (): Consommation => ({ entree: Math.round((coutUsd / 2) * 1_000_000), cacheEcrit: 0, cacheLu: 0, sortie: 0, recherchesWeb: 0, modele: "claude-sonnet-5-5" });
   const deps: Dependances = {
+    attendre: async () => undefined,
+    localites: new Set(),
     demander: async () => {
       appels++;
       enMemeTemps++;

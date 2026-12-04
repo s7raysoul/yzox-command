@@ -79,6 +79,8 @@ function service(r: Rapport | (() => Rapport | Promise<never>), c = consomme(), 
   let appels = 0;
   let consigneVue = "";
   const deps: Dependances = {
+    attendre: async () => undefined,
+    localites: LOCALITES,
     demander: async (consigne) => {
       appels++;
       consigneVue = consigne;
@@ -95,6 +97,11 @@ function service(r: Rapport | (() => Rapport | Promise<never>), c = consomme(), 
 }
 
 const ligne = (b: ReturnType<typeof fauxClient>, i = 0) => b.tables.architectes_recherches[i];
+
+/** Quelques localités (formes à plat), comme les rend la table npa_localites. */
+const LOCALITES: ReadonlySet<string> = new Set(["montreux", "nyon", "lausanne", "fribourg", "bulle", "chauxdefonds", "chaux", "fonds", "marly"]);
+const bureau = { bureau: true, localites: LOCALITES };
+const personne = { bureau: false, localites: LOCALITES };
 
 // ——— Les bornes et le coût au pire ———
 
@@ -162,13 +169,41 @@ test("page : l'e-mail avec ses limites, et ses écritures protégées", () => {
   assert.equal(vu("<p>info@abc.chx</p>"), false);
 });
 
-test("page : le site du bureau se reconnaît à son nom de domaine ou au site connu ; un annuaire ne l'est jamais", () => {
+test("site du bureau : un vrai site de bureau (morceau entier distinctif, noms collés, site connu) est reconnu", () => {
   assert.deepEqual(motsSignificatifs("Atelier d'Architecture Dupont & Fils SA"), ["dupont", "fils"]);
-  assert.equal(estLeSiteDuBureau("https://www.atelier-dupont.ch/contact", "Atelier Dupont SA", null), true);
-  assert.equal(estLeSiteDuBureau("https://ad-archi.ch/", "Atelier Dupont SA", "https://www.ad-archi.ch"), true, "le site connu de la fiche");
-  assert.equal(estLeSiteDuBureau("https://annuaire.example.com/dupont", "Atelier Dupont SA", null), false, "le nom dans le chemin ne suffit pas");
-  assert.equal(estLeSiteDuBureau("https://www.sia.ch/fr/membres/dupont", "Atelier Dupont SA", null), false);
-  assert.equal(estLeSiteDuBureau("https://atelier.ch/", "Atelier SA", null), false, "un mot commun ne suffit pas");
+  assert.equal(estLeSiteDuBureau("https://www.atelier-dupont.ch/contact", "Atelier Dupont SA", null, bureau), true);
+  assert.equal(estLeSiteDuBureau("https://dupont.ch/", "Dupont Architectes Sàrl", null, bureau), true);
+  assert.equal(estLeSiteDuBureau("https://www.dupontarchitectes.ch/", "Dupont Architectes Sàrl", null, bureau), true, "noms voisins collés");
+  assert.equal(estLeSiteDuBureau("https://ad-archi.ch/", "Atelier Dupont SA", "https://www.ad-archi.ch", bureau), true, "le site connu de la fiche");
+  assert.equal(estLeSiteDuBureau("https://jeanne-essai.ch/", "Jeanne Essai", "https://jeanne-essai.ch", personne), true, "une personne : son site connu");
+});
+
+test("site du bureau : les faux positifs de la relecture sont refusés", () => {
+  const non: [string, string, typeof bureau][] = [
+    ["https://www.swiss-architects.com/fr/dupont", "Dupont Architects SA", bureau],
+    ["https://www.montreux.ch/urbanisme", "Atelier Montreux SA", bureau],
+    ["https://www.nyon.ch/", "Nyon Architectes SA", bureau],
+    ["https://www.lausanne.ch/enquetes", "Bureau Lausanne Architecture Sàrl", bureau],
+    ["https://pierres-naturelles.ch/", "Pierre Naturel", personne],
+    ["https://rochat-bois.ch/", "Jean Rochat", personne],
+    ["https://rochat-bois.ch/", "Jean Rochat", { bureau: false, localites: LOCALITES }],
+    ["https://www.designboom.com/x", "Boom Design SA", bureau],
+    ["https://www.homegate.ch/x", "Atelier Dupont SA", bureau],
+    ["https://www.immobilier.ch/x", "Immobilier Dupont SA", bureau],
+    ["https://www.swissinfo.ch/x", "Swiss Dupont SA", bureau],
+    ["https://www.fr.ch/territoire", "Atelier Dupont SA", bureau],
+    ["https://geoportail.vd.ch/", "Atelier Dupont SA", bureau],
+    ["https://www.ville-de-bulle.ch/", "Bulle Concept SA", bureau],
+    ["https://annuaire.example.com/dupont", "Atelier Dupont SA", bureau],
+    ["https://www.sia.ch/fr/membres/dupont", "Atelier Dupont SA", bureau],
+    ["https://atelier.ch/", "Atelier SA", bureau],
+    ["https://www.jean.ch/", "Jean Architectes SA", bureau],
+    ["https://www.dupontimmo.ch/", "Dupont SA", bureau],
+    ["https://lechauxdefonds.example.ch/", "Atelier Chaux SA", bureau],
+  ];
+  for (const [url, nom, o] of non) assert.equal(estLeSiteDuBureau(url, nom, null, o), false, `${url} pour « ${nom} »`);
+  // La localité de la fiche compte aussi, même absente de la table.
+  assert.equal(estLeSiteDuBureau("https://www.ependes.ch/", "Ependes Architecture SA", null, { bureau: true, localiteDeLaFiche: "Ependes" }), false);
 });
 
 test("page : une coordonnée prise à un voisin d'annuaire est refusée ; à côté du nom, elle passe ; le nom doit être sur la page", () => {
@@ -186,6 +221,26 @@ test("page : une coordonnée prise à un voisin d'annuaire est refusée ; à cô
   // Sur le site du bureau, la coordonnée peut être loin du nom.
   const site = `<h1>Atelier Essai</h1>${"<p>Texte de présentation.</p>".repeat(40)}<footer>026 000 12 34</footer>`;
   assert.equal(coordonneeVerifiee({ html: site, nom: "Atelier Essai SA", sorte: "telephone", valeur: "026 000 12 34", siteDuBureau: true }), true);
+});
+
+test("proximité : dans une liste compacte, les coordonnées d'Alpha ne passent pas pour Beta, ni celles de Beta pour Alpha ; un nom qui suit la coordonnée ne compte pas", () => {
+  const liste = `<p>Bureau Alpha SA, Rue A 1, 1000 Lausanne, Tél. 021 111 11 11, alpha@alpha.invalid
+    Bureau Beta SA, Rue B 2, 1000 Lausanne, Tél. 021 222 22 22, beta@beta.invalid</p>`;
+  const v = (nom: string, sorte: "email" | "telephone", valeur: string) => coordonneeVerifiee({ html: liste, nom, sorte, valeur, siteDuBureau: false });
+  assert.equal(v("Bureau Beta SA", "telephone", "021 222 22 22"), true);
+  assert.equal(v("Bureau Beta SA", "email", "beta@beta.invalid"), true);
+  assert.equal(v("Bureau Beta SA", "telephone", "021 111 11 11"), false, "le voisin d'avant");
+  assert.equal(v("Bureau Beta SA", "email", "alpha@alpha.invalid"), false);
+  assert.equal(v("Bureau Alpha SA", "telephone", "021 111 11 11"), true);
+  assert.equal(v("Bureau Alpha SA", "telephone", "021 222 22 22"), false, "le voisin d'après : un autre numéro et un autre nom entre les deux");
+  assert.equal(v("Bureau Alpha SA", "email", "beta@beta.invalid"), false);
+  // Une liste où le nom suit la coordonnée : refusé (dans le doute, rien).
+  const apres = `<p>021 333 33 33 — Bureau Gamma SA ; 021 444 44 44 — Bureau Delta SA</p>`;
+  assert.equal(coordonneeVerifiee({ html: apres, nom: "Bureau Delta SA", sorte: "telephone", valeur: "021 444 44 44", siteDuBureau: false }), false);
+  assert.equal(coordonneeVerifiee({ html: apres, nom: "Bureau Gamma SA", sorte: "telephone", valeur: "021 444 44 44", siteDuBureau: false }), false);
+  // Trop loin après le nom (plus de 200 caractères) : refusé.
+  const loin = `<p>Bureau Alpha SA. ${"Texte sans coordonnée. ".repeat(12)} 021 111 11 11</p>`;
+  assert.equal(coordonneeVerifiee({ html: loin, nom: "Bureau Alpha SA", sorte: "telephone", valeur: "021 111 11 11", siteDuBureau: false }), false);
 });
 
 test("sites interdits, leurs sous-domaines et leurs relais (traducteur, adresse en paramètre) ; collectivités : la liste courte", () => {
@@ -401,9 +456,52 @@ test("recherche web pas activée : soldée « echec » à 0 $ (une requête refu
   assert.equal(b.tables.architects[0].email_search_failed_at, null);
 });
 
-test("le solde échoue : SoldeError, journalisée ; la ligne reste « en cours », comptée au pire", async () => {
+test("le solde : un échec passager est réessayé ; « déjà soldée » (55000) est un succès", async () => {
   const b = fauxClient({ architects: [fiche()] });
-  b.refuserRpc = (nom) => (nom === "coordonnees_solder" ? { code: "57014", message: "délai" } : null);
+  let essais = 0;
+  b.refuserRpc = (nom) => (nom === "coordonnees_solder" && ++essais <= 2 ? { code: "57014", message: "délai" } : null);
+  const r = await chercherCoordonnees(b.client, "a1", { declencheePar: "matin", deps: service(rapport()).deps });
+  assert.equal(r.resultat, "trouve");
+  assert.equal(essais, 3);
+  assert.equal(ligne(b).etat, "solde");
+  const d = fauxClient({ architects: [fiche()] });
+  d.refuserRpc = (nom) => (nom === "coordonnees_solder" ? { code: "55000", message: "Cette recherche est déjà soldée." } : null);
+  const avant = console.warn;
+  console.warn = () => undefined;
+  try {
+    assert.equal((await chercherCoordonnees(d.client, "a1", { declencheePar: "matin", deps: service(rapport()).deps })).resultat, "trouve");
+  } finally {
+    console.warn = avant;
+  }
+});
+
+test("une exception APRÈS l'écriture de l'e-mail : le solde dit ce qui a vraiment été écrit", async () => {
+  const b = fauxClient({ architects: [fiche()] });
+  b.refuser = (table, valeurs) => {
+    if (table === "architects" && "phone" in valeurs) throw new Error("réseau coupé");
+    return null;
+  };
+  await assert.rejects(chercherCoordonnees(b.client, "a1", { declencheePar: "matin", deps: service(rapport()).deps }), EchecPaye);
+  assert.equal(b.tables.architects[0].email, "info@essai.invalid");
+  assert.equal(ligne(b).resultat, "echec");
+  assert.equal(ligne(b).email_trouve, true);
+  assert.equal(ligne(b).telephone_trouve, false);
+  assert.equal(ligne(b).site_trouve, true);
+});
+
+test("une personne rattachée : l'adresse générale de son bureau n'est jamais gardée comme la sienne", async () => {
+  const b = fauxClient({ architects: [fiche({ id: "b1", email: "info@essai.invalid" }), fiche({ id: "p1", name: "Jeanne Essai", nature: "personne", bureau_id: "b1" })] });
+  const s = service(rapport({ email: "INFO@essai.invalid", telephone: null, telephone_source_url: null, telephone_source_type: null, website: null }));
+  const r = await chercherCoordonnees(b.client, "p1", { declencheePar: "matin", deps: s.deps });
+  assert.equal(r.found, false);
+  assert.equal(b.tables.architects[1].email, null);
+  assert.match(s.consigne(), /jamais l'adresse générale de son bureau/);
+});
+
+test("le solde échoue trois fois : SoldeError, journalisée ; la ligne reste « en cours », comptée au pire", async () => {
+  const b = fauxClient({ architects: [fiche()] });
+  let essais = 0;
+  b.refuserRpc = (nom) => (nom === "coordonnees_solder" ? (essais++, { code: "57014", message: "délai" }) : null);
   const avant = console.error;
   const journal: unknown[] = [];
   console.error = (...a: unknown[]) => void journal.push(a);
@@ -414,6 +512,7 @@ test("le solde échoue : SoldeError, journalisée ; la ligne reste « en cours �
   }
   assert.equal(ligne(b).etat, "en_cours");
   assert.equal(ligne(b).cout_usd, 1.05);
+  assert.equal(essais, 3, "trois essais");
   assert.equal(journal.length, 1);
 });
 

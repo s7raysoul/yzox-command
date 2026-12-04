@@ -8,6 +8,10 @@
 //   - écriture dans le cache (5 minutes) : 1,25 × l'entrée, pour tous ;
 //   - recherche web (outil web_search) : 10 $ pour 1 000 recherches, en plus des jetons ; les résultats comptent comme des
 //     jetons d'entrée ; une recherche en erreur n'est pas facturée ;
+//   - l'exécution du code qui filtre les résultats de la recherche web (web_search_20260209, « dynamic filtering ») : même page,
+//     section « Code execution tool » : « Code execution is free when used with web search or web fetch. When
+//     web_search_20260209 (or later) […] is included in your API request, there are no additional charges for code execution
+//     tool calls beyond the standard input and output token costs » ; ses jetons sont déjà dans l'usage rendu (entrée, sortie) ;
 //   - les autres lignes du même tableau (Fable, Opus 5 et 4.x, Sonnet 5 et 4.6, Haiku 4.5), ajoutées le 4.12.2026.
 
 /** Prix publics par million de jetons (entrée, sortie), pour estimer le coût d'un passage. */
