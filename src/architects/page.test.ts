@@ -55,7 +55,32 @@ test("4. cas légitimes : titre puis liste, liste de définitions, tableau à de
   assert.equal(examen(`<table><tr><td>Dupont SA</td></tr><tr><td>Tél. 026 000 12 34</td></tr></table>`, "026 000 12 34"), "moyenne", "la ligne « Tél. » sous le nom");
   assert.equal(examen(`<table><tr><td>Dupont SA</td></tr><tr><td>Voisin SA</td><td>021 111 11 11</td></tr></table>`, "021 111 11 11"), "coupure");
   // Strict hors du site du bureau : un autre nom s'intercale.
-  assert.equal(examen(`<h1>Dupont SA</h1><ul><li>Bureau associé : Voisin SA, tél. 021 111 11 11</li></ul>`, "021 111 11 11"), "autre_entre");
+  assert.equal(examen(`<h1>Dupont SA</h1><ul><li>Bureau associé : Voisin SA, tél. 021 111 11 11</li></ul>`, "021 111 11 11"), "coupure");
+});
+
+test("sous un titre qui porte le nom, une entrée de liste ne passe que si elle commence par une étiquette (cinquième relecture)", () => {
+  // Une page de résultats dont le titre porte le nom cherché, puis des entrées sans titre : le premier bureau listé n'est pas la fiche.
+  const resultats =
+    `<h1>Résultats pour « Dupont SA »</h1><ul>` +
+    `<li>Bureau Martin — 1700 Fribourg — 026 300 00 00 — info@martin.ch</li>` +
+    `<li>Atelier Voisin — 1700 Fribourg — 026 300 00 01 — info@voisin.ch</li></ul>`;
+  assert.equal(examen(resultats, "026 300 00 00"), "coupure");
+  assert.equal(examen(resultats, "info@martin.ch", { sorte: "email" }), "coupure");
+  // L'entrée de la fiche a un titre mais pas de téléphone ; l'entrée suivante est celle d'un voisin.
+  const annuaire = `<ul><li><h3>Dupont SA</h3><p>1700 Fribourg</p></li><li><strong>Bureau Martin</strong> 1950 Sion, Tél. 027 222 22 22</li></ul>`;
+  assert.equal(examen(annuaire, "027 222 22 22"), "coupure");
+  // Le site du bureau : son titre, puis la liste de l'équipe. Le mobile d'un collaborateur n'est pas le numéro du bureau.
+  const equipe = `<h1>Dupont SA</h1><p>Rue 2, 1700 Fribourg</p><ul><li>Jean Exemple, associé, 079 000 00 00</li><li>Anne Exemple, architecte, 079 000 00 01</li></ul>`;
+  assert.ok(["coupure", "plusieurs_numeros"].includes(examen(equipe, "079 000 00 00", { site: true })), "refusé, quel que soit le motif");
+  assert.equal(examen(`<h1>Dupont SA</h1><p>Rue 2, 1700 Fribourg</p><ul><li>Jean Exemple, associé, 079 000 00 00</li></ul>`, "079 000 00 00", { site: true }), "coupure", "un seul numéro sur la page : c'est bien la coupure qui refuse");
+  // L'architecte qui travaille seul : son mobile, écrit juste sous son nom ou dans le pied de page de son site, est bien le sien.
+  assert.equal(examen(`<h1>Dupont SA</h1><p>Rue 2, 1700 Fribourg</p><p>Tél. 079 000 00 00</p>`, "079 000 00 00", { site: true }), "haute");
+  assert.equal(examen(`<h1>Dupont SA</h1><p>Projets</p><footer>Dupont SA, Rue 2, 1700 Fribourg, 079 000 00 00</footer>`, "+41 79 000 00 00", { site: true }), "haute");
+  // Un numéro fixe seul sur le site du bureau reste pris d'office.
+  assert.equal(examen(`<h1>Dupont SA</h1><p>Rue 2, 1700 Fribourg</p><ul><li>026 000 12 34</li></ul>`, "026 000 12 34", { site: true }), "haute");
+  // Le cas légitime reste : sous le titre, l'entrée qui commence par « Tél. ».
+  assert.equal(examen(`<h1>Dupont SA</h1><ul><li>Rue 2</li><li>1700 Fribourg</li><li>Tél. 026 000 12 34</li></ul>`, "026 000 12 34", { site: true }), "haute");
+  assert.equal(examen(`<li><h3>Dupont SA</h3><div class="contact"><p>026 000 12 34</p></div></li>`, "026 000 12 34"), "moyenne");
 });
 
 test("5. listes en div : une entrée de voisin coupe, un nom cité chez un voisin ne lui prend pas sa coordonnée, une mise en page ordinaire passe", () => {

@@ -183,13 +183,21 @@ export async function chercherLaFile(
   };
   const chercher = async (id: string) => {
     enCours++;
+    // Une réservation refusée ne réveille pas les autres attentes (sauf s'il ne reste plus rien en cours) : sinon deux
+    // réservations refusées se relancent l'une l'autre sans pause tant qu'une vraie recherche tourne, à trois requêtes par
+    // tour sur le petit serveur (relecture du 4.12.2026). Seule la fin d'une recherche réellement réservée libère du reste.
+    let refusee = false;
     try {
-      return await chercherCoordonnees(admin, id, { declencheePar, deps });
+      const r = await chercherCoordonnees(admin, id, { declencheePar, deps });
+      refusee = Boolean(r.refus);
+      return r;
     } finally {
       enCours--;
-      const a = attentes;
-      attentes = [];
-      for (const r of a) r();
+      if (!refusee || enCours === 0) {
+        const a = attentes;
+        attentes = [];
+        for (const r of a) r();
+      }
     }
   };
   const tempsEcoule = () => {

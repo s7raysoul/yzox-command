@@ -203,3 +203,35 @@ test("le plafond dans la pratique : le cas de l'essai (4 $, 0,074 $ par fiche) v
   assert.equal(rc.arret, PLAFOND_ATTEINT);
   assert.ok(sc.auPlus() <= 3);
 });
+
+test("deux réservations refusées ne se relancent pas l'une l'autre pendant qu'une recherche tourne (cinquième relecture)", async () => {
+  // Reste pour une seule recherche à la fois, trois recherches parallèles, une recherche lente, des réservations aux délais
+  // inégaux : sans la garde, les deux refusées se réveillaient en boucle (une centaine de réservations pour trois recherches).
+  const b = fauxClient({ architects: fiches(6) }, { budgetUsd: 1.0 });
+  const c = b.client as unknown as { rpc: (nom: string, args?: Record<string, unknown>) => Promise<unknown> };
+  const rpc = c.rpc.bind(c);
+  let reservations = 0;
+  let k = 0;
+  c.rpc = async (nom, args) => {
+    if (nom === "coordonnees_reserver") {
+      reservations++;
+      await new Promise((r) => setTimeout(r, 10 + (k++ % 3) * 7));
+    }
+    return rpc(nom, args);
+  };
+  let appels = 0;
+  const deps: Dependances = {
+    attendre: async () => undefined,
+    localites: new Set(),
+    lirePage: async () => "",
+    demander: async () => {
+      appels++;
+      await new Promise((r) => setTimeout(r, 400));
+      return { rapport: RIEN, consomme: { entree: 50_000, cacheEcrit: 0, cacheLu: 0, sortie: 0, recherchesWeb: 0, modele: "claude-sonnet-5-5" } };
+    },
+  };
+  await runArchitectsJob(b.client, {}, { deps, pause: 0 });
+  assert.ok(appels >= 1);
+  assert.ok(reservations <= appels * 3 + 6, `${reservations} réservations pour ${appels} recherches`);
+  assert.ok(toutesSoldees(b.tables));
+});

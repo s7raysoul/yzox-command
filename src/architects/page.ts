@@ -465,8 +465,9 @@ function blocDe(texte: string, p: number): string {
 /**
  * La règle de coupure : entre la fin du nom et la coordonnée, AUCUNE marque de structure (nouvelle entrée de liste, nouvelle
  * ligne de tableau, fin de liste, nouveau titre, pied de page, section, bloc de contact), sauf :
- *   - le nom est dans un TITRE (la dernière marque avant lui) : toute marque est permise tant qu'aucun autre titre ni pied de
- *     page ne vient entre les deux (« <h1>Nom</h1><ul><li>Rue…<li>Tél… » et « <li><h3>Nom</h3><div class="contact">… ») ;
+ *   - le nom est dans un TITRE (la dernière marque avant lui) et aucun autre titre ni pied de page ne vient entre les deux :
+ *     les sections et les blocs de contact passent (« <li><h3>Nom</h3><div class="contact">… ») ; une entrée de liste ne
+ *     passe que si celle de la coordonnée commence par une étiquette (« <h1>Nom</h1><ul><li>Rue…<li>Tél… ») ;
  *   - une seule ligne ou entrée plus loin, qui COMMENCE par une étiquette de coordonnée (« Tél. : », « E-mail »…) : la ligne
  *     « Tél. » sous la ligne du nom dans un tableau à deux colonnes, l'entrée « Tél. » d'une liste de définitions.
  */
@@ -474,7 +475,15 @@ function coupe(texte: string, debut: number, fin: number, p: number): boolean {
   const entre = texte.slice(fin, p);
   const marques = entre.match(MARQUES) ?? [];
   if (marques.length === 0) return false;
-  if (marqueAvant(texte, debut) === M_TITRE && !marques.some((m) => m === M_TITRE || m === M_PIED)) return false;
+  if (marqueAvant(texte, debut) === M_TITRE && !marques.some((m) => m === M_TITRE || m === M_PIED)) {
+    // Sous un titre qui porte le nom, des sections et des blocs de contact peuvent s'intercaler librement. Une entrée de
+    // liste ne passe que si celle qui contient la coordonnée COMMENCE par une étiquette (« Tél. », « E-mail »…) : sinon le
+    // titre d'une page de résultats donnerait le numéro du premier bureau listé, et le titre du site d'un bureau le mobile
+    // d'un collaborateur de la liste de l'équipe (relecture du 4.12.2026).
+    if (!marques.includes(M_ENTREE)) return false;
+    const o = fin + entre.lastIndexOf(M_ENTREE);
+    if (ETIQUETTE_DE_COORDONNEE.test(texte.slice(o + 1, p))) return false;
+  }
   const entrees = marques.filter((m) => m === M_ENTREE).length;
   if (entrees === 1 && marques.every((m) => m === M_ENTREE || m === M_FIN)) {
     const ouverture = fin + entre.lastIndexOf(M_ENTREE);
@@ -654,10 +663,15 @@ export function examinerLaPage({
 
   if (siteDuBureau && localiteSurLaPage(texte, adresse)) {
     const plusieurs = sorte === "telephone" ? numerosDistincts(texte).size > 1 : false;
-    if (!plusieurs && !plusieursLieux) return { confiance: "haute" };
+    // Un mobile, même seul numéro de la page, n'est pas pris d'office pour celui du bureau : dans la liste de l'équipe, ce
+    // serait le numéro d'un collaborateur (une donnée personnelle). Il doit être dans le pied de page ou un bloc de contact,
+    // ou suivre le nom sans coupure (« <h1>Nom</h1><p>Tél. 079… » : le cas de l'architecte qui travaille seul).
+    const mobile = sorte === "telephone" && /^(?:0041|41|0)7[5-9]\d{7}$/.test(valeur.replace(/\D/g, ""));
+    if (!plusieurs && !plusieursLieux && !mobile) return { confiance: "haute" };
     if (ici.some((p) => dansLeContact(texte, p) && (!plusieursLieux || lieuProche(null, p)))) return { confiance: "haute" };
-    if (ici.some((p) => proximite(p, plusieursLieux) === null)) return { confiance: "haute" };
-    return { refus: plusieursLieux ? "lieu_absent" : "plusieurs_numeros" };
+    const proches = ici.map((p) => proximite(p, plusieursLieux));
+    if (proches.some((m) => m === null)) return { confiance: "haute" };
+    return { refus: plusieursLieux ? "lieu_absent" : plusieurs ? "plusieurs_numeros" : (proches[0] ?? "coupure") };
   }
   const motifs = ici.map((p) => proximite(p));
   if (motifs.some((m) => m === null)) return { confiance: "moyenne" };
