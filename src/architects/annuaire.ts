@@ -325,7 +325,11 @@ export function raisonDuPlafond(budget: Budget | null, pire = coutAuPire()): Rai
   return null;
 }
 
-export type Lancement = { lancee: true; jobId: string } | { lancee: false; raison: RaisonPasDeRecherche };
+/**
+ * Le lancement après un ajout. lancee avec sansIA : la tâche part pour l'étape sans IA (gratuite), mais l'IA ne suivra pas
+ * (plafond à 0, épuisé, illisible, ou IA pas branchée : v4.13).
+ */
+export type Lancement = { lancee: true; jobId: string; sansIA?: RaisonPasDeRecherche } | { lancee: false; raison: RaisonPasDeRecherche };
 
 /**
  * Après un ajout : lit la fiche et le plafond, puis lance la recherche de cette fiche (la même tâche que le bouton de la fiche)
@@ -349,11 +353,14 @@ export async function lancerApresAjout(
 ): Promise<Lancement> {
   const { data: fiche } = await client.from("architects").select("name, email, phone, ne_plus_contacter, nature").eq("id", id).maybeSingle();
   if (!fiche) return { lancee: false, raison: "echec" };
-  // Rien à chercher tout seul : le plafond n'est même pas lu.
-  const raison = raisonSurLaFiche(fiche, iaBranchee, { raisonAvant }) ?? raisonDuPlafond(await lireLeBudget());
+  // Rien à chercher tout seul (marquée, collectivité, déjà connues, pas un bureau, liquidation) : le plafond n'est même pas lu.
+  // v4.13 : l'IA pas branchée ou le plafond ne retiennent plus la tâche : l'étape sans IA (gratuite) part toujours ; l'IA
+  // suivra si le plafond le permet (la base en reste le seul juge).
+  const raison = raisonSurLaFiche(fiche, true, { raisonAvant });
   if (raison) return { lancee: false, raison };
+  const sansIA = !iaBranchee ? ("ia" as const) : raisonDuPlafond(await lireLeBudget());
   const r = await lancer(id).catch(() => ({ error: "échec" }) as { jobId?: string; error?: string });
-  return r.jobId ? { lancee: true, jobId: r.jobId } : { lancee: false, raison: "echec" };
+  return r.jobId ? { lancee: true, jobId: r.jobId, ...(sansIA ? { sansIA } : {}) } : { lancee: false, raison: "echec" };
 }
 
 /** L'adresse de la fiche après un ajout : avec la raison quand la recherche n'est pas partie (sauf « déjà connues », sans intérêt). */

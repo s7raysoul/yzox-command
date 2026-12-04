@@ -412,19 +412,26 @@ as $$
 declare
   v_p public.architectes_propositions;
   v_fiche public.architects;
+  v_fiche_id uuid;
   v_uid uuid := (select auth.uid());
 begin
   if not (select public.is_team_member()) or v_uid is null then
     raise exception 'Réservé à l''équipe.' using errcode = '42501';
   end if;
+  -- Les verrous dans le même ordre que le déclencheur des fiches (la fiche, puis ses propositions) : jamais d'interblocage
+  -- avec une écriture de la fiche qui retire ses propositions au même moment.
+  select p.architect_id into v_fiche_id from public.architectes_propositions p where p.id = p_proposition;
+  if v_fiche_id is null then
+    raise exception 'Proposition introuvable.' using errcode = 'P0002';
+  end if;
+  select a.* into v_fiche from public.architects a where a.id = v_fiche_id for update;
   select p.* into v_p from public.architectes_propositions p where p.id = p_proposition for update;
-  if v_p.id is null then
+  if v_p.id is null or v_p.architect_id is distinct from v_fiche.id then
     raise exception 'Proposition introuvable.' using errcode = 'P0002';
   end if;
   if v_p.etat <> 'a_verifier' then
     raise exception 'Cette proposition a déjà été décidée.' using errcode = '55000';
   end if;
-  select a.* into v_fiche from public.architects a where a.id = v_p.architect_id for update;
   if v_fiche.ne_plus_contacter then
     raise exception 'Cette fiche est marquée « ne plus contacter » : rien n''est écrit.' using errcode = '22023';
   end if;

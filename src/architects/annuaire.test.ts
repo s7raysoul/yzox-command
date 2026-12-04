@@ -201,7 +201,7 @@ test("nom trop court pour une fiche : refus, rien d'écrit", async () => {
   assert.equal(base.ecritures.length, 0);
 });
 
-const budget = (b: Partial<Budget>): Budget => ({ budget_usd: 5, depense_usd: 0, reste_usd: 5, recherches: 0, recherches_session: 0, en_cours: 0, en_cours_usd: 0, ...b });
+const budget = (b: Partial<Budget>): Budget => ({ budget_usd: 5, depense_usd: 0, reste_usd: 5, recherches: 0, recherches_session: 0, recherches_sans_ia: 0, en_cours: 0, en_cours_usd: 0, ...b });
 
 test("raisonDuPlafond : à 0, épuisé (moins qu'une recherche au pire), illisible ; sinon ça part", () => {
   const pire = coutAuPire();
@@ -227,7 +227,7 @@ test("raisonSurLaFiche : « ne plus contacter », collectivité, déjà connues,
   assert.equal(raisonSurLaFiche(f, true, { raisonAvant: "liquidation" }), "liquidation");
 });
 
-test("lancerApresAjout : plafond à 0 → la fiche reste créée, aucune tâche, la raison va dans l'adresse", async () => {
+test("lancerApresAjout : plafond à 0 ou IA pas branchée → la tâche part quand même pour l'étape sans IA (gratuite), et le dit", async () => {
   const base = fausseBase([{ id: "n1", name: "Atelier Essai Zorglub", email: null, phone: null, ne_plus_contacter: false, nature: "bureau" }]);
   let taches = 0;
   const l = await lancerApresAjout(base.client, "n1", {
@@ -235,9 +235,11 @@ test("lancerApresAjout : plafond à 0 → la fiche reste créée, aucune tâche,
     lireLeBudget: async () => budget({ budget_usd: 0, reste_usd: 0 }),
     lancer: async () => (taches++, { jobId: "j1" }),
   });
-  assert.deepEqual(l, { lancee: false, raison: "plafond-zero" });
-  assert.equal(taches, 0);
-  assert.equal(adresseApresAjout("n1", l), "/architectes/n1?recherche=plafond-zero");
+  assert.deepEqual(l, { lancee: true, jobId: "j1", sansIA: "plafond-zero" });
+  assert.equal(taches, 1);
+  assert.equal(adresseApresAjout("n1", l), "/architectes/n1");
+  const sansCle = await lancerApresAjout(base.client, "n1", { iaBranchee: false, lireLeBudget: async () => budget({}), lancer: async () => ({ jobId: "j2" }) });
+  assert.deepEqual(sansCle, { lancee: true, jobId: "j2", sansIA: "ia" });
 });
 
 test("lancerApresAjout : plafond suffisant → la tâche de la fiche part (une seule)", async () => {

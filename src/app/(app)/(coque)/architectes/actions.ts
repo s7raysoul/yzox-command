@@ -164,7 +164,8 @@ const MESSAGE_RECHERCHE = " La recherche de son e-mail et de son téléphone a c
 
 /** Ce que le message dit de la recherche après un ajout : partie, ou le plafond épuisé (la fiche, elle, ne lit que « à 0 »). */
 function suiteDuMessage(l: Lancement): string {
-  if (l.lancee) return MESSAGE_RECHERCHE;
+  // L'étape sans IA part toujours ; l'IA seulement si le plafond le permet (v4.13).
+  if (l.lancee) return l.sansIA ? " La lecture de son site a commencé, sans IA (sans coût) : le plafond ne couvre pas l'IA." : MESSAGE_RECHERCHE;
   return l.raison === "plafond-atteint" ? ` ${PLAFOND_ATTEINT}` : "";
 }
 

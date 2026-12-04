@@ -46,6 +46,7 @@ export function fauxClient(tables: Record<string, Ligne[]>, { budgetUsd = 5, fil
             // 20261212100000 : les recherches « session » à part.
             recherches: registre.filter((r) => r.declenchee_par !== "session" && r.declenchee_par !== "sans_ia").length,
             recherches_session: registre.filter((r) => r.declenchee_par === "session").length,
+            recherches_sans_ia: registre.filter((r) => r.declenchee_par === "sans_ia").length,
             en_cours: enCours().filter((r) => r.declenchee_par !== "session").length,
             en_cours_usd: enCours().filter((r) => r.declenchee_par !== "session").reduce((s, r) => s + Number(r.cout_usd), 0),
           },

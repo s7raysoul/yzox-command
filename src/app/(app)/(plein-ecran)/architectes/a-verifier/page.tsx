@@ -5,6 +5,7 @@ import { Carte } from "@/kit/carte";
 import { EnTeteSousPage } from "@/kit/en-tete-sous-page";
 import { EtatVide } from "@/kit/etat-vide";
 import { Ligne } from "@/kit/ligne";
+import { Avis } from "@/app/(app)/_outils/avis";
 import { requireUser } from "@/lib/auth";
 
 export const metadata: Metadata = { title: "Coordonnées à vérifier" };
@@ -21,7 +22,7 @@ const QUOI = { email: "e-mail", telephone: "téléphone", site: "site" } as cons
  */
 export default async function CoordonneesAVerifierPage() {
   const { supabase } = await requireUser();
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("architectes_propositions")
     .select("architect_id, sorte, architects(id, name, address, canton)")
     .eq("etat", "a_verifier")
@@ -47,7 +48,11 @@ export default async function CoordonneesAVerifierPage() {
       </div>
       <div className="flex flex-col gap-3 px-3 pt-4">
         <Carte titre="Fiches" compteur={liste.length || undefined}>
-          {liste.length === 0 ? (
+          {error ? (
+            <div className="px-[18px] pb-3">
+              <Avis ton="erreur">La liste n&apos;a pas pu se charger. Réessayez dans un instant.</Avis>
+            </div>
+          ) : liste.length === 0 ? (
             <EtatVide icone={ListChecks} titre="Rien à vérifier">
               Les coordonnées trouvées mais pas confirmées apparaîtront ici.
             </EtatVide>
