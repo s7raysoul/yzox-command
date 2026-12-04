@@ -201,6 +201,35 @@ Ce qui change pour l'équipe dès le déploiement :
 
 **Défaire** : Netlify, **Deploys**, le dernier déploiement de la v3.5 (07.11.2026), **Publish deploy**. Rien à défaire dans la base. Le numéro de build de `/login` redevient celui noté à l'étape 1. Attention : après ce retour en arrière, `main` contient toujours le correctif, et la prochaine publication de `main` le remettrait en ligne ; si le correctif lui-même est en cause, il faut d'abord le corriger ou l'annuler dans `main` (et vérifier dans Netlify que la publication automatique n'est pas restée bloquée sur l'ancien déploiement).
 
+### Mise à jour v4.11 « les coordonnées cherchées depuis la session de travail, sans coût » (en préparation, pas en ligne)
+
+Branche `coordonnees-session` (partie de `recherche-par-nom`, à mettre en ligne avec ou après la v4.10). Décision du patron (4.12.2026) : les recherches en masse ne passent plus par la clé payante ; la session de travail (son abonnement) rend pour chaque fiche le même rapport que l'IA payante, et l'application le vérifie exactement comme une recherche payante. La clé payante ne sert plus que par le bouton d'une fiche (et le matin, sous le plafond).
+
+**Ce qui change pour le patron.** Rien à faire de son côté. Les fiches reçoivent l'e-mail, le téléphone et le site qui passent la vérification (page relue, nom à côté, site du bureau, sites interdits, vie privée pour ce qui n'est pas un bureau), avec leur page source. Réglages, bloc « Coordonnées des architectes » : « Ce mois, N recherches faites depuis la session de travail… sans coût et hors plafond », et « Session (sans coût) » à côté de chacune dans « Dernières recherches ». Sur une fiche : « Dernière recherche il y a …, depuis la session de travail (sans coût) ». Le coût moyen constaté ne compte que les recherches payantes.
+
+**La migration** : `20261212100000_recherches_par_session` (une seule) :
+- `architectes_recherches.declenchee_par` accepte « session » ; un contrôle de la table interdit à une ligne « session » tout coût et tout jeton ;
+- `coordonnees_reserver_session(p_fiche, p_demande)` : la réservation « session », à 0 $, hors plafond, mais « ne plus contacter », « déjà en cours » et « réservé au serveur » gardés (clé de service seulement). `coordonnees_reserver` ne change pas : elle refuse toujours « session » et un coût de 0 ;
+- `coordonnees_solder` (même signature) refuse un coût ou des jetons pour une ligne « session » ; rien ne change pour une ligne payante ;
+- `coordonnees_budget()` : `recherches` et `en_cours*` ne comptent que les recherches payantes ; nouvelle clé `recherches_session`. Le dépensé ne change pas.
+- Compatible avec le code en ligne (il ne connaît pas « session » ; tant qu'aucune ligne « session » n'existe, les nombres sont les mêmes). Aucune fonction de note touchée, pas de recalcul. `price_items` non touchée. Essais : `supabase/tests/recherches_par_session.sql`.
+
+**Charge.** Réglages : 1 lecture lourde avant, 1 après (aucune lecture de plus). Fiche : 0 avant, 0 après (plus une lecture légère du registre, la dernière recherche de la fiche, par son index). Le script : par fiche, des lectures et écritures de tables, une réservation et un solde (gestes) ; une fiche à la fois ; une seule fois par processus, la liste des localités (quatre lectures de table).
+
+**Ordre de mise en ligne** (seulement après le « mets en ligne » du patron) :
+1. Relevé avant, en lecture seule : aucune tâche en cours ni en file ; nombre de fiches `architects`, avec e-mail, avec téléphone, avec site ; lignes de `architectes_recherches` par déclencheur ; `price_items` nombre et empreinte.
+2. `supabase db push --dry-run` : seulement `20261212100000_recherches_par_session` ; puis `supabase db push`. Contrôle : `select public.coordonnees_budget();` rend `recherches_session = 0` et les mêmes nombres qu'avant.
+3. Fusion dans `main`, contrôles sur `main`, `git push origin main` ; après le déploiement, `/login` 200, Réglages et une fiche s'ouvrent.
+4. **À blanc d'abord**, depuis la copie principale, avec le fichier d'environnement de la production (jamais commité) et le garde-fou de la cible :
+   `pnpm exec tsx --env-file=.env.production.local scripts/coordonnees-session.ts <dossier>/TOUT.jsonl --a-blanc --attendu https://rfpyxplthdvhybsecnfl.`
+   Le tableau s'écrit à côté du fichier (`resultats-session-…-a-blanc.tsv`) : gardés, refusés et motifs. Le montrer au patron.
+5. Puis pour de vrai, la même commande sans `--a-blanc` ; ensuite les fichiers des autres fiches (`autres-*.jsonl`, les règles de vie privée s'y appliquent telles quelles). Une coupure : relancer la même commande, les fiches déjà passées (ligne « session » au registre) sont sautées ; `--refaire` seulement pour les refaire exprès.
+6. Contrôle : `select declenchee_par, resultat, count(*), sum(cout_usd) from public.architectes_recherches group by 1, 2;` (« session » : somme 0) ; fiches avec e-mail, téléphone, site après ; `coordonnees_budget()` (le dépensé du mois n'a pas bougé) ; aucune ligne « session » restée « en_cours ».
+
+**Pour défaire** : remettre d'abord le code d'avant (`git revert` de la fusion, `git push`), puis `docs/defaire/20261212100000_recherches_par_session.sql` (SQL Editor, en une fois). Il efface les lignes « session » du registre (PERDU : leur trace, qui valait 0 $) ; les coordonnées écrites sur les fiches restent, avec leur page source. Pour retirer aussi ces coordonnées, il faudrait les repérer par le registre AVANT de défaire (`architect_id` des lignes « session » avec `email_trouve` / `telephone_trouve` / `site_trouve`) : à décider avec le patron.
+
+**Pas encore prouvé** : une écriture réelle en production ; les écrans en ligne. La mesure à blanc sur la base locale (251 fiches des lots, rapprochées par le nom) : 157 e-mails proposés, 87 gardés ; 168 téléphones proposés, 80 gardés ; 173 sites proposés, 78 vérifiés.
+
 ### Mise à jour v4.10 « chercher un architecte par son nom, dans le registre du commerce » (en préparation, pas en ligne)
 
 Branche `recherche-par-nom`. **Code seulement : aucune migration, aucune variable nouvelle.** La base a déjà l'origine « annuaire » et les colonnes de source (v4.9).

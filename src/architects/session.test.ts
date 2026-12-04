@@ -102,6 +102,10 @@ test("ligne : fiche_id, rapport, recherches_web, pages_ouvertes, ni plus ni moin
   assert.ok("erreur" in sansRecherches && sansRecherches.ficheId === ID, "l'identifiant est rendu pour le tableau");
   assert.ok("erreur" in lireLigne(JSON.stringify({ fiche_id: ID, rapport: rapport(), recherches_web: 1.5, pages_ouvertes: 0 })));
   assert.match((lireLigne(JSON.stringify({ fiche_id: ID, rapport: rapport(), recherches_web: 0, pages_ouvertes: 0, cout: 1 })) as { erreur: string }).erreur, /inconnus/);
+  // Le fichier rassemblé (TOUT.jsonl) : sans recherches_web ni pages_ouvertes, accepté avec 0 ; sans rapport, refusé.
+  const rassemblee = lireLigne(JSON.stringify({ fiche_id: ID, rapport: rapport() }));
+  assert.ok("ligne" in rassemblee && rassemblee.ligne.recherchesWeb === 0 && rassemblee.ligne.pagesOuvertes === 0);
+  assert.match((lireLigne(JSON.stringify({ fiche_id: ID })) as { erreur: string }).erreur, /rapport manquant/);
   assert.match((lireLigne(JSON.stringify({ fiche_id: ID, rapport: { ...rapport(), email: [] }, recherches_web: 0, pages_ouvertes: 0 })) as { erreur: string }).erreur, /^rapport : email/);
 });
 

@@ -114,7 +114,7 @@ export type LigneSession = { ficheId: string; rapport: Rapport; recherchesWeb: n
 const entierEntre = (v: unknown, min: number, max: number) => typeof v === "number" && Number.isInteger(v) && v >= min && v <= max;
 
 /**
- * Une ligne : { fiche_id, rapport, recherches_web, pages_ouvertes }, ni plus ni moins. Illisible ou mal formée : le défaut
+ * Une ligne : { fiche_id, rapport } et, facultatifs, recherches_web et pages_ouvertes ; rien d'autre. Illisible ou mal formée : le défaut
  * (et l'identifiant de la fiche s'il est lisible, pour le dire dans le tableau).
  */
 export function lireLigne(texte: string): { ligne: LigneSession } | { erreur: string; ficheId?: string } {
@@ -131,11 +131,13 @@ export function lireLigne(texte: string): { ligne: LigneSession } | { erreur: st
   const enTrop = Object.keys(o).filter((c) => !["fiche_id", "rapport", "recherches_web", "pages_ouvertes"].includes(c));
   if (enTrop.length) return avec(`champs inconnus dans la ligne : ${enTrop.slice(0, 5).map((c) => c.slice(0, 40)).join(", ")}`);
   if (!ficheId) return { erreur: "fiche_id : un identifiant (uuid)" };
-  if (!entierEntre(o.recherches_web, 0, 100)) return avec("recherches_web : un entier de 0 à 100");
-  if (!entierEntre(o.pages_ouvertes, 0, 1000)) return avec("pages_ouvertes : un entier de 0 à 1000");
+  // recherches_web et pages_ouvertes : facultatifs (le fichier rassemblé TOUT.jsonl ne les a pas ; 0 alors), validés s'ils sont là.
+  if (Object.hasOwn(o, "recherches_web") && !entierEntre(o.recherches_web, 0, 100)) return avec("recherches_web : un entier de 0 à 100");
+  if (Object.hasOwn(o, "pages_ouvertes") && !entierEntre(o.pages_ouvertes, 0, 1000)) return avec("pages_ouvertes : un entier de 0 à 1000");
+  if (!Object.hasOwn(o, "rapport")) return avec("rapport manquant");
   const r = validerRapport(o.rapport);
   if ("erreur" in r) return avec(`rapport : ${r.erreur}`);
-  return { ligne: { ficheId, rapport: r.rapport, recherchesWeb: o.recherches_web as number, pagesOuvertes: o.pages_ouvertes as number } };
+  return { ligne: { ficheId, rapport: r.rapport, recherchesWeb: (o.recherches_web as number | undefined) ?? 0, pagesOuvertes: (o.pages_ouvertes as number | undefined) ?? 0 } };
 }
 
 /** Le verdict sur une coordonnée : gardée (écrite, ou qui le serait à blanc), refusée avec son motif, ou pas demandée. */

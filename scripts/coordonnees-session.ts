@@ -1,7 +1,7 @@
 // Les rapports de coordonnées rendus par la session de travail (décision du patron, 4.12.2026), appliqués aux fiches avec
 // EXACTEMENT les vérifications de la recherche payante (src/architects/session.ts), sans aucun appel payant, à 0 $, hors
-// plafond. Chaque fichier .jsonl : une ligne par fiche, {"fiche_id", "rapport" (le schéma de report_contact),
-// "recherches_web", "pages_ouvertes"}.
+// plafond. Chaque fichier .jsonl : une ligne par fiche, {"fiche_id", "rapport" (le schéma de report_contact), et facultatifs
+// "recherches_web", "pages_ouvertes"} (TOUT.jsonl, le fichier rassemblé, ne les a pas : lu tel quel).
 //
 // Usage : pnpm coordonnees:session <fichiers.jsonl…> [--a-blanc] [--refaire] [--attendu <début de l'adresse de la base>]
 //   --a-blanc  toutes les vérifications, lecture des pages comprise, sans réserver ni rien écrire ; le même tableau ;
