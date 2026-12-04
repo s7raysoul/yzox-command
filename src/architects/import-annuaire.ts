@@ -51,18 +51,32 @@ export function requeteImport(canton: SigleCanton): string {
   if (!estCantonDImport(canton)) throw new Error("Canton refusé pour l'import.");
   return `PREFIX schema: <http://schema.org/>
 PREFIX admin: <https://schema.ld.admin.ch/>
-SELECT ?e ?nom ?canton ?localite ?cp ?rue ?uid ?forme WHERE { GRAPH <${REGISTRE_GRAPHE}> {
+SELECT ?e ?nom ?langue ?canton ?localite ?cp ?rue ?uid ?forme WHERE { GRAPH <${REGISTRE_GRAPHE}> {
   VALUES ?canton { "${canton}" }
   ?a schema:addressRegion ?canton .
   ?e schema:address ?a ; schema:name ?nom .
   FILTER(REGEX(?nom, "archit", "i"))
   ?e a admin:ZefixOrganisation .
+  BIND(LANG(?nom) AS ?langue)
   OPTIONAL { ?a schema:addressLocality ?localite }
   OPTIONAL { ?a schema:postalCode ?cp }
   OPTIONAL { ?a schema:streetAddress ?rue }
   OPTIONAL { ?e schema:identifier ?idn . ?idn schema:name "CompanyUID" ; schema:value ?uid }
   OPTIONAL { ?e schema:additionalType ?t . GRAPH ?g { ?t schema:name ?forme } FILTER(LANG(?forme) = "fr") }
 } } LIMIT ${IMPORT_LIMITE}`;
+}
+
+/** L'ordre des langues de la raison sociale : français, sans langue (la raison inscrite), allemand, italien, anglais, le reste. */
+export const ORDRE_DES_LANGUES = ["fr", "", "de", "it", "en"];
+
+/** Les lignes triées par la langue de leur nom (tri stable : à langue égale, l'ordre de la réponse reste). */
+export function lignesParLangue(lignes: unknown[]): unknown[] {
+  const rang = (l: unknown) => {
+    const v = (l as { langue?: { value?: unknown } } | null)?.langue?.value;
+    const i = ORDRE_DES_LANGUES.indexOf(typeof v === "string" ? v.toLowerCase() : "");
+    return i >= 0 ? i : ORDRE_DES_LANGUES.length;
+  };
+  return lignes.map((l, i) => ({ l, i, r: rang(l) })).sort((a, b) => a.r - b.r || a.i - b.i).map((x) => x.l);
 }
 
 export type LectureCanton = { ok: true; entreprises: EntrepriseRegistre[]; lignes: number } | { ok: false; raison: "delai" | "reseau" | "reponse" | "tronquee" };
@@ -74,7 +88,9 @@ export async function lireCantonAuRegistre(canton: SigleCanton, deps: Dependance
   const lignes = (r.json as { results?: { bindings?: unknown[] } } | null)?.results?.bindings;
   if (!Array.isArray(lignes)) return { ok: false, raison: "reponse" };
   if (lignes.length >= IMPORT_LIMITE) return { ok: false, raison: "tronquee" };
-  const lues = lireReponseRegistre(r.json);
+  // Une entreprise peut avoir sa raison sociale en plusieurs langues : la ligne gardée (la première par n° IDE, registre.ts)
+  // est choisie dans un ordre fixe, pas au hasard de la réponse.
+  const lues = lireReponseRegistre({ results: { bindings: lignesParLangue(lignes) } });
   if (!lues) return { ok: false, raison: "reponse" };
   // Seulement le canton demandé, et un nom qui dit vraiment « archit » (revérifié ici).
   return { ok: true, lignes: lignes.length, entreprises: lues.filter((e) => e.canton === canton && /archit/i.test(e.nom)) };
@@ -102,6 +118,8 @@ export type RaisonAVoir =
   | "succursale"
   /** La fiche du carnet n'a pas de canton, et tous les cantons n'ont pas été lus : on ne peut pas compter les homonymes. */
   | "fiche-sans-canton"
+  /** La fiche du carnet n'a pas de canton, et son adresse n'a pas le code postal du registre (peut-être à l'étranger). */
+  | "fiche-sans-canton-ailleurs"
   /** Le nom, sans « SA » ni « Sàrl », est trop court pour une fiche. */
   | "nom-trop-court"
   /** L'écriture a échoué (dit par l'exécution). */
@@ -114,6 +132,7 @@ export const PHRASES_A_VOIR: Record<RaisonAVoir, string> = {
   "homonyme-nouveau": "même nom qu'une autre entreprise créée par cet import",
   succursale: "succursale d'une entreprise créée par cet import (même nom)",
   "fiche-sans-canton": "même nom au carnet, fiche sans canton (tous les cantons n'ont pas été lus)",
+  "fiche-sans-canton-ailleurs": "même nom au carnet, fiche sans canton dont l'adresse n'a pas le code postal du registre",
   "nom-trop-court": "nom trop court pour une fiche",
   "echec-ecriture": "l'écriture a échoué",
 };
@@ -178,6 +197,9 @@ export function planDImport(entreprises: EntrepriseRegistre[], fiches: FicheImpo
       // complète une fiche sans canton quand une seule entreprise des quatre cantons porte ce nom (décision du 4.12.2026).
       if (l.fiche.canton || (candidats.get(cle) ?? 0) !== 1) return { sort: "a-voir", e, raison: "plusieurs-candidats", fiche: l.fiche };
       if (!tousLesCantons) return { sort: "a-voir", e, raison: "fiche-sans-canton", fiche: l.fiche };
+      // Une fiche sans canton peut être à l'étranger (un bureau français qui dépose à Genève) : seulement si son adresse est
+      // vide ou porte le code postal du registre.
+      if (!adresseCompatible(l.fiche.address, e.codePostal)) return { sort: "a-voir", e, raison: "fiche-sans-canton-ailleurs", fiche: l.fiche };
     } else if (l.par === "nom" && (candidats.get(`${cle}|${e.canton}`) ?? 0) !== 1) {
       return { sort: "a-voir", e, raison: "plusieurs-candidats", fiche: l.fiche };
     }
@@ -186,6 +208,24 @@ export function planDImport(entreprises: EntrepriseRegistre[], fiches: FicheImpo
     if (Object.keys(complement).length === 0) return { sort: "deja-la", e, fiche: l.fiche, neplusContacter: false };
     return { sort: "completer", e, fiche: l.fiche, complement };
   });
+}
+
+/** L'adresse d'une fiche est-elle vide, ou porte-t-elle ce code postal suisse (quatre chiffres, pas au milieu d'un nombre) ? */
+export function adresseCompatible(adresse: string | null, codePostal: string | null): boolean {
+  if (!adresse?.trim()) return true;
+  if (!codePostal || !/^\d{4}$/.test(codePostal)) return false;
+  return new RegExp(`(?<![\\d])${codePostal}(?![\\d])`).test(adresse);
+}
+
+/** Les succursales créées par le plan, par canton et au total (une succursale dont le siège n'est pas dans les quatre cantons). */
+export function succursalesCreees(plan: Pick<Decision, "sort" | "e">[]): Record<string, number> {
+  const n: Record<string, number> = {};
+  for (const d of plan)
+    if (d.sort === "creer" && estSuccursale(d.e)) {
+      n[d.e.canton ?? "?"] = (n[d.e.canton ?? "?"] ?? 0) + 1;
+      n.total = (n.total ?? 0) + 1;
+    }
+  return n;
 }
 
 /** La fiche à créer (mêmes champs que l'ajout un par un ; la nature est laissée à la base, public.nature_de_nom). */
@@ -223,13 +263,15 @@ export function bilanDuPlan(plan: Pick<Decision, "sort" | "e">[]): Bilan {
 
 export type LigneJournal =
   | { type: "debut"; lu_le: string; hote: string; cantons: string[] }
-  | { type: "cree"; id: string; uid: string; name_key: string }
+  // Seulement ce que la défaite lit : l'identifiant de la fiche et son n° IDE (aucun nom : une raison individuelle est le
+  // nom d'une personne).
+  | { type: "cree"; id: string; uid: string }
   | { type: "complete"; id: string; uid: string; champs: Complement };
 
 /** Ce que l'exécution demande à la base (la clé de service en vrai, une doublure dans les essais). */
 export interface BaseImport {
   lireFiches(): Promise<FicheImport[]>;
-  inserer(lignes: ReturnType<typeof ligneACreer>[]): Promise<{ ok: true; creees: { id: string; name_key: string; source_id: string | null }[] } | { ok: false; code: string | null }>;
+  inserer(lignes: ReturnType<typeof ligneACreer>[]): Promise<{ ok: true; creees: { id: string; source_id: string | null }[] } | { ok: false; code: string | null }>;
   /** Complète une fiche, chaque champ seulement s'il est encore vide ; rend vrai si la ligne a été écrite. */
   completer(id: string, champs: Complement): Promise<boolean>;
 }
@@ -249,8 +291,8 @@ export async function executerPlan(
 ): Promise<ResultatExecution> {
   const res: ResultatExecution = { creees: 0, completees: 0, echecs: [] };
   const aCreer = plan.filter((d): d is Extract<Decision, { sort: "creer" }> => d.sort === "creer");
-  const noter = (creees: { id: string; name_key: string; source_id: string | null }[]) => {
-    for (const c of creees) journal({ type: "cree", id: c.id, uid: c.source_id ?? "", name_key: c.name_key });
+  const noter = (creees: { id: string; source_id: string | null }[]) => {
+    for (const c of creees) journal({ type: "cree", id: c.id, uid: c.source_id ?? "" });
     res.creees += creees.length;
   };
   for (let i = 0; i < aCreer.length; i += PAQUET) {
@@ -287,7 +329,7 @@ export function baseSupabase(admin: Client): BaseImport {
       }
     },
     async inserer(lignes) {
-      const { data, error } = await admin.from("architects").insert(lignes).select("id, name_key, source_id");
+      const { data, error } = await admin.from("architects").insert(lignes).select("id, source_id");
       return error ? { ok: false, code: error.code ?? null } : { ok: true, creees: data ?? [] };
     },
     async completer(id, champs) {
@@ -341,6 +383,10 @@ export interface BaseDefaire {
 export type EtatFiche = { origine: string; source_nom: string | null; source_id: string | null; modifiee: boolean; rattachee: boolean; ne_plus_contacter: boolean };
 
 export type ResultatDefaire = {
+  /** Fiches de l'import (origine « annuaire ») qui portent en base la date de lecture d'un des lancements. */
+  enBaseALaDate: number;
+  /** Fiches créées selon le journal. */
+  dansLeJournal: number;
   supprimees: number;
   viderees: number;
   gardees: { id: string; raison: string }[];
@@ -356,11 +402,13 @@ const memeValeur = (a: unknown, b: unknown) => (a == null && b == null) || (a !=
  * par un lancement coupé avant d'écrire son journal sont retrouvées par leur date de lecture au registre.
  */
 export async function defaireImport(base: BaseDefaire, lignes: LigneJournal[], { aBlanc }: { aBlanc: boolean }): Promise<ResultatDefaire> {
-  const res: ResultatDefaire = { supprimees: 0, viderees: 0, gardees: [], dejaFait: 0 };
+  const res: ResultatDefaire = { enBaseALaDate: 0, dansLeJournal: 0, supprimees: 0, viderees: 0, gardees: [], dejaFait: 0 };
   const dates = lignes.flatMap((l) => (l.type === "debut" ? [l.lu_le] : []));
   const crees = new Map<string, string>();
   for (const l of lignes) if (l.type === "cree") crees.set(l.id, l.uid);
+  res.dansLeJournal = crees.size;
   const orphelines = dates.length ? await base.creeesLe(dates) : [];
+  res.enBaseALaDate = orphelines.length;
   for (const id of orphelines) if (!crees.has(id)) crees.set(id, "");
 
   const ids = [...crees.keys()];
@@ -408,9 +456,14 @@ export async function defaireImport(base: BaseDefaire, lignes: LigneJournal[], {
 export function baseDefaireSupabase(admin: Client): BaseDefaire {
   return {
     async creeesLe(dates) {
-      const { data, error } = await admin.from("architects").select("id").eq("origine", "annuaire").eq("source_nom", REGISTRE_SOURCE_NOM).in("source_lu_le", dates).limit(5000);
-      if (error) throw new Error(`Lecture impossible : ${error.message}`);
-      return (data ?? []).map((d) => d.id);
+      // Par tranches de 1 000 (l'API ne rend pas plus d'un coup).
+      const ids: string[] = [];
+      for (let de = 0; ; de += 1000) {
+        const { data, error } = await admin.from("architects").select("id").eq("origine", "annuaire").eq("source_nom", REGISTRE_SOURCE_NOM).in("source_lu_le", dates).order("id").range(de, de + 999);
+        if (error) throw new Error(`Lecture impossible : ${error.message}`);
+        ids.push(...(data ?? []).map((d) => d.id));
+        if ((data ?? []).length < 1000) return ids;
+      }
     },
     async etat(ids) {
       // Une lecture légère après l'autre (jamais en même temps).

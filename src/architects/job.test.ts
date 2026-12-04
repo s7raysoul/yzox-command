@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fauxClient } from "@/test/faux-client-architectes";
 import { DUREE_MAX_RECHERCHE_MS, RechercheEchouee, coutAuPire, type Consommation, type Dependances, type Rapport } from "./coordonnees";
-import { COUPURE_MS, DERNIER_DEPART_MS, MARGE_MS, runArchitectsJob, sansCollectivites } from "./job";
+import { COUPURE_MS, DERNIER_DEPART_MS, MARGE_MS, cherchableLeMatin, runArchitectsJob, sansCollectivites, sansImporteesSansChantier } from "./job";
 import { PLAFOND_ATTEINT, PLAFOND_A_ZERO } from "./plafond";
 import { phrasePassageArchitectes, phraseRechercheUneFiche } from "./phrases";
 
@@ -165,6 +165,24 @@ test("les collectivités (« Commune de … ») sont écartées de la file et co
   assert.equal(r.ecartees, 2);
   assert.equal(r.remaining, 0);
   assert.deepEqual(b.tables.architectes_recherches.map((l) => l.architect_id).sort(), ["a3", "a4"]);
+});
+
+test("les fiches importées du registre sans chantier ne sont pas cherchées le matin ; avec un chantier, elles le sont", async () => {
+  assert.equal(cherchableLeMatin({ origine: "annuaire", chantiers: 0 }), false);
+  assert.equal(cherchableLeMatin({ origine: "annuaire", chantiers: 1 }), true);
+  assert.equal(cherchableLeMatin({ origine: "avis", chantiers: 0 }), true);
+  assert.equal(cherchableLeMatin({ origine: "main" }), true);
+  assert.equal(sansImporteesSansChantier([{ origine: "annuaire", chantiers: 0 }, { origine: "main", chantiers: 0 }] as never).horsMatin, 1);
+  // a1, a2 : importées sans chantier ; a3 : importée avec un chantier ; a4 : citée par un avis.
+  const liste = fiches(4, (i) => (i < 3 ? { origine: "annuaire" } : { origine: "avis" }));
+  const b = fauxClient({ architects: liste, projects: [{ id: "p1", architect_id: "a3" }] }, { budgetUsd: 5 });
+  const s = service(0.01);
+  const r = (await runArchitectsJob(b.client, {}, { deps: s.deps, pause: 0 })) as unknown as Record<string, number>;
+  assert.equal(s.appels(), 2);
+  assert.deepEqual(b.tables.architectes_recherches.map((l) => l.architect_id).sort(), ["a3", "a4"]);
+  assert.equal(r.horsMatin, 2);
+  // Les deux importées sans chantier ne comptent pas comme « en attente ».
+  assert.equal(r.remaining, 0);
 });
 
 test("le bouton d'une fiche : « bouton » au registre ; un échec est dit simplement ; la phrase dit ce qui a été trouvé", async () => {

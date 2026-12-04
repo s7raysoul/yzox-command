@@ -6,7 +6,7 @@ import { lireBudget, type Budget } from "./plafond";
 
 // Le bloc « Recherche des coordonnées des architectes » des Réglages : le plafond du mois, ce qui a été dépensé, les fiches en
 // attente, les dernières recherches du registre. Charge réelle : UNE lecture lourde (coordonnees_budget, légère en fait :
-// la somme du mois du registre) ; le reste est lu dans les tables (un compte, huit lignes), hors de la file des lectures.
+// la somme du mois du registre) ; le reste est lu dans les tables (deux comptes, huit lignes), hors de la file des lectures.
 
 type Client = SupabaseClient<Database>;
 
@@ -23,20 +23,30 @@ export type DerniereRecherche = {
 
 export type EtatRecherche = { budget: Budget | null; enAttente: number | null; dernieres: DerniereRecherche[] };
 
-/** Les fiches en attente d'une recherche : les mêmes règles que coordonnees_a_chercher (sans les collectivités). */
+/**
+ * Les fiches en attente d'une recherche du matin : les mêmes règles que coordonnees_a_chercher (sans les collectivités), et
+ * sans les fiches importées du registre qu'aucun chantier ne cite (job.ts, cherchableLeMatin). Deux comptes légers de la
+ * table : les fiches qui ne viennent pas du registre, puis celles du registre qui ont au moins un chantier (jointure interne).
+ */
 export async function compterEnAttente(supabase: Client, maintenant = Date.now()): Promise<number | null> {
   const revoir = new Date(maintenant - RECHECK_DAYS * 86_400_000).toISOString();
   const reessai = new Date(maintenant - RETRY_FAILED_DAYS * 86_400_000).toISOString();
-  let q = supabase
-    .from("architects")
-    .select("id", { count: "exact", head: true })
-    .or("email.is.null,phone.is.null")
-    .eq("ne_plus_contacter", false)
-    .or(`email_checked_at.is.null,email_checked_at.lt.${revoir}`)
-    .or(`email_search_failed_at.is.null,email_search_failed_at.lt.${reessai}`);
-  for (const debut of ["commune d%", "ville d%", "etat d%", "état d%", "canton d%"]) q = q.not("name", "ilike", debut);
-  const { count, error } = await q;
-  return error ? null : (count ?? 0);
+  const compter = async (importees: boolean) => {
+    let q = supabase
+      .from("architects")
+      .select(importees ? "id, projects!inner(id)" : "id", { count: "exact", head: true })
+      .or("email.is.null,phone.is.null")
+      .eq("ne_plus_contacter", false)
+      .or(`email_checked_at.is.null,email_checked_at.lt.${revoir}`)
+      .or(`email_search_failed_at.is.null,email_search_failed_at.lt.${reessai}`);
+    q = importees ? q.eq("origine", "annuaire") : q.neq("origine", "annuaire");
+    for (const debut of ["commune d%", "ville d%", "etat d%", "état d%", "canton d%"]) q = q.not("name", "ilike", debut);
+    const { count, error } = await q;
+    return error ? null : (count ?? 0);
+  };
+  const autres = await compter(false);
+  const importees = autres === null ? null : await compter(true);
+  return autres === null || importees === null ? null : autres + importees;
 }
 
 /**

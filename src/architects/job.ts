@@ -1,3 +1,4 @@
+import { compterEnAttente } from "./reglages";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sleep } from "@/collectors/http";
 import type { Database } from "@/lib/database.types";
@@ -45,6 +46,10 @@ export type FicheEnFile = {
   manque: string[];
   rang: string;
   lettres_en_attente: number;
+  /** « avis », « main » ou « annuaire » (rendu par coordonnees_a_chercher). */
+  origine?: string;
+  /** Le nombre de chantiers reliés à la fiche (rendu par coordonnees_a_chercher). */
+  chantiers?: number;
 };
 
 /** Les prochaines fiches à chercher (coordonnees_a_chercher : lettre en attente, puis ajoutées à la main, puis par activité). */
@@ -59,6 +64,22 @@ export async function fileDesCoordonnees(admin: Admin, limite = FILE_DEMANDEE): 
 export function sansCollectivites(fiches: FicheEnFile[]) {
   const gardees = fiches.filter((f) => !nomDeCollectivite(f.name));
   return { gardees, ecartees: fiches.length - gardees.length };
+}
+
+/**
+ * Le matin ne cherche pas une fiche importée du registre du commerce (origine « annuaire », lot « import-annuaire ») tant
+ * qu'aucun chantier ne la cite : sinon les ~1 500 fiches importées d'un coup passeraient sous le plafond, sans les règles de
+ * l'ajout un par un (raisons individuelles comprises). Dès qu'un chantier la cite, elle redevient cherchable le matin. Le
+ * bouton de la fiche n'est pas concerné. Même règle pour le nombre « en attente » des Réglages (reglages.ts, compterEnAttente).
+ */
+export function cherchableLeMatin(f: Pick<FicheEnFile, "origine" | "chantiers">): boolean {
+  return !(f.origine === "annuaire" && (f.chantiers ?? 0) === 0);
+}
+
+/** La file sans les fiches importées qui n'ont aucun chantier (cherchableLeMatin). */
+export function sansImporteesSansChantier(fiches: FicheEnFile[]) {
+  const gardees = fiches.filter(cherchableLeMatin);
+  return { gardees, horsMatin: fiches.length - gardees.length };
 }
 
 /**
@@ -128,6 +149,8 @@ export type BilanRecherches = {
   resteUsd: number | null;
   /** Fiches encore en attente après ce passage. */
   remaining: number;
+  /** Fiches importées du registre, sans chantier, laissées de côté dans la file lue (cherchableLeMatin). */
+  horsMatin?: number;
   /** Collectivités écartées de la recherche dans la file lue. */
   ecartees: number;
   /** Pourquoi le passage s'est arrêté avant la fin (plafond, temps, solde, recherche web), en mots simples. */
@@ -311,7 +334,8 @@ export async function runArchitectsJob(
   if (!options.deps?.demander && !process.env.ANTHROPIC_API_KEY) return { skipped: IA_PAS_BRANCHEE, linked, created, reportes };
 
   const { total, fiches } = await fileDesCoordonnees(admin);
-  const { gardees, ecartees } = sansCollectivites(fiches);
+  const { gardees: sansCollectivite, ecartees } = sansCollectivites(fiches);
+  const { gardees, horsMatin } = sansImporteesSansChantier(sansCollectivite);
   const r = await chercherLaFile(
     admin,
     gardees.slice(0, MAX_PER_RUN).map((f) => f.id),
@@ -329,9 +353,12 @@ export async function runArchitectsJob(
     spentUsd: r.spentUsd,
     budgetUsd: apres?.budget_usd ?? null,
     resteUsd: apres?.reste_usd ?? null,
-    // Les collectivités restent dans la file de la base : elles ne comptent pas comme « en attente ».
-    remaining: Math.max(0, total - ecartees - r.tentees),
+    // Les collectivités et les fiches importées sans chantier restent dans la file de la base : elles ne comptent pas comme
+    // « en attente ». La file lue entière : ce qu'elle en dit ; plus longue que ce qui a été lu (les fiches importées en
+    // nombre) : le compte des Réglages (mêmes règles, toute la table, deux comptes légers), à défaut ce que la file lue en dit.
+    remaining: Math.max(0, (fiches.length >= FILE_DEMANDEE ? await compterEnAttente(admin).catch(() => null) : null) ?? total - ecartees - horsMatin - r.tentees),
     ecartees,
+    horsMatin,
     ...(r.arret ? { arret: r.arret } : {}),
     errors: [...reportsRates, ...r.errors].slice(0, 5),
   };

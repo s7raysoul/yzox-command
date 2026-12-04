@@ -3,6 +3,9 @@ import { test } from "node:test";
 import {
   IMPORT_LIMITE,
   PAQUET,
+  adresseCompatible,
+  lignesParLangue,
+  succursalesCreees,
   bilanDuPlan,
   defaireImport,
   executerPlan,
@@ -67,7 +70,8 @@ test("la requête : un canton de l'application seulement, le nom filtré par « 
   assert.throws(() => requeteImport('VD" } ?x ?y ?z . { "' as SigleCanton));
 });
 
-const ligne = (o: { uid: string; nom: string; canton?: string; forme?: string; id?: number }) => ({
+const ligne = (o: { uid: string; nom: string; canton?: string; forme?: string; id?: number; langue?: string }) => ({
+  ...(o.langue !== undefined ? { langue: { value: o.langue } } : {}),
   e: { value: `https://register.ld.admin.ch/zefix/company/${o.id ?? 1}` },
   nom: { value: o.nom },
   canton: { value: o.canton ?? "NE" },
@@ -101,6 +105,26 @@ test("la lecture d'un canton : la liquidation reconnue, le canton et « archit �
   assert.deepEqual(trop, { ok: false, raison: "tronquee" });
   const muet = await lireCantonAuRegistre("NE", { fetch: (async () => new Response("non", { status: 503 })) as unknown as typeof fetch });
   assert.deepEqual(muet, { ok: false, raison: "reponse" });
+});
+
+test("noms traduits : la raison sociale est choisie par langue (français, sans langue, allemand, italien, anglais)", async () => {
+  const r = await lireCantonAuRegistre("FR", {
+    fetch: reponse([
+      ligne({ uid: "CHE100000201", nom: "Zorglub Architektur AG", canton: "FR", langue: "de", id: 1 }),
+      ligne({ uid: "CHE100000201", nom: "Zorglub Architecture Ltd", canton: "FR", langue: "en", id: 1 }),
+      ligne({ uid: "CHE100000201", nom: "Zorglub Architecture SA", canton: "FR", langue: "fr", id: 1 }),
+      ligne({ uid: "CHE100000202", nom: "Bidule Architetto SA", canton: "FR", langue: "it", id: 2 }),
+      ligne({ uid: "CHE100000202", nom: "Bidule Architekt AG", canton: "FR", langue: "de", id: 2 }),
+      ligne({ uid: "CHE100000203", nom: "Truc Architects Ltd", canton: "FR", langue: "en", id: 3 }),
+      ligne({ uid: "CHE100000203", nom: "Truc architectes", canton: "FR", langue: "", id: 3 }),
+    ]),
+  });
+  assert.ok(r.ok);
+  assert.deepEqual(
+    r.entreprises.map((e) => e.nom),
+    ["Zorglub Architecture SA", "Truc architectes", "Bidule Architekt AG"],
+  );
+  assert.deepEqual(lignesParLangue([{ langue: { value: "xx" } }, { langue: { value: "it" } }]), [{ langue: { value: "it" } }, { langue: { value: "xx" } }]);
 });
 
 test("le plan : créer, liquidation, déjà là par le n° IDE, compléter sans écraser", () => {
@@ -152,6 +176,11 @@ test("le plan : le siège est créé avant sa succursale, même si la succursale
       ["VD", "succursale"],
     ],
   );
+  // Une succursale dont le siège n'est pas lu : créée à part, et comptée pour le bilan.
+  const seule = entreprise({ nom: "Zorglub Ailleurs AG, Zweigniederlassung Genf", canton: "GE", succursale: true });
+  const p = plan([seule], []);
+  assert.deepEqual(sorts(p), ["creer"]);
+  assert.deepEqual(succursalesCreees(p), { GE: 1, total: 1 });
   // Reconnue aussi par sa forme juridique, sans mention dans le nom.
   const parForme = entreprise({ nom: "Zorglub Siège SA", canton: "VD", forme: "Succursale suisse inscrite au registre du commerce" });
   assert.deepEqual(sorts(plan([parForme, siege], [])), ["creer", "a-voir:succursale"]);
@@ -163,6 +192,14 @@ test("le plan : fiche sans canton complétée s'il n'y a qu'un candidat dans les
   const p1 = plan([seule], fs);
   assert.deepEqual(sorts(p1), ["completer"]);
   assert.equal((p1[0] as Extract<Decision, { sort: "completer" }>).complement.canton, "NE");
+  // Une adresse étrangère (un bureau français qui dépose à Genève) : à voir, rien n'est écrit.
+  const etrangere = [fiche({ name_key: "zorglub essai", canton: null, address: "12 rue Fictive, 74100 Annemasse, France" })];
+  assert.deepEqual(sorts(plan([seule], etrangere)), ["a-voir:fiche-sans-canton-ailleurs"]);
+  // La même adresse que le registre (code postal 1700 de l'entreprise d'essai) : complétée.
+  assert.deepEqual(sorts(plan([entreprise({ nom: "Zorglub Essai SA", canton: "FR" })], [fiche({ name_key: "zorglub essai", canton: null, address: "Rue Fictive 2, 1700 Fribourg" })])), ["completer"]);
+  assert.equal(adresseCompatible(null, "1700"), true);
+  assert.equal(adresseCompatible("17000 Ville", "1700"), false);
+  assert.equal(adresseCompatible("Rue X 1, 1700 Fribourg", null), false);
   // Un seul canton lu : on ne peut pas compter les homonymes.
   assert.deepEqual(sorts(plan([seule], fs, false)), ["a-voir:fiche-sans-canton"]);
   // Deux candidats (l'un en liquidation compte aussi) : à voir, les deux.
@@ -289,6 +326,8 @@ test("l'exécution : par paquets de 50, journal au fil de l'eau ; relancée, ell
   assert.equal(r.completees, 1);
   assert.deepEqual(base.appels.inserts, [PAQUET, PAQUET, 20]);
   assert.equal(journal.filter((l) => l.type === "cree").length, 120);
+  // Le journal ne garde que ce que la défaite lit : aucun nom.
+  assert.deepEqual(Object.keys(journal.find((l) => l.type === "cree")!).sort(), ["id", "type", "uid"]);
   assert.equal(journal.filter((l) => l.type === "complete").length, 1);
 
   const p2 = plan(es, await base.lireFiches());
@@ -337,6 +376,9 @@ test("défaire : supprime les fiches créées et intactes, remet à vide les com
 
   const blanc = await defaireImport(base, relu.lignes, { aBlanc: true });
   assert.equal(blanc.supprimees, 3);
+  // Le tableau dit combien de fiches portent la date en base (5) et combien le journal en dit (4 : une ligne perdue).
+  assert.equal(blanc.enBaseALaDate, 5);
+  assert.equal(blanc.dansLeJournal, 4);
   assert.equal(base.lignes.length, 7);
 
   const r = await defaireImport(base, relu.lignes, { aBlanc: false });

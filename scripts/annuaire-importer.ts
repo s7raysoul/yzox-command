@@ -18,8 +18,8 @@
 // complétée, écrite au fil de l'eau : c'est lui qui sert à défaire). Relancé, l'import ne crée rien de plus ; coupé au
 // milieu, il se reprend en le relançant (les fiches déjà créées sont reconnues par leur n° IDE).
 import { execFileSync } from "node:child_process";
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve, sep } from "node:path";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { sleep } from "@/collectors/http";
 import { CANTONS_DE_L_APPLICATION, type SigleCanton } from "@/architects/cantons";
 import {
@@ -31,6 +31,7 @@ import {
   defaireImport,
   estCantonDImport,
   executerPlan,
+  succursalesCreees,
   lireCantonAuRegistre,
   lireJournal,
   planDImport,
@@ -71,7 +72,17 @@ function lireOptions(args: string[]): Options {
   return o;
 }
 
-/** Le dossier des tableaux : créé s'il le faut, refusé s'il est dans le dépôt. */
+/** Le chemin réel d'un dossier qui n'existe peut-être pas encore : celui de son premier parent qui existe, plus la suite. */
+function cheminReel(p: string): string {
+  let parent = resolve(p);
+  while (!existsSync(parent) && dirname(parent) !== parent) parent = dirname(parent);
+  return join(realpathSync(parent), relative(parent, resolve(p)));
+}
+
+/**
+ * Le dossier des tableaux : créé s'il le faut, refusé s'il est dans le dépôt. Les chemins réels sont comparés (liens suivis),
+ * sans tenir compte de la casse (le disque du Mac l'ignore).
+ */
 function dossierDeSortie(voulu: string): string {
   const d = resolve(voulu);
   let depot = process.cwd();
@@ -80,7 +91,9 @@ function dossierDeSortie(voulu: string): string {
   } catch {
     // Pas de git : le dossier courant tient lieu de dépôt.
   }
-  if (d === depot || d.startsWith(depot + sep)) throw new Error("--sortie : le dossier est dans le dépôt ; choisissez un dossier hors du dépôt.");
+  const reelD = cheminReel(d).toLowerCase();
+  const reelDepot = cheminReel(depot).toLowerCase();
+  if (reelD === reelDepot || reelD.startsWith(reelDepot + sep)) throw new Error("--sortie : le dossier est dans le dépôt ; choisissez un dossier hors du dépôt.");
   mkdirSync(d, { recursive: true });
   return d;
 }
@@ -139,8 +152,10 @@ async function importer(o: Options, hote: string) {
   // Les tableaux.
   const bilan = bilanDuPlan(plan);
   const cantons = [...o.cantons, "total"] as string[];
-  const lignesBilan: unknown[][] = [["canton", "lues_au_registre", ...SORTS]];
-  for (const c of cantons) lignesBilan.push([c, c === "total" ? entreprises.length : (lues[c]?.entreprises ?? 0), ...SORTS.map((s) => bilan[c]?.[s] ?? 0)]);
+  // « succursales créées » : comprises dans « creer » ; leur siège n'est pas dans les cantons lus (fiche à part).
+  const succursales = succursalesCreees(plan);
+  const lignesBilan: unknown[][] = [["canton", "lues_au_registre", ...SORTS, "dont_succursales_creees"]];
+  for (const c of cantons) lignesBilan.push([c, c === "total" ? entreprises.length : (lues[c]?.entreprises ?? 0), ...SORTS.map((s) => bilan[c]?.[s] ?? 0), succursales[c] ?? 0]);
   if (execution) {
     lignesBilan.push([]);
     lignesBilan.push(["écrit en base", "fiches créées", execution.creees, "fiches complétées", execution.completees, "échecs", execution.echecs.length]);
@@ -157,8 +172,8 @@ async function importer(o: Options, hote: string) {
   writeFileSync(fichiers.aVoir, tsv(lignesAVoir));
 
   console.log("");
-  console.log(["canton", ...SORTS].join("\t"));
-  for (const c of cantons) console.log([c, ...SORTS.map((s) => bilan[c]?.[s] ?? 0)].join("\t"));
+  console.log(["canton", ...SORTS, "dont succursales créées"].join("\t"));
+  for (const c of cantons) console.log([c, ...SORTS.map((s) => bilan[c]?.[s] ?? 0), succursales[c] ?? 0].join("\t"));
   if (execution) console.log(`Écrit : ${execution.creees} fiches créées, ${execution.completees} complétées, ${execution.echecs.length} échecs.`);
   console.log(`Bilan : ${fichiers.bilan}`);
   console.log(`À voir à la main : ${fichiers.aVoir} (${lignesAVoir.length - 1} lignes)`);
@@ -177,7 +192,8 @@ async function defaire(o: Options, hote: string) {
   console.log(`Base : ${hote}. ${lignes.length} lignes de journal (${illisibles} illisibles). ${o.aBlanc ? "À BLANC : rien ne sera écrit." : "Les fiches seront défaites."}`);
   const r = await defaireImport(baseDefaireSupabase(createAdminClient()), lignes, { aBlanc: o.aBlanc });
   const fichier = join(sortie, `defaire-${horodatage()}${o.aBlanc ? "-a-blanc" : ""}.tsv`);
-  writeFileSync(fichier, tsv([["fiches supprimées", r.supprimees], ["fiches remises à vide", r.viderees], ["déjà défaites", r.dejaFait], [], ["fiche gardée", "raison"], ...r.gardees.map((g) => [g.id, g.raison])]));
+  writeFileSync(fichier, tsv([["fiches créées selon le journal", r.dansLeJournal], ["fiches de l'import à cette date de lecture, en base", r.enBaseALaDate], ["fiches supprimées", r.supprimees], ["fiches remises à vide", r.viderees], ["déjà défaites", r.dejaFait], [], ["fiche gardée", "raison"], ...r.gardees.map((g) => [g.id, g.raison])]));
+  console.log(`Créées selon le journal : ${r.dansLeJournal}. En base à cette date de lecture : ${r.enBaseALaDate}.`);
   console.log(`Supprimées : ${r.supprimees}. Remises à vide : ${r.viderees}. Déjà défaites : ${r.dejaFait}. Gardées : ${r.gardees.length}.`);
   console.log(`Tableau : ${fichier}`);
 }
