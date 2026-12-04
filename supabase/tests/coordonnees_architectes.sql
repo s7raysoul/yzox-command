@@ -16,6 +16,11 @@
 begin;
 set local client_min_messages = warning;
 
+-- Les recherches déjà au registre (vraies : essai payant du 4.12.2026) sont reculées de deux mois DANS CETTE TRANSACTION
+-- ANNULÉE, pour que l'essai compte le mois à partir de zéro ; l'annulation finale les rend telles quelles (rien ne change
+-- dans la base).
+update public.architectes_recherches set cherche_le = cherche_le - interval '62 days';
+
 create function pg_temp.erreur(q text) returns text language plpgsql as $f$
 begin
   execute q;

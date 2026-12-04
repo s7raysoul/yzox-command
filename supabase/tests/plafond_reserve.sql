@@ -18,6 +18,11 @@
 begin;
 set local client_min_messages = warning;
 
+-- Les recherches déjà au registre (vraies : essai payant du 4.12.2026) sont reculées de deux mois DANS CETTE TRANSACTION
+-- ANNULÉE, pour que l'essai compte le mois à partir de zéro ; l'annulation finale les rend telles quelles (rien ne change
+-- dans la base).
+update public.architectes_recherches set cherche_le = cherche_le - interval '62 days';
+
 create function pg_temp.erreur(q text) returns text language plpgsql as $f$
 begin
   execute q;
@@ -53,10 +58,12 @@ create function pg_temp.reserver(k text, c numeric) returns jsonb language sql a
 grant execute on function pg_temp.erreur(text), pg_temp.membre(), pg_temp.serveur(), pg_temp.personne(), pg_temp.id(text),
   pg_temp.reserver(text, numeric) to authenticated, service_role, anon;
 
--- Le registre est vide au départ dans la base locale ; l'essai suppose qu'aucune recherche réelle n'a eu lieu ce mois-ci.
+-- Dans cette transaction, plus aucune recherche ce mois-ci (les vraies ont été reculées plus haut).
 do $$
 begin
-  assert (select n_recherches from t_avant) = 0, 'le registre doit être vide pour cet essai (base locale)';
+  assert not exists (select 1 from public.architectes_recherches
+                     where cherche_le >= date_trunc('month', now() at time zone 'Europe/Zurich') at time zone 'Europe/Zurich'),
+    'aucune recherche ce mois-ci dans la transaction de l''essai';
 end;
 $$;
 
@@ -75,7 +82,7 @@ begin
      and not has_table_privilege('service_role', 'public.architectes_recherches', 'delete')
      and not has_table_privilege('authenticated', 'public.architectes_recherches', 'insert'), 'registre : aucune écriture directe';
   foreach c in array array['public.coordonnees_reserver(uuid,numeric,text,text,text[])',
-                           'public.coordonnees_solder(uuid,text,numeric,integer,integer,integer,text,text,boolean,boolean,boolean)'] loop
+                           'public.coordonnees_solder(uuid,text,numeric,integer,integer,integer,text,text,boolean,boolean,boolean,text[])'] loop
     assert has_function_privilege('service_role', c, 'execute') and not has_function_privilege('authenticated', c, 'execute')
        and not has_function_privilege('anon', c, 'execute') and not has_function_privilege('public', c, 'execute'), c || ' : clé de service seulement';
     assert (select prosecdef and proconfig @> array['search_path=""'] from pg_proc where oid = c::regprocedure), c || ' : definer, search_path vide';
@@ -114,7 +121,7 @@ begin
   -- Plafond à 0 : refusé, rien d'écrit.
   j := pg_temp.reserver('essai plafond a', 1);
   assert not (j ->> 'accorde')::boolean and j ->> 'raison' = 'plafond_a_zero' and j -> 'recherche_id' = 'null'::jsonb, 'plafond à 0 : ' || j::text;
-  assert (select count(*) from public.architectes_recherches) = 0, 'plafond à 0 : rien d''écrit';
+  assert (select count(*) from public.architectes_recherches) = (select n_recherches from t_avant), 'plafond à 0 : rien d''écrit';
 end;
 $$;
 reset role;

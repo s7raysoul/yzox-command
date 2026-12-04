@@ -109,14 +109,14 @@ isOneToOne: false
                   ]
                 },"architectes_recherches": {
                   Row: {
-                    "architect_id": string | null,"cherche_le": string,"cout_reserve_usd": number | null,"cout_usd": number,"declenchee_par": string,"demande": (string)[],"email_trouve": boolean,"erreur": string | null,"etat": string,"id": string,"jetons_entree": number,"jetons_sortie": number,"modele": string | null,"recherches_web": number,"resultat": string | null,"site_trouve": boolean,"solde_le": string | null,"telephone_trouve": boolean
+                    "architect_id": string | null,"cherche_le": string,"cout_reserve_usd": number | null,"cout_usd": number,"declenchee_par": string,"demande": (string)[],"email_trouve": boolean,"erreur": string | null,"etat": string,"id": string,"jetons_entree": number,"jetons_sortie": number,"modele": string | null,"motifs": (string)[] | null,"recherches_web": number,"resultat": string | null,"site_trouve": boolean,"solde_le": string | null,"telephone_trouve": boolean
                   }
                   ComputedFields: never
                   Insert: {
-                    "architect_id"?: string | null,"cherche_le"?: string,"cout_reserve_usd"?: number | null,"cout_usd"?: number,"declenchee_par"?: string,"demande": (string)[],"email_trouve"?: boolean,"erreur"?: string | null,"etat"?: string,"id"?: string,"jetons_entree"?: number,"jetons_sortie"?: number,"modele"?: string | null,"recherches_web"?: number,"resultat"?: string | null,"site_trouve"?: boolean,"solde_le"?: string | null,"telephone_trouve"?: boolean
+                    "architect_id"?: string | null,"cherche_le"?: string,"cout_reserve_usd"?: number | null,"cout_usd"?: number,"declenchee_par"?: string,"demande": (string)[],"email_trouve"?: boolean,"erreur"?: string | null,"etat"?: string,"id"?: string,"jetons_entree"?: number,"jetons_sortie"?: number,"modele"?: string | null,"motifs"?: (string)[] | null,"recherches_web"?: number,"resultat"?: string | null,"site_trouve"?: boolean,"solde_le"?: string | null,"telephone_trouve"?: boolean
                   }
                   Update: {
-                    "architect_id"?: string | null,"cherche_le"?: string,"cout_reserve_usd"?: number | null,"cout_usd"?: number,"declenchee_par"?: string,"demande"?: (string)[],"email_trouve"?: boolean,"erreur"?: string | null,"etat"?: string,"id"?: string,"jetons_entree"?: number,"jetons_sortie"?: number,"modele"?: string | null,"recherches_web"?: number,"resultat"?: string | null,"site_trouve"?: boolean,"solde_le"?: string | null,"telephone_trouve"?: boolean
+                    "architect_id"?: string | null,"cherche_le"?: string,"cout_reserve_usd"?: number | null,"cout_usd"?: number,"declenchee_par"?: string,"demande"?: (string)[],"email_trouve"?: boolean,"erreur"?: string | null,"etat"?: string,"id"?: string,"jetons_entree"?: number,"jetons_sortie"?: number,"modele"?: string | null,"motifs"?: (string)[] | null,"recherches_web"?: number,"resultat"?: string | null,"site_trouve"?: boolean,"solde_le"?: string | null,"telephone_trouve"?: boolean
                   }
                   Relationships: [
                     {
@@ -135,14 +135,14 @@ isOneToOne: false
                   ]
                 },"architects": {
                   Row: {
-                    "address": string | null,"ajoute_le": string | null,"ajoute_par": string | null,"bureau_id": string | null,"canton": string | null,"canton_source": string | null,"created_at": string,"email": string | null,"email_checked_at": string | null,"email_confidence": string | null,"email_search_failed_at": string | null,"email_source_url": string | null,"id": string,"name": string,"name_key": string,"nature": string | null,"ne_plus_contacter": boolean,"ne_plus_contacter_le": string | null,"ne_plus_contacter_par": string | null,"ne_plus_contacter_raison": string | null,"notes": string | null,"origine": string,"phone": string | null,"phone_confidence": string | null,"phone_source_url": string | null,"source_id": string | null,"source_lu_le": string | null,"source_nom": string | null,"source_url": string | null,"updated_at": string,"website": string | null
+                    "address": string | null,"ajoute_le": string | null,"ajoute_par": string | null,"bureau_id": string | null,"canton": string | null,"canton_source": string | null,"created_at": string,"email": string | null,"email_checked_at": string | null,"email_confidence": string | null,"email_search_failed_at": string | null,"email_source_url": string | null,"id": string,"name": string,"name_key": string,"nature": string | null,"ne_plus_contacter": boolean,"ne_plus_contacter_le": string | null,"ne_plus_contacter_par": string | null,"ne_plus_contacter_raison": string | null,"notes": string | null,"origine": string,"phone": string | null,"phone_confidence": string | null,"phone_source_url": string | null,"source_id": string | null,"source_lu_le": string | null,"source_nom": string | null,"source_url": string | null,"updated_at": string,"website": string | null,"website_provenance": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "address"?: string | null,"ajoute_le"?: string | null,"ajoute_par"?: string | null,"bureau_id"?: string | null,"canton"?: string | null,"canton_source"?: string | null,"created_at"?: string,"email"?: string | null,"email_checked_at"?: string | null,"email_confidence"?: string | null,"email_search_failed_at"?: string | null,"email_source_url"?: string | null,"id"?: string,"name": string,"name_key": string,"nature"?: string | null,"ne_plus_contacter"?: boolean,"ne_plus_contacter_le"?: string | null,"ne_plus_contacter_par"?: string | null,"ne_plus_contacter_raison"?: string | null,"notes"?: string | null,"origine"?: string,"phone"?: string | null,"phone_confidence"?: string | null,"phone_source_url"?: string | null,"source_id"?: string | null,"source_lu_le"?: string | null,"source_nom"?: string | null,"source_url"?: string | null,"updated_at"?: string,"website"?: string | null
+                    "address"?: string | null,"ajoute_le"?: string | null,"ajoute_par"?: string | null,"bureau_id"?: string | null,"canton"?: string | null,"canton_source"?: string | null,"created_at"?: string,"email"?: string | null,"email_checked_at"?: string | null,"email_confidence"?: string | null,"email_search_failed_at"?: string | null,"email_source_url"?: string | null,"id"?: string,"name": string,"name_key": string,"nature"?: string | null,"ne_plus_contacter"?: boolean,"ne_plus_contacter_le"?: string | null,"ne_plus_contacter_par"?: string | null,"ne_plus_contacter_raison"?: string | null,"notes"?: string | null,"origine"?: string,"phone"?: string | null,"phone_confidence"?: string | null,"phone_source_url"?: string | null,"source_id"?: string | null,"source_lu_le"?: string | null,"source_nom"?: string | null,"source_url"?: string | null,"updated_at"?: string,"website"?: string | null,"website_provenance"?: string | null
                   }
                   Update: {
-                    "address"?: string | null,"ajoute_le"?: string | null,"ajoute_par"?: string | null,"bureau_id"?: string | null,"canton"?: string | null,"canton_source"?: string | null,"created_at"?: string,"email"?: string | null,"email_checked_at"?: string | null,"email_confidence"?: string | null,"email_search_failed_at"?: string | null,"email_source_url"?: string | null,"id"?: string,"name"?: string,"name_key"?: string,"nature"?: string | null,"ne_plus_contacter"?: boolean,"ne_plus_contacter_le"?: string | null,"ne_plus_contacter_par"?: string | null,"ne_plus_contacter_raison"?: string | null,"notes"?: string | null,"origine"?: string,"phone"?: string | null,"phone_confidence"?: string | null,"phone_source_url"?: string | null,"source_id"?: string | null,"source_lu_le"?: string | null,"source_nom"?: string | null,"source_url"?: string | null,"updated_at"?: string,"website"?: string | null
+                    "address"?: string | null,"ajoute_le"?: string | null,"ajoute_par"?: string | null,"bureau_id"?: string | null,"canton"?: string | null,"canton_source"?: string | null,"created_at"?: string,"email"?: string | null,"email_checked_at"?: string | null,"email_confidence"?: string | null,"email_search_failed_at"?: string | null,"email_source_url"?: string | null,"id"?: string,"name"?: string,"name_key"?: string,"nature"?: string | null,"ne_plus_contacter"?: boolean,"ne_plus_contacter_le"?: string | null,"ne_plus_contacter_par"?: string | null,"ne_plus_contacter_raison"?: string | null,"notes"?: string | null,"origine"?: string,"phone"?: string | null,"phone_confidence"?: string | null,"phone_source_url"?: string | null,"source_id"?: string | null,"source_lu_le"?: string | null,"source_nom"?: string | null,"source_url"?: string | null,"updated_at"?: string,"website"?: string | null,"website_provenance"?: string | null
                   }
                   Relationships: [
                     {
@@ -1911,7 +1911,7 @@ isOneToOne: true
 { Args: { "p_cout_au_pire": number,"p_declenchee_par": string,"p_demande"?: (string)[],"p_fiche": string,"p_modele": string }; Returns: Json
                            },
 "coordonnees_solder":
-{ Args: { "p_cout_usd": number,"p_email_trouve"?: boolean,"p_erreur"?: string,"p_jetons_entree"?: number,"p_jetons_sortie"?: number,"p_modele"?: string,"p_recherche": string,"p_recherches_web"?: number,"p_resultat": string,"p_site_trouve"?: boolean,"p_telephone_trouve"?: boolean }; Returns: Json
+{ Args: { "p_cout_usd": number,"p_email_trouve"?: boolean,"p_erreur"?: string,"p_jetons_entree"?: number,"p_jetons_sortie"?: number,"p_modele"?: string,"p_motifs"?: (string)[],"p_recherche": string,"p_recherches_web"?: number,"p_resultat": string,"p_site_trouve"?: boolean,"p_telephone_trouve"?: boolean }; Returns: Json
                            },
 "coordonnees_solder_perimees":
 { Args: Record<PropertyKey, never>; Returns: number
@@ -2062,6 +2062,9 @@ isOneToOne: true
 { Args: { "p_canton"?: string,"p_company"?: string,"p_kind"?: string,"p_limit"?: number,"p_min_score"?: number,"p_since": string }; Returns: {
               "canton": string,"commune": string,"heading": string,"id": string,"kind": string,"lat": number,"lon": number,"score": number,"window_end": string
             }[]
+                           },
+"motifs_valides":
+{ Args: { "p_motifs": (string)[] }; Returns: boolean
                            },
 "nature_de_nom":
 { Args: { "p_nom": string }; Returns: string

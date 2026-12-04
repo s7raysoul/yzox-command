@@ -16,6 +16,11 @@
 begin;
 set local client_min_messages = warning;
 
+-- Les recherches déjà au registre (vraies : essai payant du 4.12.2026) sont reculées de deux mois DANS CETTE TRANSACTION
+-- ANNULÉE, pour que l'essai compte le mois à partir de zéro ; l'annulation finale les rend telles quelles (rien ne change
+-- dans la base).
+update public.architectes_recherches set cherche_le = cherche_le - interval '62 days';
+
 create function pg_temp.erreur(q text) returns text language plpgsql as $f$
 begin
   execute q;
@@ -48,7 +53,9 @@ grant execute on function pg_temp.erreur(text), pg_temp.serveur(), pg_temp.id(te
 
 do $$
 begin
-  assert (select n_recherches from t_avant) = 0, 'le registre doit être vide pour cet essai (base locale)';
+  assert not exists (select 1 from public.architectes_recherches
+                     where cherche_le >= date_trunc('month', now() at time zone 'Europe/Zurich') at time zone 'Europe/Zurich'),
+    'aucune recherche ce mois-ci dans la transaction de l''essai';
 end;
 $$;
 
@@ -64,7 +71,7 @@ begin
      and not has_function_privilege('anon', 'public.coordonnees_delai_perime()', 'execute'), 'rien pour anon';
   assert (select prosecdef and proconfig @> array['search_path=""'] from pg_proc where oid = 'public.coordonnees_solder_perimees()'::regprocedure), 'definer, search_path vide';
   assert to_regprocedure('public.coordonnees_reserver(uuid,numeric,text,text,text[])') is not null
-     and to_regprocedure('public.coordonnees_solder(uuid,text,numeric,integer,integer,integer,text,text,boolean,boolean,boolean)') is not null
+     and to_regprocedure('public.coordonnees_solder(uuid,text,numeric,integer,integer,integer,text,text,boolean,boolean,boolean,text[])') is not null
      and to_regprocedure('public.coordonnees_budget()') is not null
      and to_regprocedure('public.coordonnees_a_chercher(integer,integer,integer)') is not null, 'signatures inchangées';
   -- Les trois fonctions disent « en cours » par la même définition.
