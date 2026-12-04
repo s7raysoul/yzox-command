@@ -184,7 +184,7 @@ export async function ajouterArchitecte(_prev: EtatAjout, formData: FormData): P
   return { cree: { id: r.id, message: r.message + suiteDuMessage(lancement), adresse: adresseApresAjout(r.id, lancement) } };
 }
 
-export type EtatRegistre = { error: string } | { id: string; adresse: string; message: string } | { incertain: string };
+export type EtatRegistre = { error: string } | { id: string; adresse: string; message: string } | { incertain: string; fiche: string };
 
 /**
  * « Ajouter et chercher ses coordonnées » (une entreprise du registre du commerce) : l'entreprise est relue au registre par
@@ -215,7 +215,8 @@ export async function ajouterDuRegistre(uid: string, { confirme = false, liste =
     },
   });
   if (r.etat === "refus") return { error: r.message };
-  if (r.etat === "incertain") return { incertain: r.message };
+  // Incertain : rien n'est écrit ; l'adresse de la fiche est rendue pour que l'écran propose « Ouvrir la fiche » et la confirmation.
+  if (r.etat === "incertain") return { incertain: r.message, fiche: ficheDepuisLaListe(r.id, liste) };
   // Le nom est au carnet pour une autre entreprise : rien n'est écrit, l'écran le dit (sans ouvrir la fiche de l'autre).
   if (r.etat === "homonyme") return { error: r.message };
   revalidatePath("/architectes");

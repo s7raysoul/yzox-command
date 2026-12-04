@@ -167,6 +167,9 @@ export function FormulaireAjout({ nom, canton: canton0, nature: natureDonnee, bu
       <Bouton type="submit" large icone={UserPlus} enCours={enCours || Boolean(etat?.cree)}>
         {enCours || etat?.cree ? "Ajout…" : "Ajouter au carnet"}
       </Bouton>
+      <p className="text-second text-encre-2">
+        Pour un bureau sans e-mail ou sans téléphone, l&apos;application les cherche ensuite toute seule, dans la limite du plafond réglé dans les Réglages. Pour une personne, rien ne part : le bouton de sa fiche le fait si vous le voulez.
+      </p>
     </form>
   );
 }

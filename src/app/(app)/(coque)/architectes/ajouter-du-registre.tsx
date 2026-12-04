@@ -25,28 +25,40 @@ const LIBELLES: Record<ModeAjout, { texte: string; lu: (nom: string) => string; 
  * entreprise, déjà au carnet, complétée là où elle est vide. « C'est la même entreprise » : le patron confirme un
  * rapprochement incertain. Un appui à la fois ; une erreur se dit sous le bouton. `liste` : la recherche d'où l'on vient.
  */
-export function AjouterDuRegistre({ uid, nom, mode, liste }: { uid: string; nom: string; mode: ModeAjout; liste: string }) {
+export function AjouterDuRegistre({ uid, nom, mode: modeDeLEcran, liste }: { uid: string; nom: string; mode: ModeAjout; liste: string }) {
   const router = useRouter();
   const montrer = useMessage();
   const [enCours, demarrer] = useTransition();
   const [erreur, setErreur] = useState<string | null>(null);
+  // Le serveur recompte au registre et peut juger « incertain » un rapprochement que l'écran croyait sûr (registre muet, nom
+  // très courant) : le bouton devient alors la confirmation, avec le lien vers la fiche, pour ne pas laisser dans une impasse.
+  const [incertaine, setIncertaine] = useState<string | null>(null);
+  const mode: ModeAjout = incertaine ? "confirmer" : modeDeLEcran;
   const l = LIBELLES[mode];
   const agir = () =>
     demarrer(async () => {
       setErreur(null);
       const r = await ajouterDuRegistre(uid, { confirme: mode === "confirmer", liste }).catch(() => ({ error: "L'ajout n'a pas pu se faire. Vérifiez la connexion et réessayez." }));
       if ("error" in r) return setErreur(r.error);
-      if ("incertain" in r) return setErreur(r.incertain);
+      if ("incertain" in r) {
+        setIncertaine(r.fiche);
+        return setErreur(r.incertain);
+      }
       montrer(r.message, { suivre: true });
       router.push(r.adresse);
     });
   const Icone = mode === "completer" ? FolderOpen : mode === "confirmer" ? MapPinPlus : UserPlus;
   return (
     <div className="flex min-w-0 flex-col items-start gap-1.5">
+      {incertaine && (
+        <Bouton variante="secondaire" taille="compacte" icone={FolderOpen} onClick={() => router.push(incertaine)} aria-label={`Ouvrir la fiche de ${nom} sans rien y changer`} className="max-sm:w-full">
+          Ouvrir la fiche
+        </Bouton>
+      )}
       <Bouton variante="secondaire" taille="compacte" icone={Icone} enCours={enCours} onClick={agir} aria-label={l.lu(nom)} className="max-sm:w-full">
         {enCours ? l.enCours : l.texte}
       </Bouton>
-      {erreur && !enCours && <Avis ton="erreur">{erreur}</Avis>}
+      {erreur && !enCours && <Avis ton={incertaine ? "attention" : "erreur"}>{erreur}</Avis>}
     </div>
   );
 }

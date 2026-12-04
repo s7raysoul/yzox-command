@@ -47,7 +47,9 @@ export function useJob(onDone?: (fin: { message?: string; sautee?: boolean }) =>
         if (borne) {
           const introuvable = status?.status === "error" && status.error === "Tâche introuvable.";
           rates = !status || introuvable ? rates + 1 : 0;
-          if (suiteDuSuivi({ depuisMs: Date.now() - debut, ratesDeSuite: rates, enFile: status?.status === "queued" }) === "ne-repond-pas") {
+          // Une tâche finie se dit finie, même à la limite de la durée : on ne la déclare pas muette (comme suivreLaTache).
+          const finie = !introuvable && (status?.status === "done" || status?.status === "error");
+          if (!finie && suiteDuSuivi({ depuisMs: Date.now() - debut, ratesDeSuite: rates, enFile: status?.status === "queued" }) === "ne-repond-pas") {
             setRunning(false);
             setError(PHRASE_NE_REPOND_PAS);
             return;
