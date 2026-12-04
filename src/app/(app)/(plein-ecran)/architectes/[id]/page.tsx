@@ -299,6 +299,8 @@ export default async function ArchitectPage({
               href={marque || !mailto ? undefined : mailto}
               pastille={<Mail />}
               titre={architect.email}
+              // Gardée par un membre : la mention se lit en entier (qui, quand).
+              sousTitreEntier={Boolean(parQuiGardee("email", architect.email))}
               sousTitre={marque ? "E-mail : ne plus contacter" : parQuiGardee("email", architect.email) ? `E-mail ${parQuiGardee("email", architect.email)}` : provenance ? `E-mail ${provenance}` : "E-mail"}
             />
           ) : (
@@ -309,6 +311,7 @@ export default async function ArchitectPage({
               href={marque || !tel ? undefined : tel}
               pastille={<Phone />}
               titre={architect.phone}
+              sousTitreEntier={Boolean(parQuiGardee("telephone", architect.phone))}
               sousTitre={marque ? "Téléphone : ne plus contacter" : parQuiGardee("telephone", architect.phone) ? `Téléphone ${parQuiGardee("telephone", architect.phone)}` : provenanceTel ? `Téléphone ${provenanceTel}` : "Téléphone"}
             />
           )}
