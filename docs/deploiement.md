@@ -201,7 +201,21 @@ Ce qui change pour l'équipe dès le déploiement :
 
 **Défaire** : Netlify, **Deploys**, le dernier déploiement de la v3.5 (07.11.2026), **Publish deploy**. Rien à défaire dans la base. Le numéro de build de `/login` redevient celui noté à l'étape 1. Attention : après ce retour en arrière, `main` contient toujours le correctif, et la prochaine publication de `main` le remettrait en ligne ; si le correctif lui-même est en cause, il faut d'abord le corriger ou l'annuler dans `main` (et vérifier dans Netlify que la publication automatique n'est pas restée bloquée sur l'ancien déploiement).
 
-### Mise à jour v4.12 « tous les architectes du registre du commerce, d'un coup, dans les quatre cantons » (en préparation, pas en ligne)
+### Mise à jour v4.12 « tous les architectes du registre du commerce, d'un coup, dans les quatre cantons » (en ligne depuis le 4.12.2026)
+
+**Fait le 4.12.2026** (accord du patron : « Oui, importez »). Avant, en lecture seule (11:18 UTC, hors de l'heure du matin) : 663 fiches (662 « avis », 1 « annuaire » ajoutée par le patron), aucune « ne plus contacter », aucune tâche en cours, 520 tâches, 650 recherches au registre, `price_items` 589 lignes. Fusion de `import-annuaire` dans `main` (`b563c96d`) ; sur `main` : types 0, style 0, 2 822 tests, 2 817 réussis, 0 échec, 5 sautés (voulus), construction réussie, les cinq fonctions de fond se chargent ; aucune migration. `git push origin main`, déploiement `6b12a20054adcd575919276a` prêt (la règle du matin est donc en ligne avant l'import) : `/login` 200 sur les deux adresses, `/architectes` et `/parametres` renvoient à la connexion sans session.
+**L'import** (depuis le Mac, `--attendu rfpyxplthdvhybsecnfl.supabase.co`, dossier `~/erigo-hors-depot/import-annuaire/`) : à blanc puis pour de vrai, les mêmes nombres :
+
+| canton | créées | complétées | en liquidation (laissées) | à voir à la main | dont succursales créées |
+|---|---|---|---|---|---|
+| VD | 680 | 17 | 26 | 17 | 7 |
+| FR | 176 | 68 | 9 | 13 | 5 |
+| GE | 502 | 0 | 18 | 6 | 4 |
+| NE | 72 | 12 | 3 | 3 | 2 |
+| total | 1 430 | 97 | 56 | 39 | 18 |
+
+0 échec. Relance : 0 créée, 0 complétée, 1 527 déjà là. Contrôle après : **2 093 fiches** (1 431 « annuaire », 662 « avis ») ; VD 760, FR 566, GE 504, NE 188, BE 36, 26 sans canton ; fiches importées : 1 245 « bureau », 186 « à classer » (entreprises individuelles, code postal et localité seulement), aucune dont le nom dit « liquidation » ; 172 fiches avec e-mail et 165 avec téléphone (inchangé) ; aucune tâche créée (520), aucune recherche créée (650), dépensé du mois inchangé (0,1235 $) ; `price_items` identique ; journal des fonctions sans erreur. Le journal de l'import (`journal-2026-12-04T11-23-02.jsonl`, identifiants et n° IDE seulement, plus les champs complétés) et la liste « à voir à la main » (39 lignes, sans nom) restent dans `~/erigo-hors-depot/import-annuaire/`, hors du dépôt : à garder tant que le patron peut vouloir défaire.
+La clé de service et les mots de passe reçus par les cases protégées sont effacés du Mac (`.env.production.local` et les fichiers des cases). **À faire le 5.12 au matin** : le contrôle de l'étape 6 (aucune recherche payante du matin sur une fiche du registre sans chantier).
 
 Branche `import-annuaire` (partie de `coordonnees-session`, à mettre en ligne après la v4.11, qui est en ligne). Étape 2 de « tous les architectes par canton » : les entreprises du registre du commerce dont le nom dit « archit… » (architecte, architecture, Architektur, Architetto), à Vaud, Fribourg, Genève et Neuchâtel, entrent au carnet d'un coup, par un script lancé depuis la copie principale. **Aucune migration.** Aucune recherche payante, aucune tâche : seulement des fiches (origine « annuaire », source `zefix`, n° IDE, date de lecture).
 
