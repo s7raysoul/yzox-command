@@ -216,7 +216,7 @@ test("la carte : avec un dossier (texte échappé, liens sûrs) ; un dossier hos
   assert.ok(!("erreur" in v));
   if ("erreur" in v) return;
   const dossier: Dossier = { ...v.dossier, registre: { ...v.dossier.registre, officiel: null } };
-  const html = renderToStaticMarkup(createElement(CeQuOnSait, { dossier, le: "2026-12-04T10:00:00Z", coutUsd: 0.42 }));
+  const html = renderToStaticMarkup(createElement(CeQuOnSait, { complet: { dossier, le: "2026-12-04T10:00:00Z", coutUsd: 0.42 }, gratuit: null }));
   assert.ok(html.includes("&lt;script&gt;") && !html.includes("<script>"), "échappé");
   assert.ok(html.includes("Zorglub, Pierre") && html.includes("CHF 20&#x27;000"));
   assert.ok(/rel="noopener noreferrer"/.test(html));
@@ -224,6 +224,20 @@ test("la carte : avec un dossier (texte échappé, liens sûrs) ; un dossier hos
   const hostile = dossierLu({ version: 1, registre: { personnes: [{ nom: "X", fonction: "Y", source: "javascript:alert(1)" }] }, bureau: { realisations: [{ titre: "T", source: "https://www.local.ch/x" }] } });
   assert.ok(hostile && hostile.registre.personnes.length === 0 && hostile.bureau.realisations.length === 0 && dossierVide(hostile));
   assert.equal(dossierLu({ version: 2 }), null);
+  // Une fiche « ne plus contacter » : les personnes du registre ne s'affichent pas.
+  const masque = renderToStaticMarkup(createElement(CeQuOnSait, { complet: { dossier, le: "2026-12-04T10:00:00Z", coutUsd: 0.42 }, gratuit: null, masquerPersonnes: true }));
+  assert.ok(!masque.includes("Zorglub, Pierre"));
+});
+
+test("la carte après la seule lecture gratuite (plafond à 0) : le registre lu par l'application, « Site lu sans IA le … », et pourquoi la recherche complète n'est pas faite", async () => {
+  const { dossierSansIA } = await import("./dossier");
+  const officiel = { ide: "CHE-123.456.789", raison: "Zorglub Architectes Sàrl", forme: "Société à responsabilité limitée", adresse: "Rue de l'Essai 1, 1700 Fribourg", but: "Bureau d'architecture.", source: "https://register.ld.admin.ch/zefix/company/1" };
+  const gratuit = dossierLu(dossierSansIA(officiel, "Adresses du site essayées : zorglub.ch (elle ne porte pas le nom et la localité). Rien de vérifié sur le site."))!;
+  const html = renderToStaticMarkup(createElement(CeQuOnSait, { complet: null, gratuit: { dossier: gratuit, le: "2026-12-04T10:00:00Z", coutUsd: 0 }, complementManquant: "plafond à 0,00 $" }));
+  assert.ok(html.includes("Registre du commerce") && html.includes("CHE-123.456.789") && html.includes("But"));
+  assert.ok(html.includes("Site lu sans IA le"));
+  assert.ok(html.includes("Recherche complète pas encore faite : plafond à 0,00 $"));
+  assert.ok(!html.includes("Le bureau"));
 });
 
 test("texte privé : naissance, adresse, numéro postal et localité, téléphone, e-mail, domicile, origine — coupé à la forme du registre, sinon écarté", async () => {

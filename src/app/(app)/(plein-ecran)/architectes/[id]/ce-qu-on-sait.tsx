@@ -12,85 +12,135 @@ function domaine(url: string): string {
 }
 
 /** « vu sur <domaine> », lien qui s'ouvre à côté sans transmettre la page d'origine (la source est déjà validée). */
-function VuSur({ url }: { url: string | null }) {
+function VuSur({ url, libelle = "vu sur" }: { url: string | null; libelle?: string }) {
   if (!url) return null;
   return (
-    <span className="text-encre-2">
-      {" "}
-      · vu sur{" "}
+    <p className="text-second text-encre-2">
+      {libelle}{" "}
       <a href={url} target="_blank" rel="noopener noreferrer" className="font-semibold text-action-texte underline [overflow-wrap:anywhere]">
         {domaine(url)}
       </a>
-    </span>
+    </p>
   );
 }
 
 function Rubrique({ titre, children }: { titre: string; children: React.ReactNode }) {
   return (
-    <div className="space-y-1.5 border-t border-filet px-[18px] py-3">
-      <h3 className="text-second font-bold text-encre">{titre}</h3>
+    <section className="space-y-2 border-t border-filet px-[18px] py-3">
+      <h3 className="text-courant font-bold text-encre">{titre}</h3>
       {children}
-    </div>
+    </section>
   );
 }
 
+/** Des lignes courtes « libellé : valeur », lisibles sur téléphone (texte courant, contraste plein). */
+function Lignes({ lignes }: { lignes: [string, string | null | undefined][] }) {
+  const pleines = lignes.filter((l): l is [string, string] => Boolean(l[1]));
+  if (pleines.length === 0) return null;
+  return (
+    <dl className="space-y-1">
+      {pleines.map(([libelle, valeur]) => (
+        <div key={libelle} className="text-courant text-encre [overflow-wrap:anywhere]">
+          <dt className="inline font-semibold">{libelle} : </dt>
+          <dd className="inline">{valeur}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+export type DossierAffiche = { dossier: Dossier; le: string; coutUsd: number | null };
+
 /**
- * Ce que la recherche complète a appris (v4.13), sous les coordonnées de la carte « Ce qu'on sait de ce bureau » : le registre
- * du commerce (lu par l'application, puis par l'IA : forme, capital, associés et gérants avec leurs parts), puis le bureau
- * (spécialités, réalisations), puis ce qui n'a pas été trouvé ; chaque bloc avec sa page. Tout est du texte (échappé par
- * React) ; les liens viennent de sources validées (http(s), publiques, jamais un site interdit).
+ * Ce que l'application sait de ce bureau, sous les coordonnées de la carte « Ce qu'on sait de ce bureau » (v4.13) :
+ *   - « Registre du commerce » : ce que l'application a lu elle-même au registre ouvert (raison, IDE, forme, adresse, but),
+ *     puis ce que la recherche complète a trouvé (capital, inscription, siège, associés et gérants avec leurs parts, un par
+ *     ligne ; jamais pour une fiche « ne plus contacter ») ;
+ *   - « Le bureau » : spécialités, réalisations ;
+ *   - « Pas trouvé » ;
+ *   - la lecture gratuite du site (« Site lu sans IA le … »), durable, et la date et le coût de la recherche complète.
+ * Tout est du texte (échappé par React) ; les liens viennent de sources validées (http(s), publiques, jamais un site interdit).
  */
-export function CeQuOnSait({ dossier, le, coutUsd }: { dossier: Dossier; le: string; coutUsd: number | null }) {
-  const r = dossier.registre;
-  const o = r.officiel;
-  const b = dossier.bureau;
-  const champs = [
-    r.forme ?? o?.forme ? `Forme : ${r.forme ?? o?.forme}` : null,
-    r.capital ? `Capital : ${r.capital}` : null,
-    r.dateInscription ? `Inscrite le ${r.dateInscription}` : null,
-    r.siege ? `Siège : ${r.siege}` : null,
-  ].filter(Boolean);
+export function CeQuOnSait({
+  complet,
+  gratuit,
+  masquerPersonnes = false,
+  complementManquant = null,
+}: {
+  /** Le dernier dossier de la recherche complète, ou null. */
+  complet: DossierAffiche | null;
+  /** Le dernier dossier gratuit (registre lu par l'application, lecture du site) plus récent que la recherche complète, ou null. */
+  gratuit: DossierAffiche | null;
+  masquerPersonnes?: boolean;
+  /** Pourquoi la recherche complète n'est pas faite (« plafond à 0 $ »), ou null. */
+  complementManquant?: string | null;
+}) {
+  const d = complet?.dossier ?? gratuit?.dossier;
+  if (!d) return null;
+  const r = complet?.dossier.registre ?? null;
+  const o = complet?.dossier.registre.officiel ?? gratuit?.dossier.registre.officiel ?? null;
+  const b = complet?.dossier.bureau ?? null;
+  const personnes = masquerPersonnes ? [] : (r?.personnes ?? []);
+  const lecture = gratuit?.dossier.lectureGratuite ?? complet?.dossier.lectureGratuite ?? null;
+  const leLecture = gratuit?.dossier.lectureGratuite ? gratuit.le : complet?.le;
+  const champsIA: [string, string | null | undefined][] = r
+    ? [
+        ["Forme", r.forme],
+        ["Capital", r.capital],
+        ["Inscription", r.dateInscription],
+        ["Siège", r.siege],
+      ]
+    : [];
   return (
     <>
-      {(o || champs.length > 0 || r.personnes.length > 0) && (
+      {(o || champsIA.some((c) => c[1]) || personnes.length > 0) && (
         <Rubrique titre="Registre du commerce">
           {o && (
-            <p className="text-second text-encre [overflow-wrap:anywhere]">
-              {[o.raison, o.ide ? `IDE ${o.ide}` : null, o.adresse].filter(Boolean).join(" · ")}
-              <VuSur url={o.source} />
-            </p>
+            <>
+              <Lignes
+                lignes={[
+                  ["Raison sociale", o.raison],
+                  ["N° IDE", o.ide],
+                  ["Forme", r?.forme ? null : o.forme],
+                  ["Adresse", o.adresse],
+                  ["But", o.but],
+                ]}
+              />
+              <VuSur url={o.source} libelle="vu au registre du commerce ouvert :" />
+            </>
           )}
-          {o?.but && <p className="text-second text-encre-2 [overflow-wrap:anywhere]">But : {o.but}</p>}
-          {champs.length > 0 && (
-            <p className="text-second text-encre [overflow-wrap:anywhere]">
-              {champs.join(" · ")}
-              <VuSur url={r.source} />
-            </p>
+          {champsIA.some((c) => c[1]) && (
+            <>
+              <Lignes lignes={champsIA} />
+              <VuSur url={r?.source ?? null} />
+            </>
           )}
-          {r.personnes.length > 0 && (
-            <ul className="space-y-1">
-              {r.personnes.map((p, i) => (
-                <li key={i} className="text-second text-encre [overflow-wrap:anywhere]">
-                  <span className="font-semibold">{p.nom}</span> — {[p.fonction, p.parts, p.signature].filter(Boolean).join(" · ")}
-                  {p.source !== r.source && <VuSur url={p.source} />}
+          {personnes.length > 0 && (
+            <ul className="space-y-1.5">
+              {personnes.map((p, i) => (
+                <li key={i} className="text-courant text-encre [overflow-wrap:anywhere]">
+                  <span className="font-semibold">{p.nom}</span>
+                  <span>, {[p.fonction, p.parts, p.signature].filter(Boolean).join(", ")}</span>
+                  {p.source !== r?.source && <VuSur url={p.source} />}
                 </li>
               ))}
             </ul>
           )}
         </Rubrique>
       )}
-      {(b.taille || b.specialites.length > 0 || b.realisations.length > 0) && (
+      {b && (b.taille || b.specialites.length > 0 || b.realisations.length > 0) && (
         <Rubrique titre="Le bureau">
-          {(b.taille || b.specialites.length > 0) && (
-            <p className="text-second text-encre [overflow-wrap:anywhere]">
-              {[b.taille, b.specialites.length ? `Spécialités : ${b.specialites.join(", ")}` : null].filter(Boolean).join(" · ")}
-              <VuSur url={b.source} />
-            </p>
-          )}
+          <Lignes
+            lignes={[
+              ["Taille", b.taille],
+              ["Spécialités", b.specialites.length ? b.specialites.join(", ") : null],
+            ]}
+          />
+          {(b.taille || b.specialites.length > 0) && <VuSur url={b.source} />}
           {b.realisations.length > 0 && (
-            <ul className="space-y-1">
+            <ul className="space-y-1.5">
               {b.realisations.map((x, i) => (
-                <li key={i} className="text-second text-encre [overflow-wrap:anywhere]">
+                <li key={i} className="text-courant text-encre [overflow-wrap:anywhere]">
                   {[x.titre, x.lieu, x.annee].filter(Boolean).join(", ")}
                   <VuSur url={x.source} />
                 </li>
@@ -99,15 +149,32 @@ export function CeQuOnSait({ dossier, le, coutUsd }: { dossier: Dossier; le: str
           )}
         </Rubrique>
       )}
-      {dossier.nonTrouve.length > 0 && (
+      {complet && complet.dossier.nonTrouve.length > 0 && (
         <Rubrique titre="Pas trouvé">
-          <p className="text-second text-encre-2 [overflow-wrap:anywhere]">{dossier.nonTrouve.join(" · ")}</p>
+          <ul className="space-y-1">
+            {complet.dossier.nonTrouve.map((t, i) => (
+              <li key={i} className="text-courant text-encre [overflow-wrap:anywhere]">
+                {t}
+              </li>
+            ))}
+          </ul>
         </Rubrique>
       )}
-      <p className="border-t border-filet px-[18px] pt-2 text-second text-encre-2">
-        Recherche complète du {longDate(le)}
-        {coutUsd !== null && coutUsd > 0 ? ` (${dollars(coutUsd)})` : ""}.
-      </p>
+      <div className="space-y-1 border-t border-filet px-[18px] py-3 text-second text-encre-2">
+        {lecture && leLecture && (
+          <p className="[overflow-wrap:anywhere]">
+            Site lu sans IA le {longDate(leLecture)} : {lecture}
+          </p>
+        )}
+        {complet ? (
+          <p>
+            Recherche complète du {longDate(complet.le)}
+            {complet.coutUsd !== null && complet.coutUsd > 0 ? ` (${dollars(complet.coutUsd)})` : ""}.
+          </p>
+        ) : (
+          <p>Recherche complète pas encore faite{complementManquant ? ` : ${complementManquant}` : "."}</p>
+        )}
+      </div>
     </>
   );
 }

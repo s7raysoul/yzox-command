@@ -696,3 +696,12 @@ export function dossierVide(d: Dossier): boolean {
   const r = d.registre;
   return !r.officiel && !r.forme && !r.capital && !r.dateInscription && !r.siege && r.personnes.length === 0 && !d.bureau.taille && d.bureau.specialites.length === 0 && d.bureau.realisations.length === 0;
 }
+
+/** Une recherche complète plus récente que cela : « Mettre à jour » demande une confirmation avant de relancer l'IA. */
+export const DELAI_CONFIRMATION_MS = 7 * 86_400_000;
+
+/** La dernière recherche complète date-t-elle de moins de sept jours ? */
+export function rechercheCompleteRecente(le: string | null | undefined, maintenant = Date.now()): boolean {
+  const t = le ? new Date(le).getTime() : NaN;
+  return Number.isFinite(t) && maintenant - t < DELAI_CONFIRMATION_MS;
+}
