@@ -248,13 +248,13 @@ Une coordonnée n'est à retirer que si la fiche n'a pas été modifiée depuis 
 
 **Mesure à blanc** (base locale, 4.12.2026, pages lues pour de vrai) sur `TOUT.jsonl` rapproché par le nom : 285 fiches (277 vérifiées, 8 qui avaient déjà tout), les mêmes rapports avec les règles d'avant puis d'après :
 
-| | proposés | gardés avant | gardés après |
-|---|---|---|---|
-| e-mails | 178 | 97 | 111 |
-| téléphones | 189 | 89 | 108 |
-| sites (fiche sans site) | 197 | 86 | 99 |
+| | proposés | gardés avant | après les corrections | après la relecture |
+|---|---|---|---|---|
+| e-mails | 178 | 97 | 111 | 107 |
+| téléphones | 189 | 89 | 108 | 103 |
+| sites (fiche sans site) | 197 | 86 | 99 | 91 |
 
-46 coordonnées ou sites nouvellement gardés, aucun perdu. Refus restants, les plus nombreux : site non vérifié 98, nom absent 49 (surtout des fiches dont le nom colle une personne devant le bureau), confiance faible 25, trop loin 24, coupure 19. `AUTRES.jsonl` (fiches qui ne sont pas des bureaux, 131 rapprochées) : 5 e-mails et 8 téléphones proposés, 1 et 1 gardés (confiance « moyenne »), les règles de vie privée telles quelles.
+Les corrections : 46 coordonnées ou sites nouvellement gardés, aucun perdu. La relecture (le nom collé ne vaut pour un site que s'il a un mot distinctif) en retire 17 sur 10 fiches, toutes de vrais bureaux au nom fait d'un sigle et d'un mot du métier (« 3B Architecture », « OB Architectes »…) : le prix voulu contre un commerce homonyme. Refus restants, les plus nombreux : site non vérifié 98, nom absent 49 (surtout des fiches dont le nom colle une personne devant le bureau), confiance faible 25, trop loin 24, coupure 19. `AUTRES.jsonl` (fiches qui ne sont pas des bureaux, 131 rapprochées) : 5 e-mails et 8 téléphones proposés, 1 et 1 gardés (confiance « moyenne »), les règles de vie privée telles quelles.
 
 **Pas encore prouvé** : une écriture réelle en production ; les écrans en ligne.
 
