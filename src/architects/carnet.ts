@@ -241,12 +241,47 @@ export function phraseDuCarnet(r: Pick<ReponseChercher, "total" | "avecEmail">, 
     if (!(f.q || f.canton || f.aLaMain || f.nature || f.nePlusContacter)) return "Aucun architecte pour l'instant.";
     return `${[feminin ? "Aucune" : "Aucun", motDuCompte(1, f.nature), precisions].filter(Boolean).join(" ")}.`;
   }
-  return `${[`${formatN(r.total)} ${motDuCompte(r.total, f.nature)}`, precisions].filter(Boolean).join(" ")}, dont ${formatN(r.avecEmail)} avec e-mail.`;
+  // L'ordre se dit aussi : au téléphone, la pastille « De A à Z » peut être hors de l'écran.
+  const ordre = f.tri === "nom" ? " De\u00a0A\u00a0à\u00a0Z." : "";
+  return `${[`${formatN(r.total)} ${motDuCompte(r.total, f.nature)}`, precisions].filter(Boolean).join(" ")}, dont ${formatN(r.avecEmail)} avec e-mail.${ordre}`;
 }
 
-/** « 50 sur 416 montrés. » sous une liste qui continue ; null quand tout est montré. */
-export function phraseDeLaSuite(montres: number, total: number): string | null {
-  return total > montres ? `${formatN(montres)} sur ${formatN(total)} montrés.` : null;
+/** « 50 sur 416 montrés. » (« montrées » pour des personnes ou des fiches à classer) ; null quand tout est montré. */
+export function phraseDeLaSuite(montres: number, total: number, nature: FiltreNature | null = null): string | null {
+  const feminin = nature === "personne" || nature === "inconnue";
+  return total > montres ? `${formatN(montres)} sur ${formatN(total)} montré${feminin ? "e" : ""}s.` : null;
+}
+
+/** Le plus grand nombre de fiches relues d'un coup au retour (la base en rend 200 au plus par appel). */
+export const MONTRES_MAX = 200;
+
+/**
+ * Le nombre de fiches montrées, lu dans l'adresse (`n`, posé par « Voir la suite ») : au retour d'une fiche, la liste se
+ * relit en une seule lecture jusqu'à l'endroit quitté. Entre une page et MONTRES_MAX ; une valeur fausse vaut une page.
+ */
+export function lireNombreMontre(p: Parametres): number {
+  const n = Number.parseInt(premier(p.n), 10);
+  if (!Number.isFinite(n) || n <= FICHES_PAR_PAGE) return FICHES_PAR_PAGE;
+  return Math.min(MONTRES_MAX, n);
+}
+
+/** L'adresse de la page avec le nombre montré (rien au-dessous d'une page ; plafonné à MONTRES_MAX). */
+export function adresseAvecNombre(f: Filtres, montres: number): string {
+  const href = adresseDuCarnet(f);
+  const n = Math.min(MONTRES_MAX, Math.floor(montres));
+  if (n <= FICHES_PAR_PAGE) return href;
+  return `${href}${href.includes("?") ? "&" : "?"}n=${n}`;
+}
+
+/**
+ * Ce que l'écran propose quand la liste est vide : rien pour « Ne plus contacter » ni « À classer » (ajouter n'y a pas de
+ * sens) ; sinon « Ajouter un architecte », prérempli avec le nom cherché seulement s'il ressemble à un nom entier (au moins
+ * deux mots : « Marie Dupont », « Atelier Lumière ») ; « dup » ou « dupont » seuls ne préremplissent rien.
+ */
+export function ajoutPropose(f: Filtres): { nom: string | null } | null {
+  if (f.nePlusContacter || f.nature === "inconnue") return null;
+  const mots = searchKey(f.q).split(" ").filter((m) => m.length >= 2);
+  return { nom: mots.length >= 2 ? f.q : null };
 }
 
 /** « Bulle, FR » : la localité et le canton, comme le lieu d'un chantier ; le canton seul quand la localité manque. */

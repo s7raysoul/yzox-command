@@ -4,8 +4,11 @@ import { test } from "node:test";
 import { champDuRefus, lireReponseAjout, validerAjout, type ChampAjout } from "./ajout";
 import { CANTONS, cantonsPourChoisir, nomDuCanton } from "./cantons";
 import {
+  adresseAvecNombre,
   adresseDuCarnet,
+  ajoutPropose,
   argumentsDeRecherche,
+  lireNombreMontre,
   lireFiltres,
   lireReponseChercher,
   pastillesDesCantons,
@@ -225,11 +228,7 @@ test("ajout : les valeurs sont nettoyées (canton en sigle, e-mail en minuscules
 
 test("ajout : la réponse de la base (cree, existe, refus 22023, autre erreur)", () => {
   assert.deepEqual(lireReponseAjout({ action: "cree", message: "Personne ajoutée.", bureau: { id: "u1" } }, null), { etat: "cree", id: "u1", message: "Personne ajoutée." });
-  assert.deepEqual(lireReponseAjout({ action: "existe", message: "Ce bureau est déjà dans le carnet.", bureau: { id: "u2" } }, null), {
-    etat: "existe",
-    id: "u2",
-    message: "Ce bureau est déjà dans le carnet.",
-  });
+  assert.equal(lireReponseAjout({ action: "existe", message: "Une personne porte déjà ce nom.", bureau: { id: "u2" } }, null).etat, "existe");
   assert.deepEqual(lireReponseAjout(null, { code: "22023", message: "L'adresse e-mail n'est pas valide." }), { etat: "refus", champ: "email", message: "L'adresse e-mail n'est pas valide." });
   assert.equal(lireReponseAjout(null, { code: "57014", message: "canceling statement" }).etat, "echec");
   assert.equal(lireReponseAjout({ action: "cree" }, null).etat, "echec");
@@ -256,4 +255,57 @@ test("ajout : chaque refus de la base va près de son champ", () => {
   for (const [message, champ] of attendus) assert.equal(champDuRefus(message), champ, message);
   const sql = readFileSync("supabase/migrations/20261207100000_architectes_personnes.sql", "utf8");
   for (const [message] of attendus) assert.ok(sql.includes(message.replace(/'/g, "''")), `message de la base : ${message}`);
+});
+
+test("retour à l'endroit quitté : le nombre montré dans l'adresse, plafonné à 200", () => {
+  assert.equal(lireNombreMontre({}), 50);
+  assert.equal(lireNombreMontre({ n: "150" }), 150);
+  assert.equal(lireNombreMontre({ n: "900" }), 200);
+  assert.equal(lireNombreMontre({ n: "-3" }), 50);
+  assert.equal(lireNombreMontre({ n: "abc" }), 50);
+  assert.equal(adresseAvecNombre(SANS_FILTRE, 50), "/architectes");
+  assert.equal(adresseAvecNombre(SANS_FILTRE, 100), "/architectes?n=100");
+  assert.equal(adresseAvecNombre({ ...SANS_FILTRE, canton: "FR" }, 250), "/architectes?canton=FR&n=200");
+  // Changer de filtre repart du début (adresseDuCarnet n'écrit jamais n).
+  assert.equal(adresseDuCarnet({ ...SANS_FILTRE, canton: "FR" }), "/architectes?canton=FR");
+});
+
+test("phrases : l'ordre se dit, et « montrées » au féminin pour des personnes", () => {
+  assert.equal(phraseDuCarnet({ total: 3, avecEmail: 0 }, { ...SANS_FILTRE, tri: "nom" }), "3 architectes, dont 0 avec e-mail. De\u00a0A\u00a0à\u00a0Z.");
+  assert.equal(phraseDeLaSuite(50, 120, "personne"), "50 sur 120 montrées.");
+  assert.equal(phraseDeLaSuite(50, 120, "bureau"), "50 sur 120 montrés.");
+});
+
+test("liste vide : l'ajout n'est proposé que quand il a du sens", () => {
+  assert.equal(ajoutPropose({ ...SANS_FILTRE, nePlusContacter: true, q: "Marie Dupont" }), null);
+  assert.equal(ajoutPropose({ ...SANS_FILTRE, nature: "inconnue" }), null);
+  assert.deepEqual(ajoutPropose({ ...SANS_FILTRE, q: "dup" }), { nom: null });
+  assert.deepEqual(ajoutPropose({ ...SANS_FILTRE, q: "dupont" }), { nom: null });
+  assert.deepEqual(ajoutPropose({ ...SANS_FILTRE, q: "Marie Dupont" }), { nom: "Marie Dupont" });
+  assert.deepEqual(ajoutPropose(SANS_FILTRE), { nom: null });
+});
+
+test("ajout : le doublon dit ce qu'est la fiche existante, avec le conseil de la base", () => {
+  const r = lireReponseAjout(
+    {
+      action: "existe",
+      message: "Un bureau porte déjà ce nom.",
+      conseil: "S'il s'agit de quelqu'un d'autre, ajoutez une précision au nom (par exemple la localité).",
+      bureau: { id: "u9" },
+      existante: { id: "u9", name: "Atelier Lumière", nature: "bureau", canton: "VD", localite: "Lausanne" },
+    },
+    null,
+  );
+  assert.deepEqual(r, {
+    etat: "existe",
+    id: "u9",
+    message: "Un bureau porte déjà ce nom.",
+    existante: { id: "u9", nom: "Atelier Lumière", nature: "bureau", canton: "VD", localite: "Lausanne" },
+    conseil: "S'il s'agit de quelqu'un d'autre, ajoutez une précision au nom (par exemple la localité).",
+  });
+  // Une ancienne réponse sans « existante » : la fiche de « bureau », rien d'inventé, et jamais « Ce bureau ».
+  const ancienne = lireReponseAjout({ action: "existe", bureau: { id: "u3", name: "X" } }, null);
+  assert.ok(ancienne.etat === "existe" && ancienne.message === "Une fiche porte déjà ce nom." && ancienne.existante.nom === "X" && ancienne.conseil === null);
+  const sql = readFileSync("supabase/migrations/20261209100000_plafond_reserve.sql", "utf8");
+  for (const m of ["Un bureau porte déjà ce nom.", "Une personne porte déjà ce nom.", "Une fiche porte déjà ce nom."]) assert.ok(sql.includes(m), m);
 });

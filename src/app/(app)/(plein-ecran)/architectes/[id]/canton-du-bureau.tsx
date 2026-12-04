@@ -3,7 +3,9 @@
 import { Check, MapPin, MapPinned, Pencil, RotateCcw } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { cantonsPourChoisir, nomDuCanton, SOURCE_COURTE } from "@/architects/cantons";
+import { cantonsPourChoisir, nomDuCanton } from "@/architects/cantons";
+import type { Nature } from "@/architects/carnet";
+import { introDuCanton, phraseDuCanton } from "@/architects/fiche";
 import { Bouton } from "@/kit/bouton";
 import { useMessage } from "@/kit/message";
 import { Option, Panneau } from "@/kit/panneau";
@@ -18,7 +20,7 @@ const CANTONS = cantonsPourChoisir();
  * plus), et « Changer ». Sans canton, ce n'est pas une erreur : la fiche propose de le choisir. Le panneau : les quatre
  * cantons de l'application d'un appui, les autres dans une liste, et « Laisser l'adresse décider » pour un canton choisi.
  */
-export function CantonDuBureau({ architectId, nom, canton, source }: { architectId: string; nom: string; canton: string | null; source: string | null }) {
+export function CantonDuBureau({ architectId, nom, nature, canton, source }: { architectId: string; nom: string; nature: Nature | null; canton: string | null; source: string | null }) {
   const [ouvert, setOuvert] = useState(false);
   const [autre, setAutre] = useState("");
   const [erreur, setErreur] = useState<string | null>(null);
@@ -36,11 +38,7 @@ export function CantonDuBureau({ architectId, nom, canton, source }: { architect
       router.refresh();
     });
 
-  const detail = !canton
-    ? "Choisissez-le : le bureau se retrouvera dans son canton."
-    : source === "main"
-      ? "Choisi à la main : il ne change plus avec l'adresse."
-      : `Déduit de l'adresse (${SOURCE_COURTE}).`;
+  const detail = phraseDuCanton(canton, source, nature);
 
   return (
     <div className="mt-3 flex flex-wrap items-center gap-x-3.5 gap-y-2.5 rounded-tuile bg-carte px-4 py-3 shadow-carte">
@@ -65,7 +63,7 @@ export function CantonDuBureau({ architectId, nom, canton, source }: { architect
         {canton ? "Changer" : "Choisir le canton"}
       </Bouton>
 
-      <Panneau ouvert={ouvert} onFermer={() => setOuvert(false)} verrouille={enCours} titre={`Canton de ${nom}`} intro="Celui où se trouve le bureau. Votre choix ne change plus avec l'adresse.">
+      <Panneau ouvert={ouvert} onFermer={() => setOuvert(false)} verrouille={enCours} titre={`Canton de ${nom}`} intro={`${introDuCanton(nature)} Votre choix ne change plus avec l'adresse.`}>
         <div className="space-y-2">
           {CANTONS.filter((c) => c.application).map((c) => (
             <Option

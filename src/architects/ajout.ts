@@ -90,9 +90,12 @@ export function validerAjout(v: Record<ChampAjout, string>): { ok: true; args: A
 
 export type ResultatAjout =
   | { etat: "cree"; id: string; message: string }
-  | { etat: "existe"; id: string; message: string }
+  | { etat: "existe"; id: string; message: string; existante: FicheExistante; conseil: string | null }
   | { etat: "refus"; champ: ChampAjout | null; message: string }
   | { etat: "echec"; message: string };
+
+/** La fiche qui porte déjà ce nom (doublon) : de quoi la reconnaître avant de l'ouvrir. */
+export type FicheExistante = { id: string; nom: string; nature: "bureau" | "personne" | null; canton: string | null; localite: string | null };
 
 export const ECHEC_AJOUT = "L'ajout n'a pas pu se faire. Vérifiez la connexion et réessayez.";
 
@@ -118,10 +121,33 @@ export function lireReponseAjout(data: unknown, error: { code?: string; message?
     if (error.code === "42501") return { etat: "echec", message: "Réservé à l'équipe." };
     return { etat: "echec", message: ECHEC_AJOUT };
   }
-  const d = (data && typeof data === "object" ? data : {}) as { action?: unknown; message?: unknown; bureau?: { id?: unknown } };
+  const d = (data && typeof data === "object" ? data : {}) as {
+    action?: unknown;
+    message?: unknown;
+    conseil?: unknown;
+    bureau?: { id?: unknown; name?: unknown; nature?: unknown; canton?: unknown };
+    existante?: { id?: unknown; name?: unknown; nature?: unknown; canton?: unknown; localite?: unknown };
+  };
   const id = typeof d.bureau?.id === "string" ? d.bureau.id : null;
   if (!id) return { etat: "echec", message: ECHEC_AJOUT };
   if (d.action === "cree") return { etat: "cree", id, message: typeof d.message === "string" ? d.message : "Fiche ajoutée." };
-  if (d.action === "existe") return { etat: "existe", id, message: typeof d.message === "string" ? d.message : "Cette fiche est déjà dans le carnet." };
+  if (d.action === "existe") {
+    // « existante » (20261209100000), sinon ce que dit « bureau » (la même fiche) : jamais rien d'inventé.
+    const e = d.existante ?? d.bureau ?? {};
+    const texte = (v: unknown) => (typeof v === "string" && v.trim() !== "" ? v : null);
+    return {
+      etat: "existe",
+      id,
+      message: texte(d.message) ?? "Une fiche porte déjà ce nom.",
+      existante: {
+        id,
+        nom: texte(e.name) ?? "",
+        nature: e.nature === "bureau" || e.nature === "personne" ? e.nature : null,
+        canton: texte(e.canton),
+        localite: texte((e as { localite?: unknown }).localite),
+      },
+      conseil: texte(d.conseil),
+    };
+  }
   return { etat: "echec", message: ECHEC_AJOUT };
 }

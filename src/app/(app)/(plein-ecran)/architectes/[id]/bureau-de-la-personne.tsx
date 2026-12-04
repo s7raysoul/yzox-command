@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Bouton } from "@/kit/bouton";
+import { withOrigin } from "@/lib/origins";
 import { useMessage } from "@/kit/message";
 import { Panneau } from "@/kit/panneau";
 import { Avis } from "@/app/(app)/_outils/avis";
@@ -40,7 +41,7 @@ export function BureauDeLaPersonne({ personneId, bureau }: { personneId: string;
         {bureau ? (
           <>
             <span>Travaille chez</span>
-            <Link href={`/architectes/${bureau.id}`} className="-my-3 inline-flex min-h-11 items-center font-bold text-action-texte hover:underline focus-visible:outline-3 focus-visible:outline-focus">
+            <Link href={withOrigin(`/architectes/${bureau.id}`, "architecte", personneId)} className="-my-3 inline-flex min-h-11 items-center font-bold text-action-texte hover:underline focus-visible:outline-3 focus-visible:outline-focus">
               {bureau.nom}
             </Link>
           </>

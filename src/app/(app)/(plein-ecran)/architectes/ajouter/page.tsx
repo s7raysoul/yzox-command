@@ -20,10 +20,10 @@ export default async function AjouterArchitectePage({ searchParams }: { searchPa
   const un = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
   const canton = un(p.canton).toUpperCase();
   const idBureau = un(p.bureau);
-  let bureau: { id: string; nom: string; lieu: string | null } | null = null;
+  let bureau: { id: string; nom: string; lieu: string | null; canton: string | null } | null = null;
   if (UUID_RE.test(idBureau)) {
     const { data } = await supabase.from("architects").select("id, name, address, canton, nature").eq("id", idBureau).maybeSingle();
-    if (data?.nature === "bureau") bureau = { id: data.id, nom: data.name, lieu: lieuDeLaFiche(data) };
+    if (data?.nature === "bureau") bureau = { id: data.id, nom: data.name, lieu: lieuDeLaFiche(data), canton: data.canton };
   }
   const nature = bureau || un(p.nature) === "personne" ? "personne" : un(p.nature) === "bureau" ? "bureau" : null;
   return (

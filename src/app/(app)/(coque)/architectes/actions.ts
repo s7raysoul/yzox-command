@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { lireFormulaireAjout, lireReponseAjout, validerAjout, type ErreursAjout } from "@/architects/ajout";
+import { lireFormulaireAjout, lireReponseAjout, validerAjout, type ErreursAjout, type FicheExistante } from "@/architects/ajout";
 import { estUnCanton, nomDuCanton } from "@/architects/cantons";
 import { adresseDuCarnet, argumentsDeRecherche, lieuDeLaFiche, lireFiltres, lireReponseChercher, type Fiche, type Filtres } from "@/architects/carnet";
 import { searchKey } from "@/architects/normalize";
@@ -86,11 +86,11 @@ export async function saveArchitectNotes(architectId: string, _prev: FormState, 
  * « Voir la suite » du carnet : la page suivante des bureaux, pour les mêmes filtres (une lecture, architectes_chercher). Les
  * filtres reçus du navigateur sont relus comme ceux de l'adresse : une valeur inconnue est ignorée.
  */
-export async function fichesSuivantes(filtres: Filtres, apres: number): Promise<{ fiches: Fiche[]; total: number } | { error: string }> {
+export async function fichesSuivantes(filtres: Filtres, apres: number, limite?: number): Promise<{ fiches: Fiche[]; total: number } | { error: string }> {
   const { supabase } = await requireUser();
   // Relus par l'adresse qu'ils donneraient : une valeur inconnue venue du navigateur est ignorée.
   const f = lireFiltres(Object.fromEntries(new URL(adresseDuCarnet(filtresSurs(filtres)), "http://x").searchParams));
-  const { data, error } = await supabase.rpc("architectes_chercher", argumentsDeRecherche(f, Number(apres) || 0));
+  const { data, error } = await supabase.rpc("architectes_chercher", argumentsDeRecherche(f, Number(apres) || 0, Number(limite) || undefined));
   if (error) return { error: "La suite n'a pas pu se charger. Réessayez." };
   const r = lireReponseChercher(data);
   return { fiches: r.fiches, total: r.total };
@@ -109,19 +109,27 @@ function filtresSurs(f: Partial<Filtres> | null | undefined): Filtres {
   };
 }
 
-export type BureauTrouve = { id: string; nom: string; lieu: string | null };
+export type BureauTrouve = { id: string; nom: string; lieu: string | null; canton: string | null };
 
 /**
- * « Son bureau » : les bureaux du carnet dont le nom contient ce qui est tapé (8 au plus, de A à Z). Une lecture par
- * recherche, jamais au chargement ; rien sous deux lettres.
+ * « Son bureau » : les bureaux du carnet dont le nom normalisé contient ce qui est tapé (8 au plus, de A à Z), avec leur
+ * canton (repris pour une personne qui n'en a pas). Une lecture légère de la table par recherche (pas de fonction de la base :
+ * rien ne passe par la file des lectures lourdes), jamais au chargement ; rien sous deux lettres. searchKey ne garde que des
+ * lettres, des chiffres et des espaces : aucun caractère spécial ne passe dans le motif.
  */
 export async function chercherBureaux(texte: string): Promise<BureauTrouve[] | { error: string }> {
   const cle = searchKey(String(texte ?? "").slice(0, 100));
   if (cle.length < 2) return [];
   const { supabase } = await requireUser();
-  const { data, error } = await supabase.rpc("architectes_chercher", { p_nature: "bureau", p_cle: cle, p_tri: "nom", p_limite: 8 });
+  const { data, error } = await supabase
+    .from("architects")
+    .select("id, name, address, canton")
+    .eq("nature", "bureau")
+    .ilike("name_key", `%${cle}%`)
+    .order("name")
+    .limit(8);
   if (error) return { error: "La recherche n'a pas pu se faire. Réessayez." };
-  return lireReponseChercher(data).fiches.map((b) => ({ id: b.id, nom: b.name, lieu: lieuDeLaFiche(b) }));
+  return (data ?? []).map((b) => ({ id: b.id, nom: b.name, lieu: lieuDeLaFiche(b), canton: b.canton }));
 }
 
 export type EtatAjout = {
@@ -130,7 +138,7 @@ export type EtatAjout = {
   /** Une erreur qui ne vise aucun champ. */
   error?: string;
   /** Le bureau existe déjà : rien n'est écrit, l'écran mène à sa fiche. */
-  existe?: { id: string; message: string };
+  existe?: { id: string; message: string; existante: FicheExistante; conseil: string | null };
   /** Le bureau est ajouté : l'écran ouvre sa fiche. */
   cree?: { id: string; message: string };
 } | null;
@@ -144,11 +152,8 @@ export async function ajouterArchitecte(_prev: EtatAjout, formData: FormData): P
   const r = lireReponseAjout(data, error);
   if (r.etat === "refus") return r.champ ? { erreurs: { [r.champ]: r.message } } : { error: r.message };
   if (r.etat === "echec") return { error: r.message };
-  if (r.etat === "existe") return { existe: { id: r.id, message: r.message } };
-  // Le téléphone saisi ici l'est à la main (architecte_ajouter ne le note pas, comme il le fait pour l'e-mail).
-  if (verifie.args.p_telephone) {
-    await supabase.from("architects").update({ phone_confidence: "manuel", phone_source_url: null }).eq("id", r.id);
-  }
+  if (r.etat === "existe") return { existe: { id: r.id, message: r.message, existante: r.existante, conseil: r.conseil } };
+  // Le téléphone donné ici est noté « manuel » par architecte_ajouter elle-même (20261209100000).
   revalidatePath("/architectes");
   return { cree: { id: r.id, message: r.message } };
 }
