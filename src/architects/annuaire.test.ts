@@ -201,7 +201,7 @@ test("nom trop court pour une fiche : refus, rien d'écrit", async () => {
   assert.equal(base.ecritures.length, 0);
 });
 
-const budget = (b: Partial<Budget>): Budget => ({ budget_usd: 5, depense_usd: 0, reste_usd: 5, recherches: 0, en_cours: 0, en_cours_usd: 0, ...b });
+const budget = (b: Partial<Budget>): Budget => ({ budget_usd: 5, depense_usd: 0, reste_usd: 5, recherches: 0, recherches_session: 0, en_cours: 0, en_cours_usd: 0, ...b });
 
 test("raisonDuPlafond : à 0, épuisé (moins qu'une recherche au pire), illisible ; sinon ça part", () => {
   const pire = coutAuPire();

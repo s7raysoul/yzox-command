@@ -56,7 +56,7 @@ async function main() {
       }
       const site = estLeSiteDuBureau(source, f.name, siteCru, optionsSite);
       const duBureau = (e: string) => sorte === "email" && adresseDuDomaineDuBureau(e, f.name, optionsSite);
-      const r = examinerLaPage({ html, nom: f.name, sorte, valeur, siteDuBureau: site, adresse: f.address, adresseDuDomaineDuBureau: duBureau(valeur) });
+      const r = examinerLaPage({ html, nom: f.name, sorte, valeur, siteDuBureau: site, adresse: f.address, adresseDuDomaineDuBureau: duBureau(valeur), bureau: f.nature === "bureau" });
       const maintenant = "confiance" in r ? r.confiance : `refusée (${r.refus})`;
       if ("confiance" in r) encore++;
       // Les autres coordonnées de la même sorte écrites sur la page : passeraient-elles pour cette fiche ?
@@ -72,7 +72,7 @@ async function main() {
       const domaineGarde = sorte === "email" ? valeur.toLowerCase().split("@")[1] : null;
       for (const autre of autres) {
         const v = sorte === "email" ? autre : (telephoneEnregistre(autre) ?? autre);
-        const ra = examinerLaPage({ html, nom: f.name, sorte, valeur: v, siteDuBureau: site, adresse: f.address, adresseDuDomaineDuBureau: duBureau(v) });
+        const ra = examinerLaPage({ html, nom: f.name, sorte, valeur: v, siteDuBureau: site, adresse: f.address, adresseDuDomaineDuBureau: duBureau(v), bureau: f.nature === "bureau" });
         if (!("confiance" in ra)) continue;
         if (domaineGarde && autre.split("@")[1] === domaineGarde) memeBureau++;
         else acceptes++;

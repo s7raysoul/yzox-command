@@ -1,6 +1,7 @@
 // Un faux client de la base pour les essais de la recherche des coordonnées (jamais importé par l'application) : des tables en
 // mémoire, les filtres simples (eq, is, in, not.is, limit), insert et update notés, et les fonctions de la base simulées
-// avec leurs règles (coordonnees_reserver, coordonnees_solder, coordonnees_budget, coordonnees_a_chercher). Aucun appel réseau.
+// avec leurs règles (coordonnees_reserver, coordonnees_reserver_session, coordonnees_solder, coordonnees_budget,
+// coordonnees_a_chercher). Aucun appel réseau.
 
 type Ligne = Record<string, unknown>;
 
@@ -41,9 +42,11 @@ export function fauxClient(tables: Record<string, Ligne[]>, { budgetUsd = 5, fil
             budget_usd: etat.budget.usd,
             depense_usd: depense(),
             reste_usd: Math.max(0, etat.budget.usd - depense()),
-            recherches: registre.length,
-            en_cours: enCours().length,
-            en_cours_usd: enCours().reduce((s, r) => s + Number(r.cout_usd), 0),
+            // 20261212100000 : les recherches « session » à part.
+            recherches: registre.filter((r) => r.declenchee_par !== "session").length,
+            recherches_session: registre.filter((r) => r.declenchee_par === "session").length,
+            en_cours: enCours().filter((r) => r.declenchee_par !== "session").length,
+            en_cours_usd: enCours().filter((r) => r.declenchee_par !== "session").reduce((s, r) => s + Number(r.cout_usd), 0),
           },
           error: null,
         };
@@ -86,6 +89,22 @@ export function fauxClient(tables: Record<string, Ligne[]>, { budgetUsd = 5, fil
         });
         return { data: { accorde: true, raison: null, message: "Recherche réservée.", recherche_id: id, reste_usd: reste - cout }, error: null };
       }
+      if (nom === "coordonnees_reserver_session") {
+        // Les règles de la base (20261212100000) : coût 0, hors plafond ; « ne plus contacter » et « déjà en cours » gardés.
+        const refusForce = etat.refuserRpc(nom, args);
+        if (refusForce) return { data: null, error: refusForce };
+        const fiche = (tables.architects ?? []).find((a) => a.id === args.p_fiche);
+        if (!fiche) return { data: null, error: { code: "P0002", message: "Fiche introuvable." } };
+        const raison = fiche.ne_plus_contacter ? "ne_plus_contacter" : enCours().some((r) => r.architect_id === fiche.id) ? "deja_en_cours" : null;
+        if (raison)
+          return {
+            data: { accorde: false, raison, message: raison === "ne_plus_contacter" ? "Cette fiche est marquée « ne plus contacter » : ses coordonnées ne sont pas cherchées." : "Une recherche est déjà en cours pour cette fiche.", recherche_id: null },
+            error: null,
+          };
+        const id = `r${registre.length + 1}`;
+        registre.push({ id, architect_id: fiche.id, declenchee_par: "session", demande: args.p_demande, etat: "en_cours", resultat: null, cout_usd: 0, cout_reserve_usd: 0, modele: "session de travail" });
+        return { data: { accorde: true, raison: null, message: "Recherche réservée (session de travail, sans coût).", recherche_id: id }, error: null };
+      }
       if (nom === "coordonnees_solder") {
         const refusForce = etat.refuserRpc(nom, args);
         if (refusForce) return { data: null, error: refusForce };
@@ -93,6 +112,8 @@ export function fauxClient(tables: Record<string, Ligne[]>, { budgetUsd = 5, fil
         if (!ligne) return { data: null, error: { code: "P0002", message: "Recherche introuvable." } };
         if (ligne.etat !== "en_cours") return { data: null, error: { code: "55000", message: "Cette recherche est déjà soldée." } };
         if ((args.p_resultat === "echec") !== Boolean(String(args.p_erreur ?? "").trim())) return { data: null, error: { code: "22023", message: "erreur" } };
+        if (ligne.declenchee_par === "session" && (Number(args.p_cout_usd) !== 0 || Number(args.p_jetons_entree ?? 0) !== 0 || Number(args.p_jetons_sortie ?? 0) !== 0))
+          return { data: null, error: { code: "22023", message: "Une recherche depuis la session de travail ne coûte rien : coût 0, aucun jeton." } };
         Object.assign(ligne, {
           etat: "solde",
           resultat: args.p_resultat,

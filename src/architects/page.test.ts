@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MOTIFS, code, motifsAEcrire, phraseDuMotif } from "./motifs";
-import { examinerLaPage, localiteDansLeTexte, mentionsDuNom, texteDeLaPage } from "./page";
+import { estLeSiteDuBureau, examinerLaPage, formeCompacte, localiteDansLeTexte, mentionsDuNom, nomSurLaPage, texteDeLaPage } from "./page";
 
 // La vérification sur la page après la quatrième relecture (essai payant du 4.12.2026) : noms avec « & », entités HTML,
 // marques de contact, succursales, cas légitimes, listes en div, localité stricte, motifs. Pages et noms inventés.
 
-const examen = (html: string, valeur: string, o: { sorte?: "email" | "telephone"; nom?: string; site?: boolean; adresse?: string } = {}) => {
-  const r = examinerLaPage({ html, nom: o.nom ?? "Dupont SA", sorte: o.sorte ?? "telephone", valeur, siteDuBureau: o.site ?? false, adresse: o.adresse ?? "Rue 2, 1700 Fribourg" });
+const examen = (html: string, valeur: string, o: { sorte?: "email" | "telephone"; nom?: string; site?: boolean; adresse?: string; bureau?: boolean } = {}) => {
+  const r = examinerLaPage({ html, nom: o.nom ?? "Dupont SA", sorte: o.sorte ?? "telephone", valeur, siteDuBureau: o.site ?? false, adresse: o.adresse ?? "Rue 2, 1700 Fribourg", bureau: o.bureau ?? false });
   return "confiance" in r ? r.confiance : r.refus;
 };
 
@@ -132,4 +132,69 @@ test("un e-mail au domaine du bureau, juste après le nom répété sur une page
   };
   assert.equal(r(true), "moyenne");
   assert.equal(r(false), "lieu_absent");
+});
+
+// ——— v4.11 : le nom d'un seul tenant, le domaine recollé, la succursale ———
+
+const LOCALITES_ESSAI: ReadonlySet<string> = new Set(["fribourg", "lausanne", "bulle"]);
+const bureauEssai = { bureau: true, localites: LOCALITES_ESSAI };
+
+test("v4.11 : un bureau dont le nom est écrit d'un seul tenant (« essai78 » pour « Essai 78 ») ; jamais un nom court, un mot plus long, une adresse, une personne", () => {
+  assert.equal(formeCompacte(["essai", "78"]), "essai78");
+  assert.equal(formeCompacte(["ess", "7"]), null, "moins de six caractères");
+  assert.equal(formeCompacte(["essai"]), null, "un seul mot : rien de neuf");
+  assert.equal(formeCompacte(["bureau", "architecture"]), null, "que des mots communs du métier");
+  const page = (corps: string) => texteDeLaPage(`<header>${corps}</header><p>Rue de l'Essai 24, 1700 Fribourg</p>`);
+  assert.equal(nomSurLaPage(page("essai78"), "Essai 78 Sàrl", true), true, "le cas vu : le nom collé");
+  assert.equal(nomSurLaPage(page("Essai78 Sàrl"), "Essai 78 Sàrl", true), true, "avec la forme juridique");
+  assert.equal(nomSurLaPage(page("essai78"), "Essai 78 Sàrl"), false, "pas un bureau : la règle d'avant seule");
+  assert.equal(nomSurLaPage(page("superessai78"), "Essai 78 Sàrl", true), false, "au milieu d'un mot");
+  assert.equal(nomSurLaPage(page("essai78bis"), "Essai 78 Sàrl", true), false, "prolongé");
+  assert.equal(nomSurLaPage(page("contact : essai78@exemple.invalid"), "Essai 78 Sàrl", true), false, "la partie d'une adresse e-mail");
+  assert.equal(nomSurLaPage(page("www.essai78.ch"), "Essai 78 Sàrl", true), false, "un nom de domaine");
+  assert.equal(nomSurLaPage(page("ess7"), "Ess 7", true), false, "nom court : la règle d'avant seule");
+  assert.equal(nomSurLaPage(page("prenomessai"), "Prénom Essai", false), false, "une personne : jamais");
+  // La vérification complète : le téléphone sous « essai78 » sur le site du bureau.
+  const site = `<header><h1>essai78</h1></header><p>Rue de l'Essai 24, 1700 Fribourg</p><p>Tél. 026 000 78 78</p>`;
+  assert.equal(examen(site, "026 000 78 78", { nom: "Essai 78 Sàrl", site: true, bureau: true }), "haute");
+  assert.equal(examen(site, "026 000 78 78", { nom: "Essai 78 Sàrl", site: true }), "nom_absent", "sans la nature « bureau »");
+});
+
+test("v4.11 : le domaine coupé de tirets se recolle (« qx-sa.ch » pour « QXSA ») ou porte le nom compact ; jamais par inclusion", () => {
+  assert.equal(estLeSiteDuBureau("https://qx-sa.ch/", "QXSA q essai architectes SA", null, bureauEssai), true, "le cas vu");
+  assert.equal(estLeSiteDuBureau("https://essai78.ch/", "Essai 78 Sàrl", null, bureauEssai), true, "le nom compact");
+  assert.equal(estLeSiteDuBureau("https://ess-ai78.ch/", "Essai 78 Sàrl", null, bureauEssai), true, "recollé : le nom compact");
+  assert.equal(estLeSiteDuBureau("https://superessai78.ch/", "Essai 78 Sàrl", null, bureauEssai), false, "le nom compact au milieu d'un autre");
+  assert.equal(estLeSiteDuBureau("https://essai78-immobilier.ch/", "Essai 78 Sàrl", null, bureauEssai), false, "avec un autre métier");
+  assert.equal(estLeSiteDuBureau("https://ess7.ch/", "Ess 7", null, bureauEssai), false, "nom court");
+  assert.equal(estLeSiteDuBureau("https://qx-sa.ch/", "QXSA q essai architectes SA", null, { bureau: false, localites: LOCALITES_ESSAI }), false, "pas un bureau");
+  assert.equal(estLeSiteDuBureau("https://bureau-architecture.ch/", "Bureau Architecture SA", null, bureauEssai), false, "que des mots communs");
+  // Relecture : le nom compact n'est un site que s'il a un mot distinctif ; sinon un commerce homonyme serait pris pour le bureau.
+  for (const [u, n] of [
+    ["https://atelier3.ch/", "Atelier 3 SA"],
+    ["https://studio12.ch/", "Studio 12 Sàrl"],
+    ["https://atelier-du-lac.ch/", "Atelier du Lac SA"],
+    ["https://bureauab.ch/", "Bureau AB SA"],
+    ["https://espace3d.ch/", "Espace 3D SA"],
+    ["https://atelier78.ch/", "Atelier 78 Sàrl"],
+  ]) assert.equal(estLeSiteDuBureau(u, n, null, bureauEssai), false, `${u} : pas de mot distinctif`);
+  // Le nom sur la page, lui, reste reconnu sous sa forme compacte.
+  assert.equal(nomSurLaPage(texteDeLaPage("<header>atelier78</header>"), "Atelier 78 Sàrl", true), true);
+});
+
+test("v4.11 : un bureau à succursales, sur son site : le bloc de la succursale de la fiche suffit ; pas un autre bloc, pas un mobile, seulement le premier numéro du bloc", () => {
+  const html = (fribourg: string) => `<header><h1>Essai Hydraulique SA</h1></header><h2>Nos bureaux</h2>
+<div><h3>Fribourg</h3><p>Rue de l'Essai 14<br>1700 Fribourg<br>${fribourg}<br>F 026 000 13 59<br>E fribourg@essai.invalid</p></div>
+<div><h3>Lausanne</h3><p>Avenue de l'Essai 18<br>1006 Lausanne<br>T 021 000 64 42<br>E lausanne@essai.invalid</p></div>
+<footer>© Essai Hydraulique SA</footer>`;
+  const o = { nom: "Essai Hydraulique SA", site: true, adresse: "Rue de l'Essai 14, 1700 Fribourg", bureau: true };
+  assert.equal(examen(html("T 026 000 12 17"), "026 000 12 17", o), "haute", "le cas vu : la succursale de la fiche");
+  assert.equal(examen(html("T 026 000 12 17"), "fribourg@essai.invalid", { ...o, sorte: "email" }), "haute");
+  assert.equal(examen(html("T 026 000 12 17"), "021 000 64 42", o), "lieu_absent", "l'autre succursale : refusée");
+  assert.equal(examen(html("T 026 000 12 17"), "lausanne@essai.invalid", { ...o, sorte: "email" }), "lieu_absent");
+  assert.equal(examen(html("M 079 000 12 17"), "079 000 12 17", o), "lieu_absent", "un mobile : la règle d'avant");
+  assert.equal(examen(html("T 026 000 12 17<br>D 026 000 12 18"), "026 000 12 17", o), "haute", "le premier numéro du bloc");
+  assert.equal(examen(html("T 026 000 12 17<br>D 026 000 12 18"), "026 000 12 18", o), "lieu_absent", "un numéro direct après le principal");
+  // Hors du site du bureau : la règle d'avant (la proximité au nom), refusé ici.
+  assert.ok(!["haute", "moyenne"].includes(examen(html("T 026 000 12 17"), "026 000 12 17", { ...o, site: false })), "hors du site du bureau : la règle d'avant");
 });

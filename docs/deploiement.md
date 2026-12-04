@@ -201,6 +201,63 @@ Ce qui change pour l'équipe dès le déploiement :
 
 **Défaire** : Netlify, **Deploys**, le dernier déploiement de la v3.5 (07.11.2026), **Publish deploy**. Rien à défaire dans la base. Le numéro de build de `/login` redevient celui noté à l'étape 1. Attention : après ce retour en arrière, `main` contient toujours le correctif, et la prochaine publication de `main` le remettrait en ligne ; si le correctif lui-même est en cause, il faut d'abord le corriger ou l'annuler dans `main` (et vérifier dans Netlify que la publication automatique n'est pas restée bloquée sur l'ancien déploiement).
 
+### Mise à jour v4.11 « les coordonnées cherchées depuis la session de travail, sans coût » (en préparation, pas en ligne)
+
+Branche `coordonnees-session` (partie de `recherche-par-nom`, à mettre en ligne avec ou après la v4.10). Décision du patron (4.12.2026) : les recherches en masse ne passent plus par la clé payante ; la session de travail (son abonnement) rend pour chaque fiche le même rapport que l'IA payante, et l'application le vérifie exactement comme une recherche payante. La clé payante ne sert plus que par le bouton d'une fiche (et le matin, sous le plafond).
+
+**Ce qui change pour le patron.** Rien à faire de son côté. Les fiches reçoivent l'e-mail, le téléphone et le site qui passent la vérification (page relue, nom à côté, site du bureau, sites interdits, vie privée pour ce qui n'est pas un bureau), avec leur page source. Réglages, bloc « Coordonnées des architectes » : « Ce mois, N recherches faites depuis la session de travail… sans coût et hors plafond », et « Session (sans coût) » à côté de chacune dans « Dernières recherches ». Sur une fiche : « Dernière recherche il y a …, depuis la session de travail (sans coût) ». Le coût moyen constaté ne compte que les recherches payantes.
+
+**Trois corrections des règles de vérification** (elles valent pour la recherche payante aussi) :
+- **Sites interdits** : un site interdit est désormais `local.ch`, `search.ch` ou `architectes.ch` lui-même ou un de ses sous-domaines, un relais qui y mène (traducteur `local-ch.translate.goog`, cache, adresse interdite dans le chemin ou les paramètres) ou une adresse illisible. **Défaut présent depuis la v4.9** : tout caractère autre qu'une lettre ou un chiffre devant le nom interdit suffisait, tiret compris ; le propre site d'un bureau en `xxx-architectes.ch` était refusé comme source, comme page à lire et comme site, par la recherche payante comme par la session.
+- **Nom écrit d'un seul tenant** : pour un bureau seulement, le nom compte aussi collé (« atelier78 » pour « Atelier 78 »), si la forme compacte fait six caractères au moins et a un mot qui n'est pas un mot commun du métier ; un mot entier, jamais au milieu d'un autre mot, d'une adresse e-mail ou d'un nom de domaine. Un domaine coupé d'un tiret se recolle (« oc-sa.ch » pour « OCSA ») : égal à un mot distinctif du nom, ou au nom compact entier.
+- **Bureau à succursales**, sur son propre site : le bloc de la coordonnée qui porte la localité de la fiche et un seul lieu suffit ; pour un téléphone, le premier numéro du bloc ; jamais un mobile.
+- Rien d'autre ne change (mobiles, coupure, personnes, confiance faible, fax).
+
+**La migration** : `20261212100000_recherches_par_session` (une seule) :
+- `architectes_recherches.declenchee_par` accepte « session » ; un contrôle de la table interdit à une ligne « session » tout coût et tout jeton ;
+- `coordonnees_reserver_session(p_fiche, p_demande)` : la réservation « session », à 0 $, hors plafond, mais « ne plus contacter », « déjà en cours » et « réservé au serveur » gardés (clé de service seulement). `coordonnees_reserver` ne change pas : elle refuse toujours « session » et un coût de 0 ;
+- `coordonnees_solder` (même signature) refuse un coût ou des jetons pour une ligne « session » ; rien ne change pour une ligne payante ;
+- `coordonnees_budget()` : `recherches` et `en_cours*` ne comptent que les recherches payantes ; nouvelle clé `recherches_session`. Le dépensé ne change pas.
+- Compatible avec le code en ligne (il ne connaît pas « session » ; tant qu'aucune ligne « session » n'existe, les nombres sont les mêmes). Aucune fonction de note touchée, pas de recalcul. `price_items` non touchée. Essais : `supabase/tests/recherches_par_session.sql`.
+
+**Charge.** Réglages : 1 lecture lourde avant, 1 après (aucune lecture de plus). Fiche : 0 avant, 0 après (plus une lecture légère du registre, la dernière recherche de la fiche, par son index). Le script : par fiche, des lectures et écritures de tables, une réservation et un solde (gestes) ; une fiche à la fois ; une seule fois par processus, la liste des localités (quatre lectures de table).
+
+**Ordre de mise en ligne** (seulement après le « mets en ligne » du patron) :
+1. Relevé avant, en lecture seule : aucune tâche en cours ni en file ; nombre de fiches `architects`, avec e-mail, avec téléphone, avec site ; lignes de `architectes_recherches` par déclencheur ; `price_items` nombre et empreinte.
+2. `supabase db push --dry-run` : seulement `20261212100000_recherches_par_session` ; puis `supabase db push`. Contrôle : `select public.coordonnees_budget();` rend `recherches_session = 0` et les mêmes nombres qu'avant.
+3. Fusion dans `main`, contrôles sur `main`, `git push origin main` ; après le déploiement, `/login` 200, Réglages et une fiche s'ouvrent.
+4. **Condition à vérifier avant le passage** : la recherche payante du matin ne tourne pas en même temps. `select coordonnees_budget_usd from public.app_settings;` doit rendre 0 (c'est le cas en production le 4.12.2026) et aucune tâche `architects` n'est en cours ni en file. Sinon, attendre la fin de la tâche ou demander au patron de remettre le plafond à 0 le temps du passage.
+   **À blanc d'abord**, depuis la copie principale, avec le fichier d'environnement de la production (jamais commité) et le garde-fou de la cible (l'hôte entier ; un début d'adresse est refusé) :
+   `pnpm exec tsx --env-file=.env.production.local scripts/coordonnees-session.ts <dossier>/TOUT.jsonl --a-blanc --attendu rfpyxplthdvhybsecnfl.supabase.co`
+   Le tableau s'écrit à côté du fichier (`resultats-session-…-a-blanc.tsv`) : gardés, refusés et motifs. Le montrer au patron.
+5. Puis pour de vrai, la même commande sans `--a-blanc` ; ensuite les fichiers des autres fiches (`autres-*.jsonl`, les règles de vie privée s'y appliquent telles quelles). Une coupure : relancer la même commande, les fiches déjà passées (ligne « session » au registre) sont sautées (une ligne « session » soldée sans échec ; une ligne restée en cours, soldée d'office ou en échec est reprise) ; `--refaire` seulement pour les refaire exprès.
+6. Contrôle : `select declenchee_par, resultat, count(*), sum(cout_usd) from public.architectes_recherches group by 1, 2;` (« session » : somme 0) ; fiches avec e-mail, téléphone, site après ; `coordonnees_budget()` (le dépensé du mois n'a pas bougé) ; aucune ligne « session » restée « en_cours ».
+7. **Une fois le contrôle fait, effacer les fichiers de la session** : ils contiennent des coordonnées. Les `.jsonl` et `.tsv` de `hors-depot/coordonnees-session/` et du dossier temporaire de la session (`/private/tmp/claude-501/…/scratchpad/coordonnees-session/`, et les tableaux `resultats-session-*.tsv` écrits à côté). Garder seulement les totaux dans ce document.
+
+**Pour défaire** : remettre d'abord le code d'avant (`git revert` de la fusion, `git push`), puis `docs/defaire/20261212100000_recherches_par_session.sql` (SQL Editor, en une fois). Il efface les lignes « session » du registre (PERDU : leur trace, qui valait 0 $) ; les coordonnées écrites sur les fiches restent, avec leur page source.
+**Avant de défaire**, relever les fiches dont une coordonnée vient de la session (le registre est la seule preuve, et le script pour défaire l'efface) ; garder le résultat hors du dépôt, puis décider avec le patron de les retirer ou non :
+```sql
+select r.architect_id, r.solde_le, r.email_trouve, r.telephone_trouve, r.site_trouve,
+       a.updated_at, a.email_source_url, a.phone_source_url, a.website_provenance
+from public.architectes_recherches r
+join public.architects a on a.id = r.architect_id
+where r.declenchee_par = 'session' and r.etat = 'solde' and (r.email_trouve or r.telephone_trouve or r.site_trouve)
+order by r.solde_le;
+```
+Une coordonnée n'est à retirer que si la fiche n'a pas été modifiée depuis (`a.updated_at <= r.solde_le`) : sinon un membre a pu la confirmer ou la changer.
+
+**Mesure à blanc** (base locale, 4.12.2026, pages lues pour de vrai) sur `TOUT.jsonl` rapproché par le nom : 285 fiches (277 vérifiées, 8 qui avaient déjà tout), les mêmes rapports avec les règles d'avant puis d'après :
+
+| | proposés | gardés avant | après les corrections | après la relecture |
+|---|---|---|---|---|
+| e-mails | 178 | 97 | 111 | 107 |
+| téléphones | 189 | 89 | 108 | 103 |
+| sites (fiche sans site) | 197 | 86 | 99 | 91 |
+
+Les corrections : 46 coordonnées ou sites nouvellement gardés, aucun perdu. La relecture (le nom collé ne vaut pour un site que s'il a un mot distinctif) en retire 17 sur 10 fiches, toutes de vrais bureaux au nom fait d'un sigle et d'un mot du métier (« 3B Architecture », « OB Architectes »…) : le prix voulu contre un commerce homonyme. Refus restants, les plus nombreux : site non vérifié 98, nom absent 49 (surtout des fiches dont le nom colle une personne devant le bureau), confiance faible 25, trop loin 24, coupure 19. `AUTRES.jsonl` (fiches qui ne sont pas des bureaux, 131 rapprochées) : 5 e-mails et 8 téléphones proposés, 1 et 1 gardés (confiance « moyenne »), les règles de vie privée telles quelles.
+
+**Pas encore prouvé** : une écriture réelle en production ; les écrans en ligne.
+
 ### Mise à jour v4.10 « chercher un architecte par son nom, dans le registre du commerce » (en ligne depuis le 4.12.2026)
 
 **Fait le 4.12.2026** (accord du patron : « mets en ligne la recherche par nom »). Avant, en lecture seule : aucune tâche en cours ni en file depuis deux jours, 519 tâches, 131 migrations, 662 fiches (aucune d'origine « annuaire », 2 e-mails), registre des recherches vide, plafond à 0,00 $. Fusion de `recherche-par-nom` dans `main` (`197823e1`) ; sur `main` : types 0, style 0, 2 791 tests, 2 786 réussis, 0 échec, 5 sautés (voulus), construction réussie, les cinq fonctions de fond se chargent ; aucun fichier sous `supabase/` dans la fusion ; aucun fichier vu par un client (devis, vitrine, e-mails, PDF, exports, manifest, icône) parmi les 33 fichiers de code changés. `git push origin main`, déploiement `6b128c0d026f78d27f5fe2a0` prêt : `/login` 200 sur `https://www.erigo.ch` et sur `https://yzoxcommand.netlify.app` (sans `Location`), `https://erigo.ch/login` 301 vers `www` ; `/architectes`, `/architectes?q=…`, `/chercher`, `/parametres` renvoient à la connexion sans session ; journal des fonctions sans erreur ni « n'est pas retenue ».

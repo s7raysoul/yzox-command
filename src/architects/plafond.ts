@@ -11,7 +11,10 @@ export type Budget = {
   budget_usd: number;
   depense_usd: number;
   reste_usd: number;
+  /** Les recherches payantes du mois (20261212100000 : sans celles de la session de travail). */
   recherches: number;
+  /** Les recherches faites depuis la session de travail ce mois (0 $) ; 0 si la base ne le dit pas encore. */
+  recherches_session: number;
   /** Réservations en cours (pas encore soldées), comptées à leur coût au pire. */
   en_cours: number;
   en_cours_usd: number;
@@ -32,6 +35,7 @@ export async function lireBudget(client: SupabaseClient<Database>): Promise<Budg
     depense_usd: n(d.depense_usd),
     reste_usd: n(d.reste_usd),
     recherches: n(d.recherches),
+    recherches_session: n(d.recherches_session ?? 0),
     en_cours: n(d.en_cours ?? 0),
     en_cours_usd: n(d.en_cours_usd ?? 0),
   };

@@ -243,6 +243,46 @@ test("proximité : dans une liste compacte, les coordonnées d'Alpha ne passent 
   assert.equal(coordonneeVerifiee({ html: loin, nom: "Bureau Alpha SA", sorte: "telephone", valeur: "021 111 11 11", siteDuBureau: false }), false);
 });
 
+test("sites interdits (correction de la v4.11) : le site lui-même, ses sous-domaines, ses relais ; jamais le site d'un bureau dont le nom contient le mot", () => {
+  for (const u of [
+    "https://architectes.ch/",
+    "https://www.architectes.ch/fr/annuaire",
+    "https://fr.local.ch/x",
+    "https://WWW.LOCAL.CH/fr",
+    "https://tel.search.ch/fribourg/x",
+    "https://www-architectes-ch.translate.goog/fr/x?_x_tr_sl=fr&_x_tr_tl=de",
+    "https://tel-search-ch.translate.goog/x",
+    "https://webcache.googleusercontent.com/search?q=cache:www.local.ch/fr/d/x",
+    "https://relais.example.com/https://www.architectes.ch/fr/x",
+    "https://relais.example.com/?url=https%253A%252F%252Fsearch.ch%252Fx",
+    "https://relais.example.com/x#https://fr.local.ch/y",
+    "http://[::1",
+  ]) assert.equal(sourceInterdite(u), true, u);
+  for (const u of [
+    "https://pero-architectes.ch/",
+    "https://www.atelier-architectes.ch/contact",
+    "https://architectes-associes.ch/",
+    "https://monsearch.ch/",
+    "https://glocal.ch/x",
+    "https://local.chocolat.ch/",
+    "https://www.architectes.chalet-essai.ch/",
+    "https://essai-architectes.ch/equipe?ref=architectes-associes.ch",
+    "https://www.bureau-local-essai.ch/",
+    "https://architectes.example.com/",
+    // Les paramètres de suivi sur le propre site d'un bureau (relecture) : pas un relais.
+    "https://pero-architectes.ch/contact?utm_source=local.ch&utm_medium=annuaire",
+    "https://www.essai-bureau.ch/?ref=search.ch",
+    "https://www.essai-bureau.ch/?utm_campaign=architectes.ch&lang=fr",
+  ]) assert.equal(sourceInterdite(u), false, u);
+  // Un vrai relais reste refusé, même dans un paramètre de suivi s'il porte une adresse complète.
+  for (const u of [
+    "https://relais.example.com/?url=https://www.local.ch/fr/x",
+    "https://relais.example.com/?ref=https%3A%2F%2Fwww.local.ch%2Ffr",
+    "https://relais.example.com/?utm_source=x&page=search.ch/tel",
+    "https://relais.example.com/www.architectes.ch/fr",
+  ]) assert.equal(sourceInterdite(u), true, u);
+});
+
 test("sites interdits, leurs sous-domaines et leurs relais (traducteur, adresse en paramètre) ; collectivités : la liste courte", () => {
   for (const u of [
     "https://www.local.ch/fr/d/x",
