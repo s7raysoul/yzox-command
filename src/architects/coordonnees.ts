@@ -210,13 +210,17 @@ export type Portee = {
   pages: number;
   contenuPage: number;
   sortie: number;
+  /** La marge d'entrée d'un appel suivant (et de chaque appel, si entreePremier n'est pas donné). */
   entree: number;
+  /** La marge d'entrée du PREMIER appel, quand elle est calculée (relecture comprise : voir dossier.ts). */
+  entreePremier?: number;
   outil: Anthropic.Tool;
 };
 
 /** Le coût au pire d'une recherche de cette portée : tous ses appels pleins et toutes ses recherches web. */
 export function coutAuPireDe(p: Portee, modele = MODELE): number {
-  return p.tours * coutTourAuPire(modele, p.entree, p.sortie) + p.recherches * RECHERCHE_WEB_USD;
+  const premier = coutTourAuPire(modele, p.entreePremier ?? p.entree, p.sortie);
+  return premier + (p.tours - 1) * coutTourAuPire(modele, p.entree, p.sortie) + p.recherches * RECHERCHE_WEB_USD;
 }
 
 /**

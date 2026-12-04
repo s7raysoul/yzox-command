@@ -89,10 +89,13 @@ function deps(r: unknown, c = consomme()): DependancesCompletes & { appels: () =
   return d;
 }
 
-test("coût : la recherche complète réserve 1,79 $ au pire (3 appels × (250 000 × 2 $ + 8 000 × 10 $) + 5 recherches) ; 2 au pire avec un plafond de 5 $", () => {
-  assert.equal(Math.round(coutAuPireComplet("claude-sonnet-5-5") * 1e6) / 1e6, 1.79);
-  assert.equal(Math.floor(5 / coutAuPireComplet("claude-sonnet-5-5")), 2);
-  assert.deepEqual([PORTEE_COMPLETE.tours, PORTEE_COMPLETE.recherches, PORTEE_COMPLETE.pages, PORTEE_COMPLETE.contenuPage, PORTEE_COMPLETE.sortie], [3, 5, 6, 10_000, 8_000]);
+test("coût : la recherche complète réserve 1,64 $ au pire, relecture du premier appel comprise ; 3 au pire avec un plafond de 5 $", () => {
+  assert.deepEqual([PORTEE_COMPLETE.tours, PORTEE_COMPLETE.recherches, PORTEE_COMPLETE.pages, PORTEE_COMPLETE.contenuPage, PORTEE_COMPLETE.sortie], [3, 4, 4, 6_000, 8_000]);
+  // Premier appel : 9 étapes, contextes 10k, 20k, 30k, 40k, 50k, 56k, 62k, 68k, 74k (410 000) + la sortie relue (32 000).
+  assert.equal(PORTEE_COMPLETE.entreePremier, 442_000);
+  assert.equal(PORTEE_COMPLETE.entree, 120_000);
+  assert.equal(Math.round(coutAuPireComplet("claude-sonnet-5-5") * 1e6) / 1e6, 1.644);
+  assert.equal(Math.floor(5 / coutAuPireComplet("claude-sonnet-5-5")), 3);
   assert.ok(coutAuPireComplet() > coutAuPire(), "plus chère que la légère");
 });
 
@@ -142,10 +145,10 @@ test("tout chercher : registre lu par le code, recherche « complete » réserv�
   assert.equal(d.appels(), 1);
   const l = b.tables.architectes_recherches[0];
   assert.equal(l.declenchee_par, "complete");
-  assert.equal(l.cout_reserve_usd, 1.79);
+  assert.equal(l.cout_reserve_usd, Math.round(coutAuPireComplet() * 1e6) / 1e6);
   assert.equal(l.etat, "solde");
   assert.equal(l.cout_usd, r.coutUsd);
-  assert.ok(r.coutUsd < 1.79);
+  assert.ok(r.coutUsd < coutAuPireComplet());
   const f = b.tables.architects[0];
   assert.equal(f.email, "info@zorglub-architectes.ch");
   assert.equal(f.phone, "026 000 12 34");
@@ -173,7 +176,7 @@ test("tout chercher, plafond insuffisant : l'IA ne part pas, l'étape gratuite s
   const r = await chercherToutSurLeBureau(b.client, "a1", d);
   assert.equal(d.appels(), 0);
   assert.equal(r.refus, "plafond_atteint");
-  assert.match(r.iaPasPartie ?? "", /1,79 \$/);
+  assert.match(r.iaPasPartie ?? "", /1,64 \$/);
   assert.equal((b.tables.architectes_dossiers ?? []).length, 0);
   assert.equal(b.tables.architects[0].email_checked_at, null);
 });
@@ -183,7 +186,7 @@ test("tout chercher : un rapport mal formé est un échec payé (soldé au coût
   await assert.rejects(chercherToutSurLeBureau(b.client, "a1", deps("pas un objet")), EchecPaye);
   const l = b.tables.architectes_recherches[0];
   assert.equal(l.resultat, "echec");
-  assert.ok(Number(l.cout_usd) > 0 && Number(l.cout_usd) < 1.79);
+  assert.ok(Number(l.cout_usd) > 0 && Number(l.cout_usd) < coutAuPireComplet());
   assert.equal((b.tables.architectes_dossiers ?? []).length, 0);
   const e = fauxClient({ architects: [fiche()] }, { budgetUsd: 5 });
   const dep = deps(rapport());

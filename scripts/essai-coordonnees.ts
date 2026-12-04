@@ -12,8 +12,11 @@
 //
 // Le plafond est celui de la base locale (coordonnees_budget) : à 0, l'essai refuse de partir. Pour l'essai accordé, le régler
 // d'abord à 3 dollars au plus (v4.13) dans les Réglages locaux (administrateur), ou : select public.regler_budget_coordonnees(3, '<id admin>');
-// avec la clé de service. Chaque recherche est réservée sur le plafond avant de partir (src/architects/plafond.ts) : l'essai
-// s'arrête au plafond sans le dépasser.
+// avec la clé de service. Le plafond de l'essai est contrôlé AVANT chaque recherche : chacune réserve son coût au pire sur
+// le plafond (coordonnees_reserver) et ne part que s'il reste de quoi la couvrir ; son coût réel est une RÉSERVE, pas une
+// borne dure (la taille de ce que rendent la recherche web et les pages n'est pas bornée par le service) : la dernière
+// recherche peut dépasser sa réserve, et le registre dit alors le vrai coût. La recherche complète (--complete) relit le
+// reste avant chaque bureau et s'arrête s'il ne couvre pas une réserve entière.
 //
 // La fin imprime un tableau SANS NOM de bureau ni de personne : cherchées, e-mails, téléphones, rien, échecs, coût, part
 // trouvée, niveaux de confiance, types de page source.
@@ -49,11 +52,11 @@ type Admin = ReturnType<typeof createAdminClient>;
  * réservé (le coût au pire : prudent). Une recherche encore en vol qui soldera ensuite reçoit « déjà soldée », un succès.
  * Rend combien ont été soldées ainsi.
  */
-async function solderLesRestes(admin: Admin, debutEssai: string): Promise<number> {
+async function solderLesRestes(admin: Admin, debutEssai: string, declencheur: "essai" | "complete" = "essai"): Promise<number> {
   const { data } = await admin
     .from("architectes_recherches")
     .select("id, cout_reserve_usd")
-    .eq("declenchee_par", "essai")
+    .eq("declenchee_par", declencheur)
     .eq("etat", "en_cours")
     .gte("cherche_le", debutEssai);
   let n = 0;
@@ -123,7 +126,6 @@ async function main() {
   if (!process.env.ANTHROPIC_API_KEY) throw new Error("ANTHROPIC_API_KEY manque dans .env.local.");
 
   const debutEssai = new Date().toISOString();
-  if (complete) return essaiComplet(admin, choisies.filter((f) => f.nature === "bureau").map((f) => f.id), debutEssai, pire);
   // Ctrl-C, arrêt demandé (SIGTERM) ou terminal fermé (SIGHUP) : les réservations de l'essai restées en cours sont soldées
   // au coût réservé avant de quitter (une seule fois, même si plusieurs signaux arrivent).
   let interrompu = false;
@@ -131,13 +133,15 @@ async function main() {
     if (interrompu) return;
     interrompu = true;
     console.log(`\nInterruption (${signal}) : les réservations restées en cours sont soldées au coût réservé…`);
-    solderLesRestes(admin, debutEssai)
+    solderLesRestes(admin, debutEssai, complete ? "complete" : "essai")
       .then((n) => console.log(`${n} réservation${n > 1 ? "s" : ""} soldée${n > 1 ? "s" : ""} au coût réservé.`))
       .finally(() => process.exit(code));
   };
   process.once("SIGINT", interrompre("SIGINT", 130));
   process.once("SIGTERM", interrompre("SIGTERM", 143));
   process.once("SIGHUP", interrompre("SIGHUP", 129));
+  if (complete) return essaiComplet(admin, choisies.filter((f) => f.nature === "bureau").map((f) => f.id), debutEssai, pire);
+
   const natureDe = new Map(choisies.map((f) => [f.id, f.nature ?? "inconnue"]));
   const coordonneesGardees: { nature: string; sorte: string; confiance: string; type: string; domaine: string }[] = [];
   const resultats: (ResultatRecherche | { erreur: string; coutUsd: number })[] = [];
@@ -241,6 +245,12 @@ enTacheDeFond(main).then(
 async function essaiComplet(admin: Admin, ids: string[], debutEssai: string, pire: number) {
   console.log(`Recherche complète sur ${ids.length} bureau(x), une à la fois ; coût au pire réservé : ${usd(pire)} chacune.`);
   for (const [i, id] of ids.entries()) {
+    // Avant chaque bureau : le reste du plafond local doit couvrir une réserve entière, sinon l'essai s'arrête.
+    const avant = await lireBudget(admin);
+    if (!avant || avant.reste_usd < pire) {
+      console.log(`  Arrêt : le reste du plafond (${avant ? usd(avant.reste_usd) : "illisible"}) ne couvre pas une réserve de ${usd(pire)}.`);
+      break;
+    }
     try {
       const r = await chercherToutSurLeBureau(admin, id);
       console.log(`  ${i + 1}. ${r.refus ? `pas partie (${r.refus})` : `${usd(r.coutUsd)}`} — ${phraseRechercheUneFiche(r).replace(/[^ ]+@[^ ]+|0\d{2} \d{3} \d{2} \d{2}/g, "…")}`);
@@ -249,6 +259,8 @@ async function essaiComplet(admin: Admin, ids: string[], debutEssai: string, pir
       console.log(`  ${i + 1}. échec — ${(e as Error).message}${e instanceof EchecPaye ? ` (${usd(e.coutUsd)})` : ""}`);
     }
   }
+  const restes = await solderLesRestes(admin, debutEssai, "complete");
+  if (restes) console.log(`Réservations restées en cours, soldées au coût réservé : ${restes}.`);
   const { data } = await admin.from("architectes_recherches").select("cout_usd, cout_reserve_usd, jetons_entree, recherches_web, etat").eq("declenchee_par", "complete").gte("cherche_le", debutEssai);
   const lignes = data ?? [];
   const couts = lignes.map((l) => Number(l.cout_usd));
@@ -259,7 +271,7 @@ async function essaiComplet(admin: Admin, ids: string[], debutEssai: string, pir
     "coût maximal": usd(Math.max(0, ...couts)),
     "réserve par recherche": usd(pire),
     "écart au pire (maximal / réserve)": lignes.length ? pct(Math.max(0, ...couts), pire) : "—",
-    "jetons d'entrée (maximum)": Math.max(0, ...lignes.map((l) => Number(l.jetons_entree))),
+    "jetons d'entrée au plus haut par recherche": Math.max(0, ...lignes.map((l) => Number(l.jetons_entree))),
     "restées en cours": lignes.filter((l) => l.etat === "en_cours").length,
   });
 }

@@ -67,9 +67,35 @@ import { sourceInterdite } from "./sites-interdits";
 
 // ——— Les bornes de la recherche complète et son coût au pire ———
 // Les mêmes règles que la recherche légère (coordonnees.ts : le contrôle entre deux appels, aucune réponse de repli, la
-// lecture de page sans coût en plus des jetons), avec plus de place : 5 recherches web, 6 pages, une sortie de 8 000 jetons
-// (le rapport est plus long), une marge d'entrée de 250 000 jetons par appel (une réserve, pas une borne : voir coordonnees.ts).
-// Coût au pire (Sonnet 5.5) : 3 × (250 000 × 2 $ + 8 000 × 10 $) / 1 000 000 + 5 × 0,01 $ = 1,79 $.
+// lecture de page sans coût en plus des jetons). Bornes (relecture du 4.12.2026) : 4 recherches web, 4 pages de 6 000 jetons
+// au plus, une sortie de 8 000 jetons, 3 appels au plus.
+// La réserve compte la RELECTURE : dans un même appel, le modèle relit tout ce qui précède à chaque étape (une étape par
+// recherche ou page, plus la dernière). Au pire, le premier appel fait ses 8 outils dans l'ordre le plus cher (les
+// recherches d'abord), avec une consigne de 10 000 jetons et des résultats de recherche de 10 000 jetons chacun (filtrés par le
+// service : une hypothèse, pas une borne publiée) : entreeAuPirePremierAppel. Les appels suivants (reprise, relance) relisent
+// toute la conversation une fois de plus : la marge « entree ».
+// Coût au pire (Sonnet 5.5), voir coutAuPireComplet : 1,64 $ : (442 000 × 2 $ + 8 000 × 10 $) + 2 × (120 000 × 2 $ + 8 000 × 10 $),
+// divisé par 1 000 000, + 4 × 0,01 $ (dossier.test.ts).
+
+/** La consigne (système et fiche), et un résultat de recherche web au plus (hypothèse : filtré par le service). */
+export const CONSIGNE_AU_PIRE = 10_000;
+export const RECHERCHE_AU_PIRE = 10_000;
+
+/**
+ * L'entrée au pire du premier appel, relecture comprise : la somme des contextes relus à chaque étape, les recherches d'abord
+ * (les plus lourdes), puis les pages, plus la sortie déjà écrite relue d'une étape à l'autre.
+ */
+export function entreeAuPirePremierAppel(recherches: number, pages: number, contenuPage: number, sortie: number): number {
+  const ajouts = [...Array(recherches).fill(RECHERCHE_AU_PIRE), ...Array(pages).fill(contenuPage)];
+  const etapes = ajouts.length + 1;
+  let contexte = CONSIGNE_AU_PIRE;
+  let total = 0;
+  for (let i = 0; i < etapes; i++) {
+    total += contexte + Math.round((sortie * i) / etapes);
+    contexte += ajouts[i] ?? 0;
+  }
+  return total;
+}
 
 const texteOuNull = { anyOf: [{ type: "string" }, { type: "null" }] };
 const typeSource = { anyOf: [{ type: "string", enum: ["site_du_bureau", "annuaire_professionnel", "autre"] }, { type: "null" }] };
@@ -156,13 +182,21 @@ export const OUTIL_DOSSIER = {
   },
 };
 
+const RECHERCHES_COMPLETE = 4;
+const PAGES_COMPLETE = 4;
+const CONTENU_PAGE_COMPLETE = 6_000;
+const SORTIE_COMPLETE = 8_000;
+const ENTREE_PREMIER = entreeAuPirePremierAppel(RECHERCHES_COMPLETE, PAGES_COMPLETE, CONTENU_PAGE_COMPLETE, SORTIE_COMPLETE);
+
 export const PORTEE_COMPLETE: Portee = {
   tours: 3,
-  recherches: 5,
-  pages: 6,
-  contenuPage: 10_000,
-  sortie: 8_000,
-  entree: 250_000,
+  recherches: RECHERCHES_COMPLETE,
+  pages: PAGES_COMPLETE,
+  contenuPage: CONTENU_PAGE_COMPLETE,
+  sortie: SORTIE_COMPLETE,
+  entreePremier: ENTREE_PREMIER,
+  // Un appel suivant relit toute la conversation une fois : la consigne, les 4 recherches, les 4 pages, la sortie, et sa marge.
+  entree: CONSIGNE_AU_PIRE + RECHERCHES_COMPLETE * RECHERCHE_AU_PIRE + PAGES_COMPLETE * CONTENU_PAGE_COMPLETE + 2 * SORTIE_COMPLETE + 30_000,
   outil: OUTIL_DOSSIER as unknown as Anthropic.Tool,
 };
 
@@ -171,7 +205,7 @@ export function coutAuPireComplet(modele = MODELE): number {
   return coutAuPireDe(PORTEE_COMPLETE, modele);
 }
 
-export const CONSIGNE_COMPLETE = `${CONSIGNE_SYSTEME.replace(/- Fais au plus trois recherches web \(web_search\) et ouvre au plus quatre pages \(web_fetch\)\./, "- Fais au plus cinq recherches web (web_search) et ouvre au plus six pages (web_fetch).").replace(/- Termine toujours par un appel à report_contact, même si tu n'as rien trouvé\./, "")}
+export const CONSIGNE_COMPLETE = `${CONSIGNE_SYSTEME.replace(/- Fais au plus trois recherches web \(web_search\) et ouvre au plus quatre pages \(web_fetch\)\./, "- Fais au plus quatre recherches web (web_search) et ouvre au plus quatre pages (web_fetch).").replace(/- Termine toujours par un appel à report_contact, même si tu n'as rien trouvé\./, "")}
 Recherche complète : en plus des coordonnées (rapportées dans « coordonnees », avec les mêmes règles), rapporte :
 - « registre » : ce que publie le registre du commerce sur l'entreprise (forme, capital, date d'inscription, siège) et les personnes inscrites avec leur fonction, leurs parts et leur signature quand elles sont publiées. Lis-le sur une page publique (Zefix, Feuille officielle suisse du commerce, moneyhouse…), jamais sur prestations.vd.ch. N'écris JAMAIS le domicile ni la commune d'origine d'une personne, même s'ils figurent sur la page.
 - « bureau » : sa taille si elle est publiée, ses spécialités, et quelques réalisations ou projets récents en Suisse romande (titre, lieu, année), chacun avec sa page.
