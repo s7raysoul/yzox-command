@@ -166,7 +166,24 @@ const PAS_UNE_ADRESSE = /\.(?:png|jpe?g|gif|svg|webp)$|@(?:\d+x|example\.|domain
 export function coordonneesDeLaPage(html: string): { emails: string[]; telephones: string[] } {
   const texte = texteDeLaPage(html);
   const emails = [...new Set([...texte.matchAll(EMAIL)].map((m) => m[0].replace(/\.$/, "")))].filter((e) => isEmail(e) && !PAS_UNE_ADRESSE.test(e));
-  const telephones = [...new Set([...texte.matchAll(SUITE)].map((m) => telephoneEnregistre(m[0])).filter((t): t is string => t !== null))];
+  // Une suite peut coller deux numéros (« +41260001234 026 000 12 34 », « 021 … / 026 … ») : ses groupes de chiffres sont
+  // essayés de proche en proche (comme positionsDuTelephone de page.ts), le plus court numéro complet d'abord.
+  const telephones: string[] = [];
+  for (const m of texte.matchAll(SUITE)) {
+    const groupes = [...m[0].matchAll(/(\+|00)?\s*(\(\s*0\s*\)\s*)?\d+/g)].map((g) => g[0]);
+    for (let i = 0; i < groupes.length; i++) {
+      let essai = "";
+      for (let j = i; j < groupes.length && j < i + 6; j++) {
+        essai += ` ${groupes[j]}`;
+        const t = telephoneEnregistre(essai.trim());
+        if (t) {
+          if (!telephones.includes(t)) telephones.push(t);
+          i = j;
+          break;
+        }
+      }
+    }
+  }
   return { emails, telephones };
 }
 

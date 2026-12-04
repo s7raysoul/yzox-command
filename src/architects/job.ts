@@ -196,31 +196,37 @@ export async function chercherLaFile(
   //   - quand le reste passe sous trois fois le coût au pire, le passage continue avec UNE seule recherche à la fois ;
   //   - le passage ne s'arrête au plafond que lorsqu'une réservation SEULE (rien d'autre en cours) est refusée.
   const pire = coutAuPire();
-  let enCours = 0;
+  // Les recherches RÉSERVÉES sur le plafond et pas encore soldées (v4.13) : seules elles rendront du reste en finissant. Une
+  // recherche qui fait encore son étape sans IA (avant de réserver) ne compte pas : sinon, plafond sous le coût au pire, trois
+  // réservations refusées s'attendaient l'une l'autre sans fin.
+  let reservees = 0;
   let actifs = Math.max(1, CONCURRENCY);
   let uneParUne = false;
   let attentes: (() => void)[] = [];
-  const uneDeMoins = () => (enCours === 0 ? Promise.resolve() : new Promise<void>((r) => attentes.push(r)));
+  const reveiller = () => {
+    const a = attentes;
+    attentes = [];
+    for (const r of a) r();
+  };
+  const uneDeMoins = () => (reservees === 0 ? Promise.resolve() : new Promise<void>((r) => attentes.push(r)));
   const noterLeReste = (reste: number | undefined) => {
     if (reste !== undefined && Number.isFinite(reste) && reste < 3 * pire) uneParUne = true;
   };
   const chercher = async (id: string) => {
-    enCours++;
-    // Une réservation refusée ne réveille pas les autres attentes (sauf s'il ne reste plus rien en cours) : sinon deux
-    // réservations refusées se relancent l'une l'autre sans pause tant qu'une vraie recherche tourne, à trois requêtes par
-    // tour sur le petit serveur (relecture du 4.12.2026). Seule la fin d'une recherche réellement réservée libère du reste.
-    let refusee = false;
+    // Une réservation refusée ne réveille pas les autres attentes : seule la fin d'une recherche réellement réservée libère
+    // du reste (relecture du 4.12.2026 : sinon deux refusées se relancent sans pause, à trois requêtes par tour).
+    let reservee = false;
+    const surReservation = () => {
+      reservee = true;
+      reservees++;
+    };
     try {
-      const r = await chercherCoordonnees(admin, id, { declencheePar, deps });
-      refusee = Boolean(r.refus);
-      return r;
+      return await chercherCoordonnees(admin, id, { declencheePar, deps, surReservation });
     } finally {
-      enCours--;
-      if (!refusee || enCours === 0) {
-        const a = attentes;
-        attentes = [];
-        for (const r of a) r();
-      }
+      if (reservee) {
+        reservees--;
+        reveiller();
+      } else if (reservees === 0) reveiller();
     }
   };
   const tempsEcoule = () => {
@@ -241,7 +247,7 @@ export async function chercherLaFile(
         let r: ResultatRecherche;
         try {
           r = await chercher(id);
-          while (r.refus === "plafond_atteint" && enCours > 0) {
+          while (r.refus === "plafond_atteint" && reservees > 0) {
             uneParUne = true;
             await uneDeMoins();
             if (tempsEcoule()) break;

@@ -69,8 +69,8 @@ const toutesSoldees = (t: Record<string, Ligne[]>) => t.architectes_recherches.e
 
 test("les bornes de temps : la dernière recherche part assez tôt pour être soldée avant la coupure de l'hébergeur", () => {
   assert.equal(COUPURE_MS, 15 * 60_000);
-  assert.equal(DUREE_MAX_RECHERCHE_MS, 6 * 60_000);
-  assert.equal(DERNIER_DEPART_MS, 8 * 60_000);
+  assert.equal(DUREE_MAX_RECHERCHE_MS, 7 * 60_000);
+  assert.equal(DERNIER_DEPART_MS, 7 * 60_000);
   assert.ok(DERNIER_DEPART_MS + DUREE_MAX_RECHERCHE_MS + MARGE_MS <= COUPURE_MS);
 });
 
@@ -191,7 +191,7 @@ test("le bouton d'une fiche : « bouton » au registre ; un échec est dit simpl
   const r = await runArchitectsJob(b.client, { architectId: "a1" }, { deps: s.deps });
   assert.equal(s.appels(), 1);
   assert.equal(b.tables.architectes_recherches[0].declenchee_par, "bouton");
-  assert.match(phraseRechercheUneFiche(r as never), /^Aucune coordonnée officielle trouvée\./);
+  assert.match(phraseRechercheUneFiche(r as never), /^Aucune coordonnée vérifiée\./);
   const e = fauxClient({ architects: fiches(1) }, { budgetUsd: 5 });
   const echec = await runArchitectsJob(e.client, { architectId: "a1" }, { deps: service(0.02, { echoue: true }).deps });
   assert.equal(phraseRechercheUneFiche(echec as never), "La recherche a échoué : Réponse coupée : recherche trop longue.");
@@ -216,16 +216,35 @@ test("le plafond dans la pratique : le cas de l'essai (4 $, 0,074 $ par fiche) v
   const sc = service(0.5);
   const rc = (await runArchitectsJob(c.client, {}, { deps: sc.deps, pause: 0 })) as unknown as Record<string, unknown>;
   assert.ok(depense(c.tables) <= 3 + 1e-9);
-  // 3 $ : une recherche part tant qu'il reste 0,75 $ ; à 0,50 $ chacune, 5 recherches (2,50 $), puis 0,50 $ de reste : refus seul.
-  assert.equal(sc.appels(), 5);
+  // 3 $ : une recherche part tant qu'il reste 1,35 $ (le coût au pire depuis la v4.13) ; à 0,50 $ chacune, 4 recherches (2 $),
+  // puis 1 $ de reste : refus seul.
+  assert.equal(sc.appels(), 4);
   assert.equal(rc.arret, PLAFOND_ATTEINT);
   assert.ok(sc.auPlus() <= 3);
+});
+
+test("plafond sous le coût au pire : aucune recherche, et le passage s'arrête (pas d'attente sans fin pendant l'étape sans IA)", async () => {
+  const b = fauxClient({ architects: fiches(6) }, { budgetUsd: 1.0 });
+  const c = b.client as unknown as { rpc: (nom: string, args?: Record<string, unknown>) => Promise<unknown> };
+  const rpc = c.rpc.bind(c);
+  let reservations = 0;
+  c.rpc = async (nom, args) => {
+    if (nom === "coordonnees_reserver") reservations++;
+    return rpc(nom, args);
+  };
+  const s = service(0.5);
+  // L'étape sans IA prend un peu de temps (pages essayées) avant chaque réservation.
+  const deps: Dependances = { ...s.deps, lirePageAvecAdresse: () => new Promise((_, ko) => setTimeout(() => ko(new Error("introuvable")), 2)) };
+  const r = (await runArchitectsJob(b.client, {}, { deps, pause: 0 })) as unknown as Record<string, unknown>;
+  assert.equal(s.appels(), 0);
+  assert.equal(r.arret, PLAFOND_ATTEINT);
+  assert.ok(reservations <= 6, `${reservations} réservations`);
 });
 
 test("deux réservations refusées ne se relancent pas l'une l'autre pendant qu'une recherche tourne (cinquième relecture)", async () => {
   // Reste pour une seule recherche à la fois, trois recherches parallèles, une recherche lente, des réservations aux délais
   // inégaux : sans la garde, les deux refusées se réveillaient en boucle (une centaine de réservations pour trois recherches).
-  const b = fauxClient({ architects: fiches(6) }, { budgetUsd: 1.0 });
+  const b = fauxClient({ architects: fiches(6) }, { budgetUsd: 1.6 });
   const c = b.client as unknown as { rpc: (nom: string, args?: Record<string, unknown>) => Promise<unknown> };
   const rpc = c.rpc.bind(c);
   let reservations = 0;

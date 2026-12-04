@@ -1064,7 +1064,18 @@ async function enregistrerSansIA(
 export async function chercherCoordonnees(
   admin: Admin,
   architectId: string,
-  { force = false, declencheePar, deps = {} }: { force?: boolean; declencheePar: Declencheur; deps?: Dependances },
+  {
+    force = false,
+    declencheePar,
+    deps = {},
+    surReservation,
+  }: {
+    force?: boolean;
+    declencheePar: Declencheur;
+    deps?: Dependances;
+    /** Appelé dès que la base a accordé la réservation PAYANTE (la file du matin compte les recherches qui tiennent du plafond). */
+    surReservation?: () => void;
+  },
 ): Promise<ResultatRecherche> {
   const p = await preparerLaFiche(admin, architectId, { force, deps });
   if ("skipped" in p) return { ...RIEN, skipped: p.skipped };
@@ -1112,6 +1123,7 @@ export async function chercherCoordonnees(
     return { ...RIEN, skipped: message, ...refus, essais, propositions };
   }
   const rechercheId = r.recherche_id;
+  surReservation?.();
   const pIA: FichePrete = { ...p, manque: restant };
   const consigne = consignePour(p.f, restant, { ...(p.extras ?? {}), sansIA });
 

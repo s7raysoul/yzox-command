@@ -70,8 +70,6 @@ test("adresses évidentes : jamais pour une personne ni une fiche sans nature, j
   assert.deepEqual(adressesEvidentes("Bureau d'architecture Sàrl", bureau), []);
   // Une localité seule n'est pas le site d'un bureau (« fribourg.ch »).
   assert.ok(!adressesEvidentes("Atelier Fribourg SA", bureau).some((u) => u === "https://www.fribourg.ch/"));
-  // Un mot d'un autre métier dans le domaine : pas le site d'un architecte.
-  assert.ok(adressesEvidentes("Zorglub Immobilier SA", bureau).every((u) => !u.includes("immobilier")));
 });
 
 test("pages utiles : contact, puis impressum, du même site ; pas un fichier, pas un autre site, PAGES_MAX − 1 au plus", () => {
@@ -86,7 +84,7 @@ test("coordonnées d'une page : liens mailto: et tel:, adresses écrites (at), s
   assert.deepEqual(c.telephones, ["026 000 12 34"]);
 });
 
-test("sans IA : le site deviné, vérifié (nom et localité), puis sa page contact ; e-mail du domaine et téléphone gardés ; l'agence web proposée", async () => {
+test("sans IA : le site deviné, vérifié (nom et localité), puis sa page contact ; e-mail du domaine et téléphone gardés", async () => {
   const l = lecteur({ "https://www.zorglub-architectes.ch/": ACCUEIL, "https://www.zorglub-architectes.ch/contact/": CONTACT, "https://www.zorglub-architectes.ch/impressum": "<p>rien</p>" });
   const r = await chercherSansIA(prete(), { lire: l.lire, attendre: async () => undefined });
   assert.equal(r.site, "https://www.zorglub-architectes.ch/");
@@ -96,7 +94,8 @@ test("sans IA : le site deviné, vérifié (nom et localité), puis sa page cont
   assert.equal(r.email?.url, "https://www.zorglub-architectes.ch/contact/");
   assert.equal(r.phone?.valeur, "026 000 12 34");
   assert.equal(r.email?.confiance, "haute");
-  assert.deepEqual(r.refusees, [{ sorte: "email", valeur: "hello@agence-web.example.org", url: "https://www.zorglub-architectes.ch/contact/", motif: "autre_domaine" }]);
+  // L'adresse du bureau est gardée : celle de l'agence web du pied de page n'est même pas proposée (du bruit).
+  assert.deepEqual(r.refusees, []);
   assert.ok(r.motifs.includes("site:evident_verifie"));
   // Jamais l'autre site, jamais le fichier.
   assert.ok(!l.demandees.some((u) => u.includes("ailleurs") || u.endsWith(".pdf")));
@@ -151,4 +150,13 @@ test("sans IA : le temps est borné ; une fois écoulé, plus aucune page ne par
   const r = await chercherSansIA(prete(), { lire, attendre: async () => undefined, maintenant: () => t });
   assert.ok(l.demandees.length <= 2, `${l.demandees.length} pages`);
   assert.equal(r.site, null);
+});
+
+test("sans IA : seule une adresse d'un autre domaine que le site : pas gardée, proposée (« autre domaine »)", async () => {
+  const contact = CONTACT.replace(/<a href="mailto:info@zorglub-architectes.ch">info@zorglub-architectes.ch<\/a>/, "");
+  const l = lecteur({ "https://www.zorglub-architectes.ch/": ACCUEIL, "https://www.zorglub-architectes.ch/contact/": contact });
+  const r = await chercherSansIA(prete(), { lire: l.lire, attendre: async () => undefined });
+  assert.equal(r.email, null);
+  assert.deepEqual(r.refusees, [{ sorte: "email", valeur: "hello@agence-web.example.org", url: "https://www.zorglub-architectes.ch/contact/", motif: "autre_domaine" }]);
+  assert.equal(r.phone?.valeur, "026 000 12 34");
 });

@@ -36,7 +36,7 @@ export function phraseDesEssais(e: ResultatUneFiche["essais"]): string {
   if (e.site) morceaux.push(`Site lu : ${domaineDe(e.site)}, ${pages} ${s(pages, "page", "pages")}.`);
   else if (e.sitesEssayes?.length) {
     const n = e.sitesEssayes.length;
-    morceaux.push(`${s(n, "Adresse du site essayée", "Adresses du site essayées")} : ${e.sitesEssayes.slice(0, 4).join(", ")}${n > 4 ? "…" : ""} (${s(n, "elle ne porte", "aucune ne porte")} pas le nom et la localité).`);
+    morceaux.push(`${s(n, "Adresse du site essayée", "Adresses du site essayées")} : ${e.sitesEssayes.slice(0, 4).join(", ")}${n > 4 ? "…" : ""} (${n > 1 ? "aucune ne porte" : "elle ne porte pas"} le nom et la localité).`);
   }
   if (e.ia) morceaux.push(`L'IA a cherché : ${e.ia.recherches} ${s(e.ia.recherches, "recherche web", "recherches web")}, ${e.ia.pages} ${s(e.ia.pages, "page ouverte", "pages ouvertes")}.`);
   return morceaux.join(" ");
