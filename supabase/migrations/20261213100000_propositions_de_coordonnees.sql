@@ -32,6 +32,8 @@
 --    a pas déjà une et n'est pas « ne plus contacter » ; la proposition garde qui l'a gardée et quand. « Écarter » la marque
 --    écartée : elle ne revient plus.
 --    architects.phone_confidence accepte « gardee » (une coordonnée trouvée, gardée par un membre).
+-- 7. La recherche complète d'un bureau : declenchee_par accepte « complete » ; coordonnees_reserver (même signature) aussi ;
+--    table architectes_dossiers (le dossier du bureau, par fiche : registre, bureau, réalisations, sources, coût).
 --
 -- Compatible avec le code déjà en ligne : il ne lit ni n'écrit « sans_ia » ni la nouvelle table ; ses appels de
 -- coordonnees_reserver, coordonnees_reserver_session, coordonnees_solder et coordonnees_budget se comportent comme avant
@@ -497,5 +499,128 @@ revoke all on function public.architectes_proposition_garder(uuid) from public, 
 revoke all on function public.architectes_proposition_ecarter(uuid) from public, anon, authenticated, service_role;
 grant execute on function public.architectes_proposition_garder(uuid) to authenticated;
 grant execute on function public.architectes_proposition_ecarter(uuid) to authenticated;
+
+-- =====================================================================================================================
+-- 8. La recherche complète d'un bureau (« Tout chercher sur ce bureau », v4.13) : une ligne distincte au registre
+--    (« complete »), réservée sur le plafond comme les autres recherches payantes ; son dossier (registre du commerce, bureau,
+--    réalisations, sources) est gardé par fiche. Lecture par l'équipe, écriture par le serveur, rien pour anon.
+
+alter table public.architectes_recherches
+  drop constraint architectes_recherches_declenchee,
+  add constraint architectes_recherches_declenchee check (declenchee_par in ('matin', 'bouton', 'essai', 'session', 'sans_ia', 'complete'));
+
+create or replace function public.coordonnees_reserver(p_fiche uuid, p_cout_au_pire numeric, p_declenchee_par text, p_modele text, p_demande text[] DEFAULT ARRAY['email'::text, 'telephone'::text])
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+-- 20261213100000 : accepte aussi « complete » (la recherche complète d'un bureau, au bouton « Tout chercher »).
+-- Rend { accorde, raison, message, recherche_id, budget_usd, depense_usd, en_cours_usd, reste_usd } ; raison (refus) :
+-- « plafond_a_zero », « plafond_atteint », « deja_en_cours », « ne_plus_contacter ». reste_usd : avant la réservation
+-- (refus) ou après (accord). Les paramètres faux sont refusés par une erreur 22023.
+declare
+  v_debut timestamptz := date_trunc('month', now() at time zone 'Europe/Zurich') at time zone 'Europe/Zurich';
+  v_budget numeric;
+  v_depense numeric;
+  v_en_cours numeric;
+  v_reste numeric;
+  v_fiche public.architects;
+  v_id uuid;
+  v_refus text;
+begin
+  if (select auth.role()) in ('anon', 'authenticated') then
+    raise exception 'Réservé au serveur.' using errcode = '42501';
+  end if;
+  if p_fiche is null then
+    raise exception 'La fiche est obligatoire.' using errcode = '22023';
+  end if;
+  if p_cout_au_pire is null or p_cout_au_pire <= 0 or p_cout_au_pire > 100 then
+    raise exception 'Le coût au pire est un montant de plus de 0 à 100 dollars.' using errcode = '22023';
+  end if;
+  if p_declenchee_par is null or p_declenchee_par not in ('matin', 'bouton', 'essai', 'complete') then
+    raise exception 'Déclencheur inconnu (matin, bouton, essai ou complete).' using errcode = '22023';
+  end if;
+  if nullif(btrim(p_modele), '') is null or char_length(p_modele) > 100 then
+    raise exception 'Le modèle est obligatoire (100 caractères au plus).' using errcode = '22023';
+  end if;
+  if p_demande is null or cardinality(p_demande) not between 1 and 3 or not (p_demande <@ array['email', 'telephone', 'site']) then
+    raise exception 'La demande est une liste parmi email, telephone, site.' using errcode = '22023';
+  end if;
+  select a.* into v_fiche from public.architects a where a.id = p_fiche;
+  if v_fiche.id is null then
+    raise exception 'Fiche introuvable.' using errcode = 'P0002';
+  end if;
+
+  -- Le verrou : une réservation à la fois, tous processus confondus, jusqu'à la fin de la transaction.
+  select s.coordonnees_budget_usd into v_budget from public.app_settings s where s.id for update;
+  -- Avant de juger : les réservations périmées (plus de 20 minutes sans solde), de toutes les fiches, sont soldées d'office
+  -- en échec, à leur coût réservé (20261210100000).
+  perform public.coordonnees_solder_perimees();
+  v_budget := coalesce(v_budget, 0);
+  select coalesce(sum(r.cout_usd), 0), coalesce(sum(r.cout_usd) filter (where public.recherche_en_cours(r.etat, r.cherche_le)), 0)
+  into v_depense, v_en_cours
+  from public.architectes_recherches r where r.cherche_le >= v_debut;
+  v_reste := greatest(v_budget - v_depense, 0);
+
+  v_refus := case
+    when v_fiche.ne_plus_contacter then 'ne_plus_contacter'
+    when exists (select 1 from public.architectes_recherches r where r.architect_id = p_fiche and public.recherche_en_cours(r.etat, r.cherche_le)) then 'deja_en_cours'
+    when v_budget <= 0 then 'plafond_a_zero'
+    when v_reste < p_cout_au_pire then 'plafond_atteint'
+  end;
+  if v_refus is not null then
+    return jsonb_build_object('accorde', false, 'raison', v_refus,
+      'message', case v_refus
+        when 'ne_plus_contacter' then 'Cette fiche est marquée « ne plus contacter » : ses coordonnées ne sont pas cherchées.'
+        when 'deja_en_cours' then 'Une recherche est déjà en cours pour cette fiche.'
+        when 'plafond_a_zero' then 'Le plafond de la recherche des coordonnées est à 0 $ : rien ne part.'
+        else 'Le plafond du mois ne couvre pas une recherche de plus.' end,
+      'recherche_id', null, 'budget_usd', v_budget, 'depense_usd', round(v_depense, 6), 'en_cours_usd', round(v_en_cours, 6),
+      'reste_usd', round(v_reste, 6));
+  end if;
+
+  insert into public.architectes_recherches (architect_id, declenchee_par, demande, etat, resultat, cout_usd, cout_reserve_usd, modele)
+  values (p_fiche, p_declenchee_par, p_demande, 'en_cours', null, p_cout_au_pire, p_cout_au_pire, btrim(p_modele))
+  returning id into v_id;
+
+  return jsonb_build_object('accorde', true, 'raison', null, 'message', 'Recherche réservée.', 'recherche_id', v_id,
+    'budget_usd', v_budget, 'depense_usd', round(v_depense + p_cout_au_pire, 6), 'en_cours_usd', round(v_en_cours + p_cout_au_pire, 6),
+    'reste_usd', round(v_reste - p_cout_au_pire, 6));
+end;
+$function$;
+
+revoke all on function public.coordonnees_reserver(uuid, numeric, text, text, text[]) from public, anon, authenticated, service_role;
+grant execute on function public.coordonnees_reserver(uuid, numeric, text, text, text[]) to service_role;
+
+create table public.architectes_dossiers (
+  id uuid primary key default gen_random_uuid(),
+  architect_id uuid not null references public.architects (id) on delete cascade,
+  recherche_id uuid references public.architectes_recherches (id) on delete set null,
+  cherche_le timestamptz not null default now(),
+  cout_usd numeric(10, 6) not null default 0,
+  -- Le dossier validé par le code (src/architects/dossier.ts) : registre du commerce, bureau, réalisations, non trouvé ; chaque
+  -- information avec sa page source. Jamais le domicile ni la commune d'origine d'une personne.
+  rapport jsonb not null,
+  sources text[] not null default '{}',
+  constraint architectes_dossiers_cout check (cout_usd >= 0 and cout_usd <= 100),
+  constraint architectes_dossiers_rapport check (jsonb_typeof(rapport) = 'object' and pg_column_size(rapport) <= 65536),
+  constraint architectes_dossiers_sources check (cardinality(sources) <= 80)
+);
+
+comment on table public.architectes_dossiers is
+  'Le dossier d''un bureau rendu par la recherche complète (« Tout chercher sur ce bureau ») : registre du commerce, bureau, réalisations, sources, coût. Écriture par le serveur (20261213100000).';
+
+create index architectes_dossiers_fiche_idx on public.architectes_dossiers (architect_id, cherche_le desc);
+create index architectes_dossiers_recherche_idx on public.architectes_dossiers (recherche_id) where recherche_id is not null;
+
+alter table public.architectes_dossiers enable row level security;
+
+create policy "Équipe : lecture des dossiers des bureaux" on public.architectes_dossiers
+  for select to authenticated using ((select public.is_team_member()));
+
+revoke all on table public.architectes_dossiers from public, anon, authenticated;
+grant select on table public.architectes_dossiers to authenticated;
+grant select, insert, delete on table public.architectes_dossiers to service_role;
 
 notify pgrst, 'reload schema';

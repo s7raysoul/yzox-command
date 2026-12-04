@@ -93,6 +93,38 @@ isOneToOne: false
       referencedColumns: ["company_id"]
     }
                   ]
+                },"architectes_dossiers": {
+                  Row: {
+                    "architect_id": string,"cherche_le": string,"cout_usd": number,"id": string,"rapport": NonNullable<Json>,"recherche_id": string | null,"sources": (string)[]
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "architect_id": string,"cherche_le"?: string,"cout_usd"?: number,"id"?: string,"rapport": NonNullable<Json>,"recherche_id"?: string | null,"sources"?: (string)[]
+                  }
+                  Update: {
+                    "architect_id"?: string,"cherche_le"?: string,"cout_usd"?: number,"id"?: string,"rapport"?: NonNullable<Json>,"recherche_id"?: string | null,"sources"?: (string)[]
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "architectes_dossiers_architect_id_fkey"
+      columns: ["architect_id"]
+isOneToOne: false
+      referencedRelation: "architect_overview"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "architectes_dossiers_architect_id_fkey"
+      columns: ["architect_id"]
+isOneToOne: false
+      referencedRelation: "architects"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "architectes_dossiers_recherche_id_fkey"
+      columns: ["recherche_id"]
+isOneToOne: false
+      referencedRelation: "architectes_recherches"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"architectes_ne_plus_contacter_journal": {
                   Row: {
                     "action": string,"architect_id": string,"id": string,"le": string,"n": number,"nom": string,"par": string | null,"raison": string | null
