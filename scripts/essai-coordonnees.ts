@@ -163,7 +163,7 @@ async function main() {
     for (const s of [r.sources?.email, r.sources?.telephone]) {
       if (!s) continue;
       confiance[s.confiance] = (confiance[s.confiance] ?? 0) + 1;
-      const t = { site_du_bureau: "site du bureau", annuaire_professionnel: "annuaire professionnel", autre: "autre" }[s.type] ?? s.type;
+      const t = ({ site_du_bureau: "site du bureau", site_non_confirme: "site du bureau non confirmé", annuaire_professionnel: "annuaire professionnel", autre: "autre" } as Record<string, string>)[s.type] ?? s.type;
       types[t] = (types[t] ?? 0) + 1;
     }
   }

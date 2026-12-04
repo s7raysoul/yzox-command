@@ -23,3 +23,10 @@ test("une réservation pas soldée : « en cours » avant 20 minutes, « interro
   assert.equal(resultatAffiche("trouve", "2026-12-04T10:00:00Z", maintenant), "trouve");
   assert.equal(RESULTATS.interrompue, "Interrompue (comptée au pire)");
 });
+
+test("le coût moyen constaté : les recherches soldées seulement (le dépensé moins les réservations en cours)", async () => {
+  const { coutMoyenConstate } = await import("./reglages");
+  assert.equal(coutMoyenConstate(null), null);
+  assert.deepEqual(coutMoyenConstate({ budget_usd: 4, depense_usd: 2.82, reste_usd: 1.18, recherches: 29, en_cours: 1, en_cours_usd: 0.75 }), { usd: (2.82 - 0.75) / 28, n: 28 });
+  assert.equal(coutMoyenConstate({ budget_usd: 4, depense_usd: 0.75, reste_usd: 3.25, recherches: 1, en_cours: 1, en_cours_usd: 0.75 }), null);
+});

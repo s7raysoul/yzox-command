@@ -1,4 +1,5 @@
-import { RESULTATS, type EtatRecherche } from "@/architects/reglages";
+import { coutAuPire } from "@/architects/coordonnees";
+import { RESULTATS, coutMoyenConstate, type EtatRecherche } from "@/architects/reglages";
 import { dollars } from "@/architects/phrases";
 import { formatCount } from "@/estimates/numbers";
 import { Repli } from "@/kit/repli";
@@ -14,6 +15,7 @@ import { PlafondForm } from "./plafond-form";
 export function RechercheCoordonnees({ etat, peutChanger }: { etat: EtatRecherche; peutChanger: boolean }) {
   const { budget, enAttente, dernieres } = etat;
   const aZero = budget !== null && budget.budget_usd <= 0;
+  const moyenne = coutMoyenConstate(budget);
   const apercu = budget === null ? "—" : aZero ? "Arrêtée" : `${dollars(budget.reste_usd)} restants`;
   return (
     <Repli id="coordonnees" titre="Coordonnées des architectes" apercu={apercu}>
@@ -55,6 +57,10 @@ export function RechercheCoordonnees({ etat, peutChanger }: { etat: EtatRecherch
             ? "Aucune fiche n'attend de recherche."
             : `${formatCount(enAttente)} fiche${enAttente > 1 ? "s" : ""} en attente d'une recherche (30 au plus par passage).`}
       </p>
+      <p className="px-[18px] pb-2 text-second text-encre-2">
+        {`Une recherche ne part que s'il reste au moins ${dollars(coutAuPire())} sur le plafond (son coût au pire).`}
+        {moyenne ? ` Coût moyen constaté ce mois : ${dollars(moyenne.usd)} (${moyenne.n} recherche${moyenne.n > 1 ? "s" : ""} soldée${moyenne.n > 1 ? "s" : ""}).` : ""}
+      </p>
       <PlafondForm plafond={budget?.budget_usd ?? null} readOnly={!peutChanger} />
       <div className="border-t border-filet px-[18px] pt-3 pb-2">
         <h3 className="text-courant font-bold">Dernières recherches</h3>
@@ -67,6 +73,16 @@ export function RechercheCoordonnees({ etat, peutChanger }: { etat: EtatRecherch
                 <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                   <span className="font-semibold text-encre">{r.fiche ?? "Fiche retirée"}</span>
                   <span className="block text-encre-2">{relativeDateTime(r.le)}</span>
+                  {/* Pourquoi rien (ou pas tout) n'a été gardé : une phrase par motif. */}
+                  {r.resultat !== "trouve" && r.motifs.length > 0 && (
+                    <span className="mt-1 block space-y-0.5 text-encre-2">
+                      {r.motifs.map((m) => (
+                        <span key={m} className="block">
+                          {m}
+                        </span>
+                      ))}
+                    </span>
+                  )}
                 </span>
                 <span className={r.resultat === "echec" ? "font-semibold text-erreur" : "text-encre-2"}>{RESULTATS[r.resultat] ?? r.resultat}</span>
                 <span className="w-16 shrink-0 text-right text-encre-2 tabular-nums">{dollars(r.coutUsd)}</span>
