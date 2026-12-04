@@ -9,7 +9,7 @@ import { useMessage } from "@/kit/message";
 import { Avis } from "@/app/(app)/_outils/avis";
 import { ecarterProposition, garderProposition } from "@/app/(app)/(coque)/architectes/actions";
 
-export type Proposition = { id: string; sorte: "email" | "telephone" | "site"; valeur: string; source_url: string; raison: string };
+export type Proposition = { id: string; sorte: "email" | "telephone" | "site"; valeur: string; source_url: string | null; raison: string };
 
 /** Le domaine d'une adresse, sans « www. ». */
 function domaine(url: string): string {
@@ -70,12 +70,16 @@ export function Propositions({ propositions }: { propositions: Proposition[] }) 
                     <span className="sr-only">{QUOI[p.sorte]} : </span>
                     {p.sorte === "site" ? domaine(p.valeur) : p.valeur}
                   </p>
-                  <p className="text-second text-encre-2">
-                    {QUOI[p.sorte]} vu sur{" "}
-                    <a href={p.source_url} target="_blank" rel="noreferrer" className="font-semibold text-action-texte underline [overflow-wrap:anywhere]">
-                      {domaine(p.source_url)}
-                    </a>
-                  </p>
+                  {p.source_url ? (
+                    <p className="text-second text-encre-2">
+                      {QUOI[p.sorte]} vu sur{" "}
+                      <a href={p.source_url} target="_blank" rel="noopener noreferrer" className="font-semibold text-action-texte underline [overflow-wrap:anywhere]">
+                        {domaine(p.source_url)}
+                      </a>
+                    </p>
+                  ) : (
+                    <p className="text-second text-encre-2">{QUOI[p.sorte]} donné par votre assistant, sans page citée</p>
+                  )}
                   <p className="text-second text-encre-2">{phraseDuDoute(p.raison)}</p>
                 </div>
               </div>

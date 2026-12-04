@@ -109,14 +109,14 @@ isOneToOne: false
                   ]
                 },"architectes_propositions": {
                   Row: {
-                    "architect_id": string,"cree_le": string,"decide_le": string | null,"decide_par": string | null,"etat": string,"id": string,"raison": string,"recherche_id": string | null,"sorte": string,"source_url": string,"valeur": string,"valeur_cle": string | null
+                    "architect_id": string,"cree_le": string,"decide_le": string | null,"decide_par": string | null,"etat": string,"id": string,"raison": string,"recherche_id": string | null,"sorte": string,"source_url": string | null,"valeur": string,"valeur_cle": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "architect_id": string,"cree_le"?: string,"decide_le"?: string | null,"decide_par"?: string | null,"etat"?: string,"id"?: string,"raison": string,"recherche_id"?: string | null,"sorte": string,"source_url": string,"valeur": string,"valeur_cle"?: never
+                    "architect_id": string,"cree_le"?: string,"decide_le"?: string | null,"decide_par"?: string | null,"etat"?: string,"id"?: string,"raison": string,"recherche_id"?: string | null,"sorte": string,"source_url"?: string | null,"valeur": string,"valeur_cle"?: never
                   }
                   Update: {
-                    "architect_id"?: string,"cree_le"?: string,"decide_le"?: string | null,"decide_par"?: string | null,"etat"?: string,"id"?: string,"raison"?: string,"recherche_id"?: string | null,"sorte"?: string,"source_url"?: string,"valeur"?: string,"valeur_cle"?: never
+                    "architect_id"?: string,"cree_le"?: string,"decide_le"?: string | null,"decide_par"?: string | null,"etat"?: string,"id"?: string,"raison"?: string,"recherche_id"?: string | null,"sorte"?: string,"source_url"?: string | null,"valeur"?: string,"valeur_cle"?: never
                   }
                   Relationships: [
                     {
@@ -159,6 +159,32 @@ isOneToOne: false
       referencedColumns: ["id"]
     },{
       foreignKeyName: "architectes_recherches_architect_id_fkey"
+      columns: ["architect_id"]
+isOneToOne: false
+      referencedRelation: "architects"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"architectes_reponses_assistant": {
+                  Row: {
+                    "architect_id": string,"colle_le": string,"colle_par": string | null,"id": string,"texte": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "architect_id": string,"colle_le"?: string,"colle_par"?: string | null,"id"?: string,"texte": string
+                  }
+                  Update: {
+                    "architect_id"?: string,"colle_le"?: string,"colle_par"?: string | null,"id"?: string,"texte"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "architectes_reponses_assistant_architect_id_fkey"
+      columns: ["architect_id"]
+isOneToOne: false
+      referencedRelation: "architect_overview"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "architectes_reponses_assistant_architect_id_fkey"
       columns: ["architect_id"]
 isOneToOne: false
       referencedRelation: "architects"

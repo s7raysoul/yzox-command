@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import { lieuDeLaFiche, natureLue, retourVersLaListe } from "@/architects/carnet";
 import { localityOf } from "@/architects/normalize";
+import { lienChatGPT, lienClaude, questionPourAssistant } from "@/architects/question-assistant";
 import { phraseDerniereRecherche } from "@/architects/phrases";
 import { phrasePlafondAZero, plafondDuMois } from "@/architects/plafond";
 import { isAdmin } from "@/lib/auth";
@@ -35,7 +36,9 @@ import { FindButton } from "./find-button";
 import { NatureDeLaFiche } from "./nature-de-la-fiche";
 import { NePlusContacter } from "./ne-plus-contacter";
 import { NotesForm } from "./notes-form";
+import { DemanderAssistant } from "./demander-assistant";
 import { Propositions, type Proposition } from "./propositions";
+import { ReponsesAssistant } from "./reponses-assistant";
 import { RechercheEnCours } from "./recherche-en-cours";
 import { EN_FILE_RECENTE_MS, SUIVI_MAX_MS } from "@/architects/suivi";
 
@@ -132,7 +135,7 @@ export default async function ArchitectPage({
   if (!UUID_RE.test(id)) notFound();
   const { supabase } = await requireUser();
 
-  const [architect, { data: projects, count: nbProjets }, { data: sent, count: nbEnvois }, marks, lieu, { data: membres }, { data: journal }, { data: taches }, { data: derniere }, { data: propositionsLues }] = await Promise.all([
+  const [architect, { data: projects, count: nbProjets }, { data: sent, count: nbEnvois }, marks, lieu, { data: membres }, { data: journal }, { data: taches }, { data: derniere }, { data: propositionsLues }, { data: reponsesLues }] = await Promise.all([
     loadArchitect(id),
     supabase
       .from("projects")
@@ -163,6 +166,8 @@ export default async function ArchitectPage({
     supabase.from("architectes_recherches").select("declenchee_par, cherche_le, resultat").eq("architect_id", id).eq("etat", "solde").neq("resultat", "echec").order("cherche_le", { ascending: false }).limit(1),
     // « Trouvé, à vérifier » (20261213100000) et qui a gardé une coordonnée : une lecture légère, par l'index de la fiche.
     supabase.from("architectes_propositions").select("id, sorte, valeur, source_url, raison, etat, decide_par, decide_le").eq("architect_id", id).in("etat", ["a_verifier", "gardee"]).order("cree_le").limit(30),
+    // Les réponses d'assistant collées (v4.13) : les 5 dernières, une lecture légère par l'index de la fiche.
+    supabase.from("architectes_reponses_assistant").select("id, texte, colle_le, colle_par").eq("architect_id", id).order("colle_le", { ascending: false }).limit(5),
   ]);
   if (!architect) notFound();
 
@@ -179,6 +184,7 @@ export default async function ArchitectPage({
         lieu?.ne_plus_contacter ? lieu.ne_plus_contacter_par : null,
         ...lignesJournal.map((l) => l.par),
         ...(propositionsLues ?? []).filter((p) => p.etat === "gardee").map((p) => p.decide_par),
+        ...(reponsesLues ?? []).map((r) => r.colle_par),
       ].filter((x): x is string => Boolean(x)),
     ),
   ];
@@ -209,6 +215,16 @@ export default async function ArchitectPage({
     return `trouvé par la recherche, gardé${nom ? ` par ${nom}` : ""} le ${longDate(g.decide_le)}`;
   };
   const google = lienGoogle(architect.name, localityOf(architect.address));
+  // La question pour l'assistant du patron : seulement les champs de la fiche (jamais les notes ni les chantiers).
+  const question = questionPourAssistant({
+    name: architect.name,
+    nature: lieu?.nature ?? null,
+    address: architect.address,
+    canton: lieu?.canton ?? null,
+    ide: lieu?.source_nom === REGISTRE_SOURCE_NOM ? lieu.source_id : null,
+    website: architect.website,
+  });
+  const reponses = (reponsesLues ?? []).map((r) => ({ id: r.id, texte: r.texte, colle_le: r.colle_le, par: nomDe(r.colle_par) }));
   const sourceUrl = siteSur(architect.email_source_url);
   const provenance = provenanceDe(architect.email_confidence, nature);
   const projets = projects ?? [];
@@ -353,6 +369,7 @@ export default async function ArchitectPage({
               </a>
             )}
           </div>
+          {!marque && <DemanderAssistant architectId={architect.id} question={question} lienChatGPT={lienChatGPT(question)} lienClaude={lienClaude(question)} />}
           {architect.email && architect.email_checked_at && (
             <p className="px-[18px] pb-2 text-second text-encre-2">{phraseDerniereRecherche(relativeDateTime(architect.email_checked_at), parQui, "Dernière recherche de l’e-mail")}.</p>
           )}
@@ -361,6 +378,12 @@ export default async function ArchitectPage({
         {!marque && propositions.length > 0 && (
           <Carte titre="Trouvé, à vérifier" compteur={propositions.length}>
             <Propositions propositions={propositions.map(({ id: pid, sorte, valeur, source_url, raison }) => ({ id: pid, sorte, valeur, source_url, raison }))} />
+          </Carte>
+        )}
+
+        {reponses.length > 0 && (
+          <Carte titre="Réponses de votre assistant" compteur={reponses.length}>
+            <ReponsesAssistant reponses={reponses} />
           </Carte>
         )}
 

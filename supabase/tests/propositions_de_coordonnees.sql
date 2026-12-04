@@ -248,6 +248,46 @@ begin
 end $$;
 
 -- =====================================================================================================================
+-- 4 bis. Les réponses collées d'un assistant, et une proposition sans page (raison « assistant » seulement).
+do $$
+begin
+  assert (select relrowsecurity from pg_class where oid = 'public.architectes_reponses_assistant'::regclass), 'RLS';
+  assert not has_table_privilege('anon', 'public.architectes_reponses_assistant', 'select'), 'rien pour anon';
+  assert has_table_privilege('authenticated', 'public.architectes_reponses_assistant', 'select');
+  assert not has_table_privilege('authenticated', 'public.architectes_reponses_assistant', 'insert'), 'l''équipe n''écrit pas la table';
+end $$;
+set local role service_role;
+select pg_temp.serveur();
+insert into public.architects (name, name_key, address, nature) values ('[Essai] Assistant', 'essai assistant', '1700 Fribourg', 'bureau');
+insert into public.architectes_reponses_assistant (architect_id, texte, colle_par)
+  values (pg_temp.id('essai assistant'), 'Réponse [Essai] : 026 000 12 34', '00000000-0000-4000-8000-0000000000e1');
+insert into public.architectes_propositions (architect_id, sorte, valeur, source_url, raison)
+  values (pg_temp.id('essai assistant'), 'telephone', '026 000 12 34', null, 'assistant');
+do $$
+begin
+  assert (select count(*) from public.architectes_propositions where architect_id = pg_temp.id('essai assistant') and source_url is null) = 1, 'sans page, raison assistant';
+  assert pg_temp.erreur($q$insert into public.architectes_propositions (architect_id, sorte, valeur, source_url, raison) values (pg_temp.id('essai assistant'), 'email', 'x@y.example', null, 'nom_absent')$q$) like '23514%', 'sans page : seulement « assistant »';
+  assert pg_temp.erreur($q$insert into public.architectes_reponses_assistant (architect_id, texte) values (pg_temp.id('essai assistant'), '   ')$q$) like '23514%', 'texte vide refusé';
+  assert pg_temp.erreur(format($q$insert into public.architectes_reponses_assistant (architect_id, texte) values (pg_temp.id('essai assistant'), %L)$q$, repeat('x', 20001))) like '23514%', 'texte trop long refusé';
+end $$;
+reset role;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"role":"authenticated","sub":"00000000-0000-4000-8000-0000000000e1"}', true);
+do $$
+begin
+  assert (select count(*) from public.architectes_reponses_assistant where architect_id = pg_temp.id('essai assistant')) = 1, 'le membre lit';
+  assert pg_temp.erreur($q$insert into public.architectes_reponses_assistant (architect_id, texte) values (pg_temp.id('essai assistant'), 'x')$q$) like '42501%', 'le membre n''écrit pas';
+end $$;
+reset role;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"role":"authenticated","sub":"00000000-0000-4000-8000-0000000000e2"}', true);
+do $$
+begin
+  assert (select count(*) from public.architectes_reponses_assistant) = 0, 'hors équipe : rien';
+end $$;
+reset role;
+
+-- =====================================================================================================================
 -- 5. Les vraies fiches.
 delete from public.architects where name_key like 'essai %';
 do $$

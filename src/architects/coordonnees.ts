@@ -646,7 +646,8 @@ export type Verification = {
 };
 
 /** Une coordonnée vue mais refusée par la vérification : sa valeur, la page où elle a été vue, le motif du doute. */
-export type Refusee = { sorte: "email" | "telephone" | "site"; valeur: string; url: string; motif: string };
+/** url : null seulement pour une coordonnée tirée d'une réponse collée qui ne cite aucune page (raison « assistant »). */
+export type Refusee = { sorte: "email" | "telephone" | "site"; valeur: string; url: string | null; motif: string };
 
 /** Une fiche prête à être cherchée : ce qui lui manque, l'e-mail de son bureau (personne), les localités suisses. */
 export type FichePrete = {
@@ -942,7 +943,9 @@ export const MODELE_SANS_IA = "adresse du site (sans IA)";
 
 /** La forme d'une proposition à écrire, ou null si elle ne peut pas l'être (valeur ou page hors des limites de la base). */
 function ligneDeProposition(architectId: string, rechercheId: string | null, r: Refusee) {
-  if (!isSafePublicUrl(r.url) || sourceInterdite(r.url) || r.url.length > 500 || !/^[a-z_]{1,60}$/.test(r.motif)) return null;
+  if (!/^[a-z_]{1,60}$/.test(r.motif)) return null;
+  // Une page source : publique, jamais interdite, bornée ; sans page, seulement une réponse collée d'un assistant.
+  if (r.url === null ? r.motif !== "assistant" : !isSafePublicUrl(r.url) || sourceInterdite(r.url) || r.url.length > 500) return null;
   let valeur: string | null = null;
   if (r.sorte === "email") valeur = isEmail(r.valeur.trim().toLowerCase()) ? r.valeur.trim().toLowerCase() : null;
   else if (r.sorte === "telephone") valeur = telephoneEnregistre(r.valeur);
