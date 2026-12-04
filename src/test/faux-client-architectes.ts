@@ -105,6 +105,7 @@ export function fauxClient(tables: Record<string, Ligne[]>, { budgetUsd = 5, fil
           email_trouve: args.p_email_trouve ?? false,
           telephone_trouve: args.p_telephone_trouve ?? false,
           site_trouve: args.p_site_trouve ?? false,
+          motifs: args.p_motifs ?? null,
         });
         return { data: { solde: true }, error: null };
       }
