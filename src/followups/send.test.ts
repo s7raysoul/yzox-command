@@ -38,6 +38,7 @@ function fauxClient(
       const b = {
         select: () => b,
         limit: () => b,
+        not: () => b,
         update: (v: Ligne) => ((valeurs = v), b),
         eq: (k: string, v: unknown) => (filtres.push((l) => l[k] === v), b),
         // « outcome.is.null,outcome.not.in.(gagne,perdu) » : pas encore de résultat clos.
@@ -52,7 +53,7 @@ function fauxClient(
           const v = vises();
           // updated_at posé par la base à chaque écriture d'une relance (follow_ups_updated_at).
           if (valeurs) for (const l of v) Object.assign(l, valeurs, table === "follow_ups" ? { updated_at: `2026-11-17T10:00:00.${String(++horloge).padStart(6, "0")}+00:00` } : {});
-          return Promise.resolve({ data: v.map((l) => ({ id: l.id })), error: null }).then(r);
+          return Promise.resolve({ data: v.map((l) => (table === "architects" ? { ...l } : { id: l.id })), error: null }).then(r);
         },
       };
       return b;

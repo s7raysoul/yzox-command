@@ -309,9 +309,10 @@ export async function runFollowUps(
   // « Ne plus contacter » (20261207100000) : les relances vers une fiche d'architecte marquée sont écartées AVANT la rédaction
   // (sinon l'IA serait payée pour une relance que la base refusera de poser, YZ020). Les adresses marquées, lues une fois.
   const adresses = [...new Set([...(drafts ?? []).map((d) => d.recipient_email), ...(quotes ?? []).map((q) => q.sent_to)].map((e) => e?.trim().toLowerCase()).filter(Boolean) as string[])];
+  // La même comparaison que la base (lower(btrim(…))) : les adresses des fiches marquées, peu nombreuses, lues une fois.
   const marquees = new Set<string>();
-  for (let i = 0; i < adresses.length; i += 200) {
-    const { data, error: lecture } = await admin.from("architects").select("email").eq("ne_plus_contacter", true).in("email", adresses.slice(i, i + 200));
+  if (adresses.length > 0) {
+    const { data, error: lecture } = await admin.from("architects").select("email").eq("ne_plus_contacter", true);
     if (lecture) throw new Error(lecture.message);
     for (const a of data ?? []) if (a.email) marquees.add(a.email.trim().toLowerCase());
   }

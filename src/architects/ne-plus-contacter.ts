@@ -25,15 +25,16 @@ export function refusNePlusContacter(error: { code?: string | null; message?: st
 }
 
 /**
- * L'adresse e-mail est-elle celle d'une fiche marquée ? (La même comparaison que la base : sans espaces, sans majuscules.)
+ * L'adresse e-mail est-elle celle d'une fiche marquée ? La même comparaison que la base (garde_ne_plus_contacter :
+ * lower(btrim(…)) des deux côtés) : les adresses des fiches marquées (peu nombreuses) sont lues et ramenées à cette forme.
  * Une lecture impossible compte comme marquée : dans le doute, rien ne part.
  */
 export async function adresseMarquee(client: Client, email: string | null | undefined): Promise<boolean> {
   const e = email?.trim().toLowerCase();
   if (!e) return false;
-  const { data, error } = await client.from("architects").select("id").eq("ne_plus_contacter", true).eq("email", e).limit(1);
+  const { data, error } = await client.from("architects").select("email").eq("ne_plus_contacter", true);
   if (error) return true;
-  return (data ?? []).length > 0;
+  return (data ?? []).some((a) => (a.email as string | null)?.trim().toLowerCase() === e);
 }
 
 /** L'architecte relié au chantier est-il marqué ? Une lecture impossible compte comme marquée. */

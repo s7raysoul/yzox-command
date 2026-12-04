@@ -61,3 +61,36 @@ test("création d'une lettre : ni e-mail, ni téléphone, ni courrier proposés 
   // Pas marqué : l'e-mail du bureau, comme avant.
   assert.equal(resolveRecipient({ ...entree, architectRecord: { ...marque, ne_plus_contacter: false } }).email, "marque@bureau.invalid");
 });
+
+test("page d'un chantier : un architecte marqué n'a plus d'e-mail, de téléphone ni d'adresse affichés ; une phrase le dit", async () => {
+  const { coordonneesAMontrer, ARCHITECTE_NE_PLUS_CONTACTER_ECRAN } = await import("@/app/(app)/(plein-ecran)/chantiers/[id]/destinataires");
+  const vers = { email: "marque@bureau.invalid", tel: "026 000 12 34", adresse: "Rue de l'Essai 1\n1700 Fribourg" };
+  assert.deepEqual(coordonneesAMontrer({ marque: true, message: null, ...vers }), { email: null, tel: null, adresse: null, nePlusContacter: true });
+  // Un message commun adressé à l'architecte marqué : masqué aussi.
+  const versArchitecte = { recipient_kind: "architecte", recipient_email: "marque@bureau.invalid", recipient_phone: null, recipient_address: null };
+  assert.equal(coordonneesAMontrer({ marque: true, message: versArchitecte, ...vers }).email, null);
+  // Adressé au requérant : ses coordonnées restent, sans la phrase.
+  const versRequerant = { recipient_kind: "requerant", recipient_email: null, recipient_phone: null, recipient_address: "Route du Test 2\n1700 Fribourg" };
+  assert.deepEqual(coordonneesAMontrer({ marque: true, message: versRequerant, ...vers }), { email: null, tel: null, adresse: "Route du Test 2\n1700 Fribourg", nePlusContacter: false });
+  // Pas marqué : tout, comme avant.
+  assert.deepEqual(coordonneesAMontrer({ marque: false, message: null, ...vers }), { ...vers, nePlusContacter: false });
+  assert.match(ARCHITECTE_NE_PLUS_CONTACTER_ECRAN, /ne plus être contacté/);
+});
+
+test("début des travaux : pas de lien « Prévenir l'architecte » vers un architecte marqué", async () => {
+  const { debutVuDeLEnvoi } = await import("@/offers/debut-envoi");
+  const envoi = (marque: boolean) => ({
+    kind: "prise_de_contact",
+    status: "envoye",
+    group_member: false,
+    outcome: "gagne",
+    works_start_on: "2026-12-20",
+    recipient_email: "marque@bureau.invalid",
+    recipient_kind: "architecte",
+    projects: { architect: "Atelier Essai SA", title: "Villa", architects: { ne_plus_contacter: marque } },
+    companies: { name: "Entreprise Essai SA", signatory_name: null },
+    project_contacts: null,
+  });
+  assert.equal(debutVuDeLEnvoi(envoi(true), "2026-12-04")?.prevenir, null);
+  assert.ok(debutVuDeLEnvoi(envoi(false), "2026-12-04")?.prevenir);
+});

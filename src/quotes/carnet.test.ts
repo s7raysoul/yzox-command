@@ -124,3 +124,22 @@ test("carnet : la fiche à créer n'est que contrôlée d'abord ; posée ensuite
   assert.ok("clientId" in autre);
   assert.deepEqual([autre.cree, inserees.length], [true, 1]);
 });
+
+test("« ne plus contacter » : un architecte marqué n'est ni proposé dans la recherche du carnet, ni repris comme client", async () => {
+  const { chercherClients } = await import("./carnet");
+  const tables: Record<string, Ligne[]> = {
+    clients: [],
+    architects: [
+      { id: "m", name: "Atelier Marqué SA", email: "marque@bureau.invalid", phone: null, address: null, ne_plus_contacter: true },
+      { id: "l", name: "Atelier Libre SA", email: "libre@bureau.invalid", phone: null, address: null, ne_plus_contacter: false },
+    ],
+  };
+  const r = await chercherClients(fauxClient(tables), "Atelier");
+  assert.deepEqual(r.architectes.map((a) => a.id), ["l"]);
+  const inserees: Ligne[] = [];
+  assert.deepEqual(await reprendreArchitecte(fauxClient(tables, inserees), "u1", "00000000-0000-4000-8000-000000000001"), { error: "Architecte introuvable." });
+  tables.architects[0].id = "00000000-0000-4000-8000-0000000000aa";
+  const refus = await reprendreArchitecte(fauxClient(tables, inserees), "u1", "00000000-0000-4000-8000-0000000000aa");
+  assert.match((refus as { error: string }).error, /ne plus être contacté/);
+  assert.equal(inserees.length, 0);
+});

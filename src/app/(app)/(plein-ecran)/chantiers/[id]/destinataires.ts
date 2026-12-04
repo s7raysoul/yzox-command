@@ -51,3 +51,24 @@ export function commentPart(l: LettreDestinataire): CommentPart | null {
       return email ? { canal: "email", texte: `Par e-mail à ${email}`, detail: nom, qui, tiers } : null;
   }
 }
+
+/** Ce que « Qui contacter » dit d'un architecte qui a demandé à ne plus être contacté. */
+export const ARCHITECTE_NE_PLUS_CONTACTER_ECRAN = "A demandé à ne plus être contacté : ni e-mail, ni téléphone, ni courrier.";
+
+/**
+ * Les coordonnées que « Qui contacter » montre pour une prise de contact. Architecte marqué « ne plus contacter » : aucune de
+ * ses coordonnées (ni de sa fiche, ni de l'avis, ni d'un message commun qui lui est adressé) ; seules restent celles d'un
+ * message commun adressé au requérant ou au propriétaire.
+ */
+export function coordonneesAMontrer(c: {
+  marque: boolean;
+  message: { recipient_kind?: string | null; recipient_email: string | null; recipient_phone: string | null; recipient_address: string | null } | null;
+  email: string | null;
+  tel: string | null;
+  adresse: string | null;
+}): { email: string | null; tel: string | null; adresse: string | null; nePlusContacter: boolean } {
+  if (!c.marque) return { email: c.email, tel: c.tel, adresse: c.adresse, nePlusContacter: false };
+  const tiers = c.message && (c.message.recipient_kind === "requerant" || c.message.recipient_kind === "proprietaire") ? c.message : null;
+  // Le message va au requérant ou au propriétaire : ses coordonnées à lui, et la phrase ne s'attache pas à son nom.
+  return { email: tiers?.recipient_email ?? null, tel: tiers?.recipient_phone ?? null, adresse: tiers?.recipient_address ?? null, nePlusContacter: !tiers };
+}
